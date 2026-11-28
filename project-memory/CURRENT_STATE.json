@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-11-28T02:29:40.853Z",
+  "generatedAt": "2026-11-28T05:03:05.633Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "aa14322679e0a315666256498bbe0e0c940b1263",
-    "shortCommit": "aa14322",
+    "commit": "93903a6edbbb1e5bf6e06d02ab5e816c5636f392",
+    "shortCommit": "93903a6",
     "branch": "feat/jarvis-forge-evolution",
     "dirty": true,
     "changes": [
@@ -15,9 +15,9 @@
       " M project-memory/reports/lint.json",
       " M project-memory/reports/secret-scan.json",
       " M project-memory/reports/test.json",
-      "?? project-memory/events/20261128T022940548Z-antigravity-jarvis-v6-1-guardian-soul-life-compass.json"
+      "?? project-memory/events/20261128T050305381Z-antigravity-universal-master-engineer-audit.json"
     ],
-    "worktreeFingerprint": "78cd9c554022003d32ce7d7d951aa4632159643753b76da8ffd58ffd282fd107"
+    "worktreeFingerprint": "72a975d4c2db9cd9b81b6b4843e4320c3a7d86f2b4789534a1a0ccf7b1d42aee"
   },
   "repository": {
     "status": "OK",
@@ -39,15 +39,15 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 379
+      "files": 380
     },
     {
       "dir": "src/lib",
-      "files": 320
+      "files": 321
     },
     {
       "dir": "src/components",
-      "files": 83
+      "files": 84
     },
     {
       "dir": "android",
@@ -55,11 +55,11 @@
     },
     {
       "dir": "docs",
-      "files": 39
+      "files": 42
     },
     {
       "dir": "project-memory",
-      "files": 38
+      "files": 39
     },
     {
       "dir": "(root)",
@@ -438,6 +438,41 @@
   ],
   "recentCommits": [
     {
+      "hash": "93903a6",
+      "date": "2026-11-28T04:55:41Z",
+      "subject": "test(audit,e2e,docs): fix Conversation hook invariant, add Master Engineer regression suite & structured audit reports"
+    },
+    {
+      "hash": "c70063b",
+      "date": "2026-11-28T04:37:01Z",
+      "subject": "perf(bundle): split 25.4% (-272.7 kB) from initial entry via lazy overlays, on-demand tool executors & dexie-vendor"
+    },
+    {
+      "hash": "3d820b5",
+      "date": "2026-11-28T04:23:06Z",
+      "subject": "fix(ui,a11y,compat): LIFO Escape stack, canonical PromptModal, focus traps, camera/mic lifecycle & Chrome 79 polyfills"
+    },
+    {
+      "hash": "3cef184",
+      "date": "2026-11-28T04:00:05Z",
+      "subject": "fix(core,ai,vault,sync,voice,tools): harden consent escalation, 16-field secrets vault, IDB sync, SSE/abort & RiskGuard"
+    },
+    {
+      "hash": "ffdf935",
+      "date": "2026-11-28T03:30:38Z",
+      "subject": "security(backend,electron,forge,siteos,proxy,android): comprehensive P0/P1 runtime, IPC, SSRF, OAuth & policy hardening"
+    },
+    {
+      "hash": "ad1c4d4",
+      "date": "2026-11-28T03:02:40Z",
+      "subject": "security(deps,ci,ops): remediate all 11 prod CVEs and harden CI/CD, secret-scan & Docker defaults"
+    },
+    {
+      "hash": "1121ca1",
+      "date": "2026-11-28T02:29:41Z",
+      "subject": "docs(memory): record jarvis-v6-1-guardian-soul-life-compass event & verified state (379/379, 3195/3195)"
+    },
+    {
       "hash": "aa14322",
       "date": "2026-11-28T02:22:54Z",
       "subject": "fix(ci): prevent Node test discovery inside Forge .snap backups & enable headless Chromium in CI"
@@ -451,50 +486,15 @@
       "hash": "d1091f2",
       "date": "2026-11-28T00:19:14Z",
       "subject": "docs(memory): record jarvis-v6-pioneer-updater-flow event & verified CURRENT_STATE (378/378, 3182/3182)"
-    },
-    {
-      "hash": "50b661e",
-      "date": "2026-11-28T00:11:15Z",
-      "subject": "ci(release): fix Ubuntu workflow_dispatch publish, watch forge/** & add SHA256/OTA manifests"
-    },
-    {
-      "hash": "31ef908",
-      "date": "2026-11-28T00:11:02Z",
-      "subject": "feat(pioneer): add 1-click multi-platform Update Center, JARVIS Flow focus director & Kokpit Mocy"
-    },
-    {
-      "hash": "f56681d",
-      "date": "2026-11-27T19:44:09Z",
-      "subject": "docs(handoff): decouple handoff guide from hardcoded bundle hashes (TRANSFER-README.txt as single source of truth)"
-    },
-    {
-      "hash": "399e20a",
-      "date": "2026-11-27T18:37:59Z",
-      "subject": "docs(handoff): add physical Ubuntu handoff & acceptance guide (docs/JARVIS_PHYSICAL_HANDOFF_GUIDE.md)"
-    },
-    {
-      "hash": "a6b8bd6",
-      "date": "2026-11-27T16:28:45Z",
-      "subject": "docs(memory): record jarvis-forge-phase5-closeout-acceptance event & verified CURRENT_STATE (377/377, 3170/3170)"
-    },
-    {
-      "hash": "01002ba",
-      "date": "2026-11-27T16:21:36Z",
-      "subject": "docs(acceptance): update closeout commit chain & final memory:check reference"
-    },
-    {
-      "hash": "89cc850",
-      "date": "2026-11-27T16:21:03Z",
-      "subject": "fix(forge): remove redundant regex escape in engine.mjs (ESLint no-useless-escape)"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-11-28T02:22:54.832Z",
-      "commit": "aa14322679e0a315666256498bbe0e0c940b1263",
-      "logPath": "project-memory/reports/logs/secret-scan-20261128T022254Z.log",
+      "finishedAt": "2026-11-28T04:55:54.894Z",
+      "commit": "93903a6edbbb1e5bf6e06d02ab5e816c5636f392",
+      "logPath": "project-memory/reports/logs/secret-scan-20261128T045554Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
@@ -505,11 +505,11 @@
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-11-28T02:23:18.892Z",
-      "commit": "aa14322679e0a315666256498bbe0e0c940b1263",
-      "logPath": "project-memory/reports/logs/lint-20261128T022254Z.log",
+      "finishedAt": "2026-11-28T04:56:17.814Z",
+      "commit": "93903a6edbbb1e5bf6e06d02ab5e816c5636f392",
+      "logPath": "project-memory/reports/logs/lint-20261128T045554Z.log",
       "summary": {
-        "problems": "✖ 2 problems (0 errors, 2 warnings)"
+        "problems": null
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -518,12 +518,12 @@
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-11-28T02:29:40.210Z",
-      "commit": "aa14322679e0a315666256498bbe0e0c940b1263",
-      "logPath": "project-memory/reports/logs/test-20261128T022419Z.log",
+      "finishedAt": "2026-11-28T05:01:27.153Z",
+      "commit": "93903a6edbbb1e5bf6e06d02ab5e816c5636f392",
+      "logPath": "project-memory/reports/logs/test-20261128T045617Z.log",
       "summary": {
-        "testFiles": "Test Files  379 passed (379)",
-        "tests": "Tests  3195 passed (3195)"
+        "testFiles": "Test Files  380 passed (380)",
+        "tests": "Tests  3204 passed (3204)"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -532,11 +532,11 @@
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-11-28T02:24:01.373Z",
-      "commit": "aa14322679e0a315666256498bbe0e0c940b1263",
-      "logPath": "project-memory/reports/logs/build-20261128T022318Z.log",
+      "finishedAt": "2026-11-28T05:02:13.123Z",
+      "commit": "93903a6edbbb1e5bf6e06d02ab5e816c5636f392",
+      "logPath": "project-memory/reports/logs/build-20261128T050127Z.log",
       "summary": {
-        "built": "built in 15.44s"
+        "built": "built in 14.35s"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -592,43 +592,31 @@
       "status": "brak statusu w dokumencie"
     },
     {
-      "source": "docs/JARVIS_REPAIR_PLAN.md:122",
-      "kind": "plan-napraw",
-      "text": "O2. Rozmiar aplikacji",
-      "status": "brak statusu w dokumencie"
-    },
-    {
-      "source": "docs/JARVIS_REPAIR_PLAN.md:129",
+      "source": "docs/JARVIS_REPAIR_PLAN.md:131",
       "kind": "plan-napraw",
       "text": "O3. Lekki profil lokalny",
       "status": "brak statusu w dokumencie"
     },
     {
-      "source": "docs/JARVIS_REPAIR_PLAN.md:136",
-      "kind": "plan-napraw",
-      "text": "O4. Powtarzalne obrazy i wydania",
-      "status": "brak statusu w dokumencie"
-    },
-    {
-      "source": "docs/JARVIS_REPAIR_PLAN.md:145",
+      "source": "docs/JARVIS_REPAIR_PLAN.md:149",
       "kind": "plan-napraw",
       "text": "R1. Trwały agent wykonawczy",
       "status": "brak statusu w dokumencie"
     },
     {
-      "source": "docs/JARVIS_REPAIR_PLAN.md:160",
+      "source": "docs/JARVIS_REPAIR_PLAN.md:164",
       "kind": "plan-napraw",
       "text": "R2. Bezpieczne narzędzia generowane",
       "status": "brak statusu w dokumencie"
     },
     {
-      "source": "docs/JARVIS_REPAIR_PLAN.md:172",
+      "source": "docs/JARVIS_REPAIR_PLAN.md:176",
       "kind": "plan-napraw",
       "text": "R3. Pamięć decyzji",
       "status": "brak statusu w dokumencie"
     },
     {
-      "source": "docs/JARVIS_REPAIR_PLAN.md:181",
+      "source": "docs/JARVIS_REPAIR_PLAN.md:185",
       "kind": "plan-napraw",
       "text": "R4. Centrum autonomii",
       "status": "brak statusu w dokumencie"
@@ -733,10 +721,18 @@
     ]
   },
   "events": {
-    "total": 19,
-    "valid": 19,
+    "total": 20,
+    "valid": 20,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261128T050305381Z-antigravity-universal-master-engineer-audit.json",
+        "timestamp": "2026-11-28T05:03:05.381Z",
+        "agent": "antigravity",
+        "taskId": "universal-master-engineer-audit",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Wykonać odbiór fizyczny na docelowym Ubuntu wg docs/JARVIS_PHYSICAL_HANDOFF_GUIDE.md (natywny Electron safeStorage, desktopCapturer, Ctrl+Alt+X) oraz po akceptacji właściciela kontrolowany merge do main."
+      },
       {
         "file": "project-memory/events/20261128T022940548Z-antigravity-jarvis-v6-1-guardian-soul-life-compass.json",
         "timestamp": "2026-11-28T02:29:40.548Z",
@@ -808,20 +804,12 @@
         "taskId": "production-release-main",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Odbiór sprzętowy właściciela na fizycznym Ubuntu i telefonie Android, a następnie git push origin main."
-      },
-      {
-        "file": "project-memory/events/20261125T094127545Z-antigravity-production-hardening.json",
-        "timestamp": "2026-11-25T09:41:27.545Z",
-        "agent": "antigravity",
-        "taskId": "production-hardening",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Odbiór sprzętowy właściciela na fizycznym Ubuntu (binarka Electron + Site OS 2.0 + lokalna Ollama) i promocja fix/production-integration na main."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261128T022940548Z-antigravity-jarvis-v6-1-guardian-soul-life-compass.json",
-    "text": "Wypchnąć feat/jarvis-forge-evolution i przebudować Ubuntu, Windows oraz Android w GitHub Actions."
+    "from": "project-memory/events/20261128T050305381Z-antigravity-universal-master-engineer-audit.json",
+    "text": "Wykonać odbiór fizyczny na docelowym Ubuntu wg docs/JARVIS_PHYSICAL_HANDOFF_GUIDE.md (natywny Electron safeStorage, desktopCapturer, Ctrl+Alt+X) oraz po akceptacji właściciela kontrolowany merge do main."
   },
   "decisions": [
     {
@@ -866,5 +854,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "daaa960f62872e5903e2d0776fde1869fb2015a7e60aaef5b9303a4d2995500e"
+  "integrity": "fd6e810adceb10a3a081ac96b22b4a738042f4b9e7344b282ad1ea9b2c637aa1"
 }
