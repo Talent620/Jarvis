@@ -121,9 +121,11 @@ Status: **wykonane** (`electron/linux-system.cjs` + `jarvis:system-diagnostics` 
 
 ### O2. Rozmiar aplikacji
 
-- zmierzyć największe chunki;
-- rozdzielić ciężkie ekrany i biblioteki PDF/AI;
-- usunąć pozorne dynamiczne importy, które i tak trafiają do głównego chunka;
+Status: **wykonane** (`c70063b`)
+
+- zmierzyć największe chunki (`index-*.js`: redukcja z `1 074 598 B` do `801 924 B`, `-25,4%` / `-272,7 kB`);
+- rozdzielić ciężkie ekrany i biblioteki PDF/AI (`dexie-vendor`, leniwe `Guardian`, `Mind`, `LiveOverlay`, `OmniPilotHud`, `PermissionDialog`, `LicenseGate`, `LockScreen`, `UnlockKeys`);
+- usunąć pozorne dynamiczne importy, które i tak trafiają do głównego chunka (`src/lib/tools.ts`, `src/App.tsx`);
 - nie refaktoryzować dużych plików bez testu zachowania.
 
 ### O3. Lekki profil lokalny
@@ -135,10 +137,12 @@ Status: **wykonane** (`electron/linux-system.cjs` + `jarvis:system-diagnostics` 
 
 ### O4. Powtarzalne obrazy i wydania
 
-- przypiąć wersje obrazów Docker zamiast `latest`;
+Status: **wykonane** (`ad1c4d4`, `3cef184`)
+
+- przypiąć wersje obrazów Docker zamiast `latest` (`ollama/ollama:0.6.2`, `qdrant/qdrant:v1.13.4`, bindowanie `127.0.0.1`);
 - rozdzielić artefakty Windows/Linux/Android w wydaniu;
-- dodać sumy kontrolne;
-- publikować dopiero po przejściu testu instalacji.
+- dodać sumy kontrolne (`bundleSha256` w `android-v2.yml` + weryfikacja SHA-256 w `liveUpdate.ts`);
+- publikować dopiero po przejściu testu instalacji i z podpisanym keystore (`release.yml` fail-closed).
 
 ## ROZBUDOWA
 

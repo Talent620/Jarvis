@@ -5,6 +5,21 @@ Format wg [Keep a Changelog]. Sekcja „Unreleased" = bieżący branch
 
 ## [Unreleased]
 
+### Audyt Principal / Universal Master Engineer — bezpieczeństwo, niezawodność, dostępność i wydajność
+- **Zero podatności produkcyjnych (`npm audit --omit=dev` → 0 CVE):** zaktualizowano `@modelcontextprotocol/sdk` do `^1.32.2` oraz drzewo lockfile (`@capacitor/android@6.2.1`, `@capacitor/ios@6.2.1`, `hono`, `proxy-addr`, `zod`), eliminując wszystkie 11 podatności produkcyjnych (3 critical, 5 high, 3 moderate).
+- **Utwardzenie backendu, Electron IPC, Proxy BFF, Modal i Androida:**
+  - `site-os` i `forge`: ochrona przed DoS na złośliwych ścieżkach (`GET //[::1`, uszkodzone `%`-encoding → HTTP `400` zamiast crashu procesu), atomowe zapisy z uprawnieniami `0o600`, egzekwowanie pułapu `costPolicy` na kandydatach konkurencyjnych oraz automatyczny rollback przy regresji testów po merge.
+  - `electron/*`: weryfikacja `senderFrame === mainWindow.webContents.mainFrame` we wszystkich wrażliwych kanałach IPC, szyfrowanie tokenu Google OAuth przez `safeStorage`, eliminacja `cmd /c start`, twarda blokada flag wykonania kodu (`node -e`, `npx -y`, `git -c`, `docker -v`) i zapytań wielozdaniowych SQL w `workspace-tools.cjs`, wykluczenie portów `:3210`/`:3220` z wstrzykiwania nagłówków CORS oraz weryfikacja sesji pobranego instalatora w `jarvis:update-open-file`.
+  - `proxy/*` i `deploy/modal_voice.py`: origin-aware CORS, blokada SSRF na mapowanych adresach IPv6 i przekierowaniach HTTP, ochrona `/v1/smtp/*` i `/v1/sync` tokenem aplikacji + rate-limitem, powiązanie OAuth `state` z jednorazowym nonce KV + ciasteczkiem HttpOnly, naprawa DOM XSS + CSP w `/admin`, paginacja kursorowa KV w cronie oraz fail-closed HMAC i limit 25 MB w `modal_voice.py`.
+  - `android/*`: sprawdzenie uprawnienia `RECORD_AUDIO` i obsługa `SecurityException` w `WakeWordForegroundService`, zawężenie `file_paths.xml` do podkatalogów `updates/` i `exports/` oraz `RiskGuard` dla `SystemActionsPlugin` (`tap`/`launch`).
+- **Rdzeń AI, Sejf Kluczy (16 pól), Synchronizacja i Zgody:**
+  - Eskalacja uprawnień `update_jarvis_settings` do świeżej zgody (`outbound` + `freshOnly`) przy próbie włączenia profilu `OPERATOR` lub podmiany adresów serwerów (`proxyUrl`, `modalUrl`, `modalVoiceUrl`) oraz blokada adresów metadanych chmury (`169.254.169.254`).
+  - Pełne szyfrowanie i czyszczenie wszystkich 16 wrażliwych pól poświadczeń w `secretsVault.ts` (`keys` + 15 tokenów usług/MCP), ochrona przed martwą blokadą ekranu po imporcie kopii bez sejfu (`hasBlob()`) oraz bezpieczne pominięcie odblokowania (`resetAtRestOnSkip()`).
+  - Eliminacja 4 cyklicznych importów `providers/* ↔ tools.ts`, obsługa strumieni SSE z `CRLF`, filtrowanie wewnętrznych tokenów `thought` w Gemini, deterministyczne `mergeById` w `sync.ts`, bezpieczne `captureUndo` oraz granice słów PL w `toolSelector.ts` zgodne z ES2019 (Chrome 79 / Galaxy S9).
+- **UX, Dostępność i Wydajność Startu (`-25,4%` rozmiaru głównego bundla):**
+  - Kanoniczny `<PromptModal />` (`requestPrompt`) zamiast blokującego `window.prompt()`, stos LIFO dla klawisza `Escape` (`useEscape`), pełne pułapki fokusu i role `dialog` w trybach pełnoekranowych (`LiveOverlay`, `BossMode`, `HeadsetMode`, `HudVision`, `CommandPalette`), zachowanie historii `← Wstecz` przy otwieraniu modułów z `Centrum` (`More.tsx`), ochrona przed wyścigami kamery/mikrofonu przy odmontowaniu oraz bezpieczne wstępne wypełnianie `Composer` dla zewnętrznych intencji `jarvis://run`.
+  - Redukcja głównego chunka startowego `dist/assets/index-*.js` z **`1 074 598 B` do `801 924 B` (`-272,7 kB` / `-25,4%`)** dzięki leniwym overlayom, dynamicznemu ładowaniu ciężkich wykonawców narzędzi oraz wydzieleniu `dexie-vendor`.
+
 ### Niezawodność, szybkość, język — „zawsze działa, po polsku, dobrym głosem"
 - **🩹 „Uruchom i napraw" (`selfHeal.ts`)** na głównym ekranie: stosuje bezpieczne poprawki ustawień,
   wykrywa/sprawdza serwer Ollama, **autonomicznie wybiera dostawcę+model, który odpowie**

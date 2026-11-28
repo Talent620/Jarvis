@@ -196,7 +196,16 @@ export default function Conversation({
     if (atBottomRef.current) endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages.length, interim, liveId, thinking]);
 
-  if (!messages.length && !interim) {
+  const isEmpty = !messages.length && !interim;
+  const renderedPulseKeyRef = useRef<string | undefined>(undefined);
+  renderedPulseKeyRef.current = undefined;
+
+  useEffect(() => {
+    if (!isEmpty || !renderedPulseKeyRef.current) return;
+    try { localStorage.setItem("jarvis.pulse.last", renderedPulseKeyRef.current); } catch { /* ignore */ }
+  });
+
+  if (isEmpty) {
     const lang = detectLang(store.settings.lang, typeof navigator !== "undefined" ? navigator.language : undefined);
     const suggestions = starterSuggestions(new Date(), { tasksToday, desktop: isDesktop(), lang });
     // Proaktywny one-liner + nawyk (streak/recap). Liczone DEFENSYWNIE: ekran startowy jest w rdzeniu
@@ -223,16 +232,11 @@ export default function Conversation({
         let last: string | undefined;
         try { last = localStorage.getItem("jarvis.pulse.last") || undefined; } catch { /* ignore */ }
         pulse = livingPulse(d, Date.now(), last);
+        renderedPulseKeyRef.current = pulse?.key;
       } catch { /* ignore */ }
       try { entropy = lifeEntropy(d, Date.now()); } catch { /* ignore */ }
       try { collision = ideaCollider(d, dayNumber(Date.now())); } catch { /* ignore */ }
     }
-    const pulseKey = pulse?.key;
-    // eslint-disable-next-line react-hooks/rules-of-hooks
-    useEffect(() => {
-      if (!pulseKey) return;
-      try { localStorage.setItem("jarvis.pulse.last", pulseKey); } catch { /* ignore */ }
-    }, [pulseKey]);
     const entColor = !entropy ? "var(--cyan)" : entropy.score < 20 ? "#39d98a" : entropy.score < 45 ? "var(--cyan)" : entropy.score < 70 ? "var(--gold)" : "#ff6b6b";
     return (
       <div className="convo">
