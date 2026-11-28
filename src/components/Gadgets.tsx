@@ -37,34 +37,44 @@ function Flashlight() {
   const streamRef = useRef<MediaStream | null>(null);
   const trackRef = useRef<any>(null);
   const sosRef = useRef<number | null>(null);
+  const unmountedRef = useRef(false);
   const [on, setOn] = useState(false);
   const [err, setErr] = useState("");
 
   async function ensure(): Promise<any | null> {
+    if (unmountedRef.current) return null;
     if (trackRef.current) return trackRef.current;
     try {
       const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+      if (unmountedRef.current) {
+        s.getTracks().forEach((x) => x.stop());
+        return null;
+      }
       streamRef.current = s;
       trackRef.current = s.getVideoTracks()[0];
       return trackRef.current;
     } catch {
-      setErr("Brak dostępu do aparatu / latarki.");
+      if (!unmountedRef.current) setErr("Brak dostępu do aparatu / latarki.");
       return null;
     }
   }
   async function set(v: boolean) {
+    if (!v && !trackRef.current) {
+      if (!unmountedRef.current) setOn(false);
+      return;
+    }
     const t = await ensure();
     if (!t) return;
     try {
       await t.applyConstraints({ advanced: [{ torch: v }] });
-      setOn(v);
+      if (!unmountedRef.current) setOn(v);
     } catch {
-      setErr("To urządzenie nie pozwala sterować latarką z przeglądarki.");
+      if (!unmountedRef.current) setErr("To urządzenie nie pozwala sterować latarką z przeglądarki.");
     }
   }
   function stopSos() {
-    if (sosRef.current) {
-      clearInterval(sosRef.current);
+    if (sosRef.current !== null) {
+      clearTimeout(sosRef.current);
       sosRef.current = null;
     }
   }
@@ -75,18 +85,23 @@ function Flashlight() {
     let i = 0;
     let lit = false;
     const tick = () => {
+      if (unmountedRef.current) return;
       lit = !lit;
-      set(lit);
+      void set(lit);
       sosRef.current = window.setTimeout(tick, pattern[i % pattern.length]) as unknown as number;
       i++;
     };
     tick();
   }
   useEffect(() => () => {
+    unmountedRef.current = true;
     stopSos();
-    set(false);
+    if (trackRef.current) {
+      try { void trackRef.current.applyConstraints({ advanced: [{ torch: false }] }).catch(() => {}); } catch { /* ignore */ }
+      trackRef.current = null;
+    }
     streamRef.current?.getTracks().forEach((x) => x.stop());
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    streamRef.current = null;
   }, []);
 
   return (
@@ -102,13 +117,13 @@ function Flashlight() {
           boxShadow: on ? "0 0 40px #9ff3ff" : "none",
         }}
       />
-      <button className="btn primary" onClick={() => set(!on)}>
+      <button type="button" className="btn primary" onClick={() => void set(!on)}>
         {on ? "Wyłącz" : "Włącz latarkę"}
       </button>
-      <button className="btn" onClick={() => { stopSos(); sos(); }}>
+      <button type="button" className="btn" onClick={() => { stopSos(); sos(); }}>
         SOS (miganie)
       </button>
-      <button className="btn" onClick={() => { stopSos(); set(false); }}>
+      <button type="button" className="btn" onClick={() => { stopSos(); void set(false); }}>
         Stop
       </button>
       {err && <p className="muted">{err}</p>}
@@ -191,9 +206,15 @@ function NoiseMeter() {
     let ctx: AudioContext | null = null;
     let raf = 0;
     let stream: MediaStream | null = null;
+    let disposed = false;
     (async () => {
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: micAudioConstraints() });
+        const s = await navigator.mediaDevices.getUserMedia({ audio: micAudioConstraints() });
+        if (disposed) {
+          s.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        stream = s;
         ctx = new AudioContext();
         const src = ctx.createMediaStreamSource(stream);
         const an = ctx.createAnalyser();
@@ -201,6 +222,7 @@ function NoiseMeter() {
         src.connect(an);
         const buf = new Float32Array(an.fftSize);
         const loop = () => {
+          if (disposed) return;
           an.getFloatTimeDomainData(buf);
           let sum = 0;
           for (const v of buf) sum += v * v;
@@ -211,13 +233,14 @@ function NoiseMeter() {
         };
         loop();
       } catch {
-        setDb(-1);
+        if (!disposed) setDb(-1);
       }
     })();
     return () => {
+      disposed = true;
       cancelAnimationFrame(raf);
       stream?.getTracks().forEach((t) => t.stop());
-      ctx?.close();
+      void ctx?.close().catch(() => {});
     };
   }, []);
   return (
@@ -292,6 +315,8 @@ function QrTool() {
   const [scan, setScan] = useState("");
   const videoRef = useRef<HTMLVideoElement>(null);
   const scanRef = useRef<number | null>(null);
+  const unmountedRef = useRef(false);
+  const streamRef = useRef<MediaStream | null>(null);
 
   const make = async () => {
     if (!text.trim()) return;
@@ -304,14 +329,21 @@ function QrTool() {
 
   const startScan = async () => {
     try {
+      streamRef.current?.getTracks().forEach((t) => t.stop());
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
-      const v = videoRef.current!;
+      if (unmountedRef.current || !videoRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      streamRef.current = stream;
+      const v = videoRef.current;
       v.srcObject = stream;
       await v.play();
       const canvas = document.createElement("canvas");
       const ctx = canvas.getContext("2d");
       if (!ctx) throw new Error("Canvas 2D niedostępny w tym środowisku.");
       const loop = () => {
+        if (unmountedRef.current) return;
         if (v.videoWidth) {
           canvas.width = v.videoWidth;
           canvas.height = v.videoHeight;
@@ -321,6 +353,7 @@ function QrTool() {
           if (code?.data) {
             setScan(code.data);
             stream.getTracks().forEach((t) => t.stop());
+            streamRef.current = null;
             return;
           }
         }
@@ -328,13 +361,19 @@ function QrTool() {
       };
       loop();
     } catch {
-      setScan("Brak dostępu do aparatu.");
+      if (!unmountedRef.current) setScan("Brak dostępu do aparatu.");
     }
   };
-  useEffect(() => () => {
-    if (scanRef.current) cancelAnimationFrame(scanRef.current);
-    const v = videoRef.current;
-    (v?.srcObject as MediaStream | null)?.getTracks().forEach((t) => t.stop());
+  useEffect(() => {
+    unmountedRef.current = false;
+    const videoEl = videoRef.current;
+    return () => {
+      unmountedRef.current = true;
+      if (scanRef.current) cancelAnimationFrame(scanRef.current);
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+      (videoEl?.srcObject as MediaStream | null)?.getTracks().forEach((t) => t.stop());
+    };
   }, []);
 
   return (
@@ -342,13 +381,13 @@ function QrTool() {
       <h3>Generuj</h3>
       <div className="field" style={{ display: "flex", gap: 8 }}>
         <input value={text} placeholder="tekst / link / WIFI:..." onChange={(e) => setText(e.target.value)} />
-        <button className="btn" style={{ width: "auto", marginTop: 0 }} onClick={make}>Twórz</button>
+        <button type="button" className="btn" style={{ width: "auto", marginTop: 0 }} onClick={make}>Twórz</button>
       </div>
       {img && <img src={img} alt="QR" style={{ display: "block", margin: "8px auto", borderRadius: 10 }} />}
 
       <h3>Skanuj</h3>
       <video ref={videoRef} playsInline style={{ width: "100%", borderRadius: 10, background: "#000", maxHeight: 240 }} />
-      <button className="btn" onClick={startScan}>Skanuj aparatem</button>
+      <button type="button" className="btn" onClick={startScan}>Skanuj aparatem</button>
       {scan && (
         <div style={{ background: "var(--bg)", border: "1px solid var(--line)", borderRadius: 10, padding: 10, marginTop: 8, wordBreak: "break-all", color: "var(--gold)" }}>
           {scan}
@@ -366,10 +405,15 @@ function Magnifier() {
   const [torch, setTorch] = useState(false);
   useEffect(() => {
     let stream: MediaStream | null = null;
+    let disposed = false;
     (async () => {
       try {
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
-        const v = videoRef.current!;
+        if (disposed || !videoRef.current) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        const v = videoRef.current;
         v.srcObject = stream;
         trackRef.current = stream.getVideoTracks()[0];
         await v.play();
@@ -377,7 +421,10 @@ function Magnifier() {
         /* ignore */
       }
     })();
-    return () => stream?.getTracks().forEach((t) => t.stop());
+    return () => {
+      disposed = true;
+      stream?.getTracks().forEach((t) => t.stop());
+    };
   }, []);
   const toggleTorch = async () => {
     try {
@@ -400,20 +447,33 @@ function Magnifier() {
         <label>Powiększenie: {zoom.toFixed(1)}×</label>
         <input type="range" min="1" max="6" step="0.1" value={zoom} onChange={(e) => setZoom(Number(e.target.value))} />
       </div>
-      <button className="btn" onClick={toggleTorch}>{torch ? "Zgaś światło" : "Doświetl"}</button>
+      <button type="button" className="btn" onClick={toggleTorch}>{torch ? "Zgaś światło" : "Doświetl"}</button>
     </div>
   );
 }
 
 // --- ⏱ Stoper + Minutnik ---
+let sharedBeepCtx: AudioContext | null = null;
 function beep() {
   try {
-    const c = new AudioContext();
+    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!sharedBeepCtx || sharedBeepCtx.state === "closed") {
+      sharedBeepCtx = new AudioCtx();
+    }
+    const c = sharedBeepCtx;
+    if (c.state === "suspended") void c.resume().catch(() => {});
     const o = c.createOscillator();
+    const g = c.createGain();
     o.frequency.value = 880;
-    o.connect(c.destination);
+    g.gain.value = 0.18;
+    o.connect(g);
+    g.connect(c.destination);
     o.start();
-    setTimeout(() => { o.stop(); c.close(); }, 250);
+    o.stop(c.currentTime + 0.12);
+    o.onended = () => {
+      try { o.disconnect(); g.disconnect(); } catch { /* ignore */ }
+    };
   } catch {
     /* ignore */
   }

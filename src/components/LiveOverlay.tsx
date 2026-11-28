@@ -11,6 +11,9 @@ import { memoryContextBlock, resolveNamespace } from "../lib/memoryService";
 import { store } from "../lib/store";
 import { brand } from "../lib/brand";
 import { toast } from "../lib/toast";
+import { acquireVoice, releaseVoice } from "../lib/voiceSession";
+import { useEscape } from "../hooks/useEscape";
+import { useModalFocusTrap } from "./Modal";
 
 type Engine = "gemini" | "loop";
 type AnyState = LiveState | LoopState;
@@ -184,8 +187,17 @@ export default function LiveOverlay({ onClose }: { onClose: () => void }) {
 
   const close = () => {
     stopAll();
+    releaseVoice("live");
     onClose();
   };
+
+  useEscape(close);
+  const dialogTrap = useModalFocusTrap();
+
+  useEffect(() => {
+    acquireVoice("live", stopAll);
+    return () => releaseVoice("live");
+  }, []);
 
   const orbClass = state === "speaking" ? "speaking" : state === "listening" ? "listening" : "thinking";
   const failed = state === "error" || state === "closed";
@@ -199,7 +211,13 @@ export default function LiveOverlay({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="sheet live" onClick={(e) => e.stopPropagation()}>
-      <div className="live-inner">
+      <div
+        {...dialogTrap}
+        className="live-inner"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Rozmowa na żywo"
+      >
         <div className="brand" style={{ textAlign: "center" }}>
           {brand()}
           <small>ROZMOWA NA ŻYWO · {engine === "gemini" ? "GEMINI LIVE" : providerLabel}</small>
@@ -215,7 +233,7 @@ export default function LiveOverlay({ onClose }: { onClose: () => void }) {
           </div>
         </div>
 
-        <div className="orb-status" style={{ fontSize: 14 }}>
+        <div className="orb-status" style={{ fontSize: 14 }} aria-live="polite">
           {LABEL[state] || state}
         </div>
 
@@ -226,7 +244,7 @@ export default function LiveOverlay({ onClose }: { onClose: () => void }) {
         )}
 
         {failed && (
-          <button className="btn" style={{ maxWidth: 240, marginTop: 14 }} onClick={() => startEngine(engine)}>
+          <button type="button" className="btn" style={{ maxWidth: 240, marginTop: 14 }} onClick={() => startEngine(engine)}>
             ↻ Połącz ponownie
           </button>
         )}
@@ -234,19 +252,19 @@ export default function LiveOverlay({ onClose }: { onClose: () => void }) {
         {/* Zawsze dostępne przełączenie silnika — dzięki temu rozmowę można włączyć,
             nawet gdy Gemini Live ma limit albo brak klucza. */}
         {engine === "gemini" ? (
-          <button className="btn" style={{ maxWidth: 280, marginTop: 10 }} onClick={() => switchEngine("loop")}>
+          <button type="button" className="btn" style={{ maxWidth: 280, marginTop: 10 }} onClick={() => switchEngine("loop")}>
             🎙 Tryb rozmowy (dowolny model)
           </button>
         ) : (
           geminiKey && (
-            <button className="btn" style={{ maxWidth: 280, marginTop: 10 }} onClick={() => switchEngine("gemini")}>
+            <button type="button" className="btn" style={{ maxWidth: 280, marginTop: 10 }} onClick={() => switchEngine("gemini")}>
               ⚡ Wróć do Gemini Live
             </button>
           )
         )}
 
         {engine === "gemini" && !failed && (
-          <button className="btn" style={{ maxWidth: 280, marginTop: 10 }} onClick={() => void toggleCamera()}>
+          <button type="button" className="btn" style={{ maxWidth: 280, marginTop: 10 }} onClick={() => void toggleCamera()}>
             {camOn ? "📷 Wyłącz kamerę" : "📷 Pokaż kamerę (JARVIS widzi)"}
           </button>
         )}
@@ -257,7 +275,7 @@ export default function LiveOverlay({ onClose }: { onClose: () => void }) {
           </p>
         )}
 
-        <button className="btn" style={{ maxWidth: 220, marginTop: 24 }} onClick={close}>
+        <button type="button" className="btn" style={{ maxWidth: 220, marginTop: 24 }} onClick={close}>
           ■ Zakończ rozmowę
         </button>
       </div>

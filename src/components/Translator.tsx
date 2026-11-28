@@ -36,13 +36,15 @@ export default function Translator({ onClose }: { onClose: () => void }) {
   const genRef = useRef(0); // numer „tury" — odsiewa spóźnione wyniki starego nasłuchu
   const autoRef = useRef(false);
   autoRef.current = auto;
+  const logRef = useRef<Turn[]>([]);
+  logRef.current = log;
   const langA = getLang(a);
   const langB = getLang(b);
   const ready = !!resolveProvider();
   const premium = !!primaryKey("gemini"); // głos premium dostępny?
   const voice = settings.translatorVoice || "Aoede";
 
-  useEffect(() => () => { listenerRef.current?.stop(); stopSpeaking(); }, []);
+  useEffect(() => () => { genRef.current++; listenerRef.current?.stop(); stopSpeaking(); }, []);
 
   const stop = () => {
     genRef.current++; // unieważnij ewentualny spóźniony wynik
@@ -98,8 +100,8 @@ export default function Translator({ onClose }: { onClose: () => void }) {
         setListening("");
         if (!text.trim()) { if (autoRef.current) listen(side); return; }
         setBusy(true);
-        // Kontekst: kilka ostatnich wypowiedzi (oryginał + przekład) dla ciągłości.
-        const context = log.slice(-3).flatMap((t) => [t.src, t.dst]);
+        // Kontekst: kilka ostatnich wypowiedzi z aktualnego logRef (bez stale-closure w pętli auto).
+        const context = logRef.current.slice(-3).flatMap((t) => [t.src, t.dst]);
         const dst = await translateText(text, to.name, context);
         if (gen !== genRef.current) { setBusy(false); return; } // w międzyczasie ruszyła nowa tura
         setBusy(false);

@@ -118,6 +118,8 @@ export default function Modal({
   children,
   foot,
   footStyle,
+  sheetStyle,
+  panelStyle,
   className,
   ariaLabel,
   dirty,
@@ -127,6 +129,8 @@ export default function Modal({
   children: ReactNode;
   foot?: ReactNode; // stopka (np. przyciski) — renderowana tylko gdy podana
   footStyle?: CSSProperties; // styl .panel-foot (np. flex/gap), gdy stopka ma kilka przycisków
+  sheetStyle?: CSSProperties; // styl .sheet (np. wyższy z-index dla dialogu promptu)
+  panelStyle?: CSSProperties; // styl .panel (np. węższy maxWidth)
   className?: string; // dodatkowa klasa na .panel
   ariaLabel?: string; // gdy title nie jest tekstem — nazwa dla czytników ekranu
   dirty?: boolean; // opt-in: gdy true, klik w tło/Escape pyta o niezapisane zmiany
@@ -138,10 +142,11 @@ export default function Modal({
   const label = ariaLabel ?? (typeof title === "string" ? title : undefined);
   const dialogTrap = useModalFocusTrap();
   return (
-    <div className="sheet" onClick={close}>
+    <div className="sheet" style={sheetStyle} onClick={close}>
       <div
         {...dialogTrap}
         className={"panel" + (className ? " " + className : "")}
+        style={panelStyle}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"

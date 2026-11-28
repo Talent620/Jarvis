@@ -423,19 +423,20 @@ export default function SalesDashboard({ onClose, onWeb, onMoney, onConnections,
 
           {/* 🎯 Następny ruch — wyjaśnialna rekomendacja ICP (score + powód + akcja). Klik → teczka. */}
           {nextMove && (
-            <div
+            <button
+              type="button"
               onClick={() => setOpenLead(nextMove.l.id)}
-              style={{ cursor: "pointer", marginBottom: 10, padding: "8px 12px", borderRadius: 10, border: "1px solid var(--cyan, #6ce7ff)", background: "color-mix(in srgb, var(--cyan, #6ce7ff) 8%, transparent)" }}
+              style={{ display: "block", width: "100%", textAlign: "left", fontFamily: "inherit", color: "inherit", cursor: "pointer", marginBottom: 10, padding: "8px 12px", borderRadius: 10, border: "1px solid var(--cyan, #6ce7ff)", background: "rgba(108, 231, 255, 0.08)" }}
               title={`Pewność ${Math.round(nextMove.icp.confidence * 100)}%${nextMove.icp.topReasons.length ? " · " + nextMove.icp.topReasons.join(", ") : ""}`}
             >
-              <div style={{ fontSize: 13 }}>
+              <span style={{ display: "block", fontSize: 13 }}>
                 🎯 Następny ruch: <b>{NEXT_ACTION_LABEL[nextMove.icp.bestNextAction]}</b> — {nextMove.l.company}
                 <span className="muted" style={{ marginLeft: 6, fontSize: 12 }}>ICP {nextMove.icp.score}/100</span>
-              </div>
+              </span>
               {nextMove.icp.topReasons.length > 0 && (
-                <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>{nextMove.icp.topReasons.map((r) => "✓ " + r).join("  ")}</div>
+                <span className="muted" style={{ display: "block", fontSize: 11, marginTop: 2 }}>{nextMove.icp.topReasons.map((r) => "✓ " + r).join("  ")}</span>
               )}
-            </div>
+            </button>
           )}
 
           {/* 💸 ROI kampanii — z realnego store: przychód wygranych leadów przypięty do kampanii. */}

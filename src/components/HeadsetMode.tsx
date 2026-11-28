@@ -16,6 +16,8 @@ import { SmartConversation, type SmartState } from "../lib/smartConversation";
 import { DEFAULT_ENDPOINT } from "../lib/endpoint";
 import { enrollVoice, hasVoiceProfile } from "../lib/voiceEnroll";
 import { useEscape } from "../hooks/useEscape";
+import { useModalFocusTrap } from "./Modal";
+import { acquireVoice, releaseVoice } from "../lib/voiceSession";
 import { isDesktop } from "../lib/desktop";
 import { abortOmniPilot, executeOmniVoiceCommand } from "../lib/omniPilot";
 import { stopOmniSentinel } from "../lib/omniSentinel";
@@ -41,6 +43,7 @@ const LABEL: Record<SmartState, string> = {
  */
 export default function HeadsetMode({ onClose }: { onClose: () => void }) {
   useEscape(onClose);
+  const dialogTrap = useModalFocusTrap();
   const { settings } = useStore();
   const [phase, setPhase] = useState<SmartState>("listening");
   const [wakeMode, setWakeMode] = useState(true);
@@ -220,6 +223,8 @@ export default function HeadsetMode({ onClose }: { onClose: () => void }) {
   };
 
   useEffect(() => {
+    closed.current = false;
+    acquireVoice("headset", () => { convo.current?.stop(); });
     cue("wake");
     // Ciągłość: jeśli rozmawialiśmy niedawno, wznów wątek (JARVIS pamięta, o czym była mowa).
     history.current = loadLiveThread();
@@ -230,19 +235,18 @@ export default function HeadsetMode({ onClose }: { onClose: () => void }) {
       onNext: () => void musicCommand("next"),
       onPrev: () => void musicCommand("prev"),
     });
-    convo.current = buildEngine();
-    void convo.current.start();
     return () => {
       closed.current = true;
       convo.current?.stop();
       stopSpeaking();
+      releaseVoice("headset");
       stopHeadsetControls();
       releaseAwake();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Zmiana trybu wake/ciągły → przebuduj silnik.
+  // Zmiana trybu wake/ciągły (oraz pierwszy montaż) → zbuduj silnik raz.
   useEffect(() => {
     if (!closed.current) restart();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -252,16 +256,17 @@ export default function HeadsetMode({ onClose }: { onClose: () => void }) {
     convo.current?.stop();
     setEnrolling("Za chwilę nagram Twój głos — mów spokojnie, np. policz do dziesięciu.");
     const r = await enrollVoice(3, (i, t) => setEnrolling(`🎙 Próbka ${i}/${t} — mów teraz…`));
+    if (closed.current) return;
     setEnrolling(r.ok ? "✅ Nauczyłem się Twojego głosu — blokada głosu włączona." : `❌ ${r.error}`);
-    setTimeout(() => { setEnrolling(""); restart(); }, 1600);
+    setTimeout(() => { if (!closed.current) { setEnrolling(""); restart(); } }, 1600);
   };
 
   const voiceLockOn = !!settings.voiceLock && (settings.voiceProfile?.length || 0) > 0;
   const scale = 1 + Math.min(0.5, level * 0.6) + (phase === "capturing" ? 0.06 : 0);
 
   return (
-    <div className="headset">
-      <button className="voicemode-exit" onClick={onClose}>✕ Zakończ</button>
+    <div {...dialogTrap} className="headset" role="dialog" aria-modal="true" aria-label="Tryb Słuchawki">
+      <button type="button" className="voicemode-exit" onClick={onClose}>✕ Zakończ</button>
 
       <div className="headset-core" style={{ transform: `scale(${scale})` }} data-phase={phase} />
       <div className="headset-status">{LABEL[phase]}</div>

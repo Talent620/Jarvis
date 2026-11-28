@@ -96,6 +96,7 @@ export default function PermissionDialog({
       if (startTimer) clearTimeout(startTimer);
       if (deadline) clearTimeout(deadline);
       listener?.stop();
+      stopSpeaking();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

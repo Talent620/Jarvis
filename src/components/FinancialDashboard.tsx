@@ -48,13 +48,18 @@ export default function FinancialDashboard({ onClose }: { onClose: () => void })
         ? `💰 Dodano projekt: ${p.name}. W CRM jest ${nameMatches.length} klientów „${clientName}" — nie zgaduję, którego dotyczy (bez auto-połączenia).`
         : `💰 Dodano projekt: ${p.name}`);
   };
-  const setStatus = (id: string, status: FinanceStatus) => {
+  const setStatus = async (id: string, status: FinanceStatus) => {
     // „Opłacone" NIE ustawia po cichu pełnej wpłaty — pytamy o realnie wpłaconą kwotę (domyślnie reszta do zapłaty).
     if (status === "oplacone") {
       const p = (store.data.financeProjects || []).find((x) => x.id === id);
       if (!p) return;
       const due = Math.max(0, (Number(p.amount) || 0) - (Number(p.paidAmount) || 0));
-      const ans = window.prompt(`Ile realnie wpłacono na „${p.name}"? (zł)\nDo zapłaty pozostało: ${zl(due)}`, String(due));
+      const { requestPrompt } = await import("../lib/promptDialog");
+      const ans = await requestPrompt(`Ile realnie wpłacono na „${p.name}"? (zł)\nDo zapłaty pozostało: ${zl(due)}`, {
+        title: "Potwierdź wpłatę",
+        defaultValue: String(due),
+        confirmLabel: "Zapisz wpłatę",
+      });
       if (ans === null) return; // anulowano — status bez zmian
       const amount = Number(ans.replace(",", "."));
       store.setData((d) => {

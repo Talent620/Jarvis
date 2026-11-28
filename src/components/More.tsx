@@ -207,17 +207,22 @@ export default function More({
     }
   }
 
+  const OVERLAY_ITEMS = new Set(["boss", "command", "notifications", "hud", "screen"]);
+
+  const openItem = (it: Item | undefined) => {
+    if (!it) return;
+    track(it.id);
+    it.fn();
+    if (OVERLAY_ITEMS.has(it.id)) onClose();
+  };
+
   const Tile = (it: Item) => (
     <button
       key={it.id}
       type="button"
       className="menu-tile"
       title={it.desc}
-      onClick={() => {
-        track(it.id);
-        onClose();
-        it.fn();
-      }}
+      onClick={() => openItem(it)}
     >
       <span className="ic" aria-hidden="true">{it.icon}</span>
       <span className="nm">{it.name}</span>
@@ -245,7 +250,10 @@ export default function More({
               <button
                 type="button"
                 className="journal-card"
-                onClick={() => { requestScreen(a.screen); onClose(); }}
+                onClick={() => {
+                  requestScreen(a.screen);
+                  if (a.screen === "boss" || a.screen === "hud") onClose();
+                }}
                 style={{ display: "block", width: "100%", textAlign: "left", marginBottom: 10, padding: "10px 12px", borderRadius: 12, border: "1px solid var(--gold)", background: "linear-gradient(135deg, rgba(245,200,90,.08), transparent 70%)", cursor: "pointer" }}
               >
                 <span style={{ fontSize: 11, fontWeight: 700, color: "var(--gold)" }}>⚡ TERAZ</span>
@@ -272,7 +280,7 @@ export default function More({
                 {CENTER_GOALS.map((g) => {
                   const target = byId.get(g.opens);
                   return (
-                    <button key={g.id} type="button" className="menu-tile" title={g.desc} onClick={() => { onClose(); target?.fn?.(); }}>
+                    <button key={g.id} type="button" className="menu-tile" title={g.desc} onClick={() => openItem(target)}>
                       <span className="ic" aria-hidden="true">{g.icon}</span>
                       <span className="nm">{g.label}</span>
                       <span className="ds">{g.desc}</span>

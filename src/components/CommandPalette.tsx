@@ -1,10 +1,12 @@
 import { useState, useRef, useEffect, useMemo } from "react";
 import { rankCommands, type CommandItem } from "../lib/commandPalette";
 import { useEscape } from "../hooks/useEscape";
+import { useModalFocusTrap } from "./Modal";
 
 // ⌘K / Ctrl+K — spotlight do WSZYSTKIEGO: panele, narzędzia, akcje. Klawiatura: ↑↓ Enter Esc.
 export default function CommandPalette({ commands, onClose }: { commands: CommandItem[]; onClose: () => void }) {
   useEscape(onClose);
+  const dialogTrap = useModalFocusTrap();
   const [q, setQ] = useState("");
   const [sel, setSel] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -25,8 +27,15 @@ export default function CommandPalette({ commands, onClose }: { commands: Comman
   };
 
   return (
-    <div className="sheet cmdk-sheet" onClick={onClose} role="dialog" aria-modal="true" aria-label="Szybkie polecenia">
-      <div className="cmdk" onClick={(e) => e.stopPropagation()}>
+    <div className="sheet cmdk-sheet" onClick={onClose}>
+      <div
+        {...dialogTrap}
+        className="cmdk"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Szybkie polecenia"
+        onClick={(e) => e.stopPropagation()}
+      >
         <input
           ref={inputRef}
           className="cmdk-input"
@@ -41,6 +50,7 @@ export default function CommandPalette({ commands, onClose }: { commands: Comman
           {results.map((c, i) => (
             <button
               key={c.id}
+              type="button"
               className={`cmdk-item ${i === sel ? "on" : ""}`}
               onMouseEnter={() => setSel(i)}
               onClick={() => exec(c)}

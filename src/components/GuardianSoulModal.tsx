@@ -130,24 +130,30 @@ export default function GuardianSoulModal({ onClose, onStartTalk }: GuardianSoul
   const [customValueDraft, setCustomValueDraft] = useState("");
   const [redLineDraft, setRedLineDraft] = useState("");
 
-  // Stan Przewodnika Oddechu 4-4-6
+  // Stan Przewodnika Oddechu 4-4-6 (czysty automat bez zagnieżdżonych setState wewnątrz updatera)
+  const [breathState, setBreathState] = useState(() => ({
+    phaseIdx: 0,
+    left: BREATH_PHASES[0].seconds,
+    cycles: 0,
+  }));
   const [breathActive, setBreathActive] = useState(false);
-  const [breathPhaseIdx, setBreathPhaseIdx] = useState(0);
-  const [breathLeft, setBreathLeft] = useState(BREATH_PHASES[0].seconds);
-  const [breathCycles, setBreathCycles] = useState(0);
+  const breathPhaseIdx = breathState.phaseIdx;
+  const breathLeft = breathState.left;
+  const breathCycles = breathState.cycles;
+  const setBreathPhaseIdx = (idx: number) => setBreathState((prev) => ({ ...prev, phaseIdx: idx }));
+  const setBreathLeft = (sec: number) => setBreathState((prev) => ({ ...prev, left: sec }));
 
   useEffect(() => {
     if (!breathActive) return;
     const timer = window.setInterval(() => {
-      setBreathLeft((prev) => {
-        if (prev > 1) return prev - 1;
-        setBreathPhaseIdx((curIdx) => {
-          const nextIdx = (curIdx + 1) % BREATH_PHASES.length;
-          if (nextIdx === 0) setBreathCycles((c) => c + 1);
-          setBreathLeft(BREATH_PHASES[nextIdx].seconds);
-          return nextIdx;
-        });
-        return prev;
+      setBreathState((prev) => {
+        if (prev.left > 1) return { ...prev, left: prev.left - 1 };
+        const nextIdx = (prev.phaseIdx + 1) % BREATH_PHASES.length;
+        return {
+          phaseIdx: nextIdx,
+          left: BREATH_PHASES[nextIdx].seconds,
+          cycles: nextIdx === 0 ? prev.cycles + 1 : prev.cycles,
+        };
       });
     }, 1000);
     return () => window.clearInterval(timer);

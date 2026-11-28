@@ -120,8 +120,13 @@ export default function WebStudio({ onClose, initialContext }: { onClose: () => 
     toast(`↩ Przywrócono wersję z ${new Date(v.at).toLocaleString("pl-PL")} (nie zapisano — kliknij 💾, by utrwalić).`);
   };
   const delProject = (id: string) => { removeSiteProject(id); if (projId === id) { setProjId(null); setProjName(""); } refreshProjs(); };
-  const renameProj = (p: SiteProject) => {
-    const n = window.prompt("Nazwa projektu:", p.name);
+  const renameProj = async (p: SiteProject) => {
+    const { requestPrompt } = await import("../lib/promptDialog");
+    const n = await requestPrompt("Nazwa projektu:", {
+      title: "Zmień nazwę projektu strony",
+      defaultValue: p.name,
+      confirmLabel: "Zapisz",
+    });
     if (n && n.trim()) { renameSiteProject(p.id, n.trim()); if (projId === p.id) setProjName(n.trim()); refreshProjs(); }
   };
   const exportProject = (id: string) => {
@@ -338,7 +343,7 @@ export default function WebStudio({ onClose, initialContext }: { onClose: () => 
               <div style={{ display: "flex", gap: 6, marginBottom: 10, alignItems: "stretch" }}>
                 {WEB_STEPS.map((s, i) => (
                   <div key={s.id} style={{ flex: 1, textAlign: "center", padding: "6px 4px", borderRadius: 8, fontSize: 11,
-                    background: i === info.index ? "color-mix(in srgb, var(--cyan, #6ce7ff) 14%, transparent)" : "transparent",
+                    background: i === info.index ? "rgba(108, 231, 255, 0.14)" : "transparent",
                     border: `1px solid ${i <= info.index ? "var(--cyan, #6ce7ff)" : "var(--line, #234)"}`,
                     opacity: i <= info.index ? 1 : 0.55, fontWeight: i === info.index ? 700 : 400 }}>
                     {i + 1}. {s.label}
@@ -544,7 +549,7 @@ export default function WebStudio({ onClose, initialContext }: { onClose: () => 
           )}
           {/* Ucięte demo — nie udajemy gotowego. Domyślne pobranie usunięte; jasne opcje naprawy. */}
           {brokenDemo && (
-            <div style={{ marginTop: 8, padding: "10px 12px", borderRadius: 10, border: "1px solid #ff6b6b", background: "color-mix(in srgb, #ff6b6b 8%, transparent)" }}>
+            <div style={{ marginTop: 8, padding: "10px 12px", borderRadius: 10, border: "1px solid #ff6b6b", background: "rgba(255, 107, 107, 0.08)" }}>
               <div style={{ fontSize: 13, fontWeight: 600, color: "#ff6b6b" }}>⚠ Nie udało się dokończyć strony</div>
               <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
                 {brokenDemo.keptPrevious
@@ -691,7 +696,7 @@ export default function WebStudio({ onClose, initialContext }: { onClose: () => 
                   <div style={{ padding: "6px 10px" }}>
                     <div style={{ fontSize: 11, color: "var(--text-dim)", textTransform: "uppercase" }}>{host}</div>
                     <div style={{ fontSize: 13, fontWeight: 600 }}>{m.ogTitle || m.title || "(brak og:title)"}</div>
-                    <div style={{ fontSize: 12, color: "var(--muted)" }}>{m.ogDescription || m.description || ""}</div>
+                    <div style={{ fontSize: 12, color: "var(--text-dim)" }}>{m.ogDescription || m.description || ""}</div>
                   </div>
                 </div>
                 {seo.issues.length > 0 && (

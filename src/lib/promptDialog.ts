@@ -49,11 +49,19 @@ export function resolvePromptDialog(value: string | null): void {
   if (resolve) resolve(value);
 }
 
-export function requestPrompt(message: string, opts: PromptDialogOptions = {}): Promise<string | null> {
+export function requestPrompt(
+  messageOrOpts: string | (PromptDialogOptions & { message: string }),
+  opts: PromptDialogOptions = {},
+): Promise<string | null> {
+  const normalized =
+    typeof messageOrOpts === "string"
+      ? { message: messageOrOpts, ...opts }
+      : messageOrOpts;
+  const { message, ...rest } = normalized;
   if (subscribers.size === 0) {
     try {
       if (typeof window !== "undefined" && typeof window.prompt === "function") {
-        return Promise.resolve(window.prompt(message, opts.defaultValue ?? ""));
+        return Promise.resolve(window.prompt(message, rest.defaultValue ?? ""));
       }
     } catch {
       /* Electron / WebView blokuje window.prompt */
@@ -74,7 +82,7 @@ export function requestPrompt(message: string, opts: PromptDialogOptions = {}): 
     activeRequest = {
       id: ++seq,
       message,
-      ...opts,
+      ...rest,
     };
     notify();
   });

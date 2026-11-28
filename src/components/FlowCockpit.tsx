@@ -246,6 +246,7 @@ export default function FlowCockpit({ onClose, onDebrief }: FlowCockpitProps) {
       title="⚡ JARVIS Flow — Reżyser Skupienia"
       ariaLabel="JARVIS Flow — Reżyser Skupienia"
       className="flow-modal-panel"
+      dirty={running}
       onClose={onClose}
     >
       <div className="flow-stack">

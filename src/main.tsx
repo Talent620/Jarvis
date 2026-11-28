@@ -2,6 +2,7 @@ import React, { Suspense } from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import ErrorBoundary from "./components/ErrorBoundary";
+import ScreenSkeleton from "./components/ScreenSkeleton";
 import { toast } from "./lib/toast";
 import { logError } from "./lib/errorLog";
 import "./styles/index.css";
@@ -10,6 +11,32 @@ import { installSecretsVault } from "./lib/secretsVault";
 import { applyPerformanceProfile } from "./lib/performanceProfile";
 import { setChatStorageWarner } from "./lib/chats";
 import { initSystemMcp } from "./lib/systemMcp";
+
+// Kompatybilność Chrome 79 / Samsung S9 (ES2019): bezpieczne polyfille dla `replaceAll` (ES2021)
+// oraz `structuredClone` (Chrome 98+, używane wewnętrznie m.in. przez pdfjs-dist).
+if (typeof (String.prototype as unknown as { replaceAll?: unknown }).replaceAll !== "function") {
+  Object.defineProperty(String.prototype, "replaceAll", {
+    configurable: true,
+    writable: true,
+    value(search: string | RegExp, replacement: string | ((substring: string, ...args: unknown[]) => string)): string {
+      if (search instanceof RegExp) {
+        if (search.flags.indexOf("g") === -1) {
+          throw new TypeError("String.prototype.replaceAll called with a non-global RegExp argument");
+        }
+        return this.replace(search, replacement as never);
+      }
+      return String(this).split(String(search)).join(typeof replacement === "function" ? replacement(String(search)) : String(replacement));
+    },
+  });
+}
+if (typeof globalThis.structuredClone !== "function") {
+  (globalThis as unknown as { structuredClone: <T>(val: T) => T }).structuredClone = <T,>(val: T): T => {
+    if (val === undefined || val === null || typeof val !== "object") return val;
+    if (val instanceof Uint8Array) return new Uint8Array(val) as unknown as T;
+    if (val instanceof ArrayBuffer) return val.slice(0) as unknown as T;
+    return JSON.parse(JSON.stringify(val)) as T;
+  };
+}
 
 // Opcjonalny, OPT-IN podgląd „Neural Interface" pod hash-route `#neural` — ładowany leniwie,
 // więc framer-motion/Tailwind nie wchodzą do głównego bundla zwykłych użytkowników.
@@ -74,7 +101,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <ErrorBoundary label="głównego interfejsu">
       {isNeural ? (
-        <Suspense fallback={null}>
+        <Suspense fallback={<ScreenSkeleton name="Neural Interface" />}>
           <NeuralInterface />
         </Suspense>
       ) : (

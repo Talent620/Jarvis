@@ -1,5 +1,5 @@
 import InterfaceSwitch from "./InterfaceSwitch";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, BarChart3, BrainCircuit, Check, Clock3, Download, Mail, PanelsTopLeft, PlugZap, RefreshCw, ShieldCheck } from "lucide-react";
 import { store } from "../lib/store";
 import { SETTINGS_TAB_META, DEFAULT_SETTINGS_GROUP, groupOfTab, GOOGLE_PLACES_KEY_WARNING, type SettingsGroup, type SettingsTab } from "../lib/settingsModel";
@@ -207,6 +207,25 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
     listMics().then(setMics);
   }, []);
 
+  const lastStoreSettingsRef = useRef<Settings>(store.settings);
+  useEffect(() => {
+    return store.subscribe(() => {
+      const prevStore = lastStoreSettingsRef.current;
+      const curStore = store.settings;
+      if (curStore === prevStore) return; // zmiana tylko w store.data — nie nadpisuj edytowanych pól
+      lastStoreSettingsRef.current = curStore;
+      setS((local) => {
+        const next = { ...local } as unknown as Record<string, unknown>;
+        for (const k of Object.keys(curStore) as (keyof Settings)[]) {
+          if (curStore[k] !== prevStore[k]) {
+            next[k as string] = k === "keys" ? { ...curStore.keys } : curStore[k];
+          }
+        }
+        return next as unknown as Settings;
+      });
+    });
+  }, []);
+
   useEffect(() => {
     setTabRaw(initialTab);
     setSettingsGroup(groupOfTab(initialTab));
@@ -239,10 +258,15 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
     }
     setS(merged);
     store.setSettings(merged);
+    lastStoreSettingsRef.current = store.settings;
   };
   // GŁOS: zmiany obowiązują OD RAZU i nie giną po zamknięciu bez „Zapisz" —
   // (to było źródło „głos się nie zmienia": wybór ginął, bo nie był utrwalany).
-  const setVoice = (patch: Partial<Settings>) => { setS((prev) => ({ ...prev, ...patch })); store.setSettings(patch); };
+  const setVoice = (patch: Partial<Settings>) => {
+    setS((prev) => ({ ...prev, ...patch }));
+    store.setSettings(patch);
+    lastStoreSettingsRef.current = store.settings;
+  };
   // JEDEN wybór silnika głosu (źródło prawdy) — steruje, co pokazujemy i co naprawdę zabrzmi.
   const voiceMode = resolveVoiceMode(s);
   // Język interfejsu (do etykiet i18n w Ustawieniach).
@@ -781,7 +805,7 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
               }); })()}
 
               <details className="journal-card" style={{ margin: "12px 0", padding: "10px 12px" }}>
-                <summary style={{ cursor: "pointer", fontWeight: 600, color: "var(--muted)" }}>
+                <summary style={{ cursor: "pointer", fontWeight: 600, color: "var(--text-dim)" }}>
                   🔧 Diagnostyka zaawansowana i ręczna konfiguracja (klucze, modele, serwery)
                 </summary>
                 <div style={{ marginTop: 10 }}>

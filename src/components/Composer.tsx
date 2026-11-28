@@ -19,6 +19,7 @@ export default function Composer({
   busy,
   micSupported,
   councilAvailable,
+  externalDraft,
 }: {
   onSend: (text: string, opts?: { council?: boolean; research?: boolean }) => void;
   onStop?: () => void;
@@ -33,6 +34,7 @@ export default function Composer({
   busy: boolean;
   micSupported: boolean;
   councilAvailable?: boolean;
+  externalDraft?: { id: number; text: string } | null;
 }) {
   const [text, setText] = useState("");
   const [council, setCouncil] = useState(false);
@@ -43,6 +45,21 @@ export default function Composer({
   const sentHistory = useRef<string[]>([]); // historia wysłanych poleceń (strzałka ↑/↓)
   const histIdx = useRef<number>(-1);
   const taRef = useRef<HTMLTextAreaElement>(null);
+
+  // Bezpieczny import z zewnętrznego linku jarvis://run lub udostępnienia systemowego:
+  // wypełnia pole tekstowe i ustawia fokus zamiast wykonywać nieznaną komendę w ciemno.
+  useEffect(() => {
+    if (!externalDraft?.text) return;
+    setText(externalDraft.text);
+    histIdx.current = -1;
+    requestAnimationFrame(() => {
+      const el = taRef.current;
+      if (!el) return;
+      el.style.height = "auto";
+      el.style.height = Math.min(el.scrollHeight, 136) + "px";
+      el.focus();
+    });
+  }, [externalDraft]);
 
   // 🧲 Anticipatory recall: gdy to, co piszesz, mocno pokrywa się z czymś z Twojej
   // historii — pokaż cichy dymek „masz to już u siebie". Debounce, tylko gdy włączone
@@ -116,7 +133,7 @@ export default function Composer({
       {imagePreview && (
         <div className="img-preview">
           <img src={imagePreview} alt="załącznik" />
-          <button className="img-x" onClick={onRemoveImage} title="Usuń zdjęcie" aria-label="Usuń zdjęcie">
+          <button type="button" className="img-x" onClick={onRemoveImage} title="Usuń zdjęcie" aria-label="Usuń zdjęcie">
             <X size={12} strokeWidth={2.2} />
           </button>
         </div>
@@ -129,17 +146,18 @@ export default function Composer({
           <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             Masz to już u siebie: <b>{hint.title || hint.type}</b>
           </span>
-          <button className="chip" onClick={() => { onRecall(text.trim()); setHint(null); }}>Pokaż</button>
-          <button className="chip" onClick={() => { dismissed.current = hint.id; setHint(null); }} title="Ukryj" aria-label="Ukryj podpowiedź">
+          <button type="button" className="chip" onClick={() => { onRecall(text.trim()); setHint(null); }}>Pokaż</button>
+          <button type="button" className="chip" onClick={() => { dismissed.current = hint.id; setHint(null); }} title="Ukryj" aria-label="Ukryj podpowiedź">
             <X size={13} strokeWidth={2} />
           </button>
         </div>
       )}
       <div className="composer-tools">
-        <button className="composer-pill" onClick={onAttach} title="Zdjęcie / aparat (możesz też wkleić Ctrl+V lub upuścić plik)" aria-label="Dodaj obraz" disabled={busy}>
+        <button type="button" className="composer-pill" onClick={onAttach} title="Zdjęcie / aparat (możesz też wkleić Ctrl+V lub upuścić plik)" aria-label="Dodaj obraz" disabled={busy}>
           <Image size={14} strokeWidth={1.9} /> <span className="pill-label">Obraz</span>
         </button>
         <button
+          type="button"
           className={`composer-pill ${research ? "on" : ""}`}
           onClick={() => { hapticTap("light"); setResearch((v) => !v); }}
           title={research ? "Głębokie badanie WŁĄCZONE — JARVIS zrobi dokładny research ze źródłami" : "Głębokie badanie: dokładny research w sieci ze źródłami [1][2]"}
@@ -151,6 +169,7 @@ export default function Composer({
         </button>
         {councilAvailable && (
           <button
+            type="button"
             className={`composer-pill ${council ? "on" : ""}`}
             onClick={() => { hapticTap("light"); setCouncil((v) => !v); }}
             title={council ? "Konsylium WŁĄCZONE — to pytanie pójdzie do kilku modeli" : "Konsylium: zapytaj kilka modeli o to pytanie"}
@@ -163,6 +182,7 @@ export default function Composer({
         )}
         {text.trim() && (
           <button
+            type="button"
             className="composer-pill"
             onClick={() => void speak(text, { ...store.settings, speak: true }).catch(() => {})}
             title="Przeczytaj wpisany/wklejony tekst na głos (dosłownie)"
@@ -174,6 +194,7 @@ export default function Composer({
         <div className="spacer" />
         {onCommandPalette && (
           <button
+            type="button"
             className="composer-pill composer-kbd"
             onClick={onCommandPalette}
             title="Szybkie polecenia (Ctrl+K lub /)"
@@ -227,6 +248,7 @@ export default function Composer({
         />
         {micSupported && (
           <button
+            type="button"
             className={`mic ${micOn ? "on" : ""}`}
             onClick={() => { hapticTap("medium"); onMic(); }}
             title={micOn ? "Zatrzymaj mikrofon" : "Mów"}
@@ -236,11 +258,12 @@ export default function Composer({
           </button>
         )}
         {busy ? (
-          <button className="send stop" onClick={() => { hapticTap("medium"); onStop?.(); }} title="Zatrzymaj" aria-label="Zatrzymaj generowanie">
+          <button type="button" className="send stop" onClick={() => { hapticTap("medium"); onStop?.(); }} title="Zatrzymaj" aria-label="Zatrzymaj generowanie">
             <Square size={15} fill="currentColor" strokeWidth={2} />
           </button>
         ) : (
           <button
+            type="button"
             className="send"
             onClick={submit}
             disabled={!text.trim() && !imagePreview}

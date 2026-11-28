@@ -6,6 +6,8 @@ import { keepAwake, releaseAwake } from "../lib/wakeLock";
 import { subscribeLevel } from "../lib/audioLevel";
 import { setAutoConsent } from "../lib/permissions";
 import { useEscape } from "../hooks/useEscape";
+import { useModalFocusTrap } from "./Modal";
+import { acquireVoice, releaseVoice } from "../lib/voiceSession";
 import { BOSS_GREETING, bossSystem, bossQuickActions, bossVoiceProfile } from "../lib/boss";
 import { jarvisBriefing } from "../lib/capabilities";
 import { bossMemoryDigest } from "../lib/bossMemory";
@@ -33,6 +35,7 @@ const LABEL: Record<LoopState, string> = {
  */
 export default function BossMode({ onClose }: { onClose: () => void }) {
   useEscape(onClose);
+  const dialogTrap = useModalFocusTrap();
   const [state, setState] = useState<LoopState>("listening");
   const [caption, setCaption] = useState("Tryb Szefa online. Wydaj rozkaz głosem.");
   const [detail, setDetail] = useState("");
@@ -106,6 +109,7 @@ export default function BossMode({ onClose }: { onClose: () => void }) {
       { verify: true, captureDecisions: true, stallMs: 9000, insight: true },
     );
     loopRef.current = loop;
+    acquireVoice("boss", () => { loop.stop(); });
     void (async () => {
       await keepAwake().catch(() => {});
       // Niezawodność: bez mózgu nie udawaj, że działasz — powiedz wprost i pokieruj.
@@ -121,13 +125,13 @@ export default function BossMode({ onClose }: { onClose: () => void }) {
       try { await speak(BOSS_GREETING, { ...store.settings, speak: true, ...vpRef.current }); } catch { /* brak głosu — trudno */ }
       if (!cancelled) loop.start();
     })();
-    return () => { cancelled = true; loop.stop(); stopSpeaking(); releaseAwake(); setAutoConsent(false); loopRef.current = null; };
+    return () => { cancelled = true; loop.stop(); stopSpeaking(); releaseVoice("boss"); releaseAwake(); setAutoConsent(false); loopRef.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
     <div className="sheet bossmode" onClick={(e) => e.stopPropagation()}>
-      <div className="bossmode-inner">
+      <div {...dialogTrap} className="bossmode-inner" role="dialog" aria-modal="true" aria-label="Tryb Szefa">
         <div className="bossmode-title">⬢ TRYB SZEFA</div>
         <div className="bossmode-sub">AGENT GŁOSOWY · ROZUMIEM I WYKONUJĘ ROZKAZY</div>
         <div className="bossmode-access" data-full={fullAccess}>

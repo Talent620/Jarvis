@@ -223,11 +223,16 @@ export default function Conversation({
         let last: string | undefined;
         try { last = localStorage.getItem("jarvis.pulse.last") || undefined; } catch { /* ignore */ }
         pulse = livingPulse(d, Date.now(), last);
-        if (pulse) { try { localStorage.setItem("jarvis.pulse.last", pulse.key); } catch { /* ignore */ } }
       } catch { /* ignore */ }
       try { entropy = lifeEntropy(d, Date.now()); } catch { /* ignore */ }
       try { collision = ideaCollider(d, dayNumber(Date.now())); } catch { /* ignore */ }
     }
+    const pulseKey = pulse?.key;
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    useEffect(() => {
+      if (!pulseKey) return;
+      try { localStorage.setItem("jarvis.pulse.last", pulseKey); } catch { /* ignore */ }
+    }, [pulseKey]);
     const entColor = !entropy ? "var(--cyan)" : entropy.score < 20 ? "#39d98a" : entropy.score < 45 ? "var(--cyan)" : entropy.score < 70 ? "var(--gold)" : "#ff6b6b";
     return (
       <div className="convo">

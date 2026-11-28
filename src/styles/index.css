@@ -1741,14 +1741,70 @@ button:disabled {
   cursor: not-allowed;
 }
 @media (hover: hover) {
-  .btn:hover:not(:disabled) {
+  .btn:hover:not(:disabled),
+  .btn-secondary:hover:not(:disabled) {
     border-color: var(--accent-ring);
     background: var(--surface-hover);
   }
-  .btn.primary:hover:not(:disabled) {
+  .btn.primary:hover:not(:disabled),
+  .btn-primary:hover:not(:disabled) {
     box-shadow: 0 6px 22px rgba(56, 189, 248, 0.34);
     filter: brightness(1.05);
   }
+}
+.btn-primary,
+.btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 12px;
+  padding: 10px 16px;
+  min-height: 44px;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  transition: transform 0.12s ease, filter 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+.btn-primary {
+  background: var(--accent-grad);
+  border: 1px solid transparent;
+  color: #041522;
+  box-shadow: 0 4px 16px rgba(56, 189, 248, 0.22);
+}
+.btn-secondary {
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  color: var(--text);
+}
+.btn-primary:disabled,
+.btn-secondary:disabled {
+  background: var(--surface-2);
+  color: var(--text-dim);
+  border-color: var(--line-strong);
+  box-shadow: none;
+  opacity: 0.72;
+  cursor: not-allowed;
+}
+body.theme-light .btn-primary { color: #ffffff; box-shadow: 0 4px 14px rgba(2, 132, 199, 0.24); }
+body.theme-editorial .btn-primary { color: #fffdf9; box-shadow: 0 4px 14px rgba(16, 35, 50, 0.2); }
+.input {
+  width: 100%;
+  box-sizing: border-box;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-family: inherit;
+  font-size: 14px;
+}
+.input:focus {
+  outline: none;
+  border-color: var(--cyan);
+  box-shadow: 0 0 0 2px var(--accent-ring);
 }
 .muted {
   color: var(--text-dim);
@@ -1878,6 +1934,11 @@ button:disabled {
   padding: 3px 9px;
   cursor: default;
 }
+.journal-card button.chip {
+  cursor: pointer;
+  min-height: 34px;
+  padding: 5px 11px;
+}
 
 /* --- Wizja HUD (kamera) --- */
 .sheet.hud {
@@ -1971,6 +2032,10 @@ button:disabled {
   flex-direction: column;
   align-items: center;
   padding: 24px;
+  width: 100%;
+  max-height: 100%;
+  overflow-y: auto;
+  box-sizing: border-box;
 }
 
 /* Kursor „pisania" przy odpowiedzi na żywo */
@@ -2610,9 +2675,14 @@ input:focus, textarea:focus, select:focus {
 
 /* ✨ Karta wartości — ile JARVIS dziś za Ciebie zrobił (subtelna, klikalna). */
 .value-card {
+  display: block;
+  width: calc(100% - 16px);
+  min-height: 44px;
   margin: 0 8px 8px;
   padding: 7px 11px;
+  font-family: inherit;
   font-size: 12.5px;
+  text-align: left;
   border-radius: 10px;
   border: 1px solid rgba(47, 191, 113, 0.4);
   background: rgba(47, 191, 113, 0.07);
@@ -3500,7 +3570,10 @@ select:focus-visible {
 }
 html.low-power .bubble,
 html.low-power .omni-dot.pulse,
-html.low-power .omni-reticle-ring {
+html.low-power .omni-reticle-ring,
+html.low-power .orb:not(.speaking):not(.listening):not(.thinking) .ring,
+html.low-power .orb:not(.speaking):not(.listening):not(.thinking) .sweep,
+html.low-power .orb:not(.speaking):not(.listening):not(.thinking) .halo {
   animation: none !important;
 }
 
@@ -4007,7 +4080,7 @@ body.theme-editorial .omni-btn-deny {
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--muted);
+  color: var(--text-dim);
   margin-bottom: 4px;
 }
 .forge-goal-title {

@@ -23,13 +23,21 @@ export default function Transcribe({ onClose }: { onClose: () => void }) {
   const chunks = useRef<Blob[]>([]);
   const stream = useRef<MediaStream | null>(null);
   const timer = useRef<number | null>(null);
+  const unmountedRef = useRef(false);
 
   // Sprzątanie przy zamknięciu panelu (także w trakcie nagrywania): zatrzymaj
   // timer, recorder i zwolnij mikrofon — bez „utkniętego" mikrofonu w tle.
   useEffect(() => {
+    unmountedRef.current = false;
     return () => {
+      unmountedRef.current = true;
       if (timer.current) clearInterval(timer.current);
-      try { if (rec.current && rec.current.state !== "inactive") rec.current.stop(); } catch { /* ignore */ }
+      try {
+        if (rec.current) {
+          rec.current.onstop = null;
+          if (rec.current.state !== "inactive") rec.current.stop();
+        }
+      } catch { /* ignore */ }
       stream.current?.getTracks().forEach((t) => t.stop());
     };
   }, []);
@@ -37,18 +45,23 @@ export default function Transcribe({ onClose }: { onClose: () => void }) {
   const start = async () => {
     if (!transcribeSupported()) { toast("To urządzenie nie wspiera nagrywania."); return; }
     try {
-      stream.current = await navigator.mediaDevices.getUserMedia({ audio: micAudioConstraints() });
+      const s = await navigator.mediaDevices.getUserMedia({ audio: micAudioConstraints() });
+      if (unmountedRef.current) {
+        s.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      stream.current = s;
       chunks.current = [];
       const mr = new MediaRecorder(stream.current);
       mr.ondataavailable = (e) => { if (e.data.size) chunks.current.push(e.data); };
-      mr.onstop = () => void finish();
+      mr.onstop = () => { if (!unmountedRef.current) void finish(); };
       mr.start();
       rec.current = mr;
       setPhase("recording");
       setSecs(0);
       timer.current = window.setInterval(() => setSecs((x) => x + 1), 1000);
     } catch {
-      toast("Brak dostępu do mikrofonu.");
+      if (!unmountedRef.current) toast("Brak dostępu do mikrofonu.");
     }
   };
 
@@ -68,9 +81,11 @@ export default function Transcribe({ onClose }: { onClose: () => void }) {
   }, [secs, phase]);
 
   const finish = async () => {
+    if (unmountedRef.current) return;
     setPhase("working");
     const blob = new Blob(chunks.current, { type: "audio/webm" });
     const r = await transcribeAudio(blob);
+    if (unmountedRef.current) return;
     if ("error" in r) { toast(r.error); setPhase("idle"); return; }
     setText(r.text || "(nic nie rozpoznano)");
     setPhase("done");

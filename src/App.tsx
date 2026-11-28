@@ -130,6 +130,8 @@ import { abortOmniPilot, executeOmniVoiceCommand } from "./lib/omniPilot";
 import { subscribeSentinelAlerts } from "./lib/omniSentinel";
 import { OmniPilotHud } from "./components/OmniPilotHud";
 import ScreenBoundary from "./components/ScreenBoundary";
+import PromptModal from "./components/PromptModal";
+import { requestPrompt } from "./lib/promptDialog";
 import { getWeather } from "./lib/weather";
 import { buildChiefBriefing, formatBriefing } from "./lib/chiefOfStaff";
 import { maybePrewarm, warmNow } from "./lib/prewarm";
@@ -146,6 +148,10 @@ import type { ChatMessage } from "./types";
 type PendingImage = { data: string; mediaType: string } | null;
 type SettingsRouteContext = { tab?: SettingsTab; anchor?: string };
 
+function localIsoDate(d = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
 // Lokalne proaktywne powitanie (bez API) — pora dnia + krótki raport.
 function buildGreeting(): string {
   const s = store.settings;
@@ -153,7 +159,7 @@ function buildGreeting(): string {
   const now = new Date();
   const h = now.getHours();
   const part = h < 12 ? "Dzień dobry" : h < 18 ? "Dobre popołudnie" : "Dobry wieczór";
-  const today = now.toISOString().slice(0, 10);
+  const today = localIsoDate(now);
   const tasks = d.tasks.filter((t) => !t.done).length;
   const events = d.calendar.filter((e) => e.start.slice(0, 10) === today).length;
   const cards = dueCount();
@@ -232,6 +238,7 @@ export default function App() {
   const [micOn, setMicOn] = useState(false);
   const [liveId, setLiveId] = useState<string | null>(null);
   const [pendingImage, setPendingImage] = useState<PendingImage>(null);
+  const [externalDraft, setExternalDraft] = useState<{ id: number; text: string } | null>(null);
   const [pendingConsent, setPendingConsent] = useState<PendingConsent | null>(null);
   const [step, setStep] = useState<string | null>(null);
   const [councilStep, setCouncilStep] = useState<string | null>(null);
@@ -448,9 +455,15 @@ export default function App() {
     }
     // Brak klucza AI komunikujemy spokojnie w nagłówku i na ekranie powitalnym (CTA „Dodaj darmowy klucz”),
     // bez zasłaniania pierwszego uruchomienia ścianą Ustawień.
-    // Skróty / udostępnienia → polecenie; jarvis://wake (nasłuch w tle) → start słuchania.
+    // Skróty / udostępnienia → bezpiecznie wstaw do pola polecenia (bez ślepego auto-wykonania);
+    // jarvis://wake (nasłuch w tle) → start słuchania.
     const dispose = registerIntents(
-      (text) => sendRef.current(text),
+      (text) => {
+        const clean = text.trim();
+        if (!clean) return;
+        setExternalDraft({ id: Date.now(), text: clean });
+        toast("📥 Wczytano polecenie ze skrótu — sprawdź i wyślij (Enter).");
+      },
       () => {
         stopSpeaking();
         feedback("wake");
@@ -461,7 +474,7 @@ export default function App() {
         if (store.settings.speak) void speak(text, store.settings).catch(() => {});
         if (micSupported) startListening(false);
       },
-      () => { stopSpeaking(); listenerRef.current?.stop(); setShowBoss(true); }, // jarvis://boss (hotword „szef”)
+      () => { stopSpeaking(); stopListening(); setShowBoss(true); }, // jarvis://boss (hotword „szef”)
     );
     if (store.settings.backgroundWake) startBackgroundWake();
     // Bramka zgód i podgląd kroków agenta.
@@ -1059,7 +1072,7 @@ export default function App() {
         stopSpeaking();
         if (store.settings.voiceModeWake) {
           // Słowo „Jarvis" otwiera pełnoekranowy tryb głosowy (bez patrzenia).
-          listenerRef.current?.stop();
+          stopListening();
           setShowVoice(true);
           return;
         }
@@ -1469,14 +1482,14 @@ export default function App() {
 
   // Świeże domknięcia dla akcji ⌘K (po zdefiniowaniu handlerów).
   actionsRef.current = {
-    boss: () => { stopSpeaking(); listenerRef.current?.stop(); setShowBoss(true); },
+    boss: () => { stopSpeaking(); stopListening(); setShowBoss(true); },
     exportmd: () => {
       const msgs = messagesRef.current;
       if (!msgs.length) { toast("Brak rozmowy do eksportu"); return; }
       copyWithToast(conversationToMarkdown(msgs.map((m) => ({ role: m.role, text: m.text }))), "Rozmowa skopiowana (Markdown) ✓");
     },
-    voicemode: () => { stopSpeaking(); listenerRef.current?.stop(); setShowVoice(true); },
-    live: () => { stopSpeaking(); listenerRef.current?.stop(); setShowLive(true); },
+    voicemode: () => { stopSpeaking(); stopListening(); setShowVoice(true); },
+    live: () => { stopSpeaking(); stopListening(); setShowLive(true); },
     newchat: newChat,
     private: togglePrivateChat,
     mic: toggleMic,
@@ -1674,7 +1687,7 @@ export default function App() {
         interim={interim}
         liveId={liveId}
         onSuggest={handleSend}
-        onRetry={() => { if (retryTextRef.current && !busy) handleSend(retryTextRef.current); }}
+        onRetry={() => { if (retryTextRef.current && !busyRef.current) handleSend(retryTextRef.current); }}
         thinking={busy}
         needsSetup={!hasUsableBrain()}
         onOpenKeys={() => setShowSettings(true)}
@@ -1690,7 +1703,7 @@ export default function App() {
             ? (buildLocalTime(availableUpdate.latest) || availableUpdate.latest)
             : undefined
         }
-        tasksToday={(store.data.tasks || []).filter((t) => !t.done && (t.due || "").slice(0, 10) === new Date().toISOString().slice(0, 10)).length}
+        tasksToday={(store.data.tasks || []).filter((t) => !t.done && (t.due || "").slice(0, 10) === localIsoDate()).length}
       />
 
       {tip && store.settings.tips !== false && nowCard === "suggestion" && (
@@ -1823,8 +1836,15 @@ export default function App() {
           className="chip"
           disabled={busy}
           onClick={() => {
-            const topic = window.prompt("Temat dla Rady Ekspertów (Inżynier + Strateg + Krytyk):");
-            if (topic && topic.trim()) void handleSend(`Narada: ${topic.trim()}`);
+            void (async () => {
+              const topic = await requestPrompt({
+                title: "Rada Ekspertów",
+                message: "Temat dla Rady Ekspertów (Inżynier + Strateg + Krytyk):",
+                placeholder: "np. czy warto migrować z chmury na własny serwer?",
+                confirmLabel: "Zwołaj naradę",
+              });
+              if (topic && topic.trim()) void handleSend(`Narada: ${topic.trim()}`);
+            })();
           }}
           title="Rada Ekspertów: Inżynier-Praktyk + Strateg-Finansista + Sceptyczny Krytyk równolegle"
         >
@@ -1870,6 +1890,7 @@ export default function App() {
         busy={busy}
         micSupported={micSupported}
         councilAvailable={councilMembers(3).length >= 2}
+        externalDraft={externalDraft}
       />
 
       {/* Droga do 100% — pokazywana dopiero gdy mózg AI działa (bez dublowania CTA na ekranie startowym). */}
@@ -1905,7 +1926,7 @@ export default function App() {
         return (
           <div className="followups">
             {sugg.map((s, i) => (
-              <button key={i} className="chip" onClick={() => handleSend(s)} title="Zapytaj dalej">💬 {s}</button>
+              <button key={i} type="button" className="chip" onClick={() => handleSend(s)} title="Zapytaj dalej">💬 {s}</button>
             ))}
           </div>
         );
@@ -1916,9 +1937,9 @@ export default function App() {
         const v = valueToday(store.data.audit || []);
         if (v.actions < 1) return null;
         return (
-          <div className="value-card" onClick={() => setShowAudit(true)} title="Zobacz, co JARVIS zrobił (dziennik działań)">
+          <button type="button" className="value-card" onClick={() => setShowAudit(true)} title="Zobacz, co JARVIS zrobił (dziennik działań)">
             ✨ Dziś JARVIS zrobił za Ciebie <b>{v.actions}</b> {v.actions === 1 ? "rzecz" : v.actions < 5 ? "rzeczy" : "rzeczy"} — oszczędził Ci {prettyMinutes(v.minutes)}.
-          </div>
+          </button>
         );
       })()}
 
@@ -1926,54 +1947,58 @@ export default function App() {
           Ikonę można przeciągać (drag) — pozycja jest zapamiętywana. */}
       <BossFab onOpen={() => setShowBoss(true)} />
 
-      {showVoice && (<ScreenBoundary><HeadsetMode onClose={() => { releaseVoice("headset"); setShowVoice(false); }} /></ScreenBoundary>)}
+      {showVoice && (
+        <ScreenBoundary name="Tryb Słuchawki" onBack={() => { releaseVoice("headset"); setShowVoice(false); }}>
+          <HeadsetMode onClose={() => { releaseVoice("headset"); setShowVoice(false); }} />
+        </ScreenBoundary>
+      )}
       {showAdmin && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Panel Administratora" onBack={() => setShowAdmin(false)}>
           <AdminPanel onClose={() => setShowAdmin(false)} />
         </ScreenBoundary>
       )}
       {showCards && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Kapsuły Wiedzy" onBack={() => setShowCards(false)}>
           <Cards onClose={() => setShowCards(false)} />
         </ScreenBoundary>
       )}
       {showTranscribe && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Transkrypcja" onBack={() => setShowTranscribe(false)}>
           <Transcribe onClose={() => setShowTranscribe(false)} />
         </ScreenBoundary>
       )}
       {showProfile && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Mój profil" onBack={() => setShowProfile(false)}>
           <Profile onClose={() => setShowProfile(false)} />
         </ScreenBoundary>
       )}
       {showTasks && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Zadania" onBack={() => setShowTasks(false)}>
           <TaskHub onClose={() => setShowTasks(false)} />
         </ScreenBoundary>
       )}
       {showTranslator && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Tłumacz na żywo" onBack={() => setShowTranslator(false)}>
           <Translator onClose={() => setShowTranslator(false)} />
         </ScreenBoundary>
       )}
       {showBargain && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Łowca Okazji" onBack={() => setShowBargain(false)}>
           <BargainHunter onClose={() => setShowBargain(false)} />
         </ScreenBoundary>
       )}
       {showWhereToBuy && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Gdzie kupić" onBack={() => setShowWhereToBuy(false)}>
           <WhereToBuy onClose={() => setShowWhereToBuy(false)} />
         </ScreenBoundary>
       )}
       {showShoppingList && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Lista zakupów" onBack={() => setShowShoppingList(false)}>
           <ShoppingList onClose={() => setShowShoppingList(false)} />
         </ScreenBoundary>
       )}
       {showNotifs && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Powiadomienia" onBack={() => setShowNotifs(false)}>
           <Notifications
             onClose={() => setShowNotifs(false)}
             onTasks={() => { setShowNotifs(false); setShowTasks(true); }}
@@ -1987,26 +2012,44 @@ export default function App() {
           <SettingsPanel initialTab={settingsRoute?.tab} initialAnchor={settingsRoute?.anchor} onClose={closeSettings} />
         </ScreenBoundary>
       )}
-      {showPanels && (<ScreenBoundary><Panels onClose={() => setShowPanels(false)} /></ScreenBoundary>)}
-      {showLive && <LiveOverlay onClose={() => setShowLive(false)} />}
-      {showHistory && (
-        <ScreenBoundary><ChatHistory activeId={activeId} onOpen={openChat} onClose={() => setShowHistory(false)} /></ScreenBoundary>
+      {showPanels && (
+        <ScreenBoundary name="Dane i kopia" onBack={() => setShowPanels(false)}>
+          <Panels onClose={() => setShowPanels(false)} />
+        </ScreenBoundary>
       )}
-      {showProjects && (<ScreenBoundary><Projects onClose={() => setShowProjects(false)} /></ScreenBoundary>)}
-      {showJournal && (<ScreenBoundary><Journal onClose={() => setShowJournal(false)} /></ScreenBoundary>)}
+      {showLive && (
+        <ScreenBoundary name="Rozmowa na żywo" onBack={() => setShowLive(false)}>
+          <LiveOverlay onClose={() => setShowLive(false)} />
+        </ScreenBoundary>
+      )}
+      {showHistory && (
+        <ScreenBoundary name="Historia rozmów" onBack={() => setShowHistory(false)}>
+          <ChatHistory activeId={activeId} onOpen={openChat} onClose={() => setShowHistory(false)} />
+        </ScreenBoundary>
+      )}
+      {showProjects && (
+        <ScreenBoundary name="Projekty" onBack={() => setShowProjects(false)}>
+          <Projects onClose={() => setShowProjects(false)} />
+        </ScreenBoundary>
+      )}
+      {showJournal && (
+        <ScreenBoundary name="Dziennik" onBack={() => setShowJournal(false)}>
+          <Journal onClose={() => setShowJournal(false)} />
+        </ScreenBoundary>
+      )}
       {showSales && (
         <ScreenBoundary name="Sprzedaż / CRM" onBack={() => setShowSales(false)}>
-        <SalesCrm
-          initialTab="actionable"
-          onClose={() => setShowSales(false)}
-          onWeb={(ctx) => { setWebContext(ctx ?? null); setShowSales(false); setShowWeb(true); }}
-          onMoney={() => { setShowSales(false); setShowMoney(true); }}
-          onConnections={openConnectionSettings}
-        />
+          <SalesCrm
+            initialTab="actionable"
+            onClose={() => setShowSales(false)}
+            onWeb={(ctx) => { setWebContext(ctx ?? null); setShowSales(false); setShowWeb(true); }}
+            onMoney={() => { setShowSales(false); setShowMoney(true); }}
+            onConnections={openConnectionSettings}
+          />
         </ScreenBoundary>
       )}
       {showMoney && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Zarabianie" onBack={() => setShowMoney(false)}>
           <MoneyHub
             onClose={() => setShowMoney(false)}
             onSales={() => { setShowMoney(false); setShowSales(true); }}
@@ -2014,87 +2057,93 @@ export default function App() {
           />
         </ScreenBoundary>
       )}
-      {showHelp && (<ScreenBoundary><Help onClose={() => setShowHelp(false)} onFaq={() => setShowFaq(true)} /></ScreenBoundary>)}
+      {showHelp && (
+        <ScreenBoundary name="Pomoc" onBack={() => setShowHelp(false)}>
+          <Help onClose={() => setShowHelp(false)} onFaq={() => setShowFaq(true)} />
+        </ScreenBoundary>
+      )}
       {showRelicense && (
-        <LicenseGate
-          onActivated={() => { setShowRelicense(false); checkActivation().then((r) => { setLicInfo(r); setLicensed(r.valid); setLicNudgeOff(false); }); }}
-          onClose={() => setShowRelicense(false)}
-        />
+        <ScreenBoundary name="Licencja" onBack={() => setShowRelicense(false)}>
+          <LicenseGate
+            onActivated={() => { setShowRelicense(false); checkActivation().then((r) => { setLicInfo(r); setLicensed(r.valid); setLicNudgeOff(false); }); }}
+            onClose={() => setShowRelicense(false)}
+          />
+        </ScreenBoundary>
       )}
       {showMore && (
-        <ScreenBoundary>
-        <More
-          onProjects={() => setShowProjects(true)}
-          onJournal={() => setShowJournal(true)}
-          onMoney={() => setShowMoney(true)}
-          onSales={() => setShowSales(true)}
-          onHistory={() => setShowHistory(true)}
-          onData={() => setShowPanels(true)}
-          onGadgets={() => setShowGadgets(true)}
-          onHud={() => setShowHud(true)}
-          onStudio={() => setShowStudio(true)}
-          onGuardian={() => setShowGuardian(true)}
-          onBoss={() => setShowBoss(true)}
-          onRecall={() => setShowRecall(true)}
-          onMind={() => setShowMind(true)}
-          onGoal={() => setShowGoal(true)}
-          onForge={() => setShowForge(true)}
-          onFlow={() => setShowFlow(true)}
-          onSoul={() => setShowSoul(true)}
-          onUpdate={() => setShowUpdate(true)}
-          onGrowthDay={() => setShowGrowthDay(true)}
-          onCandidates={() => setShowCandidates(true)}
-          onGoalStatus={() => setShowGoalStatus(true)}
-          onCommand={() => setShowCmd(true)}
-          onWeb={() => { setWebContext(null); setShowWeb(true); }}
-          onScreen={isDesktop() ? lookAtScreen : undefined}
-          onHelp={() => setShowHelp(true)}
-          onAdmin={() => setShowAdmin(true)}
-          onCards={() => setShowCards(true)}
-          onTranscribe={() => setShowTranscribe(true)}
-          onProfile={() => setShowProfile(true)}
-          onTasks={() => setShowTasks(true)}
-          onTranslator={() => setShowTranslator(true)}
-          onBargain={() => setShowBargain(true)}
-          onWhereToBuy={() => setShowWhereToBuy(true)}
-          onShoppingList={() => setShowShoppingList(true)}
-          onNotifications={() => setShowNotifs(true)}
-          onStatus={() => setShowStatus(true)}
-          onCosts={() => setShowCosts(true)}
-          onMemory={() => setShowMemory(true)}
-          onAudit={() => setShowAudit(true)}
-          onSent={() => setShowSent(true)}
-          onContent={() => setShowContent(true)}
-          onBrand={() => setShowBrand(true)}
-          onMail={() => setShowMail(true)}
-          onFinance={() => setShowFinance(true)}
-          onAds={() => setShowAds(true)}
-          onClose={() => setShowMore(false)}
-        />
+        <ScreenBoundary name="Centrum" onBack={() => setShowMore(false)}>
+          <More
+            onProjects={() => setShowProjects(true)}
+            onJournal={() => setShowJournal(true)}
+            onMoney={() => setShowMoney(true)}
+            onSales={() => setShowSales(true)}
+            onHistory={() => setShowHistory(true)}
+            onData={() => setShowPanels(true)}
+            onGadgets={() => setShowGadgets(true)}
+            onHud={() => setShowHud(true)}
+            onStudio={() => setShowStudio(true)}
+            onGuardian={() => setShowGuardian(true)}
+            onBoss={() => setShowBoss(true)}
+            onRecall={() => setShowRecall(true)}
+            onMind={() => setShowMind(true)}
+            onGoal={() => setShowGoal(true)}
+            onForge={() => setShowForge(true)}
+            onFlow={() => setShowFlow(true)}
+            onSoul={() => setShowSoul(true)}
+            onUpdate={() => setShowUpdate(true)}
+            onGrowthDay={() => setShowGrowthDay(true)}
+            onCandidates={() => setShowCandidates(true)}
+            onGoalStatus={() => setShowGoalStatus(true)}
+            onCommand={() => setShowCmd(true)}
+            onWeb={() => { setWebContext(null); setShowWeb(true); }}
+            onScreen={isDesktop() ? lookAtScreen : undefined}
+            onHelp={() => setShowHelp(true)}
+            onAdmin={() => setShowAdmin(true)}
+            onCards={() => setShowCards(true)}
+            onTranscribe={() => setShowTranscribe(true)}
+            onProfile={() => setShowProfile(true)}
+            onTasks={() => setShowTasks(true)}
+            onTranslator={() => setShowTranslator(true)}
+            onBargain={() => setShowBargain(true)}
+            onWhereToBuy={() => setShowWhereToBuy(true)}
+            onShoppingList={() => setShowShoppingList(true)}
+            onNotifications={() => setShowNotifs(true)}
+            onStatus={() => setShowStatus(true)}
+            onCosts={() => setShowCosts(true)}
+            onMemory={() => setShowMemory(true)}
+            onAudit={() => setShowAudit(true)}
+            onSent={() => setShowSent(true)}
+            onContent={() => setShowContent(true)}
+            onBrand={() => setShowBrand(true)}
+            onMail={() => setShowMail(true)}
+            onFinance={() => setShowFinance(true)}
+            onAds={() => setShowAds(true)}
+            onClose={() => setShowMore(false)}
+          />
         </ScreenBoundary>
       )}
       {showStatus && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Stan systemu" onBack={() => setShowStatus(false)}>
           <SystemStatus onClose={() => setShowStatus(false)} />
         </ScreenBoundary>
       )}
       {showCosts && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Koszty" onBack={() => setShowCosts(false)}>
           <CostPanel onClose={() => setShowCosts(false)} />
         </ScreenBoundary>
       )}
       {showMemory && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Pamięć" onBack={() => setShowMemory(false)}>
           <MemoryCenter onClose={() => setShowMemory(false)} />
         </ScreenBoundary>
       )}
       {showAudit && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Dziennik działań" onBack={() => setShowAudit(false)}>
           <AuditLog onClose={() => setShowAudit(false)} />
         </ScreenBoundary>
       )}
       {showSent && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Wysłane" onBack={() => setShowSent(false)}>
           <SentBox onClose={() => setShowSent(false)} />
         </ScreenBoundary>
       )}
@@ -2104,12 +2153,12 @@ export default function App() {
         </ScreenBoundary>
       )}
       {showMail && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Wyślij e-mail" onBack={() => setShowMail(false)}>
           <MailCompose onClose={() => setShowMail(false)} />
         </ScreenBoundary>
       )}
       {showFinance && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Finanse" onBack={() => setShowFinance(false)}>
           <FinancialDashboard onClose={() => setShowFinance(false)} />
         </ScreenBoundary>
       )}
@@ -2124,17 +2173,17 @@ export default function App() {
         </ScreenBoundary>
       )}
       {showFaq && (
-        <ScreenBoundary>
+        <ScreenBoundary name="FAQ" onBack={() => setShowFaq(false)}>
           <FAQ onClose={() => setShowFaq(false)} />
         </ScreenBoundary>
       )}
       {showStudio && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Studio Obrazów" onBack={() => setShowStudio(false)}>
           <Studio onClose={() => setShowStudio(false)} />
         </ScreenBoundary>
       )}
       {showGuardian && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Strażnik" onBack={() => setShowGuardian(false)}>
           <Guardian
             onClose={() => setShowGuardian(false)}
             onRun={(id) => {
@@ -2148,22 +2197,22 @@ export default function App() {
         </ScreenBoundary>
       )}
       {showMind && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Umysł JARVISA" onBack={() => setShowMind(false)}>
           <Mind onClose={() => setShowMind(false)} />
         </ScreenBoundary>
       )}
       {showGoal && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Zleć cel" onBack={() => setShowGoal(false)}>
           <GoalRunner onClose={() => setShowGoal(false)} />
         </ScreenBoundary>
       )}
       {showGrowthDay && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Plan dnia" onBack={() => setShowGrowthDay(false)}>
           <GrowthDayPanel onClose={() => setShowGrowthDay(false)} />
         </ScreenBoundary>
       )}
       {showCandidates && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Kandydaci leadów" onBack={() => setShowCandidates(false)}>
           <SalesCrm
             initialTab="found"
             onClose={() => setShowCandidates(false)}
@@ -2173,7 +2222,7 @@ export default function App() {
         </ScreenBoundary>
       )}
       {showGoalStatus && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Cele (autonomia)" onBack={() => setShowGoalStatus(false)}>
           <GoalStatusPanel onClose={() => setShowGoalStatus(false)} />
         </ScreenBoundary>
       )}
@@ -2212,12 +2261,12 @@ export default function App() {
         </ScreenBoundary>
       )}
       {showCmd && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Polecenia" onBack={() => setShowCmd(false)}>
           <CommandPalette commands={commands} onClose={() => setShowCmd(false)} />
         </ScreenBoundary>
       )}
       {showRecall && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Recall" onBack={() => { setShowRecall(false); setRecallSeed(""); }}>
           <Recall
             seed={recallSeed}
             onClose={() => { setShowRecall(false); setRecallSeed(""); }}
@@ -2226,7 +2275,7 @@ export default function App() {
         </ScreenBoundary>
       )}
       {showBoss && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Tryb Szefa" onBack={() => setShowBoss(false)}>
           <BossMode onClose={() => setShowBoss(false)} />
         </ScreenBoundary>
       )}
@@ -2236,25 +2285,28 @@ export default function App() {
         </ScreenBoundary>
       )}
       {showGadgets && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Narzędzia" onBack={() => setShowGadgets(false)}>
           <Gadgets onClose={() => setShowGadgets(false)} />
         </ScreenBoundary>
       )}
       {showHud && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Wizja" onBack={() => setShowHud(false)}>
           <HudVision onClose={() => setShowHud(false)} />
         </ScreenBoundary>
       )}
       <OmniPilotHud />
       {pendingConsent && (
-        <PermissionDialog
-          req={pendingConsent.req}
-          onDecision={(allow, remember) => {
-            pendingConsent.resolve({ allow, remember });
-            setPendingConsent(null);
-          }}
-        />
+        <ScreenBoundary name="Autoryzacja" onBack={() => { pendingConsent.resolve({ allow: false, remember: false }); setPendingConsent(null); }}>
+          <PermissionDialog
+            req={pendingConsent.req}
+            onDecision={(allow, remember) => {
+              pendingConsent.resolve({ allow, remember });
+              setPendingConsent(null);
+            }}
+          />
+        </ScreenBoundary>
       )}
+      <PromptModal />
     </div>
   );
 }
