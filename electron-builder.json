@@ -52,7 +52,8 @@
       "from": "forge",
       "to": "forge",
       "filter": [
-        "*.mjs"
+        "*.mjs",
+        "modal-bridge.py"
       ]
     }
   ]

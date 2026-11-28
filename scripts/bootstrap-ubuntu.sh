@@ -136,14 +136,19 @@ setup_project() {
   cd "$ROOT"
   echo "Installing JARVIS dependencies from lockfile..."
   npm ci
-  echo "Installing AI Sales dependencies from lockfile..."
-  npm --prefix sales-os ci
+  if [[ -f sales-os/package.json ]]; then
+    echo "Installing AI Sales dependencies from lockfile..."
+    npm --prefix sales-os ci
+  fi
   echo "Verifying the main application..."
   npm run scan:secrets
   npm run lint
+  npm test
   npm run build
-  echo "Verifying AI Sales..."
-  npm --prefix sales-os run gates
+  if [[ -f sales-os/package.json ]]; then
+    echo "Verifying AI Sales..."
+    npm --prefix sales-os run gates
+  fi
 }
 
 case "$MODE" in

@@ -123,7 +123,7 @@ describe("JARVIS FORGE Phase 2 — Real-World Hardening, Security, Promo Budget 
     expect(scrubbed.PATH).toBe("/usr/bin");
 
     const prevGem = process.env.GEMINI_API_KEY;
-    process.env.GEMINI_API_KEY = "AIzaTestDummySecret12345678901234567890";
+    process.env.GEMINI_API_KEY = "AIzaTestDummySecret12345678901234567890"; // secret-scan-allow
     try {
       const procRes = await runSafeProcess("node", ["probe-env.mjs"], { cwd: repo, repoRoot: repo });
       expect(procRes.ok).toBe(true);
@@ -137,7 +137,7 @@ describe("JARVIS FORGE Phase 2 — Real-World Hardening, Security, Promo Budget 
   it("2. Ochrona plików: blokada .git/, plików .env/kluczy, wiszących symlinków oraz wykrywanie prompt injection", async () => {
     const repo = makeTmpDir("forge-filesec-");
     fs.mkdirSync(path.join(repo, ".git/hooks"), { recursive: true });
-    fs.writeFileSync(path.join(repo, ".env"), "GEMINI_API_KEY=AIza12345678901234567890123456789012\n");
+    fs.writeFileSync(path.join(repo, ".env"), "GEMINI_API_KEY=AIza12345678901234567890123456789012\n"); // secret-scan-allow
     fs.writeFileSync(path.join(repo, ".env.example"), "GEMINI_API_KEY=your_key_here\n");
     fs.writeFileSync(
       path.join(repo, "untrusted.js"),

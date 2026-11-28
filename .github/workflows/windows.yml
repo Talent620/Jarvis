@@ -10,7 +10,7 @@ name: Build Windows EXE
 on:
   workflow_dispatch:
   push:
-    branches: ["main", "claude/functionality-modification-access-z9kod1"]
+    branches: ["main"]
     paths:
       - "electron/**"
       - "src/**"
@@ -31,7 +31,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: "npm"
 
       - name: Install dependencies

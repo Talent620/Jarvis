@@ -5,7 +5,8 @@ name: Tests
 
 on:
   push:
-    branches: ["**"]
+    branches-ignore:
+      - "lock/**"
     paths-ignore:
       - "**.md"
   pull_request:
@@ -28,6 +29,9 @@ jobs:
 
       - name: Skan sekretów (blokuje wyciek kluczy)
         run: npm run scan:secrets
+
+      - name: Lint (ESLint)
+        run: npm run lint
 
       - name: Run tests
         run: npm test

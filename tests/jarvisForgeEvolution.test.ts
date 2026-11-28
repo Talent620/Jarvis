@@ -126,7 +126,7 @@ describe("JARVIS FORGE — rdzeń, bezpieczeństwo i pełny pionowy wycinek auto
     // Blokada zapisu sekretu
     const secretRes = await ws.executeTool("write_file", {
       path: "src/leak.mjs",
-      content: 'export const k = "sk-or-v1-1234567890abcdef1234567890";\n',
+      content: 'export const k = "sk-or-v1-1234567890abcdef1234567890";\n', // secret-scan-allow
     });
     expect(secretRes.ok).toBe(false);
     expect(String(secretRes.error)).toMatch(/sekret/i);

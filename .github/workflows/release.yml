@@ -9,7 +9,7 @@ name: Release APK
 on:
   workflow_dispatch:
   push:
-    branches: ["main", "claude/functionality-modification-access-z9kod1"]
+    branches: ["main"]
     tags: ["v*"]
     paths:
       - "android/**"
@@ -37,7 +37,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: "npm"
 
       - name: Setup JDK 17
@@ -79,22 +79,23 @@ jobs:
       - name: Pakuj web-bundle (OTA) + manifest
         run: |
           ( cd dist && zip -qr ../web-bundle.zip . )
+          BUNDLE_SHA="$(sha256sum web-bundle.zip | awk '{print $1}')"
           ISO="$(printf '%sT%s:00Z' "${APP_BUILD% *}" "${APP_BUILD#* }")"
-          printf '{"version":"%s","iso":"%s","url":"https://github.com/Talent620/Jarvis/releases/download/latest/web-bundle.zip"}\n' "$APP_BUILD" "$ISO" > bundle.json
+          printf '{"version":"%s","iso":"%s","url":"https://github.com/Talent620/Jarvis/releases/download/latest/web-bundle.zip","bundleSha256":"%s"}\n' "$APP_BUILD" "$ISO" "$BUNDLE_SHA" > bundle.json
           ls -lh web-bundle.zip bundle.json
           cat bundle.json
 
-      - name: Decode optional release keystore (GitHub Secrets)
+      - name: Decode production release keystore (GitHub Secrets)
         env:
           KEYSTORE_B64: ${{ secrets.JARVIS_RELEASE_KEYSTORE_BASE64 }}
         run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/jarvis-release.jks"
-            echo "JARVIS_RELEASE_STORE_FILE=$RUNNER_TEMP/jarvis-release.jks" >> "$GITHUB_ENV"
-            echo "Używam produkcyjnego keystore z GitHub Secrets."
-          else
-            echo "Brak sekretu JARVIS_RELEASE_KEYSTORE_BASE64 — build testowy podpisany efemerycznym kluczem debug."
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::Brak sekretu JARVIS_RELEASE_KEYSTORE_BASE64 — publikacja produkcyjnego release APK bez klucza podpisu jest zablokowana."
+            exit 1
           fi
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/jarvis-release.jks"
+          echo "JARVIS_RELEASE_STORE_FILE=$RUNNER_TEMP/jarvis-release.jks" >> "$GITHUB_ENV"
+          echo "Używam produkcyjnego keystore z GitHub Secrets."
 
       - name: Build signed release APK
         working-directory: android

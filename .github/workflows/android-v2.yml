@@ -29,7 +29,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: "npm"
 
       - name: Setup JDK 17
@@ -61,6 +61,7 @@ jobs:
         run: |
           npm run build
           (cd dist && zip -qr ../web-bundle.zip .)
+          echo "BUNDLE_SHA256=$(sha256sum web-bundle.zip | awk '{print $1}')" >> "$GITHUB_ENV"
           npx cap sync android
 
       # Osobna tożsamość v4 (net.serwer256.jarvis.v4 / JARVIS Apex) — ZERO konfliktu podpisu ze starym JARVIS / JARVIS v2.
@@ -156,15 +157,21 @@ jobs:
           echo "SHA-256: $SHA"
 
       - name: Utwórz manifest OTA i APK (bundle.json)
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag || 'v4-jarvis-apex-safe' }}
         run: |
-          RELEASE_TAG="${{ inputs.release_tag || 'v4-jarvis-apex-safe' }}" node -e '
+          node -e '
             const fs = require("fs");
             const build = process.env.APP_BUILD;
             const tag = process.env.RELEASE_TAG || "latest";
+            if (!/^[A-Za-z0-9._-]+$/.test(tag)) {
+              throw new Error("Invalid release_tag format: " + tag);
+            }
             fs.writeFileSync("bundle.json", JSON.stringify({
               version: build,
               iso: build.replace(" ", "T") + ":00Z",
               url: `https://github.com/Talent620/Jarvis/releases/download/${tag}/web-bundle.zip`,
+              bundleSha256: process.env.BUNDLE_SHA256 || "",
               apkUrl: `https://github.com/Talent620/Jarvis/releases/download/${tag}/jarvis-apex-v4.apk`,
               apkSha256: process.env.APK_SHA256 || "",
               commit: process.env.GITHUB_SHA || "",

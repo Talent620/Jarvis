@@ -21,7 +21,7 @@ services:
       - "6333"
 
   mem0:
-    image: mem0/mem0-api-server:latest   # oficjalny serwer REST Mem0
+    image: mem0/mem0-api-server:${MEM0_IMAGE_TAG:-v0.1.96}   # oficjalny serwer REST Mem0 (przypięty tag)
     restart: unless-stopped
     depends_on:
       - qdrant
@@ -35,7 +35,7 @@ services:
       # Token ochrony API (klient wysyła Authorization: Bearer …). Ustaw własny.
       MEM0_API_TOKEN: ${MEM0_API_TOKEN:?ustaw MEM0_API_TOKEN}
     ports:
-      - "8000:8000"
+      - "${MEM0_BIND_ADDR:-127.0.0.1}:8000:8000"
 
 volumes:
   qdrant_data:

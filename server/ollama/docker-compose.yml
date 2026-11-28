@@ -3,14 +3,14 @@
 # CORS (OLLAMA_ORIGINS) jest KRYTYCZNY — PWA woła Ollamę z innego origin.
 services:
   ollama:
-    image: ollama/ollama:latest
+    image: ollama/ollama:${OLLAMA_IMAGE_TAG:-0.6.2}
     container_name: jarvis-ollama
     restart: unless-stopped
     ports:
-      - "11434:11434"            # wystaw w LAN/tailnecie — NIE publicznie bez bramki (Access)
+      - "${OLLAMA_BIND_ADDR:-127.0.0.1}:11434:11434" # domyślnie loopback; dla LAN/Tailscale ustaw OLLAMA_BIND_ADDR
     environment:
       - OLLAMA_HOST=0.0.0.0:11434
-      - OLLAMA_ORIGINS=*          # CORS dla PWA/WebView JARVIS-a
+      - OLLAMA_ORIGINS=${OLLAMA_ORIGINS:-*}          # CORS dla PWA/WebView JARVIS-a (nadpisz dla zawężenia originów)
       - OLLAMA_KEEP_ALIVE=30m     # model zostaje w VRAM między turami (mniej przeładowań)
     volumes:
       - ollama-models:/root/.ollama   # modele przeżywają restart kontenera

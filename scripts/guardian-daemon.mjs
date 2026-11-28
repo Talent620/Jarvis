@@ -79,7 +79,7 @@ export async function runCycle() {
   const ab = run("git", ["rev-list", "--left-right", "--count", "HEAD...@{upstream}"]);
   const [ahead, behind] = ab.ok ? ab.out.split(/\s+/).map(Number) : [null, null];
 
-  const secretScan = run("node", ["scripts/secret-scan.mjs"]);
+  const secretScan = run("node", ["scripts/secret-scan.mjs", "--all"]);
   const memVerify = run("node", ["scripts/sync-project-state.mjs", "--verify"]);
   const ollama = await checkLocalOllama();
 
