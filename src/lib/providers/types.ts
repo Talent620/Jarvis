@@ -67,6 +67,10 @@ export interface AskCtx {
   /** Callback strumieniowania: wywoływany z każdą deltą tekstu w miarę generowania.
    *  Gdy podany, adapter streamuje odpowiedź (jeśli potrafi); inaczej zwraca całość naraz. */
   onToken?: (delta: string) => void;
+  /** Sygnał anulowania (np. przy wyścigu z watchdogiem lub przełączeniu failoveru). */
+  signal?: AbortSignal;
+  /** Wstrzyknięty wykonawca narzędzi (zrywa cykliczną zależność providers/* <-> tools.ts). */
+  runTool?: (name: string, input: unknown) => Promise<string>;
 }
 
 export type ProviderImpl = (ctx: AskCtx) => Promise<JarvisReply>;

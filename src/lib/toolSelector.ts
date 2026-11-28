@@ -12,20 +12,32 @@ const CORE_TOOLS = new Set<string>([
   "get_jarvis_status", "update_jarvis_settings", "rollback_jarvis_settings",
 ]);
 
-// Grupy domenowe: nazwy narzędzi.
+// Grupy domenowe: nazwy narzędzi (pełna klasyfikacja wszystkich wbudowanych narzędzi statycznych).
 const GROUP_TOOLS: Record<string, string[]> = {
-  sales: ["find_leads", "list_leads", "save_lead", "lead_dossier", "lead_followup", "sales_autopilot", "sales_plan",
+  sales: [
+    "find_leads", "list_leads", "save_lead", "lead_dossier", "lead_followup", "sales_autopilot", "sales_plan",
+    "preview_lead_candidates", "import_lead_candidates", "prepare_lead_demo", "client_next_action",
+    "create_content_draft", "create_campaign_draft", "simulate_send_offers", "rank_clients_by_efficiency",
     "salesos_open", "salesos_push", "salesos_email", "salesos_flush_emails", "salesos_set_status", "salesos_stats", "salesos_sync",
-    "business_status", "business_next_step"],
-  finance: ["finance_add_project", "finance_set_status", "finance_summary"],
+    "business_status", "business_next_step",
+  ],
+  finance: [
+    "finance_add_project", "finance_set_status", "finance_summary",
+    "simulate_price_change", "rank_clients_by_efficiency", "prediction_ledger_status",
+  ],
   mail: ["gmail_search", "gmail_read", "gmail_reply", "gmail_send", "send_offers_all", "send_test_email"],
   calendar: ["gcal_list", "gcal_day", "gcal_add", "add_calendar_event", "list_calendar"],
   memory: ["remember_fact", "forget_fact", "world_recall", "reflect"],
-  productivity: ["add_task", "complete_task", "list_tasks", "add_note", "list_notes", "add_reminder",
+  productivity: [
+    "add_task", "complete_task", "list_tasks", "add_note", "list_notes", "add_reminder",
     "add_shopping_item", "list_shopping", "add_journal_entry", "add_tally_item", "tally_report", "clear_tally",
-    "create_flashcards", "set_timer"],
-  device: ["make_call", "send_sms", "call_contact", "text_contact", "smart_home", "run_scene", "create_scene",
-    "list_scenes", "navigate_to", "open_service", "open_url", "run_automation"],
+    "create_flashcards", "set_timer",
+  ],
+  device: [
+    "make_call", "send_sms", "call_contact", "text_contact", "smart_home", "run_scene", "create_scene",
+    "list_scenes", "navigate_to", "open_service", "open_url", "run_automation", "live_vision",
+    "mission_status", "mission_why", "mission_demo", "mission_undo",
+  ],
   desktop: [
     "desktop_launch_app", "desktop_open", "desktop_power", "desktop_volume", "desktop_media",
     "desktop_active_window", "desktop_click", "desktop_type", "desktop_hotkey",
@@ -34,44 +46,73 @@ const GROUP_TOOLS: Record<string, string[]> = {
     "desktop_visual_locate", "desktop_visual_act", "desktop_omni_task",
     "desktop_ui_tree", "desktop_diagnose", "desktop_sentinel_start", "desktop_sentinel_stop",
   ],
-  android: ["android_type", "android_tap", "android_global", "android_open_app", "android_open_settings"],
-  info: ["get_weather", "get_news", "get_markets"],
-  coding: ["autopilot_run", "autopilot_status", "autopilot_decide", "autopilot_rollback"],
+  android: [
+    "android_ui_tree", "android_tap_id", "android_scroll", "android_back",
+    "android_type", "android_tap", "android_global", "android_open_app", "android_open_settings",
+  ],
+  info: ["get_weather", "get_news", "get_markets", "local_research_agent"],
+  coding: [
+    "autopilot_run", "autopilot_status", "autopilot_decide", "autopilot_rollback",
+    "system_workspace_status", "system_files_list", "system_files_read", "system_database_read",
+    "system_files_write", "system_git", "system_terminal", "system_docker",
+    "system_http_request", "system_browser_open", "system_browser_read_public", "system_generate_tool",
+  ],
   life: ["save_life_victory", "save_life_promise", "life_compass_checkin"],
-  system: ["set_mode", "set_preference", "set_theme", "set_voice", "switch_ai", "lock_assistant", "suggest_ai", "system_health", "self_check",
-    "backup_data", "predictions", "deep_solve"],
+  system: [
+    "set_mode", "set_preference", "set_theme", "set_voice", "switch_ai", "lock_assistant", "suggest_ai", "system_health", "self_check",
+    "backup_data", "predictions", "prediction_ledger_status", "deep_solve", "expert_council",
+  ],
 };
 
-// Słowa-wyzwalacze (PL) → grupa. Proste includes na małych literach (S9-safe).
+// Słowa-wyzwalacze (PL) → grupa. Dopasowanie po początku słowa (S9/ES2019-safe — bez lookbehind i \p{L}).
 const GROUP_KEYWORDS: Record<string, string[]> = {
-  sales: ["lead", "leady", "klient", "klienci", "sprzedaż", "sprzedaz", "crm", "oferta", "oferty", "pulpit", "follow", "teczka", "sales os", "salesos"],
-  finance: ["finans", "przychód", "przychod", "zysk", "marża", "marza", "faktur", "projekt finans", "zarobi", "kasa", "wpłat", "wplat", "opłac", "oplac", "pieniądz", "pieniadz", "kpi", "lejek", "płatnoś", "platnos"],
-  mail: ["mail", "e-mail", "email", "poczta", "wyślij maila", "wyslij maila", "gmail", "wiadomość mailo", "wiadomosc mailo"],
+  sales: ["lead", "leady", "klient", "klienci", "sprzedaż", "sprzedaz", "crm", "oferta", "oferty", "pulpit", "follow", "teczk", "sales os", "salesos", "kampani", "reklam"],
+  finance: ["finans", "przychód", "przychod", "zysk", "marż", "marz", "faktur", "projekt finans", "zarobi", "kasa", "wpłat", "wplat", "opłac", "oplac", "pieniądz", "pieniadz", "kpi", "lejek", "płatnoś", "platnos"],
+  mail: ["mail", "e-mail", "email", "poczt", "wyślij maila", "wyslij maila", "gmail", "wiadomość mailo", "wiadomosc mailo"],
   calendar: ["kalendarz", "spotkani", "termin", "wydarzeni", "umów", "umow", "rezerwacj"],
   memory: ["zapamiętaj", "zapamietaj", "pamięć", "pamiec", "zapomnij", "wiem o", "co wiesz", "fakt o"],
-  productivity: ["zadani", "todo", "notat", "przypomnij", "przypomnien", "lista zakup", "zakupy", "dziennik", "fiszk", "minutnik", "stoper", "timer", "licznik"],
-  device: ["zadzwoń", "zadzwon", "dzwoń", "dzwon", "sms", "nawiguj", "trasa", "dojazd", "scena", "dom", "światło", "swiatlo", "automatyzacj", "otwórz aplikacj", "otworz aplikacj"],
+  productivity: ["zadani", "todo", "notat", "przypomnij", "przypomnien", "lista zakup", "zakup", "dziennik", "fiszk", "minutnik", "stoper", "timer", "licznik"],
+  device: ["zadzwoń", "zadzwon", "dzwoń", "dzwon", "sms", "nawiguj", "trasa", "dojazd", "scen", "dom", "światł", "swiatl", "automatyzacj", "otwórz aplikacj", "otworz aplikacj", "sztafet", "misj", "pokaż jarvisowi", "popatrz na"],
   desktop: [
-    "komputer", "pulpit", "linux", "desktop", "głośność", "glosnosc", "uruchom", "otwórz aplikacj", "otworz aplikacj",
+    "komputer", "pulpit", "pulpic", "linux", "desktop", "głośność", "glosnosc", "uruchom", "otwórz aplikacj", "otworz aplikacj",
     "przeglądark", "przegladark", "stan systemu", "wciśnij", "wcisnij",
     "kliknij", "myszk", "na ekranie", "kursor", "przesuń", "przesun", "przeciągnij", "przeciagnij", "ikon", "okno", "okna",
     "przewiń", "przewin", "scroll", "autopilot", "omni", "przełącz na", "przelacz na",
     "strażnik", "straznik", "pilnuj ekranu", "obserwuj ekran", "zdiagnozuj", "drzewo ui",
   ],
   android: ["telefon", "kliknij w", "wpisz na ekran", "ustawienia androida", "dostępnoś", "dostepnos"],
-  info: ["pogoda", "wiadomości", "wiadomosci", "newsy", "kurs", "giełda", "gielda", "krypto", "bitcoin", "akcje"],
+  info: ["pogod", "wiadomości", "wiadomosci", "newsy", "kurs", "giełd", "gield", "krypto", "bitcoin", "akcj"],
   coding: [
-    "forge", "autopilot", "repozytorium", "repo", "kod", "kodowanie", "programowanie", "programuj",
-    "napraw błąd", "napraw blad", "bug", "testy", "refaktor", "moduł", "modul", "zaimplementuj",
-    "rollback", "git", "typescript", "javascript", "python", "commit",
+    "forge", "autopilot", "repozytori", "repo", "kod", "kodowani", "programowani", "programuj",
+    "napraw błąd", "napraw blad", "bug", "test", "refaktor", "moduł", "modul", "zaimplementuj",
+    "rollback", "git", "typescript", "javascript", "python", "commit", "terminal", "docker", "plik",
   ],
   life: [
     "anioł", "aniol", "stróż", "stroz", "kompas", "wartości", "wartosci", "obiecuj", "obietnic",
     "przymierz", "zwycięstw", "zwyciestw", "dumn", "wdzięczn", "wdzieczn", "intencj", "wieczorn",
     "porann", "sens", "motyw", "lepszym", "charakter", "oddech", "ciężki", "ciezki", "kapsuł", "kapsul",
   ],
-  system: ["motyw", "ustaw tryb", "przełącz ai", "przelacz ai", "głos jarvisa", "glos jarvisa", "kopia", "backup", "diagnoza", "stan systemu", "preferencj", "stały umysł", "staly umysl", "stały głos", "staly glos", "nie zmieniaj głosu", "nie zmieniaj glosu", "stały model", "staly model", "zablokuj mózg", "zablokuj mozg", "stały mózg", "staly mozg", "który ai", "ktory ai", "który model", "ktory model", "najlepszy ai", "co polecasz", "jaki mózg", "jaki mozg", "mądrzejszy", "madrzejszy"],
+  system: ["motyw", "ustaw tryb", "przełącz ai", "przelacz ai", "głos jarvisa", "glos jarvisa", "kopia", "backup", "diagnoz", "stan systemu", "preferencj", "stały umysł", "staly umysl", "stały głos", "staly glos", "nie zmieniaj głosu", "nie zmieniaj glosu", "stały model", "staly model", "zablokuj mózg", "zablokuj mozg", "stały mózg", "staly mozg", "który ai", "ktory ai", "który model", "ktory model", "najlepszy ai", "co polecasz", "jaki mózg", "jaki mozg", "mądrzejszy", "madrzejszy", "narad", "rada ekspert"],
 };
+
+const PL_WORD_CHAR = /[a-z0-9ąćęłńóśźż]/;
+
+/** Pure: dopasowanie prefiksu słowa na granicy wyrazu (wyklucza fałszywe trafienia wewnątrz słów jak wiadomość->dom, szkoda->kod, konkurs->kurs oraz idiom „bez sensu"). */
+function hasKeywordPrefix(q: string, kw: string): boolean {
+  let pos = q.indexOf(kw);
+  while (pos !== -1) {
+    const before = pos > 0 ? q.charAt(pos - 1) : " ";
+    if (!PL_WORD_CHAR.test(before)) {
+      if (kw === "sens" && pos >= 4 && q.slice(pos - 4, pos) === "bez ") {
+        pos = q.indexOf(kw, pos + 1);
+        continue;
+      }
+      return true;
+    }
+    pos = q.indexOf(kw, pos + 1);
+  }
+  return false;
+}
 
 /** Pure: zbiór grup pasujących do zapytania (po słowach-wyzwalaczach). */
 export function matchedGroups(query: string): string[] {
@@ -79,12 +120,12 @@ export function matchedGroups(query: string): string[] {
   if (!q.trim()) return [];
   const out: string[] = [];
   for (const [group, words] of Object.entries(GROUP_KEYWORDS)) {
-    if (words.some((w) => q.includes(w))) out.push(group);
+    if (words.some((w) => hasKeywordPrefix(q, w))) out.push(group);
   }
   return out;
 }
 
-const KNOWN_TOOLS = new Set<string>(Object.values(GROUP_TOOLS).flat());
+const KNOWN_TOOLS = new Set<string>([...CORE_TOOLS, ...Object.values(GROUP_TOOLS).flat()]);
 
 /**
  * Pure: wybierz narzędzia do wysłania modelowi dla danego zapytania.

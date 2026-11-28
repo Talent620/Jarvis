@@ -233,61 +233,13 @@ function kapitanFxChain(ctx: AudioContext, src: AudioNode): AudioNode {
 // Web Audio jest opcjonalne — przy jakimkolwiek błędzie zwykłe odtwarzanie działa.
 // fx="kapitan" → przepuść przez efekt zniekształcenia (głos Kapitana Bomby) i zaniż wysokość.
 async function playUrlWithLevel(url: string, fx?: boolean): Promise<void> {
-  const audio = new Audio(url);
-  currentAudio = audio;
-  if (fx) audio.playbackRate = 0.84; // głębiej i ciężej
-  let srcNode: MediaElementAudioSourceNode | null = null;
-  let analyserNode: AnalyserNode | null = null;
-  let fxOut: AudioNode | null = null;
-  // Sprzątanie: odłącz węzły Web Audio — inaczej akumulują się na współdzielonym
-  // levelCtx przy każdym premium-TTS (wyciek pamięci + CPU w wątku audio).
-  const cleanup = () => {
-    try { srcNode?.disconnect(); } catch { /* ignore */ }
-    try { fxOut?.disconnect(); } catch { /* ignore */ }
-    try { analyserNode?.disconnect(); } catch { /* ignore */ }
-    cancelAnimationFrame(levelRaf);
-    setLevel(0);
-  };
-  audio.onended = () => {
-    URL.revokeObjectURL(url);
-    cleanup();
-  };
-  audio.onerror = () => cleanup();
-  try {
-    levelCtx = levelCtx || new (window.AudioContext || (window as any).webkitAudioContext)();
-    const ctx = levelCtx;
-    if (ctx.state === "suspended") await ctx.resume().catch(() => {});
-    srcNode = ctx.createMediaElementSource(audio);
-    const head: AudioNode = fx ? kapitanFxChain(ctx, srcNode) : srcNode; // efekt KB (lub czysto)
-    fxOut = fx ? head : null;
-    const analyser = ctx.createAnalyser();
-    analyserNode = analyser;
-    analyser.fftSize = 256;
-    head.connect(ctx.destination); // audio zawsze słychać (przez efekt, gdy włączony)
-    head.connect(analyser); // odczep do pomiaru poziomu (bez dalszego routingu)
-    const data = new Uint8Array(analyser.frequencyBinCount);
-    const tick = () => {
-      analyser.getByteTimeDomainData(data);
-      let sum = 0;
-      for (const v of data) {
-        const c = (v - 128) / 128;
-        sum += c * c;
-      }
-      setLevel(Math.min(1, Math.sqrt(sum / data.length) * 3));
-      levelRaf = requestAnimationFrame(tick);
-    };
-    tick();
-  } catch {
-    /* Web Audio niedostępne — odtwarzaj normalnie, bez wizualizacji */
-  }
-  await audio.play();
+  await playUrlEnded(url, fx);
 }
 
 async function playFromResponse(res: Response, fx?: boolean): Promise<boolean> {
   if (!res.ok) return false;
   const blob = await res.blob();
-  await playUrlWithLevel(URL.createObjectURL(blob), fx);
-  return true;
+  return playUrlEnded(URL.createObjectURL(blob), fx);
 }
 
 // Token przerwania — stopSpeaking() go zwiększa, więc trwające czytanie
@@ -729,7 +681,26 @@ export async function speak(text: string, settings: Settings, opts: { systemOver
   } catch {
     /* ignore */
   }
-  synth.speak(u);
+  await new Promise<void>((resolve) => {
+    let settled = false;
+    const maxWaitMs = Math.min(45_000, Math.max(4_000, text.length * 120));
+    const timer = setTimeout(() => done(), maxWaitMs);
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (interruptPlayback === done) interruptPlayback = null;
+      resolve();
+    };
+    interruptPlayback = done;
+    u.onend = () => done();
+    u.onerror = () => done();
+    try {
+      synth.speak(u);
+    } catch {
+      done();
+    }
+  });
   } finally {
     // Zmniejsz licznik mówienia TYLKO, jeśli ta tura wciąż „posiada" mówienie (myToken aktualny).
     // Inaczej, przy nakładających się speak(), starsza tura wyzerowałaby licznik należący do nowszej

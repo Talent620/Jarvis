@@ -1,4 +1,3 @@
-import { runTool } from "../tools";
 import { fetchTimeout, appTokenHeader } from "../http";
 import { GeminiStreamAccumulator, drainSSE } from "../stream";
 import type { AskCtx, JarvisReply } from "./types";
@@ -31,6 +30,7 @@ function cleanSchema(schema: Record<string, unknown>): Record<string, unknown> |
 
 interface Part {
   text?: string;
+  thought?: boolean;
   inlineData?: { mimeType: string; data: string };
   functionCall?: { name: string; args: Record<string, unknown>; id?: string };
   functionResponse?: { name: string; id?: string; response: { result: string } };
@@ -51,13 +51,19 @@ interface Content {
 
 // Adapter Google Gemini (AI Studio) — format contents/parts + functionDeclarations.
 export async function askGemini(ctx: AskCtx): Promise<JarvisReply> {
+  const execTool = async (name: string, input: unknown): Promise<string> => {
+    if (ctx.signal?.aborted) throw new Error("aborted");
+    const fn = ctx.runTool ?? (await import("../tools")).runTool;
+    return fn(name, input);
+  };
+
   // Bez proxy klucz idzie w URL — pusty/niepełny klucz daje mylący błąd Google
   // („Expected OAuth 2 access token"). Złap to od razu, z czytelnym komunikatem.
   if (!ctx.proxyUrl && !ctx.apiKey?.trim()) {
     throw new Error("Brak klucza Google Gemini (401). Wklej klucz w ⚙ → AI (Szybki start).");
   }
   const base = ctx.proxyUrl
-    ? `${ctx.proxyUrl}/gemini?model=${ctx.model}`
+    ? `${ctx.proxyUrl}/gemini?model=${encodeURIComponent(ctx.model)}`
     : `https://generativelanguage.googleapis.com/v1beta/models/${ctx.model}:generateContent?key=${ctx.apiKey.trim()}`;
 
   const functionDeclarations = ctx.tools.map((d) => ({
@@ -79,10 +85,15 @@ export async function askGemini(ctx: AskCtx): Promise<JarvisReply> {
   let inTok = 0;
   let outTok = 0;
   let guard = 0;
+  let lastFinishReason: string | undefined;
   let groundCites: { title: string; url: string }[] = []; // prawdziwe źródła z grounding (gdy są)
   // Strumieniujemy tylko BEZPOŚREDNIO (proxy /gemini mapuje na generateContent, nie SSE).
   let canStream = !!ctx.onToken && !ctx.proxyUrl;
-  const headers = { "content-type": "application/json", ...(ctx.proxyUrl ? appTokenHeader() : {}) };
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+    ...(ctx.proxyUrl ? appTokenHeader() : {}),
+    ...(ctx.proxyUrl && ctx.apiKey?.trim() && ctx.apiKey !== "proxy" ? { "x-goog-api-key": ctx.apiKey.trim() } : {}),
+  };
   // Grounding (aktualne dane ze źródłami) tylko gdy webSearch on i model to wspiera. Offline/on-device
   // brain.ts i tak ustawia webSearch=false. Łączymy z function calling tylko po sprawdzeniu capability.
   const useGrounding = ctx.webSearch && supportsGrounding(ctx.model);
@@ -102,20 +113,22 @@ export async function askGemini(ctx: AskCtx): Promise<JarvisReply> {
 
   // Pełna odpowiedź — ścieżka klasyczna / fallback.
   const requestFull = async (): Promise<Part[]> => {
-    const res = await fetchTimeout(base, { method: "POST", headers, body: JSON.stringify(buildBody()) }, 120000);
+    const res = await fetchTimeout(base, { method: "POST", headers, body: JSON.stringify(buildBody()), signal: ctx.signal }, 120000);
     const data = await res.json().catch(() => null);
     if (!res.ok) throw new Error(`${data?.error?.message || "Błąd API"} (${res.status})`);
     // thoughtsTokenCount (tokeny myślenia) liczą się do kosztu — dolicz do output.
     if (data.usageMetadata) { inTok += data.usageMetadata.promptTokenCount || 0; outTok += (data.usageMetadata.candidatesTokenCount || 0) + (data.usageMetadata.thoughtsTokenCount || 0); }
+    const cand = data.candidates?.[0];
+    if (cand?.finishReason) lastFinishReason = cand.finishReason;
     // Grounding: prawdziwe źródła z metadanych (nie wymyślamy). Brak → zostaje pusto.
     if (useGrounding) { const c = parseGroundingCitations(data); if (c.length) groundCites = c; }
-    return data.candidates?.[0]?.content?.parts || [];
+    return cand?.content?.parts || [];
   };
 
   // Strumieniowanie (SSE, tylko bezpośrednio) — tekst leci deltami; functionCall składamy.
   const streamUrl = `https://generativelanguage.googleapis.com/v1beta/models/${ctx.model}:streamGenerateContent?alt=sse&key=${ctx.apiKey.trim()}`;
   const requestStream = async (): Promise<Part[]> => {
-    const res = await fetchTimeout(streamUrl, { method: "POST", headers, body: JSON.stringify(buildBody()) }, 120000);
+    const res = await fetchTimeout(streamUrl, { method: "POST", headers, body: JSON.stringify(buildBody()), signal: ctx.signal }, 120000);
     if (!res.ok) {
       const data = await res.json().catch(() => null);
       throw new Error(`${data?.error?.message || "Błąd API"} (${res.status})`);
@@ -125,17 +138,30 @@ export async function askGemini(ctx: AskCtx): Promise<JarvisReply> {
     const dec = new TextDecoder();
     const acc = new GeminiStreamAccumulator();
     let buf = "";
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buf += dec.decode(value, { stream: true });
-      const { events, rest } = drainSSE(buf);
-      buf = rest;
-      for (const ev of events) { const delta = acc.push(ev); if (delta) ctx.onToken?.(delta); }
+    try {
+      for (;;) {
+        if (ctx.signal?.aborted) throw new Error("aborted");
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        const { events, rest } = drainSSE(buf);
+        buf = rest;
+        for (const ev of events) { const delta = acc.push(ev); if (delta) ctx.onToken?.(delta); }
+      }
+    } catch (err) {
+      try { await reader.cancel(); } catch { /* ignore */ }
+      throw err;
+    } finally {
+      try { reader.releaseLock(); } catch { /* ignore */ }
     }
     const tail = drainSSE(buf + "\n\n");
     for (const ev of tail.events) { const delta = acc.push(ev); if (delta) ctx.onToken?.(delta); }
     inTok += acc.usage.inputTokens; outTok += acc.usage.outputTokens;
+    if (acc.finishReason) lastFinishReason = acc.finishReason;
+    if (useGrounding && acc.groundingChunks.length) {
+      const c = parseGroundingCitations({ candidates: [{ groundingMetadata: { groundingChunks: acc.groundingChunks } }] });
+      if (c.length) groundCites = c;
+    }
     return [
       ...(acc.text ? [{ text: acc.text } as Part] : []),
       ...acc.calls().map((c) => {
@@ -150,12 +176,13 @@ export async function askGemini(ctx: AskCtx): Promise<JarvisReply> {
 
   const seenCalls = new Set<string>(); // tożsamości wywołań (nazwa+argumenty) — anty-zapętlenie
   while (guard++ < 8) {
+    if (ctx.signal?.aborted) throw new Error("aborted");
     let parts: Part[];
     try {
       parts = canStream ? await requestStream() : await requestFull();
     } catch (e) {
       const em = e instanceof Error ? e.message : String(e);
-      if (canStream && !/timeout|abort|failed to fetch|load failed|network/i.test(em)) {
+      if (canStream && !ctx.signal?.aborted && !/timeout|abort|failed to fetch|load failed|network|\((?:401|402|403|404|429)\)/i.test(em)) {
         canStream = false; guard--; continue; // hiccup strumienia → pełna odpowiedź
       }
       throw e;
@@ -174,7 +201,7 @@ export async function askGemini(ctx: AskCtx): Promise<JarvisReply> {
         }
         seenCalls.add(sig);
         used.add(name);
-        const out = await runTool(name, c.functionCall!.args || {});
+        const out = await execTool(name, c.functionCall!.args || {});
         const rp: Part = { functionResponse: { name, response: { result: out } } };
         if (c.functionCall!.id) rp.functionResponse!.id = c.functionCall!.id; // dopasuj odpowiedź do wywołania
         responseParts.push(rp);
@@ -184,11 +211,17 @@ export async function askGemini(ctx: AskCtx): Promise<JarvisReply> {
     }
 
     const text = parts
-      .filter((p) => p.text)
+      .filter((p) => p.text && !p.thought)
       .map((p) => p.text)
       .join("")
       .trim();
-    return { text: text || "…", tools: [...used], usage: { inputTokens: inTok, outputTokens: outTok }, ...(groundCites.length ? { citations: groundCites } : {}) };
+    return {
+      text: text || "…",
+      tools: [...used],
+      usage: { inputTokens: inTok, outputTokens: outTok },
+      ...(lastFinishReason ? { finishReason: lastFinishReason } : {}),
+      ...(groundCites.length ? { citations: groundCites } : {}),
+    };
   }
   return { text: "Zapętliłem się przy realizacji zadania.", tools: [...used], usage: { inputTokens: inTok, outputTokens: outTok } };
 }

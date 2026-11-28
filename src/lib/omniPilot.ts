@@ -1018,6 +1018,50 @@ export async function runOmniAutonomousTask(goal: string, opts: OmniExecOptions 
                 spokenText: "Zablokowano kliknięcie pola hasła.",
               };
             }
+            const treeRisk = assessDesktopActionRisk(
+              `${plan.target} ${treeHit.node.name || ""} ${treeHit.node.role || ""}`,
+              plan.action,
+            );
+            if (treeRisk.blocked) {
+              const reason = treeRisk.reason || "RiskGuard (Drzewo OS): zablokowano ryzykowny element.";
+              emitState({ active: false, phase: "blocked", statusMessage: reason });
+              return {
+                ok: false,
+                completed: false,
+                blocked: true,
+                stepsExecuted: history.length,
+                history,
+                text: `🛡️ ${reason}`,
+                spokenText: "Zablokowano ze względów bezpieczeństwa.",
+              };
+            }
+            if (treeRisk.requiresConfirmation && !riskVerdict.requiresConfirmation) {
+              const approved = await requestConfirmation(
+                {
+                  reason: treeRisk.reason || `Potwierdź kliknięcie elementu „${treeHit.node.name || plan.target}”`,
+                  target: treeHit.node.name || plan.target,
+                  action: plan.action,
+                },
+                myToken,
+                opts.onConfirm,
+              );
+              if (myToken !== runToken) {
+                return { ok: false, completed: false, aborted: true, stepsExecuted: history.length, history, text: "⏹ Przerwano.", spokenText: "Przerwano." };
+              }
+              if (!approved) {
+                const denyMsg = `Anulowano wrażliwy krok (Drzewo OS): ${treeHit.node.name || plan.target}`;
+                emitState({ active: false, phase: "blocked", statusMessage: denyMsg });
+                return {
+                  ok: false,
+                  completed: false,
+                  blocked: true,
+                  stepsExecuted: history.length,
+                  history,
+                  text: `🛡️ ${denyMsg}`,
+                  spokenText: "Anulowano wrażliwy krok.",
+                };
+              }
+            }
             px = treeHit.node.centerX;
             py = treeHit.node.centerY;
             xNorm = Math.round((px / Math.max(320, shot.screenWidth)) * 1000);
@@ -1050,6 +1094,33 @@ export async function runOmniAutonomousTask(goal: string, opts: OmniExecOptions 
                 text: `🛡️ ${extraRisk.reason || "Zablokowano przez RiskGuard."}`,
                 spokenText: "Zablokowano ze względów bezpieczeństwa.",
               };
+            }
+            if (extraRisk.requiresConfirmation && !riskVerdict.requiresConfirmation) {
+              const approved = await requestConfirmation(
+                {
+                  reason: extraRisk.reason || `Potwierdź akcję na „${located.label || plan.target}”`,
+                  target: located.label || plan.target,
+                  action: plan.action,
+                },
+                myToken,
+                opts.onConfirm,
+              );
+              if (myToken !== runToken) {
+                return { ok: false, completed: false, aborted: true, stepsExecuted: history.length, history, text: "⏹ Przerwano.", spokenText: "Przerwano." };
+              }
+              if (!approved) {
+                const denyMsg = `Anulowano wrażliwy krok (Vision): ${located.label || plan.target}`;
+                emitState({ active: false, phase: "blocked", statusMessage: denyMsg });
+                return {
+                  ok: false,
+                  completed: false,
+                  blocked: true,
+                  stepsExecuted: history.length,
+                  history,
+                  text: `🛡️ ${denyMsg}`,
+                  spokenText: "Anulowano wrażliwy krok.",
+                };
+              }
             }
             px = located.x;
             py = located.y;
@@ -1334,6 +1405,18 @@ export async function executeOmniVoiceCommand(
         const msg = `🛡️ ${risk.reason || "RiskGuard zablokował wpisywanie wrażliwego tekstu."}`;
         recordReflex("RiskGuard blokada", false, msg, { tool: "omni_type", input: { chars: intent.text.length }, security: true });
         return { handled: true, ok: false, kind: intent.kind, text: msg, spokenText: "Zablokowano ze względów bezpieczeństwa." };
+      }
+      if (risk.requiresConfirmation || store.settings.requireConsentAlways === true) {
+        const myToken = ++runToken;
+        const preview = intent.text.slice(0, 48);
+        emitState({ visible: true, active: true, goal: `Wpisywanie tekstu (${intent.text.length} zn.)`, step: 1, maxSteps: 1 });
+        const reason = risk.reason || `Potwierdź wpisanie tekstu na ekranie: „${preview}${intent.text.length > 48 ? "…" : ""}”`;
+        const approved = await requestConfirmation({ reason, target: preview, action: "type" }, myToken, opts.onConfirm);
+        if (!approved) {
+          const msg = "🛡️ RiskGuard: wstrzymano wpisywanie tekstu (brak potwierdzenia).";
+          recordReflex("RiskGuard: wpisywanie", false, msg, { tool: "omni_type", input: { chars: intent.text.length }, security: true });
+          return { handled: true, ok: false, kind: intent.kind, text: msg, spokenText: "Wstrzymano wpisywanie tekstu." };
+        }
       }
       const r = await act.typeUnicode(intent.text);
       const text = r.ok ? `⌨️ Wpisano na ekranie (${intent.text.length} znaków).` : r.message;

@@ -487,7 +487,7 @@ export async function decideAutopilotRun(opts: {
   wait?: boolean;
 }): Promise<{ ok: boolean; runId: string; status?: string; verdict?: string; run?: ForgeRunState }> {
   const policy = opts.costPolicy || "zero_cost";
-  let sess = await ensureSession();
+  const sess = await ensureSession();
   const res = await fetch(`${sess.url}/api/autopilot/${encodeURIComponent(opts.runId)}/decide`, {
     method: "POST",
     headers: {

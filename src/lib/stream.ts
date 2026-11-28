@@ -53,11 +53,11 @@ export class OAIStreamAccumulator {
  */
 export function drainSSE(buffer: string): { events: any[]; rest: string } {
   const events: any[] = [];
-  // Zdarzenia rozdzielone podwójnym newline; trzymamy ostatni (potencjalnie niepełny) fragment.
-  const parts = buffer.split(/\n\n/);
+  // Zdarzenia rozdzielone podwójnym newline (LF lub CRLF z proxy HTTP/1.1); trzymamy ostatni fragment.
+  const parts = buffer.split(/\r?\n\r?\n/);
   const rest = parts.pop() ?? "";
   for (const block of parts) {
-    for (const line of block.split(/\n/)) {
+    for (const line of block.split(/\r?\n/)) {
       const m = line.match(/^data:\s?(.*)$/);
       if (!m) continue;
       const payload = m[1].trim();
@@ -152,13 +152,23 @@ export class AnthStreamAccumulator {
 export class GeminiStreamAccumulator {
   usage = { inputTokens: 0, outputTokens: 0 };
   text = "";
+  finishReason: string | null = null;
+  groundingChunks: any[] = [];
   private functionCalls: { name: string; args: unknown; thoughtSignature?: string; id?: string }[] = [];
 
   push(obj: any): string {
     let out = "";
-    const parts = obj?.candidates?.[0]?.content?.parts;
+    const cand = obj?.candidates?.[0];
+    if (cand?.finishReason) this.finishReason = cand.finishReason;
+    const gmChunks = cand?.groundingMetadata?.groundingChunks;
+    if (Array.isArray(gmChunks) && gmChunks.length) {
+      this.groundingChunks = gmChunks;
+    }
+    const parts = cand?.content?.parts;
     if (Array.isArray(parts)) {
       for (const p of parts) {
+        // Nie dołączaj wewnętrznego łańcucha myślowego Gemini 2.5 (`p.thought === true`) do odpowiedzi dla użytkownika.
+        if (p.thought === true) continue;
         if (typeof p.text === "string" && p.text) {
           this.text += p.text;
           out += p.text;

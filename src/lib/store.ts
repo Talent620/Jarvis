@@ -34,6 +34,9 @@ const emptyData: AppData = {
   siteProjects: [],
   financeProjects: [],
   world: { entities: [], relations: [] },
+  campaigns: [],
+  suppressedLeads: [],
+  predictionLedger: [],
   open_loops: [],
   user_lessons: [],
   proactive_budget: { date: "", usedToday: 0, dailyLimit: 3, quietStartHour: 22, quietEndHour: 7 },
@@ -359,6 +362,7 @@ export class Store {
   // się w trakcie i trzeba flush ponowić z najświeższym stanem.
   private flushing = false;
   private flushDirty = false;
+  private persistencePromise: Promise<void>;
 
   // STABILNE referencje handlerów — niezbędne, by removeEventListener faktycznie je odpiął.
   private onStorage = (e: StorageEvent) => {
@@ -378,8 +382,13 @@ export class Store {
   };
 
   constructor() {
-    void this.initPersistence();
+    this.persistencePromise = this.initPersistence();
     this.bindGlobalListeners();
+  }
+
+  /** Zwraca obietnicę rozwiązywaną po zakończeniu początkowej hydratacji/migracji IndexedDB. */
+  whenReady(): Promise<void> {
+    return this.persistencePromise;
   }
 
   /**

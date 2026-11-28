@@ -1,4 +1,3 @@
-import { runTool } from "../tools";
 import { fetchTimeout, appTokenHeader } from "../http";
 import { AnthStreamAccumulator, drainSSE } from "../stream";
 import type { AskCtx, JarvisReply } from "./types";
@@ -22,6 +21,12 @@ type AnthMsg = { role: "user" | "assistant"; content: any };
 
 // Natywny adapter Claude — pełny tool-use + serwerowe wyszukiwanie w sieci.
 export async function askAnthropic(ctx: AskCtx): Promise<JarvisReply> {
+  const execTool = async (name: string, input: unknown): Promise<string> => {
+    if (ctx.signal?.aborted) throw new Error("aborted");
+    const fn = ctx.runTool ?? (await import("../tools")).runTool;
+    return fn(name, input);
+  };
+
   const endpoint = ctx.proxyUrl ? `${ctx.proxyUrl}/anthropic` : API_URL;
   const tools: any[] = ctx.tools.map((d) => ({
     name: d.name,
@@ -65,7 +70,7 @@ export async function askAnthropic(ctx: AskCtx): Promise<JarvisReply> {
 
   // Pełna odpowiedź (bez strumienia) — ścieżka klasyczna / fallback.
   const requestFull = async (): Promise<{ content: Block[]; stop_reason: string }> => {
-    const res = await fetchTimeout(endpoint, { method: "POST", headers, body: JSON.stringify(buildBody()) }, 120000);
+    const res = await fetchTimeout(endpoint, { method: "POST", headers, body: JSON.stringify(buildBody()), signal: ctx.signal }, 120000);
     const data = (await res.json().catch(() => null)) as Resp | null;
     if (!res.ok || !data) throw new Error(`${data?.error?.message || "Błąd API"} (${res.status})`);
     if (data.usage) { inTok += data.usage.input_tokens || 0; outTok += data.usage.output_tokens || 0; }
@@ -74,7 +79,7 @@ export async function askAnthropic(ctx: AskCtx): Promise<JarvisReply> {
 
   // Strumieniowanie (SSE) — tekst leci deltami przez ctx.onToken; tool_use składamy z fragmentów.
   const requestStream = async (): Promise<{ content: Block[]; stop_reason: string }> => {
-    const res = await fetchTimeout(endpoint, { method: "POST", headers, body: JSON.stringify({ ...buildBody(), stream: true }) }, 120000);
+    const res = await fetchTimeout(endpoint, { method: "POST", headers, body: JSON.stringify({ ...buildBody(), stream: true }), signal: ctx.signal }, 120000);
     if (!res.ok) {
       const data = (await res.json().catch(() => null)) as Resp | null;
       throw new Error(`${data?.error?.message || "Błąd API"} (${res.status})`);
@@ -84,13 +89,21 @@ export async function askAnthropic(ctx: AskCtx): Promise<JarvisReply> {
     const dec = new TextDecoder();
     const acc = new AnthStreamAccumulator();
     let buf = "";
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buf += dec.decode(value, { stream: true });
-      const { events, rest } = drainSSE(buf);
-      buf = rest;
-      for (const ev of events) { const delta = acc.push(ev); if (delta) ctx.onToken?.(delta); }
+    try {
+      for (;;) {
+        if (ctx.signal?.aborted) throw new Error("aborted");
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        const { events, rest } = drainSSE(buf);
+        buf = rest;
+        for (const ev of events) { const delta = acc.push(ev); if (delta) ctx.onToken?.(delta); }
+      }
+    } catch (err) {
+      try { await reader.cancel(); } catch { /* ignore */ }
+      throw err;
+    } finally {
+      try { reader.releaseLock(); } catch { /* ignore */ }
     }
     const tail = drainSSE(buf + "\n\n");
     for (const ev of tail.events) { const delta = acc.push(ev); if (delta) ctx.onToken?.(delta); }
@@ -99,6 +112,7 @@ export async function askAnthropic(ctx: AskCtx): Promise<JarvisReply> {
   };
 
   while (guard++ < 8) {
+    if (ctx.signal?.aborted) throw new Error("aborted");
     let data: { content: Block[]; stop_reason: string };
     try {
       data = canStream ? await requestStream() : await requestFull();
@@ -108,8 +122,8 @@ export async function askAnthropic(ctx: AskCtx): Promise<JarvisReply> {
       if (richThinking && /\(400\)/.test(em) && /thinking|adaptive|effort|output_config|budget/i.test(em)) {
         richThinking = false; guard--; continue;
       }
-      // Hiccup strumienia (nie sieć/timeout) → zdegraduj do pełnej odpowiedzi, by NIE zawieść tury.
-      if (canStream && !/timeout|abort|failed to fetch|load failed|network/i.test(em)) {
+      // Hiccup strumienia (nie sieć/timeout ani 401/402/403/404/429) → zdegraduj do pełnej odpowiedzi.
+      if (canStream && !ctx.signal?.aborted && !/timeout|abort|failed to fetch|load failed|network|\((?:401|402|403|404|429)\)/i.test(em)) {
         canStream = false; guard--; continue;
       }
       throw e;
@@ -126,7 +140,7 @@ export async function askAnthropic(ctx: AskCtx): Promise<JarvisReply> {
     if (data.stop_reason === "tool_use" && toolUses.length) {
       const results = [];
       for (const tu of toolUses) {
-        const out = await runTool(tu.name!, tu.input ?? {});
+        const out = await execTool(tu.name!, tu.input ?? {});
         results.push({ type: "tool_result", tool_use_id: tu.id, content: out });
       }
       messages.push({ role: "user", content: results });

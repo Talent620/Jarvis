@@ -23,6 +23,23 @@ export interface LiveManifest {
   version: string; // etykieta buildu (np. „2026-06-25 12:00")
   iso: string; // czas buildu ISO (do porównania nowości)
   url: string; // bezpośredni link do web-bundle.zip
+  bundleSha256?: string; // suma kontrolna SHA-256 paczki OTA (z android-v2.yml / release.yml)
+}
+
+const ALLOWED_BUNDLE_PREFIX = `https://github.com/${REPO}/releases/download/`;
+
+export function isTrustedLiveBundleUrl(rawUrl: string): boolean {
+  try {
+    const u = new URL(String(rawUrl || "").trim());
+    return (
+      u.protocol === "https:" &&
+      u.hostname === "github.com" &&
+      u.href.indexOf(ALLOWED_BUNDLE_PREFIX) === 0 &&
+      u.pathname.indexOf("..") === -1
+    );
+  } catch {
+    return false;
+  }
 }
 
 export interface LiveCheck {
@@ -41,7 +58,9 @@ export async function checkLiveUpdate(): Promise<LiveCheck> {
     const res = await fetchTimeout(`${MANIFEST_URL}?t=${Date.now()}`, {}, 15000);
     if (!res.ok) return { available: false, error: `Brak manifestu OTA (${res.status}).` };
     const m = (await res.json()) as LiveManifest;
-    if (!m?.url || !m?.iso) return { available: false, error: "Niepoprawny manifest OTA." };
+    if (!m?.url || !m?.iso || !isTrustedLiveBundleUrl(m.url)) {
+      return { available: false, error: "Niepoprawny lub niezaufany manifest OTA." };
+    }
     return { available: isNewer(currentBuild(), m.iso), version: m.version, manifest: m };
   } catch (e) {
     return { available: false, error: e instanceof Error ? e.message : String(e) };
@@ -51,9 +70,16 @@ export async function checkLiveUpdate(): Promise<LiveCheck> {
 /** Pobierz i zastosuj web-bundle — przeładuje aplikację do nowej wersji (bez instalatora). */
 export async function applyLiveUpdate(m: LiveManifest): Promise<{ ok: boolean; error?: string }> {
   if (!liveUpdateSupported()) return { ok: false, error: "Tylko w aplikacji na telefonie." };
+  if (!m?.url || !isTrustedLiveBundleUrl(m.url)) {
+    return { ok: false, error: "Odrzucono niezaufany adres paczki OTA." };
+  }
   try {
     const { CapacitorUpdater } = await import("@capgo/capacitor-updater");
-    const bundle = await CapacitorUpdater.download({ url: m.url, version: m.version });
+    const dlOpts: { url: string; version: string; checksum?: string } = { url: m.url, version: m.version };
+    if (typeof m.bundleSha256 === "string" && /^[a-f0-9]{64}$/i.test(m.bundleSha256.trim())) {
+      dlOpts.checksum = m.bundleSha256.trim().toLowerCase();
+    }
+    const bundle = await CapacitorUpdater.download(dlOpts);
     await CapacitorUpdater.set({ id: bundle.id }); // aktywuje + przeładowuje do nowej paczki
     return { ok: true };
   } catch (e) {

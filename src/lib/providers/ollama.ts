@@ -1,5 +1,4 @@
 import { fetchTimeout } from "../http";
-import { runTool } from "../tools";
 import type { AskCtx, JarvisReply } from "./types";
 
 interface OllamaMessage {
@@ -49,6 +48,12 @@ export async function askOllamaNative(
   ctx: AskCtx,
   config: { base: string; think: boolean; options: Record<string, number> },
 ): Promise<JarvisReply> {
+  const execTool = async (name: string, input: unknown): Promise<string> => {
+    if (ctx.signal?.aborted) throw new Error("aborted");
+    const fn = ctx.runTool ?? (await import("../tools")).runTool;
+    return fn(name, input);
+  };
+
   // Metadane modelu muszą potwierdzać obsługę obrazu. Bez tego model tekstowy
   // mógłby odpowiedzieć na podstawie samej historii i udawać analizę ekranu.
   if (ctx.history.some((message) => !!message.image)) {
@@ -57,6 +62,7 @@ export async function askOllamaNative(
       const r = await fetchTimeout(`${config.base}/api/show`, {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ model: ctx.model }),
+        signal: ctx.signal,
       }, 15000);
       if (r.ok) capabilities = (await r.json() as { capabilities?: unknown }).capabilities;
     } catch { /* brak potwierdzenia — nie przekazuj obrazu */ }
@@ -82,9 +88,11 @@ export async function askOllamaNative(
   let useTools = tools.length > 0;
 
   for (let guard = 0; guard < 8; guard += 1) {
+    if (ctx.signal?.aborted) throw new Error("aborted");
     const response = await fetchTimeout(`${config.base}/api/chat`, {
       method: "POST",
       headers: { "content-type": "application/json" },
+      signal: ctx.signal,
       body: JSON.stringify({
         model: ctx.model,
         messages: fitOllamaHistory(messages, useTools ? tools : [], config.options.num_ctx ?? 4096, config.options.num_predict),
@@ -127,7 +135,7 @@ export async function askOllamaNative(
         if (typeof args === "string") {
           try { args = JSON.parse(args); } catch { args = {}; }
         }
-        const output = await runTool(name, args);
+        const output = await execTool(name, args);
         messages.push({ role: "tool", tool_name: name, content: output });
       }
       continue;

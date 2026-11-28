@@ -133,9 +133,10 @@ export const promotionFor = (task: TaskClass): Promotion | undefined => P()[task
  * Rollback: jeśli po promocji model ma ≥3 nowe porażki i więcej porażek niż sukcesów — wróć do poprzedniego.
  * `counters` = bieżące liczniki ok/ko dostawcy (z health). Zwraca true, gdy wycofano.
  */
-export function checkRollback(task: TaskClass, counters: { ok: number; ko: number }, now = Date.now()): boolean {
+export function checkRollback(task: TaskClass, counters: { ok: number; ko: number }, now = Date.now(), provider?: ProviderId): boolean {
   const pr = P()[task];
   if (!pr) return false;
+  if (provider && pr.provider !== provider) return false;
   const newKo = counters.ko - pr.koAtPromo;
   const newOk = counters.ok - pr.okAtPromo;
   if (newKo >= 3 && newKo > newOk) {

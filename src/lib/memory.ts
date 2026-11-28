@@ -425,7 +425,8 @@ export function memoryBlock(totalContextBudgetChars = 4000): string {
   const pid = store.settings.activeProjectId || "";
   const activeScoped = activeMemoryFacts(store.data.memory).filter((m) => !m.projectId || m.projectId === pid);
   const core = buildCoreMemoryBlock(activeScoped, totalContextBudgetChars);
-  const facts = activeMemoryFacts(cachedFacts ?? sortByFreshness(activeScoped).slice(0, MAX_FACTS));
+  const scopedCached = cachedFacts ? cachedFacts.filter((m) => !m.projectId || m.projectId === pid) : null;
+  const facts = activeMemoryFacts(scopedCached ?? sortByFreshness(activeScoped).slice(0, MAX_FACTS));
   if (!facts.length && !core.block) return "";
   const coreIds = new Set(core.included.map((f) => f.id));
   const extra = facts.filter((f) => !coreIds.has(f.id));

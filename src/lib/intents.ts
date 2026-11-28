@@ -10,7 +10,7 @@ function parseRunUrl(url: string): string | null {
     if (!url.startsWith("jarvis://")) return null;
     const u = new URL(url);
     const text = u.searchParams.get("text");
-    return text ? decodeURIComponent(text) : null;
+    return text && text.trim() ? text : null;
   } catch {
     return null;
   }

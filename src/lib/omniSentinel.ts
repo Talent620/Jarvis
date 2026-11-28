@@ -407,7 +407,7 @@ export function startOmniSentinel(opts: StartSentinelOptions): { ok: boolean; te
   sentinelRunId += 1;
   const myId = sentinelRunId;
   lastFingerprint = "";
-  activeOpts = { actuator: act, askVision: opts.askVision };
+  activeOpts = { actuator: act, askVision: opts.askVision, onConfirm: opts.onConfirm };
 
   const intervalMs = Math.max(3000, Math.min(30000, Number(opts.intervalMs) || 5000));
   const maxChecks = Math.max(1, Math.min(60, Number(opts.maxChecks) || 24));

@@ -12,7 +12,8 @@ export interface ChatSession {
 
 export function loadChats(): ChatSession[] {
   try {
-    return JSON.parse(localStorage.getItem(KEY) || "[]");
+    const parsed = JSON.parse(localStorage.getItem(KEY) || "[]");
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }

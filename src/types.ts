@@ -62,12 +62,14 @@ export interface Task {
   /** Źródło autopilota (np. „call:<leadId>") — do dedupu i auto-domykania. */
   sourceId?: string;
   createdAt: number;
+  updatedAt?: number;
 }
 
 export interface Note {
   id: string;
   text: string;
   createdAt: number;
+  updatedAt?: number;
 }
 
 export interface Reminder {
@@ -76,6 +78,7 @@ export interface Reminder {
   at: string; // ISO datetime
   fired: boolean;
   createdAt: number;
+  updatedAt?: number;
 }
 
 export interface ShoppingItem {
@@ -84,6 +87,7 @@ export interface ShoppingItem {
   qty?: string;
   done: boolean;
   createdAt: number;
+  updatedAt?: number;
 }
 
 export interface CalendarEvent {
@@ -93,6 +97,7 @@ export interface CalendarEvent {
   end?: string; // ISO
   location?: string;
   createdAt: number;
+  updatedAt?: number;
 }
 
 export interface TallyItem {
@@ -101,6 +106,7 @@ export interface TallyItem {
   qty: number;
   unitPrice: number;
   createdAt: number;
+  updatedAt?: number;
 }
 
 export interface MemoryFact {
@@ -116,6 +122,7 @@ export interface MemoryFact {
    *  Porównujemy tylko wektory z tego samego modelu — inaczej wymiary się nie zgadzają. */
   embModel?: string;
   createdAt: number;
+  updatedAt?: number;
   /** Pamięć ludzka: ostatnie przypomnienie/użycie (wzmacnia trwałość). */
   lastUsedAt?: number;
   /** Ile razy wspomnienie zostało wzmocnione (przypomniane/powtórzone). */
@@ -155,6 +162,7 @@ export interface Scene {
   name: string;
   actions: SceneAction[];
   createdAt: number;
+  updatedAt?: number;
 }
 
 /**
@@ -175,6 +183,7 @@ export interface Flashcard {
   lapses: number; // ile razy zapomniana
   due: number; // timestamp następnej powtórki
   createdAt: number;
+  updatedAt?: number;
 }
 
 export interface AppData {

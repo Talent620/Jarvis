@@ -16,7 +16,7 @@ import { getWeather } from "./weather";
 import { scheduleReminder, scheduleTimer } from "./notifications";
 import { addEvent, listUpcoming } from "./deviceCalendar";
 import { callContact, textContact } from "./deviceContacts";
-import { requestConsent, emitStep, audit, captureUndo } from "./permissions";
+import { requestConsent, emitStep, audit, captureUndo, peekUndoHead } from "./permissions";
 import { gmailSearch, gmailRead, gmailReply, gmailUnreadSummary, gcalList, gcalDay, gcalAdd } from "./google";
 import { rememberFact } from "./memory";
 import { generateCards } from "./cards";
@@ -773,15 +773,21 @@ const tools: Tool[] = [
       const now = new Date();
       const hour = now.getHours();
       const part = hour < 12 ? "Ranek" : hour < 18 ? "Popołudnie" : "Wieczór";
-      const todayStr = now.toISOString().slice(0, 10);
+      const localDayStr = (isoOrDate: string | Date): string => {
+        const d = typeof isoOrDate === "string" ? new Date(isoOrDate) : isoOrDate;
+        if (Number.isNaN(d.getTime())) return typeof isoOrDate === "string" ? isoOrDate.slice(0, 10) : "";
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      };
+      const todayStr = localDayStr(now);
+      const onDevice = Boolean(store.settings.onDeviceOnly);
 
       const events = store.data.calendar
-        .filter((e) => e.start.slice(0, 10) === todayStr)
+        .filter((e) => localDayStr(e.start) === todayStr)
         .sort((a, b) => a.start.localeCompare(b.start));
       const openTasks = store.data.tasks.filter((t) => !t.done);
-      const todayReminders = store.data.reminders.filter((r) => !r.fired && r.at.slice(0, 10) === todayStr);
+      const todayReminders = store.data.reminders.filter((r) => !r.fired && localDayStr(r.at) === todayStr);
 
-      const weather = await getWeather().catch(() => "pogoda niedostępna");
+      const weather = onDevice ? "tryb on-device (bez zapytań pogodowych do sieci)" : await getWeather().catch(() => "pogoda niedostępna");
 
       const lines = [
         `Pora dnia: ${part} (${now.toLocaleString("pl-PL")}).`,
@@ -799,7 +805,7 @@ const tools: Tool[] = [
 
       // Dorzuć dzisiejszy kalendarz Google (desktop natywnie LUB backend) + nieprzeczytane maile.
       // silent=true → gdy niepołączone, NIE otwieramy logowania w tle; funkcje zwracają puste.
-      {
+      if (!onDevice) {
         const [gcal, unread] = await Promise.all([
           gcalDay(0, true).catch(() => ""),
           gmailUnreadSummary().catch(() => ""),
@@ -2436,9 +2442,30 @@ export function unregisterTool(name: string): boolean {
   return true;
 }
 
+const CLOUD_READ_TOOLS = new Set<string>([
+  "web_research",
+  "local_research_agent",
+  "get_weather",
+  "get_news",
+  "get_markets",
+  "find_leads",
+  "preview_lead_candidates",
+  "gmail_search",
+  "gmail_read",
+  "gcal_list",
+  "gcal_day",
+  "salesos_sync",
+  "salesos_stats",
+]);
+
 export async function runTool(name: string, input: unknown): Promise<string> {
   const fn = executors[name];
   if (!fn) return `Nieznane narzędzie: ${name}`;
+
+  if (store.settings.onDeviceOnly && CLOUD_READ_TOOLS.has(name)) {
+    audit({ tool: name, input, output: "Zablokowano w trybie on-device (brak wyjść sieciowych).", status: "denied" });
+    return `Tryb on-device jest włączony — narzędzie sieciowe „${name}” zostało zablokowane dla ochrony prywatności.`;
+  }
 
   // Bramka uprawnień (write/outbound wymagają zgody; read przechodzi).
   const allowed = await requestConsent(name, input);
@@ -2447,6 +2474,7 @@ export async function runTool(name: string, input: unknown): Promise<string> {
     return "Anulowano — użytkownik nie wyraził zgody na tę akcję.";
   }
 
+  const headBefore = peekUndoHead(name);
   emitStep(name);
   try {
     const out = await fn(input);
@@ -2455,7 +2483,7 @@ export async function runTool(name: string, input: unknown): Promise<string> {
       input,
       output: typeof out === "string" ? out.slice(0, 300) : "",
       status: "ok",
-      undo: captureUndo(name),
+      undo: captureUndo(name, headBefore),
     });
     return out;
   } catch (e) {

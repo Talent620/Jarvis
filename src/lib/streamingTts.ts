@@ -185,7 +185,28 @@ export class StreamingTtsQueue {
 
 export const streamingTtsQueue = new StreamingTtsQueue();
 
-// --- Adaptery dostawców neuralnego TTS (PL, niskie opóźnienie) ---
+// --- Adaptery dostawców neuralnego TTS (PL, niskie opóźnienie + twardy limit 25 s) ---
+
+const CHUNK_TIMEOUT_MS = 25_000;
+
+async function fetchWithChunkTimeout(
+  doFetch: typeof fetch,
+  url: string,
+  init: RequestInit,
+  extSignal?: AbortSignal,
+): Promise<Response> {
+  const ctrl = new AbortController();
+  if (extSignal?.aborted) ctrl.abort();
+  const onAbort = () => ctrl.abort();
+  extSignal?.addEventListener("abort", onAbort, { once: true });
+  const timer = setTimeout(() => ctrl.abort(), CHUNK_TIMEOUT_MS);
+  try {
+    return await doFetch(url, { ...init, signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+    extSignal?.removeEventListener("abort", onAbort);
+  }
+}
 
 export async function synthesizeElevenLabsChunk(
   text: string,
@@ -203,26 +224,30 @@ export async function synthesizeElevenLabsChunk(
   const doFetch = opts.fetchImpl || fetch;
   const modelId = opts.modelId || "eleven_flash_v2_5";
   const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(opts.voiceId.trim())}/stream?optimize_streaming_latency=3`;
-  const res = await doFetch(url, {
-    method: "POST",
-    signal: opts.signal,
-    headers: {
-      "xi-api-key": opts.apiKey.trim(),
-      "content-type": "application/json",
-      accept: "audio/mpeg",
-    },
-    body: JSON.stringify({
-      text,
-      model_id: modelId,
-      language_code: "pl",
-      voice_settings: {
-        stability: typeof opts.stability === "number" ? opts.stability : 0.4,
-        similarity_boost: 0.85,
-        style: typeof opts.style === "number" ? opts.style : 0,
-        use_speaker_boost: true,
+  const res = await fetchWithChunkTimeout(
+    doFetch,
+    url,
+    {
+      method: "POST",
+      headers: {
+        "xi-api-key": opts.apiKey.trim(),
+        "content-type": "application/json",
+        accept: "audio/mpeg",
       },
-    }),
-  });
+      body: JSON.stringify({
+        text,
+        model_id: modelId,
+        language_code: "pl",
+        voice_settings: {
+          stability: typeof opts.stability === "number" ? opts.stability : 0.4,
+          similarity_boost: 0.85,
+          style: typeof opts.style === "number" ? opts.style : 0,
+          use_speaker_boost: true,
+        },
+      }),
+    },
+    opts.signal,
+  );
   if (!res.ok) return null;
   return res.blob();
 }
@@ -253,15 +278,19 @@ export async function synthesizeOpenAiTtsChunk(
   if (model === "gpt-4o-mini-tts") {
     payload.instructions = "Mów naturalną, płynną polszczyzną, spokojnym i konkretnym tonem asystenta.";
   }
-  const res = await doFetch("https://api.openai.com/v1/audio/speech", {
-    method: "POST",
-    signal: opts.signal,
-    headers: {
-      authorization: `Bearer ${opts.apiKey.trim()}`,
-      "content-type": "application/json",
+  const res = await fetchWithChunkTimeout(
+    doFetch,
+    "https://api.openai.com/v1/audio/speech",
+    {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${opts.apiKey.trim()}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(payload),
     },
-    body: JSON.stringify(payload),
-  });
+    opts.signal,
+  );
   if (!res.ok) return null;
   return res.blob();
 }
@@ -282,16 +311,20 @@ export async function synthesizeModalVoiceTtsChunk(
   const doFetch = opts.fetchImpl || fetch;
   const headers: Record<string, string> = { "content-type": "application/json" };
   if (opts.apiKey?.trim()) headers.authorization = `Bearer ${opts.apiKey.trim()}`;
-  const res = await doFetch(`${base}/v1/tts`, {
-    method: "POST",
-    signal: opts.signal,
-    headers,
-    body: JSON.stringify({
-      text,
-      language: opts.language || "pl",
-      exaggeration: typeof opts.exaggeration === "number" ? opts.exaggeration : 0.45,
-    }),
-  });
+  const res = await fetchWithChunkTimeout(
+    doFetch,
+    `${base}/v1/tts`,
+    {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        text,
+        language: opts.language || "pl",
+        exaggeration: typeof opts.exaggeration === "number" ? opts.exaggeration : 0.45,
+      }),
+    },
+    opts.signal,
+  );
   if (!res.ok) return null;
   return res.blob();
 }

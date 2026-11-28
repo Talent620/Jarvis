@@ -237,20 +237,26 @@ export function routeOrder(
     base = [...ranked.map((r) => ({ provider: r.item.provider, model: r.item.model })), ...localTail];
   } else {
     const resolved = resolveProvider();
+    let candProvs = PROVIDER_LIST.filter((p) => hasCloudCreds(p.id, s));
+    if (hasImage) {
+      const vis = candProvs.filter((p) => VISION_PROVIDERS.has(p.id));
+      if (vis.length) candProvs = vis;
+    }
     if (!resolved) {
       // Brak rozwiązanego dostawcy (np. ręczny wybór bez klucza) — łańcuch z dostawców z kluczem + ogon.
       base = [
-        ...PROVIDER_LIST.filter((p) => hasCloudCreds(p.id, s))
+        ...candProvs
           .sort((a, b) => b.rank - a.rank)
-          .map((p) => ({ provider: p.id, model: p.defaultModel })),
+          .map((p) => ({ provider: p.id, model: modelFor(p.id, complex, hasImage) })),
         ...localTail,
       ];
     } else {
+      const primaryOk = !hasImage || providerSupportsVision(resolved.provider, resolved.model);
       base = [
-        { provider: resolved.provider, model: resolved.model },
-        ...PROVIDER_LIST.filter((p) => p.id !== resolved.provider && hasCloudCreds(p.id, s))
+        ...(primaryOk ? [{ provider: resolved.provider, model: resolved.model }] : []),
+        ...candProvs.filter((p) => p.id !== resolved.provider)
           .sort((a, b) => b.rank - a.rank)
-          .map((p) => ({ provider: p.id, model: p.defaultModel })),
+          .map((p) => ({ provider: p.id, model: modelFor(p.id, complex, hasImage) })),
         ...localTail.filter((l) => l.provider !== resolved.provider),
       ];
     }
@@ -794,7 +800,7 @@ export async function askJarvis(
     && budgetGate(resolved.provider, deepModel).allowed;
   const [, mem0Block, journalRank, deepAnalysis] = await Promise.all([
     prepareMemoryContext(lastUserContent),
-    memoryContextBlock(lastUserContent, memNamespace).catch(() => ""),
+    store.settings.onDeviceOnly ? Promise.resolve("") : memoryContextBlock(lastUserContent, memNamespace).catch(() => ""),
     rankJournal(lastUserContent).catch(() => null),
     deepThinkWanted
       ? (async () => {
@@ -808,6 +814,7 @@ export async function askJarvis(
               apiKey: resolved.apiKey,
               model: deepModel,
               proxyUrl: store.settings.proxyUrl?.trim() || undefined,
+              runTool,
             });
             const lat = Date.now() - t0Deep;
             reportSuccess(resolved.provider, deepModel, resolved.apiKey, lat);
@@ -886,6 +893,7 @@ export async function askJarvis(
     proxyUrl: store.settings.proxyUrl?.trim() || undefined,
     // Adaptacyjne myślenie: profil z kontrolera poznawczego (trudne/cele → głębiej, proste → szybko).
     reasoningProfile: cognition.reasoningProfile,
+    runTool,
   };
 
   // Router dobiera dostawcę+model do zadania (prostota/złożoność/obraz) + fallback.
@@ -917,7 +925,7 @@ export async function askJarvis(
   // rozbieżne → korekta Kory. Padnie cała spekulacja → spadamy do zwykłej pętli niżej.
   const clsTop = classifyTask(lastUser?.content || "", !!lastUser?.image);
   const taskCls = classifyTaskClass(lastUser?.content || "", { hasImage: !!lastUser?.image });
-  if (store.settings.speculativeMode && clsTop.kind === "complex" && store.settings.ollamaUrl?.trim() && (typeof navigator === "undefined" || navigator.onLine !== false)) {
+  if (store.settings.speculativeMode && clsTop.kind === "complex" && store.settings.ollamaUrl?.trim() && !store.settings.onDeviceOnly && (typeof navigator === "undefined" || navigator.onLine !== false)) {
     const cortex = order.find((o) => !isKeyless(o.provider) && orderedKeys(o.provider).length > 0 && providerUsable(o.provider) && budgetGate(o.provider, o.model).allowed);
     if (cortex) {
       const t0Spec = Date.now();
@@ -942,7 +950,7 @@ export async function askJarvis(
         });
         if (lastUser?.content) { recordEpisode("chat", lastUser.content); recordWorld(lastUser.content); }
         void learnFromExchange(lastUser?.content || "", res.reply.text);
-        if (memoryServiceAvailable() && lastUser?.content && res.reply.text) {
+        if (!store.settings.onDeviceOnly && memoryServiceAvailable() && lastUser?.content && res.reply.text) {
           void addMemory([{ role: "user", content: lastUser.content }, { role: "assistant", content: res.reply.text }], memNamespace).catch(() => {});
         }
         return res.reply;
@@ -1004,8 +1012,15 @@ export async function askJarvis(
         let streamed = "";
         let progressed = false;
         let settled = false;
+        let attemptWon = false;
+        const attemptCtrl = new AbortController();
         const onTok = onToken
-          ? (delta: string) => { progressed = true; streamed += delta; onToken(streamed); }
+          ? (delta: string) => {
+              if (settled) return;
+              progressed = true;
+              streamed += delta;
+              onToken(streamed);
+            }
           : undefined;
         // Watchdog: jeśli dostawca się zatnie (milczy/wisi), przełącz się szybko zamiast czekać 120 s.
         // Szybki cut-off „brak pierwszego tokenu" stosujemy TYLKO gdy jest dokąd się przełączyć
@@ -1013,14 +1028,25 @@ export async function askJarvis(
         // nie ucinać przedwcześnie wolnej, ale działającej odpowiedzi u kogoś z jednym dostawcą.
         const hasFailover = i < order.length - 1 || j < keys.length - 1;
         const wd = makeStallWatchdog(() => settled, () => progressed, !!onTok && hasFailover);
-        const attemptP = withRetry(() => PROVIDERS[provider].impl({ ...baseCtx, tools: provider === "ollama" && !lastUser?.image && isToolFreeGreeting(lastUser?.content || "") ? [] : baseCtx.tools, apiKey, model, onToken: onTok }));
+        const attemptP = withRetry(() => PROVIDERS[provider].impl({
+          ...baseCtx,
+          tools: provider === "ollama" && !lastUser?.image && isToolFreeGreeting(lastUser?.content || "") ? [] : baseCtx.tools,
+          apiKey,
+          model,
+          onToken: onTok,
+          signal: attemptCtrl.signal,
+        }));
         attemptP.catch(() => {}); // jeśli przegra wyścig z watchdogiem, późne odrzucenie nie może być „unhandled"
         let reply: JarvisReply;
         try {
           reply = await Promise.race([attemptP, wd.promise]);
+          attemptWon = true;
         } finally {
           settled = true;
           wd.cancel();
+          if (!attemptWon) {
+            try { attemptCtrl.abort(); } catch { /* ignore */ }
+          }
         }
         providerBreaker.onSuccess(provider); // udało się — zamknij bezpiecznik
         recordLatency("provider:" + provider, Date.now() - t0, true, model);
@@ -1113,6 +1139,7 @@ export async function askJarvis(
               apiKey,
               model: verifyModel,
               proxyUrl: store.settings.proxyUrl?.trim() || undefined,
+              runTool,
             });
             const latV = Date.now() - tv;
             reportSuccess(provider, verifyModel, apiKey, latV);
@@ -1165,8 +1192,8 @@ export async function askJarvis(
         void learnFromExchange(lastUser?.content || "", reply.text);
         // Pamięć epizodyczna (Faza 7): zapisz temat wymiany — z tego wyłaniamy wzorce/proaktywność.
         if (lastUser?.content) { recordEpisode("chat", lastUser.content); recordWorld(lastUser.content); }
-        // Pamięć długoterminowa (Mem0, Faza 1): add PO odpowiedzi (w tle, graceful).
-        if (memoryServiceAvailable() && lastUser?.content && reply.text) {
+        // Pamięć długoterminowa (Mem0, Faza 1): add PO odpowiedzi (w tle, graceful; wyłączone w trybie on-device).
+        if (!store.settings.onDeviceOnly && memoryServiceAvailable() && lastUser?.content && reply.text) {
           void addMemory(
             [{ role: "user", content: lastUser.content }, { role: "assistant", content: reply.text }],
             memNamespace,
@@ -1194,7 +1221,7 @@ export async function askJarvis(
         const msg = e instanceof Error ? e.message : String(e);
         recordLatency("provider:" + provider, Date.now() - t0, false, model);
         const c = reportFailure(provider, model, apiKey, e);
-        checkRollback(taskCls, providerCounters(provider));
+        checkRollback(taskCls, providerCounters(provider), Date.now(), provider);
         // Błąd klucza (limit/autoryzacja): odłóż go i spróbuj NASTĘPNEGO klucza tego
         // samego dostawcy, zanim zejdziemy do kolejnego dostawcy.
         if (!isKeyless(provider) && (isKeyError(msg) || c.kind === "auth" || c.kind === "payment" || c.kind === "rate")) {

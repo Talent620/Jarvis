@@ -25,7 +25,6 @@ import { createProviderPool } from "../forge/providers.mjs";
 import { createExperienceMemory } from "../forge/memory.mjs";
 import {
   assessMissionSafety,
-  decideAutopilotMission,
   enforceBudgetPolicyGuard,
   executeAutopilotMission,
   planAutopilotMission,

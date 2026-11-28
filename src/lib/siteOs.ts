@@ -3,6 +3,7 @@
 // polecenia AI przez lokalne, tokenowane API (SSE + REST); publiczny tunel nigdy nie dostaje tokenu.
 
 import { store } from "./store";
+import { fetchTimeout } from "./http";
 import { continueSite, generateSite, repairTruncatedSite } from "./webgen";
 import type { SiteProject } from "../types";
 
@@ -88,7 +89,7 @@ async function request<T>(path: string, init: RequestInit = {}, requireToken = t
   headers.set("Content-Type", "application/json");
   headers.set("X-SiteOS-Client", "jarvis");
   if (requireToken && token()) headers.set("Authorization", `Bearer ${token()}`);
-  const response = await fetch(baseUrl() + path, { ...init, headers });
+  const response = await fetchTimeout(baseUrl() + path, { ...init, headers }, 15000);
   const data = await response.json().catch(() => ({ error: "Nieprawidłowa odpowiedź Site OS." }));
   if (!response.ok) throw new Error(data.error || `Site OS: HTTP ${response.status}`);
   return data as T;
@@ -224,13 +225,14 @@ export async function processPendingSiteOsCommands(): Promise<{ processed: numbe
     const command = queue.commands[0];
     if (!command) return { processed: 0 };
 
+    const safeCmdId = encodeURIComponent(command.id);
     const projectResult = await request<{ ok: boolean; project: { html: string } }>(
       `/api/public/projects/${encodeURIComponent(command.projectId)}`,
     );
     const { strippedHtml, assets } = extractDataUriAssets(projectResult.project.html);
     const generated = await generateSite(commandInstruction(command), strippedHtml);
     if ("error" in generated) {
-      await request(`/api/public/commands/${command.id}`, {
+      await request(`/api/public/commands/${safeCmdId}`, {
         method: "PUT",
         body: JSON.stringify({ status: "failed", error: generated.error }),
       });
@@ -240,7 +242,7 @@ export async function processPendingSiteOsCommands(): Promise<{ processed: numbe
     const repaired = await repairTruncatedSite(generated.html, continueSite, { finishReason: generated.finishReason });
     if (!repaired.validation.safeToDownload) {
       const error = "Model zwrócił niepełną stronę. Poprzednia wersja została zachowana.";
-      await request(`/api/public/commands/${command.id}`, {
+      await request(`/api/public/commands/${safeCmdId}`, {
         method: "PUT",
         body: JSON.stringify({ status: "failed", error }),
       });
@@ -248,7 +250,7 @@ export async function processPendingSiteOsCommands(): Promise<{ processed: numbe
     }
 
     const finalHtml = restoreDataUriAssets(repaired.html, assets);
-    await request(`/api/public/commands/${command.id}`, {
+    await request(`/api/public/commands/${safeCmdId}`, {
       method: "PUT",
       body: JSON.stringify({ status: "done", html: finalHtml }),
     });

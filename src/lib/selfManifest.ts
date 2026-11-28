@@ -229,7 +229,19 @@ function isValidHttpUrl(val: string): boolean {
   if (!trimmed) return false;
   try {
     const u = new URL(trimmed);
-    return (u.protocol === "https:" || u.protocol === "http:") && Boolean(u.hostname);
+    if ((u.protocol !== "https:" && u.protocol !== "http:") || !u.hostname) return false;
+    const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    if (
+      h === "169.254.169.254" ||
+      h.indexOf("169.254.") === 0 ||
+      h === "metadata.google.internal" ||
+      h === "metadata" ||
+      h === "100.100.100.200" ||
+      h.indexOf("::ffff:169.254.") === 0
+    ) {
+      return false;
+    }
+    return true;
   } catch {
     return false;
   }

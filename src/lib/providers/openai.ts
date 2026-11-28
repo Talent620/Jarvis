@@ -1,4 +1,3 @@
-import { runTool } from "../tools";
 import { fetchTimeout, appTokenHeader } from "../http";
 import { OAIStreamAccumulator, drainSSE } from "../stream";
 import type { AskCtx, JarvisReply } from "./types";
@@ -16,6 +15,12 @@ export function makeOpenAICompatible(
   opts: { extraHeaders?: Record<string, string>; onlineSuffix?: boolean; extraBody?: Record<string, unknown> } = {},
 ) {
   return async function ask(ctx: AskCtx): Promise<JarvisReply> {
+    const execTool = async (name: string, input: unknown): Promise<string> => {
+      if (ctx.signal?.aborted) throw new Error("aborted");
+      const fn = ctx.runTool ?? (await import("../tools")).runTool;
+      return fn(name, input);
+    };
+
     const url = ctx.proxyUrl ? `${ctx.proxyUrl}/openai?u=${encodeURIComponent(endpoint)}` : endpoint;
 
     // OpenRouter potrafi włączyć web search przez sufiks ":online".
@@ -48,6 +53,7 @@ export function makeOpenAICompatible(
     let inTok = 0;
     let outTok = 0;
     let guard = 0;
+    let lastFinishReason: string | undefined;
     let canStream = !!ctx.onToken; // strumieniujemy tylko, gdy caller chce deltami
 
     const headers = {
@@ -76,12 +82,14 @@ export function makeOpenAICompatible(
 
     // Pełna odpowiedź (bez strumienia) — ścieżka klasyczna / fallback.
     const requestFull = async (): Promise<OAIMessage> => {
-      const res = await fetchTimeout(url, { method: "POST", headers, body: JSON.stringify(body()) }, 120000);
+      const res = await fetchTimeout(url, { method: "POST", headers, body: JSON.stringify(body()), signal: ctx.signal }, 120000);
       // Brama/proxy może oddać HTML zamiast JSON — parsuj bezpiecznie i dołącz kod statusu.
       const data = await res.json().catch(() => null);
       if (!res.ok || !data) throw makeApiError(res, data);
       if (data.usage) { inTok += data.usage.prompt_tokens || 0; outTok += data.usage.completion_tokens || 0; }
-      const m: OAIMessage | undefined = data.choices?.[0]?.message;
+      const choice = data.choices?.[0];
+      if (choice?.finish_reason) lastFinishReason = choice.finish_reason;
+      const m: OAIMessage | undefined = choice?.message;
       if (!m) throw new Error("Pusta odpowiedź modelu.");
       return m;
     };
@@ -90,7 +98,7 @@ export function makeOpenAICompatible(
     const requestStream = async (): Promise<OAIMessage> => {
       const res = await fetchTimeout(
         url,
-        { method: "POST", headers, body: JSON.stringify({ ...body(), stream: true, stream_options: { include_usage: true } }) },
+        { method: "POST", headers, body: JSON.stringify({ ...body(), stream: true, stream_options: { include_usage: true } }), signal: ctx.signal },
         120000,
       );
       if (!res.ok) {
@@ -104,6 +112,7 @@ export function makeOpenAICompatible(
       let buf = "";
       try {
         for (;;) {
+          if (ctx.signal?.aborted) throw new Error("aborted");
           const { done, value } = await reader.read();
           if (done) break;
           buf += dec.decode(value, { stream: true });
@@ -126,6 +135,7 @@ export function makeOpenAICompatible(
         if (delta) ctx.onToken?.(delta);
       }
       if (acc.usage) { inTok += acc.usage.inputTokens; outTok += acc.usage.outputTokens; }
+      if (acc.finishReason) lastFinishReason = acc.finishReason;
       const tcs = acc.toolCalls();
       return {
         role: "assistant",
@@ -135,6 +145,7 @@ export function makeOpenAICompatible(
     };
 
     while (guard++ < 8) {
+      if (ctx.signal?.aborted) throw new Error("aborted");
       let msg: OAIMessage;
       try {
         msg = canStream ? await requestStream() : await requestFull();
@@ -146,8 +157,8 @@ export function makeOpenAICompatible(
           useTools = false;
           continue;
         }
-        // Hiccup strumienia (nie sieć/timeout) → zdegraduj do pełnej odpowiedzi, by NIE zawieść tury.
-        if (canStream && !/timeout|abort|failed to fetch|load failed|network/i.test(em)) {
+        // Hiccup strumienia (nie sieć/timeout ani błąd autoryzacji/limitu 401/402/403/404/422/429) → zdegraduj do pełnej odpowiedzi.
+        if (canStream && !ctx.signal?.aborted && !/timeout|abort|failed to fetch|load failed|network|\((?:401|402|403|404|422|429)\)/i.test(em)) {
           canStream = false;
           msg = await requestFull();
         } else {
@@ -165,13 +176,18 @@ export function makeOpenAICompatible(
           } catch {
             /* puste argumenty */
           }
-          const out = await runTool(tc.function.name, args);
+          const out = await execTool(tc.function.name, args);
           messages.push({ role: "tool", tool_call_id: tc.id, content: out });
         }
         continue;
       }
 
-      return { text: (msg.content || "").trim() || "…", tools: [...used], usage: { inputTokens: inTok, outputTokens: outTok } };
+      return {
+        text: (msg.content || "").trim() || "…",
+        tools: [...used],
+        usage: { inputTokens: inTok, outputTokens: outTok },
+        ...(lastFinishReason ? { finishReason: lastFinishReason } : {}),
+      };
     }
     return { text: "Zapętliłem się przy realizacji zadania.", tools: [...used], usage: { inputTokens: inTok, outputTokens: outTok } };
   };

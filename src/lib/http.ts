@@ -14,10 +14,17 @@ export function appTokenHeader(): Record<string, string> {
 
 export async function fetchTimeout(url: string, opts: RequestInit = {}, ms = 8000): Promise<Response> {
   const ctrl = new AbortController();
+  const extSignal = opts.signal;
+  if (extSignal?.aborted) {
+    ctrl.abort();
+  }
+  const onExtAbort = () => ctrl.abort();
+  extSignal?.addEventListener("abort", onExtAbort, { once: true });
   const t = setTimeout(() => ctrl.abort(), ms);
   try {
     return await fetch(url, { ...opts, signal: ctrl.signal });
   } finally {
     clearTimeout(t);
+    extSignal?.removeEventListener("abort", onExtAbort);
   }
 }

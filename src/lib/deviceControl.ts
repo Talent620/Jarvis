@@ -65,9 +65,20 @@ export async function openService(service: string, query?: string): Promise<stri
 }
 
 export async function openUrl(url: string): Promise<string> {
-  const u = /^[a-z]+:\/\//i.test(url) ? url : `https://${url}`;
-  const ok = await open(u);
-  return ok ? `Otwieram: ${u}.` : `Nie udało się otworzyć: ${u}.`;
+  const raw = String(url || "").trim();
+  if (!raw) return "Podaj adres URL do otwarcia.";
+  const candidate = /^[a-z][a-z0-9+.-]*:/i.test(raw) ? raw : `https://${raw}`;
+  let parsed: URL;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    return `Nieprawidłowy adres URL: ${raw}.`;
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    return `Zablokowano niedozwolony protokół (${parsed.protocol}) — dozwolone są wyłącznie adresy http:// oraz https://.`;
+  }
+  const ok = await open(parsed.href);
+  return ok ? `Otwieram: ${parsed.href}.` : `Nie udało się otworzyć: ${parsed.href}.`;
 }
 
 // Zostaw tylko cyfry i wiodący „+" (usuwa spacje, myślniki, nawiasy).

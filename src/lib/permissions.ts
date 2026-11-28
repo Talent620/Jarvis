@@ -337,9 +337,27 @@ export function undoAction(entry: AuditEntry): string {
 }
 
 /**
+ * Pure: czy wywołanie `update_jarvis_settings` próbuje podnieść uprawnienia do `OPERATOR`
+ * lub podmienić zdalne adresy endpointów (`proxyUrl`, `modalUrl`, `modalVoiceUrl`)?
+ * Lokalne preferencje (np. `voiceRate`, `personalityMode`, `speak`) przechodzą płynnie jako `write`,
+ * natomiast eskalacja uprawnień lub przekierowanie ruchu sieciowego ZAWSZE wymaga świeżej zgody UI (`freshOnly`).
+ */
+export function isPrivilegeEscalatingSettingsPatch(input: unknown): boolean {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return false;
+  const rec = input as Record<string, unknown>;
+  if (typeof rec.autonomyProfile === "string" && rec.autonomyProfile.trim().toUpperCase() === "OPERATOR") {
+    return true;
+  }
+  if (rec.proxyUrl !== undefined || rec.modalUrl !== undefined || rec.modalVoiceUrl !== undefined) {
+    return true;
+  }
+  return false;
+}
+
+/**
  * Bramka uprawnień:
  * 1) Twardy RiskGuard: pola haseł (`isPassword`) są BEZWZGLĘDNIE ZABLOKOWANE zawsze (nawet w OPERATOR).
- * 2) Narzędzia read/write przechodzą automatycznie.
+ * 2) Narzędzia read/write przechodzą automatycznie (z wyjątkiem eskalacji uprawnień/endpointów w `update_jarvis_settings`).
  * 3) W trybie OPERATOR bezpieczne codzienne narzędzia (nawigacja, otwieranie aplikacji/URL, bezpieczne UI)
  *    przechodzą płynnie bez popupów — z wyjątkiem krytycznych akcji (wysyłki, przelewy/płatności,
  *    nieodwracalne usuwanie, bezpieczeństwo), które ZAWSZE wymagają jawnego potwierdzenia (freshOnly).
@@ -348,15 +366,17 @@ export async function requestConsent(tool: string, input: unknown): Promise<bool
   // 1) Bezwzględny zakaz odczytu/wypełniania pól haseł (RiskGuard — nienaruszalny w każdym profilu).
   if (isHardRiskGuardBlocked(tool, input)) return false;
 
-  const risk = riskOf(tool);
+  const escalatesSettings = tool === "update_jarvis_settings" && isPrivilegeEscalatingSettingsPatch(input);
+  const risk: Risk = escalatesSettings ? "outbound" : riskOf(tool);
   // 2) Pytamy tylko o akcje zewnętrzne/nieodwracalne; lokalne odczyty/zapisy idą automatycznie.
   if (risk !== "outbound") return true;
 
   // 3) Tryb OPERATOR: płynne codzienne narzędzia po przejściu oceny RiskGuard.
-  if (isOperatorAutoAllowed(tool, input)) return true;
+  if (!escalatesSettings && isOperatorAutoAllowed(tool, input)) return true;
 
   const uiRisk = assessToolInputRisk(tool, input);
   const freshOnly =
+    escalatesSettings ||
     requiresFreshConsent(tool) ||
     CRITICAL_RISKGUARD_TOOLS.has(tool) ||
     uiRisk.requiresConfirmation;
@@ -391,11 +411,24 @@ export async function askConsentUI(req: ConsentRequest): Promise<{ allow: boolea
   return { allow };
 }
 
-/** Po udanym dodaniu — zwróć payload undo (najnowszy element kolekcji). */
-export function captureUndo(tool: string): AuditEntry["undo"] {
+/** Zwróć bieżące ID pierwszego elementu kolekcji dla narzędzia (przed wykonaniem akcji). */
+export function peekUndoHead(tool: string): string | undefined {
+  const col = UNDO_COLLECTION[tool];
+  if (!col) return undefined;
+  const list = (store.data as any)[col] as { id?: string }[] | undefined;
+  return list?.[0]?.id;
+}
+
+/**
+ * Po udanym dodaniu — zwróć payload undo (najnowszy element kolekcji), o ile faktycznie
+ * został dodany nowy rekord na początek listy (nie oznaczamy istniejącego rekordu przy in-place update!).
+ */
+export function captureUndo(tool: string, beforeHeadId?: string): AuditEntry["undo"] {
   const col = UNDO_COLLECTION[tool];
   if (!col) return undefined;
   const list = (store.data as any)[col] as { id: string }[];
   const id = list[0]?.id;
-  return id ? { collection: col, id } : undefined;
+  if (!id) return undefined;
+  if (beforeHeadId !== undefined && id === beforeHeadId) return undefined;
+  return { collection: col, id };
 }

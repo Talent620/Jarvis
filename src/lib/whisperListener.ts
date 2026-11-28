@@ -46,6 +46,7 @@ export class WhisperListener implements VoiceListener {
   private noiseFloor = 0.0015;
 
   private active = false;
+  private bootId = 0;
   private armed: boolean;
   private lang = "pl";
 
@@ -69,15 +70,18 @@ export class WhisperListener implements VoiceListener {
       return;
     }
     this.mime = pickMime();
-    void this.boot();
+    const myBoot = ++this.bootId;
+    void this.boot(myBoot);
   }
 
-  private async boot(): Promise<void> {
+  private async boot(myBoot: number): Promise<void> {
+    let stream: MediaStream;
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({
+      stream = await navigator.mediaDevices.getUserMedia({
         audio: micAudioConstraints({ channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true }),
       });
     } catch (e) {
+      if (myBoot !== this.bootId) return;
       const name = e instanceof DOMException ? e.name : "";
       this.cb.onError?.(
         name === "NotAllowedError"
@@ -91,6 +95,12 @@ export class WhisperListener implements VoiceListener {
       this.cb.onEnd?.();
       return;
     }
+    // Jeśli stop() wywołano w trakcie oczekiwania na getUserMedia — natychmiast zwolnij mikrofon!
+    if (myBoot !== this.bootId) {
+      try { stream.getTracks().forEach((t) => t.stop()); } catch { /* ignore */ }
+      return;
+    }
+    this.stream = stream;
     this.active = true;
     this.ctx = new AudioContext();
     const src = this.ctx.createMediaStreamSource(this.stream);
@@ -203,6 +213,7 @@ export class WhisperListener implements VoiceListener {
   }
 
   stop(): void {
+    this.bootId++;
     if (!this.active && !this.timer) return;
     this.active = false;
     if (this.timer) { clearInterval(this.timer); this.timer = null; }
