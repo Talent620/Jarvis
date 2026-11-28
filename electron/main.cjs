@@ -2,6 +2,7 @@
 const { app, BrowserWindow, shell, session, Menu, Tray, nativeImage, safeStorage, ipcMain, desktopCapturer, screen, globalShortcut, clipboard, Notification } = require("electron");
 const path = require("path");
 const fs = require("fs");
+const { fileURLToPath } = require("url");
 const { spawn, exec } = require("child_process");
 const os = require("os");
 const { launchLinux } = require("./launch-app.cjs");
@@ -192,9 +193,21 @@ function createWindow() {
 
   mainWindow.loadFile(path.join(__dirname, "../dist/index.html"));
 
-  // Twarda blokada nawigacji: renderer nie może opuścić własnego file:// (inaczej
-  // wroga strona przejęłaby cały mostek jarvisDesktop — uruchamianie, klawiatura, tokeny).
-  const allowNav = (e, url) => { if (!url.startsWith("file://")) e.preventDefault(); };
+  const appDistDir = path.resolve(__dirname, "../dist");
+  const isTrustedAppFileUrl = (rawUrl) => {
+    try {
+      if (typeof rawUrl !== "string" || !rawUrl.startsWith("file://")) return false;
+      const target = path.resolve(fileURLToPath(rawUrl));
+      const rel = path.relative(appDistDir, target);
+      return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+    } catch {
+      return false;
+    }
+  };
+
+  // Twarda blokada nawigacji: renderer nie może opuścić własnego katalogu dist/ (inaczej
+  // lokalny plik HTML z Pobranych lub wroga strona przejęłaby mostek jarvisDesktop).
+  const allowNav = (e, url) => { if (!isTrustedAppFileUrl(url)) e.preventDefault(); };
   mainWindow.webContents.on("will-navigate", allowNav);
   mainWindow.webContents.on("will-redirect", allowNav);
 
@@ -341,8 +354,30 @@ const { smtpSend } = require("./smtp.cjs");
 // Natywna synchronizacja z Kalendarzem Google (OAuth loopback) — moduł electron/google.cjs.
 const googleDesk = require("./google.cjs");
 const GTOK_FILE = path.join(app.getPath("userData"), "google-tokens.json");
-function readGoogleTok() { try { return JSON.parse(fs.readFileSync(GTOK_FILE, "utf8")); } catch { return null; } }
-function writeGoogleTok(o) { try { fs.writeFileSync(GTOK_FILE, JSON.stringify(o)); } catch { /* ignore */ } }
+function readGoogleTok() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(GTOK_FILE, "utf8"));
+    if (raw && typeof raw.encrypted === "string" && safeStorage?.isEncryptionAvailable?.()) {
+      const dec = safeStorage.decryptString(Buffer.from(raw.encrypted, "base64"));
+      return JSON.parse(dec);
+    }
+    return raw;
+  } catch {
+    return null;
+  }
+}
+function writeGoogleTok(o) {
+  try {
+    const plain = JSON.stringify(o);
+    const payload = safeStorage?.isEncryptionAvailable?.()
+      ? JSON.stringify({ v: 1, encrypted: safeStorage.encryptString(plain).toString("base64") })
+      : plain;
+    fs.writeFileSync(GTOK_FILE, payload, { encoding: "utf8", mode: 0o600 });
+    if (process.platform !== "win32") {
+      try { fs.chmodSync(GTOK_FILE, 0o600); } catch { /* ignore */ }
+    }
+  } catch { /* ignore */ }
+}
 async function googleAccess() {
   const t = readGoogleTok();
   if (!t || !t.refresh_token) return null;
@@ -350,12 +385,22 @@ async function googleAccess() {
 }
 
 function registerDesktopControl() {
-  // Zaufane źródło IPC: aplikacja ładuje się z file://…/dist/index.html (loadFile).
-  // Uprzywilejowane akcje OS (uruchamianie aplikacji, zasilanie, klawiatura, zrzut ekranu)
-  // wykonujemy TYLKO dla własnej ramki — żeby kompromitacja renderera nie sterowała komputerem.
+  // Zaufane źródło IPC: wyłącznie główna ramka naszego okna ładująca plik z dist/.
+  const appDistDir = path.resolve(__dirname, "../dist");
+  const verifiedUpdatePaths = new Set();
   const isTrustedIpc = (event) => {
-    const url = event?.senderFrame?.url || event?.sender?.getURL?.() || "";
-    return url.startsWith("file://");
+    try {
+      if (!mainWindow || mainWindow.isDestroyed()) return false;
+      if (event?.sender !== mainWindow.webContents) return false;
+      if (event?.senderFrame && event.senderFrame !== mainWindow.webContents.mainFrame) return false;
+      const url = event?.senderFrame?.url || event?.sender?.getURL?.() || "";
+      if (!url.startsWith("file://")) return false;
+      const target = path.resolve(fileURLToPath(url));
+      const rel = path.relative(appDistDir, target);
+      return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+    } catch {
+      return false;
+    }
   };
   const workspaceTools = createWorkspaceTools({
     root: path.join(app.getPath("documents"), "JARVIS Workspace"),
@@ -474,7 +519,7 @@ function registerDesktopControl() {
     const url = String((payload && payload.url) || "").trim();
     const expectedSha256 = String((payload && payload.expectedSha256) || "").trim();
     const destDir = app.getPath("downloads");
-    return downloadReleaseAsset({
+    const dl = await downloadReleaseAsset({
       url,
       expectedSha256,
       destDir,
@@ -488,11 +533,18 @@ function registerDesktopControl() {
         }
       },
     });
+    if (dl && dl.ok && dl.filePath) {
+      verifiedUpdatePaths.add(path.resolve(dl.filePath));
+    }
+    return dl;
   });
   ipcMain.handle("jarvis:update-open-file", async (event, rawPath) => {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
     const downloadsDir = app.getPath("downloads");
     const target = path.resolve(String(rawPath || ""));
+    if (!verifiedUpdatePaths.has(target)) {
+      return { ok: false, error: "Ze względów bezpieczeństwa można uruchomić wyłącznie aktualizację pobraną i zweryfikowaną w tej sesji." };
+    }
     if (!isPathInsideDir(downloadsDir, target) || !fs.existsSync(target)) {
       return { ok: false, error: "Plik instalatora nie istnieje w katalogu Pobrane." };
     }
@@ -538,8 +590,15 @@ function registerDesktopControl() {
     if (r.ok && r.refresh_token) { writeGoogleTok({ clientId, clientSecret, refresh_token: r.refresh_token }); return { ok: true }; }
     return { ok: false, error: r.error || "Nie udało się połączyć." };
   });
-  ipcMain.handle("jarvis:google-status", () => ({ connected: !!(readGoogleTok() && readGoogleTok().refresh_token) }));
-  ipcMain.handle("jarvis:google-disconnect", () => { try { fs.unlinkSync(GTOK_FILE); } catch { /* ignore */ } return { ok: true }; });
+  ipcMain.handle("jarvis:google-status", (event) => {
+    if (!isTrustedIpc(event)) return { connected: false, error: "forbidden" };
+    return { connected: !!(readGoogleTok() && readGoogleTok().refresh_token) };
+  });
+  ipcMain.handle("jarvis:google-disconnect", (event) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    try { fs.unlinkSync(GTOK_FILE); } catch { /* ignore */ }
+    return { ok: true };
+  });
   ipcMain.handle("jarvis:gcal-add", async (event, ev) => {
     if (!isTrustedIpc(event)) return { error: "forbidden" };
     try {
@@ -573,6 +632,14 @@ function registerDesktopControl() {
       const at = await googleAccess();
       if (!at) return { error: "Google niepołączone." };
       return await googleDesk.gmailList({ accessToken: at, ...(opts || {}) });
+    } catch (e) { return { error: e && e.message ? e.message : String(e) }; }
+  });
+  ipcMain.handle("jarvis:gmail-get", async (event, opts) => {
+    if (!isTrustedIpc(event)) return { error: "forbidden" };
+    try {
+      const at = await googleAccess();
+      if (!at) return { error: "Google niepołączone." };
+      return await googleDesk.gmailGet({ accessToken: at, ...(opts || {}) });
     } catch (e) { return { error: e && e.message ? e.message : String(e) }; }
   });
 
@@ -612,14 +679,19 @@ function registerDesktopControl() {
 
   ipcMain.handle("jarvis:open", async (event, target) => {
     if (!isTrustedIpc(event)) return "err:forbidden";
-    if (!target) return "err:empty";
-    // URL/protokół (http, mailto, spotify:, ms-settings:) → powłoka; inaczej ścieżka.
-    if (/^[a-z][a-z0-9+.-]*:/i.test(target)) {
-      await shell.openExternal(target);
+    const rawTarget = String(target || "").trim();
+    if (!rawTarget) return "err:empty";
+    // Zezwól wyłącznie na bezpieczne protokoły sieciowe/pocztowe (blokada ms-msdt:, search-ms:, smb:, file:).
+    const schemeMatch = rawTarget.match(/^([a-z][a-z0-9+.-]*):/i);
+    if (schemeMatch) {
+      const scheme = schemeMatch[1].toLowerCase();
+      if (scheme !== "https" && scheme !== "http" && scheme !== "mailto") {
+        return `err:blocked-scheme:${scheme}`;
+      }
+      await shell.openExternal(rawTarget);
       return "ok";
     }
-    const err = await shell.openPath(target); // plik lub folder
-    return err ? `err:${err}` : "ok";
+    return "err:blocked-local-path";
   });
 
   ipcMain.handle("jarvis:launch", async (event, name) => {
@@ -628,25 +700,26 @@ function registerDesktopControl() {
     const key = raw.toLowerCase();
     if (!key) return "err:empty";
     if (process.platform === "linux") return launchLinux(raw);
-    const mapped = WIN_APPS[key] || key;
     if (process.platform === "win32") {
-      // Protokoły (spotify:, ms-settings:) otwieramy przez powłokę.
-      if (/^[a-z]+:/.test(mapped)) {
+      const mapped = WIN_APPS[key];
+      if (mapped && /^(?:spotify|ms-settings):$/i.test(mapped)) {
         await shell.openExternal(mapped);
         return "ok";
       }
-      spawn("cmd", ["/c", "start", "", mapped], { detached: true, stdio: "ignore" }).unref();
+      const winBin = mapped || (/^[a-z0-9_.-]+$/i.test(raw) ? raw : "");
+      if (!winBin) return "err:blocked-command";
+      const child = spawn(winBin, [], { detached: true, stdio: "ignore", shell: false, windowsHide: false });
+      child.on("error", () => {});
+      child.unref();
       return "ok";
     }
     if (process.platform === "darwin") {
-      spawn("open", ["-a", mapped], { detached: true, stdio: "ignore" }).unref();
+      const macApp = WIN_APPS[key] || (/^[a-z0-9 _.-]+$/i.test(raw) ? raw : "");
+      if (!macApp) return "err:blocked-command";
+      spawn("open", ["-a", macApp], { detached: true, stdio: "ignore" }).unref();
       return "ok";
     }
-    // Bez powłoki — bezpośredni exec (sh -c z interpolacją groził wstrzyknięciem poleceń).
-    const [cmd, ...args] = String(mapped).split(/\s+/).filter(Boolean);
-    if (!cmd) return "err:unknown";
-    spawn(cmd, args, { detached: true, stdio: "ignore" }).unref();
-    return "ok";
+    return "err:unsupported";
   });
 
   ipcMain.handle("jarvis:power", async (event, action) => {
@@ -902,6 +975,16 @@ if (!gotLock) {
         cb({ responseHeaders: headers }); // serwer ma własną politykę — nie ruszamy
         return;
       }
+      // Nie wstrzykuj Access-Control-Allow-Origin: * do wewnętrznych usług administracyjnych Site OS (:3210) i Forge (:3220),
+      // które świadomie pomijają ACAO, by zablokować odczyt sesji z niezaufanych ramek (np. Origin: null).
+      try {
+        const u = new URL(details.url || "");
+        const h = u.hostname.toLowerCase();
+        if ((h === "127.0.0.1" || h === "localhost" || h === "[::1]") && (u.port === "3210" || u.port === "3220")) {
+          cb({ responseHeaders: headers });
+          return;
+        }
+      } catch { /* ignore */ }
       cb({
         responseHeaders: {
           ...headers,
@@ -936,7 +1019,8 @@ if (!gotLock) {
     } catch {
       /* skrót zajęty przez inny program — trudno */
     }
-    ipcMain.handle("jarvis:clipwatch", (_e, enabled) => {
+    ipcMain.handle("jarvis:clipwatch", (event, enabled) => {
+      if (!mainWindow || mainWindow.isDestroyed() || event?.sender !== mainWindow.webContents) return false;
       setClipWatch(!!enabled);
       return true;
     });

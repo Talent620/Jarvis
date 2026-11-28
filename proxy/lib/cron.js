@@ -246,61 +246,75 @@ export async function handleScheduled(event, env) {
   const now = typeof event?.scheduledTime === "number" ? event.scheduledTime : Date.now();
   if (!env?.JARVIS_KV) return { generated: 0, consolidated: 0, skipped: 0, reason: "no_kv" };
 
-  const list = await env.JARVIS_KV.list({ prefix: "sync:", limit: 100 });
   let generated = 0;
   let consolidated = 0;
   let skipped = 0;
+  let cursor = undefined;
+  let pages = 0;
 
-  for (const k of list?.keys || []) {
-    const raw = await env.JARVIS_KV.get(k.name);
-    if (!raw) { skipped++; continue; }
-    let parsed;
-    try { parsed = JSON.parse(raw); } catch { skipped++; continue; }
+  do {
+    const list = await env.JARVIS_KV.list({ prefix: "sync:", limit: 100, ...(cursor ? { cursor } : {}) });
+    pages += 1;
+    cursor = list?.list_complete ? undefined : list?.cursor;
 
-    const token = k.name.slice("sync:".length);
-    const sleepResult = sleepConsolidate(parsed?.data, now);
-    consolidated++;
+    for (const k of list?.keys || []) {
+      const raw = await env.JARVIS_KV.get(k.name);
+      if (!raw) { skipped++; continue; }
+      let parsed;
+      try { parsed = JSON.parse(raw); } catch { skipped++; continue; }
 
-    await env.JARVIS_KV.put(
-      `sleep:${token}`,
-      JSON.stringify({
-        date: sleepResult.date,
-        consolidatedAt: sleepResult.consolidatedAt,
-        daySummary: sleepResult.daySummary,
-        open_loops: sleepResult.open_loops,
-        user_lessons: sleepResult.user_lessons,
-        urgent: sleepResult.urgent,
-        spokenBriefing: sleepResult.spokenBriefing,
-      }),
-      { expirationTtl: 7 * 86400 },
-    );
+      const token = k.name.slice("sync:".length);
+      const sleepResult = sleepConsolidate(parsed?.data, now);
+      consolidated++;
 
-    if (!sleepResult.urgent || !sleepResult.briefing) {
-      skipped++;
-      continue;
-    }
+      await env.JARVIS_KV.put(
+        `sleep:${token}`,
+        JSON.stringify({
+          date: sleepResult.date,
+          consolidatedAt: sleepResult.consolidatedAt,
+          daySummary: sleepResult.daySummary,
+          open_loops: sleepResult.open_loops,
+          user_lessons: sleepResult.user_lessons,
+          urgent: sleepResult.urgent,
+          spokenBriefing: sleepResult.spokenBriefing,
+        }),
+        { expirationTtl: 7 * 86400 },
+      );
 
-    const budgetCheck = checkProactiveBudget(parsed?.data?.proactive_budget, now);
-    await env.JARVIS_KV.put(`briefing:${token}`, JSON.stringify(sleepResult.briefing), { expirationTtl: 86400 });
-    generated++;
+      if (!sleepResult.urgent || !sleepResult.briefing) {
+        skipped++;
+        continue;
+      }
 
-    // Zewnętrzny push/webhook tylko poza ciszą nocną i w ramach Budżetu Ciszy
-    if (env.PROACTIVE_WEBHOOK_URL && budgetCheck.allowed) {
-      try {
-        await fetchT(env.PROACTIVE_WEBHOOK_URL, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            type: "morning_briefing",
-            ...sleepResult.briefing,
-            daySummary: sleepResult.daySummary,
-          }),
-        }, 8000);
-      } catch {
-        /* best-effort webhook */
+      const budgetCheck = checkProactiveBudget(parsed?.data?.proactive_budget, now);
+      await env.JARVIS_KV.put(`briefing:${token}`, JSON.stringify(sleepResult.briefing), { expirationTtl: 86400 });
+      generated++;
+
+      // Zewnętrzny push/webhook tylko poza ciszą nocną i w ramach Budżetu Ciszy (+ inkrementacja usedToday!)
+      if (env.PROACTIVE_WEBHOOK_URL && budgetCheck.allowed) {
+        try {
+          await fetchT(env.PROACTIVE_WEBHOOK_URL, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              type: "morning_briefing",
+              ...sleepResult.briefing,
+              daySummary: sleepResult.daySummary,
+            }),
+          }, 8000);
+          if (parsed && typeof parsed === "object" && parsed.data && typeof parsed.data === "object") {
+            parsed.data.proactive_budget = {
+              ...budgetCheck.state,
+              usedToday: (budgetCheck.state.usedToday || 0) + 1,
+            };
+            await env.JARVIS_KV.put(k.name, JSON.stringify(parsed));
+          }
+        } catch {
+          /* best-effort webhook */
+        }
       }
     }
-  }
+  } while (cursor && pages < 20);
 
   return { generated, consolidated, skipped, at: now };
 }

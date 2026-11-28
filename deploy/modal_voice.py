@@ -15,6 +15,8 @@ Endpoints (Bearer VLLM_API_KEY from secret 'jarvis-vllm'):
   - WS   /v1/duplex   (binary PCM/webm frames + JSON {"type":"barge_in"} cancellation)
 """
 
+import asyncio
+import hmac
 import io
 import os
 import tempfile
@@ -29,6 +31,8 @@ STT_MODEL_ID = os.environ.get("MODAL_STT_MODEL", "large-v3-turbo")
 TTS_ENGINE = os.environ.get("MODAL_TTS_ENGINE", "chatterbox")
 SCALEDOWN_WINDOW_SECONDS = 60
 TIMEOUT_SECONDS = 600
+MAX_AUDIO_BYTES = int(os.environ.get("MODAL_MAX_AUDIO_BYTES", str(25 * 1024 * 1024)))
+MAX_TTS_CHARS = int(os.environ.get("MODAL_MAX_TTS_CHARS", "4000"))
 
 voice_image = (
     modal.Image.debian_slim(python_version="3.12")
@@ -51,9 +55,13 @@ app = modal.App(APP_NAME)
 def _check_auth(auth_header: str | None) -> bool:
     expected = (os.environ.get("VLLM_API_KEY") or "").strip()
     if not expected:
-        return True
-    token = (auth_header or "").replace("Bearer ", "").replace("bearer ", "").strip()
-    return token == expected
+        return False
+    raw = (auth_header or "").strip()
+    if raw.lower().startswith("bearer "):
+        raw = raw[7:].strip()
+    if not raw:
+        return False
+    return hmac.compare_digest(raw.encode("utf-8"), expected.encode("utf-8"))
 
 
 @app.cls(
@@ -146,11 +154,12 @@ class VoiceService:
         from fastapi.responses import StreamingResponse
 
         api = FastAPI(title="JARVIS Modal Voice")
+        allowed_origins = [o.strip() for o in os.environ.get("MODAL_ALLOWED_ORIGINS", "*").split(",") if o.strip()]
         api.add_middleware(
             CORSMiddleware,
-            allow_origins=["*"],
-            allow_methods=["*"],
-            allow_headers=["*"],
+            allow_origins=allowed_origins or ["*"],
+            allow_methods=["GET", "POST", "OPTIONS"],
+            allow_headers=["Authorization", "Content-Type"],
         )
 
         @api.get("/health")
@@ -164,19 +173,24 @@ class VoiceService:
             authorization: str | None = Header(default=None),
         ):
             if not _check_auth(authorization):
-                raise HTTPException(status_code=401, detail="Invalid VLLM_API_KEY")
+                raise HTTPException(status_code=401, detail="Invalid or missing VLLM_API_KEY")
+            cl = int(request.headers.get("content-length") or 0)
+            if cl > MAX_AUDIO_BYTES:
+                raise HTTPException(status_code=413, detail="Audio payload exceeds maximum size")
             ct = (request.headers.get("content-type") or "").lower()
             if "multipart/form-data" in ct:
                 form = await request.form()
                 upload = form.get("file")
                 if upload is None:
                     raise HTTPException(status_code=400, detail="Missing 'file' upload")
-                raw = await upload.read()
+                raw = await upload.read(MAX_AUDIO_BYTES + 1)
             else:
                 raw = await request.body()
+            if len(raw) > MAX_AUDIO_BYTES:
+                raise HTTPException(status_code=413, detail="Audio payload exceeds maximum size")
             if not raw:
                 raise HTTPException(status_code=400, detail="Empty audio payload")
-            return self._transcribe_bytes(raw, language=language)
+            return await asyncio.to_thread(self._transcribe_bytes, raw, language)
 
         @api.post("/v1/tts")
         async def tts_endpoint(
@@ -184,13 +198,13 @@ class VoiceService:
             authorization: str | None = Header(default=None),
         ):
             if not _check_auth(authorization):
-                raise HTTPException(status_code=401, detail="Invalid VLLM_API_KEY")
+                raise HTTPException(status_code=401, detail="Invalid or missing VLLM_API_KEY")
             body = await request.json()
-            text = str(body.get("text") or "").strip()
+            text = str(body.get("text") or "").strip()[:MAX_TTS_CHARS]
             if not text:
                 raise HTTPException(status_code=400, detail="Missing 'text'")
             language = str(body.get("language") or "pl")
-            exaggeration = float(body.get("exaggeration", 0.45))
+            exaggeration = min(1.0, max(0.0, float(body.get("exaggeration", 0.45))))
             return StreamingResponse(
                 self._synthesize_wav_chunks(text, language=language, exaggeration=exaggeration),
                 media_type="audio/wav",
@@ -198,7 +212,7 @@ class VoiceService:
 
         @api.websocket("/v1/duplex")
         async def duplex_ws(ws: WebSocket):
-            token = ws.query_params.get("token") or ws.headers.get("authorization")
+            token = ws.headers.get("authorization") or ws.query_params.get("token")
             if not _check_auth(token):
                 await ws.close(code=4401)
                 return
@@ -208,6 +222,10 @@ class VoiceService:
                 while True:
                     msg = await ws.receive()
                     if msg.get("bytes"):
+                        if len(audio_buf) + len(msg["bytes"]) > MAX_AUDIO_BYTES:
+                            audio_buf.clear()
+                            await ws.send_json({"type": "error", "detail": "Audio buffer limit exceeded"})
+                            continue
                         audio_buf.extend(msg["bytes"])
                     elif msg.get("text"):
                         import json
@@ -218,8 +236,9 @@ class VoiceService:
                             audio_buf.clear()
                             await ws.send_json({"type": "barge_in_ack"})
                         elif kind == "commit" and audio_buf:
-                            res = self._transcribe_bytes(bytes(audio_buf), language=data.get("language", "pl"))
+                            payload = bytes(audio_buf)
                             audio_buf.clear()
+                            res = await asyncio.to_thread(self._transcribe_bytes, payload, data.get("language", "pl"))
                             await ws.send_json({"type": "transcript", **res})
             except WebSocketDisconnect:
                 return

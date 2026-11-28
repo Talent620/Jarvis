@@ -46,13 +46,17 @@ public class WakeWordService extends Service {
         if (!running) {
             running = true;
             consecutiveErrors = 0;
-            startForegroundNotif();
+            if (!startForegroundNotif()) {
+                running = false;
+                stopSelf();
+                return START_NOT_STICKY;
+            }
             startListening();
         }
         return START_STICKY;
     }
 
-    private void startForegroundNotif() {
+    private boolean startForegroundNotif() {
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel ch = new NotificationChannel(CHANNEL, "JARVIS nasłuch", NotificationManager.IMPORTANCE_LOW);
@@ -65,10 +69,15 @@ public class WakeWordService extends Service {
                 .setOngoing(true)
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .build();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
-        } else {
-            startForeground(1, n);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+            } else {
+                startForeground(1, n);
+            }
+            return true;
+        } catch (SecurityException e) {
+            return false;
         }
     }
 
@@ -76,6 +85,8 @@ public class WakeWordService extends Service {
         handler.post(() -> {
             try {
                 if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+                    running = false;
+                    stopSelf();
                     return;
                 }
                 if (recognizer == null) {

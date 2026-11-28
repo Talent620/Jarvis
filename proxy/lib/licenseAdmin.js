@@ -1,5 +1,5 @@
 // === proxy/lib/licenseAdmin.js — aktywacja/heartbeat licencji + panel administracyjny ===
-import { CORS, json, adminOk, verifyToken, signToken, bytesToB64urlW, licPrivKey } from "./auth.js";
+import { json, adminOk, verifyToken, signToken, bytesToB64urlW, licPrivKey } from "./auth.js";
 
 const ADMIN_HTML = `<!doctype html><html lang="pl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>JARVIS — Panel licencji</title>
@@ -43,18 +43,36 @@ async function load(first){
   const {licenses}=await r.json();const tb=document.querySelector("#tbl tbody");tb.innerHTML="";
   for(const l of licenses){const tr=document.createElement("tr");
     const last=l.lastSeen?new Date(l.lastSeen).toLocaleString("pl-PL"):"—";
-    tr.innerHTML=\`<td>\${l.name}</td><td>\${l.type}\${l.exp?" do "+new Date(l.exp).toLocaleDateString("pl-PL"):""}</td>
-    <td>\${l.devices}/\${l.deviceLimit}</td><td class="muted">\${last}</td>
-    <td><span class="pill \${l.revoked?'off':'on'}">\${l.revoked?'unieważniona':'aktywna'}</span></td>
-    <td class="row"><button class="gh" onclick="rev('\${l.id}',\${!l.revoked})">\${l.revoked?'Przywróć':'Unieważnij'}</button>
-    <button class="gh" onclick="resetDev('\${l.id}')">Reset urządzeń</button></td>\`;tb.appendChild(tr);}
+    const tdName=document.createElement("td");tdName.textContent=l.name||"—";
+    const tdType=document.createElement("td");tdType.textContent=(l.type||"")+(l.exp?" do "+new Date(l.exp).toLocaleDateString("pl-PL"):"");
+    const tdDev=document.createElement("td");tdDev.textContent=String(l.devices??0)+"/"+String(l.deviceLimit??1);
+    const tdLast=document.createElement("td");tdLast.className="muted";tdLast.textContent=last;
+    const tdSt=document.createElement("td");const pill=document.createElement("span");
+    pill.className="pill "+(l.revoked?"off":"on");pill.textContent=l.revoked?"unieważniona":"aktywna";tdSt.appendChild(pill);
+    const tdAct=document.createElement("td");tdAct.className="row";
+    const bRev=document.createElement("button");bRev.className="gh";bRev.textContent=l.revoked?"Przywróć":"Unieważnij";
+    bRev.addEventListener("click",()=>rev(l.id,!l.revoked));
+    const bRes=document.createElement("button");bRes.className="gh";bRes.textContent="Reset urządzeń";
+    bRes.addEventListener("click",()=>resetDev(l.id));
+    tdAct.append(bRev,bRes);
+    tr.append(tdName,tdType,tdDev,tdLast,tdSt,tdAct);tb.appendChild(tr);}
 }
 async function issue(){
   const name=document.getElementById("name").value||"Klient";
   const days=document.getElementById("days").value;const lim=document.getElementById("lim").value||1;
   const r=await fetch("v1/admin/issue",{method:"POST",headers:H(),body:JSON.stringify({name,days:days?+days:0,deviceLimit:+lim})});
   const d=await r.json();
-  document.getElementById("newkey").innerHTML=d.key?("✅ Klucz dla <b>"+name+"</b> (skopiuj i wyślij klientowi):<br><span class='k'>"+d.key+"</span>"):("❌ "+(d.error||"błąd"));
+  const box=document.getElementById("newkey");box.textContent="";
+  if(d.key){
+    const lbl=document.createElement("span");lbl.textContent="✅ Klucz dla ";
+    const b=document.createElement("b");b.textContent=name;
+    const tail=document.createTextNode(" (skopiuj i wyślij klientowi): ");
+    const br=document.createElement("br");
+    const k=document.createElement("span");k.className="k";k.textContent=d.key;
+    box.append(lbl,b,tail,br,k);
+  }else{
+    box.textContent="❌ "+(d.error||"błąd");
+  }
   load();
 }
 async function rev(id,v){await fetch("v1/admin/revoke",{method:"POST",headers:H(),body:JSON.stringify({id,revoked:v})});load();}
@@ -62,14 +80,21 @@ async function resetDev(id){if(confirm("Wyzerować urządzenia tej licencji?")){
 if(T)load(true);
 </script></body></html>`;
 
+function resolveLicenseId(payload, rawKey) {
+  if (payload?.id) return String(payload.id);
+  const sig = String(rawKey || "").split(".")[1] || "";
+  return sig ? `cli_${sig.slice(0, 14)}` : "";
+}
+
 export async function handleLicenseAdminRoute(path, req, env) {
   if (path === "/v1/license/activate" && req.method === "POST") {
     const { key, device, platform } = await req.json();
     const p = await verifyToken(key);
     if (!p) return json(403, { valid: false, error: "Nieprawidłowy lub wygasły klucz licencyjny." });
-    if (!p.id || !env.JARVIS_KV) return json(200, { valid: true, name: p.n, type: p.t });
-    const raw = await env.JARVIS_KV.get(`lic:${p.id}`);
-    const rec = raw ? JSON.parse(raw) : { id: p.id, name: p.n, type: p.t, exp: p.exp || 0, deviceLimit: 1, revoked: false, devices: [], createdAt: Date.now() };
+    const licId = resolveLicenseId(p, key);
+    if (!licId || !env.JARVIS_KV) return json(200, { valid: true, name: p.n, type: p.t });
+    const raw = await env.JARVIS_KV.get(`lic:${licId}`);
+    const rec = raw ? JSON.parse(raw) : { id: licId, name: p.n, type: p.t, exp: p.exp || 0, deviceLimit: 1, revoked: false, devices: [], createdAt: Date.now() };
     if (rec.revoked) return json(403, { valid: false, error: "Licencja została unieważniona przez autora." });
     const dev = String(device || "").slice(0, 64) || "unknown";
     const now = Date.now();
@@ -80,7 +105,7 @@ export async function handleLicenseAdminRoute(path, req, env) {
       rec.devices.push({ id: dev, platform: platform || "?", firstSeen: now, lastSeen: now });
     }
     rec.lastSeen = now;
-    await env.JARVIS_KV.put(`lic:${p.id}`, JSON.stringify(rec));
+    await env.JARVIS_KV.put(`lic:${licId}`, JSON.stringify(rec));
     return json(200, { valid: true, name: rec.name, type: rec.type, deviceLimit: rec.deviceLimit, devices: rec.devices.length });
   }
 
@@ -88,19 +113,26 @@ export async function handleLicenseAdminRoute(path, req, env) {
     const { key, device, platform } = await req.json();
     const p = await verifyToken(key);
     if (!p) return json(200, { valid: false });
-    if (!p.id || !env.JARVIS_KV) return json(200, { valid: true });
-    const raw = await env.JARVIS_KV.get(`lic:${p.id}`);
+    const licId = resolveLicenseId(p, key);
+    if (!licId || !env.JARVIS_KV) return json(200, { valid: true });
+    const raw = await env.JARVIS_KV.get(`lic:${licId}`);
     if (!raw) return json(200, { valid: true });
     const rec = JSON.parse(raw);
     if (rec.revoked) return json(200, { valid: false, error: "unieważniona" });
     const dev = String(device || "").slice(0, 64);
     const d = rec.devices.find((x) => x.id === dev);
-    if (d) { d.lastSeen = Date.now(); d.platform = platform || d.platform; rec.lastSeen = Date.now(); await env.JARVIS_KV.put(`lic:${p.id}`, JSON.stringify(rec)); }
+    if (d) { d.lastSeen = Date.now(); d.platform = platform || d.platform; rec.lastSeen = Date.now(); await env.JARVIS_KV.put(`lic:${licId}`, JSON.stringify(rec)); }
     return json(200, { valid: true });
   }
 
   if (path === "/admin") {
-    return new Response(ADMIN_HTML, { headers: { "content-type": "text/html; charset=utf-8", ...CORS } });
+    return new Response(ADMIN_HTML, {
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "X-Frame-Options": "DENY",
+        "Content-Security-Policy": "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'",
+      },
+    });
   }
   if (path === "/v1/admin/issue" && req.method === "POST") {
     if (!adminOk(req, env)) return json(401, { error: "Brak uprawnień administratora." });

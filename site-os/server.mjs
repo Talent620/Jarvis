@@ -194,9 +194,12 @@ async function readJson(file, fallback) {
   }
 }
 
-async function writeJson(file, value) {
-  const temp = file + ".tmp";
-  await writeFile(temp, JSON.stringify(value, null, 2), "utf8");
+async function writeJson(file, value, mode = undefined) {
+  const temp = `${file}.tmp-${process.pid}-${Date.now()}-${randomBytes(4).toString("hex")}`;
+  await writeFile(temp, JSON.stringify(value, null, 2), mode ? { encoding: "utf8", mode } : "utf8");
+  if (mode && process.platform !== "win32") {
+    await chmod(temp, mode).catch(() => {});
+  }
   await rename(temp, file);
 }
 
@@ -230,7 +233,7 @@ async function ensureState() {
     tunnelUrl: "",
     lastJarvisSeen: Number(previous.lastJarvisSeen || 0)
   };
-  await writeJson(runtimeFile, stateRuntime);
+  await writeJson(runtimeFile, stateRuntime, 0o600);
   return stateRuntime;
 }
 
@@ -456,14 +459,31 @@ async function saveProjects(value) {
   await writeJson(projectsFile, value.slice(0, 200));
 }
 
+function pruneRateMap(map, now, windowMs) {
+  if (map.size < 256) return;
+  for (const [k, arr] of map.entries()) {
+    const fresh = arr.filter((at) => now - at < windowMs);
+    if (fresh.length === 0) map.delete(k);
+    else map.set(k, fresh);
+  }
+}
+
 function clientIpKey(req) {
-  return String(req.headers["cf-connecting-ip"] || req.headers["x-forwarded-for"] || req.socket.remoteAddress || "local").split(",")[0].trim();
+  const socketIp = normalizeRemoteIp(req.socket?.remoteAddress) || "local";
+  // Ufaj nagłówkom Cloudflare wyłącznie wtedy, gdy gniazdo pochodzi z lokalnego demona cloudflared.
+  if (isLoopbackIp(socketIp) && tunnelProcess && !tunnelProcess.killed) {
+    const cfIp = String(req.headers["cf-connecting-ip"] || "").split(",")[0].trim();
+    if (cfIp) return `cf:${cfIp}`;
+  }
+  return socketIp;
 }
 
 function allowLead(req) {
   const key = clientIpKey(req);
   const now = Date.now();
-  const recent = (leadRate.get(key) || []).filter((at) => now - at < 10 * 60 * 1000);
+  const windowMs = 10 * 60 * 1000;
+  pruneRateMap(leadRate, now, windowMs);
+  const recent = (leadRate.get(key) || []).filter((at) => now - at < windowMs);
   if (recent.length >= 8) return false;
   recent.push(now);
   leadRate.set(key, recent);
@@ -473,7 +493,9 @@ function allowLead(req) {
 function allowPairAttempt(req) {
   const key = clientIpKey(req);
   const now = Date.now();
-  const recent = (pairFailures.get(key) || []).filter((at) => now - at < 10 * 60 * 1000);
+  const windowMs = 10 * 60 * 1000;
+  pruneRateMap(pairFailures, now, windowMs);
+  const recent = (pairFailures.get(key) || []).filter((at) => now - at < windowMs);
   pairFailures.set(key, recent);
   return recent.length < 5;
 }
@@ -504,6 +526,13 @@ function withCapture(html, projectId) {
   return /<\/body\s*>/i.test(html) ? html.replace(/<\/body\s*>/i, script + "</body>") : html + script;
 }
 
+function sanitizeProjectId(rawId) {
+  if (typeof rawId !== "string") return "";
+  const trimmed = rawId.trim().toLowerCase();
+  if (/^[a-f0-9-]{4,80}$/.test(trimmed)) return trimmed;
+  return "";
+}
+
 function cleanProject(input, existing) {
   const now = Date.now();
   const html = typeof input.html === "string" ? input.html : existing?.html || starterHtml();
@@ -518,7 +547,7 @@ function cleanProject(input, existing) {
     while (versions.length > 1 && versions.reduce((sum, item) => sum + item.html.length, 0) > 8 * 1024 * 1024) versions.pop();
   }
   return {
-    id: existing?.id || (typeof input.id === "string" && input.id) || randomUUID(),
+    id: existing?.id || sanitizeProjectId(input.id) || randomUUID(),
     jarvisProjectId: (typeof input.jarvisProjectId === "string" && input.jarvisProjectId) || existing?.jarvisProjectId || null,
     name: String(input.name || existing?.name || "Nowy projekt").slice(0, 120),
     html,
@@ -531,7 +560,7 @@ function cleanProject(input, existing) {
 }
 
 async function updateRuntime() {
-  await writeJson(runtimeFile, { ...runtime, tunnelUrl });
+  await writeJson(runtimeFile, { ...runtime, tunnelUrl }, 0o600);
 }
 
 async function ensureCloudflared() {
@@ -625,7 +654,16 @@ function stopTunnel() {
 }
 
 async function serveStatic(req, res, pathname) {
-  const relative = pathname === "/" ? "index.html" : decodeURIComponent(pathname.slice(1));
+  let relative = "index.html";
+  if (pathname !== "/") {
+    try {
+      relative = decodeURIComponent(pathname.slice(1));
+    } catch {
+      const err = new Error("Nieprawidłowe kodowanie ścieżki URL.");
+      err.statusCode = 400;
+      throw err;
+    }
+  }
   const pubRoot = path.resolve(publicDir);
   const target = path.resolve(pubRoot, relative);
   if ((target !== pubRoot && !target.startsWith(pubRoot + path.sep)) || !existsSync(target)) return false;
@@ -651,9 +689,17 @@ async function serveStatic(req, res, pathname) {
 }
 
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url || "/", localUrl);
-  const pathname = url.pathname;
+  let pathname = "/";
   try {
+    let url;
+    try {
+      url = new URL(req.url || "/", localUrl);
+    } catch {
+      const err = new Error("Nieprawidłowy adres URL żądania.");
+      err.statusCode = 400;
+      throw err;
+    }
+    pathname = url.pathname;
     if (req.method === "OPTIONS") {
       res.writeHead(204, corsHeaders(req, pathname));
       return res.end();

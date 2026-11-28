@@ -4,12 +4,23 @@ export const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
   "Access-Control-Allow-Headers":
-    "content-type, authorization, x-api-key, x-app-token, x-admin-token, x-voice-mode, anthropic-version, anthropic-dangerous-direct-browser-access",
+    "content-type, authorization, x-api-key, x-goog-api-key, x-app-token, x-admin-token, x-voice-mode, anthropic-version, anthropic-dangerous-direct-browser-access",
   "Access-Control-Max-Age": "86400",
 };
 
-export const json = (status, body) =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...CORS } });
+export function corsFor(req, env) {
+  const allowRaw = String(env?.ALLOWED_ORIGINS || "").trim();
+  if (!allowRaw || allowRaw === "*") return CORS;
+  const allowed = allowRaw.split(",").map((s) => s.trim()).filter(Boolean);
+  const origin = String(req?.headers?.get?.("origin") || "").trim();
+  if (origin && allowed.includes(origin)) {
+    return { ...CORS, "Access-Control-Allow-Origin": origin, Vary: "Origin" };
+  }
+  return { ...CORS, "Access-Control-Allow-Origin": allowed[0] || "null", Vary: "Origin" };
+}
+
+export const json = (status, body, req = null, env = null) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...corsFor(req, env) } });
 
 // Base64 dla UTF-8 (MIME-word) oraz base64url.
 export const b64 = (s) => btoa(unescape(encodeURIComponent(String(s))));
@@ -47,15 +58,17 @@ export const passthroughAllowed = (hostname, allowEnv) => {
   return list.some((a) => h === a || h.endsWith(`.${a}`));
 };
 
-// Blokada SSRF do metadanych chmury (AWS/GCP/Azure/Alibaba IMDS).
+// Blokada SSRF do metadanych chmury (AWS/GCP/Azure/Alibaba IMDS, w tym IPv6-mapped IPv4).
 export function blocksCloudMetadata(rawUrl) {
   try {
-    const host = new URL(rawUrl).hostname.toLowerCase();
+    const host = new URL(rawUrl).hostname.toLowerCase().replace(/^\[|\]$/g, "");
     return (
       host === "metadata.google.internal" ||
       host === "100.100.100.200" ||
       /^169\.254\./.test(host) ||
-      host === "[fd00:ec2::254]" ||
+      /^::ffff:169\.254\./.test(host) ||
+      /^::ffff:a9fe:/i.test(host) ||
+      /^::ffff:6464:64c8$/i.test(host) ||
       host === "fd00:ec2::254"
     );
   } catch {
@@ -63,15 +76,16 @@ export function blocksCloudMetadata(rawUrl) {
   }
 }
 
-// Ściślejsza blokada SSRF dla endpointów pobierających publiczny URL (audyt/PageSpeed).
+// Ściślejsza blokada SSRF dla endpointów pobierających publiczny URL (audyt/PageSpeed/SMTP).
 export function isPrivateHost(rawUrl) {
   try {
     const h = new URL(rawUrl).hostname.toLowerCase().replace(/^\[|\]$/g, "");
-    if (h === "localhost" || h.endsWith(".localhost") || h === "::1" || h === "0.0.0.0") return true;
-    if (/^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h)) return true;
+    if (h === "localhost" || h.endsWith(".localhost") || h === "::1" || h === "::" || h === "0.0.0.0" || /^0:0:0:0:0:0:0:[01]$/.test(h)) return true;
+    if (/^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h) || /^0\./.test(h)) return true;
     if (/^172\.(1[6-9]|2\d|3[01])\./.test(h)) return true;
     if (/^169\.254\./.test(h) || /^100\.(6[4-9]|[7-9]\d|1[0-1]\d|12[0-7])\./.test(h)) return true;
-    if (/^(fe80:|fc|fd)/.test(h) || h === "::1") return true;
+    if (/^::ffff:(127\.|10\.|192\.168\.|169\.254\.|0\.|7f|0a|c0a8:|a9fe:|ac1[0-f]:)/i.test(h)) return true;
+    if (/^(fe[89ab][0-9a-f]:|fc|fd)/i.test(h)) return true;
     return false;
   } catch {
     return true;
@@ -82,11 +96,15 @@ export function isPrivateHost(rawUrl) {
 export async function rateLimited(req, env) {
   const lim = parseInt(env.RATE_LIMIT_PER_MIN || "0", 10);
   if (!lim || !env.JARVIS_KV) return false;
-  const ip = req.headers.get("cf-connecting-ip") || "anon";
-  const key = `rl:${ip}:${Math.floor(Date.now() / 60000)}`;
-  const n = parseInt((await env.JARVIS_KV.get(key)) || "0", 10) + 1;
-  await env.JARVIS_KV.put(key, String(n), { expirationTtl: 70 });
-  return n > lim;
+  try {
+    const ip = req.headers.get("cf-connecting-ip") || "anon";
+    const key = `rl:${ip}:${Math.floor(Date.now() / 60000)}`;
+    const n = parseInt((await env.JARVIS_KV.get(key)) || "0", 10) + 1;
+    await env.JARVIS_KV.put(key, String(n), { expirationTtl: 70 });
+    return n > lim;
+  } catch {
+    return false;
+  }
 }
 
 // ===== Kryptografia licencji (ECDSA P-256) =====

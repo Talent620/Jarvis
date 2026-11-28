@@ -1,11 +1,11 @@
 // === proxy/lib/router.js — główny router żądań HTTP Workera JARVIS BFF ===
-import { CORS, json } from "./auth.js";
+import { corsFor, json } from "./auth.js";
 import { handleIntegrationRoute } from "./integrations.js";
 import { handleLicenseAdminRoute } from "./licenseAdmin.js";
 import { handleProviderRoute } from "./providers.js";
 
 export async function routeRequest(req, env) {
-  if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
+  if (req.method === "OPTIONS") return new Response(null, { headers: corsFor(req, env) });
   const url = new URL(req.url);
   const path = url.pathname.replace(/\/$/, "");
 

@@ -2,10 +2,17 @@
 // Wydzielone z main.cjs, by dało się testować na żywo (bez Electrona).
 const tls = require("tls");
 
+function noCrlf(s) {
+  return String(s ?? "").replace(/[\r\n]+/g, " ").trim();
+}
+
 function smtpSend({ host, port, user, pass, to, subject, body, tlsOptions, verifyOnly }) {
   return new Promise((resolve) => {
-    const HOST = String(host || "smtp.gmail.com");
+    const HOST = noCrlf(host || "smtp.gmail.com");
     const PORT = Number(port) || 465;
+    const sUser = noCrlf(user);
+    const sTo = noCrlf(to);
+    const sSubject = noCrlf(subject);
     let settled = false;
     const done = (msg) => {
       if (settled) return;
@@ -21,9 +28,9 @@ function smtpSend({ host, port, user, pass, to, subject, body, tlsOptions, verif
     // Temat i treść w UTF-8 (polskie znaki) — temat jako encoded-word, treść base64.
     const bodyB64 = b64(body).replace(/(.{76})/g, "$1\r\n");
     const data = [
-      `From: <${user}>`,
-      `To: <${to}>`,
-      `Subject: =?UTF-8?B?${b64(subject)}?=`,
+      `From: <${sUser}>`,
+      `To: <${sTo}>`,
+      `Subject: =?UTF-8?B?${b64(sSubject)}?=`,
       "MIME-Version: 1.0",
       'Content-Type: text/plain; charset="utf-8"',
       "Content-Transfer-Encoding: base64",
@@ -39,17 +46,17 @@ function smtpSend({ host, port, user, pass, to, subject, body, tlsOptions, verif
       ? [
           { expect: /^220/, send: () => `EHLO jarvis.local` },
           { expect: /^250/, send: () => `AUTH LOGIN` },
-          { expect: /^334/, send: () => b64(user) },
+          { expect: /^334/, send: () => b64(sUser) },
           { expect: /^334/, send: () => b64(pass) },
           { expect: /^235/, send: () => `QUIT`, thenOk: true, errMsg: authErr },
         ]
       : [
           { expect: /^220/, send: () => `EHLO jarvis.local` },
           { expect: /^250/, send: () => `AUTH LOGIN` },
-          { expect: /^334/, send: () => b64(user) },
+          { expect: /^334/, send: () => b64(sUser) },
           { expect: /^334/, send: () => b64(pass) },
-          { expect: /^235/, send: () => `MAIL FROM:<${user}>`, errMsg: authErr },
-          { expect: /^250/, send: () => `RCPT TO:<${to}>` },
+          { expect: /^235/, send: () => `MAIL FROM:<${sUser}>`, errMsg: authErr },
+          { expect: /^250/, send: () => `RCPT TO:<${sTo}>` },
           { expect: /^250/, send: () => `DATA` },
           { expect: /^354/, send: () => data },
           { expect: /^250/, send: () => `QUIT`, thenOk: true },

@@ -3,6 +3,20 @@ const path = require("path");
 const { inside } = require("./workspace-tools.cjs");
 
 const ALLOWED_COMMANDS = new Set(["node", "npx", "python", "python3", "uvx", "docker", "bun", "deno"]);
+const BLOCKED_ENV_KEYS = new Set([
+  "NODE_OPTIONS",
+  "LD_PRELOAD",
+  "LD_LIBRARY_PATH",
+  "DYLD_INSERT_LIBRARIES",
+  "DYLD_LIBRARY_PATH",
+  "PYTHONPATH",
+  "PYTHONSTARTUP",
+  "PERL5OPT",
+  "RUBYOPT",
+  "GIT_SSH_COMMAND",
+  "BASH_ENV",
+  "ENV",
+]);
 const CONNECT_TIMEOUT = 20_000;
 const CALL_TIMEOUT = 120_000;
 
@@ -24,6 +38,10 @@ function cleanConfig(root, raw = {}) {
   const env = {};
   if (raw.env && typeof raw.env === "object" && !Array.isArray(raw.env)) {
     for (const [key, value] of Object.entries(raw.env).slice(0, 50)) {
+      const upper = String(key || "").toUpperCase();
+      if (BLOCKED_ENV_KEYS.has(upper)) {
+        throw new Error(`Zmienna środowiskowa „${key}” jest zablokowana przez politykę bezpieczeństwa MCP.`);
+      }
       if (/^[A-Z_][A-Z0-9_]*$/i.test(key) && String(value).length <= 10_000) env[key] = String(value);
     }
   }
@@ -96,6 +114,10 @@ function createStdioMcpManager(options) {
       });
       const client = new Client({ name: "JARVIS", version: "2.0.0" }, { capabilities: {} });
       await withTimeout(client.connect(transport), CONNECT_TIMEOUT, "Serwer MCP nie odpowiedział podczas łączenia.");
+      // Opróżniaj potok stderr w tle, aby gadatliwy serwer MCP nigdy nie zablokował się po zapełnieniu bufora 64 KB OS!
+      if (transport.stderr && typeof transport.stderr.on === "function") {
+        transport.stderr.on("data", () => {});
+      }
       const listed = await withTimeout(client.listTools(), CONNECT_TIMEOUT, "Serwer MCP nie zwrócił listy narzędzi.");
       clients.set(config.name, { client, transport });
       const tools = Array.isArray(listed?.tools) ? listed.tools.map((tool) => ({

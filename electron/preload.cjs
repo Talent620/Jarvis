@@ -46,6 +46,7 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   gcalList: (opts) => ipcRenderer.invoke("jarvis:gcal-list", opts),
   gmailSend: (msg) => ipcRenderer.invoke("jarvis:gmail-send", msg),
   gmailList: (opts) => ipcRenderer.invoke("jarvis:gmail-list", opts),
+  gmailGet: (opts) => ipcRenderer.invoke("jarvis:gmail-get", opts),
   activeWindow: () => ipcRenderer.invoke("jarvis:active-window"),
   // Klik X11: renderer przesyła współrzędne i wymagany tytuł aktywnego okna.
   click: (x, y, window) => ipcRenderer.invoke("jarvis:click", { x, y, window }),

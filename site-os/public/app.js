@@ -922,7 +922,11 @@ async function loadLeads() {
 
 function exportLeads() {
   if (!state.leads.length) return toast("Nie ma jeszcze kontaktów do eksportu.");
-  const quote = (value) => `"${String(value || "").replaceAll('"', '""')}"`;
+  const quote = (value) => {
+    let cell = String(value || "");
+    if (/^[=+\-@\t\r]/.test(cell)) cell = "'" + cell;
+    return `"${cell.replace(/"/g, '""')}"`;
+  };
   const csv = ["Imię,E-mail,Telefon,Wiadomość,Data", ...state.leads.map((lead) => [lead.name, lead.email, lead.phone, lead.message, new Date(lead.createdAt).toISOString()].map(quote).join(","))].join("\n");
   downloadFile("site-os-leady.csv", "\ufeff" + csv, "text/csv;charset=utf-8");
 }

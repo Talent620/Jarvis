@@ -154,11 +154,13 @@ export async function handleProviderRoute(path, url, req, env) {
 
   if (path.endsWith("/gemini")) {
     const model = url.searchParams.get("model");
-    if (!model || !env.GEMINI_API_KEY) return json(400, { error: "Brak modelu lub GEMINI_API_KEY." });
+    const gemKey = env.GEMINI_API_KEY || req.headers.get("x-goog-api-key") || "";
+    if (!model || !gemKey) return json(400, { error: "Brak modelu lub klucza Gemini API." });
+    if (!/^[a-zA-Z0-9._:-]+$/.test(model)) return json(400, { error: "Nieprawidłowa nazwa modelu Gemini." });
     return relay(
       `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
       req,
-      { "content-type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
+      { "content-type": "application/json", "x-goog-api-key": gemKey },
     );
   }
 
@@ -166,7 +168,9 @@ export async function handleProviderRoute(path, url, req, env) {
     const u = url.searchParams.get("u");
     if (!u) return json(400, { error: "Brak parametru u." });
     const parsed = safeParseUrl(u);
-    if (!parsed) return json(400, { error: "Niepoprawny URL w parametrze u." });
+    if (!parsed || (parsed.protocol !== "https:" && parsed.protocol !== "http:")) {
+      return json(400, { error: "Niepoprawny URL w parametrze u." });
+    }
     const host = parsed.host;
     const hostname = parsed.hostname.toLowerCase();
     if (!openaiHostAllowed(hostname)) return json(403, { error: `Host niedozwolony: ${host}` });
@@ -178,8 +182,16 @@ export async function handleProviderRoute(path, url, req, env) {
     const u = url.searchParams.get("u");
     if (!u) return json(400, { error: "Brak parametru u." });
     const parsed = safeParseUrl(u);
-    if (!parsed) return json(400, { error: "Niepoprawny URL w parametrze u." });
-    if (blocksCloudMetadata(u)) return json(403, { error: "Adres niedozwolony." });
+    if (!parsed || (parsed.protocol !== "https:" && parsed.protocol !== "http:")) {
+      return json(400, { error: "Niepoprawny URL w parametrze u." });
+    }
+    const hLow = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    if (blocksCloudMetadata(u) || hLow === "localhost" || hLow === "::1" || /^127\./.test(hLow)) {
+      return json(403, { error: "Adres niedozwolony." });
+    }
+    if (env.REQUIRE_PASSTHROUGH_ALLOWLIST && !String(env.PASSTHROUGH_HOSTS || "").trim()) {
+      return json(403, { error: "Passthrough zablokowany — brak skonfigurowanego PASSTHROUGH_HOSTS." });
+    }
     if (!passthroughAllowed(parsed.hostname, env.PASSTHROUGH_HOSTS)) {
       return json(403, { error: `Host niedozwolony: ${parsed.host}` });
     }

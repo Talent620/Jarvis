@@ -19,7 +19,7 @@ async function genkey() {
   const kp = await c.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
   const pub = await c.subtle.exportKey("jwk", kp.publicKey);
   const prv = await c.subtle.exportKey("jwk", kp.privateKey);
-  writeFileSync(PRIV, JSON.stringify(prv));
+  writeFileSync(PRIV, JSON.stringify(prv), { mode: 0o600 });
   console.log("Zapisano klucz prywatny do", PRIV, "(trzymaj go w tajemnicy!)");
   console.log("\nWklej do src/lib/license.ts jako PUBLIC_JWK:");
   console.log(JSON.stringify({ kty: pub.kty, crv: pub.crv, x: pub.x, y: pub.y }, null, 2));
@@ -30,11 +30,12 @@ async function sign(name, days, trial) {
   const prv = JSON.parse(readFileSync(PRIV, "utf8"));
   const key = await c.subtle.importKey("jwk", prv, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
   const t = trial ? "trial" : days ? "term" : "perpetual";
-  const payload = { n: name, t, iat: Date.now() };
+  const id = b64url(c.getRandomValues(new Uint8Array(6)));
+  const payload = { n: name, t, id, iat: Date.now() };
   if (days) payload.exp = Date.now() + Number(days) * 86400_000;
   const data = b64url(Buffer.from(JSON.stringify(payload)));
   const sig = await c.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, Buffer.from(data));
-  console.log("Klucz licencyjny dla:", name, trial ? `(TRIAL ${days || 14} dni)` : days ? `(ważny ${days} dni)` : "(bezterminowy)");
+  console.log("Klucz licencyjny dla:", name, `[id: ${id}]`, trial ? `(TRIAL ${days || 14} dni)` : days ? `(ważny ${days} dni)` : "(bezterminowy)");
   console.log(data + "." + b64url(sig));
 }
 

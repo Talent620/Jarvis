@@ -13,13 +13,13 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { atomicWriteFile, redactDeep, scanSecretsInText } from "./security.mjs";
+import { assertSafeRepoFile, atomicWriteFile, insideRoot, redactDeep, scanSecretsInText } from "./security.mjs";
 import { analyzeChangeImpact, buildRepoMap } from "./repo-intel.mjs";
 import { createForgeWorkspace, extractErrorSignature, FORGE_TOOL_SCHEMAS, isTestFilePath } from "./workspace.mjs";
 import { createExperienceMemory } from "./memory.mjs";
 import { createPromoBudgetGovernor } from "./budget.mjs";
 import { detectMalformedOrUnknownToolCall, stripThinkingTags } from "./providers.mjs";
-import { cleanupWorktree, createIsolatedWorktree, isGitWorktreeCapable, mergeWorktreesIntoRepo } from "./worktree.mjs";
+import { cleanupWorktree, createIsolatedWorktree, isGitWorktreeCapable, mergeWorktreesIntoRepo, restoreWorktreeMerge } from "./worktree.mjs";
 import {
   assessTaskDifficulty,
   compareCompetitiveCandidates,
@@ -966,7 +966,13 @@ export async function executeForgeRun({
       let preloadBudget = onlyLocalOllamaReady ? 3400 : (isCpuLightHost ? 3800 : 5600);
       for (const relPath of [...candidatePaths].slice(0, 4)) {
         if (preloadBudget <= 250) break;
-        const abs = path.join(root, relPath);
+        let abs;
+        try {
+          assertSafeRepoFile(relPath, "read");
+          abs = insideRoot(root, relPath);
+        } catch {
+          continue;
+        }
         if (!fs.existsSync(abs)) continue;
         const rawText = fs.readFileSync(abs, "utf8");
         const redacted = redactDeep(rawText).value;
@@ -1594,7 +1600,13 @@ export async function executeForgeRun({
           let snapBudget = onlyLocalOllamaReady ? 3000 : 5000;
           for (const relPath of [...freshPaths].slice(0, 4)) {
             if (snapBudget <= 250) break;
-            const absP = path.join(root, relPath);
+            let absP;
+            try {
+              assertSafeRepoFile(relPath, "read");
+              absP = insideRoot(root, relPath);
+            } catch {
+              continue;
+            }
             if (!fs.existsSync(absP)) continue;
             const curTxt = String(redactDeep(fs.readFileSync(absP, "utf8")).value || "").slice(0, Math.min(snapBudget, 1300));
             if (curTxt.length > 0 && curTxt.length <= snapBudget) {
@@ -1970,11 +1982,16 @@ export async function executeParallelForgeTasks({
       if (!r.ok) { regOk = false; break; }
     }
 
+    if (!regOk && mergeRes.rollbackEntries?.length) {
+      restoreWorktreeMerge(root, mergeRes.rollbackEntries);
+    }
+
     return {
       ok: regOk,
       status: regOk ? "completed" : "regression_detected",
       results,
-      mergedFiles: mergeRes.mergedFiles,
+      mergedFiles: regOk ? mergeRes.mergedFiles : [],
+      rolledBackOnRegression: !regOk,
       conflicts: [],
       regressionTest: { ok: regOk, results: regressionResults },
     };
@@ -2102,10 +2119,22 @@ export async function executeCompetitiveForgeRun({
     ? verifyCommands
     : baseIndex.profile.testCommands.slice(0, 2);
 
+  const POLICY_RANK = { local_only: 0, zero_cost: 1, allow_credits: 2, allow_promo_credits: 2, allow_paid: 3 };
+  const parentRank = POLICY_RANK[costPolicy] ?? 1;
+
   const runSingleCandidate = async (candSpec, idx) => {
     const wt = worktrees[idx];
     const t0 = Date.now();
-    const candCostPolicy = candSpec.costPolicy || costPolicy;
+    const requestedCandPolicy = String(candSpec.costPolicy || costPolicy);
+    const reqRank = POLICY_RANK[requestedCandPolicy];
+    if (reqRank === undefined || reqRank > parentRank) {
+      const blockedErr = new Error(
+        `Kandydat "${candSpec.id || idx + 1}" zażądał polityki "${requestedCandPolicy}", przekraczającej zatwierdzony pułap "${costPolicy}".`,
+      );
+      blockedErr.code = "BUDGET_POLICY_ESCALATION_BLOCKED";
+      throw blockedErr;
+    }
+    const candCostPolicy = requestedCandPolicy;
     const candAllowsPromo = candCostPolicy === "allow_promo_credits" || candCostPolicy === "allow_credits";
 
     let runState;
@@ -2222,6 +2251,7 @@ export async function executeCompetitiveForgeRun({
 
     let mergedFiles = [];
     let postMergeVerify = null;
+    let rolledBackOnRegression = false;
     let finalStatus = winnerEntry ? "completed" : "blocked";
 
     if (winnerEntry && applyWinner) {
@@ -2240,7 +2270,14 @@ export async function executeCompetitiveForgeRun({
           if (!r.ok) { postOk = false; break; }
         }
         postMergeVerify = { ok: postOk, results: postResults };
-        if (!postOk) finalStatus = "regression_detected";
+        if (!postOk) {
+          finalStatus = "regression_detected";
+          if (mergeRes.rollbackEntries?.length) {
+            restoreWorktreeMerge(root, mergeRes.rollbackEntries);
+            mergedFiles = [];
+            rolledBackOnRegression = true;
+          }
+        }
       }
     }
 
@@ -2252,6 +2289,7 @@ export async function executeCompetitiveForgeRun({
       comparison,
       winner: winnerEntry ? winnerEntry.scored : null,
       mergedFiles,
+      rolledBackOnRegression,
       postMergeVerify,
       candidates: detailed.map((d) => ({
         ...d.scored,

@@ -373,11 +373,13 @@ describe("P1 + F-03 + F-05 — Site OS 2.0: izolacja /p/:id, obrona /api/session
     const inst = await startSiteOsInstance();
     const cdpPort = await getFreePort();
     const profileDir = mkdtempSync(path.join(os.tmpdir(), "jarvis-chrome-p1-"));
-    const display = process.env.DISPLAY || ":99";
+    const childEnv = { ...process.env };
+    if (!process.env.DISPLAY) delete childEnv.DISPLAY;
     const chrome = spawn(
       "google-chrome",
       [
-        ...(process.env.DISPLAY ? [] : ["--headless=new"]),
+        ...(process.env.DISPLAY ? [] : ["--headless=new", "--ozone-platform=headless"]),
+        "--remote-allow-origins=*",
         "--no-sandbox",
         "--disable-gpu",
         "--disable-dev-shm-usage",
@@ -386,7 +388,7 @@ describe("P1 + F-03 + F-05 — Site OS 2.0: izolacja /p/:id, obrona /api/session
         `--remote-debugging-port=${cdpPort}`,
         "about:blank",
       ],
-      { env: { ...process.env, DISPLAY: display }, stdio: "ignore", detached: true },
+      { env: childEnv, stdio: "ignore", detached: true },
     );
 
     try {

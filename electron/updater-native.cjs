@@ -33,8 +33,7 @@ function isAllowedRedirectUrl(rawUrl) {
   try {
     const u = new URL(String(rawUrl || ""));
     if (u.protocol !== "https:" || u.username || u.password) return false;
-    if (ALLOWED_CDN_HOSTS.has(u.hostname)) return true;
-    return u.hostname.endsWith(".githubusercontent.com");
+    return ALLOWED_CDN_HOSTS.has(u.hostname);
   } catch {
     return false;
   }
@@ -56,7 +55,18 @@ function isPathInsideDir(dir, targetPath) {
   const base = path.resolve(String(dir || ""));
   const resolved = path.resolve(String(targetPath || ""));
   const rel = path.relative(base, resolved);
-  return Boolean(rel) && !rel.startsWith("..") && !path.isAbsolute(rel);
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return false;
+  if (fs.existsSync(base) && fs.existsSync(resolved)) {
+    try {
+      const realBase = fs.realpathSync(base);
+      const realTarget = fs.realpathSync(resolved);
+      const realRel = path.relative(realBase, realTarget);
+      if (!realRel || realRel.startsWith("..") || path.isAbsolute(realRel)) return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
 }
 
 function downloadReleaseAsset({

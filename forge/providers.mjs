@@ -1193,9 +1193,38 @@ export function createProviderPool({
     return "";
   }
 
+  function sanitizeOllamaUrl(raw) {
+    if (!raw || typeof raw !== "string") return "";
+    try {
+      const u = new URL(raw.trim());
+      if (u.protocol !== "http:" && u.protocol !== "https:") return "";
+      const host = u.hostname.toLowerCase();
+      if (host === "169.254.169.254" || host === "metadata.google.internal" || host.startsWith("169.254.")) return "";
+      return `${u.origin}${u.pathname}`.replace(/\/+$/, "");
+    } catch {
+      return "";
+    }
+  }
+
+  function sanitizeModalUrl(raw) {
+    if (!raw || typeof raw !== "string") return "";
+    try {
+      const u = new URL(raw.trim());
+      const host = u.hostname.toLowerCase();
+      if (u.protocol === "https:" && (host === "modal.run" || host.endsWith(".modal.run"))) return raw.trim();
+      if ((u.protocol === "http:" || u.protocol === "https:") && (host === "127.0.0.1" || host === "localhost" || host === "[::1]")) {
+        return raw.trim();
+      }
+      return "";
+    } catch {
+      return "";
+    }
+  }
+
   function resolveEndpoint(spec, overrideKeys = {}) {
     if (spec.id === "ollama") {
-      return (overrideKeys?.ollamaUrl || ollamaProbeCache.url || spec.endpoint).replace(/\/+$/, "");
+      const candidate = sanitizeOllamaUrl(overrideKeys?.ollamaUrl) || sanitizeOllamaUrl(ollamaProbeCache.url) || spec.endpoint;
+      return candidate.replace(/\/+$/, "");
     }
     if (spec.id === "cloudflare") {
       const acc = overrideKeys?.cloudflareAccountId
@@ -1205,7 +1234,7 @@ export function createProviderPool({
       return spec.endpoint.replace("{accountId}", encodeURIComponent(acc.trim()));
     }
     if (spec.id === "modal") {
-      return (overrideKeys?.modalUrl || runtimeKeys?.modalUrl || env?.MODAL_BRAIN_URL || spec.endpoint || "").trim();
+      return sanitizeModalUrl(overrideKeys?.modalUrl || runtimeKeys?.modalUrl || env?.MODAL_BRAIN_URL || spec.endpoint || "");
     }
     return spec.endpoint;
   }
@@ -1230,7 +1259,11 @@ export function createProviderPool({
       ollamaProbeCache = { checkedAt: Date.now(), online: false, models: [], url: ollamaProbeCache.url };
       return ollamaProbeCache;
     }
-    const url = (customUrl || ollamaProbeCache.url || "http://127.0.0.1:11434").replace(/\/+$/, "");
+    const safeCustom = customUrl ? sanitizeOllamaUrl(customUrl) : "";
+    if (customUrl && !safeCustom) {
+      return { checkedAt: Date.now(), online: false, models: [], url: "" };
+    }
+    const url = (safeCustom || sanitizeOllamaUrl(ollamaProbeCache.url) || "http://127.0.0.1:11434").replace(/\/+$/, "");
     if (!force && Date.now() - ollamaProbeCache.checkedAt < 20_000 && ollamaProbeCache.url === url) {
       return ollamaProbeCache;
     }

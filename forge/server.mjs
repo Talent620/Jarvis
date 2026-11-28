@@ -160,7 +160,13 @@ export function createForgeServer({
   };
 
   const server = http.createServer(async (req, res) => {
-    const urlObj = new URL(req.url || "/", `http://${req.headers.host || "127.0.0.1"}`);
+    let urlObj;
+    try {
+      urlObj = new URL(req.url || "/", "http://127.0.0.1");
+    } catch {
+      sendJson(req, res, 400, { ok: false, error: "Nieprawidłowy adres URL żądania." });
+      return;
+    }
     const pathname = urlObj.pathname;
 
     if (req.method === "OPTIONS") {
@@ -543,18 +549,35 @@ export function createForgeServer({
           sendJson(req, res, 400, { ok: false, error: "Podaj cel zadania (pole 'goal')." });
           return;
         }
+        const initiatedBy = body.initiatedBy === "agent" ? "agent" : "user";
+        const userApprovedPaid = body.userApprovedPaid === true;
         const policyCheck = enforceBudgetPolicyGuard({
           requestedPolicy: String(body.costPolicy || "zero_cost"),
           requestedPromoBudget: body.promoBudget || null,
-          initiatedBy: body.initiatedBy === "agent" ? "agent" : "user",
-          userApprovedPaid: body.userApprovedPaid === true,
+          initiatedBy,
+          userApprovedPaid,
+        });
+        const rawCandidates = Array.isArray(body.candidates) ? body.candidates : [];
+        const safeCandidates = rawCandidates.map((cand) => {
+          if (!cand || typeof cand !== "object") return cand;
+          const candCheck = enforceBudgetPolicyGuard({
+            requestedPolicy: String(cand.costPolicy || policyCheck.costPolicy),
+            requestedPromoBudget: cand.promoBudget ?? policyCheck.promoBudget,
+            initiatedBy,
+            userApprovedPaid,
+          });
+          return {
+            ...cand,
+            costPolicy: candCheck.costPolicy,
+            promoBudget: candCheck.promoBudget,
+          };
         });
         const targetRepo = resolveRepoRoot(body.repoPath);
         const result = await executeCompetitiveForgeRun({
           goal,
           repoRoot: targetRepo,
           providerPool: pool,
-          candidates: Array.isArray(body.candidates) ? body.candidates : [],
+          candidates: safeCandidates,
           costPolicy: policyCheck.costPolicy,
           promoBudget: policyCheck.promoBudget,
           overrideKeys: body.providerKeys || {},
@@ -622,6 +645,10 @@ export function createForgeServer({
         }
 
         if (action === "rollback" && req.method === "POST") {
+          if (activeRuns.has(runId)) {
+            sendJson(req, res, 409, { ok: false, error: `Zadanie "${runId}" jest nadal aktywne — najpierw je anuluj przed wycofaniem zmian.` });
+            return;
+          }
           const body = await readJsonBody(req);
           const repoForRollback = resolveRepoRoot(body.repoPath || urlObj.searchParams.get("path"));
           const resRollback = rollbackForgeRun({ repoRoot: repoForRollback, runId });
@@ -678,7 +705,7 @@ export function createForgeServer({
       sendJson(req, res, 404, { ok: false, error: `Nieznana trasa Forge: ${req.method} ${pathname}` });
     } catch (e) {
       const code = e?.code || null;
-      const status = code === "BUDGET_ESCALATION_DENIED" || code === "PAID_APPROVAL_REQUIRED" || code === "SELF_APPROVAL_DENIED"
+      const status = code === "BUDGET_ESCALATION_DENIED" || code === "PAID_APPROVAL_REQUIRED" || code === "SELF_APPROVAL_DENIED" || code === "BUDGET_POLICY_ESCALATION_BLOCKED"
         ? 403
         : code === "APPROVAL_REQUIRED"
           ? 409
@@ -698,6 +725,7 @@ export function createForgeServer({
       atomicWriteFile(
         path.join(runtimeDir, "connection.json"),
         JSON.stringify({ url: `http://${host}:${actualPort}`, port: actualPort, token, pid: process.pid, startedAt: new Date().toISOString() }, null, 2) + "\n",
+        { mode: 0o600 },
       );
     }
     return { port: actualPort, host, token, url: `http://${host}:${actualPort}` };

@@ -168,7 +168,11 @@ const SENSITIVE_FILE_PATTERNS = [
 
 /** Twarda polityka plików wewnątrz repo: zakaz modyfikacji `.git/` oraz odczytu/zapisu plików z sekretami. */
 export function assertSafeRepoFile(relPath, mode = "read") {
-  const norm = String(relPath || "").replace(/\\/g, "/").replace(/^\.\//, "");
+  const raw = String(relPath || "").replace(/\\/g, "/").trim();
+  const norm = path.posix.normalize(raw).replace(/^\.\//, "");
+  if (norm === ".." || norm.startsWith("../") || path.posix.isAbsolute(raw)) {
+    throw new Error(`Zablokowano operację "${mode}" poza katalogiem repozytorium ("${raw}").`);
+  }
   if (mode !== "read") {
     if (norm === ".git" || norm.startsWith(".git/")) {
       throw new Error(`Zablokowano operację "${mode}" wewnątrz katalogu wewnętrznego .git/ ("${norm}").`);
@@ -233,12 +237,20 @@ export function wrapUntrustedRepoData(label, text) {
   };
 }
 
-/** Atomowy zapis pliku tekstowego (tmp w tym samym katalogu + renameSync). */
-export function atomicWriteFile(filePath, content) {
+/** Atomowy zapis pliku tekstowego lub binarnego (tmp w tym samym katalogu + zachowanie uprawnień + renameSync). */
+export function atomicWriteFile(filePath, content, opts = {}) {
   const dir = path.dirname(filePath);
   fs.mkdirSync(dir, { recursive: true });
   const tmp = path.join(dir, `.tmp-${process.pid}-${crypto.randomBytes(4).toString("hex")}`);
-  fs.writeFileSync(tmp, content, "utf8");
+  const mode = typeof opts === "object" && opts?.mode ? opts.mode : undefined;
+  if (Buffer.isBuffer(content)) {
+    fs.writeFileSync(tmp, content, mode ? { mode } : undefined);
+  } else {
+    fs.writeFileSync(tmp, content, mode ? { encoding: "utf8", mode } : "utf8");
+  }
+  if (mode && process.platform !== "win32") {
+    try { fs.chmodSync(tmp, mode); } catch { /* ignore */ }
+  }
   fs.renameSync(tmp, filePath);
 }
 

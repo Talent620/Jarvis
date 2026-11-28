@@ -127,20 +127,42 @@ export function mergeWorktreesIntoRepo(repoRoot, worktrees, { allowOverwriteDirt
   }
 
   const mergedFiles = [];
+  const rollbackEntries = [];
   for (const [relPath, owner] of fileOwners.entries()) {
     const dstAbs = insideRoot(root, relPath);
     const srcAbs = insideRoot(owner.worktreePath, relPath);
+    const existedBefore = fs.existsSync(dstAbs);
+    rollbackEntries.push({
+      path: relPath,
+      existedBefore,
+      prevBuffer: existedBefore ? fs.readFileSync(dstAbs) : null,
+      prevMode: existedBefore ? (fs.statSync(dstAbs).mode & 0o777) : undefined,
+    });
     if (owner.action === "deleted") {
-      if (fs.existsSync(dstAbs)) fs.rmSync(dstAbs, { force: true });
+      if (existedBefore) fs.rmSync(dstAbs, { force: true });
       mergedFiles.push({ path: relPath, action: "deleted", fromWorktree: owner.worktreeId });
     } else {
-      const content = fs.readFileSync(srcAbs, "utf8");
-      atomicWriteFile(dstAbs, content);
+      const content = fs.readFileSync(srcAbs);
+      const srcMode = fs.statSync(srcAbs).mode & 0o777;
+      atomicWriteFile(dstAbs, content, { mode: srcMode });
       mergedFiles.push({ path: relPath, action: owner.action, fromWorktree: owner.worktreeId });
     }
   }
 
-  return { ok: true, mergedFiles, conflicts: [] };
+  return { ok: true, mergedFiles, conflicts: [], rollbackEntries };
+}
+
+/** Cofnij scalone pliki do stanu sprzed `mergeWorktreesIntoRepo`, gdy testy regresji po scaleniu zawiodą. */
+export function restoreWorktreeMerge(repoRoot, rollbackEntries = []) {
+  const root = path.resolve(repoRoot);
+  for (const entry of rollbackEntries) {
+    const dstAbs = insideRoot(root, entry.path);
+    if (!entry.existedBefore) {
+      if (fs.existsSync(dstAbs)) fs.rmSync(dstAbs, { force: true });
+    } else if (entry.prevBuffer) {
+      atomicWriteFile(dstAbs, entry.prevBuffer, { mode: entry.prevMode });
+    }
+  }
 }
 
 /** Posprzątaj worktree bezpiecznie (usuwa tymczasowy symlink node_modules, wykonuje `git worktree remove --force`). */

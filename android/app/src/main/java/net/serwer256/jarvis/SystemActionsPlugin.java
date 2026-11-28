@@ -217,7 +217,30 @@ public class SystemActionsPlugin extends Plugin {
         JarvisAccessibilityService s = JarvisAccessibilityService.get();
         Double x = call.getDouble("x");
         Double y = call.getDouble("y");
-        okResult(call, s != null && x != null && y != null && s.tap(x.floatValue(), y.floatValue()));
+        if (s == null || x == null || y == null) {
+            okResult(call, false);
+            return;
+        }
+        JarvisAccessibilityService.UiSnapshot snap = s.captureUiTree();
+        if (snap != null) {
+            for (JarvisAccessibilityService.UiElement el : snap.elements) {
+                if (el.password) {
+                    okResult(call, false);
+                    return;
+                }
+            }
+            String pkgRisk = RiskGuard.classify("", snap.packageName, "");
+            if (RiskGuard.CAT_MONEY.equals(pkgRisk) || RiskGuard.CAT_SECURITY.equals(pkgRisk)) {
+                confirmWithRiskGuard(
+                    call,
+                    pkgRisk,
+                    "Surowe dotknięcie współrzędnych (" + x.intValue() + ", " + y.intValue() + ") w aplikacji " + snap.packageName,
+                    () -> okResult(call, s.tap(x.floatValue(), y.floatValue()))
+                );
+                return;
+            }
+        }
+        okResult(call, s.tap(x.floatValue(), y.floatValue()));
     }
 
     @PluginMethod
@@ -302,9 +325,36 @@ public class SystemActionsPlugin extends Plugin {
     @PluginMethod
     public void launch(PluginCall call) {
         String uri = call.getString("uri", "");
+        if (uri == null || uri.trim().isEmpty()) {
+            okResult(call, false);
+            return;
+        }
+        Uri parsed = Uri.parse(uri.trim());
+        String scheme = parsed.getScheme() == null ? "" : parsed.getScheme().toLowerCase();
+        // Blokuj niebezpieczne schematy lokalnych plików / intent:// injection.
+        if (!scheme.equals("https") && !scheme.equals("http") && !scheme.equals("tel") && !scheme.equals("smsto") && !scheme.equals("sms") && !scheme.equals("mailto")) {
+            okResult(call, false);
+            return;
+        }
+        String riskCat = (scheme.equals("tel") || scheme.equals("smsto") || scheme.equals("sms") || scheme.equals("mailto"))
+            ? RiskGuard.CAT_SEND
+            : RiskGuard.classify(uri, "", "");
+        if (riskCat != null) {
+            confirmWithRiskGuard(
+                call,
+                riskCat,
+                "Uruchomienie zewnętrznego odnośnika URI: " + uri,
+                () -> doLaunchUri(call, parsed)
+            );
+            return;
+        }
+        doLaunchUri(call, parsed);
+    }
+
+    private void doLaunchUri(PluginCall call, Uri parsed) {
         boolean ok = true;
         try {
-            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(uri));
+            Intent i = new Intent(Intent.ACTION_VIEW, parsed);
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             getContext().startActivity(i);
         } catch (Exception e) { ok = false; }

@@ -77,10 +77,82 @@ function run(command, args, options = {}) {
   });
 }
 
-function safeArgs(input) {
+function safeArgs(input, command = "") {
   const args = Array.isArray(input) ? input.map(String) : [];
-  if (BLOCKED_ARGS.test(args.join(" "))) throw new Error("Ta operacja jest zablokowana przez politykę bezpieczeństwa.");
+  if (args.some((a) => /[\r\n\0]/.test(a))) {
+    throw new Error("Argument zawiera niedozwolone znaki sterujące.");
+  }
+  if (BLOCKED_ARGS.test(args.join(" "))) {
+    throw new Error("Ta operacja jest zablokowana przez politykę bezpieczeństwa.");
+  }
+  const cmd = String(command || "").toLowerCase();
+  if (cmd === "node" && args.some((a) => /^(?:-e|--eval|-p|--print|--import|-r|--require)(?:=|$)/i.test(a))) {
+    throw new Error("Wykonywanie arbitralnego kodu inline w node (-e/-p/--import) jest zablokowane.");
+  }
+  if ((cmd === "npx" || cmd === "npm") && args.some((a) => /^(?:-y|--yes|-c|--call|--package)(?:=|$)/i.test(a))) {
+    throw new Error("Automatyczne pobieranie i wykonywanie zewnętrznych pakietów npx/npm (-y/-c/--package) jest zablokowane.");
+  }
+  if (cmd === "git" && args.some((a) => /^(?:-c|--upload-pack|--receive-pack|--exec-path)(?:=|$)/i.test(a))) {
+    throw new Error("Nadpisywanie konfiguracji wykonywalnej git (-c/--upload-pack) jest zablokowane.");
+  }
+  if (cmd === "docker" && args[0] === "run" && args.some((a) => /^--privileged$/i.test(a) || /^-v$|^--volume$/i.test(a) || /^\/.*:/i.test(a))) {
+    throw new Error("Uruchamianie uprzywilejowanych kontenerów lub montowanie katalogów hosta w docker run jest zablokowane.");
+  }
   return args.slice(0, 40);
+}
+
+function assertReadOnlySql(rawQuery) {
+  const stripped = String(rawQuery || "")
+    .replace(/--[^\r\n]*/g, " ")
+    .replace(/\/\*[\s\S]*?\*\//g, " ")
+    .trim();
+  const withoutTrailingSemi = stripped.replace(/;+\s*$/, "");
+  if (!withoutTrailingSemi || withoutTrailingSemi.includes(";")) {
+    throw new Error("Wielokrotne instrukcje SQL (średnik) są zablokowane.");
+  }
+  if (!/^(select|explain|with)\b/i.test(withoutTrailingSemi)) {
+    throw new Error("Adapter bazy zezwala wyłącznie na bezpieczne zapytania odczytowe (SELECT / EXPLAIN / WITH).");
+  }
+  if (/\b(insert|update|delete|drop|alter|create|attach|detach|replace|truncate|grant|revoke|copy|vacuum|pragma)\b/i.test(withoutTrailingSemi)) {
+    throw new Error("Zapytanie zawiera zablokowane słowa kluczowe modyfikujące bazę lub pliki.");
+  }
+  return stripped;
+}
+
+function assertSafeHttpTarget(url) {
+  const h = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (
+    h === "metadata.google.internal" ||
+    h === "100.100.100.200" ||
+    /^169\.254\./.test(h) ||
+    h === "fd00:ec2::254" ||
+    /^::ffff:169\.254\./.test(h) ||
+    /^::ffff:a9fe:/i.test(h)
+  ) {
+    throw new Error("Adres metadanych chmury jest zablokowany (ochrona SSRF).");
+  }
+  const isLoop = h === "127.0.0.1" || h === "localhost" || h === "::1" || /^127\./.test(h);
+  if (isLoop && (url.port === "3210" || url.port === "3220")) {
+    throw new Error("Bezpośredni dostęp narzędzia HTTP do wewnętrznych portów administracyjnych JARVIS (Site OS / Forge) jest zablokowany.");
+  }
+}
+
+function redactAuditInput(val) {
+  if (!val || typeof val !== "object") return val;
+  if (Array.isArray(val)) return val.map(redactAuditInput);
+  const out = {};
+  for (const [k, v] of Object.entries(val)) {
+    if (/authorization|cookie|api[-_]?key|token|secret|password|pass/i.test(k)) {
+      out[k] = "[REDACTED]";
+    } else if (k === "connection" && typeof v === "string") {
+      out[k] = v.replace(/(:\/\/[^:/@]+:)[^@]+@/g, "$1[REDACTED]@");
+    } else if (v && typeof v === "object") {
+      out[k] = redactAuditInput(v);
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
 }
 
 function createWorkspaceTools(options) {
@@ -92,7 +164,7 @@ function createWorkspaceTools(options) {
   for (const dir of [root, logDir, backupDir, generatedDir]) fs.mkdirSync(dir, { recursive: true });
 
   const audit = (tool, input, result) => {
-    const record = { at: new Date().toISOString(), tool, input, ok: result.ok !== false };
+    const record = { at: new Date().toISOString(), tool, input: redactAuditInput(input), ok: result.ok !== false };
     fs.appendFileSync(path.join(logDir, "actions.jsonl"), JSON.stringify(record) + "\n");
   };
 
@@ -127,29 +199,34 @@ function createWorkspaceTools(options) {
         fs.writeFileSync(target, content, "utf8");
         result = { ok: true, path: path.relative(root, target), bytes: Buffer.byteLength(content) };
       } else if (tool === "git") {
-        result = await run("git", safeArgs(input.args), { cwd: inside(root, input.cwd), timeout: 60_000 });
+        result = await run("git", safeArgs(input.args, "git"), { cwd: inside(root, input.cwd), timeout: 60_000 });
       } else if (tool === "terminal") {
         const command = String(input.command || "").toLowerCase();
         if (!SAFE_COMMANDS.has(command)) throw new Error(`Polecenie „${command}” nie znajduje się na allowliście.`);
-        result = await run(command, safeArgs(input.args), { cwd: inside(root, input.cwd), timeout: 120_000 });
+        result = await run(command, safeArgs(input.args, command), { cwd: inside(root, input.cwd), timeout: 120_000 });
       } else if (tool === "docker") {
-        result = await run("docker", safeArgs(input.args || ["version"]), { cwd: inside(root, input.cwd), timeout: 60_000 });
+        result = await run("docker", safeArgs(input.args || ["version"], "docker"), { cwd: inside(root, input.cwd), timeout: 60_000 });
       } else if (tool === "database") {
         const engine = String(input.engine || "sqlite").toLowerCase();
-        const query = String(input.query || "").trim();
-        if (!/^(select|pragma|explain|with)\b/i.test(query)) throw new Error("Adapter bazy domyślnie zezwala tylko na bezpieczne zapytania odczytowe.");
+        const query = assertReadOnlySql(input.query);
         if (engine === "sqlite") {
-          result = await run("sqlite3", ["-json", inside(root, input.database), query], { cwd: root, timeout: 30_000 });
+          const dbPath = inside(root, input.database);
+          const sqliteTarget = fs.existsSync(dbPath) ? dbPath : ":memory:";
+          result = await run("sqlite3", ["-readonly", "-json", sqliteTarget, query], { cwd: root, timeout: 30_000 });
         } else if (engine === "postgres") {
-          result = await run("psql", [String(input.connection || ""), "-X", "-A", "-t", "-c", query], { cwd: root, timeout: 30_000 });
+          const conn = String(input.connection || "").trim();
+          if (!conn || conn.startsWith("-")) throw new Error("Nieprawidłowy parametr połączenia PostgreSQL.");
+          result = await run("psql", [conn, "-X", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-c", `SET default_transaction_read_only = on; ${query}`], { cwd: root, timeout: 30_000 });
         } else throw new Error("Obsługiwane bazy: sqlite i postgres.");
       } else if (tool === "http") {
         const url = new URL(String(input.url || ""));
         if (!["http:", "https:"].includes(url.protocol)) throw new Error("Dozwolone są tylko adresy HTTP/HTTPS.");
+        assertSafeHttpTarget(url);
         const response = await fetch(url, {
           method: String(input.method || "GET").toUpperCase(),
           headers: input.headers && typeof input.headers === "object" ? input.headers : {},
           body: input.body == null ? undefined : String(input.body),
+          redirect: "manual",
           signal: AbortSignal.timeout(20_000),
         });
         result = { ok: response.ok, status: response.status, body: (await response.text()).slice(0, MAX_OUTPUT) };
@@ -191,4 +268,4 @@ function createWorkspaceTools(options) {
   return { call, root };
 }
 
-module.exports = { createWorkspaceTools, inside, safeArgs, SAFE_COMMANDS };
+module.exports = { createWorkspaceTools, inside, safeArgs, assertReadOnlySql, SAFE_COMMANDS };
