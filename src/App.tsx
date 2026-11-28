@@ -3,7 +3,7 @@ import { loadGoalsNewestFirst } from "./lib/goalRuntime";
 import { handleVoiceOrChatGoalCommand } from "./lib/goalVoiceBridge";
 import { Bell, Download, EyeOff, LayoutGrid, Phone, Plus, Settings, ShieldCheck } from "lucide-react";
 import { applyInterfaceCommand } from "./lib/interfaceMode";
-import { lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { CommandItem } from "./lib/commandPalette";
 import type { GrowthContext } from "./lib/growthContext";
 import type { SettingsTab } from "./lib/settingsModel";
@@ -12,7 +12,7 @@ import Conversation from "./components/Conversation";
 import Composer from "./components/Composer";
 const SettingsPanel = lazy(() => import("./components/Settings"));
 const Panels = lazy(() => import("./components/Panels"));
-import LiveOverlay from "./components/LiveOverlay";
+const LiveOverlay = lazy(() => import("./components/LiveOverlay"));
 const ChatHistory = lazy(() => import("./components/ChatHistory"));
 const Projects = lazy(() => import("./components/Projects"));
 const Journal = lazy(() => import("./components/Journal"));
@@ -29,9 +29,9 @@ const Help = lazy(() => import("./components/Help"));
 const More = lazy(() => import("./components/More"));
 import Boot from "./components/Boot";
 import BossFab from "./components/BossFab";
-import LockScreen from "./components/LockScreen";
+const LockScreen = lazy(() => import("./components/LockScreen"));
 import Onboarding, { needsOnboarding } from "./components/Onboarding";
-import LicenseGate from "./components/LicenseGate";
+const LicenseGate = lazy(() => import("./components/LicenseGate"));
 import { checkActivation, licenseRequired, licenseStatus, licenseExpiryNudge, type LicenseInfo } from "./lib/license";
 const HeadsetMode = lazy(() => import("./components/HeadsetMode"));
 import { watchHeadset } from "./lib/headset";
@@ -59,7 +59,7 @@ import { refreshResumableGoals } from "./lib/goalResume";
 import { recordActiveDay } from "./lib/habit";
 import { nextTip, recordTipShown, contextualTipNow, dailyDigestNow, recordDigestShown, type Tip } from "./lib/tips";
 import TipBubble from "./components/TipBubble";
-import PermissionDialog from "./components/PermissionDialog";
+const PermissionDialog = lazy(() => import("./components/PermissionDialog"));
 import { lockIsSet } from "./lib/lock";
 
 const Gadgets = lazy(() => import("./components/Gadgets"));
@@ -109,26 +109,21 @@ import { PERSONALITY_MODES, parseVoicePersonalityCommand, type PersonalityMode }
 import { parseNaradaCommand, runExpertCouncil } from "./lib/expertCouncil";
 import { parseLiveVisionCommand, runLiveVision } from "./lib/liveVision";
 import { missionQueue, parseBackgroundMissionCommand, type QueuedMission } from "./lib/missionQueue";
-import Guardian from "./components/Guardian";
-import Mind from "./components/Mind";
+const Guardian = lazy(() => import("./components/Guardian"));
+const Mind = lazy(() => import("./components/Mind"));
 const GoalRunner = lazy(() => import("./components/GoalRunner"));
 const CommandPalette = lazy(() => import("./components/CommandPalette"));
 const Recall = lazy(() => import("./components/Recall"));
 const BossMode = lazy(() => import("./components/BossMode"));
-import { guardianAutoHeal } from "./lib/guardian";
-import { guardianScan } from "./lib/guardianAgents";
 import { checkForUpdate, buildLocalTime, type UpdateInfo } from "./lib/updater";
 import { topPredictions } from "./lib/predict";
-import { runProspecting } from "./lib/prospect";
 import { syncFromSalesOs, shouldAutoSyncSalesOs } from "./lib/salesOs";
 import { processPendingSiteOsCommands, subscribeSiteOsEvents } from "./lib/siteOs";
 import { currentBrainMode } from "./lib/brainMode";
 import { createListener, isSpeechSupported, loadVoices, speak, stopSpeaking, checkPinnedVoice, setVoiceUnavailableHandler, type VoiceListener, type VoiceUnavailableInfo } from "./lib/voice";
 import { capturePhoto, readImageFile } from "./lib/camera";
 import { captureScreen, desktop, isDesktop, watchClipboard } from "./lib/desktop";
-import { abortOmniPilot, executeOmniVoiceCommand } from "./lib/omniPilot";
-import { subscribeSentinelAlerts } from "./lib/omniSentinel";
-import { OmniPilotHud } from "./components/OmniPilotHud";
+const OmniPilotHud = lazy(() => import("./components/OmniPilotHud").then((m) => ({ default: m.OmniPilotHud })));
 import ScreenBoundary from "./components/ScreenBoundary";
 import PromptModal from "./components/PromptModal";
 import { requestPrompt } from "./lib/promptDialog";
@@ -141,7 +136,7 @@ import { registerIntents } from "./lib/intents";
 import { store, uid } from "./lib/store";
 import { brand } from "./lib/brand";
 import { isLocked as keysAreLocked } from "./lib/secretsVault";
-import UnlockKeys from "./components/UnlockKeys";
+const UnlockKeys = lazy(() => import("./components/UnlockKeys"));
 import { useStore } from "./hooks/useStore";
 import type { ChatMessage } from "./types";
 
@@ -717,6 +712,7 @@ export default function App() {
 
     // OMNI-PILOT (desktop Linux/Windows): sub-30ms Refleks Głosowy kursora/myszy/okien + Visual Grounding + Autopilot.
     if (isDesktop() && !pendingImageRef.current) {
+      const { executeOmniVoiceCommand } = await import("./lib/omniPilot");
       const omni = await executeOmniVoiceCommand(text);
       if (omni.handled) {
         const replyId = uid();
@@ -1233,6 +1229,7 @@ export default function App() {
           const last = Number(localStorage.getItem("jarvis.prospect.ts") || 0);
           if (Date.now() - last < 4 * 3600 * 1000) return; // ~6×/dzień
           localStorage.setItem("jarvis.prospect.ts", String(Date.now()));
+          const { runProspecting } = await import("./lib/prospect");
           const r = await runProspecting();
           if (r.added) {
             const id = uid();
@@ -1386,6 +1383,7 @@ export default function App() {
       try {
         // Pełny skan agentowy: konkretny problem zamiast ogólnika. Bez sprawdzania aktualizacji
         // (to robi dzienny check przy starcie) — oszczędza zapytania do GitHub i limity.
+        const { guardianScan } = await import("./lib/guardianAgents");
         const scan = await guardianScan({ checkUpdate: false });
         const topRec = scan.recs.find((r) => r.problem);
         // Proaktywnie zaczepiamy TYLKO przy realnym problemie (czerwony) albo wyraźnie niskiej
@@ -1395,6 +1393,7 @@ export default function App() {
         if (hasProblem || scan.health.score < 60) {
           // Autopilot: dyrygent sam stosuje bezpieczne naprawy; inaczej podpowiada KONKRET.
           if (store.settings.guardianAutopilot) {
+            const { guardianAutoHeal } = await import("./lib/guardian");
             const did = await guardianAutoHeal();
             if (did) { toast(did); const { recordGuardianEvent } = await import("./lib/guardianHistory"); recordGuardianEvent("fix", did); }
           } else {
@@ -1431,31 +1430,39 @@ export default function App() {
       setShowVoice(true);
     });
     const offVoice = (window as any).jarvisDesktop?.onVoiceMode?.(() => setShowVoice((v: boolean) => !v));
+    let offSentinel: (() => void) | undefined;
+    let disposed = false;
     const offOmniAbort = (window as any).jarvisDesktop?.onOmniAbort?.(() => {
-      abortOmniPilot();
+      void import("./lib/omniPilot").then(({ abortOmniPilot }) => abortOmniPilot()).catch(() => {});
       stopSpeaking();
       toast("⏹ OMNI-PILOT zatrzymany awaryjnie (Ctrl+Alt+X)");
     });
-    const offSentinel = subscribeSentinelAlerts((hit) => {
-      toast(`👁 Strażnik: ${hit.label}`);
-      const id = uid();
-      setMessages((m) => [
-        ...m,
-        {
-          id,
-          role: "assistant",
-          text: `👁 **Strażnik Ekranu znalazł:** **${hit.label}** (${hit.x}, ${hit.y})\n${hit.question}\n*(Powiedz np. „kliknij to”, „wskaż to”, „szukaj dalej” albo „zatrzymaj strażnika” — możesz też normalnie rozmawiać dalej.)*`,
-          tools: ["omni_sentinel"],
-          createdAt: Date.now(),
-        },
-      ]);
-      if (store.settings.speak) void speak(hit.question, store.settings).catch(() => {});
-    });
+    if (isDesktop()) {
+      void import("./lib/omniSentinel").then(({ subscribeSentinelAlerts }) => {
+        if (disposed) return;
+        offSentinel = subscribeSentinelAlerts((hit) => {
+          toast(`👁 Strażnik: ${hit.label}`);
+          const id = uid();
+          setMessages((m) => [
+            ...m,
+            {
+              id,
+              role: "assistant",
+              text: `👁 **Strażnik Ekranu znalazł:** **${hit.label}** (${hit.x}, ${hit.y})\n${hit.question}\n*(Powiedz np. „kliknij to”, „wskaż to”, „szukaj dalej” albo „zatrzymaj strażnika” — możesz też normalnie rozmawiać dalej.)*`,
+              tools: ["omni_sentinel"],
+              createdAt: Date.now(),
+            },
+          ]);
+          if (store.settings.speak) void speak(hit.question, store.settings).catch(() => {});
+        });
+      }).catch(() => {});
+    }
     return () => {
+      disposed = true;
       stop();
       offVoice?.();
       offOmniAbort?.();
-      offSentinel();
+      offSentinel?.();
     };
   }, []);
 
@@ -1467,9 +1474,27 @@ export default function App() {
   }, [settings.clipboardWatch]);
 
   if (licensed === null) return <div className="onboard"><div className="onboard-orb" /></div>;
-  if (!licensed) return <LicenseGate onActivated={() => { setLicensed(true); checkActivation().then((r) => setLicInfo(r)); }} />;
-  if (locked) return <LockScreen onUnlock={() => setLocked(false)} />;
-  if (keysLocked) return <UnlockKeys onDone={() => setKeysLocked(false)} />;
+  if (!licensed) {
+    return (
+      <ScreenBoundary name="Licencja">
+        <LicenseGate onActivated={() => { setLicensed(true); checkActivation().then((r) => setLicInfo(r)); }} />
+      </ScreenBoundary>
+    );
+  }
+  if (locked) {
+    return (
+      <ScreenBoundary name="Blokada">
+        <LockScreen onUnlock={() => setLocked(false)} />
+      </ScreenBoundary>
+    );
+  }
+  if (keysLocked) {
+    return (
+      <ScreenBoundary name="Sejf kluczy">
+        <UnlockKeys onDone={() => setKeysLocked(false)} />
+      </ScreenBoundary>
+    );
+  }
   if (onboarding)
     return (
       <Onboarding
@@ -2294,7 +2319,11 @@ export default function App() {
           <HudVision onClose={() => setShowHud(false)} />
         </ScreenBoundary>
       )}
-      <OmniPilotHud />
+      {isDesktop() && (
+        <Suspense fallback={<span hidden />}>
+          <OmniPilotHud />
+        </Suspense>
+      )}
       {pendingConsent && (
         <ScreenBoundary name="Autoryzacja" onBack={() => { pendingConsent.resolve({ allow: false, remember: false }); setPendingConsent(null); }}>
           <PermissionDialog

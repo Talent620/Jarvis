@@ -5,36 +5,20 @@ import { saGetUiTree, saTapById, saType, saScroll, saBack, saTap, saGlobal, saOp
 import { answerProjectQuestion, type KnowledgeIndex } from "./projectKnowledge";
 import { requestScreen, resolveScreen, SCREENS } from "./navIntent";
 import { financeSummaryText, FINANCE_STATUSES, applyPayment, financeKpis } from "./finance";
-import { simulatePriceChange, simulateSendOffers, bestClientByProfitToTime } from "./businessSimulator";
-import { businessStatusText, computeJourney } from "./businessFlow";
 import { calibrationSummary, calibrationText, explainLearning } from "./predictionLedger";
-import { runDemoMission, missionStatusReport, missionWhyReport, missionUndoLast } from "./horizon/demoMission";
 import { recommendBrain } from "./brainAdvisor";
 import type { FinanceProject, FinanceStatus } from "../types";
-import { canSendDirect, sendTestEmail, sendAllOffers, sendOfferEmail, isValidEmail, mailReadiness } from "./mailer";
 import { getWeather } from "./weather";
 import { scheduleReminder, scheduleTimer } from "./notifications";
 import { addEvent, listUpcoming } from "./deviceCalendar";
 import { callContact, textContact } from "./deviceContacts";
 import { requestConsent, emitStep, audit, captureUndo, peekUndoHead } from "./permissions";
-import { gmailSearch, gmailRead, gmailReply, gmailUnreadSummary, gcalList, gcalDay, gcalAdd } from "./google";
 import { rememberFact } from "./memory";
-import { generateCards } from "./cards";
 import { runAutomation } from "./n8n";
 import { getCrypto, getRate } from "./markets";
-import { findLeads, discoverCandidates } from "./leads";
-import { importCandidates } from "./leadCandidates";
 import { buildGrowthContext } from "./growthContext";
-import { generateSite } from "./webgen";
-import { saveSiteProject } from "./siteProjects";
-import { generatePost, saveContentPost } from "./contentStudio";
-import { generateAds } from "./adStudio";
-import { buildAdCampaign } from "./adCampaign";
-import { saveCampaign } from "./campaignStore";
-import { clientJourney } from "./clientJourney";
 import { safeCalc } from "./calc";
 import { openSalesOs, syncFromSalesOs, salesOsStatsText, pushLeadsToSalesOs, salesOsConfigured, outreachViaSalesOs, flushSalesOsOutreach, leadToOutreachInput, pushLeadStatusToSalesOs } from "./salesOs";
-import { buildDossier, auditWeakPoints } from "./leadIntel";
 import { callNowList, followUpsDue, followUpMessage, pipelineForecast, openLabel } from "./salesEngine";
 import { syncSalesTasks, autoPlanSummary } from "./autoPlan";
 import {
@@ -42,11 +26,8 @@ import {
   hotkey as desktopHotkey, moveCursorOnPc, mouseActionOnPc, scrollOnPc, dragOnPc, listWindowsOnPc, focusWindowOnPc,
   queryUiTreeOnPc, diagnoseDesktopOnPc,
 } from "./desktop";
-import { visualLocateAndAct, runOmniAutonomousTask } from "./omniPilot";
-import { startOmniSentinel, stopOmniSentinel } from "./omniSentinel";
 import { PROVIDER_LIST, PROVIDERS } from "./providers/registry";
 import { primaryKey } from "./keys";
-import { exportData } from "./backup";
 import { applyBrainMode, BRAIN_MODES, type BrainModeId } from "./brainModes";
 import { recallEntities, worldSummary, getWorld } from "./worldModel";
 import { topPredictions } from "./predict";
@@ -586,7 +567,10 @@ const tools: Tool[] = [
         "OMNI-PILOT Visual Grounding (tylko odczyt): zrób zrzut ekranu, namierz wizyjnie element (ikona, przycisk, zakładka, pole) i wskaż go na podglądzie HUD bez klikania.",
       input_schema: obj({ target: str("Opis elementu na ekranie, np. 'ikona Firefox' lub 'przycisk Zapisz'") }, ["target"]),
     },
-    run: async ({ target }) => (await visualLocateAndAct(target || "", "locate")).text,
+    run: async ({ target }) => {
+      const { visualLocateAndAct } = await import("./omniPilot");
+      return (await visualLocateAndAct(target || "", "locate")).text;
+    },
   },
   {
     def: {
@@ -598,7 +582,10 @@ const tools: Tool[] = [
         action: { type: "string", enum: ["move", "click", "double", "right"], description: "Akcja po namierzeniu" },
       }, ["target", "action"]),
     },
-    run: async ({ target, action }) => (await visualLocateAndAct(target || "", action || "move")).text,
+    run: async ({ target, action }) => {
+      const { visualLocateAndAct } = await import("./omniPilot");
+      return (await visualLocateAndAct(target || "", action || "move")).text;
+    },
   },
   {
     def: {
@@ -610,7 +597,10 @@ const tools: Tool[] = [
         maxSteps: num("Maksymalna liczba kroków (1-12, domyślnie 6)"),
       }, ["goal"]),
     },
-    run: async ({ goal, maxSteps }) => (await runOmniAutonomousTask(goal || "", { maxSteps })).text,
+    run: async ({ goal, maxSteps }) => {
+      const { runOmniAutonomousTask } = await import("./omniPilot");
+      return (await runOmniAutonomousTask(goal || "", { maxSteps })).text;
+    },
   },
   {
     def: {
@@ -641,7 +631,10 @@ const tools: Tool[] = [
         maxChecks: num("Limit sprawdzeń dla ochrony budżetu (1-60, domyślnie 24)"),
       }, ["condition"]),
     },
-    run: ({ condition, intervalMs, maxChecks }) => startOmniSentinel({ condition: condition || "", intervalMs, maxChecks }).text,
+    run: async ({ condition, intervalMs, maxChecks }) => {
+      const { startOmniSentinel } = await import("./omniSentinel");
+      return startOmniSentinel({ condition: condition || "", intervalMs, maxChecks }).text;
+    },
   },
   {
     def: {
@@ -649,7 +642,8 @@ const tools: Tool[] = [
       description: "Zatrzymaj działającego w tle Strażnika Ekranu (OMNI-FRONTIER).",
       input_schema: obj({}),
     },
-    run: () => {
+    run: async () => {
+      const { stopOmniSentinel } = await import("./omniSentinel");
       stopOmniSentinel("Zatrzymano Strażnika Ekranu narzędziem.");
       return "⏹ Zatrzymano Strażnika Ekranu.";
     },
@@ -806,6 +800,7 @@ const tools: Tool[] = [
       // Dorzuć dzisiejszy kalendarz Google (desktop natywnie LUB backend) + nieprzeczytane maile.
       // silent=true → gdy niepołączone, NIE otwieramy logowania w tle; funkcje zwracają puste.
       if (!onDevice) {
+        const { gcalDay, gmailUnreadSummary } = await import("./google");
         const [gcal, unread] = await Promise.all([
           gcalDay(0, true).catch(() => ""),
           gmailUnreadSummary().catch(() => ""),
@@ -930,6 +925,7 @@ const tools: Tool[] = [
       ),
     },
     run: async ({ niche, location, count, only_without_website, only_with_email, only_with_phone, use_web, enrich_email, with_dossiers }) => {
+      const { findLeads } = await import("./leads");
       const r = await findLeads({ niche, location, count: Number(count) || undefined, onlyNoWebsite: !!only_without_website, onlyWithEmail: !!only_with_email, onlyWithPhone: !!only_with_phone, useWeb: !!use_web, enrichEmail: !!enrich_email });
       if (r.error) return r.error;
       const lines = r.sample.map((l) => `• ${l.company}${l.phone ? ` — ☎ ${l.phone}` : ""}${l.hasWebsite ? "" : " (BEZ strony — idealny lead)"}`);
@@ -937,6 +933,7 @@ const tools: Tool[] = [
 
       if (with_dossiers && r.addedLeads.length) {
         // Autonomicznie: teczki dla 3 najgorętszych (lista jest już posortowana — bez strony + telefon na górze).
+        const { buildDossier, auditWeakPoints } = await import("./leadIntel");
         const top = r.addedLeads.slice(0, 3);
         const parts: string[] = [];
         for (const lead of top) {
@@ -972,6 +969,7 @@ const tools: Tool[] = [
       input_schema: obj({ niche: str("Nisza/branża (opcjonalnie)"), location: str("Miasto (opcjonalnie)") }, []),
     },
     run: async ({ niche, location }) => {
+      const { discoverCandidates } = await import("./leads");
       const r = await discoverCandidates({ niche: (niche || "").trim() || undefined, location: (location || "").trim() || undefined });
       if (r.error) return r.error;
       if (!r.candidates.length) return `Brak kandydatów w „${r.city}”. Spróbuj inną niszę/miasto.`;
@@ -988,6 +986,10 @@ const tools: Tool[] = [
     run: async ({ companies, niche, location }) => {
       const want = new Set((Array.isArray(companies) ? companies : []).map((c: string) => String(c).trim().toLowerCase()).filter(Boolean));
       if (!want.size) return "Podaj nazwy firm do zapisania.";
+      const [{ discoverCandidates }, { importCandidates }] = await Promise.all([
+        import("./leads"),
+        import("./leadCandidates"),
+      ]);
       const r = await discoverCandidates({ niche: (niche || "").trim() || undefined, location: (location || "").trim() || undefined });
       if (r.error) return r.error;
       const pick = r.candidates.filter((c) => want.has(c.company.trim().toLowerCase()));
@@ -1006,6 +1008,10 @@ const tools: Tool[] = [
     run: async ({ company }) => {
       const lead = (store.data.leads || []).find((l) => l.company.trim().toLowerCase() === String(company || "").trim().toLowerCase());
       if (!lead) return `Nie mam leada „${company}” w CRM. Najpierw go zapisz (import_lead_candidates).`;
+      const [{ generateSite }, { saveSiteProject }] = await Promise.all([
+        import("./webgen"),
+        import("./siteProjects"),
+      ]);
       const ctx = buildGrowthContext(lead);
       const res = await generateSite(`Strona dla firmy: ${ctx.company}${ctx.industry ? ` (${ctx.industry})` : ""}. Problemy: ${ctx.problems.join(", ") || "brak"}.`);
       if ("error" in res) return `Nie udało się zbudować demo: ${res.error}`;
@@ -1020,6 +1026,7 @@ const tools: Tool[] = [
       input_schema: obj({ topic: str("Temat posta"), platform: str("Platforma: instagram/facebook/tiktok/linkedin (opcjonalnie)") }, ["topic"]),
     },
     run: async ({ topic, platform }) => {
+      const { generatePost, saveContentPost } = await import("./contentStudio");
       const p = ["instagram", "facebook", "tiktok", "linkedin"].includes(String(platform)) ? String(platform) as "instagram" | "facebook" | "tiktok" | "linkedin" : "instagram";
       const text = await generatePost({ platform: p, topic: String(topic || "").trim(), tone: "swobodny" });
       if (!text) return "Nie udało się napisać posta — sprawdź klucz AI (⚙ → Mózg).";
@@ -1034,6 +1041,11 @@ const tools: Tool[] = [
       input_schema: obj({ product: str("Produkt/usługa"), platform: str("google lub meta (opcjonalnie)") }, ["product"]),
     },
     run: async ({ product, platform }) => {
+      const [{ generateAds }, { buildAdCampaign }, { saveCampaign }] = await Promise.all([
+        import("./adStudio"),
+        import("./adCampaign"),
+        import("./campaignStore"),
+      ]);
       const ui = String(platform) === "meta" ? "meta" : "google";
       const raw = await generateAds({ platform: ui, product: String(product || "").trim() });
       if (!raw) return "Nie udało się wygenerować reklam — sprawdź klucz AI (⚙ → Mózg).";
@@ -1048,9 +1060,10 @@ const tools: Tool[] = [
       description: "Powiedz, na jakim ETAPIE jest klient (Kandydat→Do kontaktu→Oferta→Klient) i JEDNO główne „Co dalej”. Podaj nazwę firmy z CRM.",
       input_schema: obj({ company: str("Nazwa firmy (lead z CRM)") }, ["company"]),
     },
-    run: ({ company }) => {
+    run: async ({ company }) => {
       const lead = (store.data.leads || []).find((l) => l.company.trim().toLowerCase() === String(company || "").trim().toLowerCase());
       if (!lead) return `Nie mam leada „${company}” w CRM.`;
+      const { clientJourney } = await import("./clientJourney");
       const j = clientJourney(lead, store.data.financeProjects || [], store.data.sentMail || []);
       return `📊 ${lead.company}: etap „${j.stageLabel}” (${j.progressPct}%). Co dalej: ${j.nextReason}`;
     },
@@ -1105,6 +1118,7 @@ const tools: Tool[] = [
       const q = String(company || "").toLowerCase().trim();
       const lead = store.data.leads.find((l) => l.company.toLowerCase().includes(q));
       if (!lead) return `Nie mam leada „${company}" w Pulpicie. Użyj find_leads albo save_lead.`;
+      const { buildDossier, auditWeakPoints } = await import("./leadIntel");
       const r = await buildDossier(lead.id);
       if ("error" in r) return r.error;
       const weak = auditWeakPoints(r.audit, !!lead.url);
@@ -1185,7 +1199,10 @@ const tools: Tool[] = [
       description: "Przeszukaj skrzynkę Gmail (wymaga połączonego konta Google przez backend). query w składni Gmaila, np. 'is:unread from:szef'. Zwraca listę z [id] każdej wiadomości — użyj go w gmail_read/gmail_reply.",
       input_schema: obj({ query: str("Zapytanie Gmail (opcjonalne)") }),
     },
-    run: ({ query }) => gmailSearch(query || ""),
+    run: async ({ query }) => {
+      const { gmailSearch } = await import("./google");
+      return gmailSearch(query || "");
+    },
   },
   {
     def: {
@@ -1193,7 +1210,10 @@ const tools: Tool[] = [
       description: "Przeczytaj PEŁNĄ treść e-maila po id (z gmail_search). Zwraca nadawcę, temat, treść oraz threadId i messageId potrzebne do odpowiedzi w wątku.",
       input_schema: obj({ id: str("id wiadomości z gmail_search") }, ["id"]),
     },
-    run: ({ id }) => gmailRead(id),
+    run: async ({ id }) => {
+      const { gmailRead } = await import("./google");
+      return gmailRead(id);
+    },
   },
   {
     def: {
@@ -1204,7 +1224,10 @@ const tools: Tool[] = [
         ["to", "subject", "body"],
       ),
     },
-    run: ({ to, subject, body, threadId, inReplyTo }) => gmailReply(to, subject, body, threadId, inReplyTo),
+    run: async ({ to, subject, body, threadId, inReplyTo }) => {
+      const { gmailReply } = await import("./google");
+      return gmailReply(to, subject, body, threadId, inReplyTo);
+    },
   },
   {
     def: {
@@ -1213,6 +1236,7 @@ const tools: Tool[] = [
       input_schema: obj({ to: str("Adres odbiorcy"), subject: str("Temat"), body: str("Treść") }, ["to", "subject", "body"]),
     },
     run: async ({ to, subject, body }) => {
+      const { canSendDirect, sendOfferEmail, isValidEmail, mailReadiness } = await import("./mailer");
       const addr = String(to || "").trim();
       if (!isValidEmail(addr)) return `Adres „${addr}" nie wygląda na e-mail (przykład: firma@domena.pl).`;
       // Inteligentny wybór kanału (SMTP/przekaźnik/Gmail) — wysyłka W APLIKACJI.
@@ -1237,7 +1261,10 @@ const tools: Tool[] = [
       description: "Wypisz nadchodzące wydarzenia z Kalendarza Google. Jeśli konto Google nie jest jeszcze połączone, JARVIS sam otworzy stronę autoryzacji — po prostu użyj narzędzia.",
       input_schema: obj({}),
     },
-    run: () => gcalList(),
+    run: async () => {
+      const { gcalList } = await import("./google");
+      return gcalList();
+    },
   },
   {
     def: {
@@ -1245,7 +1272,10 @@ const tools: Tool[] = [
       description: "Odczytaj zapisy z Kalendarza Google na KONKRETNY dzień. dayOffset: 0=dziś, 1=jutro, -1=wczoraj. Użyj na pytania typu „co mam dziś/jutro w kalendarzu”.",
       input_schema: obj({ dayOffset: { type: "number", description: "0=dziś, 1=jutro, -1=wczoraj (domyślnie 0)" } }),
     },
-    run: ({ dayOffset }) => gcalDay(Number(dayOffset) || 0),
+    run: async ({ dayOffset }) => {
+      const { gcalDay } = await import("./google");
+      return gcalDay(Number(dayOffset) || 0);
+    },
   },
   {
     def: {
@@ -1256,7 +1286,10 @@ const tools: Tool[] = [
         ["summary", "start"],
       ),
     },
-    run: ({ summary, start, end, location }) => gcalAdd(summary, start, end, location),
+    run: async ({ summary, start, end, location }) => {
+      const { gcalAdd } = await import("./google");
+      return gcalAdd(summary, start, end, location);
+    },
   },
   {
     def: {
@@ -1273,6 +1306,7 @@ const tools: Tool[] = [
       ),
     },
     run: async ({ material, deck, count }) => {
+      const { generateCards } = await import("./cards");
       const n = Math.min(15, Math.max(1, Number(count) || 8));
       const r = await generateCards(String(material), deck, "JARVIS", n);
       return "error" in r ? r.error : `Dodałem ${r.added} fiszek do Kapsuł Wiedzy${deck ? ` (talia „${deck}")` : ""}. Powtórzysz je w ⋯ → 🧠 Kapsuły Wiedzy.`;
@@ -1664,7 +1698,8 @@ const tools: Tool[] = [
         "Zrób kopię zapasową danych użytkownika (zadania, leady, notatki, kalendarz, skrzynka wysłanych, historia postów…) — pobiera plik JSON na urządzenie. Bez kluczy API, bezpieczny do przechowania. Np. „zrób kopię zapasową”, „wyeksportuj moje dane”.",
       input_schema: obj({}, []),
     },
-    run: () => {
+    run: async () => {
+      const { exportData } = await import("./backup");
       exportData();
       return "✅ Kopia zapasowa pobrana — plik JSON z Twoimi danymi (bez kluczy API). Schowaj go w bezpiecznym miejscu; wczytasz go w ⚙ → Dane.";
     },
@@ -1676,7 +1711,10 @@ const tools: Tool[] = [
         "Wyślij testowy e-mail, żeby sprawdzić, czy wysyłka z aplikacji działa. Domyślnie na Twój własny adres; możesz podać inny w „to”. Wymaga skonfigurowanej poczty (⚙ → Poczta).",
       input_schema: obj({ to: str("Adres odbiorcy testu (opcjonalnie; domyślnie Twój adres z ⚙ Poczta).") }, []),
     },
-    run: async ({ to }) => (await sendTestEmail(to ? String(to) : undefined)).message,
+    run: async ({ to }) => {
+      const { sendTestEmail } = await import("./mailer");
+      return (await sendTestEmail(to ? String(to) : undefined)).message;
+    },
   },
   {
     def: {
@@ -1686,6 +1724,7 @@ const tools: Tool[] = [
       input_schema: obj({ max: { type: "number", description: "Maks. liczba maili w tej turze (1–50, domyślnie 25)." } }, []),
     },
     run: async ({ max }) => {
+      const { canSendDirect, sendAllOffers } = await import("./mailer");
       if (!canSendDirect()) {
         return "Najpierw skonfiguruj pocztę: ⚙ → Poczta (adres Gmail + hasło aplikacji); na telefonie dodatkowo ⚙ → Synchronizacja (backend). Bez tego oferty wyślesz ręcznie z 📈 Pulpitu (przycisk „Napisz i otwórz pocztę”).";
       }
@@ -2038,10 +2077,11 @@ const tools: Tool[] = [
       description: "Pokaż etap procesu sprzedaży dla firmy (lead → teczka → oferta → mail → projekt finansowy → opłacone). Podaj fragment nazwy firmy. Używaj, gdy pytasz: na jakim etapie jest [firma], co dalej z [klient].",
       input_schema: obj({ company: str("Fragment nazwy firmy/leada") }, ["company"]),
     },
-    run: ({ company }) => {
+    run: async ({ company }) => {
       const q = String(company ?? "").toLowerCase().trim();
       const lead = (store.data.leads || []).find((l) => l.company.toLowerCase().includes(q));
       if (!lead) return `Nie mam leada pasującego do "${company}". Użyj find_leads albo save_lead.`;
+      const { businessStatusText } = await import("./businessFlow");
       return businessStatusText(lead, store.data.financeProjects || [], store.data.sentMail || []);
     },
   },
@@ -2051,10 +2091,11 @@ const tools: Tool[] = [
       description: "Wskaż JEDEN konkretny następny krok w procesie sprzedaży dla firmy i dokąd przejść. Podaj fragment nazwy firmy. Używaj, gdy pytasz: co teraz zrobić z [klient], jaki następny ruch.",
       input_schema: obj({ company: str("Fragment nazwy firmy/leada") }, ["company"]),
     },
-    run: ({ company }) => {
+    run: async ({ company }) => {
       const q = String(company ?? "").toLowerCase().trim();
       const lead = (store.data.leads || []).find((l) => l.company.toLowerCase().includes(q));
       if (!lead) return `Nie mam leada pasującego do "${company}".`;
+      const { computeJourney } = await import("./businessFlow");
       const j = computeJourney(lead, store.data.financeProjects || [], store.data.sentMail || []);
       return `➡ ${lead.company}: ${j.label} — ${j.reason} (otwórz: ${j.screen})`;
     },
@@ -2072,7 +2113,8 @@ const tools: Tool[] = [
         ["delta_pct"],
       ),
     },
-    run: ({ delta_pct, demand_elasticity }) => {
+    run: async ({ delta_pct, demand_elasticity }) => {
+      const { simulatePriceChange } = await import("./businessSimulator");
       const baseline = financeKpis(store.data.financeProjects || []).revenue;
       const r = simulatePriceChange({ baselineRevenue: baseline, deltaPct: Number(delta_pct) || 0, demandElasticity: demand_elasticity != null ? Number(demand_elasticity) : undefined });
       return `🔮 SYMULACJA (nie fakt): ${r.explanation} Założenia: ${r.assumptions.join("; ")}. ${r.uncertainty}`;
@@ -2087,7 +2129,8 @@ const tools: Tool[] = [
         ["offers"],
       ),
     },
-    run: ({ offers, conversion_rate, avg_deal_value }) => {
+    run: async ({ offers, conversion_rate, avg_deal_value }) => {
+      const { simulateSendOffers } = await import("./businessSimulator");
       const avgFromReal = financeKpis(store.data.financeProjects || []).avgValue;
       const r = simulateSendOffers({ offers: Number(offers) || 0, conversionRate: conversion_rate != null ? Number(conversion_rate) : undefined, avgDealValue: avg_deal_value != null ? Number(avg_deal_value) : avgFromReal });
       return `🔮 SYMULACJA (nie fakt): ${r.explanation} Założenia: ${r.assumptions.join("; ")}. ${r.uncertainty}`;
@@ -2099,7 +2142,8 @@ const tools: Tool[] = [
       description: "Ranking klientów wg REALNEGO zysku na godzinę pracy (nie samego przychodu) — pokazuje, kto naprawdę się opłaca. Liczone z Twoich projektów finansowych. Używaj, gdy pytasz: który klient jest najbardziej opłacalny, na kim najwięcej zarabiam na godzinę.",
       input_schema: obj({}),
     },
-    run: () => {
+    run: async () => {
+      const { bestClientByProfitToTime } = await import("./businessSimulator");
       const ranking = bestClientByProfitToTime(store.data.financeProjects || []);
       if (!ranking.length) return "Brak danych — dodaj projekty z godzinami pracy (Finanse), żeby policzyć zysk na godzinę.";
       // Klienci bez zapisanych godzin NIE konkurują liczbowo w rankingu zł/h (zysk całkowity to inna
@@ -2126,7 +2170,10 @@ const tools: Tool[] = [
       description: "Pokaz Sztafety Misji (Project Horizon): jeden cel wykonywany na dwóch węzłach — telefon + urządzenie-EMULATOR mówiące protokołem MCP (jawna SYMULACJA sprzętu, nie fizyczny ESP32). Pokazuje na żywo: usterkę urządzenia w połowie misji → uczciwą pauzę bez cichych ponowień → wznowienie BEZ powtórzenia wykonanych kroków → łańcuch dowodów, gdzie każde „zrobione” pochodzi z ODCZYTU ZWROTNEGO stanu urządzenia. Używaj, gdy użytkownik mówi: pokaż sztafetę misji, zademonstruj misję, pokaż jak działa sztafeta.",
       input_schema: obj({}, []),
     },
-    run: () => runDemoMission("demo-" + uid(), Date.now()),
+    run: async () => {
+      const { runDemoMission } = await import("./horizon/demoMission");
+      return runDemoMission("demo-" + uid(), Date.now());
+    },
   },
   {
     def: {
@@ -2134,7 +2181,10 @@ const tools: Tool[] = [
       description: "Status misji Sztafety (Project Horizon): które misje są domknięte / wstrzymane / czekają na Twoje zatwierdzenie, z łańcuchem dowodów (każde potwierdzenie = odczyt zwrotny z węzła, nie deklaracja). Używaj, gdy użytkownik pyta: status misji, co z misją, pokaż dowody misji.",
       input_schema: obj({}, []),
     },
-    run: () => missionStatusReport(),
+    run: async () => {
+      const { missionStatusReport } = await import("./horizon/demoMission");
+      return missionStatusReport();
+    },
   },
   {
     def: {
@@ -2142,7 +2192,10 @@ const tools: Tool[] = [
       description: "Czarna skrzynka misji Sztafety (Project Horizon): wyjaśnia PO LUDZKU, dlaczego ostatnia misja jest w danym stanie — co potwierdzone, co ją blokuje, dlaczego stoi (twarda granica / brak dowodu / usterka) i ostatnie fakty z łańcucha dowodów. Odpowiada wyłącznie z faktów, nigdy z domysłu. Używaj, gdy użytkownik pyta: dlaczego, dlaczego misja stoi, wyjaśnij misję, co się stało z misją.",
       input_schema: obj({}, []),
     },
-    run: () => missionWhyReport(false),
+    run: async () => {
+      const { missionWhyReport } = await import("./horizon/demoMission");
+      return missionWhyReport(false);
+    },
   },
   {
     def: {
@@ -2150,7 +2203,10 @@ const tools: Tool[] = [
       description: "Cofnij ostatni krok misji Sztafety w świecie fizycznym (Project Horizon): przywraca stan urządzenia sprzed kroku OPERACJĄ ODWROTNĄ i potwierdza odczytem zwrotnym — nigdy nie kasuje dowodu, dopisuje fakt cofnięcia. Cofa TYLKO odwracalne kroki urządzenia; twarde granice (płatność, publikacja) są nieodwracalne i mówi to wprost. Używaj, gdy użytkownik mówi: cofnij, cofnij to, wróć do poprzedniego stanu, odwołaj ostatni krok misji.",
       input_schema: obj({}, []),
     },
-    run: () => missionUndoLast(Date.now()),
+    run: async () => {
+      const { missionUndoLast } = await import("./horizon/demoMission");
+      return missionUndoLast(Date.now());
+    },
   },
   {
     def: {
