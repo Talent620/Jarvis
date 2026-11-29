@@ -14,9 +14,17 @@ import { uid } from "./store";
 
 const str = (v: unknown, def = ""): string => (typeof v === "string" ? v.trim() : v == null ? def : String(v).trim());
 const num = (v: unknown, def = 0): number => {
-  const n = typeof v === "number" ? v : Number(String(v ?? "").replace(/\s+/g, "").replace(",", "."));
-  return Number.isFinite(n) ? n : def;
+  if (v === undefined || v === null || typeof v === "boolean") return def;
+  if (typeof v === "number") return Number.isFinite(v) ? v : def;
+  if (typeof v === "string") {
+    const cleaned = v.replace(/\s+/g, "").replace(",", ".");
+    if (!cleaned) return def;
+    const n = Number(cleaned);
+    return Number.isFinite(n) ? n : def;
+  }
+  return def;
 };
+const pickNum = (a: unknown, b: unknown, def: number): number => (a !== undefined && a !== null && a !== "" ? num(a, def) : num(b, def));
 const fmtPln = (v: number): string =>
   v.toLocaleString("pl-PL", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -94,20 +102,21 @@ interface RawCriterion {
 export function evaluateDecisionMatrix(rawInput: unknown): string {
   const inp = (rawInput && typeof rawInput === "object" ? rawInput : {}) as Record<string, unknown>;
   const goal = str(inp.goal || inp.decision, "Wybór optymalnej opcji");
-  const rawOptions = Array.isArray(inp.options) ? (inp.options as RawOption[]) : [];
+  const rawOptions = Array.isArray(inp.options) ? (inp.options as RawOption[]).slice(0, 30) : [];
   if (rawOptions.length < 2) {
     return "Podaj co najmniej 2 opcje w tablicy `options` (np. `[{ name: \"Opcja A\", scores: { zysk: 8, czas: 7 } }, { name: \"Opcja B\", ... }]`).";
   }
 
-  const rawCriteria = Array.isArray(inp.criteria) ? (inp.criteria as RawCriterion[]) : [];
+  const rawCriteria = Array.isArray(inp.criteria) ? (inp.criteria as RawCriterion[]).slice(0, 30) : [];
   const criteriaMap = new Map<string, number>();
   for (const c of rawCriteria) {
+    if (!c || typeof c !== "object") continue;
     const cname = str(c.name);
-    if (cname) criteriaMap.set(cname, Math.max(0.1, num(c.weight, 1)));
+    if (cname) criteriaMap.set(cname, Math.min(100, Math.max(0.1, num(c.weight, 1))));
   }
   if (criteriaMap.size === 0) {
     for (const opt of rawOptions) {
-      if (opt.scores && typeof opt.scores === "object") {
+      if (opt && opt.scores && typeof opt.scores === "object") {
         for (const k of Object.keys(opt.scores)) {
           if (!criteriaMap.has(k)) criteriaMap.set(k, 1);
         }
@@ -122,7 +131,8 @@ export function evaluateDecisionMatrix(rawInput: unknown): string {
 
   const totalWeight = [...criteriaMap.values()].reduce((a, b) => a + b, 0) || 1;
 
-  const evaluated = rawOptions.map((opt, idx) => {
+  const evaluated = rawOptions.map((rawOpt, idx) => {
+    const opt = (rawOpt && typeof rawOpt === "object" ? rawOpt : {}) as RawOption;
     const name = str(opt.name, `Opcja ${idx + 1}`);
     const scoresObj = opt.scores && typeof opt.scores === "object" ? opt.scores : {};
     let weightedSum = 0;
@@ -147,14 +157,18 @@ export function evaluateDecisionMatrix(rawInput: unknown): string {
     };
   });
 
+  // Sortowanie przechodnie: EV decyduje wyłącznie wtedy, gdy WSZYSTKIE opcje mają policzone EV; w przeciwnym razie decyduje wynik ważony (z EV jako tie-breaker).
+  const allHaveEv = evaluated.every((o) => o.ev !== null);
   evaluated.sort((a, b) => {
-    if (a.ev !== null && b.ev !== null && a.ev !== b.ev) return b.ev - a.ev;
-    return b.score - a.score;
+    if (allHaveEv && a.ev !== b.ev) return (b.ev as number) - (a.ev as number);
+    if (b.score !== a.score) return b.score - a.score;
+    return (b.ev ?? 0) - (a.ev ?? 0);
   });
 
   const winner = evaluated[0];
   const runnerUp = evaluated[1];
   const gap = Math.round((winner.score - runnerUp.score) * 10) / 10;
+  const evGap = allHaveEv ? (winner.ev as number) - (runnerUp.ev as number) : null;
   const reversible = inp.reversible !== false;
 
   const lines: string[] = [
@@ -170,12 +184,15 @@ export function evaluateDecisionMatrix(rawInput: unknown): string {
     lines.push(`${i + 1}. ${o.name} — wynik: ${o.score}/100${evTxt}${ruinTxt}${o.notes ? ` (${o.notes})` : ""}`);
   });
 
+  const gapSummary =
+    evGap !== null && evGap > 0
+      ? `przewaga EV +${fmtPln(evGap)} nad „${runnerUp.name}”`
+      : gap >= 10
+        ? `wyraźna przewaga +${gap} pkt nad „${runnerUp.name}”`
+        : `niewielka przewaga ${gap >= 0 ? "+" : ""}${gap} pkt nad „${runnerUp.name}” — przetestuj tanim pilotem`;
+
   lines.push(``);
-  lines.push(
-    `🏆 Rekomendacja: **${winner.name}** (${
-      gap >= 10 ? `wyraźna przewaga +${gap} pkt nad „${runnerUp.name}”` : `niewielka przewaga +${gap} pkt nad „${runnerUp.name}” — przetestuj tanim pilotem`
-    }).`,
-  );
+  lines.push(`🏆 Rekomendacja: **${winner.name}** (${gapSummary}).`);
   lines.push(
     reversible
       ? `🚪 Typ decyzji: Drzwi dwukierunkowe (odwracalna) — nie paraliżuj się analizą, uruchom mały eksperyment w 24–48 h.`
@@ -211,7 +228,7 @@ export function adviseMentalModels(rawInput: unknown): string {
   }
 
   if (models.length > 0) {
-    lines.push(`• Najtrafniejsze modele mentalne (z bazy 65 modeli JARVIS):`);
+    lines.push(`• Najtrafniejsze modele mentalne (z bazy 66 modeli JARVIS):`);
     for (const m of models) lines.push(`  - **${m.title}**: ${m.body}`);
   } else {
     lines.push(`• Zasada przewodnia: Rozbij problem do Pierwszych Zasad, zidentyfikuj jedno główne Wąskie Gardło i zastosuj Inwersję („co gwarantowałoby porażkę?”).`);
@@ -233,17 +250,25 @@ export function runFinancialCalculator(rawInput: unknown): string {
   const mode = str(inp.mode, "compound").toLowerCase();
 
   if (mode === "loan" || mode === "kredyt") {
-    const principal = Math.max(0, num(inp.principal || inp.amount, 0));
-    const annualRatePct = Math.max(0, num(inp.annualRatePct || inp.rate, 7));
-    const months = Math.max(1, Math.round(inp.months ? num(inp.months) : num(inp.years, 20) * 12));
-    const extraMonthly = Math.max(0, num(inp.extraMonthlyPayment || inp.overpayment, 0));
-    if (principal <= 0) return "Podaj kwotę kredytu w polu `principal` (np. 400000).";
+    const principal = Math.min(1e12, Math.max(0, pickNum(inp.principal, inp.amount, 0)));
+    const annualRatePct = Math.min(200, Math.max(0, pickNum(inp.annualRatePct, inp.rate, 7)));
+    const rawMonths = inp.months !== undefined && inp.months !== null && inp.months !== ""
+      ? num(inp.months, 240)
+      : num(inp.years, 20) * 12;
+    const months = Math.min(1200, Math.max(1, Math.round(rawMonths)));
+    const extraMonthly = Math.min(principal, Math.max(0, pickNum(inp.extraMonthlyPayment, inp.overpayment, 0)));
+    if (principal <= 0) return "Podaj dodatnią kwotę kredytu w polu `principal` (np. 400000).";
 
     const r = annualRatePct / 100 / 12;
+    const powFactor = Math.pow(1 + r, months);
     const installment =
-      r === 0 ? principal / months : (principal * (r * Math.pow(1 + r, months))) / (Math.pow(1 + r, months) - 1);
+      r === 0
+        ? principal / months
+        : !Number.isFinite(powFactor)
+          ? principal * r
+          : (principal * (r * powFactor)) / (powFactor - 1);
     const totalPaid = installment * months;
-    const totalInterest = totalPaid - principal;
+    const totalInterest = Math.max(0, totalPaid - principal);
 
     const lines = [
       `🏦 Kalkulacja Kredytu (${fmtPln(principal)} PLN, ${annualRatePct}% rocznie, ${months} mies.):`,
@@ -256,9 +281,10 @@ export function runFinancialCalculator(rawInput: unknown): string {
       let bal = principal;
       let mCount = 0;
       let paidWithExtra = 0;
-      while (bal > 0.01 && mCount < months + 600) {
+      while (bal > 0.005 && mCount < months + 600) {
         const interestStep = bal * r;
         const pay = Math.min(bal + interestStep, installment + extraMonthly);
+        if (pay <= interestStep) break;
         bal = bal + interestStep - pay;
         paidWithExtra += pay;
         mCount++;
@@ -274,12 +300,12 @@ export function runFinancialCalculator(rawInput: unknown): string {
   }
 
   if (mode === "vat_b2b" || mode === "vat" || mode === "b2b") {
-    const amount = Math.max(0, num(inp.amount || inp.price, 0));
+    const amount = Math.min(1e12, Math.max(0, pickNum(inp.amount, inp.price, 0)));
     const amountType = str(inp.amountType, "netto").toLowerCase();
-    const vatRate = Math.max(0, num(inp.vatRatePct ?? inp.vat, 23));
-    const unitCost = Math.max(0, num(inp.unitCost || inp.cost, 0));
-    const fixedCosts = Math.max(0, num(inp.fixedCosts, 0));
-    if (amount <= 0) return "Podaj kwotę w polu `amount`.";
+    const vatRate = Math.min(100, Math.max(0, pickNum(inp.vatRatePct, inp.vat, 23)));
+    const unitCost = Math.min(1e12, Math.max(0, pickNum(inp.unitCost, inp.cost, 0)));
+    const fixedCosts = Math.min(1e12, Math.max(0, num(inp.fixedCosts, 0)));
+    if (amount <= 0) return "Podaj dodatnią kwotę w polu `amount`.";
 
     const netto = amountType === "brutto" ? amount / (1 + vatRate / 100) : amount;
     const brutto = amountType === "brutto" ? amount : amount * (1 + vatRate / 100);
@@ -308,12 +334,12 @@ export function runFinancialCalculator(rawInput: unknown): string {
   }
 
   // Domyślnie: procent składany + realna siła nabywcza po inflacji + podatek Belki
-  const initial = Math.max(0, num(inp.initial || inp.principal, 0));
-  const monthly = Math.max(0, num(inp.monthly, 0));
-  const annualRatePct = num(inp.annualRatePct ?? inp.rate, 7);
-  const years = Math.max(0.5, num(inp.years, 10));
-  const inflationPct = Math.max(0, num(inp.inflationPct ?? inp.inflation, 3));
-  const months = Math.round(years * 12);
+  const initial = Math.min(1e12, Math.max(0, pickNum(inp.initial, inp.principal, 0)));
+  const monthly = Math.min(1e10, Math.max(0, num(inp.monthly, 0)));
+  const annualRatePct = Math.min(200, Math.max(-99, pickNum(inp.annualRatePct, inp.rate, 7)));
+  const years = Math.min(200, Math.max(0.5, num(inp.years, 10)));
+  const inflationPct = Math.min(100, Math.max(0, pickNum(inp.inflationPct, inp.inflation, 3)));
+  const months = Math.min(2400, Math.max(1, Math.round(years * 12)));
   const rMonth = annualRatePct / 100 / 12;
 
   let fv = initial;
@@ -405,18 +431,52 @@ const UNIT_FACTORS: Record<string, { group: string; toBase: number }> = {
   mb: { group: "data", toBase: 1048576 },
   gb: { group: "data", toBase: 1073741824 },
   tb: { group: "data", toBase: 1099511627776 },
+  // Czas (baza: sekunda)
+  s: { group: "time", toBase: 1 },
+  sec: { group: "time", toBase: 1 },
+  sek: { group: "time", toBase: 1 },
+  min: { group: "time", toBase: 60 },
+  h: { group: "time", toBase: 3600 },
+  hr: { group: "time", toBase: 3600 },
+  godz: { group: "time", toBase: 3600 },
+  d: { group: "time", toBase: 86400 },
+  day: { group: "time", toBase: 86400 },
+  dni: { group: "time", toBase: 86400 },
+  wk: { group: "time", toBase: 604800 },
+  tyg: { group: "time", toBase: 604800 },
 };
 
-function convertTemperature(v: number, from: string, to: string): number | null {
+function convertTemperature(v: number, from: string, to: string): { ok: true; value: number } | { ok: false; error: string } | null {
   const normT = (u: string) => u.replace(/^°/, "").toLowerCase();
   const f = normT(from);
   const t = normT(to);
   if (!["c", "celsius", "f", "fahrenheit", "k", "kelvin"].includes(f)) return null;
   if (!["c", "celsius", "f", "fahrenheit", "k", "kelvin"].includes(t)) return null;
   const c = f.startsWith("c") ? v : f.startsWith("f") ? ((v - 32) * 5) / 9 : v - 273.15;
-  if (t.startsWith("c")) return c;
-  if (t.startsWith("f")) return (c * 9) / 5 + 32;
-  return c + 273.15;
+  if (c < -273.150001) {
+    return {
+      ok: false,
+      error: "❌ Temperatura poniżej zera bezwzględnego (0 K / -273,15 °C / -459,67 °F) jest fizycznie niemożliwa.",
+    };
+  }
+  const out = t.startsWith("c") ? c : t.startsWith("f") ? (c * 9) / 5 + 32 : c + 273.15;
+  return { ok: true, value: out };
+}
+
+function parseStrictDateInput(raw: string): Date | null {
+  const trimmed = raw.trim();
+  const isoMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (isoMatch) {
+    const y = Number(isoMatch[1]);
+    const m = Number(isoMatch[2]);
+    const d = Number(isoMatch[3]);
+    if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
+    return dt;
+  }
+  const dt = new Date(trimmed);
+  return Number.isNaN(dt.getTime()) ? null : dt;
 }
 
 export function convertUnitsAndTime(rawInput: unknown): string {
@@ -425,21 +485,29 @@ export function convertUnitsAndTime(rawInput: unknown): string {
   // Tryb dat / dni roboczych
   if (inp.dateA || inp.dateB || inp.addDays !== undefined) {
     const startStr = str(inp.dateA, new Date().toISOString().slice(0, 10));
-    const d1 = new Date(startStr);
-    if (Number.isNaN(d1.getTime())) return `Nieprawidłowa data początkowa: ${startStr} (użyj RRRR-MM-DD).`;
+    const d1 = parseStrictDateInput(startStr);
+    if (!d1) return `❌ Nieprawidłowa data początkowa: ${startStr} (użyj poprawnej daty kalendarzowej RRRR-MM-DD).`;
     if (inp.addDays !== undefined) {
-      const add = Math.round(num(inp.addDays, 0));
+      const addRaw = num(inp.addDays, NaN);
+      if (!Number.isFinite(addRaw) || Math.abs(addRaw) > 365_000) {
+        return "❌ Liczba dni w `addDays` musi być skończoną liczbą w zakresie od -365000 do +365000.";
+      }
+      const add = Math.round(addRaw);
       const target = new Date(d1.getTime() + add * 86_400_000);
-      return `📅 ${startStr} ${add >= 0 ? "+" : ""}${add} dni → **${target.toISOString().slice(0, 10)}** (${target.toLocaleDateString("pl-PL", { weekday: "long" })})`;
+      if (Number.isNaN(target.getTime())) return "❌ Wynikowa data wykracza poza zakres kalendarza.";
+      return `📅 ${startStr} ${add >= 0 ? "+" : ""}${add} dni → **${target.toISOString().slice(0, 10)}** (${target.toLocaleDateString("pl-PL", { weekday: "long", timeZone: "UTC" })})`;
     }
     const endStr = str(inp.dateB);
-    const d2 = new Date(endStr);
-    if (Number.isNaN(d2.getTime())) return `Nieprawidłowa data końcowa: ${endStr} (użyj RRRR-MM-DD).`;
+    const d2 = parseStrictDateInput(endStr);
+    if (!d2) return `❌ Nieprawidłowa data końcowa: ${endStr} (użyj poprawnej daty kalendarzowej RRRR-MM-DD).`;
     const diffDays = Math.round((d2.getTime() - d1.getTime()) / 86_400_000);
+    if (Math.abs(diffDays) > 365_000) {
+      return "❌ Zakres dat przekracza 1000 lat — podaj bliższe daty kalendarzowe.";
+    }
     const step = diffDays >= 0 ? 1 : -1;
     let businessDays = 0;
     const cur = new Date(d1.getTime());
-    for (let i = 0; i < Math.min(Math.abs(diffDays), 36500); i++) {
+    for (let i = 0; i < Math.abs(diffDays); i++) {
       cur.setUTCDate(cur.getUTCDate() + step);
       const dow = cur.getUTCDay();
       if (dow !== 0 && dow !== 6) businessDays += step;
@@ -452,7 +520,7 @@ export function convertUnitsAndTime(rawInput: unknown): string {
     const targetTz = str(inp.toTz, "UTC");
     const refIso = str(inp.isoTime);
     const dt = refIso ? new Date(refIso) : new Date();
-    if (Number.isNaN(dt.getTime())) return `Nieprawidłowy czas ISO: ${refIso}`;
+    if (Number.isNaN(dt.getTime())) return `❌ Nieprawidłowy czas ISO: ${refIso}`;
     try {
       const formatted = new Intl.DateTimeFormat("pl-PL", {
         timeZone: targetTz,
@@ -465,11 +533,11 @@ export function convertUnitsAndTime(rawInput: unknown): string {
       }).format(dt);
       return `🌍 Strefa **${targetTz}**: **${formatted}** (w Polsce Europe/Warsaw: ${plTime}).`;
     } catch {
-      return `Nieznana strefa czasowa IANA: „${targetTz}”. Przykłady poprawnych nazw: Europe/Warsaw, America/New_York, Asia/Tokyo, UTC.`;
+      return `❌ Nieznana strefa czasowa IANA: „${targetTz}”. Przykłady poprawnych nazw: Europe/Warsaw, America/New_York, Asia/Tokyo, UTC.`;
     }
   }
 
-  // Konwersja jednostek fizycznych / cyfrowych
+  // Konwersja jednostek fizycznych / cyfrowych / czasu
   const val = num(inp.value, NaN);
   const fromRaw = str(inp.from).toLowerCase();
   const toRaw = str(inp.to).toLowerCase();
@@ -479,13 +547,20 @@ export function convertUnitsAndTime(rawInput: unknown): string {
 
   const tempOut = convertTemperature(val, fromRaw, toRaw);
   if (tempOut !== null) {
-    return `🌡 ${val} ${inp.from} = **${Number(tempOut.toFixed(4))} ${inp.to}**`;
+    if (!tempOut.ok) return tempOut.error;
+    return `🌡 ${val} ${inp.from} = **${Number(tempOut.value.toFixed(4))} ${inp.to}**`;
   }
 
-  const uFrom = UNIT_FACTORS[fromRaw];
-  const uTo = UNIT_FACTORS[toRaw];
+  // Rozróżnij skrót `ms`: milisekundy (gdy druga jednostka to czas: s/min/h/d) vs metry na sekundę (gdy prędkość: kmh/mph/kn)
+  const MS_TIME = { group: "time", toBase: 0.001 };
+  let uFrom = UNIT_FACTORS[fromRaw];
+  let uTo = UNIT_FACTORS[toRaw];
+  if (fromRaw === "ms" && uTo?.group === "time") uFrom = MS_TIME;
+  if (toRaw === "ms" && uFrom?.group === "time") uTo = MS_TIME;
+  if (fromRaw === "ms" && toRaw === "ms") { uFrom = MS_TIME; uTo = MS_TIME; }
+
   if (!uFrom || !uTo) {
-    return `Nieobsługiwana jednostka (${fromRaw} → ${toRaw}). Dostępne m.in.: mm, cm, m, km, in, ft, mi, mg, g, kg, t, oz, lb, c, f, k, kmh, ms, mph, m2, ar, ha, ml, l, gal, kcal, wh, kwh, w, kw, hp, bar, psi, b, kb, mb, gb, tb.`;
+    return `Nieobsługiwana jednostka (${fromRaw} → ${toRaw}). Dostępne m.in.: mm, cm, m, km, in, ft, mi, mg, g, kg, t, oz, lb, c, f, k, kmh, ms, mph, m2, ar, ha, ml, l, gal, kcal, wh, kwh, w, kw, hp, bar, psi, b, kb, mb, gb, tb, s, min, h, d.`;
   }
   if (uFrom.group !== uTo.group) {
     return `Nie można przeliczyć różnych wielkości fizycznych (${fromRaw} [${uFrom.group}] ↔ ${toRaw} [${uTo.group}]).`;
@@ -506,8 +581,11 @@ export function convertUnitsAndTime(rawInput: unknown): string {
 // 6. Szwajcarski Scyzoryk Danych i Polskich Rejestrów NIP/REGON/PESEL/IBAN (data_swiss_knife)
 // ---------------------------------------------------------------------------
 export function validateNip(raw: string): { valid: boolean; clean: string; reason?: string } {
-  const clean = raw.replace(/[\s-]/g, "").replace(/^PL/i, "");
+  const clean = String(raw ?? "").replace(/[\s-]/g, "").replace(/^PL/i, "");
   if (!/^\d{10}$/.test(clean)) return { valid: false, clean, reason: "NIP musi składać się dokładnie z 10 cyfr." };
+  if (/^0{3}/.test(clean) || /^0+$/.test(clean)) {
+    return { valid: false, clean, reason: "Prefiks urzędu skarbowego w NIP nie może być zerowy (000)." };
+  }
   const w = [6, 5, 7, 2, 3, 4, 5, 6, 7];
   let sum = 0;
   for (let i = 0; i < 9; i++) sum += Number(clean[i]) * w[i];
@@ -519,46 +597,90 @@ export function validateNip(raw: string): { valid: boolean; clean: string; reaso
 }
 
 export function validateRegon(raw: string): { valid: boolean; clean: string; reason?: string } {
-  const clean = raw.replace(/[\s-]/g, "");
-  if (!/^\d{9}$/.test(clean)) return { valid: false, clean, reason: "REGON podstawowy musi mieć 9 cyfr." };
-  const w = [8, 9, 2, 3, 4, 5, 6, 7];
-  let sum = 0;
-  for (let i = 0; i < 8; i++) sum += Number(clean[i]) * w[i];
-  const check = sum % 11 === 10 ? 0 : sum % 11;
-  if (check !== Number(clean[8])) return { valid: false, clean, reason: `Niezgodna cyfra kontrolna REGON (oczekiwano ${check}).` };
+  const clean = String(raw ?? "").replace(/[\s-]/g, "");
+  if (!/^\d{9}(?:\d{5})?$/.test(clean)) {
+    return { valid: false, clean, reason: "REGON musi składać się z 9 lub 14 cyfr." };
+  }
+  if (/^0+$/.test(clean)) {
+    return { valid: false, clean, reason: "REGON nie może składać się z samych zer." };
+  }
+  const w9 = [8, 9, 2, 3, 4, 5, 6, 7];
+  let sum9 = 0;
+  for (let i = 0; i < 8; i++) sum9 += Number(clean[i]) * w9[i];
+  const check9 = sum9 % 11 === 10 ? 0 : sum9 % 11;
+  if (check9 !== Number(clean[8])) {
+    return { valid: false, clean, reason: `Niezgodna cyfra kontrolna REGON-9 (oczekiwano ${check9}).` };
+  }
+  if (clean.length === 14) {
+    const w14 = [2, 4, 8, 5, 0, 9, 7, 3, 6, 1, 2, 4, 8];
+    let sum14 = 0;
+    for (let i = 0; i < 13; i++) sum14 += Number(clean[i]) * w14[i];
+    const check14 = sum14 % 11 === 10 ? 0 : sum14 % 11;
+    if (check14 !== Number(clean[13])) {
+      return { valid: false, clean, reason: `Niezgodna cyfra kontrolna REGON-14 (oczekiwano ${check14}).` };
+    }
+  }
   return { valid: true, clean };
 }
 
 export function validatePesel(raw: string): { valid: boolean; clean: string; birthDate?: string; sex?: string; reason?: string } {
-  const clean = raw.replace(/[\s-]/g, "");
+  const clean = String(raw ?? "").replace(/[\s-]/g, "");
   if (!/^\d{11}$/.test(clean)) return { valid: false, clean, reason: "PESEL musi mieć dokładnie 11 cyfr." };
+
+  const yy = Number(clean.slice(0, 2));
+  const mmRaw = Number(clean.slice(2, 4));
+  const dd = Number(clean.slice(4, 6));
+  let century = -1;
+  let month = 0;
+  if (mmRaw >= 81 && mmRaw <= 92) { century = 1800; month = mmRaw - 80; }
+  else if (mmRaw >= 1 && mmRaw <= 12) { century = 1900; month = mmRaw; }
+  else if (mmRaw >= 21 && mmRaw <= 32) { century = 2000; month = mmRaw - 20; }
+  else if (mmRaw >= 41 && mmRaw <= 52) { century = 2100; month = mmRaw - 40; }
+  else if (mmRaw >= 61 && mmRaw <= 72) { century = 2200; month = mmRaw - 60; }
+  else {
+    return { valid: false, clean, reason: `Nieprawidłowy kod miesiąca/stulecia w PESEL (${clean.slice(2, 4)}).` };
+  }
+
+  const fullYear = century + yy;
+  const checkDate = new Date(Date.UTC(fullYear, month - 1, dd));
+  if (
+    dd < 1 ||
+    checkDate.getUTCFullYear() !== fullYear ||
+    checkDate.getUTCMonth() !== month - 1 ||
+    checkDate.getUTCDate() !== dd
+  ) {
+    return { valid: false, clean, reason: `Nieistniejąca data urodzenia zakodowana w PESEL (${fullYear}-${String(month).padStart(2, "0")}-${String(dd).padStart(2, "0")}).` };
+  }
+
   const w = [1, 3, 7, 9, 1, 3, 7, 9, 1, 3];
   let sum = 0;
   for (let i = 0; i < 10; i++) sum += Number(clean[i]) * w[i];
   const check = (10 - (sum % 10)) % 10;
   if (check !== Number(clean[10])) return { valid: false, clean, reason: `Błędna cyfra kontrolna PESEL (oczekiwano ${check}).` };
 
-  const yy = Number(clean.slice(0, 2));
-  const mmRaw = Number(clean.slice(2, 4));
-  const dd = Number(clean.slice(4, 6));
-  let century = 1900;
-  let month = mmRaw;
-  if (mmRaw > 80) { century = 1800; month = mmRaw - 80; }
-  else if (mmRaw > 60) { century = 2200; month = mmRaw - 60; }
-  else if (mmRaw > 40) { century = 2100; month = mmRaw - 40; }
-  else if (mmRaw > 20) { century = 2000; month = mmRaw - 20; }
-
-  const fullYear = century + yy;
   const birthDate = `${fullYear}-${String(month).padStart(2, "0")}-${String(dd).padStart(2, "0")}`;
   const sex = Number(clean[9]) % 2 === 1 ? "mężczyzna" : "kobieta";
   return { valid: true, clean, birthDate, sex };
 }
 
+const IBAN_COUNTRY_LENGTHS: Record<string, number> = {
+  PL: 28, DE: 22, GB: 22, FR: 27, NL: 18, ES: 24, IT: 27, CZ: 24,
+  SK: 24, CH: 21, AT: 20, BE: 16, LT: 20, SE: 24, NO: 15, DK: 18, IE: 22,
+};
+
 export function validateIban(raw: string): { valid: boolean; clean: string; reason?: string } {
-  let clean = raw.replace(/\s+/g, "").toUpperCase();
+  let clean = String(raw ?? "").replace(/[\s-]+/g, "").toUpperCase();
   if (/^\d{26}$/.test(clean)) clean = "PL" + clean;
-  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(clean)) {
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(clean)) {
     return { valid: false, clean, reason: "Nieprawidłowy format IBAN / NRB (dla Polski: 26 cyfr lub PL + 26 cyfr)." };
+  }
+  const cc = clean.slice(0, 2);
+  const expectedLen = IBAN_COUNTRY_LENGTHS[cc];
+  if (expectedLen && clean.length !== expectedLen) {
+    return { valid: false, clean, reason: `Rachunek IBAN dla kraju ${cc} musi mieć dokładnie ${expectedLen} znaków (podano ${clean.length}).` };
+  }
+  if (cc === "PL" && !/^PL\d{26}$/.test(clean)) {
+    return { valid: false, clean, reason: "Polski numer IBAN/NRB może zawierać po prefiksie PL wyłącznie 26 cyfr." };
   }
   const rearranged = clean.slice(4) + clean.slice(0, 4);
   let remainder = 0;
@@ -573,12 +695,44 @@ export function validateIban(raw: string): { valid: boolean; clean: string; reas
   return { valid: true, clean };
 }
 
-function repairJsonText(raw: string): string {
-  return raw
+/** Bezpieczna naprawa JSON: usuwa znaczniki markdown oraz wiszące przecinki WYŁĄCZNIE poza literałami stringów `"..."`. */
+export function repairJsonText(raw: string): string {
+  const stripped = String(raw ?? "")
     .trim()
     .replace(/^```(?:json)?\s*/i, "")
-    .replace(/\s*```$/i, "")
-    .replace(/,\s*([}\]])/g, "$1");
+    .replace(/\s*```$/i, "");
+
+  let out = "";
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < stripped.length; i++) {
+    const ch = stripped[i];
+    if (inString) {
+      out += ch;
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === "\"") {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === "\"") {
+      inString = true;
+      out += ch;
+      continue;
+    }
+    if (ch === ",") {
+      let j = i + 1;
+      while (j < stripped.length && /\s/.test(stripped[j])) j++;
+      if (stripped[j] === "}" || stripped[j] === "]") {
+        continue; // pomiń wyłącznie wiszący przecinek poza napisem!
+      }
+    }
+    out += ch;
+  }
+  return out;
 }
 
 export function runDataSwissKnife(rawInput: unknown): string {
@@ -593,7 +747,7 @@ export function runDataSwissKnife(rawInput: unknown): string {
       const r = validateNip(dataStr);
       return r.valid ? `✅ NIP **${r.clean}** jest poprawny (suma kontrolna zgodna).` : `❌ NIP **${r.clean}** niepoprawny: ${r.reason}`;
     }
-    if (op === "regon" || (/^\d{9}$/.test(digitsOnly) && op === "validate_pl")) {
+    if (op === "regon" || (/^\d{9}(?:\d{5})?$/.test(digitsOnly) && op === "validate_pl")) {
       const r = validateRegon(dataStr);
       return r.valid ? `✅ REGON **${r.clean}** jest poprawny.` : `❌ REGON **${r.clean}** niepoprawny: ${r.reason}`;
     }
@@ -609,6 +763,7 @@ export function runDataSwissKnife(rawInput: unknown): string {
 
   if (op === "json_repair" || op === "json") {
     if (!dataStr) return "Wklej tekst JSON w polu `data`.";
+    if (dataStr.length > 500_000) return "❌ Tekst JSON przekracza limit 500 KB — przekaż mniejszy fragment.";
     const cleaned = repairJsonText(dataStr);
     try {
       const parsed = JSON.parse(cleaned);
@@ -623,14 +778,19 @@ export function runDataSwissKnife(rawInput: unknown): string {
 
   if (op === "csv_to_md") {
     if (!dataStr) return "Podaj dane CSV w polu `data`.";
-    const rows = dataStr
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter(Boolean)
-      .map((l) => l.split(/[;,|\t]/).map((c) => c.trim()));
+    const linesRaw = dataStr.slice(0, 200_000).split(/\r?\n/);
+    const rows: string[][] = [];
+    for (let i = 0; i < linesRaw.length && rows.length < 52; i++) {
+      const trimmed = linesRaw[i].trim();
+      if (!trimmed) continue;
+      rows.push(trimmed.split(/[;,|\t]/).slice(0, 50).map((c) => c.trim()));
+    }
     if (!rows.length) return "Brak wierszy CSV do konwersji.";
-    const cols = Math.max(...rows.map((r) => r.length));
-    const padRow = (r: string[]) => `| ${Array.from({ length: cols }, (_, i) => r[i] || "").join(" | ")} |`;
+    let cols = 1;
+    for (const r of rows) {
+      if (r.length > cols) cols = r.length;
+    }
+    const padRow = (r: string[]) => `| ${Array.from({ length: cols }, (_, i) => (r[i] || "").replace(/\|/g, "\\|")).join(" | ")} |`;
     const header = padRow(rows[0]);
     const sep = `| ${Array.from({ length: cols }, () => "---").join(" | ")} |`;
     const body = rows.slice(1, 51).map(padRow);
@@ -639,17 +799,25 @@ export function runDataSwissKnife(rawInput: unknown): string {
 
   if (op === "json_to_csv") {
     if (!dataStr) return "Podaj tablicę obiektów JSON w polu `data`.";
+    if (dataStr.length > 500_000) return "❌ Dane JSON przekraczają limit 500 KB.";
     try {
       const arr = JSON.parse(repairJsonText(dataStr));
       if (!Array.isArray(arr) || !arr.length || typeof arr[0] !== "object" || !arr[0]) {
         return "Dane wejściowe muszą być niepustą tablicą obiektów JSON.";
       }
-      const cols = [...new Set(arr.flatMap((row: Record<string, unknown>) => Object.keys(row || {})))];
+      const sampleRows = arr.slice(0, 200);
+      const colSet = new Set<string>();
+      for (const row of sampleRows) {
+        if (row && typeof row === "object") {
+          for (const k of Object.keys(row as Record<string, unknown>)) colSet.add(k);
+        }
+      }
+      const cols = [...colSet];
       const esc = (v: unknown) => {
         const s = v == null ? "" : String(v);
         return /[",\n;]/.test(s) ? `"${s.replace(/"/g, "\"\"")}"` : s;
       };
-      const lines = [cols.join(","), ...arr.slice(0, 200).map((row: Record<string, unknown>) => cols.map((c) => esc(row[c])).join(","))];
+      const lines = [cols.join(","), ...sampleRows.map((row: Record<string, unknown>) => cols.map((c) => esc(row?.[c])).join(","))];
       return `✅ Wygenerowano CSV (${arr.length} wierszy):\n\`\`\`csv\n${lines.join("\n")}\n\`\`\``;
     } catch (e) {
       return `❌ Nie udało się odczytać JSON: ${e instanceof Error ? e.message : String(e)}`;
@@ -658,8 +826,8 @@ export function runDataSwissKnife(rawInput: unknown): string {
 
   // Domyślnie: pełna statystyka opisowa z listy liczb lub tekstu
   const nums: number[] = Array.isArray(inp.numbers)
-    ? inp.numbers.map((x) => num(x, NaN)).filter((x) => Number.isFinite(x))
-    : (dataStr.match(/-?\d+(?:[.,]\d+)?/g) || []).map((x) => Number(x.replace(",", "."))).filter((x) => Number.isFinite(x));
+    ? inp.numbers.slice(0, 50_000).map((x) => num(x, NaN)).filter((x) => Number.isFinite(x))
+    : (dataStr.slice(0, 200_000).match(/-?\d+(?:[.,]\d+)?/g) || []).map((x) => Number(x.replace(",", "."))).filter((x) => Number.isFinite(x));
 
   if (!nums.length) {
     return "Podaj tablicę `numbers` lub tekst z liczbami w `data` (albo wybierz `operation`: `validate_pl`, `json_repair`, `csv_to_md`, `json_to_csv`).";
@@ -696,12 +864,19 @@ function utf8ToBase64(text: string): string {
 }
 
 function base64ToUtf8(b64: string): string {
-  const normalized = b64.replace(/-/g, "+").replace(/_/g, "/");
+  const compact = b64.replace(/\s+/g, "");
+  if (!compact || !/^[A-Za-z0-9+/_-]+={0,2}$/.test(compact)) {
+    throw new Error("Invalid Base64 characters");
+  }
+  const normalized = compact.replace(/-/g, "+").replace(/_/g, "/").replace(/=+$/, "");
+  if (normalized.length % 4 === 1) {
+    throw new Error("Truncated Base64 string");
+  }
   const padded = normalized + "===".slice((normalized.length + 3) % 4);
   const bin = atob(padded);
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return new TextDecoder().decode(bytes);
+  return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
 }
 
 async function sha256Hex(text: string): Promise<string> {
@@ -721,18 +896,43 @@ async function sha256Hex(text: string): Promise<string> {
   return (h >>> 0).toString(16).padStart(8, "0");
 }
 
-function explainCronField(val: string, unitPl: string): string {
-  if (val === "*") return `każda wartość (${unitPl})`;
-  if (val.startsWith("*/")) return `co ${val.slice(2)} (${unitPl})`;
-  if (val.includes("-")) return `zakres ${val} (${unitPl})`;
-  if (val.includes(",")) return `lista [${val}] (${unitPl})`;
-  return `dokładnie ${val} (${unitPl})`;
+function validateAndExplainCronField(val: string, min: number, max: number, unitPl: string): { ok: boolean; text: string } {
+  const inBounds = (n: number) => Number.isInteger(n) && n >= min && n <= max;
+  if (val === "*") return { ok: true, text: `każda wartość (${unitPl})` };
+  const stepAll = val.match(/^\*\/(\d+)$/);
+  if (stepAll) {
+    const step = Number(stepAll[1]);
+    if (step < 1 || step > max) return { ok: false, text: `krok poza zakresem 1–${max}` };
+    return { ok: true, text: `co ${step} (${unitPl})` };
+  }
+  const parts = val.split(",");
+  for (const p of parts) {
+    const rangeStep = p.match(/^(\d+)(?:-(\d+))?(?:\/(\d+))?$/);
+    if (!rangeStep) return { ok: false, text: `nieprawidłowa składnia „${p}”` };
+    const a = Number(rangeStep[1]);
+    const b = rangeStep[2] !== undefined ? Number(rangeStep[2]) : a;
+    const st = rangeStep[3] !== undefined ? Number(rangeStep[3]) : 1;
+    if (!inBounds(a) || !inBounds(b) || a > b || st < 1) {
+      return { ok: false, text: `wartość „${p}” wykracza poza dozwolony zakres ${min}–${max}` };
+    }
+  }
+  if (val.includes(",")) return { ok: true, text: `lista [${val}] (${unitPl})` };
+  if (val.includes("-")) return { ok: true, text: `zakres ${val} (${unitPl})` };
+  return { ok: true, text: `dokładnie ${val} (${unitPl})` };
+}
+
+function isUnsafeRedosPattern(pattern: string): boolean {
+  if (pattern.length > 300) return true;
+  // Wykryj zagnieżdżone kwantyfikatory i niejednoznaczne alternacje pod kwantyfikatorem (ochrona przed ReDoS)
+  return /\([^()]*[+*][^()]*\)[+*?{]|\(\.\*\)[+*]/.test(pattern);
 }
 
 export async function runDevCodecInspector(rawInput: unknown): Promise<string> {
   const inp = (rawInput && typeof rawInput === "object" ? rawInput : {}) as Record<string, unknown>;
   const op = str(inp.operation || inp.mode, "uuid").toLowerCase();
-  const text = str(inp.text || inp.token || inp.pattern);
+  const rawTextVal = inp.text ?? inp.token ?? inp.pattern ?? "";
+  const textPreserve = typeof rawTextVal === "string" ? rawTextVal : String(rawTextVal);
+  const text = textPreserve.trim();
 
   if (op === "uuid") {
     const count = Math.min(10, Math.max(1, Math.round(num(inp.count, 1))));
@@ -743,39 +943,49 @@ export async function runDevCodecInspector(rawInput: unknown): Promise<string> {
   }
 
   if (op === "base64_encode") {
-    return `🔐 Base64 (UTF-8):\n\`${utf8ToBase64(text)}\``;
+    if (textPreserve.length > 200_000) return "❌ Tekst wejściowy przekracza limit 200 KB.";
+    return `🔐 Base64 (UTF-8):\n\`${utf8ToBase64(textPreserve)}\``;
   }
   if (op === "base64_decode") {
+    if (!text) return "❌ Podaj ciąg Base64 w polu `text`.";
     try {
       return `🔓 Zdekodowano z Base64:\n${base64ToUtf8(text)}`;
     } catch {
-      return "❌ Nieprawidłowy ciąg Base64 — sprawdź, czy tekst nie został ucięty.";
+      return "❌ Nieprawidłowy ciąg Base64 — sprawdź, czy tekst nie został ucięty lub nie zawiera niedozwolonych znaków.";
     }
   }
-  if (op === "url_encode") return `🔗 URL-encoded:\n\`${encodeURIComponent(text)}\``;
+  if (op === "url_encode") return `🔗 URL-encoded:\n\`${encodeURIComponent(textPreserve)}\``;
   if (op === "url_decode") {
     try {
-      return `🔗 URL-decoded:\n${decodeURIComponent(text)}`;
+      return `🔗 URL-decoded:\n${decodeURIComponent(textPreserve)}`;
     } catch {
       return "❌ Nieprawidłowa sekwencja `%XX` w adresie URL.";
     }
   }
   if (op === "sha256") {
-    const digest = await sha256Hex(text);
+    if (textPreserve.length > 500_000) return "❌ Tekst wejściowy przekracza limit 500 KB.";
+    const digest = await sha256Hex(textPreserve);
     return `🛡 SHA-256:\n\`${digest}\``;
   }
 
   if (op === "jwt_decode" || op === "jwt") {
     const parts = text.split(".");
-    if (parts.length < 2) return "❌ Token JWT musi składać się z segmentów `header.payload[.signature]` rozdzielonych kropkami.";
+    if (parts.length < 2 || parts.length > 3 || !parts[0] || !parts[1]) {
+      return "❌ Token JWT musi składać się z segmentów `header.payload[.signature]` rozdzielonych kropkami.";
+    }
     try {
       const header = JSON.parse(base64ToUtf8(parts[0]));
       const payload = JSON.parse(base64ToUtf8(parts[1])) as Record<string, unknown>;
+      if (!header || typeof header !== "object" || !payload || typeof payload !== "object") {
+        return "❌ Segmenty JWT nie są obiektami JSON.";
+      }
       let expStatus = "brak pola `exp`";
-      if (typeof payload.exp === "number") {
+      if (typeof payload.exp === "number" && Number.isFinite(payload.exp)) {
         const expDate = new Date(payload.exp * 1000);
-        const expired = expDate.getTime() < Date.now();
-        expStatus = `${expDate.toISOString()} (${expired ? "❌ WYGASŁ" : "✅ AKTYWNY"})`;
+        if (!Number.isNaN(expDate.getTime())) {
+          const expired = expDate.getTime() < Date.now();
+          expStatus = `${expDate.toISOString()} (${expired ? "❌ WYGASŁ" : "✅ AKTYWNY"})`;
+        }
       }
       return [
         `🪪 Inspekcja JWT (100% offline — bez weryfikacji kluczem prywatnym):`,
@@ -791,23 +1001,38 @@ export async function runDevCodecInspector(rawInput: unknown): Promise<string> {
   if (op === "cron_explain" || op === "cron") {
     const fields = text.split(/\s+/).filter(Boolean);
     if (fields.length !== 5) {
-      return "Podaj klasyczne 5-polowe wyrażenie Cron: `minuta godzina dzień_miesiąca miesiąc dzień_tygodnia` (np. `*/15 9-17 * * 1-5`).";
+      return "❌ Podaj klasyczne 5-polowe wyrażenie Cron: `minuta godzina dzień_miesiąca miesiąc dzień_tygodnia` (np. `*/15 9-17 * * 1-5`).";
+    }
+    const specs: Array<[string, number, number, string, string]> = [
+      [fields[0], 0, 59, "0–59", "Minuta"],
+      [fields[1], 0, 23, "0–23", "Godzina"],
+      [fields[2], 1, 31, "1–31", "Dzień miesiąca"],
+      [fields[3], 1, 12, "1–12", "Miesiąc"],
+      [fields[4], 0, 7, "0–7, gdzie 1-5 = pn–pt", "Dzień tygodnia"],
+    ];
+    const explained: string[] = [];
+    for (let i = 0; i < specs.length; i++) {
+      const [f, min, max, unitPl, label] = specs[i];
+      const r = validateAndExplainCronField(f, min, max, unitPl);
+      if (!r.ok) {
+        return `❌ Błąd w polu Cron #${i + 1} (${label}: \`${f}\`): ${r.text}.`;
+      }
+      explained.push(`${i + 1}. ${label}: ${r.text}`);
     }
     return [
       `⏱ Wyjaśnienie harmonogramu Cron \`${fields.join(" ")}\`:`,
-      `1. Minuta: ${explainCronField(fields[0], "0–59")}`,
-      `2. Godzina: ${explainCronField(fields[1], "0–23")}`,
-      `3. Dzień miesiąca: ${explainCronField(fields[2], "1–31")}`,
-      `4. Miesiąc: ${explainCronField(fields[3], "1–12")}`,
-      `5. Dzień tygodnia: ${explainCronField(fields[4], "0–6, gdzie 1-5 = pn–pt")}`,
+      ...explained,
     ].join("\n");
   }
 
   if (op === "regex_test" || op === "regex") {
     const pattern = str(inp.pattern || text);
     const flags = str(inp.flags, "g").replace(/[^gimsy]/g, ""); // bez /u dla zgodności z S9
-    const sample = str(inp.sample);
+    const sample = typeof inp.sample === "string" ? inp.sample.slice(0, 20_000) : str(inp.sample).slice(0, 20_000);
     if (!pattern) return "Podaj wyrażenie regularne w `pattern` oraz tekst testowy w `sample`.";
+    if (isUnsafeRedosPattern(pattern)) {
+      return "❌ Odrzucono wyrażenie regularne ze względu na zagnieżdżone kwantyfikatory grożące zawieszeniem CPU (ReDoS). Uprość wzorzec.";
+    }
     try {
       const re = new RegExp(pattern, flags.includes("g") ? flags : flags + "g");
       const matches: string[] = [];
@@ -878,7 +1103,7 @@ const CONTRACT_RED_FLAGS: RedFlagRule[] = [
 
 export function analyzeTextIntelligence(rawInput: unknown): string {
   const inp = (rawInput && typeof rawInput === "object" ? rawInput : {}) as Record<string, unknown>;
-  const text = str(inp.text || inp.content);
+  const text = str(inp.text || inp.content).slice(0, 200_000);
   if (!text) return "Podaj tekst do analizy w polu `text`.";
   const mode = str(inp.mode, "auto").toLowerCase();
 
@@ -928,19 +1153,24 @@ export function analyzeTextIntelligence(rawInput: unknown): string {
 export function buildNegotiationPlaybook(rawInput: unknown): string {
   const inp = (rawInput && typeof rawInput === "object" ? rawInput : {}) as Record<string, unknown>;
   const role = str(inp.role, "seller").toLowerCase(); // seller | buyer | salary
-  const target = num(inp.targetPrice || inp.target, 0);
-  const walkAway = num(inp.walkAwayPrice || inp.minimum || inp.maximum, 0);
-  const counterOffer = num(inp.counterpartyOffer, 0);
+  const target = Math.min(1e12, pickNum(inp.targetPrice, inp.target, 0));
+  const walkAwayRaw = Math.min(1e12, pickNum(inp.walkAwayPrice, inp.minimum ?? inp.maximum, 0));
+  const counterOffer = Math.min(1e12, num(inp.counterpartyOffer, 0));
   const batna = str(inp.batna, "jeszcze nieokreślona — pilnie przygotuj przynajmniej 1 realną alternatywę!");
   const topic = str(inp.context || inp.topic, "rozmowa handlowa / warunki współpracy");
 
   if (target <= 0) {
-    return "Podaj swój cel finansowy w `targetPrice` (np. 12000) oraz próg odejścia w `walkAwayPrice` (np. 9500).";
+    return "Podaj dodatni cel finansowy w `targetPrice` (np. 12000) oraz próg odejścia w `walkAwayPrice` (np. 9500).";
   }
 
   const isBuying = role === "buyer" || role === "kupujacy";
+  const isSalary = role === "salary" || role === "pensja" || role === "podwyzka";
+  const effWalkAway = walkAwayRaw > 0
+    ? (isBuying ? Math.max(target, walkAwayRaw) : Math.min(target, walkAwayRaw))
+    : isBuying
+      ? Math.round(target * 1.12)
+      : Math.round(target * 0.85);
   const anchor = isBuying ? Math.round(target * 0.85) : Math.round(target * 1.18);
-  const effWalkAway = walkAway > 0 ? walkAway : isBuying ? Math.round(target * 1.1) : Math.round(target * 0.85);
 
   let zopaNote = "";
   if (counterOffer > 0) {
@@ -950,6 +1180,28 @@ export function buildNegotiationPlaybook(rawInput: unknown): string {
       : `⚠ Oferta drugiej strony (${fmtPln(counterOffer)}) leży poza Twoim progiem (${fmtPln(effWalkAway)}) — nie ustępuj jednostronnie, zmień zakres lub użyj pytań kalibrowanych.`;
   }
 
+  const ladderLine = isBuying
+    ? `  Start (Kotwica): ${fmtPln(anchor)} → Krok 2: ${fmtPln(Math.round((anchor + target) / 2))} → Cel: ${fmtPln(target)} → Absolutny sufit (tylko za dodatkowy pakiet/gwarancję): nieokrągła kwota ${fmtPln(Math.max(target, effWalkAway - Math.max(1, Math.round(effWalkAway * 0.003))))}.`
+    : `  Start (Kotwica): ${fmtPln(anchor)} → Ustępstwo 1 (tylko w zamian za szybszą płatność/dłuższy kontrakt): ${fmtPln(Math.round((anchor + target) / 2))} → Cel: ${fmtPln(target)} (nigdy poniżej ${fmtPln(effWalkAway)} bez obcięcia zakresu!).`;
+
+  const scriptLines = isBuying
+    ? [
+        `1. Etykietowanie: „Wygląda na to, że włożyli Państwo dużo pracy w przygotowanie tej oferty i zależy Państwu na długofalowym partnerze.”`,
+        `2. Pytanie kalibrowane: „Jak możemy zmieścić ten zakres w naszym zatwierdzonym budżecie docelowym ${fmtPln(target)}, żebyśmy mogli podpisać zamówienie jeszcze w tym tygodniu?”`,
+        `3. Wymiana pozacenowa: „Jeśli płatność zrealizujemy w 3 dni, co mogą Państwo dołożyć w ramach wdrożenia lub wsparcia?”`,
+      ]
+    : isSalary
+      ? [
+          `1. Etykietowanie i dowody: „Zależy mi, żeby dalej brać odpowiedzialność za najtrudniejsze obszary zespołu — w ostatnich miesiącach dowieźliśmy konkretne wyniki.”`,
+          `2. Pytanie kalibrowane: „Jak możemy wspólnie ułożyć ścieżkę, aby moje wynagrodzenie odzwierciedlało ten poziom odpowiedzialności na poziomie ${fmtPln(target)}?”`,
+          `3. Domknięcie warunkowe: „Jeśli dziś możliwe jest ${fmtPln(effWalkAway)}, jakie 2 mierzalne cele wpiszemy na przegląd za 90 dni dla wejścia na pełne ${fmtPln(target)}?”`,
+        ]
+      : [
+          `1. Etykietowanie obawy: „Wygląda na to, że zależy Państwu na maksymalnej pewności zwrotu z tego budżetu i przewidywalnych kosztach.”`,
+          `2. Obrona wartości bez agresji: „Jak mam zrealizować pełen zakres jakościowy za tę stawkę, nie ścinając elementów, które decydują o Państwa wyniku?”`,
+          `3. Wymiana zamiast rabatu: „Jeśli dopasujemy budżet bliżej tej kwoty, które dwa elementy zakresu możemy odłożyć do etapu drugiego albo rozliczyć przy płatności z góry?”`,
+        ];
+
   return [
     `🤝 Playbook Negocjacyjny: ${topic}`,
     `• Twoja Kotwica otwarcia: **${fmtPln(anchor)}** | Cel docelowy: **${fmtPln(target)}** | Twardy próg Walk-Away: **${fmtPln(effWalkAway)}**`,
@@ -957,14 +1209,10 @@ export function buildNegotiationPlaybook(rawInput: unknown): string {
     ...(zopaNote ? [`• Diagnoza ZOPA: ${zopaNote}`] : []),
     ``,
     `🎯 Drabina ustępstw (nigdy nie dziel różnicy na pół przy pierwszym ruchu!):`,
-    isBuying
-      ? `  Ruch 1: ${fmtPln(Math.round(effWalkAway * 0.65))} → Ruch 2: ${fmtPln(Math.round(effWalkAway * 0.85))} → Ruch 3: ${fmtPln(Math.round(effWalkAway * 0.95))} → Koniec: nieokrągła kwota (np. ${fmtPln(effWalkAway - 30)}) + bonus pozacenowy.`
-      : `  Start: ${fmtPln(anchor)} → Ustępstwo 1 (tylko w zamian za szybszą płatność/dłuższy kontrakt): ${fmtPln(Math.round((anchor + target) / 2))} → Cel: ${fmtPln(target)} (nigdy poniżej ${fmtPln(effWalkAway)} bez obcięcia zakresu!).`,
+    ladderLine,
     ``,
     `🗣 Gotowy skrypt taktyczny (Empatia + Pytania Kalibrowane Chrisa Vossa):`,
-    `1. Etykietowanie obawy: „Wygląda na to, że zależy Państwu na maksymalnej pewności zwrotu z tego budżetu i przewidywalnych kosztach.”`,
-    `2. Obrona wartości bez agresji: „Jak mam zrealizować pełen zakres jakościowy za tę stawkę, nie ścinając elementów, które decydują o Państwa wyniku?”`,
-    `3. Wymiana zamiast rabatu: „Jeśli dopasujemy budżet bliżej tej kwoty, które dwa elementy zakresu możemy odłożyć do etapu drugiego albo rozliczyć przy płatności z góry?”`,
+    ...scriptLines,
   ].join("\n");
 }
 

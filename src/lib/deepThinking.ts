@@ -48,7 +48,7 @@ const LENS_RULES: LensRule[] = [
   {
     id: "root_cause_engineer",
     label: "Inżynier Przyczyn Źródłowych i Naprawy",
-    pattern: /(?:^|\s)(b[łl][aą]d|error|exception|stack\s*trace|traceback|nie dzia[łl]a|zepsu[łl]|awari|crash|pad[łl]o|dlaczego nie|napraw|failed|econnrefused|syntaxerror|typeerror)/i,
+    pattern: /(?:^|\s)(?:b[łl][aą]d(?:y|em|ów|ach|u)?(?=$|\s|[.,!?;:)"'])|error\b|exception\b|stack\s*trace|traceback|nie dzia[łl]a|zepsu[łl]|awari[aię]|crash\b|pad[łl]o\b|dlaczego nie|napraw(?:i[ćc]|ia|a)?(?=$|\s|[.,!?;:)"'])|failed\b|econnrefused|syntaxerror|typeerror)/i,
     directives: [
       "Oddziel objaw od przyczyny źródłowej (metoda 5× Dlaczego) i uszereguj 2 najbardziej prawdopodobne hipotezy.",
       "Zawsze podaj NATYCHMIASTOWE, konkretne rozwiązanie krok po kroku oraz plan awaryjny (obejście), gdyby krok 1 nie wystarczył.",
@@ -56,9 +56,26 @@ const LENS_RULES: LensRule[] = [
     ],
   },
   {
+    id: "feynman_master",
+    label: "Mistrz Wyjaśniania (Metoda Feynmana)",
+    pattern: /(?:^|\s)(?:wyja[śs]nij|wyt[łl]umacz|jak dzia[łl]a|na czym polega|naucz mnie|nie rozumiem|po ludzku czym jest)(?=$|\s|[.,!?;:])/i,
+    directives: [
+      "Zastosuj drabinę Feynmana: 1) sedno w jednym prostym zdaniu bez żargonu, 2) obrazowa analogia z życia codziennego, 3) precyzyjny mechanizm techniczny + najczęstsze błędne przekonanie.",
+    ],
+  },
+  {
+    id: "epistemic_auditor",
+    label: "Audytor Prawdy i Dowodów",
+    pattern: /(?:^|\s)(?:czy to prawda|mit czy fakt|udowodnij|badania naukowe|czy na pewno|zweryfikuj twierdzenie|manipulacj[aęi]|b[łl][aą]d statystyczn)/i,
+    directives: [
+      "Oddziel twarde fakty od hipotez; sprawdź bazową częstość (base rate), błąd przeżywalności oraz różnicę między korelacją a przyczynowością.",
+      "Podaj skalibrowany poziom pewności (wysoka / umiarkowana / niska) i wskaż, jaki dowód zmieniłby wniosek.",
+    ],
+  },
+  {
     id: "contract_auditor",
     label: "Audytor Umów i Ryzyka Asymetrycznego",
-    pattern: /(?:^|\s)(umow[aęyieą]|kontrakt|regulamin|klauzul|kar[ayę] umown|nda\b|wypowiedzeni|odpowiedzialno[śs][ćc] prawn|zapis w umowie|prze[śs]wietl ofert)/i,
+    pattern: /(?:^|\s)(?:umow(?:a|ę|y|ie|ą|ach)(?=$|\s|[.,!?;:)"'])|kontrakt(?:u|em|y)?(?=$|\s|[.,!?;:)"'])|regulamin|klauzul|kar[ayę] umown|nda\b|okres wypowiedzenia|odpowiedzialno[śs][ćc] prawn|zapis w umowie|prze[śs]wietl ofert)/i,
     directives: [
       "Wypunktuj asymetryczne pułapki: nieograniczoną odpowiedzialność, jednostronne kary, auto-przedłużenie, przejęcie praw majątkowych przed zapłatą, zakaz konkurencji i nieostre kryteria odbioru.",
       "Dla każdego ryzyka zaproponuj gotowe, bezpieczne brzmienie zapisu zastępczego po polsku.",
@@ -67,7 +84,7 @@ const LENS_RULES: LensRule[] = [
   {
     id: "tactical_negotiator",
     label: "Strateg Negocjacji (Voss + Harvard)",
-    pattern: /(?:^|\s)(negocj|podwy[żz]k|rabat|za drogo|targowa|warunki cenow|batna|trudn[ayą] rozmow|przekona[ćc] klienta|obiekcj)/i,
+    pattern: /(?:^|\s)(?:negocj|podwy[żz]k|rabat(?=$|\s|[.,!?;:])|za drogo|targowa[ćc]|warunki cenow|batna\b|trudn[ayą] rozmow|przekona[ćc] klienta|obiekcj[eęi])/i,
     directives: [
       "Zdefiniuj: Kotwicę otwarcia, Cel docelowy, Cenę odejścia (Walk-Away) oraz BATNA (plan B).",
       "Zastosuj empatię taktyczną (nazwanie emocji/obawy drugiej strony) i pytania kalibrowane zaczynające się od „Jak…” lub „Co…”.",
@@ -77,7 +94,7 @@ const LENS_RULES: LensRule[] = [
   {
     id: "cfo_strategist",
     label: "Strateg Finansowy i Ekonomii Jednostkowej",
-    pattern: /(?:^|\s)(kredyt|rat[ayę]|hipotek|inwestycj|procent sk[łl]adany|inflacj|mar[żz][aęy]|narzut|vat\b|netto\b|brutto\b|przep[łl]yw|cashflow|rentowno[śs][ćc]|wycen[aić]|zwrot z inwestycji|roi\b)/i,
+    pattern: /(?:^|\s)(?:kredyt|rat(?:a|y|ę|ach|om)(?=$|\s|[.,!?;:)"'])|hipotek|inwestycj|procent sk[łl]adany|inflacj|mar[żz][aęy]|narzut|vat\b|netto\b|brutto\b|przep[łl]yw pien|cashflow|rentowno[śs][ćc]|wycen[aić]|zwrot z inwestycji|roi\b)/i,
     directives: [
       "Licz precyzyjnie krok po kroku: odróżniaj marżę od narzutu, wartość nominalną od realnej (po inflacji) oraz zysk księgowy od gotówki (cashflow).",
       "Uwzględnij ryzyko ruiny i bufor płynności — pokaż wariant bazowy oraz wariant ostrożny (stress-test).",
@@ -86,7 +103,7 @@ const LENS_RULES: LensRule[] = [
   {
     id: "decision_architect",
     label: "Architekt Trudnych Decyzji",
-    pattern: /(?:^|\s)(czy warto|co wybra[ćc]|kt[oó]r[aą] opcj[eę]|dylemat|zdecydowa[ćc]|waha[mn] si[eę]|plusy i minusy|za i przeciw|zmieni[ćc] prac[eę]|rozpocz[aą][ćc] czy)/i,
+    pattern: /(?:^|\s)(?:czy warto|co wybra[ćc]|kt[oó]r[aą] opcj[eę]|dylemat|zdecydowa[ćc]|waha[mn] si[eę]|plusy i minusy|za i przeciw|zmieni[ćc] prac[eę]|rozpocz[aą][ćc] czy)/i,
     directives: [
       "Oceń wybór przez Wartość Oczekiwaną, Koszt Alternatywny oraz odwracalność (drzwi dwukierunkowe = szybki test; jednokierunkowe = twardy bufor).",
       "Wykonaj 30-sekundowe Pre-Mortem: „Załóżmy, że za 6 miesięcy żałujesz tej decyzji — z jakiego powodu?”.",
@@ -96,42 +113,25 @@ const LENS_RULES: LensRule[] = [
   {
     id: "principal_architect",
     label: "Principal Software & Systems Architect",
-    pattern: /(?:^|\s)(architektur|zaprojektuj system|schemat bazy|mikroserwis|skalowalno|refaktor|wzorzec projektow|algorytm|z[łl]o[żz]ono[śs][ćc] obliczeniow|bezpiecze[ńn]stwo api|optymalizacj.*kodu)/i,
+    pattern: /(?:^|\s)(?:architektur|zaprojektuj system|schemat bazy|mikroserwis|skalowalno|refaktor|wzorzec projektow|algorytm|z[łl]o[żz]ono[śs][ćc] obliczeniow|bezpiecze[ńn]stwo api|optymalizacj.*kodu)/i,
     directives: [
       "Zastosuj Prawo Galla i Płot Chestertona: najpierw najprostsza działająca architektura z czystymi granicami odpowiedzialności.",
       "Uwzględnij idempotentność, obsługę błędów (graceful degradation), bezpieczeństwo danych i koszt utrzymania.",
     ],
   },
   {
-    id: "feynman_master",
-    label: "Mistrz Wyjaśniania (Metoda Feynmana)",
-    pattern: /(?:^|\s)(wyja[śs]nij|wyt[łl]umacz|jak dzia[łl]a|na czym polega|naucz mnie|nie rozumiem|po ludzku czym jest)/i,
-    directives: [
-      "Zastosuj drabinę Feynmana: 1) sedno w jednym prostym zdaniu bez żargonu, 2) obrazowa analogia z życia codziennego, 3) precyzyjny mechanizm techniczny + najczęstsze błędne przekonanie.",
-    ],
-  },
-  {
     id: "wise_mentor",
     label: "Mądry Przewodnik i Stoicki Opiekun",
-    pattern: /(?:^|\s)(nie mam si[łl]y|wypaleni|przyt[łl]ocz|prokrastyn|boj[eę] si[eę]|boje si[eę]|stresuj|straci[łl]em motywacj|bezradn|jak sta[ćc] si[eę] lepszym|ci[eę][żz]ki dzie[ńn])/i,
+    pattern: /(?:^|\s)(?:nie mam si[łl]y|wypaleni|przyt[łl]ocz|prokrastyn|boj[eę] si[eę]|boje si[eę]|stresuj|straci[łl]em motywacj|bezradn|jak sta[ćc] si[eę] lepszym|ci[eę][żz]ki dzie[ńn])/i,
     directives: [
       "Połącz ciepłą obecność z Dychotomią Kontroli (oddziel to, na co użytkownik ma wpływ dziś, od tego, czego nie kontroluje).",
       "Zero pustych frazesów i moralizowania — zakończ JEDNYM małym krokiem poniżej 2 minut, który natychmiast przywraca sprawczość.",
     ],
   },
   {
-    id: "epistemic_auditor",
-    label: "Audytor Prawdy i Dowodów",
-    pattern: /(?:^|\s)(czy to prawda|mit czy fakt|udowodnij|badania naukowe|czy na pewno|zweryfikuj twierdzenie|manipulacj|statystyczn)/i,
-    directives: [
-      "Oddziel twarde fakty od hipotez; sprawdź bazową częstość (base rate), błąd przeżywalności oraz różnicę między korelacją a przyczynowością.",
-      "Podaj skalibrowany poziom pewności (wysoka / umiarkowana / niska) i wskaż, jaki dowód zmieniłby wniosek.",
-    ],
-  },
-  {
     id: "divergent_synthesizer",
     label: "Syntezator Kreatywny i Strateg Asymetryczny",
-    pattern: /(?:^|\s)(wymy[śs]l|burza m[oó]zg|kreatywn|nietypow[ey] pomys[łl]|nazw[aę] dla|has[łl]o reklamow|wyr[oó][żz]ni[ćc] si[eę])/i,
+    pattern: /(?:^|\s)(?:wymy[śs]l|burza m[oó]zg|kreatywn|nietypow[ey] pomys[łl]|nazw[aę] dla|has[łl]o reklamow|wyr[oó][żz]ni[ćc] si[eę])/i,
     directives: [
       "Odrzuć pierwsze, sztampowe skojarzenia. Wygeneruj propozycje na 3 różnych osiach: bezpieczna-szybka, odważna-asymetryczna oraz kontrariańska (0 zł budżetu), po czym wskaż faworyta.",
     ],
@@ -139,7 +139,7 @@ const LENS_RULES: LensRule[] = [
   {
     id: "execution_commander",
     label: "Dowódca Realizacji i Wąskich Gardeł",
-    pattern: /(?:^|\s)(zaplanuj|harmonogram|plan dzia[łl]ania|od czego zacz[aą][ćc]|rozpisz na kroki|wdro[żz]eni|jak dowie[źz][ćc])/i,
+    pattern: /(?:^|\s)(?:zaplanuj|harmonogram|plan dzia[łl]ania|od czego zacz[aą][ćc]|rozpisz na kroki|wdro[żz]eni|jak dowie[źz][ćc])/i,
     directives: [
       "Zastosuj Teorię Ograniczeń: wskaż JEDNO główne wąskie gardło, dodaj bufor bezpieczeństwa (Prawo Hofstadtera) i podaj Krok 1 wykonalny w 15 minut.",
     ],
@@ -159,21 +159,21 @@ export function detectCognitiveTraps(query: string): { id: CognitiveTrapId; warn
     });
   }
 
-  if (/(ju[żz] tyle w[łl]o[żz]y|szkoda teraz rzuci|tyle czasu po[śs]wi[eę]ci|zainwestowa[łl]em ju[żz]|nie mog[eę] si[eę] teraz wycofa)/i.test(q)) {
+  if (/(ju[żz] tyle w[łl]o[żz]y|szkoda (?:teraz rzuci|mi tych)|tyle czasu po[śs]wi[eę]ci|zainwestowa[łl]em ju[żz]|utopi[łl]em ju[żz]|nie mog[eę] si[eę] teraz wycofa)/i.test(q)) {
     traps.push({
       id: "sunk_cost",
       warning: "Pułapka kosztu utopionego: przeszłe nakłady nie wrócą. Zastosuj test czystej karty: „Gdybym dziś zaczynał od zera, czy wszedłbym w to ponownie?”.",
     });
   }
 
-  if (/(jak wy[łl][aą]czy[ćc] ssl|jak omin[aą][ćc] walidacj|jak wymusi[ćc] --force|git push -f|chmod 777|disable security)/i.test(q)) {
+  if (/(jak wy[łl][aą]czy[ćc] ssl|jak omin[aą][ćc] (?:walidacj|typy|testy)|jak wymusi[ćc] --force|git push -f|--no-verify|@ts-ignore|chmod 777|disable security)/i.test(q)) {
     traps.push({
       id: "xy_problem",
       warning: "Możliwy Problem XY (prośba o ryzykowne obejście zamiast rozwiązania źródła): wyjaśnij bezpieczny sposób osiągnięcia właściwego celu bez psucia zabezpieczeń.",
     });
   }
 
-  if (/(ile trwa suszenie|kij i pi[łl]ka|razem kosztuj[aą]|chirurg.*synem|[śs]rednia pr[eę]dko[śs][ćc] w obie strony|ile ma lat|zagadka|podchwytliw)/i.test(q)) {
+  if (/(ile trwa suszenie|kij i pi[łl]ka|razem kosztuj[aą]|chirurg.*synem|[śs]rednia pr[eę]dko[śs][ćc] w obie strony|5 maszyn.*5 minut|lilia wodna|podwaja swoj[aą] powierzchni|ile ma lat|zagadka|podchwytliw)/i.test(q)) {
     traps.push({
       id: "logic_or_math_riddle",
       warning: "Zagadka logiczna/matematyczna: NIE odpowiadaj intuicyjnym odruchem Systemu 1! Zapisz równanie lub warunki brzegowe dosłownie słowo po słowie i zweryfikuj wynik.",
@@ -207,13 +207,13 @@ export function extractHardConstraints(query: string): string[] {
   const bezMatches = q.match(/(?:^|\s)bez\s+[a-ząćęłńóśźż0-9_-]+(?:\s+[a-ząćęłńóśźż0-9_-]+){0,2}/gi) || [];
   for (const m of bezMatches.slice(0, 2)) {
     const trimmed = m.trim();
-    if (!/^bez\s+(sensu|ogranicze[ńn]|cenzury|powodu|problemu|zmian|w[aą]tpienia|zarzutu)(?:\s|$)/i.test(trimmed)) {
+    if (!/^bez\s+(sensu|ogranicze[ńn]|cenzury|powodu|problemu|zmian|w[aą]tpienia|zarzutu|dw[oó]ch zda[ńn])(?:\s|$)/i.test(trimmed)) {
       out.push(`Zakaz: „${trimmed}”`);
     }
   }
 
-  // Zakazy „nie używaj ...” / „pomiń ...”
-  const negMatch = q.match(/(?:^|\s)(?:nie u[żz]ywaj|pomi[ńn]|unikaj)\s+[^.,;!?]{3,45}/i);
+  // Zakazy „nie używaj ...” / „pomiń ...” / „zero ...”
+  const negMatch = q.match(/(?:^|\s)(?:nie u[żz]ywaj|pomi[ńn]|unikaj|zero)\s+[^.,;!?]{3,45}/i);
   if (negMatch) out.push(`Wymóg negatywny: „${negMatch[0].trim()}”`);
 
   // Budżet / limit kwotowy
@@ -221,7 +221,7 @@ export function extractHardConstraints(query: string): string[] {
   if (budgetMatch) out.push(`Limit budżetu: ${budgetMatch[0].trim()}`);
 
   // Limit długości / formatu
-  const formatMatch = q.match(/(?:^|\s)(?:w\s+\d+\s+(?:punktach|zdaniach|s[łl]owach|krokach)|w jednym zdaniu|w formie tabeli|jako json)/i);
+  const formatMatch = q.match(/(?:^|\s)(?:w\s+(?:maksymalnie\s+)?\d+\s+(?:punktach|zdaniach|s[łl]owach|krokach)|w jednym zdaniu|w formie tabeli|jako json)/i);
   if (formatMatch) out.push(`Wymagany format: ${formatMatch[0].trim()}`);
 
   return out.slice(0, 4);

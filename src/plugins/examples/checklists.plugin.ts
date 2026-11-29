@@ -104,7 +104,10 @@ const checklistsPlugin: JarvisPlugin = {
         },
         required: ["template"],
       },
-      ({ template, prefix }) => {
+      (rawInput) => {
+        const inp = (rawInput && typeof rawInput === "object" ? rawInput : {}) as Record<string, unknown>;
+        const template = inp.template;
+        const prefix = inp.prefix;
         const key = String(template || "")
           .toLowerCase()
           .normalize("NFD")
@@ -113,9 +116,9 @@ const checklistsPlugin: JarvisPlugin = {
           .trim();
         const tpl = TEMPLATES[key];
         if (!tpl) {
-          return `Nieznany szablon „${template}”. Dostępne: ${Object.keys(TEMPLATES).join(", ")}.`;
+          return `Nieznany szablon „${String(template ?? "")}”. Dostępne: ${Object.keys(TEMPLATES).join(", ")}.`;
         }
-        const tag = prefix ? `[${String(prefix).trim()}] ` : "";
+        const tag = prefix ? `[${String(prefix).trim().slice(0, 60)}] ` : "";
         const now = Date.now();
         const created = tpl.items.map((item, idx) => ({
           id: uid(),

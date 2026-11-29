@@ -274,9 +274,9 @@ export const MANUAL: ManualEntry[] = [
     keywords: "błąd error naprawa doktor błędów diagnoza 413 stack trace auto-naprawa rozwiązanie",
   },
   {
-    id: "polymath_arsenal", icon: "🧠", title: "Arsenał Polimatyczny i 65 Modeli Mentalnych", category: "Wiedza i decyzje",
+    id: "polymath_arsenal", icon: "🧠", title: "Arsenał Polimatyczny i 66 Modeli Mentalnych", category: "Wiedza i decyzje",
     how: "Wystarczy zapytać w czacie lub wybrać gotowy starter w Palecie ⌘K (Macierz Decyzji, Audyt Umowy, Negocjacje, Feynman, Biorytm).",
-    what: "100% lokalne narzędzia eksperckie: Macierz Decyzji + Wartość Oczekiwana (EV), 65 modeli mentalnych i detektor pułapek poznawczych, Kalkulator Finansowy (procent składany, kredyty z nadpłatą, VAT/marża/Break-Even), Skaner Pułapek w Umowach, Playbook Negocjacji Vossa, Walidator NIP/REGON/PESEL/IBAN, Inspektor JWT/SHA-256/Cron/Regex, Konwerter 45+ jednostek, Checklisty i Biorytm 90/20.",
+    what: "100% lokalne narzędzia eksperckie: Macierz Decyzji + Wartość Oczekiwana (EV), 66 modeli mentalnych i detektor pułapek poznawczych, Kalkulator Finansowy (procent składany, kredyty z nadpłatą, VAT/marża/Break-Even), Skaner Pułapek w Umowach, Playbook Negocjacji Vossa, Walidator NIP/REGON/PESEL/IBAN, Inspektor JWT/SHA-256/Cron/Regex, Konwerter 50+ jednostek, Checklisty i Biorytm 90/20.",
     keywords: "modele mentalne decyzja macierz umowa kontrakt negocjacje nip pesel iban jwt base64 sha256 jednostki kredyt vat feynman biorytm checklisty",
   },
 ];

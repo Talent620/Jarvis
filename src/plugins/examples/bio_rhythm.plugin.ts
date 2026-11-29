@@ -12,12 +12,15 @@ function fmtHm(totalMinutes: number): string {
   return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
 }
 
-function parseHm(strVal: string, fallbackMinutes: number): number {
-  const m = String(strVal || "").trim().match(/^(\d{1,2})(?::(\d{2}))?$/);
-  if (!m) return fallbackMinutes;
-  const hh = Math.min(23, Math.max(0, Number(m[1])));
-  const mm = Math.min(59, Math.max(0, Number(m[2] || 0)));
-  return hh * 60 + mm;
+function parseHm(strVal: string, fallbackMinutes: number): { ok: boolean; minutes: number } {
+  const trimmed = String(strVal || "").trim();
+  if (!trimmed) return { ok: true, minutes: fallbackMinutes };
+  const m = trimmed.match(/^(\d{1,2})(?::(\d{2}))?$/);
+  if (!m) return { ok: false, minutes: fallbackMinutes };
+  const hh = Number(m[1]);
+  const mm = Number(m[2] || 0);
+  if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return { ok: false, minutes: fallbackMinutes };
+  return { ok: true, minutes: hh * 60 + mm };
 }
 
 const bioRhythmPlugin: JarvisPlugin = {
@@ -38,10 +41,19 @@ const bioRhythmPlugin: JarvisPlugin = {
         },
         required: [],
       },
-      ({ wakeTime, sleepTime, weightKg }) => {
+      (rawInput) => {
+        const inp = (rawInput && typeof rawInput === "object" ? rawInput : {}) as Record<string, unknown>;
         const savedSleep = api.getMemory("sleep_time") || "23:00";
-        const wakeMin = parseHm(String(wakeTime || "07:00"), 7 * 60);
-        const sleepMin = parseHm(String(sleepTime || savedSleep), 23 * 60);
+        const wakeParsed = parseHm(String(inp.wakeTime ?? "07:00"), 7 * 60);
+        if (!wakeParsed.ok) {
+          return `❌ Nieprawidłowa godzina pobudki „${String(inp.wakeTime)}” — podaj format HH:MM (00:00–23:59).`;
+        }
+        const sleepParsed = parseHm(String(inp.sleepTime ?? savedSleep), 23 * 60);
+        if (!sleepParsed.ok) {
+          return `❌ Nieprawidłowa godzina snu „${String(inp.sleepTime)}” — podaj format HH:MM (00:00–23:59).`;
+        }
+        const wakeMin = wakeParsed.minutes;
+        const sleepMin = sleepParsed.minutes;
 
         const firstCaffeine = wakeMin + 90; // 90 min po przebudzeniu (ochrona przed zjazdem adenozynowym)
         const caffeineCutoff = sleepMin - 9 * 60; // 9 h przed snem (okres półtrwania kofeiny ~5-6 h)
@@ -51,8 +63,8 @@ const bioRhythmPlugin: JarvisPlugin = {
         const peak2End = peak2Start + 90;
         const windDown = sleepMin - 60;
 
-        const wKg = Number(weightKg);
-        const waterLiters = Number.isFinite(wKg) && wKg > 25 ? ((wKg * 35) / 1000).toFixed(2) : "2.20–2.80";
+        const wKg = inp.weightKg !== undefined && inp.weightKg !== null && inp.weightKg !== "" ? Number(inp.weightKg) : NaN;
+        const waterLiters = Number.isFinite(wKg) && wKg >= 25 && wKg <= 300 ? ((wKg * 35) / 1000).toFixed(2) : "2.20–2.80";
 
         return [
           `🧬 Plan Biorytmu i Energii (pobudka ${fmtHm(wakeMin)} → sen ${fmtHm(sleepMin)}):`,

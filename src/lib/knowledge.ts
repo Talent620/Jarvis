@@ -77,32 +77,53 @@ export const KNOWLEDGE: Insight[] = [
   { title: "Rozdzielenie eksploracji od eksploatacji", tags: "strategia innowacja czas decyzja wybór optymalizacja", body: "Na początku (gdy mało wiesz) eksploruj szeroko i tanio wiele opcji. Gdy znajdziesz wyraźnego zwycięzcę — przełącz się w tryb głębokiej eksploatacji i skalowania." },
 ];
 
-// Lokalna normalizacja (małe litery, bez polskich znaków) do dopasowania.
+// Lokalna normalizacja (małe litery, bez polskich znaków — w tym ręczna podmiana „ł→l”, której NFD nie rozkłada).
 function norm(s: string): string {
-  return s
+  return (s || "")
     .toLowerCase()
     .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/ł/g, "l")
     .replace(/[^a-z0-9 ]/g, " ");
 }
 
-// Zbiór 4-znakowych rdzeni słów (radzi sobie z polską odmianą: pensja≈pensji).
-function stems(text: string): Set<string> {
+const SHORT_STOPWORDS = new Set([
+  "ok", "czy", "jak", "nie", "tak", "ale", "dla", "nad", "pod", "bez", "lub", "ani",
+  "juz", "tam", "ten", "tej", "tym", "sie", "co", "to", "na", "po", "do", "od", "za",
+  "we", "ze", "bo", "ich", "jej", "nim", "niz", "mam", "masz", "byc", "jest",
+]);
+
+// Tokeny dopasowania: dla słów >= 4 znaki bierzemy 4-znakowy rdzeń (radzi sobie z polską odmianą:
+// pensja≈pensji, płot≈płotu), a dla krótkich terminów dziedzinowych 2–3 znaki (ux, api, mvp, kpi,
+// kod, cel, sen, vat, roi, wip, xy) dokładny token `=słowo`.
+function tokens(text: string): Set<string> {
   const out = new Set<string>();
-  for (const w of norm(text).split(/\s+/)) if (w.length >= 4) out.add(w.slice(0, 4));
+  for (const w of norm(text).split(/\s+/)) {
+    if (w.length >= 4) out.add(w.slice(0, 4));
+    else if (w.length >= 2 && !SHORT_STOPWORDS.has(w)) out.add(`=${w}`);
+  }
   return out;
 }
 
-// Wstępnie zindeksowane rdzenie dla każdej wkładki (tagi liczą się podwójnie).
-const INDEX = KNOWLEDGE.map((k) => ({ k, stems: stems(`${k.title} ${k.tags} ${k.tags} ${k.body}`) }));
+// Wstępnie zindeksowane tokeny z realnym ważeniem: tytuł (+3) > tagi (+2) > treść (+1).
+const INDEX = KNOWLEDGE.map((k) => ({
+  k,
+  title: tokens(k.title),
+  tags: tokens(k.tags),
+  body: tokens(k.body),
+}));
 
 /** Zwraca dopasowane obiekty modeli mentalnych (do narzędzi doradczych i UI). */
 export function retrieveKnowledgeItems(query: string, max = 3): Insight[] {
-  const q = [...stems(query)];
+  const q = [...tokens(query)];
   if (!q.length) return [];
-  return INDEX.map(({ k, stems: st }) => {
+  return INDEX.map(({ k, title, tags, body }) => {
     let score = 0;
-    for (const s of q) if (st.has(s)) score += 1;
+    for (const tok of q) {
+      if (title.has(tok)) score += 3;
+      else if (tags.has(tok)) score += 2;
+      else if (body.has(tok)) score += 1;
+    }
     return { k, score };
   })
     .filter((x) => x.score >= 2)

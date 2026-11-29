@@ -2285,7 +2285,7 @@ const tools: Tool[] = [
   {
     def: {
       name: "update_jarvis_settings",
-      description: "Autonomiczna zmiana ustawień własnych JARVIS-a z walidacją schematu i zapisem stanu do cofnięcia (undo). Obsługuje: provider, model, voiceMode (system/gemini/eleven/openai/modal/fish/local), voiceRate (0.5-2.0), voicePitch (0.5-2.0), speak, elevenLabsModel, openaiTtsModel, openaiTtsVoice, geminiVoice, personalityMode (AUTO/BOJOWY/KUMPEL/ADWOKAT_DIABLA), voiceModeProtocol, autonomyProfile (STANDARD/OPERATOR), modalUrl, modalVoiceUrl, proxyUrl, proactiveDailyLimit (0-20), quietStartHour (0-23), quietEndHour (0-23).",
+      description: "Autonomiczna zmiana ustawień własnych JARVIS-a z walidacją schematu i zapisem stanu do cofnięcia (undo). Obsługuje: provider, model, voiceMode (system/gemini/eleven/openai/modal/fish/local), voiceRate (0.5-2.0), voicePitch (0.5-2.0), speak, elevenLabsModel, openaiTtsModel, openaiTtsVoice, geminiVoice, personalityMode (AUTO/BOJOWY/KUMPEL/ANIOL_STROZ/ADWOKAT_DIABLA), voiceModeProtocol, autonomyProfile (STANDARD/OPERATOR), modalUrl, modalVoiceUrl, proxyUrl, proactiveDailyLimit (0-20), quietStartHour (0-23), quietEndHour (0-23).",
       input_schema: obj(
         {
           provider: str("Dostawca AI: auto, modal, gemini, anthropic, groq, openrouter, ollama itp."),
@@ -2298,7 +2298,7 @@ const tools: Tool[] = [
           openaiTtsModel: str("gpt-4o-mini-tts, tts-1 lub tts-1-hd"),
           openaiTtsVoice: str("Głos OpenAI TTS np. onyx, ash, coral, alloy"),
           geminiVoice: str("Głos Gemini np. Charon, Orus, Puck, Aoede"),
-          personalityMode: str("AUTO, BOJOWY, KUMPEL lub ADWOKAT_DIABLA"),
+          personalityMode: str("AUTO, BOJOWY, KUMPEL, ANIOL_STROZ lub ADWOKAT_DIABLA"),
           voiceModeProtocol: { type: "boolean", description: "Protokół Mówionej Polszczyzny (krótkie 2-3 zdania pod TTS)" },
           autonomyProfile: str("STANDARD lub OPERATOR"),
           modalUrl: str("Pełny adres http(s):// endpointu Modal Brain"),
@@ -2540,7 +2540,7 @@ const tools: Tool[] = [
   {
     def: {
       name: "mental_model_advisor",
-      description: "Dobierz najtrafniejsze modele mentalne (z bazy 65 modeli: Płot Chestertona, Prawo Goodharta, Strategia Sztangi, ZOPA, Ergodyczność itd.) i wykryj pułapki poznawcze w opisanym dylemacie.",
+      description: "Dobierz najtrafniejsze modele mentalne (z bazy 66 modeli: Płot Chestertona, Prawo Goodharta, Strategia Sztangi, ZOPA, Ergodyczność itd.) i wykryj pułapki poznawcze w opisanym dylemacie.",
       input_schema: obj(
         {
           problem: str("Opis problemu, decyzji lub sytuacji do przeanalizowania"),

@@ -28,5 +28,5 @@ export const PRESETS: Preset[] = [
   { id: "p_feynman", title: "Wyjaśnij po mistrzowsku metodą Feynmana", icon: "🎓", kw: "feynman wyjasnij wytlumacz zrozumienie nauka analogia",
     text: "Wyjaśnij mi wybrany temat metodą Feynmana (feynman_tutor): w 1 prostym zdaniu, przez życiową analogię i głęboki mechanizm bez żargonu. Najpierw zapytaj, jaki temat bierzemy na warsztat." },
   { id: "p_bio", title: "Ułóż plan szczytowej energii na dziś (Biorytm 90/20)", icon: "🧬", kw: "energia biorytm kawa sen skupienie woda produktywnosc",
-    text: "Wylicz mój plan energii na dziś narzędziem biorhythm_pulse (okna głębokiej pracy 90/20, limit ostatniej kawy, nawodnienie i szybki reset napięcia)." },
+    text: "Wylicz mój plan energii na dziś narzędziem biorhythm_pulse (fale głębokiej pracy 90/20, limit ostatniej kawy, nawodnienie i szybki reset napięcia)." },
 ];

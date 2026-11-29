@@ -20,9 +20,12 @@ const pomodoroPlugin: JarvisPlugin = {
       "start",
       "Włącz timer Pomodoro (sesja skupienia). Domyślnie 25 minut; użytkownik może podać inną długość.",
       { type: "object", properties: { minutes: { type: "number", description: "Długość sesji w minutach (1–120)" } }, required: [] },
-      ({ minutes }) => {
-        const def = Number(api.getMemory("default_minutes")) || 25;
-        const mins = Math.min(120, Math.max(1, Number(minutes) || def));
+      (rawInput) => {
+        const inp = (rawInput && typeof rawInput === "object" ? rawInput : {}) as Record<string, unknown>;
+        const defRaw = Number(api.getMemory("default_minutes"));
+        const def = Number.isFinite(defRaw) && defRaw >= 1 ? Math.min(120, defRaw) : 25;
+        const parsed = inp.minutes !== undefined && inp.minutes !== null && inp.minutes !== "" ? Number(inp.minutes) : NaN;
+        const mins = Number.isFinite(parsed) && parsed > 0 ? Math.min(120, Math.max(1, Math.round(parsed))) : def;
         if (timer) clearTimeout(timer);
         endsAt = Date.now() + mins * 60_000;
         timer = setTimeout(() => {
