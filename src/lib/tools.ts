@@ -2461,6 +2461,234 @@ const tools: Tool[] = [
       return `↩ Rollback misji ${String(a.runId || "")}: przywrócono ${res.rollback.restoredCount} plik(ów).`;
     },
   },
+  // --- Polimatyczny Arsenał Umiejętności i Uniwersalny Doktor Błędów (lazy-loaded z polymathSkills.ts) ---
+  {
+    def: {
+      name: "diagnose_and_fix_error",
+      description: "Uniwersalny Doktor Błędów: zdiagnozuj dowolny komunikat błędu, stack trace (JS/TS/Python/Git/HTTP/Ollama/Forge/CORS) lub problem działania JARVIS-a i zwróć natychmiastową przyczynę, kroki naprawy oraz opcjonalnie uruchom Auto-Naprawę (`autoFix: true`).",
+      input_schema: obj(
+        {
+          error: str("Pełna treść błędu, logu lub stack trace"),
+          context: str("Opcjonalny kontekst (moduł, plik, narzędzie)"),
+          autoFix: { type: "boolean", description: "Czy od razu uruchomić Auto-Naprawę ustawień JARVIS-a" },
+        },
+        ["error"],
+      ),
+    },
+    run: async (args) => {
+      const { diagnoseAndFixErrorTool } = await import("./polymathSkills");
+      return diagnoseAndFixErrorTool(args);
+    },
+  },
+  {
+    def: {
+      name: "system_health_repair",
+      description: "Przeskanuj dziennik niezawodności i ostatnich błędów sesji JARVIS-a, podaj gotowe rozwiązania dla każdego błędu i wykonaj bezpieczną Auto-Naprawę (`autoFix`).",
+      input_schema: obj(
+        {
+          autoFix: { type: "boolean", description: "Domyślnie true — uruchom automatyczną naprawę połączeń i wyboru mózgu" },
+        },
+      ),
+    },
+    run: async (args) => {
+      const { runSystemHealthRepair } = await import("./polymathSkills");
+      return runSystemHealthRepair(args);
+    },
+  },
+  {
+    def: {
+      name: "decision_matrix",
+      description: "Wielokryterialna Macierz Decyzji + Wartość Oczekiwana (EV) + Pre-Mortem: porównaj 2 lub więcej opcji życiowych/biznesowych/technicznych według kryteriów z wagami oraz prawdopodobieństwa sukcesu i zysku/straty.",
+      input_schema: obj(
+        {
+          goal: str("Cel podejmowanej decyzji"),
+          options: {
+            type: "array",
+            description: "Lista opcji do porównania (min. 2)",
+            items: {
+              type: "object",
+              properties: {
+                name: str("Nazwa opcji"),
+                scores: { type: "object", description: "Oceny 0-10 dla kryteriów, np. { zysk: 8, szybkosc: 7 }" },
+                probability: num("Szacowane prawdopodobieństwo sukcesu (0-1 lub 0-100%)"),
+                upside: num("Potencjalna korzyść kwotowa przy sukcesie"),
+                downside: num("Potencjalna strata przy niepowodzeniu"),
+                notes: str("Dodatkowa uwaga"),
+              },
+              required: ["name"],
+            },
+          },
+          criteria: {
+            type: "array",
+            description: "Kryteria i ich wagi (np. [{ name: 'zysk', weight: 3 }])",
+            items: {
+              type: "object",
+              properties: { name: str("Nazwa kryterium"), weight: num("Waga kryterium (np. 1-5)") },
+              required: ["name"],
+            },
+          },
+          reversible: { type: "boolean", description: "Czy decyzja jest łatwo odwracalna (drzwi dwukierunkowe)" },
+        },
+        ["goal", "options"],
+      ),
+    },
+    run: async (args) => {
+      const { evaluateDecisionMatrix } = await import("./polymathSkills");
+      return evaluateDecisionMatrix(args);
+    },
+  },
+  {
+    def: {
+      name: "mental_model_advisor",
+      description: "Dobierz najtrafniejsze modele mentalne (z bazy 65 modeli: Płot Chestertona, Prawo Goodharta, Strategia Sztangi, ZOPA, Ergodyczność itd.) i wykryj pułapki poznawcze w opisanym dylemacie.",
+      input_schema: obj(
+        {
+          problem: str("Opis problemu, decyzji lub sytuacji do przeanalizowania"),
+          maxModels: num("Liczba modeli mentalnych (2–6, domyślnie 4)"),
+        },
+        ["problem"],
+      ),
+    },
+    run: async (args) => {
+      const { adviseMentalModels } = await import("./polymathSkills");
+      return adviseMentalModels(args);
+    },
+  },
+  {
+    def: {
+      name: "financial_calculator",
+      description: "Precyzyjny kalkulator finansowy: 1) `compound` (procent składany + podatek Belki + realna siła nabywcza po inflacji), 2) `loan` (rata równa kredytu, suma odsetek i oszczędność z nadpłat), 3) `vat_b2b` (Netto↔Brutto VAT, marża vs narzut, próg rentowności Break-Even).",
+      input_schema: obj({
+        mode: str("Tryb obliczeń: compound | loan | vat_b2b"),
+        initial: num("Kapitał początkowy PLN (dla compound)"),
+        monthly: num("Miesięczna dopłata PLN (dla compound)"),
+        principal: num("Kwota kredytu PLN (dla loan)"),
+        extraMonthlyPayment: num("Miesięczna nadpłata kredytu PLN (dla loan)"),
+        annualRatePct: num("Oprocentowanie roczne w % (np. 7.5)"),
+        years: num("Okres w latach"),
+        months: num("Okres w miesiącach (opcjonalnie zamiast lat)"),
+        inflationPct: num("Średnia roczna inflacja w % (dla compound)"),
+        amount: num("Kwota faktury/ceny PLN (dla vat_b2b)"),
+        amountType: str("netto lub brutto (dla vat_b2b)"),
+        vatRatePct: num("Stawka VAT w % — np. 23, 8, 5, 0"),
+        unitCost: num("Koszt jednostkowy netto PLN (do marży i narzutu)"),
+        fixedCosts: num("Miesięczne koszty stałe PLN (do progu Break-Even)"),
+      }),
+    },
+    run: async (args) => {
+      const { runFinancialCalculator } = await import("./polymathSkills");
+      return runFinancialCalculator(args);
+    },
+  },
+  {
+    def: {
+      name: "unit_and_time_converter",
+      description: "Konwerter 45+ jednostek fizycznych i cyfrowych (długość, masa, temperatura °C/°F/K, prędkość, powierzchnia, objętość, energia kWh/kcal, moc kW/KM, ciśnienie bar/PSI, dane MB/GB/TB + czas transferu Mb/s) oraz kalkulator dni kalendarzowych/roboczych i stref czasowych świata.",
+      input_schema: obj({
+        value: num("Wartość liczbowa do przeliczenia"),
+        from: str("Jednostka źródłowa (np. kmh, c, kwh, gb, lb, mi, ha, bar)"),
+        to: str("Jednostka docelowa (np. ms, f, kcal, mb, kg, km, m2, psi)"),
+        speedMbps: num("Opcjonalna prędkość łącza Mb/s dla czasu pobrania pliku"),
+        dateA: str("Data początkowa RRRR-MM-DD (dla obliczeń na datach)"),
+        dateB: str("Data końcowa RRRR-MM-DD (różnica dni i dni roboczych)"),
+        addDays: num("Dodaj/odejmij liczbę dni od dateA"),
+        toTz: str("Docelowa strefa czasowa IANA, np. America/New_York, Asia/Tokyo, UTC"),
+        isoTime: str("Opcjonalny czas ISO do konwersji strefy"),
+      }),
+    },
+    run: async (args) => {
+      const { convertUnitsAndTime } = await import("./polymathSkills");
+      return convertUnitsAndTime(args);
+    },
+  },
+  {
+    def: {
+      name: "data_swiss_knife",
+      description: "Szwajcarski Scyzoryk Danych: 1) `stats` (suma, średnia, mediana, P95, odchylenie standardowe z liczb), 2) `validate_pl` (walidacja sum kontrolnych NIP, REGON, PESEL i rachunku IBAN/NRB), 3) `json_repair` (naprawa i formatowanie JSON), 4) `csv_to_md` / `json_to_csv`.",
+      input_schema: obj({
+        operation: str("Operacja: stats | validate_pl | nip | regon | pesel | iban | json_repair | csv_to_md | json_to_csv"),
+        data: str("Dane tekstowe, numer NIP/PESEL/IBAN, JSON lub CSV"),
+        numbers: { type: "array", items: { type: "number" }, description: "Opcjonalna tablica liczb do statystyki" },
+      }),
+    },
+    run: async (args) => {
+      const { runDataSwissKnife } = await import("./polymathSkills");
+      return runDataSwissKnife(args);
+    },
+  },
+  {
+    def: {
+      name: "dev_codec_inspector",
+      description: "Inspektor Deweloperski (100% offline): dekodowanie i sprawdzanie wygasania tokenów JWT (`jwt_decode`), Base64 UTF-8 (`base64_encode`/`base64_decode`), URL codec, skrót kryptograficzny `sha256`, generator `uuid`, wyjaśnianie wyrażeń `cron_explain` oraz tester `regex_test`.",
+      input_schema: obj({
+        operation: str("Operacja: jwt_decode | base64_encode | base64_decode | url_encode | url_decode | sha256 | uuid | cron_explain | regex_test"),
+        text: str("Tekst wejściowy, token JWT lub wyrażenie Cron"),
+        pattern: str("Wzorzec wyrażenia regularnego (dla regex_test)"),
+        flags: str("Flagi regex (np. gi)"),
+        sample: str("Tekst próbki do przetestowania regexem"),
+        count: num("Liczba UUID do wygenerowania (1–10)"),
+      }),
+    },
+    run: async (args) => {
+      const { runDevCodecInspector } = await import("./polymathSkills");
+      return runDevCodecInspector(args);
+    },
+  },
+  {
+    def: {
+      name: "text_intelligence",
+      description: "Inteligencja Tekstu i Audytor Umów: statystyki czytania/mowy, wyłuskiwanie kwot/terminów/zobowiązań oraz skaner czerwonych flag w umowach i ofertach (kary umowne, brak limitu odpowiedzialności, auto-przedłużenie, zakaz konkurencji, prawa autorskie) z gotowymi bezpiecznymi poprawkami.",
+      input_schema: obj(
+        {
+          text: str("Treść umowy, oferty, pisma lub artykułu"),
+          mode: str("Tryb: auto | contract_audit | extract_actions | summary_stats"),
+        },
+        ["text"],
+      ),
+    },
+    run: async (args) => {
+      const { analyzeTextIntelligence } = await import("./polymathSkills");
+      return analyzeTextIntelligence(args);
+    },
+  },
+  {
+    def: {
+      name: "negotiation_playbook",
+      description: "Strateg Negocjacji (Chris Voss + Harvard): wylicza Kotwicę otwarcia, próg Walk-Away, strefę ZOPA, drabinę ustępstw oraz gotowy skrypt rozmowy z empatią taktyczną i pytaniami kalibrowanymi.",
+      input_schema: obj(
+        {
+          role: str("Twoja rola: seller (sprzedający/zleceniobiorca/podwyżka) lub buyer (kupujący)"),
+          targetPrice: num("Twój docelowy wynik finansowy"),
+          walkAwayPrice: num("Twój nieprzekraczalny próg odejścia od stołu"),
+          counterpartyOffer: num("Opcjonalna kwota zaproponowana przez drugą stronę"),
+          batna: str("Twoja najlepsza alternatywa (plan B), jeśli nie dojdzie do umowy"),
+          context: str("Krótki opis przedmiotu negocjacji"),
+        },
+        ["targetPrice"],
+      ),
+    },
+    run: async (args) => {
+      const { buildNegotiationPlaybook } = await import("./polymathSkills");
+      return buildNegotiationPlaybook(args);
+    },
+  },
+  {
+    def: {
+      name: "feynman_tutor",
+      description: "Mistrzowski Tutor Feynmana: rozkłada trudne pojęcie na prostą intuicję, analogię fizyczną, pytania obnażające luki w rozumieniu i plan powtórek (opcjonalnie zapisuje fiszki SM-2 przy `saveFlashcards: true`).",
+      input_schema: obj(
+        {
+          topic: str("Pojęcie lub temat do głębokiego zrozumienia"),
+          saveFlashcards: { type: "boolean", description: "Czy zapisać od razu 2 fiszki kontrolne SM-2" },
+        },
+        ["topic"],
+      ),
+    },
+    run: async (args) => {
+      const { buildFeynmanLesson } = await import("./polymathSkills");
+      return buildFeynmanLesson(args);
+    },
+  },
 ];
 
 export const toolDefs: ToolDef[] = tools.map((t) => t.def);

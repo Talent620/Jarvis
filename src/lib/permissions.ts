@@ -165,6 +165,21 @@ const RISK: Record<string, Risk> = {
   autopilot_run: "write",
   autopilot_decide: "outbound",
   autopilot_rollback: "outbound",
+  // Polimatyczny Arsenał Umiejętności + Uniwersalny Doktor Błędów + Wbudowane Wtyczki Produktywności
+  diagnose_and_fix_error: "read",
+  decision_matrix: "read",
+  mental_model_advisor: "read",
+  financial_calculator: "read",
+  unit_and_time_converter: "read",
+  data_swiss_knife: "read",
+  dev_codec_inspector: "read",
+  text_intelligence: "read",
+  negotiation_playbook: "read",
+  feynman_tutor: "read",
+  system_health_repair: "write",
+  checklists_list: "read",
+  checklists_apply: "write",
+  biorhythm_pulse: "read",
 };
 
 /** Czy narzędzie ma JAWNĄ klasyfikację ryzyka (a nie tylko fail-safe outbound)? */

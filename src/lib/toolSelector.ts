@@ -6,10 +6,10 @@
 
 import type { ToolDef } from "./tools";
 
-// Narzędzia ZAWSZE dostępne (nawigacja + uniwersalne) — niezależnie od intencji.
+// Narzędzia ZAWSZE dostępne (nawigacja + uniwersalne + Doktor Błędów) — niezależnie od intencji.
 const CORE_TOOLS = new Set<string>([
   "open_screen", "project_knowledge", "calculate", "daily_briefing", "chief_of_staff", "web_research",
-  "get_jarvis_status", "update_jarvis_settings", "rollback_jarvis_settings",
+  "get_jarvis_status", "update_jarvis_settings", "rollback_jarvis_settings", "diagnose_and_fix_error",
 ]);
 
 // Grupy domenowe: nazwy narzędzi (pełna klasyfikacja wszystkich wbudowanych narzędzi statycznych).
@@ -19,19 +19,20 @@ const GROUP_TOOLS: Record<string, string[]> = {
     "preview_lead_candidates", "import_lead_candidates", "prepare_lead_demo", "client_next_action",
     "create_content_draft", "create_campaign_draft", "simulate_send_offers", "rank_clients_by_efficiency",
     "salesos_open", "salesos_push", "salesos_email", "salesos_flush_emails", "salesos_set_status", "salesos_stats", "salesos_sync",
-    "business_status", "business_next_step",
+    "business_status", "business_next_step", "negotiation_playbook", "text_intelligence",
   ],
   finance: [
     "finance_add_project", "finance_set_status", "finance_summary",
     "simulate_price_change", "rank_clients_by_efficiency", "prediction_ledger_status",
+    "financial_calculator", "data_swiss_knife",
   ],
   mail: ["gmail_search", "gmail_read", "gmail_reply", "gmail_send", "send_offers_all", "send_test_email"],
-  calendar: ["gcal_list", "gcal_day", "gcal_add", "add_calendar_event", "list_calendar"],
+  calendar: ["gcal_list", "gcal_day", "gcal_add", "add_calendar_event", "list_calendar", "unit_and_time_converter"],
   memory: ["remember_fact", "forget_fact", "world_recall", "reflect"],
   productivity: [
     "add_task", "complete_task", "list_tasks", "add_note", "list_notes", "add_reminder",
     "add_shopping_item", "list_shopping", "add_journal_entry", "add_tally_item", "tally_report", "clear_tally",
-    "create_flashcards", "set_timer",
+    "create_flashcards", "set_timer", "feynman_tutor",
   ],
   device: [
     "make_call", "send_sms", "call_contact", "text_contact", "smart_home", "run_scene", "create_scene",
@@ -56,22 +57,28 @@ const GROUP_TOOLS: Record<string, string[]> = {
     "system_workspace_status", "system_files_list", "system_files_read", "system_database_read",
     "system_files_write", "system_git", "system_terminal", "system_docker",
     "system_http_request", "system_browser_open", "system_browser_read_public", "system_generate_tool",
+    "dev_codec_inspector", "data_swiss_knife", "diagnose_and_fix_error",
   ],
-  life: ["save_life_victory", "save_life_promise", "life_compass_checkin"],
+  life: ["save_life_victory", "save_life_promise", "life_compass_checkin", "mental_model_advisor", "decision_matrix"],
+  polymath: [
+    "decision_matrix", "mental_model_advisor", "financial_calculator", "unit_and_time_converter",
+    "data_swiss_knife", "dev_codec_inspector", "text_intelligence", "negotiation_playbook",
+    "feynman_tutor", "diagnose_and_fix_error", "system_health_repair",
+  ],
   system: [
     "set_mode", "set_preference", "set_theme", "set_voice", "switch_ai", "lock_assistant", "suggest_ai", "system_health", "self_check",
-    "backup_data", "predictions", "prediction_ledger_status", "deep_solve", "expert_council",
+    "backup_data", "predictions", "prediction_ledger_status", "deep_solve", "expert_council", "system_health_repair",
   ],
 };
 
 // Słowa-wyzwalacze (PL) → grupa. Dopasowanie po początku słowa (S9/ES2019-safe — bez lookbehind i \p{L}).
 const GROUP_KEYWORDS: Record<string, string[]> = {
   sales: ["lead", "leady", "klient", "klienci", "sprzedaż", "sprzedaz", "crm", "oferta", "oferty", "pulpit", "follow", "teczk", "sales os", "salesos", "kampani", "reklam"],
-  finance: ["finans", "przychód", "przychod", "zysk", "marż", "marz", "faktur", "projekt finans", "zarobi", "kasa", "wpłat", "wplat", "opłac", "oplac", "pieniądz", "pieniadz", "kpi", "lejek", "płatnoś", "platnos"],
+  finance: ["finans", "przychód", "przychod", "zysk", "marż", "marz", "faktur", "projekt finans", "zarobi", "kasa", "wpłat", "wplat", "opłac", "oplac", "pieniądz", "pieniadz", "kpi", "lejek", "płatnoś", "platnos", "kredyt", "raty", "rata", "vat", "netto", "brutto", "inflacj", "procent składany", "procent skladany"],
   mail: ["mail", "e-mail", "email", "poczt", "wyślij maila", "wyslij maila", "gmail", "wiadomość mailo", "wiadomosc mailo"],
   calendar: ["kalendarz", "spotkani", "termin", "wydarzeni", "umów", "umow", "rezerwacj"],
   memory: ["zapamiętaj", "zapamietaj", "pamięć", "pamiec", "zapomnij", "wiem o", "co wiesz", "fakt o"],
-  productivity: ["zadani", "todo", "notat", "przypomnij", "przypomnien", "lista zakup", "zakup", "dziennik", "fiszk", "minutnik", "stoper", "timer", "licznik"],
+  productivity: ["zadani", "todo", "notat", "przypomnij", "przypomnien", "lista zakup", "zakup", "dziennik", "fiszk", "minutnik", "stoper", "timer", "licznik", "checklist"],
   device: ["zadzwoń", "zadzwon", "dzwoń", "dzwon", "sms", "nawiguj", "trasa", "dojazd", "scen", "dom", "światł", "swiatl", "automatyzacj", "otwórz aplikacj", "otworz aplikacj", "sztafet", "misj", "pokaż jarvisowi", "popatrz na"],
   desktop: [
     "komputer", "pulpit", "pulpic", "linux", "desktop", "głośność", "glosnosc", "uruchom", "otwórz aplikacj", "otworz aplikacj",
@@ -91,6 +98,13 @@ const GROUP_KEYWORDS: Record<string, string[]> = {
     "anioł", "aniol", "stróż", "stroz", "kompas", "wartości", "wartosci", "obiecuj", "obietnic",
     "przymierz", "zwycięstw", "zwyciestw", "dumn", "wdzięczn", "wdzieczn", "intencj", "wieczorn",
     "porann", "sens", "motyw", "lepszym", "charakter", "oddech", "ciężki", "ciezki", "kapsuł", "kapsul",
+  ],
+  polymath: [
+    "przelicz", "konwert", "jednostk", "strefa czasow", "dni robocz", "macierz decyzji", "dylemat",
+    "model mentaln", "modele mentaln", "negocj", "batna", "podwyżk", "podwyzk", "kontrakt", "klauzul",
+    "kara umown", "nip", "regon", "pesel", "iban", "json", "csv", "statystyk", "median", "odchyleni",
+    "jwt", "base64", "sha256", "uuid", "regex", "cron", "feynman", "wytłumacz", "wytlumacz",
+    "błąd", "blad", "stack trace", "exception", "nie działa", "nie dziala", "napraw",
   ],
   system: ["motyw", "ustaw tryb", "przełącz ai", "przelacz ai", "głos jarvisa", "glos jarvisa", "kopia", "backup", "diagnoz", "stan systemu", "preferencj", "stały umysł", "staly umysl", "stały głos", "staly glos", "nie zmieniaj głosu", "nie zmieniaj glosu", "stały model", "staly model", "zablokuj mózg", "zablokuj mozg", "stały mózg", "staly mozg", "który ai", "ktory ai", "który model", "ktory model", "najlepszy ai", "co polecasz", "jaki mózg", "jaki mozg", "mądrzejszy", "madrzejszy", "narad", "rada ekspert"],
 };

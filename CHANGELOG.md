@@ -5,6 +5,22 @@ Format wg [Keep a Changelog]. Sekcja „Unreleased" = bieżący branch
 
 ## [Unreleased]
 
+### Nadrzędna Mądrość, Arsenał Polimatyczny i Uniwersalny Doktor Błędów — „każdy błąd ma natychmiast rozwiązanie"
+- **🩺 Uniwersalny Doktor Błędów (`src/lib/errorDoctor.ts` + `<ErrorRemedyCard />`):**
+  - Diagnozuje 32 klasy błędów w całym ekosystemie JARVIS (klucze i limity AI, przepełnienie kontekstu `413`, brak `tools`/wizji, Ollama `:11434`, Forge `:3220`, Site OS `:3210`, Sales OS, Google OAuth, SMTP, mikrofon/kamera/TTS, `localStorage` quota, Sejf Kluczy, mosty Desktop/Android, błędy składni/stack trace, Git i crashe renderowania UI) z automatycznym maskowaniem sekretów.
+  - Każda wiadomość błędu w `Conversation.tsx`, ekran awaryjny `ErrorBoundary.tsx` oraz sekcja diagnostyczna w `Guardian.tsx` wyświetla natychmiastową diagnozę przyczyny, rozwiązanie krok po kroku oraz przyciski naprawy 1-kliknięciem (`Auto-Naprawa`, `Skróć kontekst i ponów`, `Tryb Darmowy`, `Uruchom lokalną Ollamę / Forge / Site OS`, `Oczyść stare bufory`, `Polski głos systemowy`).
+  - W pętli agentowej `runTool()` każdy błąd narzędzia zwraca ustrukturyzowany blok naprawczy (`formatAgentErrorRecovery`) z instrukcją obejścia dla modelu AI.
+- **🩹 Samonaprawa w locie w `brain.ts`:**
+  - Automatyczne ponowienie zapytania z `tools: []`, gdy model lokalny lub chmurowy odrzuci żądanie z powodu braku wsparcia dla Function Calling (`isUnsupportedToolsError`).
+  - Automatyczna kompresja starszych wiadomości (`compactHistoryForOverflow`) i natychmiastowe ponowienie zapytania przy błędzie przepełnienia okna kontekstu (`HTTP 413` / `context_length_exceeded`).
+- **🧠 Silnik Głębokiej Mądrości (`src/lib/deepThinking.ts`, `src/lib/cognition.ts`, `src/lib/knowledge.ts`):**
+  - 12 adaptacyjnych soczewek poznawczych (m.in. Architekt Decyzji, Inżynier Przyczyn Źródłowych, Strateg Negocjacji, Audytor Umów, Strateg Finansowy, Mistrz Feynmana, Mądry Mentor, Audytor Prawdy) dobieranych w `0 ms` i za `0 zł`.
+  - Detektor 6 klas pułapek myślenia w pytaniu (fałszywa dychotomia, koszt utopiony, problem XY, zagadki matematyczno-logiczne Systemu 1, kwantyfikatory absolutne, panika kryzysowa) oraz ekstraktor twardych ograniczeń użytkownika (`bez X`, budżet, format).
+  - Rozbudowa bazy `KNOWLEDGE` z 32 do **65 modeli mentalnych** (m.in. Płot Chestertona, Prawo Goodharta, Efekt Lindy'ego, Via Negativa, Strategia Sztangi, Prawo Galla/Brooksa/Conwaya/Hofstadtera/Little'a, Kryterium Kelly'ego, Ergodyczność, Błąd Przeżywalności, Stoicka Dychotomia Kontroli, ZOPA, Paradoks Simpsona).
+- **🛠 11 Nowych Narzędzi Polimatycznych (`src/lib/polymathSkills.ts`, ładowane leniwie) + 2 Wbudowane Wtyczki:**
+  - Narzędzia: `diagnose_and_fix_error`, `system_health_repair`, `decision_matrix` (ważona macierz + Wartość Oczekiwana EV + Pre-Mortem), `mental_model_advisor`, `financial_calculator` (procent składany + Belka + inflacja, kredyt + nadpłaty, VAT/marża/narzut/Break-Even), `unit_and_time_converter` (45+ jednostek fizycznych/cyfrowych, dni robocze, strefy IANA), `data_swiss_knife` (statystyka P95/σ, walidacja sum kontrolnych NIP/REGON/PESEL/IBAN MOD-97, naprawa JSON, CSV↔Markdown), `dev_codec_inspector` (JWT offline, UTF-8 Base64, SHA-256, UUID v4, Cron PL, Regex), `text_intelligence` (skaner czerwonych flag w umowach z gotowymi poprawkami), `negotiation_playbook` (Kotwica, ZOPA, BATNA, skrypt Chrisa Vossa), `feynman_tutor` (+ zapis fiszek SM-2).
+  - Nowe wtyczki w `src/plugins/examples/`: `checklists.plugin.ts` (`checklists_list`, `checklists_apply` — protokoły Gawande dla podróży, wdrożeń, klientów, przeglądów tygodnia i awarii) oraz `bio_rhythm.plugin.ts` (`biorhythm_pulse` — rytm ultradobowy 90/20, limit kofeiny, nawodnienie i reset oddechowy) + 6 nowych starterów `⌘K` w `prompts.ts`.
+
 ### Audyt Principal / Universal Master Engineer — bezpieczeństwo, niezawodność, dostępność i wydajność
 - **Zero podatności produkcyjnych (`npm audit --omit=dev` → 0 CVE):** zaktualizowano `@modelcontextprotocol/sdk` do `^1.32.2` oraz drzewo lockfile (`@capacitor/android@6.2.1`, `@capacitor/ios@6.2.1`, `hono`, `proxy-addr`, `zod`), eliminując wszystkie 11 podatności produkcyjnych (3 critical, 5 high, 3 moderate).
 - **Utwardzenie backendu, Electron IPC, Proxy BFF, Modal i Androida:**

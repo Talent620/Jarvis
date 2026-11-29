@@ -267,6 +267,18 @@ export const MANUAL: ManualEntry[] = [
     what: "Zapisuje bieżącą rozmowę do pliku Markdown — do archiwum lub udostępnienia.",
     keywords: "eksport markdown zapisz rozmowa udostępnij kopiuj",
   },
+  {
+    id: "error_doctor", icon: "🩺", title: "Uniwersalny Doktor Błędów i Samonaprawa", category: "System i diagnostyka",
+    how: "Działa automatycznie przy każdym błędzie w czacie, Strażniku i interfejsie — lub wklej dowolny błąd/stack trace do czatu.",
+    what: "Każdy błąd (AI, 413 przepełnienie kontekstu, Ollama, Forge, Site OS, poczta, głos, pamięć, kod JS/TS/Python/Git) natychmiast dostaje diagnozę przyczyny, instrukcję naprawy oraz przyciski naprawy jednym kliknięciem.",
+    keywords: "błąd error naprawa doktor błędów diagnoza 413 stack trace auto-naprawa rozwiązanie",
+  },
+  {
+    id: "polymath_arsenal", icon: "🧠", title: "Arsenał Polimatyczny i 65 Modeli Mentalnych", category: "Wiedza i decyzje",
+    how: "Wystarczy zapytać w czacie lub wybrać gotowy starter w Palecie ⌘K (Macierz Decyzji, Audyt Umowy, Negocjacje, Feynman, Biorytm).",
+    what: "100% lokalne narzędzia eksperckie: Macierz Decyzji + Wartość Oczekiwana (EV), 65 modeli mentalnych i detektor pułapek poznawczych, Kalkulator Finansowy (procent składany, kredyty z nadpłatą, VAT/marża/Break-Even), Skaner Pułapek w Umowach, Playbook Negocjacji Vossa, Walidator NIP/REGON/PESEL/IBAN, Inspektor JWT/SHA-256/Cron/Regex, Konwerter 45+ jednostek, Checklisty i Biorytm 90/20.",
+    keywords: "modele mentalne decyzja macierz umowa kontrakt negocjacje nip pesel iban jwt base64 sha256 jednostki kredyt vat feynman biorytm checklisty",
+  },
 ];
 
 // Normalizacja odporna na polskie znaki: małe litery + usunięcie znaków diakrytycznych
@@ -343,6 +355,8 @@ const FIXABLE: Record<CapKey, boolean> = {
 const RUN_OVERRIDE: Record<string, string | null> = {
   chat: null, // główny ekran — „Otwórz" nie ma sensu (zamknij Strażnika)
   desktop: null, // funkcja systemowa, nic do otwarcia
+  error_doctor: null,
+  polymath_arsenal: null,
   license: "settings",
   google: "settings",
   mail: "settings",
