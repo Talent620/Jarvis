@@ -169,3 +169,73 @@ export function isToolFreeGreeting(query: string): boolean {
     .replace(/[,.!?]+/g, " ").replace(/\s+/g, " ").trim();
   return /^(?:czesc|hej|witaj|dzien dobry)(?: jarvis)?(?: przedstaw (?:swoje|twoje) mozliwosci)?$/.test(q);
 }
+
+/**
+ * Pure: budżetowy dobór narzędzi dla modeli lokalnych o małym oknie kontekstu (Ollama dom. 4096 tok, WebLLM).
+ * - Gdy `numCtx >= 32768`, działa identycznie jak `selectToolsForIntent`.
+ * - Gdy `matchedGroups(query)` jest puste (zwykła rozmowa / liczenie w pamięci / wiedza ogólna), nie wysyła
+ *   ~150 schematów narzędzi (~26 tys. tokenów), które przepełniały `num_ctx: 4096`.
+ * - Gdy dopasowano grupy domenowe, priorytetyzuje narzędzia z dopasowanych grup i mieści je w budżecie tokenów.
+ */
+export function selectToolsForLocalWindow(
+  query: string,
+  defs: ToolDef[],
+  numCtx = 4096,
+  systemChars = 0,
+): ToolDef[] {
+  if (!defs.length || isToolFreeGreeting(query)) return [];
+  const ctxTokens = Number.isFinite(numCtx) && numCtx > 0 ? Math.floor(numCtx) : 4096;
+  if (ctxTokens >= 32768) return selectToolsForIntent(query, defs);
+
+  const groups = matchedGroups(query);
+  if (groups.length === 0) return [];
+
+  const primarySet = new Set<string>();
+  for (const g of groups) {
+    for (const name of GROUP_TOOLS[g] || []) primarySet.add(name);
+  }
+  const qNorm = (query || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/ł/g, "l");
+  const qStems = qNorm
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length >= 3)
+    .map((w) => (w.length >= 6 ? w.slice(0, w.length - 2) : w));
+
+  const relevance = (d: ToolDef): number => {
+    if (!qStems.length) return 0;
+    const hay = `${d.name} ${d.description || ""}`
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/ł/g, "l");
+    let hits = 0;
+    for (const st of qStems) {
+      if (hay.includes(st)) hits += 1;
+    }
+    return hits;
+  };
+
+  const primary = defs
+    .filter((d) => primarySet.has(d.name))
+    .sort((a, b) => relevance(b) - relevance(a));
+  const core = defs.filter((d) => !primarySet.has(d.name) && CORE_TOOLS.has(d.name));
+  const dynamic = defs.filter((d) => !primarySet.has(d.name) && !KNOWN_TOOLS.has(d.name));
+  const ordered = [...primary, ...dynamic, ...core];
+
+  const estSysTokens = Math.ceil(Math.max(0, systemChars) / 2.8);
+  const availableForTools = Math.max(450, ctxTokens - estSysTokens - 650);
+  const picked: ToolDef[] = [];
+  let usedTokens = 0;
+
+  for (const d of ordered) {
+    const schemaTokens = Math.ceil(JSON.stringify(d).length / 3.0) + 16;
+    if (picked.length > 0 && usedTokens + schemaTokens > availableForTools) continue;
+    if (picked.length === 0 && schemaTokens > Math.max(availableForTools, 800)) continue;
+    picked.push(d);
+    usedTokens += schemaTokens;
+  }
+  return picked;
+}

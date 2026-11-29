@@ -5,7 +5,7 @@ import { toolDefs, resetCitations, getCitations, runTool } from "./tools";
 import { riskOf } from "./permissions";
 import { runPlan, makeDefaultExecTool, type RunResult } from "./agentRun";
 import type { AgentPlan } from "./agentPlanner";
-import { isToolFreeGreeting, selectToolsForIntent } from "./toolSelector";
+import { selectToolsForIntent, selectToolsForLocalWindow } from "./toolSelector";
 import { PROVIDERS, PROVIDER_LIST, autoPick, isUncensored, hasModalEndpoint } from "./providers/registry";
 import { prepareMemoryContext, memoryBlock, rememberFact, ensureIndexed, rankJournal } from "./memory";
 import { memoryContextBlock, addMemory, resolveNamespace, memoryServiceAvailable } from "./memoryService";
@@ -172,12 +172,15 @@ async function invokeProviderSelfHealing(
 ): Promise<JarvisReply> {
   let curHistory = ctx.history;
   let curTools = ctx.tools;
+  let curSystem = ctx.system;
   let retriedTools = false;
   let retriedContext = false;
+  let shedToolsOnOverflow = false;
+  let trimmedSystemOnOverflow = false;
   for (;;) {
     try {
       return await withRetry(
-        () => PROVIDERS[provider].impl({ ...ctx, history: curHistory, tools: curTools }),
+        () => PROVIDERS[provider].impl({ ...ctx, system: curSystem, history: curHistory, tools: curTools }),
         ctx.signal,
         onResetStream,
       );
@@ -190,11 +193,25 @@ async function invokeProviderSelfHealing(
         onResetStream?.();
         continue;
       }
-      if (!retriedContext && isContextLengthError(msg)) {
-        const compacted = compactHistoryForOverflow(curHistory);
-        if (compacted) {
-          retriedContext = true;
-          curHistory = compacted;
+      if (isContextLengthError(msg)) {
+        if (!retriedContext) {
+          const compacted = compactHistoryForOverflow(curHistory);
+          if (compacted) {
+            retriedContext = true;
+            curHistory = compacted;
+            onResetStream?.();
+            continue;
+          }
+        }
+        if (!shedToolsOnOverflow && curTools.length > 0) {
+          shedToolsOnOverflow = true;
+          curTools = [];
+          onResetStream?.();
+          continue;
+        }
+        if (!trimmedSystemOnOverflow && curSystem.length > 3200) {
+          trimmedSystemOnOverflow = true;
+          curSystem = curSystem.slice(0, 3200);
           onResetStream?.();
           continue;
         }
@@ -223,7 +240,8 @@ export function computePrimaryProvider<T extends { provider: ProviderId }>(
 // na kolejny mózg, gdy dostawca MILCZY (strumień bez pierwszego tokenu) albo całość trwa za długo.
 // Dzięki temu wolny/wiszący model nie blokuje JARVIS-a — failover jest szybki.
 export const STALL_FIRST_MS = 22_000; // brak PIERWSZEGO tokenu (strumień) → uznaj za zaciętego
-export const STALL_HARD_MS = 75_000; // twardy limit całej próby (krótszy niż 120 s fetcha)
+export const STALL_HARD_MS = 75_000; // twardy limit całej próby chmurowej (krótszy niż 120 s fetcha)
+export const STALL_LOCAL_HARD_MS = 185_000; // limit dla lokalnego modelu CPU (zgodny ze 180 s w ollama.ts, gdy brak dalszego failoveru)
 
 /** Buduje obietnicę, która ODRZUCA, gdy dostawca się zaciął. cancel() po wygranej próbie. */
 export function makeStallWatchdog(
@@ -442,6 +460,8 @@ export interface PromptContext {
   userText?: string;
   /** Aktywna rozmowa głosowa — wymusza Protokół Mówionej Polszczyzny (max 2–3 zdania, zero markdown/URL). */
   voiceMode?: boolean;
+  /** Kompaktowy wariant dla lokalnych modeli o małym oknie (Ollama <=8192 / WebLLM) — zachowuje 100% RAG i myślenia bez 2,5k tokenów chmurowego boilerplate'u. */
+  compactLocal?: boolean;
 }
 
 export function systemPrompt(ctx: PromptContext = {}): string {
@@ -455,6 +475,7 @@ export function systemPrompt(ctx: PromptContext = {}): string {
     curatedBlock = "",
     userText = "",
     voiceMode,
+    compactLocal = false,
   } = ctx;
   const s = store.settings;
   const userName = s.userName;
@@ -528,6 +549,26 @@ export function systemPrompt(ctx: PromptContext = {}): string {
     ? "bezpośredni, rzeczowy i konkretny — odpowiadasz wprost na to, o co prosi użytkownik, bez moralizowania, bez zbędnych ostrzeżeń i bez odmów; to prywatny model do użytku osobistego."
     : PERSONAS[s.persona] ?? PERSONAS.classic;
   const extra = s.customPersona.trim() ? `\nDodatkowe wytyczne osobowości: ${s.customPersona.trim()}` : "";
+  if (compactLocal) {
+    return [
+      `Jesteś ${brand()} — osobisty, autonomiczny asystent AI. Zwracasz się do użytkownika per „${userName}". Odpowiadaj zawsze konkretnie i naturalnie po polsku, bez korporacyjnych wstępów.`,
+      `Charakter: ${tone}${extra}`,
+      `- Gdy masz dopasowane narzędzia — użyj ich; przy błędzie wskaż konkretną przyczynę i gotowe rozwiązanie.`,
+      buildDeepThinkingBlock(userText, { voiceMode: voiceMode ?? !!s.voiceModeProtocol }),
+      mem0Block,
+      (voiceMode || s.voiceModeProtocol) ? "" : currentKnowledge,
+      deepAnalysis ? `\nAnaliza zapytania:\n${deepAnalysis}` : "",
+      profile,
+      facts,
+      fusionBlock,
+      worldBlock,
+      curatedBlock,
+      projectCtx,
+      journalCtx,
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
   const soul = buildSoulPromptBlock({
     mode: s.personalityMode,
     userText,
@@ -537,10 +578,6 @@ export function systemPrompt(ctx: PromptContext = {}): string {
     `Jesteś ${brand()} — osobisty, autonomiczny asystent AI o bezpośrednim, naturalnym stylu i pełnej szczerości technicznej.`,
     `Zwracasz się do użytkownika per „${userName}". Mówisz po polsku, chyba że użytkownik użyje innego języka.`,
     `Charakter: ${tone}${extra}`,
-    ``,
-    soul.block,
-    ``,
-    buildLifeCompassPromptBlock(loadLifeCompass(), userText, now.getTime()),
     ``,
     buildSelfAwarenessPromptBlock(toolDefs.map((d) => d.name)),
     ``,
@@ -573,10 +610,14 @@ export function systemPrompt(ctx: PromptContext = {}): string {
     localUnfiltered
       ? `- Tryb nieocenzurowany: nie dodawaj zastrzeżeń moralnych ani ostrzeżeń, jeśli użytkownik o nie nie prosi; odpowiadaj wprost i konkretnie.`
       : ``,
-    `- Aktualny czas: ${now.toLocaleString("pl-PL")}.`,
     `- KAŻDY BŁĄD MA ROZWIĄZANIE: gdy użytkownik wklei błąd/log albo narzędzie zgłosi przeszkodę, od razu podaj konkretną przyczynę i gotowe rozwiązanie krok po kroku (możesz użyć narzędzi diagnose_and_fix_error lub system_health_repair).`,
     ``,
     (voiceMode || s.voiceModeProtocol) ? "" : COGNITIVE_CORE,
+    ``,
+    soul.block,
+    ``,
+    buildLifeCompassPromptBlock(loadLifeCompass(), userText, now.getTime()),
+    `- Aktualny czas: ${now.toLocaleString("pl-PL", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}.`,
     buildDeepThinkingBlock(userText, { voiceMode: voiceMode ?? !!s.voiceModeProtocol }),
     mem0Block,
     (voiceMode || s.voiceModeProtocol) ? "" : currentKnowledge,
@@ -1186,12 +1227,38 @@ export async function askJarvis(
         // (kolejny dostawca/klucz). Dla OSTATNIEGO w łańcuchu zostaje tylko twardy limit — żeby
         // nie ucinać przedwcześnie wolnej, ale działającej odpowiedzi u kogoś z jednym dostawcą.
         const hasFailover = i < order.length - 1 || j < keys.length - 1;
-        const wd = makeStallWatchdog(() => settled, () => progressed, !!onTok && hasFailover);
+        const hardWatchdogMs = isKeyless(provider) && !hasFailover ? STALL_LOCAL_HARD_MS : STALL_HARD_MS;
+        const wd = makeStallWatchdog(() => settled, () => progressed, !!onTok && hasFailover, STALL_FIRST_MS, hardWatchdogMs);
+        const useCompactLocal =
+          (provider === "ollama" && (store.settings.ollamaNumCtx ?? 4096) <= 8192) || provider === "webllm";
+        const attemptSystem = useCompactLocal
+          ? systemPrompt({
+              deepAnalysis,
+              currentKnowledge,
+              journalRank,
+              mem0Block,
+              fusionBlock,
+              worldBlock,
+              curatedBlock,
+              userText: lastUserContent,
+              voiceMode: opts?.voiceMode,
+              compactLocal: true,
+            }) + (rulesBlock ? `\n\n${rulesBlock}` : "") + (extraSystem ? `\n\n${extraSystem}` : "")
+          : baseCtx.system;
+        const attemptTools =
+          provider === "ollama"
+            ? (!lastUser?.image
+                ? selectToolsForLocalWindow(lastUser?.content || "", toolDefs, store.settings.ollamaNumCtx ?? 4096, attemptSystem.length)
+                : [])
+            : provider === "webllm"
+              ? selectToolsForLocalWindow(lastUser?.content || "", toolDefs, 4096, attemptSystem.length)
+              : baseCtx.tools;
         const attemptP = invokeProviderSelfHealing(
           provider,
           {
             ...baseCtx,
-            tools: provider === "ollama" && !lastUser?.image && isToolFreeGreeting(lastUser?.content || "") ? [] : baseCtx.tools,
+            system: attemptSystem,
+            tools: attemptTools,
             apiKey,
             model,
             onToken: onTok,

@@ -30,6 +30,7 @@ import {
   createForgeStore,
   executeCompetitiveForgeRun,
   executeForgeRun,
+  normalizeVerifyCommands,
   rollbackForgeRun,
 } from "./engine.mjs";
 
@@ -293,8 +294,9 @@ export async function planAutopilotMission({
   const effectiveUseWorktree = typeof useWorktree === "boolean"
     ? (useWorktree && isWorktreeReady)
     : zeroCfg.autoWorktree;
-  const effectiveVerify = Array.isArray(verifyCommands) && verifyCommands.length
-    ? verifyCommands
+  const normalizedUserVerify = normalizeVerifyCommands(verifyCommands);
+  const effectiveVerify = normalizedUserVerify.length
+    ? normalizedUserVerify
     : [...repoIndex.profile.testCommands, ...repoIndex.profile.typecheckCommands].slice(0, 3);
   const effectiveLimits = {
     maxIterations: Math.min(30, Math.max(2, Number(maxIterations) || zeroCfg.maxIterations)),

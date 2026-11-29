@@ -31,6 +31,9 @@ import { PROVIDERS, emptyKeys } from "../src/lib/providers/registry";
 import { isSpeaking, resetSpeakingState } from "../src/lib/speakingState";
 import { speak, stopSpeaking } from "../src/lib/voice";
 import { store } from "../src/lib/store";
+import { selectToolsForLocalWindow } from "../src/lib/toolSelector";
+import { toolDefs } from "../src/lib/tools";
+import { registerAndroidAudioUnlock } from "../src/lib/streamingTts";
 import type { Msg } from "../src/lib/providers/types";
 
 installSecretsVault();
@@ -429,5 +432,54 @@ describe("Independent Audit — Resilience, Consent, Vault, Voice & Error Doctor
     expect(afterSessions).toHaveLength(25);
     expect(afterSessions[24].id).toBe("chat-25");
     expect(afterSessions[24].messages[0].image).toBeUndefined();
+  });
+
+  it("selectToolsForLocalWindow oraz invokeProviderSelfHealing chronią lokalne okno num_ctx=4096 przed przepełnieniem 150 schematami narzędzi", async () => {
+    // Ogólne zapytanie bez słów kluczowych narzędzi w oknie 4096 NIE wysyła ~150 schematów (~26k tokenów)
+    expect(selectToolsForLocalWindow("Ile to jest 7 razy 8?", toolDefs, 4096, 8000)).toEqual([]);
+
+    // Zapytanie domenowe wybiera dopasowane narzędzia i mieści się w budżecie num_ctx=4096
+    const finLocal = selectToolsForLocalWindow("Oblicz ratę kredytu hipotecznego", toolDefs, 4096, 7000);
+    expect(finLocal.length).toBeGreaterThan(0);
+    expect(finLocal.length).toBeLessThan(15);
+    expect(finLocal.some((t) => t.name === "financial_calculator")).toBe(true);
+
+    // Duże okno (>= 32768) zachowuje pełny zestaw jak w chmurze
+    expect(selectToolsForLocalWindow("Ile to jest 7 razy 8?", toolDefs, 32768, 8000).length).toBe(toolDefs.length);
+
+    // Error Doctor rozpoznaje natywny błąd Ollama 0.20 "exceeds the available context size" oraz polskie opakowanie
+    expect(
+      diagnoseError("request (27933 tokens) exceeds the available context size (4096 tokens)", { provider: "ollama" }).code,
+    ).toBe("ai_context_overflow");
+    expect(
+      diagnoseError("Ollama odrzuciła zapytanie: przekroczono kontekst modelu.", { provider: "ollama" }).code,
+    ).toBe("ai_context_overflow");
+    expect(diagnoseError("TypeError: fetch failed", { provider: "ollama" }).code).toBe("ollama_unreachable");
+    expect(diagnoseError("TypeError: fetch failed").code).toBe("network_offline");
+
+    // In-flight self-healing: jeśli 1-turowe zapytanie z narzędziami mimo wszystko przekroczy kontekst, askJarvis zrzuca tools=[] i odpowiada!
+    const calls: number[] = [];
+    store.setSettings({
+      provider: "groq",
+      model: "llama-3.3-70b-versatile",
+      freeMode: false,
+      onDeviceOnly: false,
+      keys: { ...emptyKeys, groq: "gsk_test" },
+    });
+    PROVIDERS.groq.impl = async (ctx) => {
+      calls.push(ctx.tools.length);
+      if (ctx.tools.length > 0) {
+        throw new Error("request (27933 tokens) exceeds the available context size (4096 tokens)");
+      }
+      return { text: "Odpowiedź po zrzuceniu ciężkich schematów narzędzi.", tools: [] };
+    };
+    const healed = await askJarvis([{ role: "user", content: "Oblicz ratę kredytu 100000 zł" }]);
+    expect(healed.text).toContain("zrzuceniu ciężkich schematów");
+    expect(calls.length).toBe(2);
+    expect(calls[0]).toBeGreaterThan(0);
+    expect(calls[1]).toBe(0);
+
+    // registerAndroidAudioUnlock nie rzuca błędu w minimalnym środowisku bez window.addEventListener
+    expect(() => registerAndroidAudioUnlock()).not.toThrow();
   });
 });

@@ -14,7 +14,7 @@ export function shouldFallback(msg: string): boolean {
 }
 
 export const isNetworkError = (msg: string): boolean =>
-  /failed to fetch|load failed|network|networkerror|timeout|abort|failed to connect|connection refused|econnrefused|err_connection|could not connect|unable to connect|\b(408|504)\b/i.test(msg);
+  /failed to fetch|fetch failed|load failed|network|networkerror|timeout|abort|failed to connect|connection refused|econnrefused|err_connection|could not connect|unable to connect|\b(408|504)\b/i.test(msg);
 
 // Błąd „na poziomie klucza" — limit, wyczerpany kredyt lub zła autoryzacja. Przy
 // takim warto najpierw spróbować INNEGO klucza tego samego dostawcy (rotacja),
@@ -25,9 +25,9 @@ export function isKeyError(msg: string): boolean {
   );
 }
 
-/** Wykryj przekroczenie okna kontekstu modelu (HTTP 413 / prompt too long / context_length_exceeded). */
+/** Wykryj przekroczenie okna kontekstu modelu (HTTP 413 / prompt too long / context_length_exceeded / exceeds context size). */
 export function isContextLengthError(msg: string): boolean {
-  return /\b413\b|context.?length|maximum context|prompt is too long|too many tokens|request too large|string too long|exceeds the maximum number of tokens|przekroczono kontekst modelu/i.test(
+  return /\b413\b|context.?(?:length|size|window)|maximum context|prompt (?:is )?too long|too many tokens|request too large|string too long|exceeds the (?:maximum number of tokens|available context)|przekroczono kontekst modelu/i.test(
     msg || "",
   );
 }
@@ -84,7 +84,7 @@ export function sanitizeFailReason(reason: string): string {
 export function humanize(msg: string): string {
   // Lokalny serwer modelu (Ollama, port 11434) nieosiągalny — częste przy Tailscale/wyłączonym PC.
   // Łapiemy PRZED ogólnym błędem sieci, bo wymaga innej rady (uruchom serwer / przełącz na chmurę).
-  if ((/\b11434\b|ollama/i.test(msg)) && /failed to connect|connection refused|econnrefused|could not connect|unable to connect|failed to fetch|timeout|network/i.test(msg))
+  if ((/\b11434\b|ollama/i.test(msg)) && /failed to connect|connection refused|econnrefused|could not connect|unable to connect|failed to fetch|fetch failed|timeout|network/i.test(msg))
     return "Nie mogę połączyć się z lokalnym serwerem modelu (Ollama). Sprawdź, czy komputer jest włączony, Ollama działa i jest w sieci (np. Tailscale połączony) — albo przełącz mózg na chmurę w ⚙ → AI.";
   if (isNetworkError(msg)) return "Brak połączenia z usługą AI. Sprawdź internet i klucz API (⚙ Ustawienia).";
   if (/oauth 2 access token|invalid authentication credentials|api key not valid/i.test(msg))

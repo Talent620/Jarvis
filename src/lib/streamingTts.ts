@@ -53,7 +53,7 @@ export async function unlockAudioContext(): Promise<boolean> {
 
 /** Zarejestruj jednorazowe odblokowanie AudioContext na pierwszy dotyk/klik (Android WebView). */
 export function registerAndroidAudioUnlock(): void {
-  if (unlockRegistered || typeof window === "undefined") return;
+  if (unlockRegistered || typeof window === "undefined" || typeof window.addEventListener !== "function") return;
   unlockRegistered = true;
   const once = () => {
     void unlockAudioContext();

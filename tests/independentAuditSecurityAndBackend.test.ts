@@ -14,8 +14,8 @@ import { store } from "../src/lib/store";
 import { assertSafeRepoFile } from "../forge/security.mjs";
 import { createForgeWorkspace, evaluateCommandPolicy } from "../forge/workspace.mjs";
 import { createForgeServer } from "../forge/server.mjs";
-import { createForgeStore } from "../forge/engine.mjs";
-import { resumeAutopilotMission } from "../forge/autopilot.mjs";
+import { createForgeStore, normalizeVerifyCommands } from "../forge/engine.mjs";
+import { planAutopilotMission, resumeAutopilotMission } from "../forge/autopilot.mjs";
 
 const require = createRequire(import.meta.url);
 const { createWorkspaceTools, inside, safeArgs } = require("../electron/workspace-tools.cjs");
@@ -289,5 +289,36 @@ describe("Independent Audit Batch 1 — Electron, Workspace, MCP, Updater, Forge
     expect(webStudioSrc).toContain("connect-src 'none'");
     const convSrc = fs.readFileSync(path.resolve("src/components/Conversation.tsx"), "utf8");
     expect(convSrc).toContain('u.protocol === "https:" || u.protocol === "http:"');
+  });
+
+  it("normalizeVerifyCommands oraz planAutopilotMission obsługują zarówno tablice stringów z HTTP REST, jak i obiekty { command/cmd, args }", async () => {
+    const normalized = normalizeVerifyCommands([
+      "node --test test/discount.test.mjs",
+      { cmd: "npm", args: ["run", "lint"] },
+      { command: "npx tsc --noEmit" },
+      "",
+      null,
+    ]);
+    expect(normalized).toEqual([
+      { command: "node", args: ["--test", "test/discount.test.mjs"], label: "node --test test/discount.test.mjs" },
+      { command: "npm", args: ["run", "lint"], label: "npm run lint" },
+      { command: "npx", args: ["tsc", "--noEmit"], label: "npx tsc --noEmit" },
+    ]);
+
+    const repo = makeTempDir("jarvis-forge-verify-str-");
+    fs.writeFileSync(path.join(repo, "package.json"), JSON.stringify({ name: "tmp", type: "module" }), "utf8");
+    const fakePool = {
+      hardware: { cpuCores: 2, totalMemGb: 8 },
+      getProviderMatrix: async () => [{ id: "ollama-local", available: true, costTier: "local", models: ["mock"] }],
+    };
+    const planned = await planAutopilotMission({
+      goal: "Napraw rabat w src/discount.mjs",
+      repoRoot: repo,
+      verifyCommands: ["node --test test/discount.test.mjs"] as never,
+      providerPool: fakePool as never,
+    });
+    expect(planned.executionConfig.verifyCommands).toEqual([
+      { command: "node", args: ["--test", "test/discount.test.mjs"], label: "node --test test/discount.test.mjs" },
+    ]);
   });
 });

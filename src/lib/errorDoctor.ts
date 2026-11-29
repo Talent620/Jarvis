@@ -159,7 +159,7 @@ export function diagnoseError(rawError: unknown, ctx: DiagnoseContext = {}): Err
   }
 
   // 2) Lokalna Ollama nieosiągalna / wyłączona (port 11434)
-  if (isOllamaCtx && /nie mog[eę] po[łl][aą]czy[ćc]|nieosi[aą]galn|failed to connect|connection refused|econnrefused|failed to fetch|timeout|network|could not connect|unable to connect/i.test(raw)) {
+  if (isOllamaCtx && /nie mog[eę] po[łl][aą]czy[ćc]|nieosi[aą]galn|failed to connect|connection refused|econnrefused|failed to fetch|fetch failed|timeout|network|could not connect|unable to connect/i.test(raw)) {
     return {
       code: "ollama_unreachable",
       severity: "warning",
@@ -233,7 +233,7 @@ export function diagnoseError(rawError: unknown, ctx: DiagnoseContext = {}): Err
   // 5) Usługi lokalne i dziedzinowe (Forge / Site OS / Sales OS / Google / SMTP / TTS / Storage / Vault)
   // — sprawdzane PRZED ogólnymi kodami HTTP 401/403/404, aby błąd `X-Forge-Token (401)` czy `ElevenLabs TTS (401)`
   //   nie był mylony z kluczem głównego mózgu AI!
-  if (/\b3220\b|forge|^autopilot_/i.test(combinedCtx) && /nie odpowiada|failed to fetch|econnrefused|connection|token|401|403|offline|uruchom/i.test(raw)) {
+  if (/\b3220\b|forge|^autopilot_/i.test(combinedCtx) && /nie odpowiada|failed to fetch|fetch failed|econnrefused|connection|token|401|403|offline|uruchom/i.test(raw)) {
     return {
       code: "forge_unreachable",
       severity: "warning",
@@ -258,7 +258,7 @@ export function diagnoseError(rawError: unknown, ctx: DiagnoseContext = {}): Err
     };
   }
 
-  if (/\b3210\b|site.?os/i.test(combinedCtx) && /nie odpowiada|failed to fetch|econnrefused|connection|token|401|403|offline|nie uda[łl]o|brak autoryzacji/i.test(raw)) {
+  if (/\b3210\b|site.?os/i.test(combinedCtx) && /nie odpowiada|failed to fetch|fetch failed|econnrefused|connection|token|401|403|offline|nie uda[łl]o|brak autoryzacji/i.test(raw)) {
     return {
       code: "siteos_unreachable",
       severity: "warning",
@@ -356,8 +356,8 @@ export function diagnoseError(rawError: unknown, ctx: DiagnoseContext = {}): Err
     };
   }
 
-  // 6) Przekroczony limit długości kontekstu / 413 / prompt too long
-  if (/\b413\b|context.?length|maximum context|prompt is too long|too many tokens|request too large|string too long|exceeds the maximum number of tokens/i.test(raw)) {
+  // 6) Przekroczony limit długości kontekstu / 413 / prompt too long / exceeds context size
+  if (/\b413\b|context.?(?:length|size|window)|maximum context|prompt (?:is )?too long|too many tokens|request too large|string too long|exceeds the (?:maximum number of tokens|available context)|przekroczono kontekst modelu/i.test(raw)) {
     return {
       code: "ai_context_overflow",
       severity: "warning",
@@ -707,7 +707,8 @@ export function diagnoseError(rawError: unknown, ctx: DiagnoseContext = {}): Err
   }
 
   // 22) Błędy składni kodu / TypeScript / Python / JSON (PRZED ogólnym sprawdzeniem navigator.onLine===false!)
-  if (/syntaxerror|typeerror|referenceerror|unexpected token|cannot read propert|is not a function|ts\d{4}:|traceback \(most recent call last\)|modulenotfounderror|importerror/i.test(raw)) {
+  const isFetchNetworkTypeError = /failed to fetch|fetch failed|load failed|networkerror|err_internet_disconnected|econnrefused|enotfound|eai_again/i.test(raw);
+  if (!isFetchNetworkTypeError && /syntaxerror|typeerror|referenceerror|unexpected token|cannot read propert|is not a function|ts\d{4}:|traceback \(most recent call last\)|modulenotfounderror|importerror/i.test(raw)) {
     const isJson = /json|unexpected token/i.test(m);
     return {
       code: "code_syntax_or_type",
@@ -774,7 +775,7 @@ export function diagnoseError(rawError: unknown, ctx: DiagnoseContext = {}): Err
   }
 
   // 25) Ogólny brak połączenia sieciowego / offline
-  if (/brak po[łl][aą]czenia|failed to fetch|load failed|networkerror|err_internet_disconnected|offline|enotfound|eai_again/i.test(raw) || (typeof navigator !== "undefined" && navigator.onLine === false)) {
+  if (/brak po[łl][aą]czenia|failed to fetch|fetch failed|load failed|networkerror|err_internet_disconnected|offline|enotfound|eai_again/i.test(raw) || (typeof navigator !== "undefined" && navigator.onLine === false)) {
     return {
       code: "network_offline",
       severity: "warning",

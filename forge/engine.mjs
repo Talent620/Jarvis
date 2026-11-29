@@ -314,6 +314,36 @@ export function createForgeStore(repoRoot, storageDir) {
   return { baseDir, runsDir, saveRun, loadRun, appendEvent, readEvents, listRuns };
 }
 
+export function normalizeVerifyCommands(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  const out = [];
+  for (const item of rawList) {
+    if (typeof item === "string") {
+      const trimmed = item.trim();
+      if (!trimmed) continue;
+      const parts = trimmed.split(/\s+/);
+      out.push({ command: parts[0], args: parts.slice(1), label: trimmed });
+      continue;
+    }
+    if (item && typeof item === "object") {
+      const rawCmd = typeof item.command === "string" ? item.command.trim() : (typeof item.cmd === "string" ? item.cmd.trim() : "");
+      if (!rawCmd) continue;
+      let args = Array.isArray(item.args) ? item.args.map(String) : [];
+      let command = rawCmd;
+      if (args.length === 0 && /\s/.test(rawCmd)) {
+        const parts = rawCmd.split(/\s+/);
+        command = parts[0];
+        args = parts.slice(1);
+      }
+      const label = typeof item.label === "string" && item.label.trim()
+        ? item.label.trim()
+        : `${command} ${args.join(" ")}`.trim();
+      out.push({ command, args, label });
+    }
+  }
+  return out;
+}
+
 /**
  * Uruchom (lub wznów) autonomiczne zadanie inżynierskie JARVIS FORGE.
  */
@@ -359,6 +389,9 @@ export async function executeForgeRun({
     const saved = store.loadRun(resumeRunId);
     if (!saved) throw new Error(`Nie znaleziono zapisanego zadania Forge o ID "${resumeRunId}".`);
     const effectiveMaxDurationMs = Number(maxDurationMs || saved.maxDurationMs || 0);
+    const resumedVerify = normalizeVerifyCommands(
+      Array.isArray(verifyCommands) && verifyCommands.length ? verifyCommands : saved.verifyCommands,
+    );
     state = {
       ...saved,
       status: "executing",
@@ -370,6 +403,7 @@ export async function executeForgeRun({
       maxIterations: Math.max(Number(saved.maxIterations || 0), Number(maxIterations || 0)),
       maxRepairCycles: Math.max(Number(saved.maxRepairCycles || 0), Number(maxRepairCycles || 0)),
       maxDurationMs: effectiveMaxDurationMs,
+      verifyCommands: resumedVerify,
       budgetLocked: true,
       attemptHistory: Array.isArray(saved.attemptHistory) ? saved.attemptHistory : [],
       adaptiveTrace: Array.isArray(saved.adaptiveTrace) ? saved.adaptiveTrace : [],
@@ -426,7 +460,7 @@ export async function executeForgeRun({
       usageTotals: { inputTokens: 0, outputTokens: 0 },
       autopilot: autopilotMeta || null,
       plan: [],
-      verifyCommands: Array.isArray(verifyCommands) ? verifyCommands : [],
+      verifyCommands: normalizeVerifyCommands(verifyCommands),
       recentActions: [],
       testResults: [],
       modifiedFiles: [],
@@ -880,9 +914,7 @@ export async function executeForgeRun({
             note: "",
           }));
           if (!state.verifyCommands.length && Array.isArray(parsed.verifyCommands) && parsed.verifyCommands.length) {
-            state.verifyCommands = parsed.verifyCommands
-              .filter((c) => c && typeof c.command === "string")
-              .map((c) => ({ command: c.command, args: Array.isArray(c.args) ? c.args.map(String) : [], label: `${c.command} ${(c.args || []).join(" ")}`.trim() }));
+            state.verifyCommands = normalizeVerifyCommands(parsed.verifyCommands);
           }
           if (Array.isArray(parsed.targetFiles) && parsed.targetFiles.length) {
             state.targetFiles = normalizeEditableTargetFiles(parsed.targetFiles);
@@ -1372,6 +1404,7 @@ export async function executeForgeRun({
 
       // 2c. Uruchomienie realnych komend testowych / typecheck / lint (regresja pełna + wykryte testy)
       if (allPassed) {
+        state.verifyCommands = normalizeVerifyCommands(state.verifyCommands);
         for (const cmd of state.verifyCommands) {
           if (checkPauseOrAbort()) return state;
           const label = cmd.label || `${cmd.command} ${(cmd.args || []).join(" ")}`.trim();
@@ -2003,7 +2036,8 @@ export async function executeParallelForgeTasks({
     // Końcowa kontrola regresji po scaleniu w głównym repo
     const baseWs = createForgeWorkspace({ repoRoot: root, runId: `parallel-merge-${Date.now()}`, storageDir: store.baseDir });
     const baseIdx = baseWs.getIndex(true);
-    const regCmds = verifyCommands || baseIdx.profile.testCommands.slice(0, 2);
+    const normVerify = normalizeVerifyCommands(verifyCommands);
+    const regCmds = normVerify.length ? normVerify : baseIdx.profile.testCommands.slice(0, 2);
     const regressionResults = [];
     let regOk = true;
     for (const cmd of regCmds) {
