@@ -144,10 +144,22 @@ export function createForgeServer({
     }
   };
 
-  const resolveRepoRoot = (requested) => {
+  const resolveRepoRoot = (requested, { initiatedBy = "user" } = {}) => {
     const candidate = requested ? path.resolve(String(requested)) : rootDefault;
     if (!fs.existsSync(candidate) || !fs.statSync(candidate).isDirectory()) {
       throw new Error(`Katalog repozytorium nie istnieje: ${candidate}`);
+    }
+    if (initiatedBy === "agent") {
+      const realDefault = fs.realpathSync(rootDefault);
+      const realCandidate = fs.realpathSync(candidate);
+      const rel = path.relative(realDefault, realCandidate);
+      if (rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+        const err = new Error(
+          `Odmowa bezpieczeństwa: agent nie może samodzielnie przełączać repoPath poza domyślne repozytorium ("${rootDefault}").`,
+        );
+        err.code = "REPO_ESCAPE_BLOCKED";
+        throw err;
+      }
     }
     return candidate;
   };
@@ -290,7 +302,8 @@ export function createForgeServer({
           sendJson(req, res, 400, { ok: false, error: "Podaj cel zadania (pole 'goal')." });
           return;
         }
-        const targetRepo = resolveRepoRoot(body.repoPath);
+        const initiatedBy = body.initiatedBy === "agent" ? "agent" : "user";
+        const targetRepo = resolveRepoRoot(body.repoPath, { initiatedBy });
         const plan = await planAutopilotMission({
           goal,
           repoRoot: targetRepo,
@@ -300,7 +313,7 @@ export function createForgeServer({
           overrideKeys: body.providerKeys || {},
           allowCompetitive: body.allowCompetitive === true,
           approvals: body.approvals || {},
-          initiatedBy: body.initiatedBy === "agent" ? "agent" : "user",
+          initiatedBy,
           userApprovedPaid: body.userApprovedPaid === true,
           maxDurationMs: body.maxDurationMs ? Number(body.maxDurationMs) : null,
           maxIterations: body.maxIterations ? Number(body.maxIterations) : null,
@@ -320,9 +333,9 @@ export function createForgeServer({
           sendJson(req, res, 400, { ok: false, error: "Podaj cel zadania (pole 'goal')." });
           return;
         }
-        const targetRepo = resolveRepoRoot(body.repoPath);
-        const requestedPolicy = String(body.costPolicy || "zero_cost");
         const initiatedBy = body.initiatedBy === "agent" ? "agent" : "user";
+        const targetRepo = resolveRepoRoot(body.repoPath, { initiatedBy });
+        const requestedPolicy = String(body.costPolicy || "zero_cost");
         const policyCheck = enforceBudgetPolicyGuard({
           requestedPolicy,
           requestedPromoBudget: body.promoBudget || null,
@@ -330,9 +343,10 @@ export function createForgeServer({
           userApprovedPaid: body.userApprovedPaid === true,
         });
 
-        // Ochrona współbieżności na tym samym repo bez izolacji worktree
-        const explicitNoWorktree = body.useWorktree === false;
-        if (explicitNoWorktree) {
+        // Ochrona współbieżności na tym samym repo bez izolacji worktree (także w katalogach bez .git)
+        const hasGitDir = fs.existsSync(path.join(targetRepo, ".git"));
+        const effectiveUseWorktree = body.useWorktree === true ? hasGitDir : (body.useWorktree !== false && hasGitDir);
+        if (!effectiveUseWorktree) {
           const conflicting = [...activeRuns.entries()].find(([, meta]) => meta.repoRoot === targetRepo && !meta.useWorktree);
           if (conflicting) {
             sendJson(req, res, 409, {
@@ -344,7 +358,7 @@ export function createForgeServer({
         }
 
         const controller = new AbortController();
-        const runControl = { controller, pauseRequested: false, repoRoot: targetRepo, useWorktree: body.useWorktree !== false };
+        const runControl = { controller, pauseRequested: false, repoRoot: targetRepo, useWorktree: effectiveUseWorktree };
         let assignedId = null;
         let resolvedResult = null;
         let settled = false;
@@ -676,6 +690,14 @@ export function createForgeServer({
             sendJson(req, res, 409, { ok: false, error: `Zadanie "${runId}" jest już uruchomione.` });
             return;
           }
+          const conflicting = [...activeRuns.entries()].find(([, meta]) => meta.repoRoot === repoForResume && !meta.useWorktree);
+          if (conflicting) {
+            sendJson(req, res, 409, {
+              ok: false,
+              error: `W katalogu "${repoForResume}" trwa już aktywne zadanie (${conflicting[0]}).`,
+            });
+            return;
+          }
           const controller = new AbortController();
           const runControl = { controller, pauseRequested: false, repoRoot: repoForResume, useWorktree: false };
           activeRuns.set(runId, runControl);
@@ -704,12 +726,18 @@ export function createForgeServer({
 
       sendJson(req, res, 404, { ok: false, error: `Nieznana trasa Forge: ${req.method} ${pathname}` });
     } catch (e) {
+      if (res.headersSent || res.writableEnded) return;
       const code = e?.code || null;
-      const status = code === "BUDGET_ESCALATION_DENIED" || code === "PAID_APPROVAL_REQUIRED" || code === "SELF_APPROVAL_DENIED" || code === "BUDGET_POLICY_ESCALATION_BLOCKED"
-        ? 403
-        : code === "APPROVAL_REQUIRED"
-          ? 409
-          : 400;
+      const status =
+        code === "BUDGET_ESCALATION_DENIED" ||
+        code === "PAID_APPROVAL_REQUIRED" ||
+        code === "SELF_APPROVAL_DENIED" ||
+        code === "BUDGET_POLICY_ESCALATION_BLOCKED" ||
+        code === "REPO_ESCAPE_BLOCKED"
+          ? 403
+          : code === "APPROVAL_REQUIRED"
+            ? 409
+            : 400;
       sendJson(req, res, status, { ok: false, ...(code ? { code } : {}), error: e instanceof Error ? e.message : String(e) });
     }
   });

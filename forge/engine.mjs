@@ -461,6 +461,36 @@ export async function executeForgeRun({
   }
 
   if (!state.goal) throw new Error("Cel zadania nie może być pusty.");
+  if (!state.strategy) state.strategy = STRATEGY_LADDER[0];
+  if (!Array.isArray(state.strategiesTried) || !state.strategiesTried.length) state.strategiesTried = [state.strategy];
+  if (!Array.isArray(state.recentActions)) state.recentActions = [];
+  if (!Array.isArray(state.testResults)) state.testResults = [];
+  if (!Array.isArray(state.modifiedFiles)) state.modifiedFiles = [];
+  if (!Array.isArray(state.securityEvents)) state.securityEvents = [];
+  if (!Array.isArray(state.problems)) state.problems = [];
+  if (!Array.isArray(state.providersUsed)) state.providersUsed = [];
+  if (!Array.isArray(state.adaptiveTrace)) state.adaptiveTrace = [];
+  if (!Array.isArray(state.plan)) state.plan = [];
+  if (!Array.isArray(state.verifyCommands)) state.verifyCommands = [];
+  if (!state.usageTotals || typeof state.usageTotals !== "object") state.usageTotals = { inputTokens: 0, outputTokens: 0 };
+  if (!state._checkpoint || typeof state._checkpoint !== "object") {
+    state._checkpoint = {
+      errorCounts: {},
+      lastErrorSignature: "",
+      lastErrorSummary: "",
+      lastErrorFiles: [],
+      excludedProviders: [],
+      excludedModels: [],
+      lastDevProvider: null,
+      lastDevModel: null,
+      hadFailureBeforePass: false,
+      initialErrorInfo: null,
+      decisionNote: "",
+      workingSummary: [],
+      tierIndex: 0,
+      escalationLadder: [],
+    };
+  }
 
   // Uniwersalny limit czasu zegarowego (dla local_free, api_free i promo_credits) z czystym checkpointem
   const runClockStartMs = Date.now();

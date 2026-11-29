@@ -37,12 +37,30 @@ export function stdioCommandBase(command: string): string {
   return (parts[parts.length - 1] || "").toLowerCase().replace(/\.(exe|cmd|bat)$/i, "");
 }
 
+const STDIO_BLOCKED_ENV_KEYS = new Set([
+  "NODE_OPTIONS",
+  "LD_PRELOAD",
+  "LD_LIBRARY_PATH",
+  "DYLD_INSERT_LIBRARIES",
+  "DYLD_LIBRARY_PATH",
+  "PYTHONPATH",
+  "PYTHONSTARTUP",
+  "PERL5OPT",
+  "RUBYOPT",
+  "GIT_SSH_COMMAND",
+  "BASH_ENV",
+  "ENV",
+]);
+
 /** Pure: walidacja konfiguracji serwera stdio przed wysłaniem do electron/mcp-stdio.cjs. */
 export function validateStdioConfig(raw: McpServerConfig): ValidatedStdioConfig {
   const name = String(raw.name || "").trim().slice(0, 60);
   const command = String(raw.command || "").trim();
   if (!name || !/^[a-z0-9 _.-]+$/i.test(name)) {
     throw new Error("Nazwa serwera MCP jest nieprawidłowa.");
+  }
+  if (command.includes("/") || command.includes("\\")) {
+    throw new Error("Ścieżki do zewnętrznych binarek w poleceniu MCP są zablokowane — podaj nazwę programu z PATH.");
   }
   const base = stdioCommandBase(command);
   if (!STDIO_ALLOWED_COMMANDS.has(base)) {
@@ -52,9 +70,21 @@ export function validateStdioConfig(raw: McpServerConfig): ValidatedStdioConfig 
   if (args.some((arg) => arg.length > 4096 || /[\r\n\0]/.test(arg))) {
     throw new Error("Argument MCP jest zbyt długi lub zawiera niedozwolone znaki sterujące.");
   }
+  if (
+    ((base === "node" || base === "bun") && args.some((a) => /^(?:-e|--eval|-p|--print|--import|-r|--require)(?:=|$)/i.test(a))) ||
+    ((base === "python" || base === "python3") && args.some((a) => /^-c$/i.test(a))) ||
+    (base === "deno" && args[0] === "eval") ||
+    (base === "npx" && args.some((a) => /^(?:-c|--call)(?:=|$)/i.test(a)))
+  ) {
+    throw new Error("Flagi wykonywania kodu inline (-e/-c/eval) w serwerze MCP są zablokowane.");
+  }
   const env: Record<string, string> = {};
   if (raw.env && typeof raw.env === "object" && !Array.isArray(raw.env)) {
     for (const [k, v] of Object.entries(raw.env).slice(0, 50)) {
+      const upper = String(k || "").toUpperCase();
+      if (STDIO_BLOCKED_ENV_KEYS.has(upper)) {
+        throw new Error(`Zmienna środowiskowa „${k}” jest zablokowana przez politykę bezpieczeństwa MCP.`);
+      }
       if (/^[A-Z_][A-Z0-9_]*$/i.test(k) && String(v).length <= 10_000) {
         env[k] = String(v);
       }

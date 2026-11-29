@@ -142,7 +142,11 @@ export async function smartHome(
   if (!homeAssistantUrl || !homeAssistantToken) {
     return "Home Assistant nie jest skonfigurowany. Dodaj adres i token w ⚙ Ustawienia.";
   }
-  const domain = entityId.split(".")[0] || "homeassistant";
+  const cleanEntity = String(entityId || "").trim();
+  if (!/^[a-z0-9_]+\.[a-z0-9_]+$/i.test(cleanEntity)) {
+    return `Nieprawidłowy identyfikator urządzenia Home Assistant („${cleanEntity}”) — użyj formatu domena.nazwa (np. light.salon).`;
+  }
+  const domain = cleanEntity.split(".")[0];
   const service = action === "on" ? "turn_on" : action === "off" ? "turn_off" : "toggle";
   const base = homeAssistantUrl.replace(/\/$/, "");
   const target = `${base}/api/services/${domain}/${service}`;
@@ -154,7 +158,7 @@ export async function smartHome(
         "content-type": "application/json",
         authorization: `Bearer ${homeAssistantToken}`,
       },
-      body: JSON.stringify({ entity_id: entityId }),
+      body: JSON.stringify({ entity_id: cleanEntity }),
     }, 12000);
     if (!res.ok) return `Home Assistant odrzucił żądanie (${res.status}).`;
     const label = action === "on" ? "włączone" : action === "off" ? "wyłączone" : "przełączone";

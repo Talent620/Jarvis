@@ -1,5 +1,5 @@
 import { store } from "./store";
-import { fetchTimeout } from "./http";
+import { appTokenHeader, fetchTimeout } from "./http";
 
 function base(): string | null {
   const u = store.settings.syncUrl?.trim();
@@ -14,7 +14,7 @@ async function call(path: string, body?: unknown): Promise<any> {
     // Backend robi po stronie serwera kilka zapytań do Google — dajemy zapas czasu (15 s).
     const res = await fetchTimeout(`${b}${path}`, {
       method: "POST",
-      headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" },
+      headers: { authorization: `Bearer ${tok}`, "content-type": "application/json", ...appTokenHeader() },
       body: JSON.stringify(body || {}),
     }, 15000);
     const data = await res.json().catch(() => ({}));

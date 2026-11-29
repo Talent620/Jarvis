@@ -235,14 +235,60 @@ export function evaluateCommandPolicy(command, args = [], repoRoot = null) {
     }
     return { ok: true, command: cmd, args: argList };
   }
+  if (cmd === "pytest") {
+    if (argList.some((a) => /^-(?:o|c)$|^--(?:override-ini|rootdir|confcutdir|import-mode|basetemp)(?:=|$)/i.test(a))) {
+      return { ok: false, rule: "pytest-flags", reason: "Flagi nadpisywania katalogu/konfiguracji pytest (-o/-c/--rootdir) są zablokowane." };
+    }
+    if (repoRoot) {
+      for (const a of argList) {
+        if (!a.startsWith("-") && (a.includes("/") || a.includes("\\") || a.endsWith(".py") || a.startsWith("."))) {
+          try {
+            const abs = insideRoot(repoRoot, a.split("::")[0]);
+            const rel = path.relative(repoRoot, abs).split(path.sep).join("/");
+            assertSafeRepoFile(rel, "read");
+          } catch (e) {
+            return { ok: false, rule: "pytest-path-boundary", reason: e instanceof Error ? e.message : String(e) };
+          }
+        }
+      }
+    }
+    return { ok: true, command: cmd, args: argList };
+  }
   if (cmd === "rg") {
-    if (argList.some((a) => /^--pre(?:=|$)|^--pre-glob/i.test(a))) {
-      return { ok: false, rule: "rg-no-preprocessor", reason: "Flaga --pre w ripgrep (wykonanie zewnętrznego polecenia) jest zablokowana." };
+    if (argList.some((a) => /^--pre(?:=|$)|^--pre-glob|^--no-ignore|^--unrestricted$|^--follow$|^-L$|^-[a-zA-Z]*u/i.test(a))) {
+      return {
+        ok: false,
+        rule: "rg-restricted-flags",
+        reason: "Flagi --pre / --no-ignore / -u / --follow w ripgrep są zablokowane przez politykę bezpieczeństwa.",
+      };
+    }
+    if (repoRoot) {
+      let patternSeen = false;
+      for (let i = 0; i < argList.length; i++) {
+        const a = argList[i];
+        if (a === "-e" || a === "--regexp" || a === "-g" || a === "--glob" || a === "-t" || a === "--type" || a === "-m" || a === "--max-count" || a === "-A" || a === "-B" || a === "-C") {
+          if (a === "-e" || a === "--regexp") patternSeen = true;
+          i += 1;
+          continue;
+        }
+        if (a.startsWith("-")) continue;
+        if (!patternSeen) {
+          patternSeen = true;
+          continue;
+        }
+        try {
+          const abs = insideRoot(repoRoot, a);
+          const rel = path.relative(repoRoot, abs).split(path.sep).join("/");
+          if (rel && rel !== ".") assertSafeRepoFile(rel, "read");
+        } catch (e) {
+          return { ok: false, rule: "rg-path-boundary", reason: e instanceof Error ? e.message : String(e) };
+        }
+      }
     }
     return { ok: true, command: cmd, args: argList };
   }
 
-  return { ok: true, command: cmd, args: argList };
+  return { ok: false, rule: "command-unhandled", reason: `Brak jawnej reguły bezpieczeństwa dla polecenia "${cmd}".` };
 }
 
 const MAX_CMD_OUTPUT = 180_000;
@@ -936,14 +982,22 @@ export function createForgeWorkspace({ repoRoot, runId, storageDir, protectedPat
       if (name === "search_code") {
         const query = String(args.query || "").trim();
         if (!query) return { ok: false, error: "Podaj frazę wyszukiwania 'query'." };
+        if (query.length > 240) return { ok: false, error: "Fraza wyszukiwania 'query' jest zbyt długa (max 240 znaków)." };
         const prefix = String(args.path_prefix || "").replace(/\\/g, "/").replace(/^\.\//, "");
         const maxResults = Math.min(80, Math.max(5, Number(args.max_results) || 40));
         const idx = getIndex();
+        const escapeLit = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        // Ochrona przed katastrofalnym backtrackingiem (ReDoS) przy niezaufanych kwantyfikatorach zagnieżdżonych
+        const hasNestedQuantifier = /\([^)]*(?:[+*]|\{\d+,?\d*\})[^)]*\)\s*(?:[+*?]|\{\d+,?\d*\})/.test(query);
         let re;
-        try {
-          re = new RegExp(query, "i");
-        } catch {
-          re = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+        if (hasNestedQuantifier) {
+          re = new RegExp(escapeLit(query), "i");
+        } else {
+          try {
+            re = new RegExp(query, "i");
+          } catch {
+            re = new RegExp(escapeLit(query), "i");
+          }
         }
         const hits = [];
         const injectionHits = new Set();
@@ -957,7 +1011,8 @@ export function createForgeWorkspace({ repoRoot, runId, storageDir, protectedPat
           } catch { continue; }
           const lines = txt.split(/\r?\n/);
           for (let i = 0; i < lines.length; i++) {
-            if (re.test(lines[i])) {
+            const candidateLine = lines[i].length > 4000 ? lines[i].slice(0, 4000) : lines[i];
+            if (re.test(candidateLine)) {
               const snippet = redactSecrets(lines[i].trim()).text.slice(0, 200);
               for (const d of detectPromptInjection(snippet)) injectionHits.add(d);
               hits.push({ path: f.path, line: i + 1, text: snippet });
@@ -1071,9 +1126,20 @@ export function createForgeWorkspace({ repoRoot, runId, storageDir, protectedPat
         if (secrets.length) {
           return { ok: false, error: `Zablokowano zapis pliku "${rel}": wykryto potencjalny sekret (${secrets.join(", ")}).` };
         }
+        const beforeSyntax = existed ? quickSyntaxCheck(abs) : { ok: false };
         ensureSnapshot(rel, abs);
         atomicWriteFile(abs, content);
         const syntax = quickSyntaxCheck(abs);
+        if (!syntax.ok && existed && beforeSyntax.ok) {
+          atomicWriteFile(abs, before);
+          return {
+            ok: false,
+            path: rel,
+            reverted: true,
+            syntax,
+            error: `Odrzucono nadpisanie i przywrócono poprzednią czystą wersję "${rel}" — błąd składni (${syntax.checker}): ${syntax.error}.`,
+          };
+        }
         const change = recordFileChange(rel, existed ? "modified" : "created", before, content, syntax);
         return {
           ok: syntax.ok,

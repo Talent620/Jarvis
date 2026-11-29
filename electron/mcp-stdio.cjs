@@ -28,12 +28,24 @@ function cleanConfig(root, raw = {}) {
   const name = String(raw.name || "").trim().slice(0, 60);
   const command = String(raw.command || "").trim();
   if (!/^[a-z0-9 _.-]+$/i.test(name)) throw new Error("Nazwa serwera MCP jest nieprawidłowa.");
-  if (!ALLOWED_COMMANDS.has(commandName(command))) {
-    throw new Error(`Program „${commandName(command) || command}” nie znajduje się na allowliście MCP.`);
+  if ((command.includes("/") || command.includes("\\")) && command !== process.execPath) {
+    throw new Error("Ścieżki do zewnętrznych binarek w poleceniu MCP są zablokowane — podaj nazwę programu z PATH.");
+  }
+  const cmdBase = commandName(command);
+  if (!ALLOWED_COMMANDS.has(cmdBase)) {
+    throw new Error(`Program „${cmdBase || command}” nie znajduje się na allowliście MCP.`);
   }
   const args = Array.isArray(raw.args) ? raw.args.map(String).slice(0, 80) : [];
   if (args.some((arg) => arg.length > 4096 || /[\r\n\0]/.test(arg))) {
     throw new Error("Argument MCP jest zbyt długi lub nieprawidłowy.");
+  }
+  if (
+    ((cmdBase === "node" || cmdBase === "bun") && args.some((a) => /^(?:-e|--eval|-p|--print|--import|-r|--require)(?:=|$)/i.test(a))) ||
+    ((cmdBase === "python" || cmdBase === "python3") && args.some((a) => /^-c$/i.test(a))) ||
+    (cmdBase === "deno" && args[0] === "eval") ||
+    (cmdBase === "npx" && args.some((a) => /^(?:-c|--call)(?:=|$)/i.test(a)))
+  ) {
+    throw new Error("Flagi wykonywania kodu inline (-e/-c/eval) w serwerze MCP są zablokowane.");
   }
   const env = {};
   if (raw.env && typeof raw.env === "object" && !Array.isArray(raw.env)) {

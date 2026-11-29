@@ -832,6 +832,14 @@ export async function resumeAutopilotMission({
   store.appendEvent(runId, ev);
   onEvent?.(ev, saved);
 
+  const savedIter = Number(saved.iteration || 0);
+  const savedMaxIter = Number(saved.maxIterations || 12);
+  const effectiveMaxIter = maxIterations
+    ? Math.max(savedIter + 1, savedMaxIter, Number(maxIterations))
+    : savedIter >= savedMaxIter
+      ? savedIter + 8
+      : savedMaxIter;
+
   const run = await executeForgeRun({
     repoRoot: root,
     storageDir,
@@ -839,7 +847,7 @@ export async function resumeAutopilotMission({
     resumeRunId: runId,
     costPolicy: saved.costPolicy || "zero_cost",
     overrideKeys,
-    maxIterations: maxIterations ? Math.max(Number(saved.maxIterations || 0), Number(maxIterations)) : (saved.maxIterations || 12),
+    maxIterations: effectiveMaxIter,
     maxRepairCycles: saved.maxRepairCycles || 3,
     maxDurationMs: maxDurationMs !== null ? Number(maxDurationMs) : (saved.maxDurationMs || 0),
     adaptive: true,

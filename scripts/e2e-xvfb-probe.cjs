@@ -120,10 +120,20 @@ class CDP {
     return new Promise((resolve, reject) => {
       this.ws.once("open", resolve);
       this.ws.once("error", reject);
+      const rejectAll = (reason) => {
+        for (const [, { rej, timer }] of this.pending) {
+          clearTimeout(timer);
+          rej(new Error(reason));
+        }
+        this.pending.clear();
+      };
+      this.ws.on("close", () => rejectAll("CDP WebSocket closed"));
+      this.ws.on("error", (err) => rejectAll(err?.message || "CDP WebSocket error"));
       this.ws.on("message", (raw) => {
         const msg = JSON.parse(String(raw));
         if (msg.id && this.pending.has(msg.id)) {
-          const { res, rej } = this.pending.get(msg.id);
+          const { res, rej, timer } = this.pending.get(msg.id);
+          clearTimeout(timer);
           this.pending.delete(msg.id);
           if (msg.error) rej(new Error(msg.error.message));
           else res(msg.result);
@@ -133,10 +143,16 @@ class CDP {
       });
     });
   }
-  send(method, params = {}) {
+  send(method, params = {}, timeoutMs = 15000) {
     const id = ++this.id;
     return new Promise((res, rej) => {
-      this.pending.set(id, { res, rej });
+      const timer = setTimeout(() => {
+        if (this.pending.has(id)) {
+          this.pending.delete(id);
+          rej(new Error(`CDP timeout (${method})`));
+        }
+      }, timeoutMs);
+      this.pending.set(id, { res, rej, timer });
       this.ws.send(JSON.stringify({ id, method, params }));
     });
   }
@@ -256,6 +272,12 @@ async function main() {
 
   await new Promise((r) => bridge.listen(BRIDGE_PORT, "127.0.0.1", r));
 
+  const killTree = (proc) => {
+    if (!proc || !proc.pid) return;
+    try { process.kill(-proc.pid, "SIGKILL"); } catch { /* ignore */ }
+    try { proc.kill("SIGKILL"); } catch { /* ignore */ }
+  };
+
   const vite = spawn(
     process.execPath,
     [path.join(REPO, "node_modules/vite/bin/vite.js"), "--port", String(VITE_PORT), "--host", "127.0.0.1"],
@@ -263,6 +285,7 @@ async function main() {
       cwd: REPO,
       env: { ...xEnv, JARVIS_LICENSE_REQUIRED: "false" },
       stdio: "ignore",
+      detached: true,
     },
   );
 
@@ -279,8 +302,17 @@ async function main() {
       "--window-size=1200,860",
       "about:blank",
     ],
-    { env: xEnv, stdio: "ignore" },
+    { env: xEnv, stdio: "ignore", detached: true },
   );
+
+  for (const sig of ["SIGINT", "SIGTERM"]) {
+    process.once(sig, () => {
+      killTree(chrome);
+      killTree(vite);
+      killTree(xvfbProc);
+      process.exit(130);
+    });
+  }
 
   const checks = [];
   const assertCheck = (name, ok, detail) => {
@@ -598,11 +630,9 @@ async function main() {
   } finally {
     if (cdp) cdp.close();
     bridge.close();
-    try { chrome.kill("SIGKILL"); } catch { /* ignore */ }
-    try { vite.kill("SIGKILL"); } catch { /* ignore */ }
-    if (xvfbProc) {
-      try { xvfbProc.kill("SIGKILL"); } catch { /* ignore */ }
-    }
+    killTree(chrome);
+    killTree(vite);
+    if (xvfbProc) killTree(xvfbProc);
     await sleep(300);
     try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch { /* ignore */ }
   }

@@ -166,13 +166,26 @@ interface PlatformManifestJson {
   apkSha256?: string;
 }
 
+export function isTrustedReleaseUrl(raw?: string): boolean {
+  if (!raw) return false;
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== "https:") return false;
+    const h = u.hostname.toLowerCase();
+    if (h === "github.com") return u.pathname.toLowerCase().startsWith(`/${REPO.toLowerCase()}/releases/`);
+    return h === "objects.githubusercontent.com" || h === "release-assets.githubusercontent.com";
+  } catch {
+    return false;
+  }
+}
+
 /** Pure: zbuduj czytelną listę wszystkich dostępnych instalatorów (Ubuntu/Windows/Android) z wydania. */
 export function buildDownloadsCatalog(
   assets: RawReleaseAsset[],
   activePlatform: Plat,
   manifestData?: PlatformManifestJson | null,
 ): UpdateAssetItem[] {
-  const find = (name: string) => assets.find((a) => a.name === name);
+  const find = (name: string) => assets.find((a) => a.name === name && isTrustedReleaseUrl(a.browser_download_url));
   const out: UpdateAssetItem[] = [];
 
   const appImage = find("JARVIS.AppImage");
@@ -287,7 +300,7 @@ export async function checkForUpdate(): Promise<UpdateInfo | { error: string }> 
     let verifiedBuild = false;
     let manifestJson: PlatformManifestJson | null = null;
     const manifest = assets.find((a) => a.name === MANIFEST[p]);
-    const manifestUrl = manifest?.browser_download_url || "";
+    const manifestUrl = isTrustedReleaseUrl(manifest?.browser_download_url) ? (manifest?.browser_download_url || "") : "";
     const isGithubDownloadCrossOrigin =
       typeof window !== "undefined" &&
       /^https?:$/i.test(window.location?.protocol || "") &&
@@ -317,18 +330,20 @@ export async function checkForUpdate(): Promise<UpdateInfo | { error: string }> 
     try { localStorage.setItem("jarvis.update.lastCheck", String(checkedAt)); } catch { /* storage może być wyłączony */ }
     const downloads = buildDownloadsCatalog(assets, p, manifestJson);
     const primarySha = p === "android" ? manifestJson?.apkSha256 : manifestJson?.sha256;
+    const safePrimaryUrl = isTrustedReleaseUrl(primaryAsset?.browser_download_url) ? primaryAsset!.browser_download_url! : downloadUrl(p);
+    const safeHtmlUrl = isTrustedReleaseUrl(d.html_url) ? d.html_url : releasePageUrl("latest");
     return {
       current: cur || "?",
       latest: latestISO ? latestISO.slice(0, 16).replace("T", " ") : "?",
       newer: verifiedBuild ? isNewer(cur, latestISO) : isNewerLegacyAsset(cur, latestISO),
-      url: p === "ios" ? downloadUrl(p) : primaryAsset?.browser_download_url || downloadUrl(p),
+      url: p === "ios" ? downloadUrl(p) : safePrimaryUrl,
       platform: p,
       assetAvailable: p === "web" ? !!manifest : p === "ios" ? true : !!primaryAsset,
       verifiedBuild,
       size: primaryAsset?.size,
       sha256: primarySha,
       releaseTag: typeof d.tag_name === "string" ? d.tag_name : "latest",
-      releaseUrl: typeof d.html_url === "string" ? d.html_url : releasePageUrl("latest"),
+      releaseUrl: safeHtmlUrl,
       downloads,
       checkedAt,
     };

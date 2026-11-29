@@ -89,8 +89,16 @@ const MessageBubble = memo(
     onRetry?: () => void;
     onTrimAndRetry?: () => void;
   }) {
-    const isErrorMsg = m.role === "assistant" && !!m.text && (m.text.startsWith("⚠") || m.text.startsWith("❌"));
+    const isErrorMsg = m.role === "assistant" && !!m.text && m.text.startsWith("⚠");
     const displayText = isErrorMsg ? m.text.split("\n💡 Rozwiązanie:")[0] : m.text;
+    const safeCitations = (m.citations || []).filter((c) => {
+      try {
+        const u = new URL(String(c?.url || ""));
+        return u.protocol === "https:" || u.protocol === "http:";
+      } catch {
+        return false;
+      }
+    });
     return (
       <div className={`bubble ${m.role}`}>
         {m.image && (
@@ -112,8 +120,8 @@ const MessageBubble = memo(
         {isErrorMsg && (
           <ErrorRemedyCard
             errorText={m.text}
-            onRetry={onRetry}
-            onTrimAndRetry={onTrimAndRetry}
+            onRetry={isLastAssistant ? onRetry : undefined}
+            onTrimAndRetry={isLastAssistant ? onTrimAndRetry : undefined}
           />
         )}
         {m.role === "assistant" && m.text && (
@@ -128,11 +136,11 @@ const MessageBubble = memo(
             via {providerShortName(m.via)}{m.fellBack ? " · zapasowy" : ""}
           </div>
         )}
-        {m.citations && m.citations.length > 0 && (
+        {safeCitations.length > 0 && (
           <div className="citations">
             <div className="cit-head">Źródła</div>
-            {m.citations.map((c, i) => (
-              <a key={c.url} className="cit" href={c.url} target="_blank" rel="noopener">
+            {safeCitations.map((c, i) => (
+              <a key={`${c.url}-${i}`} className="cit" href={c.url} target="_blank" rel="noopener noreferrer">
                 [{i + 1}] {c.title}
               </a>
             ))}

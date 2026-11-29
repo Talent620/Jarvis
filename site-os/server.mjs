@@ -203,6 +203,19 @@ async function writeJson(file, value, mode = undefined) {
   await rename(temp, file);
 }
 
+const fileLocks = new Map();
+function withFileLock(file, fn) {
+  const prev = fileLocks.get(file) || Promise.resolve();
+  const next = prev.catch(() => {}).then(fn);
+  fileLocks.set(
+    file,
+    next.finally(() => {
+      if (fileLocks.get(file) === next) fileLocks.delete(file);
+    }),
+  );
+  return next;
+}
+
 async function ensureState() {
   await mkdir(dataDir, { recursive: true });
   await mkdir(uploadsDir, { recursive: true });
@@ -221,7 +234,7 @@ async function ensureState() {
     }]);
   }
   const previous = await readJson(runtimeFile, {});
-  const stateRuntime = {
+  return {
     name: "JARVIS Site OS",
     version,
     localUrl,
@@ -233,8 +246,6 @@ async function ensureState() {
     tunnelUrl: "",
     lastJarvisSeen: Number(previous.lastJarvisSeen || 0)
   };
-  await writeJson(runtimeFile, stateRuntime, 0o600);
-  return stateRuntime;
 }
 
 const runtime = await ensureState();
@@ -837,8 +848,10 @@ const server = http.createServer(async (req, res) => {
       if (!lead.name || !/^\S+@\S+\.\S+$/.test(lead.email) || !lead.message) {
         return send(req, res, 400, { ok: false, error: "Uzupełnij imię, poprawny e-mail i wiadomość." }, {}, pathname);
       }
-      const list = await readJson(leadsFile, []);
-      await writeJson(leadsFile, [lead, ...(Array.isArray(list) ? list : [])].slice(0, 2000));
+      await withFileLock(leadsFile, async () => {
+        const list = await readJson(leadsFile, []);
+        await writeJson(leadsFile, [lead, ...(Array.isArray(list) ? list : [])].slice(0, 2000));
+      });
       broadcastEvent("lead-created", { projectId: lead.projectId, leadId: lead.id });
       return send(req, res, 201, { ok: true, id: lead.id }, {}, pathname);
     }
@@ -918,7 +931,6 @@ const server = http.createServer(async (req, res) => {
       if (!projectExists || typeof input.prompt !== "string" || !input.prompt.trim()) {
         return send(req, res, 400, { ok: false, error: "Projekt i polecenie są wymagane." }, {}, pathname);
       }
-      const list = await readJson(commandsFile, []);
       const command = {
         id: randomUUID(),
         projectId: input.projectId,
@@ -927,7 +939,10 @@ const server = http.createServer(async (req, res) => {
         status: "pending",
         createdAt: Date.now()
       };
-      await writeJson(commandsFile, [command, ...(Array.isArray(list) ? list : [])].slice(0, 200));
+      await withFileLock(commandsFile, async () => {
+        const list = await readJson(commandsFile, []);
+        await writeJson(commandsFile, [command, ...(Array.isArray(list) ? list : [])].slice(0, 200));
+      });
       broadcastEvent("command-queued", { commandId: command.id, projectId: command.projectId });
       return send(req, res, 201, {
         ok: true,
@@ -953,24 +968,30 @@ const server = http.createServer(async (req, res) => {
     const commandMatch = pathname.match(/^\/api\/public\/commands\/([a-f0-9-]+)$/i);
     if (req.method === "PUT" && commandMatch) {
       const input = await bodyJson(req);
-      const list = await readJson(commandsFile, []);
-      const command = (Array.isArray(list) ? list : []).find((item) => item.id === commandMatch[1]);
-      if (!command) return send(req, res, 404, { ok: false, error: "Nie znaleziono polecenia." }, {}, pathname);
-      command.status = input.status === "failed" ? "failed" : "done";
-      command.error = typeof input.error === "string" ? input.error.slice(0, 1000) : null;
-      command.completedAt = Date.now();
-      if (typeof input.html === "string" && input.html.trim()) {
-        const projectList = await projects();
-        const existing = projectList.find((item) => item.id === command.projectId);
-        if (existing) {
-          const project = cleanProject({ html: input.html, versionLabel: "Przed zmianą JARVIS AI" }, existing);
-          await saveProjects([project, ...projectList.filter((item) => item.id !== project.id)]);
-          broadcastEvent("project-updated", { projectId: project.id, source: "jarvis" });
+      const outcome = await withFileLock(commandsFile, async () => {
+        const list = await readJson(commandsFile, []);
+        const command = (Array.isArray(list) ? list : []).find((item) => item.id === commandMatch[1]);
+        if (!command) return null;
+        command.status = input.status === "failed" ? "failed" : "done";
+        command.error = typeof input.error === "string" ? input.error.slice(0, 1000) : null;
+        command.completedAt = Date.now();
+        if (typeof input.html === "string" && input.html.trim()) {
+          await withFileLock(projectsFile, async () => {
+            const projectList = await projects();
+            const existing = projectList.find((item) => item.id === command.projectId);
+            if (existing) {
+              const project = cleanProject({ html: input.html, versionLabel: "Przed zmianą JARVIS AI" }, existing);
+              await saveProjects([project, ...projectList.filter((item) => item.id !== project.id)]);
+              broadcastEvent("project-updated", { projectId: project.id, source: "jarvis" });
+            }
+          });
         }
-      }
-      await writeJson(commandsFile, list);
-      broadcastEvent("command-done", { commandId: command.id, projectId: command.projectId, status: command.status, error: command.error });
-      return send(req, res, 200, { ok: true, command }, {}, pathname);
+        await writeJson(commandsFile, list);
+        return command;
+      });
+      if (!outcome) return send(req, res, 404, { ok: false, error: "Nie znaleziono polecenia." }, {}, pathname);
+      broadcastEvent("command-done", { commandId: outcome.id, projectId: outcome.projectId, status: outcome.status, error: outcome.error });
+      return send(req, res, 200, { ok: true, command: outcome }, {}, pathname);
     }
 
     if (req.method === "GET" && pathname === "/api/projects") {
@@ -984,33 +1005,52 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === "POST" && (pathname === "/api/projects" || pathname === "/api/public/projects")) {
       const input = await bodyJson(req);
-      const list = await projects();
-      // P1-4 UPSERT: aktualizuj istniejący projekt po id lub jarvisProjectId zamiast tworzyć duplikaty
-      const matched = list.find((item) =>
-        (typeof input.id === "string" && input.id && item.id === input.id) ||
-        (typeof input.jarvisProjectId === "string" && input.jarvisProjectId && item.jarvisProjectId === input.jarvisProjectId)
-      );
-      const project = cleanProject(input, matched);
-      await saveProjects([project, ...list.filter((item) => item.id !== project.id)]);
+      const { project, matched } = await withFileLock(projectsFile, async () => {
+        const list = await projects();
+        // P1-4 UPSERT: aktualizuj istniejący projekt po id lub jarvisProjectId zamiast tworzyć duplikaty
+        const found = list.find((item) =>
+          (typeof input.id === "string" && input.id && item.id === input.id) ||
+          (typeof input.jarvisProjectId === "string" && input.jarvisProjectId && item.jarvisProjectId === input.jarvisProjectId)
+        );
+        const cleaned = cleanProject(input, found);
+        await saveProjects([cleaned, ...list.filter((item) => item.id !== cleaned.id)]);
+        return { project: cleaned, matched: found };
+      });
       broadcastEvent("project-updated", { projectId: project.id, source: matched ? "upsert" : "create" });
       return send(req, res, matched ? 200 : 201, { ok: true, project, upserted: Boolean(matched) }, {}, pathname);
     }
 
     const projectMatch = pathname.match(/^\/api\/(?:public\/)?projects\/([a-f0-9-]+)$/i);
     if (projectMatch) {
-      const list = await projects();
-      const existing = list.find((item) => item.id === projectMatch[1]);
-      if (!existing) return send(req, res, 404, { ok: false, error: "Nie znaleziono projektu." }, {}, pathname);
-      if (req.method === "GET") return send(req, res, 200, { ok: true, project: existing }, {}, pathname);
+      if (req.method === "GET") {
+        const list = await projects();
+        const existing = list.find((item) => item.id === projectMatch[1]);
+        if (!existing) return send(req, res, 404, { ok: false, error: "Nie znaleziono projektu." }, {}, pathname);
+        return send(req, res, 200, { ok: true, project: existing }, {}, pathname);
+      }
       if (req.method === "PUT") {
         const input = await bodyJson(req);
-        const project = cleanProject(input, existing);
-        await saveProjects([project, ...list.filter((item) => item.id !== project.id)]);
-        broadcastEvent("project-updated", { projectId: project.id, source: "editor" });
-        return send(req, res, 200, { ok: true, project }, {}, pathname);
+        const updated = await withFileLock(projectsFile, async () => {
+          const list = await projects();
+          const existing = list.find((item) => item.id === projectMatch[1]);
+          if (!existing) return null;
+          const project = cleanProject(input, existing);
+          await saveProjects([project, ...list.filter((item) => item.id !== project.id)]);
+          return project;
+        });
+        if (!updated) return send(req, res, 404, { ok: false, error: "Nie znaleziono projektu." }, {}, pathname);
+        broadcastEvent("project-updated", { projectId: updated.id, source: "editor" });
+        return send(req, res, 200, { ok: true, project: updated }, {}, pathname);
       }
       if (req.method === "DELETE") {
-        await saveProjects(list.filter((item) => item.id !== existing.id));
+        const deleted = await withFileLock(projectsFile, async () => {
+          const list = await projects();
+          const existing = list.find((item) => item.id === projectMatch[1]);
+          if (!existing) return false;
+          await saveProjects(list.filter((item) => item.id !== existing.id));
+          return true;
+        });
+        if (!deleted) return send(req, res, 404, { ok: false, error: "Nie znaleziono projektu." }, {}, pathname);
         return send(req, res, 200, { ok: true }, {}, pathname);
       }
     }
@@ -1040,6 +1080,7 @@ const server = http.createServer(async (req, res) => {
     if (await serveStatic(req, res, pathname)) return;
     send(req, res, 404, { ok: false, error: "Nie znaleziono." }, {}, pathname);
   } catch (error) {
+    if (res.headersSent || res.writableEnded) return;
     const status = Number(error?.statusCode) || 500;
     if (status >= 500) console.error("[Site OS] Błąd żądania:", error instanceof Error ? error.message : "unknown");
     send(req, res, status, { ok: false, error: error instanceof Error ? error.message : "Błąd Site OS." }, {}, pathname);
@@ -1064,7 +1105,8 @@ server.on("error", async (error) => {
   }
 });
 
-server.listen(port, host, () => {
+server.listen(port, host, async () => {
+  await updateRuntime().catch(() => {});
   console.log("");
   console.log("JARVIS Site OS " + version);
   console.log("Edytor: " + localUrl);

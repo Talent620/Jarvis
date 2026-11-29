@@ -533,7 +533,7 @@ function registerDesktopControl() {
         }
       },
     });
-    if (dl && dl.ok && dl.filePath) {
+    if (dl && dl.ok && dl.filePath && dl.verifiedSha256 === true) {
       verifiedUpdatePaths.add(path.resolve(dl.filePath));
     }
     return dl;
@@ -968,15 +968,55 @@ if (!gotLock) {
     // zostawiamy ją bez zmian. Permisywne nagłówki dokładamy WYŁĄCZNIE, gdy odpowiedź
     // ich nie ma (czyli tam, gdzie i tak były potrzebne, by zapytanie zadziałało) —
     // zero regresji wobec dotychczasowego zachowania, a koniec blankietowego „*".
+    const isMainRendererFrame = (details) => {
+      if (!mainWindow || mainWindow.isDestroyed()) return false;
+      const wc = mainWindow.webContents;
+      if (typeof details.webContentsId === "number" && details.webContentsId !== wc.id) return false;
+      if (details.frame && wc.mainFrame && details.frame !== wc.mainFrame) return false;
+      return true;
+    };
+
+    // W produkcyjnym Electronie główna ramka ładuje `file://.../dist/index.html`, co wysyła `Origin: null`.
+    // Lokalny Forge (:3220) i Site OS (:3210) słusznie odrzucają `Origin: null` (ochrona przed sandboxowanymi iframe).
+    // Dla ZWERYFIKOWANEJ głównej ramki Electrona podmieniamy `Origin: null` na `http://127.0.0.1` wyłącznie dla loopback :3210/:3220.
+    session.defaultSession.webRequest.onBeforeSendHeaders(
+      {
+        urls: [
+          "http://127.0.0.1:3210/*",
+          "http://localhost:3210/*",
+          "http://127.0.0.1:3220/*",
+          "http://localhost:3220/*",
+        ],
+      },
+      (details, cb) => {
+        const reqHeaders = { ...(details.requestHeaders || {}) };
+        if (isMainRendererFrame(details)) {
+          const origKey = Object.keys(reqHeaders).find((k) => k.toLowerCase() === "origin");
+          const origVal = origKey ? String(reqHeaders[origKey] || "") : "";
+          if (!origVal || origVal === "null" || origVal.startsWith("file://")) {
+            if (origKey && origKey !== "Origin") delete reqHeaders[origKey];
+            reqHeaders.Origin = "http://127.0.0.1";
+          }
+        }
+        cb({ requestHeaders: reqHeaders });
+      },
+    );
+
     session.defaultSession.webRequest.onHeadersReceived((details, cb) => {
       const headers = details.responseHeaders || {};
+      // NIGDY nie wstrzykuj permisywnego CORS do podrzędnych ramek (np. <iframe srcDoc sandbox="allow-scripts"> w WebStudio),
+      // aby nieuprzywilejowany podgląd HTML nie mógł czytać odpowiedzi z localhost (:11434/:7860) ani sieci LAN.
+      if (!isMainRendererFrame(details)) {
+        cb({ responseHeaders: headers });
+        return;
+      }
       const hasAcao = Object.keys(headers).some((h) => h.toLowerCase() === "access-control-allow-origin");
       if (hasAcao) {
         cb({ responseHeaders: headers }); // serwer ma własną politykę — nie ruszamy
         return;
       }
       // Nie wstrzykuj Access-Control-Allow-Origin: * do wewnętrznych usług administracyjnych Site OS (:3210) i Forge (:3220),
-      // które świadomie pomijają ACAO, by zablokować odczyt sesji z niezaufanych ramek (np. Origin: null).
+      // które same zwracają precyzyjny Access-Control-Allow-Origin dla zaufanego lokalnego Origina.
       try {
         const u = new URL(details.url || "");
         const h = u.hostname.toLowerCase();

@@ -162,7 +162,8 @@ export function insideRoot(root, requested = ".") {
 
 const SENSITIVE_FILE_PATTERNS = [
   /(?:^|\/)\.env(?:\.(?!example$|sample$|template$)[^/]+)?$/i,
-  /(?:^|\/)(?:\.npmrc|\.pypirc|\.netrc|\.modal\.toml|id_rsa|id_ed25519|id_ecdsa|credentials\.json|secrets\.json)$/i,
+  /(?:^|\/)\.dev\.vars(?:\.[^/]+)?$/i,
+  /(?:^|\/)(?:\.envrc|\.npmrc|\.pypirc|\.netrc|\.modal\.toml|id_rsa|id_ed25519|id_ecdsa|credentials\.json|secrets\.json|google-tokens\.json)$/i,
   /\.(?:pem|key|p12|pfx|jks|keystore|kdbx)$/i,
 ];
 

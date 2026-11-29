@@ -2,7 +2,7 @@ import { store } from "./store";
 import { gmailSend } from "./google";
 import { draftOffer } from "./offer";
 import { splitOffer } from "./glinks";
-import { fetchTimeout } from "./http";
+import { appTokenHeader, fetchTimeout } from "./http";
 import { evaluateContactPolicy } from "./leadSourcePolicy";
 import type { Lead } from "../types";
 
@@ -93,7 +93,7 @@ async function relayCall(path: string, payload: unknown): Promise<{ ok: boolean;
     // Przekaźnik SMTP po stronie serwera łączy się z pocztą — dajemy zapas czasu (20 s).
     const res = await fetchTimeout(`${base}${path}`, {
       method: "POST",
-      headers: { authorization: `Bearer ${s.syncToken!.trim()}`, "content-type": "application/json" },
+      headers: { authorization: `Bearer ${s.syncToken!.trim()}`, "content-type": "application/json", ...appTokenHeader() },
       body: JSON.stringify(payload),
     }, 20000);
     const data = await res.json().catch(() => ({}));

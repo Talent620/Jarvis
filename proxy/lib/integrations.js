@@ -339,6 +339,8 @@ export async function handleIntegrationRoute(path, url, req, env) {
     );
   }
   if (path === "/v1/google/status") {
+    if (appTokenBad(req, env)) return json(401, { error: "Brak lub zły token aplikacji (x-app-token)." });
+    if (await rateLimited(req, env)) return json(429, { error: "Za dużo zapytań — spróbuj za chwilę." });
     const token = bearer(req) || url.searchParams.get("token");
     const rec = env.JARVIS_KV && token ? await env.JARVIS_KV.get(`google:${token}`) : null;
     return json(200, { connected: !!rec });
@@ -346,6 +348,8 @@ export async function handleIntegrationRoute(path, url, req, env) {
 
   // --- GMAIL ---
   if (path === "/v1/gmail/list" && req.method === "POST") {
+    if (appTokenBad(req, env)) return json(401, { error: "Brak lub zły token aplikacji (x-app-token)." });
+    if (await rateLimited(req, env)) return json(429, { error: "Za dużo zapytań — spróbuj za chwilę." });
     const at = await googleAccessToken(env, bearer(req));
     if (!at) return json(401, { error: "Google niepołączone." });
     const { query = "", max = 10 } = await req.json();
@@ -369,6 +373,8 @@ export async function handleIntegrationRoute(path, url, req, env) {
     return json(200, { messages });
   }
   if (path === "/v1/gmail/get" && req.method === "POST") {
+    if (appTokenBad(req, env)) return json(401, { error: "Brak lub zły token aplikacji (x-app-token)." });
+    if (await rateLimited(req, env)) return json(429, { error: "Za dużo zapytań — spróbuj za chwilę." });
     const at = await googleAccessToken(env, bearer(req));
     if (!at) return json(401, { error: "Google niepołączone." });
     const { id } = await req.json();
@@ -415,6 +421,8 @@ export async function handleIntegrationRoute(path, url, req, env) {
     });
   }
   if (path === "/v1/gmail/send" && req.method === "POST") {
+    if (appTokenBad(req, env)) return json(401, { error: "Brak lub zły token aplikacji (x-app-token)." });
+    if (await rateLimited(req, env)) return json(429, { error: "Za dużo zapytań — spróbuj za chwilę." });
     const at = await googleAccessToken(env, bearer(req));
     if (!at) return json(401, { error: "Google niepołączone." });
     const { to, subject, body, threadId, inReplyTo } = await req.json();
@@ -461,6 +469,8 @@ export async function handleIntegrationRoute(path, url, req, env) {
 
   // --- GOOGLE CALENDAR ---
   if (path === "/v1/gcal/list" && req.method === "POST") {
+    if (appTokenBad(req, env)) return json(401, { error: "Brak lub zły token aplikacji (x-app-token)." });
+    if (await rateLimited(req, env)) return json(429, { error: "Za dużo zapytań — spróbuj za chwilę." });
     const at = await googleAccessToken(env, bearer(req));
     if (!at) return json(401, { error: "Google niepołączone." });
     const { max = 10, timeMin, timeMax } = await req.json();
@@ -483,6 +493,8 @@ export async function handleIntegrationRoute(path, url, req, env) {
     return json(200, { events });
   }
   if (path === "/v1/gcal/add" && req.method === "POST") {
+    if (appTokenBad(req, env)) return json(401, { error: "Brak lub zły token aplikacji (x-app-token)." });
+    if (await rateLimited(req, env)) return json(429, { error: "Za dużo zapytań — spróbuj za chwilę." });
     const at = await googleAccessToken(env, bearer(req));
     if (!at) return json(401, { error: "Google niepołączone." });
     const { summary, start, end, location } = await req.json();

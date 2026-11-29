@@ -450,7 +450,7 @@ export default function WebStudio({ onClose, initialContext }: { onClose: () => 
               {view === "preview" ? (
                 <iframe
                   title="podgląd"
-                  srcDoc={html}
+                  srcDoc={`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; img-src https: data: blob:; media-src data: blob:; connect-src 'none'; form-action 'none'">\n${html}`}
                   sandbox="allow-scripts"
                   style={{ width: "100%", height: "48vh", border: "1px solid var(--line-strong)", borderRadius: 12, background: "#fff" }}
                 />

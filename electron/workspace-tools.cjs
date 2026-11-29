@@ -15,18 +15,70 @@ function isOutside(flavor, base, target) {
 
 function existingAncestor(target) {
   let current = target;
-  while (!fs.existsSync(current)) {
-    const parent = path.dirname(current);
-    if (parent === current) return null;
-    current = parent;
+  while (true) {
+    try {
+      fs.lstatSync(current);
+      return current;
+    } catch {
+      const parent = path.dirname(current);
+      if (parent === current) return null;
+      current = parent;
+    }
   }
-  return current;
+}
+
+function assertNoEscapingSymlink(nativeFlavor, base, target, realBase) {
+  const rel = nativeFlavor.relative(base, target);
+  if (!rel || rel === ".") return;
+  const parts = rel.split(nativeFlavor.sep).filter(Boolean);
+  let cur = base;
+  for (const part of parts) {
+    cur = nativeFlavor.join(cur, part);
+    let st;
+    try {
+      st = fs.lstatSync(cur);
+    } catch {
+      break;
+    }
+    if (st.isSymbolicLink()) {
+      let resolved;
+      try {
+        resolved = fs.realpathSync(cur);
+      } catch {
+        const rawLink = fs.readlinkSync(cur);
+        resolved = nativeFlavor.resolve(nativeFlavor.dirname(cur), rawLink);
+      }
+      if (isOutside(nativeFlavor, realBase, resolved)) {
+        throw new Error("Ścieżka wychodzi poza katalog roboczy przez dowiązanie symboliczne.");
+      }
+    }
+  }
+}
+
+const WORKSPACE_SENSITIVE_PATTERNS = [
+  /(?:^|\/)\.env(?:\.(?!example$|sample$|template$)[^/]+)?$/i,
+  /(?:^|\/)\.dev\.vars(?:\.[^/]+)?$/i,
+  /(?:^|\/)(?:\.envrc|\.npmrc|\.pypirc|\.netrc|\.modal\.toml|id_rsa|id_ed25519|id_ecdsa|credentials\.json|secrets\.json|google-tokens\.json)$/i,
+  /\.(?:pem|key|p12|pfx|jks|keystore|kdbx)$/i,
+];
+
+function assertSafeWorkspaceFile(root, target, mode = "read") {
+  const rel = path.relative(root, target).replace(/\\/g, "/").replace(/^\.\//, "");
+  if (mode !== "read" && (rel === ".git" || rel.startsWith(".git/"))) {
+    throw new Error("Zapis wewnątrz katalogu wewnętrznego .git/ jest zablokowany przez politykę bezpieczeństwa.");
+  }
+  for (const re of WORKSPACE_SENSITIVE_PATTERNS) {
+    if (re.test(rel)) {
+      throw new Error(`Operacja (${mode}) na wrażliwym pliku sekretów („${rel}”) jest zablokowana przez politykę bezpieczeństwa.`);
+    }
+  }
 }
 
 function inside(root, requested = ".") {
   const rawRoot = String(root);
   const flavor = /^[a-z]:[\\/]/i.test(rawRoot) || rawRoot.startsWith("\\\\") ? path.win32 : path.posix;
   const rawRequested = String(requested || ".");
+  if (rawRequested.includes("\0")) throw new Error("Ścieżka zawiera niedozwolony znak NUL.");
   const normalized = flavor === path.win32
     ? rawRequested.replace(/\//g, "\\")
     : rawRequested.replace(/\\/g, "/");
@@ -36,10 +88,17 @@ function inside(root, requested = ".") {
 
   const nativeFlavor = process.platform === "win32" ? path.win32 : path.posix;
   if (flavor === nativeFlavor && fs.existsSync(base)) {
+    const realBase = fs.realpathSync(base);
+    assertNoEscapingSymlink(nativeFlavor, base, target, realBase);
     const ancestor = existingAncestor(target);
     if (ancestor) {
-      const realBase = fs.realpathSync(base);
-      const realAncestor = fs.realpathSync(ancestor);
+      let realAncestor;
+      try {
+        realAncestor = fs.realpathSync(ancestor);
+      } catch {
+        const rawLink = fs.readlinkSync(ancestor);
+        realAncestor = nativeFlavor.resolve(nativeFlavor.dirname(ancestor), rawLink);
+      }
       if (isOutside(nativeFlavor, realBase, realAncestor)) {
         throw new Error("Ścieżka wychodzi poza katalog roboczy przez dowiązanie symboliczne.");
       }
@@ -77,7 +136,7 @@ function run(command, args, options = {}) {
   });
 }
 
-function safeArgs(input, command = "") {
+function safeArgs(input, command = "", workspaceRoot = null) {
   const args = Array.isArray(input) ? input.map(String) : [];
   if (args.some((a) => /[\r\n\0]/.test(a))) {
     throw new Error("Argument zawiera niedozwolone znaki sterujące.");
@@ -86,17 +145,42 @@ function safeArgs(input, command = "") {
     throw new Error("Ta operacja jest zablokowana przez politykę bezpieczeństwa.");
   }
   const cmd = String(command || "").toLowerCase();
-  if (cmd === "node" && args.some((a) => /^(?:-e|--eval|-p|--print|--import|-r|--require)(?:=|$)/i.test(a))) {
-    throw new Error("Wykonywanie arbitralnego kodu inline w node (-e/-p/--import) jest zablokowane.");
+  if (cmd === "node") {
+    if (args.some((a) => /^(?:-e|--eval|-p|--print|--import|-r|--require|--loader|--experimental-loader)(?:=|$)/i.test(a))) {
+      throw new Error("Wykonywanie arbitralnego kodu inline w node (-e/-p/--import) jest zablokowane.");
+    }
+    if (workspaceRoot) {
+      for (const a of args) {
+        if (!a.startsWith("-")) inside(workspaceRoot, a);
+      }
+    }
   }
-  if ((cmd === "npx" || cmd === "npm") && args.some((a) => /^(?:-y|--yes|-c|--call|--package)(?:=|$)/i.test(a))) {
+  if ((cmd === "npx" || cmd === "npm") && args.some((a) => /^(?:-y|--yes|-c|--call|--package|--prefix)(?:=|$)/i.test(a))) {
     throw new Error("Automatyczne pobieranie i wykonywanie zewnętrznych pakietów npx/npm (-y/-c/--package) jest zablokowane.");
   }
-  if (cmd === "git" && args.some((a) => /^(?:-c|--upload-pack|--receive-pack|--exec-path)(?:=|$)/i.test(a))) {
-    throw new Error("Nadpisywanie konfiguracji wykonywalnej git (-c/--upload-pack) jest zablokowane.");
+  if (
+    cmd === "git" &&
+    (args[0] === "config" ||
+      args.some((a) => /^(?:-c|-C|--git-dir|--work-tree|--upload-pack|--receive-pack|--exec-path)(?:=|$)/i.test(a)))
+  ) {
+    throw new Error("Nadpisywanie konfiguracji lub katalogu git (-c/-C/--git-dir/--upload-pack) jest zablokowane.");
   }
-  if (cmd === "docker" && args[0] === "run" && args.some((a) => /^--privileged$/i.test(a) || /^-v$|^--volume$/i.test(a) || /^\/.*:/i.test(a))) {
-    throw new Error("Uruchamianie uprzywilejowanych kontenerów lub montowanie katalogów hosta w docker run jest zablokowane.");
+  if (cmd === "docker") {
+    const sub = String(args[0] || "").toLowerCase();
+    if (["cp", "exec", "commit", "save", "export", "load", "import"].includes(sub)) {
+      throw new Error(`Podkomenda docker „${sub}” jest zablokowana przez politykę bezpieczeństwa.`);
+    }
+    if (
+      args.some(
+        (a) =>
+          /^--privileged$/i.test(a) ||
+          /^--(?:mount|pid|network|ipc|uts|cap-add|security-opt|device)(?:=|$)/i.test(a) ||
+          /^-v(?=.+|$)|^--volume(?:=|$)/i.test(a) ||
+          /^\/.*:/i.test(a),
+      )
+    ) {
+      throw new Error("Uruchamianie uprzywilejowanych kontenerów lub montowanie katalogów hosta w docker jest zablokowane.");
+    }
   }
   return args.slice(0, 40);
 }
@@ -131,7 +215,16 @@ function assertSafeHttpTarget(url) {
   ) {
     throw new Error("Adres metadanych chmury jest zablokowany (ochrona SSRF).");
   }
-  const isLoop = h === "127.0.0.1" || h === "localhost" || h === "::1" || /^127\./.test(h);
+  const isLoop =
+    h === "127.0.0.1" ||
+    h === "localhost" ||
+    h.endsWith(".localhost") ||
+    h === "::1" ||
+    h === "::" ||
+    h === "0.0.0.0" ||
+    /^127\./.test(h) ||
+    /^0\./.test(h) ||
+    /^::ffff:(?:127\.|0\.|7f)/i.test(h);
   if (isLoop && (url.port === "3210" || url.port === "3220")) {
     throw new Error("Bezpośredni dostęp narzędzia HTTP do wewnętrznych portów administracyjnych JARVIS (Site OS / Forge) jest zablokowany.");
   }
@@ -184,11 +277,13 @@ function createWorkspaceTools(options) {
         result = { ok: true, root, path: path.relative(root, target) || ".", entries };
       } else if (tool === "files_read") {
         const target = inside(root, input.path);
+        assertSafeWorkspaceFile(root, target, "read");
         const stat = fs.statSync(target);
         if (stat.size > 2_000_000) throw new Error("Plik jest większy niż bezpieczny limit 2 MB.");
         result = { ok: true, path: path.relative(root, target), content: fs.readFileSync(target, "utf8") };
       } else if (tool === "files_write") {
         const target = inside(root, input.path);
+        assertSafeWorkspaceFile(root, target, "write");
         const content = String(input.content || "");
         if (Buffer.byteLength(content) > 2_000_000) throw new Error("Zapis przekracza limit 2 MB.");
         fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -199,13 +294,14 @@ function createWorkspaceTools(options) {
         fs.writeFileSync(target, content, "utf8");
         result = { ok: true, path: path.relative(root, target), bytes: Buffer.byteLength(content) };
       } else if (tool === "git") {
-        result = await run("git", safeArgs(input.args, "git"), { cwd: inside(root, input.cwd), timeout: 60_000 });
+        result = await run("git", safeArgs(input.args, "git", root), { cwd: inside(root, input.cwd), timeout: 60_000 });
       } else if (tool === "terminal") {
         const command = String(input.command || "").toLowerCase();
         if (!SAFE_COMMANDS.has(command)) throw new Error(`Polecenie „${command}” nie znajduje się na allowliście.`);
-        result = await run(command, safeArgs(input.args, command), { cwd: inside(root, input.cwd), timeout: 120_000 });
+        const targetCwd = inside(root, input.cwd);
+        result = await run(command, safeArgs(input.args, command, targetCwd), { cwd: targetCwd, timeout: 120_000 });
       } else if (tool === "docker") {
-        result = await run("docker", safeArgs(input.args || ["version"], "docker"), { cwd: inside(root, input.cwd), timeout: 60_000 });
+        result = await run("docker", safeArgs(input.args || ["version"], "docker", root), { cwd: inside(root, input.cwd), timeout: 60_000 });
       } else if (tool === "database") {
         const engine = String(input.engine || "sqlite").toLowerCase();
         const query = assertReadOnlySql(input.query);

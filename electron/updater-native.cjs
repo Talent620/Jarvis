@@ -96,6 +96,12 @@ function downloadReleaseAsset({
   const finalPath = path.join(path.resolve(destDir), filename);
   const partPath = `${finalPath}.part-${process.pid}-${Date.now()}`;
   const cleanExpected = String(expectedSha256 || "").trim().toLowerCase();
+  if (cleanExpected && !/^[0-9a-f]{64}$/.test(cleanExpected)) {
+    return Promise.resolve({
+      ok: false,
+      error: "Nieprawidłowy format oczekiwanej sumy kontrolnej SHA256 w manifeście wydania.",
+    });
+  }
 
   return new Promise((resolve) => {
     let settled = false;
@@ -153,8 +159,23 @@ function downloadReleaseAsset({
             const hash = nodeCrypto.createHash("sha256");
             const out = fs.createWriteStream(partPath, { mode: 0o644 });
             let receivedBytes = 0;
+            let resAborted = false;
             let lastEmit = 0;
             const startedAt = Date.now();
+
+            const handleIncompleteClose = () => {
+              if (settled || res.complete) return;
+              resAborted = true;
+              out.destroy();
+              cleanupPart();
+              done({
+                ok: false,
+                error: "Pobieranie instalatora zostało przerwane przed odebraniem pełnego pliku.",
+              });
+            };
+
+            res.on("aborted", handleIncompleteClose);
+            res.on("close", handleIncompleteClose);
 
             res.on("data", (chunk) => {
               receivedBytes += chunk.length;
@@ -186,8 +207,16 @@ function downloadReleaseAsset({
             });
 
             out.on("finish", () => {
+              if (resAborted || receivedBytes <= 0 || (totalBytes > 0 && receivedBytes < totalBytes)) {
+                cleanupPart();
+                done({
+                  ok: false,
+                  error: "Pobieranie instalatora zostało przerwane przed odebraniem pełnego pliku.",
+                });
+                return;
+              }
               const sha256 = hash.digest("hex");
-              if (cleanExpected && /^[0-9a-f]{64}$/.test(cleanExpected) && sha256 !== cleanExpected) {
+              if (cleanExpected && sha256 !== cleanExpected) {
                 cleanupPart();
                 done({
                   ok: false,
@@ -217,7 +246,7 @@ function downloadReleaseAsset({
                   filename,
                   bytes: receivedBytes,
                   sha256,
-                  verifiedSha256: Boolean(cleanExpected && /^[0-9a-f]{64}$/.test(cleanExpected)),
+                  verifiedSha256: Boolean(cleanExpected),
                   executableSet,
                 });
               } catch (err) {
