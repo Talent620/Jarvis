@@ -2,7 +2,7 @@
 // Dobierane do pytania lokalnie (bez API, za darmo) i wstrzykiwane do promptu,
 // dzięki czemu JARVIS rozumuje z eksperckim rusztowaniem niezależnie od modelu.
 
-interface Insight {
+export interface Insight {
   title: string;
   tags: string; // słowa-klucze (PL) do dopasowania
   body: string;
@@ -24,7 +24,7 @@ export const KNOWLEDGE: Insight[] = [
   { title: "Procent składany", tags: "pieniądze finanse inwestycja oszczędności czas nawyk rozwój nauka długoterminowo", body: "Małe, powtarzalne przyrosty kumulują się wykładniczo w czasie — w pieniądzach, wiedzy i nawykach. Zacznij wcześnie, bądź konsekwentny, daj czasowi działać." },
   { title: "Fundusz awaryjny i dywersyfikacja", tags: "pieniądze finanse oszczędności bezpieczeństwo ryzyko inwestycje budżet poduszka", body: "Trzymaj 3–6 miesięcy wydatków w gotówce na nieprzewidziane. Nie stawiaj wszystkiego na jedną kartę — rozkładaj ryzyko. Płynność daje spokój i opcje." },
   { title: "Koszt alternatywny", tags: "decyzja czas pieniądze wybór priorytety rezygnacja okazja", body: "Każde tak to nie dla wszystkiego innego, co mógłbyś zrobić z tym czasem/pieniędzmi. Oceniaj opcje względem najlepszej odrzuconej alternatywy, nie względem zera." },
-  { title: "Macierz Eisenhowera", tags: "produktywność priorytety czas pilne ważne zadania organizacja planowanie", body: "Dziel zadania na pilne/ważne. Ważne-niepilne (rozwój, zdrowie, relacje) robój zanim staną się kryzysem. Pilne-nieważne deleguj; resztę odetnij." },
+  { title: "Macierz Eisenhowera", tags: "produktywność priorytety czas pilne ważne zadania organizacja planowanie", body: "Dziel zadania na pilne/ważne. Ważne-niepilne (rozwój, zdrowie, relacje) rób zanim staną się kryzysem. Pilne-nieważne deleguj; resztę odetnij." },
   { title: "Głęboka praca i wsadowość", tags: "produktywność skupienie koncentracja praca efektywność rozproszenie multitasking", body: "Najwartościowsza praca wymaga długich bloków bez przerwań. Grupuj podobne drobne zadania (maile, telefony) w jeden blok. Przełączanie kontekstu kosztuje więcej, niż się wydaje." },
   { title: "Reguła 2 minut i Parkinsona", tags: "produktywność nawyk prokrastynacja zadania czas deadline odkładanie start", body: "Jeśli coś zajmuje <2 min — zrób od razu. Praca rozszerza się na dostępny czas, więc wyznaczaj krótsze, konkretne terminy, by wymusić tempo." },
   { title: "Technika Feynmana", tags: "nauka uczenie rozumienie wiedza wyjaśnianie pamięć studia zrozumienie", body: "Wyjaśnij temat prostym językiem, jakbyś uczył dziecko. Miejsca, gdzie się zacinasz, to luki w Twoim rozumieniu — wróć do nich. Prostota = prawdziwe zrozumienie." },
@@ -41,6 +41,40 @@ export const KNOWLEDGE: Insight[] = [
   { title: "MVP i szybkie pętle", tags: "biznes produkt projekt start firma pomysł test rynek iteracja klient", body: "Zbuduj najmniejszą wersję, która daje realny feedback, i ucz się szybko z prawdziwych użytkowników. Tempo uczenia bije perfekcję w izolacji." },
   { title: "Ekonomia jednostkowa i product-market fit", tags: "biznes firma startup przychód koszt zysk produkt rynek klient skalowanie", body: "Zanim skalujesz, upewnij się, że jeden klient/transakcja zarabia więcej, niż kosztuje, i że ludzie naprawdę chcą produktu (mocno go używają/polecają). Skalowanie strat tylko je powiększa." },
   { title: "Podstawy zdrowia i energii", tags: "zdrowie sen energia stres dieta ruch samopoczucie kondycja koncentracja", body: "Sen (7–9 h), regularny ruch, białko i warzywa, światło dzienne i nawodnienie dają największy zwrot z energii i jasności umysłu. Fundamenty przed suplementami i trikami." },
+  { title: "Płot Chestertona", tags: "refaktor kod zmiana usuwanie przepisanie system tradycja reguła architektura", body: "Nigdy nie burz płotu ani nie usuwaj starego kodu/procesu, dopóki nie zrozumiesz dokładnie, po co go tam postawiono. Inaczej przywrócisz problem, przed którym chronił." },
+  { title: "Prawo Goodharta", tags: "metryki kpi cele pomiar wskaźnik manipulacja firma zarządzanie wynik", body: "Gdy miara staje się celem samym w sobie, przestaje być dobrą miarą — ludzie optymalizują wskaźnik kosztem realnej jakości. Łącz metrykę ilościową z metryką jakościową (kontrwagą)." },
+  { title: "Efekt Lindy'ego", tags: "trwałość technologia książki narzędzia wybór przyszłość sprawdzony czas", body: "Dla rzeczy niepsujących się (idei, technologii, nawyków, książek) oczekiwana dalsza żywotność rośnie wraz z ich dotychczasowym wiekiem. To, co przetrwało dekady, zwykle przetrwa kolejne." },
+  { title: "Via Negativa (siła odejmowania)", tags: "prostota zdrowie produktywność błędy eliminacja spokój mniej", body: "Często znacznie szybciej poprawisz wynik, usuwając to, co szkodzi (złe nawyki, zbędne funkcje, toksyczne zobowiązania, dług), niż dokładając nowe elementy." },
+  { title: "Strategia Sztangi (Barbell)", tags: "inwestycje ryzyko strategia kariera bezpieczeństwo asymetria portfel", body: "Zamiast nijakiego średniego ryzyka połącz skrajne bezpieczeństwo (85–90% w pewnych fundamentach) z małymi zakładami o ogromnym potencjale wzrostu (10–15%). Ograniczasz stratę, nie ograniczając sufitu." },
+  { title: "Zakłady asymetryczne", tags: "okazja biznes decyzja eksperyment zysk ryzyko szansa", body: "Szukaj sytuacji, w których maksymalna strata jest mała i znana z góry (np. kilka godzin lub mała kwota), a potencjalna wygrana jest wielokrotna. Wystarczy jedna trafiona próba na kilka." },
+  { title: "Minimalizacja żalu (test 80-latka)", tags: "życie kariera odwaga decyzja zmiana marzenia dylemat sens", body: "Wyobraź sobie siebie w wieku 80 lat patrzącego wstecz: czego będziesz bardziej żałować — porażki po próbie czy tego, że w ogóle nie spróbowałeś? Eliminuje lęk przed chwilową oceną." },
+  { title: "Problem XY", tags: "diagnoza pomoc technologia pytanie błąd rozwiązanie cel programowanie", body: "Ludzie często pytają o swoje nieudane obejście Y zamiast o prawdziwy problem X. Zawsze sprawdź, jaki nadrzędny cel ma zostać osiągnięty — często istnieje 10× prostsza droga." },
+  { title: "Prawo Galla", tags: "architektura system projektowanie złożoność mvp kod budowa start", body: "Każdy działający złożony system wyewoluował z prostego systemu, który działał. Złożony system projektowany od zera nigdy nie ruszy — zacznij od działającego rdzenia i rozwijaj go krokami." },
+  { title: "Prawo Brooksa", tags: "zespół projekt opóźnienie programiści zarządzanie termin ludzie", body: "Dodawanie ludzi do spóźnionego projektu jeszcze bardziej go opóźnia przez narzut komunikacji i wdrożenia. Zamiast dosypywać osób na ostatnią chwilę — przytnij zakres do krytycznego rdzenia." },
+  { title: "Prawo Conwaya", tags: "architektura organizacja zespół komunikacja moduły firma oprogramowanie", body: "Kształt systemu odzwierciedla strukturę komunikacji zespołu, który go tworzy. Jeśli chcesz czystych, niezależnych modułów — nadaj jasne, niezależne granice odpowiedzialności." },
+  { title: "Prawo Hofstadtera", tags: "czas planowanie termin estymacja harmonogram opóźnienie bufor", body: "Wszystko zajmuje więcej czasu, niż myślisz — nawet gdy bierzesz poprawkę na Prawo Hofstadtera. Do optymistycznych wycen czasowych zawsze dokładaj mnożnik ×1.5–2.0 na nieznane przeszkody." },
+  { title: "Kryterium Kelly'ego i unikanie ruiny", tags: "kapitał stawka bankructwo giełda hazard ryzyko zarządzanie pieniędzmi", body: "Nawet przy dodatniej wartości oczekiwanej postawienie zbyt dużej części kapitału prowadzi do ruiny przy czarnej serii. Nigdy nie ryzykuj kwoty, której utrata wyklucza Cię z dalszej gry." },
+  { title: "Ergodyczność", tags: "ryzyko statystyka przeżycie inwestycje średnia prawdopodobieństwo", body: "Średni wynik 100 osób w jednym roku to nie to samo, co wynik 1 osoby przez 100 lat — jeśli po drodze jest choć 1% szansy na całkowite wyzerowanie, w długim terminie przegrasz na pewno." },
+  { title: "Błąd przeżywalności (Survivorship Bias)", tags: "sukces analiza dane startup wzorce statystyka porażka", body: "Widzimy tylko zwycięzców, a milczące cmentarzysko identycznie działających przegranych znika z pola widzenia. Zawsze pytaj: ilu robiło dokładnie to samo i poniosło porażkę?" },
+  { title: "Stoicka Dychotomia Kontroli", tags: "spokój stres emocje stoicyzm wpływ los odporność psychika", body: "Podziel każdą sytuację na dwie kolumny: rzeczy zależne od Ciebie (Twoje decyzje, wysiłek, reakcja) oraz niezależne (pogoda, przeszłość, cudze opinie). Całą energię skieruj wyłącznie w pierwszą." },
+  { title: "Dźwignia (Leverage: Kod, Media, Kapitał, Ludzie)", tags: "skala bogactwo biznes produktywność automatyzacja czas wolność", body: "Dochód i wpływ nie rosną liniowo z liczbą przepracowanych godzin, lecz z dźwigni. Kod i media pracują dla Ciebie 24/7 przy zerowym koszcie powielenia kolejnej sztuki." },
+  { title: "Koło kompetencji", tags: "wiedza przewaga specjalizacja decyzje inwestycje granice pokora", body: "Nie liczy się to, jak duże jest Twoje koło kompetencji, lecz jak dokładnie znasz jego granicę. Wewnątrz działaj odważnie; poza nim pytaj ekspertów, testuj za grosze lub odpuść." },
+  { title: "Working Backwards (od końca)", tags: "produkt projekt cel wizja planowanie klient specyfikacja", body: "Zacznij od napisania końcowego komunikatu sukcesu oczami zachwyconego odbiorcy, a dopiero potem cofaj się krok po kroku do dzisiejszych zadań technicznych. Chroni przed budowaniem rzeczy zbędnych." },
+  { title: "5× Dlaczego (Analiza Przyczyn Źródłowych)", tags: "awaria błąd problem diagnoza naprawa przyczyna inżynieria", body: "Gdy coś zawodzi, zapytaj „dlaczego?” pięć razy z rzędu, aż dotrzesz od powierzchownego objawu do wady procesu lub architektury. Napraw korzeń, by błąd nie wrócił za tydzień." },
+  { title: "Koszt przełączania kontekstu", tags: "uwaga skupienie powiadomienia praca mózg zmęczenie wielozadaniowość", body: "Każde oderwanie wzroku na 30 sekund zostawia „osad uwagi” na kolejne 15–20 minut. Wyłącz powiadomienia w blokach pracy głębokiej, a wiadomości sprawdzaj 2–3 razy dziennie." },
+  { title: "Kalibracja pewności", tags: "prognoza ocena prawda szacowanie decyzja trafność", body: "Zamiast mówić „na pewno” lub „może”, podawaj przedziały ufności (np. 70% lub 90%) i zapisuj swoje przewidywania. Konfrontacja prognoz z wynikami najszybciej wyostrza osąd." },
+  { title: "Strefa możliwego porozumienia (ZOPA)", tags: "negocjacje cena kontrakt kompromis sprzedaż kupno", body: "Transakcja istnieje tylko tam, gdzie maksymalna cena kupującego przewyższa minimalną cenę sprzedającego. Szukaj elementów tanich dla Ciebie, a bardzo cennych dla drugiej strony (termin, gwarancja, zakres)." },
+  { title: "Prawo Little'a (ograniczanie WIP)", tags: "przepływ kanban zadania kolejka tempo dowożenie zespół", body: "Czas ukończenia zadania rośnie proporcjonalnie do liczby rzeczy rozgrzebanych naraz (Work In Progress). Przestań zaczynać — zacznij kończyć: 1–2 aktywne priorytety radykalnie przyspieszają wynik." },
+  { title: "Idempotentność i bezpieczne ponawianie", tags: "api backend płatności kod niezawodność sieć duplikaty", body: "Projektuj operacje tak, by dwukrotne wywołanie tego samego żądania (np. przy zerwaniu sieci) dawało ten sam bezpieczny stan co jednokrotne, bez podwójnego obciążenia czy duplikatów." },
+  { title: "Graceful Degradation (łagodna degradacja)", tags: "odporność awaria fallback offline system niezawodność", body: "Gdy zewnętrzna usługa pada, system nie może się rozbić — powinien płynnie przejść w tryb awaryjny o mniejszym zakresie (np. lokalna baza, zapasowy dostawca, jasny komunikat z obejściem)." },
+  { title: "Defense in Depth (obrona w głąb)", tags: "bezpieczeństwo cyberbezpieczeństwo ochrona hasła uprawnienia", body: "Nigdy nie opieraj bezpieczeństwa na jednej barierze. Łącz walidację wejścia, zasadę najmniejszych uprawnień, szyfrowanie w spoczynku, limity i niezależną bramkę zgody dla działań krytycznych." },
+  { title: "Rytm ultradobowy 90/20", tags: "energia biologia praca odpoczynek mózg regeneracja dzień", body: "Ludzki mózg pracuje naturalnie w 90-minutowych falach pełnej ostrości, po których potrzebuje 15–20 minut prawdziwego rozluźnienia (spacer, oddech, woda — bez ekranu), by wejść na kolejny szczyt." },
+  { title: "Paradoks Simpsona", tags: "statystyka dane analiza średnia wnioski trend pułapka", body: "Trend widoczny w zsumowanych danych może całkowicie odwrócić kierunek po rozbiciu na podgrupy. Zanim wyciągniesz wniosek ze średniej ogólnej, sprawdź kluczowe segmenty osobno." },
+  { title: "Reguła 1% dziennie (37× w rok)", tags: "rozwój cierpliwość postęp trening mistrzostwo codzienność", body: "Poprawa o zaledwie 1% dziennie daje po roku wzrost 1.01^365 ≈ 37.8×, a regres o 1% spycha niemal do zera. Wygrywa nuda codziennej, nieprzerwanej systematyki, nie jednorazowe zrywy." },
+  { title: "Zasada najmniejszego zaskoczenia", tags: "ux interfejs projektowanie api kod ergonomia prostota", body: "Funkcja, przycisk i interfejs powinny zachowywać się dokładnie tak, jak użytkownik intuicyjnie oczekuje przy pierwszym kontakcie. Zaskoczenie w narzędziu to błąd projektu." },
+  { title: "Reguła Peak-End", tags: "doświadczenie klient pamięć relacje obsługa prezentacja", body: "Ludzie oceniają całe doświadczenie głównie po jego najmocniejszym momencie (szczycie) oraz po samym zakończeniu. Zadbaj o niezapomniany moment kulminacyjny i perfekcyjne domknięcie." },
+  { title: "Dług techniczny jako świadomy kredyt", tags: "kod szybki start refaktor utrzymanie jakość", body: "Szybki skrót w kodzie jest jak kredyt: ma sens tylko wtedy, gdy kupuje szybką walidację i masz plan spłaty. Niespłacany odsetkami paraliżuje każdą kolejną zmianę." },
+  { title: "Rozdzielenie eksploracji od eksploatacji", tags: "strategia innowacja czas decyzja wybór optymalizacja", body: "Na początku (gdy mało wiesz) eksploruj szeroko i tanio wiele opcji. Gdy znajdziesz wyraźnego zwycięzcę — przełącz się w tryb głębokiej eksploatacji i skalowania." },
 ];
 
 // Lokalna normalizacja (małe litery, bez polskich znaków) do dopasowania.
@@ -62,21 +96,27 @@ function stems(text: string): Set<string> {
 // Wstępnie zindeksowane rdzenie dla każdej wkładki (tagi liczą się podwójnie).
 const INDEX = KNOWLEDGE.map((k) => ({ k, stems: stems(`${k.title} ${k.tags} ${k.tags} ${k.body}`) }));
 
-/** Dobiera najtrafniejsze modele mentalne do zapytania (offline, bez API). */
-export function retrieveKnowledge(query: string, max = 3): string {
+/** Zwraca dopasowane obiekty modeli mentalnych (do narzędzi doradczych i UI). */
+export function retrieveKnowledgeItems(query: string, max = 3): Insight[] {
   const q = [...stems(query)];
-  if (!q.length) return "";
-  const scored = INDEX.map(({ k, stems: st }) => {
+  if (!q.length) return [];
+  return INDEX.map(({ k, stems: st }) => {
     let score = 0;
     for (const s of q) if (st.has(s)) score += 1;
     return { k, score };
   })
     .filter((x) => x.score >= 2)
     .sort((a, b) => b.score - a.score)
-    .slice(0, max);
-  if (!scored.length) return "";
+    .slice(0, max)
+    .map((x) => x.k);
+}
+
+/** Dobiera najtrafniejsze modele mentalne do zapytania (offline, bez API). */
+export function retrieveKnowledge(query: string, max = 3): string {
+  const items = retrieveKnowledgeItems(query, max);
+  if (!items.length) return "";
   return (
     "\n\nWiedza ekspercka (modele mentalne — zastosuj te, które pasują, nie cytuj ich nazw mechanicznie):\n" +
-    scored.map(({ k }) => `- ${k.title}: ${k.body}`).join("\n")
+    items.map((k) => `- ${k.title}: ${k.body}`).join("\n")
   );
 }

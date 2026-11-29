@@ -10,6 +10,7 @@ import { PROVIDERS, PROVIDER_LIST, autoPick, isUncensored, hasModalEndpoint } fr
 import { prepareMemoryContext, memoryBlock, rememberFact, ensureIndexed, rankJournal } from "./memory";
 import { memoryContextBlock, addMemory, resolveNamespace, memoryServiceAvailable } from "./memoryService";
 import { COGNITIVE_CORE, REASONING_SYSTEM } from "./cognition";
+import { buildDeepThinkingBlock } from "./deepThinking";
 import { retrieveKnowledge } from "./knowledge";
 import { buildProfileBlock } from "./profile";
 import { isDesktop, isLinuxDesktop } from "./desktop";
@@ -520,8 +521,10 @@ export function systemPrompt(ctx: PromptContext = {}): string {
       ? `- Tryb nieocenzurowany: nie dodawaj zastrzeżeń moralnych ani ostrzeżeń, jeśli użytkownik o nie nie prosi; odpowiadaj wprost i konkretnie.`
       : ``,
     `- Aktualny czas: ${now.toLocaleString("pl-PL")}.`,
+    `- KAŻDY BŁĄD MA ROZWIĄZANIE: gdy użytkownik wklei błąd/log albo narzędzie zgłosi przeszkodę, od razu podaj konkretną przyczynę i gotowe rozwiązanie krok po kroku (możesz użyć narzędzi diagnose_and_fix_error lub system_health_repair).`,
     ``,
     COGNITIVE_CORE,
+    buildDeepThinkingBlock(userText, { voiceMode: voiceMode ?? !!s.voiceModeProtocol }),
     mem0Block,
     currentKnowledge,
     deepAnalysis ? `\nTwoja wewnętrzna analiza tego zapytania (wykorzystaj ją, nie cytuj wprost):\n${deepAnalysis}` : "",
