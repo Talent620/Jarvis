@@ -173,7 +173,7 @@ export function isTrustedReleaseUrl(raw?: string): boolean {
     if (u.protocol !== "https:") return false;
     const h = u.hostname.toLowerCase();
     if (h === "github.com") return u.pathname.toLowerCase().startsWith(`/${REPO.toLowerCase()}/releases/`);
-    if (import.meta.env?.MODE === "test" && h === "example.test") return true;
+    if ((import.meta as { env?: { MODE?: string } }).env?.MODE === "test" && h === "example.test") return true;
     return h === "objects.githubusercontent.com" || h === "release-assets.githubusercontent.com";
   } catch {
     return false;
