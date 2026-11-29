@@ -5,7 +5,7 @@ import type { FallbackReasonKind } from "./providers/types";
 // autoryzacja, a także martwy/nieprawidłowy model — np. zniknięte darmowe endpointy).
 export function shouldFallback(msg: string): boolean {
   return (
-    /credit|billing|insufficient|quota|exceeded|rate.?limit|too low|payment|unauthorized|invalid.?api|forbidden|overloaded|unavailable|no endpoints|no allowed providers|not a valid model|invalid model|model.{0,3}not.{0,3}found|does not exist|unsupported model|invalid authentication|oauth 2 access token|api key not valid|\b(401|402|403|404|413|429|500|502|503)\b/i.test(
+    /credit|billing|insufficient|quota|exceeded|rate.?limit|too low|payment|unauthorized|invalid.?api|forbidden|overloaded|unavailable|no endpoints|no allowed providers|not a valid model|invalid model|model.{0,3}not.{0,3}found|does not exist|unsupported model|invalid authentication|oauth 2 access token|api key not valid|\b(401|402|403|404|408|413|429|500|502|503|504|529)\b/i.test(
       msg,
     ) ||
     isContextLengthError(msg) ||
@@ -14,7 +14,7 @@ export function shouldFallback(msg: string): boolean {
 }
 
 export const isNetworkError = (msg: string): boolean =>
-  /failed to fetch|load failed|network|networkerror|timeout|abort|failed to connect|connection refused|econnrefused|err_connection|could not connect|unable to connect/i.test(msg);
+  /failed to fetch|load failed|network|networkerror|timeout|abort|failed to connect|connection refused|econnrefused|err_connection|could not connect|unable to connect|\b(408|504)\b/i.test(msg);
 
 // Błąd „na poziomie klucza" — limit, wyczerpany kredyt lub zła autoryzacja. Przy
 // takim warto najpierw spróbować INNEGO klucza tego samego dostawcy (rotacja),
@@ -47,22 +47,32 @@ export function isUnsupportedToolsError(msg: string): boolean {
  */
 export function classifyFailoverReason(msg: string): FallbackReasonKind {
   const m = msg || "";
-  if (/timeout|timed?.?out|abort/i.test(m)) return "timeout";
+  if (/timeout|timed?.?out|abort|\b(408|504)\b/i.test(m)) return "timeout";
   if (/\b(401|403)\b|unauthorized|forbidden|invalid.?api|invalid authentication|oauth 2 access token|api key not valid|brak.{0,20}klucza/i.test(m)) return "auth";
   if (/rate.?limit|too many requests|quota|exceeded|insufficient|credit|billing|payment|too low|\b(402|429)\b/i.test(m)) return "quota";
   if (isNetworkError(m)) return "offline";
-  if (/overloaded|unavailable|no endpoints|no allowed providers|not a valid model|invalid model|model.{0,3}not.{0,3}found|does not exist|unsupported model|\b(404|500|502|503)\b|bezpiecznik|pomijam/i.test(m)) return "unavailable";
+  if (/overloaded|unavailable|no endpoints|no allowed providers|not a valid model|invalid model|model.{0,3}not.{0,3}found|does not exist|unsupported model|\b(404|500|502|503|529)\b|bezpiecznik|pomijam/i.test(m)) return "unavailable";
   return "unknown";
 }
 
 /**
- * Odkaź powód failoveru zanim trafi do UI/głosu: bez sekretów (klucze API, tokeny), bez
- * wielolinijkowych stack trace'ów, bez ścian tekstu. Zostawia fakt, ucina resztę.
+ * Odkaź powód failoveru zanim trafi do UI/głosu/logów: bez sekretów (klucze API, tokeny, hasła URL,
+ * query params ?key=, JSON secrets, 16-znakowe hasła aplikacji SMTP), bez stack trace'ów.
  */
 export function sanitizeFailReason(reason: string): string {
   let r = (reason || "").split(/\r?\n/)[0]; // pierwsza linia — stack trace nigdy nie wychodzi do UI
-  // Tokeny/klucze: długie ciągi po typowych prefiksach lub parametrach uwierzytelniania.
-  r = r.replace(/(sk-|AIza|gsk_|api[_-]?key\s*[=:]\s*|token\s*[=:]\s*|bearer\s+)[A-Za-z0-9_\-.]{6,}/gi, "$1***");
+  // Poświadczenia w URL (np. postgres://user:pass@host, https://user:secret@host)
+  r = r.replace(/(:\/\/[^/\s:@]+:)[^@\s/]+@/g, "$1***@");
+  // Parametry query ?key= / &api_key= / &token= / &access_token= / &password= / &secret=
+  r = r.replace(/([?&](?:api[_-]?key|key|token|access_token|refresh_token|client_secret|secret|password|pass)=)[^&\s#"']+/gi, "$1***");
+  // Pola JSON / obiektów z cudzysłowami: "api_key": "...", "password": "...", "token": "..."
+  r = r.replace(/(["']?(?:api[_-]?key|x-api-key|x-goog-api-key|authorization|token|access_token|refresh_token|client_secret|secret|password|pass|smtpPass)["']?\s*[:=]\s*["'])[^"']+(["'])/gi, "$1***$2");
+  // Nagłówki Bearer / Basic oraz typowe prefiksy kluczy
+  r = r.replace(/(sk-ant-|sk-|AIza|gsk_|ghp_|gho_|github_pat_|xox[baprs]-|api[_-]?key\s*[=:]\s*|token\s*[=:]\s*|password\s*[=:]\s*|pass\s*[=:]\s*|bearer\s+|basic\s+)[A-Za-z0-9_\-+=/~.]{4,}/gi, "$1***");
+  // 16-znakowe Hasła Aplikacji Google/SMTP zapisane w 4 grupach po 4 litery (np. "abcd efgh ijkl mnop")
+  if (/smtp|gmail|poczt|has[łl]o|pass|auth|login/i.test(r)) {
+    r = r.replace(/\b[a-z]{4}(?:\s+[a-z]{4}){3}\b/gi, "***");
+  }
   // Gołe długie sekrety (base64/hex 24+ znaków) — zbyt podobne do kluczy, by je pokazywać.
   r = r.replace(/\b[A-Za-z0-9_-]{24,}\b/g, "***");
   r = r.replace(/\s+/g, " ").trim();

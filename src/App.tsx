@@ -609,8 +609,10 @@ export default function App() {
     });
   }, [messages, activeId, privateChat]);
 
+  const genAbortRef = useRef<AbortController | null>(null);
+
   // --- Wysłanie polecenia do JARVIS-a (agentowa pętla) ---
-  const handleSend = async (text: string, opts?: { council?: boolean; research?: boolean }) => {
+  const handleSend = async (text: string, opts?: { council?: boolean; research?: boolean; historyLimit?: number }) => {
     setInterim("");
     stopSpeaking();
     buzz(14); // subtelna haptyka przy wysłaniu
@@ -835,11 +837,20 @@ export default function App() {
     setBusy(true);
     setOrb("thinking");
     const genToken = startGeneration(); // do bezpiecznego „Stop"
+    try { genAbortRef.current?.abort(); } catch { /* ignore */ }
+    const genCtrl = new AbortController();
+    genAbortRef.current = genCtrl;
+    let streamId = "";
+    let cancelStreamFlush = () => {};
 
     try {
-      // Okno kontekstu: czysty dialog (bez komunikatów systemowych), ostatnie 30
-      // wiadomości — żeby JARVIS pamiętał, co napisałeś, a nie powitania/briefingi.
-      const history = buildContext([...messagesRef.current, userMsg], 30);
+      // Okno kontekstu: czysty dialog (bez komunikatów systemowych), domyślnie ostatnie 30
+      // wiadomości (lub mniej przy akcji „Skróć kontekst i ponów" bez kasowania historii czatu).
+      const ctxLimit = Math.max(2, Math.min(30, opts?.historyLimit || 30));
+      const baseHistory = opts?.historyLimit
+        ? messagesRef.current.filter((x) => !x.text?.startsWith("⚠"))
+        : messagesRef.current;
+      const history = buildContext([...baseHistory, userMsg], ctxLimit);
 
       // Głębokie badanie (🔬): wzmocnij ostatnie polecenie dyrektywą researchu ze
       // źródłami. Używa narzędzi (web_research), więc idzie normalną ścieżką.
@@ -861,9 +872,6 @@ export default function App() {
       const useCouncil = !!wantCouncil && !image && !opts?.research && councilMembers(3).length >= 2;
       if (useCouncil) setCouncilStep(`⚖ Konsylium — pytam ${councilMembers(3).length} modele…`);
       let reply;
-      // Strumieniowanie: bąbel tworzymy LENIWIE przy pierwszym tokenie — dostawcy bez
-      // streamingu zachowują się dokładnie jak dotąd (bez pustego bąbla, zero regresji).
-      let streamId = "";
       // Batching tokenów: pierwszy token tworzy bąbel NATYCHMIAST, kolejne aktualizacje dławimy do
       // ~25 fps (40 ms). Mniej re-renderów = płynniejszy streaming na szybkich modelach (bez „szarpania").
       let pendingText = "";
@@ -882,7 +890,7 @@ export default function App() {
           setMessages((m) => m.map((x) => (x.id === streamId ? { ...x, text: full } : x)));
         }
       };
-      const cancelStreamFlush = () => { if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; } };
+      cancelStreamFlush = () => { if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; } };
       const onTok = (full: string) => {
         if (!isCurrent(genToken)) return;
         pendingText = full;
@@ -890,7 +898,9 @@ export default function App() {
         else if (!flushTimer) { flushTimer = setTimeout(flushStream, 40); }
       };
       try {
-        reply = useCouncil ? await askCouncil(history) : await askJarvis(history, onTok, setCouncilStep);
+        reply = useCouncil
+          ? await askCouncil(history)
+          : await askJarvis(history, onTok, setCouncilStep, undefined, undefined, { signal: genCtrl.signal });
       } finally {
         setCouncilStep(null);
       }
@@ -936,13 +946,16 @@ export default function App() {
         await speak(reply.text, store.settings);
       }
     } catch (e) {
+      cancelStreamFlush();
       if (!isCurrent(genToken)) return; // zatrzymane przez użytkownika — nie pokazuj błędu
       const err = e instanceof Error ? e.message : String(e);
+      const partialId = streamId;
       setMessages((m) => [
-        ...m,
+        ...(partialId ? m.filter((x) => x.id !== partialId) : m),
         { id: uid(), role: "assistant", text: `⚠ ${err}`, createdAt: Date.now() },
       ]);
     } finally {
+      if (genAbortRef.current === genCtrl) genAbortRef.current = null;
       // Resetuj stan tylko, jeśli to wciąż ta sama generacja — inaczej Stop / nowa
       // wiadomość już ustawiły swój stan i nie wolno go nadpisać.
       if (isCurrent(genToken)) {
@@ -954,9 +967,11 @@ export default function App() {
     }
   };
 
-  // Zatrzymanie generowania: ucisz głos, porzuć trwającą odpowiedź, odblokuj wejście.
+  // Zatrzymanie generowania: przerwij in-flight HTTP, ucisz głos, porzuć trwającą odpowiedź, odblokuj wejście.
   const stopGeneration = () => {
     cancelGeneration();
+    try { genAbortRef.current?.abort(); } catch { /* ignore */ }
+    genAbortRef.current = null;
     stopSpeaking();
     setCouncilStep(null);
     setBusy(false);
@@ -1712,12 +1727,16 @@ export default function App() {
         interim={interim}
         liveId={liveId}
         onSuggest={handleSend}
-        onRetry={() => { if (retryTextRef.current && !busyRef.current) handleSend(retryTextRef.current); }}
+        onRetry={() => { if (retryTextRef.current && !busyRef.current) void handleSend(retryTextRef.current); }}
         onTrimAndRetry={() => {
           if (retryTextRef.current && !busyRef.current) {
             const q = retryTextRef.current;
-            setMessages((prev) => prev.filter((x) => !x.text?.startsWith("⚠")).slice(-4));
-            void handleSend(q);
+            // Usuń wyłącznie ostatni bąbel błędu `⚠`, zachowując 100% wcześniejszych wiadomości czatu!
+            setMessages((prev) => {
+              const last = prev[prev.length - 1];
+              return last?.role === "assistant" && last.text?.startsWith("⚠") ? prev.slice(0, -1) : prev;
+            });
+            void handleSend(q, { historyLimit: 4 });
           }
         }}
         thinking={busy}

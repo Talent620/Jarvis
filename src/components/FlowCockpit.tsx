@@ -123,18 +123,18 @@ export default function FlowCockpit({ onClose, onDebrief }: FlowCockpitProps) {
     );
   };
 
-  // Odliczanie co sekundę, gdy sesja trwa.
+  const remainingRef = useRef(remainingSec);
+  remainingRef.current = remainingSec;
+
+  // Odliczanie wg zegara ściennego (Date.now()), odporne na dławienie kart w tle (background tab throttling).
   useEffect(() => {
     if (!running) return;
+    const endAt = Date.now() + remainingRef.current * 1000;
     const timer = window.setInterval(() => {
-      setRemainingSec((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(timer);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
+      const left = Math.max(0, Math.ceil((endAt - Date.now()) / 1000));
+      setRemainingSec(left);
+      if (left <= 0) window.clearInterval(timer);
+    }, 250);
     return () => window.clearInterval(timer);
   }, [running]);
 

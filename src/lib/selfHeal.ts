@@ -19,10 +19,11 @@ export interface BrainPick { provider: string; model: string }
 export function pickWorkingBrain(opts: {
   current: BrainPick;
   ollamaOk: boolean;
+  webllmOk?: boolean;
   installedModels: string[];
   cloudKeyProviders: string[];
 }): BrainPick | null {
-  const { current, ollamaOk, installedModels, cloudKeyProviders } = opts;
+  const { current, ollamaOk, webllmOk = false, installedModels, cloudKeyProviders } = opts;
   const hasCloud = cloudKeyProviders.length > 0;
 
   // Czy obecny wybór jest obsługiwalny?
@@ -30,13 +31,17 @@ export function pickWorkingBrain(opts: {
     const model = current.model && current.model !== "auto" && installedModels.includes(current.model) ? current.model : "auto";
     return { provider: "ollama", model };
   }
-  if (current.provider === "auto" && (ollamaOk || hasCloud)) return { provider: "auto", model: "auto" };
-  if (current.provider !== "auto" && current.provider !== "ollama" && cloudKeyProviders.includes(current.provider)) {
+  if (current.provider === "webllm" && webllmOk) {
+    return current;
+  }
+  if (current.provider === "auto" && (ollamaOk || webllmOk || hasCloud)) return { provider: "auto", model: "auto" };
+  if (current.provider !== "auto" && current.provider !== "ollama" && current.provider !== "webllm" && cloudKeyProviders.includes(current.provider)) {
     return current; // ręczny dostawca chmurowy z kluczem — zostaje
   }
 
   // Obecny nie zadziała → autonomicznie bierzemy to, co działa.
   if (ollamaOk) return { provider: "ollama", model: "auto" };
+  if (webllmOk) return { provider: "webllm", model: current.model || "auto" };
   if (hasCloud) return { provider: "auto", model: "auto" };
   return null; // nic nie skonfigurowane
 }
@@ -74,10 +79,13 @@ export async function runAndFix(onStep?: (msg: string) => void): Promise<HealRes
   }
 
   // 3) Autonomiczny wybór mózgu, który odpowie.
-  const cloudKeyProviders = PROVIDER_LIST.filter((p) => p.id !== "ollama" && store.settings.keys[p.id]?.trim()).map((p) => p.id);
+  const cloudKeyProviders = PROVIDER_LIST
+    .filter((p) => p.id !== "ollama" && p.id !== "webllm" && store.settings.keys[p.id]?.trim())
+    .map((p) => p.id);
   const pick = pickWorkingBrain({
     current: { provider: store.settings.provider, model: store.settings.model },
     ollamaOk,
+    webllmOk: Boolean(store.settings.webllmEnabled),
     installedModels: installed,
     cloudKeyProviders,
   });

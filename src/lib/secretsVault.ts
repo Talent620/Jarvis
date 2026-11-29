@@ -83,14 +83,19 @@ function sensitivePayload(): string {
   return JSON.stringify(payload);
 }
 
-/** Zapisz (zaszyfruj) bieżące pola wrażliwe do blobu. Wymaga hasła sesji. */
-async function writeBlob(): Promise<void> {
-  if (!sessionPass) return;
+/** Zapisz (zaszyfruj) bieżące pola wrażliwe do blobu i zweryfikuj odczyt. Zwraca true wyłącznie po potwierdzonym zapisie. */
+async function writeBlob(): Promise<boolean> {
+  if (!sessionPass) return false;
   try {
-    const blob = await encryptText(sensitivePayload(), sessionPass);
+    const rawPayload = sensitivePayload();
+    const blob = await encryptText(rawPayload, sessionPass);
     localStorage.setItem(BLOB_KEY, blob);
+    const stored = localStorage.getItem(BLOB_KEY);
+    if (!stored || stored !== blob) return false;
+    const verified = await decryptText(stored, sessionPass);
+    return verified === rawPayload;
   } catch {
-    /* brak miejsca / crypto — nie wywracaj aplikacji */
+    return false;
   }
 }
 
@@ -103,15 +108,23 @@ function scheduleBlobSync(): void {
 
 /**
  * Włącz szyfrowanie w spoczynku bieżącym hasłem. Klucze pozostają w pamięci (działają dalej),
- * a na dysk od teraz idą tylko zaszyfrowane. Zwraca komunikat.
+ * a na dysk od teraz idą tylko zaszyfrowane. Jeśli szyfrowanie lub zapis zawiedzie (np. brak WebCrypto / pełna pamięć),
+ * NIGDY nie włącza `secretsAtRest` i nie wymazuje jawnych poświadczeń!
  */
 export async function enableAtRest(pass: string): Promise<string> {
   const p = (pass || "").trim();
   if (p.length < 4) return "Hasło musi mieć co najmniej 4 znaki.";
+  const prevPass = sessionPass;
+  const prevUnlocked = unlocked;
   sessionPass = p;
   unlocked = true;
-  await writeBlob(); // najpierw bezpiecznie zaszyfruj klucze…
-  store.setSettings({ secretsAtRest: true }); // …potem włącz (zapis wymaże jawne klucze z dysku)
+  const ok = await writeBlob(); // najpierw bezpiecznie zaszyfruj i zweryfikuj blob…
+  if (!ok) {
+    sessionPass = prevPass;
+    unlocked = prevUnlocked;
+    return "❌ Nie udało się zaszyfrować kluczy (brak WebCrypto w tym kontekście lub pełna pamięć przeglądarki) — Twoje klucze pozostały bezpiecznie bez zmian.";
+  }
+  store.setSettings({ secretsAtRest: true }); // …dopiero po potwierdzonym zapisie bloba wymaż jawne klucze z dysku
   return "✅ Klucze API i tokeny zaszyfrowane w spoczynku. Zapamiętaj hasło — przy starcie trzeba będzie odblokować (zapomniane = wpisz klucze ponownie).";
 }
 
@@ -175,11 +188,11 @@ export function resetAtRestOnSkip(): void {
 }
 
 let installed = false;
-/** Podłącz vault do store: wymazywanie pól wrażliwych przy zapisie + auto-odświeżanie blobu. */
+/** Podłącz vault do store: wymazywanie pól wrażliwych przy zapisie WYŁĄCZNIE gdy zaszyfrowany blob realnie istnieje. */
 export function installSecretsVault(): void {
   if (installed) return;
   installed = true;
-  setSettingsPersistTransform((s) => (s.secretsAtRest ? blankSensitive(s) : s));
+  setSettingsPersistTransform((s) => (s.secretsAtRest && hasBlob() ? blankSensitive(s) : s));
   store.subscribe(scheduleBlobSync);
 }
 

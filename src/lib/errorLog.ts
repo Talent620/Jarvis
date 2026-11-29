@@ -2,6 +2,8 @@
 // bez wysyłki na zewnątrz (prywatność): zasila ekran diagnostyki i pomaga zrozumieć, co
 // zawodzi i jak szybko odpowiadają dostawcy. Pierścień ograniczony — nie rośnie w nieskończoność.
 
+import { sanitizeFailReason } from "./aiHelpers";
+
 export type LogLevel = "error" | "warn" | "info";
 
 export interface LogEvent {
@@ -26,7 +28,9 @@ export function subscribeLog(fn: (e: LogEvent) => void): () => void {
 }
 
 export function logEvent(e: Omit<LogEvent, "at">): void {
-  const ev: LogEvent = { at: Date.now(), ...e };
+  const safeMsg = e.message === "ok" || e.message === "fail" ? e.message : sanitizeFailReason(e.message);
+  const safeCtx = e.ctx ? sanitizeFailReason(e.ctx) : e.ctx;
+  const ev: LogEvent = { at: Date.now(), ...e, message: safeMsg, ...(safeCtx !== undefined ? { ctx: safeCtx } : {}) };
   ring.push(ev);
   if (ring.length > CAP) ring.splice(0, ring.length - CAP);
   subs.forEach((fn) => {

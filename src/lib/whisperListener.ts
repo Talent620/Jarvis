@@ -1,5 +1,5 @@
 import type { ListenCallbacks, VoiceListener } from "./voice";
-import { isSpeaking } from "./voice";
+import { isSpeaking } from "./speakingState";
 import { transcribeAudio } from "./transcribe";
 import { primaryKey } from "./keys";
 import { store } from "./store";

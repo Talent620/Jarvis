@@ -64,7 +64,7 @@ export async function askGemini(ctx: AskCtx): Promise<JarvisReply> {
   }
   const base = ctx.proxyUrl
     ? `${ctx.proxyUrl}/gemini?model=${encodeURIComponent(ctx.model)}`
-    : `https://generativelanguage.googleapis.com/v1beta/models/${ctx.model}:generateContent?key=${ctx.apiKey.trim()}`;
+    : `https://generativelanguage.googleapis.com/v1beta/models/${ctx.model}:generateContent`;
 
   const functionDeclarations = ctx.tools.map((d) => ({
     name: d.name,
@@ -92,7 +92,7 @@ export async function askGemini(ctx: AskCtx): Promise<JarvisReply> {
   const headers: Record<string, string> = {
     "content-type": "application/json",
     ...(ctx.proxyUrl ? appTokenHeader() : {}),
-    ...(ctx.proxyUrl && ctx.apiKey?.trim() && ctx.apiKey !== "proxy" ? { "x-goog-api-key": ctx.apiKey.trim() } : {}),
+    ...(ctx.apiKey?.trim() && ctx.apiKey !== "proxy" ? { "x-goog-api-key": ctx.apiKey.trim() } : {}),
   };
   // Grounding (aktualne dane ze źródłami) tylko gdy webSearch on i model to wspiera. Offline/on-device
   // brain.ts i tak ustawia webSearch=false. Łączymy z function calling tylko po sprawdzeniu capability.
@@ -126,7 +126,7 @@ export async function askGemini(ctx: AskCtx): Promise<JarvisReply> {
   };
 
   // Strumieniowanie (SSE, tylko bezpośrednio) — tekst leci deltami; functionCall składamy.
-  const streamUrl = `https://generativelanguage.googleapis.com/v1beta/models/${ctx.model}:streamGenerateContent?alt=sse&key=${ctx.apiKey.trim()}`;
+  const streamUrl = `https://generativelanguage.googleapis.com/v1beta/models/${ctx.model}:streamGenerateContent?alt=sse`;
   const requestStream = async (): Promise<Part[]> => {
     const res = await fetchTimeout(streamUrl, { method: "POST", headers, body: JSON.stringify(buildBody()), signal: ctx.signal }, 120000);
     if (!res.ok) {

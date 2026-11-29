@@ -34,7 +34,12 @@ export function settingsFixes(s = store.settings): HealthItem[] {
   const out: HealthItem[] = [];
 
   // Dostawca wybrany ręcznie, ale bez klucza → czat nie odpowie. Naprawa: auto.
-  if (s.provider !== "auto" && s.provider !== "ollama" && !s.keys[s.provider]?.trim()) {
+  if (
+    s.provider !== "auto" &&
+    s.provider !== "ollama" &&
+    !(s.provider === "webllm" && s.webllmEnabled) &&
+    !s.keys[s.provider]?.trim()
+  ) {
     out.push({
       id: "provider-nokey", icon: "🧠", title: "Mózg AI — zły wybór dostawcy", status: "err",
       detail: `Wybrany dostawca (${PROVIDERS[s.provider as keyof typeof PROVIDERS]?.label || s.provider}) nie ma wpisanego klucza, więc czat nie odpowie. Przełączę na tryb auto — JARVIS sam weźmie najlepszego dostawcę z kluczem.`,

@@ -145,18 +145,27 @@ export default function GuardianSoulModal({ onClose, onStartTalk }: GuardianSoul
 
   useEffect(() => {
     if (!breathActive) return;
+    let phaseEndAt = Date.now() + breathState.left * 1000;
     const timer = window.setInterval(() => {
+      const now = Date.now();
+      const left = Math.ceil((phaseEndAt - now) / 1000);
+      if (left >= 1) {
+        setBreathState((prev) => (prev.left === left ? prev : { ...prev, left }));
+        return;
+      }
       setBreathState((prev) => {
-        if (prev.left > 1) return { ...prev, left: prev.left - 1 };
         const nextIdx = (prev.phaseIdx + 1) % BREATH_PHASES.length;
+        const nextSec = BREATH_PHASES[nextIdx].seconds;
+        phaseEndAt = now + nextSec * 1000;
         return {
           phaseIdx: nextIdx,
-          left: BREATH_PHASES[nextIdx].seconds,
+          left: nextSec,
           cycles: nextIdx === 0 ? prev.cycles + 1 : prev.cycles,
         };
       });
-    }, 1000);
+    }, 250);
     return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [breathActive]);
 
   const profile = useMemo(() => {

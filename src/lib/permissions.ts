@@ -1,6 +1,7 @@
 import { store, uid } from "./store";
 import { assessPhoneRisk } from "./phoneAgent";
 import { recordGuardianEvent } from "./guardianHistory";
+import { sanitizeFailReason } from "./aiHelpers";
 import type { AuditEntry } from "../types";
 
 export type AutonomyProfile = "STANDARD" | "OPERATOR";
@@ -29,7 +30,7 @@ const CRITICAL_RISKGUARD_TOOLS = new Set([
   "send_sms", "text_contact", "make_call", "call_contact",
   "clear_tally", "desktop_power", "desktop_omni_task", "run_automation",
   "system_terminal", "system_git", "system_docker", "system_http_request", "system_files_write", "system_generate_tool", "system_generated_tool",
-  "autopilot_decide", "autopilot_rollback",
+  "autopilot_run", "autopilot_decide", "autopilot_rollback",
 ]);
 
 /** Zwróć aktywny profil autonomii (domyślnie STANDARD). */
@@ -180,6 +181,9 @@ const RISK: Record<string, Risk> = {
   checklists_list: "read",
   checklists_apply: "write",
   biorhythm_pulse: "read",
+  pomodoro_start: "write",
+  pomodoro_status: "read",
+  pomodoro_stop: "write",
 };
 
 /** Czy narzędzie ma JAWNĄ klasyfikację ryzyka (a nie tylko fail-safe outbound)? */
@@ -234,7 +238,7 @@ const ALWAYS_CONFIRM = new Set([
   "send_sms", "text_contact", "desktop_power", "desktop_click", "desktop_active_window", "desktop_type", "desktop_hotkey", "desktop_omni_task", "clear_tally",
   "salesos_push", "salesos_set_status", "gcal_add", "run_automation",
   "system_terminal", "system_git", "system_docker", "system_http_request", "system_files_write", "system_generate_tool", "system_generated_tool",
-  "autopilot_decide", "autopilot_rollback",
+  "autopilot_run", "autopilot_decide", "autopilot_rollback",
 ]);
 export function requiresFreshConsent(tool: string): boolean {
   return ALWAYS_CONFIRM.has(tool) || store.settings.requireConsentAlways === true;
@@ -278,11 +282,30 @@ let stepListener: StepListener | null = null;
 export function setStepListener(fn: StepListener) { stepListener = fn; }
 export function emitStep(tool: string | null) { stepListener?.(tool); }
 
-// Skróć `input` przed zapisem do audytu — inaczej w plaintext localStorage lądują pełne
-// treści maili/SMS i base64 obrazów. Trzymamy tylko podgląd (jak `output`, do 300 znaków).
+function maskAuditSecretsDeep(val: unknown, depth = 0): unknown {
+  if (depth > 5 || val == null) return val;
+  if (typeof val === "string") return sanitizeFailReason(val);
+  if (Array.isArray(val)) return val.slice(0, 30).map((v) => maskAuditSecretsDeep(v, depth + 1));
+  if (typeof val === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+      if (/authorization|cookie|api[-_]?key|token|secret|password|pass|private[-_]?key|smtp/i.test(k)) {
+        out[k] = "[REDACTED]";
+      } else {
+        out[k] = maskAuditSecretsDeep(v, depth + 1);
+      }
+    }
+    return out;
+  }
+  return val;
+}
+
+// Skróć i odkaź `input` przed zapisem do audytu — w plaintext localStorage NIGDY nie lądują
+// klucze API, hasła SMTP, tokeny ani pełne treści maili/obrazów.
 function redactInput(input: unknown): unknown {
   try {
-    const s = typeof input === "string" ? input : JSON.stringify(input);
+    const masked = maskAuditSecretsDeep(input);
+    const s = typeof masked === "string" ? masked : JSON.stringify(masked);
     return s.length > 300 ? s.slice(0, 300) + "…" : s;
   } catch {
     return "[nieserializowalne]";
@@ -325,7 +348,7 @@ export function recordSystemActionEvent(entry: {
     d.audit.unshift({
       tool: entry.tool,
       input: redactInput(entry.input),
-      output: String(entry.output || "").slice(0, 300),
+      output: sanitizeFailReason(String(entry.output || "")).slice(0, 300),
       status,
       id: uid(),
       at: Date.now(),
@@ -335,7 +358,7 @@ export function recordSystemActionEvent(entry: {
   try {
     recordGuardianEvent(
       entry.security || (!entry.ok && /riskguard|zablokow|odmow|kill/i.test(`${entry.tool} ${entry.output}`)) ? "security" : "action",
-      `[${entry.tool}] ${String(entry.output || (entry.ok ? "OK" : "Błąd")).slice(0, 160)}`,
+      `[${entry.tool}] ${sanitizeFailReason(String(entry.output || (entry.ok ? "OK" : "Błąd"))).slice(0, 160)}`,
     );
   } catch { /* best-effort */ }
 }
@@ -363,28 +386,66 @@ export function isPrivilegeEscalatingSettingsPatch(input: unknown): boolean {
   if (typeof rec.autonomyProfile === "string" && rec.autonomyProfile.trim().toUpperCase() === "OPERATOR") {
     return true;
   }
+  if (typeof rec.autonomyLevel === "number" && rec.autonomyLevel >= 2) {
+    return true;
+  }
+  if (
+    rec.onDeviceOnly === false ||
+    rec.autoConsent === true ||
+    rec.requireConsentAlways === false ||
+    rec.freeMode === false
+  ) {
+    return true;
+  }
   if (rec.proxyUrl !== undefined || rec.modalUrl !== undefined || rec.modalVoiceUrl !== undefined) {
     return true;
   }
   return false;
 }
 
+function isPrivilegeEscalatingSettingsRollback(input?: unknown): boolean {
+  if (input && typeof input === "object" && !Array.isArray(input)) {
+    const rec = input as Record<string, unknown>;
+    if (isPrivilegeEscalatingSettingsPatch(rec) || isPrivilegeEscalatingSettingsPatch(rec.snapshot)) {
+      return true;
+    }
+  }
+  try {
+    if (typeof localStorage === "undefined") return false;
+    const raw = localStorage.getItem("jarvis.settings.rollback.v1");
+    const stack = raw ? JSON.parse(raw) : [];
+    const top = Array.isArray(stack) ? stack[0] : null;
+    return Boolean(top && isPrivilegeEscalatingSettingsPatch(top.prevSettings));
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Bramka uprawnień:
  * 1) Twardy RiskGuard: pola haseł (`isPassword`) są BEZWZGLĘDNIE ZABLOKOWANE zawsze (nawet w OPERATOR).
- * 2) Narzędzia read/write przechodzą automatycznie (z wyjątkiem eskalacji uprawnień/endpointów w `update_jarvis_settings`).
+ * 2) Narzędzia read/write przechodzą automatycznie, CHYBA ŻE należą do `ALWAYS_CONFIRM` / `CRITICAL_RISKGUARD_TOOLS`
+ *    (np. `system_files_write`, `autopilot_run`), eskalują ustawienia lub włączono `requireConsentAlways`.
  * 3) W trybie OPERATOR bezpieczne codzienne narzędzia (nawigacja, otwieranie aplikacji/URL, bezpieczne UI)
- *    przechodzą płynnie bez popupów — z wyjątkiem krytycznych akcji (wysyłki, przelewy/płatności,
- *    nieodwracalne usuwanie, bezpieczeństwo), które ZAWSZE wymagają jawnego potwierdzenia (freshOnly).
+ *    przechodzą płynnie bez popupów — z wyjątkiem krytycznych akcji, które ZAWSZE wymagają potwierdzenia (`freshOnly`).
  */
 export async function requestConsent(tool: string, input: unknown): Promise<boolean> {
   // 1) Bezwzględny zakaz odczytu/wypełniania pól haseł (RiskGuard — nienaruszalny w każdym profilu).
   if (isHardRiskGuardBlocked(tool, input)) return false;
 
-  const escalatesSettings = tool === "update_jarvis_settings" && isPrivilegeEscalatingSettingsPatch(input);
-  const risk: Risk = escalatesSettings ? "outbound" : riskOf(tool);
-  // 2) Pytamy tylko o akcje zewnętrzne/nieodwracalne; lokalne odczyty/zapisy idą automatycznie.
-  if (risk !== "outbound") return true;
+  const escalatesSettings =
+    (tool === "update_jarvis_settings" && isPrivilegeEscalatingSettingsPatch(input)) ||
+    (tool === "rollback_jarvis_settings" && isPrivilegeEscalatingSettingsRollback(input));
+  const baseRisk = riskOf(tool);
+  const mustAsk =
+    baseRisk === "outbound" ||
+    escalatesSettings ||
+    ALWAYS_CONFIRM.has(tool) ||
+    CRITICAL_RISKGUARD_TOOLS.has(tool) ||
+    (store.settings.requireConsentAlways === true && baseRisk !== "read");
+  if (!mustAsk) return true;
+
+  const risk: Risk = escalatesSettings ? "outbound" : baseRisk;
 
   // 3) Tryb OPERATOR: płynne codzienne narzędzia po przejściu oceny RiskGuard.
   if (!escalatesSettings && isOperatorAutoAllowed(tool, input)) return true;

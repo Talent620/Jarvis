@@ -35,7 +35,7 @@ import { estimateConfidence, isLowConfidence } from "./confidence";
 import { speculativeAnswer } from "./speculative";
 import { localRefine, critiqueInstruction } from "./localRefine";
 import { VERIFY_SYSTEM, buildVerifyUser, verifyVerdict } from "./verify";
-import { freeOnly } from "./freeMode";
+import { freeOnly, isFreeProvider } from "./freeMode";
 import { inReserveZone } from "./brainReserve";
 import { localSelfConsistency } from "./localConsensus";
 import { conversationStyleDirectives } from "./conversationStyle";
@@ -58,17 +58,31 @@ import { registerGatewayExecutor } from "./autocore/gateway";
 import type { AskCtx, JarvisReply, Msg, ProviderId, FallbackReasonKind } from "./providers/types";
 
 // Retry przy chwilowym błędzie sieci — z WYKŁADNICZYM backoffem + jitterem (do 2 ponowień).
-// Ponawiamy TYLKO błędy sieciowe (nie błędy klucza/limitu — te idą do rotacji/fallbacku wyżej).
-async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
-  return withBackoff(fn, {
-    retries: 2,
-    baseMs: 600,
-    shouldRetry: (e) => isNetworkError(e instanceof Error ? e.message : String(e)),
-  });
+// Ponawiamy TYLKO błędy sieciowe (nie błędy klucza/limitu — te idą do rotacji/fallbacku wyżej),
+// i NIGDY nie ponawiamy świadomego przerwania przez AbortController (Stop / watchdog).
+async function withRetry<T>(fn: () => Promise<T>, signal?: AbortSignal, onBeforeRetry?: () => void): Promise<T> {
+  let attempt = 0;
+  return withBackoff(
+    () => {
+      if (attempt++ > 0) onBeforeRetry?.();
+      return fn();
+    },
+    {
+      retries: 2,
+      baseMs: 600,
+      shouldRetry: (e) => {
+        if (signal?.aborted) return false;
+        const msg = e instanceof Error ? e.message : String(e);
+        if (/^aborted$/i.test(msg.trim())) return false;
+        return isNetworkError(msg);
+      },
+    },
+  );
 }
 
 /**
  * Kompresja awaryjna okna rozmowy po błędzie przepełnienia kontekstu (HTTP 413 / context_length_exceeded).
+ * Gwarantuje ścisłą przemienność ról `[user, assistant, user, ...]` wymaganą przez Anthropic i Gemini.
  * Zwraca `null`, gdy historii nie da się już sensownie zmniejszyć.
  */
 export function compactHistoryForOverflow(msgs: Msg[]): Msg[] | null {
@@ -87,12 +101,47 @@ export function compactHistoryForOverflow(msgs: Msg[]): Msg[] | null {
       content: typeof m.content === "string" ? clipSingle(m.content, 12000) : m.content,
     }));
   }
-  const keepCount = Math.min(4, msgs.length);
-  const older = msgs.slice(0, msgs.length - keepCount);
-  const recent = msgs.slice(msgs.length - keepCount).map((m) => ({
+
+  // Wyznacz początek ogona rozmowy tak, by ZAWSZE zaczynał się od roli "user" (po parze [user(skrót), assistant(potwierdzenie)])
+  let startIdx = Math.max(1, msgs.length - Math.min(4, msgs.length));
+  while (startIdx < msgs.length - 1 && msgs[startIdx].role !== "user") {
+    startIdx += 1;
+  }
+  if (msgs[startIdx]?.role !== "user") {
+    // Awaryjnie cofnij się do ostatniej wiadomości usera
+    for (let k = msgs.length - 1; k >= 0; k--) {
+      if (msgs[k].role === "user") {
+        startIdx = k;
+        break;
+      }
+    }
+  }
+  if (startIdx <= 0) {
+    const longest = Math.max(...msgs.map((m) => (typeof m.content === "string" ? m.content.length : 0)));
+    if (longest <= 12000) return null;
+    return msgs.map((m) => ({
+      ...m,
+      content: typeof m.content === "string" ? clipSingle(m.content, 12000) : m.content,
+    }));
+  }
+
+  const older = msgs.slice(0, startIdx);
+  const recentRaw = msgs.slice(startIdx).map((m) => ({
     ...m,
     content: typeof m.content === "string" ? clipSingle(m.content, 16000) : m.content,
   }));
+  // Scal ewentualne sąsiednie wiadomości tej samej roli w ogonie
+  const recent: Msg[] = [];
+  for (const m of recentRaw) {
+    const prev = recent[recent.length - 1];
+    if (prev && prev.role === m.role) {
+      prev.content = `${prev.content}\n\n${m.content}`;
+      if (m.image) prev.image = m.image;
+    } else {
+      recent.push({ ...m });
+    }
+  }
+
   const digestLines = older
     .slice(-8)
     .map((m) => {
@@ -127,8 +176,13 @@ async function invokeProviderSelfHealing(
   let retriedContext = false;
   for (;;) {
     try {
-      return await withRetry(() => PROVIDERS[provider].impl({ ...ctx, history: curHistory, tools: curTools }));
+      return await withRetry(
+        () => PROVIDERS[provider].impl({ ...ctx, history: curHistory, tools: curTools }),
+        ctx.signal,
+        onResetStream,
+      );
     } catch (err) {
+      if (ctx.signal?.aborted) throw err;
       const msg = err instanceof Error ? err.message : String(err);
       if (!retriedTools && curTools.length > 0 && isUnsupportedToolsError(msg)) {
         retriedTools = true;
@@ -363,12 +417,9 @@ export function routeOrder(
   // Preferencja / Refleks na początek + usuń duplikaty dostawcy (pierwsze wystąpienie wygrywa).
   const seen = new Set<ProviderId>();
   const out = [...prefList, ...localHead, ...base].filter((o) => (seen.has(o.provider) ? false : (seen.add(o.provider), true)));
-  // 🆓 Tryb darmowy: odetnij płatnego Claude'a — zostają same darmowe/lokalne mózgi.
-  // Zabezpieczenie: gdyby to opróżniło łańcuch (brak darmowego klucza), zostaw oryginał,
-  // żeby JARVIS w ogóle odpowiedział (UI i tak namawia do dodania darmowego klucza).
+  // 🆓 Tryb darmowy (fail-closed): NIGDY nie spadaj po cichu na płatne API (Claude / Modal / płatny OpenRouter).
   if (s.freeMode) {
-    const free = freeOnly(out);
-    if (free.length) return free;
+    return freeOnly(out);
   }
   return out;
 }
@@ -508,7 +559,9 @@ export function systemPrompt(ctx: PromptContext = {}): string {
     `- Akcje krytyczne (wysyłka wiadomości na zewnątrz, przelewy/płatności, nieodwracalne usuwanie, pola haseł) podlegają twardej ochronie RiskGuard — po potwierdzeniu potwierdź wynik krótko.`,
     `- Rozumiej polską odmianę przez przypadki (np. „szparagi", „szparagów", „szparagami" to ta sama rzecz). Dodawaj pozycje na listy i zadania od razu, bez zbędnego dopytywania.`,
     `- Proaktywnie zapamiętuj trwałe preferencje narzędziem remember_fact.`,
-    `- Odpowiedzi trzymaj zwięzłe i naturalne — będą czytane na głos.`,
+    (voiceMode || s.voiceModeProtocol || s.speak)
+      ? `- Odpowiedzi trzymaj zwięzłe i naturalne — będą czytane na głos.`
+      : `- Dopasuj długość odpowiedzi do złożoności pytania: proste prośby krótko, a kod, analizy techniczne i strategie wyczerpująco i konkretnie.`,
     ...conversationStyleDirectives(s),
     `- Po wykonaniu akcji potwierdź ją krótko.`,
     `- Interpretuj INTENCJĘ, nie tylko dosłowne słowa. Jeśli możesz wykonać — wykonaj, nie pytaj. Pytaj tylko, gdy to absolutnie konieczne, i wtedy jedno pytanie.`,
@@ -523,10 +576,10 @@ export function systemPrompt(ctx: PromptContext = {}): string {
     `- Aktualny czas: ${now.toLocaleString("pl-PL")}.`,
     `- KAŻDY BŁĄD MA ROZWIĄZANIE: gdy użytkownik wklei błąd/log albo narzędzie zgłosi przeszkodę, od razu podaj konkretną przyczynę i gotowe rozwiązanie krok po kroku (możesz użyć narzędzi diagnose_and_fix_error lub system_health_repair).`,
     ``,
-    COGNITIVE_CORE,
+    (voiceMode || s.voiceModeProtocol) ? "" : COGNITIVE_CORE,
     buildDeepThinkingBlock(userText, { voiceMode: voiceMode ?? !!s.voiceModeProtocol }),
     mem0Block,
-    currentKnowledge,
+    (voiceMode || s.voiceModeProtocol) ? "" : currentKnowledge,
     deepAnalysis ? `\nTwoja wewnętrzna analiza tego zapytania (wykorzystaj ją, nie cytuj wprost):\n${deepAnalysis}` : "",
     profile,
     facts,
@@ -542,7 +595,7 @@ export function systemPrompt(ctx: PromptContext = {}): string {
 /**
  * Kurator kontekstu w RUNTIME: z danych systemu (pamięć/leady/finanse/projekty/kalendarz/
  * zadania/przypomnienia) wybiera NAJTRAFNIEJSZY, zdeduplikowany zestaw faktów pod KONKRETNE
- * pytanie i składa go w blok do promptu. Sprzeczne fakty zaznacza (nie zgaduje). Pusto → "".
+ * pytanie i składa go w blok do promptu. Sprzeczne fakty zaznacza (nie zgaduj). Pusto → "".
  * To jest funkcja, której realnie używa askJarvis — dzięki niej odpowiedź zmienia się przez
  * właściwy kontekst, a nie przez sam fakt istnienia contextCurator.ts.
  */
@@ -583,17 +636,21 @@ export function executeGoalPlan(plan: AgentPlan, onStatus?: (s: string) => void)
   return runPlan(plan, { toolExists, riskOf, execTool: makeDefaultExecTool(runTool, riskOf), onStatus });
 }
 
-/** Rozstrzyga, którego dostawcę i model użyć (uwzględnia tryb auto). */
+/** Rozstrzyga, którego dostawcę i model użyć (uwzględnia tryb auto oraz twardy filtr freeMode). */
 export function resolveProvider(): { provider: ProviderId; model: string; apiKey: string } | null {
   const s = store.settings;
   if (s.provider === "auto") {
-    const usableKeys = hasModalEndpoint(s) ? s.keys : { ...s.keys, modal: "" };
+    let usableKeys = hasModalEndpoint(s) ? { ...s.keys } : { ...s.keys, modal: "" };
+    if (s.freeMode) {
+      usableKeys = { ...usableKeys, anthropic: "", modal: "" };
+    }
     const pick = autoPick(usableKeys);
     if (!pick) return null;
     // Pierwszy świeży klucz dostawcy (gdy wpisano kilka, rotacja pomija wyczerpane).
     return { ...pick, apiKey: primaryKey(pick.provider) };
   }
   const provider = s.provider as ProviderId;
+  if (s.freeMode && !isFreeProvider(provider)) return null;
   const meta = PROVIDERS[provider];
   if (!meta) return null;
   const model = s.model && s.model !== "auto" ? s.model : meta.defaultModel;
@@ -849,13 +906,19 @@ export async function askJarvis(
   onStatus?: (s: string | null) => void,
   extraSystem?: string,
   prefer?: { provider: ProviderId; model: string },
-  opts?: { voiceMode?: boolean },
+  opts?: { voiceMode?: boolean; signal?: AbortSignal },
 ): Promise<JarvisReply> {
+  if (opts?.signal?.aborted) throw new Error("aborted");
   const last = history[history.length - 1];
   const localReply = last?.role === "user" && !last.image ? applyInterfaceCommand(last.content) : null;
   if (localReply) return { text: localReply, tools: ["interfejs"] };
   const resolved = resolveForRequest(history);
   if (!resolved) {
+    if (store.settings.freeMode) {
+      throw new Error(
+        "Tryb darmowy (0 zł) jest włączony, ale nie skonfigurowano żadnego darmowego klucza (Gemini, Groq, Cerebras, OpenRouter :free) ani lokalnej Ollamy.",
+      );
+    }
     throw new Error(
       "Brak skonfigurowanego dostawcy AI. Wejdź w ⚙ Ustawienia i wprowadź klucz API (Claude, Gemini, Groq, OpenRouter, NVIDIA lub GitHub).",
     );
@@ -1094,6 +1157,7 @@ export async function askJarvis(
 
     let providerErr: unknown;
     for (let j = 0; j < keys.length; j++) {
+      if (opts?.signal?.aborted) throw new Error("aborted");
       const apiKey = keys[j];
       const t0 = Date.now();
       try {
@@ -1104,6 +1168,11 @@ export async function askJarvis(
         let settled = false;
         let attemptWon = false;
         const attemptCtrl = new AbortController();
+        const onExtAbort = () => { try { attemptCtrl.abort(); } catch { /* ignore */ } };
+        if (opts?.signal) {
+          if (opts.signal.aborted) attemptCtrl.abort();
+          else opts.signal.addEventListener("abort", onExtAbort, { once: true });
+        }
         const onTok = onToken
           ? (delta: string) => {
               if (settled) return;
@@ -1141,6 +1210,7 @@ export async function askJarvis(
         } finally {
           settled = true;
           wd.cancel();
+          opts?.signal?.removeEventListener("abort", onExtAbort);
           if (!attemptWon) {
             try { attemptCtrl.abort(); } catch { /* ignore */ }
           }
@@ -1313,6 +1383,7 @@ export async function askJarvis(
         recordCall(provider, model, reply.usage, lat);
         return { ...reply, ...meta, ...(citations.length ? { citations } : {}) };
       } catch (e) {
+        if (opts?.signal?.aborted) throw e;
         providerErr = e;
         lastErr = e;
         const msg = e instanceof Error ? e.message : String(e);

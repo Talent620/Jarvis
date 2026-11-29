@@ -18,6 +18,14 @@ import {
   synthesizeOpenAiTtsChunk,
   unlockAudioContext,
 } from "./streamingTts";
+import {
+  bumpSpeakToken,
+  claimSpeakTurn,
+  getSpeakToken,
+  isSpeaking as getIsSpeaking,
+  releaseSpeakTurn,
+  resetSpeakingState,
+} from "./speakingState";
 
 registerAndroidAudioUnlock();
 
@@ -242,14 +250,8 @@ async function playFromResponse(res: Response, fx?: boolean): Promise<boolean> {
   return playUrlEnded(URL.createObjectURL(blob), fx);
 }
 
-// Token przerwania — stopSpeaking() go zwiększa, więc trwające czytanie
-// (potokowe, po kawałkach) wie, że ma się zatrzymać.
-let speakToken = 0;
-// Czy JARVIS aktualnie mówi (odtwarza TTS). Nasłuch mowy (whisperListener) wycisza wtedy
-// wejście, by nie rozpoznawać własnego głosu (koniec echa/samowyzwalania — dług z AUDIT.md).
-let speakingDepth = 0;
 export function isSpeaking(): boolean {
-  return speakingDepth > 0;
+  return getIsSpeaking();
 }
 // Jawne przerwanie bieżącego odtwarzania (ustawiane przez playUrlEnded).
 // Pewniejsze niż zdarzenie „pause", które bywa odpalane także przy końcu utworu.
@@ -379,24 +381,25 @@ function pcmToWavUrl(b64: string, sampleRate: number): string {
 // Darmowy głos wysokiej jakości przez Gemini TTS (wymaga klucza Gemini).
 // Wielojęzyczny i naturalny — mówi w języku tekstu (też ukraiński/polski),
 // działa na każdej platformie (chmura), więc świetny do Trybu Tłumacza.
-export async function geminiSpeak(text: string, voiceName?: string): Promise<boolean> {
+export async function geminiSpeak(text: string, voiceName?: string, inheritedToken?: number): Promise<boolean> {
   const key = primaryKey("gemini");
   if (!key || !text.trim()) return false;
   if (!keyUsable("gemini", key) || !budgetGate("gemini", "gemini-2.5-flash-preview-tts").allowed) return false;
   const voice = voiceName?.trim() || "Charon";
   const chunks = splitForSpeech(text);
   if (!chunks.length) return false;
-  const token = ++speakToken; // przejmij „mówienie"; stopSpeaking() je unieważni
+  const ownsTurn = inheritedToken === undefined;
+  const token = ownsTurn ? (bumpSpeakToken(), claimSpeakTurn()) : inheritedToken;
 
   // Synteza JEDNEGO kawałka → URL audio (albo null). Bez odtwarzania.
   const synth = async (chunk: string): Promise<string | null> => {
     const t0 = Date.now();
     try {
       const res = await fetchTimeout(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${key}`,
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent",
         {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: { "content-type": "application/json", "x-goog-api-key": key.trim() },
           body: JSON.stringify({
             contents: [{ parts: [{ text: chunk }] }],
             generationConfig: {
@@ -424,20 +427,30 @@ export async function geminiSpeak(text: string, voiceName?: string): Promise<boo
     }
   };
 
-  // Potok: czytaj bieżący kawałek, a kolejny generuj W TLE — głos startuje
-  // po wygenerowaniu pierwszego krótkiego zdania, nie całej odpowiedzi.
-  let next = synth(chunks[0]);
-  for (let i = 0; i < chunks.length; i++) {
-    const url = await next;
-    if (token !== speakToken) return true; // przerwano (stopSpeaking)
-    if (i === 0 && !url) return false; // pierwszy kawałek padł → fallback (głos systemowy), bez zbędnej syntezy
-    next = i + 1 < chunks.length ? synth(chunks[i + 1]) : Promise.resolve(null);
-    if (url) {
-      const ok = await playUrlEnded(url);
-      if (!ok || token !== speakToken) return true; // przerwane odtwarzanie
+  try {
+    // Potok: czytaj bieżący kawałek, a kolejny generuj W TLE — głos startuje
+    // po wygenerowaniu pierwszego krótkiego zdania, nie całej odpowiedzi.
+    let next: Promise<string | null> = synth(chunks[0]);
+    for (let i = 0; i < chunks.length; i++) {
+      const url = await next;
+      if (token !== getSpeakToken()) {
+        if (url) { try { URL.revokeObjectURL(url); } catch { /* ignore */ } }
+        return true; // przerwano (stopSpeaking)
+      }
+      if (i === 0 && !url) return false; // pierwszy kawałek padł → fallback (głos systemowy), bez zbędnej syntezy
+      next = i + 1 < chunks.length ? synth(chunks[i + 1]) : Promise.resolve(null);
+      if (url) {
+        const ok = await playUrlEnded(url);
+        if (!ok || token !== getSpeakToken()) {
+          void next.then((u) => { if (u) { try { URL.revokeObjectURL(u); } catch { /* ignore */ } } });
+          return true; // przerwane odtwarzanie
+        }
+      }
     }
+    return true;
+  } finally {
+    if (ownsTurn) releaseSpeakTurn(token);
   }
-  return true;
 }
 
 // Głosy premium Gemini TTS — kilka naturalnych, z czytelnymi opisami.
@@ -451,8 +464,8 @@ export const TTS_VOICES: { id: string; label: string }[] = [
   { id: "Orus", label: "Orus — męski, głęboki" },
 ];
 
-async function geminiTts(text: string, settings: Settings): Promise<boolean> {
-  return geminiSpeak(text, settings.geminiVoice?.trim() || "Charon");
+async function geminiTts(text: string, settings: Settings, inheritedToken?: number): Promise<boolean> {
+  return geminiSpeak(text, settings.geminiVoice?.trim() || "Charon", inheritedToken);
 }
 
 export type VoiceMode = "system" | "gemini" | "eleven" | "openai" | "modal" | "fish" | "local";
@@ -520,8 +533,7 @@ export async function speak(text: string, settings: Settings, opts: { systemOver
   text = speechShape(cleanForSpeech(text)); // czyść znaczniki + rozwiń skróty/symbole pod naturalną wymowę
   if (!text.trim()) return;
   stopSpeaking();
-  const myToken = speakToken; // bieżąca „tura mówienia"; nowszy speak()/stop unieważni
-  speakingDepth++;
+  const myToken = claimSpeakTurn(); // bieżąca „tura mówienia"; nowszy speak()/stop unieważni
   const fx = settings.voiceFx === "kapitan"; // efekt zniekształcenia (głos Kapitana Bomby) na audio buforowym
   const offline = isNavigatorOffline();
   const playBlob = (blob: Blob, signal: AbortSignal) => playUrlEnded(URL.createObjectURL(blob), fx, signal);
@@ -543,7 +555,7 @@ export async function speak(text: string, settings: Settings, opts: { systemOver
   if (mode === "local" && localTtsUsable()) {
     try {
       const blob = await synthLocal(text);
-      if (myToken !== speakToken) return; // nowsza tura przejęła w czasie syntezy
+      if (myToken !== getSpeakToken()) return; // nowsza tura przejęła w czasie syntezy
       if (blob) { await playUrlWithLevel(URL.createObjectURL(blob), fx); return; }
     } catch {
       /* fallback do głosów chmurowych/systemowych niżej */
@@ -563,7 +575,7 @@ export async function speak(text: string, settings: Settings, opts: { systemOver
         },
         body: JSON.stringify({ text, reference_id: settings.fishAudioVoiceId, format: "mp3" }),
       }, 30000);
-      if (myToken !== speakToken) return; // nowsza tura przejęła w czasie pobierania
+      if (myToken !== getSpeakToken()) return; // nowsza tura przejęła w czasie pobierania
       if (await playFromResponse(res, fx)) {
         reportOutcome("fish", "fish-s1", settings.fishAudioApiKey, true, { latencyMs: Date.now() - t0, units: text.length });
         return;
@@ -593,7 +605,7 @@ export async function speak(text: string, settings: Settings, opts: { systemOver
       playBlob,
     );
     reportOutcome("elevenlabs", modelId, settings.elevenLabsApiKey, ok, { latencyMs: Date.now() - t0, units: text.length });
-    if (ok || myToken !== speakToken) return;
+    if (ok || myToken !== getSpeakToken()) return;
   }
 
   // Streaming TTS zdanie-po-zdaniu: OpenAI TTS — przez AutoCore budgetGateExternal + wycena znaków.
@@ -613,7 +625,7 @@ export async function speak(text: string, settings: Settings, opts: { systemOver
       playBlob,
     );
     reportOutcome("openai-tts", model, settings.openaiTtsApiKey, ok, { latencyMs: Date.now() - t0, units: text.length });
-    if (ok || myToken !== speakToken) return;
+    if (ok || myToken !== getSpeakToken()) return;
   }
 
   // Streaming TTS zdanie-po-zdaniu: własny serwer Modal Voice — przez AutoCore budgetGate.
@@ -631,19 +643,19 @@ export async function speak(text: string, settings: Settings, opts: { systemOver
       playBlob,
     );
     reportOutcome("modal", "modal-voice", settings.keys?.modal?.trim() || "modal", ok, { latencyMs: Date.now() - t0 });
-    if (ok || myToken !== speakToken) return;
+    if (ok || myToken !== getSpeakToken()) return;
   }
 
   // Darmowy, wysokiej jakości głos przez Gemini TTS (gdy wybrany, online i jest klucz).
   const ttsSvc = resolveService("tts");
   if (!offline && mode === "gemini" && ttsSvc.allowed && primaryKey("gemini")) {
-    if (await geminiTts(text, settings)) return;
+    if (await geminiTts(text, settings, myToken)) return;
   }
 
   // Wybrany głos (premium/local) NIE zabrzmiał. Zamiast po cichu przełączyć na systemowy —
   // uszanuj politykę: „ask" (domyślnie) → zapytaj i NIE zmieniaj przypiętego głosu.
   // Gdy brak sieci lub brak klucza (`premiumWithKey === false`) → automatyczny fallback na natywny TTS offline.
-  if (myToken === speakToken && voiceFallbackDecision({ policy: settings.voiceFallbackPolicy, premiumFailed: premiumWithKey, systemOverride: opts.systemOverride }) === "notify") {
+  if (myToken === getSpeakToken() && voiceFallbackDecision({ policy: settings.voiceFallbackPolicy, premiumFailed: premiumWithKey, systemOverride: opts.systemOverride }) === "notify") {
     voiceUnavailableHandler?.({
       engine: mode,
       label: activeVoiceLabel(settings),
@@ -670,6 +682,7 @@ export async function speak(text: string, settings: Settings, opts: { systemOver
   if (!synth) return;
   // Na Androidzie lista głosów bywa pusta przy starcie — poczekaj na nią.
   if (!cachedVoices.length) await loadVoices();
+  if (myToken !== getSpeakToken()) return;
   const u = new SpeechSynthesisUtterance(text);
   const v = pickVoice(settings);
   if (v) u.voice = v;
@@ -703,15 +716,12 @@ export async function speak(text: string, settings: Settings, opts: { systemOver
   });
   } finally {
     // Zmniejsz licznik mówienia TYLKO, jeśli ta tura wciąż „posiada" mówienie (myToken aktualny).
-    // Inaczej, przy nakładających się speak(), starsza tura wyzerowałaby licznik należący do nowszej
-    // → isSpeaking()=false mimo grającego TTS → nasłuch łapałby własny głos JARVISA (echo/self-trigger).
-    if (myToken === speakToken) speakingDepth = Math.max(0, speakingDepth - 1);
+    releaseSpeakTurn(myToken);
   }
 }
 
 export function stopSpeaking(): void {
-  speakToken++; // przerwij trwające potokowe czytanie (Gemini/streaming, po kawałkach)
-  speakingDepth = 0; // już nie mówimy — odblokuj nasłuch
+  resetSpeakingState(); // przerwij trwające potokowe czytanie i odblokuj nasłuch
   streamingTtsQueue.cancel(); // natychmiast przerwij kolejkę streaming TTS i in-flight fetch (barge-in)
   interruptPlayback?.(); // natychmiast rozwiąż bieżące odtwarzanie kawałka
   try {
@@ -736,30 +746,50 @@ export function stopSpeaking(): void {
 export async function speakLang(text: string, ttsLang: string, opts?: { voice?: string; premium?: boolean }): Promise<void> {
   if (!text.trim()) return;
   stopSpeaking();
-  // Głos PREMIUM (Gemini TTS) — naturalny, wielojęzyczny, działa wszędzie.
-  // Idealny do tłumacza: ukraiński/polski brzmią jak żywy człowiek.
-  if (opts?.premium !== false && primaryKey("gemini")) {
-    if (await geminiSpeak(text, opts?.voice)) return;
-  }
-  if (Capacitor.getPlatform?.() === "android") {
-    try {
-      await NativeTTS.speak({ text, pitch: 1, rate: 1, lang: ttsLang });
-      return;
-    } catch {
-      /* fallback do Web Speech */
+  const myToken = claimSpeakTurn();
+  try {
+    // Głos PREMIUM (Gemini TTS) — naturalny, wielojęzyczny, działa wszędzie.
+    // Idealny do tłumacza: ukraiński/polski brzmią jak żywy człowiek.
+    if (opts?.premium !== false && primaryKey("gemini")) {
+      if (await geminiSpeak(text, opts?.voice, myToken)) return;
     }
+    if (Capacitor.getPlatform?.() === "android") {
+      try {
+        await NativeTTS.speak({ text, pitch: 1, rate: 1, lang: ttsLang });
+        return;
+      } catch {
+        /* fallback do Web Speech */
+      }
+    }
+    const synth = window.speechSynthesis;
+    if (!synth) return;
+    if (!cachedVoices.length) await loadVoices();
+    if (myToken !== getSpeakToken()) return;
+    const u = new SpeechSynthesisUtterance(text);
+    const pref = ttsLang.slice(0, 2).toLowerCase();
+    const v = cachedVoices.find((x) => x.lang.toLowerCase() === ttsLang.toLowerCase())
+      || cachedVoices.find((x) => x.lang.toLowerCase().startsWith(pref));
+    if (v) u.voice = v;
+    u.lang = v?.lang || ttsLang;
+    try { synth.resume(); } catch { /* ignore */ }
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      const timer = setTimeout(() => done(), Math.min(45_000, Math.max(4_000, text.length * 120)));
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (interruptPlayback === done) interruptPlayback = null;
+        resolve();
+      };
+      interruptPlayback = done;
+      u.onend = () => done();
+      u.onerror = () => done();
+      try { synth.speak(u); } catch { done(); }
+    });
+  } finally {
+    releaseSpeakTurn(myToken);
   }
-  const synth = window.speechSynthesis;
-  if (!synth) return;
-  if (!cachedVoices.length) await loadVoices();
-  const u = new SpeechSynthesisUtterance(text);
-  const pref = ttsLang.slice(0, 2).toLowerCase();
-  const v = cachedVoices.find((x) => x.lang.toLowerCase() === ttsLang.toLowerCase())
-    || cachedVoices.find((x) => x.lang.toLowerCase().startsWith(pref));
-  if (v) u.voice = v;
-  u.lang = v?.lang || ttsLang;
-  try { synth.resume(); } catch { /* ignore */ }
-  synth.speak(u);
 }
 
 // --- Rozpoznawanie mowy (STT) ---
