@@ -15,7 +15,10 @@ import { buildProfileBlock } from "./profile";
 import { isDesktop, isLinuxDesktop } from "./desktop";
 import { verifyResult, type VerifyStep } from "./resultVerifier";
 import { attempted as outcomeAttempted, draft as outcomeDraft, confirmed as outcomeConfirmed, failed as outcomeFailed } from "./actionOutcome";
-import { shouldFallback, isNetworkError, isKeyError, humanize, classifyFailoverReason, sanitizeFailReason, PERSONAL_CUES } from "./aiHelpers";
+import {
+  shouldFallback, isNetworkError, isKeyError, isContextLengthError, isUnsupportedToolsError,
+  humanize, classifyFailoverReason, sanitizeFailReason, PERSONAL_CUES,
+} from "./aiHelpers";
 import { orderedKeys, primaryKey, coolDownKey } from "./keys";
 import { classifyTask, needsDeepThink, isComplex, logRouteDecision, adaptiveConfidenceThreshold, type TaskKind } from "./modelRouter";
 import { classifyCognitionLocal } from "./cognitiveController";
@@ -38,6 +41,7 @@ import { conversationStyleDirectives } from "./conversationStyle";
 import { webllmSupported } from "./webllm";
 import { withBackoff, CircuitBreaker } from "./resilience";
 import { logError, recordLatency } from "./errorLog";
+import { formatErrorWithSolution } from "./errorDoctor";
 import { buildSoulPromptBlock } from "./soulModes";
 import { buildLifeCompassPromptBlock, loadLifeCompass } from "./lifeCompass";
 import { buildSleepMemoryPromptBlock, consolidateOpenLoops, recordCorrectionLesson } from "./sleepCompute";
@@ -50,7 +54,7 @@ import { budgetFilter, budgetGate, budgetState, recordCall } from "./autocore/bu
 import { discoveredModelsFor } from "./autocore/discovery";
 import { classifyTaskClass, rankForTask, notePrimary, promotionFor, checkRollback, type TaskClass } from "./autocore/router";
 import { registerGatewayExecutor } from "./autocore/gateway";
-import type { JarvisReply, Msg, ProviderId, FallbackReasonKind } from "./providers/types";
+import type { AskCtx, JarvisReply, Msg, ProviderId, FallbackReasonKind } from "./providers/types";
 
 // Retry przy chwilowym błędzie sieci — z WYKŁADNICZYM backoffem + jitterem (do 2 ponowień).
 // Ponawiamy TYLKO błędy sieciowe (nie błędy klucza/limitu — te idą do rotacji/fallbacku wyżej).
@@ -60,6 +64,89 @@ async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
     baseMs: 600,
     shouldRetry: (e) => isNetworkError(e instanceof Error ? e.message : String(e)),
   });
+}
+
+/**
+ * Kompresja awaryjna okna rozmowy po błędzie przepełnienia kontekstu (HTTP 413 / context_length_exceeded).
+ * Zwraca `null`, gdy historii nie da się już sensownie zmniejszyć.
+ */
+export function compactHistoryForOverflow(msgs: Msg[]): Msg[] | null {
+  if (!msgs.length) return null;
+  const clipSingle = (txt: string, maxChars: number): string => {
+    if (txt.length <= maxChars) return txt;
+    const head = Math.floor(maxChars * 0.7);
+    const tail = maxChars - head;
+    return `${txt.slice(0, head)}\n\n…[skrócono środkową część tekstu dla pomieszczenia w oknie modelu]…\n\n${txt.slice(-tail)}`;
+  };
+  if (msgs.length <= 2) {
+    const longest = Math.max(...msgs.map((m) => (typeof m.content === "string" ? m.content.length : 0)));
+    if (longest <= 12000) return null;
+    return msgs.map((m) => ({
+      ...m,
+      content: typeof m.content === "string" ? clipSingle(m.content, 12000) : m.content,
+    }));
+  }
+  const keepCount = Math.min(4, msgs.length);
+  const older = msgs.slice(0, msgs.length - keepCount);
+  const recent = msgs.slice(msgs.length - keepCount).map((m) => ({
+    ...m,
+    content: typeof m.content === "string" ? clipSingle(m.content, 16000) : m.content,
+  }));
+  const digestLines = older
+    .slice(-8)
+    .map((m) => {
+      const txt = typeof m.content === "string" ? m.content.replace(/\s+/g, " ").trim().slice(0, 160) : "";
+      return txt ? `- ${m.role === "user" ? "Użytkownik" : "JARVIS"}: ${txt}` : "";
+    })
+    .filter(Boolean);
+  if (!digestLines.length) return recent;
+  return [
+    {
+      role: "user",
+      content: `📌 Skrót wcześniejszej rozmowy (auto-kompresja po przekroczeniu okna kontekstu):\n${digestLines.join("\n")}`,
+    },
+    { role: "assistant", content: "Rozumiem wcześniejszy kontekst." },
+    ...recent,
+  ];
+}
+
+/**
+ * Wywołanie dostawcy z automatyczną samonaprawą w locie:
+ * 1) jeśli model nie wspiera `tools` → natychmiast ponów bez definicji narzędzi,
+ * 2) jeśli przekroczono `context_length` / `413` → skompresuj starszą historię i ponów.
+ */
+async function invokeProviderSelfHealing(
+  provider: ProviderId,
+  ctx: AskCtx,
+  onResetStream?: () => void,
+): Promise<JarvisReply> {
+  let curHistory = ctx.history;
+  let curTools = ctx.tools;
+  let retriedTools = false;
+  let retriedContext = false;
+  for (;;) {
+    try {
+      return await withRetry(() => PROVIDERS[provider].impl({ ...ctx, history: curHistory, tools: curTools }));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!retriedTools && curTools.length > 0 && isUnsupportedToolsError(msg)) {
+        retriedTools = true;
+        curTools = [];
+        onResetStream?.();
+        continue;
+      }
+      if (!retriedContext && isContextLengthError(msg)) {
+        const compacted = compactHistoryForOverflow(curHistory);
+        if (compacted) {
+          retriedContext = true;
+          curHistory = compacted;
+          onResetStream?.();
+          continue;
+        }
+      }
+      throw err;
+    }
+  }
 }
 
 /**
@@ -716,7 +803,7 @@ async function askModelReply(params: {
       const apiKey = keys[j];
       const t0 = Date.now();
       try {
-        const reply = await withRetry(() => PROVIDERS[provider].impl({ ...baseCtx, apiKey, model: useModel }));
+        const reply = await invokeProviderSelfHealing(provider, { ...baseCtx, apiKey, model: useModel });
         const lat = Date.now() - t0;
         reportSuccess(provider, useModel, apiKey, lat);
         notePrimary(taskCls, provider, useModel, params.task ? `gateway:${params.task}` : "gateway");
@@ -737,9 +824,9 @@ async function askModelReply(params: {
     }
     const msg = providerErr instanceof Error ? providerErr.message : String(providerErr);
     if (i < order.length - 1 && (shouldFallback(msg) || isNetworkError(msg))) continue;
-    throw new Error(humanize(msg));
+    throw new Error(formatErrorWithSolution(humanize(msg), { provider }));
   }
-  throw new Error(humanize(lastErr instanceof Error ? lastErr.message : String(lastErr)));
+  throw new Error(formatErrorWithSolution(humanize(lastErr instanceof Error ? lastErr.message : String(lastErr))));
 }
 
 /** Zwraca sam tekst odpowiedzi (kompatybilne z dotychczasowym API askModel). */
@@ -1028,14 +1115,21 @@ export async function askJarvis(
         // nie ucinać przedwcześnie wolnej, ale działającej odpowiedzi u kogoś z jednym dostawcą.
         const hasFailover = i < order.length - 1 || j < keys.length - 1;
         const wd = makeStallWatchdog(() => settled, () => progressed, !!onTok && hasFailover);
-        const attemptP = withRetry(() => PROVIDERS[provider].impl({
-          ...baseCtx,
-          tools: provider === "ollama" && !lastUser?.image && isToolFreeGreeting(lastUser?.content || "") ? [] : baseCtx.tools,
-          apiKey,
-          model,
-          onToken: onTok,
-          signal: attemptCtrl.signal,
-        }));
+        const attemptP = invokeProviderSelfHealing(
+          provider,
+          {
+            ...baseCtx,
+            tools: provider === "ollama" && !lastUser?.image && isToolFreeGreeting(lastUser?.content || "") ? [] : baseCtx.tools,
+            apiKey,
+            model,
+            onToken: onTok,
+            signal: attemptCtrl.signal,
+          },
+          () => {
+            streamed = "";
+            if (onToken && !settled) onToken("");
+          },
+        );
         attemptP.catch(() => {}); // jeśli przegra wyścig z watchdogiem, późne odrzucenie nie może być „unhandled"
         let reply: JarvisReply;
         try {
@@ -1243,11 +1337,11 @@ export async function askJarvis(
     if (i < order.length - 1 && (shouldFallback(msg) || isNetworkError(msg))) continue; // następny dostawca
     // Eskalacja Bramy Pewności zawiodła (Kora padła) — oddaj lokalną odpowiedź zamiast błędu.
     if (escalateFallback) return escalateFallback;
-    throw new Error(humanize(msg));
+    throw new Error(formatErrorWithSolution(humanize(msg), { provider }));
   }
   // Wszyscy dostawcy wyczerpani — jeśli mieliśmy lokalną odpowiedź z eskalacji, oddaj ją.
   if (escalateFallback) return escalateFallback;
-  throw new Error(humanize(lastErr instanceof Error ? lastErr.message : String(lastErr)));
+  throw new Error(formatErrorWithSolution(humanize(lastErr instanceof Error ? lastErr.message : String(lastErr))));
 }
 
 // Rejestracja wykonawcy AI Gateway (jeden kontrakt dla całej aplikacji — pełne zachowanie task i prefer).

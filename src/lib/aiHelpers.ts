@@ -4,8 +4,12 @@ import type { FallbackReasonKind } from "./providers/types";
 // Błędy, przy których warto spróbować kolejnego dostawcy (brak kredytów, limit,
 // autoryzacja, a także martwy/nieprawidłowy model — np. zniknięte darmowe endpointy).
 export function shouldFallback(msg: string): boolean {
-  return /credit|billing|insufficient|quota|exceeded|rate.?limit|too low|payment|unauthorized|invalid.?api|forbidden|overloaded|unavailable|no endpoints|no allowed providers|not a valid model|invalid model|model.{0,3}not.{0,3}found|does not exist|unsupported model|invalid authentication|oauth 2 access token|api key not valid|\b(401|402|403|404|429|500|502|503)\b/i.test(
-    msg,
+  return (
+    /credit|billing|insufficient|quota|exceeded|rate.?limit|too low|payment|unauthorized|invalid.?api|forbidden|overloaded|unavailable|no endpoints|no allowed providers|not a valid model|invalid model|model.{0,3}not.{0,3}found|does not exist|unsupported model|invalid authentication|oauth 2 access token|api key not valid|\b(401|402|403|404|413|429|500|502|503)\b/i.test(
+      msg,
+    ) ||
+    isContextLengthError(msg) ||
+    isUnsupportedToolsError(msg)
   );
 }
 
@@ -18,6 +22,20 @@ export const isNetworkError = (msg: string): boolean =>
 export function isKeyError(msg: string): boolean {
   return /rate.?limit|too many requests|quota|exceeded|insufficient|credit|billing|payment|too low|unauthorized|invalid.?api|forbidden|invalid authentication|oauth 2 access token|api key not valid|\b(401|402|403|429)\b/i.test(
     msg,
+  );
+}
+
+/** Wykryj przekroczenie okna kontekstu modelu (HTTP 413 / prompt too long / context_length_exceeded). */
+export function isContextLengthError(msg: string): boolean {
+  return /\b413\b|context.?length|maximum context|prompt is too long|too many tokens|request too large|string too long|exceeds the maximum number of tokens|przekroczono kontekst modelu/i.test(
+    msg || "",
+  );
+}
+
+/** Wykryj model nieobsługujący wywoływania narzędzi (function calling / tools). */
+export function isUnsupportedToolsError(msg: string): boolean {
+  return /does not support tools|tool.?use.*not supported|function calling is not enabled|tools are not supported|tool_choice.*not supported/i.test(
+    msg || "",
   );
 }
 

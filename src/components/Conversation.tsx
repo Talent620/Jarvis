@@ -15,6 +15,7 @@ import { lifeEntropy } from "../lib/lifeEntropy";
 import { ideaCollider, dayNumber } from "../lib/ideaCollider";
 import { providerShortName } from "../lib/providerNames";
 import { buildGuardianHomeWhisper, loadLifeCompass } from "../lib/lifeCompass";
+import ErrorRemedyCard from "./ErrorRemedyCard";
 
 // Akcje pod odpowiedzią: odsłuchaj + kopiuj (z potwierdzeniem ✓) + regeneruj.
 function MsgActions({ text, onRegenerate }: { text: string; onRegenerate?: () => void }) {
@@ -81,12 +82,15 @@ function CouncilPanel({ council }: { council: NonNullable<ChatMessage["council"]
 // (nowy obiekt), reszta zachowuje referencję `m` → memo pomija ich re-render. Komparator ignoruje
 // tożsamość `onRetry` (zachowanie „ponów ostatnią" jest stałe), by memo realnie działało.
 const MessageBubble = memo(
-  function MessageBubble({ m, isLive, isLastAssistant, onRetry }: {
+  function MessageBubble({ m, isLive, isLastAssistant, onRetry, onTrimAndRetry }: {
     m: ChatMessage;
     isLive: boolean;
     isLastAssistant: boolean;
     onRetry?: () => void;
+    onTrimAndRetry?: () => void;
   }) {
+    const isErrorMsg = m.role === "assistant" && !!m.text && (m.text.startsWith("⚠") || m.text.startsWith("❌"));
+    const displayText = isErrorMsg ? m.text.split("\n💡 Rozwiązanie:")[0] : m.text;
     return (
       <div className={`bubble ${m.role}`}>
         {m.image && (
@@ -96,7 +100,7 @@ const MessageBubble = memo(
             alt="załączone zdjęcie"
           />
         )}
-        {m.role === "assistant" ? <TypeText text={m.text} animate={isLive && !m.streamed} /> : m.text}
+        {m.role === "assistant" ? <TypeText text={displayText} animate={isLive && !m.streamed} /> : m.text}
         {m.tools && m.tools.length > 0 && (
           <div className="tools">
             {m.tools.map((t) => (
@@ -105,15 +109,17 @@ const MessageBubble = memo(
           </div>
         )}
         {m.council && m.council.members.length > 1 && <CouncilPanel council={m.council} />}
-        {m.role === "assistant" && m.text?.startsWith("⚠") && onRetry && (
-          <button className="btn" style={{ marginTop: 8, padding: "6px 12px", fontSize: 13, width: "auto" }} onClick={onRetry}>
-            🔄 Ponów
-          </button>
+        {isErrorMsg && (
+          <ErrorRemedyCard
+            errorText={m.text}
+            onRetry={onRetry}
+            onTrimAndRetry={onTrimAndRetry}
+          />
         )}
         {m.role === "assistant" && m.text && (
           <MsgActions
             text={m.text}
-            onRegenerate={isLastAssistant && !m.text.startsWith("⚠") && onRetry ? onRetry : undefined}
+            onRegenerate={isLastAssistant && !isErrorMsg && onRetry ? onRetry : undefined}
           />
         )}
         {/* Transparentność: który dostawca odpowiedział (multi-provider — czego ChatGPT/Gemini nie pokażą). */}
@@ -144,6 +150,7 @@ export default function Conversation({
   liveId,
   onSuggest,
   onRetry,
+  onTrimAndRetry,
   thinking,
   needsSetup,
   onOpenKeys,
@@ -162,6 +169,7 @@ export default function Conversation({
   liveId: string | null;
   onSuggest: (text: string) => void;
   onRetry?: () => void;
+  onTrimAndRetry?: () => void;
   thinking?: boolean;
   needsSetup?: boolean;
   onOpenKeys?: () => void;
@@ -433,6 +441,7 @@ export default function Conversation({
           isLive={m.id === liveId}
           isLastAssistant={m.id === lastAssistantId}
           onRetry={onRetry}
+          onTrimAndRetry={onTrimAndRetry}
         />
       ))}
       {interim && <div className="bubble user">{interim}</div>}

@@ -12,6 +12,8 @@ import ManualBook from "./ManualBook";
 import { hasUsableBrain } from "../lib/brain";
 import { canSendDirect, hasBackendGmail, canSendGmailNative } from "../lib/mailer";
 import type { ManualCaps } from "../lib/manual";
+import { getEvents } from "../lib/errorLog";
+import ErrorRemedyCard from "./ErrorRemedyCard";
 
 // 🛡 Strażnik JARVISA — centralny panel dowodzenia. Guardian Core skanuje cały ekosystem przez
 // podagentów (AI, wydajność, głos, obrazy, integracje, aktualizacje), wystawia ocenę zdrowia 0–100,
@@ -273,6 +275,27 @@ export default function Guardian({ onClose, onRun }: { onClose: () => void; onRu
           <button type="button" className="btn" style={{ width: "100%", marginBottom: 10 }} disabled={busy} onClick={() => void run(() => guardian.autoConfig())}>
             Auto-konfiguracja (dobierz najlepszy tryb do mojego sprzętu)
           </button>
+
+          {/* 🩺 Doktor Błędów — ostatnie błędy sesji z natychmiastową diagnozą i naprawą 1 kliknięciem */}
+          {(() => {
+            const recentErrors = getEvents(25).filter((ev) => ev.level === "error").slice(0, 3);
+            if (!recentErrors.length) return null;
+            return (
+              <div style={{ marginBottom: 10 }}>
+                <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>
+                  🩺 Ostatnie błędy sesji — gotowe rozwiązania ({recentErrors.length})
+                </div>
+                {recentErrors.map((ev, idx) => (
+                  <ErrorRemedyCard
+                    key={`${ev.at}-${idx}`}
+                    errorText={`${ev.scope}: ${ev.message}${ev.ctx ? ` (${ev.ctx})` : ""}`}
+                    context={{ scope: ev.scope }}
+                    compact
+                  />
+                ))}
+              </div>
+            );
+          })()}
 
           {/* 🧭 Najważniejsze rekomendacje — format premium: Problem → Przyczyna → Wpływ → Naprawa */}
           {scan && scan.recs.length > 0 && (

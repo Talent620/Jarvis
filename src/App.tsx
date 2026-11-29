@@ -1713,6 +1713,13 @@ export default function App() {
         liveId={liveId}
         onSuggest={handleSend}
         onRetry={() => { if (retryTextRef.current && !busyRef.current) handleSend(retryTextRef.current); }}
+        onTrimAndRetry={() => {
+          if (retryTextRef.current && !busyRef.current) {
+            const q = retryTextRef.current;
+            setMessages((prev) => prev.filter((x) => !x.text?.startsWith("⚠")).slice(-4));
+            void handleSend(q);
+          }
+        }}
         thinking={busy}
         needsSetup={!hasUsableBrain()}
         onOpenKeys={() => setShowSettings(true)}

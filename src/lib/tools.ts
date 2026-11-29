@@ -13,6 +13,8 @@ import { scheduleReminder, scheduleTimer } from "./notifications";
 import { addEvent, listUpcoming } from "./deviceCalendar";
 import { callContact, textContact } from "./deviceContacts";
 import { requestConsent, emitStep, audit, captureUndo, peekUndoHead } from "./permissions";
+import { logError } from "./errorLog";
+import { formatAgentErrorRecovery } from "./errorDoctor";
 import { rememberFact } from "./memory";
 import { runAutomation } from "./n8n";
 import { getCrypto, getRate } from "./markets";
@@ -2519,8 +2521,9 @@ export async function runTool(name: string, input: unknown): Promise<string> {
   if (!fn) return `Nieznane narzędzie: ${name}`;
 
   if (store.settings.onDeviceOnly && CLOUD_READ_TOOLS.has(name)) {
-    audit({ tool: name, input, output: "Zablokowano w trybie on-device (brak wyjść sieciowych).", status: "denied" });
-    return `Tryb on-device jest włączony — narzędzie sieciowe „${name}” zostało zablokowane dla ochrony prywatności.`;
+    const blockedMsg = `Tryb on-device jest włączony — narzędzie sieciowe „${name}” zostało zablokowane dla ochrony prywatności.`;
+    audit({ tool: name, input, output: blockedMsg, status: "denied" });
+    return formatAgentErrorRecovery(name, blockedMsg);
   }
 
   // Bramka uprawnień (write/outbound wymagają zgody; read przechodzi).
@@ -2545,7 +2548,8 @@ export async function runTool(name: string, input: unknown): Promise<string> {
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     audit({ tool: name, input, output: msg, status: "error" });
-    return `Błąd narzędzia ${name}: ${msg}`;
+    logError("tool:" + name, e);
+    return formatAgentErrorRecovery(name, e);
   } finally {
     emitStep(null);
   }
