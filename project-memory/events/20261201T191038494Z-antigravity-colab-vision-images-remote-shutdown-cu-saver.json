@@ -1,0 +1,104 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-01T19:10:38.494Z",
+  "taskId": "colab-vision-images-remote-shutdown-cu-saver",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "b1592adf78c6dc1e4ae49725e46da78ab7166e0e",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Dodano na Colab GPU: generowanie i edycje obrazow bez cenzury (/v1/images/generations, SDXL-Turbo/FLUX.1-schnell, safety_checker=None, CPU offload) spiete ze Studio Obrazow, Vision (image_url + Gemma-3 12B/27B & Qwen3-VL-32B abliterated), zdalny stop Colaba (/api/shutdown + 1-klik Zatrzymaj Colab), Auto-Idle Stop (20 min) oraz hybrydowy Smart CU-Saver (0-CU refleks dla prostych pytan, Colab dla kodowania/wizji/bez cenzury). 394/394 test files (3342/3342 PASS), E2E 10/10 PASS.",
+  "changedFiles": [
+    "JARVIS_COLAB_LIVE_PHONE.ipynb",
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "project-memory/reports/test.json",
+    "roject-memory/CURRENT_STATE.json",
+    "src/App.tsx",
+    "src/components/CostPanel.tsx",
+    "src/components/Studio.tsx",
+    "src/lib/autocore/catalog.ts",
+    "src/lib/brain.ts",
+    "src/lib/colabConnect.ts",
+    "src/lib/colabTelemetry.ts",
+    "src/lib/images.ts",
+    "src/lib/jarvisLiveClient.ts",
+    "src/lib/modelHub.ts",
+    "src/lib/providers/registry.ts",
+    "tests/colabVisionImagesShutdownAndCuSaver.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npm test",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run lint",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run build",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run test:e2e:xvfb",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "STALE",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "b1592adf78c6dc1e4ae49725e46da78ab7166e0e",
+      "reportDigest": "b21395c4871e1da65016627e8df1503bb9cdaf8cfb826017fed4c23b92939c17",
+      "finishedAt": "2026-12-01T19:01:56.227Z",
+      "summary": "raport z commita b1592ad, HEAD to 5bc8946 — kod się różni · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "b1592adf78c6dc1e4ae49725e46da78ab7166e0e",
+      "reportDigest": "0036780f9b9405d1ba93ade0a6fd2c4107f4208b8bf234d58be5c1d5e0e3a87f",
+      "finishedAt": "2026-12-01T19:02:20.412Z",
+      "summary": "raport z commita b1592ad, HEAD to 5bc8946 — kod się różni"
+    },
+    {
+      "check": "test",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "b1592adf78c6dc1e4ae49725e46da78ab7166e0e",
+      "reportDigest": "8e7305ba9b0235de6393a65a896378c40997148c177edd0a813b0f3152cb1c2e",
+      "finishedAt": "2026-12-01T19:09:59.977Z",
+      "summary": "raport z commita b1592ad, HEAD to 5bc8946 — kod się różni · Test Files  394 passed (394) · Tests  3342 passed (3342)"
+    },
+    {
+      "check": "build",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "b1592adf78c6dc1e4ae49725e46da78ab7166e0e",
+      "reportDigest": "9b3003b10d8f1171064a55968daa9a3d382052e8394df43f7ee3e44cb2cf01cb",
+      "finishedAt": "2026-12-01T19:03:05.522Z",
+      "summary": "raport z commita b1592ad, HEAD to 5bc8946 — kod się różni · built in 14.59s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Uruchomic swieze buildy CI ubuntu.yml i android-v2.yml na feat/jarvis-live-voice dla release v7-jarvis-live oraz zaktualizowac karty pobierania.",
+  "relatedDecisions": [],
+  "redactions": 0
+}
