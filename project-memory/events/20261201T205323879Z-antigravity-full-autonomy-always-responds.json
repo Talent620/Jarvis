@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-01T20:53:23.879Z",
+  "taskId": "full-autonomy-always-responds",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "46f6019",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Naprawiono blokady konfiguracji i gwarantowanie odpowiedzi modelu: usunięto wczesny crash przed failoverem w resolveForRequest, dodano auto-naprawę nieaktualnego modelu (defaultModel), rozszerzono failover na Cloudflare/Colab 520-530/HTML/puste odpowiedzi, dodano deskę ratunku po cooldownie, czyszczenie wklejek KEY=[REDACTED:assignment] automatyczne wykrywanie kluczy/linków prosto w czacie (bez wysyłania sekretów do LLM), cichą auto-naprawę + 1 ponowienie w handleSend, wbudowane pole Szybkiego Połączenia w ErrorRemedyCard oraz 1-klik test żywej odpowiedzi modelu w Ustawieniach",
+  "changedFiles": [
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "project-memory/reports/test.json",
+    "roject-memory/CURRENT_STATE.json",
+    "src/App.tsx",
+    "src/components/ErrorRemedyCard.tsx",
+    "src/components/Settings.tsx",
+    "src/lib/aiHelpers.ts",
+    "src/lib/autoSetup.ts",
+    "src/lib/brain.ts",
+    "tests/fullAutonomyAlwaysResponds.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npm run memory:check",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "STALE",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "46f60193e65205f2725d7a5a559e457a1bc1854c",
+      "reportDigest": "a52e74873687f3814b45c41a69a7aa4396470b632c55f765270c1719a80cd425",
+      "finishedAt": "2026-12-01T20:44:54.590Z",
+      "summary": "raport z commita 46f6019, HEAD to 40ad4ac — kod się różni · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "46f60193e65205f2725d7a5a559e457a1bc1854c",
+      "reportDigest": "096337deba6da2495f136e66d4fd2d1b4bc02ccaaa8de32f1cbbad8aff97da40",
+      "finishedAt": "2026-12-01T20:45:21.868Z",
+      "summary": "raport z commita 46f6019, HEAD to 40ad4ac — kod się różni"
+    },
+    {
+      "check": "test",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "46f60193e65205f2725d7a5a559e457a1bc1854c",
+      "reportDigest": "f20dd29ca31d73d3f676e8c00cf1a1c88d38b9c40b257fd331da731f54f5f2e3",
+      "finishedAt": "2026-12-01T20:51:17.201Z",
+      "summary": "raport z commita 46f6019, HEAD to 40ad4ac — kod się różni · Test Files  399 passed (399) · Tests  3367 passed (3367)"
+    },
+    {
+      "check": "build",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "46f60193e65205f2725d7a5a559e457a1bc1854c",
+      "reportDigest": "65cefe518a0b97c736e026ad128a3d4ecf4bcaaf02a0c1e2f2003e1119c092d2",
+      "finishedAt": "2026-12-01T20:52:04.133Z",
+      "summary": "raport z commita 46f6019, HEAD to 40ad4ac — kod się różni · built in 15.98s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Otwórz JARVIS, kliknij Ustaw wszystko automatycznie lub wklej dowolny klucz/link Colab w czacie albo Ustawieniach i przetestuj Sprawdź odpowiedź modelu",
+  "relatedDecisions": [],
+  "redactions": 1
+}
