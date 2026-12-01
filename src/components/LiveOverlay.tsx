@@ -46,6 +46,8 @@ import { store } from "../lib/store";
 import { brand } from "../lib/brand";
 import { toast } from "../lib/toast";
 import { acquireVoice, releaseVoice } from "../lib/voiceSession";
+import { runAutonomousZeroFrictionSetup } from "../lib/autoSetup";
+import { ensureMicPermission } from "../lib/mic";
 import { useEscape } from "../hooks/useEscape";
 import { useModalFocusTrap } from "./Modal";
 import type { Msg } from "../lib/providers/types";
@@ -770,9 +772,79 @@ export default function LiveOverlay({
         </div>
 
         {detail && (
-          <p className="muted" style={{ textAlign: "center", maxWidth: 440, margin: "6px 0 0", color: state === "error" ? "var(--danger, #ff6b6b)" : undefined }}>
-            {detail}
-          </p>
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8, maxWidth: 460, margin: "6px 0 0" }}>
+            <p className="muted" style={{ textAlign: "center", margin: 0, color: state === "error" ? "var(--danger, #ff6b6b)" : undefined }}>
+              {detail}
+            </p>
+            {(() => {
+              const needsStt = /rozpoznawani|whisper|stt/i.test(detail) && !store.settings.localStt;
+              const needsMic = /mikrofon|uprawnieni|not-allowed|odmow/i.test(detail);
+              const needsColab = /colab|trycloudflare|wygas/i.test(detail);
+              const needsBrain = state === "error" || /brak.*(?:m[oó]zg|klucz|model)|nie odpowiada/i.test(detail);
+              if (!needsStt && !needsMic && !needsColab && !needsBrain) return null;
+              return (
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "center" }}>
+                  {needsStt && (
+                    <button
+                      type="button"
+                      className="btn primary"
+                      style={{ width: "auto", marginTop: 0, padding: "7px 12px", fontSize: 12 }}
+                      onClick={() => {
+                        store.setSettings({ localStt: true });
+                        toast("🎙 Włączono darmowy Whisper w urządzeniu — wznawiam nasłuch…");
+                        startEngine(engine);
+                      }}
+                    >
+                      🎙 Włącz darmowy Whisper (0 zł) i wznów
+                    </button>
+                  )}
+                  {needsMic && (
+                    <button
+                      type="button"
+                      className="btn primary"
+                      style={{ width: "auto", marginTop: 0, padding: "7px 12px", fontSize: 12 }}
+                      onClick={async () => {
+                        const ok = await ensureMicPermission();
+                        if (ok) {
+                          toast("🎙 Mikrofon odblokowany — wznawiam…");
+                          startEngine(engine);
+                        } else {
+                          toast("⚠ Zezwól na mikrofon w ustawieniach przeglądarki lub Androida.");
+                        }
+                      }}
+                    >
+                      🔓 Odblokuj mikrofon i wznów
+                    </button>
+                  )}
+                  {needsColab && (
+                    <button
+                      type="button"
+                      className="btn primary"
+                      style={{ width: "auto", marginTop: 0, padding: "7px 12px", fontSize: 12 }}
+                      onClick={() => void handleQuickConnectColab()}
+                    >
+                      🚀 Połącz Colab (1 klik)
+                    </button>
+                  )}
+                  {needsBrain && (
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ width: "auto", marginTop: 0, padding: "7px 12px", fontSize: 12 }}
+                      onClick={async () => {
+                        toast("✨ Naprawiam i dobieram działający mózg…");
+                        const res = await runAutonomousZeroFrictionSetup();
+                        toast(res.summary);
+                        startEngine(engine);
+                      }}
+                    >
+                      ✨ Napraw automatycznie i wznów
+                    </button>
+                  )}
+                </div>
+              );
+            })()}
+          </div>
         )}
 
         {/* Karta twardego potwierdzenia dla niebezpiecznych akcji */}

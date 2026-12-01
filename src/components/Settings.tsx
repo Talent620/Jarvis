@@ -21,6 +21,12 @@ import {
 } from "../lib/colabConnect";
 import { applyQuickModelChoice, listReadyQuickModels } from "../lib/modelHub";
 import { runAutonomousSelfRepair } from "../lib/selfRepairAgent";
+import {
+  connectAnything,
+  executeReadinessFix,
+  inspectJarvisReadiness,
+  runAutonomousZeroFrictionSetup,
+} from "../lib/autoSetup";
 import { PROVIDER_LIST, PROVIDERS, autoPick, detectProvider, FREE_UNCENSORED, modelBadges } from "../lib/providers/registry";
 import { intelForModel, intelColor } from "../lib/modelIntel";
 import { runIqProbe, verdict, loadIqResult, loadIqResults, saveIqResult } from "../lib/iqProbe";
@@ -212,6 +218,10 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
   const [backendMsg, setBackendMsg] = useState("");
   const [quickKey, setQuickKey] = useState("");
   const [quickMsg, setQuickMsg] = useState("");
+  const [universalInput, setUniversalInput] = useState("");
+  const [universalBusy, setUniversalBusy] = useState(false);
+  const [universalMsg, setUniversalMsg] = useState("");
+  const [autoSetupBusy, setAutoSetupBusy] = useState(false);
   const [pinVal, setPinVal] = useState("");
   const [pinMsg, setPinMsg] = useState("");
   const [privMsg, setPrivMsg] = useState("");
@@ -797,74 +807,183 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
           <p className="muted" style={{ margin: "8px 2px 0", fontSize: 12 }}>{TABS.find((t) => t.id === tab)?.summary}</p>
         </div>
         <div className="panel-body">
-          {/* ⚡ PROSTY START — 4 najważniejsze rzeczy zawsze pod ręką bez szukania po zakładkach */}
-          <div className="settings-quick-bar" aria-label="Szybkie akcje ustawień">
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-              <strong style={{ fontSize: 13 }}>⚡ Szybki Start (najprostsza obsługa)</strong>
-              <span className="muted" style={{ fontSize: 11 }}>
-                {colabStatus.configured && colabStatus.state === "online"
-                  ? `🟢 Colab: ${shortModelLabel(colabStatus.model)}`
-                  : `🧠 ${s.provider === "auto" ? "Auto" : `${s.provider} · ${shortModelLabel(s.model)}`}`}
-              </span>
-            </div>
-            <div className="brain-model-chips">
-              {listReadyQuickModels().slice(0, 6).map((q) => (
-                <button
-                  key={q.id}
-                  type="button"
-                  className={`brain-model-chip ${q.active ? "active" : ""}`}
-                  onClick={() => {
-                    toast(applyQuickModelChoice(q));
-                    setS((p) => ({ ...p, ...store.settings }));
-                  }}
-                >
-                  {q.badge} {q.label}
-                </button>
-              ))}
-            </div>
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-              <button
-                type="button"
-                className="btn primary"
-                disabled={colabBusy}
-                style={{ marginTop: 0, width: "auto", padding: "7px 11px", fontSize: 12 }}
-                onClick={async () => {
-                  setColabBusy(true);
-                  const res = await connectColabFromClipboard();
-                  setColabBusy(false);
-                  if (res.ok) {
-                    setS((p) => ({ ...p, ...store.settings }));
-                    toast(`🚀 ${res.message}`);
-                  } else {
-                    toast(`⚠ ${res.message}`);
-                  }
-                }}
-              >
-                {colabBusy ? "⏳ Łączę…" : "🚀 Połącz Colab (1 klik)"}
-              </button>
-              <button
-                type="button"
-                className="btn"
-                style={{ marginTop: 0, width: "auto", padding: "7px 11px", fontSize: 12 }}
-                onClick={async () => {
-                  toast("🩺 Sprawdzam i naprawiam JARVIS-a…");
-                  const rep = await runAutonomousSelfRepair({ level: "full" });
-                  setS((p) => ({ ...p, ...store.settings }));
-                  toast(rep.summary);
-                }}
-              >
-                🩺 Napraw wszystko
-              </button>
-              <button
-                type="button"
-                className="btn"
-                style={{ marginTop: 0, width: "auto", padding: "7px 11px", fontSize: 12 }}
-                onClick={() => goToSetting("voice", "set-colab")}
-              >
-                ⚙ Ustawienia Colab / Głosu
-              </button>
-            </div>
-          </div>
+          {/* 🧭 CENTRUM GOTOWOŚCI I AUTOKONFIGURACJI — wszystko po ludzku na samej górze */}
+          {(() => {
+            const readiness = inspectJarvisReadiness();
+            const handleUniversalConnect = async () => {
+              const raw = universalInput.trim();
+              if (!raw || universalBusy) return;
+              setUniversalBusy(true);
+              setUniversalMsg("Rozpoznaję i podłączam…");
+              const res = await connectAnything(raw);
+              setUniversalBusy(false);
+              setUniversalMsg(res.message);
+              if (res.ok) {
+                setUniversalInput("");
+                setS((p) => ({ ...p, ...store.settings }));
+                toast(res.message);
+              }
+            };
+            return (
+              <div className="settings-quick-bar" aria-label="Centrum gotowości i szybkich akcji">
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <strong style={{ fontSize: 13.5 }}>
+                    {readiness.overall === "ready" ? "✅" : readiness.overall === "needs_setup" ? "🚀" : "🧭"} Gotowość JARVIS-a ({readiness.readyCount}/{readiness.totalCount})
+                  </strong>
+                  <span className="muted" style={{ fontSize: 11.5 }}>
+                    {colabStatus.configured && colabStatus.state === "online"
+                      ? `🟢 Colab: ${shortModelLabel(colabStatus.model)}`
+                      : `🧠 ${s.provider === "auto" ? "Auto" : `${s.provider} · ${shortModelLabel(s.model)}`}`}
+                  </span>
+                </div>
+                <p className="muted" style={{ margin: "2px 0 4px", fontSize: 12 }}>{readiness.headline}</p>
+
+                {/* 4 czytelne filary — każdy brak ma natychmiastowy przycisk 1-klik */}
+                <div className="readiness-grid">
+                  {readiness.pillars.map((p) => (
+                    <div key={p.id} className={`readiness-card ${p.status}`}>
+                      <div className="readiness-card-head">
+                        <span>{p.icon} {p.label}</span>
+                        <span>{p.status === "ok" ? "🟢" : p.status === "warn" ? "🟡" : "🔴"}</span>
+                      </div>
+                      <span className="muted" style={{ fontSize: 11.5, lineHeight: 1.35 }}>{p.summary}</span>
+                      {p.fixId && p.fixLabel && (
+                        <button
+                          type="button"
+                          className="readiness-fix-btn"
+                          disabled={autoSetupBusy}
+                          onClick={async () => {
+                            if (p.fixId === "open_keys") {
+                              goToSetting("ai", "set-keys");
+                              return;
+                            }
+                            setAutoSetupBusy(true);
+                            const r = await executeReadinessFix(p.fixId!);
+                            setAutoSetupBusy(false);
+                            setS((prev) => ({ ...prev, ...store.settings }));
+                            setUniversalMsg(r.message);
+                            toast(r.message);
+                          }}
+                        >
+                          ⚡ {p.fixLabel}
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                {/* Jedno uniwersalne pole — wklej dowolny klucz API, kod Colab lub adres Ollamy */}
+                <div className="universal-connect-row">
+                  <input
+                    value={universalInput}
+                    placeholder="Wklej cokolwiek: klucz API (Gemini/Groq/Claude…), jarvis-colab:// lub http://127.0.0.1:11434"
+                    onChange={(e) => setUniversalInput(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter") void handleUniversalConnect(); }}
+                    aria-label="Uniwersalne pole szybkiego podłączenia"
+                  />
+                  <button
+                    type="button"
+                    className="btn primary"
+                    style={{ marginTop: 0, width: "auto", padding: "8px 13px", fontSize: 12 }}
+                    disabled={universalBusy || !universalInput.trim()}
+                    onClick={() => void handleUniversalConnect()}
+                  >
+                    {universalBusy ? "⏳ Łączę…" : "⚡ Wykryj i podłącz"}
+                  </button>
+                </div>
+                <div className="muted" style={{ fontSize: 11, marginTop: 3 }}>
+                  Darmowe klucze (bez karty, 1 min):{" "}
+                  <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)" }}>Google Gemini</a>
+                  {" · "}
+                  <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)" }}>Groq (szybki głos)</a>
+                  {" · "}
+                  <a href={COLAB_NOTEBOOK_URL} target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)" }}>Google Colab GPU</a>
+                </div>
+                {universalMsg && <p className="muted" style={{ fontSize: 12, margin: "4px 0 0", color: "var(--cyan)" }}>{universalMsg}</p>}
+
+                {/* Szybki wybór aktywnego modelu (tylko gotowe mózgi) */}
+                <div className="brain-model-chips" style={{ marginTop: 6 }}>
+                  {listReadyQuickModels().slice(0, 6).map((q) => (
+                    <button
+                      key={q.id}
+                      type="button"
+                      className={`brain-model-chip ${q.active ? "active" : ""}`}
+                      onClick={() => {
+                        toast(applyQuickModelChoice(q));
+                        setS((p) => ({ ...p, ...store.settings }));
+                      }}
+                    >
+                      {q.badge} {q.label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Główne akcje 1-klik */}
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
+                  <button
+                    type="button"
+                    className="btn primary"
+                    disabled={autoSetupBusy}
+                    style={{ marginTop: 0, width: "auto", padding: "7px 11px", fontSize: 12 }}
+                    onClick={async () => {
+                      setAutoSetupBusy(true);
+                      setUniversalMsg("✨ Uruchamiam pełną autokonfigurację…");
+                      const res = await runAutonomousZeroFrictionSetup();
+                      setAutoSetupBusy(false);
+                      setS((p) => ({ ...p, ...store.settings }));
+                      setUniversalMsg(res.summary);
+                      toast(res.summary);
+                    }}
+                  >
+                    {autoSetupBusy ? "⏳ Ustawiam…" : "✨ Ustaw wszystko automatycznie"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={colabBusy}
+                    style={{ marginTop: 0, width: "auto", padding: "7px 11px", fontSize: 12 }}
+                    onClick={async () => {
+                      setColabBusy(true);
+                      const res = await connectColabFromClipboard();
+                      setColabBusy(false);
+                      if (res.ok) {
+                        setS((p) => ({ ...p, ...store.settings }));
+                        setUniversalMsg(`🚀 ${res.message}`);
+                        toast(`🚀 ${res.message}`);
+                      } else {
+                        setUniversalMsg(`⚠ ${res.message}`);
+                        toast(`⚠ ${res.message}`);
+                      }
+                    }}
+                  >
+                    {colabBusy ? "⏳ Łączę…" : "🚀 Połącz Colab ze schowka"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ marginTop: 0, width: "auto", padding: "7px 11px", fontSize: 12 }}
+                    onClick={async () => {
+                      toast("🩺 Sprawdzam i naprawiam JARVIS-a…");
+                      const rep = await runAutonomousSelfRepair({ level: "full" });
+                      setS((p) => ({ ...p, ...store.settings }));
+                      setUniversalMsg(rep.summary);
+                      toast(rep.summary);
+                    }}
+                  >
+                    🩺 Napraw wszystko
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ marginTop: 0, width: "auto", padding: "7px 11px", fontSize: 12 }}
+                    onClick={() => goToSetting("voice", "set-colab")}
+                  >
+                    ⚙ Colab / Głos
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* ============ 🤖 AI ============ */}
           {tab === "ai" && (

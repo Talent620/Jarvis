@@ -16,6 +16,9 @@ import { ideaCollider, dayNumber } from "../lib/ideaCollider";
 import { providerShortName } from "../lib/providerNames";
 import { buildGuardianHomeWhisper, loadLifeCompass } from "../lib/lifeCompass";
 import ErrorRemedyCard from "./ErrorRemedyCard";
+import { runAutonomousZeroFrictionSetup } from "../lib/autoSetup";
+import { connectColabFromClipboard } from "../lib/colabConnect";
+import { toast } from "../lib/toast";
 
 // Akcje pod odpowiedzią: odsłuchaj + kopiuj (z potwierdzeniem ✓) + regeneruj.
 function MsgActions({ text, onRegenerate }: { text: string; onRegenerate?: () => void }) {
@@ -409,9 +412,52 @@ export default function Conversation({
             </div>
           )}
           {needsSetup ? (
-            <div style={{ marginTop: 16 }}>
+            <div className="journal-card" style={{ marginTop: 16, padding: "12px 14px", maxWidth: 460, marginInline: "auto" }}>
               <p className="notice" style={{ marginBottom: 10 }}>{t("empty.needsSetup", lang)}</p>
-              <button className="btn primary" style={{ width: "auto" }} onClick={() => onOpenKeys?.()}>{t("empty.addKey", lang)}</button>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
+                <button
+                  type="button"
+                  className="btn primary"
+                  style={{ width: "auto", marginTop: 0, minHeight: 42 }}
+                  onClick={async () => {
+                    toast("✨ Wykrywam lokalną Ollamę, głos i ustawienia…");
+                    const res = await runAutonomousZeroFrictionSetup();
+                    toast(res.summary);
+                  }}
+                >
+                  ✨ Ustaw automatycznie
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ width: "auto", marginTop: 0, minHeight: 42 }}
+                  onClick={async () => {
+                    const res = await connectColabFromClipboard();
+                    toast(res.ok ? `🚀 ${res.message}` : `⚠ ${res.message}`);
+                  }}
+                >
+                  🚀 Połącz Colab (1 klik)
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ width: "auto", marginTop: 0, minHeight: 42 }}
+                  onClick={() => onOpenKeys?.()}
+                >
+                  🔑 {t("empty.addKey", lang)}
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ width: "auto", marginTop: 0, minHeight: 42 }}
+                  onClick={async () => {
+                    const res = await runAutonomousZeroFrictionSetup({ allowWebllmFallback: true });
+                    toast(res.summary);
+                  }}
+                >
+                  📱 Start 0 zł offline
+                </button>
+              </div>
             </div>
           ) : (
             <div className="chips" style={{ justifyContent: "center", flexWrap: "wrap", marginTop: 16 }}>

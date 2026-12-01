@@ -153,6 +153,7 @@ import {
   switchColabModelLive,
   type ColabCatalogItem,
 } from "./lib/modelHub";
+import { runSilentBootAutoHeal } from "./lib/autoSetup";
 import { LIVE_PERSONA_LIST } from "./lib/liveConversationIntelligence";
 import { store, uid } from "./lib/store";
 import { brand } from "./lib/brand";
@@ -481,6 +482,7 @@ export default function App() {
 
   useEffect(() => {
     const offColab = subscribeColabStatus(setColabStatus);
+    void runSilentBootAutoHeal();
     const runHealthAndClip = () => {
       if (isColabConfigured()) void checkActiveColabHealth(5000);
       void peekClipboardForColabPairing().then((found) => {

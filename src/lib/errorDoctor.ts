@@ -30,6 +30,7 @@ export type ErrorCode =
   | "ollama_unreachable"
   | "ollama_model_missing"
   | "ollama_oom"
+  | "colab_unreachable"
   | "cors_or_mixed_content"
   | "network_offline"
   | "network_timeout"
@@ -52,6 +53,9 @@ export type ErrorCode =
 
 export type RemedyActionId =
   | "auto_heal"
+  | "run_auto_setup"
+  | "reconnect_colab_clipboard"
+  | "enable_local_stt"
   | "retry"
   | "trim_and_retry"
   | "enable_free_mode"
@@ -376,22 +380,48 @@ export function diagnoseError(rawError: unknown, ctx: DiagnoseContext = {}): Err
     };
   }
 
+  // 6b) Wygasły lub nieosiągalny tunel Google Colab GPU (trycloudflare / ngrok / colab)
+  if (
+    /trycloudflare|jarvis-colab|google colab|tunel.*colab|colab.*(?:wygas|nie odpowiada|offline|502|503|530|timeout)/i.test(combinedCtx) &&
+    /502|503|530|404|timeout|wygas|nie odpowiada|offline|failed to fetch|fetch failed|connection|przekroczono czas|milczy/i.test(raw)
+  ) {
+    return {
+      code: "colab_unreachable",
+      severity: "warning",
+      title: "Sesja Google Colab GPU wygasła lub tunel śpi",
+      cause: clean,
+      solution: "Kliknij „Przełącz na zapasowy mózg” albo otwórz Google Colab, kliknij ▶ i połącz ponownie 1 kliknięciem.",
+      steps: [
+        "Google Colab zamyka bezczynne karty lub zmienia adres tunelu `trycloudflare.com` przy nowym starcie.",
+        "Jeśli skopiowałeś nowy link z Colaba — kliknij „Połącz Colab ze schowka (1 klik)”.",
+        "W każdej chwili możesz jednym kliknięciem przełączyć się na tryb Auto (chmura / lokalna Ollama).",
+      ],
+      agentRecoveryHint: "Tunel Google Colab wygasł. Przełącz na zapasowy mózg (`provider: auto`) lub poinformuj użytkownika o ponownym uruchomieniu komórki ▶ w Colabie.",
+      actions: [
+        { id: "reconnect_colab_clipboard", label: "Połącz Colab ze schowka (1 klik)", icon: "🚀", primary: true },
+        { id: "switch_cloud_auto", label: "Przełącz na zapasowy mózg", icon: "☁" },
+        { id: "run_auto_setup", label: "Autokonfiguracja", icon: "✨" },
+      ],
+    };
+  }
+
   // 7) Brak jakiegokolwiek skonfigurowanego mózgu AI
   if (/brak skonfigurowanego (?:dostawcy|m[oó]zgu) ai|[żz]aden dostawca ai nie ma wpisanego klucza|najpierw skonfiguruj dostawc[eę] ai|nie mam jeszcze m[oó]zgu|tryb darmowy.*nie skonfigurowano/i.test(raw)) {
     return {
       code: "ai_no_brain",
       severity: "critical",
-      title: "Brak aktywnego mózgu AI (klucza chmury lub lokalnej Ollamy)",
-      cause: "Żaden dostawca AI nie ma jeszcze klucza API ani aktywnego adresu lokalnego serwera Ollama.",
-      solution: "Uruchom Auto-Naprawę (wykryje lokalną Ollamę na PC) albo wklej darmowy klucz Gemini / Groq w ⚙ → AI.",
+      title: "Brak aktywnego mózgu AI (klucza chmury, Colaba lub lokalnej Ollamy)",
+      cause: "Żaden dostawca AI nie ma jeszcze klucza API ani aktywnego adresu serwera Ollama / Colab.",
+      solution: "Kliknij „Autokonfiguracja” (wykryje Ollamę, Colab i naprawi ustawienia) albo wklej darmowy klucz Gemini / Groq.",
       steps: [
-        "Najprościej za darmo (30 sekund): wejdź w ⚙ → AI i wklej darmowy klucz z Google AI Studio (Gemini) lub Groq.",
-        "Na komputerze z Ollamą kliknij „Auto-Naprawa” — JARVIS sam wykryje `localhost:11434`.",
+        "Najprościej za darmo (30 sekund): wejdź w ⚙ → Mózg i wklej darmowy klucz z Google AI Studio (Gemini) lub Groq.",
+        "Na komputerze z Ollamą kliknij „Autokonfiguracja” — JARVIS sam wykryje `localhost:11434`.",
       ],
       agentRecoveryHint: "Brak skonfigurowanego modelu AI. Skieruj użytkownika do ⚙ → AI lub uruchomienia lokalnej Ollamy.",
       actions: [
-        { id: "open_ai_settings", label: "Dodaj darmowy klucz AI", icon: "🔑", primary: true },
-        { id: "auto_heal", label: "Wykryj lokalną Ollamę i napraw", icon: "🩹" },
+        { id: "run_auto_setup", label: "Autokonfiguracja (1 klik)", icon: "✨", primary: true },
+        { id: "open_ai_settings", label: "Dodaj klucz / Colab", icon: "🔑" },
+        { id: "auto_heal", label: "Wykryj lokalną Ollamę", icon: "🩹" },
       ],
     };
   }
@@ -586,7 +616,8 @@ export function diagnoseError(rawError: unknown, ctx: DiagnoseContext = {}): Err
       ],
       agentRecoveryHint: "Brak dostępu do mikrofonu lub STT. Skieruj użytkownika do uprawnień mikrofonu i ⚙ → Głos.",
       actions: [
-        { id: "open_voice_settings", label: "Ustawienia Głosu i STT", icon: "🎙", primary: true },
+        { id: "enable_local_stt", label: "Włącz darmowy Whisper w urządzeniu (0 zł)", icon: "🎙", primary: true },
+        { id: "open_voice_settings", label: "Ustawienia Głosu i STT", icon: "⚙" },
       ],
     };
   }
@@ -876,6 +907,33 @@ export async function executeRemedyAction(actionId: RemedyActionId, hooks: Remed
         return `${res.summary} Ponawiam pytanie automatycznie…`;
       }
       return res.summary;
+    }
+    case "run_auto_setup": {
+      const { runAutonomousZeroFrictionSetup } = await import("./autoSetup");
+      const res = await runAutonomousZeroFrictionSetup();
+      toast(res.summary);
+      if (res.ok && hooks.onRetry) {
+        hooks.onRetry();
+        return `${res.summary} Ponawiam zapytanie…`;
+      }
+      return res.summary;
+    }
+    case "reconnect_colab_clipboard": {
+      const { connectColabFromClipboard } = await import("./colabConnect");
+      const res = await connectColabFromClipboard();
+      toast(res.ok ? `🚀 ${res.message}` : `⚠ ${res.message}`);
+      if (res.ok && hooks.onRetry) {
+        hooks.onRetry();
+        return `🚀 ${res.message} Ponawiam zapytanie…`;
+      }
+      return res.message;
+    }
+    case "enable_local_stt": {
+      store.setSettings({ localStt: true });
+      const msg = "🎙 Włączono darmowe rozpoznawanie mowy w urządzeniu (Whisper offline).";
+      toast(msg);
+      if (hooks.onRetry) hooks.onRetry();
+      return msg;
     }
     case "retry": {
       if (hooks.onRetry) {

@@ -1,13 +1,17 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { store } from "../lib/store";
-import { detectProvider, PROVIDERS, autoPick } from "../lib/providers/registry";
-import { testProvider } from "../lib/brain";
+import { PROVIDERS, autoPick } from "../lib/providers/registry";
+import { hasUsableBrain } from "../lib/brain";
 import { speak } from "../lib/voice";
 import { cue } from "../lib/feedback";
 import { brand } from "../lib/brand";
+import { connectAnything, runAutonomousZeroFrictionSetup, runSilentBootAutoHeal } from "../lib/autoSetup";
+import { connectColabFromClipboard } from "../lib/colabConnect";
+import { COLAB_NOTEBOOK_URL } from "../lib/jarvisLiveClient";
+import { ensureMicPermission } from "../lib/mic";
 
-// Pierwsze uruchomienie: 3 kroki — (1) mózg AI, (2) głos i charakter, (3) tour po
-// funkcjach. Pokazywany raz; pomijalny w każdej chwili. Stan w localStorage.
+// Pierwsze uruchomienie: 3 kroki — (1) mózg AI (klucz, Colab, Ollama lub 0 zł offline),
+// (2) głos, mikrofon i charakter, (3) krótki przewodnik. Pomijalny w każdej chwili.
 const FLAG = "jarvis.onboarded.v1";
 export const needsOnboarding = (): boolean => {
   try {
@@ -25,19 +29,18 @@ const markDone = () => {
 };
 
 const PERSONAS = [
-  { id: "classic", icon: "🎩", name: "Klasyczny", desc: "brytyjski majordomus — elegancki i rzeczowy" },
+  { id: "classic", icon: "🎩", name: "Klasyczny", desc: "elegancki, rzeczowy partner" },
   { id: "operator", icon: "🎯", name: "Operator", desc: "minimum słów, maksimum konkretu" },
   { id: "warm", icon: "🤗", name: "Ciepły", desc: "wspierający i empatyczny" },
-  { id: "witty", icon: "😏", name: "Błyskotliwy", desc: "suchy humor, lekki sarkazm" },
+  { id: "witty", icon: "😏", name: "Błyskotliwy", desc: "suchy humor, żywa rozmowa" },
 ];
 
 const TOUR = [
-  { icon: "🎙", text: "Mów albo pisz — JARVIS działa: zadania, SMS-y, nawigacja, smart home." },
-  { icon: "☎", text: "Rozmowa na żywo — naciśnij słuchawkę i rozmawiaj jak przez telefon." },
-  { icon: "🎨", text: "Studio Obrazów — generuj i edytuj zdjęcia opisem (⋯ → Studio)." },
-  { icon: "💰", text: "Zarabianie — JARVIS szuka klientów, pisze oferty i buduje strony (⋯ → 💰)." },
-  { icon: "📔", text: "Dziennik, sejf haseł, szyfr, pulsometr — wszystko w ⋯ i 🧰." },
-  { icon: "🔐", text: "Wszystko zostaje na Twoim urządzeniu. Kopia zapasowa w ⚙ → Dane." },
+  { icon: "🎙", text: "Mów albo pisz — JARVIS działa: zadania, pamięć, nawigacja, kod i system." },
+  { icon: "☎", text: "Rozmowa na żywo — naciśnij słuchawkę i rozmawiaj naturalnie jak z człowiekiem." },
+  { icon: "🚀", text: "Google Colab GPU lub lokalna Ollama — zmiana modelu jednym kliknięciem z górnego paska." },
+  { icon: "🩺", text: "Gdy cokolwiek przestanie działać — przycisk „Napraw wszystko” sam przełączy mózg i głos." },
+  { icon: "🔐", text: "Twoje dane zostają u Ciebie. Pełna kopia zapasowa zawsze w ⚙ → Dane." },
 ];
 
 export default function Onboarding({ onDone }: { onDone: () => void }) {
@@ -46,11 +49,21 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
   const [key, setKey] = useState("");
   const [keyMsg, setKeyMsg] = useState("");
   const [testing, setTesting] = useState(false);
+  const [autoDetectedReady, setAutoDetectedReady] = useState(() => hasUsableBrain());
+  const [micMsg, setMicMsg] = useState("");
   const [name, setName] = useState(store.settings.userName === "Sir" ? "" : store.settings.userName);
   const [persona, setPersona] = useState(store.settings.persona || "classic");
 
-  // Buildy z GitHuba mają wstrzyknięte klucze — wtedy krok 1 to tylko potwierdzenie.
   const builtIn = useMemo(() => autoPick(store.settings.keys), []);
+
+  // Na starcie cicho sprawdź lokalną Ollamę / aktywny Colab / napraw głos — zero klikania!
+  useEffect(() => {
+    let alive = true;
+    void runSilentBootAutoHeal().then(() => {
+      if (alive && hasUsableBrain()) setAutoDetectedReady(true);
+    });
+    return () => { alive = false; };
+  }, []);
 
   const next = () => {
     cue("confirm");
@@ -73,36 +86,51 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
     const k = key.trim();
     if (!k) return;
     setTesting(true);
-    setKeyMsg("Wykrywam usługę AI i weryfikuję klucz…");
-    const { connectService, mergeProviderKey } = await import("../lib/autocore/discovery");
-    const conn = await connectService(k);
-    if (conn.ok && conn.provider) {
-      const result = await testProvider(conn.provider, k);
-      setTesting(false);
-      setKeyMsg(result.startsWith("✅") ? `${result} (${conn.discovery?.models.length ?? 0} modeli)` : conn.message);
-      if (result.startsWith("✅")) setTimeout(next, 700);
-      return;
-    }
-    const prov = detectProvider(k);
-    if (!prov) {
-      setTesting(false);
-      setKeyMsg(conn.message || "Nie rozpoznaję tego klucza — sprawdź, czy skopiowałeś całość.");
-      return;
-    }
-    setKeyMsg(`Łączę z ${PROVIDERS[prov].label}…`);
-    const { merged } = mergeProviderKey(store.settings.keys[prov] || "", k);
-    store.setSettings({ keys: { ...store.settings.keys, [prov]: merged } });
-    const result = await testProvider(prov, k);
+    setKeyMsg("Rozpoznaję usługę (klucz API / Google Colab / Ollama) i łączę…");
+    const res = await connectAnything(k);
     setTesting(false);
-    setKeyMsg(result);
-    if (result.startsWith("✅")) {
-      setTimeout(next, 700);
+    setKeyMsg(res.message);
+    if (res.ok) {
+      setAutoDetectedReady(true);
+      setTimeout(next, 650);
+    }
+  };
+
+  const handleAutoSetup = async (allowOffline = false) => {
+    setTesting(true);
+    setKeyMsg(allowOffline ? "Włączam tryb offline 0 zł (bez klucza)…" : "Wykrywam lokalną Ollamę, Colab, głos i mowę…");
+    const res = await runAutonomousZeroFrictionSetup({ allowWebllmFallback: allowOffline, tryClipboardColab: false });
+    setTesting(false);
+    setKeyMsg(res.summary);
+    if (res.ok) {
+      setAutoDetectedReady(true);
+      setTimeout(next, 750);
+    }
+  };
+
+  const handleColabOneClick = async () => {
+    setTesting(true);
+    setKeyMsg("Sprawdzam schowek pod kątem kodu jarvis-colab://…");
+    const res = await connectColabFromClipboard();
+    setTesting(false);
+    if (res.ok) {
+      setKeyMsg(`🚀 ${res.message}`);
+      setAutoDetectedReady(true);
+      setTimeout(next, 650);
+    } else {
+      setKeyMsg(`${res.message} Możesz otworzyć gotowy notebook 1-KLIK poniżej.`);
     }
   };
 
   const tryVoice = () => {
     const n = name.trim() || store.settings.userName;
     speak(`Witaj, ${n}. Systemy online. Jestem do usług.`, { ...store.settings, persona, speak: true });
+  };
+
+  const tryMic = async () => {
+    setMicMsg("Sprawdzam dostęp do mikrofonu…");
+    const ok = await ensureMicPermission();
+    setMicMsg(ok ? "✅ Mikrofon działa! Rozmowa głosowa jest gotowa." : "⚠ Brak zgody na mikrofon — zezwól w oknie systemu/przeglądarki.");
   };
 
   return (
@@ -112,25 +140,31 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
           <>
             <div className="onboard-orb" />
             <h1>{brand()}</h1>
-            <p className="onboard-sub">Twój osobisty system AI — głos, działanie, pamięć.</p>
-            {builtIn ? (
+            <p className="onboard-sub">Twój osobisty system AI — prosty start bez technicznych barier.</p>
+            {(builtIn || autoDetectedReady) ? (
               <>
-                <p className="onboard-ok">✅ Mózg AI gotowy: {PROVIDERS[builtIn.provider].label}</p>
-                <button className="btn primary onboard-cta" onClick={next}>Rozpocznij konfigurację →</button>
+                <p className="onboard-ok">
+                  ✅ Mózg AI gotowy{builtIn ? `: ${PROVIDERS[builtIn.provider].label}` : " (wykryty automatycznie)"}
+                </p>
+                <button className="btn primary onboard-cta" onClick={next}>Dalej — wybierz głos →</button>
               </>
             ) : (
               <>
-                <p className="muted">
-                  Podłącz mózg: wklej dowolny klucz API.{" "}
-                  <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style={{ color: "var(--cyan)" }}>
-                    Darmowy klucz Gemini
+                <p className="muted" style={{ fontSize: 13 }}>
+                  Wklej <b>cokolwiek</b>: darmowy klucz{" "}
+                  <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)" }}>
+                    Gemini
                   </a>{" "}
-                  (1 minuta, bez karty).
+                  /{" "}
+                  <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)" }}>
+                    Groq
+                  </a>
+                  , kod <code>jarvis-colab://</code> lub adres Ollamy — JARVIS sam wszystko ustawi.
                 </p>
                 <div style={{ display: "flex", gap: 8, width: "100%" }}>
                   <input
                     value={key}
-                    placeholder="Wklej klucz API…"
+                    placeholder="Klucz API, jarvis-colab:// lub http://127.0.0.1:11434…"
                     onChange={(e) => setKey(e.target.value)}
                     onKeyDown={(e) => e.key === "Enter" && addKey()}
                     style={{ flex: 1, minWidth: 0 }}
@@ -139,7 +173,29 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
                     {testing ? "⏳" : "Połącz"}
                   </button>
                 </div>
-                {keyMsg && <p className="muted" style={{ marginTop: 8 }}>{keyMsg}</p>}
+
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "center", width: "100%", marginTop: 10 }}>
+                  <button type="button" className="btn" style={{ width: "auto", marginTop: 0, fontSize: 12, padding: "8px 11px" }} disabled={testing} onClick={() => void handleAutoSetup(false)}>
+                    ✨ Wykryj sam (Ollama / Live)
+                  </button>
+                  <button type="button" className="btn" style={{ width: "auto", marginTop: 0, fontSize: 12, padding: "8px 11px" }} disabled={testing} onClick={() => void handleColabOneClick()}>
+                    🚀 Połącz Colab ze schowka
+                  </button>
+                  <a
+                    className="btn"
+                    href={COLAB_NOTEBOOK_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ width: "auto", marginTop: 0, fontSize: 12, padding: "8px 11px", textDecoration: "none", display: "inline-flex", alignItems: "center" }}
+                  >
+                    ↗ Otwórz Colab 1-KLIK
+                  </a>
+                  <button type="button" className="btn" style={{ width: "auto", marginTop: 0, fontSize: 12, padding: "8px 11px" }} disabled={testing} onClick={() => void handleAutoSetup(true)}>
+                    📱 Start 0 zł offline (bez klucza)
+                  </button>
+                </div>
+
+                {keyMsg && <p className="muted" style={{ marginTop: 8, fontSize: 12.5 }}>{keyMsg}</p>}
                 <button className="onboard-skip" onClick={next}>Pomiń — skonfiguruję później</button>
               </>
             )}
@@ -169,14 +225,18 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
                 </button>
               ))}
             </div>
-            <button className="btn" onClick={tryVoice}>🔊 Posłuchaj próbki</button>
+            <div style={{ display: "flex", gap: 8, width: "100%" }}>
+              <button type="button" className="btn" style={{ flex: 1 }} onClick={tryVoice}>🔊 Posłuchaj głosu</button>
+              <button type="button" className="btn" style={{ flex: 1 }} onClick={() => void tryMic()}>🎙 Sprawdź mikrofon</button>
+            </div>
+            {micMsg && <p className="muted" style={{ marginTop: 6, fontSize: 12 }}>{micMsg}</p>}
             <button className="btn primary onboard-cta" onClick={next}>Dalej →</button>
           </>
         )}
 
         {step === 2 && (
           <>
-            <h1>Co potrafi JARVIS</h1>
+            <h1>Wszystko gotowe</h1>
             <div className="onboard-tour">
               {TOUR.map((t, i) => (
                 <div key={i} className="onboard-tip" style={{ animationDelay: `${i * 90}ms` }}>
