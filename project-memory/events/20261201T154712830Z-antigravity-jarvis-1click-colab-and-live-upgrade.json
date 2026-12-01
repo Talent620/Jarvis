@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-01T15:47:12.830Z",
+  "taskId": "jarvis-1click-colab-and-live-upgrade",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "308628b",
+  "endCommit": "UNCOMMITTED",
+  "summary": "1-click Google Colab GPU pairing (jarvis-colab:// deep-link in AndroidManifest+intents, 1-click button in Colab notebooks, clipboard auto-detect banner), interactive Live Brain Status Pill + Popover showing live Colab/GPU/model/CU status, and major Live Voice upgrade (Kumpel/Polimata/Mentor/Inżynier personas, progressive sentence TTS streaming, real mute/barge-in, live transcript, TTFT telemetry, Colab default routing).",
+  "changedFiles": [
+    "JARVIS_COLAB_LIVE_PHONE.ipynb",
+    "JARVIS_LIVE_COLAB.ipynb",
+    "android/app/src/main/AndroidManifest.xml",
+    "live-voice/llm.mjs",
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "roject-memory/CURRENT_STATE.json",
+    "src/App.tsx",
+    "src/components/LiveOverlay.tsx",
+    "src/components/Settings.tsx",
+    "src/lib/brain.ts",
+    "src/lib/colabConnect.ts",
+    "src/lib/intents.ts",
+    "src/lib/jarvisLiveClient.ts",
+    "src/lib/liveConversationIntelligence.ts",
+    "src/lib/providers/types.ts",
+    "src/lib/voiceLoop.ts",
+    "src/styles/index.css",
+    "src/types.ts",
+    "tests/colabConnectAndLiveIntelligence.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "vitest 10 suites=89/89 PASS; npm run test:e2e:xvfb=10/10 PASS",
+      "exitCode": null
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "STALE",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "308628bd8973228cfcc504e620c8c1352e2b7b64",
+      "reportDigest": "7a3643b4b2f1f190ce09ff54721f340b1832858e870800ffeac19ae23ec58c56",
+      "finishedAt": "2026-12-01T15:45:29.532Z",
+      "summary": "raport z commita 308628b, HEAD to e971ccf — kod się różni · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "308628bd8973228cfcc504e620c8c1352e2b7b64",
+      "reportDigest": "52f7cbeacb62fa0171491e59e2286103b26704b28f6d2dd8a28593006486c6e5",
+      "finishedAt": "2026-12-01T15:45:53.862Z",
+      "summary": "raport z commita 308628b, HEAD to e971ccf — kod się różni"
+    },
+    {
+      "check": "build",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "308628bd8973228cfcc504e620c8c1352e2b7b64",
+      "reportDigest": "99c0a95538834bdc1c989db1abba0a3aa675acb269025b9650115328efe0545e",
+      "finishedAt": "2026-12-01T15:46:37.308Z",
+      "summary": "raport z commita 308628b, HEAD to e971ccf — kod się różni · built in 14.57s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Install updated v7-jarvis-live APK and open immutable SHA Colab link to test 1-click pairing and Live Voice.",
+  "relatedDecisions": [],
+  "redactions": 0
+}
