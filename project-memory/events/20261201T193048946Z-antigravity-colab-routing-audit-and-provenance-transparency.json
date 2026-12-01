@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-01T19:30:48.946Z",
+  "taskId": "colab-routing-audit-and-provenance-transparency",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "80d66b8915296db0e06f01558fcb1082b90c1776",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Audyt routingu Android/Ubuntu->Colab i poprawki bez oslabiania zabezpieczen: naprawiono bug askModal kierujacy tunel Colab przez proxyUrl (HTTP 403 -> cichy fallback na chmure), wykluczono tunel Colab CU z blokady limitu USD budgetGate, dodano czyszczenie onDeviceOnly przy laczeniu Colab oraz pelna widocznosc dostawcy, dokladnego modelu i powodu fallbacku w ChatMessage/Conversation. Dodano testy integracyjne Android/Ubuntu/Colab (395/395 plikow, 3347/3347 PASS).",
+  "changedFiles": [
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "project-memory/reports/test.json",
+    "roject-memory/CURRENT_STATE.json",
+    "src/App.tsx",
+    "src/components/Conversation.tsx",
+    "src/lib/autocore/budget.ts",
+    "src/lib/brain.ts",
+    "src/lib/colabConnect.ts",
+    "src/lib/providerNames.ts",
+    "src/lib/providers/registry.ts",
+    "src/types.ts",
+    "tests/colabRoutingTransparencyAndFallback.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npm test",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run lint",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run build",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "STALE",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "80d66b8915296db0e06f01558fcb1082b90c1776",
+      "reportDigest": "77c6555e67f8a1257bd2a8d3a57f2d058e5f0876625d19feb75f72d78ca075b4",
+      "finishedAt": "2026-12-01T19:23:03.098Z",
+      "summary": "raport z commita 80d66b8, HEAD to c0eab01 — kod się różni · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "80d66b8915296db0e06f01558fcb1082b90c1776",
+      "reportDigest": "b60f6cba79c0bc7ddfc5ee97643ab5f02c0f8d97af2d5fffb6d403e2358095f2",
+      "finishedAt": "2026-12-01T19:23:28.848Z",
+      "summary": "raport z commita 80d66b8, HEAD to c0eab01 — kod się różni"
+    },
+    {
+      "check": "test",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "80d66b8915296db0e06f01558fcb1082b90c1776",
+      "reportDigest": "02c75ca80715387dbdb09fffedadb233c1f9ff0bcba8877bc03e7aeae45d90f5",
+      "finishedAt": "2026-12-01T19:30:13.943Z",
+      "summary": "raport z commita 80d66b8, HEAD to c0eab01 — kod się różni · Test Files  395 passed (395) · Tests  3347 passed (3347)"
+    },
+    {
+      "check": "build",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "80d66b8915296db0e06f01558fcb1082b90c1776",
+      "reportDigest": "6c8b999e286f982e61946ec731c112b6b467d55a4da810697c8e00fd052d7f9f",
+      "finishedAt": "2026-12-01T19:24:14.836Z",
+      "summary": "raport z commita 80d66b8, HEAD to c0eab01 — kod się różni · built in 14.79s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Opcjonalnie przebudowac APK i Ubuntu po potwierdzeniu przez uzytkownika.",
+  "relatedDecisions": [],
+  "redactions": 0
+}
