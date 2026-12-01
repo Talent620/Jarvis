@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-01T14:32:36.127Z",
+  "generatedAt": "2026-12-01T14:37:39.356Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "e7ad1648a3827496ac243e43149db6f46a4492ec",
-    "shortCommit": "e7ad164",
+    "commit": "9a44482026528b7677eacf240db853a763ab948e",
+    "shortCommit": "9a44482",
     "branch": "feat/jarvis-live-voice",
     "dirty": false,
     "changes": [
-      "?? project-memory/events/20261201T143235859Z-antigravity-jarvis-colab-mistral3-loader-fix.json"
+      "?? project-memory/events/20261201T143739095Z-antigravity-jarvis-colab-transformers-import-fix.json"
     ],
-    "worktreeFingerprint": "93bdb327ba4afa2790f00b41e59abef6582c41e667e9fc7418c191fc29bf0afa"
+    "worktreeFingerprint": "ed38df30ba0fcf9edcca19ac95f7340f6e4e66f480fff27c3d138dc2240a9571"
   },
   "repository": {
     "status": "OK",
@@ -49,7 +49,7 @@
     },
     {
       "dir": "project-memory",
-      "files": 49
+      "files": 50
     },
     {
       "dir": "docs",
@@ -460,6 +460,16 @@
   ],
   "recentCommits": [
     {
+      "hash": "9a44482",
+      "date": "2026-12-01T14:37:38Z",
+      "subject": "fix(colab): avoid transformers sys.modules mismatch via importlib.util.find_spec, purge stale cache & add AUTO model fallback"
+    },
+    {
+      "hash": "1b69cd5",
+      "date": "2026-12-01T14:32:36Z",
+      "subject": "docs(memory): record jarvis-colab-mistral3-loader-fix event"
+    },
+    {
       "hash": "e7ad164",
       "date": "2026-12-01T14:32:35Z",
       "subject": "fix(colab): support Mistral3Config/Qwen3.6/Gemma3 via AutoModelForImageTextToText universal loader & strict role alternation"
@@ -498,16 +508,6 @@
       "hash": "206f720",
       "date": "2026-12-01T12:44:05Z",
       "subject": "docs(memory): record jarvis-live-colab-quality-correction event"
-    },
-    {
-      "hash": "c11ee02",
-      "date": "2026-12-01T12:44:03Z",
-      "subject": "fix(colab): model selection quality correction (Qwen3-8B-abliterated-v2, MoE/KV VRAM verifier, 70B FP8 guard, neutral Hermes, refusal benchmark & soft bonus)"
-    },
-    {
-      "hash": "9c7242d",
-      "date": "2026-12-01T12:30:47Z",
-      "subject": "docs(memory): sync CURRENT_STATE after Colab uncensored models update"
     }
   ],
   "checks": {
@@ -521,7 +521,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita 719aacf, HEAD to e7ad164 — kod się różni",
+      "reason": "raport z commita 719aacf, HEAD to 9a44482 — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -534,7 +534,7 @@
         "problems": null
       },
       "status": "STALE",
-      "reason": "raport z commita 719aacf, HEAD to e7ad164 — kod się różni",
+      "reason": "raport z commita 719aacf, HEAD to 9a44482 — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -548,7 +548,7 @@
         "tests": "Tests  3278 passed (3278)"
       },
       "status": "STALE",
-      "reason": "raport z commita 719aacf, HEAD to e7ad164 — kod się różni",
+      "reason": "raport z commita 719aacf, HEAD to 9a44482 — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -561,7 +561,7 @@
         "built": "built in 16.21s"
       },
       "status": "STALE",
-      "reason": "raport z commita 719aacf, HEAD to e7ad164 — kod się różni",
+      "reason": "raport z commita 719aacf, HEAD to 9a44482 — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -743,10 +743,18 @@
     ]
   },
   "events": {
-    "total": 29,
-    "valid": 29,
+    "total": 30,
+    "valid": 30,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261201T143739095Z-antigravity-jarvis-colab-transformers-import-fix.json",
+        "timestamp": "2026-12-01T14:37:39.095Z",
+        "agent": "antigravity",
+        "taskId": "jarvis-colab-transformers-import-fix",
+        "endCommit": "9a44482026528b7677eacf240db853a763ab948e",
+        "nextStep": "Użytkownik otwiera odświeżony link JARVIS_COLAB_LIVE_PHONE.ipynb i klika ▶."
+      },
       {
         "file": "project-memory/events/20261201T143235859Z-antigravity-jarvis-colab-mistral3-loader-fix.json",
         "timestamp": "2026-12-01T14:32:35.859Z",
@@ -818,20 +826,12 @@
         "taskId": "jarvis-hyper-wisdom-error-doctor",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Odbiór fizycznego Ubuntu wg JARVIS_PHYSICAL_HANDOFF_GUIDE.md lub zlecenie lokalnego scalenia do main."
-      },
-      {
-        "file": "project-memory/events/20261128T050305381Z-antigravity-universal-master-engineer-audit.json",
-        "timestamp": "2026-11-28T05:03:05.381Z",
-        "agent": "antigravity",
-        "taskId": "universal-master-engineer-audit",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Wykonać odbiór fizyczny na docelowym Ubuntu wg docs/JARVIS_PHYSICAL_HANDOFF_GUIDE.md (natywny Electron safeStorage, desktopCapturer, Ctrl+Alt+X) oraz po akceptacji właściciela kontrolowany merge do main."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261201T143235859Z-antigravity-jarvis-colab-mistral3-loader-fix.json",
-    "text": "Użytkownik ponownie otwiera link JARVIS_COLAB_LIVE_PHONE.ipynb (lub odświeża kartę z GitHub) i klika ▶."
+    "from": "project-memory/events/20261201T143739095Z-antigravity-jarvis-colab-transformers-import-fix.json",
+    "text": "Użytkownik otwiera odświeżony link JARVIS_COLAB_LIVE_PHONE.ipynb i klika ▶."
   },
   "decisions": [
     {
@@ -881,5 +881,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "1b143a7a8544564f1d878bd35a44b7faa1c3cb515214dc487fe38c4f7e28a6a5"
+  "integrity": "27b4b2a1af7a9a9acd7ed1c9e880eb4e7a9fde7f39c8c45ccb1a4effc9d5adb4"
 }
