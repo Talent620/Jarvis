@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-01T16:24:21.426Z",
+  "generatedAt": "2026-12-01T16:50:00.918Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "f65fb8277cc09338ab39fe445fc50d46186e8ba0",
-    "shortCommit": "f65fb82",
+    "commit": "63a939fe1bf52bd80bf2f0c17e5ff1e24907ef78",
+    "shortCommit": "63a939f",
     "branch": "feat/jarvis-live-voice",
     "dirty": true,
     "changes": [
@@ -14,9 +14,9 @@
       " M project-memory/reports/build.json",
       " M project-memory/reports/lint.json",
       " M project-memory/reports/secret-scan.json",
-      "?? project-memory/events/20261201T162421157Z-antigravity-jarvis-model-hub-ux-and-qlora-trainer.json"
+      "?? project-memory/events/20261201T165000641Z-antigravity-ubuntu-desktop-polish-and-live-colab-verify.json"
     ],
-    "worktreeFingerprint": "ac851ba5492f07bdf7399467c499ce80978f3781568ef2c802acb0cdd917c2a8"
+    "worktreeFingerprint": "200a3b657de9a29f56a86da8c7952dc4b87281b7cc848fc532e1ae8f5bda5db7"
   },
   "repository": {
     "status": "OK",
@@ -38,7 +38,7 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 395
+      "files": 396
     },
     {
       "dir": "src/lib",
@@ -54,7 +54,7 @@
     },
     {
       "dir": "project-memory",
-      "files": 54
+      "files": 55
     },
     {
       "dir": "docs",
@@ -472,6 +472,16 @@
   ],
   "recentCommits": [
     {
+      "hash": "63a939f",
+      "date": "2026-12-01T16:49:42Z",
+      "subject": "fix(ubuntu): bundle live-voice + Node20 fallback, desktop jarvis-colab:// deep-links, Colab hot-swap proxy & Ubuntu CI release tag"
+    },
+    {
+      "hash": "084c987",
+      "date": "2026-12-01T16:24:21Z",
+      "subject": "docs(memory): record jarvis-model-hub-ux-and-qlora-trainer event"
+    },
+    {
       "hash": "f65fb82",
       "date": "2026-12-01T16:24:21Z",
       "subject": "feat(ux): 1-tap model hub & live Colab GPU hot-swap (/api/catalog, /api/switch-model), simplified control center & 1-click QLoRA->GGUF trainer notebook"
@@ -510,43 +520,33 @@
       "hash": "09c167b",
       "date": "2026-12-01T14:37:39Z",
       "subject": "docs(memory): record jarvis-colab-transformers-import-fix event"
-    },
-    {
-      "hash": "9a44482",
-      "date": "2026-12-01T14:37:38Z",
-      "subject": "fix(colab): avoid transformers sys.modules mismatch via importlib.util.find_spec, purge stale cache & add AUTO model fallback"
-    },
-    {
-      "hash": "1b69cd5",
-      "date": "2026-12-01T14:32:36Z",
-      "subject": "docs(memory): record jarvis-colab-mistral3-loader-fix event"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-01T16:23:11.470Z",
-      "commit": "d54316f463db54521559cff4e029bb81f1aae8e7",
-      "logPath": "project-memory/reports/logs/secret-scan-20261201T162310Z.log",
+      "finishedAt": "2026-12-01T16:48:14.165Z",
+      "commit": "084c987de11aff59806f0b0c691920a402a73649",
+      "logPath": "project-memory/reports/logs/secret-scan-20261201T164813Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita d54316f, HEAD to f65fb82 — kod się różni",
+      "reason": "raport z commita 084c987, HEAD to 63a939f — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-01T16:23:36.429Z",
-      "commit": "d54316f463db54521559cff4e029bb81f1aae8e7",
-      "logPath": "project-memory/reports/logs/lint-20261201T162311Z.log",
+      "finishedAt": "2026-12-01T16:48:40.010Z",
+      "commit": "084c987de11aff59806f0b0c691920a402a73649",
+      "logPath": "project-memory/reports/logs/lint-20261201T164814Z.log",
       "summary": {
         "problems": null
       },
       "status": "STALE",
-      "reason": "raport z commita d54316f, HEAD to f65fb82 — kod się różni",
+      "reason": "raport z commita 084c987, HEAD to 63a939f — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -560,20 +560,20 @@
         "tests": "Tests  3278 passed (3278)"
       },
       "status": "STALE",
-      "reason": "raport z commita 719aacf, HEAD to f65fb82 — kod się różni",
+      "reason": "raport z commita 719aacf, HEAD to 63a939f — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-01T16:24:20.660Z",
-      "commit": "d54316f463db54521559cff4e029bb81f1aae8e7",
-      "logPath": "project-memory/reports/logs/build-20261201T162336Z.log",
+      "finishedAt": "2026-12-01T16:49:25.027Z",
+      "commit": "084c987de11aff59806f0b0c691920a402a73649",
+      "logPath": "project-memory/reports/logs/build-20261201T164840Z.log",
       "summary": {
-        "built": "built in 14.76s"
+        "built": "built in 15.42s"
       },
       "status": "STALE",
-      "reason": "raport z commita d54316f, HEAD to f65fb82 — kod się różni",
+      "reason": "raport z commita 084c987, HEAD to 63a939f — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -592,7 +592,7 @@
     "runSha": "2afee4fd83f492bae7190167e2ca8680aa24f805",
     "checkedAt": "2026-11-24T16:46:50.811Z",
     "status": "STALE",
-    "reason": "APK zbudowany z 2afee4f, nie z HEAD"
+    "reason": "sprawdzenie starsze niż 7 dni"
   },
   "openItems": [
     {
@@ -755,10 +755,18 @@
     ]
   },
   "events": {
-    "total": 34,
-    "valid": 34,
+    "total": 35,
+    "valid": 35,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261201T165000641Z-antigravity-ubuntu-desktop-polish-and-live-colab-verify.json",
+        "timestamp": "2026-12-01T16:50:00.641Z",
+        "agent": "antigravity",
+        "taskId": "ubuntu-desktop-polish-and-live-colab-verify",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Zbudować i opublikować świeże JARVIS.deb + JARVIS.AppImage przez ubuntu.yml (v7-jarvis-live) oraz zweryfikować live na fizycznym Ubuntu."
+      },
       {
         "file": "project-memory/events/20261201T162421157Z-antigravity-jarvis-model-hub-ux-and-qlora-trainer.json",
         "timestamp": "2026-12-01T16:24:21.157Z",
@@ -830,20 +838,12 @@
         "taskId": "jarvis-live-colab-interactive-gpu",
         "endCommit": "824ec9c4358179df870ad3fd4dafa499b195833d",
         "nextStep": "Zbudować podpisany APK v7-jarvis-live z nową sekcją Google Colab GPU i oddać użytkownikowi gotowy link Colab + APK."
-      },
-      {
-        "file": "project-memory/events/20261201T124403791Z-antigravity-jarvis-live-colab-quality-correction.json",
-        "timestamp": "2026-12-01T12:44:03.791Z",
-        "agent": "antigravity",
-        "taskId": "jarvis-live-colab-quality-correction",
-        "endCommit": "c11ee02221df09717ca2fba92a8ba63317cff68b",
-        "nextStep": "Uruchom JARVIS_LIVE_COLAB.ipynb na GPU Colab Pro+ (limit 120 CU) i zaimportuj rzeczywisty benchmark_report.json przez scripts/apply_colab_benchmark.py."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261201T162421157Z-antigravity-jarvis-model-hub-ux-and-qlora-trainer.json",
-    "text": "Install updated v7-jarvis-live APK and open immutable SHA Phone Colab / Trainer Colab links to switch GPU models in 1 tap or train personal GGUF model."
+    "from": "project-memory/events/20261201T165000641Z-antigravity-ubuntu-desktop-polish-and-live-colab-verify.json",
+    "text": "Zbudować i opublikować świeże JARVIS.deb + JARVIS.AppImage przez ubuntu.yml (v7-jarvis-live) oraz zweryfikować live na fizycznym Ubuntu."
   },
   "decisions": [
     {
@@ -893,5 +893,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "bab6ed4be40ef8e4ad703e2fe5480182ef3965539d0313839a8237c4d636e159"
+  "integrity": "ae4e272c01c2c38d2c27b0a4ac68a49376d07603ff23fe589695b09be939a9a6"
 }
