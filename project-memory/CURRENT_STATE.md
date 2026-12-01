@@ -1,35 +1,35 @@
-<!-- GENERATED: scripts/sync-project-state.mjs · sha256:255ab74927cb5155ad0b3546a7712ecd34a4704f2fb31fa1b603c9f388c99230 · DO NOT EDIT -->
+<!-- GENERATED: scripts/sync-project-state.mjs · sha256:df97c0313c7948bf1a30fc023f97095e304f4625547b176fa9f90afde14fa2bd · DO NOT EDIT -->
 # JARVIS — CURRENT STATE (generowany)
 
-> Wygenerowano 2026-12-01T12:25:40.542Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
+> Wygenerowano 2026-12-01T12:30:47.348Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
 > Statusy: PASS tylko z rzeczywistego uruchomienia dla bieżącego commita i drzewa; brak danych = UNKNOWN.
 
 ## Repozytorium
-- Commit `08cd40d` na `feat/jarvis-live-voice` · zmiany w drzewie (poza project-memory): nie
+- Commit `684ac1c` na `feat/jarvis-live-voice` · zmiany w drzewie (poza project-memory): nie
 - Zdalne: origin → github.com (https) · upstream: NONE
 - Projekt: jarvis-ai-assistant@2.0.0 · manifest JARVIS 5.0.0-production-rc (19 modułów, 150 narzędzi)
 
 ## Weryfikacja (rzeczywiste uruchomienia)
 | Check | Status | Commit | Kod | Kiedy | Szczegóły |
 |---|---|---|---|---|---|
-| secret-scan | **STALE** | 719aacf | 0 | 2026-12-01T12:07:19.561Z | raport z commita 719aacf, HEAD to 08cd40d — kod się różni · Skan sekretów: czysto. |
-| lint | **STALE** | 719aacf | 0 | 2026-12-01T12:07:43.451Z | raport z commita 719aacf, HEAD to 08cd40d — kod się różni |
-| test | **STALE** | 719aacf | 0 | 2026-12-01T12:13:06.058Z | raport z commita 719aacf, HEAD to 08cd40d — kod się różni · Test Files  386 passed (386) · Tests  3278 passed (3278) |
-| build | **STALE** | 719aacf | 0 | 2026-12-01T12:13:49.541Z | raport z commita 719aacf, HEAD to 08cd40d — kod się różni · built in 16.21s |
+| secret-scan | **STALE** | 719aacf | 0 | 2026-12-01T12:07:19.561Z | raport z commita 719aacf, HEAD to 684ac1c — kod się różni · Skan sekretów: czysto. |
+| lint | **STALE** | 719aacf | 0 | 2026-12-01T12:07:43.451Z | raport z commita 719aacf, HEAD to 684ac1c — kod się różni |
+| test | **STALE** | 719aacf | 0 | 2026-12-01T12:13:06.058Z | raport z commita 719aacf, HEAD to 684ac1c — kod się różni · Test Files  386 passed (386) · Tests  3278 passed (3278) |
+| build | **STALE** | 719aacf | 0 | 2026-12-01T12:13:49.541Z | raport z commita 719aacf, HEAD to 684ac1c — kod się różni · built in 16.21s |
 | apk | **STALE** | 2afee4f | — | 2026-11-24T16:46:50.811Z | APK zbudowany z 2afee4f, nie z HEAD · v4-jarvis-apex-safe · jarvis-apex-v4.apk |
 
 ## Główne moduły (pliki śledzone)
-`tests` 392 · `src/lib` 326 · `src/components` 85 · `android` 64 · `docs` 47 · `project-memory` 44 · `(root)` 21 · `scripts` 20 · `electron` 19 · `ios` 15 · `forge` 13 · `proxy` 13
+`tests` 392 · `src/lib` 326 · `src/components` 85 · `android` 64 · `docs` 47 · `project-memory` 45 · `(root)` 21 · `scripts` 20 · `electron` 19 · `ios` 15 · `forge` 13 · `proxy` 13
 
 ## Workflowy CI
 `android-v2.yml` (workflow_dispatch/push) · `android.yml` (push/workflow_dispatch) · `deploy-modal.yml` (workflow_dispatch) · `ios.yml` (workflow_dispatch/push) · `ollama-exe.yml` (workflow_dispatch/push) · `release.yml` (workflow_dispatch/push) · `sd-exe.yml` (workflow_dispatch/push) · `test.yml` (push/pull_request/workflow_dispatch) · `ubuntu.yml` (workflow_dispatch/pull_request/push) · `windows.yml` (workflow_dispatch/push)
 
 ## Ostatnie commity
+- `684ac1c` feat(colab): add verified low-refusal/uncensored open models (Dolphin-24B, Hermes-4, Qwen3-abliterated, Bielik
+- `2dc1477` docs(memory): record jarvis-live-apk-and-1click-start event
 - `08cd40d` feat(live-voice,apk): add natural zero-preach voice personas, secure LAN/Tailscale APK pairing & 1-command Ubu
 - `fca61ee` docs(memory): record jarvis-live-voice-intelligence event & verified state (386/386, 3278/3278, 20/20 PL E2E)
 - `8b0ddca` test(live-voice,docs): Phase 6 unit/integration suites, 20/20 PL live-Ollama E2E, KV-cache/tools fixes, ADR-00
-- `719aacf` feat(live-voice): Phase 3-5 real-time WebSocket engine, SQLite/ChromaDB memory, security gate, systemd service
-- `b9d1f00` feat(live-voice): Phase 1-2 audit, dynamic voice_profiles.json, Colab Pro+ notebook (120 CU guard) & benchmark
 
 ## Otwarte sprawy z istniejącej dokumentacji (25)
 - K4. Dodać bootstrap Ubuntu — `docs/JARVIS_REPAIR_PLAN.md:43`

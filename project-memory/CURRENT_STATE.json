@@ -1,17 +1,15 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-01T12:25:40.542Z",
+  "generatedAt": "2026-12-01T12:30:47.348Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "08cd40dddc3156645f7115bc2f2785d36998e270",
-    "shortCommit": "08cd40d",
+    "commit": "684ac1cd36072760523b5cbab061be36cb11fb05",
+    "shortCommit": "684ac1c",
     "branch": "feat/jarvis-live-voice",
     "dirty": false,
-    "changes": [
-      "?? project-memory/events/20261201T122540267Z-antigravity-jarvis-live-apk-and-1click-start.json"
-    ],
-    "worktreeFingerprint": "f9cf14bbe7d2a4f885cf852294edf24cbbfb1f3698bb555f4da6bc65a06d669e"
+    "changes": [],
+    "worktreeFingerprint": "aa8f461b0f6e7c89fbd14555a1e8f31722072e635a35e28db6f29377cf4a179a"
   },
   "repository": {
     "status": "OK",
@@ -53,7 +51,7 @@
     },
     {
       "dir": "project-memory",
-      "files": 44
+      "files": 45
     },
     {
       "dir": "(root)",
@@ -459,6 +457,16 @@
   ],
   "recentCommits": [
     {
+      "hash": "684ac1c",
+      "date": "2026-12-01T12:30:47Z",
+      "subject": "feat(colab): add verified low-refusal/uncensored open models (Dolphin-24B, Hermes-4, Qwen3-abliterated, Bielik-2.6) to JARVIS_LIVE_COLAB.ipynb"
+    },
+    {
+      "hash": "2dc1477",
+      "date": "2026-12-01T12:25:41Z",
+      "subject": "docs(memory): record jarvis-live-apk-and-1click-start event"
+    },
+    {
       "hash": "08cd40d",
       "date": "2026-12-01T12:25:40Z",
       "subject": "feat(live-voice,apk): add natural zero-preach voice personas, secure LAN/Tailscale APK pairing & 1-command Ubuntu launcher"
@@ -497,16 +505,6 @@
       "hash": "860e448",
       "date": "2026-11-29T19:12:48Z",
       "subject": "fix(updater): preserve RFC 6761 example.test fixture compatibility in test mode only"
-    },
-    {
-      "hash": "781b49b",
-      "date": "2026-11-29T19:04:13Z",
-      "subject": "fix(brain,ollama,forge,error-doctor): fix 4k local ctx tool overflow, CPU prefill budget, string verifyCommands & Fetch TypeError"
-    },
-    {
-      "hash": "f08020d",
-      "date": "2026-11-29T16:39:14Z",
-      "subject": "fix(cognition,polymath,plugins): fix Polish l normalization, math defaults, validators, JSON string repair & ReDoS bounds"
     }
   ],
   "checks": {
@@ -520,7 +518,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita 719aacf, HEAD to 08cd40d — kod się różni",
+      "reason": "raport z commita 719aacf, HEAD to 684ac1c — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -533,7 +531,7 @@
         "problems": null
       },
       "status": "STALE",
-      "reason": "raport z commita 719aacf, HEAD to 08cd40d — kod się różni",
+      "reason": "raport z commita 719aacf, HEAD to 684ac1c — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -547,7 +545,7 @@
         "tests": "Tests  3278 passed (3278)"
       },
       "status": "STALE",
-      "reason": "raport z commita 719aacf, HEAD to 08cd40d — kod się różni",
+      "reason": "raport z commita 719aacf, HEAD to 684ac1c — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -560,7 +558,7 @@
         "built": "built in 16.21s"
       },
       "status": "STALE",
-      "reason": "raport z commita 719aacf, HEAD to 08cd40d — kod się różni",
+      "reason": "raport z commita 719aacf, HEAD to 684ac1c — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -880,5 +878,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "dbfc58aeb61238a9b02af25089bf2401c89c6b56dc6cde6a3b6f90ec6d50ca12"
+  "integrity": "e9e9bf2baac6a7a778f9531a96e9669c05bde26d60104a9bec352e5f6de00c18"
 }
