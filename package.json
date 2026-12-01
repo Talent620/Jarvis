@@ -37,6 +37,8 @@
     "forge:budget": "node forge/cli.mjs budget",
     "forge:server": "node forge/server.mjs",
     "forge:accept": "node scripts/forge-ubuntu-acceptance.mjs",
+    "live:server": "node live-voice/server.mjs",
+    "live:e2e": "node tests/jarvis_live_20_pl_scenarios/run_e2e_20_pl.mjs",
     "tools:verify": "node scripts/verify-workspace-tools.cjs",
     "quality": "node scripts/quality-gate.mjs",
     "memory:sync": "node scripts/sync-project-state.mjs",

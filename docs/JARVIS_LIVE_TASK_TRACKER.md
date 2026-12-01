@@ -17,24 +17,24 @@
 - [x] Skrypt `scripts/apply_colab_benchmark.py` (walidacja, backup, atomowa aktualizacja `config/voice_profiles.json`, `--dry-run`) + weryfikacja `--dry-run`
 
 ## Faza 3: Silnik `JARVIS LIVE VOICE ENGINE` (`live-voice/`)
-- [ ] `live-voice/config.mjs` — ładowanie/hot-reload `config/voice_profiles.json`, bezpieczne maskowanie sekretów
-- [ ] `live-voice/vad.mjs` — strumieniowe VAD na ramkach 16 kHz PCM16 (adapter Silero VAD ONNX/Python + wbudowany detektor harmoniczno-spektralny z ochroną przed echem podczas mówienia)
-- [ ] `live-voice/asr.mjs` — niskoopóźnieniowe ASR PL (adaptery `faster-whisper` / Colab / Modal / Groq + kontekstowy korektor polskich liczb, jednostek i elektroniki/IT `STM32`, `ESP32`, `I2C`, `SPI`, `UART`, `MOSFET`, `kΩ`, `µF`)
-- [ ] `live-voice/router.mjs` — router intencji `FAST` / `SMART` / `DEEP` (auto + ręczne nadpisanie) z automatycznym fallbackiem do lokalnej Ollamy
-- [ ] `live-voice/llm.mjs` — strumieniowe generowanie odpowiedzi z `SentenceChunker` (sentence-level streaming do TTS) i pełnym `AbortController` przy barge-in (zachowanie wypowiedzianego prefiksu)
-- [ ] `live-voice/tts.mjs` — modularne strumieniowe TTS PCM16 24 kHz (Piper, ElevenLabs, Colab/Modal, wbudowany lokalny syntezator PCM/espeak-ng)
-- [ ] `live-voice/server.mjs` — dwukierunkowy serwer WebSocket `/ws/live` (binarne ramki PCM + zdarzenia JSON) + REST API na `127.0.0.1:3230` z twardą autoryzacją loopback
+- [x] `live-voice/config.mjs` — ładowanie/hot-reload `config/voice_profiles.json`, bezpieczne maskowanie sekretów
+- [x] `live-voice/vad.mjs` — strumieniowe VAD na ramkach 16 kHz PCM16 (adapter Silero VAD ONNX/Python + wbudowany detektor harmoniczno-spektralny z ochroną przed echem podczas mówienia)
+- [x] `live-voice/asr.mjs` — niskoopóźnieniowe ASR PL (adaptery `faster-whisper` / Colab / Modal / Groq + kontekstowy korektor polskich liczb, jednostek i elektroniki/IT `STM32`, `ESP32`, `I2C`, `SPI`, `UART`, `MOSFET`, `kΩ`, `µF`)
+- [x] `live-voice/router.mjs` — router intencji `FAST` / `SMART` / `DEEP` (auto + ręczne nadpisanie) z automatycznym fallbackiem do lokalnej Ollamy
+- [x] `live-voice/llm.mjs` — strumieniowe generowanie odpowiedzi z `SentenceChunker` (sentence-level streaming do TTS) i pełnym `AbortController` przy barge-in (zachowanie wypowiedzianego prefiksu)
+- [x] `live-voice/tts.mjs` — modularne strumieniowe TTS PCM16 24 kHz (Piper, ElevenLabs, Colab/Modal, wbudowany lokalny syntezator PCM/espeak-ng)
+- [x] `live-voice/server.mjs` — dwukierunkowy serwer WebSocket `/ws/live` (binarne ramki PCM + zdarzenia JSON) + REST API na `127.0.0.1:3230` z twardą autoryzacją loopback
 
 ## Faza 4: Pamięć długoterminowa (SQLite + ChromaDB), narzędzia i bezpieczeństwo
-- [ ] `live-voice/memory.mjs` — SQLite WAL + FTS5 (oddzielona pamięć krótkoterminowa sesji i długoterminowa faktów, ekstrakcja selektywna bez śmieci, auto-podsumowania, RAG, pełny CRUD + opcjonalny adapter ChromaDB)
-- [ ] `live-voice/tools.mjs` — most narzędzi Jarvisa (Git, pliki/kod z ochroną symlink/traversal/`.env`, testy/build, Forge, dokumentacja układów, pamięć, analiza obrazu) + **twarda bramka potwierdzenia** dla akcji nieodwracalnych/destrukcyjnych
+- [x] `live-voice/memory.mjs` — SQLite WAL + FTS5 (oddzielona pamięć krótkoterminowa sesji i długoterminowa faktów, ekstrakcja selektywna bez śmieci, auto-podsumowania, RAG, pełny CRUD + opcjonalny adapter ChromaDB)
+- [x] `live-voice/tools.mjs` — most narzędzi Jarvisa (Git, pliki/kod z ochroną symlink/traversal/`.env`, testy/build, Forge, dokumentacja układów, pamięć, analiza obrazu) + **twarda bramka potwierdzenia** dla akcji nieodwracalnych/destrukcyjnych
 
 ## Faza 5: Usługa systemowa, Electron IPC, koszty GPU 24/7 i premium UI
-- [ ] `deploy/systemd/jarvis-live.service` + `scripts/install-live-service.sh` (autostart systemd `--user`, auto-restart, `--status`, `--uninstall`)
-- [ ] `electron/local-live.cjs` + integracja IPC `jarvis:live-ensure-local` w `electron/main.cjs`, `electron/preload.cjs`, `src/lib/desktop.ts`
-- [ ] `docs/JARVIS_LIVE_DEDICATED_SERVER_COSTS.md` — analiza opcji i kosztów dedykowanego serwera GPU 24/7 (oddzielnie od Colaba)
-- [ ] `src/lib/jarvisLiveClient.ts` — klient WebSocket PCM16 (AEC/NS/AGC, AudioContext, instant flush przy barge-in, Mute, auto-reconnect, odtworzenie historii, fallback)
-- [ ] Modernizacja `src/components/LiveOverlay.tsx` + `src/styles/index.css` + `src/types.ts` + `src/lib/store.ts` (duży przycisk rozmowy, natychmiastowy Mute, animacje nasłuchu/przetwarzania/mówienia/barge-in, panel diagnostyczny na żywo, przełącznik FAST/SMART/DEEP, transkrypcja live, panel pamięci długoterminowej z edycją/usuwaniem, widoczne potwierdzenia niebezpiecznych akcji — przy zachowaniu 100% wstecznej kompatybilności z Gemini Live, ConversationLoop i E2E Flow F)
+- [x] `deploy/systemd/jarvis-live.service` + `scripts/install-live-service.sh` (autostart systemd `--user`, auto-restart, `--status`, `--uninstall`)
+- [x] `electron/local-live.cjs` + integracja IPC `jarvis:live-ensure-local` w `electron/main.cjs`, `electron/preload.cjs`, `src/lib/desktop.ts`
+- [x] `docs/JARVIS_LIVE_DEDICATED_SERVER_COSTS.md` — analiza opcji i kosztów dedykowanego serwera GPU 24/7 (oddzielnie od Colaba)
+- [x] `src/lib/jarvisLiveClient.ts` — klient WebSocket PCM16 (AEC/NS/AGC, AudioContext, instant flush przy barge-in, Mute, auto-reconnect, odtworzenie historii, fallback)
+- [x] Modernizacja `src/components/LiveOverlay.tsx` + `src/styles/index.css` + `src/types.ts` + `src/lib/store.ts` (duży przycisk rozmowy, natychmiastowy Mute, animacje nasłuchu/przetwarzania/mówienia/barge-in, panel diagnostyczny na żywo, przełącznik FAST/SMART/DEEP, transkrypcja live, panel pamięci długoterminowej z edycją/usuwaniem, widoczne potwierdzenia niebezpiecznych akcji — przy zachowaniu 100% wstecznej kompatybilności z Gemini Live, ConversationLoop i E2E Flow F)
 
 ## Faza 6: Testy automatyczne, 20 scenariuszy PL, build i dokumentacja
 - [ ] Testy jednostkowe i integracyjne: `tests/jarvisLiveVoice.test.ts` i `tests/jarvisLiveColabScripts.test.ts`

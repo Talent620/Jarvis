@@ -138,6 +138,9 @@ const defaultSettings: Settings = {
   studioKeys: "",
   n8nUrl: "",
   n8nToken: "",
+  liveVoiceUrl: "http://127.0.0.1:3230",
+  liveVoiceToken: "",
+  liveVoiceMode: "auto",
   speak: true,
   voiceSystemPl: true,
   // Domyślnie STAŁY, premium głos JARVISA: tor Gemini (z kluczem) + przypięcie (bez podmian).

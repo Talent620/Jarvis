@@ -761,6 +761,12 @@ export interface Settings {
   n8nUrl: string;
   /** Opcjonalny token autoryzacji do n8n. */
   n8nToken: string;
+  /** Adres lokalnego silnika rozmowy na żywo JARVIS Live Voice (domyślnie http://127.0.0.1:3230). */
+  liveVoiceUrl?: string;
+  /** Opcjonalny token autoryzacji JARVIS Live Voice (puste = automatyczne parowanie loopback). */
+  liveVoiceToken?: string;
+  /** Preferowany tryb routera głosowego JARVIS Live: auto | fast | smart | deep. */
+  liveVoiceMode?: "auto" | "fast" | "smart" | "deep";
   /** Czy mówić odpowiedzi na głos. */
   speak: boolean;
   /** JEDEN, jednoznaczny wybór silnika głosu — źródło prawdy dla speak() (koniec walki flag).

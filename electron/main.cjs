@@ -17,6 +17,7 @@ const { createStdioMcpManager } = require("./mcp-stdio.cjs");
 const { createLocalOllamaManager } = require("./local-ollama.cjs");
 const { createLocalSiteOsManager } = require("./local-siteos.cjs");
 const { createLocalForgeManager } = require("./local-forge.cjs");
+const { createLocalLiveManager } = require("./local-live.cjs");
 const { downloadReleaseAsset, isPathInsideDir } = require("./updater-native.cjs");
 const localOllama = createLocalOllamaManager();
 
@@ -47,6 +48,7 @@ function saveState(win) {
 let mainWindow = null;
 let siteOsManager = null;
 let forgeManager = null;
+let liveManager = null;
 let stdioMcp = null;
 let closingStdioMcp = false;
 
@@ -81,6 +83,23 @@ function forgePaths() {
 function localForge() {
   if (!forgeManager) forgeManager = createLocalForgeManager({ paths: forgePaths() });
   return forgeManager;
+}
+
+function livePaths() {
+  const base = path.join(app.getPath("userData"), "jarvis-live");
+  return {
+    script: app.isPackaged
+      ? path.join(process.resourcesPath, "live-voice", "server.mjs")
+      : path.join(__dirname, "..", "live-voice", "server.mjs"),
+    runtime: path.join(base, "runtime"),
+    dbPath: path.join(base, "memory.sqlite"),
+    defaultRepo: app.isPackaged ? path.join(app.getPath("documents"), "JARVIS Workspace") : path.join(__dirname, ".."),
+  };
+}
+
+function localLive() {
+  if (!liveManager) liveManager = createLocalLiveManager({ paths: livePaths() });
+  return liveManager;
 }
 
 async function startSiteOs({ tunnel = false } = {}) {
@@ -511,6 +530,10 @@ function registerDesktopControl() {
   ipcMain.handle("jarvis:forge-ensure-local", async (event, url) => {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
     return localForge().ensure(url || "http://127.0.0.1:3220");
+  });
+  ipcMain.handle("jarvis:live-ensure-local", async (event, url) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    return localLive().ensure(url || "http://127.0.0.1:3230");
   });
 
   // --- Natywny downloader aktualizacji (GitHub Releases allowlist + SHA256 + auto chmod +x dla AppImage) ---
@@ -977,8 +1000,8 @@ if (!gotLock) {
     };
 
     // W produkcyjnym Electronie główna ramka ładuje `file://.../dist/index.html`, co wysyła `Origin: null`.
-    // Lokalny Forge (:3220) i Site OS (:3210) słusznie odrzucają `Origin: null` (ochrona przed sandboxowanymi iframe).
-    // Dla ZWERYFIKOWANEJ głównej ramki Electrona podmieniamy `Origin: null` na `http://127.0.0.1` wyłącznie dla loopback :3210/:3220.
+    // Lokalny Forge (:3220), Site OS (:3210) i Jarvis Live (:3230) słusznie odrzucają `Origin: null` (ochrona przed sandboxowanymi iframe).
+    // Dla ZWERYFIKOWANEJ głównej ramki Electrona podmieniamy `Origin: null` na `http://127.0.0.1` wyłącznie dla loopback :3210/:3220/:3230.
     session.defaultSession.webRequest.onBeforeSendHeaders(
       {
         urls: [
@@ -986,6 +1009,10 @@ if (!gotLock) {
           "http://localhost:3210/*",
           "http://127.0.0.1:3220/*",
           "http://localhost:3220/*",
+          "http://127.0.0.1:3230/*",
+          "http://localhost:3230/*",
+          "ws://127.0.0.1:3230/*",
+          "ws://localhost:3230/*",
         ],
       },
       (details, cb) => {
@@ -1015,12 +1042,12 @@ if (!gotLock) {
         cb({ responseHeaders: headers }); // serwer ma własną politykę — nie ruszamy
         return;
       }
-      // Nie wstrzykuj Access-Control-Allow-Origin: * do wewnętrznych usług administracyjnych Site OS (:3210) i Forge (:3220),
+      // Nie wstrzykuj Access-Control-Allow-Origin: * do wewnętrznych usług administracyjnych Site OS (:3210), Forge (:3220) i Jarvis Live (:3230),
       // które same zwracają precyzyjny Access-Control-Allow-Origin dla zaufanego lokalnego Origina.
       try {
         const u = new URL(details.url || "");
         const h = u.hostname.toLowerCase();
-        if ((h === "127.0.0.1" || h === "localhost" || h === "[::1]") && (u.port === "3210" || u.port === "3220")) {
+        if ((h === "127.0.0.1" || h === "localhost" || h === "[::1]") && (u.port === "3210" || u.port === "3220" || u.port === "3230")) {
           cb({ responseHeaders: headers });
           return;
         }
@@ -1087,6 +1114,7 @@ if (!gotLock) {
     setClipWatch(false);
     if (siteOsManager) siteOsManager.close();
     if (forgeManager) forgeManager.close();
+    if (liveManager) liveManager.close();
     if (appTray) { try { appTray.destroy(); } catch { /* ignore */ } appTray = null; }
   });
 }

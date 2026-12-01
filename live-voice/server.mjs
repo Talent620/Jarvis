@@ -1,0 +1,855 @@
+#!/usr/bin/env node
+/**
+ * JARVIS LIVE VOICE ENGINE — Dwukierunkowy serwer WebSocket + REST (127.0.0.1:3230).
+ *
+ * Architektura real-time (bez przesyłania całych plików WAV po zakończeniu mówienia):
+ * - Klient → Serwer (WS /ws/live): ciągłe ramki binarne PCM16 16 kHz + zdarzenia sterujące JSON
+ * - Serwer → Klient (WS /ws/live): ramki binarne [turnId:u32 | sampleRate:u32 | PCM16 24 kHz]
+ *   oraz zdarzenia JSON (vad_state, asr_final, route_decision, llm_token, llm_sentence,
+ *   tts_start, tts_end, barge_in_ack, tool_confirmation_required, memory_saved, metrics).
+ * - Bezpieczeństwo: wyłącznie loopback (`127.0.0.1`), ochrona Host/Origin (blokada `Origin: null`),
+ *   losowy token 256-bit w `.jarvis-live/runtime/connection.json` (0600), twarda bramka zgody.
+ */
+import crypto from "node:crypto";
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { WebSocketServer } from "ws";
+import { createAsrEngine } from "./asr.mjs";
+import { DEFAULT_PROFILES_PATH, loadVoiceProfiles, probeHardwareMetrics, redactSecrets, REPO_ROOT } from "./config.mjs";
+import { buildVoiceSystemPrompt, cleanForSpokenPolish, streamVoiceLlm } from "./llm.mjs";
+import { createLiveMemoryStore } from "./memory.mjs";
+import { normalizeMode, routeVoiceIntent } from "./router.mjs";
+import { createVoiceToolBridge } from "./tools.mjs";
+import { createTtsEngine } from "./tts.mjs";
+import { StreamingVad } from "./vad.mjs";
+
+const VERSION = "1.0.0";
+const MAX_BODY_BYTES = 2_000_000;
+const MAX_WS_CLIENTS = Math.max(4, Number(process.env.JARVIS_LIVE_MAX_CLIENTS || 16));
+const ALLOWED_CLIENTS = new Set(["jarvis-ui", "cli", "electron"]);
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
+
+const VOICE_CONFIRM_YES_RE = /^(?:tak|potwierdzam|zgoda|wykonaj|zrób to|tak,?\s*(?:potwierdzam|wykonaj|usuń|zgoda|zrób to)|jasne,?\s*(?:usuń|wykonaj))[!?. ]*$/i;
+const VOICE_CONFIRM_NO_RE = /^(?:nie|anuluj|stop|stój|odrzucam|nie\s+usuwaj|zatrzymaj|rezygnuję|nie,?\s*(?:anuluj|stop|dziękuję|usuwaj|wykonuj|rezygnuję)|anuluj\s+to)[!?. ]*$/i;
+
+function safeEqual(a, b) {
+  const ba = Buffer.from(String(a || ""), "utf8");
+  const bb = Buffer.from(String(b || ""), "utf8");
+  if (ba.length === 0 || ba.length !== bb.length) return false;
+  return crypto.timingSafeEqual(ba, bb);
+}
+
+function isLoopbackAddress(addr) {
+  const ip = String(addr || "");
+  return ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1";
+}
+
+function isLocalOrigin(origin) {
+  if (!origin) return true;
+  if (origin === "null") return false;
+  try {
+    const u = new URL(origin);
+    return (u.protocol === "http:" || u.protocol === "https:") && LOOPBACK_HOSTS.has(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+function isAllowedHostHeader(hostHeader) {
+  if (!hostHeader) return false;
+  const host = String(hostHeader).trim().toLowerCase().replace(/:\d+$/, "");
+  return LOOPBACK_HOSTS.has(host);
+}
+
+function corsHeaders(req) {
+  const origin = req.headers.origin;
+  const headers = {
+    "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, X-Live-Token, X-Live-Client, Authorization",
+    Vary: "Origin",
+  };
+  if (origin && isLocalOrigin(origin)) {
+    headers["Access-Control-Allow-Origin"] = origin;
+  }
+  return headers;
+}
+
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    let raw = "";
+    let size = 0;
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        req.destroy();
+        reject(new Error("Payload przekracza limit 2 MB."));
+        return;
+      }
+      raw += chunk.toString("utf8");
+    });
+    req.on("end", () => {
+      if (!raw.trim()) { resolve({}); return; }
+      try { resolve(JSON.parse(raw)); } catch { reject(new Error("Niepoprawny JSON.")); }
+    });
+    req.on("error", reject);
+  });
+}
+
+function sendJson(req, res, status, payload) {
+  const body = JSON.stringify(payload);
+  res.writeHead(status, {
+    ...corsHeaders(req),
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+  });
+  res.end(body);
+}
+
+/**
+ * Zapakuj chunk audio PCM16 24 kHz w 8-bajtowy nagłówek [turnId:u32LE | sampleRate:u32LE | PCM16].
+ */
+export function framePcmAudioPacket(turnId, sampleRate, pcmBuf) {
+  const hdr = Buffer.alloc(8);
+  hdr.writeUInt32LE(turnId >>> 0, 0);
+  hdr.writeUInt32LE(sampleRate >>> 0, 4);
+  return Buffer.concat([hdr, pcmBuf]);
+}
+
+export function createLiveVoiceServer(opts = {}) {
+  const host = opts.host || process.env.JARVIS_LIVE_HOST || "127.0.0.1";
+  const port = Number(opts.port ?? process.env.JARVIS_LIVE_PORT ?? 3230);
+  const repoRoot = path.resolve(opts.repoRoot || process.env.JARVIS_LIVE_REPO_ROOT || REPO_ROOT);
+  const profilesPath = opts.profilesPath || process.env.JARVIS_LIVE_PROFILES_PATH || DEFAULT_PROFILES_PATH;
+  const runtimeDir = path.resolve(opts.runtimeDir || process.env.JARVIS_LIVE_RUNTIME_DIR || path.join(repoRoot, ".jarvis-live", "runtime"));
+  const dbPath = path.resolve(opts.dbPath || process.env.JARVIS_LIVE_DB_PATH || path.join(repoRoot, ".jarvis-live", "memory.sqlite"));
+  const token = opts.token || process.env.JARVIS_LIVE_TOKEN || crypto.randomBytes(32).toString("hex");
+  const ollamaUrl = opts.ollamaUrl || process.env.OLLAMA_HOST || "http://127.0.0.1:11434";
+
+  let profilesConfig = loadVoiceProfiles(profilesPath);
+  const memoryStore = createLiveMemoryStore({ dbPath, chromaUrl: opts.chromaUrl || process.env.CHROMA_URL });
+  const asrEngine = createAsrEngine(profilesConfig.asr, { customTranscribe: opts.customTranscribe });
+  const ttsEngine = createTtsEngine(profilesConfig.tts, { customSynthesize: opts.customSynthesize });
+  const toolBridge = createVoiceToolBridge({ repoRoot, memoryStore, forgeUrl: opts.forgeUrl || "http://127.0.0.1:3220" });
+
+  let lastMetrics = {
+    vadMs: 0,
+    asrMs: 0,
+    ttftMs: 0,
+    ttsFirstChunkMs: 0,
+    totalFirstAudioMs: 0,
+    bargeInStopMs: null,
+    activeMode: profilesConfig.active_mode || "auto",
+    activeModel: profilesConfig.profiles?.FAST?.model || "qwen3:4b-instruct-2507-q4_K_M",
+    activeProvider: profilesConfig.profiles?.FAST?.provider || "ollama",
+    fellBack: false,
+  };
+
+  function isTrustedSessionRequest(req) {
+    if (!isLoopbackAddress(req.socket?.remoteAddress)) return false;
+    if (!isAllowedHostHeader(req.headers.host)) return false;
+    if (req.headers["x-forwarded-for"] || req.headers["cf-connecting-ip"] || req.headers.forwarded) return false;
+    const client = String(req.headers["x-live-client"] || "").trim().toLowerCase();
+    if (!ALLOWED_CLIENTS.has(client)) return false;
+    if (!isLocalOrigin(req.headers.origin)) return false;
+    return true;
+  }
+
+  function isAuthorizedReq(req, urlObj) {
+    if (!isLoopbackAddress(req.socket?.remoteAddress)) return false;
+    if (!isAllowedHostHeader(req.headers.host)) return false;
+    if (!isLocalOrigin(req.headers.origin)) return false;
+    const hdrTok = String(req.headers["x-live-token"] || "").trim();
+    const authHdr = String(req.headers.authorization || "").trim();
+    const bearerTok = authHdr.toLowerCase().startsWith("bearer ") ? authHdr.slice(7).trim() : "";
+    const queryTok = urlObj ? String(urlObj.searchParams.get("token") || "").trim() : "";
+    return safeEqual(hdrTok, token) || safeEqual(bearerTok, token) || safeEqual(queryTok, token);
+  }
+
+  const server = http.createServer(async (req, res) => {
+    const urlObj = new URL(req.url || "/", `http://${host}:${port || 3230}`);
+    const pathname = urlObj.pathname;
+
+    if (req.method === "OPTIONS") {
+      if (!isLocalOrigin(req.headers.origin)) {
+        return sendJson(req, res, 403, { ok: false, error: "Forbidden origin" });
+      }
+      res.writeHead(204, corsHeaders(req));
+      res.end();
+      return;
+    }
+
+    if (req.method === "GET" && pathname === "/api/health") {
+      if (!isLoopbackAddress(req.socket?.remoteAddress) || !isAllowedHostHeader(req.headers.host)) {
+        return sendJson(req, res, 403, { ok: false, error: "Loopback only" });
+      }
+      return sendJson(req, res, 200, {
+        ok: true,
+        name: "JARVIS Live Voice",
+        version: VERSION,
+        activeMode: profilesConfig.active_mode || "auto",
+        profilesSource: profilesConfig.source || "local_default",
+        hardware: probeHardwareMetrics(),
+        memory: memoryStore.stats(),
+        asr: asrEngine.capabilities,
+        tts: ttsEngine.capabilities,
+        lastMetrics,
+      });
+    }
+
+    if (req.method === "GET" && pathname === "/api/session") {
+      if (!isTrustedSessionRequest(req)) {
+        return sendJson(req, res, 403, { ok: false, error: "Wymagany zaufany klient lokalny (X-Live-Client + loopback)." });
+      }
+      return sendJson(req, res, 200, {
+        ok: true,
+        token,
+        wsPath: "/ws/live",
+        version: VERSION,
+      });
+    }
+
+    if (!isAuthorizedReq(req, urlObj)) {
+      return sendJson(req, res, 401, { ok: false, error: "Brak autoryzacji JARVIS Live (wymagany X-Live-Token)." });
+    }
+
+    try {
+      if (req.method === "GET" && pathname === "/api/profiles") {
+        profilesConfig = loadVoiceProfiles(profilesPath);
+        return sendJson(req, res, 200, { ok: true, config: profilesConfig });
+      }
+
+      if (req.method === "POST" && pathname === "/api/profiles/mode") {
+        const body = await readJsonBody(req);
+        if (body.mode) {
+          profilesConfig.active_mode = normalizeMode(body.mode).toLowerCase();
+        }
+        if ("manualModel" in body) {
+          profilesConfig.manual_model_override = body.manualModel
+            ? {
+                model: String(body.manualModel).trim(),
+                provider: String(body.manualProvider || "ollama").trim(),
+                endpoint: String(body.manualEndpoint || ollamaUrl).trim(),
+              }
+            : null;
+        }
+        return sendJson(req, res, 200, {
+          ok: true,
+          activeMode: profilesConfig.active_mode,
+          manualModelOverride: profilesConfig.manual_model_override,
+        });
+      }
+
+      if (req.method === "GET" && pathname === "/api/sessions") {
+        return sendJson(req, res, 200, { ok: true, sessions: memoryStore.listSessions(30) });
+      }
+
+      const histMatch = pathname.match(/^\/api\/sessions\/([^/]+)\/history$/);
+      if (req.method === "GET" && histMatch) {
+        const sid = decodeURIComponent(histMatch[1]);
+        return sendJson(req, res, 200, { ok: true, ...memoryStore.getSessionHistory(sid, 40) });
+      }
+
+      if (req.method === "GET" && pathname === "/api/memory") {
+        const q = urlObj.searchParams.get("q") || "";
+        const category = urlObj.searchParams.get("category") || "";
+        if (q.trim()) {
+          const items = await memoryStore.retrieveContext(q, 20);
+          return sendJson(req, res, 200, { ok: true, items, stats: memoryStore.stats() });
+        }
+        const items = memoryStore.listMemories({ category, limit: 150 });
+        return sendJson(req, res, 200, { ok: true, items, stats: memoryStore.stats() });
+      }
+
+      if (req.method === "POST" && pathname === "/api/memory") {
+        const body = await readJsonBody(req);
+        const item = memoryStore.addMemory({
+          category: body.category || "project",
+          key: body.key || "",
+          content: body.content || "",
+          importance: typeof body.importance === "number" ? body.importance : 0.85,
+          sourceSession: body.sessionId || "manual",
+        });
+        if (!item) return sendJson(req, res, 400, { ok: false, error: "Treść wspomnienia jest za krótka lub pusta." });
+        return sendJson(req, res, 201, { ok: true, item });
+      }
+
+      const memIdMatch = pathname.match(/^\/api\/memory\/([^/]+)$/);
+      if (memIdMatch) {
+        const id = decodeURIComponent(memIdMatch[1]);
+        if (req.method === "PUT") {
+          const body = await readJsonBody(req);
+          const item = memoryStore.updateMemory(id, body);
+          if (!item) return sendJson(req, res, 404, { ok: false, error: "Nie znaleziono wspomnienia." });
+          return sendJson(req, res, 200, { ok: true, item });
+        }
+        if (req.method === "DELETE") {
+          const deleted = memoryStore.deleteMemory(id);
+          return sendJson(req, res, deleted ? 200 : 404, { ok: deleted, id });
+        }
+      }
+
+      const cfmMatch = pathname.match(/^\/api\/confirm\/([^/]+)$/);
+      if (req.method === "POST" && cfmMatch) {
+        const body = await readJsonBody(req);
+        const resCfm = await toolBridge.resolveConfirmation(decodeURIComponent(cfmMatch[1]), Boolean(body.approved));
+        return sendJson(req, res, 200, resCfm);
+      }
+
+      if (req.method === "GET" && pathname === "/api/metrics") {
+        return sendJson(req, res, 200, {
+          ok: true,
+          metrics: lastMetrics,
+          hardware: probeHardwareMetrics(),
+          memory: memoryStore.stats(),
+        });
+      }
+
+      return sendJson(req, res, 404, { ok: false, error: "Not found" });
+    } catch (err) {
+      return sendJson(req, res, 500, { ok: false, error: redactSecrets(err instanceof Error ? err.message : String(err)) });
+    }
+  });
+
+  // === Full-Duplex WebSocket Server (/ws/live) ===
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 4 * 1024 * 1024 });
+
+  server.on("upgrade", (req, socket, head) => {
+    const urlObj = new URL(req.url || "/", `http://${host}:${port || 3230}`);
+    if (urlObj.pathname !== "/ws/live" || !isAuthorizedReq(req, urlObj)) {
+      socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+      socket.destroy();
+      return;
+    }
+    if (wss.clients.size >= MAX_WS_CLIENTS) {
+      socket.write("HTTP/1.1 429 Too Many Connections\r\nConnection: close\r\n\r\n");
+      socket.destroy();
+      return;
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      wss.emit("connection", ws, req, urlObj);
+    });
+  });
+
+  wss.on("connection", (ws, _req, urlObj) => {
+    const sessionId = urlObj.searchParams.get("sessionId") || `live_${Date.now()}`;
+    memoryStore.ensureSession(sessionId);
+
+    const vad = new StreamingVad({
+      ...profilesConfig.vad,
+      ...(opts.vadOptions || {}),
+    });
+
+    let requestedMode = profilesConfig.active_mode || "auto";
+    let preferredTtsEngine = profilesConfig.tts?.engine || "auto";
+    let muted = false;
+    let assistantSpeaking = false;
+    let activeTurnId = 0;
+    let activeAbort = null;
+    let activeSpokenSentences = [];
+    let activeTurnMeta = null;
+    let pendingHintText = null;
+    let pendingImage = null;
+
+    const sendEvent = (obj) => {
+      if (ws.readyState === ws.OPEN) {
+        ws.send(JSON.stringify(obj));
+      }
+    };
+
+    const sendAudioChunk = (turnId, sampleRate, pcmBuf) => {
+      if (ws.readyState === ws.OPEN && turnId === activeTurnId) {
+        ws.send(framePcmAudioPacket(turnId, sampleRate, pcmBuf));
+      }
+    };
+
+    // Natychmiastowy BARGE-IN: przerwij LLM + TTS, zachowaj wypowiedziany prefiks, wyczyść kolejkę
+    const triggerBargeIn = (source = "vad") => {
+      const t0 = performance.now();
+      const cancelledTurnId = activeTurnId;
+      const hadActive = Boolean(activeAbort || assistantSpeaking);
+      activeTurnId += 1;
+      assistantSpeaking = false;
+
+      if (activeAbort) {
+        try { activeAbort.abort(); } catch { /* ignore */ }
+        activeAbort = null;
+      }
+
+      const spokenPrefix = activeSpokenSentences.join(" ").trim();
+      if (hadActive && spokenPrefix) {
+        memoryStore.saveTurn(sessionId, {
+          role: "assistant",
+          content: `${spokenPrefix} [przerwano przez użytkownika]`,
+          spokenText: spokenPrefix,
+          interrupted: true,
+          mode: activeTurnMeta?.mode || "FAST",
+          model: activeTurnMeta?.model || "",
+          latencyMs: activeTurnMeta?.latencyMs || 0,
+        });
+      }
+      activeSpokenSentences = [];
+      activeTurnMeta = null;
+
+      const stopLatencyMs = Number((performance.now() - t0).toFixed(2));
+      lastMetrics = { ...lastMetrics, bargeInStopMs: stopLatencyMs };
+      sendEvent({
+        type: "barge_in_ack",
+        source,
+        cancelledTurnId,
+        newTurnId: activeTurnId,
+        spokenPrefix,
+        stopLatencyMs,
+      });
+    };
+
+    // Główny potok: Tekst (po ASR lub text_turn) -> Bramka potwierdzenia / Narzędzia -> RAG -> Router -> Streaming LLM -> Sentence TTS
+    const processUtterance = async (userText, { asrMs = 0, vadMs = 0, asrEngineName = "text", modeOverride = null } = {}) => {
+      const cleanText = String(userText || "").trim();
+      if (!cleanText) return;
+
+      // Jeśli trwała poprzednia tura, natychmiast ją przerwij (pełny full-duplex)
+      if (activeAbort || assistantSpeaking) {
+        triggerBargeIn("new_utterance");
+      }
+
+      const turnId = ++activeTurnId;
+      const turnStart = performance.now();
+      const abortCtrl = new AbortController();
+      activeAbort = abortCtrl;
+      activeSpokenSentences = [];
+
+      sendEvent({ type: "asr_final", turnId, text: cleanText, asrMs, engine: asrEngineName });
+
+      // 1) Sprawdź, czy użytkownik odpowiada na oczekujące potwierdzenie niebezpiecznej akcji
+      const pendingCfm = toolBridge.getPendingForSession(sessionId);
+      if (pendingCfm && (VOICE_CONFIRM_YES_RE.test(cleanText) || VOICE_CONFIRM_NO_RE.test(cleanText))) {
+        const approved = VOICE_CONFIRM_YES_RE.test(cleanText);
+        const resCfm = await toolBridge.resolveConfirmation(pendingCfm.confirmationId, approved);
+        sendEvent({ type: "tool_result", turnId, confirmationId: pendingCfm.confirmationId, ...resCfm });
+        await speakDirectReply(turnId, resCfm.summary, abortCtrl.signal, { mode: "FAST", model: "security_gate", turnStart, vadMs, asrMs });
+        return;
+      }
+
+      // 2) Zapisz wypowiedź użytkownika w pamięci krótkoterminowej (SQLite)
+      memoryStore.saveTurn(sessionId, { role: "user", content: cleanText, mode: requestedMode });
+
+      // 3) Selektywna ekstrakcja faktów do pamięci długoterminowej (odrzuca szum!)
+      const newlySaved = memoryStore.extractAndPersist(sessionId, cleanText);
+      if (newlySaved.length) {
+        sendEvent({ type: "memory_saved", turnId, items: newlySaved });
+      }
+
+      // 4) Router FAST / SMART / DEEP
+      const route = routeVoiceIntent(cleanText, {
+        requestedMode: modeOverride || requestedMode,
+        hasImage: Boolean(pendingImage),
+        profilesConfig,
+      });
+      activeTurnMeta = { mode: route.mode, model: route.profile.model, latencyMs: 0 };
+      sendEvent({
+        type: "route_decision",
+        turnId,
+        mode: route.mode,
+        reason: route.reason,
+        model: route.profile.model,
+        provider: route.profile.provider,
+      });
+
+      // 5) Wykrywanie narzędzi Jarvisa + TWARDA BRAMKA POTWIERDZENIA
+      let toolContext = "";
+      const toolIntent = toolBridge.detectVoiceToolIntent(cleanText);
+      if (toolIntent) {
+        if (toolIntent.requiresConfirmation) {
+          const ticket = toolBridge.createConfirmation(toolIntent, sessionId);
+          sendEvent({ type: "tool_confirmation_required", turnId, ...ticket });
+          const promptAsk = `Wymagane potwierdzenie bezpieczeństwa: ${ticket.summary} Powiedz „tak, potwierdzam” lub kliknij Potwierdź w panelu, albo powiedz „anuluj”.`;
+          await speakDirectReply(turnId, promptAsk, abortCtrl.signal, { mode: route.mode, model: "security_gate", turnStart, vadMs, asrMs });
+          return;
+        }
+        sendEvent({ type: "tool_call", turnId, tool: toolIntent.tool, args: toolIntent.args });
+        const toolRes = await toolBridge.executeSafeTool(toolIntent.tool, { ...toolIntent.args, sessionId });
+        sendEvent({ type: "tool_result", turnId, ...toolRes });
+        toolContext = toolRes.summary;
+      }
+
+      // 6) RAG z pamięci długoterminowej + historia krótkoterminowa sesji
+      const ragHits = await memoryStore.retrieveContext(cleanText, route.profile.memory_rag_top_k || 5);
+      const ragBlock = ragHits.length ? ragHits.map((m) => `- [${m.category}] ${m.content}`).join("\n") : "";
+      const hist = memoryStore.getSessionHistory(sessionId, 10);
+      const systemMsg = buildVoiceSystemPrompt({
+        mode: route.mode,
+        ragBlock,
+        summaryBlock: hist.session.summary || "",
+        toolContext,
+      });
+
+      const llmMessages = [
+        { role: "system", content: systemMsg },
+        ...hist.turns.slice(-8).map((t) => ({
+          role: t.role === "assistant" ? "assistant" : "user",
+          content: t.interrupted ? `${t.spokenText} [przerwano]` : t.content,
+        })),
+      ];
+      pendingImage = null;
+
+      // 7) Kolejka strumieniowego TTS (sentence-level pipelining równolegle z generowaniem LLM!)
+      let ttsChain = Promise.resolve();
+      let firstAudioMs = null;
+      let firstTtsChunkMs = null;
+      let usedTtsEngine = "builtin_pcm";
+
+      const enqueueSentenceTts = (sentence, sentenceIndex) => {
+        if (abortCtrl.signal.aborted || turnId !== activeTurnId) return;
+        sendEvent({ type: "llm_sentence", turnId, index: sentenceIndex, text: sentence });
+        ttsChain = ttsChain.then(async () => {
+          if (abortCtrl.signal.aborted || turnId !== activeTurnId) return;
+          if (!assistantSpeaking) {
+            assistantSpeaking = true;
+            sendEvent({ type: "tts_start", turnId, sampleRate: 24000 });
+          }
+          const tRes = await ttsEngine.synthesizeSentenceStream(sentence, {
+            signal: abortCtrl.signal,
+            preferredEngine: preferredTtsEngine,
+            onChunk: (pcmBuf) => {
+              if (abortCtrl.signal.aborted || turnId !== activeTurnId) return;
+              if (firstAudioMs === null) {
+                firstAudioMs = Math.round(performance.now() - turnStart);
+              }
+              sendAudioChunk(turnId, 24000, pcmBuf);
+            },
+          });
+          usedTtsEngine = tRes.engine;
+          if (firstTtsChunkMs === null && tRes.firstChunkMs > 0) firstTtsChunkMs = tRes.firstChunkMs;
+          if (!tRes.aborted && !abortCtrl.signal.aborted && turnId === activeTurnId) {
+            activeSpokenSentences.push(sentence);
+          }
+        });
+      };
+
+      const llmRes = await streamVoiceLlm({
+        messages: llmMessages,
+        profile: route.profile,
+        mode: route.mode,
+        firstChunkMaxChars: profilesConfig.tts?.first_chunk_max_chars || 95,
+        signal: abortCtrl.signal,
+        customStreamProvider: opts.customStreamProvider,
+        localFallbackUrl: ollamaUrl,
+        onToken: (delta, full) => {
+          if (turnId === activeTurnId && !abortCtrl.signal.aborted) {
+            sendEvent({ type: "llm_token", turnId, delta, full });
+          }
+        },
+        onSentence: (sentence, idx) => enqueueSentenceTts(sentence, idx),
+      });
+
+      await ttsChain;
+
+      // Jeśli tura została przerwana przez barge-in, triggerBargeIn już zapisał spokenPrefix
+      if (abortCtrl.signal.aborted || llmRes.aborted || turnId !== activeTurnId) {
+        return;
+      }
+
+      assistantSpeaking = false;
+      activeAbort = null;
+      const totalMs = Math.round(performance.now() - turnStart);
+      const finalSpoken = activeSpokenSentences.join(" ").trim() || cleanForSpokenPolish(llmRes.text);
+      activeSpokenSentences = [];
+      activeTurnMeta = null;
+
+      memoryStore.saveTurn(sessionId, {
+        role: "assistant",
+        content: llmRes.text,
+        spokenText: finalSpoken,
+        interrupted: false,
+        mode: route.mode,
+        model: llmRes.model,
+        latencyMs: totalMs,
+      });
+
+      lastMetrics = {
+        vadMs: Math.round(vadMs),
+        asrMs: Math.round(asrMs),
+        ttftMs: llmRes.ttftMs,
+        ttsFirstChunkMs: firstTtsChunkMs ?? 0,
+        totalFirstAudioMs: firstAudioMs ?? totalMs,
+        totalTurnMs: totalMs,
+        bargeInStopMs: lastMetrics.bargeInStopMs,
+        activeMode: route.mode,
+        activeModel: llmRes.model,
+        activeProvider: llmRes.provider,
+        ttsEngine: usedTtsEngine,
+        asrEngine: asrEngineName,
+        fellBack: llmRes.fellBack,
+        fallbackReason: llmRes.fallbackReason ? redactSecrets(llmRes.fallbackReason) : null,
+      };
+
+      sendEvent({ type: "tts_end", turnId, text: llmRes.text, spokenText: finalSpoken });
+      sendEvent({
+        type: "metrics",
+        turnId,
+        ...lastMetrics,
+        hardware: probeHardwareMetrics(),
+        memory: memoryStore.stats(),
+      });
+    };
+
+    const speakDirectReply = async (turnId, text, signal, meta) => {
+      const clean = cleanForSpokenPolish(text);
+      sendEvent({ type: "llm_token", turnId, delta: clean, full: clean });
+      sendEvent({ type: "llm_sentence", turnId, index: 0, text: clean });
+      assistantSpeaking = true;
+      sendEvent({ type: "tts_start", turnId, sampleRate: 24000 });
+      const tRes = await ttsEngine.synthesizeSentenceStream(clean, {
+        signal,
+        preferredEngine: preferredTtsEngine,
+        onChunk: (pcmBuf) => sendAudioChunk(turnId, 24000, pcmBuf),
+      });
+      if (!signal.aborted && turnId === activeTurnId) {
+        activeSpokenSentences.push(clean);
+        assistantSpeaking = false;
+        activeAbort = null;
+        const totalMs = Math.round(performance.now() - meta.turnStart);
+        memoryStore.saveTurn(sessionId, {
+          role: "assistant",
+          content: clean,
+          spokenText: clean,
+          interrupted: false,
+          mode: meta.mode,
+          model: meta.model,
+          latencyMs: totalMs,
+        });
+        sendEvent({ type: "tts_end", turnId, text: clean, spokenText: clean });
+        sendEvent({
+          type: "metrics",
+          turnId,
+          vadMs: Math.round(meta.vadMs || 0),
+          asrMs: Math.round(meta.asrMs || 0),
+          ttftMs: 1,
+          ttsFirstChunkMs: tRes.firstChunkMs,
+          totalFirstAudioMs: totalMs,
+          activeMode: meta.mode,
+          activeModel: meta.model,
+          activeProvider: "local_gate",
+          ttsEngine: tRes.engine,
+          fellBack: false,
+          hardware: probeHardwareMetrics(),
+          memory: memoryStore.stats(),
+        });
+      }
+    };
+
+    // Wyślij stan początkowy + pełną odtworzoną historię po restarcie/ponownym połączeniu
+    const restored = memoryStore.getSessionHistory(sessionId, 20);
+    sendEvent({
+      type: "session_ready",
+      sessionId,
+      version: VERSION,
+      activeMode: requestedMode,
+      profiles: profilesConfig.profiles,
+      colabBenchmark: profilesConfig.colab_benchmark,
+      restoredTurns: restored.turns,
+      summary: restored.session.summary || "",
+      memory: memoryStore.stats(),
+      hardware: probeHardwareMetrics(),
+      asr: asrEngine.capabilities,
+      tts: ttsEngine.capabilities,
+    });
+
+    ws.on("message", async (data, isBinary) => {
+      try {
+        if (isBinary) {
+          const buf = Buffer.isBuffer(data) ? data : Buffer.from(data);
+          const events = vad.processChunk(buf, { assistantSpeaking, muted });
+          for (const ev of events) {
+            if (ev.type === "barge_in") {
+              sendEvent({ type: "vad_state", state: "barge_in", rms: ev.rms, engine: ev.engine, vadLatencyMs: ev.vadLatencyMs });
+              triggerBargeIn("vad");
+            } else if (ev.type === "speech_start") {
+              sendEvent({ type: "vad_state", state: "speech_start", rms: ev.rms, engine: ev.engine, vadLatencyMs: ev.vadLatencyMs });
+            } else if (ev.type === "speech_end") {
+              sendEvent({ type: "vad_state", state: "speech_end", durationMs: ev.durationMs, engine: ev.engine, vadLatencyMs: ev.vadLatencyMs });
+              const hint = pendingHintText;
+              pendingHintText = null;
+              const asr = await asrEngine.transcribe(ev.pcm, { sampleRate: 16000, hintText: hint });
+              if (asr.text) {
+                void processUtterance(asr.text, { asrMs: asr.latencyMs, vadMs: ev.vadLatencyMs, asrEngineName: asr.engine });
+              } else if (asr.error) {
+                sendEvent({ type: "asr_notice", error: asr.error, engine: asr.engine });
+              }
+            }
+          }
+          return;
+        }
+
+        const msg = JSON.parse(data.toString("utf8"));
+        switch (msg.type) {
+          case "config":
+            if (msg.mode) requestedMode = normalizeMode(msg.mode).toLowerCase();
+            if (typeof msg.muted === "boolean") muted = msg.muted;
+            if (msg.ttsEngine) preferredTtsEngine = String(msg.ttsEngine);
+            if ("manualModel" in msg) {
+              profilesConfig.manual_model_override = msg.manualModel
+                ? {
+                    model: String(msg.manualModel).trim(),
+                    provider: String(msg.manualProvider || "ollama").trim(),
+                    endpoint: String(msg.manualEndpoint || ollamaUrl).trim(),
+                  }
+                : null;
+            }
+            sendEvent({
+              type: "config_ack",
+              activeMode: requestedMode,
+              muted,
+              ttsEngine: preferredTtsEngine,
+              manualModelOverride: profilesConfig.manual_model_override,
+            });
+            break;
+
+          case "barge_in":
+            triggerBargeIn("client");
+            break;
+
+          case "audio_hint":
+            pendingHintText = typeof msg.text === "string" ? msg.text : null;
+            break;
+
+          case "audio_eof": {
+            const flushed = vad.flush();
+            if (flushed) {
+              sendEvent({ type: "vad_state", state: "speech_end", durationMs: flushed.durationMs, engine: flushed.engine });
+              const hint = pendingHintText;
+              pendingHintText = null;
+              const asr = await asrEngine.transcribe(flushed.pcm, { sampleRate: 16000, hintText: hint });
+              if (asr.text) {
+                void processUtterance(asr.text, { asrMs: asr.latencyMs, vadMs: flushed.vadLatencyMs, asrEngineName: asr.engine });
+              }
+            }
+            break;
+          }
+
+          case "image_frame":
+            pendingImage = typeof msg.data === "string" ? msg.data.slice(0, 2_000_000) : null;
+            sendEvent({ type: "image_ack", ok: Boolean(pendingImage) });
+            break;
+
+          case "text_turn":
+            void processUtterance(String(msg.text || ""), {
+              asrMs: 0,
+              vadMs: 0,
+              asrEngineName: "text_turn",
+              modeOverride: msg.mode || null,
+            });
+            break;
+
+          case "confirm_tool": {
+            const resCfm = await toolBridge.resolveConfirmation(String(msg.confirmationId || ""), Boolean(msg.approved));
+            sendEvent({ type: "tool_result", confirmationId: msg.confirmationId, ...resCfm });
+            const cfmTurn = ++activeTurnId;
+            const ctrl = new AbortController();
+            activeAbort = ctrl;
+            void speakDirectReply(cfmTurn, resCfm.summary, ctrl.signal, {
+              mode: "FAST",
+              model: "security_gate",
+              turnStart: performance.now(),
+              vadMs: 0,
+              asrMs: 0,
+            });
+            break;
+          }
+
+          case "ping":
+            sendEvent({ type: "pong", at: Date.now() });
+            break;
+
+          default:
+            sendEvent({ type: "error", message: `Nieznany typ zdarzenia WS: ${String(msg.type || "")}` });
+        }
+      } catch (err) {
+        sendEvent({ type: "error", message: redactSecrets(err instanceof Error ? err.message : String(err)) });
+      }
+    });
+
+    ws.on("close", () => {
+      if (activeAbort) {
+        try { activeAbort.abort(); } catch { /* ignore */ }
+        activeAbort = null;
+      }
+      // Zapisz stan kontekstu w SQLite na wypadek nagłego zerwania połączenia
+      const spokenPrefix = activeSpokenSentences.join(" ").trim();
+      if (assistantSpeaking && spokenPrefix) {
+        memoryStore.saveTurn(sessionId, {
+          role: "assistant",
+          content: `${spokenPrefix} [rozłączono]`,
+          spokenText: spokenPrefix,
+          interrupted: true,
+          mode: activeTurnMeta?.mode || "FAST",
+          model: activeTurnMeta?.model || "",
+        });
+      }
+      assistantSpeaking = false;
+    });
+  });
+
+  async function start() {
+    await new Promise((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(port, host, () => {
+        server.removeListener("error", reject);
+        resolve();
+      });
+    });
+    const addr = server.address();
+    const actualPort = typeof addr === "object" && addr ? addr.port : port;
+    const url = `http://${host}:${actualPort}`;
+    const wsUrl = `ws://${host}:${actualPort}/ws/live`;
+
+    fs.mkdirSync(runtimeDir, { recursive: true });
+    const connPath = path.join(runtimeDir, "connection.json");
+    fs.writeFileSync(
+      connPath,
+      JSON.stringify({ ok: true, name: "JARVIS Live Voice", url, wsUrl, port: actualPort, token, pid: process.pid, startedAt: new Date().toISOString() }, null, 2),
+      { encoding: "utf8", mode: 0o600 },
+    );
+    try { fs.chmodSync(connPath, 0o600); } catch { /* ignore */ }
+    return { url, wsUrl, port: actualPort, token, connPath };
+  }
+
+  async function close() {
+    for (const client of wss.clients) {
+      try { client.close(1001, "Server shutting down"); } catch { /* ignore */ }
+    }
+    await new Promise((resolve) => wss.close(() => resolve()));
+    await new Promise((resolve) => server.close(() => resolve()));
+    memoryStore.close();
+  }
+
+  return {
+    server,
+    wss,
+    start,
+    close,
+    memoryStore,
+    toolBridge,
+    token,
+  };
+}
+
+// Uruchomienie CLI / usługi systemd
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  const srv = createLiveVoiceServer();
+  srv.start().then((info) => {
+    console.log(`🎙 JARVIS Live Voice Engine aktywny: ${info.url} (WS: ${info.wsUrl})`);
+  }).catch((err) => {
+    console.error("❌ Błąd startu JARVIS Live Voice:", redactSecrets(err?.message || err));
+    process.exit(1);
+  });
+  const shutdown = () => {
+    void srv.close().finally(() => process.exit(0));
+  };
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
+}

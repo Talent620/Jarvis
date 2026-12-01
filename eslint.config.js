@@ -20,6 +20,7 @@ export default tseslint.config(
       "ios",
       "android",
       ".jarvis-forge",
+      ".jarvis-live",
     ],
   },
   js.configs.recommended,
@@ -73,9 +74,9 @@ export default tseslint.config(
     files: ["site-os/public/**/*.js"],
     languageOptions: { sourceType: "script", globals: { ...globals.browser } },
   },
-  // --- Jarvis Forge: autonomiczny silnik programistyczny (Node ESM) ---
+  // --- Jarvis Forge & Jarvis Live: autonomiczne silniki lokalne (Node ESM) ---
   {
-    files: ["forge/**/*.mjs"],
+    files: ["forge/**/*.mjs", "live-voice/**/*.mjs", "tests/jarvis_live_20_pl_scenarios/**/*.mjs"],
     languageOptions: { sourceType: "module", globals: { ...globals.node } },
     rules: {
       "@typescript-eslint/no-unused-vars": ["warn", { argsIgnorePattern: "^_", varsIgnorePattern: "^_", caughtErrors: "none" }],

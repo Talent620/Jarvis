@@ -1,0 +1,349 @@
+/**
+ * JARVIS LIVE — Bezpieczny most narzędzi głosowych z TWARDĄ BRAMKĄ POTWIERDZENIA.
+ *
+ * - Operacje bezpieczne / odczytowe (git status/log/diff, lista i odczyt plików w repo,
+ *   wyszukiwanie w kodzie, dokumentacja układów elektronicznych, zapamiętywanie/odczyt pamięci,
+ *   testy/build projektu) wykonują się płynnie z zachowaniem granic ścieżek (`realpathSync`)
+ *   i blokadą sekretów (`.env`, `.dev.vars`, `.git/config`, klucze).
+ * - Operacje nieodwracalne / destrukcyjne (`delete_file`, `send_message`, `run_shell_command`,
+ *   `git_push`, `system_power`) ZAWSZE zatrzymują się na bramce potwierdzenia i wymagają jawnej
+ *   zgody użytkownika (kliknięcie w UI lub wyraźne „tak, potwierdzam” głosem).
+ */
+import crypto from "node:crypto";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+
+const BLOCKED_SECRET_FILES = /(?:^|\/)(?:\.env(?:\.[^/]+)?|\.dev\.vars|\.envrc|id_rsa|id_ed25519|license-private\.json|.*\.pem|.*\.key|.*\.keystore|.*\.jks|connection\.json)$/i;
+
+const KNOWN_DATASHEETS = {
+  stm32h743: {
+    name: "STM32H743VI/ZI (ARM Cortex-M7 480 MHz)",
+    url: "https://www.st.com/resource/en/datasheet/stm32h743vi.pdf",
+    summary: "3.3 V logic, I2C Fast-mode 400 kHz / Fast-mode Plus 1 MHz, zalecane rezystory pull-up 2.2–4.7 kΩ przy 3.3 V, kondensatory odsprzęgające 100 nF przy każdym pinie VDD + 4.7 µF zbiorczy.",
+  },
+  stm32: {
+    name: "Rodzina STM32 (STMicroelectronics)",
+    url: "https://www.st.com/en/microcontrollers-microprocessors/stm32-32-bit-arm-cortex-mcus.html",
+    summary: "32-bitowe mikrokontrolery ARM Cortex-M; zasilanie typowo 3.3 V, większość pinów FT toleruje 5 V (sprawdź tabelę pinout w nocie katalogowej).",
+  },
+  esp32: {
+    name: "ESP32 / ESP32-S3 (Espressif)",
+    url: "https://www.espressif.com/sites/default/files/documentation/esp32-s3_datasheet_en.pdf",
+    summary: "Zasilanie 3.3 V (piny NIE są 5V-tolerant!), Wi-Fi + BLE 5, elastyczna macierz GPIO dla I2C/SPI/UART/PWM (LEDC), wymagany solidny kondensator 10 µF + 100 nF na linii 3.3 V dla impulsów Wi-Fi.",
+  },
+  irlz44n: {
+    name: "IRLZ44N — Logic-Level N-Channel MOSFET",
+    url: "https://www.infineon.com/dgdl/Infineon-IRLZ44N-DataSheet-v01_01-EN.pdf",
+    summary: "Vds max 55 V, Id max 47 A, Rds(on) ~22 mΩ przy Vgs=10 V i ~35 mΩ przy Vgs=4 V; przy sterowaniu 3.3 V z ESP32/STM32 zalecany driver bramki lub MOSFET z gwarantowanym Rds(on) przy Vgs=2.5–3.3 V + rezystor bramkowy 100–220 Ω i pull-down 10 kΩ.",
+  },
+  atmega328p: {
+    name: "ATmega328P (Microchip AVR)",
+    url: "https://ww1.microchip.com/downloads/en/DeviceDoc/Atmel-7810-Automotive-Microcontrollers-ATmega328P_Datasheet.pdf",
+    summary: "8-bit AVR do 20 MHz, zasilanie 1.8–5.5 V, sprzętowe TWI (I2C: PC4 SDA / PC5 SCL), SPI, USART i 6 kanałów PWM.",
+  },
+};
+
+export function resolveSafeRepoPath(repoRoot, relPath) {
+  const rootReal = fs.realpathSync(repoRoot);
+  const candidate = path.resolve(rootReal, String(relPath || "."));
+  const rel = path.relative(rootReal, candidate);
+  if (rel.startsWith("..") || path.isAbsolute(rel)) {
+    throw new Error("Odrzucono ścieżkę wykraczającą poza katalog repozytorium.");
+  }
+  if (BLOCKED_SECRET_FILES.test(rel.replace(/\\/g, "/")) || rel.startsWith(".git/") || rel === ".git") {
+    throw new Error("Dostęp do plików sekretów lub wewnętrznego katalogu .git jest zablokowany.");
+  }
+  if (fs.existsSync(candidate)) {
+    const realTarget = fs.realpathSync(candidate);
+    const realRel = path.relative(rootReal, realTarget);
+    if (realRel.startsWith("..") || path.isAbsolute(realRel)) {
+      throw new Error("Wykryto dowiązanie symboliczne (symlink) wychodzące poza katalog repozytorium.");
+    }
+    return { fullPath: realTarget, relPath: realRel };
+  }
+  return { fullPath: candidate, relPath: rel };
+}
+
+/**
+ * Wykryj naturalne polskie polecenie wymagające narzędzia Jarvisa lub bramki potwierdzenia.
+ */
+export function detectVoiceToolIntent(text) {
+  const q = String(text || "").trim();
+  if (!q) return null;
+
+  // 1) KRYTYCZNE / NIEODWRACALNE — zawsze twarda bramka potwierdzenia!
+  const deleteMatch = q.match(/\b(?:usuń|skasuj|wykasuj)\s+(?:plik|katalog|folder)\s+([^\s,;?!]+)/i);
+  if (deleteMatch) {
+    return {
+      tool: "delete_file",
+      args: { path: deleteMatch[1].replace(/["'„”]/g, "") },
+      requiresConfirmation: true,
+      risk: "critical",
+      confirmationSummary: `Usunięcie pliku „${deleteMatch[1]}” z repozytorium (operacja nieodwracalna).`,
+    };
+  }
+  if (/\b(?:wyślij|nadaj)\s+(?:maila?|e-?mail|wiadomość|sms)\b/i.test(q)) {
+    return {
+      tool: "send_message",
+      args: { request: q },
+      requiresConfirmation: true,
+      risk: "high",
+      confirmationSummary: `Wysłanie wiadomości zewnętrznej na podstawie polecenia: „${q.slice(0, 120)}”.`,
+    };
+  }
+  if (/\b(?:git\s+push|wypchnij\s+na\s+(?:main|github)|reset\s+--hard|rm\s+-rf|wyłącz\s+komputer|zrestartuj\s+komputer)\b/i.test(q)) {
+    return {
+      tool: "dangerous_command",
+      args: { request: q },
+      requiresConfirmation: true,
+      risk: "critical",
+      confirmationSummary: `Wykonanie potencjalnie destrukcyjnej operacji systemowej/Git: „${q.slice(0, 120)}”.`,
+    };
+  }
+
+  // 2) Bezpieczne narzędzia odczytowe / weryfikacyjne / pamięciowe
+  if (/\b(ostatni[ea]?\s+zmian|git\s+status|git\s+log|status\s+repo|co\s+zmieniło\s+się\s+w\s+projekcie)\b/i.test(q)) {
+    return { tool: "git_status_and_log", args: {}, requiresConfirmation: false, risk: "read" };
+  }
+  if (/\b(czy\s+(?:aplikacja|projekt)\s+się\s+buduje|sprawdź\s+build|uruchom\s+build|npm\s+run\s+build)\b/i.test(q)) {
+    return { tool: "check_build_readiness", args: {}, requiresConfirmation: false, risk: "read" };
+  }
+  if (/\b(uruchom\s+testy|sprawdź\s+testy|npm\s+test)\b/i.test(q)) {
+    return { tool: "check_tests_status", args: {}, requiresConfirmation: false, risk: "read" };
+  }
+  const docMatch = q.match(/\b(stm32h743|stm32|esp32|irlz44n|atmega328p)\b/i);
+  if (docMatch && /\b(dokumentacj|datasheet|nota\s+katalogow|otwórz|sprawdź\s+parametr|specyfikacj)\b/i.test(q)) {
+    return { tool: "open_docs", args: { chip: docMatch[1].toLowerCase() }, requiresConfirmation: false, risk: "read" };
+  }
+  if (/\b(znajdź\s+błąd|szukaj\s+błędu|przygotuj\s+poprawk|forge|status\s+forge)\b/i.test(q)) {
+    return { tool: "forge_diagnose", args: { goal: q }, requiresConfirmation: false, risk: "read" };
+  }
+  const listMatch = q.match(/\b(?:pokaż|wylistuj)\s+pliki(?:\s+w\s+(?:katalogu|folderze)\s+([^\s,;?!]+))?/i);
+  if (listMatch) {
+    return { tool: "workspace_list", args: { dir: listMatch[1] || "." }, requiresConfirmation: false, risk: "read" };
+  }
+
+  return null;
+}
+
+export function createVoiceToolBridge({ repoRoot, memoryStore, forgeUrl = "http://127.0.0.1:3220" }) {
+  const pendingConfirmations = new Map();
+
+  function pruneExpired() {
+    const now = Date.now();
+    for (const [id, item] of pendingConfirmations.entries()) {
+      if (item.expiresAt <= now) pendingConfirmations.delete(id);
+    }
+  }
+
+  function createConfirmation(intent, sessionId) {
+    pruneExpired();
+    const id = `cfm_${crypto.randomBytes(6).toString("hex")}`;
+    const ticket = {
+      confirmationId: id,
+      sessionId,
+      tool: intent.tool,
+      args: intent.args,
+      risk: intent.risk || "high",
+      summary: intent.confirmationSummary || `Potwierdź wykonanie akcji ${intent.tool}`,
+      createdAt: Date.now(),
+      expiresAt: Date.now() + 60_000,
+    };
+    pendingConfirmations.set(id, ticket);
+    return ticket;
+  }
+
+  function getPendingForSession(sessionId) {
+    pruneExpired();
+    for (const item of pendingConfirmations.values()) {
+      if (item.sessionId === sessionId) return item;
+    }
+    return null;
+  }
+
+  async function executeSafeTool(tool, args = {}) {
+    switch (tool) {
+      case "git_status_and_log": {
+        const branch = execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: repoRoot, encoding: "utf8", timeout: 4000 }).trim();
+        const status = execFileSync("git", ["status", "--short"], { cwd: repoRoot, encoding: "utf8", timeout: 4000 }).trim();
+        const log = execFileSync("git", ["log", "--oneline", "-5"], { cwd: repoRoot, encoding: "utf8", timeout: 4000 }).trim();
+        const dirtyCount = status ? status.split(/\r?\n/).length : 0;
+        return {
+          ok: true,
+          tool,
+          summary: `Gałąź ${branch}, zmodyfikowanych plików: ${dirtyCount}. Ostatnie commity:\n${log}`,
+          data: { branch, dirtyCount, status, log },
+        };
+      }
+
+      case "workspace_list": {
+        const safe = resolveSafeRepoPath(repoRoot, args.dir || ".");
+        const entries = fs
+          .readdirSync(safe.fullPath, { withFileTypes: true })
+          .filter((e) => e.name !== ".git" && e.name !== "node_modules" && !BLOCKED_SECRET_FILES.test(e.name))
+          .slice(0, 40)
+          .map((e) => (e.isDirectory() ? `${e.name}/` : e.name));
+        return {
+          ok: true,
+          tool,
+          summary: `Zawartość katalogu ${safe.relPath || "."}: ${entries.slice(0, 12).join(", ")}${entries.length > 12 ? ` (i ${entries.length - 12} więcej)` : ""}.`,
+          data: { dir: safe.relPath || ".", entries },
+        };
+      }
+
+      case "workspace_read": {
+        const safe = resolveSafeRepoPath(repoRoot, args.path);
+        const content = fs.readFileSync(safe.fullPath, "utf8").slice(0, 4000);
+        return {
+          ok: true,
+          tool,
+          summary: `Odczytano plik ${safe.relPath} (${content.length} znaków).`,
+          data: { path: safe.relPath, content },
+        };
+      }
+
+      case "open_docs": {
+        const key = String(args.chip || "").toLowerCase();
+        const doc = KNOWN_DATASHEETS[key] || KNOWN_DATASHEETS.stm32;
+        return {
+          ok: true,
+          tool,
+          summary: `Dokumentacja ${doc.name}: ${doc.summary} Link: ${doc.url}`,
+          data: doc,
+        };
+      }
+
+      case "check_build_readiness": {
+        const distIndex = path.join(repoRoot, "dist", "index.html");
+        const hasDist = fs.existsSync(distIndex);
+        let tscOk = false;
+        let detail = "";
+        try {
+          execFileSync("npx", ["tsc", "--noEmit"], { cwd: repoRoot, encoding: "utf8", timeout: 25_000, stdio: ["ignore", "pipe", "pipe"] });
+          tscOk = true;
+          detail = "Sprawdzenie typów TypeScript (tsc --noEmit) przeszło bez błędów.";
+        } catch (e) {
+          detail = `TypeScript zgłosił błędy: ${String(e.stdout || e.stderr || e.message).slice(0, 260)}`;
+        }
+        return {
+          ok: tscOk,
+          tool,
+          summary: `${detail} Pakiet produkcyjny dist/index.html: ${hasDist ? "obecny" : "brak"}.`,
+          data: { tscOk, hasDist },
+        };
+      }
+
+      case "check_tests_status": {
+        const reportPath = path.join(repoRoot, "project-memory", "reports", "test.json");
+        let lastReport = null;
+        if (fs.existsSync(reportPath)) {
+          try { lastReport = JSON.parse(fs.readFileSync(reportPath, "utf8")); } catch { /* ignore */ }
+        }
+        return {
+          ok: true,
+          tool,
+          summary: lastReport
+            ? `Ostatni zweryfikowany przebieg testów (${lastReport.commit || "?"}): status ${lastReport.status}, kod ${lastReport.exitCode}.`
+            : "Brak zapisanego raportu testów — uruchom `npm test`, aby zweryfikować repozytorium.",
+          data: lastReport,
+        };
+      }
+
+      case "forge_diagnose": {
+        let forgeOnline = false;
+        try {
+          const r = await fetch(`${forgeUrl}/api/health`, { signal: AbortSignal.timeout(1200) });
+          forgeOnline = r.ok;
+        } catch {
+          forgeOnline = false;
+        }
+        const gitStatus = execFileSync("git", ["status", "--short"], { cwd: repoRoot, encoding: "utf8", timeout: 3000 }).trim();
+        return {
+          ok: true,
+          tool,
+          summary: forgeOnline
+            ? `Jarvis Forge (:3220) jest aktywny i gotowy do przygotowania poprawki dla: „${String(args.goal || "").slice(0, 100)}”.`
+            : `Jarvis Forge (:3220) nie jest teraz uruchomiony; zmodyfikowane pliki w repo: ${gitStatus ? gitStatus.split(/\r?\n/).length : 0}. Możesz uruchomić \`npm run forge:server\` lub przejść do analizy błędu w trybie DEEP.`,
+          data: { forgeOnline, goal: args.goal },
+        };
+      }
+
+      case "remember_fact": {
+        const saved = memoryStore.addMemory({
+          category: args.category || "project",
+          key: args.key || "",
+          content: args.content || "",
+          importance: 0.9,
+          sourceSession: args.sessionId || "",
+        });
+        return { ok: Boolean(saved), tool, summary: saved ? `Zapamiętałem: ${saved.content}` : "Nie zapisano pustej treści.", data: saved };
+      }
+
+      case "recall_memory": {
+        const hits = await memoryStore.retrieveContext(args.query || "", 5);
+        return {
+          ok: true,
+          tool,
+          summary: hits.length
+            ? `Znalezione wspomnienia: ${hits.map((h) => h.content).join(" | ")}`
+            : "Nie znalazłem jeszcze pasujących wspomnień w pamięci długoterminowej.",
+          data: hits,
+        };
+      }
+
+      default:
+        return { ok: false, tool, summary: `Nieznane narzędzie głosowe: ${tool}` };
+    }
+  }
+
+  async function resolveConfirmation(confirmationId, approved) {
+    pruneExpired();
+    const ticket = pendingConfirmations.get(confirmationId);
+    if (!ticket) {
+      return { ok: false, expired: true, summary: "Prośba o potwierdzenie wygasła lub nie istnieje." };
+    }
+    pendingConfirmations.delete(confirmationId);
+    if (!approved) {
+      return {
+        ok: true,
+        approved: false,
+        tool: ticket.tool,
+        summary: `Anulowano operację: ${ticket.summary} Nic nie zostało zmienione.`,
+      };
+    }
+
+    // Po JAWNYM potwierdzeniu użytkownika wykonujemy bezpiecznie zweryfikowaną akcję
+    if (ticket.tool === "delete_file") {
+      try {
+        const safe = resolveSafeRepoPath(repoRoot, ticket.args.path);
+        if (!fs.existsSync(safe.fullPath)) {
+          return { ok: false, approved: true, tool: ticket.tool, summary: `Plik ${safe.relPath} nie istnieje.` };
+        }
+        const stat = fs.lstatSync(safe.fullPath);
+        if (stat.isDirectory()) {
+          return { ok: false, approved: true, tool: ticket.tool, summary: "Dla bezpieczeństwa głosowe usuwanie obejmuje tylko pojedyncze pliki, nie całe katalogi." };
+        }
+        fs.unlinkSync(safe.fullPath);
+        return { ok: true, approved: true, tool: ticket.tool, summary: `Potwierdzono i usunięto plik ${safe.relPath}.` };
+      } catch (e) {
+        return { ok: false, approved: true, tool: ticket.tool, summary: `Zablokowano usuwanie: ${e instanceof Error ? e.message : String(e)}` };
+      }
+    }
+
+    return {
+      ok: true,
+      approved: true,
+      tool: ticket.tool,
+      summary: `Potwierdzenie zarejestrowane dla ${ticket.tool}. Ze względów bezpieczeństwa wykonaj ostateczną akcję w głównym oknie Jarvisa (z pełnym podglądem odbiorcy/komendy).`,
+    };
+  }
+
+  return {
+    detectVoiceToolIntent,
+    createConfirmation,
+    getPendingForSession,
+    executeSafeTool,
+    resolveConfirmation,
+  };
+}
