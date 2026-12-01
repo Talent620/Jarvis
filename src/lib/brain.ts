@@ -18,7 +18,7 @@ import { verifyResult, type VerifyStep } from "./resultVerifier";
 import { attempted as outcomeAttempted, draft as outcomeDraft, confirmed as outcomeConfirmed, failed as outcomeFailed } from "./actionOutcome";
 import {
   shouldFallback, isNetworkError, isKeyError, isContextLengthError, isUnsupportedToolsError,
-  isStallOrTimeoutError, humanize, classifyFailoverReason, sanitizeFailReason, PERSONAL_CUES,
+  isStallOrTimeoutError, isModelMismatchError, humanize, classifyFailoverReason, sanitizeFailReason, PERSONAL_CUES,
 } from "./aiHelpers";
 import { providerShortName } from "./providerNames";
 import { orderedKeys, primaryKey, coolDownKey } from "./keys";
@@ -165,7 +165,9 @@ export function compactHistoryForOverflow(msgs: Msg[]): Msg[] | null {
 /**
  * Wywołanie dostawcy z automatyczną samonaprawą w locie:
  * 1) jeśli model nie wspiera `tools` → natychmiast ponów bez definicji narzędzi,
- * 2) jeśli przekroczono `context_length` / `413` → skompresuj starszą historię i ponów.
+ * 2) jeśli przekroczono `context_length` / `413` → skompresuj starszą historię i ponów,
+ * 3) jeśli ID modelu jest nieaktualne/nieznane dla dostawcy → natychmiast ponów z domyślnym modelem dostawcy,
+ * 4) jeśli model zwróci pusty tekst bez wywołań narzędzi → zgłoś „Pusta odpowiedź”, aby failover przełączył dalej.
  */
 async function invokeProviderSelfHealing(
   provider: ProviderId,
@@ -175,20 +177,40 @@ async function invokeProviderSelfHealing(
   let curHistory = ctx.history;
   let curTools = ctx.tools;
   let curSystem = ctx.system;
+  let curModel = ctx.model;
   let retriedTools = false;
   let retriedContext = false;
+  let retriedDefaultModel = false;
   let shedToolsOnOverflow = false;
   let trimmedSystemOnOverflow = false;
   for (;;) {
     try {
-      return await withRetry(
-        () => PROVIDERS[provider].impl({ ...ctx, system: curSystem, history: curHistory, tools: curTools }),
+      const reply = await withRetry(
+        () => PROVIDERS[provider].impl({ ...ctx, model: curModel, system: curSystem, history: curHistory, tools: curTools }),
         ctx.signal,
         onResetStream,
       );
+      if (!String(reply?.text || "").trim() && (!reply?.tools || reply.tools.length === 0)) {
+        throw new Error(`Pusta odpowiedź modelu (${provider}:${curModel}).`);
+      }
+      return curModel !== ctx.model ? { ...reply, model: reply.model || curModel } : reply;
     } catch (err) {
       if (ctx.signal?.aborted) throw err;
       const msg = err instanceof Error ? err.message : String(err);
+      const fallbackDefault = PROVIDERS[provider]?.defaultModel;
+      if (
+        !retriedDefaultModel &&
+        fallbackDefault &&
+        curModel !== fallbackDefault &&
+        provider !== "ollama" &&
+        provider !== "webllm" &&
+        isModelMismatchError(msg)
+      ) {
+        retriedDefaultModel = true;
+        curModel = fallbackDefault;
+        onResetStream?.();
+        continue;
+      }
       if (!retriedTools && curTools.length > 0 && isUnsupportedToolsError(msg)) {
         retriedTools = true;
         curTools = [];
@@ -882,9 +904,18 @@ function resolveForRequest(history: Msg[], opts?: { task?: TaskClass; prefer?: {
   const resolved = resolveProvider();
   const localOnly = store.settings.onDeviceOnly || store.settings.provider === "ollama" || store.settings.provider === "webllm";
   if ((!resolved || !resolved.apiKey?.trim()) || (localOnly && !isKeyless(resolved.provider))) {
-    const local = routeOrder(history, opts).find((item) => isKeyless(item.provider));
-    if (local) return { ...local, apiKey: "local" };
-    if (localOnly) return null;
+    const candidates = routeOrder(history, opts);
+    if (localOnly) {
+      const local = candidates.find((item) => isKeyless(item.provider));
+      return local ? { ...local, apiKey: "local" } : null;
+    }
+    // Pełna autonomia: jeśli przypięty dostawca nie ma klucza/endpointu lub freeMode go wyklucza,
+    // NIE przerywaj przed failoverem — weź pierwszego działającego dostawcę z łańcucha routeOrder!
+    for (const item of candidates) {
+      if (isKeyless(item.provider)) return { ...item, apiKey: "local" };
+      const key = orderedKeys(item.provider)[0] || primaryKey(item.provider);
+      if (key?.trim()) return { ...item, apiKey: key };
+    }
   }
   return resolved;
 }
@@ -1220,12 +1251,15 @@ export async function askJarvis(
   // Obok tekstu trzymamy strukturalną klasę (timeout/quota/auth/…) — do logiki, nie zgadywania.
   let primaryFailReason: string | null = null;
   let primaryFailKind: FallbackReasonKind | null = null;
+  const cooldownLifeline: Array<{ provider: ProviderId; model: string; apiKey: string }> = [];
   providerLoop:
   for (let i = 0; i < order.length; i++) {
     const { provider, model } = order[i];
+    const rawKeys = isKeyless(provider) ? ["local"] : orderedKeys(provider);
     // Bezpiecznik: dostawcę „otwartego" (świeża seria awarii) pomijamy szybko — ale NIGDY nie
     // zostawiamy pustego łańcucha (ostatniego z listy próbujemy zawsze, jako deska ratunku).
     if ((!providerBreaker.canPass(provider) || !providerUsable(provider) || !modelUsable(provider, model, { needsVision: !!lastUser?.image })) && i < order.length - 1) {
+      if (rawKeys.length > 0) cooldownLifeline.push({ provider, model, apiKey: rawKeys[0] });
       if (provider === primary && !primaryFailReason) {
         primaryFailReason = blockReason(provider, model, [], { needsVision: !!lastUser?.image }) || "ostatnio kilka razy nie odpowiedział pod rząd — chwilowo pomijam";
         primaryFailKind = "unavailable";
@@ -1233,9 +1267,9 @@ export async function askJarvis(
       continue;
     }
     // Ollama autoryzuje się adresem serwera, nie kluczem; pozostali — listą kluczy.
-    const rawKeys = isKeyless(provider) ? ["local"] : orderedKeys(provider);
     const keys = rawKeys.filter((k) => keyUsable(provider, k));
     if (!keys.length) {
+      if (rawKeys.length > 0) cooldownLifeline.push({ provider, model, apiKey: rawKeys[0] });
       const reason = blockReason(provider, model, rawKeys, { needsVision: !!lastUser?.image });
       if (provider === primary && !primaryFailReason) { primaryFailReason = reason || "brak skonfigurowanego klucza/dostępu"; primaryFailKind = "auth"; }
       if (reason && !lastErr) lastErr = new Error(reason);
@@ -1629,6 +1663,37 @@ export async function askJarvis(
   }
   // Wszyscy dostawcy wyczerpani — jeśli mieliśmy lokalną odpowiedź z eskalacji, oddaj ją.
   if (escalateFallback) return escalateFallback;
+  // Ostatnia deska ratunku (pełna autonomia): jeśli kandydaci zostali pominięci WYŁĄCZNIE przez
+  // czasowy cooldown/bezpiecznik (nawet ich nie spróbowaliśmy!), wykonaj 1 żywą próbę ratunkową.
+  if (cooldownLifeline.length > 0 && !opts?.signal?.aborted) {
+    const rescue = cooldownLifeline[0];
+    const rescueModel = isKeyless(rescue.provider) ? rescue.model : (PROVIDERS[rescue.provider]?.defaultModel || rescue.model);
+    try {
+      onStatus?.(`🩺 Ostatnia próba odzyskania połączenia (${providerShortName(rescue.provider)})…`);
+      const tRescue = Date.now();
+      const rescued = await invokeProviderSelfHealing(rescue.provider, {
+        ...baseCtx,
+        tools: [],
+        apiKey: rescue.apiKey,
+        model: rescueModel,
+        signal: opts?.signal,
+      });
+      onStatus?.(null);
+      providerBreaker.onSuccess(rescue.provider);
+      reportSuccess(rescue.provider, rescueModel, rescue.apiKey, Date.now() - tRescue);
+      return {
+        ...rescued,
+        via: rescue.provider,
+        model: rescued.model || rescueModel,
+        fellBack: rescue.provider !== primary,
+        ...(rescue.provider !== primary && primaryFailReason ? { fellBackReason: primaryFailReason } : {}),
+        ...(rescue.provider !== primary && primaryFailKind ? { fellBackReasonKind: primaryFailKind } : {}),
+      };
+    } catch (rescueErr) {
+      onStatus?.(null);
+      lastErr = rescueErr;
+    }
+  }
   throw new Error(formatErrorWithSolution(humanize(lastErr instanceof Error ? lastErr.message : String(lastErr))));
 }
 

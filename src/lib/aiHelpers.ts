@@ -8,13 +8,21 @@ export function isStallOrTimeoutError(msg: string): boolean {
   );
 }
 
+/** Wykryj błąd nieistniejącego, wycofanego lub błędnie przypisanego modelu (do auto-naprawy na defaultModel). */
+export function isModelMismatchError(msg: string): boolean {
+  return /not a valid model|invalid model|model.{0,6}not.{0,6}found|model_not_found|does not exist|unsupported model|decommissioned|deprecated|no endpoints|no allowed providers/i.test(
+    msg || "",
+  );
+}
+
 // Błędy, przy których warto spróbować kolejnego dostawcy (brak kredytów, limit,
-// autoryzacja, timeout/zacięcie watchdoga, a także martwy/nieprawidłowy model).
+// autoryzacja, timeout/zacięcie watchdoga, martwy tunel Cloudflare/Colab 52x/530, HTML/JSON, pusta odpowiedź, martwy model).
 export function shouldFallback(msg: string): boolean {
   return (
-    /credit|billing|insufficient|quota|exceeded|rate.?limit|too low|payment|unauthorized|invalid.?api|forbidden|overloaded|unavailable|no endpoints|no allowed providers|not a valid model|invalid model|model.{0,3}not.{0,3}found|does not exist|unsupported model|invalid authentication|oauth 2 access token|api key not valid|\b(401|402|403|404|408|413|429|500|502|503|504|529)\b/i.test(
+    /credit|billing|insufficient|quota|exceeded|rate.?limit|too low|payment|unauthorized|invalid.?api|forbidden|overloaded|unavailable|bad gateway|bad request|unprocessable|service error|internal server error|cloudflare|tunnel|origin is unreachable|unexpected token|not valid json|<!doctype|<html|pusta odpowied[źz]|empty response|no choices|cors|invalid authentication|oauth 2 access token|api key not valid|\b(400|401|402|403|404|408|413|422|429|500|502|503|504|520|521|522|523|524|525|526|529|530)\b/i.test(
       msg,
     ) ||
+    isModelMismatchError(msg) ||
     isStallOrTimeoutError(msg) ||
     isContextLengthError(msg) ||
     isUnsupportedToolsError(msg)
@@ -22,7 +30,7 @@ export function shouldFallback(msg: string): boolean {
 }
 
 export const isNetworkError = (msg: string): boolean =>
-  /failed to fetch|fetch failed|load failed|network|networkerror|timeout|abort|failed to connect|connection refused|econnrefused|err_connection|could not connect|unable to connect|\b(408|504)\b/i.test(msg);
+  /failed to fetch|fetch failed|load failed|network|networkerror|timeout|abort|failed to connect|connection refused|econnrefused|err_connection|could not connect|unable to connect|err_name_not_resolved|dns|cloudflare|tunnel|\b(408|504|520|521|522|523|524|530)\b/i.test(msg);
 
 // Błąd „na poziomie klucza" — limit, wyczerpany kredyt lub zła autoryzacja. Przy
 // takim warto najpierw spróbować INNEGO klucza tego samego dostawcy (rotacja),

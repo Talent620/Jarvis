@@ -27,6 +27,7 @@ import {
   connectAnything,
   executeReadinessFix,
   inspectJarvisReadiness,
+  pingActiveBrain,
   runAutonomousZeroFrictionSetup,
 } from "../lib/autoSetup";
 import { PROVIDER_LIST, PROVIDERS, autoPick, detectProvider, FREE_UNCENSORED, modelBadges } from "../lib/providers/registry";
@@ -930,7 +931,7 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                     style={{ marginTop: 0, width: "auto", padding: "7px 11px", fontSize: 12 }}
                     onClick={async () => {
                       setAutoSetupBusy(true);
-                      setUniversalMsg("✨ Uruchamiam pełną autokonfigurację…");
+                      setUniversalMsg("✨ Uruchamiam pełną autokonfigurację i odblokowuję mózg…");
                       const res = await runAutonomousZeroFrictionSetup();
                       setAutoSetupBusy(false);
                       setS((p) => ({ ...p, ...store.settings }));
@@ -939,6 +940,23 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                     }}
                   >
                     {autoSetupBusy ? "⏳ Ustawiam…" : "✨ Ustaw wszystko automatycznie"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={autoSetupBusy}
+                    style={{ marginTop: 0, width: "auto", padding: "7px 11px", fontSize: 12 }}
+                    onClick={async () => {
+                      setAutoSetupBusy(true);
+                      setUniversalMsg("🧪 Wysyłam szybki test do aktywnego modelu…");
+                      const ping = await pingActiveBrain(15_000);
+                      setAutoSetupBusy(false);
+                      setS((p) => ({ ...p, ...store.settings }));
+                      setUniversalMsg(ping.message);
+                      toast(ping.message);
+                    }}
+                  >
+                    🧪 Sprawdź odpowiedź modelu
                   </button>
                   <button
                     type="button"

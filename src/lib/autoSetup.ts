@@ -16,9 +16,11 @@
  * ES2019 / Chrome 79 (Samsung S9) safe — bez lookbehind i bez \p{...}.
  */
 import { store } from "./store";
-import { hasUsableBrain, testProvider } from "./brain";
+import { askJarvis, hasUsableBrain, testProvider } from "./brain";
 import { primaryKey } from "./keys";
-import { detectProvider, PROVIDERS } from "./providers/registry";
+import { detectProvider, hasModalEndpoint, PROVIDERS } from "./providers/registry";
+import { isFreeProvider } from "./freeMode";
+import { resetHealth } from "./autocore/health";
 import { activeVoiceLabel, resolveVoiceMode, usesRecordedStt, isSpeechSupported } from "./voice";
 import {
   checkActiveColabHealth,
@@ -85,13 +87,165 @@ function safeIsSpeechSupported(): boolean {
   try { return isSpeechSupported(); } catch { return false; }
 }
 
-function hasAnyCloudKey(): boolean {
-  const keys = store.settings.keys || {};
+function hasAnyCloudKey(s = store.settings): boolean {
+  const keys = s.keys || {};
   for (const k of Object.keys(keys)) {
     if (k === "modal" || k === "ollama" || k === "webllm") continue;
     if (String((keys as Record<string, string>)[k] || "").trim()) return true;
   }
   return false;
+}
+
+function hasAnyFreeBrain(s = store.settings): boolean {
+  if (s.ollamaUrl?.trim() || s.webllmEnabled) return true;
+  const keys = s.keys || {};
+  for (const k of Object.keys(keys)) {
+    if (isFreeProvider(k as ProviderId) && String((keys as Record<string, string>)[k] || "").trim()) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isProviderConfiguredNow(provider: string, s = store.settings): boolean {
+  if (!provider || provider === "auto") return hasUsableBrain(s);
+  if (provider === "ollama") return Boolean(s.ollamaUrl?.trim());
+  if (provider === "webllm") return Boolean(s.webllmEnabled);
+  if (provider === "modal") return Boolean(s.keys?.modal?.trim() && hasModalEndpoint(s));
+  return Boolean(String((s.keys as Record<string, string> | undefined)?.[provider] || "").trim());
+}
+
+/**
+ * Pure: oczyszcza surowy wklejony tekst konfiguracyjny (zdejmuje `export KEY=`, `Bearer `,
+ * cudzysłowy, białe znaki, dokleja `http://` dla gołego `127.0.0.1:11434` / `localhost:3230`).
+ */
+export function extractCleanConnectInput(raw: string): string {
+  let s = String(raw || "").trim();
+  if (!s) return "";
+  // Link parowania ma priorytet (nawet jeśli otoczony tekstem)
+  const colab = extractColabPairingUrl(s);
+  if (colab) return colab;
+  const ubMatch = s.match(/(jarvis-ubuntu:\/\/[^\s"'<>]+)/i);
+  if (ubMatch) return ubMatch[1].trim();
+  const liveMatch = s.match(/(jarvis-live:\/\/[^\s"'<>]+)/i);
+  if (liveMatch) return liveMatch[1].trim();
+  // Zdejmij prefiksy zmiennych środowiskowych / nagłówków Authorization
+  s = s.replace(/^(?:export\s+)?[A-Z0-9_]{3,40}\s*=\s*/i, "");
+  s = s.replace(/^(?:authorization\s*:\s*)?bearer\s+/i, "");
+  s = s.replace(/^["'`]+|["'`]+$/g, "").trim();
+  // Goły host:port dla Ollamy lub JARVIS Live (np. 127.0.0.1:11434 lub localhost:3230)
+  if (/^(?:127\.0\.0\.1|localhost|(?:\d{1,3}\.){3}\d{1,3}):(?:11434|3230)\b/i.test(s)) {
+    return `http://${s}`;
+  }
+  return s;
+}
+
+/**
+ * Pure: szybki detektor do pola czatu — sprawdza, czy użytkownik wkleił klucz API, link Colab/Ubuntu
+ * lub adres lokalnej Ollamy zamiast zwykłego pytania (by połączyć bez wysyłania klucza do LLM!).
+ */
+export function looksLikeConnectInput(raw: string): boolean {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed || trimmed.length > 600) return false;
+  if (extractColabPairingUrl(trimmed)) return true;
+  if (/^jarvis-(?:ubuntu|live):\/\//i.test(trimmed)) return true;
+  if (/^(?:https?:\/\/)?(?:127\.0\.0\.1|localhost|(?:\d{1,3}\.){3}\d{1,3}):(?:11434|3230)(?:\/|\?|#|$)/i.test(trimmed)) {
+    return true;
+  }
+  // Pojedynczy token bez spacji (lub z prefiksem KEY= / Bearer) pasujący do wzorca klucza API
+  const cleaned = extractCleanConnectInput(trimmed);
+  if (/\s/.test(cleaned)) return false;
+  return Boolean(detectProvider(cleaned));
+}
+
+/**
+ * Automatycznie usuwa pułapki konfiguracyjne blokujące odpowiedzi modeli:
+ * - przypięty dostawca bez klucza / z wygasłym endpointem, gdy istnieje inny gotowy mózg → Auto,
+ * - włączone `freeMode` blokujące JEDYNY skonfigurowany klucz płatny/Colab → wyłącza blokadę,
+ * - opcjonalnie zdejmuje `onDeviceOnly`, jeśli użytkownik jawnie prosi o pełną autonomię i ma klucze chmury,
+ * - resetuje przeterminowane cooldowny / bezpieczniki zdrowia AutoCore.
+ */
+export function unblockConfigurationTraps(opts: { respectOnDevicePrivacy?: boolean } = {}): string[] {
+  const fixes: string[] = [];
+  const s = store.settings;
+
+  // 1) Przypięty dostawca bez klucza/endpointu (np. rozłączony Colab lub kliknięty pusty dostawca)
+  if (s.provider !== "auto" && !isProviderConfiguredNow(s.provider, s) && (hasAnyCloudKey(s) || s.ollamaUrl?.trim() || s.webllmEnabled || isColabConfigured(s))) {
+    store.setSettings({ provider: "auto", model: "auto" });
+    fixes.push(`Odblokowano brakujący dostawca (${s.provider}) → tryb Auto`);
+  }
+
+  // 2) Tryb darmowy (freeMode) blokujący JEDYNY dostępny mózg użytkownika (np. tylko Claude/Colab)
+  const after1 = store.settings;
+  if (after1.freeMode && !hasAnyFreeBrain(after1) && (hasAnyCloudKey(after1) || isColabConfigured(after1))) {
+    store.setSettings({ freeMode: false });
+    fixes.push("Wyłączono blokadę trybu darmowego (kolidowała z Twoim jedynym kluczem/Colabem)");
+  }
+
+  // 3) Pułapka onDeviceOnly bez żadnego lokalnego modelu, gdy użytkownik ma klucze chmury (tylko przy jawnej naprawie!)
+  const after2 = store.settings;
+  if (!opts.respectOnDevicePrivacy && after2.onDeviceOnly && !after2.ollamaUrl?.trim() && !after2.webllmEnabled && (hasAnyCloudKey(after2) || isColabConfigured(after2))) {
+    store.setSettings({ onDeviceOnly: false });
+    fixes.push("Zdjęto blokadę On-Device (brak modelu lokalnego, a masz aktywną chmurę/Colab)");
+  }
+
+  // 4) Reset zablokowanych bezpieczników / cooldownów AutoCore
+  try {
+    resetHealth();
+  } catch {
+    /* ignore */
+  }
+
+  return fixes;
+}
+
+export interface LiveBrainPingResult {
+  ok: boolean;
+  latencyMs: number;
+  provider?: string;
+  model?: string;
+  fellBack?: boolean;
+  message: string;
+}
+
+/**
+ * 1-klik test żywej odpowiedzi aktywnego mózgu (przez pełny pipeline askJarvis z failoverem).
+ * Daje użytkownikowi 100% dowodu, że model odpowiada i w jakim czasie.
+ */
+export async function pingActiveBrain(timeoutMs = 15_000): Promise<LiveBrainPingResult> {
+  const t0 = Date.now();
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const reply = await askJarvis(
+      [{ role: "user", content: "Odpowiedz wyłącznie jednym słowem: OK." }],
+      undefined,
+      undefined,
+      "Odpowiedz jednym słowem: OK.",
+      undefined,
+      { signal: ctrl.signal },
+    );
+    const latencyMs = Math.max(1, Date.now() - t0);
+    const provLabel = reply.via ? (PROVIDERS[reply.via]?.label || reply.via) : "AI";
+    const modLabel = shortModelLabel(reply.model);
+    return {
+      ok: Boolean(reply.text?.trim()),
+      latencyMs,
+      provider: reply.via,
+      model: reply.model,
+      fellBack: Boolean(reply.fellBack),
+      message: `✅ Model odpowiedział w ${latencyMs} ms (${provLabel} · ${modLabel}${reply.fellBack ? " · zapas" : ""}).`,
+    };
+  } catch (e) {
+    const latencyMs = Math.max(1, Date.now() - t0);
+    return {
+      ok: false,
+      latencyMs,
+      message: `⚠ Brak odpowiedzi (${latencyMs} ms): ${e instanceof Error ? e.message : String(e)}`,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function isMissingPremiumVoiceKey(s: Settings): boolean {
@@ -284,7 +438,7 @@ export interface ConnectAnythingResult {
  * adres Ollamy lub kod JARVIS Live), a JARVIS sam rozpozna format, przetestuje i podłączy.
  */
 export async function connectAnything(rawInput: string): Promise<ConnectAnythingResult> {
-  const input = String(rawInput || "").trim();
+  const input = extractCleanConnectInput(rawInput);
   if (!input) {
     return { ok: false, kind: "unknown", message: "Wklej klucz API, link z Google Colab (jarvis-colab://), kod Ubuntu QR (jarvis-ubuntu://) lub adres Ollamy." };
   }
@@ -300,6 +454,7 @@ export async function connectAnything(rawInput: string): Promise<ConnectAnything
   const colabUrl = extractColabPairingUrl(input);
   if (colabUrl) {
     const res = await connectColabFromInput(colabUrl);
+    if (res.ok) unblockConfigurationTraps({ respectOnDevicePrivacy: false });
     return { ok: res.ok, kind: "colab", message: res.message };
   }
 
@@ -333,6 +488,7 @@ export async function connectAnything(rawInput: string): Promise<ConnectAnything
         provider: "ollama",
         ...(best ? { ollamaModelSimple: best, ollamaModelComplex: best, model: best } : {}),
       });
+      try { resetHealth(); } catch { /* ignore */ }
       return {
         ok: true,
         kind: "ollama",
@@ -351,10 +507,18 @@ export async function connectAnything(rawInput: string): Promise<ConnectAnything
     const { connectService, mergeProviderKey } = await import("./autocore/discovery");
     const conn = await connectService(input);
     if (conn.ok && conn.provider) {
-      const testRes = await testProvider(conn.provider, input);
-      if (store.settings.provider === "modal" && !isColabConfigured()) {
-        store.setSettings({ provider: "auto", model: "auto" });
+      // Zdejmij ewentualne pułapki (onDeviceOnly / freeMode dla płatnego klucza / martwy dostawca), by klucz zadziałał OD RAZU!
+      const unblockPatch: Partial<Settings> = {};
+      if (store.settings.onDeviceOnly) unblockPatch.onDeviceOnly = false;
+      if (store.settings.freeMode && !isFreeProvider(conn.provider)) unblockPatch.freeMode = false;
+      if (store.settings.provider !== "auto" && !isProviderConfiguredNow(store.settings.provider)) {
+        unblockPatch.provider = "auto";
+        unblockPatch.model = "auto";
       }
+      if (Object.keys(unblockPatch).length) store.setSettings(unblockPatch);
+      try { resetHealth(); } catch { /* ignore */ }
+
+      const testRes = await testProvider(conn.provider, input);
       return {
         ok: testRes.startsWith("✅") || conn.ok,
         kind: "api_key",
@@ -366,10 +530,17 @@ export async function connectAnything(rawInput: string): Promise<ConnectAnything
     const prov = detectProvider(input);
     if (prov) {
       const { merged } = mergeProviderKey(store.settings.keys[prov] || "", input);
-      store.setSettings({
+      const nextPatch: Partial<Settings> = {
         keys: { ...store.settings.keys, [prov]: merged },
-        ...(hasUsableBrain() ? {} : { provider: "auto", model: "auto" }),
-      });
+      };
+      if (store.settings.onDeviceOnly) nextPatch.onDeviceOnly = false;
+      if (store.settings.freeMode && !isFreeProvider(prov)) nextPatch.freeMode = false;
+      if (!hasUsableBrain() || (store.settings.provider !== "auto" && !isProviderConfiguredNow(store.settings.provider))) {
+        nextPatch.provider = "auto";
+        nextPatch.model = "auto";
+      }
+      store.setSettings(nextPatch);
+      try { resetHealth(); } catch { /* ignore */ }
       const testRes = await testProvider(prov, input);
       return {
         ok: testRes.startsWith("✅"),
@@ -398,8 +569,9 @@ export interface AutoSetupResult {
 
 /**
  * 1-klik pełna autokonfiguracja „Zero Utknąć”:
- * sprawdza lokalną Ollamę, JARVIS Live, zdrowie Colaba, włącza niezawodny głos PL i lokalny Whisper,
- * czyści martwe ścieżki i doprowadza aplikację do stanu gotowego do pracy.
+ * zdejmuje pułapki konfiguracyjne (martwy dostawca, blokada freeMode/onDeviceOnly, cooldowny),
+ * sprawdza lokalną Ollamę, JARVIS Live, zdrowie Colaba, włącza niezawodny głos PL i lokalny Whisper
+ * i doprowadza aplikację do stanu, w którym model ZAWSZE odpowiada.
  */
 export async function runAutonomousZeroFrictionSetup(opts: {
   allowWebllmFallback?: boolean;
@@ -409,14 +581,18 @@ export async function runAutonomousZeroFrictionSetup(opts: {
   const s = store.settings;
   const bridge = desktop();
 
+  // 0) Natychmiast usuń pułapki blokujące odpowiedzi (martwy przypięty dostawca, kolidujący freeMode/onDeviceOnly, cooldowny)
+  const trapFixes = unblockConfigurationTraps({ respectOnDevicePrivacy: false });
+  for (const tf of trapFixes) actions.push(`🔓 ${tf}`);
+
   // 1) Sprawdź aktywny Google Colab — jeśli wygasł, nie blokuj użytkownika (przełącz miękko na Auto, jeśli ma inny mózg)
-  if (isColabConfigured(s)) {
+  if (isColabConfigured(store.settings)) {
     const colabSt = await checkActiveColabHealth(3500);
     if (colabSt.state === "online") {
       actions.push(`🟢 Google Colab GPU aktywny (${colabSt.gpu || "GPU"} · ${shortModelLabel(colabSt.model)})`);
-    } else if (hasAnyCloudKey() || s.ollamaUrl?.trim()) {
+    } else if (hasAnyCloudKey() || store.settings.ollamaUrl?.trim()) {
       store.setSettings({ provider: "auto", model: "auto" });
-      actions.push("🔄 Wygasła sesja Colab — przełączono tymczasowo na działający tryb Auto (bez utraty ustawień)");
+      actions.push("🔄 Wygasła sesja Colab — przełączono automatycznie na działający tryb Auto");
     }
   } else if (opts.tryClipboardColab) {
     const clip = await connectColabFromClipboard().catch(() => ({ ok: false, message: "" }));
@@ -508,6 +684,7 @@ export async function runAutonomousZeroFrictionSetup(opts: {
     actions.push("📱 Włączono lokalny model WebLLM (0 zł, bez klucza i bez internetu)");
   }
 
+  void s;
   const readiness = inspectJarvisReadiness();
   const summary =
     actions.length > 0
@@ -569,9 +746,10 @@ let silentBootRan = false;
 
 /**
  * Cichy, nieinwazyjny przegląd przy starcie aplikacji (raz na sesję):
- * - na Desktopie/localhost wykrywa uruchomioną lokalną Ollamę (jeśli nieustawiona),
- * - sprawdza zdrowie zapisanego Colaba (żeby pigułka od razu pokazywała prawdę),
- * - naprawia wyraźnie zepsuty tryb TTS bez klucza.
+ * - naprawia wyraźnie zepsuty tryb TTS bez klucza,
+ * - zdejmuje pułapkę martwego przypiętego dostawcy / kolidującego freeMode (zachowując prywatność onDeviceOnly),
+ * - sprawdza zdrowie zapisanego Colaba i jeśli wygasł, automatycznie przełącza na zapasowy tryb Auto,
+ * - na Desktopie wykrywa uruchomioną lokalną Ollamę (jeśli nieustawiona).
  * Nigdy nie otwiera okienek ani nie przerywa pracy użytkownika.
  */
 export async function runSilentBootAutoHeal(): Promise<void> {
@@ -586,12 +764,24 @@ export async function runSilentBootAutoHeal(): Promise<void> {
       store.setSettings({ voiceMode: "system", voiceFallbackPolicy: "system" });
     }
 
-    // 2) Jeśli Colab jest skonfigurowany — zweryfikuj go cicho w tle
-    if (isColabConfigured(s)) {
-      await checkActiveColabHealth(3500).catch(() => {});
+    // 2) Odblokuj martwego przypiętego dostawcę lub freeMode kolidujący z jedynym kluczem (Z POSZANOWANIEM onDeviceOnly!)
+    unblockConfigurationTraps({ respectOnDevicePrivacy: true });
+
+    // 3) Jeśli Colab jest skonfigurowany — zweryfikuj go cicho w tle; gdy wygasł a mamy inny mózg → przełącz na Auto
+    if (isColabConfigured(store.settings)) {
+      const st = await checkActiveColabHealth(3500).catch(() => null);
+      if (
+        st &&
+        st.state === "offline" &&
+        store.settings.provider === "modal" &&
+        !store.settings.onDeviceOnly &&
+        (hasAnyCloudKey() || store.settings.ollamaUrl?.trim())
+      ) {
+        store.setSettings({ provider: "auto", model: "auto" });
+      }
     }
 
-    // 3) Wyłącznie na natywnym Desktopie (Electron Ubuntu/Windows) — ciche autowykrywanie lokalnej Ollamy,
+    // 4) Wyłącznie na natywnym Desktopie (Electron Ubuntu/Windows) — ciche autowykrywanie lokalnej Ollamy,
     // bez strzelania po 127.0.0.1 na zdalnych stronach HTTPS (zero błędów CORS/mixed-content).
     if (isDesktop() && !store.settings.ollamaUrl?.trim()) {
       const det = await detectOllama("http://127.0.0.1:11434").catch(() => null);

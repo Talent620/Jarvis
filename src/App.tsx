@@ -170,7 +170,12 @@ import {
   switchColabModelLive,
   type ColabCatalogItem,
 } from "./lib/modelHub";
-import { runSilentBootAutoHeal } from "./lib/autoSetup";
+import {
+  connectAnything,
+  looksLikeConnectInput,
+  runAutonomousZeroFrictionSetup,
+  runSilentBootAutoHeal,
+} from "./lib/autoSetup";
 import { LIVE_PERSONA_LIST } from "./lib/liveConversationIntelligence";
 import { store, uid } from "./lib/store";
 import { brand } from "./lib/brand";
@@ -792,6 +797,33 @@ export default function App() {
     stopSpeaking();
     buzz(14); // subtelna haptyka przy wysłaniu
 
+    // Pełna autonomia: wklejenie klucza API, linku jarvis-colab://, jarvis-ubuntu:// lub adresu Ollamy
+    // prosto do czatu automatycznie konfiguruje mózg BEZ wysyłania sekretu do żadnego modelu!
+    if (!pendingImageRef.current && looksLikeConnectInput(text)) {
+      const maskedLabel = /^https?:\/\/|^jarvis-/i.test(text.trim())
+        ? "🔗 [Link konfiguracyjny — połączono]"
+        : "🔑 [Klucz API — bezpiecznie ukryty]";
+      const replyId = uid();
+      setBusy(true);
+      setLiveId(replyId);
+      setMessages((m) => [
+        ...m,
+        { id: uid(), role: "user", text: maskedLabel, createdAt: Date.now() },
+        { id: replyId, role: "assistant", text: "⏳ Rozpoznaję i automatycznie podłączam konfigurację…", tools: ["auto_setup"], createdAt: Date.now() },
+      ]);
+      try {
+        const conn = await connectAnything(text);
+        const finalMsg = conn.ok
+          ? `${conn.message}\n\n✅ Wszystko skonfigurowane — możesz teraz normalnie pisać lub rozmawiać na żywo!`
+          : `⚠ ${conn.message}`;
+        setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, text: finalMsg } : x)));
+        toast(conn.message);
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
     const reply = applyInterfaceCommand(text);
     if (reply) {
       const userId = uid();
@@ -1073,9 +1105,31 @@ export default function App() {
         else if (!flushTimer) { flushTimer = setTimeout(flushStream, 40); }
       };
       try {
-        reply = useCouncil
-          ? await askCouncil(history)
-          : await askJarvis(history, onTok, setCouncilStep, undefined, undefined, { signal: genCtrl.signal });
+        try {
+          reply = useCouncil
+            ? await askCouncil(history)
+            : await askJarvis(history, onTok, setCouncilStep, undefined, undefined, { signal: genCtrl.signal });
+        } catch (firstErr) {
+          if (!isCurrent(genToken) || genCtrl.signal.aborted) throw firstErr;
+          // Pełna autonomia: zanim pokażemy błąd, automatycznie naprawiamy konfigurację
+          // (wygasły Colab, martwy przypięty dostawca, pułapka freeMode/onDeviceOnly, cooldowny, Ollama)
+          // i ponawiamy odpowiedź 1 raz, jeśli odzyskano działający mózg!
+          setCouncilStep("🩺 Naprawiam połączenie i przełączam na działający mózg…");
+          const heal = await runAutonomousZeroFrictionSetup({ tryClipboardColab: false }).catch(() => null);
+          if (!isCurrent(genToken) || genCtrl.signal.aborted) throw firstErr;
+          if (heal && heal.actions.length > 0 && hasUsableBrain()) {
+            pendingText = "";
+            if (streamId) {
+              const dropId = streamId;
+              streamId = "";
+              setMessages((m) => m.filter((x) => x.id !== dropId));
+            }
+            setCouncilStep("⚡ Odzyskano mózg — ponawiam odpowiedź…");
+            reply = await askJarvis(history, onTok, setCouncilStep, undefined, undefined, { signal: genCtrl.signal });
+          } else {
+            throw firstErr;
+          }
+        }
       } finally {
         setCouncilStep(null);
       }

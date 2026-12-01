@@ -1,5 +1,16 @@
 import { useMemo, useState } from "react";
-import { diagnoseError, executeRemedyAction, type DiagnoseContext, type RemedyActionId } from "../lib/errorDoctor";
+import { diagnoseError, executeRemedyAction, type DiagnoseContext, type ErrorCode, type RemedyActionId } from "../lib/errorDoctor";
+import { connectAnything } from "../lib/autoSetup";
+
+const SHOW_INLINE_CONNECT_CODES = new Set<ErrorCode>([
+  "ai_no_brain",
+  "ai_gemini_auth",
+  "ai_invalid_key",
+  "ai_quota_or_billing",
+  "ai_on_device_blocked",
+  "colab_unreachable",
+  "ollama_unreachable",
+]);
 
 export default function ErrorRemedyCard({
   errorText,
@@ -16,8 +27,11 @@ export default function ErrorRemedyCard({
 }) {
   const [busyId, setBusyId] = useState<RemedyActionId | null>(null);
   const [outcome, setOutcome] = useState<string>("");
+  const [quickInput, setQuickInput] = useState<string>("");
+  const [quickBusy, setQuickBusy] = useState<boolean>(false);
 
   const diagnosis = useMemo(() => diagnoseError(errorText, context), [errorText, context]);
+  const showInlineConnect = !compact && SHOW_INLINE_CONNECT_CODES.has(diagnosis.code);
 
   const visibleActions = useMemo(
     () =>
@@ -30,13 +44,32 @@ export default function ErrorRemedyCard({
   );
 
   const handleAction = async (id: RemedyActionId) => {
-    if (busyId) return;
+    if (busyId || quickBusy) return;
     setBusyId(id);
     try {
       const msg = await executeRemedyAction(id, { onRetry, onTrimAndRetry });
       setOutcome(msg);
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const handleInlineConnect = async () => {
+    const raw = quickInput.trim();
+    if (!raw || quickBusy || busyId) return;
+    setQuickBusy(true);
+    setOutcome("⏳ Rozpoznaję i podłączam mózg AI…");
+    try {
+      const res = await connectAnything(raw);
+      setOutcome(res.message);
+      if (res.ok) {
+        setQuickInput("");
+        if (onRetry) {
+          setTimeout(() => onRetry(), 250);
+        }
+      }
+    } finally {
+      setQuickBusy(false);
     }
   };
 
@@ -67,6 +100,38 @@ export default function ErrorRemedyCard({
       <div style={{ marginTop: 6, color: "var(--text)" }}>
         <b>💡 Rozwiązanie:</b> {diagnosis.solution}
       </div>
+
+      {showInlineConnect && (
+        <div style={{ display: "flex", gap: 6, marginTop: 9, flexWrap: "wrap" }}>
+          <input
+            type="text"
+            value={quickInput}
+            onChange={(e) => setQuickInput(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") void handleInlineConnect(); }}
+            placeholder="Wklej klucz API (Gemini/Groq/Claude…), jarvis-colab:// lub http://127.0.0.1:11434"
+            aria-label="Szybkie podłączenie mózgu AI bez wchodzenia w Ustawienia"
+            style={{
+              flex: "1 1 200px",
+              minWidth: 0,
+              padding: "8px 10px",
+              borderRadius: 9,
+              border: "1px solid rgba(108, 231, 255, 0.35)",
+              background: "var(--bg)",
+              color: "var(--text)",
+              fontSize: 12.5,
+            }}
+          />
+          <button
+            type="button"
+            className="chip on"
+            disabled={quickBusy || busyId !== null || !quickInput.trim()}
+            style={{ minHeight: 38, padding: "6px 12px", fontSize: 12.5 }}
+            onClick={() => void handleInlineConnect()}
+          >
+            {quickBusy ? "⏳ Łączę…" : onRetry ? "⚡ Połącz i ponów" : "⚡ Połącz"}
+          </button>
+        </div>
+      )}
 
       {diagnosis.steps.length > 0 && !compact && (
         <details style={{ marginTop: 7 }}>
@@ -105,7 +170,7 @@ export default function ErrorRemedyCard({
               key={act.id}
               type="button"
               className={act.primary ? "chip on" : "chip"}
-              disabled={busyId !== null}
+              disabled={busyId !== null || quickBusy}
               style={{ minHeight: 44, padding: "6px 12px", fontSize: 12.5 }}
               onClick={() => {
                 void handleAction(act.id);
