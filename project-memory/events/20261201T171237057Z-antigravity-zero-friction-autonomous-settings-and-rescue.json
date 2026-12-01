@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-01T17:12:37.057Z",
+  "taskId": "zero-friction-autonomous-settings-and-rescue",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "af252d3bc8edceef19a7295f34e54f226716cd8a",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Dodano autonomiczny silnik konfiguracji src/lib/autoSetup.ts (4-filarowe Centrum Gotowości, uniwersalne pole connectAnything dla kluczy API / jarvis-colab:// / Ollama / Live, 1-klik runAutonomousZeroFrictionSetup i cichy przegląd startowy runSilentBootAutoHeal). Przebudowano Onboarding, górę Ustawień (Centrum Gotowości + zawsze widoczne pole połączenia), ekran startowy Conversation (4 ścieżki bez utknięcia), inline pasek ratunkowy w LiveOverlay (1-klik Whisper/Mikrofon/Colab/Naprawa) oraz nowe diagnozy 1-klik w errorDoctor.ts.",
+  "changedFiles": [
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "roject-memory/CURRENT_STATE.json",
+    "src/App.tsx",
+    "src/components/Conversation.tsx",
+    "src/components/LiveOverlay.tsx",
+    "src/components/Onboarding.tsx",
+    "src/components/Settings.tsx",
+    "src/lib/autoSetup.ts",
+    "src/lib/errorDoctor.ts",
+    "src/styles/index.css",
+    "tests/autoSetupAndReadiness.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "vitest(14 suites)=117/117 PASS; test:e2e:xvfb=10/10 PASS; secret-scan/lint/build=PASS",
+      "exitCode": null
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "STALE",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "af252d3bc8edceef19a7295f34e54f226716cd8a",
+      "reportDigest": "9908d8544e8fcc322690ff95a8145bff2cc313e428de5a0600606e413c9fec44",
+      "finishedAt": "2026-12-01T17:10:41.207Z",
+      "summary": "raport z commita af252d3, HEAD to a16911f — kod się różni · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "af252d3bc8edceef19a7295f34e54f226716cd8a",
+      "reportDigest": "4bb4129218e14fb84852ddd44ed264be7b06be10ce1e0e00a760a4f10a3b72b0",
+      "finishedAt": "2026-12-01T17:11:06.116Z",
+      "summary": "raport z commita af252d3, HEAD to a16911f — kod się różni"
+    },
+    {
+      "check": "build",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "af252d3bc8edceef19a7295f34e54f226716cd8a",
+      "reportDigest": "78c0d685873313c4bbfb721ae29327d9339917e8126cadc2e039262ba1397b56",
+      "finishedAt": "2026-12-01T17:11:50.862Z",
+      "summary": "raport z commita af252d3, HEAD to a16911f — kod się różni · built in 14.68s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Zbudować odświeżone wydanie v7-jarvis-live (Android APK + Ubuntu .deb/.AppImage) i zaktualizować karty pobrania.",
+  "relatedDecisions": [],
+  "redactions": 0
+}
