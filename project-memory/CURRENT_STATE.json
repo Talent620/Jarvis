@@ -1,15 +1,17 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-01T12:30:47.348Z",
+  "generatedAt": "2026-12-01T12:44:04.068Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "684ac1cd36072760523b5cbab061be36cb11fb05",
-    "shortCommit": "684ac1c",
+    "commit": "c11ee02221df09717ca2fba92a8ba63317cff68b",
+    "shortCommit": "c11ee02",
     "branch": "feat/jarvis-live-voice",
     "dirty": false,
-    "changes": [],
-    "worktreeFingerprint": "aa8f461b0f6e7c89fbd14555a1e8f31722072e635a35e28db6f29377cf4a179a"
+    "changes": [
+      "?? project-memory/events/20261201T124403791Z-antigravity-jarvis-live-colab-quality-correction.json"
+    ],
+    "worktreeFingerprint": "8c5378a5a74b7150962260d5a04077df5fc3c4b0b0d53df7bf9e7625fd461cfb"
   },
   "repository": {
     "status": "OK",
@@ -457,6 +459,16 @@
   ],
   "recentCommits": [
     {
+      "hash": "c11ee02",
+      "date": "2026-12-01T12:44:03Z",
+      "subject": "fix(colab): model selection quality correction (Qwen3-8B-abliterated-v2, MoE/KV VRAM verifier, 70B FP8 guard, neutral Hermes, refusal benchmark & soft bonus)"
+    },
+    {
+      "hash": "9c7242d",
+      "date": "2026-12-01T12:30:47Z",
+      "subject": "docs(memory): sync CURRENT_STATE after Colab uncensored models update"
+    },
+    {
       "hash": "684ac1c",
       "date": "2026-12-01T12:30:47Z",
       "subject": "feat(colab): add verified low-refusal/uncensored open models (Dolphin-24B, Hermes-4, Qwen3-abliterated, Bielik-2.6) to JARVIS_LIVE_COLAB.ipynb"
@@ -495,16 +507,6 @@
       "hash": "87b4185",
       "date": "2026-11-29T19:30:47Z",
       "subject": "docs(memory): record jarvis-independent-deep-audit event & verified state (384/384, 3265/3265)"
-    },
-    {
-      "hash": "e67e604",
-      "date": "2026-11-29T19:23:46Z",
-      "subject": "docs(audit,updater): add 15-section JARVIS_INDEPENDENT_AUDIT.md & type import.meta.env in updater"
-    },
-    {
-      "hash": "860e448",
-      "date": "2026-11-29T19:12:48Z",
-      "subject": "fix(updater): preserve RFC 6761 example.test fixture compatibility in test mode only"
     }
   ],
   "checks": {
@@ -518,7 +520,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita 719aacf, HEAD to 684ac1c — kod się różni",
+      "reason": "raport z commita 719aacf, HEAD to c11ee02 — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -531,7 +533,7 @@
         "problems": null
       },
       "status": "STALE",
-      "reason": "raport z commita 719aacf, HEAD to 684ac1c — kod się różni",
+      "reason": "raport z commita 719aacf, HEAD to c11ee02 — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -545,7 +547,7 @@
         "tests": "Tests  3278 passed (3278)"
       },
       "status": "STALE",
-      "reason": "raport z commita 719aacf, HEAD to 684ac1c — kod się różni",
+      "reason": "raport z commita 719aacf, HEAD to c11ee02 — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -558,7 +560,7 @@
         "built": "built in 16.21s"
       },
       "status": "STALE",
-      "reason": "raport z commita 719aacf, HEAD to 684ac1c — kod się różni",
+      "reason": "raport z commita 719aacf, HEAD to c11ee02 — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -740,10 +742,18 @@
     ]
   },
   "events": {
-    "total": 24,
-    "valid": 24,
+    "total": 25,
+    "valid": 25,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261201T124403791Z-antigravity-jarvis-live-colab-quality-correction.json",
+        "timestamp": "2026-12-01T12:44:03.791Z",
+        "agent": "antigravity",
+        "taskId": "jarvis-live-colab-quality-correction",
+        "endCommit": "c11ee02221df09717ca2fba92a8ba63317cff68b",
+        "nextStep": "Uruchom JARVIS_LIVE_COLAB.ipynb na GPU Colab Pro+ (limit 120 CU) i zaimportuj rzeczywisty benchmark_report.json przez scripts/apply_colab_benchmark.py."
+      },
       {
         "file": "project-memory/events/20261201T122540267Z-antigravity-jarvis-live-apk-and-1click-start.json",
         "timestamp": "2026-12-01T12:25:40.267Z",
@@ -815,20 +825,12 @@
         "taskId": "jarvis-forge-phase5-real-autonomy",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Niezależny przegląd feat/jarvis-forge-evolution przez właściciela; opcjonalnie dodanie darmowego klucza API Kat. B do testu eskalacji local_free -> api_free oraz testy na fizycznym Ubuntu z GPU/Electron przed decyzją o merge do main."
-      },
-      {
-        "file": "project-memory/events/20261127T121357798Z-antigravity-jarvis-forge-phase4-autopilot.json",
-        "timestamp": "2026-11-27T12:13:57.798Z",
-        "agent": "antigravity",
-        "taskId": "jarvis-forge-phase4-autopilot",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Skonfigurować darmowy klucz Kat. B lub lokalną Ollamę na docelowym Ubuntu i uruchomić npm run forge:accept; po recenzji właściciela zdecydować o merge feat/jarvis-forge-evolution do main."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261201T122540267Z-antigravity-jarvis-live-apk-and-1click-start.json",
-    "text": "Uruchom na Ubuntu npm run jarvis:start:apk (albo utwórz ikonę npm run jarvis:shortcut), wklej kod parowania w APK → Ustawienia → Głos, a opcjonalnie uruchom JARVIS_LIVE_COLAB.ipynb na GPU Colab Pro+."
+    "from": "project-memory/events/20261201T124403791Z-antigravity-jarvis-live-colab-quality-correction.json",
+    "text": "Uruchom JARVIS_LIVE_COLAB.ipynb na GPU Colab Pro+ (limit 120 CU) i zaimportuj rzeczywisty benchmark_report.json przez scripts/apply_colab_benchmark.py."
   },
   "decisions": [
     {
@@ -878,5 +880,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "e9e9bf2baac6a7a778f9531a96e9669c05bde26d60104a9bec352e5f6de00c18"
+  "integrity": "b7661c0b2b91e3dd77189e339c8a20c86299117d8ef786c3054a472d830d8e6f"
 }
