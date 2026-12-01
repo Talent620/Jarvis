@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-01T16:05:24.829Z",
+  "generatedAt": "2026-12-01T16:24:21.426Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "244b94b0d18d43a3b3ffae806e0448cf936ad391",
-    "shortCommit": "244b94b",
+    "commit": "f65fb8277cc09338ab39fe445fc50d46186e8ba0",
+    "shortCommit": "f65fb82",
     "branch": "feat/jarvis-live-voice",
     "dirty": true,
     "changes": [
@@ -14,9 +14,9 @@
       " M project-memory/reports/build.json",
       " M project-memory/reports/lint.json",
       " M project-memory/reports/secret-scan.json",
-      "?? project-memory/events/20261201T160524563Z-antigravity-jarvis-colab-limits-autonomy-selfrepair.json"
+      "?? project-memory/events/20261201T162421157Z-antigravity-jarvis-model-hub-ux-and-qlora-trainer.json"
     ],
-    "worktreeFingerprint": "efad1c5876b1a39d2e95e5d41de6746eb78d33b841f6e71b2848d6a432c327ce"
+    "worktreeFingerprint": "ac851ba5492f07bdf7399467c499ce80978f3781568ef2c802acb0cdd917c2a8"
   },
   "repository": {
     "status": "OK",
@@ -38,11 +38,11 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 394
+      "files": 395
     },
     {
       "dir": "src/lib",
-      "files": 330
+      "files": 331
     },
     {
       "dir": "src/components",
@@ -54,7 +54,7 @@
     },
     {
       "dir": "project-memory",
-      "files": 53
+      "files": 54
     },
     {
       "dir": "docs",
@@ -62,7 +62,7 @@
     },
     {
       "dir": "(root)",
-      "files": 22
+      "files": 23
     },
     {
       "dir": "scripts",
@@ -472,6 +472,16 @@
   ],
   "recentCommits": [
     {
+      "hash": "f65fb82",
+      "date": "2026-12-01T16:24:21Z",
+      "subject": "feat(ux): 1-tap model hub & live Colab GPU hot-swap (/api/catalog, /api/switch-model), simplified control center & 1-click QLoRA->GGUF trainer notebook"
+    },
+    {
+      "hash": "d54316f",
+      "date": "2026-12-01T16:05:25Z",
+      "subject": "docs(memory): record jarvis-colab-limits-autonomy-selfrepair event"
+    },
+    {
       "hash": "244b94b",
       "date": "2026-12-01T16:05:24Z",
       "subject": "feat(autonomy): Colab CU stats & hard limits, 3-tier JARVIS self-repair, 1-click APK/Ubuntu profiles, Ubuntu Doctor & live /api/limits"
@@ -510,43 +520,33 @@
       "hash": "1b69cd5",
       "date": "2026-12-01T14:32:36Z",
       "subject": "docs(memory): record jarvis-colab-mistral3-loader-fix event"
-    },
-    {
-      "hash": "e7ad164",
-      "date": "2026-12-01T14:32:35Z",
-      "subject": "fix(colab): support Mistral3Config/Qwen3.6/Gemma3 via AutoModelForImageTextToText universal loader & strict role alternation"
-    },
-    {
-      "hash": "b79c563",
-      "date": "2026-12-01T14:27:33Z",
-      "subject": "docs(memory): record jarvis-colab-zero-edit-ready event"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-01T16:04:13.784Z",
-      "commit": "c3fe110c8030ada1c929c12668de8d80cd270cd7",
-      "logPath": "project-memory/reports/logs/secret-scan-20261201T160413Z.log",
+      "finishedAt": "2026-12-01T16:23:11.470Z",
+      "commit": "d54316f463db54521559cff4e029bb81f1aae8e7",
+      "logPath": "project-memory/reports/logs/secret-scan-20261201T162310Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita c3fe110, HEAD to 244b94b — kod się różni",
+      "reason": "raport z commita d54316f, HEAD to f65fb82 — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-01T16:04:39.269Z",
-      "commit": "c3fe110c8030ada1c929c12668de8d80cd270cd7",
-      "logPath": "project-memory/reports/logs/lint-20261201T160413Z.log",
+      "finishedAt": "2026-12-01T16:23:36.429Z",
+      "commit": "d54316f463db54521559cff4e029bb81f1aae8e7",
+      "logPath": "project-memory/reports/logs/lint-20261201T162311Z.log",
       "summary": {
         "problems": null
       },
       "status": "STALE",
-      "reason": "raport z commita c3fe110, HEAD to 244b94b — kod się różni",
+      "reason": "raport z commita d54316f, HEAD to f65fb82 — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -560,20 +560,20 @@
         "tests": "Tests  3278 passed (3278)"
       },
       "status": "STALE",
-      "reason": "raport z commita 719aacf, HEAD to 244b94b — kod się różni",
+      "reason": "raport z commita 719aacf, HEAD to f65fb82 — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-01T16:05:24.083Z",
-      "commit": "c3fe110c8030ada1c929c12668de8d80cd270cd7",
-      "logPath": "project-memory/reports/logs/build-20261201T160439Z.log",
+      "finishedAt": "2026-12-01T16:24:20.660Z",
+      "commit": "d54316f463db54521559cff4e029bb81f1aae8e7",
+      "logPath": "project-memory/reports/logs/build-20261201T162336Z.log",
       "summary": {
-        "built": "built in 15.59s"
+        "built": "built in 14.76s"
       },
       "status": "STALE",
-      "reason": "raport z commita c3fe110, HEAD to 244b94b — kod się różni",
+      "reason": "raport z commita d54316f, HEAD to f65fb82 — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -755,10 +755,18 @@
     ]
   },
   "events": {
-    "total": 33,
-    "valid": 33,
+    "total": 34,
+    "valid": 34,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261201T162421157Z-antigravity-jarvis-model-hub-ux-and-qlora-trainer.json",
+        "timestamp": "2026-12-01T16:24:21.157Z",
+        "agent": "antigravity",
+        "taskId": "jarvis-model-hub-ux-and-qlora-trainer",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Install updated v7-jarvis-live APK and open immutable SHA Phone Colab / Trainer Colab links to switch GPU models in 1 tap or train personal GGUF model."
+      },
       {
         "file": "project-memory/events/20261201T160524563Z-antigravity-jarvis-colab-limits-autonomy-selfrepair.json",
         "timestamp": "2026-12-01T16:05:24.563Z",
@@ -830,20 +838,12 @@
         "taskId": "jarvis-live-colab-quality-correction",
         "endCommit": "c11ee02221df09717ca2fba92a8ba63317cff68b",
         "nextStep": "Uruchom JARVIS_LIVE_COLAB.ipynb na GPU Colab Pro+ (limit 120 CU) i zaimportuj rzeczywisty benchmark_report.json przez scripts/apply_colab_benchmark.py."
-      },
-      {
-        "file": "project-memory/events/20261201T122540267Z-antigravity-jarvis-live-apk-and-1click-start.json",
-        "timestamp": "2026-12-01T12:25:40.267Z",
-        "agent": "antigravity",
-        "taskId": "jarvis-live-apk-and-1click-start",
-        "endCommit": "08cd40dddc3156645f7115bc2f2785d36998e270",
-        "nextStep": "Uruchom na Ubuntu npm run jarvis:start:apk (albo utwórz ikonę npm run jarvis:shortcut), wklej kod parowania w APK → Ustawienia → Głos, a opcjonalnie uruchom JARVIS_LIVE_COLAB.ipynb na GPU Colab Pro+."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261201T160524563Z-antigravity-jarvis-colab-limits-autonomy-selfrepair.json",
-    "text": "Install updated v7-jarvis-live APK and open immutable SHA Colab link; on Ubuntu run npm run ubuntu:doctor or npm run ubuntu:fix."
+    "from": "project-memory/events/20261201T162421157Z-antigravity-jarvis-model-hub-ux-and-qlora-trainer.json",
+    "text": "Install updated v7-jarvis-live APK and open immutable SHA Phone Colab / Trainer Colab links to switch GPU models in 1 tap or train personal GGUF model."
   },
   "decisions": [
     {
@@ -893,5 +893,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "fae0e2155d172ac6828da3ac9d6dcb7fdac7d69c7a9d56870d6b96defbfb08e6"
+  "integrity": "bab6ed4be40ef8e4ad703e2fe5480182ef3965539d0313839a8237c4d636e159"
 }

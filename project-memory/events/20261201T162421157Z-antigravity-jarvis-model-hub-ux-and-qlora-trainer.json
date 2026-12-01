@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-01T16:24:21.157Z",
+  "taskId": "jarvis-model-hub-ux-and-qlora-trainer",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "d54316f",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Added 1-tap Model Hub (src/lib/modelHub.ts) with live Colab GPU model hot-swap (/api/catalog & /api/switch-model in JARVIS_COLAB_LIVE_PHONE.ipynb) across topbar Brain Control Hub, LiveOverlay inline model drawer, Settings Simple Quick Start bar, and colab_stats_and_limits voice/chat tool; simplified daily UX with 1-tap model/persona/voice controls; added 1-click secret-redacted JSONL dataset exporter + JARVIS_TRAIN_MY_MODEL_COLAB.ipynb (Unsloth QLoRA->GGUF+Modelfile for Ubuntu Ollama).",
+  "changedFiles": [
+    "JARVIS_COLAB_LIVE_PHONE.ipynb",
+    "JARVIS_TRAIN_MY_MODEL_COLAB.ipynb",
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "roject-memory/CURRENT_STATE.json",
+    "src/App.tsx",
+    "src/components/CostPanel.tsx",
+    "src/components/LiveOverlay.tsx",
+    "src/components/Settings.tsx",
+    "src/lib/modelHub.ts",
+    "src/lib/tools.ts",
+    "src/styles/index.css",
+    "tests/modelHubAndTrainer.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "vitest 11 suites=108/108 PASS; npm run test:e2e:xvfb=10/10 PASS",
+      "exitCode": null
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "STALE",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "d54316f463db54521559cff4e029bb81f1aae8e7",
+      "reportDigest": "2706178d377254c6a796bdc77da73e0d76e890170494db457a6a8c93ac5b689e",
+      "finishedAt": "2026-12-01T16:23:11.470Z",
+      "summary": "raport z commita d54316f, HEAD to f65fb82 — kod się różni · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "d54316f463db54521559cff4e029bb81f1aae8e7",
+      "reportDigest": "f9b2aded8827909be268eecc41e6b945bfe439e5b6cd7d1b59b8fe1156cfd7f0",
+      "finishedAt": "2026-12-01T16:23:36.429Z",
+      "summary": "raport z commita d54316f, HEAD to f65fb82 — kod się różni"
+    },
+    {
+      "check": "build",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "d54316f463db54521559cff4e029bb81f1aae8e7",
+      "reportDigest": "a764ab619b73c4f7aefbc881ce53cf8411afac2f76daf02eabf292d7a5ff9719",
+      "finishedAt": "2026-12-01T16:24:20.660Z",
+      "summary": "raport z commita d54316f, HEAD to f65fb82 — kod się różni · built in 14.76s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Install updated v7-jarvis-live APK and open immutable SHA Phone Colab / Trainer Colab links to switch GPU models in 1 tap or train personal GGUF model.",
+  "relatedDecisions": [],
+  "redactions": 0
+}
