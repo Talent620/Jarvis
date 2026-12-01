@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-01T14:27:32.951Z",
+  "generatedAt": "2026-12-01T14:32:36.127Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "62f137b46ff5da335289e33758be4a0af9341c6a",
-    "shortCommit": "62f137b",
+    "commit": "e7ad1648a3827496ac243e43149db6f46a4492ec",
+    "shortCommit": "e7ad164",
     "branch": "feat/jarvis-live-voice",
     "dirty": false,
     "changes": [
-      "?? project-memory/events/20261201T142732676Z-antigravity-jarvis-colab-zero-edit-ready.json"
+      "?? project-memory/events/20261201T143235859Z-antigravity-jarvis-colab-mistral3-loader-fix.json"
     ],
-    "worktreeFingerprint": "a2fe7df6214cc256305703c9b01bd01e9e942934c4e8b99fd9c24af0b2a8f107"
+    "worktreeFingerprint": "93bdb327ba4afa2790f00b41e59abef6582c41e667e9fc7418c191fc29bf0afa"
   },
   "repository": {
     "status": "OK",
@@ -49,7 +49,7 @@
     },
     {
       "dir": "project-memory",
-      "files": 48
+      "files": 49
     },
     {
       "dir": "docs",
@@ -460,6 +460,16 @@
   ],
   "recentCommits": [
     {
+      "hash": "e7ad164",
+      "date": "2026-12-01T14:32:35Z",
+      "subject": "fix(colab): support Mistral3Config/Qwen3.6/Gemma3 via AutoModelForImageTextToText universal loader & strict role alternation"
+    },
+    {
+      "hash": "b79c563",
+      "date": "2026-12-01T14:27:33Z",
+      "subject": "docs(memory): record jarvis-colab-zero-edit-ready event"
+    },
+    {
       "hash": "62f137b",
       "date": "2026-12-01T14:27:32Z",
       "subject": "feat(colab): make both Colab notebooks zero-edit ready (True defaults, no Drive popup on phone, APK button -> 1-click phone notebook)"
@@ -498,16 +508,6 @@
       "hash": "9c7242d",
       "date": "2026-12-01T12:30:47Z",
       "subject": "docs(memory): sync CURRENT_STATE after Colab uncensored models update"
-    },
-    {
-      "hash": "684ac1c",
-      "date": "2026-12-01T12:30:47Z",
-      "subject": "feat(colab): add verified low-refusal/uncensored open models (Dolphin-24B, Hermes-4, Qwen3-abliterated, Bielik-2.6) to JARVIS_LIVE_COLAB.ipynb"
-    },
-    {
-      "hash": "2dc1477",
-      "date": "2026-12-01T12:25:41Z",
-      "subject": "docs(memory): record jarvis-live-apk-and-1click-start event"
     }
   ],
   "checks": {
@@ -521,7 +521,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita 719aacf, HEAD to 62f137b — kod się różni",
+      "reason": "raport z commita 719aacf, HEAD to e7ad164 — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -534,7 +534,7 @@
         "problems": null
       },
       "status": "STALE",
-      "reason": "raport z commita 719aacf, HEAD to 62f137b — kod się różni",
+      "reason": "raport z commita 719aacf, HEAD to e7ad164 — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -548,7 +548,7 @@
         "tests": "Tests  3278 passed (3278)"
       },
       "status": "STALE",
-      "reason": "raport z commita 719aacf, HEAD to 62f137b — kod się różni",
+      "reason": "raport z commita 719aacf, HEAD to e7ad164 — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -561,7 +561,7 @@
         "built": "built in 16.21s"
       },
       "status": "STALE",
-      "reason": "raport z commita 719aacf, HEAD to 62f137b — kod się różni",
+      "reason": "raport z commita 719aacf, HEAD to e7ad164 — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -743,10 +743,18 @@
     ]
   },
   "events": {
-    "total": 28,
-    "valid": 28,
+    "total": 29,
+    "valid": 29,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261201T143235859Z-antigravity-jarvis-colab-mistral3-loader-fix.json",
+        "timestamp": "2026-12-01T14:32:35.859Z",
+        "agent": "antigravity",
+        "taskId": "jarvis-colab-mistral3-loader-fix",
+        "endCommit": "e7ad1648a3827496ac243e43149db6f46a4492ec",
+        "nextStep": "Użytkownik ponownie otwiera link JARVIS_COLAB_LIVE_PHONE.ipynb (lub odświeża kartę z GitHub) i klika ▶."
+      },
       {
         "file": "project-memory/events/20261201T142732676Z-antigravity-jarvis-colab-zero-edit-ready.json",
         "timestamp": "2026-12-01T14:27:32.676Z",
@@ -818,20 +826,12 @@
         "taskId": "universal-master-engineer-audit",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Wykonać odbiór fizyczny na docelowym Ubuntu wg docs/JARVIS_PHYSICAL_HANDOFF_GUIDE.md (natywny Electron safeStorage, desktopCapturer, Ctrl+Alt+X) oraz po akceptacji właściciela kontrolowany merge do main."
-      },
-      {
-        "file": "project-memory/events/20261128T022940548Z-antigravity-jarvis-v6-1-guardian-soul-life-compass.json",
-        "timestamp": "2026-11-28T02:29:40.548Z",
-        "agent": "antigravity",
-        "taskId": "jarvis-v6-1-guardian-soul-life-compass",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Wypchnąć feat/jarvis-forge-evolution i przebudować Ubuntu, Windows oraz Android w GitHub Actions."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261201T142732676Z-antigravity-jarvis-colab-zero-edit-ready.json",
-    "text": "Użytkownik otwiera gotowy link Colab na telefonie, klika ▶ i kopiuje kod do JARVIS v2 APK."
+    "from": "project-memory/events/20261201T143235859Z-antigravity-jarvis-colab-mistral3-loader-fix.json",
+    "text": "Użytkownik ponownie otwiera link JARVIS_COLAB_LIVE_PHONE.ipynb (lub odświeża kartę z GitHub) i klika ▶."
   },
   "decisions": [
     {
@@ -881,5 +881,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "730f1c426262e8b145a15d75e4609132c1c964445eca0f94ee8dc67821feee68"
+  "integrity": "1b143a7a8544564f1d878bd35a44b7faa1c3cb515214dc487fe38c4f7e28a6a5"
 }
