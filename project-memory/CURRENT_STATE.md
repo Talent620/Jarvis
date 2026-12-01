@@ -1,35 +1,35 @@
-<!-- GENERATED: scripts/sync-project-state.mjs · sha256:f21e492d26c39045275b85a9a6a75936b1f4603f979a3be10aa259aeec9a9345 · DO NOT EDIT -->
+<!-- GENERATED: scripts/sync-project-state.mjs · sha256:fba65949c9283f42256af2149814eab9a9f47ac8cbfce463116ae1d76512a398 · DO NOT EDIT -->
 # JARVIS — CURRENT STATE (generowany)
 
-> Wygenerowano 2026-11-29T19:30:45.964Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
+> Wygenerowano 2026-12-01T12:15:18.760Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
 > Statusy: PASS tylko z rzeczywistego uruchomienia dla bieżącego commita i drzewa; brak danych = UNKNOWN.
 
 ## Repozytorium
-- Commit `e67e604` na `feat/jarvis-forge-evolution` · zmiany w drzewie (poza project-memory): TAK
+- Commit `8b0ddca` na `feat/jarvis-live-voice` · zmiany w drzewie (poza project-memory): TAK
 - Zdalne: origin → github.com (https) · upstream: NONE
 - Projekt: jarvis-ai-assistant@2.0.0 · manifest JARVIS 5.0.0-production-rc (19 modułów, 150 narzędzi)
 
 ## Weryfikacja (rzeczywiste uruchomienia)
 | Check | Status | Commit | Kod | Kiedy | Szczegóły |
 |---|---|---|---|---|---|
-| secret-scan | **PASS** | e67e604 | 0 | 2026-11-29T19:23:47.538Z | kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto. |
-| lint | **PASS** | e67e604 | 0 | 2026-11-29T19:24:09.778Z | kod wyjścia 0 dla bieżącego stanu |
-| test | **PASS** | e67e604 | 0 | 2026-11-29T19:29:25.186Z | kod wyjścia 0 dla bieżącego stanu · Test Files  384 passed (384) · Tests  3265 passed (3265) |
-| build | **PASS** | e67e604 | 0 | 2026-11-29T19:30:08.645Z | kod wyjścia 0 dla bieżącego stanu · built in 14.65s |
+| secret-scan | **STALE** | 719aacf | 0 | 2026-12-01T12:07:19.561Z | raport z commita 719aacf, HEAD to 8b0ddca — kod się różni · Skan sekretów: czysto. |
+| lint | **STALE** | 719aacf | 0 | 2026-12-01T12:07:43.451Z | raport z commita 719aacf, HEAD to 8b0ddca — kod się różni |
+| test | **STALE** | 719aacf | 0 | 2026-12-01T12:13:06.058Z | raport z commita 719aacf, HEAD to 8b0ddca — kod się różni · Test Files  386 passed (386) · Tests  3278 passed (3278) |
+| build | **STALE** | 719aacf | 0 | 2026-12-01T12:13:49.541Z | raport z commita 719aacf, HEAD to 8b0ddca — kod się różni · built in 16.21s |
 | apk | **STALE** | 2afee4f | — | 2026-11-24T16:46:50.811Z | APK zbudowany z 2afee4f, nie z HEAD · v4-jarvis-apex-safe · jarvis-apex-v4.apk |
 
 ## Główne moduły (pliki śledzone)
-`tests` 384 · `src/lib` 325 · `src/components` 85 · `android` 64 · `docs` 43 · `project-memory` 41 · `(root)` 20 · `electron` 18 · `scripts` 17 · `ios` 15 · `forge` 13 · `proxy` 13
+`tests` 392 · `src/lib` 326 · `src/components` 85 · `android` 64 · `docs` 47 · `project-memory` 43 · `(root)` 21 · `electron` 19 · `scripts` 19 · `ios` 15 · `forge` 13 · `proxy` 13
 
 ## Workflowy CI
 `android-v2.yml` (workflow_dispatch/push) · `android.yml` (push/workflow_dispatch) · `deploy-modal.yml` (workflow_dispatch) · `ios.yml` (workflow_dispatch/push) · `ollama-exe.yml` (workflow_dispatch/push) · `release.yml` (workflow_dispatch/push) · `sd-exe.yml` (workflow_dispatch/push) · `test.yml` (push/pull_request/workflow_dispatch) · `ubuntu.yml` (workflow_dispatch/pull_request/push) · `windows.yml` (workflow_dispatch/push)
 
 ## Ostatnie commity
+- `8b0ddca` test(live-voice,docs): Phase 6 unit/integration suites, 20/20 PL live-Ollama E2E, KV-cache/tools fixes, ADR-00
+- `719aacf` feat(live-voice): Phase 3-5 real-time WebSocket engine, SQLite/ChromaDB memory, security gate, systemd service
+- `b9d1f00` feat(live-voice): Phase 1-2 audit, dynamic voice_profiles.json, Colab Pro+ notebook (120 CU guard) & benchmark
+- `87b4185` docs(memory): record jarvis-independent-deep-audit event & verified state (384/384, 3265/3265)
 - `e67e604` docs(audit,updater): add 15-section JARVIS_INDEPENDENT_AUDIT.md & type import.meta.env in updater
-- `860e448` fix(updater): preserve RFC 6761 example.test fixture compatibility in test mode only
-- `781b49b` fix(brain,ollama,forge,error-doctor): fix 4k local ctx tool overflow, CPU prefill budget, string verifyCommand
-- `f08020d` fix(cognition,polymath,plugins): fix Polish l normalization, math defaults, validators, JSON string repair & R
-- `eba2e77` fix(core,resilience,vault,voice): harden consent gates, overflow alternation, Error Doctor & secret redaction
 
 ## Otwarte sprawy z istniejącej dokumentacji (25)
 - K4. Dodać bootstrap Ubuntu — `docs/JARVIS_REPAIR_PLAN.md:43`
@@ -48,15 +48,15 @@
 - BFF fail-closed `APP_TOKEN` na trasach relay — może zerwać wdrożenie bez `APP_TOKEN`. — `docs/DEVLOG.md:15`
 - … +11 w CURRENT_STATE.json
 
-## Dziennik agentów (22/22 poprawnych)
+## Dziennik agentów (23/23 poprawnych)
+- 2026-12-01T12:15:18.492Z · antigravity · `jarvis-live-voice-intelligence` → Na fizycznym Ubuntu uruchom ./scripts/install-live-service.sh, opcjonalnie zainstaluj faster-whisper
 - 2026-11-29T19:30:45.692Z · antigravity · `jarvis-independent-deep-audit` → Wykonać odbiór na fizycznym Ubuntu według docs/JARVIS_PHYSICAL_HANDOFF_GUIDE.md (natywny Electron, I
 - 2026-11-29T01:14:18.485Z · antigravity · `jarvis-hyper-wisdom-error-doctor` → Odbiór fizycznego Ubuntu wg JARVIS_PHYSICAL_HANDOFF_GUIDE.md lub zlecenie lokalnego scalenia do main
 - 2026-11-28T05:03:05.381Z · antigravity · `universal-master-engineer-audit` → Wykonać odbiór fizyczny na docelowym Ubuntu wg docs/JARVIS_PHYSICAL_HANDOFF_GUIDE.md (natywny Electr
 - 2026-11-28T02:29:40.548Z · antigravity · `jarvis-v6-1-guardian-soul-life-compass` → Wypchnąć feat/jarvis-forge-evolution i przebudować Ubuntu, Windows oraz Android w GitHub Actions.
-- 2026-11-28T00:18:53.239Z · antigravity · `jarvis-v6-pioneer-updater-flow` → Wypchnąć gałąź feat/jarvis-forge-evolution (bez ruszania main), uruchomić workflow CI dla Ubuntu (.A
-- **Następny krok (ostatnie zdarzenie):** Wykonać odbiór na fizycznym Ubuntu według docs/JARVIS_PHYSICAL_HANDOFF_GUIDE.md (natywny Electron, IPC jarvis:forge-ensure-local, safeStorage, GPU/VRAM, audio/k
+- **Następny krok (ostatnie zdarzenie):** Na fizycznym Ubuntu uruchom ./scripts/install-live-service.sh, opcjonalnie zainstaluj faster-whisper/piper PL, a w Colab Pro+ uruchom JARVIS_LIVE_COLAB.ipynb (l
 
-## Decyzje: ADR-0001-project-memory (proposed (czeka na recenzję człowieka lub innego agenta)), ADR-0002-autocore (accepted), ADR-0003-apex-linux-android-ux (proposed), ADR-0004-omni-pilot (proposed), ADR-0005-omni-frontier (proposed), ADR-0006-ux-obsidian-precision (proposed), ADR-0008-master-interface-and-siteos2 (proposed), ADR-0009-jarvis-forge-evolution (proposed) · nieudane podejścia: 9
+## Decyzje: ADR-0001-project-memory (proposed (czeka na recenzję człowieka lub innego agenta)), ADR-0002-autocore (accepted), ADR-0003-apex-linux-android-ux (proposed), ADR-0004-omni-pilot (proposed), ADR-0005-omni-frontier (proposed), ADR-0006-ux-obsidian-precision (proposed), ADR-0008-master-interface-and-siteos2 (proposed), ADR-0009-jarvis-forge-evolution (proposed), ADR-0010-jarvis-live-voice (proposed) · nieudane podejścia: 9
 
 ## Ostrzeżenia
 - brakujące dokumenty referencyjne: docs/JARVIS_CONTROL_CENTER.md, JARVIS_BACKLOG.md, JARVIS_NEXT.md
