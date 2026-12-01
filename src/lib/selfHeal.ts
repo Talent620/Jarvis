@@ -8,6 +8,9 @@ import { findSdServer } from "./localImage";
 import { warmNow } from "./prewarm";
 import { isDesktop } from "./desktop";
 import { PROVIDER_LIST } from "./providers/registry";
+import { probeColabHealth } from "./jarvisLiveClient";
+
+const COLAB_URL_RE = /trycloudflare\.com|ngrok(?:-free)?\.(?:app|io|dev)|127\.0\.0\.1:8765/i;
 
 export interface BrainPick { provider: string; model: string }
 
@@ -53,7 +56,7 @@ export interface HealResult {
   summary: string;
 }
 
-/** Uruchom i napraw: bezpieczne poprawki + wykrycie serwera + wybór działającego mózgu + rozgrzewka. */
+/** Uruchom i napraw: bezpieczne poprawki + wykrycie serwera + sprawdzenie Colab GPU + wybór działającego mózgu + rozgrzewka. */
 export async function runAndFix(onStep?: (msg: string) => void): Promise<HealResult> {
   const steps: string[] = [];
   const note = (m: string) => { steps.push(m); onStep?.(m); };
@@ -63,7 +66,23 @@ export async function runAndFix(onStep?: (msg: string) => void): Promise<HealRes
     if (f.fix) { f.fix.apply(); note(`✓ ${f.fix.label}`); }
   }
 
-  // 2) Serwer Ollama: na desktopie bez adresu — znajdź (localhost); z adresem — sprawdź.
+  // 2) Sprawdź tymczasowy tunel Google Colab GPU (jeśli ustawiony) — wygasła sesja nie może blokować czatu!
+  let colabDead = false;
+  const modalUrl = (store.settings.modalUrl || "").trim();
+  const modalKey = (store.settings.keys.modal || "").trim();
+  if (modalUrl && modalKey && COLAB_URL_RE.test(modalUrl)) {
+    note("Sprawdzam sesję Google Colab GPU…");
+    const colabBase = modalUrl.replace(/\/v1(?:\/chat\/completions)?\/?$/i, "");
+    const probe = await probeColabHealth(colabBase, modalKey, 3500);
+    if (probe.ok) {
+      note(`✓ Google Colab GPU aktywny (${probe.gpu || "GPU"}${probe.model ? ` · ${probe.model}` : ""})`);
+    } else {
+      colabDead = true;
+      note("• Sesja Google Colab GPU wygasła lub nie odpowiada — przełączam na inny działający mózg");
+    }
+  }
+
+  // 2b) Serwer Ollama: na desktopie bez adresu — znajdź (localhost); z adresem — sprawdź.
   let ollamaOk = false;
   let installed: string[] = [];
   const url = store.settings.ollamaUrl?.trim();
@@ -78,9 +97,13 @@ export async function runAndFix(onStep?: (msg: string) => void): Promise<HealRes
     note(ollamaOk ? `✓ Serwer Ollama działa (${installed.length} model(i))` : "• Ollama nieosiągalna — spróbuję chmury");
   }
 
-  // 3) Autonomiczny wybór mózgu, który odpowie.
+  // 3) Autonomiczny wybór mózgu, który odpowie (z pominięciem wygasłej sesji Google Colab).
   const cloudKeyProviders = PROVIDER_LIST
-    .filter((p) => p.id !== "ollama" && p.id !== "webllm" && store.settings.keys[p.id]?.trim())
+    .filter((p) => {
+      if (p.id === "ollama" || p.id === "webllm") return false;
+      if (p.id === "modal" && colabDead) return false;
+      return Boolean(store.settings.keys[p.id]?.trim());
+    })
     .map((p) => p.id);
   const pick = pickWorkingBrain({
     current: { provider: store.settings.provider, model: store.settings.model },
@@ -89,7 +112,15 @@ export async function runAndFix(onStep?: (msg: string) => void): Promise<HealRes
     installedModels: installed,
     cloudKeyProviders,
   });
-  if (pick && (pick.provider !== store.settings.provider || pick.model !== store.settings.model)) {
+  if (colabDead && pick) {
+    store.setSettings({
+      provider: pick.provider,
+      model: pick.model,
+      modalUrl: "",
+      keys: { ...store.settings.keys, modal: "" },
+    });
+    note(`✓ Odłączono wygasłą sesję Colab i ustawiono mózg: ${pick.provider === "auto" ? "auto (chmura)" : pick.provider}`);
+  } else if (pick && (pick.provider !== store.settings.provider || pick.model !== store.settings.model)) {
     store.setSettings({ provider: pick.provider, model: pick.model });
     note(`✓ Ustawiłem mózg: ${pick.provider} / ${pick.model}`);
   }
@@ -106,7 +137,9 @@ export async function runAndFix(onStep?: (msg: string) => void): Promise<HealRes
   const brainLabel = pick ? (PROVIDER_LIST.find((p) => p.id === pick.provider)?.label || pick.provider) : null;
   const ok = !!pick;
   const summary = ok
-    ? `✅ Wszystko gotowe. Mózg: ${pick!.provider === "auto" ? "auto (chmura)" : brainLabel}. JARVIS odpowie.`
-    : "⚠ Brak działającego mózgu: uruchom serwer Ollama (JARVIS-Ollama-Server.exe) albo wpisz klucz API w ⚙ → AI.";
+    ? `✅ Naprawiono! Aktywny mózg: ${pick!.provider === "auto" ? "auto (najszybszy dostępny)" : brainLabel}.`
+    : colabDead
+      ? "⚠ Sesja Google Colab GPU wygasła, a nie masz innego klucza API — uruchom ponownie ▶ w Colabie albo dodaj darmowy klucz Groq/OpenRouter w ⚙ → AI."
+      : "⚠ Brak działającego mózgu: uruchom serwer Ollama albo wpisz klucz API w ⚙ → AI.";
   return { ok, steps, brain: brainLabel, summary };
 }

@@ -754,22 +754,44 @@ export function diagnoseError(rawError: unknown, ctx: DiagnoseContext = {}): Err
     };
   }
 
-  // 24) Przekroczenie czasu (Timeout / HTTP 408 / Stall Watchdog)
-  if (/timeout|timed?.?out|\b408\b|aborted|nie odpowiada|milczy — prze[łl][aą]czam/i.test(raw)) {
+  // 24) Przekroczenie czasu (Timeout / HTTP 408 / Stall Watchdog / Google Colab GPU)
+  if (/timeout|timed?.?out|\b408\b|aborted|nie odpowiada|odpowiada[łl] zbyt d[łl]ugo|milczy — prze[łl][aą]czam|przekroczono czas oczekiwania/i.test(raw)) {
+    const isColabActive =
+      ctx.provider === "modal" ||
+      (store.settings.provider === "modal" && /trycloudflare\.com|ngrok|127\.0\.0\.1:8765/i.test(store.settings.modalUrl || ""));
+    if (isColabActive) {
+      return {
+        code: "network_timeout",
+        severity: "warning",
+        title: "Google Colab GPU nie odpowiedział na czas",
+        cause: "Sesja w Google Colab jeszcze generuje odpowiedź, jest zajęta albo karta Colab w przeglądarce została zamknięta.",
+        solution: "Kliknij „Napraw i ponów” — JARVIS sprawdzi Colab GPU i w razie wygaśnięcia sesji sam przełączy się na szybki model.",
+        steps: [
+          "Sprawdź na karcie Google Colab w przeglądarce, czy komórka nadal pracuje (kręci się ⏹).",
+          "Kliknij „Napraw i ponów” — JARVIS zweryfikuje Colab albo automatycznie przełączy się na inny działający model i powtórzy pytanie.",
+        ],
+        agentRecoveryHint: "Timeout Google Colab GPU. Skróć prompt lub przełącz się na zapasowy szybki model.",
+        actions: [
+          { id: "auto_heal", label: "Napraw i ponów", icon: "⚡", primary: true },
+          { id: "retry", label: "Ponów z Colab", icon: "🔄" },
+          { id: "open_voice_settings", label: "Ustawienia Colab", icon: "🚀" },
+        ],
+      };
+    }
     return {
       code: "network_timeout",
       severity: "warning",
-      title: "Przekroczono czas oczekiwania na odpowiedź usługi",
-      cause: clean,
-      solution: "Kliknij „Ponów” (krótkie przeciążenie) albo uruchom Auto-Naprawę, by przełączyć na szybszy model.",
+      title: "Model AI odpowiadał zbyt długo",
+      cause: "Wybrany model przekroczył limit czasu oczekiwania na odpowiedź.",
+      solution: "Kliknij „Napraw i ponów” — JARVIS sam wybierze najszybszy działający model i od razu powtórzy pytanie.",
       steps: [
-        "Przy bardzo długich lub złożonych zadaniach wolniejszy model może przekroczyć limit czasu pierwszego tokenu.",
-        "Kliknij „Auto-Naprawa”, aby wybrać najszybszy dostępny dostawca (np. Groq / Gemini Flash).",
+        "Przeciążony lub zbyt duży model mógł nie zdążyć wygenerować pierwszego tokenu.",
+        "Kliknij „Napraw i ponów”, aby automatycznie przełączyć na najszybszego dostępnego dostawcę (np. Groq / Gemini Flash) i ponowić pytanie.",
       ],
       agentRecoveryHint: "Timeout operacji. Podziel zadanie na mniejsze zapytanie lub użyj szybszego narzędzia lokalnego.",
       actions: [
-        { id: "retry", label: "Ponów zapytanie", icon: "🔄", primary: true },
-        { id: "auto_heal", label: "Wybierz szybszy mózg", icon: "⚡" },
+        { id: "auto_heal", label: "Napraw i ponów", icon: "⚡", primary: true },
+        { id: "retry", label: "Ponów", icon: "🔄" },
       ],
     };
   }
@@ -807,7 +829,7 @@ export function diagnoseError(rawError: unknown, ctx: DiagnoseContext = {}): Err
     ],
     agentRecoveryHint: `Operacja nie powiodła się (${clean}). Nie przerywaj bezradnie: spróbuj alternatywnego narzędzia, uprość parametry wejściowe albo podaj użytkownikowi konkretne obejście.`,
     actions: [
-      { id: "auto_heal", label: "Auto-Naprawa", icon: "🩹", primary: true },
+      { id: "auto_heal", label: "Napraw i ponów", icon: "⚡", primary: true },
       { id: "retry", label: "Ponów", icon: "🔄" },
       { id: "open_guardian", label: "Pełna diagnoza (Strażnik)", icon: "🛡" },
     ],
@@ -849,6 +871,10 @@ export async function executeRemedyAction(actionId: RemedyActionId, hooks: Remed
       const { runAndFix } = await import("./selfHeal");
       const res = await runAndFix();
       toast(res.summary);
+      if (res.ok && hooks.onRetry) {
+        hooks.onRetry();
+        return `${res.summary} Ponawiam pytanie automatycznie…`;
+      }
       return res.summary;
     }
     case "retry": {

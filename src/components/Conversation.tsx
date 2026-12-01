@@ -108,7 +108,17 @@ const MessageBubble = memo(
             alt="załączone zdjęcie"
           />
         )}
-        {m.role === "assistant" ? <TypeText text={displayText} animate={isLive && !m.streamed} /> : m.text}
+        {isErrorMsg ? (
+          <ErrorRemedyCard
+            errorText={m.text}
+            onRetry={isLastAssistant ? onRetry : undefined}
+            onTrimAndRetry={isLastAssistant ? onTrimAndRetry : undefined}
+          />
+        ) : m.role === "assistant" ? (
+          <TypeText text={displayText} animate={isLive && !m.streamed} />
+        ) : (
+          m.text
+        )}
         {m.tools && m.tools.length > 0 && (
           <div className="tools">
             {m.tools.map((t) => (
@@ -117,17 +127,10 @@ const MessageBubble = memo(
           </div>
         )}
         {m.council && m.council.members.length > 1 && <CouncilPanel council={m.council} />}
-        {isErrorMsg && (
-          <ErrorRemedyCard
-            errorText={m.text}
-            onRetry={isLastAssistant ? onRetry : undefined}
-            onTrimAndRetry={isLastAssistant ? onTrimAndRetry : undefined}
-          />
-        )}
-        {m.role === "assistant" && m.text && (
+        {m.role === "assistant" && m.text && !isErrorMsg && (
           <MsgActions
             text={m.text}
-            onRegenerate={isLastAssistant && !isErrorMsg && onRetry ? onRetry : undefined}
+            onRegenerate={isLastAssistant && onRetry ? onRetry : undefined}
           />
         )}
         {/* Transparentność: który dostawca odpowiedział (multi-provider — czego ChatGPT/Gemini nie pokażą). */}

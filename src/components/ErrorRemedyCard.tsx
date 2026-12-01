@@ -55,18 +55,23 @@ export default function ErrorRemedyCard({
         lineHeight: 1.45,
       }}
     >
-      <div style={{ fontWeight: 600, color: "var(--cyan)", display: "flex", alignItems: "center", gap: 6 }}>
+      <div style={{ fontWeight: 700, color: "var(--cyan)", display: "flex", alignItems: "center", gap: 6, fontSize: 14 }}>
         <span>🩺 Diagnoza:</span>
         <span>{diagnosis.title}</span>
       </div>
-      <div style={{ marginTop: 4, color: "var(--text)" }}>
+      {diagnosis.cause && diagnosis.cause !== diagnosis.title && (
+        <div style={{ marginTop: 4, color: "var(--text-dim)", fontSize: 12.5 }}>
+          {diagnosis.cause}
+        </div>
+      )}
+      <div style={{ marginTop: 6, color: "var(--text)" }}>
         <b>💡 Rozwiązanie:</b> {diagnosis.solution}
       </div>
 
       {diagnosis.steps.length > 0 && !compact && (
-        <details style={{ marginTop: 6 }}>
+        <details style={{ marginTop: 7 }}>
           <summary style={{ cursor: "pointer", fontSize: 12, color: "var(--text-dim)" }}>
-            Kroki naprawy ({diagnosis.steps.length})
+            Szczegóły i kroki ({diagnosis.steps.length})
           </summary>
           <ol style={{ margin: "6px 0 2px 18px", padding: 0, fontSize: 12.5, color: "var(--text-dim)" }}>
             {diagnosis.steps.map((s, idx) => (

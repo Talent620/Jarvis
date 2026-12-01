@@ -18,8 +18,9 @@ import { verifyResult, type VerifyStep } from "./resultVerifier";
 import { attempted as outcomeAttempted, draft as outcomeDraft, confirmed as outcomeConfirmed, failed as outcomeFailed } from "./actionOutcome";
 import {
   shouldFallback, isNetworkError, isKeyError, isContextLengthError, isUnsupportedToolsError,
-  humanize, classifyFailoverReason, sanitizeFailReason, PERSONAL_CUES,
+  isStallOrTimeoutError, humanize, classifyFailoverReason, sanitizeFailReason, PERSONAL_CUES,
 } from "./aiHelpers";
+import { providerShortName } from "./providerNames";
 import { orderedKeys, primaryKey, coolDownKey } from "./keys";
 import { classifyTask, needsDeepThink, isComplex, logRouteDecision, adaptiveConfidenceThreshold, type TaskKind } from "./modelRouter";
 import { classifyCognitionLocal } from "./cognitiveController";
@@ -242,6 +243,13 @@ export function computePrimaryProvider<T extends { provider: ProviderId }>(
 export const STALL_FIRST_MS = 22_000; // brak PIERWSZEGO tokenu (strumień) → uznaj za zaciętego
 export const STALL_HARD_MS = 75_000; // twardy limit całej próby chmurowej (krótszy niż 120 s fetcha)
 export const STALL_LOCAL_HARD_MS = 185_000; // limit dla lokalnego modelu CPU (zgodny ze 180 s w ollama.ts, gdy brak dalszego failoveru)
+export const STALL_COLAB_FIRST_MS = 45_000; // pierwszy token z dużego modelu 14B–35B na GPU Google Colab (cold prefill)
+export const STALL_COLAB_HARD_MS = 120_000; // twardy limit odpowiedzi Google Colab GPU
+
+/** Pure: czy skonfigurowany adres modalUrl wskazuje na tymczasowy tunel Google Colab GPU. */
+export function isColabModalEndpoint(url?: string): boolean {
+  return /trycloudflare\.com|ngrok(?:-free)?\.(?:app|io|dev)|127\.0\.0\.1:8765/i.test(String(url || "").trim());
+}
 
 /** Buduje obietnicę, która ODRZUCA, gdy dostawca się zaciął. cancel() po wygranej próbie. */
 export function makeStallWatchdog(
@@ -1214,9 +1222,11 @@ export async function askJarvis(
           if (opts.signal.aborted) attemptCtrl.abort();
           else opts.signal.addEventListener("abort", onExtAbort, { once: true });
         }
+        const isColabAttempt = provider === "modal" && isColabModalEndpoint(store.settings.modalUrl);
         const onTok = onToken
           ? (delta: string) => {
               if (settled) return;
+              if (!progressed) onStatus?.(null);
               progressed = true;
               streamed += delta;
               onToken(streamed);
@@ -1224,29 +1234,46 @@ export async function askJarvis(
           : undefined;
         // Watchdog: jeśli dostawca się zatnie (milczy/wisi), przełącz się szybko zamiast czekać 120 s.
         // Szybki cut-off „brak pierwszego tokenu" stosujemy TYLKO gdy jest dokąd się przełączyć
-        // (kolejny dostawca/klucz). Dla OSTATNIEGO w łańcuchu zostaje tylko twardy limit — żeby
-        // nie ucinać przedwcześnie wolnej, ale działającej odpowiedzi u kogoś z jednym dostawcą.
+        // (kolejny dostawca/klucz). Google Colab GPU (duży model 14B–35B w 4-bit) dostaje dłuższy
+        // bufor pierwszego tokenu (45 s) i kompaktowy prompt, żeby odpowiadał wielokrotnie szybciej.
         const hasFailover = i < order.length - 1 || j < keys.length - 1;
-        const hardWatchdogMs = isKeyless(provider) && !hasFailover ? STALL_LOCAL_HARD_MS : STALL_HARD_MS;
-        const wd = makeStallWatchdog(() => settled, () => progressed, !!onTok && hasFailover, STALL_FIRST_MS, hardWatchdogMs);
+        const firstWatchdogMs = isColabAttempt ? STALL_COLAB_FIRST_MS : STALL_FIRST_MS;
+        const hardWatchdogMs = isKeyless(provider) && !hasFailover
+          ? STALL_LOCAL_HARD_MS
+          : isColabAttempt
+            ? (!hasFailover ? STALL_COLAB_HARD_MS : Math.max(STALL_HARD_MS, 95_000))
+            : STALL_HARD_MS;
+        const wd = makeStallWatchdog(() => settled, () => progressed, !!onTok && hasFailover, firstWatchdogMs, hardWatchdogMs);
+        const shortModel = String(model || "").split("/").pop() || model;
+        const slowHintTimer =
+          onStatus && isColabAttempt
+            ? setTimeout(() => {
+                if (!settled && !progressed) {
+                  onStatus(`🚀 Google Colab GPU przetwarza odpowiedź (${shortModel})…`);
+                }
+              }, 4000)
+            : null;
         const useCompactLocal =
-          (provider === "ollama" && (store.settings.ollamaNumCtx ?? 4096) <= 8192) || provider === "webllm";
-        const attemptSystem = useCompactLocal
-          ? systemPrompt({
-              deepAnalysis,
-              currentKnowledge,
-              journalRank,
-              mem0Block,
-              fusionBlock,
-              worldBlock,
-              curatedBlock,
-              userText: lastUserContent,
-              voiceMode: opts?.voiceMode,
-              compactLocal: true,
-            }) + (rulesBlock ? `\n\n${rulesBlock}` : "") + (extraSystem ? `\n\n${extraSystem}` : "")
-          : baseCtx.system;
-        const attemptTools =
-          provider === "ollama"
+          (provider === "ollama" && (store.settings.ollamaNumCtx ?? 4096) <= 8192) ||
+          provider === "webllm" ||
+          isColabAttempt;
+        const buildCompactSystem = () =>
+          systemPrompt({
+            deepAnalysis,
+            currentKnowledge,
+            journalRank,
+            mem0Block,
+            fusionBlock,
+            worldBlock,
+            curatedBlock,
+            userText: lastUserContent,
+            voiceMode: opts?.voiceMode,
+            compactLocal: true,
+          }) + (rulesBlock ? `\n\n${rulesBlock}` : "") + (extraSystem ? `\n\n${extraSystem}` : "");
+        const attemptSystem = useCompactLocal ? buildCompactSystem() : baseCtx.system;
+        const attemptTools = isColabAttempt
+          ? []
+          : provider === "ollama"
             ? (!lastUser?.image
                 ? selectToolsForLocalWindow(lastUser?.content || "", toolDefs, store.settings.ollamaNumCtx ?? 4096, attemptSystem.length)
                 : [])
@@ -1274,14 +1301,73 @@ export async function askJarvis(
         try {
           reply = await Promise.race([attemptP, wd.promise]);
           attemptWon = true;
+        } catch (firstErr) {
+          const firstMsg = firstErr instanceof Error ? firstErr.message : String(firstErr);
+          // Autonomiczna 1-razowa próba w trybie szybkim (kompaktowy prompt bez ciężkich narzędzi),
+          // gdy jedyny/ostatni mózg przekroczył czas oczekiwania na ciężkim prompcie.
+          if (!hasFailover && !useCompactLocal && !opts?.signal?.aborted && isStallOrTimeoutError(firstMsg)) {
+            try { attemptCtrl.abort(); } catch { /* ignore */ }
+            wd.cancel();
+            if (slowHintTimer) clearTimeout(slowHintTimer);
+            onStatus?.("⚡ Wolna odpowiedź — automatycznie ponawiam w trybie szybkim…");
+            streamed = "";
+            if (onToken) onToken("");
+            const fastCtrl = new AbortController();
+            const onFastExtAbort = () => { try { fastCtrl.abort(); } catch { /* ignore */ } };
+            if (opts?.signal) opts.signal.addEventListener("abort", onFastExtAbort, { once: true });
+            let fastSettled = false;
+            let fastProgressed = false;
+            const fastWd = makeStallWatchdog(() => fastSettled, () => fastProgressed, false, STALL_FIRST_MS, STALL_HARD_MS);
+            const fastTok = onToken
+              ? (delta: string) => {
+                  if (fastSettled) return;
+                  if (!fastProgressed) onStatus?.(null);
+                  fastProgressed = true;
+                  streamed += delta;
+                  onToken(streamed);
+                }
+              : undefined;
+            const fastP = invokeProviderSelfHealing(
+              provider,
+              {
+                ...baseCtx,
+                system: buildCompactSystem(),
+                tools: [],
+                apiKey,
+                model,
+                onToken: fastTok,
+                signal: fastCtrl.signal,
+              },
+              () => {
+                streamed = "";
+                if (onToken && !fastSettled) onToken("");
+              },
+            );
+            fastP.catch(() => {});
+            try {
+              reply = await Promise.race([fastP, fastWd.promise]);
+              attemptWon = true;
+            } finally {
+              fastSettled = true;
+              fastWd.cancel();
+              opts?.signal?.removeEventListener("abort", onFastExtAbort);
+              if (!attemptWon) {
+                try { fastCtrl.abort(); } catch { /* ignore */ }
+              }
+            }
+          } else {
+            throw firstErr;
+          }
         } finally {
           settled = true;
           wd.cancel();
+          if (slowHintTimer) clearTimeout(slowHintTimer);
           opts?.signal?.removeEventListener("abort", onExtAbort);
           if (!attemptWon) {
             try { attemptCtrl.abort(); } catch { /* ignore */ }
           }
         }
+        onStatus?.(null);
         providerBreaker.onSuccess(provider); // udało się — zamknij bezpiecznik
         recordLatency("provider:" + provider, Date.now() - t0, true, model);
 
@@ -1475,7 +1561,17 @@ export async function askJarvis(
       primaryFailReason = sanitizeFailReason(humanize(msg));
       primaryFailKind = classifyFailoverReason(msg); // klasa z SUROWEGO błędu (pełne wzorce)
     }
-    if (i < order.length - 1 && (shouldFallback(msg) || isNetworkError(msg))) continue; // następny dostawca
+    if (i < order.length - 1 && (shouldFallback(msg) || isNetworkError(msg))) {
+      const prevLabel = provider === "modal" && isColabModalEndpoint(store.settings.modalUrl)
+        ? "Google Colab GPU"
+        : providerShortName(provider);
+      const nextProv = order[i + 1].provider;
+      const nextLabel = nextProv === "modal" && isColabModalEndpoint(store.settings.modalUrl)
+        ? "Google Colab GPU"
+        : providerShortName(nextProv);
+      onStatus?.(`⚡ ${prevLabel} nie odpowiedział — automatycznie przełączam na ${nextLabel}…`);
+      continue; // następny dostawca
+    }
     // Eskalacja Bramy Pewności zawiodła (Kora padła) — oddaj lokalną odpowiedź zamiast błędu.
     if (escalateFallback) return escalateFallback;
     throw new Error(formatErrorWithSolution(humanize(msg), { provider }));
