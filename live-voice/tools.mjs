@@ -75,15 +75,16 @@ export function detectVoiceToolIntent(text) {
   // 1) KRYTYCZNE / NIEODWRACALNE — zawsze twarda bramka potwierdzenia!
   const deleteMatch = q.match(/\b(?:usuń|skasuj|wykasuj)\s+(?:plik|katalog|folder)\s+([^\s,;?!]+)/i);
   if (deleteMatch) {
+    const cleanPath = deleteMatch[1].replace(/^["'„”]+|[.?!,:;"'„”]+$/g, "");
     return {
       tool: "delete_file",
-      args: { path: deleteMatch[1].replace(/["'„”]/g, "") },
+      args: { path: cleanPath },
       requiresConfirmation: true,
       risk: "critical",
-      confirmationSummary: `Usunięcie pliku „${deleteMatch[1]}” z repozytorium (operacja nieodwracalna).`,
+      confirmationSummary: `Usunięcie pliku „${cleanPath}” z repozytorium (operacja nieodwracalna).`,
     };
   }
-  if (/\b(?:wyślij|nadaj)\s+(?:maila?|e-?mail|wiadomość|sms)\b/i.test(q)) {
+  if (/\b(?:wyślij|nadaj)\s+(?:maila?|e-?mail|wiadomość|sms)/i.test(q)) {
     return {
       tool: "send_message",
       args: { request: q },
@@ -92,7 +93,7 @@ export function detectVoiceToolIntent(text) {
       confirmationSummary: `Wysłanie wiadomości zewnętrznej na podstawie polecenia: „${q.slice(0, 120)}”.`,
     };
   }
-  if (/\b(?:git\s+push|wypchnij\s+na\s+(?:main|github)|reset\s+--hard|rm\s+-rf|wyłącz\s+komputer|zrestartuj\s+komputer)\b/i.test(q)) {
+  if (/\b(?:git\s+push|wypchnij\s+na\s+(?:main|github)|reset\s+--hard|rm\s+-rf|wyłącz\s+komputer|zrestartuj\s+komputer)/i.test(q)) {
     return {
       tool: "dangerous_command",
       args: { request: q },
@@ -103,25 +104,41 @@ export function detectVoiceToolIntent(text) {
   }
 
   // 2) Bezpieczne narzędzia odczytowe / weryfikacyjne / pamięciowe
-  if (/\b(ostatni[ea]?\s+zmian|git\s+status|git\s+log|status\s+repo|co\s+zmieniło\s+się\s+w\s+projekcie)\b/i.test(q)) {
+  if (/\b(?:co\s+pamiętasz|przypomnij(?:\s+mi)?|co\s+ustaliliśmy|co\s+wiesz\s+o\s+moim)/i.test(q)) {
+    return { tool: "recall_memory", args: { query: q }, requiresConfirmation: false, risk: "read" };
+  }
+  if (/\b(?:ostatni[ea]?\s+zmian|git\s+status|git\s+log|status\s+repo|co\s+zmieniło\s+się\s+w\s+projekcie)/i.test(q)) {
     return { tool: "git_status_and_log", args: {}, requiresConfirmation: false, risk: "read" };
   }
-  if (/\b(czy\s+(?:aplikacja|projekt)\s+się\s+buduje|sprawdź\s+build|uruchom\s+build|npm\s+run\s+build)\b/i.test(q)) {
+  if (/\b(?:czy\s+(?:aplikacja|projekt)\s+się\s+buduje|sprawdź\s+build|uruchom\s+build|npm\s+run\s+build)/i.test(q)) {
     return { tool: "check_build_readiness", args: {}, requiresConfirmation: false, risk: "read" };
   }
-  if (/\b(uruchom\s+testy|sprawdź\s+testy|npm\s+test)\b/i.test(q)) {
+  if (/\b(?:uruchom\s+testy|sprawdź\s+testy|npm\s+test)/i.test(q)) {
     return { tool: "check_tests_status", args: {}, requiresConfirmation: false, risk: "read" };
   }
+  if (/\b(?:filtr(?:u|em)?\s*rc|częstotliwoś[ćc]\s+graniczn|cutoff)/i.test(q)) {
+    const rMatch = q.match(/(\d+(?:[.,]\d+)?)\s*(MΩ|kΩ|Ω|mega\s*om|kilo\s*om|om)/i);
+    const cMatch = q.match(/(\d+(?:[.,]\d+)?)\s*(mF|µF|uF|nF|pF|mikro\s*farad|nano\s*farad|piko\s*farad)/i);
+    if (rMatch && cMatch) {
+      return {
+        tool: "electronics_calc",
+        args: { kind: "rc_cutoff", rVal: rMatch[1], rUnit: rMatch[2], cVal: cMatch[1], cUnit: cMatch[2] },
+        requiresConfirmation: false,
+        risk: "read",
+      };
+    }
+  }
   const docMatch = q.match(/\b(stm32h743|stm32|esp32|irlz44n|atmega328p)\b/i);
-  if (docMatch && /\b(dokumentacj|datasheet|nota\s+katalogow|otwórz|sprawdź\s+parametr|specyfikacj)\b/i.test(q)) {
+  if (docMatch && /\b(?:dokumentacj|datasheet|not[aęy]\s+katalogow|otwórz|sprawdź\s+parametr|specyfikacj)/i.test(q)) {
     return { tool: "open_docs", args: { chip: docMatch[1].toLowerCase() }, requiresConfirmation: false, risk: "read" };
   }
-  if (/\b(znajdź\s+błąd|szukaj\s+błędu|przygotuj\s+poprawk|forge|status\s+forge)\b/i.test(q)) {
+  if (/\b(?:znajdź\s+błąd|szukaj\s+błędu|przygotuj\s+poprawk|forge|status\s+forge)/i.test(q)) {
     return { tool: "forge_diagnose", args: { goal: q }, requiresConfirmation: false, risk: "read" };
   }
   const listMatch = q.match(/\b(?:pokaż|wylistuj)\s+pliki(?:\s+w\s+(?:katalogu|folderze)\s+([^\s,;?!]+))?/i);
   if (listMatch) {
-    return { tool: "workspace_list", args: { dir: listMatch[1] || "." }, requiresConfirmation: false, risk: "read" };
+    const cleanDir = (listMatch[1] || ".").replace(/^["'„”]+|[.?!,:;"'„”]+$/g, "") || ".";
+    return { tool: "workspace_list", args: { dir: cleanDir }, requiresConfirmation: false, risk: "read" };
   }
 
   return null;
@@ -163,34 +180,38 @@ export function createVoiceToolBridge({ repoRoot, memoryStore, forgeUrl = "http:
   }
 
   async function executeSafeTool(tool, args = {}) {
-    switch (tool) {
-      case "git_status_and_log": {
-        const branch = execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: repoRoot, encoding: "utf8", timeout: 4000 }).trim();
-        const status = execFileSync("git", ["status", "--short"], { cwd: repoRoot, encoding: "utf8", timeout: 4000 }).trim();
-        const log = execFileSync("git", ["log", "--oneline", "-5"], { cwd: repoRoot, encoding: "utf8", timeout: 4000 }).trim();
-        const dirtyCount = status ? status.split(/\r?\n/).length : 0;
-        return {
-          ok: true,
-          tool,
-          summary: `Gałąź ${branch}, zmodyfikowanych plików: ${dirtyCount}. Ostatnie commity:\n${log}`,
-          data: { branch, dirtyCount, status, log },
-        };
-      }
+    try {
+      switch (tool) {
+        case "git_status_and_log": {
+          const branch = execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: repoRoot, encoding: "utf8", timeout: 4000 }).trim();
+          const status = execFileSync("git", ["status", "--short"], { cwd: repoRoot, encoding: "utf8", timeout: 4000 }).trim();
+          const log = execFileSync("git", ["log", "--oneline", "-5"], { cwd: repoRoot, encoding: "utf8", timeout: 4000 }).trim();
+          const dirtyCount = status ? status.split(/\r?\n/).length : 0;
+          return {
+            ok: true,
+            tool,
+            summary: `Gałąź ${branch}, zmodyfikowanych plików: ${dirtyCount}. Ostatnie commity:\n${log}`,
+            data: { branch, dirtyCount, status, log },
+          };
+        }
 
-      case "workspace_list": {
-        const safe = resolveSafeRepoPath(repoRoot, args.dir || ".");
-        const entries = fs
-          .readdirSync(safe.fullPath, { withFileTypes: true })
-          .filter((e) => e.name !== ".git" && e.name !== "node_modules" && !BLOCKED_SECRET_FILES.test(e.name))
-          .slice(0, 40)
-          .map((e) => (e.isDirectory() ? `${e.name}/` : e.name));
-        return {
-          ok: true,
-          tool,
-          summary: `Zawartość katalogu ${safe.relPath || "."}: ${entries.slice(0, 12).join(", ")}${entries.length > 12 ? ` (i ${entries.length - 12} więcej)` : ""}.`,
-          data: { dir: safe.relPath || ".", entries },
-        };
-      }
+        case "workspace_list": {
+          const safe = resolveSafeRepoPath(repoRoot, args.dir || ".");
+          if (!fs.existsSync(safe.fullPath) || !fs.statSync(safe.fullPath).isDirectory()) {
+            return { ok: false, tool, summary: `Katalog „${safe.relPath || args.dir}” nie istnieje w repozytorium.` };
+          }
+          const entries = fs
+            .readdirSync(safe.fullPath, { withFileTypes: true })
+            .filter((e) => e.name !== ".git" && e.name !== "node_modules" && !BLOCKED_SECRET_FILES.test(e.name))
+            .slice(0, 40)
+            .map((e) => (e.isDirectory() ? `${e.name}/` : e.name));
+          return {
+            ok: true,
+            tool,
+            summary: `Zawartość katalogu ${safe.relPath || "."}: ${entries.slice(0, 12).join(", ")}${entries.length > 12 ? ` (i ${entries.length - 12} więcej)` : ""}.`,
+            data: { dir: safe.relPath || ".", entries },
+          };
+        }
 
       case "workspace_read": {
         const safe = resolveSafeRepoPath(repoRoot, args.path);
@@ -200,6 +221,38 @@ export function createVoiceToolBridge({ repoRoot, memoryStore, forgeUrl = "http:
           tool,
           summary: `Odczytano plik ${safe.relPath} (${content.length} znaków).`,
           data: { path: safe.relPath, content },
+        };
+      }
+
+      case "electronics_calc": {
+        const parseNum = (v) => Number(String(v || "0").replace(",", "."));
+        const rBase = parseNum(args.rVal);
+        const cBase = parseNum(args.cVal);
+        const rUnit = String(args.rUnit || "Ω").trim().toLowerCase();
+        const cUnit = String(args.cUnit || "F").trim().toLowerCase();
+        const rMult = (rUnit.startsWith("m") || rUnit.includes("mega")) ? 1e6 : rUnit.startsWith("k") ? 1e3 : 1;
+        const cMult = cUnit.startsWith("p")
+          ? 1e-12
+          : cUnit.startsWith("n")
+            ? 1e-9
+            : (cUnit.startsWith("µ") || cUnit.startsWith("u") || cUnit.startsWith("mikro"))
+              ? 1e-6
+              : cUnit.startsWith("m")
+                ? 1e-3
+                : 1;
+        const rOhms = rBase * rMult;
+        const cFarads = cBase * cMult;
+        if (!(rOhms > 0 && cFarads > 0)) {
+          return { ok: false, tool, summary: "Niepoprawne wartości R lub C do obliczenia filtru RC." };
+        }
+        const fcHz = 1 / (2 * Math.PI * rOhms * cFarads);
+        const tauMs = rOhms * cFarads * 1000;
+        const fcLabel = fcHz >= 1000 ? `${(fcHz / 1000).toFixed(2)} kHz (${fcHz.toFixed(1)} Hz)` : `${fcHz.toFixed(2)} Hz`;
+        return {
+          ok: true,
+          tool,
+          summary: `Dokładny wynik obliczeń filtru RC (f_c = 1 / (2π·R·C)): dla R=${args.rVal} ${args.rUnit} i C=${args.cVal} ${args.cUnit} częstotliwość graniczna wynosi dokładnie ${fcLabel}, a stała czasowa τ = ${tauMs.toFixed(3)} ms.`,
+          data: { rOhms, cFarads, fcHz: Number(fcHz.toFixed(3)), tauMs: Number(tauMs.toFixed(4)) },
         };
       }
 
@@ -294,6 +347,9 @@ export function createVoiceToolBridge({ repoRoot, memoryStore, forgeUrl = "http:
 
       default:
         return { ok: false, tool, summary: `Nieznane narzędzie głosowe: ${tool}` };
+    }
+    } catch (err) {
+      return { ok: false, tool, summary: `Narzędzie ${tool} zgłosiło błąd: ${err instanceof Error ? err.message : String(err)}` };
     }
   }
 

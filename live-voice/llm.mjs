@@ -225,24 +225,32 @@ async function streamOpenAICompatible({ endpoint, apiKey, model, messages, optio
   return { text: fullText, outputTokens: chunks };
 }
 
-export function buildVoiceSystemPrompt({ mode, ragBlock, summaryBlock, toolContext }) {
-  const modeHint =
-    mode === "FAST"
-      ? "Tryb FAST: odpowiedz błyskawicznie w 1–2 naturalnych, ciepłych zdaniach po polsku."
-      : mode === "DEEP"
-        ? "Tryb DEEP: daj konkretną, dogłębną odpowiedź techniczną krok po kroku po polsku (max 5–6 zwięzłych zdań mówionych, najważniejsze liczby i przyczyny)."
-        : "Tryb SMART: odpowiedz rzeczowo i naturalnie po polsku w 2–4 zdaniach, wykorzystując pamięć i kontekst techniczny.";
+export const VOICE_STATIC_SYSTEM_PROMPT = [
+  "Jesteś JARVIS Live — naturalny, inteligentny polski asystent głosowy i partner inżynierski.",
+  "Zasady rozmowy na żywo:",
+  "- Odpowiadaj naturalną, poprawną polszczyzną — bez markdownu, bez list z gwiazdkami i bez sztucznych wstępów.",
+  "- Poprawnie używaj liczb, jednostek SI (kΩ, µF, nF, V, kHz, MHz) i nazw układów (STM32, ESP32, I2C, SPI, UART, MOSFET).",
+  "- Gdy w wiadomości użytkownika znajduje się sekcja [Pamięć długoterminowa] lub [Wynik narzędzia Jarvisa], zawsze oprzyj odpowiedź na tych konkretnych faktach, nazwach pinów i liczbach.",
+  "- W trybie FAST odpowiadaj w 1–2 krótkich zdaniach; w SMART w 2–3 konkretnych zdaniach; w DEEP w 3–5 zwięzłych, merytorycznych zdaniach z przyczynami i liczbami.",
+  "- Jeśli czegoś nie wiesz lub brakuje danych, powiedz to wprost.",
+].join("\n");
 
+export function buildVoiceTurnPrompt({ userText, mode = "FAST", ragBlock = "", summaryBlock = "", toolContext = "" }) {
+  const parts = [];
+  if (summaryBlock) parts.push(`[Skrót wcześniejszej rozmowy]\n${summaryBlock.slice(0, 420)}`);
+  if (ragBlock) parts.push(`[Pamięć długoterminowa]\n${ragBlock.slice(0, 500)}`);
+  if (toolContext) parts.push(`[Wynik narzędzia Jarvisa]\n${toolContext.slice(0, 500)}`);
+  parts.push(`[Tryb: ${mode}] Użytkownik: ${userText}`);
+  return parts.join("\n\n");
+}
+
+export function buildVoiceSystemPrompt({ mode, ragBlock, summaryBlock, toolContext }) {
   return [
-    "Jesteś JARVIS Live — naturalny, inteligentny polski asystent głosowy i partner inżynierski.",
-    modeHint,
-    "Zasady rozmowy na żywo:",
-    "- Mów naturalną, poprawną polszczyzną — bez markdownu, bez list punktowanych z gwiazdkami, bez sztucznych wstępów.",
-    "- Poprawnie używaj liczb, jednostek elektronicznych (kΩ, µF, V, kHz) i nazw układów (STM32, ESP32, I2C, SPI, MOSFET).",
-    "- Jeśli czegoś nie wiesz lub brakuje danych, powiedz to wprost.",
+    VOICE_STATIC_SYSTEM_PROMPT,
+    mode ? `Aktywny tryb: ${mode}.` : "",
     summaryBlock ? `\nPodsumowanie wcześniejszej rozmowy:\n${summaryBlock}` : "",
-    ragBlock ? `\nPamięć długoterminowa (wykorzystaj naturalnie, nie cytuj surowo):\n${ragBlock}` : "",
-    toolContext ? `\nWynik narzędzia systemowego Jarvisa (opowiedz użytkownikowi krótko i konkretnie):\n${toolContext}` : "",
+    ragBlock ? `\nPamięć długoterminowa:\n${ragBlock}` : "",
+    toolContext ? `\nWynik narzędzia systemowego Jarvisa:\n${toolContext}` : "",
   ]
     .filter(Boolean)
     .join("\n");

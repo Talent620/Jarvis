@@ -6,12 +6,12 @@
  */
 
 const DEEP_PATTERNS = [
-  /\b(przeanalizuj\s+(?:całe|cale)?\s*repo|audyt|architektur|refaktor|zaprojektuj\s+system|porównaj\s+szczegółowo|wieloetapow|plan\s+wdrożenia|root\s*cause|przyczynę\s+źródłow|znajdź\s+błąd\s+i\s+przygotuj\s+poprawk|napraw\s+błąd\s+w\s+kodzie|dlaczego\s+się\s+grzeje|analiza\s+schematu|oblicz\s+straty\s+mocy)\b/i,
+  /\b(?:przeanalizuj\s+(?:całe|cale)?\s*repo|audyt|architektur|refaktor|zaprojektuj\s+system|zaprojektuj\s+plan|porównaj\s+szczegółowo|wieloetapow|plan\s+wdrożenia|root\s*cause|przyczyn[ęa]\s+źródłow|znajdź\s+błąd\s+i\s+przygotuj\s+poprawk|napraw\s+błąd\s+w\s+kodzie|dlaczego\s+się\s+grzeje|analiza\s+schematu|oblicz\s+straty\s+mocy)/i,
 ];
 
 const SMART_PATTERNS = [
-  /\b(git|commit|gałąź|branch|diff|status\s+repo|uruchom\s+testy|sprawdź\s+czy\s+(?:aplikacja|projekt)\s+się\s+buduje|npm\s+run|pliki|katalog|dokumentacj|datasheet|nota\s+katalogow|zapamiętaj|przypomnij|co\s+ustaliliśmy|co\s+wiesz\s+o|pamiętasz|usuń\s+plik|wyślij\s+(?:mail|wiadomość|sms)|komenda|terminal|forge)\b/i,
-  /\b(stm32|esp32|atmega|i2c|spi|uart|can|pwm|adc|dac|mosfet|rezystor|kondensator|dioda|cewka|oscyloskop|napięci|prąd|mikrokontroler|gpio|kΩ|µf|nf|pf|khz|mhz|typescript|javascript|python|sqlite|chromadb|docker|api|websocket|błąd|wyjątek|bug)\b/i,
+  /\b(?:git|commit|gałąź|branch|diff|status\s+repo|uruchom\s+testy|sprawdź\s+testy|sprawdź\s+czy\s+(?:aplikacja|projekt)\s+się\s+buduje|npm\s+run|pliki|katalog|dokumentacj|datasheet|not[aęy]\s+katalogow|zapamiętaj|przypomnij|co\s+ustaliliśmy|co\s+wiesz\s+o|co\s+pamiętasz|pamiętasz|usuń\s+plik|wyślij\s+(?:mail|wiadomość|sms)|komenda|terminal|forge)/i,
+  /\b(?:stm32|esp32|atmega|i2c|spi|uart|can|pwm|adc|dac|mosfet|rezystor|kondensator|dioda|cewka|oscyloskop|napięci|prąd|mikrokontroler|gpio|kΩ|µf|nf|pf|khz|mhz|typescript|javascript|python|sqlite|chromadb|docker|api|websocket|błąd|wyjątek|bug)/i,
 ];
 
 const FAST_GREETING_OR_SHORT = /^(?:cześć|hej|siema|witaj|dzień dobry|dobry wieczór|dzięki|dziękuję|ok|super|jasne|rozumiem|która godzina|jak się masz|co słychać|zaczynamy|jesteś tam|halo)[!?. ]*$/i;

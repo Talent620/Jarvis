@@ -37,7 +37,8 @@
 - [x] Modernizacja `src/components/LiveOverlay.tsx` + `src/styles/index.css` + `src/types.ts` + `src/lib/store.ts` (duży przycisk rozmowy, natychmiastowy Mute, animacje nasłuchu/przetwarzania/mówienia/barge-in, panel diagnostyczny na żywo, przełącznik FAST/SMART/DEEP, transkrypcja live, panel pamięci długoterminowej z edycją/usuwaniem, widoczne potwierdzenia niebezpiecznych akcji — przy zachowaniu 100% wstecznej kompatybilności z Gemini Live, ConversationLoop i E2E Flow F)
 
 ## Faza 6: Testy automatyczne, 20 scenariuszy PL, build i dokumentacja
-- [ ] Testy jednostkowe i integracyjne: `tests/jarvisLiveVoice.test.ts` i `tests/jarvisLiveColabScripts.test.ts`
-- [ ] Pakiet `tests/jarvis_live_20_pl_scenarios/` (20 polskich scenariuszy + automatyczny runner na syntezowanym polskim audio PCM przez żywy WebSocket + raport zmierzonych lokalnie czasów + skrypt interaktywny i szablon porównawczy z ChatGPT Live)
-- [ ] Dokumentacja `docs/JARVIS_LIVE_GUIDE.md` + decyzja architektoniczna `project-memory/decisions/ADR-0010-jarvis-live-voice.md`
-- [ ] Pełna weryfikacja repozytorium: `npm run memory:check` (`secret-scan`, `eslint`, wszystkie `vitest`, `tsc -b && vite build`), `npm run test:e2e:xvfb`, zapis zdarzenia agenta i `npm run memory:verify`
+- [x] Testy jednostkowe i integracyjne: `tests/jarvisLiveVoice.test.ts` (9/9 PASS) i `tests/jarvisLiveColabScripts.test.ts` (4/4 PASS)
+- [x] Pakiet `tests/jarvis_live_20_pl_scenarios/` (20/20 scenariuszy PL PASS na strumieniu PCM16 WebSocket + żywa lokalna Ollama `qwen2.5-coder:3b`, raport zmierzonych lokalnie czasów w `LOCAL_E2E_REPORT.json`/`.md` + interaktywny skrypt i szablon porównawczy z ChatGPT Live)
+- [x] Dokumentacja `docs/JARVIS_LIVE_GUIDE.md` + decyzja architektoniczna `project-memory/decisions/ADR-0010-jarvis-live-voice.md`
+- [x] Pełna weryfikacja repozytorium: `npm run memory:check` (`secret-scan=PASS`, `lint=PASS`, wszystkie testy `vitest=PASS`, `build=PASS`), `npm run test:e2e:xvfb` (`10/10 PASS` z Flow F `LiveOverlay`), zapis zdarzenia agenta i `npm run memory:verify`
+

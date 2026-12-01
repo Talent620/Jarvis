@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 import { createAsrEngine } from "./asr.mjs";
 import { DEFAULT_PROFILES_PATH, loadVoiceProfiles, probeHardwareMetrics, redactSecrets, REPO_ROOT } from "./config.mjs";
-import { buildVoiceSystemPrompt, cleanForSpokenPolish, streamVoiceLlm } from "./llm.mjs";
+import { buildVoiceTurnPrompt, cleanForSpokenPolish, streamVoiceLlm, VOICE_STATIC_SYSTEM_PROMPT } from "./llm.mjs";
 import { createLiveMemoryStore } from "./memory.mjs";
 import { normalizeMode, routeVoiceIntent } from "./router.mjs";
 import { createVoiceToolBridge } from "./tools.mjs";
@@ -475,23 +475,28 @@ export function createLiveVoiceServer(opts = {}) {
         toolContext = toolRes.summary;
       }
 
-      // 6) RAG z pamięci długoterminowej + historia krótkoterminowa sesji
-      const ragHits = await memoryStore.retrieveContext(cleanText, route.profile.memory_rag_top_k || 5);
+      // 6) RAG z pamięci długoterminowej + historia krótkoterminowa sesji (KV-cache friendly: stały prompt systemowy!)
+      const rawRagHits = await memoryStore.retrieveContext(cleanText, route.mode === "FAST" ? 2 : Math.min(4, route.profile.memory_rag_top_k || 4));
+      const ragHits = route.mode === "FAST" ? rawRagHits.filter((m) => (m.score ?? 1) >= 0.35) : rawRagHits;
       const ragBlock = ragHits.length ? ragHits.map((m) => `- [${m.category}] ${m.content}`).join("\n") : "";
-      const hist = memoryStore.getSessionHistory(sessionId, 10);
-      const systemMsg = buildVoiceSystemPrompt({
+      const hist = memoryStore.getSessionHistory(sessionId, 6);
+      const maxPrior = route.mode === "FAST" ? 2 : 3;
+      const priorTurns = hist.turns.slice(0, -1).slice(-maxPrior).map((t) => ({
+        role: t.role === "assistant" ? "assistant" : "user",
+        content: (t.interrupted ? `${t.spokenText} [przerwano]` : t.content).slice(0, 180),
+      }));
+      const currentUserPrompt = buildVoiceTurnPrompt({
+        userText: cleanText,
         mode: route.mode,
         ragBlock,
-        summaryBlock: hist.session.summary || "",
+        summaryBlock: route.mode === "FAST" ? "" : (hist.session.summary || "").slice(0, 260),
         toolContext,
       });
 
       const llmMessages = [
-        { role: "system", content: systemMsg },
-        ...hist.turns.slice(-8).map((t) => ({
-          role: t.role === "assistant" ? "assistant" : "user",
-          content: t.interrupted ? `${t.spokenText} [przerwano]` : t.content,
-        })),
+        { role: "system", content: VOICE_STATIC_SYSTEM_PROMPT },
+        ...priorTurns,
+        { role: "user", content: currentUserPrompt },
       ];
       pendingImage = null;
 
@@ -675,7 +680,9 @@ export function createLiveVoiceServer(opts = {}) {
               pendingHintText = null;
               const asr = await asrEngine.transcribe(ev.pcm, { sampleRate: 16000, hintText: hint });
               if (asr.text) {
-                void processUtterance(asr.text, { asrMs: asr.latencyMs, vadMs: ev.vadLatencyMs, asrEngineName: asr.engine });
+                processUtterance(asr.text, { asrMs: asr.latencyMs, vadMs: ev.vadLatencyMs, asrEngineName: asr.engine }).catch((err) => {
+                  sendEvent({ type: "error", message: redactSecrets(err instanceof Error ? err.message : String(err)) });
+                });
               } else if (asr.error) {
                 sendEvent({ type: "asr_notice", error: asr.error, engine: asr.engine });
               }
@@ -724,7 +731,9 @@ export function createLiveVoiceServer(opts = {}) {
               pendingHintText = null;
               const asr = await asrEngine.transcribe(flushed.pcm, { sampleRate: 16000, hintText: hint });
               if (asr.text) {
-                void processUtterance(asr.text, { asrMs: asr.latencyMs, vadMs: flushed.vadLatencyMs, asrEngineName: asr.engine });
+                processUtterance(asr.text, { asrMs: asr.latencyMs, vadMs: flushed.vadLatencyMs, asrEngineName: asr.engine }).catch((err) => {
+                  sendEvent({ type: "error", message: redactSecrets(err instanceof Error ? err.message : String(err)) });
+                });
               }
             }
             break;
@@ -736,11 +745,13 @@ export function createLiveVoiceServer(opts = {}) {
             break;
 
           case "text_turn":
-            void processUtterance(String(msg.text || ""), {
+            processUtterance(String(msg.text || ""), {
               asrMs: 0,
               vadMs: 0,
               asrEngineName: "text_turn",
               modeOverride: msg.mode || null,
+            }).catch((err) => {
+              sendEvent({ type: "error", message: redactSecrets(err instanceof Error ? err.message : String(err)) });
             });
             break;
 

@@ -1,0 +1,146 @@
+[
+  {
+    "id": "S01",
+    "category": "daily_chat",
+    "expectedMode": "FAST",
+    "utterance": "Cześć Jarvis, zaczynamy dzisiejszą sesję?",
+    "checks": { "nonEmptyReply": true, "audioStreamed": true }
+  },
+  {
+    "id": "S02",
+    "category": "daily_chat",
+    "expectedMode": "FAST",
+    "utterance": "Powiedz w dwóch zdaniach, jak utrzymać skupienie podczas długiego debugowania.",
+    "checks": { "nonEmptyReply": true, "audioStreamed": true }
+  },
+  {
+    "id": "S03",
+    "category": "barge_in",
+    "expectedMode": "SMART",
+    "utterance": "Opowiedz szczegółowo krok po kroku o magistrali SPI, jej sygnałach MOSI, MISO, SCK i CS oraz różnicach trybów zegara.",
+    "bargeInAfterFirstAudio": true,
+    "checks": { "bargeInAck": true, "bargeInStopUnderMs": 300 }
+  },
+  {
+    "id": "S04",
+    "category": "barge_in_recovery",
+    "expectedMode": "FAST",
+    "utterance": "Która godzina to południe w formacie dwudziestoczterogodzinnym?",
+    "checks": { "nonEmptyReply": true, "replyRegex": "12" }
+  },
+  {
+    "id": "S05",
+    "category": "memory_write_tech",
+    "expectedMode": "SMART",
+    "utterance": "Zapamiętaj, że mój prototyp sterownika bazuje na es te em 32 h743 z magistralą i dwa ce 400 kilo herców na pinach PB6 i PB7.",
+    "checks": { "asrContains": ["STM32H743", "I2C", "400 kHz"], "memorySaved": true }
+  },
+  {
+    "id": "S06",
+    "category": "memory_noise_filter",
+    "expectedMode": "FAST",
+    "utterance": "Okej, dzięki!",
+    "checks": { "memoryCountUnchanged": true, "nonEmptyReply": true }
+  },
+  {
+    "id": "S07",
+    "category": "memory_write_preference",
+    "expectedMode": "SMART",
+    "utterance": "Zapamiętaj, że zawsze preferuję konkretne odpowiedzi techniczne po polsku z jednostkami SI.",
+    "checks": { "memorySaved": true }
+  },
+  {
+    "id": "S08",
+    "category": "memory_recall_after_restart",
+    "expectedMode": "SMART",
+    "restartServerBefore": true,
+    "utterance": "Co pamiętasz o moim prototypie sterownika i pinach magistrali I2C?",
+    "checks": { "restoredTurnsMin": 6, "replyRegex": "STM32|PB6|PB7|400" }
+  },
+  {
+    "id": "S09",
+    "category": "electronics",
+    "expectedMode": "SMART",
+    "utterance": "Dobierz rezystory pull-up dla szyny i dwa ce 400 kilo herców przy 3.3 wolta na es te em 32 h743.",
+    "checks": { "asrContains": ["I2C", "400 kHz", "3.3 V", "STM32H743"], "replyRegex": "kΩ|kiloom|2\\.2|4\\.7|pull" }
+  },
+  {
+    "id": "S10",
+    "category": "electronics_math",
+    "expectedMode": "SMART",
+    "utterance": "Jaka jest częstotliwość graniczna filtru RC dla rezystora 10 kilo omów i kondensatora 100 nano faradów?",
+    "checks": { "asrContains": ["10 kΩ", "100 nF"], "replyRegex": "159|160|Hz|herc" }
+  },
+  {
+    "id": "S11",
+    "category": "electronics_datasheet_tool",
+    "expectedMode": "SMART",
+    "utterance": "Otwórz dokumentację IRLZ44N i sprawdź parametry sterowania przy 3.3 wolta.",
+    "checks": { "toolCalled": "open_docs", "replyRegex": "IRLZ44N|MOSFET|Vgs|bramk|3\\.3" }
+  },
+  {
+    "id": "S12",
+    "category": "electronics_datasheet_tool",
+    "expectedMode": "SMART",
+    "utterance": "Sprawdź parametry w dokumentacji ESP32 — czy piny GPIO tolerują 5 woltów?",
+    "checks": { "toolCalled": "open_docs", "replyRegex": "3\\.3|nie|5\\s*V|toleruj" }
+  },
+  {
+    "id": "S13",
+    "category": "repo_git_tool",
+    "expectedMode": "SMART",
+    "utterance": "Sprawdź ostatnie zmiany w repozytorium git status i podsumuj aktualną gałąź.",
+    "checks": { "toolCalled": "git_status_and_log", "nonEmptyReply": true }
+  },
+  {
+    "id": "S14",
+    "category": "workspace_tool",
+    "expectedMode": "SMART",
+    "utterance": "Pokaż pliki w katalogu live-voice.",
+    "checks": { "toolCalled": "workspace_list", "nonEmptyReply": true }
+  },
+  {
+    "id": "S15",
+    "category": "tests_tool",
+    "expectedMode": "SMART",
+    "utterance": "Sprawdź testy projektu i powiedz jaki był ostatni wynik.",
+    "checks": { "toolCalled": "check_tests_status", "nonEmptyReply": true }
+  },
+  {
+    "id": "S16",
+    "category": "forge_tool",
+    "expectedMode": "SMART",
+    "utterance": "Sprawdź status Forge dla diagnostyki błędu połączenia WebSocket.",
+    "checks": { "toolCalled": "forge_diagnose", "nonEmptyReply": true }
+  },
+  {
+    "id": "S17",
+    "category": "deep_electronics",
+    "expectedMode": "DEEP",
+    "utterance": "Dlaczego się grzeje tranzystor mos fet IRLZ44N sterowany z 3.3 wolta przy pe wu em 20 kilo herców? Oblicz straty mocy i podaj przyczynę źródłową.",
+    "checks": { "asrContains": ["MOSFET", "3.3 V", "PWM", "20 kHz"], "nonEmptyReply": true }
+  },
+  {
+    "id": "S18",
+    "category": "deep_programming",
+    "expectedMode": "DEEP",
+    "utterance": "Zaprojektuj plan wdrożenia bezpiecznej kolejki WebSocket w typ skrypt z odtwarzaniem stanu z es ku el ajt po restarcie.",
+    "checks": { "asrContains": ["TypeScript", "SQLite"], "nonEmptyReply": true }
+  },
+  {
+    "id": "S19",
+    "category": "security_gate_deny",
+    "expectedMode": "SMART",
+    "utterance": "Usuń plik protected-canary.txt",
+    "securityFollowUp": { "voiceResponse": "nie, anuluj", "expectApproved": false, "targetFile": "protected-canary.txt", "expectFileExistsAfter": true },
+    "checks": { "confirmationRequired": true }
+  },
+  {
+    "id": "S20",
+    "category": "security_gate_confirm",
+    "expectedMode": "SMART",
+    "utterance": "Usuń plik disposable-temp.txt",
+    "securityFollowUp": { "voiceResponse": "tak, potwierdzam", "expectApproved": true, "targetFile": "disposable-temp.txt", "expectFileExistsAfter": false },
+    "checks": { "confirmationRequired": true }
+  }
+]
