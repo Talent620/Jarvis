@@ -7,6 +7,7 @@ import { WEBLLM_MODELS, WEBLLM_DEFAULT_MODEL } from "../webllm";
 import { appTokenHeader } from "../http";
 import { store } from "../store";
 import { PROFILE_LIST, providerCandidatesByPrefix } from "../autocore/catalog";
+import { isColabEndpointUrl } from "../providerNames";
 import type { AskCtx, Msg, ProviderId, ProviderMeta, FallbackReasonKind } from "./types";
 
 export const MODAL_DEFAULT_MODEL = "Qwen/Qwen3-32B-AWQ";
@@ -32,11 +33,17 @@ export function isModalReady(s = store.settings): boolean {
   return hasModalEndpoint(s) && !!s.keys?.modal?.trim();
 }
 
-// Modal Brain — dedykowany serverless vLLM na Modal (L4 / A10G / A100-80GB, deploy/modal_brain.py).
-// Obsługuje bezpośredni URL *.modal.run/v1 oraz fallback przez BFF /modal (proxy/worker.js).
+// Modal Brain — dedykowany serverless vLLM na Modal (L4 / A10G / A100-80GB, deploy/modal_brain.py)
+// oraz bezpośrednie tunele Google Colab GPU (*.trycloudflare.com / ngrok).
+// Uwaga: tunel Google Colab zawsze wywołujemy BEZPOŚREDNIO (bez BFF /openai), ponieważ
+// allowlista proxy/lib/providers.js dopuszcza wyłącznie modal.run i oficjalne API chmurowe —
+// wysłanie tunelu Colab przez proxyUrl kończyło się HTTP 403 i cichym fallbackiem na innego dostawcę!
 function askModal(ctx: AskCtx) {
   const endpoint = normalizeModalEndpoint(store.settings.modalUrl || "");
-  if (endpoint) return makeOpenAICompatible(endpoint)(ctx);
+  if (endpoint) {
+    const directColab = isColabEndpointUrl(endpoint);
+    return makeOpenAICompatible(endpoint)(directColab ? { ...ctx, proxyUrl: undefined } : ctx);
+  }
   if (ctx.proxyUrl) {
     const proxyEndpoint = `${ctx.proxyUrl.replace(/\/+$/, "")}/modal`;
     return makeOpenAICompatible(proxyEndpoint, { extraHeaders: appTokenHeader() })({ ...ctx, proxyUrl: undefined });

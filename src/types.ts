@@ -26,9 +26,11 @@ export interface ChatMessage {
   council?: { members: { label: string; text: string }[]; consensus: string; note: string };
   /** Wiadomość pojawiła się strumieniowo (słowo-po-słowie) — nie animuj jej ponownie maszyną do pisania. */
   streamed?: boolean;
-  /** Który dostawca faktycznie odpowiedział (transparentność multi-providera) + czy zapasowy. */
+  /** Który dostawca i dokładny model faktycznie odpowiedziały + ewentualny fallback i jego powód. */
   via?: string;
+  model?: string;
   fellBack?: boolean;
+  fellBackReason?: string;
   createdAt: number;
 }
 

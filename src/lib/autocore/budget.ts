@@ -13,6 +13,7 @@ import { store } from "../store";
 import { loadUsage, within, totals, forecastMonthlyUsd, recordUsage, parsePricingOverrides } from "../usageTelemetry";
 import type { ProviderId, TokenUsage } from "../providers/types";
 import { PROFILES, budgetPriceFor, costClassOf, type CostClass } from "./catalog";
+import { isColabEndpointUrl } from "../providerNames";
 
 const STORE_KEY = "jarvis.autocore.budget.v1";
 
@@ -80,6 +81,11 @@ export interface GateResult { allowed: boolean; costClass: CostClass; reason?: s
 
 /** Czy wolno wykonać wywołanie (provider, model) teraz. */
 export function budgetGate(p: ProviderId, model: string, now = Date.now()): GateResult {
+  // Google Colab GPU (tunel trycloudflare/ngrok) korzysta z własnej puli kredytów CU
+  // pilnowanej przez colabTelemetry + bezpiecznik hard_stop_cu — nie blokujemy go limitem USD chmury.
+  if (p === "modal" && isColabEndpointUrl(store.settings.modalUrl)) {
+    return { allowed: true, costClass: "local" };
+  }
   const cls = costClass(p, model);
   if (cls === "local" || cls === "free") return { allowed: true, costClass: cls };
   if (B().pending.includes(p)) return { allowed: false, costClass: cls, reason: "nowa usługa może być płatna — zatwierdź limit w AUTOCORE" };

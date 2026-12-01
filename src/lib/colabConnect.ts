@@ -356,6 +356,7 @@ export async function connectColabFromInput(rawInput: string): Promise<ColabConn
     provider: "modal",
     model: resolvedModel,
     modalUrl: `${parsed.url}/v1`,
+    onDeviceOnly: false,
     keys: { ...cur.keys, modal: parsed.token },
   });
 

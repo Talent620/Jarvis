@@ -13,7 +13,7 @@ import { livingPulse, nextBestAction } from "../lib/livingPulse";
 import { requestScreen } from "../lib/navIntent";
 import { lifeEntropy } from "../lib/lifeEntropy";
 import { ideaCollider, dayNumber } from "../lib/ideaCollider";
-import { providerShortName } from "../lib/providerNames";
+import { formatReplyProvenance } from "../lib/providerNames";
 import { buildGuardianHomeWhisper, loadLifeCompass } from "../lib/lifeCompass";
 import ErrorRemedyCard from "./ErrorRemedyCard";
 import { runAutonomousZeroFrictionSetup } from "../lib/autoSetup";
@@ -136,10 +136,19 @@ const MessageBubble = memo(
             onRegenerate={isLastAssistant && onRetry ? onRetry : undefined}
           />
         )}
-        {/* Transparentność: który dostawca odpowiedział (multi-provider — czego ChatGPT/Gemini nie pokażą). */}
-        {m.role === "assistant" && m.via && (
-          <div className="msg-via" style={{ fontSize: 10.5, color: "var(--text-dim)", opacity: 0.7, marginTop: 2, letterSpacing: 0.2 }}>
-            via {providerShortName(m.via)}{m.fellBack ? " · zapasowy" : ""}
+        {/* Transparentność: dokładny dostawca, model oraz ewentualny fallback i jego powód. */}
+        {m.role === "assistant" && (m.via || m.model) && (
+          <div
+            className="msg-via"
+            style={{
+              fontSize: 10.5,
+              color: m.fellBack ? "var(--gold, #f59e0b)" : "var(--text-dim)",
+              opacity: m.fellBack ? 0.92 : 0.75,
+              marginTop: 2,
+              letterSpacing: 0.2,
+            }}
+          >
+            {formatReplyProvenance(m, store.settings.modalUrl)}
           </div>
         )}
         {safeCitations.length > 0 && (

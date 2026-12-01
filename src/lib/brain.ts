@@ -1188,7 +1188,12 @@ export async function askJarvis(
         if (!store.settings.onDeviceOnly && memoryServiceAvailable() && lastUser?.content && res.reply.text) {
           void addMemory([{ role: "user", content: lastUser.content }, { role: "assistant", content: res.reply.text }], memNamespace).catch(() => {});
         }
-        return res.reply;
+        return {
+          ...res.reply,
+          via: usedProv,
+          model: usedModel,
+          fellBack: res.corrected,
+        };
       } catch (e) {
         reportFailure(cortex.provider, cortex.model, cortexKey, e);
         /* spekulacja padła całkowicie — przejdź do zwykłej pętli failoveru */
@@ -1416,7 +1421,7 @@ export async function askJarvis(
           if (isLowConfidence(conf, gate.threshold)) {
             logRouteDecision({ provider, model, kind: k, reason: `${gate.reason ? gate.reason + "; " : ""}eskalacja: niska pewność refleksu (${conf.toFixed(2)})`, fellBack: provider !== primary, tier: "reflex", localConfidence: conf, escalated: true, latencyMs: Date.now() - t0 });
             escalateFallback = {
-              ...reply, via: provider, fellBack: provider !== primary,
+              ...reply, via: provider, model, fellBack: provider !== primary,
               ...(provider !== primary ? { fellBackReason: "lokalny model miał niską pewność odpowiedzi, a mocniejszy dostawca w kolejce nie odpowiedział", fellBackReasonKind: "low_confidence" as const } : {}),
             };
             continue providerLoop; // spróbuj kolejnego (silniejszego) dostawcy

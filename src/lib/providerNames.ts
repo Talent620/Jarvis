@@ -11,3 +11,31 @@ const PROVIDER_SHORT: Record<string, string> = {
 export function providerShortName(id?: string): string {
   return id ? (PROVIDER_SHORT[id] || id) : "";
 }
+
+/** Pure: czy URL wskazuje na tymczasowy tunel Google Colab GPU (bez zależności runtime). */
+export function isColabEndpointUrl(url?: string): boolean {
+  return /trycloudflare\.com|ngrok(?:-free)?\.(?:app|io|dev)|127\.0\.0\.1:8765/i.test(String(url || "").trim());
+}
+
+/** Pure: czytelna nazwa dostawcy odpowiedzi (rozróżnia Google Colab GPU od Modal Brain). */
+export function formatReplyProviderLabel(via?: string, modalUrl?: string): string {
+  if (!via) return "";
+  if (via === "modal" && isColabEndpointUrl(modalUrl)) return "Google Colab GPU";
+  return providerShortName(via);
+}
+
+/** Pure: zwięzły podpis źródła odpowiedzi (faktyczny dostawca + model + ewentualny fallback i powód). */
+export function formatReplyProvenance(
+  msg: { via?: string; model?: string; fellBack?: boolean; fellBackReason?: string },
+  modalUrl?: string,
+): string {
+  const prov = formatReplyProviderLabel(msg.via, modalUrl);
+  if (!prov && !msg.model) return "";
+  const parts: string[] = [];
+  if (prov) parts.push(`via ${prov}`);
+  if (msg.model && msg.model.trim()) parts.push(msg.model.trim());
+  if (msg.fellBack) {
+    parts.push(msg.fellBackReason ? `↪ zapasowy (${msg.fellBackReason})` : "↪ zapasowy");
+  }
+  return parts.join(" · ");
+}
