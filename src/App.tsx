@@ -33,6 +33,7 @@ const LockScreen = lazy(() => import("./components/LockScreen"));
 import Onboarding, { needsOnboarding } from "./components/Onboarding";
 const LicenseGate = lazy(() => import("./components/LicenseGate"));
 const UbuntuQrBridgeModal = lazy(() => import("./components/UbuntuQrBridgeModal"));
+const ModelWarehouseModal = lazy(() => import("./components/ModelWarehouseModal"));
 import { checkActivation, licenseRequired, licenseStatus, licenseExpiryNudge, type LicenseInfo } from "./lib/license";
 const HeadsetMode = lazy(() => import("./components/HeadsetMode"));
 import { watchHeadset } from "./lib/headset";
@@ -322,6 +323,7 @@ export default function App() {
   const [clipSuggest, setClipSuggest] = useState<string>("");
   const [showVoice, setShowVoice] = useState(false);
   const [showUbuntuQr, setShowUbuntuQr] = useState(false);
+  const [showModelWarehouse, setShowModelWarehouse] = useState(false);
   const showAdmin = route.screen === "admin"; const setShowAdmin = screenSetter("admin");
   const showCards = route.screen === "cards"; const setShowCards = screenSetter("cards");
   const showTranscribe = route.screen === "transcribe"; const setShowTranscribe = screenSetter("transcribe");
@@ -2294,6 +2296,16 @@ export default function App() {
                       className="btn"
                       onClick={() => {
                         setShowBrainPopover(false);
+                        setShowModelWarehouse(true);
+                      }}
+                    >
+                      💾 Magazyn Drive (L4/A100)
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => {
+                        setShowBrainPopover(false);
                         setShowGuardian(true);
                       }}
                     >
@@ -2825,6 +2837,14 @@ export default function App() {
       {showUbuntuQr && (
         <ScreenBoundary name="Parowanie Ubuntu QR" onBack={() => setShowUbuntuQr(false)}>
           <UbuntuQrBridgeModal onClose={() => setShowUbuntuQr(false)} />
+        </ScreenBoundary>
+      )}
+      {showModelWarehouse && (
+        <ScreenBoundary name="Magazyn Modeli AI (Drive)" onBack={() => setShowModelWarehouse(false)}>
+          <ModelWarehouseModal
+            onClose={() => setShowModelWarehouse(false)}
+            onOpenStudio={() => setShowStudio(true)}
+          />
         </ScreenBoundary>
       )}
       {showMore && (
