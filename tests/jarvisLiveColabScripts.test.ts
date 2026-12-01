@@ -300,5 +300,69 @@ print(len(code_sources))
     expect(script).toContain("--uninstall");
     expect(script).toContain("--status");
     execFileSync("bash", ["-n", INSTALL_SCRIPT]);
+
+    const colabConnectScript = path.join(REPO_ROOT, "scripts", "connect-colab.sh");
+    expect(fs.existsSync(colabConnectScript)).toBe(true);
+    execFileSync("bash", ["-n", colabConnectScript]);
+  });
+
+  it("Sekcja 7 JARVIS_LIVE_COLAB.ipynb: dobór modelu do VRAM, filtr <think> SSE, kod parowania i format OpenAI SSE", () => {
+    const pySec7Check = `
+import json, sys, time
+nb = json.load(open(sys.argv[1], encoding="utf-8"))
+code_sources = []
+for cell in nb["cells"]:
+    if cell.get("cell_type") == "code":
+        src = "".join(cell.get("source", []))
+        lines = [ln for ln in src.splitlines() if not ln.lstrip().startswith(("!", "%"))]
+        code_sources.append("\\n".join(lines))
+
+ns = {"json": json, "os": __import__("os"), "time": time, "subprocess": __import__("subprocess")}
+cat_src = [s for s in code_sources if "def estimate_vram_fit" in s][0]
+exec(cat_src.split("ACTIVE_LLM_POOL = [")[0], ns)
+sec7_src = [s for s in code_sources if "def pick_interactive_serve_model" in s][0]
+exec(sec7_src.split("if ENABLE_INTERACTIVE_LIVE_SERVER")[0], ns)
+
+hw_t4 = {"vram_gb": 15.0, "quantization_support": {"fp16": True, "bf16": False, "fp8": False, "int4_bnb": True}}
+hw_l4 = {"vram_gb": 24.0, "quantization_support": {"fp16": True, "bf16": True, "fp8": True, "int4_bnb": True}}
+hw_a100_40 = {"vram_gb": 40.0, "quantization_support": {"fp16": True, "bf16": True, "fp8": False, "int4_bnb": True}}
+hw_h100_80 = {"vram_gb": 80.0, "quantization_support": {"fp16": True, "bf16": True, "fp8": True, "int4_bnb": True}}
+
+# AUTO dobiera najmocniejszy mieszczący się model bez OOM
+spec_t4, fit_t4 = ns["pick_interactive_serve_model"]("AUTO", ns["LLM_CATALOG"], hw_t4)
+assert spec_t4 is not None and fit_t4["fits"] is True
+assert spec_t4["id"] in ("speakleash/Bielik-11B-v2.6-Instruct", "mlabonne/Qwen3-14B-abliterated", "huihui-ai/Huihui-Qwen3-8B-abliterated-v2")
+
+spec_l4, fit_l4 = ns["pick_interactive_serve_model"]("AUTO", ns["LLM_CATALOG"], hw_l4)
+assert spec_l4 is not None and fit_l4["fits"] is True
+assert spec_l4["id"] == "dphn/Dolphin-Mistral-24B-Venice-Edition"
+
+spec_a100, fit_a100 = ns["pick_interactive_serve_model"]("AUTO", ns["LLM_CATALOG"], hw_a100_40)
+assert spec_a100 is not None and fit_a100["fits"] is True
+assert spec_a100["id"] == "huihui-ai/Huihui-Qwen3.6-35B-A3B-abliterated"
+
+# Ręczne żądanie 70B FP8 na pojedynczym 80 GB GPU MUSI zostać odrzucone (brak OOM!)
+spec_70, fit_70 = ns["pick_interactive_serve_model"]("NousResearch/Hermes-4-70B-FP8", ns["LLM_CATALOG"], hw_h100_80)
+assert spec_70 is None and fit_70["fits"] is False
+
+# Strumieniowy filtr <think> usuwa bloki rozumowania nawet przy rozbitych tokenach
+f = ns["ThinkStreamFilter"](enabled=True)
+pieces = ["<thi", "nk>wewnętrzne myślenie", "</thi", "nk> Cześć! ", "Działa bez zarzutu."]
+out = "".join(f.push(p) for p in pieces) + f.flush()
+assert out == "Cześć! Działa bez zarzutu.", f"Unexpected filtered output: {out!r}"
+
+# Kod parowania + format SSE OpenAI
+pair = ns["build_colab_pairing_code"]("https://demo-gpu.trycloudflare.com", "demo_session_val_1234", "dphn/Dolphin-Mistral-24B-Venice-Edition")
+assert pair.startswith("jarvis-colab://demo-gpu.trycloudflare.com?")
+assert "demo_session_val_1234" in pair and "Dolphin-Mistral-24B" in pair
+
+sse = ns["format_openai_sse_chunk"]("chatcmpl-1", "demo-model", delta_content="Hej!")
+assert sse.startswith("data: ") and sse.endswith("\\n\\n")
+parsed = json.loads(sse[6:].strip())
+assert parsed["choices"][0]["delta"]["content"] == "Hej!"
+print("SEC7_OK")
+`;
+    const out = execFileSync("python3", ["-c", pySec7Check, NOTEBOOK_PATH], { encoding: "utf8" }).trim();
+    expect(out).toBe("SEC7_OK");
   });
 });

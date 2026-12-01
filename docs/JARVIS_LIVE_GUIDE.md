@@ -117,16 +117,29 @@ curl -s http://127.0.0.1:3230/api/health | jq .
 
 ## 4. Przepływ pracy z Google Colab Pro+ (twardy limit 120 CU)
 
-Notebook [`JARVIS_LIVE_COLAB.ipynb`](../JARVIS_LIVE_COLAB.ipynb) zaprojektowano specjalnie pod konto **Google Colab Pro+ (~1219,31 CU)** z twardym bezpiecznikiem budżetu:
+Notebook [`JARVIS_LIVE_COLAB.ipynb`](../JARVIS_LIVE_COLAB.ipynb) zaprojektowano specjalnie pod konto **Google Colab Pro+ (~1219,31 CU)** w dwóch prostych trybach:
 
-1. Otwórz `JARVIS_LIVE_COLAB.ipynb` w Google Colab i wybierz runtime GPU (**L4** lub **A100**).
-2. Uruchom komórkę diagnostyczną (wykrywa GPU, VRAM, BF16/FP16/4-bit) oraz komórkę montowania Google Drive (`/content/drive/MyDrive/JarvisLive/`).
-3. `ColabCUGuard` na bieżąco liczy zużycie Compute Units i **automatycznie zatrzymuje kolejne etapy przed przekroczeniem `MAX_CU_BUDGET = 120.0 CU`** (~10% salda).
-4. Notebook przetestuje i porówna na polskich zadaniach (codzienna rozmowa, elektronika, programowanie, pamięć, wywołania narzędzi):
-   - modele LLM: **Qwen**, **Gemma**, **GPT-OSS**, **Bielik** (w wariantach kwantyzacji dopasowanych do wykrytej VRAM),
-   - potok głosowy: **Silero VAD → faster-whisper → Streaming LLM → Piper / ElevenLabs / XTTS / Chatterbox**,
-   - rozwiązania **HuggingFace `speech-to-speech`** oraz **Microsoft VibeVoice Streaming ASR / Realtime TTS** (z rzetelną oceną jakości polszczyzny i opóźnień).
-5. Po zakończeniu pobierz `benchmark_report.json` z Google Drive i zaimportuj go jednym poleceniem:
+### Tryb A — Szybka rozmowa na żywo z dużym modelem na GPU Colaba (działa w APK bez PC oraz z PC!)
+1. Otwórz notebook w Google Colab:
+   `https://colab.research.google.com/github/Talent620/Jarvis/blob/feat/jarvis-live-voice/JARVIS_LIVE_COLAB.ipynb`
+2. Wybierz GPU (**L4 24 GB** lub **A100 40/80 GB**).
+3. W Sekcji 2 ustaw `INSTALL_PACKAGES = True`, a w Sekcji 7 ustaw `ENABLE_INTERACTIVE_LIVE_SERVER = True` (`SERVE_MODEL_ID = "AUTO"` sam dobierze najmocniejszy model mieszczący się w VRAM wg `estimate_vram_fit`, np. `Dolphin-Mistral-24B-Venice` na L4 lub `Huihui-Qwen3.6-35B-A3B-abliterated` na A100).
+4. Kliknij **Środowisko wykonawcze → Uruchom wszystko**. Komórka wyświetli 1-linijkowy kod parowania `jarvis-colab://...`:
+   - **W Android APK (nawet przy wyłączonym komputerze!) / przeglądarce:** `⚙ Ustawienia → 🗣 Głos → 🚀 Google Colab Pro+ GPU` → wklej kod → kliknij **⚡ Podłącz GPU z Google Colab**.
+   - **Na komputerze Ubuntu (podpięcie pod pełny silnik `:3230`):**
+     ```bash
+     ./scripts/connect-colab.sh "jarvis-colab://..."
+     # sprawdzenie statusu / odłączenie:
+     ./scripts/connect-colab.sh --status
+     ./scripts/connect-colab.sh --disconnect
+     ```
+5. Token sesji Colab trafia wyłącznie do pamięci RAM serwera (nigdy do Git ani `config/voice_profiles.json`), a po zakończeniu sesji Colab JARVIS automatycznie wraca na lokalną Ollamę.
+
+### Tryb B — Pełny benchmark modeli PL i eksport `benchmark_report.json`
+1. Ustaw `INSTALL_PACKAGES = True` i `RUN_LLM_BENCHMARK = True` (opcjonalnie `RUN_VOICE_BENCHMARK = True`) i kliknij **Uruchom wszystko**.
+2. `ColabCUGuard` na bieżąco liczy zużycie Compute Units i **automatycznie zatrzymuje kolejne etapy przed przekroczeniem `MAX_CU_BUDGET = 120.0 CU`** (~10% salda).
+3. Notebook porównuje na identycznych polskich scenariuszach i 5 sondach fałszywych odmów m.in.: **`Huihui-Qwen3-8B-abliterated-v2`**, **`Dolphin-Mistral-24B-Venice`**, **`Bielik-11B-v2.6`**, **`Huihui-Qwen3.6-35B-A3B-abliterated`**, **`Hermes-4`** (uczciwie jako `neutral_steerable`), **Qwen3**, **Gemma 3** (oznaczone `gated`), **GPT-OSS**, **Silero VAD → faster-whisper → Piper/ElevenLabs/XTTS/Chatterbox**, **HF `speech-to-speech`** oraz **VibeVoice**.
+4. Po zakończeniu pobierz `benchmark_report.json` z Google Drive (`/MyDrive/JARVIS_LIVE/reports/`) i zaimportuj go jednym poleceniem:
 
 ```bash
 # Najpierw bezpieczny podgląd zmian (bez nadpisywania)
@@ -136,7 +149,7 @@ python3 scripts/apply_colab_benchmark.py ~/Pobrane/benchmark_report.json --dry-r
 python3 scripts/apply_colab_benchmark.py ~/Pobrane/benchmark_report.json
 ```
 
-> **Ważne (zgodność z ToS Google Colab):** Colab Pro+ służy do benchmarków, testów modeli i interaktywnych sesji roboczych. Opcjonalny endpoint z ostatniej komórki notebooka wymaga tokenu `Bearer` i nie zawiera żadnych skryptów keep-alive. Do stałego hostingu 24/7 skorzystaj z porównania kosztów w [`docs/JARVIS_LIVE_DEDICATED_SERVER_COSTS.md`](./JARVIS_LIVE_DEDICATED_SERVER_COSTS.md).
+> **Ważne (zgodność z ToS Google Colab):** Colab Pro+ służy do benchmarków, testów modeli i interaktywnych sesji roboczych. Interaktywny serwer w Sekcji 7 wymaga jednorazowego 256-bitowego tokenu `Bearer`, ma twardy auto-shutdown po `INTERACTIVE_SESSION_MAX_MINUTES = 90` oraz bezpiecznik `120 CU`, i **nie zawiera żadnych skryptów keep-alive**. Do stałego hostingu 24/7 skorzystaj z porównania kosztów w [`docs/JARVIS_LIVE_DEDICATED_SERVER_COSTS.md`](./JARVIS_LIVE_DEDICATED_SERVER_COSTS.md).
 
 ---
 

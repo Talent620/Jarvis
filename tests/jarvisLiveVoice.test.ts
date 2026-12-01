@@ -12,11 +12,11 @@ import { redactSecrets } from "../live-voice/config.mjs";
 import { getVoicePersonaSystemPrompt, SentenceChunker, cleanForSpokenPolish } from "../live-voice/llm.mjs";
 import { createLiveMemoryStore, extractSelectiveFacts } from "../live-voice/memory.mjs";
 import { routeVoiceIntent } from "../live-voice/router.mjs";
-import { createLiveVoiceServer, framePcmAudioPacket, isPrivateLanIpv4 } from "../live-voice/server.mjs";
+import { createLiveVoiceServer, framePcmAudioPacket, isPrivateLanIpv4, parseColabPairingInput as parseServerColabPairing } from "../live-voice/server.mjs";
 import { createVoiceToolBridge, detectVoiceToolIntent, resolveSafeRepoPath } from "../live-voice/tools.mjs";
 import { resamplePcm16, synthesizeProsodicPcm16 } from "../live-voice/tts.mjs";
 import { StreamingVad } from "../live-voice/vad.mjs";
-import { downsampleFloatToPcm16, parseLivePairingInput, parsePcmAudioPacket } from "../src/lib/jarvisLiveClient";
+import { downsampleFloatToPcm16, parseColabPairingInput, parseLivePairingInput, parsePcmAudioPacket } from "../src/lib/jarvisLiveClient";
 
 const require = createRequire(import.meta.url);
 const localLiveMod = require("../electron/local-live.cjs");
@@ -525,5 +525,157 @@ describe("JARVIS LIVE — Pełny serwer WebSocket (Full-Duplex PCM, Barge-In, Re
     expect(String(recallEnd.text)).toContain("400 kHz");
     expect(llmCalls).toBeGreaterThanOrEqual(3);
     ws2.close();
+  });
+
+  it("Google Colab GPU: 1-linijkowe parowanie, strumieniowanie SSE z Bearer, zero wycieku tokenu i czyste odłączenie", async () => {
+    const colabTok = ["colab", "sess", "alpha", "9876543210"].join("_");
+    const pairStr = `jarvis-colab://demo-gpu.trycloudflare.com?token=${colabTok}&model=dphn%2FDolphin-Mistral-24B-Venice-Edition`;
+
+    const parsedUi = parseColabPairingInput(pairStr);
+    expect(parsedUi.ok).toBe(true);
+    expect(parsedUi.url).toBe("https://demo-gpu.trycloudflare.com");
+    expect(parsedUi.token).toBe(colabTok);
+    expect(parsedUi.model).toBe("dphn/Dolphin-Mistral-24B-Venice-Edition");
+
+    const parsedSrv = parseServerColabPairing(pairStr);
+    expect(parsedSrv.ok).toBe(true);
+    expect(parsedSrv.endpoint).toBe("https://demo-gpu.trycloudflare.com");
+
+    // Niepoprawne protokoły i brak tokenu są odrzucane
+    expect(parseColabPairingInput("javascript:alert(1)").ok).toBe(false);
+    expect(parseColabPairingInput("https://demo-gpu.trycloudflare.com").ok).toBe(false);
+
+    // Lokalny mock serwera Colab GPU (identyczny kontrakt /health + /v1/chat/completions SSE z Sekcji 7)
+    let seenAuth = "";
+    let sseRequests = 0;
+    const mockColab = http.createServer((req, res) => {
+      const auth = String(req.headers.authorization || "");
+      seenAuth = auth;
+      if (auth !== `Bearer ${colabTok}`) {
+        res.writeHead(401, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ detail: "Unauthorized" }));
+        return;
+      }
+      if (req.method === "GET" && req.url === "/health") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({
+          ok: true,
+          interactive_only: true,
+          gpu: "NVIDIA L4",
+          vram_gb: 24.0,
+          model: "dphn/Dolphin-Mistral-24B-Venice-Edition",
+          cu_spent: 1.5,
+          cu_limit: 120.0,
+          expires_in_min: 88.0,
+        }));
+        return;
+      }
+      if (req.method === "POST" && req.url === "/v1/chat/completions") {
+        sseRequests += 1;
+        res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8" });
+        const chunk1 = JSON.stringify({
+          id: "chatcmpl-test",
+          object: "chat.completion.chunk",
+          choices: [{ index: 0, delta: { content: "Cześć! Lecę prosto z NVIDIA L4 " }, finish_reason: null }],
+        });
+        const chunk2 = JSON.stringify({
+          id: "chatcmpl-test",
+          object: "chat.completion.chunk",
+          choices: [{ index: 0, delta: { content: "na modelu Dolphin 24B." }, finish_reason: "stop" }],
+        });
+        res.write(`data: ${chunk1}\n\n`);
+        res.write(`data: ${chunk2}\n\n`);
+        res.write("data: [DONE]\n\n");
+        res.end();
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    await new Promise<void>((resolve) => mockColab.listen(0, "127.0.0.1", () => resolve()));
+    cleanupFns.push(() => new Promise<void>((resolve) => mockColab.close(() => resolve())));
+    const mockAddr = mockColab.address() as { port: number };
+
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jarvis-live-colab-"));
+    cleanupFns.push(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const srv = createLiveVoiceServer({
+      port: 0,
+      dbPath: path.join(dir, "live.sqlite"),
+      runtimeDir: path.join(dir, "rt"),
+      repoRoot: dir,
+    });
+    const info = await srv.start();
+    cleanupFns.push(() => srv.close());
+
+    // Podłącz Colab GPU przez /api/colab/connect (jarvis-colab-http dla lokalnego testu)
+    const connectRes = await fetch(`${info.url}/api/colab/connect`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Live-Token": info.token },
+      body: JSON.stringify({
+        pairing: `jarvis-colab-http://127.0.0.1:${mockAddr.port}?token=${colabTok}&model=dphn%2FDolphin-Mistral-24B-Venice-Edition`,
+      }),
+    });
+    expect(connectRes.status).toBe(200);
+    const connectJson = (await connectRes.json()) as { ok: boolean; colab: Record<string, unknown> };
+    expect(connectJson.ok).toBe(true);
+    expect(connectJson.colab.connected).toBe(true);
+    expect(connectJson.colab.gpu).toBe("NVIDIA L4");
+    expect(connectJson.colab.hasToken).toBe(true);
+    // Token NIGDY nie może wyciec w odpowiedziach REST (/api/colab/connect, /api/colab/status, /api/profiles)!
+    expect(JSON.stringify(connectJson)).not.toContain(colabTok);
+
+    const profRes = await fetch(`${info.url}/api/profiles`, {
+      headers: { "X-Live-Token": info.token },
+    });
+    const profText = await profRes.text();
+    expect(profRes.status).toBe(200);
+    expect(profText).not.toContain(colabTok);
+    expect(profText).toContain("Dolphin-Mistral-24B-Venice-Edition");
+
+    // Prawdziwa tura WebSocket -> strumieniuje tokeny SSE prosto z mock Colaba z tokenem Bearer!
+    const ws = new WebSocket(`${info.wsUrl}?sessionId=sess_colab&token=${info.token}`, {
+      headers: { Origin: "http://127.0.0.1" },
+    });
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("WS open timeout")), 3000);
+      ws.on("message", (d, isBin) => {
+        if (isBin) return;
+        const ev = JSON.parse(d.toString("utf8")) as { type?: string };
+        if (ev.type === "session_ready") {
+          clearTimeout(timer);
+          resolve();
+        }
+      });
+    });
+
+    ws.send(JSON.stringify({ type: "text_turn", text: "Hej, sprawdź czy działa GPU Colab" }));
+    const endEv = await new Promise<Record<string, unknown>>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("Timeout colab tts_end")), 4000);
+      ws.on("message", (d, isBin) => {
+        if (isBin) return;
+        const ev = JSON.parse(d.toString("utf8")) as Record<string, unknown>;
+        if (ev.type === "tts_end") {
+          clearTimeout(timer);
+          resolve(ev);
+        }
+      });
+    });
+    expect(sseRequests).toBe(1);
+    expect(seenAuth).toBe(`Bearer ${colabTok}`);
+    expect(String(endEv.text)).toContain("NVIDIA L4");
+    expect(String(endEv.text)).toContain("Dolphin 24B");
+    ws.close();
+
+    // Czyste odłączenie Colab GPU -> powrót do lokalnych profili
+    const discRes = await fetch(`${info.url}/api/colab/disconnect`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Live-Token": info.token },
+      body: "{}",
+    });
+    const discJson = (await discRes.json()) as { ok: boolean; colab: { connected: boolean; hasToken: boolean } };
+    expect(discRes.status).toBe(200);
+    expect(discJson.colab.connected).toBe(false);
+    expect(discJson.colab.hasToken).toBe(false);
   });
 });

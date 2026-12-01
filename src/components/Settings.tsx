@@ -4,7 +4,15 @@ import { ArrowRight, BarChart3, BrainCircuit, Check, Clock3, Download, Mail, Pan
 import { store } from "../lib/store";
 import { SETTINGS_TAB_META, DEFAULT_SETTINGS_GROUP, groupOfTab, GOOGLE_PLACES_KEY_WARNING, type SettingsGroup, type SettingsTab } from "../lib/settingsModel";
 import { listSpeechVoices, bestPlVoiceName, speak, activeVoiceLabel, resolveVoiceMode, type NativeVoiceInfo, type VoiceMode } from "../lib/voice";
-import { parseLivePairingInput, probeJarvisLiveHealth } from "../lib/jarvisLiveClient";
+import {
+  COLAB_NOTEBOOK_URL,
+  connectLiveServerToColab,
+  disconnectLiveServerFromColab,
+  parseColabPairingInput,
+  parseLivePairingInput,
+  probeColabHealth,
+  probeJarvisLiveHealth,
+} from "../lib/jarvisLiveClient";
 import { PROVIDER_LIST, PROVIDERS, autoPick, detectProvider, FREE_UNCENSORED, modelBadges } from "../lib/providers/registry";
 import { intelForModel, intelColor } from "../lib/modelIntel";
 import { runIqProbe, verdict, loadIqResult, loadIqResults, saveIqResult } from "../lib/iqProbe";
@@ -119,6 +127,7 @@ const SETTINGS_INDEX: { label: string; tab: Tab; anchor?: string; keys: string }
   { label: "🎨 Studio premium (edycja zdjęć)", tab: "ai", anchor: "set-studio", keys: "studio obraz zdjecie edycja fal flux gemini premium" },
   { label: "🖥 Lokalny model (Ollama, obrazy)", tab: "ai", anchor: "set-ollama", keys: "ollama lokalny serwer stable diffusion obrazy sd model" },
   { label: "🗣 Głos JARVISA (silnik, próbka)", tab: "voice", anchor: "set-voice", keys: "glos voice mowa silnik gemini eleven fish czyta brzmienie ton" },
+  { label: "🚀 Google Colab Pro+ GPU (rozmowa z dużym modelem)", tab: "voice", anchor: "set-colab", keys: "colab google gpu dolphin bielik qwen bez cenzury tunel parowanie apk" },
   { label: "🎤 Mikrofon i nasłuch", tab: "voice", anchor: "set-listen", keys: "mikrofon nasluch sluchanie wake slowo jarvis" },
   { label: "🎭 Osobowość / charakter", tab: "behavior", anchor: "set-persona", keys: "osobowosc charakter persona ton imie zwracanie" },
   { label: "💸 Automat sprzedaży / leady", tab: "behavior", anchor: "set-sales", keys: "sprzedaz leady prospekting oferty firmy" },
@@ -167,6 +176,9 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
   const [siteOsPairCode, setSiteOsPairCode] = useState("");
   const [liveVoiceMsg, setLiveVoiceMsg] = useState("");
   const [liveVoiceBusy, setLiveVoiceBusy] = useState(false);
+  const [colabPairing, setColabPairing] = useState("");
+  const [colabMsg, setColabMsg] = useState("");
+  const [colabBusy, setColabBusy] = useState(false);
   const [memMsg, setMemMsg] = useState("");
   const [memBusy, setMemBusy] = useState(false);
   const [mcpMsg, setMcpMsg] = useState("");
@@ -257,7 +269,10 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
     const merged = { ...s, interfaceMode: store.settings.interfaceMode, ...patch };
     if (merged.provider !== "auto") {
       const meta = PROVIDERS[merged.provider as ProviderId];
-      if (meta && merged.model !== "auto" && !meta.models.some((m) => m.id === merged.model)) merged.model = meta.defaultModel;
+      const keepCustomRemote = merged.provider === "modal" && (Boolean(patch.model) || merged.model.includes("/"));
+      if (meta && merged.model !== "auto" && !keepCustomRemote && !meta.models.some((m) => m.id === merged.model)) {
+        merged.model = meta.defaultModel;
+      }
     }
     setS(merged);
     store.setSettings(merged);
@@ -975,6 +990,9 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                   <label>Model</label>
                   <select value={s.model} onChange={(e) => set({ model: e.target.value })}>
                     <option value="auto">🔵 Auto — domyślny dostawcy{PROVIDERS[s.provider as ProviderId]?.defaultModel ? ` (${modelLabel(s.provider as ProviderId, PROVIDERS[s.provider as ProviderId].defaultModel)})` : ""}</option>
+                    {s.model && s.model !== "auto" && !modelOptions.some((m) => m.id === s.model) && (
+                      <option value={s.model}>🚀 {s.model} (aktywny model Colab / zdalny)</option>
+                    )}
                     {modelOptions.map((m) => {
                       const bdg = modelBadges(m.label);
                       return (
@@ -2345,6 +2363,99 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                 </div>
                 <span className="muted">
                   Na komputerze z Ubuntu działa automatycznie na <code>127.0.0.1:3230</code>. Aby używać tego samego silnika na telefonie <b>Android APK</b> (z pamięcią SQLite i lokalnym GPU/Ollamą), uruchom na PC <code>./scripts/start-jarvis-live.sh --lan</code> i wklej tutaj wyświetlony kod parowania. {liveVoiceMsg}
+                </span>
+              </div>
+
+              <div className="field" id="set-colab">
+                <label>🚀 Google Colab Pro+ GPU — 1-linijkowy kod parowania (działa na APK bez PC oraz z PC!)</label>
+                <input
+                  type="password"
+                  value={colabPairing}
+                  placeholder="Wklej kod jarvis-colab://...trycloudflare.com?token=...&model=... z Sekcji 7 Colab"
+                  onChange={(e) => setColabPairing(e.target.value)}
+                  spellCheck={false}
+                />
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 6 }}>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={colabBusy}
+                    onClick={async () => {
+                      const parsed = parseColabPairingInput(colabPairing);
+                      if (!parsed.ok) {
+                        setColabMsg(`❌ ${parsed.error || "Niepoprawny kod parowania Colab."}`);
+                        return;
+                      }
+                      setColabBusy(true);
+                      setColabMsg("Sprawdzam aktywny serwer GPU w Google Colab…");
+                      const probe = await probeColabHealth(parsed.url, parsed.token, 6000);
+                      if (!probe.ok) {
+                        setColabBusy(false);
+                        setColabMsg(`❌ ${probe.error || "Brak odpowiedzi Google Colab GPU."}`);
+                        return;
+                      }
+                      const resolvedModel = probe.model || parsed.model || "dphn/Dolphin-Mistral-24B-Venice-Edition";
+                      const nextKeys = { ...s.keys, modal: parsed.token };
+                      set({
+                        provider: "modal",
+                        model: resolvedModel,
+                        modalUrl: `${parsed.url}/v1`,
+                        keys: nextKeys,
+                      });
+                      const liveAttach = await connectLiveServerToColab(
+                        s.liveVoiceUrl || "http://127.0.0.1:3230",
+                        s.liveVoiceToken || "",
+                        colabPairing,
+                      );
+                      setColabBusy(false);
+                      setColabPairing("");
+                      const cuPart =
+                        probe.cuSpent != null && probe.cuLimit != null ? ` · ${probe.cuSpent}/${probe.cuLimit} CU` : "";
+                      const scopePart = liveAttach.ok
+                        ? "Podpięto do APK/czatu ORAZ serwera JARVIS Live (:3230)!"
+                        : "Podpięto bezpośrednio do APK/czatu (działa bez PC!).";
+                      setColabMsg(
+                        `✅ Połączono Google Colab GPU: ${probe.gpu || "GPU"} · ${resolvedModel}${cuPart}. ${scopePart}`,
+                      );
+                      toast(`🚀 Google Colab GPU aktywny: ${resolvedModel}`);
+                    }}
+                  >
+                    {colabBusy ? "Łączę…" : "⚡ Podłącz GPU z Google Colab"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={async () => {
+                      await disconnectLiveServerFromColab(s.liveVoiceUrl || "http://127.0.0.1:3230", s.liveVoiceToken || "");
+                      const isColabUrl = /trycloudflare\.com|ngrok|127\.0\.0\.1:8765/i.test(s.modalUrl || "");
+                      if (isColabUrl) {
+                        set({
+                          provider: "auto",
+                          model: "auto",
+                          modalUrl: "",
+                          keys: { ...s.keys, modal: "" },
+                        });
+                      } else if (s.provider === "modal") {
+                        set({ provider: "auto", model: "auto" });
+                      }
+                      setColabPairing("");
+                      setColabMsg("🔌 Odłączono Google Colab GPU — JARVIS wrócił do standardowego silnika / lokalnej Ollamy.");
+                    }}
+                  >
+                    🔌 Odłącz Colab
+                  </button>
+                  <a
+                    className="btn"
+                    href={COLAB_NOTEBOOK_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ textDecoration: "none", display: "inline-flex", alignItems: "center" }}
+                  >
+                    ↗ Otwórz notebook w Colab
+                  </a>
+                </div>
+                <span className="muted">
+                  Otwórz notebook, wybierz GPU (<b>L4</b> lub <b>A100</b>), ustaw <code>ENABLE_INTERACTIVE_LIVE_SERVER = True</code> w Sekcji 7 i wklej tu kod <code>jarvis-colab://…</code>. Działa bezpośrednio na telefonie APK (nawet przy wyłączonym komputerze!) i automatycznie podłącza się też do JARVIS Live PC. {colabMsg}
                 </span>
               </div>
 

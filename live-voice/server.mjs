@@ -163,6 +163,36 @@ export function framePcmAudioPacket(turnId, sampleRate, pcmBuf) {
   return Buffer.concat([hdr, pcmBuf]);
 }
 
+/**
+ * Parsuje 1-linijkowy kod parowania z Google Colab (`jarvis-colab://<host>?token=...&model=...`
+ * lub `https://<host>#token=...&model=...`). Odrzuca nieprawidłowe protokoły.
+ */
+export function parseColabPairingInput(raw) {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return { ok: false, error: "Pusty kod parowania Colab." };
+  const normalized = trimmed
+    .replace(/^jarvis-colab-http:\/\//i, "http://")
+    .replace(/^jarvis-colab:\/\//i, "https://");
+  try {
+    const u = new URL(normalized.includes("://") ? normalized : `https://${normalized}`);
+    if (u.protocol !== "https:" && u.protocol !== "http:") {
+      return { ok: false, error: "Dozwolony jest wyłącznie protokół HTTPS lub HTTP." };
+    }
+    let token = (u.searchParams.get("token") || "").trim();
+    let model = (u.searchParams.get("model") || "").trim();
+    if (u.hash) {
+      const hp = new URLSearchParams(u.hash.replace(/^#/, ""));
+      if (!token) token = (hp.get("token") || "").trim();
+      if (!model) model = (hp.get("model") || "").trim();
+    }
+    const cleanPath = u.pathname.replace(/\/+$/, "").replace(/\/v1(?:\/chat\/completions)?$/i, "");
+    const endpoint = `${u.protocol}//${u.host}${cleanPath}`;
+    return { ok: true, endpoint, token, model };
+  } catch {
+    return { ok: false, error: "Niepoprawny adres lub kod parowania Google Colab." };
+  }
+}
+
 export function createLiveVoiceServer(opts = {}) {
   const allowLan = Boolean(opts.allowLan ?? (process.env.JARVIS_LIVE_ALLOW_LAN === "1" || process.env.JARVIS_LIVE_ALLOW_LAN === "true"));
   const host = opts.host || process.env.JARVIS_LIVE_HOST || (allowLan ? "0.0.0.0" : "127.0.0.1");
@@ -175,6 +205,74 @@ export function createLiveVoiceServer(opts = {}) {
   const ollamaUrl = opts.ollamaUrl || process.env.OLLAMA_HOST || "http://127.0.0.1:11434";
 
   let profilesConfig = loadVoiceProfiles(profilesPath);
+  // Stan aktywnego interaktywnego GPU Google Colab — wyłącznie w pamięci RAM (nigdy na dysku / w Git!)
+  let colabRuntime = {
+    connected: false,
+    endpoint: "",
+    model: "",
+    gpu: "",
+    vramGb: null,
+    cuSpent: null,
+    cuLimit: null,
+    connectedAt: null,
+    apiKey: "",
+  };
+
+  function publicColabState() {
+    return {
+      connected: colabRuntime.connected,
+      endpoint: colabRuntime.endpoint,
+      model: colabRuntime.model,
+      gpu: colabRuntime.gpu,
+      vramGb: colabRuntime.vramGb,
+      cuSpent: colabRuntime.cuSpent,
+      cuLimit: colabRuntime.cuLimit,
+      connectedAt: colabRuntime.connectedAt,
+      hasToken: Boolean(colabRuntime.apiKey),
+    };
+  }
+
+  function sanitizeManualOverride(ov) {
+    if (!ov) return null;
+    const { apiKey: _redacted, ...rest } = ov;
+    return { ...rest, hasApiKey: Boolean(_redacted) };
+  }
+
+  function sanitizeProfilesConfig(cfg) {
+    return {
+      ...cfg,
+      manual_model_override: sanitizeManualOverride(cfg?.manual_model_override),
+    };
+  }
+
+  async function probeColabHealthServer(endpoint, apiKey) {
+    if (typeof opts.colabHealthProbe === "function") {
+      return opts.colabHealthProbe({ endpoint, apiKey });
+    }
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 5000);
+    try {
+      const res = await fetch(`${endpoint.replace(/\/+$/, "")}/health`, {
+        headers: {
+          authorization: `Bearer ${apiKey}`,
+          "x-colab-token": apiKey,
+        },
+        signal: ctrl.signal,
+      });
+      if (!res.ok) {
+        const txt = await res.text().catch(() => "");
+        return { ok: false, error: `Colab HTTP ${res.status}: ${txt.slice(0, 120)}` };
+      }
+      const data = await res.json().catch(() => null);
+      if (!data?.ok) return { ok: false, error: "Serwer Colab nie zwrócił ok=true." };
+      return { ok: true, data };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   const memoryStore = createLiveMemoryStore({ dbPath, chromaUrl: opts.chromaUrl || process.env.CHROMA_URL });
   const asrEngine = createAsrEngine(profilesConfig.asr, { customTranscribe: opts.customTranscribe });
   const ttsEngine = createTtsEngine(profilesConfig.tts, { customSynthesize: opts.customSynthesize });
@@ -247,6 +345,7 @@ export function createLiveVoiceServer(opts = {}) {
         allowLan,
         activeMode: profilesConfig.active_mode || "auto",
         profilesSource: profilesConfig.source || "local_default",
+        colab: publicColabState(),
         hardware: probeHardwareMetrics(),
         memory: memoryStore.stats(),
         asr: asrEngine.capabilities,
@@ -273,8 +372,12 @@ export function createLiveVoiceServer(opts = {}) {
 
     try {
       if (req.method === "GET" && pathname === "/api/profiles") {
+        const prevOverride = profilesConfig.manual_model_override;
         profilesConfig = loadVoiceProfiles(profilesPath);
-        return replyJson(req, res, 200, { ok: true, config: profilesConfig });
+        if (colabRuntime.connected && prevOverride) {
+          profilesConfig.manual_model_override = prevOverride;
+        }
+        return replyJson(req, res, 200, { ok: true, config: sanitizeProfilesConfig(profilesConfig), colab: publicColabState() });
       }
 
       if (req.method === "POST" && pathname === "/api/profiles/mode") {
@@ -288,14 +391,99 @@ export function createLiveVoiceServer(opts = {}) {
                 model: String(body.manualModel).trim(),
                 provider: String(body.manualProvider || "ollama").trim(),
                 endpoint: String(body.manualEndpoint || ollamaUrl).trim(),
+                ...(body.manualApiKey ? { apiKey: String(body.manualApiKey).trim() } : {}),
               }
             : null;
         }
         return replyJson(req, res, 200, {
           ok: true,
           activeMode: profilesConfig.active_mode,
-          manualModelOverride: profilesConfig.manual_model_override,
+          manualModelOverride: sanitizeManualOverride(profilesConfig.manual_model_override),
         });
+      }
+
+      if (req.method === "GET" && pathname === "/api/colab/status") {
+        return replyJson(req, res, 200, { ok: true, colab: publicColabState() });
+      }
+
+      if (req.method === "POST" && pathname === "/api/colab/connect") {
+        const body = await readJsonBody(req);
+        let endpoint = "";
+        let apiKey = "";
+        let model = "";
+
+        if (body.pairing) {
+          const parsed = parseColabPairingInput(body.pairing);
+          if (!parsed.ok) return replyJson(req, res, 400, { ok: false, error: parsed.error });
+          endpoint = parsed.endpoint;
+          apiKey = parsed.token;
+          model = parsed.model;
+        }
+        if (body.url || body.endpoint) {
+          const parsed = parseColabPairingInput(body.url || body.endpoint);
+          if (!parsed.ok) return replyJson(req, res, 400, { ok: false, error: parsed.error });
+          endpoint = parsed.endpoint;
+          if (parsed.token && !apiKey) apiKey = parsed.token;
+          if (parsed.model && !model) model = parsed.model;
+        }
+        if (body.token) apiKey = String(body.token).trim();
+        if (body.model) model = String(body.model).trim();
+
+        if (!endpoint || !apiKey) {
+          return replyJson(req, res, 400, { ok: false, error: "Wymagany jest kod parowania jarvis-colab:// (adres i token sesji)." });
+        }
+
+        const probe = await probeColabHealthServer(endpoint, apiKey);
+        if (!probe.ok) {
+          return replyJson(req, res, 502, {
+            ok: false,
+            error: redactSecrets(`Nie udało się połączyć z Google Colab GPU: ${probe.error || "brak odpowiedzi"}`),
+          });
+        }
+
+        const resolvedModel = String(probe.data?.model || model || "colab-gpu-model").trim();
+        colabRuntime = {
+          connected: true,
+          endpoint,
+          model: resolvedModel,
+          gpu: String(probe.data?.gpu || "Google Colab GPU"),
+          vramGb: typeof probe.data?.vram_gb === "number" ? probe.data.vram_gb : null,
+          cuSpent: typeof probe.data?.cu_spent === "number" ? probe.data.cu_spent : null,
+          cuLimit: typeof probe.data?.cu_limit === "number" ? probe.data.cu_limit : null,
+          connectedAt: new Date().toISOString(),
+          apiKey,
+        };
+        profilesConfig.manual_model_override = {
+          provider: "openai_compatible",
+          endpoint,
+          model: resolvedModel,
+          apiKey,
+        };
+        lastMetrics.activeModel = resolvedModel;
+        lastMetrics.activeProvider = "openai_compatible";
+
+        return replyJson(req, res, 200, {
+          ok: true,
+          colab: publicColabState(),
+        });
+      }
+
+      if (req.method === "POST" && pathname === "/api/colab/disconnect") {
+        colabRuntime = {
+          connected: false,
+          endpoint: "",
+          model: "",
+          gpu: "",
+          vramGb: null,
+          cuSpent: null,
+          cuLimit: null,
+          connectedAt: null,
+          apiKey: "",
+        };
+        profilesConfig.manual_model_override = null;
+        lastMetrics.activeModel = profilesConfig.profiles?.FAST?.model || "qwen3:4b-instruct-2507-q4_K_M";
+        lastMetrics.activeProvider = profilesConfig.profiles?.FAST?.provider || "ollama";
+        return replyJson(req, res, 200, { ok: true, colab: publicColabState() });
       }
 
       if (req.method === "GET" && pathname === "/api/sessions") {
@@ -712,6 +900,7 @@ export function createLiveVoiceServer(opts = {}) {
       activeMode: requestedMode,
       profiles: profilesConfig.profiles,
       colabBenchmark: profilesConfig.colab_benchmark,
+      colab: publicColabState(),
       restoredTurns: restored.turns,
       summary: restored.session.summary || "",
       memory: memoryStore.stats(),

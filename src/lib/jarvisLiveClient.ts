@@ -169,6 +169,154 @@ export async function probeJarvisLiveHealth(baseUrl?: string, timeoutMs = 800, t
   }
 }
 
+export const COLAB_NOTEBOOK_URL =
+  "https://colab.research.google.com/github/Talent620/Jarvis/blob/feat/jarvis-live-voice/JARVIS_LIVE_COLAB.ipynb";
+
+export interface ColabPairingParsed {
+  ok: boolean;
+  url: string;
+  token: string;
+  model: string;
+  error?: string;
+}
+
+/**
+ * Rozpoznaje 1-linijkowy kod parowania z Google Colab (`jarvis-colab://<host>?token=...&model=...`
+ * lub `https://<host>#token=...&model=...`). Bezpieczny dla ES2019 / Chrome 79.
+ */
+export function parseColabPairingInput(raw: string): ColabPairingParsed {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) {
+    return { ok: false, url: "", token: "", model: "", error: "Wklej kod parowania jarvis-colab://… z komórki Sekcji 7 w Google Colab." };
+  }
+  const normalized = trimmed
+    .replace(/^jarvis-colab-http:\/\//i, "http://")
+    .replace(/^jarvis-colab:\/\//i, "https://");
+  try {
+    const u = new URL(normalized.includes("://") ? normalized : `https://${normalized}`);
+    if (u.protocol !== "https:" && u.protocol !== "http:") {
+      return { ok: false, url: "", token: "", model: "", error: "Nieprawidłowy protokół adresu Google Colab." };
+    }
+    let token = (u.searchParams.get("token") || "").trim();
+    let model = (u.searchParams.get("model") || "").trim();
+    if (u.hash) {
+      const hp = new URLSearchParams(u.hash.replace(/^#/, ""));
+      if (!token) token = (hp.get("token") || "").trim();
+      if (!model) model = (hp.get("model") || "").trim();
+    }
+    const cleanPath = u.pathname.replace(/\/+$/, "").replace(/\/v1(?:\/chat\/completions)?$/i, "");
+    const url = `${u.protocol}//${u.host}${cleanPath}`;
+    if (!token) {
+      return { ok: false, url, token: "", model, error: "Kod parowania nie zawiera tokenu sesji (?token=…)." };
+    }
+    return { ok: true, url, token, model };
+  } catch {
+    return { ok: false, url: "", token: "", model: "", error: "Niepoprawny format kodu parowania Google Colab." };
+  }
+}
+
+export interface ColabHealthResult {
+  ok: boolean;
+  gpu?: string;
+  vramGb?: number;
+  model?: string;
+  cuSpent?: number;
+  cuLimit?: number;
+  expiresInMin?: number;
+  error?: string;
+}
+
+export async function probeColabHealth(url: string, token: string, timeoutMs = 4500): Promise<ColabHealthResult> {
+  const base = String(url || "").trim().replace(/\/+$/, "");
+  const tok = String(token || "").trim();
+  if (!base || !tok) return { ok: false, error: "Brak adresu lub tokenu sesji Colab." };
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${base}/health`, {
+      headers: {
+        Authorization: `Bearer ${tok}`,
+        "X-Colab-Token": tok,
+      },
+      signal: ctrl.signal,
+    });
+    if (!res.ok) {
+      return { ok: false, error: `Serwer Colab odrzucił połączenie (HTTP ${res.status}). Sprawdź, czy komórka Sekcji 7 nadal działa.` };
+    }
+    const data = await res.json().catch(() => null);
+    if (!data?.ok) return { ok: false, error: "Nieprawidłowa odpowiedź /health z Google Colab." };
+    return {
+      ok: true,
+      gpu: data.gpu || "Google Colab GPU",
+      vramGb: typeof data.vram_gb === "number" ? data.vram_gb : undefined,
+      model: data.model || undefined,
+      cuSpent: typeof data.cu_spent === "number" ? data.cu_spent : undefined,
+      cuLimit: typeof data.cu_limit === "number" ? data.cu_limit : undefined,
+      expiresInMin: typeof data.expires_in_min === "number" ? data.expires_in_min : undefined,
+    };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Brak połączenia z adresem Colab." };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function resolveLiveTokenForRest(baseUrl: string, explicitToken?: string): Promise<string> {
+  const tok = String(explicitToken || "").trim();
+  if (tok) return tok;
+  const base = normalizeLiveBaseUrl(baseUrl);
+  if (!/^http:\/\/(127\.0\.0\.1|localhost):3230$/i.test(base)) return "";
+  try {
+    const r = await fetch(`${base}/api/session`, { headers: { "X-Live-Client": "jarvis-ui" } });
+    if (!r.ok) return "";
+    const d = (await r.json()) as { token?: string };
+    return String(d?.token || "").trim();
+  } catch {
+    return "";
+  }
+}
+
+export async function connectLiveServerToColab(
+  liveBaseUrl: string,
+  liveToken: string,
+  pairing: string,
+): Promise<{ ok: boolean; colab?: any; error?: string }> {
+  const base = normalizeLiveBaseUrl(liveBaseUrl);
+  const tok = await resolveLiveTokenForRest(base, liveToken);
+  if (!tok) return { ok: false, error: "Serwer JARVIS Live nie odpowiada lokalnie ani z tokenem parowania." };
+  try {
+    const res = await fetch(`${base}/api/colab/connect`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Live-Token": tok },
+      body: JSON.stringify({ pairing }),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data?.ok) return { ok: false, error: data?.error || `HTTP ${res.status}` };
+    return { ok: true, colab: data.colab };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Błąd sieci JARVIS Live" };
+  }
+}
+
+export async function disconnectLiveServerFromColab(
+  liveBaseUrl: string,
+  liveToken: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const base = normalizeLiveBaseUrl(liveBaseUrl);
+  const tok = await resolveLiveTokenForRest(base, liveToken);
+  if (!tok) return { ok: false };
+  try {
+    const res = await fetch(`${base}/api/colab/disconnect`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Live-Token": tok },
+      body: "{}",
+    });
+    return { ok: res.ok };
+  } catch {
+    return { ok: false };
+  }
+}
+
 export class JarvisLiveClient {
   private baseUrl: string;
   private token = "";

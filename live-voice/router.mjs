@@ -71,6 +71,7 @@ export function routeVoiceIntent(text, { requestedMode = "auto", hasImage = fals
         provider: manualOverride.provider || selected.provider,
         endpoint: manualOverride.endpoint || selected.endpoint,
         model: manualOverride.model,
+        ...(manualOverride.apiKey ? { apiKey: manualOverride.apiKey } : {}),
       }
     : selected;
 
