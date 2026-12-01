@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-01T19:30:49.224Z",
+  "generatedAt": "2026-12-01T19:44:23.649Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "c0eab015db780ae56d30b44578d7ef56aeab4983",
-    "shortCommit": "c0eab01",
+    "commit": "ec7e50ecb1e0de4ed97a1758c2bac236c249f418",
+    "shortCommit": "ec7e50e",
     "branch": "feat/jarvis-live-voice",
     "dirty": true,
     "changes": [
@@ -15,9 +15,9 @@
       " M project-memory/reports/lint.json",
       " M project-memory/reports/secret-scan.json",
       " M project-memory/reports/test.json",
-      "?? project-memory/events/20261201T193048946Z-antigravity-colab-routing-audit-and-provenance-transparency.json"
+      "?? project-memory/events/20261201T194423369Z-antigravity-colab-turbo-vllm-gguf-and-drive-cache.json"
     ],
-    "worktreeFingerprint": "2889e8f91b755b81e70c5739448b9f1a0ad13a3be11747bcc78cd65e4273e56d"
+    "worktreeFingerprint": "0e6a5dc579b9c7e09a4df5d2a59caa098ad9ee375a5f8d37d0968607c1cc2c42"
   },
   "repository": {
     "status": "OK",
@@ -39,7 +39,7 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 401
+      "files": 402
     },
     {
       "dir": "src/lib",
@@ -55,7 +55,7 @@
     },
     {
       "dir": "project-memory",
-      "files": 60
+      "files": 61
     },
     {
       "dir": "docs",
@@ -473,6 +473,16 @@
   ],
   "recentCommits": [
     {
+      "hash": "ec7e50e",
+      "date": "2026-12-01T19:44:09Z",
+      "subject": "feat(colab,turbo): vLLM & GGUF llama.cpp Turbo engine with safe Transformers fallback + Google Drive LLM/Whisper cache"
+    },
+    {
+      "hash": "47152f9",
+      "date": "2026-12-01T19:30:49Z",
+      "subject": "chore(memory): record Colab routing audit, provenance transparency & integration tests"
+    },
+    {
       "hash": "c0eab01",
       "date": "2026-12-01T19:30:34Z",
       "subject": "fix(routing,colab,ui): direct Colab tunnel bypass of proxyUrl 403, CU budget gate & visible model/provider/fallback provenance"
@@ -511,70 +521,60 @@
       "hash": "7651c1b",
       "date": "2026-12-01T17:12:37Z",
       "subject": "chore(memory): record zero-friction autonomous setup & readiness hub"
-    },
-    {
-      "hash": "a16911f",
-      "date": "2026-12-01T17:12:36Z",
-      "subject": "feat(ux): autonomous zero-friction setup, 4-pillar readiness hub, universal connector & 1-click voice/error rescue"
-    },
-    {
-      "hash": "af252d3",
-      "date": "2026-12-01T16:50:01Z",
-      "subject": "chore(memory): record Ubuntu desktop polish & Live Voice + Colab verification"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-01T19:23:03.098Z",
-      "commit": "80d66b8915296db0e06f01558fcb1082b90c1776",
-      "logPath": "project-memory/reports/logs/secret-scan-20261201T192302Z.log",
+      "finishedAt": "2026-12-01T19:36:50.734Z",
+      "commit": "47152f9c86edc787439b65f38fdcba2bbd4482c5",
+      "logPath": "project-memory/reports/logs/secret-scan-20261201T193650Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita 80d66b8, HEAD to c0eab01 — kod się różni",
+      "reason": "raport z commita 47152f9, HEAD to ec7e50e — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-01T19:23:28.848Z",
-      "commit": "80d66b8915296db0e06f01558fcb1082b90c1776",
-      "logPath": "project-memory/reports/logs/lint-20261201T192303Z.log",
+      "finishedAt": "2026-12-01T19:37:15.909Z",
+      "commit": "47152f9c86edc787439b65f38fdcba2bbd4482c5",
+      "logPath": "project-memory/reports/logs/lint-20261201T193650Z.log",
       "summary": {
         "problems": null
       },
       "status": "STALE",
-      "reason": "raport z commita 80d66b8, HEAD to c0eab01 — kod się różni",
+      "reason": "raport z commita 47152f9, HEAD to ec7e50e — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-01T19:30:13.943Z",
-      "commit": "80d66b8915296db0e06f01558fcb1082b90c1776",
-      "logPath": "project-memory/reports/logs/test-20261201T192428Z.log",
+      "finishedAt": "2026-12-01T19:43:50.215Z",
+      "commit": "47152f9c86edc787439b65f38fdcba2bbd4482c5",
+      "logPath": "project-memory/reports/logs/test-20261201T193810Z.log",
       "summary": {
-        "testFiles": "Test Files  395 passed (395)",
-        "tests": "Tests  3347 passed (3347)"
+        "testFiles": "Test Files  396 passed (396)",
+        "tests": "Tests  3349 passed (3349)"
       },
       "status": "STALE",
-      "reason": "raport z commita 80d66b8, HEAD to c0eab01 — kod się różni",
+      "reason": "raport z commita 47152f9, HEAD to ec7e50e — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-01T19:24:14.836Z",
-      "commit": "80d66b8915296db0e06f01558fcb1082b90c1776",
-      "logPath": "project-memory/reports/logs/build-20261201T192328Z.log",
+      "finishedAt": "2026-12-01T19:38:00.999Z",
+      "commit": "47152f9c86edc787439b65f38fdcba2bbd4482c5",
+      "logPath": "project-memory/reports/logs/build-20261201T193715Z.log",
       "summary": {
-        "built": "built in 14.79s"
+        "built": "built in 14.92s"
       },
       "status": "STALE",
-      "reason": "raport z commita 80d66b8, HEAD to c0eab01 — kod się różni",
+      "reason": "raport z commita 47152f9, HEAD to ec7e50e — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -756,10 +756,18 @@
     ]
   },
   "events": {
-    "total": 40,
-    "valid": 40,
+    "total": 41,
+    "valid": 41,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261201T194423369Z-antigravity-colab-turbo-vllm-gguf-and-drive-cache.json",
+        "timestamp": "2026-12-01T19:44:23.369Z",
+        "agent": "antigravity",
+        "taskId": "colab-turbo-vllm-gguf-and-drive-cache",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Zbudowac swieze paczki CI (ubuntu.yml i android-v2.yml) na v7-jarvis-live i zaktualizowac karty pobierania."
+      },
       {
         "file": "project-memory/events/20261201T193048946Z-antigravity-colab-routing-audit-and-provenance-transparency.json",
         "timestamp": "2026-12-01T19:30:48.946Z",
@@ -831,20 +839,12 @@
         "taskId": "jarvis-1click-colab-and-live-upgrade",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Install updated v7-jarvis-live APK and open immutable SHA Colab link to test 1-click pairing and Live Voice."
-      },
-      {
-        "file": "project-memory/events/20261201T151945563Z-antigravity-jarvis-autonomous-failover-and-colab-speed.json",
-        "timestamp": "2026-12-01T15:19:45.563Z",
-        "agent": "antigravity",
-        "taskId": "jarvis-autonomous-failover-and-colab-speed",
-        "endCommit": "90489b36bad361a1b0a3f78e1c02136dedb8420e",
-        "nextStep": "Zbudować podpisany APK v7-jarvis-live z poprawkami autonomicznego failoveru i szybkości Colab GPU."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261201T193048946Z-antigravity-colab-routing-audit-and-provenance-transparency.json",
-    "text": "Opcjonalnie przebudowac APK i Ubuntu po potwierdzeniu przez uzytkownika."
+    "from": "project-memory/events/20261201T194423369Z-antigravity-colab-turbo-vllm-gguf-and-drive-cache.json",
+    "text": "Zbudowac swieze paczki CI (ubuntu.yml i android-v2.yml) na v7-jarvis-live i zaktualizowac karty pobierania."
   },
   "decisions": [
     {
@@ -894,5 +894,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "72b03268c39abe998981aee12105b4ca3ebed9f8d44efe0bf7dbec7938c5af76"
+  "integrity": "e50ac64117d7502e858b5d9baf50c1ed4b91df43cc08b2b12afb99465234844d"
 }
