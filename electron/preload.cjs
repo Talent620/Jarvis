@@ -67,6 +67,13 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
     ipcRenderer.on("jarvis:voicemode", listener);
     return () => ipcRenderer.removeListener("jarvis:voicemode", listener);
   },
+  // Deep-linki 1-klik na Ubuntu/Windows (jarvis-colab://..., jarvis://...).
+  consumeDeepLink: () => ipcRenderer.invoke("jarvis:consume-deep-link"),
+  onDeepLink: (cb) => {
+    const listener = (_e, url) => cb(String(url || ""));
+    ipcRenderer.on("jarvis:deep-link", listener);
+    return () => ipcRenderer.removeListener("jarvis:deep-link", listener);
+  },
   // === OMNI-PILOT (płynny kursor, mysz, przewijanie, drag, okna, UTF-8, zrzut ze skalą, Ctrl+Alt+X) ===
   pilotCursorPos: () => ipcRenderer.invoke("jarvis:pilot-cursor-pos"),
   pilotMove: (payload) => ipcRenderer.invoke("jarvis:pilot-move", payload),

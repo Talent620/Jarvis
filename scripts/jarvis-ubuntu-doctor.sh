@@ -70,8 +70,18 @@ run_check() {
   echo ""
   echo "3) Aktywne lokalne usługi JARVIS:"
   check_port 11434 "Ollama (Lokalny LLM)"
+  check_port 3210 "Site OS (Kreator Stron)"
+  check_port 3220 "Jarvis Forge (Autopilot)"
   check_port 3230 "JARVIS Live Voice"
-  check_port 3210 "Jarvis Forge (Autopilot)"
+  if command -v xdg-mime >/dev/null 2>&1; then
+    local handler
+    handler="$(xdg-mime query default x-scheme-handler/jarvis-colab 2>/dev/null || true)"
+    if [[ -n "$handler" ]]; then
+      printf '  ✅ %-24s zarejestrowany (%s)\n' "Deep-link jarvis-colab://" "$handler"
+    else
+      printf '  ℹ️  %-24s niezarejestrowany (zainstaluj JARVIS.deb dla 1-klik z przeglądarki)\n' "Deep-link jarvis-colab://"
+    fi
+  fi
   echo ""
   if command -v adb >/dev/null 2>&1; then
     echo "4) Podłączone telefony Android (ADB):"
@@ -134,8 +144,9 @@ run_apk_adb() {
     echo "📦 Instaluję APK ($apk_path) na telefonie przez ADB…"
     adb install -r "$apk_path"
   fi
-  echo "🔗 Ustawiam szybki tunel USB (adb reverse) dla JARVIS Live (:3230), Forge (:3210) i Ollamy (:11434)…"
+  echo "🔗 Ustawiam szybki tunel USB (adb reverse) dla Live (:3230), Forge (:3220), Site OS (:3210) i Ollamy (:11434)…"
   adb reverse tcp:3230 tcp:3230 || true
+  adb reverse tcp:3220 tcp:3220 || true
   adb reverse tcp:3210 tcp:3210 || true
   adb reverse tcp:11434 tcp:11434 || true
   echo "✅ Gotowe! Telefon ma teraz bezpośredni dostęp 0 ms do usług Ubuntu pod 127.0.0.1."

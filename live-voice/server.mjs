@@ -486,6 +486,81 @@ export function createLiveVoiceServer(opts = {}) {
         return replyJson(req, res, 200, { ok: true, colab: publicColabState() });
       }
 
+      if (req.method === "GET" && pathname === "/api/colab/catalog") {
+        if (!colabRuntime.connected || !colabRuntime.endpoint || !colabRuntime.apiKey) {
+          return replyJson(req, res, 409, { ok: false, error: "Google Colab GPU nie jest obecnie podłączony." });
+        }
+        try {
+          const r = await fetch(`${colabRuntime.endpoint}/api/catalog`, {
+            headers: {
+              Authorization: `Bearer ${colabRuntime.apiKey}`,
+              "X-Colab-Token": colabRuntime.apiKey,
+            },
+            signal: AbortSignal.timeout(5000),
+          });
+          const data = await r.json().catch(() => null);
+          if (!r.ok || !data) {
+            return replyJson(req, res, r.status === 404 ? 404 : 502, {
+              ok: false,
+              error: data?.detail || data?.error || `HTTP ${r.status}`,
+            });
+          }
+          return replyJson(req, res, 200, { ok: true, ...data, colab: publicColabState() });
+        } catch (err) {
+          return replyJson(req, res, 502, {
+            ok: false,
+            error: redactSecrets(`Błąd pobierania katalogu Colab: ${err?.message || "timeout"}`),
+          });
+        }
+      }
+
+      if (req.method === "POST" && pathname === "/api/colab/switch-model") {
+        if (!colabRuntime.connected || !colabRuntime.endpoint || !colabRuntime.apiKey) {
+          return replyJson(req, res, 409, { ok: false, error: "Google Colab GPU nie jest obecnie podłączony." });
+        }
+        const body = await readJsonBody(req);
+        const target = String(body.model_id || body.modelId || body.model || "").trim();
+        if (!target) {
+          return replyJson(req, res, 400, { ok: false, error: "Podaj model_id do załadowania na Colab GPU." });
+        }
+        try {
+          const r = await fetch(`${colabRuntime.endpoint}/api/switch-model`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${colabRuntime.apiKey}`,
+              "X-Colab-Token": colabRuntime.apiKey,
+            },
+            body: JSON.stringify({ model_id: target }),
+            signal: AbortSignal.timeout(150_000),
+          });
+          const data = await r.json().catch(() => null);
+          if (!r.ok || !data?.ok) {
+            return replyJson(req, res, r.status === 404 ? 404 : 502, {
+              ok: false,
+              error: redactSecrets(data?.detail || data?.error || `HTTP ${r.status}`),
+            });
+          }
+          const resolvedModel = String(data.model || target).trim();
+          colabRuntime.model = resolvedModel;
+          if (profilesConfig.manual_model_override) {
+            profilesConfig.manual_model_override.model = resolvedModel;
+          }
+          lastMetrics.activeModel = resolvedModel;
+          return replyJson(req, res, 200, {
+            ok: true,
+            model: resolvedModel,
+            loadSec: data.load_sec ?? null,
+            colab: publicColabState(),
+          });
+        } catch (err) {
+          return replyJson(req, res, 502, {
+            ok: false,
+            error: redactSecrets(`Błąd przełączania modelu na Colab GPU: ${err?.message || "timeout"}`),
+          });
+        }
+      }
+
       if (req.method === "GET" && pathname === "/api/sessions") {
         return replyJson(req, res, 200, { ok: true, sessions: memoryStore.listSessions(30) });
       }
@@ -961,7 +1036,7 @@ export function createLiveVoiceServer(opts = {}) {
               activePersona,
               muted,
               ttsEngine: preferredTtsEngine,
-              manualModelOverride: profilesConfig.manual_model_override,
+              manualModelOverride: sanitizeManualOverride(profilesConfig.manual_model_override),
             });
             break;
 

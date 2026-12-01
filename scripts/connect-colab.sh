@@ -23,6 +23,8 @@ usage() {
   echo "Użycie:"
   echo "  ./scripts/connect-colab.sh \"jarvis-colab://<host>?token=...&model=...\""
   echo "  ./scripts/connect-colab.sh --status"
+  echo "  ./scripts/connect-colab.sh --models"
+  echo "  ./scripts/connect-colab.sh --switch-model <id_modelu>"
   echo "  ./scripts/connect-colab.sh --disconnect"
 }
 
@@ -67,6 +69,53 @@ if [[ "$ARG" == "--status" ]]; then
       }
     })().catch((e) => { console.error("❌", e.message); process.exit(1); });
   ' "$LIVE_URL" "$LIVE_TOKEN"
+  exit 0
+fi
+
+if [[ "$ARG" == "--models" ]]; then
+  node -e '
+    (async () => {
+      const res = await fetch(`${process.argv[1]}/api/colab/catalog`, {
+        headers: { "X-Live-Token": process.argv[2] },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        console.error("❌ Nie udało się pobrać katalogu modeli Colab:", data.error || `HTTP ${res.status}`);
+        process.exit(1);
+      }
+      console.log(`🧠 Modele dostępne na Google Colab GPU (${data.gpu || "GPU"}, ${data.vram_gb || "?"} GB VRAM):`);
+      for (const m of (data.models || [])) {
+        const mark = m.active ? "● AKTYWNY" : (m.fits === false ? "🔒 za mało VRAM" : "○ gotowy");
+        console.log(`  [${mark}] ${m.id} (~${m.est_vram_gb ?? "?"} GB)`);
+      }
+    })().catch((e) => { console.error("❌", e.message); process.exit(1); });
+  ' "$LIVE_URL" "$LIVE_TOKEN"
+  exit 0
+fi
+
+if [[ "$ARG" == "--switch-model" ]]; then
+  TARGET_MODEL="${2:-}"
+  if [[ -z "$TARGET_MODEL" ]]; then
+    echo "❌ Podaj ID modelu, np.: ./scripts/connect-colab.sh --switch-model speakleash/Bielik-11B-v2.6-Instruct" >&2
+    exit 1
+  fi
+  node -e '
+    (async () => {
+      console.log(`⏳ Przełączam model na żywo na Google Colab GPU → ${process.argv[3]}...`);
+      const res = await fetch(`${process.argv[1]}/api/colab/switch-model`, {
+        method: "POST",
+        headers: { "X-Live-Token": process.argv[2], "Content-Type": "application/json" },
+        body: JSON.stringify({ model_id: process.argv[3] }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        console.error("❌ Nie udało się przełączyć modelu:", data.error || `HTTP ${res.status}`);
+        process.exit(1);
+      }
+      const sec = data.loadSec != null ? ` (${data.loadSec} s)` : "";
+      console.log(`✅ Aktywny model na Google Colab GPU: ${data.model}${sec}`);
+    })().catch((e) => { console.error("❌", e.message); process.exit(1); });
+  ' "$LIVE_URL" "$LIVE_TOKEN" "$TARGET_MODEL"
   exit 0
 fi
 

@@ -40,21 +40,48 @@ export function registerIntents(
 ): () => void {
   let disposed = false;
 
+  let lastHandledUrl = "";
+  let lastHandledAt = 0;
+
   const route = (url?: string) => {
-    const colab = extractColabPairingUrl(url);
+    const trimmed = String(url || "").trim();
+    if (!trimmed) return;
+    const now = Date.now();
+    if (trimmed === lastHandledUrl && now - lastHandledAt < 2500) return;
+    lastHandledUrl = trimmed;
+    lastHandledAt = now;
+    const colab = extractColabPairingUrl(trimmed);
     if (colab && onColabPairing) { onColabPairing(colab); return; }
-    if (isBoss(url)) { onBoss?.(); return; }
-    if (isWake(url)) { onWake?.(); return; }
-    const cmd = url ? parseRunUrl(url) : null;
+    if (isBoss(trimmed)) { onBoss?.(); return; }
+    if (isWake(trimmed)) { onWake?.(); return; }
+    const cmd = parseRunUrl(trimmed);
     if (cmd) onCommand(cmd);
   };
 
-  // Skróty / deep-linki przy uruchomieniu.
+  // Skróty / deep-linki przy uruchomieniu (Android/iOS Capacitor).
   App.getLaunchUrl()
     .then((res) => { if (!disposed) route(res?.url); })
     .catch(() => {});
 
   const sub = App.addListener("appUrlOpen", (data) => route(data.url));
+
+  // Deep-linki 1-klik na Ubuntu / Windows Desktop (Electron jarvis-colab://..., jarvis://...).
+  const desktopBridge =
+    typeof window !== "undefined"
+      ? (window as unknown as {
+          jarvisDesktop?: {
+            consumeDeepLink?: () => Promise<string>;
+            onDeepLink?: (cb: (url: string) => void) => () => void;
+          };
+        }).jarvisDesktop
+      : undefined;
+
+  desktopBridge?.consumeDeepLink?.()
+    .then((url) => { if (!disposed && url) route(url); })
+    .catch(() => {});
+  const offDesktopDeepLink = desktopBridge?.onDeepLink?.((url) => {
+    if (!disposed) route(url);
+  });
 
   // Udostępnienia (Android Share → JARVIS).
   const checkShare = () => {
@@ -86,5 +113,6 @@ export function registerIntents(
     disposed = true;
     sub.then((s) => s.remove()).catch(() => {});
     resumeSub.then((s) => s.remove()).catch(() => {});
+    try { offDesktopDeepLink?.(); } catch { /* ignore */ }
   };
 }

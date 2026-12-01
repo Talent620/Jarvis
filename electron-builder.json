@@ -12,6 +12,16 @@
     "target": "nsis",
     "artifactName": "JARVIS.exe"
   },
+  "protocols": [
+    {
+      "name": "JARVIS Deep Link",
+      "schemes": [
+        "jarvis",
+        "jarvis-colab",
+        "jarvis-colab-http"
+      ]
+    }
+  ],
   "linux": {
     "target": [
       "AppImage",
@@ -23,9 +33,10 @@
     "artifactName": "JARVIS.${ext}",
     "desktop": {
       "Name": "JARVIS AI",
-      "Comment": "Autonomiczny asystent AI (AutoCore, lokalna Ollama, MCP, głos i wizja)",
+      "Comment": "Autonomiczny asystent AI (AutoCore, lokalna Ollama, Live Voice, Colab GPU, MCP, głos i wizja)",
       "StartupWMClass": "JARVIS",
-      "Keywords": "AI;Assistant;Voice;Ollama;MCP;JARVIS;"
+      "MimeType": "x-scheme-handler/jarvis;x-scheme-handler/jarvis-colab;x-scheme-handler/jarvis-colab-http;",
+      "Keywords": "AI;Assistant;Voice;Ollama;Colab;MCP;JARVIS;"
     }
   },
   "nsis": {
@@ -54,6 +65,30 @@
       "filter": [
         "*.mjs",
         "modal-bridge.py"
+      ]
+    },
+    {
+      "from": "live-voice",
+      "to": "live-voice",
+      "filter": [
+        "*.mjs"
+      ]
+    },
+    {
+      "from": "config",
+      "to": "config",
+      "filter": [
+        "voice_profiles.json"
+      ]
+    },
+    {
+      "from": "node_modules/ws",
+      "to": "live-voice/node_modules/ws",
+      "filter": [
+        "package.json",
+        "index.js",
+        "wrapper.mjs",
+        "lib/**/*"
       ]
     }
   ]

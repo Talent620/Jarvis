@@ -16,7 +16,14 @@ import { createRequire } from "node:module";
 import path from "node:path";
 
 const require = createRequire(import.meta.url);
-const { DatabaseSync } = require("node:sqlite");
+let DatabaseSync = null;
+try {
+  ({ DatabaseSync } = require("node:sqlite"));
+} catch {
+  // Środowisko starsze niż Node 22.5 (np. wbudowany Node 20 w Electron 33 bez systemowego Node 22)
+  // — przełączamy się płynnie na atomowy magazyn JSON z tym samym API RAG/sesji.
+  DatabaseSync = null;
+}
 
 const NOISE_ONLY_RE = /^(?:cześć|hej|siema|witaj|halo|ok|okej|dobra|jasne|super|fajnie|dzięki|dziękuję|rozumiem|tak|nie|mhm|aha|yhm|stop|stój|przerwij|cisza)[!?. ]*$/i;
 
@@ -214,11 +221,299 @@ function createChromaAdapter(chromaUrl = process.env.CHROMA_URL || "") {
   };
 }
 
-export function createLiveMemoryStore({ dbPath, chromaUrl } = {}) {
+function createJsonFallbackMemoryStore({ resolvedPath, chroma }) {
+  const jsonPath = resolvedPath.endsWith(".json") ? resolvedPath : `${resolvedPath}.json`;
+  let state = { nextTurnId: 1, sessions: {}, turns: [], memories: [] };
+  try {
+    if (fs.existsSync(jsonPath)) {
+      const parsed = JSON.parse(fs.readFileSync(jsonPath, "utf8"));
+      if (parsed && typeof parsed === "object") {
+        state = {
+          nextTurnId: Number(parsed.nextTurnId || 1),
+          sessions: parsed.sessions && typeof parsed.sessions === "object" ? parsed.sessions : {},
+          turns: Array.isArray(parsed.turns) ? parsed.turns : [],
+          memories: Array.isArray(parsed.memories) ? parsed.memories : [],
+        };
+      }
+    }
+  } catch {
+    /* uszkodzony plik — zaczynamy czysto */
+  }
+
+  function persist() {
+    try {
+      const tmp = `${jsonPath}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(state), "utf8");
+      fs.renameSync(tmp, jsonPath);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function ensureSession(sessionId, { title = "Sesja głosowa", mode = "auto" } = {}) {
+    const id = String(sessionId || "default");
+    if (state.sessions[id]) return state.sessions[id];
+    const now = Date.now();
+    state.sessions[id] = { id, title, mode, summary: "", created_at: now, updated_at: now };
+    persist();
+    return state.sessions[id];
+  }
+
+  function listSessions(limit = 20) {
+    return Object.values(state.sessions)
+      .sort((a, b) => (b.updated_at || 0) - (a.updated_at || 0))
+      .slice(0, limit);
+  }
+
+  function summarizeSessionIfNeeded(sessionId) {
+    const all = state.turns.filter((t) => t.session_id === sessionId);
+    if (all.length <= 12) return "";
+    const older = all.slice(0, Math.max(0, all.length - 8));
+    if (!older.length) return "";
+    const bullets = older
+      .slice(-8)
+      .map((t) => {
+        const who = t.role === "user" ? "Użytkownik" : "JARVIS";
+        const snippet = String(t.content || "").replace(/\s+/g, " ").trim().slice(0, 120);
+        return `- ${who}: ${snippet}${t.interrupted ? " [przerwano]" : ""}`;
+      })
+      .join("\n");
+    if (state.sessions[sessionId]) {
+      state.sessions[sessionId].summary = bullets;
+      state.sessions[sessionId].updated_at = Date.now();
+      persist();
+    }
+    return bullets;
+  }
+
+  function saveTurn(sessionId, { role, content, spokenText = "", interrupted = false, mode = "FAST", model = "", latencyMs = 0 }) {
+    const sess = ensureSession(sessionId);
+    const now = Date.now();
+    const id = state.nextTurnId++;
+    state.turns.push({
+      id,
+      session_id: sess.id,
+      role,
+      content: String(content || ""),
+      spoken_text: String(spokenText || content || ""),
+      interrupted: interrupted ? 1 : 0,
+      mode,
+      model,
+      latency_ms: Math.round(latencyMs || 0),
+      created_at: now,
+    });
+    if (state.turns.length > 2000) state.turns = state.turns.slice(-2000);
+    sess.updated_at = now;
+    summarizeSessionIfNeeded(sess.id);
+    persist();
+    return id;
+  }
+
+  function getSessionHistory(sessionId, limit = 16) {
+    const sess = ensureSession(sessionId);
+    const rows = state.turns.filter((t) => t.session_id === sess.id).slice(-limit);
+    return {
+      session: sess,
+      turns: rows.map((r) => ({
+        id: r.id,
+        role: r.role,
+        content: r.content,
+        spokenText: r.spoken_text,
+        interrupted: Boolean(r.interrupted),
+        mode: r.mode,
+        model: r.model,
+        latencyMs: r.latency_ms,
+        createdAt: r.created_at,
+      })),
+    };
+  }
+
+  function toPublicMem(r) {
+    return {
+      id: r.id,
+      category: r.category,
+      key: r.key,
+      content: r.content,
+      importance: r.importance,
+      sourceSession: r.source_session,
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+    };
+  }
+
+  function getMemoryById(id) {
+    const r = state.memories.find((m) => m.id === id);
+    return r ? toPublicMem(r) : null;
+  }
+
+  function addMemory({ category = "project", key = "", content, importance = 0.8, sourceSession = "" }) {
+    const cleanContent = String(content || "").trim();
+    if (!cleanContent || cleanContent.length < 4 || NOISE_ONLY_RE.test(cleanContent)) return null;
+    const cleanCat = ["project", "decision", "preference", "technical", "task"].includes(category) ? category : "project";
+    const cleanKey = (String(key || "").trim() || normalizePl(cleanContent).split(" ").slice(0, 5).join("_")).slice(0, 64);
+    const emb = computeLocalEmbedding(`${cleanKey} ${cleanContent}`);
+    const now = Date.now();
+
+    for (const row of state.memories) {
+      if (row.category !== cleanCat) continue;
+      if (normalizePl(row.content) === normalizePl(cleanContent) || cosineSim(emb, row.embedding || []) >= 0.92) {
+        row.content = cleanContent;
+        row.importance = Math.max(row.importance || 0, importance);
+        row.embedding = emb;
+        row.updated_at = now;
+        persist();
+        void chroma.upsert(row.id, cleanContent, { category: cleanCat, key: cleanKey }, emb);
+        return toPublicMem(row);
+      }
+    }
+
+    const id = `mem_${crypto.randomBytes(6).toString("hex")}`;
+    const item = {
+      id,
+      category: cleanCat,
+      key: cleanKey,
+      content: cleanContent,
+      importance,
+      source_session: sourceSession,
+      embedding: emb,
+      created_at: now,
+      updated_at: now,
+    };
+    state.memories.push(item);
+    persist();
+    void chroma.upsert(id, cleanContent, { category: cleanCat, key: cleanKey }, emb);
+    return toPublicMem(item);
+  }
+
+  function listMemories({ category = "", limit = 100 } = {}) {
+    return state.memories
+      .filter((m) => (!category ? true : m.category === category))
+      .sort((a, b) => (b.updated_at || 0) - (a.updated_at || 0))
+      .slice(0, limit)
+      .map(toPublicMem);
+  }
+
+  function updateMemory(id, { content, category, key, importance } = {}) {
+    const row = state.memories.find((m) => m.id === id);
+    if (!row) return null;
+    if (typeof content === "string" && content.trim()) row.content = content.trim();
+    if (typeof category === "string" && category.trim()) row.category = category.trim();
+    if (typeof key === "string" && key.trim()) row.key = key.trim();
+    if (typeof importance === "number") row.importance = importance;
+    row.embedding = computeLocalEmbedding(`${row.key} ${row.content}`);
+    row.updated_at = Date.now();
+    persist();
+    void chroma.upsert(id, row.content, { category: row.category, key: row.key }, row.embedding);
+    return toPublicMem(row);
+  }
+
+  function deleteMemory(id) {
+    const before = state.memories.length;
+    state.memories = state.memories.filter((m) => m.id !== id);
+    if (state.memories.length < before) {
+      persist();
+      void chroma.remove(id);
+      return true;
+    }
+    return false;
+  }
+
+  async function retrieveContext(query, topK = 5) {
+    const cleanQ = String(query || "").trim();
+    if (!cleanQ) return [];
+    const qEmb = computeLocalEmbedding(cleanQ);
+    const tokens = normalizePl(cleanQ).split(" ").filter((w) => w.length >= 3).slice(0, 8);
+    const scoreMap = new Map();
+    const byId = new Map();
+
+    for (const r of state.memories) {
+      byId.set(r.id, r);
+      const hay = normalizePl(`${r.key} ${r.content}`);
+      let lexHits = 0;
+      for (const tok of tokens) {
+        if (hay.includes(tok)) lexHits += 1;
+      }
+      if (lexHits > 0) {
+        scoreMap.set(r.id, (scoreMap.get(r.id) || 0) + (lexHits / Math.max(1, tokens.length)) * 0.75);
+      }
+      const sim = cosineSim(qEmb, r.embedding || []);
+      if (sim > 0.16) {
+        scoreMap.set(r.id, (scoreMap.get(r.id) || 0) + sim * (0.7 + 0.3 * Number(r.importance || 0.7)));
+      }
+    }
+
+    if (chroma.enabled) {
+      const chromaHits = await chroma.query(qEmb, topK);
+      chromaHits.forEach((hit, idx) => {
+        if (byId.has(hit.id)) {
+          scoreMap.set(hit.id, (scoreMap.get(hit.id) || 0) + 0.8 / (idx + 2));
+        }
+      });
+    }
+
+    return [...scoreMap.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, topK)
+      .map(([id, score]) => {
+        const r = byId.get(id);
+        if (!r) return null;
+        return {
+          id: r.id,
+          category: r.category,
+          key: r.key,
+          content: r.content,
+          importance: r.importance,
+          score: Number(score.toFixed(3)),
+        };
+      })
+      .filter(Boolean);
+  }
+
+  return {
+    ensureSession,
+    listSessions,
+    saveTurn,
+    getSessionHistory,
+    summarizeSessionIfNeeded,
+    addMemory,
+    getMemoryById,
+    listMemories,
+    updateMemory,
+    deleteMemory,
+    retrieveContext,
+    extractAndPersist(sessionId, userText, assistantText = "") {
+      const facts = extractSelectiveFacts(userText, assistantText);
+      const saved = [];
+      for (const f of facts) {
+        const item = addMemory({ ...f, sourceSession: sessionId });
+        if (item) saved.push(item);
+      }
+      return saved;
+    },
+    stats() {
+      return {
+        backend: chroma.enabled ? "json-fallback+vectors+chromadb" : "json-fallback+vectors",
+        dbPath: jsonPath,
+        chromaConnected: chroma.enabled,
+        memoriesCount: state.memories.length,
+        sessionsCount: Object.keys(state.sessions).length,
+        turnsCount: state.turns.length,
+      };
+    },
+    close() {
+      persist();
+    },
+  };
+}
+
+export function createLiveMemoryStore({ dbPath, chromaUrl, forceJsonFallback = false } = {}) {
   const resolvedPath = dbPath || path.resolve(".jarvis-live", "memory.sqlite");
   fs.mkdirSync(path.dirname(resolvedPath), { recursive: true });
-  const db = new DatabaseSync(resolvedPath);
   const chroma = createChromaAdapter(chromaUrl);
+  if (!DatabaseSync || forceJsonFallback) {
+    return createJsonFallbackMemoryStore({ resolvedPath, chroma });
+  }
+  const db = new DatabaseSync(resolvedPath);
 
   db.exec(`
     PRAGMA journal_mode = WAL;

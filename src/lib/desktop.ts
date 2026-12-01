@@ -49,6 +49,8 @@ export interface JarvisDesktop {
   clipWatch(enabled: boolean): Promise<boolean>;
   onClipboard(cb: (text: string) => void): () => void;
   onVoiceMode(cb: () => void): () => void;
+  consumeDeepLink?(): Promise<string>;
+  onDeepLink?(cb: (url: string) => void): () => void;
   // OMNI-PILOT
   pilotCursorPos?(): Promise<{ ok: boolean; x?: number; y?: number; estimated?: boolean; error?: string }>;
   pilotMove?(payload: { mode?: "relative" | "absolute" | "named"; dx?: number; dy?: number; x?: number; y?: number; preset?: string; smooth?: boolean }): Promise<{ ok: boolean; x?: number; y?: number; error?: string }>;

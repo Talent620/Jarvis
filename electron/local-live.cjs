@@ -1,8 +1,26 @@
 // Controlled lifecycle for the bundled local JARVIS Live Voice Engine (loopback-only :3230).
 const http = require("node:http");
-const { spawn } = require("node:child_process");
+const { spawn, execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
+
+/** Wybierz systemowy Node >=22.5 (pełny SQLite WAL+FTS5), a jeśli brak — wbudowany runtime Electrona (fallback JSON). */
+function resolveLiveRuntime(execPath) {
+  try {
+    const out = execFileSync("node", ["-e", "require('node:sqlite');process.stdout.write(process.execPath)"], {
+      timeout: 1200,
+      stdio: ["ignore", "pipe", "ignore"],
+      windowsHide: true,
+    });
+    const sysNode = String(out || "").trim();
+    if (sysNode && fs.existsSync(sysNode)) {
+      return { bin: sysNode, asElectronNode: false };
+    }
+  } catch {
+    /* brak systemowego Node >=22.5 — używamy wbudowanej binarki Electrona */
+  }
+  return { bin: execPath, asElectronNode: true };
+}
 
 function isLocalLive(raw, port = 3230) {
   try {
@@ -75,18 +93,24 @@ function createLocalLiveManager({ paths, execPath = process.execPath, port = 323
       let spawnError = "";
       let exited = false;
       try {
-        child = start(execPath, [paths.script], {
+        const runtime = execPath === process.execPath ? resolveLiveRuntime(execPath) : { bin: execPath, asElectronNode: true };
+        const childEnv = {
+          ...process.env,
+          JARVIS_LIVE_PORT: String(port),
+          JARVIS_LIVE_RUNTIME_DIR: paths.runtime,
+          JARVIS_LIVE_DB_PATH: paths.dbPath,
+        };
+        if (runtime.asElectronNode) {
+          childEnv.ELECTRON_RUN_AS_NODE = "1";
+        } else {
+          delete childEnv.ELECTRON_RUN_AS_NODE;
+        }
+        child = start(runtime.bin, [paths.script], {
           shell: false,
           stdio: "ignore",
           windowsHide: true,
           cwd: paths.defaultRepo || process.cwd(),
-          env: {
-            ...process.env,
-            ELECTRON_RUN_AS_NODE: "1",
-            JARVIS_LIVE_PORT: String(port),
-            JARVIS_LIVE_RUNTIME_DIR: paths.runtime,
-            JARVIS_LIVE_DB_PATH: paths.dbPath,
-          },
+          env: childEnv,
         });
       } catch (error) {
         return { ok: false, error: `Nie udało się uruchomić JARVIS Live Voice: ${error.message}` };

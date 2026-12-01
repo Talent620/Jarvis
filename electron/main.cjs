@@ -236,6 +236,12 @@ function createWindow() {
     return { action: "deny" };
   });
 
+  mainWindow.webContents.on("did-finish-load", () => {
+    if (pendingDeepLink && mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send("jarvis:deep-link", pendingDeepLink);
+    }
+  });
+
   ["resize", "move", "close"].forEach((ev) => mainWindow.on(ev, () => saveState(mainWindow)));
   mainWindow.on("closed", () => {
     mainWindow = null;
@@ -966,19 +972,71 @@ function registerDesktopControl() {
 
 let desktopPilotInstance = null;
 
+// Bezpieczna ekstrakcja deep-linków (jarvis://, jarvis-colab://, jarvis-colab-http://) dla 1-klik parowania na Ubuntu/Windows.
+const DEEP_LINK_RE = /^jarvis(?:-colab(?:-http)?)?:\/\/[^\s]{1,2000}$/i;
+function isValidDeepLink(raw) {
+  const s = String(raw || "").trim();
+  if (!DEEP_LINK_RE.test(s)) return false;
+  for (let i = 0; i < s.length; i += 1) {
+    if (s.charCodeAt(i) < 32) return false;
+  }
+  return true;
+}
+function extractDeepLinkFromArgv(argv) {
+  if (!Array.isArray(argv)) return "";
+  for (const raw of argv) {
+    const s = String(raw || "").trim();
+    if (isValidDeepLink(s)) return s;
+  }
+  return "";
+}
+let pendingDeepLink = extractDeepLinkFromArgv(process.argv);
+
+function dispatchDeepLink(rawUrl) {
+  const clean = String(rawUrl || "").trim();
+  if (!isValidDeepLink(clean)) return;
+  pendingDeepLink = clean;
+  summonWindow();
+  if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isLoading()) {
+    mainWindow.webContents.send("jarvis:deep-link", clean);
+  }
+}
+
 // Tylko jedna instancja aplikacji.
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
 } else {
-  app.on("second-instance", () => {
+  app.on("second-instance", (_event, argv) => {
+    const deepLink = extractDeepLinkFromArgv(argv);
+    if (deepLink) {
+      dispatchDeepLink(deepLink);
+      return;
+    }
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
       mainWindow.focus();
     }
   });
 
+  app.on("open-url", (event, url) => {
+    event.preventDefault();
+    dispatchDeepLink(url);
+  });
+
   app.whenReady().then(() => {
+    // Rejestracja protokołów 1-klik (jarvis-colab:// z Google Colab, jarvis:// skróty).
+    if (app.isPackaged) {
+      for (const scheme of ["jarvis", "jarvis-colab", "jarvis-colab-http"]) {
+        try {
+          app.setAsDefaultProtocolClient(scheme);
+        } catch {
+          /* środowisko headless lub bez xdg-mime — pomijamy bez błędu */
+        }
+      }
+    }
+
     // Mikrofon/kamera (rozmowa na żywo, HUD) — tylko media; inne prośby odrzucamy.
     const ALLOWED_PERMISSIONS = new Set(["media", "audioCapture", "videoCapture", "mediaKeySystem", "speaker-selection"]);
     session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(ALLOWED_PERMISSIONS.has(perm)));
@@ -1090,6 +1148,12 @@ if (!gotLock) {
       if (!mainWindow || mainWindow.isDestroyed() || event?.sender !== mainWindow.webContents) return false;
       setClipWatch(!!enabled);
       return true;
+    });
+    ipcMain.handle("jarvis:consume-deep-link", (event) => {
+      if (!mainWindow || mainWindow.isDestroyed() || event?.sender !== mainWindow.webContents) return "";
+      const out = pendingDeepLink || "";
+      pendingDeepLink = "";
+      return out;
     });
 
     app.on("activate", () => {
