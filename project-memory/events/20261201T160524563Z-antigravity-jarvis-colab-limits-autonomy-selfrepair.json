@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-01T16:05:24.563Z",
+  "taskId": "jarvis-colab-limits-autonomy-selfrepair",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "c3fe110",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Added Google Colab CU analytics & user-configurable session/daily/monthly/pool limits with auto-disconnect guardrail, 5-account tracker (1200x5=6000 CU) and live /api/limits notebook endpoint; fixed healthCheck Colab model-mismatch reset; built 3-tier selfRepairAgent (Runtime heal, APK/Ubuntu audit+wake, Forge code self-repair with consent gate) + 1-click setup profiles in Guardian; added 4 autonomous tools in tools.ts and scripts/jarvis-ubuntu-doctor.sh.",
+  "changedFiles": [
+    "JARVIS_COLAB_LIVE_PHONE.ipynb",
+    "JARVIS_LIVE_COLAB.ipynb",
+    "package.json",
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "roject-memory/CURRENT_STATE.json",
+    "scripts/jarvis-ubuntu-doctor.sh",
+    "src/App.tsx",
+    "src/components/CostPanel.tsx",
+    "src/components/Guardian.tsx",
+    "src/lib/brain.ts",
+    "src/lib/colabConnect.ts",
+    "src/lib/colabTelemetry.ts",
+    "src/lib/healthCheck.ts",
+    "src/lib/permissions.ts",
+    "src/lib/selfRepairAgent.ts",
+    "src/lib/tools.ts",
+    "tests/colabTelemetryAndSelfRepair.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "vitest 10 suites=104/104 PASS; npm run test:e2e:xvfb=10/10 PASS; ./scripts/jarvis-ubuntu-doctor.sh --check",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "STALE",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "c3fe110c8030ada1c929c12668de8d80cd270cd7",
+      "reportDigest": "14fccc56177fa4d313c819f2a20b07c9fba1411e2d35935a8eedf22f6e5c7e51",
+      "finishedAt": "2026-12-01T16:04:13.784Z",
+      "summary": "raport z commita c3fe110, HEAD to 244b94b — kod się różni · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "c3fe110c8030ada1c929c12668de8d80cd270cd7",
+      "reportDigest": "19fad36ea1522a924de0e4eb1ca4473e90e075a1e7963f4bc5d45bb362686b93",
+      "finishedAt": "2026-12-01T16:04:39.269Z",
+      "summary": "raport z commita c3fe110, HEAD to 244b94b — kod się różni"
+    },
+    {
+      "check": "build",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "c3fe110c8030ada1c929c12668de8d80cd270cd7",
+      "reportDigest": "ab3a722458dcc8f9200eebe9063d8b270a9d6ec4515eb1692a47f29c1b4e0855",
+      "finishedAt": "2026-12-01T16:05:24.083Z",
+      "summary": "raport z commita c3fe110, HEAD to 244b94b — kod się różni · built in 15.59s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Install updated v7-jarvis-live APK and open immutable SHA Colab link; on Ubuntu run npm run ubuntu:doctor or npm run ubuntu:fix.",
+  "relatedDecisions": [],
+  "redactions": 0
+}
