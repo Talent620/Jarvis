@@ -50,6 +50,11 @@ describe("JARVIS LIVE — Colab Pro+ Notebook, voice_profiles.json & systemd ass
     expect(fullText).toMatch(/Chatterbox/i);
     expect(fullText).toContain("huggingface/speech-to-speech");
     expect(fullText).toContain("VibeVoice");
+    expect(fullText).toContain("dphn/Dolphin-Mistral-24B-Venice-Edition");
+    expect(fullText).toContain("NousResearch/Hermes-4-14B");
+    expect(fullText).toContain("mlabonne/Qwen3-14B-abliterated");
+    expect(fullText).toContain("speakleash/Bielik-11B-v2.6-Instruct");
+    expect(fullText).toContain("PREFER_UNCENSORED_IN_PROFILES");
 
     // 4) Zgodność z ToS Colaba — ZERO fałszywych skryptów keep-alive klikających DOM
     expect(fullText).not.toMatch(/setInterval\s*\([^)]*ConnectButton/i);
