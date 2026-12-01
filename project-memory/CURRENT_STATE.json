@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-01T13:19:16.839Z",
+  "generatedAt": "2026-12-01T14:08:31.677Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "824ec9c4358179df870ad3fd4dafa499b195833d",
-    "shortCommit": "824ec9c",
+    "commit": "55fae25e52979180a76df077419306255b0fc61e",
+    "shortCommit": "55fae25",
     "branch": "feat/jarvis-live-voice",
     "dirty": false,
     "changes": [
-      "?? project-memory/events/20261201T131916572Z-antigravity-jarvis-live-colab-interactive-gpu.json"
+      "?? project-memory/events/20261201T140831446Z-antigravity-jarvis-colab-phone-1click.json"
     ],
-    "worktreeFingerprint": "c4197290604ab54de109bc86b385e889cb3b00d8f4ac2be90aae42273c0fa18f"
+    "worktreeFingerprint": "4d1b36bd2f95c8192d9d705f57117097a713bfaf444b91de08eccd1dcd023ddc"
   },
   "repository": {
     "status": "OK",
@@ -53,11 +53,11 @@
     },
     {
       "dir": "project-memory",
-      "files": 46
+      "files": 47
     },
     {
       "dir": "(root)",
-      "files": 21
+      "files": 22
     },
     {
       "dir": "scripts",
@@ -460,6 +460,16 @@
   ],
   "recentCommits": [
     {
+      "hash": "55fae25",
+      "date": "2026-12-01T14:08:31Z",
+      "subject": "feat(colab): add 1-click mobile-friendly JARVIS_COLAB_LIVE_PHONE.ipynb with Colab Form dropdowns and copy-for-APK button"
+    },
+    {
+      "hash": "740b6e8",
+      "date": "2026-12-01T13:19:17Z",
+      "subject": "docs(memory): record jarvis-live-colab-interactive-gpu event"
+    },
+    {
       "hash": "824ec9c",
       "date": "2026-12-01T13:19:02Z",
       "subject": "feat(colab): interactive streaming GPU server (SSE+Bearer+ToS guard), 1-paste APK/PC pairing & connect-colab.sh"
@@ -498,16 +508,6 @@
       "hash": "fca61ee",
       "date": "2026-12-01T12:15:19Z",
       "subject": "docs(memory): record jarvis-live-voice-intelligence event & verified state (386/386, 3278/3278, 20/20 PL E2E)"
-    },
-    {
-      "hash": "8b0ddca",
-      "date": "2026-12-01T12:14:49Z",
-      "subject": "test(live-voice,docs): Phase 6 unit/integration suites, 20/20 PL live-Ollama E2E, KV-cache/tools fixes, ADR-0010 & guide"
-    },
-    {
-      "hash": "719aacf",
-      "date": "2026-12-01T11:30:37Z",
-      "subject": "feat(live-voice): Phase 3-5 real-time WebSocket engine, SQLite/ChromaDB memory, security gate, systemd service & Live Studio UI"
     }
   ],
   "checks": {
@@ -521,7 +521,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita 719aacf, HEAD to 824ec9c — kod się różni",
+      "reason": "raport z commita 719aacf, HEAD to 55fae25 — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -534,7 +534,7 @@
         "problems": null
       },
       "status": "STALE",
-      "reason": "raport z commita 719aacf, HEAD to 824ec9c — kod się różni",
+      "reason": "raport z commita 719aacf, HEAD to 55fae25 — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -548,7 +548,7 @@
         "tests": "Tests  3278 passed (3278)"
       },
       "status": "STALE",
-      "reason": "raport z commita 719aacf, HEAD to 824ec9c — kod się różni",
+      "reason": "raport z commita 719aacf, HEAD to 55fae25 — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -561,7 +561,7 @@
         "built": "built in 16.21s"
       },
       "status": "STALE",
-      "reason": "raport z commita 719aacf, HEAD to 824ec9c — kod się różni",
+      "reason": "raport z commita 719aacf, HEAD to 55fae25 — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -743,10 +743,18 @@
     ]
   },
   "events": {
-    "total": 26,
-    "valid": 26,
+    "total": 27,
+    "valid": 27,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261201T140831446Z-antigravity-jarvis-colab-phone-1click.json",
+        "timestamp": "2026-12-01T14:08:31.446Z",
+        "agent": "antigravity",
+        "taskId": "jarvis-colab-phone-1click",
+        "endCommit": "55fae25e52979180a76df077419306255b0fc61e",
+        "nextStep": "Użytkownik otwiera JARVIS_COLAB_LIVE_PHONE.ipynb na telefonie, klika ▶ i wkleja kod do APK v7-jarvis-live."
+      },
       {
         "file": "project-memory/events/20261201T131916572Z-antigravity-jarvis-live-colab-interactive-gpu.json",
         "timestamp": "2026-12-01T13:19:16.572Z",
@@ -818,20 +826,12 @@
         "taskId": "jarvis-v6-pioneer-updater-flow",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Wypchnąć gałąź feat/jarvis-forge-evolution (bez ruszania main), uruchomić workflow CI dla Ubuntu (.AppImage/.deb), Windows (.exe) i Androida (.apk) oraz zweryfikować artefakty w GitHub Release latest."
-      },
-      {
-        "file": "project-memory/events/20261127T162844690Z-antigravity-jarvis-forge-phase5-closeout-acceptance.json",
-        "timestamp": "2026-11-27T16:28:44.690Z",
-        "agent": "antigravity",
-        "taskId": "jarvis-forge-phase5-closeout-acceptance",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Wykonać manualny odbiór fizycznego Ubuntu wg sekcji E.2 docs/JARVIS_FINAL_ACCEPTANCE.md (npm install + Electron, npm run forge:accept 7/7, npm run electron:dev + IPC, żywe zadanie z pauzą/wznowieniem), potem decyzja o merge do main."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261201T131916572Z-antigravity-jarvis-live-colab-interactive-gpu.json",
-    "text": "Zbudować podpisany APK v7-jarvis-live z nową sekcją Google Colab GPU i oddać użytkownikowi gotowy link Colab + APK."
+    "from": "project-memory/events/20261201T140831446Z-antigravity-jarvis-colab-phone-1click.json",
+    "text": "Użytkownik otwiera JARVIS_COLAB_LIVE_PHONE.ipynb na telefonie, klika ▶ i wkleja kod do APK v7-jarvis-live."
   },
   "decisions": [
     {
@@ -881,5 +881,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "26be5fac4ce1b394e2e004b55cfba5844abf450dc299b52fb8e07811200ef32a"
+  "integrity": "ce4f959fcfd716bb9e257427bf0bcc65e81cc94ce822d27fe6ea0934d824db71"
 }
