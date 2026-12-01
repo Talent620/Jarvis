@@ -55,6 +55,9 @@ def validate_benchmark_report(report: dict[str, Any]) -> list[str]:
     if contains_secret(report):
         errors.append("Wykryto potencjalny klucz API/token w benchmark_report.json — odrzucono ze względów bezpieczeństwa.")
 
+    if "executed_models_count" in report and int(report.get("executed_models_count") or 0) <= 0:
+        errors.append("Raport ma executed_models_count == 0 (nie uruchomiono żadnego modelu) — nie nadpisuję profili.")
+
     selected = report.get("selected_profiles")
     if not isinstance(selected, dict):
         errors.append("Brak sekcji 'selected_profiles' (wymagane klucze: FAST, SMART, DEEP).")
@@ -64,6 +67,8 @@ def validate_benchmark_report(report: dict[str, Any]) -> list[str]:
             if not isinstance(entry, dict):
                 errors.append(f"Brak profilu '{mode}' w 'selected_profiles'.")
                 continue
+            if entry.get("benchmark_executed") is False:
+                errors.append(f"Profil '{mode}' ma benchmark_executed=False — nie można zaimportować nieuruchomionego benchmarku.")
             if not str(entry.get("model") or "").strip():
                 errors.append(f"Profil '{mode}' nie określa nazwy modelu ('model').")
 
@@ -151,7 +156,13 @@ def merge_benchmark_into_profiles(
             "tok_per_s": _safe_float(metrics.get("tok_per_s")),
             "polish_score": _safe_float(metrics.get("polish_score")),
             "tool_score": _safe_float(metrics.get("tool_score")),
+            "directness_score": _safe_float(metrics.get("directness_score")),
+            "unjustified_refusal_rate_pct": _safe_float(metrics.get("unjustified_refusal_rate_pct")),
             "composite_score": _safe_float(metrics.get("composite_score")),
+            "alignment_profile": rec.get("alignment_profile"),
+            "architecture": rec.get("architecture"),
+            "total_params_b": _safe_float(rec.get("total_params_b")),
+            "active_params_b": _safe_float(rec.get("active_params_b")),
             "quantization": rec.get("quantization"),
             "license": rec.get("license"),
         }

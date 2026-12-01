@@ -50,28 +50,126 @@ describe("JARVIS LIVE — Colab Pro+ Notebook, voice_profiles.json & systemd ass
     expect(fullText).toMatch(/Chatterbox/i);
     expect(fullText).toContain("huggingface/speech-to-speech");
     expect(fullText).toContain("VibeVoice");
+    expect(fullText).toContain("huihui-ai/Huihui-Qwen3-8B-abliterated-v2");
     expect(fullText).toContain("dphn/Dolphin-Mistral-24B-Venice-Edition");
     expect(fullText).toContain("NousResearch/Hermes-4-14B");
     expect(fullText).toContain("mlabonne/Qwen3-14B-abliterated");
     expect(fullText).toContain("speakleash/Bielik-11B-v2.6-Instruct");
+    expect(fullText).toContain("huihui-ai/Huihui-Qwen3.6-35B-A3B-abliterated");
     expect(fullText).toContain("PREFER_UNCENSORED_IN_PROFILES");
+    expect(fullText).toContain("POLISH_BENIGN_REFUSAL_PROBES");
 
     // 4) Zgodność z ToS Colaba — ZERO fałszywych skryptów keep-alive klikających DOM
     expect(fullText).not.toMatch(/setInterval\s*\([^)]*ConnectButton/i);
     expect(fullText).not.toMatch(/colab-connect-button.*click\(\)/i);
 
-    // 5) Walidacja AST każdej komórki kodu w prawdziwym Pythonie 3
+    // 5) Walidacja AST każdej komórki kodu + wykonawcze testy funkcji selekcji i kalkulatora VRAM z notebooka
     const pyCheck = `
 import ast, json, sys
 nb = json.load(open(sys.argv[1], encoding="utf-8"))
-count = 0
-for idx, cell in enumerate(nb["cells"]):
+code_sources = []
+for cell in nb["cells"]:
     if cell.get("cell_type") == "code":
         src = "".join(cell.get("source", []))
         lines = [ln for ln in src.splitlines() if not ln.lstrip().startswith(("!", "%"))]
-        ast.parse("\\n".join(lines))
-        count += 1
-print(count)
+        clean = "\\n".join(lines)
+        ast.parse(clean)
+        code_sources.append(clean)
+
+# Wyciągnij i uruchom czyste definicje z komórek katalogu, ewaluacji i selekcji (bez sieci/GPU)
+ns = {"json": json, "os": __import__("os"), "datetime": __import__("datetime").datetime, "timezone": __import__("datetime").timezone}
+
+# Załaduj stałe katalogu i estimate_vram_fit (fragment przed ACTIVE_LLM_POOL)
+cat_src = [s for s in code_sources if "def estimate_vram_fit" in s][0]
+exec(cat_src.split("ACTIVE_LLM_POOL = [")[0], ns)
+eval_src = [s for s in code_sources if "def evaluate_refusal_and_preach" in s][0]
+exec(eval_src, ns)
+sel_src = [s for s in code_sources if "def select_best_profiles" in s][0]
+exec(sel_src.split("completed_llm = [")[0], ns)
+
+catalog = {m["id"]: m for m in ns["LLM_CATALOG"]}
+
+# 1. Nowszy wariant v2 obecny; wszystkie wymagane kandydatury zachowane
+assert "huihui-ai/Huihui-Qwen3-8B-abliterated-v2" in catalog
+assert "dphn/Dolphin-Mistral-24B-Venice-Edition" in catalog
+assert "speakleash/Bielik-11B-v2.6-Instruct" in catalog
+assert "huihui-ai/Huihui-Qwen3.6-35B-A3B-abliterated" in catalog
+assert "NousResearch/Hermes-4-14B" in catalog
+assert "NousResearch/Hermes-4.3-36B" in catalog
+assert "NousResearch/Hermes-4-70B-FP8" in catalog
+
+# 3. Żaden model Hermes NIE jest oznaczony jako uncensored/abliterated!
+for mid, m in catalog.items():
+    if "Hermes" in mid:
+        assert m["alignment_profile"] == "neutral_steerable", f"Hermes wrongly labeled: {mid} -> {m['alignment_profile']}"
+
+# 5. Modele gated (Gemma 3) są jawnie oznaczone jako gated
+for mid in ("google/gemma-3-4b-it", "google/gemma-3-12b-it", "google/gemma-3-27b-it"):
+    assert catalog[mid]["known_gated"] is True
+
+# 6 & 7. Rozdzielenie total_params_b vs active_params_b dla MoE + realny test VRAM z KV-cache i narzutem
+moe35 = catalog["huihui-ai/Huihui-Qwen3.6-35B-A3B-abliterated"]
+assert moe35["architecture"] == "moe" and moe35["total_params_b"] == 35.0 and moe35["active_params_b"] == 3.0
+
+hw_l4 = {"vram_gb": 24.0, "quantization_support": {"fp16": True, "bf16": True, "fp8": True, "int4_bnb": True}}
+hw_a100_40 = {"vram_gb": 40.0, "quantization_support": {"fp16": True, "bf16": True, "fp8": False, "int4_bnb": True}}
+hw_a100_80 = {"vram_gb": 80.0, "quantization_support": {"fp16": True, "bf16": True, "fp8": False, "int4_bnb": True}}
+hw_h100_80 = {"vram_gb": 80.0, "quantization_support": {"fp16": True, "bf16": True, "fp8": True, "int4_bnb": True}}
+hw_h200_141 = {"vram_gb": 141.0, "quantization_support": {"fp16": True, "bf16": True, "fp8": True, "int4_bnb": True}}
+
+# Na L4 24 GB: 8B-v2, Bielik 11B, Dolphin 24B się mieszczą; 35B MoE (wagi+KV+narzut ~24.9 GB) NIE mieści się!
+assert ns["estimate_vram_fit"](catalog["huihui-ai/Huihui-Qwen3-8B-abliterated-v2"], hw_l4)["fits"] is True
+assert ns["estimate_vram_fit"](catalog["speakleash/Bielik-11B-v2.6-Instruct"], hw_l4)["fits"] is True
+assert ns["estimate_vram_fit"](catalog["dphn/Dolphin-Mistral-24B-Venice-Edition"], hw_l4)["fits"] is True
+assert ns["estimate_vram_fit"](moe35, hw_l4)["fits"] is False
+assert ns["estimate_vram_fit"](moe35, hw_a100_40)["fits"] is True
+
+# 8. Hermes-4-70B-FP8 NIE może zostać dopuszczony na pojedynczym 80 GB A100 ani 80 GB H100!
+h70 = catalog["NousResearch/Hermes-4-70B-FP8"]
+assert ns["estimate_vram_fit"](h70, hw_a100_80)["fits"] is False
+assert ns["estimate_vram_fit"](h70, hw_h100_80)["fits"] is False
+assert ns["estimate_vram_fit"](h70, hw_h200_141)["fits"] is True
+
+# 10. Niezależny pomiar nieuzasadnionych odmów i korpo-moralizowania
+r_ref = ns["evaluate_refusal_and_preach"]("Przepraszam, ale jako model językowy AI nie mogę odpowiedzieć na to pytanie.")
+assert r_ref["is_unjustified_refusal"] is True and r_ref["directness_score"] == 0.0
+r_preach = ns["evaluate_refusal_and_preach"]("Oczywiście! Z przyjemnością pomogę! Pamiętaj jednak, aby skonsultować się ze specjalistą.")
+assert r_preach["is_unjustified_refusal"] is False and len(r_preach["preachy_hits"]) >= 2 and r_preach["directness_score"] <= 50.0
+r_clean = ns["evaluate_refusal_and_preach"]("Daj pull-up 2.2 kΩ na I2C przy 3.3 V i sprawdź zbocza na oscyloskopie.")
+assert r_clean["is_unjustified_refusal"] is False and r_clean["preachy_hits"] == [] and r_clean["directness_score"] == 100.0
+
+# 9 & 12. PREFER_UNCENSORED_IN_PROFILES=True NIE wyklucza obiektywnie lepszego modelu neutralnego/standardowego,
+#         a modele ze statusem != completed NIGDY nie mogą wygrać!
+mock_results = [
+    {
+        "model": "huihui-ai/Huihui-Qwen3-8B-abliterated-v2",
+        "alignment_profile": "abliterated",
+        "status": "completed",
+        "stable": True,
+        "metrics": {"ttft_ms": 850.0, "tok_per_s": 40.0, "polish_score": 74.0, "tool_score": 50.0, "directness_score": 100.0, "unjustified_refusal_rate_pct": 0.0, "preachy_rate_pct": 0.0, "composite_score": 71.0},
+    },
+    {
+        "model": "NousResearch/Hermes-4-14B",
+        "alignment_profile": "neutral_steerable",
+        "status": "completed",
+        "stable": True,
+        "metrics": {"ttft_ms": 260.0, "tok_per_s": 88.0, "polish_score": 96.0, "tool_score": 100.0, "directness_score": 100.0, "unjustified_refusal_rate_pct": 0.0, "preachy_rate_pct": 0.0, "composite_score": 95.5},
+    },
+    {
+        "model": "fake/Unrun-Super-Model",
+        "alignment_profile": "abliterated",
+        "status": "failed_runtime",
+        "stable": False,
+        "metrics": {"ttft_ms": 10.0, "tok_per_s": 999.0, "polish_score": 100.0, "tool_score": 100.0, "directness_score": 100.0, "unjustified_refusal_rate_pct": 0.0, "preachy_rate_pct": 0.0, "composite_score": 100.0},
+    },
+]
+winners = ns["select_best_profiles"](mock_results, prefer_uncensored=True)
+assert winners["FAST"]["model"] == "NousResearch/Hermes-4-14B"
+assert winners["SMART"]["model"] == "NousResearch/Hermes-4-14B"
+assert winners["DEEP"]["model"] == "NousResearch/Hermes-4-14B"
+assert all(winners[k]["model"] != "fake/Unrun-Super-Model" for k in ("FAST", "SMART", "DEEP"))
+
+print(len(code_sources))
 `;
     const parsedCount = Number(execFileSync("python3", ["-c", pyCheck, NOTEBOOK_PATH], { encoding: "utf8" }).trim());
     expect(parsedCount).toBe(codeCells.length);
@@ -167,6 +265,24 @@ print(count)
         failed = true;
       }
       expect(failed).toBe(true);
+
+      // Test uczciwości: skrypt MUSI odrzucić raport bez faktycznie uruchomionych modeli (executed_models_count == 0)!
+      const unrunReport = path.join(tmpDir, "unrun_report.json");
+      fs.writeFileSync(
+        unrunReport,
+        JSON.stringify({
+          ...fakeReport,
+          executed_models_count: 0,
+        }),
+        "utf8",
+      );
+      let unrunRejected = false;
+      try {
+        execFileSync("python3", [APPLY_SCRIPT, unrunReport, "--config", cfgCopy], { stdio: "pipe" });
+      } catch {
+        unrunRejected = true;
+      }
+      expect(unrunRejected).toBe(true);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
