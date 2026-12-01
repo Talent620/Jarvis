@@ -15,6 +15,7 @@ import { desktop } from "./desktop";
 import { micAudioConstraints } from "./mic";
 
 export type LiveMode = "auto" | "fast" | "smart" | "deep";
+export type LivePersona = "natural" | "engineer" | "mentor";
 export type LiveConnState = "disconnected" | "connecting" | "reconnecting" | "listening" | "thinking" | "speaking" | "barge_in" | "error";
 
 export interface LiveTranscriptItem {
@@ -126,13 +127,38 @@ export function normalizeLiveBaseUrl(raw?: string): string {
   return clean || "http://127.0.0.1:3230";
 }
 
-/** Szybka sonda (bez spamu błędami), czy lokalny silnik Jarvis Live (:3230) działa. */
-export async function probeJarvisLiveHealth(baseUrl?: string, timeoutMs = 800): Promise<{ ok: boolean; data?: any }> {
+/**
+ * Rozpoznaj 1-linijkowy kod parowania z komputera (np. `http://192.168.1.20:3230#token=...`
+ * albo `jarvis-live://192.168.1.20:3230?token=...`) i rozdziel na czysty URL + token.
+ */
+export function parseLivePairingInput(raw: string): { url: string; token?: string } {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return { url: "http://127.0.0.1:3230" };
+  const normalizedScheme = trimmed.replace(/^jarvis-live:\/\//i, "http://");
+  try {
+    const u = new URL(normalizedScheme.includes("://") ? normalizedScheme : `http://${normalizedScheme}`);
+    let token = u.searchParams.get("token") || "";
+    if (!token && u.hash) {
+      const hashStr = u.hash.replace(/^#/, "");
+      const params = new URLSearchParams(hashStr);
+      token = params.get("token") || "";
+    }
+    const cleanUrl = `${u.protocol}//${u.host}`;
+    return token ? { url: cleanUrl, token: token.trim() } : { url: cleanUrl };
+  } catch {
+    return { url: normalizeLiveBaseUrl(trimmed) };
+  }
+}
+
+/** Szybka sonda (bez spamu błędami), czy silnik Jarvis Live (:3230) działa (PC lokalnie lub LAN/APK). */
+export async function probeJarvisLiveHealth(baseUrl?: string, timeoutMs = 800, token?: string): Promise<{ ok: boolean; data?: any }> {
   const base = normalizeLiveBaseUrl(baseUrl);
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const res = await fetch(`${base}/api/health`, { signal: ctrl.signal });
+    const headers: Record<string, string> = {};
+    if (token && token.trim()) headers["X-Live-Token"] = token.trim();
+    const res = await fetch(`${base}/api/health`, { signal: ctrl.signal, headers });
     if (!res.ok) return { ok: false };
     const data = await res.json().catch(() => null);
     return { ok: Boolean(data?.ok && data?.name === "JARVIS Live Voice"), data };
@@ -161,17 +187,19 @@ export class JarvisLiveClient {
   private reconnectAttempts = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private mode: LiveMode = "auto";
+  private persona: LivePersona = "natural";
   private transcript: LiveTranscriptItem[] = [];
   private streamingAssistantId: string | null = null;
   private diagnostics: LiveDiagnostics;
 
   constructor(
     private callbacks: JarvisLiveCallbacks,
-    opts: { baseUrl?: string; token?: string; sessionId?: string; mode?: LiveMode } = {},
+    opts: { baseUrl?: string; token?: string; sessionId?: string; mode?: LiveMode; persona?: LivePersona } = {},
   ) {
     this.baseUrl = normalizeLiveBaseUrl(opts.baseUrl);
     this.token = (opts.token || "").trim();
     this.mode = opts.mode || "auto";
+    this.persona = opts.persona || "natural";
     this.sessionId = opts.sessionId || this.loadOrCreateSessionId();
     this.diagnostics = {
       connection: "disconnected",
@@ -226,7 +254,7 @@ export class JarvisLiveClient {
   private async ensureAuthToken(): Promise<string> {
     if (this.token) return this.token;
     const d = desktop();
-    if (d?.ensureLocalLive) {
+    if (d?.ensureLocalLive && /^http:\/\/(127\.0\.0\.1|localhost):3230$/i.test(this.baseUrl)) {
       const res = await d.ensureLocalLive(this.baseUrl).catch(() => null);
       if (res?.ok && res.token) {
         this.token = res.token;
@@ -236,7 +264,7 @@ export class JarvisLiveClient {
     const r = await fetch(`${this.baseUrl}/api/session`, {
       headers: { "X-Live-Client": "jarvis-ui" },
     });
-    if (!r.ok) throw new Error(`Brak dostępu do sesji Jarvis Live (HTTP ${r.status}).`);
+    if (!r.ok) throw new Error(`Brak dostępu do sesji Jarvis Live (HTTP ${r.status}). Na telefonie APK wklej kod parowania z komputera w Ustawienia → Głos.`);
     const data = (await r.json()) as { token?: string };
     if (!data?.token) throw new Error("Serwer Jarvis Live nie zwrócił tokenu sesji.");
     this.token = data.token;
@@ -250,7 +278,7 @@ export class JarvisLiveClient {
 
     const tok = await this.ensureAuthToken();
     const wsBase = this.baseUrl.replace(/^http/i, "ws");
-    const wsUrl = `${wsBase}/ws/live?token=${encodeURIComponent(tok)}&sessionId=${encodeURIComponent(this.sessionId)}`;
+    const wsUrl = `${wsBase}/ws/live?token=${encodeURIComponent(tok)}&sessionId=${encodeURIComponent(this.sessionId)}&persona=${encodeURIComponent(this.persona)}`;
 
     return new Promise<void>((resolve, reject) => {
       let settled = false;
@@ -260,7 +288,7 @@ export class JarvisLiveClient {
 
       ws.onopen = () => {
         this.reconnectAttempts = 0;
-        ws.send(JSON.stringify({ type: "config", mode: this.mode, muted: this.muted }));
+        ws.send(JSON.stringify({ type: "config", mode: this.mode, persona: this.persona, muted: this.muted }));
         void this.startAudioCapture().catch((err) => {
           this.callbacks.onState("listening", `Mikrofon niedostępny (${err instanceof Error ? err.message : "brak uprawnień"}) — możesz wpisywać polecenia na dole.`);
         });

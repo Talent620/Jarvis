@@ -13,23 +13,25 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 import { createAsrEngine } from "./asr.mjs";
 import { DEFAULT_PROFILES_PATH, loadVoiceProfiles, probeHardwareMetrics, redactSecrets, REPO_ROOT } from "./config.mjs";
-import { buildVoiceTurnPrompt, cleanForSpokenPolish, streamVoiceLlm, VOICE_STATIC_SYSTEM_PROMPT } from "./llm.mjs";
+import { buildVoiceTurnPrompt, cleanForSpokenPolish, getVoicePersonaSystemPrompt, streamVoiceLlm } from "./llm.mjs";
 import { createLiveMemoryStore } from "./memory.mjs";
 import { normalizeMode, routeVoiceIntent } from "./router.mjs";
 import { createVoiceToolBridge } from "./tools.mjs";
 import { createTtsEngine } from "./tts.mjs";
 import { StreamingVad } from "./vad.mjs";
 
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
 const MAX_BODY_BYTES = 2_000_000;
 const MAX_WS_CLIENTS = Math.max(4, Number(process.env.JARVIS_LIVE_MAX_CLIENTS || 16));
 const ALLOWED_CLIENTS = new Set(["jarvis-ui", "cli", "electron"]);
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
+const CAPACITOR_PROTOCOLS = new Set(["capacitor:", "ionic:"]);
 
 const VOICE_CONFIRM_YES_RE = /^(?:tak|potwierdzam|zgoda|wykonaj|zrób to|tak,?\s*(?:potwierdzam|wykonaj|usuń|zgoda|zrób to)|jasne,?\s*(?:usuń|wykonaj))[!?. ]*$/i;
 const VOICE_CONFIRM_NO_RE = /^(?:nie|anuluj|stop|stój|odrzucam|nie\s+usuwaj|zatrzymaj|rezygnuję|nie,?\s*(?:anuluj|stop|dziękuję|usuwaj|wykonuj|rezygnuję)|anuluj\s+to)[!?. ]*$/i;
@@ -41,36 +43,79 @@ function safeEqual(a, b) {
   return crypto.timingSafeEqual(ba, bb);
 }
 
-function isLoopbackAddress(addr) {
-  const ip = String(addr || "");
-  return ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1";
+function stripIpv4Mapped(addr) {
+  const ip = String(addr || "").trim();
+  return ip.startsWith("::ffff:") ? ip.slice(7) : ip;
 }
 
-function isLocalOrigin(origin) {
+export function isLoopbackAddress(addr) {
+  const ip = stripIpv4Mapped(addr);
+  return ip === "127.0.0.1" || ip === "::1";
+}
+
+/**
+ * Sprawdź, czy adres IP należy WYŁĄCZNIE do prywatnej sieci domowej (RFC1918) lub Tailscale (100.64.0.0/10).
+ * Publiczne adresy Internetowe są ZAWSZE odrzucane!
+ */
+export function isPrivateLanIpv4(addr) {
+  const ip = stripIpv4Mapped(addr);
+  const m = ip.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!m) return false;
+  const [a, b, c, d] = m.slice(1).map(Number);
+  if (a > 255 || b > 255 || c > 255 || d > 255) return false;
+  if (a === 127) return true;
+  if (a === 10) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true; // Tailscale CGNAT
+  return false;
+}
+
+export function detectPrivateLanIpv4List() {
+  const out = [];
+  const ifaces = os.networkInterfaces();
+  for (const entries of Object.values(ifaces)) {
+    for (const info of entries || []) {
+      if (info && info.family === "IPv4" && !info.internal && isPrivateLanIpv4(info.address)) {
+        out.push(info.address);
+      }
+    }
+  }
+  return out;
+}
+
+function isLocalOrigin(origin, allowLan = false) {
   if (!origin) return true;
   if (origin === "null") return false;
   try {
     const u = new URL(origin);
-    return (u.protocol === "http:" || u.protocol === "https:") && LOOPBACK_HOSTS.has(u.hostname);
+    if (LOOPBACK_HOSTS.has(u.hostname) && (u.protocol === "http:" || u.protocol === "https:" || CAPACITOR_PROTOCOLS.has(u.protocol))) {
+      return true;
+    }
+    if (allowLan && (u.protocol === "http:" || u.protocol === "https:") && isPrivateLanIpv4(u.hostname)) {
+      return true;
+    }
+    return false;
   } catch {
     return false;
   }
 }
 
-function isAllowedHostHeader(hostHeader) {
+function isAllowedHostHeader(hostHeader, allowLan = false) {
   if (!hostHeader) return false;
   const host = String(hostHeader).trim().toLowerCase().replace(/:\d+$/, "");
-  return LOOPBACK_HOSTS.has(host);
+  if (LOOPBACK_HOSTS.has(host)) return true;
+  return allowLan && isPrivateLanIpv4(host);
 }
 
-function corsHeaders(req) {
+function corsHeaders(req, allowLan = false) {
   const origin = req.headers.origin;
   const headers = {
     "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, X-Live-Token, X-Live-Client, Authorization",
     Vary: "Origin",
   };
-  if (origin && isLocalOrigin(origin)) {
+  if (origin && isLocalOrigin(origin, allowLan)) {
     headers["Access-Control-Allow-Origin"] = origin;
   }
   return headers;
@@ -97,10 +142,10 @@ function readJsonBody(req) {
   });
 }
 
-function sendJson(req, res, status, payload) {
+function sendJson(req, res, status, payload, allowLan = false) {
   const body = JSON.stringify(payload);
   res.writeHead(status, {
-    ...corsHeaders(req),
+    ...corsHeaders(req, allowLan),
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
@@ -119,7 +164,8 @@ export function framePcmAudioPacket(turnId, sampleRate, pcmBuf) {
 }
 
 export function createLiveVoiceServer(opts = {}) {
-  const host = opts.host || process.env.JARVIS_LIVE_HOST || "127.0.0.1";
+  const allowLan = Boolean(opts.allowLan ?? (process.env.JARVIS_LIVE_ALLOW_LAN === "1" || process.env.JARVIS_LIVE_ALLOW_LAN === "true"));
+  const host = opts.host || process.env.JARVIS_LIVE_HOST || (allowLan ? "0.0.0.0" : "127.0.0.1");
   const port = Number(opts.port ?? process.env.JARVIS_LIVE_PORT ?? 3230);
   const repoRoot = path.resolve(opts.repoRoot || process.env.JARVIS_LIVE_REPO_ROOT || REPO_ROOT);
   const profilesPath = opts.profilesPath || process.env.JARVIS_LIVE_PROFILES_PATH || DEFAULT_PROFILES_PATH;
@@ -147,20 +193,27 @@ export function createLiveVoiceServer(opts = {}) {
     fellBack: false,
   };
 
+  function isAllowedRemoteIp(addr) {
+    if (isLoopbackAddress(addr)) return true;
+    return allowLan && isPrivateLanIpv4(addr);
+  }
+
+  // Automatyczne pobranie tokenu (/api/session) jest ZAWSZE ograniczone WYŁĄCZNIE do loopbacka (PC).
+  // Telefon Android (APK) w sieci LAN/Tailscale MUSI podać jawny 256-bitowy token z parowania!
   function isTrustedSessionRequest(req) {
     if (!isLoopbackAddress(req.socket?.remoteAddress)) return false;
-    if (!isAllowedHostHeader(req.headers.host)) return false;
+    if (!isAllowedHostHeader(req.headers.host, false)) return false;
     if (req.headers["x-forwarded-for"] || req.headers["cf-connecting-ip"] || req.headers.forwarded) return false;
     const client = String(req.headers["x-live-client"] || "").trim().toLowerCase();
     if (!ALLOWED_CLIENTS.has(client)) return false;
-    if (!isLocalOrigin(req.headers.origin)) return false;
+    if (!isLocalOrigin(req.headers.origin, false)) return false;
     return true;
   }
 
   function isAuthorizedReq(req, urlObj) {
-    if (!isLoopbackAddress(req.socket?.remoteAddress)) return false;
-    if (!isAllowedHostHeader(req.headers.host)) return false;
-    if (!isLocalOrigin(req.headers.origin)) return false;
+    if (!isAllowedRemoteIp(req.socket?.remoteAddress)) return false;
+    if (!isAllowedHostHeader(req.headers.host, allowLan)) return false;
+    if (!isLocalOrigin(req.headers.origin, allowLan)) return false;
     const hdrTok = String(req.headers["x-live-token"] || "").trim();
     const authHdr = String(req.headers.authorization || "").trim();
     const bearerTok = authHdr.toLowerCase().startsWith("bearer ") ? authHdr.slice(7).trim() : "";
@@ -168,27 +221,30 @@ export function createLiveVoiceServer(opts = {}) {
     return safeEqual(hdrTok, token) || safeEqual(bearerTok, token) || safeEqual(queryTok, token);
   }
 
+  const replyJson = (req, res, status, payload) => sendJson(req, res, status, payload, allowLan);
+
   const server = http.createServer(async (req, res) => {
-    const urlObj = new URL(req.url || "/", `http://${host}:${port || 3230}`);
+    const urlObj = new URL(req.url || "/", `http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${port || 3230}`);
     const pathname = urlObj.pathname;
 
     if (req.method === "OPTIONS") {
-      if (!isLocalOrigin(req.headers.origin)) {
-        return sendJson(req, res, 403, { ok: false, error: "Forbidden origin" });
+      if (!isLocalOrigin(req.headers.origin, allowLan)) {
+        return replyJson(req, res, 403, { ok: false, error: "Forbidden origin" });
       }
-      res.writeHead(204, corsHeaders(req));
+      res.writeHead(204, corsHeaders(req, allowLan));
       res.end();
       return;
     }
 
     if (req.method === "GET" && pathname === "/api/health") {
-      if (!isLoopbackAddress(req.socket?.remoteAddress) || !isAllowedHostHeader(req.headers.host)) {
-        return sendJson(req, res, 403, { ok: false, error: "Loopback only" });
+      if (!isAllowedRemoteIp(req.socket?.remoteAddress) || !isAllowedHostHeader(req.headers.host, allowLan)) {
+        return replyJson(req, res, 403, { ok: false, error: allowLan ? "Private LAN/loopback only" : "Loopback only" });
       }
-      return sendJson(req, res, 200, {
+      return replyJson(req, res, 200, {
         ok: true,
         name: "JARVIS Live Voice",
         version: VERSION,
+        allowLan,
         activeMode: profilesConfig.active_mode || "auto",
         profilesSource: profilesConfig.source || "local_default",
         hardware: probeHardwareMetrics(),
@@ -201,9 +257,9 @@ export function createLiveVoiceServer(opts = {}) {
 
     if (req.method === "GET" && pathname === "/api/session") {
       if (!isTrustedSessionRequest(req)) {
-        return sendJson(req, res, 403, { ok: false, error: "Wymagany zaufany klient lokalny (X-Live-Client + loopback)." });
+        return replyJson(req, res, 403, { ok: false, error: "Wymagany zaufany klient lokalny (X-Live-Client + loopback)." });
       }
-      return sendJson(req, res, 200, {
+      return replyJson(req, res, 200, {
         ok: true,
         token,
         wsPath: "/ws/live",
@@ -212,13 +268,13 @@ export function createLiveVoiceServer(opts = {}) {
     }
 
     if (!isAuthorizedReq(req, urlObj)) {
-      return sendJson(req, res, 401, { ok: false, error: "Brak autoryzacji JARVIS Live (wymagany X-Live-Token)." });
+      return replyJson(req, res, 401, { ok: false, error: "Brak autoryzacji JARVIS Live (wymagany X-Live-Token)." });
     }
 
     try {
       if (req.method === "GET" && pathname === "/api/profiles") {
         profilesConfig = loadVoiceProfiles(profilesPath);
-        return sendJson(req, res, 200, { ok: true, config: profilesConfig });
+        return replyJson(req, res, 200, { ok: true, config: profilesConfig });
       }
 
       if (req.method === "POST" && pathname === "/api/profiles/mode") {
@@ -235,7 +291,7 @@ export function createLiveVoiceServer(opts = {}) {
               }
             : null;
         }
-        return sendJson(req, res, 200, {
+        return replyJson(req, res, 200, {
           ok: true,
           activeMode: profilesConfig.active_mode,
           manualModelOverride: profilesConfig.manual_model_override,
@@ -243,13 +299,13 @@ export function createLiveVoiceServer(opts = {}) {
       }
 
       if (req.method === "GET" && pathname === "/api/sessions") {
-        return sendJson(req, res, 200, { ok: true, sessions: memoryStore.listSessions(30) });
+        return replyJson(req, res, 200, { ok: true, sessions: memoryStore.listSessions(30) });
       }
 
       const histMatch = pathname.match(/^\/api\/sessions\/([^/]+)\/history$/);
       if (req.method === "GET" && histMatch) {
         const sid = decodeURIComponent(histMatch[1]);
-        return sendJson(req, res, 200, { ok: true, ...memoryStore.getSessionHistory(sid, 40) });
+        return replyJson(req, res, 200, { ok: true, ...memoryStore.getSessionHistory(sid, 40) });
       }
 
       if (req.method === "GET" && pathname === "/api/memory") {
@@ -257,10 +313,10 @@ export function createLiveVoiceServer(opts = {}) {
         const category = urlObj.searchParams.get("category") || "";
         if (q.trim()) {
           const items = await memoryStore.retrieveContext(q, 20);
-          return sendJson(req, res, 200, { ok: true, items, stats: memoryStore.stats() });
+          return replyJson(req, res, 200, { ok: true, items, stats: memoryStore.stats() });
         }
         const items = memoryStore.listMemories({ category, limit: 150 });
-        return sendJson(req, res, 200, { ok: true, items, stats: memoryStore.stats() });
+        return replyJson(req, res, 200, { ok: true, items, stats: memoryStore.stats() });
       }
 
       if (req.method === "POST" && pathname === "/api/memory") {
@@ -272,8 +328,8 @@ export function createLiveVoiceServer(opts = {}) {
           importance: typeof body.importance === "number" ? body.importance : 0.85,
           sourceSession: body.sessionId || "manual",
         });
-        if (!item) return sendJson(req, res, 400, { ok: false, error: "Treść wspomnienia jest za krótka lub pusta." });
-        return sendJson(req, res, 201, { ok: true, item });
+        if (!item) return replyJson(req, res, 400, { ok: false, error: "Treść wspomnienia jest za krótka lub pusta." });
+        return replyJson(req, res, 201, { ok: true, item });
       }
 
       const memIdMatch = pathname.match(/^\/api\/memory\/([^/]+)$/);
@@ -282,12 +338,12 @@ export function createLiveVoiceServer(opts = {}) {
         if (req.method === "PUT") {
           const body = await readJsonBody(req);
           const item = memoryStore.updateMemory(id, body);
-          if (!item) return sendJson(req, res, 404, { ok: false, error: "Nie znaleziono wspomnienia." });
-          return sendJson(req, res, 200, { ok: true, item });
+          if (!item) return replyJson(req, res, 404, { ok: false, error: "Nie znaleziono wspomnienia." });
+          return replyJson(req, res, 200, { ok: true, item });
         }
         if (req.method === "DELETE") {
           const deleted = memoryStore.deleteMemory(id);
-          return sendJson(req, res, deleted ? 200 : 404, { ok: deleted, id });
+          return replyJson(req, res, deleted ? 200 : 404, { ok: deleted, id });
         }
       }
 
@@ -295,11 +351,11 @@ export function createLiveVoiceServer(opts = {}) {
       if (req.method === "POST" && cfmMatch) {
         const body = await readJsonBody(req);
         const resCfm = await toolBridge.resolveConfirmation(decodeURIComponent(cfmMatch[1]), Boolean(body.approved));
-        return sendJson(req, res, 200, resCfm);
+        return replyJson(req, res, 200, resCfm);
       }
 
       if (req.method === "GET" && pathname === "/api/metrics") {
-        return sendJson(req, res, 200, {
+        return replyJson(req, res, 200, {
           ok: true,
           metrics: lastMetrics,
           hardware: probeHardwareMetrics(),
@@ -317,7 +373,7 @@ export function createLiveVoiceServer(opts = {}) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 4 * 1024 * 1024 });
 
   server.on("upgrade", (req, socket, head) => {
-    const urlObj = new URL(req.url || "/", `http://${host}:${port || 3230}`);
+    const urlObj = new URL(req.url || "/", `http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${port || 3230}`);
     if (urlObj.pathname !== "/ws/live" || !isAuthorizedReq(req, urlObj)) {
       socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
       socket.destroy();
@@ -343,6 +399,7 @@ export function createLiveVoiceServer(opts = {}) {
     });
 
     let requestedMode = profilesConfig.active_mode || "auto";
+    let activePersona = String(urlObj.searchParams.get("persona") || "natural").trim().toLowerCase();
     let preferredTtsEngine = profilesConfig.tts?.engine || "auto";
     let muted = false;
     let assistantSpeaking = false;
@@ -494,7 +551,7 @@ export function createLiveVoiceServer(opts = {}) {
       });
 
       const llmMessages = [
-        { role: "system", content: VOICE_STATIC_SYSTEM_PROMPT },
+        { role: "system", content: getVoicePersonaSystemPrompt(activePersona) },
         ...priorTurns,
         { role: "user", content: currentUserPrompt },
       ];
@@ -695,6 +752,9 @@ export function createLiveVoiceServer(opts = {}) {
         switch (msg.type) {
           case "config":
             if (msg.mode) requestedMode = normalizeMode(msg.mode).toLowerCase();
+            if (typeof msg.persona === "string" && msg.persona.trim()) {
+              activePersona = msg.persona.trim().toLowerCase();
+            }
             if (typeof msg.muted === "boolean") muted = msg.muted;
             if (msg.ttsEngine) preferredTtsEngine = String(msg.ttsEngine);
             if ("manualModel" in msg) {
@@ -709,6 +769,7 @@ export function createLiveVoiceServer(opts = {}) {
             sendEvent({
               type: "config_ack",
               activeMode: requestedMode,
+              activePersona,
               muted,
               ttsEngine: preferredTtsEngine,
               manualModelOverride: profilesConfig.manual_model_override,
@@ -814,18 +875,20 @@ export function createLiveVoiceServer(opts = {}) {
     });
     const addr = server.address();
     const actualPort = typeof addr === "object" && addr ? addr.port : port;
-    const url = `http://${host}:${actualPort}`;
-    const wsUrl = `ws://${host}:${actualPort}/ws/live`;
+    const displayHost = host === "0.0.0.0" ? "127.0.0.1" : host;
+    const url = `http://${displayHost}:${actualPort}`;
+    const wsUrl = `ws://${displayHost}:${actualPort}/ws/live`;
+    const lanUrls = allowLan ? detectPrivateLanIpv4List().map((ip) => `http://${ip}:${actualPort}`) : [];
 
     fs.mkdirSync(runtimeDir, { recursive: true });
     const connPath = path.join(runtimeDir, "connection.json");
     fs.writeFileSync(
       connPath,
-      JSON.stringify({ ok: true, name: "JARVIS Live Voice", url, wsUrl, port: actualPort, token, pid: process.pid, startedAt: new Date().toISOString() }, null, 2),
+      JSON.stringify({ ok: true, name: "JARVIS Live Voice", url, wsUrl, allowLan, lanUrls, port: actualPort, token, pid: process.pid, startedAt: new Date().toISOString() }, null, 2),
       { encoding: "utf8", mode: 0o600 },
     );
     try { fs.chmodSync(connPath, 0o600); } catch { /* ignore */ }
-    return { url, wsUrl, port: actualPort, token, connPath };
+    return { url, wsUrl, allowLan, lanUrls, port: actualPort, token, connPath };
   }
 
   async function close() {
@@ -851,9 +914,14 @@ export function createLiveVoiceServer(opts = {}) {
 // Uruchomienie CLI / usługi systemd
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
-  const srv = createLiveVoiceServer();
+  const cliLan = process.argv.includes("--lan");
+  const srv = createLiveVoiceServer(cliLan ? { allowLan: true } : {});
   srv.start().then((info) => {
     console.log(`🎙 JARVIS Live Voice Engine aktywny: ${info.url} (WS: ${info.wsUrl})`);
+    if (info.allowLan) {
+      console.log(`📱 Tryb sieci lokalnej (Android APK / Wi-Fi / Tailscale) AKTYWNY — adresy LAN: ${info.lanUrls.join(", ") || "brak wykrytego interfejsu LAN"}`);
+      console.log(`🔑 Token sesyjny zapisany bezpiecznie (0600) w: ${info.connPath}`);
+    }
   }).catch((err) => {
     console.error("❌ Błąd startu JARVIS Live Voice:", redactSecrets(err?.message || err));
     process.exit(1);

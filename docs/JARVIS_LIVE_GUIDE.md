@@ -40,22 +40,35 @@ Strumieniowe TTS 24 kHz PCM16 (live-voice/tts.mjs)
 
 ---
 
-## 2. Szybki start lokalny (działa od razu po pobraniu repo)
+## 2. Szybki start jednym poleceniem (Ubuntu PC + Android APK)
 
-### Wariant A — Ręczne uruchomienie serwera głosowego
+### Wariant A — 1 komenda / 1 ikona na Pulpicie (najprostszy)
 ```bash
-# 1. Upewnij się, że działa lokalna Ollama (np. z modelami qwen3:4b-instruct-2507-q4_K_M / qwen2.5-coder:3b)
+# Start gotowego Jarvisa na Ubuntu (sam uruchamia Ollamę + :3230 + UI i otwiera aplikację):
+npm run jarvis:start
+
+# Start dla PC + telefonu Android APK w domowym Wi-Fi lub Tailscale (wyświetla 1-linijkowy kod parowania):
+npm run jarvis:start:apk
+
+# Utworzenie klikalnej ikony „JARVIS Live” w menu i na Pulpicie Ubuntu:
+npm run jarvis:shortcut
+```
+Po uruchomieniu w aplikacji kliknij przycisk mikrofonu albo naciśnij **`Ctrl+Alt+V`**.
+
+### Jak połączyć telefon Android (APK) z silnikiem JARVIS Live na PC
+1. Na komputerze Ubuntu uruchom `npm run jarvis:start:apk` (lub `./scripts/start-jarvis-live.sh --lan`).
+2. W terminalu pojawi się 1-linijkowy kod parowania: `http://192.168.x.x:3230#token=...` (działa wyłącznie w prywatnej sieci LAN / Tailscale — publiczny Internet jest zawsze blokowany).
+3. W aplikacji **JARVIS APK** na telefonie wejdź w **⚙ Ustawienia → 🗣 Głos → ⚡ JARVIS Live**, wklej ten kod (URL i token rozdzielą się automatycznie) i kliknij **🔌 Testuj połączenie**.
+4. Od tej chwili **Android APK** korzysta z pełnego trybu **Full-Duplex WebSocket**, natychmiastowego **Barge-In**, wspólnej pamięci **SQLite** oraz Twoich lokalnych/Colab modeli bez chmurowych filtrów! Gdy wyjdziesz z domu bez Tailscale, APK płynnie działa samodzielnie na telefonie (z kluczami Groq/Gemini/OpenRouter lub lokalnym Whisperem).
+
+### Wariant B — Ręczne uruchomienie poszczególnych usług
+```bash
 ollama serve &
-
-# 2. Uruchom silnik JARVIS Live (127.0.0.1:3230)
 npm run live:server
-
-# 3. Uruchom UI Jarvisa (przeglądarka lub Electron Desktop)
 npm run dev
 ```
-W aplikacji otwórz tryb głosowy przyciskiem mikrofonu lub skrótem **`Ctrl+Alt+V`** (w Electronie silnik `:3230` startuje również automatycznie przez IPC `jarvis:live-ensure-local`).
 
-### Wariant B — Opcjonalne silniki natywne mowy na Ubuntu (najlepsza jakość lokalna offline)
+### Wariant C — Opcjonalne silniki natywne mowy na Ubuntu (najlepsza jakość lokalna offline)
 Domyślnie JARVIS Live działa bez dodatkowych binarek, ale na fizycznym Ubuntu zalecamy doinstalowanie natywnego `faster-whisper`, `silero-vad` oraz polskiego głosu **Piper**:
 
 ```bash

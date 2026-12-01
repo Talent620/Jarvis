@@ -9,14 +9,14 @@ import WebSocket from "ws";
 
 import { normalizePolishTechnicalTranscript, pcm16ToWavBuffer } from "../live-voice/asr.mjs";
 import { redactSecrets } from "../live-voice/config.mjs";
-import { SentenceChunker, cleanForSpokenPolish } from "../live-voice/llm.mjs";
+import { getVoicePersonaSystemPrompt, SentenceChunker, cleanForSpokenPolish } from "../live-voice/llm.mjs";
 import { createLiveMemoryStore, extractSelectiveFacts } from "../live-voice/memory.mjs";
 import { routeVoiceIntent } from "../live-voice/router.mjs";
-import { createLiveVoiceServer, framePcmAudioPacket } from "../live-voice/server.mjs";
+import { createLiveVoiceServer, framePcmAudioPacket, isPrivateLanIpv4 } from "../live-voice/server.mjs";
 import { createVoiceToolBridge, detectVoiceToolIntent, resolveSafeRepoPath } from "../live-voice/tools.mjs";
 import { resamplePcm16, synthesizeProsodicPcm16 } from "../live-voice/tts.mjs";
 import { StreamingVad } from "../live-voice/vad.mjs";
-import { downsampleFloatToPcm16, parsePcmAudioPacket } from "../src/lib/jarvisLiveClient";
+import { downsampleFloatToPcm16, parseLivePairingInput, parsePcmAudioPacket } from "../src/lib/jarvisLiveClient";
 
 const require = createRequire(import.meta.url);
 const localLiveMod = require("../electron/local-live.cjs");
@@ -141,6 +141,30 @@ describe("JARVIS LIVE — Moduły silnika (VAD, ASR normalizer, Router, Sentence
     expect(safe).not.toContain(fakeOpenAi);
     expect(safe).not.toContain(fakeGroq);
     expect(safe).toContain("[REDACTED");
+  });
+
+  it("parowanie Android APK (parseLivePairingInput), strażnik prywatnych IP LAN/Tailscale oraz style rozmowy działają poprawnie", () => {
+    // 1-linijkowe parowanie APK
+    const p1 = parseLivePairingInput("http://192.168.1.42:3230#token=tok_abc123456");
+    expect(p1).toEqual({ url: "http://192.168.1.42:3230", token: "tok_abc123456" });
+    const p2 = parseLivePairingInput("jarvis-live://100.80.12.5:3230?token=ts_tok_999");
+    expect(p2).toEqual({ url: "http://100.80.12.5:3230", token: "ts_tok_999" });
+
+    // Prywatne IP LAN/Tailscale dozwolone, publiczny Internet ZAWSZE zablokowany!
+    expect(isPrivateLanIpv4("127.0.0.1")).toBe(true);
+    expect(isPrivateLanIpv4("192.168.1.50")).toBe(true);
+    expect(isPrivateLanIpv4("10.0.0.8")).toBe(true);
+    expect(isPrivateLanIpv4("172.16.4.2")).toBe(true);
+    expect(isPrivateLanIpv4("100.80.12.5")).toBe(true); // Tailscale
+    expect(isPrivateLanIpv4("::ffff:192.168.0.15")).toBe(true);
+    expect(isPrivateLanIpv4("8.8.8.8")).toBe(false);
+    expect(isPrivateLanIpv4("203.0.113.10")).toBe(false);
+    expect(isPrivateLanIpv4("172.32.0.1")).toBe(false);
+
+    // Style rozmowy (domyślny naturalny bez korpo-mowy)
+    expect(getVoicePersonaSystemPrompt("natural")).toContain("ZERO sztywnej korpo-mowy");
+    expect(getVoicePersonaSystemPrompt("engineer")).toContain("inżynier");
+    expect(getVoicePersonaSystemPrompt("mentor")).toContain("mentor");
   });
 });
 

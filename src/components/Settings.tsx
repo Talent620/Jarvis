@@ -4,6 +4,7 @@ import { ArrowRight, BarChart3, BrainCircuit, Check, Clock3, Download, Mail, Pan
 import { store } from "../lib/store";
 import { SETTINGS_TAB_META, DEFAULT_SETTINGS_GROUP, groupOfTab, GOOGLE_PLACES_KEY_WARNING, type SettingsGroup, type SettingsTab } from "../lib/settingsModel";
 import { listSpeechVoices, bestPlVoiceName, speak, activeVoiceLabel, resolveVoiceMode, type NativeVoiceInfo, type VoiceMode } from "../lib/voice";
+import { parseLivePairingInput, probeJarvisLiveHealth } from "../lib/jarvisLiveClient";
 import { PROVIDER_LIST, PROVIDERS, autoPick, detectProvider, FREE_UNCENSORED, modelBadges } from "../lib/providers/registry";
 import { intelForModel, intelColor } from "../lib/modelIntel";
 import { runIqProbe, verdict, loadIqResult, loadIqResults, saveIqResult } from "../lib/iqProbe";
@@ -164,6 +165,8 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
   const [siteOsMsg, setSiteOsMsg] = useState("");
   const [siteOsBusy, setSiteOsBusy] = useState(false);
   const [siteOsPairCode, setSiteOsPairCode] = useState("");
+  const [liveVoiceMsg, setLiveVoiceMsg] = useState("");
+  const [liveVoiceBusy, setLiveVoiceBusy] = useState(false);
   const [memMsg, setMemMsg] = useState("");
   const [memBusy, setMemBusy] = useState(false);
   const [mcpMsg, setMcpMsg] = useState("");
@@ -2257,6 +2260,94 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
           {/* ============ 🗣 GŁOS ============ */}
           {tab === "voice" && (
             <>
+              <h3 id="set-jarvis-live">⚡ JARVIS Live — naturalna rozmowa real-time (PC + Android APK)</h3>
+              <div className="field">
+                <label>Styl rozmowy na żywo</label>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
+                  {([
+                    { id: "natural", label: "🗣 Naturalny kumpel (bez sztywności)" },
+                    { id: "engineer", label: "🔧 Inżynierski konkret" },
+                    { id: "mentor", label: "🧭 Szczery mentor" },
+                  ] as const).map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className={`chip ${(s.liveVoicePersona || "natural") === p.id ? "on" : ""}`}
+                      aria-pressed={(s.liveVoicePersona || "natural") === p.id}
+                      onClick={() => {
+                        set({ liveVoicePersona: p.id });
+                        store.setSettings({ liveVoicePersona: p.id });
+                      }}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+                <span className="muted">
+                  Domyślnie JARVIS mówi naturalnie po polsku bez korporacyjnych formułek i moralizowania. W połączeniu z lokalnym modelem (Ollama / Bielik / Qwen) rozmowa działa bez chmurowych filtrów i w 100% prywatnie.
+                </span>
+              </div>
+              <div className="field">
+                <label>📱 Adres serwera JARVIS Live lub 1-linijkowy kod parowania dla APK</label>
+                <input
+                  value={s.liveVoiceUrl || "http://127.0.0.1:3230"}
+                  placeholder="http://127.0.0.1:3230 albo wklej http://192.168.x.x:3230#token=..."
+                  onChange={(e) => {
+                    const parsed = parseLivePairingInput(e.target.value);
+                    if (parsed.token) {
+                      set({ liveVoiceUrl: parsed.url, liveVoiceToken: parsed.token });
+                      store.setSettings({ liveVoiceUrl: parsed.url, liveVoiceToken: parsed.token });
+                      setLiveVoiceMsg("✅ Rozpoznano adres PC i zapisano token parowania dla APK.");
+                    } else {
+                      set({ liveVoiceUrl: e.target.value });
+                    }
+                  }}
+                />
+                <input
+                  type="password"
+                  style={{ marginTop: 6 }}
+                  value={s.liveVoiceToken || ""}
+                  placeholder="Token parowania (wymagany tylko na telefonie APK w sieci Wi-Fi/Tailscale)"
+                  onChange={(e) => set({ liveVoiceToken: e.target.value })}
+                />
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 6 }}>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={liveVoiceBusy}
+                    onClick={async () => {
+                      setLiveVoiceBusy(true);
+                      setLiveVoiceMsg("Sprawdzam połączenie z JARVIS Live…");
+                      const res = await probeJarvisLiveHealth(s.liveVoiceUrl || "http://127.0.0.1:3230", 2000, s.liveVoiceToken || "");
+                      setLiveVoiceBusy(false);
+                      if (res.ok) {
+                        const gpu = res.data?.hardware?.gpu?.name || "CPU-only";
+                        const model = res.data?.lastMetrics?.activeModel || "Ollama";
+                        setLiveVoiceMsg(`✅ Połączono z JARVIS Live (${model} · ${gpu}${res.data?.allowLan ? " · LAN/APK OK" : ""}).`);
+                      } else {
+                        setLiveVoiceMsg("❌ Brak odpowiedzi serwera JARVIS Live. Na PC uruchom: ./scripts/start-jarvis-live.sh --lan");
+                      }
+                    }}
+                  >
+                    {liveVoiceBusy ? "Sprawdzam…" : "🔌 Testuj połączenie"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      set({ liveVoiceUrl: "http://127.0.0.1:3230", liveVoiceToken: "" });
+                      store.setSettings({ liveVoiceUrl: "http://127.0.0.1:3230", liveVoiceToken: "" });
+                      setLiveVoiceMsg("Przywrócono domyślny adres lokalny (127.0.0.1:3230).");
+                    }}
+                  >
+                    ↺ Domyślny PC
+                  </button>
+                </div>
+                <span className="muted">
+                  Na komputerze z Ubuntu działa automatycznie na <code>127.0.0.1:3230</code>. Aby używać tego samego silnika na telefonie <b>Android APK</b> (z pamięcią SQLite i lokalnym GPU/Ollamą), uruchom na PC <code>./scripts/start-jarvis-live.sh --lan</code> i wklej tutaj wyświetlony kod parowania. {liveVoiceMsg}
+                </span>
+              </div>
+
               <h3 id="set-listen">Mowa i nasłuch</h3>
               <div className="row">
                 <span>Czytaj odpowiedzi na głos</span>

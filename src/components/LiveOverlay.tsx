@@ -171,6 +171,7 @@ export default function LiveOverlay({ onClose }: { onClose: () => void }) {
           baseUrl: liveVoiceUrl,
           token: store.settings.liveVoiceToken || "",
           mode: liveMode,
+          persona: store.settings.liveVoicePersona || "natural",
         },
       );
       liveClientRef.current = cli;
@@ -265,7 +266,7 @@ export default function LiveOverlay({ onClose }: { onClose: () => void }) {
     let cancelled = false;
     startEngine(engine);
     // Cicha sonda lokalnej usługi JARVIS Live (:3230) — jeśli działa, automatycznie przełącz na Full-Duplex WS
-    void probeJarvisLiveHealth(liveVoiceUrl, 450).then((res) => {
+    void probeJarvisLiveHealth(liveVoiceUrl, 750, store.settings.liveVoiceToken || "").then((res) => {
       if (cancelled || !res.ok) return;
       setLiveServerAvailable(true);
       setEngine("jarvis-live");
