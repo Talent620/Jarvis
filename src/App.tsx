@@ -1963,11 +1963,17 @@ export default function App() {
                         </span>
                       </>
                     )}
-                    {brainSummary.isColab && (colabStatus.latencyMs != null || colabStatus.cuSpent != null || colabStatus.tokensPerSec != null) && (
+                    {brainSummary.isColab && (colabStatus.latencyMs != null || colabStatus.cuSpent != null || colabStatus.tokensPerSec != null || colabStatus.engine) && (
                       <>
                         <span className="brain-popover-k">Telemetria:</span>
                         <span className="brain-popover-v">
                           {[
+                            colabStatus.turboActive
+                              ? `⚡ Turbo ${colabStatus.engine === "llama_cpp" ? "GGUF" : "vLLM"}`
+                              : colabStatus.engine
+                                ? `⚙ ${colabStatus.engine}`
+                                : "",
+                            colabStatus.driveCache ? "💾 Drive Cache" : "",
                             colabStatus.latencyMs != null ? `ping ${colabStatus.latencyMs} ms` : "",
                             colabStatus.tokensPerSec != null && colabStatus.tokensPerSec > 0 ? `${colabStatus.tokensPerSec} tok/s` : "",
                             colabStatus.visionReady ? "👁 Wizja" : "",

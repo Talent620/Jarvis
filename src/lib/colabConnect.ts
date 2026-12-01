@@ -29,6 +29,9 @@ export interface ColabRuntimeStatus {
   vramUsedGb?: number;
   vramFreeGb?: number;
   model?: string;
+  engine?: string;
+  turboActive?: boolean;
+  driveCache?: boolean;
   uncensored?: boolean;
   visionReady?: boolean;
   imageGenReady?: boolean;
@@ -264,6 +267,9 @@ export async function checkActiveColabHealth(
           vramUsedGb: probe.vramUsedGb,
           vramFreeGb: probe.vramFreeGb,
           model: resolvedModel,
+          engine: probe.engine,
+          turboActive: probe.turboActive,
+          driveCache: probe.driveCache,
           uncensored: probe.uncensored ?? isUncensored(resolvedModel),
           visionReady: probe.visionReady,
           imageGenReady: probe.imageGenReady,
@@ -401,6 +407,9 @@ export async function connectColabFromInput(rawInput: string): Promise<ColabConn
     vramUsedGb: probe.vramUsedGb,
     vramFreeGb: probe.vramFreeGb,
     model: resolvedModel,
+    engine: probe.engine,
+    turboActive: probe.turboActive,
+    driveCache: probe.driveCache,
     uncensored: probe.uncensored ?? isUncensored(resolvedModel),
     visionReady: probe.visionReady,
     imageGenReady: probe.imageGenReady,

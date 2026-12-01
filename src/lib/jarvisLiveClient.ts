@@ -245,6 +245,9 @@ export interface ColabHealthResult {
   vramUsedGb?: number;
   vramFreeGb?: number;
   model?: string;
+  engine?: string;
+  turboActive?: boolean;
+  driveCache?: boolean;
   uncensored?: boolean;
   visionReady?: boolean;
   imageGenReady?: boolean;
@@ -293,6 +296,9 @@ export async function probeColabHealth(url: string, token: string, timeoutMs = 4
       vramUsedGb: typeof data.vram_used_gb === "number" ? data.vram_used_gb : undefined,
       vramFreeGb: typeof data.vram_free_gb === "number" ? data.vram_free_gb : undefined,
       model: data.model || undefined,
+      engine: typeof data.engine === "string" ? data.engine : undefined,
+      turboActive: typeof data.turbo_active === "boolean" ? data.turbo_active : undefined,
+      driveCache: typeof data.drive_cache === "boolean" ? data.drive_cache : undefined,
       uncensored: typeof data.uncensored === "boolean" ? data.uncensored : undefined,
       visionReady: typeof data.vision_ready === "boolean" ? data.vision_ready : undefined,
       imageGenReady: typeof data.image_gen_ready === "boolean" ? data.image_gen_ready : undefined,
