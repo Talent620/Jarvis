@@ -411,9 +411,61 @@ flt = ns["ThinkStreamFilter"](True)
 assert (flt.push("<think>tajne</think> Gotowe!") + flt.flush()) == "Gotowe!"
 pair = ns["build_colab_pairing_code"]("https://phone-gpu.trycloudflare.com", "tok_phone_1234", s_l4["id"])
 assert pair.startswith("jarvis-colab://phone-gpu.trycloudflare.com?")
+
+# Sprawdź uniwersalny loader na symulowanym Mistral3Config (Dolphin-Mistral-24B-Venice) + normalizację ról + listowe eos_token_id
+import types
+called = []
+class FakeCfg:
+    architectures = ["Mistral3ForConditionalGeneration"]
+    model_type = "mistral3"
+class FakeAutoConfig:
+    @staticmethod
+    def from_pretrained(*a, **kw):
+        return FakeCfg()
+class FakeCausal:
+    @staticmethod
+    def from_pretrained(*a, **kw):
+        called.append("CausalLM")
+        raise ValueError("Unrecognized configuration class Mistral3Config for AutoModelForCausalLM")
+class FakeImgText:
+    @staticmethod
+    def from_pretrained(*a, **kw):
+        called.append("ImageTextToText")
+        return "MOCK_MISTRAL3_MODEL"
+class FakeTok:
+    pad_token_id = None
+    eos_token_id = [2, 32000]
+    @staticmethod
+    def from_pretrained(*a, **kw):
+        return FakeTok()
+
+fake_tf = types.SimpleNamespace(
+    AutoConfig=FakeAutoConfig,
+    AutoModelForCausalLM=FakeCausal,
+    AutoModelForImageTextToText=FakeImgText,
+    AutoTokenizer=FakeTok,
+)
+# Mock torch jeśli nie jest zainstalowany w VM
+sys.modules.setdefault("torch", types.SimpleNamespace(cuda=types.SimpleNamespace(is_available=lambda: False)))
+tok, mdl = ns["load_universal_hf_model"]("dphn/Dolphin-Mistral-24B-Venice-Edition", None, "bf16", transformers_mod=fake_tf)
+assert mdl == "MOCK_MISTRAL3_MODEL" and called == ["ImageTextToText"], f"Unexpected loader calls: {called}"
+assert ns["resolve_pad_token_id"](tok) == 2
+
+norm = ns["normalize_openai_messages"]([
+    {"role": "system", "content": "S1"},
+    {"role": "assistant", "content": "orphan"},
+    {"role": "user", "content": "U1"},
+    {"role": "user", "content": "U2"},
+    {"role": "system", "content": "S2"},
+    {"role": "assistant", "content": "A1"},
+])
+assert [m["role"] for m in norm] == ["system", "user", "assistant"]
+assert "S1" in norm[0]["content"] and "S2" in norm[0]["content"]
+assert "U1" in norm[1]["content"] and "U2" in norm[1]["content"]
 print("PHONE_NB_OK")
 `;
     const out = execFileSync("python3", ["-c", pyPhoneCheck, phoneNbPath], { encoding: "utf8" }).trim();
-    expect(out).toBe("PHONE_NB_OK");
+    expect(out).toContain("AutoModelForImageTextToText");
+    expect(out.endsWith("PHONE_NB_OK")).toBe(true);
   });
 });
