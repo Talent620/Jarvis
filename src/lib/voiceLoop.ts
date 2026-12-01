@@ -18,6 +18,17 @@ import { formatForSpokenPolish } from "./soulModes";
 import { recordCorrectionLesson } from "./sleepCompute";
 import { handleVoiceOrChatGoalCommand, shortenForVoice } from "./goalVoiceBridge";
 import { LiveSentenceStreamChunker } from "./liveConversationIntelligence";
+import {
+  AcousticBargeInMonitor,
+  detectLiveVoiceIntent,
+  playLiveCue,
+  ProgressiveSpeechPipeline,
+  resolveLiveNeuralSynthesizer,
+  resolveLiveProsody,
+  shapePolishForNeuralTts,
+  type LiveVoiceIntent,
+} from "./liveVoicePro";
+import type { LivePersona } from "./jarvisLiveClient";
 import type { Msg, ProviderId } from "./providers/types";
 import type { Settings } from "../types";
 
@@ -34,13 +45,16 @@ export interface ConversationLoopTurnEvent {
   interrupted?: boolean;
   model?: string;
   via?: ProviderId;
+  hasVision?: boolean;
 }
 
 export interface ConversationLoopMetrics {
   model?: string;
   via?: ProviderId;
   ttftMs: number;
+  ttfaMs?: number;
   totalMs: number;
+  ttsEngine?: string;
   fellBack: boolean;
   fallbackReason?: string | null;
 }
@@ -50,8 +64,20 @@ export interface ConversationLoopOptions {
   captureDecisions?: boolean;
   stallMs?: number;
   insight?: boolean;
-  /** Strumieniuj mowę zdanie po zdaniu w trakcie generowania (3-5x szybszy start głosu na GPU/chmurze). */
+  /** Strumieniuj mowę zdanie po zdaniu z równoległym prefetchem audio (0 ms przerwy między zdaniami!). */
   progressiveTts?: boolean;
+  /** Aktywna persona (dobiera prozodię rate/pitch dla głosów neuronowych). */
+  persona?: LivePersona;
+  /** Hands-free przerywanie głosem (acoustic barge-in) podczas mówienia JARVIS-a. */
+  handsFreeBargeIn?: boolean;
+  /** Subtelne sygnały akustyczne WebAudio (start nasłuchu, myślenie, przerwanie). */
+  earcons?: boolean;
+  /** Opcjonalny callback zwracający świeżą klatkę JPEG z aktywnej kamery (Colab/Cloud Vision). */
+  captureFrame?: () => { data: string; mediaType: string } | null;
+  /** Callback wywoływany przy wykryciu komendy sterującej głosem (zmiana głosu/tempa/persony/pamięci). */
+  onVoiceIntent?: (intent: LiveVoiceIntent) => void;
+  /** Callback wywoływany przy natychmiastowym przerwaniu (barge-in — ręcznym lub akustycznym). */
+  onBargeIn?: () => void;
   /** Limit zdań / znaków w pojedynczej odpowiedzi głosowej (domyślnie 3 zdania w BossMode, 6 w trybie Live). */
   maxSpokenSentences?: number;
   maxSpokenChars?: number;
@@ -61,8 +87,8 @@ export interface ConversationLoopOptions {
 }
 
 // Rozmowa na żywo niezależna od Gemini Live: nasłuch (STT) → JARVIS (dowolny
-// dostawca, w tym Google Colab GPU) → strumieniowy głos (TTS) → znów nasłuch,
-// z prawdziwym wyciszeniem (Mute) i natychmiastowym przerwaniem (Barge-In).
+// dostawca, w tym Google Colab GPU + Vision) → bezszwowy prefetch TTS (0 ms przerw) → znów nasłuch,
+// z prawdziwym wyciszeniem (Mute) i hands-free akustycznym przerwaniem (Barge-In).
 export class ConversationLoop {
   private listener: VoiceListener | null = null;
   private history: Msg[] = [];
@@ -72,14 +98,25 @@ export class ConversationLoop {
   private wantListen = false; // czy wznawiać nasłuch (tryb głosowy); w trybie tekstowym false
   private turnSeq = 0; // monotoniczny licznik tur — natychmiast unieważnia kolejki TTS po barge-in
   private activeAbort: AbortController | null = null;
+  private activePipeline: ProgressiveSpeechPipeline | null = null;
+  private acousticBargeMonitor: AcousticBargeInMonitor | null = null;
+  private persona: LivePersona = "natural";
+  private handsFreeBargeIn = false;
+  private earconsEnabled = false;
+  private voiceOverride = "";
   private readonly bargeIn = new BargeInController({
     onInterrupt: () => {
       this.turnSeq += 1;
       try { this.activeAbort?.abort(); } catch { /* ignore */ }
       this.activeAbort = null;
+      this.activePipeline?.cancel();
+      this.activePipeline = null;
+      this.acousticBargeMonitor?.stop();
       stopSpeaking();
+      playLiveCue("barge_in", this.earconsEnabled);
       try { recordCorrectionLesson("", true); } catch { /* best-effort */ }
       if (!this.closed) {
+        this.opts.onBargeIn?.();
         this.onCaption("✋ Przerwano — słucham…");
         this.onState("listening");
       }
@@ -97,7 +134,11 @@ export class ConversationLoop {
     private prefer?: { provider: ProviderId; model: string },
     // Opcje Szefa i Live: weryfikacja, pamięć decyzji, watchdog czasu, progressive TTS, telemetria.
     private opts: ConversationLoopOptions = {},
-  ) {}
+  ) {
+    this.persona = opts.persona || "natural";
+    this.handsFreeBargeIn = Boolean(opts.handsFreeBargeIn);
+    this.earconsEnabled = Boolean(opts.earcons);
+  }
 
   private lastTrace: BossTrace | null = null; // czarna skrzynka ostatniego działania
   private lastReply = ""; // ostatnia wypowiedź Szefa — do meta-rozkazu „powtórz"
@@ -137,11 +178,47 @@ export class ConversationLoop {
     this.systemSuffix = suffix;
   }
 
+  /** Zmień aktywną personę (dostosowuje prozodię rate/pitch dla głosów neuronowych). */
+  setPersona(persona: LivePersona): void {
+    this.persona = persona;
+  }
+
+  /** Włącz / wyłącz hands-free akustyczne przerywanie głosem podczas mówienia. */
+  setHandsFreeBargeIn(enabled: boolean): void {
+    this.handsFreeBargeIn = Boolean(enabled);
+    if (!this.handsFreeBargeIn) this.acousticBargeMonitor?.stop();
+  }
+
+  /** Włącz / wyłącz subtelne sygnały akustyczne WebAudio. */
+  setEarcons(enabled: boolean): void {
+    this.earconsEnabled = Boolean(enabled);
+  }
+
+  /** Nadpisz głos neuronowy Colab (np. pl-PL-MarekNeural / pl-PL-ZofiaNeural) bez restartu sesji. */
+  setVoiceOverride(voice: string): void {
+    this.voiceOverride = String(voice || "").trim();
+  }
+
+  private startBargeInMonitor(): void {
+    if (!this.handsFreeBargeIn || this.muted || this.closed || !this.wantListen) return;
+    if (!this.acousticBargeMonitor) {
+      this.acousticBargeMonitor = new AcousticBargeInMonitor(() => {
+        if (!this.closed) this.interrupt();
+      });
+    }
+    this.acousticBargeMonitor.start();
+  }
+
+  private stopBargeInMonitor(): void {
+    this.acousticBargeMonitor?.stop();
+  }
+
   /** Prawdziwe wyciszenie mikrofonu (zatrzymuje nasłuch STT i wstrzymuje auto-restart aż do odciszenia). */
   setMuted(muted: boolean): void {
     this.muted = Boolean(muted);
     if (this.muted) {
       if (this.restartTimer) { clearTimeout(this.restartTimer); this.restartTimer = null; }
+      this.stopBargeInMonitor();
       this.listener?.stop();
     } else if (!this.closed && this.wantListen && !this.processing) {
       this.listenOnce();
@@ -153,10 +230,14 @@ export class ConversationLoop {
     this.turnSeq += 1;
     try { this.activeAbort?.abort(); } catch { /* ignore */ }
     this.activeAbort = null;
+    this.activePipeline?.cancel();
+    this.activePipeline = null;
+    this.stopBargeInMonitor();
     abortOmniPilot();
     stopOmniSentinel("Przerwano komendą głosową STOP.");
     stopAllGoals();
     stopSpeaking();
+    playLiveCue("barge_in", this.earconsEnabled);
     if (this.stallTimer) { clearTimeout(this.stallTimer); this.stallTimer = null; }
     this.onCaption("⏹ Zatrzymano wszystko (OMNI-PILOT / Strażnik / Cele). Słucham dalej.");
     this.onState("listening");
@@ -169,11 +250,12 @@ export class ConversationLoop {
       return;
     }
     this.wantListen = true;
+    playLiveCue("connected", this.earconsEnabled);
     if (!this.muted) this.listenOnce();
   }
 
-  /** Tor tekstowy (fallback / iskry rozmowy): wpisane polecenie idzie tą samą drogą co usłyszane. */
-  say(text: string): void {
+  /** Tor tekstowy / hybrydowy / wizyjny (iskry, klawiatura, kamera): idzie tą samą drogą co usłyszane. */
+  say(text: string, opts?: { image?: { data: string; mediaType: string } }): void {
     const t = (text || "").trim();
     if (this.closed || !t) return;
     // Kill-Switch działa NATYCHMIAST nawet podczas aktywnego wykonywania polecenia!
@@ -182,10 +264,14 @@ export class ConversationLoop {
       this.processing = false;
       return;
     }
-    if (this.processing) return;
+    if (this.processing) {
+      // Jeśli użytkownik wysyła nową wiadomość podczas mówienia — płynnie przerwij poprzednią i odpowiedz!
+      this.interrupt();
+      this.processing = false;
+    }
     this.processing = true;
     this.listener?.stop();
-    void this.handle(t);
+    void this.handle(t, opts?.image);
   }
 
   private listenOnce(): void {
@@ -225,13 +311,70 @@ export class ConversationLoop {
     this.listener.start();
   }
 
-  private async handle(text: string): Promise<void> {
+  private async handle(text: string, explicitImage?: { data: string; mediaType: string }): Promise<void> {
     this.listener?.stop();
     const myTurn = ++this.turnSeq;
     const userTurnId = `u_${myTurn}_${Date.now()}`;
     const assistantTurnId = `a_${myTurn}_${Date.now()}`;
-    this.onCaption("🗣 " + text);
-    this.opts.onTurn?.({ id: userTurnId, role: "user", text });
+
+    // Sprawdź natychmiastowe komendy sterowania głosem w trakcie rozmowy (zmiana głosu, tempa, persony, zapamiętaj)
+    const liveIntent = detectLiveVoiceIntent(text);
+    const attachedImage = explicitImage || this.opts.captureFrame?.() || undefined;
+    if (attachedImage) playLiveCue("vision", this.earconsEnabled);
+
+    this.onCaption(attachedImage ? `📷🗣 ${text}` : "🗣 " + text);
+    this.opts.onTurn?.({ id: userTurnId, role: "user", text, hasVision: Boolean(attachedImage) });
+
+    if (liveIntent && liveIntent.type !== "vision_look") {
+      if (liveIntent.type === "switch_voice") {
+        this.voiceOverride = liveIntent.voice;
+        store.setSettings?.({ colabTtsVoice: liveIntent.voice });
+      } else if (liveIntent.type === "adjust_speed") {
+        const curRate = Number(store.settings?.voiceRate || 1.0);
+        const nextRate =
+          liveIntent.delta === "reset"
+            ? 1.0
+            : Math.round(Math.max(0.8, Math.min(1.35, curRate + liveIntent.delta)) * 100) / 100;
+        store.setSettings?.({ voiceRate: nextRate });
+      } else if (liveIntent.type === "switch_persona") {
+        this.persona = liveIntent.persona;
+        store.setSettings?.({ liveVoicePersona: liveIntent.persona });
+      } else if (liveIntent.type === "set_pacing") {
+        store.setSettings?.({ liveVoicePacing: liveIntent.pacing });
+      } else if (liveIntent.type === "remember_fact") {
+        try {
+          store.setData?.((d) => {
+            d.memory = d.memory || [];
+            const now = Date.now();
+            d.memory.push({
+              id: `live_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+              key: `live_${now.toString(36)}`,
+              value: liveIntent.fact,
+              createdAt: now,
+              updatedAt: now,
+            });
+          });
+        } catch {
+          /* ignore */
+        }
+      }
+      this.opts.onVoiceIntent?.(liveIntent);
+      this.onState("speaking");
+      this.onCaption(liveIntent.reply);
+      this.lastReply = liveIntent.reply;
+      this.opts.onTurn?.({ id: assistantTurnId, role: "assistant", text: liveIntent.reply });
+      try {
+        await speak(liveIntent.reply, { ...store.settings, speak: true, ...this.voiceTune });
+      } catch {
+        /* brak głosu */
+      }
+      this.processing = false;
+      if (!this.closed && this.wantListen && !this.muted) {
+        playLiveCue("listening", this.earconsEnabled);
+        this.listenOnce();
+      }
+      return;
+    }
 
     // 🕶 Czarna skrzynka: „dlaczego/jak to zrobiłeś?" → wyjaśnij ostatnie działanie bez modelu.
     if (this.opts.insight && isExplainRequest(text) && this.lastTrace) {
@@ -263,8 +406,13 @@ export class ConversationLoop {
       return;
     }
 
+    playLiveCue("thinking", this.earconsEnabled);
     this.onState("thinking");
-    this.history.push({ role: "user", content: text });
+    // Usuń stare obrazy base64 z wcześniejszych tur, by nie puchła pamięć kontekstu.
+    for (const prev of this.history) {
+      if (prev.image) delete prev.image;
+    }
+    this.history.push(attachedImage ? { role: "user", content: text, image: attachedImage } : { role: "user", content: text });
     // Pamięć decyzji: jeśli padło ustalenie/zobowiązanie — zapamiętaj na przyszłe sesje.
     if (this.opts.captureDecisions) {
       const d = detectDecision(text);
@@ -278,6 +426,8 @@ export class ConversationLoop {
     // Watchdog czasu: gdy myślenie się przeciąga i nie ma jeszcze tokenów, daj sygnał (bez zagłuszania realnej mowy).
     let stalled = false;
     let firstTokenAt: number | null = null;
+    let firstAudioAt: number | null = null;
+    let activeTtsEngine: string | undefined;
     if (this.stallTimer) clearTimeout(this.stallTimer);
     this.stallTimer = setTimeout(() => {
       this.stallTimer = null;
@@ -297,29 +447,41 @@ export class ConversationLoop {
     const abortCtrl = new AbortController();
     this.activeAbort = abortCtrl;
 
-    // Kolejka progresywnego TTS (mówi zdanie #1, gdy model generuje kolejne zdania!).
-    const sentenceChunker = useProgressive ? new LiveSentenceStreamChunker({ firstChunkMaxChars: 105, maxChunkChars: 220 }) : null;
+    // Bezszwowa kolejka progresywnego TTS z równoległym prefetchem audio (0 ms przerwy między zdaniami!).
+    const sentenceChunker = useProgressive ? new LiveSentenceStreamChunker({ firstChunkMaxChars: 72, maxChunkChars: 210 }) : null;
     let prevStreamText = "";
     let spokeProgressively = false;
-    let speechChain: Promise<void> = Promise.resolve();
-    const ttsSettings = { ...store.settings, speak: true, ...this.voiceTune };
+    const prosody = resolveLiveProsody(this.persona, Number(store.settings?.voiceRate || 1.0));
+    const ttsSettings: Settings = { ...store.settings, speak: true, voiceRate: prosody.rate, ...this.voiceTune };
+    const neuralRes = useProgressive ? resolveLiveNeuralSynthesizer(ttsSettings, prosody, this.voiceOverride) : null;
+    const pipeline = useProgressive
+      ? new ProgressiveSpeechPipeline({
+          synth: neuralRes?.synth || null,
+          engineName: neuralRes?.engine,
+          prepareText: (raw) => shapePolishForNeuralTts(formatForSpokenPolish(raw, 2)),
+          fallbackSpeak: async (sentence) => {
+            if (this.closed || myTurn !== this.turnSeq) return;
+            await speak(sentence, ttsSettings);
+          },
+          onFirstAudio: (engineName) => {
+            if (firstAudioAt === null) firstAudioAt = Date.now();
+            activeTtsEngine = engineName;
+          },
+        })
+      : null;
+    if (pipeline) this.activePipeline = pipeline;
+
     const enqueueProgressiveSentence = (rawSentence: string) => {
       const spokenPart = formatForSpokenPolish(rawSentence, 2).trim();
-      if (!spokenPart || this.closed || myTurn !== this.turnSeq) return;
+      if (!spokenPart || this.closed || myTurn !== this.turnSeq || !pipeline) return;
       if (!spokeProgressively) {
         spokeProgressively = true;
         if (this.stallTimer) { clearTimeout(this.stallTimer); this.stallTimer = null; }
         this.onState("speaking");
         this.bargeIn.beginSpeaking();
+        this.startBargeInMonitor();
       }
-      speechChain = speechChain.then(async () => {
-        if (this.closed || myTurn !== this.turnSeq) return;
-        try {
-          await speak(spokenPart, ttsSettings);
-        } catch {
-          /* brak TTS na urządzeniu */
-        }
-      });
+      pipeline.push(spokenPart);
     };
 
     try {
@@ -337,9 +499,11 @@ export class ConversationLoop {
           this.onState("speaking");
           if (stalled) stopSpeaking();
           this.bargeIn.beginSpeaking();
+          this.startBargeInMonitor();
           try {
             await speak(spoken, ttsSettings);
           } finally {
+            this.stopBargeInMonitor();
             this.bargeIn.endSpeaking();
           }
           return;
@@ -358,9 +522,11 @@ export class ConversationLoop {
         this.onState("speaking");
         if (stalled) stopSpeaking();
         this.bargeIn.beginSpeaking();
+        this.startBargeInMonitor();
         try {
           await speak(spoken, ttsSettings);
         } finally {
+          this.stopBargeInMonitor();
           this.bargeIn.endSpeaking();
         }
         return;
@@ -408,6 +574,8 @@ export class ConversationLoop {
       );
 
       if (this.closed || myTurn !== this.turnSeq) {
+        pipeline?.cancel();
+        this.stopBargeInMonitor();
         if (spokeProgressively) this.bargeIn.endSpeaking();
         this.opts.onTurn?.({
           id: assistantTurnId,
@@ -433,14 +601,19 @@ export class ConversationLoop {
 
       const totalMs = Math.max(1, Date.now() - t0);
       const ttftMs = firstTokenAt !== null ? Math.max(1, firstTokenAt - t0) : totalMs;
-      this.opts.onMetrics?.({
-        model: reply.model || activeModelHint,
-        via: reply.via,
-        ttftMs,
-        totalMs,
-        fellBack: Boolean(reply.fellBack),
-        fallbackReason: reply.fellBackReason || null,
-      });
+      const emitMetrics = () => {
+        this.opts.onMetrics?.({
+          model: reply.model || activeModelHint,
+          via: reply.via,
+          ttftMs,
+          ttfaMs: firstAudioAt !== null ? Math.max(1, firstAudioAt - t0) : undefined,
+          totalMs,
+          ttsEngine: activeTtsEngine || neuralRes?.engine,
+          fellBack: Boolean(reply.fellBack),
+          fallbackReason: reply.fellBackReason || null,
+        });
+      };
+      emitMetrics();
 
       // Failover widoczny tak jak w czacie tekstowym: BossMode i LiveOverlay (silnik „loop")
       // dzielą tę pętlę, więc jedna poprawka ujawnia zapasowy mózg w obu miejscach.
@@ -458,23 +631,25 @@ export class ConversationLoop {
         via: reply.via,
       });
 
-      // Jeśli już mówimy progresywnie (zdanie po zdaniu), dokończ ogon bufora i poczekaj na koniec kolejki TTS.
-      if (useProgressive && sentenceChunker && spokeProgressively) {
+      // Jeśli już mówimy progresywnie (zdanie po zdaniu z prefetchem), dokończ ogon bufora i poczekaj na wybrzmienie.
+      if (useProgressive && sentenceChunker && pipeline && spokeProgressively) {
         const tail = sentenceChunker.flush();
         for (const s of tail) enqueueProgressiveSentence(s);
         this.lastReply = formatForSpokenPolish(reply.text, 6) || reply.text;
         this.onCaption(reply.text.slice(-340));
         try {
-          await speechChain;
+          await pipeline.finish();
+          emitMetrics();
         } finally {
+          this.stopBargeInMonitor();
           this.bargeIn.endSpeaking();
         }
         return;
       }
 
-      // 🧭 Insight / klasyczny tor: sformatuj pod naturalną mowę i wypowiedz całą odpowiedź.
+      // 🧭 Insight / krótka odpowiedź / klasyczny tor: sformatuj pod naturalną mowę i wypowiedz (z prefetchem jeśli używany).
       const maxSentences = this.opts.maxSpokenSentences ?? (useProgressive ? 6 : 3);
-      const maxChars = this.opts.maxSpokenChars ?? (useProgressive ? 720 : 360);
+      const maxChars = this.opts.maxSpokenChars ?? (useProgressive ? 760 : 360);
       const baseSpoken = formatForSpokenPolish(reply.text, maxSentences) || reply.text;
       let spoken = baseSpoken.length > maxChars ? shortenForVoice(baseSpoken, maxChars) : baseSpoken;
       if (this.opts.insight) {
@@ -495,13 +670,25 @@ export class ConversationLoop {
       this.onState("speaking");
       if (stalled) stopSpeaking(); // ucisz „jeszcze pracuję”, zanim podasz wynik
       this.bargeIn.beginSpeaking();
+      this.startBargeInMonitor();
       try {
-        await speak(spoken, ttsSettings);
+        if (pipeline && neuralRes) {
+          pipeline.push(spoken);
+          await pipeline.finish();
+          emitMetrics();
+        } else {
+          if (firstAudioAt === null) firstAudioAt = Date.now();
+          emitMetrics();
+          await speak(spoken, ttsSettings);
+        }
       } finally {
+        this.stopBargeInMonitor();
         this.bargeIn.endSpeaking();
       }
     } catch (e) {
       if (this.stallTimer) { clearTimeout(this.stallTimer); this.stallTimer = null; }
+      pipeline?.cancel();
+      this.stopBargeInMonitor();
       if (spokeProgressively) this.bargeIn.endSpeaking();
       // Świadome przerwanie przez użytkownika (Barge-In / Stop) — nie jest błędem!
       if (myTurn !== this.turnSeq || abortCtrl.signal.aborted) {
@@ -522,10 +709,15 @@ export class ConversationLoop {
       this.onState("error", e instanceof Error ? e.message : String(e));
     } finally {
       if (this.activeAbort === abortCtrl) this.activeAbort = null;
+      if (this.activePipeline === pipeline) this.activePipeline = null;
+      this.stopBargeInMonitor();
       this.opts.onStatus?.(null);
       this.processing = false;
       // Wznów nasłuch tylko w trybie głosowym i gdy mikrofon nie jest wyciszony.
-      if (!this.closed && this.wantListen && !this.muted) this.listenOnce();
+      if (!this.closed && this.wantListen && !this.muted) {
+        playLiveCue("listening", this.earconsEnabled);
+        this.listenOnce();
+      }
     }
   }
 
@@ -539,6 +731,9 @@ export class ConversationLoop {
     this.turnSeq += 1;
     try { this.activeAbort?.abort(); } catch { /* ignore */ }
     this.activeAbort = null;
+    this.activePipeline?.cancel();
+    this.activePipeline = null;
+    this.stopBargeInMonitor();
     if (this.stallTimer) { clearTimeout(this.stallTimer); this.stallTimer = null; }
     this.bargeIn.interrupt();
   }
@@ -548,6 +743,9 @@ export class ConversationLoop {
     this.turnSeq += 1;
     try { this.activeAbort?.abort(); } catch { /* ignore */ }
     this.activeAbort = null;
+    this.activePipeline?.cancel();
+    this.activePipeline = null;
+    this.stopBargeInMonitor();
     if (this.restartTimer) { clearTimeout(this.restartTimer); this.restartTimer = null; }
     if (this.stallTimer) { clearTimeout(this.stallTimer); this.stallTimer = null; }
     this.bargeIn.endSpeaking();

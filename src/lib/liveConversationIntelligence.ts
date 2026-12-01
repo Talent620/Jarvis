@@ -156,6 +156,7 @@ export function buildLiveConversationPrompt(opts: {
   persona?: LivePersona | string;
   mode?: LiveMode;
   compact?: boolean;
+  cameraActive?: boolean;
 } = {}): string {
   const meta = getLivePersonaMeta(opts.persona);
   const mode: LiveMode = opts.mode || "auto";
@@ -168,6 +169,9 @@ export function buildLiveConversationPrompt(opts: {
     "- ZERO korporacyjnych wstępów i lizusostwa (nigdy nie mów „Świetne pytanie!”, „Oczywiście, chętnie pomogę!”, „Jako AI…”, „Pamiętaj, aby skonsultować się ze specjalistą…”).",
     "- Bądź intelektualnie odważny i szczery: nie przytakuj bezmyślnie; gdy widzisz haczyk albo lepszą drogę — powiedz to wprost.",
     "- Miej realną głębię wiedzy: używaj trafnych przykładów, liczb, mechanizmów i analogii zamiast ogólników.",
+    opts.cameraActive
+      ? "- KAMERA NA ŻYWO AKTYWNA: jeśli do wiadomości dołączono obraz z kamery rozmówcy, opisz i skomentuj konkretnie to, co na nim widać — bez zgadywania."
+      : "",
     depthRuleForMode(mode),
     userCtx ? `KONTEKST ROZMÓWCY (używaj dyskretnie, gdy pasuje): ${userCtx}` : "",
   ]
@@ -189,8 +193,8 @@ export class LiveSentenceStreamChunker {
   private readonly maxChunkChars: number;
 
   constructor(opts: { firstChunkMaxChars?: number; maxChunkChars?: number } = {}) {
-    this.firstChunkMaxChars = opts.firstChunkMaxChars ?? 105;
-    this.maxChunkChars = opts.maxChunkChars ?? 220;
+    this.firstChunkMaxChars = opts.firstChunkMaxChars ?? 72;
+    this.maxChunkChars = opts.maxChunkChars ?? 210;
   }
 
   push(delta: string): string[] {
@@ -230,7 +234,7 @@ export class LiveSentenceStreamChunker {
           win.lastIndexOf(" — "),
           win.lastIndexOf(": "),
         );
-        if (soft >= Math.floor(limit * 0.45)) {
+        if (soft >= Math.floor(limit * 0.42)) {
           splitIdx = soft + 1;
         } else {
           const sp = win.lastIndexOf(" ");

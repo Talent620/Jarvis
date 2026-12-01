@@ -771,6 +771,16 @@ export interface Settings {
   liveVoiceMode?: "auto" | "fast" | "smart" | "deep";
   /** Styl rozmowy JARVIS Live: naturalny kumpel (bez sztywności/moralizowania), inżynierski konkret lub mentor. */
   liveVoicePersona?: "natural" | "polymath" | "engineer" | "mentor";
+  /** Tempo domykania tury mówiącego w Live Voice: fast (550 ms) | balanced (750–1050 ms) | patient (1250–1650 ms). */
+  liveVoicePacing?: "fast" | "balanced" | "patient";
+  /** Hands-free przerywanie głosem (acoustic barge-in) w trakcie mówienia JARVIS-a. Domyślnie true. */
+  liveVoiceBargeIn?: boolean;
+  /** Subtelne sygnały akustyczne WebAudio (start nasłuchu, myślenie, przerwanie). Domyślnie true. */
+  liveVoiceEarcons?: boolean;
+  /** Automatyczny zapis tur rozmowy na żywo do głównego wątku czatu po zakończeniu. Domyślnie true. */
+  liveVoiceSyncChat?: boolean;
+  /** Wybrany polski głos neuronowy Google Colab (/v1/audio/speech): Marek lub Zofia. */
+  colabTtsVoice?: "pl-PL-MarekNeural" | "pl-PL-ZofiaNeural";
   /** Czy mówić odpowiedzi na głos. */
   speak: boolean;
   /** JEDEN, jednoznaczny wybór silnika głosu — źródło prawdy dla speak() (koniec walki flag).

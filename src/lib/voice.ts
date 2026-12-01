@@ -88,8 +88,28 @@ const SPEECH_ABBR: [RegExp, string][] = [
 export function speechShape(raw: string): string {
   let t = raw || "";
   for (const [re, w] of SPEECH_ABBR) t = t.replace(re, w);
+  // Jednostki SI i techniczne pod naturalną polską wymowę (np. 4.7 kΩ, 100 nF, 3.3 V, 24 GB, 120 ms)
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*k(?:Ω|Ohm)(?![a-zA-Z])/gi, "$1 kilooma");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*M(?:Ω|Ohm)(?![a-zA-Z])/g, "$1 megaoma");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*(?:Ω|Ohm)(?![a-zA-Z])/gi, "$1 oma");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*(?:µ|μ|u)F\b/g, "$1 mikrofarada");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*nF\b/g, "$1 nanofarada");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*pF\b/g, "$1 pikofarada");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*mA\b/g, "$1 miliampera");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*mV\b/g, "$1 miliwolta");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*V\b/g, "$1 wolta");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*GHz\b/g, "$1 gigaherca");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*MHz\b/g, "$1 megaherca");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*kHz\b/g, "$1 kiloherca");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*km\/h\b/gi, "$1 kilometrów na godzinę");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*ms\b/g, "$1 milisekund");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*GB\b/g, "$1 gigabajtów");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*MB\b/g, "$1 megabajtów");
   t = t.replace(/(\d)\s*%/g, "$1 procent").replace(/%/g, " procent"); // procenty
   t = t.replace(/(\d)\s*°\s*C/gi, "$1 stopni"); // temperatura
+  t = t.replace(/(\d)\.(\d)/g, "$1,$2"); // polski przecinek dziesiętny (3.3 → 3,3)
+  t = t.replace(/\s*≈\s*/g, " około ");
+  t = t.replace(/\s*→\s*/g, ", co daje ");
   t = t.replace(/ & /g, " i "); // ampersand
   return t.replace(/\s{2,}/g, " ").trim();
 }

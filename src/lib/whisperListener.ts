@@ -6,20 +6,16 @@ import { store } from "./store";
 import { setLevel } from "./audioLevel";
 import { micAudioConstraints } from "./mic";
 import { isColabVoiceAsrReady } from "./colabVoice";
+import { computeAdaptiveSilenceMs } from "./liveVoicePro";
 
-// Rozpoznawanie mowy dla DESKTOPA (Electron / Windows .exe). W Electronie wbudowane
-// Web Speech (webkitSpeechRecognition) nie działa — Chromium nie ma dostępu do serwerów
-// mowy Google'a, więc mikrofon zapala się i gaśnie. Tu nagrywamy głos, wykrywamy ciszę
-// (koniec zdania) i transkrybujemy przez Groq Whisper (darmowy). Działa bez Google'a.
-//
-// Detekcja głosu (VAD) bramkuje nagrywanie: w ciszy NIC nie wysyłamy, więc nasłuch
-// (także tryb słowa „Jarvis") nie zużywa limitu — koszt powstaje tylko, gdy mówisz.
+// Rozpoznawanie mowy dla DESKTOPA (Electron / Linux / Windows) i natywnego APK Androida.
+// Detekcja głosu (VAD) z adaptacyjnym progiem tła i adaptacyjnym czasem ciszy (nie przerywa
+// w połowie dłuższej myśli, a przy krótkich odpowiedziach domyka turę błyskawicznie).
 
 const WAKE_RE = /d[zż]+[ae]rwis|jarvis|dżarwis/i;
-const FRAME_MS = 50;
-const SILENCE_MS = 850; // tyle ciszy = koniec wypowiedzi
-const MIN_SPEECH_MS = 350; // krótsze „wypowiedzi" to stuki/szum — pomijamy
-const MAX_UTTERANCE_MS = 15000; // bezpiecznik długości nagrania
+const FRAME_MS = 35;
+const MIN_SPEECH_MS = 260; // łapie krótkie „tak/nie/stop/dalej", ale odrzuca trzaski/stuki
+const MAX_UTTERANCE_MS = 22000; // bezpiecznik długości nagrania (swobodne dłuższe myśli)
 
 function pickMime(): string {
   const MR = (window as any).MediaRecorder;
@@ -120,20 +116,28 @@ export class WhisperListener implements VoiceListener {
     const rms = this.td.length ? Math.sqrt(sum / this.td.length) : 0;
     setLevel(Math.min(1, rms * 12)); // orb pulsuje poziomem (Whisper nie daje tekstu „na żywo")
 
+    const adaptiveSilenceMs = computeAdaptiveSilenceMs(store.settings?.liveVoicePacing, this.speechMs);
+
     // Wyciszenie na czas mówienia JARVIS-a: nie nasłuchujemy własnego głosu (echo/samowyzwalanie).
     // Jeśli akurat trwało nagranie, domknij je (wynik dojdzie), ale nie zaczynaj nowego.
     if (isSpeaking()) {
-      if (this.recording) { this.silenceMs += FRAME_MS; if (this.silenceMs >= SILENCE_MS) this.endSegment(); }
+      if (this.recording) {
+        this.silenceMs += FRAME_MS;
+        if (this.silenceMs >= adaptiveSilenceMs) this.endSegment();
+      }
       return;
     }
 
-    const threshold = Math.max(0.006, this.noiseFloor * 2.4);
+    const threshold = Math.max(0.0052, this.noiseFloor * 2.15);
     const voiced = rms > threshold;
 
     if (this.busy) return; // czekamy na wynik transkrypcji — nie nagrywamy nowego
 
     if (voiced) {
-      if (!this.recording) this.beginSegment();
+      if (!this.recording) {
+        this.beginSegment();
+        if (this.recording && this.armed) this.cb.onInterim?.("Słyszę Cię…");
+      }
       this.speechMs += FRAME_MS;
       this.silenceMs = 0;
     } else {
@@ -143,7 +147,7 @@ export class WhisperListener implements VoiceListener {
 
     if (this.recording) {
       this.utteranceMs += FRAME_MS;
-      const done = this.silenceMs >= SILENCE_MS || this.utteranceMs >= MAX_UTTERANCE_MS;
+      const done = this.silenceMs >= adaptiveSilenceMs || this.utteranceMs >= MAX_UTTERANCE_MS;
       if (done) this.endSegment();
     }
   }
@@ -161,12 +165,17 @@ export class WhisperListener implements VoiceListener {
     }
     this.rec.ondataavailable = (e) => { if (e.data && e.data.size) this.chunks.push(e.data); };
     this.rec.onstop = () => this.onSegmentReady();
-    try { this.rec.start(); this.recording = true; } catch { this.recording = false; }
+    try { this.rec.start(150); this.recording = true; } catch {
+      try { this.rec.start(); this.recording = true; } catch { this.recording = false; }
+    }
   }
 
   private endSegment(): void {
     this.recording = false;
     this.busy = true; // wstrzymaj nowe nagrania do czasu wyniku
+    if (this.armed && this.speechMs >= MIN_SPEECH_MS) {
+      this.cb.onInterim?.("Rozpoznaję mowę…");
+    }
     try { this.rec?.stop(); } catch { this.busy = false; }
   }
 
@@ -175,7 +184,7 @@ export class WhisperListener implements VoiceListener {
     const blob = new Blob(this.chunks, { type: this.mime || "audio/webm" });
     this.chunks = [];
     // Za krótkie / puste = szum, nie wysyłamy do Whisper (oszczędzamy limit).
-    if (speechMs < MIN_SPEECH_MS || blob.size < 1200) { this.busy = false; return; }
+    if (speechMs < MIN_SPEECH_MS || blob.size < 900) { this.busy = false; return; }
 
     const r = await transcribeAudio(blob, this.lang);
     this.busy = false;

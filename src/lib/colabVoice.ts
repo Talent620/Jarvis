@@ -34,7 +34,7 @@ export function isColabVoiceAsrReady(): boolean {
 /** Syntetyzuj pojedyncze zdanie polskim głosem neuronowym z Google Colab GPU (/v1/audio/speech). */
 export async function synthesizeColabTtsChunk(
   text: string,
-  opts: { voice?: string; speed?: number; signal?: AbortSignal; timeoutMs?: number } = {},
+  opts: { voice?: string; speed?: number; pitchHz?: number; signal?: AbortSignal; timeoutMs?: number } = {},
 ): Promise<Blob | null> {
   const clean = String(text || "").trim();
   if (!clean || !isColabConfigured()) return null;
@@ -49,6 +49,16 @@ export async function synthesizeColabTtsChunk(
 
   try {
     const st = getColabStatus();
+    const resolvedVoice = opts.voice || store.settings.colabTtsVoice || st.ttsVoice || "pl-PL-MarekNeural";
+    const payload: Record<string, unknown> = {
+      input: clean,
+      voice: resolvedVoice,
+      speed: typeof opts.speed === "number" ? opts.speed : store.settings.voiceRate || 1.0,
+      response_format: "mp3",
+    };
+    if (typeof opts.pitchHz === "number" && Number.isFinite(opts.pitchHz) && opts.pitchHz !== 0) {
+      payload.pitch_hz = Math.max(-12, Math.min(12, Math.round(opts.pitchHz)));
+    }
     const res = await fetch(`${base}/v1/audio/speech`, {
       method: "POST",
       headers: {
@@ -56,12 +66,7 @@ export async function synthesizeColabTtsChunk(
         Authorization: `Bearer ${token}`,
         "X-Colab-Token": token,
       },
-      body: JSON.stringify({
-        input: clean,
-        voice: opts.voice || st.ttsVoice || "pl-PL-MarekNeural",
-        speed: typeof opts.speed === "number" ? opts.speed : store.settings.voiceRate || 1.0,
-        response_format: "mp3",
-      }),
+      body: JSON.stringify(payload),
       signal: ctrl.signal,
     });
     if (!res.ok) return null;

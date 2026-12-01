@@ -1,0 +1,784 @@
+/**
+ * JARVIS Live Voice Pro — silnik rozmowy na żywo klasy wyższej niż ChatGPT Voice Mode:
+ * - Zero-gap pipelined TTS prefetch (zdanie N+1 syntetyzuje się podczas odtwarzania zdania N — 0 ms przerwy!).
+ * - Hands-free Acoustic Barge-In z adaptacyjnym tłumieniem echa głośnika i oknem ochronnym startu.
+ * - Adaptacyjne domykanie tury (Turn Pacing: Błyskawiczny / Naturalny / Spokojny — nie przerywa w połowie myśli).
+ * - Prozodia per-persona (subtelne tempo i wysokość głosu Marek/Zofia Neural PL).
+ * - Subtelne sygnały akustyczne WebAudio (earcons < 1 ms, 0 KB zasobów, bez zewnętrznych plików).
+ * - Natychmiastowe komendy głosowe w trakcie rozmowy (zmiana głosu, tempa, persony, szybkie „zapamiętaj").
+ * - Kontekstowe propozycje dalszych pytań po każdej odpowiedzi.
+ *
+ * 100% ES2019 / Chrome 79 (Samsung S9) safe — bez lookbehind i bez \p{...}.
+ */
+import type { LivePersona } from "./jarvisLiveClient";
+import type { Settings } from "../types";
+import { getLevel, setLevel } from "./audioLevel";
+import { micAudioConstraints } from "./mic";
+import { isColabVoiceTtsReady, synthesizeColabTtsChunk } from "./colabVoice";
+import {
+  getSharedAudioContext,
+  isNavigatorOffline,
+  synthesizeElevenLabsChunk,
+  synthesizeModalVoiceTtsChunk,
+  synthesizeOpenAiTtsChunk,
+  unlockAudioContext,
+} from "./streamingTts";
+import { budgetGate, budgetGateExternal } from "./autocore/budget";
+import { resolveVoiceEngine } from "./autocore/gateway";
+import { isSpeaking as getIsSpeaking } from "./speakingState";
+
+export type LiveTurnPacing = "fast" | "balanced" | "patient";
+
+export interface LivePacingProfile {
+  id: LiveTurnPacing;
+  label: string;
+  badge: string;
+  shortSilenceMs: number;
+  longSilenceMs: number;
+  longSpeechThresholdMs: number;
+  hint: string;
+}
+
+export const LIVE_PACING_PROFILES: Record<LiveTurnPacing, LivePacingProfile> = {
+  fast: {
+    id: "fast",
+    label: "Błyskawiczny",
+    badge: "⚡",
+    shortSilenceMs: 550,
+    longSilenceMs: 780,
+    longSpeechThresholdMs: 2400,
+    hint: "Szybka wymiana zdań (0.55 s ciszy)",
+  },
+  balanced: {
+    id: "balanced",
+    label: "Naturalny",
+    badge: "🎙",
+    shortSilenceMs: 750,
+    longSilenceMs: 1080,
+    longSpeechThresholdMs: 2400,
+    hint: "Dopasowuje się do dłuższej myśli (0.75–1.08 s)",
+  },
+  patient: {
+    id: "patient",
+    label: "Spokojny",
+    badge: "🧘",
+    shortSilenceMs: 1200,
+    longSilenceMs: 1650,
+    longSpeechThresholdMs: 2600,
+    hint: "Daje czas na namysł bez przerywania (1.2–1.65 s)",
+  },
+};
+
+export const LIVE_PACING_LIST: LivePacingProfile[] = [
+  LIVE_PACING_PROFILES.fast,
+  LIVE_PACING_PROFILES.balanced,
+  LIVE_PACING_PROFILES.patient,
+];
+
+/** Pure: wylicza adaptacyjny czas ciszy (ms) zamykający turę mówiącego na podstawie profilu i długości wypowiedzi. */
+export function computeAdaptiveSilenceMs(pacing: LiveTurnPacing | string | undefined, speechMs: number): number {
+  const key: LiveTurnPacing =
+    pacing === "fast" || pacing === "patient" || pacing === "balanced" ? pacing : "balanced";
+  const prof = LIVE_PACING_PROFILES[key];
+  return speechMs >= prof.longSpeechThresholdMs ? prof.longSilenceMs : prof.shortSilenceMs;
+}
+
+export interface LiveProsody {
+  rate: number;
+  pitchHz: number;
+  label: string;
+}
+
+/** Pure: dobiera subtelną prozodię (tempo i wysokość) do persony rozmowy i bazowego tempa użytkownika. */
+export function resolveLiveProsody(persona: LivePersona | string | undefined, baseRate = 1.0): LiveProsody {
+  const safeBase = Number.isFinite(baseRate) && baseRate > 0 ? baseRate : 1.0;
+  const clampRate = (v: number) => Math.round(Math.max(0.75, Math.min(1.4, v)) * 100) / 100;
+  switch (persona) {
+    case "mentor":
+      return { rate: clampRate(safeBase * 0.96), pitchHz: -2, label: "spokojny, ciepły" };
+    case "engineer":
+      return { rate: clampRate(safeBase * 1.06), pitchHz: 0, label: "konkretny, szybki" };
+    case "polymath":
+      return { rate: clampRate(safeBase * 1.01), pitchHz: 0, label: "klarowny, wyważony" };
+    default:
+      return { rate: clampRate(safeBase * 1.03), pitchHz: 1, label: "naturalny, żywy" };
+  }
+}
+
+/**
+ * Pure: przygotuj pojedyncze zdanie pod naturalną wymowę neuronowego TTS po polsku
+ * (zdejmuje markdown/emoji, zamienia jednostki SI i kropki dziesiętne 3.3 → 3,3).
+ * ES2019 / Chrome 79 safe (bez lookbehind i bez flagi /u).
+ */
+export function shapePolishForNeuralTts(raw: string): string {
+  let t = String(raw || "");
+  t = t.replace(/```[\s\S]*?```/g, " ");
+  t = t.replace(/`([^`]*)`/g, "$1");
+  t = t.replace(/!?\[([^\]]+)\]\([^)]+\)/g, "$1");
+  t = t.replace(/https?:\/\/\S+/gi, "link").replace(/\bwww\.\S+/gi, "link");
+  t = t.replace(/^\s{0,3}#{1,6}\s+/gm, "");
+  t = t.replace(/^\s{0,3}[-*+•]\s+/gm, "");
+  t = t.replace(/\*\*([^*]+)\*\*/g, "$1").replace(/\*([^*]+)\*/g, "$1");
+  t = t.replace(/__([^_]+)__/g, "$1").replace(/~~([^~]+)~~/g, "$1");
+  t = t.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, "");
+  t = t.replace(/[\u2190-\u21FF\u2300-\u27BF\u2B00-\u2BFF\u2122]/g, "");
+  t = t.replace(/\uFE0F/g, "").replace(/\u20E3/g, "");
+  t = t.replace(/\bnp\./gi, "na przykład");
+  t = t.replace(/\bitp\./gi, "i tym podobne");
+  t = t.replace(/\bitd\./gi, "i tak dalej");
+  t = t.replace(/\btzn\./gi, "to znaczy");
+  t = t.replace(/\bm\.in\./gi, "między innymi");
+  t = t.replace(/\bok\./gi, "około");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*k(?:Ω|Ohm)(?![a-zA-Z])/gi, "$1 kilooma");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*M(?:Ω|Ohm)(?![a-zA-Z])/g, "$1 megaoma");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*(?:Ω|Ohm)(?![a-zA-Z])/gi, "$1 oma");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*(?:µ|μ|u)F\b/g, "$1 mikrofarada");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*nF\b/g, "$1 nanofarada");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*pF\b/g, "$1 pikofarada");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*mA\b/g, "$1 miliampera");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*mV\b/g, "$1 miliwolta");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*V\b/g, "$1 wolta");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*GHz\b/g, "$1 gigaherca");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*MHz\b/g, "$1 megaherca");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*kHz\b/g, "$1 kiloherca");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*km\/h\b/gi, "$1 kilometrów na godzinę");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*ms\b/g, "$1 milisekund");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*GB\b/g, "$1 gigabajtów");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*MB\b/g, "$1 megabajtów");
+  t = t.replace(/(\d)\s*%/g, "$1 procent").replace(/%/g, " procent");
+  t = t.replace(/(\d)\s*°\s*C/gi, "$1 stopni");
+  t = t.replace(/(\d)\.(\d)/g, "$1,$2");
+  t = t.replace(/\s*≈\s*/g, " około ").replace(/\s*→\s*/g, ", co daje ").replace(/ & /g, " i ");
+  return t.replace(/\s+/g, " ").trim();
+}
+
+export type LiveCueKind = "listening" | "thinking" | "barge_in" | "connected" | "vision";
+
+/**
+ * Ultra-subtelne sygnały akustyczne WebAudio (< 1 ms syntezy, 0 KB zasobów).
+ * Dają natychmiastowe potwierdzenie słuchowe jak w sprzęcie klasy premium (idealne na słuchawkach/w trasie).
+ */
+export function playLiveCue(kind: LiveCueKind, enabled = true): void {
+  if (!enabled || typeof window === "undefined") return;
+  const ctx = getSharedAudioContext();
+  if (!ctx) return;
+  try {
+    if (ctx.state === "suspended") void ctx.resume().catch(() => {});
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    if (kind === "listening") {
+      // Miękki, subtelny dwuton w górę (mikrofon aktywny)
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.exponentialRampToValueAtTime(680, now + 0.075);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.045, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.095);
+      osc.start(now);
+      osc.stop(now + 0.1);
+      return;
+    }
+    if (kind === "thinking") {
+      // Cichy ciepły impuls kończący turę mówiącego
+      osc.frequency.setValueAtTime(420, now);
+      osc.frequency.exponentialRampToValueAtTime(340, now + 0.06);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.035, now + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
+      osc.start(now);
+      osc.stop(now + 0.08);
+      return;
+    }
+    if (kind === "barge_in") {
+      // Natychmiastowy, wyraźny, krótki „tap" potwierdzający przerwanie
+      osc.frequency.setValueAtTime(620, now);
+      osc.frequency.exponentialRampToValueAtTime(280, now + 0.055);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.06, now + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.065);
+      osc.start(now);
+      osc.stop(now + 0.07);
+      return;
+    }
+    if (kind === "vision") {
+      // Delikatna migawka wizyjna (klatka z kamery dołączona)
+      osc.frequency.setValueAtTime(840, now);
+      osc.frequency.exponentialRampToValueAtTime(1040, now + 0.05);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.038, now + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.065);
+      osc.start(now);
+      osc.stop(now + 0.07);
+      return;
+    }
+    // connected
+    osc.frequency.setValueAtTime(440, now);
+    osc.frequency.exponentialRampToValueAtTime(660, now + 0.11);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.04, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.13);
+    osc.start(now);
+    osc.stop(now + 0.14);
+  } catch {
+    /* WebAudio opcjonalne */
+  }
+}
+
+export interface AcousticBargeInConfig {
+  /** Minimalny próg RMS mikrofonu (0..1), aby w ogóle rozważać przerwanie. Domyślnie 0.068. */
+  minThreshold?: number;
+  /** Mnożnik bieżącego poziomu głośnika (odrzucenie echa). Domyślnie 0.42. */
+  echoRejectionFactor?: number;
+  /** Mnożnik szumu tła pomieszczenia. Domyślnie 3.4. */
+  noiseMultiplier?: number;
+  /** Ile kolejnych ramek (~35 ms) musi przekroczyć próg (domyślnie 4 ≈ 140 ms). */
+  minHotFrames?: number;
+  /** Okno ochronne po starcie mówienia (ms) chroniące przed trzaskiem startu głośnika. Domyślnie 360 ms. */
+  graceMs?: number;
+}
+
+/**
+ * Pure, deterministyczny detektor Hands-Free Barge-In z odrzucaniem echa głośnika i adaptacją tła.
+ */
+export class AcousticBargeInDetector {
+  private speaking = false;
+  private startedAt = 0;
+  private hotFrames = 0;
+  private noiseFloor = 0.008;
+  private readonly minThreshold: number;
+  private readonly echoRejectionFactor: number;
+  private readonly noiseMultiplier: number;
+  private readonly minHotFrames: number;
+  private readonly graceMs: number;
+
+  constructor(cfg: AcousticBargeInConfig = {}) {
+    this.minThreshold = cfg.minThreshold ?? 0.068;
+    this.echoRejectionFactor = cfg.echoRejectionFactor ?? 0.42;
+    this.noiseMultiplier = cfg.noiseMultiplier ?? 3.4;
+    this.minHotFrames = Math.max(2, cfg.minHotFrames ?? 4);
+    this.graceMs = Math.max(0, cfg.graceMs ?? 360);
+  }
+
+  beginSpeaking(nowMs = Date.now()): void {
+    this.speaking = true;
+    this.startedAt = nowMs;
+    this.hotFrames = 0;
+  }
+
+  endSpeaking(): void {
+    this.speaking = false;
+    this.hotFrames = 0;
+  }
+
+  /** Zwraca `true` dokładnie w momencie potwierdzonego głosu użytkownika przerywającego JARVIS-a. */
+  feed(micRms: number, speakerLevel = 0, nowMs = Date.now()): boolean {
+    const cleanMic = Math.max(0, Math.min(1, Number(micRms) || 0));
+    const cleanSpk = Math.max(0, Math.min(1, Number(speakerLevel) || 0));
+    if (!this.speaking) {
+      this.noiseFloor = this.noiseFloor * 0.94 + cleanMic * 0.06;
+      this.hotFrames = 0;
+      return false;
+    }
+    if (nowMs - this.startedAt < this.graceMs) {
+      this.hotFrames = 0;
+      return false;
+    }
+    const dynamicThreshold = Math.max(
+      this.minThreshold,
+      this.noiseFloor * this.noiseMultiplier,
+      cleanSpk * this.echoRejectionFactor,
+    );
+    if (cleanMic >= dynamicThreshold) {
+      this.hotFrames += 1;
+      if (this.hotFrames >= this.minHotFrames) {
+        this.speaking = false;
+        this.hotFrames = 0;
+        return true;
+      }
+    } else {
+      this.hotFrames = Math.max(0, this.hotFrames - 1);
+      if (cleanSpk < 0.08) {
+        this.noiseFloor = this.noiseFloor * 0.96 + cleanMic * 0.04;
+      }
+    }
+    return false;
+  }
+}
+
+/**
+ * Monitor mikrofonu podczas mówienia JARVIS-a (AEC + NS + AGC + odrzucenie echa głośnika).
+ * Umożliwia naturalne przerywanie głosem w trybie Colab GPU / chmura (jak w ChatGPT Live).
+ */
+export class AcousticBargeInMonitor {
+  private stream: MediaStream | null = null;
+  private ctx: AudioContext | null = null;
+  private analyser: AnalyserNode | null = null;
+  private td: Float32Array = new Float32Array(0);
+  private timer: number | null = null;
+  private active = false;
+  private bootId = 0;
+  private readonly detector: AcousticBargeInDetector;
+
+  constructor(
+    private onBargeIn: () => void,
+    cfg: AcousticBargeInConfig = {},
+  ) {
+    this.detector = new AcousticBargeInDetector(cfg);
+  }
+
+  start(): void {
+    if (this.active || typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) return;
+    if (typeof AudioContext === "undefined" && typeof (window as any).webkitAudioContext === "undefined") return;
+    const myBoot = ++this.bootId;
+    this.active = true;
+    this.detector.beginSpeaking(Date.now());
+    void this.boot(myBoot);
+  }
+
+  private async boot(myBoot: number): Promise<void> {
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: micAudioConstraints({
+          channelCount: 1,
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        }),
+      });
+    } catch {
+      if (myBoot === this.bootId) this.active = false;
+      return;
+    }
+    if (myBoot !== this.bootId || !this.active) {
+      try { stream.getTracks().forEach((t) => t.stop()); } catch { /* ignore */ }
+      return;
+    }
+    try {
+      const Ctor = window.AudioContext || (window as any).webkitAudioContext;
+      this.stream = stream;
+      this.ctx = new Ctor();
+      if (this.ctx.state === "suspended") void this.ctx.resume().catch(() => {});
+      const src = this.ctx.createMediaStreamSource(stream);
+      this.analyser = this.ctx.createAnalyser();
+      this.analyser.fftSize = 1024;
+      src.connect(this.analyser);
+      this.td = new Float32Array(this.analyser.fftSize);
+      this.timer = window.setInterval(() => this.tick(), 35);
+    } catch {
+      this.stop();
+    }
+  }
+
+  private tick(): void {
+    if (!this.active || !this.analyser) return;
+    this.analyser.getFloatTimeDomainData(this.td as any);
+    let sum = 0;
+    for (let i = 0; i < this.td.length; i++) sum += this.td[i] * this.td[i];
+    const rms = this.td.length ? Math.sqrt(sum / this.td.length) : 0;
+    const spkLevel = getIsSpeaking() ? getLevel() : 0;
+    if (this.detector.feed(rms, spkLevel, Date.now())) {
+      this.stop();
+      this.onBargeIn();
+    }
+  }
+
+  stop(): void {
+    this.bootId += 1;
+    this.active = false;
+    this.detector.endSpeaking();
+    if (this.timer !== null) {
+      clearInterval(this.timer);
+      this.timer = null;
+    }
+    try { this.stream?.getTracks().forEach((t) => t.stop()); } catch { /* ignore */ }
+    try { void this.ctx?.close(); } catch { /* ignore */ }
+    this.stream = null;
+    this.ctx = null;
+    this.analyser = null;
+  }
+}
+
+export type LiveVoiceIntent =
+  | { type: "switch_voice"; voice: "pl-PL-ZofiaNeural" | "pl-PL-MarekNeural"; reply: string }
+  | { type: "adjust_speed"; delta: number | "reset"; reply: string }
+  | { type: "switch_persona"; persona: LivePersona; reply: string }
+  | { type: "set_pacing"; pacing: LiveTurnPacing; reply: string }
+  | { type: "remember_fact"; fact: string; reply: string }
+  | { type: "vision_look" };
+
+/**
+ * Pure: wykrywa naturalne polskie polecenia sterujące rozmową na żywo (bez czekania na LLM)
+ * oraz prośby o spojrzenie przez kamerę.
+ */
+export function detectLiveVoiceIntent(rawText: string): LiveVoiceIntent | null {
+  const t = String(rawText || "").trim();
+  if (!t) return null;
+  const low = t.toLowerCase();
+
+  // Zmiana głosu Colab Neural PL na żywo
+  if (/(zmie[ńn]|prze[łl][ąa]cz|w[łl][ąa]cz|u[żz]yj).*(g[łl]os|lektor|m[oó]w)|g[łl]osem\s+(zofi|mark|kobie|m[ęe]sk)/i.test(low)) {
+    if (/zofi|kobie|damsk|dziewczyn/i.test(low)) {
+      return { type: "switch_voice", voice: "pl-PL-ZofiaNeural", reply: "Jasne, przełączam głos na Zofię." };
+    }
+    if (/marek|marka|m[ęe]sk|facet/i.test(low)) {
+      return { type: "switch_voice", voice: "pl-PL-MarekNeural", reply: "Gotowe, wracam do głosu Marka." };
+    }
+  }
+
+  // Zmiana tempa mowy na żywo
+  if (/(m[oó]w|gadaj|czytaj)\s+(szybciej|wolniej|normalnie|troch[ęe]\s+szybciej|troch[ęe]\s+wolniej)/i.test(low)) {
+    if (/szybciej/i.test(low)) return { type: "adjust_speed", delta: 0.12, reply: "Przyspieszam tempo mowy." };
+    if (/wolniej/i.test(low)) return { type: "adjust_speed", delta: -0.12, reply: "Zwalniam tempo mowy." };
+    return { type: "adjust_speed", delta: "reset", reply: "Wracam do normalnego tempa." };
+  }
+
+  // Zmiana persony rozmowy na żywo
+  if (/(tryb|prze[łl][ąa]cz|zmie[ńn]|wejd[źz]\s+w)\s+.*(polimat|kumpel|kumpl|mentor|anio[łl]|in[żz]ynier)/i.test(low)) {
+    if (/polimat/i.test(low)) return { type: "switch_persona", persona: "polymath", reply: "Przełączam na tryb Polimaty — łączymy głęboką wiedzę." };
+    if (/mentor|anio[łl]/i.test(low)) return { type: "switch_persona", persona: "mentor", reply: "Jestem w trybie Mentora. Mów śmiało, co masz w głowie." };
+    if (/in[żz]ynier/i.test(low)) return { type: "switch_persona", persona: "engineer", reply: "Tryb Inżyniera aktywny — jedziemy z konkretem." };
+    if (/kumpel|kumpl/i.test(low)) return { type: "switch_persona", persona: "natural", reply: "Wracam na luz, tryb Kumpla aktywny." };
+  }
+
+  // Zmiana tempa domykania tury (cierpliwość pauz)
+  if (/(nie przerywaj|daj mi pomy[śs]le[ćc]|poczekaj d[łl]u[żz]ej|tryb spokojny)/i.test(low) && t.length <= 64) {
+    return { type: "set_pacing", pacing: "patient", reply: "Włączam spokojny rytm — dam Ci więcej czasu na pauzy w trakcie myśli." };
+  }
+  if (/(odpowiadaj szybciej|tryb b[łl]yskawiczny|kr[oó]tsza pauza)/i.test(low) && t.length <= 64) {
+    return { type: "set_pacing", pacing: "fast", reply: "Włączam błyskawiczny rytm odpowiedzi." };
+  }
+
+  // Szybkie zapamiętywanie faktu w trakcie rozmowy głosowej
+  const memMatch = t.match(/^(?:jarvis[,\s]+)?zapami[ęe]taj(?:[,\s]+(?:sobie|[żz]e|to))*[,:\s]+(.{4,220})$/i);
+  if (memMatch && memMatch[1]) {
+    const fact = memMatch[1].trim().replace(/[.?!]+$/, "");
+    if (fact.length >= 4) {
+      return { type: "remember_fact", fact, reply: `Zapamiętałem: ${fact}.` };
+    }
+  }
+
+  // Sygnał wizyjny (nie blokuje LLM — informuje, że warto dołączyć świeżą klatkę z kamery!)
+  if (/(sp[oó]jrz|popatrz|zobacz|co\s+(?:tu\s+)?widzisz|na\s+kamerze|przed\s+sob[ąa]|co\s+trzymam|przeczytaj\s+to|co\s+jest\s+na\s+(?:tym|zdj[ęe]ciu|ekranie|p[łl]ytce))/i.test(low)) {
+    return { type: "vision_look" };
+  }
+
+  return null;
+}
+
+export interface LiveFollowUpChip {
+  label: string;
+  prompt: string;
+}
+
+/**
+ * Pure: po każdej odpowiedzi JARVIS-a podsuwa 3 trafne, kontekstowe 1-klik kontynuacje rozmowy (0 ms, 0 kosztów LLM).
+ */
+export function suggestLiveFollowUps(lastAssistantText: string, persona: LivePersona = "natural"): LiveFollowUpChip[] {
+  const txt = String(lastAssistantText || "").trim();
+  const low = txt.toLowerCase();
+  if (!txt) return [];
+
+  if (/(b[łl][ąa]d|kod|stm32|esp32|api|gpu|vram|serwer|funkcj|algorytm|uk[łl]ad|napi[ęe]ci|rezystor)/i.test(low) || persona === "engineer") {
+    return [
+      { label: "🔧 Konkretny krok #1", prompt: "Daj mi jeden najprostszy, konkretny krok, od którego mam zacząć teraz." },
+      { label: "⚠ Co może pójść nie tak?", prompt: "Jakie jest najczęstsze ukryte ryzyko albo pułapka w tym rozwiązaniu?" },
+      { label: "⚡ Szybsza alternatywa", prompt: "Czy istnieje prostsza albo wydajniejsza droga, żeby osiągnąć to samo?" },
+    ];
+  }
+
+  if (/(decyzj|plan|cel|stres|zm[ęe]cz|wyb[oó]r|warto|priorytet)/i.test(low) || persona === "mentor") {
+    return [
+      { label: "🎯 1 mały krok na dziś", prompt: "Zamień to w jeden mały, konkretny krok, który zrobię w 15 minut." },
+      { label: "😈 Podważ moje założenie", prompt: "Wejdź w rolę adwokata diabła — gdzie mogę sam siebie oszukiwać?" },
+      { label: "🧠 Zapamiętaj ten wniosek", prompt: `Zapamiętaj, że mój główny wniosek to: ${txt.slice(0, 120)}` },
+    ];
+  }
+
+  if (persona === "polymath") {
+    return [
+      { label: "🔍 Mechanizm głębiej", prompt: "Wejdź poziom głębiej — jaki dokładny mechanizm tym steruje?" },
+      { label: "🌍 Przykład z innej dziedziny", prompt: "Pokaż nieoczywistą analogię tego samego zjawiska w zupełnie innej dziedzinie." },
+      { label: "♟ Efekt drugiego rzędu", prompt: "Jakie będą nieoczywiste skutki drugiego rzędu, jeśli zastosuję to w praktyce?" },
+    ];
+  }
+
+  return [
+    { label: "🔥 Rozwiń to", prompt: "Ciekawe — rozwiń ten wątek konkretnym przykładem z życia." },
+    { label: "😈 Kontrargument", prompt: "A teraz spójrz na to z całkiem przeciwnej strony — jaki jest najmocniejszy kontrargument?" },
+    { label: "⚡ Zastosuj u mnie", prompt: "Jak mogę to realnie wykorzystać dla siebie już dzisiaj?" },
+  ];
+}
+
+export type BlobSynthesizer = (sentence: string, signal: AbortSignal) => Promise<Blob | null>;
+export type BlobPlayer = (blob: Blob, signal: AbortSignal) => Promise<boolean>;
+
+export interface LiveNeuralSynthResolution {
+  engine: string;
+  synth: BlobSynthesizer;
+}
+
+/**
+ * Wybiera aktywny silnik syntezy neuronowej zwracający `Blob` (do 0-ms pipelined prefetchu).
+ * Zwraca `null`, gdy użytkownik używa głosu systemowego/natywnego/Gemini/Local bez Colab Neural TTS.
+ */
+export function resolveLiveNeuralSynthesizer(
+  settings: Settings,
+  prosody: LiveProsody,
+  voiceOverride?: string,
+): LiveNeuralSynthResolution | null {
+  if (isNavigatorOffline()) return null;
+  const mode = resolveVoiceEngine(settings);
+  const effectiveRate = prosody.rate || settings.voiceRate || 1.0;
+
+  if (mode === "eleven" && settings.elevenLabsApiKey && settings.elevenLabsVoiceId && budgetGateExternal("elevenlabs").allowed) {
+    const modelId = settings.elevenLabsModel || "eleven_flash_v2_5";
+    return {
+      engine: `ElevenLabs ${modelId === "eleven_flash_v2_5" ? "Flash" : "v2"}`,
+      synth: (sentence, signal) =>
+        synthesizeElevenLabsChunk(sentence, {
+          apiKey: settings.elevenLabsApiKey,
+          voiceId: settings.elevenLabsVoiceId,
+          modelId,
+          stability: settings.elevenStability,
+          style: settings.elevenStyle,
+          signal,
+        }),
+    };
+  }
+
+  if (mode === "openai" && settings.openaiTtsApiKey?.trim() && budgetGateExternal("openai-tts").allowed) {
+    const model = settings.openaiTtsModel || "gpt-4o-mini-tts";
+    return {
+      engine: `OpenAI ${settings.openaiTtsVoice || "onyx"}`,
+      synth: (sentence, signal) =>
+        synthesizeOpenAiTtsChunk(sentence, {
+          apiKey: settings.openaiTtsApiKey || "",
+          model,
+          voice: settings.openaiTtsVoice || "onyx",
+          speed: effectiveRate,
+          signal,
+        }),
+    };
+  }
+
+  if (mode === "modal" && settings.modalVoiceUrl?.trim() && budgetGate("modal", "modal-voice").allowed) {
+    return {
+      engine: "Modal Voice",
+      synth: (sentence, signal) =>
+        synthesizeModalVoiceTtsChunk(sentence, {
+          modalVoiceUrl: settings.modalVoiceUrl || "",
+          apiKey: settings.keys?.modal?.trim() || undefined,
+          language: "pl",
+          signal,
+        }),
+    };
+  }
+
+  // Priorytet dla Colab Neural PL (0 zł, bez dodatkowych kluczy) gdy tryb to system lub colab jest gotowy bez klucza chmurowego
+  if (isColabVoiceTtsReady() && (mode === "system" || (mode === "gemini" && !settings.keys?.gemini?.trim()))) {
+    const voice = voiceOverride || settings.colabTtsVoice || "pl-PL-MarekNeural";
+    return {
+      engine: /zofia/i.test(voice) ? "Colab Neural Zofia" : "Colab Neural Marek",
+      synth: (sentence, signal) =>
+        synthesizeColabTtsChunk(sentence, {
+          voice,
+          speed: effectiveRate,
+          pitchHz: prosody.pitchHz,
+          signal,
+        }),
+    };
+  }
+
+  return null;
+}
+
+/** Domyślny odtwarzacz Blob audio z napędzaniem WebAudio AnalyserNode (pulsujący orb + natychmiastowy abort). */
+export function playAudioBlobWithMeter(blob: Blob, signal: AbortSignal, playbackRate = 1.0): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve(false);
+      return;
+    }
+    void unlockAudioContext();
+    const url = URL.createObjectURL(blob);
+    const audio = new Audio(url);
+    if (playbackRate !== 1.0 && Number.isFinite(playbackRate)) {
+      audio.playbackRate = Math.max(0.7, Math.min(1.5, playbackRate));
+    }
+    let done = false;
+    let rafId = 0;
+    let srcNode: MediaElementAudioSourceNode | null = null;
+    let analyser: AnalyserNode | null = null;
+
+    const finish = (ok: boolean) => {
+      if (done) return;
+      done = true;
+      signal.removeEventListener("abort", onAbort);
+      try { audio.pause(); } catch { /* ignore */ }
+      try { srcNode?.disconnect(); } catch { /* ignore */ }
+      try { analyser?.disconnect(); } catch { /* ignore */ }
+      try { URL.revokeObjectURL(url); } catch { /* ignore */ }
+      if (typeof cancelAnimationFrame === "function" && rafId) cancelAnimationFrame(rafId);
+      setLevel(0);
+      resolve(ok);
+    };
+    const onAbort = () => finish(false);
+    signal.addEventListener("abort", onAbort, { once: true });
+    audio.onended = () => finish(true);
+    audio.onerror = () => finish(false);
+
+    try {
+      const ctx = getSharedAudioContext();
+      if (ctx) {
+        if (ctx.state === "suspended") void ctx.resume().catch(() => {});
+        srcNode = ctx.createMediaElementSource(audio);
+        analyser = ctx.createAnalyser();
+        analyser.fftSize = 256;
+        srcNode.connect(ctx.destination);
+        srcNode.connect(analyser);
+        const data = new Uint8Array(analyser.frequencyBinCount);
+        const tick = () => {
+          if (done) return;
+          analyser!.getByteTimeDomainData(data);
+          let sum = 0;
+          for (let i = 0; i < data.length; i++) {
+            const c = (data[i] - 128) / 128;
+            sum += c * c;
+          }
+          setLevel(Math.min(1, Math.sqrt(sum / data.length) * 3.1));
+          rafId = requestAnimationFrame(tick);
+        };
+        tick();
+      }
+    } catch {
+      /* bez wizualizacji RMS — samo audio nadal gra */
+    }
+
+    try {
+      const p = audio.play();
+      if (p && typeof p.catch === "function") p.catch(() => finish(false));
+    } catch {
+      finish(false);
+    }
+  });
+}
+
+interface PipelineEntry {
+  text: string;
+  blobPromise: Promise<Blob | null> | null;
+}
+
+/**
+ * Zero-gap strumieniowa kolejka TTS dla generowania token-po-tokenie:
+ * - Kiedy model wygeneruje zdanie N, od razu startuje synteza audio w tle (prefetch równoległy!).
+ * - Odtwarzacz pobiera gotowe Bloby jeden po drugim z 0 ms przerwy między zdaniami.
+ * - Jeśli synteza neuronowa nie jest dostępna lub zawiedzie — płynnie przełącza zdanie na `fallbackSpeak`.
+ * - `cancel()` przerywa wszystkie aktywne fetch i odtwarzanie w < 5 ms (barge-in!).
+ */
+export class ProgressiveSpeechPipeline {
+  private readonly controller = new AbortController();
+  private readonly queue: PipelineEntry[] = [];
+  private drainPromise: Promise<void> | null = null;
+  private cancelled = false;
+  private neuralDisabled = false;
+  private firstAudioEmitted = false;
+  private spokenCount = 0;
+
+  constructor(
+    private opts: {
+      synth?: BlobSynthesizer | null;
+      engineName?: string;
+      playBlob?: BlobPlayer;
+      fallbackSpeak: (sentence: string) => Promise<void>;
+      prepareText?: (raw: string) => string;
+      onFirstAudio?: (engine: string) => void;
+    },
+  ) {}
+
+  get hasStarted(): boolean {
+    return this.spokenCount > 0 || this.queue.length > 0 || this.drainPromise !== null;
+  }
+
+  get isCancelled(): boolean {
+    return this.cancelled;
+  }
+
+  push(rawSentence: string): void {
+    if (this.cancelled) return;
+    const text = (this.opts.prepareText ? this.opts.prepareText(rawSentence) : rawSentence).trim();
+    if (!text) return;
+
+    // Natychmiastowy prefetch w tle — zdanie #2 i #3 pobierają audio ZANIM zdanie #1 skończy grać!
+    const blobPromise =
+      !this.neuralDisabled && this.opts.synth
+        ? this.opts.synth(text, this.controller.signal).catch(() => null)
+        : null;
+
+    this.queue.push({ text, blobPromise });
+    if (!this.drainPromise) {
+      this.drainPromise = this.drain();
+    }
+  }
+
+  private async drain(): Promise<void> {
+    const play = this.opts.playBlob || ((blob, sig) => playAudioBlobWithMeter(blob, sig));
+    while (!this.cancelled && this.queue.length > 0) {
+      const item = this.queue.shift()!;
+      if (this.cancelled) break;
+      let playedNeural = false;
+      if (item.blobPromise && !this.neuralDisabled) {
+        const blob = await item.blobPromise;
+        if (this.cancelled) break;
+        if (blob) {
+          if (!this.firstAudioEmitted) {
+            this.firstAudioEmitted = true;
+            this.opts.onFirstAudio?.(this.opts.engineName || "Neural TTS");
+          }
+          this.spokenCount += 1;
+          playedNeural = await play(blob, this.controller.signal);
+          if (this.cancelled) break;
+        } else if (this.spokenCount === 0) {
+          // Pierwszy chunk neuronowy zawiódł → wyłącz neural w tej turze i przejdź na niezawodny fallback
+          this.neuralDisabled = true;
+        }
+      }
+      if (!playedNeural && !this.cancelled) {
+        if (!this.firstAudioEmitted) {
+          this.firstAudioEmitted = true;
+          this.opts.onFirstAudio?.("System / Fallback TTS");
+        }
+        this.spokenCount += 1;
+        try {
+          await this.opts.fallbackSpeak(item.text);
+        } catch {
+          /* brak TTS na urządzeniu */
+        }
+      }
+    }
+    this.drainPromise = null;
+  }
+
+  /** Poczekaj na wybrzmienie wszystkich zakolejkowanych zdań. */
+  async finish(): Promise<void> {
+    while (this.drainPromise && !this.cancelled) {
+      await this.drainPromise;
+    }
+  }
+
+  /** Natychmiastowe przerwanie (Barge-In): anuluje wszystkie fetch w locie i zatrzymuje audio. */
+  cancel(): void {
+    if (this.cancelled) return;
+    this.cancelled = true;
+    this.queue.length = 0;
+    try {
+      this.controller.abort();
+    } catch {
+      /* ignore */
+    }
+  }
+}

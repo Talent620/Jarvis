@@ -142,6 +142,11 @@ const defaultSettings: Settings = {
   liveVoiceToken: "",
   liveVoiceMode: "auto",
   liveVoicePersona: "natural",
+  liveVoicePacing: "balanced",
+  liveVoiceBargeIn: true,
+  liveVoiceEarcons: true,
+  liveVoiceSyncChat: true,
+  colabTtsVoice: "pl-PL-MarekNeural",
   speak: true,
   voiceSystemPl: true,
   // Domyślnie STAŁY, premium głos JARVISA: tor Gemini (z kluczem) + przypięcie (bez podmian).

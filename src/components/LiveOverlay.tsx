@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { LiveSession, liveToolDeclarations, LIVE_VOICE_STYLE, LIVE_MODEL_NATIVE, LIVE_MODEL_STABLE, type LiveState } from "../lib/liveVoice";
 import { toolDefs, runTool } from "../lib/tools";
 import { riskOf } from "../lib/permissions";
@@ -36,6 +36,12 @@ import {
   LIVE_PERSONA_LIST,
 } from "../lib/liveConversationIntelligence";
 import {
+  LIVE_PACING_LIST,
+  playLiveCue,
+  suggestLiveFollowUps,
+  type LiveTurnPacing,
+} from "../lib/liveVoicePro";
+import {
   applyQuickModelChoice,
   fetchColabModelCatalog,
   listReadyQuickModels,
@@ -56,6 +62,14 @@ import type { Msg } from "../lib/providers/types";
 type Engine = "jarvis-live" | "gemini" | "loop";
 type AnyState = LiveState | LoopState | LiveConnState;
 
+export interface LiveSyncedTurn {
+  role: "user" | "assistant";
+  text: string;
+  model?: string;
+  via?: string;
+  at: number;
+}
+
 const LABEL: Record<string, string> = {
   disconnected: "Rozłączono",
   connecting: "Łączę…",
@@ -69,6 +83,8 @@ const LABEL: Record<string, string> = {
 };
 
 const MODES: LiveMode[] = ["auto", "fast", "smart", "deep"];
+const SPEED_PRESETS = [0.88, 1.0, 1.12, 1.24];
+const EQ_BARS = [0.35, 0.55, 0.72, 0.88, 1.0, 0.92, 0.78, 1.0, 0.78, 0.92, 1.0, 0.88, 0.72, 0.55, 0.35];
 
 function pickInitialEngine(geminiKey: string): Engine {
   // Jeśli użytkownik ma podłączony Google Colab GPU lub świadomie przypięty inny dostawca (nie Gemini),
@@ -82,9 +98,11 @@ function pickInitialEngine(geminiKey: string): Engine {
 export default function LiveOverlay({
   onClose,
   recentMessages,
+  onSyncTranscript,
 }: {
   onClose: () => void;
   recentMessages?: { role: "user" | "assistant"; text: string }[];
+  onSyncTranscript?: (turns: LiveSyncedTurn[]) => void;
 }) {
   const geminiKey = primaryKey("gemini");
   const liveVoiceUrl = store.settings.liveVoiceUrl || "http://127.0.0.1:3230";
@@ -95,17 +113,33 @@ export default function LiveOverlay({
   const [detail, setDetail] = useState("");
   const [caption, setCaption] = useState("");
   const [camOn, setCamOn] = useState(false);
+  const [camFacing, setCamFacing] = useState<"environment" | "user">("environment");
   const [muted, setMuted] = useState(false);
   const [bargePulse, setBargePulse] = useState(false);
   const [liveMode, setLiveMode] = useState<LiveMode>(store.settings.liveVoiceMode || "auto");
   const [persona, setPersona] = useState<LivePersona>(store.settings.liveVoicePersona || "natural");
+  const [pacing, setPacing] = useState<LiveTurnPacing>(store.settings.liveVoicePacing || "balanced");
+  const [handsFreeBargeIn, setHandsFreeBargeIn] = useState<boolean>(store.settings.liveVoiceBargeIn !== false);
+  const [earcons, setEarcons] = useState<boolean>(store.settings.liveVoiceEarcons !== false);
+  const [syncChat, setSyncChat] = useState<boolean>(store.settings.liveVoiceSyncChat !== false);
+  const [colabVoice, setColabVoice] = useState<"pl-PL-MarekNeural" | "pl-PL-ZofiaNeural">(
+    store.settings.colabTtsVoice === "pl-PL-ZofiaNeural" ? "pl-PL-ZofiaNeural" : "pl-PL-MarekNeural",
+  );
+  const [voiceRate, setVoiceRate] = useState<number>(Number(store.settings.voiceRate || 1.0));
+  const [showStudioDrawer, setShowStudioDrawer] = useState(false);
+  const [showKeyboard, setShowKeyboard] = useState(false);
+  const [showTranscript, setShowTranscript] = useState(true);
+  const [thinkingElapsedMs, setThinkingElapsedMs] = useState(0);
+
   const [transcript, setTranscript] = useState<LiveTranscriptItem[]>([]);
   const [diagnostics, setDiagnostics] = useState<LiveDiagnostics | null>(null);
   const [loopMetrics, setLoopMetrics] = useState<{
     model?: string;
     via?: string;
     ttftMs?: number;
+    ttfaMs?: number;
     totalMs?: number;
+    ttsEngine?: string;
     fellBack?: boolean;
   } | null>(null);
   const [colabStatus, setColabStatus] = useState<ColabRuntimeStatus>(() => getColabStatus());
@@ -129,13 +163,44 @@ export default function LiveOverlay({
   const reachedLive = useRef(false);
   const nativeFailed = useRef(false);
   const coreRef = useRef<HTMLDivElement>(null);
+  const eqBarsRef = useRef<Array<HTMLSpanElement | null>>([]);
   const transcriptBoxRef = useRef<HTMLDivElement>(null);
   const genRef = useRef(0);
   const bargeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const syncedCountRef = useRef(0);
+
+  // Uniwersalna kamera wizyjna dla trybu `loop` (Colab Vision: Dolphin v1.2 / Qwen3-VL / Gemma-3, OpenAI, Claude)
+  const loopCamStreamRef = useRef<MediaStream | null>(null);
+  const loopCamVideoRef = useRef<HTMLVideoElement | null>(null);
+  const loopCamCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
   const personaRef = useRef<LivePersona>(persona);
   const modeRef = useRef<LiveMode>(liveMode);
+  const camOnRef = useRef(camOn);
+  const bargeInRef = useRef(handsFreeBargeIn);
+  const earconsRef = useRef(earcons);
+  const colabVoiceRef = useRef(colabVoice);
+  const transcriptRef = useRef(transcript);
+  const syncChatRef = useRef(syncChat);
   personaRef.current = persona;
   modeRef.current = liveMode;
+  camOnRef.current = camOn;
+  bargeInRef.current = handsFreeBargeIn;
+  earconsRef.current = earcons;
+  colabVoiceRef.current = colabVoice;
+  transcriptRef.current = transcript;
+  syncChatRef.current = syncChat;
+
+  // Stoper czasu myślenia na żywo (jak tylko ruszy mowa → wyłącza się)
+  useEffect(() => {
+    if (state !== "thinking") {
+      setThinkingElapsedMs(0);
+      return;
+    }
+    const t0 = Date.now();
+    const iv = setInterval(() => setThinkingElapsedMs(Date.now() - t0), 100);
+    return () => clearInterval(iv);
+  }, [state]);
 
   useEffect(() => {
     const refreshBal = () => setColabBalanceCu(getColabUsageSummary(getColabStatus().endpoint || store.settings.modalUrl).remainingPoolCu);
@@ -164,41 +229,144 @@ export default function LiveOverlay({
     if (box) box.scrollTop = box.scrollHeight;
   }, [transcript]);
 
+  // 60 fps wizualizacja Orbu + 15-słupkowego equalizera głosowego bez re-renderów Reacta!
   useEffect(() => {
+    let phase = 0;
     return subscribeLevel((v) => {
+      const clamped = Math.max(0, Math.min(1, v));
       const el = coreRef.current;
       if (el) {
-        el.style.transform = `scale(${(1 + v * 0.5).toFixed(3)})`;
-        el.style.filter = `brightness(${(1 + v * 0.8).toFixed(2)})`;
+        el.style.transform = `scale(${(1 + clamped * 0.52).toFixed(3)})`;
+        el.style.filter = `brightness(${(1 + clamped * 0.85).toFixed(2)})`;
+      }
+      phase += 0.35;
+      const bars = eqBarsRef.current;
+      for (let i = 0; i < EQ_BARS.length; i++) {
+        const b = bars[i];
+        if (!b) continue;
+        const wave = 0.65 + 0.35 * Math.sin(phase + i * 0.72);
+        const h = Math.round(5 + clamped * 34 * EQ_BARS[i] * wave);
+        b.style.height = `${h}px`;
+        b.style.opacity = clamped > 0.03 ? "1" : "0.42";
       }
     });
   }, []);
 
-  const flashBargeIn = () => {
+  const flashBargeIn = useCallback(() => {
     setBargePulse(true);
     if (bargeTimerRef.current) clearTimeout(bargeTimerRef.current);
-    bargeTimerRef.current = setTimeout(() => setBargePulse(false), 1100);
-  };
+    bargeTimerRef.current = setTimeout(() => setBargePulse(false), 950);
+  }, []);
+
+  const stopLoopCamera = useCallback(() => {
+    try {
+      loopCamStreamRef.current?.getTracks().forEach((t) => t.stop());
+    } catch {
+      /* ignore */
+    }
+    loopCamStreamRef.current = null;
+    if (loopCamVideoRef.current) loopCamVideoRef.current.srcObject = null;
+    setCamOn(false);
+    camOnRef.current = false;
+  }, []);
+
+  const captureLoopCameraFrame = useCallback((): { data: string; mediaType: string } | null => {
+    if (!camOnRef.current || !loopCamVideoRef.current) return null;
+    const v = loopCamVideoRef.current;
+    if (!v.videoWidth || !v.videoHeight) return null;
+    const c = loopCamCanvasRef.current || document.createElement("canvas");
+    loopCamCanvasRef.current = c;
+    const targetW = Math.min(640, v.videoWidth);
+    const targetH = Math.round((targetW * v.videoHeight) / v.videoWidth);
+    c.width = targetW;
+    c.height = targetH;
+    const ctx = c.getContext("2d");
+    if (!ctx) return null;
+    ctx.drawImage(v, 0, 0, targetW, targetH);
+    const dataUrl = c.toDataURL("image/jpeg", 0.72);
+    const data = dataUrl.split(",")[1];
+    return data ? { data, mediaType: "image/jpeg" } : null;
+  }, []);
+
+  const startLoopCamera = useCallback(async (facing: "environment" | "user" = camFacing) => {
+    stopLoopCamera();
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: facing, width: { ideal: 640 }, height: { ideal: 480 } },
+    });
+    loopCamStreamRef.current = stream;
+    setCamOn(true);
+    camOnRef.current = true;
+    playLiveCue("vision", earconsRef.current);
+    // Podłącz strumień do elementu <video> po wyrenderowaniu klatki podglądu
+    setTimeout(() => {
+      const v = loopCamVideoRef.current;
+      if (v && loopCamStreamRef.current === stream) {
+        v.srcObject = stream;
+        void v.play().catch(() => {});
+      }
+    }, 30);
+    loopRef.current?.setSystemSuffix(
+      buildLiveConversationPrompt({
+        persona: personaRef.current,
+        mode: modeRef.current,
+        compact: isActiveBrainColab(store.settings),
+        cameraActive: true,
+      }),
+    );
+  }, [camFacing, stopLoopCamera]);
 
   const toggleCamera = async () => {
-    const s = liveRef.current;
-    if (!s) return;
+    if (engine === "gemini") {
+      const s = liveRef.current;
+      if (!s) return;
+      if (camOn) {
+        s.stopCamera();
+        setCamOn(false);
+      } else {
+        try {
+          await s.startCamera(camFacing);
+          setCamOn(true);
+        } catch {
+          setDetail("Brak dostępu do kamery. Zezwól na kamerę w ustawieniach aplikacji.");
+        }
+      }
+      return;
+    }
     if (camOn) {
-      s.stopCamera();
-      setCamOn(false);
+      stopLoopCamera();
+      loopRef.current?.setSystemSuffix(
+        buildLiveConversationPrompt({
+          persona: personaRef.current,
+          mode: modeRef.current,
+          compact: isActiveBrainColab(store.settings),
+          cameraActive: false,
+        }),
+      );
     } else {
       try {
-        await s.startCamera();
-        setCamOn(true);
+        await startLoopCamera(camFacing);
+        toast("📷 Kamera wizyjna aktywna — powiedz „spójrz na to” albo zadaj pytanie!");
       } catch {
-        setDetail("Brak dostępu do kamery. Zezwól na kamerę w ustawieniach aplikacji.");
+        setDetail("Brak dostępu do kamery. Zezwól na kamerę w ustawieniach urządzenia.");
       }
     }
   };
 
+  const flipCamera = async () => {
+    const next: "environment" | "user" = camFacing === "environment" ? "user" : "environment";
+    setCamFacing(next);
+    if (!camOn) return;
+    if (engine === "gemini" && liveRef.current) {
+      liveRef.current.stopCamera();
+      await liveRef.current.startCamera(next).catch(() => {});
+      return;
+    }
+    await startLoopCamera(next).catch(() => {});
+  };
+
   const stopAll = () => {
     genRef.current++;
-    setCamOn(false);
+    stopLoopCamera();
     setConfirmation(null);
     liveClientRef.current?.disconnect();
     liveClientRef.current = null;
@@ -208,6 +376,26 @@ export default function LiveOverlay({
     loopRef.current = null;
   };
 
+  const syncNewTurnsToChat = useCallback((silent = false) => {
+    if (!onSyncTranscript || !syncChatRef.current) return 0;
+    const all = transcriptRef.current.filter(
+      (item) => (item.role === "user" || item.role === "assistant") && item.text.trim().length > 0,
+    );
+    const fresh = all.slice(syncedCountRef.current);
+    if (!fresh.length) return 0;
+    syncedCountRef.current = all.length;
+    onSyncTranscript(
+      fresh.map((t) => ({
+        role: t.role === "assistant" ? "assistant" : "user",
+        text: t.text.trim(),
+        model: t.model,
+        at: t.at || Date.now(),
+      })),
+    );
+    if (!silent) toast(`💾 Zapisano ${fresh.length} wypowiedzi z rozmowy na żywo w czacie.`);
+    return fresh.length;
+  }, [onSyncTranscript]);
+
   const refreshMemories = async (query = memoryQuery) => {
     const cli = liveClientRef.current;
     if (!cli) return;
@@ -215,11 +403,16 @@ export default function LiveOverlay({
     setMemories(list);
   };
 
-  const currentLoopPrompt = (p: LivePersona = personaRef.current, m: LiveMode = modeRef.current) =>
+  const currentLoopPrompt = (
+    p: LivePersona = personaRef.current,
+    m: LiveMode = modeRef.current,
+    cam: boolean = camOnRef.current,
+  ) =>
     buildLiveConversationPrompt({
       persona: p,
       mode: m,
       compact: isActiveBrainColab(store.settings),
+      cameraActive: cam,
     });
 
   const startEngine = (which: Engine) => {
@@ -342,7 +535,7 @@ export default function LiveOverlay({
 
     if (!hasUsableBrain()) {
       setState("error");
-      setDetail("Brak aktywnego mózgu AI. Kliknij „⚡ Połącz Colab ze schowka” poniżej albo dodaj klucz w ⚙ Ustawienia.");
+      setDetail("Brak aktywnego mózgu AI. Kliknij „🚀 Połącz Colab (1 klik)” poniżej albo dodaj klucz w ⚙ Ustawienia.");
       return;
     }
 
@@ -361,8 +554,33 @@ export default function LiveOverlay({
       undefined,
       {
         progressiveTts: true,
+        persona: personaRef.current,
+        handsFreeBargeIn: bargeInRef.current,
+        earcons: earconsRef.current,
+        captureFrame: captureLoopCameraFrame,
         maxSpokenSentences: 6,
-        maxSpokenChars: 760,
+        maxSpokenChars: 780,
+        onBargeIn: () => {
+          if (genRef.current !== myGen) return;
+          flashBargeIn();
+        },
+        onVoiceIntent: (intent) => {
+          if (genRef.current !== myGen) return;
+          if (intent.type === "switch_voice") {
+            setColabVoice(intent.voice);
+            toast(`🎙 Głos zmieniony na ${/zofia/i.test(intent.voice) ? "Zofię" : "Marka"}`);
+          } else if (intent.type === "adjust_speed") {
+            setVoiceRate(Number(store.settings.voiceRate || 1.0));
+          } else if (intent.type === "switch_persona") {
+            setPersona(intent.persona);
+            personaRef.current = intent.persona;
+            loopRef.current?.setSystemSuffix(currentLoopPrompt(intent.persona, modeRef.current, camOnRef.current));
+          } else if (intent.type === "set_pacing") {
+            setPacing(intent.pacing);
+          } else if (intent.type === "remember_fact") {
+            toast(`🧠 Zapamiętano: ${intent.fact.slice(0, 72)}`);
+          }
+        },
         onStatus: (statusMsg) => {
           if (genRef.current !== myGen) return;
           setDetail(statusMsg || "");
@@ -374,7 +592,7 @@ export default function LiveOverlay({
             const nextItem: LiveTranscriptItem = {
               id: turn.id,
               role: turn.role,
-              text: turn.text,
+              text: turn.hasVision && turn.role === "user" ? `📷 ${turn.text}` : turn.text,
               interrupted: turn.interrupted,
               model: turn.model ? shortModelLabel(turn.model) : undefined,
               mode: modeRef.current.toUpperCase(),
@@ -394,12 +612,15 @@ export default function LiveOverlay({
             model: m.model,
             via: m.via,
             ttftMs: m.ttftMs,
+            ttfaMs: m.ttfaMs,
             totalMs: m.totalMs,
+            ttsEngine: m.ttsEngine,
             fellBack: m.fellBack,
           });
         },
       },
     );
+    loop.setVoiceOverride(colabVoiceRef.current);
     // Przekaż ostatnie tury z czatu dla ciągłości kontekstu (pamięć rozmowy!)
     if (Array.isArray(recentMessages) && recentMessages.length > 0) {
       const seed: Msg[] = recentMessages
@@ -482,7 +703,7 @@ export default function LiveOverlay({
     modeRef.current = m;
     store.setSettings({ liveVoiceMode: m });
     liveClientRef.current?.setMode(m);
-    loopRef.current?.setSystemSuffix(currentLoopPrompt(personaRef.current, m));
+    loopRef.current?.setSystemSuffix(currentLoopPrompt(personaRef.current, m, camOnRef.current));
   };
 
   const handlePersonaChange = (p: LivePersona) => {
@@ -490,9 +711,49 @@ export default function LiveOverlay({
     personaRef.current = p;
     store.setSettings({ liveVoicePersona: p });
     liveClientRef.current?.setPersona(p);
-    loopRef.current?.setSystemSuffix(currentLoopPrompt(p, modeRef.current));
+    loopRef.current?.setPersona(p);
+    loopRef.current?.setSystemSuffix(currentLoopPrompt(p, modeRef.current, camOnRef.current));
     const meta = LIVE_PERSONA_LIST.find((x) => x.id === p);
     if (meta) toast(`${meta.badge} Tryb rozmowy: ${meta.label}`);
+  };
+
+  const handlePacingChange = (p: LiveTurnPacing) => {
+    setPacing(p);
+    store.setSettings({ liveVoicePacing: p });
+    const prof = LIVE_PACING_LIST.find((x) => x.id === p);
+    if (prof) toast(`${prof.badge} Rytm pauz: ${prof.label} (${prof.hint})`);
+  };
+
+  const handleVoiceChange = (voice: "pl-PL-MarekNeural" | "pl-PL-ZofiaNeural") => {
+    setColabVoice(voice);
+    colabVoiceRef.current = voice;
+    store.setSettings({ colabTtsVoice: voice });
+    loopRef.current?.setVoiceOverride(voice);
+    toast(`🎙 Głos Colab Neural PL: ${/zofia/i.test(voice) ? "Zofia (kobiecy)" : "Marek (męski)"}`);
+  };
+
+  const handleSpeedChange = (rate: number) => {
+    setVoiceRate(rate);
+    store.setSettings({ voiceRate: rate });
+    toast(`⚡ Tempo głosu: ${rate.toFixed(2)}×`);
+  };
+
+  const handleToggleBargeIn = () => {
+    const next = !handsFreeBargeIn;
+    setHandsFreeBargeIn(next);
+    bargeInRef.current = next;
+    store.setSettings({ liveVoiceBargeIn: next });
+    loopRef.current?.setHandsFreeBargeIn(next);
+    toast(next ? "🎙 Przerywanie głosem (Hands-Free Barge-In) włączone" : "✋ Przerywanie tylko przyciskiem");
+  };
+
+  const handleToggleEarcons = () => {
+    const next = !earcons;
+    setEarcons(next);
+    earconsRef.current = next;
+    store.setSettings({ liveVoiceEarcons: next });
+    loopRef.current?.setEarcons(next);
+    if (next) playLiveCue("listening", true);
   };
 
   const handleQuickConnectColab = async () => {
@@ -516,15 +777,15 @@ export default function LiveOverlay({
     }
   };
 
-  const handleQuickSend = (text: string) => {
+  const handleQuickSend = (text: string, opts?: { withCameraFrame?: boolean }) => {
     const txt = text.trim();
     if (!txt) return;
     if (engine === "jarvis-live" && liveClientRef.current) {
       liveClientRef.current.sendTextTurn(txt);
     } else if (engine === "loop" && loopRef.current) {
-      loopRef.current.say(txt);
+      const image = opts?.withCameraFrame ? captureLoopCameraFrame() || undefined : undefined;
+      loopRef.current.say(txt, image ? { image } : undefined);
     } else if (engine === "gemini") {
-      // W Gemini Live przełącz na tryb `loop`, aby obsłużyć tekstową iskrę rozmowy
       setEngine("loop");
       startEngine("loop");
       setTimeout(() => loopRef.current?.say(txt), 120);
@@ -540,6 +801,7 @@ export default function LiveOverlay({
   };
 
   const close = () => {
+    syncNewTurnsToChat(false);
     stopAll();
     releaseVoice("live");
     onClose();
@@ -551,6 +813,7 @@ export default function LiveOverlay({
   useEffect(() => {
     acquireVoice("live", stopAll);
     return () => releaseVoice("live");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const orbClass = bargePulse
@@ -568,8 +831,8 @@ export default function LiveOverlay({
     if (activeBrain.isColab) return activeBrain.providerBadge.toUpperCase();
     const r = resolveProvider();
     if (r) return PROVIDERS[r.provider].label.toUpperCase();
-    if (store.settings.ollamaUrl?.trim()) return "OLLAMA (LOKALNY)";
-    if (store.settings.webllmEnabled) return "WEBLLM (ON-DEVICE)";
+    if (store.settings.ollamaUrl?.trim()) return "OLLAMA";
+    if (store.settings.webllmEnabled) return "WEBLLM";
     return "MODEL AI";
   })();
 
@@ -581,118 +844,75 @@ export default function LiveOverlay({
         : shortModelLabel(loopMetrics?.model || activeBrain.modelFull);
 
   const displayedLatency =
-    engine === "jarvis-live"
-      ? diagnostics?.totalFirstAudioMs
-        ? `${diagnostics.totalFirstAudioMs} ms`
-        : diagnostics?.ttftMs
-          ? `TTFT ${diagnostics.ttftMs} ms`
-          : "— ms"
-      : loopMetrics?.ttftMs
-        ? `TTFT ${loopMetrics.ttftMs} ms`
-        : colabStatus.latencyMs && activeBrain.isColab
-          ? `ping ${colabStatus.latencyMs} ms`
-          : "— ms";
-
-  const displayedHardware =
-    engine === "jarvis-live"
-      ? diagnostics?.gpuUtilPct != null
-        ? `${diagnostics.gpuName} ${diagnostics.gpuUtilPct}%`
-        : diagnostics?.gpuName || "CPU"
-      : activeBrain.isColab
-        ? colabStatus.gpu
-          ? `${colabStatus.gpu}${colabStatus.vramGb ? ` · ${colabStatus.vramGb} GB` : ""}`
-          : "Colab GPU"
-        : engine === "gemini"
-          ? "Chmura Google"
-          : "Chmura / Lokalny";
-
-  const localMemoriesCount = (store.data.memory?.length || 0) + (store.data.journal?.length || 0);
-  const displayedMemories = engine === "jarvis-live" ? (diagnostics?.memoriesCount ?? 0) : localMemoriesCount;
+    state === "thinking" && thinkingElapsedMs > 0
+      ? `${(thinkingElapsedMs / 1000).toFixed(1)} s…`
+      : engine === "jarvis-live"
+        ? diagnostics?.totalFirstAudioMs
+          ? `TTFA ${diagnostics.totalFirstAudioMs} ms`
+          : diagnostics?.ttftMs
+            ? `TTFT ${diagnostics.ttftMs} ms`
+            : "—"
+        : loopMetrics?.ttfaMs
+          ? `TTFA ${loopMetrics.ttfaMs} ms`
+          : loopMetrics?.ttftMs
+            ? `TTFT ${loopMetrics.ttftMs} ms`
+            : colabStatus.latencyMs && activeBrain.isColab
+              ? `ping ${colabStatus.latencyMs} ms`
+              : "—";
 
   const connLabel =
     engine === "jarvis-live"
       ? diagnostics?.connection === "reconnecting"
-        ? "Ponowne łączenie…"
+        ? "Łączę…"
         : failed
-          ? "Rozłączono"
-          : "Full-Duplex WS"
+          ? "Offline"
+          : "Full-Duplex"
       : engine === "gemini"
-        ? "Gemini Live WS"
+        ? "Gemini Live"
         : activeBrain.isColab
           ? colabStatus.state === "offline"
-            ? "Colab rozłączony"
+            ? "Colab offline"
             : colabStatus.state === "checking"
-              ? "Sprawdzam Colab…"
-              : "Colab GPU Live"
-          : "Strumieniowy Głos";
+              ? "Colab…"
+              : `Colab ${colabStatus.gpu ? colabStatus.gpu.replace(/NVIDIA\s*/i, "") : "GPU"}`
+          : providerLabel;
 
   const connOk = !failed && !(engine === "loop" && activeBrain.isColab && colabStatus.state === "offline");
   const sparks = LIVE_CONVERSATION_SPARKS[persona] || LIVE_CONVERSATION_SPARKS.natural;
   const activePersonaMeta = LIVE_PERSONA_LIST.find((p) => p.id === persona) || LIVE_PERSONA_LIST[0];
+  const lastAssistantItem = [...transcript].reverse().find((t) => t.role === "assistant" && t.text.trim());
+  const followUps = lastAssistantItem && state === "listening" ? suggestLiveFollowUps(lastAssistantItem.text, persona) : [];
+  const unsyncedTurnsCount = Math.max(
+    0,
+    transcript.filter((t) => (t.role === "user" || t.role === "assistant") && t.text.trim()).length - syncedCountRef.current,
+  );
 
   return (
     <div className="sheet live" onClick={(e) => e.stopPropagation()}>
       <div
         {...dialogTrap}
-        className="live-inner live-studio"
+        className="live-inner live-studio live-studio-v2"
         role="dialog"
         aria-modal="true"
         aria-label="Rozmowa na żywo"
       >
-        <div className="brand" style={{ textAlign: "center" }}>
-          {brand()}
-          <small style={{ justifyContent: "center" }}>
-            <span className={`brand-dot ${connOk ? "" : "off"}`} />
-            ROZMOWA NA ŻYWO ·{" "}
-            {engine === "jarvis-live"
-              ? `JARVIS LIVE (${(diagnostics?.mode || liveMode).toUpperCase()})`
-              : engine === "gemini"
-                ? "GEMINI LIVE"
-                : activeBrain.isColab
-                  ? activeBrain.shortText.toUpperCase()
-                  : providerLabel}
-          </small>
-          <div className="muted" style={{ fontSize: 11 }}>
-            {activePersonaMeta.badge} {activePersonaMeta.label} · {activePersonaMeta.tagline}
-          </div>
-        </div>
-
-        {/* Pasek diagnostyczny na żywo: styl rozmowy + tryb głębokości + realna telemetria */}
-        <div className="live-diag-bar" aria-label="Diagnostyka i tryb rozmowy na żywo">
-          <div className="live-persona-pills" role="group" aria-label="Styl rozmowy na żywo">
-            {LIVE_PERSONA_LIST.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                className={`live-pill persona ${persona === p.id ? "active" : ""}`}
-                onClick={() => handlePersonaChange(p.id)}
-                title={p.tagline}
-              >
-                {p.badge} {p.label}
-              </button>
-            ))}
-          </div>
-          <div className="live-mode-pills" role="group" aria-label="Głębokość odpowiedzi">
-            {MODES.map((m) => (
-              <button
-                key={m}
-                type="button"
-                className={`live-pill ${liveMode === m ? "active" : ""}`}
-                onClick={() => handleModeChange(m)}
-              >
-                {m.toUpperCase()}
-              </button>
-            ))}
-          </div>
-          <div className="live-metrics-row">
+        {/* Górny, ultraczysty pasek HUD (status + model + Studio Settings) */}
+        <div className="live-hud-top">
+          <div className="live-hud-left">
             <span className={`live-badge ${connOk ? "ok" : "warn"}`}>● {connLabel}</span>
+            <span className="live-badge" title="Czas do pierwszego dźwięku (TTFA) / tokenu (TTFT)">
+              ⏱ {displayedLatency}
+            </span>
+          </div>
+          <div className="live-hud-right">
             <button
               type="button"
               className="live-badge clickable"
-              title="Kliknij, aby przełączyć model na żywo (Colab GPU / chmura / lokalny)"
+              title="Przełącz model na żywo (Colab GPU / chmura / lokalny)"
               onClick={() => {
                 const next = !showModelPicker;
                 setShowModelPicker(next);
+                if (next) setShowStudioDrawer(false);
                 if (next && activeBrain.isColab) {
                   void fetchColabModelCatalog(4500).then(setColabModels);
                 }
@@ -701,100 +921,353 @@ export default function LiveOverlay({
               🧠 {modelSwitchBusy ? `⏳ ${modelSwitchBusy}…` : displayedModel}
               {(diagnostics?.fellBack || loopMetrics?.fellBack) ? " (zapas)" : ""} ▾
             </button>
-            <span className="live-badge" title="Zmierzone opóźnienie do pierwszego słowa">
-              ⏱ {displayedLatency}
-            </span>
-            <span className="live-badge" title="Sprzęt / GPU">
-              🖥 {displayedHardware}
-              {activeBrain.isColab && colabStatus.tokensPerSec ? ` · ${colabStatus.tokensPerSec} tok/s` : ""}
-            </span>
-            {activeBrain.uncensored && (
-              <span className="live-badge" title="Aktywny model bez cenzury">
-                🔓 Bez cenzury
-              </span>
-            )}
-            {activeBrain.isColab && (
-              <span className="live-badge" title="Bieżące saldo Compute Units Google Colab (odświeżane na żywo)">
-                ⚡ Saldo {colabBalanceCu} CU{colabStatus.cuSpent != null ? ` (sesja ${colabStatus.cuSpent})` : ""}
-              </span>
-            )}
-            <span className="live-badge" title="Pamięć o Tobie (fakty i kontekst)">
-              💾 {displayedMemories} faktów
-            </span>
+            <button
+              type="button"
+              className={`live-badge clickable ${showStudioDrawer ? "ok" : ""}`}
+              onClick={() => {
+                const next = !showStudioDrawer;
+                setShowStudioDrawer(next);
+                if (next) setShowModelPicker(false);
+              }}
+              aria-expanded={showStudioDrawer}
+              title="Ustawienia Studia Live: głos Marek/Zofia, tempo, rytm pauz, barge-in, pamięć"
+            >
+              🎛 Studio
+            </button>
           </div>
+        </div>
 
-          {showModelPicker && (
-            <div className="live-model-drawer" role="region" aria-label="Szybki wybór modelu w rozmowie na żywo">
-              {activeBrain.isColab && colabStatus.state === "online" && (
-                <>
-                  <div className="brain-section-label">🚀 Przełącz model na żywo na Google Colab GPU</div>
-                  <div className="brain-model-chips">
-                    {(colabModels.length ? colabModels : []).map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        className={`brain-model-chip ${m.active ? "active" : ""}`}
-                        disabled={!m.fits || Boolean(modelSwitchBusy)}
-                        title={`${m.tagline} (~${m.estVramGb} GB VRAM)${m.fits ? "" : " — wymaga mocniejszego GPU"}`}
-                        onClick={async () => {
-                          if (m.active || !m.fits) return;
-                          setModelSwitchBusy(m.label);
-                          toast(`⏳ Przełączam Colab GPU na ${m.label} (~30 s)…`);
-                          const res = await switchColabModelLive(m.id);
-                          setModelSwitchBusy("");
-                          toast(res.message);
-                          if (res.ok) {
-                            setShowModelPicker(false);
-                            void fetchColabModelCatalog(4500).then(setColabModels);
-                          }
-                        }}
-                      >
-                        {m.badge} {m.label}{m.uncensored ? " 🔓" : ""}{m.fits ? "" : " 🔒"}
-                      </button>
-                    ))}
-                  </div>
-                </>
-              )}
-              <div className="brain-section-label">✨ Twoje gotowe mózgi (1 klik)</div>
-              <div className="brain-model-chips">
-                {listReadyQuickModels().map((q) => (
+        {/* 4 szybkie style rozmowy — zawsze pod kciukiem */}
+        <div className="live-persona-strip" role="group" aria-label="Styl rozmowy na żywo">
+          {LIVE_PERSONA_LIST.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              className={`live-pill persona ${persona === p.id ? "active" : ""}`}
+              onClick={() => handlePersonaChange(p.id)}
+              title={p.tagline}
+            >
+              {p.badge} {p.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Szuflada wyboru modelu (wysuwana 1 klikiem z HUD) */}
+        {showModelPicker && (
+          <div className="live-drawer-panel" role="region" aria-label="Szybki wybór modelu w rozmowie na żywo">
+            {activeBrain.isColab && colabStatus.state === "online" && (
+              <>
+                <div className="brain-section-label">🚀 Przełącz model na żywo na Google Colab GPU</div>
+                <div className="brain-model-chips">
+                  {colabModels.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      className={`brain-model-chip ${m.active ? "active" : ""}`}
+                      disabled={!m.fits || Boolean(modelSwitchBusy)}
+                      title={`${m.tagline} (~${m.estVramGb} GB VRAM)${m.fits ? "" : " — wymaga mocniejszego GPU"}`}
+                      onClick={async () => {
+                        if (m.active || !m.fits) return;
+                        setModelSwitchBusy(m.label);
+                        toast(`⏳ Przełączam Colab GPU na ${m.label} (~30 s)…`);
+                        const res = await switchColabModelLive(m.id);
+                        setModelSwitchBusy("");
+                        toast(res.message);
+                        if (res.ok) {
+                          setShowModelPicker(false);
+                          void fetchColabModelCatalog(4500).then(setColabModels);
+                        }
+                      }}
+                    >
+                      {m.badge} {m.label}{m.uncensored ? " 🔓" : ""}{m.fits ? "" : " 🔒"}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+            <div className="brain-section-label">✨ Twoje gotowe mózgi (1 klik)</div>
+            <div className="brain-model-chips">
+              {listReadyQuickModels().map((q) => (
+                <button
+                  key={q.id}
+                  type="button"
+                  className={`brain-model-chip ${q.active ? "active" : ""}`}
+                  onClick={() => {
+                    toast(applyQuickModelChoice(q));
+                    setShowModelPicker(false);
+                    if (engine !== "loop" && engine !== "jarvis-live") {
+                      setEngine("loop");
+                      startEngine("loop");
+                    }
+                  }}
+                >
+                  {q.badge} {q.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Szuflada Studia Live (wszystkie zaawansowane ustawienia bez zaśmiecania głównego ekranu!) */}
+        {showStudioDrawer && (
+          <div className="live-drawer-panel live-studio-drawer" role="region" aria-label="Panel ustawień Live Studio">
+            <div className="live-studio-grid">
+              <div>
+                <div className="brain-section-label">🎯 Głębokość odpowiedzi</div>
+                <div className="live-mode-pills">
+                  {MODES.map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      className={`live-pill ${liveMode === m ? "active" : ""}`}
+                      onClick={() => handleModeChange(m)}
+                    >
+                      {m.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <div className="brain-section-label">⏱ Cierpliwość pauz (nie przerywaj w połowie myśli)</div>
+                <div className="live-mode-pills">
+                  {LIVE_PACING_LIST.map((pf) => (
+                    <button
+                      key={pf.id}
+                      type="button"
+                      className={`live-pill ${pacing === pf.id ? "active" : ""}`}
+                      onClick={() => handlePacingChange(pf.id)}
+                      title={pf.hint}
+                    >
+                      {pf.badge} {pf.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <div className="brain-section-label">🎙 Głos neuronowy PL & tempo</div>
+                <div className="live-mode-pills">
                   <button
-                    key={q.id}
                     type="button"
-                    className={`brain-model-chip ${q.active ? "active" : ""}`}
-                    onClick={() => {
-                      toast(applyQuickModelChoice(q));
-                      setShowModelPicker(false);
-                      if (engine !== "loop" && engine !== "jarvis-live") {
-                        setEngine("loop");
-                        startEngine("loop");
-                      }
-                    }}
+                    className={`live-pill ${colabVoice === "pl-PL-MarekNeural" ? "active" : ""}`}
+                    onClick={() => handleVoiceChange("pl-PL-MarekNeural")}
                   >
-                    {q.badge} {q.label}
+                    👨 Marek PL
                   </button>
-                ))}
+                  <button
+                    type="button"
+                    className={`live-pill ${colabVoice === "pl-PL-ZofiaNeural" ? "active" : ""}`}
+                    onClick={() => handleVoiceChange("pl-PL-ZofiaNeural")}
+                  >
+                    👩 Zofia PL
+                  </button>
+                  {SPEED_PRESETS.map((spd) => (
+                    <button
+                      key={spd}
+                      type="button"
+                      className={`live-pill ${Math.abs(voiceRate - spd) < 0.04 ? "active" : ""}`}
+                      onClick={() => handleSpeedChange(spd)}
+                    >
+                      {spd}×
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <div className="brain-section-label">⚙ Komfort i ciągłość rozmowy</div>
+                <div className="live-mode-pills">
+                  <button
+                    type="button"
+                    className={`live-pill ${handsFreeBargeIn ? "active" : ""}`}
+                    onClick={handleToggleBargeIn}
+                    title="Przerywaj JARVIS-owi samą mową bez dotykania ekranu"
+                  >
+                    {handsFreeBargeIn ? "🎙 Barge-In: Głos" : "✋ Barge-In: Przycisk"}
+                  </button>
+                  <button
+                    type="button"
+                    className={`live-pill ${earcons ? "active" : ""}`}
+                    onClick={handleToggleEarcons}
+                    title="Subtelne sygnały dźwiękowe startu nasłuchu i przerwania"
+                  >
+                    {earcons ? "🔔 Dźwięki: ON" : "🔕 Dźwięki: OFF"}
+                  </button>
+                  <button
+                    type="button"
+                    className={`live-pill ${syncChat ? "active" : ""}`}
+                    onClick={() => {
+                      const next = !syncChat;
+                      setSyncChat(next);
+                      syncChatRef.current = next;
+                      store.setSettings({ liveVoiceSyncChat: next });
+                    }}
+                    title="Automatycznie zapisuj wypowiedzi z rozmowy na żywo w głównym czacie"
+                  >
+                    {syncChat ? "💾 Zapis do czatu: ON" : "💾 Zapis do czatu: OFF"}
+                  </button>
+                </div>
               </div>
             </div>
+
+            <div className="live-secondary-controls" style={{ marginTop: 10 }}>
+              {(!activeBrain.isColab || colabStatus.state === "offline") && (
+                <button
+                  type="button"
+                  className="btn live-colab-btn"
+                  disabled={colabActionBusy}
+                  onClick={() => void handleQuickConnectColab()}
+                >
+                  {colabActionBusy ? "⏳ Łączę Colab…" : "🚀 Połącz Colab (1 klik)"}
+                </button>
+              )}
+              {activeBrain.isColab && (
+                <>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() =>
+                      void checkActiveColabHealth(5000).then((st) =>
+                        toast(
+                          st.state === "online"
+                            ? `🟢 Colab GPU działa (${st.gpu || "GPU"} · ${st.latencyMs} ms)`
+                            : `🔴 ${st.error || "Colab nie odpowiada"}`,
+                        ),
+                      )
+                    }
+                  >
+                    🔄 Sprawdź Colab (Saldo {colabBalanceCu} CU)
+                  </button>
+                </>
+              )}
+              {!activeBrain.isColab && (
+                <a
+                  className="btn"
+                  href={COLAB_NOTEBOOK_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ textDecoration: "none", display: "inline-flex", alignItems: "center" }}
+                >
+                  ↗ Otwórz Colab
+                </a>
+              )}
+              {engine !== "jarvis-live" && (
+                <button type="button" className="btn" onClick={() => switchEngine("jarvis-live")}>
+                  ⚡ Live WS {liveServerAvailable ? "(online)" : "(:3230)"}
+                </button>
+              )}
+              {engine !== "loop" && (
+                <button type="button" className="btn" onClick={() => switchEngine("loop")}>
+                  🎙 Tryb GPU / Model
+                </button>
+              )}
+              {engine !== "gemini" && geminiKey && (
+                <button type="button" className="btn" onClick={() => switchEngine("gemini")}>
+                  ⚡ Gemini Live
+                </button>
+              )}
+              {engine === "jarvis-live" && (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    const next = !showMemory;
+                    setShowMemory(next);
+                    if (next) void refreshMemories();
+                  }}
+                >
+                  🧠 Pamięć ({diagnostics?.memoriesCount ?? memories.length})
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* SCENA GŁÓWNA: Kinowy Orb + Podgląd Kamery PiP + 15-słupkowy Equalizer Live */}
+        <div className="live-stage">
+          <div className="brand" style={{ textAlign: "center", marginBottom: 4 }}>
+            {brand()}
+            <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>
+              {activePersonaMeta.badge} {activePersonaMeta.label}
+              {loopMetrics?.ttsEngine ? ` · 🔊 ${loopMetrics.ttsEngine}` : ""}
+              {activeBrain.isColab && colabStatus.tokensPerSec ? ` · ⚡ ${colabStatus.tokensPerSec} tok/s` : ""}
+            </div>
+          </div>
+
+          <div className="live-orb-stage">
+            <div
+              className="orb-wrap live-orb-wrap"
+              style={{ transform: "scale(1.36)", margin: "12px 0", cursor: "pointer" }}
+              onClick={handlePrimaryVoiceButton}
+              title={state === "speaking" || state === "thinking" ? "Kliknij, aby przerwać" : "Kliknij, aby wyciszyć / wznowić"}
+            >
+              <div className={`orb ${orbClass}`}>
+                <div className="ring r1" />
+                <div className="ring r2" />
+                <div className="ring r3" />
+                <div className="core" ref={coreRef} />
+              </div>
+            </div>
+
+            {/* Pływający podgląd kamery PiP (działa na Colab Vision + Cloud Vision!) */}
+            {camOn && engine !== "gemini" && (
+              <div className="live-cam-pip" aria-label="Podgląd kamery wizyjnej na żywo">
+                <video ref={loopCamVideoRef} muted playsInline autoPlay className="live-cam-video" />
+                <div className="live-cam-actions">
+                  <button
+                    type="button"
+                    className="live-cam-btn"
+                    title="Przełącz kamerę przód/tył"
+                    onClick={() => void flipCamera()}
+                  >
+                    🔄
+                  </button>
+                  <button
+                    type="button"
+                    className="live-cam-btn"
+                    title="Opisz od razu co widać w kamerze"
+                    onClick={() => handleQuickSend("Spójrz przez kamerę i powiedz krótko, co widzisz.", { withCameraFrame: true })}
+                  >
+                    📸
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* 15-słupkowy equalizer 60 fps reagujący w czasie rzeczywistym na głos */}
+          <div className={`live-eq ${orbClass}`} aria-hidden="true">
+            {EQ_BARS.map((_, i) => (
+              <span
+                key={i}
+                className="live-eq-bar"
+                ref={(el) => {
+                  eqBarsRef.current[i] = el;
+                }}
+              />
+            ))}
+          </div>
+
+          <div className="orb-status" style={{ fontSize: 15, fontWeight: 700, marginTop: 6 }} aria-live="polite">
+            {muted
+              ? "🔇 Mikrofon wyciszony"
+              : state === "thinking" && thinkingElapsedMs > 0
+                ? `Myślę… (${(thinkingElapsedMs / 1000).toFixed(1)} s)`
+                : LABEL[state] || state}
+          </div>
+
+          {state === "speaking" && handsFreeBargeIn && !muted && engine === "loop" && (
+            <div className="live-barge-hint">🎙 Mów w dowolnej chwili — przerwę natychmiast</div>
+          )}
+
+          {caption && (
+            <p className="live-subtitle-karaoke" aria-live="polite">
+              {caption}
+            </p>
           )}
         </div>
 
-        {/* Pulsujący orb stanu: nasłuch / przetwarzanie / mówienie / reakcja na barge-in */}
-        <div className="orb-wrap live-orb-wrap" style={{ transform: "scale(1.38)", margin: "18px 0" }}>
-          <div className={`orb ${orbClass}`}>
-            <div className="ring r1" />
-            <div className="ring r2" />
-            <div className="ring r3" />
-            <div className="core" ref={coreRef} />
-          </div>
-        </div>
-
-        <div className="orb-status" style={{ fontSize: 15, fontWeight: 600 }} aria-live="polite">
-          {muted ? "🔇 Mikrofon wyciszony" : LABEL[state] || state}
-        </div>
-
+        {/* Komunikaty błędów i 1-klik auto-naprawa */}
         {detail && (
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8, maxWidth: 460, margin: "6px 0 0" }}>
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8, maxWidth: 460, margin: "4px 0 0" }}>
             <p className="muted" style={{ textAlign: "center", margin: 0, color: state === "error" ? "var(--danger, #ff6b6b)" : undefined }}>
               {detail}
             </p>
@@ -893,150 +1366,104 @@ export default function LiveOverlay({
           </div>
         )}
 
-        {/* Duży przycisk rozmowy / barge-in + natychmiastowe wyciszenie (Mute) */}
-        <div className="live-primary-controls">
-          <button
-            type="button"
-            className={`btn live-big-talk ${state === "speaking" || state === "thinking" ? "interrupt" : muted ? "muted" : "active"}`}
-            onClick={handlePrimaryVoiceButton}
-          >
-            {state === "speaking" || state === "thinking"
-              ? "✋ Przerwij (Barge-In)"
-              : failed
-                ? "↻ Połącz ponownie"
-                : muted
-                  ? "🎙 Wznów nasłuch"
-                  : "🎙 Rozmowa aktywna"}
-          </button>
-          <button
-            type="button"
-            className={`btn live-mute-btn ${muted ? "is-muted" : ""}`}
-            onClick={toggleMute}
-            aria-pressed={muted}
-          >
-            {muted ? "🔇 Wyciszony" : "🔇 Wycisz (Mute)"}
-          </button>
-        </div>
-
-        {/* Transkrypcja na żywo (dla JARVIS Live ORAZ trybu strumieniowego loop / Colab GPU!) */}
+        {/* Transkrypcja na żywo + szybkie kopiowanie / zapis do czatu */}
         {(engine === "jarvis-live" || engine === "loop") && transcript.length > 0 ? (
-          <div className="live-transcript" ref={transcriptBoxRef} aria-live="polite">
-            {transcript.slice(-10).map((item) => (
-              <div key={item.id} className={`live-msg ${item.role}`}>
-                <span className="live-msg-who">
-                  {item.role === "user" ? "Ty" : `JARVIS${item.model ? ` (${item.model})` : ""}`}:
-                </span>{" "}
-                <span>{item.text}</span>
-                {item.interrupted && <em className="live-interrupted-tag"> [przerwano]</em>}
+          <div className="live-transcript-wrap">
+            <div className="live-transcript-head">
+              <button
+                type="button"
+                className="live-mini-link"
+                onClick={() => setShowTranscript((v) => !v)}
+              >
+                {showTranscript ? "▾ Ukryj zapis" : `▸ Pokaż zapis (${transcript.length})`}
+              </button>
+              <div style={{ display: "flex", gap: 8 }}>
+                {lastAssistantItem && (
+                  <button
+                    type="button"
+                    className="live-mini-link"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(lastAssistantItem.text).then(() => toast("📋 Skopiowano ostatnią odpowiedź."));
+                    }}
+                  >
+                    📋 Kopiuj
+                  </button>
+                )}
+                {onSyncTranscript && unsyncedTurnsCount > 0 && (
+                  <button
+                    type="button"
+                    className="live-mini-link ok"
+                    onClick={() => { syncNewTurnsToChat(false); }}
+                  >
+                    💾 Do czatu ({unsyncedTurnsCount})
+                  </button>
+                )}
               </div>
-            ))}
+            </div>
+            {showTranscript && (
+              <div className="live-transcript" ref={transcriptBoxRef} aria-live="polite">
+                {transcript.slice(-10).map((item) => (
+                  <div key={item.id} className={`live-msg ${item.role}`}>
+                    <span className="live-msg-who">
+                      {item.role === "user" ? "Ty" : `JARVIS${item.model ? ` (${item.model})` : ""}`}:
+                    </span>{" "}
+                    <span>{item.text}</span>
+                    {item.interrupted && <em className="live-interrupted-tag"> [przerwano]</em>}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         ) : (
-          <>
-            {caption && (
-              <p className="muted" style={{ textAlign: "center", maxWidth: 440, marginTop: 10 }}>
-                {caption}
-              </p>
-            )}
-            {/* Iskry rozmowy — 1 klik na starcie, żeby zacząć naprawdę ciekawą rozmowę */}
-            <div className="live-sparks" aria-label="Tematy na start rozmowy">
-              {sparks.map((sp) => (
-                <button
-                  key={sp.label}
-                  type="button"
-                  className="live-spark-chip"
-                  onClick={() => handleQuickSend(sp.prompt)}
-                >
-                  {sp.label}
-                </button>
-              ))}
-            </div>
-          </>
+          /* Iskry rozmowy na starcie — 1 klik, żeby ruszyć żywą dyskusję */
+          <div className="live-sparks" aria-label="Tematy na start rozmowy">
+            {sparks.map((sp) => (
+              <button
+                key={sp.label}
+                type="button"
+                className="live-spark-chip"
+                onClick={() => handleQuickSend(sp.prompt)}
+              >
+                {sp.label}
+              </button>
+            ))}
+          </div>
         )}
 
-        {/* Hybrydowe pole tekstowe (działa równolegle z mikrofonem) */}
-        {(engine === "jarvis-live" || engine === "loop") && (
+        {/* Kontekstowe propozycje dalszego ciągu po odpowiedzi JARVIS-a */}
+        {followUps.length > 0 && (
+          <div className="live-sparks live-followups" aria-label="Szybkie dopytania">
+            {followUps.map((fu) => (
+              <button
+                key={fu.label}
+                type="button"
+                className="live-spark-chip followup"
+                onClick={() => handleQuickSend(fu.prompt)}
+              >
+                {fu.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Wysuwane hybrydowe pole tekstowe (nie zajmuje ekranu, gdy rozmawiasz tylko głosem) */}
+        {showKeyboard && (engine === "jarvis-live" || engine === "loop") && (
           <form className="live-hybrid-form" onSubmit={handleHybridSend}>
             <input
               type="text"
+              autoFocus
               value={hybridInput}
               onChange={(e) => setHybridInput(e.target.value)}
-              placeholder="Powiedz albo wpisz cokolwiek (pomysł, pytanie, temat bez filtra, kod)…"
+              placeholder="Wpisz lub doklej coś równolegle z mikrofonem (np. kod, link, pytanie)…"
               aria-label="Polecenie tekstowe w trybie Live"
             />
-            <button type="submit" className="btn">Wyślij</button>
+            <button type="submit" className="btn primary" style={{ width: "auto" }}>
+              Wyślij
+            </button>
           </form>
         )}
 
-        {/* Pasek akcji pomocniczych: 1-klik Colab, silniki, kamera, pamięć */}
-        <div className="live-secondary-controls">
-          {(!activeBrain.isColab || colabStatus.state === "offline") && (
-            <button
-              type="button"
-              className="btn live-colab-btn"
-              disabled={colabActionBusy}
-              onClick={() => void handleQuickConnectColab()}
-              title="Wkleja kod jarvis-colab:// ze schowka i od razu łączy Twoje GPU w 1 klik"
-            >
-              {colabActionBusy ? "⏳ Łączę Colab…" : "🚀 Połącz Colab (1 klik)"}
-            </button>
-          )}
-          {activeBrain.isColab && (
-            <button
-              type="button"
-              className="btn"
-              onClick={() => void checkActiveColabHealth(5000).then((st) => toast(st.state === "online" ? `🟢 Colab GPU działa (${st.gpu || "GPU"} · ${st.latencyMs} ms)` : `🔴 ${st.error || "Colab nie odpowiada"}`))}
-            >
-              🔄 Sprawdź Colab
-            </button>
-          )}
-          {!activeBrain.isColab && (
-            <a
-              className="btn"
-              href={COLAB_NOTEBOOK_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{ textDecoration: "none", display: "inline-flex", alignItems: "center" }}
-            >
-              ↗ Otwórz Colab
-            </a>
-          )}
-          {engine !== "jarvis-live" && (
-            <button type="button" className="btn" onClick={() => switchEngine("jarvis-live")}>
-              ⚡ JARVIS Live WS {liveServerAvailable ? "(aktywny)" : "(:3230)"}
-            </button>
-          )}
-          {engine !== "loop" && (
-            <button type="button" className="btn" onClick={() => switchEngine("loop")}>
-              🎙 Rozmowa ({activeBrain.isColab ? "Colab GPU" : "aktywny model"})
-            </button>
-          )}
-          {engine !== "gemini" && geminiKey && (
-            <button type="button" className="btn" onClick={() => switchEngine("gemini")}>
-              ⚡ Gemini Live
-            </button>
-          )}
-          {engine === "gemini" && !failed && (
-            <button type="button" className="btn" onClick={() => void toggleCamera()}>
-              {camOn ? "📷 Wyłącz kamerę" : "📷 Pokaż kamerę"}
-            </button>
-          )}
-          {engine === "jarvis-live" && (
-            <button
-              type="button"
-              className="btn"
-              onClick={() => {
-                const next = !showMemory;
-                setShowMemory(next);
-                if (next) void refreshMemories();
-              }}
-            >
-              🧠 Pamięć ({diagnostics?.memoriesCount ?? memories.length})
-            </button>
-          )}
-        </div>
-
-        {/* Szuflada pamięci długoterminowej (podgląd, szukanie, edycja, usuwanie) */}
+        {/* Szuflada pamięci długoterminowej (dla JARVIS Live WS) */}
         {engine === "jarvis-live" && showMemory && (
           <div className="live-memory-panel" aria-label="Pamięć długoterminowa JARVIS Live">
             <div className="live-memory-head">
@@ -1111,9 +1538,64 @@ export default function LiveOverlay({
           </div>
         )}
 
-        <button type="button" className="btn" style={{ maxWidth: 220, marginTop: 14 }} onClick={close}>
-          ■ Zakończ rozmowę
-        </button>
+        {/* Ergonomiczny dolny Dock Live Studio 2.0 (jak ChatGPT Live, ale z uniwersalną kamerą, klawiaturą i zapisem do czatu!) */}
+        <div className="live-dock" role="toolbar" aria-label="Sterowanie rozmową na żywo">
+          <button
+            type="button"
+            className={`live-dock-icon ${camOn ? "active" : ""}`}
+            onClick={() => void toggleCamera()}
+            disabled={failed}
+            aria-pressed={camOn}
+            title={camOn ? "Wyłącz kamerę wizyjną" : "Włącz kamerę wizyjną (Colab Vision / Gemini)"}
+          >
+            📷
+          </button>
+
+          <button
+            type="button"
+            className={`live-dock-icon ${showKeyboard ? "active" : ""}`}
+            onClick={() => setShowKeyboard((v) => !v)}
+            aria-pressed={showKeyboard}
+            title="Klawiatura hybrydowa (pisz równolegle z rozmową)"
+          >
+            💬
+          </button>
+
+          <button
+            type="button"
+            className={`btn live-big-talk live-dock-main ${
+              state === "speaking" || state === "thinking" ? "interrupt" : muted ? "muted" : "active"
+            }`}
+            onClick={handlePrimaryVoiceButton}
+          >
+            {state === "speaking" || state === "thinking"
+              ? "✋ Przerwij"
+              : failed
+                ? "↻ Połącz ponownie"
+                : muted
+                  ? "🎙 Wznów"
+                  : "🎙 Słucham"}
+          </button>
+
+          <button
+            type="button"
+            className={`live-dock-icon ${muted ? "danger" : ""}`}
+            onClick={toggleMute}
+            aria-pressed={muted}
+            title={muted ? "Odcisz mikrofon" : "Wycisz mikrofon (Mute)"}
+          >
+            {muted ? "🔇" : "🎙"}
+          </button>
+
+          <button
+            type="button"
+            className="live-dock-icon close"
+            onClick={close}
+            title="Zakończ rozmowę i zapisz transkrypcję w czacie"
+          >
+            ✕
+          </button>
+        </div>
       </div>
     </div>
   );

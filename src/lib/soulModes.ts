@@ -112,7 +112,9 @@ export function parseVoicePersonalityCommand(text: string): PersonalityMode | nu
   return null;
 }
 
-/** Pure: wyczyść i skróć wypowiedź do naturalnej mówionej polszczyzny (max 2–3 zdania pod TTS). */
+const SPOKEN_PL_ABBR_RE = /\b(?:np|tzn|itp|itd|m\.in|ok|dr|prof|inż|ul|godz|nr|tys|mln|r)\.\s*$/i;
+
+/** Pure: wyczyść i skróć wypowiedź do naturalnej mówionej polszczyzny bez cięcia liczb (3.3 V) i skrótów (np., m.in.). */
 export function formatForSpokenPolish(raw: string, maxSentences = 3): string {
   let s = String(raw || "");
   s = s.replace(/```[\s\S]*?```/g, " ");
@@ -126,7 +128,24 @@ export function formatForSpokenPolish(raw: string, maxSentences = 3): string {
   s = s.replace(/\s*\n+\s*/g, ". ");
   s = s.replace(/\.{2,}/g, ".").replace(/\s{2,}/g, " ").replace(/\s+([.,!?])/g, "$1").trim();
   if (!s) return "";
-  const sentences = s.match(/[^.!?]+[.!?]?/g)?.map((x) => x.trim()).filter(Boolean) || [s];
+  const sentences: string[] = [];
+  let start = 0;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch !== "." && ch !== "!" && ch !== "?" && ch !== "…") continue;
+    const prev = i > 0 ? s[i - 1] : "";
+    const next = i + 1 < s.length ? s[i + 1] : "";
+    // Nie tnij liczb dziesiętnych (3.3, 22.49) ani numerów wersji (v1.2)
+    if (ch === "." && /\d/.test(prev) && /\d/.test(next)) continue;
+    if (next && !/\s/.test(next)) continue;
+    const piece = s.slice(start, i + 1).trim();
+    if (ch === "." && SPOKEN_PL_ABBR_RE.test(piece)) continue;
+    if (piece) sentences.push(piece);
+    start = i + 1;
+    while (start < s.length && /\s/.test(s[start])) start++;
+  }
+  const rest = s.slice(start).trim();
+  if (rest) sentences.push(rest);
   return sentences.slice(0, Math.max(1, maxSentences)).join(" ").trim();
 }
 

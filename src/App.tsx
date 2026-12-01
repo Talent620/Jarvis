@@ -2783,6 +2783,20 @@ export default function App() {
           <LiveOverlay
             onClose={() => setShowLive(false)}
             recentMessages={messages.slice(-8).map((m) => ({ role: m.role, text: m.text }))}
+            onSyncTranscript={(turns) => {
+              if (!turns.length) return;
+              setMessages((prev) => [
+                ...prev,
+                ...turns.map((t) => ({
+                  id: uid(),
+                  role: t.role,
+                  text: t.text,
+                  model: t.model,
+                  tools: t.role === "assistant" ? ["live-voice"] : undefined,
+                  createdAt: t.at || Date.now(),
+                })),
+              ]);
+            }}
           />
         </ScreenBoundary>
       )}
