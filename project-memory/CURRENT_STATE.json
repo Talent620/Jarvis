@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-01T14:08:31.677Z",
+  "generatedAt": "2026-12-01T14:27:32.951Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "55fae25e52979180a76df077419306255b0fc61e",
-    "shortCommit": "55fae25",
+    "commit": "62f137b46ff5da335289e33758be4a0af9341c6a",
+    "shortCommit": "62f137b",
     "branch": "feat/jarvis-live-voice",
     "dirty": false,
     "changes": [
-      "?? project-memory/events/20261201T140831446Z-antigravity-jarvis-colab-phone-1click.json"
+      "?? project-memory/events/20261201T142732676Z-antigravity-jarvis-colab-zero-edit-ready.json"
     ],
-    "worktreeFingerprint": "4d1b36bd2f95c8192d9d705f57117097a713bfaf444b91de08eccd1dcd023ddc"
+    "worktreeFingerprint": "a2fe7df6214cc256305703c9b01bd01e9e942934c4e8b99fd9c24af0b2a8f107"
   },
   "repository": {
     "status": "OK",
@@ -48,11 +48,11 @@
       "files": 64
     },
     {
-      "dir": "docs",
-      "files": 47
+      "dir": "project-memory",
+      "files": 48
     },
     {
-      "dir": "project-memory",
+      "dir": "docs",
       "files": 47
     },
     {
@@ -460,6 +460,16 @@
   ],
   "recentCommits": [
     {
+      "hash": "62f137b",
+      "date": "2026-12-01T14:27:32Z",
+      "subject": "feat(colab): make both Colab notebooks zero-edit ready (True defaults, no Drive popup on phone, APK button -> 1-click phone notebook)"
+    },
+    {
+      "hash": "30b94b3",
+      "date": "2026-12-01T14:08:32Z",
+      "subject": "docs(memory): record jarvis-colab-phone-1click event"
+    },
+    {
       "hash": "55fae25",
       "date": "2026-12-01T14:08:31Z",
       "subject": "feat(colab): add 1-click mobile-friendly JARVIS_COLAB_LIVE_PHONE.ipynb with Colab Form dropdowns and copy-for-APK button"
@@ -498,16 +508,6 @@
       "hash": "2dc1477",
       "date": "2026-12-01T12:25:41Z",
       "subject": "docs(memory): record jarvis-live-apk-and-1click-start event"
-    },
-    {
-      "hash": "08cd40d",
-      "date": "2026-12-01T12:25:40Z",
-      "subject": "feat(live-voice,apk): add natural zero-preach voice personas, secure LAN/Tailscale APK pairing & 1-command Ubuntu launcher"
-    },
-    {
-      "hash": "fca61ee",
-      "date": "2026-12-01T12:15:19Z",
-      "subject": "docs(memory): record jarvis-live-voice-intelligence event & verified state (386/386, 3278/3278, 20/20 PL E2E)"
     }
   ],
   "checks": {
@@ -521,7 +521,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita 719aacf, HEAD to 55fae25 — kod się różni",
+      "reason": "raport z commita 719aacf, HEAD to 62f137b — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -534,7 +534,7 @@
         "problems": null
       },
       "status": "STALE",
-      "reason": "raport z commita 719aacf, HEAD to 55fae25 — kod się różni",
+      "reason": "raport z commita 719aacf, HEAD to 62f137b — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -548,7 +548,7 @@
         "tests": "Tests  3278 passed (3278)"
       },
       "status": "STALE",
-      "reason": "raport z commita 719aacf, HEAD to 55fae25 — kod się różni",
+      "reason": "raport z commita 719aacf, HEAD to 62f137b — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -561,7 +561,7 @@
         "built": "built in 16.21s"
       },
       "status": "STALE",
-      "reason": "raport z commita 719aacf, HEAD to 55fae25 — kod się różni",
+      "reason": "raport z commita 719aacf, HEAD to 62f137b — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -743,10 +743,18 @@
     ]
   },
   "events": {
-    "total": 27,
-    "valid": 27,
+    "total": 28,
+    "valid": 28,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261201T142732676Z-antigravity-jarvis-colab-zero-edit-ready.json",
+        "timestamp": "2026-12-01T14:27:32.676Z",
+        "agent": "antigravity",
+        "taskId": "jarvis-colab-zero-edit-ready",
+        "endCommit": "62f137b46ff5da335289e33758be4a0af9341c6a",
+        "nextStep": "Użytkownik otwiera gotowy link Colab na telefonie, klika ▶ i kopiuje kod do JARVIS v2 APK."
+      },
       {
         "file": "project-memory/events/20261201T140831446Z-antigravity-jarvis-colab-phone-1click.json",
         "timestamp": "2026-12-01T14:08:31.446Z",
@@ -818,20 +826,12 @@
         "taskId": "jarvis-v6-1-guardian-soul-life-compass",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Wypchnąć feat/jarvis-forge-evolution i przebudować Ubuntu, Windows oraz Android w GitHub Actions."
-      },
-      {
-        "file": "project-memory/events/20261128T001853239Z-antigravity-jarvis-v6-pioneer-updater-flow.json",
-        "timestamp": "2026-11-28T00:18:53.239Z",
-        "agent": "antigravity",
-        "taskId": "jarvis-v6-pioneer-updater-flow",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Wypchnąć gałąź feat/jarvis-forge-evolution (bez ruszania main), uruchomić workflow CI dla Ubuntu (.AppImage/.deb), Windows (.exe) i Androida (.apk) oraz zweryfikować artefakty w GitHub Release latest."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261201T140831446Z-antigravity-jarvis-colab-phone-1click.json",
-    "text": "Użytkownik otwiera JARVIS_COLAB_LIVE_PHONE.ipynb na telefonie, klika ▶ i wkleja kod do APK v7-jarvis-live."
+    "from": "project-memory/events/20261201T142732676Z-antigravity-jarvis-colab-zero-edit-ready.json",
+    "text": "Użytkownik otwiera gotowy link Colab na telefonie, klika ▶ i kopiuje kod do JARVIS v2 APK."
   },
   "decisions": [
     {
@@ -881,5 +881,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "ce4f959fcfd716bb9e257427bf0bcc65e81cc94ce822d27fe6ea0934d824db71"
+  "integrity": "730f1c426262e8b145a15d75e4609132c1c964445eca0f94ee8dc67821feee68"
 }
