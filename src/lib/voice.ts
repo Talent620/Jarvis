@@ -26,6 +26,8 @@ import {
   releaseSpeakTurn,
   resetSpeakingState,
 } from "./speakingState";
+import { isColabVoiceTtsReady, synthesizeColabTtsChunk } from "./colabVoice";
+import { getColabStatus } from "./colabConnect";
 
 registerAndroidAudioUnlock();
 
@@ -496,6 +498,10 @@ export function activeVoiceLabel(s: Settings): string {
     return "☁ Modal Voice (Chatterbox/Qwen3)";
   }
   if (mode === "gemini" && s.keys?.gemini?.trim()) return `🎙 Gemini TTS (${s.geminiVoice || "Charon"})`;
+  if (mode === "system" && isColabVoiceTtsReady()) {
+    const v = getColabStatus().ttsVoice || "Marek";
+    return `🚀 Colab Neural PL (${/zofia/i.test(v) ? "Zofia" : "Marek"})`;
+  }
   // system albo premium bez klucza → realnie zabrzmi głos systemowy (PL).
   return s.voiceName?.trim() ? `🇵🇱 ${s.voiceName}${s.voicePinned ? " · przypięty" : ""}` : "🇵🇱 polski systemowy (auto)";
 }
@@ -650,6 +656,16 @@ export async function speak(text: string, settings: Settings, opts: { systemOver
   const ttsSvc = resolveService("tts");
   if (!offline && mode === "gemini" && ttsSvc.allowed && primaryKey("gemini")) {
     if (await geminiTts(text, settings, myToken)) return;
+  }
+
+  // Naturalny polski głos neuronowy na podłączonym Google Colab GPU (0 zł, bez dodatkowych kluczy; cichy fallback na systemowy)
+  if (!offline && !opts.systemOverride && mode === "system" && isColabVoiceTtsReady()) {
+    const ok = await streamingTtsQueue.speak(
+      text,
+      (sentence, signal) => synthesizeColabTtsChunk(sentence, { speed: settings.voiceRate, signal }),
+      playBlob,
+    );
+    if (ok || myToken !== getSpeakToken()) return;
   }
 
   // Wybrany głos (premium/local) NIE zabrzmiał. Zamiast po cichu przełączyć na systemowy —

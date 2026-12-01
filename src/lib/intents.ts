@@ -37,6 +37,7 @@ export function registerIntents(
   onWake?: () => void,
   onBoss?: () => void,
   onColabPairing?: (pairingUrl: string) => void,
+  onUbuntuPairing?: (pairingUrl: string) => void,
 ): () => void {
   let disposed = false;
 
@@ -50,6 +51,8 @@ export function registerIntents(
     if (trimmed === lastHandledUrl && now - lastHandledAt < 2500) return;
     lastHandledUrl = trimmed;
     lastHandledAt = now;
+    const ubuntuMatch = trimmed.match(/(jarvis-ubuntu:\/\/[^\s"'<>]+)/i);
+    if (ubuntuMatch && onUbuntuPairing) { onUbuntuPairing(ubuntuMatch[1].trim()); return; }
     const colab = extractColabPairingUrl(trimmed);
     if (colab && onColabPairing) { onColabPairing(colab); return; }
     if (isBoss(trimmed)) { onBoss?.(); return; }
@@ -65,7 +68,7 @@ export function registerIntents(
 
   const sub = App.addListener("appUrlOpen", (data) => route(data.url));
 
-  // Deep-linki 1-klik na Ubuntu / Windows Desktop (Electron jarvis-colab://..., jarvis://...).
+  // Deep-linki 1-klik na Ubuntu / Windows Desktop (Electron jarvis-colab://..., jarvis-ubuntu://..., jarvis://...).
   const desktopBridge =
     typeof window !== "undefined"
       ? (window as unknown as {
@@ -91,8 +94,11 @@ export function registerIntents(
         const shared = intent?.title || intent?.description || intent?.url;
         if (shared) {
           const text = typeof shared === "string" ? shared : String(shared);
+          const ubuntuMatch = text.match(/(jarvis-ubuntu:\/\/[^\s"'<>]+)/i);
           const colab = extractColabPairingUrl(text);
-          if (colab && onColabPairing) {
+          if (ubuntuMatch && onUbuntuPairing) {
+            onUbuntuPairing(ubuntuMatch[1].trim());
+          } else if (colab && onColabPairing) {
             onColabPairing(colab);
           } else {
             onCommand(text);

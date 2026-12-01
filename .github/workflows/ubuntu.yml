@@ -43,7 +43,9 @@ jobs:
           TAG="${{ inputs.release_tag }}"
           if [ -z "$TAG" ]; then TAG="latest"; fi
           echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
-      - name: Build application
+      - name: Build application (Ubuntu bez klucza licencyjnego)
+        env:
+          JARVIS_LICENSE_REQUIRED: "false"
         run: npm run build
       - name: Package Ubuntu
         run: npx electron-builder --linux AppImage deb --publish never

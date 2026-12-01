@@ -2,17 +2,22 @@ import { primaryKey } from "./keys";
 import { fetchTimeout } from "./http";
 import { store } from "./store";
 import { transcribeLocal, localSttUsable } from "./localWhisper";
+import { isColabVoiceAsrReady, transcribeWithColabWhisper } from "./colabVoice";
 
-// Transkrypcja audio przez Groq Whisper (whisper-large-v3-turbo) — darmowy tier
-// (~2000/dzień), endpoint zgodny z OpenAI. Świetne do transkrypcji spotkań/notatek
-// głosowych. Wymaga klucza Groq (ten sam, którego JARVIS używa do czatu).
-// PREFERENCJA on-device: gdy localStt włączone i wspierane, transkrybujemy lokalnie
-// (Whisper/Transformers.js) — prywatnie i bez limitu; przy niepowodzeniu fallback do Groq.
+// Transkrypcja audio: 1) szybki Whisper na podłączonym Google Colab GPU (0 zł, bez klucza Groq),
+// 2) on-device Whisper (Transformers.js) jeśli włączone localStt,
+// 3) Groq Whisper (whisper-large-v3-turbo) — darmowy tier.
 
 // Mapowanie kodu języka (pl) → nazwa oczekiwana przez Whisper (polish).
 const WHISPER_LANG: Record<string, string> = { pl: "polish", en: "english", de: "german", es: "spanish", fr: "french", uk: "ukrainian", ru: "russian" };
 
 export async function transcribeAudio(blob: Blob, lang = "pl"): Promise<{ text: string } | { error: string }> {
+  // 0) Podłączony Google Colab GPU Whisper (najszybszy, 0 zł, bez dodatkowych kluczy)
+  if (isColabVoiceAsrReady()) {
+    const colab = await transcribeWithColabWhisper(blob, lang);
+    if (colab && colab.text) return { text: colab.text };
+  }
+
   // 1) On-device (opcja): prywatnie, bez klucza/limitu.
   if (store.settings.localStt && localSttUsable()) {
     const local = await transcribeLocal(blob, WHISPER_LANG[lang.slice(0, 2)] || "polish");

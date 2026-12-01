@@ -133,9 +133,13 @@ export function clearLicense(): void {
   }
 }
 
-/** Czy build wymaga aktywacji (domyślnie true). */
-export const licenseRequired = (): boolean =>
-  typeof __LICENSE_REQUIRED__ === "undefined" ? true : __LICENSE_REQUIRED__;
+/** Czy build wymaga aktywacji (domyślnie true; na Ubuntu/Linux Desktop bez wymogu klucza licencyjnego). */
+export const licenseRequired = (): boolean => {
+  if (typeof window !== "undefined" && (window as any).jarvisDesktop?.platform === "linux") {
+    return false;
+  }
+  return typeof __LICENSE_REQUIRED__ === "undefined" ? true : __LICENSE_REQUIRED__;
+};
 
 /** Adres serwera licencji (Cloudflare Worker) lub "" w trybie offline. */
 const licenseUrl = (): string => (typeof __LICENSE_URL__ === "undefined" ? "" : __LICENSE_URL__).replace(/\/$/, "");
@@ -159,7 +163,7 @@ export function deviceId(): string {
 
 function platformName(): string {
   const w = window as any;
-  if (w.jarvisDesktop) return "windows";
+  if (w.jarvisDesktop) return w.jarvisDesktop.platform === "linux" ? "linux" : "windows";
   if (w.Capacitor?.isNativePlatform?.()) return "android";
   return "web";
 }

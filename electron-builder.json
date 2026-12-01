@@ -18,7 +18,8 @@
       "schemes": [
         "jarvis",
         "jarvis-colab",
-        "jarvis-colab-http"
+        "jarvis-colab-http",
+        "jarvis-ubuntu"
       ]
     }
   ],
@@ -35,7 +36,7 @@
       "Name": "JARVIS AI",
       "Comment": "Autonomiczny asystent AI (AutoCore, lokalna Ollama, Live Voice, Colab GPU, MCP, głos i wizja)",
       "StartupWMClass": "JARVIS",
-      "MimeType": "x-scheme-handler/jarvis;x-scheme-handler/jarvis-colab;x-scheme-handler/jarvis-colab-http;",
+      "MimeType": "x-scheme-handler/jarvis;x-scheme-handler/jarvis-colab;x-scheme-handler/jarvis-colab-http;x-scheme-handler/jarvis-ubuntu;",
       "Keywords": "AI;Assistant;Voice;Ollama;Colab;MCP;JARVIS;"
     }
   },

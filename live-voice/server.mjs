@@ -366,6 +366,31 @@ export function createLiveVoiceServer(opts = {}) {
       });
     }
 
+    if (req.method === "GET" && pathname === "/api/lan-pair") {
+      if (!isTrustedSessionRequest(req)) {
+        return replyJson(req, res, 403, { ok: false, error: "Wymagany zaufany klient lokalny (X-Live-Client + loopback)." });
+      }
+      const bound = server.address();
+      const boundPort = typeof bound === "object" && bound ? bound.port : (port || 3230);
+      const lanIps = detectPrivateLanIpv4List();
+      return replyJson(req, res, 200, {
+        ok: true,
+        allowLan,
+        port: boundPort,
+        token,
+        hostname: os.hostname(),
+        lanIps,
+        lanUrls: lanIps.map((ip) => `http://${ip}:${boundPort}`),
+        services: {
+          livePort: boundPort,
+          ollamaPort: 11434,
+          forgePort: 3220,
+          siteosPort: 3210,
+        },
+        colab: publicColabState(),
+      });
+    }
+
     if (!isAuthorizedReq(req, urlObj)) {
       return replyJson(req, res, 401, { ok: false, error: "Brak autoryzacji JARVIS Live (wymagany X-Live-Token)." });
     }

@@ -246,6 +246,9 @@ export interface ColabHealthResult {
   cuSpent?: number;
   cuLimit?: number;
   expiresInMin?: number;
+  voiceTts?: boolean;
+  voiceAsr?: boolean;
+  ttsVoice?: string;
   error?: string;
 }
 
@@ -276,6 +279,9 @@ export async function probeColabHealth(url: string, token: string, timeoutMs = 4
       cuSpent: typeof data.cu_spent === "number" ? data.cu_spent : undefined,
       cuLimit: typeof data.cu_limit === "number" ? data.cu_limit : undefined,
       expiresInMin: typeof data.expires_in_min === "number" ? data.expires_in_min : undefined,
+      voiceTts: typeof data.voice_tts === "boolean" ? data.voice_tts : undefined,
+      voiceAsr: typeof data.voice_asr === "boolean" ? data.voice_asr : undefined,
+      ttsVoice: typeof data.tts_voice === "string" ? data.tts_voice : undefined,
     };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : "Brak połączenia z adresem Colab." };

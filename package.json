@@ -21,7 +21,7 @@
     "ios:build": "bash scripts/ios-build.sh",
     "electron:dev": "electron .",
     "desktop:build": "npm run build && electron-builder --win nsis",
-    "desktop:ubuntu": "npm run build && electron-builder --linux AppImage deb",
+    "desktop:ubuntu": "JARVIS_LICENSE_REQUIRED=false npm run build && electron-builder --linux AppImage deb",
     "ubuntu:check": "bash scripts/bootstrap-ubuntu.sh --check",
     "ubuntu:setup": "bash scripts/bootstrap-ubuntu.sh --install",
     "ubuntu:doctor": "bash scripts/jarvis-ubuntu-doctor.sh --check",

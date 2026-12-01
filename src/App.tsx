@@ -32,6 +32,7 @@ import BossFab from "./components/BossFab";
 const LockScreen = lazy(() => import("./components/LockScreen"));
 import Onboarding, { needsOnboarding } from "./components/Onboarding";
 const LicenseGate = lazy(() => import("./components/LicenseGate"));
+const UbuntuQrBridgeModal = lazy(() => import("./components/UbuntuQrBridgeModal"));
 import { checkActivation, licenseRequired, licenseStatus, licenseExpiryNudge, type LicenseInfo } from "./lib/license";
 const HeadsetMode = lazy(() => import("./components/HeadsetMode"));
 import { watchHeadset } from "./lib/headset";
@@ -305,6 +306,7 @@ export default function App() {
   const [keysLocked, setKeysLocked] = useState(keysAreLocked());
   const [clipSuggest, setClipSuggest] = useState<string>("");
   const [showVoice, setShowVoice] = useState(false);
+  const [showUbuntuQr, setShowUbuntuQr] = useState(false);
   const showAdmin = route.screen === "admin"; const setShowAdmin = screenSetter("admin");
   const showCards = route.screen === "cards"; const setShowCards = screenSetter("cards");
   const showTranscribe = route.screen === "transcribe"; const setShowTranscribe = screenSetter("transcribe");
@@ -559,6 +561,12 @@ export default function App() {
       },
       () => { stopSpeaking(); stopListening(); setShowBoss(true); }, // jarvis://boss (hotword „szef”)
       (pairingUrl) => { void handleAutonomousColabConnect(pairingUrl, "deep-link 1 klik"); },
+      (ubuntuUrl) => {
+        void import("./lib/ubuntuQrPair")
+          .then(({ applyUbuntuPairUri }) => applyUbuntuPairUri(ubuntuUrl))
+          .then((res) => toast(res.message))
+          .catch(() => toast("⚠ Nie udało się sparować z Ubuntu."));
+      },
     );
     if (store.settings.backgroundWake) startBackgroundWake();
     // Bramka zgód i podgląd kroków agenta.
@@ -1971,6 +1979,16 @@ export default function App() {
                     >
                       🩺 Napraw / Profile 1-klik
                     </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => {
+                        setShowBrainPopover(false);
+                        setShowUbuntuQr(true);
+                      }}
+                    >
+                      📱 Telefon ↔ Ubuntu (QR)
+                    </button>
                     <a
                       className="btn"
                       href={COLAB_NOTEBOOK_URL}
@@ -2467,6 +2485,11 @@ export default function App() {
             onActivated={() => { setShowRelicense(false); checkActivation().then((r) => { setLicInfo(r); setLicensed(r.valid); setLicNudgeOff(false); }); }}
             onClose={() => setShowRelicense(false)}
           />
+        </ScreenBoundary>
+      )}
+      {showUbuntuQr && (
+        <ScreenBoundary name="Parowanie Ubuntu QR" onBack={() => setShowUbuntuQr(false)}>
+          <UbuntuQrBridgeModal onClose={() => setShowUbuntuQr(false)} />
         </ScreenBoundary>
       )}
       {showMore && (

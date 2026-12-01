@@ -165,14 +165,17 @@ export function inspectJarvisReadiness(): ReadinessSnapshot {
   const hasGroq = Boolean(primaryKey("groq"));
   const hasLocalStt = Boolean(s.localStt);
   const hasLiveServer = Boolean(s.liveVoiceUrl?.trim());
-  if (hasLiveServer || hasGroq || hasLocalStt || (!needsRecorded && speechSupported)) {
+  const hasColabAsr = colab.state === "online" && colab.voiceAsr === true;
+  if (hasLiveServer || hasColabAsr || hasGroq || hasLocalStt || (!needsRecorded && speechSupported)) {
     const modeDesc = hasLiveServer
       ? "JARVIS Live (:3230)"
-      : hasGroq
-        ? "Groq Whisper (szybki)"
-        : hasLocalStt
-          ? "Lokalny Whisper w urządzeniu (0 zł)"
-          : "Wbudowane rozpoznawanie mowy";
+      : hasColabAsr
+        ? "Colab GPU Whisper PL (0 zł)"
+        : hasGroq
+          ? "Groq Whisper (szybki)"
+          : hasLocalStt
+            ? "Lokalny Whisper w urządzeniu (0 zł)"
+            : "Wbudowane rozpoznawanie mowy";
     pillars.push({
       id: "speech",
       icon: "🎙",
@@ -271,19 +274,26 @@ export function inspectJarvisReadiness(): ReadinessSnapshot {
 
 export interface ConnectAnythingResult {
   ok: boolean;
-  kind: "colab" | "api_key" | "ollama" | "live_voice" | "unknown";
+  kind: "colab" | "ubuntu" | "api_key" | "ollama" | "live_voice" | "unknown";
   message: string;
 }
 
 /**
  * Jedno uniwersalne pole wejściowe: użytkownik może wkleić DOWOLNĄ rzecz
- * (klucz API dowolnego dostawcy, link `jarvis-colab://...`, adres Ollamy lub kod JARVIS Live),
- * a JARVIS sam rozpozna format, przetestuje i podłączy.
+ * (klucz API dowolnego dostawcy, link `jarvis-colab://...`, link QR `jarvis-ubuntu://...`,
+ * adres Ollamy lub kod JARVIS Live), a JARVIS sam rozpozna format, przetestuje i podłączy.
  */
 export async function connectAnything(rawInput: string): Promise<ConnectAnythingResult> {
   const input = String(rawInput || "").trim();
   if (!input) {
-    return { ok: false, kind: "unknown", message: "Wklej klucz API, link z Google Colab (jarvis-colab://) lub adres Ollamy." };
+    return { ok: false, kind: "unknown", message: "Wklej klucz API, link z Google Colab (jarvis-colab://), kod Ubuntu QR (jarvis-ubuntu://) lub adres Ollamy." };
+  }
+
+  // 0) Link parowania Ubuntu QR (jarvis-ubuntu://pair?...)
+  if (/jarvis-ubuntu:\/\//i.test(input)) {
+    const { applyUbuntuPairUri } = await import("./ubuntuQrPair");
+    const res = await applyUbuntuPairUri(input);
+    return { ok: res.ok, kind: "ubuntu", message: res.message };
   }
 
   // 1) Link parowania Google Colab GPU (jarvis-colab://... lub jarvis://colab?...)

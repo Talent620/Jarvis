@@ -5,6 +5,7 @@ import { primaryKey } from "./keys";
 import { store } from "./store";
 import { setLevel } from "./audioLevel";
 import { micAudioConstraints } from "./mic";
+import { isColabVoiceAsrReady } from "./colabVoice";
 
 // Rozpoznawanie mowy dla DESKTOPA (Electron / Windows .exe). W Electronie wbudowane
 // Web Speech (webkitSpeechRecognition) nie działa — Chromium nie ma dostępu do serwerów
@@ -61,11 +62,10 @@ export class WhisperListener implements VoiceListener {
   start(lang = "pl-PL"): void {
     if (this.active) return;
     this.lang = lang.slice(0, 2) || "pl";
-    // Tor nagrywany działa, gdy mamy CZYM transkrybować: lokalny Whisper (on-device, za darmo,
-    // offline) ALBO klucz Groq (darmowy Whisper w chmurze). Bez żadnego — jasna podpowiedź,
-    // a nie ciche milczenie (to był powód „Tryb Słuchawki nie działa" na Androidzie bez Groq).
-    if (!primaryKey("groq") && !store.settings.localStt) {
-      this.cb.onError?.("Mowa wymaga rozpoznawania: dodaj DARMOWY klucz Groq w ⚙ → AI (najprościej) albo włącz lokalny Whisper w ⚙ → Głos → „rozpoznawanie na urządzeniu”.");
+    // Tor nagrywany działa, gdy mamy CZYM transkrybować: Google Colab GPU Whisper (0 zł, bez klucza),
+    // lokalny Whisper (on-device) ALBO klucz Groq (darmowy Whisper w chmurze).
+    if (!primaryKey("groq") && !store.settings.localStt && !isColabVoiceAsrReady()) {
+      this.cb.onError?.("Mowa wymaga rozpoznawania: połącz Google Colab GPU (1 klik), dodaj DARMOWY klucz Groq w ⚙ → AI albo włącz lokalny Whisper w urządzeniu.");
       this.cb.onEnd?.();
       return;
     }

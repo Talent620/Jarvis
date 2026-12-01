@@ -33,13 +33,14 @@
                 <data android:scheme="jarvis" />
             </intent-filter>
 
-            <!-- Deep-link 1-klik Google Colab GPU: jarvis-colab://... -->
+            <!-- Deep-link 1-klik Google Colab GPU & Ubuntu QR: jarvis-colab://..., jarvis-ubuntu://... -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="jarvis-colab" />
                 <data android:scheme="jarvis-colab-http" />
+                <data android:scheme="jarvis-ubuntu" />
             </intent-filter>
 
             <!-- Share-target: udostępnij tekst/link do JARVIS-a -->

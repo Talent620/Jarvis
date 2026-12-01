@@ -144,8 +144,8 @@ fi
 
 # 3. Uruchom interfejs JARVIS (buduj dist/ tylko jeśli jeszcze nie istnieje)
 if [[ ! -f "$REPO_ROOT/dist/index.html" ]]; then
-  echo "▶  [3/3] Pierwsze uruchomienie — buduję interfejs produkcyjny (dist/)..."
-  npm run build
+  echo "▶  [3/3] Pierwsze uruchomienie — buduję interfejs produkcyjny Ubuntu (dist/)..."
+  JARVIS_LICENSE_REQUIRED=false npm run build
 fi
 
 UI_URL="http://127.0.0.1:${UI_PORT}"

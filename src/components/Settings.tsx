@@ -1,5 +1,7 @@
 import InterfaceSwitch from "./InterfaceSwitch";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, useEffect, useMemo, useRef, useState } from "react";
+import ScreenBoundary from "./ScreenBoundary";
+const UbuntuQrBridgeModal = lazy(() => import("./UbuntuQrBridgeModal"));
 import { ArrowRight, BarChart3, BrainCircuit, Check, Clock3, Download, Mail, PanelsTopLeft, PlugZap, RefreshCw, ShieldCheck } from "lucide-react";
 import { store } from "../lib/store";
 import { SETTINGS_TAB_META, DEFAULT_SETTINGS_GROUP, groupOfTab, GOOGLE_PLACES_KEY_WARNING, type SettingsGroup, type SettingsTab } from "../lib/settingsModel";
@@ -222,6 +224,7 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
   const [universalBusy, setUniversalBusy] = useState(false);
   const [universalMsg, setUniversalMsg] = useState("");
   const [autoSetupBusy, setAutoSetupBusy] = useState(false);
+  const [showUbuntuQr, setShowUbuntuQr] = useState(false);
   const [pinVal, setPinVal] = useState("");
   const [pinMsg, setPinMsg] = useState("");
   const [privMsg, setPrivMsg] = useState("");
@@ -971,6 +974,14 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                     }}
                   >
                     🩺 Napraw wszystko
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ marginTop: 0, width: "auto", padding: "7px 11px", fontSize: 12 }}
+                    onClick={() => setShowUbuntuQr(true)}
+                  >
+                    📱 Połącz Telefon ↔ Ubuntu (QR)
                   </button>
                   <button
                     type="button"
@@ -4062,6 +4073,14 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
           </button>
         </div>
       </div>
+      {showUbuntuQr && (
+        <ScreenBoundary name="Parowanie Ubuntu QR" onBack={() => setShowUbuntuQr(false)}>
+          <UbuntuQrBridgeModal
+            onClose={() => setShowUbuntuQr(false)}
+            onPaired={() => setS((p) => ({ ...p, ...store.settings }))}
+          />
+        </ScreenBoundary>
+      )}
     </div>
   );
 }

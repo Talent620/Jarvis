@@ -32,6 +32,9 @@ export interface ColabRuntimeStatus {
   checkedAt?: number;
   error?: string;
   endpoint?: string;
+  voiceTts?: boolean;
+  voiceAsr?: boolean;
+  ttsVoice?: string;
 }
 
 export interface ColabConnectOutcome {
@@ -220,6 +223,9 @@ export async function checkActiveColabHealth(timeoutMs = 5000): Promise<ColabRun
           latencyMs,
           checkedAt: Date.now(),
           endpoint: baseUrl,
+          voiceTts: probe.voiceTts,
+          voiceAsr: probe.voiceAsr,
+          ttsVoice: probe.ttsVoice,
         });
       }
       return setRuntimeStatus({
@@ -328,9 +334,15 @@ export async function connectColabFromInput(rawInput: string): Promise<ColabConn
     latencyMs,
     checkedAt: Date.now(),
     endpoint: parsed.url,
+    voiceTts: probe.voiceTts,
+    voiceAsr: probe.voiceAsr,
+    ttsVoice: probe.ttsVoice,
   });
 
   const cuPart = probe.cuSpent != null && probe.cuLimit != null ? ` · ${probe.cuSpent}/${probe.cuLimit} CU` : "";
+  const audioPart = probe.voiceTts || probe.voiceAsr
+    ? ` · 🎙 ${[probe.voiceTts ? "Głos Neural PL" : "", probe.voiceAsr ? "Whisper ASR" : ""].filter(Boolean).join(" + ")}`
+    : "";
   const scopePart = liveAttached
     ? "Podpięto do telefonu/czatu ORAZ serwera PC (:3230)."
     : "Podpięto bezpośrednio do JARVIS-a (działa bez PC!).";
@@ -339,7 +351,7 @@ export async function connectColabFromInput(rawInput: string): Promise<ColabConn
     ok: true,
     status: onlineStatus,
     liveAttached,
-    message: `Połączono Google Colab GPU: ${probe.gpu || "GPU"} · ${shortModelLabel(resolvedModel)}${cuPart}. ${scopePart}`,
+    message: `Połączono Google Colab GPU: ${probe.gpu || "GPU"} · ${shortModelLabel(resolvedModel)}${cuPart}${audioPart}. ${scopePart}`,
   };
 }
 

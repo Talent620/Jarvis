@@ -972,8 +972,8 @@ function registerDesktopControl() {
 
 let desktopPilotInstance = null;
 
-// Bezpieczna ekstrakcja deep-linków (jarvis://, jarvis-colab://, jarvis-colab-http://) dla 1-klik parowania na Ubuntu/Windows.
-const DEEP_LINK_RE = /^jarvis(?:-colab(?:-http)?)?:\/\/[^\s]{1,2000}$/i;
+// Bezpieczna ekstrakcja deep-linków (jarvis://, jarvis-colab://, jarvis-colab-http://, jarvis-ubuntu://) dla 1-klik parowania na Ubuntu/Windows.
+const DEEP_LINK_RE = /^jarvis(?:-colab(?:-http)?|-ubuntu)?:\/\/[^\s]{1,2000}$/i;
 function isValidDeepLink(raw) {
   const s = String(raw || "").trim();
   if (!DEEP_LINK_RE.test(s)) return false;
@@ -1026,9 +1026,9 @@ if (!gotLock) {
   });
 
   app.whenReady().then(() => {
-    // Rejestracja protokołów 1-klik (jarvis-colab:// z Google Colab, jarvis:// skróty).
+    // Rejestracja protokołów 1-klik (jarvis-colab:// z Google Colab, jarvis-ubuntu:// QR, jarvis:// skróty).
     if (app.isPackaged) {
-      for (const scheme of ["jarvis", "jarvis-colab", "jarvis-colab-http"]) {
+      for (const scheme of ["jarvis", "jarvis-colab", "jarvis-colab-http", "jarvis-ubuntu"]) {
         try {
           app.setAsDefaultProtocolClient(scheme);
         } catch {
