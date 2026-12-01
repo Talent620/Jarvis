@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-01T18:10:21.332Z",
+  "generatedAt": "2026-12-01T18:38:18.355Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "f768afc19d660bfc647adbc4357b9c44d9406bfd",
-    "shortCommit": "f768afc",
+    "commit": "047868f3a9b2286f86e04d414ef07e23b6da619a",
+    "shortCommit": "047868f",
     "branch": "feat/jarvis-live-voice",
     "dirty": true,
     "changes": [
@@ -15,9 +15,9 @@
       " M project-memory/reports/lint.json",
       " M project-memory/reports/secret-scan.json",
       " M project-memory/reports/test.json",
-      "?? project-memory/events/20261201T181021047Z-antigravity-colab-neural-voice-ubuntu-qr-and-license-free.json"
+      "?? project-memory/events/20261201T183818073Z-antigravity-live-model-status-auto-colab-balance-and-uncenso.json"
     ],
-    "worktreeFingerprint": "031b6c220450385fbe81a3ab99fde27a748a0bc71eda077465be42807149207c"
+    "worktreeFingerprint": "466c2da8bfd8b66f73aac5bf82bbe244cec24bc5c10b706bab06c7f6c6387940"
   },
   "repository": {
     "status": "OK",
@@ -39,11 +39,11 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 398
+      "files": 399
     },
     {
       "dir": "src/lib",
-      "files": 334
+      "files": 335
     },
     {
       "dir": "src/components",
@@ -55,7 +55,7 @@
     },
     {
       "dir": "project-memory",
-      "files": 57
+      "files": 58
     },
     {
       "dir": "docs",
@@ -473,6 +473,16 @@
   ],
   "recentCommits": [
     {
+      "hash": "047868f",
+      "date": "2026-12-01T18:38:17Z",
+      "subject": "feat(colab,models,ux): real-time model status, zero-click auto-Colab, live CU balance & strong uncensored powerhouses"
+    },
+    {
+      "hash": "b5f4d46",
+      "date": "2026-12-01T18:10:21Z",
+      "subject": "chore(memory): record Colab Neural PL Voice, Ubuntu-Android QR Bridge & license-free Ubuntu"
+    },
+    {
       "hash": "f768afc",
       "date": "2026-12-01T18:09:43Z",
       "subject": "feat(voice,ubuntu,qr): Colab Neural PL TTS + Whisper ASR, Ubuntu-Android 1-scan QR bridge & license-free Ubuntu Desktop"
@@ -511,70 +521,60 @@
       "hash": "d54316f",
       "date": "2026-12-01T16:05:25Z",
       "subject": "docs(memory): record jarvis-colab-limits-autonomy-selfrepair event"
-    },
-    {
-      "hash": "244b94b",
-      "date": "2026-12-01T16:05:24Z",
-      "subject": "feat(autonomy): Colab CU stats & hard limits, 3-tier JARVIS self-repair, 1-click APK/Ubuntu profiles, Ubuntu Doctor & live /api/limits"
-    },
-    {
-      "hash": "c3fe110",
-      "date": "2026-12-01T15:47:13Z",
-      "subject": "docs(memory): record jarvis-1click-colab-and-live-upgrade event"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-01T18:01:20.154Z",
-      "commit": "7651c1bfabf460b5087cbdb8e45e6362c630663e",
-      "logPath": "project-memory/reports/logs/secret-scan-20261201T180119Z.log",
+      "finishedAt": "2026-12-01T18:30:20.657Z",
+      "commit": "b5f4d460f729a7d8df829cd2c8b84cb4105b3588",
+      "logPath": "project-memory/reports/logs/secret-scan-20261201T183020Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita 7651c1b, HEAD to f768afc — kod się różni",
+      "reason": "raport z commita b5f4d46, HEAD to 047868f — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-01T18:01:45.615Z",
-      "commit": "7651c1bfabf460b5087cbdb8e45e6362c630663e",
-      "logPath": "project-memory/reports/logs/lint-20261201T180120Z.log",
+      "finishedAt": "2026-12-01T18:30:46.215Z",
+      "commit": "b5f4d460f729a7d8df829cd2c8b84cb4105b3588",
+      "logPath": "project-memory/reports/logs/lint-20261201T183020Z.log",
       "summary": {
         "problems": null
       },
       "status": "STALE",
-      "reason": "raport z commita 7651c1b, HEAD to f768afc — kod się różni",
+      "reason": "raport z commita b5f4d46, HEAD to 047868f — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-01T18:09:14.313Z",
-      "commit": "7651c1bfabf460b5087cbdb8e45e6362c630663e",
-      "logPath": "project-memory/reports/logs/test-20261201T180332Z.log",
+      "finishedAt": "2026-12-01T18:37:50.223Z",
+      "commit": "b5f4d460f729a7d8df829cd2c8b84cb4105b3588",
+      "logPath": "project-memory/reports/logs/test-20261201T183210Z.log",
       "summary": {
-        "testFiles": "Test Files  392 passed (392)",
-        "tests": "Tests  3329 passed (3329)"
+        "testFiles": "Test Files  393 passed (393)",
+        "tests": "Tests  3336 passed (3336)"
       },
       "status": "STALE",
-      "reason": "raport z commita 7651c1b, HEAD to f768afc — kod się różni",
+      "reason": "raport z commita b5f4d46, HEAD to 047868f — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-01T18:02:31.258Z",
-      "commit": "7651c1bfabf460b5087cbdb8e45e6362c630663e",
-      "logPath": "project-memory/reports/logs/build-20261201T180145Z.log",
+      "finishedAt": "2026-12-01T18:31:31.649Z",
+      "commit": "b5f4d460f729a7d8df829cd2c8b84cb4105b3588",
+      "logPath": "project-memory/reports/logs/build-20261201T183046Z.log",
       "summary": {
-        "built": "built in 15.39s"
+        "built": "built in 15.18s"
       },
       "status": "STALE",
-      "reason": "raport z commita 7651c1b, HEAD to f768afc — kod się różni",
+      "reason": "raport z commita b5f4d46, HEAD to 047868f — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -756,10 +756,18 @@
     ]
   },
   "events": {
-    "total": 37,
-    "valid": 37,
+    "total": 38,
+    "valid": 38,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261201T183818073Z-antigravity-live-model-status-auto-colab-balance-and-uncenso.json",
+        "timestamp": "2026-12-01T18:38:18.073Z",
+        "agent": "antigravity",
+        "taskId": "live-model-status-auto-colab-balance-and-uncensored-powerhouses",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Zbudować i opublikować w GitHub Actions świeże artefakty v7-jarvis-live (Ubuntu .deb/.AppImage bez licencji i Android APK) oraz zaktualizować linki artefaktów (w tym immutable SHA do notatnika Colab)."
+      },
       {
         "file": "project-memory/events/20261201T181021047Z-antigravity-colab-neural-voice-ubuntu-qr-and-license-free.json",
         "timestamp": "2026-12-01T18:10:21.047Z",
@@ -831,20 +839,12 @@
         "taskId": "jarvis-colab-mistral3-loader-fix",
         "endCommit": "e7ad1648a3827496ac243e43149db6f46a4492ec",
         "nextStep": "Użytkownik ponownie otwiera link JARVIS_COLAB_LIVE_PHONE.ipynb (lub odświeża kartę z GitHub) i klika ▶."
-      },
-      {
-        "file": "project-memory/events/20261201T142732676Z-antigravity-jarvis-colab-zero-edit-ready.json",
-        "timestamp": "2026-12-01T14:27:32.676Z",
-        "agent": "antigravity",
-        "taskId": "jarvis-colab-zero-edit-ready",
-        "endCommit": "62f137b46ff5da335289e33758be4a0af9341c6a",
-        "nextStep": "Użytkownik otwiera gotowy link Colab na telefonie, klika ▶ i kopiuje kod do JARVIS v2 APK."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261201T181021047Z-antigravity-colab-neural-voice-ubuntu-qr-and-license-free.json",
-    "text": "Zbudować i opublikować w GitHub Actions świeże artefakty v7-jarvis-live (Ubuntu .deb/.AppImage bez licencji i podpisany Android APK)."
+    "from": "project-memory/events/20261201T183818073Z-antigravity-live-model-status-auto-colab-balance-and-uncenso.json",
+    "text": "Zbudować i opublikować w GitHub Actions świeże artefakty v7-jarvis-live (Ubuntu .deb/.AppImage bez licencji i Android APK) oraz zaktualizować linki artefaktów (w tym immutable SHA do notatnika Colab)."
   },
   "decisions": [
     {
@@ -894,5 +894,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "67d4b84128ac0e2c9bfeda2a8c8ce958643a21e65cb02c5b3a282b30192c2189"
+  "integrity": "7aa7b7898b172d1c07e83fcfe76ae92a7a3d080da9fe03c30d59587799f21f1d"
 }
