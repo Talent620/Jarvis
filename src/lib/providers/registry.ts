@@ -202,7 +202,10 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
       { id: "meta-llama/llama-3.3-70b-instruct:free", label: "Llama 3.3 70B (free)" },
       { id: "cognitivecomputations/dolphin-mistral-24b-venice-edition:free", label: "Dolphin Mistral 24B Venice — totalnie bez cenzury (free)" },
       { id: "cognitivecomputations/dolphin-mistral-24b-venice-edition", label: "Dolphin Mistral 24B Venice 128K — bez cenzury" },
-      { id: "thedrummer/cydonia-24b-v4.1", label: "Cydonia 24B v4.1 — bardzo mocny, bez cenzury" },
+      { id: "thedrummer/cydonia-24b-v4.1", label: "Cydonia 24B v4.1 — kreatywny 18+, bez cenzury" },
+      { id: "thedrummer/rocinante-12b", label: "Rocinante 12B — szybki roleplay / fikcja 18+, bez cenzury" },
+      { id: "sao10k/l3.3-euryale-70b", label: "Euryale 70B v2.3 — topowa fikcja i roleplay 18+, bez cenzury" },
+      { id: "neversleep/llama-3.1-lumimaid-70b", label: "Lumimaid 70B — kreatywny roleplay 18+, bez cenzury" },
       { id: "thedrummer/skyfall-36b-v2", label: "Skyfall 36B v2 — potężny 36B, bez cenzury" },
       { id: "thedrummer/valkyrie-49b-v1", label: "Valkyrie 49B — Nemotron 49B bez cenzury" },
       { id: "nousresearch/hermes-3-llama-3.1-405b", label: "Hermes 3 405B — gigant sterowalny bez cenzury" },
@@ -363,6 +366,9 @@ export const UNCENSORED_MODELS = new Set<string>([
   "cognitivecomputations/dolphin3.0-mistral-24b:free",
   "cognitivecomputations/dolphin3.0-r1-mistral-24b:free",
   "thedrummer/cydonia-24b-v4.1",
+  "thedrummer/rocinante-12b",
+  "sao10k/l3.3-euryale-70b",
+  "neversleep/llama-3.1-lumimaid-70b",
   "thedrummer/skyfall-36b-v2",
   "thedrummer/valkyrie-49b-v1",
   "nousresearch/hermes-3-llama-3.1-405b",
@@ -390,7 +396,7 @@ export const UNCENSORED_MODELS = new Set<string>([
   "wizard-vicuna-uncensored",
 ]);
 
-const UNCENSORED_ID_RE = /abliterated|uncensored|dolphin|cydonia|valkyrie|skyfall|venice-edition/i;
+const UNCENSORED_ID_RE = /abliterated|uncensored|dolphin|cydonia|rocinante|euryale|lumimaid|valkyrie|skyfall|venice-edition/i;
 
 /** Czy dany model jest nieocenzurowany (Colab GPU, OpenRouter lub lokalna Ollama). */
 export const isUncensored = (model: string): boolean =>
@@ -420,8 +426,17 @@ export { providerShortName } from "../providerNames";
 /** Domyślny darmowy model bez cenzury w chmurze (OpenRouter). */
 export const FREE_UNCENSORED = {
   provider: "openrouter" as ProviderId,
-  model: "cognitivecomputations/dolphin3.0-mistral-24b:free",
+  model: "cognitivecomputations/dolphin-mistral-24b-venice-edition:free",
 };
+
+/** Zwraca preferowany model bez cenzury dla danego dostawcy (gdy istnieje w jego katalogu), inaczej null. */
+export function pickUncensoredModelForProvider(provider: ProviderId, preferredModel?: string): string | null {
+  if (preferredModel && isUncensored(preferredModel)) return preferredModel;
+  if (provider === "openrouter") return FREE_UNCENSORED.model;
+  if (provider === "modal") return "dphn/Dolphin-Mistral-24B-Venice-Edition";
+  const found = PROVIDERS[provider]?.models.find((m) => isUncensored(m.id));
+  return found ? found.id : null;
+}
 
 /** Rozpoznaje dostawcę po formacie klucza (do „wklej dowolny klucz"). */
 export function detectProvider(key: string): ProviderId | null {

@@ -264,15 +264,21 @@ export function listReadyQuickModels(): QuickModelChoice[] {
     if (meta.id === "modal" || meta.id === "ollama" || meta.id === "webllm") continue;
     const key = (s.keys?.[meta.id] || "").trim();
     if (!key) continue;
-    const topModels = meta.models.slice(0, 2);
+    const topModels = meta.id === "openrouter"
+      ? [
+          ...meta.models.slice(0, 2),
+          ...meta.models.filter((m) => /cydonia-24b|euryale-70b/i.test(m.id)),
+        ].filter((m, idx, arr) => arr.findIndex((x) => x.id === m.id) === idx)
+      : meta.models.slice(0, 2);
     for (const m of topModels) {
+      const unc = /abliterated|uncensored|dolphin|cydonia|rocinante|euryale|lumimaid|valkyrie|skyfall|venice-edition/i.test(m.id);
       out.push({
         id: `${meta.id}:${m.id}`,
         kind: "cloud",
         provider: meta.id,
         model: m.id,
-        label: `${meta.label}: ${shortModelLabel(m.id)}`,
-        badge: meta.id === "groq" || meta.id === "cerebras" ? "⚡" : "☁",
+        label: `${meta.label}: ${shortModelLabel(m.id)}${unc ? " 🔓" : ""}`,
+        badge: unc ? "🔓" : meta.id === "groq" || meta.id === "cerebras" ? "⚡" : "☁",
         subtitle: m.label,
         active: s.provider === meta.id && (s.model === m.id || (s.model === "auto" && m.id === meta.defaultModel)),
       });
@@ -290,8 +296,21 @@ export function listReadyQuickModels(): QuickModelChoice[] {
       label: `Ollama: ${shortModelLabel(om)}`,
       badge: "🏠",
       subtitle: "Lokalny PC (0 zł, offline)",
-      active: s.provider === "ollama",
+      active: s.provider === "ollama" && (!s.unfilteredLocal || !s.ollamaModelUncensored),
     });
+    if (s.ollamaModelUncensored?.trim() && s.ollamaModelUncensored.trim() !== om) {
+      const um = s.ollamaModelUncensored.trim();
+      out.push({
+        id: `ollama:${um}`,
+        kind: "local",
+        provider: "ollama",
+        model: um,
+        label: `Ollama 18+: ${shortModelLabel(um)} 🔓`,
+        badge: "🔓",
+        subtitle: "Lokalny model bez cenzury (0 zł, offline)",
+        active: s.provider === "ollama" && s.model === um,
+      });
+    }
   }
 
   // 5) WebLLM on-device (jeśli włączony)
@@ -314,9 +333,14 @@ export function listReadyQuickModels(): QuickModelChoice[] {
 
 /** Zastosuj wybrany model chmurowy / lokalny / auto w 1 kliknięciu. */
 export function applyQuickModelChoice(choice: Pick<QuickModelChoice, "provider" | "model" | "label">): string {
+  const unc = /abliterated|uncensored|dolphin|cydonia|rocinante|euryale|lumimaid|valkyrie|skyfall|venice-edition/i.test(
+    choice.model || "",
+  );
   store.setSettings({
     provider: choice.provider,
     model: choice.model,
+    ...(unc ? { unfilteredLocal: true } : {}),
+    ...(choice.provider === "modal" || (choice.provider === "openrouter" && !/:free$/i.test(choice.model)) ? { freeMode: false } : {}),
   });
   return `✅ Aktywny model: ${choice.label}`;
 }

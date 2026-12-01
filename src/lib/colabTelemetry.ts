@@ -119,8 +119,8 @@ export interface ColabUsageSummary {
 
 const DEFAULT_CONFIG: ColabBudgetConfig = {
   totalPoolCu: 1200,
-  sessionLimitCu: 50,
-  dailyLimitCu: 120,
+  sessionLimitCu: 120,
+  dailyLimitCu: 300,
   monthlyLimitCu: 1200,
   autoDisconnectOnLimit: true,
   activeAccountLabel: "Konto 1",
@@ -166,7 +166,7 @@ function loadState(): ColabTelemetryState {
       monthlyLimitCu: Math.max(0, Number(cfg.monthlyLimitCu ?? DEFAULT_CONFIG.monthlyLimitCu) || 0),
       autoDisconnectOnLimit: cfg.autoDisconnectOnLimit !== false,
       activeAccountLabel: String(cfg.activeAccountLabel || DEFAULT_CONFIG.activeAccountLabel).trim() || "Konto 1",
-      idleShutdownMinutes: Math.max(0, Math.min(120, Number(cfg.idleShutdownMinutes ?? 20) || 0)),
+      idleShutdownMinutes: Math.max(0, Math.min(180, Number(cfg.idleShutdownMinutes ?? 45) || 0)),
       smartCuSaver: Boolean(cfg.smartCuSaver),
       ...(typeof cfg.calibratedBalanceCu === "number" && Number.isFinite(cfg.calibratedBalanceCu)
         ? {
@@ -219,8 +219,8 @@ export function setColabBudgetConfig(patch: Partial<ColabBudgetConfig>): ColabBu
         : st.config.activeAccountLabel,
     idleShutdownMinutes:
       patch.idleShutdownMinutes !== undefined
-        ? Math.max(0, Math.min(120, Math.round(Number(patch.idleShutdownMinutes) || 0)))
-        : (st.config.idleShutdownMinutes ?? 20),
+        ? Math.max(0, Math.min(180, Math.round(Number(patch.idleShutdownMinutes) || 0)))
+        : (st.config.idleShutdownMinutes ?? 45),
     smartCuSaver:
       patch.smartCuSaver !== undefined ? Boolean(patch.smartCuSaver) : Boolean(st.config.smartCuSaver),
     ...(!clearCalibration && typeof st.config.calibratedBalanceCu === "number"

@@ -23,9 +23,10 @@ export function makeOpenAICompatible(
 
     const url = ctx.proxyUrl ? `${ctx.proxyUrl}/openai?u=${encodeURIComponent(endpoint)}` : endpoint;
 
-    // OpenRouter potrafi włączyć web search przez sufiks ":online".
+    // OpenRouter potrafi włączyć web search przez sufiks ":online", ale NIE wolno go doklejać
+    // do modeli z istniejącym wariantem (np. ":free" → ":free:online" jest niepoprawnym ID i zwraca 400/404!).
     const model =
-      opts.onlineSuffix && ctx.webSearch && !ctx.model.includes(":online")
+      opts.onlineSuffix && ctx.webSearch && !ctx.model.includes(":")
         ? `${ctx.model}:online`
         : ctx.model;
 
@@ -144,6 +145,7 @@ export function makeOpenAICompatible(
       };
     };
 
+    let retriedTransient = false;
     while (guard++ < 8) {
       if (ctx.signal?.aborted) throw new Error("aborted");
       let msg: OAIMessage;
@@ -151,10 +153,29 @@ export function makeOpenAICompatible(
         msg = canStream ? await requestStream() : await requestFull();
       } catch (e) {
         const em = e instanceof Error ? e.message : String(e);
-        // Model bez obsługi narzędzi (np. dolphin-mistral, wiele uncensored) → ponów BEZ tools,
-        // zamiast wywalać całą turę błędem 400 „does not support tools".
-        if (useTools && /does not support tools|tool.?use.*not support|not support.*tool|tools? (are )?not (yet )?support/i.test(em)) {
+        // Model bez obsługi narzędzi (np. dolphin-mistral, OpenRouter uncensored „No endpoints found that support tool use")
+        // → ponów BEZ tools, zamiast wywalać całą turę lub podmieniać model na ocenzurowany!
+        if (
+          useTools &&
+          /does not support tools|tool.?use.*not support|not support.*tool|support tool.?use|no endpoints.*tool|function calling.*not (?:enabled|support)|tools? (?:are )?not (?:yet )?support|tool_choice.*not support/i.test(
+            em,
+          )
+        ) {
           useTools = false;
+          continue;
+        }
+        // Chwilowy hiccup tunelu Cloudflare / sieci (502/503/504/52x/530/fetch drop) → 1 szybka ponowna próba zanim rzucimy błąd.
+        if (
+          !retriedTransient &&
+          !ctx.signal?.aborted &&
+          /\b(502|503|504|520|521|522|523|524|525|526|530)\b|cloudflare|tunnel|failed to fetch|load failed|network|socket|econnreset|pusta odpowied[źz]/i.test(
+            em,
+          )
+        ) {
+          retriedTransient = true;
+          await new Promise((r) => setTimeout(r, 250));
+          if (ctx.signal?.aborted) throw new Error("aborted");
+          canStream = false; // non-stream retry jest odporniejszy na zrywanie chunków przez Cloudflare edge
           continue;
         }
         // Hiccup strumienia (nie sieć/timeout ani błąd autoryzacji/limitu 401/402/403/404/422/429) → zdegraduj do pełnej odpowiedzi.

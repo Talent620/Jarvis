@@ -524,8 +524,8 @@ export default function App() {
     void runSilentBootAutoHeal();
 
     const runLiveSyncAndAutoDiscover = () => {
-      if (isColabConfigured()) {
-        void checkActiveColabHealth(4800, { silent: true });
+      if (isColabConfigured() && !busyRef.current) {
+        void checkActiveColabHealth(8000, { silent: true });
       }
       // Autonomiczne auto-dodawanie Colaba (zero klików: ze schowka po powrocie z Colab LUB z Ubuntu :3230!)
       void tryAutonomousColabDiscovery().then((disc) => {
@@ -533,7 +533,7 @@ export default function App() {
           setClipColabCode("");
           const srcTxt = disc.source === "live_server" ? "z Ubuntu :3230" : "automatycznie ze schowka";
           toast(`🚀 ${disc.outcome.message} (${srcTxt})`);
-          void probeAllConfiguredModelsLive(2800);
+          void probeAllConfiguredModelsLive(3200);
         } else if (disc.fallbackClipCode) {
           setClipColabCode(disc.fallbackClipCode);
         }
@@ -541,29 +541,31 @@ export default function App() {
     };
 
     runLiveSyncAndAutoDiscover();
-    void probeAllConfiguredModelsLive(2800);
+    void probeAllConfiguredModelsLive(3200);
 
-    // Żywy heartbeat co 15 s (wyłącznie gdy okno jest widoczne): saldo CU, ping, VRAM, tok/s i auto-wykrywanie Colaba!
+    // Żywy heartbeat co 20 s (wyłącznie gdy okno jest widoczne i GPU nie generuje właśnie odpowiedzi):
+    // saldo CU, ping, VRAM, tok/s i auto-wykrywanie Colaba bez fałszywego rozłączania przy obciążonym GPU!
     const liveTimer = setInterval(() => {
       if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      if (busyRef.current) return;
       if (isColabConfigured()) {
-        void checkActiveColabHealth(4500, { silent: true });
+        void checkActiveColabHealth(8000, { silent: true });
       } else {
         void tryAutonomousColabDiscovery().then((disc) => {
           if (disc.connected && disc.outcome?.ok) {
             setClipColabCode("");
             const srcTxt = disc.source === "live_server" ? "z Ubuntu :3230" : "automatycznie";
             toast(`🚀 ${disc.outcome.message} (${srcTxt})`);
-            void probeAllConfiguredModelsLive(2800);
+            void probeAllConfiguredModelsLive(3200);
           }
         });
       }
-    }, 15_000);
+    }, 20_000);
 
     const onVis = () => {
       if (document.visibilityState === "visible") {
         runLiveSyncAndAutoDiscover();
-        void probeAllConfiguredModelsLive(2800);
+        if (!busyRef.current) void probeAllConfiguredModelsLive(3200);
       }
     };
     document.addEventListener("visibilitychange", onVis);
@@ -2673,6 +2675,33 @@ export default function App() {
           title="Oczy w terenie (Pokaż Jarvisowi): szybka klatka z tylnej kamery + krótka instrukcja głosowa"
         >
           Pokaż
+        </button>
+        <button
+          type="button"
+          className={store.settings.unfilteredLocal ? "chip chip-uncensored on" : "chip chip-uncensored"}
+          onClick={() => {
+            const next = !store.settings.unfilteredLocal;
+            store.setSettings({ unfilteredLocal: next });
+            if (next) {
+              const hasColab = isColabConfigured();
+              const hasOr = Boolean(store.settings.keys?.openrouter?.trim());
+              const hasOllamaUnc = Boolean(store.settings.ollamaUrl?.trim() && store.settings.ollamaModelUncensored?.trim());
+              toast(
+                hasColab
+                  ? "🔓 Tryb 18+ bez cenzury WŁ — kieruję na Google Colab GPU (Cydonia / Dolphin)."
+                  : hasOr
+                    ? "🔓 Tryb 18+ bez cenzury WŁ — kieruję na OpenRouter (Dolphin-24B Venice / Cydonia)."
+                    : hasOllamaUnc
+                      ? "🔓 Tryb 18+ bez cenzury WŁ — kieruję na lokalny model Ollama bez cenzury."
+                      : "🔓 Tryb 18+ WŁ — podepnij Colab (Cydonia/Dolphin) lub darmowy klucz OpenRouter, aby korzystać z modeli bez cenzury.",
+              );
+            } else {
+              toast("🔒 Tryb 18+ WYŁ — przywrócono domyślny routing.");
+            }
+          }}
+          title="Tryb kreatywny 18+ bez cenzury (priorytet dla Cydonia-24B / Dolphin-Venice / modeli abliterated; z zachowaniem granic prawa)"
+        >
+          {store.settings.unfilteredLocal ? "🔓 18+ WŁ" : "🔓 18+"}
         </button>
         <button
           type="button"

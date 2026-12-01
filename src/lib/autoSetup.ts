@@ -767,9 +767,14 @@ export async function runSilentBootAutoHeal(): Promise<void> {
     // 2) Odblokuj martwego przypiętego dostawcę lub freeMode kolidujący z jedynym kluczem (Z POSZANOWANIEM onDeviceOnly!)
     unblockConfigurationTraps({ respectOnDevicePrivacy: true });
 
-    // 3) Jeśli Colab jest skonfigurowany — zweryfikuj go cicho w tle; gdy wygasł a mamy inny mózg → przełącz na Auto
+    // 3) Jeśli Colab jest skonfigurowany — zweryfikuj go cicho w tle (2 próby z krótkim odstępem,
+    // żeby wybudzający się telefon/tunel Cloudflare nie porzucał aktywnej sesji GPU!).
     if (isColabConfigured(store.settings)) {
-      const st = await checkActiveColabHealth(3500).catch(() => null);
+      let st = await checkActiveColabHealth(5500, { silent: true }).catch(() => null);
+      if (st && st.state === "offline") {
+        await new Promise((r) => setTimeout(r, 600));
+        st = await checkActiveColabHealth(5500).catch(() => null);
+      }
       if (
         st &&
         st.state === "offline" &&

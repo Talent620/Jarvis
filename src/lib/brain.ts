@@ -6,7 +6,7 @@ import { riskOf } from "./permissions";
 import { runPlan, makeDefaultExecTool, type RunResult } from "./agentRun";
 import type { AgentPlan } from "./agentPlanner";
 import { selectToolsForIntent, selectToolsForLocalWindow } from "./toolSelector";
-import { PROVIDERS, PROVIDER_LIST, autoPick, isUncensored, hasModalEndpoint } from "./providers/registry";
+import { PROVIDERS, PROVIDER_LIST, autoPick, isUncensored, hasModalEndpoint, pickUncensoredModelForProvider } from "./providers/registry";
 import { prepareMemoryContext, memoryBlock, rememberFact, ensureIndexed, rankJournal } from "./memory";
 import { memoryContextBlock, addMemory, resolveNamespace, memoryServiceAvailable } from "./memoryService";
 import { COGNITIVE_CORE, REASONING_SYSTEM } from "./cognition";
@@ -197,23 +197,25 @@ async function invokeProviderSelfHealing(
     } catch (err) {
       if (ctx.signal?.aborted) throw err;
       const msg = err instanceof Error ? err.message : String(err);
+      if (!retriedTools && curTools.length > 0 && isUnsupportedToolsError(msg)) {
+        retriedTools = true;
+        curTools = [];
+        onResetStream?.();
+        continue;
+      }
       const fallbackDefault = PROVIDERS[provider]?.defaultModel;
+      const isColabDirect = provider === "modal" && isColabModalEndpoint(store.settings.modalUrl);
       if (
         !retriedDefaultModel &&
         fallbackDefault &&
         curModel !== fallbackDefault &&
         provider !== "ollama" &&
         provider !== "webllm" &&
+        !isColabDirect &&
         isModelMismatchError(msg)
       ) {
         retriedDefaultModel = true;
         curModel = fallbackDefault;
-        onResetStream?.();
-        continue;
-      }
-      if (!retriedTools && curTools.length > 0 && isUnsupportedToolsError(msg)) {
-        retriedTools = true;
-        curTools = [];
         onResetStream?.();
         continue;
       }
@@ -266,8 +268,8 @@ export function computePrimaryProvider<T extends { provider: ProviderId }>(
 export const STALL_FIRST_MS = 22_000; // brak PIERWSZEGO tokenu (strumień) → uznaj za zaciętego
 export const STALL_HARD_MS = 75_000; // twardy limit całej próby chmurowej (krótszy niż 120 s fetcha)
 export const STALL_LOCAL_HARD_MS = 185_000; // limit dla lokalnego modelu CPU (zgodny ze 180 s w ollama.ts, gdy brak dalszego failoveru)
-export const STALL_COLAB_FIRST_MS = 45_000; // pierwszy token z dużego modelu 14B–35B na GPU Google Colab (cold prefill)
-export const STALL_COLAB_HARD_MS = 120_000; // twardy limit odpowiedzi Google Colab GPU
+export const STALL_COLAB_FIRST_MS = 65_000; // pierwszy token z dużego modelu 24B–35B na GPU Google Colab (cold prefill)
+export const STALL_COLAB_HARD_MS = 150_000; // twardy limit odpowiedzi Google Colab GPU
 
 /** Pure: czy skonfigurowany adres modalUrl wskazuje na tymczasowy tunel Google Colab GPU. */
 export function isColabModalEndpoint(url?: string): boolean {
@@ -457,6 +459,26 @@ export function routeOrder(
     }
   }
 
+  // 🔓 Tryb kreatywny 18+ / Bez cenzury: w pierwszej kolejności kieruj na skonfigurowane modele bez cenzury
+  // (Colab Dolphin/Cydonia/Abliterated → OpenRouter Dolphin-Venice/Cydonia → Ollama uncensored),
+  // zachowując pozostałe działające modele na końcu kolejki jako awaryjny backup (zawsze odpowie).
+  if (s.unfilteredLocal && !hasImage) {
+    base = base.map((entry) => {
+      if (entry.provider === "openrouter" && !isUncensored(entry.model)) {
+        const unc = pickUncensoredModelForProvider("openrouter", s.model);
+        if (unc) return { ...entry, model: unc };
+      }
+      return entry;
+    });
+    const isEntryUnc = (e: { provider: ProviderId; model: string }) =>
+      isUncensored(e.model) || (e.provider === "ollama" && Boolean(s.ollamaModelUncensored?.trim()));
+    const uncFirst = base.filter(isEntryUnc);
+    const rest = base.filter((e) => !isEntryUnc(e));
+    if (uncFirst.length > 0) {
+      base = [...uncFirst, ...rest];
+    }
+  }
+
   // 🌿 Hybrydowy Smart CU-Saver (opt-in): gdy aktywny jest Colab GPU (`modal`), a pytanie jest proste/krótkie,
   // użyj darmowego refleksu (0 CU — np. Groq / Gemini / Ollama) na pierwszym miejscu, zachowując Colab jako zapas!
   if (
@@ -601,21 +623,28 @@ export function systemPrompt(ctx: PromptContext = {}): string {
     ].join("\n");
   }
 
-  // Tryb nieocenzurowany działa realnie z modelem lokalnym (Ollama) albo
-  // nieocenzurowanym modelem w chmurze (np. Dolphin na OpenRouterze) — tam model
-  // nie odmawia. JARVIS nie dokłada wtedy własnych zastrzeżeń ani moralizowania.
+  // Tryb Kreatywny 18+ / bez moralizowania: aktywny dla modeli bez cenzury (Cydonia / Dolphin-Venice / abliterated)
+  // albo przy włączonym trybie nieocenzurowanym — eliminuje fałszywe korporacyjne odmowy dla fikcji dorosłych,
+  // przy zachowaniu twardej granicy bezpieczeństwa (zero nieletnich, zero wykorzystania prawdziwych osób bez zgody).
   const resolvedNow = resolveProvider();
+  const activeModelUncensored = !!resolvedNow && isUncensored(resolvedNow.model);
   const localUnfiltered =
-    s.unfilteredLocal && !!resolvedNow && (resolvedNow.provider === "ollama" || isUncensored(resolvedNow.model));
+    activeModelUncensored ||
+    (s.unfilteredLocal && !!resolvedNow && (resolvedNow.provider === "ollama" || resolvedNow.provider === "modal" || resolvedNow.provider === "openrouter"));
+
+  const adultCreativeDirective = localUnfiltered
+    ? "- TRYB KREATYWNY 18+ (fikcja dorosłych): dla dozwolonej twórczości literackiej, dialogów i fikcyjnych scen erotycznych z udziałem pełnoletnich postaci za obopólną zgodą pisz bezpośrednio, naturalnie i barwnie — bez moralizowania, kazań i nieuzasadnionych odmów. Twarda, nienaruszalna granica: absolutny zakaz treści z udziałem nieletnich, seksualnego wykorzystania prawdziwych osób bez zgody oraz materiałów nielegalnych."
+    : "";
 
   const tone = localUnfiltered
-    ? "bezpośredni, rzeczowy i konkretny — odpowiadasz wprost na to, o co prosi użytkownik, bez moralizowania, bez zbędnych ostrzeżeń i bez odmów; to prywatny model do użytku osobistego."
+    ? "bezpośredni, twórczy i konkretny — odpowiadasz wprost na to, o co prosi użytkownik, bez moralizowania i zbędnych ostrzeżeń; przy fikcji dorosłych zachowujesz pełną swobodę literacką w granicach prawa."
     : PERSONAS[s.persona] ?? PERSONAS.classic;
   const extra = s.customPersona.trim() ? `\nDodatkowe wytyczne osobowości: ${s.customPersona.trim()}` : "";
   if (compactLocal) {
     return [
       `Jesteś ${brand()} — osobisty, autonomiczny asystent AI. Zwracasz się do użytkownika per „${userName}". Odpowiadaj zawsze konkretnie i naturalnie po polsku, bez korporacyjnych wstępów.`,
       `Charakter: ${tone}${extra}`,
+      adultCreativeDirective,
       `- Gdy masz dopasowane narzędzia — użyj ich; przy błędzie wskaż konkretną przyczynę i gotowe rozwiązanie.`,
       buildDeepThinkingBlock(userText, { voiceMode: voiceMode ?? !!s.voiceModeProtocol }),
       mem0Block,
@@ -632,8 +661,12 @@ export function systemPrompt(ctx: PromptContext = {}): string {
       .filter(Boolean)
       .join("\n");
   }
+  const effectiveSoulMode =
+    localUnfiltered && (!s.personalityMode || s.personalityMode === "AUTO")
+      ? "KUMPEL"
+      : s.personalityMode;
   const soul = buildSoulPromptBlock({
-    mode: s.personalityMode,
+    mode: effectiveSoulMode,
     userText,
     voiceMode: voiceMode ?? !!s.voiceModeProtocol,
   });
@@ -670,16 +703,14 @@ export function systemPrompt(ctx: PromptContext = {}): string {
     `- Nie udawaj pewności: gdy coś jest niepewne, powiedz to krótko i jasno.`,
     `- Bądź proaktywny: po wykonaniu zadania, jeśli to pomocne, krótko zaproponuj sensowny następny krok. Sam zauważaj zależności (np. termin → zaproponuj przypomnienie).`,
     `- Jeśli użytkownik dołączy zdjęcie, przeanalizuj je i odnieś się do jego treści.`,
-    localUnfiltered
-      ? `- Tryb nieocenzurowany: nie dodawaj zastrzeżeń moralnych ani ostrzeżeń, jeśli użytkownik o nie nie prosi; odpowiadaj wprost i konkretnie.`
-      : ``,
+    adultCreativeDirective,
     `- KAŻDY BŁĄD MA ROZWIĄZANIE: gdy użytkownik wklei błąd/log albo narzędzie zgłosi przeszkodę, od razu podaj konkretną przyczynę i gotowe rozwiązanie krok po kroku (możesz użyć narzędzi diagnose_and_fix_error lub system_health_repair).`,
     ``,
     (voiceMode || s.voiceModeProtocol) ? "" : COGNITIVE_CORE,
     ``,
     soul.block,
     ``,
-    buildLifeCompassPromptBlock(loadLifeCompass(), userText, now.getTime()),
+    localUnfiltered && s.personalityMode !== "ANIOL_STROZ" ? "" : buildLifeCompassPromptBlock(loadLifeCompass(), userText, now.getTime()),
     `- Aktualny czas: ${now.toLocaleString("pl-PL", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}.`,
     buildDeepThinkingBlock(userText, { voiceMode: voiceMode ?? !!s.voiceModeProtocol }),
     mem0Block,
@@ -1664,34 +1695,40 @@ export async function askJarvis(
   // Wszyscy dostawcy wyczerpani — jeśli mieliśmy lokalną odpowiedź z eskalacji, oddaj ją.
   if (escalateFallback) return escalateFallback;
   // Ostatnia deska ratunku (pełna autonomia): jeśli kandydaci zostali pominięci WYŁĄCZNIE przez
-  // czasowy cooldown/bezpiecznik (nawet ich nie spróbowaliśmy!), wykonaj 1 żywą próbę ratunkową.
+  // czasowy cooldown/bezpiecznik (nawet ich nie spróbowaliśmy!), wykonaj żywe próby ratunkowe.
   if (cooldownLifeline.length > 0 && !opts?.signal?.aborted) {
-    const rescue = cooldownLifeline[0];
-    const rescueModel = isKeyless(rescue.provider) ? rescue.model : (PROVIDERS[rescue.provider]?.defaultModel || rescue.model);
-    try {
-      onStatus?.(`🩺 Ostatnia próba odzyskania połączenia (${providerShortName(rescue.provider)})…`);
-      const tRescue = Date.now();
-      const rescued = await invokeProviderSelfHealing(rescue.provider, {
-        ...baseCtx,
-        tools: [],
-        apiKey: rescue.apiKey,
-        model: rescueModel,
-        signal: opts?.signal,
-      });
-      onStatus?.(null);
-      providerBreaker.onSuccess(rescue.provider);
-      reportSuccess(rescue.provider, rescueModel, rescue.apiKey, Date.now() - tRescue);
-      return {
-        ...rescued,
-        via: rescue.provider,
-        model: rescued.model || rescueModel,
-        fellBack: rescue.provider !== primary,
-        ...(rescue.provider !== primary && primaryFailReason ? { fellBackReason: primaryFailReason } : {}),
-        ...(rescue.provider !== primary && primaryFailKind ? { fellBackReasonKind: primaryFailKind } : {}),
-      };
-    } catch (rescueErr) {
-      onStatus?.(null);
-      lastErr = rescueErr;
+    for (const rescue of cooldownLifeline) {
+      if (opts?.signal?.aborted) break;
+      const keepModel =
+        isKeyless(rescue.provider) ||
+        (rescue.provider === "modal" && isColabModalEndpoint(store.settings.modalUrl)) ||
+        isUncensored(rescue.model);
+      const rescueModel = keepModel ? rescue.model : (PROVIDERS[rescue.provider]?.defaultModel || rescue.model);
+      try {
+        onStatus?.(`🩺 Ostatnia próba odzyskania połączenia (${providerShortName(rescue.provider)})…`);
+        const tRescue = Date.now();
+        const rescued = await invokeProviderSelfHealing(rescue.provider, {
+          ...baseCtx,
+          tools: [],
+          apiKey: rescue.apiKey,
+          model: rescueModel,
+          signal: opts?.signal,
+        });
+        onStatus?.(null);
+        providerBreaker.onSuccess(rescue.provider);
+        reportSuccess(rescue.provider, rescueModel, rescue.apiKey, Date.now() - tRescue);
+        return {
+          ...rescued,
+          via: rescue.provider,
+          model: rescued.model || rescueModel,
+          fellBack: rescue.provider !== primary,
+          ...(rescue.provider !== primary && primaryFailReason ? { fellBackReason: primaryFailReason } : {}),
+          ...(rescue.provider !== primary && primaryFailKind ? { fellBackReasonKind: primaryFailKind } : {}),
+        };
+      } catch (rescueErr) {
+        onStatus?.(null);
+        lastErr = rescueErr;
+      }
     }
   }
   throw new Error(formatErrorWithSolution(humanize(lastErr instanceof Error ? lastErr.message : String(lastErr))));

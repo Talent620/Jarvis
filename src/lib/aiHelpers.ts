@@ -10,6 +10,7 @@ export function isStallOrTimeoutError(msg: string): boolean {
 
 /** Wykryj błąd nieistniejącego, wycofanego lub błędnie przypisanego modelu (do auto-naprawy na defaultModel). */
 export function isModelMismatchError(msg: string): boolean {
+  if (isUnsupportedToolsError(msg)) return false;
   return /not a valid model|invalid model|model.{0,6}not.{0,6}found|model_not_found|does not exist|unsupported model|decommissioned|deprecated|no endpoints|no allowed providers/i.test(
     msg || "",
   );
@@ -48,9 +49,9 @@ export function isContextLengthError(msg: string): boolean {
   );
 }
 
-/** Wykryj model nieobsługujący wywoływania narzędzi (function calling / tools). */
+/** Wykryj model nieobsługujący wywoływania narzędzi (function calling / tools — w tym OpenRouter "No endpoints found that support tool use"). */
 export function isUnsupportedToolsError(msg: string): boolean {
-  return /does not support tools|tool.?use.*not supported|function calling is not enabled|tools are not supported|tool_choice.*not supported/i.test(
+  return /does not support tools|tool.?use.*not support|not support.*tool|support tool.?use|no endpoints.*tool|function calling.*not (?:enabled|support)|tools (?:are )?not (?:yet )?support|tool_choice.*not support|cannot use tools/i.test(
     msg || "",
   );
 }

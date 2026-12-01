@@ -86,6 +86,7 @@ let inFlightCheck: Promise<ColabRuntimeStatus> | null = null;
 let lastDismissedClipCode = "";
 let lastAutoAttemptedCode = "";
 let lastSyncedBalanceSessionId = "";
+let consecutiveSilentHealthFails = 0;
 
 let runtimeStatus: ColabRuntimeStatus = {
   configured: false,
@@ -116,6 +117,9 @@ export function shortModelLabel(raw?: string): string {
   const tail = s.split("/").pop() || s;
   if (/dolphin.*24b/i.test(tail)) return "Dolphin-24B";
   if (/cydonia.*24b/i.test(tail)) return "Cydonia-24B";
+  if (/rocinante.*12b/i.test(tail)) return "Rocinante-12B";
+  if (/euryale.*70b/i.test(tail)) return "Euryale-70B";
+  if (/lumimaid.*70b/i.test(tail)) return "Lumimaid-70B";
   if (/valkyrie.*49b/i.test(tail)) return "Valkyrie-49B";
   if (/skyfall.*36b/i.test(tail)) return "Skyfall-36B";
   if (/qwen3\.6.*35b/i.test(tail)) return "Qwen3.6-35B";
@@ -230,6 +234,7 @@ export async function checkActiveColabHealth(
       const probe = await probeColabHealth(baseUrl, token, timeoutMs);
       const latencyMs = Math.max(1, Date.now() - t0);
       if (probe.ok) {
+        consecutiveSilentHealthFails = 0;
         const resolvedModel = probe.model || s.model;
         if (
           typeof probe.colabBalanceCu === "number" &&
@@ -292,6 +297,19 @@ export async function checkActiveColabHealth(
           voiceAsr: probe.voiceAsr,
           ttsVoice: probe.ttsVoice,
         });
+      }
+      // Podczas cichego heartbeatu (gdy GPU może być chwilowo zajęte generowaniem albo sieć komórkowa miała 1-2s laga),
+      // NIE zrzucaj działającego Colaba na "offline" po pierwszym pojedynczym timoucie — dopiero po 3 kolejnych porażkach.
+      if (opts.silent && runtimeStatus.state === "online") {
+        consecutiveSilentHealthFails += 1;
+        if (consecutiveSilentHealthFails < 3) {
+          return setRuntimeStatus({
+            ...runtimeStatus,
+            configured: true,
+            state: "online",
+            checkedAt: Date.now(),
+          });
+        }
       }
       return setRuntimeStatus({
         configured: true,
@@ -356,13 +374,17 @@ export async function connectColabFromInput(rawInput: string): Promise<ColabConn
     };
   }
 
+  consecutiveSilentHealthFails = 0;
   const resolvedModel = probe.model || parsed.model || "dphn/Dolphin-Mistral-24B-Venice-Edition";
+  const resolvedUncensored = probe.uncensored ?? isUncensored(resolvedModel);
   const cur = store.settings;
   store.setSettings({
     provider: "modal",
     model: resolvedModel,
     modalUrl: `${parsed.url}/v1`,
     onDeviceOnly: false,
+    freeMode: false,
+    ...(resolvedUncensored ? { unfilteredLocal: true } : {}),
     keys: { ...cur.keys, modal: parsed.token },
   });
 
@@ -514,6 +536,7 @@ export function resetAutonomousColabDiscoveryState(): void {
   lastDismissedClipCode = "";
   lastAutoAttemptedCode = "";
   lastSyncedBalanceSessionId = "";
+  consecutiveSilentHealthFails = 0;
 }
 
 export interface AutonomousColabDiscoveryResult {
@@ -573,6 +596,7 @@ export async function tryAutonomousColabDiscovery(): Promise<AutonomousColabDisc
 
 /** Odłącz Google Colab GPU i przywróć automatyczny wybór mózgu. */
 export async function disconnectColab(): Promise<ColabRuntimeStatus> {
+  consecutiveSilentHealthFails = 0;
   const cur = store.settings;
   try {
     await Promise.race([
