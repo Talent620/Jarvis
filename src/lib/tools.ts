@@ -2499,10 +2499,11 @@ const tools: Tool[] = [
     def: {
       name: "colab_stats_and_limits",
       description:
-        "Sprawdź statystyki zużycia kredytów Google Colab GPU (dziś/tydzień/miesiąc/sesja, pozostałe godziny na T4/L4/A100/H100, aktywny model i GPU), zmień limity CU użytkownika (sessionLimitCu, dailyLimitCu, monthlyLimitCu, totalPoolCu, activeAccountLabel, autoDisconnectOnLimit) lub odłącz sesję Colab.",
+        "Sprawdź statystyki zużycia kredytów Google Colab GPU (dziś/tydzień/miesiąc/sesja, pozostałe godziny na T4/L4/A100/H100), sprawdź dostępne modele na GPU (list_models), przełącz model na żywo na Colabie bez ponownego parowania (switch_model), zmień limity CU użytkownika (set_limits) lub odłącz sesję (disconnect).",
       input_schema: obj(
         {
-          action: str("Akcja: status (domyślna) | set_limits | disconnect"),
+          action: str("Akcja: status (domyślna) | list_models | switch_model | set_limits | disconnect"),
+          modelId: str("ID lub fragment nazwy modelu do przełączenia na żywo na GPU Colab (dla action='switch_model', np. 'Bielik', 'Dolphin', 'Qwen3-14B', 'Coder')"),
           totalPoolCu: num("Łączna pula kredytów CU (np. 1200 lub 6000 dla 5×1200)"),
           sessionLimitCu: num("Limit CU na jedną sesję (0 = wyłączony)"),
           dailyLimitCu: num("Limit dzienny CU (0 = wyłączony)"),
@@ -2516,6 +2517,7 @@ const tools: Tool[] = [
     run: async (args) => {
       const a = args as {
         action?: string;
+        modelId?: string;
         totalPoolCu?: number;
         sessionLimitCu?: number;
         dailyLimitCu?: number;
@@ -2529,7 +2531,27 @@ const tools: Tool[] = [
         setColabBudgetConfig,
       } = await import("./colabTelemetry");
       const { checkActiveColabHealth, disconnectColab, getColabBaseUrl, isColabConfigured } = await import("./colabConnect");
+      const { fetchColabModelCatalog, switchColabModelLive } = await import("./modelHub");
       const action = String(a.action || "status").toLowerCase();
+
+      if (action === "list_models") {
+        const list = await fetchColabModelCatalog(4500);
+        return [
+          "🧠 Modele Google Colab GPU (dopasowanie do VRAM):",
+          ...list.map((m) => `${m.active ? "🟢" : m.fits ? "⚪" : "🔒"} ${m.badge} ${m.label} (${m.id}) — ~${m.estVramGb} GB VRAM · ${m.tagline}${m.fits ? "" : " [za mało VRAM]"}`),
+        ].join("\n");
+      }
+
+      if (action === "switch_model" && a.modelId) {
+        const query = String(a.modelId).trim().toLowerCase();
+        const list = await fetchColabModelCatalog(4500);
+        const match =
+          list.find((m) => m.id.toLowerCase() === query) ||
+          list.find((m) => m.id.toLowerCase().includes(query) || m.label.toLowerCase().includes(query));
+        const targetId = match ? match.id : String(a.modelId).trim();
+        const sw = await switchColabModelLive(targetId);
+        return sw.message;
+      }
 
       if (action === "disconnect") {
         await disconnectColab();

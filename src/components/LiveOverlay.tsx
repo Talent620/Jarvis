@@ -35,6 +35,13 @@ import {
   LIVE_CONVERSATION_SPARKS,
   LIVE_PERSONA_LIST,
 } from "../lib/liveConversationIntelligence";
+import {
+  applyQuickModelChoice,
+  fetchColabModelCatalog,
+  listReadyQuickModels,
+  switchColabModelLive,
+  type ColabCatalogItem,
+} from "../lib/modelHub";
 import { store } from "../lib/store";
 import { brand } from "../lib/brand";
 import { toast } from "../lib/toast";
@@ -100,6 +107,9 @@ export default function LiveOverlay({
   } | null>(null);
   const [colabStatus, setColabStatus] = useState<ColabRuntimeStatus>(() => getColabStatus());
   const [colabActionBusy, setColabActionBusy] = useState(false);
+  const [showModelPicker, setShowModelPicker] = useState(false);
+  const [colabModels, setColabModels] = useState<ColabCatalogItem[]>([]);
+  const [modelSwitchBusy, setModelSwitchBusy] = useState("");
   const [confirmation, setConfirmation] = useState<LiveConfirmationTicket | null>(null);
   const [showMemory, setShowMemory] = useState(false);
   const [memories, setMemories] = useState<LiveMemoryItem[]>([]);
@@ -658,10 +668,21 @@ export default function LiveOverlay({
           </div>
           <div className="live-metrics-row">
             <span className={`live-badge ${connOk ? "ok" : "warn"}`}>● {connLabel}</span>
-            <span className="live-badge" title={`Aktywny model: ${activeBrain.modelFull}`}>
-              🧠 {displayedModel}
-              {(diagnostics?.fellBack || loopMetrics?.fellBack) ? " (zapas)" : ""}
-            </span>
+            <button
+              type="button"
+              className="live-badge clickable"
+              title="Kliknij, aby przełączyć model na żywo (Colab GPU / chmura / lokalny)"
+              onClick={() => {
+                const next = !showModelPicker;
+                setShowModelPicker(next);
+                if (next && activeBrain.isColab) {
+                  void fetchColabModelCatalog(4500).then(setColabModels);
+                }
+              }}
+            >
+              🧠 {modelSwitchBusy ? `⏳ ${modelSwitchBusy}…` : displayedModel}
+              {(diagnostics?.fellBack || loopMetrics?.fellBack) ? " (zapas)" : ""} ▾
+            </button>
             <span className="live-badge" title="Zmierzone opóźnienie do pierwszego słowa">
               ⏱ {displayedLatency}
             </span>
@@ -677,6 +698,61 @@ export default function LiveOverlay({
               💾 {displayedMemories} faktów
             </span>
           </div>
+
+          {showModelPicker && (
+            <div className="live-model-drawer" role="region" aria-label="Szybki wybór modelu w rozmowie na żywo">
+              {activeBrain.isColab && colabStatus.state === "online" && (
+                <>
+                  <div className="brain-section-label">🚀 Przełącz model na żywo na Google Colab GPU</div>
+                  <div className="brain-model-chips">
+                    {(colabModels.length ? colabModels : []).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        className={`brain-model-chip ${m.active ? "active" : ""}`}
+                        disabled={!m.fits || Boolean(modelSwitchBusy)}
+                        title={`${m.tagline} (~${m.estVramGb} GB VRAM)${m.fits ? "" : " — wymaga mocniejszego GPU"}`}
+                        onClick={async () => {
+                          if (m.active || !m.fits) return;
+                          setModelSwitchBusy(m.label);
+                          toast(`⏳ Przełączam Colab GPU na ${m.label} (~30 s)…`);
+                          const res = await switchColabModelLive(m.id);
+                          setModelSwitchBusy("");
+                          toast(res.message);
+                          if (res.ok) {
+                            setShowModelPicker(false);
+                            void fetchColabModelCatalog(4500).then(setColabModels);
+                          }
+                        }}
+                      >
+                        {m.badge} {m.label}{m.fits ? "" : " 🔒"}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+              <div className="brain-section-label">✨ Twoje gotowe mózgi (1 klik)</div>
+              <div className="brain-model-chips">
+                {listReadyQuickModels().map((q) => (
+                  <button
+                    key={q.id}
+                    type="button"
+                    className={`brain-model-chip ${q.active ? "active" : ""}`}
+                    onClick={() => {
+                      toast(applyQuickModelChoice(q));
+                      setShowModelPicker(false);
+                      if (engine !== "loop" && engine !== "jarvis-live") {
+                        setEngine("loop");
+                        startEngine("loop");
+                      }
+                    }}
+                  >
+                    {q.badge} {q.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Pulsujący orb stanu: nasłuch / przetwarzanie / mówienie / reakcja na barge-in */}

@@ -655,7 +655,9 @@ textarea,
   top: 62px;
   left: 12px;
   right: 12px;
-  max-width: 390px;
+  max-width: 420px;
+  max-height: calc(100vh - 82px);
+  overflow-y: auto;
   z-index: 96;
   padding: 14px;
   border-radius: 16px;
@@ -665,6 +667,76 @@ textarea,
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+.brain-section-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-dim);
+  margin: 2px 0 -4px;
+}
+.brain-model-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.brain-model-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.78);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.brain-model-chip:hover:not(:disabled) {
+  border-color: rgba(56, 189, 248, 0.6);
+  background: rgba(30, 41, 59, 0.92);
+}
+.brain-model-chip.active {
+  background: linear-gradient(135deg, #22c55e, #0ea5e9);
+  color: #02131d;
+  border-color: transparent;
+  font-weight: 700;
+}
+.brain-model-chip:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.settings-quick-bar {
+  padding: 12px;
+  margin-bottom: 12px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.12), rgba(34, 197, 94, 0.1));
+  border: 1px solid rgba(56, 189, 248, 0.32);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.live-badge.clickable {
+  cursor: pointer;
+  border-color: rgba(56, 189, 248, 0.45);
+}
+.live-badge.clickable:hover {
+  background: rgba(30, 58, 138, 0.65);
+}
+.live-model-drawer {
+  width: 100%;
+  max-width: 540px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(10, 18, 36, 0.92);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 .brain-popover-head {
   display: flex;

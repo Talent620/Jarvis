@@ -146,6 +146,14 @@ import {
   subscribeColabStatus,
   type ColabRuntimeStatus,
 } from "./lib/colabConnect";
+import {
+  applyQuickModelChoice,
+  fetchColabModelCatalog,
+  listReadyQuickModels,
+  switchColabModelLive,
+  type ColabCatalogItem,
+} from "./lib/modelHub";
+import { LIVE_PERSONA_LIST } from "./lib/liveConversationIntelligence";
 import { store, uid } from "./lib/store";
 import { brand } from "./lib/brand";
 import { isLocked as keysAreLocked } from "./lib/secretsVault";
@@ -435,6 +443,8 @@ export default function App() {
   const [colabBusy, setColabBusy] = useState(false);
   const [clipColabCode, setClipColabCode] = useState<string>("");
   const [showBrainPopover, setShowBrainPopover] = useState(false);
+  const [colabCatalog, setColabCatalog] = useState<ColabCatalogItem[]>([]);
+  const [modelSwitchBusy, setModelSwitchBusy] = useState("");
 
   const handleAutonomousColabConnect = useCallback(async (pairingUrl: string, sourceLabel = "1 klik") => {
     setColabBusy(true);
@@ -1695,16 +1705,20 @@ export default function App() {
                   type="button"
                   className={pillClass}
                   onClick={() => {
-                    setShowBrainPopover((v) => !v);
-                    if (isColabConfigured()) void checkActiveColabHealth(5000);
+                    const next = !showBrainPopover;
+                    setShowBrainPopover(next);
+                    if (next && isColabConfigured()) {
+                      void checkActiveColabHealth(5000);
+                      void fetchColabModelCatalog(4500).then(setColabCatalog);
+                    }
                   }}
-                  title={`${brainSummary.statusLabel} — kliknij, aby sprawdzić status lub połączyć Colab 1 kliknięciem`}
+                  title={`${brainSummary.statusLabel} — kliknij, aby wybrać model lub połączyć Colab 1 kliknięciem`}
                   aria-expanded={showBrainPopover}
                   aria-label={`Aktywny mózg: ${brainSummary.shortText}`}
                 >
                   <span className={`brand-dot ${brainSummary.dot === "ok" ? "" : brainSummary.dot}`} />
                   <span className="brain-status-pill-text">
-                    {brainSummary.shortText}{proj ? ` · ${proj.name}` : ""}
+                    {modelSwitchBusy ? `⏳ ${modelSwitchBusy}…` : brainSummary.shortText}{proj ? ` · ${proj.name}` : ""}
                   </span>
                   <span className="brain-status-caret" aria-hidden="true">▾</span>
                 </button>
@@ -1789,7 +1803,7 @@ export default function App() {
             {showBrainPopover && (
               <>
                 <div className="brain-popover-backdrop" onClick={() => setShowBrainPopover(false)} />
-                <div className="brain-popover" role="dialog" aria-label="Status mózgu AI i Google Colab GPU">
+                <div className="brain-popover" role="dialog" aria-label="Centrum sterowania mózgiem AI i Google Colab GPU">
                   <div className="brain-popover-head">
                     <div className="brain-popover-title">
                       <span className={`brand-dot ${brainSummary.dot === "ok" ? "" : brainSummary.dot}`} />
@@ -1831,6 +1845,89 @@ export default function App() {
                       </>
                     )}
                   </div>
+
+                  {/* 🚀 Wybór modelu na żywo na podpiętym Google Colab GPU (hot-swap bez ponownego parowania!) */}
+                  {brainSummary.isColab && colabStatus.state === "online" && colabCatalog.length > 0 && (
+                    <>
+                      <div className="brain-section-label">
+                        🚀 Zmień model na żywo (Colab GPU){modelSwitchBusy ? ` — ładuję ${modelSwitchBusy}…` : ""}
+                      </div>
+                      <div className="brain-model-chips">
+                        {colabCatalog.map((m) => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            className={`brain-model-chip ${m.active ? "active" : ""}`}
+                            disabled={!m.fits || Boolean(modelSwitchBusy)}
+                            title={`${m.tagline} (~${m.estVramGb} GB VRAM)${m.fits ? "" : " — wymaga mocniejszego GPU (np. A100)"}`}
+                            onClick={async () => {
+                              if (m.active || !m.fits) return;
+                              setModelSwitchBusy(m.label);
+                              toast(`⏳ Ładuję ${m.label} na GPU Google Colab (~30 s)…`);
+                              const res = await switchColabModelLive(m.id);
+                              setModelSwitchBusy("");
+                              toast(res.message);
+                              if (res.ok) {
+                                void fetchColabModelCatalog(4500).then(setColabCatalog);
+                              }
+                            }}
+                          >
+                            {m.badge} {m.label}{m.fits ? "" : " 🔒"}
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
+
+                  {/* ✨ 1-klik wybór gotowego mózgu (Auto / Colab / Chmura / Lokalny) */}
+                  <div className="brain-section-label">🧠 Szybki wybór mózgu (1 klik)</div>
+                  <div className="brain-model-chips">
+                    {listReadyQuickModels().slice(0, 7).map((q) => (
+                      <button
+                        key={q.id}
+                        type="button"
+                        className={`brain-model-chip ${q.active ? "active" : ""}`}
+                        title={q.subtitle}
+                        onClick={() => {
+                          toast(applyQuickModelChoice(q));
+                          if (q.kind === "colab") void fetchColabModelCatalog(4500).then(setColabCatalog);
+                        }}
+                      >
+                        {q.badge} {q.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* 🗣 1-klik Styl rozmowy + Głos */}
+                  <div className="brain-section-label">🗣 Styl rozmowy & Głos</div>
+                  <div className="brain-model-chips">
+                    {LIVE_PERSONA_LIST.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        className={`brain-model-chip ${(settings.liveVoicePersona || "natural") === p.id ? "active" : ""}`}
+                        title={p.tagline}
+                        onClick={() => {
+                          store.setSettings({ liveVoicePersona: p.id });
+                          toast(`${p.badge} Styl rozmowy: ${p.label}`);
+                        }}
+                      >
+                        {p.badge} {p.label}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      className={`brain-model-chip ${settings.speak ? "active" : ""}`}
+                      onClick={() => {
+                        const next = !settings.speak;
+                        store.setSettings({ speak: next });
+                        toast(next ? "🔊 Głos włączony" : "🔇 Głos wyciszony");
+                      }}
+                    >
+                      {settings.speak ? "🔊 Głos WŁ" : "🔇 Głos WYŁ"}
+                    </button>
+                  </div>
+
                   <div className="brain-popover-actions">
                     <button
                       type="button"
@@ -1838,7 +1935,7 @@ export default function App() {
                       disabled={colabBusy}
                       onClick={() => void handleConnectColabFromClipboard()}
                     >
-                      {colabBusy ? "⏳ Łączę…" : "⚡ Połącz Colab (schowek)"}
+                      {colabBusy ? "⏳ Łączę…" : "⚡ Połącz Colab (1 klik)"}
                     </button>
                     <button
                       type="button"
@@ -1852,36 +1949,6 @@ export default function App() {
                     >
                       ☎ Rozmowa na żywo
                     </button>
-                    {brainSummary.isColab && (
-                      <button
-                        type="button"
-                        className="btn"
-                        onClick={() => void checkActiveColabHealth(5000).then((st) => toast(st.state === "online" ? `🟢 Colab GPU działa (${st.gpu || "GPU"} · ${st.latencyMs} ms)` : `🔴 ${st.error || "Colab nie odpowiada"}`))}
-                      >
-                        🔄 Sprawdź teraz
-                      </button>
-                    )}
-                    <a
-                      className="btn"
-                      href={COLAB_NOTEBOOK_URL}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      ↗ Otwórz Colab
-                    </a>
-                    {brainSummary.isColab && (
-                      <button
-                        type="button"
-                        className="btn"
-                        onClick={async () => {
-                          await disconnectColab();
-                          setShowBrainPopover(false);
-                          toast("🔌 Odłączono Google Colab GPU.");
-                        }}
-                      >
-                        🔌 Odłącz Colab
-                      </button>
-                    )}
                     <button
                       type="button"
                       className="btn"
@@ -1897,15 +1964,48 @@ export default function App() {
                       className="btn"
                       onClick={() => {
                         setShowBrainPopover(false);
-                        dispatch({
-                          type: "open",
-                          screen: "settings",
-                          ctx: { tab: "voice", anchor: "set-colab" } satisfies SettingsRouteContext,
-                        });
+                        setShowGuardian(true);
                       }}
                     >
-                      ⚙ Ustawienia mózgu
+                      🩺 Napraw / Profile 1-klik
                     </button>
+                    <a
+                      className="btn"
+                      href={COLAB_NOTEBOOK_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      ↗ Otwórz Colab
+                    </a>
+                    {brainSummary.isColab ? (
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={async () => {
+                          await disconnectColab();
+                          setColabCatalog([]);
+                          setShowBrainPopover(false);
+                          toast("🔌 Odłączono Google Colab GPU.");
+                        }}
+                      >
+                        🔌 Odłącz Colab
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => {
+                          setShowBrainPopover(false);
+                          dispatch({
+                            type: "open",
+                            screen: "settings",
+                            ctx: { tab: "voice", anchor: "set-colab" } satisfies SettingsRouteContext,
+                          });
+                        }}
+                      >
+                        ⚙ Ustawienia
+                      </button>
+                    )}
                   </div>
                 </div>
               </>

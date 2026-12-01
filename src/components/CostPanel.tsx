@@ -32,6 +32,7 @@ import {
   isColabConfigured,
   shortModelLabel,
 } from "../lib/colabConnect";
+import { buildPersonalTrainingDatasetJsonl, COLAB_TRAINER_NOTEBOOK_URL } from "../lib/modelHub";
 
 const DAY = 86_400_000;
 const usd = (n: number) => (n >= 0.005 ? `$${n.toFixed(2)}` : n > 0 ? "<$0.01" : "$0.00");
@@ -394,6 +395,47 @@ export default function CostPanel({ onClose }: { onClose: () => void }) {
                 ))}
               </div>
             )}
+          </div>
+
+          {/* === SEKCJA 1B: WŁASNY MODEL JARVIS-A (QLoRA -> GGUF NA ZAWSZE NA UBUNTU) === */}
+          <div className="journal-card" style={{ padding: "11px 14px", marginBottom: 14, border: "1px solid rgba(34, 197, 94, 0.32)" }}>
+            <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 4 }}>
+              🎓 Własny, prywatny model JARVIS-a (QLoRA → GGUF na Ubuntu za 0 zł)
+            </div>
+            <p className="muted" style={{ fontSize: 12, margin: "0 0 8px" }}>
+              Wykorzystaj ~4–12 CU z puli Ultra, aby wytrenować własny model na swoim stylu i celach. Eksport automatycznie usuwa sekrety i klucze API.
+            </p>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="btn"
+                style={{ marginTop: 0, width: "auto", padding: "8px 12px", fontSize: 12 }}
+                onClick={() => {
+                  const { jsonl, examplesCount } = buildPersonalTrainingDatasetJsonl();
+                  const blob = new Blob([jsonl], { type: "application/jsonl;charset=utf-8" });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.download = "jarvis-training.jsonl";
+                  document.body.appendChild(a);
+                  a.click();
+                  document.body.removeChild(a);
+                  setTimeout(() => URL.revokeObjectURL(url), 2000);
+                  toast(`📤 Pobrano jarvis-training.jsonl (${examplesCount} przykładów, bez sekretów).`);
+                }}
+              >
+                📤 Pobierz dane treningowe (.jsonl)
+              </button>
+              <a
+                className="btn primary"
+                href={COLAB_TRAINER_NOTEBOOK_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ marginTop: 0, width: "auto", padding: "8px 12px", fontSize: 12, textDecoration: "none", display: "inline-flex", alignItems: "center" }}
+              >
+                🚀 Otwórz Trener QLoRA w Colab
+              </a>
+            </div>
           </div>
 
           {/* === SEKCJA 2: KOSZTY CHMUROWYCH API (USD) === */}

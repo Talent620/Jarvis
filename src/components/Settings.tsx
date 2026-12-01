@@ -19,6 +19,8 @@ import {
   subscribeColabStatus,
   type ColabRuntimeStatus,
 } from "../lib/colabConnect";
+import { applyQuickModelChoice, listReadyQuickModels } from "../lib/modelHub";
+import { runAutonomousSelfRepair } from "../lib/selfRepairAgent";
 import { PROVIDER_LIST, PROVIDERS, autoPick, detectProvider, FREE_UNCENSORED, modelBadges } from "../lib/providers/registry";
 import { intelForModel, intelColor } from "../lib/modelIntel";
 import { runIqProbe, verdict, loadIqResult, loadIqResults, saveIqResult } from "../lib/iqProbe";
@@ -795,6 +797,75 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
           <p className="muted" style={{ margin: "8px 2px 0", fontSize: 12 }}>{TABS.find((t) => t.id === tab)?.summary}</p>
         </div>
         <div className="panel-body">
+          {/* ⚡ PROSTY START — 4 najważniejsze rzeczy zawsze pod ręką bez szukania po zakładkach */}
+          <div className="settings-quick-bar" aria-label="Szybkie akcje ustawień">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <strong style={{ fontSize: 13 }}>⚡ Szybki Start (najprostsza obsługa)</strong>
+              <span className="muted" style={{ fontSize: 11 }}>
+                {colabStatus.configured && colabStatus.state === "online"
+                  ? `🟢 Colab: ${shortModelLabel(colabStatus.model)}`
+                  : `🧠 ${s.provider === "auto" ? "Auto" : `${s.provider} · ${shortModelLabel(s.model)}`}`}
+              </span>
+            </div>
+            <div className="brain-model-chips">
+              {listReadyQuickModels().slice(0, 6).map((q) => (
+                <button
+                  key={q.id}
+                  type="button"
+                  className={`brain-model-chip ${q.active ? "active" : ""}`}
+                  onClick={() => {
+                    toast(applyQuickModelChoice(q));
+                    setS((p) => ({ ...p, ...store.settings }));
+                  }}
+                >
+                  {q.badge} {q.label}
+                </button>
+              ))}
+            </div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="btn primary"
+                disabled={colabBusy}
+                style={{ marginTop: 0, width: "auto", padding: "7px 11px", fontSize: 12 }}
+                onClick={async () => {
+                  setColabBusy(true);
+                  const res = await connectColabFromClipboard();
+                  setColabBusy(false);
+                  if (res.ok) {
+                    setS((p) => ({ ...p, ...store.settings }));
+                    toast(`🚀 ${res.message}`);
+                  } else {
+                    toast(`⚠ ${res.message}`);
+                  }
+                }}
+              >
+                {colabBusy ? "⏳ Łączę…" : "🚀 Połącz Colab (1 klik)"}
+              </button>
+              <button
+                type="button"
+                className="btn"
+                style={{ marginTop: 0, width: "auto", padding: "7px 11px", fontSize: 12 }}
+                onClick={async () => {
+                  toast("🩺 Sprawdzam i naprawiam JARVIS-a…");
+                  const rep = await runAutonomousSelfRepair({ level: "full" });
+                  setS((p) => ({ ...p, ...store.settings }));
+                  toast(rep.summary);
+                }}
+              >
+                🩺 Napraw wszystko
+              </button>
+              <button
+                type="button"
+                className="btn"
+                style={{ marginTop: 0, width: "auto", padding: "7px 11px", fontSize: 12 }}
+                onClick={() => goToSetting("voice", "set-colab")}
+              >
+                ⚙ Ustawienia Colab / Głosu
+              </button>
+            </div>
+          </div>
+
           {/* ============ 🤖 AI ============ */}
           {tab === "ai" && (
             <>
