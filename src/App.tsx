@@ -1887,6 +1887,16 @@ export default function App() {
                       className="btn"
                       onClick={() => {
                         setShowBrainPopover(false);
+                        openScreen("costs");
+                      }}
+                    >
+                      📊 Statystyki & Limity CU
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => {
+                        setShowBrainPopover(false);
                         dispatch({
                           type: "open",
                           screen: "settings",

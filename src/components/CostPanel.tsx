@@ -17,13 +17,29 @@ import {
   type Totals,
 } from "../lib/usageTelemetry";
 import { getRouteLog } from "../lib/modelRouter";
+import {
+  clearColabTelemetry,
+  getColabBudgetConfig,
+  getColabUsageSummary,
+  pushLiveColabLimits,
+  setColabBudgetConfig,
+  subscribeColabTelemetry,
+} from "../lib/colabTelemetry";
+import {
+  checkActiveColabHealth,
+  disconnectColab,
+  getColabBaseUrl,
+  isColabConfigured,
+  shortModelLabel,
+} from "../lib/colabConnect";
 
 const DAY = 86_400_000;
 const usd = (n: number) => (n >= 0.005 ? `$${n.toFixed(2)}` : n > 0 ? "<$0.01" : "$0.00");
 const num = (n: number) => n.toLocaleString("pl-PL");
+const ACCOUNT_SLOTS = ["Konto 1", "Konto 2", "Konto 3", "Konto 4", "Konto 5"];
 
-// Ekran „Koszty AI" (Faza 5): telemetria zużycia per wywołanie, agregacje (dziś/7/30 dni),
-// rozbicie per dostawca/model, prognoza miesięczna i budżet. Dane lokalne (localStorage).
+// Ekran „Koszty AI i Statystyki Colab GPU": telemetria zużycia CU w Google Colab z limitami
+// użytkownika + koszty chmurowe (dziś/7/30 dni), prognoza i budżet. Dane lokalne (localStorage).
 export default function CostPanel({ onClose }: { onClose: () => void }) {
   useEscape(onClose);
   const dialogTrap = useModalFocusTrap();
@@ -32,11 +48,28 @@ export default function CostPanel({ onClose }: { onClose: () => void }) {
   const [pricing, setPricing] = useState(store.settings.aiPricingOverrides || "");
   const [credits, setCredits] = useState<Credits | null>(null);
 
+  const initColabCfg = getColabBudgetConfig();
+  const [poolCu, setPoolCu] = useState(String(initColabCfg.totalPoolCu));
+  const [sessionCu, setSessionCu] = useState(String(initColabCfg.sessionLimitCu));
+  const [dailyCu, setDailyCu] = useState(String(initColabCfg.dailyLimitCu));
+  const [monthlyCu, setMonthlyCu] = useState(String(initColabCfg.monthlyLimitCu));
+  const [autoDisconnectCu, setAutoDisconnectCu] = useState(initColabCfg.autoDisconnectOnLimit);
+  const [accountSlot, setAccountSlot] = useState(initColabCfg.activeAccountLabel);
+
+  useEffect(() => {
+    const off = subscribeColabTelemetry(() => setTick((t) => t + 1));
+    if (isColabConfigured()) void checkActiveColabHealth(4000);
+    return off;
+  }, []);
+
   // Saldo OpenRouter (Faza 6 — tylko odczyt, bez płatności). Pobierane, gdy jest klucz.
   useEffect(() => {
     const key = primaryKey("openrouter");
     if (key) void fetchOpenRouterCredits(key).then(setCredits);
   }, []);
+
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const colabStats = useMemo(() => getColabUsageSummary(store.settings.modalUrl), [tick]);
 
   const data = useMemo(() => {
     const all = loadUsage();
@@ -59,7 +92,63 @@ export default function CostPanel({ onClose }: { onClose: () => void }) {
     const v = Math.max(0, Number(budget) || 0);
     store.setSettings({ aiMonthlyBudgetUsd: v });
     setTick((t) => t + 1);
-    toast(v > 0 ? `✅ Budżet: $${v}/mies.` : "Budżet wyłączony");
+    toast(v > 0 ? `✅ Budżet chmury: $${v}/mies.` : "Budżet chmury wyłączony");
+  };
+
+  const saveColabLimits = async () => {
+    const cfg = setColabBudgetConfig({
+      totalPoolCu: Math.max(0, Number(poolCu) || 0),
+      sessionLimitCu: Math.max(0, Number(sessionCu) || 0),
+      dailyLimitCu: Math.max(0, Number(dailyCu) || 0),
+      monthlyLimitCu: Math.max(0, Number(monthlyCu) || 0),
+      autoDisconnectOnLimit: autoDisconnectCu,
+      activeAccountLabel: accountSlot,
+    });
+    let liveSync = "";
+    if (isColabConfigured() && cfg.sessionLimitCu > 0) {
+      const r = await pushLiveColabLimits({
+        baseUrl: getColabBaseUrl(),
+        token: String(store.settings.keys?.modal || "").trim(),
+        cuLimit: cfg.sessionLimitCu,
+      });
+      if (r.ok) liveSync = " · zsynchronizowano z działającym Colabem!";
+    }
+    setTick((t) => t + 1);
+    toast(`✅ Zapisano limity Colab CU (${cfg.activeAccountLabel})${liveSync}`);
+  };
+
+  const applyPoolPreset = (total: number, sess: number, daily: number, monthly: number) => {
+    setPoolCu(String(total));
+    setSessionCu(String(sess));
+    setDailyCu(String(daily));
+    setMonthlyCu(String(monthly));
+    setColabBudgetConfig({
+      totalPoolCu: total,
+      sessionLimitCu: sess,
+      dailyLimitCu: daily,
+      monthlyLimitCu: monthly,
+      autoDisconnectOnLimit: autoDisconnectCu,
+      activeAccountLabel: accountSlot,
+    });
+    setTick((t) => t + 1);
+    toast(`✅ Ustawiono pulę ${total} CU (sesja ${sess} / dzień ${daily} / mies. ${monthly} CU)`);
+  };
+
+  const renderProgress = (label: string, spent: number, limit: number) => {
+    if (limit <= 0) return null;
+    const pct = Math.min(100, Math.round((spent / limit) * 100));
+    const color = pct >= 100 ? "var(--danger,#ff6b6b)" : pct >= 80 ? "var(--gold)" : "var(--ok,#22c55e)";
+    return (
+      <div style={{ margin: "6px 0" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, marginBottom: 3 }}>
+          <span>{label}</span>
+          <strong className="num-tab">{spent} / {limit} CU ({pct}%)</strong>
+        </div>
+        <div style={{ height: 7, borderRadius: 4, background: "var(--surface-2)", overflow: "hidden" }}>
+          <div style={{ height: "100%", width: `${pct}%`, background: color }} />
+        </div>
+      </div>
+    );
   };
 
   const sumRow = (label: string, t: Totals) => (
@@ -97,15 +186,218 @@ export default function CostPanel({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="sheet" onClick={onClose}>
-      <div {...dialogTrap} className="panel panel-wide" role="dialog" aria-modal="true" aria-label="Koszty AI" onClick={(e) => e.stopPropagation()}>
+      <div {...dialogTrap} className="panel panel-wide" role="dialog" aria-modal="true" aria-label="Koszty AI i Statystyki Colab" onClick={(e) => e.stopPropagation()}>
         <div className="panel-head">
           <div className="grabber" />
           <div className="panel-head-row">
-            <h2>💸 Koszty AI</h2>
+            <h2>📊 Statystyki Colab & Koszty AI</h2>
             <button type="button" className="panel-close" onClick={onClose} aria-label="Zamknij" title="Zamknij (Esc)">×</button>
           </div>
         </div>
         <div className="panel-body">
+          {/* === SEKCJA 1: GOOGLE COLAB GPU — STATYSTYKI, KALKULATOR GODZIN I LIMITY CU === */}
+          <div
+            className="journal-card"
+            style={{
+              padding: "12px 14px",
+              marginBottom: 14,
+              border: colabStats.limits.exceeded
+                ? "1px solid var(--danger,#ff6b6b)"
+                : colabStats.limits.warning
+                  ? "1px solid var(--gold)"
+                  : "1px solid rgba(56, 189, 248, 0.35)",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <strong style={{ fontSize: 14 }}>🚀 Google Colab GPU — Statystyki i Limity CU</strong>
+              <span className="muted" style={{ fontSize: 12 }}>
+                Zostało: <b style={{ color: "var(--ok,#4ade80)" }}>{colabStats.remainingPoolCu} / {colabStats.config.totalPoolCu} CU</b>
+              </span>
+            </div>
+
+            {colabStats.limits.reason && (
+              <div style={{ marginTop: 6, fontSize: 12, color: colabStats.limits.exceeded ? "#fca5a5" : "var(--gold)" }}>
+                ⚠ {colabStats.limits.reason}
+              </div>
+            )}
+
+            <div className="status-row" style={{ marginTop: 8 }}>
+              <div className="status-main">
+                <div className="status-title">Zużycie kredytów (CU)</div>
+                <div className="status-detail">
+                  Dziś: <b>{colabStats.todayCu} CU</b> · 7 dni: <b>{colabStats.weekCu} CU</b> · 30 dni: <b>{colabStats.monthCu} CU</b> · łącznie: <b>{colabStats.allTimeCu} CU</b>
+                </div>
+              </div>
+              <div className="status-detail" style={{ textAlign: "right" }}>
+                {colabStats.totalCalls} zapytań · {num(colabStats.totalTokens)} tok
+                {colabStats.avgLatencyMs > 0 ? ` · śr. ${colabStats.avgLatencyMs} ms` : ""}
+              </div>
+            </div>
+
+            {colabStats.activeSession && (
+              <div className="status-row">
+                <div className="status-main">
+                  <div className="status-title">🟢 Aktywna sesja ({colabStats.activeSession.accountLabel})</div>
+                  <div className="status-detail">
+                    {colabStats.activeSession.gpu} · {shortModelLabel(colabStats.activeSession.model)} · {colabStats.activeSession.calls} zapytań
+                  </div>
+                </div>
+                <strong className="num-tab">{colabStats.activeSession.cuSpent} CU</strong>
+              </div>
+            )}
+
+            {renderProgress("Pula całkowita CU", colabStats.allTimeCu, colabStats.config.totalPoolCu)}
+            {colabStats.activeSession && renderProgress("Limit sesji", colabStats.activeSession.cuSpent, colabStats.config.sessionLimitCu)}
+            {renderProgress("Limit dzienny", colabStats.todayCu, colabStats.config.dailyLimitCu)}
+            {renderProgress("Limit miesięczny", colabStats.monthCu, colabStats.config.monthlyLimitCu)}
+
+            {/* Kalkulator pozostałych godzin per GPU */}
+            <div style={{ marginTop: 10 }}>
+              <div className="status-detail" style={{ marginBottom: 4 }}>
+                ⏱ Szacowany zapas godzin dla pozostałych <b>{colabStats.remainingPoolCu} CU</b>:
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                {colabStats.hoursRemaining.map((h) => (
+                  <span key={h.gpu} className="live-badge" title={`${h.rateCuPerHour} CU / godz.`}>
+                    {h.gpu}: <b>~{h.hours} h</b>
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            {/* Szybkie presety puli (1200 CU = 1 konto Ultra, 6000 CU = 5×1200 CU) */}
+            <div style={{ marginTop: 10 }}>
+              <div className="status-detail" style={{ marginBottom: 4 }}>⚡ Szybkie ustawienie limitów i puli:</div>
+              <div className="chips" style={{ flexWrap: "wrap", gap: 6 }}>
+                <button type="button" className="chip" onClick={() => applyPoolPreset(1200, 30, 60, 400)}>Oszczędny (1200 CU · 60/dzień)</button>
+                <button type="button" className="chip" onClick={() => applyPoolPreset(1200, 50, 120, 1200)}>1× Ultra (1200 CU · 120/dzień)</button>
+                <button type="button" className="chip" onClick={() => applyPoolPreset(6000, 80, 200, 1500)}>5× Ultra (6000 CU · 200/dzień)</button>
+              </div>
+            </div>
+
+            {/* Etykieta aktywnej puli konta (Konto 1..5) */}
+            <div style={{ marginTop: 10 }}>
+              <div className="status-detail" style={{ marginBottom: 4 }}>🏷 Etykieta aktywnej puli (do śledzenia 5 kont Ultra):</div>
+              <div className="chips" style={{ flexWrap: "wrap", gap: 6 }}>
+                {ACCOUNT_SLOTS.map((slot) => (
+                  <button
+                    key={slot}
+                    type="button"
+                    className={`chip ${accountSlot === slot ? "on" : ""}`}
+                    onClick={() => {
+                      setAccountSlot(slot);
+                      setColabBudgetConfig({ activeAccountLabel: slot });
+                      setTick((t) => t + 1);
+                    }}
+                  >
+                    {slot}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Własne limity użytkownika */}
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 10 }}>
+              <label style={{ fontSize: 11 }}>
+                Pula całkowita (CU)
+                <input className="input" inputMode="decimal" value={poolCu} onChange={(e) => setPoolCu(e.target.value)} style={{ marginTop: 3 }} />
+              </label>
+              <label style={{ fontSize: 11 }}>
+                Limit na sesję (CU, 0=brak)
+                <input className="input" inputMode="decimal" value={sessionCu} onChange={(e) => setSessionCu(e.target.value)} style={{ marginTop: 3 }} />
+              </label>
+              <label style={{ fontSize: 11 }}>
+                Limit dzienny (CU, 0=brak)
+                <input className="input" inputMode="decimal" value={dailyCu} onChange={(e) => setDailyCu(e.target.value)} style={{ marginTop: 3 }} />
+              </label>
+              <label style={{ fontSize: 11 }}>
+                Limit miesięczny (CU, 0=brak)
+                <input className="input" inputMode="decimal" value={monthlyCu} onChange={(e) => setMonthlyCu(e.target.value)} style={{ marginTop: 3 }} />
+              </label>
+            </div>
+
+            <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, marginTop: 8, cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={autoDisconnectCu}
+                onChange={(e) => setAutoDisconnectCu(e.target.checked)}
+              />
+              <span>🛡 Automatycznie odłącz Google Colab po osiągnięciu limitu i przełącz na zapas (Ollama / darmowe API)</span>
+            </label>
+
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
+              <button type="button" className="btn primary" style={{ marginTop: 0, width: "auto", padding: "8px 14px", fontSize: 12 }} onClick={() => void saveColabLimits()}>
+                💾 Zapisz limity Colab
+              </button>
+              {isColabConfigured() && (
+                <>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ marginTop: 0, width: "auto", padding: "8px 12px", fontSize: 12 }}
+                    onClick={() => void checkActiveColabHealth(4500).then((st) => toast(st.state === "online" ? `🟢 Odświeżono: ${st.cuSpent ?? 0} CU (${st.latencyMs} ms)` : `🔴 ${st.error || "Colab offline"}`))}
+                  >
+                    🔄 Odśwież live
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ marginTop: 0, width: "auto", padding: "8px 12px", fontSize: 12 }}
+                    onClick={async () => {
+                      await disconnectColab();
+                      setTick((t) => t + 1);
+                      toast("🔌 Odłączono Colab GPU.");
+                    }}
+                  >
+                    🔌 Odłącz teraz
+                  </button>
+                </>
+              )}
+              {colabStats.totalSessions > 0 && (
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ marginTop: 0, width: "auto", padding: "8px 12px", fontSize: 12 }}
+                  onClick={() => {
+                    if (confirm("Wyzerować historię statystyk Google Colab?")) {
+                      clearColabTelemetry();
+                      setTick((t) => t + 1);
+                      toast("Wyczyszczono historię statystyk Colab.");
+                    }
+                  }}
+                >
+                  🗑 Wyzeruj statystyki Colab
+                </button>
+              )}
+            </div>
+
+            {colabStats.byGpu.length > 0 && (
+              <div style={{ marginTop: 10 }}>
+                <div className="status-detail" style={{ marginBottom: 4 }}>Zużycie wg GPU i konta:</div>
+                {colabStats.byGpu.map((g) => (
+                  <div className="status-row" key={g.key}>
+                    <div className="status-main">
+                      <div className="status-title">{g.key}</div>
+                      <div className="status-detail">{g.sessions} sesji · {g.calls} zapytań · {num(g.tokens)} tok</div>
+                    </div>
+                    <strong className="num-tab">{g.cuSpent} CU</strong>
+                  </div>
+                ))}
+                {colabStats.byAccount.length > 1 && colabStats.byAccount.map((acc) => (
+                  <div className="status-row" key={acc.key}>
+                    <div className="status-main">
+                      <div className="status-title">🏷 {acc.key}</div>
+                      <div className="status-detail">{acc.sessions} sesji · {acc.calls} zapytań</div>
+                    </div>
+                    <strong className="num-tab">{acc.cuSpent} CU</strong>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* === SEKCJA 2: KOSZTY CHMUROWYCH API (USD) === */}
+          <h3 style={{ margin: "10px 0 6px", fontSize: 14 }}>💸 Koszty API chmurowych (USD)</h3>
           {credits && (
             <div
               className="status-row"
@@ -130,7 +422,7 @@ export default function CostPanel({ onClose }: { onClose: () => void }) {
           )}
           {data.empty ? (
             <p className="muted" style={{ marginTop: 0 }}>
-              Brak danych o zużyciu. Koszty pojawią się po pierwszych odpowiedziach modeli
+              Brak danych o płatnych wywołaniach chmurowych. Koszty pojawią się po pierwszych odpowiedziach modeli
               raportujących tokeny (Claude, Gemini, Groq i zgodne z OpenAI).
             </p>
           ) : (
@@ -251,14 +543,14 @@ export default function CostPanel({ onClose }: { onClose: () => void }) {
                 className="btn"
                 style={{ marginTop: 18 }}
                 onClick={() => {
-                  if (confirm("Wyczyścić historię kosztów? (nieodwracalne)")) {
+                  if (confirm("Wyczyścić historię kosztów chmury? (nieodwracalne)")) {
                     clearUsage();
                     setTick((t) => t + 1);
                     toast("Wyczyszczono historię kosztów.");
                   }
                 }}
               >
-                🗑 Wyczyść historię kosztów
+                🗑 Wyczyść historię kosztów chmury
               </button>
             </>
           )}

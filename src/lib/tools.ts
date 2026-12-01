@@ -2497,6 +2497,161 @@ const tools: Tool[] = [
   },
   {
     def: {
+      name: "colab_stats_and_limits",
+      description:
+        "Sprawdź statystyki zużycia kredytów Google Colab GPU (dziś/tydzień/miesiąc/sesja, pozostałe godziny na T4/L4/A100/H100, aktywny model i GPU), zmień limity CU użytkownika (sessionLimitCu, dailyLimitCu, monthlyLimitCu, totalPoolCu, activeAccountLabel, autoDisconnectOnLimit) lub odłącz sesję Colab.",
+      input_schema: obj(
+        {
+          action: str("Akcja: status (domyślna) | set_limits | disconnect"),
+          totalPoolCu: num("Łączna pula kredytów CU (np. 1200 lub 6000 dla 5×1200)"),
+          sessionLimitCu: num("Limit CU na jedną sesję (0 = wyłączony)"),
+          dailyLimitCu: num("Limit dzienny CU (0 = wyłączony)"),
+          monthlyLimitCu: num("Limit miesięczny CU (0 = wyłączony)"),
+          autoDisconnectOnLimit: { type: "boolean", description: "Auto-odłączenie Colaba po osiągnięciu limitu" },
+          activeAccountLabel: str("Etykieta aktywnej puli, np. Konto 1 .. Konto 5"),
+        },
+        [],
+      ),
+    },
+    run: async (args) => {
+      const a = args as {
+        action?: string;
+        totalPoolCu?: number;
+        sessionLimitCu?: number;
+        dailyLimitCu?: number;
+        monthlyLimitCu?: number;
+        autoDisconnectOnLimit?: boolean;
+        activeAccountLabel?: string;
+      };
+      const {
+        getColabUsageSummary,
+        pushLiveColabLimits,
+        setColabBudgetConfig,
+      } = await import("./colabTelemetry");
+      const { checkActiveColabHealth, disconnectColab, getColabBaseUrl, isColabConfigured } = await import("./colabConnect");
+      const action = String(a.action || "status").toLowerCase();
+
+      if (action === "disconnect") {
+        await disconnectColab();
+        return "🔌 Odłączono Google Colab GPU — zużycie CU zatrzymane po stronie JARVIS-a (pamiętaj zatrzymać komórkę ▶ w Colabie).";
+      }
+
+      const hasPatch =
+        a.totalPoolCu !== undefined ||
+        a.sessionLimitCu !== undefined ||
+        a.dailyLimitCu !== undefined ||
+        a.monthlyLimitCu !== undefined ||
+        a.autoDisconnectOnLimit !== undefined ||
+        a.activeAccountLabel !== undefined;
+
+      let liveSyncNote = "";
+      if (action === "set_limits" || hasPatch) {
+        const cfg = setColabBudgetConfig({
+          ...(a.totalPoolCu !== undefined ? { totalPoolCu: a.totalPoolCu } : {}),
+          ...(a.sessionLimitCu !== undefined ? { sessionLimitCu: a.sessionLimitCu } : {}),
+          ...(a.dailyLimitCu !== undefined ? { dailyLimitCu: a.dailyLimitCu } : {}),
+          ...(a.monthlyLimitCu !== undefined ? { monthlyLimitCu: a.monthlyLimitCu } : {}),
+          ...(a.autoDisconnectOnLimit !== undefined ? { autoDisconnectOnLimit: a.autoDisconnectOnLimit } : {}),
+          ...(a.activeAccountLabel !== undefined ? { activeAccountLabel: a.activeAccountLabel } : {}),
+        });
+        if (isColabConfigured() && a.sessionLimitCu && a.sessionLimitCu > 0) {
+          const pushed = await pushLiveColabLimits({
+            baseUrl: getColabBaseUrl(),
+            token: String(store.settings.keys?.modal || "").trim(),
+            cuLimit: cfg.sessionLimitCu,
+          });
+          liveSyncNote = pushed.ok ? " (zsynchronizowano również na żywo z serwerem Colab!)" : "";
+        }
+      }
+
+      if (isColabConfigured()) {
+        await checkActiveColabHealth(3500).catch(() => {});
+      }
+      const s = getColabUsageSummary(store.settings.modalUrl);
+      const hrs = s.hoursRemaining
+        .filter((h) => h.gpu === "L4" || h.gpu === "A100 40GB" || h.gpu === "H100")
+        .map((h) => `${h.gpu}: ~${h.hours} h`)
+        .join(" · ");
+      return [
+        `🚀 Google Colab GPU — Statystyki i Limity (${s.config.activeAccountLabel})${liveSyncNote}`,
+        `• Zużycie CU: dziś ${s.todayCu} CU · 7 dni ${s.weekCu} CU · 30 dni ${s.monthCu} CU · łącznie ${s.allTimeCu} / ${s.config.totalPoolCu} CU (zostało ${s.remainingPoolCu} CU)`,
+        `• Limity: sesja ${s.config.sessionLimitCu || "brak"} CU · dzień ${s.config.dailyLimitCu || "brak"} CU · miesiąc ${s.config.monthlyLimitCu || "brak"} CU · auto-odłączenie: ${s.config.autoDisconnectOnLimit ? "WŁ" : "WYŁ"}`,
+        `• Szacowany zapas godzin (${s.remainingPoolCu} CU): ${hrs}`,
+        s.activeSession
+          ? `• Aktywna sesja: ${s.activeSession.gpu} · ${s.activeSession.model} · ${s.activeSession.cuSpent} CU · ${s.activeSession.calls} zapytań`
+          : "• Brak aktywnej sesji Colab w tej chwili.",
+        s.limits.reason ? `• ⚠ ${s.limits.reason}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+    },
+  },
+  {
+    def: {
+      name: "jarvis_self_repair",
+      description:
+        "Wielopoziomowa autonomiczna samonaprawa JARVIS-a: quick (runtime, reset blokad, Colab, głos), full (+ audyt i budzenie usług Android APK / Ubuntu Desktop), code_fix (bezpieczna naprawa kodu JARVIS-a przez Jarvis Forge Autopilot z checkpointem i testami).",
+      input_schema: obj(
+        {
+          level: str("Poziom: quick | full (domyślny) | code_fix"),
+          problem: str("Opcjonalny opis problemu do naprawienia w kodzie (dla level='code_fix')"),
+        },
+        [],
+      ),
+    },
+    run: async (args) => {
+      const a = args as { level?: string; problem?: string };
+      const lvl = a.level === "quick" || a.level === "code_fix" ? a.level : "full";
+      const { runAutonomousSelfRepair } = await import("./selfRepairAgent");
+      const rep = await runAutonomousSelfRepair({ level: lvl, problemDescription: a.problem });
+      return [rep.summary, ...rep.steps.map((s) => `• ${s}`)].join("\n");
+    },
+  },
+  {
+    def: {
+      name: "jarvis_quick_setup",
+      description:
+        "1-klikowa konfiguracja całego JARVIS-a pod wybrany profil: colab_ultra (maksymalna moc z Google Colab + ochrona CU), android_apk (autonomia na telefonie w terenie) albo ubuntu_full (Ubuntu Desktop + Ollama + Live + Forge + OMNI-PILOT).",
+      input_schema: obj(
+        {
+          profile: str("Profil: colab_ultra | android_apk | ubuntu_full"),
+        },
+        ["profile"],
+      ),
+    },
+    run: async (args) => {
+      const a = args as { profile?: string };
+      const raw = String(a.profile || "colab_ultra").toLowerCase();
+      const profile = raw.includes("ubuntu") ? "ubuntu_full" : raw.includes("apk") || raw.includes("android") ? "android_apk" : "colab_ultra";
+      const { applyQuickSetupProfile } = await import("./selfRepairAgent");
+      const res = applyQuickSetupProfile(profile);
+      return `${res.summary}\n${res.changes.map((c) => `• ${c}`).join("\n")}`;
+    },
+  },
+  {
+    def: {
+      name: "ubuntu_apk_bridge",
+      description:
+        "Sprawdź gotowość platformy (Android APK: Accessibility/głos/Colab; Ubuntu Desktop: OMNI-PILOT/Ollama/JARVIS Live :3230/Forge :3210) i opcjonalnie automatycznie uruchom lokalne usługi Ubuntu.",
+      input_schema: obj(
+        {
+          wakeServices: { type: "boolean", description: "Czy spróbować automatycznie uruchomić lokalne usługi Ubuntu (domyślnie true)" },
+        },
+        [],
+      ),
+    },
+    run: async (args) => {
+      const a = args as { wakeServices?: boolean };
+      const { auditAndWakePlatform } = await import("./selfRepairAgent");
+      const res = await auditAndWakePlatform({ wakeServices: a.wakeServices !== false });
+      return [
+        res.summary,
+        ...res.checks.map((c) => `${c.ok ? "✅" : "⚠️"} ${c.label}: ${c.detail}${c.fixHint ? ` (naprawa: ${c.fixHint})` : ""}`),
+      ].join("\n");
+    },
+  },
+  {
+    def: {
       name: "decision_matrix",
       description: "Wielokryterialna Macierz Decyzji + Wartość Oczekiwana (EV) + Pre-Mortem: porównaj 2 lub więcej opcji życiowych/biznesowych/technicznych według kryteriów z wagami oraz prawdopodobieństwa sukcesu i zysku/straty.",
       input_schema: obj(

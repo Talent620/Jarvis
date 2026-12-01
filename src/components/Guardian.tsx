@@ -14,6 +14,7 @@ import { canSendDirect, hasBackendGmail, canSendGmailNative } from "../lib/maile
 import type { ManualCaps } from "../lib/manual";
 import { getEvents } from "../lib/errorLog";
 import ErrorRemedyCard from "./ErrorRemedyCard";
+import { applyQuickSetupProfile, runAutonomousSelfRepair } from "../lib/selfRepairAgent";
 
 // 🛡 Strażnik JARVISA — centralny panel dowodzenia. Guardian Core skanuje cały ekosystem przez
 // podagentów (AI, wydajność, głos, obrazy, integracje, aktualizacje), wystawia ocenę zdrowia 0–100,
@@ -257,6 +258,97 @@ export default function Guardian({ onClose, onRun }: { onClose: () => void; onRu
               </div>
             );
           })()}
+
+          {/* ⚡ Szybka konfiguracja 1-klik (Colab Ultra / Android APK / Ubuntu) + Autonomiczna Samonaprawa */}
+          <div className="journal-card" style={{ padding: "12px 14px", marginBottom: 10, border: "1px solid rgba(56, 189, 248, 0.3)" }}>
+            <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 6 }}>
+              ⚡ Szybka konfiguracja 1-klik & Autonomiczna Samonaprawa
+            </div>
+            <div className="chips" style={{ flexWrap: "wrap", gap: 6 }}>
+              <button
+                type="button"
+                className="chip"
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    const rep = await runAutonomousSelfRepair({ level: "full", onStep: (m) => setMsg(`🩹 ${m}`) });
+                    return { ok: rep.ok, message: rep.summary };
+                  })
+                }
+              >
+                🩺 Auto-Naprawa 1-klik (APK + Ubuntu)
+              </button>
+              <button
+                type="button"
+                className="chip"
+                disabled={busy}
+                title="Analizuje błędy z dziennika i uruchamia bezpieczną naprawę kodu JARVIS-a w Jarvis Forge (z checkpointem i testami)"
+                onClick={() =>
+                  void run(async () => {
+                    const rep = await runAutonomousSelfRepair({ level: "code_fix", onStep: (m) => setMsg(`🛠 ${m}`) });
+                    return { ok: rep.ok, message: rep.summary };
+                  })
+                }
+              >
+                🛠 Napraw kod JARVIS-a (Forge)
+              </button>
+              <button
+                type="button"
+                className="chip"
+                disabled={busy}
+                onClick={() => {
+                  const res = applyQuickSetupProfile("colab_ultra");
+                  setMsg(res.summary);
+                  toast(res.summary);
+                  void refresh();
+                }}
+              >
+                🚀 Profil: Colab Ultra
+              </button>
+              <button
+                type="button"
+                className="chip"
+                disabled={busy}
+                onClick={() => {
+                  const res = applyQuickSetupProfile("android_apk");
+                  setMsg(res.summary);
+                  toast(res.summary);
+                  void refresh();
+                }}
+              >
+                📱 Profil: Android APK
+              </button>
+              <button
+                type="button"
+                className="chip"
+                disabled={busy}
+                onClick={() => {
+                  const res = applyQuickSetupProfile("ubuntu_full");
+                  setMsg(res.summary);
+                  toast(res.summary);
+                  void refresh();
+                }}
+              >
+                🐧 Profil: Ubuntu Autonomia
+              </button>
+              {onRun && (
+                <button
+                  type="button"
+                  className="chip"
+                  disabled={busy}
+                  onClick={() => {
+                    onClose();
+                    onRun("costs");
+                  }}
+                >
+                  📊 Statystyki & Limity Colab CU
+                </button>
+              )}
+            </div>
+            <div className="muted" style={{ fontSize: 11, marginTop: 6 }}>
+              Na komputerze Ubuntu możesz też uruchomić 1 komendą: <code>npm run ubuntu:doctor</code> lub <code>npm run ubuntu:fix</code>.
+            </div>
+          </div>
 
           {/* 🧠 Opiekun: nawracający problem → trwała rada */}
           {(() => { const h = recurringHint(history); return h ? (

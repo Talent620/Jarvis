@@ -48,8 +48,10 @@ export function settingsFixes(s = store.settings): HealthItem[] {
   }
 
   // Model nie pasuje do dostawcy (np. po zmianie dostawcy) → resetuj na domyślny.
+  // Wyjątek: własny serwer GPU / Google Colab (provider === "modal" + modalUrl) może mieć dowolny model HuggingFace.
   const meta = PROVIDERS[s.provider as keyof typeof PROVIDERS];
-  if (s.provider !== "auto" && meta && s.model !== "auto" && s.model && !meta.models.some((m) => m.id === s.model)) {
+  const isCustomModalGpu = s.provider === "modal" && Boolean(s.modalUrl?.trim());
+  if (s.provider !== "auto" && !isCustomModalGpu && meta && s.model !== "auto" && s.model && !meta.models.some((m) => m.id === s.model)) {
     out.push({
       id: "model-mismatch", icon: "🧠", title: "Model nie pasuje do dostawcy", status: "warn",
       detail: `Ustawiony model „${s.model}" nie należy do ${meta.label} — zapytania mogą padać. Ustawię domyślny model tego dostawcy.`,

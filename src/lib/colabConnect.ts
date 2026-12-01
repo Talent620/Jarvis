@@ -14,6 +14,7 @@ import {
   probeColabHealth,
 } from "./jarvisLiveClient";
 import { extractColabPairingUrl } from "./intents";
+import { getColabUsageSummary, recordColabHealthSample } from "./colabTelemetry";
 import type { Settings } from "../types";
 
 export type ColabConnState = "disconnected" | "checking" | "online" | "offline";
@@ -188,6 +189,25 @@ export async function checkActiveColabHealth(timeoutMs = 5000): Promise<ColabRun
       const probe = await probeColabHealth(baseUrl, token, timeoutMs);
       const latencyMs = Math.max(1, Date.now() - t0);
       if (probe.ok) {
+        recordColabHealthSample({
+          endpoint: baseUrl,
+          gpu: probe.gpu || "Google Colab GPU",
+          vramGb: probe.vramGb,
+          model: probe.model || s.model,
+          cuSpent: probe.cuSpent,
+          cuLimit: probe.cuLimit,
+          latencyMs,
+        });
+        const usage = getColabUsageSummary(baseUrl);
+        if (usage.limits.exceeded && usage.config.autoDisconnectOnLimit) {
+          await disconnectColab();
+          return setRuntimeStatus({
+            configured: false,
+            state: "disconnected",
+            error: usage.limits.reason || "Osiągnięto ustawiony limit CU Google Colab — automatycznie odłączono.",
+            checkedAt: Date.now(),
+          });
+        }
         return setRuntimeStatus({
           configured: true,
           state: "online",
@@ -271,6 +291,16 @@ export async function connectColabFromInput(rawInput: string): Promise<ColabConn
     model: resolvedModel,
     modalUrl: `${parsed.url}/v1`,
     keys: { ...cur.keys, modal: parsed.token },
+  });
+
+  recordColabHealthSample({
+    endpoint: parsed.url,
+    gpu: probe.gpu || "Google Colab GPU",
+    vramGb: probe.vramGb,
+    model: resolvedModel,
+    cuSpent: probe.cuSpent,
+    cuLimit: probe.cuLimit,
+    latencyMs,
   });
 
   // Opcjonalnie podepnij też lokalny serwer PC JARVIS Live (:3230), ale z krótkim limitem czasu, żeby APK nie czekało.

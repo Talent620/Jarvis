@@ -1534,6 +1534,19 @@ export async function askJarvis(
         reportSuccess(provider, model, apiKey, lat);
         notePrimary(taskCls, provider, model, cls.reason);
         recordCall(provider, model, reply.usage, lat);
+        if (provider === "modal" && isColabModalEndpoint(store.settings.modalUrl)) {
+          void import("./colabTelemetry")
+            .then((m) =>
+              m.recordColabInferenceCall({
+                endpoint: store.settings.modalUrl || "",
+                model,
+                tokensIn: reply.usage?.inputTokens,
+                tokensOut: reply.usage?.outputTokens,
+                latencyMs: lat,
+              }),
+            )
+            .catch(() => {});
+        }
         return { ...reply, ...meta, ...(citations.length ? { citations } : {}) };
       } catch (e) {
         if (opts?.signal?.aborted) throw e;
