@@ -362,6 +362,8 @@ export const UNCENSORED_MODELS = new Set<string>([
   "dphn/Dolphin-Mistral-24B-Venice-Edition",
   "TheDrummer/Cydonia-24B-v4.3",
   "mlabonne/gemma-3-27b-it-abliterated",
+  "mlabonne/gemma-3-12b-it-abliterated",
+  "huihui-ai/Huihui-Qwen3-VL-32B-Instruct-abliterated",
   "huihui-ai/Qwen3-32B-abliterated",
   "huihui-ai/DeepSeek-R1-Distill-Qwen-32B-abliterated",
   "huihui-ai/Huihui-Qwen3.6-35B-A3B-abliterated",

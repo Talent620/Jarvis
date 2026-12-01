@@ -13,6 +13,7 @@ import { loadUsage } from "../lib/usageTelemetry";
 import { saveImageEdit, listImageHistory, removeImageEdit } from "../lib/imageHistory";
 import { buildZip, base64ToBytes } from "../lib/zip";
 import type { ImageEdit } from "../types";
+import { getColabStatus, isColabConfigured } from "../lib/colabConnect";
 import Guide from "./Guide";
 
 type Img = { data: string; mediaType: string };
@@ -120,7 +121,7 @@ export default function Studio({ onClose }: { onClose: () => void }) {
     setErr("");
     const sdOpts =
       model === "local-sd" ? { steps: sdSteps, width: sdSize, height: sdSize, denoising: sdDenoise }
-      : model === "pollinations" ? { width: sdSize, height: sdSize }
+      : model === "pollinations" || model === "colab-gpu" ? { width: Math.min(1024, sdSize), height: Math.min(1024, sdSize), denoising: sdDenoise }
       : undefined;
     if (model === "local-sd") setSdProgress(0);
     // Strażnik odmontowania: jeśli użytkownik zamknie Studio w trakcie, nie ruszamy stanu.
@@ -207,6 +208,7 @@ export default function Studio({ onClose }: { onClose: () => void }) {
   const modelReady = (id: ImageModelId): boolean => {
     const s = store.settings;
     if (id === "pollinations") return true; // darmowy, bez klucza
+    if (id === "colab-gpu") return isColabConfigured() && getColabStatus().state === "online";
     if (id === "gemini") return !!s.keys?.gemini?.trim() || !!s.studioKeys?.trim();
     if (id === "local-sd") return !!s.sdUrl?.trim();
     return !!s.falApiKey?.trim(); // fal-flux-kontext / fal-nano-banana
@@ -322,6 +324,27 @@ export default function Studio({ onClose }: { onClose: () => void }) {
               )}
               <label style={{ fontSize: 12 }}>Rozmiar: {sdSize}×{sdSize} px</label>
               <input type="range" min={512} max={1536} step={128} value={sdSize} onChange={(e) => setSdSize(Number(e.target.value))} disabled={busy} />
+            </div>
+          )}
+          {model === "colab-gpu" && (!isColabConfigured() || getColabStatus().state !== "online") && (
+            <p className="muted" style={{ fontSize: 12, color: "var(--gold)" }}>
+              🚀 Colab GPU (bez cenzury, 0 zł) — podłącz Google Colab w pasku u góry (⚡ Połącz Colab), by generować i edytować obrazy bez filtrów na swoim GPU.
+            </p>
+          )}
+          {model === "colab-gpu" && isColabConfigured() && getColabStatus().state === "online" && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 4, margin: "4px 0 8px" }}>
+              <p className="muted" style={{ fontSize: 12, margin: 0, color: "var(--ok,#22c55e)" }}>
+                🚀 Aktywny Colab GPU ({getColabStatus().gpu || "GPU"}) · silnik:{" "}
+                <b>{(getColabStatus().imageGenModel || "SDXL-Turbo").split("/").pop()}</b> · 🔓 bez cenzury · 0 zł
+              </p>
+              <label style={{ fontSize: 12 }}>Rozmiar: {Math.min(1024, sdSize)}×{Math.min(1024, sdSize)} px</label>
+              <input type="range" min={512} max={1024} step={128} value={Math.min(1024, sdSize)} onChange={(e) => setSdSize(Number(e.target.value))} disabled={busy} />
+              {inputs.length > 0 && (
+                <>
+                  <label style={{ fontSize: 12 }}>Siła zmian (edycja zdjęcia): {Math.round(sdDenoise * 100)}% <span className="muted">— niżej = bliżej oryginału</span></label>
+                  <input type="range" min={0.2} max={0.95} step={0.05} value={sdDenoise} onChange={(e) => setSdDenoise(Number(e.target.value))} disabled={busy} />
+                </>
+              )}
             </div>
           )}
           {model === "local-sd" && !store.settings.sdUrl?.trim() && (

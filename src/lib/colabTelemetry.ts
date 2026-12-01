@@ -42,6 +42,10 @@ export interface ColabBudgetConfig {
   calibratedSpentBaselineCu?: number;
   /** Timestamp ostatniej kalibracji salda (ms). */
   calibratedAt?: number;
+  /** Auto-Idle Guard: po ilu minutach bez rozmów automatycznie zatrzymać serwer Colab (0 = wyłączony). */
+  idleShutdownMinutes?: number;
+  /** Hybrydowy Smart CU-Saver: proste pytania idą na 0-CU refleks/lokalny, ciężkie i bez cenzury na Colab GPU. */
+  smartCuSaver?: boolean;
 }
 
 export interface ColabSessionRecord {
@@ -162,6 +166,8 @@ function loadState(): ColabTelemetryState {
       monthlyLimitCu: Math.max(0, Number(cfg.monthlyLimitCu ?? DEFAULT_CONFIG.monthlyLimitCu) || 0),
       autoDisconnectOnLimit: cfg.autoDisconnectOnLimit !== false,
       activeAccountLabel: String(cfg.activeAccountLabel || DEFAULT_CONFIG.activeAccountLabel).trim() || "Konto 1",
+      idleShutdownMinutes: Math.max(0, Math.min(120, Number(cfg.idleShutdownMinutes ?? 20) || 0)),
+      smartCuSaver: Boolean(cfg.smartCuSaver),
       ...(typeof cfg.calibratedBalanceCu === "number" && Number.isFinite(cfg.calibratedBalanceCu)
         ? {
             calibratedBalanceCu: Math.max(0, round2(cfg.calibratedBalanceCu)),
@@ -211,6 +217,12 @@ export function setColabBudgetConfig(patch: Partial<ColabBudgetConfig>): ColabBu
       patch.activeAccountLabel !== undefined
         ? String(patch.activeAccountLabel || "Konto 1").trim().slice(0, 32) || "Konto 1"
         : st.config.activeAccountLabel,
+    idleShutdownMinutes:
+      patch.idleShutdownMinutes !== undefined
+        ? Math.max(0, Math.min(120, Math.round(Number(patch.idleShutdownMinutes) || 0)))
+        : (st.config.idleShutdownMinutes ?? 20),
+    smartCuSaver:
+      patch.smartCuSaver !== undefined ? Boolean(patch.smartCuSaver) : Boolean(st.config.smartCuSaver),
     ...(!clearCalibration && typeof st.config.calibratedBalanceCu === "number"
       ? {
           calibratedBalanceCu: st.config.calibratedBalanceCu,
@@ -383,12 +395,13 @@ export function recordColabInferenceCall(call: {
   saveState(st);
 }
 
-/** Wyślij zaktualizowany limit CU/czasu bezpośrednio do działającego serwera Colab (jeśli wspiera /api/limits). */
+/** Wyślij zaktualizowany limit CU/czasu/auto-idle bezpośrednio do działającego serwera Colab (jeśli wspiera /api/limits). */
 export async function pushLiveColabLimits(opts: {
   baseUrl: string;
   token: string;
   cuLimit?: number;
   sessionMaxMin?: number;
+  idleStopMin?: number;
 }): Promise<{ ok: boolean; error?: string }> {
   const base = normalizeEndpointKey(opts.baseUrl);
   const tok = String(opts.token || "").trim();
@@ -406,6 +419,7 @@ export async function pushLiveColabLimits(opts: {
       body: JSON.stringify({
         ...(typeof opts.cuLimit === "number" && opts.cuLimit > 0 ? { cu_limit: opts.cuLimit } : {}),
         ...(typeof opts.sessionMaxMin === "number" && opts.sessionMaxMin > 0 ? { session_max_min: opts.sessionMaxMin } : {}),
+        ...(typeof opts.idleStopMin === "number" && opts.idleStopMin >= 0 ? { idle_stop_min: opts.idleStopMin } : {}),
       }),
       signal: ctrl.signal,
     });
@@ -416,6 +430,27 @@ export async function pushLiveColabLimits(opts: {
   } finally {
     clearTimeout(timer);
   }
+}
+
+const HEAVY_OR_UNCENSORED_RE =
+  /bez cenzury|uncensored|napisz kod|refaktor|architektur|strategi|analiz[aeęy]|wygeneruj|opowiadani|scenariusz|esej|szczeg[oó][lł]ow|dlaczego|por[oó]wnaj/i;
+
+/**
+ * Pure: czy w trybie Smart CU-Saver tę prostą wiadomość warto puścić przez darmowy 0-CU refleks
+ * (np. Ollama / Groq / Gemini), oszczędzając moc i kredyty Google Colab GPU na ciężkie/kreatywne/bez-cenzury pytania.
+ */
+export function shouldUseFreeReflexToSaveColabCu(
+  text: string,
+  opts: { hasImage?: boolean; complex?: boolean; kind?: string; uncensored?: boolean } = {},
+): boolean {
+  const cfg = getColabBudgetConfig();
+  if (!cfg.smartCuSaver) return false;
+  if (opts.hasImage || opts.complex || opts.uncensored) return false;
+  if (opts.kind && opts.kind !== "simple") return false;
+  const clean = String(text || "").trim();
+  if (!clean || clean.length > 140) return false;
+  if (HEAVY_OR_UNCENSORED_RE.test(clean)) return false;
+  return true;
 }
 
 export function clearColabTelemetry(): void {

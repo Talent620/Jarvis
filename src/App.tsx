@@ -143,6 +143,7 @@ import {
   dismissClipboardColabSuggestion,
   getColabStatus,
   isColabConfigured,
+  shutdownColabServerNow,
   subscribeColabStatus,
   tryAutonomousColabDiscovery,
   type ColabRuntimeStatus,
@@ -1956,8 +1957,11 @@ export default function App() {
                           {[
                             colabStatus.latencyMs != null ? `ping ${colabStatus.latencyMs} ms` : "",
                             colabStatus.tokensPerSec != null && colabStatus.tokensPerSec > 0 ? `${colabStatus.tokensPerSec} tok/s` : "",
+                            colabStatus.visionReady ? "👁 Wizja" : "",
+                            colabStatus.imageGenReady ? "🎨 Obrazy" : "",
                             colabStatus.voiceTts ? "🎙 PL TTS" : "",
                             colabStatus.voiceAsr ? "Whisper" : "",
+                            colabStatus.idleMin != null && colabStatus.idleMin >= 5 ? `bezczynny ${colabStatus.idleMin} min` : "",
                             colabStatus.expiresInMin != null ? `auto-stop ~${colabStatus.expiresInMin} min` : "",
                           ].filter(Boolean).join(" · ")}
                         </span>
@@ -1965,7 +1969,7 @@ export default function App() {
                     )}
                   </div>
 
-                  {/* ⚡ Saldo Google Colab CU (zawsze pod ręką + synchronizacja 1 klikiem) */}
+                  {/* ⚡ Saldo Google Colab CU (zawsze pod ręką + synchronizacja 1 klikiem + Smart CU-Saver) */}
                   {(() => {
                     const remPct = colabUsage.config.totalPoolCu > 0
                       ? Math.max(0, Math.min(100, Math.round((colabUsage.remainingPoolCu / colabUsage.config.totalPoolCu) * 100)))
@@ -1973,6 +1977,13 @@ export default function App() {
                     const barColor = remPct <= 10 ? "var(--danger,#ff6b6b)" : remPct <= 25 ? "var(--gold)" : "var(--ok,#22c55e)";
                     const rate = colabStatus.cuRatePerHour || colabUsage.activeRateCuPerHour;
                     const hrsLeft = rate > 0 ? Math.round((colabUsage.remainingPoolCu / rate) * 10) / 10 : colabUsage.activeGpuHoursLeft;
+                    const idleStopMin = colabStatus.idleStopMin ?? colabUsage.config.idleShutdownMinutes ?? 20;
+                    const idleWarn =
+                      brainSummary.isColab &&
+                      colabStatus.state === "online" &&
+                      colabStatus.idleMin != null &&
+                      idleStopMin > 0 &&
+                      colabStatus.idleMin >= Math.max(5, idleStopMin - 5);
                     return (
                       <div className="journal-card" style={{ padding: "8px 10px", marginTop: 8, marginBottom: 6 }}>
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, fontSize: 12 }}>
@@ -1980,17 +1991,32 @@ export default function App() {
                             ⚡ <b>Saldo Colab:</b>{" "}
                             <b style={{ color: barColor }}>{colabUsage.remainingPoolCu}</b> / {colabUsage.config.totalPoolCu} CU
                           </span>
-                          <button
-                            type="button"
-                            className="brain-model-chip"
-                            style={{ padding: "2px 7px", fontSize: 11 }}
-                            onClick={() => {
-                              setEditingBalance((v) => !v);
-                              setBalanceDraft(String(colabUsage.remainingPoolCu));
-                            }}
-                          >
-                            {editingBalance ? "Anuluj" : "✏ Ustaw saldo"}
-                          </button>
+                          <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+                            <button
+                              type="button"
+                              className={`brain-model-chip ${colabUsage.config.smartCuSaver ? "active" : ""}`}
+                              style={{ padding: "2px 7px", fontSize: 10.5 }}
+                              title="Proste, krótkie pytania kieruj na 0-CU refleks/lokalny; kod, obrazy, bez cenzury i trudne na Colab GPU"
+                              onClick={() => {
+                                const next = !colabUsage.config.smartCuSaver;
+                                setColabBudgetConfig({ smartCuSaver: next });
+                                toast(next ? "🌿 Smart CU-Saver WŁ — proste pytania nie palą CU!" : "⚡ Smart CU-Saver WYŁ — wszystko leci na Colab GPU.");
+                              }}
+                            >
+                              🌿 CU-Saver {colabUsage.config.smartCuSaver ? "WŁ" : "WYŁ"}
+                            </button>
+                            <button
+                              type="button"
+                              className="brain-model-chip"
+                              style={{ padding: "2px 7px", fontSize: 11 }}
+                              onClick={() => {
+                                setEditingBalance((v) => !v);
+                                setBalanceDraft(String(colabUsage.remainingPoolCu));
+                              }}
+                            >
+                              {editingBalance ? "Anuluj" : "✏ Ustaw saldo"}
+                            </button>
+                          </div>
                         </div>
                         <div style={{ height: 5, borderRadius: 4, background: "var(--surface-2)", overflow: "hidden", margin: "5px 0" }}>
                           <div style={{ height: "100%", width: `${remPct}%`, background: barColor }} />
@@ -1998,7 +2024,13 @@ export default function App() {
                         <div className="muted" style={{ fontSize: 11 }}>
                           Zapas ~<b>{hrsLeft} h</b> ({rate} CU/h) · Dziś: <b>{colabUsage.todayCu} CU</b>
                           {colabStatus.cuSpent != null ? ` · Sesja: ${colabStatus.cuSpent} CU` : ""}
+                          {idleStopMin > 0 ? ` · Auto-Idle: ${idleStopMin} min` : ""}
                         </div>
+                        {idleWarn && (
+                          <div style={{ marginTop: 5, fontSize: 11, color: "var(--gold)" }}>
+                            ⏱ Colab bezczynny od <b>{colabStatus.idleMin} min</b> (auto-stop przy {idleStopMin} min) — kliknij <b>⏹ Zatrzymaj Colab</b> poniżej, aby natychmiast zatrzymać pobór CU.
+                          </div>
+                        )}
                         {editingBalance && (
                           <div style={{ display: "flex", gap: 5, marginTop: 6, flexWrap: "wrap", alignItems: "center" }}>
                             <input
@@ -2125,7 +2157,7 @@ export default function App() {
                               type="button"
                               className={`brain-model-chip ${m.active ? "active" : ""}`}
                               disabled={!m.fits || Boolean(modelSwitchBusy)}
-                              title={`${m.tagline} (~${m.estVramGb} GB VRAM)${m.fits ? "" : " — wymaga mocniejszego GPU (np. A100)"}`}
+                              title={`${m.tagline} (~${m.estVramGb} GB VRAM)${m.vision ? " · 👁 obsługuje zdjęcia i zrzuty ekranu" : ""}${m.fits ? "" : " — wymaga mocniejszego GPU (np. A100)"}`}
                               onClick={async () => {
                                 if (m.active || !m.fits) return;
                                 setModelSwitchBusy(m.label);
@@ -2139,7 +2171,7 @@ export default function App() {
                                 }
                               }}
                             >
-                              {m.badge} {m.label}{m.uncensored ? " 🔓" : ""}{m.fits ? "" : " 🔒"}
+                              {m.badge} {m.label}{m.vision ? " 👁" : ""}{m.uncensored ? " 🔓" : ""}{m.fits ? "" : " 🔒"}
                             </button>
                           ))}
                       </div>
@@ -2216,6 +2248,18 @@ export default function App() {
                     >
                       ☎ Rozmowa na żywo
                     </button>
+                    {brainSummary.isColab && colabStatus.imageGenReady && (
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => {
+                          setShowBrainPopover(false);
+                          setShowStudio(true);
+                        }}
+                      >
+                        🎨 Obrazy (Colab 0 zł)
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="btn"
@@ -2255,18 +2299,33 @@ export default function App() {
                       ↗ Otwórz Colab
                     </a>
                     {brainSummary.isColab ? (
-                      <button
-                        type="button"
-                        className="btn"
-                        onClick={async () => {
-                          await disconnectColab();
-                          setColabCatalog([]);
-                          setShowBrainPopover(false);
-                          toast("🔌 Odłączono Google Colab GPU.");
-                        }}
-                      >
-                        🔌 Odłącz Colab
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          className="btn"
+                          style={{ borderColor: "rgba(239,68,68,0.45)", color: "#fca5a5" }}
+                          onClick={async () => {
+                            const out = await shutdownColabServerNow();
+                            setColabCatalog([]);
+                            setShowBrainPopover(false);
+                            toast(out.message);
+                          }}
+                        >
+                          ⏹ Zatrzymaj Colab
+                        </button>
+                        <button
+                          type="button"
+                          className="btn"
+                          onClick={async () => {
+                            await disconnectColab();
+                            setColabCatalog([]);
+                            setShowBrainPopover(false);
+                            toast("🔌 Odłączono Google Colab GPU.");
+                          }}
+                        >
+                          🔌 Odłącz Colab
+                        </button>
+                      </>
                     ) : (
                       <button
                         type="button"

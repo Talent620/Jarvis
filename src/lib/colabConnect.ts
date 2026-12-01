@@ -13,6 +13,7 @@ import {
   fetchLiveServerColabPairing,
   parseColabPairingInput,
   probeColabHealth,
+  shutdownColabRemote,
 } from "./jarvisLiveClient";
 import { extractColabPairingUrl } from "./intents";
 import { getColabUsageSummary, recordColabHealthSample, setActualColabBalance } from "./colabTelemetry";
@@ -29,8 +30,13 @@ export interface ColabRuntimeStatus {
   vramFreeGb?: number;
   model?: string;
   uncensored?: boolean;
+  visionReady?: boolean;
+  imageGenReady?: boolean;
+  imageGenModel?: string;
   sessionId?: string;
   uptimeSec?: number;
+  idleMin?: number;
+  idleStopMin?: number;
   cuSpent?: number;
   cuLimit?: number;
   cuRatePerHour?: number;
@@ -110,6 +116,7 @@ export function shortModelLabel(raw?: string): string {
   if (/valkyrie.*49b/i.test(tail)) return "Valkyrie-49B";
   if (/skyfall.*36b/i.test(tail)) return "Skyfall-36B";
   if (/qwen3\.6.*35b/i.test(tail)) return "Qwen3.6-35B";
+  if (/qwen3-vl.*32b/i.test(tail)) return "Qwen3-VL-32B";
   if (/deepseek-r1.*32b/i.test(tail)) return "DeepSeek-R1-32B";
   if (/deepseek-r1.*14b/i.test(tail)) return "DeepSeek-R1-14B";
   if (/qwen3.*32b/i.test(tail)) return "Qwen3-32B";
@@ -258,8 +265,13 @@ export async function checkActiveColabHealth(
           vramFreeGb: probe.vramFreeGb,
           model: resolvedModel,
           uncensored: probe.uncensored ?? isUncensored(resolvedModel),
+          visionReady: probe.visionReady,
+          imageGenReady: probe.imageGenReady,
+          imageGenModel: probe.imageGenModel,
           sessionId: probe.sessionId,
           uptimeSec: probe.uptimeSec,
+          idleMin: probe.idleMin,
+          idleStopMin: probe.idleStopMin,
           cuSpent: probe.cuSpent,
           cuLimit: probe.cuLimit,
           cuRatePerHour: probe.cuRatePerHour,
@@ -389,8 +401,13 @@ export async function connectColabFromInput(rawInput: string): Promise<ColabConn
     vramFreeGb: probe.vramFreeGb,
     model: resolvedModel,
     uncensored: probe.uncensored ?? isUncensored(resolvedModel),
+    visionReady: probe.visionReady,
+    imageGenReady: probe.imageGenReady,
+    imageGenModel: probe.imageGenModel,
     sessionId: probe.sessionId,
     uptimeSec: probe.uptimeSec,
+    idleMin: probe.idleMin,
+    idleStopMin: probe.idleStopMin,
     cuSpent: probe.cuSpent,
     cuLimit: probe.cuLimit,
     cuRatePerHour: probe.cuRatePerHour,
@@ -407,9 +424,12 @@ export async function connectColabFromInput(rawInput: string): Promise<ColabConn
   });
 
   const cuPart = probe.cuSpent != null && probe.cuLimit != null ? ` · ${probe.cuSpent}/${probe.cuLimit} CU` : "";
-  const audioPart = probe.voiceTts || probe.voiceAsr
-    ? ` · 🎙 ${[probe.voiceTts ? "Głos Neural PL" : "", probe.voiceAsr ? "Whisper ASR" : ""].filter(Boolean).join(" + ")}`
-    : "";
+  const caps: string[] = [];
+  if (probe.voiceTts) caps.push("Głos Neural PL");
+  if (probe.voiceAsr) caps.push("Whisper ASR");
+  if (probe.visionReady) caps.push("Wizja");
+  if (probe.imageGenReady) caps.push("Obrazy bez cenzury");
+  const audioPart = caps.length ? ` · 🎙 ${caps.join(" + ")}` : "";
   const scopePart = liveAttached
     ? "Podpięto do telefonu/czatu ORAZ serwera PC (:3230)."
     : "Podpięto bezpośrednio do JARVIS-a (działa bez PC!).";
@@ -563,6 +583,68 @@ export async function disconnectColab(): Promise<ColabRuntimeStatus> {
     store.setSettings({ provider: "auto", model: "auto" });
   }
   return setRuntimeStatus({ configured: false, state: "disconnected" });
+}
+
+export function isColabVisionReady(): boolean {
+  return runtimeStatus.state === "online" && Boolean(runtimeStatus.visionReady);
+}
+
+export function isColabImageGenReady(): boolean {
+  return runtimeStatus.state === "online" && Boolean(runtimeStatus.imageGenReady);
+}
+
+export interface ColabRemoteShutdownOutcome {
+  ok: boolean;
+  remoteStopped: boolean;
+  cuSpent?: number;
+  message: string;
+}
+
+/**
+ * Zdalnie zatrzymuje serwer Google Colab (`POST /api/shutdown`), zwalnia GPU i odłącza w JARVIS,
+ * dzięki czemu kredyty CU przestają się zużywać natychmiast bez otwierania karty Colab.
+ */
+export async function shutdownColabServerNow(timeoutMs = 5000): Promise<ColabRemoteShutdownOutcome> {
+  const base = getColabBaseUrl();
+  const tok = primaryKey("modal");
+  if (!base) {
+    await disconnectColab();
+    return {
+      ok: true,
+      remoteStopped: false,
+      message: "Colab nie był podłączony.",
+    };
+  }
+  const prevGpu = runtimeStatus.gpu;
+  const prevVram = runtimeStatus.vramGb;
+  const prevModel = runtimeStatus.model;
+  const res = await shutdownColabRemote(base, tok, timeoutMs);
+  if (res.ok && res.cuSpent != null) {
+    recordColabHealthSample({
+      endpoint: base,
+      gpu: prevGpu,
+      vramGb: prevVram,
+      model: prevModel,
+      cuSpent: res.cuSpent,
+    });
+  }
+  await disconnectColab();
+  if (res.ok) {
+    return {
+      ok: true,
+      remoteStopped: true,
+      cuSpent: res.cuSpent,
+      message:
+        res.cuSpent != null
+          ? `⏹ Zatrzymano serwer Google Colab (sesja: ${res.cuSpent} CU) — nie pali już kredytów!`
+          : "⏹ Zatrzymano serwer Google Colab — nie pali już kredytów!",
+    };
+  }
+  return {
+    ok: true,
+    remoteStopped: false,
+    message: `🔌 Odłączono w JARVIS (serwer Colab nie odpowiedział na zdalny stop: ${res.error || "offline"} — sprawdź kartę Colab).`,
+  };
 }
 
 /**

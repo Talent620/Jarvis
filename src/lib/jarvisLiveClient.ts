@@ -246,8 +246,13 @@ export interface ColabHealthResult {
   vramFreeGb?: number;
   model?: string;
   uncensored?: boolean;
+  visionReady?: boolean;
+  imageGenReady?: boolean;
+  imageGenModel?: string;
   sessionId?: string;
   uptimeSec?: number;
+  idleMin?: number;
+  idleStopMin?: number;
   cuSpent?: number;
   cuLimit?: number;
   cuRatePerHour?: number;
@@ -289,8 +294,13 @@ export async function probeColabHealth(url: string, token: string, timeoutMs = 4
       vramFreeGb: typeof data.vram_free_gb === "number" ? data.vram_free_gb : undefined,
       model: data.model || undefined,
       uncensored: typeof data.uncensored === "boolean" ? data.uncensored : undefined,
+      visionReady: typeof data.vision_ready === "boolean" ? data.vision_ready : undefined,
+      imageGenReady: typeof data.image_gen_ready === "boolean" ? data.image_gen_ready : undefined,
+      imageGenModel: typeof data.image_gen_model === "string" ? data.image_gen_model : undefined,
       sessionId: typeof data.session_id === "string" ? data.session_id : undefined,
       uptimeSec: typeof data.uptime_sec === "number" ? data.uptime_sec : undefined,
+      idleMin: typeof data.idle_min === "number" ? data.idle_min : undefined,
+      idleStopMin: typeof data.idle_stop_min === "number" ? data.idle_stop_min : undefined,
       cuSpent: typeof data.cu_spent === "number" ? data.cu_spent : undefined,
       cuLimit: typeof data.cu_limit === "number" ? data.cu_limit : undefined,
       cuRatePerHour: typeof data.cu_rate_per_hour === "number" ? data.cu_rate_per_hour : undefined,
@@ -305,6 +315,41 @@ export async function probeColabHealth(url: string, token: string, timeoutMs = 4
     };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : "Brak połączenia z adresem Colab." };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Zdalnie zatrzymaj aktywny serwer Google Colab GPU (POST /api/shutdown), aby natychmiast przestać spalać CU. */
+export async function shutdownColabRemote(
+  url: string,
+  token: string,
+  timeoutMs = 5000,
+): Promise<{ ok: boolean; cuSpent?: number; error?: string }> {
+  const base = String(url || "").trim().replace(/\/+$/, "");
+  const tok = String(token || "").trim();
+  if (!base || !tok) return { ok: false, error: "Brak aktywnego połączenia z Google Colab." };
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${base}/api/shutdown`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${tok}`,
+        "X-Colab-Token": tok,
+      },
+      body: "{}",
+      signal: ctrl.signal,
+    });
+    if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
+    const data = (await res.json().catch(() => null)) as { ok?: boolean; cu_spent?: number } | null;
+    return {
+      ok: Boolean(data?.ok ?? true),
+      cuSpent: typeof data?.cu_spent === "number" ? data.cu_spent : undefined,
+    };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Błąd sieci przy zatrzymywaniu Colab." };
   } finally {
     clearTimeout(timer);
   }

@@ -32,6 +32,7 @@ import {
   getColabBaseUrl,
   isColabConfigured,
   shortModelLabel,
+  shutdownColabServerNow,
 } from "../lib/colabConnect";
 import { buildPersonalTrainingDatasetJsonl, COLAB_TRAINER_NOTEBOOK_URL } from "../lib/modelHub";
 
@@ -55,7 +56,9 @@ export default function CostPanel({ onClose }: { onClose: () => void }) {
   const [sessionCu, setSessionCu] = useState(String(initColabCfg.sessionLimitCu));
   const [dailyCu, setDailyCu] = useState(String(initColabCfg.dailyLimitCu));
   const [monthlyCu, setMonthlyCu] = useState(String(initColabCfg.monthlyLimitCu));
+  const [idleMinLimit, setIdleMinLimit] = useState(String(initColabCfg.idleShutdownMinutes ?? 20));
   const [autoDisconnectCu, setAutoDisconnectCu] = useState(initColabCfg.autoDisconnectOnLimit);
+  const [smartCuSaver, setSmartCuSaver] = useState(Boolean(initColabCfg.smartCuSaver));
   const [accountSlot, setAccountSlot] = useState(initColabCfg.activeAccountLabel);
   const [balanceInput, setBalanceInput] = useState("");
 
@@ -112,15 +115,18 @@ export default function CostPanel({ onClose }: { onClose: () => void }) {
       sessionLimitCu: Math.max(0, Number(sessionCu) || 0),
       dailyLimitCu: Math.max(0, Number(dailyCu) || 0),
       monthlyLimitCu: Math.max(0, Number(monthlyCu) || 0),
+      idleShutdownMinutes: Math.max(0, Math.round(Number(idleMinLimit) || 0)),
       autoDisconnectOnLimit: autoDisconnectCu,
+      smartCuSaver,
       activeAccountLabel: accountSlot,
     });
     let liveSync = "";
-    if (isColabConfigured() && cfg.sessionLimitCu > 0) {
+    if (isColabConfigured()) {
       const r = await pushLiveColabLimits({
         baseUrl: getColabBaseUrl(),
         token: String(store.settings.keys?.modal || "").trim(),
         cuLimit: cfg.sessionLimitCu,
+        idleStopMin: cfg.idleShutdownMinutes,
       });
       if (r.ok) liveSync = " · zsynchronizowano z działającym Colabem!";
     }
@@ -138,7 +144,9 @@ export default function CostPanel({ onClose }: { onClose: () => void }) {
       sessionLimitCu: sess,
       dailyLimitCu: daily,
       monthlyLimitCu: monthly,
+      idleShutdownMinutes: Math.max(0, Math.round(Number(idleMinLimit) || 0)),
       autoDisconnectOnLimit: autoDisconnectCu,
+      smartCuSaver,
       activeAccountLabel: accountSlot,
     });
     setTick((t) => t + 1);
@@ -358,6 +366,10 @@ export default function CostPanel({ onClose }: { onClose: () => void }) {
                 Limit miesięczny (CU, 0=brak)
                 <input className="input" inputMode="decimal" value={monthlyCu} onChange={(e) => setMonthlyCu(e.target.value)} style={{ marginTop: 3 }} />
               </label>
+              <label style={{ fontSize: 11, gridColumn: "1 / -1" }}>
+                ⏱ Auto-Idle Stop na Colabie (min bezczynności, 0 = wyłączony)
+                <input className="input" inputMode="numeric" value={idleMinLimit} onChange={(e) => setIdleMinLimit(e.target.value)} style={{ marginTop: 3 }} />
+              </label>
             </div>
 
             <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, marginTop: 8, cursor: "pointer" }}>
@@ -367,6 +379,21 @@ export default function CostPanel({ onClose }: { onClose: () => void }) {
                 onChange={(e) => setAutoDisconnectCu(e.target.checked)}
               />
               <span>🛡 Automatycznie odłącz Google Colab po osiągnięciu limitu i przełącz na zapas (Ollama / darmowe API)</span>
+            </label>
+
+            <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, marginTop: 6, cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={smartCuSaver}
+                onChange={(e) => {
+                  const next = e.target.checked;
+                  setSmartCuSaver(next);
+                  setColabBudgetConfig({ smartCuSaver: next });
+                  setTick((t) => t + 1);
+                  toast(next ? "🌿 Włączono Smart CU-Saver — proste pytania pójdą na 0-CU zapas, trudne na Colab GPU." : "⚡ Wyłączono Smart CU-Saver — wszystko leci prosto na Colab GPU.");
+                }}
+              />
+              <span>🌿 Hybrydowy Smart CU-Saver (proste krótkie pytania kieruj na 0-CU refleks/lokalny, a kod, obrazy, bez cenzury i trudne zadania na Colab GPU)</span>
             </label>
 
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
@@ -382,6 +409,18 @@ export default function CostPanel({ onClose }: { onClose: () => void }) {
                     onClick={() => void checkActiveColabHealth(4500).then((st) => toast(st.state === "online" ? `🟢 Odświeżono: ${st.cuSpent ?? 0} CU (${st.latencyMs} ms)` : `🔴 ${st.error || "Colab offline"}`))}
                   >
                     🔄 Odśwież live
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ marginTop: 0, width: "auto", padding: "8px 12px", fontSize: 12, borderColor: "rgba(239,68,68,0.45)", color: "#fca5a5" }}
+                    onClick={async () => {
+                      const out = await shutdownColabServerNow();
+                      setTick((t) => t + 1);
+                      toast(out.message);
+                    }}
+                  >
+                    ⏹ Zatrzymaj serwer Colab
                   </button>
                   <button
                     type="button"

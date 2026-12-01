@@ -29,12 +29,13 @@ export interface ColabCatalogItem {
   paramsB: number;
   estVramGb: number;
   uncensored: boolean;
+  vision?: boolean;
   recommendedGpu: "T4" | "L4" | "A100";
   fits?: boolean;
   active?: boolean;
 }
 
-/** Wyselekcjonowany katalog najlepszych modeli open-weights dla T4 / L4 / A100 / H100 (w tym bardzo mocne modele 100% bez cenzury). */
+/** Wyselekcjonowany katalog najlepszych modeli open-weights dla T4 / L4 / A100 / H100 (w tym bardzo mocne modele 100% bez cenzury i Wizja). */
 export const COLAB_MODEL_CATALOG: ColabCatalogItem[] = [
   {
     id: "dphn/Dolphin-Mistral-24B-Venice-Edition",
@@ -59,12 +60,35 @@ export const COLAB_MODEL_CATALOG: ColabCatalogItem[] = [
   {
     id: "mlabonne/gemma-3-27b-it-abliterated",
     label: "Gemma3-27B",
-    badge: "💎",
-    tagline: "Google Gemma 3 27B totalnie bez cenzury — wchodzi na L4!",
+    badge: "👁",
+    tagline: "Google Gemma 3 27B WIZJA + tekst totalnie bez cenzury — wchodzi na L4!",
     paramsB: 27,
     estVramGb: 18.4,
     uncensored: true,
+    vision: true,
     recommendedGpu: "L4",
+  },
+  {
+    id: "mlabonne/gemma-3-12b-it-abliterated",
+    label: "Gemma3-12B",
+    badge: "👁",
+    tagline: "Gemma 3 12B WIZJA + tekst bez cenzury — działa nawet na T4 i L4!",
+    paramsB: 12.2,
+    estVramGb: 9.8,
+    uncensored: true,
+    vision: true,
+    recommendedGpu: "T4",
+  },
+  {
+    id: "huihui-ai/Huihui-Qwen3-VL-32B-Instruct-abliterated",
+    label: "Qwen3-VL-32B",
+    badge: "👁",
+    tagline: "Potwór WIZJI 32B: analiza zdjęć i zrzutów ekranu bez cenzury (A100)",
+    paramsB: 32.8,
+    estVramGb: 21.6,
+    uncensored: true,
+    vision: true,
+    recommendedGpu: "A100",
   },
   {
     id: "huihui-ai/Qwen3-32B-abliterated",

@@ -56,6 +56,7 @@ import { budgetFilter, budgetGate, budgetState, recordCall } from "./autocore/bu
 import { discoveredModelsFor } from "./autocore/discovery";
 import { classifyTaskClass, rankForTask, notePrimary, promotionFor, checkRollback, type TaskClass } from "./autocore/router";
 import { registerGatewayExecutor } from "./autocore/gateway";
+import { shouldUseFreeReflexToSaveColabCu } from "./colabTelemetry";
 import type { AskCtx, JarvisReply, Msg, ProviderId, FallbackReasonKind } from "./providers/types";
 
 // Retry przy chwilowym błędzie sieci — z WYKŁADNICZYM backoffem + jitterem (do 2 ponowień).
@@ -387,8 +388,10 @@ export function routeOrder(
   if (s.provider === "auto" && (s.model === "auto" || !s.model)) {
     let provs = PROVIDER_LIST.filter((p) => hasCloudCreds(p.id, s));
     if (hasImage) {
-      const vis = provs.filter((p) => VISION_PROVIDERS.has(p.id));
-      if (vis.length) provs = vis; // do obrazu wybierz dostawcę z wizją
+      const vis = provs.filter((p) =>
+        VISION_PROVIDERS.has(p.id) || (p.id === "modal" && providerSupportsVision("modal", s.model)),
+      );
+      if (vis.length) provs = vis; // do obrazu wybierz dostawcę z wizją (w tym multimodalny Colab!)
     }
     const taskCls = opts.task ?? classifyTaskClass(last?.content || "", { hasImage });
     const costPressure = budgetState().level === "warn" || budgetState().level === "stop";
@@ -407,7 +410,9 @@ export function routeOrder(
     const resolved = resolveProvider();
     let candProvs = PROVIDER_LIST.filter((p) => hasCloudCreds(p.id, s));
     if (hasImage) {
-      const vis = candProvs.filter((p) => VISION_PROVIDERS.has(p.id));
+      const vis = candProvs.filter((p) =>
+        VISION_PROVIDERS.has(p.id) || (p.id === "modal" && providerSupportsVision("modal", s.model)),
+      );
       if (vis.length) candProvs = vis;
     }
     if (!resolved) {
@@ -427,6 +432,34 @@ export function routeOrder(
           .map((p) => ({ provider: p.id, model: modelFor(p.id, complex, hasImage) })),
         ...localTail.filter((l) => l.provider !== resolved.provider),
       ];
+    }
+  }
+
+  // 🌿 Hybrydowy Smart CU-Saver (opt-in): gdy aktywny jest Colab GPU (`modal`), a pytanie jest proste/krótkie,
+  // użyj darmowego refleksu (0 CU — np. Groq / Gemini / Ollama) na pierwszym miejscu, zachowując Colab jako zapas!
+  if (
+    base[0]?.provider === "modal" &&
+    isColabModalEndpoint(s.modalUrl) &&
+    shouldUseFreeReflexToSaveColabCu(last?.content || "", {
+      hasImage,
+      complex,
+      kind: cls.kind,
+      uncensored: s.unfilteredLocal,
+    })
+  ) {
+    const zeroCuIdx = base.findIndex(
+      (c, i) => i > 0 && (c.provider === "ollama" || c.provider === "webllm" || isFreeProvider(c.provider)),
+    );
+    if (zeroCuIdx > 0) {
+      const [reflex] = base.splice(zeroCuIdx, 1);
+      base.unshift(reflex);
+      logRouteDecision({
+        provider: reflex.provider,
+        model: reflex.model,
+        kind: cls.kind,
+        reason: "smart-cu-saver: 0 CU refleks",
+        fellBack: false,
+      });
     }
   }
 
