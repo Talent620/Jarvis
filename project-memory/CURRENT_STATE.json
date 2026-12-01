@@ -1,23 +1,17 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-01T12:15:18.760Z",
+  "generatedAt": "2026-12-01T12:25:40.542Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "8b0ddca3dbcd982c7397efac254d3b9c7bc61e15",
-    "shortCommit": "8b0ddca",
+    "commit": "08cd40dddc3156645f7115bc2f2785d36998e270",
+    "shortCommit": "08cd40d",
     "branch": "feat/jarvis-live-voice",
-    "dirty": true,
+    "dirty": false,
     "changes": [
-      "M project-memory/CURRENT_STATE.json",
-      " M project-memory/CURRENT_STATE.md",
-      " M project-memory/reports/build.json",
-      " M project-memory/reports/lint.json",
-      " M project-memory/reports/secret-scan.json",
-      " M project-memory/reports/test.json",
-      "?? project-memory/events/20261201T121518492Z-antigravity-jarvis-live-voice-intelligence.json"
+      "?? project-memory/events/20261201T122540267Z-antigravity-jarvis-live-apk-and-1click-start.json"
     ],
-    "worktreeFingerprint": "75d6ee6e4abbdd8aa87e6fac9e031f193b1bbf32b99502d3fcc0556fb2492d70"
+    "worktreeFingerprint": "f9cf14bbe7d2a4f885cf852294edf24cbbfb1f3698bb555f4da6bc65a06d669e"
   },
   "repository": {
     "status": "OK",
@@ -59,18 +53,18 @@
     },
     {
       "dir": "project-memory",
-      "files": 43
+      "files": 44
     },
     {
       "dir": "(root)",
       "files": 21
     },
     {
-      "dir": "electron",
-      "files": 19
+      "dir": "scripts",
+      "files": 20
     },
     {
-      "dir": "scripts",
+      "dir": "electron",
       "files": 19
     },
     {
@@ -368,7 +362,11 @@
     "forge:server",
     "forge:accept",
     "live:server",
+    "live:server:lan",
     "live:e2e",
+    "jarvis:start",
+    "jarvis:start:apk",
+    "jarvis:shortcut",
     "tools:verify",
     "quality",
     "memory:sync",
@@ -461,6 +459,16 @@
   ],
   "recentCommits": [
     {
+      "hash": "08cd40d",
+      "date": "2026-12-01T12:25:40Z",
+      "subject": "feat(live-voice,apk): add natural zero-preach voice personas, secure LAN/Tailscale APK pairing & 1-command Ubuntu launcher"
+    },
+    {
+      "hash": "fca61ee",
+      "date": "2026-12-01T12:15:19Z",
+      "subject": "docs(memory): record jarvis-live-voice-intelligence event & verified state (386/386, 3278/3278, 20/20 PL E2E)"
+    },
+    {
       "hash": "8b0ddca",
       "date": "2026-12-01T12:14:49Z",
       "subject": "test(live-voice,docs): Phase 6 unit/integration suites, 20/20 PL live-Ollama E2E, KV-cache/tools fixes, ADR-0010 & guide"
@@ -499,16 +507,6 @@
       "hash": "f08020d",
       "date": "2026-11-29T16:39:14Z",
       "subject": "fix(cognition,polymath,plugins): fix Polish l normalization, math defaults, validators, JSON string repair & ReDoS bounds"
-    },
-    {
-      "hash": "eba2e77",
-      "date": "2026-11-29T16:26:10Z",
-      "subject": "fix(core,resilience,vault,voice): harden consent gates, overflow alternation, Error Doctor & secret redaction"
-    },
-    {
-      "hash": "d8834c3",
-      "date": "2026-11-29T15:50:35Z",
-      "subject": "fix(security,electron,forge,proxy): harden SOP/CORS, workspace symlinks, Forge repo boundary, Worker SSRF & UI sanitization"
     }
   ],
   "checks": {
@@ -522,7 +520,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita 719aacf, HEAD to 8b0ddca — kod się różni",
+      "reason": "raport z commita 719aacf, HEAD to 08cd40d — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -535,7 +533,7 @@
         "problems": null
       },
       "status": "STALE",
-      "reason": "raport z commita 719aacf, HEAD to 8b0ddca — kod się różni",
+      "reason": "raport z commita 719aacf, HEAD to 08cd40d — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -549,7 +547,7 @@
         "tests": "Tests  3278 passed (3278)"
       },
       "status": "STALE",
-      "reason": "raport z commita 719aacf, HEAD to 8b0ddca — kod się różni",
+      "reason": "raport z commita 719aacf, HEAD to 08cd40d — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -562,7 +560,7 @@
         "built": "built in 16.21s"
       },
       "status": "STALE",
-      "reason": "raport z commita 719aacf, HEAD to 8b0ddca — kod się różni",
+      "reason": "raport z commita 719aacf, HEAD to 08cd40d — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -744,10 +742,18 @@
     ]
   },
   "events": {
-    "total": 23,
-    "valid": 23,
+    "total": 24,
+    "valid": 24,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261201T122540267Z-antigravity-jarvis-live-apk-and-1click-start.json",
+        "timestamp": "2026-12-01T12:25:40.267Z",
+        "agent": "antigravity",
+        "taskId": "jarvis-live-apk-and-1click-start",
+        "endCommit": "08cd40dddc3156645f7115bc2f2785d36998e270",
+        "nextStep": "Uruchom na Ubuntu npm run jarvis:start:apk (albo utwórz ikonę npm run jarvis:shortcut), wklej kod parowania w APK → Ustawienia → Głos, a opcjonalnie uruchom JARVIS_LIVE_COLAB.ipynb na GPU Colab Pro+."
+      },
       {
         "file": "project-memory/events/20261201T121518492Z-antigravity-jarvis-live-voice-intelligence.json",
         "timestamp": "2026-12-01T12:15:18.492Z",
@@ -819,20 +825,12 @@
         "taskId": "jarvis-forge-phase4-autopilot",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Skonfigurować darmowy klucz Kat. B lub lokalną Ollamę na docelowym Ubuntu i uruchomić npm run forge:accept; po recenzji właściciela zdecydować o merge feat/jarvis-forge-evolution do main."
-      },
-      {
-        "file": "project-memory/events/20261125T214734320Z-antigravity-jarvis-forge-adaptive-phase3.json",
-        "timestamp": "2026-11-25T21:47:34.320Z",
-        "agent": "antigravity",
-        "taskId": "jarvis-forge-adaptive-phase3",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Na fizycznym Ubuntu przetestować Adaptive Intelligence z prawdziwym darmowym API Kat. B (np. Gemini/Cerebras/Mistral) + lokalną Ollamą 7B-14B na GPU (npm run forge:accept), naprawić OOM L4 w deploy/modal_brain.py i ocenić gotowość gałęzi feat/jarvis-forge-evolution."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261201T121518492Z-antigravity-jarvis-live-voice-intelligence.json",
-    "text": "Na fizycznym Ubuntu uruchom ./scripts/install-live-service.sh, opcjonalnie zainstaluj faster-whisper/piper PL, a w Colab Pro+ uruchom JARVIS_LIVE_COLAB.ipynb (limit 120 CU) i zaimportuj benchmark_report.json skryptem scripts/apply_colab_benchmark.py."
+    "from": "project-memory/events/20261201T122540267Z-antigravity-jarvis-live-apk-and-1click-start.json",
+    "text": "Uruchom na Ubuntu npm run jarvis:start:apk (albo utwórz ikonę npm run jarvis:shortcut), wklej kod parowania w APK → Ustawienia → Głos, a opcjonalnie uruchom JARVIS_LIVE_COLAB.ipynb na GPU Colab Pro+."
   },
   "decisions": [
     {
@@ -882,5 +880,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "c80a944605679c9e96c42242976070a78e416b5919a496766f63577625184240"
+  "integrity": "dbfc58aeb61238a9b02af25089bf2401c89c6b56dc6cde6a3b6f90ec6d50ca12"
 }
