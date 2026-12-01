@@ -1,35 +1,35 @@
-<!-- GENERATED: scripts/sync-project-state.mjs · sha256:9a295eb748617c483294b8c1d215cb6983f799f92e955a93bf88ce1a2b082f9f · DO NOT EDIT -->
+<!-- GENERATED: scripts/sync-project-state.mjs · sha256:b2fcbf28083b1caa97a8a4b20671e1810d594470ff56bf2be78b18ef42783362 · DO NOT EDIT -->
 # JARVIS — CURRENT STATE (generowany)
 
-> Wygenerowano 2026-12-01T12:44:04.068Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
+> Wygenerowano 2026-12-01T13:19:16.839Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
 > Statusy: PASS tylko z rzeczywistego uruchomienia dla bieżącego commita i drzewa; brak danych = UNKNOWN.
 
 ## Repozytorium
-- Commit `c11ee02` na `feat/jarvis-live-voice` · zmiany w drzewie (poza project-memory): nie
+- Commit `824ec9c` na `feat/jarvis-live-voice` · zmiany w drzewie (poza project-memory): nie
 - Zdalne: origin → github.com (https) · upstream: NONE
 - Projekt: jarvis-ai-assistant@2.0.0 · manifest JARVIS 5.0.0-production-rc (19 modułów, 150 narzędzi)
 
 ## Weryfikacja (rzeczywiste uruchomienia)
 | Check | Status | Commit | Kod | Kiedy | Szczegóły |
 |---|---|---|---|---|---|
-| secret-scan | **STALE** | 719aacf | 0 | 2026-12-01T12:07:19.561Z | raport z commita 719aacf, HEAD to c11ee02 — kod się różni · Skan sekretów: czysto. |
-| lint | **STALE** | 719aacf | 0 | 2026-12-01T12:07:43.451Z | raport z commita 719aacf, HEAD to c11ee02 — kod się różni |
-| test | **STALE** | 719aacf | 0 | 2026-12-01T12:13:06.058Z | raport z commita 719aacf, HEAD to c11ee02 — kod się różni · Test Files  386 passed (386) · Tests  3278 passed (3278) |
-| build | **STALE** | 719aacf | 0 | 2026-12-01T12:13:49.541Z | raport z commita 719aacf, HEAD to c11ee02 — kod się różni · built in 16.21s |
+| secret-scan | **STALE** | 719aacf | 0 | 2026-12-01T12:07:19.561Z | raport z commita 719aacf, HEAD to 824ec9c — kod się różni · Skan sekretów: czysto. |
+| lint | **STALE** | 719aacf | 0 | 2026-12-01T12:07:43.451Z | raport z commita 719aacf, HEAD to 824ec9c — kod się różni |
+| test | **STALE** | 719aacf | 0 | 2026-12-01T12:13:06.058Z | raport z commita 719aacf, HEAD to 824ec9c — kod się różni · Test Files  386 passed (386) · Tests  3278 passed (3278) |
+| build | **STALE** | 719aacf | 0 | 2026-12-01T12:13:49.541Z | raport z commita 719aacf, HEAD to 824ec9c — kod się różni · built in 16.21s |
 | apk | **STALE** | 2afee4f | — | 2026-11-24T16:46:50.811Z | APK zbudowany z 2afee4f, nie z HEAD · v4-jarvis-apex-safe · jarvis-apex-v4.apk |
 
 ## Główne moduły (pliki śledzone)
-`tests` 392 · `src/lib` 326 · `src/components` 85 · `android` 64 · `docs` 47 · `project-memory` 45 · `(root)` 21 · `scripts` 20 · `electron` 19 · `ios` 15 · `forge` 13 · `proxy` 13
+`tests` 392 · `src/lib` 326 · `src/components` 85 · `android` 64 · `docs` 47 · `project-memory` 46 · `(root)` 21 · `scripts` 21 · `electron` 19 · `ios` 15 · `forge` 13 · `proxy` 13
 
 ## Workflowy CI
 `android-v2.yml` (workflow_dispatch/push) · `android.yml` (push/workflow_dispatch) · `deploy-modal.yml` (workflow_dispatch) · `ios.yml` (workflow_dispatch/push) · `ollama-exe.yml` (workflow_dispatch/push) · `release.yml` (workflow_dispatch/push) · `sd-exe.yml` (workflow_dispatch/push) · `test.yml` (push/pull_request/workflow_dispatch) · `ubuntu.yml` (workflow_dispatch/pull_request/push) · `windows.yml` (workflow_dispatch/push)
 
 ## Ostatnie commity
+- `824ec9c` feat(colab): interactive streaming GPU server (SSE+Bearer+ToS guard), 1-paste APK/PC pairing & connect-colab.s
+- `206f720` docs(memory): record jarvis-live-colab-quality-correction event
 - `c11ee02` fix(colab): model selection quality correction (Qwen3-8B-abliterated-v2, MoE/KV VRAM verifier, 70B FP8 guard, 
 - `9c7242d` docs(memory): sync CURRENT_STATE after Colab uncensored models update
 - `684ac1c` feat(colab): add verified low-refusal/uncensored open models (Dolphin-24B, Hermes-4, Qwen3-abliterated, Bielik
-- `2dc1477` docs(memory): record jarvis-live-apk-and-1click-start event
-- `08cd40d` feat(live-voice,apk): add natural zero-preach voice personas, secure LAN/Tailscale APK pairing & 1-command Ubu
 
 ## Otwarte sprawy z istniejącej dokumentacji (25)
 - K4. Dodać bootstrap Ubuntu — `docs/JARVIS_REPAIR_PLAN.md:43`
@@ -48,13 +48,13 @@
 - BFF fail-closed `APP_TOKEN` na trasach relay — może zerwać wdrożenie bez `APP_TOKEN`. — `docs/DEVLOG.md:15`
 - … +11 w CURRENT_STATE.json
 
-## Dziennik agentów (25/25 poprawnych)
+## Dziennik agentów (26/26 poprawnych)
+- 2026-12-01T13:19:16.572Z · antigravity · `jarvis-live-colab-interactive-gpu` → Zbudować podpisany APK v7-jarvis-live z nową sekcją Google Colab GPU i oddać użytkownikowi gotowy li
 - 2026-12-01T12:44:03.791Z · antigravity · `jarvis-live-colab-quality-correction` → Uruchom JARVIS_LIVE_COLAB.ipynb na GPU Colab Pro+ (limit 120 CU) i zaimportuj rzeczywisty benchmark_
 - 2026-12-01T12:25:40.267Z · antigravity · `jarvis-live-apk-and-1click-start` → Uruchom na Ubuntu npm run jarvis:start:apk (albo utwórz ikonę npm run jarvis:shortcut), wklej kod pa
 - 2026-12-01T12:15:18.492Z · antigravity · `jarvis-live-voice-intelligence` → Na fizycznym Ubuntu uruchom ./scripts/install-live-service.sh, opcjonalnie zainstaluj faster-whisper
 - 2026-11-29T19:30:45.692Z · antigravity · `jarvis-independent-deep-audit` → Wykonać odbiór na fizycznym Ubuntu według docs/JARVIS_PHYSICAL_HANDOFF_GUIDE.md (natywny Electron, I
-- 2026-11-29T01:14:18.485Z · antigravity · `jarvis-hyper-wisdom-error-doctor` → Odbiór fizycznego Ubuntu wg JARVIS_PHYSICAL_HANDOFF_GUIDE.md lub zlecenie lokalnego scalenia do main
-- **Następny krok (ostatnie zdarzenie):** Uruchom JARVIS_LIVE_COLAB.ipynb na GPU Colab Pro+ (limit 120 CU) i zaimportuj rzeczywisty benchmark_report.json przez scripts/apply_colab_benchmark.py.
+- **Następny krok (ostatnie zdarzenie):** Zbudować podpisany APK v7-jarvis-live z nową sekcją Google Colab GPU i oddać użytkownikowi gotowy link Colab + APK.
 
 ## Decyzje: ADR-0001-project-memory (proposed (czeka na recenzję człowieka lub innego agenta)), ADR-0002-autocore (accepted), ADR-0003-apex-linux-android-ux (proposed), ADR-0004-omni-pilot (proposed), ADR-0005-omni-frontier (proposed), ADR-0006-ux-obsidian-precision (proposed), ADR-0008-master-interface-and-siteos2 (proposed), ADR-0009-jarvis-forge-evolution (proposed), ADR-0010-jarvis-live-voice (proposed) · nieudane podejścia: 9
 

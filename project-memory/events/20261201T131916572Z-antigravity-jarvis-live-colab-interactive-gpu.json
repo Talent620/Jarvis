@@ -1,0 +1,101 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-01T13:19:16.572Z",
+  "taskId": "jarvis-live-colab-interactive-gpu",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "206f7205dfcf6a6e3ba35992d1c8c2281121fbc5",
+  "endCommit": "824ec9c4358179df870ad3fd4dafa499b195833d",
+  "summary": "Rozbudowano Sekcję 7 JARVIS_LIVE_COLAB.ipynb o interaktywny serwer GPU (/v1/chat/completions SSE, Bearer 256-bit, CORS APK/localhost, auto-wybór modelu wg estimate_vram_fit, ThinkStreamFilter, twardy limit 90 min + 120 CU bez keep-alive, opcjonalny tunel cloudflared/ngrok), dodano /api/colab/{status,connect,disconnect} w live-voice/server.mjs (token tylko w RAM), skrypt scripts/connect-colab.sh oraz 1-linijkowe parowanie Google Colab GPU w Settings.tsx (działa bezpośrednio na APK bez PC i przez PC :3230).",
+  "changedFiles": [
+    "JARVIS_LIVE_COLAB.ipynb",
+    "docs/JARVIS_LIVE_GUIDE.md",
+    "live-voice/router.mjs",
+    "live-voice/server.mjs",
+    "package.json",
+    "scripts/connect-colab.sh",
+    "src/components/Settings.tsx",
+    "src/lib/jarvisLiveClient.ts",
+    "tests/jarvisLiveColabScripts.test.ts",
+    "tests/jarvisLiveVoice.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "vitest jarvisLiveColabScripts+jarvisLiveVoice=16/16 PASS",
+      "exitCode": null
+    },
+    {
+      "command": "eslint modified",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run build=0 (15.50s)",
+      "exitCode": null
+    },
+    {
+      "command": "npm run test:e2e:xvfb=10/10 PASS",
+      "exitCode": null
+    },
+    {
+      "command": "secret-scan --all",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "STALE",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "719aacfe575778b6580323296a4713785faa8308",
+      "reportDigest": "2525cf3ffa65d2713076951eaa4f5e0efe0b0efd04e3458e6a96383221d26107",
+      "finishedAt": "2026-12-01T12:07:19.561Z",
+      "summary": "raport z commita 719aacf, HEAD to 824ec9c — kod się różni · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "719aacfe575778b6580323296a4713785faa8308",
+      "reportDigest": "0ca8ac94e8ce60e0f7f5c3cc53696ce09c6d95b6bec7f9b78b5240724a5e12d5",
+      "finishedAt": "2026-12-01T12:07:43.451Z",
+      "summary": "raport z commita 719aacf, HEAD to 824ec9c — kod się różni"
+    },
+    {
+      "check": "test",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "719aacfe575778b6580323296a4713785faa8308",
+      "reportDigest": "268ae2fbf75eb2d7c32abf96be28f7cdf76e12d48da3dc8ed921b60ebb5a579e",
+      "finishedAt": "2026-12-01T12:13:06.058Z",
+      "summary": "raport z commita 719aacf, HEAD to 824ec9c — kod się różni · Test Files  386 passed (386) · Tests  3278 passed (3278)"
+    },
+    {
+      "check": "build",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "719aacfe575778b6580323296a4713785faa8308",
+      "reportDigest": "79da010c4e0e8e96535741e421e47db091f7e292697b89c3fcdf3ace6446fcf9",
+      "finishedAt": "2026-12-01T12:13:49.541Z",
+      "summary": "raport z commita 719aacf, HEAD to 824ec9c — kod się różni · built in 16.21s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Zbudować podpisany APK v7-jarvis-live z nową sekcją Google Colab GPU i oddać użytkownikowi gotowy link Colab + APK.",
+  "relatedDecisions": [
+    "ADR-0010"
+  ],
+  "redactions": 0
+}
