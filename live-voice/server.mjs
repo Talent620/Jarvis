@@ -431,6 +431,22 @@ export function createLiveVoiceServer(opts = {}) {
         return replyJson(req, res, 200, { ok: true, colab: publicColabState() });
       }
 
+      if (req.method === "GET" && pathname === "/api/colab/pairing") {
+        if (!colabRuntime.connected || !colabRuntime.endpoint || !colabRuntime.apiKey) {
+          return replyJson(req, res, 200, { ok: true, connected: false, pairing: "", colab: publicColabState() });
+        }
+        const scheme = colabRuntime.endpoint.startsWith("http://") ? "jarvis-colab-http://" : "jarvis-colab://";
+        const hostPart = colabRuntime.endpoint.replace(/^https?:\/\//i, "").replace(/\/+$/, "");
+        const params = new URLSearchParams({ token: colabRuntime.apiKey });
+        if (colabRuntime.model) params.set("model", colabRuntime.model);
+        return replyJson(req, res, 200, {
+          ok: true,
+          connected: true,
+          pairing: `${scheme}${hostPart}?${params.toString()}`,
+          colab: publicColabState(),
+        });
+      }
+
       if (req.method === "POST" && pathname === "/api/colab/connect") {
         const body = await readJsonBody(req);
         let endpoint = "";

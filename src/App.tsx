@@ -143,10 +143,24 @@ import {
   dismissClipboardColabSuggestion,
   getColabStatus,
   isColabConfigured,
-  peekClipboardForColabPairing,
   subscribeColabStatus,
+  tryAutonomousColabDiscovery,
   type ColabRuntimeStatus,
 } from "./lib/colabConnect";
+import {
+  getColabUsageSummary,
+  setActualColabBalance,
+  setColabBudgetConfig,
+  subscribeColabTelemetry,
+  type ColabUsageSummary,
+} from "./lib/colabTelemetry";
+import {
+  formatFreshnessAge,
+  getLiveModelStatuses,
+  probeAllConfiguredModelsLive,
+  subscribeLiveModelStatuses,
+  type LiveModelsSnapshot,
+} from "./lib/liveModelStatus";
 import {
   applyQuickModelChoice,
   fetchColabModelCatalog,
@@ -443,6 +457,12 @@ export default function App() {
   const micSupported = isSpeechSupported();
 
   const [colabStatus, setColabStatus] = useState<ColabRuntimeStatus>(() => getColabStatus());
+  const [colabUsage, setColabUsage] = useState<ColabUsageSummary>(() => getColabUsageSummary(store.settings.modalUrl));
+  const [liveModels, setLiveModels] = useState<LiveModelsSnapshot>(() => getLiveModelStatuses());
+  const [liveRefreshBusy, setLiveRefreshBusy] = useState(false);
+  const [colabUncensoredOnly, setColabUncensoredOnly] = useState(false);
+  const [editingBalance, setEditingBalance] = useState(false);
+  const [balanceDraft, setBalanceDraft] = useState("");
   const [colabBusy, setColabBusy] = useState(false);
   const [clipColabCode, setClipColabCode] = useState<string>("");
   const [showBrainPopover, setShowBrainPopover] = useState(false);
@@ -457,6 +477,7 @@ export default function App() {
       const res = await connectColabFromInput(pairingUrl);
       if (res.ok) {
         toast(`✅ ${res.message} (${sourceLabel})`);
+        void probeAllConfiguredModelsLive(2800);
       } else {
         toast(`⚠ ${res.message}`);
       }
@@ -474,6 +495,7 @@ export default function App() {
         setClipColabCode("");
         setShowBrainPopover(false);
         toast(`✅ ${res.message}`);
+        void probeAllConfiguredModelsLive(2800);
       } else {
         toast(`⚠ ${res.message}`);
       }
@@ -483,30 +505,83 @@ export default function App() {
   }, [colabBusy]);
 
   useEffect(() => {
-    const offColab = subscribeColabStatus(setColabStatus);
+    const offColab = subscribeColabStatus((st) => {
+      setColabStatus(st);
+      setColabUsage(getColabUsageSummary(st.endpoint || store.settings.modalUrl));
+    });
+    const offTel = subscribeColabTelemetry(() => {
+      setColabUsage(getColabUsageSummary(getColabStatus().endpoint || store.settings.modalUrl));
+    });
+    const offLiveModels = subscribeLiveModelStatuses(setLiveModels);
     void runSilentBootAutoHeal();
-    const runHealthAndClip = () => {
-      if (isColabConfigured()) void checkActiveColabHealth(5000);
-      void peekClipboardForColabPairing().then((found) => {
-        if (found) setClipColabCode(found);
+
+    const runLiveSyncAndAutoDiscover = () => {
+      if (isColabConfigured()) {
+        void checkActiveColabHealth(4800, { silent: true });
+      }
+      // Autonomiczne auto-dodawanie Colaba (zero klików: ze schowka po powrocie z Colab LUB z Ubuntu :3230!)
+      void tryAutonomousColabDiscovery().then((disc) => {
+        if (disc.connected && disc.outcome?.ok) {
+          setClipColabCode("");
+          const srcTxt = disc.source === "live_server" ? "z Ubuntu :3230" : "automatycznie ze schowka";
+          toast(`🚀 ${disc.outcome.message} (${srcTxt})`);
+          void probeAllConfiguredModelsLive(2800);
+        } else if (disc.fallbackClipCode) {
+          setClipColabCode(disc.fallbackClipCode);
+        }
       });
     };
-    runHealthAndClip();
+
+    runLiveSyncAndAutoDiscover();
+    void probeAllConfiguredModelsLive(2800);
+
+    // Żywy heartbeat co 15 s (wyłącznie gdy okno jest widoczne): saldo CU, ping, VRAM, tok/s i auto-wykrywanie Colaba!
+    const liveTimer = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      if (isColabConfigured()) {
+        void checkActiveColabHealth(4500, { silent: true });
+      } else {
+        void tryAutonomousColabDiscovery().then((disc) => {
+          if (disc.connected && disc.outcome?.ok) {
+            setClipColabCode("");
+            const srcTxt = disc.source === "live_server" ? "z Ubuntu :3230" : "automatycznie";
+            toast(`🚀 ${disc.outcome.message} (${srcTxt})`);
+            void probeAllConfiguredModelsLive(2800);
+          }
+        });
+      }
+    }, 15_000);
+
     const onVis = () => {
-      if (document.visibilityState === "visible") runHealthAndClip();
+      if (document.visibilityState === "visible") {
+        runLiveSyncAndAutoDiscover();
+        void probeAllConfiguredModelsLive(2800);
+      }
     };
     document.addEventListener("visibilitychange", onVis);
-    window.addEventListener("focus", runHealthAndClip);
+    window.addEventListener("focus", runLiveSyncAndAutoDiscover);
     const capSub = Capacitor.isNativePlatform()
-      ? CapApp.addListener("resume", runHealthAndClip)
+      ? CapApp.addListener("resume", runLiveSyncAndAutoDiscover)
       : null;
     return () => {
       offColab();
+      offTel();
+      offLiveModels();
+      clearInterval(liveTimer);
       document.removeEventListener("visibilitychange", onVis);
-      window.removeEventListener("focus", runHealthAndClip);
+      window.removeEventListener("focus", runLiveSyncAndAutoDiscover);
       capSub?.then((s) => s.remove()).catch(() => {});
     };
   }, []);
+
+  // Natychmiastowe odświeżenie statusu wszystkich modeli + katalogu Colab przy otwarciu popowera
+  useEffect(() => {
+    if (!showBrainPopover) return;
+    void probeAllConfiguredModelsLive(2800);
+    if (isColabConfigured()) {
+      void fetchColabModelCatalog(4500).then(setColabCatalog);
+    }
+  }, [showBrainPopover]);
 
   useEffect(() => {
     loadVoices();
@@ -1728,7 +1803,10 @@ export default function App() {
                 >
                   <span className={`brand-dot ${brainSummary.dot === "ok" ? "" : brainSummary.dot}`} />
                   <span className="brain-status-pill-text">
-                    {modelSwitchBusy ? `⏳ ${modelSwitchBusy}…` : brainSummary.shortText}{proj ? ` · ${proj.name}` : ""}
+                    {modelSwitchBusy
+                      ? `⏳ ${modelSwitchBusy}…`
+                      : `${brainSummary.shortText}${brainSummary.uncensored ? " 🔓" : ""}${brainSummary.isColab && colabStatus.state === "online" ? ` · ⚡ ${colabUsage.remainingPoolCu} CU` : ""}`}
+                    {proj ? ` · ${proj.name}` : ""}
                   </span>
                   <span className="brain-status-caret" aria-hidden="true">▾</span>
                 </button>
@@ -1819,36 +1897,67 @@ export default function App() {
                       <span className={`brand-dot ${brainSummary.dot === "ok" ? "" : brainSummary.dot}`} />
                       <span>{brainSummary.providerBadge}</span>
                     </div>
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      style={{ width: 28, height: 28, fontSize: 13 }}
-                      onClick={() => setShowBrainPopover(false)}
-                      aria-label="Zamknij status mózgu"
-                    >
-                      ✕
-                    </button>
+                    <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        style={{ width: 28, height: 28, fontSize: 13 }}
+                        disabled={liveRefreshBusy}
+                        onClick={async () => {
+                          setLiveRefreshBusy(true);
+                          await probeAllConfiguredModelsLive(3000);
+                          if (isColabConfigured()) void fetchColabModelCatalog(4500).then(setColabCatalog);
+                          setLiveRefreshBusy(false);
+                        }}
+                        title={`Odśwież status modeli teraz (${formatFreshnessAge(liveModels.updatedAt || colabStatus.checkedAt)})`}
+                        aria-label="Odśwież status modeli na żywo"
+                      >
+                        {liveRefreshBusy ? "⏳" : "🔄"}
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        style={{ width: 28, height: 28, fontSize: 13 }}
+                        onClick={() => setShowBrainPopover(false)}
+                        aria-label="Zamknij status mózgu"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  </div>
+                  <div className="muted" style={{ fontSize: 11, marginBottom: 6 }}>
+                    Status na żywo: {formatFreshnessAge(liveModels.updatedAt || colabStatus.checkedAt)}
+                    {brainSummary.uncensored ? " · 🔓 Tryb totalnie bez cenzury" : ""}
                   </div>
                   <div className="brain-popover-grid">
                     <span className="brain-popover-k">Status:</span>
                     <span className="brain-popover-v">{brainSummary.statusLabel}</span>
                     <span className="brain-popover-k">Model:</span>
-                    <span className="brain-popover-v">{brainSummary.modelFull}</span>
+                    <span className="brain-popover-v">
+                      {brainSummary.modelFull}{brainSummary.uncensored ? " 🔓" : ""}
+                    </span>
                     {brainSummary.isColab && colabStatus.gpu && (
                       <>
                         <span className="brain-popover-k">Sprzęt:</span>
                         <span className="brain-popover-v">
-                          {colabStatus.gpu}{colabStatus.vramGb ? ` (${colabStatus.vramGb} GB VRAM)` : ""}
+                          {colabStatus.gpu}
+                          {colabStatus.vramUsedGb != null && colabStatus.vramGb != null
+                            ? ` (VRAM ${colabStatus.vramUsedGb}/${colabStatus.vramGb} GB)`
+                            : colabStatus.vramGb
+                              ? ` (${colabStatus.vramGb} GB VRAM)`
+                              : ""}
                         </span>
                       </>
                     )}
-                    {brainSummary.isColab && (colabStatus.latencyMs != null || colabStatus.cuSpent != null) && (
+                    {brainSummary.isColab && (colabStatus.latencyMs != null || colabStatus.cuSpent != null || colabStatus.tokensPerSec != null) && (
                       <>
                         <span className="brain-popover-k">Telemetria:</span>
                         <span className="brain-popover-v">
                           {[
                             colabStatus.latencyMs != null ? `ping ${colabStatus.latencyMs} ms` : "",
-                            colabStatus.cuSpent != null && colabStatus.cuLimit != null ? `${colabStatus.cuSpent}/${colabStatus.cuLimit} CU` : "",
+                            colabStatus.tokensPerSec != null && colabStatus.tokensPerSec > 0 ? `${colabStatus.tokensPerSec} tok/s` : "",
+                            colabStatus.voiceTts ? "🎙 PL TTS" : "",
+                            colabStatus.voiceAsr ? "Whisper" : "",
                             colabStatus.expiresInMin != null ? `auto-stop ~${colabStatus.expiresInMin} min` : "",
                           ].filter(Boolean).join(" · ")}
                         </span>
@@ -1856,35 +1965,183 @@ export default function App() {
                     )}
                   </div>
 
+                  {/* ⚡ Saldo Google Colab CU (zawsze pod ręką + synchronizacja 1 klikiem) */}
+                  {(() => {
+                    const remPct = colabUsage.config.totalPoolCu > 0
+                      ? Math.max(0, Math.min(100, Math.round((colabUsage.remainingPoolCu / colabUsage.config.totalPoolCu) * 100)))
+                      : 0;
+                    const barColor = remPct <= 10 ? "var(--danger,#ff6b6b)" : remPct <= 25 ? "var(--gold)" : "var(--ok,#22c55e)";
+                    const rate = colabStatus.cuRatePerHour || colabUsage.activeRateCuPerHour;
+                    const hrsLeft = rate > 0 ? Math.round((colabUsage.remainingPoolCu / rate) * 10) / 10 : colabUsage.activeGpuHoursLeft;
+                    return (
+                      <div className="journal-card" style={{ padding: "8px 10px", marginTop: 8, marginBottom: 6 }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, fontSize: 12 }}>
+                          <span>
+                            ⚡ <b>Saldo Colab:</b>{" "}
+                            <b style={{ color: barColor }}>{colabUsage.remainingPoolCu}</b> / {colabUsage.config.totalPoolCu} CU
+                          </span>
+                          <button
+                            type="button"
+                            className="brain-model-chip"
+                            style={{ padding: "2px 7px", fontSize: 11 }}
+                            onClick={() => {
+                              setEditingBalance((v) => !v);
+                              setBalanceDraft(String(colabUsage.remainingPoolCu));
+                            }}
+                          >
+                            {editingBalance ? "Anuluj" : "✏ Ustaw saldo"}
+                          </button>
+                        </div>
+                        <div style={{ height: 5, borderRadius: 4, background: "var(--surface-2)", overflow: "hidden", margin: "5px 0" }}>
+                          <div style={{ height: "100%", width: `${remPct}%`, background: barColor }} />
+                        </div>
+                        <div className="muted" style={{ fontSize: 11 }}>
+                          Zapas ~<b>{hrsLeft} h</b> ({rate} CU/h) · Dziś: <b>{colabUsage.todayCu} CU</b>
+                          {colabStatus.cuSpent != null ? ` · Sesja: ${colabStatus.cuSpent} CU` : ""}
+                        </div>
+                        {editingBalance && (
+                          <div style={{ display: "flex", gap: 5, marginTop: 6, flexWrap: "wrap", alignItems: "center" }}>
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.1"
+                              value={balanceDraft}
+                              onChange={(e) => setBalanceDraft(e.target.value)}
+                              placeholder="np. 1147.8"
+                              style={{ width: 95, padding: "4px 6px", fontSize: 12 }}
+                            />
+                            <button
+                              type="button"
+                              className="btn primary"
+                              style={{ width: "auto", marginTop: 0, padding: "4px 9px", fontSize: 11 }}
+                              onClick={() => {
+                                const val = Number(balanceDraft.replace(",", "."));
+                                if (!Number.isFinite(val) || val < 0) {
+                                  toast("⚠ Podaj poprawną liczbę CU.");
+                                  return;
+                                }
+                                setActualColabBalance(val);
+                                setEditingBalance(false);
+                                toast(`⚡ Zsynchronizowano saldo Colab: ${val.toFixed(2)} CU`);
+                              }}
+                            >
+                              Zapisz
+                            </button>
+                            <button
+                              type="button"
+                              className="brain-model-chip"
+                              style={{ padding: "3px 6px", fontSize: 10.5 }}
+                              onClick={() => {
+                                setColabBudgetConfig({ totalPoolCu: 1200, monthlyLimitCu: 1200 });
+                                setEditingBalance(false);
+                                toast("⚡ Pula Colab: 1200 CU (AI Ultra)");
+                              }}
+                            >
+                              1200 CU
+                            </button>
+                            <button
+                              type="button"
+                              className="brain-model-chip"
+                              style={{ padding: "3px 6px", fontSize: 10.5 }}
+                              onClick={() => {
+                                setColabBudgetConfig({ totalPoolCu: 6000, monthlyLimitCu: 6000 });
+                                setEditingBalance(false);
+                                toast("⚡ Pula Colab: 6000 CU (AI Ultra ×5)");
+                              }}
+                            >
+                              6000 CU ×5
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
+                  {/* 📡 Status wszystkich skonfigurowanych modeli na żywo */}
+                  {liveModels.items.length > 0 && (
+                    <>
+                      <div className="brain-section-label">📡 Status wszystkich modeli na żywo</div>
+                      <div style={{ display: "flex", flexDirection: "column", gap: 4, marginBottom: 6 }}>
+                        {liveModels.items.slice(0, 6).map((item) => {
+                          const dotCol =
+                            item.state === "online"
+                              ? "#22c55e"
+                              : item.state === "ready"
+                                ? "#38bdf8"
+                                : item.state === "checking"
+                                  ? "#f59e0b"
+                                  : "#ef4444";
+                          return (
+                            <div
+                              key={item.id}
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                gap: 6,
+                                fontSize: 11.5,
+                                padding: "3px 6px",
+                                borderRadius: 7,
+                                background: "rgba(255,255,255,0.03)",
+                              }}
+                            >
+                              <span style={{ display: "inline-flex", alignItems: "center", gap: 6, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                <span style={{ width: 7, height: 7, borderRadius: "50%", background: dotCol, flexShrink: 0 }} />
+                                <b>{item.label}</b>
+                                {item.model ? <span className="muted">· {item.model}{item.uncensored ? " 🔓" : ""}</span> : null}
+                              </span>
+                              <span className="muted" style={{ flexShrink: 0, fontSize: 10.5 }}>
+                                {item.latencyMs != null ? `${item.latencyMs} ms` : item.detail || item.state}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </>
+                  )}
+
                   {/* 🚀 Wybór modelu na żywo na podpiętym Google Colab GPU (hot-swap bez ponownego parowania!) */}
                   {brainSummary.isColab && colabStatus.state === "online" && colabCatalog.length > 0 && (
                     <>
-                      <div className="brain-section-label">
-                        🚀 Zmień model na żywo (Colab GPU){modelSwitchBusy ? ` — ładuję ${modelSwitchBusy}…` : ""}
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                        <div className="brain-section-label" style={{ margin: "6px 0 4px" }}>
+                          🚀 Zmień model na żywo (Colab GPU){modelSwitchBusy ? ` — ładuję ${modelSwitchBusy}…` : ""}
+                        </div>
+                        <button
+                          type="button"
+                          className={`brain-model-chip ${colabUncensoredOnly ? "active" : ""}`}
+                          style={{ padding: "2px 7px", fontSize: 10.5 }}
+                          onClick={() => setColabUncensoredOnly((v) => !v)}
+                        >
+                          🔓 Bez cenzury
+                        </button>
                       </div>
                       <div className="brain-model-chips">
-                        {colabCatalog.map((m) => (
-                          <button
-                            key={m.id}
-                            type="button"
-                            className={`brain-model-chip ${m.active ? "active" : ""}`}
-                            disabled={!m.fits || Boolean(modelSwitchBusy)}
-                            title={`${m.tagline} (~${m.estVramGb} GB VRAM)${m.fits ? "" : " — wymaga mocniejszego GPU (np. A100)"}`}
-                            onClick={async () => {
-                              if (m.active || !m.fits) return;
-                              setModelSwitchBusy(m.label);
-                              toast(`⏳ Ładuję ${m.label} na GPU Google Colab (~30 s)…`);
-                              const res = await switchColabModelLive(m.id);
-                              setModelSwitchBusy("");
-                              toast(res.message);
-                              if (res.ok) {
-                                void fetchColabModelCatalog(4500).then(setColabCatalog);
-                              }
-                            }}
-                          >
-                            {m.badge} {m.label}{m.fits ? "" : " 🔒"}
-                          </button>
-                        ))}
+                        {colabCatalog
+                          .filter((m) => (!colabUncensoredOnly ? true : m.uncensored))
+                          .map((m) => (
+                            <button
+                              key={m.id}
+                              type="button"
+                              className={`brain-model-chip ${m.active ? "active" : ""}`}
+                              disabled={!m.fits || Boolean(modelSwitchBusy)}
+                              title={`${m.tagline} (~${m.estVramGb} GB VRAM)${m.fits ? "" : " — wymaga mocniejszego GPU (np. A100)"}`}
+                              onClick={async () => {
+                                if (m.active || !m.fits) return;
+                                setModelSwitchBusy(m.label);
+                                toast(`⏳ Ładuję ${m.label} na GPU Google Colab (~30 s)…`);
+                                const res = await switchColabModelLive(m.id);
+                                setModelSwitchBusy("");
+                                toast(res.message);
+                                if (res.ok) {
+                                  void fetchColabModelCatalog(4500).then(setColabCatalog);
+                                  void probeAllConfiguredModelsLive(2800);
+                                }
+                              }}
+                            >
+                              {m.badge} {m.label}{m.uncensored ? " 🔓" : ""}{m.fits ? "" : " 🔒"}
+                            </button>
+                          ))}
                       </div>
                     </>
                   )}

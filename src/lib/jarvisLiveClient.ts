@@ -242,9 +242,19 @@ export interface ColabHealthResult {
   ok: boolean;
   gpu?: string;
   vramGb?: number;
+  vramUsedGb?: number;
+  vramFreeGb?: number;
   model?: string;
+  uncensored?: boolean;
+  sessionId?: string;
+  uptimeSec?: number;
   cuSpent?: number;
   cuLimit?: number;
+  cuRatePerHour?: number;
+  colabBalanceCu?: number;
+  requestsCount?: number;
+  tokensGenerated?: number;
+  tokensPerSec?: number;
   expiresInMin?: number;
   voiceTts?: boolean;
   voiceAsr?: boolean;
@@ -267,7 +277,7 @@ export async function probeColabHealth(url: string, token: string, timeoutMs = 4
       signal: ctrl.signal,
     });
     if (!res.ok) {
-      return { ok: false, error: `Serwer Colab odrzucił połączenie (HTTP ${res.status}). Sprawdź, czy komórka Sekcji 7 nadal działa.` };
+      return { ok: false, error: `Serwer Colab odrzucił połączenie (HTTP ${res.status}). Sprawdź, czy komórka nadal działa.` };
     }
     const data = await res.json().catch(() => null);
     if (!data?.ok) return { ok: false, error: "Nieprawidłowa odpowiedź /health z Google Colab." };
@@ -275,9 +285,19 @@ export async function probeColabHealth(url: string, token: string, timeoutMs = 4
       ok: true,
       gpu: data.gpu || "Google Colab GPU",
       vramGb: typeof data.vram_gb === "number" ? data.vram_gb : undefined,
+      vramUsedGb: typeof data.vram_used_gb === "number" ? data.vram_used_gb : undefined,
+      vramFreeGb: typeof data.vram_free_gb === "number" ? data.vram_free_gb : undefined,
       model: data.model || undefined,
+      uncensored: typeof data.uncensored === "boolean" ? data.uncensored : undefined,
+      sessionId: typeof data.session_id === "string" ? data.session_id : undefined,
+      uptimeSec: typeof data.uptime_sec === "number" ? data.uptime_sec : undefined,
       cuSpent: typeof data.cu_spent === "number" ? data.cu_spent : undefined,
       cuLimit: typeof data.cu_limit === "number" ? data.cu_limit : undefined,
+      cuRatePerHour: typeof data.cu_rate_per_hour === "number" ? data.cu_rate_per_hour : undefined,
+      colabBalanceCu: typeof data.colab_balance_cu === "number" && data.colab_balance_cu > 0 ? data.colab_balance_cu : undefined,
+      requestsCount: typeof data.requests_count === "number" ? data.requests_count : undefined,
+      tokensGenerated: typeof data.tokens_generated === "number" ? data.tokens_generated : undefined,
+      tokensPerSec: typeof data.tokens_per_sec === "number" ? data.tokens_per_sec : undefined,
       expiresInMin: typeof data.expires_in_min === "number" ? data.expires_in_min : undefined,
       voiceTts: typeof data.voice_tts === "boolean" ? data.voice_tts : undefined,
       voiceAsr: typeof data.voice_asr === "boolean" ? data.voice_asr : undefined,
@@ -343,6 +363,36 @@ export async function disconnectLiveServerFromColab(
     return { ok: res.ok };
   } catch {
     return { ok: false };
+  }
+}
+
+/** Pobierz aktywny link parowania Google Colab z zaufanego serwera JARVIS Live (:3230) — do autonomicznego auto-dodawania między Ubuntu i Androidem. */
+export async function fetchLiveServerColabPairing(
+  liveBaseUrl: string,
+  liveToken: string,
+  timeoutMs = 2000,
+): Promise<{ ok: boolean; connected: boolean; pairing: string }> {
+  const base = normalizeLiveBaseUrl(liveBaseUrl);
+  const tok = await resolveLiveTokenForRest(base, liveToken);
+  if (!tok) return { ok: false, connected: false, pairing: "" };
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${base}/api/colab/pairing`, {
+      headers: { "X-Live-Token": tok },
+      signal: ctrl.signal,
+    });
+    if (!res.ok) return { ok: false, connected: false, pairing: "" };
+    const data = (await res.json().catch(() => null)) as { ok?: boolean; connected?: boolean; pairing?: string } | null;
+    return {
+      ok: Boolean(data?.ok),
+      connected: Boolean(data?.connected && data?.pairing),
+      pairing: String(data?.pairing || "").trim(),
+    };
+  } catch {
+    return { ok: false, connected: false, pairing: "" };
+  } finally {
+    clearTimeout(timer);
   }
 }
 

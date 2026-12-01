@@ -193,6 +193,12 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
     }),
     models: [
       { id: "meta-llama/llama-3.3-70b-instruct:free", label: "Llama 3.3 70B (free)" },
+      { id: "cognitivecomputations/dolphin-mistral-24b-venice-edition:free", label: "Dolphin Mistral 24B Venice — totalnie bez cenzury (free)" },
+      { id: "cognitivecomputations/dolphin-mistral-24b-venice-edition", label: "Dolphin Mistral 24B Venice 128K — bez cenzury" },
+      { id: "thedrummer/cydonia-24b-v4.1", label: "Cydonia 24B v4.1 — bardzo mocny, bez cenzury" },
+      { id: "thedrummer/skyfall-36b-v2", label: "Skyfall 36B v2 — potężny 36B, bez cenzury" },
+      { id: "thedrummer/valkyrie-49b-v1", label: "Valkyrie 49B — Nemotron 49B bez cenzury" },
+      { id: "nousresearch/hermes-3-llama-3.1-405b", label: "Hermes 3 405B — gigant sterowalny bez cenzury" },
       { id: "cognitivecomputations/dolphin3.0-mistral-24b:free", label: "Dolphin 3.0 — bez cenzury (free)" },
       { id: "cognitivecomputations/dolphin3.0-r1-mistral-24b:free", label: "Dolphin 3.0 R1 — bez cenzury (free)" },
       { id: "google/gemini-2.0-flash-exp:free", label: "Gemini 2.0 Flash (free)" },
@@ -234,6 +240,11 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
       { id: "gemma2:2b", label: "Gemma 2 2B — najszybszy na CPU, fallback (~1.7 GB)" },
       { id: "deepseek-r1:1.5b", label: "DeepSeek-R1 1.5B — łańcuch myśli/matematyka w 4 GB (~1.2 GB)" },
       { id: "qwen2.5-coder:3b", label: "Qwen2.5 Coder 3B — kod lokalnie (~2 GB)" },
+      { id: "huihui_ai/qwen3-abliterated:14b", label: "Qwen3 14B Abliterated — mocny, totalnie bez cenzury (lokalny)" },
+      { id: "huihui_ai/qwen3-abliterated:32b", label: "Qwen3 32B Abliterated — potężny 32B, bez cenzury (lokalny)" },
+      { id: "huihui_ai/deepseek-r1-abliterated:14b", label: "DeepSeek-R1 14B Abliterated — rozumowanie bez cenzury (lokalny)" },
+      { id: "huihui_ai/deepseek-r1-abliterated:32b", label: "DeepSeek-R1 32B Abliterated — głębokie R1 bez cenzury (lokalny)" },
+      { id: "huihui_ai/gemma3-abliterated:27b", label: "Gemma 3 27B Abliterated — 27B totalnie bez cenzury (lokalny)" },
       { id: "dolphin-mistral", label: "Dolphin Mistral — bez cenzury (lokalny)" },
       { id: "dolphin3", label: "Dolphin 3 — bez cenzury (lokalny)" },
       { id: "dolphin-llama3", label: "Dolphin Llama 3 — bez cenzury (lokalny)" },
@@ -337,11 +348,32 @@ export function autoPick(keys: Record<string, string>): { provider: ProviderId; 
   return best ? { provider: best.id, model: best.defaultModel } : null;
 }
 
-// Modele słabo/nie filtrowane (uncensored) — chmura (OpenRouter, darmowe) i lokalne (Ollama).
+// Modele słabo/nie filtrowane (uncensored / abliterated) — Colab GPU, chmura (OpenRouter) i lokalne (Ollama).
 // Dla nich tryb nieocenzurowany działa realnie (model nie odmawia).
 export const UNCENSORED_MODELS = new Set<string>([
+  "cognitivecomputations/dolphin-mistral-24b-venice-edition:free",
+  "cognitivecomputations/dolphin-mistral-24b-venice-edition",
   "cognitivecomputations/dolphin3.0-mistral-24b:free",
   "cognitivecomputations/dolphin3.0-r1-mistral-24b:free",
+  "thedrummer/cydonia-24b-v4.1",
+  "thedrummer/skyfall-36b-v2",
+  "thedrummer/valkyrie-49b-v1",
+  "nousresearch/hermes-3-llama-3.1-405b",
+  "dphn/Dolphin-Mistral-24B-Venice-Edition",
+  "TheDrummer/Cydonia-24B-v4.3",
+  "mlabonne/gemma-3-27b-it-abliterated",
+  "huihui-ai/Qwen3-32B-abliterated",
+  "huihui-ai/DeepSeek-R1-Distill-Qwen-32B-abliterated",
+  "huihui-ai/Huihui-Qwen3.6-35B-A3B-abliterated",
+  "huihui-ai/Llama-3.3-70B-Instruct-abliterated",
+  "mlabonne/Qwen3-14B-abliterated",
+  "huihui-ai/DeepSeek-R1-Distill-Qwen-14B-abliterated",
+  "huihui-ai/Huihui-Qwen3-8B-abliterated-v2",
+  "huihui_ai/qwen3-abliterated:14b",
+  "huihui_ai/qwen3-abliterated:32b",
+  "huihui_ai/deepseek-r1-abliterated:14b",
+  "huihui_ai/deepseek-r1-abliterated:32b",
+  "huihui_ai/gemma3-abliterated:27b",
   "dolphin-llama3",
   "dolphin-mistral",
   "dolphin3",
@@ -349,8 +381,11 @@ export const UNCENSORED_MODELS = new Set<string>([
   "wizard-vicuna-uncensored",
 ]);
 
-/** Czy dany model jest nieocenzurowany (chmurowy free lub lokalny). */
-export const isUncensored = (model: string): boolean => UNCENSORED_MODELS.has(model);
+const UNCENSORED_ID_RE = /abliterated|uncensored|dolphin|cydonia|valkyrie|skyfall|venice-edition/i;
+
+/** Czy dany model jest nieocenzurowany (Colab GPU, OpenRouter lub lokalna Ollama). */
+export const isUncensored = (model: string): boolean =>
+  UNCENSORED_MODELS.has(model) || UNCENSORED_ID_RE.test(String(model || ""));
 
 /**
  * Pure: zwięzłe ikony cech modelu wyłuskane z jego opisu — do CZYTELNEJ listy wyboru

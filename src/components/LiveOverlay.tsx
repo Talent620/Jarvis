@@ -42,6 +42,7 @@ import {
   switchColabModelLive,
   type ColabCatalogItem,
 } from "../lib/modelHub";
+import { getColabUsageSummary, subscribeColabTelemetry } from "../lib/colabTelemetry";
 import { store } from "../lib/store";
 import { brand } from "../lib/brand";
 import { toast } from "../lib/toast";
@@ -108,6 +109,7 @@ export default function LiveOverlay({
     fellBack?: boolean;
   } | null>(null);
   const [colabStatus, setColabStatus] = useState<ColabRuntimeStatus>(() => getColabStatus());
+  const [colabBalanceCu, setColabBalanceCu] = useState<number>(() => getColabUsageSummary(store.settings.modalUrl).remainingPoolCu);
   const [colabActionBusy, setColabActionBusy] = useState(false);
   const [showModelPicker, setShowModelPicker] = useState(false);
   const [colabModels, setColabModels] = useState<ColabCatalogItem[]>([]);
@@ -136,11 +138,25 @@ export default function LiveOverlay({
   modeRef.current = liveMode;
 
   useEffect(() => {
-    const off = subscribeColabStatus(setColabStatus);
+    const refreshBal = () => setColabBalanceCu(getColabUsageSummary(getColabStatus().endpoint || store.settings.modalUrl).remainingPoolCu);
+    const off = subscribeColabStatus((st) => {
+      setColabStatus(st);
+      refreshBal();
+    });
+    const offTel = subscribeColabTelemetry(refreshBal);
     if (isActiveBrainColab(store.settings)) {
-      void checkActiveColabHealth(5000);
+      void checkActiveColabHealth(5000, { silent: true });
     }
-    return off;
+    const iv = setInterval(() => {
+      if (isActiveBrainColab(store.settings) && document.visibilityState === "visible") {
+        void checkActiveColabHealth(4500, { silent: true });
+      }
+    }, 15_000);
+    return () => {
+      off();
+      offTel();
+      clearInterval(iv);
+    };
   }, []);
 
   useEffect(() => {
@@ -690,10 +706,16 @@ export default function LiveOverlay({
             </span>
             <span className="live-badge" title="Sprzęt / GPU">
               🖥 {displayedHardware}
+              {activeBrain.isColab && colabStatus.tokensPerSec ? ` · ${colabStatus.tokensPerSec} tok/s` : ""}
             </span>
-            {activeBrain.isColab && colabStatus.cuSpent != null && colabStatus.cuLimit != null && (
-              <span className="live-badge" title="Zużycie Compute Units w Google Colab">
-                ⚡ {colabStatus.cuSpent}/{colabStatus.cuLimit} CU
+            {activeBrain.uncensored && (
+              <span className="live-badge" title="Aktywny model bez cenzury">
+                🔓 Bez cenzury
+              </span>
+            )}
+            {activeBrain.isColab && (
+              <span className="live-badge" title="Bieżące saldo Compute Units Google Colab (odświeżane na żywo)">
+                ⚡ Saldo {colabBalanceCu} CU{colabStatus.cuSpent != null ? ` (sesja ${colabStatus.cuSpent})` : ""}
               </span>
             )}
             <span className="live-badge" title="Pamięć o Tobie (fakty i kontekst)">
@@ -727,7 +749,7 @@ export default function LiveOverlay({
                           }
                         }}
                       >
-                        {m.badge} {m.label}{m.fits ? "" : " 🔒"}
+                        {m.badge} {m.label}{m.uncensored ? " 🔓" : ""}{m.fits ? "" : " 🔒"}
                       </button>
                     ))}
                   </div>

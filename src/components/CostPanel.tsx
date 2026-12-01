@@ -22,6 +22,7 @@ import {
   getColabBudgetConfig,
   getColabUsageSummary,
   pushLiveColabLimits,
+  setActualColabBalance,
   setColabBudgetConfig,
   subscribeColabTelemetry,
 } from "../lib/colabTelemetry";
@@ -56,11 +57,20 @@ export default function CostPanel({ onClose }: { onClose: () => void }) {
   const [monthlyCu, setMonthlyCu] = useState(String(initColabCfg.monthlyLimitCu));
   const [autoDisconnectCu, setAutoDisconnectCu] = useState(initColabCfg.autoDisconnectOnLimit);
   const [accountSlot, setAccountSlot] = useState(initColabCfg.activeAccountLabel);
+  const [balanceInput, setBalanceInput] = useState("");
 
   useEffect(() => {
     const off = subscribeColabTelemetry(() => setTick((t) => t + 1));
-    if (isColabConfigured()) void checkActiveColabHealth(4000);
-    return off;
+    if (isColabConfigured()) void checkActiveColabHealth(4000, { silent: true });
+    const iv = setInterval(() => {
+      if (isColabConfigured() && document.visibilityState === "visible") {
+        void checkActiveColabHealth(4000, { silent: true });
+      }
+    }, 15_000);
+    return () => {
+      off();
+      clearInterval(iv);
+    };
   }, []);
 
   // Saldo OpenRouter (Faza 6 — tylko odczyt, bez płatności). Pobierane, gdy jest klucz.
@@ -210,10 +220,43 @@ export default function CostPanel({ onClose }: { onClose: () => void }) {
             }}
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-              <strong style={{ fontSize: 14 }}>🚀 Google Colab GPU — Statystyki i Limity CU</strong>
+              <strong style={{ fontSize: 14 }}>🚀 Google Colab GPU — Saldo, Statystyki i Limity CU</strong>
               <span className="muted" style={{ fontSize: 12 }}>
-                Zostało: <b style={{ color: "var(--ok,#4ade80)" }}>{colabStats.remainingPoolCu} / {colabStats.config.totalPoolCu} CU</b>
+                Saldo: <b style={{ color: "var(--ok,#4ade80)" }}>{colabStats.remainingPoolCu} / {colabStats.config.totalPoolCu} CU</b>
+                {" "}· ~{colabStats.activeGpuHoursLeft} h ({colabStats.activeRateCuPerHour} CU/h)
               </span>
+            </div>
+
+            <div style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 8, flexWrap: "wrap" }}>
+              <input
+                type="number"
+                min="0"
+                step="0.1"
+                value={balanceInput}
+                onChange={(e) => setBalanceInput(e.target.value)}
+                placeholder={`Wpisz aktualne saldo z Google Colab (teraz ${colabStats.remainingPoolCu} CU)`}
+                style={{ flex: 1, minWidth: 180, fontSize: 12 }}
+              />
+              <button
+                type="button"
+                className="btn primary"
+                style={{ width: "auto", marginTop: 0, padding: "6px 10px", fontSize: 12 }}
+                disabled={!balanceInput.trim()}
+                onClick={() => {
+                  const val = Number(balanceInput.replace(",", "."));
+                  if (!Number.isFinite(val) || val < 0) {
+                    toast("⚠ Podaj poprawną liczbę Compute Units (np. 1147.8).");
+                    return;
+                  }
+                  const cfg = setActualColabBalance(val);
+                  setPoolCu(String(cfg.totalPoolCu));
+                  setBalanceInput("");
+                  setTick((t) => t + 1);
+                  toast(`⚡ Zsynchronizowano saldo Colab: ${val.toFixed(2)} CU (odejmowanie na bieżąco aktywne!)`);
+                }}
+              >
+                ⚡ Ustaw aktualne saldo
+              </button>
             </div>
 
             {colabStats.limits.reason && (

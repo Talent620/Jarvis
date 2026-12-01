@@ -5,16 +5,17 @@
  */
 import { store } from "./store";
 import { hasUsableBrain, isColabModalEndpoint, resolveProvider } from "./brain";
-import { PROVIDERS } from "./providers/registry";
+import { isUncensored, PROVIDERS } from "./providers/registry";
 import { primaryKey } from "./keys";
 import {
   connectLiveServerToColab,
   disconnectLiveServerFromColab,
+  fetchLiveServerColabPairing,
   parseColabPairingInput,
   probeColabHealth,
 } from "./jarvisLiveClient";
 import { extractColabPairingUrl } from "./intents";
-import { getColabUsageSummary, recordColabHealthSample } from "./colabTelemetry";
+import { getColabUsageSummary, recordColabHealthSample, setActualColabBalance } from "./colabTelemetry";
 import type { Settings } from "../types";
 
 export type ColabConnState = "disconnected" | "checking" | "online" | "offline";
@@ -24,9 +25,18 @@ export interface ColabRuntimeStatus {
   state: ColabConnState;
   gpu?: string;
   vramGb?: number;
+  vramUsedGb?: number;
+  vramFreeGb?: number;
   model?: string;
+  uncensored?: boolean;
+  sessionId?: string;
+  uptimeSec?: number;
   cuSpent?: number;
   cuLimit?: number;
+  cuRatePerHour?: number;
+  requestsCount?: number;
+  tokensGenerated?: number;
+  tokensPerSec?: number;
   expiresInMin?: number;
   latencyMs?: number;
   checkedAt?: number;
@@ -56,6 +66,8 @@ export interface ActiveBrainSummary {
   modelFull: string;
   /** Skrócona nazwa aktywnego modelu. */
   modelShort: string;
+  /** Czy aktywny model działa bez cenzury (abliterated / uncensored). */
+  uncensored: boolean;
   isColab: boolean;
   ready: boolean;
 }
@@ -63,6 +75,8 @@ export interface ActiveBrainSummary {
 const listeners = new Set<(status: ColabRuntimeStatus) => void>();
 let inFlightCheck: Promise<ColabRuntimeStatus> | null = null;
 let lastDismissedClipCode = "";
+let lastAutoAttemptedCode = "";
+let lastSyncedBalanceSessionId = "";
 
 let runtimeStatus: ColabRuntimeStatus = {
   configured: false,
@@ -92,10 +106,18 @@ export function shortModelLabel(raw?: string): string {
   if (!s || s === "auto") return "Auto";
   const tail = s.split("/").pop() || s;
   if (/dolphin.*24b/i.test(tail)) return "Dolphin-24B";
+  if (/cydonia.*24b/i.test(tail)) return "Cydonia-24B";
+  if (/valkyrie.*49b/i.test(tail)) return "Valkyrie-49B";
+  if (/skyfall.*36b/i.test(tail)) return "Skyfall-36B";
   if (/qwen3\.6.*35b/i.test(tail)) return "Qwen3.6-35B";
+  if (/deepseek-r1.*32b/i.test(tail)) return "DeepSeek-R1-32B";
+  if (/deepseek-r1.*14b/i.test(tail)) return "DeepSeek-R1-14B";
+  if (/qwen3.*32b/i.test(tail)) return "Qwen3-32B";
   if (/qwen3.*14b/i.test(tail)) return "Qwen3-14B";
   if (/qwen3.*8b/i.test(tail)) return "Qwen3-8B";
   if (/bielik.*11b/i.test(tail)) return "Bielik-11B";
+  if (/hermes.*405b/i.test(tail)) return "Hermes3-405B";
+  if (/hermes.*36b/i.test(tail)) return "Hermes-36B";
   if (/hermes.*14b/i.test(tail)) return "Hermes-14B";
   if (/gemma.*27b/i.test(tail)) return "Gemma3-27B";
   if (/gemma.*12b/i.test(tail)) return "Gemma3-12B";
@@ -169,7 +191,10 @@ export function subscribeColabStatus(fn: (status: ColabRuntimeStatus) => void): 
 }
 
 /** Sprawdź realny stan aktywnego serwera Google Colab GPU (/health) bez blokowania UI. */
-export async function checkActiveColabHealth(timeoutMs = 5000): Promise<ColabRuntimeStatus> {
+export async function checkActiveColabHealth(
+  timeoutMs = 5000,
+  opts: { silent?: boolean } = {},
+): Promise<ColabRuntimeStatus> {
   const s = store.settings;
   if (!isColabConfigured(s)) {
     return setRuntimeStatus({ configured: false, state: "disconnected" });
@@ -178,13 +203,16 @@ export async function checkActiveColabHealth(timeoutMs = 5000): Promise<ColabRun
 
   const baseUrl = getColabBaseUrl(s);
   const token = modalTokenOf(s);
-  setRuntimeStatus({
-    ...runtimeStatus,
-    configured: true,
-    state: "checking",
-    endpoint: baseUrl,
-    model: runtimeStatus.model || s.model,
-  });
+  // Podczas cichego odświeżania w tle (heartbeat co ~15 s) nie migaj stanem „sprawdzam…” w pasku górnym
+  if (!opts.silent || runtimeStatus.state !== "online") {
+    setRuntimeStatus({
+      ...runtimeStatus,
+      configured: true,
+      state: "checking",
+      endpoint: baseUrl,
+      model: runtimeStatus.model || s.model,
+    });
+  }
 
   inFlightCheck = (async () => {
     const t0 = Date.now();
@@ -192,11 +220,21 @@ export async function checkActiveColabHealth(timeoutMs = 5000): Promise<ColabRun
       const probe = await probeColabHealth(baseUrl, token, timeoutMs);
       const latencyMs = Math.max(1, Date.now() - t0);
       if (probe.ok) {
+        const resolvedModel = probe.model || s.model;
+        if (
+          typeof probe.colabBalanceCu === "number" &&
+          probe.colabBalanceCu > 0 &&
+          probe.sessionId &&
+          probe.sessionId !== lastSyncedBalanceSessionId
+        ) {
+          lastSyncedBalanceSessionId = probe.sessionId;
+          setActualColabBalance(probe.colabBalanceCu);
+        }
         recordColabHealthSample({
           endpoint: baseUrl,
           gpu: probe.gpu || "Google Colab GPU",
           vramGb: probe.vramGb,
-          model: probe.model || s.model,
+          model: resolvedModel,
           cuSpent: probe.cuSpent,
           cuLimit: probe.cuLimit,
           latencyMs,
@@ -216,9 +254,18 @@ export async function checkActiveColabHealth(timeoutMs = 5000): Promise<ColabRun
           state: "online",
           gpu: probe.gpu || "Google Colab GPU",
           vramGb: probe.vramGb,
-          model: probe.model || s.model,
+          vramUsedGb: probe.vramUsedGb,
+          vramFreeGb: probe.vramFreeGb,
+          model: resolvedModel,
+          uncensored: probe.uncensored ?? isUncensored(resolvedModel),
+          sessionId: probe.sessionId,
+          uptimeSec: probe.uptimeSec,
           cuSpent: probe.cuSpent,
           cuLimit: probe.cuLimit,
+          cuRatePerHour: probe.cuRatePerHour,
+          requestsCount: probe.requestsCount,
+          tokensGenerated: probe.tokensGenerated,
+          tokensPerSec: probe.tokensPerSec,
           expiresInMin: probe.expiresInMin,
           latencyMs,
           checkedAt: Date.now(),
@@ -234,6 +281,7 @@ export async function checkActiveColabHealth(timeoutMs = 5000): Promise<ColabRun
         gpu: runtimeStatus.gpu,
         vramGb: runtimeStatus.vramGb,
         model: runtimeStatus.model || s.model,
+        uncensored: runtimeStatus.uncensored ?? isUncensored(runtimeStatus.model || s.model),
         latencyMs,
         checkedAt: Date.now(),
         error: probe.error || "Tunel Google Colab nie odpowiada (sesja mogła wygasnąć).",
@@ -299,6 +347,16 @@ export async function connectColabFromInput(rawInput: string): Promise<ColabConn
     keys: { ...cur.keys, modal: parsed.token },
   });
 
+  if (
+    typeof probe.colabBalanceCu === "number" &&
+    probe.colabBalanceCu > 0 &&
+    probe.sessionId &&
+    probe.sessionId !== lastSyncedBalanceSessionId
+  ) {
+    lastSyncedBalanceSessionId = probe.sessionId;
+    setActualColabBalance(probe.colabBalanceCu);
+  }
+
   recordColabHealthSample({
     endpoint: parsed.url,
     gpu: probe.gpu || "Google Colab GPU",
@@ -327,9 +385,18 @@ export async function connectColabFromInput(rawInput: string): Promise<ColabConn
     state: "online",
     gpu: probe.gpu || "Google Colab GPU",
     vramGb: probe.vramGb,
+    vramUsedGb: probe.vramUsedGb,
+    vramFreeGb: probe.vramFreeGb,
     model: resolvedModel,
+    uncensored: probe.uncensored ?? isUncensored(resolvedModel),
+    sessionId: probe.sessionId,
+    uptimeSec: probe.uptimeSec,
     cuSpent: probe.cuSpent,
     cuLimit: probe.cuLimit,
+    cuRatePerHour: probe.cuRatePerHour,
+    requestsCount: probe.requestsCount,
+    tokensGenerated: probe.tokensGenerated,
+    tokensPerSec: probe.tokensPerSec,
     expiresInMin: probe.expiresInMin,
     latencyMs,
     checkedAt: Date.now(),
@@ -410,6 +477,68 @@ export async function peekClipboardForColabPairing(): Promise<string | null> {
 
 export function dismissClipboardColabSuggestion(code: string): void {
   lastDismissedClipCode = String(code || "").trim();
+  lastAutoAttemptedCode = lastDismissedClipCode;
+}
+
+export function resetAutonomousColabDiscoveryState(): void {
+  lastDismissedClipCode = "";
+  lastAutoAttemptedCode = "";
+  lastSyncedBalanceSessionId = "";
+}
+
+export interface AutonomousColabDiscoveryResult {
+  connected: boolean;
+  source?: "clipboard" | "live_server";
+  outcome?: ColabConnectOutcome;
+  /** Kod ze schowka, który nie przeszedł jeszcze /health — można pokazać jako ręczny baner awaryjny. */
+  fallbackClipCode?: string;
+}
+
+/**
+ * Pełne autonomiczne auto-dodawanie Google Colab GPU (zero klików po powrocie do aplikacji):
+ *  1) Sprawdza schowek — jeśli jest NOWY link `jarvis-colab://...`, od razu weryfikuje `/health` i łączy sam!
+ *  2) Sprawdza sparowany serwer Ubuntu JARVIS Live (`:3230/api/colab/pairing`) — jeśli Colab został
+ *     podpięty na Ubuntu (lub z terminala), automatycznie importuje go na bieżące urządzenie (Electron / Android APK).
+ * Chronione deduplikacją `lastAutoAttemptedCode`, żeby nigdy nie zapętlać prób na martwym tunelu.
+ */
+export async function tryAutonomousColabDiscovery(): Promise<AutonomousColabDiscoveryResult> {
+  // 1) Autonomiczny schowek (np. użytkownik kliknął w Colab przycisk 1-KLIK / KOPIUJ i wrócił do JARVIS-a)
+  const clipCode = await peekClipboardForColabPairing();
+  if (clipCode && clipCode !== lastAutoAttemptedCode) {
+    lastAutoAttemptedCode = clipCode;
+    const outcome = await connectColabFromInput(clipCode);
+    if (outcome.ok) {
+      return { connected: true, source: "clipboard", outcome };
+    }
+    return { connected: false, fallbackClipCode: clipCode };
+  }
+
+  // 2) Autonomiczny sync z zaufanego serwera Ubuntu JARVIS Live (:3230)
+  const s = store.settings;
+  const hasLiveTarget = Boolean(s.liveVoiceUrl?.trim()) || (typeof window !== "undefined" && Boolean((window as any).jarvisDesktop));
+  if (hasLiveTarget) {
+    const liveUrl = s.liveVoiceUrl?.trim() || "http://127.0.0.1:3230";
+    const remote = await fetchLiveServerColabPairing(liveUrl, s.liveVoiceToken || "", 1800).catch(() => ({
+      ok: false,
+      connected: false,
+      pairing: "",
+    }));
+    if (remote.ok && remote.connected && remote.pairing && remote.pairing !== lastAutoAttemptedCode) {
+      const parsed = parseColabPairingInput(remote.pairing);
+      const curBase = getColabBaseUrl();
+      const curTok = primaryKey("modal");
+      const alreadySame = parsed.ok && curBase === parsed.url && curTok === parsed.token && runtimeStatus.state === "online";
+      if (parsed.ok && !alreadySame) {
+        lastAutoAttemptedCode = remote.pairing;
+        const outcome = await connectColabFromInput(remote.pairing);
+        if (outcome.ok) {
+          return { connected: true, source: "live_server", outcome };
+        }
+      }
+    }
+  }
+
+  return { connected: false };
 }
 
 /** Odłącz Google Colab GPU i przywróć automatyczny wybór mózgu. */
@@ -450,6 +579,7 @@ export function describeActiveBrain(
     const fullModel = colab.model || settings.model || "Google Colab GPU";
     const mShort = shortModelLabel(fullModel);
     const gShort = shortGpuLabel(colab.gpu);
+    const uncensored = colab.uncensored ?? isUncensored(fullModel);
     if (!online) {
       return {
         dot: "off",
@@ -458,6 +588,7 @@ export function describeActiveBrain(
         providerBadge: "Google Colab GPU",
         modelFull: fullModel,
         modelShort: mShort,
+        uncensored,
         isColab: true,
         ready: false,
       };
@@ -470,6 +601,7 @@ export function describeActiveBrain(
         providerBadge: "Google Colab GPU",
         modelFull: fullModel,
         modelShort: mShort,
+        uncensored,
         isColab: true,
         ready: true,
       };
@@ -482,6 +614,7 @@ export function describeActiveBrain(
         providerBadge: "Google Colab GPU (wyłączony)",
         modelFull: fullModel,
         modelShort: mShort,
+        uncensored,
         isColab: true,
         ready: false,
       };
@@ -496,6 +629,7 @@ export function describeActiveBrain(
       providerBadge: colab.gpu ? `Google Colab · ${colab.gpu}` : "Google Colab GPU",
       modelFull: fullModel,
       modelShort: mShort,
+      uncensored,
       isColab: true,
       ready: true,
     };
@@ -510,6 +644,7 @@ export function describeActiveBrain(
       providerBadge: "Niepołączony",
       modelFull: "Brak aktywnego modelu",
       modelShort: "Brak",
+      uncensored: false,
       isColab: false,
       ready: false,
     };
@@ -528,6 +663,7 @@ export function describeActiveBrain(
       providerBadge: provLabel,
       modelFull: resolved.model,
       modelShort: mShort,
+      uncensored: isUncensored(resolved.model),
       isColab: false,
       ready: online,
     };
@@ -542,6 +678,7 @@ export function describeActiveBrain(
       providerBadge: "Ollama (lokalny)",
       modelFull: m,
       modelShort: shortModelLabel(m),
+      uncensored: isUncensored(m),
       isColab: false,
       ready: true,
     };
@@ -554,6 +691,7 @@ export function describeActiveBrain(
     providerBadge: "WebLLM (on-device)",
     modelFull: settings.webllmModel || "WebLLM",
     modelShort: "WebLLM",
+    uncensored: isUncensored(settings.webllmModel || ""),
     isColab: false,
     ready: true,
   };
