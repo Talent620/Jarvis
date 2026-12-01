@@ -170,7 +170,7 @@ export async function probeJarvisLiveHealth(baseUrl?: string, timeoutMs = 800, t
 }
 
 export const COLAB_NOTEBOOK_URL =
-  "https://colab.research.google.com/github/Talent620/Jarvis/blob/feat/jarvis-live-voice/JARVIS_LIVE_COLAB.ipynb";
+  "https://colab.research.google.com/github/Talent620/Jarvis/blob/feat/jarvis-live-voice/JARVIS_COLAB_LIVE_PHONE.ipynb";
 
 export interface ColabPairingParsed {
   ok: boolean;

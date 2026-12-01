@@ -2455,7 +2455,7 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                   </a>
                 </div>
                 <span className="muted">
-                  Otwórz notebook, wybierz GPU (<b>L4</b> lub <b>A100</b>), ustaw <code>ENABLE_INTERACTIVE_LIVE_SERVER = True</code> w Sekcji 7 i wklej tu kod <code>jarvis-colab://…</code>. Działa bezpośrednio na telefonie APK (nawet przy wyłączonym komputerze!) i automatycznie podłącza się też do JARVIS Live PC. {colabMsg}
+                  Kliknij <b>↗ Otwórz notebook w Colab</b>, stuknij <b>▶</b> (wszystko jest już ustawione, nic nie edytujesz!), kliknij zielony przycisk <b>KOPIUJ</b> i wklej kod tutaj. Działa bezpośrednio na telefonie APK (bez komputera!) i automatycznie podłącza się też do JARVIS Live PC. {colabMsg}
                 </span>
               </div>
 
