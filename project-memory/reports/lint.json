@@ -4,13 +4,13 @@
   "command": "npm run lint",
   "available": true,
   "unavailableReason": null,
-  "startedAt": "2026-12-01T17:10:41.290Z",
-  "finishedAt": "2026-12-01T17:11:06.116Z",
-  "durationMs": 24826,
-  "commit": "af252d3bc8edceef19a7295f34e54f226716cd8a",
+  "startedAt": "2026-12-01T18:01:20.242Z",
+  "finishedAt": "2026-12-01T18:01:45.615Z",
+  "durationMs": 25373,
+  "commit": "7651c1bfabf460b5087cbdb8e45e6362c630663e",
   "branch": "feat/jarvis-live-voice",
   "worktreeDirty": true,
-  "worktreeFingerprint": "23eba087dc6cdafd56f153ffc28dabd21fb9bfdb0423719da54795e5928e2b4b",
+  "worktreeFingerprint": "5ce2a2eefa1f44e399934016570a1e8fd8dc304973aa9259f0be56c9539c4a57",
   "exitCode": 0,
   "signal": null,
   "timedOut": false,
@@ -22,5 +22,5 @@
     "npm notice run jarvis-ai-assistant@2.0.0 lint",
     "npm notice run eslint ."
   ],
-  "logPath": "project-memory/reports/logs/lint-20261201T171041Z.log"
+  "logPath": "project-memory/reports/logs/lint-20261201T180120Z.log"
 }
