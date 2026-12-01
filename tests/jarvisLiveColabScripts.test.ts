@@ -378,6 +378,8 @@ print("SEC7_OK")
     expect(codeSrc).toContain("#@param");
     expect(codeSrc).toContain("MAX_CU_BUDGET = 120.0");
     expect(codeSrc).toContain("KOPIUJ KOD PAROWANIA DO JARVIS APK");
+    expect(codeSrc).toContain("importlib.util.find_spec");
+    expect(codeSrc).not.toContain('__import__(mod)');
     expect(codeSrc).not.toMatch(/setInterval\s*\([^)]*ConnectButton/i);
     expect(codeSrc).not.toMatch(/colab-connect-button.*click\(\)/i);
 
@@ -395,6 +397,9 @@ hw_a100 = {"vram_gb": 40.0, "quantization_support": {"fp16": True, "bf16": True,
 
 s_l4, f_l4 = ns["pick_phone_model"]("AUTO (najmocniejszy dopasowany do GPU)", hw_l4)
 assert s_l4["id"] == "dphn/Dolphin-Mistral-24B-Venice-Edition" and f_l4["fits"] is True
+cands_l4 = [c[0]["id"] for c in ns["candidate_phone_models"]("AUTO (najmocniejszy dopasowany do GPU)", hw_l4)]
+assert len(cands_l4) >= 4 and cands_l4[0] == "dphn/Dolphin-Mistral-24B-Venice-Edition"
+assert "mlabonne/Qwen3-14B-abliterated" in cands_l4 and "speakleash/Bielik-11B-v2.6-Instruct" in cands_l4
 
 s_a100, f_a100 = ns["pick_phone_model"]("AUTO (najmocniejszy dopasowany do GPU)", hw_a100)
 assert s_a100["id"] == "huihui-ai/Huihui-Qwen3.6-35B-A3B-abliterated" and f_a100["fits"] is True
