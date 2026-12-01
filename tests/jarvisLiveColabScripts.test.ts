@@ -365,4 +365,55 @@ print("SEC7_OK")
     const out = execFileSync("python3", ["-c", pySec7Check, NOTEBOOK_PATH], { encoding: "utf8" }).trim();
     expect(out).toBe("SEC7_OK");
   });
+
+  it("JARVIS_COLAB_LIVE_PHONE.ipynb (1-klik na telefon): poprawny formularz Colab, AST, VRAM guard, ToS i brak keep-alive", () => {
+    const phoneNbPath = path.join(REPO_ROOT, "JARVIS_COLAB_LIVE_PHONE.ipynb");
+    expect(fs.existsSync(phoneNbPath)).toBe(true);
+    const nb = JSON.parse(fs.readFileSync(phoneNbPath, "utf8"));
+    expect(nb.nbformat).toBe(4);
+    expect(nb.cells.length).toBe(2);
+    expect(nb.cells[1].metadata?.cellView).toBe("form");
+
+    const codeSrc = nb.cells[1].source.join("");
+    expect(codeSrc).toContain("#@param");
+    expect(codeSrc).toContain("MAX_CU_BUDGET = 120.0");
+    expect(codeSrc).toContain("KOPIUJ KOD PAROWANIA DO JARVIS APK");
+    expect(codeSrc).not.toMatch(/setInterval\s*\([^)]*ConnectButton/i);
+    expect(codeSrc).not.toMatch(/colab-connect-button.*click\(\)/i);
+
+    const pyPhoneCheck = `
+import ast, json, sys
+nb = json.load(open(sys.argv[1], encoding="utf-8"))
+src = "".join(nb["cells"][1]["source"])
+ast.parse(src)
+ns = {"__name__": "jarvis_phone_test"}
+exec(src, ns)
+
+hw_t4 = {"vram_gb": 15.0, "quantization_support": {"fp16": True, "bf16": False, "fp8": False, "int4_bnb": True}}
+hw_l4 = {"vram_gb": 24.0, "quantization_support": {"fp16": True, "bf16": True, "fp8": True, "int4_bnb": True}}
+hw_a100 = {"vram_gb": 40.0, "quantization_support": {"fp16": True, "bf16": True, "fp8": False, "int4_bnb": True}}
+
+s_l4, f_l4 = ns["pick_phone_model"]("AUTO (najmocniejszy dopasowany do GPU)", hw_l4)
+assert s_l4["id"] == "dphn/Dolphin-Mistral-24B-Venice-Edition" and f_l4["fits"] is True
+
+s_a100, f_a100 = ns["pick_phone_model"]("AUTO (najmocniejszy dopasowany do GPU)", hw_a100)
+assert s_a100["id"] == "huihui-ai/Huihui-Qwen3.6-35B-A3B-abliterated" and f_a100["fits"] is True
+
+s_t4, f_t4 = ns["pick_phone_model"]("AUTO (najmocniejszy dopasowany do GPU)", hw_t4)
+assert s_t4 is not None and f_t4["fits"] is True
+
+# Próba ręcznego odpalenia 35B MoE na L4 24 GB MUSI zostać odrzucona (brak OOM!)
+s_bad, f_bad = ns["pick_phone_model"]("huihui-ai/Huihui-Qwen3.6-35B-A3B-abliterated", hw_l4)
+assert s_bad is None and f_bad["fits"] is False
+
+# Sprawdź filtr <think> i parowanie
+flt = ns["ThinkStreamFilter"](True)
+assert (flt.push("<think>tajne</think> Gotowe!") + flt.flush()) == "Gotowe!"
+pair = ns["build_colab_pairing_code"]("https://phone-gpu.trycloudflare.com", "tok_phone_1234", s_l4["id"])
+assert pair.startswith("jarvis-colab://phone-gpu.trycloudflare.com?")
+print("PHONE_NB_OK")
+`;
+    const out = execFileSync("python3", ["-c", pyPhoneCheck, phoneNbPath], { encoding: "utf8" }).trim();
+    expect(out).toBe("PHONE_NB_OK");
+  });
 });
