@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-01T20:06:21.650Z",
+  "taskId": "central-drive-model-warehouse-l4-a100",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "40724bce5069d140cf5fae2374dd2ddf41cfcc19",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Zbudowano Centralny Magazyn Modeli AI na Google Drive (/MyDrive/JARVIS_AI_MODELS/): scripts/drive_model_warehouse.py, notatnik 1-klik JARVIS_DRIVE_MODEL_WAREHOUSE.ipynb (sekwencyjny wznawialny transfer max_workers=2, odzysk cache HF bez kasowania zrodla przed SHA256, manifest.json + checksums.json), 3-poziomowy loader Drive->HF->Hub + /api/warehouse + FLUX.2-klein-4B + Wan2.2-TI2V-5B w JARVIS_COLAB_LIVE_PHONE.ipynb oraz panel UI ModelWarehouseModal (4 kategorie, L4/A100). 397/397 plikow (3353/3353 PASS); testy GPU wymagaja recznego uruchomienia w Colab.",
+  "changedFiles": [
+    "JARVIS_COLAB_LIVE_PHONE.ipynb",
+    "JARVIS_DRIVE_MODEL_WAREHOUSE.ipynb",
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "project-memory/reports/test.json",
+    "roject-memory/CURRENT_STATE.json",
+    "scripts/drive_model_warehouse.py",
+    "src/App.tsx",
+    "src/components/ModelWarehouseModal.tsx",
+    "src/lib/driveWarehouse.ts",
+    "tests/driveModelWarehouse.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npm test",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run lint",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run build",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "STALE",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "40724bce5069d140cf5fae2374dd2ddf41cfcc19",
+      "reportDigest": "90005bcf56d2c845b05c64c248a8e9434ec8db10171936dc8a722b1096a78dc8",
+      "finishedAt": "2026-12-01T19:58:35.071Z",
+      "summary": "raport z commita 40724bc, HEAD to 5275997 — kod się różni · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "40724bce5069d140cf5fae2374dd2ddf41cfcc19",
+      "reportDigest": "0cb4a64aae181926c7a241a175a8324b53856111f721546e33ee2c23b5e7fc62",
+      "finishedAt": "2026-12-01T19:59:00.721Z",
+      "summary": "raport z commita 40724bc, HEAD to 5275997 — kod się różni"
+    },
+    {
+      "check": "test",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "40724bce5069d140cf5fae2374dd2ddf41cfcc19",
+      "reportDigest": "229e8dce5d029ab8fc64819a7b0d61440023cddaa022059a804df995fac9657e",
+      "finishedAt": "2026-12-01T20:05:47.255Z",
+      "summary": "raport z commita 40724bc, HEAD to 5275997 — kod się różni · Test Files  397 passed (397) · Tests  3353 passed (3353)"
+    },
+    {
+      "check": "build",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "40724bce5069d140cf5fae2374dd2ddf41cfcc19",
+      "reportDigest": "d888e87f9589291394fd9cbc114dbf3478938cd8342f48087c785248e372c35f",
+      "finishedAt": "2026-12-01T19:59:47.141Z",
+      "summary": "raport z commita 40724bc, HEAD to 5275997 — kod się różni · built in 15.04s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Zbudowac swieze paczki CI (ubuntu.yml i android-v2.yml) na v7-jarvis-live oraz udostepnic niezmienne linki do obu notatnikow Colab.",
+  "relatedDecisions": [],
+  "redactions": 0
+}
