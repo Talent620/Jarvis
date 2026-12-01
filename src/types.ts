@@ -768,7 +768,7 @@ export interface Settings {
   /** Preferowany tryb routera głosowego JARVIS Live: auto | fast | smart | deep. */
   liveVoiceMode?: "auto" | "fast" | "smart" | "deep";
   /** Styl rozmowy JARVIS Live: naturalny kumpel (bez sztywności/moralizowania), inżynierski konkret lub mentor. */
-  liveVoicePersona?: "natural" | "engineer" | "mentor";
+  liveVoicePersona?: "natural" | "polymath" | "engineer" | "mentor";
   /** Czy mówić odpowiedzi na głos. */
   speak: boolean;
   /** JEDEN, jednoznaczny wybór silnika głosu — źródło prawdy dla speak() (koniec walki flag).

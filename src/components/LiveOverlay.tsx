@@ -9,6 +9,7 @@ import { subscribeLevel } from "../lib/audioLevel";
 import { primaryKey } from "../lib/keys";
 import { memoryContextBlock, resolveNamespace } from "../lib/memoryService";
 import {
+  COLAB_NOTEBOOK_URL,
   JarvisLiveClient,
   probeJarvisLiveHealth,
   type LiveConfirmationTicket,
@@ -16,14 +17,31 @@ import {
   type LiveDiagnostics,
   type LiveMemoryItem,
   type LiveMode,
+  type LivePersona,
   type LiveTranscriptItem,
 } from "../lib/jarvisLiveClient";
+import {
+  checkActiveColabHealth,
+  connectColabFromClipboard,
+  describeActiveBrain,
+  getColabStatus,
+  isActiveBrainColab,
+  shortModelLabel,
+  subscribeColabStatus,
+  type ColabRuntimeStatus,
+} from "../lib/colabConnect";
+import {
+  buildLiveConversationPrompt,
+  LIVE_CONVERSATION_SPARKS,
+  LIVE_PERSONA_LIST,
+} from "../lib/liveConversationIntelligence";
 import { store } from "../lib/store";
 import { brand } from "../lib/brand";
 import { toast } from "../lib/toast";
 import { acquireVoice, releaseVoice } from "../lib/voiceSession";
 import { useEscape } from "../hooks/useEscape";
 import { useModalFocusTrap } from "./Modal";
+import type { Msg } from "../lib/providers/types";
 
 type Engine = "jarvis-live" | "gemini" | "loop";
 type AnyState = LiveState | LoopState | LiveConnState;
@@ -33,7 +51,7 @@ const LABEL: Record<string, string> = {
   connecting: "Łączę…",
   reconnecting: "Ponawiam połączenie…",
   listening: "Słucham…",
-  thinking: "Przetwarzam…",
+  thinking: "Myślę…",
   speaking: "Mówię…",
   barge_in: "Przerwano — słucham…",
   closed: "Zakończono",
@@ -42,13 +60,26 @@ const LABEL: Record<string, string> = {
 
 const MODES: LiveMode[] = ["auto", "fast", "smart", "deep"];
 
-export default function LiveOverlay({ onClose }: { onClose: () => void }) {
+function pickInitialEngine(geminiKey: string): Engine {
+  // Jeśli użytkownik ma podłączony Google Colab GPU lub świadomie przypięty inny dostawca (nie Gemini),
+  // rozmowa na żywo startuje od razu na jego aktywnym mózgu (`loop`) zamiast wymuszać Gemini Live.
+  if (isActiveBrainColab(store.settings)) return "loop";
+  const pinned = store.settings.provider;
+  if (pinned && pinned !== "auto" && pinned !== "gemini") return "loop";
+  return geminiKey ? "gemini" : "loop";
+}
+
+export default function LiveOverlay({
+  onClose,
+  recentMessages,
+}: {
+  onClose: () => void;
+  recentMessages?: { role: "user" | "assistant"; text: string }[];
+}) {
   const geminiKey = primaryKey("gemini");
   const liveVoiceUrl = store.settings.liveVoiceUrl || "http://127.0.0.1:3230";
 
-  // Zachowuje pełną wsteczną kompatybilność (Gemini Live gdy klucz, inaczej lokalny loop),
-  // a gdy aktywny jest lokalny silnik JARVIS Live (:3230), płynnie przełącza na Full-Duplex WebSocket.
-  const [engine, setEngine] = useState<Engine>(geminiKey ? "gemini" : "loop");
+  const [engine, setEngine] = useState<Engine>(() => pickInitialEngine(geminiKey));
   const [liveServerAvailable, setLiveServerAvailable] = useState(false);
   const [state, setState] = useState<AnyState>("connecting");
   const [detail, setDetail] = useState("");
@@ -57,8 +88,18 @@ export default function LiveOverlay({ onClose }: { onClose: () => void }) {
   const [muted, setMuted] = useState(false);
   const [bargePulse, setBargePulse] = useState(false);
   const [liveMode, setLiveMode] = useState<LiveMode>(store.settings.liveVoiceMode || "auto");
+  const [persona, setPersona] = useState<LivePersona>(store.settings.liveVoicePersona || "natural");
   const [transcript, setTranscript] = useState<LiveTranscriptItem[]>([]);
   const [diagnostics, setDiagnostics] = useState<LiveDiagnostics | null>(null);
+  const [loopMetrics, setLoopMetrics] = useState<{
+    model?: string;
+    via?: string;
+    ttftMs?: number;
+    totalMs?: number;
+    fellBack?: boolean;
+  } | null>(null);
+  const [colabStatus, setColabStatus] = useState<ColabRuntimeStatus>(() => getColabStatus());
+  const [colabActionBusy, setColabActionBusy] = useState(false);
   const [confirmation, setConfirmation] = useState<LiveConfirmationTicket | null>(null);
   const [showMemory, setShowMemory] = useState(false);
   const [memories, setMemories] = useState<LiveMemoryItem[]>([]);
@@ -74,8 +115,26 @@ export default function LiveOverlay({ onClose }: { onClose: () => void }) {
   const reachedLive = useRef(false);
   const nativeFailed = useRef(false);
   const coreRef = useRef<HTMLDivElement>(null);
+  const transcriptBoxRef = useRef<HTMLDivElement>(null);
   const genRef = useRef(0);
   const bargeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const personaRef = useRef<LivePersona>(persona);
+  const modeRef = useRef<LiveMode>(liveMode);
+  personaRef.current = persona;
+  modeRef.current = liveMode;
+
+  useEffect(() => {
+    const off = subscribeColabStatus(setColabStatus);
+    if (isActiveBrainColab(store.settings)) {
+      void checkActiveColabHealth(5000);
+    }
+    return off;
+  }, []);
+
+  useEffect(() => {
+    const box = transcriptBoxRef.current;
+    if (box) box.scrollTop = box.scrollHeight;
+  }, [transcript]);
 
   useEffect(() => {
     return subscribeLevel((v) => {
@@ -128,6 +187,13 @@ export default function LiveOverlay({ onClose }: { onClose: () => void }) {
     setMemories(list);
   };
 
+  const currentLoopPrompt = (p: LivePersona = personaRef.current, m: LiveMode = modeRef.current) =>
+    buildLiveConversationPrompt({
+      persona: p,
+      mode: m,
+      compact: isActiveBrainColab(store.settings),
+    });
+
   const startEngine = (which: Engine) => {
     stopAll();
     const myGen = genRef.current;
@@ -170,8 +236,8 @@ export default function LiveOverlay({ onClose }: { onClose: () => void }) {
         {
           baseUrl: liveVoiceUrl,
           token: store.settings.liveVoiceToken || "",
-          mode: liveMode,
-          persona: store.settings.liveVoicePersona || "natural",
+          mode: modeRef.current,
+          persona: personaRef.current,
         },
       );
       liveClientRef.current = cli;
@@ -187,7 +253,7 @@ export default function LiveOverlay({ onClose }: { onClose: () => void }) {
     if (which === "gemini") {
       if (!geminiKey) {
         setState("error");
-        setDetail("Tryb Gemini Live wymaga klucza Gemini. Możesz użyć trybu rozmowy (dowolny model) lub JARVIS Live poniżej.");
+        setDetail("Tryb Gemini Live wymaga klucza Gemini. Możesz użyć trybu rozmowy (Colab GPU / dowolny model) poniżej.");
         return;
       }
       void (async () => {
@@ -218,7 +284,7 @@ export default function LiveOverlay({ onClose }: { onClose: () => void }) {
         reachedLive.current = false;
         const session = new LiveSession(
           geminiKey,
-          `${systemPrompt({ mem0Block })}\n\n${LIVE_VOICE_STYLE}`,
+          `${systemPrompt({ mem0Block })}\n\n${LIVE_VOICE_STYLE}\n\n${currentLoopPrompt()}`,
           (s, d) => {
             if (genRef.current !== myGen) return;
             if (s === "listening") reachedLive.current = true;
@@ -248,17 +314,74 @@ export default function LiveOverlay({ onClose }: { onClose: () => void }) {
 
     if (!hasUsableBrain()) {
       setState("error");
-      setDetail("Brak skonfigurowanego modelu AI. Dodaj klucz lub uruchom lokalną Ollamę w ⚙ Ustawienia.");
+      setDetail("Brak aktywnego mózgu AI. Kliknij „⚡ Połącz Colab ze schowka” poniżej albo dodaj klucz w ⚙ Ustawienia.");
       return;
     }
+
     const loop = new ConversationLoop(
       (s, d) => {
+        if (genRef.current !== myGen) return;
         setState(s);
-        if (d) setDetail(d);
+        if (d !== undefined) setDetail(d);
       },
-      (t) => setCaption(t),
+      (t) => {
+        if (genRef.current !== myGen) return;
+        setCaption(t);
+      },
+      undefined,
+      currentLoopPrompt(),
+      undefined,
+      {
+        progressiveTts: true,
+        maxSpokenSentences: 6,
+        maxSpokenChars: 760,
+        onStatus: (statusMsg) => {
+          if (genRef.current !== myGen) return;
+          setDetail(statusMsg || "");
+        },
+        onTurn: (turn) => {
+          if (genRef.current !== myGen) return;
+          setTranscript((prev) => {
+            const idx = prev.findIndex((item) => item.id === turn.id);
+            const nextItem: LiveTranscriptItem = {
+              id: turn.id,
+              role: turn.role,
+              text: turn.text,
+              interrupted: turn.interrupted,
+              model: turn.model ? shortModelLabel(turn.model) : undefined,
+              mode: modeRef.current.toUpperCase(),
+              at: Date.now(),
+            };
+            if (idx >= 0) {
+              const copy = prev.slice();
+              copy[idx] = nextItem;
+              return copy;
+            }
+            return [...prev.slice(-39), nextItem];
+          });
+        },
+        onMetrics: (m) => {
+          if (genRef.current !== myGen) return;
+          setLoopMetrics({
+            model: m.model,
+            via: m.via,
+            ttftMs: m.ttftMs,
+            totalMs: m.totalMs,
+            fellBack: m.fellBack,
+          });
+        },
+      },
     );
+    // Przekaż ostatnie tury z czatu dla ciągłości kontekstu (pamięć rozmowy!)
+    if (Array.isArray(recentMessages) && recentMessages.length > 0) {
+      const seed: Msg[] = recentMessages
+        .filter((m) => (m.role === "user" || m.role === "assistant") && m.text.trim())
+        .slice(-6)
+        .map((m) => ({ role: m.role, content: m.text.trim() }));
+      if (seed.length > 0) loop.seedHistory(seed);
+    }
     loopRef.current = loop;
+    loop.setMuted(muted);
     loop.start();
   };
 
@@ -289,6 +412,7 @@ export default function LiveOverlay({ onClose }: { onClose: () => void }) {
     const next = !muted;
     setMuted(next);
     liveClientRef.current?.setMuted(next);
+    loopRef.current?.setMuted(next);
   };
 
   const handlePrimaryVoiceButton = () => {
@@ -305,6 +429,19 @@ export default function LiveOverlay({ onClose }: { onClose: () => void }) {
       toggleMute();
       return;
     }
+    if (engine === "loop") {
+      if (state === "speaking" || state === "thinking") {
+        loopRef.current?.interrupt();
+        flashBargeIn();
+        return;
+      }
+      if (state === "error" || state === "closed") {
+        startEngine("loop");
+        return;
+      }
+      toggleMute();
+      return;
+    }
     if (state === "error" || state === "closed") {
       startEngine(engine);
     } else {
@@ -314,8 +451,56 @@ export default function LiveOverlay({ onClose }: { onClose: () => void }) {
 
   const handleModeChange = (m: LiveMode) => {
     setLiveMode(m);
+    modeRef.current = m;
     store.setSettings({ liveVoiceMode: m });
     liveClientRef.current?.setMode(m);
+    loopRef.current?.setSystemSuffix(currentLoopPrompt(personaRef.current, m));
+  };
+
+  const handlePersonaChange = (p: LivePersona) => {
+    setPersona(p);
+    personaRef.current = p;
+    store.setSettings({ liveVoicePersona: p });
+    liveClientRef.current?.setPersona(p);
+    loopRef.current?.setSystemSuffix(currentLoopPrompt(p, modeRef.current));
+    const meta = LIVE_PERSONA_LIST.find((x) => x.id === p);
+    if (meta) toast(`${meta.badge} Tryb rozmowy: ${meta.label}`);
+  };
+
+  const handleQuickConnectColab = async () => {
+    if (colabActionBusy) return;
+    setColabActionBusy(true);
+    try {
+      const res = await connectColabFromClipboard();
+      if (res.ok) {
+        toast(`🚀 ${res.message}`);
+        if (engine !== "loop" && engine !== "jarvis-live") {
+          setEngine("loop");
+          startEngine("loop");
+        } else if (engine === "loop") {
+          startEngine("loop");
+        }
+      } else {
+        toast(`⚠ ${res.message}`);
+      }
+    } finally {
+      setColabActionBusy(false);
+    }
+  };
+
+  const handleQuickSend = (text: string) => {
+    const txt = text.trim();
+    if (!txt) return;
+    if (engine === "jarvis-live" && liveClientRef.current) {
+      liveClientRef.current.sendTextTurn(txt);
+    } else if (engine === "loop" && loopRef.current) {
+      loopRef.current.say(txt);
+    } else if (engine === "gemini") {
+      // W Gemini Live przełącz na tryb `loop`, aby obsłużyć tekstową iskrę rozmowy
+      setEngine("loop");
+      startEngine("loop");
+      setTimeout(() => loopRef.current?.say(txt), 120);
+    }
   };
 
   const handleHybridSend = (e: React.FormEvent) => {
@@ -323,11 +508,7 @@ export default function LiveOverlay({ onClose }: { onClose: () => void }) {
     const txt = hybridInput.trim();
     if (!txt) return;
     setHybridInput("");
-    if (engine === "jarvis-live" && liveClientRef.current) {
-      liveClientRef.current.sendTextTurn(txt);
-    } else if (loopRef.current) {
-      loopRef.current.say(txt);
-    }
+    handleQuickSend(txt);
   };
 
   const close = () => {
@@ -352,13 +533,53 @@ export default function LiveOverlay({ onClose }: { onClose: () => void }) {
         ? "listening"
         : "thinking";
   const failed = state === "error" || state === "closed";
+
+  const onlineNow = typeof navigator === "undefined" ? true : navigator.onLine;
+  const activeBrain = describeActiveBrain(onlineNow, colabStatus);
   const providerLabel = (() => {
+    if (activeBrain.isColab) return activeBrain.providerBadge.toUpperCase();
     const r = resolveProvider();
     if (r) return PROVIDERS[r.provider].label.toUpperCase();
     if (store.settings.ollamaUrl?.trim()) return "OLLAMA (LOKALNY)";
     if (store.settings.webllmEnabled) return "WEBLLM (ON-DEVICE)";
     return "MODEL AI";
   })();
+
+  const displayedModel =
+    engine === "jarvis-live"
+      ? shortModelLabel(diagnostics?.model)
+      : engine === "gemini"
+        ? "Gemini Live"
+        : shortModelLabel(loopMetrics?.model || activeBrain.modelFull);
+
+  const displayedLatency =
+    engine === "jarvis-live"
+      ? diagnostics?.totalFirstAudioMs
+        ? `${diagnostics.totalFirstAudioMs} ms`
+        : diagnostics?.ttftMs
+          ? `TTFT ${diagnostics.ttftMs} ms`
+          : "— ms"
+      : loopMetrics?.ttftMs
+        ? `TTFT ${loopMetrics.ttftMs} ms`
+        : colabStatus.latencyMs && activeBrain.isColab
+          ? `ping ${colabStatus.latencyMs} ms`
+          : "— ms";
+
+  const displayedHardware =
+    engine === "jarvis-live"
+      ? diagnostics?.gpuUtilPct != null
+        ? `${diagnostics.gpuName} ${diagnostics.gpuUtilPct}%`
+        : diagnostics?.gpuName || "CPU"
+      : activeBrain.isColab
+        ? colabStatus.gpu
+          ? `${colabStatus.gpu}${colabStatus.vramGb ? ` · ${colabStatus.vramGb} GB` : ""}`
+          : "Colab GPU"
+        : engine === "gemini"
+          ? "Chmura Google"
+          : "Chmura / Lokalny";
+
+  const localMemoriesCount = (store.data.memory?.length || 0) + (store.data.journal?.length || 0);
+  const displayedMemories = engine === "jarvis-live" ? (diagnostics?.memoriesCount ?? 0) : localMemoriesCount;
 
   const connLabel =
     engine === "jarvis-live"
@@ -369,7 +590,17 @@ export default function LiveOverlay({ onClose }: { onClose: () => void }) {
           : "Full-Duplex WS"
       : engine === "gemini"
         ? "Gemini Live WS"
-        : "Tryb lokalny";
+        : activeBrain.isColab
+          ? colabStatus.state === "offline"
+            ? "Colab rozłączony"
+            : colabStatus.state === "checking"
+              ? "Sprawdzam Colab…"
+              : "Colab GPU Live"
+          : "Strumieniowy Głos";
+
+  const connOk = !failed && !(engine === "loop" && activeBrain.isColab && colabStatus.state === "offline");
+  const sparks = LIVE_CONVERSATION_SPARKS[persona] || LIVE_CONVERSATION_SPARKS.natural;
+  const activePersonaMeta = LIVE_PERSONA_LIST.find((p) => p.id === persona) || LIVE_PERSONA_LIST[0];
 
   return (
     <div className="sheet live" onClick={(e) => e.stopPropagation()}>
@@ -382,27 +613,38 @@ export default function LiveOverlay({ onClose }: { onClose: () => void }) {
       >
         <div className="brand" style={{ textAlign: "center" }}>
           {brand()}
-          <small>
+          <small style={{ justifyContent: "center" }}>
+            <span className={`brand-dot ${connOk ? "" : "off"}`} />
             ROZMOWA NA ŻYWO ·{" "}
             {engine === "jarvis-live"
               ? `JARVIS LIVE (${(diagnostics?.mode || liveMode).toUpperCase()})`
               : engine === "gemini"
                 ? "GEMINI LIVE"
-                : providerLabel}
+                : activeBrain.isColab
+                  ? activeBrain.shortText.toUpperCase()
+                  : providerLabel}
           </small>
           <div className="muted" style={{ fontSize: 11 }}>
-            🎙{" "}
-            {engine === "jarvis-live"
-              ? `${diagnostics?.model || "Lokalny model"} · ${connLabel}`
-              : engine === "gemini"
-                ? `Gemini Live (${store.settings.geminiVoice?.trim() || "Charon"})`
-                : "głos rozmowy na żywo"}
+            {activePersonaMeta.badge} {activePersonaMeta.label} · {activePersonaMeta.tagline}
           </div>
         </div>
 
-        {/* Pasek diagnostyczny na żywo + przełącznik FAST / SMART / DEEP */}
-        <div className="live-diag-bar" aria-label="Diagnostyka na żywo">
-          <div className="live-mode-pills" role="group" aria-label="Tryb modelu">
+        {/* Pasek diagnostyczny na żywo: styl rozmowy + tryb głębokości + realna telemetria */}
+        <div className="live-diag-bar" aria-label="Diagnostyka i tryb rozmowy na żywo">
+          <div className="live-persona-pills" role="group" aria-label="Styl rozmowy na żywo">
+            {LIVE_PERSONA_LIST.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className={`live-pill persona ${persona === p.id ? "active" : ""}`}
+                onClick={() => handlePersonaChange(p.id)}
+                title={p.tagline}
+              >
+                {p.badge} {p.label}
+              </button>
+            ))}
+          </div>
+          <div className="live-mode-pills" role="group" aria-label="Głębokość odpowiedzi">
             {MODES.map((m) => (
               <button
                 key={m}
@@ -415,25 +657,30 @@ export default function LiveOverlay({ onClose }: { onClose: () => void }) {
             ))}
           </div>
           <div className="live-metrics-row">
-            <span className={`live-badge ${failed ? "warn" : "ok"}`}>● {connLabel}</span>
-            <span className="live-badge" title="Aktywny model">
-              🧠 {diagnostics?.model || (engine === "gemini" ? "Gemini Live" : providerLabel)}
-              {diagnostics?.fellBack ? " (fallback)" : ""}
+            <span className={`live-badge ${connOk ? "ok" : "warn"}`}>● {connLabel}</span>
+            <span className="live-badge" title={`Aktywny model: ${activeBrain.modelFull}`}>
+              🧠 {displayedModel}
+              {(diagnostics?.fellBack || loopMetrics?.fellBack) ? " (zapas)" : ""}
             </span>
-            <span className="live-badge" title="Zmierzone opóźnienie">
-              ⏱ {diagnostics?.totalFirstAudioMs ? `${diagnostics.totalFirstAudioMs} ms` : diagnostics?.ttftMs ? `TTFT ${diagnostics.ttftMs} ms` : "— ms"}
+            <span className="live-badge" title="Zmierzone opóźnienie do pierwszego słowa">
+              ⏱ {displayedLatency}
             </span>
             <span className="live-badge" title="Sprzęt / GPU">
-              🖥 {diagnostics?.gpuUtilPct != null ? `${diagnostics.gpuName} ${diagnostics.gpuUtilPct}%` : diagnostics?.gpuName || "CPU"}
+              🖥 {displayedHardware}
             </span>
-            <span className="live-badge" title="Pamięć długoterminowa SQLite">
-              💾 {diagnostics?.memoriesCount ?? 0} wspomnień
+            {activeBrain.isColab && colabStatus.cuSpent != null && colabStatus.cuLimit != null && (
+              <span className="live-badge" title="Zużycie Compute Units w Google Colab">
+                ⚡ {colabStatus.cuSpent}/{colabStatus.cuLimit} CU
+              </span>
+            )}
+            <span className="live-badge" title="Pamięć o Tobie (fakty i kontekst)">
+              💾 {displayedMemories} faktów
             </span>
           </div>
         </div>
 
         {/* Pulsujący orb stanu: nasłuch / przetwarzanie / mówienie / reakcja na barge-in */}
-        <div className="orb-wrap live-orb-wrap" style={{ transform: "scale(1.45)", margin: "24px 0" }}>
+        <div className="orb-wrap live-orb-wrap" style={{ transform: "scale(1.38)", margin: "18px 0" }}>
           <div className={`orb ${orbClass}`}>
             <div className="ring r1" />
             <div className="ring r2" />
@@ -447,7 +694,7 @@ export default function LiveOverlay({ onClose }: { onClose: () => void }) {
         </div>
 
         {detail && (
-          <p className="muted" style={{ textAlign: "center", maxWidth: 420, margin: "6px 0 0", color: state === "error" ? "var(--danger, #ff6b6b)" : undefined }}>
+          <p className="muted" style={{ textAlign: "center", maxWidth: 440, margin: "6px 0 0", color: state === "error" ? "var(--danger, #ff6b6b)" : undefined }}>
             {detail}
           </p>
         )}
@@ -480,7 +727,7 @@ export default function LiveOverlay({ onClose }: { onClose: () => void }) {
         <div className="live-primary-controls">
           <button
             type="button"
-            className={`btn live-big-talk ${state === "speaking" ? "interrupt" : muted ? "muted" : "active"}`}
+            className={`btn live-big-talk ${state === "speaking" || state === "thinking" ? "interrupt" : muted ? "muted" : "active"}`}
             onClick={handlePrimaryVoiceButton}
           >
             {state === "speaking" || state === "thinking"
@@ -501,41 +748,89 @@ export default function LiveOverlay({ onClose }: { onClose: () => void }) {
           </button>
         </div>
 
-        {/* Transkrypcja na żywo (dla JARVIS Live lub podpis dla pozostałych trybów) */}
-        {engine === "jarvis-live" && transcript.length > 0 ? (
-          <div className="live-transcript" aria-live="polite">
-            {transcript.slice(-8).map((item) => (
+        {/* Transkrypcja na żywo (dla JARVIS Live ORAZ trybu strumieniowego loop / Colab GPU!) */}
+        {(engine === "jarvis-live" || engine === "loop") && transcript.length > 0 ? (
+          <div className="live-transcript" ref={transcriptBoxRef} aria-live="polite">
+            {transcript.slice(-10).map((item) => (
               <div key={item.id} className={`live-msg ${item.role}`}>
-                <span className="live-msg-who">{item.role === "user" ? "Ty" : "JARVIS"}:</span>{" "}
+                <span className="live-msg-who">
+                  {item.role === "user" ? "Ty" : `JARVIS${item.model ? ` (${item.model})` : ""}`}:
+                </span>{" "}
                 <span>{item.text}</span>
                 {item.interrupted && <em className="live-interrupted-tag"> [przerwano]</em>}
               </div>
             ))}
           </div>
         ) : (
-          caption && (
-            <p className="muted" style={{ textAlign: "center", maxWidth: 420, marginTop: 12 }}>
-              {caption}
-            </p>
-          )
+          <>
+            {caption && (
+              <p className="muted" style={{ textAlign: "center", maxWidth: 440, marginTop: 10 }}>
+                {caption}
+              </p>
+            )}
+            {/* Iskry rozmowy — 1 klik na starcie, żeby zacząć naprawdę ciekawą rozmowę */}
+            <div className="live-sparks" aria-label="Tematy na start rozmowy">
+              {sparks.map((sp) => (
+                <button
+                  key={sp.label}
+                  type="button"
+                  className="live-spark-chip"
+                  onClick={() => handleQuickSend(sp.prompt)}
+                >
+                  {sp.label}
+                </button>
+              ))}
+            </div>
+          </>
         )}
 
-        {/* Hybrydowe pole tekstowe (przydatne w środowisku bez mikrofonu lub do wklejenia symbolu układu) */}
+        {/* Hybrydowe pole tekstowe (działa równolegle z mikrofonem) */}
         {(engine === "jarvis-live" || engine === "loop") && (
           <form className="live-hybrid-form" onSubmit={handleHybridSend}>
             <input
               type="text"
               value={hybridInput}
               onChange={(e) => setHybridInput(e.target.value)}
-              placeholder="Wpisz polecenie lub mów do mikrofonu (np. „sprawdź git status”, „STM32H743 I2C”)…"
+              placeholder="Powiedz albo wpisz cokolwiek (pomysł, pytanie, temat bez filtra, kod)…"
               aria-label="Polecenie tekstowe w trybie Live"
             />
             <button type="submit" className="btn">Wyślij</button>
           </form>
         )}
 
-        {/* Pasek akcji pomocniczych: silniki, kamera, pamięć długoterminowa */}
+        {/* Pasek akcji pomocniczych: 1-klik Colab, silniki, kamera, pamięć */}
         <div className="live-secondary-controls">
+          {(!activeBrain.isColab || colabStatus.state === "offline") && (
+            <button
+              type="button"
+              className="btn live-colab-btn"
+              disabled={colabActionBusy}
+              onClick={() => void handleQuickConnectColab()}
+              title="Wkleja kod jarvis-colab:// ze schowka i od razu łączy Twoje GPU w 1 klik"
+            >
+              {colabActionBusy ? "⏳ Łączę Colab…" : "🚀 Połącz Colab (1 klik)"}
+            </button>
+          )}
+          {activeBrain.isColab && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => void checkActiveColabHealth(5000).then((st) => toast(st.state === "online" ? `🟢 Colab GPU działa (${st.gpu || "GPU"} · ${st.latencyMs} ms)` : `🔴 ${st.error || "Colab nie odpowiada"}`))}
+            >
+              🔄 Sprawdź Colab
+            </button>
+          )}
+          {!activeBrain.isColab && (
+            <a
+              className="btn"
+              href={COLAB_NOTEBOOK_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ textDecoration: "none", display: "inline-flex", alignItems: "center" }}
+            >
+              ↗ Otwórz Colab
+            </a>
+          )}
           {engine !== "jarvis-live" && (
             <button type="button" className="btn" onClick={() => switchEngine("jarvis-live")}>
               ⚡ JARVIS Live WS {liveServerAvailable ? "(aktywny)" : "(:3230)"}
@@ -543,7 +838,7 @@ export default function LiveOverlay({ onClose }: { onClose: () => void }) {
           )}
           {engine !== "loop" && (
             <button type="button" className="btn" onClick={() => switchEngine("loop")}>
-              🎙 Tryb rozmowy (dowolny model)
+              🎙 Rozmowa ({activeBrain.isColab ? "Colab GPU" : "aktywny model"})
             </button>
           )}
           {engine !== "gemini" && geminiKey && (
@@ -646,7 +941,7 @@ export default function LiveOverlay({ onClose }: { onClose: () => void }) {
           </div>
         )}
 
-        <button type="button" className="btn" style={{ maxWidth: 220, marginTop: 18 }} onClick={close}>
+        <button type="button" className="btn" style={{ maxWidth: 220, marginTop: 14 }} onClick={close}>
           ■ Zakończ rozmowę
         </button>
       </div>

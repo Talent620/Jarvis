@@ -2,8 +2,21 @@ import { App } from "@capacitor/app";
 import { SendIntent } from "send-intent";
 import { Capacitor } from "@capacitor/core";
 
-// Obsługa: 1) deep-linków/skrótów (jarvis://run?text=...), 2) udostępnień (Android Share).
-// Wszystko sprowadza się do jednego: przekaż tekst polecenia do JARVIS-a.
+// Obsługa: 1) deep-linków/skrótów (jarvis://run?text=..., jarvis-colab://..., jarvis://colab?...),
+// 2) udostępnień (Android Share).
+// Polecenia tekstowe wstawia bezpiecznie do pola rozmowy, a kod parowania Colab łączy w 1 kliku.
+
+const COLAB_PAIRING_IN_TEXT_RE = /\b(jarvis-colab(?:-http)?:\/\/[^\s"'<>]+|jarvis:\/\/colab\?[^\s"'<>]+)/i;
+
+/** Wyciągnij kod parowania Google Colab z deep-linka lub udostępnionego tekstu (ES2019 safe). */
+export function extractColabPairingUrl(raw?: string): string | null {
+  const s = String(raw || "").trim();
+  if (!s) return null;
+  if (/^jarvis-colab(?:-http)?:\/\//i.test(s)) return s;
+  if (/^jarvis:\/\/colab(?:\?|$)/i.test(s)) return s;
+  const m = s.match(COLAB_PAIRING_IN_TEXT_RE);
+  return m ? m[1].trim() : null;
+}
 
 function parseRunUrl(url: string): string | null {
   try {
@@ -19,10 +32,17 @@ function parseRunUrl(url: string): string | null {
 const isWake = (url?: string) => !!url && url.replace(/\/$/, "") === "jarvis://wake";
 const isBoss = (url?: string) => !!url && url.replace(/\/$/, "") === "jarvis://boss";
 
-export function registerIntents(onCommand: (text: string) => void, onWake?: () => void, onBoss?: () => void): () => void {
+export function registerIntents(
+  onCommand: (text: string) => void,
+  onWake?: () => void,
+  onBoss?: () => void,
+  onColabPairing?: (pairingUrl: string) => void,
+): () => void {
   let disposed = false;
 
   const route = (url?: string) => {
+    const colab = extractColabPairingUrl(url);
+    if (colab && onColabPairing) { onColabPairing(colab); return; }
     if (isBoss(url)) { onBoss?.(); return; }
     if (isWake(url)) { onWake?.(); return; }
     const cmd = url ? parseRunUrl(url) : null;
@@ -43,7 +63,13 @@ export function registerIntents(onCommand: (text: string) => void, onWake?: () =
       .then((intent) => {
         const shared = intent?.title || intent?.description || intent?.url;
         if (shared) {
-          onCommand(typeof shared === "string" ? shared : String(shared));
+          const text = typeof shared === "string" ? shared : String(shared);
+          const colab = extractColabPairingUrl(text);
+          if (colab && onColabPairing) {
+            onColabPairing(colab);
+          } else {
+            onCommand(text);
+          }
           try {
             SendIntent.finish();
           } catch {

@@ -15,7 +15,7 @@ import { desktop } from "./desktop";
 import { micAudioConstraints } from "./mic";
 
 export type LiveMode = "auto" | "fast" | "smart" | "deep";
-export type LivePersona = "natural" | "engineer" | "mentor";
+export type LivePersona = "natural" | "polymath" | "engineer" | "mentor";
 export type LiveConnState = "disconnected" | "connecting" | "reconnecting" | "listening" | "thinking" | "speaking" | "barge_in" | "error";
 
 export interface LiveTranscriptItem {
@@ -181,13 +181,36 @@ export interface ColabPairingParsed {
 }
 
 /**
- * Rozpoznaje 1-linijkowy kod parowania z Google Colab (`jarvis-colab://<host>?token=...&model=...`
- * lub `https://<host>#token=...&model=...`). Bezpieczny dla ES2019 / Chrome 79.
+ * Rozpoznaje 1-linijkowy kod parowania z Google Colab (`jarvis-colab://<host>?token=...&model=...`,
+ * `jarvis://colab?url=...&token=...` lub `https://<host>#token=...&model=...`). Bezpieczny dla ES2019 / Chrome 79.
  */
 export function parseColabPairingInput(raw: string): ColabPairingParsed {
-  const trimmed = String(raw || "").trim();
+  let trimmed = String(raw || "").trim();
   if (!trimmed) {
-    return { ok: false, url: "", token: "", model: "", error: "Wklej kod parowania jarvis-colab://… z komórki Sekcji 7 w Google Colab." };
+    return { ok: false, url: "", token: "", model: "", error: "Wklej kod parowania jarvis-colab://… z komórki Google Colab." };
+  }
+  // Wyłuskaj czysty link parowania, nawet jeśli skopiowano wokół niego tekst/cudzysłowy
+  const embedded = trimmed.match(/(jarvis-colab(?:-http)?:\/\/[^\s"'<>]+|jarvis:\/\/colab\?[^\s"'<>]+)/i);
+  if (embedded) trimmed = embedded[1].trim();
+  // Obsługa alternatywnego deep-linka `jarvis://colab?pairing=...` lub `jarvis://colab?url=...&token=...`
+  if (/^jarvis:\/\/colab(?:\?|$)/i.test(trimmed)) {
+    try {
+      const ju = new URL(trimmed);
+      const inner = (ju.searchParams.get("pairing") || "").trim();
+      if (inner) return parseColabPairingInput(inner);
+      const rawUrl = (ju.searchParams.get("url") || "").trim();
+      const rawToken = (ju.searchParams.get("token") || "").trim();
+      const rawModel = (ju.searchParams.get("model") || "").trim();
+      if (rawUrl) {
+        const cleanBase = rawUrl.replace(/\/+$/, "").replace(/\/v1(?:\/chat\/completions)?$/i, "");
+        if (!rawToken) {
+          return { ok: false, url: cleanBase, token: "", model: rawModel, error: "Kod parowania nie zawiera tokenu sesji (?token=…)." };
+        }
+        return { ok: true, url: cleanBase, token: rawToken, model: rawModel };
+      }
+    } catch {
+      /* spadnij do standardowego parsera */
+    }
   }
   const normalized = trimmed
     .replace(/^jarvis-colab-http:\/\//i, "http://")
@@ -762,6 +785,13 @@ export class JarvisLiveClient {
     this.updateDiag({ mode: mode.toUpperCase() });
     if (this.ws?.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify({ type: "config", mode }));
+    }
+  }
+
+  setPersona(persona: LivePersona): void {
+    this.persona = persona;
+    if (this.ws?.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify({ type: "config", persona }));
     }
   }
 

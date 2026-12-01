@@ -35,6 +35,8 @@ export interface JarvisReply {
   citations?: { title: string; url: string }[];
   /** Który dostawca faktycznie odpowiedział (do informacji o failoverze). */
   via?: ProviderId;
+  /** Dokładny identyfikator modelu, który wygenerował odpowiedź. */
+  model?: string;
   /** True, gdy odpowiedział dostawca zapasowy (główny nie odpowiedział/wyczerpany). */
   fellBack?: boolean;
   /** Prawdziwy, znany powód niepowodzenia głównego dostawcy (humanize() realnego błędu, odkażony

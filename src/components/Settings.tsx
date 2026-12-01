@@ -6,13 +6,19 @@ import { SETTINGS_TAB_META, DEFAULT_SETTINGS_GROUP, groupOfTab, GOOGLE_PLACES_KE
 import { listSpeechVoices, bestPlVoiceName, speak, activeVoiceLabel, resolveVoiceMode, type NativeVoiceInfo, type VoiceMode } from "../lib/voice";
 import {
   COLAB_NOTEBOOK_URL,
-  connectLiveServerToColab,
-  disconnectLiveServerFromColab,
-  parseColabPairingInput,
   parseLivePairingInput,
-  probeColabHealth,
   probeJarvisLiveHealth,
 } from "../lib/jarvisLiveClient";
+import {
+  checkActiveColabHealth,
+  connectColabFromClipboard,
+  connectColabFromInput,
+  disconnectColab,
+  getColabStatus,
+  shortModelLabel,
+  subscribeColabStatus,
+  type ColabRuntimeStatus,
+} from "../lib/colabConnect";
 import { PROVIDER_LIST, PROVIDERS, autoPick, detectProvider, FREE_UNCENSORED, modelBadges } from "../lib/providers/registry";
 import { intelForModel, intelColor } from "../lib/modelIntel";
 import { runIqProbe, verdict, loadIqResult, loadIqResults, saveIqResult } from "../lib/iqProbe";
@@ -179,6 +185,12 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
   const [colabPairing, setColabPairing] = useState("");
   const [colabMsg, setColabMsg] = useState("");
   const [colabBusy, setColabBusy] = useState(false);
+  const [colabStatus, setColabStatus] = useState<ColabRuntimeStatus>(() => getColabStatus());
+  useEffect(() => {
+    const off = subscribeColabStatus(setColabStatus);
+    if (getColabStatus().configured) void checkActiveColabHealth(4500);
+    return off;
+  }, []);
   const [memMsg, setMemMsg] = useState("");
   const [memBusy, setMemBusy] = useState(false);
   const [mcpMsg, setMcpMsg] = useState("");
@@ -2283,9 +2295,10 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                 <label>Styl rozmowy na żywo</label>
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
                   {([
-                    { id: "natural", label: "🗣 Naturalny kumpel (bez sztywności)" },
+                    { id: "natural", label: "🤝 Naturalny kumpel (bez sztywności)" },
+                    { id: "polymath", label: "🧠 Polimata (wiedza, modele mentalne, głębia)" },
+                    { id: "mentor", label: "🪽 Szczery mentor / Anioł Stróż" },
                     { id: "engineer", label: "🔧 Inżynierski konkret" },
-                    { id: "mentor", label: "🧭 Szczery mentor" },
                   ] as const).map((p) => (
                     <button
                       key={p.id}
@@ -2302,7 +2315,7 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                   ))}
                 </div>
                 <span className="muted">
-                  Domyślnie JARVIS mówi naturalnie po polsku bez korporacyjnych formułek i moralizowania. W połączeniu z lokalnym modelem (Ollama / Bielik / Qwen) rozmowa działa bez chmurowych filtrów i w 100% prywatnie.
+                  Domyślnie JARVIS mówi naturalnie po polsku bez korporacyjnych formułek i moralizowania. W połączeniu z Google Colab GPU lub lokalnym modelem (Ollama / Dolphin / Bielik / Qwen) rozmowa działa bez chmurowych filtrów i z głęboką wiedzą.
                 </span>
               </div>
               <div className="field">
@@ -2367,79 +2380,78 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
               </div>
 
               <div className="field" id="set-colab">
-                <label>🚀 Google Colab Pro+ GPU — 1-linijkowy kod parowania (działa na APK bez PC oraz z PC!)</label>
+                <label>
+                  🚀 Google Colab Pro+ GPU —{" "}
+                  {colabStatus.configured
+                    ? colabStatus.state === "online"
+                      ? `🟢 AKTYWNY (${colabStatus.gpu || "GPU"} · ${shortModelLabel(colabStatus.model)}${colabStatus.cuSpent != null && colabStatus.cuLimit != null ? ` · ${colabStatus.cuSpent}/${colabStatus.cuLimit} CU` : ""})`
+                      : colabStatus.state === "checking"
+                        ? "🟡 Sprawdzam…"
+                        : "🔴 Rozłączony / wygasły"
+                    : "⚪ Niepołączony"}
+                </label>
                 <input
                   type="password"
                   value={colabPairing}
-                  placeholder="Wklej kod jarvis-colab://...trycloudflare.com?token=...&model=... z Sekcji 7 Colab"
+                  placeholder="Opcjonalnie wklej ręcznie kod jarvis-colab://… (albo kliknij Połącz ze schowka poniżej)"
                   onChange={(e) => setColabPairing(e.target.value)}
                   spellCheck={false}
                 />
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 6 }}>
                   <button
                     type="button"
-                    className="btn"
+                    className="btn primary"
                     disabled={colabBusy}
                     onClick={async () => {
-                      const parsed = parseColabPairingInput(colabPairing);
-                      if (!parsed.ok) {
-                        setColabMsg(`❌ ${parsed.error || "Niepoprawny kod parowania Colab."}`);
-                        return;
-                      }
                       setColabBusy(true);
-                      setColabMsg("Sprawdzam aktywny serwer GPU w Google Colab…");
-                      const probe = await probeColabHealth(parsed.url, parsed.token, 6000);
-                      if (!probe.ok) {
-                        setColabBusy(false);
-                        setColabMsg(`❌ ${probe.error || "Brak odpowiedzi Google Colab GPU."}`);
-                        return;
-                      }
-                      const resolvedModel = probe.model || parsed.model || "dphn/Dolphin-Mistral-24B-Venice-Edition";
-                      const nextKeys = { ...s.keys, modal: parsed.token };
-                      set({
-                        provider: "modal",
-                        model: resolvedModel,
-                        modalUrl: `${parsed.url}/v1`,
-                        keys: nextKeys,
-                      });
-                      const liveAttach = await connectLiveServerToColab(
-                        s.liveVoiceUrl || "http://127.0.0.1:3230",
-                        s.liveVoiceToken || "",
-                        colabPairing,
-                      );
+                      setColabMsg("Łączę 1 kliknięciem…");
+                      const res = colabPairing.trim()
+                        ? await connectColabFromInput(colabPairing)
+                        : await connectColabFromClipboard();
                       setColabBusy(false);
-                      setColabPairing("");
-                      const cuPart =
-                        probe.cuSpent != null && probe.cuLimit != null ? ` · ${probe.cuSpent}/${probe.cuLimit} CU` : "";
-                      const scopePart = liveAttach.ok
-                        ? "Podpięto do APK/czatu ORAZ serwera JARVIS Live (:3230)!"
-                        : "Podpięto bezpośrednio do APK/czatu (działa bez PC!).";
-                      setColabMsg(
-                        `✅ Połączono Google Colab GPU: ${probe.gpu || "GPU"} · ${resolvedModel}${cuPart}. ${scopePart}`,
-                      );
-                      toast(`🚀 Google Colab GPU aktywny: ${resolvedModel}`);
+                      if (res.ok) {
+                        setColabPairing("");
+                        set(store.settings);
+                        setColabMsg(`✅ ${res.message}`);
+                        toast(`🚀 ${res.message}`);
+                      } else {
+                        setColabMsg(`❌ ${res.message}`);
+                      }
                     }}
                   >
-                    {colabBusy ? "Łączę…" : "⚡ Podłącz GPU z Google Colab"}
+                    {colabBusy
+                      ? "Łączę…"
+                      : colabPairing.trim()
+                        ? "⚡ Podłącz wpisany kod Colab"
+                        : "⚡ Połącz Colab ze schowka (1 klik)"}
                   </button>
+                  {colabStatus.configured && (
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={colabBusy}
+                      onClick={async () => {
+                        setColabBusy(true);
+                        const st = await checkActiveColabHealth(5000);
+                        setColabBusy(false);
+                        setColabMsg(
+                          st.state === "online"
+                            ? `🟢 Działa! ${st.gpu || "GPU"} · ${shortModelLabel(st.model)} · ping ${st.latencyMs} ms.`
+                            : `🔴 ${st.error || "Tunel Google Colab nie odpowiada."}`,
+                        );
+                      }}
+                    >
+                      🔄 Sprawdź status
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="btn"
                     onClick={async () => {
-                      await disconnectLiveServerFromColab(s.liveVoiceUrl || "http://127.0.0.1:3230", s.liveVoiceToken || "");
-                      const isColabUrl = /trycloudflare\.com|ngrok|127\.0\.0\.1:8765/i.test(s.modalUrl || "");
-                      if (isColabUrl) {
-                        set({
-                          provider: "auto",
-                          model: "auto",
-                          modalUrl: "",
-                          keys: { ...s.keys, modal: "" },
-                        });
-                      } else if (s.provider === "modal") {
-                        set({ provider: "auto", model: "auto" });
-                      }
+                      await disconnectColab();
+                      set(store.settings);
                       setColabPairing("");
-                      setColabMsg("🔌 Odłączono Google Colab GPU — JARVIS wrócił do standardowego silnika / lokalnej Ollamy.");
+                      setColabMsg("🔌 Odłączono Google Colab GPU — JARVIS wrócił do automatycznego wyboru mózgu.");
                     }}
                   >
                     🔌 Odłącz Colab
@@ -2455,7 +2467,7 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                   </a>
                 </div>
                 <span className="muted">
-                  Kliknij <b>↗ Otwórz notebook w Colab</b>, stuknij <b>▶</b> (wszystko jest już ustawione, nic nie edytujesz!), kliknij zielony przycisk <b>KOPIUJ</b> i wklej kod tutaj. Działa bezpośrednio na telefonie APK (bez komputera!) i automatycznie podłącza się też do JARVIS Live PC. {colabMsg}
+                  <b>1 klik w Colab:</b> kliknij <b>↗ Otwórz notebook w Colab</b>, stuknij <b>▶</b>, a gdy pojawi się zielona karta — stuknij <b>🚀 POŁĄCZ W JARVIS APK (1 KLIK!)</b> (albo <b>📋 KOPIUJ</b> i tutaj <b>⚡ Połącz Colab ze schowka</b>). {colabMsg}
                 </span>
               </div>
 

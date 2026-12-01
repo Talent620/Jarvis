@@ -1523,7 +1523,7 @@ export async function askJarvis(
         // znany — nie zgadujemy) pochodzi z REALNEGO błędu głównego dostawcy (humanize(msg)), nie
         // z domyślnego założenia „był zajęty".
         const meta = {
-          via: provider, fellBack: provider !== primary,
+          via: provider, model, fellBack: provider !== primary,
           ...(provider !== primary && primaryFailReason ? { fellBackReason: primaryFailReason } : {}),
           ...(provider !== primary && primaryFailKind ? { fellBackReasonKind: primaryFailKind } : {}),
         };

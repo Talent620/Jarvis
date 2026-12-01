@@ -33,6 +33,15 @@
                 <data android:scheme="jarvis" />
             </intent-filter>
 
+            <!-- Deep-link 1-klik Google Colab GPU: jarvis-colab://... -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="jarvis-colab" />
+                <data android:scheme="jarvis-colab-http" />
+            </intent-filter>
+
             <!-- Share-target: udostępnij tekst/link do JARVIS-a -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

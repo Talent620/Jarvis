@@ -1,0 +1,518 @@
+/**
+ * Autonomiczne łączenie Google Colab GPU (1 klik — deep-link jarvis-colab://, schowek, panel statusu)
+ * oraz jedno źródło prawdy o aktywnym mózgu i żywotności połączenia dla nagłówka, LiveOverlay i Ustawień.
+ * ES2019 / Chrome 79 (Samsung S9) safe — bez lookbehind i bez \p{...}.
+ */
+import { store } from "./store";
+import { hasUsableBrain, isColabModalEndpoint, resolveProvider } from "./brain";
+import { PROVIDERS } from "./providers/registry";
+import { primaryKey } from "./keys";
+import {
+  connectLiveServerToColab,
+  disconnectLiveServerFromColab,
+  parseColabPairingInput,
+  probeColabHealth,
+} from "./jarvisLiveClient";
+import { extractColabPairingUrl } from "./intents";
+import type { Settings } from "../types";
+
+export type ColabConnState = "disconnected" | "checking" | "online" | "offline";
+
+export interface ColabRuntimeStatus {
+  configured: boolean;
+  state: ColabConnState;
+  gpu?: string;
+  vramGb?: number;
+  model?: string;
+  cuSpent?: number;
+  cuLimit?: number;
+  expiresInMin?: number;
+  latencyMs?: number;
+  checkedAt?: number;
+  error?: string;
+  endpoint?: string;
+}
+
+export interface ColabConnectOutcome {
+  ok: boolean;
+  status: ColabRuntimeStatus;
+  liveAttached: boolean;
+  message: string;
+}
+
+export interface ActiveBrainSummary {
+  dot: "ok" | "warn" | "off" | "checking";
+  /** Krótka etykieta do paska górnego (np. "Colab L4 · Dolphin-24B"). */
+  shortText: string;
+  /** Czytelny opis stanu do tooltipa / popowera. */
+  statusLabel: string;
+  /** Nazwa dostawcy / silnika. */
+  providerBadge: string;
+  /** Pełna nazwa aktywnego modelu. */
+  modelFull: string;
+  /** Skrócona nazwa aktywnego modelu. */
+  modelShort: string;
+  isColab: boolean;
+  ready: boolean;
+}
+
+const listeners = new Set<(status: ColabRuntimeStatus) => void>();
+let inFlightCheck: Promise<ColabRuntimeStatus> | null = null;
+let lastDismissedClipCode = "";
+
+let runtimeStatus: ColabRuntimeStatus = {
+  configured: false,
+  state: "disconnected",
+};
+
+function notify(): void {
+  const snap = getColabStatus();
+  for (const fn of listeners) {
+    try {
+      fn(snap);
+    } catch {
+      /* nie blokuj innych subskrybentów */
+    }
+  }
+}
+
+function setRuntimeStatus(next: ColabRuntimeStatus): ColabRuntimeStatus {
+  runtimeStatus = next;
+  notify();
+  return getColabStatus();
+}
+
+/** Skrócona, czytelna etykieta modelu (np. "dphn/Dolphin-Mistral-24B-Venice-Edition" → "Dolphin-24B"). */
+export function shortModelLabel(raw?: string): string {
+  const s = String(raw || "").trim();
+  if (!s || s === "auto") return "Auto";
+  const tail = s.split("/").pop() || s;
+  if (/dolphin.*24b/i.test(tail)) return "Dolphin-24B";
+  if (/qwen3\.6.*35b/i.test(tail)) return "Qwen3.6-35B";
+  if (/qwen3.*14b/i.test(tail)) return "Qwen3-14B";
+  if (/qwen3.*8b/i.test(tail)) return "Qwen3-8B";
+  if (/bielik.*11b/i.test(tail)) return "Bielik-11B";
+  if (/hermes.*14b/i.test(tail)) return "Hermes-14B";
+  if (/gemma.*27b/i.test(tail)) return "Gemma3-27B";
+  if (/gemma.*12b/i.test(tail)) return "Gemma3-12B";
+  if (/gemini-2\.5-flash/i.test(tail)) return "Gemini 2.5 Flash";
+  if (/gemini-2\.5-pro/i.test(tail)) return "Gemini 2.5 Pro";
+  if (/llama-4-scout/i.test(tail)) return "Llama 4 Scout";
+  if (/llama-3\.3-70b/i.test(tail)) return "Llama 3.3 70B";
+  if (/claude-sonnet-4/i.test(tail)) return "Claude Sonnet 4";
+  if (/claude-haiku/i.test(tail)) return "Claude Haiku";
+  return tail.length > 24 ? `${tail.slice(0, 22)}…` : tail;
+}
+
+/** Skrócona etykieta GPU (np. "NVIDIA A100-SXM4-40GB" → "A100", "NVIDIA L4" → "L4"). */
+export function shortGpuLabel(raw?: string): string {
+  const s = String(raw || "").trim();
+  if (!s) return "GPU";
+  const m = s.match(/\b(H200|H100|A100|L40S?|L4|T4|V100|RTX\s*\d{4})\b/i);
+  if (m) return m[1].replace(/\s+/g, " ").toUpperCase();
+  return s.replace(/^NVIDIA\s+/i, "").slice(0, 14);
+}
+
+function modalTokenOf(settings: Settings): string {
+  const direct = String(settings.keys?.modal || "").trim().split(/[\r\n,]+/)[0]?.trim() || "";
+  return direct || (settings === store.settings ? primaryKey("modal") : "");
+}
+
+/** Czy Google Colab GPU jest obecnie skonfigurowanym endpointem modalUrl + tokenem. */
+export function isColabConfigured(settings: Settings = store.settings): boolean {
+  const url = String(settings.modalUrl || "").trim();
+  const tok = modalTokenOf(settings);
+  return Boolean(url && tok && isColabModalEndpoint(url));
+}
+
+/** Czy Google Colab GPU jest aktywnym wybranym mózgiem rozmowy. */
+export function isActiveBrainColab(settings: Settings = store.settings): boolean {
+  if (!isColabConfigured(settings)) return false;
+  if (settings.provider === "modal") return true;
+  if (settings.provider === "auto") {
+    const resolved = resolveProvider();
+    return resolved?.provider === "modal";
+  }
+  return false;
+}
+
+export function getColabBaseUrl(settings: Settings = store.settings): string {
+  return String(settings.modalUrl || "")
+    .trim()
+    .replace(/\/+$/, "")
+    .replace(/\/v1(?:\/chat\/completions)?$/i, "");
+}
+
+export function getColabStatus(): ColabRuntimeStatus {
+  const configured = isColabConfigured();
+  if (!configured && runtimeStatus.configured && runtimeStatus.state !== "checking") {
+    runtimeStatus = { configured: false, state: "disconnected" };
+  }
+  return {
+    ...runtimeStatus,
+    configured: configured || runtimeStatus.state === "checking",
+    model: runtimeStatus.model || (configured ? store.settings.model : undefined),
+    endpoint: runtimeStatus.endpoint || (configured ? getColabBaseUrl() : undefined),
+  };
+}
+
+export function subscribeColabStatus(fn: (status: ColabRuntimeStatus) => void): () => void {
+  listeners.add(fn);
+  fn(getColabStatus());
+  return () => {
+    listeners.delete(fn);
+  };
+}
+
+/** Sprawdź realny stan aktywnego serwera Google Colab GPU (/health) bez blokowania UI. */
+export async function checkActiveColabHealth(timeoutMs = 5000): Promise<ColabRuntimeStatus> {
+  const s = store.settings;
+  if (!isColabConfigured(s)) {
+    return setRuntimeStatus({ configured: false, state: "disconnected" });
+  }
+  if (inFlightCheck) return inFlightCheck;
+
+  const baseUrl = getColabBaseUrl(s);
+  const token = modalTokenOf(s);
+  setRuntimeStatus({
+    ...runtimeStatus,
+    configured: true,
+    state: "checking",
+    endpoint: baseUrl,
+    model: runtimeStatus.model || s.model,
+  });
+
+  inFlightCheck = (async () => {
+    const t0 = Date.now();
+    try {
+      const probe = await probeColabHealth(baseUrl, token, timeoutMs);
+      const latencyMs = Math.max(1, Date.now() - t0);
+      if (probe.ok) {
+        return setRuntimeStatus({
+          configured: true,
+          state: "online",
+          gpu: probe.gpu || "Google Colab GPU",
+          vramGb: probe.vramGb,
+          model: probe.model || s.model,
+          cuSpent: probe.cuSpent,
+          cuLimit: probe.cuLimit,
+          expiresInMin: probe.expiresInMin,
+          latencyMs,
+          checkedAt: Date.now(),
+          endpoint: baseUrl,
+        });
+      }
+      return setRuntimeStatus({
+        configured: true,
+        state: "offline",
+        gpu: runtimeStatus.gpu,
+        vramGb: runtimeStatus.vramGb,
+        model: runtimeStatus.model || s.model,
+        latencyMs,
+        checkedAt: Date.now(),
+        error: probe.error || "Tunel Google Colab nie odpowiada (sesja mogła wygasnąć).",
+        endpoint: baseUrl,
+      });
+    } finally {
+      inFlightCheck = null;
+    }
+  })();
+
+  return inFlightCheck;
+}
+
+/**
+ * Autonomiczne połączenie 1-kliknięciem z kodu parowania (`jarvis-colab://...`, `jarvis://colab?...`).
+ * Weryfikuje `/health` (z 1 szybką ponowną próbą dla świeżo wstającego tunelu Cloudflare),
+ * przełącza JARVIS-a na GPU Colab oraz opcjonalnie podpina też serwer PC `:3230`.
+ */
+export async function connectColabFromInput(rawInput: string): Promise<ColabConnectOutcome> {
+  const parsed = parseColabPairingInput(rawInput);
+  if (!parsed.ok) {
+    const msg = parsed.error || "Niepoprawny kod parowania Google Colab.";
+    return { ok: false, status: getColabStatus(), liveAttached: false, message: msg };
+  }
+
+  setRuntimeStatus({
+    configured: true,
+    state: "checking",
+    model: parsed.model || store.settings.model,
+    endpoint: parsed.url,
+  });
+
+  const t0 = Date.now();
+  let probe = await probeColabHealth(parsed.url, parsed.token, 6500);
+  if (!probe.ok) {
+    // Tunel trycloudflare potrafi propagować DNS przez 1–2 s tuż po starcie komórki — spróbuj raz jeszcze.
+    await new Promise((r) => setTimeout(r, 900));
+    probe = await probeColabHealth(parsed.url, parsed.token, 6500);
+  }
+  const latencyMs = Math.max(1, Date.now() - t0);
+
+  if (!probe.ok) {
+    const failed = setRuntimeStatus({
+      configured: isColabConfigured(),
+      state: isColabConfigured() ? "offline" : "disconnected",
+      error: probe.error || "Serwer Google Colab nie odpowiada. Upewnij się, że komórka w Colab nadal działa.",
+      checkedAt: Date.now(),
+    });
+    return {
+      ok: false,
+      status: failed,
+      liveAttached: false,
+      message: failed.error || "Brak odpowiedzi z serwera Google Colab GPU.",
+    };
+  }
+
+  const resolvedModel = probe.model || parsed.model || "dphn/Dolphin-Mistral-24B-Venice-Edition";
+  const cur = store.settings;
+  store.setSettings({
+    provider: "modal",
+    model: resolvedModel,
+    modalUrl: `${parsed.url}/v1`,
+    keys: { ...cur.keys, modal: parsed.token },
+  });
+
+  // Opcjonalnie podepnij też lokalny serwer PC JARVIS Live (:3230), ale z krótkim limitem czasu, żeby APK nie czekało.
+  let liveAttached = false;
+  try {
+    const canonicalPairing = `jarvis-colab://${parsed.url.replace(/^https?:\/\//i, "")}?token=${encodeURIComponent(parsed.token)}&model=${encodeURIComponent(resolvedModel)}`;
+    const attach = await Promise.race([
+      connectLiveServerToColab(cur.liveVoiceUrl || "http://127.0.0.1:3230", cur.liveVoiceToken || "", canonicalPairing),
+      new Promise<{ ok: boolean }>((r) => setTimeout(() => r({ ok: false }), 1500)),
+    ]);
+    liveAttached = Boolean(attach?.ok);
+  } catch {
+    liveAttached = false;
+  }
+
+  const onlineStatus = setRuntimeStatus({
+    configured: true,
+    state: "online",
+    gpu: probe.gpu || "Google Colab GPU",
+    vramGb: probe.vramGb,
+    model: resolvedModel,
+    cuSpent: probe.cuSpent,
+    cuLimit: probe.cuLimit,
+    expiresInMin: probe.expiresInMin,
+    latencyMs,
+    checkedAt: Date.now(),
+    endpoint: parsed.url,
+  });
+
+  const cuPart = probe.cuSpent != null && probe.cuLimit != null ? ` · ${probe.cuSpent}/${probe.cuLimit} CU` : "";
+  const scopePart = liveAttached
+    ? "Podpięto do telefonu/czatu ORAZ serwera PC (:3230)."
+    : "Podpięto bezpośrednio do JARVIS-a (działa bez PC!).";
+
+  return {
+    ok: true,
+    status: onlineStatus,
+    liveAttached,
+    message: `Połączono Google Colab GPU: ${probe.gpu || "GPU"} · ${shortModelLabel(resolvedModel)}${cuPart}. ${scopePart}`,
+  };
+}
+
+/** 1 klik: odczytaj schowek systemowy i jeśli zawiera kod Google Colab, połącz od razu. */
+export async function connectColabFromClipboard(): Promise<ColabConnectOutcome> {
+  if (typeof navigator === "undefined" || !navigator.clipboard?.readText) {
+    return {
+      ok: false,
+      status: getColabStatus(),
+      liveAttached: false,
+      message: "Brak automatycznego dostępu do schowka — wklej kod w Ustawienia → Głos → Google Colab.",
+    };
+  }
+  try {
+    const raw = (await navigator.clipboard.readText()).trim();
+    const extracted = extractColabPairingUrl(raw);
+    if (!extracted) {
+      return {
+        ok: false,
+        status: getColabStatus(),
+        liveAttached: false,
+        message: "W schowku nie ma kodu jarvis-colab://. W Colab kliknij najpierw zielony przycisk KOPIUJ (albo 1-KLIK POŁĄCZ).",
+      };
+    }
+    return await connectColabFromInput(extracted);
+  } catch {
+    return {
+      ok: false,
+      status: getColabStatus(),
+      liveAttached: false,
+      message: "System zablokował odczyt schowka — kliknij link „POŁĄCZ W JARVIS APK” w Colab albo wklej ręcznie w Ustawieniach.",
+    };
+  }
+}
+
+/** Ciche sprawdzenie schowka po powrocie z przeglądarki/Colaba: zwraca nowy, jeszcze niepodłączony kod parowania. */
+export async function peekClipboardForColabPairing(): Promise<string | null> {
+  if (typeof navigator === "undefined" || !navigator.clipboard?.readText) return null;
+  try {
+    const raw = (await navigator.clipboard.readText()).trim();
+    const extracted = extractColabPairingUrl(raw);
+    if (!extracted || extracted === lastDismissedClipCode) return null;
+    const parsed = parseColabPairingInput(extracted);
+    if (!parsed.ok) return null;
+    // Nie sugeruj ponownie dokładnie tego samego działającego tunelu, z którym już jesteśmy połączeni.
+    const curBase = getColabBaseUrl();
+    const curTok = primaryKey("modal");
+    if (curBase && curBase === parsed.url && curTok === parsed.token && runtimeStatus.state === "online") {
+      return null;
+    }
+    return extracted;
+  } catch {
+    return null;
+  }
+}
+
+export function dismissClipboardColabSuggestion(code: string): void {
+  lastDismissedClipCode = String(code || "").trim();
+}
+
+/** Odłącz Google Colab GPU i przywróć automatyczny wybór mózgu. */
+export async function disconnectColab(): Promise<ColabRuntimeStatus> {
+  const cur = store.settings;
+  try {
+    await Promise.race([
+      disconnectLiveServerFromColab(cur.liveVoiceUrl || "http://127.0.0.1:3230", cur.liveVoiceToken || ""),
+      new Promise<void>((r) => setTimeout(r, 1200)),
+    ]);
+  } catch {
+    /* best-effort */
+  }
+  if (isColabModalEndpoint(cur.modalUrl)) {
+    store.setSettings({
+      provider: "auto",
+      model: "auto",
+      modalUrl: "",
+      keys: { ...cur.keys, modal: "" },
+    });
+  } else if (cur.provider === "modal") {
+    store.setSettings({ provider: "auto", model: "auto" });
+  }
+  return setRuntimeStatus({ configured: false, state: "disconnected" });
+}
+
+/**
+ * Jedno spójne podsumowanie aktywnego mózgu (dla paska górnego, popowera i LiveOverlay):
+ * zawsze w 1 sekundę widać CZY działa, KTO działa (Colab GPU vs chmura vs lokalny) i JAKI model.
+ */
+export function describeActiveBrain(
+  online: boolean,
+  colab: ColabRuntimeStatus = getColabStatus(),
+  settings: Settings = store.settings,
+): ActiveBrainSummary {
+  const colabActive = isActiveBrainColab(settings);
+  if (colabActive) {
+    const fullModel = colab.model || settings.model || "Google Colab GPU";
+    const mShort = shortModelLabel(fullModel);
+    const gShort = shortGpuLabel(colab.gpu);
+    if (!online) {
+      return {
+        dot: "off",
+        shortText: `Colab · Offline`,
+        statusLabel: "Brak internetu — nie można połączyć z Google Colab GPU",
+        providerBadge: "Google Colab GPU",
+        modelFull: fullModel,
+        modelShort: mShort,
+        isColab: true,
+        ready: false,
+      };
+    }
+    if (colab.state === "checking") {
+      return {
+        dot: "checking",
+        shortText: `Colab · sprawdzam ${mShort}…`,
+        statusLabel: "Sprawdzam połączenie z serwerem Google Colab GPU…",
+        providerBadge: "Google Colab GPU",
+        modelFull: fullModel,
+        modelShort: mShort,
+        isColab: true,
+        ready: true,
+      };
+    }
+    if (colab.state === "offline") {
+      return {
+        dot: "off",
+        shortText: `Colab rozłączony · kliknij`,
+        statusLabel: colab.error || "Sesja Google Colab wygasła lub została zatrzymana",
+        providerBadge: "Google Colab GPU (wyłączony)",
+        modelFull: fullModel,
+        modelShort: mShort,
+        isColab: true,
+        ready: false,
+      };
+    }
+    return {
+      dot: "ok",
+      shortText: `Colab ${gShort} · ${mShort}`,
+      statusLabel:
+        colab.state === "online"
+          ? `Aktywny serwer Google Colab GPU (${colab.gpu || "GPU"}${colab.vramGb ? ` · ${colab.vramGb} GB` : ""})`
+          : "Google Colab GPU skonfigurowany — kliknij, aby sprawdzić status",
+      providerBadge: colab.gpu ? `Google Colab · ${colab.gpu}` : "Google Colab GPU",
+      modelFull: fullModel,
+      modelShort: mShort,
+      isColab: true,
+      ready: true,
+    };
+  }
+
+  const ready = hasUsableBrain();
+  if (!ready) {
+    return {
+      dot: "warn",
+      shortText: "Brak mózgu · połącz Colab / klucz",
+      statusLabel: "Kliknij, aby połączyć Google Colab (1 klik) lub dodać darmowy klucz AI",
+      providerBadge: "Niepołączony",
+      modelFull: "Brak aktywnego modelu",
+      modelShort: "Brak",
+      isColab: false,
+      ready: false,
+    };
+  }
+
+  const resolved = resolveProvider();
+  if (resolved) {
+    const provLabel = PROVIDERS[resolved.provider]?.label || resolved.provider;
+    const mShort = shortModelLabel(resolved.model);
+    return {
+      dot: online ? "ok" : "off",
+      shortText: `${provLabel} · ${mShort}${online ? "" : " (Offline)"}`,
+      statusLabel: online
+        ? `Aktywny mózg: ${provLabel} (${resolved.model})`
+        : `Brak sieci — wybrany dostawca ${provLabel} wymaga internetu`,
+      providerBadge: provLabel,
+      modelFull: resolved.model,
+      modelShort: mShort,
+      isColab: false,
+      ready: online,
+    };
+  }
+
+  if (settings.ollamaUrl?.trim()) {
+    const m = settings.ollamaModelComplex || settings.ollamaModelSimple || "Ollama";
+    return {
+      dot: "ok",
+      shortText: `Ollama · ${shortModelLabel(m)}`,
+      statusLabel: `Lokalny serwer Ollama (${settings.ollamaUrl})`,
+      providerBadge: "Ollama (lokalny)",
+      modelFull: m,
+      modelShort: shortModelLabel(m),
+      isColab: false,
+      ready: true,
+    };
+  }
+
+  return {
+    dot: "ok",
+    shortText: "WebLLM · Lokalny",
+    statusLabel: "Lokalny model w przeglądarce (offline)",
+    providerBadge: "WebLLM (on-device)",
+    modelFull: settings.webllmModel || "WebLLM",
+    modelShort: "WebLLM",
+    isColab: false,
+    ready: true,
+  };
+}

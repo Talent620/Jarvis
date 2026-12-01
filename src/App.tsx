@@ -119,7 +119,6 @@ import { checkForUpdate, buildLocalTime, type UpdateInfo } from "./lib/updater";
 import { topPredictions } from "./lib/predict";
 import { syncFromSalesOs, shouldAutoSyncSalesOs } from "./lib/salesOs";
 import { processPendingSiteOsCommands, subscribeSiteOsEvents } from "./lib/siteOs";
-import { currentBrainMode } from "./lib/brainMode";
 import { createListener, isSpeechSupported, loadVoices, speak, stopSpeaking, checkPinnedVoice, setVoiceUnavailableHandler, type VoiceListener, type VoiceUnavailableInfo } from "./lib/voice";
 import { capturePhoto, readImageFile } from "./lib/camera";
 import { captureScreen, desktop, isDesktop, watchClipboard } from "./lib/desktop";
@@ -132,7 +131,21 @@ import { buildChiefBriefing, formatBriefing } from "./lib/chiefOfStaff";
 import { maybePrewarm, warmNow } from "./lib/prewarm";
 import { feedback, buzz, cue } from "./lib/feedback";
 import { ensureNotifPerms, notify } from "./lib/notifications";
-import { registerIntents } from "./lib/intents";
+import { registerIntents, extractColabPairingUrl } from "./lib/intents";
+import { COLAB_NOTEBOOK_URL } from "./lib/jarvisLiveClient";
+import {
+  checkActiveColabHealth,
+  connectColabFromClipboard,
+  connectColabFromInput,
+  describeActiveBrain,
+  disconnectColab,
+  dismissClipboardColabSuggestion,
+  getColabStatus,
+  isColabConfigured,
+  peekClipboardForColabPairing,
+  subscribeColabStatus,
+  type ColabRuntimeStatus,
+} from "./lib/colabConnect";
 import { store, uid } from "./lib/store";
 import { brand } from "./lib/brand";
 import { isLocked as keysAreLocked } from "./lib/secretsVault";
@@ -418,6 +431,69 @@ export default function App() {
   busyRef.current = busy;
   const micSupported = isSpeechSupported();
 
+  const [colabStatus, setColabStatus] = useState<ColabRuntimeStatus>(() => getColabStatus());
+  const [colabBusy, setColabBusy] = useState(false);
+  const [clipColabCode, setClipColabCode] = useState<string>("");
+  const [showBrainPopover, setShowBrainPopover] = useState(false);
+
+  const handleAutonomousColabConnect = useCallback(async (pairingUrl: string, sourceLabel = "1 klik") => {
+    setColabBusy(true);
+    setClipColabCode("");
+    toast("🚀 Łączę z serwerem Google Colab GPU…");
+    try {
+      const res = await connectColabFromInput(pairingUrl);
+      if (res.ok) {
+        toast(`✅ ${res.message} (${sourceLabel})`);
+      } else {
+        toast(`⚠ ${res.message}`);
+      }
+    } finally {
+      setColabBusy(false);
+    }
+  }, []);
+
+  const handleConnectColabFromClipboard = useCallback(async () => {
+    if (colabBusy) return;
+    setColabBusy(true);
+    try {
+      const res = await connectColabFromClipboard();
+      if (res.ok) {
+        setClipColabCode("");
+        setShowBrainPopover(false);
+        toast(`✅ ${res.message}`);
+      } else {
+        toast(`⚠ ${res.message}`);
+      }
+    } finally {
+      setColabBusy(false);
+    }
+  }, [colabBusy]);
+
+  useEffect(() => {
+    const offColab = subscribeColabStatus(setColabStatus);
+    const runHealthAndClip = () => {
+      if (isColabConfigured()) void checkActiveColabHealth(5000);
+      void peekClipboardForColabPairing().then((found) => {
+        if (found) setClipColabCode(found);
+      });
+    };
+    runHealthAndClip();
+    const onVis = () => {
+      if (document.visibilityState === "visible") runHealthAndClip();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("focus", runHealthAndClip);
+    const capSub = Capacitor.isNativePlatform()
+      ? CapApp.addListener("resume", runHealthAndClip)
+      : null;
+    return () => {
+      offColab();
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("focus", runHealthAndClip);
+      capSub?.then((s) => s.remove()).catch(() => {});
+    };
+  }, []);
+
   useEffect(() => {
     loadVoices();
     // Voice Guardian — start aplikacji:
@@ -451,7 +527,7 @@ export default function App() {
     // Brak klucza AI komunikujemy spokojnie w nagłówku i na ekranie powitalnym (CTA „Dodaj darmowy klucz”),
     // bez zasłaniania pierwszego uruchomienia ścianą Ustawień.
     // Skróty / udostępnienia → bezpiecznie wstaw do pola polecenia (bez ślepego auto-wykonania);
-    // jarvis://wake (nasłuch w tle) → start słuchania.
+    // jarvis://wake (nasłuch w tle) → start słuchania; jarvis-colab://... → 1-klik połączenie GPU!
     const dispose = registerIntents(
       (text) => {
         const clean = text.trim();
@@ -470,6 +546,7 @@ export default function App() {
         if (micSupported) startListening(false);
       },
       () => { stopSpeaking(); stopListening(); setShowBoss(true); }, // jarvis://boss (hotword „szef”)
+      (pairingUrl) => { void handleAutonomousColabConnect(pairingUrl, "deep-link 1 klik"); },
     );
     if (store.settings.backgroundWake) startBackgroundWake();
     // Bramka zgód i podgląd kroków agenta.
@@ -1543,7 +1620,38 @@ export default function App() {
   return (
     <div className={`app${messages.length ? " chatting" : ""}${settings.interfaceMode === "modern" ? " interface-modern" : ""}`}>
       {booting && <Boot onDone={() => setBooting(false)} />}
-      {clipSuggest && (
+      {clipColabCode && (
+        <div className="colab-clip-banner" role="region" aria-label="Wykryto kod Google Colab w schowku">
+          <div>
+            <strong>🚀 Wykryto gotowy serwer Google Colab GPU w schowku!</strong>
+            <span className="muted" style={{ fontSize: 12 }}>Kliknij raz — JARVIS sam sprawdzi GPU i się połączy.</span>
+          </div>
+          <div className="row-btns">
+            <button
+              type="button"
+              className="btn primary"
+              disabled={colabBusy}
+              style={{ width: "auto", marginTop: 0, padding: "8px 12px", fontSize: 13 }}
+              onClick={() => void handleAutonomousColabConnect(clipColabCode, "schowek 1 klik")}
+            >
+              {colabBusy ? "⏳ Łączę…" : "⚡ Połącz 1 kliknięciem"}
+            </button>
+            <button
+              type="button"
+              className="btn"
+              style={{ width: "auto", marginTop: 0, padding: "8px 10px", fontSize: 13 }}
+              onClick={() => {
+                dismissClipboardColabSuggestion(clipColabCode);
+                setClipColabCode("");
+              }}
+              aria-label="Zamknij baner Colab"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
+      {clipSuggest && !extractColabPairingUrl(clipSuggest) && (
         <div className="clip-widget">
           <p>📋 {clipSuggest.slice(0, 120)}</p>
           <div className="row-btns">
@@ -1569,107 +1677,232 @@ export default function App() {
           </div>
         </div>
       )}
-      <div className="topbar">
-        <div className="brand">
-          {brand()}
-          {(() => {
-            const brainReady = hasUsableBrain();
-            const proj = store.data.projects.find((x) => x.id === settings.activeProjectId);
-            const mode = currentBrainMode(online);
-            if (!brainReady) {
-              return (
-                <small title="Brak skonfigurowanego klucza AI lub lokalnej Ollamy">
-                  <span className="brand-dot warn" />
-                  Brak klucza AI · kliknij Ustawienia
-                </small>
-              );
-            }
-            const modelName = resolveProvider()?.model || "Lokalny";
-            return (
-              <small title={`${mode.label} — ${mode.title}`}>
-                <span className={`brand-dot ${online ? "" : "off"}`} />
-                {modelName}{proj ? ` · ${proj.name}` : ""} · {online ? "Online" : "Offline"}
-              </small>
-            );
-          })()}
-        </div>
-        <div className="spacer" />
-        <button
-          type="button"
-          className={`topbar-update-btn${availableUpdate?.newer && availableUpdate.assetAvailable ? " has-update" : ""}`}
-          onClick={() => setShowUpdate(true)}
-          title={
-            availableUpdate?.newer && availableUpdate.assetAvailable
-              ? `Nowa wersja JARVISA (${buildLocalTime(availableUpdate.latest) || availableUpdate.latest}) — kliknij, aby zaktualizować`
-              : "Centrum Aktualizacji (Ubuntu .AppImage/.deb · Windows .exe · Android .apk)"
-          }
-          aria-label="Aktualizuj JARVIS"
-        >
-          <Download size={15} strokeWidth={2} />
-          <span className="topbar-update-label">Aktualizuj</span>
-          {availableUpdate?.newer && availableUpdate.assetAvailable && (
-            <span className="topbar-update-dot" aria-hidden="true" />
-          )}
-        </button>
-        <button
-          type="button"
-          className="icon-btn"
-          onClick={() => setShowGuardian(true)}
-          title="Diagnoza i naprawa (Strażnik JARVISA)"
-          aria-label="Diagnoza i naprawa"
-        >
-          <ShieldCheck size={17} strokeWidth={1.85} />
-        </button>
-        <button
-          type="button"
-          className="icon-btn"
-          onClick={() => {
-            stopSpeaking();
-            listenerRef.current?.stop();
-            setShowLive(true);
-          }}
-          title="Rozmowa na żywo"
-          aria-label="Rozmowa na żywo"
-        >
-          <Phone size={17} strokeWidth={1.85} />
-        </button>
-        {messages.length > 0 && (
-          <button type="button" className="icon-btn" onClick={newChat} title="Nowa rozmowa" aria-label="Nowa rozmowa">
-            <Plus size={18} strokeWidth={2} />
-          </button>
-        )}
-        {privateChat && (
-          <button
-            type="button"
-            className="icon-btn active"
-            onClick={togglePrivateChat}
-            title="Czat prywatny WŁĄCZONY — kliknij, by wyłączyć"
-            aria-label="Czat prywatny"
-            aria-pressed={privateChat}
-          >
-            <EyeOff size={17} strokeWidth={1.85} />
-          </button>
-        )}
-        {(() => {
-          const n = notifySummary().total;
-          return (
-            <button type="button" className="icon-btn" style={{ position: "relative" }} onClick={() => setShowNotifs(true)} title="Powiadomienia" aria-label="Powiadomienia">
-              <Bell size={17} strokeWidth={1.85} />
-              {n > 0 && (
-                <span className="notif-badge" style={{ position: "absolute", top: -2, right: -2, minWidth: 16, height: 16, padding: "0 4px", borderRadius: 9, background: "var(--danger)", color: "#fff", fontSize: 10, lineHeight: "16px", textAlign: "center", fontWeight: 700, boxSizing: "border-box" }}>
-                  {n > 99 ? "99+" : n}
-                </span>
+      {(() => {
+        const brainSummary = describeActiveBrain(online, colabStatus, settings);
+        const proj = store.data.projects.find((x) => x.id === settings.activeProjectId);
+        const pillClass =
+          brainSummary.isColab && brainSummary.dot === "ok"
+            ? "brain-status-pill is-colab-ok"
+            : brainSummary.isColab && brainSummary.dot === "off"
+              ? "brain-status-pill is-colab-off"
+              : "brain-status-pill";
+        return (
+          <>
+            <div className="topbar">
+              <div className="brand">
+                {brand()}
+                <button
+                  type="button"
+                  className={pillClass}
+                  onClick={() => {
+                    setShowBrainPopover((v) => !v);
+                    if (isColabConfigured()) void checkActiveColabHealth(5000);
+                  }}
+                  title={`${brainSummary.statusLabel} — kliknij, aby sprawdzić status lub połączyć Colab 1 kliknięciem`}
+                  aria-expanded={showBrainPopover}
+                  aria-label={`Aktywny mózg: ${brainSummary.shortText}`}
+                >
+                  <span className={`brand-dot ${brainSummary.dot === "ok" ? "" : brainSummary.dot}`} />
+                  <span className="brain-status-pill-text">
+                    {brainSummary.shortText}{proj ? ` · ${proj.name}` : ""}
+                  </span>
+                  <span className="brain-status-caret" aria-hidden="true">▾</span>
+                </button>
+              </div>
+              <div className="spacer" />
+              <button
+                type="button"
+                className={`topbar-update-btn${availableUpdate?.newer && availableUpdate.assetAvailable ? " has-update" : ""}`}
+                onClick={() => setShowUpdate(true)}
+                title={
+                  availableUpdate?.newer && availableUpdate.assetAvailable
+                    ? `Nowa wersja JARVISA (${buildLocalTime(availableUpdate.latest) || availableUpdate.latest}) — kliknij, aby zaktualizować`
+                    : "Centrum Aktualizacji (Ubuntu .AppImage/.deb · Windows .exe · Android .apk)"
+                }
+                aria-label="Aktualizuj JARVIS"
+              >
+                <Download size={15} strokeWidth={2} />
+                <span className="topbar-update-label">Aktualizuj</span>
+                {availableUpdate?.newer && availableUpdate.assetAvailable && (
+                  <span className="topbar-update-dot" aria-hidden="true" />
+                )}
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setShowGuardian(true)}
+                title="Diagnoza i naprawa (Strażnik JARVISA)"
+                aria-label="Diagnoza i naprawa"
+              >
+                <ShieldCheck size={17} strokeWidth={1.85} />
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => {
+                  stopSpeaking();
+                  listenerRef.current?.stop();
+                  setShowLive(true);
+                }}
+                title="Rozmowa na żywo"
+                aria-label="Rozmowa na żywo"
+              >
+                <Phone size={17} strokeWidth={1.85} />
+              </button>
+              {messages.length > 0 && (
+                <button type="button" className="icon-btn" onClick={newChat} title="Nowa rozmowa" aria-label="Nowa rozmowa">
+                  <Plus size={18} strokeWidth={2} />
+                </button>
               )}
-            </button>
-          );
-        })()}
-        <button type="button" className="icon-btn" onClick={() => setShowMore(true)} title="Centrum — wszystkie funkcje" aria-label="Centrum funkcji">
-          <LayoutGrid size={17} strokeWidth={1.85} />
-        </button>
-        <button type="button" className="icon-btn" onClick={() => setShowSettings(true)} title="Ustawienia" aria-label="Ustawienia">
-          <Settings size={17} strokeWidth={1.85} />
-        </button>
-      </div>
+              {privateChat && (
+                <button
+                  type="button"
+                  className="icon-btn active"
+                  onClick={togglePrivateChat}
+                  title="Czat prywatny WŁĄCZONY — kliknij, by wyłączyć"
+                  aria-label="Czat prywatny"
+                  aria-pressed={privateChat}
+                >
+                  <EyeOff size={17} strokeWidth={1.85} />
+                </button>
+              )}
+              {(() => {
+                const n = notifySummary().total;
+                return (
+                  <button type="button" className="icon-btn" style={{ position: "relative" }} onClick={() => setShowNotifs(true)} title="Powiadomienia" aria-label="Powiadomienia">
+                    <Bell size={17} strokeWidth={1.85} />
+                    {n > 0 && (
+                      <span className="notif-badge" style={{ position: "absolute", top: -2, right: -2, minWidth: 16, height: 16, padding: "0 4px", borderRadius: 9, background: "var(--danger)", color: "#fff", fontSize: 10, lineHeight: "16px", textAlign: "center", fontWeight: 700, boxSizing: "border-box" }}>
+                        {n > 99 ? "99+" : n}
+                      </span>
+                    )}
+                  </button>
+                );
+              })()}
+              <button type="button" className="icon-btn" onClick={() => setShowMore(true)} title="Centrum — wszystkie funkcje" aria-label="Centrum funkcji">
+                <LayoutGrid size={17} strokeWidth={1.85} />
+              </button>
+              <button type="button" className="icon-btn" onClick={() => setShowSettings(true)} title="Ustawienia" aria-label="Ustawienia">
+                <Settings size={17} strokeWidth={1.85} />
+              </button>
+            </div>
+            {showBrainPopover && (
+              <>
+                <div className="brain-popover-backdrop" onClick={() => setShowBrainPopover(false)} />
+                <div className="brain-popover" role="dialog" aria-label="Status mózgu AI i Google Colab GPU">
+                  <div className="brain-popover-head">
+                    <div className="brain-popover-title">
+                      <span className={`brand-dot ${brainSummary.dot === "ok" ? "" : brainSummary.dot}`} />
+                      <span>{brainSummary.providerBadge}</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      style={{ width: 28, height: 28, fontSize: 13 }}
+                      onClick={() => setShowBrainPopover(false)}
+                      aria-label="Zamknij status mózgu"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                  <div className="brain-popover-grid">
+                    <span className="brain-popover-k">Status:</span>
+                    <span className="brain-popover-v">{brainSummary.statusLabel}</span>
+                    <span className="brain-popover-k">Model:</span>
+                    <span className="brain-popover-v">{brainSummary.modelFull}</span>
+                    {brainSummary.isColab && colabStatus.gpu && (
+                      <>
+                        <span className="brain-popover-k">Sprzęt:</span>
+                        <span className="brain-popover-v">
+                          {colabStatus.gpu}{colabStatus.vramGb ? ` (${colabStatus.vramGb} GB VRAM)` : ""}
+                        </span>
+                      </>
+                    )}
+                    {brainSummary.isColab && (colabStatus.latencyMs != null || colabStatus.cuSpent != null) && (
+                      <>
+                        <span className="brain-popover-k">Telemetria:</span>
+                        <span className="brain-popover-v">
+                          {[
+                            colabStatus.latencyMs != null ? `ping ${colabStatus.latencyMs} ms` : "",
+                            colabStatus.cuSpent != null && colabStatus.cuLimit != null ? `${colabStatus.cuSpent}/${colabStatus.cuLimit} CU` : "",
+                            colabStatus.expiresInMin != null ? `auto-stop ~${colabStatus.expiresInMin} min` : "",
+                          ].filter(Boolean).join(" · ")}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                  <div className="brain-popover-actions">
+                    <button
+                      type="button"
+                      className="btn primary"
+                      disabled={colabBusy}
+                      onClick={() => void handleConnectColabFromClipboard()}
+                    >
+                      {colabBusy ? "⏳ Łączę…" : "⚡ Połącz Colab (schowek)"}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => {
+                        setShowBrainPopover(false);
+                        stopSpeaking();
+                        listenerRef.current?.stop();
+                        setShowLive(true);
+                      }}
+                    >
+                      ☎ Rozmowa na żywo
+                    </button>
+                    {brainSummary.isColab && (
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => void checkActiveColabHealth(5000).then((st) => toast(st.state === "online" ? `🟢 Colab GPU działa (${st.gpu || "GPU"} · ${st.latencyMs} ms)` : `🔴 ${st.error || "Colab nie odpowiada"}`))}
+                      >
+                        🔄 Sprawdź teraz
+                      </button>
+                    )}
+                    <a
+                      className="btn"
+                      href={COLAB_NOTEBOOK_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      ↗ Otwórz Colab
+                    </a>
+                    {brainSummary.isColab && (
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={async () => {
+                          await disconnectColab();
+                          setShowBrainPopover(false);
+                          toast("🔌 Odłączono Google Colab GPU.");
+                        }}
+                      >
+                        🔌 Odłącz Colab
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => {
+                        setShowBrainPopover(false);
+                        dispatch({
+                          type: "open",
+                          screen: "settings",
+                          ctx: { tab: "voice", anchor: "set-colab" } satisfies SettingsRouteContext,
+                        });
+                      }}
+                    >
+                      ⚙ Ustawienia mózgu
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+          </>
+        );
+      })()}
 
       {(() => {
         const flags = statusFlags();
@@ -2070,7 +2303,10 @@ export default function App() {
       )}
       {showLive && (
         <ScreenBoundary name="Rozmowa na żywo" onBack={() => setShowLive(false)}>
-          <LiveOverlay onClose={() => setShowLive(false)} />
+          <LiveOverlay
+            onClose={() => setShowLive(false)}
+            recentMessages={messages.slice(-8).map((m) => ({ role: m.role, text: m.text }))}
+          />
         </ScreenBoundary>
       )}
       {showHistory && (
