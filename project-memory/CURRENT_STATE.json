@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-02T15:48:40.174Z",
+  "generatedAt": "2026-12-02T16:23:14.881Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "85031d3d92a4dd1e6fba875951f9ad36873d1ef6",
-    "shortCommit": "85031d3",
+    "commit": "aef648b5e6507f0c8a434f8d0cfe86338307eb16",
+    "shortCommit": "aef648b",
     "branch": "feat/jarvis-live-voice",
     "dirty": true,
     "changes": [
@@ -15,9 +15,9 @@
       " M project-memory/reports/build.json",
       " M project-memory/reports/lint.json",
       " M project-memory/reports/secret-scan.json",
-      "?? project-memory/events/20261202T154839866Z-antigravity-surface-modal-gpu-flagships-ui.json"
+      "?? project-memory/events/20261202T162314616Z-antigravity-deploy-and-verify-modal-72b-and-voice-live.json"
     ],
-    "worktreeFingerprint": "de5c40fdada276833d4be472ee5b2d62cda94bc1bbe950c9cd8950ff253bb048"
+    "worktreeFingerprint": "7a69152630d77b363723c3e63173fde0296d845b985822815db5a13700cfe134"
   },
   "repository": {
     "status": "OK",
@@ -51,7 +51,7 @@
     },
     {
       "dir": "project-memory",
-      "files": 80
+      "files": 81
     },
     {
       "dir": "android",
@@ -482,6 +482,26 @@
   ],
   "recentCommits": [
     {
+      "hash": "aef648b",
+      "date": "2026-12-02T16:18:38Z",
+      "subject": "fix(voice): decode audio directly to float32 PCM via ffmpeg in Modal & Colab Whisper to bypass PyAV 14 metadata_errors bug"
+    },
+    {
+      "hash": "627918d",
+      "date": "2026-12-02T16:15:04Z",
+      "subject": "fix(modal-voice): normalize all audio formats to 16kHz WAV via ffmpeg in /v1/stt & add 1-tap deployed Modal connect button"
+    },
+    {
+      "hash": "b553ad7",
+      "date": "2026-12-02T16:00:04Z",
+      "subject": "feat(modal): set Qwen2.5-72B-Instruct-AWQ (A100-80GB, 32K ctx) + Modal Voice PL as default & add live E2E verification"
+    },
+    {
+      "hash": "112bab2",
+      "date": "2026-12-02T15:48:40Z",
+      "subject": "chore(memory): record 1-tap Modal Serverless GPU (24B-72B) UI switcher & OTA release"
+    },
+    {
       "hash": "85031d3",
       "date": "2026-12-02T15:43:40Z",
       "subject": "feat(modal,settings): surface 1-tap Modal Serverless GPU (24B-72B) switcher in Settings Card 2, Brain Popover & quick model chips"
@@ -510,35 +530,15 @@
       "hash": "e255348",
       "date": "2026-12-02T13:35:53Z",
       "subject": "chore(memory): record LiveOverlay Colab auto-switch, failover HUD badge & OTA release"
-    },
-    {
-      "hash": "c1a0368",
-      "date": "2026-12-02T13:31:51Z",
-      "subject": "fix(live): auto-switch LiveOverlay from Gemini Live to Colab GPU when ready & show honest failover badge"
-    },
-    {
-      "hash": "e4d5e5f",
-      "date": "2026-12-02T13:26:17Z",
-      "subject": "chore(memory): record simplified model picker, 1-tap key connect & OTA release"
-    },
-    {
-      "hash": "b23e608",
-      "date": "2026-12-02T13:21:15Z",
-      "subject": "feat(ui): simplify model switcher, 1-tap API key connect & inline Colab GPU hub in top bar and Brain settings"
-    },
-    {
-      "hash": "e041467",
-      "date": "2026-12-02T12:49:29Z",
-      "subject": "chore(memory): record Colab Precondition L4->T4 fallback & OTA release"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-02T15:44:40.382Z",
-      "commit": "85031d3d92a4dd1e6fba875951f9ad36873d1ef6",
-      "logPath": "project-memory/reports/logs/secret-scan-20261202T154439Z.log",
+      "finishedAt": "2026-12-02T16:21:54.605Z",
+      "commit": "aef648b5e6507f0c8a434f8d0cfe86338307eb16",
+      "logPath": "project-memory/reports/logs/secret-scan-20261202T162154Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
@@ -549,9 +549,9 @@
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-02T15:45:11.666Z",
-      "commit": "85031d3d92a4dd1e6fba875951f9ad36873d1ef6",
-      "logPath": "project-memory/reports/logs/lint-20261202T154440Z.log",
+      "finishedAt": "2026-12-02T16:22:23.427Z",
+      "commit": "aef648b5e6507f0c8a434f8d0cfe86338307eb16",
+      "logPath": "project-memory/reports/logs/lint-20261202T162154Z.log",
       "summary": {
         "problems": "✖ 1 problem (0 errors, 1 warning)"
       },
@@ -570,17 +570,17 @@
         "tests": "Tests  3447 passed (3447)"
       },
       "status": "STALE",
-      "reason": "raport z commita 84d07e3, HEAD to 85031d3 — kod się różni",
+      "reason": "raport z commita 84d07e3, HEAD to aef648b — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-02T15:46:02.356Z",
-      "commit": "85031d3d92a4dd1e6fba875951f9ad36873d1ef6",
-      "logPath": "project-memory/reports/logs/build-20261202T154511Z.log",
+      "finishedAt": "2026-12-02T16:23:12.768Z",
+      "commit": "aef648b5e6507f0c8a434f8d0cfe86338307eb16",
+      "logPath": "project-memory/reports/logs/build-20261202T162223Z.log",
       "summary": {
-        "built": "built in 15.14s"
+        "built": "built in 15.57s"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -598,11 +598,11 @@
         "digest": "sha256:2de0fa2e2833354fd62cbc608a97baf1ac497431ea0ede23922a9ae202f2f098"
       }
     ],
-    "runId": 46918133271,
-    "runSha": "85031d3d92a4dd1e6fba875951f9ad36873d1ef6",
-    "checkedAt": "2026-12-02T15:48:39.597Z",
-    "status": "PASS",
-    "reason": "zielony build + asset .apk dla HEAD"
+    "runId": 46923836118,
+    "runSha": "627918dd847226ffd4dff1b0b8e12eab9c11dab1",
+    "checkedAt": "2026-12-02T16:23:14.342Z",
+    "status": "STALE",
+    "reason": "APK zbudowany z 627918d, nie z HEAD"
   },
   "openItems": [
     {
@@ -741,10 +741,18 @@
     ]
   },
   "events": {
-    "total": 59,
-    "valid": 59,
+    "total": 60,
+    "valid": 60,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261202T162314616Z-antigravity-deploy-and-verify-modal-72b-and-voice-live.json",
+        "timestamp": "2026-12-02T16:23:14.616Z",
+        "agent": "antigravity",
+        "taskId": "deploy-and-verify-modal-72b-and-voice-live",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "W aplikacji pobierz aktualizację OTA, wejdź w Modal GPU (24B-72B), wklej swój klucz VLLM_API_KEY i kliknij Podłącz mój serwer Modal (1 klik)."
+      },
       {
         "file": "project-memory/events/20261202T154839866Z-antigravity-surface-modal-gpu-flagships-ui.json",
         "timestamp": "2026-12-02T15:48:39.866Z",
@@ -816,20 +824,12 @@
         "taskId": "horizon-os-v2-full-polish-and-release",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Przetestowac instalacje/aktualizacje OTA 1-klikiem na fizycznym telefonie Android oraz paczki Ubuntu .deb/.AppImage"
-      },
-      {
-        "file": "project-memory/events/20261202T060635082Z-antigravity-horizon-os-ui.json",
-        "timestamp": "2026-12-02T06:06:35.082Z",
-        "agent": "antigravity",
-        "taskId": "horizon-os-ui",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Optionally trigger Android APK & Ubuntu Desktop CI builds on feat/jarvis-live-voice to publish Release with Horizon OS UI."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261202T154839866Z-antigravity-surface-modal-gpu-flagships-ui.json",
-    "text": "Pobierz aktualizację OTA w aplikacji i wybierz zakładkę Modal GPU (24B-72B) albo potwierdź na czacie, który model flagowy wdrożyć przez deploy-modal.yml."
+    "from": "project-memory/events/20261202T162314616Z-antigravity-deploy-and-verify-modal-72b-and-voice-live.json",
+    "text": "W aplikacji pobierz aktualizację OTA, wejdź w Modal GPU (24B-72B), wklej swój klucz VLLM_API_KEY i kliknij Podłącz mój serwer Modal (1 klik)."
   },
   "decisions": [
     {
@@ -884,5 +884,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "0904fc9d1cd0dd0fc2d5667e6637848f792abb76bc52e6c2fa66d03b9112820a"
+  "integrity": "1b14c87d3733f0959c387bf7c6110e37266a38b13ed6f485972c6d0e221a4d4a"
 }
