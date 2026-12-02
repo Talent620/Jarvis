@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-02T16:54:59.851Z",
+  "taskId": "one-click-model-status-and-live-voice-failover",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "66f4f8f",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Added 1-click autonomous best-model selection (selectBestWorkingBrainOneClick), deep live status probing for Modal GPU + cloud keys (probeAllConfiguredModelsLive), always-visible Modal 72B HUD pill & default GPU tab across Settings/Brain Popover/LiveOverlay, automatic Gemini Live WS -> loop failover + fixed clipped mobile dock button, shortened OTA check interval to 10m, verified full test suite and published OTA/APK releases (latest run 46928569324 & v7-jarvis-live run 46928574861).",
+  "changedFiles": [
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/apk.json",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "project-memory/reports/test.json",
+    "roject-memory/CURRENT_STATE.json",
+    "src/App.tsx",
+    "src/components/LiveOverlay.tsx",
+    "src/components/ModalControlCard.tsx",
+    "src/components/Settings.tsx",
+    "src/lib/autoSetup.ts",
+    "src/lib/liveModelStatus.ts",
+    "src/styles/index.css",
+    "tests/autoSetupAndReadiness.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "gh run watch 46928569324",
+      "exitCode": 0
+    },
+    {
+      "command": "gh run watch 46928574861",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "PASS",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "61e2ca5abb4f749a63f0cd5e6f86d33e2f2ad204",
+      "reportDigest": "a9908a7a1e8a57302685f69c14958c7da424da9b91b33d1c05dd3ed3639d9c88",
+      "finishedAt": "2026-12-02T16:47:14.016Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "61e2ca5abb4f749a63f0cd5e6f86d33e2f2ad204",
+      "reportDigest": "01609acf264ef82cd1c70d605b65e8a4e41ef8906090cb8f6ce2a8f723718c30",
+      "finishedAt": "2026-12-02T16:47:42.346Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · ✖ 1 problem (0 errors, 1 warning)"
+    },
+    {
+      "check": "test",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "61e2ca5abb4f749a63f0cd5e6f86d33e2f2ad204",
+      "reportDigest": "9ac609ba6101e1022051571ad8219bd13e0a2c764538de3717cef27547b9ca6e",
+      "finishedAt": "2026-12-02T16:54:43.135Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Test Files  407 passed (407) · Tests  3450 passed (3450)"
+    },
+    {
+      "check": "build",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "61e2ca5abb4f749a63f0cd5e6f86d33e2f2ad204",
+      "reportDigest": "1e5bb8d73326a8d0c3a90a8919e2aa5c28ba02903f8c1374b4b5803b58aed79e",
+      "finishedAt": "2026-12-02T16:48:35.012Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · built in 16.64s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "User installs OTA update on phone (Settings -> Dane -> Aktualizacja JARVISA), taps Modal 72B (1-tap with VLLM_API_KEY) or 'Ustaw najlepszy model (1 klik)' and verifies Live Voice responds.",
+  "relatedDecisions": [],
+  "redactions": 0
+}
