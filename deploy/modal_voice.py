@@ -91,23 +91,22 @@ def _ensure_nvidia_shared_libs() -> None:
                         pass
 
 
-def _normalize_audio_to_wav16k(raw: bytes) -> tuple[bytes, str]:
-    """Konwertuje dowolny format audio (MP3, MP4/AAC z Androida, WebM, OGG, WAV) do 16 kHz mono WAV przez ffmpeg."""
+def _decode_audio_to_float32_16k(raw: bytes):
+    """Dekoduje dowolny format audio (MP3, MP4/AAC z Androida, WebM, OGG, WAV) przez ffmpeg wprost do tablicy float32 16 kHz (omija błąd metadata_errors w PyAV >= 14)."""
+    import numpy as np
     import subprocess
 
-    try:
-        proc = subprocess.run(
-            ["ffmpeg", "-nostdin", "-loglevel", "error", "-i", "pipe:0", "-ar", "16000", "-ac", "1", "-f", "wav", "pipe:1"],
-            input=raw,
-            capture_output=True,
-            timeout=30,
-            check=False,
-        )
-        if proc.returncode == 0 and len(proc.stdout) > 44:
-            return proc.stdout, ".wav"
-    except Exception as exc:
-        print(f"[jarvis-voice] ffmpeg normalize warning: {exc}")
-    return raw, ".webm"
+    proc = subprocess.run(
+        ["ffmpeg", "-nostdin", "-loglevel", "error", "-i", "pipe:0", "-ar", "16000", "-ac", "1", "-f", "s16le", "pipe:1"],
+        input=raw,
+        capture_output=True,
+        timeout=30,
+        check=False,
+    )
+    if proc.returncode != 0 or len(proc.stdout) < 2:
+        err_msg = proc.stderr.decode("utf-8", errors="ignore").strip()[:240]
+        raise RuntimeError(f"ffmpeg decode error (rc={proc.returncode}): {err_msg}")
+    return np.frombuffer(proc.stdout, dtype=np.int16).astype(np.float32) / 32768.0
 
 
 def _check_auth(auth_header: str | None) -> bool:
@@ -179,12 +178,12 @@ class VoiceService:
 
         t0 = time.perf_counter()
         pl_prompt = "Naturalna polska rozmowa głosowa z JARVIS-em: zadania, pomysły, technologia, kod, codzienność."
-        norm_bytes, ext = _normalize_audio_to_wav16k(raw)
+        pcm_f32 = _decode_audio_to_float32_16k(raw)
         prompt_arg = pl_prompt if (language or "pl").lower().startswith("pl") else None
 
         def _run_once(use_vad: bool) -> tuple[str, str]:
             segments, info = self.stt.transcribe(
-                tmp.name,
+                pcm_f32,
                 language=language or "pl",
                 vad_filter=use_vad,
                 beam_size=1,
@@ -194,23 +193,20 @@ class VoiceService:
             joined = " ".join(seg.text.strip() for seg in segments).strip()
             return joined, getattr(info, "language", language or "pl")
 
-        with tempfile.NamedTemporaryFile(suffix=ext, delete=True) as tmp:
-            tmp.write(norm_bytes)
-            tmp.flush()
+        try:
+            text, det_lang = _run_once(use_vad=True)
+        except Exception as exc1:
+            print(f"[jarvis-voice] Whisper retry without VAD/CUDA ({exc1})")
             try:
-                text, det_lang = _run_once(use_vad=True)
-            except Exception as exc1:
-                print(f"[jarvis-voice] Whisper retry without VAD/CUDA ({exc1})")
-                try:
+                text, det_lang = _run_once(use_vad=False)
+            except Exception as exc2:
+                if getattr(self, "stt_device", "cuda") != "cpu":
+                    print(f"[jarvis-voice] Switching Whisper to CPU int8 ({exc2})")
+                    self.stt_device = "cpu"
+                    self.stt = WhisperModel("small", device="cpu", compute_type="int8")
                     text, det_lang = _run_once(use_vad=False)
-                except Exception as exc2:
-                    if getattr(self, "stt_device", "cuda") != "cpu":
-                        print(f"[jarvis-voice] Switching Whisper to CPU int8 ({exc2})")
-                        self.stt_device = "cpu"
-                        self.stt = WhisperModel("small", device="cpu", compute_type="int8")
-                        text, det_lang = _run_once(use_vad=False)
-                    else:
-                        raise
+                else:
+                    raise
         return {
             "text": text,
             "language": det_lang,
