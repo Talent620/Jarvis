@@ -54,7 +54,8 @@ import { store } from "../lib/store";
 import { brand } from "../lib/brand";
 import { toast } from "../lib/toast";
 import { acquireVoice, releaseVoice } from "../lib/voiceSession";
-import { runAutonomousZeroFrictionSetup } from "../lib/autoSetup";
+import { runAutonomousZeroFrictionSetup, selectBestWorkingBrainOneClick } from "../lib/autoSetup";
+import { probeAllConfiguredModelsLive } from "../lib/liveModelStatus";
 import { ensureMicPermission } from "../lib/mic";
 import { useEscape } from "../hooks/useEscape";
 import { useModalFocusTrap } from "./Modal";
@@ -97,8 +98,9 @@ const SPEED_PRESETS = [0.88, 1.0, 1.12, 1.24];
 const EQ_BARS = [0.35, 0.55, 0.72, 0.88, 1.0, 0.92, 0.78, 1.0, 0.78, 0.92, 1.0, 0.88, 0.72, 0.55, 0.35];
 
 function pickInitialEngine(geminiKey: string): Engine {
-  // Jeśli użytkownik ma podłączony Google Colab GPU lub świadomie przypięty inny dostawca (nie Gemini),
-  // rozmowa na żywo startuje od razu na jego aktywnym mózgu (`loop`) zamiast wymuszać Gemini Live.
+  // Jeśli użytkownik ma podłączony Modal Serverless GPU, Google Colab GPU lub świadomie przypięty inny dostawca (nie Gemini),
+  // rozmowa na żywo startuje od razu na jego aktywnym mózgu (`loop`) zamiast wymuszać Gemini Live WebSocket.
+  if (isModalServerlessUrl(store.settings.modalUrl) && primaryKey("modal")) return "loop";
   if (isActiveBrainColab(store.settings)) return "loop";
   const pinned = store.settings.provider;
   if (pinned && pinned !== "auto" && pinned !== "gemini") return "loop";
@@ -166,6 +168,9 @@ export default function LiveOverlay({
   const [colabBalanceCu, setColabBalanceCu] = useState<number>(() => getColabUsageSummary(store.settings.modalUrl).remainingPoolCu);
   const [colabActionBusy, setColabActionBusy] = useState(false);
   const [showModelPicker, setShowModelPicker] = useState(false);
+  const [pickerGpuTab, setPickerGpuTab] = useState<"modal" | "colab">(() =>
+    isActiveBrainColab(store.settings) && getColabStatus().state === "online" ? "colab" : "modal",
+  );
   const [colabModels, setColabModels] = useState<ColabCatalogItem[]>([]);
   const [modelSwitchBusy, setModelSwitchBusy] = useState("");
   const [confirmation, setConfirmation] = useState<LiveConfirmationTicket | null>(null);
@@ -556,11 +561,21 @@ export default function LiveOverlay({
           (s, d) => {
             if (genRef.current !== myGen) return;
             if (s === "listening") reachedLive.current = true;
-            if (s === "error" && useNative && !reachedLive.current && !nativeFailed.current) {
-              nativeFailed.current = true;
-              toast("🔄 Głos natywny niedostępny — przełączam na stabilny tryb Gemini Live.");
-              startEngine("gemini");
-              return;
+            if (s === "error" && !reachedLive.current) {
+              if (useNative && !nativeFailed.current) {
+                nativeFailed.current = true;
+                toast("🔄 Głos natywny niedostępny — przełączam na stabilny tryb rozmowy…");
+                startEngine("gemini");
+                return;
+              }
+              // Oba modele Gemini Live WebSocket odrzucone (częste przy zmianie modeli WS lub kluczu bez dostępu WS) —
+              // zamiast zatrzymywać użytkownika na czerwonym błędzie, płynnie przechodzimy na niezawodny tryb `loop`!
+              if (hasUsableBrain()) {
+                setEngine("loop");
+                toast("🔄 Gemini Live WS niedostępny — przełączono automatycznie na rozmowę głosową (Modal / Colab / Gemini PL)!");
+                startEngine("loop");
+                return;
+              }
             }
             setState(s);
             if (d) setDetail(d);
@@ -574,7 +589,14 @@ export default function LiveOverlay({
         );
         liveRef.current = session;
         session.start().catch(() => {
-          if (genRef.current === myGen) setState("error");
+          if (genRef.current !== myGen) return;
+          if (!reachedLive.current && hasUsableBrain()) {
+            setEngine("loop");
+            toast("🔄 Gemini Live WS niedostępny — przełączono automatycznie na rozmowę głosową!");
+            startEngine("loop");
+            return;
+          }
+          setState("error");
         });
       })();
       return;
@@ -744,7 +766,12 @@ export default function LiveOverlay({
       return;
     }
     if (state === "error" || state === "closed") {
-      startEngine(engine);
+      if (engine === "gemini" && hasUsableBrain()) {
+        setEngine("loop");
+        startEngine("loop");
+      } else {
+        startEngine(engine);
+      }
     } else {
       toggleMute();
     }
@@ -975,6 +1002,32 @@ export default function LiveOverlay({
         <div className="live-hud-top">
           <div className="live-hud-left" style={{ flexWrap: "wrap", gap: 5 }}>
             <span className={`live-badge ${connOk ? "ok" : "warn"}`}>● {connLabel}</span>
+            <button
+              type="button"
+              className={`live-badge clickable ${engine === "loop" && isModalServerlessUrl(store.settings.modalUrl) && !liveFallbackProvider ? "ok" : ""}`}
+              title="Włącz lub połącz Modal Serverless GPU (Qwen2.5 72B + głos PL)"
+              onClick={() => {
+                setLoopMetrics(null);
+                if (isModalServerlessUrl(store.settings.modalUrl) && primaryKey("modal")) {
+                  const modalModel =
+                    store.settings.model && store.settings.model !== "auto"
+                      ? store.settings.model
+                      : "Qwen/Qwen2.5-72B-Instruct-AWQ";
+                  store.setSettings({ provider: "modal", model: modalModel, freeMode: false, onDeviceOnly: false });
+                  setEngine("loop");
+                  startEngine("loop");
+                  void wakeModalGpu({ timeoutMs: 25_000 });
+                  toast(`⚡ Rozmowa na żywo: Modal GPU (${shortModelLabel(modalModel)})`);
+                } else {
+                  setPickerGpuTab("modal");
+                  setShowModelPicker(true);
+                  setShowStudioDrawer(false);
+                  toast("⚡ Wklej klucz VLLM_API_KEY w karcie Modal poniżej i kliknij Włącz Modal 72B (1 klik).");
+                }
+              }}
+            >
+              ⚡ Modal 72B
+            </button>
             {(isColabConfigured() || hasColabApiCredentials()) && (
               <button
                 type="button"
@@ -997,26 +1050,12 @@ export default function LiveOverlay({
                     toast("🚀 Uruchamiam Google Colab GPU w tle — przełączę głos automatycznie!");
                     void startAndConnectColabAuto();
                   } else {
+                    setPickerGpuTab("colab");
                     setShowModelPicker(true);
                   }
                 }}
               >
                 🚀 Colab
-              </button>
-            )}
-            {geminiKey && (
-              <button
-                type="button"
-                className={`live-badge clickable ${engine === "gemini" ? "ok" : ""}`}
-                title="Przełącz na szybki natywny strumień Gemini Live"
-                onClick={() => {
-                  if (engine !== "gemini") {
-                    switchEngine("gemini");
-                    toast("⚡ Rozmowa na żywo: Gemini Live");
-                  }
-                }}
-              >
-                ⚡ Gemini Live
               </button>
             )}
             <span className="live-badge" title="Czas do pierwszego dźwięku (TTFA) / tokenu (TTFT)">
@@ -1044,7 +1083,7 @@ export default function LiveOverlay({
             <button
               type="button"
               className="live-badge clickable"
-              title="Przełącz model na żywo (Colab GPU / chmura / lokalny)"
+              title="Przełącz model na żywo (Modal 72B / Colab GPU / chmura / lokalny)"
               onClick={() => {
                 const next = !showModelPicker;
                 setShowModelPicker(next);
@@ -1097,9 +1136,59 @@ export default function LiveOverlay({
           </button>
         </div>
 
-        {/* Szuflada wyboru modelu (wysuwana 1 klikiem z HUD) */}
+        {/* Szuflada wyboru modelu (wysuwana 1 klikiem z HUD: 1-klik najlepszy model + Modal 72B + Colab + chmura) */}
         {showModelPicker && (
           <div className="live-drawer-panel" role="region" aria-label="Szybki wybór modelu w rozmowie na żywo">
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
+              <button
+                type="button"
+                className="btn primary"
+                style={{ flex: "1 1 160px", marginTop: 0, minHeight: 44, padding: "7px 11px", fontSize: 12 }}
+                disabled={colabActionBusy}
+                onClick={async () => {
+                  setColabActionBusy(true);
+                  toast("✨ Sprawdzam wszystkie modele i wybieram najlepszy działający…");
+                  try {
+                    const res = await selectBestWorkingBrainOneClick();
+                    toast(res.summary);
+                    if (res.ok) {
+                      setLoopMetrics(null);
+                      setShowModelPicker(false);
+                      setEngine("loop");
+                      startEngine("loop");
+                    }
+                  } finally {
+                    setColabActionBusy(false);
+                  }
+                }}
+              >
+                {colabActionBusy ? "⏳ Sprawdzam…" : "✨ Ustaw najlepszy (1 klik)"}
+              </button>
+              <button
+                type="button"
+                className="btn"
+                style={{ width: "auto", marginTop: 0, minHeight: 44, padding: "7px 11px", fontSize: 12 }}
+                disabled={colabActionBusy}
+                onClick={async () => {
+                  setColabActionBusy(true);
+                  try {
+                    const snap = await probeAllConfiguredModelsLive(4500, { deepCloudCheck: true });
+                    const okCount = snap.items.filter((x) => x.state === "online" || x.state === "sleeping").length;
+                    const errItems = snap.items.filter((x) => x.state === "error" || x.state === "offline");
+                    toast(
+                      errItems.length
+                        ? `🩺 Działa: ${okCount}/${snap.items.length}. Problemy: ${errItems.map((e) => `${e.label} (${e.detail || e.state})`).join(", ")}`
+                        : `🩺 Wszystkie modele gotowe (${okCount}/${snap.items.length})!`,
+                    );
+                  } finally {
+                    setColabActionBusy(false);
+                  }
+                }}
+              >
+                🩺 Sprawdź stan
+              </button>
+            </div>
+
             {activeBrain.isColab && colabStatus.state === "online" && (
               <>
                 <div className="brain-section-label">🚀 Przełącz model na żywo na Google Colab GPU</div>
@@ -1130,6 +1219,7 @@ export default function LiveOverlay({
                 </div>
               </>
             )}
+
             <div className="brain-section-label">✨ Wybierz, kto odpowiada (1 klik)</div>
             <div className="brain-model-chips">
               {listReadyQuickModels().map((q) => (
@@ -1152,21 +1242,47 @@ export default function LiveOverlay({
                 </button>
               ))}
             </div>
-            {(!activeBrain.isColab || colabStatus.state !== "online") && (
-              <div style={{ marginTop: 8 }}>
-                <ColabAutoControlCard
-                  compact
-                  onConnected={() => {
-                    setLoopMetrics(null);
-                    setShowModelPicker(false);
-                    if (engine !== "loop" && engine !== "jarvis-live") {
-                      setEngine("loop");
-                      startEngine("loop");
-                    }
-                    void fetchColabModelCatalog(4500).then(setColabModels);
-                  }}
-                />
-              </div>
+
+            {/* Szybkie sterowanie Modal 72B lub Colab GPU bezpośrednio w rozmowie na żywo */}
+            <div style={{ display: "flex", gap: 6, marginTop: 10, marginBottom: 6 }}>
+              <button
+                type="button"
+                className={`brain-model-chip ${pickerGpuTab === "modal" ? "active" : ""}`}
+                style={{ flex: 1, minHeight: 44, justifyContent: "center", fontSize: 12 }}
+                onClick={() => setPickerGpuTab("modal")}
+              >
+                {pickerGpuTab === "modal" ? "✓ " : ""}⚡ Modal GPU (72B)
+              </button>
+              <button
+                type="button"
+                className={`brain-model-chip ${pickerGpuTab === "colab" ? "active" : ""}`}
+                style={{ flex: 1, minHeight: 44, justifyContent: "center", fontSize: 12 }}
+                onClick={() => setPickerGpuTab("colab")}
+              >
+                {pickerGpuTab === "colab" ? "✓ " : ""}🚀 Colab GPU
+              </button>
+            </div>
+            {pickerGpuTab === "modal" ? (
+              <ModalControlCard
+                compact
+                onConnected={() => {
+                  setLoopMetrics(null);
+                  setShowModelPicker(false);
+                  setEngine("loop");
+                  startEngine("loop");
+                }}
+              />
+            ) : (
+              <ColabAutoControlCard
+                compact
+                onConnected={() => {
+                  setLoopMetrics(null);
+                  setShowModelPicker(false);
+                  setEngine("loop");
+                  startEngine("loop");
+                  void fetchColabModelCatalog(4500).then(setColabModels);
+                }}
+              />
             )}
           </div>
         )}
@@ -1623,19 +1739,40 @@ export default function LiveOverlay({
                     </button>
                   )}
                   {needsBrain && (
-                    <button
-                      type="button"
-                      className="btn"
-                      style={{ width: "auto", marginTop: 0, padding: "7px 12px", fontSize: 12, minHeight: 44 }}
-                      onClick={async () => {
-                        toast("✨ Naprawiam i dobieram działający mózg…");
-                        const res = await runAutonomousZeroFrictionSetup();
-                        toast(res.summary);
-                        startEngine(engine);
-                      }}
-                    >
-                      ✨ Napraw automatycznie i wznów
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        className="btn primary"
+                        style={{ width: "auto", marginTop: 0, padding: "8px 13px", fontSize: 12, minHeight: 44 }}
+                        disabled={colabActionBusy}
+                        onClick={async () => {
+                          setColabActionBusy(true);
+                          toast("✨ Sprawdzam działające modele i wznawiam rozmowę…");
+                          try {
+                            const res = await selectBestWorkingBrainOneClick();
+                            toast(res.summary);
+                            setEngine("loop");
+                            startEngine("loop");
+                          } finally {
+                            setColabActionBusy(false);
+                          }
+                        }}
+                      >
+                        {colabActionBusy ? "⏳ Naprawiam…" : "✨ Napraw i wznów (1 klik)"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{ width: "auto", marginTop: 0, padding: "8px 13px", fontSize: 12, minHeight: 44 }}
+                        onClick={() => {
+                          setPickerGpuTab("modal");
+                          setShowModelPicker(true);
+                          setShowStudioDrawer(false);
+                        }}
+                      >
+                        ⚡ Włącz Modal 72B
+                      </button>
+                    </>
                   )}
                 </div>
               );

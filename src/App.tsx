@@ -192,6 +192,7 @@ import {
   looksLikeConnectInput,
   runAutonomousZeroFrictionSetup,
   runSilentBootAutoHeal,
+  selectBestWorkingBrainOneClick,
 } from "./lib/autoSetup";
 import { LIVE_PERSONA_LIST } from "./lib/liveConversationIntelligence";
 import { store, uid } from "./lib/store";
@@ -431,7 +432,7 @@ export default function App() {
   const showShoppingList = route.screen === "shoppingList"; const setShowShoppingList = screenSetter("shoppingList");
   const [showNotifs, setShowNotifs] = useState(false);
   const [popoverGpuTab, setPopoverGpuTab] = useState<"colab" | "modal">(() =>
-    /\.modal\.run(?:\/|$|\?)/i.test(store.settings.modalUrl || "") ? "modal" : "colab",
+    getColabStatus().state === "online" ? "colab" : "modal",
   );
   const showStatus = route.screen === "status"; const setShowStatus = screenSetter("status");
   const showCosts = route.screen === "costs"; const setShowCosts = screenSetter("costs");
@@ -1767,11 +1768,11 @@ export default function App() {
     });
   }, []);
 
-  // Auto-sprawdzanie aktualizacji przy starcie (≤1×/dzień): zapisuje stan do availableUpdate
+  // Auto-sprawdzanie aktualizacji przy starcie (≤1×/10 min): zapisuje stan do availableUpdate
   // (podświetla przycisk „Aktualizuj” na górnym pasku) i pokazuje nienachalny toast.
   useEffect(() => {
     const last = Number(localStorage.getItem("jarvis.update.lastCheck") || 0);
-    if (Date.now() - last < 24 * 60 * 60 * 1000) return;
+    if (Date.now() - last < 10 * 60 * 1000) return;
     const t = setTimeout(async () => {
       try {
         const r = await checkForUpdate();
@@ -2279,7 +2280,7 @@ export default function App() {
                       </button>
                     </div>
                   </div>
-                  {/* ① 🎯 TERAZ ODPOWIADA + WYBÓR MODELU 1 KLIKIEM (zawsze na samej górze!) */}
+                  {/* ① 🎯 TERAZ ODPOWIADA + 1-KLIK USTAWIENIE I STAN MODELI */}
                   <div
                     className="journal-card"
                     style={{
@@ -2306,9 +2307,79 @@ export default function App() {
                         {colabStatus.tokensPerSec != null && colabStatus.tokensPerSec > 0 ? ` · ${colabStatus.tokensPerSec} tok/s` : ""}
                       </div>
                     )}
-                    {isColabConfigured() && colabStatus.state !== "online" && colabStatus.state !== "checking" && (
-                      <div style={{ fontSize: 11, color: "var(--gold)", marginTop: 4 }}>
-                        ⚠ Colab GPU jest teraz wyłączony — w razie pytania JARVIS użyje zapasowego modelu (np. Gemini). Kliknij <b>🚀 Uruchom Colab GPU</b> poniżej.
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
+                      <button
+                        type="button"
+                        className="btn primary"
+                        style={{ flex: "1 1 135px", marginTop: 0, minHeight: 44, padding: "6px 10px", fontSize: 11.5 }}
+                        disabled={liveRefreshBusy}
+                        onClick={async () => {
+                          setLiveRefreshBusy(true);
+                          toast("✨ Sprawdzam wszystkie modele i ustawiam najlepszy działający…");
+                          try {
+                            const res = await selectBestWorkingBrainOneClick();
+                            toast(res.summary);
+                          } finally {
+                            setLiveRefreshBusy(false);
+                          }
+                        }}
+                      >
+                        {liveRefreshBusy ? "⏳ Sprawdzam…" : "✨ Ustaw najlepszy (1 klik)"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{ width: "auto", marginTop: 0, minHeight: 44, padding: "6px 10px", fontSize: 11.5 }}
+                        disabled={liveRefreshBusy}
+                        onClick={async () => {
+                          setLiveRefreshBusy(true);
+                          try {
+                            const snap = await probeAllConfiguredModelsLive(4500, { deepCloudCheck: true });
+                            const okN = snap.items.filter((x) => x.state === "online" || x.state === "sleeping").length;
+                            const bad = snap.items.filter((x) => x.state === "error" || x.state === "offline");
+                            toast(
+                              bad.length
+                                ? `🩺 Działa: ${okN}/${snap.items.length}. Błędy: ${bad.map((b) => `${b.label}`).join(", ")}`
+                                : `🩺 Wszystkie modele gotowe (${okN}/${snap.items.length})!`,
+                            );
+                          } finally {
+                            setLiveRefreshBusy(false);
+                          }
+                        }}
+                      >
+                        🩺 Sprawdź stan
+                      </button>
+                    </div>
+                    {liveModels.items.length > 0 && (
+                      <div style={{ display: "grid", gap: 3, marginTop: 8, paddingTop: 6, borderTop: "1px solid var(--line)" }}>
+                        {liveModels.items.map((it) => {
+                          const dot =
+                            it.state === "online"
+                              ? "🟢"
+                              : it.state === "sleeping"
+                                ? "💤"
+                                : it.state === "ready"
+                                  ? "🔵"
+                                  : it.state === "checking"
+                                    ? "🟡"
+                                    : "🔴";
+                          return (
+                            <div key={it.id} style={{ display: "flex", justifyContent: "space-between", gap: 6, fontSize: 11 }}>
+                              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                {dot} <b>{it.label}</b>{it.model ? ` · ${it.model}` : ""}
+                              </span>
+                              <span
+                                className="muted"
+                                style={{
+                                  flexShrink: 0,
+                                  color: it.state === "error" ? "var(--danger, #ff6b6b)" : undefined,
+                                }}
+                              >
+                                {it.latencyMs ? `${it.latencyMs} ms` : it.state === "sleeping" ? "śpi ($0)" : it.state === "error" ? "błąd" : it.state}
+                              </span>
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                   </div>

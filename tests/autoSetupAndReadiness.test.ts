@@ -7,7 +7,9 @@ import {
   inspectJarvisReadiness,
   runAutonomousZeroFrictionSetup,
   runSilentBootAutoHeal,
+  selectBestWorkingBrainOneClick,
 } from "../src/lib/autoSetup";
+import { probeAllConfiguredModelsLive } from "../src/lib/liveModelStatus";
 import { diagnoseError, executeRemedyAction } from "../src/lib/errorDoctor";
 import type { Settings } from "../src/types";
 
@@ -170,5 +172,178 @@ describe("Autonomous Zero-Friction Setup, Readiness Inspector & ErrorDoctor 1-Cl
     const fixVoice = await executeReadinessFix("fix_voice");
     expect(fixVoice.ok).toBe(true);
     expect(store.settings.voiceMode).toBe("system");
+  });
+
+  it("probeAllConfiguredModelsLive z deepCloudCheck rozpoznaje stan Modal GPU (online / sleeping / error 401) i wykrywa błędne klucze chmurowe", async () => {
+    const emptyKeys = {
+      anthropic: "",
+      gemini: "demo-invalid-gemini-key",
+      groq: "demo-valid-groq-key",
+      openrouter: "",
+      mistral: "",
+      nvidia: "",
+      cerebras: "",
+      cohere: "",
+      github: "",
+      modal: "demo-modal-token-ok",
+      ollama: "",
+      webllm: "",
+    };
+    store.setSettings({
+      provider: "gemini",
+      model: "gemini-2.5-flash",
+      modalUrl: "https://demo--jarvis-brain-serve.modal.run/v1",
+      modalVoiceUrl: "https://demo--jarvis-voice-web.modal.run",
+      ollamaUrl: "",
+      liveVoiceUrl: "",
+      webllmEnabled: false,
+      keys: emptyKeys,
+    });
+
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes(".modal.run/v1/models")) {
+        return new Response(JSON.stringify({ data: [{ id: "Qwen/Qwen2.5-72B-Instruct-AWQ" }] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.includes("generativelanguage.googleapis.com")) {
+        return new Response(JSON.stringify({ error: { message: "API key not valid" } }), {
+          status: 400,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.includes("api.groq.com")) {
+        return new Response(JSON.stringify({ choices: [{ message: { content: "OK" } }] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response("not found", { status: 404 });
+    }) as typeof fetch;
+
+    const snap = await probeAllConfiguredModelsLive(3000, { deepCloudCheck: true });
+    const modal = snap.items.find((i) => i.kind === "modal");
+    const gemini = snap.items.find((i) => i.provider === "gemini");
+    const groq = snap.items.find((i) => i.provider === "groq");
+
+    expect(modal?.state).toBe("online");
+    expect(modal?.modelId).toBe("Qwen/Qwen2.5-72B-Instruct-AWQ");
+    expect(gemini?.state).toBe("error");
+    expect(groq?.state).toBe("online");
+
+    // 401 z Modal oznacza błędny VLLM_API_KEY
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes(".modal.run/v1/models")) {
+        return new Response("Unauthorized", { status: 401 });
+      }
+      return new Response("Unauthorized", { status: 401 });
+    }) as typeof fetch;
+
+    const errSnap = await probeAllConfiguredModelsLive(3000, { deepCloudCheck: false });
+    const errModal = errSnap.items.find((i) => i.kind === "modal");
+    expect(errModal?.state).toBe("error");
+    expect(errModal?.detail).toMatch(/VLLM_API_KEY/i);
+  });
+
+  it("selectBestWorkingBrainOneClick pomija zepsuty klucz Gemini i aktywuje działający Modal 72B (nie dziedzicząc starego modelu Gemini)", async () => {
+    store.setSettings({
+      provider: "gemini",
+      model: "gemini-2.5-flash",
+      freeMode: true,
+      onDeviceOnly: true,
+      modalUrl: "https://demo--jarvis-brain-serve.modal.run/v1",
+      modalVoiceUrl: "https://demo--jarvis-voice-web.modal.run",
+      ollamaUrl: "",
+      liveVoiceUrl: "",
+      webllmEnabled: false,
+      keys: {
+        anthropic: "",
+        gemini: "demo-broken-gemini-key",
+        groq: "",
+        openrouter: "",
+        mistral: "",
+        nvidia: "",
+        cerebras: "",
+        cohere: "",
+        github: "",
+        modal: "demo-modal-token-valid",
+        ollama: "",
+        webllm: "",
+      },
+    });
+
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes(".modal.run/v1/models")) {
+        return new Response(JSON.stringify({ data: [{ id: "Qwen/Qwen2.5-72B-Instruct-AWQ" }] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.includes("generativelanguage.googleapis.com")) {
+        return new Response(JSON.stringify({ error: { message: "API key not valid" } }), { status: 400 });
+      }
+      return new Response("not found", { status: 404 });
+    }) as typeof fetch;
+
+    const res = await selectBestWorkingBrainOneClick();
+    expect(res.ok).toBe(true);
+    expect(res.chosenProvider).toBe("modal");
+    expect(res.chosenModel).toBe("Qwen/Qwen2.5-72B-Instruct-AWQ");
+    expect(res.brokenCount).toBeGreaterThanOrEqual(1);
+    expect(store.settings.provider).toBe("modal");
+    expect(store.settings.model).toBe("Qwen/Qwen2.5-72B-Instruct-AWQ");
+    expect(store.settings.freeMode).toBe(false);
+    expect(store.settings.onDeviceOnly).toBe(false);
+  });
+
+  it("selectBestWorkingBrainOneClick bez Modal/Colab pomija zepsuty klucz Gemini i przełącza na działający Groq", async () => {
+    store.setSettings({
+      provider: "gemini",
+      model: "gemini-2.5-flash",
+      modalUrl: "",
+      modalVoiceUrl: "",
+      ollamaUrl: "",
+      liveVoiceUrl: "",
+      webllmEnabled: false,
+      keys: {
+        anthropic: "",
+        gemini: "demo-broken-gemini-key",
+        groq: "demo-working-groq-key",
+        openrouter: "",
+        mistral: "",
+        nvidia: "",
+        cerebras: "",
+        cohere: "",
+        github: "",
+        modal: "",
+        ollama: "",
+        webllm: "",
+      },
+    });
+
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("generativelanguage.googleapis.com")) {
+        return new Response(JSON.stringify({ error: { message: "API key expired" } }), { status: 401 });
+      }
+      if (url.includes("api.groq.com")) {
+        return new Response(JSON.stringify({ choices: [{ message: { content: "OK" } }] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response("not found", { status: 404 });
+    }) as typeof fetch;
+
+    const res = await selectBestWorkingBrainOneClick();
+    expect(res.ok).toBe(true);
+    expect(res.chosenProvider).toBe("groq");
+    expect(res.brokenCount).toBe(1);
+    expect(store.settings.provider).toBe("groq");
+    expect(res.summary).toMatch(/Groq/i);
   });
 });

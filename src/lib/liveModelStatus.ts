@@ -7,7 +7,9 @@
  * - ES2019 / Chrome 79 (Samsung S9) safe — bez lookbehind i bez \p{...}.
  */
 import { store } from "./store";
-import { PROVIDER_LIST, isUncensored } from "./providers/registry";
+import { PROVIDER_LIST, isUncensored, normalizeModalEndpoint } from "./providers/registry";
+import { primaryKey } from "./keys";
+import { testProvider } from "./brain";
 import {
   checkActiveColabHealth,
   getColabStatus,
@@ -15,18 +17,24 @@ import {
   shortGpuLabel,
   shortModelLabel,
 } from "./colabConnect";
+import { isModalServerlessUrl } from "./modalControl";
+import { normalizeModalVoiceUrl } from "./modalVoice";
 import { probeJarvisLiveHealth } from "./jarvisLiveClient";
 import { detectOllama } from "./privateMode";
+import type { ProviderId } from "./providers/types";
 
-export type LiveBackendKind = "colab" | "ollama" | "live" | "cloud" | "webllm";
-export type LiveBackendState = "online" | "offline" | "checking" | "ready";
+export type LiveBackendKind = "modal" | "colab" | "ollama" | "live" | "cloud" | "webllm";
+export type LiveBackendState = "online" | "sleeping" | "offline" | "checking" | "ready" | "error";
 
 export interface LiveBackendStatus {
   id: string;
   kind: LiveBackendKind;
+  provider?: ProviderId;
   label: string;
   state: LiveBackendState;
   model?: string;
+  /** Pełny identyfikator modelu (np. Qwen/Qwen2.5-72B-Instruct-AWQ) do 1-klik aktywacji. */
+  modelId?: string;
   detail?: string;
   latencyMs?: number;
   uncensored?: boolean;
@@ -36,6 +44,11 @@ export interface LiveBackendStatus {
 export interface LiveModelsSnapshot {
   items: LiveBackendStatus[];
   updatedAt: number;
+}
+
+export interface ProbeModelsOptions {
+  /** Gdy true — wykonuje realny lekki test kluczy chmurowych (Gemini, Groq, OpenRouter, Claude…), wykrywając błędne klucze lub limity. */
+  deepCloudCheck?: boolean;
 }
 
 const listeners = new Set<(snap: LiveModelsSnapshot) => void>();
@@ -83,16 +96,84 @@ export function formatFreshnessAge(checkedAt?: number, now = Date.now()): string
 }
 
 /**
- * Aktywnie sprawdź na żywo wszystkie skonfigurowane silniki AI użytkownika (Colab GPU, Ollama, Live :3230, Chmura, WebLLM).
+ * Aktywnie sprawdź na żywo wszystkie skonfigurowane silniki AI użytkownika
+ * (Modal Serverless GPU, Google Colab GPU, Ollama, Live :3230, Chmura, WebLLM).
  * Każda sonda ma krótki timeout i nigdy nie rzuca wyjątku ani nie blokuje interfejsu.
  */
-export async function probeAllConfiguredModelsLive(timeoutMs = 3000): Promise<LiveModelsSnapshot> {
-  if (inFlightProbe) return inFlightProbe;
+export async function probeAllConfiguredModelsLive(
+  timeoutMs = 3000,
+  opts: ProbeModelsOptions = {},
+): Promise<LiveModelsSnapshot> {
+  if (inFlightProbe && !opts.deepCloudCheck) return inFlightProbe;
 
-  inFlightProbe = (async () => {
+  const runProbe = (async () => {
     const s = store.settings;
     const now = Date.now();
     const tasks: Promise<LiveBackendStatus | null>[] = [];
+
+    // 0) Modal Serverless GPU (*.modal.run — Qwen2.5 72B / Qwen3 32B / Dolphin 24B + Modal Voice PL)
+    if (isModalServerlessUrl(s.modalUrl)) {
+      tasks.push(
+        (async () => {
+          const t0 = Date.now();
+          const modalKey = primaryKey("modal") || "";
+          const base = normalizeModalEndpoint(s.modalUrl || "").replace(/\/v1\/chat\/completions$/i, "");
+          const voiceUrl = normalizeModalVoiceUrl(s.modalVoiceUrl || "");
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), Math.max(3500, timeoutMs));
+          let state: LiveBackendState = "sleeping";
+          let detail = "Śpi ($0/h) — obudzi się przy 1. wiadomości";
+          let activeModel =
+            s.provider === "modal" && s.model && s.model !== "auto"
+              ? s.model
+              : "Qwen/Qwen2.5-72B-Instruct-AWQ";
+          let latencyMs: number | undefined;
+
+          try {
+            const headers: Record<string, string> = modalKey ? { authorization: `Bearer ${modalKey}` } : {};
+            const res = await fetch(`${base}/v1/models`, { method: "GET", headers, signal: ctrl.signal });
+            latencyMs = Math.max(1, Date.now() - t0);
+            if (res.ok) {
+              const data = (await res.json().catch(() => null)) as { data?: Array<{ id?: string }> } | null;
+              if (data?.data?.[0]?.id) activeModel = data.data[0].id;
+              state = "online";
+              detail = `A100/L4 aktywny${voiceUrl ? " · 🎙 Modal Voice PL" : ""}`;
+            } else if (res.status === 401 || res.status === 403) {
+              state = "error";
+              detail = "Nieprawidłowy klucz VLLM_API_KEY (sprawdź klucz Modal)";
+            } else if (res.status === 503 || res.status === 502 || res.status === 504) {
+              state = "sleeping";
+              detail = "Budzi się ze snu ($0/h) — spróbuj za chwilę";
+            } else {
+              state = "error";
+              detail = `Błąd serwera Modal (HTTP ${res.status})`;
+            }
+          } catch {
+            // Timeout na serverless Modal oznacza zwykle, że kontener śpi na $0 i dopiero wstaje
+            state = modalKey ? "sleeping" : "error";
+            detail = modalKey
+              ? `Śpi ($0/h) — gotowy do wybudzenia${voiceUrl ? " · 🎙 Voice PL" : ""}`
+              : "Brak klucza VLLM_API_KEY";
+          } finally {
+            clearTimeout(timer);
+          }
+
+          return {
+            id: "modal",
+            kind: "modal",
+            provider: "modal",
+            label: "Modal GPU",
+            state,
+            model: shortModelLabel(activeModel),
+            modelId: activeModel,
+            detail,
+            latencyMs,
+            uncensored: isUncensored(activeModel),
+            checkedAt: Date.now(),
+          };
+        })(),
+      );
+    }
 
     // 1) Google Colab GPU (jeśli skonfigurowany)
     if (isColabConfigured(s)) {
@@ -113,9 +194,11 @@ export async function probeAllConfiguredModelsLive(timeoutMs = 3000): Promise<Li
           return {
             id: "colab",
             kind: "colab",
+            provider: "modal",
             label: `Colab ${shortGpuLabel(st.gpu)}`,
             state: st.state === "online" ? "online" : st.state === "checking" ? "checking" : "offline",
             model: shortModelLabel(m),
+            modelId: st.model || undefined,
             detail: details.join(" · "),
             latencyMs: st.latencyMs,
             uncensored: st.uncensored ?? isUncensored(m),
@@ -140,9 +223,11 @@ export async function probeAllConfiguredModelsLive(timeoutMs = 3000): Promise<Li
           return {
             id: "ollama",
             kind: "ollama",
+            provider: "ollama",
             label: "Ollama (lokalna)",
             state: det?.ok ? "online" : "offline",
             model: shortModelLabel(activeModel),
+            modelId: activeModel,
             detail: det?.ok ? `${det.models.length} modeli gotowych` : "Serwer nie odpowiada",
             latencyMs: det?.ok ? latencyMs : undefined,
             uncensored: isUncensored(activeModel),
@@ -174,25 +259,78 @@ export async function probeAllConfiguredModelsLive(timeoutMs = 3000): Promise<Li
       );
     }
 
+    // 4) Skonfigurowane modele chmurowe (tylko z wpisanym kluczem!)
+    const isNetOnline = typeof navigator === "undefined" ? true : navigator.onLine !== false;
+    const cloudProviders = PROVIDER_LIST.filter(
+      (meta) => meta.id !== "modal" && meta.id !== "ollama" && meta.id !== "webllm" && Boolean((s.keys?.[meta.id] || "").trim()),
+    );
+
+    if (opts.deepCloudCheck && isNetOnline) {
+      for (const meta of cloudProviders) {
+        const key = primaryKey(meta.id) || (s.keys?.[meta.id] || "").trim();
+        const activeModel = s.provider === meta.id && s.model && s.model !== "auto" ? s.model : meta.defaultModel;
+        tasks.push(
+          (async () => {
+            const t0 = Date.now();
+            try {
+              const res = await Promise.race([
+                testProvider(meta.id, key, activeModel),
+                new Promise<string>((r) => setTimeout(() => r("⚠ Timeout sprawdzenia"), Math.max(4500, timeoutMs))),
+              ]);
+              const latencyMs = Math.max(1, Date.now() - t0);
+              const ok = res.startsWith("✅");
+              const cleanDetail = res.replace(/^[✅❌⚠]\s*/, "").slice(0, 96);
+              return {
+                id: `cloud:${meta.id}`,
+                kind: "cloud",
+                provider: meta.id,
+                label: meta.label.split("(")[0].trim(),
+                state: ok ? "online" : "error",
+                model: shortModelLabel(activeModel),
+                modelId: activeModel,
+                detail: ok ? `Działa · ${cleanDetail || "OK"}` : cleanDetail || "Błąd klucza lub limitu",
+                latencyMs: ok ? latencyMs : undefined,
+                uncensored: isUncensored(activeModel),
+                checkedAt: Date.now(),
+              };
+            } catch (e) {
+              return {
+                id: `cloud:${meta.id}`,
+                kind: "cloud",
+                provider: meta.id,
+                label: meta.label.split("(")[0].trim(),
+                state: "error",
+                model: shortModelLabel(activeModel),
+                modelId: activeModel,
+                detail: e instanceof Error ? e.message.slice(0, 90) : "Błąd połączenia",
+                uncensored: isUncensored(activeModel),
+                checkedAt: Date.now(),
+              };
+            }
+          })(),
+        );
+      }
+    }
+
     const resolvedAsync = (await Promise.all(tasks)).filter((x): x is LiveBackendStatus => Boolean(x));
 
-    // 4) Skonfigurowane modele chmurowe (tylko z wpisanym kluczem — bez zbędnych płatnych requestów, stan na podstawie sieci + konfiguracji)
-    const isNetOnline = typeof navigator === "undefined" ? true : navigator.onLine !== false;
     const cloudItems: LiveBackendStatus[] = [];
-    for (const meta of PROVIDER_LIST) {
-      if (meta.id === "modal" || meta.id === "ollama" || meta.id === "webllm") continue;
-      if (!(s.keys?.[meta.id] || "").trim()) continue;
-      const activeModel = s.provider === meta.id && s.model && s.model !== "auto" ? s.model : meta.defaultModel;
-      cloudItems.push({
-        id: `cloud:${meta.id}`,
-        kind: "cloud",
-        label: meta.label.split("(")[0].trim(),
-        state: isNetOnline ? "ready" : "offline",
-        model: shortModelLabel(activeModel),
-        detail: isNetOnline ? "Klucz aktywny · gotowy" : "Brak sieci",
-        uncensored: isUncensored(activeModel),
-        checkedAt: now,
-      });
+    if (!opts.deepCloudCheck || !isNetOnline) {
+      for (const meta of cloudProviders) {
+        const activeModel = s.provider === meta.id && s.model && s.model !== "auto" ? s.model : meta.defaultModel;
+        cloudItems.push({
+          id: `cloud:${meta.id}`,
+          kind: "cloud",
+          provider: meta.id,
+          label: meta.label.split("(")[0].trim(),
+          state: isNetOnline ? "ready" : "offline",
+          model: shortModelLabel(activeModel),
+          modelId: activeModel,
+          detail: isNetOnline ? "Klucz aktywny · gotowy" : "Brak sieci",
+          uncensored: isUncensored(activeModel),
+          checkedAt: now,
+        });
+      }
     }
 
     // 5) WebLLM on-device (offline w urządzeniu)
@@ -200,9 +338,11 @@ export async function probeAllConfiguredModelsLive(timeoutMs = 3000): Promise<Li
       cloudItems.push({
         id: "webllm",
         kind: "webllm",
+        provider: "webllm",
         label: "WebLLM (Offline)",
         state: "ready",
         model: shortModelLabel(s.webllmModel || "auto"),
+        modelId: s.webllmModel || "auto",
         detail: "Lokalnie w urządzeniu (0 zł)",
         uncensored: isUncensored(s.webllmModel || ""),
         checkedAt: now,
@@ -214,6 +354,7 @@ export async function probeAllConfiguredModelsLive(timeoutMs = 3000): Promise<Li
       resolvedAsync.unshift({
         id: "colab",
         kind: "colab",
+        provider: "modal",
         label: "Colab GPU",
         state: "checking",
         detail: "Łączę…",
@@ -229,9 +370,13 @@ export async function probeAllConfiguredModelsLive(timeoutMs = 3000): Promise<Li
     return getLiveModelStatuses();
   })();
 
-  try {
-    return await inFlightProbe;
-  } finally {
-    inFlightProbe = null;
+  if (!opts.deepCloudCheck) {
+    inFlightProbe = runProbe;
+    try {
+      return await inFlightProbe;
+    } finally {
+      inFlightProbe = null;
+    }
   }
+  return runProbe;
 }

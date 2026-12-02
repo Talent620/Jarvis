@@ -837,6 +837,172 @@ export async function runSilentBootAutoHeal(): Promise<void> {
   }
 }
 
+export interface OneClickModelSelectionResult {
+  ok: boolean;
+  chosenLabel: string;
+  chosenProvider: "auto" | ProviderId;
+  chosenModel: string;
+  workingCount: number;
+  brokenCount: number;
+  summary: string;
+}
+
+/**
+ * 1-KLIK AUTONOMICZNE USTAWIENIE NAJLEPSZEGO DZIAŁAJĄCEGO MODELU + SPRAWDZENIE STANU:
+ * - naprawia zablokowane ustawienia (głos, mikrofon/Whisper, onDeviceOnly),
+ * - na żywo sprawdza WSZYSTKIE podłączone serwery i klucze (Modal GPU, Colab, Gemini, Groq, OpenRouter, Claude, Ollama),
+ * - wybiera i ustawia najmocniejszy REALNIE DZIAŁAJĄCY mózg (z pominięciem zepsutych kluczy!).
+ */
+export async function selectBestWorkingBrainOneClick(): Promise<OneClickModelSelectionResult> {
+  // 1) Odblokuj głos i oczywiste pułapki konfiguracyjne
+  if (!store.settings.speak || isMissingPremiumVoiceKey(store.settings)) {
+    store.setSettings({ speak: true, voiceMode: "system", voiceFallbackPolicy: "system" });
+  }
+  if (store.settings.onDeviceOnly && !store.settings.ollamaUrl?.trim() && !store.settings.webllmEnabled) {
+    store.setSettings({ onDeviceOnly: false });
+  }
+  try {
+    resetHealth();
+  } catch {
+    /* ignore */
+  }
+
+  // 2) Pełna żywa sonda wszystkich skonfigurowanych silników (w tym realny test kluczy chmurowych!)
+  const { probeAllConfiguredModelsLive } = await import("./liveModelStatus");
+  const snap = await probeAllConfiguredModelsLive(4500, { deepCloudCheck: true });
+
+  const items = snap.items.filter((x) => x.kind !== "live");
+  const working = items.filter((x) => x.state === "online" || x.state === "sleeping");
+  const broken = items.filter((x) => x.state === "error" || x.state === "offline");
+
+  // Priorytet wyboru najlepszego działającego mózgu:
+  // 1) Modal GPU (online lub śpiący na $0 z poprawnym kluczem)
+  // 2) Google Colab GPU (online)
+  // 3) Zweryfikowany klucz chmurowy wg rangi jakości
+  // 4) Lokalna Ollama (online)
+  // 5) WebLLM (ready)
+  const modalItem = working.find((x) => x.kind === "modal");
+  const colabItem = working.find((x) => x.kind === "colab" && x.state === "online");
+  const CLOUD_ORDER: ProviderId[] = [
+    "anthropic",
+    "gemini",
+    "groq",
+    "cerebras",
+    "openrouter",
+    "mistral",
+    "nvidia",
+    "cohere",
+    "github",
+  ];
+  const cloudWinner = CLOUD_ORDER
+    .map((pid) => working.find((x) => x.kind === "cloud" && x.provider === pid))
+    .find(Boolean);
+  const ollamaItem = working.find((x) => x.kind === "ollama" && x.state === "online");
+  const webllmItem = items.find((x) => x.kind === "webllm");
+
+  if (modalItem) {
+    const modelId =
+      modalItem.modelId ||
+      (store.settings.provider === "modal" && store.settings.model && store.settings.model !== "auto"
+        ? store.settings.model
+        : "Qwen/Qwen2.5-72B-Instruct-AWQ");
+    store.setSettings({ provider: "modal", model: modelId, freeMode: false, onDeviceOnly: false });
+    return {
+      ok: true,
+      chosenLabel: `⚡ Modal GPU (${shortModelLabel(modelId)})`,
+      chosenProvider: "modal",
+      chosenModel: modelId,
+      workingCount: working.length,
+      brokenCount: broken.length,
+      summary: `✅ Aktywowano najmocniejszy mózg: ⚡ Modal GPU (${shortModelLabel(modelId)})${modalItem.state === "sleeping" ? " — obudzi się przy 1. pytaniu" : ` · ${modalItem.latencyMs} ms`}. Działa: ${working.length}/${items.length}.`,
+    };
+  }
+
+  if (colabItem) {
+    const colabSt = getColabStatus();
+    const modelId =
+      colabItem.modelId ||
+      colabSt.model ||
+      (store.settings.provider === "modal" && store.settings.model && store.settings.model !== "auto"
+        ? store.settings.model
+        : "auto");
+    store.setSettings({ provider: "modal", model: modelId, freeMode: false, onDeviceOnly: false });
+    return {
+      ok: true,
+      chosenLabel: `🚀 ${colabItem.label} (${shortModelLabel(modelId)})`,
+      chosenProvider: "modal",
+      chosenModel: modelId,
+      workingCount: working.length,
+      brokenCount: broken.length,
+      summary: `✅ Aktywowano działający mózg: 🚀 ${colabItem.label} (${shortModelLabel(modelId)}). Działa: ${working.length}/${items.length}.`,
+    };
+  }
+
+  if (cloudWinner && cloudWinner.provider) {
+    const meta = PROVIDERS[cloudWinner.provider];
+    const modelId = meta?.defaultModel || "auto";
+    store.setSettings({
+      provider: cloudWinner.provider,
+      model: modelId,
+      onDeviceOnly: false,
+      ...(isFreeProvider(cloudWinner.provider) ? {} : { freeMode: false }),
+    });
+    const brokenHint = broken.length
+      ? ` (pominięto niedziałające: ${broken.map((b) => b.label).join(", ")})`
+      : "";
+    return {
+      ok: true,
+      chosenLabel: `☁ ${cloudWinner.label} (${shortModelLabel(modelId)})`,
+      chosenProvider: cloudWinner.provider,
+      chosenModel: modelId,
+      workingCount: working.length,
+      brokenCount: broken.length,
+      summary: `✅ Aktywowano działający mózg: ${cloudWinner.label} (${shortModelLabel(modelId)})${cloudWinner.latencyMs ? ` · ${cloudWinner.latencyMs} ms` : ""}${brokenHint}.`,
+    };
+  }
+
+  if (ollamaItem) {
+    const modelId = store.settings.ollamaModelComplex || store.settings.ollamaModelSimple || "auto";
+    store.setSettings({ provider: "ollama", model: modelId });
+    return {
+      ok: true,
+      chosenLabel: `🏠 Ollama (${shortModelLabel(modelId)})`,
+      chosenProvider: "ollama",
+      chosenModel: modelId,
+      workingCount: working.length,
+      brokenCount: broken.length,
+      summary: `✅ Aktywowano lokalną Ollamę (${shortModelLabel(modelId)}).`,
+    };
+  }
+
+  if (webllmItem) {
+    const modelId = store.settings.webllmModel || "auto";
+    store.setSettings({ provider: "webllm", model: modelId, webllmEnabled: true });
+    return {
+      ok: true,
+      chosenLabel: `📱 WebLLM Offline`,
+      chosenProvider: "webllm",
+      chosenModel: modelId,
+      workingCount: 1,
+      brokenCount: broken.length,
+      summary: `✅ Aktywowano model offline w urządzeniu (WebLLM, 0 zł).`,
+    };
+  }
+
+  const brokenList = broken.length
+    ? ` Wykryte problemy: ${broken.map((b) => `${b.label} (${b.detail || "offline"})`).join("; ")}.`
+    : "";
+  return {
+    ok: false,
+    chosenLabel: "Brak działającego mózgu",
+    chosenProvider: "auto",
+    chosenModel: "auto",
+    workingCount: 0,
+    brokenCount: broken.length,
+    summary: `⚠ Żaden podłączony model nie odpowiedział.${brokenList} Podłącz ⚡ Modal GPU poniżej albo wklej świeży klucz Gemini / Groq.`,
+  };
+}
+
 /** Tylko dla testów jednostkowych. */
 export function _resetSilentBootForTest(): void {
   silentBootRan = false;

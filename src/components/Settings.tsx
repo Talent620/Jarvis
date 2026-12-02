@@ -29,13 +29,21 @@ import {
   inspectJarvisReadiness,
   pingActiveBrain,
   runAutonomousZeroFrictionSetup,
+  selectBestWorkingBrainOneClick,
 } from "../lib/autoSetup";
+import {
+  formatFreshnessAge,
+  getLiveModelStatuses,
+  probeAllConfiguredModelsLive,
+  subscribeLiveModelStatuses,
+  type LiveModelsSnapshot,
+} from "../lib/liveModelStatus";
 import { PROVIDER_LIST, PROVIDERS, autoPick, FREE_UNCENSORED, modelBadges } from "../lib/providers/registry";
 import { intelForModel, intelColor } from "../lib/modelIntel";
 import { runIqProbe, verdict, loadIqResult, loadIqResults, saveIqResult } from "../lib/iqProbe";
 import { leagueRanking } from "../lib/league";
 import { systemActionsAvailable, saOpenAccessibility } from "../lib/systemActions";
-import { FREE_STACK } from "../lib/freeMode";
+import { FREE_STACK, isFreeProvider } from "../lib/freeMode";
 import ConsentManager from "./ConsentManager";
 import { AutoCorePanel } from "./AutoCorePanel";
 import ColabAutoControlCard from "./ColabAutoControlCard";
@@ -228,8 +236,11 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
   const [universalBusy, setUniversalBusy] = useState(false);
   const [universalMsg, setUniversalMsg] = useState("");
   const [autoSetupBusy, setAutoSetupBusy] = useState(false);
+  const [liveCheckBusy, setLiveCheckBusy] = useState(false);
+  const [liveModelSnap, setLiveModelSnap] = useState<LiveModelsSnapshot>(() => getLiveModelStatuses());
+  useEffect(() => subscribeLiveModelStatuses(setLiveModelSnap), []);
   const [gpuBackendTab, setGpuBackendTab] = useState<"colab" | "modal">(() =>
-    /\.modal\.run(?:\/|$|\?)/i.test(store.settings.modalUrl || "") ? "modal" : "colab",
+    getColabStatus().state === "online" ? "colab" : "modal",
   );
   const [showUbuntuQr, setShowUbuntuQr] = useState(false);
   const [pinVal, setPinVal] = useState("");
@@ -813,7 +824,7 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
             return (
               <>
                 {/* ═══════════════════════════════════════════════════════════════════════════
-                    KARTA 1: KTO TERAZ ODPOWIADA (1-KLIK WYBÓR MODELU + DOSTAWCA + INTELIGENCJA)
+                    KARTA 1: MODELE I SPRAWDZANIE STANU — WSZYSTKO 1 KLIKIEM
                    ═══════════════════════════════════════════════════════════════════════════ */}
                 <div
                   id="set-provider"
@@ -825,9 +836,9 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                     background: "rgba(91,140,255,0.05)",
                   }}
                 >
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8, flexWrap: "wrap" }}>
                     <div>
-                      <div style={{ fontSize: 14, fontWeight: 700 }}>🎯 1. Kto teraz odpowiada</div>
+                      <div style={{ fontSize: 14, fontWeight: 700 }}>🎯 1. Kto teraz odpowiada (1 klik + stan)</div>
                       <div style={{ fontSize: 12.5, marginTop: 3 }}>
                         <span style={{ color: BRAIN_BLUE, fontWeight: 700 }}>
                           {colabStatus.configured && colabStatus.state === "online" && s.provider === "modal"
@@ -836,28 +847,186 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                         </span>
                       </div>
                     </div>
+                    <span className="muted" style={{ fontSize: 11 }}>
+                      Stan: {formatFreshnessAge(liveModelSnap.updatedAt)}
+                    </span>
+                  </div>
+
+                  {/* 2 główne przyciski 1-klik: Ustaw najlepszy działający + Sprawdź stan wszystkich */}
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10 }}>
+                    <button
+                      type="button"
+                      className="btn primary"
+                      disabled={autoSetupBusy || liveCheckBusy}
+                      style={{ flex: "1 1 180px", marginTop: 0, minHeight: 44, padding: "8px 12px", fontSize: 12.5 }}
+                      onClick={async () => {
+                        setAutoSetupBusy(true);
+                        setUniversalMsg("✨ Sprawdzam wszystkie modele i ustawiam najlepszy działający…");
+                        try {
+                          const res = await selectBestWorkingBrainOneClick();
+                          setS((p) => ({ ...p, ...store.settings }));
+                          setUniversalMsg(res.summary);
+                          toast(res.summary);
+                        } finally {
+                          setAutoSetupBusy(false);
+                        }
+                      }}
+                    >
+                      {autoSetupBusy ? "⏳ Wybieram najlepszy…" : "✨ Ustaw najlepszy model (1 klik)"}
+                    </button>
                     <button
                       type="button"
                       className="btn"
-                      disabled={autoSetupBusy}
-                      style={{ marginTop: 0, width: "auto", minHeight: 44, padding: "8px 12px", fontSize: 12 }}
+                      disabled={liveCheckBusy || autoSetupBusy}
+                      style={{ flex: "1 1 150px", marginTop: 0, minHeight: 44, padding: "8px 12px", fontSize: 12.5 }}
                       onClick={async () => {
-                        setAutoSetupBusy(true);
-                        setUniversalMsg("🧪 Wysyłam szybki test do aktywnego modelu…");
-                        const ping = await pingActiveBrain(15_000);
-                        setAutoSetupBusy(false);
-                        setS((p) => ({ ...p, ...store.settings }));
-                        setUniversalMsg(ping.message);
-                        toast(ping.message);
+                        setLiveCheckBusy(true);
+                        setUniversalMsg("🩺 Sprawdzam na żywo stan wszystkich podłączonych modeli i kluczy…");
+                        try {
+                          const snap = await probeAllConfiguredModelsLive(4500, { deepCloudCheck: true });
+                          const okN = snap.items.filter((x) => x.state === "online" || x.state === "sleeping").length;
+                          const bad = snap.items.filter((x) => x.state === "error" || x.state === "offline");
+                          const msg = bad.length
+                            ? `🩺 Sprawdzone: ${okN}/${snap.items.length} działa. Błędy: ${bad.map((b) => `${b.label} (${b.detail || b.state})`).join("; ")}.`
+                            : `🩺 Wszystkie sprawdzone modele działają (${okN}/${snap.items.length})!`;
+                          setUniversalMsg(msg);
+                          toast(msg);
+                        } finally {
+                          setLiveCheckBusy(false);
+                        }
                       }}
                     >
-                      {autoSetupBusy ? "⏳ Testuję…" : "🧪 Sprawdź odpowiedź"}
+                      {liveCheckBusy ? "⏳ Sprawdzam…" : "🩺 Sprawdź stan wszystkich"}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={autoSetupBusy || liveCheckBusy}
+                      style={{ width: "auto", marginTop: 0, minHeight: 44, padding: "8px 11px", fontSize: 12 }}
+                      onClick={async () => {
+                        setAutoSetupBusy(true);
+                        setUniversalMsg("🧪 Wysyłam krótkie pytanie testowe do aktywnego modelu…");
+                        try {
+                          const ping = await pingActiveBrain(15_000);
+                          setS((p) => ({ ...p, ...store.settings }));
+                          setUniversalMsg(ping.message);
+                          toast(ping.message);
+                        } finally {
+                          setAutoSetupBusy(false);
+                        }
+                      }}
+                    >
+                      🧪 Test odpowiedzi
                     </button>
                   </div>
 
+                  {/* Tablica żywego stanu wszystkich modeli (zawsze czytelna + 1-klik Włącz Modal) */}
+                  <div style={{ display: "grid", gap: 5, marginTop: 10 }}>
+                    {!liveModelSnap.items.some((it) => it.kind === "modal") && (
+                      <div
+                        className="row"
+                        style={{
+                          padding: "7px 10px",
+                          borderRadius: 10,
+                          border: "1px dashed rgba(56, 189, 248, 0.45)",
+                          background: "rgba(56, 189, 248, 0.06)",
+                          gap: 8,
+                        }}
+                      >
+                        <div style={{ fontSize: 12, lineHeight: 1.35 }}>
+                          <b>⚡ Modal GPU (Qwen2.5 72B + Głos PL)</b>
+                          <div className="muted" style={{ fontSize: 11 }}>
+                            Wdrożony na A100-80GB · gotowy do włączenia (1 klik)
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn primary"
+                          style={{ width: "auto", marginTop: 0, minHeight: 44, padding: "6px 11px", fontSize: 11.5 }}
+                          onClick={() => {
+                            setGpuBackendTab("modal");
+                            goToSetting("ai", "set-colab-brain");
+                          }}
+                        >
+                          ⚡ Włącz Modal
+                        </button>
+                      </div>
+                    )}
+                    {liveModelSnap.items.map((it) => {
+                      const dot =
+                        it.state === "online"
+                          ? "🟢"
+                          : it.state === "sleeping"
+                            ? "💤"
+                            : it.state === "ready"
+                              ? "🔵"
+                              : it.state === "checking"
+                                ? "🟡"
+                                : "🔴";
+                      return (
+                        <div
+                          key={it.id}
+                          className="row"
+                          style={{
+                            padding: "6px 10px",
+                            borderRadius: 10,
+                            border: "1px solid var(--line)",
+                            gap: 8,
+                          }}
+                        >
+                          <div style={{ fontSize: 12, minWidth: 0, flex: 1 }}>
+                            <div>
+                              {dot} <b>{it.label}</b>
+                              {it.model ? <span className="muted"> · {it.model}</span> : null}
+                              {it.latencyMs ? <span className="muted"> · {it.latencyMs} ms</span> : null}
+                            </div>
+                            {it.detail && (
+                              <div
+                                className="muted"
+                                style={{
+                                  fontSize: 11,
+                                  color: it.state === "error" ? "var(--danger, #ff6b6b)" : undefined,
+                                }}
+                              >
+                                {it.detail}
+                              </div>
+                            )}
+                          </div>
+                          {it.provider && (
+                            <button
+                              type="button"
+                              className="btn"
+                              style={{ width: "auto", marginTop: 0, minHeight: 44, padding: "6px 10px", fontSize: 11.5 }}
+                              onClick={() => {
+                                const modelTarget =
+                                  it.modelId ||
+                                  (it.kind === "modal"
+                                    ? s.provider === "modal" && s.model && s.model !== "auto"
+                                      ? s.model
+                                      : "Qwen/Qwen2.5-72B-Instruct-AWQ"
+                                    : it.kind === "colab"
+                                      ? colabStatus.model || "auto"
+                                      : PROVIDERS[it.provider!]?.defaultModel || "auto");
+                                set({
+                                  provider: it.provider!,
+                                  model: modelTarget,
+                                  onDeviceOnly: false,
+                                  ...(it.provider === "modal" || !isFreeProvider(it.provider!) ? { freeMode: false } : {}),
+                                });
+                                toast(`✅ Aktywny model: ${it.label}`);
+                              }}
+                            >
+                              Włącz
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+
                   {/* Kafelki 1-klik dla wszystkich gotowych modeli */}
-                  <div className="muted" style={{ fontSize: 11.5, marginTop: 8, marginBottom: 6 }}>
-                    Kliknij kafelek, aby od razu przełączyć model (bez szukania w listach):
+                  <div className="muted" style={{ fontSize: 11.5, marginTop: 10, marginBottom: 6 }}>
+                    Szybkie przełączenie modelu (1 klik):
                   </div>
                   <div className="brain-model-chips">
                     {quickModels.map((q) => (

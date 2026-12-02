@@ -148,12 +148,23 @@ export default function ModalControlCard({ compact = false, onConnected }: Modal
   const currentModalKey = String(store.settings.keys?.modal || "").trim();
   const needsModalApiKey = !currentModalKey || /^tok_/i.test(currentModalKey);
 
-  const handleOneTapConnectDeployed = async () => {
+  const handleOneTapConnectDeployed = async (overrideKey?: string) => {
     if (busy) return;
-    const keyToSave = modalKeyInput.trim() || (!needsModalApiKey ? currentModalKey : "");
+    let keyToSave = String(overrideKey ?? modalKeyInput).trim() || (!needsModalApiKey ? currentModalKey : "");
+    if (!keyToSave && typeof navigator !== "undefined" && navigator.clipboard?.readText) {
+      try {
+        const clip = (await navigator.clipboard.readText()).trim();
+        if (clip && !/\s/.test(clip) && clip.length >= 8) {
+          keyToSave = clip;
+          setModalKeyInput(clip);
+        }
+      } catch {
+        /* brak uprawnień schowka */
+      }
+    }
     if (!keyToSave) {
-      setFeedback("🔑 Wpisz lub wklej swój klucz VLLM_API_KEY w polu poniżej i kliknij ponownie.");
-      toast("Wklej klucz VLLM_API_KEY poniżej");
+      setFeedback("🔑 Skopiuj swój klucz VLLM_API_KEY lub wpisz go w pole obok i kliknij ponownie.");
+      toast("Wklej klucz VLLM_API_KEY obok");
       return;
     }
     setBusy("pair");
@@ -242,7 +253,7 @@ export default function ModalControlCard({ compact = false, onConnected }: Modal
         {selectedMeta.tagline} · ~{selectedMeta.estFreeHoursPerMonth} h/mies. w darmowym pakiecie $30 Modal Starter.
       </p>
 
-      {/* Szybkie 1-klik podpięcie wdrożonego serwera Modal (Brain + Voice PL) */}
+      {/* Szybkie 1-klik podpięcie wdrożonego serwera Modal (Brain 72B + Voice PL) */}
       {(!status.brainUrl || needsModalApiKey) && (
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8, alignItems: "center" }}>
           <input
@@ -251,7 +262,7 @@ export default function ModalControlCard({ compact = false, onConnected }: Modal
             onChange={(e) => setModalKeyInput(e.target.value)}
             placeholder={needsModalApiKey ? "Wklej klucz VLLM_API_KEY (sekret Modal)" : "Nowy VLLM_API_KEY (opcjonalnie)"}
             spellCheck={false}
-            style={{ flex: "1 1 180px", fontFamily: "monospace", fontSize: 12, padding: "6px 8px", minHeight: 44 }}
+            style={{ flex: "1 1 170px", fontFamily: "monospace", fontSize: 12, padding: "6px 8px", minHeight: 44 }}
           />
           <button
             type="button"
@@ -260,7 +271,7 @@ export default function ModalControlCard({ compact = false, onConnected }: Modal
             disabled={Boolean(busy)}
             onClick={() => void handleOneTapConnectDeployed()}
           >
-            {busy === "pair" ? "⏳ Łączę…" : "⚡ Podłącz mój serwer Modal (1 klik)"}
+            {busy === "pair" ? "⏳ Łączę…" : "⚡ Włącz Modal 72B (1 klik)"}
           </button>
         </div>
       )}
