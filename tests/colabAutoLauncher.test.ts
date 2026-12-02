@@ -365,4 +365,92 @@ describe("Google Colab Auto-Launcher (official Colab MCP API + headless boot + D
     expect(cardSrc).toContain("handleTokenFilePick");
     expect(cardSrc).toContain("FileReader");
   });
+
+  it("falls back from L4 to T4 when Colab MCP returns plain 'Precondition check failed.'", async () => {
+    importGoogleTokenJsonToSettings(
+      JSON.stringify({
+        client_id: "cid-demo.apps.googleusercontent.com",
+        client_secret: "csec-demo",
+        refresh_token: "1//demo-refresh",
+        quota_project_id: "proj-demo",
+      }),
+    );
+
+    const attemptedGpus: string[] = [];
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("oauth2.googleapis.com/token")) {
+        return makeJsonResp({ access_token: "ya29.fresh-demo-token", expires_in: 3600 });
+      }
+      if (url === COLAB_MCP_ENDPOINT) {
+        const body = JSON.parse(String(init?.body || "{}"));
+        const tool = body.params?.name as string;
+        const args = body.params?.arguments || {};
+        if (tool === "get_subscription") {
+          return makeJsonResp({ jsonrpc: "2.0", id: body.id, result: { structuredContent: { subscriptionTier: "SUBSCRIPTION_TIER_NONE" } } });
+        }
+        if (tool === "list_runtimes") {
+          return makeJsonResp({ jsonrpc: "2.0", id: body.id, result: { structuredContent: { runtimes: [] } } });
+        }
+        if (tool === "list_runtime_specs") {
+          return makeJsonResp({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: {
+              structuredContent: {
+                runtimeSpecs: [
+                  { key: { variant: "VARIANT_GPU", accelerator: "L4", shape: "SHAPE_STANDARD" }, eligible: true },
+                  { key: { variant: "VARIANT_GPU", accelerator: "T4", shape: "SHAPE_STANDARD" }, eligible: true },
+                ],
+              },
+            },
+          });
+        }
+        if (tool === "create_runtime") {
+          const acc = String(args.runtime?.runtimeSpec?.accelerator || "");
+          attemptedGpus.push(acc);
+          if (acc === "L4") {
+            return makeJsonResp({
+              jsonrpc: "2.0",
+              id: body.id,
+              result: { isError: true, content: [{ type: "text", text: "Precondition check failed." }] },
+            });
+          }
+          return makeJsonResp({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: { structuredContent: { name: "runtimes/r-t4-fallback", runtimeSpec: { variant: "VARIANT_GPU", accelerator: "T4", shape: "SHAPE_STANDARD" } } },
+          });
+        }
+        if (tool === "create_session") {
+          return makeJsonResp({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: { structuredContent: { name: "runtimes/r-t4-fallback/sessions/jarvis-live" } },
+          });
+        }
+        if (tool === "execute_code") {
+          return makeJsonResp({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: {
+              structuredContent: {
+                stdout:
+                  'JARVIS_BOOT:{"reused":true,"ready":{"status":"ready","url":"https://t4-fallback.trycloudflare.com","token":"jcolab_t4tok","gpu":"Tesla T4","model":"mlabonne/Qwen3-14B-abliterated"}}\n',
+              },
+            },
+          });
+        }
+      }
+      if (url === "https://t4-fallback.trycloudflare.com/health") {
+        return makeJsonResp({ ok: true, gpu: "Tesla T4", vram_gb: 15, model: "mlabonne/Qwen3-14B-abliterated", uncensored: true });
+      }
+      return makeJsonResp({ ok: false }, 404);
+    }) as typeof fetch;
+
+    const res = await startAndConnectColabAuto({ gpu: "AUTO", pollIntervalMs: 1000, maxWaitMs: 30_000 });
+    expect(res.ok).toBe(true);
+    expect(attemptedGpus).toEqual(["L4", "T4"]);
+    expect(res.gpu).toBe("Tesla T4");
+  });
 });

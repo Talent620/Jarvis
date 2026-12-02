@@ -793,8 +793,15 @@ function unwrapMcpToolResult(envelope: Record<string, unknown>, httpStatus: numb
     const codeMatch = firstText.match(
       /\b(DEADLINE_EXCEEDED|UNAVAILABLE|FAILED_PRECONDITION|PERMISSION_DENIED|RESOURCE_EXHAUSTED|NOT_FOUND|ALREADY_EXISTS|UNAUTHENTICATED)\b/,
     );
+    const inferredCode = codeMatch
+      ? codeMatch[1]
+      : /precondition check failed/i.test(firstText)
+        ? "FAILED_PRECONDITION"
+        : /quota|exhausted|capacity/i.test(firstText)
+          ? "RESOURCE_EXHAUSTED"
+          : `HTTP_${httpStatus}`;
     throw new ColabMcpError(firstText || `Colab MCP tool error (HTTP ${httpStatus})`, {
-      code: codeMatch ? codeMatch[1] : `HTTP_${httpStatus}`,
+      code: inferredCode,
       status: httpStatus,
     });
   }
@@ -1086,12 +1093,13 @@ export function buildColabHeadlessBootstrapCode(opts: {
   ttsVoice?: string;
   enableImageGen?: boolean;
 } = {}): string {
+  const cacheBust = `t=${Date.now()}`;
   const cfg = JSON.stringify({
     model: String(opts.modelChoice || "AUTO (najmocniejszy dopasowany do GPU)"),
     idle_stop_min: typeof opts.idleStopMinutes === "number" ? opts.idleStopMinutes : 45,
     tts_voice: String(opts.ttsVoice || "pl-PL-MarekNeural"),
     enable_image_gen: opts.enableImageGen === true ? "1" : "0",
-    nb_urls: [COLAB_NOTEBOOK_RAW_URL, COLAB_NOTEBOOK_RAW_FALLBACK_URL],
+    nb_urls: [`${COLAB_NOTEBOOK_RAW_URL}?${cacheBust}`, `${COLAB_NOTEBOOK_RAW_FALLBACK_URL}?${cacheBust}`],
   });
 
   return [
@@ -1394,8 +1402,10 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
           if (runtimeName) break;
         } catch (e) {
           createErr = e;
-          const isCapacity =
-            e instanceof ColabMcpError && /FAILED_PRECONDITION|RESOURCE_EXHAUSTED/i.test(`${e.code} ${e.message}`);
+          const errText = e instanceof Error ? `${(e as ColabMcpError).code || ""} ${e.message}` : String(e);
+          const isCapacity = /FAILED_PRECONDITION|PRECONDITION|RESOURCE_EXHAUSTED|QUOTA|CAPACITY|NOT_ELIGIBLE|UNAVAILABLE/i.test(
+            errText,
+          );
           if (isCapacity) {
             continue; // spróbuj kolejnego dostępnego GPU (np. A100 → L4 → T4)
           }
@@ -1403,6 +1413,12 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
         }
       }
       if (!runtimeName) {
+        const detail = createErr instanceof Error ? createErr.message : "";
+        if (/precondition/i.test(detail)) {
+          throw new Error(
+            "Google Colab odrzucił przydział tej karty (Precondition check failed — brak uprawnień do L4/A100 na planie Free albo poprzednia maszyna jeszcze się zamyka). Kliknij „⏹ Zatrzymaj”, ustaw GPU na T4 i spróbuj ponownie.",
+          );
+        }
         throw createErr instanceof Error
           ? createErr
           : new Error("Google Colab nie przydzielił teraz wolnego GPU (brak dostępności lub limit konta).");
@@ -1572,13 +1588,26 @@ export async function stopActiveColabRuntime(): Promise<{ ok: boolean; message: 
     await disconnectColab();
   }
 
-  // 2) Zwolnij VM przez oficjalne Colab MCP API (`delete_runtime`)
+  // 2) Zwolnij VM przez oficjalne Colab MCP API (`delete_runtime` — również dla osieroconych maszyn)
   const runtimeName = String(store.settings.colabActiveRuntimeName || "").trim();
-  if (runtimeName && hasColabApiCredentials()) {
+  if (hasColabApiCredentials()) {
     try {
       const auth = await resolveColabAccessToken();
-      await callColabMcpTool("delete_runtime", { name: runtimeName, allowMissing: true }, { ...auth, timeoutMs: 30_000 });
-      parts.push(`usunięto VM (${runtimeName.split("/").pop()})`);
+      const targets = new Set<string>();
+      if (runtimeName) targets.add(runtimeName);
+      if (targets.size === 0) {
+        const listed = await callColabMcpTool("list_runtimes", {}, { ...auth, timeoutMs: 20_000 }).catch(() => ({
+          runtimes: [],
+        }));
+        const rawList = Array.isArray(listed.runtimes) ? (listed.runtimes as Array<{ name?: string }>) : [];
+        for (const r of rawList) {
+          if (r?.name) targets.add(String(r.name));
+        }
+      }
+      for (const target of targets) {
+        await callColabMcpTool("delete_runtime", { name: target, allowMissing: true }, { ...auth, timeoutMs: 30_000 });
+        parts.push(`usunięto VM (${target.split("/").pop()})`);
+      }
     } catch (e) {
       parts.push(`uwaga delete_runtime: ${e instanceof Error ? e.message : String(e)}`);
     }
