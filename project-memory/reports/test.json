@@ -4,20 +4,20 @@
   "command": "npm test",
   "available": true,
   "unavailableReason": null,
-  "startedAt": "2026-12-02T03:40:24.203Z",
-  "finishedAt": "2026-12-02T03:46:22.972Z",
-  "durationMs": 358769,
-  "commit": "6f60e824a5bcdcf4a632757ea349384bd832db6c",
+  "startedAt": "2026-12-02T04:23:36.855Z",
+  "finishedAt": "2026-12-02T04:29:35.715Z",
+  "durationMs": 358860,
+  "commit": "b1a30ed63cdb045d03adcfed49c4ec1c8f5cc12a",
   "branch": "feat/jarvis-live-voice",
   "worktreeDirty": true,
-  "worktreeFingerprint": "7f3cc8036be7607f8fb4c0ee680eb2ecdf874f3ad25dd2d1aaa6123e741d05c5",
+  "worktreeFingerprint": "9167da6d4f156e092578e42a49d8fd6fb9e22950de8928843b18ae2e6eef63c8",
   "exitCode": 0,
   "signal": null,
   "timedOut": false,
   "spawnError": null,
   "summary": {
-    "testFiles": "Test Files  402 passed (402)",
-    "tests": "Tests  3391 passed (3391)"
+    "testFiles": "Test Files  403 passed (403)",
+    "tests": "Tests  3400 passed (3400)"
   },
   "outputTail": [
     "    at module.exports (/home/antigravity/Talent620/Jarvis/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)",
@@ -61,5 +61,5 @@
     "stderr | tests/chatsDegrade.test.ts > chats — brak cichej degradacji > gdy wszystkie próby padają → ok=false i warning o pełnej pamięci",
     "[chats] Nie udało się zapisać historii czatu — pamięć (localStorage) pełna."
   ],
-  "logPath": "project-memory/reports/logs/test-20261202T034024Z.log"
+  "logPath": "project-memory/reports/logs/test-20261202T042336Z.log"
 }

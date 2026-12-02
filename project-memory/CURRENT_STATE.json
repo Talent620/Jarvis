@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-02T03:47:55.413Z",
+  "generatedAt": "2026-12-02T04:30:35.128Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "0a45e4c2ee4477958d15c0263971c6170fdfad45",
-    "shortCommit": "0a45e4c",
+    "commit": "b1a30ed63cdb045d03adcfed49c4ec1c8f5cc12a",
+    "shortCommit": "b1a30ed",
     "branch": "feat/jarvis-live-voice",
     "dirty": true,
     "changes": [
@@ -15,9 +15,9 @@
       " M project-memory/reports/lint.json",
       " M project-memory/reports/secret-scan.json",
       " M project-memory/reports/test.json",
-      "?? project-memory/events/20261202T034755136Z-antigravity-hyper-live-3-modal-colab-1150cu.json"
+      "?? project-memory/events/20261202T043034738Z-antigravity-modal-in-app-launcher-wow-voice-and-v7-release.json"
     ],
-    "worktreeFingerprint": "0476448457258420c653c5ec40c159d84e65012718fab9f646211132e6d1dc36"
+    "worktreeFingerprint": "9167da6d4f156e092578e42a49d8fd6fb9e22950de8928843b18ae2e6eef63c8"
   },
   "repository": {
     "status": "OK",
@@ -39,19 +39,19 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 408
+      "files": 409
     },
     {
       "dir": "src/lib",
-      "files": 337
+      "files": 338
     },
     {
       "dir": "src/components",
-      "files": 87
+      "files": 88
     },
     {
       "dir": "project-memory",
-      "files": 67
+      "files": 68
     },
     {
       "dir": "android",
@@ -362,6 +362,8 @@
     "ubuntu:fix",
     "ubuntu:apk-adb",
     "test",
+    "test:quick",
+    "test:full",
     "test:watch",
     "test:e2e:xvfb",
     "lint",
@@ -473,6 +475,16 @@
   ],
   "recentCommits": [
     {
+      "hash": "b1a30ed",
+      "date": "2026-12-02T04:20:47Z",
+      "subject": "feat(modal,voice,colab): in-app Modal launcher & GPU pre-warm, emotional vibe mirroring, Polish turn completeness, Mistral 3.2 24B, Colab Named Tunnel & O1 test:quick"
+    },
+    {
+      "hash": "deddeca",
+      "date": "2026-12-02T03:48:10Z",
+      "subject": "chore(memory): record Hyper-Live 3.0 (Modal Serverless 2.0, Colab 1150 CU 70B/72B & emotional neural voice)"
+    },
+    {
       "hash": "0a45e4c",
       "date": "2026-12-02T03:47:37Z",
       "subject": "feat(hyper-live,modal,colab): Hyper-Live 3.0 emotional prosody, faster TTFA, Modal Serverless 2.0 presets & voice STT/TTS, 70B/72B 1150-CU flagships & live 18+ toggle"
@@ -511,70 +523,60 @@
       "hash": "46f6019",
       "date": "2026-12-01T20:34:25Z",
       "subject": "chore(memory): record JARVIS Live Studio 2.0"
-    },
-    {
-      "hash": "7305bde",
-      "date": "2026-12-01T20:34:11Z",
-      "subject": "feat(live-voice,colab,ui): JARVIS Live Studio 2.0 (zero-gap prefetch TTS, hands-free acoustic barge-in, universal camera vision, adaptive pacing, Polish SI prosody & chat sync)"
-    },
-    {
-      "hash": "1bacf2f",
-      "date": "2026-12-01T20:06:22Z",
-      "subject": "chore(memory): record Central Google Drive AI Model Warehouse"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-02T03:39:58.725Z",
-      "commit": "6f60e824a5bcdcf4a632757ea349384bd832db6c",
-      "logPath": "project-memory/reports/logs/secret-scan-20261202T033958Z.log",
+      "finishedAt": "2026-12-02T04:23:10.251Z",
+      "commit": "b1a30ed63cdb045d03adcfed49c4ec1c8f5cc12a",
+      "logPath": "project-memory/reports/logs/secret-scan-20261202T042309Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
-      "status": "STALE",
-      "reason": "raport z commita 6f60e82, HEAD to 0a45e4c — kod się różni",
+      "status": "PASS",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-02T03:40:24.139Z",
-      "commit": "6f60e824a5bcdcf4a632757ea349384bd832db6c",
-      "logPath": "project-memory/reports/logs/lint-20261202T033958Z.log",
+      "finishedAt": "2026-12-02T04:23:36.803Z",
+      "commit": "b1a30ed63cdb045d03adcfed49c4ec1c8f5cc12a",
+      "logPath": "project-memory/reports/logs/lint-20261202T042310Z.log",
       "summary": {
         "problems": null
       },
-      "status": "STALE",
-      "reason": "raport z commita 6f60e82, HEAD to 0a45e4c — kod się różni",
+      "status": "PASS",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-02T03:46:22.972Z",
-      "commit": "6f60e824a5bcdcf4a632757ea349384bd832db6c",
-      "logPath": "project-memory/reports/logs/test-20261202T034024Z.log",
+      "finishedAt": "2026-12-02T04:29:35.715Z",
+      "commit": "b1a30ed63cdb045d03adcfed49c4ec1c8f5cc12a",
+      "logPath": "project-memory/reports/logs/test-20261202T042336Z.log",
       "summary": {
-        "testFiles": "Test Files  402 passed (402)",
-        "tests": "Tests  3391 passed (3391)"
+        "testFiles": "Test Files  403 passed (403)",
+        "tests": "Tests  3400 passed (3400)"
       },
-      "status": "STALE",
-      "reason": "raport z commita 6f60e82, HEAD to 0a45e4c — kod się różni",
+      "status": "PASS",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-02T03:47:11.761Z",
-      "commit": "6f60e824a5bcdcf4a632757ea349384bd832db6c",
-      "logPath": "project-memory/reports/logs/build-20261202T034623Z.log",
+      "finishedAt": "2026-12-02T04:30:23.934Z",
+      "commit": "b1a30ed63cdb045d03adcfed49c4ec1c8f5cc12a",
+      "logPath": "project-memory/reports/logs/build-20261202T042935Z.log",
       "summary": {
-        "built": "built in 16.70s"
+        "built": "built in 17.10s"
       },
-      "status": "STALE",
-      "reason": "raport z commita 6f60e82, HEAD to 0a45e4c — kod się różni",
+      "status": "PASS",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -621,37 +623,31 @@
       "status": "brak statusu w dokumencie"
     },
     {
-      "source": "docs/JARVIS_REPAIR_PLAN.md:115",
-      "kind": "plan-napraw",
-      "text": "O1. Podział testów",
-      "status": "brak statusu w dokumencie"
-    },
-    {
-      "source": "docs/JARVIS_REPAIR_PLAN.md:131",
+      "source": "docs/JARVIS_REPAIR_PLAN.md:133",
       "kind": "plan-napraw",
       "text": "O3. Lekki profil lokalny",
       "status": "brak statusu w dokumencie"
     },
     {
-      "source": "docs/JARVIS_REPAIR_PLAN.md:149",
+      "source": "docs/JARVIS_REPAIR_PLAN.md:151",
       "kind": "plan-napraw",
       "text": "R1. Trwały agent wykonawczy",
       "status": "brak statusu w dokumencie"
     },
     {
-      "source": "docs/JARVIS_REPAIR_PLAN.md:164",
+      "source": "docs/JARVIS_REPAIR_PLAN.md:166",
       "kind": "plan-napraw",
       "text": "R2. Bezpieczne narzędzia generowane",
       "status": "brak statusu w dokumencie"
     },
     {
-      "source": "docs/JARVIS_REPAIR_PLAN.md:176",
+      "source": "docs/JARVIS_REPAIR_PLAN.md:178",
       "kind": "plan-napraw",
       "text": "R3. Pamięć decyzji",
       "status": "brak statusu w dokumencie"
     },
     {
-      "source": "docs/JARVIS_REPAIR_PLAN.md:185",
+      "source": "docs/JARVIS_REPAIR_PLAN.md:187",
       "kind": "plan-napraw",
       "text": "R4. Centrum autonomii",
       "status": "brak statusu w dokumencie"
@@ -756,10 +752,18 @@
     ]
   },
   "events": {
-    "total": 47,
-    "valid": 47,
+    "total": 48,
+    "valid": 48,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261202T043034738Z-antigravity-modal-in-app-launcher-wow-voice-and-v7-release.json",
+        "timestamp": "2026-12-02T04:30:34.738Z",
+        "agent": "antigravity",
+        "taskId": "modal-in-app-launcher-wow-voice-and-v7-release",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Uruchomic workflowy android-v2.yml i ubuntu.yml dla v7-jarvis-live, zweryfikowac podpisany APK (apksigner + zipalign + SHA-256) oraz artefakty Ubuntu .deb/.AppImage."
+      },
       {
         "file": "project-memory/events/20261202T034755136Z-antigravity-hyper-live-3-modal-colab-1150cu.json",
         "timestamp": "2026-12-02T03:47:55.136Z",
@@ -831,20 +835,12 @@
         "taskId": "colab-vision-images-remote-shutdown-cu-saver",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Uruchomic swieze buildy CI ubuntu.yml i android-v2.yml na feat/jarvis-live-voice dla release v7-jarvis-live oraz zaktualizowac karty pobierania."
-      },
-      {
-        "file": "project-memory/events/20261201T183818073Z-antigravity-live-model-status-auto-colab-balance-and-uncenso.json",
-        "timestamp": "2026-12-01T18:38:18.073Z",
-        "agent": "antigravity",
-        "taskId": "live-model-status-auto-colab-balance-and-uncensored-powerhouses",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Zbudować i opublikować w GitHub Actions świeże artefakty v7-jarvis-live (Ubuntu .deb/.AppImage bez licencji i Android APK) oraz zaktualizować linki artefaktów (w tym immutable SHA do notatnika Colab)."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261202T034755136Z-antigravity-hyper-live-3-modal-colab-1150cu.json",
-    "text": "Opcjonalnie przebudować Release v7-jarvis-live (Android APK + Ubuntu .deb/.AppImage) z commitu Hyper-Live 3.0 po potwierdzeniu właściciela oraz wdrożyć Modal przez workflow deploy-modal.yml."
+    "from": "project-memory/events/20261202T043034738Z-antigravity-modal-in-app-launcher-wow-voice-and-v7-release.json",
+    "text": "Uruchomic workflowy android-v2.yml i ubuntu.yml dla v7-jarvis-live, zweryfikowac podpisany APK (apksigner + zipalign + SHA-256) oraz artefakty Ubuntu .deb/.AppImage."
   },
   "decisions": [
     {
@@ -894,5 +890,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "43139ba7865ab1a1e294684ed1a1c749b6e883f1906a174c9a85633878aed6a9"
+  "integrity": "526b94104628346aa2cfe36b822076c7c54be4e66d88878572dcd1f392fdb346"
 }
