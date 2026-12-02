@@ -62,8 +62,11 @@ import { valueToday, prettyMinutes } from "./lib/valueLog";
 import { rememberFact } from "./lib/memory";
 import { autoPlanDaily, autoPlanSummary } from "./lib/autoPlan";
 import {
+  getColabAutoState,
   maybeAutoStartColabInBackground,
   stopActiveColabRuntime,
+  subscribeColabAutoState,
+  type ColabAutoState,
 } from "./lib/colabAutoLauncher";
 const ColabAutoControlCard = lazy(() => import("./components/ColabAutoControlCard"));
 import { notifySummary } from "./lib/notifyCenter";
@@ -554,6 +557,7 @@ export default function App() {
   const micSupported = isSpeechSupported();
 
   const [colabStatus, setColabStatus] = useState<ColabRuntimeStatus>(() => getColabStatus());
+  const [colabAutoState, setColabAutoState] = useState<ColabAutoState>(() => getColabAutoState());
   const [colabUsage, setColabUsage] = useState<ColabUsageSummary>(() => getColabUsageSummary(store.settings.modalUrl));
   const [liveModels, setLiveModels] = useState<LiveModelsSnapshot>(() => getLiveModelStatuses());
   const [liveRefreshBusy, setLiveRefreshBusy] = useState(false);
@@ -625,6 +629,7 @@ export default function App() {
       setColabStatus(st);
       setColabUsage(getColabUsageSummary(st.endpoint || store.settings.modalUrl));
     });
+    const offColabAuto = subscribeColabAutoState(setColabAutoState);
     const offTel = subscribeColabTelemetry(() => {
       setColabUsage(getColabUsageSummary(getColabStatus().endpoint || store.settings.modalUrl));
     });
@@ -691,6 +696,7 @@ export default function App() {
       : null;
     return () => {
       offColab();
+      offColabAuto();
       offTel();
       offLiveModels();
       clearInterval(liveTimer);
@@ -2054,6 +2060,13 @@ export default function App() {
       {(() => {
         const brainSummary = describeActiveBrain(online, colabStatus, settings);
         const proj = store.data.projects.find((x) => x.id === settings.activeProjectId);
+        const isColabBooting =
+          colabAutoState.phase === "checking" ||
+          colabAutoState.phase === "authenticating" ||
+          colabAutoState.phase === "allocating_gpu" ||
+          colabAutoState.phase === "booting_server" ||
+          colabAutoState.phase === "waiting_tunnel" ||
+          colabAutoState.phase === "connecting";
         const pillClass =
           brainSummary.isColab && brainSummary.dot === "ok"
             ? "brain-status-pill is-colab-ok"
@@ -2080,11 +2093,13 @@ export default function App() {
                   aria-expanded={showBrainPopover}
                   aria-label={`Aktywny mózg: ${brainSummary.shortText}`}
                 >
-                  <span className={`brand-dot ${brainSummary.dot === "ok" ? "" : brainSummary.dot}`} />
+                  <span className={`brand-dot ${isColabBooting ? "warn" : brainSummary.dot === "ok" ? "" : brainSummary.dot}`} />
                   <span className="brain-status-pill-text">
                     {modelSwitchBusy
                       ? `⏳ ${modelSwitchBusy}…`
-                      : `${brainSummary.shortText}${brainSummary.uncensored ? " 🔓" : ""}${brainSummary.isColab && colabStatus.state === "online" ? ` · ⚡ ${colabUsage.remainingPoolCu} CU` : ""}`}
+                      : isColabBooting
+                        ? `⏳ Colab ${colabAutoState.pct || 10}%`
+                        : `${brainSummary.shortText}${brainSummary.uncensored ? " 🔓" : ""}${brainSummary.isColab && colabStatus.state === "online" ? ` · ⚡ ${colabUsage.remainingPoolCu} CU` : ""}`}
                     {proj ? ` · ${proj.name}` : ""}
                   </span>
                   <span className="brain-status-caret" aria-hidden="true">▾</span>
@@ -2190,6 +2205,39 @@ export default function App() {
                 <Settings size={17} strokeWidth={1.85} />
               </button>
             </div>
+            {isColabBooting && (
+              <div
+                role="status"
+                aria-live="polite"
+                onClick={() => setShowBrainPopover(true)}
+                style={{
+                  cursor: "pointer",
+                  padding: "6px 12px",
+                  background: "rgba(14, 165, 233, 0.12)",
+                  borderBottom: "1px solid rgba(56, 189, 248, 0.28)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 4,
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: 11.5, color: "#bae6fd" }}>
+                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    🚀 <b>Colab GPU w tle ({colabAutoState.pct || 10}%)</b> · {colabAutoState.message || "Ładuję serwer…"}
+                  </span>
+                  <span style={{ flexShrink: 0, fontSize: 10.5, color: "#7dd3fc" }}>Szczegóły ▾</span>
+                </div>
+                <div style={{ width: "100%", height: 3, borderRadius: 99, background: "rgba(148,163,184,0.2)", overflow: "hidden" }}>
+                  <div
+                    style={{
+                      width: `${Math.max(8, Math.min(100, colabAutoState.pct || 10))}%`,
+                      height: "100%",
+                      background: "linear-gradient(90deg, #38bdf8, #22c55e)",
+                      transition: "width 0.35s ease",
+                    }}
+                  />
+                </div>
+              </div>
+            )}
             {showBrainPopover && (
               <>
                 <div className="brain-popover-backdrop" onClick={() => setShowBrainPopover(false)} />
@@ -2403,6 +2451,7 @@ export default function App() {
                     <div style={{ marginBottom: 8 }}>
                       <ColabAutoControlCard
                         compact
+                        onClosePanel={() => setShowBrainPopover(false)}
                         onConnected={() => {
                           void fetchColabModelCatalog(4500).then(setColabCatalog);
                           void probeAllConfiguredModelsLive(2800);

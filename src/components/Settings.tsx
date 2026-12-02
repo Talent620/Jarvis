@@ -1230,7 +1230,7 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
 
               {/* 🚀 Sterownik Google Colab GPU (1-klik start/stop, wybór GPU T4/L4/A100, token.json) — zawsze pod ręką w zakładce Mózg! */}
               <div id="set-colab-brain" style={{ margin: "10px 0" }}>
-                <ColabAutoControlCard onConnected={() => set(store.settings)} />
+                <ColabAutoControlCard onConnected={() => set(store.settings)} onClosePanel={onClose} />
               </div>
 
               <div className="field">
@@ -2675,7 +2675,7 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                         : "🔴 Rozłączony / wygasły"
                     : "⚪ Niepołączony"}
                 </label>
-                <ColabAutoControlCard onConnected={() => set(store.settings)} />
+                <ColabAutoControlCard onConnected={() => set(store.settings)} onClosePanel={onClose} />
                 <input
                   type="password"
                   value={colabPairing}

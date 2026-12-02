@@ -26,6 +26,7 @@ import { toast } from "../lib/toast";
 interface ColabAutoControlCardProps {
   compact?: boolean;
   onConnected?: () => void;
+  onClosePanel?: () => void;
 }
 
 interface DesktopColabUiBridge {
@@ -58,7 +59,7 @@ function readFileAsText(file: File): Promise<string> {
  * Panel autonomicznego uruchamiania i łączenia Google Colab GPU bez wychodzenia z JARVIS-a
  * (Android APK przez oficjalne Google Colab MCP API + Ubuntu Desktop przez MCP API / google-colab-cli).
  */
-export default function ColabAutoControlCard({ compact = false, onConnected }: ColabAutoControlCardProps) {
+export default function ColabAutoControlCard({ compact = false, onConnected, onClosePanel }: ColabAutoControlCardProps) {
   const [autoState, setAutoState] = useState<ColabAutoState>(() => getColabAutoState());
   const [colabStatus, setColabStatus] = useState<ColabRuntimeStatus>(() => getColabStatus());
   const [gpu, setGpu] = useState<ColabGpuTarget>(() => store.settings.colabPreferredGpu || "AUTO");
@@ -82,17 +83,19 @@ export default function ColabAutoControlCard({ compact = false, onConnected }: C
   const [busy, setBusy] = useState<"" | "start" | "stop" | "check" | "auth" | "cli-install">("");
   const [feedback, setFeedback] = useState<string>("");
   const tokenFileInputRef = useRef<HTMLInputElement | null>(null);
+  const mountedRef = useRef<boolean>(true);
 
   const isDesktop = Boolean(desktopBridge()?.colabMcpCall || desktopBridge()?.colabCliStatus);
   const isAuthed = hasColabApiCredentials() || Boolean(cliStatus?.signedIn || cliStatus?.tokenDetected);
 
   useEffect(() => {
+    mountedRef.current = true;
     const off1 = subscribeColabAutoState(setAutoState);
     const off2 = subscribeColabStatus(setColabStatus);
     const desk = desktopBridge();
     if (desk?.colabCliStatus) {
       void desk.colabCliStatus().then((st) => {
-        if (st?.ok) {
+        if (st?.ok && mountedRef.current) {
           setCliStatus({
             installed: Boolean(st.installed),
             signedIn: Boolean(st.signedIn),
@@ -103,6 +106,7 @@ export default function ColabAutoControlCard({ compact = false, onConnected }: C
       }).catch(() => {});
     }
     return () => {
+      mountedRef.current = false;
       off1();
       off2();
     };
@@ -136,18 +140,20 @@ export default function ColabAutoControlCard({ compact = false, onConnected }: C
   const handleStartAndConnect = async () => {
     if (busy) return;
     setBusy("start");
-    setFeedback("🚀 Uruchamiam Google Colab GPU bezpośrednio z JARVIS-a…");
+    setFeedback("🚀 Uruchamiam Google Colab GPU w tle — możesz już wyjść z Ustawień!");
     try {
       const res = await startAndConnectColabAuto({
         gpu,
         model,
         idleStopMinutes: idleMin,
       });
-      setFeedback(res.ok ? `✅ ${res.message}` : `❌ ${res.message}`);
       toast(res.ok ? `🚀 ${res.message}` : `⚠ ${res.message}`);
-      if (res.ok && onConnected) onConnected();
+      if (mountedRef.current) {
+        setFeedback(res.ok ? `✅ ${res.message}` : `❌ ${res.message}`);
+        if (res.ok && onConnected) onConnected();
+      }
     } finally {
-      setBusy("");
+      if (mountedRef.current) setBusy("");
     }
   };
 
@@ -381,15 +387,20 @@ export default function ColabAutoControlCard({ compact = false, onConnected }: C
 
       {/* Pasek postępu podczas samo-uruchamiania */}
       {isRunningPhase && (
-        <div style={{ width: "100%", height: 6, borderRadius: 99, background: "rgba(148,163,184,0.22)", overflow: "hidden" }}>
-          <div
-            style={{
-              width: `${Math.max(8, Math.min(100, autoState.pct))}%`,
-              height: "100%",
-              background: "linear-gradient(90deg, #38bdf8, #22c55e)",
-              transition: "width 0.35s ease",
-            }}
-          />
+        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <div style={{ width: "100%", height: 6, borderRadius: 99, background: "rgba(148,163,184,0.22)", overflow: "hidden" }}>
+            <div
+              style={{
+                width: `${Math.max(8, Math.min(100, autoState.pct))}%`,
+                height: "100%",
+                background: "linear-gradient(90deg, #38bdf8, #22c55e)",
+                transition: "width 0.35s ease",
+              }}
+            />
+          </div>
+          <div style={{ fontSize: 11.5, color: "#7dd3fc" }}>
+            ⚡ Ładowanie działa w tle — możesz spokojnie zamknąć Ustawienia i rozmawiać (postęp zobaczysz na głównym ekranie).
+          </div>
         </div>
       )}
 
@@ -455,14 +466,30 @@ export default function ColabAutoControlCard({ compact = false, onConnected }: C
           className="btn primary"
           disabled={Boolean(busy) || isRunningPhase}
           onClick={() => void handleStartAndConnect()}
-          style={{ fontSize: compact ? 12 : 12.5 }}
+          style={{ fontSize: compact ? 12 : 12.5, minHeight: 44 }}
         >
           {busy === "start" || isRunningPhase
-            ? `⏳ Uruchamiam… (${autoState.pct || 10}%)`
+            ? `⏳ Ładuję w tle… (${autoState.pct || 10}%)`
             : colabStatus.state === "online"
               ? "🔄 Sprawdź / Przełącz GPU"
               : "🚀 Uruchom i połącz Colab GPU"}
         </button>
+
+        {isRunningPhase && onClosePanel && (
+          <button
+            type="button"
+            className="btn"
+            onClick={onClosePanel}
+            style={{
+              fontSize: 12.5,
+              minHeight: 44,
+              borderColor: "rgba(56,189,248,0.55)",
+              color: "#7dd3fc",
+            }}
+          >
+            ↩ Wróć do czatu (ładuj w tle)
+          </button>
+        )}
 
         {(colabStatus.state === "online" || Boolean(store.settings.colabActiveRuntimeName)) && (
           <button
