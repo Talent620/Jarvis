@@ -348,34 +348,151 @@ export function hasColabApiCredentials(): boolean {
   return hasRefresh || hasAccess;
 }
 
+function stripInvisibleAndSmartQuotes(raw: string): string {
+  let text = String(raw || "")
+    .replace(/\uFEFF|\u200B|\u200C|\u200D|\u2060/g, "")
+    .replace(/[\u201C\u201D\u201E\u201F\u00AB\u00BB]/g, '"')
+    .replace(/[\u2018\u2019]/g, "'")
+    .trim();
+  // Usuń ewentualne ogrodzenia markdown ```json ... ```
+  if (text.startsWith("```")) {
+    text = text.replace(/^```[a-zA-Z0-9_-]*\s*/, "").replace(/\s*```$/, "").trim();
+  }
+  return text;
+}
+
+/**
+ * Naprawia łamanie długich tokenów przez terminal mobilny (np. Cloud Shell na Androidzie),
+ * które wstawia surowe znaki nowej linii wewnątrz wartości tekstowych JSON.
+ */
+function repairMultilineJsonStrings(input: string): string {
+  let out = "";
+  let inStr = false;
+  let escaped = false;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (inStr) {
+      if (escaped) {
+        out += ch;
+        escaped = false;
+      } else if (ch === "\\") {
+        out += ch;
+        escaped = true;
+      } else if (ch === '"') {
+        out += ch;
+        inStr = false;
+      } else if (ch === "\r" || ch === "\n") {
+        // Pomiń zawijanie wiersza wewnątrz tokena / klucza JSON
+      } else {
+        out += ch;
+      }
+    } else {
+      if (ch === '"') inStr = true;
+      out += ch;
+    }
+  }
+  return out;
+}
+
+function tryParseJsonObject(candidate: string): Record<string, unknown> | null {
+  try {
+    const obj = JSON.parse(candidate);
+    if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+      return obj as Record<string, unknown>;
+    }
+  } catch {
+    // spróbujemy dalszych napraw poniżej
+  }
+  return null;
+}
+
+function extractFallbackOAuthFields(text: string): Record<string, string> {
+  const keys = [
+    "client_id",
+    "clientId",
+    "client_secret",
+    "clientSecret",
+    "refresh_token",
+    "refreshToken",
+    "token",
+    "access_token",
+    "accessToken",
+    "quota_project_id",
+    "quotaProject",
+    "project_id",
+  ];
+  const out: Record<string, string> = {};
+  for (const key of keys) {
+    // Dopasuj pełną wartość w cudzysłowach (nawet wieloliniową)
+    const quotedRe = new RegExp(`["']?${key}["']?\\s*:\\s*"([^"]*)"`);
+    const m = text.match(quotedRe);
+    if (m && m[1]) {
+      const cleanedVal = m[1].replace(/\s+/g, "");
+      if (cleanedVal) {
+        out[key] = cleanedVal;
+        continue;
+      }
+    }
+    // Obsługa uciętego końca schowka na telefonie (brak zamykającego cudzysłowu)
+    const truncatedRe = new RegExp(`["']?${key}["']?\\s*:\\s*"([A-Za-z0-9._:/~+\\-\\s]{8,})`);
+    const m2 = text.match(truncatedRe);
+    if (m2 && m2[1]) {
+      const cleanedVal = m2[1].replace(/\s+/g, "");
+      if (cleanedVal) out[key] = cleanedVal;
+    }
+  }
+  return out;
+}
+
 /**
  * Parsuje wklejony JSON z `colab-cli` (`token.json`), `gcloud` (`application_default_credentials.json`)
  * lub wyeksportowany plik OAuth Google i wyciąga pola potrzebne do automatycznego logowania Colab API.
+ * Odporny na typograficzne cudzysłowy i zawijanie wierszy w schowku mobilnym.
  */
 export function parseGoogleTokenJson(raw: string): ParsedGoogleTokenJson {
-  const text = String(raw || "").trim();
-  if (!text) return { ok: false, message: "Wklej treść pliku token.json lub application_default_credentials.json." };
+  const text = stripInvisibleAndSmartQuotes(raw);
+  if (!text) return { ok: false, message: "Wklej treść pliku token.json lub wybierz plik z telefonu." };
 
-  // Obsługa także samego access_token (ya29....) lub refresh_token (1//...)
-  if (/^ya29\.[A-Za-z0-9._-]{20,}$/.test(text)) {
+  const compactToken = text.replace(/\s+/g, "");
+  // Obsługa także samego access_token (ya29....)
+  if (/^ya29\.[A-Za-z0-9._-]{20,}$/.test(compactToken)) {
     return {
       ok: true,
-      accessToken: text,
+      accessToken: compactToken,
       message: "Rozpoznano token dostępowy Google (access_token).",
     };
   }
 
-  let parsed: Record<string, unknown> | null = null;
-  try {
-    const obj = JSON.parse(text);
-    if (obj && typeof obj === "object" && !Array.isArray(obj)) {
-      parsed = obj as Record<string, unknown>;
-    }
-  } catch {
-    return { ok: false, message: "Nieprawidłowy JSON. Wklej pełny obiekt z pliku token.json / credentials.json." };
-  }
+  let parsed: Record<string, unknown> | null = tryParseJsonObject(text);
+
   if (!parsed) {
-    return { ok: false, message: "Oczekiwano obiektu JSON z polami Google OAuth." };
+    const firstBrace = text.indexOf("{");
+    const lastBrace = text.lastIndexOf("}");
+    const sliced =
+      firstBrace >= 0
+        ? lastBrace > firstBrace
+          ? text.slice(firstBrace, lastBrace + 1)
+          : text.slice(firstBrace)
+        : text;
+    const repaired = repairMultilineJsonStrings(sliced).replace(/,\s*([}\]])/g, "$1");
+    parsed = tryParseJsonObject(repaired);
+    if (!parsed && repaired.startsWith("{") && !repaired.endsWith("}")) {
+      parsed = tryParseJsonObject(`${repaired.replace(/,\s*$/, "")}}`);
+    }
+  }
+
+  if (!parsed) {
+    const fallback = extractFallbackOAuthFields(text);
+    if (Object.keys(fallback).length > 0) {
+      parsed = fallback;
+    }
+  }
+
+  if (!parsed) {
+    return {
+      ok: false,
+      message: "Nieprawidłowy JSON. Użyj przycisku „Wybierz plik token.json” lub wklej pełną zawartość pliku.",
+    };
   }
 
   // Obsługa zagnieżdżonego obiektu { installed: { client_id, client_secret } } z Google Cloud Console
@@ -383,13 +500,14 @@ export function parseGoogleTokenJson(raw: string): ParsedGoogleTokenJson {
     (parsed.installed && typeof parsed.installed === "object" ? (parsed.installed as Record<string, unknown>) : null) ||
     (parsed.web && typeof parsed.web === "object" ? (parsed.web as Record<string, unknown>) : null);
 
-  const clientId = String(parsed.client_id || parsed.clientId || installed?.client_id || "").trim();
-  const clientSecret = String(parsed.client_secret || parsed.clientSecret || installed?.client_secret || "").trim();
-  const refreshToken = String(parsed.refresh_token || parsed.refreshToken || "").trim();
-  const accessToken = String(parsed.token || parsed.access_token || parsed.accessToken || "").trim();
-  const quotaProject = String(
-    parsed.quota_project_id || parsed.quotaProject || parsed.project_id || installed?.project_id || "",
-  ).trim();
+  const cleanVal = (v: unknown) => String(v || "").replace(/\s+/g, "");
+  const clientId = cleanVal(parsed.client_id || parsed.clientId || installed?.client_id);
+  const clientSecret = cleanVal(parsed.client_secret || parsed.clientSecret || installed?.client_secret);
+  const refreshToken = cleanVal(parsed.refresh_token || parsed.refreshToken);
+  const accessToken = cleanVal(parsed.token || parsed.access_token || parsed.accessToken);
+  const quotaProject = cleanVal(
+    parsed.quota_project_id || parsed.quotaProject || parsed.project_id || installed?.project_id,
+  );
 
   if (!refreshToken && !accessToken && !clientId) {
     return {

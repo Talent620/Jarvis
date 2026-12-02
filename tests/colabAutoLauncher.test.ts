@@ -327,4 +327,42 @@ describe("Google Colab Auto-Launcher (official Colab MCP API + headless boot + D
     expect(googleCjs).toContain("https://www.googleapis.com/auth/colaboratory");
     expect(googleCjs).toContain("connectColabOAuth");
   });
+
+  it("heals mobile-mangled token.json pastes (wrapped newlines, smart quotes, fences, truncated braces) and exposes 1-tap file picker", () => {
+    // 1. Zawijanie wierszy z terminala mobilnego + ogrodzenie markdown ```json
+    const wrappedMobile = [
+      "```json",
+      "{",
+      '  "client_id": "12345-demo-part1',
+      'part2.apps.googleusercontent.com",',
+      '  "client_secret": "dummy-sec',
+      'ret-value",',
+      '  "refresh_token": "1//0demo-wrapped',
+      '-refresh-token-value",',
+      '  "quota_project_id": "demo-proj-42",',
+      "}",
+      "```",
+    ].join("\n");
+    const r1 = parseGoogleTokenJson(wrappedMobile);
+    expect(r1.ok).toBe(true);
+    expect(r1.clientId).toBe("12345-demo-part1part2.apps.googleusercontent.com");
+    expect(r1.clientSecret).toBe("dummy-secret-value");
+    expect(r1.refreshToken).toBe("1//0demo-wrapped-refresh-token-value");
+    expect(r1.quotaProject).toBe("demo-proj-42");
+
+    // 2. Typograficzne cudzysłowy i brak zamykającego nawiasu }
+    const smartQuotedTruncated =
+      '„client_id”: “999-smart.apps.googleusercontent.com”, “client_secret”: “dummy-sec2”, “refresh_token”: “1//0smart-refresh-demo”';
+    const r2 = parseGoogleTokenJson(smartQuotedTruncated);
+    expect(r2.ok).toBe(true);
+    expect(r2.clientId).toBe("999-smart.apps.googleusercontent.com");
+    expect(r2.clientSecret).toBe("dummy-sec2");
+    expect(r2.refreshToken).toBe("1//0smart-refresh-demo");
+
+    // 3. Karta ColabAutoControlCard ma 1-klikowy wybór pliku token.json z fallbackiem FileReader (Chrome 79)
+    const cardSrc = fs.readFileSync(path.join(REPO_ROOT, "src/components/ColabAutoControlCard.tsx"), "utf8");
+    expect(cardSrc).toContain("Wybierz plik token.json");
+    expect(cardSrc).toContain("handleTokenFilePick");
+    expect(cardSrc).toContain("FileReader");
+  });
 });

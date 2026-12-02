@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import {
   COLAB_AUTO_MODEL_CATALOG,
   buildColabOAuthAuthorizeUrl,
@@ -42,6 +42,18 @@ function desktopBridge(): DesktopColabUiBridge | null {
   return w.jarvisDesktop || null;
 }
 
+function readFileAsText(file: File): Promise<string> {
+  if (typeof file.text === "function") {
+    return file.text();
+  }
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(reader.error || new Error("Nie udało się odczytać pliku."));
+    reader.readAsText(file, "utf-8");
+  });
+}
+
 /**
  * Panel autonomicznego uruchamiania i łączenia Google Colab GPU bez wychodzenia z JARVIS-a
  * (Android APK przez oficjalne Google Colab MCP API + Ubuntu Desktop przez MCP API / google-colab-cli).
@@ -69,6 +81,7 @@ export default function ColabAutoControlCard({ compact = false, onConnected }: C
   const [cliStatus, setCliStatus] = useState<{ installed: boolean; signedIn: boolean; tokenDetected: boolean } | null>(null);
   const [busy, setBusy] = useState<"" | "start" | "stop" | "check" | "auth" | "cli-install">("");
   const [feedback, setFeedback] = useState<string>("");
+  const tokenFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const isDesktop = Boolean(desktopBridge()?.colabMcpCall || desktopBridge()?.colabCliStatus);
   const isAuthed = hasColabApiCredentials() || Boolean(cliStatus?.signedIn || cliStatus?.tokenDetected);
@@ -174,18 +187,40 @@ export default function ColabAutoControlCard({ compact = false, onConnected }: C
     }
   };
 
-  const handleImportTokenJson = () => {
-    const res = importGoogleTokenJsonToSettings(tokenJsonInput);
+  const applyTokenJsonRaw = (raw: string, sourceLabel?: string) => {
+    const res = importGoogleTokenJsonToSettings(raw);
     if (res.ok) {
+      const typedQuota = quotaProject.trim();
+      if (typedQuota && !res.quotaProject) {
+        store.setSettings({ colabQuotaProject: typedQuota });
+      }
       setTokenJsonInput("");
       if (res.quotaProject) setQuotaProject(res.quotaProject);
       if (res.clientId) setClientId(res.clientId);
       setAutoStart(true);
       setShowAuthBox(false);
-      setFeedback(`✅ ${res.message} Możesz teraz kliknąć „Uruchom i połącz Colab GPU”.`);
-      toast(`✅ ${res.message}`);
+      const fromFile = sourceLabel ? ` z pliku ${sourceLabel}` : "";
+      setFeedback(`✅ ${res.message}${fromFile} Możesz teraz kliknąć „🚀 Uruchom i połącz Colab GPU”.`);
+      toast(`✅ ${res.message}${fromFile}`);
     } else {
       setFeedback(`❌ ${res.message}`);
+    }
+  };
+
+  const handleImportTokenJson = () => {
+    applyTokenJsonRaw(tokenJsonInput);
+  };
+
+  const handleTokenFilePick = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const raw = await readFileAsText(file);
+      applyTokenJsonRaw(raw, file.name);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Nie udało się odczytać pliku.";
+      setFeedback(`❌ Błąd odczytu pliku ${file.name}: ${msg}`);
     }
   };
 
@@ -514,19 +549,26 @@ export default function ColabAutoControlCard({ compact = false, onConnected }: C
           )}
 
           {/* Szybki 1-klik import token.json (działa na Android APK i Ubuntu!) */}
-          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             <span className="muted" style={{ fontSize: 11.5 }}>
-              <b>Najszybciej (Android & Ubuntu):</b> wklej zawartość <code>token.json</code> z <code>colab-cli</code> lub <code>application_default_credentials.json</code> (JARVIS sam odświeża token na stałe):
+              <b>Najszybciej (Android & Ubuntu):</b> wybierz plik <code>colab-token.json</code> / <code>token.json</code> (albo wklej jego treść poniżej — JARVIS sam odświeża token na stałe):
             </span>
-            <textarea
-              rows={2}
-              value={tokenJsonInput}
-              onChange={(e) => setTokenJsonInput(e.target.value)}
-              placeholder='{"client_id":"...","client_secret":"...","refresh_token":"1//...","quota_project_id":"..."}'
-              spellCheck={false}
-              style={{ fontSize: 11.5, fontFamily: "monospace", padding: 6, borderRadius: 8 }}
+            <input
+              ref={tokenFileInputRef}
+              type="file"
+              accept=".json,.txt,application/json,text/plain,*/*"
+              onChange={(e) => void handleTokenFilePick(e)}
+              style={{ display: "none" }}
             />
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() => tokenFileInputRef.current?.click()}
+                style={{ fontSize: 12.5, minHeight: 44, padding: "8px 14px" }}
+              >
+                📂 Wybierz plik token.json
+              </button>
               <input
                 type="text"
                 value={quotaProject}
@@ -534,18 +576,28 @@ export default function ColabAutoControlCard({ compact = false, onConnected }: C
                   setQuotaProject(e.target.value);
                   store.setSettings({ colabQuotaProject: e.target.value.trim() });
                 }}
-                placeholder="ID projektu GCP (x-goog-user-project, np. moj-projekt-123)"
+                placeholder="ID projektu GCP (np. moj-projekt-123)"
                 spellCheck={false}
-                style={{ flex: "1 1 200px", fontSize: 12, padding: "5px 8px", borderRadius: 8 }}
+                style={{ flex: "1 1 200px", fontSize: 12, padding: "8px 10px", minHeight: 44, borderRadius: 8 }}
               />
+            </div>
+            <textarea
+              rows={2}
+              value={tokenJsonInput}
+              onChange={(e) => setTokenJsonInput(e.target.value)}
+              placeholder='Lub wklej JSON: {"client_id":"...","client_secret":"...","refresh_token":"1//..."}'
+              spellCheck={false}
+              style={{ fontSize: 11.5, fontFamily: "monospace", padding: 6, borderRadius: 8 }}
+            />
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
               <button
                 type="button"
                 className="btn primary"
                 disabled={!tokenJsonInput.trim()}
                 onClick={handleImportTokenJson}
-                style={{ fontSize: 12 }}
+                style={{ fontSize: 12, minHeight: 44 }}
               >
-                ✅ Zapisz token Google Colab
+                ✅ Zapisz wklejony token Google Colab
               </button>
             </div>
           </div>
