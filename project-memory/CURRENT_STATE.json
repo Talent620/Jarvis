@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-02T13:47:18.862Z",
+  "generatedAt": "2026-12-02T14:44:05.588Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "3da0a11529cb9299a0b6988b043c52128708e07b",
-    "shortCommit": "3da0a11",
+    "commit": "84d07e322238560cc885704658aac6645dd58023",
+    "shortCommit": "84d07e3",
     "branch": "feat/jarvis-live-voice",
     "dirty": true,
     "changes": [
@@ -15,9 +15,10 @@
       " M project-memory/reports/build.json",
       " M project-memory/reports/lint.json",
       " M project-memory/reports/secret-scan.json",
-      "?? project-memory/events/20261202T134718577Z-antigravity-colab-background-boot-ux.json"
+      " M project-memory/reports/test.json",
+      "?? project-memory/events/20261202T144405296Z-antigravity-colab-live-voice-and-clean-settings.json"
     ],
-    "worktreeFingerprint": "1120af1dcb4723769022f14354c19a541e0213486b6fe8e14c9f36a30ff10720"
+    "worktreeFingerprint": "932b74f8b8c29a2706a0c04c276b53cdbe77e5e255392d9c9f4c584439206301"
   },
   "repository": {
     "status": "OK",
@@ -51,7 +52,7 @@
     },
     {
       "dir": "project-memory",
-      "files": 78
+      "files": 79
     },
     {
       "dir": "android",
@@ -482,6 +483,16 @@
   ],
   "recentCommits": [
     {
+      "hash": "84d07e3",
+      "date": "2026-12-02T14:35:34Z",
+      "subject": "fix(live,settings): fix Colab Live Voice end-to-end (CUDA/CPU Whisper + Gemini STT fallback) & redesign Settings AI into 4 clear cards"
+    },
+    {
+      "hash": "62133b4",
+      "date": "2026-12-02T13:47:19Z",
+      "subject": "chore(memory): record Colab background boot progress banner & OTA release"
+    },
+    {
       "hash": "3da0a11",
       "date": "2026-12-02T13:42:31Z",
       "subject": "feat(colab): allow leaving Settings while Colab GPU boots in background with live top-bar progress banner"
@@ -520,25 +531,15 @@
       "hash": "de265e6",
       "date": "2026-12-02T12:37:26Z",
       "subject": "chore(memory): record Colab Tesla T4 HTTP 500 fix"
-    },
-    {
-      "hash": "1e3e00a",
-      "date": "2026-12-02T12:35:59Z",
-      "subject": "fix(colab): prevent Tesla T4 Gemma3 FP16 NaN HTTP 500 & harden /v1/chat/completions"
-    },
-    {
-      "hash": "6d9f64f",
-      "date": "2026-12-02T12:22:18Z",
-      "subject": "chore(memory): record Colab 1-tap token.json picker, full checks PASS & OTA release"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-02T13:42:56.084Z",
-      "commit": "3da0a11529cb9299a0b6988b043c52128708e07b",
-      "logPath": "project-memory/reports/logs/secret-scan-20261202T134255Z.log",
+      "finishedAt": "2026-12-02T14:36:01.909Z",
+      "commit": "84d07e322238560cc885704658aac6645dd58023",
+      "logPath": "project-memory/reports/logs/secret-scan-20261202T143601Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
@@ -549,9 +550,9 @@
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-02T13:43:22.219Z",
-      "commit": "3da0a11529cb9299a0b6988b043c52128708e07b",
-      "logPath": "project-memory/reports/logs/lint-20261202T134256Z.log",
+      "finishedAt": "2026-12-02T14:36:32.319Z",
+      "commit": "84d07e322238560cc885704658aac6645dd58023",
+      "logPath": "project-memory/reports/logs/lint-20261202T143602Z.log",
       "summary": {
         "problems": "✖ 1 problem (0 errors, 1 warning)"
       },
@@ -562,25 +563,25 @@
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-02T12:21:03.748Z",
-      "commit": "ca352c7cc422f7846471cf300692509d66a6a38f",
-      "logPath": "project-memory/reports/logs/test-20261202T121448Z.log",
+      "finishedAt": "2026-12-02T14:43:41.752Z",
+      "commit": "84d07e322238560cc885704658aac6645dd58023",
+      "logPath": "project-memory/reports/logs/test-20261202T143737Z.log",
       "summary": {
         "testFiles": "Test Files  407 passed (407)",
-        "tests": "Tests  3445 passed (3445)"
+        "tests": "Tests  3447 passed (3447)"
       },
-      "status": "STALE",
-      "reason": "raport z commita ca352c7, HEAD to 3da0a11 — kod się różni",
+      "status": "PASS",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-02T13:44:10.696Z",
-      "commit": "3da0a11529cb9299a0b6988b043c52128708e07b",
-      "logPath": "project-memory/reports/logs/build-20261202T134322Z.log",
+      "finishedAt": "2026-12-02T14:37:23.507Z",
+      "commit": "84d07e322238560cc885704658aac6645dd58023",
+      "logPath": "project-memory/reports/logs/build-20261202T143632Z.log",
       "summary": {
-        "built": "built in 16.00s"
+        "built": "built in 16.29s"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -598,9 +599,9 @@
         "digest": "sha256:2de0fa2e2833354fd62cbc608a97baf1ac497431ea0ede23922a9ae202f2f098"
       }
     ],
-    "runId": 46894393370,
-    "runSha": "3da0a11529cb9299a0b6988b043c52128708e07b",
-    "checkedAt": "2026-12-02T13:47:18.269Z",
+    "runId": 46904485667,
+    "runSha": "84d07e322238560cc885704658aac6645dd58023",
+    "checkedAt": "2026-12-02T14:44:05.041Z",
     "status": "PASS",
     "reason": "zielony build + asset .apk dla HEAD"
   },
@@ -741,10 +742,18 @@
     ]
   },
   "events": {
-    "total": 57,
-    "valid": 57,
+    "total": 58,
+    "valid": 58,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261202T144405296Z-antigravity-colab-live-voice-and-clean-settings.json",
+        "timestamp": "2026-12-02T14:44:05.296Z",
+        "agent": "antigravity",
+        "taskId": "colab-live-voice-and-clean-settings",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "W aplikacji JARVIS kliknij Sprawdź i zainstaluj aktualizację OTA, a w Ustawieniach zrestartuj serwer Colab GPU raz, aby pobrał poprawkę Whisper."
+      },
       {
         "file": "project-memory/events/20261202T134718577Z-antigravity-colab-background-boot-ux.json",
         "timestamp": "2026-12-02T13:47:18.577Z",
@@ -816,20 +825,12 @@
         "taskId": "colab-autonomous-self-start-from-jarvis",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Zbudowac i zweryfikowac swieze paczki Release v7-jarvis-live (Android APK + Ubuntu .deb/.AppImage) z samo-uruchamianym Colabem."
-      },
-      {
-        "file": "project-memory/events/20261202T043034738Z-antigravity-modal-in-app-launcher-wow-voice-and-v7-release.json",
-        "timestamp": "2026-12-02T04:30:34.738Z",
-        "agent": "antigravity",
-        "taskId": "modal-in-app-launcher-wow-voice-and-v7-release",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Uruchomic workflowy android-v2.yml i ubuntu.yml dla v7-jarvis-live, zweryfikowac podpisany APK (apksigner + zipalign + SHA-256) oraz artefakty Ubuntu .deb/.AppImage."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261202T134718577Z-antigravity-colab-background-boot-ux.json",
-    "text": "User taps Update (OTA), starts Colab GPU and exits Settings immediately while watching live progress on main screen"
+    "from": "project-memory/events/20261202T144405296Z-antigravity-colab-live-voice-and-clean-settings.json",
+    "text": "W aplikacji JARVIS kliknij Sprawdź i zainstaluj aktualizację OTA, a w Ustawieniach zrestartuj serwer Colab GPU raz, aby pobrał poprawkę Whisper."
   },
   "decisions": [
     {
@@ -884,5 +885,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "f4543c917d646ae3ebe554edb52e36a5cf51f7e8b6789aaffba2676f6a67f8fc"
+  "integrity": "5e3312be492ef8a148b9d49b3dcd3b8966553533c7b4b6ae1cdbb990b13d71aa"
 }

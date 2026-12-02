@@ -1,0 +1,104 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-02T14:44:05.296Z",
+  "taskId": "colab-live-voice-and-clean-settings",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "62133b4",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Naprawiono rozmowę na żywo z Google Colab GPU end-to-end (automatyczny fallback CUDA->CPU i rozgrzewka faster-whisper w tle w JARVIS_COLAB_LIVE_PHONE.ipynb, optymistyczna gotowość Colab ASR/TTS bez wyścigu /health, odblokowanie WhisperListener na Androidzie z kluczem Gemini lub Colab bez Groq, fallback Gemini Audio STT w transcribeAudio, zgodność freeMode z tunelem Colab oraz przełączniki 1-klik Colab/Gemini Live w pasku HUD LiveOverlay) oraz przebudowano zakładkę Mózg w Settings.tsx w czytelny układ 4 kart bez powielania na innych zakładkach.",
+  "changedFiles": [
+    "JARVIS_COLAB_LIVE_PHONE.ipynb",
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/apk.json",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "project-memory/reports/test.json",
+    "roject-memory/CURRENT_STATE.json",
+    "src/components/LiveOverlay.tsx",
+    "src/components/Settings.tsx",
+    "src/lib/autoSetup.ts",
+    "src/lib/brain.ts",
+    "src/lib/colabVoice.ts",
+    "src/lib/liveVoicePro.ts",
+    "src/lib/transcribe.ts",
+    "src/lib/whisperListener.ts",
+    "tests/colabVoiceUbuntuQrAndLicense.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npm test",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run build",
+      "exitCode": 0
+    },
+    {
+      "command": "gh run watch 46904477916",
+      "exitCode": 0
+    },
+    {
+      "command": "gh run watch 46904485667",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "PASS",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "84d07e322238560cc885704658aac6645dd58023",
+      "reportDigest": "81382dec386a554b46374471020e90be47bd9c2aa0894d7855d348bd39f6240f",
+      "finishedAt": "2026-12-02T14:36:01.909Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "84d07e322238560cc885704658aac6645dd58023",
+      "reportDigest": "164ba28933d7fe08debb6b8bca76cda413055cd98f75dd78ad04085de59eb746",
+      "finishedAt": "2026-12-02T14:36:32.319Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · ✖ 1 problem (0 errors, 1 warning)"
+    },
+    {
+      "check": "test",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "84d07e322238560cc885704658aac6645dd58023",
+      "reportDigest": "856e5655b06a08bbfa2b8c0a131645c2d2dc170b36e2cd099149e2caf2a83d45",
+      "finishedAt": "2026-12-02T14:43:41.752Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Test Files  407 passed (407) · Tests  3447 passed (3447)"
+    },
+    {
+      "check": "build",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "84d07e322238560cc885704658aac6645dd58023",
+      "reportDigest": "4eb697612fe0338f67eb788697ad3e40faf430f68e0b307345b2d499de05afc6",
+      "finishedAt": "2026-12-02T14:37:23.507Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · built in 16.29s"
+    }
+  ],
+  "problems": [
+    "Rozmowa na żywo z Colabem przerywała się błędem braku klucza Groq na Androidzie lub 502 z faster-whisper CUDA libcudnn, a ustawienia modeli i kluczy były rozrzucone i częściowo schowane w zamkniętej sekcji diagnostyki."
+  ],
+  "hypotheses": [],
+  "nextStep": "W aplikacji JARVIS kliknij Sprawdź i zainstaluj aktualizację OTA, a w Ustawieniach zrestartuj serwer Colab GPU raz, aby pobrał poprawkę Whisper.",
+  "relatedDecisions": [],
+  "redactions": 0
+}
