@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-02T13:26:16.134Z",
+  "taskId": "easy-model-picker-and-keys-ui",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "e041467",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Redesigned top-bar Brain Popover (App.tsx) and Settings Brain tab (Settings.tsx): active model banner + full unclipped 1-tap model chips at top, 1-tap clipboard paste API key auto-connect, inline ColabAutoControlCard in both top bar and Brain tab, API keys open by default, and published fresh OTA + APK to latest and v7-jarvis-live",
+  "changedFiles": [
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/apk.json",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "roject-memory/CURRENT_STATE.json",
+    "src/App.tsx",
+    "src/components/Settings.tsx"
+  ],
+  "commands": [
+    {
+      "command": "npx vitest run tests/touchTargets.test.ts tests/colabAutoLauncher.test.ts",
+      "exitCode": 0
+    },
+    {
+      "command": "android-v2.yml latest (46890577256)",
+      "exitCode": 0
+    },
+    {
+      "command": "android-v2.yml v7-jarvis-live (46890585391)",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "PASS",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "b23e608c47590dccaabb38f7991acca37f003dbb",
+      "reportDigest": "49764a693512bd55b72596a584c52263deea71be74f3d157ae8a6467755bcc88",
+      "finishedAt": "2026-12-02T13:21:32.346Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "b23e608c47590dccaabb38f7991acca37f003dbb",
+      "reportDigest": "d985d45ece5c30760961a622c74170a5fa8157cfca5cec82d1c8a8fc19299c4e",
+      "finishedAt": "2026-12-02T13:21:58.551Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu"
+    },
+    {
+      "check": "build",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "b23e608c47590dccaabb38f7991acca37f003dbb",
+      "reportDigest": "20f8e56a48fa29b9b085cd4378bfa9c2f77fa5c000e17e461db8abace5ac5ff0",
+      "finishedAt": "2026-12-02T13:22:46.975Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · built in 16.11s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "User taps Update (OTA) on Samsung Android and uses top-bar pill to switch models or paste API keys in 1 tap",
+  "relatedDecisions": [],
+  "redactions": 0
+}
