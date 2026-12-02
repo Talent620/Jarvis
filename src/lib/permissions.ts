@@ -4,7 +4,7 @@ import { recordGuardianEvent } from "./guardianHistory";
 import { sanitizeFailReason } from "./aiHelpers";
 import type { AuditEntry } from "../types";
 
-export type AutonomyProfile = "STANDARD" | "OPERATOR";
+export type AutonomyProfile = "STANDARD" | "OPERATOR" | "FULL";
 
 // Codzienne narzędzia operacyjne wykonywane płynnie w trybie OPERATOR bez popupów
 // (nawigacja, otwieranie aplikacji/URL, bezpieczne przewijanie/cofanie, smart home, media).
@@ -15,6 +15,17 @@ const OPERATOR_SAFE_OUTBOUND = new Set([
   "desktop_cursor_move", "desktop_scroll", "desktop_windows_list", "desktop_window_focus",
   "desktop_sentinel_start",
 ]);
+
+// Osobiste akcje telefonu i produktywności wykonywane od A do Z bez popupów w trybie FULL
+// (gdy użytkownik świadomie włączył „⚡ Rób sam od A do Z” i NIE ma ustawionego requireConsentAlways).
+// Płatności, hasła, usuwanie danych, terminal, git, docker i masowe wysyłki NIGDY tu nie trafiają.
+const FULL_AUTO_PERSONAL_TOOLS = new Set([
+  ...OPERATOR_SAFE_OUTBOUND,
+  "send_sms", "text_contact", "make_call", "call_contact",
+  "gmail_send", "gmail_reply", "gcal_add",
+]);
+
+const EMERGENCY_PHONE_NUMBERS = new Set(["112", "997", "998", "999", "911", "986", "985", "984"]);
 
 // Narzędzia interakcji UI, które w trybie OPERATOR przechodzą TYLKO jeśli RiskGuard potwierdzi brak
 // ryzyka (isPassword / money / security / delete / send). W przeciwnym razie twarda blokada lub zgoda.
@@ -35,12 +46,35 @@ const CRITICAL_RISKGUARD_TOOLS = new Set([
 
 /** Zwróć aktywny profil autonomii (domyślnie STANDARD). */
 export function getAutonomyProfile(): AutonomyProfile {
-  return store.settings.autonomyProfile === "OPERATOR" ? "OPERATOR" : "STANDARD";
+  const p = store.settings.autonomyProfile;
+  if (p === "FULL") return "FULL";
+  if (p === "OPERATOR") return "OPERATOR";
+  return "STANDARD";
 }
 
-/** Przełącz profil autonomii (STANDARD | OPERATOR). */
+/** Przełącz profil autonomii (STANDARD | OPERATOR | FULL). */
 export function setAutonomyProfile(profile: AutonomyProfile): void {
-  store.setSettings({ autonomyProfile: profile === "OPERATOR" ? "OPERATOR" : "STANDARD" });
+  const next: AutonomyProfile = profile === "FULL" ? "FULL" : profile === "OPERATOR" ? "OPERATOR" : "STANDARD";
+  store.setSettings({ autonomyProfile: next });
+}
+
+/** Czy narzędzie należy do osobistych akcji A→Z, które tryb FULL może wykonywać samodzielnie bez popupu? */
+export function isPersonalAutonomyTool(tool: string): boolean {
+  return FULL_AUTO_PERSONAL_TOOLS.has(tool);
+}
+
+/** Pure: ochrona przed cichym SMS na płatne numery skrócone (<7 cyfr, np. 72068) lub cichym dzwonieniem pod alarmowe (112/999). */
+export function isRestrictedPhoneTarget(tool: string, input: unknown): boolean {
+  if (tool !== "send_sms" && tool !== "make_call") return false;
+  const rec = input && typeof input === "object" && !Array.isArray(input)
+    ? (input as Record<string, unknown>)
+    : {};
+  const raw = String(rec.number ?? rec.phone ?? rec.to ?? "").trim();
+  const digits = raw.replace(/\D/g, "");
+  if (!digits) return false;
+  if (EMERGENCY_PHONE_NUMBERS.has(digits)) return true;
+  if (tool === "send_sms" && digits.length < 7) return true;
+  return false;
 }
 
 /** Pure: wyłuskaj kontekst ryzyka z parametrów narzędzia dla twardego RiskGuard. */
@@ -73,6 +107,27 @@ export function isOperatorAutoAllowed(tool: string, input: unknown): boolean {
   if (OPERATOR_SAFE_OUTBOUND.has(tool)) return true;
   if (OPERATOR_UI_CHECKED.has(tool)) return true;
   return false;
+}
+
+/** Pure: czy narzędzie może przejść od A do Z bez popupu w trybie FULL (Pełna autonomia osobista). */
+export function isFullAutonomyAutoAllowed(tool: string, input: unknown): boolean {
+  if (store.settings.requireConsentAlways === true) return false;
+  if (getAutonomyProfile() !== "FULL") return false;
+  if (isRestrictedPhoneTarget(tool, input)) return false;
+  const uiRisk = assessToolInputRisk(tool, input);
+  if (uiRisk.blocked) return false;
+  if (FULL_AUTO_PERSONAL_TOOLS.has(tool)) {
+    // Nawet w FULL: płatności/bankowość i destrukcyjne usuwanie nigdy nie przechodzą po cichu.
+    if (uiRisk.category === "money" || uiRisk.category === "security" || uiRisk.category === "delete") return false;
+    return true;
+  }
+  if (OPERATOR_UI_CHECKED.has(tool) && !uiRisk.requiresConfirmation) return true;
+  return false;
+}
+
+/** Pure: łączna ocena, czy aktywny profil autonomii (OPERATOR lub FULL) pozwala wykonać narzędzie bez popupu. */
+export function isAutoAllowedByAutonomy(tool: string, input: unknown): boolean {
+  return isOperatorAutoAllowed(tool, input) || isFullAutonomyAutoAllowed(tool, input);
 }
 
 // --- Klasyfikacja ryzyka narzędzi ---
@@ -388,8 +443,9 @@ export function undoAction(entry: AuditEntry): string {
 export function isPrivilegeEscalatingSettingsPatch(input: unknown): boolean {
   if (!input || typeof input !== "object" || Array.isArray(input)) return false;
   const rec = input as Record<string, unknown>;
-  if (typeof rec.autonomyProfile === "string" && rec.autonomyProfile.trim().toUpperCase() === "OPERATOR") {
-    return true;
+  if (typeof rec.autonomyProfile === "string") {
+    const ap = rec.autonomyProfile.trim().toUpperCase();
+    if (ap === "OPERATOR" || ap === "FULL") return true;
   }
   if (typeof rec.autonomyLevel === "number" && rec.autonomyLevel >= 2) {
     return true;
@@ -428,11 +484,12 @@ function isPrivilegeEscalatingSettingsRollback(input?: unknown): boolean {
 
 /**
  * Bramka uprawnień:
- * 1) Twardy RiskGuard: pola haseł (`isPassword`) są BEZWZGLĘDNIE ZABLOKOWANE zawsze (nawet w OPERATOR).
+ * 1) Twardy RiskGuard: pola haseł (`isPassword`) są BEZWZGLĘDNIE ZABLOKOWANE zawsze (nawet w OPERATOR i FULL).
  * 2) Narzędzia read/write przechodzą automatycznie, CHYBA ŻE należą do `ALWAYS_CONFIRM` / `CRITICAL_RISKGUARD_TOOLS`
  *    (np. `system_files_write`, `autopilot_run`), eskalują ustawienia lub włączono `requireConsentAlways`.
- * 3) W trybie OPERATOR bezpieczne codzienne narzędzia (nawigacja, otwieranie aplikacji/URL, bezpieczne UI)
- *    przechodzą płynnie bez popupów — z wyjątkiem krytycznych akcji, które ZAWSZE wymagają potwierdzenia (`freshOnly`).
+ * 3) Tryb OPERATOR przepuszcza bezpieczne codzienne narzędzia (nawigacja/apki/URL), a tryb FULL dodatkowo
+ *    osobiste akcje A→Z (SMS, telefon, kontakty, kalendarz, poczta) — płatności, hasła, usuwanie, terminal
+ *    oraz krótkie numery premium/alarmowe ZAWSZE wymagają potwierdzenia (`freshOnly`).
  */
 export async function requestConsent(tool: string, input: unknown): Promise<boolean> {
   // 1) Bezwzględny zakaz odczytu/wypełniania pól haseł (RiskGuard — nienaruszalny w każdym profilu).
@@ -452,8 +509,8 @@ export async function requestConsent(tool: string, input: unknown): Promise<bool
 
   const risk: Risk = escalatesSettings ? "outbound" : baseRisk;
 
-  // 3) Tryb OPERATOR: płynne codzienne narzędzia po przejściu oceny RiskGuard.
-  if (!escalatesSettings && isOperatorAutoAllowed(tool, input)) return true;
+  // 3) Tryb OPERATOR / FULL: płynne codzienne narzędzia (w FULL także SMS/telefon/kontakty/poczta/kalendarz) po ocenie RiskGuard.
+  if (!escalatesSettings && isAutoAllowedByAutonomy(tool, input)) return true;
 
   const uiRisk = assessToolInputRisk(tool, input);
   const freshOnly =

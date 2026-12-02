@@ -23,6 +23,34 @@ export interface ActionResponse {
   detail?: string;
 }
 
+export interface DirectCapabilitiesResponse {
+  hasTelephony: boolean;
+  canDirectSms: boolean;
+  canDirectCall: boolean;
+  sdkInt: number;
+  accessibilityEnabled: boolean;
+  needsRestrictedUnlock?: boolean;
+  supported?: boolean;
+}
+
+export interface DirectSmsResponse {
+  ok: boolean;
+  sentDirect: boolean;
+  fallbackOpened?: boolean;
+  needsRestrictedUnlock?: boolean;
+  parts?: number;
+  detail?: string;
+  unsupported?: boolean;
+}
+
+export interface DirectCallResponse {
+  ok: boolean;
+  calledDirect: boolean;
+  fallbackOpened?: boolean;
+  detail?: string;
+  unsupported?: boolean;
+}
+
 export interface SystemActionsPlugin {
   isEnabled(): Promise<{ enabled: boolean }>;
   openAccessibilitySettings(): Promise<void>;
@@ -36,6 +64,11 @@ export interface SystemActionsPlugin {
   openApp(opts: { name: string }): Promise<ActionResponse>;
   openSettings(opts: { section?: string }): Promise<{ ok: boolean }>;
   launch(opts: { uri: string }): Promise<{ ok: boolean }>;
+  getDirectCapabilities(): Promise<DirectCapabilitiesResponse>;
+  requestDirectPermissions(): Promise<DirectCapabilitiesResponse>;
+  openAppPermissions(): Promise<{ ok: boolean }>;
+  sendSmsDirect(opts: { number: string; body?: string; allowPrompt?: boolean }): Promise<DirectSmsResponse>;
+  makeCallDirect(opts: { number: string; allowPrompt?: boolean }): Promise<DirectCallResponse>;
 }
 
 const SA = registerPlugin<SystemActionsPlugin>("SystemActions");
@@ -173,4 +206,65 @@ export async function saOpenSettings(section?: string): Promise<string> {
   if (!systemActionsAvailable()) return "Ustawienia systemu otworzę tylko w aplikacji na Androidzie.";
   try { const r = await SA.openSettings({ section }); return r.ok ? "✅ Otworzyłem Ustawienia." : "Nie udało się otworzyć tej sekcji ustawień."; }
   catch (e) { return `Błąd: ${e instanceof Error ? e.message : String(e)}`; }
+}
+
+/** Sprawdź gotowość bezpośredniego wysyłania SMS i dzwonienia na tym Androidzie. */
+export async function saGetDirectCapabilities(): Promise<DirectCapabilitiesResponse | null> {
+  if (!systemActionsAvailable()) return null;
+  try {
+    const r = await SA.getDirectCapabilities();
+    return { ...r, supported: true };
+  } catch {
+    return { hasTelephony: true, canDirectSms: false, canDirectCall: false, sdkInt: 0, accessibilityEnabled: false, supported: false };
+  }
+}
+
+/** Poproś jednorazowo Androida o uprawnienia SEND_SMS i CALL_PHONE do wykonywania akcji od A do Z. */
+export async function saRequestDirectPermissions(): Promise<DirectCapabilitiesResponse | null> {
+  if (!systemActionsAvailable()) return null;
+  try {
+    const r = await SA.requestDirectPermissions();
+    return { ...r, supported: true };
+  } catch {
+    return { hasTelephony: true, canDirectSms: false, canDirectCall: false, sdkInt: 0, accessibilityEnabled: false, supported: false };
+  }
+}
+
+/** Otwórz bezpośrednio stronę Informacje o aplikacji JARVIS (do odblokowania ustawień z ograniczeniami na Androidzie 15/16). */
+export async function saOpenAppPermissions(): Promise<boolean> {
+  if (!systemActionsAvailable()) return false;
+  try {
+    const r = await SA.openAppPermissions();
+    return Boolean(r?.ok);
+  } catch {
+    return false;
+  }
+}
+
+/** Wyślij SMS bezpośrednio przez natywny Android SmsManager (z łagodnym fallbackiem przy braku uprawnień lub starszym APK). */
+export async function saSendSmsDirect(number: string, body?: string, allowPrompt = true): Promise<DirectSmsResponse> {
+  if (!systemActionsAvailable()) {
+    return { ok: false, sentDirect: false, unsupported: true, detail: "Tylko na Androidzie." };
+  }
+  try {
+    return await SA.sendSmsDirect({ number, body: body || "", allowPrompt });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    const unsupported = /unimplemented|not implemented|does not exist/i.test(msg);
+    return { ok: false, sentDirect: false, unsupported, detail: msg };
+  }
+}
+
+/** Zadzwoń bezpośrednio przez natywny Android ACTION_CALL (z łagodnym fallbackiem do dialera). */
+export async function saMakeCallDirect(number: string, allowPrompt = true): Promise<DirectCallResponse> {
+  if (!systemActionsAvailable()) {
+    return { ok: false, calledDirect: false, unsupported: true, detail: "Tylko na Androidzie." };
+  }
+  try {
+    return await SA.makeCallDirect({ number, allowPrompt });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    const unsupported = /unimplemented|not implemented|does not exist/i.test(msg);
+    return { ok: false, calledDirect: false, unsupported, detail: msg };
+  }
 }

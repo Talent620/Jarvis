@@ -56,7 +56,7 @@ export interface JarvisSelfManifest {
   };
   soul: {
     personalityMode: PersonalityMode;
-    autonomyProfile: "STANDARD" | "OPERATOR";
+    autonomyProfile: "STANDARD" | "OPERATOR" | "FULL";
   };
   silenceBudget: {
     usedToday: number;
@@ -132,7 +132,7 @@ export function buildSelfManifest(toolNames: string[] = []): JarvisSelfManifest 
     },
     soul: {
       personalityMode: (s.personalityMode || "AUTO") as PersonalityMode,
-      autonomyProfile: s.autonomyProfile === "OPERATOR" ? "OPERATOR" : "STANDARD",
+      autonomyProfile: s.autonomyProfile === "FULL" ? "FULL" : s.autonomyProfile === "OPERATOR" ? "OPERATOR" : "STANDARD",
     },
     silenceBudget: {
       usedToday: budget.usedToday,
@@ -189,7 +189,7 @@ const ALLOWED_VOICE_MODES = new Set<VoiceMode>(["system", "gemini", "eleven", "o
 const ALLOWED_PERSONALITIES = new Set<PersonalityMode>(["AUTO", "BOJOWY", "KUMPEL", "ANIOL_STROZ", "ADWOKAT_DIABLA"]);
 const ALLOWED_ELEVEN_MODELS = new Set(["eleven_flash_v2_5", "eleven_multilingual_v2"]);
 const ALLOWED_OPENAI_TTS_MODELS = new Set(["gpt-4o-mini-tts", "tts-1", "tts-1-hd"]);
-const ALLOWED_AUTONOMY = new Set(["STANDARD", "OPERATOR"]);
+const ALLOWED_AUTONOMY = new Set(["STANDARD", "OPERATOR", "FULL"]);
 
 export interface SettingsUpdatePatch {
   provider?: string;
@@ -204,7 +204,7 @@ export interface SettingsUpdatePatch {
   geminiVoice?: string;
   personalityMode?: PersonalityMode;
   voiceModeProtocol?: boolean;
-  autonomyProfile?: "STANDARD" | "OPERATOR";
+  autonomyProfile?: "STANDARD" | "OPERATOR" | "FULL";
   modalUrl?: string;
   modalVoiceUrl?: string;
   proxyUrl?: string;
@@ -370,8 +370,8 @@ export function validateAndApplyJarvisSettings(
   }
   if ("autonomyProfile" in patch && patch.autonomyProfile !== undefined) {
     const ap = String(patch.autonomyProfile).trim().toUpperCase();
-    if (!ALLOWED_AUTONOMY.has(ap)) errors.push(`Nieznany profil autonomii: ${ap} (dozwolone: STANDARD, OPERATOR).`);
-    else stage("autonomyProfile", ap as "STANDARD" | "OPERATOR", "autonomyProfile");
+    if (!ALLOWED_AUTONOMY.has(ap)) errors.push(`Nieznany profil autonomii: ${ap} (dozwolone: STANDARD, OPERATOR, FULL).`);
+    else stage("autonomyProfile", ap as "STANDARD" | "OPERATOR" | "FULL", "autonomyProfile");
   }
   if ("ghostArEnabled" in patch && patch.ghostArEnabled !== undefined) {
     if (typeof patch.ghostArEnabled !== "boolean") errors.push("Pole ghostArEnabled musi być wartością logiczną (true/false).");

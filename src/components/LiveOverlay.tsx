@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { LiveSession, liveToolDeclarations, LIVE_VOICE_STYLE, LIVE_MODEL_NATIVE, LIVE_MODEL_STABLE, type LiveState } from "../lib/liveVoice";
 import { toolDefs, runTool } from "../lib/tools";
-import { riskOf } from "../lib/permissions";
+import { getAutonomyProfile, isAutoAllowedByAutonomy, riskOf } from "../lib/permissions";
 import { ConversationLoop, type LoopState } from "../lib/voiceLoop";
 import { systemPrompt, resolveProvider, hasUsableBrain } from "../lib/brain";
 import { PROVIDERS } from "../lib/providers/registry";
@@ -565,7 +565,7 @@ export default function LiveOverlay({
         const liveTools = liveToolDeclarations(toolDefs, riskOf, true);
         const liveRunTool = async (name: string, args: unknown) => {
           const outbound = !name.startsWith("mcp_") && riskOf(name) === "outbound";
-          if (outbound) {
+          if (outbound && !isAutoAllowedByAutonomy(name, args)) {
             const sig = `${name}:${JSON.stringify(args ?? {})}`;
             const now = Date.now();
             const prev = pendingConfirm.current;
@@ -577,11 +577,15 @@ export default function LiveOverlay({
           }
           return runTool(name, args);
         };
+        const fullAutonomyHint =
+          getAutonomyProfile() === "FULL" && !store.settings.requireConsentAlways
+            ? "\n\nTRYB PEŁNEJ AUTONOMII A→Z AKTYWNY: gdy użytkownik prosi o wysłanie SMS, telefon, nawigację, otwarcie aplikacji, wydarzenie w kalendarzu, smart home lub e-mail, wywołaj narzędzie OD RAZU bez wcześniejszego dopytywania, a potem potwierdź krótko wynik (np. „Wysłane”). Pytaj wyłącznie przed płatnościami, usuwaniem danych i działaniami systemowymi."
+            : "";
         const useNative = !nativeFailed.current;
         reachedLive.current = false;
         const session = new LiveSession(
           geminiKey,
-          `${systemPrompt({ mem0Block })}\n\n${LIVE_VOICE_STYLE}\n\n${currentLoopPrompt()}`,
+          `${systemPrompt({ mem0Block })}\n\n${LIVE_VOICE_STYLE}${fullAutonomyHint}\n\n${currentLoopPrompt()}`,
           (s, d) => {
             if (genRef.current !== myGen) return;
             if (s === "listening") reachedLive.current = true;

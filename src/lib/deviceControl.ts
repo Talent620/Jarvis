@@ -3,6 +3,7 @@ import { store } from "./store";
 import { desktop } from "./desktop";
 import { gmailComposeUrl, mailtoUrl } from "./glinks";
 import { fetchTimeout } from "./http";
+import { saMakeCallDirect, saSendSmsDirect, systemActionsAvailable } from "./systemActions";
 
 // Otwieranie aplikacji i usług zewnętrznych. Na Androidzie/iOS używa AppLauncher,
 // na Windows (.exe) — powłoki systemowej (tel:/sms: → Phone Link, mapy →
@@ -85,7 +86,18 @@ export async function openUrl(url: string): Promise<string> {
 const cleanNum = (n: string) => (n || "").replace(/[^\d+]/g, "").replace(/(?!^)\+/g, "");
 
 export async function call(number: string): Promise<string> {
-  const ok = await open(`tel:${cleanNum(number)}`);
+  const clean = cleanNum(number);
+  if (!clean) return "Podaj poprawny numer telefonu.";
+  if (systemActionsAvailable()) {
+    const direct = await saMakeCallDirect(clean, true);
+    if (direct.calledDirect) {
+      return `📞 Dzwonię bezpośrednio pod ${number}.`;
+    }
+    if (direct.fallbackOpened) {
+      return `📞 Otworzyłem numer ${number} w telefonie — kliknij zieloną słuchawkę (żeby dzwonił sam od razu, przyznaj raz uprawnienie Telefon w Ustawieniach → ⚡ Autonomia telefonu).`;
+    }
+  }
+  const ok = await open(`tel:${clean}`);
   return ok ? `Dzwonię pod ${number}.` : "Nie udało się rozpocząć połączenia.";
 }
 
@@ -119,8 +131,25 @@ export async function openCompose(to: string, subject: string, body: string): Pr
 }
 
 export async function sms(number: string, body?: string): Promise<string> {
+  const clean = cleanNum(number);
+  if (!clean) return "Podaj poprawny numer telefonu.";
+  if (systemActionsAvailable() && body && body.trim()) {
+    const direct = await saSendSmsDirect(clean, body.trim(), true);
+    if (direct.sentDirect) {
+      return `✅ SMS wysłany bezpośrednio na ${number}${body ? ` („${body.trim()}”)` : ""}.`;
+    }
+    if (direct.fallbackOpened) {
+      const hint = direct.needsRestrictedUnlock
+        ? " Żeby następnym razem wysyłał sam od A do Z na Androidzie 15/16, kliknij raz w Ustawieniach → ⚡ Autonomia telefonu → Odblokuj SMS."
+        : "";
+      return `📱 Otworzyłem gotowy SMS do ${number} („${body.trim()}”) — kliknij Wyślij.${hint}`;
+    }
+    if (!direct.unsupported && direct.ok === false && direct.detail) {
+      return `⚠️ Nie udało się wysłać SMS bezpośrednio: ${direct.detail}`;
+    }
+  }
   // „?body=" działa najszerzej na Androidzie; iOS akceptuje też ten format.
-  const url = `sms:${cleanNum(number)}${body ? `?body=${q(body)}` : ""}`;
+  const url = `sms:${clean}${body ? `?body=${q(body)}` : ""}`;
   const ok = await open(url);
   return ok
     ? `Otwieram wiadomość do ${number}${body ? ` z treścią: „${body}"` : ""} — wystarczy wysłać.`

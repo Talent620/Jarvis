@@ -680,7 +680,7 @@ const tools: Tool[] = [
   {
     def: {
       name: "make_call",
-      description: "Rozpocznij połączenie telefoniczne na podany numer.",
+      description: "Zadzwoń bezpośrednio na podany numer telefonu (od A do Z na Androidzie; fallback: otwiera klawiaturę telefonu).",
       input_schema: obj({ number: str("Numer telefonu") }, ["number"]),
     },
     run: ({ number }) => call(number),
@@ -688,7 +688,7 @@ const tools: Tool[] = [
   {
     def: {
       name: "send_sms",
-      description: "Przygotuj wiadomość SMS do podanego numeru.",
+      description: "Wyślij wiadomość SMS na podany numer (na Androidzie wysyła bezpośrednio od A do Z po jednorazowej zgodzie; fallback: gotowy SMS).",
       input_schema: obj({ number: str("Numer telefonu"), body: str("Treść wiadomości (opcjonalnie)") }, ["number"]),
     },
     run: ({ number, body }) => sms(number, body),
@@ -2312,7 +2312,7 @@ const tools: Tool[] = [
   {
     def: {
       name: "update_jarvis_settings",
-      description: "Autonomiczna zmiana ustawień własnych JARVIS-a z walidacją schematu i zapisem stanu do cofnięcia (undo). Obsługuje: provider, model, voiceMode (system/gemini/eleven/openai/modal/fish/local), voiceRate (0.5-2.0), voicePitch (0.5-2.0), speak, elevenLabsModel, openaiTtsModel, openaiTtsVoice, geminiVoice, personalityMode (AUTO/BOJOWY/KUMPEL/ANIOL_STROZ/ADWOKAT_DIABLA), voiceModeProtocol, autonomyProfile (STANDARD/OPERATOR), modalUrl, modalVoiceUrl, proxyUrl, proactiveDailyLimit (0-20), quietStartHour (0-23), quietEndHour (0-23).",
+      description: "Autonomiczna zmiana ustawień własnych JARVIS-a z walidacją schematu i zapisem stanu do cofnięcia (undo). Obsługuje: provider, model, voiceMode (system/gemini/eleven/openai/modal/fish/local), voiceRate (0.5-2.0), voicePitch (0.5-2.0), speak, elevenLabsModel, openaiTtsModel, openaiTtsVoice, geminiVoice, personalityMode (AUTO/BOJOWY/KUMPEL/ANIOL_STROZ/ADWOKAT_DIABLA), voiceModeProtocol, autonomyProfile (STANDARD/OPERATOR/FULL), modalUrl, modalVoiceUrl, proxyUrl, proactiveDailyLimit (0-20), quietStartHour (0-23), quietEndHour (0-23).",
       input_schema: obj(
         {
           provider: str("Dostawca AI: auto, modal, gemini, anthropic, groq, openrouter, ollama itp."),
@@ -2327,7 +2327,7 @@ const tools: Tool[] = [
           geminiVoice: str("Głos Gemini np. Charon, Orus, Puck, Aoede"),
           personalityMode: str("AUTO, BOJOWY, KUMPEL, ANIOL_STROZ lub ADWOKAT_DIABLA"),
           voiceModeProtocol: { type: "boolean", description: "Protokół Mówionej Polszczyzny (krótkie 2-3 zdania pod TTS)" },
-          autonomyProfile: str("STANDARD lub OPERATOR"),
+          autonomyProfile: str("STANDARD, OPERATOR lub FULL"),
           modalUrl: str("Pełny adres http(s):// endpointu Modal Brain"),
           modalVoiceUrl: str("Pełny adres http(s):// endpointu Modal Voice"),
           proxyUrl: str("Pełny adres http(s):// proxy"),

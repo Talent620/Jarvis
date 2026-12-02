@@ -43,7 +43,14 @@ import { PROVIDER_LIST, PROVIDERS, autoPick, FREE_UNCENSORED, modelBadges } from
 import { intelForModel, intelColor } from "../lib/modelIntel";
 import { runIqProbe, verdict, loadIqResult, loadIqResults, saveIqResult } from "../lib/iqProbe";
 import { leagueRanking } from "../lib/league";
-import { systemActionsAvailable, saOpenAccessibility } from "../lib/systemActions";
+import {
+  systemActionsAvailable,
+  saOpenAccessibility,
+  saGetDirectCapabilities,
+  saRequestDirectPermissions,
+  saOpenAppPermissions,
+  type DirectCapabilitiesResponse,
+} from "../lib/systemActions";
 import { FREE_STACK, isFreeProvider } from "../lib/freeMode";
 import ConsentManager from "./ConsentManager";
 import { AutoCorePanel } from "./AutoCorePanel";
@@ -240,6 +247,20 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
   const [liveCheckBusy, setLiveCheckBusy] = useState(false);
   const [liveModelSnap, setLiveModelSnap] = useState<LiveModelsSnapshot>(() => getLiveModelStatuses());
   useEffect(() => subscribeLiveModelStatuses(setLiveModelSnap), []);
+  const [directCaps, setDirectCaps] = useState<DirectCapabilitiesResponse | null>(null);
+  const [directPermBusy, setDirectPermBusy] = useState(false);
+  useEffect(() => {
+    if (!systemActionsAvailable()) return;
+    const refresh = () => { void saGetDirectCapabilities().then((c) => { if (c) setDirectCaps(c); }); };
+    refresh();
+    const onVis = () => { if (document.visibilityState === "visible") refresh(); };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, []);
   const [gpuBackendTab, setGpuBackendTab] = useState<"colab" | "modal">(() =>
     getColabStatus().state === "online" ? "colab" : "modal",
   );
@@ -1600,6 +1621,125 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                       {readiness.overall === "ready" ? "✅" : "🧭"} 4. Autonomia i gotowość ({readiness.readyCount}/{readiness.totalCount})
                     </span>
                     <span className="muted" style={{ fontSize: 11.5 }}>{readiness.headline}</span>
+                  </div>
+
+                  {/* ⚡ Autonomia telefonu od A do Z (SMS, telefon, aplikacje, nawigacja bez pytań + natywne uprawnienia Androida) */}
+                  <div
+                    style={{
+                      marginTop: 10,
+                      padding: 12,
+                      borderRadius: 12,
+                      border: s.autonomyProfile === "FULL" && !s.requireConsentAlways
+                        ? "1px solid rgba(34, 197, 94, 0.55)"
+                        : "1px solid var(--line)",
+                      background: s.autonomyProfile === "FULL" && !s.requireConsentAlways
+                        ? "rgba(34, 197, 94, 0.08)"
+                        : "rgba(255,255,255,0.03)",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: 13.5, fontWeight: 700 }}>
+                          ⚡ Autonomia telefonu (od A do Z)
+                        </div>
+                        <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.35, marginTop: 2 }}>
+                          {s.autonomyProfile === "FULL" && !s.requireConsentAlways
+                            ? "WŁĄCZONA — wysyła SMS, dzwoni, otwiera aplikacje, nawigację i pocztę sam bez okienka zgody. Hasła, płatności i usuwanie nadal chronione."
+                            : "Włącz raz, żeby JARVIS sam wysyłał SMS-y, dzwonił i otwierał aplikacje bez pytania za każdym razem."}
+                        </div>
+                      </div>
+                      <Toggle
+                        on={s.autonomyProfile === "FULL" && !s.requireConsentAlways}
+                        onClick={() => {
+                          const enable = !(s.autonomyProfile === "FULL" && !s.requireConsentAlways);
+                          set({
+                            autonomyProfile: enable ? "FULL" : "STANDARD",
+                            ...(enable ? { requireConsentAlways: false } : {}),
+                          });
+                          toast(
+                            enable
+                              ? "⚡ Pełna autonomia A→Z WŁĄCZONA — SMS i telefon działają bez pytań!"
+                              : "🔒 Tryb Standard — JARVIS zapyta przed wysłaniem SMS lub połączeniem.",
+                          );
+                        }}
+                      />
+                    </div>
+
+                    {systemActionsAvailable() && (
+                      <div style={{ marginTop: 10, paddingTop: 10, borderTop: "1px solid rgba(255,255,255,0.08)" }}>
+                        {directCaps?.supported === false ? (
+                          <p className="muted" style={{ fontSize: 11.5, margin: 0, lineHeight: 1.35 }}>
+                            📦 Zainstaluj najnowszą paczkę APK (<b>📦 Dane → Aktualizacja JARVISA</b>), żeby telefon mógł wysyłać SMS i dzwonić całkowicie bezpośrednio bez otwierania okna wiadomości.
+                          </p>
+                        ) : (
+                          <>
+                            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
+                              <span
+                                className="chip"
+                                style={{
+                                  fontSize: 11,
+                                  borderColor: directCaps?.canDirectSms ? "rgba(34,197,94,0.6)" : "rgba(250,204,21,0.5)",
+                                }}
+                              >
+                                {directCaps?.canDirectSms ? "✅ SMS bezpośredni" : "⚠ SMS: wymaga zgody"}
+                              </span>
+                              <span
+                                className="chip"
+                                style={{
+                                  fontSize: 11,
+                                  borderColor: directCaps?.canDirectCall ? "rgba(34,197,94,0.6)" : "rgba(250,204,21,0.5)",
+                                }}
+                              >
+                                {directCaps?.canDirectCall ? "✅ Dzwonienie bezpośrednie" : "⚠ Telefon: wymaga zgody"}
+                              </span>
+                            </div>
+                            {(!directCaps?.canDirectSms || !directCaps?.canDirectCall) && (
+                              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                                <button
+                                  type="button"
+                                  className="btn primary"
+                                  disabled={directPermBusy}
+                                  style={{ marginTop: 0, width: "auto", minHeight: 44, padding: "8px 12px", fontSize: 12 }}
+                                  onClick={async () => {
+                                    setDirectPermBusy(true);
+                                    const res = await saRequestDirectPermissions();
+                                    setDirectPermBusy(false);
+                                    if (res) setDirectCaps(res);
+                                    if (res?.canDirectSms && res?.canDirectCall) {
+                                      toast("✅ Gotowe! JARVIS może teraz sam wysyłać SMS i dzwonić od A do Z.");
+                                    } else if (res?.needsRestrictedUnlock || (res && res.sdkInt >= 35 && !res.canDirectSms)) {
+                                      toast("📱 Android 15/16 wymaga 1 kliknięcia „Zezwól na ustawienia z ograniczeniami” — użyj przycisku obok.");
+                                    } else {
+                                      toast("ℹ️ Przyznaj uprawnienia SMS i Telefon, żeby działało bez klikania Wyślij.");
+                                    }
+                                  }}
+                                >
+                                  {directPermBusy ? "⏳ Pytam Androida…" : "🔓 Włącz bezpośrednie SMS i telefon"}
+                                </button>
+                                {!directCaps?.canDirectSms && (
+                                  <button
+                                    type="button"
+                                    className="btn"
+                                    style={{ marginTop: 0, width: "auto", minHeight: 44, padding: "8px 12px", fontSize: 12 }}
+                                    onClick={() => {
+                                      void saOpenAppPermissions();
+                                      toast("W górnym rogu kliknij ⋮ (Więcej) → Zezwól na ustawienia z ograniczeniami → Uprawnienia → SMS → Zezwól.");
+                                    }}
+                                  >
+                                    ⚙ Odblokuj SMS (Android 15/16)
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                            {!directCaps?.canDirectSms && (directCaps?.sdkInt ?? 0) >= 35 && (
+                              <p className="muted" style={{ fontSize: 11, margin: "6px 0 0", lineHeight: 1.35 }}>
+                                Na Samsungu / Androidzie 15+: kliknij <b>⚙ Odblokuj SMS</b> → w prawym górnym rogu <b>⋮ (Więcej)</b> → <b>Zezwól na ustawienia z ograniczeniami</b> → <b>Uprawnienia → SMS → Zezwól</b>. Robisz to tylko raz!
+                              </p>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {/* 4 zwięzłe pigułki stanu (Mózg, Słuch, Głos, Autonomia) z przyciskiem naprawy 1-klik tylko gdy czegoś brakuje */}

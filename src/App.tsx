@@ -2583,6 +2583,60 @@ export default function App() {
                     </button>
                   )}
 
+                  {/* ⚡ 1-klik pełna autonomia telefonu od A do Z (SMS, telefon, aplikacje, nawigacja bez ciągłego pytania) */}
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 8,
+                      padding: "8px 10px",
+                      marginBottom: 8,
+                      borderRadius: 10,
+                      border: store.settings.autonomyProfile === "FULL" && !store.settings.requireConsentAlways
+                        ? "1px solid rgba(34, 197, 94, 0.55)"
+                        : "1px solid var(--line)",
+                      background: store.settings.autonomyProfile === "FULL" && !store.settings.requireConsentAlways
+                        ? "rgba(34, 197, 94, 0.1)"
+                        : "rgba(255,255,255,0.03)",
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: 12, fontWeight: 700 }}>
+                        ⚡ Rób sam od A do Z
+                      </div>
+                      <div className="muted" style={{ fontSize: 10.5, lineHeight: 1.25 }}>
+                        {store.settings.autonomyProfile === "FULL" && !store.settings.requireConsentAlways
+                          ? "SMS, telefon, apki i nawigacja bez pytań"
+                          : "Włącz, by wysyłał SMS i dzwonił sam"}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className={store.settings.autonomyProfile === "FULL" && !store.settings.requireConsentAlways ? "btn primary" : "btn"}
+                      style={{
+                        width: "auto",
+                        marginTop: 0,
+                        minHeight: 40,
+                        padding: "6px 12px",
+                        fontSize: 11.5,
+                        flexShrink: 0,
+                      }}
+                      onClick={() => {
+                        const isFull = store.settings.autonomyProfile === "FULL" && !store.settings.requireConsentAlways;
+                        if (isFull) {
+                          store.setSettings({ autonomyProfile: "STANDARD" });
+                          toast("🔒 Tryb Standard — JARVIS zapyta przed wysłaniem SMS lub połączeniem.");
+                        } else {
+                          store.setSettings({ autonomyProfile: "FULL", requireConsentAlways: false });
+                          toast("⚡ Pełna autonomia A→Z WŁĄCZONA — SMS, połączenia, aplikacje i nawigacja bez okienek zgody!");
+                        }
+                      }}
+                    >
+                      {store.settings.autonomyProfile === "FULL" && !store.settings.requireConsentAlways ? "✓ WŁ" : "Włącz"}
+                    </button>
+                  </div>
+
                   {/* ⚡ Wbudowany sterownik GPU w chmurze: Modal 72B (domyślny) lub Google Colab GPU */}
                   <div style={{ display: "flex", gap: 6, marginBottom: 6 }}>
                     <button
@@ -3348,19 +3402,29 @@ export default function App() {
             </button>
             <button
               type="button"
-              className={store.settings.autonomyProfile === "OPERATOR" ? "chip on" : "chip"}
+              className={store.settings.autonomyProfile === "FULL" || store.settings.autonomyProfile === "OPERATOR" ? "chip on" : "chip"}
               onClick={() => {
-                const next = store.settings.autonomyProfile === "OPERATOR" ? "STANDARD" : "OPERATOR";
-                store.setSettings({ autonomyProfile: next });
+                const cur = store.settings.autonomyProfile;
+                const next = cur === "FULL" ? "STANDARD" : cur === "OPERATOR" ? "FULL" : "OPERATOR";
+                store.setSettings({
+                  autonomyProfile: next,
+                  ...(next === "FULL" ? { requireConsentAlways: false } : {}),
+                });
                 toast(
-                  next === "OPERATOR"
-                    ? "Tryb Operatora: codzienne narzędzia płynnie, RiskGuard chroni hasła/płatności/wysyłki"
-                    : "Tryb Standard: potwierdzenia akcji zewnętrznych",
+                  next === "FULL"
+                    ? "⚡ Tryb A→Z: SMS, telefon, apki, nawigacja i mail bez pytań (hasła i płatności chronione)"
+                    : next === "OPERATOR"
+                      ? "Tryb Operatora: codzienne otwieranie/nawigacja płynnie, SMS/wysyłki z potwierdzeniem"
+                      : "Tryb Standard: potwierdzenia akcji zewnętrznych",
                 );
               }}
-              title="Profil autonomii: STANDARD vs OPERATOR (twardy RiskGuard zawsze aktywny)"
+              title="Profil autonomii: Standard → Operator → ⚡ A→Z (hasła i płatności zawsze chronione)"
             >
-              {store.settings.autonomyProfile === "OPERATOR" ? "Operator" : "Standard"}
+              {store.settings.autonomyProfile === "FULL"
+                ? "⚡ A→Z"
+                : store.settings.autonomyProfile === "OPERATOR"
+                  ? "Operator"
+                  : "Standard"}
             </button>
             <button
               type="button"

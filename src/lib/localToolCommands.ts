@@ -1,8 +1,40 @@
-/** Explicit local commands: everything after the colon is literal title/text, without inference. */
-export function parseLocalToolCommand(text: string): { name: "add_task" | "add_note"; input: { title: string } | { text: string } } | null {
+export type LocalToolCommand =
+  | { name: "add_task"; input: { title: string } }
+  | { name: "add_note"; input: { text: string } }
+  | { name: "send_sms"; input: { number: string; body: string } }
+  | { name: "make_call"; input: { number: string } };
+
+function normalizeDirectPhone(raw: string): string {
+  const cleaned = raw.replace(/[^\d+]/g, "").replace(/(?!^)\+/g, "");
+  const digits = cleaned.replace(/\D/g, "");
+  return digits.length >= 3 && digits.length <= 15 ? cleaned : "";
+}
+
+/** Explicit local commands (0 ms without waiting for LLM; still routed through runTool consent + audit). */
+export function parseLocalToolCommand(text: string): LocalToolCommand | null {
   const match = /^\s*(?:Jarvis[, ]+)?dodaj\s+(zadanie|notatk[ęe])\s*:\s*([^]+?)\s*$/i.exec(text);
-  if (!match || !match[2].trim() || match[2].length > 4000) return null;
-  return match[1].toLowerCase() === "zadanie"
-    ? { name: "add_task", input: { title: match[2].trim() } }
-    : { name: "add_note", input: { text: match[2].trim() } };
+  if (match && match[2].trim() && match[2].length <= 4000) {
+    return match[1].toLowerCase() === "zadanie"
+      ? { name: "add_task", input: { title: match[2].trim() } }
+      : { name: "add_note", input: { text: match[2].trim() } };
+  }
+
+  // Bezpośredni SMS na numer: „wyślij sms na 600100200 testuje”, „wyślij sms do +48 600 100 200 o treści: hej”
+  const smsMatch = /^\s*(?:Jarvis[, ]+)?(?:wy[sś]lij|napisz)\s+(?:mi\s+)?sms(?:a)?\s+(?:na|do|pod)\s+(?:numer\s+)?(\+?[\d][\d\s-]{5,18}[\d])\s*(?:(?:o\s+tre[sś]ci|z\s+tre[sś]ci[ąa]|tre[sś][ćc])\s*[:,-]?|[:, -]+)\s*([^]+?)\s*$/i.exec(text);
+  if (smsMatch) {
+    const number = normalizeDirectPhone(smsMatch[1]);
+    const body = smsMatch[2].replace(/^["„”'«»]+|["„”'«»]+$/g, "").trim();
+    if (number && body && body.length <= 1600) {
+      return { name: "send_sms", input: { number, body } };
+    }
+  }
+
+  // Bezpośrednie połączenie na numer: „zadzwoń na 600100200”, „zadzwoń pod +48 600 100 200”
+  const callMatch = /^\s*(?:Jarvis[, ]+)?(?:zadzwo[ńn]|po[łl][ąa]cz(?:\s+si[ęe])?|wybierz)\s+(?:na|pod|do)\s+(?:numer\s+)?(\+?[\d][\d\s-]{5,18}[\d])\s*[.!?]?\s*$/i.exec(text);
+  if (callMatch) {
+    const number = normalizeDirectPhone(callMatch[1]);
+    if (number) return { name: "make_call", input: { number } };
+  }
+
+  return null;
 }

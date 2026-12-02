@@ -1,27 +1,57 @@
 package net.serwer256.jarvis;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.net.Uri;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
+import android.telephony.SmsManager;
+
+import androidx.core.content.ContextCompat;
 
 import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Most JS → Android "Phone Use" Agent:
+ * Most JS → Android "Phone Use" Agent + bezpośrednie akcje telefonu A→Z:
  * - eksport skompresowanego drzewa ekranu UI ([id] Role "Label" (x,y)),
  * - akcje tapById, typeText, scroll, back, openApp w pętli Check-then-Act,
+ * - bezpośrednie wysyłanie SMS (SmsManager) i dzwonienie (ACTION_CALL) po jednorazowej zgodzie,
  * - twardy RiskGuard: natywne okno potwierdzenia AlertDialog dla money/security/delete/send
  *   oraz całkowity zakaz odczytu/wpisywania pól haseł.
  */
-@CapacitorPlugin(name = "SystemActions")
+@CapacitorPlugin(
+    name = "SystemActions",
+    permissions = {
+        @Permission(alias = "sms", strings = { Manifest.permission.SEND_SMS }),
+        @Permission(alias = "call", strings = { Manifest.permission.CALL_PHONE })
+    }
+)
 public class SystemActionsPlugin extends Plugin {
 
     private void okResult(PluginCall call, boolean ok) {
@@ -288,6 +318,22 @@ public class SystemActionsPlugin extends Plugin {
         String q = name.toLowerCase().trim();
         if (q.isEmpty()) return null;
         String fallback = null;
+        // 1) Najpierw widoczne aktywności LAUNCHER (działa na Android 11–16 także bez QUERY_ALL_PACKAGES).
+        try {
+            Intent main = new Intent(Intent.ACTION_MAIN);
+            main.addCategory(Intent.CATEGORY_LAUNCHER);
+            List<ResolveInfo> resolved = pm.queryIntentActivities(main, 0);
+            for (ResolveInfo ri : resolved) {
+                if (ri.activityInfo == null) continue;
+                CharSequence label = ri.loadLabel(pm);
+                String lbl = label == null ? "" : label.toString().toLowerCase();
+                String pkg = ri.activityInfo.packageName;
+                if (lbl.equals(q)) return pkg;
+                if (fallback == null && (lbl.contains(q) || pkg.toLowerCase().contains(q))) fallback = pkg;
+            }
+        } catch (Exception ignored) { }
+        if (fallback != null) return fallback;
+        // 2) Fallback na getInstalledApplications.
         for (ApplicationInfo ai : pm.getInstalledApplications(0)) {
             CharSequence label = pm.getApplicationLabel(ai);
             String lbl = label == null ? "" : label.toString().toLowerCase();
@@ -359,5 +405,362 @@ public class SystemActionsPlugin extends Plugin {
             getContext().startActivity(i);
         } catch (Exception e) { ok = false; }
         okResult(call, ok);
+    }
+
+    // === Bezpośrednie akcje telefonu A→Z (SMS via SmsManager, połączenia via ACTION_CALL) ===
+
+    private static final Set<String> EMERGENCY_NUMBERS = new HashSet<>(Arrays.asList(
+        "112", "997", "998", "999", "911", "986", "985", "984"
+    ));
+
+    private String cleanPhoneNumber(String raw) {
+        if (raw == null) return "";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (c >= '0' && c <= '9') sb.append(c);
+            else if (c == '+' && sb.length() == 0) sb.append(c);
+        }
+        return sb.toString();
+    }
+
+    private String digitsOnly(String cleaned) {
+        return cleaned.startsWith("+") ? cleaned.substring(1) : cleaned;
+    }
+
+    private boolean isEmergencyNumber(String cleaned) {
+        return EMERGENCY_NUMBERS.contains(digitsOnly(cleaned));
+    }
+
+    private boolean isShortCodeOrPremiumSms(String cleaned) {
+        String d = digitsOnly(cleaned);
+        return d.length() < 7;
+    }
+
+    private boolean hasPerm(String permission) {
+        Context ctx = getContext();
+        return ctx != null && ContextCompat.checkSelfPermission(ctx, permission) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private boolean hasTelephonyFeature() {
+        Context ctx = getContext();
+        return ctx != null && ctx.getPackageManager() != null
+            && ctx.getPackageManager().hasSystemFeature(PackageManager.FEATURE_TELEPHONY);
+    }
+
+    private JSObject buildCapabilitiesObject() {
+        JSObject r = new JSObject();
+        r.put("hasTelephony", hasTelephonyFeature());
+        r.put("canDirectSms", hasPerm(Manifest.permission.SEND_SMS));
+        r.put("canDirectCall", hasPerm(Manifest.permission.CALL_PHONE));
+        r.put("sdkInt", Build.VERSION.SDK_INT);
+        r.put("accessibilityEnabled", JarvisAccessibilityService.isEnabled());
+        return r;
+    }
+
+    @PluginMethod
+    public void getDirectCapabilities(PluginCall call) {
+        call.resolve(buildCapabilitiesObject());
+    }
+
+    @PluginMethod
+    public void requestDirectPermissions(PluginCall call) {
+        if (hasPerm(Manifest.permission.SEND_SMS) && hasPerm(Manifest.permission.CALL_PHONE)) {
+            call.resolve(buildCapabilitiesObject());
+            return;
+        }
+        requestPermissionForAliases(new String[] { "sms", "call" }, call, "directPermsCallback");
+    }
+
+    @PermissionCallback
+    private void directPermsCallback(PluginCall call) {
+        JSObject r = buildCapabilitiesObject();
+        r.put("needsRestrictedUnlock", Build.VERSION.SDK_INT >= 35 && !hasPerm(Manifest.permission.SEND_SMS));
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void openAppPermissions(PluginCall call) {
+        boolean ok = true;
+        try {
+            Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+            i.setData(Uri.fromParts("package", getContext().getPackageName(), null));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(i);
+        } catch (Exception e) {
+            ok = false;
+        }
+        okResult(call, ok);
+    }
+
+    @PluginMethod
+    public void sendSmsDirect(PluginCall call) {
+        String number = cleanPhoneNumber(call.getString("number", ""));
+        String body = call.getString("body", "");
+        if (body == null) body = "";
+        boolean allowPrompt = !Boolean.FALSE.equals(call.getBoolean("allowPrompt", true));
+
+        if (number.isEmpty()) {
+            JSObject r = new JSObject();
+            r.put("ok", false);
+            r.put("sentDirect", false);
+            r.put("detail", "Brak poprawnego numeru telefonu.");
+            call.resolve(r);
+            return;
+        }
+
+        // Bezpieczeństwo: pusta treść, numery alarmowe i krótkie numery premium (<7 cyfr) zawsze przez systemowy edytor SMS.
+        if (body.trim().isEmpty() || isEmergencyNumber(number) || isShortCodeOrPremiumSms(number)) {
+            boolean opened = openSmsComposer(number, body);
+            JSObject r = new JSObject();
+            r.put("ok", opened);
+            r.put("sentDirect", false);
+            r.put("fallbackOpened", opened);
+            r.put("detail", opened ? "Otwarto edytor SMS dla bezpieczeństwa (krótki numer lub pusta treść)." : "Nie udało się otworzyć aplikacji SMS.");
+            call.resolve(r);
+            return;
+        }
+
+        if (hasPerm(Manifest.permission.SEND_SMS)) {
+            executeDirectSms(call, number, body);
+            return;
+        }
+
+        if (allowPrompt) {
+            requestPermissionForAlias("sms", call, "smsPermCallback");
+            return;
+        }
+
+        resolveSmsFallback(call, number, body, "Brak uprawnienia SEND_SMS.");
+    }
+
+    @PermissionCallback
+    private void smsPermCallback(PluginCall call) {
+        String number = cleanPhoneNumber(call.getString("number", ""));
+        String body = call.getString("body", "");
+        if (body == null) body = "";
+        if (getPermissionState("sms") == PermissionState.GRANTED || hasPerm(Manifest.permission.SEND_SMS)) {
+            executeDirectSms(call, number, body);
+        } else {
+            resolveSmsFallback(call, number, body, "Brak uprawnienia SMS w systemie Android.");
+        }
+    }
+
+    private void resolveSmsFallback(PluginCall call, String number, String body, String reason) {
+        boolean opened = openSmsComposer(number, body);
+        JSObject r = new JSObject();
+        r.put("ok", opened);
+        r.put("sentDirect", false);
+        r.put("fallbackOpened", opened);
+        r.put("needsRestrictedUnlock", Build.VERSION.SDK_INT >= 35);
+        r.put("detail", reason);
+        call.resolve(r);
+    }
+
+    private boolean openSmsComposer(String number, String body) {
+        try {
+            Intent intent = new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(number)));
+            if (body != null && !body.isEmpty()) {
+                intent.putExtra("sms_body", body);
+            }
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(intent);
+            return true;
+        } catch (Exception e) {
+            try {
+                String uri = "sms:" + Uri.encode(number) + (body != null && !body.isEmpty() ? "?body=" + Uri.encode(body) : "");
+                Intent fallback = new Intent(Intent.ACTION_VIEW, Uri.parse(uri));
+                fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(fallback);
+                return true;
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void executeDirectSms(PluginCall call, String number, String body) {
+        Context appCtx = getContext().getApplicationContext();
+        try {
+            SmsManager smsManager = null;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                smsManager = appCtx.getSystemService(SmsManager.class);
+            }
+            if (smsManager == null) {
+                smsManager = SmsManager.getDefault();
+            }
+            if (smsManager == null) {
+                resolveSmsFallback(call, number, body, "Brak modułu SMS na urządzeniu.");
+                return;
+            }
+
+            ArrayList<String> parts = smsManager.divideMessage(body);
+            if (parts == null || parts.isEmpty()) {
+                parts = new ArrayList<>();
+                parts.add(body);
+            }
+
+            final int totalParts = parts.size();
+            final String sentAction = "net.serwer256.jarvis.SMS_SENT_" + System.nanoTime();
+            final AtomicInteger remaining = new AtomicInteger(totalParts);
+            final AtomicInteger firstErr = new AtomicInteger(Activity.RESULT_OK);
+            final AtomicBoolean done = new AtomicBoolean(false);
+            final Handler handler = new Handler(Looper.getMainLooper());
+
+            final BroadcastReceiver receiver = new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent intent) {
+                    int code = getResultCode();
+                    if (code != Activity.RESULT_OK) {
+                        firstErr.compareAndSet(Activity.RESULT_OK, code);
+                    }
+                    if (remaining.decrementAndGet() <= 0 && done.compareAndSet(false, true)) {
+                        try { appCtx.unregisterReceiver(this); } catch (Exception ignored) { }
+                        JSObject r = new JSObject();
+                        int err = firstErr.get();
+                        if (err == Activity.RESULT_OK) {
+                            r.put("ok", true);
+                            r.put("sentDirect", true);
+                            r.put("parts", totalParts);
+                            r.put("detail", "SMS wysłany bezpośrednio.");
+                        } else {
+                            r.put("ok", false);
+                            r.put("sentDirect", false);
+                            r.put("detail", describeSmsError(err));
+                        }
+                        call.resolve(r);
+                    }
+                }
+            };
+
+            ContextCompat.registerReceiver(appCtx, receiver, new IntentFilter(sentAction), ContextCompat.RECEIVER_NOT_EXPORTED);
+
+            int piFlags = PendingIntent.FLAG_ONE_SHOT;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                piFlags |= PendingIntent.FLAG_IMMUTABLE;
+            }
+
+            ArrayList<PendingIntent> sentIntents = new ArrayList<>(totalParts);
+            int baseReqCode = (int) (System.currentTimeMillis() & 0x7fffffff);
+            for (int i = 0; i < totalParts; i++) {
+                Intent sentIntent = new Intent(sentAction);
+                sentIntent.setPackage(appCtx.getPackageName());
+                sentIntents.add(PendingIntent.getBroadcast(appCtx, baseReqCode + i, sentIntent, piFlags));
+            }
+
+            handler.postDelayed(() -> {
+                if (done.compareAndSet(false, true)) {
+                    try { appCtx.unregisterReceiver(receiver); } catch (Exception ignored) { }
+                    JSObject r = new JSObject();
+                    r.put("ok", true);
+                    r.put("sentDirect", true);
+                    r.put("parts", totalParts);
+                    r.put("detail", "SMS przekazany do operatora.");
+                    call.resolve(r);
+                }
+            }, 15_000);
+
+            smsManager.sendMultipartTextMessage(number, null, parts, sentIntents, null);
+        } catch (SecurityException se) {
+            resolveSmsFallback(call, number, body, "Android zablokował bezpośrednie wysyłanie SMS (wymagane uprawnienie).");
+        } catch (Exception e) {
+            resolveSmsFallback(call, number, body, "Błąd wysyłki bezpośredniej SMS: " + e.getMessage());
+        }
+    }
+
+    private String describeSmsError(int code) {
+        switch (code) {
+            case SmsManager.RESULT_ERROR_NO_SERVICE: return "Brak zasięgu sieci komórkowej lub brak karty SIM.";
+            case SmsManager.RESULT_ERROR_RADIO_OFF: return "Tryb samolotowy jest włączony (radio wyłączone).";
+            case SmsManager.RESULT_ERROR_NULL_PDU: return "Nie udało się zakodować wiadomości SMS.";
+            default: return "Operator odrzucił wysyłkę SMS (kod " + code + "). Sprawdź kartę SIM lub saldo.";
+        }
+    }
+
+    @PluginMethod
+    public void makeCallDirect(PluginCall call) {
+        String number = cleanPhoneNumber(call.getString("number", ""));
+        boolean allowPrompt = !Boolean.FALSE.equals(call.getBoolean("allowPrompt", true));
+        if (number.isEmpty()) {
+            JSObject r = new JSObject();
+            r.put("ok", false);
+            r.put("calledDirect", false);
+            r.put("detail", "Brak poprawnego numeru telefonu.");
+            call.resolve(r);
+            return;
+        }
+
+        // Numery alarmowe zawsze otwierają dialer (nigdy ciche auto-wybieranie).
+        if (isEmergencyNumber(number)) {
+            boolean opened = openDialer(number);
+            JSObject r = new JSObject();
+            r.put("ok", opened);
+            r.put("calledDirect", false);
+            r.put("fallbackOpened", opened);
+            r.put("detail", "Otwarto dialer dla numeru alarmowego.");
+            call.resolve(r);
+            return;
+        }
+
+        if (hasPerm(Manifest.permission.CALL_PHONE)) {
+            executeDirectCall(call, number);
+            return;
+        }
+
+        if (allowPrompt) {
+            requestPermissionForAlias("call", call, "callPermCallback");
+            return;
+        }
+
+        resolveCallFallback(call, number, "Brak uprawnienia CALL_PHONE.");
+    }
+
+    @PermissionCallback
+    private void callPermCallback(PluginCall call) {
+        String number = cleanPhoneNumber(call.getString("number", ""));
+        if (getPermissionState("call") == PermissionState.GRANTED || hasPerm(Manifest.permission.CALL_PHONE)) {
+            executeDirectCall(call, number);
+        } else {
+            resolveCallFallback(call, number, "Brak uprawnienia do bezpośredniego dzwonienia.");
+        }
+    }
+
+    private void executeDirectCall(PluginCall call, String number) {
+        try {
+            Intent i = new Intent(Intent.ACTION_CALL, Uri.parse("tel:" + Uri.encode(number)));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(i);
+            JSObject r = new JSObject();
+            r.put("ok", true);
+            r.put("calledDirect", true);
+            r.put("detail", "Połączenie uruchomione bezpośrednio.");
+            call.resolve(r);
+        } catch (SecurityException se) {
+            resolveCallFallback(call, number, "Brak uprawnienia CALL_PHONE — otwarto klawiaturę telefonu.");
+        } catch (Exception e) {
+            resolveCallFallback(call, number, "Błąd połączenia: " + e.getMessage());
+        }
+    }
+
+    private void resolveCallFallback(PluginCall call, String number, String reason) {
+        boolean opened = openDialer(number);
+        JSObject r = new JSObject();
+        r.put("ok", opened);
+        r.put("calledDirect", false);
+        r.put("fallbackOpened", opened);
+        r.put("detail", reason);
+        call.resolve(r);
+    }
+
+    private boolean openDialer(String number) {
+        try {
+            Intent i = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(number)));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(i);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
     }
 }

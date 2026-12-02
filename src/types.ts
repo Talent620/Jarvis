@@ -704,8 +704,8 @@ export interface Settings {
   /** Bezpieczeństwo: wymagaj potwierdzenia akcji wychodzących ZAWSZE — także bez UI (tryb live):
    *  gdy brak ekranu zgody, akcja zewnętrzna jest BLOKOWANA zamiast wykonywana po cichu (fail-closed). */
   requireConsentAlways: boolean;
-  /** Profil autonomii (Sprint 3): STANDARD (domyślny) lub OPERATOR (płynne codzienne narzędzia, twardy RiskGuard tylko na krytyczne akcje). */
-  autonomyProfile?: "STANDARD" | "OPERATOR";
+  /** Profil autonomii: STANDARD (domyślny — pyta przed akcją), OPERATOR (płynne otwieranie/nawigacja) lub FULL (pełna autonomia A→Z dla SMS, telefonu, nawigacji, apek, kalendarza i poczty; hasła/płatności/system zawsze chronione). */
+  autonomyProfile?: "STANDARD" | "OPERATOR" | "FULL";
   /** Warstwa Ghost AR na pulpicie (SYMBIONT): nieinwazyjny celownik i podgląd intencji nad oknami (X11/Windows; można całkowicie wyłączyć). */
   ghostArEnabled?: boolean;
   /** Tryb Szefa — PEŁNY DOSTĘP: agent głosowy może użyć WSZYSTKICH narzędzi/akcji bez ekranów
