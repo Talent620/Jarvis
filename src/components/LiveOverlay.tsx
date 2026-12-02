@@ -196,6 +196,7 @@ export default function LiveOverlay({
   const personaRef = useRef<LivePersona>(persona);
   const unfilteredRef = useRef<boolean>(unfilteredLive);
   const stateRef = useRef<AnyState>(state);
+  const engineRef = useRef<Engine>(engine);
   const modeRef = useRef<LiveMode>(liveMode);
   const camOnRef = useRef(camOn);
   const bargeInRef = useRef(handsFreeBargeIn);
@@ -206,6 +207,7 @@ export default function LiveOverlay({
   personaRef.current = persona;
   unfilteredRef.current = unfilteredLive;
   stateRef.current = state;
+  engineRef.current = engine;
   modeRef.current = liveMode;
   camOnRef.current = camOn;
   bargeInRef.current = handsFreeBargeIn;
@@ -230,6 +232,13 @@ export default function LiveOverlay({
     const off = subscribeColabStatus((st) => {
       setColabStatus(st);
       refreshBal();
+      // Jeśli Colab GPU właśnie wstał (np. z auto-startu w tle), a rozmowa leciała na zapasowym Gemini Live → przełącz od razu na Colab!
+      if (st.state === "online" && isActiveBrainColab(store.settings) && engineRef.current === "gemini") {
+        setEngine("loop");
+        startEngine("loop");
+        void fetchColabModelCatalog(4500).then(setColabModels);
+        toast(`🚀 Colab GPU gotowy (${st.gpu || "GPU"}) — Rozmowa na żywo przełączona na Colab!`);
+      }
     });
     const offTel = subscribeColabTelemetry(refreshBal);
     if (isActiveBrainColab(store.settings)) {
@@ -914,6 +923,11 @@ export default function LiveOverlay({
               ? `ping ${colabStatus.latencyMs} ms`
               : "—";
 
+  const liveFallbackProvider =
+    engine === "loop" && loopMetrics?.fellBack && loopMetrics?.via
+      ? PROVIDERS[loopMetrics.via as keyof typeof PROVIDERS]?.label || loopMetrics.via
+      : null;
+
   const connLabel =
     engine === "jarvis-live"
       ? diagnostics?.connection === "reconnecting"
@@ -923,15 +937,17 @@ export default function LiveOverlay({
           : "Full-Duplex"
       : engine === "gemini"
         ? "Gemini Live"
-        : activeBrain.isColab
-          ? colabStatus.state === "offline"
-            ? "Colab offline"
-            : colabStatus.state === "checking"
-              ? "Colab…"
-              : `Colab ${colabStatus.gpu ? colabStatus.gpu.replace(/NVIDIA\s*/i, "") : "GPU"}`
-          : providerLabel;
+        : liveFallbackProvider
+          ? `↪ Zapasowy: ${liveFallbackProvider}`
+          : activeBrain.isColab
+            ? colabStatus.state === "offline"
+              ? "Colab offline"
+              : colabStatus.state === "checking"
+                ? "Colab…"
+                : `Colab ${colabStatus.gpu ? colabStatus.gpu.replace(/NVIDIA\s*/i, "") : "GPU"}`
+            : providerLabel;
 
-  const connOk = !failed && !(engine === "loop" && activeBrain.isColab && colabStatus.state === "offline");
+  const connOk = !failed && !liveFallbackProvider && !(engine === "loop" && activeBrain.isColab && colabStatus.state === "offline");
   const sparks = LIVE_CONVERSATION_SPARKS[persona] || LIVE_CONVERSATION_SPARKS.natural;
   const activePersonaMeta = LIVE_PERSONA_LIST.find((p) => p.id === persona) || LIVE_PERSONA_LIST[0];
   const lastAssistantItem = [...transcript].reverse().find((t) => t.role === "assistant" && t.text.trim());
@@ -1065,15 +1081,17 @@ export default function LiveOverlay({
                 </div>
               </>
             )}
-            <div className="brain-section-label">✨ Twoje gotowe mózgi (1 klik)</div>
+            <div className="brain-section-label">✨ Wybierz, kto odpowiada (1 klik)</div>
             <div className="brain-model-chips">
               {listReadyQuickModels().map((q) => (
                 <button
                   key={q.id}
                   type="button"
                   className={`brain-model-chip ${q.active ? "active" : ""}`}
+                  style={{ minHeight: 44, padding: "6px 11px" }}
                   onClick={() => {
                     toast(applyQuickModelChoice(q));
+                    setLoopMetrics(null);
                     setShowModelPicker(false);
                     if (engine !== "loop" && engine !== "jarvis-live") {
                       setEngine("loop");
@@ -1081,10 +1099,26 @@ export default function LiveOverlay({
                     }
                   }}
                 >
-                  {q.badge} {q.label}
+                  {q.active ? "✓ " : ""}{q.badge} {q.label}
                 </button>
               ))}
             </div>
+            {(!activeBrain.isColab || colabStatus.state !== "online") && (
+              <div style={{ marginTop: 8 }}>
+                <ColabAutoControlCard
+                  compact
+                  onConnected={() => {
+                    setLoopMetrics(null);
+                    setShowModelPicker(false);
+                    if (engine !== "loop" && engine !== "jarvis-live") {
+                      setEngine("loop");
+                      startEngine("loop");
+                    }
+                    void fetchColabModelCatalog(4500).then(setColabModels);
+                  }}
+                />
+              </div>
+            )}
           </div>
         )}
 
