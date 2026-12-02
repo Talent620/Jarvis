@@ -4,19 +4,19 @@
   "command": "npm run build",
   "available": true,
   "unavailableReason": null,
-  "startedAt": "2026-12-02T13:21:58.665Z",
-  "finishedAt": "2026-12-02T13:22:46.975Z",
-  "durationMs": 48310,
-  "commit": "b23e608c47590dccaabb38f7991acca37f003dbb",
+  "startedAt": "2026-12-02T13:32:35.151Z",
+  "finishedAt": "2026-12-02T13:33:23.365Z",
+  "durationMs": 48214,
+  "commit": "c1a03688adf990de984e3422c34cbdd47bb0c537",
   "branch": "feat/jarvis-live-voice",
   "worktreeDirty": true,
-  "worktreeFingerprint": "0968ca9b8987b3309ceadbd601c92d175e137a770a1cf9e187df21863d938d5c",
+  "worktreeFingerprint": "4e5fc33c76fa83b55489d13041f08a42c0f232564e21dfb713dbe67566e35d76",
   "exitCode": 0,
   "signal": null,
   "timedOut": false,
   "spawnError": null,
   "summary": {
-    "built": "built in 16.11s"
+    "built": "built in 16.48s"
   },
   "outputTail": [
     "[plugin:vite:reporter] [plugin vite:reporter] ",
@@ -60,5 +60,5 @@
     "- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks",
     "- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit."
   ],
-  "logPath": "project-memory/reports/logs/build-20261202T132158Z.log"
+  "logPath": "project-memory/reports/logs/build-20261202T133235Z.log"
 }

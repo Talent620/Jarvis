@@ -1,35 +1,35 @@
-<!-- GENERATED: scripts/sync-project-state.mjs · sha256:80ce58fcc9aa55b3f405b254f9986f6f9a5c4c572a73644688b4b0b219b25530 · DO NOT EDIT -->
+<!-- GENERATED: scripts/sync-project-state.mjs · sha256:87e4f04719d82b3f2a33aaf1c4f265ae958a346298327e92707a31447b6b66ca · DO NOT EDIT -->
 # JARVIS — CURRENT STATE (generowany)
 
-> Wygenerowano 2026-12-02T13:26:16.430Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
+> Wygenerowano 2026-12-02T13:35:52.435Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
 > Statusy: PASS tylko z rzeczywistego uruchomienia dla bieżącego commita i drzewa; brak danych = UNKNOWN.
 
 ## Repozytorium
-- Commit `b23e608` na `feat/jarvis-live-voice` · zmiany w drzewie (poza project-memory): TAK
+- Commit `c1a0368` na `feat/jarvis-live-voice` · zmiany w drzewie (poza project-memory): TAK
 - Zdalne: origin → github.com (https) · upstream: NONE
 - Projekt: jarvis-ai-assistant@2.0.0 · manifest JARVIS 5.0.0-production-rc (21 modułów, 155 narzędzi)
 
 ## Weryfikacja (rzeczywiste uruchomienia)
 | Check | Status | Commit | Kod | Kiedy | Szczegóły |
 |---|---|---|---|---|---|
-| secret-scan | **PASS** | b23e608 | 0 | 2026-12-02T13:21:32.346Z | kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto. |
-| lint | **PASS** | b23e608 | 0 | 2026-12-02T13:21:58.551Z | kod wyjścia 0 dla bieżącego stanu |
-| test | **STALE** | ca352c7 | 0 | 2026-12-02T12:21:03.748Z | raport z commita ca352c7, HEAD to b23e608 — kod się różni · Test Files  407 passed (407) · Tests  3445 passed (3445) |
-| build | **PASS** | b23e608 | 0 | 2026-12-02T13:22:46.975Z | kod wyjścia 0 dla bieżącego stanu · built in 16.11s |
-| apk | **PASS** | b23e608 | — | 2026-12-02T13:26:15.844Z | zielony build + asset .apk dla HEAD · v4-jarvis-apex-safe · jarvis-apex-v4.apk |
+| secret-scan | **PASS** | c1a0368 | 0 | 2026-12-02T13:32:08.069Z | kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto. |
+| lint | **PASS** | c1a0368 | 0 | 2026-12-02T13:32:35.063Z | kod wyjścia 0 dla bieżącego stanu · ✖ 1 problem (0 errors, 1 warning) |
+| test | **STALE** | ca352c7 | 0 | 2026-12-02T12:21:03.748Z | raport z commita ca352c7, HEAD to c1a0368 — kod się różni · Test Files  407 passed (407) · Tests  3445 passed (3445) |
+| build | **PASS** | c1a0368 | 0 | 2026-12-02T13:33:23.365Z | kod wyjścia 0 dla bieżącego stanu · built in 16.48s |
+| apk | **PASS** | c1a0368 | — | 2026-12-02T13:35:51.839Z | zielony build + asset .apk dla HEAD · v4-jarvis-apex-safe · jarvis-apex-v4.apk |
 
 ## Główne moduły (pliki śledzone)
-`tests` 413 · `src/lib` 346 · `src/components` 94 · `project-memory` 76 · `android` 64 · `docs` 47 · `electron` 27 · `(root)` 24 · `scripts` 23 · `ios` 15 · `forge` 13 · `proxy` 13
+`tests` 413 · `src/lib` 346 · `src/components` 94 · `project-memory` 77 · `android` 64 · `docs` 47 · `electron` 27 · `(root)` 24 · `scripts` 23 · `ios` 15 · `forge` 13 · `proxy` 13
 
 ## Workflowy CI
 `android-v2.yml` (workflow_dispatch/push) · `android.yml` (push/workflow_dispatch) · `deploy-modal.yml` (workflow_dispatch) · `ios.yml` (workflow_dispatch/push) · `ollama-exe.yml` (workflow_dispatch/push) · `release.yml` (workflow_dispatch/push) · `sd-exe.yml` (workflow_dispatch/push) · `test.yml` (push/pull_request/workflow_dispatch) · `ubuntu.yml` (workflow_dispatch/pull_request/push) · `windows.yml` (workflow_dispatch/push)
 
 ## Ostatnie commity
+- `c1a0368` fix(live): auto-switch LiveOverlay from Gemini Live to Colab GPU when ready & show honest failover badge
+- `e4d5e5f` chore(memory): record simplified model picker, 1-tap key connect & OTA release
 - `b23e608` feat(ui): simplify model switcher, 1-tap API key connect & inline Colab GPU hub in top bar and Brain settings
 - `e041467` chore(memory): record Colab Precondition L4->T4 fallback & OTA release
 - `344c3bf` fix(colab): fallback L4 -> T4 on 'Precondition check failed.', cache-bust notebook raw URL & cleanup orphaned 
-- `de265e6` chore(memory): record Colab Tesla T4 HTTP 500 fix
-- `1e3e00a` fix(colab): prevent Tesla T4 Gemma3 FP16 NaN HTTP 500 & harden /v1/chat/completions
 
 ## Otwarte sprawy z istniejącej dokumentacji (21)
 - K4. Dodać bootstrap Ubuntu — `docs/JARVIS_REPAIR_PLAN.md:43`
@@ -48,13 +48,13 @@
 - Keystore w repo + rotacja klucza; self-signed EXE — nieodwracalne wobec Sklepu Play. — `docs/DEVLOG.md:19`
 - … +7 w CURRENT_STATE.json
 
-## Dziennik agentów (55/55 poprawnych)
+## Dziennik agentów (56/56 poprawnych)
+- 2026-12-02T13:35:52.137Z · antigravity · `live-overlay-colab-autoswitch` → User taps Update (OTA) and verifies Rozmowa na żywo responds via Colab GPU + Colab neural PL TTS
 - 2026-12-02T13:26:16.134Z · antigravity · `easy-model-picker-and-keys-ui` → User taps Update (OTA) on Samsung Android and uses top-bar pill to switch models or paste API keys i
 - 2026-12-02T12:49:28.542Z · antigravity · `colab-precondition-fallback` → User updates OTA and connects Colab GPU (AUTO/T4) seamlessly
 - 2026-12-02T12:37:25.617Z · antigravity · `colab-t4-gemma3-500-fix` → User restarts Colab GPU in JARVIS Apex (Stop -> Start) to pick up fixed notebook from GitHub raw
 - 2026-12-02T12:22:17.499Z · antigravity · `colab-token-file-picker` → Verify user connects Colab GPU on Samsung Android via OTA update and 1-tap token.json picker
-- 2026-12-02T08:39:03.244Z · antigravity · `horizon-os-v2-full-polish-and-release` → Przetestowac instalacje/aktualizacje OTA 1-klikiem na fizycznym telefonie Android oraz paczki Ubuntu
-- **Następny krok (ostatnie zdarzenie):** User taps Update (OTA) on Samsung Android and uses top-bar pill to switch models or paste API keys in 1 tap
+- **Następny krok (ostatnie zdarzenie):** User taps Update (OTA) and verifies Rozmowa na żywo responds via Colab GPU + Colab neural PL TTS
 
 ## Decyzje: ADR-0001-project-memory (proposed (czeka na recenzję człowieka lub innego agenta)), ADR-0002-autocore (accepted), ADR-0003-apex-linux-android-ux (proposed), ADR-0004-omni-pilot (proposed), ADR-0005-omni-frontier (proposed), ADR-0006-ux-obsidian-precision (proposed), ADR-0007-symbiont-ghost-ar (proposed), ADR-0008-master-interface-and-siteos2 (proposed), ADR-0009-jarvis-forge-evolution (proposed), ADR-0010-jarvis-live-voice (proposed) · nieudane podejścia: 9
 

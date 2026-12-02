@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-02T13:26:16.430Z",
+  "generatedAt": "2026-12-02T13:35:52.435Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "b23e608c47590dccaabb38f7991acca37f003dbb",
-    "shortCommit": "b23e608",
+    "commit": "c1a03688adf990de984e3422c34cbdd47bb0c537",
+    "shortCommit": "c1a0368",
     "branch": "feat/jarvis-live-voice",
     "dirty": true,
     "changes": [
@@ -15,9 +15,9 @@
       " M project-memory/reports/build.json",
       " M project-memory/reports/lint.json",
       " M project-memory/reports/secret-scan.json",
-      "?? project-memory/events/20261202T132616134Z-antigravity-easy-model-picker-and-keys-ui.json"
+      "?? project-memory/events/20261202T133552137Z-antigravity-live-overlay-colab-autoswitch.json"
     ],
-    "worktreeFingerprint": "0968ca9b8987b3309ceadbd601c92d175e137a770a1cf9e187df21863d938d5c"
+    "worktreeFingerprint": "4e5fc33c76fa83b55489d13041f08a42c0f232564e21dfb713dbe67566e35d76"
   },
   "repository": {
     "status": "OK",
@@ -51,7 +51,7 @@
     },
     {
       "dir": "project-memory",
-      "files": 76
+      "files": 77
     },
     {
       "dir": "android",
@@ -482,6 +482,16 @@
   ],
   "recentCommits": [
     {
+      "hash": "c1a0368",
+      "date": "2026-12-02T13:31:51Z",
+      "subject": "fix(live): auto-switch LiveOverlay from Gemini Live to Colab GPU when ready & show honest failover badge"
+    },
+    {
+      "hash": "e4d5e5f",
+      "date": "2026-12-02T13:26:17Z",
+      "subject": "chore(memory): record simplified model picker, 1-tap key connect & OTA release"
+    },
+    {
       "hash": "b23e608",
       "date": "2026-12-02T13:21:15Z",
       "subject": "feat(ui): simplify model switcher, 1-tap API key connect & inline Colab GPU hub in top bar and Brain settings"
@@ -520,25 +530,15 @@
       "hash": "14cf9fa",
       "date": "2026-12-02T08:40:02Z",
       "subject": "chore(memory): record Horizon OS Phase 2 synthesis, 14-screen Chrome audit & Release v7/latest PASS"
-    },
-    {
-      "hash": "136bef2",
-      "date": "2026-12-02T08:28:27Z",
-      "subject": "feat(horizon-v2): SYMBIONT Ghost AR, 3D Hologram, BrowserBridge, Integrations Hub, Autonomy Center & Desktop OS docking"
-    },
-    {
-      "hash": "e114565",
-      "date": "2026-12-02T06:14:57Z",
-      "subject": "chore(memory): record JARVIS Horizon OS spatial UI, 3D Neural Galaxy & 3-persona Chrome audit"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-02T13:21:32.346Z",
-      "commit": "b23e608c47590dccaabb38f7991acca37f003dbb",
-      "logPath": "project-memory/reports/logs/secret-scan-20261202T132131Z.log",
+      "finishedAt": "2026-12-02T13:32:08.069Z",
+      "commit": "c1a03688adf990de984e3422c34cbdd47bb0c537",
+      "logPath": "project-memory/reports/logs/secret-scan-20261202T133207Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
@@ -549,11 +549,11 @@
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-02T13:21:58.551Z",
-      "commit": "b23e608c47590dccaabb38f7991acca37f003dbb",
-      "logPath": "project-memory/reports/logs/lint-20261202T132132Z.log",
+      "finishedAt": "2026-12-02T13:32:35.063Z",
+      "commit": "c1a03688adf990de984e3422c34cbdd47bb0c537",
+      "logPath": "project-memory/reports/logs/lint-20261202T133208Z.log",
       "summary": {
-        "problems": null
+        "problems": "✖ 1 problem (0 errors, 1 warning)"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -570,17 +570,17 @@
         "tests": "Tests  3445 passed (3445)"
       },
       "status": "STALE",
-      "reason": "raport z commita ca352c7, HEAD to b23e608 — kod się różni",
+      "reason": "raport z commita ca352c7, HEAD to c1a0368 — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-02T13:22:46.975Z",
-      "commit": "b23e608c47590dccaabb38f7991acca37f003dbb",
-      "logPath": "project-memory/reports/logs/build-20261202T132158Z.log",
+      "finishedAt": "2026-12-02T13:33:23.365Z",
+      "commit": "c1a03688adf990de984e3422c34cbdd47bb0c537",
+      "logPath": "project-memory/reports/logs/build-20261202T133235Z.log",
       "summary": {
-        "built": "built in 16.11s"
+        "built": "built in 16.48s"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -598,9 +598,9 @@
         "digest": "sha256:2de0fa2e2833354fd62cbc608a97baf1ac497431ea0ede23922a9ae202f2f098"
       }
     ],
-    "runId": 46890585391,
-    "runSha": "b23e608c47590dccaabb38f7991acca37f003dbb",
-    "checkedAt": "2026-12-02T13:26:15.844Z",
+    "runId": 46892478564,
+    "runSha": "c1a03688adf990de984e3422c34cbdd47bb0c537",
+    "checkedAt": "2026-12-02T13:35:51.839Z",
     "status": "PASS",
     "reason": "zielony build + asset .apk dla HEAD"
   },
@@ -741,10 +741,18 @@
     ]
   },
   "events": {
-    "total": 55,
-    "valid": 55,
+    "total": 56,
+    "valid": 56,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261202T133552137Z-antigravity-live-overlay-colab-autoswitch.json",
+        "timestamp": "2026-12-02T13:35:52.137Z",
+        "agent": "antigravity",
+        "taskId": "live-overlay-colab-autoswitch",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "User taps Update (OTA) and verifies Rozmowa na żywo responds via Colab GPU + Colab neural PL TTS"
+      },
       {
         "file": "project-memory/events/20261202T132616134Z-antigravity-easy-model-picker-and-keys-ui.json",
         "timestamp": "2026-12-02T13:26:16.134Z",
@@ -816,20 +824,12 @@
         "taskId": "hyper-live-3-modal-colab-1150cu",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Opcjonalnie przebudować Release v7-jarvis-live (Android APK + Ubuntu .deb/.AppImage) z commitu Hyper-Live 3.0 po potwierdzeniu właściciela oraz wdrożyć Modal przez workflow deploy-modal.yml."
-      },
-      {
-        "file": "project-memory/events/20261202T031434518Z-antigravity-reliability-hardening-and-v7-release.json",
-        "timestamp": "2026-12-02T03:14:34.518Z",
-        "agent": "antigravity",
-        "taskId": "reliability-hardening-and-v7-release",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Opublikować świeże buildy Release v7-jarvis-live (Android APK + Ubuntu .deb/.AppImage) z gałęzi feat/jarvis-live-voice i zweryfikować artefakty."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261202T132616134Z-antigravity-easy-model-picker-and-keys-ui.json",
-    "text": "User taps Update (OTA) on Samsung Android and uses top-bar pill to switch models or paste API keys in 1 tap"
+    "from": "project-memory/events/20261202T133552137Z-antigravity-live-overlay-colab-autoswitch.json",
+    "text": "User taps Update (OTA) and verifies Rozmowa na żywo responds via Colab GPU + Colab neural PL TTS"
   },
   "decisions": [
     {
@@ -884,5 +884,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "9c4252defe56baf2c34d3c67c610e3226d8744b3e47231803c3cc3b832e959f1"
+  "integrity": "b474fb15982b2caf8a9327632b61bbf1a7e66269f352fd01b5e6fe6d607d2460"
 }
