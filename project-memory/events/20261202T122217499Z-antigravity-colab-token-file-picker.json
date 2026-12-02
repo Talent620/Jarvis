@@ -1,0 +1,91 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-02T12:22:17.499Z",
+  "taskId": "colab-token-file-picker",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "14cf9fa",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Added 1-tap colab-token.json file picker (Chrome 79 FileReader fallback) in ColabAutoControlCard and resilient mobile-paste JSON healing in parseGoogleTokenJson; published fresh Android OTA + APK to latest and v7-jarvis-live",
+  "changedFiles": [
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/apk.json",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "project-memory/reports/test.json",
+    "roject-memory/CURRENT_STATE.json",
+    "src/components/ColabAutoControlCard.tsx",
+    "src/lib/colabAutoLauncher.ts",
+    "tests/colabAutoLauncher.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npm run memory:check",
+      "exitCode": 0
+    },
+    {
+      "command": "android-v2.yml latest (46879052750)",
+      "exitCode": 0
+    },
+    {
+      "command": "android-v2.yml v7-jarvis-live (46879057646)",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "PASS",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "ca352c7cc422f7846471cf300692509d66a6a38f",
+      "reportDigest": "f44bc01a0ad56574aee56393f55f2548f6b7ef5d67e17b2bdfd61c4c76517175",
+      "finishedAt": "2026-12-02T12:14:21.302Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "ca352c7cc422f7846471cf300692509d66a6a38f",
+      "reportDigest": "f0f5ffc446a0f9ca0ba236cd16c97f7ba7724650e406097348d827d650b01e4c",
+      "finishedAt": "2026-12-02T12:14:48.832Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu"
+    },
+    {
+      "check": "test",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "ca352c7cc422f7846471cf300692509d66a6a38f",
+      "reportDigest": "aa6574c0e64518d3cd88823f995bf3546f3713e045661898b6254f7fdbb2b7bb",
+      "finishedAt": "2026-12-02T12:21:03.748Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Test Files  407 passed (407) · Tests  3445 passed (3445)"
+    },
+    {
+      "check": "build",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "ca352c7cc422f7846471cf300692509d66a6a38f",
+      "reportDigest": "9bfe98b01e6499e170aa5cc90be516c8d9475345259040221559b48281af1084",
+      "finishedAt": "2026-12-02T12:21:56.831Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · built in 19.01s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Verify user connects Colab GPU on Samsung Android via OTA update and 1-tap token.json picker",
+  "relatedDecisions": [],
+  "redactions": 0
+}
