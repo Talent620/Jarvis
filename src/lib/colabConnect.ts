@@ -17,6 +17,7 @@ import {
 } from "./jarvisLiveClient";
 import { extractColabPairingUrl } from "./intents";
 import { getColabUsageSummary, recordColabHealthSample, setActualColabBalance } from "./colabTelemetry";
+import { getModalStatus, isModalServerlessUrl } from "./modalControl";
 import type { Settings } from "../types";
 
 export type ColabConnState = "disconnected" | "checking" | "online" | "offline";
@@ -768,6 +769,64 @@ export function describeActiveBrain(
 
   const resolved = resolveProvider();
   if (resolved) {
+    if (resolved.provider === "modal" && isModalServerlessUrl(settings.modalUrl)) {
+      const mSt = getModalStatus();
+      const fullM = mSt.activeModel || (resolved.model && resolved.model !== "auto" ? resolved.model : "Qwen/Qwen2.5-72B-Instruct-AWQ");
+      const mShort = shortModelLabel(fullM);
+      if (!online) {
+        return {
+          dot: "off",
+          shortText: `Modal · Offline`,
+          statusLabel: "Brak internetu — Modal GPU wymaga połączenia z siecią",
+          providerBadge: "Modal GPU",
+          modelFull: fullM,
+          modelShort: mShort,
+          uncensored: isUncensored(fullM),
+          isColab: false,
+          ready: false,
+        };
+      }
+      if (mSt.state === "waking") {
+        return {
+          dot: "checking",
+          shortText: `⚡ Modal · budzi się (${mSt.pct || 20}%)`,
+          statusLabel: mSt.message || "Modal 72B budzi się w tle — możesz normalnie korzystać z aplikacji",
+          providerBadge: "Modal GPU (budzi się)",
+          modelFull: fullM,
+          modelShort: mShort,
+          uncensored: isUncensored(fullM),
+          isColab: false,
+          ready: true,
+        };
+      }
+      if (mSt.state === "error") {
+        return {
+          dot: "off",
+          shortText: `Modal · błąd klucza`,
+          statusLabel: mSt.message || "Sprawdź klucz dostępu Modal (VLLM_API_KEY)",
+          providerBadge: "Modal GPU (błąd)",
+          modelFull: fullM,
+          modelShort: mShort,
+          uncensored: isUncensored(fullM),
+          isColab: false,
+          ready: false,
+        };
+      }
+      return {
+        dot: "ok",
+        shortText: mSt.state === "online" ? `⚡ Modal · ${mShort}` : `⚡ Modal · ${mShort} (gotowy)`,
+        statusLabel:
+          mSt.state === "online"
+            ? `Modal GPU aktywny (${fullM})${mSt.voiceOnline ? " + Polski głos" : ""}`
+            : `Modal GPU gotowy (${fullM}) — włączy się sam przy 1. wiadomości`,
+        providerBadge: "Modal GPU",
+        modelFull: fullM,
+        modelShort: mShort,
+        uncensored: isUncensored(fullM),
+        isColab: false,
+        ready: true,
+      };
+    }
     const provLabel = PROVIDERS[resolved.provider]?.label || resolved.provider;
     const mShort = shortModelLabel(resolved.model);
     return {

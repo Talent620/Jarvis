@@ -140,6 +140,9 @@ export interface ModalRuntimeStatus {
   activeModel?: string;
   latencyMs?: number;
   checkedAt?: number;
+  pct?: number;
+  elapsedSec?: number;
+  authError?: boolean;
   message?: string;
 }
 
@@ -163,6 +166,8 @@ export interface ModalDeployResult {
 const DEFAULT_MODAL_REPO = "Talent620/Jarvis";
 const DEFAULT_MODAL_REF = "feat/jarvis-live-voice";
 const DEFAULT_WORKFLOW_FILE = "deploy-modal.yml";
+const MODAL_WAKE_PENDING_KEY = "jarvis.modal.wakePendingUntil";
+const MODAL_WAKE_TTL_MS = 180_000;
 
 const statusListeners = new Set<(st: ModalRuntimeStatus) => void>();
 let modalStatus: ModalRuntimeStatus = {
@@ -172,6 +177,37 @@ let modalStatus: ModalRuntimeStatus = {
   brainOnline: false,
   voiceOnline: false,
 };
+let inFlightWake: Promise<ModalRuntimeStatus> | null = null;
+
+function setWakePending(ttlMs = MODAL_WAKE_TTL_MS): void {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(MODAL_WAKE_PENDING_KEY, String(Date.now() + ttlMs));
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+function clearWakePending(): void {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.removeItem(MODAL_WAKE_PENDING_KEY);
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+export function hasPendingModalWake(): boolean {
+  try {
+    if (typeof localStorage === "undefined") return false;
+    const until = Number(localStorage.getItem(MODAL_WAKE_PENDING_KEY) || 0);
+    return until > Date.now();
+  } catch {
+    return false;
+  }
+}
 
 function emitStatus(next: ModalRuntimeStatus): ModalRuntimeStatus {
   modalStatus = next;
@@ -205,8 +241,10 @@ export function getModalStatus(): ModalRuntimeStatus {
       voiceOnline: false,
     };
   }
+  const baseState = modalStatus.state === "unconfigured" ? "sleeping" : modalStatus.state;
   return {
     ...modalStatus,
+    state: baseState,
     brainUrl: isModalServerlessUrl(brainUrl) ? brainUrl : modalStatus.brainUrl,
     voiceUrl: isModalServerlessUrl(voiceUrl) ? voiceUrl : modalStatus.voiceUrl,
   };
@@ -217,6 +255,19 @@ export function subscribeModalStatus(fn: (st: ModalRuntimeStatus) => void): () =
   fn(getModalStatus());
   return () => {
     statusListeners.delete(fn);
+  };
+}
+
+/** Tylko dla testów jednostkowych. */
+export function _resetModalControlForTest(): void {
+  inFlightWake = null;
+  clearWakePending();
+  modalStatus = {
+    state: "unconfigured",
+    brainUrl: "",
+    voiceUrl: "",
+    brainOnline: false,
+    voiceOnline: false,
   };
 }
 
@@ -312,10 +363,108 @@ export function parseModalPairingInput(raw: string): ModalPairingPayload | null 
   return null;
 }
 
+interface SingleModalProbe {
+  brainOnline: boolean;
+  voiceOnline: boolean;
+  authError: boolean;
+  activeModel?: string;
+  latencyMs: number;
+}
+
+async function probeModalOnce(params: {
+  rawBrain: string;
+  rawVoice: string;
+  token: string;
+  timeoutMs: number;
+  doFetch: typeof fetch;
+}): Promise<SingleModalProbe> {
+  const { rawBrain, rawVoice, token, timeoutMs, doFetch } = params;
+  const hasBrain = isModalServerlessUrl(rawBrain);
+  const hasVoice = isModalServerlessUrl(rawVoice);
+  const t0 = Date.now();
+
+  const fetchWithLimit = async (url: string, headers: Record<string, string>) => {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      return await doFetch(url, { method: "GET", headers, signal: ctrl.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  let brainOnline = false;
+  let voiceOnline = false;
+  let authError = false;
+  let activeModel: string | undefined;
+
+  const brainCheck = async () => {
+    if (!hasBrain) return;
+    const base = normalizeModalEndpoint(rawBrain).replace(/\/v1\/chat\/completions$/i, "");
+    const headers: Record<string, string> = token ? { authorization: `Bearer ${token}` } : {};
+    try {
+      const res = await fetchWithLimit(`${base}/v1/models`, headers);
+      if (res.ok) {
+        brainOnline = true;
+        const data = (await res.json().catch(() => null)) as { data?: Array<{ id?: string }> } | null;
+        const firstId = data?.data?.[0]?.id;
+        if (firstId) activeModel = firstId;
+        return;
+      }
+      if (res.status === 401 || res.status === 403) {
+        authError = true;
+        return;
+      }
+    } catch {
+      /* serwer jeszcze się budzi albo sieć na chwilę mrugnęła */
+    }
+    if (authError) return;
+    try {
+      const hRes = await fetchWithLimit(`${base}/health`, headers);
+      if (hRes.ok) {
+        // /health w vLLM nie sprawdza klucza — zweryfikuj /v1/models tylko jeśli token podany
+        if (!token) {
+          authError = true;
+        } else {
+          brainOnline = true;
+        }
+      }
+    } catch {
+      /* nadal śpi lub się budzi */
+    }
+  };
+
+  const voiceCheck = async () => {
+    if (!hasVoice) return;
+    const vBase = normalizeModalVoiceUrl(rawVoice);
+    try {
+      const res = await fetchWithLimit(`${vBase}/health`, {});
+      if (res.ok) voiceOnline = true;
+    } catch {
+      /* ignore */
+    }
+  };
+
+  await Promise.all([brainCheck(), voiceCheck()]);
+  return {
+    brainOnline,
+    voiceOnline,
+    authError,
+    activeModel,
+    latencyMs: Math.max(1, Date.now() - t0),
+  };
+}
+
+function formatElapsedMmSs(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m}:${r < 10 ? "0" : ""}${r}`;
+}
+
 /**
- * Wybudź i rozgrzej Modal Serverless GPU (Brain + Voice) jednym kliknięciem z wnętrza JARVIS-a.
- * Ponieważ Modal zasypia po 60 s do $0, ten przycisk podnosi kontener z GPU Snapshotem
- * zanim zaczniesz mówić (0 s czekania w pierwszej turze rozmowy!).
+ * Pojedyncze sprawdzenie / wybudzenie Modal Serverless GPU (Brain + Voice).
+ * Zwraca uczciwy błąd przy 401/403 (zły klucz VLLM_API_KEY) zamiast fałszywego „Online”.
  */
 export async function wakeModalGpu(opts: {
   brainUrl?: string;
@@ -332,13 +481,14 @@ export async function wakeModalGpu(opts: {
   const hasVoice = isModalServerlessUrl(rawVoice);
 
   if (!hasBrain && !hasVoice) {
+    clearWakePending();
     return emitStatus({
       state: "unconfigured",
       brainUrl: "",
       voiceUrl: "",
       brainOnline: false,
       voiceOnline: false,
-      message: "Brak adresu Modal (*.modal.run). Wklej adres lub użyj „🚀 Wdróż Modal z JARVIS-a”.",
+      message: "Modal nie jest jeszcze podłączony. Wklej swój klucz dostępu i kliknij „⚡ Włącz Modal 72B”.",
     });
   }
 
@@ -348,81 +498,48 @@ export async function wakeModalGpu(opts: {
     state: "waking",
     brainUrl: hasBrain ? rawBrain : "",
     voiceUrl: hasVoice ? rawVoice : "",
-    message: "⚡ Budzę GPU na Modal Serverless (GPU Snapshot)…",
+    pct: Math.max(15, modalStatus.pct || 15),
+    authError: false,
+    message: "⚡ Budzę Modal GPU (możesz spokojnie wyjść z ustawień)…",
   });
 
-  const t0 = Date.now();
-  const fetchWithLimit = async (url: string, headers: Record<string, string>) => {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-    try {
-      return await doFetch(url, { method: "GET", headers, signal: ctrl.signal });
-    } finally {
-      clearTimeout(timer);
-    }
-  };
+  const probe = await probeModalOnce({ rawBrain, rawVoice, token, timeoutMs, doFetch });
 
-  let brainOnline = false;
-  let voiceOnline = false;
-  let activeModel: string | undefined;
+  if (probe.authError) {
+    clearWakePending();
+    return emitStatus({
+      state: "error",
+      brainUrl: hasBrain ? rawBrain : "",
+      voiceUrl: hasVoice ? rawVoice : "",
+      brainOnline: false,
+      voiceOnline: probe.voiceOnline,
+      authError: true,
+      latencyMs: probe.latencyMs,
+      checkedAt: Date.now(),
+      pct: 0,
+      message: "🔑 Klucz dostępu do Modal nie pasuje — wklej poprawny klucz VLLM_API_KEY.",
+    });
+  }
 
-  const brainCheck = async () => {
-    if (!hasBrain) return;
-    const base = normalizeModalEndpoint(rawBrain).replace(/\/v1\/chat\/completions$/i, "");
-    const headers: Record<string, string> = token ? { authorization: `Bearer ${token}` } : {};
-    try {
-      const res = await fetchWithLimit(`${base}/v1/models`, headers);
-      if (res.ok) {
-        brainOnline = true;
-        const data = (await res.json().catch(() => null)) as { data?: Array<{ id?: string }> } | null;
-        const firstId = data?.data?.[0]?.id;
-        if (firstId) activeModel = firstId;
-        return;
-      }
-      // 401 oznacza, że serwer GPU JUŻ żyje, ale klucz API jest inny
-      if (res.status === 401 || res.status === 403) {
-        brainOnline = true;
-        return;
-      }
-    } catch {
-      /* sprawdź /health jako zapas */
+  const readyNow = hasBrain ? probe.brainOnline : probe.voiceOnline;
+  if (readyNow) {
+    clearWakePending();
+    if (probe.activeModel && store.settings.provider === "modal") {
+      store.setSettings({ model: probe.activeModel });
     }
-    try {
-      const hRes = await fetchWithLimit(`${base}/health`, headers);
-      if (hRes.ok) brainOnline = true;
-    } catch {
-      /* nadal śpi lub niedostępny */
-    }
-  };
-
-  const voiceCheck = async () => {
-    if (!hasVoice) return;
-    const vBase = normalizeModalVoiceUrl(rawVoice);
-    try {
-      const res = await fetchWithLimit(`${vBase}/health`, {});
-      if (res.ok) voiceOnline = true;
-    } catch {
-      /* ignore */
-    }
-  };
-
-  await Promise.all([brainCheck(), voiceCheck()]);
-  const latencyMs = Math.max(1, Date.now() - t0);
-
-  if (brainOnline || voiceOnline) {
-    if (activeModel && store.settings.provider === "modal") {
-      store.setSettings({ model: activeModel });
-    }
+    const shortName = probe.activeModel ? probe.activeModel.split("/").pop() : undefined;
     return emitStatus({
       state: "online",
       brainUrl: hasBrain ? rawBrain : "",
       voiceUrl: hasVoice ? rawVoice : "",
-      brainOnline,
-      voiceOnline,
-      activeModel: activeModel || store.settings.model,
-      latencyMs,
+      brainOnline: probe.brainOnline,
+      voiceOnline: probe.voiceOnline,
+      activeModel: probe.activeModel || (store.settings.provider === "modal" ? store.settings.model : undefined),
+      latencyMs: probe.latencyMs,
       checkedAt: Date.now(),
-      message: `🟢 Modal GPU gotowy (${latencyMs} ms)${activeModel ? ` · ${activeModel.split("/").pop()}` : ""}${voiceOnline ? " · Głos ON" : ""}`,
+      pct: 100,
+      authError: false,
+      message: `🟢 Modal GPU gotowy (${probe.latencyMs} ms)${shortName ? ` · ${shortName}` : ""}${probe.voiceOnline ? " · Głos PL ON" : ""}`,
     });
   }
 
@@ -431,24 +548,202 @@ export async function wakeModalGpu(opts: {
     brainUrl: hasBrain ? rawBrain : "",
     voiceUrl: hasVoice ? rawVoice : "",
     brainOnline: false,
-    voiceOnline: false,
-    latencyMs,
+    voiceOnline: probe.voiceOnline,
+    latencyMs: probe.latencyMs,
     checkedAt: Date.now(),
-    message: "⚪ Modal GPU jeszcze się budzi albo śpi ($0) — wyślij wiadomość lub kliknij ponownie za 10 s.",
+    pct: probe.voiceOnline ? 45 : 20,
+    authError: false,
+    message: probe.voiceOnline
+      ? "⏳ Głos PL już działa, mózg 72B jeszcze się uruchamia…"
+      : "💤 Modal GPU śpi ($0/h) lub dopiero się budzi.",
   });
+}
+
+/**
+ * Odporne na wyjście z Ustawień i przełączenie aplikacji wybudzanie Modal Serverless GPU w tle.
+ * - Zapisuje intencję w localStorage (TTL 3 min) — po powrocie z innej aplikacji automatycznie wznawia.
+ * - Ponawia krótkie sondy przez maxWaitMs (domyślnie 150 s), więc chłodny start A100-80GB (45–90 s)
+ *   nigdy nie urywa się po 12–25 s ani przy chwilowym zawieszeniu WebView Androida.
+ */
+export function startModalWakeInBackground(opts: {
+  brainUrl?: string;
+  voiceUrl?: string;
+  token?: string;
+  maxWaitMs?: number;
+  roundTimeoutMs?: number;
+  pauseMs?: number;
+  fetchImpl?: typeof fetch;
+} = {}): Promise<ModalRuntimeStatus> {
+  if (inFlightWake) return inFlightWake;
+
+  const doFetch = opts.fetchImpl || fetch;
+  const rawBrain = String(opts.brainUrl ?? store.settings.modalUrl ?? "").trim();
+  const rawVoice = String(opts.voiceUrl ?? store.settings.modalVoiceUrl ?? "").trim();
+  const token = String(opts.token ?? getModalToken()).trim();
+  const hasBrain = isModalServerlessUrl(rawBrain);
+  const hasVoice = isModalServerlessUrl(rawVoice);
+
+  if (!hasBrain && !hasVoice) {
+    clearWakePending();
+    return Promise.resolve(getModalStatus());
+  }
+
+  const maxWaitMs = opts.maxWaitMs ?? 150_000;
+  const roundTimeoutMs = opts.roundTimeoutMs ?? 12_000;
+  const pauseMs = opts.pauseMs ?? 2_000;
+
+  setWakePending(Math.max(maxWaitMs + 30_000, MODAL_WAKE_TTL_MS));
+  const startedAt = Date.now();
+
+  const run = (async (): Promise<ModalRuntimeStatus> => {
+    let round = 0;
+    let lastVoiceOnline = false;
+
+    while (Date.now() - startedAt < maxWaitMs) {
+      round++;
+      const elapsedSec = Math.floor((Date.now() - startedAt) / 1000);
+      const pct = Math.min(92, Math.max(14, Math.round(14 + (elapsedSec / 95) * 78) + (lastVoiceOnline ? 8 : 0)));
+
+      emitStatus({
+        ...modalStatus,
+        state: "waking",
+        brainUrl: hasBrain ? rawBrain : "",
+        voiceUrl: hasVoice ? rawVoice : "",
+        brainOnline: false,
+        voiceOnline: lastVoiceOnline,
+        pct: Math.min(94, pct),
+        elapsedSec,
+        authError: false,
+        message: lastVoiceOnline
+          ? `⚡ Głos PL gotowy · budzę mózg 72B (${formatElapsedMmSs(elapsedSec)}) — możesz korzystać z apki`
+          : `⚡ Budzę Modal 72B (${formatElapsedMmSs(elapsedSec)}) — możesz wyjść z ustawień lub apki`,
+      });
+
+      const probe = await probeModalOnce({
+        rawBrain,
+        rawVoice,
+        token,
+        timeoutMs: roundTimeoutMs,
+        doFetch,
+      });
+
+      if (probe.voiceOnline) lastVoiceOnline = true;
+
+      if (probe.authError) {
+        clearWakePending();
+        return emitStatus({
+          state: "error",
+          brainUrl: hasBrain ? rawBrain : "",
+          voiceUrl: hasVoice ? rawVoice : "",
+          brainOnline: false,
+          voiceOnline: probe.voiceOnline,
+          authError: true,
+          latencyMs: probe.latencyMs,
+          checkedAt: Date.now(),
+          pct: 0,
+          message: "🔑 Nieprawidłowy klucz dostępu do Modal — wklej poprawny VLLM_API_KEY.",
+        });
+      }
+
+      const readyNow = hasBrain ? probe.brainOnline : probe.voiceOnline;
+      if (readyNow) {
+        clearWakePending();
+        if (probe.activeModel && store.settings.provider === "modal") {
+          store.setSettings({ model: probe.activeModel });
+        }
+        try {
+          resetHealth();
+        } catch {
+          /* ignore */
+        }
+        const shortName = probe.activeModel ? probe.activeModel.split("/").pop() : "Qwen2.5-72B";
+        return emitStatus({
+          state: "online",
+          brainUrl: hasBrain ? rawBrain : "",
+          voiceUrl: hasVoice ? rawVoice : "",
+          brainOnline: probe.brainOnline,
+          voiceOnline: probe.voiceOnline,
+          activeModel: probe.activeModel || (store.settings.provider === "modal" ? store.settings.model : undefined),
+          latencyMs: probe.latencyMs,
+          checkedAt: Date.now(),
+          pct: 100,
+          elapsedSec: Math.floor((Date.now() - startedAt) / 1000),
+          authError: false,
+          message: `🟢 Modal gotowy (${shortName})${probe.voiceOnline ? " + Polski głos ON" : ""}!`,
+        });
+      }
+
+      if (Date.now() - startedAt >= maxWaitMs) break;
+      await new Promise((r) => setTimeout(r, round === 1 ? Math.min(1200, pauseMs) : pauseMs));
+    }
+
+    clearWakePending();
+    return emitStatus({
+      state: "sleeping",
+      brainUrl: hasBrain ? rawBrain : "",
+      voiceUrl: hasVoice ? rawVoice : "",
+      brainOnline: false,
+      voiceOnline: lastVoiceOnline,
+      checkedAt: Date.now(),
+      pct: 0,
+      authError: false,
+      message: "💤 Modal nadal się uruchamia w chmurze — możesz już napisać wiadomość, odpowie gdy wstanie.",
+    });
+  })();
+
+  inFlightWake = run;
+  run.finally(() => {
+    if (inFlightWake === run) inFlightWake = null;
+  });
+  return run;
+}
+
+/**
+ * Jeśli użytkownik rozpoczął budzenie Modala, wyszedł z aplikacji Androida i wrócił —
+ * wznów budzenie automatycznie bez klikania (zero ręcznej obsługi).
+ */
+export function resumeModalWakeIfNeeded(): Promise<ModalRuntimeStatus> | null {
+  if (inFlightWake) return inFlightWake;
+  if (!hasPendingModalWake()) return null;
+  const s = store.settings;
+  if (!isModalServerlessUrl(s.modalUrl) && !isModalServerlessUrl(s.modalVoiceUrl)) {
+    clearWakePending();
+    return null;
+  }
+  return startModalWakeInBackground();
+}
+
+/**
+ * Delikatny ping podtrzymujący ciepły kontener Modal WYŁĄCZNIE podczas aktywnej rozmowy głosowej
+ * (LiveOverlay). Po zamknięciu LiveOverlay pingi ustają → Modal usypia po 60 s za $0.
+ */
+export async function keepModalWarmOnce(fetchImpl: typeof fetch = fetch): Promise<boolean> {
+  const s = store.settings;
+  const hasBrain = isModalServerlessUrl(s.modalUrl);
+  const hasVoice = isModalServerlessUrl(s.modalVoiceUrl);
+  if (!hasBrain && !hasVoice) return false;
+  const token = getModalToken();
+  const probe = await probeModalOnce({
+    rawBrain: s.modalUrl || "",
+    rawVoice: s.modalVoiceUrl || "",
+    token,
+    timeoutMs: 8_000,
+    doFetch: fetchImpl,
+  });
+  return probe.brainOnline || probe.voiceOnline;
 }
 
 /** 1-klik podłączenie Modala z linku `jarvis-modal://`, JSON albo surowego URL `*.modal.run`. */
 export async function connectModalFromInput(
   raw: string,
-  opts: { fetchImpl?: typeof fetch; timeoutMs?: number } = {},
+  opts: { fetchImpl?: typeof fetch; timeoutMs?: number; backgroundWake?: boolean } = {},
 ): Promise<{ ok: boolean; status: ModalRuntimeStatus; message: string }> {
   const parsed = parseModalPairingInput(raw);
   if (!parsed || (!parsed.brainUrl && !parsed.voiceUrl)) {
     return {
       ok: false,
       status: getModalStatus(),
-      message: "Nie rozpoznano adresu Modal. Wklej link jarvis-modal://… albo adres https://…modal.run.",
+      message: "Nie rozpoznano adresu Modal. Wklej swój klucz dostępu w pole obok lub link jarvis-modal://…",
     };
   }
 
@@ -480,25 +775,47 @@ export async function connectModalFromInput(
     /* ignore */
   }
 
+  const targetBrain = typeof patch.modalUrl === "string" ? patch.modalUrl : store.settings.modalUrl;
+  const targetVoice = typeof patch.modalVoiceUrl === "string" ? patch.modalVoiceUrl : store.settings.modalVoiceUrl;
+  const targetToken = parsed.token || getModalToken();
+
   const st = await wakeModalGpu({
-    brainUrl: typeof patch.modalUrl === "string" ? patch.modalUrl : store.settings.modalUrl,
-    voiceUrl: typeof patch.modalVoiceUrl === "string" ? patch.modalVoiceUrl : store.settings.modalVoiceUrl,
-    token: parsed.token || getModalToken(),
-    timeoutMs: opts.timeoutMs ?? 12_000,
+    brainUrl: targetBrain,
+    voiceUrl: targetVoice,
+    token: targetToken,
+    timeoutMs: opts.timeoutMs ?? 8_000,
     fetchImpl: opts.fetchImpl,
   });
+
+  if (st.authError) {
+    return {
+      ok: false,
+      status: st,
+      message: "🔑 Klucz dostępu nie pasuje (HTTP 401). Sprawdź swój klucz VLLM_API_KEY i spróbuj ponownie.",
+    };
+  }
 
   if (st.state === "online") {
     return {
       ok: true,
       status: st,
-      message: `⚡ Połączono z Modal Serverless GPU${st.activeModel ? ` (${st.activeModel.split("/").pop()})` : ""}${st.voiceOnline ? " + Modal Voice" : ""} — stały URL zapisany!`,
+      message: `🟢 Połączono z Modal 72B${st.activeModel ? ` (${st.activeModel.split("/").pop()})` : ""}${st.voiceOnline ? " + Polski głos" : ""}!`,
     };
   }
+
+  // Serwer śpi na $0 — odpal pełne, odporne budzenie w tle (do 150 s), które przeżyje wyjście z ustawień/apki!
+  if (opts.backgroundWake !== false && !opts.fetchImpl) {
+    void startModalWakeInBackground({
+      brainUrl: targetBrain,
+      voiceUrl: targetVoice,
+      token: targetToken,
+    });
+  }
+
   return {
     ok: true,
-    status: st,
-    message: "✅ Stały URL Modal zapisany! GPU obudzi się automatycznie przy pierwszej wiadomości (0 zł na postoju).",
+    status: getModalStatus(),
+    message: "⚡ Modal zapisany i budzi się teraz w tle (ok. 30–75 s za 1. razem) — możesz już wyjść z ustawień!",
   };
 }
 

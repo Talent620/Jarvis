@@ -16,6 +16,7 @@ import {
   isColabConfigured,
   shortModelLabel,
 } from "./colabConnect";
+import { getModalStatus, isModalServerlessUrl, startModalWakeInBackground } from "./modalControl";
 import type { ProviderId } from "./providers/types";
 
 export const COLAB_TRAINER_NOTEBOOK_URL =
@@ -294,15 +295,18 @@ export function listReadyQuickModels(): QuickModelChoice[] {
     Boolean(s.modalUrl && /\.modal\.run(?:\/|$|\?)/i.test(s.modalUrl) && !/trycloudflare\.com|ngrok/i.test(s.modalUrl)) &&
     Boolean(primaryKey("modal"));
   if (isModalServerless) {
-    const mm = s.model && s.model !== "auto" ? s.model : PROVIDERS.modal.defaultModel;
+    const modalSt = getModalStatus();
+    const mm =
+      modalSt.activeModel ||
+      (s.provider === "modal" && s.model && s.model !== "auto" ? s.model : "Qwen/Qwen2.5-72B-Instruct-AWQ");
     out.push({
       id: `modal:${mm}`,
       kind: "modal",
       provider: "modal",
       model: mm,
-      label: `Modal GPU: ${shortModelLabel(mm)}`,
+      label: `Modal 72B: ${shortModelLabel(mm)}`,
       badge: "⚡",
-      subtitle: "Modal Serverless GPU (scale-to-zero $0 na postoju)",
+      subtitle: modalSt.state === "online" ? "Modal GPU aktywny" : modalSt.state === "waking" ? `Budzi się (${modalSt.pct || 20}%)…` : "Modal GPU (włączy się sam)",
       active: s.provider === "modal" && !isActiveBrainColab(s),
     });
   }
@@ -387,9 +391,14 @@ export function applyQuickModelChoice(choice: Pick<QuickModelChoice, "provider" 
   store.setSettings({
     provider: choice.provider,
     model: choice.model,
+    onDeviceOnly: false,
     ...(unc ? { unfilteredLocal: true } : {}),
     ...(choice.provider === "modal" || (choice.provider === "openrouter" && !/:free$/i.test(choice.model)) ? { freeMode: false } : {}),
   });
+  if (choice.provider === "modal" && isModalServerlessUrl(store.settings.modalUrl) && getModalStatus().state !== "online") {
+    void startModalWakeInBackground();
+    return `⚡ Aktywowano ${choice.label} — budzę serwer w tle!`;
+  }
   return `✅ Aktywny model: ${choice.label}`;
 }
 

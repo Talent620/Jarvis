@@ -532,12 +532,15 @@ export function activeVoiceLabel(s: Settings): string {
     return `⚡ OpenAI TTS (${s.openaiTtsModel || "gpt-4o-mini-tts"} · ${s.openaiTtsVoice || "onyx"})`;
   }
   if (mode === "modal" && s.modalVoiceUrl?.trim()) {
-    return "☁ Modal Voice (Chatterbox/Qwen3)";
+    return "⚡ Modal Voice PL (Marek/Zofia)";
   }
   if (mode === "gemini" && s.keys?.gemini?.trim()) return `🎙 Gemini TTS (${s.geminiVoice || "Charon"})`;
   if (mode === "system" && isColabVoiceTtsReady()) {
     const v = getColabStatus().ttsVoice || "Marek";
     return `🚀 Colab Neural PL (${/zofia/i.test(v) ? "Zofia" : "Marek"})`;
+  }
+  if (mode === "system" && s.modalVoiceUrl?.trim()) {
+    return "⚡ Modal Voice PL (auto)";
   }
   // system albo premium bez klucza → realnie zabrzmi głos systemowy (PL).
   return s.voiceName?.trim() ? `🇵🇱 ${s.voiceName}${s.voicePinned ? " · przypięty" : ""}` : "🇵🇱 polski systemowy (auto)";
@@ -671,8 +674,14 @@ export async function speak(text: string, settings: Settings, opts: { systemOver
     if (ok || myToken !== getSpeakToken()) return;
   }
 
-  // Streaming TTS zdanie-po-zdaniu: własny serwer Modal Voice — przez AutoCore budgetGate.
-  if (!offline && mode === "modal" && settings.modalVoiceUrl?.trim() && budgetGate("modal", "modal-voice").allowed) {
+  // Streaming TTS zdanie-po-zdaniu: własny serwer Modal Voice — działa zarówno w trybie „modal",
+  // jak i automatycznie w trybie domyślnym „system", gdy podpięto Modal Voice PL (bez Colaba).
+  if (
+    !offline &&
+    settings.modalVoiceUrl?.trim() &&
+    (mode === "modal" || (mode === "system" && !isColabVoiceTtsReady())) &&
+    budgetGate("modal", "modal-voice").allowed
+  ) {
     const t0 = Date.now();
     const ok = await streamingTtsQueue.speak(
       text,

@@ -312,12 +312,45 @@ export function subscribeColabAutoState(fn: (st: ColabAutoState) => void): () =>
   };
 }
 
+const COLAB_BOOT_PENDING_KEY = "jarvis.colab.bootPendingUntil";
+const COLAB_BOOT_TTL_MS = 8 * 60_000;
+
+function setColabBootPending(active: boolean): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    if (active) localStorage.setItem(COLAB_BOOT_PENDING_KEY, String(Date.now() + COLAB_BOOT_TTL_MS));
+    else localStorage.removeItem(COLAB_BOOT_PENDING_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+export function hasPendingColabBoot(): boolean {
+  try {
+    if (typeof localStorage === "undefined") return false;
+    return Number(localStorage.getItem(COLAB_BOOT_PENDING_KEY) || 0) > Date.now();
+  } catch {
+    return false;
+  }
+}
+
 function updateAutoState(patch: Partial<ColabAutoState>): void {
   autoState = {
     ...autoState,
     ...patch,
     updatedAt: Date.now(),
   };
+  if (
+    autoState.phase === "authenticating" ||
+    autoState.phase === "allocating_gpu" ||
+    autoState.phase === "booting_server" ||
+    autoState.phase === "waiting_tunnel" ||
+    autoState.phase === "connecting"
+  ) {
+    setColabBootPending(true);
+  } else if (autoState.phase === "ready" || autoState.phase === "idle" || autoState.phase === "stopping") {
+    setColabBootPending(false);
+  }
   const snap = getColabAutoState();
   for (const fn of stateListeners) {
     try {
@@ -333,6 +366,7 @@ export function resetColabAutoRuntimeCacheForTests(): void {
   cachedAccessTokenExpMs = 0;
   inFlightLaunch = null;
   lastAutoBgAttemptAt = 0;
+  setColabBootPending(false);
   autoState = { phase: "idle", pct: 0, message: "", updatedAt: 0 };
 }
 
@@ -1644,6 +1678,15 @@ export async function maybeAutoStartColabInBackground(
   if (!s.colabAutoStart) return null;
   if (inFlightLaunch) return inFlightLaunch;
 
+  // Jeśli aktywnym mózgiem użytkownika jest stały Modal Serverless GPU (*.modal.run + klucz),
+  // nie nadpisuj jego URL/klucza przez cichy auto-start Colaba.
+  const modalIsActive =
+    s.provider === "modal" &&
+    /\.modal\.run(?:\/|$|\?)/i.test(String(s.modalUrl || "")) &&
+    Boolean(String(s.keys?.modal || "").trim()) &&
+    !/^tok_/i.test(String(s.keys?.modal || "").trim());
+  if (modalIsActive) return null;
+
   const now = Date.now();
   if (now - lastAutoBgAttemptAt < 90_000) return null;
 
@@ -1681,4 +1724,23 @@ export async function maybeAutoStartColabInBackground(
     return res;
   }
   return res;
+}
+
+/**
+ * Wznów przerwane przełączeniem aplikacji (Android WebView) uruchamianie Colab GPU —
+ * przejmuje istniejącą maszynę VM bez restartu i bez klikania użytkownika.
+ */
+export function resumeColabBootIfNeeded(): Promise<ColabAutoLaunchOutcome> | null {
+  if (inFlightLaunch) return inFlightLaunch;
+  if (!hasPendingColabBoot()) return null;
+  if (!hasColabApiCredentials()) {
+    setColabBootPending(false);
+    return null;
+  }
+  const s = store.settings;
+  return startAndConnectColabAuto({
+    gpu: s.colabPreferredGpu || "AUTO",
+    model: s.colabPreferredModel || undefined,
+    idleStopMinutes: s.colabIdleStopMinutes ?? 45,
+  });
 }

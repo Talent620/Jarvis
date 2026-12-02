@@ -82,9 +82,12 @@ export function makeOpenAICompatible(
       return err;
     };
 
+    const isGpuServerless = /\.modal\.run|trycloudflare\.com|ngrok/i.test(endpoint);
+    const reqTimeoutMs = isGpuServerless ? 180_000 : 120_000;
+
     // Pełna odpowiedź (bez strumienia) — ścieżka klasyczna / fallback.
     const requestFull = async (): Promise<OAIMessage> => {
-      const res = await fetchTimeout(url, { method: "POST", headers, body: JSON.stringify(body()), signal: ctx.signal }, 120000);
+      const res = await fetchTimeout(url, { method: "POST", headers, body: JSON.stringify(body()), signal: ctx.signal }, reqTimeoutMs);
       // Brama/proxy może oddać HTML zamiast JSON — parsuj bezpiecznie i dołącz kod statusu.
       const data = await res.json().catch(() => null);
       if (!res.ok || !data) throw makeApiError(res, data);
@@ -101,7 +104,7 @@ export function makeOpenAICompatible(
       const res = await fetchTimeout(
         url,
         { method: "POST", headers, body: JSON.stringify({ ...body(), stream: true, stream_options: { include_usage: true } }), signal: ctx.signal },
-        120000,
+        reqTimeoutMs,
       );
       if (!res.ok) {
         const data = await res.json().catch(() => null);
@@ -146,7 +149,8 @@ export function makeOpenAICompatible(
       };
     };
 
-    let retriedTransient = false;
+    let transientRetries = 0;
+    const maxTransientRetries = isGpuServerless ? 2 : 1;
     while (guard++ < 8) {
       if (ctx.signal?.aborted) throw new Error("aborted");
       let msg: OAIMessage;
@@ -165,18 +169,19 @@ export function makeOpenAICompatible(
           useTools = false;
           continue;
         }
-        // Chwilowy hiccup tunelu Cloudflare / sieci (502/503/504/52x/530/fetch drop) → 1 szybka ponowna próba zanim rzucimy błąd.
+        // Chwilowy hiccup tunelu Cloudflare / budzącego się Modala / sieci (502/503/504/52x/530/fetch drop) → ponów z krótką przerwą.
         if (
-          !retriedTransient &&
+          transientRetries < maxTransientRetries &&
           !ctx.signal?.aborted &&
           /\b(502|503|504|520|521|522|523|524|525|526|530)\b|cloudflare|tunnel|failed to fetch|load failed|network|socket|econnreset|pusta odpowied[źz]/i.test(
             em,
           )
         ) {
-          retriedTransient = true;
-          await new Promise((r) => setTimeout(r, 250));
+          transientRetries++;
+          const waitMs = isGpuServerless ? (transientRetries === 1 ? 1500 : 3500) : 250;
+          await new Promise((r) => setTimeout(r, waitMs));
           if (ctx.signal?.aborted) throw new Error("aborted");
-          canStream = false; // non-stream retry jest odporniejszy na zrywanie chunków przez Cloudflare edge
+          canStream = false; // non-stream retry jest odporniejszy na zrywanie chunków przez proxy/Android WebView
           continue;
         }
         // Hiccup strumienia (nie sieć/timeout ani błąd autoryzacji/limitu 401/402/403/404/422/429) → zdegraduj do pełnej odpowiedzi.

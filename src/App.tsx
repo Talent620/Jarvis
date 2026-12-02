@@ -64,10 +64,17 @@ import { autoPlanDaily, autoPlanSummary } from "./lib/autoPlan";
 import {
   getColabAutoState,
   maybeAutoStartColabInBackground,
+  resumeColabBootIfNeeded,
   stopActiveColabRuntime,
   subscribeColabAutoState,
   type ColabAutoState,
 } from "./lib/colabAutoLauncher";
+import {
+  getModalStatus,
+  resumeModalWakeIfNeeded,
+  subscribeModalStatus,
+  type ModalRuntimeStatus,
+} from "./lib/modalControl";
 const ColabAutoControlCard = lazy(() => import("./components/ColabAutoControlCard"));
 const ModalControlCard = lazy(() => import("./components/ModalControlCard"));
 import { notifySummary } from "./lib/notifyCenter";
@@ -189,6 +196,7 @@ import {
 } from "./lib/modelHub";
 import {
   connectAnything,
+  enableZeroKeyOfflineInstantMode,
   looksLikeConnectInput,
   runAutonomousZeroFrictionSetup,
   runSilentBootAutoHeal,
@@ -563,6 +571,7 @@ export default function App() {
 
   const [colabStatus, setColabStatus] = useState<ColabRuntimeStatus>(() => getColabStatus());
   const [colabAutoState, setColabAutoState] = useState<ColabAutoState>(() => getColabAutoState());
+  const [modalStatus, setModalStatus] = useState<ModalRuntimeStatus>(() => getModalStatus());
   const [colabUsage, setColabUsage] = useState<ColabUsageSummary>(() => getColabUsageSummary(store.settings.modalUrl));
   const [liveModels, setLiveModels] = useState<LiveModelsSnapshot>(() => getLiveModelStatuses());
   const [liveRefreshBusy, setLiveRefreshBusy] = useState(false);
@@ -635,6 +644,7 @@ export default function App() {
       setColabUsage(getColabUsageSummary(st.endpoint || store.settings.modalUrl));
     });
     const offColabAuto = subscribeColabAutoState(setColabAutoState);
+    const offModal = subscribeModalStatus(setModalStatus);
     const offTel = subscribeColabTelemetry(() => {
       setColabUsage(getColabUsageSummary(getColabStatus().endpoint || store.settings.modalUrl));
     });
@@ -642,6 +652,26 @@ export default function App() {
     void runSilentBootAutoHeal();
 
     const runLiveSyncAndAutoDiscover = () => {
+      // Jeśli użytkownik wyszedł z aplikacji podczas budzenia Modal 72B albo Colab GPU,
+      // po powrocie automatycznie wznawiamy ładowanie bez utraty postępu i bez klikania!
+      const resumedModal = resumeModalWakeIfNeeded();
+      if (resumedModal) {
+        void resumedModal.then((st) => {
+          if (st.state === "online") {
+            toast(`🟢 ${st.message || "Modal 72B gotowy!"}`);
+            void probeAllConfiguredModelsLive(3200);
+          }
+        });
+      }
+      const resumedColab = resumeColabBootIfNeeded();
+      if (resumedColab) {
+        void resumedColab.then((res) => {
+          if (res.ok && !res.alreadyOnline) {
+            toast(`🚀 ${res.message}`);
+            void probeAllConfiguredModelsLive(3200);
+          }
+        });
+      }
       if (isColabConfigured() && !busyRef.current) {
         void checkActiveColabHealth(8000, { silent: true });
       }
@@ -702,6 +732,7 @@ export default function App() {
     return () => {
       offColab();
       offColabAuto();
+      offModal();
       offTel();
       offLiveModels();
       clearInterval(liveTimer);
@@ -2072,6 +2103,7 @@ export default function App() {
           colabAutoState.phase === "booting_server" ||
           colabAutoState.phase === "waiting_tunnel" ||
           colabAutoState.phase === "connecting";
+        const isModalWaking = modalStatus.state === "waking";
         const pillClass =
           brainSummary.isColab && brainSummary.dot === "ok"
             ? "brain-status-pill is-colab-ok"
@@ -2094,17 +2126,19 @@ export default function App() {
                       void fetchColabModelCatalog(4500).then(setColabCatalog);
                     }
                   }}
-                  title={`${brainSummary.statusLabel} — kliknij, aby wybrać model lub połączyć Colab 1 kliknięciem`}
+                  title={`${brainSummary.statusLabel} — kliknij, aby wybrać model lub połączyć Modal/Colab 1 kliknięciem`}
                   aria-expanded={showBrainPopover}
                   aria-label={`Aktywny mózg: ${brainSummary.shortText}`}
                 >
-                  <span className={`brand-dot ${isColabBooting ? "warn" : brainSummary.dot === "ok" ? "" : brainSummary.dot}`} />
+                  <span className={`brand-dot ${isColabBooting || isModalWaking ? "warn" : brainSummary.dot === "ok" ? "" : brainSummary.dot}`} />
                   <span className="brain-status-pill-text">
                     {modelSwitchBusy
                       ? `⏳ ${modelSwitchBusy}…`
-                      : isColabBooting
-                        ? `⏳ Colab ${colabAutoState.pct || 10}%`
-                        : `${brainSummary.shortText}${brainSummary.uncensored ? " 🔓" : ""}${brainSummary.isColab && colabStatus.state === "online" ? ` · ⚡ ${colabUsage.remainingPoolCu} CU` : ""}`}
+                      : isModalWaking
+                        ? `⏳ Modal ${modalStatus.pct || 20}%`
+                        : isColabBooting
+                          ? `⏳ Colab ${colabAutoState.pct || 10}%`
+                          : `${brainSummary.shortText}${brainSummary.uncensored ? " 🔓" : ""}${brainSummary.isColab && colabStatus.state === "online" ? ` · ⚡ ${colabUsage.remainingPoolCu} CU` : ""}`}
                     {proj ? ` · ${proj.name}` : ""}
                   </span>
                   <span className="brain-status-caret" aria-hidden="true">▾</span>
@@ -2210,7 +2244,7 @@ export default function App() {
                 <Settings size={17} strokeWidth={1.85} />
               </button>
             </div>
-            {isColabBooting && (
+            {(isModalWaking || isColabBooting) && (
               <div
                 role="status"
                 aria-live="polite"
@@ -2218,23 +2252,33 @@ export default function App() {
                 style={{
                   cursor: "pointer",
                   padding: "6px 12px",
-                  background: "rgba(14, 165, 233, 0.12)",
-                  borderBottom: "1px solid rgba(56, 189, 248, 0.28)",
+                  background: isModalWaking ? "rgba(250, 204, 21, 0.11)" : "rgba(14, 165, 233, 0.12)",
+                  borderBottom: isModalWaking
+                    ? "1px solid rgba(250, 204, 21, 0.3)"
+                    : "1px solid rgba(56, 189, 248, 0.28)",
                   display: "flex",
                   flexDirection: "column",
                   gap: 4,
                 }}
               >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: 11.5, color: "#bae6fd" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: 11.5, color: isModalWaking ? "#fef08a" : "#bae6fd" }}>
                   <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    🚀 <b>Colab GPU w tle ({colabAutoState.pct || 10}%)</b> · {colabAutoState.message || "Ładuję serwer…"}
+                    {isModalWaking ? (
+                      <>
+                        ⚡ <b>Modal 72B w tle ({modalStatus.pct || 20}%)</b> · {modalStatus.message || "Budzę serwer — możesz wyjść z apki"}
+                      </>
+                    ) : (
+                      <>
+                        🚀 <b>Colab GPU w tle ({colabAutoState.pct || 10}%)</b> · {colabAutoState.message || "Ładuję serwer…"}
+                      </>
+                    )}
                   </span>
                   <span style={{ flexShrink: 0, fontSize: 10.5, color: "#7dd3fc" }}>Szczegóły ▾</span>
                 </div>
                 <div style={{ width: "100%", height: 3, borderRadius: 99, background: "rgba(148,163,184,0.2)", overflow: "hidden" }}>
                   <div
                     style={{
-                      width: `${Math.max(8, Math.min(100, colabAutoState.pct || 10))}%`,
+                      width: `${Math.max(8, Math.min(100, isModalWaking ? (modalStatus.pct || 20) : (colabAutoState.pct || 10)))}%`,
                       height: "100%",
                       background: "linear-gradient(90deg, #38bdf8, #22c55e)",
                       transition: "width 0.35s ease",
@@ -2452,8 +2496,8 @@ export default function App() {
                   )}
 
                   {/* ② ⚡ SZYBKIE DODAWANIE KLUCZA API LUB SERWERA (1 klik bez szukania w Ustawieniach!) */}
-                  <div className="brain-section-label">🔑 Dodaj klucz API lub połącz model (1 pole na wszystko)</div>
-                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginBottom: 4 }}>
+                  <div className="brain-section-label">🔑 Dodaj klucz AI lub token (1 pole na wszystko)</div>
+                  <div style={{ display: "grid", gap: 6, marginBottom: 6 }}>
                     <input
                       type="text"
                       value={popoverKeyInput}
@@ -2461,40 +2505,42 @@ export default function App() {
                       onKeyDown={(e) => {
                         if (e.key === "Enter") void handlePopoverQuickConnect();
                       }}
-                      placeholder="Wklej klucz Gemini / Groq / OpenRouter / Claude lub kod Colab…"
+                      placeholder="Wklej klucz Modal / Gemini / Groq lub token Colab"
                       spellCheck={false}
-                      style={{ flex: "1 1 170px", minHeight: 44, fontSize: 12, padding: "6px 10px", borderRadius: 8 }}
+                      style={{ width: "100%", minHeight: 44, fontSize: 12, padding: "6px 10px", borderRadius: 8 }}
                     />
-                    <button
-                      type="button"
-                      className="btn primary"
-                      disabled={popoverKeyBusy || !popoverKeyInput.trim()}
-                      onClick={() => void handlePopoverQuickConnect()}
-                      style={{ width: "auto", marginTop: 0, minHeight: 44, padding: "6px 12px", fontSize: 12 }}
-                    >
-                      {popoverKeyBusy ? "⏳…" : "⚡ Połącz"}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn"
-                      disabled={popoverKeyBusy}
-                      onClick={async () => {
-                        try {
-                          const txt = await navigator.clipboard?.readText?.();
-                          if (!txt?.trim()) {
-                            toast("ℹ Schowek jest pusty — skopiuj klucz API lub kod Colab i kliknij ponownie.");
-                            return;
+                    <div style={{ display: "flex", gap: 6 }}>
+                      <button
+                        type="button"
+                        className="btn primary"
+                        disabled={popoverKeyBusy || !popoverKeyInput.trim()}
+                        onClick={() => void handlePopoverQuickConnect()}
+                        style={{ flex: 1, marginTop: 0, minHeight: 44, padding: "6px 12px", fontSize: 12 }}
+                      >
+                        {popoverKeyBusy ? "⏳…" : "⚡ Połącz"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={popoverKeyBusy}
+                        onClick={async () => {
+                          try {
+                            const txt = await navigator.clipboard?.readText?.();
+                            if (!txt?.trim()) {
+                              toast("ℹ Schowek jest pusty — skopiuj klucz API lub kod Colab i kliknij ponownie.");
+                              return;
+                            }
+                            setPopoverKeyInput(txt.trim());
+                            await handlePopoverQuickConnect(txt.trim());
+                          } catch {
+                            toast("ℹ Wklej klucz ręcznie w pole powyżej i kliknij ⚡ Połącz.");
                           }
-                          setPopoverKeyInput(txt.trim());
-                          await handlePopoverQuickConnect(txt.trim());
-                        } catch {
-                          toast("ℹ Wklej klucz ręcznie w pole obok i kliknij ⚡ Połącz.");
-                        }
-                      }}
-                      style={{ width: "auto", marginTop: 0, minHeight: 44, padding: "6px 11px", fontSize: 12 }}
-                    >
-                      📋 Wklej
-                    </button>
+                        }}
+                        style={{ flex: 1, marginTop: 0, minHeight: 44, padding: "6px 11px", fontSize: 12 }}
+                      >
+                        📋 Wklej ze schowka
+                      </button>
+                    </div>
                   </div>
                   <div className="muted" style={{ fontSize: 11, marginBottom: 8, display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
                     <span>Darmowe klucze:</span>
@@ -2521,8 +2567,32 @@ export default function App() {
                     </button>
                   </div>
 
-                  {/* 🚀 Wbudowany sterownik GPU w chmurze: Google Colab GPU lub Modal Serverless GPU (24B–72B) */}
+                  {!brainSummary.ready && (
+                    <button
+                      type="button"
+                      className="btn primary"
+                      style={{ width: "100%", marginTop: 0, marginBottom: 8, minHeight: 44, padding: "8px 12px", fontSize: 12 }}
+                      onClick={() => {
+                        const r = enableZeroKeyOfflineInstantMode();
+                        toast(r.summary);
+                        setShowBrainPopover(false);
+                        void probeAllConfiguredModelsLive(2800);
+                      }}
+                    >
+                      📱 Zacznij od razu bez klucza (darmowe AI w telefonie · 0 zł)
+                    </button>
+                  )}
+
+                  {/* ⚡ Wbudowany sterownik GPU w chmurze: Modal 72B (domyślny) lub Google Colab GPU */}
                   <div style={{ display: "flex", gap: 6, marginBottom: 6 }}>
+                    <button
+                      type="button"
+                      className={`brain-model-chip ${popoverGpuTab === "modal" ? "active" : ""}`}
+                      style={{ flex: 1, minHeight: 44, justifyContent: "center", fontSize: 11.5 }}
+                      onClick={() => setPopoverGpuTab("modal")}
+                    >
+                      {popoverGpuTab === "modal" ? "✓ " : ""}⚡ Modal 72B
+                    </button>
                     <button
                       type="button"
                       className={`brain-model-chip ${popoverGpuTab === "colab" ? "active" : ""}`}
@@ -2530,14 +2600,6 @@ export default function App() {
                       onClick={() => setPopoverGpuTab("colab")}
                     >
                       {popoverGpuTab === "colab" ? "✓ " : ""}🚀 Colab GPU
-                    </button>
-                    <button
-                      type="button"
-                      className={`brain-model-chip ${popoverGpuTab === "modal" ? "active" : ""}`}
-                      style={{ flex: 1, minHeight: 44, justifyContent: "center", fontSize: 11.5 }}
-                      onClick={() => setPopoverGpuTab("modal")}
-                    >
-                      {popoverGpuTab === "modal" ? "✓ " : ""}⚡ Modal GPU (24B–72B)
                     </button>
                   </div>
                   <Suspense fallback={null}>
@@ -2554,6 +2616,7 @@ export default function App() {
                       ) : (
                         <ModalControlCard
                           compact
+                          onClosePanel={() => setShowBrainPopover(false)}
                           onConnected={() => {
                             void probeAllConfiguredModelsLive(2800);
                           }}

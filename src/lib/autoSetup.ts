@@ -157,9 +157,10 @@ export function looksLikeConnectInput(raw: string): boolean {
   if (/^(?:https?:\/\/)?(?:127\.0\.0\.1|localhost|(?:\d{1,3}\.){3}\d{1,3}):(?:11434|3230)(?:\/|\?|#|$)/i.test(trimmed)) {
     return true;
   }
-  // Pojedynczy token bez spacji (lub z prefiksem KEY= / Bearer) pasujący do wzorca klucza API
+  // Pojedynczy token bez spacji (lub z prefiksem KEY= / Bearer) pasujący do wzorca klucza API lub Modal jvllm_
   const cleaned = extractCleanConnectInput(trimmed);
   if (/\s/.test(cleaned)) return false;
+  if (/^jvllm_[A-Za-z0-9_.-]{8,}$/i.test(cleaned)) return true;
   return Boolean(detectProvider(cleaned));
 }
 
@@ -478,6 +479,23 @@ export async function connectAnything(rawInput: string): Promise<ConnectAnything
   if (/jarvis-modal:\/\//i.test(input) || /\.modal\.run\b/i.test(input)) {
     const { connectModalFromInput } = await import("./modalControl");
     const res = await connectModalFromInput(input);
+    if (res.ok) unblockConfigurationTraps({ respectOnDevicePrivacy: false });
+    return { ok: res.ok, kind: "modal", message: res.message };
+  }
+
+  // 1.6) Sam klucz Modal (jvllm_...) — wklejony gdziekolwiek (czat, onboarding, popower, Ustawienia) automatycznie podpina wdrożony Modal 72B + Voice PL!
+  if (/^jvllm_[A-Za-z0-9_.-]{8,}$/i.test(input)) {
+    const { connectModalFromInput } = await import("./modalControl");
+    const brainUrl =
+      store.settings.modalUrl && /\.modal\.run/i.test(store.settings.modalUrl)
+        ? store.settings.modalUrl
+        : "https://ajozefczak59--jarvis-brain-serve.us-east.modal.run/v1";
+    const voiceUrl =
+      store.settings.modalVoiceUrl && /\.modal\.run/i.test(store.settings.modalVoiceUrl)
+        ? store.settings.modalVoiceUrl
+        : "https://ajozefczak59--jarvis-voice-voiceservice-web.us-east.modal.run";
+    const uri = `jarvis-modal://pair?url=${encodeURIComponent(brainUrl)}&voice=${encodeURIComponent(voiceUrl)}&token=${encodeURIComponent(input)}&preset=qwen2.5-72b-awq`;
+    const res = await connectModalFromInput(uri);
     if (res.ok) unblockConfigurationTraps({ respectOnDevicePrivacy: false });
     return { ok: res.ok, kind: "modal", message: res.message };
   }
@@ -907,6 +925,10 @@ export async function selectBestWorkingBrainOneClick(): Promise<OneClickModelSel
         ? store.settings.model
         : "Qwen/Qwen2.5-72B-Instruct-AWQ");
     store.setSettings({ provider: "modal", model: modelId, freeMode: false, onDeviceOnly: false });
+    if (modalItem.state === "sleeping") {
+      const { startModalWakeInBackground } = await import("./modalControl");
+      void startModalWakeInBackground();
+    }
     return {
       ok: true,
       chosenLabel: `⚡ Modal GPU (${shortModelLabel(modelId)})`,
@@ -914,7 +936,7 @@ export async function selectBestWorkingBrainOneClick(): Promise<OneClickModelSel
       chosenModel: modelId,
       workingCount: working.length,
       brokenCount: broken.length,
-      summary: `✅ Aktywowano najmocniejszy mózg: ⚡ Modal GPU (${shortModelLabel(modelId)})${modalItem.state === "sleeping" ? " — obudzi się przy 1. pytaniu" : ` · ${modalItem.latencyMs} ms`}. Działa: ${working.length}/${items.length}.`,
+      summary: `✅ Aktywowano najmocniejszy mózg: ⚡ Modal GPU (${shortModelLabel(modelId)})${modalItem.state === "sleeping" ? " — budzę serwer w tle (możesz wyjść z ustawień)" : ` · ${modalItem.latencyMs} ms`}. Działa: ${working.length}/${items.length}.`,
     };
   }
 
@@ -989,6 +1011,30 @@ export async function selectBestWorkingBrainOneClick(): Promise<OneClickModelSel
     };
   }
 
+  // Jeśli użytkownik ma poświadczenia Google Colab, uruchom Colab autonomicznie w tle bez ręcznego klikania!
+  try {
+    const { hasColabApiCredentials, startAndConnectColabAuto } = await import("./colabAutoLauncher");
+    if (hasColabApiCredentials()) {
+      store.setSettings({ colabAutoStart: true });
+      void startAndConnectColabAuto({
+        gpu: store.settings.colabPreferredGpu || "AUTO",
+        model: store.settings.colabPreferredModel || undefined,
+        idleStopMinutes: store.settings.colabIdleStopMinutes ?? 45,
+      });
+      return {
+        ok: true,
+        chosenLabel: "🚀 Colab GPU (uruchamia się w tle)",
+        chosenProvider: "modal",
+        chosenModel: store.settings.colabPreferredModel || "auto",
+        workingCount: 0,
+        brokenCount: broken.length,
+        summary: "🚀 Uruchamiam Twój serwer Google Colab GPU w tle — możesz wrócić do czatu, połączy się sam!",
+      };
+    }
+  } catch {
+    /* ignore */
+  }
+
   const brokenList = broken.length
     ? ` Wykryte problemy: ${broken.map((b) => `${b.label} (${b.detail || "offline"})`).join("; ")}.`
     : "";
@@ -999,7 +1045,38 @@ export async function selectBestWorkingBrainOneClick(): Promise<OneClickModelSel
     chosenModel: "auto",
     workingCount: 0,
     brokenCount: broken.length,
-    summary: `⚠ Żaden podłączony model nie odpowiedział.${brokenList} Podłącz ⚡ Modal GPU poniżej albo wklej świeży klucz Gemini / Groq.`,
+    summary: `⚠ Żaden podłączony model nie odpowiedział.${brokenList} Podłącz ⚡ Modal 72B albo kliknij „📱 Zacznij bez klucza (0 zł)”!`,
+  };
+}
+
+/**
+ * 1-klik tryb dla osoby zaczynającej zupełnie od zera (bez żadnych kluczy i kont):
+ * włącza wbudowany model AI w urządzeniu (WebLLM) + lokalny Whisper + polski głos (0 zł).
+ */
+export function enableZeroKeyOfflineInstantMode(): OneClickModelSelectionResult {
+  const modelId = store.settings.webllmModel || "auto";
+  store.setSettings({
+    provider: "webllm",
+    model: modelId,
+    webllmEnabled: true,
+    localStt: true,
+    speak: true,
+    voiceMode: "system",
+    onDeviceOnly: false,
+  });
+  try {
+    resetHealth();
+  } catch {
+    /* ignore */
+  }
+  return {
+    ok: true,
+    chosenLabel: "📱 AI w urządzeniu (0 zł)",
+    chosenProvider: "webllm",
+    chosenModel: modelId,
+    workingCount: 1,
+    brokenCount: 0,
+    summary: "✅ Włączono darmowe AI w urządzeniu (0 zł, bez klucza i bez kont) — możesz od razu pisać lub rozmawiać!",
   };
 }
 

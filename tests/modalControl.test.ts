@@ -4,18 +4,26 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   MODAL_BRAIN_PRESET_CATALOG,
+  _resetModalControlForTest,
   connectModalFromInput,
   dispatchModalDeployFromApp,
+  hasPendingModalWake,
   isModalServerlessUrl,
   parseModalPairingInput,
   pollLatestModalDeployRun,
+  startModalWakeInBackground,
   wakeModalGpu,
 } from "../src/lib/modalControl";
+import {
+  STALL_MODAL_FIRST_MS,
+  STALL_MODAL_HARD_MS,
+  isModalServerlessEndpoint,
+} from "../src/lib/brain";
 import {
   analyzePolishTurnCompleteness,
   detectUserConversationalVibe,
 } from "../src/lib/liveVoicePro";
-import { connectAnything, looksLikeConnectInput } from "../src/lib/autoSetup";
+import { connectAnything, enableZeroKeyOfflineInstantMode, looksLikeConnectInput } from "../src/lib/autoSetup";
 import { store } from "../src/lib/store";
 
 const REPO_ROOT = path.resolve(__dirname, "..");
@@ -24,10 +32,12 @@ const origSettings = { ...store.settings };
 
 beforeEach(() => {
   store.setSettings({ ...origSettings });
+  _resetModalControlForTest();
 });
 
 afterEach(() => {
   store.setSettings({ ...origSettings });
+  _resetModalControlForTest();
   vi.unstubAllGlobals();
 });
 
@@ -149,6 +159,89 @@ describe("modalControl — uruchamianie, wybudzanie i parowanie Modal Serverless
     expect(out.ok).toBe(true);
     expect(out.kind).toBe("modal");
     expect(store.settings.modalUrl).toBe("https://demo--jarvis-brain-serve.modal.run/v1");
+
+    // Wklejenie samego klucza Modal (jvllm_...) również automatycznie podpina Modal 72B + Voice PL
+    expect(looksLikeConnectInput("jvllm_demo_test_key_123456")).toBe(true);
+    store.setSettings({ modalUrl: "", modalVoiceUrl: "" });
+    const outKey = await connectAnything("jvllm_demo_test_key_123456");
+    expect(outKey.ok).toBe(true);
+    expect(outKey.kind).toBe("modal");
+    expect(store.settings.modalUrl).toContain(".modal.run");
+    expect(store.settings.modalVoiceUrl).toContain(".modal.run");
+    expect(store.settings.provider).toBe("modal");
+  });
+
+  it("connectModalFromInput zwraca uczciwy błąd (authError=true, ok=false) przy błędnym kluczu VLLM_API_KEY zamiast fałszywego Online", async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (String(url).includes("/v1/models")) {
+        return new Response("Unauthorized", { status: 401 });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    });
+
+    const res = await connectModalFromInput(
+      "jarvis-modal://pair?url=https%3A%2F%2Fdemo--jarvis-brain-serve.modal.run&voice=https%3A%2F%2Fdemo--jarvis-voice-web.modal.run&token=wrong_key_1234",
+      { fetchImpl: fetchMock as unknown as typeof fetch, timeoutMs: 2000, backgroundWake: false },
+    );
+
+    expect(res.ok).toBe(false);
+    expect(res.status.state).toBe("error");
+    expect(res.status.authError).toBe(true);
+    expect(res.status.brainOnline).toBe(false);
+    expect(res.message).toMatch(/401|VLLM_API_KEY/i);
+  });
+
+  it("startModalWakeInBackground przeżywa przejściowy spadek sieci i czeka aż wstanie Mózg 72B (nie kończy przedwcześnie gdy wstanie sam Głos)", async () => {
+    let brainAttempts = 0;
+    const fetchMock = vi.fn(async (url: string) => {
+      if (String(url).includes("voice")) {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      if (String(url).includes("/v1/models")) {
+        brainAttempts++;
+        if (brainAttempts === 1) throw new TypeError("Failed to fetch"); // symulacja zawieszenia WebView Androida
+        if (brainAttempts === 2) return new Response("Starting", { status: 503 });
+        return new Response(JSON.stringify({ data: [{ id: "Qwen/Qwen2.5-72B-Instruct-AWQ" }] }), { status: 200 });
+      }
+      return new Response("Starting", { status: 503 });
+    });
+
+    store.setSettings({
+      provider: "modal",
+      modalUrl: "https://demo--jarvis-brain-serve.modal.run/v1",
+      modalVoiceUrl: "https://demo--jarvis-voice-web.modal.run",
+      keys: { ...store.settings.keys, modal: "demo_valid_modal_key" },
+    });
+
+    const wakeP = startModalWakeInBackground({
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      maxWaitMs: 5000,
+      roundTimeoutMs: 500,
+      pauseMs: 20,
+    });
+    expect(hasPendingModalWake()).toBe(true);
+
+    const finalSt = await wakeP;
+    expect(brainAttempts).toBe(3);
+    expect(finalSt.state).toBe("online");
+    expect(finalSt.brainOnline).toBe(true);
+    expect(finalSt.voiceOnline).toBe(true);
+    expect(finalSt.activeModel).toBe("Qwen/Qwen2.5-72B-Instruct-AWQ");
+    expect(hasPendingModalWake()).toBe(false);
+  });
+
+  it("brain.ts rozpoznaje Modal Serverless i daje pełny budżet zimnego startu (nie ubija 72B po 22 s) + tryb bez klucza 0 zł działa 1 klikiem", () => {
+    expect(isModalServerlessEndpoint("https://demo--jarvis-brain-serve.modal.run/v1")).toBe(true);
+    expect(isModalServerlessEndpoint("https://demo.trycloudflare.com/v1")).toBe(false);
+    expect(STALL_MODAL_FIRST_MS).toBeGreaterThanOrEqual(100_000);
+    expect(STALL_MODAL_HARD_MS).toBeGreaterThanOrEqual(150_000);
+
+    const zeroKey = enableZeroKeyOfflineInstantMode();
+    expect(zeroKey.ok).toBe(true);
+    expect(store.settings.provider).toBe("webllm");
+    expect(store.settings.webllmEnabled).toBe(true);
+    expect(store.settings.localStt).toBe(true);
+    expect(store.settings.speak).toBe(true);
   });
 });
 

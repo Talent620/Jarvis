@@ -198,7 +198,7 @@ const defaultSettings: Settings = {
   micDeviceId: "",
   googleClientId: "",
   googleClientSecret: "",
-  colabAutoStart: false,
+  colabAutoStart: true,
   colabPreferredGpu: "AUTO",
   colabPreferredModel: "AUTO (najmocniejszy dopasowany do GPU)",
   colabQuotaProject: "",

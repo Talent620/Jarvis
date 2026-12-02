@@ -377,18 +377,26 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
       }}
     >
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-        <div style={{ fontWeight: 700, fontSize: compact ? 12.5 : 13.5, color: "#e0f2fe" }}>
-          🚀 Google Colab Auto-Start (z wnętrza JARVIS-a)
+        <div style={{ fontWeight: 700, fontSize: compact ? 13 : 14, color: "#e0f2fe" }}>
+          🚀 Google Colab GPU — w pełni autonomiczny
         </div>
-        <span style={{ fontSize: 11.5, color: colabStatus.state === "online" ? "#4ade80" : "#93c5fd" }}>
+        <span style={{ fontSize: 12, fontWeight: 600, color: colabStatus.state === "online" ? "#4ade80" : "#93c5fd" }}>
           {statusBadge}
         </span>
+      </div>
+
+      <div className="muted" style={{ fontSize: 12, lineHeight: 1.4 }}>
+        {colabStatus.state === "online"
+          ? `Połączono (${selectedModelMeta.label}). Możesz pisać i rozmawiać na żywo!`
+          : isAuthed
+            ? `Konto Google podłączone${autoStart ? " · uruchamia się automatycznie w tle" : ""}. Kliknij start — możesz wyjść z aplikacji podczas ładowania.`
+            : "Podłącz raz konto Google poniżej (plik token.json), a potem Colab uruchamia się już sam bez Twojego udziału."}
       </div>
 
       {/* Pasek postępu podczas samo-uruchamiania */}
       {isRunningPhase && (
         <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-          <div style={{ width: "100%", height: 6, borderRadius: 99, background: "rgba(148,163,184,0.22)", overflow: "hidden" }}>
+          <div style={{ width: "100%", height: 7, borderRadius: 99, background: "rgba(148,163,184,0.22)", overflow: "hidden" }}>
             <div
               style={{
                 width: `${Math.max(8, Math.min(100, autoState.pct))}%`,
@@ -399,80 +407,25 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
             />
           </div>
           <div style={{ fontSize: 11.5, color: "#7dd3fc" }}>
-            ⚡ Ładowanie działa w tle — możesz spokojnie zamknąć Ustawienia i rozmawiać (postęp zobaczysz na głównym ekranie).
+            ⚡ Ładowanie działa w tle — możesz wyjść z ustawień lub przełączyć aplikację (dokończy automatycznie po powrocie).
           </div>
         </div>
       )}
 
-      {/* Wybór GPU, modelu i auto-stopu CU */}
-      <div style={{ display: "grid", gridTemplateColumns: compact ? "1fr 1fr" : "repeat(auto-fit, minmax(150px, 1fr))", gap: 6 }}>
-        <label style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 11, color: "#94a3b8" }}>
-          Karta GPU (1150 CU)
-          <select
-            value={gpu}
-            onChange={(e) => handleGpuChange(e.target.value as ColabGpuTarget)}
-            style={{ fontSize: 12, padding: "6px 8px", borderRadius: 8 }}
-          >
-            <option value="AUTO">✨ AUTO (L4 → A100 → T4)</option>
-            <option value="L4">⚡ NVIDIA L4 (24 GB · ~4.8 CU/h)</option>
-            <option value="A100">👑 NVIDIA A100 (40/80 GB · 35B/70B)</option>
-            <option value="T4">💚 NVIDIA T4 (16 GB · ~1.9 CU/h)</option>
-            <option value="H100">🚀 NVIDIA H100 (80 GB · turbo)</option>
-          </select>
-        </label>
-
-        <label style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 11, color: "#94a3b8" }}>
-          Model AI
-          <select
-            value={model}
-            onChange={(e) => handleModelChange(e.target.value)}
-            style={{ fontSize: 12, padding: "6px 8px", borderRadius: 8 }}
-          >
-            {COLAB_AUTO_MODEL_CATALOG.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.badge} {m.label}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        {!compact && (
-          <label style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 11, color: "#94a3b8" }}>
-            Auto-wyłączanie (oszczędzaj CU)
-            <select
-              value={idleMin}
-              onChange={(e) => handleIdleChange(Number(e.target.value))}
-              style={{ fontSize: 12, padding: "6px 8px", borderRadius: 8 }}
-            >
-              <option value={20}>Po 20 min ciszy</option>
-              <option value={45}>Po 45 min ciszy (zalecane)</option>
-              <option value={90}>Po 90 min ciszy</option>
-              <option value={180}>Po 3 godzinach</option>
-            </select>
-          </label>
-        )}
-      </div>
-
-      {!compact && (
-        <div className="muted" style={{ fontSize: 11.5 }}>
-          {selectedModelMeta.badge} {selectedModelMeta.tagline}
-        </div>
-      )}
-
-      {/* Główne przyciski 1-klik */}
+      {/* Główne przyciski 1-klik (prosto i czytelnie) */}
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
         <button
           type="button"
           className="btn primary"
           disabled={Boolean(busy) || isRunningPhase}
           onClick={() => void handleStartAndConnect()}
-          style={{ fontSize: compact ? 12 : 12.5, minHeight: 44 }}
+          style={{ flex: "1 1 180px", marginTop: 0, fontSize: 12.5, minHeight: 44 }}
         >
           {busy === "start" || isRunningPhase
             ? `⏳ Ładuję w tle… (${autoState.pct || 10}%)`
             : colabStatus.state === "online"
-              ? "🔄 Sprawdź / Przełącz GPU"
-              : "🚀 Uruchom i połącz Colab GPU"}
+              ? "✓ Colab gotowy (sprawdź / przełącz)"
+              : "🚀 Uruchom Colab GPU (1 klik)"}
         </button>
 
         {isRunningPhase && onClosePanel && (
@@ -481,7 +434,9 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
             className="btn"
             onClick={onClosePanel}
             style={{
-              fontSize: 12.5,
+              flex: "1 1 150px",
+              marginTop: 0,
+              fontSize: 12,
               minHeight: 44,
               borderColor: "rgba(56,189,248,0.55)",
               color: "#7dd3fc",
@@ -497,46 +452,122 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
             className="btn"
             disabled={Boolean(busy)}
             onClick={() => void handleStop()}
-            style={{ fontSize: compact ? 12 : 12.5, borderColor: "rgba(248,113,113,0.45)", color: "#fca5a5" }}
+            style={{ width: "auto", marginTop: 0, minHeight: 44, fontSize: 12, borderColor: "rgba(248,113,113,0.45)", color: "#fca5a5" }}
           >
-            {busy === "stop" ? "⏳ Wyłączam…" : "⏹ Zatrzymaj GPU (0 CU)"}
+            {busy === "stop" ? "⏳ Wyłączam…" : "⏹ Zatrzymaj GPU"}
           </button>
         )}
 
-        <button
-          type="button"
-          className="btn"
-          onClick={handleAutoStartToggle}
-          style={{
-            fontSize: compact ? 11.5 : 12,
-            borderColor: autoStart ? "rgba(34,197,94,0.5)" : undefined,
-            color: autoStart ? "#86efac" : undefined,
-          }}
-        >
-          {autoStart ? "⚡ Auto-start: WŁ." : "⚡ Auto-start: WYŁ."}
-        </button>
-
-        {!compact && (
+        {!isAuthed && (
           <button
             type="button"
             className="btn"
-            disabled={Boolean(busy)}
-            onClick={() => void handleCheckAccount()}
-            style={{ fontSize: 12 }}
+            onClick={() => setShowAuthBox((v) => !v)}
+            style={{ width: "auto", marginTop: 0, minHeight: 44, fontSize: 12 }}
           >
-            {busy === "check" ? "⏳…" : "🔍 Sprawdź konto"}
+            {showAuthBox ? "▲ Ukryj logowanie" : "🔑 Połącz konto Google"}
           </button>
         )}
-
-        <button
-          type="button"
-          className="btn"
-          onClick={() => setShowAuthBox((v) => !v)}
-          style={{ fontSize: compact ? 11.5 : 12 }}
-        >
-          {showAuthBox ? "▲ Ukryj logowanie Google" : isAuthed ? "🔑 Konto Google ✓" : "🔑 Połącz konto Google"}
-        </button>
       </div>
+
+      {/* Opcje modelu, karty GPU, auto-startu i konta — zwinięte dla prostoty */}
+      <details style={{ marginTop: 2 }}>
+        <summary className="muted" style={{ cursor: "pointer", fontSize: 12, padding: "4px 0" }}>
+          ⚙ Zmień model, kartę GPU, auto-start lub konto Google ▾
+        </summary>
+        <div style={{ display: "grid", gap: 8, marginTop: 8 }}>
+          <div style={{ display: "grid", gridTemplateColumns: compact ? "1fr" : "repeat(auto-fit, minmax(150px, 1fr))", gap: 6 }}>
+            <label style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 11, color: "#94a3b8" }}>
+              Karta GPU
+              <select
+                value={gpu}
+                onChange={(e) => handleGpuChange(e.target.value as ColabGpuTarget)}
+                style={{ fontSize: 12, padding: "6px 8px", borderRadius: 8, minHeight: 44 }}
+              >
+                <option value="AUTO">✨ AUTO (L4 → A100 → T4)</option>
+                <option value="L4">⚡ NVIDIA L4 (24 GB · ~4.8 CU/h)</option>
+                <option value="A100">👑 NVIDIA A100 (40/80 GB · 35B/70B)</option>
+                <option value="T4">💚 NVIDIA T4 (16 GB · ~1.9 CU/h)</option>
+                <option value="H100">🚀 NVIDIA H100 (80 GB · turbo)</option>
+              </select>
+            </label>
+
+            <label style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 11, color: "#94a3b8" }}>
+              Model AI
+              <select
+                value={model}
+                onChange={(e) => handleModelChange(e.target.value)}
+                style={{ fontSize: 12, padding: "6px 8px", borderRadius: 8, minHeight: 44 }}
+              >
+                {COLAB_AUTO_MODEL_CATALOG.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.badge} {m.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            {!compact && (
+              <label style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 11, color: "#94a3b8" }}>
+                Auto-wyłączanie (oszczędzaj CU)
+                <select
+                  value={idleMin}
+                  onChange={(e) => handleIdleChange(Number(e.target.value))}
+                  style={{ fontSize: 12, padding: "6px 8px", borderRadius: 8, minHeight: 44 }}
+                >
+                  <option value={20}>Po 20 min ciszy</option>
+                  <option value={45}>Po 45 min ciszy (zalecane)</option>
+                  <option value={90}>Po 90 min ciszy</option>
+                  <option value={180}>Po 3 godzinach</option>
+                </select>
+              </label>
+            )}
+          </div>
+
+          <div className="muted" style={{ fontSize: 11.5 }}>
+            {selectedModelMeta.badge} {selectedModelMeta.tagline}
+          </div>
+
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+            <button
+              type="button"
+              className="btn"
+              onClick={handleAutoStartToggle}
+              style={{
+                width: "auto",
+                marginTop: 0,
+                minHeight: 44,
+                fontSize: 12,
+                borderColor: autoStart ? "rgba(34,197,94,0.5)" : undefined,
+                color: autoStart ? "#86efac" : undefined,
+              }}
+            >
+              {autoStart ? "⚡ Auto-start: WŁ." : "⚡ Auto-start: WYŁ."}
+            </button>
+
+            {!compact && (
+              <button
+                type="button"
+                className="btn"
+                disabled={Boolean(busy)}
+                onClick={() => void handleCheckAccount()}
+                style={{ width: "auto", marginTop: 0, minHeight: 44, fontSize: 12 }}
+              >
+                {busy === "check" ? "⏳…" : "🔍 Sprawdź konto"}
+              </button>
+            )}
+
+            <button
+              type="button"
+              className="btn"
+              onClick={() => setShowAuthBox((v) => !v)}
+              style={{ width: "auto", marginTop: 0, minHeight: 44, fontSize: 12 }}
+            >
+              {showAuthBox ? "▲ Ukryj logowanie Google" : isAuthed ? "🔑 Zmień konto Google ✓" : "🔑 Połącz konto Google"}
+            </button>
+          </div>
+        </div>
+      </details>
 
       {/* Zwijalny panel jednorazowego logowania do Google Colab API / CLI */}
       {showAuthBox && (

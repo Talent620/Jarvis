@@ -150,53 +150,65 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
               </>
             ) : (
               <>
-                <p className="muted" style={{ fontSize: 13, lineHeight: 1.55 }}>
-                  Wklej <b>cokolwiek</b>: darmowy klucz{" "}
+                <button
+                  type="button"
+                  className="btn primary onboard-cta"
+                  style={{ width: "100%", minHeight: 48, marginBottom: 10 }}
+                  disabled={testing}
+                  onClick={() => void handleAutoSetup(true)}
+                >
+                  {testing ? "⏳ Włączam…" : "📱 Zacznij od razu bez klucza (0 zł)"}
+                </button>
+                <p className="muted" style={{ fontSize: 12.5, lineHeight: 1.5, marginBottom: 8 }}>
+                  Masz klucz{" "}
+                  <b>Modal 72B</b>, darmowy{" "}
                   <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)" }}>
                     Gemini
-                  </a>{" "}
-                  /{" "}
+                  </a>
+                  {" / "}
                   <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)" }}>
                     Groq
                   </a>
-                  , plik <code>token.json</code> (auto-start Colab GPU), kod <code>jarvis-colab://</code> lub adres Ollamy — JARVIS sam wszystko rozpozna.
+                  {" "}lub token Google Colab? Wklej poniżej — JARVIS sam go rozpozna:
                 </p>
                 <div style={{ display: "flex", gap: 8, width: "100%" }}>
                   <input
                     value={key}
-                    placeholder="Klucz API, token.json, jarvis-colab:// lub http://127.0.0.1:11434…"
+                    placeholder="Wklej klucz AI lub token…"
                     onChange={(e) => setKey(e.target.value)}
                     onKeyDown={(e) => e.key === "Enter" && addKey()}
-                    style={{ flex: 1, minWidth: 0 }}
+                    style={{ flex: 1, minWidth: 0, minHeight: 44 }}
                   />
-                  <button className="btn primary" style={{ width: "auto", marginTop: 0 }} onClick={addKey} disabled={!key.trim() || testing}>
+                  <button className="btn primary" style={{ width: "auto", marginTop: 0, minHeight: 44 }} onClick={addKey} disabled={!key.trim() || testing}>
                     {testing ? "⏳" : "Połącz"}
                   </button>
                 </div>
 
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "center", width: "100%", marginTop: 10 }}>
-                  <button type="button" className="btn" style={{ width: "auto", marginTop: 0, fontSize: 12, padding: "8px 11px" }} disabled={testing} onClick={() => void handleAutoSetup(false)}>
-                    ✨ Wykryj sam (Ollama / Live)
-                  </button>
-                  <button type="button" className="btn" style={{ width: "auto", marginTop: 0, fontSize: 12, padding: "8px 11px" }} disabled={testing} onClick={() => void handleColabOneClick()}>
-                    🚀 Połącz Colab ze schowka
-                  </button>
-                  <a
-                    className="btn"
-                    href={COLAB_NOTEBOOK_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    style={{ width: "auto", marginTop: 0, fontSize: 12, padding: "8px 11px", textDecoration: "none", display: "inline-flex", alignItems: "center" }}
-                  >
-                    ↗ Otwórz Colab 1-KLIK
-                  </a>
-                  <button type="button" className="btn" style={{ width: "auto", marginTop: 0, fontSize: 12, padding: "8px 11px" }} disabled={testing} onClick={() => void handleAutoSetup(true)}>
-                    📱 Start 0 zł offline (bez klucza)
-                  </button>
-                </div>
+                <details style={{ width: "100%", marginTop: 10 }}>
+                  <summary className="muted" style={{ cursor: "pointer", fontSize: 12, padding: "4px 0" }}>
+                    ⚙ Więcej opcji (Google Colab / lokalny serwer PC) ▾
+                  </summary>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "center", width: "100%", marginTop: 8 }}>
+                    <button type="button" className="btn" style={{ width: "auto", marginTop: 0, minHeight: 44, fontSize: 12, padding: "8px 11px" }} disabled={testing} onClick={() => void handleAutoSetup(false)}>
+                      ✨ Wykryj lokalny serwer
+                    </button>
+                    <button type="button" className="btn" style={{ width: "auto", marginTop: 0, minHeight: 44, fontSize: 12, padding: "8px 11px" }} disabled={testing} onClick={() => void handleColabOneClick()}>
+                      🚀 Połącz Colab ze schowka
+                    </button>
+                    <a
+                      className="btn"
+                      href={COLAB_NOTEBOOK_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ width: "auto", marginTop: 0, minHeight: 44, fontSize: 12, padding: "8px 11px", textDecoration: "none", display: "inline-flex", alignItems: "center" }}
+                    >
+                      ↗ Otwórz Colab 1-KLIK
+                    </a>
+                  </div>
+                </details>
 
                 {keyMsg && <p className="muted" style={{ marginTop: 8, fontSize: 12.5 }}>{keyMsg}</p>}
-                <button className="onboard-skip" onClick={next}>Pomiń — skonfiguruję później</button>
+                <button className="onboard-skip" onClick={next}>Pomiń — ustawię później</button>
               </>
             )}
           </>

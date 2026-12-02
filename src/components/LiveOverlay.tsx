@@ -62,7 +62,14 @@ import { useModalFocusTrap } from "./Modal";
 import ModalControlCard from "./ModalControlCard";
 import ColabAutoControlCard from "./ColabAutoControlCard";
 import Hologram from "./Hologram";
-import { isModalServerlessUrl, wakeModalGpu } from "../lib/modalControl";
+import {
+  getModalStatus,
+  isModalServerlessUrl,
+  keepModalWarmOnce,
+  startModalWakeInBackground,
+  subscribeModalStatus,
+  type ModalRuntimeStatus,
+} from "../lib/modalControl";
 import {
   hasColabApiCredentials,
   maybeAutoStartColabInBackground,
@@ -165,6 +172,7 @@ export default function LiveOverlay({
     fellBack?: boolean;
   } | null>(null);
   const [colabStatus, setColabStatus] = useState<ColabRuntimeStatus>(() => getColabStatus());
+  const [modalStatus, setModalStatus] = useState<ModalRuntimeStatus>(() => getModalStatus());
   const [colabBalanceCu, setColabBalanceCu] = useState<number>(() => getColabUsageSummary(store.settings.modalUrl).remainingPoolCu);
   const [colabActionBusy, setColabActionBusy] = useState(false);
   const [showModelPicker, setShowModelPicker] = useState(false);
@@ -250,8 +258,13 @@ export default function LiveOverlay({
         toast(`🚀 Colab GPU gotowy (${st.gpu || "GPU"}) — Rozmowa na żywo działa na Colab!`);
       }
     });
+    const offModal = subscribeModalStatus(setModalStatus);
     const offTel = subscribeColabTelemetry(refreshBal);
-    if (isActiveBrainColab(store.settings)) {
+
+    const hasModal = isModalServerlessUrl(store.settings.modalUrl) || isModalServerlessUrl(store.settings.modalVoiceUrl);
+    if (hasModal && !isActiveBrainColab(store.settings)) {
+      void startModalWakeInBackground();
+    } else if (isActiveBrainColab(store.settings)) {
       void checkActiveColabHealth(6500, { silent: true }).then((st) => {
         if (st.state !== "online" && store.settings.colabAutoStart) {
           void maybeAutoStartColabInBackground("live-open");
@@ -259,18 +272,29 @@ export default function LiveOverlay({
       });
     } else if (store.settings.colabAutoStart) {
       void maybeAutoStartColabInBackground("live-open");
-    } else if (isModalServerlessUrl(store.settings.modalUrl) || isModalServerlessUrl(store.settings.modalVoiceUrl)) {
-      void wakeModalGpu({ timeoutMs: 25_000 });
     }
+
     const iv = setInterval(() => {
       if (isActiveBrainColab(store.settings) && document.visibilityState === "visible" && stateRef.current !== "thinking") {
         void checkActiveColabHealth(8000, { silent: true });
       }
     }, 20_000);
+    // Delikatny keep-alive Modal WYŁĄCZNIE gdy okno rozmowy na żywo jest otwarte (żeby nie zasypiał po 60 s pauzy!)
+    const modalWarmIv = setInterval(() => {
+      if (
+        document.visibilityState === "visible" &&
+        stateRef.current !== "thinking" &&
+        (isModalServerlessUrl(store.settings.modalUrl) || isModalServerlessUrl(store.settings.modalVoiceUrl))
+      ) {
+        void keepModalWarmOnce();
+      }
+    }, 45_000);
     return () => {
       off();
+      offModal();
       offTel();
       clearInterval(iv);
+      clearInterval(modalWarmIv);
     };
   }, []);
 
@@ -1005,28 +1029,29 @@ export default function LiveOverlay({
             <button
               type="button"
               className={`live-badge clickable ${engine === "loop" && isModalServerlessUrl(store.settings.modalUrl) && !liveFallbackProvider ? "ok" : ""}`}
-              title="Włącz lub połącz Modal Serverless GPU (Qwen2.5 72B + głos PL)"
+              title="Włącz lub wybudź Modal 72B (+ Polski głos)"
               onClick={() => {
                 setLoopMetrics(null);
                 if (isModalServerlessUrl(store.settings.modalUrl) && primaryKey("modal")) {
                   const modalModel =
-                    store.settings.model && store.settings.model !== "auto"
+                    modalStatus.activeModel ||
+                    (store.settings.provider === "modal" && store.settings.model && store.settings.model !== "auto"
                       ? store.settings.model
-                      : "Qwen/Qwen2.5-72B-Instruct-AWQ";
+                      : "Qwen/Qwen2.5-72B-Instruct-AWQ");
                   store.setSettings({ provider: "modal", model: modalModel, freeMode: false, onDeviceOnly: false });
                   setEngine("loop");
                   startEngine("loop");
-                  void wakeModalGpu({ timeoutMs: 25_000 });
-                  toast(`⚡ Rozmowa na żywo: Modal GPU (${shortModelLabel(modalModel)})`);
+                  void startModalWakeInBackground();
+                  toast(`⚡ Rozmowa na żywo: Modal 72B (${shortModelLabel(modalModel)})`);
                 } else {
                   setPickerGpuTab("modal");
                   setShowModelPicker(true);
                   setShowStudioDrawer(false);
-                  toast("⚡ Wklej klucz VLLM_API_KEY w karcie Modal poniżej i kliknij Włącz Modal 72B (1 klik).");
+                  toast("⚡ Wklej klucz Modal poniżej i kliknij Włącz Modal 72B (1 klik).");
                 }
               }}
             >
-              ⚡ Modal 72B
+              {modalStatus.state === "waking" ? `⏳ Modal ${modalStatus.pct || 20}%` : "⚡ Modal 72B"}
             </button>
             {(isColabConfigured() || hasColabApiCredentials()) && (
               <button
@@ -1111,6 +1136,40 @@ export default function LiveOverlay({
             </button>
           </div>
         </div>
+
+        {modalStatus.state === "waking" && (
+          <div
+            role="status"
+            aria-live="polite"
+            style={{
+              width: "100%",
+              maxWidth: 520,
+              padding: "6px 10px",
+              borderRadius: 10,
+              background: "rgba(250, 204, 21, 0.12)",
+              border: "1px solid rgba(250, 204, 21, 0.35)",
+              fontSize: 11.5,
+              color: "#fef08a",
+              display: "grid",
+              gap: 4,
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+              <span>⚡ Modal 72B budzi się ({modalStatus.pct || 20}%) — za chwilę odpowie</span>
+              <span style={{ opacity: 0.85 }}>{modalStatus.elapsedSec != null ? `${modalStatus.elapsedSec} s` : ""}</span>
+            </div>
+            <div style={{ width: "100%", height: 4, borderRadius: 99, background: "rgba(148,163,184,0.22)", overflow: "hidden" }}>
+              <div
+                style={{
+                  width: `${Math.max(12, Math.min(100, modalStatus.pct || 20))}%`,
+                  height: "100%",
+                  background: "linear-gradient(90deg, #38bdf8, #22c55e)",
+                  transition: "width 0.4s ease",
+                }}
+              />
+            </div>
+          </div>
+        )}
 
         {/* 4 szybkie style rozmowy + 1-klik 18+ bez filtra — zawsze pod kciukiem */}
         <div className="live-persona-strip" role="group" aria-label="Styl rozmowy na żywo">

@@ -25,6 +25,7 @@ import { applyQuickModelChoice, listReadyQuickModels } from "../lib/modelHub";
 import { runAutonomousSelfRepair } from "../lib/selfRepairAgent";
 import {
   connectAnything,
+  enableZeroKeyOfflineInstantMode,
   executeReadinessFix,
   inspectJarvisReadiness,
   pingActiveBrain,
@@ -1022,6 +1023,38 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                         </div>
                       );
                     })}
+                    {!liveModelSnap.items.some((it) => it.state === "online" || it.state === "sleeping" || it.state === "ready") && (
+                      <div
+                        className="row"
+                        style={{
+                          padding: "7px 10px",
+                          borderRadius: 10,
+                          border: "1px dashed rgba(34, 197, 94, 0.45)",
+                          background: "rgba(34, 197, 94, 0.06)",
+                          gap: 8,
+                        }}
+                      >
+                        <div style={{ fontSize: 12, lineHeight: 1.35 }}>
+                          <b>📱 Zacznij od razu bez klucza (0 zł)</b>
+                          <div className="muted" style={{ fontSize: 11 }}>
+                            Wbudowany model AI + mikrofon + polski głos prosto w urządzeniu
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn primary"
+                          style={{ width: "auto", marginTop: 0, minHeight: 44, padding: "6px 11px", fontSize: 11.5 }}
+                          onClick={() => {
+                            const r = enableZeroKeyOfflineInstantMode();
+                            setS((p) => ({ ...p, ...store.settings }));
+                            setUniversalMsg(r.summary);
+                            toast(r.summary);
+                          }}
+                        >
+                          📱 Włącz (0 zł)
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   {/* Kafelki 1-klik dla wszystkich gotowych modeli */}
@@ -1045,199 +1078,204 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                     ))}
                   </div>
 
-                  {/* Dokładny wybór Dostawcy i konkretnego Modelu — od razu widoczny, nieukryty */}
-                  <div style={{ display: "grid", gap: 8, marginTop: 10 }}>
-                    <div className="field" style={{ marginBottom: 0 }}>
-                      <label style={{ fontSize: 12 }}>Dostawca AI (lub zostaw Auto)</label>
-                      <select
-                        value={s.provider}
-                        style={{ minHeight: 44 }}
-                        onChange={(e) => {
-                          set({ provider: e.target.value, model: "auto" });
-                          if (e.target.value === "ollama") void warmNow();
-                        }}
-                      >
-                        <option value="auto">✨ Auto — sam wybiera najlepszy podłączony mózg (zalecane)</option>
-                        {PROVIDER_LIST.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {providerReady(p.id) ? "🟢 " : "⚪ "}{p.label}{providerReady(p.id) ? " (gotowy)" : " — dodaj klucz niżej"}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    {s.provider === "auto" ? (
-                      !autoTarget ? (
-                        <div className="muted" style={{ fontSize: 12, color: "var(--gold)" }}>
-                          ⚠ Brak podłączonego klucza lub serwera — uruchom <b>Colab GPU</b> w sekcji 2 albo wklej darmowy klucz w sekcji 3.
-                        </div>
-                      ) : (
-                        <div className="muted" style={{ fontSize: 11.5 }}>
-                          💡 W trybie <b>Auto</b> JARVIS sam przełącza na zapasowy model, gdy jeden serwer jest zajęty lub wyczerpie limit. Chcesz wybrać konkretny model z listy (np. Gemini Flash vs Pro)? Wybierz dostawcę powyżej.
-                        </div>
-                      )
-                    ) : (
+                  {/* Ręczny wybór dostawcy, konkretnego modelu i trybu — zwinięty, żeby ekran był czysty dla każdego */}
+                  <details style={{ marginTop: 10 }}>
+                    <summary className="muted" style={{ cursor: "pointer", fontSize: 12, padding: "4px 0" }}>
+                      ⚙ Ręczny wybór dostawcy, konkretnego modelu i trybu myślenia ▾
+                    </summary>
+                    <div style={{ display: "grid", gap: 8, marginTop: 8 }}>
                       <div className="field" style={{ marginBottom: 0 }}>
-                        <label style={{ fontSize: 12 }}>Konkretny model ({PROVIDERS[s.provider as ProviderId]?.label || s.provider})</label>
-                        <select value={s.model} style={{ minHeight: 44 }} onChange={(e) => set({ model: e.target.value })}>
-                          <option value="auto">
-                            🔵 Auto — domyślny dostawcy
-                            {PROVIDERS[s.provider as ProviderId]?.defaultModel
-                              ? ` (${modelLabel(s.provider as ProviderId, PROVIDERS[s.provider as ProviderId].defaultModel)})`
-                              : ""}
-                          </option>
-                          {s.model && s.model !== "auto" && !modelOptions.some((m) => m.id === s.model) && (
-                            <option value={s.model}>🚀 {s.model} (aktywny model Colab / zdalny)</option>
+                        <label style={{ fontSize: 12 }}>Dostawca AI (lub zostaw Auto)</label>
+                        <select
+                          value={s.provider}
+                          style={{ minHeight: 44 }}
+                          onChange={(e) => {
+                            set({ provider: e.target.value, model: "auto" });
+                            if (e.target.value === "ollama") void warmNow();
+                          }}
+                        >
+                          <option value="auto">✨ Auto — sam wybiera najlepszy podłączony mózg (zalecane)</option>
+                          {PROVIDER_LIST.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {providerReady(p.id) ? "🟢 " : "⚪ "}{p.label}{providerReady(p.id) ? " (gotowy)" : " — dodaj klucz niżej"}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {s.provider === "auto" ? (
+                        !autoTarget ? (
+                          <div className="muted" style={{ fontSize: 12, color: "var(--gold)" }}>
+                            ⚠ Brak podłączonego klucza lub serwera — uruchom <b>Modal / Colab GPU</b> w sekcji 2 albo wklej darmowy klucz w sekcji 3.
+                          </div>
+                        ) : (
+                          <div className="muted" style={{ fontSize: 11.5 }}>
+                            💡 W trybie <b>Auto</b> JARVIS sam przełącza na zapasowy model, gdy jeden serwer jest zajęty lub wyczerpie limit.
+                          </div>
+                        )
+                      ) : (
+                        <div className="field" style={{ marginBottom: 0 }}>
+                          <label style={{ fontSize: 12 }}>Konkretny model ({PROVIDERS[s.provider as ProviderId]?.label || s.provider})</label>
+                          <select value={s.model} style={{ minHeight: 44 }} onChange={(e) => set({ model: e.target.value })}>
+                            <option value="auto">
+                              🔵 Auto — domyślny dostawcy
+                              {PROVIDERS[s.provider as ProviderId]?.defaultModel
+                                ? ` (${modelLabel(s.provider as ProviderId, PROVIDERS[s.provider as ProviderId].defaultModel)})`
+                                : ""}
+                            </option>
+                            {s.model && s.model !== "auto" && !modelOptions.some((m) => m.id === s.model) && (
+                              <option value={s.model}>🚀 {s.model} (aktywny model Colab / zdalny)</option>
+                            )}
+                            {modelOptions.map((m) => {
+                              const bdg = modelBadges(m.label);
+                              return (
+                                <option key={m.id} value={m.id}>
+                                  {bdg ? `${bdg} ` : ""}{m.label}
+                                </option>
+                              );
+                            })}
+                          </select>
+                          {!providerReady(s.provider as ProviderId) && (
+                            <span className="muted" style={{ fontSize: 12, color: "var(--gold)", display: "block", marginTop: 4 }}>
+                              ⚠ Ten dostawca nie jest jeszcze podłączony — {s.provider === "ollama" ? "podaj adres Ollamy w zaawansowanych" : s.provider === "modal" ? "włącz Modal / Colab w sekcji 2" : "wklej klucz w sekcji 3 niżej"}.
+                            </span>
                           )}
-                          {modelOptions.map((m) => {
-                            const bdg = modelBadges(m.label);
+                          {s.provider === "modal" && (
+                            <details style={{ marginTop: 6 }}>
+                              <summary className="muted" style={{ cursor: "pointer", fontSize: 12 }}>
+                                ⚙ Ręczny adres endpointu vLLM / Modal / Colab ({s.modalUrl ? "ustawiony" : "pusty"})
+                              </summary>
+                              <div style={{ marginTop: 6, display: "grid", gap: 6 }}>
+                                <input
+                                  value={s.modalUrl || ""}
+                                  placeholder="https://...trycloudflare.com/v1 lub https://...modal.run/v1"
+                                  onChange={(e) => set({ modalUrl: e.target.value })}
+                                  spellCheck={false}
+                                  style={{ fontFamily: "monospace", fontSize: 12.5, minHeight: 44 }}
+                                />
+                                <input
+                                  type="password"
+                                  value={s.keys.modal || ""}
+                                  placeholder="Token API (Colab lub VLLM_API_KEY)"
+                                  onChange={(e) => setKey("modal", e.target.value)}
+                                  spellCheck={false}
+                                  style={{ fontFamily: "monospace", fontSize: 12.5, minHeight: 44 }}
+                                />
+                              </div>
+                            </details>
+                          )}
+                          {s.provider === "ollama" && (
+                            <div style={{ marginTop: 6 }}>
+                              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                                <button className="btn" style={{ width: "auto", marginTop: 0, minHeight: 44, padding: "6px 10px", fontSize: 12.5 }} disabled={ollamaLoading} onClick={() => void loadOllamaModels()}>
+                                  {ollamaLoading ? "⏳ Sprawdzam…" : "🔄 Odśwież modele z Ollamy"}
+                                </button>
+                                <span className="muted" style={{ fontSize: 12 }}>
+                                  {ollamaModels.length ? `Znaleziono ${ollamaModels.length}.` : "Podaj adres Ollamy niżej i odśwież."}
+                                </span>
+                              </div>
+                              <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 6, flexWrap: "wrap" }}>
+                                <input
+                                  value={pullName}
+                                  placeholder="np. qwen3.5:4b — pobierz nowy model"
+                                  disabled={pulling}
+                                  onChange={(e) => setPullName(e.target.value)}
+                                  onKeyDown={(e) => { if (e.key === "Enter") void doPull(); }}
+                                  style={{ flex: 1, minWidth: 0, minHeight: 44 }}
+                                />
+                                <button
+                                  className="btn"
+                                  style={{ width: "auto", marginTop: 0, minHeight: 44, padding: "6px 10px", fontSize: 12.5 }}
+                                  disabled={pulling || !pullName.trim()}
+                                  onClick={() => void doPull()}
+                                >
+                                  {pulling ? "⏳ Pobieram…" : "⬇ Pobierz"}
+                                </button>
+                              </div>
+                              {pullStatus && <p className="muted" style={{ fontSize: 12, marginTop: 4, whiteSpace: "pre-line" }}>{pullStatus}</p>}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Kompaktowy pasek: Poziom inteligencji + Tryb 0 zł */}
+                      <div id="set-intelligence" style={{ marginTop: 6, paddingTop: 8, borderTop: "1px solid var(--line)" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
+                          <span style={{ fontSize: 12, fontWeight: 600 }}>
+                            🧠 Szybkość vs głębia myślenia
+                            {activeGeminiModel ? <span className="muted"> · Gemini: {activeGeminiModel}</span> : null}
+                          </span>
+                          <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, cursor: "pointer", color: API_GREEN, fontWeight: 600 }}>
+                            <input
+                              type="checkbox"
+                              checked={!!s.freeMode}
+                              onChange={() => set({ freeMode: !s.freeMode })}
+                            />
+                            🆓 Tylko darmowe (0 zł)
+                          </label>
+                        </div>
+                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                          {([
+                            { id: "economy", label: "⚡ Szybki" },
+                            { id: "balanced", label: "⚖ Zrównoważony" },
+                            { id: "maximum", label: "🧠 Maksymalna głębia" },
+                          ] as { id: IntelligenceMode; label: string }[]).map((m) => {
+                            const active = (s.intelligenceMode || "balanced") === m.id;
                             return (
-                              <option key={m.id} value={m.id}>
-                                {bdg ? `${bdg} ` : ""}{m.label}
-                              </option>
+                              <button
+                                key={m.id}
+                                type="button"
+                                className="btn"
+                                onClick={() => set({ intelligenceMode: m.id })}
+                                style={{
+                                  width: "auto",
+                                  marginTop: 0,
+                                  minHeight: 44,
+                                  padding: "7px 11px",
+                                  fontSize: 12.5,
+                                  flex: "1 1 auto",
+                                  border: active ? `2px solid ${BRAIN_BLUE}` : "1px solid var(--line)",
+                                  background: active ? "rgba(60,140,255,0.14)" : "transparent",
+                                  fontWeight: active ? 700 : 500,
+                                }}
+                              >
+                                {m.label}
+                              </button>
                             );
                           })}
-                        </select>
-                        {!providerReady(s.provider as ProviderId) && (
-                          <span className="muted" style={{ fontSize: 12, color: "var(--gold)", display: "block", marginTop: 4 }}>
-                            ⚠ Ten dostawca nie jest jeszcze podłączony — {s.provider === "ollama" ? "podaj adres Ollamy w zaawansowanych" : s.provider === "modal" ? "uruchom Colab w sekcji 2 lub podaj adres Modal" : "wklej klucz w sekcji 3 niżej"}.
+                        </div>
+                        {s.freeMode && !FREE_STACK.some((f) => providerReady(f.provider)) && !colabStatus.configured && (
+                          <span className="muted" style={{ fontSize: 11.5, color: "var(--gold)", display: "block", marginTop: 6 }}>
+                            ⚠ Tryb 0 zł jest włączony — połącz Colab GPU niżej albo dodaj darmowy klucz Gemini / Groq.
                           </span>
                         )}
-                        {s.provider === "modal" && (
-                          <details style={{ marginTop: 6 }}>
-                            <summary className="muted" style={{ cursor: "pointer", fontSize: 12 }}>
-                              ⚙ Ręczny adres endpointu vLLM / Modal / Colab ({s.modalUrl ? "ustawiony" : "pusty"})
-                            </summary>
-                            <div style={{ marginTop: 6, display: "grid", gap: 6 }}>
-                              <input
-                                value={s.modalUrl || ""}
-                                placeholder="https://...trycloudflare.com/v1 lub https://...modal.run/v1"
-                                onChange={(e) => set({ modalUrl: e.target.value })}
-                                spellCheck={false}
-                                style={{ fontFamily: "monospace", fontSize: 12.5, minHeight: 44 }}
-                              />
-                              <input
-                                type="password"
-                                value={s.keys.modal || ""}
-                                placeholder="Token API (Colab lub VLLM_API_KEY)"
-                                onChange={(e) => setKey("modal", e.target.value)}
-                                spellCheck={false}
-                                style={{ fontFamily: "monospace", fontSize: 12.5, minHeight: 44 }}
-                              />
-                            </div>
-                          </details>
-                        )}
-                        {s.provider === "ollama" && (
-                          <div style={{ marginTop: 6 }}>
-                            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                              <button className="btn" style={{ width: "auto", marginTop: 0, minHeight: 44, padding: "6px 10px", fontSize: 12.5 }} disabled={ollamaLoading} onClick={() => void loadOllamaModels()}>
-                                {ollamaLoading ? "⏳ Sprawdzam…" : "🔄 Odśwież modele z Ollamy"}
-                              </button>
-                              <span className="muted" style={{ fontSize: 12 }}>
-                                {ollamaModels.length ? `Znaleziono ${ollamaModels.length}.` : "Podaj adres Ollamy niżej i odśwież."}
-                              </span>
-                            </div>
-                            <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 6, flexWrap: "wrap" }}>
-                              <input
-                                value={pullName}
-                                placeholder="np. qwen3.5:4b — pobierz nowy model"
-                                disabled={pulling}
-                                onChange={(e) => setPullName(e.target.value)}
-                                onKeyDown={(e) => { if (e.key === "Enter") void doPull(); }}
-                                style={{ flex: 1, minWidth: 0, minHeight: 44 }}
-                              />
-                              <button
-                                className="btn"
-                                style={{ width: "auto", marginTop: 0, minHeight: 44, padding: "6px 10px", fontSize: 12.5 }}
-                                disabled={pulling || !pullName.trim()}
-                                onClick={() => void doPull()}
-                              >
-                                {pulling ? "⏳ Pobieram…" : "⬇ Pobierz"}
-                              </button>
-                            </div>
-                            {pullStatus && <p className="muted" style={{ fontSize: 12, marginTop: 4, whiteSpace: "pre-line" }}>{pullStatus}</p>}
-                          </div>
-                        )}
                       </div>
-                    )}
-                  </div>
-
-                  {/* Kompaktowy pasek: Poziom inteligencji + Tryb 0 zł */}
-                  <div id="set-intelligence" style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid var(--line)" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
-                      <span style={{ fontSize: 12, fontWeight: 600 }}>
-                        🧠 Szybkość vs głębia myślenia
-                        {activeGeminiModel ? <span className="muted"> · Gemini: {activeGeminiModel}</span> : null}
-                      </span>
-                      <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, cursor: "pointer", color: API_GREEN, fontWeight: 600 }}>
-                        <input
-                          type="checkbox"
-                          checked={!!s.freeMode}
-                          onChange={() => set({ freeMode: !s.freeMode })}
-                        />
-                        🆓 Tylko darmowe (0 zł)
-                      </label>
                     </div>
-                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                      {([
-                        { id: "economy", label: "⚡ Szybki" },
-                        { id: "balanced", label: "⚖ Zrównoważony" },
-                        { id: "maximum", label: "🧠 Maksymalna głębia" },
-                      ] as { id: IntelligenceMode; label: string }[]).map((m) => {
-                        const active = (s.intelligenceMode || "balanced") === m.id;
-                        return (
-                          <button
-                            key={m.id}
-                            type="button"
-                            className="btn"
-                            onClick={() => set({ intelligenceMode: m.id })}
-                            style={{
-                              width: "auto",
-                              marginTop: 0,
-                              minHeight: 44,
-                              padding: "7px 11px",
-                              fontSize: 12.5,
-                              flex: "1 1 auto",
-                              border: active ? `2px solid ${BRAIN_BLUE}` : "1px solid var(--line)",
-                              background: active ? "rgba(60,140,255,0.14)" : "transparent",
-                              fontWeight: active ? 700 : 500,
-                            }}
-                          >
-                            {m.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                    {s.freeMode && !FREE_STACK.some((f) => providerReady(f.provider)) && !colabStatus.configured && (
-                      <span className="muted" style={{ fontSize: 11.5, color: "var(--gold)", display: "block", marginTop: 6 }}>
-                        ⚠ Tryb 0 zł jest włączony — połącz Colab GPU niżej albo dodaj darmowy klucz Gemini / Groq.
-                      </span>
-                    )}
-                  </div>
+                  </details>
                 </div>
 
                 {/* ═══════════════════════════════════════════════════════════════════════════
-                    KARTA 2: SERWERY GPU W CHMURZE — GOOGLE COLAB GPU LUB MODAL SERVERLESS (24B–72B)
+                    KARTA 2: SERWERY GPU W CHMURZE — MODAL 72B (DOMYŚLNY) LUB GOOGLE COLAB GPU
                    ═══════════════════════════════════════════════════════════════════════════ */}
                 <div id="set-colab-brain" style={{ marginBottom: 12 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 6, padding: "0 2px", flexWrap: "wrap" }}>
-                    <span style={{ fontSize: 14, fontWeight: 700 }}>🚀 2. Serwery GPU (Colab lub Modal — modele 24B–72B)</span>
+                    <span style={{ fontSize: 14, fontWeight: 700 }}>⚡ 2. Super-mózg GPU (Modal 72B lub Colab)</span>
                     <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                      <button
-                        type="button"
-                        className={`brain-model-chip ${gpuBackendTab === "colab" ? "active" : ""}`}
-                        style={{ minHeight: 44, padding: "6px 12px", fontSize: 12 }}
-                        onClick={() => setGpuBackendTab("colab")}
-                      >
-                        {gpuBackendTab === "colab" ? "✓ " : ""}🚀 Google Colab GPU
-                      </button>
                       <button
                         type="button"
                         className={`brain-model-chip ${gpuBackendTab === "modal" ? "active" : ""}`}
                         style={{ minHeight: 44, padding: "6px 12px", fontSize: 12 }}
                         onClick={() => setGpuBackendTab("modal")}
                       >
-                        {gpuBackendTab === "modal" ? "✓ " : ""}⚡ Modal GPU (24B–72B · A100)
+                        {gpuBackendTab === "modal" ? "✓ " : ""}⚡ Modal 72B (A100)
+                      </button>
+                      <button
+                        type="button"
+                        className={`brain-model-chip ${gpuBackendTab === "colab" ? "active" : ""}`}
+                        style={{ minHeight: 44, padding: "6px 12px", fontSize: 12 }}
+                        onClick={() => setGpuBackendTab("colab")}
+                      >
+                        {gpuBackendTab === "colab" ? "✓ " : ""}🚀 Google Colab
                       </button>
                     </div>
                   </div>
@@ -1270,6 +1308,7 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                     </>
                   ) : (
                     <ModalControlCard
+                      onClosePanel={onClose}
                       onConnected={() => {
                         set({
                           modalUrl: store.settings.modalUrl,

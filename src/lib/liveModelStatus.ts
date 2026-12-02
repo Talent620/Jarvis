@@ -238,12 +238,15 @@ export async function probeAllConfiguredModelsLive(
     }
 
     // 3) JARVIS Live Voice (:3230 — Ubuntu / LAN)
+    // Domyślnego lokalnego 127.0.0.1:3230 NIE pokazujemy na czerwono, gdy offline (na telefonie nie działa lokalny serwer PC).
     if (s.liveVoiceUrl?.trim()) {
       const lvUrl = s.liveVoiceUrl.trim();
+      const isDefaultLoopback = /^https?:\/\/(?:127\.0\.0\.1|localhost):3230\/?$/i.test(lvUrl);
       tasks.push(
         (async () => {
           const t0 = Date.now();
           const probe = await probeJarvisLiveHealth(lvUrl, Math.min(2200, timeoutMs), s.liveVoiceToken || "");
+          if (!probe.ok && isDefaultLoopback) return null;
           const latencyMs = Math.max(1, Date.now() - t0);
           return {
             id: "live",

@@ -271,12 +271,20 @@ export const STALL_HARD_MS = 75_000; // twardy limit całej próby chmurowej (kr
 export const STALL_LOCAL_HARD_MS = 185_000; // limit dla lokalnego modelu CPU (zgodny ze 180 s w ollama.ts, gdy brak dalszego failoveru)
 export const STALL_COLAB_FIRST_MS = 65_000; // pierwszy token z dużego modelu 24B–35B na GPU Google Colab (cold prefill)
 export const STALL_COLAB_HARD_MS = 150_000; // twardy limit odpowiedzi Google Colab GPU
+export const STALL_MODAL_FIRST_MS = 115_000; // zimny start Modal Serverless GPU (72B A100-80GB ze snu $0 → ~35–90 s)
+export const STALL_MODAL_HARD_MS = 180_000; // twardy limit pierwszej odpowiedzi Modal Serverless GPU
 export const STALL_STREAM_GAP_MS = 35_000; // zamrożony strumień chmurowy w połowie odpowiedzi (half-open socket)
-export const STALL_COLAB_STREAM_GAP_MS = 45_000; // zamrożony strumień tunelu Google Colab w połowie odpowiedzi
+export const STALL_COLAB_STREAM_GAP_MS = 45_000; // zamrożony strumień tunelu Google Colab / Modal w połowie odpowiedzi
 
 /** Pure: czy skonfigurowany adres modalUrl wskazuje na tymczasowy tunel Google Colab GPU. */
 export function isColabModalEndpoint(url?: string): boolean {
   return /trycloudflare\.com|ngrok(?:-free)?\.(?:app|io|dev)|127\.0\.0\.1:8765/i.test(String(url || "").trim());
+}
+
+/** Pure: czy skonfigurowany adres modalUrl wskazuje na stały serwer Modal Serverless (*.modal.run). */
+export function isModalServerlessEndpoint(url?: string): boolean {
+  const s = String(url || "").trim();
+  return /\.modal\.run(?:\/|$|\?)/i.test(s) && !isColabModalEndpoint(s);
 }
 
 /** Buduje obietnicę, która ODRZUCA, gdy dostawca się zaciął (cisza przed 1. tokenem, zamrożony strumień albo twardy limit). */
@@ -1371,6 +1379,7 @@ export async function askJarvis(
           else opts.signal.addEventListener("abort", onExtAbort, { once: true });
         }
         const isColabAttempt = provider === "modal" && isColabModalEndpoint(store.settings.modalUrl);
+        const isModalServerlessAttempt = provider === "modal" && isModalServerlessEndpoint(store.settings.modalUrl);
         const onTok = onToken
           ? (delta: string) => {
               if (settled) return;
@@ -1389,14 +1398,23 @@ export async function askJarvis(
         // Watchdog: jeśli dostawca się zatnie (milczy, zamrozi strumień w połowie lub wisi),
         // przełączamy się szybko zamiast czekać 120 s. Szybki cut-off „brak pierwszego tokenu"
         // stosujemy TYLKO gdy jest dokąd się przełączyć (kolejny dostawca/klucz).
+        // Modal Serverless (*.modal.run) ma dłuższy próg zimnego startu (A100-80GB 72B ~35-90 s).
         const hasFailover = i < order.length - 1 || j < keys.length - 1;
-        const firstWatchdogMs = isColabAttempt ? STALL_COLAB_FIRST_MS : STALL_FIRST_MS;
+        const firstWatchdogMs = isModalServerlessAttempt
+          ? STALL_MODAL_FIRST_MS
+          : isColabAttempt
+            ? STALL_COLAB_FIRST_MS
+            : STALL_FIRST_MS;
         const hardWatchdogMs = isKeyless(provider) && !hasFailover
           ? STALL_LOCAL_HARD_MS
-          : isColabAttempt
-            ? (!hasFailover ? STALL_COLAB_HARD_MS : Math.max(STALL_HARD_MS, 95_000))
-            : STALL_HARD_MS;
-        const streamGapMs = onTok ? (isColabAttempt ? STALL_COLAB_STREAM_GAP_MS : STALL_STREAM_GAP_MS) : undefined;
+          : isModalServerlessAttempt
+            ? STALL_MODAL_HARD_MS
+            : isColabAttempt
+              ? (!hasFailover ? STALL_COLAB_HARD_MS : Math.max(STALL_HARD_MS, 95_000))
+              : STALL_HARD_MS;
+        const streamGapMs = onTok
+          ? (isColabAttempt || isModalServerlessAttempt ? STALL_COLAB_STREAM_GAP_MS : STALL_STREAM_GAP_MS)
+          : undefined;
         const wd = makeStallWatchdog(
           () => settled,
           () => progressed,
@@ -1408,12 +1426,16 @@ export async function askJarvis(
         );
         const shortModel = String(model || "").split("/").pop() || model;
         const slowHintTimer =
-          onStatus && isColabAttempt
+          onStatus && (isColabAttempt || isModalServerlessAttempt)
             ? setTimeout(() => {
                 if (!settled && !progressed) {
-                  onStatus(`🚀 Google Colab GPU przetwarza odpowiedź (${shortModel})…`);
+                  onStatus(
+                    isModalServerlessAttempt
+                      ? `⚡ Modal GPU (${shortModel}) budzi się ze snu ($0) — pierwszy start ~30–75 s, kolejne odpowiedzi lecą w 1–2 s…`
+                      : `🚀 Google Colab GPU przetwarza odpowiedź (${shortModel})…`,
+                  );
                 }
-              }, 4000)
+              }, 3500)
             : null;
         const useCompactLocal =
           (provider === "ollama" && (store.settings.ollamaNumCtx ?? 4096) <= 8192) ||
@@ -1486,9 +1508,9 @@ export async function askJarvis(
               () => fastSettled,
               () => fastProgressed,
               false,
-              STALL_FIRST_MS,
-              STALL_HARD_MS,
-              onToken ? STALL_STREAM_GAP_MS : undefined,
+              firstWatchdogMs,
+              hardWatchdogMs,
+              onToken ? (streamGapMs ?? STALL_STREAM_GAP_MS) : undefined,
               onToken ? () => fastLastProgressAt : undefined,
             );
             const fastTok = onToken
@@ -1778,9 +1800,11 @@ export async function askJarvis(
     for (const rescue of cooldownLifeline) {
       if (opts?.signal?.aborted) break;
       const isRescueColab = rescue.provider === "modal" && isColabModalEndpoint(store.settings.modalUrl);
+      const isRescueModal = rescue.provider === "modal" && isModalServerlessEndpoint(store.settings.modalUrl);
       const keepModel =
         isKeyless(rescue.provider) ||
         isRescueColab ||
+        isRescueModal ||
         isUncensored(rescue.model);
       const rescueModel = keepModel ? rescue.model : (PROVIDERS[rescue.provider]?.defaultModel || rescue.model);
       const rescueCtrl = new AbortController();
@@ -1795,8 +1819,8 @@ export async function askJarvis(
         () => rSettled,
         () => false,
         false,
-        STALL_FIRST_MS,
-        isRescueColab ? STALL_COLAB_HARD_MS : STALL_HARD_MS,
+        isRescueModal ? STALL_MODAL_FIRST_MS : STALL_FIRST_MS,
+        isRescueModal ? STALL_MODAL_HARD_MS : isRescueColab ? STALL_COLAB_HARD_MS : STALL_HARD_MS,
       );
       try {
         onStatus?.(`🩺 Ostatnia próba odzyskania połączenia (${providerShortName(rescue.provider)})…`);
