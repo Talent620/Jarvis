@@ -129,9 +129,15 @@ p_vis = ns["resolve_turbo_engine_plan"]("TURBO_AUTO", gemma_vis, l4)
 cmd_vis = ns["build_vllm_server_cmd"](gemma_vis["id"], p_vis)
 assert "--limit-mm-per-prompt" in cmd_vis and "image=4" in cmd_vis, cmd_vis
 
-# 3. T4 (no bf16) uses half + --enforce-eager
+# 3. T4 (no bf16) uses half + --enforce-eager for FP16-native models, but skips vLLM half for Gemma 3
 p_t4 = ns["resolve_turbo_engine_plan"]("TURBO_AUTO", dolphin, t4)
 assert p_t4["vllm_dtype"] == "half" and p_t4["vllm_enforce_eager"] is True, p_t4
+gemma12 = next(s for s in ns["PHONE_MODEL_CATALOG"] if "gemma-3-12b" in s["id"])
+p_t4_gemma = ns["resolve_turbo_engine_plan"]("TURBO_AUTO", gemma12, t4)
+assert p_t4_gemma["order"] == ["transformers"], p_t4_gemma
+# T4 AUTO prefers FP16-native models (e.g. Qwen3-14B) over Gemma 3 to avoid FP16 NaN/slowdown
+t4_pick = ns["pick_phone_model"]("AUTO (najmocniejszy dopasowany do GPU)", t4)[0]
+assert not ns["is_gemma3_model_id"](t4_pick["id"]), t4_pick
 
 # 4. Small GPU (< 12GB) skips vLLM automatically in TURBO_AUTO -> safe transformers fallback
 p_sm = ns["resolve_turbo_engine_plan"]("TURBO_AUTO", dolphin, small_gpu)

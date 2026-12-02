@@ -73,8 +73,9 @@ export function makeOpenAICompatible(
       // ucinana. To tylko GÓRNY limit (model stopuje sam, gdy skończy) — bez wpływu na krótkie odpowiedzi.
       ({ model, messages, ...(useTools ? { tools, tool_choice: "auto" } : {}), max_tokens: 8192, ...(opts.extraBody || {}) });
 
-    const makeApiError = (res: Response, data: { error?: { message?: string } } | null): Error => {
-      const err = new Error(`${data?.error?.message || "Błąd API"} (${res.status})`) as Error & { status?: number; retryAfter?: string };
+    const makeApiError = (res: Response, data: { error?: { message?: string }; detail?: string } | null): Error => {
+      const msg = data?.error?.message || (typeof data?.detail === "string" ? data.detail : "") || "Błąd API";
+      const err = new Error(`${msg} (${res.status})`) as Error & { status?: number; retryAfter?: string };
       err.status = res.status;
       const retryAfter = res.headers?.get?.("retry-after");
       if (retryAfter) err.retryAfter = retryAfter;
