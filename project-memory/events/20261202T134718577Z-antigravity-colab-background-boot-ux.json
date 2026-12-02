@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-02T13:47:18.577Z",
+  "taskId": "colab-background-boot-ux",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "e255348",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Added background Colab GPU boot UX: unmount-safe ColabAutoControlCard with 1-tap 'Wróć do czatu (ładuj w tle)' button (passed in Settings Brain/Voice tabs and App top-bar popover), live top-bar pill % and non-blocking main-screen progress banner via subscribeColabAutoState, and published fresh OTA + APK to latest and v7-jarvis-live",
+  "changedFiles": [
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/apk.json",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "roject-memory/CURRENT_STATE.json",
+    "src/App.tsx",
+    "src/components/ColabAutoControlCard.tsx",
+    "src/components/Settings.tsx"
+  ],
+  "commands": [
+    {
+      "command": "npx vitest run tests/touchTargets.test.ts tests/colabAutoLauncher.test.ts",
+      "exitCode": 0
+    },
+    {
+      "command": "android-v2.yml latest (46894386925)",
+      "exitCode": 0
+    },
+    {
+      "command": "android-v2.yml v7-jarvis-live (46894393370)",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "PASS",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "3da0a11529cb9299a0b6988b043c52128708e07b",
+      "reportDigest": "4a40f24454b9b0bace0aeba2b79057a0df8992342d7390dad0f89e3936a703ce",
+      "finishedAt": "2026-12-02T13:42:56.084Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "3da0a11529cb9299a0b6988b043c52128708e07b",
+      "reportDigest": "dfefbb6111367a836dd331b69ada94b806c74eed9af0c11bb3cf0847d01a7a97",
+      "finishedAt": "2026-12-02T13:43:22.219Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · ✖ 1 problem (0 errors, 1 warning)"
+    },
+    {
+      "check": "build",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "3da0a11529cb9299a0b6988b043c52128708e07b",
+      "reportDigest": "385dcecfad7ffd2d13757da69baa12b6a9f8f4771b5409fcba0b7bae3d0b4fd2",
+      "finishedAt": "2026-12-02T13:44:10.696Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · built in 16.00s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "User taps Update (OTA), starts Colab GPU and exits Settings immediately while watching live progress on main screen",
+  "relatedDecisions": [],
+  "redactions": 0
+}
