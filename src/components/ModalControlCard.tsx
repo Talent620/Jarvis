@@ -1,0 +1,284 @@
+import { useEffect, useState } from "react";
+import {
+  MODAL_BRAIN_PRESET_CATALOG,
+  connectModalFromInput,
+  dispatchModalDeployFromApp,
+  getModalStatus,
+  pollLatestModalDeployRun,
+  subscribeModalStatus,
+  wakeModalGpu,
+  type ModalGpuChoice,
+  type ModalRuntimeStatus,
+  type ModalTtsEngineChoice,
+} from "../lib/modalControl";
+import { store } from "../lib/store";
+import { toast } from "../lib/toast";
+
+interface ModalControlCardProps {
+  compact?: boolean;
+  onConnected?: () => void;
+}
+
+/**
+ * Panel sterowania Modal Serverless GPU bezpośrednio z wnętrza JARVIS-a (Android APK + Ubuntu):
+ * - ⚡ Wybudź / Sprawdź GPU (GPU Memory Snapshot — 0 s czekania na 1. odpowiedź)
+ * - 🚀 Wdróż / Zmień flagowy model (Dolphin 24B, Cydonia 24B, Mistral 3.2 24B, Qwen3.6 35B MoE, Euryale 70B, Llama 3.3 70B)
+ *   bezpośrednio przez GitHub Actions bez wychodzenia z aplikacji!
+ * - 📋 1-klik parowanie linkiem jarvis-modal:// albo URL *.modal.run
+ */
+export default function ModalControlCard({ compact = false, onConnected }: ModalControlCardProps) {
+  const [status, setStatus] = useState<ModalRuntimeStatus>(() => getModalStatus());
+  const [preset, setPreset] = useState<string>("dolphin-24b-uncensored");
+  const [gpu, setGpu] = useState<ModalGpuChoice>("auto");
+  const [ttsEngine, setTtsEngine] = useState<ModalTtsEngineChoice>("auto");
+  const [pairInput, setPairInput] = useState("");
+  const [busy, setBusy] = useState<"" | "wake" | "deploy" | "poll" | "pair">("");
+  const [feedback, setFeedback] = useState<string>("");
+  const [runUrl, setRunUrl] = useState<string>("");
+
+  useEffect(() => subscribeModalStatus(setStatus), []);
+
+  const selectedMeta =
+    MODAL_BRAIN_PRESET_CATALOG.find((p) => p.id === preset) || MODAL_BRAIN_PRESET_CATALOG[0];
+
+  const handleWake = async () => {
+    if (busy) return;
+    setBusy("wake");
+    setFeedback("⚡ Budzę Modal Serverless GPU (GPU Snapshot)…");
+    try {
+      const st = await wakeModalGpu();
+      setFeedback(st.message || (st.state === "online" ? "🟢 Modal GPU gotowy!" : "⚪ Modal GPU śpi ($0)."));
+      toast(st.message || "Sprawdzono Modal GPU");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const handleDeploy = async () => {
+    if (busy) return;
+    setBusy("deploy");
+    setFeedback(`🚀 Wysyłam zlecenie wdrożenia ${selectedMeta.label} na Modal Serverless…`);
+    try {
+      const res = await dispatchModalDeployFromApp({
+        preset,
+        gpu,
+        ttsEngine,
+        deployVoice: true,
+        deploySleep: true,
+      });
+      setFeedback(res.message);
+      if (res.runUrl) setRunUrl(res.runUrl);
+      toast(res.message);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const handlePoll = async () => {
+    if (busy) return;
+    setBusy("poll");
+    try {
+      const res = await pollLatestModalDeployRun();
+      setFeedback(res.message);
+      if (res.runUrl) setRunUrl(res.runUrl);
+      toast(res.message);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const handlePair = async (raw?: string) => {
+    if (busy) return;
+    let text = String(raw ?? pairInput).trim();
+    if (!text && typeof navigator !== "undefined" && navigator.clipboard?.readText) {
+      try {
+        text = (await navigator.clipboard.readText()).trim();
+      } catch {
+        /* brak uprawnień schowka */
+      }
+    }
+    if (!text) {
+      setFeedback("Wklej link jarvis-modal://… albo adres https://…modal.run.");
+      return;
+    }
+    setBusy("pair");
+    try {
+      const res = await connectModalFromInput(text);
+      setFeedback(res.message);
+      toast(res.message);
+      if (res.ok) {
+        setPairInput("");
+        onConnected?.();
+      }
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const stateBadge =
+    status.state === "online"
+      ? "🟢 Online"
+      : status.state === "waking"
+        ? "🟡 Budzi się…"
+        : status.state === "sleeping"
+          ? "⚪ Śpi ($0/h)"
+          : "⚙ Do podłączenia";
+
+  const hasGh = Boolean(String(store.settings.keys?.github || "").trim());
+
+  return (
+    <div
+      className="journal-card"
+      style={{
+        margin: compact ? "8px 0 0" : "10px 0",
+        padding: compact ? "10px 12px" : "12px 14px",
+        borderColor: status.state === "online" ? "rgba(34, 197, 94, 0.45)" : "rgba(56, 189, 248, 0.35)",
+      }}
+    >
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <strong style={{ fontSize: compact ? 13 : 14 }}>
+          ⚡ Modal Serverless — uruchamiaj i zmieniaj GPU z wnętrza JARVIS-a
+        </strong>
+        <span className="muted" style={{ fontSize: 12 }}>
+          {stateBadge}
+          {status.latencyMs && status.state === "online" ? ` · ${status.latencyMs} ms` : ""}
+        </span>
+      </div>
+
+      <p className="muted" style={{ fontSize: 12, margin: "6px 0 8px", lineHeight: 1.45 }}>
+        Stały URL, 0 klikania w Colab, <b>scale-to-zero po 60 s ($0 na postoju)</b> i $30/mies. darmowych kredytów Modal Starter (~37 h L4).
+      </p>
+
+      <div style={{ display: "grid", gridTemplateColumns: compact ? "1fr" : "2fr 1fr 1fr", gap: 6, marginBottom: 8 }}>
+        <select
+          aria-label="Wybierz flagowy preset Modal"
+          value={preset}
+          onChange={(e) => setPreset(e.target.value)}
+          style={{ fontSize: 12, padding: "6px 8px" }}
+        >
+          {MODAL_BRAIN_PRESET_CATALOG.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.badge} {p.label} ({p.gpu}{p.uncensored ? " · 18+" : ""})
+            </option>
+          ))}
+        </select>
+
+        {!compact && (
+          <>
+            <select
+              aria-label="Wybierz GPU Modal"
+              value={gpu}
+              onChange={(e) => setGpu(e.target.value as ModalGpuChoice)}
+              style={{ fontSize: 12, padding: "6px 8px" }}
+            >
+              <option value="auto">GPU: Auto ({selectedMeta.gpu})</option>
+              <option value="L4">L4 (~$0.80/h · 37h/$30)</option>
+              <option value="L40S">L40S (48 GB)</option>
+              <option value="A100-40GB">A100 40GB</option>
+              <option value="A100-80GB">A100 80GB (70B/72B)</option>
+            </select>
+
+            <select
+              aria-label="Silnik głosu Modal Voice"
+              value={ttsEngine}
+              onChange={(e) => setTtsEngine(e.target.value as ModalTtsEngineChoice)}
+              style={{ fontSize: 12, padding: "6px 8px" }}
+            >
+              <option value="auto">Głos: Auto (Edge PL + Chatterbox)</option>
+              <option value="chatterbox">Chatterbox GPU (emocjonalny)</option>
+              <option value="edge">Edge Neural PL (~200 ms)</option>
+            </select>
+          </>
+        )}
+      </div>
+
+      <p className="muted" style={{ fontSize: 11.5, margin: "0 0 8px" }}>
+        {selectedMeta.tagline} · ~{selectedMeta.estFreeHoursPerMonth} h na darmowym pakiecie $30/mies.
+      </p>
+
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+        <button
+          type="button"
+          className="btn"
+          style={{ width: "auto", marginTop: 0, padding: "6px 10px", fontSize: 12 }}
+          disabled={Boolean(busy)}
+          onClick={() => void handleWake()}
+        >
+          {busy === "wake" ? "⏳ Budzę GPU…" : "⚡ Wybudź Modal GPU"}
+        </button>
+
+        <button
+          type="button"
+          className="btn"
+          style={{ width: "auto", marginTop: 0, padding: "6px 10px", fontSize: 12 }}
+          disabled={Boolean(busy)}
+          onClick={() => void handleDeploy()}
+          title={
+            hasGh
+              ? "Uruchamia GitHub Actions deploy-modal.yml z wybranym modelem bez wychodzenia z JARVIS-a"
+              : "Dodaj GitHub PAT w ⚙ → Klucze API → GitHub, aby odpalać wdrożenia z aplikacji"
+          }
+        >
+          {busy === "deploy" ? "⏳ Wysyłam…" : "🚀 Odpal / Zmień model Modal"}
+        </button>
+
+        <button
+          type="button"
+          className="btn"
+          style={{ width: "auto", marginTop: 0, padding: "6px 10px", fontSize: 12 }}
+          disabled={Boolean(busy)}
+          onClick={() => void handlePoll()}
+        >
+          {busy === "poll" ? "⏳ Sprawdzam…" : "🔍 Status wdrożenia"}
+        </button>
+
+        {compact && (
+          <button
+            type="button"
+            className="btn"
+            style={{ width: "auto", marginTop: 0, padding: "6px 10px", fontSize: 12 }}
+            disabled={Boolean(busy)}
+            onClick={() => void handlePair()}
+          >
+            {busy === "pair" ? "⏳ Łączę…" : "📋 Podłącz ze schowka"}
+          </button>
+        )}
+      </div>
+
+      {!compact && (
+        <div style={{ display: "flex", gap: 6, marginTop: 8, alignItems: "center" }}>
+          <input
+            value={pairInput}
+            onChange={(e) => setPairInput(e.target.value)}
+            placeholder="Wklej jarvis-modal://… albo https://<workspace>--jarvis-brain-serve.modal.run"
+            spellCheck={false}
+            style={{ flex: 1, fontFamily: "monospace", fontSize: 12, padding: "6px 8px" }}
+          />
+          <button
+            type="button"
+            className="btn"
+            style={{ width: "auto", marginTop: 0, padding: "6px 10px", fontSize: 12 }}
+            disabled={Boolean(busy)}
+            onClick={() => void handlePair()}
+          >
+            {busy === "pair" ? "⏳ Łączę…" : "🔗 Podłącz 1 klik"}
+          </button>
+        </div>
+      )}
+
+      {(feedback || status.message) && (
+        <p className="muted" style={{ fontSize: 12, margin: "8px 0 0", lineHeight: 1.4 }}>
+          {feedback || status.message}
+          {runUrl && (
+            <>
+              {" "}
+              <a href={runUrl} target="_blank" rel="noreferrer" style={{ color: "var(--cyan)" }}>
+                Otwórz log Actions ↗
+              </a>
+            </>
+          )}
+        </p>
+      )}
+    </div>
+  );
+}

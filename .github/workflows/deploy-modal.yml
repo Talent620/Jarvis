@@ -11,6 +11,7 @@ on:
         options:
           - "dolphin-24b-uncensored"
           - "cydonia-24b-uncensored"
+          - "mistral-small-3.2-24b-uncensored"
           - "qwen3.6-35b-moe-uncensored"
           - "qwen3-32b-awq"
           - "qwen3-32b-uncensored"
@@ -107,8 +108,16 @@ jobs:
             modal deploy deploy/modal_voice.py
           fi
 
-      - name: List deployed Modal apps
+      - name: List deployed Modal apps & pairing summary (bez sekretów)
         env:
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
-        run: modal app list
+          BRAIN_PRESET: ${{ inputs.brain_preset || 'dolphin-24b-uncensored' }}
+        run: |
+          modal app list
+          {
+            echo "## ⚡ JARVIS Modal Serverless wdrożony"
+            echo "- Preset: \`${BRAIN_PRESET}\`"
+            echo "- Scale-to-zero: po 60 s ciszy GPU zasypia do \$0/h (GPU Memory Snapshot włączony)."
+            echo "- Skopiuj stały URL \`https://<workspace>--jarvis-brain-serve.modal.run/v1\` (oraz opcjonalnie \`jarvis-voice\`) z logu wyżej i wklej prosto do czatu JARVIS albo w \`⚙ → Serwery AI → Modal\`."
+          } >> "$GITHUB_STEP_SUMMARY"

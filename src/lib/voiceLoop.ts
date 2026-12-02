@@ -21,6 +21,7 @@ import { LiveSentenceStreamChunker } from "./liveConversationIntelligence";
 import {
   AcousticBargeInMonitor,
   detectLiveVoiceIntent,
+  detectUserConversationalVibe,
   playLiveCue,
   ProgressiveSpeechPipeline,
   resolveLiveNeuralSynthesizer,
@@ -456,7 +457,16 @@ export class ConversationLoop {
     const sentenceChunker = useProgressive ? new LiveSentenceStreamChunker({ firstChunkMaxChars: 48, maxChunkChars: 210 }) : null;
     let prevStreamText = "";
     let spokeProgressively = false;
-    const prosody = resolveLiveProsody(this.persona, Number(store.settings?.voiceRate || 1.0));
+    const baseProsody = resolveLiveProsody(this.persona, Number(store.settings?.voiceRate || 1.0));
+    const userVibe = detectUserConversationalVibe(text);
+    const prosody = {
+      ...baseProsody,
+      rate: Math.round(Math.max(0.75, Math.min(1.4, baseProsody.rate * userVibe.rateMult)) * 100) / 100,
+      pitchHz: Math.max(-10, Math.min(10, baseProsody.pitchHz + userVibe.pitchDelta)),
+    };
+    const turnSystemSuffix = userVibe.promptCue
+      ? [this.systemSuffix, userVibe.promptCue].filter(Boolean).join("\n")
+      : this.systemSuffix;
     const ttsSettings: Settings = { ...store.settings, speak: true, voiceRate: prosody.rate, ...this.voiceTune };
     const neuralRes = useProgressive ? resolveLiveNeuralSynthesizer(ttsSettings, prosody, this.voiceOverride) : null;
     const pipeline = useProgressive
@@ -573,7 +583,7 @@ export class ConversationLoop {
           this.opts.onStatus?.(statusMsg);
           if (statusMsg) this.onCaption(statusMsg);
         },
-        this.systemSuffix,
+        turnSystemSuffix,
         this.prefer,
         { voiceMode: true, signal: abortCtrl.signal },
       );

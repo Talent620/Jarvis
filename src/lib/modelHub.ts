@@ -58,6 +58,16 @@ export const COLAB_MODEL_CATALOG: ColabCatalogItem[] = [
     recommendedGpu: "L4",
   },
   {
+    id: "huihui-ai/Huihui-Mistral-Small-3.2-24B-Instruct-2506-abliterated",
+    label: "Mistral-3.2-24B",
+    badge: "⚡",
+    tagline: "Świeży Mistral Small 3.2 24B abliterated — szybki i błyskotliwy PL (L4 / A100)",
+    paramsB: 24,
+    estVramGb: 16.7,
+    uncensored: true,
+    recommendedGpu: "L4",
+  },
+  {
     id: "mlabonne/gemma-3-27b-it-abliterated",
     label: "Gemma3-27B",
     badge: "👁",

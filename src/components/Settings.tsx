@@ -92,6 +92,7 @@ import { enrollVoice } from "../lib/voiceEnroll";
 import { listMics, ensureMicPermission } from "../lib/mic";
 import FitnessPanel from "./FitnessPanel";
 import WebllmPanel from "./WebllmPanel";
+import ModalControlCard from "./ModalControlCard";
 import type { ProviderId } from "../lib/providers/types";
 import type { Settings } from "../types";
 import { useEscape } from "../hooks/useEscape";
@@ -1898,6 +1899,18 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                   style={{ fontFamily: "monospace", fontSize: 13 }}
                 />
               </div>
+              <ModalControlCard
+                onConnected={() => {
+                  set({
+                    modalUrl: store.settings.modalUrl,
+                    modalVoiceUrl: store.settings.modalVoiceUrl,
+                    provider: store.settings.provider,
+                    model: store.settings.model,
+                    unfilteredLocal: store.settings.unfilteredLocal,
+                    keys: { ...store.settings.keys },
+                  });
+                }}
+              />
               <div className="field">
                 <label>Lokalny model — adres Ollama (prywatny, offline)</label>
                 <input

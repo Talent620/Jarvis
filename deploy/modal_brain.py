@@ -44,6 +44,13 @@ MODAL_BRAIN_PRESETS: dict[str, dict[str, str | int | None]] = {
         "tool_parser": None,
         "max_len": 12288,
     },
+    "mistral-small-3.2-24b-uncensored": {
+        "model": "huihui-ai/Huihui-Mistral-Small-3.2-24B-Instruct-2506-abliterated",
+        "gpu": "L4",
+        "quant": "bitsandbytes",
+        "tool_parser": None,
+        "max_len": 12288,
+    },
     "qwen3.6-35b-moe-uncensored": {
         "model": "huihui-ai/Huihui-Qwen3.6-35B-A3B-abliterated",
         "gpu": "A100-40GB",

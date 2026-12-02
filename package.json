@@ -28,6 +28,8 @@
     "ubuntu:fix": "bash scripts/jarvis-ubuntu-doctor.sh --fix",
     "ubuntu:apk-adb": "bash scripts/jarvis-ubuntu-doctor.sh --apk-adb",
     "test": "vitest run",
+    "test:quick": "vitest run tests/brainFailover.test.ts tests/reliabilityHardening.test.ts tests/hyperLiveModalColab.test.ts tests/liveVoicePro.test.ts tests/modalControl.test.ts tests/colabStabilityUncensoredAutonomy.test.ts",
+    "test:full": "vitest run",
     "test:watch": "vitest",
     "test:e2e:xvfb": "node scripts/e2e-xvfb-probe.cjs",
     "lint": "eslint .",

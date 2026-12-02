@@ -57,6 +57,8 @@ import { runAutonomousZeroFrictionSetup } from "../lib/autoSetup";
 import { ensureMicPermission } from "../lib/mic";
 import { useEscape } from "../hooks/useEscape";
 import { useModalFocusTrap } from "./Modal";
+import ModalControlCard from "./ModalControlCard";
+import { isModalServerlessUrl, wakeModalGpu } from "../lib/modalControl";
 import type { Msg } from "../lib/providers/types";
 
 type Engine = "jarvis-live" | "gemini" | "loop";
@@ -216,6 +218,8 @@ export default function LiveOverlay({
     const offTel = subscribeColabTelemetry(refreshBal);
     if (isActiveBrainColab(store.settings)) {
       void checkActiveColabHealth(6500, { silent: true });
+    } else if (isModalServerlessUrl(store.settings.modalUrl) || isModalServerlessUrl(store.settings.modalVoiceUrl)) {
+      void wakeModalGpu({ timeoutMs: 25_000 });
     }
     const iv = setInterval(() => {
       if (isActiveBrainColab(store.settings) && document.visibilityState === "visible" && stateRef.current !== "thinking") {
@@ -1215,6 +1219,15 @@ export default function LiveOverlay({
                 </button>
               )}
             </div>
+            <ModalControlCard
+              compact
+              onConnected={() => {
+                if (engine !== "loop" && engine !== "jarvis-live") {
+                  setEngine("loop");
+                  startEngine("loop");
+                }
+              }}
+            />
           </div>
         )}
 

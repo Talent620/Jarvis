@@ -114,8 +114,10 @@ Status: **wykonane** (`electron/linux-system.cjs` + `jarvis:system-diagnostics` 
 
 ### O1. Podział testów
 
-- `test:quick` dla zmian lokalnych;
-- `test:full` dla wydania i nocnego CI;
+Status: **wykonane** (`npm run test:quick` + `npm run test:full` w `package.json`)
+
+- `test:quick` dla zmian lokalnych (~15 s, kluczowe testy failoveru, niezawodności, Hyper-Live i Modala);
+- `test:full` dla wydania i nocnego CI (`vitest run`);
 - raport najwolniejszych testów;
 - kontrola wiszących timerów i uchwytów.
 

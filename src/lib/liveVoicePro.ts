@@ -166,6 +166,122 @@ export function resolveSentenceEmotionProsody(sentence: string, base: LiveProsod
   };
 }
 
+export type UserConversationalVibeKind =
+  | "stressed"
+  | "excited"
+  | "deep_curious"
+  | "playful"
+  | "intimate_18"
+  | "focused_tech"
+  | "neutral";
+
+export interface UserConversationalVibe {
+  vibe: UserConversationalVibeKind;
+  promptCue: string;
+  rateMult: number;
+  pitchDelta: number;
+}
+
+/**
+ * Pure: wyczuwa realny ton i stan rozmówcy z jego polskiej wypowiedzi, aby JARVIS dynamicznie
+ * dopasował zarówno styl odpowiedzi, jak i tempo/barwę głosu TTS (jak empatyczny człowiek).
+ * 100% ES2019 safe (bez lookbehind i bez \p{...}).
+ */
+export function detectUserConversationalVibe(rawText: string): UserConversationalVibe {
+  const t = String(rawText || "").trim();
+  const low = t.toLowerCase();
+  if (!t) return { vibe: "neutral", promptCue: "", rateMult: 1.0, pitchDelta: 0 };
+
+  if (/\b(stres|zm[ęe]cz|wkurz|wściek|przyt[łl]ocz|mam do[śs][ćc]|nie daj[ęe] rad|ci[ęe][żz]ki dzie[ńn]|smutn|bo[ję] si[ęe])\w*/i.test(low)) {
+    return {
+      vibe: "stressed",
+      promptCue: "TON ROZMÓWCY: napięcie lub zmęczenie — najpierw krótko i po ludzku okaż spokój i zrozumienie, potem daj jeden prosty, odciążający krok bez wykładu.",
+      rateMult: 0.94,
+      pitchDelta: -2,
+    };
+  }
+  if (/\b(uda[łl]o si[ęe]|dzia[łl]a!|super|genialn|petarda|wygra[łl]|zajebi|niesamowit|wow|hura|ekstra)\w*/i.test(low) || /!{2,}/.test(t)) {
+    return {
+      vibe: "excited",
+      promptCue: "TON ROZMÓWCY: entuzjazm i energia — odbij tę energię naturalnie, ciesz się razem z nim i podbij temat konkretnym kolejnym ruchem.",
+      rateMult: 1.05,
+      pitchDelta: 2,
+    };
+  }
+  if (/\b(erot|seks|namiętn|flirt|fantazj|18\+|roleplay|gor[ąa]c[ay]|poca[łl]|kochan)\w*/i.test(low)) {
+    return {
+      vibe: "intimate_18",
+      promptCue: "TON ROZMÓWCY: swobodny/kreatywny 18+ — odpowiadaj naturalnie, zmysłowo i bez sztywności ani moralizowania (z zachowaniem granic prawa).",
+      rateMult: 0.95,
+      pitchDelta: -1,
+    };
+  }
+  if (/\b(haha|hehe|żart|śmieszn|beka|lol|xd|pośmiej|dowcip)\w*/i.test(low)) {
+    return {
+      vibe: "playful",
+      promptCue: "TON ROZMÓWCY: luz i humor — wejdź w lekki, błyskotliwy dowcip i swobodną ripostę, nie bądź sztywny.",
+      rateMult: 1.04,
+      pitchDelta: 2,
+    };
+  }
+  if (/\b(dlaczego|jak dzia[łl]a|sens|filozofi|psycholog|paradoks|g[łl][ęe]biej|mechanizm|teoria|wszech[śs]wiat)\w*/i.test(low)) {
+    return {
+      vibe: "deep_curious",
+      promptCue: "TON ROZMÓWCY: głęboka ciekawość — daj nieoczywisty wgląd, żywą analogię i jedną błyskotliwą myśl otwierającą dalszy dialog.",
+      rateMult: 0.99,
+      pitchDelta: 0,
+    };
+  }
+  if (/\b(b[łl][ąa]d|error|crash|stm32|esp32|docker|linux|ubuntu|python|typescript|modal|colab|gpu|vram|kod|debug|api)\b/i.test(low)) {
+    return {
+      vibe: "focused_tech",
+      promptCue: "TON ROZMÓWCY: konkret techniczny — przejdź od razu do przyczyny źródłowej, liczb i gotowego rozwiązania bez lania wody.",
+      rateMult: 1.05,
+      pitchDelta: 0,
+    };
+  }
+  return { vibe: "neutral", promptCue: "", rateMult: 1.0, pitchDelta: 0 };
+}
+
+export interface PolishTurnCompleteness {
+  complete: boolean;
+  confidence: number;
+  extraSilenceMs: number;
+  reason: string;
+}
+
+/**
+ * Pure: semantyczny detektor końca polskiej tury mówionej (wzorowany na LiveKit Turn Detector).
+ * Odróżnia niedokończoną myśl („bo wiesz…”, „czekaj…”, „myślę, że…”) od domkniętego pytania/rozkazu,
+ * dzięki czemu JARVIS nie przerywa w pół zdania i szybciej reaguje na konkretne komendy.
+ */
+export function analyzePolishTurnCompleteness(rawTranscript: string): PolishTurnCompleteness {
+  const s = String(rawTranscript || "").trim();
+  if (!s) return { complete: false, confidence: 0.2, extraSilenceMs: 650, reason: "empty" };
+  const low = s.toLowerCase();
+
+  // Wyraźnie otwarte końcówki myśli w języku polskim — daj rozmówcy dodatkowe ~650 ms ciszy
+  if (/(?:\.\.\.|…)$/.test(s)) {
+    return { complete: false, confidence: 0.85, extraSilenceMs: 700, reason: "trailing_ellipsis" };
+  }
+  if (
+    /(?:^|\s)(?:i|a|ale|bo|wi[ęe]c|czyli|albo|lub|[żz]e|[żz]eby|gdy|kiedy|je[śs]li|poniewa[żz]|oraz|jak|w\s+sensie|no\s+i|czekaj|chwila|momencik|wiesz\s+co|my[śs]l[ęe]\s*,?\s*[żz]e|chodzi\s+o\s+to\s*,?\s*[żz]e)[,\s]*$/i.test(
+      low,
+    )
+  ) {
+    return { complete: false, confidence: 0.88, extraSilenceMs: 650, reason: "trailing_conjunction" };
+  }
+
+  // Jasne zamknięcie: pytanie, wykrzyknik, krótkie potwierdzenie/komenda
+  if (/[?!.]$/.test(s)) {
+    return { complete: true, confidence: 0.94, extraSilenceMs: 0, reason: "terminal_punctuation" };
+  }
+  if (/^(?:tak|nie|ok|okej|dobra|dawaj|dalej|super|stop|st[oó]j|jasne|pewnie|zr[oó]b\s+to|gotowe|hej|cze[śs][ćc])$/i.test(low)) {
+    return { complete: true, confidence: 0.92, extraSilenceMs: 0, reason: "decisive_short_turn" };
+  }
+  return { complete: true, confidence: 0.72, extraSilenceMs: 0, reason: "default_complete" };
+}
+
 /**
  * Pure: przygotuj pojedyncze zdanie pod naturalną wymowę neuronowego TTS po polsku
  * (zdejmuje markdown/emoji, zamienia jednostki SI i kropki dziesiętne 3.3 → 3,3).

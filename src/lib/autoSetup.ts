@@ -148,7 +148,8 @@ export function looksLikeConnectInput(raw: string): boolean {
   const trimmed = String(raw || "").trim();
   if (!trimmed || trimmed.length > 600) return false;
   if (extractColabPairingUrl(trimmed)) return true;
-  if (/^jarvis-(?:ubuntu|live):\/\//i.test(trimmed)) return true;
+  if (/^jarvis-(?:ubuntu|live|modal):\/\//i.test(trimmed)) return true;
+  if (/^https?:\/\/[^\s]*\.modal\.run(?:\/|\?|$)/i.test(trimmed)) return true;
   if (/^(?:https?:\/\/)?(?:127\.0\.0\.1|localhost|(?:\d{1,3}\.){3}\d{1,3}):(?:11434|3230)(?:\/|\?|#|$)/i.test(trimmed)) {
     return true;
   }
@@ -428,19 +429,19 @@ export function inspectJarvisReadiness(): ReadinessSnapshot {
 
 export interface ConnectAnythingResult {
   ok: boolean;
-  kind: "colab" | "ubuntu" | "api_key" | "ollama" | "live_voice" | "unknown";
+  kind: "colab" | "modal" | "ubuntu" | "api_key" | "ollama" | "live_voice" | "unknown";
   message: string;
 }
 
 /**
  * Jedno uniwersalne pole wejściowe: użytkownik może wkleić DOWOLNĄ rzecz
- * (klucz API dowolnego dostawcy, link `jarvis-colab://...`, link QR `jarvis-ubuntu://...`,
- * adres Ollamy lub kod JARVIS Live), a JARVIS sam rozpozna format, przetestuje i podłączy.
+ * (klucz API dowolnego dostawcy, link `jarvis-colab://...`, link/URL Modal `jarvis-modal://` / `*.modal.run`,
+ * link QR `jarvis-ubuntu://...`, adres Ollamy lub kod JARVIS Live), a JARVIS sam rozpozna format, przetestuje i podłączy.
  */
 export async function connectAnything(rawInput: string): Promise<ConnectAnythingResult> {
   const input = extractCleanConnectInput(rawInput);
   if (!input) {
-    return { ok: false, kind: "unknown", message: "Wklej klucz API, link z Google Colab (jarvis-colab://), kod Ubuntu QR (jarvis-ubuntu://) lub adres Ollamy." };
+    return { ok: false, kind: "unknown", message: "Wklej klucz API, link z Google Colab (jarvis-colab://), Modal (jarvis-modal:// / *.modal.run), kod Ubuntu QR (jarvis-ubuntu://) lub adres Ollamy." };
   }
 
   // 0) Link parowania Ubuntu QR (jarvis-ubuntu://pair?...)
@@ -456,6 +457,14 @@ export async function connectAnything(rawInput: string): Promise<ConnectAnything
     const res = await connectColabFromInput(colabUrl);
     if (res.ok) unblockConfigurationTraps({ respectOnDevicePrivacy: false });
     return { ok: res.ok, kind: "colab", message: res.message };
+  }
+
+  // 1.5) Link parowania lub stały adres Modal Serverless GPU (jarvis-modal://... lub https://...modal.run)
+  if (/jarvis-modal:\/\//i.test(input) || /\.modal\.run\b/i.test(input)) {
+    const { connectModalFromInput } = await import("./modalControl");
+    const res = await connectModalFromInput(input);
+    if (res.ok) unblockConfigurationTraps({ respectOnDevicePrivacy: false });
+    return { ok: res.ok, kind: "modal", message: res.message };
   }
 
   // 2) Kod parowania JARVIS Live Voice (:3230#token=... lub jarvis-live://)
