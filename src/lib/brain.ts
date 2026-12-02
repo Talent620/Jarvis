@@ -561,9 +561,11 @@ export function routeOrder(
   // Preferencja / Refleks na początek + usuń duplikaty dostawcy (pierwsze wystąpienie wygrywa).
   const seen = new Set<ProviderId>();
   const out = [...prefList, ...localHead, ...base].filter((o) => (seen.has(o.provider) ? false : (seen.add(o.provider), true)));
-  // 🆓 Tryb darmowy (fail-closed): NIGDY nie spadaj po cichu na płatne API (Claude / Modal / płatny OpenRouter).
+  // 🆓 Tryb darmowy (fail-closed): NIGDY nie spadaj po cichu na płatne API (Claude / płatny Modal / płatny OpenRouter),
+  // ale zachowaj darmowy tunel Google Colab GPU (0 zł płatnego API!).
   if (s.freeMode) {
-    return freeOnly(out);
+    const colabFree = isColabModalEndpoint(s.modalUrl);
+    return out.filter((o) => (o.provider === "modal" && colabFree) || freeOnly([o]).length > 0);
   }
   return out;
 }
@@ -815,10 +817,11 @@ export function executeGoalPlan(plan: AgentPlan, onStatus?: (s: string) => void)
 /** Rozstrzyga, którego dostawcę i model użyć (uwzględnia tryb auto oraz twardy filtr freeMode). */
 export function resolveProvider(): { provider: ProviderId; model: string; apiKey: string } | null {
   const s = store.settings;
+  const colabFree = isColabModalEndpoint(s.modalUrl);
   if (s.provider === "auto") {
     let usableKeys = hasModalEndpoint(s) ? { ...s.keys } : { ...s.keys, modal: "" };
     if (s.freeMode) {
-      usableKeys = { ...usableKeys, anthropic: "", modal: "" };
+      usableKeys = { ...usableKeys, anthropic: "", ...(colabFree ? {} : { modal: "" }) };
     }
     const pick = autoPick(usableKeys);
     if (!pick) return null;
@@ -826,7 +829,7 @@ export function resolveProvider(): { provider: ProviderId; model: string; apiKey
     return { ...pick, apiKey: primaryKey(pick.provider) };
   }
   const provider = s.provider as ProviderId;
-  if (s.freeMode && !isFreeProvider(provider)) return null;
+  if (s.freeMode && !isFreeProvider(provider) && !(provider === "modal" && colabFree)) return null;
   const meta = PROVIDERS[provider];
   if (!meta) return null;
   const model = s.model && s.model !== "auto" ? s.model : meta.defaultModel;

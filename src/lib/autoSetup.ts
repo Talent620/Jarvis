@@ -17,7 +17,7 @@
  */
 import { store } from "./store";
 import { askJarvis, hasUsableBrain, testProvider } from "./brain";
-import { primaryKey } from "./keys";
+import { isTavilyKey, primaryKey } from "./keys";
 import { detectProvider, hasModalEndpoint, PROVIDERS } from "./providers/registry";
 import { isFreeProvider } from "./freeMode";
 import { resetHealth } from "./autocore/health";
@@ -322,19 +322,22 @@ export function inspectJarvisReadiness(): ReadinessSnapshot {
   const needsRecorded = safeUsesRecordedStt();
   const speechSupported = safeIsSpeechSupported();
   const hasGroq = Boolean(primaryKey("groq"));
+  const hasGemini = Boolean(primaryKey("gemini"));
   const hasLocalStt = Boolean(s.localStt);
   const hasLiveServer = Boolean(s.liveVoiceUrl?.trim());
-  const hasColabAsr = colab.state === "online" && colab.voiceAsr === true;
-  if (hasLiveServer || hasColabAsr || hasGroq || hasLocalStt || (!needsRecorded && speechSupported)) {
+  const hasColabAsr = isColabConfigured(s) && colab.state !== "offline" && colab.voiceAsr !== false;
+  if (hasLiveServer || hasColabAsr || hasGroq || hasGemini || hasLocalStt || (!needsRecorded && speechSupported)) {
     const modeDesc = hasLiveServer
       ? "JARVIS Live (:3230)"
       : hasColabAsr
         ? "Colab GPU Whisper PL (0 zł)"
         : hasGroq
           ? "Groq Whisper (szybki)"
-          : hasLocalStt
-            ? "Lokalny Whisper w urządzeniu (0 zł)"
-            : "Wbudowane rozpoznawanie mowy";
+          : hasGemini
+            ? "Gemini Audio / Live PL (0 zł)"
+            : hasLocalStt
+              ? "Lokalny Whisper w urządzeniu (0 zł)"
+              : "Wbudowane rozpoznawanie mowy";
     pillars.push({
       id: "speech",
       icon: "🎙",
@@ -520,6 +523,16 @@ export async function connectAnything(rawInput: string): Promise<ConnectAnything
       ok: false,
       kind: "ollama",
       message: `Nie udało się połączyć z Ollamą pod ${normalized} — upewnij się, że działa "ollama serve".`,
+    };
+  }
+
+  // 3.5) Klucz Tavily (research w sieci: tvly-...)
+  if (isTavilyKey(input)) {
+    store.setSettings({ tavilyApiKey: input, webSearch: true });
+    return {
+      ok: true,
+      kind: "api_key",
+      message: "✅ Rozpoznano klucz Tavily — zapisano i włączono wyszukiwanie w sieci.",
     };
   }
 

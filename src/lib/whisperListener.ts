@@ -60,9 +60,15 @@ export class WhisperListener implements VoiceListener {
     if (this.active) return;
     this.lang = lang.slice(0, 2) || "pl";
     // Tor nagrywany działa, gdy mamy CZYM transkrybować: Google Colab GPU Whisper (0 zł),
-    // Modal Voice Whisper (stały URL), lokalny Whisper (on-device) ALBO darmowy klucz Groq.
-    if (!primaryKey("groq") && !store.settings.localStt && !isColabVoiceAsrReady() && !normalizeModalVoiceUrl(store.settings.modalVoiceUrl || "")) {
-      this.cb.onError?.("Mowa wymaga rozpoznawania: połącz Google Colab / Modal Voice, dodaj DARMOWY klucz Groq w ⚙ → AI albo włącz lokalny Whisper w urządzeniu.");
+    // Modal Voice Whisper (stały URL), lokalny Whisper (on-device), darmowy Groq ALBO darmowy Gemini Audio STT.
+    if (
+      !primaryKey("groq") &&
+      !primaryKey("gemini") &&
+      !store.settings.localStt &&
+      !isColabVoiceAsrReady() &&
+      !normalizeModalVoiceUrl(store.settings.modalVoiceUrl || "")
+    ) {
+      this.cb.onError?.("Mowa wymaga rozpoznawania: połącz Google Colab / Modal Voice, dodaj DARMOWY klucz Gemini lub Groq w ⚙ → Mózg albo włącz lokalny Whisper w urządzeniu.");
       this.cb.onEnd?.();
       return;
     }

@@ -15,6 +15,7 @@ import {
 } from "../src/lib/colabVoice";
 import { activeVoiceLabel } from "../src/lib/voice";
 import { transcribeAudio } from "../src/lib/transcribe";
+import { resolveProvider } from "../src/lib/brain";
 import { connectAnything, inspectJarvisReadiness } from "../src/lib/autoSetup";
 import {
   applyUbuntuPairUri,
@@ -206,6 +207,9 @@ describe("Ubuntu License-Free, Colab Neural Polish Voice (TTS+Whisper) & Ubuntu�
       expect(fullCode).toContain('"voice_tts"');
       expect(fullCode).toContain('"voice_asr"');
       expect(fullCode).toContain('"tts_voice"');
+      expect(fullCode).toContain("_ensure_nvidia_shared_libs");
+      expect(fullCode).toContain("force_cpu=True");
+      expect(fullCode).toContain("_prewarm_whisper_bg");
       // Regresja: stary nieistniejący identyfikator cu_rate powodowałby NameError w /health
       expect(fullCode).not.toContain("round(cu_rate");
 
@@ -221,6 +225,54 @@ describe("Ubuntu License-Free, Colab Neural Polish Voice (TTS+Whisper) & Ubuntu�
       ].join("\n");
       const { stdout } = await execFileAsync("python3", ["-c", script, nbPath]);
       expect(stdout.trim()).toBe("AST_OK");
+    });
+
+    it("obsługuje rozmowę z Colabem od 1. sekundy (bez wyścigu /health, z freeMode=true oraz z fallbackiem Gemini Audio STT bez klucza Groq)", async () => {
+      disconnectColab({ keepCredentials: false });
+      store.setSettings({
+        provider: "modal",
+        model: "Qwen/Qwen3-14B-abliterated",
+        modalUrl: "https://fresh-boot-colab.trycloudflare.com/v1",
+        freeMode: true,
+        localStt: false,
+        keys: {
+          ...store.settings.keys,
+          modal: "tok_fresh_boot_123",
+          gemini: "test-gemini-dummy-key",
+          groq: "",
+        },
+      });
+
+      // Zanim /health zdąży odpowiedzieć (state === "disconnected"), Colab ASR i TTS są już optymistycznie gotowe:
+      expect(getColabStatus().state).toBe("disconnected");
+      expect(isColabVoiceAsrReady()).toBe(true);
+      expect(isColabVoiceTtsReady()).toBe(true);
+
+      // freeMode: true NIE wycina darmowego tunelu Colab (.trycloudflare.com)!
+      const resolved = resolveProvider();
+      expect(resolved?.provider).toBe("modal");
+      expect(resolved?.model).toBe("Qwen/Qwen3-14B-abliterated");
+
+      // Gdy Colab Whisper chwilowo zwróci 502, a użytkownik nie ma klucza Groq, transcribeAudio automatycznie używa Gemini Audio STT!
+      globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/v1/audio/transcriptions")) {
+          return new Response("502 Bad Gateway", { status: 502 });
+        }
+        if (url.includes("generativelanguage.googleapis.com") && url.includes(":generateContent")) {
+          return new Response(
+            JSON.stringify({
+              candidates: [{ content: { parts: [{ text: "Słyszę cię głośno i wyraźnie z Colaba" }] } }],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response("not found", { status: 404 });
+      }) as unknown as typeof fetch;
+
+      const audioBlob = new Blob([new Uint8Array(1024).fill(7)], { type: "audio/mp4" });
+      const stt = await transcribeAudio(audioBlob, "pl");
+      expect(stt.text).toBe("Słyszę cię głośno i wyraźnie z Colaba");
     });
   });
 

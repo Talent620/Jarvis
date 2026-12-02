@@ -781,7 +781,7 @@ export function resolveLiveNeuralSynthesizer(
   }
 
   // Priorytet dla Colab Neural PL (0 zł, bez dodatkowych kluczy) z dynamiczną mikro-prozodią emocjonalną per zdanie
-  if (isColabVoiceTtsReady() && (mode === "system" || (mode === "gemini" && !settings.keys?.gemini?.trim()))) {
+  if (isColabVoiceTtsReady() && (mode === "system" || mode === "gemini")) {
     return {
       engine: /zofia/i.test(preferredPlVoice) ? "Colab Neural Zofia" : "Colab Neural Marek",
       synth: (sentence, signal) => {

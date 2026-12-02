@@ -26,6 +26,7 @@ import {
   describeActiveBrain,
   getColabStatus,
   isActiveBrainColab,
+  isColabConfigured,
   shortModelLabel,
   subscribeColabStatus,
   type ColabRuntimeStatus,
@@ -232,12 +233,16 @@ export default function LiveOverlay({
     const off = subscribeColabStatus((st) => {
       setColabStatus(st);
       refreshBal();
-      // Jeśli Colab GPU właśnie wstał (np. z auto-startu w tle), a rozmowa leciała na zapasowym Gemini Live → przełącz od razu na Colab!
-      if (st.state === "online" && isActiveBrainColab(store.settings) && engineRef.current === "gemini") {
+      // Jeśli Colab GPU właśnie wstał (np. z auto-startu w tle), przełącz od razu z Gemini Live lub odśwież pętlę po błędzie!
+      if (
+        st.state === "online" &&
+        isActiveBrainColab(store.settings) &&
+        (engineRef.current === "gemini" || (engineRef.current === "loop" && stateRef.current === "error"))
+      ) {
         setEngine("loop");
         startEngine("loop");
         void fetchColabModelCatalog(4500).then(setColabModels);
-        toast(`🚀 Colab GPU gotowy (${st.gpu || "GPU"}) — Rozmowa na żywo przełączona na Colab!`);
+        toast(`🚀 Colab GPU gotowy (${st.gpu || "GPU"}) — Rozmowa na żywo działa na Colab!`);
       }
     });
     const offTel = subscribeColabTelemetry(refreshBal);
@@ -966,10 +971,54 @@ export default function LiveOverlay({
         aria-modal="true"
         aria-label="Rozmowa na żywo"
       >
-        {/* Górny, ultraczysty pasek HUD (status + model + Studio Settings) */}
+        {/* Górny, ultraczysty pasek HUD (status + 1-klik przełącznik Colab GPU / Gemini Live + Studio) */}
         <div className="live-hud-top">
-          <div className="live-hud-left">
+          <div className="live-hud-left" style={{ flexWrap: "wrap", gap: 5 }}>
             <span className={`live-badge ${connOk ? "ok" : "warn"}`}>● {connLabel}</span>
+            {(isColabConfigured() || hasColabApiCredentials()) && (
+              <button
+                type="button"
+                className={`live-badge clickable ${engine === "loop" && activeBrain.isColab && !liveFallbackProvider ? "ok" : ""}`}
+                title="Przełącz Rozmowę na żywo bezpośrednio na Twój Google Colab GPU (lub uruchom go w tle)"
+                onClick={() => {
+                  setLoopMetrics(null);
+                  if (isColabConfigured()) {
+                    const colabModel = colabStatus.model || store.settings.model || "dphn/Dolphin-Mistral-24B-Venice-Edition";
+                    store.setSettings({ provider: "modal", model: colabModel, freeMode: false });
+                    setEngine("loop");
+                    startEngine("loop");
+                    if (colabStatus.state === "offline" && hasColabApiCredentials()) {
+                      toast("🚀 Wybudzam Google Colab GPU w tle…");
+                      void startAndConnectColabAuto();
+                    } else {
+                      toast(`🚀 Rozmowa na żywo: Google Colab GPU (${shortModelLabel(colabModel)})`);
+                    }
+                  } else if (hasColabApiCredentials()) {
+                    toast("🚀 Uruchamiam Google Colab GPU w tle — przełączę głos automatycznie!");
+                    void startAndConnectColabAuto();
+                  } else {
+                    setShowModelPicker(true);
+                  }
+                }}
+              >
+                🚀 Colab
+              </button>
+            )}
+            {geminiKey && (
+              <button
+                type="button"
+                className={`live-badge clickable ${engine === "gemini" ? "ok" : ""}`}
+                title="Przełącz na szybki natywny strumień Gemini Live"
+                onClick={() => {
+                  if (engine !== "gemini") {
+                    switchEngine("gemini");
+                    toast("⚡ Rozmowa na żywo: Gemini Live");
+                  }
+                }}
+              >
+                ⚡ Gemini Live
+              </button>
+            )}
             <span className="live-badge" title="Czas do pierwszego dźwięku (TTFA) / tokenu (TTFT)">
               ⏱ {displayedLatency}
             </span>
@@ -1000,7 +1049,7 @@ export default function LiveOverlay({
                 const next = !showModelPicker;
                 setShowModelPicker(next);
                 if (next) setShowStudioDrawer(false);
-                if (next && activeBrain.isColab) {
+                if (next && (activeBrain.isColab || isColabConfigured())) {
                   void fetchColabModelCatalog(4500).then(setColabModels);
                 }
               }}

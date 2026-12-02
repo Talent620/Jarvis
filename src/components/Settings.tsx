@@ -30,7 +30,7 @@ import {
   pingActiveBrain,
   runAutonomousZeroFrictionSetup,
 } from "../lib/autoSetup";
-import { PROVIDER_LIST, PROVIDERS, autoPick, detectProvider, FREE_UNCENSORED, modelBadges } from "../lib/providers/registry";
+import { PROVIDER_LIST, PROVIDERS, autoPick, FREE_UNCENSORED, modelBadges } from "../lib/providers/registry";
 import { intelForModel, intelColor } from "../lib/modelIntel";
 import { runIqProbe, verdict, loadIqResult, loadIqResults, saveIqResult } from "../lib/iqProbe";
 import { leagueRanking } from "../lib/league";
@@ -52,7 +52,7 @@ import { hasUsableBrain, testApi, testProvider, resolveProvider } from "../lib/b
 import { activeBrainLabel } from "../lib/brainAdvisor";
 import { startBackgroundWake, stopBackgroundWake, wakeSupported } from "../lib/wakeword";
 import { exportData, exportFull, exportFullEncrypted, importData } from "../lib/backup";
-import { keyList, keyCount, isTavilyKey } from "../lib/keys";
+import { keyList, keyCount } from "../lib/keys";
 import { detectLang, t } from "../lib/i18n";
 import { systemCheck } from "../lib/healthCheck";
 import { runHealthCheck, statusIcon, type HealthItem } from "../lib/healthCheck";
@@ -172,8 +172,11 @@ function revealSetting(anchor?: string): void {
   window.setTimeout(() => {
     const target = document.getElementById(anchor);
     if (!target) return;
-    const details = target.closest("details");
-    if (details) details.open = true;
+    let details = target.closest("details");
+    while (details) {
+      details.open = true;
+      details = details.parentElement?.closest("details") ?? null;
+    }
     target.scrollIntoView({ behavior: "smooth", block: "start" });
   }, 90);
 }
@@ -221,8 +224,6 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
   const [backupMsg, setBackupMsg] = useState("");
   const [backupPass, setBackupPass] = useState("");
   const [backendMsg, setBackendMsg] = useState("");
-  const [quickKey, setQuickKey] = useState("");
-  const [quickMsg, setQuickMsg] = useState("");
   const [universalInput, setUniversalInput] = useState("");
   const [universalBusy, setUniversalBusy] = useState(false);
   const [universalMsg, setUniversalMsg] = useState("");
@@ -335,34 +336,6 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
     const keys = { ...s.keys, [id]: val };
     setS((prev) => ({ ...prev, keys }));
     store.setSettings({ keys });
-  };
-
-  // „Wklej dowolny klucz" — rozpoznaj dostawcę, zapisz i od razu przetestuj.
-  const addQuickKey = async (raw?: string) => {
-    const key = (raw ?? quickKey).trim();
-    // Klucz Tavily (research) ma pewny prefiks — zapisz go do slotu research jednym wklejeniem.
-    if (isTavilyKey(key)) {
-      const next = { ...s, tavilyApiKey: key, webSearch: true };
-      setS(next); store.setSettings({ ...next, interfaceMode: store.settings.interfaceMode }); setQuickKey("");
-      setQuickMsg("✓ Rozpoznano klucz Tavily (research) — zapisany i włączono wyszukiwanie w sieci.");
-      return;
-    }
-    const prov = detectProvider(key);
-    if (!prov) {
-      setQuickMsg("Nie rozpoznałem dostawcy po formacie klucza — wklej go w odpowiednie pole niżej.");
-      return;
-    }
-    // Dokładaj klucz do istniejących tego dostawcy (nowa linia) — nie nadpisuj, by
-    // móc zbierać kilka kluczy do automatycznej rotacji. Pomiń, jeśli już jest.
-    const existing = keyList(prov);
-    const merged = existing.includes(key) ? existing : [...existing, key];
-    const note = existing.length && !existing.includes(key) ? ` (dodano jako ${merged.length}. klucz — rotacja)` : "";
-    const next = { ...s, keys: { ...s.keys, [prov]: merged.join("\n") } };
-    setS(next);
-    store.setSettings({ ...next, interfaceMode: store.settings.interfaceMode });
-    setQuickMsg(`✓ Rozpoznano: ${PROVIDERS[prov].label}${note}. Sprawdzam połączenie…`);
-    setQuickKey("");
-    setQuickMsg(`${PROVIDERS[prov].label}${note} → ${await testProvider(prov, key)}`);
   };
 
   // Lista modeli dla wybranego dostawcy (lub info o auto).
@@ -813,9 +786,12 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
           <p className="muted" style={{ margin: "8px 2px 0", fontSize: 12 }}>{TABS.find((t) => t.id === tab)?.summary}</p>
         </div>
         <div className="panel-body">
-          {/* 🧭 CENTRUM GOTOWOŚCI I AUTOKONFIGURACJI — wszystko po ludzku na samej górze */}
-          {(() => {
+          {/* ============ 🤖 AI (czytelny układ 4 kroków: 1. Model → 2. Colab GPU → 3. Klucze API → 4. Autonomia) ============ */}
+          {tab === "ai" && (() => {
             const readiness = inspectJarvisReadiness();
+            const quickModels = listReadyQuickModels();
+            const cloudProviders = PROVIDER_LIST.filter((p) => p.id !== "ollama");
+            const readyCloudCount = cloudProviders.filter((p) => providerReady(p.id)).length;
             const handleUniversalConnect = async (overrideRaw?: string) => {
               const raw = (overrideRaw ?? universalInput).trim();
               if (!raw || universalBusy) return;
@@ -830,847 +806,845 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                 toast(res.message);
               }
             };
+
             return (
-              <div className="settings-quick-bar" aria-label="Centrum gotowości i szybkich akcji">
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                  <strong style={{ fontSize: 13.5 }}>
-                    {readiness.overall === "ready" ? "✅" : readiness.overall === "needs_setup" ? "🚀" : "🧭"} Gotowość JARVIS-a ({readiness.readyCount}/{readiness.totalCount})
-                  </strong>
-                  <span className="muted" style={{ fontSize: 11.5 }}>
-                    {colabStatus.configured && colabStatus.state === "online"
-                      ? `🟢 Colab: ${shortModelLabel(colabStatus.model)}`
-                      : `🧠 ${s.provider === "auto" ? "Auto" : `${s.provider} · ${shortModelLabel(s.model)}`}`}
-                  </span>
-                </div>
-                <p className="muted" style={{ margin: "2px 0 4px", fontSize: 12 }}>{readiness.headline}</p>
-
-                {/* 4 czytelne filary — każdy brak ma natychmiastowy przycisk 1-klik */}
-                <div className="readiness-grid">
-                  {readiness.pillars.map((p) => (
-                    <div key={p.id} className={`readiness-card ${p.status}`}>
-                      <div className="readiness-card-head">
-                        <span>{p.icon} {p.label}</span>
-                        <span>{p.status === "ok" ? "🟢" : p.status === "warn" ? "🟡" : "🔴"}</span>
-                      </div>
-                      <span className="muted" style={{ fontSize: 11.5, lineHeight: 1.35 }}>{p.summary}</span>
-                      {p.fixId && p.fixLabel && (
-                        <button
-                          type="button"
-                          className="readiness-fix-btn"
-                          disabled={autoSetupBusy}
-                          onClick={async () => {
-                            if (p.fixId === "open_keys") {
-                              goToSetting("ai", "set-keys");
-                              return;
-                            }
-                            setAutoSetupBusy(true);
-                            const r = await executeReadinessFix(p.fixId!);
-                            setAutoSetupBusy(false);
-                            setS((prev) => ({ ...prev, ...store.settings }));
-                            setUniversalMsg(r.message);
-                            toast(r.message);
-                          }}
-                        >
-                          ⚡ {p.fixLabel}
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-
-                {/* Jedno uniwersalne pole — wklej dowolny klucz API, kod Colab lub adres Ollamy */}
-                <div className="universal-connect-row" style={{ flexWrap: "wrap" }}>
-                  <input
-                    value={universalInput}
-                    placeholder="Wklej cokolwiek: klucz API (Gemini/Groq/OpenRouter/Claude…), jarvis-colab:// lub http://127.0.0.1:11434"
-                    onChange={(e) => setUniversalInput(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === "Enter") void handleUniversalConnect(); }}
-                    aria-label="Uniwersalne pole szybkiego podłączenia"
-                    style={{ minHeight: 44 }}
-                  />
-                  <button
-                    type="button"
-                    className="btn primary"
-                    style={{ marginTop: 0, width: "auto", minHeight: 44, padding: "8px 13px", fontSize: 12 }}
-                    disabled={universalBusy || !universalInput.trim()}
-                    onClick={() => void handleUniversalConnect()}
-                  >
-                    {universalBusy ? "⏳ Łączę…" : "⚡ Wykryj i podłącz"}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn"
-                    style={{ marginTop: 0, width: "auto", minHeight: 44, padding: "8px 12px", fontSize: 12 }}
-                    disabled={universalBusy}
-                    onClick={async () => {
-                      try {
-                        const txt = await navigator.clipboard?.readText?.();
-                        if (!txt?.trim()) {
-                          toast("ℹ Schowek jest pusty — skopiuj klucz API lub kod Colab i kliknij ponownie.");
-                          return;
-                        }
-                        setUniversalInput(txt.trim());
-                        await handleUniversalConnect(txt.trim());
-                      } catch {
-                        toast("ℹ Wklej klucz ręcznie w pole obok i kliknij ⚡ Wykryj i podłącz.");
-                      }
-                    }}
-                  >
-                    📋 Wklej ze schowka
-                  </button>
-                </div>
-                <div className="muted" style={{ fontSize: 11, marginTop: 3 }}>
-                  Darmowe klucze (bez karty, 1 min):{" "}
-                  <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)" }}>Google Gemini</a>
-                  {" · "}
-                  <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)" }}>Groq (szybki głos)</a>
-                  {" · "}
-                  <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)" }}>OpenRouter</a>
-                  {" · "}
-                  <a href={COLAB_NOTEBOOK_URL} target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)" }}>Google Colab GPU</a>
-                </div>
-                {universalMsg && <p className="muted" style={{ fontSize: 12, margin: "4px 0 0", color: "var(--cyan)" }}>{universalMsg}</p>}
-
-                {/* Szybki wybór aktywnego modelu (wszystkie gotowe mózgi — 1 klik) */}
-                <div style={{ fontSize: 11.5, fontWeight: 600, color: "var(--cyan)", marginTop: 8, marginBottom: 4 }}>
-                  🎯 Wybierz model, który ma odpowiadać (1 klik):
-                </div>
-                <div className="brain-model-chips">
-                  {listReadyQuickModels().map((q) => (
-                    <button
-                      key={q.id}
-                      type="button"
-                      className={`brain-model-chip ${q.active ? "active" : ""}`}
-                      style={{ minHeight: 44, padding: "6px 11px" }}
-                      onClick={() => {
-                        toast(applyQuickModelChoice(q));
-                        setS((p) => ({ ...p, ...store.settings }));
-                      }}
-                    >
-                      {q.active ? "✓ " : ""}{q.badge} {q.label}
-                    </button>
-                  ))}
-                </div>
-
-                {/* Główne akcje 1-klik */}
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
-                  <button
-                    type="button"
-                    className="btn primary"
-                    disabled={autoSetupBusy}
-                    style={{ marginTop: 0, width: "auto", padding: "7px 11px", fontSize: 12 }}
-                    onClick={async () => {
-                      setAutoSetupBusy(true);
-                      setUniversalMsg("✨ Uruchamiam pełną autokonfigurację i odblokowuję mózg…");
-                      const res = await runAutonomousZeroFrictionSetup();
-                      setAutoSetupBusy(false);
-                      setS((p) => ({ ...p, ...store.settings }));
-                      setUniversalMsg(res.summary);
-                      toast(res.summary);
-                    }}
-                  >
-                    {autoSetupBusy ? "⏳ Ustawiam…" : "✨ Ustaw wszystko automatycznie"}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn"
-                    disabled={autoSetupBusy}
-                    style={{ marginTop: 0, width: "auto", padding: "7px 11px", fontSize: 12 }}
-                    onClick={async () => {
-                      setAutoSetupBusy(true);
-                      setUniversalMsg("🧪 Wysyłam szybki test do aktywnego modelu…");
-                      const ping = await pingActiveBrain(15_000);
-                      setAutoSetupBusy(false);
-                      setS((p) => ({ ...p, ...store.settings }));
-                      setUniversalMsg(ping.message);
-                      toast(ping.message);
-                    }}
-                  >
-                    🧪 Sprawdź odpowiedź modelu
-                  </button>
-                  <button
-                    type="button"
-                    className="btn"
-                    disabled={colabBusy}
-                    style={{ marginTop: 0, width: "auto", padding: "7px 11px", fontSize: 12 }}
-                    onClick={async () => {
-                      setColabBusy(true);
-                      const res = await connectColabFromClipboard();
-                      setColabBusy(false);
-                      if (res.ok) {
-                        setS((p) => ({ ...p, ...store.settings }));
-                        setUniversalMsg(`🚀 ${res.message}`);
-                        toast(`🚀 ${res.message}`);
-                      } else {
-                        setUniversalMsg(`⚠ ${res.message}`);
-                        toast(`⚠ ${res.message}`);
-                      }
-                    }}
-                  >
-                    {colabBusy ? "⏳ Łączę…" : "🚀 Połącz Colab ze schowka"}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn"
-                    style={{ marginTop: 0, width: "auto", padding: "7px 11px", fontSize: 12 }}
-                    onClick={async () => {
-                      toast("🩺 Sprawdzam i naprawiam JARVIS-a…");
-                      const rep = await runAutonomousSelfRepair({ level: "full" });
-                      setS((p) => ({ ...p, ...store.settings }));
-                      setUniversalMsg(rep.summary);
-                      toast(rep.summary);
-                    }}
-                  >
-                    🩺 Napraw wszystko
-                  </button>
-                  <button
-                    type="button"
-                    className="btn"
-                    style={{ marginTop: 0, width: "auto", padding: "7px 11px", fontSize: 12 }}
-                    onClick={() => setShowUbuntuQr(true)}
-                  >
-                    📱 Połącz Telefon ↔ Ubuntu (QR)
-                  </button>
-                  <button
-                    type="button"
-                    className="btn"
-                    style={{ marginTop: 0, width: "auto", padding: "7px 11px", fontSize: 12 }}
-                    onClick={() => goToSetting("voice", "set-colab")}
-                  >
-                    ⚙ Colab / Głos
-                  </button>
-                </div>
-              </div>
-            );
-          })()}
-
-          {/* ============ 🤖 AI ============ */}
-          {tab === "ai" && (
-            <>
-              <AutoCorePanel
-                onChanged={() => setS((p) => ({ ...p, ...store.settings }))}
-                onJumpBackup={() => setTab("data")}
-              />
-              {/* Kompaktowy pasek sprawności — zwinięty domyślnie, tylko na zakładce Mózg. */}
-              <FitnessPanel />
-              {/* 🎛 Tryb pracy — jasny wybór zamiast dziesiątek przełączników */}
-              <h3 id="set-mode">🎛 Tryb pracy JARVISA</h3>
-              <p className="muted">Najprościej: wybierz <b>jeden</b> tryb — JARVIS ustawi za Ciebie dostawcę, model i szybkość. Chcesz sam? Niżej: <b>🔧 Diagnostyka zaawansowana</b>.</p>
-              {(() => { const activeMode = detectBrainMode(s); return BRAIN_MODES.map((m) => {
-                const on = activeMode === m.id;
-                return (
-                  <div
-                    key={m.id}
-                    className="journal-card"
-                    style={{ padding: "10px 12px", marginBottom: 8, cursor: "pointer", border: on ? "1px solid var(--gold)" : undefined }}
-                    onClick={() => {
-                      applyBrainMode(m.id, ollamaModels);
-                      setS((p) => ({ ...p, ...store.settings }));
-                      const cloudKeys = PROVIDER_LIST.filter((p) => p.id !== "ollama" && s.keys[p.id]?.trim()).length;
-                      const warn = modeReadinessWarning(m.id, { ollamaConfigured: !!s.ollamaUrl?.trim(), cloudKeys });
-                      toast(`${m.icon} Tryb: ${m.title}${warn ? ` — ⚠ ${warn}` : ""}`);
-                    }}
-                  >
-                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                      <span style={{ fontSize: 20 }}>{m.icon}</span>
-                      <b style={{ flex: 1, fontSize: 14 }}>{m.title}</b>
-                      {on && <span style={{ fontSize: 12, color: "var(--gold)", fontWeight: 700 }}>✓ aktywny</span>}
-                    </div>
-                    <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>{m.tagline}</div>
-                    <div style={{ fontSize: 12, marginTop: 4 }}>{m.does}</div>
-                    <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>⚙ Ustawi: {m.happens}<br />📋 Wymaga: {m.needs}</div>
-                  </div>
-                );
-              }); })()}
-
-              <details className="journal-card" style={{ margin: "12px 0", padding: "10px 12px" }}>
-                <summary style={{ cursor: "pointer", fontWeight: 600, color: "var(--text-dim)" }}>
-                  🔧 Diagnostyka zaawansowana i ręczna konfiguracja (klucze, modele, serwery)
-                </summary>
-                <div style={{ marginTop: 10 }}>
-              <details className="journal-card" style={{ margin: "8px 0", padding: "8px 12px" }}>
-              <summary style={{ cursor: "pointer", fontWeight: 600, color: "var(--cyan)" }}>🩺 Diagnostyka startowa — sprawdź wszystko jednym kliknięciem</summary>
-              <p className="muted">
-                Sprawdza internet, każdy klucz AI, research, głos, mikrofon, backend i smart home — z podpowiedzią, jak naprawić braki.
-              </p>
-              <button
-                className="btn"
-                disabled={diagBusy}
-                onClick={async () => {
-                  store.setSettings({ ...s, interfaceMode: store.settings.interfaceMode });
-                  setDiagBusy(true);
-                  setDiag(["⏳ Uruchamiam diagnostykę…"]);
-                  try {
-                    await systemCheck((lines) => setDiag(lines));
-                  } finally {
-                    setDiagBusy(false);
-                  }
-                }}
-              >
-                {diagBusy ? "⏳ Sprawdzam systemy…" : "🩺 Uruchom diagnostykę"}
-              </button>
-              {diag.length > 0 && (
-                <p className="muted" style={{ whiteSpace: "pre-line", marginTop: 8 }}>{diag.join("\n")}</p>
-              )}
-              </details>
-
-              <h3>🚀 Szybki start</h3>
-              <p className="muted">
-                Wklej <b>dowolny</b> klucz API — JARVIS sam rozpozna dostawcę i sprawdzi połączenie.
-                Nie masz?{" "}
-                <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style={{ color: "var(--cyan)" }}>
-                  Zdobądź darmowy klucz Gemini
-                </a>{" "}
-                (1 min, bez karty).
-              </p>
-              <div className="field">
-                <div style={{ display: "flex", gap: 8 }}>
-                  <input
-                    value={quickKey}
-                    placeholder="Wklej klucz API…"
-                    onChange={(e) => setQuickKey(e.target.value)}
-                    style={{ flex: 1 }}
-                  />
-                  <button className="btn primary" onClick={() => addQuickKey()} disabled={!quickKey.trim()}>
-                    Dodaj
-                  </button>
-                </div>
-                <button
-                  className="btn"
-                  style={{ marginTop: 8 }}
-                  onClick={async () => {
-                    try {
-                      const txt = (await navigator.clipboard.readText())?.trim();
-                      if (!txt) {
-                        setQuickMsg("Schowek jest pusty.");
-                        return;
-                      }
-                      await addQuickKey(txt);
-                    } catch {
-                      setQuickMsg("Brak dostępu do schowka — wklej klucz ręcznie w pole powyżej.");
-                    }
+              <>
+                {/* ═══════════════════════════════════════════════════════════════════════════
+                    KARTA 1: KTO TERAZ ODPOWIADA (1-KLIK WYBÓR MODELU + DOSTAWCA + INTELIGENCJA)
+                   ═══════════════════════════════════════════════════════════════════════════ */}
+                <div
+                  id="set-provider"
+                  className="journal-card"
+                  style={{
+                    padding: "12px 14px",
+                    marginBottom: 12,
+                    borderLeft: `4px solid ${BRAIN_BLUE}`,
+                    background: "rgba(91,140,255,0.05)",
                   }}
                 >
-                  📋 Wklej klucz ze schowka
-                </button>
-                {quickMsg && <p className="muted" style={{ marginTop: 6 }}>{quickMsg}</p>}
-              </div>
-
-              <div className="field">
-                <button
-                  className="btn"
-                  onClick={async () => {
-                    // Jeden klik: darmowy uncensored w chmurze (OpenRouter, Dolphin) + tryb bez cenzury.
-                    if (s.keys.openrouter?.trim()) {
-                      const next = {
-                        ...s,
-                        provider: FREE_UNCENSORED.provider,
-                        model: FREE_UNCENSORED.model,
-                        unfilteredLocal: true,
-                      };
-                      setS(next);
-                      store.setSettings({ ...next, interfaceMode: store.settings.interfaceMode });
-                      setQuickMsg(`⏳ Włączam czat bez cenzury (Dolphin)…`);
-                      setQuickMsg(`Czat bez cenzury → ${await testProvider(FREE_UNCENSORED.provider, s.keys.openrouter, FREE_UNCENSORED.model)}`);
-                    } else {
-                      setQuickMsg(
-                        "Aby włączyć darmowy czat bez cenzury w chmurze: załóż darmowe konto na openrouter.ai, skopiuj klucz (zaczyna się od sk-or-...) i wklej go w pole na górze. Potem kliknij ten przycisk ponownie.",
-                      );
-                    }
-                  }}
-                >
-                  🔓 Włącz darmowy czat bez cenzury (chmura)
-                </button>
-                <p className="muted" style={{ marginTop: 4 }}>
-                  Używa darmowego modelu <b>Dolphin</b> (OpenRouter) + trybu bez cenzury. Wymaga
-                  darmowego klucza{" "}
-                  <a href="https://openrouter.ai/keys" target="_blank" rel="noopener" style={{ color: "var(--cyan)" }}>
-                    openrouter.ai
-                  </a>
-                  . Pełne 100% bez cenzury i prywatność = model lokalny (Ollama) niżej.
-                </p>
-              </div>
-
-              <h3 id="set-provider">🤖 Dostawca i model AI</h3>
-              <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
-                Ręczna kontrola. Nie chcesz wybierać? Użyj <b>🎛 Trybu pracy</b> wyżej — ustawi to za Ciebie. Większość zostawia <b>Auto</b>.
-              </p>
-              <p style={{ marginTop: 0, fontSize: 12 }}>
-                <span style={{ color: BRAIN_BLUE, fontWeight: 700 }}>🔵 Główny mózg</span>
-                <span className="muted"> = co teraz myśli za Ciebie · </span>
-                <span style={{ color: API_GREEN, fontWeight: 700 }}>🟢 API gotowe</span>
-                <span className="muted"> = klucz działa</span>
-              </p>
-              {/* 🔵 Realnie działający mózg — gdy wybrany dostawca nie ma klucza, pokaże „(zapasowo)". */}
-              <div className="row" style={{ borderLeft: `3px solid ${BRAIN_BLUE}`, paddingLeft: 10, marginBottom: 6 }}>
-                <span style={{ fontSize: 13 }}>
-                  🔵 <b>Teraz myśli:</b> {activeBrainLabel(s.provider, s.model, providerReady, (id) => PROVIDERS[id as ProviderId]?.label || id)}
-                </span>
-              </div>
-
-              {/* 🆓 Tryb darmowy — bez płatnego Claude'a, na najmocniejszych darmowych mózgach. */}
-              <div className="row" style={{ borderLeft: `3px solid ${API_GREEN}`, paddingLeft: 10 }}>
-                <span>
-                  🆓 <b style={{ color: API_GREEN }}>Tryb darmowy</b> — bez płatnego API (0 zł)
-                  <br />
-                  <span className="muted">
-                    Mózg działa wyłącznie na <b>darmowych</b> dostawcach (Gemini, Groq/Kimi, DeepSeek V3
-                    przez OpenRouter, Cerebras, Mistral) i lokalnie — <b>pomija płatnego Claude'a</b>.
-                    Auto-router i tak bierze najmocniejszy dostępny darmowy model. Jakość zostaje wysoka;
-                    na najtrudniejszych zadaniach Claude bywa lepszy, ale na co dzień różnica jest mała.
-                    {!FREE_STACK.some((f) => providerReady(f.provider)) && (
-                      <b style={{ color: "var(--gold)", display: "block", marginTop: 4 }}>
-                        Dodaj choć jeden darmowy klucz (np. Gemini — aistudio.google.com), inaczej nie będzie czym myśleć.
-                      </b>
-                    )}
-                  </span>
-                </span>
-                <Toggle on={!!s.freeMode} onClick={() => set({ freeMode: !s.freeMode })} />
-              </div>
-
-              {/* 🚀 Sterownik Google Colab GPU (1-klik start/stop, wybór GPU T4/L4/A100, token.json) — zawsze pod ręką w zakładce Mózg! */}
-              <div id="set-colab-brain" style={{ margin: "10px 0" }}>
-                <ColabAutoControlCard onConnected={() => set(store.settings)} onClosePanel={onClose} />
-              </div>
-
-              <div className="field">
-                <label>Dostawca</label>
-                <select value={s.provider} onChange={(e) => { set({ provider: e.target.value, model: "auto" }); if (e.target.value === "ollama") void warmNow(); /* rozgrzej model lokalny — pierwsza odpowiedź od ręki */ }}>
-                  <option value="auto">⚡ Auto — najlepszy dostępny (zalecane)</option>
-                  {PROVIDER_LIST.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {providerReady(p.id) ? "🟢 " : "🔑 "}{p.label}{providerReady(p.id) ? "" : " — brak klucza"}
-                    </option>
-                  ))}
-                </select>
-                <span className="muted" style={{ fontSize: 12 }}>🟢 = gotowy (masz klucz/adres) · 🔑 = dodaj klucz w „🟢 Klucze API" niżej</span>
-              </div>
-
-              {s.provider === "auto" ? (
-                !autoTarget && (
-                  <p className="muted" style={{ color: "var(--gold)" }}>
-                    ⚠ Brak kluczy — dodaj przynajmniej jeden w „🔑 Klucze API” niżej (albo użyj lokalnej Ollamy). Im wyżej klucz na liście, tym wyższy priorytet.
-                  </p>
-                )
-              ) : (
-                <div className="field">
-                  <label>Model</label>
-                  <select value={s.model} onChange={(e) => set({ model: e.target.value })}>
-                    <option value="auto">🔵 Auto — domyślny dostawcy{PROVIDERS[s.provider as ProviderId]?.defaultModel ? ` (${modelLabel(s.provider as ProviderId, PROVIDERS[s.provider as ProviderId].defaultModel)})` : ""}</option>
-                    {s.model && s.model !== "auto" && !modelOptions.some((m) => m.id === s.model) && (
-                      <option value={s.model}>🚀 {s.model} (aktywny model Colab / zdalny)</option>
-                    )}
-                    {modelOptions.map((m) => {
-                      const bdg = modelBadges(m.label);
-                      return (
-                        <option key={m.id} value={m.id}>
-                          {bdg ? `${bdg} ` : ""}{m.label}
-                        </option>
-                      );
-                    })}
-                  </select>
-                  <span className="muted" style={{ fontSize: 12 }}>🆓 darmowy · ⚡ szybki · 🧠 mocny · 👁 wizja · 🔓 bez cenzury</span>
-                  {!providerReady(s.provider as ProviderId) && (
-                    <span className="muted" style={{ fontSize: 12, color: "var(--gold)" }}>
-                      ⚠ Ten dostawca nie ma jeszcze {s.provider === "ollama" ? "adresu serwera" : s.provider === "modal" ? "adresu Modal i/lub klucza VLLM_API_KEY" : "klucza"} — {s.provider === "ollama" ? "podaj adres Ollamy niżej" : s.provider === "modal" ? "uzupełnij adres .modal.run/v1 oraz klucz API" : "dodaj go w „🔑 Klucze API” niżej"}, inaczej nie odpowie.
-                    </span>
-                  )}
-                  {s.provider === "modal" && (
-                    <div style={{ marginTop: 8, display: "grid", gap: 6 }}>
-                      <input
-                        value={s.modalUrl || ""}
-                        placeholder="https://<workspace>--jarvis-brain-serve.modal.run/v1"
-                        onChange={(e) => set({ modalUrl: e.target.value })}
-                        spellCheck={false}
-                        style={{ fontFamily: "monospace", fontSize: 13 }}
-                      />
-                      <input
-                        type="password"
-                        value={s.keys.modal || ""}
-                        placeholder="VLLM_API_KEY (np. jvllm_…)"
-                        onChange={(e) => setKey("modal", e.target.value)}
-                        spellCheck={false}
-                        style={{ fontFamily: "monospace", fontSize: 13 }}
-                      />
-                      <span className="muted" style={{ fontSize: 12 }}>
-                        Endpoint vLLM z <code>deploy/modal_brain.py</code> (Qwen 2.5 72B AWQ na A100-80GB).
-                      </span>
-                    </div>
-                  )}
-                  {s.provider === "ollama" && (
-                    <>
-                      <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 6, flexWrap: "wrap" }}>
-                        <button className="btn" style={{ width: "auto", marginTop: 0, padding: "6px 10px", fontSize: 13 }} disabled={ollamaLoading} onClick={() => void loadOllamaModels()}>
-                          {ollamaLoading ? "⏳ Sprawdzam…" : "🔄 Odśwież modele z Ollamy"}
-                        </button>
-                        <span className="muted" style={{ fontSize: 12 }}>
-                          {ollamaModels.length ? `Znaleziono ${ollamaModels.length} — wybierz z listy.` : "Podaj adres Ollamy niżej i odśwież."}
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <div>
+                      <div style={{ fontSize: 14, fontWeight: 700 }}>🎯 1. Kto teraz odpowiada</div>
+                      <div style={{ fontSize: 12.5, marginTop: 3 }}>
+                        <span style={{ color: BRAIN_BLUE, fontWeight: 700 }}>
+                          {colabStatus.configured && colabStatus.state === "online" && s.provider === "modal"
+                            ? `🟢 Colab GPU · ${shortModelLabel(colabStatus.model || s.model)}`
+                            : `🔵 ${activeBrainLabel(s.provider, s.model, providerReady, (id) => PROVIDERS[id as ProviderId]?.label || id)}`}
                         </span>
                       </div>
-                      <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 6, flexWrap: "wrap" }}>
-                        <input
-                          value={pullName}
-                          placeholder="np. qwen3.5:4b — pobierz nowy model"
-                          disabled={pulling}
-                          onChange={(e) => setPullName(e.target.value)}
-                          onKeyDown={(e) => { if (e.key === "Enter") void doPull(); }}
-                          style={{ flex: 1, minWidth: 0 }}
-                        />
-                        <button
-                          className="btn"
-                          style={{ width: "auto", marginTop: 0, padding: "6px 10px", fontSize: 13 }}
-                          disabled={pulling || !pullName.trim()}
-                          onClick={() => void doPull()}
-                        >
-                          {pulling ? "⏳ Pobieram…" : "⬇ Pobierz"}
-                        </button>
-                      </div>
-                      {pullStatus && (
-                        <p className="muted" style={{ fontSize: 12, marginTop: 4, whiteSpace: "pre-line" }}>{pullStatus}</p>
-                      )}
-                      <span className="muted" style={{ fontSize: 12, display: "block", marginTop: 2 }}>
-                        Ściągasz model wprost na swój serwer Ollama — bez terminala. Po pobraniu pojawi się na liście.
-                      </span>
-                    </>
-                  )}
-                </div>
-              )}
+                    </div>
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={autoSetupBusy}
+                      style={{ marginTop: 0, width: "auto", minHeight: 44, padding: "8px 12px", fontSize: 12 }}
+                      onClick={async () => {
+                        setAutoSetupBusy(true);
+                        setUniversalMsg("🧪 Wysyłam szybki test do aktywnego modelu…");
+                        const ping = await pingActiveBrain(15_000);
+                        setAutoSetupBusy(false);
+                        setS((p) => ({ ...p, ...store.settings }));
+                        setUniversalMsg(ping.message);
+                        toast(ping.message);
+                      }}
+                    >
+                      {autoSetupBusy ? "⏳ Testuję…" : "🧪 Sprawdź odpowiedź"}
+                    </button>
+                  </div>
 
-              {/* 🧠 POZIOM INTELIGENCJI — jeden suwak jakość/koszt. Steruje doborem modelu Gemini
-                  (geminiCapabilities.pickGeminiModel) i głębią rozumowania. Domyślnie „Zrównoważony".
-                  Uczciwie: maksymalna = wolniej i drożej. Nie pokazujemy toku myślenia (chain-of-thought). */}
-              <h3 id="set-intelligence" style={{ marginTop: 18 }}>🧠 Poziom inteligencji</h3>
-              <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
-                Jeden wybór: szybciej i taniej czy mądrzej i dokładniej. JARVIS sam dobiera model Gemini i głębię rozumowania.
-              </p>
-              <div className="field">
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                  {([
-                    { id: "economy", label: "⚡ Oszczędny", desc: "Najtaniej i najszybciej. Proste odpowiedzi od ręki." },
-                    { id: "balanced", label: "⚖ Zrównoważony", desc: "Domyślny. Dobry stosunek jakości do kosztu i szybkości." },
-                    { id: "maximum", label: "🧠 Maksymalna inteligencja", desc: "Najmądrzej, z dodatkową weryfikacją. Wolniej i drożej." },
-                  ] as { id: IntelligenceMode; label: string; desc: string }[]).map((m) => {
-                    const active = (s.intelligenceMode || "balanced") === m.id;
-                    return (
+                  {/* Kafelki 1-klik dla wszystkich gotowych modeli */}
+                  <div className="muted" style={{ fontSize: 11.5, marginTop: 8, marginBottom: 6 }}>
+                    Kliknij kafelek, aby od razu przełączyć model (bez szukania w listach):
+                  </div>
+                  <div className="brain-model-chips">
+                    {quickModels.map((q) => (
                       <button
-                        key={m.id}
-                        className="btn"
-                        onClick={() => set({ intelligenceMode: m.id })}
-                        style={{
-                          width: "auto", marginTop: 0, padding: "8px 12px", fontSize: 13, flex: "1 1 auto",
-                          border: active ? `2px solid ${BRAIN_BLUE}` : "1px solid var(--line)",
-                          background: active ? "rgba(60,140,255,0.12)" : "transparent",
-                          fontWeight: active ? 700 : 500,
+                        key={q.id}
+                        type="button"
+                        className={`brain-model-chip ${q.active ? "active" : ""}`}
+                        style={{ minHeight: 44, padding: "7px 12px" }}
+                        onClick={() => {
+                          toast(applyQuickModelChoice(q));
+                          setS((p) => ({ ...p, ...store.settings }));
                         }}
                       >
-                        {m.label}
+                        {q.active ? "✓ " : ""}{q.badge} {q.label}
                       </button>
-                    );
-                  })}
-                </div>
-                <span className="muted" style={{ fontSize: 12, display: "block", marginTop: 6 }}>
-                  {(s.intelligenceMode || "balanced") === "economy"
-                    ? "Najtaniej i najszybciej — proste odpowiedzi od ręki, mniej dodatkowych wywołań."
-                    : (s.intelligenceMode || "balanced") === "maximum"
-                    ? "Najmądrzej — przy ważnych zadaniach dokłada krytykę/weryfikację. Uczciwie: bywa wolniej i drożej."
-                    : "Zrównoważony — sensowny domyślny balans jakości, szybkości i kosztu."}
-                </span>
-                {activeGeminiModel && (
-                  <span className="muted" style={{ fontSize: 12, display: "block", marginTop: 4 }}>
-                    Aktywny model Gemini dla tego trybu: <b style={{ color: BRAIN_BLUE }}>{activeGeminiModel}</b>
-                    <span className="muted"> · dobór automatyczny przez geminiCapabilities</span>
-                  </span>
-                )}
-                <label style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8, fontSize: 13, cursor: "pointer" }}>
-                  <input type="checkbox" checked={!!s.geminiAllowPreview} onChange={(e) => set({ geminiAllowPreview: e.target.checked })} />
-                  Pozwól na modele podglądowe (preview) — nowsze, ale mniej stabilne
-                </label>
-              </div>
+                    ))}
+                  </div>
 
-              {/* 🔵 GŁÓWNY MÓZG — co teraz realnie odpowiada (niebieski). W środku: dymek
-                  inteligencji 🧠 % (orientacyjny), status 🟢 połączono (zielony) i pomiar 🔬. */}
-              {(() => {
-                if (!effModel) return null;
-                const intel = intelForModel(effModel);
-                if (intel.iq <= 0) return null;
-                const ready = effProvider ? providerReady(effProvider) : false;
-                const name = effProvider ? modelLabel(effProvider, effModel) : effModel;
-                void iqVer; // odczyt zapisanego wyniku zależy od bumpa po pomiarze
-                const measured = iqKey ? loadIqResult(iqKey) : null;
-                const canMeasure = !!effProvider && effProvider !== "ollama";
-                return (
-                  <div className="journal-card" style={{ margin: "8px 0", padding: "10px 12px", borderLeft: `4px solid ${BRAIN_BLUE}`, background: "rgba(91,140,255,0.06)" }}>
-                    <div style={{ fontSize: 12, fontWeight: 700, color: BRAIN_BLUE, marginBottom: 6 }}>
-                      🧠 GŁÓWNY MÓZG {s.provider === "auto" ? "· auto" : ""}
+                  {/* Dokładny wybór Dostawcy i konkretnego Modelu — od razu widoczny, nieukryty */}
+                  <div style={{ display: "grid", gap: 8, marginTop: 10 }}>
+                    <div className="field" style={{ marginBottom: 0 }}>
+                      <label style={{ fontSize: 12 }}>Dostawca AI (lub zostaw Auto)</label>
+                      <select
+                        value={s.provider}
+                        style={{ minHeight: 44 }}
+                        onChange={(e) => {
+                          set({ provider: e.target.value, model: "auto" });
+                          if (e.target.value === "ollama") void warmNow();
+                        }}
+                      >
+                        <option value="auto">✨ Auto — sam wybiera najlepszy podłączony mózg (zalecane)</option>
+                        {PROVIDER_LIST.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {providerReady(p.id) ? "🟢 " : "⚪ "}{p.label}{providerReady(p.id) ? " (gotowy)" : " — dodaj klucz niżej"}
+                          </option>
+                        ))}
+                      </select>
                     </div>
-                    <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
-                      <span style={{ background: intelColor(intel.iq), color: "#04130c", fontWeight: 800, borderRadius: 999, padding: "4px 10px", fontSize: 14, whiteSpace: "nowrap" }} title="0–100, gdzie 100% = najlepszy znany dziś agent/API">
-                        🧠 {intel.iq}%
-                      </span>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 13 }}>
-                          <b>{name}</b>{" "}
-                          {ready
-                            ? <span style={{ color: API_GREEN, fontWeight: 700 }}>· 🟢 połączono</span>
-                            : <span style={{ color: "var(--gold)" }}>· ⚪ brak klucza</span>}
+
+                    {s.provider === "auto" ? (
+                      !autoTarget ? (
+                        <div className="muted" style={{ fontSize: 12, color: "var(--gold)" }}>
+                          ⚠ Brak podłączonego klucza lub serwera — uruchom <b>Colab GPU</b> w sekcji 2 albo wklej darmowy klucz w sekcji 3.
                         </div>
-                        <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>{intel.official}</div>
-                        <div style={{ fontSize: 12, marginTop: 2 }}>💬 {intel.casual}</div>
-                        <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>100% = najlepszy znany dziś agent/API. Ocena orientacyjna (wiedza do 2026).</div>
-                      </div>
-                    </div>
-
-                    {/* Dowód zamiast opinii: zmierz bystrość na własnym kluczu. */}
-                    {canMeasure && (
-                      <div style={{ marginTop: 10, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
-                        {measured && (
-                          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 6 }}>
-                            <span style={{ background: intelColor(measured.pct), color: "#04130c", fontWeight: 800, borderRadius: 999, padding: "3px 9px", fontSize: 13, whiteSpace: "nowrap" }}>
-                              🔬 {measured.pct}%
-                            </span>
-                            <span style={{ fontSize: 12 }}>
-                              Zmierzone u Ciebie: <b>{measured.correct}/{measured.total}</b> · ~{(measured.ms / 1000).toFixed(1)}s/odp.
-                            </span>
-                            <span className="muted" style={{ fontSize: 12, flexBasis: "100%" }}>💬 {verdict(measured.pct, measured.ms)}</span>
+                      ) : (
+                        <div className="muted" style={{ fontSize: 11.5 }}>
+                          💡 W trybie <b>Auto</b> JARVIS sam przełącza na zapasowy model, gdy jeden serwer jest zajęty lub wyczerpie limit. Chcesz wybrać konkretny model z listy (np. Gemini Flash vs Pro)? Wybierz dostawcę powyżej.
+                        </div>
+                      )
+                    ) : (
+                      <div className="field" style={{ marginBottom: 0 }}>
+                        <label style={{ fontSize: 12 }}>Konkretny model ({PROVIDERS[s.provider as ProviderId]?.label || s.provider})</label>
+                        <select value={s.model} style={{ minHeight: 44 }} onChange={(e) => set({ model: e.target.value })}>
+                          <option value="auto">
+                            🔵 Auto — domyślny dostawcy
+                            {PROVIDERS[s.provider as ProviderId]?.defaultModel
+                              ? ` (${modelLabel(s.provider as ProviderId, PROVIDERS[s.provider as ProviderId].defaultModel)})`
+                              : ""}
+                          </option>
+                          {s.model && s.model !== "auto" && !modelOptions.some((m) => m.id === s.model) && (
+                            <option value={s.model}>🚀 {s.model} (aktywny model Colab / zdalny)</option>
+                          )}
+                          {modelOptions.map((m) => {
+                            const bdg = modelBadges(m.label);
+                            return (
+                              <option key={m.id} value={m.id}>
+                                {bdg ? `${bdg} ` : ""}{m.label}
+                              </option>
+                            );
+                          })}
+                        </select>
+                        {!providerReady(s.provider as ProviderId) && (
+                          <span className="muted" style={{ fontSize: 12, color: "var(--gold)", display: "block", marginTop: 4 }}>
+                            ⚠ Ten dostawca nie jest jeszcze podłączony — {s.provider === "ollama" ? "podaj adres Ollamy w zaawansowanych" : s.provider === "modal" ? "uruchom Colab w sekcji 2 lub podaj adres Modal" : "wklej klucz w sekcji 3 niżej"}.
+                          </span>
+                        )}
+                        {s.provider === "modal" && (
+                          <details style={{ marginTop: 6 }}>
+                            <summary className="muted" style={{ cursor: "pointer", fontSize: 12 }}>
+                              ⚙ Ręczny adres endpointu vLLM / Modal / Colab ({s.modalUrl ? "ustawiony" : "pusty"})
+                            </summary>
+                            <div style={{ marginTop: 6, display: "grid", gap: 6 }}>
+                              <input
+                                value={s.modalUrl || ""}
+                                placeholder="https://...trycloudflare.com/v1 lub https://...modal.run/v1"
+                                onChange={(e) => set({ modalUrl: e.target.value })}
+                                spellCheck={false}
+                                style={{ fontFamily: "monospace", fontSize: 12.5, minHeight: 44 }}
+                              />
+                              <input
+                                type="password"
+                                value={s.keys.modal || ""}
+                                placeholder="Token API (Colab lub VLLM_API_KEY)"
+                                onChange={(e) => setKey("modal", e.target.value)}
+                                spellCheck={false}
+                                style={{ fontFamily: "monospace", fontSize: 12.5, minHeight: 44 }}
+                              />
+                            </div>
+                          </details>
+                        )}
+                        {s.provider === "ollama" && (
+                          <div style={{ marginTop: 6 }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                              <button className="btn" style={{ width: "auto", marginTop: 0, minHeight: 44, padding: "6px 10px", fontSize: 12.5 }} disabled={ollamaLoading} onClick={() => void loadOllamaModels()}>
+                                {ollamaLoading ? "⏳ Sprawdzam…" : "🔄 Odśwież modele z Ollamy"}
+                              </button>
+                              <span className="muted" style={{ fontSize: 12 }}>
+                                {ollamaModels.length ? `Znaleziono ${ollamaModels.length}.` : "Podaj adres Ollamy niżej i odśwież."}
+                              </span>
+                            </div>
+                            <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 6, flexWrap: "wrap" }}>
+                              <input
+                                value={pullName}
+                                placeholder="np. qwen3.5:4b — pobierz nowy model"
+                                disabled={pulling}
+                                onChange={(e) => setPullName(e.target.value)}
+                                onKeyDown={(e) => { if (e.key === "Enter") void doPull(); }}
+                                style={{ flex: 1, minWidth: 0, minHeight: 44 }}
+                              />
+                              <button
+                                className="btn"
+                                style={{ width: "auto", marginTop: 0, minHeight: 44, padding: "6px 10px", fontSize: 12.5 }}
+                                disabled={pulling || !pullName.trim()}
+                                onClick={() => void doPull()}
+                              >
+                                {pulling ? "⏳ Pobieram…" : "⬇ Pobierz"}
+                              </button>
+                            </div>
+                            {pullStatus && <p className="muted" style={{ fontSize: 12, marginTop: 4, whiteSpace: "pre-line" }}>{pullStatus}</p>}
                           </div>
                         )}
-                        <button
-                          className="btn"
-                          style={{ width: "auto", marginTop: 0, padding: "6px 10px", fontSize: 13 }}
-                          disabled={iqBusy || !ready}
-                          onClick={() => void runIq()}
-                          title="Krótki, samosprawdzalny test (6 pytań) — zużywa odrobinę limitu API"
-                        >
-                          {iqBusy ? "⏳ Mierzę…" : measured ? "🔬 Zmierz ponownie" : "🔬 Zmierz inteligencję (test 6 pytań)"}
-                        </button>
-                        {iqProg && <span className="muted" style={{ fontSize: 12, marginLeft: 8 }}>{iqProg}</span>}
-                        {!ready && <span className="muted" style={{ fontSize: 12, display: "block", marginTop: 4, color: "var(--gold)" }}>Najpierw dodaj klucz tego dostawcy, by zmierzyć.</span>}
                       </div>
                     )}
                   </div>
-                );
-              })()}
 
-              <details open className="journal-card" style={{ margin: "8px 0", padding: "8px 12px", borderLeft: `4px solid ${API_GREEN}` }}>
-              <summary id="set-keys" style={{ cursor: "pointer", fontWeight: 600, color: API_GREEN }}>🟢 Klucze API (chmura) — wpisz klucz, aby odblokować dostawcę</summary>
-              <p className="muted" style={{ marginTop: 6 }}>
-                💡 Możesz wpisać <b>kilka kluczy jednego dostawcy</b> — każdy w nowej linii. Gdy
-                jeden wyczerpie limit dzienny, JARVIS automatycznie przełączy się na kolejny, żeby
-                rozmowa nie wywaliła się błędem.
-              </p>
-              {PROVIDER_LIST.filter((p) => p.id !== "ollama").map((p) => {
-                const n = keyCount(p.id);
-                const st = apiStatus[p.id];
-                return (
-                  <div className="field" key={p.id}>
-                    <label>
-                      {st ? <span title={st.detail}>{stateDot(st.state)} </span> : providerReady(p.id) ? <span title="Masz klucz — gotowe" style={{ color: API_GREEN }}>🟢 </span> : <span title="Brak klucza">⚪ </span>}
-                      <span style={providerReady(p.id) ? { color: API_GREEN } : undefined}>{p.label}</span>
-                      {st?.usedPct !== undefined && (
-                        <span style={{ color: st.usedPct >= 85 ? "var(--gold)" : "var(--ok, #58e08a)" }}> · zużyte {st.usedPct}%</span>
-                      )}
-                      {p.needsProxy ? " · może wymagać proxy (CORS)" : ""} —{" "}
-                      <a href={p.keysUrl} target="_blank" rel="noopener" style={{ color: "var(--cyan)" }}>
-                        klucz
-                      </a>
-                      {n > 1 ? <span style={{ color: "var(--ok, #58e08a)" }}> · {n} kluczy (rotacja)</span> : null}
-                    </label>
-                    {st && <p className="muted" style={{ fontSize: 11, margin: "2px 0 4px" }}>{st.detail}</p>}
-                    <textarea
-                      value={s.keys[p.id] || ""}
-                      placeholder={
-                        p.id === "anthropic"
-                          ? "sk-ant-…  (kilka? każdy w nowej linii)"
-                          : p.id === "modal"
-                            ? "jvllm_… (VLLM_API_KEY z sekretu Modal 'jarvis-vllm')"
-                            : "klucz API  (kilka? każdy w nowej linii)"
-                      }
-                      onChange={(e) => setKey(p.id, e.target.value)}
-                      rows={s.keys[p.id]?.includes("\n") ? 3 : 1}
-                      spellCheck={false}
-                      style={{ resize: "vertical", fontFamily: "monospace", fontSize: 13, minHeight: 38 }}
-                    />
-                  </div>
-                );
-              })}
-              <div className="field">
-                <label>
-                  {s.keys.googlePlaces?.trim() ? <span style={{ color: API_GREEN }}>🟢 </span> : <span>⚪ </span>}
-                  Google Places (drugie źródło leadów, obok OpenStreetMap) —{" "}
-                  <a href="https://developers.google.com/maps/documentation/places/web-service/get-api-key" target="_blank" rel="noopener" style={{ color: "var(--cyan)" }}>klucz</a>
-                </label>
-                <input
-                  type="password"
-                  value={s.keys.googlePlaces || ""}
-                  placeholder="Klucz Google Places (opcjonalnie)"
-                  onChange={(e) => { const keys = { ...s.keys, googlePlaces: e.target.value }; setS((prev) => ({ ...prev, keys })); store.setSettings({ keys }); }}
-                  spellCheck={false}
-                  style={{ fontFamily: "monospace", fontSize: 13, minHeight: 38 }}
-                />
-                <span className="muted" style={{ fontSize: 11 }}>
-                  Gdy podasz klucz, „🧲 Kandydaci leadów” szukają też w Google Places. Zgodnie z polityką Google trwale zapisujemy tylko identyfikator miejsca (placeId).
-                </span>
-                <span style={{ fontSize: 11, color: "var(--gold, #d9a400)", display: "block", marginTop: 2 }}>⚠ {GOOGLE_PLACES_KEY_WARNING}</span>
-              </div>
-              </details>
-
-              <details className="journal-card" style={{ margin: "8px 0", padding: "8px 12px", borderLeft: `4px solid ${BRAIN_BLUE}` }}>
-                <summary style={{ cursor: "pointer", fontWeight: 600, color: BRAIN_BLUE }}>🏆 Liga modeli — który Twój mózg jest najlepszy</summary>
-                <p className="muted" style={{ fontSize: 12, marginTop: 6 }}>
-                  Zmierzy bystrość WSZYSTKICH Twoich gotowych API (model domyślny każdego) krótkim
-                  testem i ułoży ranking — zobaczysz, co realnie wypada u Ciebie najlepiej. Zużywa trochę limitu.
-                </p>
-                <button className="btn" style={{ width: "auto", marginTop: 0, padding: "6px 10px", fontSize: 13 }} disabled={leagueBusy} onClick={() => void runLeague()}>
-                  {leagueBusy ? "⏳ Mierzę…" : "🏆 Zmierz Ligę"}
-                </button>
-                {leagueProg && <span className="muted" style={{ fontSize: 12, marginLeft: 8 }}>{leagueProg}</span>}
-                {(() => {
-                  void leagueVer;
-                  const inputs = PROVIDER_LIST.filter((p) => p.id !== "ollama").map((p) => ({ provider: p.id, model: p.defaultModel, label: p.label, ready: providerReady(p.id) }));
-                  const ranking = leagueRanking(inputs, loadIqResults());
-                  return (
-                    <div style={{ marginTop: 8 }}>
-                      {ranking.map((r, i) => {
-                        const medal = r.ready ? (i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : "•") : "🔑";
+                  {/* Kompaktowy pasek: Poziom inteligencji + Tryb 0 zł */}
+                  <div id="set-intelligence" style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid var(--line)" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
+                      <span style={{ fontSize: 12, fontWeight: 600 }}>
+                        🧠 Szybkość vs głębia myślenia
+                        {activeGeminiModel ? <span className="muted"> · Gemini: {activeGeminiModel}</span> : null}
+                      </span>
+                      <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, cursor: "pointer", color: API_GREEN, fontWeight: 600 }}>
+                        <input
+                          type="checkbox"
+                          checked={!!s.freeMode}
+                          onChange={() => set({ freeMode: !s.freeMode })}
+                        />
+                        🆓 Tylko darmowe (0 zł)
+                      </label>
+                    </div>
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      {([
+                        { id: "economy", label: "⚡ Szybki" },
+                        { id: "balanced", label: "⚖ Zrównoważony" },
+                        { id: "maximum", label: "🧠 Maksymalna głębia" },
+                      ] as { id: IntelligenceMode; label: string }[]).map((m) => {
+                        const active = (s.intelligenceMode || "balanced") === m.id;
                         return (
-                          <div key={r.provider} className="row" style={{ fontSize: 13, opacity: r.ready ? 1 : 0.5 }}>
-                            <span>{medal} {r.label} <span className="muted">· {modelLabel(r.provider as ProviderId, r.model)}</span></span>
-                            <span style={{ whiteSpace: "nowrap" }}>{r.measured !== undefined ? `🔬 ${r.measured}%` : `🧠 ${r.iq}%`}{r.ms ? ` · ${(r.ms / 1000).toFixed(1)}s` : ""}</span>
-                          </div>
+                          <button
+                            key={m.id}
+                            type="button"
+                            className="btn"
+                            onClick={() => set({ intelligenceMode: m.id })}
+                            style={{
+                              width: "auto",
+                              marginTop: 0,
+                              minHeight: 44,
+                              padding: "7px 11px",
+                              fontSize: 12.5,
+                              flex: "1 1 auto",
+                              border: active ? `2px solid ${BRAIN_BLUE}` : "1px solid var(--line)",
+                              background: active ? "rgba(60,140,255,0.14)" : "transparent",
+                              fontWeight: active ? 700 : 500,
+                            }}
+                          >
+                            {m.label}
+                          </button>
                         );
                       })}
                     </div>
-                  );
-                })()}
-              </details>
+                    {s.freeMode && !FREE_STACK.some((f) => providerReady(f.provider)) && !colabStatus.configured && (
+                      <span className="muted" style={{ fontSize: 11.5, color: "var(--gold)", display: "block", marginTop: 6 }}>
+                        ⚠ Tryb 0 zł jest włączony — połącz Colab GPU niżej albo dodaj darmowy klucz Gemini / Groq.
+                      </span>
+                    )}
+                  </div>
+                </div>
 
-              <div style={{ display: "flex", gap: 8 }}>
-                <button
-                  className="btn"
-                  style={{ flex: 1 }}
-                  onClick={async () => {
-                    store.setSettings({ ...s, interfaceMode: store.settings.interfaceMode });
-                    setApiMsg("⏳ Sprawdzam…");
-                    setApiMsg(await testApi());
-                  }}
-                >
-                  🔌 Sprawdź aktywne
-                </button>
-                <button
-                  className="btn"
-                  style={{ flex: 1 }}
-                  disabled={statusBusy}
-                  onClick={async () => {
-                    store.setSettings({ ...s, interfaceMode: store.settings.interfaceMode });
-                    setStatusBusy(true);
-                    setApiMsg("⏳ Sprawdzam status i zużycie wszystkich API…");
-                    await checkAllApis((map) => setApiStatus(map));
-                    setStatusBusy(false);
-                    setApiMsg("Gotowe — status 🟢🟡🔴 i zużycie widać przy każdym dostawcy wyżej.");
-                  }}
-                >
-                  {statusBusy ? "📊 Sprawdzam…" : "📊 Status + zużycie"}
-                </button>
-                <button
-                  className="btn"
-                  style={{ flex: 1 }}
-                  onClick={async () => {
-                    const withKeys = PROVIDER_LIST.filter((p) => p.id !== "ollama" && s.keys[p.id]?.trim());
-                    if (!withKeys.length) {
-                      setApiMsg("Brak wpisanych kluczy do przetestowania.");
-                      return;
-                    }
-                    store.setSettings({ ...s, interfaceMode: store.settings.interfaceMode });
-                    setApiMsg("⏳ Testuję wszystkie klucze…");
-                    const lines: string[] = [];
-                    for (const p of withKeys) {
-                      const keys = keyList(p.id);
-                      if (keys.length <= 1) {
-                        lines.push(await testProvider(p.id, keys[0] || ""));
-                      } else {
-                        for (let idx = 0; idx < keys.length; idx++) {
-                          lines.push(`[#${idx + 1}] ${await testProvider(p.id, keys[idx])}`);
-                        }
-                      }
-                    }
-                    setApiMsg(lines.join("\n"));
-                  }}
-                >
-                  🔑 Testuj wszystkie
-                </button>
-              </div>
-
-              {/* Szyfrowanie kluczy w spoczynku (opcjonalne, hasłem) */}
-              <div className="field" style={{ marginTop: 12 }}>
-                <label>🔒 Szyfrowanie kluczy w spoczynku</label>
-                {store.settings.secretsAtRest ? (
-                  <>
-                    <p className="muted" style={{ marginTop: 4 }}>
-                      ✅ Klucze API są zapisywane na dysku zaszyfrowane (AES-256). Przy starcie pytamy o hasło.
-                    </p>
+                {/* ═══════════════════════════════════════════════════════════════════════════
+                    KARTA 2: GOOGLE COLAB GPU (START/STOP Z TELEFONU + ROZMOWA NA ŻYWO PL)
+                   ═══════════════════════════════════════════════════════════════════════════ */}
+                <div id="set-colab-brain" style={{ marginBottom: 12 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 4, padding: "0 2px" }}>
+                    <span style={{ fontSize: 14, fontWeight: 700 }}>🚀 2. Serwer Google Colab GPU (czat + głos na żywo PL)</span>
                     <button
+                      type="button"
                       className="btn"
-                      style={{ marginTop: 6 }}
-                      onClick={() => setSecMsg(disableAtRest())}
+                      disabled={colabBusy}
+                      style={{ marginTop: 0, width: "auto", minHeight: 44, padding: "6px 10px", fontSize: 11.5 }}
+                      onClick={async () => {
+                        setColabBusy(true);
+                        const res = await connectColabFromClipboard();
+                        setColabBusy(false);
+                        if (res.ok) {
+                          setS((p) => ({ ...p, ...store.settings }));
+                          setUniversalMsg(`🚀 ${res.message}`);
+                          toast(`🚀 ${res.message}`);
+                        } else {
+                          setUniversalMsg(`⚠ ${res.message}`);
+                          toast(`⚠ ${res.message}`);
+                        }
+                      }}
                     >
-                      🔓 Wyłącz szyfrowanie (zapis jawny)
+                      {colabBusy ? "⏳ Łączę…" : "📋 Link ze schowka"}
                     </button>
-                  </>
-                ) : (
-                  <>
-                    <p className="muted" style={{ marginTop: 4 }}>
-                      Zaszyfruj klucze API hasłem (AES-256). Bez tego są w pamięci urządzenia jawnie.
-                      Zapomniane hasło = wpisz klucze ponownie (są odtwarzalne) — nic nieodwracalnego.
-                    </p>
-                    <div style={{ display: "flex", gap: 8 }}>
-                      <input
-                        type="password"
-                        value={secPass}
-                        placeholder="Hasło (min. 4 znaki)"
-                        onChange={(e) => setSecPass(e.target.value)}
-                        style={{ flex: 1 }}
-                      />
+                  </div>
+                  <ColabAutoControlCard onConnected={() => set(store.settings)} onClosePanel={onClose} />
+                </div>
+
+                {/* ═══════════════════════════════════════════════════════════════════════════
+                    KARTA 3: KLUCZE API — JEDNO POLE NA WSZYSTKO + ROZWIJANA LISTA DOSTAWCÓW
+                   ═══════════════════════════════════════════════════════════════════════════ */}
+                <div
+                  id="set-keys"
+                  className="journal-card"
+                  style={{
+                    padding: "12px 14px",
+                    marginBottom: 12,
+                    borderLeft: `4px solid ${API_GREEN}`,
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <span style={{ fontSize: 14, fontWeight: 700 }}>🔑 3. Klucze API (wklej dowolny — rozpoznam sam)</span>
+                    <span style={{ fontSize: 12, color: readyCloudCount > 0 ? API_GREEN : "var(--text-dim)", fontWeight: 600 }}>
+                      {readyCloudCount > 0 ? `🟢 Aktywne: ${readyCloudCount}` : "⚪ Brak kluczy"}
+                    </span>
+                  </div>
+                  <p className="muted" style={{ margin: "4px 0 8px", fontSize: 12 }}>
+                    Skopiuj klucz dowolnego dostawcy (Gemini, Groq, OpenRouter, Claude, OpenAI…) i kliknij <b>📋 Wklej ze schowka</b>. JARVIS sam rozpozna dostawcę, zapisze i przetestuje klucz.
+                  </p>
+
+                  <div className="universal-connect-row" style={{ flexWrap: "wrap" }}>
+                    <input
+                      value={universalInput}
+                      placeholder="Wklej klucz API (AIza…, gsk_…, sk-or-…, sk-ant-…), jarvis-colab:// lub http://127.0.0.1:11434"
+                      onChange={(e) => setUniversalInput(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === "Enter") void handleUniversalConnect(); }}
+                      aria-label="Uniwersalne pole szybkiego podłączenia"
+                      style={{ minHeight: 44 }}
+                    />
+                    <button
+                      type="button"
+                      className="btn primary"
+                      style={{ marginTop: 0, width: "auto", minHeight: 44, padding: "8px 13px", fontSize: 12 }}
+                      disabled={universalBusy || !universalInput.trim()}
+                      onClick={() => void handleUniversalConnect()}
+                    >
+                      {universalBusy ? "⏳ Łączę…" : "⚡ Podłącz"}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ marginTop: 0, width: "auto", minHeight: 44, padding: "8px 12px", fontSize: 12 }}
+                      disabled={universalBusy}
+                      onClick={async () => {
+                        try {
+                          const txt = await navigator.clipboard?.readText?.();
+                          if (!txt?.trim()) {
+                            toast("ℹ Schowek jest pusty — najpierw skopiuj klucz API.");
+                            return;
+                          }
+                          setUniversalInput(txt.trim());
+                          await handleUniversalConnect(txt.trim());
+                        } catch {
+                          toast("ℹ Wklej klucz ręcznie w pole obok i kliknij ⚡ Podłącz.");
+                        }
+                      }}
+                    >
+                      📋 Wklej ze schowka
+                    </button>
+                  </div>
+
+                  <div className="muted" style={{ fontSize: 11.5, marginTop: 6 }}>
+                    Pobierz darmowy klucz (1 min, bez karty):{" "}
+                    <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)", fontWeight: 600 }}>Google Gemini</a>
+                    {" · "}
+                    <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)", fontWeight: 600 }}>Groq (ultraszybki głos)</a>
+                    {" · "}
+                    <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)", fontWeight: 600 }}>OpenRouter</a>
+                    {" · "}
+                    <a href={COLAB_NOTEBOOK_URL} target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)" }}>Notatnik Colab</a>
+                  </div>
+
+                  {universalMsg && (
+                    <p style={{ fontSize: 12, margin: "6px 0 0", color: "var(--cyan)", whiteSpace: "pre-line" }}>{universalMsg}</p>
+                  )}
+
+                  {/* Rozwijana pełna lista dostawców, rotacja wielu kluczy, testy i szyfrowanie */}
+                  <details style={{ marginTop: 10, paddingTop: 8, borderTop: "1px solid var(--line)" }}>
+                    <summary style={{ cursor: "pointer", fontSize: 12.5, fontWeight: 600, color: "var(--text)" }}>
+                      📂 Zarządzaj wszystkimi kluczami osobno ({readyCloudCount}/{cloudProviders.length} dostawców) i testuj limity
+                    </summary>
+                    <div style={{ marginTop: 8 }}>
+                      <p className="muted" style={{ marginTop: 0, fontSize: 11.5 }}>
+                        💡 Możesz wpisać kilka kluczy jednego dostawcy (każdy w nowej linii) — po wyczerpaniu limitu JARVIS sam przełączy na kolejny.
+                      </p>
+                      {cloudProviders.map((p) => {
+                        const n = keyCount(p.id);
+                        const st = apiStatus[p.id];
+                        return (
+                          <div className="field" key={p.id}>
+                            <label>
+                              {st ? <span title={st.detail}>{stateDot(st.state)} </span> : providerReady(p.id) ? <span title="Masz klucz — gotowe" style={{ color: API_GREEN }}>🟢 </span> : <span title="Brak klucza">⚪ </span>}
+                              <span style={providerReady(p.id) ? { color: API_GREEN } : undefined}>{p.label}</span>
+                              {st?.usedPct !== undefined && (
+                                <span style={{ color: st.usedPct >= 85 ? "var(--gold)" : "var(--ok, #58e08a)" }}> · zużyte {st.usedPct}%</span>
+                              )}
+                              {p.needsProxy ? " · może wymagać proxy (CORS)" : ""} —{" "}
+                              <a href={p.keysUrl} target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)" }}>
+                                pobierz klucz
+                              </a>
+                              {n > 1 ? <span style={{ color: "var(--ok, #58e08a)" }}> · {n} kluczy (rotacja)</span> : null}
+                            </label>
+                            {st && <p className="muted" style={{ fontSize: 11, margin: "2px 0 4px" }}>{st.detail}</p>}
+                            <textarea
+                              value={s.keys[p.id] || ""}
+                              placeholder={
+                                p.id === "anthropic"
+                                  ? "sk-ant-…  (kilka? każdy w nowej linii)"
+                                  : p.id === "modal"
+                                    ? "Token Colab lub jvllm_… (Modal)"
+                                    : "klucz API  (kilka? każdy w nowej linii)"
+                              }
+                              onChange={(e) => setKey(p.id, e.target.value)}
+                              rows={s.keys[p.id]?.includes("\n") ? 3 : 1}
+                              spellCheck={false}
+                              style={{ resize: "vertical", fontFamily: "monospace", fontSize: 13, minHeight: 44 }}
+                            />
+                          </div>
+                        );
+                      })}
+
+                      <div className="field">
+                        <label>
+                          {s.keys.googlePlaces?.trim() ? <span style={{ color: API_GREEN }}>🟢 </span> : <span>⚪ </span>}
+                          Google Places (opcjonalnie, do wyszukiwania firm) —{" "}
+                          <a href="https://developers.google.com/maps/documentation/places/web-service/get-api-key" target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)" }}>klucz</a>
+                        </label>
+                        <input
+                          type="password"
+                          value={s.keys.googlePlaces || ""}
+                          placeholder="Klucz Google Places (opcjonalnie)"
+                          onChange={(e) => { const keys = { ...s.keys, googlePlaces: e.target.value }; setS((prev) => ({ ...prev, keys })); store.setSettings({ keys }); }}
+                          spellCheck={false}
+                          style={{ fontFamily: "monospace", fontSize: 13, minHeight: 44 }}
+                        />
+                        <span style={{ fontSize: 11, color: "var(--gold, #d9a400)", display: "block", marginTop: 2 }}>⚠ {GOOGLE_PLACES_KEY_WARNING}</span>
+                      </div>
+
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
+                        <button
+                          type="button"
+                          className="btn"
+                          style={{ flex: "1 1 130px", minHeight: 44, marginTop: 0 }}
+                          onClick={async () => {
+                            store.setSettings({ ...s, interfaceMode: store.settings.interfaceMode });
+                            setApiMsg("⏳ Sprawdzam…");
+                            setApiMsg(await testApi());
+                          }}
+                        >
+                          🔌 Sprawdź aktywne
+                        </button>
+                        <button
+                          type="button"
+                          className="btn"
+                          style={{ flex: "1 1 130px", minHeight: 44, marginTop: 0 }}
+                          disabled={statusBusy}
+                          onClick={async () => {
+                            store.setSettings({ ...s, interfaceMode: store.settings.interfaceMode });
+                            setStatusBusy(true);
+                            setApiMsg("⏳ Sprawdzam status i zużycie wszystkich API…");
+                            await checkAllApis((map) => setApiStatus(map));
+                            setStatusBusy(false);
+                            setApiMsg("Gotowe — status 🟢🟡🔴 widać przy każdym dostawcy wyżej.");
+                          }}
+                        >
+                          {statusBusy ? "📊 Sprawdzam…" : "📊 Status + zużycie"}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn"
+                          style={{ flex: "1 1 130px", minHeight: 44, marginTop: 0 }}
+                          onClick={async () => {
+                            const withKeys = cloudProviders.filter((p) => s.keys[p.id]?.trim());
+                            if (!withKeys.length) {
+                              setApiMsg("Brak wpisanych kluczy do przetestowania.");
+                              return;
+                            }
+                            store.setSettings({ ...s, interfaceMode: store.settings.interfaceMode });
+                            setApiMsg("⏳ Testuję wszystkie klucze…");
+                            const lines: string[] = [];
+                            for (const p of withKeys) {
+                              const keys = keyList(p.id);
+                              if (keys.length <= 1) {
+                                lines.push(await testProvider(p.id, keys[0] || ""));
+                              } else {
+                                for (let idx = 0; idx < keys.length; idx++) {
+                                  lines.push(`[#${idx + 1}] ${await testProvider(p.id, keys[idx])}`);
+                                }
+                              }
+                            }
+                            setApiMsg(lines.join("\n"));
+                          }}
+                        >
+                          🔑 Testuj wszystkie
+                        </button>
+                        <button
+                          type="button"
+                          className="btn"
+                          style={{ flex: "1 1 130px", minHeight: 44, marginTop: 0 }}
+                          onClick={async () => {
+                            const key = keyList("anthropic")[0] || "";
+                            if (!key) {
+                              setApiMsg("🧠 Brak klucza Claude — wklej klucz sk-ant-… wyżej.");
+                              return;
+                            }
+                            setApiMsg("⏳ Sprawdzam Claude…");
+                            const test = await testProvider("anthropic", key);
+                            const active = resolveProvider();
+                            const isBrain = active?.provider === "anthropic";
+                            setApiMsg([
+                              `🧠 Klucz Claude: ${test}`,
+                              isBrain
+                                ? `✅ Claude JEST aktywnym mózgiem (model: ${active!.model}).`
+                                : `⚠ Aktywny mózg to teraz ${active ? PROVIDERS[active.provider].label : "—"}.`,
+                            ].join("\n"));
+                          }}
+                        >
+                          🧠 Sprawdź Claude
+                        </button>
+                      </div>
+                      {apiMsg && <p className="muted" style={{ whiteSpace: "pre-line", marginTop: 8 }}>{apiMsg}</p>}
+
+                      {/* Szyfrowanie kluczy w spoczynku */}
+                      <div className="field" style={{ marginTop: 12 }}>
+                        <label>🔒 Szyfrowanie kluczy hasłem (AES-256, opcjonalnie)</label>
+                        {store.settings.secretsAtRest ? (
+                          <button type="button" className="btn" style={{ marginTop: 6, minHeight: 44 }} onClick={() => setSecMsg(disableAtRest())}>
+                            🔓 Wyłącz szyfrowanie (zapis jawny)
+                          </button>
+                        ) : (
+                          <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
+                            <input
+                              type="password"
+                              value={secPass}
+                              placeholder="Hasło (min. 4 znaki)"
+                              onChange={(e) => setSecPass(e.target.value)}
+                              style={{ flex: 1, minHeight: 44 }}
+                            />
+                            <button
+                              type="button"
+                              className="btn"
+                              style={{ width: "auto", marginTop: 0, minHeight: 44 }}
+                              disabled={secPass.trim().length < 4}
+                              onClick={async () => {
+                                setSecMsg(await enableAtRest(secPass));
+                                setSecPass("");
+                              }}
+                            >
+                              Zaszyfruj
+                            </button>
+                          </div>
+                        )}
+                        {secMsg && <p className="muted" style={{ marginTop: 6, whiteSpace: "pre-line" }}>{secMsg}</p>}
+                      </div>
+                    </div>
+                  </details>
+                </div>
+
+                {/* ═══════════════════════════════════════════════════════════════════════════
+                    KARTA 4: AUTONOMIA, GOTOWOŚĆ SYSTEMU I TRYB PRACY (BEZ ŚCIAN TEKSTU)
+                   ═══════════════════════════════════════════════════════════════════════════ */}
+                <div
+                  id="set-mode"
+                  className="journal-card"
+                  style={{
+                    padding: "12px 14px",
+                    marginBottom: 12,
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <span style={{ fontSize: 14, fontWeight: 700 }}>
+                      {readiness.overall === "ready" ? "✅" : "🧭"} 4. Autonomia i gotowość ({readiness.readyCount}/{readiness.totalCount})
+                    </span>
+                    <span className="muted" style={{ fontSize: 11.5 }}>{readiness.headline}</span>
+                  </div>
+
+                  {/* 4 zwięzłe pigułki stanu (Mózg, Słuch, Głos, Autonomia) z przyciskiem naprawy 1-klik tylko gdy czegoś brakuje */}
+                  <div className="readiness-grid" style={{ marginTop: 8 }}>
+                    {readiness.pillars.map((p) => (
+                      <div key={p.id} className={`readiness-card ${p.status}`}>
+                        <div className="readiness-card-head">
+                          <span>{p.icon} {p.label}</span>
+                          <span>{p.status === "ok" ? "🟢" : p.status === "warn" ? "🟡" : "🔴"}</span>
+                        </div>
+                        <span className="muted" style={{ fontSize: 11.5, lineHeight: 1.3 }}>{p.summary}</span>
+                        {p.fixId && p.fixLabel && (
+                          <button
+                            type="button"
+                            className="readiness-fix-btn"
+                            style={{ minHeight: 44 }}
+                            disabled={autoSetupBusy}
+                            onClick={async () => {
+                              if (p.fixId === "open_keys") {
+                                goToSetting("ai", "set-keys");
+                                return;
+                              }
+                              setAutoSetupBusy(true);
+                              const r = await executeReadinessFix(p.fixId!);
+                              setAutoSetupBusy(false);
+                              setS((prev) => ({ ...prev, ...store.settings }));
+                              setUniversalMsg(r.message);
+                              toast(r.message);
+                            }}
+                          >
+                            ⚡ {p.fixLabel}
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* 3 szybkie akcje autonomii */}
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10 }}>
+                    <button
+                      type="button"
+                      className="btn primary"
+                      disabled={autoSetupBusy}
+                      style={{ marginTop: 0, width: "auto", minHeight: 44, padding: "8px 12px", fontSize: 12 }}
+                      onClick={async () => {
+                        setAutoSetupBusy(true);
+                        setUniversalMsg("✨ Uruchamiam pełną autokonfigurację…");
+                        const res = await runAutonomousZeroFrictionSetup();
+                        setAutoSetupBusy(false);
+                        setS((p) => ({ ...p, ...store.settings }));
+                        setUniversalMsg(res.summary);
+                        toast(res.summary);
+                      }}
+                    >
+                      {autoSetupBusy ? "⏳ Ustawiam…" : "✨ Ustaw wszystko automatycznie"}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ marginTop: 0, width: "auto", minHeight: 44, padding: "8px 12px", fontSize: 12 }}
+                      onClick={async () => {
+                        toast("🩺 Sprawdzam i naprawiam JARVIS-a…");
+                        const rep = await runAutonomousSelfRepair({ level: "full" });
+                        setS((p) => ({ ...p, ...store.settings }));
+                        setUniversalMsg(rep.summary);
+                        toast(rep.summary);
+                      }}
+                    >
+                      🩺 Napraw wszystko
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ marginTop: 0, width: "auto", minHeight: 44, padding: "8px 12px", fontSize: 12 }}
+                      onClick={() => setShowUbuntuQr(true)}
+                    >
+                      📱 Telefon ↔ Ubuntu (QR)
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ marginTop: 0, width: "auto", minHeight: 44, padding: "8px 12px", fontSize: 12 }}
+                      onClick={() => goToSetting("voice", "set-jarvis-live")}
+                    >
+                      🎙 Ustawienia Głosu Live
+                    </button>
+                  </div>
+
+                  {/* Zwięzłe presety trybu pracy (2x2 zamiast 4 długich opisów) */}
+                  <div style={{ marginTop: 10, paddingTop: 10, borderTop: "1px solid var(--line)" }}>
+                    <div className="muted" style={{ fontSize: 11.5, marginBottom: 6 }}>
+                      🎛 Gotowe profile pracy (opcjonalnie — 1 klik ustawia zachowanie routera):
+                    </div>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 6 }}>
+                      {(() => {
+                        const activeMode = detectBrainMode(s);
+                        return BRAIN_MODES.map((m) => {
+                          const on = activeMode === m.id;
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              className="btn"
+                              style={{
+                                marginTop: 0,
+                                minHeight: 48,
+                                padding: "8px 10px",
+                                textAlign: "left",
+                                display: "flex",
+                                flexDirection: "column",
+                                alignItems: "flex-start",
+                                gap: 2,
+                                border: on ? "1.5px solid var(--gold)" : "1px solid var(--line)",
+                                background: on ? "rgba(255,196,64,0.09)" : "transparent",
+                              }}
+                              onClick={() => {
+                                applyBrainMode(m.id, ollamaModels);
+                                setS((p) => ({ ...p, ...store.settings }));
+                                const cloudKeys = PROVIDER_LIST.filter((p) => p.id !== "ollama" && s.keys[p.id]?.trim()).length;
+                                const warn = modeReadinessWarning(m.id, { ollamaConfigured: !!s.ollamaUrl?.trim(), cloudKeys });
+                                toast(`${m.icon} Tryb: ${m.title}${warn ? ` — ⚠ ${warn}` : ""}`);
+                              }}
+                            >
+                              <span style={{ fontSize: 12.5, fontWeight: 700 }}>
+                                {m.icon} {m.title} {on ? "✓" : ""}
+                              </span>
+                              <span className="muted" style={{ fontSize: 11, lineHeight: 1.25 }}>{m.tagline}</span>
+                            </button>
+                          );
+                        });
+                      })()}
+                    </div>
+                  </div>
+                </div>
+
+                {/* ═══════════════════════════════════════════════════════════════════════════
+                    SEKCJA ZAAWANSOWANA (DOMYŚLNIE ZWINIĘTA — ZERO SZUMU NA GŁÓWNYM EKRANIE)
+                   ═══════════════════════════════════════════════════════════════════════════ */}
+                <details className="journal-card" style={{ margin: "12px 0", padding: "10px 12px" }}>
+                  <summary style={{ cursor: "pointer", fontWeight: 600, color: "var(--text-dim)", fontSize: 13 }}>
+                    🔧 Narzędzia zaawansowane: AutoCore, Liga modeli, Ollama lokalnie, Poczta, Research i Konsylium
+                  </summary>
+                  <div style={{ marginTop: 10 }}>
+                    <AutoCorePanel
+                      onChanged={() => setS((p) => ({ ...p, ...store.settings }))}
+                      onJumpBackup={() => setTab("data")}
+                    />
+                    <FitnessPanel />
+
+                    {/* Pomiar IQ i karta orientacyjnej inteligencji modelu */}
+                    {(() => {
+                      if (!effModel) return null;
+                      const intel = intelForModel(effModel);
+                      if (intel.iq <= 0) return null;
+                      const ready = effProvider ? providerReady(effProvider) : false;
+                      const name = effProvider ? modelLabel(effProvider, effModel) : effModel;
+                      void iqVer;
+                      const measured = iqKey ? loadIqResult(iqKey) : null;
+                      const canMeasure = !!effProvider && effProvider !== "ollama";
+                      return (
+                        <div className="journal-card" style={{ margin: "8px 0", padding: "10px 12px", borderLeft: `4px solid ${BRAIN_BLUE}`, background: "rgba(91,140,255,0.06)" }}>
+                          <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
+                            <span style={{ background: intelColor(intel.iq), color: "#04130c", fontWeight: 800, borderRadius: 999, padding: "4px 10px", fontSize: 13, whiteSpace: "nowrap" }}>
+                              🧠 {intel.iq}%
+                            </span>
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <div style={{ fontSize: 13 }}>
+                                <b>{name}</b>{" "}
+                                {ready
+                                  ? <span style={{ color: API_GREEN, fontWeight: 700 }}>· 🟢 połączono</span>
+                                  : <span style={{ color: "var(--gold)" }}>· ⚪ brak klucza</span>}
+                              </div>
+                              <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>{intel.official}</div>
+                              <div style={{ fontSize: 12, marginTop: 2 }}>💬 {intel.casual}</div>
+                            </div>
+                          </div>
+                          {canMeasure && (
+                            <div style={{ marginTop: 8, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
+                              {measured && (
+                                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 6 }}>
+                                  <span style={{ background: intelColor(measured.pct), color: "#04130c", fontWeight: 800, borderRadius: 999, padding: "3px 9px", fontSize: 12.5 }}>
+                                    🔬 {measured.pct}%
+                                  </span>
+                                  <span style={{ fontSize: 12 }}>
+                                    Zmierzone: <b>{measured.correct}/{measured.total}</b> · ~{(measured.ms / 1000).toFixed(1)}s/odp. ({verdict(measured.pct, measured.ms)})
+                                  </span>
+                                </div>
+                              )}
+                              <button
+                                type="button"
+                                className="btn"
+                                style={{ width: "auto", marginTop: 0, minHeight: 44, padding: "6px 10px", fontSize: 12.5 }}
+                                disabled={iqBusy || !ready}
+                                onClick={() => void runIq()}
+                              >
+                                {iqBusy ? "⏳ Mierzę…" : measured ? "🔬 Zmierz ponownie" : "🔬 Zmierz inteligencję (test 6 pytań)"}
+                              </button>
+                              {iqProg && <span className="muted" style={{ fontSize: 12, marginLeft: 8 }}>{iqProg}</span>}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                    {/* Liga modeli */}
+                    <details className="journal-card" style={{ margin: "8px 0", padding: "8px 12px", borderLeft: `4px solid ${BRAIN_BLUE}` }}>
+                      <summary style={{ cursor: "pointer", fontWeight: 600, color: BRAIN_BLUE }}>🏆 Liga modeli — porównaj swoje klucze API</summary>
+                      <p className="muted" style={{ fontSize: 12, marginTop: 6 }}>
+                        Krótki test porównawczy wszystkich podłączonych dostawców.
+                      </p>
+                      <button type="button" className="btn" style={{ width: "auto", marginTop: 0, minHeight: 44, padding: "6px 10px", fontSize: 13 }} disabled={leagueBusy} onClick={() => void runLeague()}>
+                        {leagueBusy ? "⏳ Mierzę…" : "🏆 Zmierz Ligę"}
+                      </button>
+                      {leagueProg && <span className="muted" style={{ fontSize: 12, marginLeft: 8 }}>{leagueProg}</span>}
+                      {(() => {
+                        void leagueVer;
+                        const inputs = cloudProviders.map((p) => ({ provider: p.id, model: p.defaultModel, label: p.label, ready: providerReady(p.id) }));
+                        const ranking = leagueRanking(inputs, loadIqResults());
+                        return (
+                          <div style={{ marginTop: 8 }}>
+                            {ranking.map((r, i) => {
+                              const medal = r.ready ? (i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : "•") : "🔑";
+                              return (
+                                <div key={r.provider} className="row" style={{ fontSize: 13, opacity: r.ready ? 1 : 0.5 }}>
+                                  <span>{medal} {r.label} <span className="muted">· {modelLabel(r.provider as ProviderId, r.model)}</span></span>
+                                  <span style={{ whiteSpace: "nowrap" }}>{r.measured !== undefined ? `🔬 ${r.measured}%` : `🧠 ${r.iq}%`}{r.ms ? ` · ${(r.ms / 1000).toFixed(1)}s` : ""}</span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        );
+                      })()}
+                    </details>
+
+                    {/* Szybki czat bez cenzury w chmurze + opcja preview Gemini + diagnostyka startowa */}
+                    <div className="field" style={{ marginTop: 8 }}>
+                      <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, cursor: "pointer" }}>
+                        <input type="checkbox" checked={!!s.geminiAllowPreview} onChange={(e) => set({ geminiAllowPreview: e.target.checked })} />
+                        Pozwól na modele podglądowe Gemini (preview) — nowsze, ale eksperymentalne
+                      </label>
+                    </div>
+                    <div className="field">
                       <button
+                        type="button"
                         className="btn"
-                        style={{ width: "auto", marginTop: 0 }}
-                        disabled={secPass.trim().length < 4}
+                        style={{ minHeight: 44 }}
                         onClick={async () => {
-                          setSecMsg(await enableAtRest(secPass));
-                          setSecPass("");
+                          if (s.keys.openrouter?.trim()) {
+                            const next = {
+                              ...s,
+                              provider: FREE_UNCENSORED.provider,
+                              model: FREE_UNCENSORED.model,
+                              unfilteredLocal: true,
+                            };
+                            setS(next);
+                            store.setSettings({ ...next, interfaceMode: store.settings.interfaceMode });
+                            toast("⏳ Włączam czat bez cenzury (Dolphin)…");
+                            const msg = `Czat bez cenzury → ${await testProvider(FREE_UNCENSORED.provider, s.keys.openrouter, FREE_UNCENSORED.model)}`;
+                            setUniversalMsg(msg);
+                            toast(msg);
+                          } else {
+                            toast("Najpierw wklej darmowy klucz OpenRouter (sk-or-…) w sekcji 3 wyżej.");
+                          }
                         }}
                       >
-                        Zaszyfruj
+                        🔓 Włącz darmowy czat bez cenzury (OpenRouter Dolphin)
                       </button>
                     </div>
-                  </>
-                )}
-                {secMsg && <p className="muted" style={{ marginTop: 6, whiteSpace: "pre-line" }}>{secMsg}</p>}
-              </div>
-              <button
-                className="btn"
-                style={{ marginTop: 8 }}
-                onClick={async () => {
-                  // Jedno kliknięcie: czy klucz Claude działa + czy Claude jest aktywnym mózgiem.
-                  const key = keyList("anthropic")[0] || "";
-                  if (!key) {
-                    setApiMsg("🧠 Brak klucza Claude — wklej klucz sk-ant-… wyżej (platform.claude.com), a stanie się głównym mózgiem.");
-                    return;
-                  }
-                  setApiMsg("⏳ Sprawdzam Claude…");
-                  const test = await testProvider("anthropic", key);
-                  const active = resolveProvider();
-                  const isBrain = active?.provider === "anthropic";
-                  setApiMsg([
-                    `🧠 Klucz Claude: ${test}`,
-                    isBrain
-                      ? `✅ Claude JEST aktywnym mózgiem (model: ${active!.model}).`
-                      : `⚠ Aktywny mózg to teraz ${active ? PROVIDERS[active.provider].label : "—"} — ustaw Dostawcę na „auto" albo „Claude", by Claude odpowiadał.`,
-                  ].join("\n"));
-                }}
-              >
-                🧠 Sprawdź Claude (klucz + czy jest mózgiem)
-              </button>
-              {apiMsg && <p className="muted" style={{ whiteSpace: "pre-line" }}>{apiMsg}</p>}
+
+                    <details className="journal-card" style={{ margin: "8px 0", padding: "8px 12px" }}>
+                      <summary style={{ cursor: "pointer", fontWeight: 600, color: "var(--cyan)" }}>🩺 Diagnostyka szczegółowa (log techniczny)</summary>
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{ minHeight: 44, marginTop: 8 }}
+                        disabled={diagBusy}
+                        onClick={async () => {
+                          store.setSettings({ ...s, interfaceMode: store.settings.interfaceMode });
+                          setDiagBusy(true);
+                          setDiag(["⏳ Uruchamiam diagnostykę…"]);
+                          try {
+                            await systemCheck((lines) => setDiag(lines));
+                          } finally {
+                            setDiagBusy(false);
+                          }
+                        }}
+                      >
+                        {diagBusy ? "⏳ Sprawdzam systemy…" : "🩺 Uruchom diagnostykę"}
+                      </button>
+                      {diag.length > 0 && (
+                        <p className="muted" style={{ whiteSpace: "pre-line", marginTop: 8 }}>{diag.join("\n")}</p>
+                      )}
+                    </details>
+
 
               <details className="journal-card" style={{ margin: "8px 0", padding: "8px 12px" }}>
               <summary style={{ cursor: "pointer", fontWeight: 600, color: "var(--cyan)" }}>🩺 Centrum sprawdzania — czy wszystko działa (pełna diagnoza i naprawa: 🛡 Strażnik)</summary>
@@ -2567,10 +2541,11 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                 </button>
                 {backendMsg && <p className="muted" style={{ marginTop: 6 }}>{backendMsg}</p>}
               </div>
-                </div>
-              </details>
-            </>
-          )}
+                  </div>
+                </details>
+              </>
+            );
+          })()}
 
           {/* ============ 🗣 GŁOS ============ */}
           {tab === "voice" && (

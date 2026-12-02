@@ -18,17 +18,18 @@ function colabAuthToken(): string {
 export function isColabVoiceTtsReady(): boolean {
   if (!isColabConfigured()) return false;
   const st = getColabStatus();
-  if (st.state === "offline" || st.state === "disconnected") return false;
-  // Domyślnie aktywne, gdy /health potwierdził voice_tts === true
-  return st.voiceTts === true;
+  if (st.state === "offline") return false;
+  // Zanim pierwszy /health odpowie po starcie aplikacji (state === "disconnected" / "checking"),
+  // traktuj skonfigurowany tunel Colab optymistycznie (chyba że /health jawnie zgłosił voiceTts: false).
+  return st.voiceTts !== false;
 }
 
 /** Czy podłączony Google Colab GPU obsługuje szybkie rozpoznawanie mowy Whisper ASR. */
 export function isColabVoiceAsrReady(): boolean {
   if (!isColabConfigured()) return false;
   const st = getColabStatus();
-  if (st.state === "offline" || st.state === "disconnected") return false;
-  return st.voiceAsr === true;
+  if (st.state === "offline") return false;
+  return st.voiceAsr !== false;
 }
 
 /** Syntetyzuj pojedyncze zdanie polskim głosem neuronowym z Google Colab GPU (/v1/audio/speech). */
@@ -80,11 +81,20 @@ export async function synthesizeColabTtsChunk(
   }
 }
 
+function extFromAudioMime(mime?: string): string {
+  const m = String(mime || "").toLowerCase();
+  if (m.includes("mp4") || m.includes("m4a") || m.includes("aac")) return "mp4";
+  if (m.includes("ogg")) return "ogg";
+  if (m.includes("wav")) return "wav";
+  if (m.includes("mpeg") || m.includes("mp3")) return "mp3";
+  return "webm";
+}
+
 /** Transkrybuj nagranie mowy przez faster-whisper na Twoim Google Colab GPU (/v1/audio/transcriptions). */
 export async function transcribeWithColabWhisper(
   blob: Blob,
   lang = "pl",
-  timeoutMs = 25_000,
+  timeoutMs = 40_000,
 ): Promise<{ text: string; latencyMs?: number; engine?: string } | null> {
   if (!isColabConfigured() || !blob || blob.size < 256) return null;
   const base = getColabBaseUrl();
@@ -94,8 +104,9 @@ export async function transcribeWithColabWhisper(
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
+    const ext = extFromAudioMime(blob.type);
     const form = new FormData();
-    form.append("file", blob, "nagranie.webm");
+    form.append("file", blob, `nagranie.${ext}`);
     form.append("language", lang.slice(0, 2) || "pl");
     const res = await fetch(`${base}/v1/audio/transcriptions`, {
       method: "POST",
