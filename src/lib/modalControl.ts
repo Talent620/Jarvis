@@ -31,6 +31,28 @@ export interface ModalBrainPresetMeta {
 /** Kuratorowana lista najmocniejszych modeli na Modal Serverless (scale-to-zero po 60 s = $0 na postoju). */
 export const MODAL_BRAIN_PRESET_CATALOG: ModalBrainPresetMeta[] = [
   {
+    id: "qwen2.5-72b-awq",
+    model: "Qwen/Qwen2.5-72B-Instruct-AWQ",
+    label: "Qwen2.5 72B AWQ (Najlepszy do wszystkiego)",
+    badge: "🏛",
+    gpu: "A100-80GB",
+    uncensored: false,
+    estHourlyUsd: 2.5,
+    estFreeHoursPerMonth: 12,
+    tagline: "Domyślny gigant 72B (32K ctx + narzędzia + polski + kod + głos) na A100-80GB",
+  },
+  {
+    id: "qwen3-32b-awq",
+    model: "Qwen/Qwen3-32B-AWQ",
+    label: "Qwen3 32B AWQ (Szybki + Oszczędny L4)",
+    badge: "🧠",
+    gpu: "L4",
+    uncensored: false,
+    estHourlyUsd: 0.8,
+    estFreeHoursPerMonth: 37,
+    tagline: "Najmocniejszy agent z pełnym tool-callingiem na L4 (~37h/mies. w $30)",
+  },
+  {
     id: "dolphin-24b-uncensored",
     model: "dphn/Dolphin-Mistral-24B-Venice-Edition",
     label: "Dolphin 24B Venice",
@@ -75,17 +97,6 @@ export const MODAL_BRAIN_PRESET_CATALOG: ModalBrainPresetMeta[] = [
     tagline: "Rakieta głosowa 80–120 tok/s (wiedza 35B, prędkość 3B), 0 cenzury (A100-40GB)",
   },
   {
-    id: "qwen3-32b-awq",
-    model: "Qwen/Qwen3-32B-AWQ",
-    label: "Qwen3 32B AWQ",
-    badge: "🧠",
-    gpu: "L4",
-    uncensored: false,
-    estHourlyUsd: 0.8,
-    estFreeHoursPerMonth: 37,
-    tagline: "Najmocniejszy agent z pełnym tool-callingiem na L4",
-  },
-  {
     id: "qwen3-32b-uncensored",
     model: "huihui-ai/Qwen3-32B-abliterated",
     label: "Qwen3 32B Uncensored",
@@ -117,17 +128,6 @@ export const MODAL_BRAIN_PRESET_CATALOG: ModalBrainPresetMeta[] = [
     estHourlyUsd: 2.5,
     estFreeHoursPerMonth: 12,
     tagline: "Wszechstronny kolos 70B bez cenzury (A100-80GB)",
-  },
-  {
-    id: "qwen2.5-72b-awq",
-    model: "Qwen/Qwen2.5-72B-Instruct-AWQ",
-    label: "Qwen2.5 72B AWQ",
-    badge: "🏛",
-    gpu: "A100-80GB",
-    uncensored: false,
-    estHourlyUsd: 2.5,
-    estFreeHoursPerMonth: 12,
-    tagline: "Flagowy 72B z narzędziami do najcięższych zadań (A100-80GB)",
   },
 ];
 
@@ -410,7 +410,7 @@ export async function wakeModalGpu(opts: {
   const latencyMs = Math.max(1, Date.now() - t0);
 
   if (brainOnline || voiceOnline) {
-    if (activeModel && store.settings.provider === "modal" && (!store.settings.model || store.settings.model === "auto")) {
+    if (activeModel && store.settings.provider === "modal") {
       store.setSettings({ model: activeModel });
     }
     return emitStatus({

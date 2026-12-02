@@ -36,23 +36,58 @@ TIMEOUT_SECONDS = 600
 MAX_AUDIO_BYTES = int(os.environ.get("MODAL_MAX_AUDIO_BYTES", str(25 * 1024 * 1024)))
 MAX_TTS_CHARS = int(os.environ.get("MODAL_MAX_TTS_CHARS", "4000"))
 
+_voice_pkgs = [
+    "fastapi[standard]>=0.115.0",
+    "python-multipart>=0.0.12",
+    "faster-whisper>=1.1.0",
+    "nvidia-cublas-cu12",
+    "nvidia-cudnn-cu12",
+    "edge-tts>=6.1.12",
+    "numpy>=1.26.0",
+    "huggingface_hub[hf_transfer]>=0.28.0",
+]
+if TTS_ENGINE == "chatterbox":
+    _voice_pkgs.append("chatterbox-tts>=0.1.3")
+
 voice_image = (
     modal.Image.debian_slim(python_version="3.12")
     .apt_install("ffmpeg", "libsndfile1")
-    .pip_install(
-        "fastapi[standard]>=0.115.0",
-        "python-multipart>=0.0.12",
-        "faster-whisper>=1.1.0",
-        "chatterbox-tts>=0.1.3",
-        "edge-tts>=6.1.12",
-        "numpy>=1.26.0",
-        "huggingface_hub[hf_transfer]>=0.28.0",
+    .pip_install(*_voice_pkgs)
+    .env(
+        {
+            "HF_HUB_ENABLE_HF_TRANSFER": "1",
+            "MODAL_TTS_ENGINE": TTS_ENGINE,
+            "MODAL_STT_MODEL": STT_MODEL_ID,
+            "MODAL_EDGE_VOICE": DEFAULT_EDGE_VOICE,
+        }
     )
-    .env({"HF_HUB_ENABLE_HF_TRANSFER": "1"})
 )
 
 hf_cache_vol = modal.Volume.from_name("jarvis-hf-cache", create_if_missing=True)
 app = modal.App(APP_NAME)
+
+
+def _ensure_nvidia_shared_libs() -> None:
+    import ctypes
+    import glob
+    import site
+
+    dirs: list[str] = []
+    for base in site.getsitepackages():
+        for sub in ("nvidia/cublas/lib", "nvidia/cudnn/lib", "nvidia/cuda_runtime/lib"):
+            cand = os.path.join(base, sub)
+            if os.path.isdir(cand):
+                dirs.append(cand)
+    if dirs:
+        cur = os.environ.get("LD_LIBRARY_PATH", "")
+        os.environ["LD_LIBRARY_PATH"] = ":".join(dirs + ([cur] if cur else []))
+        for d in dirs:
+            for pattern in ("libcublas.so*", "libcublasLt.so*", "libcudnn*.so*"):
+                for so_path in sorted(glob.glob(os.path.join(d, pattern))):
+                    try:
+                        ctypes.CDLL(so_path, mode=ctypes.RTLD_GLOBAL)
+                    except Exception:
+                        pass
 
 
 def _check_auth(auth_header: str | None) -> bool:
@@ -92,19 +127,26 @@ async def _stream_edge_tts_mp3(
     gpu=GPU_SPEC,
     scaledown_window=SCALEDOWN_WINDOW_SECONDS,
     timeout=TIMEOUT_SECONDS,
-    enable_memory_snapshot=True,
     secrets=[modal.Secret.from_name("jarvis-vllm")],
     volumes={"/root/.cache/huggingface": hf_cache_vol},
 )
 @modal.concurrent(max_inputs=8)
 class VoiceService:
-    @modal.enter(snap=True)
+    @modal.enter()
     def load_models(self):
         from faster_whisper import WhisperModel
 
-        self.stt = WhisperModel(STT_MODEL_ID, device="cuda", compute_type="float16")
+        _ensure_nvidia_shared_libs()
+        self.stt_device = "cuda"
+        try:
+            self.stt = WhisperModel(STT_MODEL_ID, device="cuda", compute_type="float16")
+        except Exception as exc:
+            print(f"[jarvis-voice] Whisper CUDA init warning ({exc}) — switching to CPU int8")
+            self.stt_device = "cpu"
+            self.stt = WhisperModel("small", device="cpu", compute_type="int8")
+
         self.tts = None
-        if TTS_ENGINE in ("chatterbox", "auto"):
+        if TTS_ENGINE == "chatterbox":
             try:
                 from chatterbox.mtl_tts import ChatterboxMultilingualTTS
 
@@ -113,20 +155,39 @@ class VoiceService:
                 print(f"[jarvis-voice] Chatterbox load warning (Edge Neural PL fallback active): {exc}")
 
     def _transcribe_bytes(self, raw: bytes, language: str = "pl") -> dict:
+        from faster_whisper import WhisperModel
+
         t0 = time.perf_counter()
         pl_prompt = "Naturalna polska rozmowa głosowa z JARVIS-em: zadania, pomysły, technologia, kod, codzienność."
         with tempfile.NamedTemporaryFile(suffix=".webm", delete=True) as tmp:
             tmp.write(raw)
             tmp.flush()
-            segments, info = self.stt.transcribe(
-                tmp.name,
-                language=language or "pl",
-                vad_filter=True,
-                beam_size=1,
-                condition_on_previous_text=False,
-                initial_prompt=pl_prompt if (language or "pl").lower().startswith("pl") else None,
-            )
-            text = " ".join(seg.text.strip() for seg in segments).strip()
+            try:
+                segments, info = self.stt.transcribe(
+                    tmp.name,
+                    language=language or "pl",
+                    vad_filter=True,
+                    beam_size=1,
+                    condition_on_previous_text=False,
+                    initial_prompt=pl_prompt if (language or "pl").lower().startswith("pl") else None,
+                )
+                text = " ".join(seg.text.strip() for seg in segments).strip()
+            except Exception as exc:
+                if getattr(self, "stt_device", "cuda") != "cpu":
+                    print(f"[jarvis-voice] Whisper CUDA runtime fallback ({exc}) -> CPU int8")
+                    self.stt_device = "cpu"
+                    self.stt = WhisperModel("small", device="cpu", compute_type="int8")
+                    segments, info = self.stt.transcribe(
+                        tmp.name,
+                        language=language or "pl",
+                        vad_filter=True,
+                        beam_size=1,
+                        condition_on_previous_text=False,
+                        initial_prompt=pl_prompt if (language or "pl").lower().startswith("pl") else None,
+                    )
+                    text = " ".join(seg.text.strip() for seg in segments).strip()
+                else:
+                    raise
         return {
             "text": text,
             "language": getattr(info, "language", language or "pl"),

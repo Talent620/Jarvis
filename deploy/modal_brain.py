@@ -23,73 +23,73 @@ import modal
 APP_NAME = "jarvis-brain"
 
 MODAL_BRAIN_PRESETS: dict[str, dict[str, str | int | None]] = {
+    "qwen2.5-72b-awq": {
+        "model": "Qwen/Qwen2.5-72B-Instruct-AWQ",
+        "gpu": "A100-80GB",
+        "quant": "awq",
+        "tool_parser": "hermes",
+        "max_len": 32768,
+    },
     "qwen3-32b-awq": {
         "model": "Qwen/Qwen3-32B-AWQ",
         "gpu": "L4",
         "quant": "awq",
         "tool_parser": "hermes",
-        "max_len": 16384,
+        "max_len": 24576,
     },
     "dolphin-24b-uncensored": {
         "model": "dphn/Dolphin-Mistral-24B-Venice-Edition",
         "gpu": "L4",
         "quant": "bitsandbytes",
         "tool_parser": None,
-        "max_len": 12288,
+        "max_len": 24576,
     },
     "cydonia-24b-uncensored": {
         "model": "TheDrummer/Cydonia-24B-v4.3",
         "gpu": "L4",
         "quant": "bitsandbytes",
         "tool_parser": None,
-        "max_len": 12288,
+        "max_len": 24576,
     },
     "mistral-small-3.2-24b-uncensored": {
         "model": "huihui-ai/Huihui-Mistral-Small-3.2-24B-Instruct-2506-abliterated",
         "gpu": "L4",
         "quant": "bitsandbytes",
         "tool_parser": None,
-        "max_len": 12288,
+        "max_len": 24576,
     },
     "qwen3.6-35b-moe-uncensored": {
         "model": "huihui-ai/Huihui-Qwen3.6-35B-A3B-abliterated",
         "gpu": "A100-40GB",
         "quant": "bitsandbytes",
         "tool_parser": "hermes",
-        "max_len": 16384,
+        "max_len": 32768,
     },
     "qwen3-32b-uncensored": {
         "model": "huihui-ai/Qwen3-32B-abliterated",
         "gpu": "A100-40GB",
         "quant": "bitsandbytes",
         "tool_parser": "hermes",
-        "max_len": 16384,
+        "max_len": 32768,
     },
     "llama3.3-70b-uncensored": {
         "model": "huihui-ai/Llama-3.3-70B-Instruct-abliterated",
         "gpu": "A100-80GB",
         "quant": "bitsandbytes",
         "tool_parser": None,
-        "max_len": 16384,
+        "max_len": 32768,
     },
     "euryale-70b-uncensored": {
         "model": "Sao10K/L3.3-70B-Euryale-v2.3",
         "gpu": "A100-80GB",
         "quant": "bitsandbytes",
         "tool_parser": None,
-        "max_len": 16384,
-    },
-    "qwen2.5-72b-awq": {
-        "model": "Qwen/Qwen2.5-72B-Instruct-AWQ",
-        "gpu": "A100-80GB",
-        "quant": "awq",
-        "tool_parser": "hermes",
-        "max_len": 16384,
+        "max_len": 32768,
     },
 }
 
-PRESET_KEY = (os.environ.get("MODAL_BRAIN_PRESET") or "qwen3-32b-awq").strip().lower()
-ACTIVE_PRESET = MODAL_BRAIN_PRESETS.get(PRESET_KEY, MODAL_BRAIN_PRESETS["qwen3-32b-awq"])
+PRESET_KEY = (os.environ.get("MODAL_BRAIN_PRESET") or "qwen2.5-72b-awq").strip().lower()
+ACTIVE_PRESET = MODAL_BRAIN_PRESETS.get(PRESET_KEY, MODAL_BRAIN_PRESETS["qwen2.5-72b-awq"])
 
 MODEL_NAME = (os.environ.get("MODAL_BRAIN_MODEL") or str(ACTIVE_PRESET["model"])).strip()
 _raw_gpu = (os.environ.get("MODAL_BRAIN_GPU") or "").strip()
@@ -98,9 +98,9 @@ VLLM_PORT = 8000
 MAX_MODEL_LEN = int(os.environ.get("MODAL_BRAIN_MAX_LEN") or str(ACTIVE_PRESET["max_len"]))
 GPU_MEMORY_UTILIZATION = float(os.environ.get("MODAL_BRAIN_GPU_MEM", "0.92"))
 SCALEDOWN_WINDOW_SECONDS = int(os.environ.get("MODAL_SCALEDOWN_SECONDS", "60"))
-TIMEOUT_SECONDS = 600
+TIMEOUT_SECONDS = 900
 
-vllm_image = (
+vllm_base_image = (
     modal.Image.debian_slim(python_version="3.12")
     .pip_install(
         "vllm>=0.8.5",
@@ -114,6 +114,16 @@ vllm_image = (
             "VLLM_USE_V1": "1",
         }
     )
+)
+
+# Przekazujemy wybrany preset i model do kontenera chmurowego (lekka warstwa metadanych env bez przebudowy pip)
+vllm_image = vllm_base_image.env(
+    {
+        "MODAL_BRAIN_PRESET": PRESET_KEY,
+        "MODAL_BRAIN_MODEL": MODEL_NAME,
+        "MODAL_BRAIN_GPU": GPU_SPEC,
+        "MODAL_BRAIN_MAX_LEN": str(MAX_MODEL_LEN),
+    }
 )
 
 hf_cache_vol = modal.Volume.from_name("jarvis-hf-cache", create_if_missing=True)
@@ -169,6 +179,7 @@ def serve():
     model = (os.environ.get("MODAL_BRAIN_MODEL") or MODEL_NAME).strip()
     quant = _resolve_quant(model)
     tool_parser = _resolve_tool_parser(model)
+    enforce_eager = (os.environ.get("MODAL_ENFORCE_EAGER") or "1").strip() != "0"
 
     cmd = [
         "vllm",
@@ -189,12 +200,16 @@ def serve():
         "--uvicorn-log-level",
         "info",
     ]
+    if enforce_eager:
+        cmd.append("--enforce-eager")
     if quant == "awq":
         cmd.extend(["--dtype", "half"])
     elif quant == "bitsandbytes":
         cmd.extend(["--quantization", "bitsandbytes", "--load-format", "bitsandbytes", "--dtype", "bfloat16"])
     if tool_parser:
         cmd.extend(["--enable-auto-tool-choice", "--tool-call-parser", tool_parser])
+    if ("qwen3" in model.lower() and "2507" not in model.lower()) or "deepseek-r1" in model.lower():
+        cmd.extend(["--reasoning-parser", "deepseek_r1"])
 
     print(f"[jarvis-brain] Starting vLLM ({model}, preset={PRESET_KEY}, quant={quant}) on {GPU_SPEC}, port {VLLM_PORT}")
     subprocess.Popen(cmd)

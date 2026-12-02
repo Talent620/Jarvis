@@ -28,7 +28,7 @@ interface ModalControlCardProps {
  */
 export default function ModalControlCard({ compact = false, onConnected }: ModalControlCardProps) {
   const [status, setStatus] = useState<ModalRuntimeStatus>(() => getModalStatus());
-  const [preset, setPreset] = useState<string>("dolphin-24b-uncensored");
+  const [preset, setPreset] = useState<string>("qwen2.5-72b-awq");
   const [gpu, setGpu] = useState<ModalGpuChoice>("auto");
   const [ttsEngine, setTtsEngine] = useState<ModalTtsEngineChoice>("auto");
   const [pairInput, setPairInput] = useState("");

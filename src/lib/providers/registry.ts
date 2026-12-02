@@ -89,13 +89,14 @@ function askOllama(ctx: AskCtx) {
 export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
   modal: {
     id: "modal",
-    label: "Modal Brain (Qwen3 32B / vLLM)",
+    label: "Modal Brain (Qwen2.5 72B / Qwen3 32B / vLLM)",
     rank: 95,
     keysUrl: "https://modal.com/apps",
     defaultModel: MODAL_DEFAULT_MODEL,
     impl: askModal,
     models: [
-      { id: "Qwen/Qwen3-32B-AWQ", label: "Qwen3 32B AWQ — najmocniejszy PL + narzędzia (L4/A10G/A100)" },
+      { id: "Qwen/Qwen2.5-72B-Instruct-AWQ", label: "Qwen 2.5 72B Instruct AWQ — najlepszy do wszystkiego + narzędzia (A100 80GB)" },
+      { id: "Qwen/Qwen3-32B-AWQ", label: "Qwen3 32B AWQ — szybki i oszczędny PL + narzędzia (L4/A10G/A100)" },
       { id: "dphn/Dolphin-Mistral-24B-Venice-Edition", label: "Dolphin Mistral 24B Venice — bez cenzury, top rozmowy PL (L4/A100)" },
       { id: "TheDrummer/Cydonia-24B-v4.3", label: "Cydonia 24B v4.3 — kreatywny 18+, bez cenzury (L4/A100)" },
       { id: "huihui-ai/Huihui-Mistral-Small-3.2-24B-Instruct-2506-abliterated", label: "Mistral Small 3.2 24B Abliterated — błyskotliwy PL bez cenzury (L4/A100)" },
@@ -104,7 +105,6 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
       { id: "huihui-ai/Llama-3.3-70B-Instruct-abliterated", label: "Llama 3.3 70B Abliterated — gigant 70B bez cenzury (A100 80GB)" },
       { id: "Sao10K/L3.3-70B-Euryale-v2.3", label: "Euryale 70B v2.3 — król rozmów i fikcji 18+ 70B (A100 80GB)" },
       { id: "Qwen/Qwen3-30B-A3B-Instruct-2507-FP8", label: "Qwen3 30B-A3B FP8 — MoE błyskawiczny (L40S/A100)" },
-      { id: "Qwen/Qwen2.5-72B-Instruct-AWQ", label: "Qwen 2.5 72B Instruct AWQ — gigant 72B + narzędzia (A100 80GB)" },
       { id: "Qwen/Qwen3-14B-AWQ", label: "Qwen3 14B AWQ — szybki Refleks (L4/A10G)" },
     ],
   },
