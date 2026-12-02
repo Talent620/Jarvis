@@ -302,8 +302,8 @@ export function splitForSpeech(text: string, max = 200): string[] {
   return out;
 }
 
-/** Odtwórz URL i rozwiąż, gdy SKOŃCZY (albo przerwano). Napędza poziom orba, odblokowuje AudioContext na Androidzie. */
-function playUrlEnded(url: string, fx?: boolean, signal?: AbortSignal): Promise<boolean> {
+/** Odtwórz URL i rozwiąż, gdy SKOŃCZY (albo przerwano). Napędza poziom orba, odblokowuje AudioContext na Androidzie i chroni przed zawieszeniem audio. */
+function playUrlEnded(url: string, fx?: boolean, signal?: AbortSignal, maxFallbackMs = 45_000): Promise<boolean> {
   return new Promise((resolve) => {
     if (signal?.aborted) {
       URL.revokeObjectURL(url);
@@ -318,10 +318,15 @@ function playUrlEnded(url: string, fx?: boolean, signal?: AbortSignal): Promise<
     let srcNode: MediaElementAudioSourceNode | null = null;
     let fxOut: AudioNode | null = null;
     let analyserNode: AnalyserNode | null = null;
+    let maxTimer: ReturnType<typeof setTimeout> | null = null;
     const onAbort = () => finish(false);
     const finish = (ok: boolean) => {
       if (done) return;
       done = true;
+      if (maxTimer !== null) {
+        clearTimeout(maxTimer);
+        maxTimer = null;
+      }
       signal?.removeEventListener("abort", onAbort);
       interruptPlayback = null;
       try { audio.pause(); } catch { /* ignore */ }
@@ -333,6 +338,18 @@ function playUrlEnded(url: string, fx?: boolean, signal?: AbortSignal): Promise<
       cancelAnimationFrame(levelRaf);
       setLevel(0);
       resolve(ok);
+    };
+    const armCeiling = (ms: number) => {
+      if (maxTimer !== null) clearTimeout(maxTimer);
+      maxTimer = setTimeout(() => finish(false), Math.max(50, ms));
+    };
+    armCeiling(maxFallbackMs);
+    audio.onloadedmetadata = () => {
+      if (!done && Number.isFinite(audio.duration) && audio.duration > 0) {
+        const rate = audio.playbackRate > 0 ? audio.playbackRate : 1;
+        const dynamicMs = Math.min(120_000, Math.max(12_000, Math.ceil((audio.duration / rate) * 1000) + 8_000));
+        armCeiling(dynamicMs);
+      }
     };
     signal?.addEventListener("abort", onAbort, { once: true });
     interruptPlayback = () => finish(false); // wywoła to stopSpeaking()
@@ -706,7 +723,7 @@ export async function speak(text: string, settings: Settings, opts: { systemOver
   // sprawne Web Speech (WKWebView/przeglądarka) — używają pickVoice niżej.
   if (Capacitor.getPlatform?.() === "android") {
     try {
-      await NativeTTS.speak({ text, pitch: settings.voicePitch, rate: settings.voiceRate, lang: "pl-PL", voice: settings.voiceName?.trim() || "" });
+      await speakNativeWithTimeout({ text, pitch: settings.voicePitch, rate: settings.voiceRate, lang: "pl-PL", voice: settings.voiceName?.trim() || "" });
       return;
     } catch (e) {
       logError("tts", e, "native"); // zarejestruj błąd TTS — Voice Agent go pokaże
@@ -756,6 +773,27 @@ export async function speak(text: string, settings: Settings, opts: { systemOver
   }
 }
 
+async function speakNativeWithTimeout(
+  opts: { text: string; pitch: number; rate: number; lang: string; voice?: string },
+): Promise<void> {
+  const rate = opts.rate > 0 ? opts.rate : 1;
+  const maxWaitMs = Math.min(60_000, Math.max(8_000, Math.ceil((opts.text.length * 140) / rate)));
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    await Promise.race([
+      NativeTTS.speak(opts),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(() => {
+          NativeTTS.stop().catch(() => {});
+          resolve();
+        }, maxWaitMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
+}
+
 export function stopSpeaking(): void {
   resetSpeakingState(); // przerwij trwające potokowe czytanie i odblokuj nasłuch
   streamingTtsQueue.cancel(); // natychmiast przerwij kolejkę streaming TTS i in-flight fetch (barge-in)
@@ -791,7 +829,7 @@ export async function speakLang(text: string, ttsLang: string, opts?: { voice?: 
     }
     if (Capacitor.getPlatform?.() === "android") {
       try {
-        await NativeTTS.speak({ text, pitch: 1, rate: 1, lang: ttsLang });
+        await speakNativeWithTimeout({ text, pitch: 1, rate: 1, lang: ttsLang });
         return;
       } catch {
         /* fallback do Web Speech */

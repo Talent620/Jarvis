@@ -94,9 +94,11 @@ export async function askGemini(ctx: AskCtx): Promise<JarvisReply> {
     ...(ctx.proxyUrl ? appTokenHeader() : {}),
     ...(ctx.apiKey?.trim() && ctx.apiKey !== "proxy" ? { "x-goog-api-key": ctx.apiKey.trim() } : {}),
   };
-  // Grounding (aktualne dane ze źródłami) tylko gdy webSearch on i model to wspiera. Offline/on-device
-  // brain.ts i tak ustawia webSearch=false. Łączymy z function calling tylko po sprawdzeniu capability.
-  const useGrounding = ctx.webSearch && supportsGrounding(ctx.model);
+  // Grounding (aktualne dane ze źródłami) tylko gdy webSearch on, model to wspiera i brak functionDeclarations:
+  // Google Gemini API odrzuca łączenie googleSearch + functionDeclarations w jednym żądaniu błędem HTTP 400
+  // (przy włączonych narzędziach JARVIS ma własne web_research). Dodatkowo przy 400 samonaprawiamy grounding/thinking.
+  let useGrounding = Boolean(ctx.webSearch && supportsGrounding(ctx.model) && functionDeclarations.length === 0);
+  let useThinking = Boolean(ctx.reasoningProfile);
   const buildBody = (): any => {
     const reqBody: any = { systemInstruction: { parts: [{ text: ctx.system }] }, contents };
     const reqTools: any[] = [];
@@ -104,7 +106,7 @@ export async function askGemini(ctx: AskCtx): Promise<JarvisReply> {
     if (useGrounding) reqTools.push({ googleSearch: {} });
     if (reqTools.length) reqBody.tools = reqTools;
     // Adaptacyjne myślenie: profil → thinkingConfig (capability gate — model bez myślenia pomija pole).
-    if (ctx.reasoningProfile) {
+    if (useThinking && ctx.reasoningProfile) {
       const tc = geminiThinkingConfig(ctx.model, ctx.reasoningProfile);
       if (tc) reqBody.generationConfig = { ...(reqBody.generationConfig || {}), thinkingConfig: tc };
     }
@@ -175,6 +177,7 @@ export async function askGemini(ctx: AskCtx): Promise<JarvisReply> {
   };
 
   const seenCalls = new Set<string>(); // tożsamości wywołań (nazwa+argumenty) — anty-zapętlenie
+  let retriedTransient = false;
   while (guard++ < 8) {
     if (ctx.signal?.aborted) throw new Error("aborted");
     let parts: Part[];
@@ -182,7 +185,29 @@ export async function askGemini(ctx: AskCtx): Promise<JarvisReply> {
       parts = canStream ? await requestStream() : await requestFull();
     } catch (e) {
       const em = e instanceof Error ? e.message : String(e);
-      if (canStream && !ctx.signal?.aborted && !/timeout|abort|failed to fetch|load failed|network|\((?:401|402|403|404|429)\)/i.test(em)) {
+      if (useGrounding && /\(400\)/.test(em) && /google.?search|grounding|search.*tool|multiple tools|tool use with function calling/i.test(em)) {
+        useGrounding = false;
+        guard--;
+        continue;
+      }
+      if (useThinking && /\(400\)/.test(em) && /thinking|budget|level|generation_?config/i.test(em)) {
+        useThinking = false;
+        guard--;
+        continue;
+      }
+      if (
+        !retriedTransient &&
+        !ctx.signal?.aborted &&
+        /\((?:502|503|504)\)|failed to fetch|load failed|network|socket|econnreset/i.test(em)
+      ) {
+        retriedTransient = true;
+        await new Promise((r) => setTimeout(r, 250));
+        if (ctx.signal?.aborted) throw new Error("aborted");
+        canStream = false;
+        guard--;
+        continue;
+      }
+      if (canStream && !ctx.signal?.aborted && !/timeout|abort|failed to fetch|load failed|network|\((?:400|401|402|403|404|429)\)/i.test(em)) {
         canStream = false; guard--; continue; // hiccup strumienia → pełna odpowiedź
       }
       throw e;

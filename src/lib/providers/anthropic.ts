@@ -28,12 +28,12 @@ export async function askAnthropic(ctx: AskCtx): Promise<JarvisReply> {
   };
 
   const endpoint = ctx.proxyUrl ? `${ctx.proxyUrl}/anthropic` : API_URL;
-  const tools: any[] = ctx.tools.map((d) => ({
+  const baseTools: any[] = ctx.tools.map((d) => ({
     name: d.name,
     description: d.description,
     input_schema: d.input_schema,
   }));
-  if (ctx.webSearch) tools.push({ type: "web_search_20260209", name: "web_search" });
+  let useWebSearch = !!ctx.webSearch;
 
   const messages: AnthMsg[] = ctx.history.map((m) => ({
     role: m.role,
@@ -63,7 +63,10 @@ export async function askAnthropic(ctx: AskCtx): Promise<JarvisReply> {
     ...(ctx.proxyUrl ? appTokenHeader() : {}),
   };
   const buildBody = (): Record<string, unknown> => {
-    const body: Record<string, unknown> = { model: ctx.model, max_tokens: 8192, system: ctx.system, tools, messages };
+    const reqTools = useWebSearch
+      ? [...baseTools, { type: "web_search_20260209", name: "web_search" }]
+      : baseTools;
+    const body: Record<string, unknown> = { model: ctx.model, max_tokens: 8192, system: ctx.system, tools: reqTools, messages };
     if (richThinking) { body.thinking = { type: "adaptive" }; body.output_config = { effort: "high" }; }
     return body;
   };
@@ -111,6 +114,7 @@ export async function askAnthropic(ctx: AskCtx): Promise<JarvisReply> {
     return { content: acc.content() as Block[], stop_reason: acc.stopReason || "end_turn" };
   };
 
+  let retriedTransient = false;
   while (guard++ < 8) {
     if (ctx.signal?.aborted) throw new Error("aborted");
     let data: { content: Block[]; stop_reason: string };
@@ -122,8 +126,25 @@ export async function askAnthropic(ctx: AskCtx): Promise<JarvisReply> {
       if (richThinking && /\(400\)/.test(em) && /thinking|adaptive|effort|output_config|budget/i.test(em)) {
         richThinking = false; guard--; continue;
       }
-      // Hiccup strumienia (nie sieć/timeout ani 401/402/403/404/429) → zdegraduj do pełnej odpowiedzi.
-      if (canStream && !ctx.signal?.aborted && !/timeout|abort|failed to fetch|load failed|network|\((?:401|402|403|404|429)\)/i.test(em)) {
+      // 400 o nieobsługiwanym serwerowym narzędziu web_search (starsza bramka/model) → ponów BEZ web_search.
+      if (useWebSearch && /\(400\)/.test(em) && /web_search|server_tool|unsupported.*tool|tool.*type/i.test(em)) {
+        useWebSearch = false; guard--; continue;
+      }
+      // Chwilowe przeciążenie Anthropic (529 overloaded) lub hiccup 502/503/504/sieci → 1 szybka ponowna próba.
+      if (
+        !retriedTransient &&
+        !ctx.signal?.aborted &&
+        /\((?:502|503|504|529)\)|overloaded|failed to fetch|load failed|network|socket|econnreset/i.test(em)
+      ) {
+        retriedTransient = true;
+        await new Promise((r) => setTimeout(r, 250));
+        if (ctx.signal?.aborted) throw new Error("aborted");
+        canStream = false;
+        guard--;
+        continue;
+      }
+      // Hiccup strumienia (nie sieć/timeout ani 400/401/402/403/404/429) → zdegraduj do pełnej odpowiedzi.
+      if (canStream && !ctx.signal?.aborted && !/timeout|abort|failed to fetch|load failed|network|\((?:400|401|402|403|404|429)\)/i.test(em)) {
         canStream = false; guard--; continue;
       }
       throw e;

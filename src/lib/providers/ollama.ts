@@ -86,23 +86,49 @@ export async function askOllamaNative(
   let inputTokens = 0;
   let outputTokens = 0;
   let useTools = tools.length > 0;
+  let retriedTransient = false;
 
   for (let guard = 0; guard < 8; guard += 1) {
     if (ctx.signal?.aborted) throw new Error("aborted");
-    const response = await fetchTimeout(`${config.base}/api/chat`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      signal: ctx.signal,
-      body: JSON.stringify({
-        model: ctx.model,
-        messages: fitOllamaHistory(messages, useTools ? tools : [], config.options.num_ctx ?? 4096, config.options.num_predict),
-        stream: false,
-        think: config.think,
-        keep_alive: "30m",
-        options: config.options,
-        ...(useTools ? { tools } : {}),
-      }),
-    }, 180_000);
+    let response: Response;
+    try {
+      response = await fetchTimeout(`${config.base}/api/chat`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        signal: ctx.signal,
+        body: JSON.stringify({
+          model: ctx.model,
+          messages: fitOllamaHistory(messages, useTools ? tools : [], config.options.num_ctx ?? 4096, config.options.num_predict),
+          stream: false,
+          think: config.think,
+          keep_alive: "30m",
+          options: config.options,
+          ...(useTools ? { tools } : {}),
+        }),
+      }, 180_000);
+    } catch (netErr) {
+      const em = netErr instanceof Error ? netErr.message : String(netErr);
+      if (
+        !retriedTransient &&
+        !ctx.signal?.aborted &&
+        !/abort/i.test(em) &&
+        /failed to fetch|fetch failed|load failed|network|socket|econnreset/i.test(em)
+      ) {
+        retriedTransient = true;
+        await new Promise((r) => setTimeout(r, 300));
+        if (ctx.signal?.aborted) throw new Error("aborted");
+        guard -= 1;
+        continue;
+      }
+      throw netErr;
+    }
+    if (!response.ok && !retriedTransient && !ctx.signal?.aborted && (response.status === 502 || response.status === 503 || response.status === 504)) {
+      retriedTransient = true;
+      await new Promise((r) => setTimeout(r, 300));
+      if (ctx.signal?.aborted) throw new Error("aborted");
+      guard -= 1;
+      continue;
+    }
     const data = await response.json().catch(() => null) as {
       error?: string;
       message?: OllamaMessage;

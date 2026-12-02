@@ -18,7 +18,7 @@ import { verifyResult, type VerifyStep } from "./resultVerifier";
 import { attempted as outcomeAttempted, draft as outcomeDraft, confirmed as outcomeConfirmed, failed as outcomeFailed } from "./actionOutcome";
 import {
   shouldFallback, isNetworkError, isKeyError, isContextLengthError, isUnsupportedToolsError,
-  isStallOrTimeoutError, isModelMismatchError, humanize, classifyFailoverReason, sanitizeFailReason, PERSONAL_CUES,
+  isStallOrTimeoutError, isModelMismatchError, isEmptyModelText, humanize, classifyFailoverReason, sanitizeFailReason, PERSONAL_CUES,
 } from "./aiHelpers";
 import { providerShortName } from "./providerNames";
 import { orderedKeys, primaryKey, coolDownKey } from "./keys";
@@ -190,8 +190,9 @@ async function invokeProviderSelfHealing(
         ctx.signal,
         onResetStream,
       );
-      if (!String(reply?.text || "").trim() && (!reply?.tools || reply.tools.length === 0)) {
-        throw new Error(`Pusta odpowiedź modelu (${provider}:${curModel}).`);
+      if (isEmptyModelText(reply?.text) && (!reply?.tools || reply.tools.length === 0)) {
+        const suffix = reply?.finishReason ? `, ${reply.finishReason}` : "";
+        throw new Error(`Pusta odpowiedź modelu (${provider}:${curModel}${suffix}).`);
       }
       return curModel !== ctx.model ? { ...reply, model: reply.model || curModel } : reply;
     } catch (err) {
@@ -270,28 +271,66 @@ export const STALL_HARD_MS = 75_000; // twardy limit całej próby chmurowej (kr
 export const STALL_LOCAL_HARD_MS = 185_000; // limit dla lokalnego modelu CPU (zgodny ze 180 s w ollama.ts, gdy brak dalszego failoveru)
 export const STALL_COLAB_FIRST_MS = 65_000; // pierwszy token z dużego modelu 24B–35B na GPU Google Colab (cold prefill)
 export const STALL_COLAB_HARD_MS = 150_000; // twardy limit odpowiedzi Google Colab GPU
+export const STALL_STREAM_GAP_MS = 35_000; // zamrożony strumień chmurowy w połowie odpowiedzi (half-open socket)
+export const STALL_COLAB_STREAM_GAP_MS = 45_000; // zamrożony strumień tunelu Google Colab w połowie odpowiedzi
 
 /** Pure: czy skonfigurowany adres modalUrl wskazuje na tymczasowy tunel Google Colab GPU. */
 export function isColabModalEndpoint(url?: string): boolean {
   return /trycloudflare\.com|ngrok(?:-free)?\.(?:app|io|dev)|127\.0\.0\.1:8765/i.test(String(url || "").trim());
 }
 
-/** Buduje obietnicę, która ODRZUCA, gdy dostawca się zaciął. cancel() po wygranej próbie. */
+/** Buduje obietnicę, która ODRZUCA, gdy dostawca się zaciął (cisza przed 1. tokenem, zamrożony strumień albo twardy limit). */
 export function makeStallWatchdog(
   getSettled: () => boolean,
   getProgressed: () => boolean,
   hasStream: boolean,
   firstMs = STALL_FIRST_MS,
   hardMs = STALL_HARD_MS,
+  streamGapMs?: number,
+  getLastProgressAt?: () => number,
 ): { promise: Promise<never>; cancel: () => void } {
   const timers: ReturnType<typeof setTimeout>[] = [];
+  let gapInterval: ReturnType<typeof setInterval> | null = null;
+  const cancel = () => {
+    for (const t of timers) clearTimeout(t);
+    if (gapInterval !== null) {
+      clearInterval(gapInterval);
+      gapInterval = null;
+    }
+  };
   const promise = new Promise<never>((_resolve, reject) => {
-    timers.push(setTimeout(() => { if (!getSettled()) reject(new Error("Dostawca AI nie odpowiada — przełączam na kolejny mózg.")); }, hardMs));
+    timers.push(setTimeout(() => {
+      if (!getSettled()) {
+        cancel();
+        reject(new Error("Dostawca AI nie odpowiada — przełączam na kolejny mózg."));
+      }
+    }, hardMs));
     if (hasStream) {
-      timers.push(setTimeout(() => { if (!getSettled() && !getProgressed()) reject(new Error("Dostawca AI milczy — przełączam na kolejny mózg.")); }, firstMs));
+      timers.push(setTimeout(() => {
+        if (!getSettled() && !getProgressed()) {
+          cancel();
+          reject(new Error("Dostawca AI milczy — przełączam na kolejny mózg."));
+        }
+      }, firstMs));
+    }
+    if (streamGapMs && streamGapMs > 0 && getLastProgressAt) {
+      const checkEvery = Math.max(50, Math.min(2000, Math.floor(streamGapMs / 4)));
+      gapInterval = setInterval(() => {
+        if (getSettled()) {
+          cancel();
+          return;
+        }
+        if (getProgressed()) {
+          const last = getLastProgressAt();
+          if (last > 0 && Date.now() - last >= streamGapMs) {
+            cancel();
+            reject(new Error("Strumień odpowiedzi AI zatrzymał się — przełączam na kolejny mózg."));
+          }
+        }
+      }, checkEvery);
     }
   });
-  return { promise, cancel: () => { for (const t of timers) clearTimeout(t); } };
+  return { promise, cancel };
 }
 
 // Bezpiecznik per-dostawca: po serii awarii pomijamy padniętego dostawcę na chwilę
@@ -1317,6 +1356,7 @@ export async function askJarvis(
         // (App pokazuje zawsze cumulatywny tekst aktualnego dostawcy, bez sklejania prób).
         let streamed = "";
         let progressed = false;
+        let lastProgressAt = 0;
         let settled = false;
         let attemptWon = false;
         const attemptCtrl = new AbortController();
@@ -1329,16 +1369,21 @@ export async function askJarvis(
         const onTok = onToken
           ? (delta: string) => {
               if (settled) return;
-              if (!progressed) onStatus?.(null);
-              progressed = true;
+              const hasVisible = delta.trim().length > 0;
+              if (hasVisible) {
+                if (!progressed) onStatus?.(null);
+                progressed = true;
+                lastProgressAt = Date.now();
+              } else if (progressed) {
+                lastProgressAt = Date.now();
+              }
               streamed += delta;
               onToken(streamed);
             }
           : undefined;
-        // Watchdog: jeśli dostawca się zatnie (milczy/wisi), przełącz się szybko zamiast czekać 120 s.
-        // Szybki cut-off „brak pierwszego tokenu" stosujemy TYLKO gdy jest dokąd się przełączyć
-        // (kolejny dostawca/klucz). Google Colab GPU (duży model 14B–35B w 4-bit) dostaje dłuższy
-        // bufor pierwszego tokenu (45 s) i kompaktowy prompt, żeby odpowiadał wielokrotnie szybciej.
+        // Watchdog: jeśli dostawca się zatnie (milczy, zamrozi strumień w połowie lub wisi),
+        // przełączamy się szybko zamiast czekać 120 s. Szybki cut-off „brak pierwszego tokenu"
+        // stosujemy TYLKO gdy jest dokąd się przełączyć (kolejny dostawca/klucz).
         const hasFailover = i < order.length - 1 || j < keys.length - 1;
         const firstWatchdogMs = isColabAttempt ? STALL_COLAB_FIRST_MS : STALL_FIRST_MS;
         const hardWatchdogMs = isKeyless(provider) && !hasFailover
@@ -1346,7 +1391,16 @@ export async function askJarvis(
           : isColabAttempt
             ? (!hasFailover ? STALL_COLAB_HARD_MS : Math.max(STALL_HARD_MS, 95_000))
             : STALL_HARD_MS;
-        const wd = makeStallWatchdog(() => settled, () => progressed, !!onTok && hasFailover, firstWatchdogMs, hardWatchdogMs);
+        const streamGapMs = onTok ? (isColabAttempt ? STALL_COLAB_STREAM_GAP_MS : STALL_STREAM_GAP_MS) : undefined;
+        const wd = makeStallWatchdog(
+          () => settled,
+          () => progressed,
+          !!onTok && hasFailover,
+          firstWatchdogMs,
+          hardWatchdogMs,
+          streamGapMs,
+          onTok ? () => lastProgressAt : undefined,
+        );
         const shortModel = String(model || "").split("/").pop() || model;
         const slowHintTimer =
           onStatus && isColabAttempt
@@ -1396,6 +1450,8 @@ export async function askJarvis(
           },
           () => {
             streamed = "";
+            progressed = false;
+            lastProgressAt = 0;
             if (onToken && !settled) onToken("");
           },
         );
@@ -1420,12 +1476,27 @@ export async function askJarvis(
             if (opts?.signal) opts.signal.addEventListener("abort", onFastExtAbort, { once: true });
             let fastSettled = false;
             let fastProgressed = false;
-            const fastWd = makeStallWatchdog(() => fastSettled, () => fastProgressed, false, STALL_FIRST_MS, STALL_HARD_MS);
+            let fastLastProgressAt = 0;
+            const fastWd = makeStallWatchdog(
+              () => fastSettled,
+              () => fastProgressed,
+              false,
+              STALL_FIRST_MS,
+              STALL_HARD_MS,
+              onToken ? STALL_STREAM_GAP_MS : undefined,
+              onToken ? () => fastLastProgressAt : undefined,
+            );
             const fastTok = onToken
               ? (delta: string) => {
                   if (fastSettled) return;
-                  if (!fastProgressed) onStatus?.(null);
-                  fastProgressed = true;
+                  const hasVisible = delta.trim().length > 0;
+                  if (hasVisible) {
+                    if (!fastProgressed) onStatus?.(null);
+                    fastProgressed = true;
+                    fastLastProgressAt = Date.now();
+                  } else if (fastProgressed) {
+                    fastLastProgressAt = Date.now();
+                  }
                   streamed += delta;
                   onToken(streamed);
                 }
@@ -1443,6 +1514,8 @@ export async function askJarvis(
               },
               () => {
                 streamed = "";
+                fastProgressed = false;
+                fastLastProgressAt = 0;
                 if (onToken && !fastSettled) onToken("");
               },
             );
@@ -1695,25 +1768,44 @@ export async function askJarvis(
   // Wszyscy dostawcy wyczerpani — jeśli mieliśmy lokalną odpowiedź z eskalacji, oddaj ją.
   if (escalateFallback) return escalateFallback;
   // Ostatnia deska ratunku (pełna autonomia): jeśli kandydaci zostali pominięci WYŁĄCZNIE przez
-  // czasowy cooldown/bezpiecznik (nawet ich nie spróbowaliśmy!), wykonaj żywe próby ratunkowe.
+  // czasowy cooldown/bezpiecznik (nawet ich nie spróbowaliśmy!), wykonaj żywe próby ratunkowe z watchdogiem.
   if (cooldownLifeline.length > 0 && !opts?.signal?.aborted) {
     for (const rescue of cooldownLifeline) {
       if (opts?.signal?.aborted) break;
+      const isRescueColab = rescue.provider === "modal" && isColabModalEndpoint(store.settings.modalUrl);
       const keepModel =
         isKeyless(rescue.provider) ||
-        (rescue.provider === "modal" && isColabModalEndpoint(store.settings.modalUrl)) ||
+        isRescueColab ||
         isUncensored(rescue.model);
       const rescueModel = keepModel ? rescue.model : (PROVIDERS[rescue.provider]?.defaultModel || rescue.model);
+      const rescueCtrl = new AbortController();
+      const onRescueAbort = () => { try { rescueCtrl.abort(); } catch { /* ignore */ } };
+      if (opts?.signal) {
+        if (opts.signal.aborted) rescueCtrl.abort();
+        else opts.signal.addEventListener("abort", onRescueAbort, { once: true });
+      }
+      let rSettled = false;
+      let rWon = false;
+      const rWd = makeStallWatchdog(
+        () => rSettled,
+        () => false,
+        false,
+        STALL_FIRST_MS,
+        isRescueColab ? STALL_COLAB_HARD_MS : STALL_HARD_MS,
+      );
       try {
         onStatus?.(`🩺 Ostatnia próba odzyskania połączenia (${providerShortName(rescue.provider)})…`);
         const tRescue = Date.now();
-        const rescued = await invokeProviderSelfHealing(rescue.provider, {
+        const rescueP = invokeProviderSelfHealing(rescue.provider, {
           ...baseCtx,
           tools: [],
           apiKey: rescue.apiKey,
           model: rescueModel,
-          signal: opts?.signal,
+          signal: rescueCtrl.signal,
         });
+        rescueP.catch(() => {});
+        const rescued = await Promise.race([rescueP, rWd.promise]);
+        rWon = true;
         onStatus?.(null);
         providerBreaker.onSuccess(rescue.provider);
         reportSuccess(rescue.provider, rescueModel, rescue.apiKey, Date.now() - tRescue);
@@ -1728,6 +1820,13 @@ export async function askJarvis(
       } catch (rescueErr) {
         onStatus?.(null);
         lastErr = rescueErr;
+      } finally {
+        rSettled = true;
+        rWd.cancel();
+        opts?.signal?.removeEventListener("abort", onRescueAbort);
+        if (!rWon) {
+          try { rescueCtrl.abort(); } catch { /* ignore */ }
+        }
       }
     }
   }

@@ -1,9 +1,15 @@
 // Czyste funkcje pomocnicze mózgu (bez zależności runtime) — łatwe do testowania.
 import type { FallbackReasonKind } from "./providers/types";
 
-/** Wykryj timeout lub ciszę dostawcy (np. Stall Watchdog w brain.ts, HTTP 408/504). */
+/** Wykryj pustą lub zastępczą odpowiedź modelu ("", "…", "..."), aby failover przełączył na kolejny mózg. */
+export function isEmptyModelText(text?: string): boolean {
+  const t = String(text || "").trim();
+  return !t || t === "…" || t === "...";
+}
+
+/** Wykryj timeout lub ciszę dostawcy (np. Stall Watchdog w brain.ts, HTTP 408/504, zacięty strumień). */
 export function isStallOrTimeoutError(msg: string): boolean {
-  return /timeout|timed?.?out|\b(408|504)\b|dostawca ai (?:milczy|nie odpowiada)|milczy — prze[łl][aą]czam|nie odpowiada — prze[łl][aą]czam|przekroczono czas oczekiwania/i.test(
+  return /timeout|timed?.?out|\b(408|504)\b|dostawca ai (?:milczy|nie odpowiada)|milczy — prze[łl][aą]czam|nie odpowiada — prze[łl][aą]czam|strumie[ńn] odpowiedzi ai zatrzyma[łl] si[eę]|przekroczono czas oczekiwania/i.test(
     msg || "",
   );
 }
@@ -103,6 +109,8 @@ export function humanize(msg: string): string {
   // Łapiemy PRZED ogólnym błędem sieci, bo wymaga innej rady (uruchom serwer / przełącz na chmurę).
   if ((/\b11434\b|ollama/i.test(msg)) && /failed to connect|connection refused|econnrefused|could not connect|unable to connect|failed to fetch|fetch failed|timeout|network/i.test(msg))
     return "Nie mogę połączyć się z lokalnym serwerem modelu (Ollama). Sprawdź, czy komputer jest włączony, Ollama działa i jest w sieci (np. Tailscale połączony) — albo przełącz mózg na chmurę w ⚙ → AI.";
+  if (/strumie[ńn] odpowiedzi ai zatrzyma[łl] si[eę]/i.test(msg))
+    return "Połączenie ze strumieniem modelu AI urwało się w połowie odpowiedzi.";
   if (/dostawca ai (?:milczy|nie odpowiada)|milczy — prze[łl][aą]czam|nie odpowiada — prze[łl][aą]czam/i.test(msg))
     return "Model AI odpowiadał zbyt długo i przekroczył limit oczekiwania.";
   if (isNetworkError(msg)) return "Brak połączenia z usługą AI. Sprawdź internet i klucz API (⚙ Ustawienia).";

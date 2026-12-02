@@ -597,8 +597,13 @@ export function resolveLiveNeuralSynthesizer(
   return null;
 }
 
-/** Domyślny odtwarzacz Blob audio z napędzaniem WebAudio AnalyserNode (pulsujący orb + natychmiastowy abort). */
-export function playAudioBlobWithMeter(blob: Blob, signal: AbortSignal, playbackRate = 1.0): Promise<boolean> {
+/** Domyślny odtwarzacz Blob audio z napędzaniem WebAudio AnalyserNode (pulsujący orb + natychmiastowy abort + watchdog końca). */
+export function playAudioBlobWithMeter(
+  blob: Blob,
+  signal: AbortSignal,
+  playbackRate = 1.0,
+  maxFallbackMs = 45_000,
+): Promise<boolean> {
   return new Promise((resolve) => {
     if (signal.aborted) {
       resolve(false);
@@ -614,10 +619,15 @@ export function playAudioBlobWithMeter(blob: Blob, signal: AbortSignal, playback
     let rafId = 0;
     let srcNode: MediaElementAudioSourceNode | null = null;
     let analyser: AnalyserNode | null = null;
+    let maxTimer: ReturnType<typeof setTimeout> | null = null;
 
     const finish = (ok: boolean) => {
       if (done) return;
       done = true;
+      if (maxTimer !== null) {
+        clearTimeout(maxTimer);
+        maxTimer = null;
+      }
       signal.removeEventListener("abort", onAbort);
       try { audio.pause(); } catch { /* ignore */ }
       try { srcNode?.disconnect(); } catch { /* ignore */ }
@@ -626,6 +636,18 @@ export function playAudioBlobWithMeter(blob: Blob, signal: AbortSignal, playback
       if (typeof cancelAnimationFrame === "function" && rafId) cancelAnimationFrame(rafId);
       setLevel(0);
       resolve(ok);
+    };
+    const armCeiling = (ms: number) => {
+      if (maxTimer !== null) clearTimeout(maxTimer);
+      maxTimer = setTimeout(() => finish(false), Math.max(50, ms));
+    };
+    armCeiling(maxFallbackMs);
+    audio.onloadedmetadata = () => {
+      if (!done && Number.isFinite(audio.duration) && audio.duration > 0) {
+        const rate = audio.playbackRate > 0 ? audio.playbackRate : 1;
+        const dynamicMs = Math.min(120_000, Math.max(12_000, Math.ceil((audio.duration / rate) * 1000) + 8_000));
+        armCeiling(dynamicMs);
+      }
     };
     const onAbort = () => finish(false);
     signal.addEventListener("abort", onAbort, { once: true });
