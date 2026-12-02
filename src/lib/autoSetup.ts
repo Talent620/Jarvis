@@ -146,7 +146,11 @@ export function extractCleanConnectInput(raw: string): string {
  */
 export function looksLikeConnectInput(raw: string): boolean {
   const trimmed = String(raw || "").trim();
-  if (!trimmed || trimmed.length > 600) return false;
+  if (!trimmed || trimmed.length > 2400) return false;
+  if (trimmed.startsWith("{") && trimmed.endsWith("}") && /"refresh_token"|"client_id"|"quota_project_id"/i.test(trimmed)) {
+    return true;
+  }
+  if (trimmed.length > 600) return false;
   if (extractColabPairingUrl(trimmed)) return true;
   if (/^jarvis-(?:ubuntu|live|modal):\/\//i.test(trimmed)) return true;
   if (/^https?:\/\/[^\s]*\.modal\.run(?:\/|\?|$)/i.test(trimmed)) return true;
@@ -449,6 +453,14 @@ export async function connectAnything(rawInput: string): Promise<ConnectAnything
     const { applyUbuntuPairUri } = await import("./ubuntuQrPair");
     const res = await applyUbuntuPairUri(input);
     return { ok: res.ok, kind: "ubuntu", message: res.message };
+  }
+
+  // 0.5) Wklejony token.json / application_default_credentials.json dla Google Colab Auto-Start
+  const rawTrim = String(rawInput || "").trim();
+  if (rawTrim.startsWith("{") && rawTrim.endsWith("}") && /"refresh_token"|"client_id"|"quota_project_id"/i.test(rawTrim)) {
+    const { importGoogleTokenJsonToSettings } = await import("./colabAutoLauncher");
+    const imp = importGoogleTokenJsonToSettings(rawTrim);
+    return { ok: imp.ok, kind: "colab", message: imp.message };
   }
 
   // 1) Link parowania Google Colab GPU (jarvis-colab://... lub jarvis://colab?...)

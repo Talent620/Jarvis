@@ -39,10 +39,18 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   sendMail: (msg) => ipcRenderer.invoke("jarvis:sendmail", msg),
   // Sprawdzenie połączenia z pocztą (logowanie SMTP bez wysyłki testowej).
   verifyMail: (msg) => ipcRenderer.invoke("jarvis:verifymail", msg),
-  // Kalendarz Google natywnie (OAuth loopback, bez serwera).
+  // Kalendarz Google i Google Colab API natywnie (OAuth loopback + Colab MCP/CLI, bez CORS).
   googleConnect: (clientId, clientSecret) => ipcRenderer.invoke("jarvis:google-connect", { clientId, clientSecret }),
   googleStatus: () => ipcRenderer.invoke("jarvis:google-status"),
   googleDisconnect: () => ipcRenderer.invoke("jarvis:google-disconnect"),
+  colabOAuthConnect: (clientId, clientSecret) => ipcRenderer.invoke("jarvis:colab-oauth-connect", { clientId, clientSecret }),
+  colabReadLocalToken: () => ipcRenderer.invoke("jarvis:colab-read-local-token"),
+  colabMcpCall: (payload) => ipcRenderer.invoke("jarvis:colab-mcp-call", payload),
+  colabOAuthTokenExchange: (payload) => ipcRenderer.invoke("jarvis:colab-oauth-token-exchange", payload),
+  colabCliStatus: () => ipcRenderer.invoke("jarvis:colab-cli-status"),
+  colabCliInstall: () => ipcRenderer.invoke("jarvis:colab-cli-install"),
+  colabCliStart: (opts) => ipcRenderer.invoke("jarvis:colab-cli-start", opts),
+  colabCliStop: (sessionName) => ipcRenderer.invoke("jarvis:colab-cli-stop", String(sessionName || "jarvis")),
   gcalAdd: (ev) => ipcRenderer.invoke("jarvis:gcal-add", ev),
   gcalList: (opts) => ipcRenderer.invoke("jarvis:gcal-list", opts),
   gmailSend: (msg) => ipcRenderer.invoke("jarvis:gmail-send", msg),

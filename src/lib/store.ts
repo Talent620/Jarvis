@@ -197,6 +197,17 @@ const defaultSettings: Settings = {
   micDeviceId: "",
   googleClientId: "",
   googleClientSecret: "",
+  colabAutoStart: false,
+  colabPreferredGpu: "AUTO",
+  colabPreferredModel: "AUTO (najmocniejszy dopasowany do GPU)",
+  colabQuotaProject: "",
+  colabOAuthRefreshToken: "",
+  colabOAuthAccessToken: "",
+  colabOAuthClientId: "",
+  colabOAuthClientSecret: "",
+  colabActiveRuntimeName: "",
+  colabActiveSessionName: "",
+  colabIdleStopMinutes: 45,
 };
 
 export function uid(): string {

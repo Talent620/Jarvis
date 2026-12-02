@@ -1,0 +1,449 @@
+// Natywny most Google Colab dla aplikacji Ubuntu/Desktop (Electron main process).
+// Obsługuje:
+//  1) Bezpieczne proxy HTTPS dla oficjalnego Google Colab MCP Endpoint (https://colaboratory.googleapis.com/mcp)
+//     i Google OAuth2 (https://oauth2.googleapis.com/token) — ZERO problemów z CORS w Electronie.
+//  2) Automatyczny odczyt lokalnych tokenów z google-colab-cli (~/.config/colab-cli/token.json)
+//     lub gcloud ADC (~/.config/gcloud/application_default_credentials.json).
+//  3) Sterowanie oficjalnym `google-colab-cli` (colab new / colab exec / colab stop / colab sessions)
+//     wyłącznie przez execFile z twardą allowlistą parametrów (zero shell injection).
+
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const https = require("https");
+const { execFile } = require("child_process");
+
+const ALLOWED_MCP_URL = "https://colaboratory.googleapis.com/mcp";
+const ALLOWED_OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token";
+const ALLOWED_GPUS = new Set(["T4", "L4", "A100", "H100", "G4"]);
+const SAFE_SESSION_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/i;
+
+function sanitizeGpu(raw) {
+  const g = String(raw || "L4").trim().toUpperCase();
+  return ALLOWED_GPUS.has(g) ? g : "L4";
+}
+
+function sanitizeSessionName(raw) {
+  const s = String(raw || "jarvis").trim();
+  return SAFE_SESSION_RE.test(s) ? s : "jarvis";
+}
+
+function runExecFile(cmd, args, { timeoutMs = 45000, env } = {}) {
+  return new Promise((resolve) => {
+    execFile(
+      cmd,
+      args,
+      {
+        timeout: timeoutMs,
+        maxBuffer: 8 * 1024 * 1024,
+        env: env || {
+          ...process.env,
+          PATH: [
+            path.join(os.homedir(), ".local", "bin"),
+            path.join(os.homedir(), ".cargo", "bin"),
+            process.env.PATH || "/usr/local/bin:/usr/bin:/bin",
+          ].join(":"),
+        },
+        windowsHide: true,
+      },
+      (err, stdout, stderr) => {
+        resolve({
+          ok: !err,
+          code: err && typeof err.code === "number" ? err.code : err ? 1 : 0,
+          stdout: String(stdout || ""),
+          stderr: String(stderr || ""),
+          error: err ? err.message : "",
+        });
+      },
+    );
+  });
+}
+
+/** Znajdź lokalny plik binarny `colab` (google-colab-cli). */
+async function findColabCliCommand() {
+  const candidates = [
+    path.join(os.homedir(), ".local", "bin", "colab"),
+    "/usr/local/bin/colab",
+    "colab",
+  ];
+  for (const bin of candidates) {
+    if (bin.includes(path.sep) && !fs.existsSync(bin)) continue;
+    const probe = await runExecFile(bin, ["version"], { timeoutMs: 8000 });
+    if (probe.ok || /colab/i.test(probe.stdout + probe.stderr)) {
+      return { cmd: bin, prefixArgs: [] };
+    }
+  }
+  const pyProbe = await runExecFile("python3", ["-m", "colab_cli", "version"], { timeoutMs: 8000 });
+  if (pyProbe.ok) {
+    return { cmd: "python3", prefixArgs: ["-m", "colab_cli"] };
+  }
+  return null;
+}
+
+/** Odczytuje lokalny plik token.json z colab-cli lub application_default_credentials.json (read-only). */
+function readLocalGoogleColabToken() {
+  const home = os.homedir();
+  const candidates = [
+    { source: "colab-cli", file: path.join(home, ".config", "colab-cli", "token.json") },
+    { source: "gcloud-adc", file: path.join(home, ".config", "gcloud", "application_default_credentials.json") },
+  ];
+  for (const c of candidates) {
+    try {
+      if (!fs.existsSync(c.file)) continue;
+      const raw = JSON.parse(fs.readFileSync(c.file, "utf8"));
+      if (raw && raw.refresh_token && raw.client_id) {
+        return {
+          ok: true,
+          source: c.source,
+          clientId: String(raw.client_id),
+          clientSecret: String(raw.client_secret || ""),
+          refreshToken: String(raw.refresh_token),
+          quotaProject: String(raw.quota_project_id || ""),
+        };
+      }
+    } catch {
+      /* spróbuj kolejnego pliku */
+    }
+  }
+  return { ok: false, error: "Nie znaleziono lokalnego token.json (colab-cli / gcloud)." };
+}
+
+/** Bezpieczne proxy POST wyłącznie do oficjalnego Google Colab MCP Endpoint. */
+function colabMcpCall({ url, headers = {}, body = "", timeoutMs = 120000 }) {
+  return new Promise((resolve) => {
+    if (String(url || "").trim() !== ALLOWED_MCP_URL) {
+      return resolve({ ok: false, status: 403, text: "", error: "Niedozwolony endpoint Colab MCP." });
+    }
+    const u = new URL(ALLOWED_MCP_URL);
+    const buf = Buffer.from(String(body || ""), "utf8");
+    const safeHeaders = {
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      "Content-Length": buf.length,
+    };
+    if (headers.Authorization || headers.authorization) {
+      safeHeaders.Authorization = String(headers.Authorization || headers.authorization);
+    }
+    if (headers["x-goog-user-project"]) {
+      safeHeaders["x-goog-user-project"] = String(headers["x-goog-user-project"]);
+    }
+
+    const req = https.request(
+      {
+        method: "POST",
+        hostname: u.hostname,
+        path: u.pathname + u.search,
+        headers: safeHeaders,
+        timeout: Math.max(5000, Math.min(300000, Number(timeoutMs) || 120000)),
+      },
+      (res) => {
+        const chunks = [];
+        res.on("data", (c) => chunks.push(c));
+        res.on("end", () => {
+          const text = Buffer.concat(chunks).toString("utf8");
+          const status = res.statusCode || 0;
+          resolve({
+            ok: status >= 200 && status < 300,
+            status,
+            contentType: String(res.headers["content-type"] || ""),
+            text,
+          });
+        });
+      },
+    );
+    req.on("timeout", () => {
+      req.destroy();
+      resolve({ ok: false, status: 504, text: "", error: "DEADLINE_EXCEEDED: przekroczono czas odpowiedzi Colab API." });
+    });
+    req.on("error", (err) => {
+      resolve({ ok: false, status: 0, text: "", error: err && err.message ? err.message : String(err) });
+    });
+    req.write(buf);
+    req.end();
+  });
+}
+
+/** Bezpieczna wymiana/odświeżanie tokenu wyłącznie pod https://oauth2.googleapis.com/token. */
+function colabOAuthTokenExchange(params = {}) {
+  return new Promise((resolve) => {
+    const u = new URL(ALLOWED_OAUTH_TOKEN_URL);
+    const formBody = new URLSearchParams(params).toString();
+    const buf = Buffer.from(formBody, "utf8");
+    const req = https.request(
+      {
+        method: "POST",
+        hostname: u.hostname,
+        path: u.pathname,
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "Content-Length": buf.length,
+        },
+        timeout: 20000,
+      },
+      (res) => {
+        const chunks = [];
+        res.on("data", (c) => chunks.push(c));
+        res.on("end", () => {
+          const raw = Buffer.concat(chunks).toString("utf8");
+          let data = {};
+          try {
+            data = raw ? JSON.parse(raw) : {};
+          } catch {
+            data = {};
+          }
+          const status = res.statusCode || 0;
+          if (status >= 200 && status < 300) {
+            resolve({ ok: true, status, data });
+          } else {
+            resolve({
+              ok: false,
+              status,
+              data,
+              error: String(data.error_description || data.error || `Google OAuth HTTP ${status}`),
+            });
+          }
+        });
+      },
+    );
+    req.on("timeout", () => {
+      req.destroy();
+      resolve({ ok: false, status: 504, error: "Timeout połączenia z oauth2.googleapis.com." });
+    });
+    req.on("error", (err) => {
+      resolve({ ok: false, status: 0, error: err && err.message ? err.message : String(err) });
+    });
+    req.write(buf);
+    req.end();
+  });
+}
+
+/** Sprawdza instalację i stan logowania oficjalnego `google-colab-cli` na Ubuntu. */
+async function colabCliStatus() {
+  const localTok = readLocalGoogleColabToken();
+  const found = await findColabCliCommand();
+  if (!found) {
+    return {
+      ok: true,
+      installed: false,
+      signedIn: false,
+      tokenDetected: localTok.ok,
+      tokenPath: localTok.source || "",
+    };
+  }
+  const sess = await runExecFile(found.cmd, [...found.prefixArgs, "sessions"], { timeoutMs: 12000 });
+  const combined = `${sess.stdout}\n${sess.stderr}`;
+  const needsLogin = /enter the authorization code|visit this url|no valid default credentials|not authenticated/i.test(combined);
+  return {
+    ok: true,
+    installed: true,
+    signedIn: sess.ok && !needsLogin,
+    command: found.cmd,
+    tokenDetected: localTok.ok,
+    tokenPath: localTok.source || "",
+    usage: sess.ok ? sess.stdout.trim().slice(0, 300) : "",
+  };
+}
+
+/** Instaluje oficjalny `google-colab-cli` (Apache-2.0) przez `uv` albo `pip3 --user`. */
+async function colabCliInstall() {
+  const hasUv = await runExecFile("uv", ["--version"], { timeoutMs: 5000 });
+  if (hasUv.ok) {
+    const r = await runExecFile("uv", ["tool", "install", "google-colab-cli"], { timeoutMs: 180000 });
+    return { ok: r.ok, output: (r.stdout + "\n" + r.stderr).trim().slice(-600), error: r.ok ? "" : r.stderr || r.error };
+  }
+  const r = await runExecFile("pip3", ["install", "--user", "--upgrade", "google-colab-cli"], { timeoutMs: 180000 });
+  return { ok: r.ok, output: (r.stdout + "\n" + r.stderr).trim().slice(-600), error: r.ok ? "" : r.stderr || r.error };
+}
+
+function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+/**
+ * Uruchamia Google Colab GPU na Ubuntu bezpośrednio przez oficjalny `google-colab-cli`:
+ *  1) Sprawdza/alokuje sesję GPU (`colab new -s jarvis --gpu <GPU>`),
+ *  2) Wgrywa i uruchamia serwer JARVIS AI + głos PL + tunel w tle (`colab exec`),
+ *  3) Czeka na `/tmp/jarvis_colab_ready.json` i zwraca gotowe `{ url, token, pairingCode, gpu, model }`.
+ */
+async function colabCliStart(opts = {}, repoRoot = "") {
+  const found = await findColabCliCommand();
+  if (!found) {
+    return { ok: false, error: "Brak zainstalowanego google-colab-cli (kliknij „Zainstaluj Colab CLI”)." };
+  }
+  const gpu = sanitizeGpu(opts.gpu);
+  const sessionName = sanitizeSessionName(opts.sessionName);
+  const model = String(opts.model || "AUTO (najmocniejszy dopasowany do GPU)").slice(0, 140);
+  const idleStop = Math.max(0, Math.min(180, Number(opts.idleStopMinutes ?? 45) || 45));
+  const ttsVoice = String(opts.ttsVoice || "pl-PL-MarekNeural").slice(0, 64);
+
+  // 1) Sprawdź czy sesja już istnieje; jeśli nie — zaalokuj GPU
+  const st = await runExecFile(found.cmd, [...found.prefixArgs, "status", "-s", sessionName], { timeoutMs: 15000 });
+  if (!st.ok) {
+    const created = await runExecFile(
+      found.cmd,
+      [...found.prefixArgs, "new", "-s", sessionName, "--gpu", gpu],
+      { timeoutMs: 120000 },
+    );
+    if (!created.ok) {
+      return {
+        ok: false,
+        error: `colab new --gpu ${gpu} nie powiódł się: ${(created.stderr || created.stdout || created.error).slice(0, 320)}`,
+      };
+    }
+  }
+
+  // 2) Jeśli mamy lokalny JARVIS_COLAB_LIVE_PHONE.ipynb w pakiecie aplikacji, wgraj Cell 1 albo pobierz z GitHub
+  const tmpBoot = path.join(os.tmpdir(), `jarvis-colab-boot-${process.pid}.py`);
+  const tmpPoll = path.join(os.tmpdir(), `jarvis-colab-poll-${process.pid}.py`);
+  const localNb = repoRoot ? path.join(repoRoot, "JARVIS_COLAB_LIVE_PHONE.ipynb") : "";
+  if (localNb && fs.existsSync(localNb)) {
+    await runExecFile(found.cmd, [...found.prefixArgs, "upload", "-s", sessionName, localNb, "/tmp/jarvis_phone.ipynb"], {
+      timeoutMs: 30000,
+    });
+  }
+
+  const cfgJson = JSON.stringify({
+    model,
+    idle_stop_min: idleStop,
+    tts_voice: ttsVoice,
+    nb_urls: [
+      "https://raw.githubusercontent.com/Talent620/Jarvis/feat/jarvis-live-voice/JARVIS_COLAB_LIVE_PHONE.ipynb",
+      "https://raw.githubusercontent.com/Talent620/Jarvis/main/JARVIS_COLAB_LIVE_PHONE.ipynb",
+    ],
+  });
+
+  const bootScript = [
+    "import json, os, subprocess, sys, time, urllib.request",
+    `CFG = json.loads(${JSON.stringify(cfgJson)})`,
+    "READY = '/tmp/jarvis_colab_ready.json'",
+    "SCRIPT = '/tmp/jarvis_colab_server.py'",
+    "LOG = '/tmp/jarvis_colab_boot.log'",
+    "if os.path.exists(READY):",
+    "    try:",
+    "        d = json.load(open(READY, encoding='utf-8'))",
+    "        if d.get('status') == 'ready' and d.get('url') and d.get('token'):",
+    "            req = urllib.request.Request('http://127.0.0.1:8765/health', headers={'Authorization': 'Bearer ' + d['token']})",
+    "            with urllib.request.urlopen(req, timeout=2.5) as r:",
+    "                if r.status == 200:",
+    "                    print('JARVIS_CLI_READY:' + json.dumps(d))",
+    "                    raise SystemExit(0)",
+    "    except SystemExit:",
+    "        raise",
+    "    except Exception:",
+    "        pass",
+    "nb_raw = open('/tmp/jarvis_phone.ipynb', encoding='utf-8').read() if os.path.exists('/tmp/jarvis_phone.ipynb') else None",
+    "if not nb_raw:",
+    "    for u in CFG['nb_urls']:",
+    "        try:",
+    "            with urllib.request.urlopen(u, timeout=25) as r:",
+    "                nb_raw = r.read().decode('utf-8')",
+    "                break",
+    "        except Exception:",
+    "            pass",
+    "if not nb_raw:",
+    "    raise RuntimeError('Brak notebooka JARVIS_COLAB_LIVE_PHONE.ipynb')",
+    "nb = json.loads(nb_raw)",
+    "src = ''.join([c for c in nb['cells'] if c.get('cell_type') == 'code'][0]['source'])",
+    "open(SCRIPT, 'w', encoding='utf-8').write(src)",
+    "env = os.environ.copy()",
+    "env['JARVIS_HEADLESS'] = '1'",
+    "env['JARVIS_READY_FILE'] = READY",
+    "env['JARVIS_MODEL_CHOICE'] = CFG['model']",
+    "env['JARVIS_IDLE_STOP_MIN'] = str(CFG['idle_stop_min'])",
+    "env['JARVIS_TTS_VOICE'] = CFG['tts_voice']",
+    "env['JARVIS_ENABLE_IMAGE_GEN'] = '0'",
+    "env['PYTHONUNBUFFERED'] = '1'",
+    "json.dump({'status': 'booting', 'updated_at': int(time.time())}, open(READY, 'w', encoding='utf-8'))",
+    "lf = open(LOG, 'wb')",
+    "p = subprocess.Popen([sys.executable, '-u', SCRIPT], env=env, stdin=subprocess.DEVNULL, stdout=lf, stderr=subprocess.STDOUT, start_new_session=True)",
+    "print('JARVIS_CLI_STARTED:' + str(p.pid))",
+  ].join("\n");
+
+  const pollScript = [
+    "import json, os",
+    "p = '/tmp/jarvis_colab_ready.json'",
+    "print('JARVIS_CLI_POLL:' + (open(p, encoding='utf-8').read() if os.path.exists(p) else '{\"status\":\"booting\"}'))",
+  ].join("\n");
+
+  try {
+    fs.writeFileSync(tmpBoot, bootScript, "utf8");
+    fs.writeFileSync(tmpPoll, pollScript, "utf8");
+
+    const bootExec = await runExecFile(found.cmd, [...found.prefixArgs, "exec", "-s", sessionName, "-f", tmpBoot], {
+      timeoutMs: 90000,
+    });
+    if (!bootExec.ok) {
+      return { ok: false, error: `Błąd startu serwera w Colab CLI: ${(bootExec.stderr || bootExec.stdout).slice(0, 320)}` };
+    }
+
+    const extractPrefixed = (out, prefix) => {
+      for (const line of String(out || "").split(/\r?\n/).reverse()) {
+        const i = line.indexOf(prefix);
+        if (i >= 0) {
+          try {
+            return JSON.parse(line.slice(i + prefix.length).trim());
+          } catch {
+            /* continue */
+          }
+        }
+      }
+      return null;
+    };
+
+    let ready = extractPrefixed(bootExec.stdout, "JARVIS_CLI_READY:");
+    const deadline = Date.now() + 330000;
+    while (!ready && Date.now() < deadline) {
+      await sleep(4500);
+      const pr = await runExecFile(found.cmd, [...found.prefixArgs, "exec", "-s", sessionName, "-f", tmpPoll], {
+        timeoutMs: 30000,
+      });
+      const stObj = extractPrefixed(pr.stdout, "JARVIS_CLI_POLL:");
+      if (stObj && stObj.status === "ready" && (stObj.pairing_code || (stObj.url && stObj.token))) {
+        ready = stObj;
+        break;
+      }
+      if (stObj && stObj.status === "error") {
+        return { ok: false, error: String(stObj.error || "Błąd serwera na Colabie.") };
+      }
+    }
+
+    if (!ready) {
+      return { ok: false, error: "Upłynął czas uruchamiania modelu w Colab CLI — kliknij ponownie, aby przejąć działającą sesję." };
+    }
+
+    return {
+      ok: true,
+      url: String(ready.url || ""),
+      token: String(ready.token || ""),
+      pairingCode: String(ready.pairing_code || ""),
+      model: String(ready.model || ""),
+      gpu: String(ready.gpu || gpu),
+      sessionName,
+    };
+  } finally {
+    try { fs.unlinkSync(tmpBoot); } catch { /* ignore */ }
+    try { fs.unlinkSync(tmpPoll); } catch { /* ignore */ }
+  }
+}
+
+async function colabCliStop(sessionName) {
+  const found = await findColabCliCommand();
+  if (!found) return { ok: false, error: "google-colab-cli nie jest zainstalowany." };
+  const s = sanitizeSessionName(sessionName);
+  const r = await runExecFile(found.cmd, [...found.prefixArgs, "stop", "-s", s], { timeoutMs: 30000 });
+  return { ok: r.ok, error: r.ok ? "" : (r.stderr || r.error).slice(0, 200) };
+}
+
+module.exports = {
+  ALLOWED_MCP_URL,
+  ALLOWED_OAUTH_TOKEN_URL,
+  sanitizeGpu,
+  sanitizeSessionName,
+  readLocalGoogleColabToken,
+  colabMcpCall,
+  colabOAuthTokenExchange,
+  colabCliStatus,
+  colabCliInstall,
+  colabCliStart,
+  colabCliStop,
+};

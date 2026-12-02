@@ -52,6 +52,7 @@ import { useWatchdog } from "./hooks/useWatchdog";
 import { valueToday, prettyMinutes } from "./lib/valueLog";
 import { rememberFact } from "./lib/memory";
 import { autoPlanDaily, autoPlanSummary } from "./lib/autoPlan";
+import { maybeAutoStartColabInBackground } from "./lib/colabAutoLauncher";
 import { notifySummary } from "./lib/notifyCenter";
 import { startGeneration, cancelGeneration, isCurrent } from "./lib/generation";
 import { nextNudge, markShown, type NudgeScreen } from "./lib/proactive";
@@ -542,6 +543,14 @@ export default function App() {
 
     runLiveSyncAndAutoDiscover();
     void probeAllConfiguredModelsLive(3200);
+    if (store.settings.colabAutoStart) {
+      void maybeAutoStartColabInBackground("app-open").then((res) => {
+        if (res?.ok && !res.alreadyOnline) {
+          toast(`🚀 Colab uruchomiony automatycznie: ${res.message}`);
+          void probeAllConfiguredModelsLive(3200);
+        }
+      });
+    }
 
     // Żywy heartbeat co 20 s (wyłącznie gdy okno jest widoczne i GPU nie generuje właśnie odpowiedzi):
     // saldo CU, ping, VRAM, tok/s i auto-wykrywanie Colaba bez fałszywego rozłączania przy obciążonym GPU!

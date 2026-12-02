@@ -38,6 +38,7 @@ import { systemActionsAvailable, saOpenAccessibility } from "../lib/systemAction
 import { FREE_STACK } from "../lib/freeMode";
 import ConsentManager from "./ConsentManager";
 import { AutoCorePanel } from "./AutoCorePanel";
+import ColabAutoControlCard from "./ColabAutoControlCard";
 import { budgetGate } from "../lib/autocore/budget";
 import { reportOutcome } from "../lib/autocore/gateway";
 import { pushSync, pullSync, testBackend } from "../lib/sync";
@@ -2622,6 +2623,7 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                         : "🔴 Rozłączony / wygasły"
                     : "⚪ Niepołączony"}
                 </label>
+                <ColabAutoControlCard onConnected={() => set(store.settings)} />
                 <input
                   type="password"
                   value={colabPairing}

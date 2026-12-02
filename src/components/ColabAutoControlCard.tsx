@@ -1,0 +1,646 @@
+import { useEffect, useState } from "react";
+import {
+  COLAB_AUTO_MODEL_CATALOG,
+  buildColabOAuthAuthorizeUrl,
+  exchangeColabOAuthCode,
+  getColabAccountInfo,
+  getColabAutoState,
+  hasColabApiCredentials,
+  importGoogleTokenJsonToSettings,
+  startAndConnectColabAuto,
+  stopActiveColabRuntime,
+  subscribeColabAutoState,
+  type ColabAccountInfo,
+  type ColabAutoState,
+  type ColabGpuTarget,
+} from "../lib/colabAutoLauncher";
+import {
+  getColabStatus,
+  shortModelLabel,
+  subscribeColabStatus,
+  type ColabRuntimeStatus,
+} from "../lib/colabConnect";
+import { store } from "../lib/store";
+import { toast } from "../lib/toast";
+
+interface ColabAutoControlCardProps {
+  compact?: boolean;
+  onConnected?: () => void;
+}
+
+interface DesktopColabUiBridge {
+  colabMcpCall?: unknown;
+  colabCliStatus?: () => Promise<{ ok: boolean; installed?: boolean; signedIn?: boolean; tokenDetected?: boolean; tokenPath?: string }>;
+  colabCliInstall?: () => Promise<{ ok: boolean; output?: string; error?: string }>;
+  colabOAuthConnect?: (clientId: string, clientSecret: string) => Promise<{ ok: boolean; refresh_token?: string; access_token?: string; error?: string }>;
+  colabReadLocalToken?: () => Promise<{ ok: boolean; clientId?: string; clientSecret?: string; refreshToken?: string; quotaProject?: string; source?: string; error?: string }>;
+}
+
+function desktopBridge(): DesktopColabUiBridge | null {
+  if (typeof window === "undefined") return null;
+  const w = window as unknown as { jarvisDesktop?: DesktopColabUiBridge };
+  return w.jarvisDesktop || null;
+}
+
+/**
+ * Panel autonomicznego uruchamiania i łączenia Google Colab GPU bez wychodzenia z JARVIS-a
+ * (Android APK przez oficjalne Google Colab MCP API + Ubuntu Desktop przez MCP API / google-colab-cli).
+ */
+export default function ColabAutoControlCard({ compact = false, onConnected }: ColabAutoControlCardProps) {
+  const [autoState, setAutoState] = useState<ColabAutoState>(() => getColabAutoState());
+  const [colabStatus, setColabStatus] = useState<ColabRuntimeStatus>(() => getColabStatus());
+  const [gpu, setGpu] = useState<ColabGpuTarget>(() => store.settings.colabPreferredGpu || "AUTO");
+  const [model, setModel] = useState<string>(
+    () => store.settings.colabPreferredModel || COLAB_AUTO_MODEL_CATALOG[0].id,
+  );
+  const [autoStart, setAutoStart] = useState<boolean>(() => Boolean(store.settings.colabAutoStart));
+  const [idleMin, setIdleMin] = useState<number>(() => store.settings.colabIdleStopMinutes ?? 45);
+  const [quotaProject, setQuotaProject] = useState<string>(() => store.settings.colabQuotaProject || "");
+  const [clientId, setClientId] = useState<string>(
+    () => store.settings.colabOAuthClientId || store.settings.googleClientId || "",
+  );
+  const [clientSecret, setClientSecret] = useState<string>(
+    () => store.settings.colabOAuthClientSecret || store.settings.googleClientSecret || "",
+  );
+  const [tokenJsonInput, setTokenJsonInput] = useState<string>("");
+  const [oauthCodeInput, setOauthCodeInput] = useState<string>("");
+  const [showAuthBox, setShowAuthBox] = useState<boolean>(() => !hasColabApiCredentials());
+  const [accountInfo, setAccountInfo] = useState<ColabAccountInfo | null>(null);
+  const [cliStatus, setCliStatus] = useState<{ installed: boolean; signedIn: boolean; tokenDetected: boolean } | null>(null);
+  const [busy, setBusy] = useState<"" | "start" | "stop" | "check" | "auth" | "cli-install">("");
+  const [feedback, setFeedback] = useState<string>("");
+
+  const isDesktop = Boolean(desktopBridge()?.colabMcpCall || desktopBridge()?.colabCliStatus);
+  const isAuthed = hasColabApiCredentials() || Boolean(cliStatus?.signedIn || cliStatus?.tokenDetected);
+
+  useEffect(() => {
+    const off1 = subscribeColabAutoState(setAutoState);
+    const off2 = subscribeColabStatus(setColabStatus);
+    const desk = desktopBridge();
+    if (desk?.colabCliStatus) {
+      void desk.colabCliStatus().then((st) => {
+        if (st?.ok) {
+          setCliStatus({
+            installed: Boolean(st.installed),
+            signedIn: Boolean(st.signedIn),
+            tokenDetected: Boolean(st.tokenDetected),
+          });
+          if (st.signedIn || st.tokenDetected) setShowAuthBox(false);
+        }
+      }).catch(() => {});
+    }
+    return () => {
+      off1();
+      off2();
+    };
+  }, []);
+
+  const selectedModelMeta =
+    COLAB_AUTO_MODEL_CATALOG.find((m) => m.id === model) || COLAB_AUTO_MODEL_CATALOG[0];
+
+  const handleGpuChange = (next: ColabGpuTarget) => {
+    setGpu(next);
+    store.setSettings({ colabPreferredGpu: next });
+  };
+
+  const handleModelChange = (next: string) => {
+    setModel(next);
+    store.setSettings({ colabPreferredModel: next });
+  };
+
+  const handleAutoStartToggle = () => {
+    const next = !autoStart;
+    setAutoStart(next);
+    store.setSettings({ colabAutoStart: next });
+    toast(next ? "⚡ Auto-start Colab włączony — uruchomi się sam po otwarciu JARVIS-a!" : "Auto-start Colab wyłączony.");
+  };
+
+  const handleIdleChange = (next: number) => {
+    setIdleMin(next);
+    store.setSettings({ colabIdleStopMinutes: next });
+  };
+
+  const handleStartAndConnect = async () => {
+    if (busy) return;
+    setBusy("start");
+    setFeedback("🚀 Uruchamiam Google Colab GPU bezpośrednio z JARVIS-a…");
+    try {
+      const res = await startAndConnectColabAuto({
+        gpu,
+        model,
+        idleStopMinutes: idleMin,
+      });
+      setFeedback(res.ok ? `✅ ${res.message}` : `❌ ${res.message}`);
+      toast(res.ok ? `🚀 ${res.message}` : `⚠ ${res.message}`);
+      if (res.ok && onConnected) onConnected();
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const handleStop = async () => {
+    if (busy) return;
+    setBusy("stop");
+    setFeedback("⏹ Zatrzymuję serwer i zwalniam GPU Colab…");
+    try {
+      const res = await stopActiveColabRuntime();
+      setFeedback(res.message);
+      toast(res.message);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const handleCheckAccount = async () => {
+    if (busy) return;
+    setBusy("check");
+    setFeedback("🔍 Sprawdzam konto Google Colab i dostępne karty GPU…");
+    try {
+      const info = await getColabAccountInfo();
+      setAccountInfo(info);
+      if (info.ok) {
+        const gpus = info.specs
+          .filter((s) => s.variant === "VARIANT_GPU" && s.eligible)
+          .map((s) => s.accelerator);
+        const uniqGpus = Array.from(new Set(gpus));
+        const msg = `🟢 Połączono (${info.subscriptionTier || info.via}) · GPU: ${uniqGpus.join(", ") || "aktywne"} · Aktywne maszyny: ${info.runtimes.length}`;
+        setFeedback(msg);
+        toast(msg);
+      } else {
+        setFeedback(`⚠ ${info.error || "Nie udało się sprawdzić konta Colab."}`);
+      }
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const handleImportTokenJson = () => {
+    const res = importGoogleTokenJsonToSettings(tokenJsonInput);
+    if (res.ok) {
+      setTokenJsonInput("");
+      if (res.quotaProject) setQuotaProject(res.quotaProject);
+      if (res.clientId) setClientId(res.clientId);
+      setAutoStart(true);
+      setShowAuthBox(false);
+      setFeedback(`✅ ${res.message} Możesz teraz kliknąć „Uruchom i połącz Colab GPU”.`);
+      toast(`✅ ${res.message}`);
+    } else {
+      setFeedback(`❌ ${res.message}`);
+    }
+  };
+
+  const handleImportLocalDesktopToken = async () => {
+    const desk = desktopBridge();
+    if (!desk?.colabReadLocalToken) return;
+    setBusy("auth");
+    try {
+      const loc = await desk.colabReadLocalToken();
+      if (loc?.ok && loc.refreshToken && loc.clientId) {
+        store.setSettings({
+          colabOAuthClientId: loc.clientId,
+          colabOAuthClientSecret: loc.clientSecret || "",
+          colabOAuthRefreshToken: loc.refreshToken,
+          ...(loc.quotaProject ? { colabQuotaProject: loc.quotaProject } : {}),
+          colabAutoStart: true,
+        });
+        setClientId(loc.clientId);
+        if (loc.quotaProject) setQuotaProject(loc.quotaProject);
+        setAutoStart(true);
+        setShowAuthBox(false);
+        setFeedback(`✅ Zaimportowano lokalny token Google z ${loc.source || "Ubuntu"}!`);
+        toast("✅ Zaimportowano lokalny token Google Colab!");
+      } else {
+        setFeedback(`ℹ ${loc?.error || "Brak lokalnego token.json — zaloguj się przez Colab CLI lub OAuth poniżej."}`);
+      }
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const handleDesktopOAuthLoopback = async () => {
+    const desk = desktopBridge();
+    if (!desk?.colabOAuthConnect) return;
+    const cid = clientId.trim();
+    const csec = clientSecret.trim();
+    if (!cid) {
+      setFeedback("⚠ Wpisz najpierw Google OAuth Client ID (z Google Cloud Console).");
+      return;
+    }
+    setBusy("auth");
+    setFeedback("🌐 Otwieram okno logowania Google w przeglądarce…");
+    try {
+      const r = await desk.colabOAuthConnect(cid, csec);
+      if (r?.ok && (r.refresh_token || r.access_token)) {
+        store.setSettings({
+          colabOAuthClientId: cid,
+          colabOAuthClientSecret: csec,
+          ...(r.refresh_token ? { colabOAuthRefreshToken: r.refresh_token } : {}),
+          ...(r.access_token ? { colabOAuthAccessToken: r.access_token } : {}),
+          ...(quotaProject.trim() ? { colabQuotaProject: quotaProject.trim() } : {}),
+          colabAutoStart: true,
+        });
+        setAutoStart(true);
+        setShowAuthBox(false);
+        setFeedback("✅ Konto Google Colab połączone (trwały refresh_token zapisany)!");
+        toast("✅ Konto Google Colab połączone!");
+      } else {
+        setFeedback(`❌ ${r?.error || "Logowanie Google przerwane."}`);
+      }
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const handleOpenManualOAuth = () => {
+    const cid = clientId.trim();
+    if (!cid) {
+      setFeedback("⚠ Wpisz Google OAuth Client ID przed otwarciem zgody Google.");
+      return;
+    }
+    const url = buildColabOAuthAuthorizeUrl({ clientId: cid, redirectUri: "http://localhost:8085" });
+    window.open(url, "_blank", "noopener,noreferrer");
+    setFeedback("🌐 Zatwierdź dostęp Google, a następnie skopiuj kod (lub cały URL z paska adresu localhost:8085/?code=…) i wklej poniżej.");
+  };
+
+  const handleExchangeManualCode = async () => {
+    setBusy("auth");
+    try {
+      const res = await exchangeColabOAuthCode({
+        clientId,
+        clientSecret,
+        code: oauthCodeInput,
+        redirectUri: "http://localhost:8085",
+      });
+      if (res.ok) {
+        if (quotaProject.trim()) store.setSettings({ colabQuotaProject: quotaProject.trim() });
+        setOauthCodeInput("");
+        setAutoStart(true);
+        setShowAuthBox(false);
+        setFeedback(`✅ ${res.message}`);
+        toast(`✅ ${res.message}`);
+      } else {
+        setFeedback(`❌ ${res.message}`);
+      }
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const handleInstallCli = async () => {
+    const desk = desktopBridge();
+    if (!desk?.colabCliInstall) return;
+    setBusy("cli-install");
+    setFeedback("📦 Instaluję oficjalny google-colab-cli (Apache-2.0)…");
+    try {
+      const r = await desk.colabCliInstall();
+      if (r.ok) {
+        setFeedback("✅ Zainstalowano google-colab-cli! Uruchom raz w terminalu `colab sessions`, aby zalogować konto Google, albo użyj OAuth poniżej.");
+        toast("✅ Zainstalowano google-colab-cli");
+      } else {
+        setFeedback(`❌ Instalacja nie powiodła się: ${r.error || "sprawdź pip3 / uv"}`);
+      }
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const isRunningPhase =
+    autoState.phase === "checking" ||
+    autoState.phase === "authenticating" ||
+    autoState.phase === "allocating_gpu" ||
+    autoState.phase === "booting_server" ||
+    autoState.phase === "waiting_tunnel" ||
+    autoState.phase === "connecting";
+
+  const statusBadge =
+    colabStatus.state === "online"
+      ? `🟢 ONLINE (${colabStatus.gpu || "GPU"} · ${shortModelLabel(colabStatus.model)})`
+      : isRunningPhase
+        ? `🟡 ${autoState.message || "Uruchamiam Colab…"} (${autoState.pct}%)`
+        : isAuthed
+          ? "⚡ Gotowy do samo-uruchamiania (1 klik / auto-start)"
+          : "🔑 Wymaga jednorazowego połączenia konta Google";
+
+  return (
+    <div
+      style={{
+        marginTop: compact ? 8 : 10,
+        marginBottom: compact ? 8 : 10,
+        padding: compact ? "10px 11px" : "12px 14px",
+        borderRadius: 12,
+        border: colabStatus.state === "online" ? "1px solid rgba(34,197,94,0.45)" : "1px solid rgba(56,189,248,0.34)",
+        background: "rgba(10, 18, 34, 0.72)",
+        display: "flex",
+        flexDirection: "column",
+        gap: 8,
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+        <div style={{ fontWeight: 700, fontSize: compact ? 12.5 : 13.5, color: "#e0f2fe" }}>
+          🚀 Google Colab Auto-Start (z wnętrza JARVIS-a)
+        </div>
+        <span style={{ fontSize: 11.5, color: colabStatus.state === "online" ? "#4ade80" : "#93c5fd" }}>
+          {statusBadge}
+        </span>
+      </div>
+
+      {/* Pasek postępu podczas samo-uruchamiania */}
+      {isRunningPhase && (
+        <div style={{ width: "100%", height: 6, borderRadius: 99, background: "rgba(148,163,184,0.22)", overflow: "hidden" }}>
+          <div
+            style={{
+              width: `${Math.max(8, Math.min(100, autoState.pct))}%`,
+              height: "100%",
+              background: "linear-gradient(90deg, #38bdf8, #22c55e)",
+              transition: "width 0.35s ease",
+            }}
+          />
+        </div>
+      )}
+
+      {/* Wybór GPU, modelu i auto-stopu CU */}
+      <div style={{ display: "grid", gridTemplateColumns: compact ? "1fr 1fr" : "repeat(auto-fit, minmax(150px, 1fr))", gap: 6 }}>
+        <label style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 11, color: "#94a3b8" }}>
+          Karta GPU (1150 CU)
+          <select
+            value={gpu}
+            onChange={(e) => handleGpuChange(e.target.value as ColabGpuTarget)}
+            style={{ fontSize: 12, padding: "6px 8px", borderRadius: 8 }}
+          >
+            <option value="AUTO">✨ AUTO (L4 → A100 → T4)</option>
+            <option value="L4">⚡ NVIDIA L4 (24 GB · ~4.8 CU/h)</option>
+            <option value="A100">👑 NVIDIA A100 (40/80 GB · 35B/70B)</option>
+            <option value="T4">💚 NVIDIA T4 (16 GB · ~1.9 CU/h)</option>
+            <option value="H100">🚀 NVIDIA H100 (80 GB · turbo)</option>
+          </select>
+        </label>
+
+        <label style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 11, color: "#94a3b8" }}>
+          Model AI
+          <select
+            value={model}
+            onChange={(e) => handleModelChange(e.target.value)}
+            style={{ fontSize: 12, padding: "6px 8px", borderRadius: 8 }}
+          >
+            {COLAB_AUTO_MODEL_CATALOG.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.badge} {m.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        {!compact && (
+          <label style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 11, color: "#94a3b8" }}>
+            Auto-wyłączanie (oszczędzaj CU)
+            <select
+              value={idleMin}
+              onChange={(e) => handleIdleChange(Number(e.target.value))}
+              style={{ fontSize: 12, padding: "6px 8px", borderRadius: 8 }}
+            >
+              <option value={20}>Po 20 min ciszy</option>
+              <option value={45}>Po 45 min ciszy (zalecane)</option>
+              <option value={90}>Po 90 min ciszy</option>
+              <option value={180}>Po 3 godzinach</option>
+            </select>
+          </label>
+        )}
+      </div>
+
+      {!compact && (
+        <div className="muted" style={{ fontSize: 11.5 }}>
+          {selectedModelMeta.badge} {selectedModelMeta.tagline}
+        </div>
+      )}
+
+      {/* Główne przyciski 1-klik */}
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+        <button
+          type="button"
+          className="btn primary"
+          disabled={Boolean(busy) || isRunningPhase}
+          onClick={() => void handleStartAndConnect()}
+          style={{ fontSize: compact ? 12 : 12.5 }}
+        >
+          {busy === "start" || isRunningPhase
+            ? `⏳ Uruchamiam… (${autoState.pct || 10}%)`
+            : colabStatus.state === "online"
+              ? "🔄 Sprawdź / Przełącz GPU"
+              : "🚀 Uruchom i połącz Colab GPU"}
+        </button>
+
+        {(colabStatus.state === "online" || Boolean(store.settings.colabActiveRuntimeName)) && (
+          <button
+            type="button"
+            className="btn"
+            disabled={Boolean(busy)}
+            onClick={() => void handleStop()}
+            style={{ fontSize: compact ? 12 : 12.5, borderColor: "rgba(248,113,113,0.45)", color: "#fca5a5" }}
+          >
+            {busy === "stop" ? "⏳ Wyłączam…" : "⏹ Zatrzymaj GPU (0 CU)"}
+          </button>
+        )}
+
+        <button
+          type="button"
+          className="btn"
+          onClick={handleAutoStartToggle}
+          style={{
+            fontSize: compact ? 11.5 : 12,
+            borderColor: autoStart ? "rgba(34,197,94,0.5)" : undefined,
+            color: autoStart ? "#86efac" : undefined,
+          }}
+        >
+          {autoStart ? "⚡ Auto-start: WŁ." : "⚡ Auto-start: WYŁ."}
+        </button>
+
+        {!compact && (
+          <button
+            type="button"
+            className="btn"
+            disabled={Boolean(busy)}
+            onClick={() => void handleCheckAccount()}
+            style={{ fontSize: 12 }}
+          >
+            {busy === "check" ? "⏳…" : "🔍 Sprawdź konto"}
+          </button>
+        )}
+
+        <button
+          type="button"
+          className="btn"
+          onClick={() => setShowAuthBox((v) => !v)}
+          style={{ fontSize: compact ? 11.5 : 12 }}
+        >
+          {showAuthBox ? "▲ Ukryj logowanie Google" : isAuthed ? "🔑 Konto Google ✓" : "🔑 Połącz konto Google"}
+        </button>
+      </div>
+
+      {/* Zwijalny panel jednorazowego logowania do Google Colab API / CLI */}
+      {showAuthBox && (
+        <div
+          style={{
+            marginTop: 4,
+            padding: 10,
+            borderRadius: 10,
+            background: "rgba(2, 6, 23, 0.72)",
+            border: "1px solid rgba(148,163,184,0.22)",
+            display: "flex",
+            flexDirection: "column",
+            gap: 8,
+            fontSize: 12,
+          }}
+        >
+          <div style={{ fontWeight: 600, color: "#bae6fd" }}>
+            🔑 Jednorazowe logowanie do oficjalnego Google Colab API (bez otwierania przeglądarki na co dzień)
+          </div>
+
+          {isDesktop && (
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+              <button type="button" className="btn" disabled={Boolean(busy)} onClick={() => void handleImportLocalDesktopToken()}>
+                📥 Wykryj lokalny token Ubuntu (colab-cli / gcloud)
+              </button>
+              {!cliStatus?.installed && (
+                <button type="button" className="btn" disabled={Boolean(busy)} onClick={() => void handleInstallCli()}>
+                  {busy === "cli-install" ? "⏳ Instaluję…" : "📦 Zainstaluj Colab CLI"}
+                </button>
+              )}
+              {cliStatus?.installed && (
+                <span className="muted" style={{ fontSize: 11 }}>
+                  {cliStatus.signedIn ? "🟢 Colab CLI zalogowany" : "ℹ Colab CLI zainstalowany — zaloguj raz: `colab sessions`"}
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* Szybki 1-klik import token.json (działa na Android APK i Ubuntu!) */}
+          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            <span className="muted" style={{ fontSize: 11.5 }}>
+              <b>Najszybciej (Android & Ubuntu):</b> wklej zawartość <code>token.json</code> z <code>colab-cli</code> lub <code>application_default_credentials.json</code> (JARVIS sam odświeża token na stałe):
+            </span>
+            <textarea
+              rows={2}
+              value={tokenJsonInput}
+              onChange={(e) => setTokenJsonInput(e.target.value)}
+              placeholder='{"client_id":"...","client_secret":"...","refresh_token":"1//...","quota_project_id":"..."}'
+              spellCheck={false}
+              style={{ fontSize: 11.5, fontFamily: "monospace", padding: 6, borderRadius: 8 }}
+            />
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <input
+                type="text"
+                value={quotaProject}
+                onChange={(e) => {
+                  setQuotaProject(e.target.value);
+                  store.setSettings({ colabQuotaProject: e.target.value.trim() });
+                }}
+                placeholder="ID projektu GCP (x-goog-user-project, np. moj-projekt-123)"
+                spellCheck={false}
+                style={{ flex: "1 1 200px", fontSize: 12, padding: "5px 8px", borderRadius: 8 }}
+              />
+              <button
+                type="button"
+                className="btn primary"
+                disabled={!tokenJsonInput.trim()}
+                onClick={handleImportTokenJson}
+                style={{ fontSize: 12 }}
+              >
+                ✅ Zapisz token Google Colab
+              </button>
+            </div>
+          </div>
+
+          {/* Alternatywnie: bezpośredni przepływ Google OAuth 2.0 (Client ID + Secret) */}
+          <details style={{ marginTop: 2 }}>
+            <summary style={{ cursor: "pointer", fontSize: 11.5, color: "#93c5fd" }}>
+              Albo zaloguj bezpośrednio przez własne Google OAuth Client ID / Secret
+            </summary>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 6 }}>
+              <input
+                type="text"
+                value={clientId}
+                onChange={(e) => {
+                  setClientId(e.target.value);
+                  store.setSettings({ colabOAuthClientId: e.target.value.trim() });
+                }}
+                placeholder="Google OAuth Client ID (…apps.googleusercontent.com)"
+                spellCheck={false}
+                style={{ fontSize: 12, padding: "5px 8px", borderRadius: 8 }}
+              />
+              <input
+                type="password"
+                value={clientSecret}
+                onChange={(e) => {
+                  setClientSecret(e.target.value);
+                  store.setSettings({ colabOAuthClientSecret: e.target.value.trim() });
+                }}
+                placeholder="Google OAuth Client Secret (opcjonalny dla Android/Desktop)"
+                spellCheck={false}
+                style={{ fontSize: 12, padding: "5px 8px", borderRadius: 8 }}
+              />
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {isDesktop ? (
+                  <button
+                    type="button"
+                    className="btn primary"
+                    disabled={Boolean(busy)}
+                    onClick={() => void handleDesktopOAuthLoopback()}
+                    style={{ fontSize: 12 }}
+                  >
+                    🔐 Zaloguj Google Colab (1-klik Ubuntu)
+                  </button>
+                ) : (
+                  <button type="button" className="btn" onClick={handleOpenManualOAuth} style={{ fontSize: 12 }}>
+                    🌐 1. Otwórz zgodę Google (zakres colaboratory)
+                  </button>
+                )}
+              </div>
+              {!isDesktop && (
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  <input
+                    type="text"
+                    value={oauthCodeInput}
+                    onChange={(e) => setOauthCodeInput(e.target.value)}
+                    placeholder="2. Wklej kod autoryzacji albo cały URL localhost:8085/?code=…"
+                    spellCheck={false}
+                    style={{ flex: "1 1 200px", fontSize: 12, padding: "5px 8px", borderRadius: 8 }}
+                  />
+                  <button
+                    type="button"
+                    className="btn primary"
+                    disabled={Boolean(busy) || !oauthCodeInput.trim()}
+                    onClick={() => void handleExchangeManualCode()}
+                    style={{ fontSize: 12 }}
+                  >
+                    ✅ Zakończ logowanie
+                  </button>
+                </div>
+              )}
+            </div>
+          </details>
+        </div>
+      )}
+
+      {/* Informacja zwrotna / lista wykrytych zasobów */}
+      {(feedback || autoState.message) && (
+        <div
+          className="muted"
+          style={{
+            fontSize: 11.5,
+            color: autoState.phase === "error" || feedback.startsWith("❌") ? "#fca5a5" : "#cbd5e1",
+            wordBreak: "break-word",
+          }}
+        >
+          {feedback || autoState.message}
+        </div>
+      )}
+
+      {accountInfo?.ok && accountInfo.runtimes.length > 0 && !compact && (
+        <div className="muted" style={{ fontSize: 11 }}>
+          Aktywne maszyny Colab:{" "}
+          {accountInfo.runtimes.map((r) => `${r.accelerator || "CPU"} (${r.name.split("/").pop()})`).join(", ")}
+        </div>
+      )}
+    </div>
+  );
+}

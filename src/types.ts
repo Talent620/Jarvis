@@ -892,8 +892,30 @@ export interface Settings {
   homeAssistantToken: string;
   /** Wybrany mikrofon (deviceId). Pusty = systemowy domyślny. Pomaga przy słuchawkach BT. */
   micDeviceId: string;
-  /** Google OAuth Client ID (do natywnej synchronizacji Kalendarza na komputerze). */
+  /** Google OAuth Client ID (do natywnej synchronizacji Kalendarza i Google Colab API). */
   googleClientId: string;
   /** Google OAuth Client Secret (przechowywany lokalnie; nie trafia do repo). */
   googleClientSecret: string;
+  /** Automatyczne uruchamianie i łączenie Google Colab GPU przy otwarciu JARVIS / Live. */
+  colabAutoStart?: boolean;
+  /** Preferowany akcelerator GPU Google Colab (AUTO / L4 / A100 / T4 / H100). */
+  colabPreferredGpu?: "AUTO" | "L4" | "A100" | "T4" | "H100";
+  /** Preferowany model LLM dla auto-uruchamianego Google Colab GPU. */
+  colabPreferredModel?: string;
+  /** Google Cloud Quota Project ID (nagłówek x-goog-user-project dla colaboratory.googleapis.com). */
+  colabQuotaProject?: string;
+  /** Zapisany lokalnie Google OAuth refresh_token z zakresem colaboratory (szyfrowany w secretsVault). */
+  colabOAuthRefreshToken?: string;
+  /** Opcjonalny tymczasowy Google OAuth access_token z zakresem colaboratory (szyfrowany w secretsVault). */
+  colabOAuthAccessToken?: string;
+  /** Opcjonalny osobny Google OAuth Client ID dla Colab API (gdy pusty, używa googleClientId). */
+  colabOAuthClientId?: string;
+  /** Opcjonalny osobny Google OAuth Client Secret dla Colab API (szyfrowany w secretsVault). */
+  colabOAuthClientSecret?: string;
+  /** Nazwa ostatniego uruchomionego runtime Colab API (runtimes/<id>) do ponownego użycia / zatrzymania. */
+  colabActiveRuntimeName?: string;
+  /** Nazwa ostatniej sesji jądra Colab API (runtimes/<id>/sessions/jarvis-live). */
+  colabActiveSessionName?: string;
+  /** Auto-wyłączanie serwera Colab po N minutach bezczynności (oszczędzanie CU, domyślnie 45). */
+  colabIdleStopMinutes?: number;
 }

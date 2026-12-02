@@ -12,6 +12,13 @@ const SCOPES = [
   "https://www.googleapis.com/auth/calendar.events",
   "https://www.googleapis.com/auth/gmail.send",
   "https://www.googleapis.com/auth/gmail.readonly",
+  "https://www.googleapis.com/auth/colaboratory",
+].join(" ");
+
+const COLAB_ONLY_SCOPES = [
+  "openid",
+  "https://www.googleapis.com/auth/userinfo.email",
+  "https://www.googleapis.com/auth/colaboratory",
 ].join(" ");
 
 function noCrlf(s) {
@@ -47,12 +54,12 @@ function httpsJson(method, urlStr, { headers = {}, body } = {}) {
 }
 
 // Zbuduj URL zgody Google dla danego portu loopback (czyste — testowalne).
-function buildAuthUrl(clientId, port, state = "") {
+function buildAuthUrl(clientId, port, state = "", scopeOverride = SCOPES) {
   const auth = new URL("https://accounts.google.com/o/oauth2/v2/auth");
   auth.searchParams.set("client_id", clientId);
   auth.searchParams.set("redirect_uri", `http://localhost:${port}`);
   auth.searchParams.set("response_type", "code");
-  auth.searchParams.set("scope", SCOPES);
+  auth.searchParams.set("scope", scopeOverride || SCOPES);
   auth.searchParams.set("access_type", "offline");
   auth.searchParams.set("prompt", "consent");
   if (state) auth.searchParams.set("state", state);
@@ -81,7 +88,7 @@ async function refreshAccessToken({ clientId, clientSecret, refresh_token }) {
 
 // Pełna pętla logowania: start serwera loopback, otwarcie przeglądarki, odbiór code + weryfikacja state,
 // wymiana na refresh_token. openUrl = funkcja otwierająca URL w przeglądarce (shell.openExternal).
-function connectGoogle({ clientId, clientSecret, openUrl }) {
+function connectGoogle({ clientId, clientSecret, openUrl, scope = SCOPES }) {
   return new Promise((resolve) => {
     let done = false;
     const expectedState = nodeCrypto.randomBytes(16).toString("hex");
@@ -122,9 +129,9 @@ function connectGoogle({ clientId, clientSecret, openUrl }) {
         const port = server.address().port;
         const tok = await exchangeCode({ clientId, clientSecret, code, redirectUri: `http://localhost:${port}` });
         res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-        res.end("<html><body style='background:#04070f;color:#6ce7ff;font-family:sans-serif;text-align:center;padding-top:60px'><h2>✅ Połączono z Kalendarzem Google</h2><p>Możesz wrócić do JARVIS-a i zamknąć tę kartę.</p></body></html>");
-        if (!tok.refresh_token) return finish({ ok: false, error: "Brak refresh_token — w koncie Google odłącz aplikację i spróbuj ponownie." });
-        finish({ ok: true, refresh_token: tok.refresh_token });
+        res.end("<html><body style='background:#04070f;color:#6ce7ff;font-family:sans-serif;text-align:center;padding-top:60px'><h2>✅ Połączono z kontem Google (JARVIS)</h2><p>Możesz wrócić do JARVIS-a i zamknąć tę kartę.</p></body></html>");
+        if (!tok.refresh_token && !tok.access_token) return finish({ ok: false, error: "Brak refresh_token — w koncie Google odłącz aplikację i spróbuj ponownie." });
+        finish({ ok: true, refresh_token: tok.refresh_token || "", access_token: tok.access_token || "" });
       } catch (e) {
         try { res.statusCode = 500; res.end("Błąd autoryzacji OAuth."); } catch { /* ignore */ }
         finish({ ok: false, error: e && e.message ? e.message : String(e) });
@@ -132,9 +139,13 @@ function connectGoogle({ clientId, clientSecret, openUrl }) {
     });
     server.on("error", (e) => finish({ ok: false, error: e.message }));
     server.listen(0, "127.0.0.1", () => {
-      openUrl(buildAuthUrl(clientId, server.address().port, expectedState));
+      openUrl(buildAuthUrl(clientId, server.address().port, expectedState, scope));
     });
   });
+}
+
+function connectColabOAuth({ clientId, clientSecret, openUrl }) {
+  return connectGoogle({ clientId, clientSecret, openUrl, scope: COLAB_ONLY_SCOPES });
 }
 
 async function calAdd({ accessToken, summary, start, end, location }) {
@@ -251,4 +262,4 @@ async function gmailGet({ accessToken, id }) {
   };
 }
 
-module.exports = { buildAuthUrl, exchangeCode, refreshAccessToken, connectGoogle, calAdd, calList, gmailSend, gmailList, gmailGet, SCOPES };
+module.exports = { buildAuthUrl, exchangeCode, refreshAccessToken, connectGoogle, connectColabOAuth, calAdd, calList, gmailSend, gmailList, gmailGet, SCOPES, COLAB_ONLY_SCOPES };

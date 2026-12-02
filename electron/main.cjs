@@ -19,6 +19,7 @@ const { createLocalSiteOsManager } = require("./local-siteos.cjs");
 const { createLocalForgeManager } = require("./local-forge.cjs");
 const { createLocalLiveManager } = require("./local-live.cjs");
 const { downloadReleaseAsset, isPathInsideDir } = require("./updater-native.cjs");
+const colabAuto = require("./colab-auto.cjs");
 const localOllama = createLocalOllamaManager();
 
 // Na Linuxie automatycznie dopasuj backend X11/Wayland (Ozone) zamiast twardego XWayland.
@@ -627,6 +628,44 @@ function registerDesktopControl() {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
     try { fs.unlinkSync(GTOK_FILE); } catch { /* ignore */ }
     return { ok: true };
+  });
+  // --- Google Colab Auto-Launcher (oficjalne Colab MCP API + google-colab-cli + OAuth loopback) ---
+  ipcMain.handle("jarvis:colab-oauth-connect", async (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    const clientId = String((payload && payload.clientId) || "").trim();
+    const clientSecret = String((payload && payload.clientSecret) || "").trim();
+    if (!clientId) return { ok: false, error: "Brak Google Client ID." };
+    const r = await googleDesk.connectColabOAuth({ clientId, clientSecret, openUrl: (u) => shell.openExternal(u) });
+    if (r.ok) return { ok: true, refresh_token: r.refresh_token || "", access_token: r.access_token || "" };
+    return { ok: false, error: r.error || "Nie udało się zalogować do Google Colab." };
+  });
+  ipcMain.handle("jarvis:colab-read-local-token", (event) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    return colabAuto.readLocalGoogleColabToken();
+  });
+  ipcMain.handle("jarvis:colab-mcp-call", async (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: 403, text: "", error: "forbidden" };
+    return colabAuto.colabMcpCall(payload || {});
+  });
+  ipcMain.handle("jarvis:colab-oauth-token-exchange", async (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: 403, error: "forbidden" };
+    return colabAuto.colabOAuthTokenExchange(payload || {});
+  });
+  ipcMain.handle("jarvis:colab-cli-status", async (event) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    return colabAuto.colabCliStatus();
+  });
+  ipcMain.handle("jarvis:colab-cli-install", async (event) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    return colabAuto.colabCliInstall();
+  });
+  ipcMain.handle("jarvis:colab-cli-start", async (event, opts) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    return colabAuto.colabCliStart(opts || {}, path.join(__dirname, ".."));
+  });
+  ipcMain.handle("jarvis:colab-cli-stop", async (event, sessionName) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    return colabAuto.colabCliStop(sessionName);
   });
   ipcMain.handle("jarvis:gcal-add", async (event, ev) => {
     if (!isTrustedIpc(event)) return { error: "forbidden" };

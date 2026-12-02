@@ -58,7 +58,9 @@ import { ensureMicPermission } from "../lib/mic";
 import { useEscape } from "../hooks/useEscape";
 import { useModalFocusTrap } from "./Modal";
 import ModalControlCard from "./ModalControlCard";
+import ColabAutoControlCard from "./ColabAutoControlCard";
 import { isModalServerlessUrl, wakeModalGpu } from "../lib/modalControl";
+import { maybeAutoStartColabInBackground } from "../lib/colabAutoLauncher";
 import type { Msg } from "../lib/providers/types";
 
 type Engine = "jarvis-live" | "gemini" | "loop";
@@ -217,7 +219,13 @@ export default function LiveOverlay({
     });
     const offTel = subscribeColabTelemetry(refreshBal);
     if (isActiveBrainColab(store.settings)) {
-      void checkActiveColabHealth(6500, { silent: true });
+      void checkActiveColabHealth(6500, { silent: true }).then((st) => {
+        if (st.state !== "online" && store.settings.colabAutoStart) {
+          void maybeAutoStartColabInBackground("live-open");
+        }
+      });
+    } else if (store.settings.colabAutoStart) {
+      void maybeAutoStartColabInBackground("live-open");
     } else if (isModalServerlessUrl(store.settings.modalUrl) || isModalServerlessUrl(store.settings.modalVoiceUrl)) {
       void wakeModalGpu({ timeoutMs: 25_000 });
     }
@@ -1219,6 +1227,15 @@ export default function LiveOverlay({
                 </button>
               )}
             </div>
+            <ColabAutoControlCard
+              compact
+              onConnected={() => {
+                if (engine !== "loop" && engine !== "jarvis-live") {
+                  setEngine("loop");
+                  startEngine("loop");
+                }
+              }}
+            />
             <ModalControlCard
               compact
               onConnected={() => {

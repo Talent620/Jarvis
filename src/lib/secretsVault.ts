@@ -33,6 +33,9 @@ export const SENSITIVE_STRING_KEYS = [
   "n8nToken",
   "homeAssistantToken",
   "googleClientSecret",
+  "colabOAuthRefreshToken",
+  "colabOAuthAccessToken",
+  "colabOAuthClientSecret",
   "mcpServers",
 ] as const;
 
