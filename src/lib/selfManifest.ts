@@ -30,6 +30,8 @@ export const JARVIS_MODULES = [
   "Centrum Aktualizacji 1-Klik (Topbar + ⌘K + natywny downloader Electron z paskiem postępu %, weryfikacją SHA256, auto chmod +x dla AppImage oraz katalog Ubuntu .AppImage/.deb, Windows .exe i Android APK/OTA)",
   "Uniwersalny Doktor Błędów & Samonaprawa w Locie (33 klasy błędów, karty naprawcze 1-klik ErrorRemedyCard, auto-kompresja kontekstu 413, fallback bez tools oraz instrukcje obejścia dla agenta)",
   "Silnik Głębokiej Mądrości & Arsenał Polimatyczny (12 soczewek epistemicznych, detektor pułapek poznawczych, 66 modeli mentalnych, Macierz Decyzji EV, Kalkulator Finansowy/VAT/Kredytowy, Konwerter 45+ jednostek i stref, Walidator NIP/REGON/PESEL/IBAN, Inspektor JWT/SHA-256/Cron/Regex, Audytor Umów, Playbook Negocjacji, Tutor Feynmana, Checklisty i Biorytm)",
+  "SYMBIONT Faza 1: Ghost AR & Foveated Perception (przezroczysty celownik AR X11/Windows + Wayland fallback, percepcja deiktyczna 384×384 px pod kursorem, tarcza poufnych okien)",
+  "JARVIS HORIZON OS & Galaktyka 3D (Spatial Command Center, Live Split-View, interaktywny graf wiedzy 3D, Centrum Integracji i Autonomii)",
   "Bi-Temporal Core Memory + MCP Bridge",
 ] as const;
 
@@ -370,6 +372,10 @@ export function validateAndApplyJarvisSettings(
     const ap = String(patch.autonomyProfile).trim().toUpperCase();
     if (!ALLOWED_AUTONOMY.has(ap)) errors.push(`Nieznany profil autonomii: ${ap} (dozwolone: STANDARD, OPERATOR).`);
     else stage("autonomyProfile", ap as "STANDARD" | "OPERATOR", "autonomyProfile");
+  }
+  if ("ghostArEnabled" in patch && patch.ghostArEnabled !== undefined) {
+    if (typeof patch.ghostArEnabled !== "boolean") errors.push("Pole ghostArEnabled musi być wartością logiczną (true/false).");
+    else stage("ghostArEnabled", patch.ghostArEnabled, "ghostArEnabled");
   }
 
   for (const urlKey of ["modalUrl", "modalVoiceUrl", "proxyUrl"] as const) {

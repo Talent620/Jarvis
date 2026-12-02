@@ -1,18 +1,24 @@
 import { formatGoalProgress, isGoalProgressRequest } from "./lib/goalProgress";
 import { loadGoalsNewestFirst } from "./lib/goalRuntime";
 import { handleVoiceOrChatGoalCommand } from "./lib/goalVoiceBridge";
-import { Bell, Download, EyeOff, LayoutGrid, Orbit, PanelRight, Phone, Plus, Settings, ShieldCheck } from "lucide-react";
+import { getActiveGoalIds, stopAllGoals } from "./lib/goalControl";
+import { isStopCommand } from "./lib/controlCommand";
+import { parseLocalToolCommand } from "./lib/localToolCommands";
+import { runTool } from "./lib/tools";
+import { Bell, Download, EyeOff, LayoutGrid, Orbit, PanelRight, Phone, Plus, Settings, ShieldCheck, Square } from "lucide-react";
 import { applyInterfaceCommand } from "./lib/interfaceMode";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { CommandItem } from "./lib/commandPalette";
 import type { GrowthContext } from "./lib/growthContext";
 import type { SettingsTab } from "./lib/settingsModel";
 import Orb, { type OrbState } from "./components/Orb";
+import Hologram from "./components/Hologram";
 import Conversation from "./components/Conversation";
 import Composer from "./components/Composer";
 import CommandRail, { type SplitTab } from "./components/CommandRail";
 const SplitWorkspace = lazy(() => import("./components/SplitWorkspace"));
 const NeuralGalaxy = lazy(() => import("./components/NeuralGalaxy"));
+const IntegrationsHub = lazy(() => import("./components/IntegrationsHub"));
 const SettingsPanel = lazy(() => import("./components/Settings"));
 const Panels = lazy(() => import("./components/Panels"));
 const LiveOverlay = lazy(() => import("./components/LiveOverlay"));
@@ -298,6 +304,14 @@ export default function App() {
   const showFlow = route.screen === "flow"; const setShowFlow = screenSetter("flow");
   const showSoul = route.screen === "soul"; const setShowSoul = screenSetter("soul");
   const showGalaxy = route.screen === "galaxy"; const setShowGalaxy = screenSetter("galaxy");
+  const showIntegrations = route.screen === "integrations"; const setShowIntegrations = screenSetter("integrations");
+  const [avatarMode, setAvatarMode] = useState<"orb" | "hologram">(() => {
+    try { return localStorage.getItem("jarvis.avatar.mode") === "hologram" ? "hologram" : "orb"; } catch { return "orb"; }
+  });
+  const selectAvatarMode = useCallback((mode: "orb" | "hologram") => {
+    setAvatarMode(mode);
+    try { localStorage.setItem("jarvis.avatar.mode", mode); } catch { /* ignore */ }
+  }, []);
   const [railCollapsed, setRailCollapsed] = useState(() => {
     try { return localStorage.getItem("jarvis.rail.collapsed") === "1"; } catch { return false; }
   });
@@ -324,6 +338,7 @@ export default function App() {
   const toggleSplit = useCallback((targetTab?: SplitTab) => {
     const isWide = typeof window !== "undefined" && window.innerWidth >= 1120;
     if (!isWide) {
+      if (targetTab === "integrations") { openScreen("integrations"); return; }
       if (targetTab === "tasks") { openScreen("tasks"); return; }
       if (targetTab === "projects") { openScreen("projects"); return; }
       if (targetTab === "pulse") { openScreen("growthDay"); return; }
@@ -441,6 +456,7 @@ export default function App() {
       ({ id, title, icon, keywords, group: "Akcja", run: () => actionsRef.current[id]?.() });
     return [
       open("galaxy", "Galaktyka 3D — Mapa Wiedzy", "🌌", "galaktyka 3d mapa wiedzy graf neural spatial swiat"),
+      open("integrations", "Centrum Połączeń i Integracji", "🔌", "integracje polaczenia ollama chmura browser bridge mcp poczta kalendarz"),
       open("settings", "Ustawienia", "⚙", "klucze model glos motyw konto api"),
       open("sales", "Pulpit Sprzedaży", "📈", "leady crm oferty klienci sprzedaz"),
       open("finance", "Finanse", "💰", "finanse projekty zysk marza cash flow kpi przychod faktury"),
@@ -877,6 +893,27 @@ export default function App() {
     stopSpeaking();
     buzz(14); // subtelna haptyka przy wysłaniu
 
+    if (isStopCommand(text)) {
+      stopGeneration();
+      return;
+    }
+
+    // Natychmiastowe komendy lokalne 0 ms bez LLM („dodaj zadanie: …”, „dodaj notatkę: …”)
+    const localCmd = !pendingImageRef.current ? parseLocalToolCommand(text) : null;
+    if (localCmd) {
+      const userId = uid();
+      const replyId = uid();
+      setLiveId(replyId);
+      const out = await runTool(localCmd.name, localCmd.input);
+      setMessages((m) => [
+        ...m,
+        { id: userId, role: "user", text, createdAt: Date.now() },
+        { id: replyId, role: "assistant", text: out, tools: [localCmd.name], createdAt: Date.now() },
+      ]);
+      if (store.settings.speak) void speak(out, store.settings).catch(() => {});
+      return;
+    }
+
     // Pełna autonomia: wklejenie klucza API, linku jarvis-colab://, jarvis-ubuntu:// lub adresu Ollamy
     // prosto do czatu automatycznie konfiguruje mózg BEZ wysyłania sekretu do żadnego modelu!
     if (!pendingImageRef.current && looksLikeConnectInput(text)) {
@@ -1289,16 +1326,49 @@ export default function App() {
     }
   };
 
-  // Zatrzymanie generowania: przerwij in-flight HTTP, ucisz głos, porzuć trwającą odpowiedź, odblokuj wejście.
+  // Zatrzymanie generowania i autonomii (STOP): przerwij in-flight HTTP, cele, pilot pulpitu, Ghost AR i głos.
   const stopGeneration = () => {
     cancelGeneration();
+    stopAllGoals();
     try { genAbortRef.current?.abort(); } catch { /* ignore */ }
     genAbortRef.current = null;
+    const d = desktop();
+    if (d) {
+      void d.pilotAbort?.().catch(() => {});
+      void d.ghostHide?.("stop").catch(() => {});
+      void d.monitorCommand?.({ action: "stop_all", trustedUserAction: true }).catch(() => {});
+    }
     stopSpeaking();
     setCouncilStep(null);
+    setStep(null);
     setBusy(false);
     setOrb(listenerRef.current?.listening ? "listening" : "idle");
-    toast("⏹ Zatrzymano");
+    toast("⏹ Zatrzymano działanie JARVIS-a");
+  };
+
+  const handleFoveatedInspect = async () => {
+    if (!isDesktop() || busy) return;
+    setBusy(true);
+    setOrb("thinking");
+    setStep("SYMBIONT Ghost AR — badam element pod kursorem…");
+    try {
+      const { executeFoveatedCommand } = await import("./lib/foveatedPerception");
+      const res = await executeFoveatedCommand("Co to jest pod kursorem i co mogę z tym zrobić?");
+      const replyId = uid();
+      setLiveId(replyId);
+      setMessages((m) => [
+        ...m,
+        { id: uid(), role: "user", text: "🎯 Zbadaj element pod kursorem (Ghost AR)", createdAt: Date.now() },
+        { id: replyId, role: "assistant", text: res.text || "Zbadano element pod kursorem.", tools: ["desktop_foveated_inspect"], createdAt: Date.now() },
+      ]);
+      if (store.settings.speak && res.spokenText) void speak(res.spokenText, store.settings).catch(() => {});
+    } catch (e) {
+      toast(`⚠ Ghost AR: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setStep(null);
+      setBusy(false);
+      setOrb(listenerRef.current?.listening ? "listening" : "idle");
+    }
   };
 
   sendRef.current = handleSend;
@@ -1862,6 +1932,7 @@ export default function App() {
   // Nie pokazujemy naraz decyzji i tipa; reszta sygnałów żyje w Powiadomieniach.
   const nowCard = pickNowCard({ consent: !!pendingConsent, decision: !!decision, suggestion: !!(tip && store.settings.tips !== false) });
 
+  const activeGoalsCount = getActiveGoalIds().length;
   const railStats = {
     openTasks: (store.data.tasks || []).filter((t) => !t.done).length,
     projects: (store.data.projects || []).length,
@@ -1869,6 +1940,7 @@ export default function App() {
     memory: (store.data.memory || []).filter((m) => !m.invalid_at).length,
     colabOnline: colabStatus.state === "online",
     hasBrain: hasUsableBrain(),
+    activeGoals: activeGoalsCount,
   };
 
   return (
@@ -1896,6 +1968,7 @@ export default function App() {
         onOpenMore={() => setShowMore(true)}
         onOpenSettings={() => setShowSettings(true)}
         onOpenGuardian={() => setShowGuardian(true)}
+        onFoveatedInspect={isDesktop() ? () => { void handleFoveatedInspect(); } : undefined}
         stats={railStats}
       />
       <div className="horizon-main">
@@ -1996,6 +2069,18 @@ export default function App() {
                 </button>
               </div>
               <div className="spacer" />
+              {(busy || activeGoalsCount > 0) && (
+                <button
+                  type="button"
+                  className="topbar-stop-btn"
+                  onClick={stopGeneration}
+                  title="Awaryjny STOP — natychmiast zatrzymaj generowanie, głos, cele i sterowanie"
+                  aria-label="Zatrzymaj działanie JARVIS-a"
+                >
+                  <Square size={12} fill="currentColor" strokeWidth={2} />
+                  <span>STOP</span>
+                </button>
+              )}
               <button
                 type="button"
                 className={`topbar-update-btn${availableUpdate?.newer && availableUpdate.assetAvailable ? " has-update" : ""}`}
@@ -2607,8 +2692,41 @@ export default function App() {
       })()}
 
       {(messages.length === 0 || orb !== "idle") && (
-        <div onClick={onOrbTap}>
-          <Orb state={orb} label={councilStep || (step && busy ? `⚙ ${step}…` : undefined)} />
+        <div className="avatar-stage-wrap">
+          {avatarMode === "hologram" ? (
+            <div onClick={onOrbTap}>
+              <Hologram
+                state={orb}
+                compact={messages.length > 0}
+                label={councilStep || (step && busy ? `⚙ ${step}…` : undefined)}
+                onActivate={toggleMic}
+              />
+            </div>
+          ) : (
+            <div onClick={onOrbTap}>
+              <Orb state={orb} label={councilStep || (step && busy ? `⚙ ${step}…` : undefined)} />
+            </div>
+          )}
+          {messages.length === 0 && (
+            <div className="avatar-mode-switch" role="group" aria-label="Tryb wizualny awatara JARVIS">
+              <button
+                type="button"
+                className={`avatar-mode-btn${avatarMode === "orb" ? " on" : ""}`}
+                onClick={() => selectAvatarMode("orb")}
+                aria-pressed={avatarMode === "orb"}
+              >
+                ◉ Kula Orb
+              </button>
+              <button
+                type="button"
+                className={`avatar-mode-btn${avatarMode === "hologram" ? " on" : ""}`}
+                onClick={() => selectAvatarMode("hologram")}
+                aria-pressed={avatarMode === "hologram"}
+              >
+                👤 Hologram 3D
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -3124,6 +3242,7 @@ export default function App() {
         <ScreenBoundary name="Rozmowa na żywo" onBack={() => setShowLive(false)}>
           <LiveOverlay
             onClose={() => setShowLive(false)}
+            onOpenSettings={() => setShowSettings(true)}
             recentMessages={messages.slice(-8).map((m) => ({ role: m.role, text: m.text }))}
             onSyncTranscript={(turns) => {
               if (!turns.length) return;
@@ -3224,6 +3343,7 @@ export default function App() {
             onFlow={() => setShowFlow(true)}
             onSoul={() => setShowSoul(true)}
             onGalaxy={() => setShowGalaxy(true)}
+            onIntegrations={() => setShowIntegrations(true)}
             onUpdate={() => setShowUpdate(true)}
             onGrowthDay={() => setShowGrowthDay(true)}
             onCandidates={() => setShowCandidates(true)}
@@ -3253,6 +3373,14 @@ export default function App() {
             onFinance={() => setShowFinance(true)}
             onAds={() => setShowAds(true)}
             onClose={() => setShowMore(false)}
+          />
+        </ScreenBoundary>
+      )}
+      {showIntegrations && (
+        <ScreenBoundary name="Integracje" onBack={() => setShowIntegrations(false)}>
+          <IntegrationsHub
+            onClose={() => setShowIntegrations(false)}
+            onOpenSettings={() => setShowSettings(true)}
           />
         </ScreenBoundary>
       )}

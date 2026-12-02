@@ -11,6 +11,8 @@ const { linuxPower, linuxVolume, linuxMedia, detectLinuxGpu, readLinuxDistro, li
 const { createDesktopPilot } = require("./desktop-pilot.cjs");
 const { createUiTreeInspector } = require("./ui-tree.cjs");
 const { createDesktopDoctor } = require("./desktop-doctor.cjs");
+const { createGhostOverlayManager } = require("./ghost-overlay.cjs");
+const { createFoveatedCropper } = require("./foveated-crop.cjs");
 const linuxKeyboard = createLinuxKeyboard();
 const { createWorkspaceTools } = require("./workspace-tools.cjs");
 const { createStdioMcpManager } = require("./mcp-stdio.cjs");
@@ -19,6 +21,9 @@ const { createLocalSiteOsManager } = require("./local-siteos.cjs");
 const { createLocalForgeManager } = require("./local-forge.cjs");
 const { createLocalLiveManager } = require("./local-live.cjs");
 const { downloadReleaseAsset, isPathInsideDir } = require("./updater-native.cjs");
+const { createBrowserBridgeService } = require("./browser-bridge.cjs");
+const { createGoalService } = require("./goal-service.cjs");
+const { createMonitorConnectors } = require("./monitor-connectors.cjs");
 const colabAuto = require("./colab-auto.cjs");
 const localOllama = createLocalOllamaManager();
 
@@ -246,6 +251,7 @@ function createWindow() {
   ["resize", "move", "close"].forEach((ev) => mainWindow.on(ev, () => saveState(mainWindow)));
   mainWindow.on("closed", () => {
     mainWindow = null;
+    if (ghostOverlayInstance) ghostOverlayInstance.destroy();
   });
 }
 
@@ -957,6 +963,7 @@ function registerDesktopControl() {
   });
   ipcMain.handle("jarvis:pilot-abort", (event) => {
     if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+    if (ghostOverlayInstance) ghostOverlayInstance.hideImmediate("kill-switch");
     return pilot.abort();
   });
   ipcMain.handle("jarvis:screenshot-detailed", async (event) => {
@@ -995,6 +1002,30 @@ function registerDesktopControl() {
   // === OMNI-FRONTIER: Semantyczne Drzewo UI (Linux AT-SPI2 / Windows UIA) + Diagnostyka „Znajdź i Napraw” ===
   const uiTree = createUiTreeInspector();
   const desktopDoctor = createDesktopDoctor();
+  const getActiveWinTitle = async () => {
+    if (process.platform === "linux") {
+      const r = await linuxKeyboard.activeWindow().catch(() => null);
+      return r && r.ok ? String(r.title || "") : "";
+    }
+    return "";
+  };
+
+  // === SYMBIONT Faza 1: Warstwa Ghost AR + Lokalny Wycinek „Pod Kursorem” (384×384 px) ===
+  const ghostOverlay = createGhostOverlayManager({
+    BrowserWindow,
+    screen,
+    getActiveWindowTitle: getActiveWinTitle,
+  });
+  ghostOverlayInstance = ghostOverlay;
+
+  const foveatedCropper = createFoveatedCropper({
+    desktopCapturer,
+    screen,
+    pilot,
+    uiTree,
+    getActiveWindowTitle: getActiveWinTitle,
+  });
+
   ipcMain.handle("jarvis:pilot-ui-tree", (event, maxNodes) => {
     if (!isTrustedIpc(event)) return { ok: false, nodes: [], error: "err:forbidden" };
     return uiTree.queryTree({ maxNodes });
@@ -1003,6 +1034,30 @@ function registerDesktopControl() {
     if (!isTrustedIpc(event)) return { ok: false, found: false, error: "err:forbidden" };
     return uiTree.findNode(String(query || ""));
   });
+  ipcMain.handle("jarvis:pilot-ui-node-at", (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, found: false, error: "err:forbidden" };
+    return uiTree.nodeAtPoint(Number(payload && payload.x), Number(payload && payload.y));
+  });
+  ipcMain.handle("jarvis:pilot-foveated-crop", (event, opts) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+    return foveatedCropper.captureCrop(opts || {});
+  });
+  ipcMain.handle("jarvis:ghost-show", (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+    return ghostOverlay.showTarget(payload || {});
+  });
+  ipcMain.handle("jarvis:ghost-hide", (event, reason) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+    return ghostOverlay.hideImmediate(String(reason || "manual"));
+  });
+  ipcMain.handle("jarvis:ghost-enable", (event, enabled) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+    return ghostOverlay.setEnabled(Boolean(enabled));
+  });
+  ipcMain.handle("jarvis:ghost-status", (event) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+    return ghostOverlay.status();
+  });
   ipcMain.handle("jarvis:desktop-diagnose", (event) => {
     if (!isTrustedIpc(event)) return { ok: false, checks: [], error: "err:forbidden" };
     return desktopDoctor.diagnose();
@@ -1010,6 +1065,65 @@ function registerDesktopControl() {
 }
 
 let desktopPilotInstance = null;
+let ghostOverlayInstance = null;
+let browserBridgeInstance = null;
+let monitorConnectorsInstance = null;
+let goalServiceInstance = null;
+
+function getBrowserBridge() {
+  if (!browserBridgeInstance) {
+    browserBridgeInstance = createBrowserBridgeService({
+      storageDir: path.join(app.getPath("userData"), "browser-bridge"),
+    });
+  }
+  return browserBridgeInstance;
+}
+
+function getMonitorConnectors() {
+  if (!monitorConnectorsInstance) {
+    monitorConnectorsInstance = createMonitorConnectors({
+      directory: path.join(app.getPath("userData"), "durable-monitors"),
+      encrypt: async (plain) => {
+        if (!safeStorage || !safeStorage.isEncryptionAvailable()) {
+          throw new Error("Systemowy pęk kluczy niedostępny — nie zapisano sekretu integracji.");
+        }
+        return safeStorage.encryptString(String(plain));
+      },
+      decrypt: async (buf) => {
+        if (!safeStorage || !safeStorage.isEncryptionAvailable()) {
+          throw new Error("Systemowy pęk kluczy niedostępny — nie można odczytać sekretu integracji.");
+        }
+        return safeStorage.decryptString(Buffer.isBuffer(buf) ? buf : Buffer.from(buf));
+      },
+    });
+  }
+  return monitorConnectorsInstance;
+}
+
+function getGoalService() {
+  if (!goalServiceInstance) {
+    goalServiceInstance = createGoalService({
+      directory: path.join(app.getPath("userData"), "durable-monitors"),
+      connectors: getMonitorConnectors(),
+      notify: async (ev) => {
+        try {
+          if (Notification && Notification.isSupported()) {
+            const cost = ev.total != null ? ` · ${ev.total} ${ev.currency || ""}`.trimEnd() : "";
+            new Notification({
+              title: "JARVIS — wynik monitora",
+              body: `${ev.title || "Dopasowanie"}${cost}`,
+            }).show();
+            return { accepted: true, providerId: "desktop-notification" };
+          }
+          return { accepted: false, retryable: false };
+        } catch {
+          return { accepted: false, retryable: false };
+        }
+      },
+    });
+  }
+  return goalServiceInstance;
+}
 
 // Bezpieczna ekstrakcja deep-linków (jarvis://, jarvis-colab://, jarvis-colab-http://, jarvis-ubuntu://) dla 1-klik parowania na Ubuntu/Windows.
 const DEEP_LINK_RE = /^jarvis(?:-colab(?:-http)?|-ubuntu)?:\/\/[^\s]{1,2000}$/i;
@@ -1175,9 +1289,11 @@ if (!gotLock) {
         summonWindow();
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("jarvis:voicemode");
       });
-      // Ctrl+Alt+X: sprzętowy kill-switch OMNI-PILOT — natychmiast przerywa sterowanie pulpitem.
+      // Ctrl+Alt+X: sprzętowy kill-switch OMNI-PILOT + Ghost AR + Monitory — natychmiast przerywa sterowanie pulpitem.
       globalShortcut.register("CommandOrControl+Alt+X", () => {
+        if (ghostOverlayInstance) ghostOverlayInstance.hideImmediate("kill-switch");
         if (desktopPilotInstance) desktopPilotInstance.abort();
+        if (goalServiceInstance) void goalServiceInstance.command({ action: "stop_all" }).catch(() => {});
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("jarvis:omni-abort");
       });
     } catch {
@@ -1194,6 +1310,56 @@ if (!gotLock) {
       pendingDeepLink = "";
       return out;
     });
+    ipcMain.handle("jarvis:browser-bridge", (event, payload) => {
+      if (!mainWindow || mainWindow.isDestroyed() || event?.sender !== mainWindow.webContents) {
+        return { ok: false, error: "err:forbidden" };
+      }
+      return getBrowserBridge().command(payload || {});
+    });
+    ipcMain.handle("jarvis:monitor-command", async (event, payload) => {
+      if (!mainWindow || mainWindow.isDestroyed() || event?.sender !== mainWindow.webContents) {
+        return { ok: false, error: "err:forbidden" };
+      }
+      try {
+        const data = await getGoalService().command(payload || {}, {
+          trustedUserAction: Boolean(payload && payload.trustedUserAction),
+        });
+        return { ok: true, data };
+      } catch (e) {
+        return {
+          ok: false,
+          code: (e && e.code) || "MONITOR_ERROR",
+          error: e && e.message ? e.message : String(e),
+        };
+      }
+    });
+    ipcMain.handle("jarvis:monitor-connectors", async (event, payload) => {
+      if (!mainWindow || mainWindow.isDestroyed() || event?.sender !== mainWindow.webContents) {
+        return { ok: false, error: "err:forbidden" };
+      }
+      try {
+        const mc = getMonitorConnectors();
+        const action = String((payload && payload.action) || "list");
+        if (action === "list") return { ok: true, connectors: await mc.list() };
+        if (action === "configure") {
+          const item = await mc.configure(payload.input || {}, { trustedUserAction: true });
+          return { ok: true, connector: item };
+        }
+        if (action === "remove") {
+          const out = await mc.remove(String(payload.id || ""), { trustedUserAction: true });
+          return { ok: true, ...out };
+        }
+        return { ok: false, error: `Nieobsługiwana akcja konektora: ${action}` };
+      } catch (e) {
+        return {
+          ok: false,
+          code: (e && e.code) || "CONNECTOR_ERROR",
+          error: e && e.message ? e.message : String(e),
+        };
+      }
+    });
+    void getBrowserBridge().ensureStarted();
+    getGoalService().start();
 
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -1213,6 +1379,18 @@ if (!gotLock) {
 
   app.on("will-quit", () => {
     globalShortcut.unregisterAll();
+    if (ghostOverlayInstance) {
+      ghostOverlayInstance.destroy();
+      ghostOverlayInstance = null;
+    }
+    if (browserBridgeInstance) {
+      browserBridgeInstance.close();
+      browserBridgeInstance = null;
+    }
+    if (goalServiceInstance) {
+      void goalServiceInstance.stop();
+      goalServiceInstance = null;
+    }
     localOllama.close();
     setClipWatch(false);
     if (siteOsManager) siteOsManager.close();

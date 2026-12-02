@@ -91,6 +91,13 @@
         "wrapper.mjs",
         "lib/**/*"
       ]
+    },
+    {
+      "from": "extension/browser-bridge",
+      "to": "extension/browser-bridge",
+      "filter": [
+        "**/*"
+      ]
     }
   ]
 }

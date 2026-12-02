@@ -96,6 +96,12 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   screenshotDetailed: () => ipcRenderer.invoke("jarvis:screenshot-detailed"),
   pilotUiTree: (maxNodes) => ipcRenderer.invoke("jarvis:pilot-ui-tree", maxNodes),
   pilotUiFind: (query) => ipcRenderer.invoke("jarvis:pilot-ui-find", String(query || "")),
+  pilotUiNodeAt: (x, y) => ipcRenderer.invoke("jarvis:pilot-ui-node-at", { x: Number(x), y: Number(y) }),
+  pilotFoveatedCrop: (opts = {}) => ipcRenderer.invoke("jarvis:pilot-foveated-crop", opts),
+  ghostShow: (payload = {}) => ipcRenderer.invoke("jarvis:ghost-show", payload),
+  ghostHide: (reason = "manual") => ipcRenderer.invoke("jarvis:ghost-hide", String(reason || "manual")),
+  ghostSetEnabled: (enabled) => ipcRenderer.invoke("jarvis:ghost-enable", Boolean(enabled)),
+  ghostStatus: () => ipcRenderer.invoke("jarvis:ghost-status"),
   desktopDiagnose: () => ipcRenderer.invoke("jarvis:desktop-diagnose"),
   onOmniAbort: (cb) => {
     const listener = () => cb();
@@ -111,4 +117,9 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
     ipcRenderer.on("jarvis:update-progress", listener);
     return () => ipcRenderer.removeListener("jarvis:update-progress", listener);
   },
+  // === BrowserBridge (127.0.0.1:47823 WebExtension parowanie Chrome / Firefox) ===
+  browserBridge: (payload = {}) => ipcRenderer.invoke("jarvis:browser-bridge", payload),
+  // === Trwały harmonogram monitorów i konektorów (goal-service + monitor-connectors) ===
+  monitorCommand: (payload = {}) => ipcRenderer.invoke("jarvis:monitor-command", payload),
+  monitorConnectors: (payload = {}) => ipcRenderer.invoke("jarvis:monitor-connectors", payload),
 });

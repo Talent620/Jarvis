@@ -197,7 +197,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.release_tag || 'v4-jarvis-apex-safe' }}
-          name: ${{ inputs.release_tag == 'latest' && 'JARVIS — najnowszy build' || 'JARVIS Apex v4 Safe (instaluje się mimo Play Protect)' }}
+          name: ${{ inputs.release_tag == 'latest' && 'JARVIS — najnowszy build' || (inputs.release_tag == 'v7-jarvis-live' && 'JARVIS v7 Horizon OS — Live Voice, 3D Galaxy, Hologram, Ghost AR & Colab/Modal GPU') || 'JARVIS Apex v4 Safe (instaluje się mimo Play Protect)' }}
           files: |
             jarvis-apex-v4.apk
             web-bundle.zip

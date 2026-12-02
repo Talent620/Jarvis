@@ -7121,6 +7121,564 @@ body.theme-retro .split-dock {
   }
 }
 
+/* ==========================================================================
+   HORIZON OS — FAZA 2: Desktop OS Docking, Hologram 3D, Integracje i Autonomia
+   ========================================================================== */
+
+/* Desktop OS Workspace Docking: Pasek dowodzenia CommandRail NIGDY nie jest zasłaniany przez
+   zwykłe moduły (.sheet), dzięki czemu przełączanie między 45+ ekranami działa 1 kliknięciem! */
+@media (min-width: 1120px) {
+  .app.horizon-shell .sheet:not(.live):not(.bossmode) {
+    left: 228px;
+  }
+  .app.horizon-shell.rail-collapsed .sheet:not(.live):not(.bossmode) {
+    left: 62px;
+  }
+  .cmd-rail {
+    z-index: 65;
+  }
+}
+
+/* Przełącznik awatara na scenie głównej (◉ Kula Orb ↔ 👤 Hologram 3D) */
+.avatar-stage-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.avatar-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.avatar-mode-btn {
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 5px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.avatar-mode-btn:hover {
+  color: var(--text);
+}
+.avatar-mode-btn.on {
+  background: var(--accent-soft);
+  color: var(--cyan);
+}
+
+/* Awaryjny przycisk STOP w górnym pasku oraz miękki wariant danger */
+.topbar-stop-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(239, 68, 68, 0.55);
+  background: rgba(239, 68, 68, 0.14);
+  color: #fecaca;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+  transition: background 0.14s ease, transform 0.1s ease;
+}
+.topbar-stop-btn:hover {
+  background: rgba(239, 68, 68, 0.24);
+}
+body.theme-light .topbar-stop-btn,
+body.theme-editorial .topbar-stop-btn {
+  color: #b91c1c;
+  background: rgba(239, 68, 68, 0.1);
+}
+.btn.danger-soft {
+  border-color: rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.1);
+  color: #fca5a5;
+}
+body.theme-light .btn.danger-soft,
+body.theme-editorial .btn.danger-soft {
+  color: #b91c1c;
+}
+
+/* Centrum modułów (More.tsx): zunifikowane ikony wektorowe Lucide + liczniki na żywo */
+.menu-tile-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin-bottom: 4px;
+}
+.menu-tile-ico {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  color: var(--cyan);
+  flex-shrink: 0;
+}
+.menu-tile-ico.goal {
+  background: var(--accent-soft);
+  border-color: var(--accent-ring);
+}
+.menu-tile-count {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  color: var(--text);
+}
+
+/* Szybkie dodawanie węzła w Galaktyce 3D (NeuralGalaxy.tsx) */
+.galaxy-quick-capture {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+.galaxy-quick-capture input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+}
+.galaxy-kind-toggle {
+  min-height: 44px;
+  padding: 0 11px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--cyan);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+/* W2: Centrum Połączeń i Integracji (IntegrationsHub.tsx) */
+.ihub-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ihub-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.ihub-summary-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ihub-count-pill {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--cyan);
+  border: 1px solid var(--accent-ring);
+}
+.ihub-pair-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--accent-ring);
+  background: var(--accent-soft);
+}
+.ihub-pair-code {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 3px 9px;
+  border-radius: 8px;
+  background: var(--bg-2);
+  border: 1px solid var(--line-strong);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: var(--cyan);
+}
+.ihub-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 10px;
+}
+.ihub-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 14px;
+  border-radius: 13px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  transition: border-color 0.14s ease;
+}
+.ihub-card:hover {
+  border-color: var(--line-strong);
+}
+.ihub-card.is-online {
+  border-color: rgba(34, 197, 94, 0.35);
+}
+.ihub-card.is-detected {
+  border-color: var(--accent-ring);
+}
+.ihub-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.ihub-ico-well {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  color: var(--cyan);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.ihub-head-copy {
+  flex: 1;
+  min-width: 0;
+}
+.ihub-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ihub-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+.ihub-badge.is-online {
+  color: #4ade80;
+  border-color: rgba(34, 197, 94, 0.4);
+  background: rgba(34, 197, 94, 0.1);
+}
+.ihub-badge.is-ready,
+.ihub-badge.is-detected {
+  color: var(--cyan);
+  border-color: var(--accent-ring);
+  background: var(--accent-soft);
+}
+.ihub-badge.is-offline {
+  color: #fbbf24;
+  border-color: rgba(245, 158, 11, 0.35);
+  background: rgba(245, 158, 11, 0.1);
+}
+body.theme-light .ihub-badge.is-online,
+body.theme-editorial .ihub-badge.is-online {
+  color: #15803d;
+}
+body.theme-light .ihub-badge.is-offline,
+body.theme-editorial .ihub-badge.is-offline {
+  color: #b45309;
+}
+.ihub-verdict {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text);
+}
+.ihub-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: auto;
+}
+.ihub-tech-toggle {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  padding: 4px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.ihub-tech-box {
+  padding: 9px 10px;
+  border-radius: 9px;
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11px;
+  color: var(--text-dim);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+/* R4: Centrum Autonomii (GoalStatusPanel.tsx) i odznaki prawdy epistemicznej */
+.autonomy-kpi-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.autonomy-kpi-card {
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.autonomy-kpi-val {
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.autonomy-kpi-lbl {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+.autonomy-composer-box {
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.autonomy-composer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+.autonomy-composer-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.autonomy-composer-row input {
+  flex: 1;
+  min-width: 200px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg-2);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13.5px;
+}
+.autonomy-presets-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.autonomy-preset-chip {
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: 11.5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.14s ease, color 0.14s ease;
+}
+.autonomy-preset-chip:hover {
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+.autonomy-status-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--accent-ring);
+  background: var(--accent-soft);
+  font-size: 12.5px;
+  margin-bottom: 10px;
+}
+.autonomy-goal-card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 13px 14px;
+  margin-bottom: 10px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.autonomy-goal-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.autonomy-goal-title {
+  font-size: 14px;
+  line-height: 1.35;
+}
+.autonomy-status-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  white-space: nowrap;
+}
+.autonomy-progress-track {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.autonomy-progress-fill {
+  height: 100%;
+  background: var(--cyan);
+  transition: width 0.25s ease;
+}
+.autonomy-steps-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.autonomy-step-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--bg-2);
+}
+.autonomy-step-ico {
+  display: inline-flex;
+  color: var(--text-dim);
+  flex-shrink: 0;
+}
+.autonomy-step-intent {
+  flex: 1;
+  min-width: 0;
+}
+.epistemic-badge {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  white-space: nowrap;
+}
+.epistemic-badge.tone-ok {
+  color: #4ade80;
+  border-color: rgba(34, 197, 94, 0.4);
+  background: rgba(34, 197, 94, 0.1);
+}
+.epistemic-badge.tone-accent {
+  color: var(--cyan);
+  border-color: var(--accent-ring);
+  background: var(--accent-soft);
+}
+.epistemic-badge.tone-warn {
+  color: #fbbf24;
+  border-color: rgba(245, 158, 11, 0.4);
+  background: rgba(245, 158, 11, 0.1);
+}
+.epistemic-badge.tone-danger {
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.12);
+}
+.epistemic-badge.tone-muted {
+  color: var(--text-dim);
+  background: var(--surface-2);
+}
+body.theme-light .epistemic-badge.tone-ok,
+body.theme-editorial .epistemic-badge.tone-ok {
+  color: #15803d;
+}
+body.theme-light .epistemic-badge.tone-warn,
+body.theme-editorial .epistemic-badge.tone-warn {
+  color: #b45309;
+}
+.autonomy-sub-section {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.autonomy-sub-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+}
+.autonomy-mission-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+
 
 
 

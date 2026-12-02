@@ -1,7 +1,9 @@
 import {
   Activity,
+  Blocks,
   CheckSquare,
   Cpu,
+  Crosshair,
   FolderKanban,
   Globe,
   Hammer,
@@ -15,11 +17,13 @@ import {
   Settings,
   ShieldCheck,
   Sparkles,
+  Target,
   Users,
   Wallet,
 } from "lucide-react";
+import { isDesktop } from "../lib/desktop";
 
-export type SplitTab = "galaxy" | "gpu" | "tasks" | "projects" | "pulse";
+export type SplitTab = "galaxy" | "gpu" | "integrations" | "tasks" | "projects" | "pulse";
 
 export interface CommandRailStats {
   openTasks: number;
@@ -28,6 +32,7 @@ export interface CommandRailStats {
   memory: number;
   colabOnline: boolean;
   hasBrain: boolean;
+  activeGoals?: number;
 }
 
 export interface CommandRailProps {
@@ -45,6 +50,7 @@ export interface CommandRailProps {
   onOpenMore: () => void;
   onOpenSettings: () => void;
   onOpenGuardian: () => void;
+  onFoveatedInspect?: () => void;
   stats: CommandRailStats;
 }
 
@@ -63,9 +69,11 @@ export default function CommandRail({
   onOpenMore,
   onOpenSettings,
   onOpenGuardian,
+  onFoveatedInspect,
   stats,
 }: CommandRailProps) {
   const isChatActive = !activeScreen;
+  const desktopEnv = isDesktop();
 
   return (
     <aside
@@ -107,7 +115,7 @@ export default function CommandRail({
           type="button"
           className="cmd-rail-item"
           onClick={onOpenLive}
-          title="Rozmowa na żywo (głos Full-Duplex)"
+          title="Rozmowa na żywo (głos Full-Duplex + Hologram 3D)"
         >
           <Phone size={17} strokeWidth={1.85} aria-hidden="true" />
           {!collapsed && (
@@ -120,7 +128,7 @@ export default function CommandRail({
 
         <button
           type="button"
-          className={`cmd-rail-item${splitOpen && splitTab === "galaxy" ? " on" : ""}`}
+          className={`cmd-rail-item${activeScreen === "galaxy" || (splitOpen && splitTab === "galaxy") ? " on" : ""}`}
           onClick={() => onToggleSplit("galaxy")}
           title="Galaktyka 3D — przestrzenna mapa wiedzy obok czatu"
         >
@@ -148,7 +156,49 @@ export default function CommandRail({
           )}
         </button>
 
-        {!collapsed && <div className="cmd-rail-sec">PRACA I BIZNES</div>}
+        <button
+          type="button"
+          className={`cmd-rail-item${activeScreen === "integrations" || (splitOpen && splitTab === "integrations") ? " on" : ""}`}
+          onClick={() => onToggleSplit("integrations")}
+          title="Centrum Połączeń — Ollama, Chmura, BrowserBridge, Poczta, Kalendarz, MCP"
+        >
+          <Blocks size={17} strokeWidth={1.85} aria-hidden="true" />
+          {!collapsed && <span className="cmd-rail-label">Integracje</span>}
+        </button>
+
+        {desktopEnv && onFoveatedInspect && (
+          <button
+            type="button"
+            className="cmd-rail-item"
+            onClick={onFoveatedInspect}
+            title="SYMBIONT Ghost AR — zbadaj element pod kursorem myszy (384×384 px)"
+          >
+            <Crosshair size={17} strokeWidth={1.85} aria-hidden="true" />
+            {!collapsed && (
+              <>
+                <span className="cmd-rail-label">Pod kursorem</span>
+                <span className="cmd-rail-badge is-accent">AR</span>
+              </>
+            )}
+          </button>
+        )}
+
+        {!collapsed && <div className="cmd-rail-sec">PRACA I AUTONOMIA</div>}
+
+        <button
+          type="button"
+          className={`cmd-rail-item${activeScreen === "goalStatus" ? " on" : ""}`}
+          onClick={() => onOpenScreen("goalStatus")}
+          title="Centrum Autonomii — trwałe cele, dowody kroków, pauza i STOP"
+        >
+          <Target size={17} strokeWidth={1.85} aria-hidden="true" />
+          {!collapsed && (
+            <>
+              <span className="cmd-rail-label">Autonomia</span>
+              {Boolean(stats.activeGoals) && <span className="cmd-rail-badge is-live num-tab">{stats.activeGoals}</span>}
+            </>
+          )}
+        </button>
 
         <button
           type="button"
@@ -257,9 +307,7 @@ export default function CommandRail({
         >
           <Sparkles size={17} strokeWidth={1.85} aria-hidden="true" />
           {!collapsed && (
-            <>
-              <span className="cmd-rail-label">{simpleMode ? "Tryb: Prosty" : "Tryb: Ekspert"}</span>
-            </>
+            <span className="cmd-rail-label">{simpleMode ? "Tryb: Prosty" : "Tryb: Ekspert"}</span>
           )}
         </button>
 
@@ -267,7 +315,7 @@ export default function CommandRail({
           type="button"
           className={`cmd-rail-item${activeScreen === "more" ? " on" : ""}`}
           onClick={onOpenMore}
-          title="Centrum — wszystkie 45 modułów"
+          title="Centrum — wszystkie moduły w jednym miejscu"
         >
           <LayoutGrid size={17} strokeWidth={1.85} aria-hidden="true" />
           {!collapsed && <span className="cmd-rail-label">Centrum</span>}

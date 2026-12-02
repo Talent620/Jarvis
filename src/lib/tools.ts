@@ -652,6 +652,33 @@ const tools: Tool[] = [
   },
   {
     def: {
+      name: "desktop_foveated_inspect",
+      description:
+        "SYMBIONT Faza 1 (Percepcja Deiktyczna „Pod Kursorem”): odczytaj element dokładnie pod kursorem myszy (najpierw AT-SPI2 / Windows UIA 0 USD, w razie potrzeby lokalny wycinek 384×384 px bez zrzutu całego ekranu), oznacz go w Ghost AR i wyjaśnij lub zaproponuj naprawę. Twardo blokuje pola haseł i okna 2FA/Polkit.",
+      input_schema: obj({
+        mode: str("Tryb analizy: 'inspect' (co to jest?), 'explain' (wyjaśnij to), 'fix' (napraw to), 'reply' (szkic odpowiedzi)"),
+        instruction: str("Opcjonalna instrukcja do szkicu odpowiedzi (dla mode='reply')"),
+      }),
+    },
+    run: async ({ mode, instruction }) => {
+      const m = String(mode || "inspect");
+      const cmd =
+        m === "fix"
+          ? "napraw to"
+          : m === "explain"
+            ? "wyjaśnij to"
+            : m === "reply"
+              ? instruction
+                ? `odpisz na to: ${instruction}`
+                : "odpisz na to"
+              : "co to jest?";
+      const { executeFoveatedCommand } = await import("./foveatedPerception");
+      const res = await executeFoveatedCommand(cmd);
+      return res.text || "Nie udało się przeanalizować obszaru pod kursorem.";
+    },
+  },
+  {
+    def: {
       name: "make_call",
       description: "Rozpocznij połączenie telefoniczne na podany numer.",
       input_schema: obj({ number: str("Numer telefonu") }, ["number"]),

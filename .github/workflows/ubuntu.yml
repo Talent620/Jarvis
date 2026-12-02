@@ -58,10 +58,11 @@ jobs:
           echo "$DEB_LIST" | grep -q "resources/live-voice/server.mjs"
           echo "$DEB_LIST" | grep -q "resources/config/voice_profiles.json"
           echo "$DEB_LIST" | grep -q "resources/live-voice/node_modules/ws/package.json"
+          echo "$DEB_LIST" | grep -q "resources/extension/browser-bridge/manifest.json"
           DESKTOP_ENTRY="$(echo "$DEB_LIST" | awk '/usr\/share\/applications\/.*\.desktop$/ {print $NF; exit}')"
           test -n "$DESKTOP_ENTRY"
           dpkg-deb --fsys-tarfile release-desktop/JARVIS.deb | tar -xO "$DESKTOP_ENTRY" | grep -q "x-scheme-handler/jarvis-colab"
-          echo "✅ Weryfikacja paczki JARVIS.deb: live-voice + config + ws + jarvis-colab:// ($DESKTOP_ENTRY) OBECNE."
+          echo "✅ Weryfikacja paczki JARVIS.deb: live-voice + config + ws + browser-bridge + jarvis-colab:// ($DESKTOP_ENTRY) OBECNE."
       - name: Upload Linux packages
         uses: actions/upload-artifact@v4
         with:

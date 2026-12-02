@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   Activity,
+  Blocks,
   Check,
   CheckSquare,
   Cpu,
@@ -13,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { NeuralGalaxyCanvas } from "./NeuralGalaxy";
+import IntegrationsHub from "./IntegrationsHub";
 import ColabAutoControlCard from "./ColabAutoControlCard";
 import ModalControlCard from "./ModalControlCard";
 import { store, uid } from "../lib/store";
@@ -31,6 +33,7 @@ export interface SplitWorkspaceProps {
 const TABS: Array<{ id: SplitTab; label: string; icon: typeof Orbit }> = [
   { id: "galaxy", label: "Galaktyka 3D", icon: Orbit },
   { id: "gpu", label: "GPU Hub", icon: Cpu },
+  { id: "integrations", label: "Integracje", icon: Blocks },
   { id: "tasks", label: "Zadania", icon: CheckSquare },
   { id: "projects", label: "Projekty", icon: FolderKanban },
   { id: "pulse", label: "Puls Dnia", icon: Activity },
@@ -130,6 +133,7 @@ export default function SplitWorkspace({
 
   const expandTarget = (): string => {
     if (tab === "galaxy") return "galaxy";
+    if (tab === "integrations") return "integrations";
     if (tab === "tasks") return "tasks";
     if (tab === "projects") return "projects";
     if (tab === "pulse") return "growthDay";
@@ -183,6 +187,10 @@ export default function SplitWorkspace({
       <div className="split-dock-body">
         {tab === "galaxy" && (
           <NeuralGalaxyCanvas embedded onAsk={onAsk} onOpenScreen={onOpenScreen} />
+        )}
+
+        {tab === "integrations" && (
+          <IntegrationsHub embedded onOpenSettings={() => onOpenScreen("settings")} />
         )}
 
         {tab === "gpu" && (

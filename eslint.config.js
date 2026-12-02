@@ -74,6 +74,14 @@ export default tseslint.config(
     files: ["site-os/public/**/*.js"],
     languageOptions: { sourceType: "script", globals: { ...globals.browser } },
   },
+  // --- BrowserBridge WebExtension (MV3 Chrome / Firefox) ---
+  {
+    files: ["extension/**/*.js"],
+    languageOptions: { sourceType: "module", globals: { ...globals.browser, ...globals.webextensions } },
+    rules: {
+      "no-empty": ["warn", { allowEmptyCatch: true }],
+    },
+  },
   // --- Jarvis Forge & Jarvis Live: autonomiczne silniki lokalne (Node ESM) ---
   {
     files: ["forge/**/*.mjs", "live-voice/**/*.mjs", "tests/jarvis_live_20_pl_scenarios/**/*.mjs"],

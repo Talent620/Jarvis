@@ -49,6 +49,8 @@ export const SCREENS: ScreenDef[] = [
   { id: "soul", label: "Anioł Stróż & Kompas Życia", aliases: ["anioł stróż", "aniol stroz", "anioł", "aniol", "kompas życia", "kompas zycia", "wartości", "wartosci", "przymierze", "skarbiec zwycięstw", "skarbiec zwyciestw", "kapsuła czasu", "kapsula czasu", "oddech"] },
   { id: "update", label: "Aktualizuj JARVIS", aliases: ["aktualizuj", "aktualizacja", "aktualizacje", "pobierz aktualizację", "pobierz aktualizacje", "nowa wersja", "update"] },
   { id: "galaxy", label: "Galaktyka 3D — Mapa Wiedzy", aliases: ["galaktyka", "galaktyka 3d", "galaktykę", "galaktyke", "galaktykę 3d", "mapa 3d", "mapę 3d", "mape 3d", "mapa wiedzy", "neural galaxy", "graf wiedzy"] },
+  { id: "integrations", label: "Centrum Połączeń i Integracji", aliases: ["integracje", "połączenia", "polaczenia", "kreator integracji", "browser bridge", "browserbridge", "wtyczka przeglądarki", "mcp"] },
+  { id: "goalStatus", label: "Centrum Autonomii — Cele i Misje", aliases: ["autonomia", "centrum autonomii", "cele jarvisa", "aktywne cele", "status celów", "misje w tle"] },
   { id: "admin", label: "Administrator", aliases: ["administrator", "panel admina", "licencje"] },
 ];
 

@@ -4,6 +4,7 @@ import { anticipate, type RecallHit } from "../lib/recall";
 import { store } from "../lib/store";
 import { speak } from "../lib/voice";
 import { hapticTap } from "../lib/androidNative";
+import { isStopCommand } from "../lib/controlCommand";
 
 export default function Composer({
   onSend,
@@ -86,6 +87,14 @@ export default function Composer({
 
   const submit = () => {
     const t = text.trim();
+    if (isStopCommand(t)) {
+      hapticTap("medium");
+      onStop?.();
+      setText("");
+      setHint(null);
+      if (taRef.current) taRef.current.style.height = "auto";
+      return;
+    }
     if ((!t && !imagePreview) || busy) return;
     hapticTap("light");
     if (t) {

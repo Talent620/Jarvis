@@ -78,6 +78,8 @@ Status: **wykonane** (`electron/linux-system.cjs` + `jarvis:system-diagnostics` 
 
 ### W2. Intuicyjny kreator integracji
 
+Status: **wykonane** (`src/lib/integrationsHub.ts` + `src/components/IntegrationsHub.tsx` + `electron/browser-bridge.cjs`)
+
 - kafelki: AI lokalne, AI chmurowe, poczta, kalendarz, AI Sales, Site OS, MCP;
 - dla każdego: `Połącz`, `Sprawdź`, `Uruchom`, `Odłącz`;
 - automatycznie wykrywać lokalny adres, port i istniejącą instancję;
@@ -132,6 +134,8 @@ Status: **wykonane** (`c70063b`)
 
 ### O3. Lekki profil lokalny
 
+Status: **wykonane** (`applyLightweightLocalProfile` w `src/lib/integrationsHub.ts` + `IntegrationsHub.tsx`)
+
 - domyślnie jeden model Ollamy;
 - nie uruchamiać Qdrant/Mem0/Dockera bez potrzeby;
 - limity kontekstu, równoległości i czasu;
@@ -185,6 +189,8 @@ Zachować IndexedDB jako lekki domyślny magazyn i dodać:
 - opcjonalny adapter SQLite/Qdrant, bez obowiązkowego uruchamiania usług.
 
 ### R4. Centrum autonomii
+
+Status: **wykonane** (`src/components/GoalStatusPanel.tsx` + `src/lib/goalControl.ts` + `electron/goal-service.cjs`)
 
 Jeden ekran powinien pokazywać:
 

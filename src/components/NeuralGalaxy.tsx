@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Compass, ExternalLink, MessageSquare, Pause, Play, RotateCcw, Search, ZoomIn, ZoomOut } from "lucide-react";
+import { Compass, ExternalLink, MessageSquare, Orbit, Pause, Play, Plus, RotateCcw, Search, ZoomIn, ZoomOut } from "lucide-react";
 import Modal from "./Modal";
-import { store } from "../lib/store";
+import { store, uid } from "../lib/store";
+import { rememberFact } from "../lib/memory";
+import { toast } from "../lib/toast";
 import {
   GALAXY_DOMAINS,
   buildGalaxyGraph,
@@ -31,6 +33,19 @@ const FILTER_DOMAINS: Array<{ id: GalaxyDomain | "all"; label: string }> = [
   { id: "world", label: "Świat" },
 ];
 
+// Deterministyczne gwiazdy głębi 3D dla paralaksy tła (bez migotania i bez losowania co klatkę)
+const DEPTH_STARS = Array.from({ length: 28 }, (_, i) => {
+  const phi = Math.acos(1 - (2 * (i + 0.5)) / 28);
+  const theta = Math.PI * (1 + Math.sqrt(5)) * i;
+  const dist = 1.15 + ((i * 7) % 5) * 0.12;
+  return {
+    x: Math.sin(phi) * Math.cos(theta) * dist,
+    y: Math.cos(phi) * dist * 0.72,
+    z: Math.sin(phi) * Math.sin(theta) * dist,
+    size: i % 4 === 0 ? 1.6 : 1.1,
+  };
+});
+
 function isLightBackdrop(): boolean {
   if (typeof document === "undefined") return false;
   const cls = document.body.classList;
@@ -41,6 +56,8 @@ export function NeuralGalaxyCanvas({ embedded = false, onAsk, onOpenScreen, onCl
   const [dataVer, setDataVer] = useState(0);
   const [domain, setDomain] = useState<GalaxyDomain | "all">("all");
   const [query, setQuery] = useState("");
+  const [quickDraft, setQuickDraft] = useState("");
+  const [quickKind, setQuickKind] = useState<"task" | "memory">("task");
   const [selectedId, setSelectedId] = useState<string>("core");
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const lowPower = useMemo(() => detectLowPower(readDeviceHints()), []);
@@ -49,6 +66,8 @@ export function NeuralGalaxyCanvas({ embedded = false, onAsk, onOpenScreen, onCl
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const camRef = useRef({ yaw: 0.45, pitch: 0.24, zoom: 1.04 });
+  const velRef = useRef({ yaw: 0, pitch: 0 });
+  const inViewRef = useRef(true);
   const dragRef = useRef<{ active: boolean; x: number; y: number; moved: boolean }>({
     active: false,
     x: 0,
@@ -71,6 +90,33 @@ export function NeuralGalaxyCanvas({ embedded = false, onAsk, onOpenScreen, onCl
     const found = view.nodes.find((n) => n.id === selectedId);
     return found || view.nodes[0] || null;
   }, [view.nodes, selectedId]);
+
+  const handleQuickCapture = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = quickDraft.trim();
+    if (!clean) return;
+    if (quickKind === "task") {
+      const id = uid();
+      store.setData((d) => {
+        d.tasks.unshift({
+          id,
+          title: clean,
+          done: false,
+          priority: false,
+          projectId: store.settings.activeProjectId || undefined,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        });
+      });
+      setSelectedId(`task:${id}`);
+      toast("Dodano zadanie do Galaktyki 3D ✓");
+    } else {
+      const key = clean.slice(0, 36).replace(/\s+/g, "_").toLowerCase() || `fakt_${Date.now()}`;
+      rememberFact(key, clean, store.settings.activeProjectId || undefined);
+      toast("Zapisano wspomnienie w Galaktyce 3D ✓");
+    }
+    setQuickDraft("");
+  };
 
   const drawFrame = useCallback(() => {
     const canvas = canvasRef.current;
@@ -96,7 +142,6 @@ export function NeuralGalaxyCanvas({ embedded = false, onAsk, onOpenScreen, onCl
     const light = isLightBackdrop();
     ctx.clearRect(0, 0, w, h);
 
-    // Subtelne światło radialne w centrum konstelacji (bez siatek i jaskrawych neonów)
     const cx = w * 0.5;
     const cy = h * 0.5;
     const maxR = Math.min(w, h) * 0.46;
@@ -113,7 +158,29 @@ export function NeuralGalaxyCanvas({ embedded = false, onAsk, onOpenScreen, onCl
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, w, h);
 
-    // Dwa delikatne pierścienie orbitalne (perspektywa wynikająca z pitch)
+    // Subtelne punkty głębi 3D z paralaksą obrotu
+    const cosY = Math.cos(camRef.current.yaw * 0.55);
+    const sinY = Math.sin(camRef.current.yaw * 0.55);
+    const cosP = Math.cos(camRef.current.pitch * 0.55);
+    const sinP = Math.sin(camRef.current.pitch * 0.55);
+    ctx.fillStyle = light ? "rgba(15, 23, 42, 0.16)" : "rgba(186, 214, 247, 0.24)";
+    for (let i = 0; i < DEPTH_STARS.length; i++) {
+      const s = DEPTH_STARS[i];
+      const rx = s.x * cosY - s.z * sinY;
+      const rz1 = s.x * sinY + s.z * cosY;
+      const ry = s.y * cosP - rz1 * sinP;
+      const rz = s.y * sinP + rz1 * cosP;
+      const persp = 2.6 / Math.max(0.9, 2.8 - rz);
+      const sx = cx + rx * maxR * persp * 0.85;
+      const sy = cy + ry * maxR * persp * 0.85;
+      if (sx > 4 && sx < w - 4 && sy > 4 && sy < h - 4) {
+        ctx.beginPath();
+        ctx.arc(sx, sy, s.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Dwa delikatne pierścienie orbitalne
     const tilt = Math.max(0.24, Math.abs(Math.sin(camRef.current.pitch)) * 0.65 + 0.25);
     ctx.strokeStyle = light ? "rgba(15, 23, 42, 0.08)" : "rgba(148, 178, 214, 0.11)";
     ctx.lineWidth = 1;
@@ -123,7 +190,6 @@ export function NeuralGalaxyCanvas({ embedded = false, onAsk, onOpenScreen, onCl
       ctx.stroke();
     });
 
-    // Projekcja 3D → 2D
     const projected = view.nodes.map((node) =>
       projectNode3D(node, {
         yaw: camRef.current.yaw,
@@ -137,13 +203,11 @@ export function NeuralGalaxyCanvas({ embedded = false, onAsk, onOpenScreen, onCl
     const byId = new Map<string, ProjectedGalaxyNode>();
     for (let i = 0; i < projected.length; i++) byId.set(projected[i].node.id, projected[i]);
 
-    // Sortowanie od najdalszych do najbliższych (painter's algorithm)
     const sorted = [...projected].sort((a, b) => a.zDepth - b.zDepth);
     projectedRef.current = sorted;
 
     const activeId = selectedNode?.id || "core";
 
-    // 1) Krawędzie / połączenia semantyczne i projektowe
     for (let i = 0; i < view.edges.length; i++) {
       const e = view.edges[i];
       const a = byId.get(e.from);
@@ -175,7 +239,6 @@ export function NeuralGalaxyCanvas({ embedded = false, onAsk, onOpenScreen, onCl
     ctx.setLineDash([]);
     ctx.globalAlpha = 1;
 
-    // 2) Węzły + zbieranie kandydatów na etykiety (z wykrywaniem kolizji 2D)
     const pulse = (Math.sin(pulseRef.current) + 1) * 0.5;
     interface LabelCandidate {
       p: ProjectedGalaxyNode;
@@ -193,7 +256,6 @@ export function NeuralGalaxyCanvas({ embedded = false, onAsk, onOpenScreen, onCl
       const isHovered = p.node.id === hoveredId;
       const r = Math.max(4, p.node.radius * p.scale * (isSelected ? 1.18 : isHovered ? 1.1 : 1));
 
-      // Delikatna aureola dla rdzenia, węzła wybranego lub pilnego
       if (p.node.domain === "core" || isSelected || p.node.priority === "urgent") {
         const ringR = r + 5 + (p.node.priority === "urgent" || p.node.domain === "core" ? pulse * 4.5 : 2);
         ctx.beginPath();
@@ -203,21 +265,18 @@ export function NeuralGalaxyCanvas({ embedded = false, onAsk, onOpenScreen, onCl
         ctx.fill();
       }
 
-      // Korpus węzła
       ctx.beginPath();
       ctx.arc(p.screenX, p.screenY, r, 0, Math.PI * 2);
       ctx.fillStyle = meta.color;
       ctx.globalAlpha = p.alpha;
       ctx.fill();
 
-      // Wewnętrzny punkt świetlny (nadaje głębię kuli)
       ctx.beginPath();
       ctx.arc(p.screenX - r * 0.28, p.screenY - r * 0.28, Math.max(1.5, r * 0.32), 0, Math.PI * 2);
       ctx.fillStyle = "#ffffff";
       ctx.globalAlpha = p.alpha * 0.6;
       ctx.fill();
 
-      // Pierścień selekcji
       if (isSelected || isHovered) {
         ctx.beginPath();
         ctx.arc(p.screenX, p.screenY, r + 3.5, 0, Math.PI * 2);
@@ -241,7 +300,6 @@ export function NeuralGalaxyCanvas({ embedded = false, onAsk, onOpenScreen, onCl
       }
     }
 
-    // 3) Bezkolizyjne rysowanie etykiet (najważniejsze etykiety zawsze widoczne, nakładające się delikatnie odsuwamy)
     labelCandidates.sort((a, b) => b.rank - a.rank);
     const placed: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
     const maxChars = w < 380 ? 15 : 22;
@@ -258,7 +316,6 @@ export function NeuralGalaxyCanvas({ embedded = false, onAsk, onOpenScreen, onCl
       const bh = 18;
       const lx = Math.max(bw * 0.5 + 6, Math.min(w - bw * 0.5 - 6, p.screenX));
 
-      // Spróbuj kolejno: pod węzłem, nad węzłem, lekko niżej
       const tryYs = [p.screenY + r + 5, p.screenY - r - bh - 5, p.screenY + r + 24];
       let chosenY: number | null = null;
       for (let t = 0; t < tryYs.length; t++) {
@@ -303,12 +360,22 @@ export function NeuralGalaxyCanvas({ embedded = false, onAsk, onOpenScreen, onCl
     const tick = (now: number) => {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
-      if (autoSpin && !dragRef.current.active) {
-        camRef.current.yaw += dt * 0.24;
+      if (inViewRef.current) {
+        if (!dragRef.current.active) {
+          if (Math.abs(velRef.current.yaw) > 0.0002 || Math.abs(velRef.current.pitch) > 0.0002) {
+            camRef.current.yaw += velRef.current.yaw;
+            camRef.current.pitch = Math.max(-1.25, Math.min(1.25, camRef.current.pitch + velRef.current.pitch));
+            velRef.current.yaw *= 0.92;
+            velRef.current.pitch *= 0.92;
+          } else if (autoSpin) {
+            camRef.current.yaw += dt * 0.22;
+          }
+        }
+        pulseRef.current += dt * 2.4;
+        drawFrame();
       }
-      pulseRef.current += dt * 2.4;
-      drawFrame();
-      if (autoSpin && !lowPower) {
+      const hasInertia = Math.abs(velRef.current.yaw) > 0.0002 || Math.abs(velRef.current.pitch) > 0.0002;
+      if ((autoSpin || hasInertia) && !lowPower) {
         raf = requestAnimationFrame(tick);
       }
     };
@@ -325,10 +392,21 @@ export function NeuralGalaxyCanvas({ embedded = false, onAsk, onOpenScreen, onCl
       mo = new MutationObserver(() => drawFrame());
       mo.observe(document.body, { attributes: true, attributeFilter: ["class"] });
     }
+    let io: IntersectionObserver | null = null;
+    if (typeof IntersectionObserver !== "undefined" && stageRef.current) {
+      io = new IntersectionObserver(
+        ([entry]) => {
+          inViewRef.current = entry ? entry.isIntersecting : true;
+        },
+        { threshold: 0.02 },
+      );
+      io.observe(stageRef.current);
+    }
     return () => {
       cancelAnimationFrame(raf);
       window.removeEventListener("resize", onResize);
       mo?.disconnect();
+      io?.disconnect();
     };
   }, [autoSpin, lowPower, drawFrame]);
 
@@ -341,6 +419,7 @@ export function NeuralGalaxyCanvas({ embedded = false, onAsk, onOpenScreen, onCl
 
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     e.currentTarget.setPointerCapture?.(e.pointerId);
+    velRef.current = { yaw: 0, pitch: 0 };
     dragRef.current = { active: true, x: e.clientX, y: e.clientY, moved: false };
   };
 
@@ -351,8 +430,11 @@ export function NeuralGalaxyCanvas({ embedded = false, onAsk, onOpenScreen, onCl
       if (Math.abs(dx) > 3 || Math.abs(dy) > 3) dragRef.current.moved = true;
       dragRef.current.x = e.clientX;
       dragRef.current.y = e.clientY;
-      camRef.current.yaw += dx * 0.0085;
-      camRef.current.pitch = Math.max(-1.25, Math.min(1.25, camRef.current.pitch + dy * 0.0075));
+      const dyaw = dx * 0.0085;
+      const dpitch = dy * 0.0075;
+      camRef.current.yaw += dyaw;
+      camRef.current.pitch = Math.max(-1.25, Math.min(1.25, camRef.current.pitch + dpitch));
+      velRef.current = { yaw: dyaw * 0.65, pitch: dpitch * 0.65 };
       drawFrame();
       return;
     }
@@ -368,6 +450,7 @@ export function NeuralGalaxyCanvas({ embedded = false, onAsk, onOpenScreen, onCl
     const wasMoved = dragRef.current.moved;
     dragRef.current.active = false;
     if (!wasMoved) {
+      velRef.current = { yaw: 0, pitch: 0 };
       const pt = toCanvasPoint(e.clientX, e.clientY);
       const hit = hitTestGalaxyNode(projectedRef.current, pt.x, pt.y);
       if (hit) {
@@ -390,6 +473,7 @@ export function NeuralGalaxyCanvas({ embedded = false, onAsk, onOpenScreen, onCl
 
   const resetCamera = () => {
     camRef.current = { yaw: 0.45, pitch: 0.24, zoom: 1.04 };
+    velRef.current = { yaw: 0, pitch: 0 };
     drawFrame();
   };
 
@@ -467,7 +551,7 @@ export function NeuralGalaxyCanvas({ embedded = false, onAsk, onOpenScreen, onCl
           <Compass size={13} aria-hidden="true" />
           <span>
             {graph.isBlueprint
-              ? "Mapa startowa · przeciągnij, aby obrócić 3D"
+              ? "Mapa startowa · dodaj węzeł poniżej lub przeciągnij 3D"
               : `${view.nodes.length} węzłów · ${view.edges.length} połączeń`}
           </span>
         </div>
@@ -478,7 +562,33 @@ export function NeuralGalaxyCanvas({ embedded = false, onAsk, onOpenScreen, onCl
         )}
       </div>
 
-      {/* Szybki wybór węzłów dla klawiatury i telefonów */}
+      {/* Błyskawiczne dodawanie myśli lub zadania wprost do konstelacji 3D */}
+      <form className="galaxy-quick-capture" onSubmit={handleQuickCapture}>
+        <button
+          type="button"
+          className="galaxy-kind-toggle"
+          onClick={() => setQuickKind((k) => (k === "task" ? "memory" : "task"))}
+          title="Przełącz typ dodawanego węzła: Zadanie albo Pamięć"
+        >
+          {quickKind === "task" ? "Zadanie" : "Pamięć"}
+        </button>
+        <input
+          type="text"
+          value={quickDraft}
+          onChange={(e) => setQuickDraft(e.target.value)}
+          placeholder={quickKind === "task" ? "Dodaj zadanie do Galaktyki 3D…" : "Zapisz myśl / fakt w Galaktyce 3D…"}
+          aria-label="Dodaj nowy węzeł do Galaktyki 3D"
+        />
+        <button
+          type="submit"
+          className="btn primary"
+          disabled={!quickDraft.trim()}
+          style={{ width: "auto", marginTop: 0, minHeight: 44, padding: "0 12px", fontSize: 12 }}
+        >
+          <Plus size={14} /> Dodaj
+        </button>
+      </form>
+
       {view.nodes.length > 0 && (
         <div className="galaxy-node-strip" aria-label="Lista węzłów w widoku">
           {view.nodes.slice(0, 12).map((n) => (
@@ -495,7 +605,6 @@ export function NeuralGalaxyCanvas({ embedded = false, onAsk, onOpenScreen, onCl
         </div>
       )}
 
-      {/* Inspektor wybranego węzła */}
       {selectedNode && (
         <div className="galaxy-inspector">
           <div className="galaxy-inspector-head">
@@ -554,7 +663,12 @@ export default function NeuralGalaxy({
 }) {
   return (
     <Modal
-      title="🌌 Galaktyka 3D — Mapa Twojego Świata"
+      title={
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+          <Orbit size={18} strokeWidth={1.9} />
+          <span>Galaktyka 3D — Mapa Twojego Świata</span>
+        </span>
+      }
       ariaLabel="Galaktyka 3D"
       className="panel-xl"
       onClose={onClose}

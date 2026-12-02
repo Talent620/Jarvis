@@ -59,8 +59,13 @@ import { useEscape } from "../hooks/useEscape";
 import { useModalFocusTrap } from "./Modal";
 import ModalControlCard from "./ModalControlCard";
 import ColabAutoControlCard from "./ColabAutoControlCard";
+import Hologram from "./Hologram";
 import { isModalServerlessUrl, wakeModalGpu } from "../lib/modalControl";
-import { maybeAutoStartColabInBackground } from "../lib/colabAutoLauncher";
+import {
+  hasColabApiCredentials,
+  maybeAutoStartColabInBackground,
+  startAndConnectColabAuto,
+} from "../lib/colabAutoLauncher";
 import type { Msg } from "../lib/providers/types";
 
 type Engine = "jarvis-live" | "gemini" | "loop";
@@ -101,15 +106,24 @@ function pickInitialEngine(geminiKey: string): Engine {
 
 export default function LiveOverlay({
   onClose,
+  onOpenSettings,
   recentMessages,
   onSyncTranscript,
 }: {
   onClose: () => void;
+  onOpenSettings?: () => void;
   recentMessages?: { role: "user" | "assistant"; text: string }[];
   onSyncTranscript?: (turns: LiveSyncedTurn[]) => void;
 }) {
   const geminiKey = primaryKey("gemini");
   const liveVoiceUrl = store.settings.liveVoiceUrl || "http://127.0.0.1:3230";
+  const [liveAvatar, setLiveAvatar] = useState<"orb" | "hologram">(() => {
+    try {
+      return localStorage.getItem("jarvis.avatar.mode") === "hologram" ? "hologram" : "orb";
+    } catch {
+      return "orb";
+    }
+  });
 
   const [engine, setEngine] = useState<Engine>(() => pickInitialEngine(geminiKey));
   const [liveServerAvailable, setLiveServerAvailable] = useState(false);
@@ -554,7 +568,7 @@ export default function LiveOverlay({
 
     if (!hasUsableBrain()) {
       setState("error");
-      setDetail("Brak aktywnego mózgu AI. Kliknij „🚀 Połącz Colab (1 klik)” poniżej albo dodaj klucz w ⚙ Ustawienia.");
+      setDetail("Wybierz silnik rozmowy poniżej: uruchom Google Colab GPU, wykryj lokalną Ollamę, włącz model w urządzeniu (0 zł) lub dodaj klucz API.");
       return;
     }
 
@@ -947,6 +961,23 @@ export default function LiveOverlay({
           <div className="live-hud-right">
             <button
               type="button"
+              className={`live-badge clickable ${liveAvatar === "hologram" ? "ok" : ""}`}
+              onClick={() => {
+                const next = liveAvatar === "orb" ? "hologram" : "orb";
+                setLiveAvatar(next);
+                try {
+                  localStorage.setItem("jarvis.avatar.mode", next);
+                } catch {
+                  /* ignore */
+                }
+              }}
+              aria-pressed={liveAvatar === "hologram"}
+              title="Przełącz awatar rozmowy: Kula Orb albo Portret Hologram 3D"
+            >
+              {liveAvatar === "hologram" ? "👤 3D" : "◉ Orb"}
+            </button>
+            <button
+              type="button"
               className="live-badge clickable"
               title="Przełącz model na żywo (Colab GPU / chmura / lokalny)"
               onClick={() => {
@@ -1248,7 +1279,7 @@ export default function LiveOverlay({
           </div>
         )}
 
-        {/* SCENA GŁÓWNA: Kinowy Orb + Podgląd Kamery PiP + 15-słupkowy Equalizer Live */}
+        {/* SCENA GŁÓWNA: Kinowy Orb / Hologram 3D + Podgląd Kamery PiP + 15-słupkowy Equalizer Live */}
         <div className="live-stage">
           <div className="brand" style={{ textAlign: "center", marginBottom: 4 }}>
             {brand()}
@@ -1260,19 +1291,45 @@ export default function LiveOverlay({
           </div>
 
           <div className="live-orb-stage">
-            <div
-              className="orb-wrap live-orb-wrap"
-              style={{ transform: "scale(1.36)", margin: "12px 0", cursor: "pointer" }}
-              onClick={handlePrimaryVoiceButton}
-              title={state === "speaking" || state === "thinking" ? "Kliknij, aby przerwać" : "Kliknij, aby wyciszyć / wznowić"}
-            >
-              <div className={`orb ${orbClass}`}>
-                <div className="ring r1" />
-                <div className="ring r2" />
-                <div className="ring r3" />
-                <div className="core" ref={coreRef} />
+            {liveAvatar === "hologram" ? (
+              <div style={{ width: "min(92vw, 390px)", margin: "4px auto" }}>
+                <Hologram
+                  state={
+                    state === "speaking"
+                      ? "speaking"
+                      : state === "listening"
+                        ? "listening"
+                        : state === "thinking"
+                          ? "thinking"
+                          : "idle"
+                  }
+                  label={
+                    muted
+                      ? "Mikrofon wyciszony"
+                      : !hasUsableBrain() && state === "error"
+                        ? "Gotowy do konfiguracji silnika"
+                        : state === "thinking" && thinkingElapsedMs > 0
+                          ? `Myślę… (${(thinkingElapsedMs / 1000).toFixed(1)} s)`
+                          : LABEL[state] || state
+                  }
+                  onActivate={handlePrimaryVoiceButton}
+                />
               </div>
-            </div>
+            ) : (
+              <div
+                className="orb-wrap live-orb-wrap"
+                style={{ transform: "scale(1.36)", margin: "12px 0", cursor: "pointer" }}
+                onClick={handlePrimaryVoiceButton}
+                title={state === "speaking" || state === "thinking" ? "Kliknij, aby przerwać" : "Kliknij, aby wyciszyć / wznowić"}
+              >
+                <div className={`orb ${orbClass}`}>
+                  <div className="ring r1" />
+                  <div className="ring r2" />
+                  <div className="ring r3" />
+                  <div className="core" ref={coreRef} />
+                </div>
+              </div>
+            )}
 
             {/* Pływający podgląd kamery PiP (działa na Colab Vision + Cloud Vision!) */}
             {camOn && engine !== "gemini" && (
@@ -1313,13 +1370,17 @@ export default function LiveOverlay({
             ))}
           </div>
 
-          <div className="orb-status" style={{ fontSize: 15, fontWeight: 700, marginTop: 6 }} aria-live="polite">
-            {muted
-              ? "🔇 Mikrofon wyciszony"
-              : state === "thinking" && thinkingElapsedMs > 0
-                ? `Myślę… (${(thinkingElapsedMs / 1000).toFixed(1)} s)`
-                : LABEL[state] || state}
-          </div>
+          {liveAvatar === "orb" && (
+            <div className="orb-status" style={{ fontSize: 15, fontWeight: 700, marginTop: 6 }} aria-live="polite">
+              {muted
+                ? "🔇 Mikrofon wyciszony"
+                : !hasUsableBrain() && state === "error"
+                  ? "Gotowy do konfiguracji — wybierz silnik rozmowy"
+                  : state === "thinking" && thinkingElapsedMs > 0
+                    ? `Myślę… (${(thinkingElapsedMs / 1000).toFixed(1)} s)`
+                    : LABEL[state] || state}
+            </div>
+          )}
 
           {state === "speaking" && handsFreeBargeIn && !muted && engine === "loop" && (
             <div className="live-barge-hint">🎙 Mów w dowolnej chwili — przerwę natychmiast</div>
@@ -1332,13 +1393,103 @@ export default function LiveOverlay({
           )}
         </div>
 
-        {/* Komunikaty błędów i 1-klik auto-naprawa */}
+        {/* Spokojny kreator startowy (gdy brak klucza/silnika) albo 1-klik auto-naprawa przy usterce połączenia */}
         {detail && (
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8, maxWidth: 460, margin: "4px 0 0" }}>
-            <p className="muted" style={{ textAlign: "center", margin: 0, color: state === "error" ? "var(--danger, #ff6b6b)" : undefined }}>
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8, maxWidth: 520, margin: "4px auto 0" }}>
+            <p
+              className="muted"
+              style={{
+                textAlign: "center",
+                margin: 0,
+                fontSize: 12.5,
+                color: state === "error" && hasUsableBrain() ? "var(--danger, #ff6b6b)" : undefined,
+              }}
+            >
               {detail}
             </p>
             {(() => {
+              const unconfigured = !hasUsableBrain() && state === "error";
+              if (unconfigured) {
+                return (
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
+                    <button
+                      type="button"
+                      className="btn primary"
+                      style={{ width: "auto", marginTop: 0, padding: "8px 14px", fontSize: 12, minHeight: 44 }}
+                      disabled={colabActionBusy}
+                      onClick={async () => {
+                        if (hasColabApiCredentials()) {
+                          setColabActionBusy(true);
+                          toast("🚀 Uruchamiam i łączę Google Colab GPU z wnętrza JARVIS-a…");
+                          try {
+                            const out = await startAndConnectColabAuto();
+                            toast(out.message);
+                            if (out.ok) {
+                              setEngine("loop");
+                              startEngine("loop");
+                            }
+                          } finally {
+                            setColabActionBusy(false);
+                          }
+                        } else {
+                          const clip = await connectColabFromClipboard();
+                          if (clip.ok) {
+                            toast(`🚀 ${clip.message}`);
+                            setEngine("loop");
+                            startEngine("loop");
+                          } else {
+                            setShowStudioDrawer(true);
+                            toast("Otwarto panel Studio — zaloguj Google Colab 1 klikiem lub wklej URL tunelu.");
+                          }
+                        }
+                      }}
+                    >
+                      🚀 Uruchom / Połącz Colab GPU
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ width: "auto", marginTop: 0, padding: "8px 14px", fontSize: 12, minHeight: 44 }}
+                      onClick={async () => {
+                        toast("✨ Szukam lokalnej Ollamy i dostępnych silników…");
+                        const res = await runAutonomousZeroFrictionSetup();
+                        toast(res.summary);
+                        startEngine("loop");
+                      }}
+                    >
+                      ✨ Wykryj lokalną Ollamę
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ width: "auto", marginTop: 0, padding: "8px 14px", fontSize: 12, minHeight: 44 }}
+                      onClick={async () => {
+                        store.setSettings({ localStt: true });
+                        const res = await runAutonomousZeroFrictionSetup({ allowWebllmFallback: true });
+                        toast(res.summary);
+                        setEngine("loop");
+                        startEngine("loop");
+                      }}
+                    >
+                      📱 Start w urządzeniu (0 zł)
+                    </button>
+                    {onOpenSettings && (
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{ width: "auto", marginTop: 0, padding: "8px 14px", fontSize: 12, minHeight: 44 }}
+                        onClick={() => {
+                          close();
+                          onOpenSettings();
+                        }}
+                      >
+                        ⚙ Dodaj klucz API
+                      </button>
+                    )}
+                  </div>
+                );
+              }
+
               const needsStt = /rozpoznawani|whisper|stt/i.test(detail) && !store.settings.localStt;
               const needsMic = /mikrofon|uprawnieni|not-allowed|odmow/i.test(detail);
               const needsColab = /colab|trycloudflare|wygas/i.test(detail);
@@ -1350,7 +1501,7 @@ export default function LiveOverlay({
                     <button
                       type="button"
                       className="btn primary"
-                      style={{ width: "auto", marginTop: 0, padding: "7px 12px", fontSize: 12 }}
+                      style={{ width: "auto", marginTop: 0, padding: "7px 12px", fontSize: 12, minHeight: 44 }}
                       onClick={() => {
                         store.setSettings({ localStt: true });
                         toast("🎙 Włączono darmowy Whisper w urządzeniu — wznawiam nasłuch…");
@@ -1364,7 +1515,7 @@ export default function LiveOverlay({
                     <button
                       type="button"
                       className="btn primary"
-                      style={{ width: "auto", marginTop: 0, padding: "7px 12px", fontSize: 12 }}
+                      style={{ width: "auto", marginTop: 0, padding: "7px 12px", fontSize: 12, minHeight: 44 }}
                       onClick={async () => {
                         const ok = await ensureMicPermission();
                         if (ok) {
@@ -1382,7 +1533,7 @@ export default function LiveOverlay({
                     <button
                       type="button"
                       className="btn primary"
-                      style={{ width: "auto", marginTop: 0, padding: "7px 12px", fontSize: 12 }}
+                      style={{ width: "auto", marginTop: 0, padding: "7px 12px", fontSize: 12, minHeight: 44 }}
                       onClick={() => void handleQuickConnectColab()}
                     >
                       🚀 Połącz Colab (1 klik)
@@ -1392,7 +1543,7 @@ export default function LiveOverlay({
                     <button
                       type="button"
                       className="btn"
-                      style={{ width: "auto", marginTop: 0, padding: "7px 12px", fontSize: 12 }}
+                      style={{ width: "auto", marginTop: 0, padding: "7px 12px", fontSize: 12, minHeight: 44 }}
                       onClick={async () => {
                         toast("✨ Naprawiam i dobieram działający mózg…");
                         const res = await runAutonomousZeroFrictionSetup();
