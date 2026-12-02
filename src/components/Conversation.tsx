@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from "react";
-import { Check, Copy, RotateCw, Volume2 } from "lucide-react";
+import { Calendar, Check, Copy, Globe, Mail, Orbit, RotateCw, Volume2 } from "lucide-react";
 import type { ChatMessage } from "../types";
 import TypeText from "./TypeText";
 import { speak } from "../lib/voice";
@@ -18,6 +18,7 @@ import { buildGuardianHomeWhisper, loadLifeCompass } from "../lib/lifeCompass";
 import ErrorRemedyCard from "./ErrorRemedyCard";
 import { runAutonomousZeroFrictionSetup } from "../lib/autoSetup";
 import { connectColabFromClipboard } from "../lib/colabConnect";
+import { hasColabApiCredentials, startAndConnectColabAuto } from "../lib/colabAutoLauncher";
 import { toast } from "../lib/toast";
 
 // Akcje pod odpowiedzią: odsłuchaj + kopiuj (z potwierdzeniem ✓) + regeneruj.
@@ -183,6 +184,8 @@ export default function Conversation({
   onForge,
   onFlow,
   onSoul,
+  onGalaxy,
+  onWeb,
   onUpdate,
   updateBadge,
   tasksToday,
@@ -202,6 +205,8 @@ export default function Conversation({
   onForge?: () => void;
   onFlow?: () => void;
   onSoul?: () => void;
+  onGalaxy?: () => void;
+  onWeb?: () => void;
   onUpdate?: () => void;
   updateBadge?: string;
   tasksToday?: number;
@@ -223,6 +228,8 @@ export default function Conversation({
   const jumpToLatest = () => { atBottomRef.current = true; setShowJump(false); endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); };
 
   useEffect(() => {
+    // Na pustym ekranie startowym NIE przewijaj w dół (na wąskim telefonie ucinało powitanie i kartę startową!).
+    if (!messages.length && !interim) return;
     // Auto-przewijaj TYLKO, gdy użytkownik jest na dole — nie wyrywaj go z czytania historii.
     if (atBottomRef.current) endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages.length, interim, liveId, thinking]);
@@ -336,8 +343,8 @@ export default function Conversation({
               )}
             </div>
           )}
-          {/* 🪽 Anioł Stróż — żywa, czuła karta prowadzenia (zawsze dopasowana do pory dnia, Kapsuł Czasu i Przymierza) */}
-          {onSoul && (() => {
+          {/* 🪽 Anioł Stróż — żywa karta prowadzenia (gdy mózg już skonfigurowany — na czystym starcie nie przytłacza początkującego) */}
+          {onSoul && !needsSetup && (() => {
             let whisper: ReturnType<typeof buildGuardianHomeWhisper> | null = null;
             try { whisper = buildGuardianHomeWhisper(loadLifeCompass(), Date.now()); } catch { /* defensywnie */ }
             if (!whisper) return null;
@@ -350,22 +357,20 @@ export default function Conversation({
                   <button type="button" className="chip on" style={{ minHeight: 44 }} onClick={onSoul}>
                     🪽 {whisper.primaryLabel}
                   </button>
-                  {!needsSetup && (
-                    <button
-                      type="button"
-                      className="chip"
-                      style={{ minHeight: 44 }}
-                      onClick={() => {
-                        store.setSettings({ personalityMode: "ANIOL_STROZ" });
-                        onSuggest(
-                          whisper!.chatPrompt ||
-                            "Pogadaj ze mną szczerze jak mój anioł stróż i lojalny kumpel — sprawdź jak się mam i pomóż mi mądrze przeżyć ten dzień.",
-                        );
-                      }}
-                    >
-                      💬 Pogadaj ze mną
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    className="chip"
+                    style={{ minHeight: 44 }}
+                    onClick={() => {
+                      store.setSettings({ personalityMode: "ANIOL_STROZ" });
+                      onSuggest(
+                        whisper!.chatPrompt ||
+                          "Pogadaj ze mną szczerze jak mój anioł stróż i lojalny kumpel — sprawdź jak się mam i pomóż mi mądrze przeżyć ten dzień.",
+                      );
+                    }}
+                  >
+                    💬 Pogadaj ze mną
+                  </button>
                 </div>
               </div>
             );
@@ -421,36 +426,42 @@ export default function Conversation({
             </div>
           )}
           {needsSetup ? (
-            <div className="journal-card" style={{ marginTop: 16, padding: "12px 14px", maxWidth: 460, marginInline: "auto" }}>
-              <p className="notice" style={{ marginBottom: 10 }}>{t("empty.needsSetup", lang)}</p>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
+            <div className="home-setup-card">
+              <p className="home-setup-note">{t("empty.needsSetup", lang)}</p>
+              <div className="home-setup-actions">
                 <button
                   type="button"
                   className="btn primary"
-                  style={{ width: "auto", marginTop: 0, minHeight: 42 }}
+                  style={{ width: "auto", marginTop: 0, minHeight: 44 }}
                   onClick={async () => {
                     toast("✨ Wykrywam lokalną Ollamę, głos i ustawienia…");
                     const res = await runAutonomousZeroFrictionSetup();
                     toast(res.summary);
                   }}
                 >
-                  ✨ Ustaw automatycznie
+                  ✨ {t("empty.autoSetup", lang)}
                 </button>
                 <button
                   type="button"
                   className="btn"
-                  style={{ width: "auto", marginTop: 0, minHeight: 42 }}
+                  style={{ width: "auto", marginTop: 0, minHeight: 44 }}
                   onClick={async () => {
-                    const res = await connectColabFromClipboard();
-                    toast(res.ok ? `🚀 ${res.message}` : `⚠ ${res.message}`);
+                    if (hasColabApiCredentials()) {
+                      toast("🚀 Uruchamiam serwer Google Colab GPU w chmurze…");
+                      const res = await startAndConnectColabAuto();
+                      toast(res.ok ? `🚀 ${res.message}` : `⚠ ${res.message}`);
+                    } else {
+                      const res = await connectColabFromClipboard();
+                      toast(res.ok ? `🚀 ${res.message}` : `⚠ ${res.message}`);
+                    }
                   }}
                 >
-                  🚀 Połącz Colab (1 klik)
+                  🚀 {hasColabApiCredentials() ? t("empty.startColab", lang) : t("empty.connectColab", lang)}
                 </button>
                 <button
                   type="button"
                   className="btn"
-                  style={{ width: "auto", marginTop: 0, minHeight: 42 }}
+                  style={{ width: "auto", marginTop: 0, minHeight: 44 }}
                   onClick={() => onOpenKeys?.()}
                 >
                   🔑 {t("empty.addKey", lang)}
@@ -458,18 +469,18 @@ export default function Conversation({
                 <button
                   type="button"
                   className="btn"
-                  style={{ width: "auto", marginTop: 0, minHeight: 42 }}
+                  style={{ width: "auto", marginTop: 0, minHeight: 44 }}
                   onClick={async () => {
                     const res = await runAutonomousZeroFrictionSetup({ allowWebllmFallback: true });
                     toast(res.summary);
                   }}
                 >
-                  📱 Start 0 zł offline
+                  📱 {t("empty.startOffline", lang)}
                 </button>
               </div>
             </div>
           ) : (
-            <div className="chips" style={{ justifyContent: "center", flexWrap: "wrap", marginTop: 16 }}>
+            <div className="chips" style={{ justifyContent: "center", flexWrap: "wrap", marginTop: 14 }}>
               {suggestions.map((sg) => (
                 <button key={sg} className="chip" onClick={() => onSuggest(sg)}>
                   {sg}
@@ -477,19 +488,71 @@ export default function Conversation({
               ))}
             </div>
           )}
-          <p className="muted" style={{ marginTop: 18, fontSize: 13, lineHeight: 1.6 }}>
+
+          {/* 4 czytelne karty startowe — początkujący od razu widzi, co może zrobić 1 kliknięciem */}
+          <div className="starter-section" aria-label={t("empty.startersTitle", lang)}>
+            <div className="starter-section-label">{t("empty.startersTitle", lang)}</div>
+            <div className="starter-grid">
+              <button
+                type="button"
+                className="starter-card"
+                onClick={() => onSuggest(t("empty.starter.planPrompt", lang))}
+              >
+                <span className="starter-ico"><Calendar size={17} strokeWidth={1.9} aria-hidden="true" /></span>
+                <span className="starter-copy">
+                  <strong>{t("empty.starter.plan", lang)}</strong>
+                  <small>{t("empty.starter.planDesc", lang)}</small>
+                </span>
+              </button>
+              <button
+                type="button"
+                className="starter-card"
+                onClick={() => onSuggest(t("empty.starter.offerPrompt", lang))}
+              >
+                <span className="starter-ico"><Mail size={17} strokeWidth={1.9} aria-hidden="true" /></span>
+                <span className="starter-copy">
+                  <strong>{t("empty.starter.offer", lang)}</strong>
+                  <small>{t("empty.starter.offerDesc", lang)}</small>
+                </span>
+              </button>
+              <button
+                type="button"
+                className="starter-card"
+                onClick={() => (onWeb ? onWeb() : requestScreen("web"))}
+              >
+                <span className="starter-ico"><Globe size={17} strokeWidth={1.9} aria-hidden="true" /></span>
+                <span className="starter-copy">
+                  <strong>{t("empty.starter.web", lang)}</strong>
+                  <small>{t("empty.starter.webDesc", lang)}</small>
+                </span>
+              </button>
+              <button
+                type="button"
+                className="starter-card is-pioneer"
+                onClick={() => (onGalaxy ? onGalaxy() : requestScreen("galaxy"))}
+              >
+                <span className="starter-ico"><Orbit size={17} strokeWidth={1.9} aria-hidden="true" /></span>
+                <span className="starter-copy">
+                  <strong>{t("empty.starter.galaxy", lang)}</strong>
+                  <small>{t("empty.starter.galaxyDesc", lang)}</small>
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <p className="muted" style={{ marginTop: 16, fontSize: 12.5, lineHeight: 1.6 }}>
             {t("empty.hint", lang)}
           </p>
           {/* Nawyk: seria dni + dowód, że inwestycja procentuje. */}
           {(streak >= 2 || recap) && (
-            <p style={{ marginTop: 14, fontSize: 12.5, color: "var(--text-dim)" }}>
+            <p style={{ marginTop: 10, fontSize: 12.5, color: "var(--text-dim)" }}>
               {streak >= 2 && <b style={{ color: "var(--gold)" }}>🔥 {streak} dni z rzędu</b>}
               {streak >= 2 && recap ? " · " : ""}
               {recap}
             </p>
           )}
-          {/* Przewagi nad ChatGPT/Gemini — widoczne od pierwszej sekundy (research: ludzie nie wiedzą, że to mają). */}
-          <p style={{ marginTop: 14, fontSize: 12, letterSpacing: 0.3, color: "var(--cyan-dim)", opacity: 0.85 }}>
+          {/* Przewagi nad ChatGPT/Gemini — widoczne od pierwszej sekundy. */}
+          <p style={{ marginTop: 10, fontSize: 12, letterSpacing: 0.25, color: "var(--cyan-dim)", opacity: 0.9 }}>
             {t("edge.badges", lang)}
           </p>
         </div>

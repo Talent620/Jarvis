@@ -25,6 +25,7 @@ export default function More({
   onForge,
   onFlow,
   onSoul,
+  onGalaxy,
   onUpdate,
   onGrowthDay,
   onCandidates,
@@ -72,6 +73,7 @@ export default function More({
   onForge?: () => void;
   onFlow?: () => void;
   onSoul?: () => void;
+  onGalaxy?: () => void;
   onUpdate?: () => void;
   onGrowthDay: () => void;
   onCandidates: () => void;
@@ -109,6 +111,7 @@ export default function More({
 
   // Każda funkcja: krótka NAZWA (na kafelku) + OPIS (podtytuł kafelka i pole wyszukiwania).
   const items = [
+    ...(onGalaxy ? [{ id: "galaxy", icon: "🌌", name: "Galaktyka 3D", desc: "Interaktywna mapa 3D zadań, projektów, klientów i pamięci", fn: onGalaxy }] : []),
     ...(onSoul ? [{ id: "soul", icon: "🪽", name: "Anioł Stróż", desc: "Kompas Życia, 7 filarów, Przymierze, Skarbiec Zwycięstw i Oddech", fn: onSoul }] : []),
     ...(onForge ? [{ id: "forge", icon: "⚒", name: "Jarvis Forge", desc: "Autonomiczny inżynier: buduj, naprawiaj, testuj (0 USD)", fn: onForge }] : []),
     ...(onFlow ? [{ id: "flow", icon: "⚡", name: "Tryb Flow", desc: "Reżyser skupienia: sprinty, Parking Myśli, dźwięk offline", fn: onFlow }] : []),

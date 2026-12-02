@@ -9,7 +9,7 @@ import ScreenSkeleton from "./ScreenSkeleton";
 export default function ScreenBoundary({ children, name, onBack }: { children: ReactNode; name?: string; onBack?: () => void }) {
   return (
     <ErrorBoundary label={name ? `ekranu „${name}"` : "ekranu"} onBack={onBack}>
-      <Suspense fallback={<ScreenSkeleton name={name} />}>{children}</Suspense>
+      <Suspense fallback={<ScreenSkeleton name={name} onClose={onBack} />}>{children}</Suspense>
     </ErrorBoundary>
   );
 }

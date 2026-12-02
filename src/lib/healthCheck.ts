@@ -306,10 +306,16 @@ export function featureChecks(s = store.settings): HealthItem[] {
       : { id: "n8n", icon: "⚙", title: "Automatyzacje (n8n)", status: "info", detail: "Opcjonalne. Podłącz n8n w ⚙ → Integracje, by odpalać własne automatyzacje." },
   );
 
-  // Słowo-klucz (wybudzanie głosem) — tylko na urządzeniu.
+  // Słowo-klucz (wybudzanie głosem) — tylko na urządzeniu; gdy wyłączone na desktopie, pokazuj spokojne „info” zamiast alarmującego „warn”.
   out.push(
     !wakeSupported()
-      ? { id: "wake", icon: "📢", title: "Słowo-klucz „Jarvis”", status: "warn", detail: "Dostępne w aplikacji na telefonie (Android). Tu nieaktywne." }
+      ? {
+          id: "wake",
+          icon: "📢",
+          title: "Słowo-klucz „Jarvis”",
+          status: s.wakeWord || s.backgroundWake ? "warn" : "info",
+          detail: "Wybudzanie głosem w tle działa w aplikacji mobilnej (Android). Na komputerze użyj mikrofonu lub skrótu ⌘K.",
+        }
       : s.wakeWord || s.backgroundWake
         ? { id: "wake", icon: "📢", title: "Słowo-klucz „Jarvis”", status: "ok", detail: "Wybudzanie głosem włączone — powiedz „Jarvis”." }
         : { id: "wake", icon: "📢", title: "Słowo-klucz „Jarvis”", status: "info", detail: "Wyłączone. Włącz w ⚙ → Głos, by budzić asystenta słowem „Jarvis”.",

@@ -1,7 +1,7 @@
 import { formatGoalProgress, isGoalProgressRequest } from "./lib/goalProgress";
 import { loadGoalsNewestFirst } from "./lib/goalRuntime";
 import { handleVoiceOrChatGoalCommand } from "./lib/goalVoiceBridge";
-import { Bell, Download, EyeOff, LayoutGrid, Phone, Plus, Settings, ShieldCheck } from "lucide-react";
+import { Bell, Download, EyeOff, LayoutGrid, Orbit, PanelRight, Phone, Plus, Settings, ShieldCheck } from "lucide-react";
 import { applyInterfaceCommand } from "./lib/interfaceMode";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { CommandItem } from "./lib/commandPalette";
@@ -10,6 +10,9 @@ import type { SettingsTab } from "./lib/settingsModel";
 import Orb, { type OrbState } from "./components/Orb";
 import Conversation from "./components/Conversation";
 import Composer from "./components/Composer";
+import CommandRail, { type SplitTab } from "./components/CommandRail";
+const SplitWorkspace = lazy(() => import("./components/SplitWorkspace"));
+const NeuralGalaxy = lazy(() => import("./components/NeuralGalaxy"));
 const SettingsPanel = lazy(() => import("./components/Settings"));
 const Panels = lazy(() => import("./components/Panels"));
 const LiveOverlay = lazy(() => import("./components/LiveOverlay"));
@@ -52,7 +55,7 @@ import { useWatchdog } from "./hooks/useWatchdog";
 import { valueToday, prettyMinutes } from "./lib/valueLog";
 import { rememberFact } from "./lib/memory";
 import { autoPlanDaily, autoPlanSummary } from "./lib/autoPlan";
-import { maybeAutoStartColabInBackground } from "./lib/colabAutoLauncher";
+import { hasColabApiCredentials, maybeAutoStartColabInBackground, startAndConnectColabAuto } from "./lib/colabAutoLauncher";
 import { notifySummary } from "./lib/notifyCenter";
 import { startGeneration, cancelGeneration, isCurrent } from "./lib/generation";
 import { nextNudge, markShown, type NudgeScreen } from "./lib/proactive";
@@ -294,6 +297,56 @@ export default function App() {
   const showUpdate = route.screen === "update"; const setShowUpdate = screenSetter("update");
   const showFlow = route.screen === "flow"; const setShowFlow = screenSetter("flow");
   const showSoul = route.screen === "soul"; const setShowSoul = screenSetter("soul");
+  const showGalaxy = route.screen === "galaxy"; const setShowGalaxy = screenSetter("galaxy");
+  const [railCollapsed, setRailCollapsed] = useState(() => {
+    try { return localStorage.getItem("jarvis.rail.collapsed") === "1"; } catch { return false; }
+  });
+  const [splitOpen, setSplitOpen] = useState(false);
+  const [splitTab, setSplitTab] = useState<SplitTab>("galaxy");
+  const [simpleUiMode, setSimpleUiMode] = useState(() => {
+    try { return localStorage.getItem("jarvis.ui.expert") !== "1"; } catch { return true; }
+  });
+  const toggleRailCollapsed = useCallback(() => {
+    setRailCollapsed((prev) => {
+      const next = !prev;
+      try { localStorage.setItem("jarvis.rail.collapsed", next ? "1" : "0"); } catch { /* ignore */ }
+      return next;
+    });
+  }, []);
+  const toggleSimpleUiMode = useCallback(() => {
+    setSimpleUiMode((prev) => {
+      const next = !prev;
+      try { localStorage.setItem("jarvis.ui.expert", next ? "0" : "1"); } catch { /* ignore */ }
+      toast(next ? "Tryb Prosty: czysty, spokojny interfejs" : "Tryb Ekspert: wszystkie przełączniki AI widoczne naraz");
+      return next;
+    });
+  }, []);
+  const toggleSplit = useCallback((targetTab?: SplitTab) => {
+    const isWide = typeof window !== "undefined" && window.innerWidth >= 1120;
+    if (!isWide) {
+      if (targetTab === "tasks") { openScreen("tasks"); return; }
+      if (targetTab === "projects") { openScreen("projects"); return; }
+      if (targetTab === "pulse") { openScreen("growthDay"); return; }
+      if (targetTab === "gpu") {
+        dispatch({ type: "open", screen: "settings", ctx: { tab: "voice", anchor: "set-colab" } satisfies SettingsRouteContext });
+        return;
+      }
+      openScreen("galaxy");
+      return;
+    }
+    if (!targetTab) {
+      setSplitOpen((v) => !v);
+      return;
+    }
+    setSplitTab((curTab) => {
+      if (splitOpen && curTab === targetTab) {
+        setSplitOpen(false);
+        return curTab;
+      }
+      setSplitOpen(true);
+      return targetTab;
+    });
+  }, [openScreen, splitOpen]);
   const [availableUpdate, setAvailableUpdate] = useState<UpdateInfo | null>(null);
   const [showCmd, setShowCmd] = useState(false);
   const showRecall = route.screen === "recall"; const setShowRecall = screenSetter("recall");
@@ -312,14 +365,29 @@ export default function App() {
     setVoiceUnavailableHandler((info) => setVoiceIssue(info));
     return () => setVoiceUnavailableHandler(null);
   }, []);
-  // Skrót ⌘K / Ctrl+K — globalny.
+  // Skróty globalne: ⌘K / Ctrl+K (polecenia), Ctrl+B (pasek dowodzenia), Ctrl+\ (Split-View).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && (e.key === "k" || e.key === "K")) { e.preventDefault(); setShowCmd((v) => !v); }
+      if ((e.metaKey || e.ctrlKey) && (e.key === "k" || e.key === "K")) {
+        e.preventDefault();
+        setShowCmd((v) => !v);
+        return;
+      }
+      const tag = (e.target as HTMLElement | null)?.tagName || "";
+      const typing = tag === "INPUT" || tag === "TEXTAREA" || (e.target as HTMLElement | null)?.isContentEditable;
+      if (!typing && (e.metaKey || e.ctrlKey) && (e.key === "b" || e.key === "B")) {
+        e.preventDefault();
+        toggleRailCollapsed();
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key === "\\") {
+        e.preventDefault();
+        setSplitOpen((v) => !v);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [toggleRailCollapsed]);
   // 🩺 Watchdog Szefa (self-heal + alerty) — logika w useWatchdog (wydzielona z App.tsx).
   useWatchdog(() => setShowGuardian(true));
   const [online, setOnline] = useState(typeof navigator === "undefined" ? true : navigator.onLine);
@@ -372,6 +440,7 @@ export default function App() {
     const act = (id: string, title: string, icon: string, keywords = ""): CommandItem =>
       ({ id, title, icon, keywords, group: "Akcja", run: () => actionsRef.current[id]?.() });
     return [
+      open("galaxy", "Galaktyka 3D — Mapa Wiedzy", "🌌", "galaktyka 3d mapa wiedzy graf neural spatial swiat"),
       open("settings", "Ustawienia", "⚙", "klucze model glos motyw konto api"),
       open("sales", "Pulpit Sprzedaży", "📈", "leady crm oferty klienci sprzedaz"),
       open("finance", "Finanse", "💰", "finanse projekty zysk marza cash flow kpi przychod faktury"),
@@ -1793,9 +1862,43 @@ export default function App() {
   // Nie pokazujemy naraz decyzji i tipa; reszta sygnałów żyje w Powiadomieniach.
   const nowCard = pickNowCard({ consent: !!pendingConsent, decision: !!decision, suggestion: !!(tip && store.settings.tips !== false) });
 
+  const railStats = {
+    openTasks: (store.data.tasks || []).filter((t) => !t.done).length,
+    projects: (store.data.projects || []).length,
+    leads: (store.data.leads || []).filter((l) => l.status !== "lost").length,
+    memory: (store.data.memory || []).filter((m) => !m.invalid_at).length,
+    colabOnline: colabStatus.state === "online",
+    hasBrain: hasUsableBrain(),
+  };
+
   return (
-    <div className={`app${messages.length ? " chatting" : ""}${settings.interfaceMode === "modern" ? " interface-modern" : ""}`}>
+    <div className={`app horizon-shell${messages.length ? " chatting" : ""}${settings.interfaceMode === "modern" ? " interface-modern" : ""}${splitOpen ? " has-split" : ""}${railCollapsed ? " rail-collapsed" : ""}`}>
       {booting && <Boot onDone={() => setBooting(false)} />}
+      <CommandRail
+        collapsed={railCollapsed}
+        onToggleCollapse={toggleRailCollapsed}
+        activeScreen={route.screen}
+        splitOpen={splitOpen}
+        splitTab={splitTab}
+        simpleMode={simpleUiMode}
+        onToggleSimpleMode={toggleSimpleUiMode}
+        onToggleSplit={toggleSplit}
+        onFocusChat={() => {
+          dispatch({ type: "close" });
+          setSplitOpen(false);
+        }}
+        onOpenLive={() => {
+          stopSpeaking();
+          listenerRef.current?.stop();
+          setShowLive(true);
+        }}
+        onOpenScreen={(id) => openScreen(id)}
+        onOpenMore={() => setShowMore(true)}
+        onOpenSettings={() => setShowSettings(true)}
+        onOpenGuardian={() => setShowGuardian(true)}
+        stats={railStats}
+      />
+      <div className="horizon-main">
       {clipColabCode && (
         <div className="colab-clip-banner" role="region" aria-label="Wykryto kod Google Colab w schowku">
           <div>
@@ -1909,6 +2012,17 @@ export default function App() {
                 {availableUpdate?.newer && availableUpdate.assetAvailable && (
                   <span className="topbar-update-dot" aria-hidden="true" />
                 )}
+              </button>
+              <button
+                type="button"
+                className={`icon-btn topbar-galaxy-btn${splitOpen ? " active" : ""}`}
+                onClick={() => toggleSplit("galaxy")}
+                title="Galaktyka 3D & Split-View (Ctrl+\\)"
+                aria-label="Galaktyka 3D i przestrzeń robocza"
+                aria-pressed={splitOpen}
+              >
+                <Orbit size={17} strokeWidth={1.85} className="topbar-mobile-only" />
+                <PanelRight size={17} strokeWidth={1.85} className="topbar-desktop-only" />
               </button>
               <button
                 type="button"
@@ -2071,17 +2185,17 @@ export default function App() {
                       idleStopMin > 0 &&
                       colabStatus.idleMin >= Math.max(5, idleStopMin - 5);
                     return (
-                      <div className="journal-card" style={{ padding: "8px 10px", marginTop: 8, marginBottom: 6 }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, fontSize: 12 }}>
-                          <span>
+                      <div className="journal-card" style={{ padding: "9px 11px", marginTop: 8, marginBottom: 6 }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 6, fontSize: 12 }}>
+                          <span style={{ whiteSpace: "nowrap" }}>
                             ⚡ <b>Saldo Colab:</b>{" "}
-                            <b style={{ color: barColor }}>{colabUsage.remainingPoolCu}</b> / {colabUsage.config.totalPoolCu} CU
+                            <b className="num-tab" style={{ color: barColor }}>{colabUsage.remainingPoolCu}</b> / {colabUsage.config.totalPoolCu} CU
                           </span>
-                          <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+                          <div style={{ display: "flex", gap: 4, alignItems: "center", flexWrap: "nowrap" }}>
                             <button
                               type="button"
                               className={`brain-model-chip ${colabUsage.config.smartCuSaver ? "active" : ""}`}
-                              style={{ padding: "2px 7px", fontSize: 10.5 }}
+                              style={{ padding: "3px 8px", fontSize: 10.5, whiteSpace: "nowrap" }}
                               title="Proste, krótkie pytania kieruj na 0-CU refleks/lokalny; kod, obrazy, bez cenzury i trudne na Colab GPU"
                               onClick={() => {
                                 const next = !colabUsage.config.smartCuSaver;
@@ -2094,13 +2208,13 @@ export default function App() {
                             <button
                               type="button"
                               className="brain-model-chip"
-                              style={{ padding: "2px 7px", fontSize: 11 }}
+                              style={{ padding: "3px 8px", fontSize: 10.5, whiteSpace: "nowrap" }}
                               onClick={() => {
                                 setEditingBalance((v) => !v);
                                 setBalanceDraft(String(colabUsage.remainingPoolCu));
                               }}
                             >
-                              {editingBalance ? "Anuluj" : "✏ Ustaw saldo"}
+                              {editingBalance ? "Anuluj" : "✏ Saldo"}
                             </button>
                           </div>
                         </div>
@@ -2181,6 +2295,8 @@ export default function App() {
                       <div className="brain-section-label">📡 Status wszystkich modeli na żywo</div>
                       <div style={{ display: "flex", flexDirection: "column", gap: 4, marginBottom: 6 }}>
                         {liveModels.items.slice(0, 6).map((item) => {
+                          const isOptionalLocalLive =
+                            item.id === "live" && item.state === "offline" && !settings.liveVoiceToken?.trim();
                           const dotCol =
                             item.state === "online"
                               ? "#22c55e"
@@ -2188,7 +2304,9 @@ export default function App() {
                                 ? "#38bdf8"
                                 : item.state === "checking"
                                   ? "#f59e0b"
-                                  : "#ef4444";
+                                  : isOptionalLocalLive
+                                    ? "#64748b"
+                                    : "#ef4444";
                           return (
                             <div
                               key={item.id}
@@ -2209,7 +2327,11 @@ export default function App() {
                                 {item.model ? <span className="muted">· {item.model}{item.uncensored ? " 🔓" : ""}</span> : null}
                               </span>
                               <span className="muted" style={{ flexShrink: 0, fontSize: 10.5 }}>
-                                {item.latencyMs != null ? `${item.latencyMs} ms` : item.detail || item.state}
+                                {item.latencyMs != null
+                                  ? `${item.latencyMs} ms`
+                                  : isOptionalLocalLive
+                                    ? "Opcjonalny (PC)"
+                                    : item.detail || item.state}
                               </span>
                             </div>
                           );
@@ -2318,9 +2440,27 @@ export default function App() {
                       type="button"
                       className="btn primary"
                       disabled={colabBusy}
+                      onClick={async () => {
+                        if (hasColabApiCredentials()) {
+                          toast("🚀 Uruchamiam serwer Google Colab GPU (MCP API)…");
+                          const res = await startAndConnectColabAuto();
+                          toast(res.ok ? `🚀 ${res.message}` : `⚠ ${res.message}`);
+                          if (res.ok) setShowBrainPopover(false);
+                        } else {
+                          setShowBrainPopover(false);
+                          toggleSplit("gpu");
+                        }
+                      }}
+                    >
+                      {hasColabApiCredentials() ? "🚀 Uruchom Colab GPU" : "🚀 GPU Hub (Colab / Modal)"}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={colabBusy}
                       onClick={() => void handleConnectColabFromClipboard()}
                     >
-                      {colabBusy ? "⏳ Łączę…" : "⚡ Połącz Colab (1 klik)"}
+                      {colabBusy ? "⏳ Łączę…" : "⚡ Połącz Colab (schowek)"}
                     </button>
                     <button
                       type="button"
@@ -2523,6 +2663,8 @@ export default function App() {
         onForge={() => setShowForge(true)}
         onFlow={() => setShowFlow(true)}
         onSoul={() => setShowSoul(true)}
+        onGalaxy={() => toggleSplit("galaxy")}
+        onWeb={() => { setWebContext(null); setShowWeb(true); }}
         onUpdate={() => setShowUpdate(true)}
         updateBadge={
           availableUpdate?.newer && availableUpdate.assetAvailable
@@ -2625,109 +2767,198 @@ export default function App() {
           <button type="button" className="chip" onClick={() => missionQueue.dismiss(m.id)} title="Zamknij">✕</button>
         </div>
       ))}
-      <div className="soul-bar">
-        {(["AUTO", "ANIOL_STROZ", "KUMPEL", "BOJOWY", "ADWOKAT_DIABLA"] as PersonalityMode[]).map((mode) => {
-          const active = (store.settings.personalityMode || "AUTO") === mode;
-          const label = mode === "AUTO" ? "Auto" : `${PERSONALITY_MODES[mode].badge} ${PERSONALITY_MODES[mode].label}`;
-          const hint = mode === "AUTO" ? "Router Refleks/Kora sam dobiera styl" : PERSONALITY_MODES[mode].shortHint;
-          return (
-            <button
-              key={mode}
-              type="button"
-              className={active ? "chip on" : "chip"}
-              onClick={() => {
-                store.setSettings({ personalityMode: mode });
-                toast(mode === "AUTO" ? "Osobowość: Auto (Refleks/Kora)" : `Tryb: ${PERSONALITY_MODES[mode].label}`);
-              }}
-              title={hint}
-            >
-              {label}
-            </button>
-          );
-        })}
-        <button
-          type="button"
-          className={store.settings.voiceModeProtocol ? "chip on" : "chip"}
-          onClick={() => {
-            const next = !store.settings.voiceModeProtocol;
-            store.setSettings({ voiceModeProtocol: next });
-            toast(next ? "Protokół mówionej polszczyzny: WŁ" : "Protokół mówionej polszczyzny: WYŁ");
-          }}
-          title="Krótkie, naturalne wypowiedzi pod głos (max 2–3 zdania, zero markdownu)"
-        >
-          Głos
-        </button>
-        <button
-          type="button"
-          className="chip"
-          disabled={busy}
-          onClick={() => {
-            void (async () => {
-              const topic = await requestPrompt({
-                title: "Rada Ekspertów",
-                message: "Temat dla Rady Ekspertów (Inżynier + Strateg + Krytyk):",
-                placeholder: "np. czy warto migrować z chmury na własny serwer?",
-                confirmLabel: "Zwołaj naradę",
-              });
-              if (topic && topic.trim()) void handleSend(`Narada: ${topic.trim()}`);
-            })();
-          }}
-          title="Rada Ekspertów: Inżynier-Praktyk + Strateg-Finansista + Sceptyczny Krytyk równolegle"
-        >
-          Narada
-        </button>
-        <button
-          type="button"
-          className="chip"
-          disabled={busy}
-          onClick={() => { void handleLiveVision(); }}
-          title="Oczy w terenie (Pokaż Jarvisowi): szybka klatka z tylnej kamery + krótka instrukcja głosowa"
-        >
-          Pokaż
-        </button>
-        <button
-          type="button"
-          className={store.settings.unfilteredLocal ? "chip chip-uncensored on" : "chip chip-uncensored"}
-          onClick={() => {
-            const next = !store.settings.unfilteredLocal;
-            store.setSettings({ unfilteredLocal: next });
-            if (next) {
-              const hasColab = isColabConfigured();
-              const hasOr = Boolean(store.settings.keys?.openrouter?.trim());
-              const hasOllamaUnc = Boolean(store.settings.ollamaUrl?.trim() && store.settings.ollamaModelUncensored?.trim());
-              toast(
-                hasColab
-                  ? "🔓 Tryb 18+ bez cenzury WŁ — kieruję na Google Colab GPU (Cydonia / Dolphin)."
-                  : hasOr
-                    ? "🔓 Tryb 18+ bez cenzury WŁ — kieruję na OpenRouter (Dolphin-24B Venice / Cydonia)."
-                    : hasOllamaUnc
-                      ? "🔓 Tryb 18+ bez cenzury WŁ — kieruję na lokalny model Ollama bez cenzury."
-                      : "🔓 Tryb 18+ WŁ — podepnij Colab (Cydonia/Dolphin) lub darmowy klucz OpenRouter, aby korzystać z modeli bez cenzury.",
+      <div className="soul-bar" aria-label="Tryby pracy JARVIS">
+        {simpleUiMode ? (
+          <>
+            {(() => {
+              const cur = (store.settings.personalityMode || "AUTO") as PersonalityMode;
+              const order: PersonalityMode[] = ["AUTO", "ANIOL_STROZ", "KUMPEL", "BOJOWY", "ADWOKAT_DIABLA"];
+              const label = cur === "AUTO" ? "✨ Styl: Auto" : `${PERSONALITY_MODES[cur].badge} ${PERSONALITY_MODES[cur].label}`;
+              return (
+                <button
+                  type="button"
+                  className="chip on"
+                  onClick={() => {
+                    const next = order[(order.indexOf(cur) + 1) % order.length];
+                    store.setSettings({ personalityMode: next });
+                    toast(next === "AUTO" ? "Osobowość: Auto (Refleks/Kora)" : `Tryb: ${PERSONALITY_MODES[next].label}`);
+                  }}
+                  title="Kliknij, aby przełączyć charakter odpowiedzi (Auto / Anioł Stróż / Kumpel / Bojowy / Krytyk)"
+                >
+                  {label}
+                </button>
               );
-            } else {
-              toast("🔒 Tryb 18+ WYŁ — przywrócono domyślny routing.");
-            }
-          }}
-          title="Tryb kreatywny 18+ bez cenzury (priorytet dla Cydonia-24B / Dolphin-Venice / modeli abliterated; z zachowaniem granic prawa)"
-        >
-          {store.settings.unfilteredLocal ? "🔓 18+ WŁ" : "🔓 18+"}
-        </button>
-        <button
-          type="button"
-          className={store.settings.autonomyProfile === "OPERATOR" ? "chip on" : "chip"}
-          onClick={() => {
-            const next = store.settings.autonomyProfile === "OPERATOR" ? "STANDARD" : "OPERATOR";
-            store.setSettings({ autonomyProfile: next });
-            toast(
-              next === "OPERATOR"
-                ? "Tryb Operatora: codzienne narzędzia płynnie, RiskGuard chroni hasła/płatności/wysyłki"
-                : "Tryb Standard: potwierdzenia akcji zewnętrznych",
-            );
-          }}
-          title="Profil autonomii: STANDARD vs OPERATOR (twardy RiskGuard zawsze aktywny)"
-        >
-          {store.settings.autonomyProfile === "OPERATOR" ? "Operator" : "Standard"}
-        </button>
+            })()}
+            <button
+              type="button"
+              className={store.settings.voiceModeProtocol ? "chip on" : "chip"}
+              onClick={() => {
+                const next = !store.settings.voiceModeProtocol;
+                store.setSettings({ voiceModeProtocol: next });
+                toast(next ? "Protokół mówionej polszczyzny: WŁ" : "Protokół mówionej polszczyzny: WYŁ");
+              }}
+              title="Krótkie, naturalne wypowiedzi pod głos"
+            >
+              🎙 Głos
+            </button>
+            <button
+              type="button"
+              className={store.settings.unfilteredLocal ? "chip chip-uncensored on" : "chip chip-uncensored"}
+              onClick={() => {
+                const next = !store.settings.unfilteredLocal;
+                store.setSettings({ unfilteredLocal: next });
+                if (next) {
+                  const hasColab = isColabConfigured();
+                  const hasOr = Boolean(store.settings.keys?.openrouter?.trim());
+                  const hasOllamaUnc = Boolean(store.settings.ollamaUrl?.trim() && store.settings.ollamaModelUncensored?.trim());
+                  toast(
+                    hasColab
+                      ? "🔓 Tryb 18+ bez cenzury WŁ — kieruję na Google Colab GPU (Cydonia / Dolphin)."
+                      : hasOr
+                        ? "🔓 Tryb 18+ bez cenzury WŁ — kieruję na OpenRouter (Dolphin-24B Venice / Cydonia)."
+                        : hasOllamaUnc
+                          ? "🔓 Tryb 18+ bez cenzury WŁ — kieruję na lokalny model Ollama bez cenzury."
+                          : "🔓 Tryb 18+ WŁ — podepnij Colab (Cydonia/Dolphin) lub darmowy klucz OpenRouter, aby korzystać z modeli bez cenzury.",
+                  );
+                } else {
+                  toast("🔒 Tryb 18+ WYŁ — przywrócono domyślny routing.");
+                }
+              }}
+              title="Tryb kreatywny 18+ bez cenzury"
+            >
+              {store.settings.unfilteredLocal ? "🔓 18+ WŁ" : "🔓 18+"}
+            </button>
+            <button
+              type="button"
+              className={splitOpen && splitTab === "galaxy" ? "chip on" : "chip"}
+              onClick={() => toggleSplit("galaxy")}
+              title="Otwórz interaktywną Galaktykę 3D (mapa zadań, projektów i pamięci)"
+            >
+              🌌 Galaktyka 3D
+            </button>
+            <button
+              type="button"
+              className="chip"
+              onClick={toggleSimpleUiMode}
+              title="Pokaż wszystkie zaawansowane tryby (Narada, Pokaż kamerą, Operator, wszystkie osobowości)"
+            >
+              ⚙ Więcej ▾
+            </button>
+          </>
+        ) : (
+          <>
+            {(["AUTO", "ANIOL_STROZ", "KUMPEL", "BOJOWY", "ADWOKAT_DIABLA"] as PersonalityMode[]).map((mode) => {
+              const active = (store.settings.personalityMode || "AUTO") === mode;
+              const label = mode === "AUTO" ? "Auto" : `${PERSONALITY_MODES[mode].badge} ${PERSONALITY_MODES[mode].label}`;
+              const hint = mode === "AUTO" ? "Router Refleks/Kora sam dobiera styl" : PERSONALITY_MODES[mode].shortHint;
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  className={active ? "chip on" : "chip"}
+                  onClick={() => {
+                    store.setSettings({ personalityMode: mode });
+                    toast(mode === "AUTO" ? "Osobowość: Auto (Refleks/Kora)" : `Tryb: ${PERSONALITY_MODES[mode].label}`);
+                  }}
+                  title={hint}
+                >
+                  {label}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              className={store.settings.voiceModeProtocol ? "chip on" : "chip"}
+              onClick={() => {
+                const next = !store.settings.voiceModeProtocol;
+                store.setSettings({ voiceModeProtocol: next });
+                toast(next ? "Protokół mówionej polszczyzny: WŁ" : "Protokół mówionej polszczyzny: WYŁ");
+              }}
+              title="Krótkie, naturalne wypowiedzi pod głos (max 2–3 zdania, zero markdownu)"
+            >
+              Głos
+            </button>
+            <button
+              type="button"
+              className="chip"
+              disabled={busy}
+              onClick={() => {
+                void (async () => {
+                  const topic = await requestPrompt({
+                    title: "Rada Ekspertów",
+                    message: "Temat dla Rady Ekspertów (Inżynier + Strateg + Krytyk):",
+                    placeholder: "np. czy warto migrować z chmury na własny serwer?",
+                    confirmLabel: "Zwołaj naradę",
+                  });
+                  if (topic && topic.trim()) void handleSend(`Narada: ${topic.trim()}`);
+                })();
+              }}
+              title="Rada Ekspertów: Inżynier-Praktyk + Strateg-Finansista + Sceptyczny Krytyk równolegle"
+            >
+              Narada
+            </button>
+            <button
+              type="button"
+              className="chip"
+              disabled={busy}
+              onClick={() => { void handleLiveVision(); }}
+              title="Oczy w terenie (Pokaż Jarvisowi): szybka klatka z tylnej kamery + krótka instrukcja głosowa"
+            >
+              Pokaż
+            </button>
+            <button
+              type="button"
+              className={store.settings.unfilteredLocal ? "chip chip-uncensored on" : "chip chip-uncensored"}
+              onClick={() => {
+                const next = !store.settings.unfilteredLocal;
+                store.setSettings({ unfilteredLocal: next });
+                if (next) {
+                  const hasColab = isColabConfigured();
+                  const hasOr = Boolean(store.settings.keys?.openrouter?.trim());
+                  const hasOllamaUnc = Boolean(store.settings.ollamaUrl?.trim() && store.settings.ollamaModelUncensored?.trim());
+                  toast(
+                    hasColab
+                      ? "🔓 Tryb 18+ bez cenzury WŁ — kieruję na Google Colab GPU (Cydonia / Dolphin)."
+                      : hasOr
+                        ? "🔓 Tryb 18+ bez cenzury WŁ — kieruję na OpenRouter (Dolphin-24B Venice / Cydonia)."
+                        : hasOllamaUnc
+                          ? "🔓 Tryb 18+ bez cenzury WŁ — kieruję na lokalny model Ollama bez cenzury."
+                          : "🔓 Tryb 18+ WŁ — podepnij Colab (Cydonia/Dolphin) lub darmowy klucz OpenRouter, aby korzystać z modeli bez cenzury.",
+                  );
+                } else {
+                  toast("🔒 Tryb 18+ WYŁ — przywrócono domyślny routing.");
+                }
+              }}
+              title="Tryb kreatywny 18+ bez cenzury (priorytet dla Cydonia-24B / Dolphin-Venice / modeli abliterated; z zachowaniem granic prawa)"
+            >
+              {store.settings.unfilteredLocal ? "🔓 18+ WŁ" : "🔓 18+"}
+            </button>
+            <button
+              type="button"
+              className={store.settings.autonomyProfile === "OPERATOR" ? "chip on" : "chip"}
+              onClick={() => {
+                const next = store.settings.autonomyProfile === "OPERATOR" ? "STANDARD" : "OPERATOR";
+                store.setSettings({ autonomyProfile: next });
+                toast(
+                  next === "OPERATOR"
+                    ? "Tryb Operatora: codzienne narzędzia płynnie, RiskGuard chroni hasła/płatności/wysyłki"
+                    : "Tryb Standard: potwierdzenia akcji zewnętrznych",
+                );
+              }}
+              title="Profil autonomii: STANDARD vs OPERATOR (twardy RiskGuard zawsze aktywny)"
+            >
+              {store.settings.autonomyProfile === "OPERATOR" ? "Operator" : "Standard"}
+            </button>
+            <button
+              type="button"
+              className="chip"
+              onClick={toggleSimpleUiMode}
+              title="Zwiń pasek do Trybu Prostego"
+            >
+              Zwiń ▴
+            </button>
+          </>
+        )}
       </div>
       <Composer
         onSend={handleSend}
@@ -2795,6 +3026,25 @@ export default function App() {
           </button>
         );
       })()}
+      </div>
+
+      {splitOpen && (
+        <Suspense fallback={<aside className="split-dock split-dock-loading" aria-busy="true">Otwieram przestrzeń roboczą…</aside>}>
+          <SplitWorkspace
+            tab={splitTab}
+            onChangeTab={setSplitTab}
+            onClose={() => setSplitOpen(false)}
+            onAsk={(prompt) => { void handleSend(prompt); }}
+            onOpenScreen={(id) => {
+              if (id === "settings") {
+                dispatch({ type: "open", screen: "settings", ctx: { tab: "voice", anchor: "set-colab" } satisfies SettingsRouteContext });
+              } else {
+                openScreen(id);
+              }
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* ⬢ Szef zawsze w zasięgu — centralny agent głosowy, jedno tknięcie z każdego ekranu.
           Ikonę można przeciągać (drag) — pozycja jest zapamiętywana. */}
@@ -2973,6 +3223,7 @@ export default function App() {
             onForge={() => setShowForge(true)}
             onFlow={() => setShowFlow(true)}
             onSoul={() => setShowSoul(true)}
+            onGalaxy={() => setShowGalaxy(true)}
             onUpdate={() => setShowUpdate(true)}
             onGrowthDay={() => setShowGrowthDay(true)}
             onCandidates={() => setShowCandidates(true)}
@@ -3140,6 +3391,17 @@ export default function App() {
             onStartTalk={(prompt) => {
               void handleSend(prompt);
             }}
+          />
+        </ScreenBoundary>
+      )}
+      {showGalaxy && (
+        <ScreenBoundary name="Galaktyka 3D" onBack={() => setShowGalaxy(false)}>
+          <NeuralGalaxy
+            onClose={() => setShowGalaxy(false)}
+            onAsk={(prompt) => {
+              void handleSend(prompt);
+            }}
+            onOpenScreen={(id) => openScreen(id)}
           />
         </ScreenBoundary>
       )}

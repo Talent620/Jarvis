@@ -36,11 +36,11 @@ const PERSONAS = [
 ];
 
 const TOUR = [
-  { icon: "🎙", text: "Mów albo pisz — JARVIS działa: zadania, pamięć, nawigacja, kod i system." },
-  { icon: "☎", text: "Rozmowa na żywo — naciśnij słuchawkę i rozmawiaj naturalnie jak z człowiekiem." },
-  { icon: "🚀", text: "Google Colab GPU lub lokalna Ollama — zmiana modelu jednym kliknięciem z górnego paska." },
-  { icon: "🩺", text: "Gdy cokolwiek przestanie działać — przycisk „Napraw wszystko” sam przełączy mózg i głos." },
-  { icon: "🔐", text: "Twoje dane zostają u Ciebie. Pełna kopia zapasowa zawsze w ⚙ → Dane." },
+  { icon: "🎙", text: "Mów albo pisz po polsku — JARVIS sam tworzy zadania, pamięta kontekst i otwiera moduły." },
+  { icon: "🌌", text: "Galaktyka 3D i Split-View — widzisz zadania, projekty, GPU i mapę wiedzy obok rozmowy." },
+  { icon: "☎", text: "Rozmowa Live 3.0 — naciśnij słuchawkę i rozmawiaj płynnie jak z człowiekiem, bez limitów." },
+  { icon: "🚀", text: "Google Colab GPU & Modal — uruchamiasz najmocniejsze modele jednym kliknięciem z wnętrza aplikacji." },
+  { icon: "🔐", text: "Pełna prywatność — Twoje dane i kopie zapasowe zostają na Twoim urządzeniu." },
 ];
 
 export default function Onboarding({ onDone }: { onDone: () => void }) {
@@ -150,7 +150,7 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
               </>
             ) : (
               <>
-                <p className="muted" style={{ fontSize: 13 }}>
+                <p className="muted" style={{ fontSize: 13, lineHeight: 1.55 }}>
                   Wklej <b>cokolwiek</b>: darmowy klucz{" "}
                   <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)" }}>
                     Gemini
@@ -159,12 +159,12 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
                   <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)" }}>
                     Groq
                   </a>
-                  , kod <code>jarvis-colab://</code> lub adres Ollamy — JARVIS sam wszystko ustawi.
+                  , plik <code>token.json</code> (auto-start Colab GPU), kod <code>jarvis-colab://</code> lub adres Ollamy — JARVIS sam wszystko rozpozna.
                 </p>
                 <div style={{ display: "flex", gap: 8, width: "100%" }}>
                   <input
                     value={key}
-                    placeholder="Klucz API, jarvis-colab:// lub http://127.0.0.1:11434…"
+                    placeholder="Klucz API, token.json, jarvis-colab:// lub http://127.0.0.1:11434…"
                     onChange={(e) => setKey(e.target.value)}
                     onKeyDown={(e) => e.key === "Enter" && addKey()}
                     style={{ flex: 1, minWidth: 0 }}

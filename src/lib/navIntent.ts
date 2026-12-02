@@ -48,6 +48,7 @@ export const SCREENS: ScreenDef[] = [
   { id: "flow", label: "Tryb Flow — Reżyser Skupienia", aliases: ["flow", "tryb flow", "skupienie", "tryb skupienia", "pomodoro", "focus", "parking myśli", "parking mysli"] },
   { id: "soul", label: "Anioł Stróż & Kompas Życia", aliases: ["anioł stróż", "aniol stroz", "anioł", "aniol", "kompas życia", "kompas zycia", "wartości", "wartosci", "przymierze", "skarbiec zwycięstw", "skarbiec zwyciestw", "kapsuła czasu", "kapsula czasu", "oddech"] },
   { id: "update", label: "Aktualizuj JARVIS", aliases: ["aktualizuj", "aktualizacja", "aktualizacje", "pobierz aktualizację", "pobierz aktualizacje", "nowa wersja", "update"] },
+  { id: "galaxy", label: "Galaktyka 3D — Mapa Wiedzy", aliases: ["galaktyka", "galaktyka 3d", "galaktykę", "galaktyke", "galaktykę 3d", "mapa 3d", "mapę 3d", "mape 3d", "mapa wiedzy", "neural galaxy", "graf wiedzy"] },
   { id: "admin", label: "Administrator", aliases: ["administrator", "panel admina", "licencje"] },
 ];
 
