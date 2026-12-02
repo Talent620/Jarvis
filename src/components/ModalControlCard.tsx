@@ -142,6 +142,36 @@ export default function ModalControlCard({ compact = false, onConnected }: Modal
     onConnected?.();
   };
 
+  const DEFAULT_DEPLOYED_BRAIN_URL = "https://ajozefczak59--jarvis-brain-serve.us-east.modal.run/v1";
+  const DEFAULT_DEPLOYED_VOICE_URL = "https://ajozefczak59--jarvis-voice-voiceservice-web.us-east.modal.run";
+  const [modalKeyInput, setModalKeyInput] = useState("");
+  const currentModalKey = String(store.settings.keys?.modal || "").trim();
+  const needsModalApiKey = !currentModalKey || /^tok_/i.test(currentModalKey);
+
+  const handleOneTapConnectDeployed = async () => {
+    if (busy) return;
+    const keyToSave = modalKeyInput.trim() || (!needsModalApiKey ? currentModalKey : "");
+    if (!keyToSave) {
+      setFeedback("🔑 Wpisz lub wklej swój klucz VLLM_API_KEY w polu poniżej i kliknij ponownie.");
+      toast("Wklej klucz VLLM_API_KEY poniżej");
+      return;
+    }
+    setBusy("pair");
+    try {
+      const res = await connectModalFromInput(
+        `jarvis-modal://pair?url=${encodeURIComponent(DEFAULT_DEPLOYED_BRAIN_URL)}&voice=${encodeURIComponent(DEFAULT_DEPLOYED_VOICE_URL)}&token=${encodeURIComponent(keyToSave)}&preset=${encodeURIComponent(preset)}`,
+      );
+      setFeedback(res.message);
+      toast(res.message);
+      if (res.ok) {
+        setModalKeyInput("");
+        onConnected?.();
+      }
+    } finally {
+      setBusy("");
+    }
+  };
+
   return (
     <div
       className="journal-card"
@@ -212,6 +242,29 @@ export default function ModalControlCard({ compact = false, onConnected }: Modal
         {selectedMeta.tagline} · ~{selectedMeta.estFreeHoursPerMonth} h/mies. w darmowym pakiecie $30 Modal Starter.
       </p>
 
+      {/* Szybkie 1-klik podpięcie wdrożonego serwera Modal (Brain + Voice PL) */}
+      {(!status.brainUrl || needsModalApiKey) && (
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8, alignItems: "center" }}>
+          <input
+            type="password"
+            value={modalKeyInput}
+            onChange={(e) => setModalKeyInput(e.target.value)}
+            placeholder={needsModalApiKey ? "Wklej klucz VLLM_API_KEY (sekret Modal)" : "Nowy VLLM_API_KEY (opcjonalnie)"}
+            spellCheck={false}
+            style={{ flex: "1 1 180px", fontFamily: "monospace", fontSize: 12, padding: "6px 8px", minHeight: 44 }}
+          />
+          <button
+            type="button"
+            className="btn primary"
+            style={{ width: "auto", marginTop: 0, minHeight: 44, padding: "7px 12px", fontSize: 12 }}
+            disabled={Boolean(busy)}
+            onClick={() => void handleOneTapConnectDeployed()}
+          >
+            {busy === "pair" ? "⏳ Łączę…" : "⚡ Podłącz mój serwer Modal (1 klik)"}
+          </button>
+        </div>
+      )}
+
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
         {status.brainUrl && (
           <button
@@ -280,7 +333,7 @@ export default function ModalControlCard({ compact = false, onConnected }: Modal
           <input
             value={pairInput}
             onChange={(e) => setPairInput(e.target.value)}
-            placeholder="Wklej jarvis-modal://… albo https://<workspace>--jarvis-brain-serve.modal.run"
+            placeholder="Wklej inny URL Modal (opcjonalnie: https://<workspace>--jarvis-brain-serve...modal.run)"
             spellCheck={false}
             style={{ flex: "1 1 220px", fontFamily: "monospace", fontSize: 12, padding: "6px 8px", minHeight: 44 }}
           />

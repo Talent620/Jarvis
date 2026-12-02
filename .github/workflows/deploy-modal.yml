@@ -162,27 +162,37 @@ jobs:
                   headers={"Authorization": f"Bearer {api_key}", "Content-Type": "audio/mpeg"},
                   method="POST",
               )
-              with urllib.request.urlopen(req_stt, timeout=120) as r:
-                  stt_data = json.loads(r.read().decode())
-              print(f"VOICE_STT_OK: {json.dumps(stt_data, ensure_ascii=False)}")
+              try:
+                  with urllib.request.urlopen(req_stt, timeout=120) as r:
+                      stt_data = json.loads(r.read().decode())
+                  print(f"VOICE_STT_OK: {json.dumps(stt_data, ensure_ascii=False)}", flush=True)
+              except urllib.error.HTTPError as err:
+                  body_txt = err.read().decode("utf-8", errors="ignore")
+                  sys.exit(f"VOICE_STT_HTTP_{err.code}: {body_txt}")
 
           # 2) Test Modal Brain (pierwsze wybudzenie i pobranie wag do Modal Volume + odpowiedź po polsku)
           t_b0 = time.time()
           active_model = None
-          for attempt in range(1, 7):
+          for attempt in range(1, 9):
               try:
                   req_m = urllib.request.Request(f"{brain_url}/v1/models", headers=headers_json)
                   with urllib.request.urlopen(req_m, timeout=600) as r:
                       m_data = json.loads(r.read().decode())
                   active_model = m_data["data"][0]["id"]
                   break
+              except urllib.error.HTTPError as err:
+                  body_txt = err.read().decode("utf-8", errors="ignore")[:300]
+                  print(f"[Brain wakeup attempt {attempt}/8] HTTP {err.code}: {body_txt}", flush=True)
+                  if attempt == 8:
+                      raise
+                  time.sleep(10)
               except Exception as exc:
-                  print(f"[Brain wakeup attempt {attempt}/6] {exc}")
-                  if attempt == 6:
+                  print(f"[Brain wakeup attempt {attempt}/8] {exc}", flush=True)
+                  if attempt == 8:
                       raise
                   time.sleep(10)
 
-          print(f"BRAIN_READY ({round(time.time() - t_b0, 1)}s): model={active_model}")
+          print(f"BRAIN_READY ({round(time.time() - t_b0, 1)}s): model={active_model}", flush=True)
 
           t_c0 = time.time()
           chat_payload = json.dumps({
@@ -195,11 +205,15 @@ jobs:
               "temperature": 0.2,
           }).encode("utf-8")
           req_c = urllib.request.Request(f"{brain_url}/v1/chat/completions", data=chat_payload, headers=headers_json, method="POST")
-          with urllib.request.urlopen(req_c, timeout=180) as r:
-              c_data = json.loads(r.read().decode())
+          try:
+              with urllib.request.urlopen(req_c, timeout=180) as r:
+                  c_data = json.loads(r.read().decode())
+          except urllib.error.HTTPError as err:
+              body_txt = err.read().decode("utf-8", errors="ignore")
+              sys.exit(f"BRAIN_CHAT_HTTP_{err.code}: {body_txt}")
           reply = c_data["choices"][0]["message"]["content"].strip()
           lat_ms = int((time.time() - t_c0) * 1000)
-          print(f"BRAIN_CHAT_OK ({lat_ms} ms): {reply}")
+          print(f"BRAIN_CHAT_OK ({lat_ms} ms): {reply}", flush=True)
           assert len(reply) > 3, "Pusta odpowiedź z Modal Brain"
 
           summary_path = os.environ.get("GITHUB_STEP_SUMMARY")

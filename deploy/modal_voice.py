@@ -56,6 +56,7 @@ voice_image = (
     .env(
         {
             "HF_HUB_ENABLE_HF_TRANSFER": "1",
+            "LD_LIBRARY_PATH": "/usr/local/lib/python3.12/site-packages/nvidia/cudnn/lib:/usr/local/lib/python3.12/site-packages/nvidia/cublas/lib",
             "MODAL_TTS_ENGINE": TTS_ENGINE,
             "MODAL_STT_MODEL": STT_MODEL_ID,
             "MODAL_EDGE_VOICE": DEFAULT_EDGE_VOICE,
@@ -88,6 +89,25 @@ def _ensure_nvidia_shared_libs() -> None:
                         ctypes.CDLL(so_path, mode=ctypes.RTLD_GLOBAL)
                     except Exception:
                         pass
+
+
+def _normalize_audio_to_wav16k(raw: bytes) -> tuple[bytes, str]:
+    """Konwertuje dowolny format audio (MP3, MP4/AAC z Androida, WebM, OGG, WAV) do 16 kHz mono WAV przez ffmpeg."""
+    import subprocess
+
+    try:
+        proc = subprocess.run(
+            ["ffmpeg", "-nostdin", "-loglevel", "error", "-i", "pipe:0", "-ar", "16000", "-ac", "1", "-f", "wav", "pipe:1"],
+            input=raw,
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
+        if proc.returncode == 0 and len(proc.stdout) > 44:
+            return proc.stdout, ".wav"
+    except Exception as exc:
+        print(f"[jarvis-voice] ffmpeg normalize warning: {exc}")
+    return raw, ".webm"
 
 
 def _check_auth(auth_header: str | None) -> bool:
@@ -159,38 +179,41 @@ class VoiceService:
 
         t0 = time.perf_counter()
         pl_prompt = "Naturalna polska rozmowa głosowa z JARVIS-em: zadania, pomysły, technologia, kod, codzienność."
-        with tempfile.NamedTemporaryFile(suffix=".webm", delete=True) as tmp:
-            tmp.write(raw)
+        norm_bytes, ext = _normalize_audio_to_wav16k(raw)
+        prompt_arg = pl_prompt if (language or "pl").lower().startswith("pl") else None
+
+        def _run_once(use_vad: bool) -> tuple[str, str]:
+            segments, info = self.stt.transcribe(
+                tmp.name,
+                language=language or "pl",
+                vad_filter=use_vad,
+                beam_size=1,
+                condition_on_previous_text=False,
+                initial_prompt=prompt_arg,
+            )
+            joined = " ".join(seg.text.strip() for seg in segments).strip()
+            return joined, getattr(info, "language", language or "pl")
+
+        with tempfile.NamedTemporaryFile(suffix=ext, delete=True) as tmp:
+            tmp.write(norm_bytes)
             tmp.flush()
             try:
-                segments, info = self.stt.transcribe(
-                    tmp.name,
-                    language=language or "pl",
-                    vad_filter=True,
-                    beam_size=1,
-                    condition_on_previous_text=False,
-                    initial_prompt=pl_prompt if (language or "pl").lower().startswith("pl") else None,
-                )
-                text = " ".join(seg.text.strip() for seg in segments).strip()
-            except Exception as exc:
-                if getattr(self, "stt_device", "cuda") != "cpu":
-                    print(f"[jarvis-voice] Whisper CUDA runtime fallback ({exc}) -> CPU int8")
-                    self.stt_device = "cpu"
-                    self.stt = WhisperModel("small", device="cpu", compute_type="int8")
-                    segments, info = self.stt.transcribe(
-                        tmp.name,
-                        language=language or "pl",
-                        vad_filter=True,
-                        beam_size=1,
-                        condition_on_previous_text=False,
-                        initial_prompt=pl_prompt if (language or "pl").lower().startswith("pl") else None,
-                    )
-                    text = " ".join(seg.text.strip() for seg in segments).strip()
-                else:
-                    raise
+                text, det_lang = _run_once(use_vad=True)
+            except Exception as exc1:
+                print(f"[jarvis-voice] Whisper retry without VAD/CUDA ({exc1})")
+                try:
+                    text, det_lang = _run_once(use_vad=False)
+                except Exception as exc2:
+                    if getattr(self, "stt_device", "cuda") != "cpu":
+                        print(f"[jarvis-voice] Switching Whisper to CPU int8 ({exc2})")
+                        self.stt_device = "cpu"
+                        self.stt = WhisperModel("small", device="cpu", compute_type="int8")
+                        text, det_lang = _run_once(use_vad=False)
+                    else:
+                        raise
         return {
             "text": text,
-            "language": getattr(info, "language", language or "pl"),
+            "language": det_lang,
             "latency_ms": int((time.perf_counter() - t0) * 1000),
         }
 
@@ -254,6 +277,7 @@ class VoiceService:
             return {
                 "ok": True,
                 "stt": STT_MODEL_ID,
+                "stt_device": getattr(self, "stt_device", "cuda"),
                 "tts": TTS_ENGINE,
                 "chatterbox_ready": self.tts is not None,
                 "edge_tts_ready": True,
@@ -282,7 +306,10 @@ class VoiceService:
                 raise HTTPException(status_code=413, detail="Audio payload exceeds maximum size")
             if not raw:
                 raise HTTPException(status_code=400, detail="Empty audio payload")
-            return await asyncio.to_thread(self._transcribe_bytes, raw, language)
+            try:
+                return await asyncio.to_thread(self._transcribe_bytes, raw, language)
+            except Exception as exc:
+                raise HTTPException(status_code=500, detail=f"STT transcription failed: {exc}") from exc
 
         @api.post("/v1/stt")
         async def stt_endpoint(
