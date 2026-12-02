@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-02T12:49:28.542Z",
+  "taskId": "colab-precondition-fallback",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "de265e6",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Fixed Colab MCP GPU fallback on 'Precondition check failed.' (L4 -> T4), added GitHub raw cache-buster to headless bootstrap, cleaned up orphaned VMs on stopActiveColabRuntime, and published fresh Android OTA + APK to latest and v7-jarvis-live",
+  "changedFiles": [
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/apk.json",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "roject-memory/CURRENT_STATE.json",
+    "src/lib/colabAutoLauncher.ts",
+    "tests/colabAutoLauncher.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npx vitest run tests/colabAutoLauncher.test.ts",
+      "exitCode": 0
+    },
+    {
+      "command": "android-v2.yml latest (46884071503)",
+      "exitCode": 0
+    },
+    {
+      "command": "android-v2.yml v7-jarvis-live (46884076622)",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "PASS",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "344c3bff727a8b8723e0799c52a26a6375386267",
+      "reportDigest": "9ed3e234db969a0a3989b789beabb418935c4ff304ca0dc6b966ded623c12c34",
+      "finishedAt": "2026-12-02T12:44:16.685Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "344c3bff727a8b8723e0799c52a26a6375386267",
+      "reportDigest": "3596472040a335ee78ad82a79a13db603859770415a9480b19fcff6ef7622abb",
+      "finishedAt": "2026-12-02T12:44:45.357Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu"
+    },
+    {
+      "check": "build",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "344c3bff727a8b8723e0799c52a26a6375386267",
+      "reportDigest": "c71b1a0e3af5b2b720d306967dceaeae0d017a4ef9d0ec317c7ecea7f49cb538",
+      "finishedAt": "2026-12-02T12:45:37.806Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · built in 18.08s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "User updates OTA and connects Colab GPU (AUTO/T4) seamlessly",
+  "relatedDecisions": [],
+  "redactions": 0
+}

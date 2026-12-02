@@ -1,22 +1,23 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-02T12:37:25.938Z",
+  "generatedAt": "2026-12-02T12:49:28.851Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "1e3e00a96b648c4c35010677c4f3791d64bf666b",
-    "shortCommit": "1e3e00a",
+    "commit": "344c3bff727a8b8723e0799c52a26a6375386267",
+    "shortCommit": "344c3bf",
     "branch": "feat/jarvis-live-voice",
     "dirty": true,
     "changes": [
       "M project-memory/CURRENT_STATE.json",
       " M project-memory/CURRENT_STATE.md",
+      " M project-memory/reports/apk.json",
       " M project-memory/reports/build.json",
       " M project-memory/reports/lint.json",
       " M project-memory/reports/secret-scan.json",
-      "?? project-memory/events/20261202T123725617Z-antigravity-colab-t4-gemma3-500-fix.json"
+      "?? project-memory/events/20261202T124928542Z-antigravity-colab-precondition-fallback.json"
     ],
-    "worktreeFingerprint": "479d2c34bd1c93554cfab94560a914653a47fb2bd7ce9967f43faa447be47b16"
+    "worktreeFingerprint": "e45164d9dd32195414ad0d9dcbc348c899a2b396e886bc7cfb1c666ad038f2d7"
   },
   "repository": {
     "status": "OK",
@@ -50,7 +51,7 @@
     },
     {
       "dir": "project-memory",
-      "files": 74
+      "files": 75
     },
     {
       "dir": "android",
@@ -481,6 +482,16 @@
   ],
   "recentCommits": [
     {
+      "hash": "344c3bf",
+      "date": "2026-12-02T12:43:59Z",
+      "subject": "fix(colab): fallback L4 -> T4 on 'Precondition check failed.', cache-bust notebook raw URL & cleanup orphaned VMs"
+    },
+    {
+      "hash": "de265e6",
+      "date": "2026-12-02T12:37:26Z",
+      "subject": "chore(memory): record Colab Tesla T4 HTTP 500 fix"
+    },
+    {
       "hash": "1e3e00a",
       "date": "2026-12-02T12:35:59Z",
       "subject": "fix(colab): prevent Tesla T4 Gemma3 FP16 NaN HTTP 500 & harden /v1/chat/completions"
@@ -519,25 +530,15 @@
       "hash": "b537708",
       "date": "2026-12-02T05:12:17Z",
       "subject": "chore(memory): record autonomous Colab Auto-Launcher (MCP API, Desktop CLI & headless boot)"
-    },
-    {
-      "hash": "76868d0",
-      "date": "2026-12-02T05:04:04Z",
-      "subject": "test(security): extend secretsVault audit to verify all 18 SENSITIVE_STRING_KEYS incl. Colab OAuth tokens"
-    },
-    {
-      "hash": "67e466c",
-      "date": "2026-12-02T04:55:54Z",
-      "subject": "feat(colab): autonomous self-starting & self-connecting Google Colab GPU from inside JARVIS (official Colab MCP API + Desktop CLI + headless boot)"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-02T12:36:02.989Z",
-      "commit": "1e3e00a96b648c4c35010677c4f3791d64bf666b",
-      "logPath": "project-memory/reports/logs/secret-scan-20261202T123602Z.log",
+      "finishedAt": "2026-12-02T12:44:16.685Z",
+      "commit": "344c3bff727a8b8723e0799c52a26a6375386267",
+      "logPath": "project-memory/reports/logs/secret-scan-20261202T124416Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
@@ -548,9 +549,9 @@
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-02T12:36:32.045Z",
-      "commit": "1e3e00a96b648c4c35010677c4f3791d64bf666b",
-      "logPath": "project-memory/reports/logs/lint-20261202T123603Z.log",
+      "finishedAt": "2026-12-02T12:44:45.357Z",
+      "commit": "344c3bff727a8b8723e0799c52a26a6375386267",
+      "logPath": "project-memory/reports/logs/lint-20261202T124416Z.log",
       "summary": {
         "problems": null
       },
@@ -569,17 +570,17 @@
         "tests": "Tests  3445 passed (3445)"
       },
       "status": "STALE",
-      "reason": "raport z commita ca352c7, HEAD to 1e3e00a — kod się różni",
+      "reason": "raport z commita ca352c7, HEAD to 344c3bf — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-02T12:37:25.213Z",
-      "commit": "1e3e00a96b648c4c35010677c4f3791d64bf666b",
-      "logPath": "project-memory/reports/logs/build-20261202T123632Z.log",
+      "finishedAt": "2026-12-02T12:45:37.806Z",
+      "commit": "344c3bff727a8b8723e0799c52a26a6375386267",
+      "logPath": "project-memory/reports/logs/build-20261202T124445Z.log",
       "summary": {
-        "built": "built in 18.60s"
+        "built": "built in 18.08s"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -597,11 +598,11 @@
         "digest": "sha256:2de0fa2e2833354fd62cbc608a97baf1ac497431ea0ede23922a9ae202f2f098"
       }
     ],
-    "runId": 46879057646,
-    "runSha": "ca352c7cc422f7846471cf300692509d66a6a38f",
-    "checkedAt": "2026-12-02T12:22:17.210Z",
-    "status": "STALE",
-    "reason": "APK zbudowany z ca352c7, nie z HEAD"
+    "runId": 46884076622,
+    "runSha": "344c3bff727a8b8723e0799c52a26a6375386267",
+    "checkedAt": "2026-12-02T12:49:28.254Z",
+    "status": "PASS",
+    "reason": "zielony build + asset .apk dla HEAD"
   },
   "openItems": [
     {
@@ -740,10 +741,18 @@
     ]
   },
   "events": {
-    "total": 53,
-    "valid": 53,
+    "total": 54,
+    "valid": 54,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261202T124928542Z-antigravity-colab-precondition-fallback.json",
+        "timestamp": "2026-12-02T12:49:28.542Z",
+        "agent": "antigravity",
+        "taskId": "colab-precondition-fallback",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "User updates OTA and connects Colab GPU (AUTO/T4) seamlessly"
+      },
       {
         "file": "project-memory/events/20261202T123725617Z-antigravity-colab-t4-gemma3-500-fix.json",
         "timestamp": "2026-12-02T12:37:25.617Z",
@@ -815,20 +824,12 @@
         "taskId": "colab-stability-uncensored-readability",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Opcjonalnie zbudować świeży Release Android APK i Ubuntu .deb/.AppImage na feat/jarvis-live-voice oraz przejść do Fali 1 scalania JARVIS-a (Command Center sidebar + SplitView)"
-      },
-      {
-        "file": "project-memory/events/20261201T205323879Z-antigravity-full-autonomy-always-responds.json",
-        "timestamp": "2026-12-01T20:53:23.879Z",
-        "agent": "antigravity",
-        "taskId": "full-autonomy-always-responds",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Otwórz JARVIS, kliknij Ustaw wszystko automatycznie lub wklej dowolny klucz/link Colab w czacie albo Ustawieniach i przetestuj Sprawdź odpowiedź modelu"
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261202T123725617Z-antigravity-colab-t4-gemma3-500-fix.json",
-    "text": "User restarts Colab GPU in JARVIS Apex (Stop -> Start) to pick up fixed notebook from GitHub raw"
+    "from": "project-memory/events/20261202T124928542Z-antigravity-colab-precondition-fallback.json",
+    "text": "User updates OTA and connects Colab GPU (AUTO/T4) seamlessly"
   },
   "decisions": [
     {
@@ -883,5 +884,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "6337fe2d7b6c266d512306b366990fa41be110edf7ef754d788696212f9090ac"
+  "integrity": "e5bca5ca66160c862ed481af957f0c5de6c1f61eb5db0ad5c3956dfe4076ab3a"
 }
