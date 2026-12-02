@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-02T12:37:25.617Z",
+  "taskId": "colab-t4-gemma3-500-fix",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "6d9f64f",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Fixed HTTP 500 on Colab Tesla T4 with Gemma3-12B: AUTO prefers FP16-native Qwen3-14B/Bielik-11B on non-BF16 GPUs, explicit Gemma3 on T4 uses safe FP32 compute (skipping vLLM half), preserved token_type_ids, added greedy fallback & OpenAI JSON error handling across all 3 engines",
+  "changedFiles": [
+    "JARVIS_COLAB_LIVE_PHONE.ipynb",
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "roject-memory/CURRENT_STATE.json",
+    "src/lib/providers/openai.ts",
+    "tests/colabTurboEngineAndDriveCache.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npx vitest run 6 Colab suites",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "PASS",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "1e3e00a96b648c4c35010677c4f3791d64bf666b",
+      "reportDigest": "a675ba243f4aae7201917d82af3d8189501fcdadd51d133e9ba5069d4c966f70",
+      "finishedAt": "2026-12-02T12:36:02.989Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "1e3e00a96b648c4c35010677c4f3791d64bf666b",
+      "reportDigest": "a2b95557a76dab3b7767afa109afb6a58bd3dc0ddcd4bece3bcbeb08cd0b492b",
+      "finishedAt": "2026-12-02T12:36:32.045Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu"
+    },
+    {
+      "check": "build",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "1e3e00a96b648c4c35010677c4f3791d64bf666b",
+      "reportDigest": "26c7465adc6bd6e4c24a68191e56797f8fed53eac9a857b9ad746cf994bb6964",
+      "finishedAt": "2026-12-02T12:37:25.213Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · built in 18.60s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "User restarts Colab GPU in JARVIS Apex (Stop -> Start) to pick up fixed notebook from GitHub raw",
+  "relatedDecisions": [],
+  "redactions": 0
+}
