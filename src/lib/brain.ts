@@ -518,11 +518,13 @@ export function routeOrder(
     }
   }
 
-  // 🌿 Hybrydowy Smart CU-Saver (opt-in): gdy aktywny jest Colab GPU (`modal`), a pytanie jest proste/krótkie,
-  // użyj darmowego refleksu (0 CU — np. Groq / Gemini / Ollama) na pierwszym miejscu, zachowując Colab jako zapas!
+  // 🌿 Hybrydowy Smart CU / Credit-Saver (opt-in): gdy aktywny jest Colab GPU lub Modal Serverless GPU (`modal`),
+  // a pytanie jest proste/krótkie (bez 18+ i bez wizji), użyj darmowego refleksu (0 CU / $0 — Groq / Gemini / Ollama)
+  // na pierwszym miejscu, nie wybudzając płatnego GPU bez potrzeby! Flagowe GPU zostaje jako bezpośredni zapas.
+  const isGpuCreditEndpoint = isColabModalEndpoint(s.modalUrl) || /\.modal\.run\b/i.test(String(s.modalUrl || ""));
   if (
     base[0]?.provider === "modal" &&
-    isColabModalEndpoint(s.modalUrl) &&
+    isGpuCreditEndpoint &&
     shouldUseFreeReflexToSaveColabCu(last?.content || "", {
       hasImage,
       complex,
@@ -540,7 +542,7 @@ export function routeOrder(
         provider: reflex.provider,
         model: reflex.model,
         kind: cls.kind,
-        reason: "smart-cu-saver: 0 CU refleks",
+        reason: isColabModalEndpoint(s.modalUrl) ? "smart-cu-saver: 0 CU refleks" : "smart-credit-saver: $0 refleks (Modal śpi)",
         fellBack: false,
       });
     }

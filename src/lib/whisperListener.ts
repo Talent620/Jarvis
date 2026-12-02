@@ -6,6 +6,7 @@ import { store } from "./store";
 import { setLevel } from "./audioLevel";
 import { micAudioConstraints } from "./mic";
 import { isColabVoiceAsrReady } from "./colabVoice";
+import { normalizeModalVoiceUrl } from "./modalVoice";
 import { computeAdaptiveSilenceMs } from "./liveVoicePro";
 
 // Rozpoznawanie mowy dla DESKTOPA (Electron / Linux / Windows) i natywnego APK Androida.
@@ -58,10 +59,10 @@ export class WhisperListener implements VoiceListener {
   start(lang = "pl-PL"): void {
     if (this.active) return;
     this.lang = lang.slice(0, 2) || "pl";
-    // Tor nagrywany działa, gdy mamy CZYM transkrybować: Google Colab GPU Whisper (0 zł, bez klucza),
-    // lokalny Whisper (on-device) ALBO klucz Groq (darmowy Whisper w chmurze).
-    if (!primaryKey("groq") && !store.settings.localStt && !isColabVoiceAsrReady()) {
-      this.cb.onError?.("Mowa wymaga rozpoznawania: połącz Google Colab GPU (1 klik), dodaj DARMOWY klucz Groq w ⚙ → AI albo włącz lokalny Whisper w urządzeniu.");
+    // Tor nagrywany działa, gdy mamy CZYM transkrybować: Google Colab GPU Whisper (0 zł),
+    // Modal Voice Whisper (stały URL), lokalny Whisper (on-device) ALBO darmowy klucz Groq.
+    if (!primaryKey("groq") && !store.settings.localStt && !isColabVoiceAsrReady() && !normalizeModalVoiceUrl(store.settings.modalVoiceUrl || "")) {
+      this.cb.onError?.("Mowa wymaga rozpoznawania: połącz Google Colab / Modal Voice, dodaj DARMOWY klucz Groq w ⚙ → AI albo włącz lokalny Whisper w urządzeniu.");
       this.cb.onEnd?.();
       return;
     }

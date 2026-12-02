@@ -3,10 +3,12 @@ import { fetchTimeout } from "./http";
 import { store } from "./store";
 import { transcribeLocal, localSttUsable } from "./localWhisper";
 import { isColabVoiceAsrReady, transcribeWithColabWhisper } from "./colabVoice";
+import { normalizeModalVoiceUrl, transcribeModalStt } from "./modalVoice";
 
 // Transkrypcja audio: 1) szybki Whisper na podłączonym Google Colab GPU (0 zł, bez klucza Groq),
-// 2) on-device Whisper (Transformers.js) jeśli włączone localStt,
-// 3) Groq Whisper (whisper-large-v3-turbo) — darmowy tier.
+// 2) Modal Voice Whisper large-v3-turbo (stały URL, scale-to-zero, bez klucza Groq),
+// 3) on-device Whisper (Transformers.js) jeśli włączone localStt,
+// 4) Groq Whisper (whisper-large-v3-turbo) — darmowy tier.
 
 // Mapowanie kodu języka (pl) → nazwa oczekiwana przez Whisper (polish).
 const WHISPER_LANG: Record<string, string> = { pl: "polish", en: "english", de: "german", es: "spanish", fr: "french", uk: "ukrainian", ru: "russian" };
@@ -16,6 +18,16 @@ export async function transcribeAudio(blob: Blob, lang = "pl"): Promise<{ text: 
   if (isColabVoiceAsrReady()) {
     const colab = await transcribeWithColabWhisper(blob, lang);
     if (colab && colab.text) return { text: colab.text };
+  }
+
+  // 0.5) Modal Voice Whisper large-v3-turbo (stały URL bez klikania Colaba)
+  if (normalizeModalVoiceUrl(store.settings.modalVoiceUrl || "")) {
+    try {
+      const mv = await transcribeModalStt(blob, { language: lang.slice(0, 2) || "pl" });
+      if (mv && mv.text) return { text: mv.text };
+    } catch {
+      /* fallback do on-device / Groq poniżej */
+    }
   }
 
   // 1) On-device (opcja): prywatnie, bez klucza/limitu.

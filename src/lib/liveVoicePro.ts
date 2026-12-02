@@ -89,6 +89,11 @@ export interface LiveProsody {
   label: string;
 }
 
+export interface LiveSentenceProsody extends LiveProsody {
+  exaggeration: number;
+  mood: "curious" | "excited" | "warm" | "punchy" | "neutral";
+}
+
 /** Pure: dobiera subtelną prozodię (tempo i wysokość) do persony rozmowy i bazowego tempa użytkownika. */
 export function resolveLiveProsody(persona: LivePersona | string | undefined, baseRate = 1.0): LiveProsody {
   const safeBase = Number.isFinite(baseRate) && baseRate > 0 ? baseRate : 1.0;
@@ -103,6 +108,62 @@ export function resolveLiveProsody(persona: LivePersona | string | undefined, ba
     default:
       return { rate: clampRate(safeBase * 1.03), pitchHz: 1, label: "naturalny, żywy" };
   }
+}
+
+/**
+ * Pure: dynamiczna mikro-prozodia emocjonalna DLA KAŻDEGO ZDANIA (klucz do ludzkiego brzmienia
+ * wyższego niż statyczny TTS): pytania unoszą głos, żarty/entuzjazm przyspieszają i żyją,
+ * a empatia/ważne rady zwalniają i łagodnieją. 100% ES2019 safe.
+ */
+export function resolveSentenceEmotionProsody(sentence: string, base: LiveProsody): LiveSentenceProsody {
+  const s = String(sentence || "").trim();
+  const low = s.toLowerCase();
+  const clampRate = (v: number) => Math.round(Math.max(0.75, Math.min(1.4, v)) * 100) / 100;
+  const clampPitch = (v: number) => Math.max(-10, Math.min(10, Math.round(v)));
+
+  if (/[!]{1,3}$/.test(s) || /\b(haha|hehe|super|genialn|świetn|wow|brawo|niesamowit|rewelac|petarda)\w*/i.test(low)) {
+    return {
+      rate: clampRate(base.rate * 1.06),
+      pitchHz: clampPitch(base.pitchHz + 3),
+      exaggeration: 0.68,
+      mood: "excited",
+      label: "żywy, entuzjastyczny",
+    };
+  }
+  if (/\?$/.test(s)) {
+    return {
+      rate: clampRate(base.rate * 1.02),
+      pitchHz: clampPitch(base.pitchHz + 2),
+      exaggeration: 0.52,
+      mood: "curious",
+      label: "zaciekawiony, pytający",
+    };
+  }
+  if (/\b(rozumiem|spokojnie|przykro|trudn|wa[żz]n|uwa[żz]aj|ostrzegam|ci[ęe][żz]k|odpocznij|nie martw)\w*/i.test(low)) {
+    return {
+      rate: clampRate(base.rate * 0.93),
+      pitchHz: clampPitch(base.pitchHz - 2),
+      exaggeration: 0.34,
+      mood: "warm",
+      label: "ciepły, spokojny",
+    };
+  }
+  if (s.length > 0 && s.length <= 34) {
+    return {
+      rate: clampRate(base.rate * 1.04),
+      pitchHz: clampPitch(base.pitchHz + 1),
+      exaggeration: 0.5,
+      mood: "punchy",
+      label: "krótka reakcja",
+    };
+  }
+  return {
+    rate: clampRate(base.rate),
+    pitchHz: clampPitch(base.pitchHz),
+    exaggeration: 0.45,
+    mood: "neutral",
+    label: base.label,
+  };
 }
 
 /**
@@ -408,6 +469,7 @@ export type LiveVoiceIntent =
   | { type: "adjust_speed"; delta: number | "reset"; reply: string }
   | { type: "switch_persona"; persona: LivePersona; reply: string }
   | { type: "set_pacing"; pacing: LiveTurnPacing; reply: string }
+  | { type: "toggle_unfiltered"; enabled: boolean; reply: string }
   | { type: "remember_fact"; fact: string; reply: string }
   | { type: "vision_look" };
 
@@ -420,7 +482,7 @@ export function detectLiveVoiceIntent(rawText: string): LiveVoiceIntent | null {
   if (!t) return null;
   const low = t.toLowerCase();
 
-  // Zmiana głosu Colab Neural PL na żywo
+  // Zmiana głosu Colab / Modal Neural PL na żywo
   if (/(zmie[ńn]|prze[łl][ąa]cz|w[łl][ąa]cz|u[żz]yj).*(g[łl]os|lektor|m[oó]w)|g[łl]osem\s+(zofi|mark|kobie|m[ęe]sk)/i.test(low)) {
     if (/zofi|kobie|damsk|dziewczyn/i.test(low)) {
       return { type: "switch_voice", voice: "pl-PL-ZofiaNeural", reply: "Jasne, przełączam głos na Zofię." };
@@ -435,6 +497,14 @@ export function detectLiveVoiceIntent(rawText: string): LiveVoiceIntent | null {
     if (/szybciej/i.test(low)) return { type: "adjust_speed", delta: 0.12, reply: "Przyspieszam tempo mowy." };
     if (/wolniej/i.test(low)) return { type: "adjust_speed", delta: -0.12, reply: "Zwalniam tempo mowy." };
     return { type: "adjust_speed", delta: "reset", reply: "Wracam do normalnego tempa." };
+  }
+
+  // Tryb 18+ / bez filtra sterowany głosem
+  if (/(wy[łl][ąa]cz|zako[ńn]cz)\s+.*(bez\s+filtr|18\+|cenzur|nieocenzurow)/i.test(low) && t.length <= 72) {
+    return { type: "toggle_unfiltered", enabled: false, reply: "Wracam do standardowego trybu rozmowy." };
+  }
+  if (/((w[łl][ąa]cz|prze[łl][ąa]cz|wejd[źz]\s+w)\s+.*(bez\s+filtr|18\+|nieocenzurow)|zdejmij\s+cenzur[ęe]|tryb\s+(bez\s+filtr|18\+))/i.test(low) && t.length <= 72) {
+    return { type: "toggle_unfiltered", enabled: true, reply: "Tryb 18+ bez filtra aktywny — rozmawiamy swobodnie." };
   }
 
   // Zmiana persony rozmowy na żywo
@@ -523,8 +593,8 @@ export interface LiveNeuralSynthResolution {
 }
 
 /**
- * Wybiera aktywny silnik syntezy neuronowej zwracający `Blob` (do 0-ms pipelined prefetchu).
- * Zwraca `null`, gdy użytkownik używa głosu systemowego/natywnego/Gemini/Local bez Colab Neural TTS.
+ * Wybiera aktywny silnik syntezy neuronowej zwracający `Blob` (do 0-ms pipelined prefetchu)
+ * z dynamiczną mikro-prozodią emocjonalną per zdanie (Colab Neural / Modal Voice / ElevenLabs / OpenAI).
  */
 export function resolveLiveNeuralSynthesizer(
   settings: Settings,
@@ -534,6 +604,7 @@ export function resolveLiveNeuralSynthesizer(
   if (isNavigatorOffline()) return null;
   const mode = resolveVoiceEngine(settings);
   const effectiveRate = prosody.rate || settings.voiceRate || 1.0;
+  const preferredPlVoice = voiceOverride || settings.colabTtsVoice || "pl-PL-MarekNeural";
 
   if (mode === "eleven" && settings.elevenLabsApiKey && settings.elevenLabsVoiceId && budgetGateExternal("elevenlabs").allowed) {
     const modelId = settings.elevenLabsModel || "eleven_flash_v2_5";
@@ -555,42 +626,57 @@ export function resolveLiveNeuralSynthesizer(
     const model = settings.openaiTtsModel || "gpt-4o-mini-tts";
     return {
       engine: `OpenAI ${settings.openaiTtsVoice || "onyx"}`,
-      synth: (sentence, signal) =>
-        synthesizeOpenAiTtsChunk(sentence, {
+      synth: (sentence, signal) => {
+        const emo = resolveSentenceEmotionProsody(sentence, { ...prosody, rate: effectiveRate });
+        return synthesizeOpenAiTtsChunk(sentence, {
           apiKey: settings.openaiTtsApiKey || "",
           model,
           voice: settings.openaiTtsVoice || "onyx",
-          speed: effectiveRate,
+          speed: emo.rate,
           signal,
-        }),
+        });
+      },
     };
   }
 
-  if (mode === "modal" && settings.modalVoiceUrl?.trim() && budgetGate("modal", "modal-voice").allowed) {
+  // Modal Voice (deploy/modal_voice.py): działa zarówno w trybie jawnie wybranym "modal",
+  // jak i automatycznie jako stały głos bez klikania Colaba, gdy podano modalVoiceUrl!
+  if (
+    settings.modalVoiceUrl?.trim() &&
+    (mode === "modal" || (mode === "system" && !isColabVoiceTtsReady())) &&
+    budgetGate("modal", "modal-voice").allowed
+  ) {
     return {
-      engine: "Modal Voice",
-      synth: (sentence, signal) =>
-        synthesizeModalVoiceTtsChunk(sentence, {
+      engine: /zofia/i.test(preferredPlVoice) ? "Modal Voice · Zofia" : "Modal Voice · Marek",
+      synth: (sentence, signal) => {
+        const emo = resolveSentenceEmotionProsody(sentence, { ...prosody, rate: effectiveRate });
+        return synthesizeModalVoiceTtsChunk(sentence, {
           modalVoiceUrl: settings.modalVoiceUrl || "",
           apiKey: settings.keys?.modal?.trim() || undefined,
           language: "pl",
+          voice: preferredPlVoice,
+          speed: emo.rate,
+          pitchHz: emo.pitchHz,
+          exaggeration: emo.exaggeration,
           signal,
-        }),
+        });
+      },
     };
   }
 
-  // Priorytet dla Colab Neural PL (0 zł, bez dodatkowych kluczy) gdy tryb to system lub colab jest gotowy bez klucza chmurowego
+  // Priorytet dla Colab Neural PL (0 zł, bez dodatkowych kluczy) z dynamiczną mikro-prozodią emocjonalną per zdanie
   if (isColabVoiceTtsReady() && (mode === "system" || (mode === "gemini" && !settings.keys?.gemini?.trim()))) {
-    const voice = voiceOverride || settings.colabTtsVoice || "pl-PL-MarekNeural";
     return {
-      engine: /zofia/i.test(voice) ? "Colab Neural Zofia" : "Colab Neural Marek",
-      synth: (sentence, signal) =>
-        synthesizeColabTtsChunk(sentence, {
-          voice,
-          speed: effectiveRate,
-          pitchHz: prosody.pitchHz,
+      engine: /zofia/i.test(preferredPlVoice) ? "Colab Neural Zofia" : "Colab Neural Marek",
+      synth: (sentence, signal) => {
+        const emo = resolveSentenceEmotionProsody(sentence, { ...prosody, rate: effectiveRate });
+        return synthesizeColabTtsChunk(sentence, {
+          voice: preferredPlVoice,
+          speed: emo.rate,
+          pitchHz: emo.pitchHz,
           signal,
-        }),
+        });
+      },
     };
   }
 

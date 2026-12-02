@@ -302,6 +302,10 @@ export async function synthesizeModalVoiceTtsChunk(
     apiKey?: string;
     language?: string;
     exaggeration?: number;
+    voice?: string;
+    speed?: number;
+    pitchHz?: number;
+    engine?: "auto" | "chatterbox" | "edge";
     signal?: AbortSignal;
     fetchImpl?: typeof fetch;
   },
@@ -311,17 +315,24 @@ export async function synthesizeModalVoiceTtsChunk(
   const doFetch = opts.fetchImpl || fetch;
   const headers: Record<string, string> = { "content-type": "application/json" };
   if (opts.apiKey?.trim()) headers.authorization = `Bearer ${opts.apiKey.trim()}`;
+  const payload: Record<string, unknown> = {
+    text,
+    language: opts.language || "pl",
+    exaggeration: typeof opts.exaggeration === "number" ? opts.exaggeration : 0.45,
+  };
+  if (opts.voice?.trim()) payload.voice = opts.voice.trim();
+  if (typeof opts.speed === "number" && Number.isFinite(opts.speed)) payload.speed = opts.speed;
+  if (typeof opts.pitchHz === "number" && Number.isFinite(opts.pitchHz) && opts.pitchHz !== 0) {
+    payload.pitch_hz = Math.max(-12, Math.min(12, Math.round(opts.pitchHz)));
+  }
+  if (opts.engine) payload.engine = opts.engine;
   const res = await fetchWithChunkTimeout(
     doFetch,
     `${base}/v1/tts`,
     {
       method: "POST",
       headers,
-      body: JSON.stringify({
-        text,
-        language: opts.language || "pl",
-        exaggeration: typeof opts.exaggeration === "number" ? opts.exaggeration : 0.45,
-      }),
+      body: JSON.stringify(payload),
     },
     opts.signal,
   );

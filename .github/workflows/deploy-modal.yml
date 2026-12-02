@@ -3,6 +3,40 @@ name: Deploy JARVIS on Modal
 on:
   workflow_dispatch:
     inputs:
+      brain_preset:
+        description: "Preset modelu Modal Brain (scale-to-zero po 60 s = $0 na postoju)"
+        required: false
+        type: choice
+        default: "dolphin-24b-uncensored"
+        options:
+          - "dolphin-24b-uncensored"
+          - "cydonia-24b-uncensored"
+          - "qwen3.6-35b-moe-uncensored"
+          - "qwen3-32b-awq"
+          - "qwen3-32b-uncensored"
+          - "llama3.3-70b-uncensored"
+          - "euryale-70b-uncensored"
+          - "qwen2.5-72b-awq"
+      gpu_override:
+        description: "Opcjonalne wymuszenie GPU (auto = dopasowane do presetu)"
+        required: false
+        type: choice
+        default: "auto"
+        options:
+          - "auto"
+          - "L4"
+          - "L40S"
+          - "A100-40GB"
+          - "A100-80GB"
+      tts_engine:
+        description: "Silnik głosu Modal Voice (auto = szybki Edge Neural PL + Chatterbox GPU)"
+        required: false
+        type: choice
+        default: "auto"
+        options:
+          - "auto"
+          - "chatterbox"
+          - "edge"
       deploy_voice:
         description: "Wdróż również deploy/modal_voice.py (STT + TTS)"
         required: false
@@ -48,6 +82,8 @@ jobs:
         env:
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          MODAL_BRAIN_PRESET: ${{ inputs.brain_preset || 'dolphin-24b-uncensored' }}
+          MODAL_BRAIN_GPU: ${{ inputs.gpu_override || 'auto' }}
         run: modal deploy deploy/modal_brain.py
 
       - name: Deploy Modal Sleep (optional)
@@ -65,6 +101,7 @@ jobs:
         env:
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          MODAL_TTS_ENGINE: ${{ inputs.tts_engine || 'auto' }}
         run: |
           if [ -f deploy/modal_voice.py ]; then
             modal deploy deploy/modal_voice.py

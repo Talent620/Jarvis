@@ -28,8 +28,10 @@ import modal
 APP_NAME = "jarvis-voice"
 GPU_SPEC = os.environ.get("MODAL_VOICE_GPU", "L4")
 STT_MODEL_ID = os.environ.get("MODAL_STT_MODEL", "large-v3-turbo")
-TTS_ENGINE = os.environ.get("MODAL_TTS_ENGINE", "chatterbox")
-SCALEDOWN_WINDOW_SECONDS = 60
+# auto = ultraszybki Edge Neural PL (Marek/Zofia ~200 ms, z prozodię rate/pitch) + Chatterbox emocjonalny GPU na żądanie/fallback
+TTS_ENGINE = os.environ.get("MODAL_TTS_ENGINE", "auto").strip().lower()
+DEFAULT_EDGE_VOICE = os.environ.get("MODAL_EDGE_VOICE", "pl-PL-MarekNeural").strip()
+SCALEDOWN_WINDOW_SECONDS = int(os.environ.get("MODAL_SCALEDOWN_SECONDS", "60"))
 TIMEOUT_SECONDS = 600
 MAX_AUDIO_BYTES = int(os.environ.get("MODAL_MAX_AUDIO_BYTES", str(25 * 1024 * 1024)))
 MAX_TTS_CHARS = int(os.environ.get("MODAL_MAX_TTS_CHARS", "4000"))
@@ -42,6 +44,7 @@ voice_image = (
         "python-multipart>=0.0.12",
         "faster-whisper>=1.1.0",
         "chatterbox-tts>=0.1.3",
+        "edge-tts>=6.1.12",
         "numpy>=1.26.0",
         "huggingface_hub[hf_transfer]>=0.28.0",
     )
@@ -64,6 +67,26 @@ def _check_auth(auth_header: str | None) -> bool:
     return hmac.compare_digest(raw.encode("utf-8"), expected.encode("utf-8"))
 
 
+async def _stream_edge_tts_mp3(
+    text: str,
+    voice: str = DEFAULT_EDGE_VOICE,
+    speed: float = 1.0,
+    pitch_hz: int = 0,
+):
+    import edge_tts
+
+    clamped_speed = max(0.75, min(1.4, float(speed or 1.0)))
+    rate_pct = int(round((clamped_speed - 1.0) * 100))
+    rate_str = f"{rate_pct:+d}%"
+    clamped_pitch = max(-12, min(12, int(round(pitch_hz or 0))))
+    pitch_str = f"{clamped_pitch:+d}Hz"
+    resolved_voice = voice if voice in ("pl-PL-MarekNeural", "pl-PL-ZofiaNeural") else DEFAULT_EDGE_VOICE
+    comm = edge_tts.Communicate(text=text, voice=resolved_voice, rate=rate_str, pitch=pitch_str)
+    async for chunk in comm.stream():
+        if chunk.get("type") == "audio" and chunk.get("data"):
+            yield chunk["data"]
+
+
 @app.cls(
     image=voice_image,
     gpu=GPU_SPEC,
@@ -81,16 +104,17 @@ class VoiceService:
 
         self.stt = WhisperModel(STT_MODEL_ID, device="cuda", compute_type="float16")
         self.tts = None
-        if TTS_ENGINE == "chatterbox":
+        if TTS_ENGINE in ("chatterbox", "auto"):
             try:
                 from chatterbox.mtl_tts import ChatterboxMultilingualTTS
 
                 self.tts = ChatterboxMultilingualTTS.from_pretrained(device="cuda")
             except Exception as exc:
-                print(f"[jarvis-voice] Chatterbox load warning (lazy fallback): {exc}")
+                print(f"[jarvis-voice] Chatterbox load warning (Edge Neural PL fallback active): {exc}")
 
     def _transcribe_bytes(self, raw: bytes, language: str = "pl") -> dict:
         t0 = time.perf_counter()
+        pl_prompt = "Naturalna polska rozmowa głosowa z JARVIS-em: zadania, pomysły, technologia, kod, codzienność."
         with tempfile.NamedTemporaryFile(suffix=".webm", delete=True) as tmp:
             tmp.write(raw)
             tmp.flush()
@@ -99,6 +123,8 @@ class VoiceService:
                 language=language or "pl",
                 vad_filter=True,
                 beam_size=1,
+                condition_on_previous_text=False,
+                initial_prompt=pl_prompt if (language or "pl").lower().startswith("pl") else None,
             )
             text = " ".join(seg.text.strip() for seg in segments).strip()
         return {
@@ -164,14 +190,17 @@ class VoiceService:
 
         @api.get("/health")
         async def health():
-            return {"ok": True, "stt": STT_MODEL_ID, "tts": TTS_ENGINE, "gpu": GPU_SPEC}
+            return {
+                "ok": True,
+                "stt": STT_MODEL_ID,
+                "tts": TTS_ENGINE,
+                "chatterbox_ready": self.tts is not None,
+                "edge_tts_ready": True,
+                "default_voice": DEFAULT_EDGE_VOICE,
+                "gpu": GPU_SPEC,
+            }
 
-        @api.post("/v1/stt")
-        async def stt_endpoint(
-            request: Request,
-            language: str = "pl",
-            authorization: str | None = Header(default=None),
-        ):
+        async def _handle_stt(request: Request, language: str, authorization: str | None):
             if not _check_auth(authorization):
                 raise HTTPException(status_code=401, detail="Invalid or missing VLLM_API_KEY")
             cl = int(request.headers.get("content-length") or 0)
@@ -183,7 +212,9 @@ class VoiceService:
                 upload = form.get("file")
                 if upload is None:
                     raise HTTPException(status_code=400, detail="Missing 'file' upload")
+                form_lang = str(form.get("language") or language or "pl")
                 raw = await upload.read(MAX_AUDIO_BYTES + 1)
+                language = form_lang
             else:
                 raw = await request.body()
             if len(raw) > MAX_AUDIO_BYTES:
@@ -192,23 +223,64 @@ class VoiceService:
                 raise HTTPException(status_code=400, detail="Empty audio payload")
             return await asyncio.to_thread(self._transcribe_bytes, raw, language)
 
+        @api.post("/v1/stt")
+        async def stt_endpoint(
+            request: Request,
+            language: str = "pl",
+            authorization: str | None = Header(default=None),
+        ):
+            return await _handle_stt(request, language, authorization)
+
+        @api.post("/v1/audio/transcriptions")
+        async def openai_stt_endpoint(
+            request: Request,
+            language: str = "pl",
+            authorization: str | None = Header(default=None),
+        ):
+            return await _handle_stt(request, language, authorization)
+
+        async def _handle_tts(request: Request, authorization: str | None):
+            if not _check_auth(authorization):
+                raise HTTPException(status_code=401, detail="Invalid or missing VLLM_API_KEY")
+            body = await request.json()
+            text = str(body.get("text") or body.get("input") or "").strip()[:MAX_TTS_CHARS]
+            if not text:
+                raise HTTPException(status_code=400, detail="Missing 'text'")
+            language = str(body.get("language") or "pl")
+            voice = str(body.get("voice") or DEFAULT_EDGE_VOICE).strip()
+            speed = float(body.get("speed") or 1.0)
+            pitch_hz = int(round(float(body.get("pitch_hz") or 0)))
+            exaggeration = min(1.0, max(0.0, float(body.get("exaggeration", 0.45))))
+            req_engine = str(body.get("engine") or TTS_ENGINE).strip().lower()
+
+            # Tryb ultra-niskiego opóźnienia (Edge Neural PL) lub gdy Chatterbox jest niedostępny:
+            use_edge = (
+                req_engine == "edge"
+                or (req_engine == "auto" and (voice.startswith("pl-PL-") or self.tts is None))
+            )
+            if use_edge:
+                return StreamingResponse(
+                    _stream_edge_tts_mp3(text, voice=voice, speed=speed, pitch_hz=pitch_hz),
+                    media_type="audio/mpeg",
+                )
+            return StreamingResponse(
+                self._synthesize_wav_chunks(text, language=language, exaggeration=exaggeration),
+                media_type="audio/wav",
+            )
+
         @api.post("/v1/tts")
         async def tts_endpoint(
             request: Request,
             authorization: str | None = Header(default=None),
         ):
-            if not _check_auth(authorization):
-                raise HTTPException(status_code=401, detail="Invalid or missing VLLM_API_KEY")
-            body = await request.json()
-            text = str(body.get("text") or "").strip()[:MAX_TTS_CHARS]
-            if not text:
-                raise HTTPException(status_code=400, detail="Missing 'text'")
-            language = str(body.get("language") or "pl")
-            exaggeration = min(1.0, max(0.0, float(body.get("exaggeration", 0.45))))
-            return StreamingResponse(
-                self._synthesize_wav_chunks(text, language=language, exaggeration=exaggeration),
-                media_type="audio/wav",
-            )
+            return await _handle_tts(request, authorization)
+
+        @api.post("/v1/audio/speech")
+        async def openai_tts_endpoint(
+            request: Request,
+            authorization: str | None = Header(default=None),
+        ):
+            return await _handle_tts(request, authorization)
 
         @api.websocket("/v1/duplex")
         async def duplex_ws(ws: WebSocket):
@@ -244,3 +316,4 @@ class VoiceService:
                 return
 
         return api
+

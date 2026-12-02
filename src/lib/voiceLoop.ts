@@ -341,6 +341,11 @@ export class ConversationLoop {
         store.setSettings?.({ liveVoicePersona: liveIntent.persona });
       } else if (liveIntent.type === "set_pacing") {
         store.setSettings?.({ liveVoicePacing: liveIntent.pacing });
+      } else if (liveIntent.type === "toggle_unfiltered") {
+        store.setSettings?.({
+          unfilteredLocal: liveIntent.enabled,
+          ...(liveIntent.enabled ? { freeMode: false } : {}),
+        });
       } else if (liveIntent.type === "remember_fact") {
         try {
           store.setData?.((d) => {
@@ -447,8 +452,8 @@ export class ConversationLoop {
     const abortCtrl = new AbortController();
     this.activeAbort = abortCtrl;
 
-    // Bezszwowa kolejka progresywnego TTS z równoległym prefetchem audio (0 ms przerwy między zdaniami!).
-    const sentenceChunker = useProgressive ? new LiveSentenceStreamChunker({ firstChunkMaxChars: 72, maxChunkChars: 210 }) : null;
+    // Bezszwowa kolejka progresywnego TTS z równoległym prefetchem audio (pierwsza fraza po ~48 znakach, 0 ms przerw!).
+    const sentenceChunker = useProgressive ? new LiveSentenceStreamChunker({ firstChunkMaxChars: 48, maxChunkChars: 210 }) : null;
     let prevStreamText = "";
     let spokeProgressively = false;
     const prosody = resolveLiveProsody(this.persona, Number(store.settings?.voiceRate || 1.0));

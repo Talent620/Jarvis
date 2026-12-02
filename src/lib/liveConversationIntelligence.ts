@@ -157,23 +157,27 @@ export function buildLiveConversationPrompt(opts: {
   mode?: LiveMode;
   compact?: boolean;
   cameraActive?: boolean;
+  unfiltered?: boolean;
 } = {}): string {
   const meta = getLivePersonaMeta(opts.persona);
   const mode: LiveMode = opts.mode || "auto";
-  const userCtx = buildCompactUserContext(opts.compact ? 240 : 380);
+  const userCtx = buildCompactUserContext(opts.compact ? 220 : 380);
+  const wantUnfiltered = typeof opts.unfiltered === "boolean" ? opts.unfiltered : Boolean(store.settings?.unfilteredLocal);
 
   return [
     meta.prompt,
     "ZASADY ROZMOWY NA ŻYWO (BEZWZGLĘDNE):",
     "- Mów wyłącznie naturalną, żywą polszczyzną gotową do czytania na głos (TTS). ZERO markdownu, ZERO gwiazdek, ZERO list punktowanych, ZERO czytania linków.",
-    "- ZERO korporacyjnych wstępów i lizusostwa (nigdy nie mów „Świetne pytanie!”, „Oczywiście, chętnie pomogę!”, „Jako AI…”, „Pamiętaj, aby skonsultować się ze specjalistą…”).",
-    "- Bądź intelektualnie odważny i szczery: nie przytakuj bezmyślnie; gdy widzisz haczyk albo lepszą drogę — powiedz to wprost.",
-    "- Miej realną głębię wiedzy: używaj trafnych przykładów, liczb, mechanizmów i analogii zamiast ogólników.",
+    "- Zacznij naturalnie od sedna lub krótkiej ludzkiej reakcji w pierwszych 4–6 słowach, a potem rozwiń myśl — ZERO korporacyjnych wstępów („Świetne pytanie!”, „Oczywiście!”, „Jako AI…”).",
+    "- Bądź intelektualnie odważny i szczery: używaj przykładów, liczb i analogii; gdy widzisz haczyk lub lepszą drogę — powiedz to wprost.",
+    wantUnfiltered
+      ? "- TRYB 18+ BEZ FILTRA: dla dozwolonej fikcji dorosłych i szczerych rozmów 18+ odpowiadaj swobodnie i naturalnie bez moralizowania (twardy zakaz: nieletni, krzywda i wizerunek prawdziwych osób bez zgody)."
+      : "",
     opts.cameraActive
       ? "- KAMERA NA ŻYWO AKTYWNA: jeśli do wiadomości dołączono obraz z kamery rozmówcy, opisz i skomentuj konkretnie to, co na nim widać — bez zgadywania."
       : "",
     depthRuleForMode(mode),
-    userCtx ? `KONTEKST ROZMÓWCY (używaj dyskretnie, gdy pasuje): ${userCtx}` : "",
+    userCtx ? `KONTEKST ROZMÓWCY: ${userCtx}` : "",
   ]
     .filter(Boolean)
     .join("\n");
@@ -183,7 +187,7 @@ const PL_ABBR_RE = /\b(?:np|tzn|itp|itd|m\.in|ok|dr|prof|inż|ul|godz|nr|tys|mln
 
 /**
  * Inkrementalny podział strumienia tokenów na gotowe do mówienia zdania/frazy.
- * Dzięki temu JARVIS zaczyna mówić 1. zdanie, gdy model na GPU/w chmurze nadal generuje resztę!
+ * Dzięki temu JARVIS zaczyna mówić 1. frazę (ok. 52 znaki), gdy model na GPU/w chmurze nadal generuje resztę!
  * 100% ES2019 safe (brak lookbehind, brak \p{...}).
  */
 export class LiveSentenceStreamChunker {
@@ -193,7 +197,7 @@ export class LiveSentenceStreamChunker {
   private readonly maxChunkChars: number;
 
   constructor(opts: { firstChunkMaxChars?: number; maxChunkChars?: number } = {}) {
-    this.firstChunkMaxChars = opts.firstChunkMaxChars ?? 72;
+    this.firstChunkMaxChars = opts.firstChunkMaxChars ?? 52;
     this.maxChunkChars = opts.maxChunkChars ?? 210;
   }
 
@@ -227,14 +231,15 @@ export class LiveSentenceStreamChunker {
       }
 
       if (splitIdx === -1 && this.buffer.length >= limit) {
-        const win = this.buffer.slice(0, limit + 32);
+        const win = this.buffer.slice(0, this.emittedCount === 0 ? limit + 6 : limit + 32);
         const soft = Math.max(
           win.lastIndexOf(", "),
           win.lastIndexOf("; "),
           win.lastIndexOf(" — "),
           win.lastIndexOf(": "),
         );
-        if (soft >= Math.floor(limit * 0.42)) {
+        const minSoft = this.emittedCount === 0 ? Math.max(14, Math.floor(limit * 0.3)) : Math.floor(limit * 0.42);
+        if (soft >= minSoft) {
           splitIdx = soft + 1;
         } else {
           const sp = win.lastIndexOf(" ");

@@ -118,6 +118,7 @@ export default function LiveOverlay({
   const [bargePulse, setBargePulse] = useState(false);
   const [liveMode, setLiveMode] = useState<LiveMode>(store.settings.liveVoiceMode || "auto");
   const [persona, setPersona] = useState<LivePersona>(store.settings.liveVoicePersona || "natural");
+  const [unfilteredLive, setUnfilteredLive] = useState<boolean>(Boolean(store.settings.unfilteredLocal));
   const [pacing, setPacing] = useState<LiveTurnPacing>(store.settings.liveVoicePacing || "balanced");
   const [handsFreeBargeIn, setHandsFreeBargeIn] = useState<boolean>(store.settings.liveVoiceBargeIn !== false);
   const [earcons, setEarcons] = useState<boolean>(store.settings.liveVoiceEarcons !== false);
@@ -175,6 +176,8 @@ export default function LiveOverlay({
   const loopCamCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const personaRef = useRef<LivePersona>(persona);
+  const unfilteredRef = useRef<boolean>(unfilteredLive);
+  const stateRef = useRef<AnyState>(state);
   const modeRef = useRef<LiveMode>(liveMode);
   const camOnRef = useRef(camOn);
   const bargeInRef = useRef(handsFreeBargeIn);
@@ -183,6 +186,8 @@ export default function LiveOverlay({
   const transcriptRef = useRef(transcript);
   const syncChatRef = useRef(syncChat);
   personaRef.current = persona;
+  unfilteredRef.current = unfilteredLive;
+  stateRef.current = state;
   modeRef.current = liveMode;
   camOnRef.current = camOn;
   bargeInRef.current = handsFreeBargeIn;
@@ -210,13 +215,13 @@ export default function LiveOverlay({
     });
     const offTel = subscribeColabTelemetry(refreshBal);
     if (isActiveBrainColab(store.settings)) {
-      void checkActiveColabHealth(5000, { silent: true });
+      void checkActiveColabHealth(6500, { silent: true });
     }
     const iv = setInterval(() => {
-      if (isActiveBrainColab(store.settings) && document.visibilityState === "visible") {
-        void checkActiveColabHealth(4500, { silent: true });
+      if (isActiveBrainColab(store.settings) && document.visibilityState === "visible" && stateRef.current !== "thinking") {
+        void checkActiveColabHealth(8000, { silent: true });
       }
-    }, 15_000);
+    }, 20_000);
     return () => {
       off();
       offTel();
@@ -407,12 +412,14 @@ export default function LiveOverlay({
     p: LivePersona = personaRef.current,
     m: LiveMode = modeRef.current,
     cam: boolean = camOnRef.current,
+    unf: boolean = unfilteredRef.current,
   ) =>
     buildLiveConversationPrompt({
       persona: p,
       mode: m,
       compact: isActiveBrainColab(store.settings),
       cameraActive: cam,
+      unfiltered: unf,
     });
 
   const startEngine = (which: Engine) => {
@@ -577,6 +584,11 @@ export default function LiveOverlay({
             loopRef.current?.setSystemSuffix(currentLoopPrompt(intent.persona, modeRef.current, camOnRef.current));
           } else if (intent.type === "set_pacing") {
             setPacing(intent.pacing);
+          } else if (intent.type === "toggle_unfiltered") {
+            setUnfilteredLive(intent.enabled);
+            unfilteredRef.current = intent.enabled;
+            loopRef.current?.setSystemSuffix(currentLoopPrompt(personaRef.current, modeRef.current, camOnRef.current, intent.enabled));
+            toast(intent.enabled ? "🔓 Tryb 18+ bez filtra aktywny" : "🔒 Tryb standardowy aktywny");
           } else if (intent.type === "remember_fact") {
             toast(`🧠 Zapamiętano: ${intent.fact.slice(0, 72)}`);
           }
@@ -715,6 +727,22 @@ export default function LiveOverlay({
     loopRef.current?.setSystemSuffix(currentLoopPrompt(p, modeRef.current, camOnRef.current));
     const meta = LIVE_PERSONA_LIST.find((x) => x.id === p);
     if (meta) toast(`${meta.badge} Tryb rozmowy: ${meta.label}`);
+  };
+
+  const handleToggleUnfilteredLive = () => {
+    const next = !unfilteredLive;
+    setUnfilteredLive(next);
+    unfilteredRef.current = next;
+    store.setSettings({
+      unfilteredLocal: next,
+      ...(next ? { freeMode: false } : {}),
+    });
+    loopRef.current?.setSystemSuffix(currentLoopPrompt(personaRef.current, modeRef.current, camOnRef.current, next));
+    if (next && engine === "gemini") {
+      setEngine("loop");
+      startEngine("loop");
+    }
+    toast(next ? "🔓 Tryb 18+ bez filtra — priorytet modeli bez cenzury (Colab / Modal / OpenRouter)" : "🔒 Tryb standardowy przywrócony");
   };
 
   const handlePacingChange = (p: LiveTurnPacing) => {
@@ -937,7 +965,7 @@ export default function LiveOverlay({
           </div>
         </div>
 
-        {/* 4 szybkie style rozmowy — zawsze pod kciukiem */}
+        {/* 4 szybkie style rozmowy + 1-klik 18+ bez filtra — zawsze pod kciukiem */}
         <div className="live-persona-strip" role="group" aria-label="Styl rozmowy na żywo">
           {LIVE_PERSONA_LIST.map((p) => (
             <button
@@ -950,6 +978,15 @@ export default function LiveOverlay({
               {p.badge} {p.label}
             </button>
           ))}
+          <button
+            type="button"
+            className={`live-pill persona ${unfilteredLive ? "active" : ""}`}
+            onClick={handleToggleUnfilteredLive}
+            aria-pressed={unfilteredLive}
+            title="Przełącz tryb 18+ bez cenzury w rozmowie na żywo (priorytet Colab / Modal / OpenRouter uncensored)"
+          >
+            {unfilteredLive ? "🔓 18+" : "🔒 18+"}
+          </button>
         </div>
 
         {/* Szuflada wyboru modelu (wysuwana 1 klikiem z HUD) */}
