@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-02T05:12:04.740Z",
+  "generatedAt": "2026-12-02T06:14:36.769Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "76868d0b2956de06521c7b7632516eed90c68d24",
-    "shortCommit": "76868d0",
+    "commit": "cc34e6e7b1c54b4512686b7b90369519ccb71e9e",
+    "shortCommit": "cc34e6e",
     "branch": "feat/jarvis-live-voice",
     "dirty": true,
     "changes": [
@@ -15,9 +15,9 @@
       " M project-memory/reports/lint.json",
       " M project-memory/reports/secret-scan.json",
       " M project-memory/reports/test.json",
-      "?? project-memory/events/20261202T051204466Z-antigravity-colab-autonomous-self-start-from-jarvis.json"
+      "?? project-memory/events/20261202T060635082Z-antigravity-horizon-os-ui.json"
     ],
-    "worktreeFingerprint": "c20ca34d0d7f4ce549d104d33c07c5c97aa74e7965e86df032fc6e795406b951"
+    "worktreeFingerprint": "0501cf5d82af297ca4dfd8f43578143753884a0e5feae3a323b3bb32dc1696d6"
   },
   "repository": {
     "status": "OK",
@@ -39,19 +39,19 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 410
+      "files": 411
     },
     {
       "dir": "src/lib",
-      "files": 339
+      "files": 340
     },
     {
       "dir": "src/components",
-      "files": 89
+      "files": 92
     },
     {
       "dir": "project-memory",
-      "files": 69
+      "files": 70
     },
     {
       "dir": "android",
@@ -475,6 +475,16 @@
   ],
   "recentCommits": [
     {
+      "hash": "cc34e6e",
+      "date": "2026-12-02T06:06:15Z",
+      "subject": "feat(ui): JARVIS Horizon OS spatial command center, live Split-View, pioneering 3D Neural Galaxy & multi-persona UX audit fixes"
+    },
+    {
+      "hash": "b537708",
+      "date": "2026-12-02T05:12:17Z",
+      "subject": "chore(memory): record autonomous Colab Auto-Launcher (MCP API, Desktop CLI & headless boot)"
+    },
+    {
       "hash": "76868d0",
       "date": "2026-12-02T05:04:04Z",
       "subject": "test(security): extend secretsVault audit to verify all 18 SENSITIVE_STRING_KEYS incl. Colab OAuth tokens"
@@ -513,25 +523,15 @@
       "hash": "4c73a15",
       "date": "2026-12-02T03:14:23Z",
       "subject": "fix(reliability): eliminate Gemini 400 search+tools collision, ellipsis empty-reply mask, mid-stream hangs & TTS playback deadlocks"
-    },
-    {
-      "hash": "44ad05f",
-      "date": "2026-12-01T22:44:18Z",
-      "subject": "chore(memory): record Colab stability, uncensored 18+ routing & readability upgrade"
-    },
-    {
-      "hash": "a254120",
-      "date": "2026-12-01T22:44:03Z",
-      "subject": "fix(colab,brain,ux): stop Colab disconnects, fix OpenRouter :free:online & tool-use, add 1-click 18+ uncensored routing & readability polish"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-02T05:04:11.120Z",
-      "commit": "76868d0b2956de06521c7b7632516eed90c68d24",
-      "logPath": "project-memory/reports/logs/secret-scan-20261202T050410Z.log",
+      "finishedAt": "2026-12-02T06:07:15.448Z",
+      "commit": "cc34e6e7b1c54b4512686b7b90369519ccb71e9e",
+      "logPath": "project-memory/reports/logs/secret-scan-20261202T060714Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
@@ -542,9 +542,9 @@
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-02T05:04:38.306Z",
-      "commit": "76868d0b2956de06521c7b7632516eed90c68d24",
-      "logPath": "project-memory/reports/logs/lint-20261202T050411Z.log",
+      "finishedAt": "2026-12-02T06:07:42.641Z",
+      "commit": "cc34e6e7b1c54b4512686b7b90369519ccb71e9e",
+      "logPath": "project-memory/reports/logs/lint-20261202T060715Z.log",
       "summary": {
         "problems": null
       },
@@ -555,12 +555,12 @@
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-02T05:10:48.264Z",
-      "commit": "76868d0b2956de06521c7b7632516eed90c68d24",
-      "logPath": "project-memory/reports/logs/test-20261202T050438Z.log",
+      "finishedAt": "2026-12-02T06:13:45.474Z",
+      "commit": "cc34e6e7b1c54b4512686b7b90369519ccb71e9e",
+      "logPath": "project-memory/reports/logs/test-20261202T060742Z.log",
       "summary": {
-        "testFiles": "Test Files  404 passed (404)",
-        "tests": "Tests  3408 passed (3408)"
+        "testFiles": "Test Files  405 passed (405)",
+        "tests": "Tests  3419 passed (3419)"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -569,11 +569,11 @@
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-02T05:11:42.053Z",
-      "commit": "76868d0b2956de06521c7b7632516eed90c68d24",
-      "logPath": "project-memory/reports/logs/build-20261202T051048Z.log",
+      "finishedAt": "2026-12-02T06:14:36.734Z",
+      "commit": "cc34e6e7b1c54b4512686b7b90369519ccb71e9e",
+      "logPath": "project-memory/reports/logs/build-20261202T061345Z.log",
       "summary": {
-        "built": "built in 16.87s"
+        "built": "built in 18.01s"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -752,10 +752,18 @@
     ]
   },
   "events": {
-    "total": 49,
-    "valid": 49,
+    "total": 50,
+    "valid": 50,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261202T060635082Z-antigravity-horizon-os-ui.json",
+        "timestamp": "2026-12-02T06:06:35.082Z",
+        "agent": "antigravity",
+        "taskId": "horizon-os-ui",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Optionally trigger Android APK & Ubuntu Desktop CI builds on feat/jarvis-live-voice to publish Release with Horizon OS UI."
+      },
       {
         "file": "project-memory/events/20261202T051204466Z-antigravity-colab-autonomous-self-start-from-jarvis.json",
         "timestamp": "2026-12-02T05:12:04.466Z",
@@ -827,20 +835,12 @@
         "taskId": "colab-turbo-vllm-gguf-and-drive-cache",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Zbudowac swieze paczki CI (ubuntu.yml i android-v2.yml) na v7-jarvis-live i zaktualizowac karty pobierania."
-      },
-      {
-        "file": "project-memory/events/20261201T193048946Z-antigravity-colab-routing-audit-and-provenance-transparency.json",
-        "timestamp": "2026-12-01T19:30:48.946Z",
-        "agent": "antigravity",
-        "taskId": "colab-routing-audit-and-provenance-transparency",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Opcjonalnie przebudowac APK i Ubuntu po potwierdzeniu przez uzytkownika."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261202T051204466Z-antigravity-colab-autonomous-self-start-from-jarvis.json",
-    "text": "Zbudowac i zweryfikowac swieze paczki Release v7-jarvis-live (Android APK + Ubuntu .deb/.AppImage) z samo-uruchamianym Colabem."
+    "from": "project-memory/events/20261202T060635082Z-antigravity-horizon-os-ui.json",
+    "text": "Optionally trigger Android APK & Ubuntu Desktop CI builds on feat/jarvis-live-voice to publish Release with Horizon OS UI."
   },
   "decisions": [
     {
@@ -890,5 +890,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "080f5cdfb7629b3414ad2eaf533e9948739639905cc7d24b8adf88dc45108d72"
+  "integrity": "125955e609d394a4fe3206180e474af9e1e10fe9ae2a68bae5d4e6a7cd82fd7d"
 }
