@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-02T16:55:00.145Z",
+  "generatedAt": "2026-12-02T18:20:34.591Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "61e2ca5abb4f749a63f0cd5e6f86d33e2f2ad204",
-    "shortCommit": "61e2ca5",
+    "commit": "898298ba65f6b0bc80e76c56f2301ba610412ed3",
+    "shortCommit": "898298b",
     "branch": "feat/jarvis-live-voice",
     "dirty": true,
     "changes": [
@@ -16,9 +16,9 @@
       " M project-memory/reports/lint.json",
       " M project-memory/reports/secret-scan.json",
       " M project-memory/reports/test.json",
-      "?? project-memory/events/20261202T165459851Z-antigravity-one-click-model-status-and-live-voice-failover.json"
+      "?? project-memory/events/20261202T182034294Z-antigravity-modal-colab-resilience-and-beginner-phone-ux.json"
     ],
-    "worktreeFingerprint": "d9b8aa40425fd33ae8caa945a235dc05bd88ffc4b6b493a4de179a3abf28b4c3"
+    "worktreeFingerprint": "8dc08fd5e95b722a7abee5c6ea5dd6ecc9ef47cd45e47c19272b20cc26cde75a"
   },
   "repository": {
     "status": "OK",
@@ -52,7 +52,7 @@
     },
     {
       "dir": "project-memory",
-      "files": 82
+      "files": 83
     },
     {
       "dir": "android",
@@ -483,6 +483,21 @@
   ],
   "recentCommits": [
     {
+      "hash": "898298b",
+      "date": "2026-12-02T18:12:25Z",
+      "subject": "fix(openai): keep fast 250ms single retry for Colab tunnel 503 failover while preserving Modal Serverless 2-step abortable cold-start backoff"
+    },
+    {
+      "hash": "f58bf88",
+      "date": "2026-12-02T18:01:55Z",
+      "subject": "feat(modal,colab,ux): exit-proof background GPU wake/resume, 115s Modal 72B cold-start watchdog, honest 401 detection, autonomous Colab default & beginner-first phone UX"
+    },
+    {
+      "hash": "33f7d64",
+      "date": "2026-12-02T16:55:14Z",
+      "subject": "chore(memory): record 1-click model setup, live status board, Modal 72B HUD & OTA release (all checks PASS)"
+    },
+    {
       "hash": "61e2ca5",
       "date": "2026-12-02T16:46:18Z",
       "subject": "feat(models,live): 1-click best model selection, live status board, Modal 72B HUD & Gemini Live WS auto-failover"
@@ -516,30 +531,15 @@
       "hash": "85031d3",
       "date": "2026-12-02T15:43:40Z",
       "subject": "feat(modal,settings): surface 1-tap Modal Serverless GPU (24B-72B) switcher in Settings Card 2, Brain Popover & quick model chips"
-    },
-    {
-      "hash": "17bea49",
-      "date": "2026-12-02T14:44:06Z",
-      "subject": "chore(memory): record Colab Live Voice fix, 4-card Settings redesign & OTA release"
-    },
-    {
-      "hash": "84d07e3",
-      "date": "2026-12-02T14:35:34Z",
-      "subject": "fix(live,settings): fix Colab Live Voice end-to-end (CUDA/CPU Whisper + Gemini STT fallback) & redesign Settings AI into 4 clear cards"
-    },
-    {
-      "hash": "62133b4",
-      "date": "2026-12-02T13:47:19Z",
-      "subject": "chore(memory): record Colab background boot progress banner & OTA release"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-02T16:47:14.016Z",
-      "commit": "61e2ca5abb4f749a63f0cd5e6f86d33e2f2ad204",
-      "logPath": "project-memory/reports/logs/secret-scan-20261202T164713Z.log",
+      "finishedAt": "2026-12-02T18:12:54.500Z",
+      "commit": "898298ba65f6b0bc80e76c56f2301ba610412ed3",
+      "logPath": "project-memory/reports/logs/secret-scan-20261202T181253Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
@@ -550,9 +550,9 @@
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-02T16:47:42.346Z",
-      "commit": "61e2ca5abb4f749a63f0cd5e6f86d33e2f2ad204",
-      "logPath": "project-memory/reports/logs/lint-20261202T164714Z.log",
+      "finishedAt": "2026-12-02T18:13:20.192Z",
+      "commit": "898298ba65f6b0bc80e76c56f2301ba610412ed3",
+      "logPath": "project-memory/reports/logs/lint-20261202T181254Z.log",
       "summary": {
         "problems": "✖ 1 problem (0 errors, 1 warning)"
       },
@@ -563,12 +563,12 @@
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-02T16:54:43.135Z",
-      "commit": "61e2ca5abb4f749a63f0cd5e6f86d33e2f2ad204",
-      "logPath": "project-memory/reports/logs/test-20261202T164846Z.log",
+      "finishedAt": "2026-12-02T18:19:12.546Z",
+      "commit": "898298ba65f6b0bc80e76c56f2301ba610412ed3",
+      "logPath": "project-memory/reports/logs/test-20261202T181320Z.log",
       "summary": {
         "testFiles": "Test Files  407 passed (407)",
-        "tests": "Tests  3450 passed (3450)"
+        "tests": "Tests  3453 passed (3453)"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -577,11 +577,11 @@
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-02T16:48:35.012Z",
-      "commit": "61e2ca5abb4f749a63f0cd5e6f86d33e2f2ad204",
-      "logPath": "project-memory/reports/logs/build-20261202T164742Z.log",
+      "finishedAt": "2026-12-02T18:19:59.105Z",
+      "commit": "898298ba65f6b0bc80e76c56f2301ba610412ed3",
+      "logPath": "project-memory/reports/logs/build-20261202T181912Z.log",
       "summary": {
-        "built": "built in 16.64s"
+        "built": "built in 14.63s"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -599,9 +599,9 @@
         "digest": "sha256:2de0fa2e2833354fd62cbc608a97baf1ac497431ea0ede23922a9ae202f2f098"
       }
     ],
-    "runId": 46928574861,
-    "runSha": "61e2ca5abb4f749a63f0cd5e6f86d33e2f2ad204",
-    "checkedAt": "2026-12-02T16:54:59.563Z",
+    "runId": 46936817017,
+    "runSha": "898298ba65f6b0bc80e76c56f2301ba610412ed3",
+    "checkedAt": "2026-12-02T18:20:11.696Z",
     "status": "PASS",
     "reason": "zielony build + asset .apk dla HEAD"
   },
@@ -742,10 +742,18 @@
     ]
   },
   "events": {
-    "total": 61,
-    "valid": 61,
+    "total": 62,
+    "valid": 62,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261202T182034294Z-antigravity-modal-colab-resilience-and-beginner-phone-ux.json",
+        "timestamp": "2026-12-02T18:20:34.294Z",
+        "agent": "antigravity",
+        "taskId": "modal-colab-resilience-and-beginner-phone-ux",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "User installs OTA 2026-12-02 18:13 (898298b) on phone, taps 1-click Modal 72B or 0 zl offline mode, can exit Settings/app freely during wake, and verifies chat + Live Voice."
+      },
       {
         "file": "project-memory/events/20261202T165459851Z-antigravity-one-click-model-status-and-live-voice-failover.json",
         "timestamp": "2026-12-02T16:54:59.851Z",
@@ -817,20 +825,12 @@
         "taskId": "colab-t4-gemma3-500-fix",
         "endCommit": "UNCOMMITTED",
         "nextStep": "User restarts Colab GPU in JARVIS Apex (Stop -> Start) to pick up fixed notebook from GitHub raw"
-      },
-      {
-        "file": "project-memory/events/20261202T122217499Z-antigravity-colab-token-file-picker.json",
-        "timestamp": "2026-12-02T12:22:17.499Z",
-        "agent": "antigravity",
-        "taskId": "colab-token-file-picker",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Verify user connects Colab GPU on Samsung Android via OTA update and 1-tap token.json picker"
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261202T165459851Z-antigravity-one-click-model-status-and-live-voice-failover.json",
-    "text": "User installs OTA update on phone (Settings -> Dane -> Aktualizacja JARVISA), taps Modal 72B (1-tap with VLLM_API_KEY) or 'Ustaw najlepszy model (1 klik)' and verifies Live Voice responds."
+    "from": "project-memory/events/20261202T182034294Z-antigravity-modal-colab-resilience-and-beginner-phone-ux.json",
+    "text": "User installs OTA 2026-12-02 18:13 (898298b) on phone, taps 1-click Modal 72B or 0 zl offline mode, can exit Settings/app freely during wake, and verifies chat + Live Voice."
   },
   "decisions": [
     {
@@ -885,5 +885,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "b2d59a7d6e7f21317e46e986418d4aebeab3bf44822263e2d4b4c035b0c16f9c"
+  "integrity": "008eda3081af770b51ae66a8299f1bb102b67e48d9a7b82ca56ca213ca423045"
 }
