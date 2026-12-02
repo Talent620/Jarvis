@@ -244,7 +244,7 @@ export const COLAB_MODEL_CATALOG: ColabCatalogItem[] = [
 
 export interface QuickModelChoice {
   id: string;
-  kind: "auto" | "colab" | "cloud" | "local";
+  kind: "auto" | "colab" | "modal" | "cloud" | "local";
   provider: "auto" | ProviderId;
   model: string;
   label: string;
@@ -286,6 +286,24 @@ export function listReadyQuickModels(): QuickModelChoice[] {
       badge: "🚀",
       subtitle: colab.gpu ? `${colab.gpu}${colab.vramGb ? ` (${colab.vramGb} GB)` : ""}` : "Google Colab GPU",
       active: isActiveBrainColab(s),
+    });
+  }
+
+  // 2b) Stały Modal Serverless GPU (*.modal.run — flagowe modele 24B/32B/35B/70B/72B)
+  const isModalServerless =
+    Boolean(s.modalUrl && /\.modal\.run(?:\/|$|\?)/i.test(s.modalUrl) && !/trycloudflare\.com|ngrok/i.test(s.modalUrl)) &&
+    Boolean(primaryKey("modal"));
+  if (isModalServerless) {
+    const mm = s.model && s.model !== "auto" ? s.model : PROVIDERS.modal.defaultModel;
+    out.push({
+      id: `modal:${mm}`,
+      kind: "modal",
+      provider: "modal",
+      model: mm,
+      label: `Modal GPU: ${shortModelLabel(mm)}`,
+      badge: "⚡",
+      subtitle: "Modal Serverless GPU (scale-to-zero $0 na postoju)",
+      active: s.provider === "modal" && !isActiveBrainColab(s),
     });
   }
 

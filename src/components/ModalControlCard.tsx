@@ -125,6 +125,22 @@ export default function ModalControlCard({ compact = false, onConnected }: Modal
           : "⚙ Do podłączenia";
 
   const hasGh = Boolean(String(store.settings.keys?.github || "").trim());
+  const isModalActiveBrain =
+    store.settings.provider === "modal" && Boolean(status.brainUrl);
+
+  const handleActivateSelectedModel = () => {
+    store.setSettings({
+      provider: "modal",
+      model: selectedMeta.model,
+      freeMode: false,
+      onDeviceOnly: false,
+      ...(selectedMeta.uncensored ? { unfilteredLocal: true } : {}),
+    });
+    const msg = `🎯 Ustawiono główny mózg Modal: ${selectedMeta.badge} ${selectedMeta.label}`;
+    setFeedback(msg);
+    toast(msg);
+    onConnected?.();
+  };
 
   return (
     <div
@@ -137,7 +153,7 @@ export default function ModalControlCard({ compact = false, onConnected }: Modal
     >
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
         <strong style={{ fontSize: compact ? 13 : 14 }}>
-          ⚡ Modal Serverless — uruchamiaj i zmieniaj GPU z wnętrza JARVIS-a
+          ⚡ Modal Serverless GPU — flagowe modele 24B–72B (A100 / L4)
         </strong>
         <span className="muted" style={{ fontSize: 12 }}>
           {stateBadge}
@@ -146,7 +162,7 @@ export default function ModalControlCard({ compact = false, onConnected }: Modal
       </div>
 
       <p className="muted" style={{ fontSize: 12, margin: "6px 0 8px", lineHeight: 1.45 }}>
-        Stały URL, 0 klikania w Colab, <b>scale-to-zero po 60 s ($0 na postoju)</b> i $30/mies. darmowych kredytów Modal Starter (~37 h L4).
+        Stały adres bez wygasania sesji, <b>usypianie po 60 s ciszy ($0 na postoju)</b> i $30/mies. darmowych kredytów Modal Starter (~37 h L4 lub ~12 h A100-80GB dla 70B/72B).
       </p>
 
       <div style={{ display: "grid", gridTemplateColumns: compact ? "1fr" : "2fr 1fr 1fr", gap: 6, marginBottom: 8 }}>
@@ -154,11 +170,11 @@ export default function ModalControlCard({ compact = false, onConnected }: Modal
           aria-label="Wybierz flagowy preset Modal"
           value={preset}
           onChange={(e) => setPreset(e.target.value)}
-          style={{ fontSize: 12, padding: "6px 8px" }}
+          style={{ fontSize: 12.5, padding: "6px 8px", minHeight: 44 }}
         >
           {MODAL_BRAIN_PRESET_CATALOG.map((p) => (
             <option key={p.id} value={p.id}>
-              {p.badge} {p.label} ({p.gpu}{p.uncensored ? " · 18+" : ""})
+              {p.badge} {p.label} — {p.gpu}{p.uncensored ? " · bez cenzury" : " · agent/narzędzia"}
             </option>
           ))}
         </select>
@@ -169,12 +185,12 @@ export default function ModalControlCard({ compact = false, onConnected }: Modal
               aria-label="Wybierz GPU Modal"
               value={gpu}
               onChange={(e) => setGpu(e.target.value as ModalGpuChoice)}
-              style={{ fontSize: 12, padding: "6px 8px" }}
+              style={{ fontSize: 12.5, padding: "6px 8px", minHeight: 44 }}
             >
               <option value="auto">GPU: Auto ({selectedMeta.gpu})</option>
               <option value="L4">L4 (~$0.80/h · 37h/$30)</option>
               <option value="L40S">L40S (48 GB)</option>
-              <option value="A100-40GB">A100 40GB</option>
+              <option value="A100-40GB">A100 40GB (32B/35B)</option>
               <option value="A100-80GB">A100 80GB (70B/72B)</option>
             </select>
 
@@ -182,7 +198,7 @@ export default function ModalControlCard({ compact = false, onConnected }: Modal
               aria-label="Silnik głosu Modal Voice"
               value={ttsEngine}
               onChange={(e) => setTtsEngine(e.target.value as ModalTtsEngineChoice)}
-              style={{ fontSize: 12, padding: "6px 8px" }}
+              style={{ fontSize: 12.5, padding: "6px 8px", minHeight: 44 }}
             >
               <option value="auto">Głos: Auto (Edge PL + Chatterbox)</option>
               <option value="chatterbox">Chatterbox GPU (emocjonalny)</option>
@@ -193,14 +209,28 @@ export default function ModalControlCard({ compact = false, onConnected }: Modal
       </div>
 
       <p className="muted" style={{ fontSize: 11.5, margin: "0 0 8px" }}>
-        {selectedMeta.tagline} · ~{selectedMeta.estFreeHoursPerMonth} h na darmowym pakiecie $30/mies.
+        {selectedMeta.tagline} · ~{selectedMeta.estFreeHoursPerMonth} h/mies. w darmowym pakiecie $30 Modal Starter.
       </p>
 
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+        {status.brainUrl && (
+          <button
+            type="button"
+            className="btn primary"
+            style={{ width: "auto", marginTop: 0, minHeight: 44, padding: "7px 12px", fontSize: 12 }}
+            disabled={Boolean(busy)}
+            onClick={handleActivateSelectedModel}
+          >
+            {isModalActiveBrain && store.settings.model === selectedMeta.model
+              ? `✓ Aktywny: ${selectedMeta.label}`
+              : `🎯 Używaj Modal (${selectedMeta.label})`}
+          </button>
+        )}
+
         <button
           type="button"
           className="btn"
-          style={{ width: "auto", marginTop: 0, padding: "6px 10px", fontSize: 12 }}
+          style={{ width: "auto", marginTop: 0, minHeight: 44, padding: "7px 11px", fontSize: 12 }}
           disabled={Boolean(busy)}
           onClick={() => void handleWake()}
         >
@@ -210,7 +240,7 @@ export default function ModalControlCard({ compact = false, onConnected }: Modal
         <button
           type="button"
           className="btn"
-          style={{ width: "auto", marginTop: 0, padding: "6px 10px", fontSize: 12 }}
+          style={{ width: "auto", marginTop: 0, minHeight: 44, padding: "7px 11px", fontSize: 12 }}
           disabled={Boolean(busy)}
           onClick={() => void handleDeploy()}
           title={
@@ -219,13 +249,13 @@ export default function ModalControlCard({ compact = false, onConnected }: Modal
               : "Dodaj GitHub PAT w ⚙ → Klucze API → GitHub, aby odpalać wdrożenia z aplikacji"
           }
         >
-          {busy === "deploy" ? "⏳ Wysyłam…" : "🚀 Odpal / Zmień model Modal"}
+          {busy === "deploy" ? "⏳ Wysyłam…" : "🚀 Wdróż ten model na Modal"}
         </button>
 
         <button
           type="button"
           className="btn"
-          style={{ width: "auto", marginTop: 0, padding: "6px 10px", fontSize: 12 }}
+          style={{ width: "auto", marginTop: 0, minHeight: 44, padding: "7px 11px", fontSize: 12 }}
           disabled={Boolean(busy)}
           onClick={() => void handlePoll()}
         >
@@ -236,32 +266,32 @@ export default function ModalControlCard({ compact = false, onConnected }: Modal
           <button
             type="button"
             className="btn"
-            style={{ width: "auto", marginTop: 0, padding: "6px 10px", fontSize: 12 }}
+            style={{ width: "auto", marginTop: 0, minHeight: 44, padding: "7px 11px", fontSize: 12 }}
             disabled={Boolean(busy)}
             onClick={() => void handlePair()}
           >
-            {busy === "pair" ? "⏳ Łączę…" : "📋 Podłącz ze schowka"}
+            {busy === "pair" ? "⏳ Łączę…" : "📋 Podłącz URL ze schowka"}
           </button>
         )}
       </div>
 
       {!compact && (
-        <div style={{ display: "flex", gap: 6, marginTop: 8, alignItems: "center" }}>
+        <div style={{ display: "flex", gap: 6, marginTop: 8, alignItems: "center", flexWrap: "wrap" }}>
           <input
             value={pairInput}
             onChange={(e) => setPairInput(e.target.value)}
             placeholder="Wklej jarvis-modal://… albo https://<workspace>--jarvis-brain-serve.modal.run"
             spellCheck={false}
-            style={{ flex: 1, fontFamily: "monospace", fontSize: 12, padding: "6px 8px" }}
+            style={{ flex: "1 1 220px", fontFamily: "monospace", fontSize: 12, padding: "6px 8px", minHeight: 44 }}
           />
           <button
             type="button"
             className="btn"
-            style={{ width: "auto", marginTop: 0, padding: "6px 10px", fontSize: 12 }}
+            style={{ width: "auto", marginTop: 0, minHeight: 44, padding: "7px 12px", fontSize: 12 }}
             disabled={Boolean(busy)}
             onClick={() => void handlePair()}
           >
-            {busy === "pair" ? "⏳ Łączę…" : "🔗 Podłącz 1 klik"}
+            {busy === "pair" ? "⏳ Łączę…" : "🔗 Podłącz adres Modal"}
           </button>
         </div>
       )}

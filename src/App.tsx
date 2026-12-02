@@ -69,6 +69,7 @@ import {
   type ColabAutoState,
 } from "./lib/colabAutoLauncher";
 const ColabAutoControlCard = lazy(() => import("./components/ColabAutoControlCard"));
+const ModalControlCard = lazy(() => import("./components/ModalControlCard"));
 import { notifySummary } from "./lib/notifyCenter";
 import { startGeneration, cancelGeneration, isCurrent } from "./lib/generation";
 import { nextNudge, markShown, type NudgeScreen } from "./lib/proactive";
@@ -429,6 +430,9 @@ export default function App() {
   const showWhereToBuy = route.screen === "whereToBuy"; const setShowWhereToBuy = screenSetter("whereToBuy");
   const showShoppingList = route.screen === "shoppingList"; const setShowShoppingList = screenSetter("shoppingList");
   const [showNotifs, setShowNotifs] = useState(false);
+  const [popoverGpuTab, setPopoverGpuTab] = useState<"colab" | "modal">(() =>
+    /\.modal\.run(?:\/|$|\?)/i.test(store.settings.modalUrl || "") ? "modal" : "colab",
+  );
   const showStatus = route.screen === "status"; const setShowStatus = screenSetter("status");
   const showCosts = route.screen === "costs"; const setShowCosts = screenSetter("costs");
   const showMemory = route.screen === "memory"; const setShowMemory = screenSetter("memory");
@@ -2446,17 +2450,44 @@ export default function App() {
                     </button>
                   </div>
 
-                  {/* 🚀 Wbudowany sterownik Google Colab GPU (1-klik start/stop, wybór GPU T4/L4/A100, token.json) */}
+                  {/* 🚀 Wbudowany sterownik GPU w chmurze: Google Colab GPU lub Modal Serverless GPU (24B–72B) */}
+                  <div style={{ display: "flex", gap: 6, marginBottom: 6 }}>
+                    <button
+                      type="button"
+                      className={`brain-model-chip ${popoverGpuTab === "colab" ? "active" : ""}`}
+                      style={{ flex: 1, minHeight: 44, justifyContent: "center", fontSize: 11.5 }}
+                      onClick={() => setPopoverGpuTab("colab")}
+                    >
+                      {popoverGpuTab === "colab" ? "✓ " : ""}🚀 Colab GPU
+                    </button>
+                    <button
+                      type="button"
+                      className={`brain-model-chip ${popoverGpuTab === "modal" ? "active" : ""}`}
+                      style={{ flex: 1, minHeight: 44, justifyContent: "center", fontSize: 11.5 }}
+                      onClick={() => setPopoverGpuTab("modal")}
+                    >
+                      {popoverGpuTab === "modal" ? "✓ " : ""}⚡ Modal GPU (24B–72B)
+                    </button>
+                  </div>
                   <Suspense fallback={null}>
                     <div style={{ marginBottom: 8 }}>
-                      <ColabAutoControlCard
-                        compact
-                        onClosePanel={() => setShowBrainPopover(false)}
-                        onConnected={() => {
-                          void fetchColabModelCatalog(4500).then(setColabCatalog);
-                          void probeAllConfiguredModelsLive(2800);
-                        }}
-                      />
+                      {popoverGpuTab === "colab" ? (
+                        <ColabAutoControlCard
+                          compact
+                          onClosePanel={() => setShowBrainPopover(false)}
+                          onConnected={() => {
+                            void fetchColabModelCatalog(4500).then(setColabCatalog);
+                            void probeAllConfiguredModelsLive(2800);
+                          }}
+                        />
+                      ) : (
+                        <ModalControlCard
+                          compact
+                          onConnected={() => {
+                            void probeAllConfiguredModelsLive(2800);
+                          }}
+                        />
+                      )}
                     </div>
                   </Suspense>
 

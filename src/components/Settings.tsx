@@ -228,6 +228,9 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
   const [universalBusy, setUniversalBusy] = useState(false);
   const [universalMsg, setUniversalMsg] = useState("");
   const [autoSetupBusy, setAutoSetupBusy] = useState(false);
+  const [gpuBackendTab, setGpuBackendTab] = useState<"colab" | "modal">(() =>
+    /\.modal\.run(?:\/|$|\?)/i.test(store.settings.modalUrl || "") ? "modal" : "colab",
+  );
   const [showUbuntuQr, setShowUbuntuQr] = useState(false);
   const [pinVal, setPinVal] = useState("");
   const [pinMsg, setPinMsg] = useState("");
@@ -1045,34 +1048,72 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                 </div>
 
                 {/* ═══════════════════════════════════════════════════════════════════════════
-                    KARTA 2: GOOGLE COLAB GPU (START/STOP Z TELEFONU + ROZMOWA NA ŻYWO PL)
+                    KARTA 2: SERWERY GPU W CHMURZE — GOOGLE COLAB GPU LUB MODAL SERVERLESS (24B–72B)
                    ═══════════════════════════════════════════════════════════════════════════ */}
                 <div id="set-colab-brain" style={{ marginBottom: 12 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 4, padding: "0 2px" }}>
-                    <span style={{ fontSize: 14, fontWeight: 700 }}>🚀 2. Serwer Google Colab GPU (czat + głos na żywo PL)</span>
-                    <button
-                      type="button"
-                      className="btn"
-                      disabled={colabBusy}
-                      style={{ marginTop: 0, width: "auto", minHeight: 44, padding: "6px 10px", fontSize: 11.5 }}
-                      onClick={async () => {
-                        setColabBusy(true);
-                        const res = await connectColabFromClipboard();
-                        setColabBusy(false);
-                        if (res.ok) {
-                          setS((p) => ({ ...p, ...store.settings }));
-                          setUniversalMsg(`🚀 ${res.message}`);
-                          toast(`🚀 ${res.message}`);
-                        } else {
-                          setUniversalMsg(`⚠ ${res.message}`);
-                          toast(`⚠ ${res.message}`);
-                        }
-                      }}
-                    >
-                      {colabBusy ? "⏳ Łączę…" : "📋 Link ze schowka"}
-                    </button>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 6, padding: "0 2px", flexWrap: "wrap" }}>
+                    <span style={{ fontSize: 14, fontWeight: 700 }}>🚀 2. Serwery GPU (Colab lub Modal — modele 24B–72B)</span>
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      <button
+                        type="button"
+                        className={`brain-model-chip ${gpuBackendTab === "colab" ? "active" : ""}`}
+                        style={{ minHeight: 44, padding: "6px 12px", fontSize: 12 }}
+                        onClick={() => setGpuBackendTab("colab")}
+                      >
+                        {gpuBackendTab === "colab" ? "✓ " : ""}🚀 Google Colab GPU
+                      </button>
+                      <button
+                        type="button"
+                        className={`brain-model-chip ${gpuBackendTab === "modal" ? "active" : ""}`}
+                        style={{ minHeight: 44, padding: "6px 12px", fontSize: 12 }}
+                        onClick={() => setGpuBackendTab("modal")}
+                      >
+                        {gpuBackendTab === "modal" ? "✓ " : ""}⚡ Modal GPU (24B–72B · A100)
+                      </button>
+                    </div>
                   </div>
-                  <ColabAutoControlCard onConnected={() => set(store.settings)} onClosePanel={onClose} />
+                  {gpuBackendTab === "colab" ? (
+                    <>
+                      <ColabAutoControlCard onConnected={() => set(store.settings)} onClosePanel={onClose} />
+                      <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 4 }}>
+                        <button
+                          type="button"
+                          className="btn"
+                          disabled={colabBusy}
+                          style={{ marginTop: 0, width: "auto", minHeight: 44, padding: "6px 10px", fontSize: 11.5 }}
+                          onClick={async () => {
+                            setColabBusy(true);
+                            const res = await connectColabFromClipboard();
+                            setColabBusy(false);
+                            if (res.ok) {
+                              setS((p) => ({ ...p, ...store.settings }));
+                              setUniversalMsg(`🚀 ${res.message}`);
+                              toast(`🚀 ${res.message}`);
+                            } else {
+                              setUniversalMsg(`⚠ ${res.message}`);
+                              toast(`⚠ ${res.message}`);
+                            }
+                          }}
+                        >
+                          {colabBusy ? "⏳ Łączę…" : "📋 Wklej ręczny link Colab ze schowka"}
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <ModalControlCard
+                      onConnected={() => {
+                        set({
+                          modalUrl: store.settings.modalUrl,
+                          modalVoiceUrl: store.settings.modalVoiceUrl,
+                          provider: store.settings.provider,
+                          model: store.settings.model,
+                          freeMode: store.settings.freeMode,
+                          unfilteredLocal: store.settings.unfilteredLocal,
+                          keys: { ...store.settings.keys },
+                        });
+                      }}
+                    />
+                  )}
                 </div>
 
                 {/* ═══════════════════════════════════════════════════════════════════════════
