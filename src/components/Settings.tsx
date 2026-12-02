@@ -816,8 +816,8 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
           {/* 🧭 CENTRUM GOTOWOŚCI I AUTOKONFIGURACJI — wszystko po ludzku na samej górze */}
           {(() => {
             const readiness = inspectJarvisReadiness();
-            const handleUniversalConnect = async () => {
-              const raw = universalInput.trim();
+            const handleUniversalConnect = async (overrideRaw?: string) => {
+              const raw = (overrideRaw ?? universalInput).trim();
               if (!raw || universalBusy) return;
               setUniversalBusy(true);
               setUniversalMsg("Rozpoznaję i podłączam…");
@@ -879,22 +879,44 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                 </div>
 
                 {/* Jedno uniwersalne pole — wklej dowolny klucz API, kod Colab lub adres Ollamy */}
-                <div className="universal-connect-row">
+                <div className="universal-connect-row" style={{ flexWrap: "wrap" }}>
                   <input
                     value={universalInput}
-                    placeholder="Wklej cokolwiek: klucz API (Gemini/Groq/Claude…), jarvis-colab:// lub http://127.0.0.1:11434"
+                    placeholder="Wklej cokolwiek: klucz API (Gemini/Groq/OpenRouter/Claude…), jarvis-colab:// lub http://127.0.0.1:11434"
                     onChange={(e) => setUniversalInput(e.target.value)}
                     onKeyDown={(e) => { if (e.key === "Enter") void handleUniversalConnect(); }}
                     aria-label="Uniwersalne pole szybkiego podłączenia"
+                    style={{ minHeight: 44 }}
                   />
                   <button
                     type="button"
                     className="btn primary"
-                    style={{ marginTop: 0, width: "auto", padding: "8px 13px", fontSize: 12 }}
+                    style={{ marginTop: 0, width: "auto", minHeight: 44, padding: "8px 13px", fontSize: 12 }}
                     disabled={universalBusy || !universalInput.trim()}
                     onClick={() => void handleUniversalConnect()}
                   >
                     {universalBusy ? "⏳ Łączę…" : "⚡ Wykryj i podłącz"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ marginTop: 0, width: "auto", minHeight: 44, padding: "8px 12px", fontSize: 12 }}
+                    disabled={universalBusy}
+                    onClick={async () => {
+                      try {
+                        const txt = await navigator.clipboard?.readText?.();
+                        if (!txt?.trim()) {
+                          toast("ℹ Schowek jest pusty — skopiuj klucz API lub kod Colab i kliknij ponownie.");
+                          return;
+                        }
+                        setUniversalInput(txt.trim());
+                        await handleUniversalConnect(txt.trim());
+                      } catch {
+                        toast("ℹ Wklej klucz ręcznie w pole obok i kliknij ⚡ Wykryj i podłącz.");
+                      }
+                    }}
+                  >
+                    📋 Wklej ze schowka
                   </button>
                 </div>
                 <div className="muted" style={{ fontSize: 11, marginTop: 3 }}>
@@ -903,23 +925,29 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                   {" · "}
                   <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)" }}>Groq (szybki głos)</a>
                   {" · "}
+                  <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)" }}>OpenRouter</a>
+                  {" · "}
                   <a href={COLAB_NOTEBOOK_URL} target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)" }}>Google Colab GPU</a>
                 </div>
                 {universalMsg && <p className="muted" style={{ fontSize: 12, margin: "4px 0 0", color: "var(--cyan)" }}>{universalMsg}</p>}
 
-                {/* Szybki wybór aktywnego modelu (tylko gotowe mózgi) */}
-                <div className="brain-model-chips" style={{ marginTop: 6 }}>
-                  {listReadyQuickModels().slice(0, 6).map((q) => (
+                {/* Szybki wybór aktywnego modelu (wszystkie gotowe mózgi — 1 klik) */}
+                <div style={{ fontSize: 11.5, fontWeight: 600, color: "var(--cyan)", marginTop: 8, marginBottom: 4 }}>
+                  🎯 Wybierz model, który ma odpowiadać (1 klik):
+                </div>
+                <div className="brain-model-chips">
+                  {listReadyQuickModels().map((q) => (
                     <button
                       key={q.id}
                       type="button"
                       className={`brain-model-chip ${q.active ? "active" : ""}`}
+                      style={{ minHeight: 44, padding: "6px 11px" }}
                       onClick={() => {
                         toast(applyQuickModelChoice(q));
                         setS((p) => ({ ...p, ...store.settings }));
                       }}
                     >
-                      {q.badge} {q.label}
+                      {q.active ? "✓ " : ""}{q.badge} {q.label}
                     </button>
                   ))}
                 </div>
@@ -1199,6 +1227,12 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                 </span>
                 <Toggle on={!!s.freeMode} onClick={() => set({ freeMode: !s.freeMode })} />
               </div>
+
+              {/* 🚀 Sterownik Google Colab GPU (1-klik start/stop, wybór GPU T4/L4/A100, token.json) — zawsze pod ręką w zakładce Mózg! */}
+              <div id="set-colab-brain" style={{ margin: "10px 0" }}>
+                <ColabAutoControlCard onConnected={() => set(store.settings)} />
+              </div>
+
               <div className="field">
                 <label>Dostawca</label>
                 <select value={s.provider} onChange={(e) => { set({ provider: e.target.value, model: "auto" }); if (e.target.value === "ollama") void warmNow(); /* rozgrzej model lokalny — pierwsza odpowiedź od ręki */ }}>
@@ -1417,8 +1451,8 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                 );
               })()}
 
-              <details className="journal-card" style={{ margin: "8px 0", padding: "8px 12px", borderLeft: `4px solid ${API_GREEN}` }}>
-              <summary id="set-keys" style={{ cursor: "pointer", fontWeight: 600, color: API_GREEN }}>🟢 Klucze API (chmura) — kliknij, by rozwinąć</summary>
+              <details open className="journal-card" style={{ margin: "8px 0", padding: "8px 12px", borderLeft: `4px solid ${API_GREEN}` }}>
+              <summary id="set-keys" style={{ cursor: "pointer", fontWeight: 600, color: API_GREEN }}>🟢 Klucze API (chmura) — wpisz klucz, aby odblokować dostawcę</summary>
               <p className="muted" style={{ marginTop: 6 }}>
                 💡 Możesz wpisać <b>kilka kluczy jednego dostawcy</b> — każdy w nowej linii. Gdy
                 jeden wyczerpie limit dzienny, JARVIS automatycznie przełączy się na kolejny, żeby

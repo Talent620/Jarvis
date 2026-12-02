@@ -61,7 +61,11 @@ import { useWatchdog } from "./hooks/useWatchdog";
 import { valueToday, prettyMinutes } from "./lib/valueLog";
 import { rememberFact } from "./lib/memory";
 import { autoPlanDaily, autoPlanSummary } from "./lib/autoPlan";
-import { hasColabApiCredentials, maybeAutoStartColabInBackground, startAndConnectColabAuto } from "./lib/colabAutoLauncher";
+import {
+  maybeAutoStartColabInBackground,
+  stopActiveColabRuntime,
+} from "./lib/colabAutoLauncher";
+const ColabAutoControlCard = lazy(() => import("./components/ColabAutoControlCard"));
 import { notifySummary } from "./lib/notifyCenter";
 import { startGeneration, cancelGeneration, isCurrent } from "./lib/generation";
 import { nextNudge, markShown, type NudgeScreen } from "./lib/proactive";
@@ -154,7 +158,6 @@ import {
   dismissClipboardColabSuggestion,
   getColabStatus,
   isColabConfigured,
-  shutdownColabServerNow,
   subscribeColabStatus,
   tryAutonomousColabDiscovery,
   type ColabRuntimeStatus,
@@ -562,6 +565,25 @@ export default function App() {
   const [showBrainPopover, setShowBrainPopover] = useState(false);
   const [colabCatalog, setColabCatalog] = useState<ColabCatalogItem[]>([]);
   const [modelSwitchBusy, setModelSwitchBusy] = useState("");
+  const [popoverKeyInput, setPopoverKeyInput] = useState("");
+  const [popoverKeyBusy, setPopoverKeyBusy] = useState(false);
+
+  const handlePopoverQuickConnect = useCallback(async (overrideRaw?: string) => {
+    const raw = (overrideRaw ?? popoverKeyInput).trim();
+    if (!raw || popoverKeyBusy) return;
+    setPopoverKeyBusy(true);
+    try {
+      const res = await connectAnything(raw);
+      toast(res.ok ? `✅ ${res.message}` : `⚠ ${res.message}`);
+      if (res.ok) {
+        setPopoverKeyInput("");
+        void probeAllConfiguredModelsLive(2800);
+        if (res.kind === "colab") void fetchColabModelCatalog(4500).then(setColabCatalog);
+      }
+    } finally {
+      setPopoverKeyBusy(false);
+    }
+  }, [popoverKeyInput, popoverKeyBusy]);
 
   const handleAutonomousColabConnect = useCallback(async (pairingUrl: string, sourceLabel = "1 klik") => {
     setColabBusy(true);
@@ -2205,243 +2227,78 @@ export default function App() {
                       </button>
                     </div>
                   </div>
-                  <div className="muted" style={{ fontSize: 11, marginBottom: 6 }}>
-                    Status na żywo: {formatFreshnessAge(liveModels.updatedAt || colabStatus.checkedAt)}
-                    {brainSummary.uncensored ? " · 🔓 Tryb totalnie bez cenzury" : ""}
-                  </div>
-                  <div className="brain-popover-grid">
-                    <span className="brain-popover-k">Status:</span>
-                    <span className="brain-popover-v">{brainSummary.statusLabel}</span>
-                    <span className="brain-popover-k">Model:</span>
-                    <span className="brain-popover-v">
-                      {brainSummary.modelFull}{brainSummary.uncensored ? " 🔓" : ""}
-                    </span>
+                  {/* ① 🎯 TERAZ ODPOWIADA + WYBÓR MODELU 1 KLIKIEM (zawsze na samej górze!) */}
+                  <div
+                    className="journal-card"
+                    style={{
+                      padding: "9px 11px",
+                      marginBottom: 8,
+                      borderLeft: `3px solid ${brainSummary.dot === "ok" ? "var(--ok,#22c55e)" : brainSummary.dot === "warn" ? "var(--gold)" : "#ef4444"}`,
+                    }}
+                  >
+                    <div style={{ fontSize: 11.5, color: "var(--muted)", marginBottom: 2 }}>
+                      🎯 Teraz odpowiada ({formatFreshnessAge(liveModels.updatedAt || colabStatus.checkedAt)}):
+                    </div>
+                    <div style={{ fontSize: 13.5, fontWeight: 700, wordBreak: "break-word" }}>
+                      {brainSummary.statusLabel} · {brainSummary.modelFull}
+                      {brainSummary.uncensored ? " 🔓" : ""}
+                    </div>
                     {brainSummary.isColab && colabStatus.gpu && (
-                      <>
-                        <span className="brain-popover-k">Sprzęt:</span>
-                        <span className="brain-popover-v">
-                          {colabStatus.gpu}
-                          {colabStatus.vramUsedGb != null && colabStatus.vramGb != null
-                            ? ` (VRAM ${colabStatus.vramUsedGb}/${colabStatus.vramGb} GB)`
-                            : colabStatus.vramGb
-                              ? ` (${colabStatus.vramGb} GB VRAM)`
-                              : ""}
-                        </span>
-                      </>
+                      <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>
+                        {colabStatus.gpu}
+                        {colabStatus.vramUsedGb != null && colabStatus.vramGb != null
+                          ? ` · VRAM ${colabStatus.vramUsedGb}/${colabStatus.vramGb} GB`
+                          : colabStatus.vramGb
+                            ? ` · ${colabStatus.vramGb} GB VRAM`
+                            : ""}
+                        {colabStatus.tokensPerSec != null && colabStatus.tokensPerSec > 0 ? ` · ${colabStatus.tokensPerSec} tok/s` : ""}
+                      </div>
                     )}
-                    {brainSummary.isColab && (colabStatus.latencyMs != null || colabStatus.cuSpent != null || colabStatus.tokensPerSec != null || colabStatus.engine) && (
-                      <>
-                        <span className="brain-popover-k">Telemetria:</span>
-                        <span className="brain-popover-v">
-                          {[
-                            colabStatus.turboActive
-                              ? `⚡ Turbo ${colabStatus.engine === "llama_cpp" ? "GGUF" : "vLLM"}`
-                              : colabStatus.engine
-                                ? `⚙ ${colabStatus.engine}`
-                                : "",
-                            colabStatus.driveCache ? "💾 Drive Cache" : "",
-                            colabStatus.latencyMs != null ? `ping ${colabStatus.latencyMs} ms` : "",
-                            colabStatus.tokensPerSec != null && colabStatus.tokensPerSec > 0 ? `${colabStatus.tokensPerSec} tok/s` : "",
-                            colabStatus.visionReady ? "👁 Wizja" : "",
-                            colabStatus.imageGenReady ? "🎨 Obrazy" : "",
-                            colabStatus.voiceTts ? "🎙 PL TTS" : "",
-                            colabStatus.voiceAsr ? "Whisper" : "",
-                            colabStatus.idleMin != null && colabStatus.idleMin >= 5 ? `bezczynny ${colabStatus.idleMin} min` : "",
-                            colabStatus.expiresInMin != null ? `auto-stop ~${colabStatus.expiresInMin} min` : "",
-                          ].filter(Boolean).join(" · ")}
-                        </span>
-                      </>
+                    {isColabConfigured() && colabStatus.state !== "online" && colabStatus.state !== "checking" && (
+                      <div style={{ fontSize: 11, color: "var(--gold)", marginTop: 4 }}>
+                        ⚠ Colab GPU jest teraz wyłączony — w razie pytania JARVIS użyje zapasowego modelu (np. Gemini). Kliknij <b>🚀 Uruchom Colab GPU</b> poniżej.
+                      </div>
                     )}
                   </div>
 
-                  {/* ⚡ Saldo Google Colab CU (zawsze pod ręką + synchronizacja 1 klikiem + Smart CU-Saver) */}
-                  {(() => {
-                    const remPct = colabUsage.config.totalPoolCu > 0
-                      ? Math.max(0, Math.min(100, Math.round((colabUsage.remainingPoolCu / colabUsage.config.totalPoolCu) * 100)))
-                      : 0;
-                    const barColor = remPct <= 10 ? "var(--danger,#ff6b6b)" : remPct <= 25 ? "var(--gold)" : "var(--ok,#22c55e)";
-                    const rate = colabStatus.cuRatePerHour || colabUsage.activeRateCuPerHour;
-                    const hrsLeft = rate > 0 ? Math.round((colabUsage.remainingPoolCu / rate) * 10) / 10 : colabUsage.activeGpuHoursLeft;
-                    const idleStopMin = colabStatus.idleStopMin ?? colabUsage.config.idleShutdownMinutes ?? 20;
-                    const idleWarn =
-                      brainSummary.isColab &&
-                      colabStatus.state === "online" &&
-                      colabStatus.idleMin != null &&
-                      idleStopMin > 0 &&
-                      colabStatus.idleMin >= Math.max(5, idleStopMin - 5);
-                    return (
-                      <div className="journal-card" style={{ padding: "9px 11px", marginTop: 8, marginBottom: 6 }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 6, fontSize: 12 }}>
-                          <span style={{ whiteSpace: "nowrap" }}>
-                            ⚡ <b>Saldo Colab:</b>{" "}
-                            <b className="num-tab" style={{ color: barColor }}>{colabUsage.remainingPoolCu}</b> / {colabUsage.config.totalPoolCu} CU
-                          </span>
-                          <div style={{ display: "flex", gap: 4, alignItems: "center", flexWrap: "nowrap" }}>
-                            <button
-                              type="button"
-                              className={`brain-model-chip ${colabUsage.config.smartCuSaver ? "active" : ""}`}
-                              style={{ padding: "3px 8px", fontSize: 10.5, whiteSpace: "nowrap" }}
-                              title="Proste, krótkie pytania kieruj na 0-CU refleks/lokalny; kod, obrazy, bez cenzury i trudne na Colab GPU"
-                              onClick={() => {
-                                const next = !colabUsage.config.smartCuSaver;
-                                setColabBudgetConfig({ smartCuSaver: next });
-                                toast(next ? "🌿 Smart CU-Saver WŁ — proste pytania nie palą CU!" : "⚡ Smart CU-Saver WYŁ — wszystko leci na Colab GPU.");
-                              }}
-                            >
-                              🌿 CU-Saver {colabUsage.config.smartCuSaver ? "WŁ" : "WYŁ"}
-                            </button>
-                            <button
-                              type="button"
-                              className="brain-model-chip"
-                              style={{ padding: "3px 8px", fontSize: 10.5, whiteSpace: "nowrap" }}
-                              onClick={() => {
-                                setEditingBalance((v) => !v);
-                                setBalanceDraft(String(colabUsage.remainingPoolCu));
-                              }}
-                            >
-                              {editingBalance ? "Anuluj" : "✏ Saldo"}
-                            </button>
-                          </div>
-                        </div>
-                        <div style={{ height: 5, borderRadius: 4, background: "var(--surface-2)", overflow: "hidden", margin: "5px 0" }}>
-                          <div style={{ height: "100%", width: `${remPct}%`, background: barColor }} />
-                        </div>
-                        <div className="muted" style={{ fontSize: 11 }}>
-                          Zapas ~<b>{hrsLeft} h</b> ({rate} CU/h) · Dziś: <b>{colabUsage.todayCu} CU</b>
-                          {colabStatus.cuSpent != null ? ` · Sesja: ${colabStatus.cuSpent} CU` : ""}
-                          {idleStopMin > 0 ? ` · Auto-Idle: ${idleStopMin} min` : ""}
-                        </div>
-                        {idleWarn && (
-                          <div style={{ marginTop: 5, fontSize: 11, color: "var(--gold)" }}>
-                            ⏱ Colab bezczynny od <b>{colabStatus.idleMin} min</b> (auto-stop przy {idleStopMin} min) — kliknij <b>⏹ Zatrzymaj Colab</b> poniżej, aby natychmiast zatrzymać pobór CU.
-                          </div>
-                        )}
-                        {editingBalance && (
-                          <div style={{ display: "flex", gap: 5, marginTop: 6, flexWrap: "wrap", alignItems: "center" }}>
-                            <input
-                              type="number"
-                              min="0"
-                              step="0.1"
-                              value={balanceDraft}
-                              onChange={(e) => setBalanceDraft(e.target.value)}
-                              placeholder="np. 1147.8"
-                              style={{ width: 95, padding: "4px 6px", fontSize: 12 }}
-                            />
-                            <button
-                              type="button"
-                              className="btn primary"
-                              style={{ width: "auto", marginTop: 0, padding: "4px 9px", fontSize: 11 }}
-                              onClick={() => {
-                                const val = Number(balanceDraft.replace(",", "."));
-                                if (!Number.isFinite(val) || val < 0) {
-                                  toast("⚠ Podaj poprawną liczbę CU.");
-                                  return;
-                                }
-                                setActualColabBalance(val);
-                                setEditingBalance(false);
-                                toast(`⚡ Zsynchronizowano saldo Colab: ${val.toFixed(2)} CU`);
-                              }}
-                            >
-                              Zapisz
-                            </button>
-                            <button
-                              type="button"
-                              className="brain-model-chip"
-                              style={{ padding: "3px 6px", fontSize: 10.5 }}
-                              onClick={() => {
-                                setColabBudgetConfig({ totalPoolCu: 1200, monthlyLimitCu: 1200 });
-                                setEditingBalance(false);
-                                toast("⚡ Pula Colab: 1200 CU (AI Ultra)");
-                              }}
-                            >
-                              1200 CU
-                            </button>
-                            <button
-                              type="button"
-                              className="brain-model-chip"
-                              style={{ padding: "3px 6px", fontSize: 10.5 }}
-                              onClick={() => {
-                                setColabBudgetConfig({ totalPoolCu: 6000, monthlyLimitCu: 6000 });
-                                setEditingBalance(false);
-                                toast("⚡ Pula Colab: 6000 CU (AI Ultra ×5)");
-                              }}
-                            >
-                              6000 CU ×5
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })()}
+                  {/* 🧠 Wybierz model, który ma odpowiadać (WSZYSTKIE gotowe modele, bez ucinania!) */}
+                  <div className="brain-section-label">🧠 Wybierz, który model odpowiada (1 klik)</div>
+                  <div className="brain-model-chips" style={{ marginBottom: 8 }}>
+                    {listReadyQuickModels().map((q) => (
+                      <button
+                        key={q.id}
+                        type="button"
+                        className={`brain-model-chip ${q.active ? "active" : ""}`}
+                        style={{ minHeight: 44, padding: "6px 11px" }}
+                        title={q.subtitle}
+                        onClick={() => {
+                          toast(applyQuickModelChoice(q));
+                          if (q.kind === "colab") void fetchColabModelCatalog(4500).then(setColabCatalog);
+                          void probeAllConfiguredModelsLive(2800);
+                        }}
+                      >
+                        {q.active ? "✓ " : ""}{q.badge} {q.label}
+                      </button>
+                    ))}
+                  </div>
 
-                  {/* 📡 Status wszystkich skonfigurowanych modeli na żywo */}
-                  {liveModels.items.length > 0 && (
-                    <>
-                      <div className="brain-section-label">📡 Status wszystkich modeli na żywo</div>
-                      <div style={{ display: "flex", flexDirection: "column", gap: 4, marginBottom: 6 }}>
-                        {liveModels.items.slice(0, 6).map((item) => {
-                          const isOptionalLocalLive =
-                            item.id === "live" && item.state === "offline" && !settings.liveVoiceToken?.trim();
-                          const dotCol =
-                            item.state === "online"
-                              ? "#22c55e"
-                              : item.state === "ready"
-                                ? "#38bdf8"
-                                : item.state === "checking"
-                                  ? "#f59e0b"
-                                  : isOptionalLocalLive
-                                    ? "#64748b"
-                                    : "#ef4444";
-                          return (
-                            <div
-                              key={item.id}
-                              style={{
-                                display: "flex",
-                                alignItems: "center",
-                                justifyContent: "space-between",
-                                gap: 6,
-                                fontSize: 11.5,
-                                padding: "3px 6px",
-                                borderRadius: 7,
-                                background: "rgba(255,255,255,0.03)",
-                              }}
-                            >
-                              <span style={{ display: "inline-flex", alignItems: "center", gap: 6, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                                <span style={{ width: 7, height: 7, borderRadius: "50%", background: dotCol, flexShrink: 0 }} />
-                                <b>{item.label}</b>
-                                {item.model ? <span className="muted">· {item.model}{item.uncensored ? " 🔓" : ""}</span> : null}
-                              </span>
-                              <span className="muted" style={{ flexShrink: 0, fontSize: 10.5 }}>
-                                {item.latencyMs != null
-                                  ? `${item.latencyMs} ms`
-                                  : isOptionalLocalLive
-                                    ? "Opcjonalny (PC)"
-                                    : item.detail || item.state}
-                              </span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </>
-                  )}
-
-                  {/* 🚀 Wybór modelu na żywo na podpiętym Google Colab GPU (hot-swap bez ponownego parowania!) */}
+                  {/* 🚀 Wybór modelu na żywo na podpiętym Google Colab GPU (hot-swap bez restartu!) */}
                   {brainSummary.isColab && colabStatus.state === "online" && colabCatalog.length > 0 && (
                     <>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
-                        <div className="brain-section-label" style={{ margin: "6px 0 4px" }}>
-                          🚀 Zmień model na żywo (Colab GPU){modelSwitchBusy ? ` — ładuję ${modelSwitchBusy}…` : ""}
+                        <div className="brain-section-label" style={{ margin: "4px 0" }}>
+                          🚀 Zmień model na GPU Colab{modelSwitchBusy ? ` — ładuję ${modelSwitchBusy}…` : ""}
                         </div>
                         <button
                           type="button"
                           className={`brain-model-chip ${colabUncensoredOnly ? "active" : ""}`}
-                          style={{ padding: "2px 7px", fontSize: 10.5 }}
+                          style={{ padding: "3px 8px", fontSize: 10.5 }}
                           onClick={() => setColabUncensoredOnly((v) => !v)}
                         >
                           🔓 Bez cenzury
                         </button>
                       </div>
-                      <div className="brain-model-chips">
+                      <div className="brain-model-chips" style={{ marginBottom: 8 }}>
                         {colabCatalog
                           .filter((m) => (!colabUncensoredOnly ? true : m.uncensored))
                           .map((m) => (
@@ -2464,206 +2321,430 @@ export default function App() {
                                 }
                               }}
                             >
-                              {m.badge} {m.label}{m.vision ? " 👁" : ""}{m.uncensored ? " 🔓" : ""}{m.fits ? "" : " 🔒"}
+                              {m.active ? "✓ " : ""}{m.badge} {m.label}{m.vision ? " 👁" : ""}{m.uncensored ? " 🔓" : ""}{m.fits ? "" : " 🔒"}
                             </button>
                           ))}
                       </div>
                     </>
                   )}
 
-                  {/* ✨ 1-klik wybór gotowego mózgu (Auto / Colab / Chmura / Lokalny) */}
-                  <div className="brain-section-label">🧠 Szybki wybór mózgu (1 klik)</div>
-                  <div className="brain-model-chips">
-                    {listReadyQuickModels().slice(0, 7).map((q) => (
-                      <button
-                        key={q.id}
-                        type="button"
-                        className={`brain-model-chip ${q.active ? "active" : ""}`}
-                        title={q.subtitle}
-                        onClick={() => {
-                          toast(applyQuickModelChoice(q));
-                          if (q.kind === "colab") void fetchColabModelCatalog(4500).then(setColabCatalog);
-                        }}
-                      >
-                        {q.badge} {q.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* 🗣 1-klik Styl rozmowy + Głos */}
-                  <div className="brain-section-label">🗣 Styl rozmowy & Głos</div>
-                  <div className="brain-model-chips">
-                    {LIVE_PERSONA_LIST.map((p) => (
-                      <button
-                        key={p.id}
-                        type="button"
-                        className={`brain-model-chip ${(settings.liveVoicePersona || "natural") === p.id ? "active" : ""}`}
-                        title={p.tagline}
-                        onClick={() => {
-                          store.setSettings({ liveVoicePersona: p.id });
-                          toast(`${p.badge} Styl rozmowy: ${p.label}`);
-                        }}
-                      >
-                        {p.badge} {p.label}
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      className={`brain-model-chip ${settings.speak ? "active" : ""}`}
-                      onClick={() => {
-                        const next = !settings.speak;
-                        store.setSettings({ speak: next });
-                        toast(next ? "🔊 Głos włączony" : "🔇 Głos wyciszony");
+                  {/* ② ⚡ SZYBKIE DODAWANIE KLUCZA API LUB SERWERA (1 klik bez szukania w Ustawieniach!) */}
+                  <div className="brain-section-label">🔑 Dodaj klucz API lub połącz model (1 pole na wszystko)</div>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginBottom: 4 }}>
+                    <input
+                      type="text"
+                      value={popoverKeyInput}
+                      onChange={(e) => setPopoverKeyInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") void handlePopoverQuickConnect();
                       }}
-                    >
-                      {settings.speak ? "🔊 Głos WŁ" : "🔇 Głos WYŁ"}
-                    </button>
-                  </div>
-
-                  <div className="brain-popover-actions">
+                      placeholder="Wklej klucz Gemini / Groq / OpenRouter / Claude lub kod Colab…"
+                      spellCheck={false}
+                      style={{ flex: "1 1 170px", minHeight: 44, fontSize: 12, padding: "6px 10px", borderRadius: 8 }}
+                    />
                     <button
                       type="button"
                       className="btn primary"
-                      disabled={colabBusy}
+                      disabled={popoverKeyBusy || !popoverKeyInput.trim()}
+                      onClick={() => void handlePopoverQuickConnect()}
+                      style={{ width: "auto", marginTop: 0, minHeight: 44, padding: "6px 12px", fontSize: 12 }}
+                    >
+                      {popoverKeyBusy ? "⏳…" : "⚡ Połącz"}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={popoverKeyBusy}
                       onClick={async () => {
-                        if (hasColabApiCredentials()) {
-                          toast("🚀 Uruchamiam serwer Google Colab GPU (MCP API)…");
-                          const res = await startAndConnectColabAuto();
-                          toast(res.ok ? `🚀 ${res.message}` : `⚠ ${res.message}`);
-                          if (res.ok) setShowBrainPopover(false);
-                        } else {
-                          setShowBrainPopover(false);
-                          toggleSplit("gpu");
+                        try {
+                          const txt = await navigator.clipboard?.readText?.();
+                          if (!txt?.trim()) {
+                            toast("ℹ Schowek jest pusty — skopiuj klucz API lub kod Colab i kliknij ponownie.");
+                            return;
+                          }
+                          setPopoverKeyInput(txt.trim());
+                          await handlePopoverQuickConnect(txt.trim());
+                        } catch {
+                          toast("ℹ Wklej klucz ręcznie w pole obok i kliknij ⚡ Połącz.");
                         }
                       }}
+                      style={{ width: "auto", marginTop: 0, minHeight: 44, padding: "6px 11px", fontSize: 12 }}
                     >
-                      {hasColabApiCredentials() ? "🚀 Uruchom Colab GPU" : "🚀 GPU Hub (Colab / Modal)"}
+                      📋 Wklej
                     </button>
-                    <button
-                      type="button"
-                      className="btn"
-                      disabled={colabBusy}
-                      onClick={() => void handleConnectColabFromClipboard()}
-                    >
-                      {colabBusy ? "⏳ Łączę…" : "⚡ Połącz Colab (schowek)"}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={() => {
-                        setShowBrainPopover(false);
-                        stopSpeaking();
-                        listenerRef.current?.stop();
-                        setShowLive(true);
-                      }}
-                    >
-                      ☎ Rozmowa na żywo
-                    </button>
-                    {brainSummary.isColab && colabStatus.imageGenReady && (
-                      <button
-                        type="button"
-                        className="btn"
-                        onClick={() => {
-                          setShowBrainPopover(false);
-                          setShowStudio(true);
-                        }}
-                      >
-                        🎨 Obrazy (Colab 0 zł)
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={() => {
-                        setShowBrainPopover(false);
-                        openScreen("costs");
-                      }}
-                    >
-                      📊 Statystyki & Limity CU
-                    </button>
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={() => {
-                        setShowBrainPopover(false);
-                        setShowModelWarehouse(true);
-                      }}
-                    >
-                      💾 Magazyn Drive (L4/A100)
-                    </button>
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={() => {
-                        setShowBrainPopover(false);
-                        setShowGuardian(true);
-                      }}
-                    >
-                      🩺 Napraw / Profile 1-klik
-                    </button>
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={() => {
-                        setShowBrainPopover(false);
-                        setShowUbuntuQr(true);
-                      }}
-                    >
-                      📱 Telefon ↔ Ubuntu (QR)
-                    </button>
-                    <a
-                      className="btn"
-                      href={COLAB_NOTEBOOK_URL}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      ↗ Otwórz Colab
-                    </a>
-                    {brainSummary.isColab ? (
-                      <>
-                        <button
-                          type="button"
-                          className="btn"
-                          style={{ borderColor: "rgba(239,68,68,0.45)", color: "#fca5a5" }}
-                          onClick={async () => {
-                            const out = await shutdownColabServerNow();
-                            setColabCatalog([]);
-                            setShowBrainPopover(false);
-                            toast(out.message);
-                          }}
-                        >
-                          ⏹ Zatrzymaj Colab
-                        </button>
-                        <button
-                          type="button"
-                          className="btn"
-                          onClick={async () => {
-                            await disconnectColab();
-                            setColabCatalog([]);
-                            setShowBrainPopover(false);
-                            toast("🔌 Odłączono Google Colab GPU.");
-                          }}
-                        >
-                          🔌 Odłącz Colab
-                        </button>
-                      </>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn"
-                        onClick={() => {
-                          setShowBrainPopover(false);
-                          dispatch({
-                            type: "open",
-                            screen: "settings",
-                            ctx: { tab: "voice", anchor: "set-colab" } satisfies SettingsRouteContext,
-                          });
-                        }}
-                      >
-                        ⚙ Ustawienia
-                      </button>
-                    )}
                   </div>
+                  <div className="muted" style={{ fontSize: 11, marginBottom: 8, display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+                    <span>Darmowe klucze:</span>
+                    <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)" }}>Gemini</a>
+                    <span>·</span>
+                    <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)" }}>Groq</a>
+                    <span>·</span>
+                    <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)" }}>OpenRouter</a>
+                    <span>·</span>
+                    <button
+                      type="button"
+                      className="brain-model-chip"
+                      style={{ padding: "2px 7px", fontSize: 10.5 }}
+                      onClick={() => {
+                        setShowBrainPopover(false);
+                        dispatch({
+                          type: "open",
+                          screen: "settings",
+                          ctx: { tab: "ai", anchor: "set-keys" } satisfies SettingsRouteContext,
+                        });
+                      }}
+                    >
+                      ⚙ Wszystkie klucze i modele
+                    </button>
+                  </div>
+
+                  {/* 🚀 Wbudowany sterownik Google Colab GPU (1-klik start/stop, wybór GPU T4/L4/A100, token.json) */}
+                  <Suspense fallback={null}>
+                    <div style={{ marginBottom: 8 }}>
+                      <ColabAutoControlCard
+                        compact
+                        onConnected={() => {
+                          void fetchColabModelCatalog(4500).then(setColabCatalog);
+                          void probeAllConfiguredModelsLive(2800);
+                        }}
+                      />
+                    </div>
+                  </Suspense>
+
+                  {/* ③ ⚙ WIĘCEJ: Saldo CU, Status wszystkich modeli, Styl głosu i narzędzia zaawansowane */}
+                  <details style={{ marginTop: 4 }}>
+                    <summary style={{ cursor: "pointer", fontSize: 12, fontWeight: 600, color: "var(--cyan)", padding: "4px 0" }}>
+                      ⚙ Więcej: Saldo CU ({colabUsage.remainingPoolCu} CU), Styl głosu, Narzędzia i QR
+                    </summary>
+
+                    {/* ⚡ Saldo Google Colab CU (zawsze pod ręką + synchronizacja 1 klikiem + Smart CU-Saver) */}
+                    {(() => {
+                      const remPct = colabUsage.config.totalPoolCu > 0
+                        ? Math.max(0, Math.min(100, Math.round((colabUsage.remainingPoolCu / colabUsage.config.totalPoolCu) * 100)))
+                        : 0;
+                      const barColor = remPct <= 10 ? "var(--danger,#ff6b6b)" : remPct <= 25 ? "var(--gold)" : "var(--ok,#22c55e)";
+                      const rate = colabStatus.cuRatePerHour || colabUsage.activeRateCuPerHour;
+                      const hrsLeft = rate > 0 ? Math.round((colabUsage.remainingPoolCu / rate) * 10) / 10 : colabUsage.activeGpuHoursLeft;
+                      const idleStopMin = colabStatus.idleStopMin ?? colabUsage.config.idleShutdownMinutes ?? 20;
+                      const idleWarn =
+                        brainSummary.isColab &&
+                        colabStatus.state === "online" &&
+                        colabStatus.idleMin != null &&
+                        idleStopMin > 0 &&
+                        colabStatus.idleMin >= Math.max(5, idleStopMin - 5);
+                      return (
+                        <div className="journal-card" style={{ padding: "9px 11px", marginTop: 8, marginBottom: 6 }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 6, fontSize: 12 }}>
+                            <span style={{ whiteSpace: "nowrap" }}>
+                              ⚡ <b>Saldo Colab:</b>{" "}
+                              <b className="num-tab" style={{ color: barColor }}>{colabUsage.remainingPoolCu}</b> / {colabUsage.config.totalPoolCu} CU
+                            </span>
+                            <div style={{ display: "flex", gap: 4, alignItems: "center", flexWrap: "nowrap" }}>
+                              <button
+                                type="button"
+                                className={`brain-model-chip ${colabUsage.config.smartCuSaver ? "active" : ""}`}
+                                style={{ padding: "3px 8px", fontSize: 10.5, whiteSpace: "nowrap" }}
+                                title="Proste, krótkie pytania kieruj na 0-CU refleks/lokalny; kod, obrazy, bez cenzury i trudne na Colab GPU"
+                                onClick={() => {
+                                  const next = !colabUsage.config.smartCuSaver;
+                                  setColabBudgetConfig({ smartCuSaver: next });
+                                  toast(next ? "🌿 Smart CU-Saver WŁ — proste pytania nie palą CU!" : "⚡ Smart CU-Saver WYŁ — wszystko leci na Colab GPU.");
+                                }}
+                              >
+                                🌿 CU-Saver {colabUsage.config.smartCuSaver ? "WŁ" : "WYŁ"}
+                              </button>
+                              <button
+                                type="button"
+                                className="brain-model-chip"
+                                style={{ padding: "3px 8px", fontSize: 10.5, whiteSpace: "nowrap" }}
+                                onClick={() => {
+                                  setEditingBalance((v) => !v);
+                                  setBalanceDraft(String(colabUsage.remainingPoolCu));
+                                }}
+                              >
+                                {editingBalance ? "Anuluj" : "✏ Saldo"}
+                              </button>
+                            </div>
+                          </div>
+                          <div style={{ height: 5, borderRadius: 4, background: "var(--surface-2)", overflow: "hidden", margin: "5px 0" }}>
+                            <div style={{ height: "100%", width: `${remPct}%`, background: barColor }} />
+                          </div>
+                          <div className="muted" style={{ fontSize: 11 }}>
+                            Zapas ~<b>{hrsLeft} h</b> ({rate} CU/h) · Dziś: <b>{colabUsage.todayCu} CU</b>
+                            {colabStatus.cuSpent != null ? ` · Sesja: ${colabStatus.cuSpent} CU` : ""}
+                            {idleStopMin > 0 ? ` · Auto-Idle: ${idleStopMin} min` : ""}
+                          </div>
+                          {idleWarn && (
+                            <div style={{ marginTop: 5, fontSize: 11, color: "var(--gold)" }}>
+                              ⏱ Colab bezczynny od <b>{colabStatus.idleMin} min</b> (auto-stop przy {idleStopMin} min) — kliknij <b>⏹ Zatrzymaj</b> powyżej.
+                            </div>
+                          )}
+                          {editingBalance && (
+                            <div style={{ display: "flex", gap: 5, marginTop: 6, flexWrap: "wrap", alignItems: "center" }}>
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.1"
+                                value={balanceDraft}
+                                onChange={(e) => setBalanceDraft(e.target.value)}
+                                placeholder="np. 1147.8"
+                                style={{ width: 95, padding: "4px 6px", fontSize: 12 }}
+                              />
+                              <button
+                                type="button"
+                                className="btn primary"
+                                style={{ width: "auto", marginTop: 0, padding: "4px 9px", fontSize: 11 }}
+                                onClick={() => {
+                                  const val = Number(balanceDraft.replace(",", "."));
+                                  if (!Number.isFinite(val) || val < 0) {
+                                    toast("⚠ Podaj poprawną liczbę CU.");
+                                    return;
+                                  }
+                                  setActualColabBalance(val);
+                                  setEditingBalance(false);
+                                  toast(`⚡ Zsynchronizowano saldo Colab: ${val.toFixed(2)} CU`);
+                                }}
+                              >
+                                Zapisz
+                              </button>
+                              <button
+                                type="button"
+                                className="brain-model-chip"
+                                style={{ padding: "3px 6px", fontSize: 10.5 }}
+                                onClick={() => {
+                                  setColabBudgetConfig({ totalPoolCu: 1200, monthlyLimitCu: 1200 });
+                                  setEditingBalance(false);
+                                  toast("⚡ Pula Colab: 1200 CU (AI Ultra)");
+                                }}
+                              >
+                                1200 CU
+                              </button>
+                              <button
+                                type="button"
+                                className="brain-model-chip"
+                                style={{ padding: "3px 6px", fontSize: 10.5 }}
+                                onClick={() => {
+                                  setColabBudgetConfig({ totalPoolCu: 6000, monthlyLimitCu: 6000 });
+                                  setEditingBalance(false);
+                                  toast("⚡ Pula Colab: 6000 CU (AI Ultra ×5)");
+                                }}
+                              >
+                                6000 CU ×5
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                    {/* 📡 Status wszystkich skonfigurowanych modeli na żywo */}
+                    {liveModels.items.length > 0 && (
+                      <>
+                        <div className="brain-section-label">📡 Status wszystkich modeli na żywo</div>
+                        <div style={{ display: "flex", flexDirection: "column", gap: 4, marginBottom: 6 }}>
+                          {liveModels.items.slice(0, 6).map((item) => {
+                            const isOptionalLocalLive =
+                              item.id === "live" && item.state === "offline" && !settings.liveVoiceToken?.trim();
+                            const dotCol =
+                              item.state === "online"
+                                ? "#22c55e"
+                                : item.state === "ready"
+                                  ? "#38bdf8"
+                                  : item.state === "checking"
+                                    ? "#f59e0b"
+                                    : isOptionalLocalLive
+                                      ? "#64748b"
+                                      : "#ef4444";
+                            return (
+                              <div
+                                key={item.id}
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "space-between",
+                                  gap: 6,
+                                  fontSize: 11.5,
+                                  padding: "3px 6px",
+                                  borderRadius: 7,
+                                  background: "rgba(255,255,255,0.03)",
+                                }}
+                              >
+                                <span style={{ display: "inline-flex", alignItems: "center", gap: 6, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                  <span style={{ width: 7, height: 7, borderRadius: "50%", background: dotCol, flexShrink: 0 }} />
+                                  <b>{item.label}</b>
+                                  {item.model ? <span className="muted">· {item.model}{item.uncensored ? " 🔓" : ""}</span> : null}
+                                </span>
+                                <span className="muted" style={{ flexShrink: 0, fontSize: 10.5 }}>
+                                  {item.latencyMs != null
+                                    ? `${item.latencyMs} ms`
+                                    : isOptionalLocalLive
+                                      ? "Opcjonalny (PC)"
+                                      : item.detail || item.state}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </>
+                    )}
+
+                    {/* 🗣 1-klik Styl rozmowy + Głos */}
+                    <div className="brain-section-label">🗣 Styl rozmowy & Głos</div>
+                    <div className="brain-model-chips" style={{ marginBottom: 8 }}>
+                      {LIVE_PERSONA_LIST.map((p) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          className={`brain-model-chip ${(settings.liveVoicePersona || "natural") === p.id ? "active" : ""}`}
+                          title={p.tagline}
+                          onClick={() => {
+                            store.setSettings({ liveVoicePersona: p.id });
+                            toast(`${p.badge} Styl rozmowy: ${p.label}`);
+                          }}
+                        >
+                          {p.badge} {p.label}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        className={`brain-model-chip ${settings.speak ? "active" : ""}`}
+                        onClick={() => {
+                          const next = !settings.speak;
+                          store.setSettings({ speak: next });
+                          toast(next ? "🔊 Głos włączony" : "🔇 Głos wyciszony");
+                        }}
+                      >
+                        {settings.speak ? "🔊 Głos WŁ" : "🔇 Głos WYŁ"}
+                      </button>
+                    </div>
+
+                    <div className="brain-popover-actions">
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={colabBusy}
+                        onClick={() => void handleConnectColabFromClipboard()}
+                      >
+                        {colabBusy ? "⏳ Łączę…" : "⚡ Połącz Colab (schowek)"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => {
+                          setShowBrainPopover(false);
+                          stopSpeaking();
+                          listenerRef.current?.stop();
+                          setShowLive(true);
+                        }}
+                      >
+                        ☎ Rozmowa na żywo
+                      </button>
+                      {brainSummary.isColab && colabStatus.imageGenReady && (
+                        <button
+                          type="button"
+                          className="btn"
+                          onClick={() => {
+                            setShowBrainPopover(false);
+                            setShowStudio(true);
+                          }}
+                        >
+                          🎨 Obrazy (Colab 0 zł)
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => {
+                          setShowBrainPopover(false);
+                          openScreen("costs");
+                        }}
+                      >
+                        📊 Statystyki & Limity CU
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => {
+                          setShowBrainPopover(false);
+                          setShowModelWarehouse(true);
+                        }}
+                      >
+                        💾 Magazyn Drive (L4/A100)
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => {
+                          setShowBrainPopover(false);
+                          setShowGuardian(true);
+                        }}
+                      >
+                        🩺 Napraw / Profile 1-klik
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => {
+                          setShowBrainPopover(false);
+                          setShowUbuntuQr(true);
+                        }}
+                      >
+                        📱 Telefon ↔ Ubuntu (QR)
+                      </button>
+                      <a
+                        className="btn"
+                        href={COLAB_NOTEBOOK_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        ↗ Otwórz Colab
+                      </a>
+                      {brainSummary.isColab ? (
+                        <>
+                          <button
+                            type="button"
+                            className="btn"
+                            style={{ borderColor: "rgba(239,68,68,0.45)", color: "#fca5a5" }}
+                            onClick={async () => {
+                              const out = await stopActiveColabRuntime();
+                              setColabCatalog([]);
+                              setShowBrainPopover(false);
+                              toast(out.message);
+                            }}
+                          >
+                            ⏹ Zatrzymaj Colab
+                          </button>
+                          <button
+                            type="button"
+                            className="btn"
+                            onClick={async () => {
+                              await disconnectColab();
+                              setColabCatalog([]);
+                              setShowBrainPopover(false);
+                              toast("🔌 Odłączono Google Colab GPU.");
+                            }}
+                          >
+                            🔌 Odłącz Colab
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn"
+                          onClick={() => {
+                            setShowBrainPopover(false);
+                            dispatch({
+                              type: "open",
+                              screen: "settings",
+                              ctx: { tab: "ai", anchor: "set-colab-brain" } satisfies SettingsRouteContext,
+                            });
+                          }}
+                        >
+                          ⚙ Ustawienia Mózgu
+                        </button>
+                      )}
+                    </div>
+                  </details>
                 </div>
               </>
             )}
