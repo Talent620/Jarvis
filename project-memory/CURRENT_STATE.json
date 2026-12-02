@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-02T18:20:34.591Z",
+  "generatedAt": "2026-12-02T18:46:25.362Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "898298ba65f6b0bc80e76c56f2301ba610412ed3",
-    "shortCommit": "898298b",
+    "commit": "b2229b868d40b991129c543ee9eba3b4894b2a02",
+    "shortCommit": "b2229b8",
     "branch": "feat/jarvis-live-voice",
     "dirty": true,
     "changes": [
@@ -16,9 +16,9 @@
       " M project-memory/reports/lint.json",
       " M project-memory/reports/secret-scan.json",
       " M project-memory/reports/test.json",
-      "?? project-memory/events/20261202T182034294Z-antigravity-modal-colab-resilience-and-beginner-phone-ux.json"
+      "?? project-memory/events/20261202T184625090Z-antigravity-full-autonomy-a-to-z-direct-sms-call.json"
     ],
-    "worktreeFingerprint": "8dc08fd5e95b722a7abee5c6ea5dd6ecc9ef47cd45e47c19272b20cc26cde75a"
+    "worktreeFingerprint": "44027e9bb388f12f674875b94aab96d0ef100ff30762169636700d5cdee3d323"
   },
   "repository": {
     "status": "OK",
@@ -40,7 +40,7 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 413
+      "files": 414
     },
     {
       "dir": "src/lib",
@@ -52,7 +52,7 @@
     },
     {
       "dir": "project-memory",
-      "files": 83
+      "files": 85
     },
     {
       "dir": "android",
@@ -483,6 +483,16 @@
   ],
   "recentCommits": [
     {
+      "hash": "b2229b8",
+      "date": "2026-12-02T18:38:45Z",
+      "subject": "feat(autonomy,android): add FULL A-to-Z autonomy tier, direct Android SMS/Call execution (SmsManager/ACTION_CALL), 0ms local SMS/call parser & 1-tap PermissionDialog upgrade (ADR-0011)"
+    },
+    {
+      "hash": "927f40d",
+      "date": "2026-12-02T18:20:35Z",
+      "subject": "chore(memory): record Modal/Colab exit-proof wake, autonomous Colab, beginner phone UX & OTA 898298b (all checks PASS)"
+    },
+    {
       "hash": "898298b",
       "date": "2026-12-02T18:12:25Z",
       "subject": "fix(openai): keep fast 250ms single retry for Colab tunnel 503 failover while preserving Modal Serverless 2-step abortable cold-start backoff"
@@ -521,25 +531,15 @@
       "hash": "b553ad7",
       "date": "2026-12-02T16:00:04Z",
       "subject": "feat(modal): set Qwen2.5-72B-Instruct-AWQ (A100-80GB, 32K ctx) + Modal Voice PL as default & add live E2E verification"
-    },
-    {
-      "hash": "112bab2",
-      "date": "2026-12-02T15:48:40Z",
-      "subject": "chore(memory): record 1-tap Modal Serverless GPU (24B-72B) UI switcher & OTA release"
-    },
-    {
-      "hash": "85031d3",
-      "date": "2026-12-02T15:43:40Z",
-      "subject": "feat(modal,settings): surface 1-tap Modal Serverless GPU (24B-72B) switcher in Settings Card 2, Brain Popover & quick model chips"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-02T18:12:54.500Z",
-      "commit": "898298ba65f6b0bc80e76c56f2301ba610412ed3",
-      "logPath": "project-memory/reports/logs/secret-scan-20261202T181253Z.log",
+      "finishedAt": "2026-12-02T18:39:02.945Z",
+      "commit": "b2229b868d40b991129c543ee9eba3b4894b2a02",
+      "logPath": "project-memory/reports/logs/secret-scan-20261202T183902Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
@@ -550,9 +550,9 @@
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-02T18:13:20.192Z",
-      "commit": "898298ba65f6b0bc80e76c56f2301ba610412ed3",
-      "logPath": "project-memory/reports/logs/lint-20261202T181254Z.log",
+      "finishedAt": "2026-12-02T18:39:28.574Z",
+      "commit": "b2229b868d40b991129c543ee9eba3b4894b2a02",
+      "logPath": "project-memory/reports/logs/lint-20261202T183903Z.log",
       "summary": {
         "problems": "✖ 1 problem (0 errors, 1 warning)"
       },
@@ -563,12 +563,12 @@
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-02T18:19:12.546Z",
-      "commit": "898298ba65f6b0bc80e76c56f2301ba610412ed3",
-      "logPath": "project-memory/reports/logs/test-20261202T181320Z.log",
+      "finishedAt": "2026-12-02T18:45:16.562Z",
+      "commit": "b2229b868d40b991129c543ee9eba3b4894b2a02",
+      "logPath": "project-memory/reports/logs/test-20261202T183928Z.log",
       "summary": {
-        "testFiles": "Test Files  407 passed (407)",
-        "tests": "Tests  3453 passed (3453)"
+        "testFiles": "Test Files  408 passed (408)",
+        "tests": "Tests  3456 passed (3456)"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -577,11 +577,11 @@
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-02T18:19:59.105Z",
-      "commit": "898298ba65f6b0bc80e76c56f2301ba610412ed3",
-      "logPath": "project-memory/reports/logs/build-20261202T181912Z.log",
+      "finishedAt": "2026-12-02T18:46:05.011Z",
+      "commit": "b2229b868d40b991129c543ee9eba3b4894b2a02",
+      "logPath": "project-memory/reports/logs/build-20261202T184516Z.log",
       "summary": {
-        "built": "built in 14.63s"
+        "built": "built in 15.57s"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -599,9 +599,9 @@
         "digest": "sha256:2de0fa2e2833354fd62cbc608a97baf1ac497431ea0ede23922a9ae202f2f098"
       }
     ],
-    "runId": 46936817017,
-    "runSha": "898298ba65f6b0bc80e76c56f2301ba610412ed3",
-    "checkedAt": "2026-12-02T18:20:11.696Z",
+    "runId": 46942649673,
+    "runSha": "b2229b868d40b991129c543ee9eba3b4894b2a02",
+    "checkedAt": "2026-12-02T18:46:24.812Z",
     "status": "PASS",
     "reason": "zielony build + asset .apk dla HEAD"
   },
@@ -742,10 +742,18 @@
     ]
   },
   "events": {
-    "total": 62,
-    "valid": 62,
+    "total": 63,
+    "valid": 63,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261202T184625090Z-antigravity-full-autonomy-a-to-z-direct-sms-call.json",
+        "timestamp": "2026-12-02T18:46:25.090Z",
+        "agent": "antigravity",
+        "taskId": "full-autonomy-a-to-z-direct-sms-call",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "User installs updated jarvis-apex-v4.apk (2026-12-02 18:39 / b2229b8) in place over JARVIS Apex, enables FULL A->Z autonomy in 1 tap, grants SMS & Phone permissions once (on Android 15/16 via App Info -> Restricted Settings -> SMS), and tests direct SMS and calls."
+      },
       {
         "file": "project-memory/events/20261202T182034294Z-antigravity-modal-colab-resilience-and-beginner-phone-ux.json",
         "timestamp": "2026-12-02T18:20:34.294Z",
@@ -817,20 +825,12 @@
         "taskId": "colab-precondition-fallback",
         "endCommit": "UNCOMMITTED",
         "nextStep": "User updates OTA and connects Colab GPU (AUTO/T4) seamlessly"
-      },
-      {
-        "file": "project-memory/events/20261202T123725617Z-antigravity-colab-t4-gemma3-500-fix.json",
-        "timestamp": "2026-12-02T12:37:25.617Z",
-        "agent": "antigravity",
-        "taskId": "colab-t4-gemma3-500-fix",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "User restarts Colab GPU in JARVIS Apex (Stop -> Start) to pick up fixed notebook from GitHub raw"
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261202T182034294Z-antigravity-modal-colab-resilience-and-beginner-phone-ux.json",
-    "text": "User installs OTA 2026-12-02 18:13 (898298b) on phone, taps 1-click Modal 72B or 0 zl offline mode, can exit Settings/app freely during wake, and verifies chat + Live Voice."
+    "from": "project-memory/events/20261202T184625090Z-antigravity-full-autonomy-a-to-z-direct-sms-call.json",
+    "text": "User installs updated jarvis-apex-v4.apk (2026-12-02 18:39 / b2229b8) in place over JARVIS Apex, enables FULL A->Z autonomy in 1 tap, grants SMS & Phone permissions once (on Android 15/16 via App Info -> Restricted Settings -> SMS), and tests direct SMS and calls."
   },
   "decisions": [
     {
@@ -882,8 +882,13 @@
       "file": "project-memory/decisions/ADR-0010-jarvis-live-voice.md",
       "title": "ADR-0010: JARVIS LIVE — Dwukierunkowy Silnik Rozmowy Głosowej Real-Time (Full-Duplex WebSocket PCM16)",
       "status": "proposed"
+    },
+    {
+      "file": "project-memory/decisions/ADR-0011-full-autonomy-direct-phone-actions.md",
+      "title": "ADR-0011: Pełna autonomia osobista A→Z (`FULL`) i bezpośrednie akcje telefonu na Androidzie",
+      "status": "proposed"
     }
   ],
   "failedAttempts": 9,
-  "integrity": "008eda3081af770b51ae66a8299f1bb102b67e48d9a7b82ca56ca213ca423045"
+  "integrity": "278ccffbef5a4e92d35f97e8f134fb3b7bbbe4e54ea304ddf761128c7ef9fd47"
 }

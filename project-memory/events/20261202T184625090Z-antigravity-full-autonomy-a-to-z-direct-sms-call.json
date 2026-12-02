@@ -1,0 +1,109 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-02T18:46:25.090Z",
+  "taskId": "full-autonomy-a-to-z-direct-sms-call",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "927f40d",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Added FULL (A->Z) personal autonomy profile, native Android direct SMS (SmsManager.sendMultipartTextMessage) and direct Call (ACTION_CALL) in SystemActionsPlugin.java with SEND_SMS/CALL_PHONE (Play-Protect-safe, no READ_SMS/RECEIVE_SMS), 1-tap 'Zezwol i rob sam (od A do Z)' button & human-readable rows in PermissionDialog, LiveOverlay A->Z tool execution, Brain Popover & Settings Android 15/16 permission helper, 0ms local SMS/call parser, and published signed APK/OTA b2229b8 (runs 46942634135 & 46942649673).",
+  "changedFiles": [
+    "android/app/src/main/AndroidManifest.xml",
+    "android/app/src/main/java/net/serwer256/jarvis/SystemActionsPlugin.java",
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/decisions/ADR-0011-full-autonomy-direct-phone-actions.md",
+    "project-memory/reports/apk.json",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "project-memory/reports/test.json",
+    "roject-memory/CURRENT_STATE.json",
+    "src/App.tsx",
+    "src/components/LiveOverlay.tsx",
+    "src/components/PermissionDialog.tsx",
+    "src/components/Settings.tsx",
+    "src/lib/deviceControl.ts",
+    "src/lib/localToolCommands.ts",
+    "src/lib/permissions.ts",
+    "src/lib/selfManifest.ts",
+    "src/lib/systemActions.ts",
+    "src/lib/tools.ts",
+    "src/types.ts",
+    "tests/fullAutonomyPhone.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npm run memory:check",
+      "exitCode": 0
+    },
+    {
+      "command": "node scripts/sync-project-state.mjs --apk",
+      "exitCode": 0
+    },
+    {
+      "command": "gh run watch 46942634135",
+      "exitCode": 0
+    },
+    {
+      "command": "gh run watch 46942649673",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "PASS",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "b2229b868d40b991129c543ee9eba3b4894b2a02",
+      "reportDigest": "5c27538618bf2711b8e77a676240477b0c20aaf0ea10a99fbc72fa30df763097",
+      "finishedAt": "2026-12-02T18:39:02.945Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "b2229b868d40b991129c543ee9eba3b4894b2a02",
+      "reportDigest": "860c9b985e91992f961efeb5e54ddd5748e8514ff36f1e6b7f8b2a3fccba31af",
+      "finishedAt": "2026-12-02T18:39:28.574Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · ✖ 1 problem (0 errors, 1 warning)"
+    },
+    {
+      "check": "test",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "b2229b868d40b991129c543ee9eba3b4894b2a02",
+      "reportDigest": "0414c7baed4c06a9c3a16c6b33f5e62d69981fa3fdef8e4ce0587375d08e77ea",
+      "finishedAt": "2026-12-02T18:45:16.562Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Test Files  408 passed (408) · Tests  3456 passed (3456)"
+    },
+    {
+      "check": "build",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "b2229b868d40b991129c543ee9eba3b4894b2a02",
+      "reportDigest": "53b86b273b608a392aef0c969b2e70adc98af0986da548dc172e1e8d07d69bea",
+      "finishedAt": "2026-12-02T18:46:05.011Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · built in 15.57s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "User installs updated jarvis-apex-v4.apk (2026-12-02 18:39 / b2229b8) in place over JARVIS Apex, enables FULL A->Z autonomy in 1 tap, grants SMS & Phone permissions once (on Android 15/16 via App Info -> Restricted Settings -> SMS), and tests direct SMS and calls.",
+  "relatedDecisions": [
+    "ADR-0011"
+  ],
+  "redactions": 0
+}
