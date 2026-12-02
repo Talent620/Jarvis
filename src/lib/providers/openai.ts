@@ -82,8 +82,16 @@ export function makeOpenAICompatible(
       return err;
     };
 
-    const isGpuServerless = /\.modal\.run|trycloudflare\.com|ngrok/i.test(endpoint);
-    const reqTimeoutMs = isGpuServerless ? 180_000 : 120_000;
+    const isModalServerless = /\.modal\.run/i.test(endpoint);
+    const isGpuRemote = isModalServerless || /trycloudflare\.com|ngrok/i.test(endpoint);
+    const reqTimeoutMs = isGpuRemote ? 180_000 : 120_000;
+    const sleepAbortable = (ms: number, signal?: AbortSignal): Promise<void> =>
+      new Promise((resolve, reject) => {
+        if (signal?.aborted) { reject(new Error("aborted")); return; }
+        const onAbort = () => { clearTimeout(t); reject(new Error("aborted")); };
+        const t = setTimeout(() => { signal?.removeEventListener("abort", onAbort); resolve(); }, ms);
+        signal?.addEventListener("abort", onAbort, { once: true });
+      });
 
     // Pełna odpowiedź (bez strumienia) — ścieżka klasyczna / fallback.
     const requestFull = async (): Promise<OAIMessage> => {
@@ -150,7 +158,7 @@ export function makeOpenAICompatible(
     };
 
     let transientRetries = 0;
-    const maxTransientRetries = isGpuServerless ? 2 : 1;
+    const maxTransientRetries = isModalServerless ? 2 : 1;
     while (guard++ < 8) {
       if (ctx.signal?.aborted) throw new Error("aborted");
       let msg: OAIMessage;
@@ -178,9 +186,8 @@ export function makeOpenAICompatible(
           )
         ) {
           transientRetries++;
-          const waitMs = isGpuServerless ? (transientRetries === 1 ? 1500 : 3500) : 250;
-          await new Promise((r) => setTimeout(r, waitMs));
-          if (ctx.signal?.aborted) throw new Error("aborted");
+          const waitMs = isModalServerless ? (transientRetries === 1 ? 1200 : 2200) : 250;
+          await sleepAbortable(waitMs, ctx.signal);
           canStream = false; // non-stream retry jest odporniejszy na zrywanie chunków przez proxy/Android WebView
           continue;
         }
