@@ -337,6 +337,20 @@ export function listReadyQuickModels(): QuickModelChoice[] {
     }
   }
 
+  // 3b) Wbudowane AI bez kluczy (gdy włączone 1 kliknięciem)
+  if (s.zeroKeyCloudEnabled && !s.onDeviceOnly && !(s.keys?.openrouter || "").trim()) {
+    out.push({
+      id: "builtin:zero-key",
+      kind: "cloud",
+      provider: "openrouter",
+      model: "auto",
+      label: "Wbudowane AI (bez kluczy)",
+      badge: "⚡",
+      subtitle: "Działa od razu bez rejestracji · 0 zł",
+      active: s.provider === "openrouter",
+    });
+  }
+
   // 4) Lokalna Ollama (jeśli skonfigurowany adres)
   if (s.ollamaUrl?.trim()) {
     const om = s.ollamaModelComplex || s.ollamaModelSimple || "auto";

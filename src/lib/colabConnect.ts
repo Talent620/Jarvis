@@ -756,11 +756,11 @@ export function describeActiveBrain(
   if (!ready) {
     return {
       dot: "warn",
-      shortText: "Brak mózgu · połącz Colab / klucz",
-      statusLabel: "Kliknij, aby połączyć Google Colab (1 klik) lub dodać darmowy klucz AI",
-      providerBadge: "Niepołączony",
-      modelFull: "Brak aktywnego modelu",
-      modelShort: "Brak",
+      shortText: "🔒 Uruchom AI · 1 klik",
+      statusLabel: "Mózg AI nie jest jeszcze włączony — kliknij raz, aby uruchomić i sprawdzić gotowość",
+      providerBadge: "Oczekuje na start",
+      modelFull: "Brak aktywnego silnika AI",
+      modelShort: "Zablokowany",
       uncensored: false,
       isColab: false,
       ready: false,
@@ -825,6 +825,21 @@ export function describeActiveBrain(
         uncensored: isUncensored(fullM),
         isColab: false,
         ready: true,
+      };
+    }
+    if (resolved.provider === "openrouter" && resolved.apiKey === "__jarvis_zero_key__") {
+      return {
+        dot: online ? "ok" : "off",
+        shortText: online ? "⚡ Wbudowane AI · Gotowy" : "⚡ Wbudowane AI · Offline",
+        statusLabel: online
+          ? "Wbudowane AI JARVIS aktywne (0 zł, bez kluczy API, pełna obsługa narzędzi)"
+          : "Brak internetu — włącz Wi-Fi lub dane komórkowe",
+        providerBadge: "Wbudowane AI",
+        modelFull: "Wbudowany model chmurowy JARVIS",
+        modelShort: "Wbudowane AI",
+        uncensored: false,
+        isColab: false,
+        ready: online,
       };
     }
     const provLabel = PROVIDERS[resolved.provider]?.label || resolved.provider;

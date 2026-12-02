@@ -1,17 +1,20 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { store } from "../lib/store";
-import { PROVIDERS, autoPick } from "../lib/providers/registry";
-import { hasUsableBrain } from "../lib/brain";
 import { speak } from "../lib/voice";
 import { cue } from "../lib/feedback";
 import { brand } from "../lib/brand";
-import { connectAnything, runAutonomousZeroFrictionSetup, runSilentBootAutoHeal } from "../lib/autoSetup";
-import { connectColabFromClipboard } from "../lib/colabConnect";
-import { COLAB_NOTEBOOK_URL } from "../lib/jarvisLiveClient";
+import { connectAnything, looksLikeConnectInput, runSilentBootAutoHeal } from "../lib/autoSetup";
+import {
+  activateBuiltInAiOneClick,
+  computeReadinessSnapshot,
+  ensureBrainReadyAutomatically,
+  subscribeReadiness,
+  verifyActiveBrainLive,
+} from "../lib/readinessGate";
 import { ensureMicPermission } from "../lib/mic";
 
-// Pierwsze uruchomienie: 3 kroki — (1) mózg AI (klucz, Colab, Ollama lub 0 zł offline),
-// (2) głos, mikrofon i charakter, (3) krótki przewodnik. Pomijalny w każdej chwili.
+// Pierwsze uruchomienie: 3 czytelne kroki bez ręcznego wpisywania kluczy API:
+// (1) uruchomienie i prawdziwy test gotowości silnika AI, (2) głos i charakter, (3) start.
 const FLAG = "jarvis.onboarded.v1";
 export const needsOnboarding = (): boolean => {
   try {
@@ -36,32 +39,33 @@ const PERSONAS = [
 ];
 
 const TOUR = [
-  { icon: "🎙", text: "Mów albo pisz po polsku — JARVIS sam tworzy zadania, pamięta kontekst i otwiera moduły." },
-  { icon: "🌌", text: "Galaktyka 3D i Split-View — widzisz zadania, projekty, GPU i mapę wiedzy obok rozmowy." },
-  { icon: "☎", text: "Rozmowa Live 3.0 — naciśnij słuchawkę i rozmawiaj płynnie jak z człowiekiem, bez limitów." },
-  { icon: "🚀", text: "Google Colab GPU & Modal — uruchamiasz najmocniejsze modele jednym kliknięciem z wnętrza aplikacji." },
-  { icon: "🔐", text: "Pełna prywatność — Twoje dane i kopie zapasowe zostają na Twoim urządzeniu." },
+  { icon: "🎙", text: "Mów albo pisz po polsku — JARVIS sam tworzy zadania, wysyła SMS i pamięta kontekst." },
+  { icon: "🔒", text: "Czat i funkcje otwierają się dopiero wtedy, gdy silnik AI przejdzie test na żywo." },
+  { icon: "☎", text: "Rozmowa Live — naciśnij słuchawkę i rozmawiaj płynnie jak z człowiekiem." },
+  { icon: "⚡", text: "Zero ręcznego wpisywania kluczy — działa od razu po 1 kliknięciu albo sparowaniu QR." },
+  { icon: "🔐", text: "Twoje zadania, notatki i kopie zapasowe zostają bezpiecznie na Twoim urządzeniu." },
 ];
 
 export default function Onboarding({ onDone }: { onDone: () => void }) {
   const [step, setStep] = useState(0);
   const [leaving, setLeaving] = useState(false);
-  const [key, setKey] = useState("");
-  const [keyMsg, setKeyMsg] = useState("");
+  const [statusMsg, setStatusMsg] = useState("");
   const [testing, setTesting] = useState(false);
-  const [autoDetectedReady, setAutoDetectedReady] = useState(() => hasUsableBrain());
+  const [snap, setSnap] = useState(() => computeReadinessSnapshot());
   const [micMsg, setMicMsg] = useState("");
   const [name, setName] = useState(store.settings.userName === "Sir" ? "" : store.settings.userName);
   const [persona, setPersona] = useState(store.settings.persona || "classic");
 
-  const builtIn = useMemo(() => autoPick(store.settings.keys), []);
+  useEffect(() => subscribeReadiness(setSnap), []);
 
-  // Na starcie cicho sprawdź lokalną Ollamę / aktywny Colab / napraw głos — zero klikania!
+  // Na starcie cicho wykryj i zweryfikuj lokalny lub sparowany serwer — bez żadnych formularzy API!
   useEffect(() => {
     let alive = true;
-    void runSilentBootAutoHeal().then(() => {
-      if (alive && hasUsableBrain()) setAutoDetectedReady(true);
-    });
+    void (async () => {
+      await runSilentBootAutoHeal().catch(() => {});
+      if (!alive) return;
+      await ensureBrainReadyAutomatically().catch(() => {});
+    })();
     return () => { alive = false; };
   }, []);
 
@@ -82,55 +86,57 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
     onDone();
   };
 
-  const addKey = async () => {
-    const k = key.trim();
-    if (!k) return;
+  const handleOneClickStart = async () => {
     setTesting(true);
-    setKeyMsg("Rozpoznaję usługę (klucz API / Google Colab / Ollama) i łączę…");
-    const res = await connectAnything(k);
+    setStatusMsg("⏳ Uruchamiam wbudowane AI i sprawdzam połączenie na żywo…");
+    const res = await activateBuiltInAiOneClick();
     setTesting(false);
-    setKeyMsg(res.message);
+    setStatusMsg(res.message);
     if (res.ok) {
-      setAutoDetectedReady(true);
-      setTimeout(next, 650);
+      setTimeout(next, 550);
     }
   };
 
-  const handleAutoSetup = async (allowOffline = false) => {
+  const handleClipboardPair = async () => {
     setTesting(true);
-    setKeyMsg(allowOffline ? "Włączam tryb offline 0 zł (bez klucza)…" : "Wykrywam lokalną Ollamę, Colab, głos i mowę…");
-    const res = await runAutonomousZeroFrictionSetup({ allowWebllmFallback: allowOffline, tryClipboardColab: false });
-    setTesting(false);
-    setKeyMsg(res.summary);
-    if (res.ok) {
-      setAutoDetectedReady(true);
-      setTimeout(next, 750);
-    }
-  };
-
-  const handleColabOneClick = async () => {
-    setTesting(true);
-    setKeyMsg("Sprawdzam schowek pod kątem kodu jarvis-colab://…");
-    const res = await connectColabFromClipboard();
-    setTesting(false);
-    if (res.ok) {
-      setKeyMsg(`🚀 ${res.message}`);
-      setAutoDetectedReady(true);
-      setTimeout(next, 650);
-    } else {
-      setKeyMsg(`${res.message} Możesz otworzyć gotowy notebook 1-KLIK poniżej.`);
+    setStatusMsg("⏳ Sprawdzam schowek pod kątem linku parowania…");
+    try {
+      const clip = (await navigator.clipboard?.readText?.())?.trim() || "";
+      if (!clip || !looksLikeConnectInput(clip)) {
+        setTesting(false);
+        setStatusMsg("Brak linku parowania w schowku — kliknij powyżej „Włącz wbudowane AI”, aby zacząć od razu.");
+        return;
+      }
+      const conn = await connectAnything(clip);
+      if (conn.ok) {
+        setStatusMsg("⏳ Sprawdzam odpowiedź sparowanego serwera…");
+        const ok = await verifyActiveBrainLive({ force: true });
+        setTesting(false);
+        if (ok) {
+          setStatusMsg("✅ Serwer sparowany i gotowy!");
+          setTimeout(next, 550);
+        } else {
+          setStatusMsg("Serwer zapisany — trwa jego wybudzanie. Możesz też zacząć od razu na wbudowanym AI.");
+        }
+      } else {
+        setTesting(false);
+        setStatusMsg("Nie rozpoznano danych w schowku — użyj przycisku „Włącz wbudowane AI”.");
+      }
+    } catch {
+      setTesting(false);
+      setStatusMsg("Użyj przycisku „Włącz wbudowane AI”, aby zacząć bez konfiguracji.");
     }
   };
 
   const tryVoice = () => {
     const n = name.trim() || store.settings.userName;
-    speak(`Witaj, ${n}. Systemy online. Jestem do usług.`, { ...store.settings, persona, speak: true });
+    speak(`Witaj, ${n}. Systemy sprawdzone i gotowe.`, { ...store.settings, persona, speak: true });
   };
 
   const tryMic = async () => {
     setMicMsg("Sprawdzam dostęp do mikrofonu…");
     const ok = await ensureMicPermission();
-    setMicMsg(ok ? "✅ Mikrofon działa! Rozmowa głosowa jest gotowa." : "⚠ Brak zgody na mikrofon — zezwól w oknie systemu/przeglądarki.");
+    setMicMsg(ok ? "✅ Mikrofon działa! Rozmowa głosowa jest gotowa." : "⚠ Brak zgody na mikrofon — zezwól w oknie systemu.");
   };
 
   return (
@@ -140,75 +146,45 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
           <>
             <div className="onboard-orb" />
             <h1>{brand()}</h1>
-            <p className="onboard-sub">Twój osobisty system AI — prosty start bez technicznych barier.</p>
-            {(builtIn || autoDetectedReady) ? (
+            <p className="onboard-sub">Gotowy do rozmowy dopiero po sprawdzeniu połączenia — zero ręcznego wpisywania kluczy.</p>
+            {snap.isChatUnlocked ? (
               <>
                 <p className="onboard-ok">
-                  ✅ Mózg AI gotowy{builtIn ? `: ${PROVIDERS[builtIn.provider].label}` : " (wykryty automatycznie)"}
+                  ✅ Gotowy do pracy: {snap.engineLabel}
                 </p>
-                <button className="btn primary onboard-cta" onClick={next}>Dalej — wybierz głos →</button>
+                <button className="btn primary onboard-cta" style={{ minHeight: 48 }} onClick={next}>
+                  Dalej — ustaw głos →
+                </button>
               </>
             ) : (
               <>
                 <button
                   type="button"
                   className="btn primary onboard-cta"
-                  style={{ width: "100%", minHeight: 48, marginBottom: 10 }}
-                  disabled={testing}
-                  onClick={() => void handleAutoSetup(true)}
+                  style={{ width: "100%", minHeight: 50, marginBottom: 10, fontSize: 14, fontWeight: 700 }}
+                  disabled={testing || snap.stage === "verifying"}
+                  onClick={() => void handleOneClickStart()}
                 >
-                  {testing ? "⏳ Włączam…" : "📱 Zacznij od razu bez klucza (0 zł)"}
+                  {testing || snap.stage === "verifying"
+                    ? "⏳ Sprawdzam połączenie na żywo…"
+                    : "⚡ Włącz wbudowane AI (1 klik · 0 zł)"}
                 </button>
-                <p className="muted" style={{ fontSize: 12.5, lineHeight: 1.5, marginBottom: 8 }}>
-                  Masz klucz{" "}
-                  <b>Modal 72B</b>, darmowy{" "}
-                  <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)" }}>
-                    Gemini
-                  </a>
-                  {" / "}
-                  <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)" }}>
-                    Groq
-                  </a>
-                  {" "}lub token Google Colab? Wklej poniżej — JARVIS sam go rozpozna:
-                </p>
-                <div style={{ display: "flex", gap: 8, width: "100%" }}>
-                  <input
-                    value={key}
-                    placeholder="Wklej klucz AI lub token…"
-                    onChange={(e) => setKey(e.target.value)}
-                    onKeyDown={(e) => e.key === "Enter" && addKey()}
-                    style={{ flex: 1, minWidth: 0, minHeight: 44 }}
-                  />
-                  <button className="btn primary" style={{ width: "auto", marginTop: 0, minHeight: 44 }} onClick={addKey} disabled={!key.trim() || testing}>
-                    {testing ? "⏳" : "Połącz"}
-                  </button>
-                </div>
 
-                <details style={{ width: "100%", marginTop: 10 }}>
-                  <summary className="muted" style={{ cursor: "pointer", fontSize: 12, padding: "4px 0" }}>
-                    ⚙ Więcej opcji (Google Colab / lokalny serwer PC) ▾
-                  </summary>
-                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "center", width: "100%", marginTop: 8 }}>
-                    <button type="button" className="btn" style={{ width: "auto", marginTop: 0, minHeight: 44, fontSize: 12, padding: "8px 11px" }} disabled={testing} onClick={() => void handleAutoSetup(false)}>
-                      ✨ Wykryj lokalny serwer
-                    </button>
-                    <button type="button" className="btn" style={{ width: "auto", marginTop: 0, minHeight: 44, fontSize: 12, padding: "8px 11px" }} disabled={testing} onClick={() => void handleColabOneClick()}>
-                      🚀 Połącz Colab ze schowka
-                    </button>
-                    <a
-                      className="btn"
-                      href={COLAB_NOTEBOOK_URL}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      style={{ width: "auto", marginTop: 0, minHeight: 44, fontSize: 12, padding: "8px 11px", textDecoration: "none", display: "inline-flex", alignItems: "center" }}
-                    >
-                      ↗ Otwórz Colab 1-KLIK
-                    </a>
-                  </div>
-                </details>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ width: "100%", minHeight: 44, marginTop: 0, fontSize: 12.5 }}
+                  disabled={testing}
+                  onClick={() => void handleClipboardPair()}
+                >
+                  📋 Mam skopiowany link parowania (połącz automatycznie)
+                </button>
 
-                {keyMsg && <p className="muted" style={{ marginTop: 8, fontSize: 12.5 }}>{keyMsg}</p>}
-                <button className="onboard-skip" onClick={next}>Pomiń — ustawię później</button>
+                {(statusMsg || snap.stage === "waking") && (
+                  <p className="muted" style={{ marginTop: 10, fontSize: 12.5, lineHeight: 1.45 }}>
+                    {statusMsg || snap.explanation}
+                  </p>
+                )}
               </>
             )}
           </>

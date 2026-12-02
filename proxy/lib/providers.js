@@ -10,6 +10,7 @@ export const ALLOWED_OPENAI_HOSTS = [
   "api.cohere.ai",
   "api.cerebras.ai",
   "api.mistral.ai",
+  "text.pollinations.ai",
   "modal.run",
 ];
 

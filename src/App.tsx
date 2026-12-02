@@ -70,6 +70,7 @@ import {
   type ColabAutoState,
 } from "./lib/colabAutoLauncher";
 import {
+  connectModalFromInput,
   getModalStatus,
   resumeModalWakeIfNeeded,
   subscribeModalStatus,
@@ -196,12 +197,23 @@ import {
 } from "./lib/modelHub";
 import {
   connectAnything,
-  enableZeroKeyOfflineInstantMode,
   looksLikeConnectInput,
   runAutonomousZeroFrictionSetup,
   runSilentBootAutoHeal,
   selectBestWorkingBrainOneClick,
 } from "./lib/autoSetup";
+import {
+  activateBuiltInAiOneClick,
+  computeReadinessSnapshot,
+  ensureBrainReadyAutomatically,
+  evaluateFeatureGate,
+  markBrainRuntimeFailure,
+  markBrainVerifiedSuccess,
+  subscribeReadiness,
+  toPlainPolishIssue,
+  verifyActiveBrainLive,
+  type ReadinessSnapshot,
+} from "./lib/readinessGate";
 import { LIVE_PERSONA_LIST } from "./lib/liveConversationIntelligence";
 import { store, uid } from "./lib/store";
 import { brand } from "./lib/brand";
@@ -572,6 +584,9 @@ export default function App() {
   const [colabStatus, setColabStatus] = useState<ColabRuntimeStatus>(() => getColabStatus());
   const [colabAutoState, setColabAutoState] = useState<ColabAutoState>(() => getColabAutoState());
   const [modalStatus, setModalStatus] = useState<ModalRuntimeStatus>(() => getModalStatus());
+  const [readinessSnap, setReadinessSnap] = useState<ReadinessSnapshot>(() => computeReadinessSnapshot());
+  const readinessRef = useRef<ReadinessSnapshot>(readinessSnap);
+  readinessRef.current = readinessSnap;
   const [colabUsage, setColabUsage] = useState<ColabUsageSummary>(() => getColabUsageSummary(store.settings.modalUrl));
   const [liveModels, setLiveModels] = useState<LiveModelsSnapshot>(() => getLiveModelStatuses());
   const [liveRefreshBusy, setLiveRefreshBusy] = useState(false);
@@ -595,6 +610,7 @@ export default function App() {
       toast(res.ok ? `✅ ${res.message}` : `⚠ ${res.message}`);
       if (res.ok) {
         setPopoverKeyInput("");
+        void verifyActiveBrainLive({ force: true });
         void probeAllConfiguredModelsLive(2800);
         if (res.kind === "colab") void fetchColabModelCatalog(4500).then(setColabCatalog);
       }
@@ -611,6 +627,7 @@ export default function App() {
       const res = await connectColabFromInput(pairingUrl);
       if (res.ok) {
         toast(`✅ ${res.message} (${sourceLabel})`);
+        void verifyActiveBrainLive({ force: true });
         void probeAllConfiguredModelsLive(2800);
       } else {
         toast(`⚠ ${res.message}`);
@@ -629,6 +646,7 @@ export default function App() {
         setClipColabCode("");
         setShowBrainPopover(false);
         toast(`✅ ${res.message}`);
+        void verifyActiveBrainLive({ force: true });
         void probeAllConfiguredModelsLive(2800);
       } else {
         toast(`⚠ ${res.message}`);
@@ -639,6 +657,7 @@ export default function App() {
   }, [colabBusy]);
 
   useEffect(() => {
+    const offReadiness = subscribeReadiness(setReadinessSnap);
     const offColab = subscribeColabStatus((st) => {
       setColabStatus(st);
       setColabUsage(getColabUsageSummary(st.endpoint || store.settings.modalUrl));
@@ -649,7 +668,7 @@ export default function App() {
       setColabUsage(getColabUsageSummary(getColabStatus().endpoint || store.settings.modalUrl));
     });
     const offLiveModels = subscribeLiveModelStatuses(setLiveModels);
-    void runSilentBootAutoHeal();
+    void runSilentBootAutoHeal().then(() => ensureBrainReadyAutomatically());
 
     const runLiveSyncAndAutoDiscover = () => {
       // Jeśli użytkownik wyszedł z aplikacji podczas budzenia Modal 72B albo Colab GPU,
@@ -658,6 +677,7 @@ export default function App() {
       if (resumedModal) {
         void resumedModal.then((st) => {
           if (st.state === "online") {
+            markBrainVerifiedSuccess(st.latencyMs || 150);
             toast(`🟢 ${st.message || "Modal 72B gotowy!"}`);
             void probeAllConfiguredModelsLive(3200);
           }
@@ -667,10 +687,14 @@ export default function App() {
       if (resumedColab) {
         void resumedColab.then((res) => {
           if (res.ok && !res.alreadyOnline) {
+            markBrainVerifiedSuccess(200);
             toast(`🚀 ${res.message}`);
             void probeAllConfiguredModelsLive(3200);
           }
         });
+      }
+      if (!resumedModal && !resumedColab && !busyRef.current) {
+        void ensureBrainReadyAutomatically();
       }
       if (isColabConfigured() && !busyRef.current) {
         void checkActiveColabHealth(8000, { silent: true });
@@ -681,6 +705,7 @@ export default function App() {
           setClipColabCode("");
           const srcTxt = disc.source === "live_server" ? "z Ubuntu :3230" : "automatycznie ze schowka";
           toast(`🚀 ${disc.outcome.message} (${srcTxt})`);
+          void verifyActiveBrainLive({ force: true });
           void probeAllConfiguredModelsLive(3200);
         } else if (disc.fallbackClipCode) {
           setClipColabCode(disc.fallbackClipCode);
@@ -694,6 +719,7 @@ export default function App() {
       void maybeAutoStartColabInBackground("app-open").then((res) => {
         if (res?.ok && !res.alreadyOnline) {
           toast(`🚀 Colab uruchomiony automatycznie: ${res.message}`);
+          void verifyActiveBrainLive({ force: true });
           void probeAllConfiguredModelsLive(3200);
         }
       });
@@ -712,6 +738,7 @@ export default function App() {
             setClipColabCode("");
             const srcTxt = disc.source === "live_server" ? "z Ubuntu :3230" : "automatycznie";
             toast(`🚀 ${disc.outcome.message} (${srcTxt})`);
+            void verifyActiveBrainLive({ force: true });
             void probeAllConfiguredModelsLive(3200);
           }
         });
@@ -730,6 +757,7 @@ export default function App() {
       ? CapApp.addListener("resume", runLiveSyncAndAutoDiscover)
       : null;
     return () => {
+      offReadiness();
       offColab();
       offColabAuto();
       offModal();
@@ -781,10 +809,6 @@ export default function App() {
       StatusBar.setStyle({ style: Style.Dark }).catch(() => {});
       StatusBar.setBackgroundColor({ color: "#04070f" }).catch(() => {});
     }
-    // Brak klucza AI komunikujemy spokojnie w nagłówku i na ekranie powitalnym (CTA „Dodaj darmowy klucz”),
-    // bez zasłaniania pierwszego uruchomienia ścianą Ustawień.
-    // Skróty / udostępnienia → bezpiecznie wstaw do pola polecenia (bez ślepego auto-wykonania);
-    // jarvis://wake (nasłuch w tle) → start słuchania; jarvis-colab://... → 1-klik połączenie GPU!
     const dispose = registerIntents(
       (text) => {
         const clean = text.trim();
@@ -793,6 +817,10 @@ export default function App() {
         toast("📥 Wczytano polecenie ze skrótu — sprawdź i wyślij (Enter).");
       },
       () => {
+        if (!readinessRef.current.isChatUnlocked) {
+          toast(`🔒 ${readinessRef.current.headline}`);
+          return;
+        }
         stopSpeaking();
         feedback("wake");
         const text = "Tak? Słucham.";
@@ -802,13 +830,30 @@ export default function App() {
         if (store.settings.speak) void speak(text, store.settings).catch(() => {});
         if (micSupported) startListening(false);
       },
-      () => { stopSpeaking(); stopListening(); setShowBoss(true); }, // jarvis://boss (hotword „szef”)
+      () => {
+        const g = evaluateFeatureGate("boss", { brainStage: readinessRef.current.stage });
+        if (g.locked) { toast(g.reason); return; }
+        stopSpeaking();
+        stopListening();
+        setShowBoss(true);
+      },
       (pairingUrl) => { void handleAutonomousColabConnect(pairingUrl, "deep-link 1 klik"); },
       (ubuntuUrl) => {
         void import("./lib/ubuntuQrPair")
           .then(({ applyUbuntuPairUri }) => applyUbuntuPairUri(ubuntuUrl))
-          .then((res) => toast(res.message))
+          .then((res) => {
+            toast(res.message);
+            if (res.ok) void verifyActiveBrainLive({ force: true });
+          })
           .catch(() => toast("⚠ Nie udało się sparować z Ubuntu."));
+      },
+      (modalUrl) => {
+        void connectModalFromInput(modalUrl)
+          .then((res) => {
+            toast(res.message);
+            if (res.ok) void verifyActiveBrainLive({ force: true });
+          })
+          .catch(() => toast("⚠ Nie udało się sparować serwera Modal."));
       },
     );
     if (store.settings.backgroundWake) startBackgroundWake();
@@ -823,10 +868,10 @@ export default function App() {
       if (r && (r.added || r.completed)) toast(autoPlanSummary(r));
     } catch { /* nie blokuj startu */ }
 
-    // Proaktywne powitanie + opcjonalny auto-nasłuch po otwarciu.
+    // Proaktywne powitanie + opcjonalny auto-nasłuch po otwarciu (wyłącznie gdy silnik AI przeszedł etap gotowości!).
     const t = setTimeout(() => {
       const st = store.settings;
-      const ready = hasUsableBrain(); // też tryb lokalny (Ollama/WebLLM), nie tylko klucz chmury
+      const ready = readinessRef.current.isChatUnlocked;
       if (st.proactiveOnOpen && messagesRef.current.length === 0 && ready) {
         cue("wake"); // sygnał „systemy online"
         const text = buildGreeting();
@@ -834,8 +879,6 @@ export default function App() {
         setLiveId(id);
         setMessages((m) => [...m, { id, role: "assistant", text, tools: ["proactive"], createdAt: Date.now() }]);
         if (st.speak) void speak(text, st).catch(() => {});
-        // Powitanie wspomina zadania/kalendarz/fiszki — nie powtarzaj ich od razu
-        // przez Agenta proaktywnego (zostają przypomnienia i follow-upy).
         markShown("tasks"); markShown("cards"); markShown("event");
       }
       if (st.autoListenOnOpen && micSupported && ready) startListening(st.wakeWord);
@@ -849,13 +892,8 @@ export default function App() {
   }, []);
 
   // === Proaktywny Agent: JARVIS sam się odzywa w trakcie pracy ===
-  // Co chwilę sprawdza, czy jest coś ważnego (przypomnienie po terminie, wydarzenie
-  // za moment, follow-up, zadanie na dziś, fiszka) i delikatnie to zgłasza — bubble
-  // w czacie + toast z akcją „Otwórz". Nie przerywa, gdy JARVIS pracuje, i nie spamuje.
   const openProactiveScreen = useCallback((screen?: NudgeScreen) => {
     if (screen === "goals") {
-      // Oferta wznowienia celu → panel celu (tam jest jawny przycisk „wznów";
-      // outbound nigdy nie wznawia się sam po cichu).
       setShowGoalStatus(true);
       return;
     }
@@ -864,16 +902,11 @@ export default function App() {
   useEffect(() => {
     recordActiveDay(); // licznik serii dni (nawyk) — raz dziennie
     const tick = () => {
-      void runProactiveNotifications().catch(() => {}); // push systemowy — trigger nawyku (działa też, gdy karta schowana; dedup pilnuje spamu)
-      // Dziennik Predykcji: rozstrzygnij prognozy po terminie i załóż nowe dla zaległych relacji —
-      // w CYKLU APLIKACJI (nie przy otwieraniu teczki). Idempotentne (bez zmian = bez zapisu),
-      // działa też przy schowanej karcie; pierwszy tick ~12 s po starcie = sprawdzenie startowe.
+      void runProactiveNotifications().catch(() => {});
       try { runPredictionCycleOnStore(); } catch { /* nie blokuj ticku proaktywnego */ }
-      // Kieszonkowa Ciągłość: odśwież cache wznawialnych celów (IndexedDB → pamięć),
-      // żeby nextNudge mógł synchronicznie zaoferować wznowienie po restarcie.
       void refreshResumableGoals().catch(() => {});
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-      if (busyRef.current || !hasUsableBrain()) return; // nie przerywaj pracy / brak mózgu (też lokalny)
+      if (busyRef.current || !readinessRef.current.isChatUnlocked) return;
       const n = nextNudge();
       if (!n) return;
       markShown(n.kind);
@@ -883,8 +916,8 @@ export default function App() {
       if (n.speak && store.settings.speak) void speak(n.text, store.settings).catch(() => {});
       toast("📌 JARVIS się odezwał", { label: "Otwórz", onClick: () => openProactiveScreen(n.screen) });
     };
-    const first = setTimeout(tick, 12_000);          // pierwszy szturchaniec ~12 s po starcie
-    const iv = setInterval(tick, 90_000);            // potem co 90 s (silnik i tak ma anty-spam)
+    const first = setTimeout(tick, 12_000);
+    const iv = setInterval(tick, 90_000);
     return () => { clearTimeout(first); clearInterval(iv); };
   }, [openProactiveScreen]);
 
@@ -994,9 +1027,10 @@ export default function App() {
       ]);
       try {
         const conn = await connectAnything(text);
+        if (conn.ok) await verifyActiveBrainLive({ force: true });
         const finalMsg = conn.ok
           ? `${conn.message}\n\n✅ Wszystko skonfigurowane — możesz teraz normalnie pisać lub rozmawiać na żywo!`
-          : `⚠ ${conn.message}`;
+          : `⚠ ${toPlainPolishIssue(conn.message)}`;
         setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, text: finalMsg } : x)));
         toast(conn.message);
       } finally {
@@ -1024,23 +1058,6 @@ export default function App() {
       setMessages((m) => [...m, { id: uid(), role: "user", text, createdAt: Date.now() }, { id: replyId, role: "assistant", text: report, tools: ["postęp"], createdAt: Date.now() }]);
       if (store.settings.speak) void speak(report, store.settings).catch(() => {});
       return;
-    }
-
-    // ⬢ „Szef" (wpisane lub wypowiedziane) → przywołaj pełnoekranowego agenta głosowego.
-    if (isBossSummon(text)) { setShowBoss(true); return; }
-
-    // 💡 Kontekstowa porada „w samą porę": gdy treść pasuje do funkcji (np. „zaplanuj…" → Zleć cel),
-    // podpowiedz ją. Nienachalnie: respektuje ustawienie i limit sesji, raz na funkcję.
-    if (store.settings.tips !== false && tipCountRef.current < 4) {
-      const ct = contextualTipNow(text);
-      if (ct) { recordTipShown(ct.id); tipCountRef.current += 1; setTip(ct); }
-    }
-
-    // 🧠 Auto-capture decisions: jeśli padła decyzja/zobowiązanie, zaproponuj zapis do pamięci
-    // (lokalnie, natychmiast). Nienachalnie — jedna karta, można odrzucić.
-    if (store.settings.tips !== false) {
-      const d = detectDecision(text);
-      if (d) setDecision(d);
     }
 
     // Komenda: „przeczytaj na głos: <tekst>" — odczytaj DOSŁOWNIE podany tekst (TTS, bez mózgu, bez kosztu).
@@ -1071,6 +1088,25 @@ export default function App() {
       return;
     }
 
+    // Etapy blokady: NIGDY nie wysyłaj wiadomości do niegotowego czatu AI — poinformuj jasno!
+    if (!readinessRef.current.isChatUnlocked && !isPrivateModeCommand(text)) {
+      toast(`🔒 ${readinessRef.current.headline}`);
+      return;
+    }
+
+    // ⬢ „Szef" (wpisane lub wypowiedziane) → przywołaj pełnoekranowego agenta głosowego.
+    if (isBossSummon(text)) { setShowBoss(true); return; }
+
+    if (store.settings.tips !== false && tipCountRef.current < 4) {
+      const ct = contextualTipNow(text);
+      if (ct) { recordTipShown(ct.id); tipCountRef.current += 1; setTip(ct); }
+    }
+
+    if (store.settings.tips !== false) {
+      const d = detectDecision(text);
+      if (d) setDecision(d);
+    }
+
     // Komenda „Narada: <temat>” → Rada Ekspertów (3 role równolegle + werdykt <= 30 s + rozwijana karta).
     const naradaTopic = parseNaradaCommand(text);
     if (naradaTopic) {
@@ -1086,12 +1122,13 @@ export default function App() {
       ]);
       try {
         const res = await runExpertCouncil(naradaTopic, { onProgress: setCouncilStep });
+        markBrainVerifiedSuccess();
         setMessages((m) =>
           m.map((x) => (x.id === replyId ? { ...x, text: res.verdict, council: res.council } : x)),
         );
         if (store.settings.speak) void speak(res.spokenVerdict, store.settings).catch(() => {});
       } catch (e) {
-        const errMsg = `⚠ ${e instanceof Error ? e.message : String(e)}`;
+        const errMsg = `⚠ ${markBrainRuntimeFailure(e)}`;
         setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, text: errMsg } : x)));
       } finally {
         setCouncilStep(null);
@@ -1319,6 +1356,7 @@ export default function App() {
       // kolejnej odpowiedzi tego samego zapasu); metadane wiadomości (via/fellBack) zostają zawsze.
       // Użytkownik kliknął Stop (albo wysłał coś nowego) — porzuć spóźnioną odpowiedź.
       if (!isCurrent(genToken)) return;
+      markBrainVerifiedSuccess();
       const announceFallback = shouldAnnounceFallback(lastFallbackViaRef.current, reply);
       lastFallbackViaRef.current = reply.fellBack && reply.via ? reply.via : null;
       const notice = fallbackNotice(reply);
@@ -1371,11 +1409,11 @@ export default function App() {
     } catch (e) {
       cancelStreamFlush();
       if (!isCurrent(genToken)) return; // zatrzymane przez użytkownika — nie pokazuj błędu
-      const err = e instanceof Error ? e.message : String(e);
+      const friendly = markBrainRuntimeFailure(e);
       const partialId = streamId;
       setMessages((m) => [
         ...(partialId ? m.filter((x) => x.id !== partialId) : m),
-        { id: uid(), role: "assistant", text: `⚠ ${err}`, createdAt: Date.now() },
+        { id: uid(), role: "assistant", text: `⚠ ${friendly}`, createdAt: Date.now() },
       ]);
     } finally {
       if (genAbortRef.current === genCtrl) genAbortRef.current = null;
@@ -1582,8 +1620,15 @@ export default function App() {
   };
 
   const toggleMic = () => {
-    if (micOn) stopListening();
-    else startListening(settings.wakeWord);
+    if (micOn) {
+      stopListening();
+      return;
+    }
+    if (!readinessRef.current.isChatUnlocked) {
+      toast(`🔒 ${readinessRef.current.headline}`);
+      return;
+    }
+    startListening(settings.wakeWord);
   };
 
   // Easter egg: 5 szybkich tapnięć w orb → tryb „Stark Industries".
@@ -2177,8 +2222,14 @@ export default function App() {
               <button
                 type="button"
                 className={`icon-btn topbar-galaxy-btn${splitOpen ? " active" : ""}`}
-                onClick={() => toggleSplit("galaxy")}
-                title="Galaktyka 3D & Split-View (Ctrl+\\)"
+                aria-disabled={!readinessSnap.isChatUnlocked || undefined}
+                style={!readinessSnap.isChatUnlocked ? { opacity: 0.42 } : undefined}
+                onClick={() => {
+                  const g = evaluateFeatureGate("galaxy", { brainStage: readinessSnap.stage });
+                  if (g.locked) { toast(g.reason); return; }
+                  toggleSplit("galaxy");
+                }}
+                title={!readinessSnap.isChatUnlocked ? readinessSnap.headline : "Galaktyka 3D & Split-View (Ctrl+\\)"}
                 aria-label="Galaktyka 3D i przestrzeń robocza"
                 aria-pressed={splitOpen}
               >
@@ -2197,12 +2248,16 @@ export default function App() {
               <button
                 type="button"
                 className="icon-btn"
+                aria-disabled={!readinessSnap.isChatUnlocked || undefined}
+                style={!readinessSnap.isChatUnlocked ? { opacity: 0.42 } : undefined}
                 onClick={() => {
+                  const g = evaluateFeatureGate("live", { brainStage: readinessSnap.stage });
+                  if (g.locked) { toast(g.reason); return; }
                   stopSpeaking();
                   listenerRef.current?.stop();
                   setShowLive(true);
                 }}
-                title="Rozmowa na żywo"
+                title={!readinessSnap.isChatUnlocked ? readinessSnap.headline : "Rozmowa na żywo"}
                 aria-label="Rozmowa na żywo"
               >
                 <Phone size={17} strokeWidth={1.85} />
@@ -2495,93 +2550,90 @@ export default function App() {
                     </>
                   )}
 
-                  {/* ② ⚡ SZYBKIE DODAWANIE KLUCZA API LUB SERWERA (1 klik bez szukania w Ustawieniach!) */}
-                  <div className="brain-section-label">🔑 Dodaj klucz AI lub token (1 pole na wszystko)</div>
-                  <div style={{ display: "grid", gap: 6, marginBottom: 6 }}>
-                    <input
-                      type="text"
-                      value={popoverKeyInput}
-                      onChange={(e) => setPopoverKeyInput(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") void handlePopoverQuickConnect();
+                  {/* ② ⚡ BEZKLUCZOWE PAROWANIE I WBUDOWANE AI (zero ręcznego wpisywania API!) */}
+                  {!readinessSnap.isChatUnlocked && (
+                    <button
+                      type="button"
+                      className="btn primary"
+                      disabled={popoverKeyBusy}
+                      style={{ width: "100%", marginTop: 0, marginBottom: 8, minHeight: 46, padding: "8px 12px", fontSize: 12.5, fontWeight: 700 }}
+                      onClick={async () => {
+                        setPopoverKeyBusy(true);
+                        try {
+                          const r = await activateBuiltInAiOneClick();
+                          toast(r.message);
+                          if (r.ok) {
+                            setShowBrainPopover(false);
+                            void probeAllConfiguredModelsLive(2800);
+                          }
+                        } finally {
+                          setPopoverKeyBusy(false);
+                        }
                       }}
-                      placeholder="Wklej klucz Modal / Gemini / Groq lub token Colab"
-                      spellCheck={false}
-                      style={{ width: "100%", minHeight: 44, fontSize: 12, padding: "6px 10px", borderRadius: 8 }}
-                    />
-                    <div style={{ display: "flex", gap: 6 }}>
+                    >
+                      {popoverKeyBusy ? "⏳ Uruchamiam i sprawdzam…" : "⚡ Włącz wbudowane AI (1 klik · bez kluczy)"}
+                    </button>
+                  )}
+                  <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ flex: 1, marginTop: 0, minHeight: 42, padding: "6px 10px", fontSize: 11.5 }}
+                      onClick={() => {
+                        setShowBrainPopover(false);
+                        setShowUbuntuQr(true);
+                      }}
+                    >
+                      📷 Sparuj kodem QR
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={popoverKeyBusy}
+                      onClick={async () => {
+                        try {
+                          const txt = await navigator.clipboard?.readText?.();
+                          if (!txt?.trim()) {
+                            toast("ℹ Schowek jest pusty — użyj kodu QR lub wbudowanego AI.");
+                            return;
+                          }
+                          await handlePopoverQuickConnect(txt.trim());
+                        } catch {
+                          toast("ℹ Brak dostępu do schowka — użyj kodu QR.");
+                        }
+                      }}
+                      style={{ flex: 1, marginTop: 0, minHeight: 42, padding: "6px 10px", fontSize: 11.5 }}
+                    >
+                      📋 Połącz ze schowka
+                    </button>
+                  </div>
+                  <details style={{ marginBottom: 8 }}>
+                    <summary className="muted" style={{ cursor: "pointer", fontSize: 11, padding: "2px 0" }}>
+                      🔧 Zaawansowane parowanie ręczne ▾
+                    </summary>
+                    <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+                      <input
+                        type="text"
+                        value={popoverKeyInput}
+                        onChange={(e) => setPopoverKeyInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") void handlePopoverQuickConnect();
+                        }}
+                        placeholder="Link jarvis-ubuntu://, jarvis-modal:// lub adres serwera"
+                        spellCheck={false}
+                        style={{ flex: 1, minWidth: 0, minHeight: 40, fontSize: 12, padding: "6px 10px", borderRadius: 8 }}
+                      />
                       <button
                         type="button"
                         className="btn primary"
                         disabled={popoverKeyBusy || !popoverKeyInput.trim()}
                         onClick={() => void handlePopoverQuickConnect()}
-                        style={{ flex: 1, marginTop: 0, minHeight: 44, padding: "6px 12px", fontSize: 12 }}
+                        style={{ width: "auto", marginTop: 0, minHeight: 40, padding: "6px 12px", fontSize: 12 }}
                       >
-                        {popoverKeyBusy ? "⏳…" : "⚡ Połącz"}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn"
-                        disabled={popoverKeyBusy}
-                        onClick={async () => {
-                          try {
-                            const txt = await navigator.clipboard?.readText?.();
-                            if (!txt?.trim()) {
-                              toast("ℹ Schowek jest pusty — skopiuj klucz API lub kod Colab i kliknij ponownie.");
-                              return;
-                            }
-                            setPopoverKeyInput(txt.trim());
-                            await handlePopoverQuickConnect(txt.trim());
-                          } catch {
-                            toast("ℹ Wklej klucz ręcznie w pole powyżej i kliknij ⚡ Połącz.");
-                          }
-                        }}
-                        style={{ flex: 1, marginTop: 0, minHeight: 44, padding: "6px 11px", fontSize: 12 }}
-                      >
-                        📋 Wklej ze schowka
+                        {popoverKeyBusy ? "⏳…" : "Połącz"}
                       </button>
                     </div>
-                  </div>
-                  <div className="muted" style={{ fontSize: 11, marginBottom: 8, display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
-                    <span>Darmowe klucze:</span>
-                    <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)" }}>Gemini</a>
-                    <span>·</span>
-                    <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)" }}>Groq</a>
-                    <span>·</span>
-                    <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)" }}>OpenRouter</a>
-                    <span>·</span>
-                    <button
-                      type="button"
-                      className="brain-model-chip"
-                      style={{ padding: "2px 7px", fontSize: 10.5 }}
-                      onClick={() => {
-                        setShowBrainPopover(false);
-                        dispatch({
-                          type: "open",
-                          screen: "settings",
-                          ctx: { tab: "ai", anchor: "set-keys" } satisfies SettingsRouteContext,
-                        });
-                      }}
-                    >
-                      ⚙ Wszystkie klucze i modele
-                    </button>
-                  </div>
-
-                  {!brainSummary.ready && (
-                    <button
-                      type="button"
-                      className="btn primary"
-                      style={{ width: "100%", marginTop: 0, marginBottom: 8, minHeight: 44, padding: "8px 12px", fontSize: 12 }}
-                      onClick={() => {
-                        const r = enableZeroKeyOfflineInstantMode();
-                        toast(r.summary);
-                        setShowBrainPopover(false);
-                        void probeAllConfiguredModelsLive(2800);
-                      }}
-                    >
-                      📱 Zacznij od razu bez klucza (darmowe AI w telefonie · 0 zł)
-                    </button>
-                  )}
+                  </details>
 
                   {/* ⚡ 1-klik pełna autonomia telefonu od A do Z (SMS, telefon, aplikacje, nawigacja bez ciągłego pytania) */}
                   <div
@@ -3122,7 +3174,10 @@ export default function App() {
           }
         }}
         thinking={busy}
-        needsSetup={!hasUsableBrain()}
+        needsSetup={!readinessSnap.isChatUnlocked}
+        readiness={readinessSnap}
+        onOpenQrPair={() => setShowUbuntuQr(true)}
+        onOpenTasks={() => openScreen("tasks")}
         onOpenKeys={() => setShowSettings(true)}
         onBoss={() => setShowBoss(true)}
         onMemory={() => setShowMemory(true)}
@@ -3234,6 +3289,7 @@ export default function App() {
           <button type="button" className="chip" onClick={() => missionQueue.dismiss(m.id)} title="Zamknij">✕</button>
         </div>
       ))}
+      {readinessSnap.isChatUnlocked && (
       <div className="soul-bar" aria-label="Tryby pracy JARVIS">
         {simpleUiMode ? (
           <>
@@ -3437,6 +3493,7 @@ export default function App() {
           </>
         )}
       </div>
+      )}
       <Composer
         onSend={handleSend}
         onStop={stopGeneration}
@@ -3452,11 +3509,12 @@ export default function App() {
         micSupported={micSupported}
         councilAvailable={councilMembers(3).length >= 2}
         externalDraft={externalDraft}
+        lockedReason={readinessSnap.isChatUnlocked ? null : readinessSnap.headline}
       />
 
       {/* Droga do 100% — pokazywana dopiero gdy mózg AI działa (bez dublowania CTA na ekranie startowym). */}
       {(() => {
-        if (completionHidden || !hasUsableBrain()) return null;
+        if (completionHidden || !readinessSnap.isChatUnlocked) return null;
         const r = completionReport(store.settings);
         if (!r.next || r.percent >= 100) return null;
         const step = r.next;
@@ -3476,11 +3534,11 @@ export default function App() {
         );
       })()}
 
-      {/* 💬 Sugestie dalszych pytań (Perplexity-style) — po odpowiedzi, gdy nie pracujesz. */}
+      {/* 💬 Sugestie dalszych pytań (Perplexity-style) — po odpowiedzi, gdy czat odblokowany i nie pracujesz. */}
       {(() => {
-        if (busy || store.settings.tips === false || messages.length === 0) return null;
+        if (busy || !readinessSnap.isChatUnlocked || store.settings.tips === false || messages.length === 0) return null;
         const last = messages[messages.length - 1];
-        if (last.role !== "assistant" || !last.text) return null;
+        if (last.role !== "assistant" || !last.text || last.text.startsWith("⚠")) return null;
         const lastUser = [...messages].reverse().find((m) => m.role === "user")?.text || "";
         const sugg = followUps(lastUser, last.text);
         if (!sugg.length) return null;
@@ -3523,9 +3581,8 @@ export default function App() {
         </Suspense>
       )}
 
-      {/* ⬢ Szef zawsze w zasięgu — centralny agent głosowy, jedno tknięcie z każdego ekranu.
-          Ikonę można przeciągać (drag) — pozycja jest zapamiętywana. */}
-      <BossFab onOpen={() => setShowBoss(true)} />
+      {/* ⬢ Szef widoczny dopiero po odblokowaniu silnika AI (żeby nie otwierał niedziałającego agenta). */}
+      {readinessSnap.isChatUnlocked && <BossFab onOpen={() => setShowBoss(true)} />}
 
       {showVoice && (
         <ScreenBoundary name="Tryb Słuchawki" onBack={() => { releaseVoice("headset"); setShowVoice(false); }}>

@@ -12,7 +12,13 @@ interface OAIMessage {
 // Wspólny adapter dla dostawców z API zgodnym z OpenAI (chat/completions + function calling).
 export function makeOpenAICompatible(
   endpoint: string,
-  opts: { extraHeaders?: Record<string, string>; onlineSuffix?: boolean; extraBody?: Record<string, unknown> } = {},
+  opts: {
+    extraHeaders?: Record<string, string>;
+    onlineSuffix?: boolean;
+    extraBody?: Record<string, unknown>;
+    allowStream?: boolean;
+    omitAuthHeader?: boolean;
+  } = {},
 ) {
   return async function ask(ctx: AskCtx): Promise<JarvisReply> {
     const execTool = async (name: string, input: unknown): Promise<string> => {
@@ -21,7 +27,9 @@ export function makeOpenAICompatible(
       return fn(name, input);
     };
 
-    const url = ctx.proxyUrl ? `${ctx.proxyUrl}/openai?u=${encodeURIComponent(endpoint)}` : endpoint;
+    const isZeroKeyDirect = Boolean(opts.omitAuthHeader || ctx.apiKey === "__jarvis_zero_key__");
+    const effectiveProxy = isZeroKeyDirect ? undefined : ctx.proxyUrl;
+    const url = effectiveProxy ? `${effectiveProxy}/openai?u=${encodeURIComponent(endpoint)}` : endpoint;
 
     // OpenRouter potrafi włączyć web search przez sufiks ":online", ale NIE wolno go doklejać
     // do modeli z istniejącym wariantem (np. ":free" → ":free:online" jest niepoprawnym ID i zwraca 400/404!).
@@ -55,13 +63,13 @@ export function makeOpenAICompatible(
     let outTok = 0;
     let guard = 0;
     let lastFinishReason: string | undefined;
-    let canStream = !!ctx.onToken; // strumieniujemy tylko, gdy caller chce deltami
+    let canStream = opts.allowStream === false ? false : !!ctx.onToken; // strumieniujemy tylko, gdy caller chce deltami i serwer wspiera SSE
 
-    const headers = {
+    const headers: Record<string, string> = {
       "content-type": "application/json",
-      authorization: `Bearer ${ctx.apiKey}`,
+      ...(isZeroKeyDirect ? {} : { authorization: `Bearer ${ctx.apiKey}` }),
       ...opts.extraHeaders,
-      ...(ctx.proxyUrl ? appTokenHeader() : {}),
+      ...(effectiveProxy ? appTokenHeader() : {}),
     };
     // extraBody płytko domieszane — domyślnie puste (zero zmian dla pozostałych dostawców);
     // Ollama dokłada tu keep_alive/options (Zadanie 4).

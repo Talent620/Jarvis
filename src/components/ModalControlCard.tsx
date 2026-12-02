@@ -11,6 +11,7 @@ import {
   type ModalRuntimeStatus,
   type ModalTtsEngineChoice,
 } from "../lib/modalControl";
+import { activateBuiltInAiOneClick, verifyActiveBrainLive } from "../lib/readinessGate";
 import { store } from "../lib/store";
 import { toast } from "../lib/toast";
 
@@ -25,9 +26,9 @@ const DEFAULT_DEPLOYED_VOICE_URL = "https://ajozefczak59--jarvis-voice-voiceserv
 
 /**
  * Prosty panel Modal 72B (+ Polski Głos) dla każdego użytkownika:
- * - 1 główny przycisk (włącz / wybudź w tle) — możesz wyjść z ustawień lub apki bez przerywania!
- * - Pasek postępu na żywo + jasny komunikat przy złym kluczu.
- * - Opcje zaawansowane (9 modeli 24B–72B, wybór GPU, wdrożenie GitHub Actions, ręczny URL) zwinięte poniżej.
+ * - Zero pola ręcznego wpisywania klucza na wierzchu — 1-klik ze schowka / kodu QR z komputera
+ *   albo natychmiastowe wbudowane AI bez kluczy.
+ * - Pasek postępu na żywo + wybudzanie w tle po wyjściu z ustawień / aplikacji.
  */
 export default function ModalControlCard({ compact = false, onConnected, onClosePanel }: ModalControlCardProps) {
   const [status, setStatus] = useState<ModalRuntimeStatus>(() => getModalStatus());
@@ -36,7 +37,7 @@ export default function ModalControlCard({ compact = false, onConnected, onClose
   const [ttsEngine, setTtsEngine] = useState<ModalTtsEngineChoice>("auto");
   const [pairInput, setPairInput] = useState("");
   const [modalKeyInput, setModalKeyInput] = useState("");
-  const [busy, setBusy] = useState<"" | "wake" | "deploy" | "poll" | "pair">("");
+  const [busy, setBusy] = useState<"" | "wake" | "deploy" | "poll" | "pair" | "builtin">("");
   const [feedback, setFeedback] = useState<string>("");
   const [runUrl, setRunUrl] = useState<string>("");
   const mountedRef = useRef(true);
@@ -65,10 +66,10 @@ export default function ModalControlCard({ compact = false, onConnected, onClose
     : isWaking
       ? `⏳ Budzi się (${status.pct || 20}%)`
       : status.state === "error"
-        ? "🔴 Sprawdź klucz"
+        ? "🔒 Wymaga sparowania"
         : status.brainUrl
           ? "💤 Włączy się sam ($0)"
-          : "⚙ Do włączenia";
+          : "🔒 Nie sparowano";
 
   const handleWakeAndUse = async () => {
     if (busy) return;
@@ -99,21 +100,25 @@ export default function ModalControlCard({ compact = false, onConnected, onClose
 
   const handleOneTapConnectDeployed = async (overrideKey?: string) => {
     if (busy) return;
-    let keyToSave = String(overrideKey ?? modalKeyInput).trim() || (!needsModalApiKey ? currentModalKey : "");
-    if (!keyToSave && typeof navigator !== "undefined" && navigator.clipboard?.readText) {
+    let rawClip = "";
+    if (!overrideKey && !modalKeyInput.trim() && typeof navigator !== "undefined" && navigator.clipboard?.readText) {
       try {
-        const clip = (await navigator.clipboard.readText()).trim();
-        if (clip && !/\s/.test(clip) && clip.length >= 8) {
-          keyToSave = clip;
-          setModalKeyInput(clip);
-        }
+        rawClip = (await navigator.clipboard.readText()).trim();
       } catch {
         /* brak uprawnień schowka */
       }
     }
+    if (rawClip && /^jarvis-modal:\/\//i.test(rawClip)) {
+      await handlePair(rawClip);
+      return;
+    }
+    let keyToSave = String(overrideKey ?? modalKeyInput).trim() || (!needsModalApiKey ? currentModalKey : "");
+    if (!keyToSave && rawClip && !/\s/.test(rawClip) && rawClip.length >= 8) {
+      keyToSave = rawClip;
+    }
     if (!keyToSave) {
-      setFeedback("🔑 Wklej swój klucz dostępu Modal w pole powyżej (lub skopiuj go do schowka) i kliknij ponownie.");
-      toast("Wklej klucz Modal w pole powyżej");
+      setFeedback("Zeskanuj kod QR z komputera albo kliknij „⚡ Wbudowane AI bez kluczy”, aby zacząć od razu.");
+      toast("Skopiuj link parowania lub kliknij „⚡ Wbudowane AI bez kluczy”");
       return;
     }
     setBusy("pair");
@@ -126,7 +131,27 @@ export default function ModalControlCard({ compact = false, onConnected, onClose
         setFeedback(res.message);
         if (res.ok) {
           setModalKeyInput("");
+          void verifyActiveBrainLive({ force: true });
           onConnected?.();
+        }
+      }
+      toast(res.message);
+    } finally {
+      if (mountedRef.current) setBusy("");
+    }
+  };
+
+  const handleBuiltInFallback = async () => {
+    if (busy) return;
+    setBusy("builtin");
+    setFeedback("⏳ Włączam wbudowane AI i sprawdzam gotowość na żywo…");
+    try {
+      const res = await activateBuiltInAiOneClick();
+      if (mountedRef.current) {
+        setFeedback(res.message);
+        if (res.ok) {
+          onConnected?.();
+          onClosePanel?.();
         }
       }
       toast(res.message);
@@ -183,7 +208,7 @@ export default function ModalControlCard({ compact = false, onConnected, onClose
       }
     }
     if (!text) {
-      setFeedback("Wklej link jarvis-modal://… albo adres https://…modal.run.");
+      setFeedback("Skopiuj link jarvis-modal://… do schowka lub zeskanuj kod QR z komputera.");
       return;
     }
     setBusy("pair");
@@ -193,6 +218,7 @@ export default function ModalControlCard({ compact = false, onConnected, onClose
         setFeedback(res.message);
         if (res.ok) {
           setPairInput("");
+          void verifyActiveBrainLive({ force: true });
           onConnected?.();
         }
       }
@@ -222,7 +248,7 @@ export default function ModalControlCard({ compact = false, onConnected, onClose
       {/* Nagłówek: jednoznaczny, bez żargonu */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
         <strong style={{ fontSize: compact ? 13 : 14 }}>
-          ⚡ Modal 72B — najmocniejszy AI + Polski głos
+          ⚡ Modal 72B — prywatny serwer GPU + Polski głos
         </strong>
         <span
           className="muted"
@@ -242,7 +268,9 @@ export default function ModalControlCard({ compact = false, onConnected, onClose
           ? "Serwer jest rozgrzany i odpowiada od razu w 1–2 sekundy. Gdy nie rozmawiasz, sam usypia po minucie ($0)."
           : isWaking
             ? "Pierwsze wybudzenie trwa ok. 30–75 s. Możesz już wyjść z ustawień albo przełączyć aplikację — dokończy w tle."
-            : "Stały prywatny serwer AI (Qwen2.5 72B + Polski głos). Sam usypia, gdy go nie używasz ($0 na postoju)."}
+            : showKeyConnectBox
+              ? "Prywatny serwer 72B parujesz z komputera kodem QR lub 1 kliknięciem ze schowka — albo korzystasz od razu z wbudowanego AI bez parowania."
+              : "Stały prywatny serwer AI (Qwen2.5 72B + Polski głos). Sam usypia, gdy go nie używasz ($0 na postoju)."}
       </p>
 
       {/* Pasek postępu podczas budzenia w tle */}
@@ -270,29 +298,56 @@ export default function ModalControlCard({ compact = false, onConnected, onClose
         </div>
       )}
 
-      {/* Główna akcja 1-klik (bez gąszczu przycisków) */}
+      {/* Główna akcja 1-klik (ZERO odsłoniętych pól API!) */}
       {showKeyConnectBox ? (
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-          <input
-            type="password"
-            value={modalKeyInput}
-            onChange={(e) => setModalKeyInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") void handleOneTapConnectDeployed();
-            }}
-            placeholder="Wklej klucz Modal (VLLM_API_KEY)"
-            spellCheck={false}
-            style={{ flex: "1 1 180px", fontFamily: "monospace", fontSize: 12.5, padding: "8px 10px", minHeight: 44 }}
-          />
-          <button
-            type="button"
-            className="btn primary"
-            style={{ flex: "1 1 160px", marginTop: 0, minHeight: 44, padding: "8px 14px", fontSize: 12.5 }}
-            disabled={Boolean(busy)}
-            onClick={() => void handleOneTapConnectDeployed()}
-          >
-            {busy === "pair" ? "⏳ Łączę…" : "⚡ Włącz Modal 72B (1 klik)"}
-          </button>
+        <div style={{ display: "grid", gap: 6 }}>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+            <button
+              type="button"
+              className="btn primary"
+              style={{ flex: "1 1 170px", marginTop: 0, minHeight: 44, padding: "8px 12px", fontSize: 12.5 }}
+              disabled={Boolean(busy)}
+              onClick={() => void handleBuiltInFallback()}
+            >
+              {busy === "builtin" ? "⏳ Sprawdzam…" : "⚡ Wbudowane AI (1 klik · bez parowania)"}
+            </button>
+            <button
+              type="button"
+              className="btn"
+              style={{ flex: "1 1 150px", marginTop: 0, minHeight: 44, padding: "8px 12px", fontSize: 12 }}
+              disabled={Boolean(busy)}
+              onClick={() => void handleOneTapConnectDeployed()}
+            >
+              {busy === "pair" ? "⏳ Paruję…" : "📋 Sparuj Modal ze schowka"}
+            </button>
+          </div>
+          <details>
+            <summary className="muted" style={{ cursor: "pointer", fontSize: 11.5, padding: "2px 0" }}>
+              🔧 Zaawansowane: ręczne parowanie serwera Modal ▾
+            </summary>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginTop: 6 }}>
+              <input
+                type="password"
+                value={modalKeyInput}
+                onChange={(e) => setModalKeyInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void handleOneTapConnectDeployed();
+                }}
+                placeholder="Token dostępowy serwera Modal"
+                spellCheck={false}
+                style={{ flex: "1 1 180px", fontFamily: "monospace", fontSize: 12.5, padding: "8px 10px", minHeight: 44 }}
+              />
+              <button
+                type="button"
+                className="btn primary"
+                style={{ width: "auto", marginTop: 0, minHeight: 44, padding: "8px 14px", fontSize: 12.5 }}
+                disabled={Boolean(busy) || !modalKeyInput.trim()}
+                onClick={() => void handleOneTapConnectDeployed()}
+              >
+                Połącz
+              </button>
+            </div>
+          </details>
         </div>
       ) : (
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>

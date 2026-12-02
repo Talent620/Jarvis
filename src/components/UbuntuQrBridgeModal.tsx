@@ -5,13 +5,16 @@ import { isDesktop, isLinuxDesktop } from "../lib/desktop";
 import {
   applyUbuntuPairUri,
   buildActiveColabPairingForQr,
+  buildActiveModalPairingForQr,
   buildUbuntuPairUri,
   extractUbuntuPairUri,
   fetchUbuntuLanPairOffer,
   type UbuntuLanOffer,
 } from "../lib/ubuntuQrPair";
 import { connectColabFromInput } from "../lib/colabConnect";
-import { extractColabPairingUrl } from "../lib/intents";
+import { connectModalFromInput } from "../lib/modalControl";
+import { extractColabPairingUrl, extractModalPairingUrl } from "../lib/intents";
+import { verifyActiveBrainLive } from "../lib/readinessGate";
 import { toast } from "../lib/toast";
 import Modal from "./Modal";
 
@@ -45,7 +48,9 @@ export default function UbuntuQrBridgeModal({ onClose, onPaired }: { onClose: ()
       if (res.lanIps.length > 0) {
         setHost((prev) => (prev ? prev : res.lanIps[0]));
       }
-      if (!res.hasActiveColab && !buildActiveColabPairingForQr()) setIncludeColab(false);
+      if (!res.hasActiveColab && !buildActiveColabPairingForQr() && !buildActiveModalPairingForQr()) {
+        setIncludeColab(false);
+      }
     });
     return () => { alive = false; };
   }, [mode]);
@@ -61,6 +66,7 @@ export default function UbuntuQrBridgeModal({ onClose, onPaired }: { onClose: ()
     }
     try {
       const colabPairing = includeColab ? buildActiveColabPairingForQr() : undefined;
+      const modalPairing = includeColab ? buildActiveModalPairingForQr() : undefined;
       const uri = buildUbuntuPairUri({
         host: cleanHost,
         livePort: offer?.livePort || 3230,
@@ -68,6 +74,7 @@ export default function UbuntuQrBridgeModal({ onClose, onPaired }: { onClose: ()
         ollamaPort: includeOllama ? (offer?.ollamaPort || 11434) : undefined,
         forgePort: includeForge ? (offer?.forgePort || 3220) : undefined,
         colabPairing,
+        modalPairing,
         label: offer?.hostname || "Ubuntu",
       });
       setPairUri(uri);
@@ -98,20 +105,31 @@ export default function UbuntuQrBridgeModal({ onClose, onPaired }: { onClose: ()
   const handleDecodedCode = async (raw: string) => {
     if (busy) return;
     const ubuntuUri = extractUbuntuPairUri(raw);
+    const modalUri = extractModalPairingUrl(raw);
     const colabUri = extractColabPairingUrl(raw);
-    if (!ubuntuUri && !colabUri) {
-      setStatusMsg("⚠ Zeskanowany kod QR nie jest kodem JARVIS Ubuntu ani Google Colab.");
+    if (!ubuntuUri && !modalUri && !colabUri) {
+      setStatusMsg("⚠ Zeskanowany kod QR nie jest kodem parowania JARVIS.");
       return;
     }
     stopCamera();
     setBusy(true);
-    setStatusMsg("⏳ Łączę wykryte usługi…");
+    setStatusMsg("⏳ Łączę wykryte usługi i sprawdzam gotowość…");
     try {
       if (ubuntuUri) {
         const res = await applyUbuntuPairUri(ubuntuUri);
         setStatusMsg(res.message);
         toast(res.message);
         if (res.ok) {
+          void verifyActiveBrainLive({ force: true });
+          onPaired?.();
+          setTimeout(onClose, 900);
+        }
+      } else if (modalUri) {
+        const res = await connectModalFromInput(modalUri);
+        setStatusMsg(res.message);
+        toast(res.message);
+        if (res.ok) {
+          void verifyActiveBrainLive({ force: true });
           onPaired?.();
           setTimeout(onClose, 900);
         }
@@ -120,6 +138,7 @@ export default function UbuntuQrBridgeModal({ onClose, onPaired }: { onClose: ()
         setStatusMsg(res.ok ? `🚀 ${res.message}` : `⚠ ${res.message}`);
         toast(res.ok ? `🚀 ${res.message}` : `⚠ ${res.message}`);
         if (res.ok) {
+          void verifyActiveBrainLive({ force: true });
           onPaired?.();
           setTimeout(onClose, 900);
         }

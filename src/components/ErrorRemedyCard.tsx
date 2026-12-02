@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { diagnoseError, executeRemedyAction, type DiagnoseContext, type ErrorCode, type RemedyActionId } from "../lib/errorDoctor";
 import { connectAnything } from "../lib/autoSetup";
+import { activateBuiltInAiOneClick } from "../lib/readinessGate";
 
 const SHOW_INLINE_CONNECT_CODES = new Set<ErrorCode>([
   "ai_no_brain",
@@ -54,11 +55,26 @@ export default function ErrorRemedyCard({
     }
   };
 
+  const handleOneClickBuiltIn = async () => {
+    if (quickBusy || busyId) return;
+    setQuickBusy(true);
+    setOutcome("⏳ Włączam wbudowane AI i sprawdzam połączenie na żywo…");
+    try {
+      const res = await activateBuiltInAiOneClick();
+      setOutcome(res.message);
+      if (res.ok && onRetry) {
+        setTimeout(() => onRetry(), 250);
+      }
+    } finally {
+      setQuickBusy(false);
+    }
+  };
+
   const handleInlineConnect = async () => {
     const raw = quickInput.trim();
     if (!raw || quickBusy || busyId) return;
     setQuickBusy(true);
-    setOutcome("⏳ Rozpoznaję i podłączam mózg AI…");
+    setOutcome("⏳ Rozpoznaję i podłączam serwer…");
     try {
       const res = await connectAnything(raw);
       setOutcome(res.message);
@@ -102,34 +118,50 @@ export default function ErrorRemedyCard({
       </div>
 
       {showInlineConnect && (
-        <div style={{ display: "flex", gap: 6, marginTop: 9, flexWrap: "wrap" }}>
-          <input
-            type="text"
-            value={quickInput}
-            onChange={(e) => setQuickInput(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter") void handleInlineConnect(); }}
-            placeholder="Wklej klucz API (Gemini/Groq/Claude…), jarvis-colab:// lub http://127.0.0.1:11434"
-            aria-label="Szybkie podłączenie mózgu AI bez wchodzenia w Ustawienia"
-            style={{
-              flex: "1 1 200px",
-              minWidth: 0,
-              padding: "8px 10px",
-              borderRadius: 9,
-              border: "1px solid rgba(108, 231, 255, 0.35)",
-              background: "var(--bg)",
-              color: "var(--text)",
-              fontSize: 12.5,
-            }}
-          />
+        <div style={{ marginTop: 9, display: "grid", gap: 6 }}>
           <button
             type="button"
-            className="chip on"
-            disabled={quickBusy || busyId !== null || !quickInput.trim()}
-            style={{ minHeight: 38, padding: "6px 12px", fontSize: 12.5 }}
-            onClick={() => void handleInlineConnect()}
+            className="btn primary"
+            disabled={quickBusy || busyId !== null}
+            style={{ width: "100%", minHeight: 44, marginTop: 0, fontSize: 12.5, fontWeight: 700 }}
+            onClick={() => void handleOneClickBuiltIn()}
           >
-            {quickBusy ? "⏳ Łączę…" : onRetry ? "⚡ Połącz i ponów" : "⚡ Połącz"}
+            {quickBusy ? "⏳ Uruchamiam i sprawdzam…" : onRetry ? "⚡ Włącz wbudowane AI (1 klik) i ponów" : "⚡ Włącz wbudowane AI (1 klik · bez kluczy)"}
           </button>
+          <details>
+            <summary style={{ cursor: "pointer", fontSize: 11.5, color: "var(--text-dim)" }}>
+              Zaawansowane: wklej link parowania serwera ▾
+            </summary>
+            <div style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
+              <input
+                type="text"
+                value={quickInput}
+                onChange={(e) => setQuickInput(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") void handleInlineConnect(); }}
+                placeholder="jarvis-ubuntu://, jarvis-modal:// lub jarvis-colab://"
+                aria-label="Zaawansowane podłączenie linku serwera"
+                style={{
+                  flex: "1 1 200px",
+                  minWidth: 0,
+                  padding: "8px 10px",
+                  borderRadius: 9,
+                  border: "1px solid rgba(108, 231, 255, 0.35)",
+                  background: "var(--bg)",
+                  color: "var(--text)",
+                  fontSize: 12.5,
+                }}
+              />
+              <button
+                type="button"
+                className="chip on"
+                disabled={quickBusy || busyId !== null || !quickInput.trim()}
+                style={{ minHeight: 38, padding: "6px 12px", fontSize: 12.5 }}
+                onClick={() => void handleInlineConnect()}
+              >
+                {quickBusy ? "⏳ Łączę…" : "⚡ Połącz"}
+              </button>
+            </div>
+          </details>
         </div>
       )}
 

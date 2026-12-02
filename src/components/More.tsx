@@ -57,6 +57,7 @@ import { store } from "../lib/store";
 import { nextBestAction } from "../lib/livingPulse";
 import { requestScreen } from "../lib/navIntent";
 import { CENTER_GOALS, CENTER_GROUPS } from "../lib/centerModel";
+import { evaluateFeatureGate } from "../lib/readinessGate";
 
 type LucideIcon = typeof Orbit;
 
@@ -342,6 +343,11 @@ export default function More({
 
   const openItem = (it: Item | undefined) => {
     if (!it) return;
+    const gate = evaluateFeatureGate(it.id);
+    if (gate.locked) {
+      toast(gate.reason);
+      return;
+    }
     track(it.id);
     it.fn();
     if (OVERLAY_ITEMS.has(it.id)) onClose();
@@ -350,22 +356,29 @@ export default function More({
   const Tile = (it: Item) => {
     const Icon = ICON_BY_ID[it.id] || Compass;
     const count = liveCounts[it.id] || 0;
+    const gate = evaluateFeatureGate(it.id);
     return (
       <button
         key={it.id}
         type="button"
         className="menu-tile"
-        title={it.desc}
+        aria-disabled={gate.locked || undefined}
+        style={gate.locked ? { opacity: 0.48 } : undefined}
+        title={gate.locked ? `${it.name} — ${gate.reason}` : it.desc}
         onClick={() => openItem(it)}
       >
         <div className="menu-tile-top">
           <span className="menu-tile-ico" aria-hidden="true">
             <Icon size={17} strokeWidth={1.9} />
           </span>
-          {count > 0 && <span className="menu-tile-count num-tab">{count}</span>}
+          {gate.locked ? (
+            <span className="menu-tile-count" style={{ fontSize: 10 }}>{gate.badge}</span>
+          ) : (
+            count > 0 && <span className="menu-tile-count num-tab">{count}</span>
+          )}
         </div>
         <span className="nm">{it.name}</span>
-        <span className="ds">{it.desc}</span>
+        <span className="ds">{gate.locked ? gate.reason : it.desc}</span>
       </button>
     );
   };
@@ -387,6 +400,8 @@ export default function More({
           {!query.trim() && (() => {
             const a = (() => { try { return nextBestAction(store.data, Date.now()); } catch { return null; } })();
             if (!a) return null;
+            const recGate = evaluateFeatureGate(a.screen);
+            if (recGate.locked) return null;
             return (
               <button
                 type="button"
@@ -435,16 +450,29 @@ export default function More({
                   const target = byId.get(g.opens);
                   const GoalIcon = GOAL_ICON_BY_ID[g.id] || Target;
                   const count = liveCounts[g.opens] || 0;
+                  const gate = evaluateFeatureGate(g.opens);
                   return (
-                    <button key={g.id} type="button" className="menu-tile menu-tile-goal" title={g.desc} onClick={() => openItem(target)}>
+                    <button
+                      key={g.id}
+                      type="button"
+                      className="menu-tile menu-tile-goal"
+                      aria-disabled={gate.locked || undefined}
+                      style={gate.locked ? { opacity: 0.48 } : undefined}
+                      title={gate.locked ? `${g.label} — ${gate.reason}` : g.desc}
+                      onClick={() => openItem(target)}
+                    >
                       <div className="menu-tile-top">
                         <span className="menu-tile-ico goal" aria-hidden="true">
                           <GoalIcon size={17} strokeWidth={1.95} />
                         </span>
-                        {count > 0 && <span className="menu-tile-count num-tab">{count}</span>}
+                        {gate.locked ? (
+                          <span className="menu-tile-count" style={{ fontSize: 10 }}>{gate.badge}</span>
+                        ) : (
+                          count > 0 && <span className="menu-tile-count num-tab">{count}</span>
+                        )}
                       </div>
                       <span className="nm">{g.label}</span>
-                      <span className="ds">{g.desc}</span>
+                      <span className="ds">{gate.locked ? gate.reason : g.desc}</span>
                     </button>
                   );
                 })}

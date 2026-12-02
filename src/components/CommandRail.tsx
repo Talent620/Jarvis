@@ -22,6 +22,8 @@ import {
   Wallet,
 } from "lucide-react";
 import { isDesktop } from "../lib/desktop";
+import { evaluateFeatureGate } from "../lib/readinessGate";
+import { toast } from "../lib/toast";
 
 export type SplitTab = "galaxy" | "gpu" | "integrations" | "tasks" | "projects" | "pulse";
 
@@ -75,6 +77,22 @@ export default function CommandRail({
   const isChatActive = !activeScreen;
   const desktopEnv = isDesktop();
 
+  const liveGate = evaluateFeatureGate("live");
+  const galaxyGate = evaluateFeatureGate("galaxy");
+  const autonomyGate = evaluateFeatureGate("goalStatus");
+  const forgeGate = evaluateFeatureGate("forge");
+  const salesGate = evaluateFeatureGate("sales");
+  const webGate = evaluateFeatureGate("web");
+
+  const runGuarded = (id: string, fn: () => void) => {
+    const g = evaluateFeatureGate(id);
+    if (g.locked) {
+      toast(g.reason);
+      return;
+    }
+    fn();
+  };
+
   return (
     <aside
       className={`cmd-rail${collapsed ? " is-collapsed" : ""}`}
@@ -114,14 +132,20 @@ export default function CommandRail({
         <button
           type="button"
           className="cmd-rail-item"
-          onClick={onOpenLive}
-          title="Rozmowa na żywo (głos Full-Duplex + Hologram 3D)"
+          aria-disabled={liveGate.locked || undefined}
+          style={liveGate.locked ? { opacity: 0.45 } : undefined}
+          onClick={() => runGuarded("live", onOpenLive)}
+          title={liveGate.locked ? liveGate.reason : "Rozmowa na żywo (głos Full-Duplex + Hologram 3D)"}
         >
           <Phone size={17} strokeWidth={1.85} aria-hidden="true" />
           {!collapsed && (
             <>
               <span className="cmd-rail-label">Rozmowa Live</span>
-              {stats.colabOnline && <span className="cmd-rail-badge is-live">GPU</span>}
+              {liveGate.locked ? (
+                <span className="cmd-rail-badge">🔒</span>
+              ) : (
+                stats.colabOnline && <span className="cmd-rail-badge is-live">GPU</span>
+              )}
             </>
           )}
         </button>
@@ -129,14 +153,16 @@ export default function CommandRail({
         <button
           type="button"
           className={`cmd-rail-item${activeScreen === "galaxy" || (splitOpen && splitTab === "galaxy") ? " on" : ""}`}
-          onClick={() => onToggleSplit("galaxy")}
-          title="Galaktyka 3D — przestrzenna mapa wiedzy obok czatu"
+          aria-disabled={galaxyGate.locked || undefined}
+          style={galaxyGate.locked ? { opacity: 0.45 } : undefined}
+          onClick={() => runGuarded("galaxy", () => onToggleSplit("galaxy"))}
+          title={galaxyGate.locked ? galaxyGate.reason : "Galaktyka 3D — przestrzenna mapa wiedzy obok czatu"}
         >
           <Orbit size={17} strokeWidth={1.85} aria-hidden="true" />
           {!collapsed && (
             <>
               <span className="cmd-rail-label">Galaktyka 3D</span>
-              <span className="cmd-rail-badge is-accent">3D</span>
+              <span className="cmd-rail-badge is-accent">{galaxyGate.locked ? "🔒" : "3D"}</span>
             </>
           )}
         </button>
@@ -170,14 +196,16 @@ export default function CommandRail({
           <button
             type="button"
             className="cmd-rail-item"
-            onClick={onFoveatedInspect}
-            title="SYMBIONT Ghost AR — zbadaj element pod kursorem myszy (384×384 px)"
+            aria-disabled={liveGate.locked || undefined}
+            style={liveGate.locked ? { opacity: 0.45 } : undefined}
+            onClick={() => runGuarded("live", onFoveatedInspect)}
+            title={liveGate.locked ? liveGate.reason : "SYMBIONT Ghost AR — zbadaj element pod kursorem myszy (384×384 px)"}
           >
             <Crosshair size={17} strokeWidth={1.85} aria-hidden="true" />
             {!collapsed && (
               <>
                 <span className="cmd-rail-label">Pod kursorem</span>
-                <span className="cmd-rail-badge is-accent">AR</span>
+                <span className="cmd-rail-badge is-accent">{liveGate.locked ? "🔒" : "AR"}</span>
               </>
             )}
           </button>
@@ -188,14 +216,20 @@ export default function CommandRail({
         <button
           type="button"
           className={`cmd-rail-item${activeScreen === "goalStatus" ? " on" : ""}`}
-          onClick={() => onOpenScreen("goalStatus")}
-          title="Centrum Autonomii — trwałe cele, dowody kroków, pauza i STOP"
+          aria-disabled={autonomyGate.locked || undefined}
+          style={autonomyGate.locked ? { opacity: 0.45 } : undefined}
+          onClick={() => runGuarded("goalStatus", () => onOpenScreen("goalStatus"))}
+          title={autonomyGate.locked ? autonomyGate.reason : "Centrum Autonomii — trwałe cele, dowody kroków, pauza i STOP"}
         >
           <Target size={17} strokeWidth={1.85} aria-hidden="true" />
           {!collapsed && (
             <>
               <span className="cmd-rail-label">Autonomia</span>
-              {Boolean(stats.activeGoals) && <span className="cmd-rail-badge is-live num-tab">{stats.activeGoals}</span>}
+              {autonomyGate.locked ? (
+                <span className="cmd-rail-badge">🔒</span>
+              ) : (
+                Boolean(stats.activeGoals) && <span className="cmd-rail-badge is-live num-tab">{stats.activeGoals}</span>
+              )}
             </>
           )}
         </button>
@@ -245,24 +279,37 @@ export default function CommandRail({
         <button
           type="button"
           className={`cmd-rail-item${activeScreen === "forge" ? " on" : ""}`}
-          onClick={() => onOpenScreen("forge")}
-          title="Jarvis Forge — autonomiczny inżynier kodu"
+          aria-disabled={forgeGate.locked || undefined}
+          style={forgeGate.locked ? { opacity: 0.45 } : undefined}
+          onClick={() => runGuarded("forge", () => onOpenScreen("forge"))}
+          title={forgeGate.locked ? forgeGate.reason : "Jarvis Forge — autonomiczny inżynier kodu"}
         >
           <Hammer size={17} strokeWidth={1.85} aria-hidden="true" />
-          {!collapsed && <span className="cmd-rail-label">Jarvis Forge</span>}
+          {!collapsed && (
+            <>
+              <span className="cmd-rail-label">Jarvis Forge</span>
+              {forgeGate.locked && <span className="cmd-rail-badge">🔒</span>}
+            </>
+          )}
         </button>
 
         <button
           type="button"
           className={`cmd-rail-item${activeScreen === "sales" ? " on" : ""}`}
-          onClick={() => onOpenScreen("sales")}
-          title="Klienci i Pulpit Sprzedaży (CRM)"
+          aria-disabled={salesGate.locked || undefined}
+          style={salesGate.locked ? { opacity: 0.45 } : undefined}
+          onClick={() => runGuarded("sales", () => onOpenScreen("sales"))}
+          title={salesGate.locked ? salesGate.reason : "Klienci i Pulpit Sprzedaży (CRM)"}
         >
           <Users size={17} strokeWidth={1.85} aria-hidden="true" />
           {!collapsed && (
             <>
               <span className="cmd-rail-label">Klienci (CRM)</span>
-              {stats.leads > 0 && <span className="cmd-rail-badge num-tab">{stats.leads}</span>}
+              {salesGate.locked ? (
+                <span className="cmd-rail-badge">🔒</span>
+              ) : (
+                stats.leads > 0 && <span className="cmd-rail-badge num-tab">{stats.leads}</span>
+              )}
             </>
           )}
         </button>
@@ -280,11 +327,18 @@ export default function CommandRail({
         <button
           type="button"
           className={`cmd-rail-item${activeScreen === "web" ? " on" : ""}`}
-          onClick={() => onOpenScreen("web")}
-          title="Kreator Stron WWW (Site OS)"
+          aria-disabled={webGate.locked || undefined}
+          style={webGate.locked ? { opacity: 0.45 } : undefined}
+          onClick={() => runGuarded("web", () => onOpenScreen("web"))}
+          title={webGate.locked ? webGate.reason : "Kreator Stron WWW (Site OS)"}
         >
           <Globe size={17} strokeWidth={1.85} aria-hidden="true" />
-          {!collapsed && <span className="cmd-rail-label">Kreator Stron</span>}
+          {!collapsed && (
+            <>
+              <span className="cmd-rail-label">Kreator Stron</span>
+              {webGate.locked && <span className="cmd-rail-badge">🔒</span>}
+            </>
+          )}
         </button>
       </nav>
 

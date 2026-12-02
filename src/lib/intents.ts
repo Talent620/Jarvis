@@ -7,6 +7,7 @@ import { Capacitor } from "@capacitor/core";
 // Polecenia tekstowe wstawia bezpiecznie do pola rozmowy, a kod parowania Colab łączy w 1 kliku.
 
 const COLAB_PAIRING_IN_TEXT_RE = /\b(jarvis-colab(?:-http)?:\/\/[^\s"'<>]+|jarvis:\/\/colab\?[^\s"'<>]+)/i;
+const MODAL_PAIRING_IN_TEXT_RE = /\b(jarvis-modal:\/\/[^\s"'<>]+)/i;
 
 /** Wyciągnij kod parowania Google Colab z deep-linka lub udostępnionego tekstu (ES2019 safe). */
 export function extractColabPairingUrl(raw?: string): string | null {
@@ -15,6 +16,15 @@ export function extractColabPairingUrl(raw?: string): string | null {
   if (/^jarvis-colab(?:-http)?:\/\//i.test(s)) return s;
   if (/^jarvis:\/\/colab(?:\?|$)/i.test(s)) return s;
   const m = s.match(COLAB_PAIRING_IN_TEXT_RE);
+  return m ? m[1].trim() : null;
+}
+
+/** Wyciągnij link parowania Modal GPU (jarvis-modal://...) z deep-linka lub udostępnionego tekstu. */
+export function extractModalPairingUrl(raw?: string): string | null {
+  const s = String(raw || "").trim();
+  if (!s) return null;
+  if (/^jarvis-modal:\/\//i.test(s)) return s;
+  const m = s.match(MODAL_PAIRING_IN_TEXT_RE);
   return m ? m[1].trim() : null;
 }
 
@@ -38,6 +48,7 @@ export function registerIntents(
   onBoss?: () => void,
   onColabPairing?: (pairingUrl: string) => void,
   onUbuntuPairing?: (pairingUrl: string) => void,
+  onModalPairing?: (pairingUrl: string) => void,
 ): () => void {
   let disposed = false;
 
@@ -53,6 +64,8 @@ export function registerIntents(
     lastHandledAt = now;
     const ubuntuMatch = trimmed.match(/(jarvis-ubuntu:\/\/[^\s"'<>]+)/i);
     if (ubuntuMatch && onUbuntuPairing) { onUbuntuPairing(ubuntuMatch[1].trim()); return; }
+    const modal = extractModalPairingUrl(trimmed);
+    if (modal && onModalPairing) { onModalPairing(modal); return; }
     const colab = extractColabPairingUrl(trimmed);
     if (colab && onColabPairing) { onColabPairing(colab); return; }
     if (isBoss(trimmed)) { onBoss?.(); return; }
@@ -95,9 +108,12 @@ export function registerIntents(
         if (shared) {
           const text = typeof shared === "string" ? shared : String(shared);
           const ubuntuMatch = text.match(/(jarvis-ubuntu:\/\/[^\s"'<>]+)/i);
+          const modal = extractModalPairingUrl(text);
           const colab = extractColabPairingUrl(text);
           if (ubuntuMatch && onUbuntuPairing) {
             onUbuntuPairing(ubuntuMatch[1].trim());
+          } else if (modal && onModalPairing) {
+            onModalPairing(modal);
           } else if (colab && onColabPairing) {
             onColabPairing(colab);
           } else {

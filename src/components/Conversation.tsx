@@ -16,6 +16,8 @@ import { ideaCollider, dayNumber } from "../lib/ideaCollider";
 import { formatReplyProvenance } from "../lib/providerNames";
 import { buildGuardianHomeWhisper, loadLifeCompass } from "../lib/lifeCompass";
 import ErrorRemedyCard from "./ErrorRemedyCard";
+import ReadinessGate from "./ReadinessGate";
+import type { ReadinessSnapshot } from "../lib/readinessGate";
 import { runAutonomousZeroFrictionSetup } from "../lib/autoSetup";
 import { connectColabFromClipboard } from "../lib/colabConnect";
 import { hasColabApiCredentials, startAndConnectColabAuto } from "../lib/colabAutoLauncher";
@@ -189,6 +191,9 @@ export default function Conversation({
   onUpdate,
   updateBadge,
   tasksToday,
+  readiness,
+  onOpenQrPair,
+  onOpenTasks,
 }: {
   messages: ChatMessage[];
   interim: string;
@@ -210,6 +215,9 @@ export default function Conversation({
   onUpdate?: () => void;
   updateBadge?: string;
   tasksToday?: number;
+  readiness?: ReadinessSnapshot;
+  onOpenQrPair?: () => void;
+  onOpenTasks?: () => void;
 }) {
   const endRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -217,6 +225,7 @@ export default function Conversation({
   const [showJump, setShowJump] = useState(false); // przycisk „↓ nowe", gdy przewinął w górę
   // Ostatnia odpowiedź asystenta — przy niej pokażemy „Regeneruj".
   const lastAssistantId = [...messages].reverse().find((m) => m.role === "assistant")?.id;
+  const gateLocked = readiness ? !readiness.isChatUnlocked : Boolean(needsSetup);
 
   const onScroll = () => {
     const el = scrollRef.current;
@@ -256,7 +265,7 @@ export default function Conversation({
     let entropy: ReturnType<typeof lifeEntropy> | null = null;
     let collision: ReturnType<typeof ideaCollider> = null;
     let action: ReturnType<typeof nextBestAction> = null;
-    if (!needsSetup) {
+    if (!gateLocked) {
       // ⚡ „Teraz" — jedna najlepsza czynność (pilność+wartość), anty-powtórka.
       try {
         let lastA: string | undefined;
@@ -281,7 +290,7 @@ export default function Conversation({
         <div className="empty">
           {t("empty.greeting", lang)}
           <br />
-          {t("empty.prompt", lang)}
+          {!gateLocked && t("empty.prompt", lang)}
           {/* ⚡ Teraz — jedna najlepsza czynność: co, dlaczego, „Zrób" (otwórz ekran) / „Później" */}
           {action && (
             <div className="journal-card" style={{ marginTop: 14, padding: "12px 14px", textAlign: "left", borderRadius: 14, border: "1px solid var(--gold)", background: "linear-gradient(135deg, rgba(245,200,90,.08), transparent 70%)" }}>
@@ -343,8 +352,8 @@ export default function Conversation({
               )}
             </div>
           )}
-          {/* 🪽 Anioł Stróż — żywa karta prowadzenia (gdy mózg już skonfigurowany — na czystym starcie nie przytłacza początkującego) */}
-          {onSoul && !needsSetup && (() => {
+          {/* 🪽 Anioł Stróż — żywa karta prowadzenia (tylko gdy mózg odblokowany) */}
+          {onSoul && !gateLocked && (() => {
             let whisper: ReturnType<typeof buildGuardianHomeWhisper> | null = null;
             try { whisper = buildGuardianHomeWhisper(loadLifeCompass(), Date.now()); } catch { /* defensywnie */ }
             if (!whisper) return null;
@@ -387,8 +396,8 @@ export default function Conversation({
               <strong>Aktualizuj →</strong>
             </button>
           )}
-          {/* Kokpit Mocy: 4 główne filary jednym kliknięciem (Anioł Stróż, Tryb Flow, Forge, Szef). */}
-          {!needsSetup && (onSoul || onMemory || onBoss || onVoice || onForge || onFlow) && (
+          {/* Kokpit Mocy: 4 główne filary jednym kliknięciem — widoczny dopiero po odblokowaniu silnika AI */}
+          {!gateLocked && (onSoul || onMemory || onBoss || onVoice || onForge || onFlow) && (
             <div className="pillars">
               <div className="pillars-tag">Twój anioł stróż, lojalny kumpel i osobisty system mocy — zawsze przy Tobie.</div>
               <div className="pillars-row">
@@ -425,7 +434,15 @@ export default function Conversation({
               </div>
             </div>
           )}
-          {needsSetup ? (
+
+          {gateLocked && readiness ? (
+            <ReadinessGate
+              snapshot={readiness}
+              onOpenQrPair={onOpenQrPair}
+              onOpenTasks={onOpenTasks}
+              onOpenSettings={onOpenKeys}
+            />
+          ) : gateLocked ? (
             <div className="home-setup-card">
               <p className="home-setup-note">{t("empty.needsSetup", lang)}</p>
               <div className="home-setup-actions">
@@ -464,7 +481,7 @@ export default function Conversation({
                   style={{ width: "auto", marginTop: 0, minHeight: 44 }}
                   onClick={() => onOpenKeys?.()}
                 >
-                  🔑 {t("empty.addKey", lang)}
+                  ⚙ Ustawienia serwerów
                 </button>
                 <button
                   type="button"
@@ -480,69 +497,71 @@ export default function Conversation({
               </div>
             </div>
           ) : (
-            <div className="chips" style={{ justifyContent: "center", flexWrap: "wrap", marginTop: 14 }}>
-              {suggestions.map((sg) => (
-                <button key={sg} className="chip" onClick={() => onSuggest(sg)}>
-                  {sg}
-                </button>
-              ))}
-            </div>
+            <>
+              <div className="chips" style={{ justifyContent: "center", flexWrap: "wrap", marginTop: 14 }}>
+                {suggestions.map((sg) => (
+                  <button key={sg} className="chip" onClick={() => onSuggest(sg)}>
+                    {sg}
+                  </button>
+                ))}
+              </div>
+
+              {/* 4 czytelne karty startowe — aktywne dopiero, gdy silnik AI przeszedł wszystkie 4 etapy gotowości */}
+              <div className="starter-section" aria-label={t("empty.startersTitle", lang)}>
+                <div className="starter-section-label">{t("empty.startersTitle", lang)}</div>
+                <div className="starter-grid">
+                  <button
+                    type="button"
+                    className="starter-card"
+                    onClick={() => onSuggest(t("empty.starter.planPrompt", lang))}
+                  >
+                    <span className="starter-ico"><Calendar size={17} strokeWidth={1.9} aria-hidden="true" /></span>
+                    <span className="starter-copy">
+                      <strong>{t("empty.starter.plan", lang)}</strong>
+                      <small>{t("empty.starter.planDesc", lang)}</small>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="starter-card"
+                    onClick={() => onSuggest(t("empty.starter.offerPrompt", lang))}
+                  >
+                    <span className="starter-ico"><Mail size={17} strokeWidth={1.9} aria-hidden="true" /></span>
+                    <span className="starter-copy">
+                      <strong>{t("empty.starter.offer", lang)}</strong>
+                      <small>{t("empty.starter.offerDesc", lang)}</small>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="starter-card"
+                    onClick={() => (onWeb ? onWeb() : requestScreen("web"))}
+                  >
+                    <span className="starter-ico"><Globe size={17} strokeWidth={1.9} aria-hidden="true" /></span>
+                    <span className="starter-copy">
+                      <strong>{t("empty.starter.web", lang)}</strong>
+                      <small>{t("empty.starter.webDesc", lang)}</small>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="starter-card is-pioneer"
+                    onClick={() => (onGalaxy ? onGalaxy() : requestScreen("galaxy"))}
+                  >
+                    <span className="starter-ico"><Orbit size={17} strokeWidth={1.9} aria-hidden="true" /></span>
+                    <span className="starter-copy">
+                      <strong>{t("empty.starter.galaxy", lang)}</strong>
+                      <small>{t("empty.starter.galaxyDesc", lang)}</small>
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <p className="muted" style={{ marginTop: 16, fontSize: 12.5, lineHeight: 1.6 }}>
+                {t("empty.hint", lang)}
+              </p>
+            </>
           )}
-
-          {/* 4 czytelne karty startowe — początkujący od razu widzi, co może zrobić 1 kliknięciem */}
-          <div className="starter-section" aria-label={t("empty.startersTitle", lang)}>
-            <div className="starter-section-label">{t("empty.startersTitle", lang)}</div>
-            <div className="starter-grid">
-              <button
-                type="button"
-                className="starter-card"
-                onClick={() => onSuggest(t("empty.starter.planPrompt", lang))}
-              >
-                <span className="starter-ico"><Calendar size={17} strokeWidth={1.9} aria-hidden="true" /></span>
-                <span className="starter-copy">
-                  <strong>{t("empty.starter.plan", lang)}</strong>
-                  <small>{t("empty.starter.planDesc", lang)}</small>
-                </span>
-              </button>
-              <button
-                type="button"
-                className="starter-card"
-                onClick={() => onSuggest(t("empty.starter.offerPrompt", lang))}
-              >
-                <span className="starter-ico"><Mail size={17} strokeWidth={1.9} aria-hidden="true" /></span>
-                <span className="starter-copy">
-                  <strong>{t("empty.starter.offer", lang)}</strong>
-                  <small>{t("empty.starter.offerDesc", lang)}</small>
-                </span>
-              </button>
-              <button
-                type="button"
-                className="starter-card"
-                onClick={() => (onWeb ? onWeb() : requestScreen("web"))}
-              >
-                <span className="starter-ico"><Globe size={17} strokeWidth={1.9} aria-hidden="true" /></span>
-                <span className="starter-copy">
-                  <strong>{t("empty.starter.web", lang)}</strong>
-                  <small>{t("empty.starter.webDesc", lang)}</small>
-                </span>
-              </button>
-              <button
-                type="button"
-                className="starter-card is-pioneer"
-                onClick={() => (onGalaxy ? onGalaxy() : requestScreen("galaxy"))}
-              >
-                <span className="starter-ico"><Orbit size={17} strokeWidth={1.9} aria-hidden="true" /></span>
-                <span className="starter-copy">
-                  <strong>{t("empty.starter.galaxy", lang)}</strong>
-                  <small>{t("empty.starter.galaxyDesc", lang)}</small>
-                </span>
-              </button>
-            </div>
-          </div>
-
-          <p className="muted" style={{ marginTop: 16, fontSize: 12.5, lineHeight: 1.6 }}>
-            {t("empty.hint", lang)}
-          </p>
           {/* Nawyk: seria dni + dowód, że inwestycja procentuje. */}
           {(streak >= 2 || recap) && (
             <p style={{ marginTop: 10, fontSize: 12.5, color: "var(--text-dim)" }}>
@@ -578,6 +597,14 @@ export default function Conversation({
         <div className="bubble assistant typing" aria-label="JARVIS pisze">
           <span className="typing-dots"><i /><i /><i /></span>
         </div>
+      )}
+      {readiness && !readiness.isChatUnlocked && !thinking && (
+        <ReadinessGate
+          snapshot={readiness}
+          onOpenQrPair={onOpenQrPair}
+          onOpenTasks={onOpenTasks}
+          onOpenSettings={onOpenKeys}
+        />
       )}
       <div ref={endRef} />
       {showJump && (

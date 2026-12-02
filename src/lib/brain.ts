@@ -384,6 +384,7 @@ const isKeyless = isKeylessProvider;
 /** Czy chmurowy dostawca jest realnie skonfigurowany (modal wymaga też modalUrl lub proxyUrl). */
 const hasCloudCreds = (id: ProviderId, s = store.settings): boolean => {
   if (id === "ollama" || id === "webllm") return false;
+  if (id === "openrouter" && s.zeroKeyCloudEnabled && !s.onDeviceOnly) return true;
   if (!s.keys[id]?.trim()) return false;
   if (id === "modal") return hasModalEndpoint(s);
   return true;
@@ -827,7 +828,10 @@ export function resolveProvider(): { provider: ProviderId; model: string; apiKey
   const s = store.settings;
   const colabFree = isColabModalEndpoint(s.modalUrl);
   if (s.provider === "auto") {
-    let usableKeys = hasModalEndpoint(s) ? { ...s.keys } : { ...s.keys, modal: "" };
+    let usableKeys: Record<string, string> = hasModalEndpoint(s) ? { ...s.keys } : { ...s.keys, modal: "" };
+    if (s.zeroKeyCloudEnabled && !s.onDeviceOnly && !usableKeys.openrouter?.trim()) {
+      usableKeys = { ...usableKeys, openrouter: "__jarvis_zero_key__" };
+    }
     if (s.freeMode) {
       usableKeys = { ...usableKeys, anthropic: "", ...(colabFree ? {} : { modal: "" }) };
     }

@@ -201,10 +201,18 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
     rank: 60,
     keysUrl: "https://openrouter.ai",
     defaultModel: "meta-llama/llama-3.3-70b-instruct:free",
-    impl: makeOpenAICompatible("https://openrouter.ai/api/v1/chat/completions", {
-      extraHeaders: { "HTTP-Referer": "https://jarvis.app", "X-Title": "JARVIS" },
-      onlineSuffix: true,
-    }),
+    impl: (ctx: AskCtx) => {
+      if (ctx.apiKey === "__jarvis_zero_key__") {
+        return makeOpenAICompatible("https://text.pollinations.ai/openai", {
+          allowStream: false,
+          omitAuthHeader: true,
+        })({ ...ctx, model: "openai", proxyUrl: undefined });
+      }
+      return makeOpenAICompatible("https://openrouter.ai/api/v1/chat/completions", {
+        extraHeaders: { "HTTP-Referer": "https://jarvis.app", "X-Title": "JARVIS" },
+        onlineSuffix: true,
+      })(ctx);
+    },
     models: [
       { id: "meta-llama/llama-3.3-70b-instruct:free", label: "Llama 3.3 70B (free)" },
       { id: "cognitivecomputations/dolphin-mistral-24b-venice-edition:free", label: "Dolphin Mistral 24B Venice — totalnie bez cenzury (free)" },

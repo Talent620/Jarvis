@@ -21,6 +21,7 @@ export default function Composer({
   micSupported,
   councilAvailable,
   externalDraft,
+  lockedReason,
 }: {
   onSend: (text: string, opts?: { council?: boolean; research?: boolean }) => void;
   onStop?: () => void;
@@ -36,6 +37,7 @@ export default function Composer({
   micSupported: boolean;
   councilAvailable?: boolean;
   externalDraft?: { id: number; text: string } | null;
+  lockedReason?: string | null;
 }) {
   const [text, setText] = useState("");
   const [council, setCouncil] = useState(false);
@@ -46,6 +48,7 @@ export default function Composer({
   const sentHistory = useRef<string[]>([]); // historia wysłanych poleceń (strzałka ↑/↓)
   const histIdx = useRef<number>(-1);
   const taRef = useRef<HTMLTextAreaElement>(null);
+  const isLocked = Boolean(lockedReason);
 
   // Bezpieczny import z zewnętrznego linku jarvis://run lub udostępnienia systemowego:
   // wypełnia pole tekstowe i ustawia fokus zamiast wykonywać nieznaną komendę w ciemno.
@@ -58,9 +61,9 @@ export default function Composer({
       if (!el) return;
       el.style.height = "auto";
       el.style.height = Math.min(el.scrollHeight, 136) + "px";
-      el.focus();
+      if (!isLocked) el.focus();
     });
-  }, [externalDraft]);
+  }, [externalDraft, isLocked]);
 
   // 🧲 Anticipatory recall: gdy to, co piszesz, mocno pokrywa się z czymś z Twojej
   // historii — pokaż cichy dymek „masz to już u siebie". Debounce, tylko gdy włączone
@@ -86,6 +89,7 @@ export default function Composer({
   };
 
   const submit = () => {
+    if (isLocked) return;
     const t = text.trim();
     if (isStopCommand(t)) {
       hapticTap("medium");
@@ -109,7 +113,7 @@ export default function Composer({
   };
 
   const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
-    if (!onAttachFile || busy) return;
+    if (!onAttachFile || busy || isLocked) return;
     const items = Array.from(e.clipboardData?.items || []);
     const imgItem = items.find((it) => it.kind === "file" && it.type.startsWith("image/"));
     if (!imgItem) return;
@@ -123,7 +127,7 @@ export default function Composer({
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setDragging(false);
-    if (!onAttachFile || busy) return;
+    if (!onAttachFile || busy || isLocked) return;
     const file = Array.from(e.dataTransfer?.files || []).find((f) => f.type.startsWith("image/"));
     if (file) onAttachFile(file);
   };
@@ -131,8 +135,9 @@ export default function Composer({
   return (
     <div
       className={dragging ? "composer-wrap composer-drop" : "composer-wrap"}
+      style={isLocked ? { opacity: 0.58 } : undefined}
       onDragOver={(e) => {
-        if (!onAttachFile || busy) return;
+        if (!onAttachFile || busy || isLocked) return;
         e.preventDefault();
         if (!dragging) setDragging(true);
       }}
@@ -162,7 +167,7 @@ export default function Composer({
         </div>
       )}
       <div className="composer-tools">
-        <button type="button" className="composer-pill" onClick={onAttach} title="Zdjęcie / aparat (możesz też wkleić Ctrl+V lub upuścić plik)" aria-label="Dodaj obraz" disabled={busy}>
+        <button type="button" className="composer-pill" onClick={onAttach} title="Zdjęcie / aparat (możesz też wkleić Ctrl+V lub upuścić plik)" aria-label="Dodaj obraz" disabled={busy || isLocked}>
           <Image size={14} strokeWidth={1.9} /> <span className="pill-label">Obraz</span>
         </button>
         <button
@@ -171,7 +176,7 @@ export default function Composer({
           onClick={() => { hapticTap("light"); setResearch((v) => !v); }}
           title={research ? "Głębokie badanie WŁĄCZONE — JARVIS zrobi dokładny research ze źródłami" : "Głębokie badanie: dokładny research w sieci ze źródłami [1][2]"}
           aria-label="Głębokie badanie"
-          disabled={busy}
+          disabled={busy || isLocked}
           aria-pressed={research}
         >
           <Search size={14} strokeWidth={1.9} /> <span className="pill-label">Badanie</span>
@@ -181,15 +186,15 @@ export default function Composer({
             type="button"
             className={`composer-pill ${council ? "on" : ""}`}
             onClick={() => { hapticTap("light"); setCouncil((v) => !v); }}
-            title={council ? "Konsylium WŁĄCZONE — to pytanie pójdzie do kilku modeli" : "Konsylium: zapytaj kilka modeli o to pytanie"}
+            title={research ? "Konsylium" : council ? "Konsylium WŁĄCZONE — to pytanie pójdzie do kilku modeli" : "Konsylium: zapytaj kilka modeli o to pytanie"}
             aria-label="Konsylium"
-            disabled={busy}
+            disabled={busy || isLocked}
             aria-pressed={council}
           >
             <Scale size={14} strokeWidth={1.9} /> <span className="pill-label">Konsylium</span>
           </button>
         )}
-        {text.trim() && (
+        {text.trim() && !isLocked && (
           <button
             type="button"
             className="composer-pill"
@@ -206,6 +211,7 @@ export default function Composer({
             type="button"
             className="composer-pill composer-kbd"
             onClick={onCommandPalette}
+            disabled={isLocked}
             title="Szybkie polecenia (Ctrl+K lub /)"
             aria-label="Otwórz szybkie polecenia"
           >
@@ -218,14 +224,23 @@ export default function Composer({
           ref={taRef}
           rows={1}
           value={text}
-          placeholder={dragging ? "Upuść obraz tutaj…" : "Polecenie dla JARVISA…"}
+          disabled={isLocked}
+          placeholder={
+            isLocked
+              ? `🔒 ${lockedReason}`
+              : dragging
+                ? "Upuść obraz tutaj…"
+                : "Polecenie dla JARVISA…"
+          }
           onPaste={handlePaste}
           onChange={(e) => {
+            if (isLocked) return;
             setText(e.target.value);
             histIdx.current = -1;
             autoGrow();
           }}
           onKeyDown={(e) => {
+            if (isLocked) return;
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               submit();
@@ -259,8 +274,9 @@ export default function Composer({
           <button
             type="button"
             className={`mic ${micOn ? "on" : ""}`}
+            disabled={isLocked}
             onClick={() => { hapticTap("medium"); onMic(); }}
-            title={micOn ? "Zatrzymaj mikrofon" : "Mów"}
+            title={isLocked ? `Zablokowane: ${lockedReason}` : micOn ? "Zatrzymaj mikrofon" : "Mów"}
             aria-label={micOn ? "Zatrzymaj mikrofon" : "Mów"}
           >
             {micOn ? <Square size={16} strokeWidth={2.2} /> : <Mic size={18} strokeWidth={1.9} />}
@@ -275,8 +291,8 @@ export default function Composer({
             type="button"
             className="send"
             onClick={submit}
-            disabled={!text.trim() && !imagePreview}
-            title="Wyślij (Enter)"
+            disabled={isLocked || (!text.trim() && !imagePreview)}
+            title={isLocked ? `Zablokowane: ${lockedReason}` : "Wyślij (Enter)"}
             aria-label="Wyślij"
           >
             <ArrowUp size={18} strokeWidth={2.4} />

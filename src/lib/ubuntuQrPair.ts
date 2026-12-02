@@ -12,6 +12,7 @@ import { store } from "./store";
 import { desktop } from "./desktop";
 import { primaryKey } from "./keys";
 import { connectColabFromInput, getColabBaseUrl, getColabStatus, isColabConfigured } from "./colabConnect";
+import { connectModalFromInput, isModalServerlessUrl, startModalWakeInBackground } from "./modalControl";
 import { probeJarvisLiveHealth } from "./jarvisLiveClient";
 import { detectOllama, pickLocalModel } from "./privateMode";
 
@@ -22,6 +23,7 @@ export interface UbuntuPairPayload {
   ollamaPort?: number;
   forgePort?: number;
   colabPairing?: string;
+  modalPairing?: string;
   label?: string;
 }
 
@@ -41,6 +43,7 @@ export interface UbuntuLanOffer {
   ollamaPort: number;
   forgePort: number;
   hasActiveColab: boolean;
+  hasActiveModal?: boolean;
   error?: string;
 }
 
@@ -86,6 +89,9 @@ export function buildUbuntuPairUri(payload: UbuntuPairPayload): string {
   if (payload.colabPairing && payload.colabPairing.trim()) {
     params.set("cb", payload.colabPairing.trim());
   }
+  if (payload.modalPairing && payload.modalPairing.trim()) {
+    params.set("md", payload.modalPairing.trim());
+  }
   if (payload.label && payload.label.trim()) {
     params.set("name", payload.label.trim().slice(0, 48));
   }
@@ -113,14 +119,15 @@ export function parseUbuntuPairUri(raw: string): UbuntuPairParsed {
     const ollamaPort = toPort(u.searchParams.get("op") || u.searchParams.get("ollamaPort"));
     const forgePort = toPort(u.searchParams.get("fp") || u.searchParams.get("forgePort"));
     const colabPairing = (u.searchParams.get("cb") || u.searchParams.get("colab") || "").trim() || undefined;
+    const modalPairing = (u.searchParams.get("md") || u.searchParams.get("modal") || "").trim() || undefined;
     const label = (u.searchParams.get("name") || "").trim() || undefined;
 
-    if (!livePort && !ollamaPort && !forgePort && !colabPairing) {
+    if (!livePort && !ollamaPort && !forgePort && !colabPairing && !modalPairing) {
       return { ok: false, error: "Kod QR Ubuntu nie zawiera żadnej usługi do podłączenia." };
     }
     return {
       ok: true,
-      payload: { host, livePort, liveToken, ollamaPort, forgePort, colabPairing, label },
+      payload: { host, livePort, liveToken, ollamaPort, forgePort, colabPairing, modalPairing, label },
     };
   } catch {
     return { ok: false, error: "Nieprawidłowy format kodu parowania Ubuntu." };
@@ -141,9 +148,28 @@ export function buildActiveColabPairingForQr(): string | undefined {
   return `${scheme}${hostPart}?${q.toString()}`;
 }
 
+/** Zbuduj kod parowania Modal 72B + Voice PL do przekazania w QR (zero ręcznego wpisywania kluczy na telefonie). */
+export function buildActiveModalPairingForQr(): string | undefined {
+  const brainUrl = String(store.settings.modalUrl || "").trim();
+  const voiceUrl = String(store.settings.modalVoiceUrl || "").trim();
+  if (!isModalServerlessUrl(brainUrl) && !isModalServerlessUrl(voiceUrl)) return undefined;
+  const tok = String(store.settings.keys?.modal || "").trim().split(/[\r\n,]+/)[0]?.trim() || primaryKey("modal");
+  if (!tok) return undefined;
+  const q = new URLSearchParams();
+  if (isModalServerlessUrl(brainUrl)) q.set("url", brainUrl);
+  if (isModalServerlessUrl(voiceUrl)) q.set("voice", voiceUrl);
+  q.set("token", tok);
+  const model = store.settings.provider === "modal" && store.settings.model && store.settings.model !== "auto"
+    ? store.settings.model
+    : "Qwen/Qwen2.5-72B-Instruct-AWQ";
+  q.set("model", model);
+  return `jarvis-modal://pair?${q.toString()}`;
+}
+
 /** Pobierz lokalną ofertę LAN z działającego Ubuntu JARVIS Live (:3230/api/lan-pair). */
 export async function fetchUbuntuLanPairOffer(): Promise<UbuntuLanOffer> {
   const hasActiveColab = isColabConfigured() && getColabStatus().state !== "offline";
+  const hasActiveModal = Boolean(buildActiveModalPairingForQr());
   const bridge = desktop();
 
   if (bridge?.ensureLocalLive) {
@@ -179,6 +205,7 @@ export async function fetchUbuntuLanPairOffer(): Promise<UbuntuLanOffer> {
             ollamaPort: d.services?.ollamaPort || 11434,
             forgePort: d.services?.forgePort || 3220,
             hasActiveColab,
+            hasActiveModal,
           };
         }
       }
@@ -199,11 +226,12 @@ export async function fetchUbuntuLanPairOffer(): Promise<UbuntuLanOffer> {
     ollamaPort: 11434,
     forgePort: 3220,
     hasActiveColab,
+    hasActiveModal,
     error: "Lokalny serwer JARVIS Live (:3230) nie działa — uruchom ./scripts/start-jarvis-live.sh --lan albo wpisz IP swojego Ubuntu ręcznie poniżej.",
   };
 }
 
-/** Zastosuj zeskanowany kod QR z Ubuntu na telefonie (Live Voice + Ollama + Forge + opcjonalny Colab). */
+/** Zastosuj zeskanowany kod QR z Ubuntu na telefonie (Live Voice + Ollama + Forge + opcjonalny Modal / Colab). */
 export async function applyUbuntuPairUri(raw: string): Promise<{ ok: boolean; connected: string[]; message: string }> {
   const parsed = parseUbuntuPairUri(raw);
   if (!parsed.ok || !parsed.payload) {
@@ -249,7 +277,16 @@ export async function applyUbuntuPairUri(raw: string): Promise<{ ok: boolean; co
     store.setSettings(patch);
   }
 
-  // 4) Opcjonalny aktywny Google Colab GPU przekazany z Ubuntu
+  // 4) Opcjonalny Modal 72B + Voice PL przekazany z komputera (1 skan QR, zero wpisywania kluczy)
+  if (p.modalPairing) {
+    const md = await connectModalFromInput(p.modalPairing).catch(() => ({ ok: false, message: "" }));
+    if (md.ok) {
+      void startModalWakeInBackground();
+      connected.push("⚡ Modal 72B + Głos PL");
+    }
+  }
+
+  // 5) Opcjonalny aktywny Google Colab GPU przekazany z Ubuntu
   if (p.colabPairing) {
     const cb = await connectColabFromInput(p.colabPairing).catch(() => ({ ok: false, message: "" }));
     if (cb.ok) {
@@ -261,6 +298,6 @@ export async function applyUbuntuPairUri(raw: string): Promise<{ ok: boolean; co
   return {
     ok: connected.length > 0,
     connected,
-    message: `✅ Sparowano z Ubuntu${label}: ${connected.join(" · ")}`,
+    message: `✅ Sparowano z komputerem${label}: ${connected.join(" · ")}`,
   };
 }

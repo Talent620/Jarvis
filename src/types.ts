@@ -645,6 +645,8 @@ export interface Settings {
   webllmEnabled: boolean;
   /** Wybrany model WebLLM (pusty = domyślny z katalogu). */
   webllmModel: string;
+  /** Wbudowane chmurowe AI startowe (0 zł, bez ręcznego wpisywania kluczy API i bez zakładania kont; pełna obsługa narzędzi). */
+  zeroKeyCloudEnabled?: boolean;
   /** Rozpoznawanie mowy on-device (Whisper/Transformers.js) zamiast chmury. Fallback do chmury. */
   localStt: boolean;
   /** Synteza mowy on-device (Kokoro) zamiast chmury/systemu. Fallback do dotychczasowych głosów. */

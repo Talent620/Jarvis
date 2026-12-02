@@ -83,6 +83,7 @@ const defaultSettings: Settings = {
   localEmbeddings: false,
   webllmEnabled: false,
   webllmModel: "",
+  zeroKeyCloudEnabled: false,
   localStt: false,
   localTts: false,
   localFirstSimple: false,

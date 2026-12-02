@@ -25,13 +25,13 @@ import { applyQuickModelChoice, listReadyQuickModels } from "../lib/modelHub";
 import { runAutonomousSelfRepair } from "../lib/selfRepairAgent";
 import {
   connectAnything,
-  enableZeroKeyOfflineInstantMode,
   executeReadinessFix,
   inspectJarvisReadiness,
   pingActiveBrain,
   runAutonomousZeroFrictionSetup,
   selectBestWorkingBrainOneClick,
 } from "../lib/autoSetup";
+import { activateBuiltInAiOneClick } from "../lib/readinessGate";
 import {
   formatFreshnessAge,
   getLiveModelStatuses,
@@ -64,7 +64,7 @@ import { getAllMemories, memoryServiceAvailable } from "../lib/memoryService";
 import { mcpManager } from "../lib/mcp";
 import { enableAtRest, disableAtRest } from "../lib/secretsVault";
 import { googleStartUrl, gmailSearch, connectDesktopGoogle } from "../lib/google";
-import { hasUsableBrain, testApi, testProvider, resolveProvider } from "../lib/brain";
+import { hasUsableBrain, testApi, testProvider } from "../lib/brain";
 import { activeBrainLabel } from "../lib/brainAdvisor";
 import { startBackgroundWake, stopBackgroundWake, wakeSupported } from "../lib/wakeword";
 import { exportData, exportFull, exportFullEncrypted, importData } from "../lib/backup";
@@ -1056,23 +1056,30 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                         }}
                       >
                         <div style={{ fontSize: 12, lineHeight: 1.35 }}>
-                          <b>📱 Zacznij od razu bez klucza (0 zł)</b>
+                          <b>⚡ Wbudowane AI bez kluczy (1 klik · 0 zł)</b>
                           <div className="muted" style={{ fontSize: 11 }}>
-                            Wbudowany model AI + mikrofon + polski głos prosto w urządzeniu
+                            Sprawdza połączenie na żywo i od razu odblokowuje czat oraz głos bez żadnych kont
                           </div>
                         </div>
                         <button
                           type="button"
                           className="btn primary"
+                          disabled={autoSetupBusy}
                           style={{ width: "auto", marginTop: 0, minHeight: 44, padding: "6px 11px", fontSize: 11.5 }}
-                          onClick={() => {
-                            const r = enableZeroKeyOfflineInstantMode();
-                            setS((p) => ({ ...p, ...store.settings }));
-                            setUniversalMsg(r.summary);
-                            toast(r.summary);
+                          onClick={async () => {
+                            setAutoSetupBusy(true);
+                            setUniversalMsg("⏳ Włączam wbudowane AI i sprawdzam odpowiedź na żywo…");
+                            try {
+                              const r = await activateBuiltInAiOneClick();
+                              setS((p) => ({ ...p, ...store.settings }));
+                              setUniversalMsg(r.message);
+                              toast(r.message);
+                            } finally {
+                              setAutoSetupBusy(false);
+                            }
                           }}
                         >
-                          📱 Włącz (0 zł)
+                          ⚡ Włącz (1 klik)
                         </button>
                       </div>
                     )}
@@ -1118,7 +1125,7 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                           <option value="auto">✨ Auto — sam wybiera najlepszy podłączony mózg (zalecane)</option>
                           {PROVIDER_LIST.map((p) => (
                             <option key={p.id} value={p.id}>
-                              {providerReady(p.id) ? "🟢 " : "⚪ "}{p.label}{providerReady(p.id) ? " (gotowy)" : " — dodaj klucz niżej"}
+                              {providerReady(p.id) ? "🟢 " : "⚪ "}{p.label}{providerReady(p.id) ? " (gotowy)" : " — niepodłączony"}
                             </option>
                           ))}
                         </select>
@@ -1127,7 +1134,7 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                       {s.provider === "auto" ? (
                         !autoTarget ? (
                           <div className="muted" style={{ fontSize: 12, color: "var(--gold)" }}>
-                            ⚠ Brak podłączonego klucza lub serwera — uruchom <b>Modal / Colab GPU</b> w sekcji 2 albo wklej darmowy klucz w sekcji 3.
+                            ⚠ Silnik AI nie jest jeszcze uruchomiony — kliknij powyżej <b>⚡ Włącz (1 klik)</b> albo sparuj serwer GPU niżej.
                           </div>
                         ) : (
                           <div className="muted" style={{ fontSize: 11.5 }}>
@@ -1158,7 +1165,7 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                           </select>
                           {!providerReady(s.provider as ProviderId) && (
                             <span className="muted" style={{ fontSize: 12, color: "var(--gold)", display: "block", marginTop: 4 }}>
-                              ⚠ Ten dostawca nie jest jeszcze podłączony — {s.provider === "ollama" ? "podaj adres Ollamy w zaawansowanych" : s.provider === "modal" ? "włącz Modal / Colab w sekcji 2" : "wklej klucz w sekcji 3 niżej"}.
+                              ⚠ Ten dostawca nie jest jeszcze podłączony — wybierz powyżej <b>Auto</b> lub włącz wbudowane AI 1 kliknięciem.
                             </span>
                           )}
                           {s.provider === "modal" && (
@@ -1177,7 +1184,7 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                                 <input
                                   type="password"
                                   value={s.keys.modal || ""}
-                                  placeholder="Token API (Colab lub VLLM_API_KEY)"
+                                  placeholder="Token parowania serwera"
                                   onChange={(e) => setKey("modal", e.target.value)}
                                   spellCheck={false}
                                   style={{ fontFamily: "monospace", fontSize: 12.5, minHeight: 44 }}
@@ -1265,9 +1272,9 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                             );
                           })}
                         </div>
-                        {s.freeMode && !FREE_STACK.some((f) => providerReady(f.provider)) && !colabStatus.configured && (
+                        {s.freeMode && !FREE_STACK.some((f) => providerReady(f.provider)) && !colabStatus.configured && !s.zeroKeyCloudEnabled && (
                           <span className="muted" style={{ fontSize: 11.5, color: "var(--gold)", display: "block", marginTop: 6 }}>
-                            ⚠ Tryb 0 zł jest włączony — połącz Colab GPU niżej albo dodaj darmowy klucz Gemini / Groq.
+                            ⚠ Tryb 0 zł jest włączony — kliknij powyżej „⚡ Włącz (1 klik)”, aby uruchomić darmowe wbudowane AI.
                           </span>
                         )}
                       </div>
@@ -1280,7 +1287,7 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                    ═══════════════════════════════════════════════════════════════════════════ */}
                 <div id="set-colab-brain" style={{ marginBottom: 12 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 6, padding: "0 2px", flexWrap: "wrap" }}>
-                    <span style={{ fontSize: 14, fontWeight: 700 }}>⚡ 2. Super-mózg GPU (Modal 72B lub Colab)</span>
+                    <span style={{ fontSize: 14, fontWeight: 700 }}>⚡ 2. Prywatny Super-mózg GPU (Modal 72B lub Colab)</span>
                     <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                       <button
                         type="button"
@@ -1323,7 +1330,7 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                             }
                           }}
                         >
-                          {colabBusy ? "⏳ Łączę…" : "📋 Wklej ręczny link Colab ze schowka"}
+                          {colabBusy ? "⏳ Łączę…" : "📋 Sparuj Colab ze schowka"}
                         </button>
                       </div>
                     </>
@@ -1346,264 +1353,228 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                 </div>
 
                 {/* ═══════════════════════════════════════════════════════════════════════════
-                    KARTA 3: KLUCZE API — JEDNO POLE NA WSZYSTKO + ROZWIJANA LISTA DOSTAWCÓW
+                    SEKCJA ZAAWANSOWANA (DOMYŚLNIE ZWINIĘTA): ZEWNĘTRZNE DOSTAWCY — OPCJONALNIE
                    ═══════════════════════════════════════════════════════════════════════════ */}
-                <div
+                <details
                   id="set-keys"
+                  open={initialAnchor === "set-keys"}
                   className="journal-card"
                   style={{
-                    padding: "12px 14px",
+                    padding: "10px 14px",
                     marginBottom: 12,
                     borderLeft: `4px solid ${API_GREEN}`,
                   }}
                 >
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                    <span style={{ fontSize: 14, fontWeight: 700 }}>🔑 3. Klucze API (wklej dowolny — rozpoznam sam)</span>
-                    <span style={{ fontSize: 12, color: readyCloudCount > 0 ? API_GREEN : "var(--text-dim)", fontWeight: 600 }}>
-                      {readyCloudCount > 0 ? `🟢 Aktywne: ${readyCloudCount}` : "⚪ Brak kluczy"}
+                  <summary style={{ cursor: "pointer", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", listStyle: "none" }}>
+                    <span style={{ fontSize: 13, fontWeight: 700 }}>
+                      🔧 Zaawansowane: własne konta chmurowe (opcjonalne — nie są wymagane) ▾
                     </span>
-                  </div>
-                  <p className="muted" style={{ margin: "4px 0 8px", fontSize: 12 }}>
-                    Skopiuj klucz dowolnego dostawcy (Gemini, Groq, OpenRouter, Claude, OpenAI…) i kliknij <b>📋 Wklej ze schowka</b>. JARVIS sam rozpozna dostawcę, zapisze i przetestuje klucz.
-                  </p>
+                    <span style={{ fontSize: 11.5, color: readyCloudCount > 0 ? API_GREEN : "var(--text-dim)", fontWeight: 600 }}>
+                      {readyCloudCount > 0 ? `🟢 Podpięte: ${readyCloudCount}` : "Domyślnie: Wbudowane AI"}
+                    </span>
+                  </summary>
+                  <div style={{ marginTop: 10 }}>
+                    <p className="muted" style={{ margin: "0 0 8px", fontSize: 12 }}>
+                      JARVIS działa bez ręcznego wprowadzania kluczy dzięki wbudowanemu AI oraz parowaniu QR. Ta sekcja jest wyłącznie dla administratorów, którzy chcą podpiąć własne konta zewnętrzne.
+                    </p>
 
-                  <div className="universal-connect-row" style={{ flexWrap: "wrap" }}>
-                    <input
-                      value={universalInput}
-                      placeholder="Wklej klucz API (AIza…, gsk_…, sk-or-…, sk-ant-…), jarvis-colab:// lub http://127.0.0.1:11434"
-                      onChange={(e) => setUniversalInput(e.target.value)}
-                      onKeyDown={(e) => { if (e.key === "Enter") void handleUniversalConnect(); }}
-                      aria-label="Uniwersalne pole szybkiego podłączenia"
-                      style={{ minHeight: 44 }}
-                    />
-                    <button
-                      type="button"
-                      className="btn primary"
-                      style={{ marginTop: 0, width: "auto", minHeight: 44, padding: "8px 13px", fontSize: 12 }}
-                      disabled={universalBusy || !universalInput.trim()}
-                      onClick={() => void handleUniversalConnect()}
-                    >
-                      {universalBusy ? "⏳ Łączę…" : "⚡ Podłącz"}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn"
-                      style={{ marginTop: 0, width: "auto", minHeight: 44, padding: "8px 12px", fontSize: 12 }}
-                      disabled={universalBusy}
-                      onClick={async () => {
-                        try {
-                          const txt = await navigator.clipboard?.readText?.();
-                          if (!txt?.trim()) {
-                            toast("ℹ Schowek jest pusty — najpierw skopiuj klucz API.");
-                            return;
-                          }
-                          setUniversalInput(txt.trim());
-                          await handleUniversalConnect(txt.trim());
-                        } catch {
-                          toast("ℹ Wklej klucz ręcznie w pole obok i kliknij ⚡ Podłącz.");
-                        }
-                      }}
-                    >
-                      📋 Wklej ze schowka
-                    </button>
-                  </div>
-
-                  <div className="muted" style={{ fontSize: 11.5, marginTop: 6 }}>
-                    Pobierz darmowy klucz (1 min, bez karty):{" "}
-                    <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)", fontWeight: 600 }}>Google Gemini</a>
-                    {" · "}
-                    <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)", fontWeight: 600 }}>Groq (ultraszybki głos)</a>
-                    {" · "}
-                    <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)", fontWeight: 600 }}>OpenRouter</a>
-                    {" · "}
-                    <a href={COLAB_NOTEBOOK_URL} target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)" }}>Notatnik Colab</a>
-                  </div>
-
-                  {universalMsg && (
-                    <p style={{ fontSize: 12, margin: "6px 0 0", color: "var(--cyan)", whiteSpace: "pre-line" }}>{universalMsg}</p>
-                  )}
-
-                  {/* Rozwijana pełna lista dostawców, rotacja wielu kluczy, testy i szyfrowanie */}
-                  <details style={{ marginTop: 10, paddingTop: 8, borderTop: "1px solid var(--line)" }}>
-                    <summary style={{ cursor: "pointer", fontSize: 12.5, fontWeight: 600, color: "var(--text)" }}>
-                      📂 Zarządzaj wszystkimi kluczami osobno ({readyCloudCount}/{cloudProviders.length} dostawców) i testuj limity
-                    </summary>
-                    <div style={{ marginTop: 8 }}>
-                      <p className="muted" style={{ marginTop: 0, fontSize: 11.5 }}>
-                        💡 Możesz wpisać kilka kluczy jednego dostawcy (każdy w nowej linii) — po wyczerpaniu limitu JARVIS sam przełączy na kolejny.
-                      </p>
-                      {cloudProviders.map((p) => {
-                        const n = keyCount(p.id);
-                        const st = apiStatus[p.id];
-                        return (
-                          <div className="field" key={p.id}>
-                            <label>
-                              {st ? <span title={st.detail}>{stateDot(st.state)} </span> : providerReady(p.id) ? <span title="Masz klucz — gotowe" style={{ color: API_GREEN }}>🟢 </span> : <span title="Brak klucza">⚪ </span>}
-                              <span style={providerReady(p.id) ? { color: API_GREEN } : undefined}>{p.label}</span>
-                              {st?.usedPct !== undefined && (
-                                <span style={{ color: st.usedPct >= 85 ? "var(--gold)" : "var(--ok, #58e08a)" }}> · zużyte {st.usedPct}%</span>
-                              )}
-                              {p.needsProxy ? " · może wymagać proxy (CORS)" : ""} —{" "}
-                              <a href={p.keysUrl} target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)" }}>
-                                pobierz klucz
-                              </a>
-                              {n > 1 ? <span style={{ color: "var(--ok, #58e08a)" }}> · {n} kluczy (rotacja)</span> : null}
-                            </label>
-                            {st && <p className="muted" style={{ fontSize: 11, margin: "2px 0 4px" }}>{st.detail}</p>}
-                            <textarea
-                              value={s.keys[p.id] || ""}
-                              placeholder={
-                                p.id === "anthropic"
-                                  ? "sk-ant-…  (kilka? każdy w nowej linii)"
-                                  : p.id === "modal"
-                                    ? "Token Colab lub jvllm_… (Modal)"
-                                    : "klucz API  (kilka? każdy w nowej linii)"
-                              }
-                              onChange={(e) => setKey(p.id, e.target.value)}
-                              rows={s.keys[p.id]?.includes("\n") ? 3 : 1}
-                              spellCheck={false}
-                              style={{ resize: "vertical", fontFamily: "monospace", fontSize: 13, minHeight: 44 }}
-                            />
-                          </div>
-                        );
-                      })}
-
-                      <div className="field">
-                        <label>
-                          {s.keys.googlePlaces?.trim() ? <span style={{ color: API_GREEN }}>🟢 </span> : <span>⚪ </span>}
-                          Google Places (opcjonalnie, do wyszukiwania firm) —{" "}
-                          <a href="https://developers.google.com/maps/documentation/places/web-service/get-api-key" target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)" }}>klucz</a>
-                        </label>
-                        <input
-                          type="password"
-                          value={s.keys.googlePlaces || ""}
-                          placeholder="Klucz Google Places (opcjonalnie)"
-                          onChange={(e) => { const keys = { ...s.keys, googlePlaces: e.target.value }; setS((prev) => ({ ...prev, keys })); store.setSettings({ keys }); }}
-                          spellCheck={false}
-                          style={{ fontFamily: "monospace", fontSize: 13, minHeight: 44 }}
-                        />
-                        <span style={{ fontSize: 11, color: "var(--gold, #d9a400)", display: "block", marginTop: 2 }}>⚠ {GOOGLE_PLACES_KEY_WARNING}</span>
-                      </div>
-
-                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
-                        <button
-                          type="button"
-                          className="btn"
-                          style={{ flex: "1 1 130px", minHeight: 44, marginTop: 0 }}
-                          onClick={async () => {
-                            store.setSettings({ ...s, interfaceMode: store.settings.interfaceMode });
-                            setApiMsg("⏳ Sprawdzam…");
-                            setApiMsg(await testApi());
-                          }}
-                        >
-                          🔌 Sprawdź aktywne
-                        </button>
-                        <button
-                          type="button"
-                          className="btn"
-                          style={{ flex: "1 1 130px", minHeight: 44, marginTop: 0 }}
-                          disabled={statusBusy}
-                          onClick={async () => {
-                            store.setSettings({ ...s, interfaceMode: store.settings.interfaceMode });
-                            setStatusBusy(true);
-                            setApiMsg("⏳ Sprawdzam status i zużycie wszystkich API…");
-                            await checkAllApis((map) => setApiStatus(map));
-                            setStatusBusy(false);
-                            setApiMsg("Gotowe — status 🟢🟡🔴 widać przy każdym dostawcy wyżej.");
-                          }}
-                        >
-                          {statusBusy ? "📊 Sprawdzam…" : "📊 Status + zużycie"}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn"
-                          style={{ flex: "1 1 130px", minHeight: 44, marginTop: 0 }}
-                          onClick={async () => {
-                            const withKeys = cloudProviders.filter((p) => s.keys[p.id]?.trim());
-                            if (!withKeys.length) {
-                              setApiMsg("Brak wpisanych kluczy do przetestowania.");
+                    <div className="universal-connect-row" style={{ flexWrap: "wrap" }}>
+                      <input
+                        value={universalInput}
+                        placeholder="Link parowania lub token zewnętrznego dostawcy"
+                        onChange={(e) => setUniversalInput(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === "Enter") void handleUniversalConnect(); }}
+                        aria-label="Uniwersalne pole szybkiego podłączenia"
+                        style={{ minHeight: 44 }}
+                      />
+                      <button
+                        type="button"
+                        className="btn primary"
+                        style={{ marginTop: 0, width: "auto", minHeight: 44, padding: "8px 13px", fontSize: 12 }}
+                        disabled={universalBusy || !universalInput.trim()}
+                        onClick={() => void handleUniversalConnect()}
+                      >
+                        {universalBusy ? "⏳ Łączę…" : "⚡ Podłącz"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{ marginTop: 0, width: "auto", minHeight: 44, padding: "8px 12px", fontSize: 12 }}
+                        disabled={universalBusy}
+                        onClick={async () => {
+                          try {
+                            const txt = await navigator.clipboard?.readText?.();
+                            if (!txt?.trim()) {
+                              toast("ℹ Schowek jest pusty.");
                               return;
                             }
-                            store.setSettings({ ...s, interfaceMode: store.settings.interfaceMode });
-                            setApiMsg("⏳ Testuję wszystkie klucze…");
-                            const lines: string[] = [];
-                            for (const p of withKeys) {
-                              const keys = keyList(p.id);
-                              if (keys.length <= 1) {
-                                lines.push(await testProvider(p.id, keys[0] || ""));
-                              } else {
-                                for (let idx = 0; idx < keys.length; idx++) {
-                                  lines.push(`[#${idx + 1}] ${await testProvider(p.id, keys[idx])}`);
+                            setUniversalInput(txt.trim());
+                            await handleUniversalConnect(txt.trim());
+                          } catch {
+                            toast("ℹ Brak dostępu do schowka.");
+                          }
+                        }}
+                      >
+                        📋 Ze schowka
+                      </button>
+                    </div>
+
+                    {universalMsg && (
+                      <p style={{ fontSize: 12, margin: "6px 0 0", color: "var(--cyan)", whiteSpace: "pre-line" }}>{universalMsg}</p>
+                    )}
+
+                    {/* Rozwijana pełna lista dostawców, rotacja wielu kluczy, testy i szyfrowanie */}
+                    <details style={{ marginTop: 10, paddingTop: 8, borderTop: "1px solid var(--line)" }}>
+                      <summary style={{ cursor: "pointer", fontSize: 12.5, fontWeight: 600, color: "var(--text)" }}>
+                        📂 Zarządzaj dostawcami osobno ({readyCloudCount}/{cloudProviders.length}) i szyfrowaniem sejfu
+                      </summary>
+                      <div style={{ marginTop: 8 }}>
+                        <p className="muted" style={{ marginTop: 0, fontSize: 11.5 }}>
+                          💡 Możesz wpisać kilka tokenów jednego dostawcy (każdy w nowej linii) — po wyczerpaniu limitu JARVIS sam przełączy na kolejny.
+                        </p>
+                        {cloudProviders.map((p) => {
+                          const n = keyCount(p.id);
+                          const st = apiStatus[p.id];
+                          return (
+                            <div className="field" key={p.id}>
+                              <label>
+                                {st ? <span title={st.detail}>{stateDot(st.state)} </span> : providerReady(p.id) ? <span title="Aktywne" style={{ color: API_GREEN }}>🟢 </span> : <span title="Nieaktywne">⚪ </span>}
+                                <span style={providerReady(p.id) ? { color: API_GREEN } : undefined}>{p.label}</span>
+                                {st?.usedPct !== undefined && (
+                                  <span style={{ color: st.usedPct >= 85 ? "var(--gold)" : "var(--ok, #58e08a)" }}> · zużyte {st.usedPct}%</span>
+                                )}
+                                {p.needsProxy ? " · może wymagać proxy (CORS)" : ""} —{" "}
+                                <a href={p.keysUrl} target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)" }}>
+                                  strona dostawcy
+                                </a>
+                                {n > 1 ? <span style={{ color: "var(--ok, #58e08a)" }}> · {n} (rotacja)</span> : null}
+                              </label>
+                              {st && <p className="muted" style={{ fontSize: 11, margin: "2px 0 4px" }}>{st.detail}</p>}
+                              <textarea
+                                value={s.keys[p.id] || ""}
+                                placeholder="opcjonalnie"
+                                onChange={(e) => setKey(p.id, e.target.value)}
+                                rows={s.keys[p.id]?.includes("\n") ? 3 : 1}
+                                spellCheck={false}
+                                style={{ resize: "vertical", fontFamily: "monospace", fontSize: 13, minHeight: 44 }}
+                              />
+                            </div>
+                          );
+                        })}
+
+                        <div className="field">
+                          <label>
+                            {s.keys.googlePlaces?.trim() ? <span style={{ color: API_GREEN }}>🟢 </span> : <span>⚪ </span>}
+                            Google Places (opcjonalnie, do wyszukiwania firm) —{" "}
+                            <a href="https://developers.google.com/maps/documentation/places/web-service/get-api-key" target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)" }}>strona</a>
+                          </label>
+                          <input
+                            type="password"
+                            value={s.keys.googlePlaces || ""}
+                            placeholder="Opcjonalnie"
+                            onChange={(e) => { const keys = { ...s.keys, googlePlaces: e.target.value }; setS((prev) => ({ ...prev, keys })); store.setSettings({ keys }); }}
+                            spellCheck={false}
+                            style={{ fontFamily: "monospace", fontSize: 13, minHeight: 44 }}
+                          />
+                          <span style={{ fontSize: 11, color: "var(--gold, #d9a400)", display: "block", marginTop: 2 }}>⚠ {GOOGLE_PLACES_KEY_WARNING}</span>
+                        </div>
+
+                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
+                          <button
+                            type="button"
+                            className="btn"
+                            style={{ flex: "1 1 130px", minHeight: 44, marginTop: 0 }}
+                            onClick={async () => {
+                              store.setSettings({ ...s, interfaceMode: store.settings.interfaceMode });
+                              setApiMsg("⏳ Sprawdzam…");
+                              setApiMsg(await testApi());
+                            }}
+                          >
+                            🔌 Sprawdź aktywne
+                          </button>
+                          <button
+                            type="button"
+                            className="btn"
+                            style={{ flex: "1 1 130px", minHeight: 44, marginTop: 0 }}
+                            disabled={statusBusy}
+                            onClick={async () => {
+                              store.setSettings({ ...s, interfaceMode: store.settings.interfaceMode });
+                              setStatusBusy(true);
+                              setApiMsg("⏳ Sprawdzam status wszystkich dostawców…");
+                              await checkAllApis((map) => setApiStatus(map));
+                              setStatusBusy(false);
+                              setApiMsg("Gotowe — status 🟢🟡🔴 widać przy każdym dostawcy wyżej.");
+                            }}
+                          >
+                            {statusBusy ? "📊 Sprawdzam…" : "📊 Status + zużycie"}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn"
+                            style={{ flex: "1 1 130px", minHeight: 44, marginTop: 0 }}
+                            onClick={async () => {
+                              const withKeys = cloudProviders.filter((p) => s.keys[p.id]?.trim());
+                              if (!withKeys.length) {
+                                setApiMsg("Brak dodatkowych dostawców do przetestowania.");
+                                return;
+                              }
+                              store.setSettings({ ...s, interfaceMode: store.settings.interfaceMode });
+                              setApiMsg("⏳ Testuję dostawców…");
+                              const lines: string[] = [];
+                              for (const p of withKeys) {
+                                const keys = keyList(p.id);
+                                if (keys.length <= 1) {
+                                  lines.push(await testProvider(p.id, keys[0] || ""));
+                                } else {
+                                  for (let idx = 0; idx < keys.length; idx++) {
+                                    lines.push(`[#${idx + 1}] ${await testProvider(p.id, keys[idx])}`);
+                                  }
                                 }
                               }
-                            }
-                            setApiMsg(lines.join("\n"));
-                          }}
-                        >
-                          🔑 Testuj wszystkie
-                        </button>
-                        <button
-                          type="button"
-                          className="btn"
-                          style={{ flex: "1 1 130px", minHeight: 44, marginTop: 0 }}
-                          onClick={async () => {
-                            const key = keyList("anthropic")[0] || "";
-                            if (!key) {
-                              setApiMsg("🧠 Brak klucza Claude — wklej klucz sk-ant-… wyżej.");
-                              return;
-                            }
-                            setApiMsg("⏳ Sprawdzam Claude…");
-                            const test = await testProvider("anthropic", key);
-                            const active = resolveProvider();
-                            const isBrain = active?.provider === "anthropic";
-                            setApiMsg([
-                              `🧠 Klucz Claude: ${test}`,
-                              isBrain
-                                ? `✅ Claude JEST aktywnym mózgiem (model: ${active!.model}).`
-                                : `⚠ Aktywny mózg to teraz ${active ? PROVIDERS[active.provider].label : "—"}.`,
-                            ].join("\n"));
-                          }}
-                        >
-                          🧠 Sprawdź Claude
-                        </button>
-                      </div>
-                      {apiMsg && <p className="muted" style={{ whiteSpace: "pre-line", marginTop: 8 }}>{apiMsg}</p>}
-
-                      {/* Szyfrowanie kluczy w spoczynku */}
-                      <div className="field" style={{ marginTop: 12 }}>
-                        <label>🔒 Szyfrowanie kluczy hasłem (AES-256, opcjonalnie)</label>
-                        {store.settings.secretsAtRest ? (
-                          <button type="button" className="btn" style={{ marginTop: 6, minHeight: 44 }} onClick={() => setSecMsg(disableAtRest())}>
-                            🔓 Wyłącz szyfrowanie (zapis jawny)
+                              setApiMsg(lines.join("\n"));
+                            }}
+                          >
+                            🧪 Testuj wszystkie
                           </button>
-                        ) : (
-                          <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
-                            <input
-                              type="password"
-                              value={secPass}
-                              placeholder="Hasło (min. 4 znaki)"
-                              onChange={(e) => setSecPass(e.target.value)}
-                              style={{ flex: 1, minHeight: 44 }}
-                            />
-                            <button
-                              type="button"
-                              className="btn"
-                              style={{ width: "auto", marginTop: 0, minHeight: 44 }}
-                              disabled={secPass.trim().length < 4}
-                              onClick={async () => {
-                                setSecMsg(await enableAtRest(secPass));
-                                setSecPass("");
-                              }}
-                            >
-                              Zaszyfruj
+                        </div>
+                        {apiMsg && <p className="muted" style={{ whiteSpace: "pre-line", marginTop: 8 }}>{apiMsg}</p>}
+
+                        {/* Szyfrowanie sejfu w spoczynku */}
+                        <div className="field" style={{ marginTop: 12 }}>
+                          <label>🔒 Szyfrowanie sejfu hasłem (AES-256, opcjonalnie)</label>
+                          {store.settings.secretsAtRest ? (
+                            <button type="button" className="btn" style={{ marginTop: 6, minHeight: 44 }} onClick={() => setSecMsg(disableAtRest())}>
+                              🔓 Wyłącz szyfrowanie (zapis jawny)
                             </button>
-                          </div>
-                        )}
-                        {secMsg && <p className="muted" style={{ marginTop: 6, whiteSpace: "pre-line" }}>{secMsg}</p>}
+                          ) : (
+                            <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
+                              <input
+                                type="password"
+                                value={secPass}
+                                placeholder="Hasło (min. 4 znaki)"
+                                onChange={(e) => setSecPass(e.target.value)}
+                                style={{ flex: 1, minHeight: 44 }}
+                              />
+                              <button
+                                type="button"
+                                className="btn"
+                                style={{ width: "auto", marginTop: 0, minHeight: 44 }}
+                                disabled={secPass.trim().length < 4}
+                                onClick={async () => {
+                                  setSecMsg(await enableAtRest(secPass));
+                                  setSecPass("");
+                                }}
+                              >
+                                Zaszyfruj
+                              </button>
+                            </div>
+                          )}
+                          {secMsg && <p className="muted" style={{ marginTop: 6, whiteSpace: "pre-line" }}>{secMsg}</p>}
+                        </div>
                       </div>
-                    </div>
-                  </details>
-                </div>
+                    </details>
+                  </div>
+                </details>
 
                 {/* ═══════════════════════════════════════════════════════════════════════════
                     KARTA 4: AUTONOMIA, GOTOWOŚĆ SYSTEMU I TRYB PRACY (BEZ ŚCIAN TEKSTU)

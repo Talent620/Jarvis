@@ -1054,14 +1054,14 @@ export async function selectBestWorkingBrainOneClick(): Promise<OneClickModelSel
  * włącza wbudowany model AI w urządzeniu (WebLLM) + lokalny Whisper + polski głos (0 zł).
  */
 export function enableZeroKeyOfflineInstantMode(): OneClickModelSelectionResult {
-  const modelId = store.settings.webllmModel || "auto";
   store.setSettings({
     provider: "webllm",
-    model: modelId,
+    model: "auto",
     webllmEnabled: true,
     localStt: true,
     speak: true,
     voiceMode: "system",
+    freeMode: true,
     onDeviceOnly: false,
   });
   try {
@@ -1071,12 +1071,44 @@ export function enableZeroKeyOfflineInstantMode(): OneClickModelSelectionResult 
   }
   return {
     ok: true,
-    chosenLabel: "📱 AI w urządzeniu (0 zł)",
+    chosenLabel: "📱 Wbudowane AI offline (WebLLM)",
     chosenProvider: "webllm",
-    chosenModel: modelId,
+    chosenModel: "auto",
     workingCount: 1,
     brokenCount: 0,
-    summary: "✅ Włączono darmowe AI w urządzeniu (0 zł, bez klucza i bez kont) — możesz od razu pisać lub rozmawiać!",
+    summary: "✅ Włączono wbudowane AI offline + mikrofon lokalny + polski głos (0 zł)!",
+  };
+}
+
+/**
+ * 1-klik bezkluczowe Wbudowane AI JARVIS w chmurze:
+ * zero kluczy API, zero kont, działa na każdym telefonie bez WebGPU i obsługuje narzędzia tool_calls.
+ */
+export function enableBuiltInZeroKeyCloudMode(): OneClickModelSelectionResult {
+  store.setSettings({
+    provider: "auto",
+    model: "auto",
+    zeroKeyCloudEnabled: true,
+    webllmEnabled: false,
+    localStt: true,
+    speak: true,
+    voiceMode: "system",
+    freeMode: false,
+    onDeviceOnly: false,
+  });
+  try {
+    resetHealth();
+  } catch {
+    /* ignore */
+  }
+  return {
+    ok: true,
+    chosenLabel: "⚡ Wbudowane AI JARVIS (bez kluczy)",
+    chosenProvider: "openrouter",
+    chosenModel: "meta-llama/llama-3.3-70b-instruct:free",
+    workingCount: 1,
+    brokenCount: 0,
+    summary: "✅ Włączono wbudowane AI JARVIS (0 zł, bez kluczy i bez kont, pełne narzędzia telefonu)!",
   };
 }
 

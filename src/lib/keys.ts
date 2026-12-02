@@ -27,9 +27,20 @@ export function isTavilyKey(key: string): boolean {
   return /^tvly-/i.test((key || "").trim());
 }
 
+export const ZERO_KEY_SENTINEL = "__jarvis_zero_key__";
+
 /** Lista kluczy danego dostawcy (rozdziel nową linią lub przecinkiem, bez duplikatów). */
 export function keyList(provider: ProviderId): string[] {
-  return parseKeys(store.settings.keys[provider] || "");
+  const list = parseKeys(store.settings.keys[provider] || "");
+  if (
+    provider === "openrouter" &&
+    store.settings.zeroKeyCloudEnabled &&
+    !store.settings.onDeviceOnly &&
+    !list.includes(ZERO_KEY_SENTINEL)
+  ) {
+    list.push(ZERO_KEY_SENTINEL);
+  }
+  return list;
 }
 
 /**

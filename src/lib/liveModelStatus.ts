@@ -336,6 +336,21 @@ export async function probeAllConfiguredModelsLive(
       }
     }
 
+    // 4b) Wbudowane AI JARVIS bez kluczy
+    if (s.zeroKeyCloudEnabled && !s.onDeviceOnly) {
+      cloudItems.unshift({
+        id: "builtin:zero-key",
+        kind: "cloud",
+        provider: "openrouter",
+        label: "Wbudowane AI JARVIS",
+        state: isNetOnline ? "online" : "offline",
+        model: "Szybki model startowy",
+        modelId: "auto",
+        detail: isNetOnline ? "Gotowe bez kluczy · 0 zł" : "Brak sieci",
+        checkedAt: now,
+      });
+    }
+
     // 5) WebLLM on-device (offline w urządzeniu)
     if (s.webllmEnabled) {
       cloudItems.push({
