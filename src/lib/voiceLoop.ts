@@ -277,6 +277,7 @@ export class ConversationLoop {
 
   private listenOnce(): void {
     if (this.closed || this.muted) return;
+    let fatalErr = false;
     this.onState("listening");
     this.listener = createListener({
       wakeWord: false,
@@ -296,11 +297,12 @@ export class ConversationLoop {
         void this.handle(clean);
       },
       onError: (msg) => {
+        fatalErr = true;
         if (!this.closed && !this.muted) this.onState("error", msg);
       },
       onEnd: () => {
-        // Cisza / koniec frazy bez treści — wznawiaj nasłuch (z czystym uchwytem timera).
-        if (!this.closed && !this.processing && !this.muted) {
+        // Cisza / koniec frazy bez treści — wznawiaj nasłuch (z blokadą pętli przy błędzie fatalnym).
+        if (!fatalErr && !this.closed && !this.processing && !this.muted) {
           if (this.restartTimer) clearTimeout(this.restartTimer);
           this.restartTimer = setTimeout(() => {
             this.restartTimer = null;

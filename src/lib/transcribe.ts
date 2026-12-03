@@ -89,8 +89,8 @@ export async function transcribeAudio(blob: Blob, lang = "pl"): Promise<{ text: 
     }
   }
 
-  // 0.5) Modal Voice Whisper large-v3-turbo (stały URL bez klikania Colaba)
-  if (normalizeModalVoiceUrl(store.settings.modalVoiceUrl || "")) {
+  // 0.5) Modal Voice Whisper large-v3-turbo (stały URL po sparowaniu klucza Modal)
+  if (normalizeModalVoiceUrl(store.settings.modalVoiceUrl || "") && store.settings.keys?.modal?.trim()) {
     try {
       const mv = await transcribeModalStt(blob, { language: lang.slice(0, 2) || "pl" });
       if (mv && mv.text) return { text: mv.text };

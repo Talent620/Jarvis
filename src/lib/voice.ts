@@ -679,6 +679,7 @@ export async function speak(text: string, settings: Settings, opts: { systemOver
   if (
     !offline &&
     settings.modalVoiceUrl?.trim() &&
+    Boolean(settings.keys?.modal?.trim()) &&
     (mode === "modal" || (mode === "system" && !isColabVoiceTtsReady())) &&
     budgetGate("modal", "modal-voice").allowed
   ) {

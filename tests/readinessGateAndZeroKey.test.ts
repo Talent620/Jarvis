@@ -368,4 +368,77 @@ describe("Staged ReadinessGate, Zero-Key Built-in AI & Feature Locks (ADR-0012)"
     expect(store.settings.zeroKeyCloudEnabled).toBe(true);
     expect(computeReadinessSnapshot({ online: true }).stage).toBe("ready");
   });
+
+  it("naprawia tryb freeMode (0 zł), domyślny provider='gemini', ochronę AutoCore Health, wyszukiwarkę bez Tavily i lokalny retusz zdjęć", async () => {
+    const { askModel } = await import("../src/lib/brain");
+    const { reportFailure, keyUsable } = await import("../src/lib/autocore/health");
+    const { fetchOpenRouterCredits } = await import("../src/lib/openrouterBalance");
+    const { freeWebSearch, freeNewsSearch } = await import("../src/lib/research");
+    const { bestImageModel } = await import("../src/lib/images");
+    const { applyPixelDspInPlace, classifyLocalPhotoPrompt } = await import("../src/lib/localPhotoEditor");
+
+    // 1. Nawet z przypiętym provider="gemini" (domyślnym) i włączonym freeMode=true, zapytania heavy:true działają na Wbudowanym AI!
+    store.setSettings({ provider: "gemini", model: "gemini-2.5-flash", freeMode: true, zeroKeyCloudEnabled: true });
+    expect(resolveProvider()?.apiKey).toBe(ZERO_KEY_SENTINEL);
+
+    const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("text.pollinations.ai/openai")) {
+        return new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: "Oferta OK" } }] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (url.includes("wikipedia.org")) {
+        return new Response(
+          JSON.stringify({ query: { search: [{ title: "Warszawa", snippet: "Stolica Polski" }] } }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (url.includes("news.google.com/rss")) {
+        return new Response(
+          "<rss><channel><item><title>Wiadomość testowa</title><link>https://example.pl/news1</link><pubDate>Today</pubDate></item></channel></rss>",
+          { status: 200 },
+        );
+      }
+      return new Response("not found", { status: 404 });
+    });
+    globalThis.fetch = fetchSpy as unknown as typeof fetch;
+
+    const heavyReply = await askModel({
+      system: "Pomocnik",
+      history: [{ role: "user", content: "Zrób analizę ofert", image: { data: "AAAA", mediaType: "image/jpeg" } }],
+      heavy: true,
+    });
+    expect(heavyReply).toBe("Oferta OK");
+
+    // 2. AutoCore Health NIGDY nie blokuje na stałe (FOREVER / 24h) sentinela __jarvis_zero_key__
+    const t0 = Date.now();
+    reportFailure("openrouter", "meta-llama/llama-3.3-70b-instruct:free", ZERO_KEY_SENTINEL, new Error("Invalid API key (401)"), t0);
+    expect(keyUsable("openrouter", ZERO_KEY_SENTINEL, t0 + 15_000)).toBe(true);
+
+    // 3. CostPanel / openrouterBalance nie wysyła __jarvis_zero_key__ do openrouter.ai
+    const callsBefore = fetchSpy.mock.calls.length;
+    expect(await fetchOpenRouterCredits(ZERO_KEY_SENTINEL)).toBeNull();
+    expect(fetchSpy.mock.calls.length).toBe(callsBefore);
+
+    // 4. Bezkluczowe wyszukiwanie WWW i wiadomości działa bez Tavily
+    const webHits = await freeWebSearch("Warszawa");
+    expect(webHits.length).toBeGreaterThan(0);
+    expect(webHits[0].url).toContain("wikipedia.org");
+
+    const newsHits = await freeNewsSearch("Polska");
+    expect(newsHits.length).toBeGreaterThan(0);
+    expect(newsHits[0].title).toContain("Wiadomość testowa");
+
+    // 5. Studio Obrazów wybiera lokalny retusz w telefonie dla dołączonego zdjęcia bez kluczy
+    expect(bestImageModel(false)).toBe("pollinations");
+    expect(bestImageModel(true)).toBe("local-photo");
+    expect(classifyLocalPhotoPrompt("Obróć o 90 stopni")).toBe("rotate90");
+    expect(classifyLocalPhotoPrompt("Usuń obiekt z tła")).toBe("generative_unsupported");
+    const rgba = new Uint8ClampedArray([100, 150, 200, 255]);
+    applyPixelDspInPlace(rgba, 1, 1, "bw");
+    expect(rgba[0]).toBe(rgba[1]);
+    expect(rgba[1]).toBe(rgba[2]);
+  });
 });

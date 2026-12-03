@@ -1,3 +1,4 @@
+import { Capacitor, registerPlugin } from "@capacitor/core";
 import type { ListenCallbacks, VoiceListener } from "./voice";
 import { isSpeaking } from "./speakingState";
 import { transcribeAudio } from "./transcribe";
@@ -9,9 +10,18 @@ import { isColabVoiceAsrReady } from "./colabVoice";
 import { normalizeModalVoiceUrl } from "./modalVoice";
 import { computeAdaptiveSilenceMs } from "./liveVoicePro";
 
+interface NativeSttHandle { remove(): Promise<void> }
+interface NativeSttPlugin {
+  isAvailable?: () => Promise<{ available: boolean }>;
+  startListening?: (o: { lang: string; continuous: boolean }) => Promise<{ ok: boolean; error?: string }>;
+  stopListening?: () => Promise<{ ok: boolean }>;
+  addListener?: (event: string, cb: (data: any) => void) => Promise<NativeSttHandle> | NativeSttHandle;
+}
+const NativeSTT = registerPlugin<NativeSttPlugin>("NativeSTT");
+
 // Rozpoznawanie mowy dla DESKTOPA (Electron / Linux / Windows) i natywnego APK Androida.
-// Detekcja głosu (VAD) z adaptacyjnym progiem tła i adaptacyjnym czasem ciszy (nie przerywa
-// w połowie dłuższej myśli, a przy krótkich odpowiedziach domyka turę błyskawicznie).
+// Na Androidzie APK w pierwszej kolejności korzysta z natywnego SpeechRecognizer (NativeSTT — 0 MB, ~150 ms, bez kluczy),
+// chyba że podpięto szybkie GPU Whisper (Colab / Modal Voice / Groq).
 
 const WAKE_RE = /d[zż]+[ae]rwis|jarvis|dżarwis/i;
 const FRAME_MS = 35;
@@ -26,12 +36,26 @@ function pickMime(): string {
   return "";
 }
 
+function canUseNativeAndroidStt(): boolean {
+  try {
+    return (
+      Capacitor.getPlatform?.() === "android" &&
+      typeof NativeSTT?.startListening === "function" &&
+      typeof NativeSTT?.addListener === "function"
+    );
+  } catch {
+    return false;
+  }
+}
+
 export class WhisperListener implements VoiceListener {
   private stream: MediaStream | null = null;
   private ctx: AudioContext | null = null;
   private analyser: AnalyserNode | null = null;
   private td: Float32Array = new Float32Array(0);
   private timer: number | null = null;
+  private nativeHandles: NativeSttHandle[] = [];
+  private usingNative = false;
 
   private rec: MediaRecorder | null = null;
   private chunks: Blob[] = [];
@@ -47,6 +71,7 @@ export class WhisperListener implements VoiceListener {
   private bootId = 0;
   private armed: boolean;
   private lang = "pl";
+  private fullLang = "pl-PL";
 
   constructor(private cb: ListenCallbacks) {
     this.armed = !cb.wakeWord;
@@ -58,15 +83,30 @@ export class WhisperListener implements VoiceListener {
 
   start(lang = "pl-PL"): void {
     if (this.active) return;
-    this.lang = lang.slice(0, 2) || "pl";
+    this.fullLang = lang || "pl-PL";
+    this.lang = this.fullLang.slice(0, 2) || "pl";
+    const hasPairedModalVoice = Boolean(
+      normalizeModalVoiceUrl(store.settings.modalVoiceUrl || "") && store.settings.keys?.modal?.trim(),
+    );
+    const hasFastCloudWhisper = Boolean(primaryKey("groq") || isColabVoiceAsrReady() || hasPairedModalVoice);
+
+    // Na Androidzie APK (bez chmury GPU Whisper) użyj natywnego SpeechRecognizer wbudowanego w system (0 MB, ~150 ms, 0 kluczy)!
+    if (!hasFastCloudWhisper && canUseNativeAndroidStt()) {
+      const myBoot = ++this.bootId;
+      this.active = true;
+      this.usingNative = true;
+      void this.bootNativeAndroid(myBoot);
+      return;
+    }
+
     // Tor nagrywany działa, gdy mamy CZYM transkrybować: Google Colab GPU Whisper (0 zł),
-    // Modal Voice Whisper (stały URL), lokalny Whisper (on-device), darmowy Groq ALBO darmowy Gemini Audio STT.
+    // Modal Voice Whisper (z kluczem), lokalny Whisper (on-device), darmowy Groq ALBO darmowy Gemini Audio STT.
     if (
       !primaryKey("groq") &&
       !primaryKey("gemini") &&
       !store.settings.localStt &&
       !isColabVoiceAsrReady() &&
-      !normalizeModalVoiceUrl(store.settings.modalVoiceUrl || "")
+      !hasPairedModalVoice
     ) {
       this.cb.onError?.("Mowa wymaga rozpoznawania: połącz Google Colab / Modal Voice, dodaj DARMOWY klucz Gemini lub Groq w ⚙ → Mózg albo włącz lokalny Whisper w urządzeniu.");
       this.cb.onEnd?.();
@@ -75,6 +115,87 @@ export class WhisperListener implements VoiceListener {
     this.mime = pickMime();
     const myBoot = ++this.bootId;
     void this.boot(myBoot);
+  }
+
+  private async bootNativeAndroid(myBoot: number): Promise<void> {
+    try {
+      const continuous = Boolean(this.cb.continuous || this.cb.wakeWord);
+      const add = async (ev: string, fn: (d: any) => void) => {
+        const h = await NativeSTT.addListener!(ev, fn);
+        if (h) this.nativeHandles.push(h);
+      };
+      await add("sttPartial", (d) => {
+        if (myBoot !== this.bootId || !this.active || isSpeaking()) return;
+        const text = String(d?.text || "").trim();
+        if (text && this.armed) this.cb.onInterim?.(text);
+      });
+      await add("sttRms", (d) => {
+        if (myBoot !== this.bootId || !this.active || isSpeaking()) return;
+        const rms = Number(d?.rms || 0);
+        setLevel(Math.max(0, Math.min(1, rms)));
+      });
+      await add("sttFinal", (d) => {
+        if (myBoot !== this.bootId || !this.active || isSpeaking()) return;
+        const text = String(d?.text || "").trim();
+        if (text) this.handleTranscript(text);
+      });
+      await add("sttError", (d) => {
+        if (myBoot !== this.bootId || !this.active) return;
+        this.cleanupNative();
+        this.active = false;
+        this.cb.onError?.(String(d?.message || "Chwilowy problem z mikrofonem telefonu."));
+      });
+      await add("sttEnd", () => {
+        if (myBoot !== this.bootId) return;
+        if (!continuous) {
+          this.cleanupNative();
+          this.active = false;
+          this.cb.onEnd?.();
+        }
+      });
+
+      if (myBoot !== this.bootId || !this.active) {
+        this.cleanupNative();
+        return;
+      }
+      const res = await NativeSTT.startListening!({ lang: this.fullLang, continuous });
+      if (!res?.ok) {
+        this.cleanupNative();
+        this.active = false;
+        if (res?.error === "unavailable" && (store.settings.localStt || primaryKey("gemini"))) {
+          this.mime = pickMime();
+          void this.boot(myBoot);
+          return;
+        }
+        this.cb.onError?.(
+          res?.error === "permission_denied"
+            ? "Brak zgody na mikrofon — zezwól na mikrofon w ustawieniach telefonu."
+            : "Systemowe rozpoznawanie mowy w telefonie jest niedostępne — sprawdź aplikację Google.",
+        );
+        this.cb.onEnd?.();
+      }
+    } catch {
+      this.cleanupNative();
+      this.active = false;
+      if (store.settings.localStt || primaryKey("gemini")) {
+        this.mime = pickMime();
+        void this.boot(myBoot);
+        return;
+      }
+      this.cb.onError?.("Nie udało się uruchomić mikrofonu telefonu.");
+      this.cb.onEnd?.();
+    }
+  }
+
+  private cleanupNative(): void {
+    const handles = this.nativeHandles.splice(0, this.nativeHandles.length);
+    for (const h of handles) {
+      try { void h.remove(); } catch { /* ignore */ }
+    }
+    if (this.usingNative) {
+      this.usingNative = false;
+      try { void NativeSTT.stopListening?.(); } catch { /* ignore */ }
+    }
   }
 
   private async boot(myBoot: number): Promise<void> {
@@ -230,6 +351,7 @@ export class WhisperListener implements VoiceListener {
 
   stop(): void {
     this.bootId++;
+    this.cleanupNative();
     if (!this.active && !this.timer) return;
     this.active = false;
     if (this.timer) { clearInterval(this.timer); this.timer = null; }

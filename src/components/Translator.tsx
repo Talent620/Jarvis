@@ -94,6 +94,7 @@ export default function Translator({ onClose }: { onClose: () => void }) {
       wakeWord: false,
       onInterim: (t) => { if (gen === genRef.current) setInterim(t); },
       onError: (m) => { if (gen === genRef.current) { setErr(m); setListening(""); setInterim(""); } },
+      onEnd: () => { if (gen === genRef.current) { setListening(""); setInterim(""); } },
       onFinal: async (text) => {
         if (gen !== genRef.current) return; // przerwane przez nowszy nasłuch
         setInterim("");
@@ -110,9 +111,9 @@ export default function Translator({ onClose }: { onClose: () => void }) {
         if (autoRef.current && gen === genRef.current) setTimeout(() => listen(side === "A" ? "B" : "A"), 350);
       },
     });
-    listener.start(from.stt);
     listenerRef.current = listener;
     setListening(side);
+    listener.start(from.stt);
   };
 
   const tap = (side: "A" | "B") => { if (listening === side) stop(); else listen(side); };

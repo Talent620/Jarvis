@@ -4,9 +4,9 @@
 
 import { webgpuAvailable } from "./localEmbed";
 
-// Whisper-base: dobry kompromis jakość/rozmiar (~145 MB), wspiera polski. „tiny" = szybszy.
-export const WHISPER_MODEL = "Xenova/whisper-base";
-export const WHISPER_MODEL_TAG = "local:whisper-base";
+// Whisper-tiny: ~39 MB (3.7x mniejszy i ~4x szybszy na CPU/WASM niż base), wspiera język polski.
+export const WHISPER_MODEL = "Xenova/whisper-tiny";
+export const WHISPER_MODEL_TAG = "local:whisper-tiny";
 
 /** Czy STT on-device jest możliwe (Web Worker + dekodowanie audio na main thread). */
 export function localSttSupported(): boolean {

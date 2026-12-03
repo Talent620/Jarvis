@@ -578,18 +578,26 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
 
   const autoTarget = useMemo(() => {
     if (s.provider !== "auto") return null;
-    const usableKeys = s.modalUrl?.trim() || s.proxyUrl?.trim() ? s.keys : { ...s.keys, modal: "" };
+    let usableKeys: Record<string, string> = s.modalUrl?.trim() || s.proxyUrl?.trim() ? { ...s.keys } : { ...s.keys, modal: "" };
+    if (s.zeroKeyCloudEnabled && !s.onDeviceOnly && !usableKeys.openrouter?.trim()) {
+      usableKeys = { ...usableKeys, openrouter: "__jarvis_zero_key__" };
+    }
     return autoPick(usableKeys);
-  }, [s.provider, s.keys, s.modalUrl, s.proxyUrl]);
+  }, [s.provider, s.keys, s.modalUrl, s.proxyUrl, s.zeroKeyCloudEnabled, s.onDeviceOnly]);
   // Czytelny opis modelu (z katalogu) — żeby w „auto" i przy „domyślnym" widać było, CO realnie zadziała.
-  const modelLabel = (prov: ProviderId, id: string) => PROVIDERS[prov]?.models.find((m) => m.id === id)?.label || id;
+  const modelLabel = (prov: ProviderId, id: string) =>
+    prov === "openrouter" && !s.keys.openrouter?.trim() && s.zeroKeyCloudEnabled
+      ? "⚡ Wbudowane AI JARVIS (bez kluczy)"
+      : PROVIDERS[prov]?.models.find((m) => m.id === id)?.label || id;
   // Czy dla danego dostawcy jest gotowy klucz/adres (Ollama łączy się adresem, Modal adresem + kluczem).
   const providerReady = (id: ProviderId) =>
     id === "ollama"
       ? !!s.ollamaUrl?.trim()
       : id === "modal"
         ? !!(s.modalUrl?.trim() || s.proxyUrl?.trim()) && !!s.keys.modal?.trim()
-        : !!s.keys[id as keyof typeof s.keys]?.trim();
+        : id === "openrouter"
+          ? !!s.keys.openrouter?.trim() || Boolean(s.zeroKeyCloudEnabled && !s.onDeviceOnly)
+          : !!s.keys[id as keyof typeof s.keys]?.trim();
 
   // Model, który REALNIE zadziała (auto → wybrany; „domyślny" → defaultModel; inaczej s.model).
   const effProvider: ProviderId | null = s.provider === "auto" ? (autoTarget?.provider ?? null) : (s.provider as ProviderId);

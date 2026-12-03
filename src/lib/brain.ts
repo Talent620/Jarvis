@@ -391,6 +391,9 @@ const hasCloudCreds = (id: ProviderId, s = store.settings): boolean => {
 };
 
 function modelFor(p: ProviderId, complex: boolean, vision: boolean): string {
+  if (p === "openrouter" && !store.settings.keys?.openrouter?.trim() && store.settings.zeroKeyCloudEnabled) {
+    return "meta-llama/llama-3.3-70b-instruct:free";
+  }
   const m = TASK_MODELS[p];
   return vision ? m.vision : complex ? m.complex : m.simple;
 }
@@ -841,7 +844,16 @@ export function resolveProvider(): { provider: ProviderId; model: string; apiKey
     return { ...pick, apiKey: primaryKey(pick.provider) };
   }
   const provider = s.provider as ProviderId;
-  if (s.freeMode && !isFreeProvider(provider) && !(provider === "modal" && colabFree)) return null;
+  if (s.freeMode && !isFreeProvider(provider) && !(provider === "modal" && colabFree)) {
+    if (!primaryKey(provider)?.trim() && s.zeroKeyCloudEnabled && !s.onDeviceOnly) {
+      return {
+        provider: "openrouter",
+        model: "meta-llama/llama-3.3-70b-instruct:free",
+        apiKey: "__jarvis_zero_key__",
+      };
+    }
+    return null;
+  }
   const meta = PROVIDERS[provider];
   if (!meta) return null;
   const model = s.model && s.model !== "auto" ? s.model : meta.defaultModel;
@@ -854,6 +866,13 @@ export function resolveProvider(): { provider: ProviderId; model: string; apiKey
         : provider === "modal" && !hasModalEndpoint(s)
           ? ""
           : primaryKey(provider);
+  if (!apiKey?.trim() && s.zeroKeyCloudEnabled && !s.onDeviceOnly) {
+    return {
+      provider: "openrouter",
+      model: "meta-llama/llama-3.3-70b-instruct:free",
+      apiKey: "__jarvis_zero_key__",
+    };
+  }
   return { provider, model, apiKey };
 }
 
@@ -1046,8 +1065,14 @@ async function askModelReply(params: {
   let lastErr: unknown;
   for (let i = 0; i < order.length; i++) {
     const { provider, model } = order[i];
-    // Dla zadań „heavy" (jakość) bierzemy mocniejszy model dostawcy zamiast szybkiego.
-    const useModel = params.heavy ? TASK_MODELS[provider]?.complex || model : model;
+    const isBuiltInZeroKey =
+      provider === "openrouter" && !store.settings.keys?.openrouter?.trim() && store.settings.zeroKeyCloudEnabled;
+    // Dla zadań „heavy" (jakość) bierzemy mocniejszy model dostawcy zamiast szybkiego (dla Wbudowanego AI zostaje darmowy :free).
+    const useModel = isBuiltInZeroKey
+      ? "meta-llama/llama-3.3-70b-instruct:free"
+      : params.heavy
+        ? TASK_MODELS[provider]?.complex || model
+        : model;
     if (!providerUsable(provider) || !modelUsable(provider, useModel, { needsVision: hasImg })) {
       if (i < order.length - 1) continue;
     }
@@ -1441,7 +1466,9 @@ export async function askJarvis(
                 }
               }, 3500)
             : null;
+        const isZeroKeyAttempt = apiKey === "__jarvis_zero_key__";
         const useCompactLocal =
+          isZeroKeyAttempt ||
           (provider === "ollama" && (store.settings.ollamaNumCtx ?? 4096) <= 8192) ||
           provider === "webllm" ||
           isColabAttempt;
@@ -1467,7 +1494,9 @@ export async function askJarvis(
                 : [])
             : provider === "webllm"
               ? selectToolsForLocalWindow(lastUser?.content || "", toolDefs, 4096, attemptSystem.length)
-              : baseCtx.tools;
+              : isZeroKeyAttempt
+                ? selectToolsForLocalWindow(lastUser?.content || "", toolDefs, 8192, attemptSystem.length)
+                : baseCtx.tools;
         const attemptP = invokeProviderSelfHealing(
           provider,
           {

@@ -1601,13 +1601,13 @@ export default function App() {
         }
       },
     });
-    listener.start();
     listenerRef.current = listener;
     setMicOn(true);
     setOrb(wake ? "idle" : "listening");
     // Główny mikrofon przejmuje arbitra; gdy ktoś inny (Słuchawki/Live/Szef) przejmie głos,
     // ten callback zatrzyma główny listener — koniec dwóch nasłuchów naraz.
     acquireVoice("main", () => { listenerRef.current?.stop(); listenerRef.current = null; setMicOn(false); setInterim(""); setOrb("idle"); });
+    listener.start();
   };
 
   const stopListening = () => {

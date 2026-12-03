@@ -15,8 +15,10 @@ export interface GenImage {
 type Result = GenImage | { error: string };
 type Img = { data: string; mediaType: string };
 
-// === Modele edycji obrazu (darmowe + Colab GPU bez cenzury + premium) ===
-export type ImageModelId = "colab-gpu" | "pollinations" | "gemini" | "fal-flux-kontext" | "fal-nano-banana" | "local-sd";
+import { localEditPhoto } from "./localPhotoEditor";
+
+// === Modele edycji obrazu (darmowe + Colab GPU bez cenzury + lokalny retusz w telefonie + premium) ===
+export type ImageModelId = "colab-gpu" | "pollinations" | "local-photo" | "gemini" | "fal-flux-kontext" | "fal-nano-banana" | "local-sd";
 
 export interface ImageModelMeta {
   id: ImageModelId;
@@ -28,6 +30,7 @@ export interface ImageModelMeta {
 export const IMAGE_MODELS_LIST: ImageModelMeta[] = [
   { id: "colab-gpu", label: "🚀 Colab GPU (bez cenzury, 0 zł)", tier: "free", note: "Tworzy i przerabia obrazy na Twoim Google Colab GPU (SDXL-Turbo / FLUX) — 100% bez cenzury, bez osobnych kluczy." },
   { id: "pollinations", label: "Pollinations (darmowy, bez klucza)", tier: "free", note: "W pełni za darmo — bez klucza i bez logowania. Tworzy obraz z opisu (FLUX). Nie edytuje istniejących zdjęć." },
+  { id: "local-photo", label: "📱 Retusz w telefonie (0 zł, bez klucza)", tier: "free", note: "Natychmiastowy retusz dołączonego zdjęcia na urządzeniu (Odśwież, Odnów, Obróć, Packshot, Czarno-białe, Złote światło) — bez kluczy i bez internetu." },
   { id: "gemini", label: "Gemini Nano Banana", tier: "free", note: "Darmowy (klucz Gemini). Topowy edytor opisem — czołówka 2026." },
   { id: "fal-flux-kontext", label: "FLUX.1 Kontext Pro", tier: "premium", note: "Generuje z opisu ORAZ edytuje zdjęcia (FLUX). fal.ai, płatny (~$0.04/obraz). Klucz Gemini niepotrzebny." },
   { id: "fal-nano-banana", label: "Nano Banana Pro", tier: "premium", note: "Generuje z opisu ORAZ edytuje (Nano Banana przez fal.ai). Płatny (~$0.08/obraz). Klucz Gemini niepotrzebny." },
@@ -316,16 +319,18 @@ export function bestImageModel(forEdit = false): ImageModelId {
   // Dotyczy TYLKO edycji: fal edytuje istniejące zdjęcie; do generowania z opisu zostają darmowe modele.
   if (forEdit && s.falApiKey?.trim()) return "fal-flux-kontext";
   if (studioKeyList().length || orderedKeys("gemini").length) return "gemini"; // darmowy z kluczem, edytuje zdjęcia
+  if (forEdit) return "local-photo"; // bez kluczy: prawdziwy retusz w urządzeniu zamiast odrzucenia
   return "pollinations"; // zawsze działa, bez klucza
 }
 
 /**
  * Generowanie / precyzyjna edycja obrazu. Na Twoim Colab GPU (bez cenzury), darmowo bez klucza (Pollinations),
- * z kluczem Gemini (Nano Banana — edycja zdjęć), lokalnie (SD) albo premium (fal.ai).
+ * lokalny retusz w telefonie (local-photo), z kluczem Gemini (Nano Banana), lokalnie (SD) albo premium (fal.ai).
  */
 export async function generateImage(prompt: string, input?: Img | Img[], model: ImageModelId = "gemini", sdOpts?: SdOpts, onSdProgress?: (pct: number) => void): Promise<Result> {
   const inputs = input ? (Array.isArray(input) ? input : [input]) : [];
   if (model === "colab-gpu") return colabImageGenerate(prompt, inputs, sdOpts);
+  if (model === "local-photo") return localEditPhoto(prompt, inputs);
   if (model === "pollinations") return pollinationsGenerate(prompt, inputs, sdOpts);
   if (model === "gemini") return geminiEdit(prompt, inputs);
   if (model === "local-sd") return localSdGenerate(prompt, inputs, sdOpts, onSdProgress);

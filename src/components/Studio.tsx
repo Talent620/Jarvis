@@ -112,7 +112,7 @@ export default function Studio({ onClose }: { onClose: () => void }) {
   // komunikacie „najpierw dołącz zdjęcie".
   const removeInput = (i: number) => {
     setInputs((p) => p.filter((_, j) => j !== i));
-    if (inputs.length <= 1 && (model === "fal-flux-kontext" || model === "fal-nano-banana")) setModel(bestImageModel(false));
+    if (inputs.length <= 1 && (model === "fal-flux-kontext" || model === "fal-nano-banana" || model === "local-photo")) setModel(bestImageModel(false));
   };
 
   const run = async (text: string, ins: Img[]) => {

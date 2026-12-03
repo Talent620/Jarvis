@@ -103,7 +103,7 @@ export class SmartConversation {
       onWake: () => { if (!this.closed) this.h.onState("capturing"); },
       onInterim: (t) => { if (!this.closed && t) this.h.onPartial(t); },
       onFinal: (t) => { if (this.closed) return; this.gotResult = true; this.h.onState("thinking"); this.h.onUtterance(t); },
-      onError: (m) => this.h.onInfo?.(m),
+      onError: (m) => { if (!this.closed) { this.h.onState("idle"); this.h.onInfo?.(m); } },
       onEnd: () => { /* w trybie ciągłym nie kończymy z własnej woli */ },
     });
     this.h.onState(this.armed ? "listening" : "idle");

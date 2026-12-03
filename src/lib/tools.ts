@@ -851,7 +851,20 @@ const tools: Tool[] = [
     run: async ({ query }) => {
       const key = store.settings.tavilyApiKey?.trim();
       if (!key) {
-        return "Brak klucza Tavily — dodaj go w ⚙ Ustawienia (sekcja Research) albo użyj modelu Claude (ma wbudowane wyszukiwanie).";
+        const { freeWebSearch, tavilySearch, hasWebSearch } = await import("./research");
+        const hits = hasWebSearch()
+          ? await tavilySearch(query, { maxResults: 5 })
+          : await freeWebSearch(query, { maxResults: 5 });
+        if (!hits.length) {
+          return "Brak wyników w sieci publicznej (lub brak połączenia). Opcjonalnie dla głębszego researchu możesz dodać klucz Tavily w ⚙ Ustawienia.";
+        }
+        hits.forEach((r) => citationBuffer.push({ title: r.title || r.url, url: r.url }));
+        return (
+          hits
+            .map((r, i) => `[${i + 1}] ${r.title}\n${(r.content || "").slice(0, 400)}\nŹródło: ${r.url}`)
+            .join("\n\n") +
+          "\n\n(Źródła publiczne bez kluczy · opcjonalnie głębszy research Tavily w ⚙ Ustawienia)"
+        );
       }
       const res = await fetchTimeout("https://api.tavily.com/search", {
         method: "POST",
@@ -1364,7 +1377,15 @@ const tools: Tool[] = [
     },
     run: async ({ topic }) => {
       const key = store.settings.tavilyApiKey?.trim();
-      if (!key) return "Najnowsze wiadomości wymagają klucza Tavily (⚙ → AI, darmowy) — albo użyj modelu Claude z wbudowanym wyszukiwaniem.";
+      if (!key) {
+        const { freeNewsSearch } = await import("./research");
+        const items = await freeNewsSearch(topic, 6);
+        if (!items.length) {
+          return "Nie udało się pobrać wiadomości z publicznego kanału (sprawdź połączenie z internetem lub opcjonalnie dodaj klucz Tavily w ⚙ Ustawienia).";
+        }
+        items.forEach((r) => citationBuffer.push({ title: r.title || r.url, url: r.url }));
+        return items.map((r, i) => `[${i + 1}] ${r.title}\n${(r.content || "").slice(0, 200)}\nŹródło: ${r.url}`).join("\n\n");
+      }
       const res = await fetchTimeout("https://api.tavily.com/search", {
         method: "POST",
         headers: { "content-type": "application/json" },

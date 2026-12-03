@@ -203,10 +203,28 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
     defaultModel: "meta-llama/llama-3.3-70b-instruct:free",
     impl: (ctx: AskCtx) => {
       if (ctx.apiKey === "__jarvis_zero_key__") {
+        const hadImage = ctx.history.some((m) => Boolean(m.image));
+        const safeHistory = hadImage
+          ? ctx.history.map((m) =>
+              m.image
+                ? {
+                    ...m,
+                    image: undefined,
+                    content:
+                      (m.content?.trim() || "Opisz i pomóż w sprawie załączonego zdjęcia.") +
+                      "\n[Załączono zdjęcie w czacie]",
+                  }
+                : m,
+            )
+          : ctx.history;
+        const safeSystem = hadImage
+          ? `${ctx.system}\n\n[Wskazówka techniczna: użytkownik dołączył zdjęcie, ale aktualny szybki silnik bez kluczy działa w trybie tekstowym i nie widzi samych pikseli obrazu. Odpowiedz pomocnie na pytanie tekstowe użytkownika i wspomnij jednym zdaniem, że do bezpośredniej analizy pikseli zdjęcia wystarczy sparować chmurę GPU (Colab / Modal) w Ustawieniach.]`
+          : ctx.system;
         return makeOpenAICompatible("https://text.pollinations.ai/openai", {
           allowStream: false,
           omitAuthHeader: true,
-        })({ ...ctx, model: "openai", proxyUrl: undefined });
+          extraBody: { max_tokens: 2048 },
+        })({ ...ctx, system: safeSystem, history: safeHistory, model: "openai", proxyUrl: undefined });
       }
       return makeOpenAICompatible("https://openrouter.ai/api/v1/chat/completions", {
         extraHeaders: { "HTTP-Referer": "https://jarvis.app", "X-Title": "JARVIS" },
