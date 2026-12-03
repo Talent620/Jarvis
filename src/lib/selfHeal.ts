@@ -98,21 +98,41 @@ export async function runAndFix(onStep?: (msg: string) => void): Promise<HealRes
   }
 
   // 3) Autonomiczny wybór mózgu, który odpowie (z pominięciem wygasłej sesji Google Colab).
+  const builtInReady = Boolean(store.settings.zeroKeyCloudEnabled && !store.settings.onDeviceOnly);
   const cloudKeyProviders = PROVIDER_LIST
     .filter((p) => {
       if (p.id === "ollama" || p.id === "webllm") return false;
       if (p.id === "modal" && colabDead) return false;
+      if (p.id === "openrouter" && builtInReady) return true;
       return Boolean(store.settings.keys[p.id]?.trim());
     })
     .map((p) => p.id);
-  const pick = pickWorkingBrain({
+  let pick = pickWorkingBrain({
     current: { provider: store.settings.provider, model: store.settings.model },
     ollamaOk,
     webllmOk: Boolean(store.settings.webllmEnabled),
     installedModels: installed,
     cloudKeyProviders,
   });
-  if (colabDead && pick) {
+  let activatedBuiltIn = false;
+  const isOnline = typeof navigator === "undefined" || navigator.onLine !== false;
+  if (!pick && isOnline && !store.settings.onDeviceOnly) {
+    store.setSettings({
+      provider: "auto",
+      model: "auto",
+      zeroKeyCloudEnabled: true,
+      ...(colabDead ? { modalUrl: "", keys: { ...store.settings.keys, modal: "" } } : {}),
+    });
+    pick = { provider: "auto", model: "auto" };
+    activatedBuiltIn = true;
+    note("✓ Włączono wbudowane AI JARVIS (bez kluczy · 0 zł)");
+    try {
+      const { verifyActiveBrainLive } = await import("./readinessGate");
+      await verifyActiveBrainLive({ force: true });
+    } catch {
+      /* opcjonalny live check */
+    }
+  } else if (colabDead && pick) {
     store.setSettings({
       provider: pick.provider,
       model: pick.model,
@@ -134,12 +154,14 @@ export async function runAndFix(onStep?: (msg: string) => void): Promise<HealRes
   // 4) Rozgrzej model lokalny — pierwsza odpowiedź od ręki.
   if (ollamaOk) void warmNow();
 
-  const brainLabel = pick ? (PROVIDER_LIST.find((p) => p.id === pick.provider)?.label || pick.provider) : null;
+  const brainLabel = activatedBuiltIn
+    ? "Wbudowane AI JARVIS"
+    : pick
+      ? (PROVIDER_LIST.find((p) => p.id === pick.provider)?.label || pick.provider)
+      : null;
   const ok = !!pick;
   const summary = ok
-    ? `✅ Naprawiono! Aktywny mózg: ${pick!.provider === "auto" ? "auto (najszybszy dostępny)" : brainLabel}.`
-    : colabDead
-      ? "⚠ Sesja Google Colab GPU wygasła, a nie masz innego klucza API — uruchom ponownie ▶ w Colabie albo dodaj darmowy klucz Groq/OpenRouter w ⚙ → AI."
-      : "⚠ Brak działającego mózgu: uruchom serwer Ollama albo wpisz klucz API w ⚙ → AI.";
+    ? `✅ Naprawiono! Aktywny mózg: ${activatedBuiltIn ? "⚡ Wbudowane AI JARVIS (bez kluczy)" : pick!.provider === "auto" ? "auto (najszybszy dostępny)" : brainLabel}.`
+    : "⚠ Brak połączenia z internetem i lokalnego silnika AI — połącz się z Wi-Fi/LTE i kliknij ponownie.";
   return { ok, steps, brain: brainLabel, summary };
 }

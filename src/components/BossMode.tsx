@@ -60,17 +60,36 @@ export default function BossMode({ onClose }: { onClose: () => void }) {
 
   const fullAccess = !!store.settings.bossFullAccess;
   // Auto-router: najmocniejszy GOTOWY mózg (zmierzony Ligą, inaczej orientacyjny).
+  const builtInOnly = Boolean(
+    store.settings.zeroKeyCloudEnabled &&
+      !store.settings.onDeviceOnly &&
+      !store.settings.keys.openrouter?.trim(),
+  );
   const brain = (() => {
     const ready = (id: ProviderId) =>
       id === "ollama"
         ? !!store.settings.ollamaUrl?.trim()
         : id === "modal"
           ? !!(store.settings.modalUrl?.trim() || store.settings.proxyUrl?.trim()) && !!store.settings.keys.modal?.trim()
-          : !!store.settings.keys[id]?.trim();
-    const inputs = PROVIDER_LIST.filter((p) => p.id !== "ollama").map((p) => ({ provider: p.id, model: p.defaultModel, label: p.label, ready: ready(p.id) }));
+          : id === "openrouter"
+            ? !!store.settings.keys.openrouter?.trim() || builtInOnly
+            : !!store.settings.keys[id]?.trim();
+    const inputs = PROVIDER_LIST.filter((p) => p.id !== "ollama").map((p) => ({
+      provider: p.id,
+      model: p.defaultModel,
+      label: idLabel(p.id, p.label),
+      ready: ready(p.id),
+    }));
+    function idLabel(id: ProviderId, fallback: string): string {
+      return id === "openrouter" && builtInOnly ? "⚡ Wbudowane AI JARVIS" : fallback;
+    }
     return store.settings.freeMode ? bestFreeBrain(inputs, loadIqResults()) : bestBrain(inputs, loadIqResults());
   })();
-  const brainLabel = brain ? `${PROVIDERS[brain.provider as ProviderId]?.label || brain.provider}` : "auto";
+  const brainLabel = brain
+    ? brain.provider === "openrouter" && builtInOnly
+      ? "⚡ Wbudowane AI JARVIS"
+      : `${PROVIDERS[brain.provider as ProviderId]?.label || brain.provider}`
+    : "auto";
 
   useEffect(() => {
     let cancelled = false;
@@ -114,8 +133,8 @@ export default function BossMode({ onClose }: { onClose: () => void }) {
       await keepAwake().catch(() => {});
       // Niezawodność: bez mózgu nie udawaj, że działasz — powiedz wprost i pokieruj.
       if (!hasUsableBrain()) {
-        const m = "Nie mam jeszcze mózgu. Dodaj darmowy klucz w ustawieniach, w sekcji AI — np. Gemini. Możesz też włączyć Tryb darmowy.";
-        if (!cancelled) { setState("error"); setCaption(m); setDetail("⚙ → AI: wklej darmowy klucz (Gemini/Groq) albo włącz 🆓 Tryb darmowy."); }
+        const m = "Silnik AI nie jest jeszcze włączony. Na ekranie głównym kliknij Włącz wbudowane AI jednym kliknięciem.";
+        if (!cancelled) { setState("error"); setCaption(m); setDetail("Kliknij „⚡ Włącz wbudowane AI (1 klik)” na ekranie startowym."); }
         try { await speak(m, { ...store.settings, speak: true, ...vpRef.current }); } catch { /* brak głosu */ }
         return;
       }

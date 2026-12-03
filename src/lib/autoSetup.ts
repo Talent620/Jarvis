@@ -98,6 +98,7 @@ function hasAnyCloudKey(s = store.settings): boolean {
 
 function hasAnyFreeBrain(s = store.settings): boolean {
   if (s.ollamaUrl?.trim() || s.webllmEnabled) return true;
+  if (s.zeroKeyCloudEnabled && !s.onDeviceOnly) return true;
   const keys = s.keys || {};
   for (const k of Object.keys(keys)) {
     if (isFreeProvider(k as ProviderId) && String((keys as Record<string, string>)[k] || "").trim()) {
@@ -112,6 +113,7 @@ function isProviderConfiguredNow(provider: string, s = store.settings): boolean 
   if (provider === "ollama") return Boolean(s.ollamaUrl?.trim());
   if (provider === "webllm") return Boolean(s.webllmEnabled);
   if (provider === "modal") return Boolean(s.keys?.modal?.trim() && hasModalEndpoint(s));
+  if (provider === "openrouter" && s.zeroKeyCloudEnabled && !s.onDeviceOnly) return true;
   return Boolean(String((s.keys as Record<string, string> | undefined)?.[provider] || "").trim());
 }
 
@@ -174,9 +176,10 @@ export function looksLikeConnectInput(raw: string): boolean {
 export function unblockConfigurationTraps(opts: { respectOnDevicePrivacy?: boolean } = {}): string[] {
   const fixes: string[] = [];
   const s = store.settings;
+  const hasBuiltIn = Boolean(s.zeroKeyCloudEnabled && !s.onDeviceOnly);
 
   // 1) Przypięty dostawca bez klucza/endpointu (np. rozłączony Colab lub kliknięty pusty dostawca)
-  if (s.provider !== "auto" && !isProviderConfiguredNow(s.provider, s) && (hasAnyCloudKey(s) || s.ollamaUrl?.trim() || s.webllmEnabled || isColabConfigured(s))) {
+  if (s.provider !== "auto" && !isProviderConfiguredNow(s.provider, s) && (hasAnyCloudKey(s) || hasBuiltIn || s.ollamaUrl?.trim() || s.webllmEnabled || isColabConfigured(s))) {
     store.setSettings({ provider: "auto", model: "auto" });
     fixes.push(`Odblokowano brakujący dostawca (${s.provider}) → tryb Auto`);
   }
@@ -190,7 +193,7 @@ export function unblockConfigurationTraps(opts: { respectOnDevicePrivacy?: boole
 
   // 3) Pułapka onDeviceOnly bez żadnego lokalnego modelu, gdy użytkownik ma klucze chmury (tylko przy jawnej naprawie!)
   const after2 = store.settings;
-  if (!opts.respectOnDevicePrivacy && after2.onDeviceOnly && !after2.ollamaUrl?.trim() && !after2.webllmEnabled && (hasAnyCloudKey(after2) || isColabConfigured(after2))) {
+  if (!opts.respectOnDevicePrivacy && after2.onDeviceOnly && !after2.ollamaUrl?.trim() && !after2.webllmEnabled && (hasAnyCloudKey(after2) || Boolean(after2.zeroKeyCloudEnabled) || isColabConfigured(after2))) {
     store.setSettings({ onDeviceOnly: false });
     fixes.push("Zdjęto blokadę On-Device (brak modelu lokalnego, a masz aktywną chmurę/Colab)");
   }
@@ -295,6 +298,8 @@ export function inspectJarvisReadiness(): ReadinessSnapshot {
       label = `Ollama: ${shortModelLabel(s.ollamaModelComplex || s.ollamaModelSimple || "auto")}`;
     } else if (s.provider === "webllm" && s.webllmEnabled) {
       label = `Offline WebLLM (${shortModelLabel(s.webllmModel || "auto")})`;
+    } else if (!hasAnyCloudKey(s) && s.zeroKeyCloudEnabled && !s.onDeviceOnly) {
+      label = "⚡ Wbudowane AI JARVIS (bez kluczy)";
     } else if (s.provider !== "auto") {
       const pMeta = PROVIDERS[s.provider as ProviderId];
       label = `${pMeta?.label || s.provider} · ${shortModelLabel(s.model)}`;
@@ -312,10 +317,10 @@ export function inspectJarvisReadiness(): ReadinessSnapshot {
       icon: "🧠",
       label: "Mózg AI",
       status: "missing",
-      summary: "Brak aktywnego mózgu AI (klucz, Colab lub lokalna Ollama).",
-      hint: "Wklej darmowy klucz Gemini/Groq, połącz Colab albo włącz tryb offline za 0 zł.",
+      summary: "Silnik AI nie jest jeszcze włączony.",
+      hint: "Włącz wbudowane AI JARVIS jednym kliknięciem (bez kluczy) albo sparuj serwer GPU.",
       fixId: "auto_setup",
-      fixLabel: "Skonfiguruj automatycznie",
+      fixLabel: "⚡ Włącz wbudowane AI (1 klik)",
     });
   }
 
@@ -724,16 +729,21 @@ export async function runAutonomousZeroFrictionSetup(opts: {
     actions.push("🎙 Włączono darmowe rozpoznawanie mowy w urządzeniu (Whisper offline)");
   }
 
-  // 6) Szybka samonaprawa (czyści martwe obwody i błędne ID modeli)
+  // 6) Opcjonalny start 0 zł całkowicie offline (WebLLM), gdy jawnie zażądano przed samonaprawą
+  if (!hasUsableBrain() && opts.allowWebllmFallback) {
+    store.setSettings({ webllmEnabled: true, provider: "webllm", model: store.settings.webllmModel || "auto" });
+    actions.push("📱 Włączono lokalny model WebLLM (0 zł, bez klucza i bez internetu)");
+  }
+
+  // 7) Szybka samonaprawa (czyści martwe obwody, błędne ID modeli i włącza Wbudowane AI gdy online)
   const repair = await runAutonomousSelfRepair({ level: "quick" }).catch(() => null);
   if (repair && repair.steps.length > 0) {
     actions.push(`🩹 Samonaprawa: ${repair.steps[0]}`);
   }
 
-  // 7) Opcjonalny start 0 zł całkowicie offline (WebLLM) jeśli nadal brak żadnego mózgu
-  if (!hasUsableBrain() && opts.allowWebllmFallback) {
-    store.setSettings({ webllmEnabled: true, provider: "webllm", model: store.settings.webllmModel || "auto" });
-    actions.push("📱 Włączono lokalny model WebLLM (0 zł, bez klucza i bez internetu)");
+  if (!hasUsableBrain() && !store.settings.onDeviceOnly && (typeof navigator === "undefined" || navigator.onLine !== false)) {
+    store.setSettings({ provider: "auto", model: "auto", zeroKeyCloudEnabled: true });
+    actions.push("⚡ Włączono wbudowane AI JARVIS (bez kluczy · 0 zł)");
   }
 
   void s;
@@ -913,8 +923,9 @@ export async function selectBestWorkingBrainOneClick(): Promise<OneClickModelSel
     "github",
   ];
   const cloudWinner = CLOUD_ORDER
-    .map((pid) => working.find((x) => x.kind === "cloud" && x.provider === pid))
+    .map((pid) => working.find((x) => x.kind === "cloud" && x.id !== "builtin:zero-key" && x.provider === pid))
     .find(Boolean);
+  const builtInItem = working.find((x) => x.id === "builtin:zero-key");
   const ollamaItem = working.find((x) => x.kind === "ollama" && x.state === "online");
   const webllmItem = items.find((x) => x.kind === "webllm");
 
@@ -1035,6 +1046,28 @@ export async function selectBestWorkingBrainOneClick(): Promise<OneClickModelSel
     /* ignore */
   }
 
+  // Gdy brak zewnętrznych serwerów/kluczy, a urządzenie ma internet — automatycznie włącz i zweryfikuj Wbudowane AI JARVIS!
+  const isOnline = typeof navigator === "undefined" || navigator.onLine !== false;
+  if (isOnline && !store.settings.onDeviceOnly) {
+    try {
+      const { activateBuiltInAiOneClick } = await import("./readinessGate");
+      const act = await activateBuiltInAiOneClick();
+      if (act.ok || builtInItem) {
+        return {
+          ok: true,
+          chosenLabel: "⚡ Wbudowane AI JARVIS",
+          chosenProvider: "openrouter",
+          chosenModel: "Wbudowane AI",
+          workingCount: Math.max(1, working.length),
+          brokenCount: broken.length,
+          summary: "✅ Aktywowano i sprawdzono ⚡ Wbudowane AI JARVIS (bez kluczy · 0 zł)!",
+        };
+      }
+    } catch {
+      /* fallback poniżej */
+    }
+  }
+
   const brokenList = broken.length
     ? ` Wykryte problemy: ${broken.map((b) => `${b.label} (${b.detail || "offline"})`).join("; ")}.`
     : "";
@@ -1045,7 +1078,7 @@ export async function selectBestWorkingBrainOneClick(): Promise<OneClickModelSel
     chosenModel: "auto",
     workingCount: 0,
     brokenCount: broken.length,
-    summary: `⚠ Żaden podłączony model nie odpowiedział.${brokenList} Podłącz ⚡ Modal 72B albo kliknij „📱 Zacznij bez klucza (0 zł)”!`,
+    summary: `⚠ Żaden podłączony model nie odpowiedział.${brokenList} Sprawdź połączenie z internetem i kliknij „⚡ Włącz wbudowane AI (1 klik)”!`,
   };
 }
 

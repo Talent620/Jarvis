@@ -17,10 +17,11 @@ export function isColabEndpointUrl(url?: string): boolean {
   return /trycloudflare\.com|ngrok(?:-free)?\.(?:app|io|dev)|127\.0\.0\.1:8765/i.test(String(url || "").trim());
 }
 
-/** Pure: czytelna nazwa dostawcy odpowiedzi (rozróżnia Google Colab GPU od Modal Brain). */
-export function formatReplyProviderLabel(via?: string, modalUrl?: string): string {
+/** Pure: czytelna nazwa dostawcy odpowiedzi (rozróżnia Google Colab GPU i Wbudowane AI od zewnętrznych dostawców). */
+export function formatReplyProviderLabel(via?: string, modalUrl?: string, model?: string): string {
   if (!via) return "";
   if (via === "modal" && isColabEndpointUrl(modalUrl)) return "Google Colab GPU";
+  if (via === "openrouter" && model === "Wbudowane AI") return "Wbudowane AI JARVIS";
   return providerShortName(via);
 }
 
@@ -29,11 +30,11 @@ export function formatReplyProvenance(
   msg: { via?: string; model?: string; fellBack?: boolean; fellBackReason?: string },
   modalUrl?: string,
 ): string {
-  const prov = formatReplyProviderLabel(msg.via, modalUrl);
+  const prov = formatReplyProviderLabel(msg.via, modalUrl, msg.model);
   if (!prov && !msg.model) return "";
   const parts: string[] = [];
   if (prov) parts.push(`via ${prov}`);
-  if (msg.model && msg.model.trim()) parts.push(msg.model.trim());
+  if (msg.model && msg.model.trim() && msg.model !== "Wbudowane AI") parts.push(msg.model.trim());
   if (msg.fellBack) {
     parts.push(msg.fellBackReason ? `↪ zapasowy (${msg.fellBackReason})` : "↪ zapasowy");
   }

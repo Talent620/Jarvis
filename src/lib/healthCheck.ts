@@ -38,6 +38,7 @@ export function settingsFixes(s = store.settings): HealthItem[] {
     s.provider !== "auto" &&
     s.provider !== "ollama" &&
     !(s.provider === "webllm" && s.webllmEnabled) &&
+    !(s.provider === "openrouter" && s.zeroKeyCloudEnabled && !s.onDeviceOnly) &&
     !s.keys[s.provider]?.trim()
   ) {
     out.push({
@@ -98,7 +99,16 @@ export async function runHealthCheck(onUpdate?: (items: HealthItem[]) => void, l
   if (!r || !r.apiKey?.trim()) {
     push({
       id: "brain", icon: "🧠", title: "Mózg AI", status: "err",
-      detail: "Brak działającego dostawcy AI. Wklej dowolny klucz w polu wyżej (najlepiej Claude: sk-ant-… z platform.claude.com) — JARVIS sam go rozpozna.",
+      detail: "Brak działającego dostawcy AI. Kliknij przycisk naprawy poniżej, aby włączyć Wbudowane AI jednym kliknięciem (albo podłącz zaawansowanego dostawcę, np. sk-ant-…).",
+      fix: {
+        label: "⚡ Włącz wbudowane AI (1 klik)",
+        apply: () => store.setSettings({ provider: "auto", model: "auto", zeroKeyCloudEnabled: true, onDeviceOnly: false }),
+      },
+    });
+  } else if (r.apiKey === "__jarvis_zero_key__") {
+    push({
+      id: "brain", icon: "🧠", title: "Mózg AI", status: "ok",
+      detail: "Odpowiada: ⚡ Wbudowane AI JARVIS (bez kluczy) — czat, głos i narzędzia działają od razu.",
     });
   } else {
     const isClaude = r.provider === "anthropic";
@@ -116,13 +126,12 @@ export async function runHealthCheck(onUpdate?: (items: HealthItem[]) => void, l
     }
   }
 
-  // 1b. Zapasowy mózg — żeby NIGDY nie zabrakło. Failover działa tylko, gdy jest na co
-  // przełączyć; przy jednym dostawcy podpowiadamy dodać drugi (darmowy).
-  const brainsWithKey = Object.values(s.keys).filter((v) => (v as string)?.trim()).length;
+  // 1b. Zapasowy mózg — żeby NIGDY nie zabrakło.
+  const brainsWithKey = Object.values(s.keys).filter((v) => (v as string)?.trim()).length + (s.zeroKeyCloudEnabled ? 1 : 0);
   if (r && r.apiKey?.trim() && brainsWithKey <= 1 && !s.ollamaUrl?.trim()) {
     push({
-      id: "backup-brain", icon: "🧠", title: "Dodaj zapasowy mózg (nigdy nie zabraknie)", status: "info",
-      detail: "Masz tylko jeden mózg AI. Dodaj drugi DARMOWY klucz (Groq, Cerebras lub Gemini) w ⚙ → AI — gdy jeden wyczerpie limit, JARVIS sam przełączy się na zapas i odpowie dalej. Koniec strachu, że „API się skończy”.",
+      id: "backup-brain", icon: "🧠", title: "Zapasowy serwer GPU (opcjonalnie)", status: "info",
+      detail: "Działa jeden silnik AI. Możesz opcjonalnie sparować kodem QR prywatny serwer Modal 72B / Google Colab GPU lub lokalną Ollamę jako drugi tor zapasowy.",
     });
   }
 

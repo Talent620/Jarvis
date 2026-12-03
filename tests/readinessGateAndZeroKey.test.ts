@@ -311,4 +311,61 @@ describe("Staged ReadinessGate, Zero-Key Built-in AI & Feature Locks (ADR-0012)"
     root.unmount();
     container.remove();
   });
+
+  it("zapewnia spójność całego systemu z Wbudowanym AI JARVIS (SystemStatus, Guardian, SelfHeal, AutoSetup 1-klik i etykieta odpowiedzi)", async () => {
+    const { formatReplyProvenance } = await import("../src/lib/providerNames");
+    const { runHealthCheck, settingsFixes } = await import("../src/lib/healthCheck");
+    const { guardianDiagnose, healthScore } = await import("../src/lib/guardian");
+    const { aiAgent, gatherContext } = await import("../src/lib/guardianAgents");
+    const { runAndFix } = await import("../src/lib/selfHeal");
+    const { selectBestWorkingBrainOneClick } = await import("../src/lib/autoSetup");
+
+    expect(formatReplyProvenance({ via: "openrouter", model: "Wbudowane AI" })).toBe("via Wbudowane AI JARVIS");
+
+    // 1. Gdy nie skonfigurowano: Stan systemu daje 1-klik naprawę, która włącza Wbudowane AI
+    const reportBefore = await runHealthCheck(undefined, false);
+    const brainBefore = reportBefore.find((i) => i.id === "brain");
+    expect(brainBefore?.status).toBe("err");
+    expect(brainBefore?.fix).toBeTruthy();
+    brainBefore?.fix?.apply();
+    expect(store.settings.zeroKeyCloudEnabled).toBe(true);
+
+    // 2. Z włączonym Wbudowanym AI (nawet gdy provider="openrouter"): brak fałszywych alarmów w SystemStatus i Guardianie
+    store.setSettings({ provider: "openrouter", zeroKeyCloudEnabled: true });
+    expect(settingsFixes().find((f) => f.id === "provider-nokey")).toBeUndefined();
+
+    const reportAfter = await runHealthCheck(undefined, false);
+    const brainAfter = reportAfter.find((i) => i.id === "brain");
+    expect(brainAfter?.status).toBe("ok");
+    expect(brainAfter?.detail).toContain("Wbudowane AI JARVIS");
+
+    const gDiag = await guardianDiagnose();
+    expect(gDiag.brain).toBe("wbudowane AI JARVIS");
+    expect(healthScore(gDiag).score).toBeGreaterThanOrEqual(85);
+
+    const gCtx = await gatherContext();
+    const gAi = aiAgent(gCtx);
+    expect(gAi.state).not.toBe("problem");
+    expect(gAi.score).toBeGreaterThanOrEqual(85);
+    expect(gAi.findings.some((f) => f.text.includes("Wbudowane AI JARVIS"))).toBe(true);
+
+    // 3. Na czystym telefonie „Napraw wszystko” (runAndFix) i „Ustaw najlepszy (1 klik)” same uruchamiają i weryfikują Wbudowane AI
+    store.setSettings({ provider: "auto", zeroKeyCloudEnabled: false });
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: "OK" } }] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      })) as typeof fetch;
+
+    const fixed = await runAndFix();
+    expect(fixed.ok).toBe(true);
+    expect(store.settings.zeroKeyCloudEnabled).toBe(true);
+
+    store.setSettings({ provider: "auto", zeroKeyCloudEnabled: false });
+    const best = await selectBestWorkingBrainOneClick();
+    expect(best.ok).toBe(true);
+    expect(best.chosenLabel).toContain("Wbudowane AI JARVIS");
+    expect(store.settings.zeroKeyCloudEnabled).toBe(true);
+    expect(computeReadinessSnapshot({ online: true }).stage).toBe("ready");
+  });
 });

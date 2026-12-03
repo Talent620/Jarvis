@@ -238,21 +238,23 @@ export function aiAgent(ctx: ScanContext): AgentReport {
   let score = 100;
 
   const localOk = (ctx.ollama.ok && ctx.ollama.models.length > 0) || !!s.webllmEnabled;
-  const hasBrain = localOk || ctx.cloudProviders.length > 0 || s.provider === "ollama" || s.provider === "webllm";
+  const builtInOk = Boolean(s.zeroKeyCloudEnabled && !s.onDeviceOnly);
+  const hasBrain = localOk || builtInOk || ctx.cloudProviders.length > 0 || s.provider === "ollama" || s.provider === "webllm";
 
   if (!hasBrain) {
-    findings.push({ level: "problem", text: "Żaden mózg nie odpowie — brak modelu lokalnego i kluczy chmurowych." });
+    findings.push({ level: "problem", text: "Żaden mózg nie odpowie — brak włączonego silnika AI." });
     score -= 60;
     recs.push({
       key: "fixAll", label: "🩹 Napraw wszystko",
       problem: "JARVIS nie ma czym odpowiadać.",
-      cause: "Brak skonfigurowanego klucza API i niedostępna Ollama.",
-      impact: "Czat i polecenia w ogóle nie zadziałają.",
-      why: "Wykryję lokalne serwery i wybiorę działający mózg; jeśli się nie da — poprowadzę po konfiguracji klucza.",
+      cause: "Silnik AI nie został jeszcze włączony.",
+      impact: "Czat i polecenia czekają na odblokowanie.",
+      why: "Włączę działający silnik AI (lokalny lub wbudowany bez kluczy) i sprawdzę połączenie.",
     });
   }
-  if (ctx.cloudProviders.length) findings.push({ level: "ok", text: `Chmura: ${ctx.cloudProviders.length} dostawc(ów) z kluczem (${ctx.cloudProviders.join(", ")}).` });
-  else findings.push({ level: "warn", text: "Brak kluczy chmurowych — pełna sprawność wymaga Ollamy albo klucza API." });
+  if (ctx.cloudProviders.length) findings.push({ level: "ok", text: `Chmura: aktywne silniki (${ctx.cloudProviders.join(", ")}).` });
+  else if (builtInOk) findings.push({ level: "ok", text: "⚡ Wbudowane AI JARVIS (bez kluczy) aktywne." });
+  else findings.push({ level: "warn", text: "Brak aktywnego silnika chmurowego — włącz wbudowane AI 1 kliknięciem albo uruchom Ollamę." });
   if (s.webllmEnabled) findings.push({ level: "ok", text: "WebLLM (on-device WebGPU) aktywny jako lokalny mózg." });
   if (ctx.autocoreBudget && ctx.autocoreBudget.level !== "ok") {
     findings.push({

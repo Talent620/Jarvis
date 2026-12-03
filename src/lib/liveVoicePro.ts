@@ -759,7 +759,7 @@ export function resolveLiveNeuralSynthesizer(
   // jak i automatycznie jako stały głos bez klikania Colaba, gdy podano modalVoiceUrl!
   if (
     settings.modalVoiceUrl?.trim() &&
-    (mode === "modal" || (mode === "system" && !isColabVoiceTtsReady())) &&
+    (mode === "modal" || (mode === "system" && Boolean(settings.keys?.modal?.trim()) && !isColabVoiceTtsReady())) &&
     budgetGate("modal", "modal-voice").allowed
   ) {
     return {

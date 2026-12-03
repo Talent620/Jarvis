@@ -1729,8 +1729,9 @@ export async function askJarvis(
         // Oznacz, KTO odpowiedział i czy to był zapas — App pokaże delikatny komunikat. Powód (gdy
         // znany — nie zgadujemy) pochodzi z REALNEGO błędu głównego dostawcy (humanize(msg)), nie
         // z domyślnego założenia „był zajęty".
+        const effectiveModelLabel = apiKey === "__jarvis_zero_key__" ? "Wbudowane AI" : model;
         const meta = {
-          via: provider, model, fellBack: provider !== primary,
+          via: provider, model: effectiveModelLabel, fellBack: provider !== primary,
           ...(provider !== primary && primaryFailReason ? { fellBackReason: primaryFailReason } : {}),
           ...(provider !== primary && primaryFailKind ? { fellBackReasonKind: primaryFailKind } : {}),
         };
