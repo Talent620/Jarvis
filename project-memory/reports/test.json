@@ -4,20 +4,20 @@
   "command": "npm test",
   "available": true,
   "unavailableReason": null,
-  "startedAt": "2026-12-02T18:39:28.637Z",
-  "finishedAt": "2026-12-02T18:45:16.562Z",
-  "durationMs": 347925,
-  "commit": "b2229b868d40b991129c543ee9eba3b4894b2a02",
+  "startedAt": "2026-12-02T23:52:23.898Z",
+  "finishedAt": "2026-12-02T23:59:13.125Z",
+  "durationMs": 409227,
+  "commit": "eff72235807df8e336cda7afae2ebd04f57e8f78",
   "branch": "feat/jarvis-live-voice",
   "worktreeDirty": true,
-  "worktreeFingerprint": "44027e9bb388f12f674875b94aab96d0ef100ff30762169636700d5cdee3d323",
+  "worktreeFingerprint": "a398687d8788d9f1fed34d36bc5ba881cd462c7ec63e67040a5398e2a17f2f27",
   "exitCode": 0,
   "signal": null,
   "timedOut": false,
   "spawnError": null,
   "summary": {
-    "testFiles": "Test Files  408 passed (408)",
-    "tests": "Tests  3456 passed (3456)"
+    "testFiles": "Test Files  409 passed (409)",
+    "tests": "Tests  3463 passed (3463)"
   },
   "outputTail": [
     "    at module.exports (/home/antigravity/Talent620/Jarvis/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)",
@@ -49,7 +49,7 @@
     "stderr | tests/storeAudit.test.ts > store — setData nie wywala apki przy rzucającym mutatorze (#5) > wyjątek w mutatorze jest złapany, apka działa dalej",
     "[JARVIS] setData mutator error: Error: boom",
     "    at /home/antigravity/Talent620/Jarvis/tests/storeAudit.test.ts:46:46",
-    "    at Store.setData (/home/antigravity/Talent620/Jarvis/src/lib/store.ts:576:11)",
+    "    at Store.setData (/home/antigravity/Talent620/Jarvis/src/lib/store.ts:577:11)",
     "    at /home/antigravity/Talent620/Jarvis/tests/storeAudit.test.ts:46:24",
     "    at Proxy.assertThrows (file:///home/antigravity/Talent620/Jarvis/node_modules/chai/index.js:2767:5)",
     "    at Proxy.methodWrapper (file:///home/antigravity/Talent620/Jarvis/node_modules/chai/index.js:1686:25)",
@@ -61,5 +61,5 @@
     "stderr | tests/chatsDegrade.test.ts > chats — brak cichej degradacji > gdy wszystkie próby padają → ok=false i warning o pełnej pamięci",
     "[chats] Nie udało się zapisać historii czatu — pamięć (localStorage) pełna."
   ],
-  "logPath": "project-memory/reports/logs/test-20261202T183928Z.log"
+  "logPath": "project-memory/reports/logs/test-20261202T235223Z.log"
 }

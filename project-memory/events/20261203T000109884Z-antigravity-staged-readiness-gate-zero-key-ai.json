@@ -1,0 +1,114 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-03T00:01:09.884Z",
+  "taskId": "staged-readiness-gate-zero-key-ai",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "ba72b65",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Wdrożono 4-etapową bramkę gotowości (ReadinessGate: sieć -> silnik -> żywy test -> odblokowanie), 1-klik bezkluczowe wbudowane AI z tool_calls, pełne parowanie Modal/Colab w kodzie QR i jarvis-modal://, blokadę niepodpiętych modułów (More/CommandRail/Topbar/Composer) oraz tłumaczenie błędów na prosty język polski bez ręcznego wpisywania API. Wydano APK+OTA eff7223.",
+  "changedFiles": [
+    "android/app/src/main/AndroidManifest.xml",
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/decisions/ADR-0012-staged-readiness-gate-and-zero-key-ai.md",
+    "project-memory/reports/apk.json",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "project-memory/reports/test.json",
+    "proxy/lib/providers.js",
+    "roject-memory/CURRENT_STATE.json",
+    "src/App.tsx",
+    "src/components/CommandRail.tsx",
+    "src/components/Composer.tsx",
+    "src/components/Conversation.tsx",
+    "src/components/ErrorRemedyCard.tsx",
+    "src/components/ModalControlCard.tsx",
+    "src/components/More.tsx",
+    "src/components/Onboarding.tsx",
+    "src/components/ReadinessGate.tsx",
+    "src/components/Settings.tsx",
+    "src/components/UbuntuQrBridgeModal.tsx",
+    "src/lib/autoSetup.ts",
+    "src/lib/brain.ts",
+    "src/lib/colabConnect.ts",
+    "src/lib/intents.ts",
+    "src/lib/keys.ts",
+    "src/lib/liveModelStatus.ts",
+    "src/lib/modelHub.ts",
+    "src/lib/providers/openai.ts",
+    "src/lib/providers/registry.ts",
+    "src/lib/readinessGate.ts",
+    "src/lib/store.ts",
+    "src/lib/ubuntuQrPair.ts",
+    "src/types.ts",
+    "tests/readinessGateAndZeroKey.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npm run memory:check",
+      "exitCode": 0
+    },
+    {
+      "command": "node scripts/sync-project-state.mjs --apk",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "PASS",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "eff72235807df8e336cda7afae2ebd04f57e8f78",
+      "reportDigest": "e5d921c90b442b1aa180f9ae7b6a4bbf7b1bbe195ea117ac273aa9a6dd6cc71b",
+      "finishedAt": "2026-12-02T23:51:52.904Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "eff72235807df8e336cda7afae2ebd04f57e8f78",
+      "reportDigest": "b6f9cf9e3f526adc43ca1929d9e9aee0e8d16dbe4c87a54a37449c7440eab74d",
+      "finishedAt": "2026-12-02T23:52:23.835Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · ✖ 1 problem (0 errors, 1 warning)"
+    },
+    {
+      "check": "test",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "eff72235807df8e336cda7afae2ebd04f57e8f78",
+      "reportDigest": "4c625077e4a8b15296b75c9baab7b90f8449c927a2d805806d1d358c53440524",
+      "finishedAt": "2026-12-02T23:59:13.125Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Test Files  409 passed (409) · Tests  3463 passed (3463)"
+    },
+    {
+      "check": "build",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "eff72235807df8e336cda7afae2ebd04f57e8f78",
+      "reportDigest": "7c86e9486eba1bcea7c3b471ef4fec23cb3854d24906fbd6dba2e2bb2bc921b9",
+      "finishedAt": "2026-12-03T00:00:14.271Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · built in 19.11s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Przetestować na telefonie 1-klik Wbudowane AI oraz odblokowanie 4 etapów po aktualizacji OTA lub instalacji APK",
+  "relatedDecisions": [
+    "ADR-0012"
+  ],
+  "redactions": 0
+}

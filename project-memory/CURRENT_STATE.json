@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-02T18:46:25.362Z",
+  "generatedAt": "2026-12-03T00:01:10.210Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "b2229b868d40b991129c543ee9eba3b4894b2a02",
-    "shortCommit": "b2229b8",
+    "commit": "eff72235807df8e336cda7afae2ebd04f57e8f78",
+    "shortCommit": "eff7223",
     "branch": "feat/jarvis-live-voice",
     "dirty": true,
     "changes": [
@@ -16,9 +16,9 @@
       " M project-memory/reports/lint.json",
       " M project-memory/reports/secret-scan.json",
       " M project-memory/reports/test.json",
-      "?? project-memory/events/20261202T184625090Z-antigravity-full-autonomy-a-to-z-direct-sms-call.json"
+      "?? project-memory/events/20261203T000109884Z-antigravity-staged-readiness-gate-zero-key-ai.json"
     ],
-    "worktreeFingerprint": "44027e9bb388f12f674875b94aab96d0ef100ff30762169636700d5cdee3d323"
+    "worktreeFingerprint": "a398687d8788d9f1fed34d36bc5ba881cd462c7ec63e67040a5398e2a17f2f27"
   },
   "repository": {
     "status": "OK",
@@ -40,19 +40,19 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 414
+      "files": 415
     },
     {
       "dir": "src/lib",
-      "files": 346
+      "files": 347
     },
     {
       "dir": "src/components",
-      "files": 94
+      "files": 95
     },
     {
       "dir": "project-memory",
-      "files": 85
+      "files": 87
     },
     {
       "dir": "android",
@@ -483,6 +483,16 @@
   ],
   "recentCommits": [
     {
+      "hash": "eff7223",
+      "date": "2026-12-02T23:51:22Z",
+      "subject": "feat(readiness,ux): add 4-stage ReadinessGate, 1-click zero-key built-in AI, module feature locks & plain Polish error sanitizer (ADR-0012)"
+    },
+    {
+      "hash": "ba72b65",
+      "date": "2026-12-02T18:46:26Z",
+      "subject": "chore(memory): record FULL A->Z autonomy, native Android direct SMS/Call & APK/OTA b2229b8 (all checks PASS)"
+    },
+    {
       "hash": "b2229b8",
       "date": "2026-12-02T18:38:45Z",
       "subject": "feat(autonomy,android): add FULL A-to-Z autonomy tier, direct Android SMS/Call execution (SmsManager/ACTION_CALL), 0ms local SMS/call parser & 1-tap PermissionDialog upgrade (ADR-0011)"
@@ -521,25 +531,15 @@
       "hash": "aef648b",
       "date": "2026-12-02T16:18:38Z",
       "subject": "fix(voice): decode audio directly to float32 PCM via ffmpeg in Modal & Colab Whisper to bypass PyAV 14 metadata_errors bug"
-    },
-    {
-      "hash": "627918d",
-      "date": "2026-12-02T16:15:04Z",
-      "subject": "fix(modal-voice): normalize all audio formats to 16kHz WAV via ffmpeg in /v1/stt & add 1-tap deployed Modal connect button"
-    },
-    {
-      "hash": "b553ad7",
-      "date": "2026-12-02T16:00:04Z",
-      "subject": "feat(modal): set Qwen2.5-72B-Instruct-AWQ (A100-80GB, 32K ctx) + Modal Voice PL as default & add live E2E verification"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-02T18:39:02.945Z",
-      "commit": "b2229b868d40b991129c543ee9eba3b4894b2a02",
-      "logPath": "project-memory/reports/logs/secret-scan-20261202T183902Z.log",
+      "finishedAt": "2026-12-02T23:51:52.904Z",
+      "commit": "eff72235807df8e336cda7afae2ebd04f57e8f78",
+      "logPath": "project-memory/reports/logs/secret-scan-20261202T235152Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
@@ -550,9 +550,9 @@
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-02T18:39:28.574Z",
-      "commit": "b2229b868d40b991129c543ee9eba3b4894b2a02",
-      "logPath": "project-memory/reports/logs/lint-20261202T183903Z.log",
+      "finishedAt": "2026-12-02T23:52:23.835Z",
+      "commit": "eff72235807df8e336cda7afae2ebd04f57e8f78",
+      "logPath": "project-memory/reports/logs/lint-20261202T235152Z.log",
       "summary": {
         "problems": "✖ 1 problem (0 errors, 1 warning)"
       },
@@ -563,12 +563,12 @@
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-02T18:45:16.562Z",
-      "commit": "b2229b868d40b991129c543ee9eba3b4894b2a02",
-      "logPath": "project-memory/reports/logs/test-20261202T183928Z.log",
+      "finishedAt": "2026-12-02T23:59:13.125Z",
+      "commit": "eff72235807df8e336cda7afae2ebd04f57e8f78",
+      "logPath": "project-memory/reports/logs/test-20261202T235223Z.log",
       "summary": {
-        "testFiles": "Test Files  408 passed (408)",
-        "tests": "Tests  3456 passed (3456)"
+        "testFiles": "Test Files  409 passed (409)",
+        "tests": "Tests  3463 passed (3463)"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -577,11 +577,11 @@
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-02T18:46:05.011Z",
-      "commit": "b2229b868d40b991129c543ee9eba3b4894b2a02",
-      "logPath": "project-memory/reports/logs/build-20261202T184516Z.log",
+      "finishedAt": "2026-12-03T00:00:14.271Z",
+      "commit": "eff72235807df8e336cda7afae2ebd04f57e8f78",
+      "logPath": "project-memory/reports/logs/build-20261202T235913Z.log",
       "summary": {
-        "built": "built in 15.57s"
+        "built": "built in 19.11s"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -599,9 +599,9 @@
         "digest": "sha256:2de0fa2e2833354fd62cbc608a97baf1ac497431ea0ede23922a9ae202f2f098"
       }
     ],
-    "runId": 46942649673,
-    "runSha": "b2229b868d40b991129c543ee9eba3b4894b2a02",
-    "checkedAt": "2026-12-02T18:46:24.812Z",
+    "runId": 46998402465,
+    "runSha": "eff72235807df8e336cda7afae2ebd04f57e8f78",
+    "checkedAt": "2026-12-03T00:00:41.722Z",
     "status": "PASS",
     "reason": "zielony build + asset .apk dla HEAD"
   },
@@ -742,10 +742,18 @@
     ]
   },
   "events": {
-    "total": 63,
-    "valid": 63,
+    "total": 64,
+    "valid": 64,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261203T000109884Z-antigravity-staged-readiness-gate-zero-key-ai.json",
+        "timestamp": "2026-12-03T00:01:09.884Z",
+        "agent": "antigravity",
+        "taskId": "staged-readiness-gate-zero-key-ai",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Przetestować na telefonie 1-klik Wbudowane AI oraz odblokowanie 4 etapów po aktualizacji OTA lub instalacji APK"
+      },
       {
         "file": "project-memory/events/20261202T184625090Z-antigravity-full-autonomy-a-to-z-direct-sms-call.json",
         "timestamp": "2026-12-02T18:46:25.090Z",
@@ -817,20 +825,12 @@
         "taskId": "easy-model-picker-and-keys-ui",
         "endCommit": "UNCOMMITTED",
         "nextStep": "User taps Update (OTA) on Samsung Android and uses top-bar pill to switch models or paste API keys in 1 tap"
-      },
-      {
-        "file": "project-memory/events/20261202T124928542Z-antigravity-colab-precondition-fallback.json",
-        "timestamp": "2026-12-02T12:49:28.542Z",
-        "agent": "antigravity",
-        "taskId": "colab-precondition-fallback",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "User updates OTA and connects Colab GPU (AUTO/T4) seamlessly"
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261202T184625090Z-antigravity-full-autonomy-a-to-z-direct-sms-call.json",
-    "text": "User installs updated jarvis-apex-v4.apk (2026-12-02 18:39 / b2229b8) in place over JARVIS Apex, enables FULL A->Z autonomy in 1 tap, grants SMS & Phone permissions once (on Android 15/16 via App Info -> Restricted Settings -> SMS), and tests direct SMS and calls."
+    "from": "project-memory/events/20261203T000109884Z-antigravity-staged-readiness-gate-zero-key-ai.json",
+    "text": "Przetestować na telefonie 1-klik Wbudowane AI oraz odblokowanie 4 etapów po aktualizacji OTA lub instalacji APK"
   },
   "decisions": [
     {
@@ -887,8 +887,13 @@
       "file": "project-memory/decisions/ADR-0011-full-autonomy-direct-phone-actions.md",
       "title": "ADR-0011: Pełna autonomia osobista A→Z (`FULL`) i bezpośrednie akcje telefonu na Androidzie",
       "status": "proposed"
+    },
+    {
+      "file": "project-memory/decisions/ADR-0012-staged-readiness-gate-and-zero-key-ai.md",
+      "title": "ADR-0012: Wieloetapowa Bramka Gotowości (`ReadinessGate`), blokada niepodpiętych modułów i bezkluczowe wbudowane AI",
+      "status": "proposed"
     }
   ],
   "failedAttempts": 9,
-  "integrity": "278ccffbef5a4e92d35f97e8f134fb3b7bbbe4e54ea304ddf761128c7ef9fd47"
+  "integrity": "244a03da38322e5c34608f9472dd73b07cff74e6cab10f19527e0639a7096bd0"
 }
