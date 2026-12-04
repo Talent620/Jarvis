@@ -2,16 +2,16 @@
   "schemaVersion": 1,
   "check": "apk",
   "command": "gh run list --workflow android-v2.yml -L 1 && gh release view v4-jarvis-apex-safe",
-  "checkedAt": "2026-12-03T01:20:34.092Z",
-  "commit": "f08d1f23b0b95064f6d11327b1f6ae6267b1a2b3",
+  "checkedAt": "2026-12-04T09:39:35.563Z",
+  "commit": "bad83f956ea9e2e67d21a3bc534817a6bf9555c1",
   "workflow": "android-v2.yml",
   "releaseTag": "v4-jarvis-apex-safe",
   "lastRun": {
     "conclusion": "success",
-    "createdAt": "2026-12-03T01:11:20Z",
-    "databaseId": 47009449109,
+    "createdAt": "2026-12-04T09:34:45Z",
+    "databaseId": 47307823025,
     "event": "workflow_dispatch",
-    "headSha": "f08d1f23b0b95064f6d11327b1f6ae6267b1a2b3",
+    "headSha": "bad83f956ea9e2e67d21a3bc534817a6bf9555c1",
     "status": "completed"
   },
   "releaseUrl": "https://github.com/Talent620/Jarvis/releases/tag/v4-jarvis-apex-safe",
@@ -19,9 +19,9 @@
   "apkAssets": [
     {
       "name": "jarvis-apex-v4.apk",
-      "size": 8750667,
+      "size": 9170283,
       "url": "https://github.com/Talent620/Jarvis/releases/download/v4-jarvis-apex-safe/jarvis-apex-v4.apk",
-      "digest": "sha256:2de0fa2e2833354fd62cbc608a97baf1ac497431ea0ede23922a9ae202f2f098"
+      "digest": "sha256:816113b8c75eba2bc27ae9cbb26f1ad55aecb7b25d1822622186026cdda9beb3"
     }
   ]
 }

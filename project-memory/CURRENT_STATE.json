@@ -1,21 +1,17 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-04T09:30:33.156Z",
+  "generatedAt": "2026-12-04T09:39:35.583Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "10892519f0ebd81cd908e6200442be0127bc043a",
-    "shortCommit": "1089251",
+    "commit": "bad83f956ea9e2e67d21a3bc534817a6bf9555c1",
+    "shortCommit": "bad83f9",
     "branch": "feat/jarvis-live-voice",
     "dirty": true,
     "changes": [
       "M project-memory/CURRENT_STATE.json",
       " M project-memory/CURRENT_STATE.md",
-      " M project-memory/reports/build.json",
-      " M project-memory/reports/lint.json",
-      " M project-memory/reports/secret-scan.json",
-      " M project-memory/reports/test.json",
-      "?? project-memory/events/20261204T093032851Z-antigravity-google-login-modal-keys-sync.json"
+      " M project-memory/reports/apk.json"
     ],
     "worktreeFingerprint": "eaf7df2e8e371e4ee2268762be86c5938286d0517086352b89d84398b046e898"
   },
@@ -51,7 +47,7 @@
     },
     {
       "dir": "project-memory",
-      "files": 92
+      "files": 93
     },
     {
       "dir": "android",
@@ -482,6 +478,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "bad83f9",
+      "date": "2026-12-04T09:30:43Z",
+      "subject": "chore(memory): sync project state for Google login Modal/Gemini key sync"
+    },
+    {
       "hash": "1089251",
       "date": "2026-12-04T09:22:22Z",
       "subject": "feat(auth): sync Modal 72B, Voice, Gemini keys & Colab project via Google login"
@@ -525,11 +526,6 @@
       "hash": "261d2ee",
       "date": "2026-12-03T00:38:29Z",
       "subject": "chore(memory): record whole-system Built-in AI polish & APK/OTA 3c6269b (all 5 checks PASS)"
-    },
-    {
-      "hash": "3c6269b",
-      "date": "2026-12-03T00:28:14Z",
-      "subject": "fix(ux,diagnostics): unify Built-in Zero-Key AI across Guardian, SystemStatus, SelfHeal, AutoSetup, BossMode & LiveOverlay"
     }
   ],
   "checks": {
@@ -543,7 +539,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "PASS",
-      "reason": "kod wyjścia 0 dla bieżącego stanu",
+      "reason": "kod wyjścia 0 — kod identyczny z commitem raportu 1089251 (różnice tylko w project-memory/)",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -556,7 +552,7 @@
         "problems": "✖ 1 problem (0 errors, 1 warning)"
       },
       "status": "PASS",
-      "reason": "kod wyjścia 0 dla bieżącego stanu",
+      "reason": "kod wyjścia 0 — kod identyczny z commitem raportu 1089251 (różnice tylko w project-memory/)",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -570,7 +566,7 @@
         "tests": "Tests  3480 passed (3480)"
       },
       "status": "PASS",
-      "reason": "kod wyjścia 0 dla bieżącego stanu",
+      "reason": "kod wyjścia 0 — kod identyczny z commitem raportu 1089251 (różnice tylko w project-memory/)",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -583,7 +579,7 @@
         "built": "built in 19.06s"
       },
       "status": "PASS",
-      "reason": "kod wyjścia 0 dla bieżącego stanu",
+      "reason": "kod wyjścia 0 — kod identyczny z commitem raportu 1089251 (różnice tylko w project-memory/)",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -593,16 +589,16 @@
     "assets": [
       {
         "name": "jarvis-apex-v4.apk",
-        "size": 8750667,
+        "size": 9170283,
         "url": "https://github.com/Talent620/Jarvis/releases/download/v4-jarvis-apex-safe/jarvis-apex-v4.apk",
-        "digest": "sha256:2de0fa2e2833354fd62cbc608a97baf1ac497431ea0ede23922a9ae202f2f098"
+        "digest": "sha256:816113b8c75eba2bc27ae9cbb26f1ad55aecb7b25d1822622186026cdda9beb3"
       }
     ],
-    "runId": 47009449109,
-    "runSha": "f08d1f23b0b95064f6d11327b1f6ae6267b1a2b3",
-    "checkedAt": "2026-12-03T01:20:34.092Z",
-    "status": "STALE",
-    "reason": "APK zbudowany z f08d1f2, nie z HEAD"
+    "runId": 47307823025,
+    "runSha": "bad83f956ea9e2e67d21a3bc534817a6bf9555c1",
+    "checkedAt": "2026-12-04T09:39:35.563Z",
+    "status": "PASS",
+    "reason": "zielony build + asset .apk dla HEAD"
   },
   "openItems": [
     {
@@ -894,5 +890,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "48021aaccc53bed15b40145427f5c2efee1b3b3cee7201d3736acd14a21cd1c9"
+  "integrity": "18ed44530c94f9d19e34e4b6c1a1ad7fd6166556485318bbda95e1bdecc9d499"
 }
