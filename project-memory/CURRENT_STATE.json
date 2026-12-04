@@ -1,31 +1,18 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-04T13:16:36.613Z",
+  "generatedAt": "2026-12-04T13:36:45.020Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "ffdee535c1c80fcc81c1b70f697cad2c4a3cb234",
-    "shortCommit": "ffdee53",
+    "commit": "43e088aacfadd96c54927febc363c64cb6c41b18",
+    "shortCommit": "43e088a",
     "branch": "feat/jarvis-live-voice",
     "dirty": true,
     "changes": [
-      "M CHANGELOG.md",
-      " M project-memory/CURRENT_STATE.json",
-      " M project-memory/CURRENT_STATE.md",
-      " M project-memory/reports/build.json",
-      " M project-memory/reports/lint.json",
-      " M project-memory/reports/secret-scan.json",
-      " M project-memory/reports/test.json",
-      " M src/App.tsx",
-      " M src/components/LiveOverlay.tsx",
-      " M src/lib/colabAutoLauncher.ts",
-      " M src/lib/geminiCapabilities.ts",
-      " M src/lib/keys.ts",
-      " M src/lib/liveVoice.ts",
-      " M tests/liveNativeAudioEngine.test.ts",
-      "?? project-memory/events/20261204T131636283Z-antigravity-gemini-live-api-and-hud-integration.json"
+      "M src/components/LiveOverlay.tsx",
+      "?? project-memory/events/20261204T133644680Z-antigravity-gemini-live-stale-key-resync.json"
     ],
-    "worktreeFingerprint": "a2f8db9bb7fe89590a4c4fd277ff9c26d98cd903c9bf721533190f3f14529b98"
+    "worktreeFingerprint": "1266c476e0f75ac3b61c21359deae6046e5940e694994ebb2a1b32684b173651"
   },
   "repository": {
     "status": "OK",
@@ -55,7 +42,7 @@
     },
     {
       "dir": "project-memory",
-      "files": 97
+      "files": 98
     },
     {
       "dir": "src/components",
@@ -501,6 +488,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "43e088a",
+      "date": "2026-12-04T13:16:37Z",
+      "subject": "feat(live): Gemini Live z auto-sync 8 kluczy Google, rotacja limitow i HUD TTFA"
+    },
+    {
       "hash": "ffdee53",
       "date": "2026-12-04T12:26:08Z",
       "subject": "feat(live): Gemini Native Audio jako glowny silnik rozmowy + wznawianie sesji i hybrydowe domykanie tur"
@@ -544,11 +536,6 @@
       "hash": "71ee9c1",
       "date": "2026-12-04T07:40:10Z",
       "subject": "fix(colab): remove SystemExit in bootstrap & parse Colab MCP executionError name/value"
-    },
-    {
-      "hash": "b1e6a47",
-      "date": "2026-12-04T06:06:49Z",
-      "subject": "chore(memory): sync project state and record evolution-2.1 event"
     }
   ],
   "checks": {
@@ -561,8 +548,8 @@
       "summary": {
         "result": "Skan sekretów: czysto."
       },
-      "status": "PASS",
-      "reason": "kod wyjścia 0 dla bieżącego stanu",
+      "status": "STALE",
+      "reason": "raport z commita ffdee53, HEAD to 43e088a — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -574,8 +561,8 @@
       "summary": {
         "problems": "✖ 1 problem (0 errors, 1 warning)"
       },
-      "status": "PASS",
-      "reason": "kod wyjścia 0 dla bieżącego stanu",
+      "status": "STALE",
+      "reason": "raport z commita ffdee53, HEAD to 43e088a — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -588,8 +575,8 @@
         "testFiles": "Test Files  413 passed (413)",
         "tests": "Tests  3532 passed (3532)"
       },
-      "status": "PASS",
-      "reason": "kod wyjścia 0 dla bieżącego stanu",
+      "status": "STALE",
+      "reason": "raport z commita ffdee53, HEAD to 43e088a — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -601,8 +588,8 @@
       "summary": {
         "built": "built in 17.10s"
       },
-      "status": "PASS",
-      "reason": "kod wyjścia 0 dla bieżącego stanu",
+      "status": "STALE",
+      "reason": "raport z commita ffdee53, HEAD to 43e088a — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -760,10 +747,18 @@
     ]
   },
   "events": {
-    "total": 74,
-    "valid": 74,
+    "total": 75,
+    "valid": 75,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261204T133644680Z-antigravity-gemini-live-stale-key-resync.json",
+        "timestamp": "2026-12-04T13:36:44.680Z",
+        "agent": "antigravity",
+        "taskId": "gemini-live-stale-key-resync",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Zainstalowac APK i sprawdzic Gemini Live."
+      },
       {
         "file": "project-memory/events/20261204T131636283Z-antigravity-gemini-live-api-and-hud-integration.json",
         "timestamp": "2026-12-04T13:16:36.283Z",
@@ -835,20 +830,12 @@
         "taskId": "fix-broken-zero-key-voice-search-studio-paths",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Zainstalować nowe podpisane APK (dla natywnego NativeSTT) i przetestować mikrofon, rozmowę Live, wyszukiwanie oraz Studio na telefonie."
-      },
-      {
-        "file": "project-memory/events/20261203T003815602Z-antigravity-jarvis-whole-system-polish-and-capability-audit.json",
-        "timestamp": "2026-12-03T00:38:15.602Z",
-        "agent": "antigravity",
-        "taskId": "jarvis-whole-system-polish-and-capability-audit",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Oczekiwanie na testy wlasciciela na telefonie i ewentualna zgode na merge feat/jarvis-live-voice do main."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261204T131636283Z-antigravity-gemini-live-api-and-hud-integration.json",
-    "text": "Zainstalowac nowy APK i sprawdzic plakietke Gemini Live oraz TTFA na telefonie."
+    "from": "project-memory/events/20261204T133644680Z-antigravity-gemini-live-stale-key-resync.json",
+    "text": "Zainstalowac APK i sprawdzic Gemini Live."
   },
   "decisions": [
     {
@@ -913,5 +900,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "95b007c83ed24e0cf64447c1c30b76aa9a838fb604c0bfd2e2ef0cf8737856c8"
+  "integrity": "717d54a04122dbfe27a3c833224efc490aead60dda3d2fa2ed84ed18edc5c196"
 }

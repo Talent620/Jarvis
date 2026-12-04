@@ -217,6 +217,7 @@ export default function LiveOverlay({
   const reachedLive = useRef(false);
   const nativeFailed = useRef(false);
   const geminiKeyTriesRef = useRef(0);
+  const geminiSyncRetryRef = useRef(false);
   const coreRef = useRef<HTMLDivElement>(null);
   const eqBarsRef = useRef<Array<HTMLSpanElement | null>>([]);
   const transcriptBoxRef = useRef<HTMLDivElement>(null);
@@ -635,6 +636,13 @@ export default function LiveOverlay({
         if (genRef.current !== myGen) return;
         if (liveModels.access === "none") {
           coolDownKey("gemini", activeGemKey);
+          if (!geminiSyncRetryRef.current && hasColabApiCredentials()) {
+            geminiSyncRetryRef.current = true;
+            await syncKeysFromGoogleAccount({ silent: true, force: true }).catch(() => null);
+            if (genRef.current !== myGen) return;
+            startEngine("gemini");
+            return;
+          }
           const freshNext = orderedKeys("gemini").find((k) => k !== activeGemKey && !isCoolingDown("gemini", k));
           if (freshNext && geminiKeyTriesRef.current < 4) {
             geminiKeyTriesRef.current += 1;
@@ -685,9 +693,22 @@ export default function LiveOverlay({
             if (s === "listening") {
               reachedLive.current = true;
               geminiKeyTriesRef.current = 0;
+              geminiSyncRetryRef.current = false;
             }
             if (s === "error" && !reachedLive.current) {
               if (activeGemKey) coolDownKey("gemini", activeGemKey);
+              if (!geminiSyncRetryRef.current && hasColabApiCredentials()) {
+                // Zapisany klucz jest nieważny — raz pobierz świeże klucze z konta Google i spróbuj ponownie.
+                geminiSyncRetryRef.current = true;
+                toast("🔑 Klucz Gemini nie działa — pobieram świeże klucze z konta Google…");
+                syncKeysFromGoogleAccount({ silent: true, force: true })
+                  .catch(() => null)
+                  .then(() => {
+                    if (genRef.current !== myGen) return;
+                    startEngine("gemini");
+                  });
+                return;
+              }
               const freshNext = orderedKeys("gemini").find((k) => k !== activeGemKey && !isCoolingDown("gemini", k));
               if (freshNext && geminiKeyTriesRef.current < 4) {
                 geminiKeyTriesRef.current += 1;
@@ -950,6 +971,7 @@ export default function LiveOverlay({
 
   const switchEngine = (which: Engine) => {
     geminiKeyTriesRef.current = 0;
+    geminiSyncRetryRef.current = false;
     if (which === "gemini") {
       nativeFailed.current = false;
       setUnfilteredLive(false);
