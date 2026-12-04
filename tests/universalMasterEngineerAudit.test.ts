@@ -204,10 +204,10 @@ describe("Universal Master Engineer — P0/P1 Security, Persistence, Routing & U
     expect(ssrfRes.errors.some((r) => r.includes("proxyUrl"))).toBe(true);
   });
 
-  it("secretsVault szyfruje i czyści wszystkie 19 wrażliwych pól (keys + 18 SENSITIVE_STRING_KEYS), obsługuje brak bloba oraz resetAtRestOnSkip()", async () => {
+  it("secretsVault szyfruje i czyści wszystkie 20 wrażliwych pól (keys + 19 SENSITIVE_STRING_KEYS), obsługuje brak bloba oraz resetAtRestOnSkip()", async () => {
     localStorage.clear();
     _resetSession();
-    expect(SENSITIVE_STRING_KEYS.length).toBe(18); // + keys = 19 wrażliwych pól Settings
+    expect(SENSITIVE_STRING_KEYS.length).toBe(19); // + keys = 20 wrażliwych pól Settings (w tym liveVoiceToken)
 
     // Flaga secretsAtRest bez zapisanego bloba (np. po imporcie backupu bez sejfu) NIE blokuje ekranu
     store.setSettings({ secretsAtRest: true });
@@ -234,6 +234,7 @@ describe("Universal Master Engineer — P0/P1 Security, Persistence, Routing & U
       colabOAuthRefreshToken: "tok-colab-ref",
       colabOAuthAccessToken: "tok-colab-acc",
       colabOAuthClientSecret: "tok-colab-sec",
+      liveVoiceToken: "tok-live",
       mcpServers: JSON.stringify([{ id: "m1", name: "MCP", url: "https://mcp.example/sse", token: "tok-mcp", enabled: true }]),
     });
 
@@ -259,6 +260,7 @@ describe("Universal Master Engineer — P0/P1 Security, Persistence, Routing & U
     expect(store.settings.colabOAuthRefreshToken).toBe("tok-colab-ref");
     expect(store.settings.colabOAuthAccessToken).toBe("tok-colab-acc");
     expect(store.settings.colabOAuthClientSecret).toBe("tok-colab-sec");
+    expect(store.settings.liveVoiceToken).toBe("tok-live");
     expect(store.settings.mcpServers).toContain("tok-mcp");
 
     // Pomiń na ekranie UnlockKeys → wyłącza at-rest, by kolejny zapis nie nadpisał sejfu pustymi polami
