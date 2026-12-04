@@ -453,4 +453,217 @@ describe("Google Colab Auto-Launcher (official Colab MCP API + headless boot + D
     expect(attemptedGpus).toEqual(["L4", "T4"]);
     expect(res.gpu).toBe("Tesla T4");
   });
+
+  it("never emits raise SystemExit or sys.exit in headless bootstrap script or Electron bridge (prevents Colab MCP executionError on reuse)", () => {
+    const bootCode = buildColabHeadlessBootstrapCode({ modelChoice: "AUTO (najmocniejszy dopasowany do GPU)" });
+    expect(bootCode).not.toMatch(/\braise\s+SystemExit\b|\bsys\.exit\b/);
+    expect(bootCode).toContain("def _jarvis_colab_boot():");
+    expect(bootCode).toContain("_pid_alive");
+
+    const cjsBridge = fs.readFileSync(path.join(REPO_ROOT, "electron/colab-auto.cjs"), "utf8");
+    expect(cjsBridge).not.toMatch(/\braise\s+SystemExit\b|\bsys\.exit\b/);
+    expect(cjsBridge).toContain("def _jarvis_cli_boot():");
+  });
+
+  it("parses official Google Colab MCP executionError {name, value, traceback} instead of showing blank 'Error:'", async () => {
+    importGoogleTokenJsonToSettings(
+      JSON.stringify({
+        client_id: "cid-err.apps.googleusercontent.com",
+        client_secret: "csec-err",
+        refresh_token: "1//err-refresh",
+        quota_project_id: "proj-err",
+      }),
+    );
+
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("oauth2.googleapis.com/token")) {
+        return makeJsonResp({ access_token: "ya29.err-token", expires_in: 3600 });
+      }
+      if (url === COLAB_MCP_ENDPOINT) {
+        const body = JSON.parse(String(init?.body || "{}"));
+        const tool = body.params?.name as string;
+        if (tool === "get_subscription") {
+          return makeJsonResp({ jsonrpc: "2.0", id: body.id, result: { structuredContent: { subscriptionTier: "SUBSCRIPTION_TIER_PRO" } } });
+        }
+        if (tool === "list_runtimes") {
+          return makeJsonResp({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: {
+              structuredContent: {
+                runtimes: [{ name: "runtimes/r-a100-err", state: "STATE_ACTIVE", runtimeSpec: { accelerator: "A100" } }],
+              },
+            },
+          });
+        }
+        if (tool === "create_session") {
+          return makeJsonResp({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: { structuredContent: { name: "runtimes/r-a100-err/sessions/jarvis-live" } },
+          });
+        }
+        if (tool === "execute_code") {
+          return makeJsonResp({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: {
+              structuredContent: {
+                stdout: "",
+                stderr: "",
+                executionError: {
+                  name: "RuntimeError",
+                  value: "Nie udalo sie pobrac notebooka JARVIS z GitHub: URLError: timed out",
+                  traceback: ["\u001b[0;31mRuntimeError\u001b[0m: Nie udalo sie pobrac notebooka"],
+                },
+              },
+            },
+          });
+        }
+      }
+      return makeJsonResp({ ok: false }, 404);
+    }) as typeof fetch;
+
+    const res = await startAndConnectColabAuto({ gpu: "A100", pollIntervalMs: 1000, maxWaitMs: 15_000 });
+    expect(res.ok).toBe(false);
+    expect(res.message).toContain("RuntimeError: Nie udalo sie pobrac notebooka JARVIS z GitHub: URLError: timed out");
+    expect(res.message).not.toMatch(/Błąd startu serwera na Colabie:\s*Error:\s*$/);
+    expect(res.message).not.toContain("\u001b[");
+  });
+
+  it("tolerates legacy SystemExit: 0 when JARVIS_BOOT reuse tag is already present in stdout", async () => {
+    importGoogleTokenJsonToSettings(
+      JSON.stringify({
+        client_id: "cid-sysexit.apps.googleusercontent.com",
+        client_secret: "csec-sysexit",
+        refresh_token: "1//sysexit-refresh",
+        quota_project_id: "proj-sysexit",
+      }),
+    );
+
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("oauth2.googleapis.com/token")) {
+        return makeJsonResp({ access_token: "ya29.sysexit-token", expires_in: 3600 });
+      }
+      if (url === COLAB_MCP_ENDPOINT) {
+        const body = JSON.parse(String(init?.body || "{}"));
+        const tool = body.params?.name as string;
+        if (tool === "get_subscription") {
+          return makeJsonResp({ jsonrpc: "2.0", id: body.id, result: { structuredContent: { subscriptionTier: "SUBSCRIPTION_TIER_PRO" } } });
+        }
+        if (tool === "list_runtimes") {
+          return makeJsonResp({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: {
+              structuredContent: {
+                runtimes: [{ name: "runtimes/r-a100-reuse", state: "STATE_ACTIVE", runtimeSpec: { accelerator: "A100" } }],
+              },
+            },
+          });
+        }
+        if (tool === "create_session") {
+          return makeJsonResp({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: { structuredContent: { name: "runtimes/r-a100-reuse/sessions/jarvis-live" } },
+          });
+        }
+        if (tool === "execute_code") {
+          return makeJsonResp({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: {
+              structuredContent: {
+                stdout:
+                  'JARVIS_BOOT:{"reused":true,"ready":{"status":"ready","url":"https://reuse-ok.trycloudflare.com","token":"jcolab_reusetok","gpu":"NVIDIA A100","model":"Qwen/Qwen3-32B"}}\n',
+                executionError: { name: "SystemExit", value: "0", traceback: ["SystemExit: 0"] },
+              },
+            },
+          });
+        }
+      }
+      if (url === "https://reuse-ok.trycloudflare.com/health") {
+        return makeJsonResp({ ok: true, gpu: "NVIDIA A100", vram_gb: 40, model: "Qwen/Qwen3-32B" });
+      }
+      return makeJsonResp({ ok: false }, 404);
+    }) as typeof fetch;
+
+    const res = await startAndConnectColabAuto({ gpu: "A100", pollIntervalMs: 1000, maxWaitMs: 15_000 });
+    expect(res.ok).toBe(true);
+    expect(res.gpu).toBe("NVIDIA A100");
+    expect(store.settings.modalUrl).toBe("https://reuse-ok.trycloudflare.com/v1");
+  });
+
+  it("fails fast with log tail when Colab background server process exits before opening tunnel", async () => {
+    importGoogleTokenJsonToSettings(
+      JSON.stringify({
+        client_id: "cid-dead.apps.googleusercontent.com",
+        client_secret: "csec-dead",
+        refresh_token: "1//dead-refresh",
+        quota_project_id: "proj-dead",
+      }),
+    );
+
+    let execCount = 0;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("oauth2.googleapis.com/token")) {
+        return makeJsonResp({ access_token: "ya29.dead-token", expires_in: 3600 });
+      }
+      if (url === COLAB_MCP_ENDPOINT) {
+        const body = JSON.parse(String(init?.body || "{}"));
+        const tool = body.params?.name as string;
+        if (tool === "get_subscription") {
+          return makeJsonResp({ jsonrpc: "2.0", id: body.id, result: { structuredContent: { subscriptionTier: "SUBSCRIPTION_TIER_PRO" } } });
+        }
+        if (tool === "list_runtimes") {
+          return makeJsonResp({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: {
+              structuredContent: {
+                runtimes: [{ name: "runtimes/r-a100-dead", state: "STATE_ACTIVE", runtimeSpec: { accelerator: "A100" } }],
+              },
+            },
+          });
+        }
+        if (tool === "create_session") {
+          return makeJsonResp({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: { structuredContent: { name: "runtimes/r-a100-dead/sessions/jarvis-live" } },
+          });
+        }
+        if (tool === "execute_code") {
+          execCount++;
+          if (execCount === 1) {
+            return makeJsonResp({
+              jsonrpc: "2.0",
+              id: body.id,
+              result: { structuredContent: { stdout: 'JARVIS_BOOT:{"started":true,"pid":4242}\n' } },
+            });
+          }
+          return makeJsonResp({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: {
+              structuredContent: {
+                stdout:
+                  'JARVIS_POLL:{"state":{"status":"booting","pid":4242},"alive":false,"tail":"Traceback...\\nModuleNotFoundError: No module named torch"}\n',
+              },
+            },
+          });
+        }
+      }
+      return makeJsonResp({ ok: false }, 404);
+    }) as typeof fetch;
+
+    const res = await startAndConnectColabAuto({ gpu: "A100", pollIntervalMs: 1000, maxWaitMs: 30_000 });
+    expect(res.ok).toBe(false);
+    expect(res.message).toContain("ModuleNotFoundError: No module named torch");
+    expect(execCount).toBe(2);
+  });
 });

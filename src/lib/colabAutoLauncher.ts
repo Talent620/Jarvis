@@ -1143,65 +1143,99 @@ export function buildColabHeadlessBootstrapCode(opts: {
     "SCRIPT = '/tmp/jarvis_colab_server.py'",
     "LOG = '/tmp/jarvis_colab_boot.log'",
     "",
-    "# 1) Jesli serwer juz dziala lokalnie i plik ready.json jest swiezy -> zwroc natychmiast!",
-    "if os.path.exists(READY):",
+    "def _pid_alive(pid):",
+    "    if pid <= 1:",
+    "        return False",
     "    try:",
-    "        d = json.load(open(READY, encoding='utf-8'))",
-    "        if d.get('status') == 'ready' and d.get('url') and d.get('token'):",
-    "            req = urllib.request.Request('http://127.0.0.1:8765/health', headers={'Authorization': 'Bearer ' + d['token']})",
-    "            with urllib.request.urlopen(req, timeout=2.5) as r:",
-    "                if r.status == 200:",
-    "                    print('JARVIS_BOOT:' + json.dumps({'reused': True, 'ready': d}))",
-    "                    raise SystemExit(0)",
-    "    except SystemExit:",
-    "        raise",
+    "        os.kill(pid, 0)",
+    "    except Exception:",
+    "        return False",
+    "    try:",
+    "        with open(f'/proc/{pid}/stat', encoding='utf-8') as sf:",
+    "            st = sf.read().split(')')[-1].strip().split()",
+    "            if st and st[0] == 'Z':",
+    "                return False",
     "    except Exception:",
     "        pass",
+    "    return True",
     "",
-    "# 2) Jesli juz trwa uruchamianie (zywy PID z ostatnich 8 min) -> nie duplikuj procesu!",
-    "if os.path.exists(READY):",
-    "    try:",
-    "        d = json.load(open(READY, encoding='utf-8'))",
-    "        pid = int(d.get('pid') or 0)",
-    "        age = time.time() - float(d.get('updated_at') or 0)",
-    "        if pid > 1 and age < 480 and d.get('status') in ('booting', 'opening_tunnel'):",
-    "            os.kill(pid, 0)",
-    "            print('JARVIS_BOOT:' + json.dumps({'already_booting': True, 'pid': pid, 'state': d}))",
-    "            raise SystemExit(0)",
-    "    except SystemExit:",
-    "        raise",
-    "    except Exception:",
-    "        pass",
+    "def _jarvis_colab_boot():",
+    "    # 1) Jesli serwer juz dziala lokalnie i plik ready.json jest swiezy -> zwroc natychmiast (bez SystemExit!)",
+    "    if os.path.exists(READY):",
+    "        try:",
+    "            with open(READY, encoding='utf-8') as fh:",
+    "                d = json.load(fh)",
+    "            if d.get('status') == 'ready' and d.get('url') and d.get('token'):",
+    "                req = urllib.request.Request('http://127.0.0.1:8765/health', headers={'Authorization': 'Bearer ' + d['token']})",
+    "                with urllib.request.urlopen(req, timeout=2.5) as r:",
+    "                    if r.status == 200:",
+    "                        print('JARVIS_BOOT:' + json.dumps({'reused': True, 'ready': d}))",
+    "                        return",
+    "        except Exception:",
+    "            pass",
     "",
-    "# 3) Pobierz aktualny JARVIS_COLAB_LIVE_PHONE.ipynb z GitHub i wyodrebnij Cell 1",
-    "nb_raw = None",
-    "last_err = ''",
-    "for u in CFG['nb_urls']:",
-    "    try:",
-    "        with urllib.request.urlopen(u, timeout=25) as r:",
-    "            nb_raw = r.read().decode('utf-8')",
-    "            break",
-    "    except Exception as exc:",
-    "        last_err = str(exc)",
-    "if not nb_raw:",
-    "    raise RuntimeError('Nie udalo sie pobrac notebooka JARVIS z GitHub: ' + last_err)",
-    "nb = json.loads(nb_raw)",
-    "code_cells = [c for c in nb.get('cells', []) if c.get('cell_type') == 'code']",
-    "src = ''.join(code_cells[0].get('source', []))",
-    "open(SCRIPT, 'w', encoding='utf-8').write(src)",
+    "    # 2) Jesli juz trwa uruchamianie (zywy, niezombi PID z ostatnich 8 min) -> nie duplikuj procesu!",
+    "    if os.path.exists(READY):",
+    "        try:",
+    "            with open(READY, encoding='utf-8') as fh:",
+    "                d = json.load(fh)",
+    "            pid = int(d.get('pid') or 0)",
+    "            age = time.time() - float(d.get('updated_at') or 0)",
+    "            if _pid_alive(pid) and age < 480 and d.get('status') in ('booting', 'opening_tunnel'):",
+    "                print('JARVIS_BOOT:' + json.dumps({'already_booting': True, 'pid': pid, 'state': d}))",
+    "                return",
+    "        except Exception:",
+    "            pass",
     "",
-    "env = os.environ.copy()",
-    "env['JARVIS_HEADLESS'] = '1'",
-    "env['JARVIS_READY_FILE'] = READY",
-    "env['JARVIS_MODEL_CHOICE'] = CFG['model']",
-    "env['JARVIS_IDLE_STOP_MIN'] = str(CFG['idle_stop_min'])",
-    "env['JARVIS_TTS_VOICE'] = CFG['tts_voice']",
-    "env['JARVIS_ENABLE_IMAGE_GEN'] = CFG['enable_image_gen']",
-    "env['PYTHONUNBUFFERED'] = '1'",
-    "json.dump({'status': 'booting', 'updated_at': int(time.time()), 'detail': 'Pobrano kod serwera — uruchamiam proces GPU w tle…'}, open(READY, 'w', encoding='utf-8'))",
-    "log_f = open(LOG, 'wb')",
-    "proc = subprocess.Popen([sys.executable, '-u', SCRIPT], env=env, stdin=subprocess.DEVNULL, stdout=log_f, stderr=subprocess.STDOUT, start_new_session=True)",
-    "print('JARVIS_BOOT:' + json.dumps({'started': True, 'pid': proc.pid}))",
+    "    # 3) Pobierz aktualny JARVIS_COLAB_LIVE_PHONE.ipynb z GitHub i wyodrebnij Cell 1",
+    "    nb_raw = None",
+    "    last_err = ''",
+    "    for u in CFG['nb_urls']:",
+    "        try:",
+    "            req = urllib.request.Request(u, headers={'User-Agent': 'JARVIS-Colab-Boot/1.0'})",
+    "            with urllib.request.urlopen(req, timeout=25) as r:",
+    "                nb_raw = r.read().decode('utf-8')",
+    "                break",
+    "        except Exception as exc:",
+    "            last_err = f'{type(exc).__name__}: {exc}'",
+    "    if not nb_raw:",
+    "        raise RuntimeError('Nie udalo sie pobrac notebooka JARVIS z GitHub: ' + last_err)",
+    "    nb = json.loads(nb_raw)",
+    "    code_cells = [c for c in nb.get('cells', []) if c.get('cell_type') == 'code']",
+    "    if not code_cells:",
+    "        raise RuntimeError('Pobrany notebook JARVIS nie zawiera komorek kodu Python.')",
+    "    src = ''.join(code_cells[0].get('source', []))",
+    "    with open(SCRIPT, 'w', encoding='utf-8') as sf:",
+    "        sf.write(src)",
+    "",
+    "    env = os.environ.copy()",
+    "    env['JARVIS_HEADLESS'] = '1'",
+    "    env['JARVIS_READY_FILE'] = READY",
+    "    env['JARVIS_MODEL_CHOICE'] = CFG['model']",
+    "    env['JARVIS_IDLE_STOP_MIN'] = str(CFG['idle_stop_min'])",
+    "    env['JARVIS_TTS_VOICE'] = CFG['tts_voice']",
+    "    env['JARVIS_ENABLE_IMAGE_GEN'] = CFG['enable_image_gen']",
+    "    env['PYTHONUNBUFFERED'] = '1'",
+    "    with open(LOG, 'wb') as log_f:",
+    "        proc = subprocess.Popen([sys.executable, '-u', SCRIPT], env=env, stdin=subprocess.DEVNULL, stdout=log_f, stderr=subprocess.STDOUT, start_new_session=True)",
+    "    with open(READY, 'w', encoding='utf-8') as rf:",
+    "        json.dump({'status': 'booting', 'pid': proc.pid, 'updated_at': int(time.time()), 'detail': 'Pobrano kod serwera — uruchamiam proces GPU w tle…'}, rf)",
+    "    time.sleep(0.6)",
+    "    rc = proc.poll()",
+    "    if rc is not None:",
+    "        tail = ''",
+    "        try:",
+    "            with open(LOG, encoding='utf-8', errors='replace') as lf:",
+    "                tail = '\\n'.join(lf.read().splitlines()[-12:])",
+    "        except Exception:",
+    "            pass",
+    "        with open(READY, 'w', encoding='utf-8') as rf:",
+    "            json.dump({'status': 'error', 'pid': proc.pid, 'updated_at': int(time.time()), 'error': tail or f'Proces zakonczyl sie kodem {rc}'}, rf)",
+    "        print('JARVIS_BOOT:' + json.dumps({'failed': True, 'returncode': rc, 'tail': tail}))",
+    "        return",
+    "    print('JARVIS_BOOT:' + json.dumps({'started': True, 'pid': proc.pid}))",
+    "",
+    "_jarvis_colab_boot()",
   ].join("\n");
 }
 
@@ -1209,15 +1243,37 @@ const POLL_READY_PY = [
   "import json, os",
   "p = '/tmp/jarvis_colab_ready.json'",
   "logp = '/tmp/jarvis_colab_boot.log'",
-  "state = json.load(open(p, encoding='utf-8')) if os.path.exists(p) else {'status': 'booting'}",
+  "state = {'status': 'booting'}",
+  "if os.path.exists(p):",
+  "    try:",
+  "        with open(p, encoding='utf-8') as fh:",
+  "            state = json.load(fh)",
+  "    except Exception:",
+  "        pass",
+  "alive = True",
+  "pid = int(state.get('pid') or 0)",
+  "if pid > 1 and state.get('status') in ('booting', 'opening_tunnel'):",
+  "    try:",
+  "        os.kill(pid, 0)",
+  "    except Exception:",
+  "        alive = False",
+  "    if alive:",
+  "        try:",
+  "            with open(f'/proc/{pid}/stat', encoding='utf-8') as sf:",
+  "                st = sf.read().split(')')[-1].strip().split()",
+  "                if st and st[0] == 'Z':",
+  "                    alive = False",
+  "        except Exception:",
+  "            pass",
   "tail = ''",
   "if os.path.exists(logp):",
   "    try:",
-  "        lines = open(logp, encoding='utf-8', errors='replace').read().splitlines()",
-  "        tail = '\\n'.join(lines[-4:])",
+  "        with open(logp, encoding='utf-8', errors='replace') as lf:",
+  "            lines = lf.read().splitlines()",
+  "            tail = '\\n'.join(lines[-8:])",
   "    except Exception:",
   "        pass",
-  "print('JARVIS_POLL:' + json.dumps({'state': state, 'tail': tail}))",
+  "print('JARVIS_POLL:' + json.dumps({'state': state, 'tail': tail, 'alive': alive}))",
 ].join("\n");
 
 function extractTaggedJson(stdout: string, prefix: string): Record<string, unknown> | null {
@@ -1492,12 +1548,54 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
       { session: sessionName, code: bootCode, executionId: makeUuidV4() },
       { ...auth, timeoutMs: 90_000, maxAttempts: 3 },
     );
+    const stripAnsi = (raw: string): string => {
+      const esc = String.fromCharCode(27);
+      return String(raw || "")
+        .split(esc)
+        .map((part, idx) => (idx === 0 ? part : part.replace(/^\[[0-9;]*[A-Za-z]/, "")))
+        .join("");
+    };
+
+    const bootStdout = String(bootRes.stdout || "");
+    const bootStderr = String(bootRes.stderr || "");
+    const bootTag = extractTaggedJson(bootStdout, "JARVIS_BOOT:");
+
     if (bootRes.executionError) {
-      const errObj = bootRes.executionError as { evalue?: string; ename?: string };
-      throw new Error(`Błąd startu serwera na Colabie: ${errObj.ename || "Error"}: ${errObj.evalue || ""}`);
+      const errObj = (typeof bootRes.executionError === "object" && bootRes.executionError !== null
+        ? bootRes.executionError
+        : { value: String(bootRes.executionError) }) as {
+        name?: string;
+        value?: string;
+        ename?: string;
+        evalue?: string;
+        message?: string;
+        traceback?: string[];
+      };
+      const errName = stripAnsi(String(errObj.name || errObj.ename || "")).trim();
+      const errVal = stripAnsi(String(errObj.value || errObj.evalue || errObj.message || "")).trim();
+      const isZeroSystemExit = errName === "SystemExit" && (errVal === "" || errVal === "0");
+
+      if (!(isZeroSystemExit && bootTag)) {
+        const tbTail = Array.isArray(errObj.traceback)
+          ? stripAnsi(errObj.traceback.slice(-3).join(" | ")).replace(/\s+/g, " ").trim().slice(-240)
+          : "";
+        const stderrTail = stripAnsi(bootStderr).replace(/\s+/g, " ").trim().slice(-180);
+        const detail =
+          [errName && errVal ? `${errName}: ${errVal}` : errVal || errName, tbTail, stderrTail]
+            .filter(Boolean)
+            .join(" — ")
+            .slice(0, 320) || "nieznany wyjątek w kernelu Colab";
+        throw new Error(`Błąd startu serwera na Colabie: ${detail}`);
+      }
     }
 
-    const bootTag = extractTaggedJson(String(bootRes.stdout || ""), "JARVIS_BOOT:");
+    if (bootTag?.failed) {
+      const failTail = stripAnsi(String(bootTag.tail || "")).replace(/\s+/g, " ").trim().slice(-260);
+      throw new Error(
+        `Serwer JARVIS na Colabie przerwał start (kod ${String(bootTag.returncode ?? "?")})${failTail ? `: ${failTail}` : "."}`,
+      );
+    }
+
     let readyPayload: Record<string, unknown> | null =
       bootTag?.reused && bootTag.ready && typeof bootTag.ready === "object"
         ? (bootTag.ready as Record<string, unknown>)
@@ -1521,13 +1619,19 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
         : {}) as Record<string, unknown>;
       const statusStr = String(stObj.status || "booting");
       const detailStr = String(stObj.detail || "").trim();
+      const tailStr = stripAnsi(String(polled?.tail || "")).replace(/\s+/g, " ").trim().slice(-240);
 
       if (statusStr === "ready" && (stObj.pairing_code || (stObj.url && stObj.token))) {
         readyPayload = stObj;
         break;
       }
       if (statusStr === "error") {
-        throw new Error(String(stObj.error || detailStr || "Serwer JARVIS na Colabie zakończył się błędem."));
+        throw new Error(String(stObj.error || detailStr || tailStr || "Serwer JARVIS na Colabie zakończył się błędem."));
+      }
+      if (polled?.alive === false && statusStr !== "ready") {
+        throw new Error(
+          `Proces serwera JARVIS na Colabie zatrzymał się przed otwarciem tunelu${tailStr ? `: ${tailStr}` : "."}`,
+        );
       }
 
       emit({
