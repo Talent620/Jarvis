@@ -36,15 +36,21 @@ describe("Android native UX — sprzętowy przycisk Wstecz (LIFO) i potwierdzeni
 });
 
 describe("Android Java plugins — inwarianty NativeTtsPlugin i WakeWordService", () => {
-  it("NativeTtsPlugin używa UtteranceProgressListener i USAGE_ASSISTANT (brak natychmiastowego resolve przed końcem mowy)", () => {
+  it("NativeTtsPlugin używa UtteranceProgressListener i toru USAGE_MEDIA/STREAM_MUSIC (brak natychmiastowego resolve przed końcem mowy)", () => {
     const java = readFileSync(
       new URL("../android/app/src/main/java/net/serwer256/jarvis/NativeTtsPlugin.java", import.meta.url),
       "utf8",
     );
     expect(java).toContain("UtteranceProgressListener");
-    expect(java).toContain("USAGE_ASSISTANT");
+    // USAGE_ASSISTANT bywa wyciszany na Samsungach (tryb dzwonka/DND) → mowa idzie torem multimediów.
+    expect(java).toContain("USAGE_MEDIA");
+    expect(java).not.toContain("USAGE_ASSISTANT");
+    expect(java).toContain("KEY_PARAM_STREAM");
+    expect(java).toContain("STREAM_MUSIC");
     expect(java).toContain("CONTENT_TYPE_SPEECH");
     expect(java).toContain("resolveActiveNow()");
+    // speak() przed onInit() jest kolejkowany, a nie odrzucany.
+    expect(java).toContain("pendingCall");
   });
 
   it("WakeWordService ma backoff błędów, strażnika uprawnień, isRunning i czyści handler w onDestroy", () => {

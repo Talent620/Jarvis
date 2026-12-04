@@ -10,6 +10,7 @@ import { budgetGate, budgetGateExternal } from "./autocore/budget";
 import { keyUsable } from "./autocore/health";
 import { reportOutcome, resolveService, resolveVoiceEngine } from "./autocore/gateway";
 import {
+  getSharedAudioContext,
   isNavigatorOffline,
   registerAndroidAudioUnlock,
   streamingTtsQueue,
@@ -356,27 +357,46 @@ function playUrlEnded(url: string, fx?: boolean, signal?: AbortSignal, maxFallba
     audio.onended = () => finish(true);
     audio.onerror = () => finish(false);
     try {
-      levelCtx = levelCtx || new (window.AudioContext || (window as any).webkitAudioContext)();
-      const ctx = levelCtx;
-      if (ctx.state === "suspended") void ctx.resume().catch(() => {});
-      srcNode = ctx.createMediaElementSource(audio);
-      const head: AudioNode = fx ? kapitanFxChain(ctx, srcNode) : srcNode;
-      fxOut = fx ? head : null;
-      const analyser = ctx.createAnalyser();
-      analyserNode = analyser;
-      analyser.fftSize = 256;
-      head.connect(ctx.destination);
-      head.connect(analyser);
-      const data = new Uint8Array(analyser.frequencyBinCount);
-      const tick = () => {
-        if (done) return;
-        analyser.getByteTimeDomainData(data);
-        let sum = 0;
-        for (const v of data) { const c = (v - 128) / 128; sum += c * c; }
-        setLevel(Math.min(1, Math.sqrt(sum / data.length) * 3));
-        levelRaf = requestAnimationFrame(tick);
-      };
-      tick();
+      if (fx) {
+        levelCtx = getSharedAudioContext() || levelCtx || new (window.AudioContext || (window as any).webkitAudioContext)();
+        const ctx = levelCtx;
+        if (ctx.state === "suspended") void ctx.resume().catch(() => {});
+        if (ctx.state === "running") {
+          srcNode = ctx.createMediaElementSource(audio);
+          const head: AudioNode = kapitanFxChain(ctx, srcNode);
+          fxOut = head;
+          const analyser = ctx.createAnalyser();
+          analyserNode = analyser;
+          analyser.fftSize = 256;
+          head.connect(ctx.destination);
+          head.connect(analyser);
+          const data = new Uint8Array(analyser.frequencyBinCount);
+          const tick = () => {
+            if (done) return;
+            analyser.getByteTimeDomainData(data);
+            let sum = 0;
+            for (const v of data) { const c = (v - 128) / 128; sum += c * c; }
+            setLevel(Math.min(1, Math.sqrt(sum / data.length) * 3));
+            levelRaf = requestAnimationFrame(tick);
+          };
+          tick();
+        }
+      }
+      if (!srcNode && typeof requestAnimationFrame === "function") {
+        let envPhase = 0.5;
+        const tickEnv = () => {
+          if (done) return;
+          if (!audio.paused && !audio.ended) {
+            envPhase += 0.22;
+            const v = 0.28 + 0.36 * Math.abs(Math.sin(envPhase)) * (0.65 + 0.35 * Math.sin(envPhase * 2.3));
+            setLevel(Math.min(1, v));
+          } else {
+            setLevel(0);
+          }
+          levelRaf = requestAnimationFrame(tickEnv);
+        };
+        tickEnv();
+      }
     } catch {
       /* bez wizualizacji */
     }
@@ -447,7 +467,7 @@ export async function geminiSpeak(text: string, voiceName?: string, inheritedTok
             },
           }),
         },
-        30000,
+        6500,
       );
       if (!res.ok) {
         reportOutcome("gemini", "gemini-2.5-flash-preview-tts", key, false, { error: Object.assign(new Error(`Gemini TTS (${res.status})`), { status: res.status }) });
@@ -480,9 +500,13 @@ export async function geminiSpeak(text: string, voiceName?: string, inheritedTok
       next = i + 1 < chunks.length ? synth(chunks[i + 1]) : Promise.resolve(null);
       if (url) {
         const ok = await playUrlEnded(url);
-        if (!ok || token !== getSpeakToken()) {
+        if (token !== getSpeakToken()) {
           void next.then((u) => { if (u) { try { URL.revokeObjectURL(u); } catch { /* ignore */ } } });
-          return true; // przerwane odtwarzanie
+          return true; // przerwane odtwarzanie (stop/barge-in)
+        }
+        if (!ok) {
+          void next.then((u) => { if (u) { try { URL.revokeObjectURL(u); } catch { /* ignore */ } } });
+          return i > 0; // błąd odtwarzania / blokada autoplay na 1. kawałku → natychmiastowy fallback na NativeTTS
         }
       }
     }
@@ -505,6 +529,15 @@ export const TTS_VOICES: { id: string; label: string }[] = [
 
 async function geminiTts(text: string, settings: Settings, inheritedToken?: number): Promise<boolean> {
   return geminiSpeak(text, settings.geminiVoice?.trim() || "Charon", inheritedToken);
+}
+
+function resolveModalVoiceKey(raw?: string): string | undefined {
+  const parts = String(raw || "")
+    .split(/[\r\n,]+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (!parts.length) return undefined;
+  return parts.find((p) => /^jvllm_/i.test(p)) || parts[0];
 }
 
 export type VoiceMode = "system" | "gemini" | "eleven" | "openai" | "modal" | "fish" | "local";
@@ -587,6 +620,7 @@ export async function speak(text: string, settings: Settings, opts: { systemOver
   // JEDEN jednoznaczny wybór silnika (voiceMode) — koniec „walki flag". Każdy premium tor
   // przy braku sieci/klucza spada automatycznie na natywny TTS offline.
   const mode = resolveVoiceMode(settings);
+  const modalVoiceKey = resolveModalVoiceKey(settings.keys?.modal);
   // Czy wybrano PREMIUM/LOCAL z kluczem i mamy sieć? Gdy brak sieci/klucza → cichy fallback na natywny TTS.
   const premiumWithKey =
     !offline && (
@@ -620,7 +654,7 @@ export async function speak(text: string, settings: Settings, opts: { systemOver
           model: "s1",
         },
         body: JSON.stringify({ text, reference_id: settings.fishAudioVoiceId, format: "mp3" }),
-      }, 30000);
+      }, 6500);
       if (myToken !== getSpeakToken()) return; // nowsza tura przejęła w czasie pobierania
       if (await playFromResponse(res, fx)) {
         reportOutcome("fish", "fish-s1", settings.fishAudioApiKey, true, { latencyMs: Date.now() - t0, units: text.length });
@@ -674,12 +708,23 @@ export async function speak(text: string, settings: Settings, opts: { systemOver
     if (ok || myToken !== getSpeakToken()) return;
   }
 
+  // Naturalny polski głos neuronowy na podłączonym Google Colab GPU (0 zł, bez dodatkowych kluczy; tryb system/gemini/modal)
+  if (!offline && !opts.systemOverride && (mode === "system" || mode === "gemini" || mode === "modal") && isColabVoiceTtsReady()) {
+    const ok = await streamingTtsQueue.speak(
+      text,
+      (sentence, signal) => synthesizeColabTtsChunk(sentence, { speed: settings.voiceRate, signal }),
+      playBlob,
+    );
+    if (ok || myToken !== getSpeakToken()) return;
+  }
+
   // Streaming TTS zdanie-po-zdaniu: własny serwer Modal Voice — działa zarówno w trybie „modal",
   // jak i automatycznie w trybie domyślnym „system", gdy podpięto Modal Voice PL (bez Colaba).
   if (
     !offline &&
+    !opts.systemOverride &&
     settings.modalVoiceUrl?.trim() &&
-    Boolean(settings.keys?.modal?.trim()) &&
+    Boolean(modalVoiceKey) &&
     (mode === "modal" || (mode === "system" && !isColabVoiceTtsReady())) &&
     budgetGate("modal", "modal-voice").allowed
   ) {
@@ -689,36 +734,25 @@ export async function speak(text: string, settings: Settings, opts: { systemOver
       (sentence, signal) =>
         synthesizeModalVoiceTtsChunk(sentence, {
           modalVoiceUrl: settings.modalVoiceUrl || "",
-          apiKey: settings.keys?.modal?.trim() || undefined,
+          apiKey: modalVoiceKey,
           language: "pl",
           signal,
         }),
       playBlob,
     );
-    reportOutcome("modal", "modal-voice", settings.keys?.modal?.trim() || "modal", ok, { latencyMs: Date.now() - t0 });
+    reportOutcome("modal", "modal-voice", modalVoiceKey || "modal", ok, { latencyMs: Date.now() - t0 });
     if (ok || myToken !== getSpeakToken()) return;
   }
 
   // Darmowy, wysokiej jakości głos przez Gemini TTS (gdy wybrany, online i jest klucz).
   const ttsSvc = resolveService("tts");
-  if (!offline && mode === "gemini" && ttsSvc.allowed && primaryKey("gemini")) {
+  if (!offline && !opts.systemOverride && mode === "gemini" && ttsSvc.allowed && primaryKey("gemini")) {
     if (await geminiTts(text, settings, myToken)) return;
   }
 
-  // Naturalny polski głos neuronowy na podłączonym Google Colab GPU (0 zł, bez dodatkowych kluczy; cichy fallback na systemowy)
-  if (!offline && !opts.systemOverride && mode === "system" && isColabVoiceTtsReady()) {
-    const ok = await streamingTtsQueue.speak(
-      text,
-      (sentence, signal) => synthesizeColabTtsChunk(sentence, { speed: settings.voiceRate, signal }),
-      playBlob,
-    );
-    if (ok || myToken !== getSpeakToken()) return;
-  }
-
-  // Wybrany głos (premium/local) NIE zabrzmiał. Zamiast po cichu przełączyć na systemowy —
-  // uszanuj politykę: „ask" (domyślnie) → zapytaj i NIE zmieniaj przypiętego głosu.
-  // Gdy brak sieci lub brak klucza (`premiumWithKey === false`) → automatyczny fallback na natywny TTS offline.
-  if (myToken === getSpeakToken() && voiceFallbackDecision({ policy: settings.voiceFallbackPolicy, premiumFailed: premiumWithKey, systemOverride: opts.systemOverride }) === "notify") {
+  // Wybrany głos (premium/local) NIE zabrzmiał. Gdy polityka nie jest jawnie ustawiona na „ask",
+  // przechodzimy automatycznie na niezawodny natywny TTS Androida/systemu, zamiast milczeć.
+  if (myToken === getSpeakToken() && voiceFallbackDecision({ policy: settings.voiceFallbackPolicy ?? "system", premiumFailed: premiumWithKey, systemOverride: opts.systemOverride }) === "notify") {
     voiceUnavailableHandler?.({
       engine: mode,
       label: activeVoiceLabel(settings),

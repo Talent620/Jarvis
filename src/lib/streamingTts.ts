@@ -168,8 +168,11 @@ export class StreamingTtsQueue {
 
         if (blob) {
           const played = await playBlob(blob, controller.signal);
-          if (!played || myGen !== this.generation || controller.signal.aborted) {
+          if (myGen !== this.generation || controller.signal.aborted) {
             return true;
+          }
+          if (!played) {
+            return i > 0;
           }
         }
       }
@@ -185,9 +188,9 @@ export class StreamingTtsQueue {
 
 export const streamingTtsQueue = new StreamingTtsQueue();
 
-// --- Adaptery dostawców neuralnego TTS (PL, niskie opóźnienie + twardy limit 25 s) ---
+// --- Adaptery dostawców neuralnego TTS (PL, niskie opóźnienie + twardy limit 5.5 s) ---
 
-const CHUNK_TIMEOUT_MS = 25_000;
+const CHUNK_TIMEOUT_MS = 5_500;
 
 async function fetchWithChunkTimeout(
   doFetch: typeof fetch,

@@ -75,11 +75,25 @@ export function makeOpenAICompatible(
     // Ollama dokłada tu keep_alive/options (Zadanie 4).
     // Niektóre modele lokalne (np. dolphin-mistral) NIE obsługują narzędzi i odrzucają request
     // z `tools` błędem 400. Trzymamy to przełączalnie i przy takim błędzie ponawiamy BEZ tools.
+    const isModalServerless = /\.modal\.run/i.test(endpoint);
+    const isGpuRemote = isModalServerless || /trycloudflare\.com|ngrok|127\.0\.0\.1:8765/i.test(endpoint);
     let useTools = hasTools;
+    const isMinimalVoice = ctx.reasoningProfile === "minimal";
+    const maxTokensCap = isMinimalVoice ? 384 : 8192;
+    const extraNoThink =
+      isMinimalVoice && isGpuRemote && /qwen3/i.test(model)
+        ? { chat_template_kwargs: { enable_thinking: false } }
+        : {};
     const body = (): Record<string, unknown> =>
-      // Budżet odpowiedzi: 8192 (a nie 2048) — pełna strona WWW nie mieści się w 2048 tokenach i była
-      // ucinana. To tylko GÓRNY limit (model stopuje sam, gdy skończy) — bez wpływu na krótkie odpowiedzi.
-      ({ model, messages, ...(useTools ? { tools, tool_choice: "auto" } : {}), max_tokens: 8192, ...(opts.extraBody || {}) });
+      // Budżet odpowiedzi: 384 w trybie szybkim głosowym (minimal) albo 8192 dla pełnych odpowiedzi / stron WWW.
+      ({
+        model,
+        messages,
+        ...(useTools ? { tools, tool_choice: "auto" } : {}),
+        max_tokens: maxTokensCap,
+        ...extraNoThink,
+        ...(opts.extraBody || {}),
+      });
 
     const makeApiError = (res: Response, data: { error?: { message?: string }; detail?: string } | null): Error => {
       const msg = data?.error?.message || (typeof data?.detail === "string" ? data.detail : "") || "Błąd API";
@@ -90,8 +104,6 @@ export function makeOpenAICompatible(
       return err;
     };
 
-    const isModalServerless = /\.modal\.run/i.test(endpoint);
-    const isGpuRemote = isModalServerless || /trycloudflare\.com|ngrok/i.test(endpoint);
     const reqTimeoutMs = isGpuRemote ? 180_000 : 120_000;
     const sleepAbortable = (ms: number, signal?: AbortSignal): Promise<void> =>
       new Promise((resolve, reject) => {

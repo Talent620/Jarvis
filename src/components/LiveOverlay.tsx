@@ -812,8 +812,8 @@ export default function LiveOverlay({
     } else if (Array.isArray(recentMessages) && recentMessages.length > 0) {
       const seed: Msg[] = recentMessages
         .filter((m) => (m.role === "user" || m.role === "assistant") && m.text.trim())
-        .slice(-6)
-        .map((m) => ({ role: m.role, content: m.text.trim() }));
+        .slice(-4)
+        .map((m) => ({ role: m.role, content: m.text.trim().slice(0, 280) }));
       if (seed.length > 0) loop.seedHistory(seed);
     }
     loopRef.current = loop;

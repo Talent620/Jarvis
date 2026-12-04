@@ -16,7 +16,7 @@ import {
   shutdownColabRemote,
 } from "./jarvisLiveClient";
 import { extractColabPairingUrl } from "./intents";
-import { getColabUsageSummary, recordColabHealthSample, setActualColabBalance } from "./colabTelemetry";
+import { getColabUsageSummary, recordColabHealthSample, setActualColabBalance, setColabLiveSnapshot } from "./colabTelemetry";
 import { getModalStatus, isModalServerlessUrl } from "./modalControl";
 import type { Settings } from "../types";
 
@@ -107,6 +107,11 @@ function notify(): void {
 
 function setRuntimeStatus(next: ColabRuntimeStatus): ColabRuntimeStatus {
   runtimeStatus = next;
+  setColabLiveSnapshot({
+    configured: next.configured,
+    state: next.state,
+    tokensPerSec: next.tokensPerSec,
+  });
   notify();
   return getColabStatus();
 }
@@ -377,16 +382,23 @@ export async function connectColabFromInput(rawInput: string): Promise<ColabConn
 
   consecutiveSilentHealthFails = 0;
   const resolvedModel = probe.model || parsed.model || "dphn/Dolphin-Mistral-24B-Venice-Edition";
-  const resolvedUncensored = probe.uncensored ?? isUncensored(resolvedModel);
+  const resolvedRoleplayUncensored = /dolphin|cydonia|euryale|lumimaid/i.test(resolvedModel);
   const cur = store.settings;
+  const preservedJvllm = String(cur.keys?.modal || "")
+    .split(/[\r\n,]+/)
+    .map((p) => p.trim())
+    .find((p) => /^jvllm_/i.test(p));
+  const nextModalKey = preservedJvllm && preservedJvllm !== parsed.token
+    ? `${parsed.token}\n${preservedJvllm}`
+    : parsed.token;
   store.setSettings({
     provider: "modal",
     model: resolvedModel,
     modalUrl: `${parsed.url}/v1`,
     onDeviceOnly: false,
     freeMode: false,
-    ...(resolvedUncensored ? { unfilteredLocal: true } : {}),
-    keys: { ...cur.keys, modal: parsed.token },
+    ...(resolvedRoleplayUncensored ? { unfilteredLocal: true } : {}),
+    keys: { ...cur.keys, modal: nextModalKey },
   });
 
   if (

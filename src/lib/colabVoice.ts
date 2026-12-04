@@ -44,7 +44,7 @@ export async function synthesizeColabTtsChunk(
   if (!base || !token) return null;
 
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs || 18_000);
+  const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs || 5_000);
   const onOuterAbort = () => ctrl.abort();
   opts.signal?.addEventListener("abort", onOuterAbort, { once: true });
 

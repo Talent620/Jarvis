@@ -554,7 +554,7 @@ export class ConversationLoop {
 
     const colabActive = store.settings?.provider === "modal" && isColabTunnelUrl(store.settings?.modalUrl);
     const useProgressive = Boolean(this.opts.progressiveTts && !this.opts.verify && !this.opts.insight);
-    const defaultStallMs = colabActive || useProgressive ? 16_000 : 9000;
+    const defaultStallMs = 6_500;
 
     // Watchdog czasu: gdy myślenie się przeciąga i nie ma jeszcze tokenów, daj sygnał (bez zagłuszania realnej mowy).
     let stalled = false;
@@ -610,7 +610,7 @@ export class ConversationLoop {
           prepareText: (raw) => shapePolishForNeuralTts(formatForSpokenPolish(raw, 2)),
           fallbackSpeak: async (sentence) => {
             if (this.closed || myTurn !== this.turnSeq) return;
-            await speak(sentence, ttsSettings);
+            await speak(sentence, ttsSettings, { systemOverride: true });
           },
           onFirstAudio: (engineName) => {
             if (firstAudioAt === null) firstAudioAt = Date.now();

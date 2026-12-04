@@ -39,14 +39,20 @@ export function isModalReady(s = store.settings): boolean {
 // allowlista proxy/lib/providers.js dopuszcza wyłącznie modal.run i oficjalne API chmurowe —
 // wysłanie tunelu Colab przez proxyUrl kończyło się HTTP 403 i cichym fallbackiem na innego dostawcę!
 function askModal(ctx: AskCtx) {
-  const endpoint = normalizeModalEndpoint(store.settings.modalUrl || "");
+  const s = store.settings;
+  let useCtx = ctx;
+  if (s.ollamaNoThink !== false || ctx.reasoningProfile === "minimal") {
+    const h = injectNoThink(ctx.history, ctx.model);
+    if (h !== ctx.history) useCtx = { ...ctx, history: h };
+  }
+  const endpoint = normalizeModalEndpoint(s.modalUrl || "");
   if (endpoint) {
     const directColab = isColabEndpointUrl(endpoint);
-    return makeOpenAICompatible(endpoint)(directColab ? { ...ctx, proxyUrl: undefined } : ctx);
+    return makeOpenAICompatible(endpoint)(directColab ? { ...useCtx, proxyUrl: undefined } : useCtx);
   }
-  if (ctx.proxyUrl) {
-    const proxyEndpoint = `${ctx.proxyUrl.replace(/\/+$/, "")}/modal`;
-    return makeOpenAICompatible(proxyEndpoint, { extraHeaders: appTokenHeader() })({ ...ctx, proxyUrl: undefined });
+  if (useCtx.proxyUrl) {
+    const proxyEndpoint = `${useCtx.proxyUrl.replace(/\/+$/, "")}/modal`;
+    return makeOpenAICompatible(proxyEndpoint, { extraHeaders: appTokenHeader() })({ ...useCtx, proxyUrl: undefined });
   }
   return Promise.reject(
     new Error("Brak adresu Modal Brain — wpisz URL https://…modal.run/v1 w ⚙ → Mózg (lub skonfiguruj BFF)."),

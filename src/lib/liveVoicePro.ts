@@ -851,6 +851,15 @@ export interface LiveNeuralSynthResolution {
   synth: BlobSynthesizer;
 }
 
+function resolveModalVoiceApiKey(raw?: string): string | undefined {
+  const parts = String(raw || "")
+    .split(/[\r\n,]+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (!parts.length) return undefined;
+  return parts.find((p) => /^jvllm_/i.test(p)) || parts[0];
+}
+
 /**
  * Wybiera aktywny silnik syntezy neuronowej zwracający `Blob` (do 0-ms pipelined prefetchu)
  * z dynamiczną mikro-prozodią emocjonalną per zdanie (Colab Neural / Modal Voice / ElevenLabs / OpenAI).
@@ -898,33 +907,8 @@ export function resolveLiveNeuralSynthesizer(
     };
   }
 
-  // Modal Voice (deploy/modal_voice.py): szybki Edge Neural PL (~200 ms) zamiast wolnego Gemini REST TTS!
-  // Aktywny w trybie "modal" (także bez klucza) oraz w "gemini" / "system" gdy skonfigurowano Modal Voice i klucz Modal.
-  if (
-    settings.modalVoiceUrl?.trim() &&
-    (mode === "modal" || ((mode === "gemini" || (mode === "system" && !isColabVoiceTtsReady())) && Boolean(settings.keys?.modal?.trim()))) &&
-    budgetGate("modal", "modal-voice").allowed
-  ) {
-    return {
-      engine: /zofia/i.test(preferredPlVoice) ? "Modal Voice · Zofia" : "Modal Voice · Marek",
-      synth: (sentence, signal) => {
-        const emo = resolveSentenceEmotionProsody(sentence, { ...prosody, rate: effectiveRate });
-        return synthesizeModalVoiceTtsChunk(sentence, {
-          modalVoiceUrl: settings.modalVoiceUrl || "",
-          apiKey: settings.keys?.modal?.trim() || undefined,
-          language: "pl",
-          voice: preferredPlVoice,
-          speed: emo.rate,
-          pitchHz: emo.pitchHz,
-          exaggeration: emo.exaggeration,
-          signal,
-        });
-      },
-    };
-  }
-
-  // Priorytet dla Colab Neural PL (0 zł, bez dodatkowych kluczy) z dynamiczną mikro-prozodią emocjonalną per zdanie
-  if (isColabVoiceTtsReady() && (mode === "system" || mode === "gemini")) {
+  // Priorytet dla Colab Neural PL (0 zł, bez dodatkowych kluczy) także w trybie "modal", gdy tunel Colab jest aktywny
+  if (isColabVoiceTtsReady() && (mode === "system" || mode === "gemini" || mode === "modal")) {
     return {
       engine: /zofia/i.test(preferredPlVoice) ? "Colab Neural Zofia" : "Colab Neural Marek",
       synth: (sentence, signal) => {
@@ -939,10 +923,39 @@ export function resolveLiveNeuralSynthesizer(
     };
   }
 
+  // Modal Voice (deploy/modal_voice.py): szybki Edge Neural PL (~200 ms) zamiast wolnego Gemini REST TTS!
+  // Aktywny w trybie "modal" (także bez klucza) oraz w "gemini" / "system" gdy skonfigurowano Modal Voice i klucz Modal.
+  const modalApiKey = resolveModalVoiceApiKey(settings.keys?.modal);
+  if (
+    settings.modalVoiceUrl?.trim() &&
+    (mode === "modal" || ((mode === "gemini" || (mode === "system" && !isColabVoiceTtsReady())) && Boolean(modalApiKey))) &&
+    budgetGate("modal", "modal-voice").allowed
+  ) {
+    return {
+      engine: /zofia/i.test(preferredPlVoice) ? "Modal Voice · Zofia" : "Modal Voice · Marek",
+      synth: (sentence, signal) => {
+        const emo = resolveSentenceEmotionProsody(sentence, { ...prosody, rate: effectiveRate });
+        return synthesizeModalVoiceTtsChunk(sentence, {
+          modalVoiceUrl: settings.modalVoiceUrl || "",
+          apiKey: modalApiKey,
+          language: "pl",
+          voice: preferredPlVoice,
+          speed: emo.rate,
+          pitchHz: emo.pitchHz,
+          exaggeration: emo.exaggeration,
+          signal,
+        });
+      },
+    };
+  }
+
   return null;
 }
 
-/** Domyślny odtwarzacz Blob audio z napędzaniem WebAudio AnalyserNode (pulsujący orb + natychmiastowy abort + watchdog końca). */
+/**
+ * Domyślny odtwarzacz Blob audio z bezpośrednim wyjściem HTMLAudioElement (nigdy nie przekierowuje
+ * przez AudioContext.createMediaElementSource, który w Android WebView potrafi wyciszyć audio!).
+ */
 export function playAudioBlobWithMeter(
   blob: Blob,
   signal: AbortSignal,
@@ -962,8 +975,6 @@ export function playAudioBlobWithMeter(
     }
     let done = false;
     let rafId = 0;
-    let srcNode: MediaElementAudioSourceNode | null = null;
-    let analyser: AnalyserNode | null = null;
     let maxTimer: ReturnType<typeof setTimeout> | null = null;
 
     const finish = (ok: boolean) => {
@@ -975,8 +986,6 @@ export function playAudioBlobWithMeter(
       }
       signal.removeEventListener("abort", onAbort);
       try { audio.pause(); } catch { /* ignore */ }
-      try { srcNode?.disconnect(); } catch { /* ignore */ }
-      try { analyser?.disconnect(); } catch { /* ignore */ }
       try { URL.revokeObjectURL(url); } catch { /* ignore */ }
       if (typeof cancelAnimationFrame === "function" && rafId) cancelAnimationFrame(rafId);
       setLevel(0);
@@ -999,32 +1008,20 @@ export function playAudioBlobWithMeter(
     audio.onended = () => finish(true);
     audio.onerror = () => finish(false);
 
-    try {
-      const ctx = getSharedAudioContext();
-      if (ctx) {
-        if (ctx.state === "suspended") void ctx.resume().catch(() => {});
-        srcNode = ctx.createMediaElementSource(audio);
-        analyser = ctx.createAnalyser();
-        analyser.fftSize = 256;
-        srcNode.connect(ctx.destination);
-        srcNode.connect(analyser);
-        const data = new Uint8Array(analyser.frequencyBinCount);
-        const tick = () => {
-          if (done) return;
-          analyser!.getByteTimeDomainData(data);
-          let sum = 0;
-          for (let i = 0; i < data.length; i++) {
-            const c = (data[i] - 128) / 128;
-            sum += c * c;
-          }
-          setLevel(Math.min(1, Math.sqrt(sum / data.length) * 3.1));
-          rafId = requestAnimationFrame(tick);
-        };
-        tick();
+    // Płynna obwiednia wizualizacji orba bez podpinania AudioContext.createMediaElementSource
+    let envPhase = 0.6;
+    const tickEnv = () => {
+      if (done) return;
+      if (!audio.paused && !audio.ended) {
+        envPhase += 0.22;
+        const v = 0.28 + 0.38 * Math.abs(Math.sin(envPhase)) * (0.65 + 0.35 * Math.sin(envPhase * 2.1));
+        setLevel(Math.min(1, v));
+      } else {
+        setLevel(0);
       }
-    } catch {
-      /* bez wizualizacji RMS — samo audio nadal gra */
-    }
+      rafId = requestAnimationFrame(tickEnv);
+    };
+    if (typeof requestAnimationFrame === "function") tickEnv();
 
     try {
       const p = audio.play();
@@ -1109,6 +1106,9 @@ export class ProgressiveSpeechPipeline {
           this.spokenCount += 1;
           playedNeural = await play(blob, this.controller.signal);
           if (this.cancelled) break;
+          if (!playedNeural) {
+            this.neuralDisabled = true;
+          }
         } else if (this.spokenCount === 0) {
           // Pierwszy chunk neuronowy zawiódł → wyłącz neural w tej turze i przejdź na niezawodny fallback
           this.neuralDisabled = true;

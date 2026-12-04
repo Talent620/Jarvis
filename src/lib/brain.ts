@@ -22,7 +22,7 @@ import {
   isStallOrTimeoutError, isModelMismatchError, isEmptyModelText, humanize, classifyFailoverReason, sanitizeFailReason, PERSONAL_CUES,
 } from "./aiHelpers";
 import { providerShortName } from "./providerNames";
-import { orderedKeys, primaryKey, coolDownKey } from "./keys";
+import { orderedKeys, primaryKey, coolDownKey, ZERO_KEY_SENTINEL } from "./keys";
 import { classifyTask, needsDeepThink, isComplex, logRouteDecision, adaptiveConfidenceThreshold, type TaskKind } from "./modelRouter";
 import { classifyCognitionLocal } from "./cognitiveController";
 import { learnFromUserMessage, correctionRulesBlock } from "./cognitiveRuntime";
@@ -57,7 +57,8 @@ import { budgetFilter, budgetGate, budgetState, recordCall } from "./autocore/bu
 import { discoveredModelsFor } from "./autocore/discovery";
 import { classifyTaskClass, rankForTask, notePrimary, promotionFor, checkRollback, type TaskClass } from "./autocore/router";
 import { registerGatewayExecutor } from "./autocore/gateway";
-import { shouldUseFreeReflexToSaveColabCu } from "./colabTelemetry";
+import { shouldUseFreeReflexToSaveColabCu, getColabLiveSnapshot } from "./colabTelemetry";
+import { getModalStatus, startModalWakeInBackground } from "./modalControl";
 import type { AskCtx, JarvisReply, Msg, ProviderId, FallbackReasonKind } from "./providers/types";
 
 // Retry przy chwilowym błędzie sieci — z WYKŁADNICZYM backoffem + jitterem (do 2 ponowień).
@@ -697,22 +698,25 @@ export function systemPrompt(ctx: PromptContext = {}): string {
     : PERSONAS[s.persona] ?? PERSONAS.classic;
   const extra = s.customPersona.trim() ? `\nDodatkowe wytyczne osobowości: ${s.customPersona.trim()}` : "";
   if (compactLocal) {
+    const isVoiceCompact = Boolean(voiceMode || s.voiceModeProtocol);
     return [
       `Jesteś ${brand()} — osobisty, autonomiczny asystent AI. Zwracasz się do użytkownika per „${userName}". Odpowiadaj zawsze konkretnie i naturalnie po polsku, bez korporacyjnych wstępów.`,
       `Charakter: ${tone}${extra}`,
       adultCreativeDirective,
       `- Gdy masz dopasowane narzędzia — użyj ich; przy błędzie wskaż konkretną przyczynę i gotowe rozwiązanie.`,
-      buildDeepThinkingBlock(userText, { voiceMode: voiceMode ?? !!s.voiceModeProtocol }),
+      isVoiceCompact
+        ? buildVoiceEpistemicCue(userText || "", 240)
+        : buildDeepThinkingBlock(userText, { voiceMode: false }),
       mem0Block,
-      (voiceMode || s.voiceModeProtocol) ? "" : currentKnowledge,
+      isVoiceCompact ? matchVoiceKnowledge(userText || "", 480) : currentKnowledge,
       deepAnalysis ? `\nAnaliza zapytania:\n${deepAnalysis}` : "",
       profile,
       facts,
-      fusionBlock,
+      isVoiceCompact ? "" : fusionBlock,
       worldBlock,
       curatedBlock,
-      projectCtx,
-      journalCtx,
+      isVoiceCompact ? "" : projectCtx,
+      isVoiceCompact ? "" : journalCtx,
     ]
       .filter(Boolean)
       .join("\n");
@@ -1305,6 +1309,44 @@ export async function askJarvis(
   if (prefer && (!localOnly || isKeyless(prefer.provider)) && (prefer.provider === "ollama" ? !!store.settings.ollamaUrl?.trim() : prefer.provider === "webllm" ? !!store.settings.webllmEnabled : !!store.settings.keys[prefer.provider]?.trim())) {
     order = [prefer, ...order.filter((o) => !(o.provider === prefer.provider && o.model === prefer.model))];
   }
+  // Rozmowa na żywo: zawsze gwarantuj zapasowego dostawcę (zero-key OpenRouter), a gdy Modal śpi lub Colab jest offline/<3 tok/s,
+  // przesuń szybkie mózgi chmurowe (Gemini Lite / Groq / xAI / Cerebras / OpenRouter) przed śpiące/wolne GPU!
+  const allowVoiceZeroKeyFallback = Boolean(
+    opts?.voiceMode && !localOnly && !store.settings.freeMode && !lastUser?.image,
+  );
+  if (allowVoiceZeroKeyFallback && order.length > 0 && !order.some((o) => o.provider === "openrouter")) {
+    const usableCount = order.filter((o) => isKeyless(o.provider) || orderedKeys(o.provider).length > 0).length;
+    if (usableCount < 2) {
+      order = [...order, { provider: "openrouter" as ProviderId, model: "meta-llama/llama-3.3-70b-instruct:free" }];
+    }
+  }
+  if (opts?.voiceMode && !lastUser?.image && order[0]?.provider === "modal") {
+    const isModalServ = isModalServerlessEndpoint(store.settings.modalUrl);
+    const isColabEp = isColabModalEndpoint(store.settings.modalUrl);
+    const modalSleeping = isModalServ && getModalStatus().state !== "online";
+    const colabSnap = isColabEp ? getColabLiveSnapshot() : null;
+    const colabSlowOrOffline = Boolean(
+      colabSnap &&
+        colabSnap.updatedAt > 0 &&
+        (colabSnap.state === "offline" ||
+          (typeof colabSnap.tokensPerSec === "number" && colabSnap.tokensPerSec > 0 && colabSnap.tokensPerSec < 3.0)),
+    );
+    if (modalSleeping || colabSlowOrOffline) {
+      if (modalSleeping) {
+        try { void startModalWakeInBackground(); } catch { /* ignore */ }
+      }
+      const FAST_VOICE_CLOUD = new Set<ProviderId>(["gemini", "groq", "xai", "cerebras", "openrouter"]);
+      const fastEntries = order.filter(
+        (o) =>
+          FAST_VOICE_CLOUD.has(o.provider) &&
+          (orderedKeys(o.provider).length > 0 || (allowVoiceZeroKeyFallback && o.provider === "openrouter")),
+      );
+      if (fastEntries.length > 0) {
+        const rest = order.filter((o) => !fastEntries.includes(o));
+        order = [...fastEntries, ...rest];
+      }
+    }
+  }
   if (!order.length) {
     if (store.settings.onDeviceOnly) {
       throw new Error(
@@ -1390,7 +1432,11 @@ export async function askJarvis(
   providerLoop:
   for (let i = 0; i < order.length; i++) {
     const { provider, model } = order[i];
-    const rawKeys = isKeyless(provider) ? ["local"] : orderedKeys(provider);
+    const configuredKeys = isKeyless(provider) ? ["local"] : orderedKeys(provider);
+    const rawKeys =
+      !configuredKeys.length && allowVoiceZeroKeyFallback && provider === "openrouter"
+        ? [ZERO_KEY_SENTINEL]
+        : configuredKeys;
     // Bezpiecznik: dostawcę „otwartego" (świeża seria awarii) pomijamy szybko — ale NIGDY nie
     // zostawiamy pustego łańcucha (ostatniego z listy próbujemy zawsze, jako deska ratunku).
     if ((!providerBreaker.canPass(provider) || !providerUsable(provider) || !modelUsable(provider, model, { needsVision: !!lastUser?.image })) && i < order.length - 1) {
@@ -1452,11 +1498,14 @@ export async function askJarvis(
         // stosujemy TYLKO gdy jest dokąd się przełączyć (kolejny dostawca/klucz).
         // Modal Serverless (*.modal.run) ma dłuższy próg zimnego startu (A100-80GB 72B ~35-90 s).
         const hasFailover = i < order.length - 1 || j < keys.length - 1;
-        const firstWatchdogMs = isModalServerlessAttempt
-          ? STALL_MODAL_FIRST_MS
-          : isColabAttempt
-            ? STALL_COLAB_FIRST_MS
-            : STALL_FIRST_MS;
+        const firstWatchdogMs =
+          opts?.voiceMode && hasFailover
+            ? (isModalServerlessAttempt || isColabAttempt ? 5_500 : 4_500)
+            : isModalServerlessAttempt
+              ? STALL_MODAL_FIRST_MS
+              : isColabAttempt
+                ? STALL_COLAB_FIRST_MS
+                : STALL_FIRST_MS;
         const hardWatchdogMs = isKeyless(provider) && !hasFailover
           ? STALL_LOCAL_HARD_MS
           : isModalServerlessAttempt

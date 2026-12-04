@@ -1,7 +1,9 @@
 package net.serwer256.jarvis;
 
 import android.media.AudioAttributes;
+import android.media.AudioManager;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.speech.tts.TextToSpeech;
@@ -23,18 +25,20 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Natywny silnik mowy Androida — pewniejszy niż Web Speech w WebView.
- * Używa UtteranceProgressListener, dzięki czemu Promise speak() kończy się dopiero
- * po faktycznym wypowiedzeniu zdania (albo barge-in/stop), eliminując echo mikrofonu.
+ * Używa UtteranceProgressListener oraz USAGE_MEDIA/STREAM_MUSIC, dzięki czemu
+ * mowę słychać zawsze pod głośnością mediów i nawet przy starcie przed onInit().
  */
 @CapacitorPlugin(name = "NativeTTS")
 public class NativeTtsPlugin extends Plugin implements TextToSpeech.OnInitListener {
 
     private TextToSpeech tts;
-    private boolean ready = false;
+    private volatile boolean ready = false;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final AtomicInteger seq = new AtomicInteger(0);
     private final Object lock = new Object();
     private PluginCall activeCall = null;
+    private PluginCall pendingCall = null;
+    private Runnable pendingTimeout = null;
     private String activeUtteranceId = null;
     private Runnable safetyTimeout = null;
 
@@ -49,12 +53,21 @@ public class NativeTtsPlugin extends Plugin implements TextToSpeech.OnInitListen
     @Override
     public void onInit(int status) {
         ready = status == TextToSpeech.SUCCESS;
+        PluginCall deferred = null;
+        synchronized (lock) {
+            if (pendingTimeout != null) {
+                mainHandler.removeCallbacks(pendingTimeout);
+                pendingTimeout = null;
+            }
+            deferred = pendingCall;
+            pendingCall = null;
+        }
         if (ready && tts != null) {
             try {
                 tts.setLanguage(new Locale("pl", "PL"));
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                     tts.setAudioAttributes(new AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
                             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                             .build());
                 }
@@ -85,6 +98,12 @@ public class NativeTtsPlugin extends Plugin implements TextToSpeech.OnInitListen
                 });
             } catch (Exception ignored) {
             }
+            if (deferred != null) {
+                final PluginCall callToRun = deferred;
+                mainHandler.post(() -> executeSpeak(callToRun));
+            }
+        } else if (deferred != null) {
+            deferred.reject("TTS niedostępny");
         }
     }
 
@@ -107,11 +126,71 @@ public class NativeTtsPlugin extends Plugin implements TextToSpeech.OnInitListen
     }
 
     private void resolveActiveNow() {
+        PluginCall oldPending = null;
+        synchronized (lock) {
+            if (pendingTimeout != null) {
+                mainHandler.removeCallbacks(pendingTimeout);
+                pendingTimeout = null;
+            }
+            oldPending = pendingCall;
+            pendingCall = null;
+        }
+        if (oldPending != null) {
+            oldPending.resolve();
+        }
         resolveIfMatches(null);
     }
 
     @PluginMethod
     public void speak(PluginCall call) {
+        String text = call.getString("text", "");
+        if (text == null || text.trim().isEmpty()) {
+            call.resolve();
+            return;
+        }
+        if (tts == null) {
+            try {
+                tts = new TextToSpeech(getContext(), this);
+            } catch (Exception ignored) {
+            }
+        }
+        if (tts == null) {
+            call.reject("TTS niedostępny");
+            return;
+        }
+        if (!ready) {
+            PluginCall oldPending = null;
+            synchronized (lock) {
+                if (pendingTimeout != null) {
+                    mainHandler.removeCallbacks(pendingTimeout);
+                    pendingTimeout = null;
+                }
+                oldPending = pendingCall;
+                pendingCall = call;
+                pendingTimeout = () -> {
+                    PluginCall timedOut = null;
+                    synchronized (lock) {
+                        if (pendingCall == call) {
+                            timedOut = pendingCall;
+                            pendingCall = null;
+                            pendingTimeout = null;
+                        }
+                    }
+                    if (timedOut != null) {
+                        timedOut.reject("TTS timeout podczas inicjalizacji");
+                    }
+                };
+                mainHandler.postDelayed(pendingTimeout, 4500L);
+            }
+            if (oldPending != null) {
+                oldPending.resolve();
+            }
+            return;
+        }
+        executeSpeak(call);
+    }
+
+    private void executeSpeak(PluginCall call) {
         if (tts == null || !ready) {
             call.reject("TTS niedostępny");
             return;
@@ -161,7 +240,9 @@ public class NativeTtsPlugin extends Plugin implements TextToSpeech.OnInitListen
             mainHandler.postDelayed(safetyTimeout, maxWaitMs);
         }
 
-        int rc = tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, uttId);
+        Bundle params = new Bundle();
+        params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC);
+        int rc = tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, uttId);
         if (rc == TextToSpeech.ERROR) {
             resolveIfMatches(uttId);
         }

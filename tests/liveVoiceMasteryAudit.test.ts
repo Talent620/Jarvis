@@ -11,9 +11,30 @@ import { LIVE_MODEL_NATIVE, LiveSession, selectLiveVoiceTools } from "../src/lib
 import { detectLiveVoiceIntent } from "../src/lib/liveVoicePro";
 import { riskOf } from "../src/lib/permissions";
 import { toolDefs } from "../src/lib/tools";
+import { StreamingTtsQueue } from "../src/lib/streamingTts";
+import { PROVIDERS, emptyKeys } from "../src/lib/providers/registry";
+import { store } from "../src/lib/store";
+import { connectColabFromInput } from "../src/lib/colabConnect";
+import { setColabLiveSnapshot } from "../src/lib/colabTelemetry";
+import { askJarvis } from "../src/lib/brain";
+import { resetHealth } from "../src/lib/autocore/health";
+import { resetBudget } from "../src/lib/autocore/budget";
+
+const origProviderImpls = Object.fromEntries(Object.entries(PROVIDERS).map(([k, v]) => [k, v.impl]));
+const initialSettingsSnapshot = { ...store.settings, keys: { ...store.settings.keys } };
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  for (const [k, impl] of Object.entries(origProviderImpls)) {
+    PROVIDERS[k as keyof typeof PROVIDERS].impl = impl;
+  }
+  store.setSettings({
+    ...initialSettingsSnapshot,
+    keys: { ...initialSettingsSnapshot.keys },
+  });
+  setColabLiveSnapshot({ configured: false, state: "disconnected", tokensPerSec: undefined });
+  resetHealth();
+  resetBudget();
 });
 
 describe("Audyt Live Voice — baza wiedzy 130+ modeli i wskazówka epistemiczna głosu", () => {
@@ -112,7 +133,6 @@ describe("Audyt Live Voice — wczesne cięcie pierwszej klauzuli, charakter i k
       onerror: (() => void) | null = null;
       onclose: ((ev: CloseEvent) => void) | null = null;
       constructor(public url: string) {
-        // eslint-disable-next-line @typescript-eslint/no-this-alias
         lastWs = this;
         setTimeout(() => this.onopen?.(), 0);
       }
@@ -176,5 +196,132 @@ describe("Audyt Live Voice — 6 nowych autonomicznych refleksów głosowych (0 
     expect(detectLiveVoiceIntent("Czy latarka w telefonie mocno zużywa baterię?")).toBeNull();
     expect(detectLiveVoiceIntent("Jak działa protokół SMS w sieci GSM?")).toBeNull();
     expect(detectLiveVoiceIntent("Otwórz ze mną trudny temat budżetu na kolejny kwartał")).toBeNull();
+  });
+});
+
+describe("Audyt naprawczy — bezbłędny fallback TTS oraz brak 37,5 s zastoju na Colab Qwen3-14B", () => {
+  it("StreamingTtsQueue.speak zwraca false gdy pierwszy chunk nie zagra (autoplay/WebView), odblokowując NativeTTS fallback", async () => {
+    const q = new StreamingTtsQueue();
+    const okFirstFail = await q.speak(
+      "Pierwsze zdanie.",
+      async (s) => new Blob([s], { type: "audio/mpeg" }),
+      async () => false,
+    );
+    expect(okFirstFail).toBe(false);
+
+    // Ale przerwanie ręczne / barge-in nadal zwraca true
+    const okAborted = await q.speak(
+      "Zdanie pierwsze.",
+      async (s) => new Blob([s], { type: "audio/mpeg" }),
+      async () => {
+        q.cancel();
+        return false;
+      },
+    );
+    expect(okAborted).toBe(true);
+  });
+
+  it("askModal wstrzykuje /no_think, max_tokens=384 oraz enable_thinking=false dla mlabonne/Qwen3-14B-abliterated w trybie głosowym", async () => {
+    let capturedBody: Record<string, unknown> | null = null;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        capturedBody = JSON.parse(String(init?.body || "{}"));
+        return new Response(
+          JSON.stringify({ choices: [{ message: { role: "assistant", content: "Cześć!" }, finish_reason: "stop" }] }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }),
+    );
+
+    store.setSettings({
+      modalUrl: "https://demo-fast.trycloudflare.com/v1",
+      keys: { ...emptyKeys, modal: "tok_colab_only" },
+      ollamaNoThink: true,
+    });
+
+    const reply = await PROVIDERS.modal.impl({
+      system: "Jesteś JARVIS",
+      history: [{ role: "user", content: "Alo." }],
+      apiKey: "tok_colab_only",
+      model: "mlabonne/Qwen3-14B-abliterated",
+      webSearch: false,
+      tools: [],
+      reasoningProfile: "minimal",
+    });
+
+    expect(reply.text).toBe("Cześć!");
+    expect(capturedBody).not.toBeNull();
+    const msgs = capturedBody!.messages as Array<{ role: string; content: string }>;
+    expect(msgs[1].content).toMatch(/\/no_think$/);
+    expect(capturedBody!.max_tokens).toBe(384);
+    expect(capturedBody!.chat_template_kwargs).toEqual({ enable_thinking: false });
+  });
+
+  it("connectColabFromInput zachowuje klucz jvllm_ dla Modal Voice i nie włącza unfilteredLocal dla Qwen3-14B na T4", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (String(url).endsWith("/health")) {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              gpu: "Tesla T4",
+              vram_gb: 15,
+              model: "mlabonne/Qwen3-14B-abliterated",
+              uncensored: true,
+              voice_tts: true,
+              voice_asr: true,
+              tts_voice: "pl-PL-MarekNeural",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response(JSON.stringify({ ok: false }), { status: 404 });
+      }),
+    );
+
+    store.setSettings({
+      keys: { ...emptyKeys, modal: "jvllm_keep_me_secret" },
+      unfilteredLocal: false,
+    });
+
+    const out = await connectColabFromInput(
+      "jarvis-colab://t4-fast.trycloudflare.com?token=tok_colab_fresh&model=mlabonne/Qwen3-14B-abliterated",
+    );
+    expect(out.ok).toBe(true);
+    expect(store.settings.keys.modal).toBe("tok_colab_fresh\njvllm_keep_me_secret");
+    expect(store.settings.unfilteredLocal).toBe(false);
+  });
+
+  it("askJarvis w voiceMode omija wolny Colab (0.8 tok/s) i przełącza natychmiast na szybki mózg chmurowy", async () => {
+    store.setSettings({
+      provider: "modal",
+      model: "mlabonne/Qwen3-14B-abliterated",
+      modalUrl: "https://t4-slow.trycloudflare.com/v1",
+      onDeviceOnly: false,
+      freeMode: false,
+      keys: { ...emptyKeys, modal: "tok_colab_slow", gemini: "AIza_fast_key" },
+    });
+    setColabLiveSnapshot({ configured: true, state: "online", tokensPerSec: 0.8 });
+
+    const modalSpy = vi.fn(async () => ({ text: "Wolny Colab", tools: [] }));
+    const geminiSpy = vi.fn(async () => ({ text: "Błyskawiczna odpowiedź!", tools: [] }));
+    PROVIDERS.modal.impl = modalSpy;
+    PROVIDERS.gemini.impl = geminiSpy;
+
+    const reply = await askJarvis(
+      [{ role: "user", content: "Alo." }],
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { voiceMode: true },
+    );
+
+    expect(reply.via).toBe("gemini");
+    expect(reply.text).toBe("Błyskawiczna odpowiedź!");
+    expect(geminiSpy).toHaveBeenCalledTimes(1);
+    expect(modalSpy).not.toHaveBeenCalled();
   });
 });

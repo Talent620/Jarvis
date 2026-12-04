@@ -577,3 +577,29 @@ export function getColabUsageSummary(activeEndpoint?: string, now = Date.now()):
     recentSessions: [...sessions].reverse().slice(0, 12),
   };
 }
+
+export interface ColabLiveSnapshot {
+  configured: boolean;
+  state: "disconnected" | "checking" | "online" | "offline";
+  tokensPerSec?: number;
+  updatedAt: number;
+}
+
+let colabLiveSnap: ColabLiveSnapshot = {
+  configured: false,
+  state: "disconnected",
+  updatedAt: 0,
+};
+
+export function setColabLiveSnapshot(snap: Partial<ColabLiveSnapshot>): void {
+  colabLiveSnap = {
+    configured: snap.configured ?? colabLiveSnap.configured,
+    state: snap.state ?? colabLiveSnap.state,
+    tokensPerSec: snap.tokensPerSec,
+    updatedAt: Date.now(),
+  };
+}
+
+export function getColabLiveSnapshot(): ColabLiveSnapshot {
+  return { ...colabLiveSnap };
+}
