@@ -1,0 +1,91 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-04T09:30:32.851Z",
+  "taskId": "google-login-modal-keys-sync",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "8cb34eb",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Provisioned Modal Secret jarvis-vllm (with VLLM_API_KEY, GOOGLE_OWNER_EMAIL, GOOGLE_QUOTA_PROJECT=quantum-flow-497601-p7, and 8 live-verified 200 OK Gemini keys), deployed CPU-only Google OAuth key-sync endpoint (/v1/google-sync) on jarvis-sleep, added GCP quota-project discovery (discoverGoogleQuotaProject), direct apikeys.googleapis.com fallback (discoverVerifiedGeminiKeysFromGoogle), and syncKeysFromGoogleAccount() auto-wired on app startup, ModalControlCard, and ColabAutoControlCard; added regression tests in tests/colabAutoLauncher.test.ts.",
+  "changedFiles": [
+    "deploy/modal_sleep.py",
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "project-memory/reports/test.json",
+    "roject-memory/CURRENT_STATE.json",
+    "src/App.tsx",
+    "src/components/ColabAutoControlCard.tsx",
+    "src/components/ModalControlCard.tsx",
+    "src/lib/colabAutoLauncher.ts",
+    "tests/colabAutoLauncher.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npm run memory:check",
+      "exitCode": 0
+    },
+    {
+      "command": "modal deploy deploy/modal_sleep.py",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "PASS",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "10892519f0ebd81cd908e6200442be0127bc043a",
+      "reportDigest": "061a63cb902185ceab8bdaf31ae8f3f9a8a68ac695b9e7ced0e35f3cadb1044e",
+      "finishedAt": "2026-12-04T09:22:33.487Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "10892519f0ebd81cd908e6200442be0127bc043a",
+      "reportDigest": "e5d0e4c90a78651e667d95307aea8aa5987afbd55e79cd516aa754cd69fe6a2f",
+      "finishedAt": "2026-12-04T09:23:03.082Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · ✖ 1 problem (0 errors, 1 warning)"
+    },
+    {
+      "check": "test",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "10892519f0ebd81cd908e6200442be0127bc043a",
+      "reportDigest": "4a98526d934aeb006447ba0271e4a1ea1fdd2503e22fa0809a4db4fc3161e3f8",
+      "finishedAt": "2026-12-04T09:29:23.765Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Test Files  410 passed (410) · Tests  3480 passed (3480)"
+    },
+    {
+      "check": "build",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "10892519f0ebd81cd908e6200442be0127bc043a",
+      "reportDigest": "1b8383636d8c138282691f4a848e376b9197e051c32a407da4470d7432695045",
+      "finishedAt": "2026-12-04T09:30:19.698Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · built in 19.06s"
+    }
+  ],
+  "problems": [
+    "secretmanager.googleapis.com failed HTTP 400 (no GCP billing on quantum-flow-497601-p7); additionally colab-token.json lacked quota_project_id causing Colab MCP HTTP 403 without x-goog-user-project, and older Gemini keys returned 402/403/404."
+  ],
+  "hypotheses": [],
+  "nextStep": "Dispatch android-v2.yml (latest + v4-jarvis-apex-safe) on feat/jarvis-live-voice so Android phone pulls OTA/APK and auto-syncs Modal 72B, Voice, Gemini keys, and Colab.",
+  "relatedDecisions": [],
+  "redactions": 0
+}
