@@ -1,18 +1,19 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-04T13:36:45.020Z",
+  "generatedAt": "2026-12-04T13:52:44.122Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "43e088aacfadd96c54927febc363c64cb6c41b18",
-    "shortCommit": "43e088a",
+    "commit": "d5e12f78846193deca2c62acc5a63f3645eec124",
+    "shortCommit": "d5e12f7",
     "branch": "feat/jarvis-live-voice",
     "dirty": true,
     "changes": [
-      "M src/components/LiveOverlay.tsx",
-      "?? project-memory/events/20261204T133644680Z-antigravity-gemini-live-stale-key-resync.json"
+      "M src/lib/liveVoice.ts",
+      " M tests/liveNativeAudioEngine.test.ts",
+      "?? project-memory/events/20261204T135243810Z-antigravity-gemini-live-tool-schema-1007.json"
     ],
-    "worktreeFingerprint": "1266c476e0f75ac3b61c21359deae6046e5940e694994ebb2a1b32684b173651"
+    "worktreeFingerprint": "4b24129499a5ff89cb1d79f7e31552fbf1c085dd121f409b7519f25e3cd906aa"
   },
   "repository": {
     "status": "OK",
@@ -42,7 +43,7 @@
     },
     {
       "dir": "project-memory",
-      "files": 98
+      "files": 99
     },
     {
       "dir": "src/components",
@@ -488,6 +489,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "d5e12f7",
+      "date": "2026-12-04T13:36:45Z",
+      "subject": "fix(live): resync kluczy Gemini z konta Google przy odrzuconym kluczu"
+    },
+    {
       "hash": "43e088a",
       "date": "2026-12-04T13:16:37Z",
       "subject": "feat(live): Gemini Live z auto-sync 8 kluczy Google, rotacja limitow i HUD TTFA"
@@ -531,11 +537,6 @@
       "hash": "8cb34eb",
       "date": "2026-12-04T07:48:01Z",
       "subject": "chore(memory): sync project state for colab boot error fix"
-    },
-    {
-      "hash": "71ee9c1",
-      "date": "2026-12-04T07:40:10Z",
-      "subject": "fix(colab): remove SystemExit in bootstrap & parse Colab MCP executionError name/value"
     }
   ],
   "checks": {
@@ -549,7 +550,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita ffdee53, HEAD to 43e088a — kod się różni",
+      "reason": "raport z commita ffdee53, HEAD to d5e12f7 — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -562,7 +563,7 @@
         "problems": "✖ 1 problem (0 errors, 1 warning)"
       },
       "status": "STALE",
-      "reason": "raport z commita ffdee53, HEAD to 43e088a — kod się różni",
+      "reason": "raport z commita ffdee53, HEAD to d5e12f7 — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -576,7 +577,7 @@
         "tests": "Tests  3532 passed (3532)"
       },
       "status": "STALE",
-      "reason": "raport z commita ffdee53, HEAD to 43e088a — kod się różni",
+      "reason": "raport z commita ffdee53, HEAD to d5e12f7 — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -589,7 +590,7 @@
         "built": "built in 17.10s"
       },
       "status": "STALE",
-      "reason": "raport z commita ffdee53, HEAD to 43e088a — kod się różni",
+      "reason": "raport z commita ffdee53, HEAD to d5e12f7 — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -747,10 +748,18 @@
     ]
   },
   "events": {
-    "total": 75,
-    "valid": 75,
+    "total": 76,
+    "valid": 76,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261204T135243810Z-antigravity-gemini-live-tool-schema-1007.json",
+        "timestamp": "2026-12-04T13:52:43.810Z",
+        "agent": "antigravity",
+        "taskId": "gemini-live-tool-schema-1007",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Zainstalowac nowy APK i sprawdzic Gemini Live na telefonie."
+      },
       {
         "file": "project-memory/events/20261204T133644680Z-antigravity-gemini-live-stale-key-resync.json",
         "timestamp": "2026-12-04T13:36:44.680Z",
@@ -822,20 +831,12 @@
         "taskId": "evolution-2.1",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Run real hardware mic + live Ollama/Modal GPU voice E2E verification and review PR feat/jarvis-live-voice before merging to main"
-      },
-      {
-        "file": "project-memory/events/20261203T012035100Z-antigravity-fix-broken-zero-key-voice-search-studio-paths.json",
-        "timestamp": "2026-12-03T01:20:35.100Z",
-        "agent": "antigravity",
-        "taskId": "fix-broken-zero-key-voice-search-studio-paths",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Zainstalować nowe podpisane APK (dla natywnego NativeSTT) i przetestować mikrofon, rozmowę Live, wyszukiwanie oraz Studio na telefonie."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261204T133644680Z-antigravity-gemini-live-stale-key-resync.json",
-    "text": "Zainstalowac APK i sprawdzic Gemini Live."
+    "from": "project-memory/events/20261204T135243810Z-antigravity-gemini-live-tool-schema-1007.json",
+    "text": "Zainstalowac nowy APK i sprawdzic Gemini Live na telefonie."
   },
   "decisions": [
     {
@@ -900,5 +901,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "717d54a04122dbfe27a3c833224efc490aead60dda3d2fa2ed84ed18edc5c196"
+  "integrity": "5c36f7d9e0d4dfe9b2dafe04f5d36c47c40a39516f4ef211fd3480ca3fe5b4ba"
 }

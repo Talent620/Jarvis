@@ -1,35 +1,35 @@
-<!-- GENERATED: scripts/sync-project-state.mjs · sha256:4dd4179f29fa82b21709e7a9139ada67915228b5677cec8756371f4d6b60aad5 · DO NOT EDIT -->
+<!-- GENERATED: scripts/sync-project-state.mjs · sha256:9bdc73e3bc8578095fcb0062e9ca63fff4a0df1bf9e533f9667f7f963f99b101 · DO NOT EDIT -->
 # JARVIS — CURRENT STATE (generowany)
 
-> Wygenerowano 2026-12-04T13:36:45.020Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
+> Wygenerowano 2026-12-04T13:52:44.122Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
 > Statusy: PASS tylko z rzeczywistego uruchomienia dla bieżącego commita i drzewa; brak danych = UNKNOWN.
 
 ## Repozytorium
-- Commit `43e088a` na `feat/jarvis-live-voice` · zmiany w drzewie (poza project-memory): TAK
+- Commit `d5e12f7` na `feat/jarvis-live-voice` · zmiany w drzewie (poza project-memory): TAK
 - Zdalne: origin → github.com (https) · upstream: NONE
 - Projekt: jarvis-ai-assistant@2.0.0 · manifest JARVIS 5.0.0-production-rc (24 modułów, 163 narzędzi)
 
 ## Weryfikacja (rzeczywiste uruchomienia)
 | Check | Status | Commit | Kod | Kiedy | Szczegóły |
 |---|---|---|---|---|---|
-| secret-scan | **STALE** | ffdee53 | 0 | 2026-12-04T13:06:19.404Z | raport z commita ffdee53, HEAD to 43e088a — kod się różni · Skan sekretów: czysto. |
-| lint | **STALE** | ffdee53 | 0 | 2026-12-04T13:07:05.725Z | raport z commita ffdee53, HEAD to 43e088a — kod się różni · ✖ 1 problem (0 errors, 1 warning) |
-| test | **STALE** | ffdee53 | 0 | 2026-12-04T13:13:42.946Z | raport z commita ffdee53, HEAD to 43e088a — kod się różni · Test Files  413 passed (413) · Tests  3532 passed (3532) |
-| build | **STALE** | ffdee53 | 0 | 2026-12-04T13:14:36.985Z | raport z commita ffdee53, HEAD to 43e088a — kod się różni · built in 17.10s |
+| secret-scan | **STALE** | ffdee53 | 0 | 2026-12-04T13:06:19.404Z | raport z commita ffdee53, HEAD to d5e12f7 — kod się różni · Skan sekretów: czysto. |
+| lint | **STALE** | ffdee53 | 0 | 2026-12-04T13:07:05.725Z | raport z commita ffdee53, HEAD to d5e12f7 — kod się różni · ✖ 1 problem (0 errors, 1 warning) |
+| test | **STALE** | ffdee53 | 0 | 2026-12-04T13:13:42.946Z | raport z commita ffdee53, HEAD to d5e12f7 — kod się różni · Test Files  413 passed (413) · Tests  3532 passed (3532) |
+| build | **STALE** | ffdee53 | 0 | 2026-12-04T13:14:36.985Z | raport z commita ffdee53, HEAD to d5e12f7 — kod się różni · built in 17.10s |
 | apk | **STALE** | bad83f9 | — | 2026-12-04T09:39:35.563Z | APK zbudowany z bad83f9, nie z HEAD · v4-jarvis-apex-safe · jarvis-apex-v4.apk |
 
 ## Główne moduły (pliki śledzone)
-`tests` 419 · `src/lib` 349 · `project-memory` 98 · `src/components` 95 · `android` 65 · `docs` 47 · `electron` 27 · `(root)` 24 · `scripts` 23 · `ios` 15 · `forge` 13 · `proxy` 13
+`tests` 419 · `src/lib` 349 · `project-memory` 99 · `src/components` 95 · `android` 65 · `docs` 47 · `electron` 27 · `(root)` 24 · `scripts` 23 · `ios` 15 · `forge` 13 · `proxy` 13
 
 ## Workflowy CI
 `android-v2.yml` (workflow_dispatch/push) · `android.yml` (push/workflow_dispatch) · `deploy-modal.yml` (workflow_dispatch) · `ios.yml` (workflow_dispatch/push) · `ollama-exe.yml` (workflow_dispatch/push) · `release.yml` (workflow_dispatch/push) · `sd-exe.yml` (workflow_dispatch/push) · `test.yml` (push/pull_request/workflow_dispatch) · `ubuntu.yml` (workflow_dispatch/pull_request/push) · `windows.yml` (workflow_dispatch/push)
 
 ## Ostatnie commity
+- `d5e12f7` fix(live): resync kluczy Gemini z konta Google przy odrzuconym kluczu
 - `43e088a` feat(live): Gemini Live z auto-sync 8 kluczy Google, rotacja limitow i HUD TTFA
 - `ffdee53` feat(live): Gemini Native Audio jako glowny silnik rozmowy + wznawianie sesji i hybrydowe domykanie tur
 - `e76b745` fix(voice): przywroc dzwiek TTS na Androidzie i skroc latencje Qwen3/Colab w trybie glosowym
 - `4279d0c` feat(live-voice): sharpen character, 130 mental models, sub-second clause TTS, WS tool curation & 6 voice refl
-- `da0285f` feat(jarvis): full Android control, fast Gemini 2.5 Live Voice, xAI Grok & Google Drive KB
 
 ## Otwarte sprawy z istniejącej dokumentacji (21)
 - K4. Dodać bootstrap Ubuntu — `docs/JARVIS_REPAIR_PLAN.md:43`
@@ -48,13 +48,13 @@
 - Keystore w repo + rotacja klucza; self-signed EXE — nieodwracalne wobec Sklepu Play. — `docs/DEVLOG.md:19`
 - … +7 w CURRENT_STATE.json
 
-## Dziennik agentów (75/75 poprawnych)
+## Dziennik agentów (76/76 poprawnych)
+- 2026-12-04T13:52:43.810Z · antigravity · `gemini-live-tool-schema-1007` → Zainstalowac nowy APK i sprawdzic Gemini Live na telefonie.
 - 2026-12-04T13:36:44.680Z · antigravity · `gemini-live-stale-key-resync` → Zainstalowac APK i sprawdzic Gemini Live.
 - 2026-12-04T13:16:36.283Z · antigravity · `gemini-live-api-and-hud-integration` → Zainstalowac nowy APK i sprawdzic plakietke Gemini Live oraz TTFA na telefonie.
 - 2026-12-04T12:26:07.923Z · antigravity · `live-voice-gemini-native-primary` → Fizyczny test na Samsungu: TTFA Gemini Live, efekt audioStreamEnd, wznowienie przy zmianie Wi-Fi/LTE
 - 2026-12-04T11:50:24.441Z · antigravity · `live-voice-tts-and-qwen3-latency-fix` → OPUS 5.5 Priorytet 1: spojny silnik rozmowy - pickInitialEngine wybiera loop gdy Colab/Modal aktywny
-- 2026-12-04T10:56:30.838Z · antigravity · `live-voice-audit-character-autonomy` → Dispatch sequential android-v2.yml (full_control=true) for latest and v4-jarvis-apex-safe, verify re
-- **Następny krok (ostatnie zdarzenie):** Zainstalowac APK i sprawdzic Gemini Live.
+- **Następny krok (ostatnie zdarzenie):** Zainstalowac nowy APK i sprawdzic Gemini Live na telefonie.
 
 ## Decyzje: ADR-0001-project-memory (proposed (czeka na recenzję człowieka lub innego agenta)), ADR-0002-autocore (accepted), ADR-0003-apex-linux-android-ux (proposed), ADR-0004-omni-pilot (proposed), ADR-0005-omni-frontier (proposed), ADR-0006-ux-obsidian-precision (proposed), ADR-0007-symbiont-ghost-ar (proposed), ADR-0008-master-interface-and-siteos2 (proposed), ADR-0009-jarvis-forge-evolution (proposed), ADR-0010-jarvis-live-voice (proposed), ADR-0011-full-autonomy-direct-phone-actions (proposed), ADR-0012-staged-readiness-gate-and-zero-key-ai (proposed) · nieudane podejścia: 9
 

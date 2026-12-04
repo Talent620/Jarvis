@@ -173,6 +173,25 @@ const LIVE_VOICE_DESKTOP_TOOLS: ReadonlySet<string> = new Set([
   "desktop_active_window", "desktop_omni_task",
 ]);
 
+
+/**
+ * Gemini Live (v1beta) odrzuca kodem 1007 pola JSON Schema spoza podzbioru OpenAPI
+ * (np. `additionalProperties`, `$schema`, `default`) — usuwamy je rekurencyjnie ze schematów narzędzi.
+ */
+const LIVE_SCHEMA_DROP = new Set(["additionalProperties", "$schema", "$id", "$ref", "$defs", "definitions", "default", "examples", "const", "patternProperties", "unevaluatedProperties", "strict"]);
+export function sanitizeLiveToolSchemas<T>(value: T): T {
+  if (Array.isArray(value)) return value.map((v) => sanitizeLiveToolSchemas(v)) as unknown as T;
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (LIVE_SCHEMA_DROP.has(k)) continue;
+      out[k] = sanitizeLiveToolSchemas(v);
+    }
+    return out as T;
+  }
+  return value;
+}
+
 /**
  * Kuratorowany zestaw narzędzi do Gemini Live WebSocket (~40–55 narzędzi zamiast pełnych 163),
  * redukujący rozmiar setup JSON i czas prefillu o ~10k tokenów bez utraty sprawczości głosowej.
@@ -323,7 +342,7 @@ export class LiveSession {
       outputAudioTranscription: {},
       inputAudioTranscription: {},
       // Narzędzia (jeśli są) — kuratorowany zestaw; model woła je przez toolCall.
-      ...(this.tools.length ? { tools: [{ functionDeclarations: this.tools }] } : {}),
+      ...(this.tools.length ? { tools: [{ functionDeclarations: sanitizeLiveToolSchemas(this.tools) }] } : {}),
     };
     if (!safe) {
       setup.realtimeInputConfig = buildLiveRealtimeInputConfig(this.opts.pacing);

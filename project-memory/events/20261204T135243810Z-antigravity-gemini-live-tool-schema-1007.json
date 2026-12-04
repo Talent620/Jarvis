@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-04T13:52:43.810Z",
+  "taskId": "gemini-live-tool-schema-1007",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "d5e12f7",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Przyczyna braku Gemini Live: setup odrzucany kodem 1007 (Unknown name additionalProperties w setup.tools[0].function_declarations[0].parameters). Dodano sanitizeLiveToolSchemas (usuwa pola spoza podzbioru OpenAPI) + test regresji. Zweryfikowano prawdziwym WS: 4 modele (3.1-flash-live, 4-live, 3.8-live, 2.5-native-audio) zwracaja setupComplete z realnym payloadem.",
+  "changedFiles": [
+    "rc/lib/liveVoice.ts",
+    "tests/liveNativeAudioEngine.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "tsc -b",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "lint",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "ffdee535c1c80fcc81c1b70f697cad2c4a3cb234",
+      "reportDigest": "9738a868b291a33deefa9acdb71cc522648c24e3db00bc6c83dd8f2381557dd9",
+      "finishedAt": "2026-12-04T13:07:05.725Z",
+      "summary": "raport z commita ffdee53, HEAD to d5e12f7 — kod się różni · ✖ 1 problem (0 errors, 1 warning)"
+    },
+    {
+      "check": "test",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "ffdee535c1c80fcc81c1b70f697cad2c4a3cb234",
+      "reportDigest": "16706cb592828e4b8c533bdba4d1bd1535fd64c174e994d439f7a4178d92f506",
+      "finishedAt": "2026-12-04T13:13:42.946Z",
+      "summary": "raport z commita ffdee53, HEAD to d5e12f7 — kod się różni · Test Files  413 passed (413) · Tests  3532 passed (3532)"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Zainstalowac nowy APK i sprawdzic Gemini Live na telefonie.",
+  "relatedDecisions": [],
+  "redactions": 0
+}

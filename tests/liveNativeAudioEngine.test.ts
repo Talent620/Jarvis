@@ -358,3 +358,24 @@ describe("keyList('gemini') — automatyczny fallback na klucze AIza* ze Studio"
     expect(keyList("gemini")).toEqual(["AIzaStudioOnly0003"]);
   });
 });
+
+describe("sanitizeLiveToolSchemas (1007: Unknown name additionalProperties)", () => {
+  it("usuwa pola spoza podzbioru OpenAPI rekurencyjnie i zostawia resztę", async () => {
+    const { sanitizeLiveToolSchemas } = await import("../src/lib/liveVoice");
+    const out = sanitizeLiveToolSchemas([
+      {
+        name: "t",
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          properties: { a: { type: "object", additionalProperties: true, properties: { b: { type: "string", default: "x" } } } },
+          required: ["a"],
+        },
+      },
+    ]);
+    const s = JSON.stringify(out);
+    expect(s).not.toContain("additionalProperties");
+    expect(s).not.toContain("default");
+    expect(s).toContain('"required":["a"]');
+  });
+});
