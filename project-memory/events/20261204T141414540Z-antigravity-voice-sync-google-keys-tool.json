@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-04T14:14:14.540Z",
+  "taskId": "voice-sync-google-keys-tool",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "464d069",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Dodano narzedzie sync_google_keys (glosowe odswiezenie kluczy Gemini/Modal/Colab z konta Google, bez ujawniania wartosci kluczy) do rdzenia Live i czatu. Test liveVoiceMasteryAudit: limit narzedzi Live podniesiony 60->62 (swiadomie, +1 narzedzie, nic nie usunieto). Pelny vitest: 3534/3535 przed korekta limitu, po niej 34/34 w testach celowanych.",
+  "changedFiles": [
+    "rc/lib/liveVoice.ts",
+    "src/lib/permissions.ts",
+    "src/lib/toolSelector.ts",
+    "src/lib/tools.ts",
+    "tests/liveVoiceMasteryAudit.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "tsc -b",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "lint",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "ffdee535c1c80fcc81c1b70f697cad2c4a3cb234",
+      "reportDigest": "9738a868b291a33deefa9acdb71cc522648c24e3db00bc6c83dd8f2381557dd9",
+      "finishedAt": "2026-12-04T13:07:05.725Z",
+      "summary": "raport z commita ffdee53, HEAD to 464d069 — kod się różni · ✖ 1 problem (0 errors, 1 warning)"
+    },
+    {
+      "check": "test",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "ffdee535c1c80fcc81c1b70f697cad2c4a3cb234",
+      "reportDigest": "16706cb592828e4b8c533bdba4d1bd1535fd64c174e994d439f7a4178d92f506",
+      "finishedAt": "2026-12-04T13:13:42.946Z",
+      "summary": "raport z commita ffdee53, HEAD to 464d069 — kod się różni · Test Files  413 passed (413) · Tests  3532 passed (3532)"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Zainstalowac APK; powiedziec JARVIS-owi 'odswiez klucze'.",
+  "relatedDecisions": [],
+  "redactions": 0
+}

@@ -9,7 +9,7 @@ import type { ToolDef } from "./tools";
 // Narzędzia ZAWSZE dostępne (nawigacja + uniwersalne + Doktor Błędów) — niezależnie od intencji.
 const CORE_TOOLS = new Set<string>([
   "open_screen", "project_knowledge", "calculate", "daily_briefing", "chief_of_staff", "web_research",
-  "get_jarvis_status", "update_jarvis_settings", "rollback_jarvis_settings", "diagnose_and_fix_error",
+  "get_jarvis_status", "update_jarvis_settings", "rollback_jarvis_settings", "sync_google_keys", "diagnose_and_fix_error",
 ]);
 
 // Grupy domenowe: nazwy narzędzi (pełna klasyfikacja wszystkich wbudowanych narzędzi statycznych).

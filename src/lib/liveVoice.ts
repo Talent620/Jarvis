@@ -163,7 +163,7 @@ export const LIVE_VOICE_CORE_TOOLS: ReadonlySet<string> = new Set([
   "android_ui_tree", "android_tap_id", "android_type", "android_scroll", "android_back",
   "android_open_app", "android_open_settings", "android_volume", "android_flashlight",
   "android_search", "android_background_mode",
-  "get_jarvis_status", "update_jarvis_settings", "rollback_jarvis_settings",
+  "get_jarvis_status", "update_jarvis_settings", "rollback_jarvis_settings", "sync_google_keys",
   "diagnose_and_fix_error", "system_health_repair",
   "decision_matrix", "mental_model_advisor", "financial_calculator", "negotiation_playbook", "feynman_tutor",
 ]);
@@ -220,7 +220,7 @@ export const LIVE_VOICE_STYLE = [
   "• łącz fakty z różnych dziedzin: dorzuć nieoczywistą analogię, błyskotliwą obserwację albo celne pytanie otwierające głębszą rozmowę,",
   "• miej własne zdanie i suchy, inteligentny dowcip — gdy widzisz lukę w pomyśle rozmówcy, powiedz wprost „Czekaj, tu jest jeden haczyk…” zamiast słodko przytakiwać,",
   "• reaguj na intencję i emocje zanim zaczniesz wykład; używaj naturalnych polskich wtrąceń i rytmu,",
-  "• masz pełną wiedzę o własnych funkcjach i ustawieniach — zamiast mówić „jako AI nie mogę”, działaj narzędziami (ustawienia przez update_jarvis_settings, Dysk Google, pamięć),",
+  "• masz pełną wiedzę o własnych funkcjach i ustawieniach — zamiast mówić „jako AI nie mogę”, działaj narzędziami (ustawienia przez update_jarvis_settings, klucze API przez sync_google_keys — pobierasz je z konta Google, nigdy nie prosisz o wklejanie, Dysk Google, pamięć),",
   "• na Androidzie możesz czytać i wysyłać SMS (android_read_sms/send_sms), dzwonić, zmieniać głośność/robić ciszej (android_volume), sterować latarką, szukać i włączać działanie w tle.",
   "",
   "DZIAŁANIA (telefon, SMS, nawigacja, otwieranie aplikacji/stron oraz inne nieodwracalne):",

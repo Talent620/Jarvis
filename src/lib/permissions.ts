@@ -177,6 +177,7 @@ const RISK: Record<string, Risk> = {
   get_jarvis_status: "read",
   update_jarvis_settings: "write",
   rollback_jarvis_settings: "write",
+  sync_google_keys: "write",
   // Sztafeta Misji (Horizon): status tylko czyta; pokaz pisze LOKALNY dziennik misji
   // i rusza wyłącznie emulator w pamięci (jawna symulacja) — zero akcji wychodzących.
   mission_status: "read", mission_why: "read", mission_demo: "write",

@@ -101,11 +101,12 @@ describe("Audyt Live Voice — wczesne cięcie pierwszej klauzuli, charakter i k
     expect(p.length).toBeLessThan(1900);
   });
 
+  // Limit 60 → 62: dodano jedno narzędzie głosowe (sync_google_keys) bez usuwania istniejących.
   it("selectLiveVoiceTools tnie deklaracje Gemini Live WS ze 163 do kuratorowanego rdzenia bez desktopowych śmieci na telefonie", () => {
     const mobileTools = selectLiveVoiceTools(toolDefs, riskOf, { allowOutbound: true, desktop: false });
     const names = mobileTools.map((t) => t.name);
     expect(mobileTools.length).toBeGreaterThanOrEqual(30);
-    expect(mobileTools.length).toBeLessThanOrEqual(60);
+    expect(mobileTools.length).toBeLessThanOrEqual(62);
     expect(mobileTools.length).toBeLessThan(toolDefs.length);
 
     expect(names).toContain("android_read_sms");

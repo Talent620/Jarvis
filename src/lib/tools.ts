@@ -2512,6 +2512,21 @@ const tools: Tool[] = [
       return rollbackJarvisSettings().summary;
     },
   },
+  {
+    def: {
+      name: "sync_google_keys",
+      description:
+        "Pobierz i zapisz klucze API (Gemini ×N, Modal, Colab) z połączonego konta Google użytkownika — bez wklejania kluczy. Użyj, gdy użytkownik prosi o naprawę/odświeżenie kluczy, gdy Gemini/Live nie działa lub pyta o klucze. Zwraca tylko podsumowanie (nigdy wartości kluczy).",
+      input_schema: obj({}, []),
+    },
+    run: async () => {
+      const { syncKeysFromGoogleAccount } = await import("./colabAutoLauncher");
+      const r = await syncKeysFromGoogleAccount({ silent: true, force: true });
+      return r.ok
+        ? `Klucze odświeżone z konta Google: ${r.message || "gotowe"}.`
+        : `Nie udało się odświeżyć kluczy: ${r.message || "połącz konto Google w panelu Colab"}.`;
+    },
+  },
   // --- JARVIS PHASE 4: AUTOPILOT ORCHESTRATOR (Core <-> Forge Engine / Adaptive Intelligence) ---
   {
     def: {
