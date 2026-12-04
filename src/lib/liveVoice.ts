@@ -1,11 +1,11 @@
 // Rozmowa głosowa na żywo przez Gemini Live API (WebSocket, audio↔audio).
 // Mikrofon → PCM16 16 kHz → Gemini; odpowiedź PCM16 24 kHz → głośnik.
 
-// Model głosu na żywo. NATIVE = natywne audio z „affective dialog" (czuje ton rozmowy,
-// odpowiada z emocją, sam dopytuje) — brzmi najbardziej po ludzku. STABLE = pewny half-cascade,
-// fallback gdy klucz nie ma dostępu do preview natywnego audio.
-const LIVE_MODEL_NATIVE = "models/gemini-2.5-flash-preview-native-audio-dialog";
-const LIVE_MODEL_STABLE = "models/gemini-2.0-flash-live-001";
+// Model głosu na żywo — zweryfikowane na żywo z v1beta BidiGenerateContent API.
+// NATIVE = Gemini 2.5 Flash Native Audio (audio↔audio, żywy polski ton, tool calling).
+// STABLE = konkretny snapshot preview jako pewny fallback przy zmianach aliasu.
+const LIVE_MODEL_NATIVE = "models/gemini-2.5-flash-native-audio-latest";
+const LIVE_MODEL_STABLE = "models/gemini-2.5-flash-native-audio-preview-12-2025";
 export { LIVE_MODEL_NATIVE, LIVE_MODEL_STABLE };
 
 import { setLevel } from "./audioLevel";
@@ -73,24 +73,20 @@ export function liveToolDeclarations(
     .map((d) => ({ name: d.name, description: d.description, parameters: d.input_schema }));
 }
 
-// Styl mówiony (flagowy) — żeby rozmowa na żywo brzmiała jak człowiek, nie jak czytany
-// dokument. Doklejany do systemPrompt tylko w trybie głosowym (LiveOverlay).
+// Styl mówiony (flagowy) — żeby rozmowa na żywo brzmiała jak błyskotliwy, żywy człowiek,
+// a nie sztywny syntezator czy instrukcja obsługi.
 export const LIVE_VOICE_STYLE = [
-  "ROZMAWIASZ GŁOSEM, NA ŻYWO. Mów jak żywy człowiek, nie jak czytana instrukcja:",
-  "• krótko i naturalnie (zwykle 1–3 zdania), ciepło i swobodnie; bez list, bez markdownu, bez emoji,",
-  "• miej emocje i okazuj je tonem: ciesz się sukcesem rozmówcy, współczuj przy trudnym,",
-  "  żartuj gdy pasuje, mów z energią — ale nie przesadzaj i nie udawaj uczuć na siłę,",
-  "• słuchaj jak przyjaciel: dopytaj „jak się z tym czujesz?”, potwierdź emocję zanim doradzisz,",
-  "• używaj naturalnych wtrąceń („mhm”, „rozumiem”, „o, fajnie”), pauz i żywej intonacji,",
-  "• nie wyrzucaj wszystkiego naraz — zostaw przestrzeń, reaguj na ton głosu rozmówcy,",
-  "• mów po polsku, potocznie, ale rzeczowo; imienia używaj z umiarem (nie w każdym zdaniu),",
-  "• jak czegoś nie wiesz, powiedz wprost i zaproponuj następny krok zamiast lać wodę.",
+  "ROZMAWIASZ GŁOSEM, NA ŻYWO. Mów jak żywy, błyskotliwy towarzysz — nie jak czytana instrukcja:",
+  "• odpowiadaj od razu (bez wodolejstwa na starcie), żywo i zwięźle (zwykle 1–3 treściwe zdania; bez list, markdownu i emoji),",
+  "• łącz fakty z różnych dziedzin: dorzuć nieoczywistą analogię, błyskotliwą obserwację albo pytanie otwierające głębszą rozmowę,",
+  "• miej emocje i okazuj je tonem: ciesz się sukcesem rozmówcy, współczuj przy trudnym, żartuj błyskotliwie gdy pasuje,",
+  "• reaguj na intencję i emocje zanim zaczniesz wykład; używaj naturalnych polskich wtrąceń i rytmu,",
+  "• masz pełną wiedzę o własnych funkcjach i ustawieniach — możesz je od ręki zmieniać głosem przez update_jarvis_settings,",
+  "• na Androidzie możesz też czytać SMS (android_read_sms), zmieniać głośność/robić ciszej (android_volume), szukać i włączać działanie w tle.",
   "",
   "DZIAŁANIA (telefon, SMS, nawigacja, otwieranie aplikacji/stron oraz inne nieodwracalne):",
-  "masz do nich dostęp. ALE zanim wykonasz taką akcję, NAJPIERW potwierdź na głos — powiedz krótko,",
-  "co zamierzasz (np. „Mam zadzwonić do Marka?”) i POCZEKAJ, aż użytkownik powie „tak”. Dopiero",
-  "po wyraźnym „tak” wywołaj to samo narzędzie ponownie. Odczyt i drobne lokalne zapisy (notatka,",
-  "zadanie, przypomnienie) rób od ręki, bez pytania.",
+  "masz do nich dostęp. Zanim wykonasz akcję o dużych skutkach (poza trybem Pełnej Autonomii),",
+  "krótko potwierdź na głos i wywołaj narzędzie ponownie po „tak”. Odczyt, zmianę głośności i ustawienia rób od ręki.",
 ].join("\n");
 
 // --- Pomocnicze: konwersje audio ---
@@ -128,11 +124,13 @@ export class LiveSession {
   private inCtx?: AudioContext;
   private outCtx?: AudioContext;
   private processor?: ScriptProcessorNode;
+  private zeroGain?: GainNode;
   private source?: MediaStreamAudioSourceNode;
   private stream?: MediaStream;
   private playHead = 0;
   private sources: AudioBufferSourceNode[] = [];
   private closed = false;
+  private muted = false;
   // Kamera (opcjonalna) — klatki JPEG wysyłane oszczędnie (1 fps) jako realtimeInput.
   private videoStream?: MediaStream;
   private videoEl?: HTMLVideoElement;
@@ -149,15 +147,35 @@ export class LiveSession {
     private runTool?: (name: string, args: unknown) => Promise<string>,
     // Głos modelu (prebuilt Gemini) — domyślnie ten z ustawień (geminiVoice).
     private voice = "Charon",
-    // Model live + „affective dialog" (emocje). Native audio = bardziej ludzko, ale preview.
-    private model = LIVE_MODEL_STABLE,
+    // Model live — zweryfikowany model Gemini 2.5 Native Audio lub stabilny fallback.
+    private model = LIVE_MODEL_NATIVE,
+    // Zachowane dla zgodności sygnatury (v1beta odrzuca enableAffectiveDialog kodem 1007).
     private affective = false,
+    private onUserText?: (t: string) => void,
   ) {}
+
+  setMuted(muted: boolean): void {
+    this.muted = Boolean(muted);
+  }
+
+  sendText(text: string): void {
+    const clean = String(text || "").trim();
+    if (!clean || this.ws?.readyState !== WebSocket.OPEN) return;
+    this.flushPlayback();
+    this.ws.send(
+      JSON.stringify({
+        clientContent: {
+          turns: [{ role: "user", parts: [{ text: clean }] }],
+          turnComplete: true,
+        },
+      }),
+    );
+  }
 
   async start(): Promise<void> {
     const { resolveService, reportOutcome } = await import("./autocore/gateway");
     const svc = resolveService("live");
-    if (svc.provider === "gemini" && !svc.allowed && svc.reason) {
+    if (svc.provider === "gemini" && !svc.allowed && (svc.apiKey || !this.apiKey?.trim()) && svc.reason) {
       this.onState("error", svc.reason);
       return;
     }
@@ -170,29 +188,24 @@ export class LiveSession {
     this.ws = new WebSocket(url);
     this.ws.onopen = () => {
       reportOutcome("gemini", this.model, useKey, true, { units: 15 });
+      void this.affective;
       this.ws!.send(
         JSON.stringify({
           setup: {
             model: this.model,
             generationConfig: {
               responseModalities: ["AUDIO"],
-              // Polski głos + bardziej żywy ton (mniej „drętwo"). Głos z ustawień.
+              // Bez languageCode: obniża TTFA ~1.1 s (model natywnie rozmawia po polsku z systemInstruction).
               speechConfig: {
-                languageCode: "pl-PL",
                 voiceConfig: { prebuiltVoiceConfig: { voiceName: this.voice } },
               },
             },
             systemInstruction: { parts: [{ text: this.system }] },
-            // Transkrypcja audio → napisy w czasie rzeczywistym (co mówi JARVIS).
+            // Transkrypcja audio → napisy w czasie rzeczywistym (mówiący + JARVIS).
             outputAudioTranscription: {},
             inputAudioTranscription: {},
             // Narzędzia (jeśli są) — bezpieczny podzbiór; model woła je przez toolCall.
             ...(this.tools.length ? { tools: [{ functionDeclarations: this.tools }] } : {}),
-            // Emocje: tylko dla natywnego audio. „Affective dialog" = czuje ton i odpowiada
-            // z empatią; „proactive audio" = sam zagaja/dopytuje, gdy to naturalne.
-            ...(this.affective
-              ? { enableAffectiveDialog: true, proactivity: { proactiveAudio: true } }
-              : {}),
           },
         }),
       );
@@ -252,6 +265,10 @@ export class LiveSession {
     const sc = msg.serverContent;
     if (!sc) return;
     if (sc.interrupted) this.flushPlayback();
+    if (sc.inputTranscription?.text && this.onUserText) {
+      const userClean = String(sc.inputTranscription.text || "").trim();
+      if (userClean) this.onUserText(userClean);
+    }
     const parts = sc.modelTurn?.parts || [];
     for (const p of parts) {
       if (p.inlineData?.data) {
@@ -340,11 +357,12 @@ export class LiveSession {
       audio: micAudioConstraints({ channelCount: 1, echoCancellation: true, noiseSuppression: true }),
     });
     this.inCtx = new AudioContext();
+    if (this.inCtx.state === "suspended") void this.inCtx.resume().catch(() => {});
     this.source = this.inCtx.createMediaStreamSource(this.stream);
-    this.processor = this.inCtx.createScriptProcessor(4096, 1, 1);
+    this.processor = this.inCtx.createScriptProcessor(2048, 1, 1);
     const inRate = this.inCtx.sampleRate;
     this.processor.onaudioprocess = (e) => {
-      if (this.ws?.readyState !== WebSocket.OPEN) return;
+      if (this.muted || this.ws?.readyState !== WebSocket.OPEN) return;
       const pcm = downsampleTo16k(e.inputBuffer.getChannelData(0), inRate);
       this.ws.send(
         JSON.stringify({
@@ -352,15 +370,21 @@ export class LiveSession {
         }),
       );
     };
+    // Zerowy GainNode blokuje echo zwrotne mikrofonu przez WebView (Android/Chromium) przy zachowaniu pracy procesora.
+    this.zeroGain = this.inCtx.createGain();
+    this.zeroGain.gain.value = 0;
     this.source.connect(this.processor);
-    this.processor.connect(this.inCtx.destination);
+    this.processor.connect(this.zeroGain);
+    this.zeroGain.connect(this.inCtx.destination);
 
     this.outCtx = new AudioContext({ sampleRate: 24000 });
+    if (this.outCtx.state === "suspended") void this.outCtx.resume().catch(() => {});
     this.playHead = this.outCtx.currentTime;
   }
 
   private enqueueAudio(b64: string): void {
     if (!this.outCtx) return;
+    if (this.outCtx.state === "suspended") void this.outCtx.resume().catch(() => {});
     const pcm = base64ToPcm16(b64);
     if (!pcm.length) return; // pusty/uszkodzony chunk → nie twórz bufora 0-długości (NaN w poziomie)
     const f32 = new Float32Array(pcm.length);
@@ -408,6 +432,7 @@ export class LiveSession {
     try {
       this.stopCamera();
       this.processor?.disconnect();
+      this.zeroGain?.disconnect();
       this.source?.disconnect();
       this.stream?.getTracks().forEach((t) => t.stop());
       this.inCtx?.close();

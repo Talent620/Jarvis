@@ -28,6 +28,8 @@ import java.util.ArrayList;
  */
 public class WakeWordService extends Service {
 
+    public static volatile boolean isRunning = false;
+
     private static final String CHANNEL = "jarvis_wake";
     private SpeechRecognizer recognizer;
     private Intent recognizerIntent;
@@ -45,9 +47,11 @@ public class WakeWordService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (!running) {
             running = true;
+            isRunning = true;
             consecutiveErrors = 0;
             if (!startForegroundNotif()) {
                 running = false;
+                isRunning = false;
                 stopSelf();
                 return START_NOT_STICKY;
             }
@@ -183,6 +187,7 @@ public class WakeWordService extends Service {
     @Override
     public void onDestroy() {
         running = false;
+        isRunning = false;
         handler.removeCallbacksAndMessages(null);
         try {
             if (recognizer != null) {

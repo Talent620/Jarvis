@@ -48,6 +48,11 @@ on:
         required: false
         type: boolean
         default: true
+      sync_secret:
+        description: "Nadpisz sekret jarvis-vllm z GitHub Secrets (odznacz domyślnie, by nie skasować kluczy Google Sync)"
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   deploy-modal:
@@ -68,6 +73,13 @@ jobs:
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
           VLLM_API_KEY: ${{ secrets.VLLM_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.JARVIS_OPENROUTER_KEY }}
+          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
+          GOOGLE_OWNER_EMAIL: ${{ secrets.GOOGLE_OWNER_EMAIL }}
+          GOOGLE_QUOTA_PROJECT: ${{ secrets.GOOGLE_QUOTA_PROJECT }}
+          SYNC_SECRET: ${{ inputs.sync_secret }}
         run: |
           if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then
             echo "::error::Brak sekretów MODAL_TOKEN_ID lub MODAL_TOKEN_SECRET w GitHub Secrets."
@@ -77,7 +89,18 @@ jobs:
             echo "::error::Brak sekretu VLLM_API_KEY w GitHub Secrets."
             exit 1
           fi
-          modal secret create --force jarvis-vllm "VLLM_API_KEY=${VLLM_API_KEY}"
+          if modal secret list | grep -qw "jarvis-vllm" && [ "${SYNC_SECRET}" != "true" ]; then
+            echo "Sekret jarvis-vllm już istnieje w Modal — zachowuję istniejące klucze bez nadpisywania."
+          else
+            ARGS=("VLLM_API_KEY=${VLLM_API_KEY}")
+            [ -n "${OPENROUTER_API_KEY:-}" ] && ARGS+=("OPENROUTER_API_KEY=${OPENROUTER_API_KEY}")
+            [ -n "${XAI_API_KEY:-}" ] && ARGS+=("XAI_API_KEY=${XAI_API_KEY}")
+            [ -n "${GROQ_API_KEY:-}" ] && ARGS+=("GROQ_API_KEY=${GROQ_API_KEY}")
+            [ -n "${GEMINI_API_KEYS:-}" ] && ARGS+=("GEMINI_API_KEYS=${GEMINI_API_KEYS}")
+            [ -n "${GOOGLE_OWNER_EMAIL:-}" ] && ARGS+=("GOOGLE_OWNER_EMAIL=${GOOGLE_OWNER_EMAIL}")
+            [ -n "${GOOGLE_QUOTA_PROJECT:-}" ] && ARGS+=("GOOGLE_QUOTA_PROJECT=${GOOGLE_QUOTA_PROJECT}")
+            modal secret create --force jarvis-vllm "${ARGS[@]}"
+          fi
 
       - name: Deploy Modal Brain (vLLM)
         env:

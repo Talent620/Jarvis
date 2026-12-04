@@ -32,6 +32,7 @@ export const COLAB_OAUTH_SCOPES = [
   "openid",
   "https://www.googleapis.com/auth/userinfo.email",
   "https://www.googleapis.com/auth/colaboratory",
+  "https://www.googleapis.com/auth/drive.readonly",
 ];
 export const COLAB_NOTEBOOK_RAW_URL =
   "https://raw.githubusercontent.com/Talent620/Jarvis/feat/jarvis-live-voice/JARVIS_COLAB_LIVE_PHONE.ipynb";
@@ -993,11 +994,15 @@ export function syncKeysFromGoogleAccount(opts: {
       syncedKeys.push("gemini");
     }
 
-    for (const kId of ["openrouter", "groq", "cerebras", "mistral", "nvidia", "github", "anthropic"] as const) {
+    const extraCloudSynced: string[] = [];
+    for (const kId of ["openrouter", "xai", "groq", "cerebras", "mistral", "nvidia", "github", "anthropic"] as const) {
       const rawVal = typeof remoteKeys[kId] === "string" ? String(remoteKeys[kId]).trim() : "";
       if (rawVal && !String(nextKeys[kId] || "").trim()) {
         nextKeys[kId] = rawVal;
         syncedKeys.push(kId);
+        if (kId === "openrouter") extraCloudSynced.push("OpenRouter");
+        else if (kId === "xai") extraCloudSynced.push("Grok");
+        else if (kId === "groq") extraCloudSynced.push("Groq");
       }
     }
 
@@ -1025,7 +1030,12 @@ export function syncKeysFromGoogleAccount(opts: {
     if (canApplyModal) {
       nextKeys.modal = remoteModalKey;
       patch.modalUrl = remoteModalUrl;
-      if (isSafeModalHostUrl(remoteVoiceUrl)) patch.modalVoiceUrl = remoteVoiceUrl;
+      if (isSafeModalHostUrl(remoteVoiceUrl)) {
+        patch.modalVoiceUrl = remoteVoiceUrl;
+        if (!cur.voiceMode || cur.voiceMode === "gemini" || cur.voiceMode === "system") {
+          patch.voiceMode = "modal";
+        }
+      }
       modalConfigured = true;
       syncedKeys.push("modal");
       const hasOtherPrimary =
@@ -1039,9 +1049,12 @@ export function syncKeysFromGoogleAccount(opts: {
       }
     } else if (isSafeModalHostUrl(remoteVoiceUrl) && !cur.modalVoiceUrl?.trim()) {
       patch.modalVoiceUrl = remoteVoiceUrl;
+      if (!cur.voiceMode || cur.voiceMode === "gemini" || cur.voiceMode === "system") {
+        patch.voiceMode = "modal";
+      }
     }
 
-    const ok = modalConfigured || geminiKeys.length > 0 || Boolean(quotaProject);
+    const ok = modalConfigured || geminiKeys.length > 0 || Boolean(quotaProject) || syncedKeys.length > 0;
     if (ok) {
       store.setSettings(patch);
       try {
@@ -1055,6 +1068,7 @@ export function syncKeysFromGoogleAccount(opts: {
     const parts: string[] = [];
     if (modalConfigured) parts.push("Modal 72B + Polski Głos");
     if (geminiKeys.length) parts.push(`Gemini (${geminiKeys.length} klucze)`);
+    if (extraCloudSynced.length) parts.push(extraCloudSynced.join(" + "));
     if (quotaProject) parts.push(`Colab (${quotaProject})`);
 
     return {

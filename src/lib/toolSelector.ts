@@ -51,6 +51,10 @@ const GROUP_TOOLS: Record<string, string[]> = {
   android: [
     "android_ui_tree", "android_tap_id", "android_scroll", "android_back",
     "android_type", "android_tap", "android_global", "android_open_app", "android_open_settings",
+    "android_read_sms", "android_volume", "android_flashlight", "android_search", "android_background_mode",
+  ],
+  drive: [
+    "gdrive_list", "gdrive_read", "gdrive_sync_knowledge",
   ],
   info: ["get_weather", "get_news", "get_markets", "local_research_agent"],
   coding: [
@@ -88,7 +92,15 @@ const GROUP_KEYWORDS: Record<string, string[]> = {
     "przewiń", "przewin", "scroll", "autopilot", "omni", "przełącz na", "przelacz na",
     "strażnik", "straznik", "pilnuj ekranu", "obserwuj ekran", "zdiagnozuj", "drzewo ui",
   ],
-  android: ["telefon", "kliknij w", "wpisz na ekran", "ustawienia androida", "dostępnoś", "dostepnos"],
+  android: [
+    "telefon", "kliknij w", "wpisz na ekran", "ustawienia androida", "dostępnoś", "dostepnos",
+    "ciszej", "ścisz", "scisz", "podgłośnij", "podglosnij", "głośność", "glosnosc", "wycisz",
+    "tryb cichy", "wibracj", "latark", "przeczytaj sms", "ostatnie sms", "smsy", "sms-y",
+    "w tle", "nasłuch w tle", "nasluch w tle", "wyszukaj w telefonie", "bateria w tle",
+  ],
+  drive: [
+    "dysk", "google drive", "gdrive", "jarvis_wiedza", "pliki na dysku", "dokumenty na dysku", "notatki z dysku", "baza wiedzy na dysku",
+  ],
   info: ["pogod", "wiadomości", "wiadomosci", "newsy", "kurs", "giełd", "gield", "krypto", "bitcoin", "akcj"],
   coding: [
     "forge", "autopilot", "repozytori", "repo", "kod", "kodowani", "programowani", "programuj",

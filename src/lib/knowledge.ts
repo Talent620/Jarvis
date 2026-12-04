@@ -77,6 +77,43 @@ export const KNOWLEDGE: Insight[] = [
   { title: "Rozdzielenie eksploracji od eksploatacji", tags: "strategia innowacja czas decyzja wybór optymalizacja", body: "Na początku (gdy mało wiesz) eksploruj szeroko i tanio wiele opcji. Gdy znajdziesz wyraźnego zwycięzcę — przełącz się w tryb głębokiej eksploatacji i skalowania." },
 ];
 
+export const EXTENDED_KNOWLEDGE: Insight[] = [
+  { title: "Entropia i koszt porządku", tags: "fizyka system chaos porządek utrzymanie dyscyplina organizacja", body: "Każdy układ pozostawiony bez dopływu energii zmierza do chaosu. Uporządkowane życie, czysty kod i relacje wymagają stałego, choć niewielkiego nakładu konserwacji." },
+  { title: "Teoria gier i równowaga Nasha", tags: "strategia gry konkurencja współpraca rynek decyzja ludzie", body: "Przewiduj ruchy innych graczy nie z perspektywy swoich życzeń, lecz ich własnych bodźców. Najlepszy wynik często wymaga zmiany reguł gry, nie cięższej walki." },
+  { title: "Dylemat więźnia i „Wet za wet”", tags: "współpraca zaufanie negocjacje relacje gra strategia", body: "W powtarzalnych relacjach wygrywa strategia: bądź życzliwy na starcie, odpowiadaj proporcjonalnie na zdradę, wybaczaj natychmiast po przeprosinach i bądź przewidywalny." },
+  { title: "Paradoks Jevonsa", tags: "efektywność technologia zużycie ekonomia optymalizacja czas", body: "Zwiększenie wydajności zasobu często zwiększa jego całkowite zużycie zamiast je zmniejszać, bo staje się tańszy (np. szybszy AI → więcej zadań zamiast wolnego czasu, jeśli brak limitów)." },
+  { title: "Złożoność obliczeniowa i skalowanie", tags: "algorytm szybkość architektura pętla dane skala wydajność", body: "Rozwiązanie O(n^2) wydaje się natychmiastowe dla 10 elementów i staje w ogniu dla 100 000. Szukaj wąskich gardeł skalowania zanim dane urosną dziesięciokrotnie." },
+  { title: "Efekt Dunninga-Krugera", tags: "wiedza nauka pewność siebie psychologia błąd ekspert pokora", body: "Początkujący często przeceniają swoją pewność siebie („Szczyt Głupoty”), bo nie wiedzą jeszcze, czego nie wiedzą. Prawdziwy mistrz zna granice własnej niewiedzy i kalibruje sądy." },
+  { title: "Efekt Pigmaliona (samospełniająca przepowiednia)", tags: "psychologia przywództwo relacje ludzie oczekiwania potencjał", body: "Wysokie, autentyczne oczekiwania wobec ludzi (lub samego siebie) podświadomie zmieniają zachowanie i realnie podnoszą wyniki — a etykiety „nie da się” obniżają je automatycznie." },
+  { title: "Teoria Autodeterminacji (SDT: Autonomia, Kompetencje, Relacje)", tags: "motywacja psychologia praca zespół satysfakcja cel", body: "Trwała motywacja wewnętrzna stoi na trzech filarach: poczuciu wyboru (autonomia), zauważalnym wzroście mistrzostwa (kompetencje) i sensownej więzi z ludźmi (relacje)." },
+  { title: "Stan Flow (Przepływ Csikszentmihalyi'ego)", tags: "skupienie flow pasja praca cel wyzwanie nuda stres", body: "Przepływ pojawia się dokładnie tam, gdzie wyzwanie jest o ~4–10% powyżej aktualnych umiejętności, cel jest jasny, a informacja zwrotna natychmiastowa — ani nuda, ani panika." },
+  { title: "Porozumienie bez Przemocy (NVC: Fakty-Uczucia-Potrzeby-Prośba)", tags: "komunikacja konflikt rozmowa relacje emocje porozumienie", body: "Oddziel suchą obserwację faktu od oceny, nazwij swoje uczucie i niezaspokojoną potrzebę, a na końcu sformułuj konkretną, wykonalną prośbę zamiast żądania czy zarzutu." },
+  { title: "Efekt Zeigarnik (otwarte pętle w pamięci)", tags: "pamięć prokrastynacja stres zadania skupienie zamknięcie", body: "Niedokończone zadania pochłaniają pamięć roboczą mózgu i generują tło lękowe, dopóki nie zapiszesz konkretnego planu kolejnego kroku albo nie zamkniesz pętli." },
+  { title: "Technika improwizacji „Tak, i…”", tags: "rozmowa kreatywność burza mózgów dialog relacje humor", body: "Zamiast gasić pomysł odruchowym „nie, ale…”, przyjmij intencję rozmówcy i dobuduj krok dalej („tak, a jakby…”). Tworzy płynność i odblokowuje twórcze rozwiązania." },
+  { title: "Łuk narracji (Hak → Napięcie → Wgląd → Puenta)", tags: "storytelling prezentacja rozmowa komunikacja ciekawość", body: "Najciekawsza rozmowa nie zaczyna się od suchej definicji, lecz od kontrastu lub intrygującego pytania, prowadzi przez konkretny przykład i domyka zapadającą w pamięć puentą." },
+  { title: "Sokratyczne pytania pogłębiające", tags: "rozmowa ciekawość filozofia myślenie nauka pomoc", body: "Jedno celne pytanie („Co musiałoby być prawdą, żeby to zadziałało?” lub „Co dokładnie Cię w tym blokuje?”) jest warte więcej niż 10 akapitów nieproszonej rady." },
+  { title: "Uwaga w transformerach i koszt kontekstu (Lost in the Middle)", tags: "ai llm prompt kontekst model pamięć jakość", body: "Modele językowe najlepiej widzą początek i koniec promptu, a gubią szczegóły zakopane w środku długiej ściany tekstu. Zwięzły, trafny kontekst zawsze bije śmietnik informacyjny." },
+  { title: "Architektura Refleks + Kora (Fast Brain / Deep Brain)", tags: "ai jarvis szybkość głos model routing latencja", body: "Rozmowa głosowa potrzebuje szybkiego Refleksu (<0.5 s) do natychmiastowej reakcji i prozodii, podczas gdy Kora (72B / Pro / Grok) wchodzi tylko przy złożonym rozumowaniu, kodzie i analizie." },
+  { title: "Zasada najmniejszych uprawnień i RiskGuard", tags: "bezpieczeństwo prywatność android uprawnienia hasła zgoda", body: "Asystent może robić od ręki odwracalne działania (notatki, odczyt, głośność), a przed nieodwracalnymi skutkami (płatności, hasła, usuwanie) musi mieć twardą barierę i jawną zgodę." },
+  { title: "Samowiedza o możliwościach JARVIS-a", tags: "jarvis możliwości co potrafisz funkcje pomoc ustawienia grok modal colab dysk android", body: "JARVIS łączy lokalny Refleks i szybkie Gemini Live Audio z potężnym Modal 72B, Google Colab GPU, Grokiem (xAI), pełnym sterowaniem Androidem (odczyt/wysyłka SMS, dzwonienie, głośność, wyszukiwanie, praca w tle), bazą wiedzy na Dysku Google oraz zmianą własnych ustawień głosem z natychmiastowym cofnięciem." },
+  { title: "Świadomy odpoczynek i plastyczność mózgu", tags: "nauka mózg sen regeneracja przerwa pamięć", body: "Mózg nie utrwala nowej wiedzy w chwili wkuwania, lecz podczas krótkich mikro-pauz bez bodźców oraz głębokiego snu. 10-minutowy spacer po intensywnej sesji podwaja retencję." },
+  { title: "Prawo Sturgeona i selekcja sygnału", tags: "informacja newsy szum focus jakość czytanie", body: "Większość bieżących wiadomości to krótkotrwały szum; trwałą przewagę daje czytanie i zbieranie sprawdzonych zasad, z których wynika wiele pojedynczych zjawisk." },
+  { title: "Szacowanie Fermiego (rząd wielkości w 60 sekund)", tags: "szacowanie liczby fizyka biznes rynek matematyka logika", body: "Zamiast zgadywać w ciemno, rozbij nieznaną wielkość na iloczyn 3–5 przybliżonych czynników (np. liczba klientów × częstotliwość × średni koszyk) — rząd wielkości wyjdzie zaskakująco celnie." },
+  { title: "Kotwiczenie i kontr-kotwica w negocjacjach", tags: "negocjacje cena sprzedaż wycena umowa rozmowa", body: "Pierwsza wiarygodnie uzasadniona liczba na stole przesuwa cały zakres rozmowy. Jeśli nie masz przewagi informacyjnej, rozbrój cudzą kotwicę zakresem opartym o wartość lub alternatywę (BATNA)." },
+  { title: "Diagnostyka sprzętu i elektroniki: dziel i izoluj", tags: "elektronika naprawa miernik usterka sprzęt lutowanie zwarcie", body: "W układzie elektronicznym nie wymieniaj części na ślepo: najpierw obejrzyj wizualnie, zmierz napięcia na szynach zasilania, podziel tor na połowę (źródło vs odbiornik) i izoluj usterkę jednym pomiarem naraz." },
+  { title: "Kreatywna matryca SCAMPER", tags: "kreatywność pomysł innowacja burza mózgów usprawnienie", body: "Gdy utkniesz z pomysłem, przepuść obiekt przez 7 soczewek: Zastąp, Połącz, Zaadaptuj, Zmodyfikuj, Użyj inaczej, Wyeliminuj, Odwróć — szczególnie „Wyeliminuj” i „Odwróć” dają przełomy." },
+  { title: "Płynność czasu reakcji i pętla OODA (Observe–Orient–Decide–Act)", tags: "szybkość kryzys akcja decyzja strategia przewaga", body: "Wygrywa nie najsilniejszy, lecz ten, kto szybciej zamyka pętlę obserwacji, orientacji, decyzji i weryfikacji skutku. Krótszy cykl z korektą na bieżąco bije długi, sztywny plan." },
+  { title: "Triaż kryzysowy: krwotok przed perfekcją", tags: "awaria kryzys incydent priorytet stres ratunek", body: "W ostrej awarii najpierw zatrzymaj skutki (rollback, wyłączenie, zabezpieczenie danych), potem przywróć minimum działania, a dopiero na chłodno szukaj głębokiej przyczyny (postmortem)." },
+  { title: "Higiena ewaluacji AI (złoty zbiór zamiast wrażenia)", tags: "ai evals testy prompt jakość regreja model", body: "Zmiana promptu lub modelu bez stałego zestawu 10–20 trudnych przypadków testowych to wróżenie z fusów. Mierz dokładność, czas pierwszej odpowiedzi i format wyjścia po każdej korekcie." },
+  { title: "Rytm dobowy i światło dzienne", tags: "sen zdrowie energia poranek kawa rutyna", body: "10 minut naturalnego światła na zewnątrz rano ustawia zegar kortyzolowo-melatoninowy na całą dobę, a przesunięcie pierwszej kawy o ~60–90 minut redukuje popołudniowy zjazd energii." },
+  { title: "Przewaga rozmówcy: ciekawość i lustro (efekt etykietowania)", tags: "rozmowa słuchanie psychologia charyzma relacje dialog", body: "Zamiast myśleć o swojej następnej błyskotliwej kwestii, nazwij emocję lub sedno rozmówcy („Brzmi, jakby najbardziej zależało Ci na…”) i powtórz 2–3 kluczowe słowa pytająco — ludzie otwierają się błyskawicznie." },
+  { title: "Pasywny vs aktywny bufor finansowy (runway)", tags: "finanse gotówka firma budżet poduszka bezpieczeństwo", body: "Mierz bezpieczeństwo liczbą miesięcy spokojnego przetrwania bez nowego przychodu (runway = gotówka ÷ stałe koszty miesięczne), nie wysokością pojedynczej wypłaty." },
+  { title: "Red Teaming (kontrolowany atak na własny plan)", tags: "bezpieczeństwo krytyka plan ryzyko strategia weryfikacja", body: "Zanim wdrożysz ważny pomysł lub kod, spędź 10 minut w roli bezlitosnego przeciwnika próbującego go złamać, obejść lub doprowadzić do bankructwa — każda wykryta luka przed startem jest darmowa." },
+  { title: "Stalowa teza (Steelman zamiast Chochoła)", tags: "dyskusja argumenty logika szacunek debatowanie", body: "Zanim skrytykujesz cudzy pomysł, sformułuj jego najmocniejszą, najbardziej życzliwą wersję, pod którą druga strona mogłaby się podpisać. Dopiero pokonanie stalowej tezy posuwa prawdę naprzód." },
+];
+
+export const ALL_KNOWLEDGE: Insight[] = [...KNOWLEDGE, ...EXTENDED_KNOWLEDGE];
+
 // Lokalna normalizacja (małe litery, bez polskich znaków — w tym ręczna podmiana „ł→l”, której NFD nie rozkłada).
 function norm(s: string): string {
   return (s || "")
@@ -106,7 +143,7 @@ function tokens(text: string): Set<string> {
 }
 
 // Wstępnie zindeksowane tokeny z realnym ważeniem: tytuł (+3) > tagi (+2) > treść (+1).
-const INDEX = KNOWLEDGE.map((k) => ({
+const INDEX = ALL_KNOWLEDGE.map((k) => ({
   k,
   title: tokens(k.title),
   tags: tokens(k.tags),
@@ -140,4 +177,22 @@ export function retrieveKnowledge(query: string, max = 3): string {
     "\n\nWiedza ekspercka (modele mentalne — zastosuj te, które pasują, nie cytuj ich nazw mechanicznie):\n" +
     items.map((k) => `- ${k.title}: ${k.body}`).join("\n")
   );
+}
+
+/** Kompaktowa wiedza dla trybu głosowego (<450 znaków, zero lania wody — zachowuje szybkość TTFA). */
+export function matchVoiceKnowledge(query: string, maxChars = 420): string {
+  const items = retrieveKnowledgeItems(query, 2);
+  if (!items.length) return "";
+  const header = "\n\nWskazówka wiedzy do rozmowy:";
+  let out = header;
+  for (const k of items) {
+    const line = `\n- ${k.title}: ${k.body}`;
+    if (out.length + line.length > maxChars) {
+      const rem = maxChars - out.length;
+      if (rem > 48) out += line.slice(0, rem - 1) + "…";
+      break;
+    }
+    out += line;
+  }
+  return out === header ? "" : out;
 }

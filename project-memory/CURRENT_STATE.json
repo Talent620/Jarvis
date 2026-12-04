@@ -1,19 +1,58 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-04T09:39:35.583Z",
+  "generatedAt": "2026-12-04T10:23:19.858Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "bad83f956ea9e2e67d21a3bc534817a6bf9555c1",
-    "shortCommit": "bad83f9",
+    "commit": "c1d25ac2df17a85d9bc4009521a163c45d5143d7",
+    "shortCommit": "c1d25ac",
     "branch": "feat/jarvis-live-voice",
     "dirty": true,
     "changes": [
-      "M project-memory/CURRENT_STATE.json",
+      "M .github/workflows/android-v2.yml",
+      " M .github/workflows/deploy-modal.yml",
+      " M android/app/src/main/AndroidManifest.xml",
+      " M android/app/src/main/java/net/serwer256/jarvis/JarvisAccessibilityService.java",
+      " M android/app/src/main/java/net/serwer256/jarvis/SystemActionsPlugin.java",
+      " M android/app/src/main/java/net/serwer256/jarvis/WakeWordService.java",
+      " M deploy/modal_sleep.py",
+      " M electron/google.cjs",
+      " M project-memory/CURRENT_STATE.json",
       " M project-memory/CURRENT_STATE.md",
-      " M project-memory/reports/apk.json"
+      " M project-memory/reports/build.json",
+      " M project-memory/reports/lint.json",
+      " M project-memory/reports/secret-scan.json",
+      " M project-memory/reports/test.json",
+      " M proxy/lib/integrations.js",
+      " M proxy/lib/providers.js",
+      " M src/components/LiveOverlay.tsx",
+      " M src/components/Settings.tsx",
+      " M src/lib/autocore/catalog.ts",
+      " M src/lib/brain.ts",
+      " M src/lib/colabAutoLauncher.ts",
+      " M src/lib/knowledge.ts",
+      " M src/lib/liveVoice.ts",
+      " M src/lib/liveVoicePro.ts",
+      " M src/lib/permissions.ts",
+      " M src/lib/providerNames.ts",
+      " M src/lib/providers/registry.ts",
+      " M src/lib/providers/types.ts",
+      " M src/lib/selfManifest.ts",
+      " M src/lib/store.ts",
+      " M src/lib/systemActions.ts",
+      " M src/lib/toolSelector.ts",
+      " M src/lib/tools.ts",
+      " M src/lib/voiceLoop.ts",
+      " M tests/androidNative.test.ts",
+      " M tests/autocoreCatalog.test.ts",
+      " M tests/liveVoice.test.ts",
+      " M tests/liveVoicePro.test.ts",
+      " M tests/selfManifest.test.ts",
+      "?? project-memory/events/20261204T102319563Z-antigravity-jarvis-android-voice-grok-drive.json",
+      "?? src/lib/googleDriveKnowledge.ts",
+      "?? tests/xaiAndGoogleDrive.test.ts"
     ],
-    "worktreeFingerprint": "eaf7df2e8e371e4ee2268762be86c5938286d0517086352b89d84398b046e898"
+    "worktreeFingerprint": "d3afdee4d4b245bd0183dafa7439c3e397df5605ec721f76521512ae48d10dee"
   },
   "repository": {
     "status": "OK",
@@ -182,6 +221,9 @@
       "Silnik Głębokiej Mądrości & Arsenał Polimatyczny (12 soczewek epistemicznych, detektor pułapek poznawczych, 66 modeli mentalnych, Macierz Decyzji EV, Kalkulator Finansowy/VAT/Kredytowy, Konwerter 45+ jednostek i stref, Walidator NIP/REGON/PESEL/IBAN, Inspektor JWT/SHA-256/Cron/Regex, Audytor Umów, Playbook Negocjacji, Tutor Feynmana, Checklisty i Biorytm)",
       "SYMBIONT Faza 1: Ghost AR & Foveated Perception (przezroczysty celownik AR X11/Windows + Wayland fallback, percepcja deiktyczna 384×384 px pod kursorem, tarcza poufnych okien)",
       "JARVIS HORIZON OS & Galaktyka 3D (Spatial Command Center, Live Split-View, interaktywny graf wiedzy 3D, Centrum Integracji i Autonomii)",
+      "Pełne sterowanie Androidem + praca w tle (odczyt/wysyłka SMS, dzwonienie, głośność/tryb cichy, latarka, wyszukiwanie, Dostępność UI, nasłuch „Jarvis” w tle, RiskGuard)",
+      "Grok (xAI), Gemini AI Studio (wielokluczowy Live Audio & Flash-Lite), Modal 72B/Voice, Google Colab GPU i OpenRouter",
+      "Dysk Google — Prywatna Baza Wiedzy JARVIS (listowanie, wyszukiwanie, odczyt Docs/Sheets/TXT/MD i szybki lokalny cache RAG)",
       "Bi-Temporal Core Memory + MCP Bridge"
     ],
     "tools": [
@@ -193,14 +235,19 @@
       "add_tally_item",
       "add_task",
       "android_back",
+      "android_background_mode",
+      "android_flashlight",
       "android_global",
       "android_open_app",
       "android_open_settings",
+      "android_read_sms",
       "android_scroll",
+      "android_search",
       "android_tap",
       "android_tap_id",
       "android_type",
       "android_ui_tree",
+      "android_volume",
       "autopilot_decide",
       "autopilot_rollback",
       "autopilot_run",
@@ -259,6 +306,9 @@
       "gcal_add",
       "gcal_day",
       "gcal_list",
+      "gdrive_list",
+      "gdrive_read",
+      "gdrive_sync_knowledge",
       "get_jarvis_status",
       "get_markets",
       "get_news",
@@ -478,6 +528,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "c1d25ac",
+      "date": "2026-12-04T09:39:50Z",
+      "subject": "chore(memory): record verified APK release build for bad83f9"
+    },
+    {
       "hash": "bad83f9",
       "date": "2026-12-04T09:30:43Z",
       "subject": "chore(memory): sync project state for Google login Modal/Gemini key sync"
@@ -521,65 +576,60 @@
       "hash": "f08d1f2",
       "date": "2026-12-03T01:10:36Z",
       "subject": "fix(android,voice,search,studio): add NativeSTT SpeechRecognizer, zero-key web/news/OSM search, local photo editor & freeMode/AutoCore fixes"
-    },
-    {
-      "hash": "261d2ee",
-      "date": "2026-12-03T00:38:29Z",
-      "subject": "chore(memory): record whole-system Built-in AI polish & APK/OTA 3c6269b (all 5 checks PASS)"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-04T09:22:33.487Z",
-      "commit": "10892519f0ebd81cd908e6200442be0127bc043a",
-      "logPath": "project-memory/reports/logs/secret-scan-20261204T092232Z.log",
+      "finishedAt": "2026-12-04T10:15:01.978Z",
+      "commit": "c1d25ac2df17a85d9bc4009521a163c45d5143d7",
+      "logPath": "project-memory/reports/logs/secret-scan-20261204T101501Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
       "status": "PASS",
-      "reason": "kod wyjścia 0 — kod identyczny z commitem raportu 1089251 (różnice tylko w project-memory/)",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-04T09:23:03.082Z",
-      "commit": "10892519f0ebd81cd908e6200442be0127bc043a",
-      "logPath": "project-memory/reports/logs/lint-20261204T092233Z.log",
+      "finishedAt": "2026-12-04T10:15:35.193Z",
+      "commit": "c1d25ac2df17a85d9bc4009521a163c45d5143d7",
+      "logPath": "project-memory/reports/logs/lint-20261204T101502Z.log",
       "summary": {
         "problems": "✖ 1 problem (0 errors, 1 warning)"
       },
       "status": "PASS",
-      "reason": "kod wyjścia 0 — kod identyczny z commitem raportu 1089251 (różnice tylko w project-memory/)",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-04T09:29:23.765Z",
-      "commit": "10892519f0ebd81cd908e6200442be0127bc043a",
-      "logPath": "project-memory/reports/logs/test-20261204T092303Z.log",
+      "finishedAt": "2026-12-04T10:21:50.738Z",
+      "commit": "c1d25ac2df17a85d9bc4009521a163c45d5143d7",
+      "logPath": "project-memory/reports/logs/test-20261204T101535Z.log",
       "summary": {
-        "testFiles": "Test Files  410 passed (410)",
-        "tests": "Tests  3480 passed (3480)"
+        "testFiles": "Test Files  411 passed (411)",
+        "tests": "Tests  3504 passed (3504)"
       },
       "status": "PASS",
-      "reason": "kod wyjścia 0 — kod identyczny z commitem raportu 1089251 (różnice tylko w project-memory/)",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-04T09:30:19.698Z",
-      "commit": "10892519f0ebd81cd908e6200442be0127bc043a",
-      "logPath": "project-memory/reports/logs/build-20261204T092923Z.log",
+      "finishedAt": "2026-12-04T10:22:46.638Z",
+      "commit": "c1d25ac2df17a85d9bc4009521a163c45d5143d7",
+      "logPath": "project-memory/reports/logs/build-20261204T102150Z.log",
       "summary": {
-        "built": "built in 19.06s"
+        "built": "built in 18.25s"
       },
       "status": "PASS",
-      "reason": "kod wyjścia 0 — kod identyczny z commitem raportu 1089251 (różnice tylko w project-memory/)",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -597,8 +647,8 @@
     "runId": 47307823025,
     "runSha": "bad83f956ea9e2e67d21a3bc534817a6bf9555c1",
     "checkedAt": "2026-12-04T09:39:35.563Z",
-    "status": "PASS",
-    "reason": "zielony build + asset .apk dla HEAD"
+    "status": "STALE",
+    "reason": "APK zbudowany z bad83f9, nie z HEAD"
   },
   "openItems": [
     {
@@ -737,10 +787,18 @@
     ]
   },
   "events": {
-    "total": 69,
-    "valid": 69,
+    "total": 70,
+    "valid": 70,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261204T102319563Z-antigravity-jarvis-android-voice-grok-drive.json",
+        "timestamp": "2026-12-04T10:23:19.563Z",
+        "agent": "antigravity",
+        "taskId": "jarvis-android-voice-grok-drive",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Dispatch android-v2.yml (full_control=true) for latest & v4-jarvis-apex-safe, verify assets, user grants Android permissions & 1-tap Drive consent."
+      },
       {
         "file": "project-memory/events/20261204T093032851Z-antigravity-google-login-modal-keys-sync.json",
         "timestamp": "2026-12-04T09:30:32.851Z",
@@ -812,20 +870,12 @@
         "taskId": "one-click-model-status-and-live-voice-failover",
         "endCommit": "UNCOMMITTED",
         "nextStep": "User installs OTA update on phone (Settings -> Dane -> Aktualizacja JARVISA), taps Modal 72B (1-tap with VLLM_API_KEY) or 'Ustaw najlepszy model (1 klik)' and verifies Live Voice responds."
-      },
-      {
-        "file": "project-memory/events/20261202T162314616Z-antigravity-deploy-and-verify-modal-72b-and-voice-live.json",
-        "timestamp": "2026-12-02T16:23:14.616Z",
-        "agent": "antigravity",
-        "taskId": "deploy-and-verify-modal-72b-and-voice-live",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "W aplikacji pobierz aktualizację OTA, wejdź w Modal GPU (24B-72B), wklej swój klucz VLLM_API_KEY i kliknij Podłącz mój serwer Modal (1 klik)."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261204T093032851Z-antigravity-google-login-modal-keys-sync.json",
-    "text": "Dispatch android-v2.yml (latest + v4-jarvis-apex-safe) on feat/jarvis-live-voice so Android phone pulls OTA/APK and auto-syncs Modal 72B, Voice, Gemini keys, and Colab."
+    "from": "project-memory/events/20261204T102319563Z-antigravity-jarvis-android-voice-grok-drive.json",
+    "text": "Dispatch android-v2.yml (full_control=true) for latest & v4-jarvis-apex-safe, verify assets, user grants Android permissions & 1-tap Drive consent."
   },
   "decisions": [
     {
@@ -890,5 +940,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "18ed44530c94f9d19e34e4b6c1a1ad7fd6166556485318bbda95e1bdecc9d499"
+  "integrity": "098630aa59da35c9d9beca82763146365558c36d4b706364699237b9fb9a16ae"
 }

@@ -586,17 +586,95 @@ export type LiveVoiceIntent =
   | { type: "switch_persona"; persona: LivePersona; reply: string }
   | { type: "set_pacing"; pacing: LiveTurnPacing; reply: string }
   | { type: "toggle_unfiltered"; enabled: boolean; reply: string }
+  | {
+      type: "volume_control";
+      action: "up" | "down" | "set" | "mute" | "unmute" | "silent" | "vibrate" | "normal";
+      stream?: "media" | "ring" | "alarm" | "notification" | "call";
+      percent?: number;
+      reply: string;
+    }
+  | { type: "switch_provider"; provider: string; model?: string; reply: string }
+  | { type: "set_autonomy"; profile: "STANDARD" | "OPERATOR" | "FULL"; reply: string }
+  | { type: "toggle_background"; enabled: boolean; reply: string }
   | { type: "remember_fact"; fact: string; reply: string }
   | { type: "vision_look" };
 
 /**
- * Pure: wykrywa naturalne polskie polecenia sterujące rozmową na żywo (bez czekania na LLM)
- * oraz prośby o spojrzenie przez kamerę.
+ * Pure: wykrywa naturalne polskie polecenia sterujące rozmową na żywo i telefonem (bez czekania na LLM)
+ * oraz prośby o spojrzenie przez kamerę. 100% ES2019 safe.
  */
 export function detectLiveVoiceIntent(rawText: string): LiveVoiceIntent | null {
   const t = String(rawText || "").trim();
   if (!t) return null;
   const low = t.toLowerCase();
+
+  // Natychmiastowe sterowanie głośnością i trybem cichym telefonu („zrób ciszej", „wycisz", „głośność 30%")
+  if (t.length <= 72) {
+    const streamHint: "media" | "ring" | "alarm" | "notification" | "call" =
+      /dzwon|po[łl][ąa]czen/i.test(low)
+        ? "ring"
+        : /alarm|budzik/i.test(low)
+          ? "alarm"
+          : /powiadomien/i.test(low)
+            ? "notification"
+            : "media";
+    const pctMatch = low.match(/(?:ustaw\s+)?g[łl]o[śs]no[śs][ćc](?:\s+(?:medi[oó]w|dzwonka|alarmu))?\s+(?:na\s+)?(\d{1,3})\s*(?:%|procent)?/i);
+    if (pctMatch && pctMatch[1]) {
+      const pct = Math.max(0, Math.min(100, Number(pctMatch[1])));
+      return {
+        type: "volume_control",
+        action: "set",
+        stream: streamHint,
+        percent: pct,
+        reply: `Ustawiam głośność na ${pct} procent.`,
+      };
+    }
+    if (/(tryb\s+wibrac|w[łl][ąa]cz\s+wibrac)/i.test(low)) {
+      return { type: "volume_control", action: "vibrate", stream: "ring", reply: "Przełączam telefon w tryb wibracji." };
+    }
+    if (/(tryb\s+cichy|w[łl][ąa]cz\s+cich|wycisz\s+(?:telefon|dzwonek|d[źz]wi[ęe]k|wszystko|si[ęe])|zr[oó]b\s+ca[łl]kiem\s+cicho)/i.test(low)) {
+      return { type: "volume_control", action: "silent", stream: streamHint, reply: "Wyciszam telefon." };
+    }
+    if (/(odcisz|w[łl][ąa]cz\s+d[źz]wi[ęe]k|przywr[oó][ćc]\s+g[łl]o[śs]no[śs][ćc]|normalny\s+dzwonek)/i.test(low)) {
+      return { type: "volume_control", action: "normal", stream: "ring", reply: "Przywracam dźwięk telefonu." };
+    }
+    if (/^(?:jarvis[,\s]+)?(?:zr[oó]b\s+ciszej|[śs]cisz(?:\s+to|\s+troch[ęe]|\s+g[łl]o[śs]no[śs][ćc]|\s+telefon)?|troch[ęe]\s+ciszej|ciszej(?:\s+prosz[ęe])?)$/i.test(low)) {
+      return { type: "volume_control", action: "down", stream: streamHint, reply: "Ściszam." };
+    }
+    if (/^(?:jarvis[,\s]+)?(?:zr[oó]b\s+g[łl]o[śs]niej|podg[łl]o[śs]nij(?:\s+to|\s+troch[ęe]|\s+g[łl]o[śs]no[śs][ćc]|\s+telefon)?|g[łl]o[śs]niej(?:\s+prosz[ęe])?)$/i.test(low)) {
+      return { type: "volume_control", action: "up", stream: streamHint, reply: "Podgłaśniam." };
+    }
+  }
+
+  // Przełączanie dostawcy / modelu AI głosem („przełącz na Groka / Gemini / Modal / Colab / Auto")
+  if (/(prze[łl][ąa]cz|zmie[ńn]|u[żz]yj).*(grok|gemini|modal|colab|openrouter|claude|anthropic|groq|auto)/i.test(low) && t.length <= 76) {
+    if (/grok/i.test(low)) return { type: "switch_provider", provider: "xai", model: "grok-3-mini", reply: "Przełączam mózg na Groka (xAI)." };
+    if (/gemini/i.test(low)) return { type: "switch_provider", provider: "gemini", model: "gemini-2.5-flash", reply: "Przełączam mózg na Gemini." };
+    if (/modal|colab/i.test(low)) return { type: "switch_provider", provider: "modal", reply: "Przełączam mózg na serwer GPU (Modal / Colab)." };
+    if (/openrouter/i.test(low)) return { type: "switch_provider", provider: "openrouter", reply: "Przełączam na OpenRouter." };
+    if (/claude|anthropic/i.test(low)) return { type: "switch_provider", provider: "anthropic", reply: "Przełączam na Claude." };
+    if (/groq/i.test(low)) return { type: "switch_provider", provider: "groq", reply: "Przełączam na Groq." };
+    if (/tryb\s+auto|\bna\s+auto\b/i.test(low)) return { type: "switch_provider", provider: "auto", model: "auto", reply: "Przełączam wybór modelu na tryb automatyczny." };
+  }
+
+  // Autonomia od A do Z sterowana głosem
+  if (/(w[łl][ąa]cz|prze[łl][ąa]cz|uruchom).*(pe[łl]n[ąa]\s+autonomi|autonomi[ęe]\s+od\s+a\s+do\s+z|tryb\s+full)/i.test(low) && t.length <= 76) {
+    return { type: "set_autonomy", profile: "FULL", reply: "Włączam pełną autonomię od A do Z." };
+  }
+  if (/(tryb\s+operatora|w[łl][ąa]cz\s+operatora)/i.test(low) && t.length <= 64) {
+    return { type: "set_autonomy", profile: "OPERATOR", reply: "Przełączam w tryb Operatora." };
+  }
+  if (/(tryb\s+standardow|wy[łl][ąa]cz\s+autonomi)/i.test(low) && t.length <= 64) {
+    return { type: "set_autonomy", profile: "STANDARD", reply: "Wracam do standardowego trybu z potwierdzaniem." };
+  }
+
+  // Działanie w tle (WakeWordService) sterowane głosem
+  if (/(wy[łl][ąa]cz|zatrzymaj).*(dzia[łl]anie\s+w\s+tle|nas[łl]uch\s+w\s+tle|w\s+tle)/i.test(low) && t.length <= 64) {
+    return { type: "toggle_background", enabled: false, reply: "Wyłączam nasłuch w tle." };
+  }
+  if (/(w[łl][ąa]cz|uruchom|dzia[łl]aj|nas[łl]uchuj).*(w\s+tle)/i.test(low) && t.length <= 64) {
+    return { type: "toggle_background", enabled: true, reply: "Włączam nasłuch i działanie JARVIS-a w tle." };
+  }
 
   // Zmiana głosu Colab / Modal Neural PL na żywo
   if (/(zmie[ńn]|prze[łl][ąa]cz|w[łl][ąa]cz|u[żz]yj).*(g[łl]os|lektor|m[oó]w)|g[łl]osem\s+(zofi|mark|kobie|m[ęe]sk)/i.test(low)) {
@@ -755,11 +833,11 @@ export function resolveLiveNeuralSynthesizer(
     };
   }
 
-  // Modal Voice (deploy/modal_voice.py): działa zarówno w trybie jawnie wybranym "modal",
-  // jak i automatycznie jako stały głos bez klikania Colaba, gdy podano modalVoiceUrl!
+  // Modal Voice (deploy/modal_voice.py): szybki Edge Neural PL (~200 ms) zamiast wolnego Gemini REST TTS!
+  // Aktywny w trybie "modal" (także bez klucza) oraz w "gemini" / "system" gdy skonfigurowano Modal Voice i klucz Modal.
   if (
     settings.modalVoiceUrl?.trim() &&
-    (mode === "modal" || (mode === "system" && Boolean(settings.keys?.modal?.trim()) && !isColabVoiceTtsReady())) &&
+    (mode === "modal" || ((mode === "gemini" || (mode === "system" && !isColabVoiceTtsReady())) && Boolean(settings.keys?.modal?.trim()))) &&
     budgetGate("modal", "modal-voice").allowed
   ) {
     return {

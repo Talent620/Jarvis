@@ -191,6 +191,8 @@ def sync_web():
         for env_name, key_id in (
             ("GEMINI_API_KEYS", "gemini"),
             ("GEMINI_API_KEY", "gemini"),
+            ("XAI_API_KEY", "xai"),
+            ("ANTHROPIC_API_KEY", "anthropic"),
             ("OPENROUTER_API_KEY", "openrouter"),
             ("GROQ_API_KEY", "groq"),
             ("CEREBRAS_API_KEY", "cerebras"),

@@ -7,10 +7,12 @@ import {
   detectLiveVoiceIntent,
   LIVE_PACING_LIST,
   ProgressiveSpeechPipeline,
+  resolveLiveNeuralSynthesizer,
   resolveLiveProsody,
   shapePolishForNeuralTts,
   suggestLiveFollowUps,
 } from "../src/lib/liveVoicePro";
+import { store } from "../src/lib/store";
 import { formatForSpokenPolish } from "../src/lib/soulModes";
 import { speechShape } from "../src/lib/voice";
 import { buildLiveConversationPrompt, LiveSentenceStreamChunker } from "../src/lib/liveConversationIntelligence";
@@ -223,5 +225,26 @@ describe("JARVIS Live Studio 2.0 — zero-gap prefetch TTS, acoustic barge-in, p
     expect(nbRaw).toContain("tts_cache");
     expect(nbRaw).toContain("condition_on_previous_text=False");
     expect(nbRaw).toContain("initial_prompt=pl_prompt");
+  });
+
+  it("resolveLiveNeuralSynthesizer wybiera szybki Modal Voice także w trybie gemini, a detectLiveVoiceIntent łapie głośność/Grok/autonomię/tło", () => {
+    const resolved = resolveLiveNeuralSynthesizer(
+      {
+        ...store.settings,
+        voiceMode: "gemini",
+        speak: true,
+        modalVoiceUrl: "https://example--jarvis-voice-voiceservice-web.us-east.modal.run",
+        keys: { ...store.settings.keys, modal: "jvllm_test_key" },
+      },
+      resolveLiveProsody("natural", 1.0),
+    );
+    expect(resolved?.engine).toContain("Modal Voice");
+
+    expect(detectLiveVoiceIntent("zrób ciszej")).toMatchObject({ type: "volume_control", action: "down" });
+    expect(detectLiveVoiceIntent("ustaw głośność na 35%")).toMatchObject({ type: "volume_control", action: "set", percent: 35 });
+    expect(detectLiveVoiceIntent("wycisz telefon")).toMatchObject({ type: "volume_control", action: "silent" });
+    expect(detectLiveVoiceIntent("przełącz na Groka")).toMatchObject({ type: "switch_provider", provider: "xai" });
+    expect(detectLiveVoiceIntent("włącz pełną autonomię")).toMatchObject({ type: "set_autonomy", profile: "FULL" });
+    expect(detectLiveVoiceIntent("włącz działanie w tle")).toMatchObject({ type: "toggle_background", enabled: true });
   });
 });

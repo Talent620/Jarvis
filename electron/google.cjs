@@ -13,12 +13,14 @@ const SCOPES = [
   "https://www.googleapis.com/auth/gmail.send",
   "https://www.googleapis.com/auth/gmail.readonly",
   "https://www.googleapis.com/auth/colaboratory",
+  "https://www.googleapis.com/auth/drive.readonly",
 ].join(" ");
 
 const COLAB_ONLY_SCOPES = [
   "openid",
   "https://www.googleapis.com/auth/userinfo.email",
   "https://www.googleapis.com/auth/colaboratory",
+  "https://www.googleapis.com/auth/drive.readonly",
 ].join(" ");
 
 function noCrlf(s) {

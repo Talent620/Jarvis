@@ -11,7 +11,8 @@ import { prepareMemoryContext, memoryBlock, rememberFact, ensureIndexed, rankJou
 import { memoryContextBlock, addMemory, resolveNamespace, memoryServiceAvailable } from "./memoryService";
 import { COGNITIVE_CORE, REASONING_SYSTEM } from "./cognition";
 import { buildDeepThinkingBlock } from "./deepThinking";
-import { retrieveKnowledge } from "./knowledge";
+import { retrieveKnowledge, matchVoiceKnowledge } from "./knowledge";
+import { buildDriveKnowledgeContextBlock } from "./googleDriveKnowledge";
 import { buildProfileBlock } from "./profile";
 import { isDesktop, isLinuxDesktop } from "./desktop";
 import { verifyResult, type VerifyStep } from "./resultVerifier";
@@ -769,7 +770,8 @@ export function systemPrompt(ctx: PromptContext = {}): string {
     `- Aktualny czas: ${now.toLocaleString("pl-PL", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}.`,
     buildDeepThinkingBlock(userText, { voiceMode: voiceMode ?? !!s.voiceModeProtocol }),
     mem0Block,
-    (voiceMode || s.voiceModeProtocol) ? "" : currentKnowledge,
+    (voiceMode || s.voiceModeProtocol) ? matchVoiceKnowledge(userText || "", 450) : currentKnowledge,
+    buildDriveKnowledgeContextBlock(userText || "", (voiceMode || s.voiceModeProtocol) ? 750 : 1800),
     deepAnalysis ? `\nTwoja wewnętrzna analiza tego zapytania (wykorzystaj ją, nie cytuj wprost):\n${deepAnalysis}` : "",
     profile,
     facts,
@@ -1269,13 +1271,28 @@ export async function askJarvis(
     tools: selectToolsForIntent(lastUser?.content || "", toolDefs),
     history: trimmed,
     proxyUrl: store.settings.proxyUrl?.trim() || undefined,
-    // Adaptacyjne myślenie: profil z kontrolera poznawczego (trudne/cele → głębiej, proste → szybko).
-    reasoningProfile: cognition.reasoningProfile,
+    // Adaptacyjne myślenie: profil z kontrolera poznawczego; w rozmowie głosowej (bez głębokiego namysłu/wizji)
+    // wymuszamy „minimal" (thinkingBudget=0), by pierwsza ramka mowy ruszała bez kilkusekundowej zwłoki.
+    reasoningProfile:
+      opts?.voiceMode && cognition.reasoningProfile !== "high" && !lastUser?.image
+        ? "minimal"
+        : cognition.reasoningProfile,
     runTool,
   };
 
   // Router dobiera dostawcę+model do zadania (prostota/złożoność/obraz) + fallback.
   let order = routeOrder(trimmed);
+  if (opts?.voiceMode && cognition.reasoningProfile !== "high" && !lastUser?.image) {
+    order = order.flatMap((entry) => {
+      if (entry.provider === "gemini" && entry.model === "gemini-2.5-flash") {
+        return [
+          { provider: "gemini" as ProviderId, model: "gemini-2.5-flash-lite" },
+          entry,
+        ];
+      }
+      return [entry];
+    });
+  }
   // Auto-router Szefa: jeśli wskazano najmocniejszy zmierzony mózg i ma klucz — na CZOŁO
   // łańcucha (reszta zostaje jako failover). Tak Szef zawsze rusza najlepszym dostępnym.
   const localOnly = store.settings.onDeviceOnly || store.settings.provider === "ollama" || store.settings.provider === "webllm";

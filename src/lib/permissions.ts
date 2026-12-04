@@ -10,7 +10,7 @@ export type AutonomyProfile = "STANDARD" | "OPERATOR" | "FULL";
 // (nawigacja, otwieranie aplikacji/URL, bezpieczne przewijanie/cofanie, smart home, media).
 const OPERATOR_SAFE_OUTBOUND = new Set([
   "navigate_to", "open_service", "open_url", "smart_home", "run_scene",
-  "android_open_app", "android_open_settings", "android_scroll", "android_back", "android_global",
+  "android_open_app", "android_open_settings", "android_scroll", "android_back", "android_global", "android_search",
   "desktop_launch_app", "desktop_open", "desktop_volume", "desktop_media",
   "desktop_cursor_move", "desktop_scroll", "desktop_windows_list", "desktop_window_focus",
   "desktop_sentinel_start",
@@ -219,9 +219,18 @@ const RISK: Record<string, Risk> = {
   desktop_sentinel_start: "outbound",
   // pełne sterowanie telefonem (Android, usługa Dostępności + RiskGuard)
   android_ui_tree: "read",
+  android_read_sms: "read",
+  android_volume: "write",
+  android_flashlight: "write",
+  android_background_mode: "write",
+  android_search: "outbound",
   android_tap_id: "outbound", android_scroll: "outbound", android_back: "outbound",
   android_type: "outbound", android_tap: "outbound", android_global: "outbound",
   android_open_app: "outbound", android_open_settings: "outbound",
+  // Dysk Google — Prywatna baza wiedzy JARVIS
+  gdrive_list: "read",
+  gdrive_read: "read",
+  gdrive_sync_knowledge: "read",
   // narzędzia lokalnego workspace / MCP (Electron) — jawna klasyfikacja ryzyka
   system_workspace_status: "read", system_files_list: "read", system_files_read: "read", system_database_read: "read",
   system_files_write: "write",

@@ -24,7 +24,7 @@ describe("AUTOCORE katalog — jedno źródło prawdy", () => {
   });
 
   it("zachowuje dotychczasowe zbiory: wizja, darmowe, bez klucza, tier", () => {
-    expect([...VISION_ROUTABLE].sort()).toEqual(["anthropic", "gemini", "github", "mistral", "openrouter"]);
+    expect([...VISION_ROUTABLE].sort()).toEqual(["anthropic", "gemini", "github", "mistral", "openrouter", "xai"]);
     expect([...FREE_TIER_PROVIDERS].sort()).toEqual(
       ["cerebras", "cohere", "gemini", "groq", "mistral", "modal", "nvidia", "ollama", "openrouter", "webllm"],
     );
@@ -47,7 +47,7 @@ describe("AUTOCORE katalog — jedno źródło prawdy", () => {
   it("detectProvider zachowuje dotychczasowe prefiksy", () => {
     const cases: [string, string | null][] = [
       ["jvllm_x", "modal"], ["modal_vllm_x", "modal"], ["sk-ant-x", "anthropic"], ["sk-or-v1-x", "openrouter"],
-      ["csk-x", "cerebras"], ["gsk_x", "groq"], ["nvapi-x", "nvidia"], ["AIzaX", "gemini"],
+      ["csk-x", "cerebras"], ["gsk_x", "groq"], ["nvapi-x", "nvidia"], ["AIzaX", "gemini"], ["xai-x", "xai"],
       ["ghp_x", "github"], ["gho_x", "github"], ["ghs_x", "github"], ["ghr_x", "github"], ["ghu_x", "github"],
       ["github_pat_x", "github"], ["ghx_x", null], ["", null], ["random", null],
     ];

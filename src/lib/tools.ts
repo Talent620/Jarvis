@@ -1,7 +1,10 @@
 import { store, uid } from "./store";
 import { fetchTimeout } from "./http";
 import { openService, call, sms, navigate, smartHome, openUrl, openCompose } from "./deviceControl";
-import { saGetUiTree, saTapById, saType, saScroll, saBack, saTap, saGlobal, saOpenApp, saOpenSettings } from "./systemActions";
+import {
+  saGetUiTree, saTapById, saType, saScroll, saBack, saTap, saGlobal, saOpenApp, saOpenSettings,
+  saReadSms, saControlVolume, saToggleFlashlight, saSearchOnPhone, saSetBackgroundMode, systemActionsAvailable,
+} from "./systemActions";
 import { answerProjectQuestion, type KnowledgeIndex } from "./projectKnowledge";
 import { requestScreen, resolveScreen, SCREENS } from "./navIntent";
 import { financeSummaryText, FINANCE_STATUSES, applyPayment, financeKpis } from "./finance";
@@ -1259,6 +1262,50 @@ const tools: Tool[] = [
   },
   {
     def: {
+      name: "gdrive_list",
+      description: "Przeglądaj lub szukaj plików i notatek na Dysku Google użytkownika (domyślnie sprawdza folder JARVIS_Wiedza / JARVIS lub filtruje po query). Zwraca nazwy i [id] plików do odczytu w gdrive_read.",
+      input_schema: obj({
+        query: str("Fraza wyszukiwania (opcjonalna)"),
+        folderName: str("Nazwa folderu na Dysku Google (opcjonalna, np. JARVIS_Wiedza)"),
+      }),
+    },
+    run: async ({ query, folderName }) => {
+      const { driveListFiles } = await import("./googleDriveKnowledge");
+      const r = await driveListFiles({
+        query: query ? String(query) : undefined,
+        folderName: folderName ? String(folderName) : undefined,
+      });
+      if (!r.ok || !r.files.length) return r.message;
+      return `${r.message}\n${r.files.map((f) => `- [${f.id}] ${f.name} (${f.mimeType})`).join("\n")}`;
+    },
+  },
+  {
+    def: {
+      name: "gdrive_read",
+      description: "Przeczytaj treść dokumentu, arkusza, prezentacji lub pliku tekstowego/Markdown z Dysku Google użytkownika (podaj ID pliku z gdrive_list lub nazwę dokumentu).",
+      input_schema: obj({ fileIdOrName: str("ID pliku lub fragment nazwy na Dysku Google") }, ["fileIdOrName"]),
+    },
+    run: async ({ fileIdOrName }) => {
+      const { driveReadFile } = await import("./googleDriveKnowledge");
+      const r = await driveReadFile(String(fileIdOrName ?? ""));
+      if (!r.ok) return r.message;
+      return `📄 ${r.file?.name || fileIdOrName}:\n\n${r.content || "(pusty dokument)"}`;
+    },
+  },
+  {
+    def: {
+      name: "gdrive_sync_knowledge",
+      description: "Zsynchronizuj dokumenty i notatki z Dysku Google (folder JARVIS_Wiedza / JARVIS) do szybkiej pamięci JARVIS-a, aby były dostępne natychmiast w każdej rozmowie i głosie.",
+      input_schema: obj({ folderName: str("Nazwa folderu na Dysku Google (opcjonalna)") }),
+    },
+    run: async ({ folderName }) => {
+      const { syncDriveKnowledgeCache } = await import("./googleDriveKnowledge");
+      const r = await syncDriveKnowledgeCache({ folderName: folderName ? String(folderName) : undefined });
+      return r.message;
+    },
+  },
+  {
+    def: {
       name: "gmail_reply",
       description: "Odpowiedz na e-mail W TYM SAMYM WĄTKU. Najpierw gmail_read, by poznać nadawcę, threadId i messageId. Podaj to=adres nadawcy, subject=temat oryginału (dopisze się „Re:”), threadId i inReplyTo=messageId.",
       input_schema: obj(
@@ -1934,21 +1981,23 @@ const tools: Tool[] = [
   {
     def: {
       name: "android_type",
-      description: "Wpisz tekst w aktywne lub wskazane [id] pole na ekranie telefonu (Android). RiskGuard całkowicie blokuje pola haseł.",
+      description: "Wpisz tekst w aktywne lub wskazane [id] pole na ekranie telefonu (Android) i opcjonalnie zatwierdź Enter/Szukaj (submit=true). RiskGuard całkowicie blokuje pola haseł.",
       input_schema: obj(
         {
           text: str("Tekst do wpisania"),
           id: num("Opcjonalny numer pola [id] z android_ui_tree"),
           expectedSignature: str("Opcjonalna sygnatura ekranu (Check-then-Act)"),
+          submit: { type: "boolean", description: "Czy od razu wysłać/zatwierdzić (Enter / Szukaj) po wpisaniu" },
         },
         ["text"],
       ),
     },
-    run: ({ text, id, expectedSignature }) =>
+    run: ({ text, id, expectedSignature, submit }) =>
       saType(
         String(text ?? ""),
         id !== undefined ? Number(id) : undefined,
         expectedSignature ? String(expectedSignature) : undefined,
+        Boolean(submit),
       ),
   },
   {
@@ -2010,6 +2059,71 @@ const tools: Tool[] = [
       input_schema: obj({ section: str("Sekcja ustawień (opcjonalnie)") }),
     },
     run: ({ section }) => saOpenSettings(section ? String(section) : undefined),
+  },
+  {
+    def: {
+      name: "android_read_sms",
+      description: "Odczytaj ostatnie wiadomości SMS na telefonie Android (wymaga jednorazowego uprawnienia READ_SMS). Możesz filtrować po numerze/nadawcy/treści (`query`) lub skrzynce (`inbox` / `sent` / `all`).",
+      input_schema: obj({
+        limit: num("Liczba wiadomości do odczytu (1–30, domyślnie 10)"),
+        query: str("Opcjonalna fraza lub numer/nadawca do filtrowania"),
+        box: str("Skrzynka: all | inbox | sent (domyślnie all)"),
+      }),
+    },
+    run: ({ limit, query, box }) =>
+      saReadSms({
+        limit: limit !== undefined ? Number(limit) : 10,
+        query: query ? String(query) : undefined,
+        box: box === "inbox" || box === "sent" ? box : "all",
+      }),
+  },
+  {
+    def: {
+      name: "android_volume",
+      description: "Steruj głośnością i trybem dźwięku na telefonie Android (np. „zrób ciszej”, „podgłośnij”, „ustaw głośność na 30%”, „wycisz / tryb cichy”, „wibracje”, „włącz dźwięk”).",
+      input_schema: obj(
+        {
+          action: str("Akcja: get | up | down | set | mute | unmute | silent | vibrate | normal"),
+          stream: str("Strumień: media | ring | alarm | notification | call (domyślnie media)"),
+          percent: num("Poziom głośności 0–100 (gdy action=set)"),
+        },
+        ["action"],
+      ),
+    },
+    run: ({ action, stream, percent }) => {
+      const a = String(action ?? "get").toLowerCase();
+      const allowed = new Set(["get", "up", "down", "set", "mute", "unmute", "silent", "vibrate", "normal"]);
+      const st = String(stream ?? "media").toLowerCase();
+      return saControlVolume({
+        action: (allowed.has(a) ? a : "get") as "get" | "up" | "down" | "set" | "mute" | "unmute" | "silent" | "vibrate" | "normal",
+        stream: (st === "ring" || st === "alarm" || st === "notification" || st === "call" ? st : "media"),
+        percent: percent !== undefined ? Number(percent) : undefined,
+      });
+    },
+  },
+  {
+    def: {
+      name: "android_flashlight",
+      description: "Włącz (`on: true`) lub wyłącz (`on: false`) latarkę w telefonie Android.",
+      input_schema: obj({ on: { type: "boolean", description: "true = włącz, false = wyłącz" } }, ["on"]),
+    },
+    run: ({ on }) => saToggleFlashlight(Boolean(on)),
+  },
+  {
+    def: {
+      name: "android_search",
+      description: "Wyszukaj hasło bezpośrednio na telefonie Android (uruchamia wyszukiwarkę systemową / Google dla podanej frazy).",
+      input_schema: obj({ query: str("Fraza do wyszukania na telefonie") }, ["query"]),
+    },
+    run: ({ query }) => saSearchOnPhone(String(query ?? "")),
+  },
+  {
+    def: {
+      name: "android_background_mode",
+      description: "Włącz lub wyłącz ciągłe działanie i nasłuch słowa-klucza („Jarvis / Szef”) w tle na Androidzie.",
+      input_schema: obj({ enabled: { type: "boolean", description: "true = włącz w tle, false = wyłącz" } }, ["enabled"]),
+    },
+    run: ({ enabled }) => saSetBackgroundMode(Boolean(enabled)),
   },
   // === Developer Copilot — wiedza o WŁASNYM kodzie (Project Knowledge Engine) ===
   {
@@ -2333,14 +2447,15 @@ const tools: Tool[] = [
   {
     def: {
       name: "update_jarvis_settings",
-      description: "Autonomiczna zmiana ustawień własnych JARVIS-a z walidacją schematu i zapisem stanu do cofnięcia (undo). Obsługuje: provider, model, voiceMode (system/gemini/eleven/openai/modal/fish/local), voiceRate (0.5-2.0), voicePitch (0.5-2.0), speak, elevenLabsModel, openaiTtsModel, openaiTtsVoice, geminiVoice, personalityMode (AUTO/BOJOWY/KUMPEL/ANIOL_STROZ/ADWOKAT_DIABLA), voiceModeProtocol, autonomyProfile (STANDARD/OPERATOR/FULL), modalUrl, modalVoiceUrl, proxyUrl, proactiveDailyLimit (0-20), quietStartHour (0-23), quietEndHour (0-23).",
+      description: "Autonomiczna zmiana ustawień własnych JARVIS-a z walidacją schematu i zapisem stanu do cofnięcia (undo). Obsługuje: provider (auto/modal/gemini/xai/openrouter/groq/anthropic/ollama…), model, voiceMode, voiceRate (0.5-2.0), voicePitch (0.5-2.0), colabTtsVoice (Marek/Zofia), speak, personalityMode, voiceModeProtocol, autonomyProfile (STANDARD/OPERATOR/FULL), wakeWord (praca w tle), unfilteredLocal, freeMode, deepThink, webSearch, liveVoiceMode, liveVoicePersona, liveVoicePacing, liveVoiceBargeIn, intelligenceMode, responseLength, theme, userName, modalUrl, modalVoiceUrl, proxyUrl, proactiveDailyLimit, quietStartHour, quietEndHour.",
       input_schema: obj(
         {
-          provider: str("Dostawca AI: auto, modal, gemini, anthropic, groq, openrouter, ollama itp."),
+          provider: str("Dostawca AI: auto, modal, gemini, xai (Grok), anthropic, groq, openrouter, ollama itp."),
           model: str("Nazwa modelu AI"),
           voiceMode: str("Silnik TTS: system, gemini, eleven, openai, modal, fish, local"),
           voiceRate: num("Tempo mowy (0.5 do 2.0)"),
           voicePitch: num("Wysokość głosu (0.5 do 2.0)"),
+          colabTtsVoice: str("Polski głos neuronowy: pl-PL-MarekNeural lub pl-PL-ZofiaNeural"),
           speak: { type: "boolean", description: "Czy czytać odpowiedzi na głos" },
           elevenLabsModel: str("eleven_flash_v2_5 lub eleven_multilingual_v2"),
           openaiTtsModel: str("gpt-4o-mini-tts, tts-1 lub tts-1-hd"),
@@ -2349,6 +2464,22 @@ const tools: Tool[] = [
           personalityMode: str("AUTO, BOJOWY, KUMPEL, ANIOL_STROZ lub ADWOKAT_DIABLA"),
           voiceModeProtocol: { type: "boolean", description: "Protokół Mówionej Polszczyzny (krótkie 2-3 zdania pod TTS)" },
           autonomyProfile: str("STANDARD, OPERATOR lub FULL"),
+          wakeWord: { type: "boolean", description: "Włącz/wyłącz działanie i nasłuch w tle na Androidzie" },
+          unfilteredLocal: { type: "boolean", description: "Tryb 18+ bez filtra/moralizowania" },
+          freeMode: { type: "boolean", description: "Tryb oszczędny / wyłącznie darmowe modele" },
+          deepThink: { type: "boolean", description: "Głębokie myślenie dla trudnych pytań" },
+          webSearch: { type: "boolean", description: "Wyszukiwanie aktualnych informacji w sieci" },
+          liveVoiceMode: str("Tryb Live Voice: auto | fast | smart | deep"),
+          liveVoicePersona: str("Styl Live Voice: natural | polymath | mentor | engineer"),
+          liveVoicePacing: str("Tempo pauz Live Voice: fast | balanced | patient"),
+          liveVoiceBargeIn: { type: "boolean", description: "Przerywanie głosem (Hands-Free Barge-In)" },
+          colabAutoStart: { type: "boolean", description: "Auto-uruchamianie Google Colab GPU" },
+          colabPreferredGpu: str("GPU Colab: AUTO | L4 | A100 | T4 | H100"),
+          colabPreferredModel: str("Preferowany model Google Colab"),
+          intelligenceMode: str("Poziom inteligencji: economy | balanced | maximum"),
+          responseLength: str("Długość odpowiedzi: concise | balanced | detailed"),
+          theme: str("Motyw interfejsu: default, cyan, emerald, amber, violet, crimson, editorial, light"),
+          userName: str("Imię/zwrot do użytkownika"),
           modalUrl: str("Pełny adres http(s):// endpointu Modal Brain"),
           modalVoiceUrl: str("Pełny adres http(s):// endpointu Modal Voice"),
           proxyUrl: str("Pełny adres http(s):// proxy"),
@@ -2361,7 +2492,11 @@ const tools: Tool[] = [
     },
     run: async (args) => {
       const { validateAndApplyJarvisSettings } = await import("./selfManifest");
-      const res = validateAndApplyJarvisSettings(args as Record<string, unknown>, "tool:update_jarvis_settings");
+      const rec = args as Record<string, unknown>;
+      const res = validateAndApplyJarvisSettings(rec, "tool:update_jarvis_settings");
+      if (res.ok && typeof rec.wakeWord === "boolean" && systemActionsAvailable()) {
+        await saSetBackgroundMode(rec.wakeWord);
+      }
       return res.summary;
     },
   },
@@ -2963,6 +3098,9 @@ const CLOUD_READ_TOOLS = new Set<string>([
   "preview_lead_candidates",
   "gmail_search",
   "gmail_read",
+  "gdrive_list",
+  "gdrive_read",
+  "gdrive_sync_knowledge",
   "gcal_list",
   "gcal_day",
   "salesos_sync",

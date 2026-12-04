@@ -86,6 +86,12 @@ export const PROFILES: Record<ProviderId, ProviderProfile> = {
     discovery: { modelsUrl: "https://generativelanguage.googleapis.com/v1beta/models", auth: "x-goog-api-key", browserCors: true },
     freeRecommend: 1,
   },
+  xai: {
+    id: "xai", costClass: "paid", privacy: "cloud", keyless: false, keyPrefixes: ["xai-"],
+    caps: ["text", "vision", "tools", "stream"], visionRouting: true,
+    taskModels: { simple: "grok-3-mini", complex: "grok-3", vision: "grok-2-vision-1212" },
+    discovery: { modelsUrl: "https://api.x.ai/v1/models", auth: "bearer", browserCors: true },
+  },
   groq: {
     id: "groq", costClass: "freemium", privacy: "cloud", keyless: false, keyPrefixes: ["gsk_"],
     caps: ["text", "tools", "stream"], visionRouting: false,

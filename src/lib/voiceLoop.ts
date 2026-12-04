@@ -329,6 +329,7 @@ export class ConversationLoop {
     this.opts.onTurn?.({ id: userTurnId, role: "user", text, hasVision: Boolean(attachedImage) });
 
     if (liveIntent && liveIntent.type !== "vision_look") {
+      let spokenAck = liveIntent.reply;
       if (liveIntent.type === "switch_voice") {
         this.voiceOverride = liveIntent.voice;
         store.setSettings?.({ colabTtsVoice: liveIntent.voice });
@@ -349,6 +350,65 @@ export class ConversationLoop {
           unfilteredLocal: liveIntent.enabled,
           ...(liveIntent.enabled ? { freeMode: false } : {}),
         });
+      } else if (liveIntent.type === "volume_control") {
+        try {
+          const { saControlVolume, systemActionsAvailable } = await import("./systemActions");
+          if (systemActionsAvailable()) {
+            await saControlVolume({
+              action: liveIntent.action,
+              stream: liveIntent.stream,
+              percent: liveIntent.percent,
+            });
+          } else if (isDesktop()) {
+            const { volumePc } = await import("./desktop");
+            const deskAct =
+              liveIntent.action === "mute" || liveIntent.action === "silent"
+                ? "mute"
+                : liveIntent.action === "up"
+                  ? "up"
+                  : liveIntent.action === "down"
+                    ? "down"
+                    : String(liveIntent.percent ?? 50);
+            await volumePc(deskAct);
+          }
+        } catch {
+          /* ignore volume fallback */
+        }
+      } else if (liveIntent.type === "switch_provider") {
+        try {
+          const { validateAndApplyJarvisSettings } = await import("./selfManifest");
+          const res = validateAndApplyJarvisSettings(
+            {
+              provider: liveIntent.provider,
+              ...(liveIntent.model ? { model: liveIntent.model } : {}),
+            },
+            "voice:live-intent",
+          );
+          if (!res.ok) spokenAck = res.summary;
+        } catch {
+          /* ignore */
+        }
+      } else if (liveIntent.type === "set_autonomy") {
+        try {
+          const { validateAndApplyJarvisSettings } = await import("./selfManifest");
+          validateAndApplyJarvisSettings({ autonomyProfile: liveIntent.profile }, "voice:live-intent");
+          if (liveIntent.profile === "FULL") {
+            store.setSettings?.({ requireConsentAlways: false });
+          }
+        } catch {
+          /* ignore */
+        }
+      } else if (liveIntent.type === "toggle_background") {
+        try {
+          const { saSetBackgroundMode, systemActionsAvailable } = await import("./systemActions");
+          if (systemActionsAvailable()) {
+            await saSetBackgroundMode(liveIntent.enabled);
+          } else {
+            store.setSettings?.({ wakeWord: liveIntent.enabled, backgroundWake: liveIntent.enabled });
+          }
+        } catch {
+          /* ignore */
+        }
       } else if (liveIntent.type === "remember_fact") {
         try {
           store.setData?.((d) => {
@@ -368,11 +428,11 @@ export class ConversationLoop {
       }
       this.opts.onVoiceIntent?.(liveIntent);
       this.onState("speaking");
-      this.onCaption(liveIntent.reply);
-      this.lastReply = liveIntent.reply;
-      this.opts.onTurn?.({ id: assistantTurnId, role: "assistant", text: liveIntent.reply });
+      this.onCaption(spokenAck);
+      this.lastReply = spokenAck;
+      this.opts.onTurn?.({ id: assistantTurnId, role: "assistant", text: spokenAck });
       try {
-        await speak(liveIntent.reply, { ...store.settings, speak: true, ...this.voiceTune });
+        await speak(spokenAck, { ...store.settings, speak: true, ...this.voiceTune });
       } catch {
         /* brak głosu */
       }

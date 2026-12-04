@@ -3,7 +3,9 @@ package net.serwer256.jarvis;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.app.SearchManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -11,15 +13,22 @@ import android.content.IntentFilter;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.database.Cursor;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraManager;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.provider.Settings;
+import android.provider.Telephony;
 import android.telephony.SmsManager;
 
 import androidx.core.content.ContextCompat;
 
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
@@ -29,10 +38,13 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -41,7 +53,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * Most JS → Android "Phone Use" Agent + bezpośrednie akcje telefonu A→Z:
  * - eksport skompresowanego drzewa ekranu UI ([id] Role "Label" (x,y)),
  * - akcje tapById, typeText, scroll, back, openApp w pętli Check-then-Act,
- * - bezpośrednie wysyłanie SMS (SmsManager) i dzwonienie (ACTION_CALL) po jednorazowej zgodzie,
+ * - bezpośrednie odczytywanie i wysyłanie SMS (Telephony/SmsManager) i dzwonienie (ACTION_CALL),
+ * - sterowanie głośnością, trybem cichym, latarką, wyszukiwaniem i pracą w tle bez optymalizacji baterii,
  * - twardy RiskGuard: natywne okno potwierdzenia AlertDialog dla money/security/delete/send
  *   oraz całkowity zakaz odczytu/wpisywania pól haseł.
  */
@@ -49,6 +62,7 @@ import java.util.concurrent.atomic.AtomicInteger;
     name = "SystemActions",
     permissions = {
         @Permission(alias = "sms", strings = { Manifest.permission.SEND_SMS }),
+        @Permission(alias = "read_sms", strings = { Manifest.permission.READ_SMS }),
         @Permission(alias = "call", strings = { Manifest.permission.CALL_PHONE })
     }
 )
@@ -206,6 +220,7 @@ public class SystemActionsPlugin extends Plugin {
         String text = call.getString("text", "");
         Integer id = call.getInt("id");
         String expectedSignature = call.getString("expectedSignature", "");
+        boolean submit = Boolean.TRUE.equals(call.getBoolean("submit", false));
 
         JarvisAccessibilityService.UiSnapshot snap = s.captureUiTree();
         String pkg = snap != null ? snap.packageName : "";
@@ -216,11 +231,11 @@ public class SystemActionsPlugin extends Plugin {
                 call,
                 riskCat,
                 "Wpisanie tekstu w aplikacji " + pkg + (lbl.isEmpty() ? "" : " (pole: \"" + lbl + "\")"),
-                () -> resolveActionResult(call, s.typeTextVerified(text, id, expectedSignature))
+                () -> resolveActionResult(call, s.typeTextVerified(text, id, expectedSignature, submit))
             );
             return;
         }
-        resolveActionResult(call, s.typeTextVerified(text, id, expectedSignature));
+        resolveActionResult(call, s.typeTextVerified(text, id, expectedSignature, submit));
     }
 
     @PluginMethod
@@ -448,13 +463,27 @@ public class SystemActionsPlugin extends Plugin {
             && ctx.getPackageManager().hasSystemFeature(PackageManager.FEATURE_TELEPHONY);
     }
 
+    private boolean isIgnoringBatteryOptimizations() {
+        Context ctx = getContext();
+        if (ctx == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true;
+        try {
+            PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+            return pm != null && pm.isIgnoringBatteryOptimizations(ctx.getPackageName());
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private JSObject buildCapabilitiesObject() {
         JSObject r = new JSObject();
         r.put("hasTelephony", hasTelephonyFeature());
         r.put("canDirectSms", hasPerm(Manifest.permission.SEND_SMS));
+        r.put("canReadSms", hasPerm(Manifest.permission.READ_SMS));
         r.put("canDirectCall", hasPerm(Manifest.permission.CALL_PHONE));
         r.put("sdkInt", Build.VERSION.SDK_INT);
         r.put("accessibilityEnabled", JarvisAccessibilityService.isEnabled());
+        r.put("ignoringBatteryOptimizations", isIgnoringBatteryOptimizations());
+        r.put("wakeWordRunning", WakeWordService.isRunning);
         return r;
     }
 
@@ -465,17 +494,20 @@ public class SystemActionsPlugin extends Plugin {
 
     @PluginMethod
     public void requestDirectPermissions(PluginCall call) {
-        if (hasPerm(Manifest.permission.SEND_SMS) && hasPerm(Manifest.permission.CALL_PHONE)) {
+        if (hasPerm(Manifest.permission.SEND_SMS)
+            && hasPerm(Manifest.permission.READ_SMS)
+            && hasPerm(Manifest.permission.CALL_PHONE)) {
             call.resolve(buildCapabilitiesObject());
             return;
         }
-        requestPermissionForAliases(new String[] { "sms", "call" }, call, "directPermsCallback");
+        requestPermissionForAliases(new String[] { "sms", "read_sms", "call" }, call, "directPermsCallback");
     }
 
     @PermissionCallback
     private void directPermsCallback(PluginCall call) {
         JSObject r = buildCapabilitiesObject();
-        r.put("needsRestrictedUnlock", Build.VERSION.SDK_INT >= 35 && !hasPerm(Manifest.permission.SEND_SMS));
+        r.put("needsRestrictedUnlock", Build.VERSION.SDK_INT >= 35
+            && (!hasPerm(Manifest.permission.SEND_SMS) || !hasPerm(Manifest.permission.READ_SMS)));
         call.resolve(r);
     }
 
@@ -762,5 +794,327 @@ public class SystemActionsPlugin extends Plugin {
         } catch (Exception e) {
             return false;
         }
+    }
+
+    // === Odczyt SMS, głośność/tryb cichy, latarka, wyszukiwanie i bateria w tle ===
+
+    @PluginMethod
+    public void readSms(PluginCall call) {
+        boolean allowPrompt = !Boolean.FALSE.equals(call.getBoolean("allowPrompt", true));
+        if (hasPerm(Manifest.permission.READ_SMS)) {
+            executeReadSms(call);
+            return;
+        }
+        if (allowPrompt) {
+            requestPermissionForAlias("read_sms", call, "readSmsPermCallback");
+            return;
+        }
+        JSObject r = new JSObject();
+        r.put("ok", false);
+        r.put("needsRestrictedUnlock", Build.VERSION.SDK_INT >= 35);
+        r.put("detail", "Brak uprawnienia READ_SMS.");
+        call.resolve(r);
+    }
+
+    @PermissionCallback
+    private void readSmsPermCallback(PluginCall call) {
+        if (getPermissionState("read_sms") == PermissionState.GRANTED || hasPerm(Manifest.permission.READ_SMS)) {
+            executeReadSms(call);
+        } else {
+            JSObject r = new JSObject();
+            r.put("ok", false);
+            r.put("needsRestrictedUnlock", Build.VERSION.SDK_INT >= 35);
+            r.put("detail", "Brak uprawnienia odczytu SMS (w Androidzie 15/16 odblokuj w Ustawienia → Aplikacje → JARVIS → ⋮ → Zezwól na ustawienia z ograniczeniami).");
+            call.resolve(r);
+        }
+    }
+
+    private void executeReadSms(PluginCall call) {
+        Integer rawLimitObj = call.getInt("limit", 10);
+        int rawLimit = rawLimitObj != null ? rawLimitObj : 10;
+        int limit = Math.max(1, Math.min(30, rawLimit));
+        String query = call.getString("query", "");
+        String qLow = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        String box = call.getString("box", "all");
+        Uri uri = Telephony.Sms.CONTENT_URI;
+        if ("inbox".equalsIgnoreCase(box)) uri = Telephony.Sms.Inbox.CONTENT_URI;
+        else if ("sent".equalsIgnoreCase(box)) uri = Telephony.Sms.Sent.CONTENT_URI;
+
+        JSArray list = new JSArray();
+        SimpleDateFormat fmt = new SimpleDateFormat("dd.MM HH:mm", Locale.getDefault());
+        try (Cursor c = getContext().getContentResolver().query(
+            uri,
+            new String[] { "_id", "address", "body", "date", "type" },
+            null,
+            null,
+            "date DESC"
+        )) {
+            if (c != null) {
+                int idxId = c.getColumnIndex("_id");
+                int idxAddr = c.getColumnIndex("address");
+                int idxBody = c.getColumnIndex("body");
+                int idxDate = c.getColumnIndex("date");
+                int idxType = c.getColumnIndex("type");
+                while (c.moveToNext() && list.length() < limit) {
+                    String addr = idxAddr >= 0 ? c.getString(idxAddr) : "";
+                    String body = idxBody >= 0 ? c.getString(idxBody) : "";
+                    if (addr == null) addr = "";
+                    if (body == null) body = "";
+                    if (!qLow.isEmpty()
+                        && !addr.toLowerCase(Locale.ROOT).contains(qLow)
+                        && !body.toLowerCase(Locale.ROOT).contains(qLow)) {
+                        continue;
+                    }
+                    long dateMs = idxDate >= 0 ? c.getLong(idxDate) : 0L;
+                    int typeCode = idxType >= 0 ? c.getInt(idxType) : 1;
+                    JSObject item = new JSObject();
+                    item.put("id", idxId >= 0 ? String.valueOf(c.getLong(idxId)) : String.valueOf(list.length()));
+                    item.put("address", addr);
+                    item.put("body", body);
+                    item.put("date", dateMs);
+                    item.put("dateFormatted", dateMs > 0 ? fmt.format(new Date(dateMs)) : "");
+                    item.put("type", typeCode == Telephony.Sms.MESSAGE_TYPE_SENT ? "sent" : typeCode == Telephony.Sms.MESSAGE_TYPE_INBOX ? "inbox" : "other");
+                    list.put(item);
+                }
+            }
+            JSObject r = new JSObject();
+            r.put("ok", true);
+            r.put("count", list.length());
+            r.put("messages", list);
+            call.resolve(r);
+        } catch (SecurityException se) {
+            JSObject r = new JSObject();
+            r.put("ok", false);
+            r.put("needsRestrictedUnlock", Build.VERSION.SDK_INT >= 35);
+            r.put("detail", "Android odmówił dostępu READ_SMS: " + se.getMessage());
+            call.resolve(r);
+        } catch (Exception e) {
+            JSObject r = new JSObject();
+            r.put("ok", false);
+            r.put("detail", "Błąd odczytu skrzynki SMS: " + e.getMessage());
+            call.resolve(r);
+        }
+    }
+
+    @PluginMethod
+    public void controlVolume(PluginCall call) {
+        String action = call.getString("action", "get");
+        String streamName = call.getString("stream", "media");
+        if (action == null) action = "get";
+        if (streamName == null) streamName = "media";
+        String actLow = action.trim().toLowerCase(Locale.ROOT);
+        String stLow = streamName.trim().toLowerCase(Locale.ROOT);
+
+        AudioManager am = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+        if (am == null) {
+            JSObject r = new JSObject();
+            r.put("ok", false);
+            r.put("detail", "Moduł AudioManager niedostępny.");
+            call.resolve(r);
+            return;
+        }
+
+        int streamType;
+        switch (stLow) {
+            case "ring": streamType = AudioManager.STREAM_RING; break;
+            case "alarm": streamType = AudioManager.STREAM_ALARM; break;
+            case "notification": streamType = AudioManager.STREAM_NOTIFICATION; break;
+            case "call": streamType = AudioManager.STREAM_VOICE_CALL; break;
+            default: stLow = "media"; streamType = AudioManager.STREAM_MUSIC; break;
+        }
+
+        try {
+            String extraNote = "";
+            if ("silent".equals(actLow)) {
+                NotificationManager nm = (NotificationManager) getContext().getSystemService(Context.NOTIFICATION_SERVICE);
+                boolean dndGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.M
+                    || (nm != null && nm.isNotificationPolicyAccessGranted());
+                if (dndGranted) {
+                    am.setRingerMode(AudioManager.RINGER_MODE_SILENT);
+                } else {
+                    am.setRingerMode(AudioManager.RINGER_MODE_VIBRATE);
+                    extraNote = " (brak uprawnienia Nie Przeszkadzać — włączono wibracje + wyciszono media)";
+                }
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0);
+            } else if ("vibrate".equals(actLow)) {
+                am.setRingerMode(AudioManager.RINGER_MODE_VIBRATE);
+            } else if ("normal".equals(actLow) || "unmute".equals(actLow)) {
+                am.setRingerMode(AudioManager.RINGER_MODE_NORMAL);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    am.adjustStreamVolume(streamType, AudioManager.ADJUST_UNMUTE, 0);
+                }
+                int cur = am.getStreamVolume(streamType);
+                int max = Math.max(1, am.getStreamMaxVolume(streamType));
+                if (cur == 0) {
+                    am.setStreamVolume(streamType, Math.max(1, Math.round(max * 0.4f)), AudioManager.FLAG_SHOW_UI);
+                }
+            } else if ("mute".equals(actLow)) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    am.adjustStreamVolume(streamType, AudioManager.ADJUST_MUTE, AudioManager.FLAG_SHOW_UI);
+                } else {
+                    am.setStreamVolume(streamType, 0, AudioManager.FLAG_SHOW_UI);
+                }
+            } else if ("up".equals(actLow)) {
+                am.adjustStreamVolume(streamType, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI);
+            } else if ("down".equals(actLow)) {
+                am.adjustStreamVolume(streamType, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI);
+            } else if ("set".equals(actLow)) {
+                Integer pctObj = call.getInt("percent");
+                int pct = Math.max(0, Math.min(100, pctObj != null ? pctObj : 50));
+                int max = Math.max(1, am.getStreamMaxVolume(streamType));
+                int target = Math.round((pct / 100.0f) * max);
+                am.setStreamVolume(streamType, target, AudioManager.FLAG_SHOW_UI);
+            }
+
+            int vol = am.getStreamVolume(streamType);
+            int maxVol = Math.max(1, am.getStreamMaxVolume(streamType));
+            int percent = Math.round((vol * 100.0f) / maxVol);
+            int rm = am.getRingerMode();
+            String rmLabel = rm == AudioManager.RINGER_MODE_SILENT ? "silent"
+                : rm == AudioManager.RINGER_MODE_VIBRATE ? "vibrate" : "normal";
+
+            JSObject r = new JSObject();
+            r.put("ok", true);
+            r.put("stream", stLow);
+            r.put("volume", vol);
+            r.put("maxVolume", maxVol);
+            r.put("percent", percent);
+            r.put("ringerMode", rmLabel);
+            r.put("detail", "✅ Głośność (" + stLow + "): " + percent + "% · tryb: " + rmLabel + extraNote + ".");
+            call.resolve(r);
+        } catch (SecurityException se) {
+            JSObject r = new JSObject();
+            r.put("ok", false);
+            r.put("detail", "System Android wymaga uprawnienia Do Not Disturb dla trybu cichego: " + se.getMessage());
+            call.resolve(r);
+        } catch (Exception e) {
+            JSObject r = new JSObject();
+            r.put("ok", false);
+            r.put("detail", "Błąd sterowania dźwiękiem: " + e.getMessage());
+            call.resolve(r);
+        }
+    }
+
+    @PluginMethod
+    public void toggleFlashlight(PluginCall call) {
+        boolean on = Boolean.TRUE.equals(call.getBoolean("on", true));
+        try {
+            CameraManager cm = (CameraManager) getContext().getSystemService(Context.CAMERA_SERVICE);
+            if (cm == null) {
+                JSObject r = new JSObject();
+                r.put("ok", false);
+                r.put("detail", "Brak modułu kamery.");
+                call.resolve(r);
+                return;
+            }
+            for (String camId : cm.getCameraIdList()) {
+                CameraCharacteristics cc = cm.getCameraCharacteristics(camId);
+                Boolean hasFlash = cc.get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
+                Integer facing = cc.get(CameraCharacteristics.LENS_FACING);
+                if (Boolean.TRUE.equals(hasFlash) && (facing == null || facing == CameraCharacteristics.LENS_FACING_BACK)) {
+                    cm.setTorchMode(camId, on);
+                    JSObject r = new JSObject();
+                    r.put("ok", true);
+                    r.put("detail", on ? "✅ Latarka włączona." : "✅ Latarka wyłączona.");
+                    call.resolve(r);
+                    return;
+                }
+            }
+            JSObject r = new JSObject();
+            r.put("ok", false);
+            r.put("detail", "Nie znaleziono lampy błyskowej.");
+            call.resolve(r);
+        } catch (Exception e) {
+            JSObject r = new JSObject();
+            r.put("ok", false);
+            r.put("detail", "Błąd latarki: " + e.getMessage());
+            call.resolve(r);
+        }
+    }
+
+    @PluginMethod
+    public void searchOnPhone(PluginCall call) {
+        String query = call.getString("query", "");
+        String q = query == null ? "" : query.trim();
+        if (q.isEmpty()) {
+            JSObject r = new JSObject();
+            r.put("ok", false);
+            r.put("detail", "Podaj frazę do wyszukania.");
+            call.resolve(r);
+            return;
+        }
+        try {
+            Intent i = new Intent(Intent.ACTION_WEB_SEARCH);
+            i.putExtra(SearchManager.QUERY, q);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(i);
+            JSObject r = new JSObject();
+            r.put("ok", true);
+            r.put("detail", "✅ Wyszukuję na telefonie: „" + q + "”.");
+            call.resolve(r);
+        } catch (Exception e) {
+            try {
+                Intent web = new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(q)));
+                web.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(web);
+                JSObject r = new JSObject();
+                r.put("ok", true);
+                r.put("detail", "✅ Otwieram wyszukiwanie Google dla: „" + q + "”.");
+                call.resolve(r);
+            } catch (Exception ex) {
+                JSObject r = new JSObject();
+                r.put("ok", false);
+                r.put("detail", "Błąd wyszukiwania: " + ex.getMessage());
+                call.resolve(r);
+            }
+        }
+    }
+
+    @PluginMethod
+    public void requestIgnoreBatteryOptimizations(PluginCall call) {
+        if (isIgnoringBatteryOptimizations()) {
+            JSObject r = new JSObject();
+            r.put("ok", true);
+            r.put("ignoring", true);
+            r.put("detail", "✅ Optymalizacja baterii dla JARVIS-a jest już wyłączona — działanie w tle stabilne.");
+            call.resolve(r);
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                i.setData(Uri.parse("package:" + getContext().getPackageName()));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(i);
+                JSObject r = new JSObject();
+                r.put("ok", true);
+                r.put("ignoring", false);
+                r.put("detail", "✅ Otwarto okno wyłączenia oszczędzania baterii dla JARVIS-a — potwierdź „Zezwól”.");
+                call.resolve(r);
+                return;
+            } catch (Exception ignored) { }
+            try {
+                Intent fallback = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+                fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(fallback);
+                JSObject r = new JSObject();
+                r.put("ok", true);
+                r.put("ignoring", false);
+                r.put("detail", "Otwarto ustawienia optymalizacji baterii — znajdź JARVIS Apex i wybierz Bez ograniczeń.");
+                call.resolve(r);
+                return;
+            } catch (Exception e) {
+                JSObject r = new JSObject();
+                r.put("ok", false);
+                r.put("detail", "Błąd otwierania ustawień baterii: " + e.getMessage());
+                call.resolve(r);
+                return;
+            }
+        }
+        JSObject r = new JSObject();
+        r.put("ok", true);
+        r.put("ignoring", true);
+        r.put("detail", "Wersja Androida nie ogranicza działania w tle.");
+        call.resolve(r);
     }
 }

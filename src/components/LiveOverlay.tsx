@@ -605,7 +605,7 @@ export default function LiveOverlay({
             if (s === "error" && !reachedLive.current) {
               if (useNative && !nativeFailed.current) {
                 nativeFailed.current = true;
-                toast("🔄 Głos natywny niedostępny — przełączam na stabilny tryb rozmowy…");
+                toast("🔄 Główny model Gemini Live niedostępny — przełączam na zapasowy snapshot…");
                 startEngine("gemini");
                 return;
               }
@@ -627,8 +627,19 @@ export default function LiveOverlay({
           store.settings.geminiVoice?.trim() || "Charon",
           useNative ? LIVE_MODEL_NATIVE : LIVE_MODEL_STABLE,
           useNative,
+          (userUtterance) => {
+            if (genRef.current !== myGen) return;
+            const cleanU = userUtterance.trim();
+            if (!cleanU) return;
+            setCaption(`🗣 ${cleanU}`);
+            setTranscript((prev) => [
+              ...prev.slice(-39),
+              { id: `gl_u_${Date.now()}`, role: "user", text: cleanU, at: Date.now() },
+            ]);
+          },
         );
         liveRef.current = session;
+        session.setMuted(muted);
         session.start().catch(() => {
           if (genRef.current !== myGen) return;
           if (!reachedLive.current && hasUsableBrain()) {
@@ -692,6 +703,14 @@ export default function LiveOverlay({
             unfilteredRef.current = intent.enabled;
             loopRef.current?.setSystemSuffix(currentLoopPrompt(personaRef.current, modeRef.current, camOnRef.current, intent.enabled));
             toast(intent.enabled ? "🔓 Tryb 18+ bez filtra aktywny" : "🔒 Tryb standardowy aktywny");
+          } else if (intent.type === "volume_control") {
+            toast(`🔊 ${intent.reply}`);
+          } else if (intent.type === "switch_provider") {
+            toast(`🧠 ${intent.reply}`);
+          } else if (intent.type === "set_autonomy") {
+            toast(`⚡ ${intent.reply}`);
+          } else if (intent.type === "toggle_background") {
+            toast(`🌙 ${intent.reply}`);
           } else if (intent.type === "remember_fact") {
             toast(`🧠 Zapamiętano: ${intent.fact.slice(0, 72)}`);
           }
@@ -776,6 +795,7 @@ export default function LiveOverlay({
     const next = !muted;
     setMuted(next);
     liveClientRef.current?.setMuted(next);
+    liveRef.current?.setMuted(next);
     loopRef.current?.setMuted(next);
   };
 
@@ -921,6 +941,13 @@ export default function LiveOverlay({
     } else if (engine === "loop" && loopRef.current) {
       const image = opts?.withCameraFrame ? captureLoopCameraFrame() || undefined : undefined;
       loopRef.current.say(txt, image ? { image } : undefined);
+    } else if (engine === "gemini" && liveRef.current && reachedLive.current && !opts?.withCameraFrame) {
+      setCaption(`🗣 ${txt}`);
+      setTranscript((prev) => [
+        ...prev.slice(-39),
+        { id: `gl_u_${Date.now()}`, role: "user", text: txt, at: Date.now() },
+      ]);
+      liveRef.current.sendText(txt);
     } else if (engine === "gemini") {
       setEngine("loop");
       startEngine("loop");

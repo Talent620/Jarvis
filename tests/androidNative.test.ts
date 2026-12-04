@@ -47,13 +47,45 @@ describe("Android Java plugins — inwarianty NativeTtsPlugin i WakeWordService"
     expect(java).toContain("resolveActiveNow()");
   });
 
-  it("WakeWordService ma backoff błędów, strażnika uprawnień i czyści handler w onDestroy", () => {
+  it("WakeWordService ma backoff błędów, strażnika uprawnień, isRunning i czyści handler w onDestroy", () => {
     const java = readFileSync(
       new URL("../android/app/src/main/java/net/serwer256/jarvis/WakeWordService.java", import.meta.url),
       "utf8",
     );
+    expect(java).toContain("public static volatile boolean isRunning");
     expect(java).toContain("ERROR_INSUFFICIENT_PERMISSIONS");
     expect(java).toContain("consecutiveErrors");
     expect(java).toContain("handler.removeCallbacksAndMessages(null)");
+  });
+
+  it("AndroidManifest + SystemActionsPlugin + JarvisAccessibilityService wspierają odczyt SMS, głośność/ciszej, latarkę, szukanie i tło", () => {
+    const manifest = readFileSync(
+      new URL("../android/app/src/main/AndroidManifest.xml", import.meta.url),
+      "utf8",
+    );
+    expect(manifest).toContain("android.permission.READ_SMS");
+    expect(manifest).toContain("android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS");
+    expect(manifest).toContain(".JarvisAccessibilityService");
+    expect(manifest).toContain(".WakeWordService");
+    expect(manifest).toContain("android.permission.QUERY_ALL_PACKAGES");
+
+    const sa = readFileSync(
+      new URL("../android/app/src/main/java/net/serwer256/jarvis/SystemActionsPlugin.java", import.meta.url),
+      "utf8",
+    );
+    expect(sa).toContain("public void readSms(");
+    expect(sa).toContain("public void controlVolume(");
+    expect(sa).toContain("public void toggleFlashlight(");
+    expect(sa).toContain("public void searchOnPhone(");
+    expect(sa).toContain("public void requestIgnoreBatteryOptimizations(");
+    expect(sa).toContain("canReadSms");
+    expect(sa).toContain("ignoringBatteryOptimizations");
+    expect(sa).toContain("wakeWordRunning");
+
+    const acc = readFileSync(
+      new URL("../android/app/src/main/java/net/serwer256/jarvis/JarvisAccessibilityService.java", import.meta.url),
+      "utf8",
+    );
+    expect(acc).toContain("ACTION_IME_ENTER");
   });
 });

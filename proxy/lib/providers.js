@@ -3,6 +3,7 @@ import { corsFor, json, bearer, appTokenBad, rateLimited, blocksCloudMetadata, i
 import { applyVoiceModeToOpenAiBody } from "./voiceProtocol.js";
 
 export const ALLOWED_OPENAI_HOSTS = [
+  "api.x.ai",
   "api.groq.com",
   "openrouter.ai",
   "integrate.api.nvidia.com",
@@ -31,6 +32,7 @@ export const openaiHostAllowed = (hostname) =>
 
 export function envKeyForHost(host, env) {
   const h = String(host || "").trim().toLowerCase().replace(/^\[|\]$/g, "").replace(/:\d+$/, "");
+  if (h === "api.x.ai") return env.XAI_API_KEY;
   if (h === "api.groq.com") return env.GROQ_API_KEY;
   if (h === "openrouter.ai" || h.endsWith(".openrouter.ai")) return env.OPENROUTER_API_KEY;
   if (h === "integrate.api.nvidia.com") return env.NVIDIA_API_KEY;

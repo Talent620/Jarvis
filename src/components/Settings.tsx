@@ -49,8 +49,12 @@ import {
   saGetDirectCapabilities,
   saRequestDirectPermissions,
   saOpenAppPermissions,
+  saRequestIgnoreBatteryOptimizations,
+  saSetBackgroundMode,
   type DirectCapabilitiesResponse,
 } from "../lib/systemActions";
+import { buildColabOAuthAuthorizeUrl } from "../lib/colabAutoLauncher";
+import { loadDriveKnowledgeCache, syncDriveKnowledgeCache } from "../lib/googleDriveKnowledge";
 import { FREE_STACK, isFreeProvider } from "../lib/freeMode";
 import ConsentManager from "./ConsentManager";
 import { AutoCorePanel } from "./AutoCorePanel";
@@ -278,6 +282,9 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
   const [micMsg, setMicMsg] = useState("");
   const [gcalBusy, setGcalBusy] = useState(false);
   const [gcalMsg, setGcalMsg] = useState("");
+  const [driveBusy, setDriveBusy] = useState(false);
+  const [driveMsg, setDriveMsg] = useState("");
+  const [driveDocsCount, setDriveDocsCount] = useState(() => loadDriveKnowledgeCache().docs.length);
   // Aktywny model Gemini dla wybranego trybu inteligencji (uczciwie pokazany — bez chain-of-thought).
   const [activeGeminiModel, setActiveGeminiModel] = useState<string | null>(null);
   const desktopGoogle = typeof window !== "undefined" && !!(window as { jarvisDesktop?: { googleConnect?: unknown } }).jarvisDesktop?.googleConnect;
@@ -1660,7 +1667,16 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                                   borderColor: directCaps?.canDirectSms ? "rgba(34,197,94,0.6)" : "rgba(250,204,21,0.5)",
                                 }}
                               >
-                                {directCaps?.canDirectSms ? "✅ SMS bezpośredni" : "⚠ SMS: wymaga zgody"}
+                                {directCaps?.canDirectSms ? "✅ SMS wysyłka" : "⚠ SMS wysyłka: zgoda"}
+                              </span>
+                              <span
+                                className="chip"
+                                style={{
+                                  fontSize: 11,
+                                  borderColor: directCaps?.canReadSms ? "rgba(34,197,94,0.6)" : "rgba(250,204,21,0.5)",
+                                }}
+                              >
+                                {directCaps?.canReadSms ? "✅ Odczyt SMS" : "⚠ Odczyt SMS: zgoda"}
                               </span>
                               <span
                                 className="chip"
@@ -1669,11 +1685,29 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                                   borderColor: directCaps?.canDirectCall ? "rgba(34,197,94,0.6)" : "rgba(250,204,21,0.5)",
                                 }}
                               >
-                                {directCaps?.canDirectCall ? "✅ Dzwonienie bezpośrednie" : "⚠ Telefon: wymaga zgody"}
+                                {directCaps?.canDirectCall ? "✅ Dzwonienie" : "⚠ Telefon: zgoda"}
+                              </span>
+                              <span
+                                className="chip"
+                                style={{
+                                  fontSize: 11,
+                                  borderColor: directCaps?.accessibilityEnabled ? "rgba(34,197,94,0.6)" : "rgba(250,204,21,0.5)",
+                                }}
+                              >
+                                {directCaps?.accessibilityEnabled ? "✅ Sterowanie ekranem (Dostępność)" : "⚠ Dostępność: wyłączona"}
+                              </span>
+                              <span
+                                className="chip"
+                                style={{
+                                  fontSize: 11,
+                                  borderColor: directCaps?.ignoringBatteryOptimizations ? "rgba(34,197,94,0.6)" : "rgba(250,204,21,0.5)",
+                                }}
+                              >
+                                {directCaps?.ignoringBatteryOptimizations ? "✅ Praca w tle (bateria OK)" : "⚠ Bateria: włącz w tle"}
                               </span>
                             </div>
-                            {(!directCaps?.canDirectSms || !directCaps?.canDirectCall) && (
-                              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                              {(!directCaps?.canDirectSms || !directCaps?.canReadSms || !directCaps?.canDirectCall) && (
                                 <button
                                   type="button"
                                   className="btn primary"
@@ -1684,33 +1718,83 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                                     const res = await saRequestDirectPermissions();
                                     setDirectPermBusy(false);
                                     if (res) setDirectCaps(res);
-                                    if (res?.canDirectSms && res?.canDirectCall) {
-                                      toast("✅ Gotowe! JARVIS może teraz sam wysyłać SMS i dzwonić od A do Z.");
-                                    } else if (res?.needsRestrictedUnlock || (res && res.sdkInt >= 35 && !res.canDirectSms)) {
+                                    if (res?.canDirectSms && res?.canReadSms && res?.canDirectCall) {
+                                      toast("✅ Gotowe! JARVIS może teraz czytać/wysyłać SMS-y i dzwonić od A do Z.");
+                                    } else if (res?.needsRestrictedUnlock || (res && res.sdkInt >= 35 && (!res.canDirectSms || !res.canReadSms))) {
                                       toast("📱 Android 15/16 wymaga 1 kliknięcia „Zezwól na ustawienia z ograniczeniami” — użyj przycisku obok.");
                                     } else {
-                                      toast("ℹ️ Przyznaj uprawnienia SMS i Telefon, żeby działało bez klikania Wyślij.");
+                                      toast("ℹ️ Przyznaj uprawnienia SMS i Telefon, żeby działało automatycznie.");
                                     }
                                   }}
                                 >
-                                  {directPermBusy ? "⏳ Pytam Androida…" : "🔓 Włącz bezpośrednie SMS i telefon"}
+                                  {directPermBusy ? "⏳ Pytam Androida…" : "🔓 Zezwól na SMS i telefon"}
                                 </button>
-                                {!directCaps?.canDirectSms && (
-                                  <button
-                                    type="button"
-                                    className="btn"
-                                    style={{ marginTop: 0, width: "auto", minHeight: 44, padding: "8px 12px", fontSize: 12 }}
-                                    onClick={() => {
-                                      void saOpenAppPermissions();
-                                      toast("W górnym rogu kliknij ⋮ (Więcej) → Zezwól na ustawienia z ograniczeniami → Uprawnienia → SMS → Zezwól.");
-                                    }}
-                                  >
-                                    ⚙ Odblokuj SMS (Android 15/16)
-                                  </button>
-                                )}
-                              </div>
-                            )}
-                            {!directCaps?.canDirectSms && (directCaps?.sdkInt ?? 0) >= 35 && (
+                              )}
+                              {(!directCaps?.canDirectSms || !directCaps?.canReadSms) && (
+                                <button
+                                  type="button"
+                                  className="btn"
+                                  style={{ marginTop: 0, width: "auto", minHeight: 44, padding: "8px 12px", fontSize: 12 }}
+                                  onClick={() => {
+                                    void saOpenAppPermissions();
+                                    toast("W górnym rogu kliknij ⋮ (Więcej) → Zezwól na ustawienia z ograniczeniami → Uprawnienia → SMS → Zezwól.");
+                                  }}
+                                >
+                                  ⚙ Odblokuj SMS (Android 15/16)
+                                </button>
+                              )}
+                              {!directCaps?.accessibilityEnabled && (
+                                <button
+                                  type="button"
+                                  className="btn"
+                                  style={{ marginTop: 0, width: "auto", minHeight: 44, padding: "8px 12px", fontSize: 12 }}
+                                  onClick={() => {
+                                    void saOpenAccessibility();
+                                    toast("Włącz raz usługę „JARVIS — sterowanie” na liście Dostępności Androida.");
+                                  }}
+                                >
+                                  🖱 Włącz pełne sterowanie ekranem
+                                </button>
+                              )}
+                              {directCaps && directCaps.ignoringBatteryOptimizations === false && (
+                                <button
+                                  type="button"
+                                  className="btn"
+                                  style={{ marginTop: 0, width: "auto", minHeight: 44, padding: "8px 12px", fontSize: 12 }}
+                                  onClick={async () => {
+                                    const msg = await saRequestIgnoreBatteryOptimizations();
+                                    toast(msg);
+                                    const caps = await saGetDirectCapabilities();
+                                    if (caps) setDirectCaps(caps);
+                                  }}
+                                >
+                                  🔋 Zezwól na działanie w tle
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className="btn"
+                                style={{
+                                  marginTop: 0,
+                                  width: "auto",
+                                  minHeight: 44,
+                                  padding: "8px 12px",
+                                  fontSize: 12,
+                                  borderColor: s.wakeWord || directCaps?.wakeWordRunning ? "rgba(34,197,94,0.65)" : undefined,
+                                }}
+                                onClick={async () => {
+                                  const next = !(s.wakeWord || directCaps?.wakeWordRunning);
+                                  const msg = await saSetBackgroundMode(next);
+                                  set({ wakeWord: next, backgroundWake: next });
+                                  toast(msg);
+                                  const caps = await saGetDirectCapabilities();
+                                  if (caps) setDirectCaps(caps);
+                                }}
+                              >
+                                {s.wakeWord || directCaps?.wakeWordRunning ? "🎙 Nasłuch w tle: WŁ" : "🎙 Włącz nasłuch „Jarvis” w tle"}
+                              </button>
+                            </div>
+                            {(!directCaps?.canDirectSms || !directCaps?.canReadSms) && (directCaps?.sdkInt ?? 0) >= 35 && (
                               <p className="muted" style={{ fontSize: 11, margin: "6px 0 0", lineHeight: 1.35 }}>
                                 Na Samsungu / Androidzie 15+: kliknij <b>⚙ Odblokuj SMS</b> → w prawym górnym rogu <b>⋮ (Więcej)</b> → <b>Zezwól na ustawienia z ograniczeniami</b> → <b>Uprawnienia → SMS → Zezwól</b>. Robisz to tylko raz!
                               </p>
@@ -4197,6 +4281,64 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                 </>
               )}
 
+              </details>
+              <details className="journal-card" style={{ margin: "6px 0", padding: "6px 10px" }}>
+              <summary style={{ cursor: "pointer", fontWeight: 600, color: "var(--cyan)" }}>📁 Dysk Google — Prywatna Baza Wiedzy JARVIS</summary>
+              <p className="muted" style={{ fontSize: 12.5, lineHeight: 1.45, marginTop: 6 }}>
+                Podłącz swój Dysk Google, aby JARVIS mógł czytać Twoje dokumenty, notatki, cenniki i procedury (folder <b>JARVIS_Wiedza</b> / <b>JARVIS</b> lub ostatnie Dokumenty Google, Arkusze, TXT i Markdown) i wykorzystywać je zarówno w czacie, jak i w rozmowie na żywo.
+              </p>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", margin: "8px 0" }}>
+                <span
+                  className="chip"
+                  style={{
+                    fontSize: 11.5,
+                    borderColor: driveDocsCount > 0 ? "rgba(34,197,94,0.6)" : "var(--line)",
+                  }}
+                >
+                  {driveDocsCount > 0
+                    ? `✅ W pamięci JARVIS-a: ${driveDocsCount} dokumentów`
+                    : "ℹ️ Brak zsynchronizowanych plików — utwórz folder „JARVIS_Wiedza” na Dysku Google"}
+                </span>
+              </div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className="btn primary"
+                  disabled={driveBusy}
+                  style={{ marginTop: 0, width: "auto", minHeight: 44 }}
+                  onClick={async () => {
+                    setDriveBusy(true);
+                    setDriveMsg("⏳ Pobieram dokumenty z Dysku Google…");
+                    const res = await syncDriveKnowledgeCache();
+                    setDriveBusy(false);
+                    setDriveDocsCount(loadDriveKnowledgeCache().docs.length);
+                    setDriveMsg(res.message);
+                    toast(res.message);
+                  }}
+                >
+                  {driveBusy ? "⏳ Synchronizuję…" : "🔄 Synchronizuj wiedzę z Dysku Google"}
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ marginTop: 0, width: "auto", minHeight: 44 }}
+                  onClick={() => {
+                    const cid = String(s.colabOAuthClientId || s.googleClientId || "").trim();
+                    if (!cid) {
+                      goToSetting("ai", "set-colab-auto");
+                      toast("Najpierw połącz konto Google w sekcji AI → Google Colab Auto-Start (Client ID / token.json).");
+                      return;
+                    }
+                    const authUrl = buildColabOAuthAuthorizeUrl({ clientId: cid });
+                    window.open(authUrl, "_blank", "noopener");
+                    setDriveMsg("Otwarto stronę zgody Google z zakresem Dysku (drive.readonly). Po zatwierdzeniu wklej kod w panelu Google Colab (Ustawienia → AI) i kliknij Synchronizuj.");
+                    toast("🔑 Zatwierdź dostęp do Dysku Google i wklej kod w panelu Google.");
+                  }}
+                >
+                  🔑 Połącz / Odśwież zgodę Dysku Google
+                </button>
+              </div>
+              {driveMsg && <p className="muted" style={{ fontSize: 12, marginTop: 6 }}>{driveMsg}</p>}
               </details>
               <details className="journal-card" style={{ margin: "6px 0", padding: "6px 10px" }}>
               <summary style={{ cursor: "pointer", fontWeight: 600, color: "var(--cyan)" }}>🏠 Smart home (Home Assistant)</summary>
