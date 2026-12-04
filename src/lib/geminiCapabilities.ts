@@ -255,7 +255,7 @@ export function parseGeminiLiveModels(rawList: unknown): string[] {
     if (!full || methods.indexOf("bidiGenerateContent") < 0) continue;
     // Każdy model Gemini z bidiGenerateContent nadaje się do Live (nazwy bez „live” też — brak fałszywego „none”).
     if (!/gemini/i.test(full)) continue;
-    if (/tts|image|embedding|thinking-dialog/i.test(full)) continue;
+    if (/tts|image|embedding|thinking-dialog|transcribe|translate|robotics|extended-thinking/i.test(full)) continue;
     out.push(full.indexOf("models/") === 0 ? full : `models/${full}`);
   }
   return out.sort((a, b) => scoreGeminiLiveModel(b) - scoreGeminiLiveModel(a));
@@ -272,12 +272,14 @@ export function pickGeminiLiveModels(available: string[], access: GeminiLiveAcce
   return { access, primary, fallback, available: sorted };
 }
 
-/** Pure: czytelna etykieta modelu do napisów, np. "models/gemini-2.5-flash-native-audio-latest" → "Gemini 2.5 Native Audio". */
+/** Pure: czytelna etykieta modelu do napisów, np. "models/gemini-4-live" → "Gemini 4 Live". */
 export function geminiLiveModelLabel(name: string): string {
   const id = String(name || "").replace(/^models\//, "");
   const ver = /gemini-(\d+(?:\.\d+)?)/.exec(id);
   const v = ver ? ` ${ver[1]}` : "";
-  return /native-audio/.test(id) ? `Gemini${v} Native Audio` : `Gemini${v} Live`;
+  if (/native-audio/i.test(id)) return `Gemini${v} Native Audio`;
+  if (/flash-live/i.test(id)) return `Gemini${v} Flash Live`;
+  return `Gemini${v} Live`;
 }
 
 interface LiveCacheRecord {

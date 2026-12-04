@@ -32,6 +32,13 @@ export const ZERO_KEY_SENTINEL = "__jarvis_zero_key__";
 /** Lista kluczy danego dostawcy (rozdziel nową linią lub przecinkiem, bez duplikatów). */
 export function keyList(provider: ProviderId): string[] {
   const list = parseKeys(store.settings.keys[provider] || "");
+  if (provider === "gemini") {
+    for (const sk of parseKeys(store.settings.studioKeys || "")) {
+      if (/^AIza/i.test(sk) && !list.includes(sk)) {
+        list.push(sk);
+      }
+    }
+  }
   if (
     provider === "openrouter" &&
     store.settings.zeroKeyCloudEnabled &&

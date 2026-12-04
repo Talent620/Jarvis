@@ -15,6 +15,8 @@ import {
   resolveGeminiLiveModels,
 } from "../src/lib/geminiCapabilities";
 import { analyzePolishTurnCompleteness } from "../src/lib/liveVoicePro";
+import { isCoolingDown, keyList } from "../src/lib/keys";
+import { store } from "../src/lib/store";
 
 const FAKE_KEY = "AIzaTestFakeKeyLive000";
 
@@ -44,6 +46,8 @@ class MockWs {
 }
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const ORIG_GEMINI_KEYS = store.settings.keys.gemini;
+const ORIG_STUDIO_KEYS = store.settings.studioKeys;
 
 beforeEach(() => {
   MockWs.all = [];
@@ -52,6 +56,10 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  store.setSettings({
+    keys: { ...store.settings.keys, gemini: ORIG_GEMINI_KEYS },
+    studioKeys: ORIG_STUDIO_KEYS,
+  });
 });
 
 describe("pickLiveEngine — Gemini Native Audio jako główna ścieżka rozmowy", () => {
@@ -80,6 +88,11 @@ describe("Modele Gemini Live — potwierdzony dostęp i odporność na wycofanie
       { name: "models/gemini-2.5-flash-native-audio-preview-12-2025", supportedGenerationMethods: ["bidiGenerateContent"] },
       { name: "models/gemini-2.5-flash-native-audio-latest", supportedGenerationMethods: ["bidiGenerateContent", "countTokens"] },
       { name: "models/gemini-3.8-live", supportedGenerationMethods: ["bidiGenerateContent"] },
+      { name: "models/gemini-3.8-live-extended-thinking", supportedGenerationMethods: ["bidiGenerateContent"] },
+      { name: "models/gemini-4-live", supportedGenerationMethods: ["bidiGenerateContent"] },
+      { name: "models/gemini-4-live-translate", supportedGenerationMethods: ["bidiGenerateContent"] },
+      { name: "models/gemini-3.5-transcribe-live", supportedGenerationMethods: ["bidiGenerateContent"] },
+      { name: "models/gemini-robotics-er-2-streaming-preview", supportedGenerationMethods: ["bidiGenerateContent"] },
       { name: "models/gemini-3.8-flash-tts", supportedGenerationMethods: ["bidiGenerateContent", "generateContent"] },
     ],
   };
@@ -89,16 +102,17 @@ describe("Modele Gemini Live — potwierdzony dostęp i odporność na wycofanie
     expect(live).toEqual(["models/gemini-2.0-flash-exp"]);
   });
 
-  it("filtruje tylko modele bidiGenerateContent do rozmowy i stawia najnowszy na czele", () => {
+  it("filtruje tylko konwersacyjne modele bidiGenerateContent (bez translate/transcribe/robotics/extended-thinking) i stawia najnowszy na czele", () => {
     const live = parseGeminiLiveModels(RAW);
     expect(live).toEqual([
+      "models/gemini-4-live",
       "models/gemini-3.8-live",
       "models/gemini-2.5-flash-native-audio-latest",
       "models/gemini-2.5-flash-native-audio-preview-12-2025",
     ]);
     const picked = pickGeminiLiveModels(live, "confirmed");
-    expect(picked.primary).toBe("models/gemini-3.8-live");
-    expect(picked.fallback).toBe("models/gemini-2.5-flash-native-audio-latest");
+    expect(picked.primary).toBe("models/gemini-4-live");
+    expect(picked.fallback).toBe("models/gemini-3.8-live");
   });
 
   it("pusta lista → domyślne modele (zgodne ze stałymi LiveSession)", () => {
@@ -115,7 +129,8 @@ describe("Modele Gemini Live — potwierdzony dostęp i odporność na wycofanie
     const now = 1_000_000;
     const res = await resolveGeminiLiveModels(FAKE_KEY, okFetch, now);
     expect(res.access).toBe("confirmed");
-    expect(res.primary).toBe("models/gemini-3.8-live");
+    expect(res.primary).toBe("models/gemini-4-live");
+    expect(res.fallback).toBe("models/gemini-3.8-live");
     expect(calls[0].url).not.toContain(FAKE_KEY);
     expect((calls[0].init?.headers as Record<string, string>)["x-goog-api-key"]).toBe(FAKE_KEY);
     expect(JSON.stringify(localStorage)).not.toContain(FAKE_KEY);
@@ -131,8 +146,10 @@ describe("Modele Gemini Live — potwierdzony dostęp i odporność na wycofanie
   });
 
   it("etykieta modelu do napisów", () => {
-    expect(geminiLiveModelLabel("models/gemini-2.5-flash-native-audio-latest")).toBe("Gemini 2.5 Native Audio");
+    expect(geminiLiveModelLabel("models/gemini-4-live")).toBe("Gemini 4 Live");
     expect(geminiLiveModelLabel("models/gemini-3.8-live")).toBe("Gemini 3.8 Live");
+    expect(geminiLiveModelLabel("models/gemini-3.1-flash-live-preview")).toBe("Gemini 3.1 Flash Live");
+    expect(geminiLiveModelLabel("models/gemini-2.5-flash-native-audio-latest")).toBe("Gemini 2.5 Native Audio");
   });
 });
 
@@ -279,5 +296,65 @@ describe("LiveSession — setup i przezroczyste wznawianie sesji", () => {
     await wait(250);
     expect(MockWs.all.length).toBe(lastIdx + 1);
     expect(states2[states2.length - 1]).toBe("error");
+  });
+
+  it("emituje ttfaMs przez onMetrics przy pierwszej ramce audio i chłodzi odrzucony klucz Gemini", async () => {
+    vi.stubGlobal("WebSocket", MockWs as unknown as typeof WebSocket);
+    const metrics: Array<{ ttfaMs?: number; model: string }> = [];
+    const metricKey = "AIzaTestMetricKey0001";
+    const s = new LiveSession(
+      metricKey,
+      "sys",
+      () => {},
+      undefined,
+      [],
+      undefined,
+      "Charon",
+      "models/gemini-4-live",
+      true,
+      undefined,
+      undefined,
+      { onMetrics: (m) => metrics.push(m) },
+    );
+    (s as unknown as { stream: unknown }).stream = {};
+    await s.start();
+    await wait(10);
+    const ws = MockWs.all[MockWs.all.length - 1];
+    ws.emit({ setupComplete: {} });
+    await wait(5);
+    s.sendText("Cześć");
+    await wait(15);
+    // 4 bajty zerowego PCM16 w base64
+    ws.emit({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: "audio/pcm;rate=24000", data: "AAAAAA==" } }] } } });
+    expect(metrics.length).toBe(1);
+    expect(metrics[0].model).toBe("models/gemini-4-live");
+    expect(metrics[0].ttfaMs).toBeGreaterThanOrEqual(40);
+    s.stop();
+
+    const failKey = "AIzaTestCooldown0001";
+    expect(isCoolingDown("gemini", failKey)).toBe(false);
+    const sFail = new LiveSession(failKey, "sys", () => {}, undefined, [], undefined, "Charon", "models/gemini-4-live", true);
+    await sFail.start();
+    await wait(10);
+    const wsFail = MockWs.all[MockWs.all.length - 1];
+    wsFail.onclose?.({ code: 1008, reason: "quota exceeded" } as CloseEvent);
+    await wait(10);
+    expect(isCoolingDown("gemini", failKey)).toBe(true);
+  });
+});
+
+describe("keyList('gemini') — automatyczny fallback na klucze AIza* ze Studio", () => {
+  it("dołącza klucze AIza* z studioKeys bez duplikatów i ignoruje nie-AIza tokeny", () => {
+    store.setSettings({
+      keys: { ...store.settings.keys, gemini: "AIzaMainKey0001" },
+      studioKeys: "AIzaMainKey0001\nAIzaStudioKey0002\ninny_token_bez_aiza",
+    });
+    expect(keyList("gemini")).toEqual(["AIzaMainKey0001", "AIzaStudioKey0002"]);
+
+    store.setSettings({
+      keys: { ...store.settings.keys, gemini: "" },
+      studioKeys: "AIzaStudioOnly0003",
+    });
+    expect(keyList("gemini")).toEqual(["AIzaStudioOnly0003"]);
   });
 });

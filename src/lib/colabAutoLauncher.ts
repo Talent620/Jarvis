@@ -992,6 +992,9 @@ export function syncKeysFromGoogleAccount(opts: {
       const mergedGemini = Array.from(new Set([...geminiKeys, ...parseKeys(cur.keys?.gemini || "")]));
       nextKeys.gemini = mergedGemini.join("\n");
       syncedKeys.push("gemini");
+      void import("./geminiCapabilities")
+        .then(({ resolveGeminiLiveModels }) => resolveGeminiLiveModels(geminiKeys[0]))
+        .catch(() => {});
     }
 
     const extraCloudSynced: string[] = [];
@@ -1028,7 +1031,8 @@ export function syncKeysFromGoogleAccount(opts: {
       (opts.activateModal === true || !cur.modalUrl?.trim() || isSafeModalHostUrl(cur.modalUrl) || !isColabConfigured(cur));
 
     if (canApplyModal) {
-      nextKeys.modal = remoteModalKey;
+      const existingColab = parseKeys(cur.keys?.modal || "").filter((k) => /^jcolab_/i.test(k));
+      nextKeys.modal = Array.from(new Set([remoteModalKey, ...existingColab])).join("\n");
       patch.modalUrl = remoteModalUrl;
       if (isSafeModalHostUrl(remoteVoiceUrl)) {
         patch.modalVoiceUrl = remoteVoiceUrl;
@@ -1047,10 +1051,19 @@ export function syncKeysFromGoogleAccount(opts: {
         patch.freeMode = false;
         patch.onDeviceOnly = false;
       }
-    } else if (isSafeModalHostUrl(remoteVoiceUrl) && !cur.modalVoiceUrl?.trim()) {
-      patch.modalVoiceUrl = remoteVoiceUrl;
-      if (!cur.voiceMode || cur.voiceMode === "gemini" || cur.voiceMode === "system") {
-        patch.voiceMode = "modal";
+    } else {
+      if (remoteModalKey) {
+        const existingModalKeys = parseKeys(cur.keys?.modal || "");
+        if (!existingModalKeys.includes(remoteModalKey)) {
+          nextKeys.modal = [...existingModalKeys, remoteModalKey].join("\n");
+          syncedKeys.push("modal");
+        }
+      }
+      if (isSafeModalHostUrl(remoteVoiceUrl) && !cur.modalVoiceUrl?.trim()) {
+        patch.modalVoiceUrl = remoteVoiceUrl;
+        if (!cur.voiceMode || cur.voiceMode === "gemini" || cur.voiceMode === "system") {
+          patch.voiceMode = "modal";
+        }
       }
     }
 

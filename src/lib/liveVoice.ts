@@ -13,6 +13,7 @@ export { LIVE_MODEL_NATIVE, LIVE_MODEL_STABLE };
 
 import { setLevel } from "./audioLevel";
 import { micAudioConstraints } from "./mic";
+import { coolDownKey } from "./keys";
 
 export type LiveEngine = "jarvis-live" | "gemini" | "loop";
 export type LiveEnginePreference = "auto" | LiveEngine;
@@ -79,6 +80,8 @@ export interface LiveSessionOptions {
   turnDetector?: (transcript: string) => { complete: boolean; confidence: number };
   /** Minimalny, maksymalnie zgodny setup (bez VAD/resumption/kompresji, stare `mediaChunks`). */
   safeConfig?: boolean;
+  /** Callback metryk czasu odpowiedzi na żywo (TTFA do pierwszej ramki audio). */
+  onMetrics?: (m: { ttfaMs?: number; model: string }) => void;
 }
 
 const LIVE_MAX_RESUMES = 4;
@@ -264,6 +267,7 @@ export class LiveSession {
   private heardSpeechMs = 0;
   private silenceMs = 0;
   private turnFinalized = false;
+  private lastTurnPromptAt = 0;
 
   constructor(
     private apiKey: string,
@@ -294,6 +298,7 @@ export class LiveSession {
   }
 
   private sendAudioStreamEnd(): void {
+    this.lastTurnPromptAt = Date.now();
     try {
       this.ws?.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
     } catch {
@@ -364,6 +369,7 @@ export class LiveSession {
     const clean = String(text || "").trim();
     if (!clean || this.ws?.readyState !== WebSocket.OPEN) return;
     this.flushPlayback();
+    this.lastTurnPromptAt = Date.now();
     this.ws.send(
       JSON.stringify({
         clientContent: {
@@ -419,6 +425,7 @@ export class LiveSession {
     ws.onerror = () => {
       if (this.ws !== ws) return;
       if (this.tryResume(true)) return;
+      if (!this.closed && !this.everReady && useKey) coolDownKey("gemini", useKey);
       reportOutcome("gemini", this.model, useKey, false, { error: new Error("Gemini Live WebSocket error") });
       if (!this.closed) { this.teardownOnError(); this.onState("error", "Nie udało się połączyć z Gemini Live."); }
     };
@@ -434,6 +441,9 @@ export class LiveSession {
       // Kod 1000 = normalne zamknięcie; inne wskazują przyczynę (klucz, model, limit).
       const reason = closeReason(ev.code, ev.reason);
       if (ev.code !== 1000) {
+        if (useKey && (!this.everReady || ev.code === 1008 || ev.code === 1011 || /quota|exceed|rate|exhaust|key|permission|denied|invalid/i.test(ev.reason || ""))) {
+          coolDownKey("gemini", useKey);
+        }
         reportOutcome("gemini", this.model, useKey, false, { error: new Error(reason || `Gemini Live close ${ev.code}`) });
         this.teardownOnError(); // zwolnij mic/konteksty — inaczej retry stackuje
       }
@@ -465,6 +475,7 @@ export class LiveSession {
     }
     if (!planned) this.resumes += 1;
     this.modelTurnActive = false;
+    this.lastTurnPromptAt = 0;
     this.resetUserTurn();
     this.reconnecting = true;
     this.goAwayPending = false;
@@ -497,6 +508,9 @@ export class LiveSession {
    * — model odpowiada od razu zamiast czekać pełny `silenceDurationMs`. Niedokończona myśl → nic nie robimy.
    */
   private trackTurn(rms: number, frameMs: number): void {
+    if (rms > 0.018 && !this.modelTurnActive && this.sources.length === 0) {
+      this.lastTurnPromptAt = Date.now();
+    }
     if (this.opts.safeConfig || !this.opts.turnDetector) return;
     if (rms > 0.018) {
       this.heardSpeechMs += frameMs;
@@ -527,6 +541,8 @@ export class LiveSession {
 
     // Błąd zgłoszony przez serwer (np. nieprawidłowy klucz, brak dostępu do modelu).
     if (msg.error?.message) {
+      if (!this.closed && this.useKey) coolDownKey("gemini", this.useKey);
+      this.teardownOnError();
       this.onState("error", msg.error.message);
       return;
     }
@@ -583,6 +599,7 @@ export class LiveSession {
     }
     if (sc.inputTranscription?.text) {
       this.userTurnText += String(sc.inputTranscription.text || "");
+      if (this.lastTurnPromptAt === 0 && !this.modelTurnActive) this.lastTurnPromptAt = Date.now();
       // Surowy fragment (bez trim) — fragmenty potrafią dzielić słowo; odbiorca skleja je 1:1.
       const userChunk = String(sc.inputTranscription.text || "");
       if (this.onUserText && userChunk.trim()) this.onUserText(userChunk);
@@ -593,6 +610,11 @@ export class LiveSession {
         if (!this.modelTurnActive) {
           this.modelTurnActive = true;
           this.resetUserTurn();
+          if (this.lastTurnPromptAt > 0) {
+            const ttfaMs = Math.max(40, Date.now() - this.lastTurnPromptAt);
+            this.lastTurnPromptAt = 0;
+            this.opts.onMetrics?.({ ttfaMs, model: this.model });
+          }
         }
         this.enqueueAudio(p.inlineData.data);
         this.onState("speaking");

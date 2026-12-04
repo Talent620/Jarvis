@@ -7,7 +7,8 @@ Format wg [Keep a Changelog]. Sekcja „Unreleased" = bieżący branch
 
 ### Rozmowa na żywo — Gemini Native Audio jako główny silnik (wzorce LiveKit Agents / Pipecat / Smart Turn)
 - **Zmiana zachowania:** z kluczem Gemini okno rozmowy startuje na Gemini Native Audio (mowa↔mowa), także gdy mózgiem czatu jest Colab/Modal/inny dostawca. Pętla STT→mózg→TTS zostaje dla trybu bez filtrów, braku klucza/dostępu, jawnego wyboru (`liveVoiceEngine`) i jako automatyczny fallback. Uwaga: Gemini Live zużywa limit/koszt klucza Gemini.
-- Model Live wybierany z listy `/models` dla klucza (`bidiGenerateContent`) — wycofane snapshoty nie psują rozmowy; brak dostępu → od razu tryb rozmowy zamiast błędu.
+- Model Live wybierany z listy `/models` dla klucza (`bidiGenerateContent`, preferencja najszybszego Gemini 4 Live / 3.8 Live / 3.1 Flash Live / 2.5 Native Audio z wykluczeniem modeli tłumaczących/transkrypcji/robotics/extended-thinking) — wycofane snapshoty nie psują rozmowy; brak dostępu → od razu tryb rozmowy zamiast błędu.
+- Auto-synchronizacja 8 kluczy Gemini i klucza Modal z konta Google + automatyczna rotacja klucza przy odrzuceniu/limicie, bezpośredni przycisk `🎙 Gemini Live` w górnym pasku HUD i szufladzie modeli oraz pomiar rzeczywistego `TTFA` (ms).
 - Sesja: `sessionResumption` + proaktywne wznowienie po `goAway`, `contextWindowCompression`, watchdog setupu, `realtimeInput.audio/video` zamiast przestarzałego `mediaChunks` (zapasowa próba w minimalnym, zgodnym setupie).
 - Tura: serwerowy VAD strojony tempem rozmowy; klient domyka turę wcześniej (`audioStreamEnd`) wyłącznie przy wysokiej pewności semantycznej (polska interpunkcja / krótka decyzja). Transkrypcja użytkownika sklejana w jedną wypowiedź.
 

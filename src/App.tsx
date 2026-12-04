@@ -163,6 +163,8 @@ import { feedback, buzz, cue } from "./lib/feedback";
 import { ensureNotifPerms, notify } from "./lib/notifications";
 import { registerIntents, extractColabPairingUrl } from "./lib/intents";
 import { COLAB_NOTEBOOK_URL } from "./lib/jarvisLiveClient";
+import { primaryKey } from "./lib/keys";
+import { resolveGeminiLiveModels } from "./lib/geminiCapabilities";
 import {
   checkActiveColabHealth,
   connectColabFromClipboard,
@@ -717,15 +719,34 @@ export default function App() {
 
     runLiveSyncAndAutoDiscover();
     void probeAllConfiguredModelsLive(3200);
+    const initialGemKey = primaryKey("gemini");
+    if (initialGemKey) {
+      void resolveGeminiLiveModels(initialGemKey).catch(() => {});
+    }
+    const multiGemChecked = (() => {
+      try {
+        return localStorage.getItem("jarvis.multiGemSync.v1") === "1";
+      } catch {
+        return false;
+      }
+    })();
     if (
       hasColabApiCredentials() &&
       (!store.settings.keys?.modal?.trim() ||
+        !(store.settings.keys?.modal || "").includes("jvllm_") ||
         !store.settings.keys?.gemini?.trim() ||
+        (!multiGemChecked && !store.settings.keys?.gemini?.includes("\n")) ||
         !store.settings.colabQuotaProject?.trim() ||
-        !store.settings.modalUrl?.trim())
+        !store.settings.modalUrl?.trim() ||
+        !store.settings.modalVoiceUrl?.trim())
     ) {
       void syncKeysFromGoogleAccount({ silent: true }).then((syncRes) => {
         if (syncRes?.ok) {
+          try {
+            localStorage.setItem("jarvis.multiGemSync.v1", "1");
+          } catch {
+            /* ignore */
+          }
           void verifyActiveBrainLive({ force: true });
           void probeAllConfiguredModelsLive(3200);
         }
