@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import {
   MODAL_BRAIN_PRESET_CATALOG,
   connectModalFromInput,
@@ -11,6 +11,11 @@ import {
   type ModalRuntimeStatus,
   type ModalTtsEngineChoice,
 } from "../lib/modalControl";
+import {
+  hasColabApiCredentials,
+  importGoogleTokenJsonToSettings,
+  syncKeysFromGoogleAccount,
+} from "../lib/colabAutoLauncher";
 import { activateBuiltInAiOneClick, verifyActiveBrainLive } from "../lib/readinessGate";
 import { store } from "../lib/store";
 import { toast } from "../lib/toast";
@@ -24,9 +29,21 @@ interface ModalControlCardProps {
 const DEFAULT_DEPLOYED_BRAIN_URL = "https://ajozefczak59--jarvis-brain-serve.us-east.modal.run/v1";
 const DEFAULT_DEPLOYED_VOICE_URL = "https://ajozefczak59--jarvis-voice-voiceservice-web.us-east.modal.run";
 
+function readFileAsText(file: File): Promise<string> {
+  if (typeof file.text === "function") {
+    return file.text();
+  }
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(reader.error || new Error("Nie udało się odczytać pliku."));
+    reader.readAsText(file, "utf-8");
+  });
+}
+
 /**
  * Prosty panel Modal 72B (+ Polski Głos) dla każdego użytkownika:
- * - Zero pola ręcznego wpisywania klucza na wierzchu — 1-klik ze schowka / kodu QR z komputera
+ * - Zero pola ręcznego wpisywania klucza na wierzchu — 1-klik przez Google / ze schowka / QR z komputera
  *   albo natychmiastowe wbudowane AI bez kluczy.
  * - Pasek postępu na żywo + wybudzanie w tle po wyjściu z ustawień / aplikacji.
  */
@@ -37,25 +54,41 @@ export default function ModalControlCard({ compact = false, onConnected, onClose
   const [ttsEngine, setTtsEngine] = useState<ModalTtsEngineChoice>("auto");
   const [pairInput, setPairInput] = useState("");
   const [modalKeyInput, setModalKeyInput] = useState("");
-  const [busy, setBusy] = useState<"" | "wake" | "deploy" | "poll" | "pair" | "builtin">("");
+  const [busy, setBusy] = useState<"" | "wake" | "deploy" | "poll" | "pair" | "builtin" | "google">("");
   const [feedback, setFeedback] = useState<string>("");
   const [runUrl, setRunUrl] = useState<string>("");
+  const tokenFileInputRef = useRef<HTMLInputElement | null>(null);
   const mountedRef = useRef(true);
+
+  const currentModalKey = String(store.settings.keys?.modal || "").trim();
+  const needsModalApiKey = !currentModalKey || /^tok_/i.test(currentModalKey) || Boolean(status.authError);
+  const hasGoogleAuth = hasColabApiCredentials();
 
   useEffect(() => {
     mountedRef.current = true;
     const off = subscribeModalStatus(setStatus);
+    if (hasColabApiCredentials()) {
+      const curKey = String(store.settings.keys?.modal || "").trim();
+      const curUrl = String(store.settings.modalUrl || "").trim();
+      if (!curKey || /^tok_/i.test(curKey) || !curUrl) {
+        void syncKeysFromGoogleAccount({ silent: true, activateModal: true }).then((res) => {
+          if (!mountedRef.current || !res?.ok) return;
+          setStatus(getModalStatus());
+          setFeedback(res.message);
+          onConnected?.();
+        });
+      }
+    }
     return () => {
       mountedRef.current = false;
       off();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const selectedMeta =
     MODAL_BRAIN_PRESET_CATALOG.find((p) => p.id === preset) || MODAL_BRAIN_PRESET_CATALOG[0];
 
-  const currentModalKey = String(store.settings.keys?.modal || "").trim();
-  const needsModalApiKey = !currentModalKey || /^tok_/i.test(currentModalKey) || Boolean(status.authError);
   const isWaking = status.state === "waking";
   const isOnline = status.state === "online";
   const isModalActiveBrain = store.settings.provider === "modal" && Boolean(status.brainUrl);
@@ -228,6 +261,54 @@ export default function ModalControlCard({ compact = false, onConnected, onClose
     }
   };
 
+  const runGoogleSyncAndApply = async () => {
+    setBusy("google");
+    setFeedback("🔐 Pobieram Modal 72B, Polski Głos i klucze Google…");
+    try {
+      const res = await syncKeysFromGoogleAccount({ silent: false, activateModal: true, force: true });
+      if (mountedRef.current) {
+        setStatus(getModalStatus());
+        setFeedback(res.message);
+        if (res.ok) {
+          void verifyActiveBrainLive({ force: true });
+          onConnected?.();
+        }
+      }
+      toast(res.message);
+    } finally {
+      if (mountedRef.current) setBusy("");
+    }
+  };
+
+  const handleGoogleOneTapSync = async () => {
+    if (busy) return;
+    if (hasColabApiCredentials()) {
+      await runGoogleSyncAndApply();
+      return;
+    }
+    tokenFileInputRef.current?.click();
+  };
+
+  const handleModalTokenFilePick = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const raw = await readFileAsText(file);
+      const imp = importGoogleTokenJsonToSettings(raw);
+      if (!imp.ok) {
+        setFeedback(`❌ ${imp.message}`);
+        toast(imp.message);
+        return;
+      }
+      await runGoogleSyncAndApply();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Nie udało się odczytać pliku Google.";
+      setFeedback(`❌ ${msg}`);
+      toast(msg);
+    }
+  };
+
   const showKeyConnectBox = !status.brainUrl || needsModalApiKey;
 
   return (
@@ -245,6 +326,13 @@ export default function ModalControlCard({ compact = false, onConnected, onClose
               : "rgba(56, 189, 248, 0.35)",
       }}
     >
+      <input
+        ref={tokenFileInputRef}
+        type="file"
+        accept=".json,.txt,application/json,text/plain,*/*"
+        onChange={(e) => void handleModalTokenFilePick(e)}
+        style={{ display: "none" }}
+      />
       {/* Nagłówek: jednoznaczny, bez żargonu */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
         <strong style={{ fontSize: compact ? 13 : 14 }}>
@@ -269,7 +357,7 @@ export default function ModalControlCard({ compact = false, onConnected, onClose
           : isWaking
             ? "Pierwsze wybudzenie trwa ok. 30–75 s. Możesz już wyjść z ustawień albo przełączyć aplikację — dokończy w tle."
             : showKeyConnectBox
-              ? "Prywatny serwer 72B parujesz z komputera kodem QR lub 1 kliknięciem ze schowka — albo korzystasz od razu z wbudowanego AI bez parowania."
+              ? "Prywatny serwer 72B i klucze Google pobierzesz 1 kliknięciem przez konto Google — albo sparujesz z komputera / włączysz wbudowane AI."
               : "Stały prywatny serwer AI (Qwen2.5 72B + Polski głos). Sam usypia, gdy go nie używasz ($0 na postoju)."}
       </p>
 
@@ -305,11 +393,24 @@ export default function ModalControlCard({ compact = false, onConnected, onClose
             <button
               type="button"
               className="btn primary"
-              style={{ flex: "1 1 170px", marginTop: 0, minHeight: 44, padding: "8px 12px", fontSize: 12.5 }}
+              style={{ flex: "1 1 200px", marginTop: 0, minHeight: 44, padding: "8px 12px", fontSize: 12.5 }}
+              disabled={Boolean(busy)}
+              onClick={() => void handleGoogleOneTapSync()}
+            >
+              {busy === "google"
+                ? "⏳ Pobieram z Google…"
+                : hasGoogleAuth
+                  ? "🔐 Połącz Modal i klucze przez Google (1 klik)"
+                  : "🔐 Zaloguj przez Google (Modal + wszystkie klucze)"}
+            </button>
+            <button
+              type="button"
+              className="btn"
+              style={{ flex: "1 1 170px", marginTop: 0, minHeight: 44, padding: "8px 12px", fontSize: 12 }}
               disabled={Boolean(busy)}
               onClick={() => void handleBuiltInFallback()}
             >
-              {busy === "builtin" ? "⏳ Sprawdzam…" : "⚡ Wbudowane AI (1 klik · bez parowania)"}
+              {busy === "builtin" ? "⏳ Sprawdzam…" : "⚡ Wbudowane AI (bez kluczy)"}
             </button>
             <button
               type="button"
@@ -485,6 +586,16 @@ export default function ModalControlCard({ compact = false, onConnected, onClose
           )}
 
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+            <button
+              type="button"
+              className="btn"
+              style={{ width: "auto", marginTop: 0, minHeight: 44, padding: "7px 11px", fontSize: 12 }}
+              disabled={Boolean(busy)}
+              onClick={() => void handleGoogleOneTapSync()}
+            >
+              {busy === "google" ? "⏳ Pobieram…" : "🔄 Pobierz / odśwież klucze z Google"}
+            </button>
+
             <button
               type="button"
               className="btn"

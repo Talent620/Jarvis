@@ -63,10 +63,12 @@ import { rememberFact } from "./lib/memory";
 import { autoPlanDaily, autoPlanSummary } from "./lib/autoPlan";
 import {
   getColabAutoState,
+  hasColabApiCredentials,
   maybeAutoStartColabInBackground,
   resumeColabBootIfNeeded,
   stopActiveColabRuntime,
   subscribeColabAutoState,
+  syncKeysFromGoogleAccount,
   type ColabAutoState,
 } from "./lib/colabAutoLauncher";
 import {
@@ -715,6 +717,20 @@ export default function App() {
 
     runLiveSyncAndAutoDiscover();
     void probeAllConfiguredModelsLive(3200);
+    if (
+      hasColabApiCredentials() &&
+      (!store.settings.keys?.modal?.trim() ||
+        !store.settings.keys?.gemini?.trim() ||
+        !store.settings.colabQuotaProject?.trim() ||
+        !store.settings.modalUrl?.trim())
+    ) {
+      void syncKeysFromGoogleAccount({ silent: true }).then((syncRes) => {
+        if (syncRes?.ok) {
+          void verifyActiveBrainLive({ force: true });
+          void probeAllConfiguredModelsLive(3200);
+        }
+      });
+    }
     if (store.settings.colabAutoStart) {
       void maybeAutoStartColabInBackground("app-open").then((res) => {
         if (res?.ok && !res.alreadyOnline) {

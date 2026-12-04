@@ -10,6 +10,7 @@ import {
   startAndConnectColabAuto,
   stopActiveColabRuntime,
   subscribeColabAutoState,
+  syncKeysFromGoogleAccount,
   type ColabAccountInfo,
   type ColabAutoState,
   type ColabGpuTarget,
@@ -80,7 +81,7 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
   const [showAuthBox, setShowAuthBox] = useState<boolean>(() => !hasColabApiCredentials());
   const [accountInfo, setAccountInfo] = useState<ColabAccountInfo | null>(null);
   const [cliStatus, setCliStatus] = useState<{ installed: boolean; signedIn: boolean; tokenDetected: boolean } | null>(null);
-  const [busy, setBusy] = useState<"" | "start" | "stop" | "check" | "auth" | "cli-install">("");
+  const [busy, setBusy] = useState<"" | "start" | "stop" | "check" | "auth" | "cli-install" | "sync">("");
   const [feedback, setFeedback] = useState<string>("");
   const tokenFileInputRef = useRef<HTMLInputElement | null>(null);
   const mountedRef = useRef<boolean>(true);
@@ -105,11 +106,22 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
         }
       }).catch(() => {});
     }
+    if (hasColabApiCredentials()) {
+      const sNow = store.settings;
+      if (!sNow.keys?.modal?.trim() || !sNow.keys?.gemini?.trim() || !sNow.colabQuotaProject?.trim()) {
+        void syncKeysFromGoogleAccount({ silent: true }).then((syncRes) => {
+          if (!syncRes?.ok || !mountedRef.current) return;
+          if (syncRes.quotaProject) setQuotaProject(syncRes.quotaProject);
+          onConnected?.();
+        });
+      }
+    }
     return () => {
       mountedRef.current = false;
       off1();
       off2();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const selectedModelMeta =
@@ -193,6 +205,31 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
     }
   };
 
+  const handleSyncKeysFromGoogle = async (silent = false) => {
+    if (!silent) {
+      if (busy) return;
+      setBusy("sync");
+      setFeedback("🔐 Pobieram Modal 72B, klucze Gemini i projekt Colab z Google…");
+    }
+    try {
+      const syncRes = await syncKeysFromGoogleAccount({ silent, force: !silent });
+      if (!mountedRef.current) return;
+      if (syncRes.quotaProject) setQuotaProject(syncRes.quotaProject);
+      if (syncRes.ok) {
+        onConnected?.();
+        if (!silent || syncRes.modalConfigured || syncRes.geminiCount > 0) {
+          setFeedback(syncRes.message);
+          toast(syncRes.message);
+        }
+      } else if (!silent) {
+        setFeedback(syncRes.message);
+        toast(syncRes.message);
+      }
+    } finally {
+      if (!silent && mountedRef.current) setBusy("");
+    }
+  };
+
   const applyTokenJsonRaw = (raw: string, sourceLabel?: string) => {
     const res = importGoogleTokenJsonToSettings(raw);
     if (res.ok) {
@@ -206,8 +243,9 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
       setAutoStart(true);
       setShowAuthBox(false);
       const fromFile = sourceLabel ? ` z pliku ${sourceLabel}` : "";
-      setFeedback(`✅ ${res.message}${fromFile} Możesz teraz kliknąć „🚀 Uruchom i połącz Colab GPU”.`);
+      setFeedback(`✅ ${res.message}${fromFile} Pobieram Modal 72B i klucze Google…`);
       toast(`✅ ${res.message}${fromFile}`);
+      void handleSyncKeysFromGoogle(true);
     } else {
       setFeedback(`❌ ${res.message}`);
     }
@@ -248,8 +286,9 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
         if (loc.quotaProject) setQuotaProject(loc.quotaProject);
         setAutoStart(true);
         setShowAuthBox(false);
-        setFeedback(`✅ Zaimportowano lokalny token Google z ${loc.source || "Ubuntu"}!`);
+        setFeedback(`✅ Zaimportowano lokalny token Google z ${loc.source || "Ubuntu"}! Pobieram klucze Modal i Gemini…`);
         toast("✅ Zaimportowano lokalny token Google Colab!");
+        void handleSyncKeysFromGoogle(true);
       } else {
         setFeedback(`ℹ ${loc?.error || "Brak lokalnego token.json — zaloguj się przez Colab CLI lub OAuth poniżej."}`);
       }
@@ -282,8 +321,9 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
         });
         setAutoStart(true);
         setShowAuthBox(false);
-        setFeedback("✅ Konto Google Colab połączone (trwały refresh_token zapisany)!");
+        setFeedback("✅ Konto Google połączone! Pobieram Modal 72B i klucze Gemini…");
         toast("✅ Konto Google Colab połączone!");
+        void handleSyncKeysFromGoogle(true);
       } else {
         setFeedback(`❌ ${r?.error || "Logowanie Google przerwane."}`);
       }
@@ -317,8 +357,9 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
         setOauthCodeInput("");
         setAutoStart(true);
         setShowAuthBox(false);
-        setFeedback(`✅ ${res.message}`);
+        setFeedback(`✅ ${res.message} Pobieram Modal 72B i klucze Gemini…`);
         toast(`✅ ${res.message}`);
+        void handleSyncKeysFromGoogle(true);
       } else {
         setFeedback(`❌ ${res.message}`);
       }
@@ -554,6 +595,18 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
                 style={{ width: "auto", marginTop: 0, minHeight: 44, fontSize: 12 }}
               >
                 {busy === "check" ? "⏳…" : "🔍 Sprawdź konto"}
+              </button>
+            )}
+
+            {isAuthed && (
+              <button
+                type="button"
+                className="btn"
+                disabled={Boolean(busy)}
+                onClick={() => void handleSyncKeysFromGoogle(false)}
+                style={{ width: "auto", marginTop: 0, minHeight: 44, fontSize: 12 }}
+              >
+                {busy === "sync" ? "⏳ Pobieram…" : "🔑 Pobierz Modal i klucze z Google"}
               </button>
             )}
 

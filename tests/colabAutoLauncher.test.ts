@@ -6,18 +6,22 @@ import { store } from "../src/lib/store";
 import {
   COLAB_AUTO_MODEL_CATALOG,
   COLAB_MCP_ENDPOINT,
+  MODAL_GOOGLE_SYNC_URL,
   buildColabHeadlessBootstrapCode,
   buildColabOAuthAuthorizeUrl,
   buildGpuCandidateSpecs,
   callColabMcpTool,
+  discoverGoogleQuotaProject,
   importGoogleTokenJsonToSettings,
   makeUuidV4,
   maybeAutoStartColabInBackground,
   parseGoogleTokenJson,
   parseMcpHttpPayload,
   resetColabAutoRuntimeCacheForTests,
+  resolveColabAccessToken,
   startAndConnectColabAuto,
   stopActiveColabRuntime,
+  syncKeysFromGoogleAccount,
 } from "../src/lib/colabAutoLauncher";
 import { connectAnything, looksLikeConnectInput } from "../src/lib/autoSetup";
 import { SENSITIVE_STRING_KEYS } from "../src/lib/secretsVault";
@@ -665,5 +669,102 @@ describe("Google Colab Auto-Launcher (official Colab MCP API + headless boot + D
     expect(res.ok).toBe(false);
     expect(res.message).toContain("ModuleNotFoundError: No module named torch");
     expect(execCount).toBe(2);
+  });
+
+  it("auto-discovers Google Cloud quota project (quantum-flow-497601-p7) when token.json omits quota_project_id", async () => {
+    importGoogleTokenJsonToSettings(
+      JSON.stringify({
+        client_id: "cid-noquota.apps.googleusercontent.com",
+        client_secret: "csec-noquota",
+        refresh_token: "1//noquota-refresh",
+      }),
+    );
+
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("oauth2.googleapis.com/token")) {
+        return makeJsonResp({ access_token: "ya29.noquota-token", expires_in: 3600 });
+      }
+      if (url.includes("cloudresourcemanager.googleapis.com/v1/projects")) {
+        return makeJsonResp({
+          projects: [
+            { projectId: "gen-lang-client-0882511469", lifecycleState: "ACTIVE" },
+            { projectId: "quantum-flow-497601-p7", lifecycleState: "ACTIVE" },
+          ],
+        });
+      }
+      return makeJsonResp({ ok: false }, 404);
+    }) as typeof fetch;
+
+    const auth = await resolveColabAccessToken();
+    expect(auth.accessToken).toBe("ya29.noquota-token");
+    expect(auth.quotaProject).toBe("quantum-flow-497601-p7");
+    expect(store.settings.colabQuotaProject).toBe("quantum-flow-497601-p7");
+
+    const direct = await discoverGoogleQuotaProject("ya29.noquota-token");
+    expect(direct).toBe("quantum-flow-497601-p7");
+  });
+
+  it("syncs Modal 72B URL, Modal Voice, verified Gemini keys, and quotaProject via Google login (plus direct apikeys fallback)", async () => {
+    store.setSettings({
+      keys: { ...store.settings.keys, modal: "", gemini: "" },
+      modalUrl: "",
+      modalVoiceUrl: "",
+      studioKeys: "",
+      colabQuotaProject: "",
+    });
+    importGoogleTokenJsonToSettings(
+      JSON.stringify({
+        client_id: "cid-sync.apps.googleusercontent.com",
+        client_secret: "csec-sync",
+        refresh_token: "1//sync-refresh",
+      }),
+    );
+
+    const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("oauth2.googleapis.com/token")) {
+        return makeJsonResp({ access_token: "ya29.sync-token", expires_in: 3600 });
+      }
+      if (url.includes("cloudresourcemanager.googleapis.com/v1/projects")) {
+        return makeJsonResp({
+          projects: [
+            { projectId: "gen-lang-client-0882511469", lifecycleState: "ACTIVE" },
+            { projectId: "quantum-flow-497601-p7", lifecycleState: "ACTIVE" },
+          ],
+        });
+      }
+      if (url === MODAL_GOOGLE_SYNC_URL) {
+        const hdrs = (init?.headers || {}) as Record<string, string>;
+        expect(hdrs.Authorization).toBe("Bearer ya29.sync-token");
+        return makeJsonResp({
+          ok: true,
+          quotaProject: "quantum-flow-497601-p7",
+          modalUrl: "https://ajozefczak59--jarvis-brain-serve.us-east.modal.run/v1",
+          modalVoiceUrl: "https://ajozefczak59--jarvis-voice-voiceservice-web.us-east.modal.run",
+          modalModel: "Qwen/Qwen2.5-72B-Instruct-AWQ",
+          keys: {
+            modal: "jvllm_demo_sync_token_001",
+            gemini: "dummy-gem-key-001\ndummy-gem-key-002",
+          },
+        });
+      }
+      return makeJsonResp({ ok: false }, 404);
+    }) as typeof fetch;
+    globalThis.fetch = mockFetch;
+
+    const outcome = await syncKeysFromGoogleAccount({ activateModal: true, fetchImpl: mockFetch, force: true });
+    expect(outcome.ok).toBe(true);
+    expect(outcome.modalConfigured).toBe(true);
+    expect(outcome.geminiCount).toBe(2);
+    expect(outcome.quotaProject).toBe("quantum-flow-497601-p7");
+    expect(store.settings.modalUrl).toBe("https://ajozefczak59--jarvis-brain-serve.us-east.modal.run/v1");
+    expect(store.settings.modalVoiceUrl).toBe("https://ajozefczak59--jarvis-voice-voiceservice-web.us-east.modal.run");
+    expect(store.settings.keys.modal).toBe("jvllm_demo_sync_token_001");
+    expect(store.settings.keys.gemini).toContain("dummy-gem-key-001");
+    expect(store.settings.studioKeys).toContain("dummy-gem-key-002");
+    expect(store.settings.provider).toBe("modal");
+    expect(store.settings.model).toBe("Qwen/Qwen2.5-72B-Instruct-AWQ");
+    expect(store.settings.colabQuotaProject).toBe("quantum-flow-497601-p7");
   });
 });

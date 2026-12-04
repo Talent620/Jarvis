@@ -13,6 +13,8 @@
  *  - Zero sekretów w kodzie i logach; wszystkie tokeny przechowywane lokalnie i szyfrowane przez secretsVault.
  */
 import { store } from "./store";
+import { resetHealth } from "./autocore/health";
+import { parseKeys } from "./keys";
 import {
   checkActiveColabHealth,
   connectColabFromInput,
@@ -24,6 +26,8 @@ import {
 export const COLAB_MCP_ENDPOINT = "https://colaboratory.googleapis.com/mcp";
 export const GOOGLE_OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token";
 export const GOOGLE_OAUTH_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
+export const MODAL_GOOGLE_SYNC_URL = "https://ajozefczak59--jarvis-sleep-sync-web.us-east.modal.run/v1/google-sync";
+export const DEFAULT_COLAB_QUOTA_PROJECT = "quantum-flow-497601-p7";
 export const COLAB_OAUTH_SCOPES = [
   "openid",
   "https://www.googleapis.com/auth/userinfo.email",
@@ -33,6 +37,15 @@ export const COLAB_NOTEBOOK_RAW_URL =
   "https://raw.githubusercontent.com/Talent620/Jarvis/feat/jarvis-live-voice/JARVIS_COLAB_LIVE_PHONE.ipynb";
 export const COLAB_NOTEBOOK_RAW_FALLBACK_URL =
   "https://raw.githubusercontent.com/Talent620/Jarvis/main/JARVIS_COLAB_LIVE_PHONE.ipynb";
+
+export interface GoogleKeySyncOutcome {
+  ok: boolean;
+  modalConfigured: boolean;
+  geminiCount: number;
+  quotaProject?: string;
+  syncedKeys: string[];
+  message: string;
+}
 
 export type ColabGpuTarget = "AUTO" | "L4" | "A100" | "T4" | "H100";
 
@@ -294,7 +307,9 @@ let autoState: ColabAutoState = {
   updatedAt: 0,
 };
 let inFlightLaunch: Promise<ColabAutoLaunchOutcome> | null = null;
+let inFlightKeySync: Promise<GoogleKeySyncOutcome> | null = null;
 let lastAutoBgAttemptAt = 0;
+let lastKeySyncAt = 0;
 
 // Pamięć podręczna świeżego access_token (tylko w RAM, nigdy nie trafia do logów)
 let cachedAccessToken = "";
@@ -365,7 +380,9 @@ export function resetColabAutoRuntimeCacheForTests(): void {
   cachedAccessToken = "";
   cachedAccessTokenExpMs = 0;
   inFlightLaunch = null;
+  inFlightKeySync = null;
   lastAutoBgAttemptAt = 0;
+  lastKeySyncAt = 0;
   setColabBootPending(false);
   autoState = { phase: "idle", pct: 0, message: "", updatedAt: 0 };
 }
@@ -690,7 +707,74 @@ export async function exchangeColabOAuthCode(opts: {
   }
 }
 
-/** Zwraca świeży access_token z zakresem `colaboratory` (automatycznie odświeżając refresh_token). */
+function isSafeModalHostUrl(raw: string): boolean {
+  const s = String(raw || "").trim();
+  if (!s) return false;
+  try {
+    const u = new URL(s);
+    const host = u.hostname.toLowerCase().replace(/\.+$/, "");
+    return u.protocol === "https:" && !u.username && !u.password && host.endsWith(".modal.run") && host.length > ".modal.run".length;
+  } catch {
+    return false;
+  }
+}
+
+async function fetchJsonWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+  doFetch: typeof fetch = fetch,
+): Promise<{ ok: boolean; status: number; data: Record<string, unknown> }> {
+  const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+  try {
+    const res = await doFetch(url, { ...init, ...(ctrl ? { signal: ctrl.signal } : {}) });
+    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    return { ok: res.ok, status: res.status, data };
+  } catch {
+    return { ok: false, status: 0, data: {} };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/**
+ * Automatycznie wykrywa aktywny projekt GCP (`colabQuotaProject`) z konta Google użytkownika,
+ * jeśli `token.json` nie zawierał pola `quota_project_id`.
+ */
+export async function discoverGoogleQuotaProject(
+  accessToken: string,
+  doFetch: typeof fetch = fetch,
+): Promise<string> {
+  const tok = String(accessToken || "").trim();
+  if (!tok) return "";
+  const r = await fetchJsonWithTimeout(
+    "https://cloudresourcemanager.googleapis.com/v1/projects",
+    { method: "GET", headers: { Authorization: `Bearer ${tok}` } },
+    5_000,
+    doFetch,
+  );
+  if (!r.ok) return "";
+  const rawList = Array.isArray(r.data.projects) ? (r.data.projects as Array<Record<string, unknown>>) : [];
+  const activeIds = rawList
+    .filter((p) => String(p?.lifecycleState || "") === "ACTIVE" && typeof p?.projectId === "string")
+    .map((p) => String(p.projectId).trim())
+    .filter(Boolean);
+  if (!activeIds.length) return "";
+
+  const picked =
+    activeIds.find((id) => id === DEFAULT_COLAB_QUOTA_PROJECT) ||
+    activeIds.find((id) => /^quantum-flow-/i.test(id)) ||
+    activeIds.find((id) => !/^gen-lang-client-/i.test(id)) ||
+    activeIds[0];
+
+  if (picked && !String(store.settings.colabQuotaProject || "").trim()) {
+    store.setSettings({ colabQuotaProject: picked });
+  }
+  return picked;
+}
+
+/** Zwraca świeży access_token z zakresem `colaboratory` (automatycznie odświeżając refresh_token i projekt GCP). */
 export async function resolveColabAccessToken(): Promise<{ accessToken: string; quotaProject: string }> {
   const s = store.settings;
   let quotaProject = String(s.colabQuotaProject || "").trim();
@@ -716,11 +800,10 @@ export async function resolveColabAccessToken(): Promise<{ accessToken: string; 
     }
   }
 
+  let resolvedToken = "";
   if (cachedAccessToken && Date.now() < cachedAccessTokenExpMs) {
-    return { accessToken: cachedAccessToken, quotaProject };
-  }
-
-  if (refreshToken && clientId) {
+    resolvedToken = cachedAccessToken;
+  } else if (refreshToken && clientId) {
     const data = await postGoogleOAuthForm({
       client_id: clientId,
       ...(clientSecret ? { client_secret: clientSecret } : {}),
@@ -734,17 +817,262 @@ export async function resolveColabAccessToken(): Promise<{ accessToken: string; 
     const expiresIn = Number(data.expires_in || 3500);
     cachedAccessToken = fresh;
     cachedAccessTokenExpMs = Date.now() + Math.max(60, expiresIn - 120) * 1000;
-    return { accessToken: fresh, quotaProject };
+    resolvedToken = fresh;
+  } else {
+    const directAccess = String(s.colabOAuthAccessToken || "").trim();
+    if (directAccess) resolvedToken = directAccess;
   }
 
-  const directAccess = String(s.colabOAuthAccessToken || "").trim();
-  if (directAccess) {
-    return { accessToken: directAccess, quotaProject };
+  if (!resolvedToken) {
+    throw new Error(
+      "Brak poświadczeń Google Colab API. Kliknij „Połącz konto Google” lub wklej token.json w panelu Colab Auto-Start.",
+    );
   }
 
-  throw new Error(
-    "Brak poświadczeń Google Colab API. Kliknij „Połącz konto Google Colab” lub wklej token.json w panelu Colab Auto-Start.",
+  if (!quotaProject) {
+    try {
+      const discovered = await discoverGoogleQuotaProject(resolvedToken);
+      if (discovered) quotaProject = discovered;
+    } catch {
+      /* opcjonalne */
+    }
+  }
+
+  return { accessToken: resolvedToken, quotaProject };
+}
+
+/**
+ * Pobiera działające (zweryfikowane na żywo 200 OK) klucze Gemini z projektów `gen-lang-client-*`
+ * powiązanych z zalogowanym kontem Google — bez ręcznego przeklejania kluczy AIza.
+ */
+export async function discoverVerifiedGeminiKeysFromGoogle(
+  accessToken: string,
+  quotaProject = "",
+  doFetch: typeof fetch = fetch,
+): Promise<string[]> {
+  const tok = String(accessToken || "").trim();
+  if (!tok) return [];
+  const listRes = await fetchJsonWithTimeout(
+    "https://cloudresourcemanager.googleapis.com/v1/projects",
+    { method: "GET", headers: { Authorization: `Bearer ${tok}` } },
+    5_000,
+    doFetch,
   );
+  if (!listRes.ok) return [];
+  const rawProjs = Array.isArray(listRes.data.projects) ? (listRes.data.projects as Array<Record<string, unknown>>) : [];
+  const genProjs = rawProjs
+    .filter((p) => String(p?.lifecycleState || "") === "ACTIVE" && /^gen-lang-client-/i.test(String(p?.projectId || "")))
+    .map((p) => String(p.projectId).trim())
+    .slice(0, 4);
+
+  const hdrs: Record<string, string> = {
+    Authorization: `Bearer ${tok}`,
+    ...(quotaProject ? { "x-goog-user-project": quotaProject } : {}),
+  };
+
+  const verified: string[] = [];
+  const seen = new Set<string>();
+  for (const proj of genProjs) {
+    if (verified.length >= 5) break;
+    const keysRes = await fetchJsonWithTimeout(
+      `https://apikeys.googleapis.com/v2/projects/${encodeURIComponent(proj)}/locations/global/keys`,
+      { method: "GET", headers: hdrs },
+      5_000,
+      doFetch,
+    );
+    if (!keysRes.ok) continue;
+    const keysArr = Array.isArray(keysRes.data.keys) ? (keysRes.data.keys as Array<Record<string, unknown>>) : [];
+    for (const k of keysArr.slice(0, 3)) {
+      if (verified.length >= 5) break;
+      const kName = String(k?.name || "").trim();
+      if (!kName) continue;
+      const strRes = await fetchJsonWithTimeout(
+        `https://apikeys.googleapis.com/v2/${kName}/keyString`,
+        { method: "GET", headers: hdrs },
+        5_000,
+        doFetch,
+      );
+      const ks = String(strRes.data.keyString || "").trim();
+      if (!strRes.ok || !ks || seen.has(ks) || ks.includes("*")) continue;
+      seen.add(ks);
+      const probe = await fetchJsonWithTimeout(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(ks)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ contents: [{ parts: [{ text: "OK" }] }] }),
+        },
+        6_000,
+        doFetch,
+      );
+      if (probe.ok) verified.push(ks);
+    }
+  }
+  return verified;
+}
+
+/**
+ * Automatycznie pobiera i zapisuje prywatne klucze i endpointy JARVIS-a (Modal 72B, Modal Voice PL,
+ * zweryfikowane klucze Gemini, projekt GCP Colab oraz opcjonalne klucze chmurowe) po zalogowaniu Google.
+ */
+export function syncKeysFromGoogleAccount(opts: {
+  silent?: boolean;
+  activateModal?: boolean;
+  fetchImpl?: typeof fetch;
+  force?: boolean;
+} = {}): Promise<GoogleKeySyncOutcome> {
+  if (inFlightKeySync) return inFlightKeySync;
+
+  const sNow = store.settings;
+  if (
+    !opts.force &&
+    !opts.activateModal &&
+    lastKeySyncAt > 0 &&
+    Date.now() - lastKeySyncAt < 30_000 &&
+    String(sNow.keys?.modal || "").trim() &&
+    String(sNow.keys?.gemini || "").trim() &&
+    String(sNow.colabQuotaProject || "").trim()
+  ) {
+    return Promise.resolve({
+      ok: true,
+      modalConfigured: isSafeModalHostUrl(sNow.modalUrl || ""),
+      geminiCount: parseKeys(sNow.keys?.gemini || "").length,
+      quotaProject: sNow.colabQuotaProject || undefined,
+      syncedKeys: ["modal", "gemini"],
+      message: "✅ Klucze Modal i Google są już aktualne.",
+    });
+  }
+
+  const doFetch = opts.fetchImpl || fetch;
+  const run = (async (): Promise<GoogleKeySyncOutcome> => {
+    let accessToken = "";
+    let quotaProject = "";
+    try {
+      const auth = await resolveColabAccessToken();
+      accessToken = auth.accessToken;
+      quotaProject = auth.quotaProject;
+    } catch (e) {
+      return {
+        ok: false,
+        modalConfigured: false,
+        geminiCount: 0,
+        syncedKeys: [],
+        message: e instanceof Error ? e.message : "Najpierw połącz konto Google.",
+      };
+    }
+
+    const syncRes = await fetchJsonWithTimeout(
+      MODAL_GOOGLE_SYNC_URL,
+      { method: "POST", headers: { Authorization: `Bearer ${accessToken}` } },
+      15_000,
+      doFetch,
+    );
+
+    const payload = syncRes.ok ? syncRes.data : {};
+    const remoteQuota = typeof payload.quotaProject === "string" ? payload.quotaProject.trim() : "";
+    if (!quotaProject && remoteQuota) {
+      quotaProject = remoteQuota;
+    }
+    if (!quotaProject) {
+      quotaProject = (await discoverGoogleQuotaProject(accessToken, doFetch)) || "";
+    }
+
+    const remoteKeys = (payload.keys && typeof payload.keys === "object" ? payload.keys : {}) as Record<string, unknown>;
+    let geminiKeys = parseKeys(typeof remoteKeys.gemini === "string" ? remoteKeys.gemini : "");
+    if (!geminiKeys.length) {
+      geminiKeys = await discoverVerifiedGeminiKeysFromGoogle(accessToken, quotaProject, doFetch);
+    }
+
+    const cur = store.settings;
+    const nextKeys = { ...cur.keys };
+    const syncedKeys: string[] = [];
+
+    if (geminiKeys.length) {
+      const mergedGemini = Array.from(new Set([...geminiKeys, ...parseKeys(cur.keys?.gemini || "")]));
+      nextKeys.gemini = mergedGemini.join("\n");
+      syncedKeys.push("gemini");
+    }
+
+    for (const kId of ["openrouter", "groq", "cerebras", "mistral", "nvidia", "github", "anthropic"] as const) {
+      const rawVal = typeof remoteKeys[kId] === "string" ? String(remoteKeys[kId]).trim() : "";
+      if (rawVal && !String(nextKeys[kId] || "").trim()) {
+        nextKeys[kId] = rawVal;
+        syncedKeys.push(kId);
+      }
+    }
+
+    const remoteModalUrl = typeof payload.modalUrl === "string" ? payload.modalUrl.trim() : "";
+    const remoteVoiceUrl = typeof payload.modalVoiceUrl === "string" ? payload.modalVoiceUrl.trim() : "";
+    const remoteModalModel = typeof payload.modalModel === "string" ? payload.modalModel.trim() : "";
+    const remoteModalKey = typeof remoteKeys.modal === "string" ? remoteKeys.modal.trim() : "";
+
+    const patch: Record<string, unknown> = { keys: nextKeys };
+    if (quotaProject && !String(cur.colabQuotaProject || "").trim()) {
+      patch.colabQuotaProject = quotaProject;
+    }
+
+    if (geminiKeys.length) {
+      const mergedStudio = Array.from(new Set([...geminiKeys, ...parseKeys(cur.studioKeys || "")]));
+      patch.studioKeys = mergedStudio.join("\n");
+    }
+
+    let modalConfigured = false;
+    const canApplyModal =
+      Boolean(remoteModalKey) &&
+      isSafeModalHostUrl(remoteModalUrl) &&
+      (opts.activateModal === true || !cur.modalUrl?.trim() || isSafeModalHostUrl(cur.modalUrl) || !isColabConfigured(cur));
+
+    if (canApplyModal) {
+      nextKeys.modal = remoteModalKey;
+      patch.modalUrl = remoteModalUrl;
+      if (isSafeModalHostUrl(remoteVoiceUrl)) patch.modalVoiceUrl = remoteVoiceUrl;
+      modalConfigured = true;
+      syncedKeys.push("modal");
+      const hasOtherPrimary =
+        Boolean(String(cur.keys?.anthropic || "").trim()) ||
+        (cur.provider !== "modal" && cur.provider !== "auto" && Boolean(String(cur.keys?.[cur.provider as keyof typeof cur.keys] || "").trim()));
+      if (opts.activateModal || (!hasOtherPrimary && !isColabConfigured(cur))) {
+        patch.provider = "modal";
+        patch.model = remoteModalModel || "Qwen/Qwen2.5-72B-Instruct-AWQ";
+        patch.freeMode = false;
+        patch.onDeviceOnly = false;
+      }
+    } else if (isSafeModalHostUrl(remoteVoiceUrl) && !cur.modalVoiceUrl?.trim()) {
+      patch.modalVoiceUrl = remoteVoiceUrl;
+    }
+
+    const ok = modalConfigured || geminiKeys.length > 0 || Boolean(quotaProject);
+    if (ok) {
+      store.setSettings(patch);
+      try {
+        resetHealth();
+      } catch {
+        /* ignore */
+      }
+      lastKeySyncAt = Date.now();
+    }
+
+    const parts: string[] = [];
+    if (modalConfigured) parts.push("Modal 72B + Polski Głos");
+    if (geminiKeys.length) parts.push(`Gemini (${geminiKeys.length} klucze)`);
+    if (quotaProject) parts.push(`Colab (${quotaProject})`);
+
+    return {
+      ok,
+      modalConfigured,
+      geminiCount: geminiKeys.length,
+      quotaProject: quotaProject || undefined,
+      syncedKeys,
+      message: ok
+        ? `✅ Pobrano z konta Google: ${parts.join(" · ")}!`
+        : `⚠ Nie udało się pobrać kluczy z konta Google (status ${syncRes.status || "sieci"}).`,
+    };
+  })();
+
+  inFlightKeySync = run;
+  return run.finally(() => {
+    if (inFlightKeySync === run) inFlightKeySync = null;
+  });
 }
 
 // ───────────────────── Klient oficjalnego Google Colab MCP API ─────────────────────
