@@ -596,6 +596,12 @@ export type LiveVoiceIntent =
   | { type: "switch_provider"; provider: string; model?: string; reply: string }
   | { type: "set_autonomy"; profile: "STANDARD" | "OPERATOR" | "FULL"; reply: string }
   | { type: "toggle_background"; enabled: boolean; reply: string }
+  | { type: "flashlight_control"; on: boolean; reply: string }
+  | { type: "read_sms_now"; query?: string; reply: string }
+  | { type: "open_app_now"; appName: string; reply: string }
+  | { type: "phone_search_now"; query: string; reply: string }
+  | { type: "rollback_settings"; reply: string }
+  | { type: "quick_task_add"; title: string; reply: string }
   | { type: "remember_fact"; fact: string; reply: string }
   | { type: "vision_look" };
 
@@ -643,6 +649,65 @@ export function detectLiveVoiceIntent(rawText: string): LiveVoiceIntent | null {
     }
     if (/^(?:jarvis[,\s]+)?(?:zr[oó]b\s+g[łl]o[śs]niej|podg[łl]o[śs]nij(?:\s+to|\s+troch[ęe]|\s+g[łl]o[śs]no[śs][ćc]|\s+telefon)?|g[łl]o[śs]niej(?:\s+prosz[ęe])?)$/i.test(low)) {
       return { type: "volume_control", action: "up", stream: streamHint, reply: "Podgłaśniam." };
+    }
+  }
+
+  // Latarka telefonu (natychmiastowy refleks bez oczekiwania na LLM)
+  if (t.length <= 52) {
+    if (/^(?:jarvis[,\s]+)?(?:w[łl][ąa]cz|za[śs]wie[ćc]|odpal|uruchom)\s+(?:mi\s+)?(?:latark[ęea]|flesz(?:a|em)?)(?:\s+(?:w\s+telefonie|prosz[ęe]))?[.!?]*$/i.test(low) || /^(?:jarvis[,\s]+)?po[śs]wie[ćc](?:\s+mi)?[.!?]*$/i.test(low)) {
+      return { type: "flashlight_control", on: true, reply: "Włączam latarkę." };
+    }
+    if (/^(?:jarvis[,\s]+)?(?:wy[łl][ąa]cz|zga[śs])\s+(?:mi\s+)?(?:latark[ęea]|flesz(?:a|em)?)(?:\s+(?:w\s+telefonie|prosz[ęe]))?[.!?]*$/i.test(low)) {
+      return { type: "flashlight_control", on: false, reply: "Wyłączam latarkę." };
+    }
+  }
+
+  // Natychmiastowy odczyt SMS („przeczytaj ostatniego smsa", „co przyszło w smsach", „sprawdź smsy od Anny")
+  if (
+    t.length <= 80 &&
+    /(?:przeczytaj|odczytaj|sprawd[źz]|poka[żz]|co\s+przysz[łl]o\s+w)\s+(?:mi\s+)?(?:moje\s+|ostatni(?:e|ego|ch)?\s+)?(?:sms(?:-?[aówy])?|wiadomo[śs][ćc]i?\s+sms)/i.test(low)
+  ) {
+    const senderMatch = t.match(/\bsms(?:y|-?[aów]+)?\s+od\s+([a-ząćęłńóśźż0-9_.-]{2,32})/i);
+    const query = senderMatch?.[1]?.trim() || undefined;
+    return {
+      type: "read_sms_now",
+      ...(query ? { query } : {}),
+      reply: query ? `Sprawdzam SMS-y od ${query}.` : "Czytam ostatnie wiadomości SMS.",
+    };
+  }
+
+  // Natychmiastowe otwarcie wskazanej aplikacji na telefonie („otwórz aplikację WhatsApp", „uruchom aplikację YouTube")
+  if (t.length <= 72) {
+    const appMatch = t.match(/^(?:jarvis[,\s]+)?(?:otw[oó]rz|uruchom|w[łl][ąa]cz|odpal)\s+aplikacj[ęe]\s+(.{2,40}?)(?:\s+prosz[ęe])?[.!?]*$/i);
+    if (appMatch && appMatch[1]) {
+      const appName = appMatch[1].trim();
+      return { type: "open_app_now", appName, reply: `Otwieram aplikację ${appName}.` };
+    }
+  }
+
+  // Wyszukiwanie bezpośrednio w telefonie / Google
+  if (t.length <= 88) {
+    const searchMatch = t.match(/^(?:jarvis[,\s]+)?(?:wyszukaj|poszukaj|znajd[źz]|wygoogluj)\s+(?:w\s+telefonie|na\s+telefonie|w\s+google)\s+(.{2,64}?)[.!?]*$/i);
+    if (searchMatch && searchMatch[1]) {
+      const query = searchMatch[1].trim();
+      return { type: "phone_search_now", query, reply: `Wyszukuję w telefonie: ${query}.` };
+    }
+  }
+
+  // Cofnięcie ostatniej autonomicznej zmiany ustawień JARVIS-a
+  if (
+    t.length <= 68 &&
+    /(?:cofnij|anuluj|przywr[oó][ćc])\s+(?:ostatni[ąa]\s+zmian[ęe]\s+ustawie[ńn]|poprzedni(?:e|ch)\s+ustawieni[ae])/i.test(low)
+  ) {
+    return { type: "rollback_settings", reply: "Cofam ostatnią zmianę ustawień." };
+  }
+
+  // Szybkie dodanie zadania głosem bez czekania na LLM („dodaj zadanie: kupić kabel", „zapisz szybkie zadanie ...")
+  if (t.length <= 88) {
+    const taskMatch = t.match(/^(?:jarvis[,\s]+)?(?:dodaj|zapisz)\s+(?:szybkie\s+)?zadanie[:\s,]+(.{3,76}?)[.!?]*$/i);
+    if (taskMatch && taskMatch[1]) {
+      const title = taskMatch[1].trim();
+      return { type: "quick_task_add", title, reply: `Dodano zadanie: ${title}.` };
     }
   }
 

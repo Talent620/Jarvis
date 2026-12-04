@@ -18,6 +18,7 @@ import { formatForSpokenPolish } from "./soulModes";
 import { recordCorrectionLesson } from "./sleepCompute";
 import { handleVoiceOrChatGoalCommand, shortenForVoice } from "./goalVoiceBridge";
 import { LiveSentenceStreamChunker } from "./liveConversationIntelligence";
+import { buildVoiceEpistemicCue } from "./deepThinking";
 import {
   AcousticBargeInMonitor,
   detectLiveVoiceIntent,
@@ -409,6 +410,70 @@ export class ConversationLoop {
         } catch {
           /* ignore */
         }
+      } else if (liveIntent.type === "flashlight_control") {
+        try {
+          const { saToggleFlashlight } = await import("./systemActions");
+          spokenAck = await saToggleFlashlight(liveIntent.on);
+        } catch {
+          /* ignore */
+        }
+      } else if (liveIntent.type === "read_sms_now") {
+        try {
+          const { saReadSms } = await import("./systemActions");
+          const rawSms = await saReadSms({ limit: 3, box: "inbox", query: liveIntent.query });
+          spokenAck = formatForSpokenPolish(rawSms, 5) || rawSms;
+          this.history.push({ role: "assistant", content: rawSms });
+        } catch {
+          spokenAck = "Nie udało się odczytać SMS-ów na tym urządzeniu.";
+        }
+      } else if (liveIntent.type === "open_app_now") {
+        try {
+          const { saOpenApp, systemActionsAvailable } = await import("./systemActions");
+          if (systemActionsAvailable()) {
+            spokenAck = await saOpenApp(liveIntent.appName);
+          } else if (isDesktop()) {
+            const { launchApp } = await import("./desktop");
+            spokenAck = await launchApp(liveIntent.appName);
+          } else {
+            spokenAck = "Otwieranie aplikacji po nazwie działa w aplikacji Android lub na komputerze.";
+          }
+        } catch {
+          /* ignore */
+        }
+      } else if (liveIntent.type === "phone_search_now") {
+        try {
+          const { saSearchOnPhone, systemActionsAvailable } = await import("./systemActions");
+          if (systemActionsAvailable()) {
+            spokenAck = await saSearchOnPhone(liveIntent.query);
+          } else {
+            const { openUrl } = await import("./deviceControl");
+            await openUrl(`https://www.google.com/search?q=${encodeURIComponent(liveIntent.query)}`);
+          }
+        } catch {
+          /* ignore */
+        }
+      } else if (liveIntent.type === "rollback_settings") {
+        try {
+          const { rollbackJarvisSettings } = await import("./selfManifest");
+          spokenAck = rollbackJarvisSettings().summary;
+        } catch {
+          /* ignore */
+        }
+      } else if (liveIntent.type === "quick_task_add") {
+        try {
+          store.setData?.((d) => {
+            d.tasks = d.tasks || [];
+            d.tasks.unshift({
+              id: `task_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+              title: liveIntent.title,
+              done: false,
+              priority: false,
+              createdAt: Date.now(),
+            });
+          });
+        } catch {
+          /* ignore */
+        }
       } else if (liveIntent.type === "remember_fact") {
         try {
           store.setData?.((d) => {
@@ -515,20 +580,27 @@ export class ConversationLoop {
     const abortCtrl = new AbortController();
     this.activeAbort = abortCtrl;
 
-    // Bezszwowa kolejka progresywnego TTS z równoległym prefetchem audio (pierwsza fraza po ~48 znakach, 0 ms przerw!).
-    const sentenceChunker = useProgressive ? new LiveSentenceStreamChunker({ firstChunkMaxChars: 48, maxChunkChars: 210 }) : null;
+    // Bezszwowa kolejka progresywnego TTS z równoległym prefetchem audio (wczesna 1. klauzula po ~20–46 znakach, 0 ms przerw!).
+    const sentenceChunker = useProgressive
+      ? new LiveSentenceStreamChunker({ firstChunkMaxChars: 46, firstClauseMinChars: 20, maxChunkChars: 210 })
+      : null;
     let prevStreamText = "";
     let spokeProgressively = false;
     const baseProsody = resolveLiveProsody(this.persona, Number(store.settings?.voiceRate || 1.0));
     const userVibe = detectUserConversationalVibe(text);
+    const epistemicCue = buildVoiceEpistemicCue(text, 200);
     const prosody = {
       ...baseProsody,
       rate: Math.round(Math.max(0.75, Math.min(1.4, baseProsody.rate * userVibe.rateMult)) * 100) / 100,
       pitchHz: Math.max(-10, Math.min(10, baseProsody.pitchHz + userVibe.pitchDelta)),
     };
-    const turnSystemSuffix = userVibe.promptCue
-      ? [this.systemSuffix, userVibe.promptCue].filter(Boolean).join("\n")
-      : this.systemSuffix;
+    const turnSystemSuffix = [
+      this.systemSuffix,
+      userVibe.promptCue,
+      epistemicCue ? `TAKTYKA ODPOWIEDZI: ${epistemicCue}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n") || undefined;
     const ttsSettings: Settings = { ...store.settings, speak: true, voiceRate: prosody.rate, ...this.voiceTune };
     const neuralRes = useProgressive ? resolveLiveNeuralSynthesizer(ttsSettings, prosody, this.voiceOverride) : null;
     const pipeline = useProgressive

@@ -292,3 +292,33 @@ export function buildDeepThinkingBlock(query: string, opts?: { voiceMode?: boole
   }
   return lines.join("\n");
 }
+
+/**
+ * Kompaktowa wskazówka epistemiczna dla trybu głosowego (0 ms, <= 240 znaków):
+ * przenosi dobór soczewki i wykrywanie pułapek (np. koszt utopiony, fałszywa dychotomia) do Live Voice
+ * bez wydłużania prefillu. 100% ES2019 safe.
+ */
+export function buildVoiceEpistemicCue(query: string, maxChars = 240): string {
+  const analysis = analyzeQueryEpistemics(query);
+  if (
+    analysis.lens === "concise_direct" &&
+    analysis.traps.length === 0 &&
+    analysis.hardConstraints.length === 0
+  ) {
+    return "";
+  }
+  const bits: string[] = [];
+  if (analysis.lens !== "concise_direct") {
+    const firstDir = analysis.directives[0] ? `: ${analysis.directives[0]}` : "";
+    bits.push(`Soczewka [${analysis.lensLabel}]${firstDir}`);
+  }
+  if (analysis.traps.length > 0) {
+    bits.push(`Pułapka: ${analysis.traps[0].warning}`);
+  }
+  if (analysis.hardConstraints.length > 0) {
+    bits.push(`Ograniczenia: ${analysis.hardConstraints.join("; ")}`);
+  }
+  const raw = bits.join(" | ").replace(/\s+/g, " ").trim();
+  if (!raw) return "";
+  return raw.length > maxChars ? `${raw.slice(0, Math.max(24, maxChars - 1))}…` : raw;
+}

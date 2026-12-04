@@ -8,7 +8,7 @@ import { setLevel } from "./audioLevel";
 import { micAudioConstraints } from "./mic";
 import { isColabVoiceAsrReady } from "./colabVoice";
 import { normalizeModalVoiceUrl } from "./modalVoice";
-import { computeAdaptiveSilenceMs } from "./liveVoicePro";
+import { analyzePolishTurnCompleteness, computeAdaptiveSilenceMs } from "./liveVoicePro";
 
 interface NativeSttHandle { remove(): Promise<void> }
 interface NativeSttPlugin {
@@ -56,6 +56,8 @@ export class WhisperListener implements VoiceListener {
   private timer: number | null = null;
   private nativeHandles: NativeSttHandle[] = [];
   private usingNative = false;
+  private pendingFinalText = "";
+  private pendingFinalTimer: ReturnType<typeof setTimeout> | null = null;
 
   private rec: MediaRecorder | null = null;
   private chunks: Blob[] = [];
@@ -117,6 +119,26 @@ export class WhisperListener implements VoiceListener {
     void this.boot(myBoot);
   }
 
+  private clearPendingNativeFinal(): void {
+    if (this.pendingFinalTimer !== null) {
+      clearTimeout(this.pendingFinalTimer);
+      this.pendingFinalTimer = null;
+    }
+    this.pendingFinalText = "";
+  }
+
+  private schedulePendingNativeFlush(myBoot: number, delayMs: number): void {
+    if (this.pendingFinalTimer !== null) clearTimeout(this.pendingFinalTimer);
+    this.pendingFinalTimer = setTimeout(() => {
+      this.pendingFinalTimer = null;
+      const buffered = this.pendingFinalText.trim();
+      this.pendingFinalText = "";
+      if (buffered && myBoot === this.bootId && this.active && !isSpeaking()) {
+        this.handleTranscript(buffered);
+      }
+    }, Math.max(250, Math.min(1200, delayMs)));
+  }
+
   private async bootNativeAndroid(myBoot: number): Promise<void> {
     try {
       const continuous = Boolean(this.cb.continuous || this.cb.wakeWord);
@@ -127,7 +149,16 @@ export class WhisperListener implements VoiceListener {
       await add("sttPartial", (d) => {
         if (myBoot !== this.bootId || !this.active || isSpeaking()) return;
         const text = String(d?.text || "").trim();
-        if (text && this.armed) this.cb.onInterim?.(text);
+        if (text) {
+          // Użytkownik właśnie dopowiada ciąg dalszy niedokończonej myśli — przedłuż okno oczekiwania.
+          if (this.pendingFinalText && this.pendingFinalTimer !== null) {
+            this.schedulePendingNativeFlush(myBoot, 750);
+          }
+          if (this.armed) {
+            const preview = this.pendingFinalText ? `${this.pendingFinalText} ${text}` : text;
+            this.cb.onInterim?.(preview);
+          }
+        }
       });
       await add("sttRms", (d) => {
         if (myBoot !== this.bootId || !this.active || isSpeaking()) return;
@@ -137,10 +168,21 @@ export class WhisperListener implements VoiceListener {
       await add("sttFinal", (d) => {
         if (myBoot !== this.bootId || !this.active || isSpeaking()) return;
         const text = String(d?.text || "").trim();
-        if (text) this.handleTranscript(text);
+        if (!text) return;
+        const combined = this.pendingFinalText ? `${this.pendingFinalText} ${text}`.trim() : text;
+        const turn = analyzePolishTurnCompleteness(combined);
+        if (!turn.complete && combined.length < 180 && continuous) {
+          this.pendingFinalText = combined;
+          if (this.armed) this.cb.onInterim?.(`${combined}…`);
+          this.schedulePendingNativeFlush(myBoot, turn.extraSilenceMs || 650);
+          return;
+        }
+        this.clearPendingNativeFinal();
+        this.handleTranscript(combined);
       });
       await add("sttError", (d) => {
         if (myBoot !== this.bootId || !this.active) return;
+        this.clearPendingNativeFinal();
         this.cleanupNative();
         this.active = false;
         this.cb.onError?.(String(d?.message || "Chwilowy problem z mikrofonem telefonu."));
@@ -148,6 +190,11 @@ export class WhisperListener implements VoiceListener {
       await add("sttEnd", () => {
         if (myBoot !== this.bootId) return;
         if (!continuous) {
+          if (this.pendingFinalText) {
+            const flushed = this.pendingFinalText.trim();
+            this.clearPendingNativeFinal();
+            if (flushed) this.handleTranscript(flushed);
+          }
           this.cleanupNative();
           this.active = false;
           this.cb.onEnd?.();
@@ -188,6 +235,7 @@ export class WhisperListener implements VoiceListener {
   }
 
   private cleanupNative(): void {
+    this.clearPendingNativeFinal();
     const handles = this.nativeHandles.splice(0, this.nativeHandles.length);
     for (const h of handles) {
       try { void h.remove(); } catch { /* ignore */ }
@@ -245,13 +293,17 @@ export class WhisperListener implements VoiceListener {
     setLevel(Math.min(1, rms * 12)); // orb pulsuje poziomem (Whisper nie daje tekstu „na żywo")
 
     const adaptiveSilenceMs = computeAdaptiveSilenceMs(store.settings?.liveVoicePacing, this.speechMs);
+    const effectiveSilenceMs =
+      this.speechMs >= MIN_SPEECH_MS && this.speechMs <= 850 && store.settings?.liveVoicePacing !== "patient"
+        ? Math.max(420, Math.round(adaptiveSilenceMs * 0.78))
+        : adaptiveSilenceMs;
 
     // Wyciszenie na czas mówienia JARVIS-a: nie nasłuchujemy własnego głosu (echo/samowyzwalanie).
     // Jeśli akurat trwało nagranie, domknij je (wynik dojdzie), ale nie zaczynaj nowego.
     if (isSpeaking()) {
       if (this.recording) {
         this.silenceMs += FRAME_MS;
-        if (this.silenceMs >= adaptiveSilenceMs) this.endSegment();
+        if (this.silenceMs >= effectiveSilenceMs) this.endSegment();
       }
       return;
     }
@@ -275,7 +327,7 @@ export class WhisperListener implements VoiceListener {
 
     if (this.recording) {
       this.utteranceMs += FRAME_MS;
-      const done = this.silenceMs >= adaptiveSilenceMs || this.utteranceMs >= MAX_UTTERANCE_MS;
+      const done = this.silenceMs >= effectiveSilenceMs || this.utteranceMs >= MAX_UTTERANCE_MS;
       if (done) this.endSegment();
     }
   }

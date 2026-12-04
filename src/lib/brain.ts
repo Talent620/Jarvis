@@ -10,7 +10,7 @@ import { PROVIDERS, PROVIDER_LIST, autoPick, isUncensored, hasModalEndpoint, pic
 import { prepareMemoryContext, memoryBlock, rememberFact, ensureIndexed, rankJournal } from "./memory";
 import { memoryContextBlock, addMemory, resolveNamespace, memoryServiceAvailable } from "./memoryService";
 import { COGNITIVE_CORE, REASONING_SYSTEM } from "./cognition";
-import { buildDeepThinkingBlock } from "./deepThinking";
+import { buildDeepThinkingBlock, buildVoiceEpistemicCue } from "./deepThinking";
 import { retrieveKnowledge, matchVoiceKnowledge } from "./knowledge";
 import { buildDriveKnowledgeContextBlock } from "./googleDriveKnowledge";
 import { buildProfileBlock } from "./profile";
@@ -768,9 +768,11 @@ export function systemPrompt(ctx: PromptContext = {}): string {
     ``,
     localUnfiltered && s.personalityMode !== "ANIOL_STROZ" ? "" : buildLifeCompassPromptBlock(loadLifeCompass(), userText, now.getTime()),
     `- Aktualny czas: ${now.toLocaleString("pl-PL", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}.`,
-    buildDeepThinkingBlock(userText, { voiceMode: voiceMode ?? !!s.voiceModeProtocol }),
+    (voiceMode || s.voiceModeProtocol)
+      ? buildVoiceEpistemicCue(userText || "", 240)
+      : buildDeepThinkingBlock(userText, { voiceMode: false }),
     mem0Block,
-    (voiceMode || s.voiceModeProtocol) ? matchVoiceKnowledge(userText || "", 450) : currentKnowledge,
+    (voiceMode || s.voiceModeProtocol) ? matchVoiceKnowledge(userText || "", 480) : currentKnowledge,
     buildDriveKnowledgeContextBlock(userText || "", (voiceMode || s.voiceModeProtocol) ? 750 : 1800),
     deepAnalysis ? `\nTwoja wewnętrzna analiza tego zapytania (wykorzystaj ją, nie cytuj wprost):\n${deepAnalysis}` : "",
     profile,
@@ -1174,7 +1176,11 @@ export async function askJarvis(
   const memNamespace = resolveNamespace(store.settings.activeProjectId);
   // Głębokie myślenie (opt-in): wewnętrzna analiza złożonych pytań — ZAWSZE przez bramkę budżetu i zdrowia AutoCore.
   const deepModel = TASK_MODELS[resolved.provider]?.complex || resolved.model;
-  const deepThinkWanted = store.settings.deepThink && !store.settings.interpreterMode && needsDeepThink(lastUserContent)
+  const deepThinkWanted =
+    !opts?.voiceMode &&
+    store.settings.deepThink &&
+    !store.settings.interpreterMode &&
+    needsDeepThink(lastUserContent)
     && (!(store.settings.onDeviceOnly || store.settings.provider === "ollama" || store.settings.provider === "webllm") || isKeyless(resolved.provider))
     && providerUsable(resolved.provider)
     && budgetGate(resolved.provider, deepModel).allowed;
@@ -1644,8 +1650,8 @@ export async function askJarvis(
         }
 
         // Self-consistency (premium): najtrudniejsze pytania — kilka prób lokalnych, wybierz
-        // najspójniejszą (odporność na halucynacje). Opt-in, tylko keyless+complex. Przed korektą.
-        if (store.settings.localConsensus && isKeyless(provider) && clsTop.kind === "complex" && reply.text?.trim() && providerUsable(provider) && budgetGate(provider, model).allowed) {
+        // najspójniejszą (odporność na halucynacje). Opt-in, tylko keyless+complex (pomijane w trybie głosowym).
+        if (!opts?.voiceMode && store.settings.localConsensus && isKeyless(provider) && clsTop.kind === "complex" && reply.text?.trim() && providerUsable(provider) && budgetGate(provider, model).allowed) {
           try {
             onStatus?.("⟳ Sprawdzam kilka razy (spójność)…");
             const cons = await localSelfConsistency({
@@ -1666,8 +1672,8 @@ export async function askJarvis(
         }
 
         // Drabina Mądrości (Z-premium): duży model lokalny SAM krytykuje i poprawia złożoną
-        // odpowiedź — druga tura w całości na PC (działa też offline). Opt-in, tylko keyless+complex.
-        if (store.settings.localRefine && isKeyless(provider) && clsTop.kind === "complex" && reply.text?.trim() && providerUsable(provider) && budgetGate(provider, model).allowed) {
+        // odpowiedź — druga tura w całości na PC (działa też offline). Opt-in, tylko keyless+complex (pomijane w trybie głosowym).
+        if (!opts?.voiceMode && store.settings.localRefine && isKeyless(provider) && clsTop.kind === "complex" && reply.text?.trim() && providerUsable(provider) && budgetGate(provider, model).allowed) {
           try {
             onStatus?.("⟳ Dopracowuję odpowiedź lokalnie…");
             const refined = await localRefine({
@@ -1693,9 +1699,10 @@ export async function askJarvis(
         }
 
         // Auto-weryfikacja trudnych odpowiedzi (opt-in): model sam sprawdza swój wynik drugim,
-        // krótkim przebiegiem (liczenie/logika) i poprawia, jeśli znajdzie błąd. ZAWSZE przez bramkę budżetu AutoCore.
+        // krótkim przebiegiem (liczenie/logika) i poprawia, jeśli znajdzie błąd. Pomijane w trybie głosowym, by nie blokować audio.
         const verifyModel = TASK_MODELS[provider]?.complex || model;
         if (
+          !opts?.voiceMode &&
           store.settings.verifyHard && !store.settings.interpreterMode &&
           needsDeepThink(lastUser?.content || "") && reply.text && reply.text.trim().length > 2 &&
           !reply.text.startsWith("⚠") && (typeof navigator === "undefined" || navigator.onLine !== false) &&

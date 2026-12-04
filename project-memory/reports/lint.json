@@ -4,26 +4,29 @@
   "command": "npm run lint",
   "available": true,
   "unavailableReason": null,
-  "startedAt": "2026-12-04T10:15:02.098Z",
-  "finishedAt": "2026-12-04T10:15:35.193Z",
-  "durationMs": 33095,
-  "commit": "c1d25ac2df17a85d9bc4009521a163c45d5143d7",
+  "startedAt": "2026-12-04T10:48:30.494Z",
+  "finishedAt": "2026-12-04T10:49:00.056Z",
+  "durationMs": 29562,
+  "commit": "da0285f48be62de25a4cd70da1a37d4b1d9a7a54",
   "branch": "feat/jarvis-live-voice",
   "worktreeDirty": true,
-  "worktreeFingerprint": "d3afdee4d4b245bd0183dafa7439c3e397df5605ec721f76521512ae48d10dee",
+  "worktreeFingerprint": "c858c98ca99a773a11e2eed93dad3d5d70e7d010c41d1181d5ebe091e4dc911f",
   "exitCode": 0,
   "signal": null,
   "timedOut": false,
   "spawnError": null,
   "summary": {
-    "problems": "✖ 1 problem (0 errors, 1 warning)"
+    "problems": "✖ 2 problems (0 errors, 2 warnings)"
   },
   "outputTail": [
     "/home/antigravity/Talent620/Jarvis/src/components/LiveOverlay.tsx",
-    "  311:6  warning  React Hook useEffect has a missing dependency: 'startEngine'. Either include it or remove the dependency array  react-hooks/exhaustive-deps",
-    "✖ 1 problem (0 errors, 1 warning)",
+    "  313:6  warning  React Hook useEffect has a missing dependency: 'startEngine'. Either include it or remove the dependency array  react-hooks/exhaustive-deps",
+    "/home/antigravity/Talent620/Jarvis/tests/liveVoiceMasteryAudit.test.ts",
+    "  115:9  warning  Unused eslint-disable directive (no problems were reported from '@typescript-eslint/no-this-alias')",
+    "✖ 2 problems (0 errors, 2 warnings)",
+    "  0 errors and 1 warning potentially fixable with the `--fix` option.",
     "npm notice run jarvis-ai-assistant@2.0.0 lint",
     "npm notice run eslint ."
   ],
-  "logPath": "project-memory/reports/logs/lint-20261204T101502Z.log"
+  "logPath": "project-memory/reports/logs/lint-20261204T104830Z.log"
 }

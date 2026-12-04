@@ -1,35 +1,35 @@
-<!-- GENERATED: scripts/sync-project-state.mjs · sha256:4923c936df74b7befe449d5e2631fd44383025be8d2e61f6808430c3ae323e9b · DO NOT EDIT -->
+<!-- GENERATED: scripts/sync-project-state.mjs · sha256:6457ac0bc0b2cdfb0fc1fcc0d747582925edbbb447538eb55110dc5018d93738 · DO NOT EDIT -->
 # JARVIS — CURRENT STATE (generowany)
 
-> Wygenerowano 2026-12-04T10:23:19.858Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
+> Wygenerowano 2026-12-04T10:56:31.183Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
 > Statusy: PASS tylko z rzeczywistego uruchomienia dla bieżącego commita i drzewa; brak danych = UNKNOWN.
 
 ## Repozytorium
-- Commit `c1d25ac` na `feat/jarvis-live-voice` · zmiany w drzewie (poza project-memory): TAK
+- Commit `da0285f` na `feat/jarvis-live-voice` · zmiany w drzewie (poza project-memory): TAK
 - Zdalne: origin → github.com (https) · upstream: NONE
 - Projekt: jarvis-ai-assistant@2.0.0 · manifest JARVIS 5.0.0-production-rc (24 modułów, 163 narzędzi)
 
 ## Weryfikacja (rzeczywiste uruchomienia)
 | Check | Status | Commit | Kod | Kiedy | Szczegóły |
 |---|---|---|---|---|---|
-| secret-scan | **PASS** | c1d25ac | 0 | 2026-12-04T10:15:01.978Z | kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto. |
-| lint | **PASS** | c1d25ac | 0 | 2026-12-04T10:15:35.193Z | kod wyjścia 0 dla bieżącego stanu · ✖ 1 problem (0 errors, 1 warning) |
-| test | **PASS** | c1d25ac | 0 | 2026-12-04T10:21:50.738Z | kod wyjścia 0 dla bieżącego stanu · Test Files  411 passed (411) · Tests  3504 passed (3504) |
-| build | **PASS** | c1d25ac | 0 | 2026-12-04T10:22:46.638Z | kod wyjścia 0 dla bieżącego stanu · built in 18.25s |
+| secret-scan | **PASS** | da0285f | 0 | 2026-12-04T10:48:30.334Z | kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto. |
+| lint | **PASS** | da0285f | 0 | 2026-12-04T10:49:00.056Z | kod wyjścia 0 dla bieżącego stanu · ✖ 2 problems (0 errors, 2 warnings) |
+| test | **PASS** | da0285f | 0 | 2026-12-04T10:55:17.078Z | kod wyjścia 0 dla bieżącego stanu · Test Files  412 passed (412) · Tests  3512 passed (3512) |
+| build | **PASS** | da0285f | 0 | 2026-12-04T10:56:13.609Z | kod wyjścia 0 dla bieżącego stanu · built in 18.85s |
 | apk | **STALE** | bad83f9 | — | 2026-12-04T09:39:35.563Z | APK zbudowany z bad83f9, nie z HEAD · v4-jarvis-apex-safe · jarvis-apex-v4.apk |
 
 ## Główne moduły (pliki śledzone)
-`tests` 416 · `src/lib` 348 · `src/components` 95 · `project-memory` 93 · `android` 65 · `docs` 47 · `electron` 27 · `(root)` 24 · `scripts` 23 · `ios` 15 · `forge` 13 · `proxy` 13
+`tests` 417 · `src/lib` 349 · `src/components` 95 · `project-memory` 94 · `android` 65 · `docs` 47 · `electron` 27 · `(root)` 24 · `scripts` 23 · `ios` 15 · `forge` 13 · `proxy` 13
 
 ## Workflowy CI
 `android-v2.yml` (workflow_dispatch/push) · `android.yml` (push/workflow_dispatch) · `deploy-modal.yml` (workflow_dispatch) · `ios.yml` (workflow_dispatch/push) · `ollama-exe.yml` (workflow_dispatch/push) · `release.yml` (workflow_dispatch/push) · `sd-exe.yml` (workflow_dispatch/push) · `test.yml` (push/pull_request/workflow_dispatch) · `ubuntu.yml` (workflow_dispatch/pull_request/push) · `windows.yml` (workflow_dispatch/push)
 
 ## Ostatnie commity
+- `da0285f` feat(jarvis): full Android control, fast Gemini 2.5 Live Voice, xAI Grok & Google Drive KB
 - `c1d25ac` chore(memory): record verified APK release build for bad83f9
 - `bad83f9` chore(memory): sync project state for Google login Modal/Gemini key sync
 - `1089251` feat(auth): sync Modal 72B, Voice, Gemini keys & Colab project via Google login
 - `8cb34eb` chore(memory): sync project state for colab boot error fix
-- `71ee9c1` fix(colab): remove SystemExit in bootstrap & parse Colab MCP executionError name/value
 
 ## Otwarte sprawy z istniejącej dokumentacji (21)
 - K4. Dodać bootstrap Ubuntu — `docs/JARVIS_REPAIR_PLAN.md:43`
@@ -48,13 +48,13 @@
 - Keystore w repo + rotacja klucza; self-signed EXE — nieodwracalne wobec Sklepu Play. — `docs/DEVLOG.md:19`
 - … +7 w CURRENT_STATE.json
 
-## Dziennik agentów (70/70 poprawnych)
+## Dziennik agentów (71/71 poprawnych)
+- 2026-12-04T10:56:30.838Z · antigravity · `live-voice-audit-character-autonomy` → Dispatch sequential android-v2.yml (full_control=true) for latest and v4-jarvis-apex-safe, verify re
 - 2026-12-04T10:23:19.563Z · antigravity · `jarvis-android-voice-grok-drive` → Dispatch android-v2.yml (full_control=true) for latest & v4-jarvis-apex-safe, verify assets, user gr
 - 2026-12-04T09:30:32.851Z · antigravity · `google-login-modal-keys-sync` → Dispatch android-v2.yml (latest + v4-jarvis-apex-safe) on feat/jarvis-live-voice so Android phone pu
 - 2026-12-04T07:47:48.450Z · antigravity · `fix-colab-boot-empty-error` → Dispatch android-v2.yml (release_tag=latest) on feat/jarvis-live-voice after owner confirmation to d
 - 2026-12-04T06:06:39.655Z · antigravity · `evolution-2.1` → Run real hardware mic + live Ollama/Modal GPU voice E2E verification and review PR feat/jarvis-live-
-- 2026-12-03T01:20:35.100Z · antigravity · `fix-broken-zero-key-voice-search-studio-paths` → Zainstalować nowe podpisane APK (dla natywnego NativeSTT) i przetestować mikrofon, rozmowę Live, wys
-- **Następny krok (ostatnie zdarzenie):** Dispatch android-v2.yml (full_control=true) for latest & v4-jarvis-apex-safe, verify assets, user grants Android permissions & 1-tap Drive consent.
+- **Następny krok (ostatnie zdarzenie):** Dispatch sequential android-v2.yml (full_control=true) for latest and v4-jarvis-apex-safe, verify release assets, and share verified audit report.
 
 ## Decyzje: ADR-0001-project-memory (proposed (czeka na recenzję człowieka lub innego agenta)), ADR-0002-autocore (accepted), ADR-0003-apex-linux-android-ux (proposed), ADR-0004-omni-pilot (proposed), ADR-0005-omni-frontier (proposed), ADR-0006-ux-obsidian-precision (proposed), ADR-0007-symbiont-ghost-ar (proposed), ADR-0008-master-interface-and-siteos2 (proposed), ADR-0009-jarvis-forge-evolution (proposed), ADR-0010-jarvis-live-voice (proposed), ADR-0011-full-autonomy-direct-phone-actions (proposed), ADR-0012-staged-readiness-gate-and-zero-key-ai (proposed) · nieudane podejścia: 9
 

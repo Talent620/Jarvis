@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { LiveSession, liveToolDeclarations, LIVE_VOICE_STYLE, LIVE_MODEL_NATIVE, LIVE_MODEL_STABLE, type LiveState } from "../lib/liveVoice";
+import { LiveSession, selectLiveVoiceTools, LIVE_VOICE_STYLE, LIVE_MODEL_NATIVE, LIVE_MODEL_STABLE, type LiveState } from "../lib/liveVoice";
 import { toolDefs, runTool } from "../lib/tools";
 import { getAutonomyProfile, isAutoAllowedByAutonomy, riskOf } from "../lib/permissions";
 import { ConversationLoop, type LoopState } from "../lib/voiceLoop";
 import { systemPrompt, resolveProvider, hasUsableBrain } from "../lib/brain";
+import { isDesktop } from "../lib/desktop";
 import { PROVIDERS } from "../lib/providers/registry";
 import { subscribeLevel } from "../lib/audioLevel";
 import { primaryKey } from "../lib/keys";
@@ -201,6 +202,7 @@ export default function LiveOverlay({
   const genRef = useRef(0);
   const bargeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const syncedCountRef = useRef(0);
+  const geminiAstTurnRef = useRef<{ id: string; text: string } | null>(null);
 
   // Uniwersalna kamera wizyjna dla trybu `loop` (Colab Vision: Dolphin v1.2 / Qwen3-VL / Gemma-3, OpenAI, Claude)
   const loopCamStreamRef = useRef<MediaStream | null>(null);
@@ -575,7 +577,10 @@ export default function LiveOverlay({
           /* brak pamięci → czysty prompt */
         }
         if (genRef.current !== myGen) return;
-        const liveTools = liveToolDeclarations(toolDefs, riskOf, true);
+        const liveTools = selectLiveVoiceTools(toolDefs, riskOf, {
+          allowOutbound: true,
+          desktop: isDesktop(),
+        });
         const liveRunTool = async (name: string, args: unknown) => {
           const outbound = !name.startsWith("mcp_") && riskOf(name) === "outbound";
           if (outbound && !isAutoAllowedByAutonomy(name, args)) {
@@ -596,9 +601,10 @@ export default function LiveOverlay({
             : "";
         const useNative = !nativeFailed.current;
         reachedLive.current = false;
+        geminiAstTurnRef.current = null;
         const session = new LiveSession(
           geminiKey,
-          `${systemPrompt({ mem0Block })}\n\n${LIVE_VOICE_STYLE}${fullAutonomyHint}\n\n${currentLoopPrompt()}`,
+          `${systemPrompt({ mem0Block, voiceMode: true, compactLocal: true })}\n\n${LIVE_VOICE_STYLE}${fullAutonomyHint}\n\n${currentLoopPrompt()}`,
           (s, d) => {
             if (genRef.current !== myGen) return;
             if (s === "listening") reachedLive.current = true;
@@ -619,9 +625,34 @@ export default function LiveOverlay({
               }
             }
             setState(s);
-            if (d) setDetail(d);
+            if (d !== undefined) setDetail(d);
           },
-          (t) => setCaption((c) => (c + t).slice(-300)),
+          (t) => {
+            if (genRef.current !== myGen) return;
+            const cur = geminiAstTurnRef.current;
+            const sep = cur?.text && !/[\s\n]$/.test(cur.text) && !/^[,.;:!?…]/.test(t) ? " " : "";
+            const nextText = cur ? `${cur.text}${sep}${t}` : t;
+            const id = cur?.id || `gl_a_${Date.now()}`;
+            geminiAstTurnRef.current = { id, text: nextText };
+            setCaption(nextText.slice(-300));
+            setTranscript((prev) => {
+              const idx = prev.findIndex((item) => item.id === id);
+              const nextItem: LiveTranscriptItem = {
+                id,
+                role: "assistant",
+                text: nextText,
+                model: "Gemini 2.5 Live",
+                mode: modeRef.current.toUpperCase(),
+                at: Date.now(),
+              };
+              if (idx >= 0) {
+                const copy = prev.slice();
+                copy[idx] = nextItem;
+                return copy;
+              }
+              return [...prev.slice(-39), nextItem];
+            });
+          },
           liveTools,
           liveRunTool,
           store.settings.geminiVoice?.trim() || "Charon",
@@ -629,6 +660,7 @@ export default function LiveOverlay({
           useNative,
           (userUtterance) => {
             if (genRef.current !== myGen) return;
+            geminiAstTurnRef.current = null;
             const cleanU = userUtterance.trim();
             if (!cleanU) return;
             setCaption(`🗣 ${cleanU}`);
@@ -636,6 +668,9 @@ export default function LiveOverlay({
               ...prev.slice(-39),
               { id: `gl_u_${Date.now()}`, role: "user", text: cleanU, at: Date.now() },
             ]);
+          },
+          () => {
+            geminiAstTurnRef.current = null;
           },
         );
         liveRef.current = session;
@@ -711,6 +746,18 @@ export default function LiveOverlay({
             toast(`⚡ ${intent.reply}`);
           } else if (intent.type === "toggle_background") {
             toast(`🌙 ${intent.reply}`);
+          } else if (intent.type === "flashlight_control") {
+            toast(`🔦 ${intent.reply}`);
+          } else if (intent.type === "read_sms_now") {
+            toast(`💬 ${intent.reply}`);
+          } else if (intent.type === "open_app_now") {
+            toast(`📱 ${intent.reply}`);
+          } else if (intent.type === "phone_search_now") {
+            toast(`🔎 ${intent.reply}`);
+          } else if (intent.type === "rollback_settings") {
+            toast(`↩ ${intent.reply}`);
+          } else if (intent.type === "quick_task_add") {
+            toast(`✅ ${intent.reply}`);
           } else if (intent.type === "remember_fact") {
             toast(`🧠 Zapamiętano: ${intent.fact.slice(0, 72)}`);
           }
@@ -755,8 +802,14 @@ export default function LiveOverlay({
       },
     );
     loop.setVoiceOverride(colabVoiceRef.current);
-    // Przekaż ostatnie tury z czatu dla ciągłości kontekstu (pamięć rozmowy!)
-    if (Array.isArray(recentMessages) && recentMessages.length > 0) {
+    // Przekaż bieżący transkrypt (lub historię z czatu) przy starcie lub przełączeniu silnika — zero utraty kontekstu!
+    const liveTurns: Msg[] = transcriptRef.current
+      .filter((t) => (t.role === "user" || t.role === "assistant") && t.text.trim())
+      .slice(-8)
+      .map((t) => ({ role: t.role === "assistant" ? "assistant" : "user", content: t.text.trim() }));
+    if (liveTurns.length > 0) {
+      loop.seedHistory(liveTurns);
+    } else if (Array.isArray(recentMessages) && recentMessages.length > 0) {
       const seed: Msg[] = recentMessages
         .filter((m) => (m.role === "user" || m.role === "assistant") && m.text.trim())
         .slice(-6)
@@ -826,6 +879,11 @@ export default function LiveOverlay({
       toggleMute();
       return;
     }
+    if (state === "speaking") {
+      liveRef.current?.interrupt();
+      flashBargeIn();
+      return;
+    }
     if (state === "error" || state === "closed") {
       if (engine === "gemini" && hasUsableBrain()) {
         setEngine("loop");
@@ -843,7 +901,9 @@ export default function LiveOverlay({
     modeRef.current = m;
     store.setSettings({ liveVoiceMode: m });
     liveClientRef.current?.setMode(m);
-    loopRef.current?.setSystemSuffix(currentLoopPrompt(personaRef.current, m, camOnRef.current));
+    const nextPrompt = currentLoopPrompt(personaRef.current, m, camOnRef.current);
+    liveRef.current?.updateLiveDirective(nextPrompt);
+    loopRef.current?.setSystemSuffix(nextPrompt);
   };
 
   const handlePersonaChange = (p: LivePersona) => {
@@ -852,7 +912,9 @@ export default function LiveOverlay({
     store.setSettings({ liveVoicePersona: p });
     liveClientRef.current?.setPersona(p);
     loopRef.current?.setPersona(p);
-    loopRef.current?.setSystemSuffix(currentLoopPrompt(p, modeRef.current, camOnRef.current));
+    const nextPrompt = currentLoopPrompt(p, modeRef.current, camOnRef.current);
+    liveRef.current?.updateLiveDirective(nextPrompt);
+    loopRef.current?.setSystemSuffix(nextPrompt);
     const meta = LIVE_PERSONA_LIST.find((x) => x.id === p);
     if (meta) toast(`${meta.badge} Tryb rozmowy: ${meta.label}`);
   };

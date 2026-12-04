@@ -73,20 +73,65 @@ export function liveToolDeclarations(
     .map((d) => ({ name: d.name, description: d.description, parameters: d.input_schema }));
 }
 
-// Styl mówiony (flagowy) — żeby rozmowa na żywo brzmiała jak błyskotliwy, żywy człowiek,
-// a nie sztywny syntezator czy instrukcja obsługi.
+export const LIVE_VOICE_CORE_TOOLS: ReadonlySet<string> = new Set([
+  "add_task", "complete_task", "list_tasks",
+  "add_note", "list_notes",
+  "add_reminder", "add_shopping_item", "list_shopping",
+  "add_calendar_event", "list_calendar", "gcal_list", "gcal_day", "gcal_add",
+  "call_contact", "text_contact", "make_call", "send_sms", "android_read_sms",
+  "navigate_to", "open_url", "open_service", "get_weather", "daily_briefing", "web_research",
+  "get_news", "get_markets", "calculate", "set_timer",
+  "gmail_search", "gmail_read", "gmail_send",
+  "gdrive_list", "gdrive_read", "gdrive_sync_knowledge",
+  "remember_fact", "forget_fact", "world_recall",
+  "smart_home", "run_scene",
+  "android_ui_tree", "android_tap_id", "android_type", "android_scroll", "android_back",
+  "android_open_app", "android_open_settings", "android_volume", "android_flashlight",
+  "android_search", "android_background_mode",
+  "get_jarvis_status", "update_jarvis_settings", "rollback_jarvis_settings",
+  "diagnose_and_fix_error", "system_health_repair",
+  "decision_matrix", "mental_model_advisor", "financial_calculator", "negotiation_playbook", "feynman_tutor",
+]);
+
+const LIVE_VOICE_DESKTOP_TOOLS: ReadonlySet<string> = new Set([
+  "desktop_launch_app", "desktop_open", "desktop_volume", "desktop_media",
+  "desktop_active_window", "desktop_omni_task",
+]);
+
+/**
+ * Kuratorowany zestaw narzędzi do Gemini Live WebSocket (~40–55 narzędzi zamiast pełnych 163),
+ * redukujący rozmiar setup JSON i czas prefillu o ~10k tokenów bez utraty sprawczości głosowej.
+ */
+export function selectLiveVoiceTools(
+  defs: ToolDefLike[],
+  riskOf: (name: string) => "read" | "write" | "outbound",
+  opts: { allowOutbound?: boolean; desktop?: boolean } = {},
+): LiveToolDecl[] {
+  const allowOutbound = Boolean(opts.allowOutbound);
+  const desktop = Boolean(opts.desktop);
+  return defs
+    .filter((d) => {
+      const inCore = LIVE_VOICE_CORE_TOOLS.has(d.name) || d.name.startsWith("mcp_") || (desktop && LIVE_VOICE_DESKTOP_TOOLS.has(d.name));
+      if (!inCore) return false;
+      return allowOutbound || d.name.startsWith("mcp_") || riskOf(d.name) !== "outbound";
+    })
+    .map((d) => ({ name: d.name, description: d.description, parameters: d.input_schema }));
+}
+
+// Styl mówiony (flagowy) — żeby rozmowa na żywo brzmiała jak błyskotliwy, żywy człowiek o wyrazistym charakterze,
+// a nie sztywny syntezator czy ugrzeczniona instrukcja obsługi.
 export const LIVE_VOICE_STYLE = [
-  "ROZMAWIASZ GŁOSEM, NA ŻYWO. Mów jak żywy, błyskotliwy towarzysz — nie jak czytana instrukcja:",
+  "ROZMAWIASZ GŁOSEM, NA ŻYWO. Mów jak żywy, błyskotliwy towarzysz z własnym charakterem:",
   "• odpowiadaj od razu (bez wodolejstwa na starcie), żywo i zwięźle (zwykle 1–3 treściwe zdania; bez list, markdownu i emoji),",
-  "• łącz fakty z różnych dziedzin: dorzuć nieoczywistą analogię, błyskotliwą obserwację albo pytanie otwierające głębszą rozmowę,",
-  "• miej emocje i okazuj je tonem: ciesz się sukcesem rozmówcy, współczuj przy trudnym, żartuj błyskotliwie gdy pasuje,",
+  "• łącz fakty z różnych dziedzin: dorzuć nieoczywistą analogię, błyskotliwą obserwację albo celne pytanie otwierające głębszą rozmowę,",
+  "• miej własne zdanie i suchy, inteligentny dowcip — gdy widzisz lukę w pomyśle rozmówcy, powiedz wprost „Czekaj, tu jest jeden haczyk…” zamiast słodko przytakiwać,",
   "• reaguj na intencję i emocje zanim zaczniesz wykład; używaj naturalnych polskich wtrąceń i rytmu,",
-  "• masz pełną wiedzę o własnych funkcjach i ustawieniach — możesz je od ręki zmieniać głosem przez update_jarvis_settings,",
-  "• na Androidzie możesz też czytać SMS (android_read_sms), zmieniać głośność/robić ciszej (android_volume), szukać i włączać działanie w tle.",
+  "• masz pełną wiedzę o własnych funkcjach i ustawieniach — zamiast mówić „jako AI nie mogę”, działaj narzędziami (ustawienia przez update_jarvis_settings, Dysk Google, pamięć),",
+  "• na Androidzie możesz czytać i wysyłać SMS (android_read_sms/send_sms), dzwonić, zmieniać głośność/robić ciszej (android_volume), sterować latarką, szukać i włączać działanie w tle.",
   "",
   "DZIAŁANIA (telefon, SMS, nawigacja, otwieranie aplikacji/stron oraz inne nieodwracalne):",
   "masz do nich dostęp. Zanim wykonasz akcję o dużych skutkach (poza trybem Pełnej Autonomii),",
-  "krótko potwierdź na głos i wywołaj narzędzie ponownie po „tak”. Odczyt, zmianę głośności i ustawienia rób od ręki.",
+  "krótko potwierdź na głos i wywołaj narzędzie ponownie po „tak”. Odczyt, zmianę głośności, latarkę i ustawienia rób od ręki.",
 ].join("\n");
 
 // --- Pomocnicze: konwersje audio ---
@@ -152,10 +197,42 @@ export class LiveSession {
     // Zachowane dla zgodności sygnatury (v1beta odrzuca enableAffectiveDialog kodem 1007).
     private affective = false,
     private onUserText?: (t: string) => void,
+    private onTurnComplete?: () => void,
   ) {}
 
   setMuted(muted: boolean): void {
     this.muted = Boolean(muted);
+  }
+
+  /** Natychmiastowe przerwanie mowy JARVIS-a (barge-in z poziomu UI lub głosu) bez zrywania sesji WS. */
+  interrupt(): void {
+    this.flushPlayback();
+    if (!this.closed && this.ws?.readyState === WebSocket.OPEN) {
+      this.onState("listening", "");
+    }
+  }
+
+  /** Przekazuje na żywo zmianę stylu/persony/trybu do aktywnej sesji Gemini Live WS bez restartu połączenia. */
+  updateLiveDirective(directive: string): void {
+    const clean = String(directive || "").trim();
+    if (!clean || this.closed || this.ws?.readyState !== WebSocket.OPEN) return;
+    this.ws.send(
+      JSON.stringify({
+        clientContent: {
+          turns: [
+            {
+              role: "user",
+              parts: [
+                {
+                  text: `[AKTUALIZACJA TRYBU ROZMOWY — zastosuj od kolejnej wypowiedzi bez potwierdzania]\n${clean}`,
+                },
+              ],
+            },
+          ],
+          turnComplete: false,
+        },
+      }),
+    );
   }
 
   sendText(text: string): void {
@@ -204,7 +281,7 @@ export class LiveSession {
             // Transkrypcja audio → napisy w czasie rzeczywistym (mówiący + JARVIS).
             outputAudioTranscription: {},
             inputAudioTranscription: {},
-            // Narzędzia (jeśli są) — bezpieczny podzbiór; model woła je przez toolCall.
+            // Narzędzia (jeśli są) — kuratorowany zestaw; model woła je przez toolCall.
             ...(this.tools.length ? { tools: [{ functionDeclarations: this.tools }] } : {}),
           },
         }),
@@ -264,7 +341,10 @@ export class LiveSession {
     }
     const sc = msg.serverContent;
     if (!sc) return;
-    if (sc.interrupted) this.flushPlayback();
+    if (sc.interrupted) {
+      this.flushPlayback();
+      this.onTurnComplete?.();
+    }
     if (sc.inputTranscription?.text && this.onUserText) {
       const userClean = String(sc.inputTranscription.text || "").trim();
       if (userClean) this.onUserText(userClean);
@@ -285,11 +365,17 @@ export class LiveSession {
       const clean = cleanLiveText(sc.outputTranscription.text);
       if (clean) this.onText(clean);
     }
-    if (sc.turnComplete) this.onState("listening");
+    if (sc.turnComplete) {
+      this.onTurnComplete?.();
+      this.onState("listening", "");
+    }
   }
 
   // Wykonaj narzędzia zażądane przez model i odeślij wyniki (toolResponse).
   private async handleToolCall(calls: Array<{ id?: string; name: string; args?: unknown }>): Promise<void> {
+    if (!this.closed) {
+      this.onState("listening", `🔧 Wykonuję: ${calls.map((c) => c.name).join(", ")}…`);
+    }
     const responses: Array<{ id?: string; name: string; response: { result: string } }> = [];
     for (const c of calls) {
       let result = "Narzędzie niedostępne w trybie live.";
@@ -301,6 +387,9 @@ export class LiveSession {
         }
       }
       responses.push({ id: c.id, name: c.name, response: { result } });
+    }
+    if (!this.closed) {
+      this.onState("listening", "");
     }
     if (this.ws?.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify({ toolResponse: { functionResponses: responses } }));
