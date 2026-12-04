@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-04T12:26:07.923Z",
+  "taskId": "live-voice-gemini-native-primary",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "e76b745",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Gemini Native Audio jako glowny silnik rozmowy na zywo (pickLiveEngine; Colab/Modal czatu nie wymusza petli). Modele Live z /models dla klucza. sessionResumption, goAway, contextWindowCompression, watchdog setupu, realtimeInput.audio/video (safeConfig w zapasowej probie). VAD per tempo i domykanie tury audioStreamEnd tylko przy pewnosci >=0.9 (wzorzec Smart Turn). Poprawki po niezaleznej recenzji subagenta.",
+  "changedFiles": [
+    "HANGELOG.md",
+    "project-memory/CURRENT_STATE.json",
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "project-memory/reports/test.json",
+    "src/components/LiveOverlay.tsx",
+    "src/lib/geminiCapabilities.ts",
+    "src/lib/liveVoice.ts",
+    "src/lib/selfManifest.ts",
+    "src/lib/tools.ts",
+    "src/types.ts",
+    "tests/liveNativeAudioEngine.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npm test",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "PASS",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "e76b7456d5672cba7efd71fa0cb4b66735c69aff",
+      "reportDigest": "a498418c908435901d3384134a02627b6e6718822346f21a20a7fe6c8e0a62e4",
+      "finishedAt": "2026-12-04T12:17:47.341Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "e76b7456d5672cba7efd71fa0cb4b66735c69aff",
+      "reportDigest": "1b1e40b8c13706da214b8b7f3bf86dc0b5859cb68b5308ed7657b96ff97eaeaa",
+      "finishedAt": "2026-12-04T12:18:15.869Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · ✖ 1 problem (0 errors, 1 warning)"
+    },
+    {
+      "check": "test",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "e76b7456d5672cba7efd71fa0cb4b66735c69aff",
+      "reportDigest": "5c0d244bc5281124e833625b5dd6591a3d755d1d5a204548d80b9738d85afea3",
+      "finishedAt": "2026-12-04T12:24:33.526Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Test Files  413 passed (413) · Tests  3530 passed (3530)"
+    },
+    {
+      "check": "build",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "e76b7456d5672cba7efd71fa0cb4b66735c69aff",
+      "reportDigest": "7a3e9a407952768690fa0b1a2fbf164879524953665669b6c356315c06a76619",
+      "finishedAt": "2026-12-04T12:25:28.167Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · built in 17.71s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [
+    "audioStreamEnd przy wlaczonym mikrofonie domyka ture szybciej niz serwerowy VAD - niepotwierdzone pomiarem"
+  ],
+  "nextStep": "Fizyczny test na Samsungu: TTFA Gemini Live, efekt audioStreamEnd, wznowienie przy zmianie Wi-Fi/LTE.",
+  "relatedDecisions": [],
+  "redactions": 0
+}

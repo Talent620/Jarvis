@@ -4,12 +4,84 @@
 // Model głosu na żywo — zweryfikowane na żywo z v1beta BidiGenerateContent API.
 // NATIVE = Gemini 2.5 Flash Native Audio (audio↔audio, żywy polski ton, tool calling).
 // STABLE = konkretny snapshot preview jako pewny fallback przy zmianach aliasu.
-const LIVE_MODEL_NATIVE = "models/gemini-2.5-flash-native-audio-latest";
-const LIVE_MODEL_STABLE = "models/gemini-2.5-flash-native-audio-preview-12-2025";
+// Faktyczny model sesji wybiera `resolveGeminiLiveModels` (lista /models dla klucza) — te stałe są
+// tylko wartościami domyślnymi, gdy lista nie jest jeszcze znana.
+import { DEFAULT_LIVE_PRIMARY, DEFAULT_LIVE_FALLBACK, type GeminiLiveAccess } from "./geminiCapabilities";
+const LIVE_MODEL_NATIVE = DEFAULT_LIVE_PRIMARY;
+const LIVE_MODEL_STABLE = DEFAULT_LIVE_FALLBACK;
 export { LIVE_MODEL_NATIVE, LIVE_MODEL_STABLE };
 
 import { setLevel } from "./audioLevel";
 import { micAudioConstraints } from "./mic";
+
+export type LiveEngine = "jarvis-live" | "gemini" | "loop";
+export type LiveEnginePreference = "auto" | LiveEngine;
+
+/**
+ * Pure: który silnik rozmowy uruchomić przy otwarciu okna.
+ * AUTO = Gemini Native Audio (mowa↔mowa, bez etapów STT→LLM→TTS — najbardziej naturalna rozmowa),
+ * o ile jest klucz i dostęp nie został wykluczony przez /models. Mózg czatu (Colab/Modal/przypięty
+ * dostawca) NIE wymusza już wolniejszej pętli — rozmowa na żywo i czat to osobne ścieżki.
+ * Wyjątki: jawny wybór użytkownika oraz tryb bez filtrów (wymaga własnego modelu lokalnego).
+ */
+export function pickLiveEngine(input: {
+  geminiKey: string;
+  preference?: LiveEnginePreference | string;
+  liveAccess?: GeminiLiveAccess;
+  unfiltered?: boolean;
+}): LiveEngine {
+  const hasKey = Boolean(String(input.geminiKey || "").trim());
+  const pref = input.preference;
+  if (pref === "jarvis-live" || pref === "loop") return pref;
+  if (pref === "gemini") return hasKey ? "gemini" : "loop";
+  if (input.unfiltered) return "loop";
+  if (!hasKey || input.liveAccess === "none") return "loop";
+  return "gemini";
+}
+
+export type LivePacingKey = "fast" | "balanced" | "patient";
+
+/**
+ * Pure: konfiguracja serwerowego VAD Gemini Live per tempo rozmowy.
+ * Wzorzec Pipecat Smart Turn / LiveKit turn detector: serwer czeka CIERPLIWIE (nie ucina myśli
+ * w pół zdania), a klient domyka turę wcześniej, gdy transkrypcja jest semantycznie kompletna.
+ */
+export function buildLiveRealtimeInputConfig(pacing: LivePacingKey | string | undefined): Record<string, unknown> {
+  const p: LivePacingKey = pacing === "fast" || pacing === "patient" ? pacing : "balanced";
+  const aad: Record<string, unknown> =
+    p === "fast"
+      ? { startOfSpeechSensitivity: "START_SENSITIVITY_HIGH", endOfSpeechSensitivity: "END_SENSITIVITY_HIGH", silenceDurationMs: 450 }
+      : p === "patient"
+        ? { endOfSpeechSensitivity: "END_SENSITIVITY_LOW", silenceDurationMs: 1100 }
+        : { silenceDurationMs: 700 };
+  return { automaticActivityDetection: aad };
+}
+
+/**
+ * Pure: po ilu ms ciszy klient może domknąć turę (`audioStreamEnd`) zanim zrobi to serwer.
+ * `null` = nie domykaj (myśl niedokończona albo tryb spokojny) — decyzję podejmie serwerowy VAD.
+ */
+export function liveTurnFinalizeDelayMs(
+  pacing: LivePacingKey | string | undefined,
+  turn: { complete: boolean; confidence: number } | null,
+): number | null {
+  if (!turn || !turn.complete || pacing === "patient") return null;
+  // Tylko wysoka pewność (końcowa interpunkcja / krótka decyzja). Transkrypcja Gemini bywa bez interpunkcji
+  // i spóźniona względem audio — „domyślnie kompletna” tura zostaje dla cierpliwego serwerowego VAD.
+  if (turn.confidence < 0.9) return null;
+  return pacing === "fast" ? 200 : 300;
+}
+
+export interface LiveSessionOptions {
+  /** Tempo rozmowy → serwerowy VAD + szybkie domykanie tur. */
+  pacing?: LivePacingKey | string;
+  /** Detektor kompletności polskiej tury (np. analyzePolishTurnCompleteness). */
+  turnDetector?: (transcript: string) => { complete: boolean; confidence: number };
+  /** Minimalny, maksymalnie zgodny setup (bez VAD/resumption/kompresji, stare `mediaChunks`). */
+  safeConfig?: boolean;
+}
+
+const LIVE_MAX_RESUMES = 4;
 
 export type LiveState = "connecting" | "listening" | "speaking" | "closed" | "error";
 
@@ -181,6 +253,17 @@ export class LiveSession {
   private videoEl?: HTMLVideoElement;
   private frameCanvas?: HTMLCanvasElement;
   private frameTimer?: ReturnType<typeof setInterval>;
+  // Wznawianie sesji (LiveKit/Pipecat): uchwyt z `sessionResumptionUpdate`, licznik prób, flaga goAway.
+  private resumeHandle = "";
+  private resumes = 0;
+  private reconnecting = false;
+  private startedAt = 0;
+  private useKey = "";
+  // Hybrydowe domykanie tur (Smart Turn): transkrypcja bieżącej tury + lokalny pomiar ciszy.
+  private userTurnText = "";
+  private heardSpeechMs = 0;
+  private silenceMs = 0;
+  private turnFinalized = false;
 
   constructor(
     private apiKey: string,
@@ -198,10 +281,52 @@ export class LiveSession {
     private affective = false,
     private onUserText?: (t: string) => void,
     private onTurnComplete?: () => void,
+    private opts: LiveSessionOptions = {},
   ) {}
 
   setMuted(muted: boolean): void {
-    this.muted = Boolean(muted);
+    const next = Boolean(muted);
+    // Wyciszenie = koniec strumienia audio → serwer od razu opróżnia bufor i domyka turę (dokumentowany `audioStreamEnd`).
+    if (next && !this.muted && !this.opts.safeConfig && this.ws?.readyState === WebSocket.OPEN) {
+      this.sendAudioStreamEnd();
+    }
+    this.muted = next;
+  }
+
+  private sendAudioStreamEnd(): void {
+    try {
+      this.ws?.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
+    } catch {
+      /* zerwane połączenie — obsłuży onclose */
+    }
+  }
+
+  /** Pure-ish: payload `setup` (testowalny). safeConfig = minimalny zestaw pól zgodny z najstarszymi modelami. */
+  buildSetupPayload(): Record<string, unknown> {
+    const safe = Boolean(this.opts.safeConfig);
+    const setup: Record<string, unknown> = {
+      model: this.model,
+      generationConfig: {
+        responseModalities: ["AUDIO"],
+        // Bez languageCode: obniża TTFA ~1.1 s (model natywnie rozmawia po polsku z systemInstruction).
+        speechConfig: {
+          voiceConfig: { prebuiltVoiceConfig: { voiceName: this.voice } },
+        },
+      },
+      systemInstruction: { parts: [{ text: this.system }] },
+      // Transkrypcja audio → napisy w czasie rzeczywistym (mówiący + JARVIS).
+      outputAudioTranscription: {},
+      inputAudioTranscription: {},
+      // Narzędzia (jeśli są) — kuratorowany zestaw; model woła je przez toolCall.
+      ...(this.tools.length ? { tools: [{ functionDeclarations: this.tools }] } : {}),
+    };
+    if (!safe) {
+      setup.realtimeInputConfig = buildLiveRealtimeInputConfig(this.opts.pacing);
+      // Sesje dłuższe niż limit kontekstu (przesuwane okno) i przeżywające reset WS co ~10 min.
+      setup.contextWindowCompression = { slidingWindow: {} };
+      setup.sessionResumption = this.resumeHandle ? { handle: this.resumeHandle } : {};
+    }
+    return { setup };
   }
 
   /** Natychmiastowe przerwanie mowy JARVIS-a (barge-in z poziomu UI lub głosu) bez zrywania sesji WS. */
@@ -250,54 +375,62 @@ export class LiveSession {
   }
 
   async start(): Promise<void> {
-    const { resolveService, reportOutcome } = await import("./autocore/gateway");
+    const { resolveService } = await import("./autocore/gateway");
     const svc = resolveService("live");
     if (svc.provider === "gemini" && !svc.allowed && (svc.apiKey || !this.apiKey?.trim()) && svc.reason) {
       this.onState("error", svc.reason);
       return;
     }
     this.onState("connecting");
-    const useKey = (svc.provider === "gemini" && svc.apiKey) ? svc.apiKey : this.apiKey;
+    this.useKey = (svc.provider === "gemini" && svc.apiKey) ? svc.apiKey : this.apiKey;
+    this.startedAt = Date.now();
+    await this.connect();
+  }
+
+  // Jedno połączenie WS. Przy wznowieniu tworzymy nowe — mikrofon i konteksty audio zostają.
+  private async connect(): Promise<void> {
+    const { reportOutcome } = await import("./autocore/gateway");
+    if (this.closed) return;
+    const useKey = this.useKey;
     const url =
       `wss://generativelanguage.googleapis.com/ws/` +
       `google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${useKey}`;
-    const startedAt = Date.now();
-    this.ws = new WebSocket(url);
-    this.ws.onopen = () => {
-      reportOutcome("gemini", this.model, useKey, true, { units: 15 });
+    const ws = new WebSocket(url);
+    this.ws = ws;
+    this.setupOk = false;
+    ws.onopen = () => {
+      if (this.ws !== ws) return;
+      if (!this.reconnecting) reportOutcome("gemini", this.model, useKey, true, { units: 15 });
       void this.affective;
-      this.ws!.send(
-        JSON.stringify({
-          setup: {
-            model: this.model,
-            generationConfig: {
-              responseModalities: ["AUDIO"],
-              // Bez languageCode: obniża TTFA ~1.1 s (model natywnie rozmawia po polsku z systemInstruction).
-              speechConfig: {
-                voiceConfig: { prebuiltVoiceConfig: { voiceName: this.voice } },
-              },
-            },
-            systemInstruction: { parts: [{ text: this.system }] },
-            // Transkrypcja audio → napisy w czasie rzeczywistym (mówiący + JARVIS).
-            outputAudioTranscription: {},
-            inputAudioTranscription: {},
-            // Narzędzia (jeśli są) — kuratorowany zestaw; model woła je przez toolCall.
-            ...(this.tools.length ? { tools: [{ functionDeclarations: this.tools }] } : {}),
-          },
-        }),
-      );
+      ws.send(JSON.stringify(this.buildSetupPayload()));
+      // Watchdog: WS otwarty, ale brak setupComplete → nie wisimy w „connecting” w nieskończoność.
+      if (this.setupTimer) clearTimeout(this.setupTimer);
+      this.setupTimer = setTimeout(() => {
+        this.setupTimer = undefined;
+        if (this.ws !== ws || this.setupOk || this.closed) return;
+        if (this.tryResume(true)) return;
+        this.teardownOnError();
+        this.onState("error", "Gemini Live nie odpowiada (brak potwierdzenia sesji).");
+      }, 12_000);
     };
-    this.ws.onmessage = (ev) => this.onMessage(ev);
-    this.ws.onerror = () => {
+    ws.onmessage = (ev) => {
+      if (this.ws === ws) void this.onMessage(ev);
+    };
+    ws.onerror = () => {
+      if (this.ws !== ws) return;
+      if (this.tryResume(true)) return;
       reportOutcome("gemini", this.model, useKey, false, { error: new Error("Gemini Live WebSocket error") });
       if (!this.closed) { this.teardownOnError(); this.onState("error", "Nie udało się połączyć z Gemini Live."); }
     };
-    this.ws.onclose = (ev) => {
+    ws.onclose = (ev) => {
+      if (this.ws !== ws) return;
       if (this.closed) {
-        const durSec = Math.max(0, Math.round((Date.now() - startedAt) / 1000));
+        const durSec = Math.max(0, Math.round((Date.now() - this.startedAt) / 1000));
         if (durSec > 15) reportOutcome("gemini", this.model, useKey, true, { units: durSec - 15 });
         return;
       }
+      // Rozmowa już trwała → przezroczyste wznowienie (reset WS po ~10 min, zmiana Wi-Fi↔LTE, chwilowa sieć).
+      if (this.tryResume(true)) return;
       // Kod 1000 = normalne zamknięcie; inne wskazują przyczynę (klucz, model, limit).
       const reason = closeReason(ev.code, ev.reason);
       if (ev.code !== 1000) {
@@ -306,6 +439,81 @@ export class LiveSession {
       }
       this.onState(ev.code === 1000 ? "closed" : "error", reason);
     };
+  }
+
+  private setupOk = false;
+  private everReady = false;
+  private goAwayPending = false;
+  private goAwayTimer?: ReturnType<typeof setTimeout>;
+  private setupTimer?: ReturnType<typeof setTimeout>;
+  private failedResumes = 0;
+  private modelTurnActive = false;
+
+  /**
+   * Wznów sesję na nowym WS (wzorzec LiveKit Agents / Pipecat): z uchwytem `sessionResumption`
+   * kontekst rozmowy zostaje; gdy uchwyt odrzucono (połączenie nie doszło do setupComplete) —
+   * kolejna próba startuje świeżą sesję zamiast kończyć rozmowę błędem.
+   */
+  private tryResume(flush: boolean, planned = false): boolean {
+    if (this.closed || this.opts.safeConfig || !this.everReady) return false;
+    // Zaplanowane wznowienie po goAway nie zużywa limitu awaryjnych prób (długie sesje przeżywają dowolnie wiele resetów).
+    if (!planned && this.resumes >= LIVE_MAX_RESUMES) return false;
+    if (!this.setupOk && this.reconnecting) {
+      // Dwa nieudane wznowienia z rzędu → uchwyt prawdopodobnie odrzucony; startujemy świeżą sesję.
+      this.failedResumes += 1;
+      if (this.failedResumes >= 2) this.resumeHandle = "";
+    }
+    if (!planned) this.resumes += 1;
+    this.modelTurnActive = false;
+    this.resetUserTurn();
+    this.reconnecting = true;
+    this.goAwayPending = false;
+    if (this.goAwayTimer) { clearTimeout(this.goAwayTimer); this.goAwayTimer = undefined; }
+    const old = this.ws;
+    this.ws = undefined; // stare handlery ignorują zdarzenia; mikrofon przestaje wysyłać do zamkniętego WS
+    try { old?.close(); } catch { /* ignore */ }
+    if (flush) this.flushPlayback();
+    this.onState("connecting", "Wznawiam rozmowę…");
+    const delay = planned ? 0 : Math.min(2000, 150 * Math.pow(2, Math.max(0, this.resumes - 1)));
+    setTimeout(() => { if (!this.closed) void this.connect(); }, delay);
+    return true;
+  }
+
+  /** goAway odłożony na czas mowy → wznawiamy, gdy tura się skończyła i audio wybrzmiało. */
+  private maybeResumeAfterGoAway(): void {
+    if (this.goAwayPending && !this.modelTurnActive && this.sources.length === 0) this.tryResume(false, true);
+  }
+
+  private resetUserTurn(): void {
+    this.userTurnText = "";
+    this.heardSpeechMs = 0;
+    this.silenceMs = 0;
+    this.turnFinalized = false;
+  }
+
+  /**
+   * Hybrydowe domykanie tury (Pipecat Smart Turn + Gemini „hybrid VAD”): serwerowy VAD czeka cierpliwie,
+   * a gdy lokalnie słychać ciszę i transkrypcja jest semantycznie domknięta, wysyłamy `audioStreamEnd`
+   * — model odpowiada od razu zamiast czekać pełny `silenceDurationMs`. Niedokończona myśl → nic nie robimy.
+   */
+  private trackTurn(rms: number, frameMs: number): void {
+    if (this.opts.safeConfig || !this.opts.turnDetector) return;
+    if (rms > 0.018) {
+      this.heardSpeechMs += frameMs;
+      this.silenceMs = 0;
+      if (this.heardSpeechMs > 120) this.turnFinalized = false;
+      return;
+    }
+    this.silenceMs += frameMs;
+    if (this.turnFinalized || this.heardSpeechMs < 300 || this.modelTurnActive || this.sources.length) return;
+    const text = this.userTurnText.trim();
+    if (!text) return;
+    const delay = liveTurnFinalizeDelayMs(this.opts.pacing, this.opts.turnDetector(text));
+    if (delay !== null && this.silenceMs >= delay && this.ws?.readyState === WebSocket.OPEN) {
+      this.turnFinalized = true;
+      this.heardSpeechMs = 0;
+      this.sendAudioStreamEnd();
+    }
   }
 
   private async onMessage(ev: MessageEvent): Promise<void> {
@@ -323,6 +531,26 @@ export class LiveSession {
       return;
     }
 
+    // Uchwyt wznowienia — zapamiętujemy najnowszy, by przeżyć reset połączenia bez utraty kontekstu.
+    const sru = msg.sessionResumptionUpdate;
+    if (sru && sru.resumable !== false && sru.newHandle) {
+      this.resumeHandle = String(sru.newHandle);
+    }
+
+    // Serwer zapowiada zamknięcie WS (limit połączenia) — wznawiamy z wyprzedzeniem, nie w pół zdania.
+    if (msg.goAway) {
+      if (this.modelTurnActive || this.sources.length) {
+        // Dokończ zdanie: wznowienie po turnComplete / wybrzmieniu audio, najpóźniej przed upływem timeLeft.
+        this.goAwayPending = true;
+        const leftSec = parseFloat(String(msg.goAway.timeLeft || "").replace(/s$/, ""));
+        const maxWait = Number.isFinite(leftSec) && leftSec > 0 ? Math.max(500, Math.min(15_000, leftSec * 1000 - 5000)) : 15_000;
+        if (!this.goAwayTimer) this.goAwayTimer = setTimeout(() => { this.goAwayTimer = undefined; this.tryResume(false, true); }, maxWait);
+      } else {
+        this.tryResume(false, true);
+      }
+      return;
+    }
+
     // Model prosi o wykonanie narzędzia (function calling).
     if (msg.toolCall?.functionCalls?.length) {
       await this.handleToolCall(msg.toolCall.functionCalls);
@@ -330,28 +558,42 @@ export class LiveSession {
     }
 
     if (msg.setupComplete) {
-      try {
-        await this.startMic();
-      } catch {
-        this.onState("error", "Brak dostępu do mikrofonu. Zezwól na mikrofon w ustawieniach aplikacji.");
-        return;
+      this.setupOk = true;
+      this.failedResumes = 0;
+      if (this.setupTimer) { clearTimeout(this.setupTimer); this.setupTimer = undefined; }
+      this.everReady = true;
+      this.reconnecting = false;
+      if (!this.stream) {
+        try {
+          await this.startMic();
+        } catch {
+          this.onState("error", "Brak dostępu do mikrofonu. Zezwól na mikrofon w ustawieniach aplikacji.");
+          return;
+        }
       }
-      this.onState("listening");
+      this.onState("listening", "");
       return;
     }
     const sc = msg.serverContent;
     if (!sc) return;
     if (sc.interrupted) {
       this.flushPlayback();
+      this.modelTurnActive = false;
       this.onTurnComplete?.();
     }
-    if (sc.inputTranscription?.text && this.onUserText) {
-      const userClean = String(sc.inputTranscription.text || "").trim();
-      if (userClean) this.onUserText(userClean);
+    if (sc.inputTranscription?.text) {
+      this.userTurnText += String(sc.inputTranscription.text || "");
+      // Surowy fragment (bez trim) — fragmenty potrafią dzielić słowo; odbiorca skleja je 1:1.
+      const userChunk = String(sc.inputTranscription.text || "");
+      if (this.onUserText && userChunk.trim()) this.onUserText(userChunk);
     }
     const parts = sc.modelTurn?.parts || [];
     for (const p of parts) {
       if (p.inlineData?.data) {
+        if (!this.modelTurnActive) {
+          this.modelTurnActive = true;
+          this.resetUserTurn();
+        }
         this.enqueueAudio(p.inlineData.data);
         this.onState("speaking");
       }
@@ -366,13 +608,18 @@ export class LiveSession {
       if (clean) this.onText(clean);
     }
     if (sc.turnComplete) {
+      this.modelTurnActive = false;
+      this.resumes = 0; // udana wymiana — licznik wznowień od nowa
+      this.resetUserTurn();
       this.onTurnComplete?.();
       this.onState("listening", "");
+      this.maybeResumeAfterGoAway();
     }
   }
 
   // Wykonaj narzędzia zażądane przez model i odeślij wyniki (toolResponse).
   private async handleToolCall(calls: Array<{ id?: string; name: string; args?: unknown }>): Promise<void> {
+    const callWs = this.ws; // odpowiedź tylko do sesji, która zleciła wywołanie (ID nie przenoszą się po wznowieniu)
     if (!this.closed) {
       this.onState("listening", `🔧 Wykonuję: ${calls.map((c) => c.name).join(", ")}…`);
     }
@@ -391,7 +638,7 @@ export class LiveSession {
     if (!this.closed) {
       this.onState("listening", "");
     }
-    if (this.ws?.readyState === WebSocket.OPEN) {
+    if (this.ws === callWs && this.ws?.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify({ toolResponse: { functionResponses: responses } }));
     }
   }
@@ -427,7 +674,8 @@ export class LiveSession {
     ctx.drawImage(this.videoEl, 0, 0, this.frameCanvas.width, this.frameCanvas.height);
     const b64 = this.frameCanvas.toDataURL("image/jpeg", 0.6).split(",")[1];
     if (!b64) return;
-    this.ws.send(JSON.stringify({ realtimeInput: { mediaChunks: [{ mimeType: "image/jpeg", data: b64 }] } }));
+    const img = { mimeType: "image/jpeg", data: b64 };
+    this.ws.send(JSON.stringify({ realtimeInput: this.opts.safeConfig ? { mediaChunks: [img] } : { video: img } }));
   }
 
   stopCamera(): void {
@@ -452,12 +700,17 @@ export class LiveSession {
     const inRate = this.inCtx.sampleRate;
     this.processor.onaudioprocess = (e) => {
       if (this.muted || this.ws?.readyState !== WebSocket.OPEN) return;
-      const pcm = downsampleTo16k(e.inputBuffer.getChannelData(0), inRate);
+      const frame = e.inputBuffer.getChannelData(0);
+      const pcm = downsampleTo16k(frame, inRate);
+      const blob = { mimeType: "audio/pcm;rate=16000", data: pcm16ToBase64(pcm) };
+      // `audio` = aktualne pole API; `mediaChunks` jest przestarzałe (nowsze modele Live go odrzucają) —
+      // zostaje tylko w trybie safeConfig jako najbardziej zgodny wariant.
       this.ws.send(
-        JSON.stringify({
-          realtimeInput: { mediaChunks: [{ mimeType: "audio/pcm;rate=16000", data: pcm16ToBase64(pcm) }] },
-        }),
+        JSON.stringify({ realtimeInput: this.opts.safeConfig ? { mediaChunks: [blob] } : { audio: blob } }),
       );
+      let sum = 0;
+      for (let i = 0; i < frame.length; i += 4) sum += frame[i] * frame[i];
+      this.trackTurn(Math.sqrt(sum / Math.max(1, Math.ceil(frame.length / 4))), (frame.length / inRate) * 1000);
     };
     // Zerowy GainNode blokuje echo zwrotne mikrofonu przez WebView (Android/Chromium) przy zachowaniu pracy procesora.
     this.zeroGain = this.inCtx.createGain();
@@ -494,6 +747,7 @@ export class LiveSession {
     this.playHead += buf.duration;
     src.onended = () => {
       this.sources = this.sources.filter((s) => s !== src);
+      this.maybeResumeAfterGoAway();
     };
     this.sources.push(src);
   }
@@ -516,6 +770,7 @@ export class LiveSession {
   // otwartego mikrofonu i dwóch AudioContextów przy ponownych próbach.
   private torn = false;
   private teardownOnError(): void {
+    if (this.setupTimer) { clearTimeout(this.setupTimer); this.setupTimer = undefined; }
     if (this.torn) return;
     this.torn = true;
     try {
@@ -534,6 +789,8 @@ export class LiveSession {
 
   stop(): void {
     this.closed = true;
+    if (this.goAwayTimer) { clearTimeout(this.goAwayTimer); this.goAwayTimer = undefined; }
+    if (this.setupTimer) { clearTimeout(this.setupTimer); this.setupTimer = undefined; }
     this.flushPlayback();
     this.teardownOnError();
     this.onState("closed");

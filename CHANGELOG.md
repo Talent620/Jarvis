@@ -5,6 +5,12 @@ Format wg [Keep a Changelog]. Sekcja „Unreleased" = bieżący branch
 
 ## [Unreleased]
 
+### Rozmowa na żywo — Gemini Native Audio jako główny silnik (wzorce LiveKit Agents / Pipecat / Smart Turn)
+- **Zmiana zachowania:** z kluczem Gemini okno rozmowy startuje na Gemini Native Audio (mowa↔mowa), także gdy mózgiem czatu jest Colab/Modal/inny dostawca. Pętla STT→mózg→TTS zostaje dla trybu bez filtrów, braku klucza/dostępu, jawnego wyboru (`liveVoiceEngine`) i jako automatyczny fallback. Uwaga: Gemini Live zużywa limit/koszt klucza Gemini.
+- Model Live wybierany z listy `/models` dla klucza (`bidiGenerateContent`) — wycofane snapshoty nie psują rozmowy; brak dostępu → od razu tryb rozmowy zamiast błędu.
+- Sesja: `sessionResumption` + proaktywne wznowienie po `goAway`, `contextWindowCompression`, watchdog setupu, `realtimeInput.audio/video` zamiast przestarzałego `mediaChunks` (zapasowa próba w minimalnym, zgodnym setupie).
+- Tura: serwerowy VAD strojony tempem rozmowy; klient domyka turę wcześniej (`audioStreamEnd`) wyłącznie przy wysokiej pewności semantycznej (polska interpunkcja / krótka decyzja). Transkrypcja użytkownika sklejana w jedną wypowiedź.
+
 ### Nadrzędna Mądrość, Arsenał Polimatyczny i Uniwersalny Doktor Błędów — „każdy błąd ma natychmiast rozwiązanie"
 - **🩺 Uniwersalny Doktor Błędów (`src/lib/errorDoctor.ts` + `<ErrorRemedyCard />`):**
   - Diagnozuje 32 klasy błędów w całym ekosystemie JARVIS (klucze i limity AI, przepełnienie kontekstu `413`, brak `tools`/wizji, Ollama `:11434`, Forge `:3220`, Site OS `:3210`, Sales OS, Google OAuth, SMTP, mikrofon/kamera/TTS, `localStorage` quota, Sejf Kluczy, mosty Desktop/Android, błędy składni/stack trace, Git i crashe renderowania UI) z automatycznym maskowaniem sekretów.

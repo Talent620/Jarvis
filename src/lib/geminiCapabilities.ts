@@ -196,3 +196,157 @@ export async function getGeminiModels(apiKey: string, now = Date.now(), forceRef
   // Ostatnia deska ratunku: znane, stabilne modele (nie blokujemy JARVIS-a).
   return FALLBACK_GEMINI_MODELS;
 }
+
+// === Modele Gemini Live (audio↔audio, BidiGenerateContent) ===
+// Google regularnie wycofuje snapshoty Live (np. preview-MM-RRRR). Zamiast zaszywać jeden identyfikator,
+// pytamy endpoint /models, które modele TEN klucz faktycznie obsługuje przez `bidiGenerateContent`
+// i wybieramy najnowszy (native audio / live). Wynik = POTWIERDZONY dostęp (lista z API dla klucza),
+// a nie deklaracja. Cache w localStorage (synchroniczny odczyt przy otwarciu okna rozmowy).
+
+export type GeminiLiveAccess = "confirmed" | "none" | "unknown";
+
+export interface GeminiLiveModels {
+  access: GeminiLiveAccess;
+  /** Pełna nazwa z prefiksem "models/" — główny model rozmowy. */
+  primary: string;
+  /** Pełna nazwa z prefiksem "models/" — zapasowy model przy odrzuceniu głównego. */
+  fallback: string;
+  /** Wszystkie modele Live dostępne dla klucza (posortowane od najlepszego). */
+  available: string[];
+}
+
+export const DEFAULT_LIVE_PRIMARY = "models/gemini-2.5-flash-native-audio-latest";
+export const DEFAULT_LIVE_FALLBACK = "models/gemini-2.5-flash-native-audio-preview-12-2025";
+const LIVE_CACHE_KEY = "jarvis.geminiLiveModels.v1";
+const LIVE_CACHE_OK_MS = 12 * 60 * 60 * 1000;
+const LIVE_CACHE_NONE_MS = 60 * 60 * 1000;
+
+/** Pure: skrót klucza (djb2) — cache nie przechowuje klucza, tylko jego nieodwracalny odcisk. */
+export function liveKeyFingerprint(apiKey: string): string {
+  const s = String(apiKey || "").trim();
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(16);
+}
+
+/** Pure: punktacja modelu Live — nowsza rodzina > native audio > alias latest/GA > preview; exp/lite niżej. */
+export function scoreGeminiLiveModel(name: string): number {
+  const id = String(name || "").replace(/^models\//, "").toLowerCase();
+  const ver = /gemini-(\d+(?:\.\d+)?)/.exec(id);
+  let s = ver ? parseFloat(ver[1]) * 100 : 0;
+  if (/native-audio/.test(id)) s += 20;
+  else if (/live/.test(id)) s += 10;
+  if (/latest$/.test(id)) s += 6;
+  if (!isPreviewModel(id)) s += 4;
+  if (/flash-lite|-lite\b/.test(id)) s -= 8;
+  if (/\bexp\b|-exp-|experimental/.test(id)) s -= 15;
+  return s;
+}
+
+/** Pure: z surowej odpowiedzi /models wyłuskaj modele rozmowy na żywo (bidiGenerateContent, bez TTS/obrazów). */
+export function parseGeminiLiveModels(rawList: unknown): string[] {
+  const arr = (rawList as { models?: unknown[] })?.models;
+  if (!Array.isArray(arr)) return [];
+  const out: string[] = [];
+  for (const m of arr) {
+    const raw = m as { name?: string; supportedGenerationMethods?: string[] };
+    const full = String(raw?.name || "").trim();
+    const methods = Array.isArray(raw?.supportedGenerationMethods) ? raw.supportedGenerationMethods : [];
+    if (!full || methods.indexOf("bidiGenerateContent") < 0) continue;
+    // Każdy model Gemini z bidiGenerateContent nadaje się do Live (nazwy bez „live” też — brak fałszywego „none”).
+    if (!/gemini/i.test(full)) continue;
+    if (/tts|image|embedding|thinking-dialog/i.test(full)) continue;
+    out.push(full.indexOf("models/") === 0 ? full : `models/${full}`);
+  }
+  return out.sort((a, b) => scoreGeminiLiveModel(b) - scoreGeminiLiveModel(a));
+}
+
+/** Pure: wybór głównego i zapasowego modelu z listy dostępnych (gdy lista pusta → domyślne). */
+export function pickGeminiLiveModels(available: string[], access: GeminiLiveAccess): GeminiLiveModels {
+  const sorted = available.slice().sort((a, b) => scoreGeminiLiveModel(b) - scoreGeminiLiveModel(a));
+  if (!sorted.length) {
+    return { access, primary: DEFAULT_LIVE_PRIMARY, fallback: DEFAULT_LIVE_FALLBACK, available: [] };
+  }
+  const primary = sorted[0];
+  const fallback = sorted.find((n) => n !== primary) || primary;
+  return { access, primary, fallback, available: sorted };
+}
+
+/** Pure: czytelna etykieta modelu do napisów, np. "models/gemini-2.5-flash-native-audio-latest" → "Gemini 2.5 Native Audio". */
+export function geminiLiveModelLabel(name: string): string {
+  const id = String(name || "").replace(/^models\//, "");
+  const ver = /gemini-(\d+(?:\.\d+)?)/.exec(id);
+  const v = ver ? ` ${ver[1]}` : "";
+  return /native-audio/.test(id) ? `Gemini${v} Native Audio` : `Gemini${v} Live`;
+}
+
+interface LiveCacheRecord {
+  at: number;
+  fp: string;
+  access: GeminiLiveAccess;
+  available: string[];
+}
+
+function readLiveCache(): LiveCacheRecord | null {
+  try {
+    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(LIVE_CACHE_KEY) : null;
+    if (!raw) return null;
+    const rec = JSON.parse(raw) as LiveCacheRecord;
+    return rec && typeof rec.at === "number" && Array.isArray(rec.available) ? rec : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Synchroniczny odczyt ostatniego potwierdzenia dostępu do Gemini Live dla klucza (bez sieci).
+ * Brak/nieświeży cache → access "unknown" i modele domyślne.
+ */
+export function getCachedGeminiLiveModels(apiKey: string, now = Date.now()): GeminiLiveModels {
+  const rec = readLiveCache();
+  const fp = liveKeyFingerprint(apiKey);
+  if (rec && rec.fp === fp) {
+    const ttl = rec.access === "confirmed" ? LIVE_CACHE_OK_MS : LIVE_CACHE_NONE_MS;
+    if (now - rec.at < ttl) return pickGeminiLiveModels(rec.available, rec.access);
+  }
+  return pickGeminiLiveModels([], "unknown");
+}
+
+/**
+ * Potwierdź dostęp do modeli Live dla klucza (GET /v1beta/models) i zapisz wynik w cache.
+ * Błąd sieci/limitu → "unknown" (nie blokujemy — sesja spróbuje modeli domyślnych).
+ * 400/401/403 lub lista bez modeli Live → "none" (okno rozmowy od razu wybierze tryb rozmowy).
+ */
+export async function resolveGeminiLiveModels(
+  apiKey: string,
+  fetchImpl: (url: string, init?: RequestInit) => Promise<Response> = (u, i) => fetchTimeout(u, i || {}, 4000),
+  now = Date.now(),
+): Promise<GeminiLiveModels> {
+  const key = String(apiKey || "").trim();
+  if (!key) return pickGeminiLiveModels([], "none");
+  let result: GeminiLiveModels;
+  try {
+    const res = await fetchImpl("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", {
+      headers: { "x-goog-api-key": key },
+    });
+    if (res.status === 400 || res.status === 401 || res.status === 403) {
+      result = pickGeminiLiveModels([], "none");
+    } else if (!res.ok) {
+      return getCachedGeminiLiveModels(key, now);
+    } else {
+      const live = parseGeminiLiveModels(await res.json());
+      result = pickGeminiLiveModels(live, live.length ? "confirmed" : "none");
+    }
+  } catch {
+    return getCachedGeminiLiveModels(key, now);
+  }
+  try {
+    if (typeof localStorage !== "undefined") {
+      const rec: LiveCacheRecord = { at: now, fp: liveKeyFingerprint(key), access: result.access, available: result.available };
+      localStorage.setItem(LIVE_CACHE_KEY, JSON.stringify(rec));
+    }
+  } catch {
+    /* brak storage — wynik i tak zwracamy */
+  }
+  return result;
+}

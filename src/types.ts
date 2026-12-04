@@ -777,6 +777,8 @@ export interface Settings {
   liveVoicePersona?: "natural" | "polymath" | "engineer" | "mentor";
   /** Tempo domykania tury mówiącego w Live Voice: fast (550 ms) | balanced (750–1050 ms) | patient (1250–1650 ms). */
   liveVoicePacing?: "fast" | "balanced" | "patient";
+  /** Silnik rozmowy na żywo: auto (Gemini Native Audio, gdy dostępny) | gemini | loop (STT→mózg→TTS) | jarvis-live (serwer :3230). */
+  liveVoiceEngine?: "auto" | "gemini" | "loop" | "jarvis-live";
   /** Hands-free przerywanie głosem (acoustic barge-in) w trakcie mówienia JARVIS-a. Domyślnie true. */
   liveVoiceBargeIn?: boolean;
   /** Subtelne sygnały akustyczne WebAudio (start nasłuchu, myślenie, przerwanie). Domyślnie true. */

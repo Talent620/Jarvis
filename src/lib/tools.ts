@@ -2447,7 +2447,7 @@ const tools: Tool[] = [
   {
     def: {
       name: "update_jarvis_settings",
-      description: "Autonomiczna zmiana ustawień własnych JARVIS-a z walidacją schematu i zapisem stanu do cofnięcia (undo). Obsługuje: provider (auto/modal/gemini/xai/openrouter/groq/anthropic/ollama…), model, voiceMode, voiceRate (0.5-2.0), voicePitch (0.5-2.0), colabTtsVoice (Marek/Zofia), speak, personalityMode, voiceModeProtocol, autonomyProfile (STANDARD/OPERATOR/FULL), wakeWord (praca w tle), unfilteredLocal, freeMode, deepThink, webSearch, liveVoiceMode, liveVoicePersona, liveVoicePacing, liveVoiceBargeIn, intelligenceMode, responseLength, theme, userName, modalUrl, modalVoiceUrl, proxyUrl, proactiveDailyLimit, quietStartHour, quietEndHour.",
+      description: "Autonomiczna zmiana ustawień własnych JARVIS-a z walidacją schematu i zapisem stanu do cofnięcia (undo). Obsługuje: provider (auto/modal/gemini/xai/openrouter/groq/anthropic/ollama…), model, voiceMode, voiceRate (0.5-2.0), voicePitch (0.5-2.0), colabTtsVoice (Marek/Zofia), speak, personalityMode, voiceModeProtocol, autonomyProfile (STANDARD/OPERATOR/FULL), wakeWord (praca w tle), unfilteredLocal, freeMode, deepThink, webSearch, liveVoiceMode, liveVoicePersona, liveVoicePacing, liveVoiceEngine, liveVoiceBargeIn, intelligenceMode, responseLength, theme, userName, modalUrl, modalVoiceUrl, proxyUrl, proactiveDailyLimit, quietStartHour, quietEndHour.",
       input_schema: obj(
         {
           provider: str("Dostawca AI: auto, modal, gemini, xai (Grok), anthropic, groq, openrouter, ollama itp."),
@@ -2472,6 +2472,7 @@ const tools: Tool[] = [
           liveVoiceMode: str("Tryb Live Voice: auto | fast | smart | deep"),
           liveVoicePersona: str("Styl Live Voice: natural | polymath | mentor | engineer"),
           liveVoicePacing: str("Tempo pauz Live Voice: fast | balanced | patient"),
+          liveVoiceEngine: str("Silnik rozmowy na żywo: auto | gemini | loop | jarvis-live"),
           liveVoiceBargeIn: { type: "boolean", description: "Przerywanie głosem (Hands-Free Barge-In)" },
           colabAutoStart: { type: "boolean", description: "Auto-uruchamianie Google Colab GPU" },
           colabPreferredGpu: str("GPU Colab: AUTO | L4 | A100 | T4 | H100"),

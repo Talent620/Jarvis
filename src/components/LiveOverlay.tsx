@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { LiveSession, selectLiveVoiceTools, LIVE_VOICE_STYLE, LIVE_MODEL_NATIVE, LIVE_MODEL_STABLE, type LiveState } from "../lib/liveVoice";
+import { LiveSession, selectLiveVoiceTools, LIVE_VOICE_STYLE, pickLiveEngine, type LiveState } from "../lib/liveVoice";
+import {
+  geminiLiveModelLabel,
+  getCachedGeminiLiveModels,
+  resolveGeminiLiveModels,
+  type GeminiLiveModels,
+} from "../lib/geminiCapabilities";
 import { toolDefs, runTool } from "../lib/tools";
 import { getAutonomyProfile, isAutoAllowedByAutonomy, riskOf } from "../lib/permissions";
 import { ConversationLoop, type LoopState } from "../lib/voiceLoop";
@@ -38,6 +44,7 @@ import {
   LIVE_PERSONA_LIST,
 } from "../lib/liveConversationIntelligence";
 import {
+  analyzePolishTurnCompleteness,
   LIVE_PACING_LIST,
   playLiveCue,
   suggestLiveFollowUps,
@@ -106,13 +113,17 @@ const SPEED_PRESETS = [0.88, 1.0, 1.12, 1.24];
 const EQ_BARS = [0.35, 0.55, 0.72, 0.88, 1.0, 0.92, 0.78, 1.0, 0.78, 0.92, 1.0, 0.88, 0.72, 0.55, 0.35];
 
 function pickInitialEngine(geminiKey: string): Engine {
-  // Jeśli użytkownik ma podłączony Modal Serverless GPU, Google Colab GPU lub świadomie przypięty inny dostawca (nie Gemini),
-  // rozmowa na żywo startuje od razu na jego aktywnym mózgu (`loop`) zamiast wymuszać Gemini Live WebSocket.
-  if (isModalServerlessUrl(store.settings.modalUrl) && primaryKey("modal")) return "loop";
-  if (isActiveBrainColab(store.settings)) return "loop";
-  const pinned = store.settings.provider;
-  if (pinned && pinned !== "auto" && pinned !== "gemini") return "loop";
-  return geminiKey ? "gemini" : "loop";
+  // Rozmowa na żywo = Gemini Native Audio (mowa↔mowa, bez etapów STT→LLM→TTS), gdy jest klucz i /models nie
+  // wykluczył dostępu. Mózg czatu (Colab/Modal/przypięty dostawca) nie wymusza już wolniejszej pętli —
+  // `loop` zostaje dla jawnego wyboru, trybu bez filtrów i jako automatyczny fallback.
+  const pref = store.settings.liveVoiceEngine;
+  return pickLiveEngine({
+    geminiKey,
+    // Zapamiętana „pętla” bez działającego mózgu nie może blokować działającego Gemini Live.
+    preference: pref === "loop" && !hasUsableBrain() ? "auto" : pref,
+    liveAccess: geminiKey ? getCachedGeminiLiveModels(geminiKey).access : "none",
+    unfiltered: Boolean(store.settings.unfilteredLocal),
+  });
 }
 
 export default function LiveOverlay({
@@ -203,6 +214,7 @@ export default function LiveOverlay({
   const bargeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const syncedCountRef = useRef(0);
   const geminiAstTurnRef = useRef<{ id: string; text: string } | null>(null);
+  const geminiUserTurnRef = useRef<{ id: string; text: string } | null>(null);
 
   // Uniwersalna kamera wizyjna dla trybu `loop` (Colab Vision: Dolphin v1.2 / Qwen3-VL / Gemma-3, OpenAI, Claude)
   const loopCamStreamRef = useRef<MediaStream | null>(null);
@@ -250,11 +262,13 @@ export default function LiveOverlay({
     const off = subscribeColabStatus((st) => {
       setColabStatus(st);
       refreshBal();
-      // Jeśli Colab GPU właśnie wstał (np. z auto-startu w tle), przełącz od razu z Gemini Live lub odśwież pętlę po błędzie!
+      // Colab GPU właśnie wstał → odśwież pętlę po błędzie. Trwającej rozmowy Gemini Native Audio NIE przerywamy
+      // (mowa↔mowa jest płynniejsza niż STT→Colab→TTS); na Colab przełącza jawny wybór silnika.
       if (
         st.state === "online" &&
         isActiveBrainColab(store.settings) &&
-        (engineRef.current === "gemini" || (engineRef.current === "loop" && stateRef.current === "error"))
+        engineRef.current === "loop" &&
+        stateRef.current === "error"
       ) {
         setEngine("loop");
         startEngine("loop");
@@ -569,6 +583,16 @@ export default function LiveOverlay({
         return;
       }
       void (async () => {
+        // Potwierdzenie dostępu do modeli Live (lista /models dla klucza) równolegle z pamięcią —
+        // z cache natychmiast; bez cache czekamy maks. 1.8 s, potem próbujemy modeli domyślnych.
+        const cachedModels = getCachedGeminiLiveModels(geminiKey);
+        const modelsPromise: Promise<GeminiLiveModels> =
+          cachedModels.access === "unknown"
+            ? Promise.race([
+                resolveGeminiLiveModels(geminiKey),
+                new Promise<GeminiLiveModels>((resolve) => setTimeout(() => resolve(cachedModels), 1800)),
+              ])
+            : Promise.resolve(cachedModels);
         let mem0Block = "";
         try {
           const ns = resolveNamespace(store.settings.activeProjectId);
@@ -576,7 +600,16 @@ export default function LiveOverlay({
         } catch {
           /* brak pamięci → czysty prompt */
         }
+        const liveModels = await modelsPromise;
         if (genRef.current !== myGen) return;
+        if (liveModels.access === "none" && hasUsableBrain()) {
+          setEngine("loop");
+          toast("🔄 Ten klucz Gemini nie ma dostępu do modeli rozmowy na żywo — rozmawiamy przez aktywny mózg (STT → model → głos).");
+          startEngine("loop");
+          return;
+        }
+        const liveModelName = !nativeFailed.current ? liveModels.primary : liveModels.fallback;
+        const liveModelLabel = geminiLiveModelLabel(liveModelName);
         const liveTools = selectLiveVoiceTools(toolDefs, riskOf, {
           allowOutbound: true,
           desktop: isDesktop(),
@@ -602,6 +635,7 @@ export default function LiveOverlay({
         const useNative = !nativeFailed.current;
         reachedLive.current = false;
         geminiAstTurnRef.current = null;
+        geminiUserTurnRef.current = null;
         const session = new LiveSession(
           geminiKey,
           `${systemPrompt({ mem0Block, voiceMode: true, compactLocal: true })}\n\n${LIVE_VOICE_STYLE}${fullAutonomyHint}\n\n${currentLoopPrompt()}`,
@@ -629,6 +663,7 @@ export default function LiveOverlay({
           },
           (t) => {
             if (genRef.current !== myGen) return;
+            geminiUserTurnRef.current = null;
             const cur = geminiAstTurnRef.current;
             const sep = cur?.text && !/[\s\n]$/.test(cur.text) && !/^[,.;:!?…]/.test(t) ? " " : "";
             const nextText = cur ? `${cur.text}${sep}${t}` : t;
@@ -641,7 +676,7 @@ export default function LiveOverlay({
                 id,
                 role: "assistant",
                 text: nextText,
-                model: "Gemini 2.5 Live",
+                model: liveModelLabel,
                 mode: modeRef.current.toUpperCase(),
                 at: Date.now(),
               };
@@ -656,21 +691,38 @@ export default function LiveOverlay({
           liveTools,
           liveRunTool,
           store.settings.geminiVoice?.trim() || "Charon",
-          useNative ? LIVE_MODEL_NATIVE : LIVE_MODEL_STABLE,
+          liveModelName,
           useNative,
           (userUtterance) => {
             if (genRef.current !== myGen) return;
             geminiAstTurnRef.current = null;
-            const cleanU = userUtterance.trim();
-            if (!cleanU) return;
-            setCaption(`🗣 ${cleanU}`);
-            setTranscript((prev) => [
-              ...prev.slice(-39),
-              { id: `gl_u_${Date.now()}`, role: "user", text: cleanU, at: Date.now() },
-            ]);
+            if (!userUtterance.trim()) return;
+            // Transkrypcja przychodzi kawałkami (czasem w połowie słowa) — sklejamy je 1:1 w JEDNĄ wypowiedź.
+            const curU = geminiUserTurnRef.current;
+            const nextU = curU ? `${curU.text}${userUtterance}` : userUtterance.replace(/^\s+/, "");
+            const idU = curU?.id || `gl_u_${Date.now()}`;
+            geminiUserTurnRef.current = { id: idU, text: nextU };
+            setCaption(`🗣 ${nextU.slice(-300)}`);
+            setTranscript((prev) => {
+              const idx = prev.findIndex((item) => item.id === idU);
+              const item: LiveTranscriptItem = { id: idU, role: "user", text: nextU.trim(), at: Date.now() };
+              if (idx >= 0) {
+                const copy = prev.slice();
+                copy[idx] = item;
+                return copy;
+              }
+              return [...prev.slice(-39), item];
+            });
           },
           () => {
             geminiAstTurnRef.current = null;
+            geminiUserTurnRef.current = null;
+          },
+          {
+            pacing: store.settings.liveVoicePacing || "balanced",
+            turnDetector: analyzePolishTurnCompleteness,
+            // Druga próba (po odrzuceniu głównego modelu) = minimalny, maksymalnie zgodny setup.
+            safeConfig: !useNative,
           },
         );
         liveRef.current = session;
@@ -840,6 +892,11 @@ export default function LiveOverlay({
   }, []);
 
   const switchEngine = (which: Engine) => {
+    // Ręczny wybór silnika w działającej rozmowie = preferencja na kolejne otwarcia. Kliknięcia ratunkowe
+    // (po błędzie) nie są zapisywane, a wybór Gemini wraca do AUTO (które i tak wybiera Native Audio).
+    if (stateRef.current !== "error" && stateRef.current !== "closed") {
+      store.setSettings({ liveVoiceEngine: which === "gemini" ? "auto" : which });
+    }
     setEngine(which);
     startEngine(which);
   };

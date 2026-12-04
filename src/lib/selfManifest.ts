@@ -233,6 +233,7 @@ export interface SettingsUpdatePatch {
   liveVoiceMode?: "auto" | "fast" | "smart" | "deep";
   liveVoicePersona?: "natural" | "polymath" | "mentor" | "engineer";
   liveVoicePacing?: "fast" | "balanced" | "patient";
+  liveVoiceEngine?: "auto" | "gemini" | "loop" | "jarvis-live";
   intelligenceMode?: "economy" | "balanced" | "maximum";
   responseLength?: "concise" | "balanced" | "detailed";
   theme?: string;
@@ -438,6 +439,11 @@ export function validateAndApplyJarvisSettings(
     const lpc = String(patch.liveVoicePacing).trim().toLowerCase();
     if (!ALLOWED_LIVE_PACING.has(lpc)) errors.push(`Nieznane tempo pauz Live Voice: ${lpc}`);
     else stage("liveVoicePacing", lpc as "fast" | "balanced" | "patient", "liveVoicePacing");
+  }
+  if ("liveVoiceEngine" in patch && patch.liveVoiceEngine !== undefined) {
+    const le = String(patch.liveVoiceEngine).trim().toLowerCase();
+    if (le !== "auto" && le !== "gemini" && le !== "loop" && le !== "jarvis-live") errors.push(`Nieznany silnik Live Voice: ${le}`);
+    else stage("liveVoiceEngine", le as "auto" | "gemini" | "loop" | "jarvis-live", "liveVoiceEngine");
   }
   if ("intelligenceMode" in patch && patch.intelligenceMode !== undefined) {
     const im = String(patch.intelligenceMode).trim().toLowerCase();

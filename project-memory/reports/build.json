@@ -4,23 +4,23 @@
   "command": "npm run build",
   "available": true,
   "unavailableReason": null,
-  "startedAt": "2026-12-04T11:49:13.331Z",
-  "finishedAt": "2026-12-04T11:50:10.043Z",
-  "durationMs": 56712,
-  "commit": "4279d0cc07f8782ddfc10d73c7ce42a10b37f862",
+  "startedAt": "2026-12-04T12:24:33.631Z",
+  "finishedAt": "2026-12-04T12:25:28.167Z",
+  "durationMs": 54536,
+  "commit": "e76b7456d5672cba7efd71fa0cb4b66735c69aff",
   "branch": "feat/jarvis-live-voice",
   "worktreeDirty": true,
-  "worktreeFingerprint": "29f68603da01f9d7b00a00e0612e3c5184a8e7780cebb67b799412aac7be8f9e",
+  "worktreeFingerprint": "edfc46fb391a3880cddd7fa3fdd9cb38475de06f958321e09bd9adaa4f407a14",
   "exitCode": 0,
   "signal": null,
   "timedOut": false,
   "spawnError": null,
   "summary": {
-    "built": "built in 18.49s"
+    "built": "built in 17.71s"
   },
   "outputTail": [
     "[plugin:vite:reporter] [plugin vite:reporter] ",
-    "(!) /home/antigravity/Talent620/Jarvis/src/lib/autocore/gateway.ts is dynamically imported by /home/antigravity/Talent620/Jarvis/src/lib/images.ts, /home/antigravity/Talent620/Jarvis/src/lib/images.ts, /home/antigravity/Talent620/Jarvis/src/lib/liveVoice.ts, /home/antigravity/Talent620/Jarvis/src/lib/localResearchAgent.ts, /home/antigravity/Talent620/Jarvis/src/lib/localResearchAgent.ts, /home/antigravity/Talent620/Jarvis/src/lib/memory.ts, /home/antigravity/Talent620/Jarvis/src/lib/memory.ts, /home/antigravity/Talent620/Jarvis/src/lib/research.ts, /home/antigravity/Talent620/Jarvis/src/lib/transcribe.ts but also statically imported by /home/antigravity/Talent620/Jarvis/src/components/AutoCorePanel.tsx, /home/antigravity/Talent620/Jarvis/src/components/Settings.tsx, /home/antigravity/Talent620/Jarvis/src/lib/brain.ts, /home/antigravity/Talent620/Jarvis/src/lib/council.ts, /home/antigravity/Talent620/Jarvis/src/lib/foveatedPerception.ts, /home/antigravity/Talent620/Jarvis/src/lib/liveVoicePro.ts, /home/antigravity/Talent620/Jarvis/src/lib/omniSentinel.ts, /home/antigravity/Talent620/Jarvis/src/lib/omniVision.ts, /home/antigravity/Talent620/Jarvis/src/lib/voice.ts, dynamic import will not move module into another chunk.",
+    "(!) /home/antigravity/Talent620/Jarvis/src/lib/autocore/gateway.ts is dynamically imported by /home/antigravity/Talent620/Jarvis/src/lib/images.ts, /home/antigravity/Talent620/Jarvis/src/lib/images.ts, /home/antigravity/Talent620/Jarvis/src/lib/liveVoice.ts, /home/antigravity/Talent620/Jarvis/src/lib/liveVoice.ts, /home/antigravity/Talent620/Jarvis/src/lib/localResearchAgent.ts, /home/antigravity/Talent620/Jarvis/src/lib/localResearchAgent.ts, /home/antigravity/Talent620/Jarvis/src/lib/memory.ts, /home/antigravity/Talent620/Jarvis/src/lib/memory.ts, /home/antigravity/Talent620/Jarvis/src/lib/research.ts, /home/antigravity/Talent620/Jarvis/src/lib/transcribe.ts but also statically imported by /home/antigravity/Talent620/Jarvis/src/components/AutoCorePanel.tsx, /home/antigravity/Talent620/Jarvis/src/components/Settings.tsx, /home/antigravity/Talent620/Jarvis/src/lib/brain.ts, /home/antigravity/Talent620/Jarvis/src/lib/council.ts, /home/antigravity/Talent620/Jarvis/src/lib/foveatedPerception.ts, /home/antigravity/Talent620/Jarvis/src/lib/liveVoicePro.ts, /home/antigravity/Talent620/Jarvis/src/lib/omniSentinel.ts, /home/antigravity/Talent620/Jarvis/src/lib/omniVision.ts, /home/antigravity/Talent620/Jarvis/src/lib/voice.ts, dynamic import will not move module into another chunk.",
     "[plugin:vite:reporter] [plugin vite:reporter] ",
     "(!) /home/antigravity/Talent620/Jarvis/src/lib/colabTelemetry.ts is dynamically imported by /home/antigravity/Talent620/Jarvis/src/lib/brain.ts, /home/antigravity/Talent620/Jarvis/src/lib/tools.ts but also statically imported by /home/antigravity/Talent620/Jarvis/src/App.tsx, /home/antigravity/Talent620/Jarvis/src/components/CostPanel.tsx, /home/antigravity/Talent620/Jarvis/src/components/LiveOverlay.tsx, /home/antigravity/Talent620/Jarvis/src/lib/brain.ts, /home/antigravity/Talent620/Jarvis/src/lib/colabConnect.ts, /home/antigravity/Talent620/Jarvis/src/lib/selfRepairAgent.ts, dynamic import will not move module into another chunk.",
     "[plugin:vite:reporter] [plugin vite:reporter] ",
@@ -60,5 +60,5 @@
     "- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks",
     "- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit."
   ],
-  "logPath": "project-memory/reports/logs/build-20261204T114913Z.log"
+  "logPath": "project-memory/reports/logs/build-20261204T122433Z.log"
 }
