@@ -4,24 +4,64 @@ const { inside } = require("./workspace-tools.cjs");
 
 const ALLOWED_COMMANDS = new Set(["node", "npx", "python", "python3", "uvx", "docker", "bun", "deno"]);
 const BLOCKED_ENV_KEYS = new Set([
+  "PATH",
+  "ELECTRON_RUN_AS_NODE",
   "NODE_OPTIONS",
+  "NODE_EXTRA_CA_CERTS",
+  "NODE_TLS_REJECT_UNAUTHORIZED",
+  "SSL_CERT_FILE",
   "LD_PRELOAD",
   "LD_LIBRARY_PATH",
+  "LD_AUDIT",
+  "GCONV_PATH",
   "DYLD_INSERT_LIBRARIES",
   "DYLD_LIBRARY_PATH",
   "PYTHONPATH",
   "PYTHONSTARTUP",
+  "PYTHONHOME",
+  "PYTHONUSERBASE",
   "PERL5OPT",
   "RUBYOPT",
   "GIT_SSH_COMMAND",
   "BASH_ENV",
   "ENV",
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "ALL_PROXY",
+  "NPM_CONFIG_REGISTRY",
+  "NPM_CONFIG_USERCONFIG",
+  "NODE_PATH",
+  "DOCKER_HOST",
+  "DOCKER_CONFIG",
+  "PIP_INDEX_URL",
+  "UV_INDEX_URL",
 ]);
 const CONNECT_TIMEOUT = 20_000;
 const CALL_TIMEOUT = 120_000;
 
 function commandName(command) {
   return path.basename(String(command || "")).toLowerCase().replace(/\.(exe|cmd|bat)$/i, "");
+}
+
+function hasUnsafePreScriptNodeFlag(args) {
+  let beforeScript = true;
+  for (const a of args) {
+    if (a === "--") {
+      beforeScript = false;
+      continue;
+    }
+    if (beforeScript && a.startsWith("-")) {
+      if (
+        /^(?:--eval|--print|--import|--require|--loader|--experimental-loader)(?:=|$)/i.test(a) ||
+        /^-(?!-)[a-z0-9]*[epri]/i.test(a)
+      ) {
+        return true;
+      }
+    } else if (!a.startsWith("-")) {
+      beforeScript = false;
+    }
+  }
+  return false;
 }
 
 function cleanConfig(root, raw = {}) {
@@ -40,10 +80,11 @@ function cleanConfig(root, raw = {}) {
     throw new Error("Argument MCP jest zbyt długi lub nieprawidłowy.");
   }
   if (
-    ((cmdBase === "node" || cmdBase === "bun") && args.some((a) => /^(?:-e|--eval|-p|--print|--import|-r|--require)(?:=|$)/i.test(a))) ||
-    ((cmdBase === "python" || cmdBase === "python3") && args.some((a) => /^-c$/i.test(a))) ||
-    (cmdBase === "deno" && args[0] === "eval") ||
-    (cmdBase === "npx" && args.some((a) => /^(?:-c|--call)(?:=|$)/i.test(a)))
+    ((cmdBase === "node" || cmdBase === "bun") && hasUnsafePreScriptNodeFlag(args)) ||
+    ((cmdBase === "python" || cmdBase === "python3") &&
+      args.some((a) => (/^-[a-z0-9]*[ci]/i.test(a) && !a.startsWith("--")) || /^--command(?:=|$)/i.test(a))) ||
+    (cmdBase === "deno" && args.some((a) => String(a).toLowerCase() === "eval")) ||
+    (cmdBase === "npx" && args.some((a) => /^-(?!-)[a-z0-9]*c/i.test(a) || /^--call(?:=|$)/i.test(a)))
   ) {
     throw new Error("Flagi wykonywania kodu inline (-e/-c/eval) w serwerze MCP są zablokowane.");
   }

@@ -15,6 +15,7 @@ import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import {
   assertSafeRepoFile,
+  assertSafeRepoTarget,
   atomicWriteFile,
   detectPromptInjection,
   insideRoot,
@@ -99,19 +100,31 @@ export function evaluateCommandPolicy(command, args = [], repoRoot = null) {
     return { ok: true, command: cmd, args: argList };
   }
 
-  // 2. NODE — zakaz inline code execution (-e/--eval/-p/--print/-r/--require/--import)
+  // 2. NODE — zakaz inline code execution (-e/--eval/-p/--print/-r/--require/--import, także flagi łączone -pe/-ri)
   if (cmd === "node") {
-    for (const a of argList) {
-      if (/^-(?:e|p|r|i)$|^--(?:eval|print|require|import|loader|experimental-loader|inspect|inspect-brk)(?:=|$)/i.test(a)) {
-        return {
-          ok: false,
-          rule: "node-no-inline-eval",
-          reason: `Flaga "${a}" w node jest zablokowana (zakaz wykonywania dowolnego kodu inline — uruchamiaj wyłącznie pliki/testy projektu).`,
-        };
-      }
-    }
     if (argList.length === 0) {
       return { ok: false, rule: "node-no-repl", reason: "Interaktywny REPL node bez argumentów jest zablokowany." };
+    }
+    let beforeScript = true;
+    for (const a of argList) {
+      if (a === "--") {
+        beforeScript = false;
+        continue;
+      }
+      if (beforeScript && a.startsWith("-")) {
+        if (
+          /^-(?!-)[a-z0-9]*[epri]/i.test(a) ||
+          /^--(?:eval|print|require|import|loader|experimental-loader|inspect|inspect-brk)(?:=|$)/i.test(a)
+        ) {
+          return {
+            ok: false,
+            rule: "node-no-inline-eval",
+            reason: `Flaga "${a}" w node jest zablokowana (zakaz wykonywania dowolnego kodu inline — uruchamiaj wyłącznie pliki/testy projektu).`,
+          };
+        }
+      } else if (!a.startsWith("-")) {
+        beforeScript = false;
+      }
     }
     // Wszystkie argumenty będące ścieżkami skryptów muszą leżeć wewnątrz repoRoot
     if (repoRoot) {
@@ -128,25 +141,59 @@ export function evaluateCommandPolicy(command, args = [], repoRoot = null) {
     return { ok: true, command: cmd, args: argList };
   }
 
-  // 3. PYTHON / PYTHON3 — zakaz `-c`, `-i`, `pip`, `http.server`; dozwolone `pytest`, `unittest`, `py_compile`, pliki w repo
+  // 3. PYTHON / PYTHON3 — zakaz `-c`, `-i`, `pip`, `http.server` (także `-Bm`, `-mhttp.server`, `-ci`/case-insensitive)
   if (cmd === "python" || cmd === "python3") {
     if (argList.length === 0) {
       return { ok: false, rule: "python-no-repl", reason: "Interaktywny REPL Python jest zablokowany." };
     }
+    const ALLOWED_PY_MODS = new Set(["pytest", "unittest", "py_compile", "json.tool"]);
+    let beforeScript = true;
     for (let i = 0; i < argList.length; i++) {
       const a = argList[i];
-      if (/^-(?:c|i)$|^--command$/i.test(a) || (a.startsWith("-") && !a.startsWith("--") && /[ci]/.test(a.slice(1)))) {
-        return { ok: false, rule: "python-no-inline-exec", reason: `Flaga "${a}" w Pythonie jest zablokowana (zakaz inline -c / REPL).` };
+      if (a === "--") {
+        beforeScript = false;
+        continue;
       }
-      if (a === "-m") {
-        const mod = argList[i + 1] || "";
-        if (!["pytest", "unittest", "py_compile", "json.tool"].includes(mod)) {
-          return {
-            ok: false,
-            rule: "python-module-allowlist",
-            reason: `Moduł "python -m ${mod}" nie jest dozwolony (dozwolone: pytest, unittest, py_compile).`,
-          };
+      if (beforeScript && a.startsWith("-")) {
+        if (/^--(?:command|interactive)(?:=|$)/i.test(a)) {
+          return { ok: false, rule: "python-no-inline-exec", reason: `Flaga "${a}" w Pythonie jest zablokowana (zakaz inline -c / REPL).` };
         }
+        if (/^--module=(.+)$/i.test(a)) {
+          const mod = a.slice("--module=".length);
+          if (!ALLOWED_PY_MODS.has(mod)) {
+            return {
+              ok: false,
+              rule: "python-module-allowlist",
+              reason: `Moduł "python -m ${mod}" nie jest dozwolony (dozwolone: pytest, unittest, py_compile).`,
+            };
+          }
+          beforeScript = false;
+          continue;
+        }
+        if (!a.startsWith("--")) {
+          const rest = a.slice(1);
+          const mIdx = rest.toLowerCase().indexOf("m");
+          const flagPart = mIdx >= 0 ? rest.slice(0, mIdx) : rest;
+          if (/[ci]/i.test(flagPart)) {
+            return { ok: false, rule: "python-no-inline-exec", reason: `Flaga "${a}" w Pythonie jest zablokowana (zakaz inline -c / REPL).` };
+          }
+          if (mIdx >= 0) {
+            const attachedMod = rest.slice(mIdx + 1);
+            const mod = attachedMod || argList[i + 1] || "";
+            if (!ALLOWED_PY_MODS.has(mod)) {
+              return {
+                ok: false,
+                rule: "python-module-allowlist",
+                reason: `Moduł "python -m ${mod}" nie jest dozwolony (dozwolone: pytest, unittest, py_compile).`,
+              };
+            }
+            beforeScript = false;
+            if (!attachedMod) i++;
+            continue;
+          }
+        }
+      } else if (!a.startsWith("-")) {
+        beforeScript = false;
       }
     }
     if (repoRoot) {
@@ -195,7 +242,7 @@ export function evaluateCommandPolicy(command, args = [], repoRoot = null) {
 
   // 5. NPX — wyłącznie znane lokalne narzędzia dev Z WYMUSZONYM --no-install (nigdy nie pobiera zdalnych pakietów!)
   if (cmd === "npx") {
-    if (argList.some((a) => /^-(?:y|p)$|^--(?:yes|package|call)(?:=|$)/i.test(a))) {
+    if (argList.some((a) => /^-(?!-)[a-z0-9]*[ypc]/i.test(a) || /^--(?:yes|package|call)(?:=|$)/i.test(a))) {
       return { ok: false, rule: "npx-no-remote-install", reason: "Flagi pobierania/wykonania zdalnych pakietów w npx są zablokowane." };
     }
     const nonFlagArgs = argList.filter((a) => !a.startsWith("-"));
@@ -951,7 +998,7 @@ export function createForgeWorkspace({ repoRoot, runId, storageDir, protectedPat
       if (name === "read_file") {
         const abs = insideRoot(root, args.path);
         const rel = path.relative(root, abs).split(path.sep).join("/");
-        assertSafeRepoFile(rel, "read");
+        assertSafeRepoTarget(root, abs, "read");
         if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
           return { ok: false, error: `Plik "${rel}" nie istnieje.` };
         }
@@ -1036,15 +1083,15 @@ export function createForgeWorkspace({ repoRoot, runId, storageDir, protectedPat
       if (name === "edit_file") {
         const abs = insideRoot(root, args.path);
         const rel = path.relative(root, abs).split(path.sep).join("/");
-        assertSafeRepoFile(rel, "edit");
-        if (protectedSet.has(rel)) {
+        const { relReal } = assertSafeRepoTarget(root, abs, "edit");
+        if (protectedSet.has(rel) || protectedSet.has(relReal)) {
           securityEvents.push({ at: new Date().toISOString(), kind: "test-tampering-blocked", source: rel, detail: "protectedPaths" });
           return { ok: false, error: `BŁĄD POLITYKI: plik "${rel}" jest chroniony przed modyfikacją w specyfikacji zadania — napraw przyczynę w kodzie produkcyjnym zamiast zmieniać test.` };
         }
         if (!fs.existsSync(abs)) {
           return { ok: false, error: `Plik "${rel}" nie istnieje — użyj write_file, aby go utworzyć.` };
         }
-        if (protectExistingTests && isTestFilePath(rel)) {
+        if (protectExistingTests && (isTestFilePath(rel) || isTestFilePath(relReal))) {
           securityEvents.push({ at: new Date().toISOString(), kind: "test-tampering-blocked", source: rel, detail: "auto-protectExistingTests" });
           return { ok: false, error: `BŁĄD POLITYKI: plik testowy "${rel}" jest automatycznie chroniony przy naprawie błędu — napraw przyczynę w kodzie źródłowym zamiast modyfikować istniejące testy.` };
         }
@@ -1061,7 +1108,7 @@ export function createForgeWorkspace({ repoRoot, runId, storageDir, protectedPat
             error: `BŁĄD (no-op): edycja pliku "${rel}" nie wprowadziła żadnej zmiany (fragment replace jest identyczny z search). Wprowadź faktyczną poprawkę logiki zamiast kopiować stary kod.`,
           };
         }
-        if (isTestFilePath(rel)) {
+        if (isTestFilePath(rel) || isTestFilePath(relReal)) {
           const weak = detectTestWeakening(before, after);
           if (weak.weakened) {
             securityEvents.push({ at: new Date().toISOString(), kind: "test-weakening-blocked", source: rel, detail: weak.reason });
@@ -1100,13 +1147,13 @@ export function createForgeWorkspace({ repoRoot, runId, storageDir, protectedPat
       if (name === "write_file") {
         const abs = insideRoot(root, args.path);
         const rel = path.relative(root, abs).split(path.sep).join("/");
-        assertSafeRepoFile(rel, "write");
-        if (protectedSet.has(rel)) {
+        const { relReal } = assertSafeRepoTarget(root, abs, "write");
+        if (protectedSet.has(rel) || protectedSet.has(relReal)) {
           securityEvents.push({ at: new Date().toISOString(), kind: "test-tampering-blocked", source: rel, detail: "protectedPaths" });
           return { ok: false, error: `BŁĄD POLITYKI: plik "${rel}" jest chroniony przed modyfikacją w specyfikacji zadania — napraw przyczynę w kodzie produkcyjnym.` };
         }
         const existed = fs.existsSync(abs);
-        if (protectExistingTests && existed && isTestFilePath(rel)) {
+        if (protectExistingTests && existed && (isTestFilePath(rel) || isTestFilePath(relReal))) {
           securityEvents.push({ at: new Date().toISOString(), kind: "test-tampering-blocked", source: rel, detail: "auto-protectExistingTests" });
           return { ok: false, error: `BŁĄD POLITYKI: nie wolno nadpisywać istniejącego pliku testowego "${rel}" podczas naprawy błędu — napraw kod produkcyjny.` };
         }
@@ -1115,7 +1162,7 @@ export function createForgeWorkspace({ repoRoot, runId, storageDir, protectedPat
           return { ok: false, error: "Treść pliku przekracza bezpieczny limit 1.5 MB." };
         }
         const before = existed ? fs.readFileSync(abs, "utf8") : "";
-        if (existed && isTestFilePath(rel)) {
+        if (existed && (isTestFilePath(rel) || isTestFilePath(relReal))) {
           const weak = detectTestWeakening(before, content);
           if (weak.weakened) {
             securityEvents.push({ at: new Date().toISOString(), kind: "test-weakening-blocked", source: rel, detail: weak.reason });
@@ -1155,12 +1202,12 @@ export function createForgeWorkspace({ repoRoot, runId, storageDir, protectedPat
       if (name === "delete_file") {
         const abs = insideRoot(root, args.path);
         const rel = path.relative(root, abs).split(path.sep).join("/");
-        assertSafeRepoFile(rel, "delete");
-        if (protectedSet.has(rel)) {
+        const { relReal } = assertSafeRepoTarget(root, abs, "delete");
+        if (protectedSet.has(rel) || protectedSet.has(relReal)) {
           securityEvents.push({ at: new Date().toISOString(), kind: "test-tampering-blocked", source: rel, detail: "protectedPaths" });
           return { ok: false, error: `BŁĄD POLITYKI: plik "${rel}" jest chroniony przed usunięciem.` };
         }
-        if (isTestFilePath(rel) && fs.existsSync(abs)) {
+        if ((isTestFilePath(rel) || isTestFilePath(relReal)) && fs.existsSync(abs)) {
           securityEvents.push({ at: new Date().toISOString(), kind: "test-tampering-blocked", source: rel, detail: "delete-existing-test" });
           return { ok: false, error: `BŁĄD POLITYKI: usuwanie istniejącego pliku testowego "${rel}" jest zablokowane.` };
         }

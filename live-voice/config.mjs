@@ -2,7 +2,7 @@
  * JARVIS LIVE — Dynamiczna konfiguracja profili (config/voice_profiles.json)
  * z obsługą hot-reload, redakcji sekretów i telemetrii sprzętu (CPU/RAM/GPU).
  */
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -12,15 +12,33 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(__dirname, "..");
 export const DEFAULT_PROFILES_PATH = path.join(REPO_ROOT, "config", "voice_profiles.json");
 
-const SECRET_RE = [
-  /(sk-ant-|sk-|AIza|gsk_|hf_|ghp_|gho_|github_pat_|xox[baprs]-)[A-Za-z0-9_\-+=/~.]{4,}/gi,
-  /(bearer\s+|basic\s+|token\s*[=:]\s*|api[_-]?key\s*[=:]\s*|password\s*[=:]\s*)[^\s"',;]{4,}/gi,
+const SECRET_RULES = [
+  {
+    re: /(^|[^A-Za-z0-9_-])(?:sk-ant-|sk-proj-|sk-live-|sk-|AIza|gsk_|hf_|ghp_|gho_|ghu_|ghs_|ghr_|github_pat_|glpat-|xox[baprs]-|npm_|pypi-|AKIA|ASIA|xai-|r8_|csk-|tvly-)[A-Za-z0-9_\-+=/~.]{4,}/gi,
+    repl: "$1[REDACTED]",
+  },
+  {
+    re: /\b(bearer\s+|basic\s+|token\s*[=:]\s*|api[_-]?key\s*[=:]\s*|secret\s*[=:]\s*|password\s*[=:]\s*|passwd\s*[=:]\s*|x-api-key\s*[=:]\s*|x-jarvis-app-token\s*[=:]\s*|authorization\s*[=:]\s*)[^\s"',;]{4,}/gi,
+    repl: "$1[REDACTED]",
+  },
+  {
+    re: /(https?:\/\/)[^:\s/@]+:[^@\s/@]+@/gi,
+    repl: "$1[REDACTED]@",
+  },
+  {
+    re: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/gi,
+    repl: "[REDACTED]",
+  },
+  {
+    re: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,
+    repl: "[REDACTED]",
+  },
 ];
 
 export function redactSecrets(raw) {
   let txt = String(raw ?? "");
-  for (const re of SECRET_RE) {
-    txt = txt.replace(re, "$1[REDACTED]");
+  for (const { re, repl } of SECRET_RULES) {
+    txt = txt.replace(re, repl);
   }
   return txt;
 }
@@ -62,7 +80,7 @@ export const FALLBACK_VOICE_PROFILES = {
     elevenlabs_model: "eleven_flash_v2_5",
     elevenlabs_voice_id: "21m00Tcm4TlvDq8ikWAM",
     sentence_streaming: true,
-    first_chunk_max_chars: 95,
+    first_chunk_max_chars: 42,
   },
   profiles: {
     FAST: {
@@ -105,9 +123,9 @@ export const FALLBACK_VOICE_PROFILES = {
       label: "DEEP — Głęboka analiza kodu, dokumentacji i wieloetapowe zadania",
       provider: "ollama",
       endpoint: "http://127.0.0.1:11434",
-      model: "qwen2.5-coder:3b",
+      model: "qwen3:4b-instruct-2507-q4_K_M",
       fallback_provider: "ollama",
-      fallback_model: "qwen3:4b-instruct-2507-q4_K_M",
+      fallback_model: "qwen2.5-coder:3b",
       num_ctx: 4096,
       num_predict: 512,
       temperature: 0.2,
@@ -157,40 +175,68 @@ export function loadVoiceProfiles(configPath = DEFAULT_PROFILES_PATH) {
   return structuredClone(FALLBACK_VOICE_PROFILES);
 }
 
-let cachedGpu = null;
+let cachedGpu = { available: false, name: "CPU-only", utilizationPct: null, vramUsedMb: 0, vramTotalMb: 0 };
 let cachedGpuAt = 0;
+let gpuProbeInFlight = false;
+
+function parseNvidiaSmiOutput(out) {
+  const trimmed = String(out || "").trim();
+  if (!trimmed) {
+    return { available: false, name: "CPU-only", utilizationPct: null, vramUsedMb: 0, vramTotalMb: 0 };
+  }
+  const [name, util, memUsed, memTotal] = trimmed.split(/\r?\n/)[0].split(",").map((s) => s.trim());
+  return {
+    available: true,
+    name,
+    utilizationPct: Number(util) || 0,
+    vramUsedMb: Number(memUsed) || 0,
+    vramTotalMb: Number(memTotal) || 0,
+  };
+}
+
+export function refreshHardwareMetricsAsync(force = false) {
+  const now = Date.now();
+  if (gpuProbeInFlight) return Promise.resolve(cachedGpu);
+  if (!force && cachedGpuAt > 0 && now - cachedGpuAt <= 5000) {
+    return Promise.resolve(cachedGpu);
+  }
+  gpuProbeInFlight = true;
+  cachedGpuAt = now;
+  return new Promise((resolve) => {
+    try {
+      execFile(
+        "nvidia-smi",
+        ["--query-gpu=name,utilization.gpu,memory.used,memory.total", "--format=csv,noheader,nounits"],
+        { encoding: "utf8", timeout: 1200 },
+        (err, stdout) => {
+          gpuProbeInFlight = false;
+          cachedGpuAt = Date.now();
+          if (err) {
+            cachedGpu = { available: false, name: "CPU-only", utilizationPct: null, vramUsedMb: 0, vramTotalMb: 0 };
+          } else {
+            cachedGpu = parseNvidiaSmiOutput(stdout);
+          }
+          resolve(cachedGpu);
+        },
+      );
+    } catch {
+      gpuProbeInFlight = false;
+      cachedGpu = { available: false, name: "CPU-only", utilizationPct: null, vramUsedMb: 0, vramTotalMb: 0 };
+      resolve(cachedGpu);
+    }
+  });
+}
 
 /**
- * Sonda zasobów systemowych i GPU (nvidia-smi z krótkim cache 5 s, bez blokowania pętli audio).
+ * Sonda zasobów systemowych i GPU (nieblokujący execFile + cache 5 s, 0 ms blokowania pętli audio).
  */
 export function probeHardwareMetrics(force = false) {
   const totalRamGb = Number((os.totalmem() / (1024 ** 3)).toFixed(2));
   const freeRamGb = Number((os.freemem() / (1024 ** 3)).toFixed(2));
   const usedRamPct = Math.round(((totalRamGb - freeRamGb) / Math.max(0.1, totalRamGb)) * 100);
   const now = Date.now();
-  if (force || now - cachedGpuAt > 5000) {
-    cachedGpuAt = now;
-    try {
-      const out = execFileSync(
-        "nvidia-smi",
-        ["--query-gpu=name,utilization.gpu,memory.used,memory.total", "--format=csv,noheader,nounits"],
-        { encoding: "utf8", timeout: 1200, stdio: ["ignore", "pipe", "ignore"] },
-      ).trim();
-      if (out) {
-        const [name, util, memUsed, memTotal] = out.split(/\r?\n/)[0].split(",").map((s) => s.trim());
-        cachedGpu = {
-          available: true,
-          name,
-          utilizationPct: Number(util) || 0,
-          vramUsedMb: Number(memUsed) || 0,
-          vramTotalMb: Number(memTotal) || 0,
-        };
-      } else {
-        cachedGpu = { available: false, name: "CPU-only", utilizationPct: null, vramUsedMb: 0, vramTotalMb: 0 };
-      }
-    } catch {
-      cachedGpu = { available: false, name: "CPU-only", utilizationPct: null, vramUsedMb: 0, vramTotalMb: 0 };
-    }
+  if (force || cachedGpuAt === 0 || now - cachedGpuAt > 5000) {
+    void refreshHardwareMetricsAsync(force);
   }
   return {
     cpuCores: os.cpus().length,

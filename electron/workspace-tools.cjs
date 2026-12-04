@@ -62,16 +62,72 @@ const WORKSPACE_SENSITIVE_PATTERNS = [
   /\.(?:pem|key|p12|pfx|jks|keystore|kdbx)$/i,
 ];
 
-function assertSafeWorkspaceFile(root, target, mode = "read") {
-  const rel = path.relative(root, target).replace(/\\/g, "/").replace(/^\.\//, "");
-  if (mode !== "read" && (rel === ".git" || rel.startsWith(".git/"))) {
+function checkRelSafety(rel, mode) {
+  const clean = String(rel || "").replace(/\\/g, "/").replace(/^\.\//, "");
+  if (mode !== "read" && (clean === ".git" || clean.startsWith(".git/"))) {
     throw new Error("Zapis wewnątrz katalogu wewnętrznego .git/ jest zablokowany przez politykę bezpieczeństwa.");
   }
+  if (/^\.git\/(?:config|hooks(?:\/|$))/i.test(clean)) {
+    throw new Error("Dostęp do konfiguracji i hooków .git/ jest zablokowany przez politykę bezpieczeństwa.");
+  }
   for (const re of WORKSPACE_SENSITIVE_PATTERNS) {
-    if (re.test(rel)) {
-      throw new Error(`Operacja (${mode}) na wrażliwym pliku sekretów („${rel}”) jest zablokowana przez politykę bezpieczeństwa.`);
+    if (re.test(clean)) {
+      throw new Error(`Operacja (${mode}) na wrażliwym pliku sekretów („${clean}”) jest zablokowana przez politykę bezpieczeństwa.`);
     }
   }
+}
+
+function assertSafeWorkspaceFile(root, target, mode = "read") {
+  const absRoot = path.resolve(root);
+  const absTarget = path.resolve(target);
+  const rel = path.relative(absRoot, absTarget);
+  checkRelSafety(rel, mode);
+  const realRoot = fs.existsSync(absRoot) ? fs.realpathSync(absRoot) : absRoot;
+
+  const resolvePhysical = (p) => {
+    try {
+      const st = fs.lstatSync(p);
+      if (st.isSymbolicLink() && !fs.existsSync(p)) {
+        const rawLink = fs.readlinkSync(p);
+        const parentDir = path.dirname(p);
+        const realParent = fs.existsSync(parentDir) ? fs.realpathSync(parentDir) : resolvePhysical(parentDir);
+        return path.resolve(realParent, rawLink);
+      }
+      if (fs.existsSync(p)) return fs.realpathSync(p);
+    } catch {
+      /* fallback to existing ancestor */
+    }
+    const parts = [];
+    let cur = p;
+    while (!fs.existsSync(cur)) {
+      const parent = path.dirname(cur);
+      if (parent === cur) break;
+      parts.unshift(path.basename(cur));
+      cur = parent;
+    }
+    let realAnc = cur;
+    try {
+      const st = fs.lstatSync(cur);
+      if (st.isSymbolicLink() && !fs.existsSync(cur)) {
+        const rawLink = fs.readlinkSync(cur);
+        const parentDir = path.dirname(cur);
+        const realParent = fs.existsSync(parentDir) ? fs.realpathSync(parentDir) : parentDir;
+        realAnc = path.resolve(realParent, rawLink);
+      } else if (fs.existsSync(cur)) {
+        realAnc = fs.realpathSync(cur);
+      }
+    } catch {
+      if (fs.existsSync(cur)) realAnc = fs.realpathSync(cur);
+    }
+    return path.join(realAnc, ...parts);
+  };
+
+  const realTarget = resolvePhysical(absTarget);
+  const realRel = path.relative(realRoot, realTarget);
+  if (realRel === ".." || realRel.startsWith(`..${path.sep}`) || realRel.startsWith("../") || path.isAbsolute(realRel)) {
+    throw new Error("Ścieżka wychodzi poza katalog roboczy przez dowiązanie symboliczne.");
+  }
+  checkRelSafety(realRel, mode);
 }
 
 function inside(root, requested = ".") {
@@ -145,9 +201,23 @@ function safeArgs(input, command = "", workspaceRoot = null) {
     throw new Error("Ta operacja jest zablokowana przez politykę bezpieczeństwa.");
   }
   const cmd = String(command || "").toLowerCase();
-  if (cmd === "node") {
-    if (args.some((a) => /^(?:-e|--eval|-p|--print|--import|-r|--require|--loader|--experimental-loader)(?:=|$)/i.test(a))) {
-      throw new Error("Wykonywanie arbitralnego kodu inline w node (-e/-p/--import) jest zablokowane.");
+  if (cmd === "node" || cmd === "bun") {
+    let beforeScript = true;
+    for (const a of args) {
+      if (a === "--") {
+        beforeScript = false;
+        continue;
+      }
+      if (beforeScript && a.startsWith("-")) {
+        if (
+          /^(?:--eval|--print|--import|--require|--loader|--experimental-loader)(?:=|$)/i.test(a) ||
+          /^-(?!-)[a-z0-9]*[epri]/i.test(a)
+        ) {
+          throw new Error("Wykonywanie arbitralnego kodu inline w node (-e/-p/--import) jest zablokowane.");
+        }
+      } else if (!a.startsWith("-")) {
+        beforeScript = false;
+      }
     }
     if (workspaceRoot) {
       for (const a of args) {
@@ -155,13 +225,39 @@ function safeArgs(input, command = "", workspaceRoot = null) {
       }
     }
   }
-  if ((cmd === "npx" || cmd === "npm") && args.some((a) => /^(?:-y|--yes|-c|--call|--package|--prefix)(?:=|$)/i.test(a))) {
+  if (cmd === "python" || cmd === "python3") {
+    let beforeScript = true;
+    for (const a of args) {
+      if (a === "--") {
+        beforeScript = false;
+        continue;
+      }
+      if (beforeScript && a.startsWith("-")) {
+        if (/^-(?!-)[a-z0-9]*[ci]/i.test(a) || /^--(?:command|interactive)(?:=|$)/i.test(a)) {
+          throw new Error("Wykonywanie arbitralnego kodu inline w Pythonie (-c) jest zablokowane.");
+        }
+      } else if (!a.startsWith("-")) {
+        beforeScript = false;
+      }
+    }
+  }
+  if (cmd === "deno" && args.some((a) => String(a).toLowerCase() === "eval")) {
+    throw new Error("Wykonywanie kodu inline w deno (eval) jest zablokowane.");
+  }
+  if (
+    (cmd === "npx" || cmd === "npm") &&
+    args.some((a) => /^-(?!-)[a-z0-9]*[yc]/i.test(a) || /^--(?:yes|call|package|prefix)(?:=|$)/i.test(a))
+  ) {
     throw new Error("Automatyczne pobieranie i wykonywanie zewnętrznych pakietów npx/npm (-y/-c/--package) jest zablokowane.");
   }
   if (
     cmd === "git" &&
     (args[0] === "config" ||
-      args.some((a) => /^(?:-c|-C|--git-dir|--work-tree|--upload-pack|--receive-pack|--exec-path)(?:=|$)/i.test(a)))
+      args.some(
+        (a) =>
+          /^-[cC]/.test(a) ||
+          /^--(?:git-dir|work-tree|upload-pack|receive-pack|exec-path)(?:=|$)/i.test(a),
+      ))
   ) {
     throw new Error("Nadpisywanie konfiguracji lub katalogu git (-c/-C/--git-dir/--upload-pack) jest zablokowane.");
   }
@@ -175,8 +271,9 @@ function safeArgs(input, command = "", workspaceRoot = null) {
         (a) =>
           /^--privileged$/i.test(a) ||
           /^--(?:mount|pid|network|ipc|uts|cap-add|security-opt|device)(?:=|$)/i.test(a) ||
-          /^-v(?=.+|$)|^--volume(?:=|$)/i.test(a) ||
-          /^\/.*:/i.test(a),
+          /^-(?!-)[a-z0-9]*[dv]/i.test(a) ||
+          /^--volume(?:=|$)/i.test(a) ||
+          /^(?:\.{1,2}|~|\/).*:/i.test(a),
       )
     ) {
       throw new Error("Uruchamianie uprzywilejowanych kontenerów lub montowanie katalogów hosta w docker jest zablokowane.");
@@ -203,30 +300,77 @@ function assertReadOnlySql(rawQuery) {
   return stripped;
 }
 
+function parseIpv6Words(rawHost) {
+  let h = String(rawHost || "").toLowerCase().replace(/^\[|\]$/g, "").split("%")[0].replace(/\.+$/, "");
+  if (!h.includes(":")) return null;
+  const v4Tail = h.match(/:(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (v4Tail) {
+    const octets = v4Tail.slice(1).map(Number);
+    if (octets.some((n) => n > 255)) return null;
+    const hi = ((octets[0] << 8) | octets[1]).toString(16);
+    const lo = ((octets[2] << 8) | octets[3]).toString(16);
+    h = h.slice(0, v4Tail.index) + `:${hi}:${lo}`;
+    if (h.startsWith(":") && !h.startsWith("::")) h = `:${h}`;
+  }
+  const halves = h.split("::");
+  if (halves.length > 2) return null;
+  const parsePart = (part) => {
+    if (!part) return [];
+    const tokens = part.split(":");
+    if (tokens.some((t) => !/^[0-9a-f]{1,4}$/.test(t))) return null;
+    return tokens.map((t) => parseInt(t, 16));
+  };
+  const left = parsePart(halves[0]);
+  if (!left) return null;
+  if (halves.length === 1) return left.length === 8 ? left : null;
+  const right = parsePart(halves[1]);
+  if (!right) return null;
+  const missing = 8 - (left.length + right.length);
+  if (missing < 1) return null;
+  return [...left, ...Array(missing).fill(0), ...right];
+}
+
+function extractEmbeddedIpv4(rawHost) {
+  const w = parseIpv6Words(rawHost);
+  if (!w) return null;
+  const to4 = (hi, lo) => `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+  const z04 = w[0] === 0 && w[1] === 0 && w[2] === 0 && w[3] === 0 && w[4] === 0;
+  if (z04 && w[5] === 0xffff) return to4(w[6], w[7]);
+  if (w[0] === 0 && w[1] === 0 && w[2] === 0 && w[3] === 0 && w[4] === 0xffff && w[5] === 0) return to4(w[6], w[7]);
+  if (z04 && w[5] === 0 && (w[6] !== 0 || w[7] > 1)) return to4(w[6], w[7]);
+  if (w[0] === 0x0064 && w[1] === 0xff9b && w[2] === 0 && w[3] === 0 && w[4] === 0 && w[5] === 0) return to4(w[6], w[7]);
+  return null;
+}
+
 function assertSafeHttpTarget(url) {
-  const h = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  const h = url.hostname.toLowerCase().replace(/^\[|\]$/g, "").split("%")[0].replace(/\.+$/, "");
+  const v4 = extractEmbeddedIpv4(h) || h;
+  const w = parseIpv6Words(h);
+  const isEc2V6 = Boolean(w && w[0] === 0xfd00 && w[1] === 0x0ec2 && w[2] === 0 && w[3] === 0 && w[4] === 0 && w[5] === 0 && w[6] === 0 && w[7] === 0x0254);
   if (
     h === "metadata.google.internal" ||
-    h === "100.100.100.200" ||
-    /^169\.254\./.test(h) ||
+    h === "metadata.azure.com" ||
+    v4 === "100.100.100.200" ||
+    /^169\.254\./.test(v4) ||
+    isEc2V6 ||
     h === "fd00:ec2::254" ||
-    /^::ffff:169\.254\./.test(h) ||
-    /^::ffff:a9fe:/i.test(h)
+    Boolean(w && (w[0] & 0xffc0) === 0xfe80)
   ) {
     throw new Error("Adres metadanych chmury jest zablokowany (ochrona SSRF).");
   }
+  const isZeroLoop = Boolean(w && w.every((x) => x === 0)) || Boolean(w && w.slice(0, 7).every((x) => x === 0) && w[7] === 1);
   const isLoop =
-    h === "127.0.0.1" ||
     h === "localhost" ||
     h.endsWith(".localhost") ||
     h === "::1" ||
     h === "::" ||
-    h === "0.0.0.0" ||
-    /^127\./.test(h) ||
-    /^0\./.test(h) ||
-    /^::ffff:(?:127\.|0\.|7f)/i.test(h);
-  if (isLoop && (url.port === "3210" || url.port === "3220")) {
-    throw new Error("Bezpośredni dostęp narzędzia HTTP do wewnętrznych portów administracyjnych JARVIS (Site OS / Forge) jest zablokowany.");
+    v4 === "0.0.0.0" ||
+    v4 === "127.0.0.1" ||
+    /^127\./.test(v4) ||
+    /^0\./.test(v4) ||
+    isZeroLoop;
+  if (isLoop && ["3210", "3220", "3230", "11434", "47823"].includes(url.port)) {
+    throw new Error("Bezpośredni dostęp narzędzia HTTP do wewnętrznych portów usług JARVIS (Site OS / Forge / Live Voice / Browser Bridge / Ollama) jest zablokowany.");
   }
 }
 

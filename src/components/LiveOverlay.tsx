@@ -218,6 +218,7 @@ export default function LiveOverlay({
   const colabVoiceRef = useRef(colabVoice);
   const transcriptRef = useRef(transcript);
   const syncChatRef = useRef(syncChat);
+  const lastInteractionAtRef = useRef<number>(Date.now());
   personaRef.current = persona;
   unfilteredRef.current = unfilteredLive;
   stateRef.current = state;
@@ -236,6 +237,7 @@ export default function LiveOverlay({
       setThinkingElapsedMs(0);
       return;
     }
+    lastInteractionAtRef.current = Date.now();
     const t0 = Date.now();
     const iv = setInterval(() => setThinkingElapsedMs(Date.now() - t0), 100);
     return () => clearInterval(iv);
@@ -262,7 +264,13 @@ export default function LiveOverlay({
     const offTel = subscribeColabTelemetry(refreshBal);
 
     const hasModal = isModalServerlessUrl(store.settings.modalUrl) || isModalServerlessUrl(store.settings.modalVoiceUrl);
-    if (hasModal && !isActiveBrainColab(store.settings)) {
+    const modalActive =
+      hasModal &&
+      engineRef.current === "loop" &&
+      store.settings.provider === "modal" &&
+      !isActiveBrainColab(store.settings) &&
+      Date.now() - lastInteractionAtRef.current < 180_000;
+    if (modalActive) {
       void startModalWakeInBackground();
     } else if (isActiveBrainColab(store.settings)) {
       void checkActiveColabHealth(6500, { silent: true }).then((st) => {
@@ -279,11 +287,15 @@ export default function LiveOverlay({
         void checkActiveColabHealth(8000, { silent: true });
       }
     }, 20_000);
-    // Delikatny keep-alive Modal WYŁĄCZNIE gdy okno rozmowy na żywo jest otwarte (żeby nie zasypiał po 60 s pauzy!)
+    // Delikatny keep-alive Modal WYŁĄCZNIE gdy aktywnie rozmawiamy na Modal (< 180 s bezczynności)
     const modalWarmIv = setInterval(() => {
       if (
         document.visibilityState === "visible" &&
         stateRef.current !== "thinking" &&
+        engineRef.current === "loop" &&
+        store.settings.provider === "modal" &&
+        !isActiveBrainColab(store.settings) &&
+        Date.now() - lastInteractionAtRef.current < 180_000 &&
         (isModalServerlessUrl(store.settings.modalUrl) || isModalServerlessUrl(store.settings.modalVoiceUrl))
       ) {
         void keepModalWarmOnce();
@@ -299,6 +311,7 @@ export default function LiveOverlay({
   }, []);
 
   useEffect(() => {
+    lastInteractionAtRef.current = Date.now();
     const box = transcriptBoxRef.current;
     if (box) box.scrollTop = box.scrollHeight;
   }, [transcript]);

@@ -6,12 +6,14 @@
 // Liczba kroków i wywołań narzędzi jest ograniczona (anti-loop). Czysty rdzeń + wstrzykiwane
 // zależności → w pełni testowalny bez prawdziwych efektów ubocznych. S9-safe.
 
-import type { AgentPlan, PlanStep } from "./agentPlanner";
+import { validateDagSteps, type AgentPlan, type PlanStep } from "./agentPlanner";
 import type { ActionOutcome } from "./actionOutcome";
 import { confirmed, failed, draft, attempted } from "./actionOutcome";
 import { verifyRun, type RuntimeVerdict } from "./resultVerifier";
 import { classifyError, type RecoveryDecision } from "./recoveryPolicy";
 import type { Risk } from "./permissions";
+import { sanitizeFailReason } from "./aiHelpers";
+import { logError } from "./errorLog";
 
 export interface StepResult {
   id: string;
@@ -36,11 +38,21 @@ export interface RunResult {
   verdict: RuntimeVerdict;
 }
 
+export interface StepExecContext {
+  signal?: AbortSignal;
+  depArtifacts: Record<string, string>;
+}
+
 export interface RunDeps {
   toolExists: (name: string) => boolean;
   riskOf: (name: string) => Risk;
   /** Wykonanie kroku z narzędziem → ActionOutcome (+ opcjonalny output). Read = auto. */
-  execTool: (name: string, args: Record<string, unknown> | undefined, step: PlanStep) => Promise<{ outcome: ActionOutcome; output?: string }>;
+  execTool: (
+    name: string,
+    args: Record<string, unknown> | undefined,
+    step: PlanStep,
+    ctx?: StepExecContext,
+  ) => Promise<{ outcome: ActionOutcome; output?: string }>;
   /** Opcjonalny PRE-gate zgody (outbound / ryzykowny zapis). Brak → zgodę egzekwuje execTool/runTool. */
   requestConsent?: (step: PlanStep, risk: Risk) => Promise<boolean>;
   /** Durable checkpoint przed uruchomieniem narzędzia; wyjątek blokuje wykonanie. */
@@ -51,6 +63,10 @@ export interface RunDeps {
   now?: () => number;
   /** Pauza nie przerywa trwającego działania; blokuje start kolejnego kroku lub próby. */
   shouldStop?: () => boolean;
+  /** Natychmiastowe przerwanie żądań w locie (np. STOP). */
+  signal?: AbortSignal;
+  /** Równoległość dla niezależnych kroków `read` (domyślnie 1 — kolejność deterministyczna). */
+  concurrency?: number;
   maxSteps?: number;
   maxToolCalls?: number;
   /** Polityka samonaprawy: gdy krok rzuci błąd, decyduje o retry/replan/abort. Bez niej brak retry. */
@@ -117,7 +133,28 @@ function needsConsent(risk: Risk, step: PlanStep): boolean {
 export async function runPlan(plan: AgentPlan, deps: RunDeps): Promise<RunResult> {
   const maxSteps = deps.maxSteps ?? DEFAULT_MAX_STEPS;
   const maxToolCalls = deps.maxToolCalls ?? DEFAULT_MAX_TOOL_CALLS;
+  const concurrency = Math.max(1, Math.min(4, Math.floor(deps.concurrency ?? 1)));
+  const effectiveConcurrency = deps.beforeTool ? 1 : concurrency;
   const steps = (plan.steps || []).slice(0, maxSteps);
+
+  // Walidacja DAG PRZED wykonaniem jakiegokolwiek narzędzia (cykle, duplikaty id, wiszące zależności).
+  const dag = validateDagSteps(steps);
+  if (!dag.ok) {
+    const reason = sanitizeFailReason(dag.errors.join("; "));
+    const failedSteps: StepResult[] = steps.map((s) => ({
+      id: s.id,
+      intent: s.intent,
+      tool: s.tool,
+      outcome: failed(reason),
+      reason: "niepoprawny graf DAG",
+    }));
+    const verdict = verifyRun({
+      goal: plan.goal,
+      steps: failedSteps.map((s) => ({ id: s.id, intent: s.intent, outcome: s.outcome, skipped: false })),
+    });
+    return { status: "failed", steps: failedSteps, toolCalls: 0, summary: verdict.summary, verdict };
+  }
+
   const order = topoOrder(steps);
   const total = order.length;
   const results = new Map<string, StepResult>();
@@ -127,8 +164,21 @@ export async function runPlan(plan: AgentPlan, deps: RunDeps): Promise<RunResult
   let stoppedByLimit = false;
   let stoppedByRequest = false;
 
+  const isStopped = (): boolean => Boolean(deps.signal?.aborted || deps.shouldStop?.());
+
   const depConfirmed = (step: PlanStep): boolean =>
     (step.dependsOn || []).every((d) => results.get(d)?.outcome.state === "CONFIRMED");
+
+  const collectDepArtifacts = (step: PlanStep): Record<string, string> => {
+    const artifacts: Record<string, string> = {};
+    for (const d of step.dependsOn || []) {
+      const r = results.get(d);
+      if (r?.outcome.state === "CONFIRMED" && typeof r.output === "string") {
+        artifacts[d] = r.output;
+      }
+    }
+    return artifacts;
+  };
 
   // Policz jeden krok do StepResult (mutuje toolCalls/stoppedByLimit przez domknięcie).
   const evalStep = async (step: PlanStep): Promise<StepResult | null> => {
@@ -145,7 +195,7 @@ export async function runPlan(plan: AgentPlan, deps: RunDeps): Promise<RunResult
       const ok = await deps.requestConsent(step, risk);
       if (!ok) return { ...base, outcome: draft("brak zgody użytkownika"), skipped: true, reason: "brak zgody" };
     }
-    if (deps.shouldStop?.()) { stoppedByRequest = true; return null; }
+    if (isStopped()) { stoppedByRequest = true; return null; }
     // Limit wywołań narzędzi (anti-loop) — reszta kroków zostaje pominięta.
     if (toolCalls >= maxToolCalls) {
       stoppedByLimit = true;
@@ -153,25 +203,38 @@ export async function runPlan(plan: AgentPlan, deps: RunDeps): Promise<RunResult
     }
     // Checkpoint zapisuje się przed jakimkolwiek efektem ubocznym; jego błąd nie może być ponowiony jako błąd narzędzia.
     if (deps.beforeTool) await deps.beforeTool(step, risk);
-    if (deps.shouldStop?.()) { stoppedByRequest = true; return null; }
+    if (isStopped()) { stoppedByRequest = true; return null; }
     // Wykonanie z bezpieczną samonaprawą: chwilowy błąd odczytu → retry z backoff.
     // Outbound NIGDY nie jest ponawiany automatycznie (recoveryPolicy zwróci wtedy ask_user).
     const maxAttempts = Math.max(1, deps.maxToolAttempts ?? 3);
     let attempt = 0;
     let lastReason: string | undefined;
+    const depArtifacts = collectDepArtifacts(step);
     for (;;) {
-      if (deps.shouldStop?.()) { stoppedByRequest = true; return null; }
+      if (isStopped()) { stoppedByRequest = true; return null; }
+      if (toolCalls >= maxToolCalls) {
+        stoppedByLimit = true;
+        return { ...base, outcome: draft("limit wywołań narzędzi"), skipped: true, reason: "limit narzędzi" };
+      }
       try {
         toolCalls += 1;
-        const { outcome, output } = await deps.execTool(step.tool, step.arguments, step);
+        const { outcome, output } = await deps.execTool(step.tool, step.arguments, step, {
+          signal: deps.signal,
+          depArtifacts,
+        });
         return { ...base, outcome, output, skipped: outcome.state === "DRAFT" || undefined, reason: outcome.state === "DRAFT" ? outcome.evidence?.message : lastReason };
       } catch (e) {
+        logError("agentRun", e, step.tool);
+        if (isStopped()) { stoppedByRequest = true; return null; }
         // Przy zapisie/akcji zewnętrznej wyjątek mógł wystąpić po efekcie ubocznym.
         // Nie ponawiaj i nie twierdź, że działanie na pewno się nie powiodło.
         if (risk !== "read") return { ...base, outcome: attempted(step.tool, "Wystąpił błąd po rozpoczęciu działania. Sprawdź wynik przed ponowieniem."), reason: "niepewny wynik" };
-        if (!deps.recover) return { ...base, outcome: failed(e instanceof Error ? e.message : "błąd narzędzia"), reason: "błąd narzędzia" };
+        if (!deps.recover) {
+          const safeMsg = sanitizeFailReason(e instanceof Error ? e.message : "błąd narzędzia");
+          return { ...base, outcome: failed(safeMsg), reason: "błąd narzędzia" };
+        }
         const decision = deps.recover(e, risk, attempt);
-        lastReason = decision.reason;
+        lastReason = sanitizeFailReason(decision.reason);
         if (risk === "read" && decision.action === "retry_backoff" && attempt + 1 < maxAttempts && toolCalls < maxToolCalls) {
           attempt += 1;
           if (decision.delayMs > 0 && deps.sleep) await deps.sleep(decision.delayMs);
@@ -179,25 +242,83 @@ export async function runPlan(plan: AgentPlan, deps: RunDeps): Promise<RunResult
         }
         // Brak retry (np. outbound / zły argument / trwały błąd) → zapisz wynik z czytelnym powodem.
         const kind = classifyError(e);
-        const out = kind === "consent_denied" ? draft(decision.reason) : failed(decision.reason);
-        return { ...base, outcome: out, skipped: decision.action === "skip", reason: decision.reason };
+        const out = kind === "consent_denied" ? draft(lastReason) : failed(lastReason);
+        return { ...base, outcome: out, skipped: decision.action === "skip", reason: lastReason };
       }
     }
   };
 
-  let pos = 0;
-  for (const step of order) {
-    if (deps.shouldStop?.()) { stoppedByRequest = true; break; }
-    pos += 1;
-    // Wznowienie: krok już potwierdzony, rozpoczęty lub nieudany NIE wykonuje się ponownie —
-    // brak podwójnych działań; jego wynik z seeda zostaje i liczy się do zależności.
-    const seeded = results.get(step.id);
-    if (seeded && (seeded.outcome.state === "CONFIRMED" || seeded.outcome.state === "ATTEMPTED" || seeded.outcome.state === "FAILED")) continue;
-    if (deps.onStatus) deps.onStatus(`${short(step.intent)} — krok ${pos} z ${total}`);
-    const r = await evalStep(step);
-    if (!r) break;
-    results.set(step.id, r);
-    if (deps.onStep) await deps.onStep(r); // trwały zapis postępu (durable goals)
+  if (effectiveConcurrency <= 1) {
+    let pos = 0;
+    for (const step of order) {
+      if (isStopped()) { stoppedByRequest = true; break; }
+      pos += 1;
+      // Wznowienie: krok już potwierdzony, rozpoczęty lub nieudany NIE wykonuje się ponownie —
+      // brak podwójnych działań; jego wynik z seeda zostaje i liczy się do zależności.
+      const seeded = results.get(step.id);
+      if (seeded && (seeded.outcome.state === "CONFIRMED" || seeded.outcome.state === "ATTEMPTED" || seeded.outcome.state === "FAILED")) continue;
+      if (deps.onStatus) deps.onStatus(`${short(step.intent)} — krok ${pos} z ${total}`);
+      const r = await evalStep(step);
+      if (!r) break;
+      results.set(step.id, r);
+      if (deps.onStep) await deps.onStep(r); // trwały zapis postępu (durable goals)
+    }
+  } else {
+    const done = new Set<string>();
+    let pos = 0;
+    for (const step of order) {
+      const seeded = results.get(step.id);
+      if (seeded && (seeded.outcome.state === "CONFIRMED" || seeded.outcome.state === "ATTEMPTED" || seeded.outcome.state === "FAILED")) {
+        done.add(step.id);
+        pos += 1;
+      }
+    }
+
+    while (done.size < order.length) {
+      if (isStopped()) { stoppedByRequest = true; break; }
+      const ready = order.filter(
+        (s) => !done.has(s.id) && (s.dependsOn || []).every((d) => done.has(d)),
+      );
+      if (!ready.length) break;
+
+      const parallelReads = ready.filter(
+        (s) =>
+          s.tool &&
+          depConfirmed(s) &&
+          deps.toolExists(s.tool) &&
+          deps.riskOf(s.tool) === "read" &&
+          !needsConsent("read", s),
+      );
+
+      let batch: PlanStep[];
+      if (parallelReads.length > 0) {
+        const availableBudget = Math.max(1, maxToolCalls - toolCalls);
+        batch = parallelReads.slice(0, Math.min(effectiveConcurrency, availableBudget));
+      } else {
+        batch = [ready[0]];
+      }
+
+      if (deps.onStatus) {
+        deps.onStatus(`${short(batch[0].intent)} — krok ${Math.min(total, pos + 1)} z ${total}`);
+      }
+
+      const batchOut = await Promise.all(
+        batch.map(async (step) => ({ step, r: await evalStep(step) })),
+      );
+      pos += batch.length;
+
+      let abortedInBatch = false;
+      for (const { step, r } of batchOut) {
+        if (!r) {
+          abortedInBatch = true;
+          continue;
+        }
+        results.set(step.id, r);
+        done.add(step.id);
+        if (deps.onStep) await deps.onStep(r);
+      }
+      if (abortedInBatch) break;
+    }
   }
 
   const ordered = order.map((s) => results.get(s.id)).filter(Boolean) as StepResult[];
@@ -225,8 +346,14 @@ const VERIFIED_LOCAL_READS = new Set(["list_tasks", "list_notes", "list_shopping
  * ATTEMPTED, aby wznowienie nie wykonało go ponownie bez sprawdzenia użytkownika.
  */
 export function makeDefaultExecTool(runTool: (name: string, input: unknown) => Promise<string>, riskOf: (name: string) => Risk) {
-  return async (name: string, args: Record<string, unknown> | undefined, _step: PlanStep): Promise<{ outcome: ActionOutcome; output?: string }> => {
+  return async (
+    name: string,
+    args: Record<string, unknown> | undefined,
+    _step: PlanStep,
+    _ctx?: StepExecContext,
+  ): Promise<{ outcome: ActionOutcome; output?: string }> => {
     void _step;
+    void _ctx;
     const out = await runTool(name, args ?? {});
     const text = typeof out === "string" ? out : "";
     const trimmed = text.trim();

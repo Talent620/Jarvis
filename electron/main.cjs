@@ -416,24 +416,25 @@ async function googleAccess() {
   return googleDesk.refreshAccessToken(t);
 }
 
+// Zaufane źródło IPC: wyłącznie główna ramka naszego okna ładująca plik z dist/.
+const appDistDir = path.resolve(__dirname, "../dist");
+const isTrustedIpc = (event) => {
+  try {
+    if (!mainWindow || mainWindow.isDestroyed()) return false;
+    if (event?.sender !== mainWindow.webContents) return false;
+    if (event?.senderFrame && event.senderFrame !== mainWindow.webContents.mainFrame) return false;
+    const url = event?.senderFrame?.url || event?.sender?.getURL?.() || "";
+    if (!url.startsWith("file://")) return false;
+    const target = path.resolve(fileURLToPath(url));
+    const rel = path.relative(appDistDir, target);
+    return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+  } catch {
+    return false;
+  }
+};
+
 function registerDesktopControl() {
-  // Zaufane źródło IPC: wyłącznie główna ramka naszego okna ładująca plik z dist/.
-  const appDistDir = path.resolve(__dirname, "../dist");
   const verifiedUpdatePaths = new Set();
-  const isTrustedIpc = (event) => {
-    try {
-      if (!mainWindow || mainWindow.isDestroyed()) return false;
-      if (event?.sender !== mainWindow.webContents) return false;
-      if (event?.senderFrame && event.senderFrame !== mainWindow.webContents.mainFrame) return false;
-      const url = event?.senderFrame?.url || event?.sender?.getURL?.() || "";
-      if (!url.startsWith("file://")) return false;
-      const target = path.resolve(fileURLToPath(url));
-      const rel = path.relative(appDistDir, target);
-      return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
-    } catch {
-      return false;
-    }
-  };
   const workspaceTools = createWorkspaceTools({
     root: path.join(app.getPath("documents"), "JARVIS Workspace"),
     openExternal: (url) => shell.openExternal(url),
@@ -1300,24 +1301,24 @@ if (!gotLock) {
       /* skrót zajęty przez inny program — trudno */
     }
     ipcMain.handle("jarvis:clipwatch", (event, enabled) => {
-      if (!mainWindow || mainWindow.isDestroyed() || event?.sender !== mainWindow.webContents) return false;
+      if (!isTrustedIpc(event)) return false;
       setClipWatch(!!enabled);
       return true;
     });
     ipcMain.handle("jarvis:consume-deep-link", (event) => {
-      if (!mainWindow || mainWindow.isDestroyed() || event?.sender !== mainWindow.webContents) return "";
+      if (!isTrustedIpc(event)) return "";
       const out = pendingDeepLink || "";
       pendingDeepLink = "";
       return out;
     });
     ipcMain.handle("jarvis:browser-bridge", (event, payload) => {
-      if (!mainWindow || mainWindow.isDestroyed() || event?.sender !== mainWindow.webContents) {
+      if (!isTrustedIpc(event)) {
         return { ok: false, error: "err:forbidden" };
       }
       return getBrowserBridge().command(payload || {});
     });
     ipcMain.handle("jarvis:monitor-command", async (event, payload) => {
-      if (!mainWindow || mainWindow.isDestroyed() || event?.sender !== mainWindow.webContents) {
+      if (!isTrustedIpc(event)) {
         return { ok: false, error: "err:forbidden" };
       }
       try {
@@ -1334,7 +1335,7 @@ if (!gotLock) {
       }
     });
     ipcMain.handle("jarvis:monitor-connectors", async (event, payload) => {
-      if (!mainWindow || mainWindow.isDestroyed() || event?.sender !== mainWindow.webContents) {
+      if (!isTrustedIpc(event)) {
         return { ok: false, error: "err:forbidden" };
       }
       try {

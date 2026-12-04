@@ -21,7 +21,7 @@ import { createAsrEngine } from "./asr.mjs";
 import { DEFAULT_PROFILES_PATH, loadVoiceProfiles, probeHardwareMetrics, redactSecrets, REPO_ROOT } from "./config.mjs";
 import { buildVoiceTurnPrompt, cleanForSpokenPolish, getVoicePersonaSystemPrompt, streamVoiceLlm } from "./llm.mjs";
 import { createLiveMemoryStore } from "./memory.mjs";
-import { normalizeMode, routeVoiceIntent } from "./router.mjs";
+import { isShortGreetingOrAck, normalizeMode, routeVoiceIntent } from "./router.mjs";
 import { createVoiceToolBridge } from "./tools.mjs";
 import { createTtsEngine } from "./tts.mjs";
 import { StreamingVad } from "./vad.mjs";
@@ -163,9 +163,87 @@ export function framePcmAudioPacket(turnId, sampleRate, pcmBuf) {
   return Buffer.concat([hdr, pcmBuf]);
 }
 
+function parseIpv6Hextets(rawHost) {
+  let h = String(rawHost || "").toLowerCase().replace(/^\[|\]$/g, "").split("%")[0].replace(/\.+$/, "");
+  if (!h.includes(":")) return null;
+  const v4Tail = h.match(/:(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (v4Tail) {
+    const octets = v4Tail.slice(1).map(Number);
+    if (octets.some((n) => n > 255)) return null;
+    const hi = ((octets[0] << 8) | octets[1]).toString(16);
+    const lo = ((octets[2] << 8) | octets[3]).toString(16);
+    h = h.slice(0, v4Tail.index) + `:${hi}:${lo}`;
+    if (h.startsWith(":") && !h.startsWith("::")) h = `:${h}`;
+  }
+  const halves = h.split("::");
+  if (halves.length > 2) return null;
+  const parsePart = (part) => {
+    if (!part) return [];
+    const tokens = part.split(":");
+    if (tokens.some((t) => !/^[0-9a-f]{1,4}$/.test(t))) return null;
+    return tokens.map((t) => parseInt(t, 16));
+  };
+  const left = parsePart(halves[0]);
+  if (!left) return null;
+  if (halves.length === 1) return left.length === 8 ? left : null;
+  const right = parsePart(halves[1]);
+  if (!right) return null;
+  const missing = 8 - (left.length + right.length);
+  if (missing < 1) return null;
+  return [...left, ...Array(missing).fill(0), ...right];
+}
+
+function extractEmbeddedIpv4(rawHost) {
+  const w = parseIpv6Hextets(rawHost);
+  if (!w) return null;
+  const to4 = (hi, lo) => `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+  const z04 = w[0] === 0 && w[1] === 0 && w[2] === 0 && w[3] === 0 && w[4] === 0;
+  if (z04 && w[5] === 0xffff) return to4(w[6], w[7]);
+  if (w[0] === 0 && w[1] === 0 && w[2] === 0 && w[3] === 0 && w[4] === 0xffff && w[5] === 0) return to4(w[6], w[7]);
+  if (z04 && w[5] === 0 && (w[6] !== 0 || w[7] > 1)) return to4(w[6], w[7]);
+  if (w[0] === 0x0064 && w[1] === 0xff9b && w[2] === 0 && w[3] === 0 && w[4] === 0 && w[5] === 0) return to4(w[6], w[7]);
+  return null;
+}
+
+function isForbiddenEndpointUrl(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl || "").trim());
+    if (u.protocol !== "https:" && u.protocol !== "http:") return true;
+    if (u.username || u.password) return true;
+    const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, "").split("%")[0].replace(/\.+$/, "");
+    const unwrapped = extractEmbeddedIpv4(h) || (h.startsWith("::ffff:") ? h.slice(7) : h);
+    const w = parseIpv6Hextets(h);
+    const isEc2V6 = Boolean(w && w[0] === 0xfd00 && w[1] === 0x0ec2 && w[2] === 0 && w[3] === 0 && w[4] === 0 && w[5] === 0 && w[6] === 0 && w[7] === 0x0254);
+    if (
+      unwrapped === "metadata.google.internal" ||
+      unwrapped === "metadata.azure.com" ||
+      h === "metadata.google.internal" ||
+      h === "metadata.azure.com" ||
+      unwrapped === "169.254.169.254" ||
+      unwrapped.startsWith("169.254.") ||
+      unwrapped === "100.100.100.200" ||
+      unwrapped === "fd00:ec2::254" ||
+      isEc2V6 ||
+      Boolean(w && (w[0] & 0xffc0) === 0xfe80)
+    ) {
+      return true;
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+function percentile(values, q) {
+  if (!Array.isArray(values) || values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const pos = Math.min(sorted.length - 1, Math.max(0, Math.ceil((q / 100) * sorted.length) - 1));
+  return Math.round(sorted[pos] * 100) / 100;
+}
+
 /**
  * Parsuje 1-linijkowy kod parowania z Google Colab (`jarvis-colab://<host>?token=...&model=...`
- * lub `https://<host>#token=...&model=...`). Odrzuca nieprawidłowe protokoły.
+ * lub `https://<host>#token=...&model=...`). Odrzuca nieprawidłowe protokoły oraz adresy metadanych/SSRF.
  */
 export function parseColabPairingInput(raw) {
   const trimmed = String(raw || "").trim();
@@ -177,6 +255,9 @@ export function parseColabPairingInput(raw) {
     const u = new URL(normalized.includes("://") ? normalized : `https://${normalized}`);
     if (u.protocol !== "https:" && u.protocol !== "http:") {
       return { ok: false, error: "Dozwolony jest wyłącznie protokół HTTPS lub HTTP." };
+    }
+    if (isForbiddenEndpointUrl(u.toString())) {
+      return { ok: false, error: "Odrzucono zablokowany adres endpointu (metadane/SSRF)." };
     }
     let token = (u.searchParams.get("token") || "").trim();
     let model = (u.searchParams.get("model") || "").trim();
@@ -257,6 +338,7 @@ export function createLiveVoiceServer(opts = {}) {
           authorization: `Bearer ${apiKey}`,
           "x-colab-token": apiKey,
         },
+        redirect: "manual",
         signal: ctrl.signal,
       });
       if (!res.ok) {
@@ -290,6 +372,21 @@ export function createLiveVoiceServer(opts = {}) {
     activeProvider: profilesConfig.profiles?.FAST?.provider || "ollama",
     fellBack: false,
   };
+
+  const metricsHistory = [];
+  const recordTurnMetrics = (entry) => {
+    metricsHistory.push({ at: Date.now(), ...entry });
+    if (metricsHistory.length > 100) metricsHistory.shift();
+  };
+  const computeMetricsSummary = () => ({
+    count: metricsHistory.length,
+    ttftP50Ms: percentile(metricsHistory.map((m) => m.ttftMs), 50),
+    ttftP95Ms: percentile(metricsHistory.map((m) => m.ttftMs), 95),
+    ttfaP50Ms: percentile(metricsHistory.map((m) => m.totalFirstAudioMs), 50),
+    ttfaP95Ms: percentile(metricsHistory.map((m) => m.totalFirstAudioMs), 95),
+    totalTurnP50Ms: percentile(metricsHistory.map((m) => m.totalTurnMs), 50),
+    totalTurnP95Ms: percentile(metricsHistory.map((m) => m.totalTurnMs), 95),
+  });
 
   function isAllowedRemoteIp(addr) {
     if (isLoopbackAddress(addr)) return true;
@@ -351,6 +448,7 @@ export function createLiveVoiceServer(opts = {}) {
         asr: asrEngine.capabilities,
         tts: ttsEngine.capabilities,
         lastMetrics,
+        metricsSummary: computeMetricsSummary(),
       });
     }
 
@@ -411,6 +509,9 @@ export function createLiveVoiceServer(opts = {}) {
           profilesConfig.active_mode = normalizeMode(body.mode).toLowerCase();
         }
         if ("manualModel" in body) {
+          if (body.manualModel && body.manualEndpoint && isForbiddenEndpointUrl(body.manualEndpoint)) {
+            return replyJson(req, res, 400, { ok: false, error: "Odrzucono zablokowany adres endpointu modelu." });
+          }
           profilesConfig.manual_model_override = body.manualModel
             ? {
                 model: String(body.manualModel).trim(),
@@ -654,7 +755,10 @@ export function createLiveVoiceServer(opts = {}) {
       const cfmMatch = pathname.match(/^\/api\/confirm\/([^/]+)$/);
       if (req.method === "POST" && cfmMatch) {
         const body = await readJsonBody(req);
-        const resCfm = await toolBridge.resolveConfirmation(decodeURIComponent(cfmMatch[1]), Boolean(body.approved));
+        const resCfm = await toolBridge.resolveConfirmation(decodeURIComponent(cfmMatch[1]), Boolean(body.approved), {
+          sessionId: String(body.sessionId || "").trim(),
+          requireSessionMatch: true,
+        });
         return replyJson(req, res, 200, resCfm);
       }
 
@@ -662,19 +766,33 @@ export function createLiveVoiceServer(opts = {}) {
         return replyJson(req, res, 200, {
           ok: true,
           metrics: lastMetrics,
+          metricsSummary: computeMetricsSummary(),
           hardware: probeHardwareMetrics(),
           memory: memoryStore.stats(),
         });
       }
 
-      return sendJson(req, res, 404, { ok: false, error: "Not found" });
+      return replyJson(req, res, 404, { ok: false, error: "Not found" });
     } catch (err) {
-      return sendJson(req, res, 500, { ok: false, error: redactSecrets(err instanceof Error ? err.message : String(err)) });
+      return replyJson(req, res, 500, { ok: false, error: redactSecrets(err instanceof Error ? err.message : String(err)) });
     }
   });
 
   // === Full-Duplex WebSocket Server (/ws/live) ===
   const wss = new WebSocketServer({ noServer: true, maxPayload: 4 * 1024 * 1024 });
+  let warmupAbort = null;
+
+  const heartbeatInterval = setInterval(() => {
+    for (const client of wss.clients) {
+      if (client.isAlive === false) {
+        try { client.terminate(); } catch { /* ignore */ }
+        continue;
+      }
+      client.isAlive = false;
+      try { client.ping(); } catch { /* ignore */ }
+    }
+  }, 30_000);
+  heartbeatInterval.unref?.();
 
   server.on("upgrade", (req, socket, head) => {
     const urlObj = new URL(req.url || "/", `http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${port || 3230}`);
@@ -696,6 +814,8 @@ export function createLiveVoiceServer(opts = {}) {
   wss.on("connection", (ws, _req, urlObj) => {
     const sessionId = urlObj.searchParams.get("sessionId") || `live_${Date.now()}`;
     memoryStore.ensureSession(sessionId);
+    ws.isAlive = true;
+    ws.on("pong", () => { ws.isAlive = true; });
 
     const vad = new StreamingVad({
       ...profilesConfig.vad,
@@ -707,12 +827,37 @@ export function createLiveVoiceServer(opts = {}) {
     let preferredTtsEngine = profilesConfig.tts?.engine || "auto";
     let muted = false;
     let assistantSpeaking = false;
+    let clientPlaybackActive = false;
+    let playbackTailTimer = null;
+    let lastTtsEndedTurnId = 0;
     let activeTurnId = 0;
+    let asrSeq = 0;
     let activeAbort = null;
     let activeSpokenSentences = [];
     let activeTurnMeta = null;
     let pendingHintText = null;
     let pendingImage = null;
+
+    const clearPlaybackTail = () => {
+      if (playbackTailTimer) {
+        clearTimeout(playbackTailTimer);
+        playbackTailTimer = null;
+      }
+      clientPlaybackActive = false;
+    };
+
+    const schedulePlaybackTail = (endedTurnId, audioBytes) => {
+      clearPlaybackTail();
+      lastTtsEndedTurnId = endedTurnId;
+      if (!audioBytes || audioBytes <= 0) return;
+      clientPlaybackActive = true;
+      const tailMs = Math.min(2500, Math.max(150, Math.round((audioBytes / 48000) * 1000)));
+      playbackTailTimer = setTimeout(() => {
+        clientPlaybackActive = false;
+        playbackTailTimer = null;
+      }, tailMs);
+      playbackTailTimer.unref?.();
+    };
 
     const sendEvent = (obj) => {
       if (ws.readyState === ws.OPEN) {
@@ -733,6 +878,7 @@ export function createLiveVoiceServer(opts = {}) {
       const hadActive = Boolean(activeAbort || assistantSpeaking);
       activeTurnId += 1;
       assistantSpeaking = false;
+      clearPlaybackTail();
 
       if (activeAbort) {
         try { activeAbort.abort(); } catch { /* ignore */ }
@@ -774,6 +920,8 @@ export function createLiveVoiceServer(opts = {}) {
       // Jeśli trwała poprzednia tura, natychmiast ją przerwij (pełny full-duplex)
       if (activeAbort || assistantSpeaking) {
         triggerBargeIn("new_utterance");
+      } else if (clientPlaybackActive) {
+        clearPlaybackTail();
       }
 
       const turnId = ++activeTurnId;
@@ -788,7 +936,10 @@ export function createLiveVoiceServer(opts = {}) {
       const pendingCfm = toolBridge.getPendingForSession(sessionId);
       if (pendingCfm && (VOICE_CONFIRM_YES_RE.test(cleanText) || VOICE_CONFIRM_NO_RE.test(cleanText))) {
         const approved = VOICE_CONFIRM_YES_RE.test(cleanText);
-        const resCfm = await toolBridge.resolveConfirmation(pendingCfm.confirmationId, approved);
+        const resCfm = await toolBridge.resolveConfirmation(pendingCfm.confirmationId, approved, {
+          sessionId,
+          requireSessionMatch: true,
+        });
         sendEvent({ type: "tool_result", turnId, confirmationId: pendingCfm.confirmationId, ...resCfm });
         await speakDirectReply(turnId, resCfm.summary, abortCtrl.signal, { mode: "FAST", model: "security_gate", turnStart, vadMs, asrMs });
         return;
@@ -797,7 +948,7 @@ export function createLiveVoiceServer(opts = {}) {
       // 2) Zapisz wypowiedź użytkownika w pamięci krótkoterminowej (SQLite)
       memoryStore.saveTurn(sessionId, { role: "user", content: cleanText, mode: requestedMode });
 
-      // 3) Selektywna ekstrakcja faktów do pamięci długoterminowej (odrzuca szum!)
+      // 3) Selektywna ekstrakcja faktów do pamięci długoterminowej (odrzuca szum i sekrety!)
       const newlySaved = memoryStore.extractAndPersist(sessionId, cleanText);
       if (newlySaved.length) {
         sendEvent({ type: "memory_saved", turnId, items: newlySaved });
@@ -814,7 +965,10 @@ export function createLiveVoiceServer(opts = {}) {
         type: "route_decision",
         turnId,
         mode: route.mode,
+        tier: route.tier,
         reason: route.reason,
+        estimatedCostTier: route.estimatedCostTier,
+        timeoutBudgetMs: route.timeoutBudgetMs,
         model: route.profile.model,
         provider: route.profile.provider,
       });
@@ -831,13 +985,22 @@ export function createLiveVoiceServer(opts = {}) {
           return;
         }
         sendEvent({ type: "tool_call", turnId, tool: toolIntent.tool, args: toolIntent.args });
-        const toolRes = await toolBridge.executeSafeTool(toolIntent.tool, { ...toolIntent.args, sessionId });
+        const toolRes = await toolBridge.executeSafeTool(
+          toolIntent.tool,
+          { ...toolIntent.args, sessionId },
+          { signal: abortCtrl.signal },
+        );
+        if (abortCtrl.signal.aborted || turnId !== activeTurnId) return;
         sendEvent({ type: "tool_result", turnId, ...toolRes });
         toolContext = toolRes.summary;
       }
 
-      // 6) RAG z pamięci długoterminowej + historia krótkoterminowa sesji (KV-cache friendly: stały prompt systemowy!)
-      const rawRagHits = await memoryStore.retrieveContext(cleanText, route.mode === "FAST" ? 2 : Math.min(4, route.profile.memory_rag_top_k || 4));
+      // 6) RAG z pamięci długoterminowej + historia krótkoterminowa sesji (pomiń RAG przy prostym powitaniu lub recall_memory)
+      const skipAutoRag = (route.mode === "FAST" && isShortGreetingOrAck(cleanText)) || toolIntent?.tool === "recall_memory";
+      const rawRagHits = skipAutoRag
+        ? []
+        : await memoryStore.retrieveContext(cleanText, route.mode === "FAST" ? 2 : Math.min(4, route.profile.memory_rag_top_k || 4));
+      if (abortCtrl.signal.aborted || turnId !== activeTurnId) return;
       const ragHits = route.mode === "FAST" ? rawRagHits.filter((m) => (m.score ?? 1) >= 0.35) : rawRagHits;
       const ragBlock = ragHits.length ? ragHits.map((m) => `- [${m.category}] ${m.content}`).join("\n") : "";
       const hist = memoryStore.getSessionHistory(sessionId, 6);
@@ -861,45 +1024,103 @@ export function createLiveVoiceServer(opts = {}) {
       ];
       pendingImage = null;
 
-      // 7) Kolejka strumieniowego TTS (sentence-level pipelining równolegle z generowaniem LLM!)
+      // 7) Lookahead-1 pipelined TTS (monotoniczne indeksy, bramkowanie playDonePromises[idx-2])
       let ttsChain = Promise.resolve();
+      const playDonePromises = [];
+      let nextTtsIdx = 0;
       let firstAudioMs = null;
       let firstTtsChunkMs = null;
       let usedTtsEngine = "builtin_pcm";
+      let sentAudioBytes = 0;
 
-      const enqueueSentenceTts = (sentence, sentenceIndex) => {
+      const ensureTtsStarted = () => {
+        if (!assistantSpeaking) {
+          assistantSpeaking = true;
+          sendEvent({ type: "tts_start", turnId, sampleRate: 24000 });
+        }
+      };
+
+      const emitAudio = (pcmBuf) => {
         if (abortCtrl.signal.aborted || turnId !== activeTurnId) return;
-        sendEvent({ type: "llm_sentence", turnId, index: sentenceIndex, text: sentence });
-        ttsChain = ttsChain.then(async () => {
-          if (abortCtrl.signal.aborted || turnId !== activeTurnId) return;
-          if (!assistantSpeaking) {
-            assistantSpeaking = true;
-            sendEvent({ type: "tts_start", turnId, sampleRate: 24000 });
-          }
-          const tRes = await ttsEngine.synthesizeSentenceStream(sentence, {
-            signal: abortCtrl.signal,
-            preferredEngine: preferredTtsEngine,
-            onChunk: (pcmBuf) => {
-              if (abortCtrl.signal.aborted || turnId !== activeTurnId) return;
-              if (firstAudioMs === null) {
-                firstAudioMs = Math.round(performance.now() - turnStart);
-              }
-              sendAudioChunk(turnId, 24000, pcmBuf);
-            },
-          });
-          usedTtsEngine = tRes.engine;
-          if (firstTtsChunkMs === null && tRes.firstChunkMs > 0) firstTtsChunkMs = tRes.firstChunkMs;
-          if (!tRes.aborted && !abortCtrl.signal.aborted && turnId === activeTurnId) {
-            activeSpokenSentences.push(sentence);
-          }
+        if (firstAudioMs === null) {
+          firstAudioMs = Math.round(performance.now() - turnStart);
+        }
+        sentAudioBytes += pcmBuf.length;
+        sendAudioChunk(turnId, 24000, pcmBuf);
+      };
+
+      const enqueueSentenceTts = (sentence) => {
+        if (abortCtrl.signal.aborted || turnId !== activeTurnId) return;
+        const idx = nextTtsIdx++;
+        sendEvent({ type: "llm_sentence", turnId, index: idx, text: sentence });
+
+        const prevPlayDone = idx >= 2 ? (playDonePromises[idx - 2] ?? Promise.resolve()) : Promise.resolve();
+        let resolvePlayDone = null;
+        playDonePromises[idx] = new Promise((resolve) => {
+          resolvePlayDone = resolve;
         });
+
+        let directMode = false;
+        const preBuffered = [];
+
+        const synthPromise = prevPlayDone
+          .then(async () => {
+            if (abortCtrl.signal.aborted || turnId !== activeTurnId) {
+              return { aborted: true, engine: usedTtsEngine, firstChunkMs: 0 };
+            }
+            return ttsEngine.synthesizeSentenceStream(sentence, {
+              signal: abortCtrl.signal,
+              preferredEngine: preferredTtsEngine,
+              onChunk: (pcmBuf) => {
+                if (abortCtrl.signal.aborted || turnId !== activeTurnId) return;
+                if (directMode) {
+                  ensureTtsStarted();
+                  emitAudio(pcmBuf);
+                } else {
+                  preBuffered.push(pcmBuf);
+                }
+              },
+            });
+          })
+          .catch((err) => {
+            if (!abortCtrl.signal.aborted && turnId === activeTurnId) {
+              sendEvent({ type: "tts_notice", turnId, error: redactSecrets(err instanceof Error ? err.message : String(err)) });
+            }
+            return { aborted: true, engine: usedTtsEngine, firstChunkMs: 0 };
+          });
+
+        ttsChain = ttsChain
+          .then(async () => {
+            if (abortCtrl.signal.aborted || turnId !== activeTurnId) return;
+            ensureTtsStarted();
+            directMode = true;
+            while (preBuffered.length > 0) {
+              const buf = preBuffered.shift();
+              emitAudio(buf);
+            }
+            const tRes = await synthPromise;
+            if (tRes?.engine) usedTtsEngine = tRes.engine;
+            if (firstTtsChunkMs === null && tRes?.firstChunkMs > 0) firstTtsChunkMs = tRes.firstChunkMs;
+            if (!tRes?.aborted && !abortCtrl.signal.aborted && turnId === activeTurnId) {
+              activeSpokenSentences.push(sentence);
+            }
+          })
+          .catch((err) => {
+            if (!abortCtrl.signal.aborted && turnId === activeTurnId) {
+              sendEvent({ type: "tts_notice", turnId, error: redactSecrets(err instanceof Error ? err.message : String(err)) });
+            }
+          })
+          .finally(() => {
+            resolvePlayDone?.();
+          });
       };
 
       const llmRes = await streamVoiceLlm({
         messages: llmMessages,
         profile: route.profile,
         mode: route.mode,
-        firstChunkMaxChars: profilesConfig.tts?.first_chunk_max_chars || 95,
+        firstChunkMaxChars: profilesConfig.tts?.first_chunk_max_chars || 42,
+        timeoutBudgetMs: route.timeoutBudgetMs,
         signal: abortCtrl.signal,
         customStreamProvider: opts.customStreamProvider,
         localFallbackUrl: ollamaUrl,
@@ -920,6 +1141,7 @@ export function createLiveVoiceServer(opts = {}) {
 
       assistantSpeaking = false;
       activeAbort = null;
+      schedulePlaybackTail(turnId, sentAudioBytes);
       const totalMs = Math.round(performance.now() - turnStart);
       const finalSpoken = activeSpokenSentences.join(" ").trim() || cleanForSpokenPolish(llmRes.text);
       activeSpokenSentences = [];
@@ -951,12 +1173,14 @@ export function createLiveVoiceServer(opts = {}) {
         fellBack: llmRes.fellBack,
         fallbackReason: llmRes.fallbackReason ? redactSecrets(llmRes.fallbackReason) : null,
       };
+      recordTurnMetrics(lastMetrics);
 
       sendEvent({ type: "tts_end", turnId, text: llmRes.text, spokenText: finalSpoken });
       sendEvent({
         type: "metrics",
         turnId,
         ...lastMetrics,
+        metricsSummary: computeMetricsSummary(),
         hardware: probeHardwareMetrics(),
         memory: memoryStore.stats(),
       });
@@ -964,46 +1188,57 @@ export function createLiveVoiceServer(opts = {}) {
 
     const speakDirectReply = async (turnId, text, signal, meta) => {
       const clean = cleanForSpokenPolish(text);
+      activeSpokenSentences = [];
       sendEvent({ type: "llm_token", turnId, delta: clean, full: clean });
       sendEvent({ type: "llm_sentence", turnId, index: 0, text: clean });
       assistantSpeaking = true;
       sendEvent({ type: "tts_start", turnId, sampleRate: 24000 });
-      const tRes = await ttsEngine.synthesizeSentenceStream(clean, {
-        signal,
-        preferredEngine: preferredTtsEngine,
-        onChunk: (pcmBuf) => sendAudioChunk(turnId, 24000, pcmBuf),
-      });
-      if (!signal.aborted && turnId === activeTurnId) {
-        activeSpokenSentences.push(clean);
-        assistantSpeaking = false;
-        activeAbort = null;
-        const totalMs = Math.round(performance.now() - meta.turnStart);
-        memoryStore.saveTurn(sessionId, {
-          role: "assistant",
-          content: clean,
-          spokenText: clean,
-          interrupted: false,
-          mode: meta.mode,
-          model: meta.model,
-          latencyMs: totalMs,
+      let directAudioBytes = 0;
+      try {
+        const tRes = await ttsEngine.synthesizeSentenceStream(clean, {
+          signal,
+          preferredEngine: preferredTtsEngine,
+          onChunk: (pcmBuf) => {
+            directAudioBytes += pcmBuf.length;
+            sendAudioChunk(turnId, 24000, pcmBuf);
+          },
         });
-        sendEvent({ type: "tts_end", turnId, text: clean, spokenText: clean });
-        sendEvent({
-          type: "metrics",
-          turnId,
-          vadMs: Math.round(meta.vadMs || 0),
-          asrMs: Math.round(meta.asrMs || 0),
-          ttftMs: 1,
-          ttsFirstChunkMs: tRes.firstChunkMs,
-          totalFirstAudioMs: totalMs,
-          activeMode: meta.mode,
-          activeModel: meta.model,
-          activeProvider: "local_gate",
-          ttsEngine: tRes.engine,
-          fellBack: false,
-          hardware: probeHardwareMetrics(),
-          memory: memoryStore.stats(),
-        });
+        if (!signal.aborted && turnId === activeTurnId) {
+          activeSpokenSentences.push(clean);
+          schedulePlaybackTail(turnId, directAudioBytes);
+          const totalMs = Math.round(performance.now() - meta.turnStart);
+          memoryStore.saveTurn(sessionId, {
+            role: "assistant",
+            content: clean,
+            spokenText: clean,
+            interrupted: false,
+            mode: meta.mode,
+            model: meta.model,
+            latencyMs: totalMs,
+          });
+          sendEvent({ type: "tts_end", turnId, text: clean, spokenText: clean });
+          sendEvent({
+            type: "metrics",
+            turnId,
+            vadMs: Math.round(meta.vadMs || 0),
+            asrMs: Math.round(meta.asrMs || 0),
+            ttftMs: 1,
+            ttsFirstChunkMs: tRes.firstChunkMs,
+            totalFirstAudioMs: totalMs,
+            activeMode: meta.mode,
+            activeModel: meta.model,
+            activeProvider: "local_gate",
+            ttsEngine: tRes.engine,
+            fellBack: false,
+            hardware: probeHardwareMetrics(),
+            memory: memoryStore.stats(),
+          });
+        }
+      } finally {
+        if (turnId === activeTurnId) {
+          assistantSpeaking = false;
+          if (activeAbort?.signal === signal) activeAbort = null;
+        }
       }
     };
 
@@ -1029,7 +1264,7 @@ export function createLiveVoiceServer(opts = {}) {
       try {
         if (isBinary) {
           const buf = Buffer.isBuffer(data) ? data : Buffer.from(data);
-          const events = vad.processChunk(buf, { assistantSpeaking, muted });
+          const events = vad.processChunk(buf, { assistantSpeaking: assistantSpeaking || clientPlaybackActive, muted });
           for (const ev of events) {
             if (ev.type === "barge_in") {
               sendEvent({ type: "vad_state", state: "barge_in", rms: ev.rms, engine: ev.engine, vadLatencyMs: ev.vadLatencyMs });
@@ -1040,7 +1275,9 @@ export function createLiveVoiceServer(opts = {}) {
               sendEvent({ type: "vad_state", state: "speech_end", durationMs: ev.durationMs, engine: ev.engine, vadLatencyMs: ev.vadLatencyMs });
               const hint = pendingHintText;
               pendingHintText = null;
+              const seq = ++asrSeq;
               const asr = await asrEngine.transcribe(ev.pcm, { sampleRate: 16000, hintText: hint });
+              if (seq !== asrSeq || ws.readyState !== ws.OPEN) return;
               if (asr.text) {
                 processUtterance(asr.text, { asrMs: asr.latencyMs, vadMs: ev.vadLatencyMs, asrEngineName: asr.engine }).catch((err) => {
                   sendEvent({ type: "error", message: redactSecrets(err instanceof Error ? err.message : String(err)) });
@@ -1060,9 +1297,16 @@ export function createLiveVoiceServer(opts = {}) {
             if (typeof msg.persona === "string" && msg.persona.trim()) {
               activePersona = msg.persona.trim().toLowerCase();
             }
-            if (typeof msg.muted === "boolean") muted = msg.muted;
+            if (typeof msg.muted === "boolean") {
+              if (msg.muted && !muted) vad.reset();
+              muted = msg.muted;
+            }
             if (msg.ttsEngine) preferredTtsEngine = String(msg.ttsEngine);
             if ("manualModel" in msg) {
+              if (msg.manualModel && msg.manualEndpoint && isForbiddenEndpointUrl(msg.manualEndpoint)) {
+                sendEvent({ type: "error", message: "Odrzucono zablokowany adres endpointu modelu." });
+                break;
+              }
               profilesConfig.manual_model_override = msg.manualModel
                 ? {
                     model: String(msg.manualModel).trim(),
@@ -1085,6 +1329,12 @@ export function createLiveVoiceServer(opts = {}) {
             triggerBargeIn("client");
             break;
 
+          case "playback_done":
+            if (!msg.turnId || Number(msg.turnId) >= lastTtsEndedTurnId) {
+              clearPlaybackTail();
+            }
+            break;
+
           case "audio_hint":
             pendingHintText = typeof msg.text === "string" ? msg.text : null;
             break;
@@ -1095,7 +1345,9 @@ export function createLiveVoiceServer(opts = {}) {
               sendEvent({ type: "vad_state", state: "speech_end", durationMs: flushed.durationMs, engine: flushed.engine });
               const hint = pendingHintText;
               pendingHintText = null;
+              const seq = ++asrSeq;
               const asr = await asrEngine.transcribe(flushed.pcm, { sampleRate: 16000, hintText: hint });
+              if (seq !== asrSeq || ws.readyState !== ws.OPEN) return;
               if (asr.text) {
                 processUtterance(asr.text, { asrMs: asr.latencyMs, vadMs: flushed.vadLatencyMs, asrEngineName: asr.engine }).catch((err) => {
                   sendEvent({ type: "error", message: redactSecrets(err instanceof Error ? err.message : String(err)) });
@@ -1122,8 +1374,14 @@ export function createLiveVoiceServer(opts = {}) {
             break;
 
           case "confirm_tool": {
-            const resCfm = await toolBridge.resolveConfirmation(String(msg.confirmationId || ""), Boolean(msg.approved));
+            const resCfm = await toolBridge.resolveConfirmation(String(msg.confirmationId || ""), Boolean(msg.approved), {
+              sessionId,
+              requireSessionMatch: true,
+            });
             sendEvent({ type: "tool_result", confirmationId: msg.confirmationId, ...resCfm });
+            if (activeAbort || assistantSpeaking) {
+              triggerBargeIn("confirm_tool");
+            }
             const cfmTurn = ++activeTurnId;
             const ctrl = new AbortController();
             activeAbort = ctrl;
@@ -1133,6 +1391,8 @@ export function createLiveVoiceServer(opts = {}) {
               turnStart: performance.now(),
               vadMs: 0,
               asrMs: 0,
+            }).catch((err) => {
+              sendEvent({ type: "error", message: redactSecrets(err instanceof Error ? err.message : String(err)) });
             });
             break;
           }
@@ -1150,6 +1410,7 @@ export function createLiveVoiceServer(opts = {}) {
     });
 
     ws.on("close", () => {
+      clearPlaybackTail();
       if (activeAbort) {
         try { activeAbort.abort(); } catch { /* ignore */ }
         activeAbort = null;
@@ -1193,10 +1454,36 @@ export function createLiveVoiceServer(opts = {}) {
       { encoding: "utf8", mode: 0o600 },
     );
     try { fs.chmodSync(connPath, 0o600); } catch { /* ignore */ }
+
+    if (opts.warmup !== false && !opts.customStreamProvider) {
+      const fastProfile = profilesConfig.profiles?.FAST;
+      if (!fastProfile || fastProfile.provider === "ollama") {
+        const warmupModel = fastProfile?.model || "qwen3:4b-instruct-2507-q4_K_M";
+        const targetEndpoint = String(fastProfile?.endpoint || ollamaUrl).replace(/\/+$/, "");
+        if (!isForbiddenEndpointUrl(targetEndpoint)) {
+          warmupAbort = new AbortController();
+          const warmupSignal = typeof AbortSignal.any === "function"
+            ? AbortSignal.any([warmupAbort.signal, AbortSignal.timeout(4000)])
+            : AbortSignal.timeout(4000);
+          fetch(`${targetEndpoint}/api/chat`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ model: warmupModel, messages: [], keep_alive: "30m" }),
+            signal: warmupSignal,
+          }).catch(() => {});
+        }
+      }
+    }
+
     return { url, wsUrl, allowLan, lanUrls, port: actualPort, token, connPath };
   }
 
   async function close() {
+    clearInterval(heartbeatInterval);
+    if (warmupAbort) {
+      try { warmupAbort.abort(); } catch { /* ignore */ }
+      warmupAbort = null;
+    }
     for (const client of wss.clients) {
       try { client.close(1001, "Server shutting down"); } catch { /* ignore */ }
     }

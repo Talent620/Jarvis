@@ -9,7 +9,7 @@
  * 5) `builtin_pcm`       — deterministyczny syntezator formantowy PCM16 24 kHz (działa zawsze w <2 ms,
  *                          zapewnia prawdziwe ramki audio i testowalny barge-in bez zewnętrznych binarek).
  */
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -17,12 +17,17 @@ const TARGET_SAMPLE_RATE = 24000;
 const STREAM_CHUNK_BYTES = 4800; // 100 ms @ 24 kHz PCM16 mono
 
 function whichExists(bin) {
-  try {
-    execFileSync("which", [bin], { stdio: ["ignore", "ignore", "ignore"], timeout: 1000 });
-    return true;
-  } catch {
-    return false;
+  const dirs = String(process.env.PATH || "").split(path.delimiter).filter(Boolean);
+  for (const dir of dirs) {
+    const full = path.join(dir, bin);
+    try {
+      fs.accessSync(full, fs.constants.X_OK);
+      if (fs.statSync(full).isFile()) return true;
+    } catch {
+      /* continue */
+    }
   }
+  return false;
 }
 
 /**
@@ -51,18 +56,24 @@ export function resamplePcm16(pcmBuf, srcRate, dstRate = TARGET_SAMPLE_RATE) {
  * Zdejmij nagłówek RIFF/WAV (jeśli obecny) i wyciągnij sampleRate + czysty bufor PCM16.
  */
 export function stripWavHeader(buf) {
-  if (buf.length >= 44 && buf.toString("ascii", 0, 4) === "RIFF" && buf.toString("ascii", 8, 12) === "WAVE") {
-    const sampleRate = buf.readUInt32LE(24) || TARGET_SAMPLE_RATE;
+  if (buf.length >= 12 && buf.toString("ascii", 0, 4) === "RIFF" && buf.toString("ascii", 8, 12) === "WAVE") {
+    let sampleRate = buf.length >= 28 ? buf.readUInt32LE(24) || TARGET_SAMPLE_RATE : TARGET_SAMPLE_RATE;
     let offset = 12;
     while (offset + 8 <= buf.length) {
       const chunkId = buf.toString("ascii", offset, offset + 4);
       const chunkSize = buf.readUInt32LE(offset + 4);
-      if (chunkId === "data") {
-        return { pcm: buf.subarray(offset + 8, Math.min(buf.length, offset + 8 + chunkSize)), sampleRate };
+      if (chunkId === "fmt " && chunkSize >= 16 && offset + 8 + 8 <= buf.length) {
+        sampleRate = buf.readUInt32LE(offset + 12) || sampleRate;
       }
-      offset += 8 + chunkSize;
+      if (chunkId === "data") {
+        const end = Math.min(buf.length, offset + 8 + chunkSize);
+        return { pcm: buf.subarray(offset + 8, end), sampleRate };
+      }
+      const step = 8 + chunkSize + (chunkSize % 2);
+      if (!Number.isFinite(step) || step < 8) break;
+      offset += step;
     }
-    return { pcm: buf.subarray(44), sampleRate };
+    return { pcm: buf.length >= 44 ? buf.subarray(44) : Buffer.alloc(0), sampleRate };
   }
   return { pcm: buf, sampleRate: TARGET_SAMPLE_RATE };
 }
@@ -100,42 +111,70 @@ export function synthesizeProsodicPcm16(text, sampleRate = TARGET_SAMPLE_RATE) {
 }
 
 async function streamPiperLocal(text, { modelPath, signal, onChunk }) {
+  if (signal?.aborted) return { aborted: true, bytes: 0 };
   return new Promise((resolve, reject) => {
     const proc = spawn("piper", ["--model", modelPath, "--output-raw"], {
       stdio: ["pipe", "pipe", "pipe"],
     });
     let aborted = false;
+    let settled = false;
+    let killTimer = null;
+    let leftoverByte = null;
+    const cleanup = () => {
+      if (killTimer) {
+        clearTimeout(killTimer);
+        killTimer = null;
+      }
+      signal?.removeEventListener("abort", onAbort);
+    };
     const onAbort = () => {
+      if (aborted) return;
       aborted = true;
       try { proc.kill("SIGTERM"); } catch { /* ignore */ }
+      killTimer = setTimeout(() => {
+        try { proc.kill("SIGKILL"); } catch { /* ignore */ }
+      }, 250);
+      killTimer.unref?.();
     };
     if (signal) {
-      if (signal.aborted) {
-        onAbort();
-        resolve({ aborted: true, bytes: 0 });
-        return;
-      }
       signal.addEventListener("abort", onAbort, { once: true });
     }
     let bytes = 0;
+    proc.stdin.on("error", () => {});
     proc.stdout.on("data", (chunk) => {
       if (aborted) return;
-      const resampled = resamplePcm16(chunk, 22050, TARGET_SAMPLE_RATE);
+      let pcmBuf = leftoverByte ? Buffer.concat([leftoverByte, chunk]) : chunk;
+      if (pcmBuf.length % 2 === 1) {
+        leftoverByte = Buffer.from([pcmBuf[pcmBuf.length - 1]]);
+        pcmBuf = pcmBuf.subarray(0, pcmBuf.length - 1);
+      } else {
+        leftoverByte = null;
+      }
+      if (!pcmBuf.length) return;
+      const resampled = resamplePcm16(pcmBuf, 22050, TARGET_SAMPLE_RATE);
       bytes += resampled.length;
       onChunk(resampled);
     });
     proc.on("error", (e) => {
-      signal?.removeEventListener("abort", onAbort);
+      if (settled) return;
+      settled = true;
+      cleanup();
       reject(e);
     });
     proc.on("close", (code) => {
-      signal?.removeEventListener("abort", onAbort);
+      if (settled) return;
+      settled = true;
+      cleanup();
       if (aborted) resolve({ aborted: true, bytes });
       else if (code === 0 && bytes > 0) resolve({ aborted: false, bytes });
       else reject(new Error(`piper exit ${code}`));
     });
-    proc.stdin.write(text + "\n");
-    proc.stdin.end();
+    try {
+      proc.stdin.write(text + "\n");
+      proc.stdin.end();
+    } catch {
+      /* ignore stdin close race */
+    }
   });
 }
 
@@ -158,13 +197,21 @@ async function streamElevenLabs(text, { apiKey, voiceId, modelId, signal, onChun
   );
   if (!res.ok || !res.body) throw new Error(`ElevenLabs HTTP ${res.status}`);
   const reader = res.body.getReader();
+  let leftoverByte = null;
   let bytes = 0;
   try {
     for (;;) {
       if (signal?.aborted) return { aborted: true, bytes };
       const { value, done } = await reader.read();
       if (done) break;
-      const buf = Buffer.from(value);
+      let buf = leftoverByte ? Buffer.concat([leftoverByte, Buffer.from(value)]) : Buffer.from(value);
+      if (buf.length % 2 === 1) {
+        leftoverByte = Buffer.from([buf[buf.length - 1]]);
+        buf = buf.subarray(0, buf.length - 1);
+      } else {
+        leftoverByte = null;
+      }
+      if (!buf.length) continue;
       bytes += buf.length;
       onChunk(buf);
     }
@@ -172,6 +219,33 @@ async function streamElevenLabs(text, { apiKey, voiceId, modelId, signal, onChun
     try { await reader.cancel(); } catch { /* ignore */ }
   }
   return { aborted: false, bytes };
+}
+
+function findWavDataStart(buf) {
+  if (buf.length < 12) return { status: "need_more" };
+  if (buf.toString("ascii", 0, 4) !== "RIFF" || buf.toString("ascii", 8, 12) !== "WAVE") {
+    return { status: "raw", sampleRate: TARGET_SAMPLE_RATE, dataOffset: 0 };
+  }
+  let sampleRate = buf.length >= 28 ? buf.readUInt32LE(24) || TARGET_SAMPLE_RATE : TARGET_SAMPLE_RATE;
+  let offset = 12;
+  while (offset + 8 <= buf.length) {
+    const chunkId = buf.toString("ascii", offset, offset + 4);
+    const chunkSize = buf.readUInt32LE(offset + 4);
+    if (chunkId === "fmt " && chunkSize >= 16) {
+      if (offset + 8 + 8 > buf.length) return { status: "need_more" };
+      sampleRate = buf.readUInt32LE(offset + 12) || sampleRate;
+    }
+    if (chunkId === "data") {
+      return { status: "wav", sampleRate, dataOffset: offset + 8 };
+    }
+    const step = 8 + chunkSize + (chunkSize % 2);
+    if (!Number.isFinite(step) || step < 8) break;
+    offset += step;
+  }
+  if (buf.length > 65536) {
+    return { status: "wav", sampleRate, dataOffset: 44 };
+  }
+  return { status: "need_more" };
 }
 
 async function streamRemoteGpuTts(text, { endpoint, token, signal, onChunk }) {
@@ -186,15 +260,147 @@ async function streamRemoteGpuTts(text, { endpoint, token, signal, onChunk }) {
     signal,
   });
   if (!res.ok) throw new Error(`Remote TTS HTTP ${res.status}`);
-  const raw = Buffer.from(await res.arrayBuffer());
-  if (signal?.aborted) return { aborted: true, bytes: 0 };
-  const { pcm, sampleRate } = stripWavHeader(raw);
-  const normalized = resamplePcm16(pcm, sampleRate, TARGET_SAMPLE_RATE);
-  for (let off = 0; off < normalized.length; off += STREAM_CHUNK_BYTES) {
-    if (signal?.aborted) return { aborted: true, bytes: off };
-    onChunk(normalized.subarray(off, Math.min(normalized.length, off + STREAM_CHUNK_BYTES)));
+  const contentType = String(res.headers?.get?.("content-type") || "").toLowerCase();
+  if (/(?:audio\/mpeg|audio\/mp3|audio\/ogg|audio\/aac|audio\/opus|audio\/flac|audio\/webm|audio\/mp4|text\/html|application\/json)/i.test(contentType)) {
+    try { await res.body?.cancel?.(); } catch { /* ignore */ }
+    throw new Error(`Unsupported remote TTS MIME type: ${contentType}`);
   }
-  return { aborted: false, bytes: normalized.length };
+  const headerRate = Number(res.headers?.get?.("x-sample-rate") || 0) || TARGET_SAMPLE_RATE;
+
+  if (!res.body || typeof res.body.getReader !== "function") {
+    const raw = Buffer.from(await res.arrayBuffer());
+    if (signal?.aborted) return { aborted: true, bytes: 0 };
+    const { pcm, sampleRate } = stripWavHeader(raw);
+    const normalized = resamplePcm16(pcm, sampleRate || headerRate, TARGET_SAMPLE_RATE);
+    for (let off = 0; off < normalized.length; off += STREAM_CHUNK_BYTES) {
+      if (signal?.aborted) return { aborted: true, bytes: off };
+      onChunk(normalized.subarray(off, Math.min(normalized.length, off + STREAM_CHUNK_BYTES)));
+    }
+    return { aborted: false, bytes: normalized.length };
+  }
+
+  const reader = res.body.getReader();
+  let headerResolved = false;
+  let srcSampleRate = headerRate;
+  let headerBuf = Buffer.alloc(0);
+  let leftoverByte = null;
+  let bytes = 0;
+
+  const emitNormalized = (pcmSlice) => {
+    if (!pcmSlice || !pcmSlice.length || signal?.aborted) return;
+    let aligned = leftoverByte ? Buffer.concat([leftoverByte, pcmSlice]) : pcmSlice;
+    if (aligned.length % 2 === 1) {
+      leftoverByte = Buffer.from([aligned[aligned.length - 1]]);
+      aligned = aligned.subarray(0, aligned.length - 1);
+    } else {
+      leftoverByte = null;
+    }
+    if (!aligned.length) return;
+    const normalized = resamplePcm16(aligned, srcSampleRate, TARGET_SAMPLE_RATE);
+    for (let off = 0; off < normalized.length; off += STREAM_CHUNK_BYTES) {
+      if (signal?.aborted) break;
+      const slice = normalized.subarray(off, Math.min(normalized.length, off + STREAM_CHUNK_BYTES));
+      bytes += slice.length;
+      onChunk(slice);
+    }
+  };
+
+  try {
+    for (;;) {
+      if (signal?.aborted) return { aborted: true, bytes };
+      const { value, done } = await reader.read();
+      if (done) break;
+      const chunk = Buffer.from(value);
+      if (!headerResolved) {
+        headerBuf = headerBuf.length ? Buffer.concat([headerBuf, chunk]) : chunk;
+        const parsed = findWavDataStart(headerBuf);
+        if (parsed.status === "need_more") continue;
+        headerResolved = true;
+        if (parsed.status === "wav") {
+          srcSampleRate = parsed.sampleRate || headerRate;
+        }
+        const initialPcm = headerBuf.subarray(parsed.dataOffset);
+        headerBuf = Buffer.alloc(0);
+        emitNormalized(initialPcm);
+      } else {
+        emitNormalized(chunk);
+      }
+    }
+    if (!headerResolved && headerBuf.length > 0 && !signal?.aborted) {
+      const { pcm, sampleRate } = stripWavHeader(headerBuf);
+      srcSampleRate = sampleRate || headerRate;
+      emitNormalized(pcm);
+    }
+  } finally {
+    try { await reader.cancel(); } catch { /* ignore */ }
+  }
+  return { aborted: Boolean(signal?.aborted), bytes };
+}
+
+async function streamEspeakLocal(text, { signal, timeoutMs = 6000, onChunk }) {
+  if (signal?.aborted) return { aborted: true, bytes: 0 };
+  return new Promise((resolve, reject) => {
+    const proc = spawn("espeak-ng", ["-v", "pl", "--stdout", text], {
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    const chunks = [];
+    let aborted = false;
+    let timedOut = false;
+    let settled = false;
+    let stopped = false;
+    let killTimer = null;
+    const cleanup = () => {
+      if (timeoutTimer) clearTimeout(timeoutTimer);
+      if (killTimer) clearTimeout(killTimer);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    const stopProc = () => {
+      if (stopped) return;
+      stopped = true;
+      try { proc.kill("SIGTERM"); } catch { /* ignore */ }
+      killTimer = setTimeout(() => {
+        try { proc.kill("SIGKILL"); } catch { /* ignore */ }
+      }, 200);
+      killTimer.unref?.();
+    };
+    const onAbort = () => {
+      aborted = true;
+      stopProc();
+    };
+    const timeoutTimer = setTimeout(() => {
+      timedOut = true;
+      stopProc();
+    }, timeoutMs);
+    timeoutTimer.unref?.();
+    signal?.addEventListener("abort", onAbort, { once: true });
+    proc.stdout.on("data", (d) => chunks.push(d));
+    proc.on("error", (e) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(e);
+    });
+    proc.on("close", (code) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (aborted) return resolve({ aborted: true, bytes: 0 });
+      if (timedOut || code !== 0 || chunks.length === 0) {
+        return reject(new Error(timedOut ? "espeak-ng timeout" : `espeak-ng exit ${code}`));
+      }
+      const wav = Buffer.concat(chunks);
+      const { pcm, sampleRate } = stripWavHeader(wav);
+      const norm = resamplePcm16(pcm, sampleRate, TARGET_SAMPLE_RATE);
+      let bytes = 0;
+      for (let off = 0; off < norm.length; off += STREAM_CHUNK_BYTES) {
+        if (signal?.aborted) return resolve({ aborted: true, bytes });
+        const slice = norm.subarray(off, Math.min(norm.length, off + STREAM_CHUNK_BYTES));
+        bytes += slice.length;
+        onChunk(slice);
+      }
+      return resolve({ aborted: false, bytes });
+    });
+  });
 }
 
 export function createTtsEngine(ttsConfig = {}, runtimeOpts = {}) {
@@ -262,14 +468,8 @@ export function createTtsEngine(ttsConfig = {}, runtimeOpts = {}) {
           return { engine: "elevenlabs_stream", aborted: r.aborted, firstChunkMs: firstChunkMs ?? 0, totalBytes, sampleRate: TARGET_SAMPLE_RATE };
         }
         if (adapter === "espeak_ng_local" && hasEspeak) {
-          const wav = execFileSync("espeak-ng", ["-v", "pl", "--stdout", text], { timeout: 6000 });
-          const { pcm, sampleRate } = stripWavHeader(wav);
-          const norm = resamplePcm16(pcm, sampleRate, TARGET_SAMPLE_RATE);
-          for (let off = 0; off < norm.length; off += STREAM_CHUNK_BYTES) {
-            if (signal?.aborted) break;
-            emitChunk(norm.subarray(off, Math.min(norm.length, off + STREAM_CHUNK_BYTES)));
-          }
-          return { engine: "espeak_ng_local", aborted: Boolean(signal?.aborted), firstChunkMs: firstChunkMs ?? 0, totalBytes, sampleRate: TARGET_SAMPLE_RATE };
+          const r = await streamEspeakLocal(text, { signal, onChunk: emitChunk });
+          return { engine: "espeak_ng_local", aborted: Boolean(signal?.aborted || r.aborted), firstChunkMs: firstChunkMs ?? 0, totalBytes, sampleRate: TARGET_SAMPLE_RATE };
         }
         if (adapter === "builtin_pcm") {
           const pcm = synthesizeProsodicPcm16(text, TARGET_SAMPLE_RATE);

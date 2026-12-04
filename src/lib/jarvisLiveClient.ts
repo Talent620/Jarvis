@@ -460,8 +460,11 @@ export class JarvisLiveClient {
   private playHead = 0;
   private activeSources: AudioBufferSourceNode[] = [];
   private activeTurnId = 0;
+  private ttsEndedForTurn = false;
+  private pendingPlaybackTurnId = 0;
   private muted = false;
   private closed = false;
+  private captureInFlight = false;
   private reconnectAttempts = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private mode: LiveMode = "auto";
@@ -555,6 +558,7 @@ export class JarvisLiveClient {
     this.callbacks.onState(this.reconnectAttempts > 0 ? "reconnecting" : "connecting");
 
     const tok = await this.ensureAuthToken();
+    if (this.closed) return;
     const wsBase = this.baseUrl.replace(/^http/i, "ws");
     const wsUrl = `${wsBase}/ws/live?token=${encodeURIComponent(tok)}&sessionId=${encodeURIComponent(this.sessionId)}&persona=${encodeURIComponent(this.persona)}`;
 
@@ -591,13 +595,16 @@ export class JarvisLiveClient {
           this.updateDiag({ connection: "disconnected" });
           return;
         }
+        if (/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(this.baseUrl)) {
+          this.token = "";
+        }
         this.scheduleReconnect();
       };
     });
   }
 
   private scheduleReconnect(): void {
-    if (this.closed) return;
+    if (this.closed || this.reconnectTimer) return;
     if (this.reconnectAttempts >= 5) {
       this.updateDiag({ connection: "error" });
       this.callbacks.onState("error", "Utracono połączenie z JARVIS Live (:3230) po 5 próbach ponowienia.");
@@ -611,6 +618,16 @@ export class JarvisLiveClient {
       this.reconnectTimer = null;
       if (!this.closed) void this.connect().catch(() => this.scheduleReconnect());
     }, delayMs);
+  }
+
+  private sendPlaybackDone(turnId: number): void {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      try {
+        this.ws.send(JSON.stringify({ type: "playback_done", turnId }));
+      } catch {
+        /* ignore */
+      }
+    }
   }
 
   private handleMessage(ev: MessageEvent): void {
@@ -627,6 +644,9 @@ export class JarvisLiveClient {
 
     switch (msg.type) {
       case "session_ready": {
+        this.activeTurnId = 0;
+        this.ttsEndedForTurn = false;
+        this.pendingPlaybackTurnId = 0;
         const restored = Array.isArray(msg.restoredTurns) ? msg.restoredTurns : [];
         this.transcript = restored.map((t: any, i: number) => ({
           id: `restored_${t.id ?? i}`,
@@ -666,8 +686,10 @@ export class JarvisLiveClient {
         }
         break;
 
-      case "asr_final":
-        this.activeTurnId = Number(msg.turnId || this.activeTurnId);
+      case "asr_final": {
+        const turnId = Number(msg.turnId || 0);
+        if (turnId > 0 && turnId < this.activeTurnId) return;
+        if (turnId > this.activeTurnId) this.activeTurnId = turnId;
         this.streamingAssistantId = null;
         this.transcript.push({
           id: `u_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -680,6 +702,7 @@ export class JarvisLiveClient {
         this.updateDiag({ asrMs: Number(msg.asrMs || 0), asrEngine: String(msg.engine || "auto"), connection: "thinking" });
         this.callbacks.onState("thinking");
         break;
+      }
 
       case "route_decision":
         this.updateDiag({
@@ -710,20 +733,36 @@ export class JarvisLiveClient {
         break;
       }
 
-      case "tts_start":
-        this.activeTurnId = Number(msg.turnId || this.activeTurnId);
+      case "tts_start": {
+        const turnId = Number(msg.turnId || 0);
+        if (turnId > 0 && turnId < this.activeTurnId) return;
+        if (turnId > this.activeTurnId) this.activeTurnId = turnId;
+        this.ttsEndedForTurn = false;
+        this.pendingPlaybackTurnId = this.activeTurnId;
         this.updateDiag({ connection: "speaking" });
         this.callbacks.onState("speaking");
         break;
+      }
 
-      case "tts_end":
+      case "tts_end": {
+        const turnId = Number(msg.turnId || 0);
+        if (turnId > 0 && turnId < this.activeTurnId) return;
         this.streamingAssistantId = null;
-        this.updateDiag({ connection: "listening" });
-        this.callbacks.onState("listening");
+        this.ttsEndedForTurn = true;
+        const doneTurn = turnId > 0 ? turnId : this.pendingPlaybackTurnId;
+        this.pendingPlaybackTurnId = doneTurn;
+        if (this.activeSources.length === 0) {
+          this.ttsEndedForTurn = false;
+          this.sendPlaybackDone(doneTurn);
+          this.updateDiag({ connection: "listening" });
+          this.callbacks.onState("listening");
+        }
         break;
+      }
 
-      case "barge_in_ack":
-        this.activeTurnId = Number(msg.newTurnId || this.activeTurnId + 1);
+      case "barge_in_ack": {
+        const nextTurn = Number(msg.newTurnId || this.activeTurnId + 1);
+        if (nextTurn >= this.activeTurnId) this.activeTurnId = nextTurn;
         this.flushPlayback();
         if (this.streamingAssistantId) {
           const last = this.transcript.find((item) => item.id === this.streamingAssistantId);
@@ -744,6 +783,7 @@ export class JarvisLiveClient {
         });
         this.callbacks.onState("barge_in", "✋ Przerwano — słucham…");
         break;
+      }
 
       case "tool_confirmation_required":
         this.callbacks.onConfirmation({
@@ -810,15 +850,24 @@ export class JarvisLiveClient {
   }
 
   private enqueuePcmPlayback(pcm: Int16Array, sampleRate = 24000): void {
-    if (!this.outCtx && typeof AudioContext !== "undefined") {
+    const AudioCtx =
+      typeof AudioContext !== "undefined"
+        ? AudioContext
+        : typeof window !== "undefined"
+          ? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+          : undefined;
+    if (!this.outCtx && AudioCtx) {
       try {
-        this.outCtx = new AudioContext({ sampleRate });
+        this.outCtx = new AudioCtx();
         this.playHead = this.outCtx.currentTime;
       } catch {
         return;
       }
     }
     if (!this.outCtx) return;
+    if (this.outCtx.state === "suspended") {
+      void this.outCtx.resume().catch(() => {});
+    }
     const f32 = new Float32Array(pcm.length);
     let sumSq = 0;
     for (let i = 0; i < pcm.length; i++) {
@@ -837,12 +886,25 @@ export class JarvisLiveClient {
     this.playHead += audioBuf.duration;
     src.onended = () => {
       this.activeSources = this.activeSources.filter((s) => s !== src);
+      if (this.activeSources.length === 0) {
+        setLevel(0);
+        if (this.ttsEndedForTurn) {
+          this.ttsEndedForTurn = false;
+          this.sendPlaybackDone(this.pendingPlaybackTurnId);
+          if (!this.closed) {
+            this.updateDiag({ connection: "listening" });
+            this.callbacks.onState("listening");
+          }
+        }
+      }
     };
     this.activeSources.push(src);
   }
 
   flushPlayback(): void {
+    this.ttsEndedForTurn = false;
     for (const s of this.activeSources) {
+      s.onended = null;
       try { s.stop(); } catch { /* ignore */ }
     }
     this.activeSources = [];
@@ -851,32 +913,54 @@ export class JarvisLiveClient {
   }
 
   private async startAudioCapture(): Promise<void> {
-    if (this.stream || typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) return;
-    this.stream = await navigator.mediaDevices.getUserMedia({
-      audio: micAudioConstraints({
-        channelCount: 1,
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-      }),
-    });
-    this.inCtx = new AudioContext();
-    this.source = this.inCtx.createMediaStreamSource(this.stream);
-    // 1024 próbki @ 48kHz ≈ 21 ms, strumieniowane ciągle binarnie jako PCM16 16 kHz (zero czekania na koniec zdania!)
-    this.processor = this.inCtx.createScriptProcessor(1024, 1, 1);
-    const inRate = this.inCtx.sampleRate;
-    this.processor.onaudioprocess = (ev) => {
-      if (this.muted || this.ws?.readyState !== WebSocket.OPEN) return;
-      const input = ev.inputBuffer.getChannelData(0);
-      let sumSq = 0;
-      for (let i = 0; i < input.length; i++) sumSq += input[i] * input[i];
-      const rms = Math.sqrt(sumSq / Math.max(1, input.length));
-      if (this.activeSources.length === 0) setLevel(Math.min(1, rms * 4));
-      const pcm = downsampleFloatToPcm16(input, inRate, 16000);
-      this.ws.send(pcm.buffer);
-    };
-    this.source.connect(this.processor);
-    this.processor.connect(this.inCtx.destination);
+    if (this.captureInFlight || this.stream || this.closed || typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) return;
+    this.captureInFlight = true;
+    try {
+      const acquired = await navigator.mediaDevices.getUserMedia({
+        audio: micAudioConstraints({
+          channelCount: 1,
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        }),
+      });
+      if (this.closed) {
+        for (const track of acquired.getTracks()) {
+          try { track.stop(); } catch { /* ignore */ }
+        }
+        return;
+      }
+      this.stream = acquired;
+      const AudioCtx =
+        typeof AudioContext !== "undefined"
+          ? AudioContext
+          : typeof window !== "undefined"
+            ? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+            : undefined;
+      if (!AudioCtx) return;
+      this.inCtx = new AudioCtx();
+      if (this.inCtx.state === "suspended") {
+        void this.inCtx.resume().catch(() => {});
+      }
+      this.source = this.inCtx.createMediaStreamSource(this.stream);
+      // 1024 próbki @ 48kHz ≈ 21 ms, strumieniowane ciągle binarnie jako PCM16 16 kHz (zero czekania na koniec zdania!)
+      this.processor = this.inCtx.createScriptProcessor(1024, 1, 1);
+      const inRate = this.inCtx.sampleRate;
+      this.processor.onaudioprocess = (ev) => {
+        if (this.muted || this.ws?.readyState !== WebSocket.OPEN) return;
+        const input = ev.inputBuffer.getChannelData(0);
+        let sumSq = 0;
+        for (let i = 0; i < input.length; i++) sumSq += input[i] * input[i];
+        const rms = Math.sqrt(sumSq / Math.max(1, input.length));
+        if (this.activeSources.length === 0) setLevel(Math.min(1, rms * 4));
+        const pcm = downsampleFloatToPcm16(input, inRate, 16000);
+        this.ws.send(pcm.buffer);
+      };
+      this.source.connect(this.processor);
+      this.processor.connect(this.inCtx.destination);
+    } finally {
+      this.captureInFlight = false;
+    }
   }
 
   setMuted(muted: boolean): void {

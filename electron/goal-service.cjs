@@ -216,6 +216,7 @@ function createGoalService(options) {
   if (!path.isAbsolute(options?.directory || '')) throw fail('Wymagany bezwzględny katalog stanu.');
   const directory = options.directory;
   const stateFile = path.join(directory, 'goals-v1.json');
+  const hmacKeyFile = path.join(directory, 'goals-hmac.key');
   const lockDir = path.join(directory, '.goals-lock');
   const clock = options.now || Date.now;
   const transport = options.fetch || publicFetch;
@@ -229,6 +230,82 @@ function createGoalService(options) {
   const active = new Map();
   const activeNotifications = new Map();
   const fresh = () => ({ schemaVersion: SCHEMA, revision: 0, goals: [], grants: [], events: [], journal: [] });
+
+  async function readExistingHmacKey() {
+    try {
+      const hex = (await fsp.readFile(hmacKeyFile, 'utf8')).trim();
+      if (!/^[a-f0-9]{64}$/i.test(hex)) {
+        throw fail('Uszkodzony klucz integralności magazynu celów.', 'STORE_TAMPERED');
+      }
+      return { key: Buffer.from(hex, 'hex'), keyExisted: true };
+    } catch (error) {
+      if (error.code === 'ENOENT') return { key: null, keyExisted: false };
+      throw error;
+    }
+  }
+
+  async function readOrCreateHmacKey() {
+    const existing = await readExistingHmacKey();
+    if (existing.keyExisted) return existing;
+    const key = nodeCrypto.randomBytes(32);
+    const tempKey = `${hmacKeyFile}.${id()}.tmp`;
+    const kh = await fsp.open(tempKey, 'wx', 0o600);
+    try {
+      await kh.writeFile(key.toString('hex'));
+      await kh.sync();
+    } catch (error) {
+      await kh.close().catch(() => {});
+      await fsp.unlink(tempKey).catch(() => {});
+      throw error;
+    }
+    await kh.close();
+    try {
+      await fsp.rename(tempKey, hmacKeyFile);
+    } catch (error) {
+      await fsp.unlink(tempKey).catch(() => {});
+      throw error;
+    }
+    try {
+      const dirHandle = await fsp.open(directory, 'r');
+      try { await dirHandle.sync(); } finally { await dirHandle.close(); }
+    } catch { /* Systemy plików bez obsługi fsync katalogu mogą to pominąć. */ }
+    return { key, keyExisted: false };
+  }
+
+  function signEnvelope(payload, key) {
+    const mac = nodeCrypto.createHmac('sha256', key).update(JSON.stringify(payload)).digest('hex');
+    return { __hmacV: 1, payload, mac };
+  }
+
+  function verifyEnvelope(raw, key, keyExisted) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      throw fail('Uszkodzony magazyn celów: zatrzymano wykonanie.', 'STORE_CORRUPT');
+    }
+    if ('__hmacV' in raw) {
+      if (
+        !keyExisted ||
+        !key ||
+        raw.__hmacV !== 1 ||
+        typeof raw.mac !== 'string' ||
+        !/^[a-f0-9]{64}$/i.test(raw.mac) ||
+        !raw.payload ||
+        typeof raw.payload !== 'object'
+      ) {
+        throw fail('Wykryto manipulację podpisu magazynu celów (HMAC).', 'STORE_TAMPERED');
+      }
+      const expected = nodeCrypto.createHmac('sha256', key).update(JSON.stringify(raw.payload)).digest();
+      const actual = Buffer.from(raw.mac, 'hex');
+      if (actual.length !== expected.length || !nodeCrypto.timingSafeEqual(expected, actual)) {
+        throw fail('Naruszenie integralności magazynu celów (niezgodny HMAC-SHA256).', 'STORE_TAMPERED');
+      }
+      return { state: raw.payload, wasUnsigned: false };
+    }
+    if (keyExisted) {
+      throw fail('Brak koperty HMAC przy istniejącym kluczu integralności.', 'STORE_TAMPERED');
+    }
+    return { state: raw, wasUnsigned: true };
+  }
+
   async function lock() {
     await fsp.mkdir(directory, { recursive: true, mode: 0o700 });
     const deadline = Date.now() + 3000;
@@ -268,18 +345,26 @@ function createGoalService(options) {
   async function transaction(fn, write = true) {
     await lock();
     try {
-      let state; let exists = true;
-      try { state = JSON.parse(await fsp.readFile(stateFile, 'utf8')); } catch (error) {
-        if (error.code === 'ENOENT') { state = fresh(); exists = false; } else throw fail('Uszkodzony magazyn celów: zatrzymano wykonanie.', 'STORE_CORRUPT');
+      const { key, keyExisted } = write ? await readOrCreateHmacKey() : await readExistingHmacKey();
+      let state; let exists = true; let wasUnsigned = false;
+      try {
+        const parsed = JSON.parse(await fsp.readFile(stateFile, 'utf8'));
+        const verified = verifyEnvelope(parsed, key, keyExisted);
+        state = verified.state;
+        wasUnsigned = verified.wasUnsigned;
+      } catch (error) {
+        if (error.code === 'ENOENT') { state = fresh(); exists = false; }
+        else if (error.code === 'STORE_TAMPERED' || error.code === 'STORE_CORRUPT') throw error;
+        else throw fail('Uszkodzony magazyn celów: zatrzymano wykonanie.', 'STORE_CORRUPT');
       }
-      if (state.schemaVersion !== SCHEMA || !['goals', 'grants', 'events', 'journal'].every((key) => Array.isArray(state[key]))) throw fail('Nieobsługiwana lub uszkodzona wersja magazynu.', 'STORE_CORRUPT');
+      if (state.schemaVersion !== SCHEMA || !['goals', 'grants', 'events', 'journal'].every((keyName) => Array.isArray(state[keyName]))) throw fail('Nieobsługiwana lub uszkodzona wersja magazynu.', 'STORE_CORRUPT');
       const before = write ? JSON.stringify(state) : null;
       const result = await fn(state);
-      if (write && (!exists || JSON.stringify(state) !== before)) {
+      if (write && (!exists || wasUnsigned || JSON.stringify(state) !== before)) {
         state.revision += 1;
         const temporary = `${stateFile}.${id()}.tmp`;
         const handle = await fsp.open(temporary, 'wx', 0o600);
-        try { await handle.writeFile(JSON.stringify(state)); await handle.sync(); } finally { await handle.close(); }
+        try { await handle.writeFile(JSON.stringify(signEnvelope(state, key))); await handle.sync(); } finally { await handle.close(); }
         try { await fsp.rename(temporary, stateFile); } catch (error) { await fsp.unlink(temporary).catch(() => {}); throw error; }
         const dir = await fsp.open(directory, 'r');
         try { await dir.sync(); } finally { await dir.close(); }

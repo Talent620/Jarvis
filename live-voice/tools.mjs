@@ -10,11 +10,15 @@
  *   zgody użytkownika (kliknięcie w UI lub wyraźne „tak, potwierdzam” głosem).
  */
 import crypto from "node:crypto";
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { promisify } from "node:util";
+import { redactSecrets } from "./config.mjs";
 
-const BLOCKED_SECRET_FILES = /(?:^|\/)(?:\.env(?:\.[^/]+)?|\.dev\.vars|\.envrc|id_rsa|id_ed25519|license-private\.json|.*\.pem|.*\.key|.*\.keystore|.*\.jks|connection\.json)$/i;
+const execFileAsync = promisify(execFile);
+
+const BLOCKED_SECRET_FILES = /(?:^|\/)(?:\.env(?:\.[^/]+)?|\.dev\.vars|\.envrc|\.npmrc|\.netrc|\.pypirc|id_rsa|id_ed25519|license-private\.json|.*\.pem|.*\.key|.*\.p12|.*\.pfx|.*\.keystore|.*\.jks|connection\.json)$/i;
 
 const KNOWN_DATASHEETS = {
   stm32h743: {
@@ -51,18 +55,59 @@ export function resolveSafeRepoPath(repoRoot, relPath) {
   if (rel.startsWith("..") || path.isAbsolute(rel)) {
     throw new Error("Odrzucono ścieżkę wykraczającą poza katalog repozytorium.");
   }
-  if (BLOCKED_SECRET_FILES.test(rel.replace(/\\/g, "/")) || rel.startsWith(".git/") || rel === ".git") {
+  const normRel = rel.replace(/\\/g, "/");
+  if (BLOCKED_SECRET_FILES.test(normRel) || normRel.startsWith(".git/") || normRel === ".git") {
     throw new Error("Dostęp do plików sekretów lub wewnętrznego katalogu .git jest zablokowany.");
   }
-  if (fs.existsSync(candidate)) {
-    const realTarget = fs.realpathSync(candidate);
-    const realRel = path.relative(rootReal, realTarget);
-    if (realRel.startsWith("..") || path.isAbsolute(realRel)) {
-      throw new Error("Wykryto dowiązanie symboliczne (symlink) wychodzące poza katalog repozytorium.");
+
+  const resolvePhysical = (p) => {
+    try {
+      const st = fs.lstatSync(p);
+      if (st.isSymbolicLink() && !fs.existsSync(p)) {
+        const rawLink = fs.readlinkSync(p);
+        const parentDir = path.dirname(p);
+        const realParent = fs.existsSync(parentDir) ? fs.realpathSync(parentDir) : resolvePhysical(parentDir);
+        return path.resolve(realParent, rawLink);
+      }
+      if (fs.existsSync(p)) return fs.realpathSync(p);
+    } catch {
+      /* Zejdź do przodka */
     }
-    return { fullPath: realTarget, relPath: realRel };
+    const parts = [];
+    let cur = p;
+    while (!fs.existsSync(cur)) {
+      const parent = path.dirname(cur);
+      if (parent === cur) break;
+      parts.unshift(path.basename(cur));
+      cur = parent;
+    }
+    let realAnc = cur;
+    try {
+      const st = fs.lstatSync(cur);
+      if (st.isSymbolicLink() && !fs.existsSync(cur)) {
+        const rawLink = fs.readlinkSync(cur);
+        const parentDir = path.dirname(cur);
+        const realParent = fs.existsSync(parentDir) ? fs.realpathSync(parentDir) : parentDir;
+        realAnc = path.resolve(realParent, rawLink);
+      } else if (fs.existsSync(cur)) {
+        realAnc = fs.realpathSync(cur);
+      }
+    } catch {
+      if (fs.existsSync(cur)) realAnc = fs.realpathSync(cur);
+    }
+    return path.join(realAnc, ...parts);
+  };
+
+  const realTarget = resolvePhysical(candidate);
+  const realRel = path.relative(rootReal, realTarget);
+  const normRealRel = realRel.replace(/\\/g, "/");
+  if (normRealRel.startsWith("..") || path.isAbsolute(normRealRel)) {
+    throw new Error("Wykryto dowiązanie symboliczne (symlink) wychodzące poza katalog repozytorium.");
   }
-  return { fullPath: candidate, relPath: rel };
+  if (BLOCKED_SECRET_FILES.test(normRealRel) || normRealRel.startsWith(".git/") || normRealRel === ".git") {
+    throw new Error("Wykryto dowiązanie symboliczne (symlink) wskazujące na chroniony plik sekretów lub katalog .git.");
+  }
+  return { fullPath: realTarget, relPath: normRealRel };
 }
 
 /**
@@ -156,7 +201,7 @@ export function createVoiceToolBridge({ repoRoot, memoryStore, forgeUrl = "http:
 
   function createConfirmation(intent, sessionId) {
     pruneExpired();
-    const id = `cfm_${crypto.randomBytes(6).toString("hex")}`;
+    const id = `cfm_${crypto.randomBytes(16).toString("hex")}`;
     const ticket = {
       confirmationId: id,
       sessionId,
@@ -179,13 +224,21 @@ export function createVoiceToolBridge({ repoRoot, memoryStore, forgeUrl = "http:
     return null;
   }
 
-  async function executeSafeTool(tool, args = {}) {
+  async function executeSafeTool(tool, args = {}, { signal } = {}) {
+    if (signal?.aborted) {
+      return { ok: false, tool, summary: "Wykonanie narzędzia zostało przerwane." };
+    }
     try {
       switch (tool) {
         case "git_status_and_log": {
-          const branch = execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: repoRoot, encoding: "utf8", timeout: 4000 }).trim();
-          const status = execFileSync("git", ["status", "--short"], { cwd: repoRoot, encoding: "utf8", timeout: 4000 }).trim();
-          const log = execFileSync("git", ["log", "--oneline", "-5"], { cwd: repoRoot, encoding: "utf8", timeout: 4000 }).trim();
+          const [bRes, sRes, lRes] = await Promise.all([
+            execFileAsync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: repoRoot, encoding: "utf8", timeout: 4000, signal }),
+            execFileAsync("git", ["status", "--short"], { cwd: repoRoot, encoding: "utf8", timeout: 4000, signal }),
+            execFileAsync("git", ["log", "--oneline", "-5"], { cwd: repoRoot, encoding: "utf8", timeout: 4000, signal }),
+          ]);
+          const branch = String(bRes.stdout || "").trim();
+          const status = redactSecrets(String(sRes.stdout || "").trim());
+          const log = redactSecrets(String(lRes.stdout || "").trim());
           const dirtyCount = status ? status.split(/\r?\n/).length : 0;
           return {
             ok: true,
@@ -273,11 +326,11 @@ export function createVoiceToolBridge({ repoRoot, memoryStore, forgeUrl = "http:
         let tscOk = false;
         let detail = "";
         try {
-          execFileSync("npx", ["tsc", "--noEmit"], { cwd: repoRoot, encoding: "utf8", timeout: 25_000, stdio: ["ignore", "pipe", "pipe"] });
+          await execFileAsync("npx", ["tsc", "--noEmit"], { cwd: repoRoot, encoding: "utf8", timeout: 25_000, signal });
           tscOk = true;
           detail = "Sprawdzenie typów TypeScript (tsc --noEmit) przeszło bez błędów.";
         } catch (e) {
-          detail = `TypeScript zgłosił błędy: ${String(e.stdout || e.stderr || e.message).slice(0, 260)}`;
+          detail = `TypeScript zgłosił błędy: ${redactSecrets(String(e.stdout || e.stderr || e.message)).slice(0, 260)}`;
         }
         return {
           ok: tscOk,
@@ -306,12 +359,16 @@ export function createVoiceToolBridge({ repoRoot, memoryStore, forgeUrl = "http:
       case "forge_diagnose": {
         let forgeOnline = false;
         try {
-          const r = await fetch(`${forgeUrl}/api/health`, { signal: AbortSignal.timeout(1200) });
+          const fetchSignal = signal && typeof AbortSignal.any === "function"
+            ? AbortSignal.any([AbortSignal.timeout(1200), signal])
+            : AbortSignal.timeout(1200);
+          const r = await fetch(`${forgeUrl}/api/health`, { signal: fetchSignal });
           forgeOnline = r.ok;
         } catch {
           forgeOnline = false;
         }
-        const gitStatus = execFileSync("git", ["status", "--short"], { cwd: repoRoot, encoding: "utf8", timeout: 3000 }).trim();
+        const { stdout: gitOut } = await execFileAsync("git", ["status", "--short"], { cwd: repoRoot, encoding: "utf8", timeout: 3000, signal });
+        const gitStatus = redactSecrets(String(gitOut || "").trim());
         return {
           ok: true,
           tool,
@@ -330,7 +387,14 @@ export function createVoiceToolBridge({ repoRoot, memoryStore, forgeUrl = "http:
           importance: 0.9,
           sourceSession: args.sessionId || "",
         });
-        return { ok: Boolean(saved), tool, summary: saved ? `Zapamiętałem: ${saved.content}` : "Nie zapisano pustej treści.", data: saved };
+        return {
+          ok: Boolean(saved),
+          tool,
+          summary: saved
+            ? `Zapamiętałem: ${saved.content}`
+            : "Nie zapisano treści (pusta lub zablokowana ze względów bezpieczeństwa).",
+          data: saved,
+        };
       }
 
       case "recall_memory": {
@@ -349,15 +413,22 @@ export function createVoiceToolBridge({ repoRoot, memoryStore, forgeUrl = "http:
         return { ok: false, tool, summary: `Nieznane narzędzie głosowe: ${tool}` };
     }
     } catch (err) {
-      return { ok: false, tool, summary: `Narzędzie ${tool} zgłosiło błąd: ${err instanceof Error ? err.message : String(err)}` };
+      return {
+        ok: false,
+        tool,
+        summary: `Narzędzie ${tool} zgłosiło błąd: ${redactSecrets(err instanceof Error ? err.message : String(err))}`,
+      };
     }
   }
 
-  async function resolveConfirmation(confirmationId, approved) {
+  async function resolveConfirmation(confirmationId, approved, { sessionId, requireSessionMatch = false } = {}) {
     pruneExpired();
     const ticket = pendingConfirmations.get(confirmationId);
     if (!ticket) {
       return { ok: false, expired: true, summary: "Prośba o potwierdzenie wygasła lub nie istnieje." };
+    }
+    if ((sessionId !== undefined || requireSessionMatch) && ticket.sessionId && ticket.sessionId !== sessionId) {
+      return { ok: false, expired: false, summary: "Odrzucono potwierdzenie — niezgodny identyfikator sesji." };
     }
     pendingConfirmations.delete(confirmationId);
     if (!approved) {
@@ -383,7 +454,7 @@ export function createVoiceToolBridge({ repoRoot, memoryStore, forgeUrl = "http:
         fs.unlinkSync(safe.fullPath);
         return { ok: true, approved: true, tool: ticket.tool, summary: `Potwierdzono i usunięto plik ${safe.relPath}.` };
       } catch (e) {
-        return { ok: false, approved: true, tool: ticket.tool, summary: `Zablokowano usuwanie: ${e instanceof Error ? e.message : String(e)}` };
+        return { ok: false, approved: true, tool: ticket.tool, summary: `Zablokowano usuwanie: ${redactSecrets(e instanceof Error ? e.message : String(e))}` };
       }
     }
 

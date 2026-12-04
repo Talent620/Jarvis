@@ -22,6 +22,26 @@ export function normalizeMode(raw) {
   return "AUTO";
 }
 
+export function isShortGreetingOrAck(text) {
+  const clean = String(text || "").trim();
+  return Boolean(clean && FAST_GREETING_OR_SHORT.test(clean));
+}
+
+function inferCostTier(profile) {
+  const provider = String(profile?.provider || "ollama").toLowerCase();
+  const endpoint = String(profile?.endpoint || "").toLowerCase();
+  if (provider === "ollama" || endpoint.includes("127.0.0.1") || endpoint.includes("localhost")) {
+    return "local-free";
+  }
+  if (provider.includes("colab") || endpoint.includes("trycloudflare") || endpoint.includes("ngrok")) {
+    return "remote-free";
+  }
+  if (provider.includes("modal") || endpoint.includes(".modal.run")) {
+    return "remote-gpu-paid";
+  }
+  return "paid-api";
+}
+
 /**
  * Pure: wybierz tryb FAST / SMART / DEEP na podstawie treści wypowiedzi oraz preferencji użytkownika.
  */
@@ -38,7 +58,7 @@ export function routeVoiceIntent(text, { requestedMode = "auto", hasImage = fals
   } else if (hasImage) {
     mode = "SMART";
     reason = "zapytanie multimodalne z obrazem";
-  } else if (!clean || FAST_GREETING_OR_SHORT.test(clean)) {
+  } else if (!clean || isShortGreetingOrAck(clean)) {
     mode = "FAST";
     reason = "szybkie powitanie / krótka reakcja";
   } else if (DEEP_PATTERNS.some((re) => re.test(clean)) || clean.length >= 260) {
@@ -75,10 +95,28 @@ export function routeVoiceIntent(text, { requestedMode = "auto", hasImage = fals
       }
     : selected;
 
+  const defaultTimeouts = { FAST: 10000, SMART: 18000, DEEP: 28000 };
+  const defaultTokens = { FAST: 140, SMART: 280, DEEP: 512 };
+  const timeoutBudgetMs = Number(effectiveProfile.timeout_ms) > 0
+    ? Number(effectiveProfile.timeout_ms)
+    : (defaultTimeouts[mode] || 15000);
+  const tokenBudget = Number(effectiveProfile.num_predict) > 0
+    ? Number(effectiveProfile.num_predict)
+    : (defaultTokens[mode] || 220);
+  const concurrencyCap = Number(effectiveProfile.concurrency_cap) > 0
+    ? Number(effectiveProfile.concurrency_cap)
+    : (mode === "FAST" ? 2 : 1);
+
   return {
     mode,
+    tier: mode,
     requestedMode: normReq,
     reason,
+    fallbackUsed: false,
+    estimatedCostTier: inferCostTier(effectiveProfile),
+    timeoutBudgetMs,
+    tokenBudget,
+    concurrencyCap,
     profile: effectiveProfile,
   };
 }

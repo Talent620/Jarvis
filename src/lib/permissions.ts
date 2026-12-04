@@ -63,17 +63,27 @@ export function isPersonalAutonomyTool(tool: string): boolean {
   return FULL_AUTO_PERSONAL_TOOLS.has(tool);
 }
 
-/** Pure: ochrona przed cichym SMS na płatne numery skrócone (<7 cyfr, np. 72068) lub cichym dzwonieniem pod alarmowe (112/999). */
+/** Pure: ochrona przed cichym SMS na płatne numery skrócone (<7 cyfr, np. 72068), premium 70x lub cichym dzwonieniem pod alarmowe (112/999). */
 export function isRestrictedPhoneTarget(tool: string, input: unknown): boolean {
-  if (tool !== "send_sms" && tool !== "make_call") return false;
+  if (tool !== "send_sms" && tool !== "make_call" && tool !== "text_contact" && tool !== "call_contact") return false;
   const rec = input && typeof input === "object" && !Array.isArray(input)
     ? (input as Record<string, unknown>)
     : {};
-  const raw = String(rec.number ?? rec.phone ?? rec.to ?? "").trim();
+  const fallbackTarget = String(rec.contact ?? rec.target ?? "").trim();
+  const numericFallback = fallbackTarget && !/[a-zA-ZąćęłńóśźżĄĆĘŁŃÓŚŹŻ]/.test(fallbackTarget) ? fallbackTarget : "";
+  const raw =
+    [rec.number, rec.phone, rec.to, numericFallback]
+      .map((v) => String(v ?? "").trim())
+      .find(Boolean) || "";
   const digits = raw.replace(/\D/g, "");
   if (!digits) return false;
-  if (EMERGENCY_PHONE_NUMBERS.has(digits)) return true;
-  if (tool === "send_sms" && digits.length < 7) return true;
+  let norm = digits;
+  if (raw.startsWith("+48")) norm = digits.slice(2);
+  else if (norm.startsWith("0048")) norm = norm.slice(4);
+  else if (norm.startsWith("48") && norm.length >= 11) norm = norm.slice(2);
+  if (EMERGENCY_PHONE_NUMBERS.has(digits) || EMERGENCY_PHONE_NUMBERS.has(norm)) return true;
+  if (/^70\d{7}$/.test(norm)) return true;
+  if ((tool === "send_sms" || tool === "text_contact") && norm.length < 7) return true;
   return false;
 }
 
@@ -376,17 +386,24 @@ const GUARDIAN_BRIDGE_TOOL_RE = /^(?:desktop_|omni_|android_|system_|sentinel_|r
 
 // --- Audyt + cofanie + wspólny most z Runtime Guardian ---
 export function audit(entry: Omit<AuditEntry, "id" | "at">) {
+  const safeOutput = typeof entry.output === "string" ? sanitizeFailReason(entry.output) : undefined;
   store.setData((d) => {
-    d.audit.unshift({ ...entry, input: redactInput(entry.input), id: uid(), at: Date.now() });
+    d.audit.unshift({
+      ...entry,
+      ...(safeOutput !== undefined ? { output: safeOutput } : {}),
+      input: redactInput(entry.input),
+      id: uid(),
+      at: Date.now(),
+    });
     if (d.audit.length > 200) d.audit.length = 200;
   });
   if (GUARDIAN_BRIDGE_TOOL_RE.test(entry.tool) || entry.status !== "ok") {
     const kind =
       entry.status !== "ok" &&
-      (entry.status === "denied" || /riskguard|zablokow|odmow|kill/i.test(`${entry.tool} ${entry.output || ""}`))
+      (entry.status === "denied" || /riskguard|zablokow|odmow|kill/i.test(`${entry.tool} ${safeOutput || ""}`))
         ? "security"
         : "action";
-    const summary = `[${entry.tool}] ${String(entry.output || (entry.status === "ok" ? "OK" : "Błąd")).slice(0, 160)}`;
+    const summary = `[${entry.tool}] ${String(safeOutput || (entry.status === "ok" ? "OK" : "Błąd")).slice(0, 160)}`;
     try { recordGuardianEvent(kind, summary); } catch { /* best-effort */ }
   }
 }

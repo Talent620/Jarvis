@@ -54,7 +54,7 @@
     "elevenlabs_model": "eleven_flash_v2_5",
     "elevenlabs_voice_id": "21m00Tcm4TlvDq8ikWAM",
     "sentence_streaming": true,
-    "first_chunk_max_chars": 95
+    "first_chunk_max_chars": 42
   },
   "profiles": {
     "FAST": {
@@ -107,9 +107,9 @@
       "label": "DEEP — Głęboka analiza kodu, dokumentacji i wieloetapowe zadania",
       "provider": "ollama",
       "endpoint": "http://127.0.0.1:11434",
-      "model": "qwen2.5-coder:3b",
+      "model": "qwen3:4b-instruct-2507-q4_K_M",
       "fallback_provider": "ollama",
-      "fallback_model": "qwen3:4b-instruct-2507-q4_K_M",
+      "fallback_model": "qwen2.5-coder:3b",
       "num_ctx": 4096,
       "num_predict": 512,
       "temperature": 0.2,

@@ -9,20 +9,25 @@
  * - Podczas mówienia Jarvisa aktywuje Echo-Guard (wyższy próg + wymóg ciągłości ramek),
  *   umożliwiając niezawodny BARGE-IN bez fałszywych przerwań z głośników.
  */
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 
 let cachedSileroAvailable = null;
+let sileroProbeInFlight = false;
 
 export function probeSileroAvailable() {
   if (cachedSileroAvailable !== null) return cachedSileroAvailable;
-  try {
-    execFileSync("python3", ["-c", "import silero_vad"], {
-      timeout: 1500,
-      stdio: ["ignore", "ignore", "ignore"],
-    });
-    cachedSileroAvailable = true;
-  } catch {
-    cachedSileroAvailable = false;
+  cachedSileroAvailable = false;
+  if (!sileroProbeInFlight) {
+    sileroProbeInFlight = true;
+    try {
+      execFile("python3", ["-c", "import silero_vad"], { timeout: 1500 }, (err) => {
+        sileroProbeInFlight = false;
+        cachedSileroAvailable = !err;
+      });
+    } catch {
+      sileroProbeInFlight = false;
+      cachedSileroAvailable = false;
+    }
   }
   return cachedSileroAvailable;
 }
@@ -104,6 +109,7 @@ export class StreamingVad {
     const frameBytes = this.frameSamples * 2;
     const events = [];
     let offset = 0;
+    let speaking = Boolean(assistantSpeaking);
 
     while (offset + frameBytes <= buf.length) {
       const slice = buf.subarray(offset, offset + frameBytes);
@@ -114,20 +120,21 @@ export class StreamingVad {
 
       // Adaptacyjny próg tła (aktualizowany wyłącznie w ciszy)
       const adaptiveBase = Math.max(this.energyThreshold, this.noiseFloor * 2.6);
-      const activeThreshold = assistantSpeaking
+      const activeThreshold = speaking
         ? Math.max(this.bargeInThreshold, adaptiveBase * this.echoGuardMultiplier)
         : adaptiveBase;
 
       const voiced = isVoiceLikeFrame(feat, activeThreshold);
       const frameLatencyMs = Number((performance.now() - t0).toFixed(3));
 
-      if (assistantSpeaking) {
+      if (speaking) {
         if (voiced) {
           this.bargeInHotFrames += 1;
           this.preRoll.push(Buffer.from(slice));
           if (this.preRoll.length > 6) this.preRoll.shift();
           if (this.bargeInHotFrames >= this.bargeInMinFrames) {
             this.bargeInHotFrames = 0;
+            speaking = false;
             this.inSpeech = true;
             this.speechFrames = this.bargeInMinFrames;
             this.silenceFrames = 0;

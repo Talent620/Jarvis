@@ -225,7 +225,15 @@ function emitStatus(next: ModalRuntimeStatus): ModalRuntimeStatus {
 export function isModalServerlessUrl(url?: string): boolean {
   const s = String(url || "").trim();
   if (!s) return false;
-  return /\.modal\.run(?:\/|$|\?)/i.test(s) && !/trycloudflare\.com|ngrok/i.test(s);
+  try {
+    const u = new URL(s);
+    if (u.protocol !== "https:") return false;
+    if (u.username || u.password) return false;
+    const host = u.hostname.toLowerCase().replace(/\.+$/, "");
+    return host.endsWith(".modal.run") && host.length > ".modal.run".length;
+  } catch {
+    return false;
+  }
 }
 
 /** Pobierz aktualny stan połączenia z Modal Serverless GPU. */
@@ -301,10 +309,12 @@ export function parseModalPairingInput(raw: string): ModalPairingPayload | null 
       const preset = (u.searchParams.get("preset") || "").trim();
       const presetMeta = MODAL_BRAIN_PRESET_CATALOG.find((p) => p.id === preset);
       const model = (u.searchParams.get("model") || presetMeta?.model || "").trim();
-      if (brainRaw || voiceRaw) {
+      const validBrain = isModalServerlessUrl(brainRaw) ? brainRaw.trim() : "";
+      const validVoice = isModalServerlessUrl(voiceRaw) ? voiceRaw.trim() : "";
+      if (validBrain || validVoice) {
         return {
-          ...(brainRaw ? { brainUrl: brainRaw.trim() } : {}),
-          ...(voiceRaw ? { voiceUrl: voiceRaw.trim() } : {}),
+          ...(validBrain ? { brainUrl: validBrain } : {}),
+          ...(validVoice ? { voiceUrl: validVoice } : {}),
           ...(token ? { token } : {}),
           ...(model ? { model } : {}),
           ...(preset ? { preset } : {}),
@@ -747,8 +757,21 @@ export async function connectModalFromInput(
     };
   }
 
+  const sameHost = (a?: string, b?: string): boolean => {
+    if (!a || !b) return false;
+    try {
+      return new URL(a).hostname.toLowerCase() === new URL(b).hostname.toLowerCase();
+    } catch {
+      return false;
+    }
+  };
+  const brainChanged = Boolean(parsed.brainUrl && !sameHost(parsed.brainUrl, store.settings.modalUrl));
+  const voiceChanged = Boolean(parsed.voiceUrl && !sameHost(parsed.voiceUrl, store.settings.modalVoiceUrl));
+  const hostChanged = brainChanged || voiceChanged;
+
   const nextKeys = { ...store.settings.keys };
   if (parsed.token) nextKeys.modal = parsed.token;
+  else if (hostChanged) delete nextKeys.modal;
 
   const patch: Record<string, unknown> = {
     keys: nextKeys,
@@ -777,7 +800,7 @@ export async function connectModalFromInput(
 
   const targetBrain = typeof patch.modalUrl === "string" ? patch.modalUrl : store.settings.modalUrl;
   const targetVoice = typeof patch.modalVoiceUrl === "string" ? patch.modalVoiceUrl : store.settings.modalVoiceUrl;
-  const targetToken = parsed.token || getModalToken();
+  const targetToken = parsed.token || (hostChanged ? "" : getModalToken());
 
   const st = await wakeModalGpu({
     brainUrl: targetBrain,

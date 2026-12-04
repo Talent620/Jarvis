@@ -1,4 +1,4 @@
-import { fetchTimeout, appTokenHeader } from "../http";
+import { fetchTimeout, createLinkedAbort, appTokenHeader } from "../http";
 import { AnthStreamAccumulator, drainSSE } from "../stream";
 import type { AskCtx, JarvisReply } from "./types";
 
@@ -82,19 +82,22 @@ export async function askAnthropic(ctx: AskCtx): Promise<JarvisReply> {
 
   // Strumieniowanie (SSE) — tekst leci deltami przez ctx.onToken; tool_use składamy z fragmentów.
   const requestStream = async (): Promise<{ content: Block[]; stop_reason: string }> => {
-    const res = await fetchTimeout(endpoint, { method: "POST", headers, body: JSON.stringify({ ...buildBody(), stream: true }), signal: ctx.signal }, 120000);
-    if (!res.ok) {
-      const data = (await res.json().catch(() => null)) as Resp | null;
-      throw new Error(`${data?.error?.message || "Błąd API"} (${res.status})`);
-    }
-    const reader = res.body?.getReader();
-    if (!reader) throw new Error("stream-unsupported");
+    const linked = createLinkedAbort(ctx.signal, 120000);
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
     const dec = new TextDecoder();
     const acc = new AnthStreamAccumulator();
     let buf = "";
     try {
+      const res = await fetch(endpoint, { method: "POST", headers, body: JSON.stringify({ ...buildBody(), stream: true }), signal: linked.signal });
+      linked.clearTimeoutOnly();
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as Resp | null;
+        throw new Error(`${data?.error?.message || "Błąd API"} (${res.status})`);
+      }
+      reader = res.body?.getReader();
+      if (!reader) throw new Error("stream-unsupported");
       for (;;) {
-        if (ctx.signal?.aborted) throw new Error("aborted");
+        if (ctx.signal?.aborted || linked.signal.aborted) throw new Error("aborted");
         const { done, value } = await reader.read();
         if (done) break;
         buf += dec.decode(value, { stream: true });
@@ -103,10 +106,15 @@ export async function askAnthropic(ctx: AskCtx): Promise<JarvisReply> {
         for (const ev of events) { const delta = acc.push(ev); if (delta) ctx.onToken?.(delta); }
       }
     } catch (err) {
-      try { await reader.cancel(); } catch { /* ignore */ }
+      if (reader) {
+        try { await reader.cancel(); } catch { /* ignore */ }
+      }
       throw err;
     } finally {
-      try { reader.releaseLock(); } catch { /* ignore */ }
+      linked.dispose();
+      if (reader) {
+        try { reader.releaseLock(); } catch { /* ignore */ }
+      }
     }
     const tail = drainSSE(buf + "\n\n");
     for (const ev of tail.events) { const delta = acc.push(ev); if (delta) ctx.onToken?.(delta); }

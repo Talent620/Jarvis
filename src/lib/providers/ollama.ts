@@ -91,6 +91,14 @@ export async function askOllamaNative(
   for (let guard = 0; guard < 8; guard += 1) {
     if (ctx.signal?.aborted) throw new Error("aborted");
     let response: Response;
+    const waitRetry = (ms: number) =>
+      new Promise<void>((resolve, reject) => {
+        if (ctx.signal?.aborted) { reject(new Error("aborted")); return; }
+        const onAbort = () => { clearTimeout(t); reject(new Error("aborted")); };
+        const t = setTimeout(() => { ctx.signal?.removeEventListener("abort", onAbort); resolve(); }, ms);
+        ctx.signal?.addEventListener("abort", onAbort, { once: true });
+      });
+
     try {
       response = await fetchTimeout(`${config.base}/api/chat`, {
         method: "POST",
@@ -115,7 +123,7 @@ export async function askOllamaNative(
         /failed to fetch|fetch failed|load failed|network|socket|econnreset/i.test(em)
       ) {
         retriedTransient = true;
-        await new Promise((r) => setTimeout(r, 300));
+        await waitRetry(300);
         if (ctx.signal?.aborted) throw new Error("aborted");
         guard -= 1;
         continue;
@@ -124,7 +132,7 @@ export async function askOllamaNative(
     }
     if (!response.ok && !retriedTransient && !ctx.signal?.aborted && (response.status === 502 || response.status === 503 || response.status === 504)) {
       retriedTransient = true;
-      await new Promise((r) => setTimeout(r, 300));
+      await waitRetry(300);
       if (ctx.signal?.aborted) throw new Error("aborted");
       guard -= 1;
       continue;

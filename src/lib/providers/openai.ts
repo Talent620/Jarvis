@@ -1,4 +1,4 @@
-import { fetchTimeout, appTokenHeader } from "../http";
+import { fetchTimeout, createLinkedAbort, appTokenHeader } from "../http";
 import { OAIStreamAccumulator, drainSSE } from "../stream";
 import type { AskCtx, JarvisReply } from "./types";
 
@@ -117,23 +117,27 @@ export function makeOpenAICompatible(
 
     // Strumieniowanie (SSE) — treść leci deltami przez ctx.onToken; narzędzia składamy z fragmentów.
     const requestStream = async (): Promise<OAIMessage> => {
-      const res = await fetchTimeout(
-        url,
-        { method: "POST", headers, body: JSON.stringify({ ...body(), stream: true, stream_options: { include_usage: true } }), signal: ctx.signal },
-        reqTimeoutMs,
-      );
-      if (!res.ok) {
-        const data = await res.json().catch(() => null);
-        throw makeApiError(res, data);
-      }
-      const reader = res.body?.getReader();
-      if (!reader) throw new Error("stream-unsupported"); // brak strumienia → fallback do pełnej
+      const linked = createLinkedAbort(ctx.signal, reqTimeoutMs);
+      let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
       const dec = new TextDecoder();
       const acc = new OAIStreamAccumulator();
       let buf = "";
       try {
+        const res = await fetch(url, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ ...body(), stream: true, stream_options: { include_usage: true } }),
+          signal: linked.signal,
+        });
+        linked.clearTimeoutOnly();
+        if (!res.ok) {
+          const data = await res.json().catch(() => null);
+          throw makeApiError(res, data);
+        }
+        reader = res.body?.getReader();
+        if (!reader) throw new Error("stream-unsupported"); // brak strumienia → fallback do pełnej
         for (;;) {
-          if (ctx.signal?.aborted) throw new Error("aborted");
+          if (ctx.signal?.aborted || linked.signal.aborted) throw new Error("aborted");
           const { done, value } = await reader.read();
           if (done) break;
           buf += dec.decode(value, { stream: true });
@@ -145,10 +149,15 @@ export function makeOpenAICompatible(
           }
         }
       } catch (err) {
-        try { await reader.cancel(); } catch { /* ignore */ }
+        if (reader) {
+          try { await reader.cancel(); } catch { /* ignore */ }
+        }
         throw err;
       } finally {
-        try { reader.releaseLock(); } catch { /* ignore */ }
+        linked.dispose();
+        if (reader) {
+          try { reader.releaseLock(); } catch { /* ignore */ }
+        }
       }
       const tail = drainSSE(buf + "\n\n");
       for (const ev of tail.events) {

@@ -30,22 +30,22 @@ export const openaiHostAllowed = (hostname) =>
   ALLOWED_OPENAI_HOSTS.some((h) => hostname === h || hostname.endsWith(`.${h}`));
 
 export function envKeyForHost(host, env) {
-  const h = String(host || "").toLowerCase();
-  if (h.includes("groq.com")) return env.GROQ_API_KEY;
-  if (h.includes("openrouter.ai")) return env.OPENROUTER_API_KEY;
-  if (h.includes("nvidia.com")) return env.NVIDIA_API_KEY;
-  if (h.includes("github.ai")) return env.GITHUB_MODELS_TOKEN;
+  const h = String(host || "").trim().toLowerCase().replace(/^\[|\]$/g, "").replace(/:\d+$/, "");
+  if (h === "api.groq.com") return env.GROQ_API_KEY;
+  if (h === "openrouter.ai" || h.endsWith(".openrouter.ai")) return env.OPENROUTER_API_KEY;
+  if (h === "integrate.api.nvidia.com") return env.NVIDIA_API_KEY;
+  if (h === "models.github.ai") return env.GITHUB_MODELS_TOKEN;
   if (h === "api.cerebras.ai") return env.CEREBRAS_API_KEY;
   if (h === "api.mistral.ai") return env.MISTRAL_API_KEY;
   if (h === "api.cohere.ai") return env.COHERE_API_KEY;
   if (h === "modal.run" || h.endsWith(".modal.run")) {
-    // Bezpieczeństwo: gdy MODAL_BRAIN_URL jest ustawione, wstrzykuj klucz TYLKO dla tego hosta.
-    if (env.MODAL_BRAIN_URL) {
-      try {
-        if (new URL(normalizeModalUrl(env.MODAL_BRAIN_URL)).hostname.toLowerCase() !== h) return undefined;
-      } catch {
-        return undefined;
-      }
+    // Bezpieczeństwo (fail-closed): wstrzykuj klucz Modal WYŁĄCZNIE gdy MODAL_BRAIN_URL jest ustawione
+    // i wskazuje dokładnie na ten sam host (nigdy dla dowolnego cudzego *.modal.run).
+    if (!env.MODAL_BRAIN_URL) return undefined;
+    try {
+      if (new URL(normalizeModalUrl(env.MODAL_BRAIN_URL)).hostname.toLowerCase() !== h) return undefined;
+    } catch {
+      return undefined;
     }
     return env.MODAL_API_KEY || env.VLLM_API_KEY;
   }
@@ -171,13 +171,13 @@ export async function handleProviderRoute(path, url, req, env) {
     const u = url.searchParams.get("u");
     if (!u) return json(400, { error: "Brak parametru u." }, req, env);
     const parsed = safeParseUrl(u);
-    if (!parsed || (parsed.protocol !== "https:" && parsed.protocol !== "http:")) {
-      return json(400, { error: "Niepoprawny URL w parametrze u." }, req, env);
+    if (!parsed || parsed.protocol !== "https:") {
+      return json(400, { error: "Niepoprawny URL (wymagany protokół HTTPS) w parametrze u." }, req, env);
     }
     const host = parsed.host;
     const hostname = parsed.hostname.toLowerCase();
     if (!openaiHostAllowed(hostname)) return json(403, { error: `Host niedozwolony: ${host}` }, req, env);
-    const key = envKeyForHost(host, env) || (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+    const key = envKeyForHost(hostname, env) || (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
     return relay(u, req, { "content-type": "application/json", authorization: `Bearer ${key}` }, { openaiVoiceMode: true, env });
   }
 

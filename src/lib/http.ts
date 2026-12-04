@@ -12,19 +12,39 @@ export function appTokenHeader(): Record<string, string> {
   }
 }
 
-export async function fetchTimeout(url: string, opts: RequestInit = {}, ms = 8000): Promise<Response> {
+export interface LinkedAbort {
+  signal: AbortSignal;
+  clearTimeoutOnly: () => void;
+  dispose: () => void;
+}
+
+export function createLinkedAbort(extSignal?: AbortSignal, ms = 8000): LinkedAbort {
   const ctrl = new AbortController();
-  const extSignal = opts.signal;
+  const onExtAbort = () => ctrl.abort(extSignal?.reason);
   if (extSignal?.aborted) {
-    ctrl.abort();
+    ctrl.abort(extSignal.reason);
+  } else if (extSignal) {
+    extSignal.addEventListener("abort", onExtAbort, { once: true });
   }
-  const onExtAbort = () => ctrl.abort();
-  extSignal?.addEventListener("abort", onExtAbort, { once: true });
-  const t = setTimeout(() => ctrl.abort(), ms);
-  try {
-    return await fetch(url, { ...opts, signal: ctrl.signal });
-  } finally {
-    clearTimeout(t);
+  let timer: ReturnType<typeof setTimeout> | null = !ctrl.signal.aborted && ms > 0 ? setTimeout(() => ctrl.abort(), ms) : null;
+  const clearTimeoutOnly = () => {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  };
+  const dispose = () => {
+    clearTimeoutOnly();
     extSignal?.removeEventListener("abort", onExtAbort);
+  };
+  return { signal: ctrl.signal, clearTimeoutOnly, dispose };
+}
+
+export async function fetchTimeout(url: string, opts: RequestInit = {}, ms = 8000): Promise<Response> {
+  const linked = createLinkedAbort(opts.signal ?? undefined, ms);
+  try {
+    return await fetch(url, { ...opts, signal: linked.signal });
+  } finally {
+    linked.dispose();
   }
 }
