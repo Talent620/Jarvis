@@ -16,7 +16,7 @@ import {
   shutdownColabRemote,
 } from "./jarvisLiveClient";
 import { extractColabPairingUrl } from "./intents";
-import { getColabUsageSummary, recordColabHealthSample, setActualColabBalance, setColabLiveSnapshot } from "./colabTelemetry";
+import { getColabUsageSummary, recordColabHealthSample, setColabLiveSnapshot } from "./colabTelemetry";
 import { getModalStatus, isModalServerlessUrl } from "./modalControl";
 import type { Settings } from "../types";
 
@@ -42,6 +42,7 @@ export interface ColabRuntimeStatus {
   idleMin?: number;
   idleStopMin?: number;
   cuSpent?: number;
+  cuMeasurement?: "measured" | "estimated" | "unknown";
   cuLimit?: number;
   cuRatePerHour?: number;
   requestsCount?: number;
@@ -86,7 +87,6 @@ const listeners = new Set<(status: ColabRuntimeStatus) => void>();
 let inFlightCheck: Promise<ColabRuntimeStatus> | null = null;
 let lastDismissedClipCode = "";
 let lastAutoAttemptedCode = "";
-let lastSyncedBalanceSessionId = "";
 let consecutiveSilentHealthFails = 0;
 
 let runtimeStatus: ColabRuntimeStatus = {
@@ -242,22 +242,15 @@ export async function checkActiveColabHealth(
       if (probe.ok) {
         consecutiveSilentHealthFails = 0;
         const resolvedModel = probe.model || s.model;
-        if (
-          typeof probe.colabBalanceCu === "number" &&
-          probe.colabBalanceCu > 0 &&
-          probe.sessionId &&
-          probe.sessionId !== lastSyncedBalanceSessionId
-        ) {
-          lastSyncedBalanceSessionId = probe.sessionId;
-          setActualColabBalance(probe.colabBalanceCu);
-        }
         recordColabHealthSample({
           endpoint: baseUrl,
           gpu: probe.gpu || "Google Colab GPU",
           vramGb: probe.vramGb,
           model: resolvedModel,
           cuSpent: probe.cuSpent,
+          cuMeasurement: probe.cuMeasurement,
           cuLimit: probe.cuLimit,
+          cuRatePerHour: probe.cuRatePerHour,
           latencyMs,
         });
         const usage = getColabUsageSummary(baseUrl);
@@ -290,6 +283,7 @@ export async function checkActiveColabHealth(
           idleMin: probe.idleMin,
           idleStopMin: probe.idleStopMin,
           cuSpent: probe.cuSpent,
+          cuMeasurement: probe.cuMeasurement,
           cuLimit: probe.cuLimit,
           cuRatePerHour: probe.cuRatePerHour,
           requestsCount: probe.requestsCount,
@@ -401,23 +395,15 @@ export async function connectColabFromInput(rawInput: string): Promise<ColabConn
     keys: { ...cur.keys, modal: nextModalKey },
   });
 
-  if (
-    typeof probe.colabBalanceCu === "number" &&
-    probe.colabBalanceCu > 0 &&
-    probe.sessionId &&
-    probe.sessionId !== lastSyncedBalanceSessionId
-  ) {
-    lastSyncedBalanceSessionId = probe.sessionId;
-    setActualColabBalance(probe.colabBalanceCu);
-  }
-
   recordColabHealthSample({
     endpoint: parsed.url,
     gpu: probe.gpu || "Google Colab GPU",
     vramGb: probe.vramGb,
     model: resolvedModel,
     cuSpent: probe.cuSpent,
+    cuMeasurement: probe.cuMeasurement,
     cuLimit: probe.cuLimit,
+    cuRatePerHour: probe.cuRatePerHour,
     latencyMs,
   });
 
@@ -454,6 +440,7 @@ export async function connectColabFromInput(rawInput: string): Promise<ColabConn
     idleMin: probe.idleMin,
     idleStopMin: probe.idleStopMin,
     cuSpent: probe.cuSpent,
+    cuMeasurement: probe.cuMeasurement,
     cuLimit: probe.cuLimit,
     cuRatePerHour: probe.cuRatePerHour,
     requestsCount: probe.requestsCount,
@@ -548,7 +535,6 @@ export function dismissClipboardColabSuggestion(code: string): void {
 export function resetAutonomousColabDiscoveryState(): void {
   lastDismissedClipCode = "";
   lastAutoAttemptedCode = "";
-  lastSyncedBalanceSessionId = "";
   consecutiveSilentHealthFails = 0;
 }
 
@@ -644,6 +630,7 @@ export interface ColabRemoteShutdownOutcome {
   ok: boolean;
   remoteStopped: boolean;
   cuSpent?: number;
+  cuMeasurement?: "estimated";
   message: string;
 }
 
@@ -673,6 +660,7 @@ export async function shutdownColabServerNow(timeoutMs = 5000): Promise<ColabRem
       vramGb: prevVram,
       model: prevModel,
       cuSpent: res.cuSpent,
+      cuMeasurement: res.cuMeasurement,
     });
   }
   await disconnectColab();
@@ -681,9 +669,10 @@ export async function shutdownColabServerNow(timeoutMs = 5000): Promise<ColabRem
       ok: true,
       remoteStopped: true,
       cuSpent: res.cuSpent,
+      cuMeasurement: res.cuMeasurement,
       message:
         res.cuSpent != null
-          ? `⏹ Zatrzymano serwer Google Colab (sesja: ${res.cuSpent} CU) — nie pali już kredytów!`
+          ? `⏹ Zatrzymano serwer Google Colab (sesja: ${res.cuMeasurement === "estimated" ? "~" : ""}${res.cuSpent} CU${res.cuMeasurement === "estimated" ? " szac." : ""}) — nie pali już kredytów!`
           : "⏹ Zatrzymano serwer Google Colab — nie pali już kredytów!",
     };
   }

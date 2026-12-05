@@ -256,7 +256,8 @@ describe("Colab anti-disconnect stability, uncensored 18+ routing & OpenRouter t
     expect(phoneNb).toContain("Tunnel Watchdog");
     expect(phoneNb).toContain("safe_vllm_max_tok");
     expect(phoneNb).toContain("X-Accel-Buffering");
-    expect(phoneNb).toContain("SESSION_MAX_MINUTES = 180");
+    expect(phoneNb).toContain("SESSION_MAX_MINUTES = 90");
+    expect(phoneNb).toContain("min:15, max:180, step:15");
 
     expect(liveNb).toContain("--protocol");
     expect(liveNb).toContain("http2");

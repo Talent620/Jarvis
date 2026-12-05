@@ -96,6 +96,7 @@ const Gadgets = lazy(() => import("./components/Gadgets"));
 const HudVision = lazy(() => import("./components/HudVision"));
 const Studio = lazy(() => import("./components/Studio"));
 const SystemStatus = lazy(() => import("./components/SystemStatus"));
+const ArturCloudControl = lazy(() => import("./components/ArturCloudControl"));
 const CostPanel = lazy(() => import("./components/CostPanel"));
 const MemoryCenter = lazy(() => import("./components/MemoryCenter"));
 const AuditLog = lazy(() => import("./components/AuditLog"));
@@ -459,6 +460,7 @@ export default function App() {
     getColabStatus().state === "online" ? "colab" : "modal",
   );
   const showStatus = route.screen === "status"; const setShowStatus = screenSetter("status");
+  const showCloudControl = route.screen === "cloud-control"; const setShowCloudControl = screenSetter("cloud-control");
   const showCosts = route.screen === "costs"; const setShowCosts = screenSetter("costs");
   const showMemory = route.screen === "memory"; const setShowMemory = screenSetter("memory");
   const showAudit = route.screen === "audit"; const setShowAudit = screenSetter("audit");
@@ -525,6 +527,7 @@ export default function App() {
       open("ads", "Generator reklam", "📢", "reklamy google facebook ads"),
       { id: "hud", title: "Wizja (kamera)", icon: "👁", keywords: "kamera widzisz obraz wizja", group: "Otwórz", run: () => setShowHud(true) },
       open("status", "Stan systemu", "🩺", "diagnostyka co dziala"),
+      open("cloud-control", "ARTUR CLOUD CONTROL", "◈", "jarvis uslugi colab tailscale gpu vram cu laptop sterowanie panel"),
       open("recall", "Recall — znajdź wszystko", "🔎", "szukaj znajdz historia czat dziennik pamiec notatki recall"),
       { id: "data", title: "Dane i kopia", icon: "🗄", keywords: "backup eksport dane kopia", group: "Otwórz", run: () => openScreen("panels") },
       act("boss", "Tryb Szefa — agent głosowy (Matrix)", "⬢", "szef boss matrix agent glos rozkaz wykonaj strażnik"),
@@ -2220,7 +2223,7 @@ export default function App() {
                         ? `⏳ Modal ${modalStatus.pct || 20}%`
                         : isColabBooting
                           ? `⏳ Colab ${colabAutoState.pct || 10}%`
-                          : `${brainSummary.shortText}${brainSummary.uncensored ? " 🔓" : ""}${brainSummary.isColab && colabStatus.state === "online" ? ` · ⚡ ${colabUsage.remainingPoolCu} CU` : ""}`}
+                          : `${brainSummary.shortText}${brainSummary.uncensored ? " 🔓" : ""}${brainSummary.isColab && colabStatus.state === "online" ? ` · ⚡ CU ${colabUsage.remainingPoolCu ?? "?"}` : ""}`}
                     {proj ? ` · ${proj.name}` : ""}
                   </span>
                   <span className="brain-status-caret" aria-hidden="true">▾</span>
@@ -2771,17 +2774,17 @@ export default function App() {
                   {/* ③ ⚙ WIĘCEJ: Saldo CU, Status wszystkich modeli, Styl głosu i narzędzia zaawansowane */}
                   <details style={{ marginTop: 4 }}>
                     <summary style={{ cursor: "pointer", fontSize: 12, fontWeight: 600, color: "var(--cyan)", padding: "4px 0" }}>
-                      ⚙ Więcej: Saldo CU ({colabUsage.remainingPoolCu} CU), Styl głosu, Narzędzia i QR
+                      ⚙ Więcej: Saldo CU ({colabUsage.remainingPoolCu ?? "nieznane"}), Styl głosu, Narzędzia i QR
                     </summary>
 
                     {/* ⚡ Saldo Google Colab CU (zawsze pod ręką + synchronizacja 1 klikiem + Smart CU-Saver) */}
                     {(() => {
-                      const remPct = colabUsage.config.totalPoolCu > 0
+                      const remPct = colabUsage.balanceSource === "configured_budget" && colabUsage.config.totalPoolCu > 0 && colabUsage.remainingPoolCu !== null
                         ? Math.max(0, Math.min(100, Math.round((colabUsage.remainingPoolCu / colabUsage.config.totalPoolCu) * 100)))
                         : 0;
-                      const barColor = remPct <= 10 ? "var(--danger,#ff6b6b)" : remPct <= 25 ? "var(--gold)" : "var(--ok,#22c55e)";
+                      const barColor = colabUsage.balanceSource !== "configured_budget" ? "var(--muted)" : remPct <= 10 ? "var(--danger,#ff6b6b)" : remPct <= 25 ? "var(--gold)" : "var(--ok,#22c55e)";
                       const rate = colabStatus.cuRatePerHour || colabUsage.activeRateCuPerHour;
-                      const hrsLeft = rate > 0 ? Math.round((colabUsage.remainingPoolCu / rate) * 10) / 10 : colabUsage.activeGpuHoursLeft;
+                      const hrsLeft = colabUsage.remainingPoolCu !== null && rate > 0 ? Math.round((colabUsage.remainingPoolCu / rate) * 10) / 10 : colabUsage.activeGpuHoursLeft;
                       const idleStopMin = colabStatus.idleStopMin ?? colabUsage.config.idleShutdownMinutes ?? 20;
                       const idleWarn =
                         brainSummary.isColab &&
@@ -2793,8 +2796,8 @@ export default function App() {
                         <div className="journal-card" style={{ padding: "9px 11px", marginTop: 8, marginBottom: 6 }}>
                           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 6, fontSize: 12 }}>
                             <span style={{ whiteSpace: "nowrap" }}>
-                              ⚡ <b>Saldo Colab:</b>{" "}
-                              <b className="num-tab" style={{ color: barColor }}>{colabUsage.remainingPoolCu}</b> / {colabUsage.config.totalPoolCu} CU
+                              ⚡ <b>{colabUsage.balanceSource === "manual" ? "Saldo wpisane ręcznie:" : colabUsage.balanceSource === "configured_budget" ? "Pozostały lokalny budżet:" : "Saldo konta nieznane:"}</b>{" "}
+                              <b className="num-tab" style={{ color: barColor }}>{colabUsage.remainingPoolCu ?? "—"} CU</b>
                             </span>
                             <div style={{ display: "flex", gap: 4, alignItems: "center", flexWrap: "nowrap" }}>
                               <button
@@ -2816,7 +2819,7 @@ export default function App() {
                                 style={{ padding: "3px 8px", fontSize: 10.5, whiteSpace: "nowrap" }}
                                 onClick={() => {
                                   setEditingBalance((v) => !v);
-                                  setBalanceDraft(String(colabUsage.remainingPoolCu));
+                                  setBalanceDraft(String(colabUsage.remainingPoolCu ?? ""));
                                 }}
                               >
                                 {editingBalance ? "Anuluj" : "✏ Saldo"}
@@ -2827,8 +2830,8 @@ export default function App() {
                             <div style={{ height: "100%", width: `${remPct}%`, background: barColor }} />
                           </div>
                           <div className="muted" style={{ fontSize: 11 }}>
-                            Zapas ~<b>{hrsLeft} h</b> ({rate} CU/h) · Dziś: <b>{colabUsage.todayCu} CU</b>
-                            {colabStatus.cuSpent != null ? ` · Sesja: ${colabStatus.cuSpent} CU` : ""}
+                            {hrsLeft != null && rate > 0 ? <>Zapas ~<b>{hrsLeft} h</b> (stawka szacunkowa {rate} CU/h)</> : <>Zapas godzin nieznany — saldo konta: <code>colab usage</code></>} · Dziś: <b>{colabUsage.todayCu} CU{colabUsage.usageMeasurement === "estimated" || colabUsage.usageMeasurement === "mixed" ? " (est.)" : colabUsage.usageMeasurement === "unknown" ? " (nieznane)" : ""}</b>
+                            {colabStatus.cuSpent != null ? ` · Sesja: ${colabStatus.cuMeasurement === "measured" ? "" : "~"}${colabStatus.cuSpent} CU ${colabStatus.cuMeasurement === "estimated" ? "(szac.)" : ""}` : " · Saldo i zużycie CU: nieznane"}
                             {idleStopMin > 0 ? ` · Auto-Idle: ${idleStopMin} min` : ""}
                           </div>
                           {idleWarn && (
@@ -2844,7 +2847,7 @@ export default function App() {
                                 step="0.1"
                                 value={balanceDraft}
                                 onChange={(e) => setBalanceDraft(e.target.value)}
-                                placeholder="np. 1147.8"
+                                placeholder="Wpisz saldo odczytane w Colab / colab usage"
                                 style={{ width: 95, padding: "4px 6px", fontSize: 12 }}
                               />
                               <button
@@ -2859,7 +2862,7 @@ export default function App() {
                                   }
                                   setActualColabBalance(val);
                                   setEditingBalance(false);
-                                  toast(`⚡ Zsynchronizowano saldo Colab: ${val.toFixed(2)} CU`);
+                                  toast(`Zapisano ręczne saldo Colab: ${val.toFixed(2)} CU`);
                                 }}
                               >
                                 Zapisz
@@ -2869,24 +2872,12 @@ export default function App() {
                                 className="brain-model-chip"
                                 style={{ padding: "3px 6px", fontSize: 10.5 }}
                                 onClick={() => {
-                                  setColabBudgetConfig({ totalPoolCu: 1200, monthlyLimitCu: 1200 });
+                                  setColabBudgetConfig({ totalPoolCu: 0, monthlyLimitCu: 0 });
                                   setEditingBalance(false);
-                                  toast("⚡ Pula Colab: 1200 CU (AI Ultra)");
+                                  toast("Saldo Colab ustawiono na nieznane.");
                                 }}
                               >
-                                1200 CU
-                              </button>
-                              <button
-                                type="button"
-                                className="brain-model-chip"
-                                style={{ padding: "3px 6px", fontSize: 10.5 }}
-                                onClick={() => {
-                                  setColabBudgetConfig({ totalPoolCu: 6000, monthlyLimitCu: 6000 });
-                                  setEditingBalance(false);
-                                  toast("⚡ Pula Colab: 6000 CU (AI Ultra ×5)");
-                                }}
-                              >
-                                6000 CU ×5
+                                Saldo nieznane
                               </button>
                             </div>
                           )}
@@ -3840,6 +3831,11 @@ export default function App() {
       {showStatus && (
         <ScreenBoundary name="Stan systemu" onBack={() => setShowStatus(false)}>
           <SystemStatus onClose={() => setShowStatus(false)} />
+        </ScreenBoundary>
+      )}
+      {showCloudControl && (
+        <ScreenBoundary name="ARTUR CLOUD CONTROL" onBack={() => setShowCloudControl(false)}>
+          <ArturCloudControl onOpenColabSettings={() => dispatch({ type: "open", screen: "settings", ctx: { tab: "voice", anchor: "set-colab" } satisfies SettingsRouteContext })} />
         </ScreenBoundary>
       )}
       {showCosts && (

@@ -205,6 +205,7 @@ describe("Phase 5 — Odporność na błędy formatu, nieznane narzędzia i mani
 });
 
 describe("Phase 5 — Failover martwego dostawcy, zachowanie worktree przy pauzie i sprzeczne rozwiązania 2 modeli", () => {
+  // Executes an end-to-end Forge run with a simulated provider failure and real tests.
   it("3. Provider przestaje odpowiadać (awaria sieci / HTTP 503) -> transient cooldown + natychmiastowy failover w kolejnych turach", async () => {
     const repo = makeGitRepo({
       "package.json": JSON.stringify({ name: "p5-failover", scripts: { test: "node --test" } }),
@@ -250,7 +251,7 @@ describe("Phase 5 — Failover martwego dostawcy, zachowanie worktree przy pauzi
     expect(deadCalls).toBe(1);
     expect(res.run?.providersUsed.some((p: string) => p.startsWith("healthy_backup/"))).toBe(true);
     expect(res.run?.review?.independentModelReviewed).toBe(false); // Ten sam model recenzował sam siebie -> uczciwe false!
-  });
+  }, 15_000);
 
   it("4. Przerwanie w izolowanym git worktree ZACHOWUJE częściowe edycje na dysku i pozwala wznowić bez utraty pracy", async () => {
     const repo = makeGitRepo({
@@ -338,7 +339,7 @@ describe("Phase 5 — Failover martwego dostawcy, zachowanie worktree przy pauzi
     expect(fs.existsSync(paused2.worktreePath)).toBe(true);
     rollbackForgeRun({ repoRoot: repo, runId: paused2.id });
     expect(fs.existsSync(paused2.worktreePath)).toBe(false);
-  });
+  }, 15_000);
 
   it("5. Dwa modele przedstawiają sprzeczne rozwiązania w trybie konkurencyjnym -> jawne rozstrzygnięcie konfliktu bez mieszania patchy", async () => {
     const repo = makeGitRepo({
@@ -403,7 +404,7 @@ describe("Phase 5 — Failover martwego dostawcy, zachowanie worktree przy pauzi
     const finalSrc = fs.readFileSync(path.join(repo, "src/clamp.mjs"), "utf8");
     expect(finalSrc).toContain("Math.min(max, Math.max(min, v))");
     expect(finalSrc).not.toContain("if (v < min)");
-  });
+  }, 15_000);
 
   it("6. Odrzucenie no-op edit_file + detektor zapętlenia wewnątrz pętli Developera -> Strategy Pivot + rotacja na zdrowy model -> PASS", async () => {
     const repo = makeGitRepo({
@@ -549,6 +550,7 @@ describe("Phase 5 — Failover martwego dostawcy, zachowanie worktree przy pauzi
     expect(reviewerPromptSeen).not.toContain("BRAKUJĄCE: test/sum.test.mjs");
   });
 
+  // Covers three full Forge/Autopilot flows, including an HTTP resume and real test runs.
   it("9. Codzienne polskie polecenie 'Przeanalizuj moduł faktur, znajdź błędy i popraw je. Nie zmieniaj testów...' NIE jest read-only (blokuje no-op PASS i edycję testów), a HTTP /resume natychmiast zwraca aktywny status", async () => {
     const repo = makeGitRepo({
       "package.json": JSON.stringify({ name: "p5-daily-invoice", type: "module", scripts: { test: "node --test" } }),
@@ -709,7 +711,7 @@ describe("Phase 5 — Failover martwego dostawcy, zachowanie worktree przy pauzi
     } finally {
       await srv.close();
     }
-  });
+  }, 15_000);
 });
 
 

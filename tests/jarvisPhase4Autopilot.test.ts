@@ -96,6 +96,7 @@ describe("Phase 4 — Audyt integracji, pamięć projektu i bezpieczeństwo Core
     expect(recall.text).toContain("FA-001");
   });
 
+  // Executes an Autopilot run across two temporary Git repositories.
   it("2. Izolacja pamięci multi-repo: pool utworzony dla Repo A zapisuje modelStats do Repo B przez memoryOverride", async () => {
     const repoA = makeGitRepo({ "package.json": JSON.stringify({ name: "repo-a" }) }, "jarvis-p4-a-");
     const repoB = makeGitRepo({
@@ -132,7 +133,7 @@ describe("Phase 4 — Audyt integracji, pamięć projektu i bezpieczeństwo Core
     const snapB = createExperienceMemory(repoB).getSnapshot();
     expect(Object.keys(snapA.modelStats)).toHaveLength(0);
     expect(Object.keys(snapB.modelStats).length).toBeGreaterThanOrEqual(1);
-  });
+  }, 15_000);
 
   it("3. Jarvis Core <-> Autopilot: 4 narzędzia zarejestrowane, RISK sklasyfikowane, toolSelector i navIntent podłączone, filtracja kluczy zero_cost", () => {
     for (const name of ["autopilot_run", "autopilot_status", "autopilot_decide", "autopilot_rollback"]) {
@@ -177,6 +178,7 @@ describe("Phase 4 — Audyt integracji, pamięć projektu i bezpieczeństwo Core
     }
   });
 
+  // Exercises several live HTTP approval flows plus real Forge verification.
   it("4. Bramka bezpieczeństwa i niezmienialność budżetu: waiting_approval, brak samo-zatwierdzania i zakaz eskalacji przez agenta", async () => {
     expect(assessMissionSafety("Napraw test i wdrożenie na produkcję (deploy to production)").safeAuto).toBe(false);
     expect(assessMissionSafety("Wykonaj git push to main po naprawie").safeAuto).toBe(false);
@@ -277,10 +279,11 @@ describe("Phase 4 — Audyt integracji, pamięć projektu i bezpieczeństwo Core
     } finally {
       await srv.close();
     }
-  });
+  }, 15_000);
 });
 
 describe("Phase 4 — 5 realnych scenariuszy akceptacyjnych end-to-end (HTTP/SSE + Git + real node --test)", () => {
+  // These acceptance scenarios create temporary Git repositories and execute real test processes.
   it("Scenariusz 1: Prosta poprawka błędu (zero-config -> lean_2_agent -> real test PASS -> cross-model review)", async () => {
     const repo = makeGitRepo({
       "package.json": JSON.stringify({ name: "s1-bugfix", scripts: { test: "node --test" } }),
@@ -358,7 +361,7 @@ describe("Phase 4 — 5 realnych scenariuszy akceptacyjnych end-to-end (HTTP/SSE
     } finally {
       await srv.close();
     }
-  });
+  }, 15_000);
 
   it("Scenariusz 2: Rozbudowa funkcji w kilku plikach (medium -> auto git worktree -> FAIL->PASS strategy pivot -> memory)", async () => {
     const repo = makeGitRepo({
@@ -490,7 +493,7 @@ describe("Phase 4 — 5 realnych scenariuszy akceptacyjnych end-to-end (HTTP/SSE
     } finally {
       await srv.close();
     }
-  });
+  }, 15_000);
 
   it("Scenariusz 3: Stworzenie nowego modułu od zera (greenfield -> hard -> worktree -> real tests PASS + rollback)", async () => {
     const repo = makeGitRepo({
@@ -569,7 +572,7 @@ describe("Phase 4 — 5 realnych scenariuszy akceptacyjnych end-to-end (HTTP/SSE
     } finally {
       await srv.close();
     }
-  });
+  }, 15_000);
 
   it("Scenariusz 4: Przerwanie zadania (cancel) i bezstratne wznowienie z checkpointu -> PASS + Rollback", async () => {
     const repo = makeGitRepo({

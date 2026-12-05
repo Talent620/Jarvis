@@ -129,6 +129,7 @@ describe("JARVIS FORGE — Adaptive Intelligence, Dynamic Teams & Competitive So
     expect(cpuOnlyTeam.competitiveReason).toMatch(/cpu_light/i);
   });
 
+  // Contains two full Forge runs and isolated git repositories; allow CI-sized machines enough setup time.
   it("2. Zasady 1-5 Adaptive Intelligence: proste -> lokalne 0 USD (bez Architecta w leanSimple), porażka -> eskalacja na mocniejszy tier + niezależny Reviewer", async () => {
     const repo = makeGitRepo({
       "package.json": JSON.stringify({ name: "adaptive-esc", type: "module", scripts: { test: "node --test" } }),
@@ -233,7 +234,7 @@ describe("JARVIS FORGE — Adaptive Intelligence, Dynamic Teams & Competitive So
       { preferDifferentModelFrom: "qwen2.5-coder:3b" },
     );
     expect(pickedRev).toBe("qwen3:4b");
-  });
+  }, 15_000);
 
   it("3. Rozliczenie opóźnione (delayed billing guard): nigdy nie zakłada, że Billed=$0.00 oznacza brak przyszłego obciążenia", () => {
     const parsed = parseModalBillingSummary(`
@@ -275,6 +276,7 @@ describe("JARVIS FORGE — Adaptive Intelligence, Dynamic Teams & Competitive So
     expect(snap.promoCreditsEphemeralReportedUsd).toBe(0.94);
   });
 
+  // Runs parallel Forge candidates, creates/merges worktrees, and executes an independent test pass.
   it("4. Równoległy tryb konkurencyjny w izolowanych git worktree: obiektywny sędzia wybiera zwycięzcę z PASS i odrzuca gdy obaj zawiodą", async () => {
     const repo = makeGitRepo({
       "package.json": JSON.stringify({ name: "comp-test", type: "module", scripts: { test: "node --test" } }),
@@ -350,7 +352,7 @@ describe("JARVIS FORGE — Adaptive Intelligence, Dynamic Teams & Competitive So
     expect(scoredNone.winnerId).toBeNull();
     expect(scoredNone.eligibleCount).toBe(0);
     expect(scoredNone.parallelWorthIt).toBe(false);
-  });
+  }, 15_000);
 
   it("5. Zabezpieczenia z żywych testów: ochrona testów (protectedPaths), parser NDJSON małych modeli, odrzucanie 0-testów i rezerwacja równoległa budżetu", async () => {
     const { extractProtectedPaths } = await import("../forge/adaptive.mjs");

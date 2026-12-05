@@ -3096,7 +3096,7 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                   🚀 Google Colab Pro+ GPU —{" "}
                   {colabStatus.configured
                     ? colabStatus.state === "online"
-                      ? `🟢 AKTYWNY (${colabStatus.gpu || "GPU"} · ${shortModelLabel(colabStatus.model)}${colabStatus.cuSpent != null && colabStatus.cuLimit != null ? ` · ${colabStatus.cuSpent}/${colabStatus.cuLimit} CU` : ""})`
+                      ? `🟢 AKTYWNY (${colabStatus.gpu || "GPU"} · ${shortModelLabel(colabStatus.model)}${colabStatus.cuSpent != null && colabStatus.cuLimit != null ? ` · ${colabStatus.cuMeasurement === "measured" ? "" : "~"}${colabStatus.cuSpent}/${colabStatus.cuLimit} CU${colabStatus.cuMeasurement === "estimated" ? " (est.)" : ""}` : " · CU nieznane"})`
                       : colabStatus.state === "checking"
                         ? "🟡 Sprawdzam…"
                         : "🔴 Rozłączony / wygasły"

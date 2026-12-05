@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-05T02:15:29.919Z",
+  "taskId": "cloud-desktop-autostart-and-recovery",
+  "agent": "codex",
+  "branch": "codex/jarvis-cloud-desktop",
+  "startCommit": "bfd7ef69c0b0f63d1ddf133454d26cf955fd4840",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Naprawiono user systemd unit przez /bin/bash i PATH z runtime Node, włączono user-level autostart, sprawdzono restart i idempotentne PID-y. Dodano watchdog guard, który wykrywa aktywny build w katalogu repozytorium i czeka zamiast startować drugi. Końcowy npm run build PASS; testy Cloud Desktop 19/19 PASS. Pełny test projektu pozostaje FAIL (14/3542).",
+  "changedFiles": [
+    "ARVIS_COLAB_LIVE_PHONE.ipynb",
+    "JARVIS_LIVE_COLAB.ipynb",
+    "cloudpc/ARTUR_CLOUD_PC_AUDIT.md",
+    "cloudpc/README.md",
+    "cloudpc/RECOVERY.md",
+    "forge/providers.mjs",
+    "live-voice/server.mjs",
+    "package.json",
+    "project-memory/CURRENT_STATE.json",
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "project-memory/reports/test.json",
+    "scripts/apply_colab_benchmark.py",
+    "scripts/cloudpc-private-proxy.mjs",
+    "scripts/connect-colab.sh",
+    "scripts/jarvis-cloud-desktop.sh",
+    "scripts/store-colab-pairing.py",
+    "src/App.tsx",
+    "src/components/CostPanel.tsx",
+    "src/components/LiveOverlay.tsx",
+    "src/components/Settings.tsx",
+    "src/lib/cloudDesktopOrigin.ts",
+    "src/lib/colabConnect.ts",
+    "src/lib/colabTelemetry.ts",
+    "src/lib/forgeClient.ts",
+    "src/lib/jarvisLiveClient.ts",
+    "src/lib/tools.ts",
+    "tests/cloudDesktopProxy.test.mjs",
+    "tests/colabStabilityUncensoredAutonomy.test.ts",
+    "tests/colabTelemetryAndSelfRepair.test.ts",
+    "tests/forgeColabProvider.test.ts",
+    "tests/jarvisForgeAdaptive.test.ts",
+    "tests/jarvisLiveColabScripts.test.ts",
+    "tests/jarvisPhase4Autopilot.test.ts",
+    "tests/jarvisPhase5Resilience.test.ts",
+    "tests/liveStatusAutoColabBalanceAndUncensored.test.ts",
+    "vitest.config.ts"
+  ],
+  "commands": [
+    {
+      "command": "bash -n scripts/jarvis-cloud-desktop.sh",
+      "exitCode": 0
+    },
+    {
+      "command": "Vitest Cloud Desktop targeted=0 (19/19)",
+      "exitCode": null
+    },
+    {
+      "command": "npm run build",
+      "exitCode": 0
+    },
+    {
+      "command": "systemd-analyze verify user unit=0 with unrelated netplan permission warning",
+      "exitCode": null
+    },
+    {
+      "command": "systemctl user autostart restart",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run jarvis:cloud-desktop status doctor",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Po autoryzacji zalogować konto Google w Colab, uruchomić notebook i sparować worker; po konfiguracji Tailscale na laptopie i S22 włączyć prywatny Serve. W spokojnym środowisku osobno ponowić pełny zestaw testów.",
+  "relatedDecisions": [],
+  "redactions": 0
+}

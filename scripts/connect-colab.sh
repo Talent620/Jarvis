@@ -62,7 +62,10 @@ if [[ "$ARG" == "--status" ]]; then
       if (c.connected) {
         console.log(`✅ Google Colab GPU AKTYWNY: ${c.model} (${c.gpu}${c.vramGb ? `, ${c.vramGb} GB VRAM` : ""})`);
         if (c.cuSpent != null && c.cuLimit != null) {
-          console.log(`   Zużycie CU: ${c.cuSpent} / ${c.cuLimit} CU | Endpoint: ${c.endpoint}`);
+          const label = c.cuMeasurement === "measured" ? "Zużycie CU" : "Szacunkowe CU";
+          console.log(`   ${label}: ${c.cuSpent} / ${c.cuLimit} CU | Endpoint: ${c.endpoint}`);
+        } else {
+          console.log("   Saldo konta i zużycie CU: nieznane (runtime nie udostępnia wiarygodnego licznika).");
         }
       } else {
         console.log("ℹ️  Google Colab GPU nie jest podłączony (działa lokalna Ollama / profile domyślne).");

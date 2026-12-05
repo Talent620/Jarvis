@@ -102,10 +102,16 @@ describe("Ubuntu License-Free, Colab Neural Polish Voice (TTS+Whisper) & Ubuntuâ
       const ubuntuYml = fs.readFileSync(path.join(REPO_ROOT, ".github/workflows/ubuntu.yml"), "utf8");
       const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8"));
       const startSh = fs.readFileSync(path.join(REPO_ROOT, "scripts/start-jarvis-live.sh"), "utf8");
+      const cloudDesktopSh = fs.readFileSync(path.join(REPO_ROOT, "scripts/jarvis-cloud-desktop.sh"), "utf8");
+      const viteConfig = fs.readFileSync(path.join(REPO_ROOT, "vite.config.ts"), "utf8");
 
       expect(ubuntuYml).toContain('JARVIS_LICENSE_REQUIRED: "false"');
       expect(pkg.scripts["desktop:ubuntu"]).toContain("JARVIS_LICENSE_REQUIRED=false");
+      expect(pkg.scripts["build:cloud-desktop"]).toContain("JARVIS_CLOUD_DESKTOP_BUILD=true");
       expect(startSh).toContain("JARVIS_LICENSE_REQUIRED=false");
+      expect(cloudDesktopSh).toContain("cloud-desktop-build.json");
+      expect(viteConfig).toContain("const cloudDesktopBuild = env.JARVIS_CLOUD_DESKTOP_BUILD === \"true\"");
+      expect(viteConfig).toContain("fileName: \"cloud-desktop-build.json\"");
     });
   });
 

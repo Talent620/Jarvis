@@ -257,9 +257,9 @@ export interface ColabHealthResult {
   idleMin?: number;
   idleStopMin?: number;
   cuSpent?: number;
+  cuMeasurement?: "measured" | "estimated" | "unknown";
   cuLimit?: number;
   cuRatePerHour?: number;
-  colabBalanceCu?: number;
   requestsCount?: number;
   tokensGenerated?: number;
   tokensPerSec?: number;
@@ -307,10 +307,15 @@ export async function probeColabHealth(url: string, token: string, timeoutMs = 4
       uptimeSec: typeof data.uptime_sec === "number" ? data.uptime_sec : undefined,
       idleMin: typeof data.idle_min === "number" ? data.idle_min : undefined,
       idleStopMin: typeof data.idle_stop_min === "number" ? data.idle_stop_min : undefined,
-      cuSpent: typeof data.cu_spent === "number" ? data.cu_spent : undefined,
+      cuSpent: (String(data.cu_measurement || "").startsWith("estimated") && typeof data.cu_spent_estimated === "number")
+          ? data.cu_spent_estimated
+          : (data.cu_measurement == null && typeof data.cu_spent === "number")
+            ? data.cu_spent
+            : undefined,
+      cuMeasurement: String(data.cu_measurement || "").startsWith("estimated") || (data.cu_measurement == null && typeof data.cu_spent === "number")
+          ? "estimated" : "unknown",
       cuLimit: typeof data.cu_limit === "number" ? data.cu_limit : undefined,
-      cuRatePerHour: typeof data.cu_rate_per_hour === "number" ? data.cu_rate_per_hour : undefined,
-      colabBalanceCu: typeof data.colab_balance_cu === "number" && data.colab_balance_cu > 0 ? data.colab_balance_cu : undefined,
+      cuRatePerHour: typeof data.cu_rate_per_hour_estimated === "number" ? data.cu_rate_per_hour_estimated : undefined,
       requestsCount: typeof data.requests_count === "number" ? data.requests_count : undefined,
       tokensGenerated: typeof data.tokens_generated === "number" ? data.tokens_generated : undefined,
       tokensPerSec: typeof data.tokens_per_sec === "number" ? data.tokens_per_sec : undefined,
@@ -331,7 +336,7 @@ export async function shutdownColabRemote(
   url: string,
   token: string,
   timeoutMs = 5000,
-): Promise<{ ok: boolean; cuSpent?: number; error?: string }> {
+): Promise<{ ok: boolean; cuSpent?: number; cuMeasurement?: "estimated"; error?: string }> {
   const base = String(url || "").trim().replace(/\/+$/, "");
   const tok = String(token || "").trim();
   if (!base || !tok) return { ok: false, error: "Brak aktywnego połączenia z Google Colab." };
@@ -349,10 +354,14 @@ export async function shutdownColabRemote(
       signal: ctrl.signal,
     });
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
-    const data = (await res.json().catch(() => null)) as { ok?: boolean; cu_spent?: number } | null;
+    const data = (await res.json().catch(() => null)) as { ok?: boolean; cu_spent?: number; cu_spent_measured?: number; cu_spent_estimated?: number; cu_measurement?: string } | null;
+    const estimated = typeof data?.cu_spent_estimated === "number"
+      ? data.cu_spent_estimated
+      : (data?.cu_measurement == null && typeof data?.cu_spent === "number") ? data.cu_spent : undefined;
     return {
       ok: Boolean(data?.ok ?? true),
-      cuSpent: typeof data?.cu_spent === "number" ? data.cu_spent : undefined,
+      cuSpent: estimated,
+      ...(estimated !== undefined ? { cuMeasurement: "estimated" as const } : {}),
     };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : "Błąd sieci przy zatrzymywaniu Colab." };

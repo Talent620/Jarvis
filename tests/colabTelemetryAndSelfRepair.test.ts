@@ -54,7 +54,7 @@ describe("Google Colab CU Telemetry, Limity Użytkownika i Auto-Ochrona Budżetu
     });
   });
 
-  it("liczy zużycie CU per sesja/dzień/miesiąc, pule 6000 CU (5×1200) i zapas godzin dla T4/L4/A100/H100", () => {
+  it("oddziela lokalny budżet od salda konta i prognozuje tylko podaną stawkę aktywnego GPU", () => {
     const now = Date.now();
     recordColabHealthSample({
       endpoint: "https://l4-a.trycloudflare.com",
@@ -62,6 +62,7 @@ describe("Google Colab CU Telemetry, Limity Użytkownika i Auto-Ochrona Budżetu
       vramGb: 22.5,
       model: "dphn/Dolphin-Mistral-24B-Venice-Edition",
       cuSpent: 12.5,
+      cuRatePerHour: 5,
       cuLimit: 50,
       latencyMs: 240,
       now,
@@ -82,6 +83,7 @@ describe("Google Colab CU Telemetry, Limity Użytkownika i Auto-Ochrona Budżetu
       vramGb: 40,
       model: "huihui-ai/Huihui-Qwen3.6-35B-A3B-abliterated",
       cuSpent: 25.0,
+      cuRatePerHour: 8,
       cuLimit: 80,
       latencyMs: 190,
       now: now + 10_000,
@@ -100,9 +102,10 @@ describe("Google Colab CU Telemetry, Limity Użytkownika i Auto-Ochrona Budżetu
 
     const l4Hours = summary.hoursRemaining.find((h) => h.gpu === "L4");
     const a100Hours = summary.hoursRemaining.find((h) => h.gpu === "A100 40GB");
-    expect(l4Hours && l4Hours.hours).toBeGreaterThan(1200);
-    expect(a100Hours && a100Hours.hours).toBeGreaterThan(500);
-    expect(estimateGpuRateCuPerHour("NVIDIA H100")).toBe(23.5);
+    expect(summary.balanceSource).toBe("configured_budget");
+    expect(l4Hours?.hours).toBeNull();
+    expect(a100Hours?.hours).toBeCloseTo(745.3, 0);
+    expect(estimateGpuRateCuPerHour("NVIDIA H100")).toBe(0);
   });
 
   it("automatycznie odłącza Google Colab, gdy sesja przekroczy ustawiony limit CU użytkownika", async () => {

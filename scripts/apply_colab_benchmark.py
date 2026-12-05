@@ -74,12 +74,14 @@ def validate_benchmark_report(report: dict[str, Any]) -> list[str]:
 
     budget = report.get("cu_budget") or {}
     if isinstance(budget, dict):
-        limit = budget.get("limit_cu", 120)
-        spent = budget.get("spent_cu", 0)
+        limit = budget.get("limit_cu", 10)
+        spent = budget.get("estimated_session_cu")
         if isinstance(limit, (int, float)) and limit <= 0:
             errors.append("Niepoprawny limit CU w 'cu_budget.limit_cu'.")
         if isinstance(spent, (int, float)) and spent < 0:
-            errors.append("Ujemna wartość 'cu_budget.spent_cu'.")
+            errors.append("Ujemna wartość 'cu_budget.estimated_session_cu'.")
+        if budget.get("measured_session_cu") is not None:
+            errors.append("Runtime zgłosił nieoczekiwane zmierzone CU; nie importuję danych bez wiarygodnego źródła pomiaru.")
 
     return errors
 
@@ -202,8 +204,10 @@ def merge_benchmark_into_profiles(
         "report_timestamp": report.get("generated_at") or now_iso,
         "gpu_name": hw.get("gpu_name"),
         "gpu_vram_gb": _safe_float(hw.get("vram_gb")),
-        "cu_spent": _safe_float(budget.get("spent_cu"), 0.0),
-        "cu_budget_limit": _safe_float(budget.get("limit_cu"), 120.0),
+        "cu_spent_estimated": _safe_float(budget.get("estimated_session_cu")),
+        "cu_measurement": "estimated" if _safe_float(budget.get("estimated_session_cu")) is not None else "unknown",
+        "cu_balance_cu": _safe_float(budget.get("account_balance_cu")),
+        "cu_budget_limit": _safe_float(budget.get("limit_cu"), 10.0),
         "s2s_recommendation": s2s_eval.get("recommendation") or "pipeline_with_colab_models",
         "s2s_summary": s2s_eval.get("summary") or "",
         "interactive_endpoint_url": "",

@@ -4,10 +4,11 @@
 // klucze darmowych dostawców i adres Ollamy z `store.settings` (wyłącznie w RAM). S9-safe.
 
 import { desktop } from "./desktop";
+import { privateJarvisEndpoint } from "./cloudDesktopOrigin";
 import { orderedKeys } from "./keys";
 import { store } from "./store";
 
-export const FORGE_DEFAULT_URL = "http://127.0.0.1:3220";
+export const FORGE_DEFAULT_URL = privateJarvisEndpoint("/api/forge") || "http://127.0.0.1:3220";
 
 export type ForgeCostPolicy = "zero_cost" | "local_only" | "allow_promo_credits" | "allow_credits" | "allow_paid";
 

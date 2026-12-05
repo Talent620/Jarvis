@@ -134,25 +134,6 @@ export default function CostPanel({ onClose }: { onClose: () => void }) {
     toast(`✅ Zapisano limity Colab CU (${cfg.activeAccountLabel})${liveSync}`);
   };
 
-  const applyPoolPreset = (total: number, sess: number, daily: number, monthly: number) => {
-    setPoolCu(String(total));
-    setSessionCu(String(sess));
-    setDailyCu(String(daily));
-    setMonthlyCu(String(monthly));
-    setColabBudgetConfig({
-      totalPoolCu: total,
-      sessionLimitCu: sess,
-      dailyLimitCu: daily,
-      monthlyLimitCu: monthly,
-      idleShutdownMinutes: Math.max(0, Math.round(Number(idleMinLimit) || 0)),
-      autoDisconnectOnLimit: autoDisconnectCu,
-      smartCuSaver,
-      activeAccountLabel: accountSlot,
-    });
-    setTick((t) => t + 1);
-    toast(`✅ Ustawiono pulę ${total} CU (sesja ${sess} / dzień ${daily} / mies. ${monthly} CU)`);
-  };
-
   const renderProgress = (label: string, spent: number, limit: number) => {
     if (limit <= 0) return null;
     const pct = Math.min(100, Math.round((spent / limit) * 100));
@@ -228,11 +209,18 @@ export default function CostPanel({ onClose }: { onClose: () => void }) {
             }}
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-              <strong style={{ fontSize: 14 }}>🚀 Google Colab GPU — Saldo, Statystyki i Limity CU</strong>
+      <strong style={{ fontSize: 14 }}>🚀 Google Colab GPU — Saldo, Statystyki i Limity CU</strong>
               <span className="muted" style={{ fontSize: 12 }}>
-                Saldo: <b style={{ color: "var(--ok,#4ade80)" }}>{colabStats.remainingPoolCu} / {colabStats.config.totalPoolCu} CU</b>
-                {" "}· ~{colabStats.activeGpuHoursLeft} h ({colabStats.activeRateCuPerHour} CU/h)
+                {colabStats.balanceSource === "manual" ? "Saldo wpisane ręcznie" : colabStats.balanceSource === "configured_budget" ? "Pozostały budżet lokalny" : "Saldo konta nieznane"}: <b style={{ color: colabStats.remainingPoolCu === null ? "var(--muted)" : "var(--ok,#4ade80)" }}>{colabStats.remainingPoolCu ?? "—"} CU</b>
+                {colabStats.activeGpuHoursLeft !== null && colabStats.activeRateCuPerHour > 0 ? ` · ~${colabStats.activeGpuHoursLeft} h (${colabStats.activeRateCuPerHour} CU/h, est.)` : " · prognoza godzin nieznana"}
               </span>
+            </div>
+            <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>
+              {colabStats.balanceSource === "manual"
+                ? "Saldo wpisane ręcznie; odejmowane są lokalne dane o zużyciu, które mogą być szacunkowe."
+                : colabStats.balanceSource === "configured_budget"
+                  ? "To lokalny limit ochronny, nie saldo konta Google. Runtime Colab nie udostępnia salda konta."
+                  : "Runtime Colab nie udostępnia salda konta; użycie i stawka mogą być nieznane albo szacunkowe."}
             </div>
 
             <div style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 8, flexWrap: "wrap" }}>
@@ -242,7 +230,7 @@ export default function CostPanel({ onClose }: { onClose: () => void }) {
                 step="0.1"
                 value={balanceInput}
                 onChange={(e) => setBalanceInput(e.target.value)}
-                placeholder={`Wpisz aktualne saldo z Google Colab (teraz ${colabStats.remainingPoolCu} CU)`}
+                placeholder="Wpisz saldo odczytane w Google Colab; nie jest pobierane automatycznie"
                 style={{ flex: 1, minWidth: 180, fontSize: 12 }}
               />
               <button
@@ -260,7 +248,7 @@ export default function CostPanel({ onClose }: { onClose: () => void }) {
                   setPoolCu(String(cfg.totalPoolCu));
                   setBalanceInput("");
                   setTick((t) => t + 1);
-                  toast(`⚡ Zsynchronizowano saldo Colab: ${val.toFixed(2)} CU (odejmowanie na bieżąco aktywne!)`);
+                  toast(`Zapisano ręcznie odczytane saldo Colab: ${val.toFixed(2)} CU`);
                 }}
               >
                 ⚡ Ustaw aktualne saldo
@@ -275,7 +263,7 @@ export default function CostPanel({ onClose }: { onClose: () => void }) {
 
             <div className="status-row" style={{ marginTop: 8 }}>
               <div className="status-main">
-                <div className="status-title">Zużycie kredytów (CU)</div>
+                <div className="status-title">Zużycie CU ({colabStats.usageMeasurement})</div>
                 <div className="status-detail">
                   Dziś: <b>{colabStats.todayCu} CU</b> · 7 dni: <b>{colabStats.weekCu} CU</b> · 30 dni: <b>{colabStats.monthCu} CU</b> · łącznie: <b>{colabStats.allTimeCu} CU</b>
                 </div>
@@ -298,7 +286,7 @@ export default function CostPanel({ onClose }: { onClose: () => void }) {
               </div>
             )}
 
-            {renderProgress("Pula całkowita CU", colabStats.allTimeCu, colabStats.config.totalPoolCu)}
+            {renderProgress("Zużycie względem lokalnego budżetu", colabStats.allTimeCu, colabStats.config.totalPoolCu)}
             {colabStats.activeSession && renderProgress("Limit sesji", colabStats.activeSession.cuSpent, colabStats.config.sessionLimitCu)}
             {renderProgress("Limit dzienny", colabStats.todayCu, colabStats.config.dailyLimitCu)}
             {renderProgress("Limit miesięczny", colabStats.monthCu, colabStats.config.monthlyLimitCu)}
@@ -306,30 +294,20 @@ export default function CostPanel({ onClose }: { onClose: () => void }) {
             {/* Kalkulator pozostałych godzin per GPU */}
             <div style={{ marginTop: 10 }}>
               <div className="status-detail" style={{ marginBottom: 4 }}>
-                ⏱ Szacowany zapas godzin dla pozostałych <b>{colabStats.remainingPoolCu} CU</b>:
+                ⏱ Prognoza godzin na podstawie skonfigurowanej stawki i salda/budżetu:
               </div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                 {colabStats.hoursRemaining.map((h) => (
-                  <span key={h.gpu} className="live-badge" title={`${h.rateCuPerHour} CU / godz.`}>
-                    {h.gpu}: <b>~{h.hours} h</b>
+                  <span key={h.gpu} className="live-badge" title={h.rateCuPerHour !== null ? `Ręczna stawka ${h.rateCuPerHour} CU / godz.` : "Brak znanej stawki dla tego GPU"}>
+                    {h.gpu}: <b>{h.hours !== null && h.rateCuPerHour !== null ? `~${h.hours} h` : "nieznane"}</b>
                   </span>
                 ))}
               </div>
             </div>
 
-            {/* Szybkie presety puli (1200 CU = 1 konto Ultra, 6000 CU = 5×1200 CU) */}
+            {/* Etykieta organizacyjna; nie oznacza wykrytego konta Google. */}
             <div style={{ marginTop: 10 }}>
-              <div className="status-detail" style={{ marginBottom: 4 }}>⚡ Szybkie ustawienie limitów i puli:</div>
-              <div className="chips" style={{ flexWrap: "wrap", gap: 6 }}>
-                <button type="button" className="chip" onClick={() => applyPoolPreset(1200, 30, 60, 400)}>Oszczędny (1200 CU · 60/dzień)</button>
-                <button type="button" className="chip" onClick={() => applyPoolPreset(1200, 50, 120, 1200)}>1× Ultra (1200 CU · 120/dzień)</button>
-                <button type="button" className="chip" onClick={() => applyPoolPreset(6000, 80, 200, 1500)}>5× Ultra (6000 CU · 200/dzień)</button>
-              </div>
-            </div>
-
-            {/* Etykieta aktywnej puli konta (Konto 1..5) */}
-            <div style={{ marginTop: 10 }}>
-              <div className="status-detail" style={{ marginBottom: 4 }}>🏷 Etykieta aktywnej puli (do śledzenia 5 kont Ultra):</div>
+              <div className="status-detail" style={{ marginBottom: 4 }}>🏷 Etykieta organizacyjna sesji (nie odczytuje kont Google):</div>
               <div className="chips" style={{ flexWrap: "wrap", gap: 6 }}>
                 {ACCOUNT_SLOTS.map((slot) => (
                   <button
@@ -351,7 +329,7 @@ export default function CostPanel({ onClose }: { onClose: () => void }) {
             {/* Własne limity użytkownika */}
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 10 }}>
               <label style={{ fontSize: 11 }}>
-                Pula całkowita (CU)
+                Mój lokalny limit budżetu (CU, nie saldo konta)
                 <input className="input" inputMode="decimal" value={poolCu} onChange={(e) => setPoolCu(e.target.value)} style={{ marginTop: 3 }} />
               </label>
               <label style={{ fontSize: 11 }}>

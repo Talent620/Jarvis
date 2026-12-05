@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:cloud-desktop": "JARVIS_CLOUD_DESKTOP_BUILD=true npm run build",
     "preview": "vite preview",
     "icons": "node scripts/gen-icons.cjs",
     "scan:secrets": "node scripts/secret-scan.mjs --all",
@@ -46,6 +47,7 @@
     "live:server:lan": "node live-voice/server.mjs --lan",
     "live:e2e": "node tests/jarvis_live_20_pl_scenarios/run_e2e_20_pl.mjs",
     "jarvis:start": "bash scripts/start-jarvis-live.sh",
+    "jarvis:cloud-desktop": "bash scripts/jarvis-cloud-desktop.sh",
     "jarvis:start:apk": "bash scripts/start-jarvis-live.sh --lan",
     "jarvis:shortcut": "bash scripts/start-jarvis-live.sh --install-shortcut",
     "jarvis:colab": "bash scripts/connect-colab.sh",

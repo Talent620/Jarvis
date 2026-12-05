@@ -2,9 +2,9 @@
  * Telemetria, statystyki zużycia Compute Units (CU) oraz limity użytkownika dla Google Colab Pro+ / AI Ultra.
  *
  * - Śledzi historię sesji Colab (GPU, VRAM, model, czas, zużyte CU, zapytania, tokeny, średnie opóźnienie).
- * - Obsługuje etykiety pul kont (np. 1200 CU × 5 = 6000 CU w Google AI Ultra) bez automatyzacji omijającej ToS.
+ * - Rozdziela saldo dostawcy, ręczną kalibrację i lokalne estymacje; nie zakłada salda konta.
  * - Egzekwuje ustawione przez użytkownika twarde limity (sesyjny / dzienny / miesięczny) z opcją auto-rozłączenia.
- * - Wylicza realny zapas godzin pracy na T4 / L4 / A100 40GB / A100 80GB / H100.
+ * - Wylicza zapas godzin wyłącznie na podstawie stawki jawnie podanej przez runtime.
  * - ES2019 / Chrome 79 (Samsung S9) safe — bez lookbehind i bez \p{...}.
  */
 import { loadJson, saveJson } from "./lsJson";
@@ -13,18 +13,10 @@ const STORAGE_KEY = "jarvis.colab.telemetry.v1";
 const DAY_MS = 86_400_000;
 const MAX_SESSIONS = 120;
 
-export const COLAB_GPU_RATES_CU_PER_HOUR: Record<string, number> = {
-  T4: 1.96,
-  L4: 4.82,
-  V100: 5.36,
-  "A100 40GB": 11.77,
-  "A100 80GB": 14.9,
-  H100: 23.5,
-  CPU: 0.08,
-};
+export const COLAB_GPU_RATES_CU_PER_HOUR: Record<string, number> = {};
 
 export interface ColabBudgetConfig {
-  /** Całkowita pula kredytów CU (np. 1200 dla 1 konta Ultra lub 6000 dla 5×1200). */
+  /** Ręczny, lokalny budżet do ochrony; nie oznacza odczytu salda konta Google. */
   totalPoolCu: number;
   /** Twardy limit na pojedynczą sesję (0 = wyłączony). */
   sessionLimitCu: number;
@@ -36,8 +28,9 @@ export interface ColabBudgetConfig {
   autoDisconnectOnLimit: boolean;
   /** Etykieta organizacyjna aktywnej puli (np. "Konto 1" .. "Konto 5"). */
   activeAccountLabel: string;
-  /** Opcjonalne realne saldo zsynchronizowane bezpośrednio z panelu Google Colab (CU). */
+  /** Opcjonalne saldo ręcznie odczytane przez użytkownika lub zaufane źródło zewnętrzne. */
   calibratedBalanceCu?: number;
+  calibratedBalanceSource?: "manual";
   /** Wartość allTimeCu w momencie kalibracji salda (od niej odejmujemy nowe zużycie na bieżąco). */
   calibratedSpentBaselineCu?: number;
   /** Timestamp ostatniej kalibracji salda (ms). */
@@ -59,6 +52,8 @@ export interface ColabSessionRecord {
   lastSeenAt: number;
   /** Ostatnio zaraportowane lub oszacowane zużycie CU dla tej sesji (monotoniczne w obrębie sesji). */
   cuSpent: number;
+  cuMeasurement?: "measured" | "estimated" | "unknown";
+  cuRatePerHour?: number;
   cuLimit?: number;
   calls: number;
   tokensIn: number;
@@ -97,13 +92,15 @@ export interface ColabUsageSummary {
   weekCu: number;
   monthCu: number;
   allTimeCu: number;
-  remainingPoolCu: number;
+  remainingPoolCu: number | null;
   /** Czy saldo bazuje na ręcznej/automatycznej synchronizacji z Google Colab. */
   balanceCalibrated: boolean;
+  balanceSource: "manual" | "configured_budget" | "unknown";
+  usageMeasurement: "measured" | "estimated" | "mixed" | "unknown";
   /** Aktualna stawka spalania CU/h dla aktywnego (lub domyślnego L4) GPU. */
   activeRateCuPerHour: number;
   /** Szacowany zapas godzin na aktualnie podłączonym (lub domyślnym L4) GPU. */
-  activeGpuHoursLeft: number;
+  activeGpuHoursLeft: number | null;
   activeSession: ColabSessionRecord | null;
   totalSessions: number;
   totalCalls: number;
@@ -112,16 +109,16 @@ export interface ColabUsageSummary {
   byGpu: ColabBreakdownRow[];
   byModel: ColabBreakdownRow[];
   byAccount: ColabBreakdownRow[];
-  hoursRemaining: { gpu: string; rateCuPerHour: number; hours: number }[];
+  hoursRemaining: { gpu: string; rateCuPerHour: number | null; hours: number | null }[];
   limits: ColabLimitCheck;
   recentSessions: ColabSessionRecord[];
 }
 
 const DEFAULT_CONFIG: ColabBudgetConfig = {
-  totalPoolCu: 1200,
-  sessionLimitCu: 120,
-  dailyLimitCu: 300,
-  monthlyLimitCu: 1200,
+  totalPoolCu: 0,
+  sessionLimitCu: 10,
+  dailyLimitCu: 0,
+  monthlyLimitCu: 0,
   autoDisconnectOnLimit: true,
   activeAccountLabel: "Konto 1",
 };
@@ -156,7 +153,13 @@ function loadState(): ColabTelemetryState {
     ? loadJson<Partial<ColabTelemetryState> | null>(STORAGE_KEY, memState)
     : memState;
   const cfg: Partial<ColabBudgetConfig> = raw?.config && typeof raw.config === "object" ? raw.config : {};
-  const sessions = Array.isArray(raw?.sessions) ? raw!.sessions.slice(-MAX_SESSIONS) : [];
+  const sessions = Array.isArray(raw?.sessions)
+    ? raw!.sessions.slice(-MAX_SESSIONS).map((session) => ({
+        ...session,
+        // History has no trusted measurement provenance: old "measured" values came from runtime claims.
+        cuMeasurement: (session.cuMeasurement === "unknown" || !(Number(session.cuSpent) > 0) ? "unknown" : "estimated") as ColabSessionRecord["cuMeasurement"],
+      }))
+    : [];
   return {
     version: 1,
     config: {
@@ -168,9 +171,10 @@ function loadState(): ColabTelemetryState {
       activeAccountLabel: String(cfg.activeAccountLabel || DEFAULT_CONFIG.activeAccountLabel).trim() || "Konto 1",
       idleShutdownMinutes: Math.max(0, Math.min(180, Number(cfg.idleShutdownMinutes ?? 45) || 0)),
       smartCuSaver: Boolean(cfg.smartCuSaver),
-      ...(typeof cfg.calibratedBalanceCu === "number" && Number.isFinite(cfg.calibratedBalanceCu)
+      ...(typeof cfg.calibratedBalanceCu === "number" && Number.isFinite(cfg.calibratedBalanceCu) && String(cfg.calibratedBalanceSource || "") !== "provider_api"
         ? {
             calibratedBalanceCu: Math.max(0, round2(cfg.calibratedBalanceCu)),
+            calibratedBalanceSource: "manual",
             calibratedSpentBaselineCu: Math.max(0, round2(Number(cfg.calibratedSpentBaselineCu || 0))),
             calibratedAt: Number(cfg.calibratedAt || 0) || undefined,
           }
@@ -226,6 +230,7 @@ export function setColabBudgetConfig(patch: Partial<ColabBudgetConfig>): ColabBu
     ...(!clearCalibration && typeof st.config.calibratedBalanceCu === "number"
       ? {
           calibratedBalanceCu: st.config.calibratedBalanceCu,
+          calibratedBalanceSource: st.config.calibratedBalanceSource,
           calibratedSpentBaselineCu: st.config.calibratedSpentBaselineCu,
           calibratedAt: st.config.calibratedAt,
         }
@@ -233,6 +238,7 @@ export function setColabBudgetConfig(patch: Partial<ColabBudgetConfig>): ColabBu
     ...(patch.calibratedBalanceCu !== undefined
       ? {
           calibratedBalanceCu: Math.max(0, round2(Number(patch.calibratedBalanceCu) || 0)),
+          calibratedBalanceSource: patch.calibratedBalanceSource || "manual",
           calibratedSpentBaselineCu:
             patch.calibratedSpentBaselineCu !== undefined
               ? Math.max(0, round2(Number(patch.calibratedSpentBaselineCu) || 0))
@@ -246,17 +252,17 @@ export function setColabBudgetConfig(patch: Partial<ColabBudgetConfig>): ColabBu
 }
 
 /**
- * Zsynchronizuj bieżące, realne saldo Compute Units (CU) z panelu Google Colab.
- * Od tego momentu każde kolejne zużycie z `/health` odejmuje się na bieżąco od tej dokładnej kwoty.
+ * Zapisz saldo odczytane przez użytkownika lub zaufane źródło zewnętrzne.
+ * Zwykły endpoint notebooka Colab nie jest źródłem salda konta Google.
  */
 export function setActualColabBalance(currentBalanceCu: number, now = Date.now()): ColabBudgetConfig {
   const st = loadState();
   const cleanBal = Math.max(0, round2(Number(currentBalanceCu) || 0));
-  const currentSpent = round2(st.sessions.reduce((acc, s) => acc + (Number(s.cuSpent) || 0), 0));
+  const currentSpent = round2(st.sessions.reduce((acc, s) => acc + (s.cuMeasurement !== "unknown" ? Number(s.cuSpent) || 0 : 0), 0));
   st.config = {
     ...st.config,
-    totalPoolCu: Math.max(st.config.totalPoolCu, cleanBal),
     calibratedBalanceCu: cleanBal,
+    calibratedBalanceSource: "manual",
     calibratedSpentBaselineCu: currentSpent,
     calibratedAt: now,
   };
@@ -264,15 +270,11 @@ export function setActualColabBalance(currentBalanceCu: number, now = Date.now()
   return st.config;
 }
 
-/** Rozpoznaj stawkę CU/h na podstawie nazwy GPU zwróconej z Colaba. */
+/** Nie wyprowadzaj stawek z typu GPU: cena CU zależy od planu i bieżących zasad Google. */
 export function estimateGpuRateCuPerHour(gpuName?: string, vramGb?: number): number {
-  const g = String(gpuName || "").toUpperCase();
-  if (g.includes("H100") || g.includes("H200")) return 23.5;
-  if (g.includes("A100")) return (vramGb && vramGb >= 60) || g.includes("80") ? 14.9 : 11.77;
-  if (g.includes("V100")) return 5.36;
-  if (g.includes("L4")) return 4.82;
-  if (g.includes("T4")) return 1.96;
-  return 4.82;
+  void gpuName;
+  void vramGb;
+  return 0;
 }
 
 function normalizeEndpointKey(endpoint: string): string {
@@ -293,6 +295,8 @@ export function recordColabHealthSample(sample: {
   vramGb?: number;
   model?: string;
   cuSpent?: number;
+  cuMeasurement?: "measured" | "estimated" | "unknown";
+  cuRatePerHour?: number;
   cuLimit?: number;
   latencyMs?: number;
   now?: number;
@@ -309,13 +313,13 @@ export function recordColabHealthSample(sample: {
     if (sample.gpu) existing.gpu = sample.gpu;
     if (typeof sample.vramGb === "number") existing.vramGb = sample.vramGb;
     if (sample.model) existing.model = sample.model;
+    if (sample.cuRatePerHour !== undefined && Number.isFinite(sample.cuRatePerHour)) existing.cuRatePerHour = Math.max(0, sample.cuRatePerHour);
     if (typeof sample.cuLimit === "number") existing.cuLimit = sample.cuLimit;
     if (typeof sample.cuSpent === "number" && Number.isFinite(sample.cuSpent)) {
       existing.cuSpent = round2(Math.max(existing.cuSpent, sample.cuSpent));
+      existing.cuMeasurement = sample.cuMeasurement || "estimated";
     } else {
-      const elapsedHrs = Math.max(0, (existing.lastSeenAt - existing.startedAt) / 3600_000);
-      const est = round2(elapsedHrs * estimateGpuRateCuPerHour(existing.gpu, existing.vramGb));
-      existing.cuSpent = Math.max(existing.cuSpent, est);
+      existing.cuMeasurement = existing.cuMeasurement || "unknown";
     }
     if (typeof sample.latencyMs === "number" && sample.latencyMs > 0) {
       existing.latencySumMs += Math.round(sample.latencyMs);
@@ -335,6 +339,8 @@ export function recordColabHealthSample(sample: {
     startedAt: now,
     lastSeenAt: now,
     cuSpent: typeof sample.cuSpent === "number" ? round2(sample.cuSpent) : 0,
+    cuMeasurement: typeof sample.cuSpent === "number" ? (sample.cuMeasurement || "estimated") : "unknown",
+    cuRatePerHour: typeof sample.cuRatePerHour === "number" ? Math.max(0, sample.cuRatePerHour) : undefined,
     cuLimit: sample.cuLimit,
     calls: 0,
     tokensIn: 0,
@@ -371,6 +377,7 @@ export function recordColabInferenceCall(call: {
       startedAt: now,
       lastSeenAt: now,
       cuSpent: 0,
+      cuMeasurement: "unknown",
       calls: 0,
       tokensIn: 0,
       tokensOut: 0,
@@ -388,10 +395,6 @@ export function recordColabInferenceCall(call: {
     target.latencySumMs += Math.round(call.latencyMs);
     target.latencySamples += 1;
   }
-  // Uaktualnij konserwatywnie szacunek CU, jeśli serwer jeszcze nie raportował wyższej wartości
-  const elapsedHrs = Math.max(0, (target.lastSeenAt - target.startedAt) / 3600_000);
-  const est = round2(elapsedHrs * estimateGpuRateCuPerHour(target.gpu, target.vramGb));
-  if (est > target.cuSpent) target.cuSpent = est;
   saveState(st);
 }
 
@@ -490,15 +493,17 @@ export function getColabUsageSummary(activeEndpoint?: string, now = Date.now()):
   let latCount = 0;
 
   for (const s of sessions) {
-    allTimeCu += s.cuSpent;
+    if (s.cuMeasurement !== "unknown") allTimeCu += s.cuSpent;
     totalCalls += s.calls;
     totalTokens += s.tokensIn + s.tokensOut;
     latSum += s.latencySumMs;
     latCount += s.latencySamples;
     const age = now - s.lastSeenAt;
-    if (age <= DAY_MS) todayCu += s.cuSpent;
-    if (age <= 7 * DAY_MS) weekCu += s.cuSpent;
-    if (age <= 30 * DAY_MS) monthCu += s.cuSpent;
+    if (s.cuMeasurement !== "unknown") {
+      if (age <= DAY_MS) todayCu += s.cuSpent;
+      if (age <= 7 * DAY_MS) weekCu += s.cuSpent;
+      if (age <= 30 * DAY_MS) monthCu += s.cuSpent;
+    }
   }
 
   todayCu = round2(todayCu);
@@ -511,24 +516,36 @@ export function getColabUsageSummary(activeEndpoint?: string, now = Date.now()):
     : [...sessions].reverse().find((s) => now - s.lastSeenAt < 15 * 60_000) || null;
 
   const balanceCalibrated = typeof cfg.calibratedBalanceCu === "number" && Number.isFinite(cfg.calibratedBalanceCu);
+  const balanceSource: ColabUsageSummary["balanceSource"] = balanceCalibrated
+    ? (cfg.calibratedBalanceSource || "manual")
+    : cfg.totalPoolCu > 0 ? "configured_budget" : "unknown";
   const deltaSinceCalib = balanceCalibrated ? Math.max(0, round2(allTimeCu - (cfg.calibratedSpentBaselineCu ?? 0))) : 0;
   const remainingPoolCu = balanceCalibrated
     ? round2(Math.max(0, (cfg.calibratedBalanceCu ?? 0) - deltaSinceCalib))
     : cfg.totalPoolCu > 0
       ? round2(Math.max(0, cfg.totalPoolCu - allTimeCu))
-      : 0;
+      : null;
 
-  const sessionCu = activeSession?.cuSpent ?? 0;
-  const sessionPct = cfg.sessionLimitCu > 0 ? sessionCu / cfg.sessionLimitCu : 0;
+  const sessionCu = activeSession && activeSession.cuMeasurement !== "unknown" ? activeSession.cuSpent : null;
+  const sessionPct = cfg.sessionLimitCu > 0 && sessionCu !== null ? sessionCu / cfg.sessionLimitCu : 0;
   const dailyPct = cfg.dailyLimitCu > 0 ? todayCu / cfg.dailyLimitCu : 0;
   const monthlyPct = cfg.monthlyLimitCu > 0 ? monthCu / cfg.monthlyLimitCu : 0;
-  const poolPct = cfg.totalPoolCu > 0 ? Math.min(1, Math.max(0, (cfg.totalPoolCu - remainingPoolCu) / cfg.totalPoolCu)) : 0;
+  const poolPct = cfg.totalPoolCu > 0 && remainingPoolCu !== null ? Math.min(1, Math.max(0, (cfg.totalPoolCu - remainingPoolCu) / cfg.totalPoolCu)) : 0;
+
+  const observed = sessions.filter((s) => s.cuMeasurement !== "unknown");
+  const usageMeasurement: ColabUsageSummary["usageMeasurement"] = observed.length === 0
+    ? "unknown"
+    : observed.length !== sessions.length
+      ? "mixed"
+      : observed.every((s) => s.cuMeasurement === "measured")
+        ? "measured"
+        : observed.every((s) => s.cuMeasurement === "estimated") ? "estimated" : "mixed";
 
   let exceeded = false;
   let warning = false;
   let reason: string | null = null;
 
-  if (cfg.sessionLimitCu > 0 && sessionCu >= cfg.sessionLimitCu) {
+  if (cfg.sessionLimitCu > 0 && sessionCu !== null && sessionCu >= cfg.sessionLimitCu) {
     exceeded = true;
     reason = `Osiągnięto limit sesji Colab (${sessionCu}/${cfg.sessionLimitCu} CU).`;
   } else if (cfg.dailyLimitCu > 0 && todayCu >= cfg.dailyLimitCu) {
@@ -542,15 +559,20 @@ export function getColabUsageSummary(activeEndpoint?: string, now = Date.now()):
     reason = "Zbliżasz się do ustawionego limitu zużycia CU w Google Colab (>80%).";
   }
 
-  const baseForHours = cfg.totalPoolCu > 0 || balanceCalibrated ? remainingPoolCu : 1200;
-  const activeRateCuPerHour = estimateGpuRateCuPerHour(activeSession?.gpu || "L4", activeSession?.vramGb);
-  const activeGpuHoursLeft = activeRateCuPerHour > 0 ? Math.round((baseForHours / activeRateCuPerHour) * 10) / 10 : 0;
+  const activeRateCuPerHour = Number(activeSession?.cuRatePerHour || 0);
+  const activeGpuHoursLeft = activeRateCuPerHour > 0 && remainingPoolCu !== null
+    ? Math.round((remainingPoolCu / activeRateCuPerHour) * 10) / 10
+    : null;
   const hoursRemaining = (["T4", "L4", "A100 40GB", "A100 80GB", "H100"] as const).map((gpu) => {
-    const rate = COLAB_GPU_RATES_CU_PER_HOUR[gpu];
+    const activeGpu = String(activeSession?.gpu || "").toUpperCase();
+    const isActive = activeGpu.includes(gpu.replace(" ", "").toUpperCase())
+      || (gpu === "A100 40GB" && activeGpu.includes("A100") && !activeGpu.includes("80"))
+      || (gpu === "A100 80GB" && activeGpu.includes("A100") && activeGpu.includes("80"));
+    const rate = isActive ? activeRateCuPerHour : 0;
     return {
       gpu,
-      rateCuPerHour: rate,
-      hours: Math.round((baseForHours / rate) * 10) / 10,
+      rateCuPerHour: rate > 0 ? rate : null,
+      hours: rate > 0 && remainingPoolCu !== null ? Math.round((remainingPoolCu / rate) * 10) / 10 : null,
     };
   });
 
@@ -562,6 +584,8 @@ export function getColabUsageSummary(activeEndpoint?: string, now = Date.now()):
     allTimeCu,
     remainingPoolCu,
     balanceCalibrated,
+    balanceSource,
+    usageMeasurement,
     activeRateCuPerHour,
     activeGpuHoursLeft,
     activeSession,

@@ -84,7 +84,7 @@ describe("Live Model Status, Zero-Click Auto-Colab, Real-Time CU Balance & Stron
     resetAll();
   });
 
-  describe("1. Saldo Colaba na bieżąco i kalibracja realnego stanu CU", () => {
+  describe("1. Saldo Colaba i kalibracja CU", () => {
     it("synchronizuje dokładne saldo CU i odejmuje kolejne zużycie na bieżąco bez podwójnego liczenia", () => {
       recordColabHealthSample({
         endpoint: "https://old-session.trycloudflare.com",
@@ -99,8 +99,8 @@ describe("Live Model Status, Zero-Click Auto-Colab, Real-Time CU Balance & Stron
       const afterCalib = getColabUsageSummary();
       expect(afterCalib.balanceCalibrated).toBe(true);
       expect(afterCalib.remainingPoolCu).toBe(1147.8);
-      expect(afterCalib.activeRateCuPerHour).toBe(4.82);
-      expect(afterCalib.activeGpuHoursLeft).toBeGreaterThan(230);
+      expect(afterCalib.activeRateCuPerHour).toBe(0);
+      expect(afterCalib.activeGpuHoursLeft).toBeNull();
 
       // Kolejna sesja / próbka /health zużywa 2.3 CU → saldo na żywo spada dokładnie o 2.3 CU!
       recordColabHealthSample({
@@ -114,7 +114,7 @@ describe("Live Model Status, Zero-Click Auto-Colab, Real-Time CU Balance & Stron
       expect(updated.remainingPoolCu).toBe(1145.5);
     });
 
-    it("automatycznie pobiera colab_balance_cu, VRAM, tok/s i flagę uncensored z /health bez migania podczas silent heartbeat", async () => {
+    it("nie ufa saldu ani stawce twierdzonej przez endpoint runtime; zachowuje pozostałą telemetrię", async () => {
       globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url.endsWith("/health")) {
@@ -132,6 +132,7 @@ describe("Live Model Status, Zero-Click Auto-Colab, Real-Time CU Balance & Stron
               cu_limit: 50,
               cu_rate_per_hour: 4.82,
               colab_balance_cu: 982.5,
+              colab_balance_source: "provider_api",
               tokens_per_sec: 32.4,
               expires_in_min: 55,
               voice_tts: true,
@@ -149,14 +150,15 @@ describe("Live Model Status, Zero-Click Auto-Colab, Real-Time CU Balance & Stron
       expect(st.vramUsedGb).toBe(17.2);
       expect(st.tokensPerSec).toBe(32.4);
       expect(st.uncensored).toBe(true);
-      expect(st.cuRatePerHour).toBe(4.82);
+      expect(st.cuRatePerHour).toBeUndefined();
 
       const summary = describeActiveBrain(true, st, store.settings);
       expect(summary.uncensored).toBe(true);
       expect(summary.modelShort).toBe("Cydonia-24B");
 
       const usage = getColabUsageSummary(st.endpoint);
-      expect(usage.remainingPoolCu).toBe(982.05);
+      expect(usage.remainingPoolCu).toBe(1199.55);
+      expect(usage.balanceSource).toBe("configured_budget");
 
       // Silent background heartbeat NIE miga stanem "checking"
       const states: string[] = [];

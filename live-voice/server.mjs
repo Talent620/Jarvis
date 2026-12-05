@@ -294,7 +294,9 @@ export function createLiveVoiceServer(opts = {}) {
     gpu: "",
     vramGb: null,
     cuSpent: null,
+    cuMeasurement: "unknown",
     cuLimit: null,
+    cuRatePerHour: null,
     connectedAt: null,
     apiKey: "",
   };
@@ -307,7 +309,9 @@ export function createLiveVoiceServer(opts = {}) {
       gpu: colabRuntime.gpu,
       vramGb: colabRuntime.vramGb,
       cuSpent: colabRuntime.cuSpent,
+      cuMeasurement: colabRuntime.cuMeasurement,
       cuLimit: colabRuntime.cuLimit,
+      cuRatePerHour: colabRuntime.cuRatePerHour,
       connectedAt: colabRuntime.connectedAt,
       hasToken: Boolean(colabRuntime.apiKey),
     };
@@ -590,8 +594,11 @@ export function createLiveVoiceServer(opts = {}) {
           model: resolvedModel,
           gpu: String(probe.data?.gpu || "Google Colab GPU"),
           vramGb: typeof probe.data?.vram_gb === "number" ? probe.data.vram_gb : null,
-          cuSpent: typeof probe.data?.cu_spent === "number" ? probe.data.cu_spent : null,
+          cuSpent: typeof probe.data?.cu_spent_estimated === "number" ? probe.data.cu_spent_estimated
+            : probe.data?.cu_measurement == null && typeof probe.data?.cu_spent === "number" ? probe.data.cu_spent : null,
+          cuMeasurement: typeof probe.data?.cu_spent_estimated === "number" || (probe.data?.cu_measurement == null && typeof probe.data?.cu_spent === "number") ? "estimated" : "unknown",
           cuLimit: typeof probe.data?.cu_limit === "number" ? probe.data.cu_limit : null,
+          cuRatePerHour: typeof probe.data?.cu_rate_per_hour_estimated === "number" ? probe.data.cu_rate_per_hour_estimated : null,
           connectedAt: new Date().toISOString(),
           apiKey,
         };
@@ -618,7 +625,9 @@ export function createLiveVoiceServer(opts = {}) {
           gpu: "",
           vramGb: null,
           cuSpent: null,
+          cuMeasurement: "unknown",
           cuLimit: null,
+          cuRatePerHour: null,
           connectedAt: null,
           apiKey: "",
         };

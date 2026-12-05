@@ -27,10 +27,15 @@ describe("JARVIS LIVE — Colab Pro+ Notebook, voice_profiles.json & systemd ass
       .map((c: { source: string[] | string }) => (Array.isArray(c.source) ? c.source.join("") : String(c.source || "")))
       .join("\n");
 
-    // 1) Twarda kontrola Compute Units (1219.31 CU saldo, limit 120 CU)
-    expect(fullText).toContain("1219.31");
+    // 1) Limit dotyczy sesji; saldo konta nie jest zgadywane, a estymacja wymaga jawnej stawki.
+    expect(fullText).not.toContain("1219.31");
+    expect(fullText).not.toContain("TOTAL_ACCOUNT_CU");
+    expect(fullText).toContain("account_balance_cu");
+    expect(fullText).toContain("measured_session_cu");
+    expect(fullText).toContain("estimated_session_cu");
+    expect(fullText).toContain("CU_ESTIMATE_PER_HOUR");
     expect(fullText).toContain("MAX_CU_BUDGET");
-    expect(fullText).toContain("120");
+    expect(fullText).toContain("MAX_CU_BUDGET = 10.0");
     expect(fullText).toContain("ColabCUGuard");
 
     // 2) Montowanie Google Drive i zapis benchmark_report.json
@@ -376,7 +381,16 @@ print("SEC7_OK")
 
     const codeSrc = nb.cells[1].source.join("");
     expect(codeSrc).toContain("#@param");
-    expect(codeSrc).toContain("MAX_CU_BUDGET = 120.0");
+    expect(codeSrc).toContain("MAX_CU_BUDGET = 10.0");
+    expect(codeSrc).toContain("CU_ESTIMATE_PER_HOUR = 0.0");
+    expect(codeSrc).toContain("GPU Worker zatrzymany");
+    expect(codeSrc).toContain("colab_balance_cu");
+    expect(codeSrc).toContain("cu_spent_estimated");
+    expect(codeSrc).toContain("normalize_openai_tool_messages");
+    expect(codeSrc).toContain("parse_openai_tool_calls");
+    expect(codeSrc).toContain("tool_calls");
+    expect(codeSrc).not.toContain("COLAB_CURRENT_BALANCE_CU");
+    expect(codeSrc).not.toContain("1219.31");
     expect(codeSrc).toContain("KOPIUJ KOD PAROWANIA DO JARVIS APK");
     expect(codeSrc).toContain("importlib.util.find_spec");
     expect(codeSrc).not.toContain('__import__(mod)');
@@ -467,6 +481,28 @@ norm = ns["normalize_openai_messages"]([
 assert [m["role"] for m in norm] == ["system", "user", "assistant"]
 assert "S1" in norm[0]["content"] and "S2" in norm[0]["content"]
 assert "U1" in norm[1]["content"] and "U2" in norm[1]["content"]
+
+# Tool calls są przenoszone bez wykonania po stronie GPU i ograniczone do schematów Forge.
+tool_specs = [{"type": "function", "function": {"name": "read_file", "description": "read", "parameters": {"type": "object", "properties": {"path": {"type": "string"}}}}}]
+tool_history = ns["normalize_openai_tool_messages"]([
+    {"role": "system", "content": "rules"},
+    {"role": "user", "content": "read README"},
+    {"role": "assistant", "content": None, "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "read_file", "arguments": '{"path":"README.md"}'}}]},
+    {"role": "tool", "tool_call_id": "call_1", "name": "read_file", "content": "README contents"},
+    {"role": "user", "content": "summarize"},
+])
+assert [m["role"] for m in tool_history] == ["system", "user", "assistant", "tool", "user"]
+assert tool_history[2]["tool_calls"][0]["function"]["arguments"] == {"path": "README.md"}
+assert tool_history[3]["tool_call_id"] == "call_1"
+parsed_tool = ns["parse_openai_tool_calls"]('<tool_call>{"name":"read_file","arguments":{"path":"README.md"}}</tool_call>', tool_specs)
+assert parsed_tool["tool_calls"][0]["function"]["name"] == "read_file"
+assert json.loads(parsed_tool["tool_calls"][0]["function"]["arguments"]) == {"path": "README.md"}
+assert parsed_tool["content"] is None
+try:
+    ns["parse_openai_tool_calls"]('<tool_call>{"name":"run_shell","arguments":{}}</tool_call>', tool_specs)
+    raise AssertionError("Unknown tool was accepted")
+except ValueError:
+    pass
 print("PHONE_NB_OK")
 `;
     const out = execFileSync("python3", ["-c", pyPhoneCheck, phoneNbPath], { encoding: "utf8" }).trim();

@@ -2703,7 +2703,7 @@ const tools: Tool[] = [
         {
           action: str("Akcja: status (domyślna) | list_models | switch_model | set_limits | disconnect"),
           modelId: str("ID lub fragment nazwy modelu do przełączenia na żywo na GPU Colab (dla action='switch_model', np. 'Bielik', 'Dolphin', 'Qwen3-14B', 'Coder')"),
-          totalPoolCu: num("Łączna pula kredytów CU (np. 1200 lub 6000 dla 5×1200)"),
+          totalPoolCu: num("Opcjonalny lokalny limit budżetu CU; nie jest saldem ani limitem wykrytym z konta Google"),
           sessionLimitCu: num("Limit CU na jedną sesję (0 = wyłączony)"),
           dailyLimitCu: num("Limit dzienny CU (0 = wyłączony)"),
           monthlyLimitCu: num("Limit miesięczny CU (0 = wyłączony)"),
@@ -2791,13 +2791,15 @@ const tools: Tool[] = [
       const s = getColabUsageSummary(store.settings.modalUrl);
       const hrs = s.hoursRemaining
         .filter((h) => h.gpu === "L4" || h.gpu === "A100 40GB" || h.gpu === "H100")
+        .filter((h) => h.hours !== null && h.rateCuPerHour !== null)
         .map((h) => `${h.gpu}: ~${h.hours} h`)
         .join(" · ");
       return [
         `🚀 Google Colab GPU — Statystyki i Limity (${s.config.activeAccountLabel})${liveSyncNote}`,
-        `• Zużycie CU: dziś ${s.todayCu} CU · 7 dni ${s.weekCu} CU · 30 dni ${s.monthCu} CU · łącznie ${s.allTimeCu} / ${s.config.totalPoolCu} CU (zostało ${s.remainingPoolCu} CU)`,
+        `• Zużycie CU (${s.usageMeasurement}): dziś ${s.todayCu} CU · 7 dni ${s.weekCu} CU · 30 dni ${s.monthCu} CU · łącznie ${s.allTimeCu} CU`,
+        `• ${s.balanceSource === "manual" ? "Saldo wpisane ręcznie" : s.balanceSource === "configured_budget" ? "Pozostały lokalny budżet" : "Saldo konta nieznane"}: ${s.remainingPoolCu ?? "—"} CU${s.balanceSource === "configured_budget" ? ` (limit ${s.config.totalPoolCu} CU)` : ""}`,
         `• Limity: sesja ${s.config.sessionLimitCu || "brak"} CU · dzień ${s.config.dailyLimitCu || "brak"} CU · miesiąc ${s.config.monthlyLimitCu || "brak"} CU · auto-odłączenie: ${s.config.autoDisconnectOnLimit ? "WŁ" : "WYŁ"}`,
-        `• Szacowany zapas godzin (${s.remainingPoolCu} CU): ${hrs}`,
+        `• Prognoza godzin przy jawnie skonfigurowanej stawce: ${hrs || "nieznana"}`,
         s.activeSession
           ? `• Aktywna sesja: ${s.activeSession.gpu} · ${s.activeSession.model} · ${s.activeSession.cuSpent} CU · ${s.activeSession.calls} zapytań`
           : "• Brak aktywnej sesji Colab w tej chwili.",

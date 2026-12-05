@@ -233,6 +233,25 @@ export const FORGE_PROVIDERS = {
     },
     rolePriority: { architect: 74, developer: 77, debugger: 76, reviewer: 75 },
   },
+  colab: {
+    id: "colab",
+    label: "Google Colab Pro+ (GPU / limit CU)",
+    costTier: "paid",
+    protocol: "openai",
+    endpoint: process.env.JARVIS_COLAB_URL || "",
+    envKeys: ["JARVIS_COLAB_TOKEN"],
+    requiresKey: true,
+    limitsNote: "Domyślnie zablokowany. Wymaga allow_paid, jawnego JARVIS_COLAB_MAX_CU i aktywnej sesji GPU.",
+    privacyNote: "Zdalny runtime Google Colab. Lokalny Forge wykonuje narzędzia; notebook zwraca jedynie tool_calls.",
+    contextChars: 24_000,
+    roleModels: {
+      architect: "jarvis-colab-current",
+      developer: "jarvis-colab-current",
+      debugger: "jarvis-colab-current",
+      reviewer: "jarvis-colab-current",
+    },
+    rolePriority: { architect: 91, developer: 93, debugger: 92, reviewer: 90 },
+  },
   cohere: {
     id: "cohere",
     label: "Cohere (Trial 1000/mies.)",
@@ -708,6 +727,27 @@ async function callOpenAiProtocol({ endpoint, apiKey, model, system, messages, t
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", onExtAbort);
+  }
+}
+
+/**
+ * Colab GPU runs behind a temporary HTTPS tunnel. Retry only explicit upstream
+ * 502/503/504 responses (for example during a tunnel reattach or model switch).
+ * A transport timeout is ambiguous: the worker may already be generating, so
+ * repeating it could consume CU twice. Keep the retry window short and bounded.
+ */
+async function callColabProtocolWithRetry(args) {
+  const retryDelaysMs = [300, 900];
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await callOpenAiProtocol(args);
+    } catch (error) {
+      const status = Number(error?.status || 0);
+      const retryable = [502, 503, 504].includes(status);
+      if (!retryable || attempt >= retryDelaysMs.length || args.signal?.aborted) throw error;
+      await new Promise((resolve) => setTimeout(resolve, retryDelaysMs[attempt]));
+      if (args.signal?.aborted) throw args.signal.reason || error;
+    }
   }
 }
 
@@ -1221,6 +1261,22 @@ export function createProviderPool({
     }
   }
 
+  function sanitizeColabUrl(raw) {
+    if (!raw || typeof raw !== "string") return "";
+    try {
+      const u = new URL(raw.trim());
+      const host = u.hostname.toLowerCase();
+      const loopback = ["127.0.0.1", "localhost", "[::1]"].includes(host);
+      const trustedTunnel = host === "trycloudflare.com" || host.endsWith(".trycloudflare.com") || host.endsWith(".ts.net");
+      if ((!loopback && (!trustedTunnel || u.protocol !== "https:")) || u.username || u.password || u.search || u.hash) return "";
+      if (!loopback && u.protocol !== "https:") return "";
+      const pathname = u.pathname.replace(/\/+$/, "").replace(/\/v1\/chat\/completions$/i, "");
+      return `${u.origin}${pathname}`.replace(/\/+$/, "");
+    } catch {
+      return "";
+    }
+  }
+
   function resolveEndpoint(spec, overrideKeys = {}) {
     if (spec.id === "ollama") {
       const candidate = sanitizeOllamaUrl(overrideKeys?.ollamaUrl) || sanitizeOllamaUrl(ollamaProbeCache.url) || spec.endpoint;
@@ -1236,7 +1292,39 @@ export function createProviderPool({
     if (spec.id === "modal") {
       return sanitizeModalUrl(overrideKeys?.modalUrl || runtimeKeys?.modalUrl || env?.MODAL_BRAIN_URL || spec.endpoint || "");
     }
+    if (spec.id === "colab") {
+      const base = sanitizeColabUrl(overrideKeys?.colabUrl || runtimeKeys?.colabUrl || env?.JARVIS_COLAB_URL || spec.endpoint || "");
+      return base ? `${base}/v1/chat/completions` : "";
+    }
     return spec.endpoint;
+  }
+
+  async function enforceColabBudget(endpoint, apiKey) {
+    const maxCu = Number(env?.JARVIS_COLAB_MAX_CU);
+    if (!Number.isFinite(maxCu) || maxCu <= 0) {
+      const err = new Error("Colab GPU zablokowany: ustaw jawny limit JARVIS_COLAB_MAX_CU (CU) przed użyciem.");
+      err.code = "COLAB_CU_BUDGET_REQUIRED";
+      throw err;
+    }
+    const base = String(endpoint).replace(/\/v1\/chat\/completions$/i, "");
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8_000);
+    try {
+      const res = await fetch(`${base}/api/limits`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+        body: JSON.stringify({ cu_limit: maxCu }),
+        signal: controller.signal,
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || data?.ok !== true || Number(data?.cu_limit) > maxCu + 0.01) {
+        const err = new Error(`Colab nie potwierdził limitu CU (HTTP ${res.status || 0}); provider pozostaje wyłączony.`);
+        err.code = "COLAB_CU_BUDGET_REJECTED";
+        throw err;
+      }
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   function probeModal(force = false) {
@@ -1530,6 +1618,7 @@ export function createProviderPool({
       const t0 = Date.now();
       try {
         let reply;
+        if (cand.provider === "colab") await enforceColabBudget(cand.endpoint, cand.apiKey);
         if (cand.spec.protocol === "custom" && typeof cand.spec.invoke === "function") {
           reply = await cand.spec.invoke({ role, model: cand.model, system, messages, tools, temperature, signal });
         } else if (cand.useModalBridge) {
@@ -1538,6 +1627,18 @@ export function createProviderPool({
           reply = await callGeminiProtocol({ endpoint: cand.endpoint, apiKey: cand.apiKey, model: cand.model, system, messages, tools, signal });
         } else if (cand.spec.protocol === "ollama") {
           reply = await callOllamaProtocol({ endpoint: cand.endpoint, model: cand.model, system, messages, tools, hardware, temperature, signal });
+        } else if (cand.provider === "colab") {
+          reply = await callColabProtocolWithRetry({
+            endpoint: cand.endpoint,
+            apiKey: cand.apiKey,
+            model: cand.model,
+            system,
+            messages,
+            tools,
+            extraHeaders: cand.spec.extraHeaders || {},
+            signal,
+          });
+          reply = { ...reply, content: stripThinkingTags(reply.content) };
         } else if (cand.spec.protocol === "anthropic") {
           reply = await callAnthropicProtocol({ endpoint: cand.endpoint, apiKey: cand.apiKey, model: cand.model, system, messages, tools, signal });
         } else {

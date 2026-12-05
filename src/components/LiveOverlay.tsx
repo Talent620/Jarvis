@@ -58,6 +58,7 @@ import {
   type ColabCatalogItem,
 } from "../lib/modelHub";
 import { getColabUsageSummary, subscribeColabTelemetry } from "../lib/colabTelemetry";
+import { isJarvisTailnetOrigin, privateJarvisEndpoint } from "../lib/cloudDesktopOrigin";
 import { store } from "../lib/store";
 import { brand } from "../lib/brand";
 import { toast } from "../lib/toast";
@@ -141,7 +142,10 @@ export default function LiveOverlay({
   onSyncTranscript?: (turns: LiveSyncedTurn[]) => void;
 }) {
   const geminiKey = primaryKey("gemini");
-  const liveVoiceUrl = store.settings.liveVoiceUrl || "http://127.0.0.1:3230";
+  const configuredLiveVoiceUrl = store.settings.liveVoiceUrl || "http://127.0.0.1:3230";
+  const liveVoiceUrl = isJarvisTailnetOrigin() && /^http:\/\/(127\.0\.0\.1|localhost):3230$/i.test(configuredLiveVoiceUrl)
+    ? privateJarvisEndpoint("/api/live") || configuredLiveVoiceUrl
+    : configuredLiveVoiceUrl;
   const [liveAvatar, setLiveAvatar] = useState<"orb" | "hologram">(() => {
     try {
       return localStorage.getItem("jarvis.avatar.mode") === "hologram" ? "hologram" : "orb";
@@ -194,7 +198,7 @@ export default function LiveOverlay({
   } | null>(null);
   const [colabStatus, setColabStatus] = useState<ColabRuntimeStatus>(() => getColabStatus());
   const [modalStatus, setModalStatus] = useState<ModalRuntimeStatus>(() => getModalStatus());
-  const [colabBalanceCu, setColabBalanceCu] = useState<number>(() => getColabUsageSummary(store.settings.modalUrl).remainingPoolCu);
+  const [colabBalanceCu, setColabBalanceCu] = useState<number | null>(() => getColabUsageSummary(store.settings.modalUrl).remainingPoolCu);
   const [colabActionBusy, setColabActionBusy] = useState(false);
   const [showModelPicker, setShowModelPicker] = useState(false);
   const [pickerGpuTab, setPickerGpuTab] = useState<"modal" | "colab">(() =>
@@ -213,6 +217,7 @@ export default function LiveOverlay({
   const liveClientRef = useRef<JarvisLiveClient | null>(null);
   const liveRef = useRef<LiveSession | null>(null);
   const loopRef = useRef<ConversationLoop | null>(null);
+  const startEngineRef = useRef<(which: Engine) => void>(() => undefined);
   const pendingConfirm = useRef<{ sig: string; at: number } | null>(null);
   const reachedLive = useRef(false);
   const nativeFailed = useRef(false);
@@ -284,7 +289,7 @@ export default function LiveOverlay({
         stateRef.current === "error"
       ) {
         setEngine("loop");
-        startEngine("loop");
+        startEngineRef.current("loop");
         void fetchColabModelCatalog(4500).then(setColabModels);
         toast(`🚀 Colab GPU gotowy (${st.gpu || "GPU"}) — Rozmowa na żywo działa na Colab!`);
       }
@@ -950,6 +955,7 @@ export default function LiveOverlay({
     loop.setMuted(mutedRef.current);
     loop.start();
   };
+  startEngineRef.current = startEngine;
 
   useEffect(() => {
     let cancelled = false;
@@ -1770,7 +1776,7 @@ export default function LiveOverlay({
                       )
                     }
                   >
-                    🔄 Sprawdź Colab (Saldo {colabBalanceCu} CU)
+                    🔄 Sprawdź Colab (saldo {colabBalanceCu ?? "nieznane"} CU)
                   </button>
                 </>
               )}

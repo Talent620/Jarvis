@@ -184,6 +184,16 @@ export default function CommandRail({
 
         <button
           type="button"
+          className={`cmd-rail-item${activeScreen === "cloud-control" ? " on" : ""}`}
+          onClick={() => onOpenScreen("cloud-control")}
+          title="ARTUR CLOUD CONTROL — stan laptopa, JARVIS, Colab, GPU i prywatnego tunelu"
+        >
+          <Activity size={17} strokeWidth={1.85} aria-hidden="true" />
+          {!collapsed && <span className="cmd-rail-label">Cloud Control</span>}
+        </button>
+
+        <button
+          type="button"
           className={`cmd-rail-item${activeScreen === "integrations" || (splitOpen && splitTab === "integrations") ? " on" : ""}`}
           onClick={() => onToggleSplit("integrations")}
           title="Centrum Połączeń — Ollama, Chmura, BrowserBridge, Poczta, Kalendarz, MCP"
