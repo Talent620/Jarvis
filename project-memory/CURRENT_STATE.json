@@ -1,70 +1,23 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-05T05:50:28.045Z",
+  "generatedAt": "2026-12-06T19:04:03.599Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "bfd7ef69c0b0f63d1ddf133454d26cf955fd4840",
-    "shortCommit": "bfd7ef6",
+    "commit": "0f6452a5d24c896ea3e616bb77ba14c930731bb5",
+    "shortCommit": "0f6452a",
     "branch": "codex/jarvis-cloud-desktop",
     "dirty": true,
     "changes": [
-      "M JARVIS_COLAB_LIVE_PHONE.ipynb",
-      " M JARVIS_LIVE_COLAB.ipynb",
-      " M forge/providers.mjs",
-      " M live-voice/server.mjs",
-      " M package.json",
-      " M project-memory/CURRENT_STATE.json",
+      "M project-memory/CURRENT_STATE.json",
       " M project-memory/CURRENT_STATE.md",
       " M project-memory/reports/build.json",
       " M project-memory/reports/lint.json",
       " M project-memory/reports/secret-scan.json",
       " M project-memory/reports/test.json",
-      " M scripts/apply_colab_benchmark.py",
-      " M scripts/connect-colab.sh",
-      " M src/App.tsx",
-      " M src/components/CommandRail.tsx",
-      " M src/components/CostPanel.tsx",
-      " M src/components/LiveOverlay.tsx",
-      " M src/components/Settings.tsx",
-      " M src/lib/colabConnect.ts",
-      " M src/lib/colabTelemetry.ts",
-      " M src/lib/forgeClient.ts",
-      " M src/lib/jarvisLiveClient.ts",
-      " M src/lib/predictionLedger.ts",
-      " M src/lib/tools.ts",
-      " M tests/colabStabilityUncensoredAutonomy.test.ts",
-      " M tests/colabTelemetryAndSelfRepair.test.ts",
-      " M tests/colabVoiceUbuntuQrAndLicense.test.ts",
-      " M tests/jarvisForgeAdaptive.test.ts",
-      " M tests/jarvisLiveColabScripts.test.ts",
-      " M tests/jarvisPhase4Autopilot.test.ts",
-      " M tests/jarvisPhase5Resilience.test.ts",
-      " M tests/liveStatusAutoColabBalanceAndUncensored.test.ts",
-      " M vite.config.ts",
-      " M vitest.config.ts",
-      "?? cloudpc/ARTUR_CLOUD_PC_AUDIT.md",
-      "?? cloudpc/README.md",
-      "?? cloudpc/RECOVERY.md",
-      "?? project-memory/events/20261205T013620065Z-codex-jarvis-cloud-desktop-continuation.json",
-      "?? project-memory/events/20261205T021529919Z-codex-cloud-desktop-autostart-and-recovery.json",
-      "?? project-memory/events/20261205T021934561Z-codex-cloud-desktop-systemd-start-stop.json",
-      "?? project-memory/events/20261205T052410818Z-codex-cloud-control-resume-20261205.json",
-      "?? scripts/cloudpc-auth.mjs",
-      "?? scripts/cloudpc-control-server.mjs",
-      "?? scripts/cloudpc-pair-code.mjs",
-      "?? scripts/cloudpc-private-proxy.mjs",
-      "?? scripts/jarvis-cloud-desktop.sh",
-      "?? scripts/store-colab-pairing.py",
-      "?? src/components/ArturCloudControl.tsx",
-      "?? src/lib/cloudControlClient.ts",
-      "?? src/lib/cloudDesktopOrigin.ts",
-      "?? src/styles/cloudControl.css",
-      "?? tests/cloudDesktopProxy.test.mjs",
-      "?? tests/cloudpcControlApi.test.mjs",
-      "?? tests/forgeColabProvider.test.ts"
+      "?? project-memory/events/20261206T190403333Z-antigravity-merge-cloud-desktop-to-main.json"
     ],
-    "worktreeFingerprint": "5f929c825e6cb7dda2209f46446e2058d3d0d199e4827b3d1272bfce9c513708"
+    "worktreeFingerprint": "975f99559cc065d2d7eec45100f052061c2fe3953c3f11e717e62cec1c9de4a1"
   },
   "repository": {
     "status": "OK",
@@ -86,19 +39,19 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 419
+      "files": 422
     },
     {
       "dir": "src/lib",
-      "files": 349
+      "files": 351
     },
     {
       "dir": "project-memory",
-      "files": 101
+      "files": 105
     },
     {
       "dir": "src/components",
-      "files": 95
+      "files": 96
     },
     {
       "dir": "android",
@@ -109,16 +62,16 @@
       "files": 47
     },
     {
-      "dir": "electron",
-      "files": 27
+      "dir": "scripts",
+      "files": 31
     },
     {
       "dir": "(root)",
-      "files": 24
+      "files": 28
     },
     {
-      "dir": "scripts",
-      "files": 23
+      "dir": "electron",
+      "files": 27
     },
     {
       "dir": "ios",
@@ -154,7 +107,7 @@
     },
     {
       "dir": "tools",
-      "files": 7
+      "files": 8
     },
     {
       "dir": "deploy",
@@ -166,6 +119,10 @@
     },
     {
       "dir": "extension",
+      "files": 5
+    },
+    {
+      "dir": "launcher",
       "files": 5
     },
     {
@@ -189,8 +146,12 @@
       "files": 4
     },
     {
+      "dir": "cloudpc",
+      "files": 3
+    },
+    {
       "dir": "src/styles",
-      "files": 2
+      "files": 3
     },
     {
       "dir": ".githooks",
@@ -543,108 +504,108 @@
   ],
   "recentCommits": [
     {
+      "hash": "0f6452a",
+      "date": "2026-12-06T18:56:13Z",
+      "subject": "fix(providers,ci,colab): complete Together AI wiring & proxy allowlist, install python3-pil in CI, point Colab/Modal refs to main"
+    },
+    {
+      "hash": "585e7b2",
+      "date": "2026-12-06T19:40:34+01:00",
+      "subject": "Sync: najnowsza wersja (bez sekretów)"
+    },
+    {
+      "hash": "99414ac",
+      "date": "2026-12-05T21:30:09+01:00",
+      "subject": "Save JARVIS Cloud Control and Colab progress"
+    },
+    {
       "hash": "bfd7ef6",
-      "date": "2026-12-04T14:14:15+00:00",
+      "date": "2026-12-04T14:14:15Z",
       "subject": "feat(live): glosowe narzedzie sync_google_keys do odswiezania kluczy z konta Google"
     },
     {
       "hash": "464d069",
-      "date": "2026-12-04T13:52:44+00:00",
+      "date": "2026-12-04T13:52:44Z",
       "subject": "fix(live): usun additionalProperties ze schematow narzedzi Gemini Live (WS 1007)"
     },
     {
       "hash": "d5e12f7",
-      "date": "2026-12-04T13:36:45+00:00",
+      "date": "2026-12-04T13:36:45Z",
       "subject": "fix(live): resync kluczy Gemini z konta Google przy odrzuconym kluczu"
     },
     {
       "hash": "43e088a",
-      "date": "2026-12-04T13:16:37+00:00",
+      "date": "2026-12-04T13:16:37Z",
       "subject": "feat(live): Gemini Live z auto-sync 8 kluczy Google, rotacja limitow i HUD TTFA"
     },
     {
       "hash": "ffdee53",
-      "date": "2026-12-04T12:26:08+00:00",
+      "date": "2026-12-04T12:26:08Z",
       "subject": "feat(live): Gemini Native Audio jako glowny silnik rozmowy + wznawianie sesji i hybrydowe domykanie tur"
     },
     {
       "hash": "e76b745",
-      "date": "2026-12-04T11:50:25+00:00",
+      "date": "2026-12-04T11:50:25Z",
       "subject": "fix(voice): przywroc dzwiek TTS na Androidzie i skroc latencje Qwen3/Colab w trybie glosowym"
     },
     {
       "hash": "4279d0c",
-      "date": "2026-12-04T10:56:40+00:00",
+      "date": "2026-12-04T10:56:40Z",
       "subject": "feat(live-voice): sharpen character, 130 mental models, sub-second clause TTS, WS tool curation & 6 voice reflexes"
-    },
-    {
-      "hash": "da0285f",
-      "date": "2026-12-04T10:23:29+00:00",
-      "subject": "feat(jarvis): full Android control, fast Gemini 2.5 Live Voice, xAI Grok & Google Drive KB"
-    },
-    {
-      "hash": "c1d25ac",
-      "date": "2026-12-04T09:39:50+00:00",
-      "subject": "chore(memory): record verified APK release build for bad83f9"
-    },
-    {
-      "hash": "bad83f9",
-      "date": "2026-12-04T09:30:43+00:00",
-      "subject": "chore(memory): sync project state for Google login Modal/Gemini key sync"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-05T02:28:46.847Z",
-      "commit": "bfd7ef69c0b0f63d1ddf133454d26cf955fd4840",
-      "logPath": "project-memory/reports/logs/secret-scan-20261205T022839Z.log",
+      "finishedAt": "2026-12-06T18:56:24.233Z",
+      "commit": "0f6452a5d24c896ea3e616bb77ba14c930731bb5",
+      "logPath": "project-memory/reports/logs/secret-scan-20261206T185623Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
-      "status": "STALE",
-      "reason": "kod zmienił się po uruchomieniu (inny odcisk drzewa)",
+      "status": "PASS",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-05T02:31:02.012Z",
-      "commit": "bfd7ef69c0b0f63d1ddf133454d26cf955fd4840",
-      "logPath": "project-memory/reports/logs/lint-20261205T022847Z.log",
+      "finishedAt": "2026-12-06T18:56:52.604Z",
+      "commit": "0f6452a5d24c896ea3e616bb77ba14c930731bb5",
+      "logPath": "project-memory/reports/logs/lint-20261206T185624Z.log",
       "summary": {
-        "problems": "✖ 1 problem (0 errors, 1 warning)"
+        "problems": null
       },
-      "status": "STALE",
-      "reason": "kod zmienił się po uruchomieniu (inny odcisk drzewa)",
+      "status": "PASS",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
       "command": "npm test",
-      "exitCode": 1,
-      "finishedAt": "2026-12-05T01:24:57.444Z",
-      "commit": "bfd7ef69c0b0f63d1ddf133454d26cf955fd4840",
-      "logPath": "project-memory/reports/logs/test-20261205T010839Z.log",
+      "exitCode": 0,
+      "finishedAt": "2026-12-06T19:02:57.889Z",
+      "commit": "0f6452a5d24c896ea3e616bb77ba14c930731bb5",
+      "logPath": "project-memory/reports/logs/test-20261206T185652Z.log",
       "summary": {
-        "testFiles": "Test Files  11 failed | 404 passed (415)",
-        "tests": "Tests  14 failed | 3528 passed (3542)"
+        "testFiles": "Test Files  416 passed (416)",
+        "tests": "Tests  3551 passed (3551)"
       },
-      "status": "STALE",
-      "reason": "kod zmienił się po uruchomieniu (inny odcisk drzewa)",
+      "status": "PASS",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-05T02:34:47.576Z",
-      "commit": "bfd7ef69c0b0f63d1ddf133454d26cf955fd4840",
-      "logPath": "project-memory/reports/logs/build-20261205T023104Z.log",
+      "finishedAt": "2026-12-06T19:03:53.570Z",
+      "commit": "0f6452a5d24c896ea3e616bb77ba14c930731bb5",
+      "logPath": "project-memory/reports/logs/build-20261206T190257Z.log",
       "summary": {
-        "built": "built in 1m 20s"
+        "built": "built in 18.63s"
       },
-      "status": "STALE",
-      "reason": "kod zmienił się po uruchomieniu (inny odcisk drzewa)",
+      "status": "PASS",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -802,10 +763,18 @@
     ]
   },
   "events": {
-    "total": 81,
-    "valid": 81,
+    "total": 82,
+    "valid": 82,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261206T190403333Z-antigravity-merge-cloud-desktop-to-main.json",
+        "timestamp": "2026-12-06T19:04:03.333Z",
+        "agent": "antigravity",
+        "taskId": "merge-cloud-desktop-to-main",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Scalenie PR codex/jarvis-cloud-desktop -> main oraz publikacja paczek Ubuntu (.deb/.AppImage) i Android APK (android-v2.yml) na release latest."
+      },
       {
         "file": "project-memory/events/20261205T052410818Z-codex-cloud-control-resume-20261205.json",
         "timestamp": "2026-12-05T05:24:10.818Z",
@@ -877,20 +846,12 @@
         "taskId": "live-voice-gemini-native-primary",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Fizyczny test na Samsungu: TTFA Gemini Live, efekt audioStreamEnd, wznowienie przy zmianie Wi-Fi/LTE."
-      },
-      {
-        "file": "project-memory/events/20261204T115024441Z-antigravity-live-voice-tts-and-qwen3-latency-fix.json",
-        "timestamp": "2026-12-04T11:50:24.441Z",
-        "agent": "antigravity",
-        "taskId": "live-voice-tts-and-qwen3-latency-fix",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "OPUS 5.5 Priorytet 1: spojny silnik rozmowy - pickInitialEngine wybiera loop gdy Colab/Modal aktywny; rozwazyc Gemini Native Audio jako glowna sciezke. Fizyczny test na S9 po buildzie APK."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261205T052410818Z-codex-cloud-control-resume-20261205.json",
-    "text": "Zalogować laptop i S22 do prywatnego Tailscale, potem sprawdzić Colab, GPU/CU i dostęp telefonu."
+    "from": "project-memory/events/20261206T190403333Z-antigravity-merge-cloud-desktop-to-main.json",
+    "text": "Scalenie PR codex/jarvis-cloud-desktop -> main oraz publikacja paczek Ubuntu (.deb/.AppImage) i Android APK (android-v2.yml) na release latest."
   },
   "decisions": [
     {
@@ -955,5 +916,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "00de79bac522d442e83bc46ff48cb92409b6d73755da277396867ba5b971436a"
+  "integrity": "0dcc53039c40bc11424dc4320a89a1579e8a56c3a2ccd49ada7a76db2f4dc00d"
 }

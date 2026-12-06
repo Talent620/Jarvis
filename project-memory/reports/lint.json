@@ -4,26 +4,23 @@
   "command": "npm run lint",
   "available": true,
   "unavailableReason": null,
-  "startedAt": "2026-12-05T02:28:47.002Z",
-  "finishedAt": "2026-12-05T02:31:02.012Z",
-  "durationMs": 135010,
-  "commit": "bfd7ef69c0b0f63d1ddf133454d26cf955fd4840",
+  "startedAt": "2026-12-06T18:56:24.285Z",
+  "finishedAt": "2026-12-06T18:56:52.604Z",
+  "durationMs": 28319,
+  "commit": "0f6452a5d24c896ea3e616bb77ba14c930731bb5",
   "branch": "codex/jarvis-cloud-desktop",
   "worktreeDirty": true,
-  "worktreeFingerprint": "d0989f794b66a76e5e88b0127d730a626ed110820bb402f6940f171c2aede643",
+  "worktreeFingerprint": "975f99559cc065d2d7eec45100f052061c2fe3953c3f11e717e62cec1c9de4a1",
   "exitCode": 0,
   "signal": null,
   "timedOut": false,
   "spawnError": null,
   "summary": {
-    "problems": "✖ 1 problem (0 errors, 1 warning)"
+    "problems": null
   },
   "outputTail": [
-    "> jarvis-ai-assistant@2.0.0 lint",
-    "> eslint .",
-    "/home/ubuntu/Jarvis/src/components/LiveOverlay.tsx",
-    "  344:6  warning  React Hook useEffect has a missing dependency: 'startEngine'. Either include it or remove the dependency array  react-hooks/exhaustive-deps",
-    "✖ 1 problem (0 errors, 1 warning)"
+    "npm notice run jarvis-ai-assistant@2.0.0 lint",
+    "npm notice run eslint ."
   ],
-  "logPath": "project-memory/reports/logs/lint-20261205T022847Z.log"
+  "logPath": "project-memory/reports/logs/lint-20261206T185624Z.log"
 }
