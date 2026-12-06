@@ -1,6 +1,6 @@
 import type { ToolDef } from "../tools";
 
-export type ProviderId = "modal" | "anthropic" | "gemini" | "groq" | "cerebras" | "mistral" | "cohere" | "openrouter" | "nvidia" | "github" | "ollama" | "webllm";
+export type ProviderId = "modal" | "anthropic" | "gemini" | "xai" | "groq" | "cerebras" | "mistral" | "cohere" | "together" | "openrouter" | "nvidia" | "github" | "ollama" | "webllm";
 
 /** Profil rozumowania — ile „myślenia" włożyć w odpowiedź (wg rodzaju zadania). */
 export type ReasoningProfile = "minimal" | "low" | "medium" | "high";
@@ -35,6 +35,8 @@ export interface JarvisReply {
   citations?: { title: string; url: string }[];
   /** Który dostawca faktycznie odpowiedział (do informacji o failoverze). */
   via?: ProviderId;
+  /** Dokładny identyfikator modelu, który wygenerował odpowiedź. */
+  model?: string;
   /** True, gdy odpowiedział dostawca zapasowy (główny nie odpowiedział/wyczerpany). */
   fellBack?: boolean;
   /** Prawdziwy, znany powód niepowodzenia głównego dostawcy (humanize() realnego błędu, odkażony
@@ -67,6 +69,10 @@ export interface AskCtx {
   /** Callback strumieniowania: wywoływany z każdą deltą tekstu w miarę generowania.
    *  Gdy podany, adapter streamuje odpowiedź (jeśli potrafi); inaczej zwraca całość naraz. */
   onToken?: (delta: string) => void;
+  /** Sygnał anulowania (np. przy wyścigu z watchdogiem lub przełączeniu failoveru). */
+  signal?: AbortSignal;
+  /** Wstrzyknięty wykonawca narzędzi (zrywa cykliczną zależność providers/* <-> tools.ts). */
+  runTool?: (name: string, input: unknown) => Promise<string>;
 }
 
 export type ProviderImpl = (ctx: AskCtx) => Promise<JarvisReply>;

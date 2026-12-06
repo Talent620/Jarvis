@@ -20,12 +20,23 @@ const PATTERNS = [
   { name: "OpenRouter", re: /sk-or-v1-[A-Za-z0-9]{24,}/ },
   { name: "Anthropic", re: /sk-ant-(?:api|sid)[A-Za-z0-9_-]{24,}/ },
   { name: "Google API", re: /AIza[0-9A-Za-z_-]{30,}/ },
-  { name: "Groq", re: /gsk_[A-Za-z0-9]{40,}/ },
-  { name: "OpenAI", re: /sk-(?:proj-)?[A-Za-z0-9]{40,}/ },
+  { name: "Groq", re: /gsk_[A-Za-z0-9]{32,}/ },
+  { name: "OpenAI", re: /sk-(?:proj-|svcacct-|admin-)[A-Za-z0-9_-]{30,}|sk-[A-Za-z0-9]{40,}/ },
+  { name: "GitHub PAT", re: /(?:ghp|gho|ghu|ghs)_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{50,}/ },
+  { name: "HuggingFace", re: /hf_[A-Za-z0-9]{24,}/ },
+  { name: "Tavily", re: /tvly-[A-Za-z0-9_-]{24,}/ },
+  { name: "xAI", re: /xai-[A-Za-z0-9_-]{30,}/ },
+  { name: "Replicate", re: /r8_[A-Za-z0-9]{24,}/ },
+  { name: "GitLab PAT", re: /glpat-[A-Za-z0-9_-]{20,}/ },
+  { name: "npm Token", re: /npm_[A-Za-z0-9]{30,}/ },
+  { name: "PyPI Token", re: /pypi-[A-Za-z0-9_-]{36,}/ },
+  { name: "NVIDIA API", re: /nvapi-[A-Za-z0-9_-]{30,}/ },
+  { name: "AWS Access Key", re: /AKIA[0-9A-Z]{16}/ },
+  { name: "Private Key PEM", re: /-----BEGIN (?:RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----/ },
   { name: "Bearer token", re: /Bearer\s+[A-Za-z0-9._-]{30,}/ },
 ];
-// Pliki, w których wzorce są CELOWO (testy/skan/detekcja) — nie skanujemy ich treści.
-const SKIP = [/scripts\/secret-scan\.mjs$/, /tests\//, /SECURITY\.md$/, /\.githooks\//];
+// Pliki samego skanera i dokumentacji wzorców pomijamy; testy są skanowane (fikcyjne próbki oznaczaj: secret-scan-allow).
+const SKIP = [/scripts\/secret-scan\.mjs$/, /SECURITY\.md$/, /\.githooks\//];
 
 const all = process.argv.includes("--all");
 const lines = [];
@@ -48,8 +59,8 @@ try {
     }
   }
 } catch (e) {
-  console.error("secret-scan: nie udało się odczytać gita:", e.message);
-  process.exit(0); // nie blokuj, gdy brak gita (np. CI bez historii)
+  console.error("🚫 secret-scan: nie udało się odczytać gita (fail-closed):", e.message);
+  process.exit(2);
 }
 
 const hits = [];

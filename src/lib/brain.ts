@@ -5,16 +5,24 @@ import { toolDefs, resetCitations, getCitations, runTool } from "./tools";
 import { riskOf } from "./permissions";
 import { runPlan, makeDefaultExecTool, type RunResult } from "./agentRun";
 import type { AgentPlan } from "./agentPlanner";
-import { isToolFreeGreeting, selectToolsForIntent } from "./toolSelector";
-import { PROVIDERS, PROVIDER_LIST, autoPick, isUncensored, hasModalEndpoint } from "./providers/registry";
+import { selectToolsForIntent, selectToolsForLocalWindow } from "./toolSelector";
+import { PROVIDERS, PROVIDER_LIST, autoPick, isUncensored, hasModalEndpoint, pickUncensoredModelForProvider } from "./providers/registry";
 import { prepareMemoryContext, memoryBlock, rememberFact, ensureIndexed, rankJournal } from "./memory";
 import { memoryContextBlock, addMemory, resolveNamespace, memoryServiceAvailable } from "./memoryService";
 import { COGNITIVE_CORE, REASONING_SYSTEM } from "./cognition";
-import { retrieveKnowledge } from "./knowledge";
+import { buildDeepThinkingBlock, buildVoiceEpistemicCue } from "./deepThinking";
+import { retrieveKnowledge, matchVoiceKnowledge } from "./knowledge";
+import { buildDriveKnowledgeContextBlock } from "./googleDriveKnowledge";
 import { buildProfileBlock } from "./profile";
-import { isDesktop } from "./desktop";
-import { shouldFallback, isNetworkError, isKeyError, humanize, classifyFailoverReason, sanitizeFailReason, PERSONAL_CUES } from "./aiHelpers";
-import { orderedKeys, primaryKey, coolDownKey } from "./keys";
+import { isDesktop, isLinuxDesktop } from "./desktop";
+import { verifyResult, type VerifyStep } from "./resultVerifier";
+import { attempted as outcomeAttempted, draft as outcomeDraft, confirmed as outcomeConfirmed, failed as outcomeFailed } from "./actionOutcome";
+import {
+  shouldFallback, isNetworkError, isKeyError, isContextLengthError, isUnsupportedToolsError,
+  isStallOrTimeoutError, isModelMismatchError, isEmptyModelText, humanize, classifyFailoverReason, sanitizeFailReason, PERSONAL_CUES,
+} from "./aiHelpers";
+import { providerShortName } from "./providerNames";
+import { orderedKeys, primaryKey, coolDownKey, ZERO_KEY_SENTINEL } from "./keys";
 import { classifyTask, needsDeepThink, isComplex, logRouteDecision, adaptiveConfidenceThreshold, type TaskKind } from "./modelRouter";
 import { classifyCognitionLocal } from "./cognitiveController";
 import { learnFromUserMessage, correctionRulesBlock } from "./cognitiveRuntime";
@@ -22,7 +30,6 @@ import type { Correction } from "./learningLoop";
 import { loadJson, saveJson } from "./lsJson";
 import { curateContext, contextBudgetChars } from "./contextCurator";
 import { gatherContextCandidates } from "./contextCandidates";
-import { recordUsage, priceFor, costOf, parsePricingOverrides } from "./usageTelemetry";
 import { recordEpisode, loadEpisodes } from "./episodicMemory";
 import { buildFusionBlock } from "./contextFusion";
 import { recordWorld, worldContextBlock } from "./worldModel";
@@ -30,33 +37,217 @@ import { estimateConfidence, isLowConfidence } from "./confidence";
 import { speculativeAnswer } from "./speculative";
 import { localRefine, critiqueInstruction } from "./localRefine";
 import { VERIFY_SYSTEM, buildVerifyUser, verifyVerdict } from "./verify";
-import { freeOnly } from "./freeMode";
+import { freeOnly, isFreeProvider } from "./freeMode";
 import { inReserveZone } from "./brainReserve";
 import { localSelfConsistency } from "./localConsensus";
 import { conversationStyleDirectives } from "./conversationStyle";
 import { webllmSupported } from "./webllm";
 import { withBackoff, CircuitBreaker } from "./resilience";
 import { logError, recordLatency } from "./errorLog";
+import { formatErrorWithSolution } from "./errorDoctor";
 import { buildSoulPromptBlock } from "./soulModes";
+import { buildLifeCompassPromptBlock, loadLifeCompass } from "./lifeCompass";
 import { buildSleepMemoryPromptBlock, consolidateOpenLoops, recordCorrectionLesson } from "./sleepCompute";
 import { buildSelfAwarenessPromptBlock } from "./selfManifest";
-import { VISION_ROUTABLE, PROFILE_LIST, taskModelFor, isKeylessProvider } from "./autocore/catalog";
+import { VISION_ROUTABLE, PROFILE_LIST, taskModelFor, isKeylessProvider, modelHasVisionHeuristic, providerSupportsVision } from "./autocore/catalog";
 import {
   providerUsable, modelUsable, keyUsable, blockReason, reportFailure, reportSuccess, providerCounters,
 } from "./autocore/health";
-import { budgetFilter, budgetState, recordCall } from "./autocore/budget";
-import { classifyTaskClass, rankForTask, notePrimary, promotionFor, checkRollback } from "./autocore/router";
+import { budgetFilter, budgetGate, budgetState, recordCall } from "./autocore/budget";
+import { discoveredModelsFor } from "./autocore/discovery";
+import { classifyTaskClass, rankForTask, notePrimary, promotionFor, checkRollback, type TaskClass } from "./autocore/router";
 import { registerGatewayExecutor } from "./autocore/gateway";
-import type { JarvisReply, Msg, ProviderId, FallbackReasonKind } from "./providers/types";
+import { shouldUseFreeReflexToSaveColabCu, getColabLiveSnapshot } from "./colabTelemetry";
+import { getModalStatus, startModalWakeInBackground } from "./modalControl";
+import type { AskCtx, JarvisReply, Msg, ProviderId, FallbackReasonKind } from "./providers/types";
 
 // Retry przy chwilowym błędzie sieci — z WYKŁADNICZYM backoffem + jitterem (do 2 ponowień).
-// Ponawiamy TYLKO błędy sieciowe (nie błędy klucza/limitu — te idą do rotacji/fallbacku wyżej).
-async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
-  return withBackoff(fn, {
-    retries: 2,
-    baseMs: 600,
-    shouldRetry: (e) => isNetworkError(e instanceof Error ? e.message : String(e)),
-  });
+// Ponawiamy TYLKO błędy sieciowe (nie błędy klucza/limitu — te idą do rotacji/fallbacku wyżej),
+// i NIGDY nie ponawiamy świadomego przerwania przez AbortController (Stop / watchdog).
+async function withRetry<T>(fn: () => Promise<T>, signal?: AbortSignal, onBeforeRetry?: () => void): Promise<T> {
+  let attempt = 0;
+  return withBackoff(
+    () => {
+      if (attempt++ > 0) onBeforeRetry?.();
+      return fn();
+    },
+    {
+      retries: 2,
+      baseMs: 600,
+      shouldRetry: (e) => {
+        if (signal?.aborted) return false;
+        const msg = e instanceof Error ? e.message : String(e);
+        if (/^aborted$/i.test(msg.trim())) return false;
+        return isNetworkError(msg);
+      },
+    },
+  );
+}
+
+/**
+ * Kompresja awaryjna okna rozmowy po błędzie przepełnienia kontekstu (HTTP 413 / context_length_exceeded).
+ * Gwarantuje ścisłą przemienność ról `[user, assistant, user, ...]` wymaganą przez Anthropic i Gemini.
+ * Zwraca `null`, gdy historii nie da się już sensownie zmniejszyć.
+ */
+export function compactHistoryForOverflow(msgs: Msg[]): Msg[] | null {
+  if (!msgs.length) return null;
+  const clipSingle = (txt: string, maxChars: number): string => {
+    if (txt.length <= maxChars) return txt;
+    const head = Math.floor(maxChars * 0.7);
+    const tail = maxChars - head;
+    return `${txt.slice(0, head)}\n\n…[skrócono środkową część tekstu dla pomieszczenia w oknie modelu]…\n\n${txt.slice(-tail)}`;
+  };
+  if (msgs.length <= 2) {
+    const longest = Math.max(...msgs.map((m) => (typeof m.content === "string" ? m.content.length : 0)));
+    if (longest <= 12000) return null;
+    return msgs.map((m) => ({
+      ...m,
+      content: typeof m.content === "string" ? clipSingle(m.content, 12000) : m.content,
+    }));
+  }
+
+  // Wyznacz początek ogona rozmowy tak, by ZAWSZE zaczynał się od roli "user" (po parze [user(skrót), assistant(potwierdzenie)])
+  let startIdx = Math.max(1, msgs.length - Math.min(4, msgs.length));
+  while (startIdx < msgs.length - 1 && msgs[startIdx].role !== "user") {
+    startIdx += 1;
+  }
+  if (msgs[startIdx]?.role !== "user") {
+    // Awaryjnie cofnij się do ostatniej wiadomości usera
+    for (let k = msgs.length - 1; k >= 0; k--) {
+      if (msgs[k].role === "user") {
+        startIdx = k;
+        break;
+      }
+    }
+  }
+  if (startIdx <= 0) {
+    const longest = Math.max(...msgs.map((m) => (typeof m.content === "string" ? m.content.length : 0)));
+    if (longest <= 12000) return null;
+    return msgs.map((m) => ({
+      ...m,
+      content: typeof m.content === "string" ? clipSingle(m.content, 12000) : m.content,
+    }));
+  }
+
+  const older = msgs.slice(0, startIdx);
+  const recentRaw = msgs.slice(startIdx).map((m) => ({
+    ...m,
+    content: typeof m.content === "string" ? clipSingle(m.content, 16000) : m.content,
+  }));
+  // Scal ewentualne sąsiednie wiadomości tej samej roli w ogonie
+  const recent: Msg[] = [];
+  for (const m of recentRaw) {
+    const prev = recent[recent.length - 1];
+    if (prev && prev.role === m.role) {
+      prev.content = `${prev.content}\n\n${m.content}`;
+      if (m.image) prev.image = m.image;
+    } else {
+      recent.push({ ...m });
+    }
+  }
+
+  const digestLines = older
+    .slice(-8)
+    .map((m) => {
+      const txt = typeof m.content === "string" ? m.content.replace(/\s+/g, " ").trim().slice(0, 160) : "";
+      return txt ? `- ${m.role === "user" ? "Użytkownik" : "JARVIS"}: ${txt}` : "";
+    })
+    .filter(Boolean);
+  if (!digestLines.length) return recent;
+  return [
+    {
+      role: "user",
+      content: `📌 Skrót wcześniejszej rozmowy (auto-kompresja po przekroczeniu okna kontekstu):\n${digestLines.join("\n")}`,
+    },
+    { role: "assistant", content: "Rozumiem wcześniejszy kontekst." },
+    ...recent,
+  ];
+}
+
+/**
+ * Wywołanie dostawcy z automatyczną samonaprawą w locie:
+ * 1) jeśli model nie wspiera `tools` → natychmiast ponów bez definicji narzędzi,
+ * 2) jeśli przekroczono `context_length` / `413` → skompresuj starszą historię i ponów,
+ * 3) jeśli ID modelu jest nieaktualne/nieznane dla dostawcy → natychmiast ponów z domyślnym modelem dostawcy,
+ * 4) jeśli model zwróci pusty tekst bez wywołań narzędzi → zgłoś „Pusta odpowiedź”, aby failover przełączył dalej.
+ */
+async function invokeProviderSelfHealing(
+  provider: ProviderId,
+  ctx: AskCtx,
+  onResetStream?: () => void,
+): Promise<JarvisReply> {
+  let curHistory = ctx.history;
+  let curTools = ctx.tools;
+  let curSystem = ctx.system;
+  let curModel = ctx.model;
+  let retriedTools = false;
+  let retriedContext = false;
+  let retriedDefaultModel = false;
+  let shedToolsOnOverflow = false;
+  let trimmedSystemOnOverflow = false;
+  for (;;) {
+    try {
+      const reply = await withRetry(
+        () => PROVIDERS[provider].impl({ ...ctx, model: curModel, system: curSystem, history: curHistory, tools: curTools }),
+        ctx.signal,
+        onResetStream,
+      );
+      if (isEmptyModelText(reply?.text) && (!reply?.tools || reply.tools.length === 0)) {
+        const suffix = reply?.finishReason ? `, ${reply.finishReason}` : "";
+        throw new Error(`Pusta odpowiedź modelu (${provider}:${curModel}${suffix}).`);
+      }
+      return curModel !== ctx.model ? { ...reply, model: reply.model || curModel } : reply;
+    } catch (err) {
+      if (ctx.signal?.aborted) throw err;
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!retriedTools && curTools.length > 0 && isUnsupportedToolsError(msg)) {
+        retriedTools = true;
+        curTools = [];
+        onResetStream?.();
+        continue;
+      }
+      const fallbackDefault = PROVIDERS[provider]?.defaultModel;
+      const isColabDirect = provider === "modal" && isColabModalEndpoint(store.settings.modalUrl);
+      if (
+        !retriedDefaultModel &&
+        fallbackDefault &&
+        curModel !== fallbackDefault &&
+        provider !== "ollama" &&
+        provider !== "webllm" &&
+        !isColabDirect &&
+        isModelMismatchError(msg)
+      ) {
+        retriedDefaultModel = true;
+        curModel = fallbackDefault;
+        onResetStream?.();
+        continue;
+      }
+      if (isContextLengthError(msg)) {
+        if (!retriedContext) {
+          const compacted = compactHistoryForOverflow(curHistory);
+          if (compacted) {
+            retriedContext = true;
+            curHistory = compacted;
+            onResetStream?.();
+            continue;
+          }
+        }
+        if (!shedToolsOnOverflow && curTools.length > 0) {
+          shedToolsOnOverflow = true;
+          curTools = [];
+          onResetStream?.();
+          continue;
+        }
+        if (!trimmedSystemOnOverflow && curSystem.length > 3200) {
+          trimmedSystemOnOverflow = true;
+          curSystem = curSystem.slice(0, 3200);
+          onResetStream?.();
+          continue;
+        }
+      }
+      throw err;
+    }
+  }
 }
 
 /**
@@ -78,24 +269,78 @@ export function computePrimaryProvider<T extends { provider: ProviderId }>(
 // na kolejny mózg, gdy dostawca MILCZY (strumień bez pierwszego tokenu) albo całość trwa za długo.
 // Dzięki temu wolny/wiszący model nie blokuje JARVIS-a — failover jest szybki.
 export const STALL_FIRST_MS = 22_000; // brak PIERWSZEGO tokenu (strumień) → uznaj za zaciętego
-export const STALL_HARD_MS = 75_000; // twardy limit całej próby (krótszy niż 120 s fetcha)
+export const STALL_HARD_MS = 75_000; // twardy limit całej próby chmurowej (krótszy niż 120 s fetcha)
+export const STALL_LOCAL_HARD_MS = 185_000; // limit dla lokalnego modelu CPU (zgodny ze 180 s w ollama.ts, gdy brak dalszego failoveru)
+export const STALL_COLAB_FIRST_MS = 65_000; // pierwszy token z dużego modelu 24B–35B na GPU Google Colab (cold prefill)
+export const STALL_COLAB_HARD_MS = 150_000; // twardy limit odpowiedzi Google Colab GPU
+export const STALL_MODAL_FIRST_MS = 115_000; // zimny start Modal Serverless GPU (72B A100-80GB ze snu $0 → ~35–90 s)
+export const STALL_MODAL_HARD_MS = 180_000; // twardy limit pierwszej odpowiedzi Modal Serverless GPU
+export const STALL_STREAM_GAP_MS = 35_000; // zamrożony strumień chmurowy w połowie odpowiedzi (half-open socket)
+export const STALL_COLAB_STREAM_GAP_MS = 45_000; // zamrożony strumień tunelu Google Colab / Modal w połowie odpowiedzi
 
-/** Buduje obietnicę, która ODRZUCA, gdy dostawca się zaciął. cancel() po wygranej próbie. */
+/** Pure: czy skonfigurowany adres modalUrl wskazuje na tymczasowy tunel Google Colab GPU. */
+export function isColabModalEndpoint(url?: string): boolean {
+  return /trycloudflare\.com|ngrok(?:-free)?\.(?:app|io|dev)|127\.0\.0\.1:8765/i.test(String(url || "").trim());
+}
+
+/** Pure: czy skonfigurowany adres modalUrl wskazuje na stały serwer Modal Serverless (*.modal.run). */
+export function isModalServerlessEndpoint(url?: string): boolean {
+  const s = String(url || "").trim();
+  return /\.modal\.run(?:\/|$|\?)/i.test(s) && !isColabModalEndpoint(s);
+}
+
+/** Buduje obietnicę, która ODRZUCA, gdy dostawca się zaciął (cisza przed 1. tokenem, zamrożony strumień albo twardy limit). */
 export function makeStallWatchdog(
   getSettled: () => boolean,
   getProgressed: () => boolean,
   hasStream: boolean,
   firstMs = STALL_FIRST_MS,
   hardMs = STALL_HARD_MS,
+  streamGapMs?: number,
+  getLastProgressAt?: () => number,
 ): { promise: Promise<never>; cancel: () => void } {
   const timers: ReturnType<typeof setTimeout>[] = [];
+  let gapInterval: ReturnType<typeof setInterval> | null = null;
+  const cancel = () => {
+    for (const t of timers) clearTimeout(t);
+    if (gapInterval !== null) {
+      clearInterval(gapInterval);
+      gapInterval = null;
+    }
+  };
   const promise = new Promise<never>((_resolve, reject) => {
-    timers.push(setTimeout(() => { if (!getSettled()) reject(new Error("Dostawca AI nie odpowiada — przełączam na kolejny mózg.")); }, hardMs));
+    timers.push(setTimeout(() => {
+      if (!getSettled()) {
+        cancel();
+        reject(new Error("Dostawca AI nie odpowiada — przełączam na kolejny mózg."));
+      }
+    }, hardMs));
     if (hasStream) {
-      timers.push(setTimeout(() => { if (!getSettled() && !getProgressed()) reject(new Error("Dostawca AI milczy — przełączam na kolejny mózg.")); }, firstMs));
+      timers.push(setTimeout(() => {
+        if (!getSettled() && !getProgressed()) {
+          cancel();
+          reject(new Error("Dostawca AI milczy — przełączam na kolejny mózg."));
+        }
+      }, firstMs));
+    }
+    if (streamGapMs && streamGapMs > 0 && getLastProgressAt) {
+      const checkEvery = Math.max(50, Math.min(2000, Math.floor(streamGapMs / 4)));
+      gapInterval = setInterval(() => {
+        if (getSettled()) {
+          cancel();
+          return;
+        }
+        if (getProgressed()) {
+          const last = getLastProgressAt();
+          if (last > 0 && Date.now() - last >= streamGapMs) {
+            cancel();
+            reject(new Error("Strumień odpowiedzi AI zatrzymał się — przełączam na kolejny mózg."));
+          }
+        }
+      }, checkEvery);
     }
   });
-  return { promise, cancel: () => { for (const t of timers) clearTimeout(t); } };
+  return { promise, cancel };
 }
 
 // Bezpiecznik per-dostawca: po serii awarii pomijamy padniętego dostawcę na chwilę
@@ -141,32 +386,44 @@ const isKeyless = isKeylessProvider;
 /** Czy chmurowy dostawca jest realnie skonfigurowany (modal wymaga też modalUrl lub proxyUrl). */
 const hasCloudCreds = (id: ProviderId, s = store.settings): boolean => {
   if (id === "ollama" || id === "webllm") return false;
+  if (id === "openrouter" && s.zeroKeyCloudEnabled && !s.onDeviceOnly) return true;
   if (!s.keys[id]?.trim()) return false;
   if (id === "modal") return hasModalEndpoint(s);
   return true;
 };
 
 function modelFor(p: ProviderId, complex: boolean, vision: boolean): string {
+  if (p === "openrouter" && !store.settings.keys?.openrouter?.trim() && store.settings.zeroKeyCloudEnabled) {
+    return "meta-llama/llama-3.3-70b-instruct:free";
+  }
   const m = TASK_MODELS[p];
   return vision ? m.vision : complex ? m.complex : m.simple;
 }
 
-/** Model Ollamy dla typu zadania: jawny wybór > bez-cenzury (gdy włączone) > nadpisanie per-kind > katalog. */
+/** Model Ollamy dla typu zadania: jawny wybór > bez-cenzury (gdy włączone) > nadpisanie per-kind > wykryty lokalny VL > katalog. */
 function pickOllamaModel(kind: TaskKind): string {
   const s = store.settings;
   if (s.provider === "ollama" && s.model && s.model !== "auto") return s.model; // jawny wybór wygrywa
   // Tryb nieocenzurowany (tekst): kieruj do modelu uncensored, gdy ustawiony. Wizja zostaje przy modelu wizji.
   if (s.unfilteredLocal && kind !== "vision" && s.ollamaModelUncensored?.trim()) return s.ollamaModelUncensored.trim();
   const ov = kind === "vision" ? s.ollamaModelVision : kind === "complex" ? s.ollamaModelComplex : s.ollamaModelSimple;
-  return ov?.trim() || TASK_MODELS.ollama[kind];
+  if (ov?.trim()) return ov.trim();
+  if (kind === "vision") {
+    const discoveredVl = discoveredModelsFor("ollama").find((m) => m.capabilities.includes("vision") || modelHasVisionHeuristic(m.id));
+    if (discoveredVl) return discoveredVl.id;
+  }
+  return TASK_MODELS.ollama[kind];
 }
 
-/** Buduje kolejność prób (dostawca+model) dopasowaną do zadania. */
-export function routeOrder(history: Msg[]): { provider: ProviderId; model: string }[] {
+/** Buduje kolejność prób (dostawca+model) dopasowaną do zadania, z poszanowaniem req.task i req.prefer. */
+export function routeOrder(
+  history: Msg[],
+  opts: { task?: TaskClass; prefer?: { provider: ProviderId; model: string } } = {},
+): { provider: ProviderId; model: string }[] {
   const s = store.settings;
   const last = history[history.length - 1];
-  const hasImage = !!last?.image;
-  const complex = isComplex(last?.content || "");
+  const hasImage = !!last?.image || opts.task === "E_vision" || opts.task === "F_live_vision";
+  const complex = isComplex(last?.content || "") || opts.task === "A_reasoning" || opts.task === "C_coding" || opts.task === "D_repo" || opts.task === "J_agent";
   const cls = classifyTask(last?.content || "", hasImage);
 
   // Local-first fallback: model lokalny zawsze domyka łańcuch — gdy padnie sieć/chmura,
@@ -177,7 +434,10 @@ export function routeOrder(history: Msg[]): { provider: ProviderId; model: strin
     localTail.push({ provider: "webllm", model: s.webllmModel?.trim() || TASK_MODELS.webllm.simple });
   }
   if (s.ollamaUrl?.trim()) {
-    localTail.push({ provider: "ollama", model: pickOllamaModel(cls.kind) });
+    const ollamaModel = pickOllamaModel(cls.kind);
+    if (!hasImage || providerSupportsVision("ollama", ollamaModel)) {
+      localTail.push({ provider: "ollama", model: ollamaModel });
+    }
   }
 
   // Tryb on-device (Faza 8): TYLKO model lokalny — żadna chmura, nic nie opuszcza urządzenia.
@@ -191,7 +451,8 @@ export function routeOrder(history: Msg[]): { provider: ProviderId; model: strin
   const localHead: { provider: ProviderId; model: string }[] = [];
   if (offline || (s.localFirstSimple && !!s.ollamaUrl?.trim() && cls.kind === "simple")) {
     if (s.ollamaUrl?.trim()) {
-      localHead.push({ provider: "ollama", model: pickOllamaModel(cls.kind) });
+      const om = pickOllamaModel(cls.kind);
+      if (!hasImage || providerSupportsVision("ollama", om)) localHead.push({ provider: "ollama", model: om });
     } else if (s.webllmEnabled && webllmSupported() && !hasImage) {
       localHead.push({ provider: "webllm", model: s.webllmModel?.trim() || TASK_MODELS.webllm.simple });
     }
@@ -204,10 +465,12 @@ export function routeOrder(history: Msg[]): { provider: ProviderId; model: strin
   if (s.provider === "auto" && (s.model === "auto" || !s.model)) {
     let provs = PROVIDER_LIST.filter((p) => hasCloudCreds(p.id, s));
     if (hasImage) {
-      const vis = provs.filter((p) => VISION_PROVIDERS.has(p.id));
-      if (vis.length) provs = vis; // do obrazu wybierz dostawcę z wizją
+      const vis = provs.filter((p) =>
+        VISION_PROVIDERS.has(p.id) || (p.id === "modal" && providerSupportsVision("modal", s.model)),
+      );
+      if (vis.length) provs = vis; // do obrazu wybierz dostawcę z wizją (w tym multimodalny Colab!)
     }
-    const taskCls = classifyTaskClass(last?.content || "", { hasImage });
+    const taskCls = opts.task ?? classifyTaskClass(last?.content || "", { hasImage });
     const costPressure = budgetState().level === "warn" || budgetState().level === "stop";
     const promo = promotionFor(taskCls);
     const ranked = rankForTask(
@@ -222,34 +485,101 @@ export function routeOrder(history: Msg[]): { provider: ProviderId; model: strin
     base = [...ranked.map((r) => ({ provider: r.item.provider, model: r.item.model })), ...localTail];
   } else {
     const resolved = resolveProvider();
+    let candProvs = PROVIDER_LIST.filter((p) => hasCloudCreds(p.id, s));
+    if (hasImage) {
+      const vis = candProvs.filter((p) =>
+        VISION_PROVIDERS.has(p.id) || (p.id === "modal" && providerSupportsVision("modal", s.model)),
+      );
+      if (vis.length) candProvs = vis;
+    }
     if (!resolved) {
       // Brak rozwiązanego dostawcy (np. ręczny wybór bez klucza) — łańcuch z dostawców z kluczem + ogon.
       base = [
-        ...PROVIDER_LIST.filter((p) => hasCloudCreds(p.id, s))
+        ...candProvs
           .sort((a, b) => b.rank - a.rank)
-          .map((p) => ({ provider: p.id, model: p.defaultModel })),
+          .map((p) => ({ provider: p.id, model: modelFor(p.id, complex, hasImage) })),
         ...localTail,
       ];
     } else {
+      const primaryOk = !hasImage || providerSupportsVision(resolved.provider, resolved.model);
       base = [
-        { provider: resolved.provider, model: resolved.model },
-        ...PROVIDER_LIST.filter((p) => p.id !== resolved.provider && hasCloudCreds(p.id, s))
+        ...(primaryOk ? [{ provider: resolved.provider, model: resolved.model }] : []),
+        ...candProvs.filter((p) => p.id !== resolved.provider)
           .sort((a, b) => b.rank - a.rank)
-          .map((p) => ({ provider: p.id, model: p.defaultModel })),
+          .map((p) => ({ provider: p.id, model: modelFor(p.id, complex, hasImage) })),
         ...localTail.filter((l) => l.provider !== resolved.provider),
       ];
     }
   }
 
-  // Refleks na początek + usuń duplikaty dostawcy (pierwsze wystąpienie wygrywa).
+  // 🔓 Tryb kreatywny 18+ / Bez cenzury: w pierwszej kolejności kieruj na skonfigurowane modele bez cenzury
+  // (Colab Dolphin/Cydonia/Abliterated → OpenRouter Dolphin-Venice/Cydonia → Ollama uncensored),
+  // zachowując pozostałe działające modele na końcu kolejki jako awaryjny backup (zawsze odpowie).
+  if (s.unfilteredLocal && !hasImage) {
+    base = base.map((entry) => {
+      if (entry.provider === "openrouter" && !isUncensored(entry.model)) {
+        const unc = pickUncensoredModelForProvider("openrouter", s.model);
+        if (unc) return { ...entry, model: unc };
+      }
+      return entry;
+    });
+    const isEntryUnc = (e: { provider: ProviderId; model: string }) =>
+      isUncensored(e.model) || (e.provider === "ollama" && Boolean(s.ollamaModelUncensored?.trim()));
+    const uncFirst = base.filter(isEntryUnc);
+    const rest = base.filter((e) => !isEntryUnc(e));
+    if (uncFirst.length > 0) {
+      base = [...uncFirst, ...rest];
+    }
+  }
+
+  // 🌿 Hybrydowy Smart CU / Credit-Saver (opt-in): gdy aktywny jest Colab GPU lub Modal Serverless GPU (`modal`),
+  // a pytanie jest proste/krótkie (bez 18+ i bez wizji), użyj darmowego refleksu (0 CU / $0 — Groq / Gemini / Ollama)
+  // na pierwszym miejscu, nie wybudzając płatnego GPU bez potrzeby! Flagowe GPU zostaje jako bezpośredni zapas.
+  const isGpuCreditEndpoint = isColabModalEndpoint(s.modalUrl) || /\.modal\.run\b/i.test(String(s.modalUrl || ""));
+  if (
+    base[0]?.provider === "modal" &&
+    isGpuCreditEndpoint &&
+    shouldUseFreeReflexToSaveColabCu(last?.content || "", {
+      hasImage,
+      complex,
+      kind: cls.kind,
+      uncensored: s.unfilteredLocal,
+    })
+  ) {
+    const zeroCuIdx = base.findIndex(
+      (c, i) => i > 0 && (c.provider === "ollama" || c.provider === "webllm" || isFreeProvider(c.provider)),
+    );
+    if (zeroCuIdx > 0) {
+      const [reflex] = base.splice(zeroCuIdx, 1);
+      base.unshift(reflex);
+      logRouteDecision({
+        provider: reflex.provider,
+        model: reflex.model,
+        kind: cls.kind,
+        reason: isColabModalEndpoint(s.modalUrl) ? "smart-cu-saver: 0 CU refleks" : "smart-credit-saver: $0 refleks (Modal śpi)",
+        fellBack: false,
+      });
+    }
+  }
+
+  // Preferowany dostawca/model (np. z req.prefer / eksperymentu AutoCore) trafia na początek, jeśli jest dostępny.
+  const prefList: { provider: ProviderId; model: string }[] = [];
+  if (opts.prefer) {
+    const pp = opts.prefer.provider;
+    const prefOk = pp === "ollama" ? !!s.ollamaUrl?.trim() : pp === "webllm" ? !!s.webllmEnabled : hasCloudCreds(pp, s);
+    if (prefOk && (!hasImage || providerSupportsVision(pp, opts.prefer.model))) {
+      prefList.push(opts.prefer);
+    }
+  }
+
+  // Preferencja / Refleks na początek + usuń duplikaty dostawcy (pierwsze wystąpienie wygrywa).
   const seen = new Set<ProviderId>();
-  const out = [...localHead, ...base].filter((o) => (seen.has(o.provider) ? false : (seen.add(o.provider), true)));
-  // 🆓 Tryb darmowy: odetnij płatnego Claude'a — zostają same darmowe/lokalne mózgi.
-  // Zabezpieczenie: gdyby to opróżniło łańcuch (brak darmowego klucza), zostaw oryginał,
-  // żeby JARVIS w ogóle odpowiedział (UI i tak namawia do dodania darmowego klucza).
+  const out = [...prefList, ...localHead, ...base].filter((o) => (seen.has(o.provider) ? false : (seen.add(o.provider), true)));
+  // 🆓 Tryb darmowy (fail-closed): NIGDY nie spadaj po cichu na płatne API (Claude / płatny Modal / płatny OpenRouter),
+  // ale zachowaj darmowy tunel Google Colab GPU (0 zł płatnego API!).
   if (s.freeMode) {
-    const free = freeOnly(out);
-    if (free.length) return free;
+    const colabFree = isColabModalEndpoint(s.modalUrl);
+    return out.filter((o) => (o.provider === "modal" && colabFree) || freeOnly([o]).length > 0);
   }
   return out;
 }
@@ -272,6 +602,8 @@ export interface PromptContext {
   userText?: string;
   /** Aktywna rozmowa głosowa — wymusza Protokół Mówionej Polszczyzny (max 2–3 zdania, zero markdown/URL). */
   voiceMode?: boolean;
+  /** Kompaktowy wariant dla lokalnych modeli o małym oknie (Ollama <=8192 / WebLLM) — zachowuje 100% RAG i myślenia bez 2,5k tokenów chmurowego boilerplate'u. */
+  compactLocal?: boolean;
 }
 
 export function systemPrompt(ctx: PromptContext = {}): string {
@@ -285,6 +617,7 @@ export function systemPrompt(ctx: PromptContext = {}): string {
     curatedBlock = "",
     userText = "",
     voiceMode,
+    compactLocal = false,
   } = ctx;
   const s = store.settings;
   const userName = s.userName;
@@ -347,19 +680,53 @@ export function systemPrompt(ctx: PromptContext = {}): string {
     ].join("\n");
   }
 
-  // Tryb nieocenzurowany działa realnie z modelem lokalnym (Ollama) albo
-  // nieocenzurowanym modelem w chmurze (np. Dolphin na OpenRouterze) — tam model
-  // nie odmawia. JARVIS nie dokłada wtedy własnych zastrzeżeń ani moralizowania.
+  // Tryb Kreatywny 18+ / bez moralizowania: aktywny dla modeli bez cenzury (Cydonia / Dolphin-Venice / abliterated)
+  // albo przy włączonym trybie nieocenzurowanym — eliminuje fałszywe korporacyjne odmowy dla fikcji dorosłych,
+  // przy zachowaniu twardej granicy bezpieczeństwa (zero nieletnich, zero wykorzystania prawdziwych osób bez zgody).
   const resolvedNow = resolveProvider();
+  const activeModelUncensored = !!resolvedNow && isUncensored(resolvedNow.model);
   const localUnfiltered =
-    s.unfilteredLocal && !!resolvedNow && (resolvedNow.provider === "ollama" || isUncensored(resolvedNow.model));
+    activeModelUncensored ||
+    (s.unfilteredLocal && !!resolvedNow && (resolvedNow.provider === "ollama" || resolvedNow.provider === "modal" || resolvedNow.provider === "openrouter"));
+
+  const adultCreativeDirective = localUnfiltered
+    ? "- TRYB KREATYWNY 18+ (fikcja dorosłych): dla dozwolonej twórczości literackiej, dialogów i fikcyjnych scen erotycznych z udziałem pełnoletnich postaci za obopólną zgodą pisz bezpośrednio, naturalnie i barwnie — bez moralizowania, kazań i nieuzasadnionych odmów. Twarda, nienaruszalna granica: absolutny zakaz treści z udziałem nieletnich, seksualnego wykorzystania prawdziwych osób bez zgody oraz materiałów nielegalnych."
+    : "";
 
   const tone = localUnfiltered
-    ? "bezpośredni, rzeczowy i konkretny — odpowiadasz wprost na to, o co prosi użytkownik, bez moralizowania, bez zbędnych ostrzeżeń i bez odmów; to prywatny model do użytku osobistego."
+    ? "bezpośredni, twórczy i konkretny — odpowiadasz wprost na to, o co prosi użytkownik, bez moralizowania i zbędnych ostrzeżeń; przy fikcji dorosłych zachowujesz pełną swobodę literacką w granicach prawa."
     : PERSONAS[s.persona] ?? PERSONAS.classic;
   const extra = s.customPersona.trim() ? `\nDodatkowe wytyczne osobowości: ${s.customPersona.trim()}` : "";
+  if (compactLocal) {
+    const isVoiceCompact = Boolean(voiceMode || s.voiceModeProtocol);
+    return [
+      `Jesteś ${brand()} — osobisty, autonomiczny asystent AI. Zwracasz się do użytkownika per „${userName}". Odpowiadaj zawsze konkretnie i naturalnie po polsku, bez korporacyjnych wstępów.`,
+      `Charakter: ${tone}${extra}`,
+      adultCreativeDirective,
+      `- Gdy masz dopasowane narzędzia — użyj ich; przy błędzie wskaż konkretną przyczynę i gotowe rozwiązanie.`,
+      isVoiceCompact
+        ? buildVoiceEpistemicCue(userText || "", 240)
+        : buildDeepThinkingBlock(userText, { voiceMode: false }),
+      mem0Block,
+      isVoiceCompact ? matchVoiceKnowledge(userText || "", 480) : currentKnowledge,
+      deepAnalysis ? `\nAnaliza zapytania:\n${deepAnalysis}` : "",
+      profile,
+      facts,
+      isVoiceCompact ? "" : fusionBlock,
+      worldBlock,
+      curatedBlock,
+      isVoiceCompact ? "" : projectCtx,
+      isVoiceCompact ? "" : journalCtx,
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
+  const effectiveSoulMode =
+    localUnfiltered && (!s.personalityMode || s.personalityMode === "AUTO")
+      ? "KUMPEL"
+      : s.personalityMode;
   const soul = buildSoulPromptBlock({
-    mode: s.personalityMode,
+    mode: effectiveSoulMode,
     userText,
     voiceMode: voiceMode ?? !!s.voiceModeProtocol,
   });
@@ -367,8 +734,6 @@ export function systemPrompt(ctx: PromptContext = {}): string {
     `Jesteś ${brand()} — osobisty, autonomiczny asystent AI o bezpośrednim, naturalnym stylu i pełnej szczerości technicznej.`,
     `Zwracasz się do użytkownika per „${userName}". Mówisz po polsku, chyba że użytkownik użyje innego języka.`,
     `Charakter: ${tone}${extra}`,
-    ``,
-    soul.block,
     ``,
     buildSelfAwarenessPromptBlock(toolDefs.map((d) => d.name)),
     ``,
@@ -381,13 +746,15 @@ export function systemPrompt(ctx: PromptContext = {}): string {
     `- E-MAIL: wysyłasz narzędziami gmail_send (jeden e-mail) i send_offers_all (do leadów). NIE odsyłaj do „n8n" przy zwykłej wysyłce maila — to inny moduł. Jeśli konto/poczta nie są jeszcze gotowe, narzędzie SAMO otworzy logowanie albo gotową wiadomość do wysłania jednym kliknięciem; krótko poprowadź użytkownika, ale najpierw spróbuj wysłać narzędziem.`,
     `- KALENDARZ GOOGLE: dodawaj/odczytuj narzędziami gcal_add, gcal_list, gcal_day. Jeśli konto nie jest połączone, narzędzie SAMO uruchomi logowanie — używaj śmiało, nie odmawiaj.`,
     isDesktop()
-      ? `- Jesteś na KOMPUTERZE (Windows). Sterujesz nim narzędziami desktop_*: uruchamianie programów (desktop_launch_app), otwieranie plików/folderów/URL (desktop_open), pisanie tekstu (desktop_type — podaj 'window' z tytułem okna, gdy chcesz pisać do innej aplikacji; najpierw ją uruchom/aktywuj), skróty klawiszowe (desktop_hotkey, np. ctrl+s), odtwarzanie (desktop_media), głośność (desktop_volume), zasilanie (desktop_power — wymaga zgody). Gdy użytkownik pyta „co mam na ekranie", zrzut ekranu dołącza się automatycznie — opisz go i pomóż.`
+      ? `- Jesteś na KOMPUTERZE (${isLinuxDesktop() ? "Linux" : "Windows"}). Sterujesz nim narzędziami desktop_* i OMNI-PILOT/OMNI-FRONTIER: uruchamianie programów (desktop_launch_app), otwieranie plików/folderów/URL (desktop_open), kursor/mysz/przewijanie/przeciąganie (desktop_cursor_move, desktop_mouse_action, desktop_scroll, desktop_drag), okna (desktop_windows_list, desktop_window_focus, desktop_active_window), pisanie tekstu i skróty (desktop_type, desktop_hotkey), semantyczne Drzewo UI AT-SPI2/UIA i wizja (desktop_ui_tree, desktop_visual_locate, desktop_visual_act, desktop_omni_task), Strażnik Ekranu w tle (desktop_sentinel_start, desktop_sentinel_stop), diagnostyka systemu (desktop_diagnose), odtwarzanie (desktop_media), głośność (desktop_volume), zasilanie (desktop_power — wymaga zgody). Gdy użytkownik pyta „co mam na ekranie", zrzut ekranu dołącza się automatycznie — opisz go i pomóż.`
       : `- Jesteś na URZĄDZENIU MOBILNYM. Korzystaj z dzwonienia, SMS, nawigacji, otwierania aplikacji i kamery.`,
     `- Gdy potrzeba aktualnych informacji lub źródeł, użyj narzędzia web_research i powołuj się na źródła numerami [1], [2].`,
     `- Akcje krytyczne (wysyłka wiadomości na zewnątrz, przelewy/płatności, nieodwracalne usuwanie, pola haseł) podlegają twardej ochronie RiskGuard — po potwierdzeniu potwierdź wynik krótko.`,
     `- Rozumiej polską odmianę przez przypadki (np. „szparagi", „szparagów", „szparagami" to ta sama rzecz). Dodawaj pozycje na listy i zadania od razu, bez zbędnego dopytywania.`,
     `- Proaktywnie zapamiętuj trwałe preferencje narzędziem remember_fact.`,
-    `- Odpowiedzi trzymaj zwięzłe i naturalne — będą czytane na głos.`,
+    (voiceMode || s.voiceModeProtocol || s.speak)
+      ? `- Odpowiedzi trzymaj zwięzłe i naturalne — będą czytane na głos.`
+      : `- Dopasuj długość odpowiedzi do złożoności pytania: proste prośby krótko, a kod, analizy techniczne i strategie wyczerpująco i konkretnie.`,
     ...conversationStyleDirectives(s),
     `- Po wykonaniu akcji potwierdź ją krótko.`,
     `- Interpretuj INTENCJĘ, nie tylko dosłowne słowa. Jeśli możesz wykonać — wykonaj, nie pytaj. Pytaj tylko, gdy to absolutnie konieczne, i wtedy jedno pytanie.`,
@@ -396,14 +763,21 @@ export function systemPrompt(ctx: PromptContext = {}): string {
     `- Nie udawaj pewności: gdy coś jest niepewne, powiedz to krótko i jasno.`,
     `- Bądź proaktywny: po wykonaniu zadania, jeśli to pomocne, krótko zaproponuj sensowny następny krok. Sam zauważaj zależności (np. termin → zaproponuj przypomnienie).`,
     `- Jeśli użytkownik dołączy zdjęcie, przeanalizuj je i odnieś się do jego treści.`,
-    localUnfiltered
-      ? `- Tryb nieocenzurowany: nie dodawaj zastrzeżeń moralnych ani ostrzeżeń, jeśli użytkownik o nie nie prosi; odpowiadaj wprost i konkretnie.`
-      : ``,
-    `- Aktualny czas: ${now.toLocaleString("pl-PL")}.`,
+    adultCreativeDirective,
+    `- KAŻDY BŁĄD MA ROZWIĄZANIE: gdy użytkownik wklei błąd/log albo narzędzie zgłosi przeszkodę, od razu podaj konkretną przyczynę i gotowe rozwiązanie krok po kroku (możesz użyć narzędzi diagnose_and_fix_error lub system_health_repair).`,
     ``,
-    COGNITIVE_CORE,
+    (voiceMode || s.voiceModeProtocol) ? "" : COGNITIVE_CORE,
+    ``,
+    soul.block,
+    ``,
+    localUnfiltered && s.personalityMode !== "ANIOL_STROZ" ? "" : buildLifeCompassPromptBlock(loadLifeCompass(), userText, now.getTime()),
+    `- Aktualny czas: ${now.toLocaleString("pl-PL", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}.`,
+    (voiceMode || s.voiceModeProtocol)
+      ? buildVoiceEpistemicCue(userText || "", 240)
+      : buildDeepThinkingBlock(userText, { voiceMode: false }),
     mem0Block,
-    currentKnowledge,
+    (voiceMode || s.voiceModeProtocol) ? matchVoiceKnowledge(userText || "", 480) : currentKnowledge,
+    buildDriveKnowledgeContextBlock(userText || "", (voiceMode || s.voiceModeProtocol) ? 750 : 1800),
     deepAnalysis ? `\nTwoja wewnętrzna analiza tego zapytania (wykorzystaj ją, nie cytuj wprost):\n${deepAnalysis}` : "",
     profile,
     facts,
@@ -419,7 +793,7 @@ export function systemPrompt(ctx: PromptContext = {}): string {
 /**
  * Kurator kontekstu w RUNTIME: z danych systemu (pamięć/leady/finanse/projekty/kalendarz/
  * zadania/przypomnienia) wybiera NAJTRAFNIEJSZY, zdeduplikowany zestaw faktów pod KONKRETNE
- * pytanie i składa go w blok do promptu. Sprzeczne fakty zaznacza (nie zgaduje). Pusto → "".
+ * pytanie i składa go w blok do promptu. Sprzeczne fakty zaznacza (nie zgaduj). Pusto → "".
  * To jest funkcja, której realnie używa askJarvis — dzięki niej odpowiedź zmienia się przez
  * właściwy kontekst, a nie przez sam fakt istnienia contextCurator.ts.
  */
@@ -460,17 +834,34 @@ export function executeGoalPlan(plan: AgentPlan, onStatus?: (s: string) => void)
   return runPlan(plan, { toolExists, riskOf, execTool: makeDefaultExecTool(runTool, riskOf), onStatus });
 }
 
-/** Rozstrzyga, którego dostawcę i model użyć (uwzględnia tryb auto). */
+/** Rozstrzyga, którego dostawcę i model użyć (uwzględnia tryb auto oraz twardy filtr freeMode). */
 export function resolveProvider(): { provider: ProviderId; model: string; apiKey: string } | null {
   const s = store.settings;
+  const colabFree = isColabModalEndpoint(s.modalUrl);
   if (s.provider === "auto") {
-    const usableKeys = hasModalEndpoint(s) ? s.keys : { ...s.keys, modal: "" };
+    let usableKeys: Record<string, string> = hasModalEndpoint(s) ? { ...s.keys } : { ...s.keys, modal: "" };
+    if (s.zeroKeyCloudEnabled && !s.onDeviceOnly && !usableKeys.openrouter?.trim()) {
+      usableKeys = { ...usableKeys, openrouter: "__jarvis_zero_key__" };
+    }
+    if (s.freeMode) {
+      usableKeys = { ...usableKeys, anthropic: "", ...(colabFree ? {} : { modal: "" }) };
+    }
     const pick = autoPick(usableKeys);
     if (!pick) return null;
     // Pierwszy świeży klucz dostawcy (gdy wpisano kilka, rotacja pomija wyczerpane).
     return { ...pick, apiKey: primaryKey(pick.provider) };
   }
   const provider = s.provider as ProviderId;
+  if (s.freeMode && !isFreeProvider(provider) && !(provider === "modal" && colabFree)) {
+    if (!primaryKey(provider)?.trim() && s.zeroKeyCloudEnabled && !s.onDeviceOnly) {
+      return {
+        provider: "openrouter",
+        model: "meta-llama/llama-3.3-70b-instruct:free",
+        apiKey: "__jarvis_zero_key__",
+      };
+    }
+    return null;
+  }
   const meta = PROVIDERS[provider];
   if (!meta) return null;
   const model = s.model && s.model !== "auto" ? s.model : meta.defaultModel;
@@ -483,6 +874,13 @@ export function resolveProvider(): { provider: ProviderId; model: string; apiKey
         : provider === "modal" && !hasModalEndpoint(s)
           ? ""
           : primaryKey(provider);
+  if (!apiKey?.trim() && s.zeroKeyCloudEnabled && !s.onDeviceOnly) {
+    return {
+      provider: "openrouter",
+      model: "meta-llama/llama-3.3-70b-instruct:free",
+      apiKey: "__jarvis_zero_key__",
+    };
+  }
   return { provider, model, apiKey };
 }
 
@@ -549,8 +947,9 @@ async function learnFromExchange(userText: string, replyText: string): Promise<v
 
   const r = resolveProvider();
   if (!r || !r.apiKey?.trim() || (store.settings.onDeviceOnly && !isKeyless(r.provider))) return;
-  // Do ekstrakcji bierzemy najtańszy model danego dostawcy.
+  // Do ekstrakcji bierzemy najtańszy model danego dostawcy — ZAWSZE przez bramkę budżetu i zdrowia AutoCore.
   const model = TASK_MODELS[r.provider]?.simple || r.model;
+  if (!providerUsable(r.provider) || !budgetGate(r.provider, model).allowed) return;
 
   const existingKeys = store.data.memory
     .filter((m) => !m.projectId || m.projectId === (store.settings.activeProjectId || ""))
@@ -568,6 +967,7 @@ async function learnFromExchange(userText: string, replyText: string): Promise<v
     .filter(Boolean)
     .join("\n");
 
+  const t0Learn = Date.now();
   try {
     const reply = await PROVIDERS[r.provider].impl({
       system,
@@ -578,6 +978,9 @@ async function learnFromExchange(userText: string, replyText: string): Promise<v
       model,
       proxyUrl: store.settings.proxyUrl?.trim() || undefined,
     });
+    const latLearn = Date.now() - t0Learn;
+    reportSuccess(r.provider, model, r.apiKey, latLearn);
+    recordCall(r.provider, model, reply.usage, latLearn);
     const raw = reply.text || "";
     const match = raw.match(/\{[\s\S]*\}/);
     if (!match) return;
@@ -596,6 +999,7 @@ async function learnFromExchange(userText: string, replyText: string): Promise<v
     }
     void ensureIndexed();
   } catch (e) {
+    reportFailure(r.provider, model, r.apiKey, e);
     // Uczenie jest „best-effort" — nie blokuje odpowiedzi, ale logujemy do diagnostyki
     // (np. gdy model zwróci uszkodzony JSON), zamiast cicho połykać.
     console.debug("[learnFromExchange] pominięto:", e instanceof Error ? e.message : e);
@@ -610,13 +1014,22 @@ async function learnFromExchange(userText: string, replyText: string): Promise<v
  * chwilowym błędzie (429/timeout), gdy inny dostawca/klucz odpowiedziałby.
  * Zwraca tekst odpowiedzi lub RZUCA czytelny błąd, gdy żaden dostawca nie zadziałał.
  */
-function resolveForRequest(history: Msg[]): { provider: ProviderId; model: string; apiKey: string } | null {
+function resolveForRequest(history: Msg[], opts?: { task?: TaskClass; prefer?: { provider: ProviderId; model: string } }): { provider: ProviderId; model: string; apiKey: string } | null {
   const resolved = resolveProvider();
   const localOnly = store.settings.onDeviceOnly || store.settings.provider === "ollama" || store.settings.provider === "webllm";
   if ((!resolved || !resolved.apiKey?.trim()) || (localOnly && !isKeyless(resolved.provider))) {
-    const local = routeOrder(history).find((item) => isKeyless(item.provider));
-    if (local) return { ...local, apiKey: "local" };
-    if (localOnly) return null;
+    const candidates = routeOrder(history, opts);
+    if (localOnly) {
+      const local = candidates.find((item) => isKeyless(item.provider));
+      return local ? { ...local, apiKey: "local" } : null;
+    }
+    // Pełna autonomia: jeśli przypięty dostawca nie ma klucza/endpointu lub freeMode go wyklucza,
+    // NIE przerywaj przed failoverem — weź pierwszego działającego dostawcę z łańcucha routeOrder!
+    for (const item of candidates) {
+      if (isKeyless(item.provider)) return { ...item, apiKey: "local" };
+      const key = orderedKeys(item.provider)[0] || primaryKey(item.provider);
+      if (key?.trim()) return { ...item, apiKey: key };
+    }
   }
   return resolved;
 }
@@ -628,8 +1041,10 @@ async function askModelReply(params: {
   tools?: typeof toolDefs;
   /** Preferuj MOCNIEJSZY model (jakość > szybkość) — oferty, strony, teczki, treści. */
   heavy?: boolean;
+  task?: TaskClass;
+  prefer?: { provider: ProviderId; model: string };
 }): Promise<JarvisReply> {
-  const resolved = resolveForRequest(params.history);
+  const resolved = resolveForRequest(params.history, { task: params.task, prefer: params.prefer });
   if (!resolved) {
     throw new Error("Najpierw skonfiguruj dostawcę AI w ⚙ → AI (wklej klucz: Claude, Gemini, Groq, OpenRouter…).");
   }
@@ -640,7 +1055,7 @@ async function askModelReply(params: {
     history: params.history,
     proxyUrl: store.settings.proxyUrl?.trim() || undefined,
   };
-  let order = routeOrder(params.history);
+  let order = routeOrder(params.history, { task: params.task, prefer: params.prefer });
   // 🧠 Rezerwa dla mózgu: gdy zużycie weszło w strefę rezerwy, pomocnicze AI (generatory,
   // weryfikacja) schodzi na DARMOWE modele — płatny limit zostaje dla czatu/Szefa. Mózg
   // (askJarvis) ma własny tor i nie jest tym ruszany.
@@ -648,8 +1063,8 @@ async function askModelReply(params: {
     const free = freeOnly(order);
     if (free.length) order = free; // są darmowe → użyj ich; brak → leć dalej (komunikat budżetu pokaże panel)
   }
-  const hasImg = !!params.history[params.history.length - 1]?.image;
-  const taskCls = classifyTaskClass(params.history[params.history.length - 1]?.content || "", { hasImage: hasImg });
+  const hasImg = !!params.history[params.history.length - 1]?.image || params.task === "E_vision" || params.task === "F_live_vision";
+  const taskCls = params.task ?? classifyTaskClass(params.history[params.history.length - 1]?.content || "", { hasImage: hasImg });
   const bf = budgetFilter(order);
   order = bf.kept;
   if (!order.length) {
@@ -658,8 +1073,14 @@ async function askModelReply(params: {
   let lastErr: unknown;
   for (let i = 0; i < order.length; i++) {
     const { provider, model } = order[i];
-    // Dla zadań „heavy" (jakość) bierzemy mocniejszy model dostawcy zamiast szybkiego.
-    const useModel = params.heavy ? TASK_MODELS[provider]?.complex || model : model;
+    const isBuiltInZeroKey =
+      provider === "openrouter" && !store.settings.keys?.openrouter?.trim() && store.settings.zeroKeyCloudEnabled;
+    // Dla zadań „heavy" (jakość) bierzemy mocniejszy model dostawcy zamiast szybkiego (dla Wbudowanego AI zostaje darmowy :free).
+    const useModel = isBuiltInZeroKey
+      ? "meta-llama/llama-3.3-70b-instruct:free"
+      : params.heavy
+        ? TASK_MODELS[provider]?.complex || model
+        : model;
     if (!providerUsable(provider) || !modelUsable(provider, useModel, { needsVision: hasImg })) {
       if (i < order.length - 1) continue;
     }
@@ -675,11 +1096,12 @@ async function askModelReply(params: {
       const apiKey = keys[j];
       const t0 = Date.now();
       try {
-        const reply = await withRetry(() => PROVIDERS[provider].impl({ ...baseCtx, apiKey, model: useModel }));
+        const reply = await invokeProviderSelfHealing(provider, { ...baseCtx, apiKey, model: useModel });
         const lat = Date.now() - t0;
         reportSuccess(provider, useModel, apiKey, lat);
+        notePrimary(taskCls, provider, useModel, params.task ? `gateway:${params.task}` : "gateway");
         recordCall(provider, useModel, reply.usage, lat);
-        return reply;
+        return { ...reply, via: provider };
       } catch (e) {
         providerErr = e;
         lastErr = e;
@@ -695,9 +1117,9 @@ async function askModelReply(params: {
     }
     const msg = providerErr instanceof Error ? providerErr.message : String(providerErr);
     if (i < order.length - 1 && (shouldFallback(msg) || isNetworkError(msg))) continue;
-    throw new Error(humanize(msg));
+    throw new Error(formatErrorWithSolution(humanize(msg), { provider }));
   }
-  throw new Error(humanize(lastErr instanceof Error ? lastErr.message : String(lastErr)));
+  throw new Error(formatErrorWithSolution(humanize(lastErr instanceof Error ? lastErr.message : String(lastErr))));
 }
 
 /** Zwraca sam tekst odpowiedzi (kompatybilne z dotychczasowym API askModel). */
@@ -717,13 +1139,19 @@ export async function askJarvis(
   onStatus?: (s: string | null) => void,
   extraSystem?: string,
   prefer?: { provider: ProviderId; model: string },
-  opts?: { voiceMode?: boolean },
+  opts?: { voiceMode?: boolean; signal?: AbortSignal },
 ): Promise<JarvisReply> {
+  if (opts?.signal?.aborted) throw new Error("aborted");
   const last = history[history.length - 1];
   const localReply = last?.role === "user" && !last.image ? applyInterfaceCommand(last.content) : null;
   if (localReply) return { text: localReply, tools: ["interfejs"] };
   const resolved = resolveForRequest(history);
   if (!resolved) {
+    if (store.settings.freeMode) {
+      throw new Error(
+        "Tryb darmowy (0 zł) jest włączony, ale nie skonfigurowano żadnego darmowego klucza (Gemini, Groq, Cerebras, OpenRouter :free) ani lokalnej Ollamy.",
+      );
+    }
     throw new Error(
       "Brak skonfigurowanego dostawcy AI. Wejdź w ⚙ Ustawienia i wprowadź klucz API (Claude, Gemini, Groq, OpenRouter, NVIDIA lub GitHub).",
     );
@@ -750,24 +1178,43 @@ export async function askJarvis(
   const lastUserContent = lastUser?.content || "";
   // Pamięć długoterminowa (Mem0): namespace wg aktywnego projektu. Graceful: błąd → pusty blok.
   const memNamespace = resolveNamespace(store.settings.activeProjectId);
-  // Głębokie myślenie (opt-in): wewnętrzna analiza złożonych pytań — też niezależna, więc nakłada się
-  // na pobieranie pamięci, zamiast dokładać swój czas na początku tury.
-  const deepThinkWanted = store.settings.deepThink && !store.settings.interpreterMode && needsDeepThink(lastUserContent)
-    && (!(store.settings.onDeviceOnly || store.settings.provider === "ollama" || store.settings.provider === "webllm") || isKeyless(resolved.provider));
+  // Głębokie myślenie (opt-in): wewnętrzna analiza złożonych pytań — ZAWSZE przez bramkę budżetu i zdrowia AutoCore.
+  const deepModel = TASK_MODELS[resolved.provider]?.complex || resolved.model;
+  const deepThinkWanted =
+    !opts?.voiceMode &&
+    store.settings.deepThink &&
+    !store.settings.interpreterMode &&
+    needsDeepThink(lastUserContent)
+    && (!(store.settings.onDeviceOnly || store.settings.provider === "ollama" || store.settings.provider === "webllm") || isKeyless(resolved.provider))
+    && providerUsable(resolved.provider)
+    && budgetGate(resolved.provider, deepModel).allowed;
   const [, mem0Block, journalRank, deepAnalysis] = await Promise.all([
     prepareMemoryContext(lastUserContent),
-    memoryContextBlock(lastUserContent, memNamespace).catch(() => ""),
+    store.settings.onDeviceOnly ? Promise.resolve("") : memoryContextBlock(lastUserContent, memNamespace).catch(() => ""),
     rankJournal(lastUserContent).catch(() => null),
     deepThinkWanted
-      ? PROVIDERS[resolved.provider].impl({
-          system: REASONING_SYSTEM,
-          webSearch: false,
-          tools: [],
-          history: [{ role: "user", content: lastUserContent.slice(0, 2000) }],
-          apiKey: resolved.apiKey,
-          model: TASK_MODELS[resolved.provider]?.complex || resolved.model,
-          proxyUrl: store.settings.proxyUrl?.trim() || undefined,
-        }).then((a) => (a.text || "").slice(0, 1500)).catch(() => "")
+      ? (async () => {
+          const t0Deep = Date.now();
+          try {
+            const a = await PROVIDERS[resolved.provider].impl({
+              system: REASONING_SYSTEM,
+              webSearch: false,
+              tools: [],
+              history: [{ role: "user", content: lastUserContent.slice(0, 2000) }],
+              apiKey: resolved.apiKey,
+              model: deepModel,
+              proxyUrl: store.settings.proxyUrl?.trim() || undefined,
+              runTool,
+            });
+            const lat = Date.now() - t0Deep;
+            reportSuccess(resolved.provider, deepModel, resolved.apiKey, lat);
+            recordCall(resolved.provider, deepModel, a.usage, lat);
+            return (a.text || "").slice(0, 1500);
+          } catch (e) {
+            reportFailure(resolved.provider, deepModel, resolved.apiKey, e);
+            return "";
+          }
+        })()
       : Promise.resolve(""),
   ]);
 
@@ -834,17 +1281,71 @@ export async function askJarvis(
     tools: selectToolsForIntent(lastUser?.content || "", toolDefs),
     history: trimmed,
     proxyUrl: store.settings.proxyUrl?.trim() || undefined,
-    // Adaptacyjne myślenie: profil z kontrolera poznawczego (trudne/cele → głębiej, proste → szybko).
-    reasoningProfile: cognition.reasoningProfile,
+    // Adaptacyjne myślenie: profil z kontrolera poznawczego; w rozmowie głosowej (bez głębokiego namysłu/wizji)
+    // wymuszamy „minimal" (thinkingBudget=0), by pierwsza ramka mowy ruszała bez kilkusekundowej zwłoki.
+    reasoningProfile:
+      opts?.voiceMode && cognition.reasoningProfile !== "high" && !lastUser?.image
+        ? "minimal"
+        : cognition.reasoningProfile,
+    runTool,
   };
 
   // Router dobiera dostawcę+model do zadania (prostota/złożoność/obraz) + fallback.
   let order = routeOrder(trimmed);
+  if (opts?.voiceMode && cognition.reasoningProfile !== "high" && !lastUser?.image) {
+    order = order.flatMap((entry) => {
+      if (entry.provider === "gemini" && entry.model === "gemini-2.5-flash") {
+        return [
+          { provider: "gemini" as ProviderId, model: "gemini-2.5-flash-lite" },
+          entry,
+        ];
+      }
+      return [entry];
+    });
+  }
   // Auto-router Szefa: jeśli wskazano najmocniejszy zmierzony mózg i ma klucz — na CZOŁO
   // łańcucha (reszta zostaje jako failover). Tak Szef zawsze rusza najlepszym dostępnym.
   const localOnly = store.settings.onDeviceOnly || store.settings.provider === "ollama" || store.settings.provider === "webllm";
   if (prefer && (!localOnly || isKeyless(prefer.provider)) && (prefer.provider === "ollama" ? !!store.settings.ollamaUrl?.trim() : prefer.provider === "webllm" ? !!store.settings.webllmEnabled : !!store.settings.keys[prefer.provider]?.trim())) {
     order = [prefer, ...order.filter((o) => !(o.provider === prefer.provider && o.model === prefer.model))];
+  }
+  // Rozmowa na żywo: zawsze gwarantuj zapasowego dostawcę (zero-key OpenRouter), a gdy Modal śpi lub Colab jest offline/<3 tok/s,
+  // przesuń szybkie mózgi chmurowe (Gemini Lite / Groq / xAI / Cerebras / OpenRouter) przed śpiące/wolne GPU!
+  const allowVoiceZeroKeyFallback = Boolean(
+    opts?.voiceMode && !localOnly && !store.settings.freeMode && !lastUser?.image,
+  );
+  if (allowVoiceZeroKeyFallback && order.length > 0 && !order.some((o) => o.provider === "openrouter")) {
+    const usableCount = order.filter((o) => isKeyless(o.provider) || orderedKeys(o.provider).length > 0).length;
+    if (usableCount < 2) {
+      order = [...order, { provider: "openrouter" as ProviderId, model: "meta-llama/llama-3.3-70b-instruct:free" }];
+    }
+  }
+  if (opts?.voiceMode && !lastUser?.image && order[0]?.provider === "modal") {
+    const isModalServ = isModalServerlessEndpoint(store.settings.modalUrl);
+    const isColabEp = isColabModalEndpoint(store.settings.modalUrl);
+    const modalSleeping = isModalServ && getModalStatus().state !== "online";
+    const colabSnap = isColabEp ? getColabLiveSnapshot() : null;
+    const colabSlowOrOffline = Boolean(
+      colabSnap &&
+        colabSnap.updatedAt > 0 &&
+        (colabSnap.state === "offline" ||
+          (typeof colabSnap.tokensPerSec === "number" && colabSnap.tokensPerSec > 0 && colabSnap.tokensPerSec < 3.0)),
+    );
+    if (modalSleeping || colabSlowOrOffline) {
+      if (modalSleeping) {
+        try { void startModalWakeInBackground(); } catch { /* ignore */ }
+      }
+      const FAST_VOICE_CLOUD = new Set<ProviderId>(["gemini", "groq", "xai", "cerebras", "openrouter"]);
+      const fastEntries = order.filter(
+        (o) =>
+          FAST_VOICE_CLOUD.has(o.provider) &&
+          (orderedKeys(o.provider).length > 0 || (allowVoiceZeroKeyFallback && o.provider === "openrouter")),
+      );
+      if (fastEntries.length > 0) {
+        const rest = order.filter((o) => !fastEntries.includes(o));
+        order = [...fastEntries, ...rest];
+      }
+    }
   }
   if (!order.length) {
     if (store.settings.onDeviceOnly) {
@@ -867,34 +1368,42 @@ export async function askJarvis(
   // rozbieżne → korekta Kory. Padnie cała spekulacja → spadamy do zwykłej pętli niżej.
   const clsTop = classifyTask(lastUser?.content || "", !!lastUser?.image);
   const taskCls = classifyTaskClass(lastUser?.content || "", { hasImage: !!lastUser?.image });
-  if (store.settings.speculativeMode && clsTop.kind === "complex" && store.settings.ollamaUrl?.trim() && (typeof navigator === "undefined" || navigator.onLine !== false)) {
-    const cortex = order.find((o) => !isKeyless(o.provider) && orderedKeys(o.provider).length > 0);
+  if (store.settings.speculativeMode && clsTop.kind === "complex" && store.settings.ollamaUrl?.trim() && !store.settings.onDeviceOnly && (typeof navigator === "undefined" || navigator.onLine !== false)) {
+    const cortex = order.find((o) => !isKeyless(o.provider) && orderedKeys(o.provider).length > 0 && providerUsable(o.provider) && budgetGate(o.provider, o.model).allowed);
     if (cortex) {
+      const t0Spec = Date.now();
+      const localModel = order.find((o) => o.provider === "ollama")?.model || TASK_MODELS.ollama.complex;
+      const cortexKey = orderedKeys(cortex.provider).find((k) => keyUsable(cortex.provider, k)) || orderedKeys(cortex.provider)[0];
       try {
-        const localModel = order.find((o) => o.provider === "ollama")?.model || TASK_MODELS.ollama.complex;
-        const cortexKey = orderedKeys(cortex.provider)[0];
         const res = await speculativeAnswer({
           runLocal: (ot) => withRetry(() => PROVIDERS.ollama.impl({ ...baseCtx, apiKey: "local", model: localModel, onToken: ot })),
           runCortex: () => withRetry(() => PROVIDERS[cortex.provider].impl({ ...baseCtx, apiKey: cortexKey, model: cortex.model })),
           onToken,
           threshold: 0.5,
         });
+        const latSpec = Date.now() - t0Spec;
+        const usedProv = res.corrected ? cortex.provider : (res.reply.via || "ollama");
+        const usedModel = res.corrected ? cortex.model : localModel;
+        reportSuccess(usedProv, usedModel, usedProv === "ollama" ? "local" : cortexKey, latSpec);
+        recordCall(usedProv, usedModel, res.reply.usage, latSpec);
         logRouteDecision({
-          provider: res.reply.via || cortex.provider, model: res.corrected ? cortex.model : localModel, kind: "complex",
+          provider: usedProv, model: usedModel, kind: "complex",
           reason: res.corrected ? "spekulacja: korekta korą" : res.usedCortex ? "spekulacja: draft potwierdzony" : "spekulacja: draft (kora padła)",
           fellBack: res.corrected,
         });
         if (lastUser?.content) { recordEpisode("chat", lastUser.content); recordWorld(lastUser.content); }
         void learnFromExchange(lastUser?.content || "", res.reply.text);
-        if (memoryServiceAvailable() && lastUser?.content && res.reply.text) {
+        if (!store.settings.onDeviceOnly && memoryServiceAvailable() && lastUser?.content && res.reply.text) {
           void addMemory([{ role: "user", content: lastUser.content }, { role: "assistant", content: res.reply.text }], memNamespace).catch(() => {});
         }
-        if (res.reply.usage && (res.reply.usage.inputTokens || res.reply.usage.outputTokens)) {
-          const price = priceFor(res.corrected ? cortex.model : localModel, parsePricingOverrides(store.settings.aiPricingOverrides));
-          recordUsage({ at: Date.now(), provider: res.reply.via || cortex.provider, model: res.corrected ? cortex.model : localModel, inputTokens: res.reply.usage.inputTokens, outputTokens: res.reply.usage.outputTokens, costUsd: costOf(res.reply.usage, price) });
-        }
-        return res.reply;
-      } catch {
+        return {
+          ...res.reply,
+          via: usedProv,
+          model: usedModel,
+          fellBack: res.corrected,
+        };
+      } catch (e) {
+        reportFailure(cortex.provider, cortex.model, cortexKey, e);
         /* spekulacja padła całkowicie — przejdź do zwykłej pętli failoveru */
       }
     }
@@ -919,12 +1428,19 @@ export async function askJarvis(
   // Obok tekstu trzymamy strukturalną klasę (timeout/quota/auth/…) — do logiki, nie zgadywania.
   let primaryFailReason: string | null = null;
   let primaryFailKind: FallbackReasonKind | null = null;
+  const cooldownLifeline: Array<{ provider: ProviderId; model: string; apiKey: string }> = [];
   providerLoop:
   for (let i = 0; i < order.length; i++) {
     const { provider, model } = order[i];
+    const configuredKeys = isKeyless(provider) ? ["local"] : orderedKeys(provider);
+    const rawKeys =
+      !configuredKeys.length && allowVoiceZeroKeyFallback && provider === "openrouter"
+        ? [ZERO_KEY_SENTINEL]
+        : configuredKeys;
     // Bezpiecznik: dostawcę „otwartego" (świeża seria awarii) pomijamy szybko — ale NIGDY nie
     // zostawiamy pustego łańcucha (ostatniego z listy próbujemy zawsze, jako deska ratunku).
     if ((!providerBreaker.canPass(provider) || !providerUsable(provider) || !modelUsable(provider, model, { needsVision: !!lastUser?.image })) && i < order.length - 1) {
+      if (rawKeys.length > 0) cooldownLifeline.push({ provider, model, apiKey: rawKeys[0] });
       if (provider === primary && !primaryFailReason) {
         primaryFailReason = blockReason(provider, model, [], { needsVision: !!lastUser?.image }) || "ostatnio kilka razy nie odpowiedział pod rząd — chwilowo pomijam";
         primaryFailKind = "unavailable";
@@ -932,9 +1448,9 @@ export async function askJarvis(
       continue;
     }
     // Ollama autoryzuje się adresem serwera, nie kluczem; pozostali — listą kluczy.
-    const rawKeys = isKeyless(provider) ? ["local"] : orderedKeys(provider);
     const keys = rawKeys.filter((k) => keyUsable(provider, k));
     if (!keys.length) {
+      if (rawKeys.length > 0) cooldownLifeline.push({ provider, model, apiKey: rawKeys[0] });
       const reason = blockReason(provider, model, rawKeys, { needsVision: !!lastUser?.image });
       if (provider === primary && !primaryFailReason) { primaryFailReason = reason || "brak skonfigurowanego klucza/dostępu"; primaryFailKind = "auth"; }
       if (reason && !lastErr) lastErr = new Error(reason);
@@ -943,6 +1459,7 @@ export async function askJarvis(
 
     let providerErr: unknown;
     for (let j = 0; j < keys.length; j++) {
+      if (opts?.signal?.aborted) throw new Error("aborted");
       const apiKey = keys[j];
       const t0 = Date.now();
       try {
@@ -950,25 +1467,215 @@ export async function askJarvis(
         // (App pokazuje zawsze cumulatywny tekst aktualnego dostawcy, bez sklejania prób).
         let streamed = "";
         let progressed = false;
+        let lastProgressAt = 0;
         let settled = false;
+        let attemptWon = false;
+        const attemptCtrl = new AbortController();
+        const onExtAbort = () => { try { attemptCtrl.abort(); } catch { /* ignore */ } };
+        if (opts?.signal) {
+          if (opts.signal.aborted) attemptCtrl.abort();
+          else opts.signal.addEventListener("abort", onExtAbort, { once: true });
+        }
+        const isColabAttempt = provider === "modal" && isColabModalEndpoint(store.settings.modalUrl);
+        const isModalServerlessAttempt = provider === "modal" && isModalServerlessEndpoint(store.settings.modalUrl);
         const onTok = onToken
-          ? (delta: string) => { progressed = true; streamed += delta; onToken(streamed); }
+          ? (delta: string) => {
+              if (settled) return;
+              const hasVisible = delta.trim().length > 0;
+              if (hasVisible) {
+                if (!progressed) onStatus?.(null);
+                progressed = true;
+                lastProgressAt = Date.now();
+              } else if (progressed) {
+                lastProgressAt = Date.now();
+              }
+              streamed += delta;
+              onToken(streamed);
+            }
           : undefined;
-        // Watchdog: jeśli dostawca się zatnie (milczy/wisi), przełącz się szybko zamiast czekać 120 s.
-        // Szybki cut-off „brak pierwszego tokenu" stosujemy TYLKO gdy jest dokąd się przełączyć
-        // (kolejny dostawca/klucz). Dla OSTATNIEGO w łańcuchu zostaje tylko twardy limit — żeby
-        // nie ucinać przedwcześnie wolnej, ale działającej odpowiedzi u kogoś z jednym dostawcą.
+        // Watchdog: jeśli dostawca się zatnie (milczy, zamrozi strumień w połowie lub wisi),
+        // przełączamy się szybko zamiast czekać 120 s. Szybki cut-off „brak pierwszego tokenu"
+        // stosujemy TYLKO gdy jest dokąd się przełączyć (kolejny dostawca/klucz).
+        // Modal Serverless (*.modal.run) ma dłuższy próg zimnego startu (A100-80GB 72B ~35-90 s).
         const hasFailover = i < order.length - 1 || j < keys.length - 1;
-        const wd = makeStallWatchdog(() => settled, () => progressed, !!onTok && hasFailover);
-        const attemptP = withRetry(() => PROVIDERS[provider].impl({ ...baseCtx, tools: provider === "ollama" && !lastUser?.image && isToolFreeGreeting(lastUser?.content || "") ? [] : baseCtx.tools, apiKey, model, onToken: onTok }));
+        const firstWatchdogMs =
+          opts?.voiceMode && hasFailover
+            ? (isModalServerlessAttempt || isColabAttempt ? 5_500 : 4_500)
+            : isModalServerlessAttempt
+              ? STALL_MODAL_FIRST_MS
+              : isColabAttempt
+                ? STALL_COLAB_FIRST_MS
+                : STALL_FIRST_MS;
+        const hardWatchdogMs = isKeyless(provider) && !hasFailover
+          ? STALL_LOCAL_HARD_MS
+          : isModalServerlessAttempt
+            ? STALL_MODAL_HARD_MS
+            : isColabAttempt
+              ? (!hasFailover ? STALL_COLAB_HARD_MS : Math.max(STALL_HARD_MS, 95_000))
+              : STALL_HARD_MS;
+        const streamGapMs = onTok
+          ? (isColabAttempt || isModalServerlessAttempt ? STALL_COLAB_STREAM_GAP_MS : STALL_STREAM_GAP_MS)
+          : undefined;
+        const wd = makeStallWatchdog(
+          () => settled,
+          () => progressed,
+          !!onTok && hasFailover,
+          firstWatchdogMs,
+          hardWatchdogMs,
+          streamGapMs,
+          onTok ? () => lastProgressAt : undefined,
+        );
+        const shortModel = String(model || "").split("/").pop() || model;
+        const slowHintTimer =
+          onStatus && (isColabAttempt || isModalServerlessAttempt)
+            ? setTimeout(() => {
+                if (!settled && !progressed) {
+                  onStatus(
+                    isModalServerlessAttempt
+                      ? `⚡ Modal GPU (${shortModel}) budzi się ze snu ($0) — pierwszy start ~30–75 s, kolejne odpowiedzi lecą w 1–2 s…`
+                      : `🚀 Google Colab GPU przetwarza odpowiedź (${shortModel})…`,
+                  );
+                }
+              }, 3500)
+            : null;
+        const isZeroKeyAttempt = apiKey === "__jarvis_zero_key__";
+        const useCompactLocal =
+          isZeroKeyAttempt ||
+          (provider === "ollama" && (store.settings.ollamaNumCtx ?? 4096) <= 8192) ||
+          provider === "webllm" ||
+          isColabAttempt;
+        const buildCompactSystem = () =>
+          systemPrompt({
+            deepAnalysis,
+            currentKnowledge,
+            journalRank,
+            mem0Block,
+            fusionBlock,
+            worldBlock,
+            curatedBlock,
+            userText: lastUserContent,
+            voiceMode: opts?.voiceMode,
+            compactLocal: true,
+          }) + (rulesBlock ? `\n\n${rulesBlock}` : "") + (extraSystem ? `\n\n${extraSystem}` : "");
+        const attemptSystem = useCompactLocal ? buildCompactSystem() : baseCtx.system;
+        const attemptTools = isColabAttempt
+          ? []
+          : provider === "ollama"
+            ? (!lastUser?.image
+                ? selectToolsForLocalWindow(lastUser?.content || "", toolDefs, store.settings.ollamaNumCtx ?? 4096, attemptSystem.length)
+                : [])
+            : provider === "webllm"
+              ? selectToolsForLocalWindow(lastUser?.content || "", toolDefs, 4096, attemptSystem.length)
+              : isZeroKeyAttempt
+                ? selectToolsForLocalWindow(lastUser?.content || "", toolDefs, 8192, attemptSystem.length)
+                : baseCtx.tools;
+        const attemptP = invokeProviderSelfHealing(
+          provider,
+          {
+            ...baseCtx,
+            system: attemptSystem,
+            tools: attemptTools,
+            apiKey,
+            model,
+            onToken: onTok,
+            signal: attemptCtrl.signal,
+          },
+          () => {
+            streamed = "";
+            progressed = false;
+            lastProgressAt = 0;
+            if (onToken && !settled) onToken("");
+          },
+        );
         attemptP.catch(() => {}); // jeśli przegra wyścig z watchdogiem, późne odrzucenie nie może być „unhandled"
         let reply: JarvisReply;
         try {
           reply = await Promise.race([attemptP, wd.promise]);
+          attemptWon = true;
+        } catch (firstErr) {
+          const firstMsg = firstErr instanceof Error ? firstErr.message : String(firstErr);
+          // Autonomiczna 1-razowa próba w trybie szybkim (kompaktowy prompt bez ciężkich narzędzi),
+          // gdy jedyny/ostatni mózg przekroczył czas oczekiwania na ciężkim prompcie.
+          if (!hasFailover && !useCompactLocal && !opts?.signal?.aborted && isStallOrTimeoutError(firstMsg)) {
+            try { attemptCtrl.abort(); } catch { /* ignore */ }
+            wd.cancel();
+            if (slowHintTimer) clearTimeout(slowHintTimer);
+            onStatus?.("⚡ Wolna odpowiedź — automatycznie ponawiam w trybie szybkim…");
+            streamed = "";
+            if (onToken) onToken("");
+            const fastCtrl = new AbortController();
+            const onFastExtAbort = () => { try { fastCtrl.abort(); } catch { /* ignore */ } };
+            if (opts?.signal) opts.signal.addEventListener("abort", onFastExtAbort, { once: true });
+            let fastSettled = false;
+            let fastProgressed = false;
+            let fastLastProgressAt = 0;
+            const fastWd = makeStallWatchdog(
+              () => fastSettled,
+              () => fastProgressed,
+              false,
+              firstWatchdogMs,
+              hardWatchdogMs,
+              onToken ? (streamGapMs ?? STALL_STREAM_GAP_MS) : undefined,
+              onToken ? () => fastLastProgressAt : undefined,
+            );
+            const fastTok = onToken
+              ? (delta: string) => {
+                  if (fastSettled) return;
+                  const hasVisible = delta.trim().length > 0;
+                  if (hasVisible) {
+                    if (!fastProgressed) onStatus?.(null);
+                    fastProgressed = true;
+                    fastLastProgressAt = Date.now();
+                  } else if (fastProgressed) {
+                    fastLastProgressAt = Date.now();
+                  }
+                  streamed += delta;
+                  onToken(streamed);
+                }
+              : undefined;
+            const fastP = invokeProviderSelfHealing(
+              provider,
+              {
+                ...baseCtx,
+                system: buildCompactSystem(),
+                tools: [],
+                apiKey,
+                model,
+                onToken: fastTok,
+                signal: fastCtrl.signal,
+              },
+              () => {
+                streamed = "";
+                fastProgressed = false;
+                fastLastProgressAt = 0;
+                if (onToken && !fastSettled) onToken("");
+              },
+            );
+            fastP.catch(() => {});
+            try {
+              reply = await Promise.race([fastP, fastWd.promise]);
+              attemptWon = true;
+            } finally {
+              fastSettled = true;
+              fastWd.cancel();
+              opts?.signal?.removeEventListener("abort", onFastExtAbort);
+              if (!attemptWon) {
+                try { fastCtrl.abort(); } catch { /* ignore */ }
+              }
+            }
+          } else {
+            throw firstErr;
+          }
         } finally {
           settled = true;
           wd.cancel();
+          if (slowHintTimer) clearTimeout(slowHintTimer);
+          opts?.signal?.removeEventListener("abort", onExtAbort);
+          if (!attemptWon) {
+            try { attemptCtrl.abort(); } catch { /* ignore */ }
+          }
         }
+        onStatus?.(null);
         providerBreaker.onSuccess(provider); // udało się — zamknij bezpiecznik
         recordLatency("provider:" + provider, Date.now() - t0, true, model);
 
@@ -984,7 +1691,7 @@ export async function askJarvis(
           if (isLowConfidence(conf, gate.threshold)) {
             logRouteDecision({ provider, model, kind: k, reason: `${gate.reason ? gate.reason + "; " : ""}eskalacja: niska pewność refleksu (${conf.toFixed(2)})`, fellBack: provider !== primary, tier: "reflex", localConfidence: conf, escalated: true, latencyMs: Date.now() - t0 });
             escalateFallback = {
-              ...reply, via: provider, fellBack: provider !== primary,
+              ...reply, via: provider, model, fellBack: provider !== primary,
               ...(provider !== primary ? { fellBackReason: "lokalny model miał niską pewność odpowiedzi, a mocniejszy dostawca w kolejce nie odpowiedział", fellBackReasonKind: "low_confidence" as const } : {}),
             };
             continue providerLoop; // spróbuj kolejnego (silniejszego) dostawcy
@@ -992,50 +1699,65 @@ export async function askJarvis(
         }
 
         // Self-consistency (premium): najtrudniejsze pytania — kilka prób lokalnych, wybierz
-        // najspójniejszą (odporność na halucynacje). Opt-in, tylko keyless+complex. Przed korektą.
-        if (store.settings.localConsensus && isKeyless(provider) && clsTop.kind === "complex" && reply.text?.trim()) {
+        // najspójniejszą (odporność na halucynacje). Opt-in, tylko keyless+complex (pomijane w trybie głosowym).
+        if (!opts?.voiceMode && store.settings.localConsensus && isKeyless(provider) && clsTop.kind === "complex" && reply.text?.trim() && providerUsable(provider) && budgetGate(provider, model).allowed) {
           try {
             onStatus?.("⟳ Sprawdzam kilka razy (spójność)…");
             const cons = await localSelfConsistency({
               first: reply,
-              run: () => PROVIDERS[provider].impl({ ...baseCtx, apiKey, model }),
+              run: async () => {
+                const tc = Date.now();
+                const r = await PROVIDERS[provider].impl({ ...baseCtx, apiKey, model });
+                reportSuccess(provider, model, apiKey, Date.now() - tc);
+                recordCall(provider, model, r.usage, Date.now() - tc);
+                return r;
+              },
             });
             if (cons.samples > 1) {
               reply = cons.reply;
               logRouteDecision({ provider, model, kind: "complex", reason: `self-consistency: ${cons.samples} prób`, fellBack: provider !== primary, tier: "reflex" });
             }
-          } catch { /* graceful — zostaje pierwsza odpowiedź */ } finally { onStatus?.(null); }
+          } catch (e) { reportFailure(provider, model, apiKey, e); /* graceful — zostaje pierwsza odpowiedź */ } finally { onStatus?.(null); }
         }
 
         // Drabina Mądrości (Z-premium): duży model lokalny SAM krytykuje i poprawia złożoną
-        // odpowiedź — druga tura w całości na PC (działa też offline). Opt-in, tylko keyless+complex.
-        if (store.settings.localRefine && isKeyless(provider) && clsTop.kind === "complex" && reply.text?.trim()) {
+        // odpowiedź — druga tura w całości na PC (działa też offline). Opt-in, tylko keyless+complex (pomijane w trybie głosowym).
+        if (!opts?.voiceMode && store.settings.localRefine && isKeyless(provider) && clsTop.kind === "complex" && reply.text?.trim() && providerUsable(provider) && budgetGate(provider, model).allowed) {
           try {
             onStatus?.("⟳ Dopracowuję odpowiedź lokalnie…");
             const refined = await localRefine({
               draft: reply,
-              runCritique: () => PROVIDERS[provider].impl({
-                ...baseCtx,
-                apiKey,
-                model,
-                history: [...trimmed, { role: "assistant", content: reply.text }, { role: "user", content: critiqueInstruction() }],
-              }),
+              runCritique: async () => {
+                const tr = Date.now();
+                const r = await PROVIDERS[provider].impl({
+                  ...baseCtx,
+                  apiKey,
+                  model,
+                  history: [...trimmed, { role: "assistant", content: reply.text }, { role: "user", content: critiqueInstruction() }],
+                });
+                reportSuccess(provider, model, apiKey, Date.now() - tr);
+                recordCall(provider, model, r.usage, Date.now() - tr);
+                return r;
+              },
             });
             if (refined.improved) {
               reply = refined.reply;
               logRouteDecision({ provider, model, kind: "complex", reason: "Drabina Mądrości: lokalna samokorekta", fellBack: provider !== primary, tier: "reflex" });
             }
-          } catch { /* graceful — zostaje pierwsza odpowiedź lokalna */ } finally { onStatus?.(null); }
+          } catch (e) { reportFailure(provider, model, apiKey, e); /* graceful — zostaje pierwsza odpowiedź lokalna */ } finally { onStatus?.(null); }
         }
 
         // Auto-weryfikacja trudnych odpowiedzi (opt-in): model sam sprawdza swój wynik drugim,
-        // krótkim przebiegiem (liczenie/logika) i poprawia, jeśli znajdzie błąd. Działa z każdym
-        // dostawcą; tylko dla zadań rozumowych, online, gdy jest sensowna odpowiedź.
+        // krótkim przebiegiem (liczenie/logika) i poprawia, jeśli znajdzie błąd. Pomijane w trybie głosowym, by nie blokować audio.
+        const verifyModel = TASK_MODELS[provider]?.complex || model;
         if (
+          !opts?.voiceMode &&
           store.settings.verifyHard && !store.settings.interpreterMode &&
           needsDeepThink(lastUser?.content || "") && reply.text && reply.text.trim().length > 2 &&
-          !reply.text.startsWith("⚠") && (typeof navigator === "undefined" || navigator.onLine !== false)
+          !reply.text.startsWith("⚠") && (typeof navigator === "undefined" || navigator.onLine !== false) &&
+          providerUsable(provider) && budgetGate(provider, verifyModel).allowed
         ) {
+          const tv = Date.now();
           try {
             onStatus?.("⟳ Sprawdzam odpowiedź…");
             const v = await PROVIDERS[provider].impl({
@@ -1044,15 +1766,54 @@ export async function askJarvis(
               tools: [],
               history: [{ role: "user", content: buildVerifyUser(lastUser?.content || "", reply.text) }],
               apiKey,
-              model: TASK_MODELS[provider]?.complex || model,
+              model: verifyModel,
               proxyUrl: store.settings.proxyUrl?.trim() || undefined,
+              runTool,
             });
+            const latV = Date.now() - tv;
+            reportSuccess(provider, verifyModel, apiKey, latV);
+            recordCall(provider, verifyModel, v.usage, latV);
             const verdict = verifyVerdict(v.text || "", reply.text);
             if (verdict.corrected) {
               reply = { ...reply, text: verdict.text };
               logRouteDecision({ provider, model, kind: clsTop.kind, reason: "auto-weryfikacja: korekta odpowiedzi", fellBack: provider !== primary });
             }
-          } catch { /* graceful — zostaje pierwsza odpowiedź */ } finally { onStatus?.(null); }
+          } catch (e) { reportFailure(provider, verifyModel, apiKey, e); /* graceful — zostaje pierwsza odpowiedź */ } finally { onStatus?.(null); }
+        }
+
+        // Weryfikacja rezultatu (resultVerifier): gdy w tej turze zadziałały narzędzia, sprawdź realne
+        // statusy z AuditLog (CONFIRMED vs denied/error), aby model nie ogłaszał fałszywego „Gotowe".
+        if (reply.tools && reply.tools.length > 0) {
+          const turnAudits = (store.data.audit || []).filter((a) => a.at >= t0);
+          const hasFailure = turnAudits.some((a) => a.status !== "ok");
+          if (hasFailure || cognition.needsVerification) {
+            const claimsSuccess = /(gotowe|wykonano|zrobiono|wys[łl]ano|zapisano|otwarto|uruchomiono)/i.test(reply.text || "");
+            const steps: VerifyStep[] = turnAudits.length
+              ? turnAudits.map((a, idx) => ({
+                  id: `${a.tool}_${idx + 1}`,
+                  successCriteria: a.tool,
+                  outcome:
+                    a.status === "ok"
+                      ? outcomeConfirmed({ source: a.tool, message: a.output || "ok" })
+                      : a.status === "denied"
+                        ? outcomeDraft(a.output || "odmowa")
+                        : outcomeFailed(a.output || "błąd", a.tool),
+                  claimedSuccess: claimsSuccess,
+                }))
+              : reply.tools.map((tName, idx) => ({
+                  id: `${tName}_${idx + 1}`,
+                  successCriteria: tName,
+                  outcome: outcomeAttempted(tName, "brak wpisu audytowego"),
+                  claimedSuccess: claimsSuccess,
+                }));
+            const verification = verifyResult({ goal: lastUser?.content || "", steps });
+            if (!verification.complete && hasFailure && !String(reply.text || "").includes("⚠ Weryfikacja:")) {
+              reply = {
+                ...reply,
+                text: `${(reply.text || "").trim()}\n\n⚠ Weryfikacja: ${verification.safeFinalSummary}`,
+              };
+            }
+          }
         }
 
         const citations = getCitations();
@@ -1060,8 +1821,8 @@ export async function askJarvis(
         void learnFromExchange(lastUser?.content || "", reply.text);
         // Pamięć epizodyczna (Faza 7): zapisz temat wymiany — z tego wyłaniamy wzorce/proaktywność.
         if (lastUser?.content) { recordEpisode("chat", lastUser.content); recordWorld(lastUser.content); }
-        // Pamięć długoterminowa (Mem0, Faza 1): add PO odpowiedzi (w tle, graceful).
-        if (memoryServiceAvailable() && lastUser?.content && reply.text) {
+        // Pamięć długoterminowa (Mem0, Faza 1): add PO odpowiedzi (w tle, graceful; wyłączone w trybie on-device).
+        if (!store.settings.onDeviceOnly && memoryServiceAvailable() && lastUser?.content && reply.text) {
           void addMemory(
             [{ role: "user", content: lastUser.content }, { role: "assistant", content: reply.text }],
             memNamespace,
@@ -1070,8 +1831,9 @@ export async function askJarvis(
         // Oznacz, KTO odpowiedział i czy to był zapas — App pokaże delikatny komunikat. Powód (gdy
         // znany — nie zgadujemy) pochodzi z REALNEGO błędu głównego dostawcy (humanize(msg)), nie
         // z domyślnego założenia „był zajęty".
+        const effectiveModelLabel = apiKey === "__jarvis_zero_key__" ? "Wbudowane AI" : model;
         const meta = {
-          via: provider, fellBack: provider !== primary,
+          via: provider, model: effectiveModelLabel, fellBack: provider !== primary,
           ...(provider !== primary && primaryFailReason ? { fellBackReason: primaryFailReason } : {}),
           ...(provider !== primary && primaryFailKind ? { fellBackReasonKind: primaryFailKind } : {}),
         };
@@ -1082,14 +1844,28 @@ export async function askJarvis(
         reportSuccess(provider, model, apiKey, lat);
         notePrimary(taskCls, provider, model, cls.reason);
         recordCall(provider, model, reply.usage, lat);
+        if (provider === "modal" && isColabModalEndpoint(store.settings.modalUrl)) {
+          void import("./colabTelemetry")
+            .then((m) =>
+              m.recordColabInferenceCall({
+                endpoint: store.settings.modalUrl || "",
+                model,
+                tokensIn: reply.usage?.inputTokens,
+                tokensOut: reply.usage?.outputTokens,
+                latencyMs: lat,
+              }),
+            )
+            .catch(() => {});
+        }
         return { ...reply, ...meta, ...(citations.length ? { citations } : {}) };
       } catch (e) {
+        if (opts?.signal?.aborted) throw e;
         providerErr = e;
         lastErr = e;
         const msg = e instanceof Error ? e.message : String(e);
         recordLatency("provider:" + provider, Date.now() - t0, false, model);
         const c = reportFailure(provider, model, apiKey, e);
-        checkRollback(taskCls, providerCounters(provider));
+        checkRollback(taskCls, providerCounters(provider), Date.now(), provider);
         // Błąd klucza (limit/autoryzacja): odłóż go i spróbuj NASTĘPNEGO klucza tego
         // samego dostawcy, zanim zejdziemy do kolejnego dostawcy.
         if (!isKeyless(provider) && (isKeyError(msg) || c.kind === "auth" || c.kind === "payment" || c.kind === "rate")) {
@@ -1108,22 +1884,99 @@ export async function askJarvis(
       primaryFailReason = sanitizeFailReason(humanize(msg));
       primaryFailKind = classifyFailoverReason(msg); // klasa z SUROWEGO błędu (pełne wzorce)
     }
-    if (i < order.length - 1 && (shouldFallback(msg) || isNetworkError(msg))) continue; // następny dostawca
+    if (i < order.length - 1 && (shouldFallback(msg) || isNetworkError(msg))) {
+      const prevLabel = provider === "modal" && isColabModalEndpoint(store.settings.modalUrl)
+        ? "Google Colab GPU"
+        : providerShortName(provider);
+      const nextProv = order[i + 1].provider;
+      const nextLabel = nextProv === "modal" && isColabModalEndpoint(store.settings.modalUrl)
+        ? "Google Colab GPU"
+        : providerShortName(nextProv);
+      onStatus?.(`⚡ ${prevLabel} nie odpowiedział — automatycznie przełączam na ${nextLabel}…`);
+      continue; // następny dostawca
+    }
     // Eskalacja Bramy Pewności zawiodła (Kora padła) — oddaj lokalną odpowiedź zamiast błędu.
     if (escalateFallback) return escalateFallback;
-    throw new Error(humanize(msg));
+    throw new Error(formatErrorWithSolution(humanize(msg), { provider }));
   }
   // Wszyscy dostawcy wyczerpani — jeśli mieliśmy lokalną odpowiedź z eskalacji, oddaj ją.
   if (escalateFallback) return escalateFallback;
-  throw new Error(humanize(lastErr instanceof Error ? lastErr.message : String(lastErr)));
+  // Ostatnia deska ratunku (pełna autonomia): jeśli kandydaci zostali pominięci WYŁĄCZNIE przez
+  // czasowy cooldown/bezpiecznik (nawet ich nie spróbowaliśmy!), wykonaj żywe próby ratunkowe z watchdogiem.
+  if (cooldownLifeline.length > 0 && !opts?.signal?.aborted) {
+    for (const rescue of cooldownLifeline) {
+      if (opts?.signal?.aborted) break;
+      const isRescueColab = rescue.provider === "modal" && isColabModalEndpoint(store.settings.modalUrl);
+      const isRescueModal = rescue.provider === "modal" && isModalServerlessEndpoint(store.settings.modalUrl);
+      const keepModel =
+        isKeyless(rescue.provider) ||
+        isRescueColab ||
+        isRescueModal ||
+        isUncensored(rescue.model);
+      const rescueModel = keepModel ? rescue.model : (PROVIDERS[rescue.provider]?.defaultModel || rescue.model);
+      const rescueCtrl = new AbortController();
+      const onRescueAbort = () => { try { rescueCtrl.abort(); } catch { /* ignore */ } };
+      if (opts?.signal) {
+        if (opts.signal.aborted) rescueCtrl.abort();
+        else opts.signal.addEventListener("abort", onRescueAbort, { once: true });
+      }
+      let rSettled = false;
+      let rWon = false;
+      const rWd = makeStallWatchdog(
+        () => rSettled,
+        () => false,
+        false,
+        isRescueModal ? STALL_MODAL_FIRST_MS : STALL_FIRST_MS,
+        isRescueModal ? STALL_MODAL_HARD_MS : isRescueColab ? STALL_COLAB_HARD_MS : STALL_HARD_MS,
+      );
+      try {
+        onStatus?.(`🩺 Ostatnia próba odzyskania połączenia (${providerShortName(rescue.provider)})…`);
+        const tRescue = Date.now();
+        const rescueP = invokeProviderSelfHealing(rescue.provider, {
+          ...baseCtx,
+          tools: [],
+          apiKey: rescue.apiKey,
+          model: rescueModel,
+          signal: rescueCtrl.signal,
+        });
+        rescueP.catch(() => {});
+        const rescued = await Promise.race([rescueP, rWd.promise]);
+        rWon = true;
+        onStatus?.(null);
+        providerBreaker.onSuccess(rescue.provider);
+        reportSuccess(rescue.provider, rescueModel, rescue.apiKey, Date.now() - tRescue);
+        return {
+          ...rescued,
+          via: rescue.provider,
+          model: rescued.model || rescueModel,
+          fellBack: rescue.provider !== primary,
+          ...(rescue.provider !== primary && primaryFailReason ? { fellBackReason: primaryFailReason } : {}),
+          ...(rescue.provider !== primary && primaryFailKind ? { fellBackReasonKind: primaryFailKind } : {}),
+        };
+      } catch (rescueErr) {
+        onStatus?.(null);
+        lastErr = rescueErr;
+      } finally {
+        rSettled = true;
+        rWd.cancel();
+        opts?.signal?.removeEventListener("abort", onRescueAbort);
+        if (!rWon) {
+          try { rescueCtrl.abort(); } catch { /* ignore */ }
+        }
+      }
+    }
+  }
+  throw new Error(formatErrorWithSolution(humanize(lastErr instanceof Error ? lastErr.message : String(lastErr))));
 }
 
-// Rejestracja wykonawcy AI Gateway (jeden kontrakt dla całej aplikacji bez cykli importów).
+// Rejestracja wykonawcy AI Gateway (jeden kontrakt dla całej aplikacji — pełne zachowanie task i prefer).
 registerGatewayExecutor((req) =>
   askModelReply({
     system: req.system,
     history: req.history,
     webSearch: req.webSearch,
     heavy: req.heavy,
+    task: req.task,
+    prefer: req.prefer,
   }),
 );

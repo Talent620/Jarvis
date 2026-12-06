@@ -1,0 +1,156 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-05T05:24:10.818Z",
+  "taskId": "cloud-control-resume-20261205",
+  "agent": "codex",
+  "branch": "codex/jarvis-cloud-desktop",
+  "startCommit": "bfd7ef6",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Wznowiono Cloud Control: aktualny notebook jest pobierany przez sparowany API, CU governor i panel działają lokalnie; pełny test repo nadal ma obciążeniowe niepowodzenia.",
+  "changedFiles": [
+    "ARVIS_COLAB_LIVE_PHONE.ipynb",
+    "JARVIS_LIVE_COLAB.ipynb",
+    "cloudpc/ARTUR_CLOUD_PC_AUDIT.md",
+    "cloudpc/README.md",
+    "cloudpc/RECOVERY.md",
+    "forge/providers.mjs",
+    "live-voice/server.mjs",
+    "package.json",
+    "project-memory/CURRENT_STATE.json",
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "project-memory/reports/test.json",
+    "scripts/apply_colab_benchmark.py",
+    "scripts/cloudpc-auth.mjs",
+    "scripts/cloudpc-control-server.mjs",
+    "scripts/cloudpc-pair-code.mjs",
+    "scripts/cloudpc-private-proxy.mjs",
+    "scripts/connect-colab.sh",
+    "scripts/jarvis-cloud-desktop.sh",
+    "scripts/store-colab-pairing.py",
+    "src/App.tsx",
+    "src/components/ArturCloudControl.tsx",
+    "src/components/CommandRail.tsx",
+    "src/components/CostPanel.tsx",
+    "src/components/LiveOverlay.tsx",
+    "src/components/Settings.tsx",
+    "src/lib/cloudControlClient.ts",
+    "src/lib/cloudDesktopOrigin.ts",
+    "src/lib/colabConnect.ts",
+    "src/lib/colabTelemetry.ts",
+    "src/lib/forgeClient.ts",
+    "src/lib/jarvisLiveClient.ts",
+    "src/lib/predictionLedger.ts",
+    "src/lib/tools.ts",
+    "src/styles/cloudControl.css",
+    "tests/cloudDesktopProxy.test.mjs",
+    "tests/cloudpcControlApi.test.mjs",
+    "tests/colabStabilityUncensoredAutonomy.test.ts",
+    "tests/colabTelemetryAndSelfRepair.test.ts",
+    "tests/forgeColabProvider.test.ts",
+    "tests/jarvisForgeAdaptive.test.ts",
+    "tests/jarvisLiveColabScripts.test.ts",
+    "tests/jarvisPhase4Autopilot.test.ts",
+    "tests/jarvisPhase5Resilience.test.ts",
+    "tests/liveStatusAutoColabBalanceAndUncensored.test.ts",
+    "vitest.config.ts"
+  ],
+  "commands": [
+    {
+      "command": "npm test",
+      "exitCode": 1
+    },
+    {
+      "command": "cloud control API/proxy tests",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run lint",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run build",
+      "exitCode": 0
+    },
+    {
+      "command": "secret scan",
+      "exitCode": 0
+    },
+    {
+      "command": "tools verify",
+      "exitCode": 0
+    },
+    {
+      "command": "Cloud Desktop doctor",
+      "exitCode": 0
+    },
+    {
+      "command": "paired notebook and Live WebSocket smoke",
+      "exitCode": 0
+    },
+    {
+      "command": "serve-private without Tailscale (expected refusal)",
+      "exitCode": 1
+    }
+  ],
+  "testResults": [
+    {
+      "check": "test",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 1,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "bfd7ef69c0b0f63d1ddf133454d26cf955fd4840",
+      "reportDigest": "ab8854c8a8d0d2c5cd797d66fcd738ac9131e9735dc795d1187c99e7cdc1f572",
+      "finishedAt": "2026-12-05T01:24:57.444Z",
+      "summary": "kod zmienił się po uruchomieniu (inny odcisk drzewa) · Test Files  11 failed | 404 passed (415) · Tests  14 failed | 3528 passed (3542)"
+    },
+    {
+      "check": "lint",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "bfd7ef69c0b0f63d1ddf133454d26cf955fd4840",
+      "reportDigest": "dc70a07e134416beb9eee265c659ff0976bdff1387c32aa1f418377610b76441",
+      "finishedAt": "2026-12-05T02:31:02.012Z",
+      "summary": "kod zmienił się po uruchomieniu (inny odcisk drzewa) · ✖ 1 problem (0 errors, 1 warning)"
+    },
+    {
+      "check": "build",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "bfd7ef69c0b0f63d1ddf133454d26cf955fd4840",
+      "reportDigest": "0e167c31146e905d573c9b67080ae2b933ec4042279a897c527142cd526eae8f",
+      "finishedAt": "2026-12-05T02:34:47.576Z",
+      "summary": "kod zmienił się po uruchomieniu (inny odcisk drzewa) · built in 1m 20s"
+    },
+    {
+      "check": "secret-scan",
+      "status": "STALE",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "bfd7ef69c0b0f63d1ddf133454d26cf955fd4840",
+      "reportDigest": "f7a2e0d89b668ccb4377607b5d14249c8490ed413b82faedfd26d243760a9a60",
+      "finishedAt": "2026-12-05T02:28:46.847Z",
+      "summary": "kod zmienił się po uruchomieniu (inny odcisk drzewa) · Skan sekretów: czysto."
+    }
+  ],
+  "problems": [
+    "Najnowszy pełny npm test: 5/3550 niezaliczonych przy progach czasu i obciążeniu hosta; raport szczegółowy w cloudpc/ARTUR_CLOUD_PC_AUDIT.md.",
+    "Brak lokalnego klienta Tailscale, aktywnego Google Colab, GPU i sprzętu S22/LG/ASUS; zewnętrzne połączenia pozostały niezweryfikowane."
+  ],
+  "hypotheses": [],
+  "nextStep": "Zalogować laptop i S22 do prywatnego Tailscale, potem sprawdzić Colab, GPU/CU i dostęp telefonu.",
+  "relatedDecisions": [],
+  "redactions": 0
+}

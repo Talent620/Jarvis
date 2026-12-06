@@ -70,11 +70,15 @@ Warunek odbioru: artefakty startują na czystym Ubuntu 22.04/24.04.
 
 ### W1. Jeden diagnostyczny status zależności
 
+Status: **wykonane** (`electron/linux-system.cjs` + `jarvis:system-diagnostics` + `AutoCorePanel`)
+
 - zwracać: dostępne, brakujące, wyłączone i błąd;
 - nie przedstawiać SQLite/PostgreSQL/Dockera jako aktywnych, gdy brak programu lub demona;
 - dodać prostą akcję naprawczą odpowiednią dla Ubuntu.
 
 ### W2. Intuicyjny kreator integracji
+
+Status: **wykonane** (`src/lib/integrationsHub.ts` + `src/components/IntegrationsHub.tsx` + `electron/browser-bridge.cjs`)
 
 - kafelki: AI lokalne, AI chmurowe, poczta, kalendarz, AI Sales, Site OS, MCP;
 - dla każdego: `Połącz`, `Sprawdź`, `Uruchom`, `Odłącz`;
@@ -112,19 +116,25 @@ Warunek odbioru: artefakty startują na czystym Ubuntu 22.04/24.04.
 
 ### O1. Podział testów
 
-- `test:quick` dla zmian lokalnych;
-- `test:full` dla wydania i nocnego CI;
+Status: **wykonane** (`npm run test:quick` + `npm run test:full` w `package.json`)
+
+- `test:quick` dla zmian lokalnych (~15 s, kluczowe testy failoveru, niezawodności, Hyper-Live i Modala);
+- `test:full` dla wydania i nocnego CI (`vitest run`);
 - raport najwolniejszych testów;
 - kontrola wiszących timerów i uchwytów.
 
 ### O2. Rozmiar aplikacji
 
-- zmierzyć największe chunki;
-- rozdzielić ciężkie ekrany i biblioteki PDF/AI;
-- usunąć pozorne dynamiczne importy, które i tak trafiają do głównego chunka;
+Status: **wykonane** (`c70063b`)
+
+- zmierzyć największe chunki (`index-*.js`: redukcja z `1 074 598 B` do `801 924 B`, `-25,4%` / `-272,7 kB`);
+- rozdzielić ciężkie ekrany i biblioteki PDF/AI (`dexie-vendor`, leniwe `Guardian`, `Mind`, `LiveOverlay`, `OmniPilotHud`, `PermissionDialog`, `LicenseGate`, `LockScreen`, `UnlockKeys`);
+- usunąć pozorne dynamiczne importy, które i tak trafiają do głównego chunka (`src/lib/tools.ts`, `src/App.tsx`);
 - nie refaktoryzować dużych plików bez testu zachowania.
 
 ### O3. Lekki profil lokalny
+
+Status: **wykonane** (`applyLightweightLocalProfile` w `src/lib/integrationsHub.ts` + `IntegrationsHub.tsx`)
 
 - domyślnie jeden model Ollamy;
 - nie uruchamiać Qdrant/Mem0/Dockera bez potrzeby;
@@ -133,10 +143,12 @@ Warunek odbioru: artefakty startują na czystym Ubuntu 22.04/24.04.
 
 ### O4. Powtarzalne obrazy i wydania
 
-- przypiąć wersje obrazów Docker zamiast `latest`;
+Status: **wykonane** (`ad1c4d4`, `3cef184`)
+
+- przypiąć wersje obrazów Docker zamiast `latest` (`ollama/ollama:0.6.2`, `qdrant/qdrant:v1.13.4`, bindowanie `127.0.0.1`);
 - rozdzielić artefakty Windows/Linux/Android w wydaniu;
-- dodać sumy kontrolne;
-- publikować dopiero po przejściu testu instalacji.
+- dodać sumy kontrolne (`bundleSha256` w `android-v2.yml` + weryfikacja SHA-256 w `liveUpdate.ts`);
+- publikować dopiero po przejściu testu instalacji i z podpisanym keystore (`release.yml` fail-closed).
 
 ## ROZBUDOWA
 
@@ -177,6 +189,8 @@ Zachować IndexedDB jako lekki domyślny magazyn i dodać:
 - opcjonalny adapter SQLite/Qdrant, bez obowiązkowego uruchamiania usług.
 
 ### R4. Centrum autonomii
+
+Status: **wykonane** (`src/components/GoalStatusPanel.tsx` + `src/lib/goalControl.ts` + `electron/goal-service.cjs`)
 
 Jeden ekran powinien pokazywać:
 

@@ -12,7 +12,13 @@ on:
         description: "Tag GitHub Release dla podpisanego APK"
         required: false
         default: "v4-jarvis-apex-safe"
+      full_control:
+        description: "Pełne sterowanie Androidem (Dostępność + READ_SMS + QUERY_ALL_PACKAGES + praca w tle)"
+        required: false
+        type: boolean
+        default: true
   push:
+    branches: ["main"]
     paths:
       - ".github/workflows/android-v2.yml"
 
@@ -28,7 +34,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: "npm"
 
       - name: Setup JDK 17
@@ -51,11 +57,16 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Ustal znacznik buildu Android
+        run: echo "APP_BUILD=$(date -u '+%Y-%m-%d %H:%M')" >> "$GITHUB_ENV"
+
       - name: Build web + sync Capacitor
         env:
           JARVIS_LICENSE_REQUIRED: "false" # wersja TESTOWA — bez ekranu aktywacji/klucza
         run: |
           npm run build
+          (cd dist && zip -qr ../web-bundle.zip .)
+          echo "BUNDLE_SHA256=$(sha256sum web-bundle.zip | awk '{print $1}')" >> "$GITHUB_ENV"
           npx cap sync android
 
       # Osobna tożsamość v4 (net.serwer256.jarvis.v4 / JARVIS Apex) — ZERO konfliktu podpisu ze starym JARVIS / JARVIS v2.
@@ -67,10 +78,10 @@ jobs:
           sed -i 's#<string name="title_activity_main">JARVIS</string>#<string name="title_activity_main">JARVIS Apex</string>#' android/app/src/main/res/values/strings.xml
           echo "appId/app_name ustawione na v4:"; grep -E "applicationId|versionCode" android/app/build.gradle
 
-      # Google Play Protect (rozszerzona ochrona przed oszustwami) BLOKUJE bez opcji obejścia
-      # instalację z przeglądarki aplikacji deklarujących usługę Dostępności. Wariant sideload
-      # usuwa więc JarvisAccessibilityService oraz QUERY_ALL_PACKAGES z manifestu.
-      - name: Wariant Play-Protect-safe (bez Dostępności / QUERY_ALL_PACKAGES)
+      # Opcjonalny wariant Play-Protect-safe (tylko gdy full_control == false).
+      # Domyślnie full_control=true zachowuje Usługę Dostępności, READ_SMS i QUERY_ALL_PACKAGES!
+      - name: Wariant Play-Protect-safe (gdy full_control == false)
+        if: ${{ inputs.full_control == false }}
         run: |
           python3 - <<'PY'
           import re, pathlib
@@ -80,6 +91,7 @@ jobs:
           s = re.sub(r'\s*<service\s+android:name="\.JarvisAccessibilityService".*?</service>', '', s, flags=re.S)
           s = re.sub(r'\s*<!-- Otwieranie dowolnej.*?-->', '', s, flags=re.S)
           s = re.sub(r'\s*<uses-permission android:name="android\.permission\.QUERY_ALL_PACKAGES" />', '', s)
+          s = re.sub(r'\s*<uses-permission android:name="android\.permission\.READ_SMS" />', '', s)
           assert "JarvisAccessibilityService" not in s and "QUERY_ALL_PACKAGES" not in s
           p.write_text(s)
           PY
@@ -150,6 +162,28 @@ jobs:
           ls -lh "$FINAL_APK"
           echo "SHA-256: $SHA"
 
+      - name: Utwórz manifest OTA i APK (bundle.json)
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag || 'v4-jarvis-apex-safe' }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const build = process.env.APP_BUILD;
+            const tag = process.env.RELEASE_TAG || "latest";
+            if (!/^[A-Za-z0-9._-]+$/.test(tag)) {
+              throw new Error("Invalid release_tag format: " + tag);
+            }
+            fs.writeFileSync("bundle.json", JSON.stringify({
+              version: build,
+              iso: build.replace(" ", "T") + ":00Z",
+              url: `https://github.com/Talent620/Jarvis/releases/download/${tag}/web-bundle.zip`,
+              bundleSha256: process.env.BUNDLE_SHA256 || "",
+              apkUrl: `https://github.com/Talent620/Jarvis/releases/download/${tag}/jarvis-apex-v4.apk`,
+              apkSha256: process.env.APK_SHA256 || "",
+              commit: process.env.GITHUB_SHA || "",
+            }));
+          '
+
       - name: Cleanup ephemeral keystore
         if: always()
         run: |
@@ -159,19 +193,19 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: jarvis-apex-v4-apk
-          path: jarvis-apex-v4.apk
+          path: |
+            jarvis-apex-v4.apk
+            web-bundle.zip
+            bundle.json
           if-no-files-found: error
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.release_tag || 'v4-jarvis-apex-safe' }}
-          name: JARVIS Apex v4 Safe (instaluje się mimo Play Protect)
-          body: |
-            Niezależny pakiet **JARVIS Apex** (`net.serwer256.jarvis.v4`, `JARVIS_LICENSE_REQUIRED=false`) — instaluje się obok starszego JARVIS / JARVIS v2 bez żadnego konfliktu podpisu ani odinstalowywania.
-            Podpisany stałym, prywatnym kluczem release (RSA 2048, schematy **V1 + V2 + V3**, `zipalign -p -f 4`, `apksigner verify: OK`).
-
-            - **Commit:** `${{ github.sha }}`
-            - **SHA-256 (`jarvis-apex-v4.apk`):** `${{ env.APK_SHA256 }}`
-          files: jarvis-apex-v4.apk
+          name: ${{ inputs.release_tag == 'latest' && 'JARVIS — najnowszy build' || (inputs.release_tag == 'v7-jarvis-live' && 'JARVIS v7 Horizon OS — Live Voice, 3D Galaxy, Hologram, Ghost AR & Colab/Modal GPU') || 'JARVIS Apex v4 Safe (instaluje się mimo Play Protect)' }}
+          files: |
+            jarvis-apex-v4.apk
+            web-bundle.zip
+            bundle.json
           make_latest: false

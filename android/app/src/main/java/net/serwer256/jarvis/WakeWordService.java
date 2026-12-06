@@ -28,12 +28,15 @@ import java.util.ArrayList;
  */
 public class WakeWordService extends Service {
 
+    public static volatile boolean isRunning = false;
+
     private static final String CHANNEL = "jarvis_wake";
     private SpeechRecognizer recognizer;
     private Intent recognizerIntent;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean running = false;
     private boolean triggered = false;
+    private int consecutiveErrors = 0;
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -44,13 +47,20 @@ public class WakeWordService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (!running) {
             running = true;
-            startForegroundNotif();
+            isRunning = true;
+            consecutiveErrors = 0;
+            if (!startForegroundNotif()) {
+                running = false;
+                isRunning = false;
+                stopSelf();
+                return START_NOT_STICKY;
+            }
             startListening();
         }
         return START_STICKY;
     }
 
-    private void startForegroundNotif() {
+    private boolean startForegroundNotif() {
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel ch = new NotificationChannel(CHANNEL, "JARVIS nasłuch", NotificationManager.IMPORTANCE_LOW);
@@ -63,10 +73,15 @@ public class WakeWordService extends Service {
                 .setOngoing(true)
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .build();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
-        } else {
-            startForeground(1, n);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+            } else {
+                startForeground(1, n);
+            }
+            return true;
+        } catch (SecurityException e) {
+            return false;
         }
     }
 
@@ -74,6 +89,8 @@ public class WakeWordService extends Service {
         handler.post(() -> {
             try {
                 if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+                    running = false;
+                    stopSelf();
                     return;
                 }
                 if (recognizer == null) {
@@ -104,10 +121,26 @@ public class WakeWordService extends Service {
     }
 
     private final RecognitionListener listener = new RecognitionListener() {
-        @Override public void onResults(Bundle results) { handle(results); restart(500); }
+        @Override
+        public void onResults(Bundle results) {
+            consecutiveErrors = 0;
+            handle(results);
+            restart(500);
+        }
         @Override public void onPartialResults(Bundle partialResults) { handle(partialResults); }
-        @Override public void onError(int error) { restart(900); }
-        @Override public void onReadyForSpeech(Bundle params) {}
+        @Override
+        public void onError(int error) {
+            // Brak uprawnień do mikrofonu: nie marnuj baterii w pętli błędów.
+            if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                running = false;
+                stopSelf();
+                return;
+            }
+            consecutiveErrors = Math.min(consecutiveErrors + 1, 5);
+            long delay = Math.min(15000L, 900L * (1L << (consecutiveErrors - 1)));
+            restart(delay);
+        }
+        @Override public void onReadyForSpeech(Bundle params) { consecutiveErrors = 0; }
         @Override public void onBeginningOfSpeech() {}
         @Override public void onRmsChanged(float rmsdB) {}
         @Override public void onBufferReceived(byte[] buffer) {}
@@ -154,6 +187,8 @@ public class WakeWordService extends Service {
     @Override
     public void onDestroy() {
         running = false;
+        isRunning = false;
+        handler.removeCallbacksAndMessages(null);
         try {
             if (recognizer != null) {
                 recognizer.destroy();

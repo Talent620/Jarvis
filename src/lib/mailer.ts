@@ -2,7 +2,7 @@ import { store } from "./store";
 import { gmailSend } from "./google";
 import { draftOffer } from "./offer";
 import { splitOffer } from "./glinks";
-import { fetchTimeout } from "./http";
+import { appTokenHeader, fetchTimeout } from "./http";
 import { evaluateContactPolicy } from "./leadSourcePolicy";
 import type { Lead } from "../types";
 
@@ -93,7 +93,7 @@ async function relayCall(path: string, payload: unknown): Promise<{ ok: boolean;
     // Przekaźnik SMTP po stronie serwera łączy się z pocztą — dajemy zapas czasu (20 s).
     const res = await fetchTimeout(`${base}${path}`, {
       method: "POST",
-      headers: { authorization: `Bearer ${s.syncToken!.trim()}`, "content-type": "application/json" },
+      headers: { authorization: `Bearer ${s.syncToken!.trim()}`, "content-type": "application/json", ...appTokenHeader() },
       body: JSON.stringify(payload),
     }, 20000);
     const data = await res.json().catch(() => ({}));
@@ -182,8 +182,9 @@ export type SendResult = { ok: true; via: "SMTP" | "Gmail" } | { ok: false; erro
 /** Eksport Skrzynki wysłanych do CSV (Excel/Arkusze) — rejestr „kogo i kiedy". */
 export function sentMailToCsv(sent: { at: number; company?: string; to: string; subject: string; via: string }[]): string {
   const esc = (v: unknown) => {
-    const s = String(v ?? "");
-    return /[",;\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    const raw = String(v ?? "");
+    const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+    return /[",;\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
   };
   const head = ["Data", "Firma", "Adres", "Temat", "Kanal"];
   const rows = (sent || []).map((m) =>
@@ -227,6 +228,13 @@ export async function sendOfferEmail(to: string, subject: string, body: string, 
   if (!isValidEmail(to)) return { ok: false, error: `Adres „${(to || "").trim()}" nie wygląda na e-mail (przykład: firma@domena.pl).` };
   if (!subject?.trim()) return { ok: false, error: "Pusty temat wiadomości." };
   if (!body?.trim()) return { ok: false, error: "Pusta treść wiadomości." };
+  const dailyLimit = Number(store.settings.mailDailyLimit) || 0;
+  if (record && dailyLimit > 0) {
+    const sentToday = sentTodayCount(store.data.sentMail || []);
+    if (sentToday >= dailyLimit) {
+      return { ok: false, error: `Osiągnięto dzienny limit wysyłki (${sentToday}/${dailyLimit} maili dzisiaj — zmień w ⚙ → Poczta).` };
+    }
+  }
   if (canSendMail()) {
     const err = await sendMailNow(to, subject, body);
     if (err) return { ok: false, error: err };

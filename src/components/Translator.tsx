@@ -8,6 +8,7 @@ import { useStore } from "../hooks/useStore";
 import { LANGS, getLang } from "../lib/langs";
 import { copyWithToast } from "../lib/toast";
 import { useEscape } from "../hooks/useEscape";
+import { useModalFocusTrap } from "./Modal";
 
 // Tryb Tłumacza — rozmowa na żywo dwóch osób w różnych językach, z głosem
 // PREMIUM (Gemini TTS — naturalny, wielojęzyczny). Strona A mówi → JARVIS
@@ -18,6 +19,7 @@ interface Turn { side: "A" | "B"; src: string; dst: string; }
 
 export default function Translator({ onClose }: { onClose: () => void }) {
   useEscape(onClose);
+  const dialogTrap = useModalFocusTrap();
   const { settings } = useStore();
   const [a, setA] = useState("pl");
   const [b, setB] = useState("uk");
@@ -34,13 +36,15 @@ export default function Translator({ onClose }: { onClose: () => void }) {
   const genRef = useRef(0); // numer „tury" — odsiewa spóźnione wyniki starego nasłuchu
   const autoRef = useRef(false);
   autoRef.current = auto;
+  const logRef = useRef<Turn[]>([]);
+  logRef.current = log;
   const langA = getLang(a);
   const langB = getLang(b);
   const ready = !!resolveProvider();
   const premium = !!primaryKey("gemini"); // głos premium dostępny?
   const voice = settings.translatorVoice || "Aoede";
 
-  useEffect(() => () => { listenerRef.current?.stop(); stopSpeaking(); }, []);
+  useEffect(() => () => { genRef.current++; listenerRef.current?.stop(); stopSpeaking(); }, []);
 
   const stop = () => {
     genRef.current++; // unieważnij ewentualny spóźniony wynik
@@ -90,14 +94,15 @@ export default function Translator({ onClose }: { onClose: () => void }) {
       wakeWord: false,
       onInterim: (t) => { if (gen === genRef.current) setInterim(t); },
       onError: (m) => { if (gen === genRef.current) { setErr(m); setListening(""); setInterim(""); } },
+      onEnd: () => { if (gen === genRef.current) { setListening(""); setInterim(""); } },
       onFinal: async (text) => {
         if (gen !== genRef.current) return; // przerwane przez nowszy nasłuch
         setInterim("");
         setListening("");
         if (!text.trim()) { if (autoRef.current) listen(side); return; }
         setBusy(true);
-        // Kontekst: kilka ostatnich wypowiedzi (oryginał + przekład) dla ciągłości.
-        const context = log.slice(-3).flatMap((t) => [t.src, t.dst]);
+        // Kontekst: kilka ostatnich wypowiedzi z aktualnego logRef (bez stale-closure w pętli auto).
+        const context = logRef.current.slice(-3).flatMap((t) => [t.src, t.dst]);
         const dst = await translateText(text, to.name, context);
         if (gen !== genRef.current) { setBusy(false); return; } // w międzyczasie ruszyła nowa tura
         setBusy(false);
@@ -106,9 +111,9 @@ export default function Translator({ onClose }: { onClose: () => void }) {
         if (autoRef.current && gen === genRef.current) setTimeout(() => listen(side === "A" ? "B" : "A"), 350);
       },
     });
-    listener.start(from.stt);
     listenerRef.current = listener;
     setListening(side);
+    listener.start(from.stt);
   };
 
   const tap = (side: "A" | "B") => { if (listening === side) stop(); else listen(side); };
@@ -138,10 +143,13 @@ export default function Translator({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="sheet" onClick={onClose}>
-      <div className="panel" onClick={(e) => e.stopPropagation()}>
+      <div {...dialogTrap} className="panel panel-wide" role="dialog" aria-modal="true" aria-label="Tłumacz na żywo" onClick={(e) => e.stopPropagation()}>
         <div className="panel-head">
           <div className="grabber" />
-          <h2>🌍 Tłumacz na żywo</h2>
+          <div className="panel-head-row">
+            <h2>🌍 Tłumacz na żywo</h2>
+            <button type="button" className="panel-close" onClick={onClose} aria-label="Zamknij" title="Zamknij (Esc)">×</button>
+          </div>
         </div>
         <div className="panel-body">
           {/* Języki */}

@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-01T12:25:40.267Z",
+  "taskId": "jarvis-live-apk-and-1click-start",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "fca61ee",
+  "endCommit": "08cd40dddc3156645f7115bc2f2785d36998e270",
+  "summary": "Dodano wsparcie Android APK dla JARVIS Live (opt-in LAN/Tailscale w live-voice/server.mjs z twardą blokadą publicznego Internetu i loopback-only /api/session, 1-linijkowe parowanie parseLivePairingInput + panel w Settings.tsx), naturalne style rozmowy bez korpo-mowy (natural/engineer/mentor) oraz jednokomendowy starter scripts/start-jarvis-live.sh + ikonę na pulpit Ubuntu (npm run jarvis:shortcut). Zweryfikowano: eslint, 29/29 voice Vitest, build, 10/10 Xvfb E2E, secret-scan.",
+  "changedFiles": [
+    "docs/JARVIS_LIVE_GUIDE.md",
+    "live-voice/llm.mjs",
+    "live-voice/server.mjs",
+    "package.json",
+    "scripts/start-jarvis-live.sh",
+    "src/components/LiveOverlay.tsx",
+    "src/components/Settings.tsx",
+    "src/lib/jarvisLiveClient.ts",
+    "src/lib/store.ts",
+    "src/types.ts",
+    "tests/jarvisLiveVoice.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npx vitest run tests/jarvisLiveVoice.test.ts tests/jarvisLiveColabScripts.test.ts tests/liveVoice.test.ts tests/voiceLoop.test.ts",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run build",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run test:e2e:xvfb",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "STALE",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "719aacfe575778b6580323296a4713785faa8308",
+      "reportDigest": "2525cf3ffa65d2713076951eaa4f5e0efe0b0efd04e3458e6a96383221d26107",
+      "finishedAt": "2026-12-01T12:07:19.561Z",
+      "summary": "raport z commita 719aacf, HEAD to 08cd40d — kod się różni · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "719aacfe575778b6580323296a4713785faa8308",
+      "reportDigest": "0ca8ac94e8ce60e0f7f5c3cc53696ce09c6d95b6bec7f9b78b5240724a5e12d5",
+      "finishedAt": "2026-12-01T12:07:43.451Z",
+      "summary": "raport z commita 719aacf, HEAD to 08cd40d — kod się różni"
+    },
+    {
+      "check": "test",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "719aacfe575778b6580323296a4713785faa8308",
+      "reportDigest": "268ae2fbf75eb2d7c32abf96be28f7cdf76e12d48da3dc8ed921b60ebb5a579e",
+      "finishedAt": "2026-12-01T12:13:06.058Z",
+      "summary": "raport z commita 719aacf, HEAD to 08cd40d — kod się różni · Test Files  386 passed (386) · Tests  3278 passed (3278)"
+    },
+    {
+      "check": "build",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "719aacfe575778b6580323296a4713785faa8308",
+      "reportDigest": "79da010c4e0e8e96535741e421e47db091f7e292697b89c3fcdf3ace6446fcf9",
+      "finishedAt": "2026-12-01T12:13:49.541Z",
+      "summary": "raport z commita 719aacf, HEAD to 08cd40d — kod się różni · built in 16.21s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Uruchom na Ubuntu npm run jarvis:start:apk (albo utwórz ikonę npm run jarvis:shortcut), wklej kod parowania w APK → Ustawienia → Głos, a opcjonalnie uruchom JARVIS_LIVE_COLAB.ipynb na GPU Colab Pro+.",
+  "relatedDecisions": [
+    "ADR-0010"
+  ],
+  "redactions": 0
+}

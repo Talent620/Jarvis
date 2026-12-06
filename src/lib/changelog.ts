@@ -10,6 +10,28 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "Listopad 2026 — JARVIS v6.1 Anioł Stróż & Kompas Życia",
+    date: "2026-11-28",
+    items: [
+      "🪽 Nowy tryb duszy „Anioł Stróż” (1 klik na pasku pod czatem lub automatycznie w chwilach zwątpienia, rozdroży i późnej nocy): lojalny kolega i mądry opiekun — ciepły, szczery bez lizusostwa, z wbudowaną Tarczą Kryzysową.",
+      "🧭 Kompas Życia & 7 Filarów Charakteru (Prawda, Odwaga, Słowność, Spokój, Energia, Bliskość, Sens) z żywym 7-osiowym radarem SVG liczonym wyłącznie z Twoich realnych działań, Gwiazdą Północną („Kim się staję”), Wartościami i Granicami.",
+      "🛡 Przymierze ze Sobą (protokół Zero Wstydu): małe święte obietnice z 1-klikowym „Dotrzymałem” oraz „Wróć na kurs” po potknięciu — bez kasowania historii i bez samobiczowania.",
+      "🏆 Skarbiec Zwycięstw & ⏳ Kapsuły Czasu: zapisuj prawdziwe dowody swojej siły (JARVIS sam przypomina je, gdy masz gorszy dzień) oraz pisz zapieczętowane listy do przyszłego siebie, które odblokują się w wybranej dacie.",
+      "🌅 Poranny Kompas (30 s), 🌙 Wieczorne Lustro (z automatycznym wpisem do Dziennika) i 🫁 Przewodnik Oddechu 4-4-6 + uziemienie 5-4-3-2-1 — w 100% offline i prywatnie na Ubuntu, Windows, Androidzie (APK/OTA) oraz Web, z pełną kopią zapasową.",
+    ],
+  },
+  {
+    version: "Listopad 2026 — JARVIS v6 Pioneer",
+    date: "2026-11-27",
+    items: [
+      "⬇ Dopracowany 1-klik „Aktualizuj” prosto z górnego paska, palety ⌘K, Centrum i Ustawień: w aplikacji desktopowej Electron pobiera instalator natywnie z paskiem postępu %, weryfikacją SHA256, atomowym zapisem (.part → rename) i automatycznym chmod +x dla Ubuntu .AppImage, a potem uruchamia go jednym kliknięciem.",
+      "📦 Multi-platformowe Centrum Aktualizacji pokazuje na jednym ekranie gotowe paczki dla Ubuntu (.AppImage i .deb), Windows (.exe) oraz Androida (podpisany Play-Protect Safe APK + błyskawiczne OTA).",
+      "⚡ Nowy moduł „JARVIS Flow — Reżyser Skupienia”: offline'owy zegar bloków głębokiej pracy (15/25/45 min + przerwa 5 min), Parking Myśli (łap rozpraszacze w 2 sekundy i zamieniaj je jednym kliknięciem w Zadanie lub Notatkę), proceduralny generator dźwięku skupienia Web Audio API (0 KB plików — szum brązowy, deszcz, binauralne Alpha 10 Hz) oraz śledzenie dziennego Momentum i serii.",
+      "🚀 Kokpit Mocy na ekranie startowym: 4 filary jednym kliknięciem (Jarvis Forge Autopilot, Tryb Flow, Tryb Szefa, Pamięć) oraz dyskretny baner, gdy na GitHub czeka nowsza wersja.",
+      "⚒ Jarvis Forge Autopilot (Fazy 4–5): pełny autonomiczny inżynier oprogramowania z izolacją Git worktree, weryfikatorem testów, recenzją cross-modelową i twardym limitem budżetu ($0 na lokalnej Ollamie).",
+    ],
+  },
+  {
     version: "Lipiec 2026 — Agent Workspace",
     date: "2026-07-24",
     items: [

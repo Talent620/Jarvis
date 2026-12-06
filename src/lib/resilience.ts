@@ -23,24 +23,54 @@ export interface BackoffOpts {
   shouldRetry?: (err: unknown, attempt: number) => boolean;
   /** Wstrzykiwalny sleep (do testów). */
   sleepFn?: (ms: number) => Promise<void>;
+  /** Sygnał przerwania (np. STOP użytkownika) przerywający oczekiwanie i próby. */
+  signal?: AbortSignal;
 }
 
-const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+function abortableSleep(ms: number, signal?: AbortSignal, sleepFn?: (ms: number) => Promise<void>): Promise<void> {
+  if (signal?.aborted) return Promise.reject(new Error("aborted"));
+  if (sleepFn) {
+    if (!signal) return sleepFn(ms);
+    let onAbort: (() => void) | null = null;
+    return Promise.race([
+      sleepFn(ms),
+      new Promise<never>((_, reject) => {
+        onAbort = () => reject(new Error("aborted"));
+        signal.addEventListener("abort", onAbort, { once: true });
+      }),
+    ]).finally(() => {
+      if (onAbort) signal.removeEventListener("abort", onAbort);
+    });
+  }
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(t);
+      reject(new Error("aborted"));
+    };
+    const t = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
 
 /** Uruchom `fn` z wykładniczym backoffem. Zwraca wynik albo rzuca OSTATNI błąd. */
 export async function withBackoff<T>(fn: () => Promise<T>, opts: BackoffOpts = {}): Promise<T> {
-  const { retries = 2, baseMs = 400, factor = 2, maxMs = 5000, jitter = true, shouldRetry = () => true, sleepFn = defaultSleep } = opts;
+  const { retries = 2, baseMs = 400, factor = 2, maxMs = 5000, jitter = true, shouldRetry = () => true, sleepFn, signal } = opts;
   let attempt = 0;
   let lastErr: unknown;
   while (true) {
+    if (signal?.aborted) throw new Error("aborted");
     try {
       return await fn();
     } catch (e) {
       lastErr = e;
+      if (signal?.aborted) throw new Error("aborted");
       if (attempt >= retries || !shouldRetry(e, attempt)) break;
       const raw = Math.min(maxMs, baseMs * Math.pow(factor, attempt));
       const delay = jitter ? raw / 2 + Math.random() * (raw / 2) : raw;
-      await sleepFn(delay);
+      await abortableSleep(delay, signal, sleepFn);
       attempt++;
     }
   }

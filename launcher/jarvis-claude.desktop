@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Claude Code
+Comment=Anthropic Claude Code Assistant
+Exec=bash -c "cd ~/Jarvis && if command -v claude >/dev/null 2>&1; then claude; else echo 'Claude Code CLI nie jest zainstalowany w PATH.'; echo 'Instalacja: npm install -g @anthropic-ai/claude-code'; echo 'Dokumentacja: https://docs.anthropic.com/claude/docs'; read -p 'Naciśnij Enter, aby zamknąć terminal...'; fi"
+Icon=utilities-terminal
+Terminal=true
+Categories=Development;
+StartupNotify=true

@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-04T11:50:24.441Z",
+  "taskId": "live-voice-tts-and-qwen3-latency-fix",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "4279d0c",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Naprawa ciszy TTS (czat i Live) na Androidzie: audio bez createMediaElementSource na nieodblokowanym AudioContext, fallback do NativeTTS po porazce pierwszego chunku, polityka fallbacku system, NativeTTS na USAGE_MEDIA/STREAM_MUSIC z kolejkowaniem przed onInit, zachowanie klucza jvllm_ przy Colab. Latencja Qwen3-14B na Colab T4: /no_think + enable_thinking=false + max_tokens=384 w askModal, device_map na GPU, w voiceMode omijanie wolnego Colab (<3 tok/s) na szybkie chmury, krotsze watchdogi i timeouty TTS.",
+  "changedFiles": [
+    "ndroid/app/src/main/java/net/serwer256/jarvis/NativeTtsPlugin.java",
+    "project-memory/CURRENT_STATE.json",
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "project-memory/reports/test.json",
+    "src/components/LiveOverlay.tsx",
+    "src/lib/brain.ts",
+    "src/lib/colabAutoLauncher.ts",
+    "src/lib/colabConnect.ts",
+    "src/lib/colabTelemetry.ts",
+    "src/lib/colabVoice.ts",
+    "src/lib/liveVoicePro.ts",
+    "src/lib/providers/openai.ts",
+    "src/lib/providers/registry.ts",
+    "src/lib/streamingTts.ts",
+    "src/lib/voice.ts",
+    "src/lib/voiceLoop.ts",
+    "tests/androidNative.test.ts",
+    "tests/liveVoiceMasteryAudit.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npm test",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "PASS",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "4279d0cc07f8782ddfc10d73c7ce42a10b37f862",
+      "reportDigest": "0e0df573504bab405c7a17ed0fd164351a9a97134accb8224e1aeaf0d47740ba",
+      "finishedAt": "2026-12-04T11:42:13.820Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "4279d0cc07f8782ddfc10d73c7ce42a10b37f862",
+      "reportDigest": "2b69aeb81754daaadce8583ac43a74c0b3f79feaf52a4050d23339323d3b06ee",
+      "finishedAt": "2026-12-04T11:42:43.130Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · ✖ 1 problem (0 errors, 1 warning)"
+    },
+    {
+      "check": "test",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "4279d0cc07f8782ddfc10d73c7ce42a10b37f862",
+      "reportDigest": "a89e472897326939b9e2b4c4396716136c74bdcd3478d7203163955f26dfe90e",
+      "finishedAt": "2026-12-04T11:49:12.980Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Test Files  412 passed (412) · Tests  3516 passed (3516)"
+    },
+    {
+      "check": "build",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "4279d0cc07f8782ddfc10d73c7ce42a10b37f862",
+      "reportDigest": "282e51141a75fd74644d8c3cca7d1044989a182d813bca205bb725c1840d6ca8",
+      "finishedAt": "2026-12-04T11:50:10.043Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · built in 18.49s"
+    }
+  ],
+  "problems": [
+    "Test androidNative asercja USAGE_ASSISTANT zastapiona swiadomie silniejsza asercja USAGE_MEDIA+STREAM_MUSIC+pendingCall (zmiana kontraktu, USAGE_ASSISTANT wyciszany na Samsungach w trybie dzwonka/DND)."
+  ],
+  "hypotheses": [],
+  "nextStep": "OPUS 5.5 Priorytet 1: spojny silnik rozmowy - pickInitialEngine wybiera loop gdy Colab/Modal aktywny; rozwazyc Gemini Native Audio jako glowna sciezke. Fizyczny test na S9 po buildzie APK.",
+  "relatedDecisions": [],
+  "redactions": 0
+}

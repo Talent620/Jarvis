@@ -1,5 +1,9 @@
-import { describe, it, expect } from "vitest";
-import { closeReason, liveToolDeclarations } from "../src/lib/liveVoice";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { closeReason, liveToolDeclarations, LIVE_MODEL_NATIVE, LIVE_MODEL_STABLE, LiveSession } from "../src/lib/liveVoice";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe("liveToolDeclarations (bezpieczny podzbiór narzędzi w głosie)", () => {
   const defs = [
@@ -55,5 +59,42 @@ describe("closeReason (diagnostyka rozmowy na żywo)", () => {
   });
   it("zwraca undefined przy braku treści i normalnym kodzie", () => {
     expect(closeReason(1000, "")).toBeUndefined();
+  });
+});
+
+describe("LiveSession v1beta setup i zweryfikowane modele Native Audio", () => {
+  it("używa zweryfikowanych identyfikatorów Gemini 2.5 Native Audio i pomija niepoprawne pola v1beta", async () => {
+    expect(LIVE_MODEL_NATIVE).toBe("models/gemini-2.5-flash-native-audio-latest");
+    expect(LIVE_MODEL_STABLE).toBe("models/gemini-2.5-flash-native-audio-preview-12-2025");
+
+    const sent: string[] = [];
+    class MockWs {
+      static OPEN = 1;
+      readyState = 1;
+      onopen: (() => void) | null = null;
+      onmessage: ((ev: MessageEvent) => void) | null = null;
+      onerror: (() => void) | null = null;
+      onclose: ((ev: CloseEvent) => void) | null = null;
+      constructor(public url: string) {
+        setTimeout(() => this.onopen?.(), 0);
+      }
+      send(data: string) {
+        sent.push(data);
+      }
+      close() {}
+    }
+    vi.stubGlobal("WebSocket", MockWs as unknown as typeof WebSocket);
+
+    const session = new LiveSession("AIzaTestFakeKey123", "Test system prompt", () => {}, undefined, [], undefined, "Charon", LIVE_MODEL_NATIVE, true);
+    await session.start();
+    await new Promise((r) => setTimeout(r, 15));
+
+    expect(sent.length).toBeGreaterThanOrEqual(1);
+    const payload = JSON.parse(sent[0]);
+    expect(payload.setup.model).toBe(LIVE_MODEL_NATIVE);
+    expect(payload.setup.enableAffectiveDialog).toBeUndefined();
+    expect(payload.setup.proactivity).toBeUndefined();
+    expect(payload.setup.generationConfig?.speechConfig?.languageCode).toBeUndefined();
+    expect(payload.setup.generationConfig?.speechConfig?.voiceConfig?.prebuiltVoiceConfig?.voiceName).toBe("Charon");
   });
 });

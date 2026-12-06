@@ -3,6 +3,41 @@ name: Deploy JARVIS on Modal
 on:
   workflow_dispatch:
     inputs:
+      brain_preset:
+        description: "Preset modelu Modal Brain (scale-to-zero po 60 s = $0 na postoju)"
+        required: false
+        type: choice
+        default: "qwen2.5-72b-awq"
+        options:
+          - "qwen2.5-72b-awq"
+          - "qwen3-32b-awq"
+          - "dolphin-24b-uncensored"
+          - "cydonia-24b-uncensored"
+          - "mistral-small-3.2-24b-uncensored"
+          - "qwen3.6-35b-moe-uncensored"
+          - "qwen3-32b-uncensored"
+          - "llama3.3-70b-uncensored"
+          - "euryale-70b-uncensored"
+      gpu_override:
+        description: "Opcjonalne wymuszenie GPU (auto = dopasowane do presetu)"
+        required: false
+        type: choice
+        default: "auto"
+        options:
+          - "auto"
+          - "L4"
+          - "L40S"
+          - "A100-40GB"
+          - "A100-80GB"
+      tts_engine:
+        description: "Silnik głosu Modal Voice (auto = szybki Edge Neural PL + Chatterbox GPU)"
+        required: false
+        type: choice
+        default: "auto"
+        options:
+          - "auto"
+          - "chatterbox"
+          - "edge"
       deploy_voice:
         description: "Wdróż również deploy/modal_voice.py (STT + TTS)"
         required: false
@@ -13,6 +48,11 @@ on:
         required: false
         type: boolean
         default: true
+      sync_secret:
+        description: "Nadpisz sekret jarvis-vllm z GitHub Secrets (odznacz domyślnie, by nie skasować kluczy Google Sync)"
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   deploy-modal:
@@ -33,6 +73,13 @@ jobs:
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
           VLLM_API_KEY: ${{ secrets.VLLM_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.JARVIS_OPENROUTER_KEY }}
+          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
+          GOOGLE_OWNER_EMAIL: ${{ secrets.GOOGLE_OWNER_EMAIL }}
+          GOOGLE_QUOTA_PROJECT: ${{ secrets.GOOGLE_QUOTA_PROJECT }}
+          SYNC_SECRET: ${{ inputs.sync_secret }}
         run: |
           if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then
             echo "::error::Brak sekretów MODAL_TOKEN_ID lub MODAL_TOKEN_SECRET w GitHub Secrets."
@@ -42,13 +89,26 @@ jobs:
             echo "::error::Brak sekretu VLLM_API_KEY w GitHub Secrets."
             exit 1
           fi
-          modal secret create --force jarvis-vllm "VLLM_API_KEY=${VLLM_API_KEY}"
+          if modal secret list | grep -qw "jarvis-vllm" && [ "${SYNC_SECRET}" != "true" ]; then
+            echo "Sekret jarvis-vllm już istnieje w Modal — zachowuję istniejące klucze bez nadpisywania."
+          else
+            ARGS=("VLLM_API_KEY=${VLLM_API_KEY}")
+            [ -n "${OPENROUTER_API_KEY:-}" ] && ARGS+=("OPENROUTER_API_KEY=${OPENROUTER_API_KEY}")
+            [ -n "${XAI_API_KEY:-}" ] && ARGS+=("XAI_API_KEY=${XAI_API_KEY}")
+            [ -n "${GROQ_API_KEY:-}" ] && ARGS+=("GROQ_API_KEY=${GROQ_API_KEY}")
+            [ -n "${GEMINI_API_KEYS:-}" ] && ARGS+=("GEMINI_API_KEYS=${GEMINI_API_KEYS}")
+            [ -n "${GOOGLE_OWNER_EMAIL:-}" ] && ARGS+=("GOOGLE_OWNER_EMAIL=${GOOGLE_OWNER_EMAIL}")
+            [ -n "${GOOGLE_QUOTA_PROJECT:-}" ] && ARGS+=("GOOGLE_QUOTA_PROJECT=${GOOGLE_QUOTA_PROJECT}")
+            modal secret create --force jarvis-vllm "${ARGS[@]}"
+          fi
 
       - name: Deploy Modal Brain (vLLM)
         env:
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
-        run: modal deploy deploy/modal_brain.py
+          MODAL_BRAIN_PRESET: ${{ inputs.brain_preset || 'qwen2.5-72b-awq' }}
+          MODAL_BRAIN_GPU: ${{ inputs.gpu_override || 'auto' }}
+        run: modal deploy deploy/modal_brain.py | tee /tmp/modal_brain_deploy.log
 
       - name: Deploy Modal Sleep (optional)
         if: ${{ inputs.deploy_sleep != false }}
@@ -65,13 +125,128 @@ jobs:
         env:
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          MODAL_TTS_ENGINE: ${{ inputs.tts_engine || 'auto' }}
         run: |
           if [ -f deploy/modal_voice.py ]; then
-            modal deploy deploy/modal_voice.py
+            modal deploy deploy/modal_voice.py | tee /tmp/modal_voice_deploy.log
           fi
 
-      - name: List deployed Modal apps
+      - name: Verify live Modal Brain & Modal Voice endpoints (bez wypisywania sekretów)
         env:
-          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
-          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
-        run: modal app list
+          VLLM_API_KEY: ${{ secrets.VLLM_API_KEY }}
+          DEPLOY_VOICE: ${{ inputs.deploy_voice != false }}
+        run: |
+          python3 - << 'PY'
+          import json, os, re, sys, time, urllib.request, urllib.error
+
+          def find_url(path, pattern):
+              if not os.path.exists(path):
+                  return ""
+              txt = open(path, encoding="utf-8", errors="ignore").read()
+              m = re.findall(r"https://[A-Za-z0-9._-]+\.modal\.run", txt)
+              for u in m:
+                  if re.search(pattern, u, re.I):
+                      return u
+              return m[0] if m else ""
+
+          brain_url = find_url("/tmp/modal_brain_deploy.log", r"jarvis-brain")
+          voice_url = find_url("/tmp/modal_voice_deploy.log", r"jarvis-voice")
+          api_key = os.environ["VLLM_API_KEY"].strip()
+
+          print(f"MODAL_PUBLIC_BRAIN_URL={brain_url}/v1" if brain_url else "MODAL_PUBLIC_BRAIN_URL=MISSING")
+          print(f"MODAL_PUBLIC_VOICE_URL={voice_url}" if voice_url else "MODAL_PUBLIC_VOICE_URL=NONE")
+          if not brain_url:
+              sys.exit("Nie znaleziono adresu URL jarvis-brain w logu wdrożenia!")
+
+          headers_json = {
+              "Authorization": f"Bearer {api_key}",
+              "Content-Type": "application/json",
+              "User-Agent": "JARVIS-Modal-SmokeTest/1.0",
+          }
+
+          # 1) Test Modal Voice (TTS + Whisper STT round-trip po polsku)
+          if voice_url and os.environ.get("DEPLOY_VOICE", "true").lower() == "true":
+              t_v0 = time.time()
+              req_h = urllib.request.Request(f"{voice_url}/health", headers={"User-Agent": "JARVIS-Modal-SmokeTest/1.0"})
+              with urllib.request.urlopen(req_h, timeout=300) as r:
+                  h_data = json.loads(r.read().decode())
+              print(f"VOICE_HEALTH_OK ({round(time.time() - t_v0, 1)}s): {json.dumps(h_data, ensure_ascii=False)}")
+
+              tts_payload = json.dumps({"text": "Cześć, tu serwer głosowy Modal JARVIS.", "voice": "pl-PL-MarekNeural"}).encode("utf-8")
+              req_tts = urllib.request.Request(f"{voice_url}/v1/tts", data=tts_payload, headers=headers_json, method="POST")
+              with urllib.request.urlopen(req_tts, timeout=120) as r:
+                  mp3_bytes = r.read()
+              print(f"VOICE_TTS_OK: {len(mp3_bytes)} bytes MP3")
+              assert len(mp3_bytes) > 1000, "Zbyt krótki plik MP3 z /v1/tts"
+
+              req_stt = urllib.request.Request(
+                  f"{voice_url}/v1/stt?language=pl",
+                  data=mp3_bytes,
+                  headers={"Authorization": f"Bearer {api_key}", "Content-Type": "audio/mpeg"},
+                  method="POST",
+              )
+              try:
+                  with urllib.request.urlopen(req_stt, timeout=120) as r:
+                      stt_data = json.loads(r.read().decode())
+                  print(f"VOICE_STT_OK: {json.dumps(stt_data, ensure_ascii=False)}", flush=True)
+              except urllib.error.HTTPError as err:
+                  body_txt = err.read().decode("utf-8", errors="ignore")
+                  sys.exit(f"VOICE_STT_HTTP_{err.code}: {body_txt}")
+
+          # 2) Test Modal Brain (pierwsze wybudzenie i pobranie wag do Modal Volume + odpowiedź po polsku)
+          t_b0 = time.time()
+          active_model = None
+          for attempt in range(1, 9):
+              try:
+                  req_m = urllib.request.Request(f"{brain_url}/v1/models", headers=headers_json)
+                  with urllib.request.urlopen(req_m, timeout=600) as r:
+                      m_data = json.loads(r.read().decode())
+                  active_model = m_data["data"][0]["id"]
+                  break
+              except urllib.error.HTTPError as err:
+                  body_txt = err.read().decode("utf-8", errors="ignore")[:300]
+                  print(f"[Brain wakeup attempt {attempt}/8] HTTP {err.code}: {body_txt}", flush=True)
+                  if attempt == 8:
+                      raise
+                  time.sleep(10)
+              except Exception as exc:
+                  print(f"[Brain wakeup attempt {attempt}/8] {exc}", flush=True)
+                  if attempt == 8:
+                      raise
+                  time.sleep(10)
+
+          print(f"BRAIN_READY ({round(time.time() - t_b0, 1)}s): model={active_model}", flush=True)
+
+          t_c0 = time.time()
+          chat_payload = json.dumps({
+              "model": active_model,
+              "messages": [
+                  {"role": "system", "content": "Odpowiadaj zwięźle i naturalnie po polsku."},
+                  {"role": "user", "content": "Potwierdź jednym krótkim zdaniem po polsku, że główny mózg Modal działa."}
+              ],
+              "max_tokens": 80,
+              "temperature": 0.2,
+          }).encode("utf-8")
+          req_c = urllib.request.Request(f"{brain_url}/v1/chat/completions", data=chat_payload, headers=headers_json, method="POST")
+          try:
+              with urllib.request.urlopen(req_c, timeout=180) as r:
+                  c_data = json.loads(r.read().decode())
+          except urllib.error.HTTPError as err:
+              body_txt = err.read().decode("utf-8", errors="ignore")
+              sys.exit(f"BRAIN_CHAT_HTTP_{err.code}: {body_txt}")
+          reply = c_data["choices"][0]["message"]["content"].strip()
+          lat_ms = int((time.time() - t_c0) * 1000)
+          print(f"BRAIN_CHAT_OK ({lat_ms} ms): {reply}", flush=True)
+          assert len(reply) > 3, "Pusta odpowiedź z Modal Brain"
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as sf:
+                  sf.write("## ⚡ JARVIS Modal Serverless — Wdrożony i Zweryfikowany Na Żywo\n")
+                  sf.write(f"- **Model:** `{active_model}`\n")
+                  sf.write(f"- **Brain URL:** `{brain_url}/v1`\n")
+                  if voice_url:
+                      sf.write(f"- **Voice URL:** `{voice_url}`\n")
+                  sf.write(f"- **Odpowiedź testowa ({lat_ms} ms):** {reply}\n")
+                  sf.write("- **Scale-to-zero:** aktywne (po 60 s ciszy GPU zasypia do $0/h).\n")
+          PY

@@ -1,0 +1,22 @@
+[Unit]
+Description=JARVIS Live Voice Engine (Full-Duplex WebSocket 127.0.0.1:3230 + SQLite Memory)
+After=network-online.target sound.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/Talent620/Jarvis
+Environment=NODE_ENV=production
+Environment=JARVIS_LIVE_HOST=127.0.0.1
+Environment=JARVIS_LIVE_PORT=3230
+Environment=OLLAMA_HOST=http://127.0.0.1:11434
+ExecStart=/usr/bin/env node live-voice/server.mjs
+Restart=always
+RestartSec=2
+TimeoutStopSec=10
+StandardOutput=journal
+StandardError=journal
+Nice=-2
+
+[Install]
+WantedBy=default.target

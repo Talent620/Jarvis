@@ -1,50 +1,50 @@
 import { store, uid } from "./store";
 import { fetchTimeout } from "./http";
 import { openService, call, sms, navigate, smartHome, openUrl, openCompose } from "./deviceControl";
-import { saGetUiTree, saTapById, saType, saScroll, saBack, saTap, saGlobal, saOpenApp, saOpenSettings } from "./systemActions";
+import {
+  saGetUiTree, saTapById, saType, saScroll, saBack, saTap, saGlobal, saOpenApp, saOpenSettings,
+  saReadSms, saControlVolume, saToggleFlashlight, saSearchOnPhone, saSetBackgroundMode, systemActionsAvailable,
+} from "./systemActions";
 import { answerProjectQuestion, type KnowledgeIndex } from "./projectKnowledge";
 import { requestScreen, resolveScreen, SCREENS } from "./navIntent";
 import { financeSummaryText, FINANCE_STATUSES, applyPayment, financeKpis } from "./finance";
-import { simulatePriceChange, simulateSendOffers, bestClientByProfitToTime } from "./businessSimulator";
-import { businessStatusText, computeJourney } from "./businessFlow";
 import { calibrationSummary, calibrationText, explainLearning } from "./predictionLedger";
-import { runDemoMission, missionStatusReport, missionWhyReport, missionUndoLast } from "./horizon/demoMission";
 import { recommendBrain } from "./brainAdvisor";
 import type { FinanceProject, FinanceStatus } from "../types";
-import { canSendDirect, sendTestEmail, sendAllOffers, sendOfferEmail, isValidEmail, mailReadiness } from "./mailer";
 import { getWeather } from "./weather";
 import { scheduleReminder, scheduleTimer } from "./notifications";
 import { addEvent, listUpcoming } from "./deviceCalendar";
 import { callContact, textContact } from "./deviceContacts";
-import { requestConsent, emitStep, audit, captureUndo } from "./permissions";
-import { gmailSearch, gmailRead, gmailReply, gmailUnreadSummary, gcalList, gcalDay, gcalAdd } from "./google";
+import { requestConsent, emitStep, audit, captureUndo, peekUndoHead } from "./permissions";
+import { logError } from "./errorLog";
+import { formatAgentErrorRecovery } from "./errorDoctor";
 import { rememberFact } from "./memory";
-import { generateCards } from "./cards";
 import { runAutomation } from "./n8n";
 import { getCrypto, getRate } from "./markets";
-import { findLeads, discoverCandidates } from "./leads";
-import { importCandidates } from "./leadCandidates";
 import { buildGrowthContext } from "./growthContext";
-import { generateSite } from "./webgen";
-import { saveSiteProject } from "./siteProjects";
-import { generatePost, saveContentPost } from "./contentStudio";
-import { generateAds } from "./adStudio";
-import { buildAdCampaign } from "./adCampaign";
-import { saveCampaign } from "./campaignStore";
-import { clientJourney } from "./clientJourney";
 import { safeCalc } from "./calc";
 import { openSalesOs, syncFromSalesOs, salesOsStatsText, pushLeadsToSalesOs, salesOsConfigured, outreachViaSalesOs, flushSalesOsOutreach, leadToOutreachInput, pushLeadStatusToSalesOs } from "./salesOs";
-import { buildDossier, auditWeakPoints } from "./leadIntel";
 import { callNowList, followUpsDue, followUpMessage, pipelineForecast, openLabel } from "./salesEngine";
 import { syncSalesTasks, autoPlanSummary } from "./autoPlan";
-import { launchApp, openOnPc, powerPc, volumePc, mediaPc, typeText, clickOnPc, activeWindowOnPc, hotkey as desktopHotkey } from "./desktop";
+import {
+  launchApp, openOnPc, powerPc, volumePc, mediaPc, typeText, clickOnPc, activeWindowOnPc,
+  hotkey as desktopHotkey, moveCursorOnPc, mouseActionOnPc, scrollOnPc, dragOnPc, listWindowsOnPc, focusWindowOnPc,
+  queryUiTreeOnPc, diagnoseDesktopOnPc,
+} from "./desktop";
 import { PROVIDER_LIST, PROVIDERS } from "./providers/registry";
 import { primaryKey } from "./keys";
-import { exportData } from "./backup";
 import { applyBrainMode, BRAIN_MODES, type BrainModeId } from "./brainModes";
 import { recallEntities, worldSummary, getWorld } from "./worldModel";
 import { topPredictions } from "./predict";
 import { buildChiefBriefing, formatBriefing } from "./chiefOfStaff";
+import {
+  addLifePromise,
+  addProofVictory,
+  computeCharacterProfile,
+  loadLifeCompass,
+  normalizePillar,
+  upsertTodayRitual,
+} from "./lifeCompass";
 import type { ProviderId } from "./providers/types";
 import type { Citation, Settings, LeadStatus } from "../types";
 
@@ -266,6 +266,83 @@ const tools: Tool[] = [
   },
   {
     def: {
+      name: "save_life_victory",
+      description:
+        "Zapisz realne zwycięstwo, przełamanie oporu, akt odwagi, dotrzymaną obietnicę lub wdzięczność użytkownika do Skarbca Zwycięstw (Anioł Stróż przypomni mu ten prawdziwy dowód siły w cięższym dniu).",
+      input_schema: obj(
+        {
+          text: str("Krótki, prawdziwy opis zwycięstwa lub dowodu siły"),
+          pillar: str("Filar charakteru: prawda | odwaga | slownosc | spokoj | energia | bliskosc | sens (opcjonalnie)"),
+        },
+        ["text"],
+      ),
+    },
+    run: ({ text, pillar }) => {
+      addProofVictory(String(text || ""), normalizePillar(pillar), "jarvis");
+      return `Zapisałem to w Twoim Skarbcu Zwycięstw: „${String(text || "").trim()}”. Przypomnę Ci ten dowód, gdy kiedyś zwątpisz.`;
+    },
+  },
+  {
+    def: {
+      name: "save_life_promise",
+      description:
+        "Dodaj nową osobistą obietnicę użytkownika do Przymierza ze Sobą (np. gdy mówi: obiecuję sobie codziennie..., pilnuj żebym...).",
+      input_schema: obj(
+        {
+          title: str("Treść małej, konkretnej obietnicy sobie"),
+          pillar: str("Filar: prawda | odwaga | slownosc | spokoj | energia | bliskosc | sens (opcjonalnie)"),
+          why: str("Dlaczego ta obietnica jest ważna (opcjonalnie)"),
+        },
+        ["title"],
+      ),
+    },
+    run: ({ title, pillar, why }) => {
+      addLifePromise(String(title || ""), normalizePillar(pillar), why ? String(why) : undefined);
+      return `Dopisałem do Twojego Przymierza ze Sobą: „${String(title || "").trim()}”. Będę Ci o niej życzliwie przypominać.`;
+    },
+  },
+  {
+    def: {
+      name: "life_compass_checkin",
+      description:
+        "Zapisz dzisiejszą poranną intencję albo wieczorną refleksję (z czego jesteś dumny / wdzięczny / lekcja na jutro) LUB odczytaj aktualny stan Kompasu Życia i 7 filarów charakteru.",
+      input_schema: obj({
+        morningIntention: str("Poranna intencja na dziś (opcjonalnie)"),
+        kindnessAct: str("Drobny akt dobra na dziś (opcjonalnie)"),
+        eveningProud: str("Jedna rzecz, z której użytkownik jest dziś dumny (opcjonalnie)"),
+        eveningGrateful: str("Jedna wdzięczność z dzisiaj (opcjonalnie)"),
+        eveningLesson: str("Jedna spokojna lekcja na jutro (opcjonalnie)"),
+      }),
+    },
+    run: ({ morningIntention, kindnessAct, eveningProud, eveningGrateful, eveningLesson }) => {
+      const hasPatch = Boolean(morningIntention || kindnessAct || eveningProud || eveningGrateful || eveningLesson);
+      if (hasPatch) {
+        upsertTodayRitual({
+          ...(morningIntention ? { morningIntention: String(morningIntention) } : {}),
+          ...(kindnessAct ? { kindnessAct: String(kindnessAct) } : {}),
+          ...(eveningProud ? { eveningProud: String(eveningProud) } : {}),
+          ...(eveningGrateful ? { eveningGrateful: String(eveningGrateful) } : {}),
+          ...(eveningLesson ? { eveningLesson: String(eveningLesson) } : {}),
+        });
+        if (eveningProud) {
+          addProofVictory(String(eveningProud), "prawda", "ritual");
+        }
+        return "Zapisane w Twoim Kompasie Życia na dziś.";
+      }
+      const state = loadLifeCompass();
+      const prof = computeCharacterProfile(state, {
+        completedTasks: store.data.tasks.filter((t) => t.done).length,
+        journalEntries: store.data.journal.length,
+      });
+      return [
+        `Kompas Życia — wynik charakteru: ${prof.overallScore}/100 (najmocniejszy: ${prof.strongest.label} ${prof.strongest.score}/100; do czułej uwagi: ${prof.needsCare.label} ${prof.needsCare.score}/100).`,
+        `Dotrzymane obietnice: ${prof.keptTotal}, powroty na kurs: ${prof.comebacksTotal}, dowody w Skarbcu Zwycięstw: ${prof.proofCount}.`,
+        state.northStar ? `Gwiazda Północna: ${state.northStar}` : "Gwiazda Północna jeszcze nieustawiona.",
+      ].join(" ");
+    },
+  },
+  {
+    def: {
       name: "calculate",
       description: "Policz wyrażenie matematyczne (np. '23*1.23+10', '15% z 240'). Zwróć wynik.",
       input_schema: obj({ expression: str("Wyrażenie do obliczenia") }, ["expression"]),
@@ -421,8 +498,192 @@ const tools: Tool[] = [
   },
   {
     def: {
+      name: "desktop_cursor_move",
+      description:
+        "OMNI-PILOT (Linux/Windows): płynnie przesuń kursor myszy — względnie (mode='relative', dx/dy), absolutnie (mode='absolute', x/y) lub do nazwanego punktu (mode='named', preset='center|top-left|top-right|bottom-left|bottom-right|topbar|dock').",
+      input_schema: obj({
+        mode: { type: "string", enum: ["relative", "absolute", "named"], description: "Tryb ruchu kursora" },
+        dx: num("Przesunięcie poziome w px (dla relative)"),
+        dy: num("Przesunięcie pionowe w px (dla relative)"),
+        x: num("Docelowe X w px (dla absolute)"),
+        y: num("Docelowe Y w px (dla absolute)"),
+        preset: str("Nazwany punkt: center, top-left, top-right, bottom-left, bottom-right, topbar, dock"),
+      }),
+    },
+    run: async (input) => (await moveCursorOnPc(input || {})).message,
+  },
+  {
+    def: {
+      name: "desktop_mouse_action",
+      description:
+        "OMNI-PILOT (Linux/Windows): wykonaj akcję myszy (click, double, right, middle) w bieżącym punkcie albo po płynnym najechaniu na współrzędne (x, y).",
+      input_schema: obj({
+        action: { type: "string", enum: ["click", "double", "right", "middle"], description: "Typ kliknięcia" },
+        x: num("Opcjonalne docelowe X w px"),
+        y: num("Opcjonalne docelowe Y w px"),
+      }, ["action"]),
+    },
+    run: async (input) => (await mouseActionOnPc(input || {})).message,
+  },
+  {
+    def: {
+      name: "desktop_scroll",
+      description: "OMNI-PILOT (Linux/Windows): przewiń zawartość pod kursorem w górę, w dół, w lewo lub w prawo.",
+      input_schema: obj({
+        direction: { type: "string", enum: ["up", "down", "left", "right"], description: "Kierunek przewijania" },
+        amount: num("Liczba kroków (domyślnie 5)"),
+      }, ["direction"]),
+    },
+    run: async ({ direction, amount }) => (await scrollOnPc(direction || "down", amount ?? 5)).message,
+  },
+  {
+    def: {
+      name: "desktop_drag",
+      description: "OMNI-PILOT (Linux/Windows): przeciągnij element myszą z punktu (x1, y1) do punktu (x2, y2).",
+      input_schema: obj({
+        x1: num("Początkowe X w px"),
+        y1: num("Początkowe Y w px"),
+        x2: num("Docelowe X w px"),
+        y2: num("Docelowe Y w px"),
+      }, ["x1", "y1", "x2", "y2"]),
+    },
+    run: async ({ x1, y1, x2, y2 }) => (await dragOnPc(Number(x1), Number(y1), Number(x2), Number(y2))).message,
+  },
+  {
+    def: {
+      name: "desktop_windows_list",
+      description: "OMNI-PILOT (Linux/Windows): pobierz listę aktualnie otwartych okien na pulpicie.",
+      input_schema: obj({}),
+    },
+    run: async () => (await listWindowsOnPc()).message,
+  },
+  {
+    def: {
+      name: "desktop_window_focus",
+      description: "OMNI-PILOT (Linux/Windows): przełącz fokus na otwarte okno pasujące do podanego fragmentu tytułu (np. 'Firefox', 'VS Code').",
+      input_schema: obj({ query: str("Fragment nazwy okna") }, ["query"]),
+    },
+    run: async ({ query }) => (await focusWindowOnPc(query || "")).message,
+  },
+  {
+    def: {
+      name: "desktop_visual_locate",
+      description:
+        "OMNI-PILOT Visual Grounding (tylko odczyt): zrób zrzut ekranu, namierz wizyjnie element (ikona, przycisk, zakładka, pole) i wskaż go na podglądzie HUD bez klikania.",
+      input_schema: obj({ target: str("Opis elementu na ekranie, np. 'ikona Firefox' lub 'przycisk Zapisz'") }, ["target"]),
+    },
+    run: async ({ target }) => {
+      const { visualLocateAndAct } = await import("./omniPilot");
+      return (await visualLocateAndAct(target || "", "locate")).text;
+    },
+  },
+  {
+    def: {
+      name: "desktop_visual_act",
+      description:
+        "OMNI-PILOT Visual Grounding + RiskGuard: namierz element na ekranie po opisie i płynnie najedź (move) albo kliknij (click/double/right). Hasła i 2FA są twardo zablokowane; płatności i wysyłki wymagają potwierdzenia.",
+      input_schema: obj({
+        target: str("Opis elementu na ekranie"),
+        action: { type: "string", enum: ["move", "click", "double", "right"], description: "Akcja po namierzeniu" },
+      }, ["target", "action"]),
+    },
+    run: async ({ target, action }) => {
+      const { visualLocateAndAct } = await import("./omniPilot");
+      return (await visualLocateAndAct(target || "", action || "move")).text;
+    },
+  },
+  {
+    def: {
+      name: "desktop_omni_task",
+      description:
+        "OMNI-PILOT Autopilot (Obserwuj → Zaplanuj → RiskGuard → Wykonaj → Zweryfikuj): wykonaj wielokrokowe zadanie na pulpicie użytkownika z podglądem HUD i awaryjnym Kill-Switchem Ctrl+Alt+X.",
+      input_schema: obj({
+        goal: str("Konkretny cel do wykonania na komputerze"),
+        maxSteps: num("Maksymalna liczba kroków (1-12, domyślnie 6)"),
+      }, ["goal"]),
+    },
+    run: async ({ goal, maxSteps }) => {
+      const { runOmniAutonomousTask } = await import("./omniPilot");
+      return (await runOmniAutonomousTask(goal || "", { maxSteps })).text;
+    },
+  },
+  {
+    def: {
+      name: "desktop_ui_tree",
+      description:
+        "OMNI-FRONTIER Drzewo UI systemu (Linux AT-SPI2 / Windows UIA, <80 ms, 0 USD): odczytaj semantyczną listę klikalnych przycisków, pól i zakładek aktywnego okna z dokładnymi pikselami.",
+      input_schema: obj({ maxNodes: num("Maksymalna liczba węzłów (domyślnie 120)") }),
+    },
+    run: async ({ maxNodes }) => (await queryUiTreeOnPc(maxNodes ?? 120)).message,
+  },
+  {
+    def: {
+      name: "desktop_diagnose",
+      description:
+        "OMNI-FRONTIER Diagnostyka „Znajdź i Napraw” (read-only): sprawdź dźwięk, dysk, obciążenie CPU, otwarte porty, błędy journalctl oraz gotowość OMNI-PILOT / AT-SPI2 / Ollama i podaj komendy naprawcze.",
+      input_schema: obj({}),
+    },
+    run: async () => (await diagnoseDesktopOnPc()).message,
+  },
+  {
+    def: {
+      name: "desktop_sentinel_start",
+      description:
+        "OMNI-FRONTIER Dual-Track Strażnik Ekranu: obserwuj ekran w tle bez blokowania rozmowy (statyczne klatki = 0 USD, limit sprawdzeń). Gdy pojawi się warunek, zapytaj użytkownika co zrobić.",
+      input_schema: obj({
+        condition: str("Czego wypatrywać na ekranie, np. 'komunikat błędu w terminalu' lub 'przycisk Zakończono'"),
+        intervalMs: num("Odstęp między sprawdzeniami w ms (3000-30000, domyślnie 5000)"),
+        maxChecks: num("Limit sprawdzeń dla ochrony budżetu (1-60, domyślnie 24)"),
+      }, ["condition"]),
+    },
+    run: async ({ condition, intervalMs, maxChecks }) => {
+      const { startOmniSentinel } = await import("./omniSentinel");
+      return startOmniSentinel({ condition: condition || "", intervalMs, maxChecks }).text;
+    },
+  },
+  {
+    def: {
+      name: "desktop_sentinel_stop",
+      description: "Zatrzymaj działającego w tle Strażnika Ekranu (OMNI-FRONTIER).",
+      input_schema: obj({}),
+    },
+    run: async () => {
+      const { stopOmniSentinel } = await import("./omniSentinel");
+      stopOmniSentinel("Zatrzymano Strażnika Ekranu narzędziem.");
+      return "⏹ Zatrzymano Strażnika Ekranu.";
+    },
+  },
+  {
+    def: {
+      name: "desktop_foveated_inspect",
+      description:
+        "SYMBIONT Faza 1 (Percepcja Deiktyczna „Pod Kursorem”): odczytaj element dokładnie pod kursorem myszy (najpierw AT-SPI2 / Windows UIA 0 USD, w razie potrzeby lokalny wycinek 384×384 px bez zrzutu całego ekranu), oznacz go w Ghost AR i wyjaśnij lub zaproponuj naprawę. Twardo blokuje pola haseł i okna 2FA/Polkit.",
+      input_schema: obj({
+        mode: str("Tryb analizy: 'inspect' (co to jest?), 'explain' (wyjaśnij to), 'fix' (napraw to), 'reply' (szkic odpowiedzi)"),
+        instruction: str("Opcjonalna instrukcja do szkicu odpowiedzi (dla mode='reply')"),
+      }),
+    },
+    run: async ({ mode, instruction }) => {
+      const m = String(mode || "inspect");
+      const cmd =
+        m === "fix"
+          ? "napraw to"
+          : m === "explain"
+            ? "wyjaśnij to"
+            : m === "reply"
+              ? instruction
+                ? `odpisz na to: ${instruction}`
+                : "odpisz na to"
+              : "co to jest?";
+      const { executeFoveatedCommand } = await import("./foveatedPerception");
+      const res = await executeFoveatedCommand(cmd);
+      return res.text || "Nie udało się przeanalizować obszaru pod kursorem.";
+    },
+  },
+  {
+    def: {
       name: "make_call",
-      description: "Rozpocznij połączenie telefoniczne na podany numer.",
+      description: "Zadzwoń bezpośrednio na podany numer telefonu (od A do Z na Androidzie; fallback: otwiera klawiaturę telefonu).",
       input_schema: obj({ number: str("Numer telefonu") }, ["number"]),
     },
     run: ({ number }) => call(number),
@@ -430,7 +691,7 @@ const tools: Tool[] = [
   {
     def: {
       name: "send_sms",
-      description: "Przygotuj wiadomość SMS do podanego numeru.",
+      description: "Wyślij wiadomość SMS na podany numer (na Androidzie wysyła bezpośrednio od A do Z po jednorazowej zgodzie; fallback: gotowy SMS).",
       input_schema: obj({ number: str("Numer telefonu"), body: str("Treść wiadomości (opcjonalnie)") }, ["number"]),
     },
     run: ({ number, body }) => sms(number, body),
@@ -538,15 +799,21 @@ const tools: Tool[] = [
       const now = new Date();
       const hour = now.getHours();
       const part = hour < 12 ? "Ranek" : hour < 18 ? "Popołudnie" : "Wieczór";
-      const todayStr = now.toISOString().slice(0, 10);
+      const localDayStr = (isoOrDate: string | Date): string => {
+        const d = typeof isoOrDate === "string" ? new Date(isoOrDate) : isoOrDate;
+        if (Number.isNaN(d.getTime())) return typeof isoOrDate === "string" ? isoOrDate.slice(0, 10) : "";
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      };
+      const todayStr = localDayStr(now);
+      const onDevice = Boolean(store.settings.onDeviceOnly);
 
       const events = store.data.calendar
-        .filter((e) => e.start.slice(0, 10) === todayStr)
+        .filter((e) => localDayStr(e.start) === todayStr)
         .sort((a, b) => a.start.localeCompare(b.start));
       const openTasks = store.data.tasks.filter((t) => !t.done);
-      const todayReminders = store.data.reminders.filter((r) => !r.fired && r.at.slice(0, 10) === todayStr);
+      const todayReminders = store.data.reminders.filter((r) => !r.fired && localDayStr(r.at) === todayStr);
 
-      const weather = await getWeather().catch(() => "pogoda niedostępna");
+      const weather = onDevice ? "tryb on-device (bez zapytań pogodowych do sieci)" : await getWeather().catch(() => "pogoda niedostępna");
 
       const lines = [
         `Pora dnia: ${part} (${now.toLocaleString("pl-PL")}).`,
@@ -564,7 +831,8 @@ const tools: Tool[] = [
 
       // Dorzuć dzisiejszy kalendarz Google (desktop natywnie LUB backend) + nieprzeczytane maile.
       // silent=true → gdy niepołączone, NIE otwieramy logowania w tle; funkcje zwracają puste.
-      {
+      if (!onDevice) {
+        const { gcalDay, gmailUnreadSummary } = await import("./google");
         const [gcal, unread] = await Promise.all([
           gcalDay(0, true).catch(() => ""),
           gmailUnreadSummary().catch(() => ""),
@@ -586,7 +854,20 @@ const tools: Tool[] = [
     run: async ({ query }) => {
       const key = store.settings.tavilyApiKey?.trim();
       if (!key) {
-        return "Brak klucza Tavily — dodaj go w ⚙ Ustawienia (sekcja Research) albo użyj modelu Claude (ma wbudowane wyszukiwanie).";
+        const { freeWebSearch, tavilySearch, hasWebSearch } = await import("./research");
+        const hits = hasWebSearch()
+          ? await tavilySearch(query, { maxResults: 5 })
+          : await freeWebSearch(query, { maxResults: 5 });
+        if (!hits.length) {
+          return "Brak wyników w sieci publicznej (lub brak połączenia). Opcjonalnie dla głębszego researchu możesz dodać klucz Tavily w ⚙ Ustawienia.";
+        }
+        hits.forEach((r) => citationBuffer.push({ title: r.title || r.url, url: r.url }));
+        return (
+          hits
+            .map((r, i) => `[${i + 1}] ${r.title}\n${(r.content || "").slice(0, 400)}\nŹródło: ${r.url}`)
+            .join("\n\n") +
+          "\n\n(Źródła publiczne bez kluczy · opcjonalnie głębszy research Tavily w ⚙ Ustawienia)"
+        );
       }
       const res = await fetchTimeout("https://api.tavily.com/search", {
         method: "POST",
@@ -689,6 +970,7 @@ const tools: Tool[] = [
       ),
     },
     run: async ({ niche, location, count, only_without_website, only_with_email, only_with_phone, use_web, enrich_email, with_dossiers }) => {
+      const { findLeads } = await import("./leads");
       const r = await findLeads({ niche, location, count: Number(count) || undefined, onlyNoWebsite: !!only_without_website, onlyWithEmail: !!only_with_email, onlyWithPhone: !!only_with_phone, useWeb: !!use_web, enrichEmail: !!enrich_email });
       if (r.error) return r.error;
       const lines = r.sample.map((l) => `• ${l.company}${l.phone ? ` — ☎ ${l.phone}` : ""}${l.hasWebsite ? "" : " (BEZ strony — idealny lead)"}`);
@@ -696,6 +978,7 @@ const tools: Tool[] = [
 
       if (with_dossiers && r.addedLeads.length) {
         // Autonomicznie: teczki dla 3 najgorętszych (lista jest już posortowana — bez strony + telefon na górze).
+        const { buildDossier, auditWeakPoints } = await import("./leadIntel");
         const top = r.addedLeads.slice(0, 3);
         const parts: string[] = [];
         for (const lead of top) {
@@ -731,6 +1014,7 @@ const tools: Tool[] = [
       input_schema: obj({ niche: str("Nisza/branża (opcjonalnie)"), location: str("Miasto (opcjonalnie)") }, []),
     },
     run: async ({ niche, location }) => {
+      const { discoverCandidates } = await import("./leads");
       const r = await discoverCandidates({ niche: (niche || "").trim() || undefined, location: (location || "").trim() || undefined });
       if (r.error) return r.error;
       if (!r.candidates.length) return `Brak kandydatów w „${r.city}”. Spróbuj inną niszę/miasto.`;
@@ -747,6 +1031,10 @@ const tools: Tool[] = [
     run: async ({ companies, niche, location }) => {
       const want = new Set((Array.isArray(companies) ? companies : []).map((c: string) => String(c).trim().toLowerCase()).filter(Boolean));
       if (!want.size) return "Podaj nazwy firm do zapisania.";
+      const [{ discoverCandidates }, { importCandidates }] = await Promise.all([
+        import("./leads"),
+        import("./leadCandidates"),
+      ]);
       const r = await discoverCandidates({ niche: (niche || "").trim() || undefined, location: (location || "").trim() || undefined });
       if (r.error) return r.error;
       const pick = r.candidates.filter((c) => want.has(c.company.trim().toLowerCase()));
@@ -765,6 +1053,10 @@ const tools: Tool[] = [
     run: async ({ company }) => {
       const lead = (store.data.leads || []).find((l) => l.company.trim().toLowerCase() === String(company || "").trim().toLowerCase());
       if (!lead) return `Nie mam leada „${company}” w CRM. Najpierw go zapisz (import_lead_candidates).`;
+      const [{ generateSite }, { saveSiteProject }] = await Promise.all([
+        import("./webgen"),
+        import("./siteProjects"),
+      ]);
       const ctx = buildGrowthContext(lead);
       const res = await generateSite(`Strona dla firmy: ${ctx.company}${ctx.industry ? ` (${ctx.industry})` : ""}. Problemy: ${ctx.problems.join(", ") || "brak"}.`);
       if ("error" in res) return `Nie udało się zbudować demo: ${res.error}`;
@@ -779,6 +1071,7 @@ const tools: Tool[] = [
       input_schema: obj({ topic: str("Temat posta"), platform: str("Platforma: instagram/facebook/tiktok/linkedin (opcjonalnie)") }, ["topic"]),
     },
     run: async ({ topic, platform }) => {
+      const { generatePost, saveContentPost } = await import("./contentStudio");
       const p = ["instagram", "facebook", "tiktok", "linkedin"].includes(String(platform)) ? String(platform) as "instagram" | "facebook" | "tiktok" | "linkedin" : "instagram";
       const text = await generatePost({ platform: p, topic: String(topic || "").trim(), tone: "swobodny" });
       if (!text) return "Nie udało się napisać posta — sprawdź klucz AI (⚙ → Mózg).";
@@ -793,6 +1086,11 @@ const tools: Tool[] = [
       input_schema: obj({ product: str("Produkt/usługa"), platform: str("google lub meta (opcjonalnie)") }, ["product"]),
     },
     run: async ({ product, platform }) => {
+      const [{ generateAds }, { buildAdCampaign }, { saveCampaign }] = await Promise.all([
+        import("./adStudio"),
+        import("./adCampaign"),
+        import("./campaignStore"),
+      ]);
       const ui = String(platform) === "meta" ? "meta" : "google";
       const raw = await generateAds({ platform: ui, product: String(product || "").trim() });
       if (!raw) return "Nie udało się wygenerować reklam — sprawdź klucz AI (⚙ → Mózg).";
@@ -807,9 +1105,10 @@ const tools: Tool[] = [
       description: "Powiedz, na jakim ETAPIE jest klient (Kandydat→Do kontaktu→Oferta→Klient) i JEDNO główne „Co dalej”. Podaj nazwę firmy z CRM.",
       input_schema: obj({ company: str("Nazwa firmy (lead z CRM)") }, ["company"]),
     },
-    run: ({ company }) => {
+    run: async ({ company }) => {
       const lead = (store.data.leads || []).find((l) => l.company.trim().toLowerCase() === String(company || "").trim().toLowerCase());
       if (!lead) return `Nie mam leada „${company}” w CRM.`;
+      const { clientJourney } = await import("./clientJourney");
       const j = clientJourney(lead, store.data.financeProjects || [], store.data.sentMail || []);
       return `📊 ${lead.company}: etap „${j.stageLabel}” (${j.progressPct}%). Co dalej: ${j.nextReason}`;
     },
@@ -864,6 +1163,7 @@ const tools: Tool[] = [
       const q = String(company || "").toLowerCase().trim();
       const lead = store.data.leads.find((l) => l.company.toLowerCase().includes(q));
       if (!lead) return `Nie mam leada „${company}" w Pulpicie. Użyj find_leads albo save_lead.`;
+      const { buildDossier, auditWeakPoints } = await import("./leadIntel");
       const r = await buildDossier(lead.id);
       if ("error" in r) return r.error;
       const weak = auditWeakPoints(r.audit, !!lead.url);
@@ -944,7 +1244,10 @@ const tools: Tool[] = [
       description: "Przeszukaj skrzynkę Gmail (wymaga połączonego konta Google przez backend). query w składni Gmaila, np. 'is:unread from:szef'. Zwraca listę z [id] każdej wiadomości — użyj go w gmail_read/gmail_reply.",
       input_schema: obj({ query: str("Zapytanie Gmail (opcjonalne)") }),
     },
-    run: ({ query }) => gmailSearch(query || ""),
+    run: async ({ query }) => {
+      const { gmailSearch } = await import("./google");
+      return gmailSearch(query || "");
+    },
   },
   {
     def: {
@@ -952,7 +1255,54 @@ const tools: Tool[] = [
       description: "Przeczytaj PEŁNĄ treść e-maila po id (z gmail_search). Zwraca nadawcę, temat, treść oraz threadId i messageId potrzebne do odpowiedzi w wątku.",
       input_schema: obj({ id: str("id wiadomości z gmail_search") }, ["id"]),
     },
-    run: ({ id }) => gmailRead(id),
+    run: async ({ id }) => {
+      const { gmailRead } = await import("./google");
+      return gmailRead(id);
+    },
+  },
+  {
+    def: {
+      name: "gdrive_list",
+      description: "Przeglądaj lub szukaj plików i notatek na Dysku Google użytkownika (domyślnie sprawdza folder JARVIS_Wiedza / JARVIS lub filtruje po query). Zwraca nazwy i [id] plików do odczytu w gdrive_read.",
+      input_schema: obj({
+        query: str("Fraza wyszukiwania (opcjonalna)"),
+        folderName: str("Nazwa folderu na Dysku Google (opcjonalna, np. JARVIS_Wiedza)"),
+      }),
+    },
+    run: async ({ query, folderName }) => {
+      const { driveListFiles } = await import("./googleDriveKnowledge");
+      const r = await driveListFiles({
+        query: query ? String(query) : undefined,
+        folderName: folderName ? String(folderName) : undefined,
+      });
+      if (!r.ok || !r.files.length) return r.message;
+      return `${r.message}\n${r.files.map((f) => `- [${f.id}] ${f.name} (${f.mimeType})`).join("\n")}`;
+    },
+  },
+  {
+    def: {
+      name: "gdrive_read",
+      description: "Przeczytaj treść dokumentu, arkusza, prezentacji lub pliku tekstowego/Markdown z Dysku Google użytkownika (podaj ID pliku z gdrive_list lub nazwę dokumentu).",
+      input_schema: obj({ fileIdOrName: str("ID pliku lub fragment nazwy na Dysku Google") }, ["fileIdOrName"]),
+    },
+    run: async ({ fileIdOrName }) => {
+      const { driveReadFile } = await import("./googleDriveKnowledge");
+      const r = await driveReadFile(String(fileIdOrName ?? ""));
+      if (!r.ok) return r.message;
+      return `📄 ${r.file?.name || fileIdOrName}:\n\n${r.content || "(pusty dokument)"}`;
+    },
+  },
+  {
+    def: {
+      name: "gdrive_sync_knowledge",
+      description: "Zsynchronizuj dokumenty i notatki z Dysku Google (folder JARVIS_Wiedza / JARVIS) do szybkiej pamięci JARVIS-a, aby były dostępne natychmiast w każdej rozmowie i głosie.",
+      input_schema: obj({ folderName: str("Nazwa folderu na Dysku Google (opcjonalna)") }),
+    },
+    run: async ({ folderName }) => {
+      const { syncDriveKnowledgeCache } = await import("./googleDriveKnowledge");
+      const r = await syncDriveKnowledgeCache({ folderName: folderName ? String(folderName) : undefined });
+      return r.message;
+    },
   },
   {
     def: {
@@ -963,7 +1313,10 @@ const tools: Tool[] = [
         ["to", "subject", "body"],
       ),
     },
-    run: ({ to, subject, body, threadId, inReplyTo }) => gmailReply(to, subject, body, threadId, inReplyTo),
+    run: async ({ to, subject, body, threadId, inReplyTo }) => {
+      const { gmailReply } = await import("./google");
+      return gmailReply(to, subject, body, threadId, inReplyTo);
+    },
   },
   {
     def: {
@@ -972,6 +1325,7 @@ const tools: Tool[] = [
       input_schema: obj({ to: str("Adres odbiorcy"), subject: str("Temat"), body: str("Treść") }, ["to", "subject", "body"]),
     },
     run: async ({ to, subject, body }) => {
+      const { canSendDirect, sendOfferEmail, isValidEmail, mailReadiness } = await import("./mailer");
       const addr = String(to || "").trim();
       if (!isValidEmail(addr)) return `Adres „${addr}" nie wygląda na e-mail (przykład: firma@domena.pl).`;
       // Inteligentny wybór kanału (SMTP/przekaźnik/Gmail) — wysyłka W APLIKACJI.
@@ -996,7 +1350,10 @@ const tools: Tool[] = [
       description: "Wypisz nadchodzące wydarzenia z Kalendarza Google. Jeśli konto Google nie jest jeszcze połączone, JARVIS sam otworzy stronę autoryzacji — po prostu użyj narzędzia.",
       input_schema: obj({}),
     },
-    run: () => gcalList(),
+    run: async () => {
+      const { gcalList } = await import("./google");
+      return gcalList();
+    },
   },
   {
     def: {
@@ -1004,7 +1361,10 @@ const tools: Tool[] = [
       description: "Odczytaj zapisy z Kalendarza Google na KONKRETNY dzień. dayOffset: 0=dziś, 1=jutro, -1=wczoraj. Użyj na pytania typu „co mam dziś/jutro w kalendarzu”.",
       input_schema: obj({ dayOffset: { type: "number", description: "0=dziś, 1=jutro, -1=wczoraj (domyślnie 0)" } }),
     },
-    run: ({ dayOffset }) => gcalDay(Number(dayOffset) || 0),
+    run: async ({ dayOffset }) => {
+      const { gcalDay } = await import("./google");
+      return gcalDay(Number(dayOffset) || 0);
+    },
   },
   {
     def: {
@@ -1015,7 +1375,10 @@ const tools: Tool[] = [
         ["summary", "start"],
       ),
     },
-    run: ({ summary, start, end, location }) => gcalAdd(summary, start, end, location),
+    run: async ({ summary, start, end, location }) => {
+      const { gcalAdd } = await import("./google");
+      return gcalAdd(summary, start, end, location);
+    },
   },
   {
     def: {
@@ -1032,6 +1395,7 @@ const tools: Tool[] = [
       ),
     },
     run: async ({ material, deck, count }) => {
+      const { generateCards } = await import("./cards");
       const n = Math.min(15, Math.max(1, Number(count) || 8));
       const r = await generateCards(String(material), deck, "JARVIS", n);
       return "error" in r ? r.error : `Dodałem ${r.added} fiszek do Kapsuł Wiedzy${deck ? ` (talia „${deck}")` : ""}. Powtórzysz je w ⋯ → 🧠 Kapsuły Wiedzy.`;
@@ -1060,7 +1424,15 @@ const tools: Tool[] = [
     },
     run: async ({ topic }) => {
       const key = store.settings.tavilyApiKey?.trim();
-      if (!key) return "Najnowsze wiadomości wymagają klucza Tavily (⚙ → AI, darmowy) — albo użyj modelu Claude z wbudowanym wyszukiwaniem.";
+      if (!key) {
+        const { freeNewsSearch } = await import("./research");
+        const items = await freeNewsSearch(topic, 6);
+        if (!items.length) {
+          return "Nie udało się pobrać wiadomości z publicznego kanału (sprawdź połączenie z internetem lub opcjonalnie dodaj klucz Tavily w ⚙ Ustawienia).";
+        }
+        items.forEach((r) => citationBuffer.push({ title: r.title || r.url, url: r.url }));
+        return items.map((r, i) => `[${i + 1}] ${r.title}\n${(r.content || "").slice(0, 200)}\nŹródło: ${r.url}`).join("\n\n");
+      }
       const res = await fetchTimeout("https://api.tavily.com/search", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -1219,12 +1591,15 @@ const tools: Tool[] = [
     def: {
       name: "set_theme",
       description:
-        "Zmień motyw kolorystyczny interfejsu (HUD): cyan (domyślny), złoty, bursztyn, zielony, ocean, czerwony, róż, fiolet, Matrix, Nord, Sunset, Retro 95, XP. Np. „włącz motyw XP”, „zmień na Nord”.",
-      input_schema: obj({ theme: str("cyan, gold/złoty, amber/bursztyn, green/zielony, ocean, red/czerwony, rose/róż, purple/fiolet, matrix, nord, sunset, retro, xp") }, ["theme"]),
+        "Zmień motyw kolorystyczny interfejsu: obsidian (domyślny), jasny (light), editorial (butik/papier), aurora, złoty, bursztyn, zielony, ocean, czerwony, róż, fiolet, Matrix, Nord, Sunset, Retro 95, XP.",
+      input_schema: obj({ theme: str("default/obsidian, light/jasny, editorial/butik, aurora, gold/złoty, amber/bursztyn, green/zielony, ocean, red/czerwony, rose/róż, purple/fiolet, matrix, nord, sunset, retro, xp") }, ["theme"]),
     },
     run: ({ theme }) => {
       const map: Record<string, string> = {
-        cyan: "default", default: "default", domyslny: "default", domyślny: "default", niebieski: "default",
+        cyan: "default", default: "default", obsidian: "default", domyslny: "default", domyślny: "default", niebieski: "default", ciemny: "default", dark: "default",
+        light: "light", jasny: "light", dzienny: "light", bialy: "light", biały: "light",
+        editorial: "editorial", butik: "editorial", butikowy: "editorial", papier: "editorial", papierowy: "editorial", boutique: "editorial",
+        aurora: "aurora", zorza: "aurora",
         zloty: "gold", złoty: "gold", gold: "gold",
         bursztyn: "amber", bursztynowy: "amber", amber: "amber",
         zielony: "green", green: "green",
@@ -1239,7 +1614,7 @@ const tools: Tool[] = [
         xp: "xp", "xp luna": "xp", luna: "xp", windowsxp: "xp", "windows xp": "xp",
       };
       const t = map[String(theme || "").trim().toLowerCase()];
-      if (!t) return "Dostępne motywy: cyan, złoty, bursztyn, zielony, ocean, czerwony, róż, fiolet, matrix, nord, sunset, retro, xp.";
+      if (!t) return "Dostępne motywy: obsidian, jasny, editorial, aurora, złoty, bursztyn, zielony, ocean, czerwony, róż, fiolet, matrix, nord, sunset, retro, xp.";
       store.setSettings({ theme: t });
       return `✅ Motyw interfejsu zmieniony na ${theme}.`;
     },
@@ -1420,7 +1795,8 @@ const tools: Tool[] = [
         "Zrób kopię zapasową danych użytkownika (zadania, leady, notatki, kalendarz, skrzynka wysłanych, historia postów…) — pobiera plik JSON na urządzenie. Bez kluczy API, bezpieczny do przechowania. Np. „zrób kopię zapasową”, „wyeksportuj moje dane”.",
       input_schema: obj({}, []),
     },
-    run: () => {
+    run: async () => {
+      const { exportData } = await import("./backup");
       exportData();
       return "✅ Kopia zapasowa pobrana — plik JSON z Twoimi danymi (bez kluczy API). Schowaj go w bezpiecznym miejscu; wczytasz go w ⚙ → Dane.";
     },
@@ -1432,7 +1808,10 @@ const tools: Tool[] = [
         "Wyślij testowy e-mail, żeby sprawdzić, czy wysyłka z aplikacji działa. Domyślnie na Twój własny adres; możesz podać inny w „to”. Wymaga skonfigurowanej poczty (⚙ → Poczta).",
       input_schema: obj({ to: str("Adres odbiorcy testu (opcjonalnie; domyślnie Twój adres z ⚙ Poczta).") }, []),
     },
-    run: async ({ to }) => (await sendTestEmail(to ? String(to) : undefined)).message,
+    run: async ({ to }) => {
+      const { sendTestEmail } = await import("./mailer");
+      return (await sendTestEmail(to ? String(to) : undefined)).message;
+    },
   },
   {
     def: {
@@ -1442,6 +1821,7 @@ const tools: Tool[] = [
       input_schema: obj({ max: { type: "number", description: "Maks. liczba maili w tej turze (1–50, domyślnie 25)." } }, []),
     },
     run: async ({ max }) => {
+      const { canSendDirect, sendAllOffers } = await import("./mailer");
       if (!canSendDirect()) {
         return "Najpierw skonfiguruj pocztę: ⚙ → Poczta (adres Gmail + hasło aplikacji); na telefonie dodatkowo ⚙ → Synchronizacja (backend). Bez tego oferty wyślesz ręcznie z 📈 Pulpitu (przycisk „Napisz i otwórz pocztę”).";
       }
@@ -1601,21 +1981,23 @@ const tools: Tool[] = [
   {
     def: {
       name: "android_type",
-      description: "Wpisz tekst w aktywne lub wskazane [id] pole na ekranie telefonu (Android). RiskGuard całkowicie blokuje pola haseł.",
+      description: "Wpisz tekst w aktywne lub wskazane [id] pole na ekranie telefonu (Android) i opcjonalnie zatwierdź Enter/Szukaj (submit=true). RiskGuard całkowicie blokuje pola haseł.",
       input_schema: obj(
         {
           text: str("Tekst do wpisania"),
           id: num("Opcjonalny numer pola [id] z android_ui_tree"),
           expectedSignature: str("Opcjonalna sygnatura ekranu (Check-then-Act)"),
+          submit: { type: "boolean", description: "Czy od razu wysłać/zatwierdzić (Enter / Szukaj) po wpisaniu" },
         },
         ["text"],
       ),
     },
-    run: ({ text, id, expectedSignature }) =>
+    run: ({ text, id, expectedSignature, submit }) =>
       saType(
         String(text ?? ""),
         id !== undefined ? Number(id) : undefined,
         expectedSignature ? String(expectedSignature) : undefined,
+        Boolean(submit),
       ),
   },
   {
@@ -1677,6 +2059,71 @@ const tools: Tool[] = [
       input_schema: obj({ section: str("Sekcja ustawień (opcjonalnie)") }),
     },
     run: ({ section }) => saOpenSettings(section ? String(section) : undefined),
+  },
+  {
+    def: {
+      name: "android_read_sms",
+      description: "Odczytaj ostatnie wiadomości SMS na telefonie Android (wymaga jednorazowego uprawnienia READ_SMS). Możesz filtrować po numerze/nadawcy/treści (`query`) lub skrzynce (`inbox` / `sent` / `all`).",
+      input_schema: obj({
+        limit: num("Liczba wiadomości do odczytu (1–30, domyślnie 10)"),
+        query: str("Opcjonalna fraza lub numer/nadawca do filtrowania"),
+        box: str("Skrzynka: all | inbox | sent (domyślnie all)"),
+      }),
+    },
+    run: ({ limit, query, box }) =>
+      saReadSms({
+        limit: limit !== undefined ? Number(limit) : 10,
+        query: query ? String(query) : undefined,
+        box: box === "inbox" || box === "sent" ? box : "all",
+      }),
+  },
+  {
+    def: {
+      name: "android_volume",
+      description: "Steruj głośnością i trybem dźwięku na telefonie Android (np. „zrób ciszej”, „podgłośnij”, „ustaw głośność na 30%”, „wycisz / tryb cichy”, „wibracje”, „włącz dźwięk”).",
+      input_schema: obj(
+        {
+          action: str("Akcja: get | up | down | set | mute | unmute | silent | vibrate | normal"),
+          stream: str("Strumień: media | ring | alarm | notification | call (domyślnie media)"),
+          percent: num("Poziom głośności 0–100 (gdy action=set)"),
+        },
+        ["action"],
+      ),
+    },
+    run: ({ action, stream, percent }) => {
+      const a = String(action ?? "get").toLowerCase();
+      const allowed = new Set(["get", "up", "down", "set", "mute", "unmute", "silent", "vibrate", "normal"]);
+      const st = String(stream ?? "media").toLowerCase();
+      return saControlVolume({
+        action: (allowed.has(a) ? a : "get") as "get" | "up" | "down" | "set" | "mute" | "unmute" | "silent" | "vibrate" | "normal",
+        stream: (st === "ring" || st === "alarm" || st === "notification" || st === "call" ? st : "media"),
+        percent: percent !== undefined ? Number(percent) : undefined,
+      });
+    },
+  },
+  {
+    def: {
+      name: "android_flashlight",
+      description: "Włącz (`on: true`) lub wyłącz (`on: false`) latarkę w telefonie Android.",
+      input_schema: obj({ on: { type: "boolean", description: "true = włącz, false = wyłącz" } }, ["on"]),
+    },
+    run: ({ on }) => saToggleFlashlight(Boolean(on)),
+  },
+  {
+    def: {
+      name: "android_search",
+      description: "Wyszukaj hasło bezpośrednio na telefonie Android (uruchamia wyszukiwarkę systemową / Google dla podanej frazy).",
+      input_schema: obj({ query: str("Fraza do wyszukania na telefonie") }, ["query"]),
+    },
+    run: ({ query }) => saSearchOnPhone(String(query ?? "")),
+  },
+  {
+    def: {
+      name: "android_background_mode",
+      description: "Włącz lub wyłącz ciągłe działanie i nasłuch słowa-klucza („Jarvis / Szef”) w tle na Androidzie.",
+      input_schema: obj({ enabled: { type: "boolean", description: "true = włącz w tle, false = wyłącz" } }, ["enabled"]),
+    },
+    run: ({ enabled }) => saSetBackgroundMode(Boolean(enabled)),
   },
   // === Developer Copilot — wiedza o WŁASNYM kodzie (Project Knowledge Engine) ===
   {
@@ -1794,10 +2241,11 @@ const tools: Tool[] = [
       description: "Pokaż etap procesu sprzedaży dla firmy (lead → teczka → oferta → mail → projekt finansowy → opłacone). Podaj fragment nazwy firmy. Używaj, gdy pytasz: na jakim etapie jest [firma], co dalej z [klient].",
       input_schema: obj({ company: str("Fragment nazwy firmy/leada") }, ["company"]),
     },
-    run: ({ company }) => {
+    run: async ({ company }) => {
       const q = String(company ?? "").toLowerCase().trim();
       const lead = (store.data.leads || []).find((l) => l.company.toLowerCase().includes(q));
       if (!lead) return `Nie mam leada pasującego do "${company}". Użyj find_leads albo save_lead.`;
+      const { businessStatusText } = await import("./businessFlow");
       return businessStatusText(lead, store.data.financeProjects || [], store.data.sentMail || []);
     },
   },
@@ -1807,10 +2255,11 @@ const tools: Tool[] = [
       description: "Wskaż JEDEN konkretny następny krok w procesie sprzedaży dla firmy i dokąd przejść. Podaj fragment nazwy firmy. Używaj, gdy pytasz: co teraz zrobić z [klient], jaki następny ruch.",
       input_schema: obj({ company: str("Fragment nazwy firmy/leada") }, ["company"]),
     },
-    run: ({ company }) => {
+    run: async ({ company }) => {
       const q = String(company ?? "").toLowerCase().trim();
       const lead = (store.data.leads || []).find((l) => l.company.toLowerCase().includes(q));
       if (!lead) return `Nie mam leada pasującego do "${company}".`;
+      const { computeJourney } = await import("./businessFlow");
       const j = computeJourney(lead, store.data.financeProjects || [], store.data.sentMail || []);
       return `➡ ${lead.company}: ${j.label} — ${j.reason} (otwórz: ${j.screen})`;
     },
@@ -1828,7 +2277,8 @@ const tools: Tool[] = [
         ["delta_pct"],
       ),
     },
-    run: ({ delta_pct, demand_elasticity }) => {
+    run: async ({ delta_pct, demand_elasticity }) => {
+      const { simulatePriceChange } = await import("./businessSimulator");
       const baseline = financeKpis(store.data.financeProjects || []).revenue;
       const r = simulatePriceChange({ baselineRevenue: baseline, deltaPct: Number(delta_pct) || 0, demandElasticity: demand_elasticity != null ? Number(demand_elasticity) : undefined });
       return `🔮 SYMULACJA (nie fakt): ${r.explanation} Założenia: ${r.assumptions.join("; ")}. ${r.uncertainty}`;
@@ -1843,7 +2293,8 @@ const tools: Tool[] = [
         ["offers"],
       ),
     },
-    run: ({ offers, conversion_rate, avg_deal_value }) => {
+    run: async ({ offers, conversion_rate, avg_deal_value }) => {
+      const { simulateSendOffers } = await import("./businessSimulator");
       const avgFromReal = financeKpis(store.data.financeProjects || []).avgValue;
       const r = simulateSendOffers({ offers: Number(offers) || 0, conversionRate: conversion_rate != null ? Number(conversion_rate) : undefined, avgDealValue: avg_deal_value != null ? Number(avg_deal_value) : avgFromReal });
       return `🔮 SYMULACJA (nie fakt): ${r.explanation} Założenia: ${r.assumptions.join("; ")}. ${r.uncertainty}`;
@@ -1855,7 +2306,8 @@ const tools: Tool[] = [
       description: "Ranking klientów wg REALNEGO zysku na godzinę pracy (nie samego przychodu) — pokazuje, kto naprawdę się opłaca. Liczone z Twoich projektów finansowych. Używaj, gdy pytasz: który klient jest najbardziej opłacalny, na kim najwięcej zarabiam na godzinę.",
       input_schema: obj({}),
     },
-    run: () => {
+    run: async () => {
+      const { bestClientByProfitToTime } = await import("./businessSimulator");
       const ranking = bestClientByProfitToTime(store.data.financeProjects || []);
       if (!ranking.length) return "Brak danych — dodaj projekty z godzinami pracy (Finanse), żeby policzyć zysk na godzinę.";
       // Klienci bez zapisanych godzin NIE konkurują liczbowo w rankingu zł/h (zysk całkowity to inna
@@ -1882,7 +2334,10 @@ const tools: Tool[] = [
       description: "Pokaz Sztafety Misji (Project Horizon): jeden cel wykonywany na dwóch węzłach — telefon + urządzenie-EMULATOR mówiące protokołem MCP (jawna SYMULACJA sprzętu, nie fizyczny ESP32). Pokazuje na żywo: usterkę urządzenia w połowie misji → uczciwą pauzę bez cichych ponowień → wznowienie BEZ powtórzenia wykonanych kroków → łańcuch dowodów, gdzie każde „zrobione” pochodzi z ODCZYTU ZWROTNEGO stanu urządzenia. Używaj, gdy użytkownik mówi: pokaż sztafetę misji, zademonstruj misję, pokaż jak działa sztafeta.",
       input_schema: obj({}, []),
     },
-    run: () => runDemoMission("demo-" + uid(), Date.now()),
+    run: async () => {
+      const { runDemoMission } = await import("./horizon/demoMission");
+      return runDemoMission("demo-" + uid(), Date.now());
+    },
   },
   {
     def: {
@@ -1890,7 +2345,10 @@ const tools: Tool[] = [
       description: "Status misji Sztafety (Project Horizon): które misje są domknięte / wstrzymane / czekają na Twoje zatwierdzenie, z łańcuchem dowodów (każde potwierdzenie = odczyt zwrotny z węzła, nie deklaracja). Używaj, gdy użytkownik pyta: status misji, co z misją, pokaż dowody misji.",
       input_schema: obj({}, []),
     },
-    run: () => missionStatusReport(),
+    run: async () => {
+      const { missionStatusReport } = await import("./horizon/demoMission");
+      return missionStatusReport();
+    },
   },
   {
     def: {
@@ -1898,7 +2356,10 @@ const tools: Tool[] = [
       description: "Czarna skrzynka misji Sztafety (Project Horizon): wyjaśnia PO LUDZKU, dlaczego ostatnia misja jest w danym stanie — co potwierdzone, co ją blokuje, dlaczego stoi (twarda granica / brak dowodu / usterka) i ostatnie fakty z łańcucha dowodów. Odpowiada wyłącznie z faktów, nigdy z domysłu. Używaj, gdy użytkownik pyta: dlaczego, dlaczego misja stoi, wyjaśnij misję, co się stało z misją.",
       input_schema: obj({}, []),
     },
-    run: () => missionWhyReport(false),
+    run: async () => {
+      const { missionWhyReport } = await import("./horizon/demoMission");
+      return missionWhyReport(false);
+    },
   },
   {
     def: {
@@ -1906,7 +2367,10 @@ const tools: Tool[] = [
       description: "Cofnij ostatni krok misji Sztafety w świecie fizycznym (Project Horizon): przywraca stan urządzenia sprzed kroku OPERACJĄ ODWROTNĄ i potwierdza odczytem zwrotnym — nigdy nie kasuje dowodu, dopisuje fakt cofnięcia. Cofa TYLKO odwracalne kroki urządzenia; twarde granice (płatność, publikacja) są nieodwracalne i mówi to wprost. Używaj, gdy użytkownik mówi: cofnij, cofnij to, wróć do poprzedniego stanu, odwołaj ostatni krok misji.",
       input_schema: obj({}, []),
     },
-    run: () => missionUndoLast(Date.now()),
+    run: async () => {
+      const { missionUndoLast } = await import("./horizon/demoMission");
+      return missionUndoLast(Date.now());
+    },
   },
   {
     def: {
@@ -1983,22 +2447,40 @@ const tools: Tool[] = [
   {
     def: {
       name: "update_jarvis_settings",
-      description: "Autonomiczna zmiana ustawień własnych JARVIS-a z walidacją schematu i zapisem stanu do cofnięcia (undo). Obsługuje: provider, model, voiceMode (system/gemini/eleven/openai/modal/fish/local), voiceRate (0.5-2.0), voicePitch (0.5-2.0), speak, elevenLabsModel, openaiTtsModel, openaiTtsVoice, geminiVoice, personalityMode (AUTO/BOJOWY/KUMPEL/ADWOKAT_DIABLA), voiceModeProtocol, autonomyProfile (STANDARD/OPERATOR), modalUrl, modalVoiceUrl, proxyUrl, proactiveDailyLimit (0-20), quietStartHour (0-23), quietEndHour (0-23).",
+      description: "Autonomiczna zmiana ustawień własnych JARVIS-a z walidacją schematu i zapisem stanu do cofnięcia (undo). Obsługuje: provider (auto/modal/gemini/xai/openrouter/groq/anthropic/ollama…), model, voiceMode, voiceRate (0.5-2.0), voicePitch (0.5-2.0), colabTtsVoice (Marek/Zofia), speak, personalityMode, voiceModeProtocol, autonomyProfile (STANDARD/OPERATOR/FULL), wakeWord (praca w tle), unfilteredLocal, freeMode, deepThink, webSearch, liveVoiceMode, liveVoicePersona, liveVoicePacing, liveVoiceEngine, liveVoiceBargeIn, intelligenceMode, responseLength, theme, userName, modalUrl, modalVoiceUrl, proxyUrl, proactiveDailyLimit, quietStartHour, quietEndHour.",
       input_schema: obj(
         {
-          provider: str("Dostawca AI: auto, modal, gemini, anthropic, groq, openrouter, ollama itp."),
+          provider: str("Dostawca AI: auto, modal, gemini, xai (Grok), anthropic, groq, openrouter, ollama itp."),
           model: str("Nazwa modelu AI"),
           voiceMode: str("Silnik TTS: system, gemini, eleven, openai, modal, fish, local"),
           voiceRate: num("Tempo mowy (0.5 do 2.0)"),
           voicePitch: num("Wysokość głosu (0.5 do 2.0)"),
+          colabTtsVoice: str("Polski głos neuronowy: pl-PL-MarekNeural lub pl-PL-ZofiaNeural"),
           speak: { type: "boolean", description: "Czy czytać odpowiedzi na głos" },
           elevenLabsModel: str("eleven_flash_v2_5 lub eleven_multilingual_v2"),
           openaiTtsModel: str("gpt-4o-mini-tts, tts-1 lub tts-1-hd"),
           openaiTtsVoice: str("Głos OpenAI TTS np. onyx, ash, coral, alloy"),
           geminiVoice: str("Głos Gemini np. Charon, Orus, Puck, Aoede"),
-          personalityMode: str("AUTO, BOJOWY, KUMPEL lub ADWOKAT_DIABLA"),
+          personalityMode: str("AUTO, BOJOWY, KUMPEL, ANIOL_STROZ lub ADWOKAT_DIABLA"),
           voiceModeProtocol: { type: "boolean", description: "Protokół Mówionej Polszczyzny (krótkie 2-3 zdania pod TTS)" },
-          autonomyProfile: str("STANDARD lub OPERATOR"),
+          autonomyProfile: str("STANDARD, OPERATOR lub FULL"),
+          wakeWord: { type: "boolean", description: "Włącz/wyłącz działanie i nasłuch w tle na Androidzie" },
+          unfilteredLocal: { type: "boolean", description: "Tryb 18+ bez filtra/moralizowania" },
+          freeMode: { type: "boolean", description: "Tryb oszczędny / wyłącznie darmowe modele" },
+          deepThink: { type: "boolean", description: "Głębokie myślenie dla trudnych pytań" },
+          webSearch: { type: "boolean", description: "Wyszukiwanie aktualnych informacji w sieci" },
+          liveVoiceMode: str("Tryb Live Voice: auto | fast | smart | deep"),
+          liveVoicePersona: str("Styl Live Voice: natural | polymath | mentor | engineer"),
+          liveVoicePacing: str("Tempo pauz Live Voice: fast | balanced | patient"),
+          liveVoiceEngine: str("Silnik rozmowy na żywo: auto | gemini | loop | jarvis-live"),
+          liveVoiceBargeIn: { type: "boolean", description: "Przerywanie głosem (Hands-Free Barge-In)" },
+          colabAutoStart: { type: "boolean", description: "Auto-uruchamianie Google Colab GPU" },
+          colabPreferredGpu: str("GPU Colab: AUTO | L4 | A100 | T4 | H100"),
+          colabPreferredModel: str("Preferowany model Google Colab"),
+          intelligenceMode: str("Poziom inteligencji: economy | balanced | maximum"),
+          responseLength: str("Długość odpowiedzi: concise | balanced | detailed"),
+          theme: str("Motyw interfejsu: default, cyan, emerald, amber, violet, crimson, editorial, light"),
+          userName: str("Imię/zwrot do użytkownika"),
           modalUrl: str("Pełny adres http(s):// endpointu Modal Brain"),
           modalVoiceUrl: str("Pełny adres http(s):// endpointu Modal Voice"),
           proxyUrl: str("Pełny adres http(s):// proxy"),
@@ -2011,7 +2493,11 @@ const tools: Tool[] = [
     },
     run: async (args) => {
       const { validateAndApplyJarvisSettings } = await import("./selfManifest");
-      const res = validateAndApplyJarvisSettings(args as Record<string, unknown>, "tool:update_jarvis_settings");
+      const rec = args as Record<string, unknown>;
+      const res = validateAndApplyJarvisSettings(rec, "tool:update_jarvis_settings");
+      if (res.ok && typeof rec.wakeWord === "boolean" && systemActionsAvailable()) {
+        await saSetBackgroundMode(rec.wakeWord);
+      }
       return res.summary;
     },
   },
@@ -2024,6 +2510,561 @@ const tools: Tool[] = [
     run: async () => {
       const { rollbackJarvisSettings } = await import("./selfManifest");
       return rollbackJarvisSettings().summary;
+    },
+  },
+  {
+    def: {
+      name: "sync_google_keys",
+      description:
+        "Pobierz i zapisz klucze API (Gemini ×N, Modal, Colab) z połączonego konta Google użytkownika — bez wklejania kluczy. Użyj, gdy użytkownik prosi o naprawę/odświeżenie kluczy, gdy Gemini/Live nie działa lub pyta o klucze. Zwraca tylko podsumowanie (nigdy wartości kluczy).",
+      input_schema: obj({}, []),
+    },
+    run: async () => {
+      const { syncKeysFromGoogleAccount } = await import("./colabAutoLauncher");
+      const r = await syncKeysFromGoogleAccount({ silent: true, force: true });
+      return r.ok
+        ? `Klucze odświeżone z konta Google: ${r.message || "gotowe"}.`
+        : `Nie udało się odświeżyć kluczy: ${r.message || "połącz konto Google w panelu Colab"}.`;
+    },
+  },
+  // --- JARVIS PHASE 4: AUTOPILOT ORCHESTRATOR (Core <-> Forge Engine / Adaptive Intelligence) ---
+  {
+    def: {
+      name: "autopilot_run",
+      description:
+        "Uruchom autonomicznego JARVIS Autopilota dla zadania programistycznego/inżynierskiego (naprawa błędu, funkcja wieloplikowa, nowy moduł). Zero ręcznej konfiguracji: sam dobiera poziom inteligencji, darmowy model (0 USD), zespół agentów, uruchamia testy i recenzję; dla operacji ryzykownych zatrzymuje się i prosi o decyzję użytkownika.",
+      input_schema: obj(
+        {
+          goal: str("Konkretny cel zadania do wykonania w repozytorium"),
+          repoPath: str("Opcjonalna ścieżka do repozytorium (domyślnie aktywne repozytorium serwera Forge)"),
+        },
+        ["goal"],
+      ),
+    },
+    run: async (args) => {
+      const a = args as { goal?: string; repoPath?: string };
+      const goal = String(a.goal || "").trim();
+      if (!goal) return "Podaj cel zadania (parametr goal).";
+      const { startAutopilotRun } = await import("./forgeClient");
+      const res = await startAutopilotRun({
+        goal,
+        repoPath: a.repoPath ? String(a.repoPath) : undefined,
+        costPolicy: "zero_cost",
+        initiatedBy: "agent",
+      });
+      const r = res.run;
+      const tier = r?.activeIntelligenceTier || r?.teamComposition?.initialTier || "auto";
+      const team = r?.teamComposition?.teamPattern || "auto";
+      if (res.status === "waiting_approval" && r?.pendingDecision) {
+        return [
+          `⏸ AUTOPILOT (${res.runId || "?"}) — WYMAGANA DECYZJA UŻYTKOWNIKA (${r.pendingDecision.title}).`,
+          `Powód: ${r.pendingDecision.reason}`,
+          `Zatwierdź lub odrzuć w panelu Jarvis Forge albo narzędziem autopilot_decide.`,
+        ].join("\n");
+      }
+      if (res.status === "blocked") {
+        return [
+          `⛔ AUTOPILOT (${res.runId || "?"}) — ZABLOKOWANY (0 USD, bez cichego przełączenia na płatny model).`,
+          r?.finalResult || r?.pendingDecision?.reason || "Brak dostępnego darmowego wykonawcy.",
+        ].join("\n");
+      }
+      return [
+        `🚀 AUTOPILOT uruchomiony (${res.runId || "?"}) · status: ${res.status}`,
+        `Trudność: ${r?.difficulty?.level || "auto"} · poziom: ${tier} · zespół: ${team}`,
+        `Sprawdź postęp przez autopilot_status lub otwórz ekran Jarvis Forge.`,
+      ].join("\n");
+    },
+  },
+  {
+    def: {
+      name: "autopilot_status",
+      description: "Sprawdź aktualny status, postęp, aktywny model, zmienione pliki, wyniki testów i ewentualne oczekujące decyzje zadań JARVIS Autopilota.",
+      input_schema: obj(
+        {
+          runId: str("Opcjonalne ID konkretnego zadania Autopilota (bez ID zwraca listę ostatnich misji)"),
+          repoPath: str("Opcjonalna ścieżka do repozytorium"),
+        },
+        [],
+      ),
+    },
+    run: async (args) => {
+      const a = args as { runId?: string; repoPath?: string };
+      const { getForgeRun, listForgeRuns } = await import("./forgeClient");
+      const repoPath = a.repoPath ? String(a.repoPath) : undefined;
+      if (a.runId) {
+        const { run } = await getForgeRun(String(a.runId), repoPath);
+        const execLabel = run.activeExecutor ? `${run.activeExecutor.provider}/${run.activeExecutor.model}` : "brak";
+        const passTests = (run.testResults || []).filter((t) => t.ok).length;
+        const totalTests = (run.testResults || []).length;
+        const lines = [
+          `Autopilot ${run.id}: ${run.verdict || run.status.toUpperCase()} (${run.progressPct}%) · iteracje ${run.iteration}/${run.maxIterations}`,
+          `Cel: ${run.goal}`,
+          `Model: ${execLabel} · tier: ${run.activeIntelligenceTier || "-"} · zespół: ${run.teamComposition?.teamPattern || "-"}`,
+          `Pliki (${run.modifiedFiles.length}): ${run.modifiedFiles.map((f) => f.path).join(", ") || "brak"} · Testy: ${passTests}/${totalTests}`,
+        ];
+        if (run.pendingDecision?.required) {
+          lines.push(`⚠️ WYMAGANA DECYZJA: ${run.pendingDecision.title} — ${run.pendingDecision.reason}`);
+        }
+        if (run.finalResult) lines.push(`Wynik: ${run.finalResult}`);
+        return lines.join("\n");
+      }
+      const { runs } = await listForgeRuns(repoPath);
+      if (!runs.length) return "Brak zapisanych zadań JARVIS Autopilota.";
+      return runs
+        .slice(0, 6)
+        .map((r) => `- ${r.id} [${r.verdict || r.status}] (${r.progressPct}%) ${r.goal.slice(0, 70)}${r.pendingDecision?.required ? " ⚠️ DECYZJA" : ""}`)
+        .join("\n");
+    },
+  },
+  {
+    def: {
+      name: "autopilot_decide",
+      description: "Zatwierdź (approve) lub odrzuć (reject) zadanie JARVIS Autopilota wstrzymane w stanie waiting_approval. Zawsze wymaga wyraźnego potwierdzenia użytkownika.",
+      input_schema: obj(
+        {
+          runId: str("ID misji oczekującej na decyzję"),
+          decision: str("Decyzja użytkownika: approve lub reject"),
+          repoPath: str("Opcjonalna ścieżka do repozytorium"),
+        },
+        ["runId", "decision"],
+      ),
+    },
+    run: async (args) => {
+      const a = args as { runId?: string; decision?: string; repoPath?: string };
+      const decision = String(a.decision || "").toLowerCase() === "approve" ? "approve" : "reject";
+      const { decideAutopilotRun } = await import("./forgeClient");
+      const res = await decideAutopilotRun({
+        runId: String(a.runId || ""),
+        decision,
+        repoPath: a.repoPath ? String(a.repoPath) : undefined,
+      });
+      return `Decyzja "${decision}" dla misji ${res.runId}: status=${res.status || (decision === "approve" ? "resumed" : "blocked")}${res.run?.finalResult ? ` · ${res.run.finalResult}` : ""}`;
+    },
+  },
+  {
+    def: {
+      name: "autopilot_rollback",
+      description: "Deterministycznie wycofaj wszystkie zmiany plików wprowadzone przez wybrane zadanie JARVIS Autopilota z migawki checkpointu.",
+      input_schema: obj(
+        {
+          runId: str("ID zadania do cofnięcia"),
+          repoPath: str("Opcjonalna ścieżka do repozytorium"),
+        },
+        ["runId"],
+      ),
+    },
+    run: async (args) => {
+      const a = args as { runId?: string; repoPath?: string };
+      const { rollbackForgeRunClient } = await import("./forgeClient");
+      const res = await rollbackForgeRunClient(String(a.runId || ""), a.repoPath ? String(a.repoPath) : undefined);
+      return `↩ Rollback misji ${String(a.runId || "")}: przywrócono ${res.rollback.restoredCount} plik(ów).`;
+    },
+  },
+  // --- Polimatyczny Arsenał Umiejętności i Uniwersalny Doktor Błędów (lazy-loaded z polymathSkills.ts) ---
+  {
+    def: {
+      name: "diagnose_and_fix_error",
+      description: "Uniwersalny Doktor Błędów: zdiagnozuj dowolny komunikat błędu, stack trace (JS/TS/Python/Git/HTTP/Ollama/Forge/CORS) lub problem działania JARVIS-a i zwróć natychmiastową przyczynę, kroki naprawy oraz opcjonalnie uruchom Auto-Naprawę (`autoFix: true`).",
+      input_schema: obj(
+        {
+          error: str("Pełna treść błędu, logu lub stack trace"),
+          context: str("Opcjonalny kontekst (moduł, plik, narzędzie)"),
+          autoFix: { type: "boolean", description: "Czy od razu uruchomić Auto-Naprawę ustawień JARVIS-a" },
+        },
+        ["error"],
+      ),
+    },
+    run: async (args) => {
+      const { diagnoseAndFixErrorTool } = await import("./polymathSkills");
+      return diagnoseAndFixErrorTool(args);
+    },
+  },
+  {
+    def: {
+      name: "system_health_repair",
+      description: "Przeskanuj dziennik niezawodności i ostatnich błędów sesji JARVIS-a, podaj gotowe rozwiązania dla każdego błędu i wykonaj bezpieczną Auto-Naprawę (`autoFix`).",
+      input_schema: obj(
+        {
+          autoFix: { type: "boolean", description: "Domyślnie true — uruchom automatyczną naprawę połączeń i wyboru mózgu" },
+        },
+      ),
+    },
+    run: async (args) => {
+      const { runSystemHealthRepair } = await import("./polymathSkills");
+      return runSystemHealthRepair(args);
+    },
+  },
+  {
+    def: {
+      name: "colab_stats_and_limits",
+      description:
+        "Sprawdź statystyki zużycia kredytów Google Colab GPU (dziś/tydzień/miesiąc/sesja, pozostałe godziny na T4/L4/A100/H100), sprawdź dostępne modele na GPU (list_models), przełącz model na żywo na Colabie bez ponownego parowania (switch_model), zmień limity CU użytkownika (set_limits) lub odłącz sesję (disconnect).",
+      input_schema: obj(
+        {
+          action: str("Akcja: status (domyślna) | list_models | switch_model | set_limits | disconnect"),
+          modelId: str("ID lub fragment nazwy modelu do przełączenia na żywo na GPU Colab (dla action='switch_model', np. 'Bielik', 'Dolphin', 'Qwen3-14B', 'Coder')"),
+          totalPoolCu: num("Opcjonalny lokalny limit budżetu CU; nie jest saldem ani limitem wykrytym z konta Google"),
+          sessionLimitCu: num("Limit CU na jedną sesję (0 = wyłączony)"),
+          dailyLimitCu: num("Limit dzienny CU (0 = wyłączony)"),
+          monthlyLimitCu: num("Limit miesięczny CU (0 = wyłączony)"),
+          autoDisconnectOnLimit: { type: "boolean", description: "Auto-odłączenie Colaba po osiągnięciu limitu" },
+          activeAccountLabel: str("Etykieta aktywnej puli, np. Konto 1 .. Konto 5"),
+        },
+        [],
+      ),
+    },
+    run: async (args) => {
+      const a = args as {
+        action?: string;
+        modelId?: string;
+        totalPoolCu?: number;
+        sessionLimitCu?: number;
+        dailyLimitCu?: number;
+        monthlyLimitCu?: number;
+        autoDisconnectOnLimit?: boolean;
+        activeAccountLabel?: string;
+      };
+      const {
+        getColabUsageSummary,
+        pushLiveColabLimits,
+        setColabBudgetConfig,
+      } = await import("./colabTelemetry");
+      const { checkActiveColabHealth, disconnectColab, getColabBaseUrl, isColabConfigured } = await import("./colabConnect");
+      const { fetchColabModelCatalog, switchColabModelLive } = await import("./modelHub");
+      const action = String(a.action || "status").toLowerCase();
+
+      if (action === "list_models") {
+        const list = await fetchColabModelCatalog(4500);
+        return [
+          "🧠 Modele Google Colab GPU (dopasowanie do VRAM):",
+          ...list.map((m) => `${m.active ? "🟢" : m.fits ? "⚪" : "🔒"} ${m.badge} ${m.label} (${m.id}) — ~${m.estVramGb} GB VRAM · ${m.tagline}${m.fits ? "" : " [za mało VRAM]"}`),
+        ].join("\n");
+      }
+
+      if (action === "switch_model" && a.modelId) {
+        const query = String(a.modelId).trim().toLowerCase();
+        const list = await fetchColabModelCatalog(4500);
+        const match =
+          list.find((m) => m.id.toLowerCase() === query) ||
+          list.find((m) => m.id.toLowerCase().includes(query) || m.label.toLowerCase().includes(query));
+        const targetId = match ? match.id : String(a.modelId).trim();
+        const sw = await switchColabModelLive(targetId);
+        return sw.message;
+      }
+
+      if (action === "disconnect") {
+        await disconnectColab();
+        return "🔌 Odłączono Google Colab GPU — zużycie CU zatrzymane po stronie JARVIS-a (pamiętaj zatrzymać komórkę ▶ w Colabie).";
+      }
+
+      const hasPatch =
+        a.totalPoolCu !== undefined ||
+        a.sessionLimitCu !== undefined ||
+        a.dailyLimitCu !== undefined ||
+        a.monthlyLimitCu !== undefined ||
+        a.autoDisconnectOnLimit !== undefined ||
+        a.activeAccountLabel !== undefined;
+
+      let liveSyncNote = "";
+      if (action === "set_limits" || hasPatch) {
+        const cfg = setColabBudgetConfig({
+          ...(a.totalPoolCu !== undefined ? { totalPoolCu: a.totalPoolCu } : {}),
+          ...(a.sessionLimitCu !== undefined ? { sessionLimitCu: a.sessionLimitCu } : {}),
+          ...(a.dailyLimitCu !== undefined ? { dailyLimitCu: a.dailyLimitCu } : {}),
+          ...(a.monthlyLimitCu !== undefined ? { monthlyLimitCu: a.monthlyLimitCu } : {}),
+          ...(a.autoDisconnectOnLimit !== undefined ? { autoDisconnectOnLimit: a.autoDisconnectOnLimit } : {}),
+          ...(a.activeAccountLabel !== undefined ? { activeAccountLabel: a.activeAccountLabel } : {}),
+        });
+        if (isColabConfigured() && a.sessionLimitCu && a.sessionLimitCu > 0) {
+          const pushed = await pushLiveColabLimits({
+            baseUrl: getColabBaseUrl(),
+            token: String(store.settings.keys?.modal || "").trim(),
+            cuLimit: cfg.sessionLimitCu,
+          });
+          liveSyncNote = pushed.ok ? " (zsynchronizowano również na żywo z serwerem Colab!)" : "";
+        }
+      }
+
+      if (isColabConfigured()) {
+        await checkActiveColabHealth(3500).catch(() => {});
+      }
+      const s = getColabUsageSummary(store.settings.modalUrl);
+      const hrs = s.hoursRemaining
+        .filter((h) => h.gpu === "L4" || h.gpu === "A100 40GB" || h.gpu === "H100")
+        .filter((h) => h.hours !== null && h.rateCuPerHour !== null)
+        .map((h) => `${h.gpu}: ~${h.hours} h`)
+        .join(" · ");
+      return [
+        `🚀 Google Colab GPU — Statystyki i Limity (${s.config.activeAccountLabel})${liveSyncNote}`,
+        `• Zużycie CU (${s.usageMeasurement}): dziś ${s.todayCu} CU · 7 dni ${s.weekCu} CU · 30 dni ${s.monthCu} CU · łącznie ${s.allTimeCu} CU`,
+        `• ${s.balanceSource === "manual" ? "Saldo wpisane ręcznie" : s.balanceSource === "configured_budget" ? "Pozostały lokalny budżet" : "Saldo konta nieznane"}: ${s.remainingPoolCu ?? "—"} CU${s.balanceSource === "configured_budget" ? ` (limit ${s.config.totalPoolCu} CU)` : ""}`,
+        `• Limity: sesja ${s.config.sessionLimitCu || "brak"} CU · dzień ${s.config.dailyLimitCu || "brak"} CU · miesiąc ${s.config.monthlyLimitCu || "brak"} CU · auto-odłączenie: ${s.config.autoDisconnectOnLimit ? "WŁ" : "WYŁ"}`,
+        `• Prognoza godzin przy jawnie skonfigurowanej stawce: ${hrs || "nieznana"}`,
+        s.activeSession
+          ? `• Aktywna sesja: ${s.activeSession.gpu} · ${s.activeSession.model} · ${s.activeSession.cuSpent} CU · ${s.activeSession.calls} zapytań`
+          : "• Brak aktywnej sesji Colab w tej chwili.",
+        s.limits.reason ? `• ⚠ ${s.limits.reason}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+    },
+  },
+  {
+    def: {
+      name: "jarvis_self_repair",
+      description:
+        "Wielopoziomowa autonomiczna samonaprawa JARVIS-a: quick (runtime, reset blokad, Colab, głos), full (+ audyt i budzenie usług Android APK / Ubuntu Desktop), code_fix (bezpieczna naprawa kodu JARVIS-a przez Jarvis Forge Autopilot z checkpointem i testami).",
+      input_schema: obj(
+        {
+          level: str("Poziom: quick | full (domyślny) | code_fix"),
+          problem: str("Opcjonalny opis problemu do naprawienia w kodzie (dla level='code_fix')"),
+        },
+        [],
+      ),
+    },
+    run: async (args) => {
+      const a = args as { level?: string; problem?: string };
+      const lvl = a.level === "quick" || a.level === "code_fix" ? a.level : "full";
+      const { runAutonomousSelfRepair } = await import("./selfRepairAgent");
+      const rep = await runAutonomousSelfRepair({ level: lvl, problemDescription: a.problem });
+      return [rep.summary, ...rep.steps.map((s) => `• ${s}`)].join("\n");
+    },
+  },
+  {
+    def: {
+      name: "jarvis_quick_setup",
+      description:
+        "1-klikowa konfiguracja całego JARVIS-a pod wybrany profil: colab_ultra (maksymalna moc z Google Colab + ochrona CU), android_apk (autonomia na telefonie w terenie) albo ubuntu_full (Ubuntu Desktop + Ollama + Live + Forge + OMNI-PILOT).",
+      input_schema: obj(
+        {
+          profile: str("Profil: colab_ultra | android_apk | ubuntu_full"),
+        },
+        ["profile"],
+      ),
+    },
+    run: async (args) => {
+      const a = args as { profile?: string };
+      const raw = String(a.profile || "colab_ultra").toLowerCase();
+      const profile = raw.includes("ubuntu") ? "ubuntu_full" : raw.includes("apk") || raw.includes("android") ? "android_apk" : "colab_ultra";
+      const { applyQuickSetupProfile } = await import("./selfRepairAgent");
+      const res = applyQuickSetupProfile(profile);
+      return `${res.summary}\n${res.changes.map((c) => `• ${c}`).join("\n")}`;
+    },
+  },
+  {
+    def: {
+      name: "ubuntu_apk_bridge",
+      description:
+        "Sprawdź gotowość platformy (Android APK: Accessibility/głos/Colab; Ubuntu Desktop: OMNI-PILOT/Ollama/JARVIS Live :3230/Forge :3210) i opcjonalnie automatycznie uruchom lokalne usługi Ubuntu.",
+      input_schema: obj(
+        {
+          wakeServices: { type: "boolean", description: "Czy spróbować automatycznie uruchomić lokalne usługi Ubuntu (domyślnie true)" },
+        },
+        [],
+      ),
+    },
+    run: async (args) => {
+      const a = args as { wakeServices?: boolean };
+      const { auditAndWakePlatform } = await import("./selfRepairAgent");
+      const res = await auditAndWakePlatform({ wakeServices: a.wakeServices !== false });
+      return [
+        res.summary,
+        ...res.checks.map((c) => `${c.ok ? "✅" : "⚠️"} ${c.label}: ${c.detail}${c.fixHint ? ` (naprawa: ${c.fixHint})` : ""}`),
+      ].join("\n");
+    },
+  },
+  {
+    def: {
+      name: "decision_matrix",
+      description: "Wielokryterialna Macierz Decyzji + Wartość Oczekiwana (EV) + Pre-Mortem: porównaj 2 lub więcej opcji życiowych/biznesowych/technicznych według kryteriów z wagami oraz prawdopodobieństwa sukcesu i zysku/straty.",
+      input_schema: obj(
+        {
+          goal: str("Cel podejmowanej decyzji"),
+          options: {
+            type: "array",
+            description: "Lista opcji do porównania (min. 2)",
+            items: {
+              type: "object",
+              properties: {
+                name: str("Nazwa opcji"),
+                scores: { type: "object", description: "Oceny 0-10 dla kryteriów, np. { zysk: 8, szybkosc: 7 }" },
+                probability: num("Szacowane prawdopodobieństwo sukcesu (0-1 lub 0-100%)"),
+                upside: num("Potencjalna korzyść kwotowa przy sukcesie"),
+                downside: num("Potencjalna strata przy niepowodzeniu"),
+                notes: str("Dodatkowa uwaga"),
+              },
+              required: ["name"],
+            },
+          },
+          criteria: {
+            type: "array",
+            description: "Kryteria i ich wagi (np. [{ name: 'zysk', weight: 3 }])",
+            items: {
+              type: "object",
+              properties: { name: str("Nazwa kryterium"), weight: num("Waga kryterium (np. 1-5)") },
+              required: ["name"],
+            },
+          },
+          reversible: { type: "boolean", description: "Czy decyzja jest łatwo odwracalna (drzwi dwukierunkowe)" },
+        },
+        ["goal", "options"],
+      ),
+    },
+    run: async (args) => {
+      const { evaluateDecisionMatrix } = await import("./polymathSkills");
+      return evaluateDecisionMatrix(args);
+    },
+  },
+  {
+    def: {
+      name: "mental_model_advisor",
+      description: "Dobierz najtrafniejsze modele mentalne (z bazy 66 modeli: Płot Chestertona, Prawo Goodharta, Strategia Sztangi, ZOPA, Ergodyczność itd.) i wykryj pułapki poznawcze w opisanym dylemacie.",
+      input_schema: obj(
+        {
+          problem: str("Opis problemu, decyzji lub sytuacji do przeanalizowania"),
+          maxModels: num("Liczba modeli mentalnych (2–6, domyślnie 4)"),
+        },
+        ["problem"],
+      ),
+    },
+    run: async (args) => {
+      const { adviseMentalModels } = await import("./polymathSkills");
+      return adviseMentalModels(args);
+    },
+  },
+  {
+    def: {
+      name: "financial_calculator",
+      description: "Precyzyjny kalkulator finansowy: 1) `compound` (procent składany + podatek Belki + realna siła nabywcza po inflacji), 2) `loan` (rata równa kredytu, suma odsetek i oszczędność z nadpłat), 3) `vat_b2b` (Netto↔Brutto VAT, marża vs narzut, próg rentowności Break-Even).",
+      input_schema: obj({
+        mode: str("Tryb obliczeń: compound | loan | vat_b2b"),
+        initial: num("Kapitał początkowy PLN (dla compound)"),
+        monthly: num("Miesięczna dopłata PLN (dla compound)"),
+        principal: num("Kwota kredytu PLN (dla loan)"),
+        extraMonthlyPayment: num("Miesięczna nadpłata kredytu PLN (dla loan)"),
+        annualRatePct: num("Oprocentowanie roczne w % (np. 7.5)"),
+        years: num("Okres w latach"),
+        months: num("Okres w miesiącach (opcjonalnie zamiast lat)"),
+        inflationPct: num("Średnia roczna inflacja w % (dla compound)"),
+        amount: num("Kwota faktury/ceny PLN (dla vat_b2b)"),
+        amountType: str("netto lub brutto (dla vat_b2b)"),
+        vatRatePct: num("Stawka VAT w % — np. 23, 8, 5, 0"),
+        unitCost: num("Koszt jednostkowy netto PLN (do marży i narzutu)"),
+        fixedCosts: num("Miesięczne koszty stałe PLN (do progu Break-Even)"),
+      }),
+    },
+    run: async (args) => {
+      const { runFinancialCalculator } = await import("./polymathSkills");
+      return runFinancialCalculator(args);
+    },
+  },
+  {
+    def: {
+      name: "unit_and_time_converter",
+      description: "Konwerter 45+ jednostek fizycznych i cyfrowych (długość, masa, temperatura °C/°F/K, prędkość, powierzchnia, objętość, energia kWh/kcal, moc kW/KM, ciśnienie bar/PSI, dane MB/GB/TB + czas transferu Mb/s) oraz kalkulator dni kalendarzowych/roboczych i stref czasowych świata.",
+      input_schema: obj({
+        value: num("Wartość liczbowa do przeliczenia"),
+        from: str("Jednostka źródłowa (np. kmh, c, kwh, gb, lb, mi, ha, bar)"),
+        to: str("Jednostka docelowa (np. ms, f, kcal, mb, kg, km, m2, psi)"),
+        speedMbps: num("Opcjonalna prędkość łącza Mb/s dla czasu pobrania pliku"),
+        dateA: str("Data początkowa RRRR-MM-DD (dla obliczeń na datach)"),
+        dateB: str("Data końcowa RRRR-MM-DD (różnica dni i dni roboczych)"),
+        addDays: num("Dodaj/odejmij liczbę dni od dateA"),
+        toTz: str("Docelowa strefa czasowa IANA, np. America/New_York, Asia/Tokyo, UTC"),
+        isoTime: str("Opcjonalny czas ISO do konwersji strefy"),
+      }),
+    },
+    run: async (args) => {
+      const { convertUnitsAndTime } = await import("./polymathSkills");
+      return convertUnitsAndTime(args);
+    },
+  },
+  {
+    def: {
+      name: "data_swiss_knife",
+      description: "Szwajcarski Scyzoryk Danych: 1) `stats` (suma, średnia, mediana, P95, odchylenie standardowe z liczb), 2) `validate_pl` (walidacja sum kontrolnych NIP, REGON, PESEL i rachunku IBAN/NRB), 3) `json_repair` (naprawa i formatowanie JSON), 4) `csv_to_md` / `json_to_csv`.",
+      input_schema: obj({
+        operation: str("Operacja: stats | validate_pl | nip | regon | pesel | iban | json_repair | csv_to_md | json_to_csv"),
+        data: str("Dane tekstowe, numer NIP/PESEL/IBAN, JSON lub CSV"),
+        numbers: { type: "array", items: { type: "number" }, description: "Opcjonalna tablica liczb do statystyki" },
+      }),
+    },
+    run: async (args) => {
+      const { runDataSwissKnife } = await import("./polymathSkills");
+      return runDataSwissKnife(args);
+    },
+  },
+  {
+    def: {
+      name: "dev_codec_inspector",
+      description: "Inspektor Deweloperski (100% offline): dekodowanie i sprawdzanie wygasania tokenów JWT (`jwt_decode`), Base64 UTF-8 (`base64_encode`/`base64_decode`), URL codec, skrót kryptograficzny `sha256`, generator `uuid`, wyjaśnianie wyrażeń `cron_explain` oraz tester `regex_test`.",
+      input_schema: obj({
+        operation: str("Operacja: jwt_decode | base64_encode | base64_decode | url_encode | url_decode | sha256 | uuid | cron_explain | regex_test"),
+        text: str("Tekst wejściowy, token JWT lub wyrażenie Cron"),
+        pattern: str("Wzorzec wyrażenia regularnego (dla regex_test)"),
+        flags: str("Flagi regex (np. gi)"),
+        sample: str("Tekst próbki do przetestowania regexem"),
+        count: num("Liczba UUID do wygenerowania (1–10)"),
+      }),
+    },
+    run: async (args) => {
+      const { runDevCodecInspector } = await import("./polymathSkills");
+      return runDevCodecInspector(args);
+    },
+  },
+  {
+    def: {
+      name: "text_intelligence",
+      description: "Inteligencja Tekstu i Audytor Umów: statystyki czytania/mowy, wyłuskiwanie kwot/terminów/zobowiązań oraz skaner czerwonych flag w umowach i ofertach (kary umowne, brak limitu odpowiedzialności, auto-przedłużenie, zakaz konkurencji, prawa autorskie) z gotowymi bezpiecznymi poprawkami.",
+      input_schema: obj(
+        {
+          text: str("Treść umowy, oferty, pisma lub artykułu"),
+          mode: str("Tryb: auto | contract_audit | extract_actions | summary_stats"),
+        },
+        ["text"],
+      ),
+    },
+    run: async (args) => {
+      const { analyzeTextIntelligence } = await import("./polymathSkills");
+      return analyzeTextIntelligence(args);
+    },
+  },
+  {
+    def: {
+      name: "negotiation_playbook",
+      description: "Strateg Negocjacji (Chris Voss + Harvard): wylicza Kotwicę otwarcia, próg Walk-Away, strefę ZOPA, drabinę ustępstw oraz gotowy skrypt rozmowy z empatią taktyczną i pytaniami kalibrowanymi.",
+      input_schema: obj(
+        {
+          role: str("Twoja rola: seller (sprzedający/zleceniobiorca/podwyżka) lub buyer (kupujący)"),
+          targetPrice: num("Twój docelowy wynik finansowy"),
+          walkAwayPrice: num("Twój nieprzekraczalny próg odejścia od stołu"),
+          counterpartyOffer: num("Opcjonalna kwota zaproponowana przez drugą stronę"),
+          batna: str("Twoja najlepsza alternatywa (plan B), jeśli nie dojdzie do umowy"),
+          context: str("Krótki opis przedmiotu negocjacji"),
+        },
+        ["targetPrice"],
+      ),
+    },
+    run: async (args) => {
+      const { buildNegotiationPlaybook } = await import("./polymathSkills");
+      return buildNegotiationPlaybook(args);
+    },
+  },
+  {
+    def: {
+      name: "feynman_tutor",
+      description: "Mistrzowski Tutor Feynmana: rozkłada trudne pojęcie na prostą intuicję, analogię fizyczną, pytania obnażające luki w rozumieniu i plan powtórek (opcjonalnie zapisuje fiszki SM-2 przy `saveFlashcards: true`).",
+      input_schema: obj(
+        {
+          topic: str("Pojęcie lub temat do głębokiego zrozumienia"),
+          saveFlashcards: { type: "boolean", description: "Czy zapisać od razu 2 fiszki kontrolne SM-2" },
+        },
+        ["topic"],
+      ),
+    },
+    run: async (args) => {
+      const { buildFeynmanLesson } = await import("./polymathSkills");
+      return buildFeynmanLesson(args);
     },
   },
 ];
@@ -2065,9 +3106,34 @@ export function unregisterTool(name: string): boolean {
   return true;
 }
 
+const CLOUD_READ_TOOLS = new Set<string>([
+  "web_research",
+  "local_research_agent",
+  "get_weather",
+  "get_news",
+  "get_markets",
+  "find_leads",
+  "preview_lead_candidates",
+  "gmail_search",
+  "gmail_read",
+  "gdrive_list",
+  "gdrive_read",
+  "gdrive_sync_knowledge",
+  "gcal_list",
+  "gcal_day",
+  "salesos_sync",
+  "salesos_stats",
+]);
+
 export async function runTool(name: string, input: unknown): Promise<string> {
   const fn = executors[name];
   if (!fn) return `Nieznane narzędzie: ${name}`;
+
+  if (store.settings.onDeviceOnly && CLOUD_READ_TOOLS.has(name)) {
+    const blockedMsg = `Tryb on-device jest włączony — narzędzie sieciowe „${name}” zostało zablokowane dla ochrony prywatności.`;
+    audit({ tool: name, input, output: blockedMsg, status: "denied" });
+    return formatAgentErrorRecovery(name, blockedMsg);
+  }
 
   // Bramka uprawnień (write/outbound wymagają zgody; read przechodzi).
   const allowed = await requestConsent(name, input);
@@ -2076,6 +3142,7 @@ export async function runTool(name: string, input: unknown): Promise<string> {
     return "Anulowano — użytkownik nie wyraził zgody na tę akcję.";
   }
 
+  const headBefore = peekUndoHead(name);
   emitStep(name);
   try {
     const out = await fn(input);
@@ -2084,13 +3151,14 @@ export async function runTool(name: string, input: unknown): Promise<string> {
       input,
       output: typeof out === "string" ? out.slice(0, 300) : "",
       status: "ok",
-      undo: captureUndo(name),
+      undo: captureUndo(name, headBefore),
     });
     return out;
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     audit({ tool: name, input, output: msg, status: "error" });
-    return `Błąd narzędzia ${name}: ${msg}`;
+    logError("tool:" + name, e);
+    return formatAgentErrorRecovery(name, e);
   } finally {
     emitStep(null);
   }

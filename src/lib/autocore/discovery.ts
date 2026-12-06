@@ -201,7 +201,7 @@ export function mergeProviderKey(existing: string, added: string): { merged: str
 export function candidateOrderForKey(key: string, endpoint?: string): ProviderId[] {
   const byPrefix = providerCandidatesByPrefix(key);
   if (byPrefix.length) return byPrefix;
-  const others: ProviderId[] = ["mistral", "cohere", "openrouter", "groq", "cerebras", "gemini", "anthropic", "nvidia", "github"];
+  const others: ProviderId[] = ["mistral", "cohere", "together", "openrouter", "groq", "cerebras", "gemini", "anthropic", "nvidia", "github"];
   return endpoint?.trim() ? ["modal", ...others] : others;
 }
 

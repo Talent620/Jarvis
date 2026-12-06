@@ -29,7 +29,7 @@ export function isLowBalance(remaining: number, thresholdUsd: number): boolean {
 /** Pobierz saldo OpenRouter (read-only). Zwraca null przy braku klucza/sieci/błędzie. */
 export async function fetchOpenRouterCredits(apiKey: string): Promise<Credits | null> {
   const key = (apiKey || "").trim();
-  if (!key) return null;
+  if (!key || key === "__jarvis_zero_key__") return null;
   // Deduplikacja: równoległe otwarcia panelu kosztów współdzielą jedno zapytanie.
   return dedupe("orcredits:" + key, () => fetchCreditsRaw(key));
 }

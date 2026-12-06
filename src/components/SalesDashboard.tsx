@@ -17,6 +17,7 @@ import { openSalesOs, syncFromSalesOs, pushLeadsToSalesOs, flushSalesOsOutreach,
 import { copyWithToast, toast } from "../lib/toast";
 import type { Lead, LeadStatus } from "../types";
 import { useEscape } from "../hooks/useEscape";
+import { useModalFocusTrap } from "./Modal";
 import LeadDetail from "./LeadDetail";
 import SalesPlan from "./SalesPlan";
 import { leadBucket, type CrmBucket } from "../lib/crmBuckets";
@@ -61,6 +62,7 @@ function numOrUndef(v: string): number | undefined {
 
 export default function SalesDashboard({ onClose, onWeb, onMoney, onConnections, embedded, bucket }: { onClose: () => void; onWeb?: (ctx?: GrowthContext) => void; onMoney?: () => void; onConnections?: () => void; embedded?: boolean; bucket?: CrmBucket }) {
   useEscape(onClose);
+  const dialogTrap = useModalFocusTrap();
   const { data, settings } = useStore();
   const leads = useMemo(() => data.leads || [], [data.leads]);
   const [filter, setFilter] = useState<LeadStatus | "all" | "call" | "emailed">("all");
@@ -387,15 +389,15 @@ export default function SalesDashboard({ onClose, onWeb, onMoney, onConnections,
         <div className="panel-body">
           <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
             <div className="journal-card" style={{ flex: 1, margin: 0, textAlign: "center" }}>
-              <div style={{ fontSize: 22, fontFamily: "Orbitron", color: "var(--gold)" }}>{stats.potential} zł</div>
+              <div className="num-tab" style={{ fontSize: 22, fontWeight: 600, color: "var(--gold)" }}>{stats.potential} zł</div>
               <div className="muted" style={{ fontSize: 11 }}>potencjał w toku</div>
             </div>
             <div className="journal-card" style={{ flex: 1, margin: 0, textAlign: "center" }}>
-              <div style={{ fontSize: 22, fontFamily: "Orbitron", color: "var(--ok, #58e08a)" }}>{stats.earned} zł</div>
+              <div className="num-tab" style={{ fontSize: 22, fontWeight: 600, color: "var(--ok, #58e08a)" }}>{stats.earned} zł</div>
               <div className="muted" style={{ fontSize: 11 }}>zarobione ({stats.won})</div>
             </div>
             <div className="journal-card" style={{ flex: 1, margin: 0, textAlign: "center" }}>
-              <div style={{ fontSize: 22, fontFamily: "Orbitron", color: "var(--cyan, #6ce7ff)" }}>{sentTodayCount(data.sentMail || [])}</div>
+              <div className="num-tab" style={{ fontSize: 22, fontWeight: 600, color: "var(--cyan, #6ce7ff)" }}>{sentTodayCount(data.sentMail || [])}</div>
               <div className="muted" style={{ fontSize: 11 }}>✉ wysłane dziś</div>
             </div>
           </div>
@@ -421,19 +423,20 @@ export default function SalesDashboard({ onClose, onWeb, onMoney, onConnections,
 
           {/* 🎯 Następny ruch — wyjaśnialna rekomendacja ICP (score + powód + akcja). Klik → teczka. */}
           {nextMove && (
-            <div
+            <button
+              type="button"
               onClick={() => setOpenLead(nextMove.l.id)}
-              style={{ cursor: "pointer", marginBottom: 10, padding: "8px 12px", borderRadius: 10, border: "1px solid var(--cyan, #6ce7ff)", background: "color-mix(in srgb, var(--cyan, #6ce7ff) 8%, transparent)" }}
+              style={{ display: "block", width: "100%", textAlign: "left", fontFamily: "inherit", color: "inherit", cursor: "pointer", marginBottom: 10, padding: "8px 12px", borderRadius: 10, border: "1px solid var(--cyan, #6ce7ff)", background: "rgba(108, 231, 255, 0.08)" }}
               title={`Pewność ${Math.round(nextMove.icp.confidence * 100)}%${nextMove.icp.topReasons.length ? " · " + nextMove.icp.topReasons.join(", ") : ""}`}
             >
-              <div style={{ fontSize: 13 }}>
+              <span style={{ display: "block", fontSize: 13 }}>
                 🎯 Następny ruch: <b>{NEXT_ACTION_LABEL[nextMove.icp.bestNextAction]}</b> — {nextMove.l.company}
                 <span className="muted" style={{ marginLeft: 6, fontSize: 12 }}>ICP {nextMove.icp.score}/100</span>
-              </div>
+              </span>
               {nextMove.icp.topReasons.length > 0 && (
-                <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>{nextMove.icp.topReasons.map((r) => "✓ " + r).join("  ")}</div>
+                <span className="muted" style={{ display: "block", fontSize: 11, marginTop: 2 }}>{nextMove.icp.topReasons.map((r) => "✓ " + r).join("  ")}</span>
               )}
-            </div>
+            </button>
           )}
 
           {/* 💸 ROI kampanii — z realnego store: przychód wygranych leadów przypięty do kampanii. */}
@@ -508,13 +511,13 @@ export default function SalesDashboard({ onClose, onWeb, onMoney, onConnections,
           </button>
           {bulkMsg && <p className="muted" style={{ fontSize: 13, marginTop: 6 }}>{bulkMsg}</p>}
 
-          <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-            <button className="btn primary" style={{ flex: 1 }} onClick={() => setShowPlan(true)}>
+          <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+            <button className="btn primary" style={{ flex: "1 1 180px", marginTop: 0 }} onClick={() => setShowPlan(true)}>
               🎯 Plan na dziś{todoCount ? ` (${todoCount})` : ""}
             </button>
-            <button className="btn" onClick={() => setShowImport((v) => !v)} title="Wklej listę firm">📥 Import</button>
-            <button className="btn" onClick={exportCsv} title="Eksport do Excela/Arkuszy">📤 CSV</button>
-            <button className="btn" onClick={exportLora} title="Dane treningowe LoRA Twój głos (zanonimizowane)">🧠 Trening</button>
+            <button className="btn" style={{ width: "auto", marginTop: 0 }} onClick={() => setShowImport((v) => !v)} title="Wklej listę firm">📥 Import</button>
+            <button className="btn" style={{ width: "auto", marginTop: 0 }} onClick={exportCsv} title="Eksport do Excela/Arkuszy">📤 CSV</button>
+            <button className="btn" style={{ width: "auto", marginTop: 0 }} onClick={exportLora} title="Dane treningowe LoRA Twój głos (zanonimizowane)">🧠 Trening</button>
           </div>
           {(store.settings.salesOsUrl || "").trim() && (
             <div className="sales-os-actions">
@@ -560,9 +563,9 @@ export default function SalesDashboard({ onClose, onWeb, onMoney, onConnections,
                 placeholder={"Wklej listę firm — jedna na linię, albo z danymi:\nSalon Ola, 600100200, biuro@ola.pl, Kraków\nWarsztat Marek; 501502503; Wrocław"}
                 className="ta" style={{ minHeight: "14vh", fontSize: 13 }}
               />
-              <div style={{ display: "flex", gap: 8 }}>
-                <button className="btn primary" style={{ flex: 1 }} onClick={doImport}>✅ Importuj</button>
-                <button className="btn" onClick={() => { setShowImport(false); setImportText(""); }}>Anuluj</button>
+              <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                <button className="btn primary" style={{ flex: 1, marginTop: 0 }} onClick={doImport}>✅ Importuj</button>
+                <button className="btn" style={{ width: "auto", marginTop: 0 }} onClick={() => { setShowImport(false); setImportText(""); }}>Anuluj</button>
               </div>
               <p className="muted" style={{ fontSize: 11, marginTop: 4 }}>
                 Rozpoznaję telefon, e-mail, stronę i miasto automatycznie. Obsługuję też CSV z nagłówkiem (Firma, Telefon, E-mail, Miasto).
@@ -727,10 +730,13 @@ export default function SalesDashboard({ onClose, onWeb, onMoney, onConnections,
 
   return (
     <div className="sheet" onClick={onClose}>
-      <div className="panel" onClick={(e) => e.stopPropagation()}>
+      <div {...dialogTrap} className="panel panel-xl" role="dialog" aria-modal="true" aria-label="Pulpit Sprzedaży" onClick={(e) => e.stopPropagation()}>
         <div className="panel-head">
           <div className="grabber" />
-          <h2>📈 Pulpit Sprzedaży</h2>
+          <div className="panel-head-row">
+            <h2>📈 Pulpit Sprzedaży</h2>
+            <button type="button" className="panel-close" onClick={onClose} aria-label="Zamknij" title="Zamknij (Esc)">×</button>
+          </div>
         </div>
         {inner}
         <div className="panel-foot">

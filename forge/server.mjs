@@ -1,0 +1,789 @@
+#!/usr/bin/env node
+/**
+ * JARVIS FORGE — Lokalny serwer HTTP + SSE (Loopback-only, 127.0.0.1:3220).
+ *
+ * Wzorowany na utwardzonym `site-os/server.mjs`:
+ * - Wyłącznie loopback (`127.0.0.1`), ochrona przed DNS rebinding (`Host`),
+ *   brak akceptacji `Origin: null` i obcych originów, wymagany nagłówek `X-Forge-Client`,
+ *   losowy token sesyjny zapisywany w `.jarvis-forge/runtime/connection.json` (dla Electrona IPC).
+ * - Twardy limit klientów SSE (`MAX_SSE_CLIENTS = 16`) i czyste zwalnianie timerów.
+ * - Klucze API przekazane z UI Jarvisa w `POST /api/runs` żyją wyłącznie w pamięci RAM na czas runu
+ *   i NIGDY nie są zapisywane w logach, checkpointach ani pamięci doświadczeń.
+ */
+import crypto from "node:crypto";
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { atomicWriteFile, redactDeep, safeEqual } from "./security.mjs";
+import { buildRepoMap, scanRepository } from "./repo-intel.mjs";
+import { createExperienceMemory } from "./memory.mjs";
+import { createProviderPool } from "./providers.mjs";
+import { verifyModalPromoStatus } from "./budget.mjs";
+import { createForgeStore, executeCompetitiveForgeRun, executeForgeRun, rollbackForgeRun } from "./engine.mjs";
+import {
+  decideAutopilotMission,
+  enforceBudgetPolicyGuard,
+  executeAutopilotMission,
+  planAutopilotMission,
+  resumeAutopilotMission,
+} from "./autopilot.mjs";
+
+const VERSION = "1.1.0";
+const MAX_BODY_BYTES = 1_500_000;
+const MAX_SSE_CLIENTS = Math.max(4, Number(process.env.FORGE_MAX_SSE_CLIENTS || 16));
+const ALLOWED_CLIENTS = new Set(["jarvis-ui", "cli", "electron"]);
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
+
+function isLoopbackAddress(addr) {
+  const ip = String(addr || "");
+  return ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1";
+}
+
+function isLocalOrigin(origin) {
+  if (!origin) return true;
+  if (origin === "null") return false;
+  try {
+    const u = new URL(origin);
+    return (u.protocol === "http:" || u.protocol === "https:") && LOOPBACK_HOSTS.has(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+function isAllowedHostHeader(hostHeader) {
+  if (!hostHeader) return false;
+  const host = String(hostHeader).trim().toLowerCase().replace(/:\d+$/, "");
+  return LOOPBACK_HOSTS.has(host);
+}
+
+function corsHeaders(req) {
+  const origin = req.headers.origin;
+  const headers = {
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, X-Forge-Token, X-Forge-Client, Authorization",
+    Vary: "Origin",
+  };
+  if (origin && isLocalOrigin(origin)) {
+    headers["Access-Control-Allow-Origin"] = origin;
+  }
+  return headers;
+}
+
+function isTrustedSessionRequest(req) {
+  if (!isLoopbackAddress(req.socket?.remoteAddress)) return false;
+  if (!isAllowedHostHeader(req.headers.host)) return false;
+  if (req.headers["x-forwarded-for"] || req.headers["cf-connecting-ip"] || req.headers.forwarded) return false;
+  const client = String(req.headers["x-forge-client"] || "").trim().toLowerCase();
+  if (!ALLOWED_CLIENTS.has(client)) return false;
+  if (!isLocalOrigin(req.headers.origin)) return false;
+  return true;
+}
+
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    let raw = "";
+    let size = 0;
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        req.destroy();
+        reject(new Error("Payload przekracza limit 1.5 MB."));
+        return;
+      }
+      raw += chunk.toString("utf8");
+    });
+    req.on("end", () => {
+      if (!raw.trim()) { resolve({}); return; }
+      try { resolve(JSON.parse(raw)); } catch { reject(new Error("Niepoprawny JSON w treści żądania.")); }
+    });
+    req.on("error", reject);
+  });
+}
+
+function sendJson(req, res, status, payload) {
+  const safe = redactDeep(payload).value;
+  const body = JSON.stringify(safe, null, 2);
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    ...corsHeaders(req),
+  });
+  res.end(body);
+}
+
+/** Utwórz instancję serwera Jarvis Forge (eksportowalne do testów integracyjnych bez zamykania procesu). */
+export function createForgeServer({
+  defaultRepoRoot = process.cwd(),
+  port = Number(process.env.FORGE_PORT || 3220),
+  host = "127.0.0.1",
+  runtimeDir = process.env.FORGE_RUNTIME_DIR || path.join(defaultRepoRoot, ".jarvis-forge", "runtime"),
+  providerPool: injectedPool = null,
+} = {}) {
+  const rootDefault = path.resolve(defaultRepoRoot);
+  const token = crypto.randomBytes(24).toString("hex");
+  const pool = injectedPool || createProviderPool({ memory: createExperienceMemory(rootDefault) });
+  const activeRuns = new Map(); // runId -> { controller, pauseRequested, repoRoot }
+  const sseClients = new Set(); // { res, runId, keepAlive }
+
+  const broadcastSse = (runId, event, state) => {
+    const payload = `event: ${event.type}\ndata: ${JSON.stringify(redactDeep({ event, state }).value)}\n\n`;
+    for (const client of [...sseClients]) {
+      if (client.runId && client.runId !== runId) continue;
+      try {
+        if (client.res.writableEnded || client.res.destroyed) {
+          clearInterval(client.keepAlive);
+          sseClients.delete(client);
+          continue;
+        }
+        client.res.write(payload);
+      } catch {
+        clearInterval(client.keepAlive);
+        sseClients.delete(client);
+      }
+    }
+  };
+
+  const resolveRepoRoot = (requested, { initiatedBy = "user" } = {}) => {
+    const candidate = requested ? path.resolve(String(requested)) : rootDefault;
+    if (!fs.existsSync(candidate) || !fs.statSync(candidate).isDirectory()) {
+      throw new Error(`Katalog repozytorium nie istnieje: ${candidate}`);
+    }
+    if (initiatedBy === "agent") {
+      const realDefault = fs.realpathSync(rootDefault);
+      const realCandidate = fs.realpathSync(candidate);
+      const rel = path.relative(realDefault, realCandidate);
+      if (rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+        const err = new Error(
+          `Odmowa bezpieczeństwa: agent nie może samodzielnie przełączać repoPath poza domyślne repozytorium ("${rootDefault}").`,
+        );
+        err.code = "REPO_ESCAPE_BLOCKED";
+        throw err;
+      }
+    }
+    return candidate;
+  };
+
+  const isAuthorized = (req) => {
+    if (!isLoopbackAddress(req.socket?.remoteAddress) || !isAllowedHostHeader(req.headers.host)) return false;
+    const bearer = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "").trim();
+    const headerTok = String(req.headers["x-forge-token"] || "").trim();
+    return safeEqual(headerTok, token) || safeEqual(bearer, token);
+  };
+
+  const server = http.createServer(async (req, res) => {
+    let urlObj;
+    try {
+      urlObj = new URL(req.url || "/", "http://127.0.0.1");
+    } catch {
+      sendJson(req, res, 400, { ok: false, error: "Nieprawidłowy adres URL żądania." });
+      return;
+    }
+    const pathname = urlObj.pathname;
+
+    if (req.method === "OPTIONS") {
+      res.writeHead(204, corsHeaders(req));
+      res.end();
+      return;
+    }
+
+    if (!isLoopbackAddress(req.socket?.remoteAddress) || !isAllowedHostHeader(req.headers.host)) {
+      sendJson(req, res, 403, { ok: false, error: "Dostęp do Jarvis Forge jest ograniczony wyłącznie do lokalnego loopback (127.0.0.1)." });
+      return;
+    }
+
+    if (req.method === "GET" && pathname === "/api/health") {
+      const store = createForgeStore(rootDefault);
+      const mem = createExperienceMemory(rootDefault).getSnapshot();
+      sendJson(req, res, 200, {
+        ok: true,
+        name: "JARVIS Forge",
+        version: VERSION,
+        defaultRepoRoot: rootDefault,
+        hardware: pool.hardware,
+        activeRuns: activeRuns.size,
+        storedRuns: store.listRuns(50).length,
+        lessonsCount: mem.lessons.length,
+        decisionsCount: mem.decisions.length,
+      });
+      return;
+    }
+
+    if (req.method === "GET" && pathname === "/api/session") {
+      if (!isTrustedSessionRequest(req)) {
+        sendJson(req, res, 403, { ok: false, error: "Odmowa sesji — wymagany zaufany lokalny klient (X-Forge-Client)." });
+        return;
+      }
+      res.writeHead(200, {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+        ...corsHeaders(req),
+      });
+      res.end(JSON.stringify({ ok: true, token, defaultRepoRoot: rootDefault, version: VERSION }));
+      return;
+    }
+
+    // Wszystkie poniższe trasy wymagają tokenu sesyjnego
+    if (!isAuthorized(req)) {
+      sendJson(req, res, 401, { ok: false, error: "Wymagany poprawny token X-Forge-Token." });
+      return;
+    }
+
+    try {
+      if (req.method === "GET" && pathname === "/api/providers") {
+        const costPolicy = urlObj.searchParams.get("costPolicy") || "zero_cost";
+        const probe = urlObj.searchParams.get("probe") !== "0";
+        const targetRepo = urlObj.searchParams.get("path") ? resolveRepoRoot(urlObj.searchParams.get("path")) : rootDefault;
+        const providers = await pool.getProviderMatrix({
+          costPolicy,
+          probeLocal: probe,
+          memoryOverride: createExperienceMemory(targetRepo),
+        });
+        sendJson(req, res, 200, { ok: true, hardware: pool.hardware, costPolicy, providers });
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/providers/status") {
+        const body = await readJsonBody(req);
+        const costPolicy = String(body.costPolicy || "zero_cost");
+        const targetRepo = body.repoPath ? resolveRepoRoot(body.repoPath) : rootDefault;
+        const providers = await pool.getProviderMatrix({
+          costPolicy,
+          overrideKeys: body.providerKeys || {},
+          probeLocal: body.probe !== false,
+          memoryOverride: createExperienceMemory(targetRepo),
+        });
+        sendJson(req, res, 200, { ok: true, hardware: pool.hardware, costPolicy, providers });
+        return;
+      }
+
+      if (req.method === "GET" && pathname === "/api/repo/inspect") {
+        const targetRepo = resolveRepoRoot(urlObj.searchParams.get("path"));
+        const query = urlObj.searchParams.get("query") || "";
+        const idx = scanRepository(targetRepo);
+        const map = buildRepoMap(idx, { query, maxChars: 4500 });
+        sendJson(req, res, 200, {
+          ok: true,
+          repoRoot: targetRepo,
+          profile: idx.profile,
+          totalFiles: idx.totalFiles,
+          edgeCount: idx.edgeCount,
+          coreModules: idx.coreModules,
+          repoMap: map.text,
+        });
+        return;
+      }
+
+      if (req.method === "GET" && pathname === "/api/memory") {
+        const targetRepo = resolveRepoRoot(urlObj.searchParams.get("path"));
+        const mem = createExperienceMemory(targetRepo);
+        sendJson(req, res, 200, { ok: true, repoRoot: targetRepo, memory: mem.getSnapshot() });
+        return;
+      }
+
+      if (req.method === "GET" && pathname === "/api/budget/modal") {
+        const status = verifyModalPromoStatus();
+        sendJson(req, res, 200, { ok: true, modalPromoStatus: status });
+        return;
+      }
+
+      if (req.method === "GET" && pathname === "/api/runs") {
+        const targetRepo = resolveRepoRoot(urlObj.searchParams.get("path"));
+        const store = createForgeStore(targetRepo);
+        sendJson(req, res, 200, { ok: true, repoRoot: targetRepo, runs: store.listRuns(30) });
+        return;
+      }
+
+      // --- AUTOPILOT ORCHESTRATOR (ZERO-CONFIG UNIFIED EXECUTION) ---
+      if (req.method === "POST" && pathname === "/api/autopilot/plan") {
+        const body = await readJsonBody(req);
+        const goal = String(body.goal || "").trim();
+        if (!goal) {
+          sendJson(req, res, 400, { ok: false, error: "Podaj cel zadania (pole 'goal')." });
+          return;
+        }
+        const initiatedBy = body.initiatedBy === "agent" ? "agent" : "user";
+        const targetRepo = resolveRepoRoot(body.repoPath, { initiatedBy });
+        const plan = await planAutopilotMission({
+          goal,
+          repoRoot: targetRepo,
+          providerPool: pool,
+          costPolicy: String(body.costPolicy || "zero_cost"),
+          promoBudget: body.promoBudget || null,
+          overrideKeys: body.providerKeys || {},
+          allowCompetitive: body.allowCompetitive === true,
+          approvals: body.approvals || {},
+          initiatedBy,
+          userApprovedPaid: body.userApprovedPaid === true,
+          maxDurationMs: body.maxDurationMs ? Number(body.maxDurationMs) : null,
+          maxIterations: body.maxIterations ? Number(body.maxIterations) : null,
+          maxRepairCycles: body.maxRepairCycles ? Number(body.maxRepairCycles) : null,
+          useWorktree: typeof body.useWorktree === "boolean" ? body.useWorktree : null,
+          verifyCommands: Array.isArray(body.verifyCommands) ? body.verifyCommands : null,
+          probeLocal: body.probe !== false,
+        });
+        sendJson(req, res, 200, { ok: true, plan });
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/autopilot/run") {
+        const body = await readJsonBody(req);
+        const goal = String(body.goal || "").trim();
+        if (!goal) {
+          sendJson(req, res, 400, { ok: false, error: "Podaj cel zadania (pole 'goal')." });
+          return;
+        }
+        const initiatedBy = body.initiatedBy === "agent" ? "agent" : "user";
+        const targetRepo = resolveRepoRoot(body.repoPath, { initiatedBy });
+        const requestedPolicy = String(body.costPolicy || "zero_cost");
+        const policyCheck = enforceBudgetPolicyGuard({
+          requestedPolicy,
+          requestedPromoBudget: body.promoBudget || null,
+          initiatedBy,
+          userApprovedPaid: body.userApprovedPaid === true,
+        });
+
+        // Ochrona współbieżności na tym samym repo bez izolacji worktree (także w katalogach bez .git)
+        const hasGitDir = fs.existsSync(path.join(targetRepo, ".git"));
+        const effectiveUseWorktree = body.useWorktree === true ? hasGitDir : (body.useWorktree !== false && hasGitDir);
+        if (!effectiveUseWorktree) {
+          const conflicting = [...activeRuns.entries()].find(([, meta]) => meta.repoRoot === targetRepo && !meta.useWorktree);
+          if (conflicting) {
+            sendJson(req, res, 409, {
+              ok: false,
+              error: `W katalogu "${targetRepo}" trwa już aktywne zadanie (${conflicting[0]}). Poczekaj lub włącz worktree.`,
+            });
+            return;
+          }
+        }
+
+        const controller = new AbortController();
+        const runControl = { controller, pauseRequested: false, repoRoot: targetRepo, useWorktree: effectiveUseWorktree };
+        let assignedId = null;
+        let resolvedResult = null;
+        let settled = false;
+
+        const promise = executeAutopilotMission({
+          goal,
+          repoRoot: targetRepo,
+          providerPool: pool,
+          costPolicy: policyCheck.costPolicy,
+          promoBudget: policyCheck.promoBudget,
+          overrideKeys: body.providerKeys || {},
+          allowCompetitive: body.allowCompetitive === true,
+          approvals: body.approvals || {},
+          initiatedBy,
+          userApprovedPaid: body.userApprovedPaid === true,
+          maxDurationMs: body.maxDurationMs ? Number(body.maxDurationMs) : null,
+          maxIterations: body.maxIterations ? Number(body.maxIterations) : null,
+          maxRepairCycles: body.maxRepairCycles ? Number(body.maxRepairCycles) : null,
+          useWorktree: typeof body.useWorktree === "boolean" ? body.useWorktree : null,
+          verifyCommands: Array.isArray(body.verifyCommands) ? body.verifyCommands : null,
+          probeLocal: body.probe !== false,
+          signal: controller.signal,
+          shouldPause: () => runControl.pauseRequested,
+          onEvent: (ev, st) => {
+            if (!assignedId && st?.id) {
+              assignedId = st.id;
+              runControl.useWorktree = Boolean(st.worktreePath);
+              if (st.status !== "waiting_approval" && st.status !== "blocked") {
+                activeRuns.set(st.id, runControl);
+              }
+            }
+            if (st?.id) broadcastSse(st.id, ev, st);
+          },
+        }).then((r) => {
+          resolvedResult = r;
+          return r;
+        }).finally(() => {
+          settled = true;
+          if (assignedId) activeRuns.delete(assignedId);
+        });
+
+        if (body.wait === true) {
+          const result = await promise;
+          sendJson(req, res, 200, {
+            ok: result.ok,
+            verdict: result.verdict,
+            status: result.status,
+            decisionRequired: result.decisionRequired,
+            missionPlan: result.missionPlan,
+            run: result.run,
+            competitive: result.competitive,
+          });
+          return;
+        }
+
+        const deadline = Date.now() + 2000;
+        while (!assignedId && !settled && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 25));
+        }
+        if (settled && resolvedResult) {
+          sendJson(req, res, 200, {
+            ok: resolvedResult.ok,
+            runId: resolvedResult.run?.id || assignedId,
+            verdict: resolvedResult.verdict,
+            status: resolvedResult.status,
+            decisionRequired: resolvedResult.decisionRequired,
+            missionPlan: resolvedResult.missionPlan,
+            run: resolvedResult.run,
+            competitive: resolvedResult.competitive,
+          });
+          return;
+        }
+        const store = createForgeStore(targetRepo);
+        const snapshot = assignedId ? store.loadRun(assignedId) : null;
+        sendJson(req, res, 202, {
+          ok: true,
+          runId: assignedId,
+          status: snapshot?.status || "scouting",
+          decisionRequired: Boolean(snapshot?.pendingDecision?.required),
+          run: snapshot,
+        });
+        return;
+      }
+
+      const decideMatch = pathname.match(/^\/api\/autopilot\/([A-Za-z0-9._-]+)\/decide$/);
+      if (decideMatch && req.method === "POST") {
+        const [, runId] = decideMatch;
+        const body = await readJsonBody(req);
+        const targetRepo = resolveRepoRoot(body.repoPath || urlObj.searchParams.get("path"));
+        const decision = String(body.decision || "").trim().toLowerCase();
+        const initiatedBy = body.initiatedBy === "agent" ? "agent" : "user";
+        if (initiatedBy === "agent") {
+          sendJson(req, res, 403, { ok: false, code: "SELF_APPROVAL_DENIED", error: "Agent nie może samodzielnie zatwierdzić operacji wymagającej decyzji użytkownika." });
+          return;
+        }
+        const controller = new AbortController();
+        const runControl = { controller, pauseRequested: false, repoRoot: targetRepo, useWorktree: false };
+        if (decision === "approve") activeRuns.set(runId, runControl);
+
+        const promise = decideAutopilotMission({
+          runId,
+          repoRoot: targetRepo,
+          decision,
+          providerPool: pool,
+          overrideKeys: body.providerKeys || {},
+          initiatedBy,
+          userApprovedPaid: body.userApprovedPaid === true,
+          signal: controller.signal,
+          shouldPause: () => runControl.pauseRequested,
+          onEvent: (ev, st) => broadcastSse(st.id, ev, st),
+        }).finally(() => activeRuns.delete(runId));
+
+        if (body.wait === true || decision === "reject") {
+          const result = await promise;
+          sendJson(req, res, 200, { ok: result.ok, verdict: result.verdict, status: result.status, run: result.run });
+          return;
+        }
+        const refreshed = createForgeStore(targetRepo).loadRun(runId);
+        sendJson(req, res, 202, { ok: true, runId, decision: "approve", resumed: true, status: refreshed?.status || "queued", run: refreshed });
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/runs") {
+        const body = await readJsonBody(req);
+        const goal = String(body.goal || "").trim();
+        if (!goal) {
+          sendJson(req, res, 400, { ok: false, error: "Podaj cel zadania (pole 'goal')." });
+          return;
+        }
+        const targetRepo = resolveRepoRoot(body.repoPath);
+        const useWorktree = body.useWorktree === true;
+        // Ochrona współbieżności: 2 zadania bez izolacji worktree NIE mogą modyfikować tego samego katalogu roboczego!
+        if (!useWorktree) {
+          const conflicting = [...activeRuns.entries()].find(([, meta]) => meta.repoRoot === targetRepo && !meta.useWorktree);
+          if (conflicting) {
+            sendJson(req, res, 409, {
+              ok: false,
+              error: `W katalogu "${targetRepo}" trwa już aktywne zadanie (${conflicting[0]}). Użyj useWorktree: true dla równoległej izolacji lub poczekaj na zakończenie.`,
+            });
+            return;
+          }
+        }
+        const policyCheck = enforceBudgetPolicyGuard({
+          requestedPolicy: String(body.costPolicy || "zero_cost"),
+          requestedPromoBudget: body.promoBudget || null,
+          initiatedBy: body.initiatedBy === "agent" ? "agent" : "user",
+          userApprovedPaid: body.userApprovedPaid === true,
+        });
+        const costPolicy = policyCheck.costPolicy;
+        const controller = new AbortController();
+        const runControl = { controller, pauseRequested: false, repoRoot: targetRepo, useWorktree };
+        let assignedId = null;
+
+        // Uruchom asynchronicznie (lub synchronicznie gdy `wait: true` — wygodne w testach/CLI)
+        const promise = executeForgeRun({
+          goal,
+          repoRoot: targetRepo,
+          providerPool: pool,
+          costPolicy,
+          promoBudget: policyCheck.promoBudget,
+          useWorktree,
+          adaptive: body.adaptive !== false,
+          leanSimple: body.leanSimple === true,
+          overrideKeys: body.providerKeys || {},
+          maxIterations: Math.min(30, Math.max(2, Number(body.maxIterations) || 12)),
+          maxRepairCycles: Math.min(6, Math.max(1, Number(body.maxRepairCycles) || 3)),
+          maxDurationMs: Number(body.maxDurationMs) || 0,
+          verifyCommands: Array.isArray(body.verifyCommands) ? body.verifyCommands : null,
+          signal: controller.signal,
+          shouldPause: () => runControl.pauseRequested,
+          onEvent: (ev, st) => {
+            if (!assignedId) {
+              assignedId = st.id;
+              activeRuns.set(st.id, runControl);
+            }
+            broadcastSse(st.id, ev, st);
+          },
+        }).finally(() => {
+          if (assignedId) activeRuns.delete(assignedId);
+        });
+
+        if (body.wait === true) {
+          const finalState = await promise;
+          sendJson(req, res, 200, { ok: true, run: finalState });
+          return;
+        }
+
+        const deadline = Date.now() + 2000;
+        while (!assignedId && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 25));
+        }
+        const store = createForgeStore(targetRepo);
+        const snapshot = assignedId ? store.loadRun(assignedId) : null;
+        sendJson(req, res, 202, { ok: true, runId: assignedId, run: snapshot });
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/runs/competitive") {
+        const body = await readJsonBody(req);
+        const goal = String(body.goal || "").trim();
+        if (!goal) {
+          sendJson(req, res, 400, { ok: false, error: "Podaj cel zadania (pole 'goal')." });
+          return;
+        }
+        const initiatedBy = body.initiatedBy === "agent" ? "agent" : "user";
+        const userApprovedPaid = body.userApprovedPaid === true;
+        const policyCheck = enforceBudgetPolicyGuard({
+          requestedPolicy: String(body.costPolicy || "zero_cost"),
+          requestedPromoBudget: body.promoBudget || null,
+          initiatedBy,
+          userApprovedPaid,
+        });
+        const rawCandidates = Array.isArray(body.candidates) ? body.candidates : [];
+        const safeCandidates = rawCandidates.map((cand) => {
+          if (!cand || typeof cand !== "object") return cand;
+          const candCheck = enforceBudgetPolicyGuard({
+            requestedPolicy: String(cand.costPolicy || policyCheck.costPolicy),
+            requestedPromoBudget: cand.promoBudget ?? policyCheck.promoBudget,
+            initiatedBy,
+            userApprovedPaid,
+          });
+          return {
+            ...cand,
+            costPolicy: candCheck.costPolicy,
+            promoBudget: candCheck.promoBudget,
+          };
+        });
+        const targetRepo = resolveRepoRoot(body.repoPath);
+        const result = await executeCompetitiveForgeRun({
+          goal,
+          repoRoot: targetRepo,
+          providerPool: pool,
+          candidates: safeCandidates,
+          costPolicy: policyCheck.costPolicy,
+          promoBudget: policyCheck.promoBudget,
+          overrideKeys: body.providerKeys || {},
+          maxIterations: Math.min(24, Math.max(2, Number(body.maxIterations) || 12)),
+          maxRepairCycles: Math.min(4, Math.max(1, Number(body.maxRepairCycles) || 2)),
+          maxDurationMs: Number(body.maxDurationMs) || 0,
+          verifyCommands: Array.isArray(body.verifyCommands) ? body.verifyCommands : null,
+          applyWinner: body.applyWinner !== false,
+        });
+        sendJson(req, res, 200, { ok: result.ok, competitive: result });
+        return;
+      }
+
+      const runMatch = pathname.match(/^\/api\/runs\/([A-Za-z0-9._-]+)(?:\/(events|pause|resume|cancel|rollback))?$/);
+      if (runMatch) {
+        const [, runId, action] = runMatch;
+        const targetRepo = resolveRepoRoot(urlObj.searchParams.get("path"));
+        const store = createForgeStore(targetRepo);
+
+        if (!action && req.method === "GET") {
+          const run = store.loadRun(runId);
+          if (!run) { sendJson(req, res, 404, { ok: false, error: "Nie znaleziono zadania." }); return; }
+          sendJson(req, res, 200, { ok: true, run, events: store.readEvents(runId, 150) });
+          return;
+        }
+
+        if (action === "events" && req.method === "GET") {
+          if (sseClients.size >= MAX_SSE_CLIENTS) {
+            res.writeHead(429, { "Content-Type": "application/json", "Retry-After": "5", ...corsHeaders(req) });
+            res.end(JSON.stringify({ ok: false, error: "Przekroczono limit równoległych strumieni SSE." }));
+            return;
+          }
+          res.writeHead(200, {
+            "Content-Type": "text/event-stream; charset=utf-8",
+            "Cache-Control": "no-cache",
+            Connection: "keep-alive",
+            ...corsHeaders(req),
+          });
+          res.write(`event: connected\ndata: ${JSON.stringify({ runId, at: new Date().toISOString() })}\n\n`);
+          const keepAlive = setInterval(() => {
+            if (res.writableEnded || res.destroyed) { clearInterval(keepAlive); sseClients.delete(client); return; }
+            try { res.write(": keep-alive\n\n"); } catch { clearInterval(keepAlive); sseClients.delete(client); }
+          }, 20_000);
+          const client = { res, runId, keepAlive };
+          sseClients.add(client);
+          const cleanup = () => { clearInterval(keepAlive); sseClients.delete(client); };
+          req.on("close", cleanup);
+          res.on("close", cleanup);
+          res.on("error", cleanup);
+          return;
+        }
+
+        if (action === "pause" && req.method === "POST") {
+          const active = activeRuns.get(runId);
+          if (active) active.pauseRequested = true;
+          sendJson(req, res, 200, { ok: true, runId, pauseRequested: Boolean(active) });
+          return;
+        }
+
+        if (action === "cancel" && req.method === "POST") {
+          const active = activeRuns.get(runId);
+          if (active) active.controller.abort();
+          sendJson(req, res, 200, { ok: true, runId, aborted: Boolean(active) });
+          return;
+        }
+
+        if (action === "rollback" && req.method === "POST") {
+          if (activeRuns.has(runId)) {
+            sendJson(req, res, 409, { ok: false, error: `Zadanie "${runId}" jest nadal aktywne — najpierw je anuluj przed wycofaniem zmian.` });
+            return;
+          }
+          const body = await readJsonBody(req);
+          const repoForRollback = resolveRepoRoot(body.repoPath || urlObj.searchParams.get("path"));
+          const resRollback = rollbackForgeRun({ repoRoot: repoForRollback, runId });
+          sendJson(req, res, 200, { ok: true, runId, rollback: resRollback });
+          return;
+        }
+
+        if (action === "resume" && req.method === "POST") {
+          const body = await readJsonBody(req);
+          const repoForResume = resolveRepoRoot(body.repoPath || urlObj.searchParams.get("path"));
+          const savedBefore = createForgeStore(repoForResume).loadRun(runId);
+          if (!savedBefore) {
+            sendJson(req, res, 404, { ok: false, error: `Nie znaleziono zadania "${runId}".` });
+            return;
+          }
+          if (savedBefore.status === "waiting_approval") {
+            sendJson(req, res, 409, {
+              ok: false,
+              code: "APPROVAL_REQUIRED",
+              error: `Zadanie "${runId}" oczekuje na jawną decyzję użytkownika (użyj POST /api/autopilot/${runId}/decide).`,
+            });
+            return;
+          }
+          if (activeRuns.has(runId)) {
+            sendJson(req, res, 409, { ok: false, error: `Zadanie "${runId}" jest już uruchomione.` });
+            return;
+          }
+          const conflicting = [...activeRuns.entries()].find(([, meta]) => meta.repoRoot === repoForResume && !meta.useWorktree);
+          if (conflicting) {
+            sendJson(req, res, 409, {
+              ok: false,
+              error: `W katalogu "${repoForResume}" trwa już aktywne zadanie (${conflicting[0]}).`,
+            });
+            return;
+          }
+          const controller = new AbortController();
+          const runControl = { controller, pauseRequested: false, repoRoot: repoForResume, useWorktree: false };
+          activeRuns.set(runId, runControl);
+          const promise = resumeAutopilotMission({
+            runId,
+            repoRoot: repoForResume,
+            providerPool: pool,
+            overrideKeys: body.providerKeys || {},
+            maxDurationMs: body.maxDurationMs ? Number(body.maxDurationMs) : null,
+            maxIterations: body.maxIterations ? Number(body.maxIterations) : null,
+            signal: controller.signal,
+            shouldPause: () => runControl.pauseRequested,
+            onEvent: (ev, st) => broadcastSse(st.id, ev, st),
+          }).finally(() => activeRuns.delete(runId));
+
+          if (body.wait === true) {
+            const finalRes = await promise;
+            sendJson(req, res, 200, { ok: true, run: finalRes.run, verdict: finalRes.verdict });
+            return;
+          }
+          const refreshed = createForgeStore(repoForResume).loadRun(runId);
+          sendJson(req, res, 202, { ok: true, runId, resumed: true, status: refreshed?.status || "queued", run: refreshed });
+          return;
+        }
+      }
+
+      sendJson(req, res, 404, { ok: false, error: `Nieznana trasa Forge: ${req.method} ${pathname}` });
+    } catch (e) {
+      if (res.headersSent || res.writableEnded) return;
+      const code = e?.code || null;
+      const status =
+        code === "BUDGET_ESCALATION_DENIED" ||
+        code === "PAID_APPROVAL_REQUIRED" ||
+        code === "SELF_APPROVAL_DENIED" ||
+        code === "BUDGET_POLICY_ESCALATION_BLOCKED" ||
+        code === "REPO_ESCAPE_BLOCKED"
+          ? 403
+          : code === "APPROVAL_REQUIRED"
+            ? 409
+            : 400;
+      sendJson(req, res, status, { ok: false, ...(code ? { code } : {}), error: e instanceof Error ? e.message : String(e) });
+    }
+  });
+
+  async function start() {
+    await new Promise((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(port, host, () => resolve());
+    });
+    const addr = server.address();
+    const actualPort = typeof addr === "object" && addr ? addr.port : port;
+    if (runtimeDir) {
+      atomicWriteFile(
+        path.join(runtimeDir, "connection.json"),
+        JSON.stringify({ url: `http://${host}:${actualPort}`, port: actualPort, token, pid: process.pid, startedAt: new Date().toISOString() }, null, 2) + "\n",
+        { mode: 0o600 },
+      );
+    }
+    return { port: actualPort, host, token, url: `http://${host}:${actualPort}` };
+  }
+
+  async function close() {
+    for (const active of activeRuns.values()) active.controller.abort();
+    pool.close?.();
+    for (const c of [...sseClients]) {
+      clearInterval(c.keepAlive);
+      try { c.res.end(); } catch { /* ignore */ }
+    }
+    sseClients.clear();
+    await new Promise((resolve) => server.close(() => resolve()));
+  }
+
+  return { server, start, close, token, pool };
+}
+
+// Bezpośrednie uruchomienie: `node forge/server.mjs`
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+if (isMain) {
+  const srv = createForgeServer();
+  srv.start().then(({ url }) => {
+    console.log(`⚒ JARVIS Forge Server v${VERSION} działa na ${url} (loopback-only, 0-USD default)`);
+  }).catch((err) => {
+    console.error(`❌ Nie udało się uruchomić JARVIS Forge Server: ${err.message}`);
+    process.exit(1);
+  });
+  const shutdown = () => srv.close().finally(() => process.exit(0));
+  process.once("SIGINT", shutdown);
+  process.once("SIGTERM", shutdown);
+}

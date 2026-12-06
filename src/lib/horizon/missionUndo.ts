@@ -17,13 +17,14 @@ export interface UndoResult {
   ledger: EvidenceEntry[];
 }
 
-/** Ostatni krok nadający się do cofnięcia (device, CONFIRMED, ma priorReadback, nie hardStop). */
+/** Ostatni krok nadający się do cofnięcia (device, CONFIRMED, niecofnięty, ma priorReadback, nie hardStop). */
 export function lastUndoableStep(state: MissionState): { step: MissionStep; result: StepResult } | null {
   const steps = state.mission.steps;
   for (let i = steps.length - 1; i >= 0; i--) {
     const step = steps[i];
     const r = state.results[step.id];
     if (!r || r.outcome.state !== "CONFIRMED") continue;
+    if (r.undoneAt !== undefined) continue; // już cofnięty operacją odwrotną — przejdź do wcześniejszego kroku
     if (step.node !== "device") continue; // tylko fizyczne kroki cofamy operacją odwrotną
     if (step.hardStop) continue; // twarde granice są nieodwracalne z założenia
     if (!r.priorReadback || !step.expect) continue; // brak zapamiętanego stanu = nie ryzykujemy
@@ -97,7 +98,11 @@ export async function undoLastStep(
   // do wyniku (undoneAt), żeby status/„dlaczego" mówiły prawdę o bieżącym stanie.
   const results = {
     ...state.results,
-    [step.id]: { ...result, outcome: { ...result.outcome, evidence: { ...result.outcome.evidence, message: "cofnięte przez operację odwrotną" } } },
+    [step.id]: {
+      ...result,
+      undoneAt: now,
+      outcome: { ...result.outcome, evidence: { ...result.outcome.evidence, message: "cofnięte przez operację odwrotną" } },
+    },
   };
   return {
     ok: true,

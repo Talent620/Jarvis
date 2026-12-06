@@ -78,6 +78,31 @@ export function hasDependencyCycle(steps: PlanStep[]): boolean {
   return false;
 }
 
+/** Pure: kanoniczna walidacja struktury DAG kroków (unikalne id, brak pętli własnych, istniejące krawędzie, brak cykli). */
+export function validateDagSteps(steps: PlanStep[]): { ok: boolean; errors: string[] } {
+  const list = Array.isArray(steps) ? steps : [];
+  const errors: string[] = [];
+  const ids = new Set<string>();
+  for (const s of list) {
+    if (!s.id?.trim()) {
+      errors.push("Krok bez id.");
+      continue;
+    }
+    if (ids.has(s.id)) errors.push(`Zduplikowane id kroku: ${s.id}.`);
+    ids.add(s.id);
+  }
+  for (const s of list) {
+    for (const dep of s.dependsOn || []) {
+      if (dep === s.id) errors.push(`Krok ${s.id} zależy od samego siebie.`);
+      else if (!ids.has(dep)) errors.push(`Krok ${s.id} zależy od nieistniejącego ${dep}.`);
+    }
+  }
+  if (list.length > 0 && hasDependencyCycle(list)) {
+    errors.push("Cykl zależności między krokami.");
+  }
+  return { ok: errors.length === 0, errors };
+}
+
 /**
  * Pure: zwaliduj plan. Poprawny JSON ≠ poprawny plan.
  * - każde narzędzie kroku MUSI istnieć w rejestrze (model nie wymyśla narzędzi),
@@ -94,11 +119,10 @@ export function validatePlan(
   if (!plan.goal?.trim()) errors.push("Brak celu (goal).");
   if (!Array.isArray(plan.steps) || !plan.steps.length) errors.push("Plan nie ma kroków.");
 
-  const ids = new Set<string>();
+  const dag = validateDagSteps(plan.steps || []);
+  errors.push(...dag.errors);
+
   for (const s of plan.steps || []) {
-    if (!s.id?.trim()) { errors.push("Krok bez id."); continue; }
-    if (ids.has(s.id)) errors.push(`Zduplikowane id kroku: ${s.id}.`);
-    ids.add(s.id);
     if (s.tool) {
       if (!opts.toolExists(s.tool)) errors.push(`Nieznane narzędzie: ${s.tool} (model nie może go wymyślić).`);
       else if (opts.riskOf(s.tool) === "outbound" && s.requiresConsent !== true) {
@@ -106,13 +130,6 @@ export function validatePlan(
       }
     }
   }
-  // dependsOn → istniejące id
-  for (const s of plan.steps || []) {
-    for (const dep of s.dependsOn || []) {
-      if (!ids.has(dep)) errors.push(`Krok ${s.id} zależy od nieistniejącego ${dep}.`);
-    }
-  }
-  if (Array.isArray(plan.steps) && hasDependencyCycle(plan.steps)) errors.push("Cykl zależności między krokami.");
 
   // Brak krytycznej informacji → jedno konkretne pytanie.
   const missing = (plan.missingInformation || []).map((m) => m.trim()).filter(Boolean);

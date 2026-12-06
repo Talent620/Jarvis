@@ -6,10 +6,11 @@ import { fetchTimeout } from "./http";
 import { WhisperListener } from "./whisperListener";
 import { synthLocal, localTtsUsable } from "./localTts";
 import { logError } from "./errorLog";
-import { budgetGate } from "./autocore/budget";
+import { budgetGate, budgetGateExternal } from "./autocore/budget";
 import { keyUsable } from "./autocore/health";
-import { reportOutcome, resolveService } from "./autocore/gateway";
+import { reportOutcome, resolveService, resolveVoiceEngine } from "./autocore/gateway";
 import {
+  getSharedAudioContext,
   isNavigatorOffline,
   registerAndroidAudioUnlock,
   streamingTtsQueue,
@@ -18,6 +19,16 @@ import {
   synthesizeOpenAiTtsChunk,
   unlockAudioContext,
 } from "./streamingTts";
+import {
+  bumpSpeakToken,
+  claimSpeakTurn,
+  getSpeakToken,
+  isSpeaking as getIsSpeaking,
+  releaseSpeakTurn,
+  resetSpeakingState,
+} from "./speakingState";
+import { isColabVoiceTtsReady, synthesizeColabTtsChunk } from "./colabVoice";
+import { getColabStatus } from "./colabConnect";
 
 registerAndroidAudioUnlock();
 
@@ -78,8 +89,28 @@ const SPEECH_ABBR: [RegExp, string][] = [
 export function speechShape(raw: string): string {
   let t = raw || "";
   for (const [re, w] of SPEECH_ABBR) t = t.replace(re, w);
+  // Jednostki SI i techniczne pod naturalną polską wymowę (np. 4.7 kΩ, 100 nF, 3.3 V, 24 GB, 120 ms)
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*k(?:Ω|Ohm)(?![a-zA-Z])/gi, "$1 kilooma");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*M(?:Ω|Ohm)(?![a-zA-Z])/g, "$1 megaoma");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*(?:Ω|Ohm)(?![a-zA-Z])/gi, "$1 oma");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*(?:µ|μ|u)F\b/g, "$1 mikrofarada");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*nF\b/g, "$1 nanofarada");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*pF\b/g, "$1 pikofarada");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*mA\b/g, "$1 miliampera");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*mV\b/g, "$1 miliwolta");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*V\b/g, "$1 wolta");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*GHz\b/g, "$1 gigaherca");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*MHz\b/g, "$1 megaherca");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*kHz\b/g, "$1 kiloherca");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*km\/h\b/gi, "$1 kilometrów na godzinę");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*ms\b/g, "$1 milisekund");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*GB\b/g, "$1 gigabajtów");
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*MB\b/g, "$1 megabajtów");
   t = t.replace(/(\d)\s*%/g, "$1 procent").replace(/%/g, " procent"); // procenty
   t = t.replace(/(\d)\s*°\s*C/gi, "$1 stopni"); // temperatura
+  t = t.replace(/(\d)\.(\d)/g, "$1,$2"); // polski przecinek dziesiętny (3.3 → 3,3)
+  t = t.replace(/\s*≈\s*/g, " około ");
+  t = t.replace(/\s*→\s*/g, ", co daje ");
   t = t.replace(/ & /g, " i "); // ampersand
   return t.replace(/\s{2,}/g, " ").trim();
 }
@@ -233,71 +264,17 @@ function kapitanFxChain(ctx: AudioContext, src: AudioNode): AudioNode {
 // Web Audio jest opcjonalne — przy jakimkolwiek błędzie zwykłe odtwarzanie działa.
 // fx="kapitan" → przepuść przez efekt zniekształcenia (głos Kapitana Bomby) i zaniż wysokość.
 async function playUrlWithLevel(url: string, fx?: boolean): Promise<void> {
-  const audio = new Audio(url);
-  currentAudio = audio;
-  if (fx) audio.playbackRate = 0.84; // głębiej i ciężej
-  let srcNode: MediaElementAudioSourceNode | null = null;
-  let analyserNode: AnalyserNode | null = null;
-  let fxOut: AudioNode | null = null;
-  // Sprzątanie: odłącz węzły Web Audio — inaczej akumulują się na współdzielonym
-  // levelCtx przy każdym premium-TTS (wyciek pamięci + CPU w wątku audio).
-  const cleanup = () => {
-    try { srcNode?.disconnect(); } catch { /* ignore */ }
-    try { fxOut?.disconnect(); } catch { /* ignore */ }
-    try { analyserNode?.disconnect(); } catch { /* ignore */ }
-    cancelAnimationFrame(levelRaf);
-    setLevel(0);
-  };
-  audio.onended = () => {
-    URL.revokeObjectURL(url);
-    cleanup();
-  };
-  audio.onerror = () => cleanup();
-  try {
-    levelCtx = levelCtx || new (window.AudioContext || (window as any).webkitAudioContext)();
-    const ctx = levelCtx;
-    if (ctx.state === "suspended") await ctx.resume().catch(() => {});
-    srcNode = ctx.createMediaElementSource(audio);
-    const head: AudioNode = fx ? kapitanFxChain(ctx, srcNode) : srcNode; // efekt KB (lub czysto)
-    fxOut = fx ? head : null;
-    const analyser = ctx.createAnalyser();
-    analyserNode = analyser;
-    analyser.fftSize = 256;
-    head.connect(ctx.destination); // audio zawsze słychać (przez efekt, gdy włączony)
-    head.connect(analyser); // odczep do pomiaru poziomu (bez dalszego routingu)
-    const data = new Uint8Array(analyser.frequencyBinCount);
-    const tick = () => {
-      analyser.getByteTimeDomainData(data);
-      let sum = 0;
-      for (const v of data) {
-        const c = (v - 128) / 128;
-        sum += c * c;
-      }
-      setLevel(Math.min(1, Math.sqrt(sum / data.length) * 3));
-      levelRaf = requestAnimationFrame(tick);
-    };
-    tick();
-  } catch {
-    /* Web Audio niedostępne — odtwarzaj normalnie, bez wizualizacji */
-  }
-  await audio.play();
+  await playUrlEnded(url, fx);
 }
 
 async function playFromResponse(res: Response, fx?: boolean): Promise<boolean> {
   if (!res.ok) return false;
   const blob = await res.blob();
-  await playUrlWithLevel(URL.createObjectURL(blob), fx);
-  return true;
+  return playUrlEnded(URL.createObjectURL(blob), fx);
 }
 
-// Token przerwania — stopSpeaking() go zwiększa, więc trwające czytanie
-// (potokowe, po kawałkach) wie, że ma się zatrzymać.
-let speakToken = 0;
-// Czy JARVIS aktualnie mówi (odtwarza TTS). Nasłuch mowy (whisperListener) wycisza wtedy
-// wejście, by nie rozpoznawać własnego głosu (koniec echa/samowyzwalania — dług z AUDIT.md).
-let speakingDepth = 0;
 export function isSpeaking(): boolean {
-  return speakingDepth > 0;
+  return getIsSpeaking();
 }
 // Jawne przerwanie bieżącego odtwarzania (ustawiane przez playUrlEnded).
 // Pewniejsze niż zdarzenie „pause", które bywa odpalane także przy końcu utworu.
@@ -326,8 +303,8 @@ export function splitForSpeech(text: string, max = 200): string[] {
   return out;
 }
 
-/** Odtwórz URL i rozwiąż, gdy SKOŃCZY (albo przerwano). Napędza poziom orba, odblokowuje AudioContext na Androidzie. */
-function playUrlEnded(url: string, fx?: boolean, signal?: AbortSignal): Promise<boolean> {
+/** Odtwórz URL i rozwiąż, gdy SKOŃCZY (albo przerwano). Napędza poziom orba, odblokowuje AudioContext na Androidzie i chroni przed zawieszeniem audio. */
+function playUrlEnded(url: string, fx?: boolean, signal?: AbortSignal, maxFallbackMs = 45_000): Promise<boolean> {
   return new Promise((resolve) => {
     if (signal?.aborted) {
       URL.revokeObjectURL(url);
@@ -342,10 +319,15 @@ function playUrlEnded(url: string, fx?: boolean, signal?: AbortSignal): Promise<
     let srcNode: MediaElementAudioSourceNode | null = null;
     let fxOut: AudioNode | null = null;
     let analyserNode: AnalyserNode | null = null;
+    let maxTimer: ReturnType<typeof setTimeout> | null = null;
     const onAbort = () => finish(false);
     const finish = (ok: boolean) => {
       if (done) return;
       done = true;
+      if (maxTimer !== null) {
+        clearTimeout(maxTimer);
+        maxTimer = null;
+      }
       signal?.removeEventListener("abort", onAbort);
       interruptPlayback = null;
       try { audio.pause(); } catch { /* ignore */ }
@@ -358,32 +340,63 @@ function playUrlEnded(url: string, fx?: boolean, signal?: AbortSignal): Promise<
       setLevel(0);
       resolve(ok);
     };
+    const armCeiling = (ms: number) => {
+      if (maxTimer !== null) clearTimeout(maxTimer);
+      maxTimer = setTimeout(() => finish(false), Math.max(50, ms));
+    };
+    armCeiling(maxFallbackMs);
+    audio.onloadedmetadata = () => {
+      if (!done && Number.isFinite(audio.duration) && audio.duration > 0) {
+        const rate = audio.playbackRate > 0 ? audio.playbackRate : 1;
+        const dynamicMs = Math.min(120_000, Math.max(12_000, Math.ceil((audio.duration / rate) * 1000) + 8_000));
+        armCeiling(dynamicMs);
+      }
+    };
     signal?.addEventListener("abort", onAbort, { once: true });
     interruptPlayback = () => finish(false); // wywoła to stopSpeaking()
     audio.onended = () => finish(true);
     audio.onerror = () => finish(false);
     try {
-      levelCtx = levelCtx || new (window.AudioContext || (window as any).webkitAudioContext)();
-      const ctx = levelCtx;
-      if (ctx.state === "suspended") void ctx.resume().catch(() => {});
-      srcNode = ctx.createMediaElementSource(audio);
-      const head: AudioNode = fx ? kapitanFxChain(ctx, srcNode) : srcNode;
-      fxOut = fx ? head : null;
-      const analyser = ctx.createAnalyser();
-      analyserNode = analyser;
-      analyser.fftSize = 256;
-      head.connect(ctx.destination);
-      head.connect(analyser);
-      const data = new Uint8Array(analyser.frequencyBinCount);
-      const tick = () => {
-        if (done) return;
-        analyser.getByteTimeDomainData(data);
-        let sum = 0;
-        for (const v of data) { const c = (v - 128) / 128; sum += c * c; }
-        setLevel(Math.min(1, Math.sqrt(sum / data.length) * 3));
-        levelRaf = requestAnimationFrame(tick);
-      };
-      tick();
+      if (fx) {
+        levelCtx = getSharedAudioContext() || levelCtx || new (window.AudioContext || (window as any).webkitAudioContext)();
+        const ctx = levelCtx;
+        if (ctx.state === "suspended") void ctx.resume().catch(() => {});
+        if (ctx.state === "running") {
+          srcNode = ctx.createMediaElementSource(audio);
+          const head: AudioNode = kapitanFxChain(ctx, srcNode);
+          fxOut = head;
+          const analyser = ctx.createAnalyser();
+          analyserNode = analyser;
+          analyser.fftSize = 256;
+          head.connect(ctx.destination);
+          head.connect(analyser);
+          const data = new Uint8Array(analyser.frequencyBinCount);
+          const tick = () => {
+            if (done) return;
+            analyser.getByteTimeDomainData(data);
+            let sum = 0;
+            for (const v of data) { const c = (v - 128) / 128; sum += c * c; }
+            setLevel(Math.min(1, Math.sqrt(sum / data.length) * 3));
+            levelRaf = requestAnimationFrame(tick);
+          };
+          tick();
+        }
+      }
+      if (!srcNode && typeof requestAnimationFrame === "function") {
+        let envPhase = 0.5;
+        const tickEnv = () => {
+          if (done) return;
+          if (!audio.paused && !audio.ended) {
+            envPhase += 0.22;
+            const v = 0.28 + 0.36 * Math.abs(Math.sin(envPhase)) * (0.65 + 0.35 * Math.sin(envPhase * 2.3));
+            setLevel(Math.min(1, v));
+          } else {
+            setLevel(0);
+          }
+          levelRaf = requestAnimationFrame(tickEnv);
+        };
+        tickEnv();
+      }
     } catch {
       /* bez wizualizacji */
     }
@@ -427,24 +440,25 @@ function pcmToWavUrl(b64: string, sampleRate: number): string {
 // Darmowy głos wysokiej jakości przez Gemini TTS (wymaga klucza Gemini).
 // Wielojęzyczny i naturalny — mówi w języku tekstu (też ukraiński/polski),
 // działa na każdej platformie (chmura), więc świetny do Trybu Tłumacza.
-export async function geminiSpeak(text: string, voiceName?: string): Promise<boolean> {
+export async function geminiSpeak(text: string, voiceName?: string, inheritedToken?: number): Promise<boolean> {
   const key = primaryKey("gemini");
   if (!key || !text.trim()) return false;
   if (!keyUsable("gemini", key) || !budgetGate("gemini", "gemini-2.5-flash-preview-tts").allowed) return false;
   const voice = voiceName?.trim() || "Charon";
   const chunks = splitForSpeech(text);
   if (!chunks.length) return false;
-  const token = ++speakToken; // przejmij „mówienie"; stopSpeaking() je unieważni
+  const ownsTurn = inheritedToken === undefined;
+  const token = ownsTurn ? (bumpSpeakToken(), claimSpeakTurn()) : inheritedToken;
 
   // Synteza JEDNEGO kawałka → URL audio (albo null). Bez odtwarzania.
   const synth = async (chunk: string): Promise<string | null> => {
     const t0 = Date.now();
     try {
       const res = await fetchTimeout(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${key}`,
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent",
         {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: { "content-type": "application/json", "x-goog-api-key": key.trim() },
           body: JSON.stringify({
             contents: [{ parts: [{ text: chunk }] }],
             generationConfig: {
@@ -453,7 +467,7 @@ export async function geminiSpeak(text: string, voiceName?: string): Promise<boo
             },
           }),
         },
-        30000,
+        6500,
       );
       if (!res.ok) {
         reportOutcome("gemini", "gemini-2.5-flash-preview-tts", key, false, { error: Object.assign(new Error(`Gemini TTS (${res.status})`), { status: res.status }) });
@@ -463,7 +477,7 @@ export async function geminiSpeak(text: string, voiceName?: string): Promise<boo
       const part = (d?.candidates?.[0]?.content?.parts || []).find((p: any) => p.inlineData);
       const b64 = part?.inlineData?.data;
       if (!b64) return null;
-      reportOutcome("gemini", "gemini-2.5-flash-preview-tts", key, true, { latencyMs: Date.now() - t0 });
+      reportOutcome("gemini", "gemini-2.5-flash-preview-tts", key, true, { latencyMs: Date.now() - t0, units: chunk.length });
       const rate = Number(/rate=(\d+)/.exec(part.inlineData.mimeType || "")?.[1]) || 24000;
       return pcmToWavUrl(b64, rate);
     } catch (e) {
@@ -472,20 +486,34 @@ export async function geminiSpeak(text: string, voiceName?: string): Promise<boo
     }
   };
 
-  // Potok: czytaj bieżący kawałek, a kolejny generuj W TLE — głos startuje
-  // po wygenerowaniu pierwszego krótkiego zdania, nie całej odpowiedzi.
-  let next = synth(chunks[0]);
-  for (let i = 0; i < chunks.length; i++) {
-    const url = await next;
-    if (token !== speakToken) return true; // przerwano (stopSpeaking)
-    if (i === 0 && !url) return false; // pierwszy kawałek padł → fallback (głos systemowy), bez zbędnej syntezy
-    next = i + 1 < chunks.length ? synth(chunks[i + 1]) : Promise.resolve(null);
-    if (url) {
-      const ok = await playUrlEnded(url);
-      if (!ok || token !== speakToken) return true; // przerwane odtwarzanie
+  try {
+    // Potok: czytaj bieżący kawałek, a kolejny generuj W TLE — głos startuje
+    // po wygenerowaniu pierwszego krótkiego zdania, nie całej odpowiedzi.
+    let next: Promise<string | null> = synth(chunks[0]);
+    for (let i = 0; i < chunks.length; i++) {
+      const url = await next;
+      if (token !== getSpeakToken()) {
+        if (url) { try { URL.revokeObjectURL(url); } catch { /* ignore */ } }
+        return true; // przerwano (stopSpeaking)
+      }
+      if (i === 0 && !url) return false; // pierwszy kawałek padł → fallback (głos systemowy), bez zbędnej syntezy
+      next = i + 1 < chunks.length ? synth(chunks[i + 1]) : Promise.resolve(null);
+      if (url) {
+        const ok = await playUrlEnded(url);
+        if (token !== getSpeakToken()) {
+          void next.then((u) => { if (u) { try { URL.revokeObjectURL(u); } catch { /* ignore */ } } });
+          return true; // przerwane odtwarzanie (stop/barge-in)
+        }
+        if (!ok) {
+          void next.then((u) => { if (u) { try { URL.revokeObjectURL(u); } catch { /* ignore */ } } });
+          return i > 0; // błąd odtwarzania / blokada autoplay na 1. kawałku → natychmiastowy fallback na NativeTTS
+        }
+      }
     }
+    return true;
+  } finally {
+    if (ownsTurn) releaseSpeakTurn(token);
   }
-  return true;
 }
 
 // Głosy premium Gemini TTS — kilka naturalnych, z czytelnymi opisami.
@@ -499,26 +527,26 @@ export const TTS_VOICES: { id: string; label: string }[] = [
   { id: "Orus", label: "Orus — męski, głęboki" },
 ];
 
-async function geminiTts(text: string, settings: Settings): Promise<boolean> {
-  return geminiSpeak(text, settings.geminiVoice?.trim() || "Charon");
+async function geminiTts(text: string, settings: Settings, inheritedToken?: number): Promise<boolean> {
+  return geminiSpeak(text, settings.geminiVoice?.trim() || "Charon", inheritedToken);
+}
+
+function resolveModalVoiceKey(raw?: string): string | undefined {
+  const parts = String(raw || "")
+    .split(/[\r\n,]+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (!parts.length) return undefined;
+  return parts.find((p) => /^jvllm_/i.test(p)) || parts[0];
 }
 
 export type VoiceMode = "system" | "gemini" | "eleven" | "openai" | "modal" | "fish" | "local";
 
 /**
- * Pure: rozstrzygnij JEDNOZNACZNIE, którego silnika głosu użyć. Najpierw jawny wybór użytkownika
- * (voiceMode — źródło prawdy). Gdy go brak (stary profil), wywnioskuj ze starych flag — zgodność wstecz.
+ * Pure: JEDNO źródło prawdy o silniku głosu — deleguje do AutoCore `resolveVoiceEngine(s)`.
  */
 export function resolveVoiceMode(s: Settings): VoiceMode {
-  if (s.voiceMode) return s.voiceMode;
-  if (s.localTts) return "local";
-  if (s.fishAudioApiKey && s.fishAudioVoiceId) return "fish";
-  const basicPl = s.voicePinned || s.voiceSystemPl !== false;
-  if (!basicPl && s.elevenLabsApiKey && s.elevenLabsVoiceId) return "eleven";
-  if (!basicPl && s.openaiTtsApiKey) return "openai";
-  if (!basicPl && s.modalVoiceUrl?.trim()) return "modal";
-  if (!basicPl && s.geminiTts && s.keys?.gemini?.trim()) return "gemini";
-  return "system";
+  return resolveVoiceEngine(s);
 }
 
 /**
@@ -537,9 +565,16 @@ export function activeVoiceLabel(s: Settings): string {
     return `⚡ OpenAI TTS (${s.openaiTtsModel || "gpt-4o-mini-tts"} · ${s.openaiTtsVoice || "onyx"})`;
   }
   if (mode === "modal" && s.modalVoiceUrl?.trim()) {
-    return "☁ Modal Voice (Chatterbox/Qwen3)";
+    return "⚡ Modal Voice PL (Marek/Zofia)";
   }
   if (mode === "gemini" && s.keys?.gemini?.trim()) return `🎙 Gemini TTS (${s.geminiVoice || "Charon"})`;
+  if (mode === "system" && isColabVoiceTtsReady()) {
+    const v = getColabStatus().ttsVoice || "Marek";
+    return `🚀 Colab Neural PL (${/zofia/i.test(v) ? "Zofia" : "Marek"})`;
+  }
+  if (mode === "system" && s.modalVoiceUrl?.trim()) {
+    return "⚡ Modal Voice PL (auto)";
+  }
   // system albo premium bez klucza → realnie zabrzmi głos systemowy (PL).
   return s.voiceName?.trim() ? `🇵🇱 ${s.voiceName}${s.voicePinned ? " · przypięty" : ""}` : "🇵🇱 polski systemowy (auto)";
 }
@@ -577,8 +612,7 @@ export async function speak(text: string, settings: Settings, opts: { systemOver
   text = speechShape(cleanForSpeech(text)); // czyść znaczniki + rozwiń skróty/symbole pod naturalną wymowę
   if (!text.trim()) return;
   stopSpeaking();
-  const myToken = speakToken; // bieżąca „tura mówienia"; nowszy speak()/stop unieważni
-  speakingDepth++;
+  const myToken = claimSpeakTurn(); // bieżąca „tura mówienia"; nowszy speak()/stop unieważni
   const fx = settings.voiceFx === "kapitan"; // efekt zniekształcenia (głos Kapitana Bomby) na audio buforowym
   const offline = isNavigatorOffline();
   const playBlob = (blob: Blob, signal: AbortSignal) => playUrlEnded(URL.createObjectURL(blob), fx, signal);
@@ -586,6 +620,7 @@ export async function speak(text: string, settings: Settings, opts: { systemOver
   // JEDEN jednoznaczny wybór silnika (voiceMode) — koniec „walki flag". Każdy premium tor
   // przy braku sieci/klucza spada automatycznie na natywny TTS offline.
   const mode = resolveVoiceMode(settings);
+  const modalVoiceKey = resolveModalVoiceKey(settings.keys?.modal);
   // Czy wybrano PREMIUM/LOCAL z kluczem i mamy sieć? Gdy brak sieci/klucza → cichy fallback na natywny TTS.
   const premiumWithKey =
     !offline && (
@@ -600,15 +635,16 @@ export async function speak(text: string, settings: Settings, opts: { systemOver
   if (mode === "local" && localTtsUsable()) {
     try {
       const blob = await synthLocal(text);
-      if (myToken !== speakToken) return; // nowsza tura przejęła w czasie syntezy
+      if (myToken !== getSpeakToken()) return; // nowsza tura przejęła w czasie syntezy
       if (blob) { await playUrlWithLevel(URL.createObjectURL(blob), fx); return; }
     } catch {
       /* fallback do głosów chmurowych/systemowych niżej */
     }
   }
 
-  // Premium głos przez Fish Audio (tani, topowy klon), jeśli wybrany, online i z kluczem.
-  if (!offline && mode === "fish" && settings.fishAudioApiKey && settings.fishAudioVoiceId) {
+  // Premium głos przez Fish Audio — przez AutoCore budgetGateExternal + wycena znaków.
+  if (!offline && mode === "fish" && settings.fishAudioApiKey && settings.fishAudioVoiceId && budgetGateExternal("fish").allowed) {
+    const t0 = Date.now();
     try {
       const res = await fetchTimeout("https://api.fish.audio/v1/tts", {
         method: "POST",
@@ -618,77 +654,105 @@ export async function speak(text: string, settings: Settings, opts: { systemOver
           model: "s1",
         },
         body: JSON.stringify({ text, reference_id: settings.fishAudioVoiceId, format: "mp3" }),
-      }, 30000);
-      if (myToken !== speakToken) return; // nowsza tura przejęła w czasie pobierania
-      if (await playFromResponse(res, fx)) return;
-    } catch {
+      }, 6500);
+      if (myToken !== getSpeakToken()) return; // nowsza tura przejęła w czasie pobierania
+      if (await playFromResponse(res, fx)) {
+        reportOutcome("fish", "fish-s1", settings.fishAudioApiKey, true, { latencyMs: Date.now() - t0, units: text.length });
+        return;
+      }
+      reportOutcome("fish", "fish-s1", settings.fishAudioApiKey, false, { error: new Error(`Fish TTS (${res.status})`) });
+    } catch (e) {
+      reportOutcome("fish", "fish-s1", settings.fishAudioApiKey, false, { error: e });
       /* fallback niżej */
     }
   }
 
-  // Streaming TTS zdanie-po-zdaniu: ElevenLabs Flash v2.5 / Multilingual v2 (niskie opóźnienie PL + barge-in).
-  if (!offline && mode === "eleven" && settings.elevenLabsApiKey && settings.elevenLabsVoiceId) {
+  // Streaming TTS zdanie-po-zdaniu: ElevenLabs Flash v2.5 / Multilingual v2 — przez AutoCore budgetGateExternal + wycena znaków.
+  if (!offline && mode === "eleven" && settings.elevenLabsApiKey && settings.elevenLabsVoiceId && budgetGateExternal("elevenlabs").allowed) {
+    const t0 = Date.now();
+    const modelId = settings.elevenLabsModel || "eleven_flash_v2_5";
     const ok = await streamingTtsQueue.speak(
       text,
       (sentence, signal) =>
         synthesizeElevenLabsChunk(sentence, {
           apiKey: settings.elevenLabsApiKey,
           voiceId: settings.elevenLabsVoiceId,
-          modelId: settings.elevenLabsModel || "eleven_flash_v2_5",
+          modelId,
           stability: settings.elevenStability,
           style: settings.elevenStyle,
           signal,
         }),
       playBlob,
     );
-    if (ok || myToken !== speakToken) return;
+    reportOutcome("elevenlabs", modelId, settings.elevenLabsApiKey, ok, { latencyMs: Date.now() - t0, units: text.length });
+    if (ok || myToken !== getSpeakToken()) return;
   }
 
-  // Streaming TTS zdanie-po-zdaniu: OpenAI TTS (gpt-4o-mini-tts / tts-1).
-  if (!offline && mode === "openai" && settings.openaiTtsApiKey?.trim()) {
+  // Streaming TTS zdanie-po-zdaniu: OpenAI TTS — przez AutoCore budgetGateExternal + wycena znaków.
+  if (!offline && mode === "openai" && settings.openaiTtsApiKey?.trim() && budgetGateExternal("openai-tts").allowed) {
+    const t0 = Date.now();
+    const model = settings.openaiTtsModel || "gpt-4o-mini-tts";
     const ok = await streamingTtsQueue.speak(
       text,
       (sentence, signal) =>
         synthesizeOpenAiTtsChunk(sentence, {
           apiKey: settings.openaiTtsApiKey || "",
-          model: settings.openaiTtsModel || "gpt-4o-mini-tts",
+          model,
           voice: settings.openaiTtsVoice || "onyx",
           speed: settings.voiceRate,
           signal,
         }),
       playBlob,
     );
-    if (ok || myToken !== speakToken) return;
+    reportOutcome("openai-tts", model, settings.openaiTtsApiKey, ok, { latencyMs: Date.now() - t0, units: text.length });
+    if (ok || myToken !== getSpeakToken()) return;
   }
 
-  // Streaming TTS zdanie-po-zdaniu: własny serwer Modal Voice (deploy/modal_voice.py).
-  if (!offline && mode === "modal" && settings.modalVoiceUrl?.trim()) {
+  // Naturalny polski głos neuronowy na podłączonym Google Colab GPU (0 zł, bez dodatkowych kluczy; tryb system/gemini/modal)
+  if (!offline && !opts.systemOverride && (mode === "system" || mode === "gemini" || mode === "modal") && isColabVoiceTtsReady()) {
+    const ok = await streamingTtsQueue.speak(
+      text,
+      (sentence, signal) => synthesizeColabTtsChunk(sentence, { speed: settings.voiceRate, signal }),
+      playBlob,
+    );
+    if (ok || myToken !== getSpeakToken()) return;
+  }
+
+  // Streaming TTS zdanie-po-zdaniu: własny serwer Modal Voice — działa zarówno w trybie „modal",
+  // jak i automatycznie w trybie domyślnym „system", gdy podpięto Modal Voice PL (bez Colaba).
+  if (
+    !offline &&
+    !opts.systemOverride &&
+    settings.modalVoiceUrl?.trim() &&
+    Boolean(modalVoiceKey) &&
+    (mode === "modal" || (mode === "system" && !isColabVoiceTtsReady())) &&
+    budgetGate("modal", "modal-voice").allowed
+  ) {
     const t0 = Date.now();
     const ok = await streamingTtsQueue.speak(
       text,
       (sentence, signal) =>
         synthesizeModalVoiceTtsChunk(sentence, {
           modalVoiceUrl: settings.modalVoiceUrl || "",
-          apiKey: settings.keys?.modal?.trim() || undefined,
+          apiKey: modalVoiceKey,
           language: "pl",
           signal,
         }),
       playBlob,
     );
-    reportOutcome("modal", "modal-voice", settings.keys?.modal?.trim() || "modal", ok, { latencyMs: Date.now() - t0 });
-    if (ok || myToken !== speakToken) return;
+    reportOutcome("modal", "modal-voice", modalVoiceKey || "modal", ok, { latencyMs: Date.now() - t0 });
+    if (ok || myToken !== getSpeakToken()) return;
   }
 
   // Darmowy, wysokiej jakości głos przez Gemini TTS (gdy wybrany, online i jest klucz).
   const ttsSvc = resolveService("tts");
-  if (!offline && mode === "gemini" && ttsSvc.allowed && primaryKey("gemini")) {
-    if (await geminiTts(text, settings)) return;
+  if (!offline && !opts.systemOverride && mode === "gemini" && ttsSvc.allowed && primaryKey("gemini")) {
+    if (await geminiTts(text, settings, myToken)) return;
   }
 
-  // Wybrany głos (premium/local) NIE zabrzmiał. Zamiast po cichu przełączyć na systemowy —
-  // uszanuj politykę: „ask" (domyślnie) → zapytaj i NIE zmieniaj przypiętego głosu.
-  // Gdy brak sieci lub brak klucza (`premiumWithKey === false`) → automatyczny fallback na natywny TTS offline.
-  if (myToken === speakToken && voiceFallbackDecision({ policy: settings.voiceFallbackPolicy, premiumFailed: premiumWithKey, systemOverride: opts.systemOverride }) === "notify") {
+  // Wybrany głos (premium/local) NIE zabrzmiał. Gdy polityka nie jest jawnie ustawiona na „ask",
+  // przechodzimy automatycznie na niezawodny natywny TTS Androida/systemu, zamiast milczeć.
+  if (myToken === getSpeakToken() && voiceFallbackDecision({ policy: settings.voiceFallbackPolicy ?? "system", premiumFailed: premiumWithKey, systemOverride: opts.systemOverride }) === "notify") {
     voiceUnavailableHandler?.({
       engine: mode,
       label: activeVoiceLabel(settings),
@@ -703,7 +767,7 @@ export async function speak(text: string, settings: Settings, opts: { systemOver
   // sprawne Web Speech (WKWebView/przeglądarka) — używają pickVoice niżej.
   if (Capacitor.getPlatform?.() === "android") {
     try {
-      await NativeTTS.speak({ text, pitch: settings.voicePitch, rate: settings.voiceRate, lang: "pl-PL", voice: settings.voiceName?.trim() || "" });
+      await speakNativeWithTimeout({ text, pitch: settings.voicePitch, rate: settings.voiceRate, lang: "pl-PL", voice: settings.voiceName?.trim() || "" });
       return;
     } catch (e) {
       logError("tts", e, "native"); // zarejestruj błąd TTS — Voice Agent go pokaże
@@ -715,6 +779,7 @@ export async function speak(text: string, settings: Settings, opts: { systemOver
   if (!synth) return;
   // Na Androidzie lista głosów bywa pusta przy starcie — poczekaj na nią.
   if (!cachedVoices.length) await loadVoices();
+  if (myToken !== getSpeakToken()) return;
   const u = new SpeechSynthesisUtterance(text);
   const v = pickVoice(settings);
   if (v) u.voice = v;
@@ -726,18 +791,55 @@ export async function speak(text: string, settings: Settings, opts: { systemOver
   } catch {
     /* ignore */
   }
-  synth.speak(u);
+  await new Promise<void>((resolve) => {
+    let settled = false;
+    const maxWaitMs = Math.min(45_000, Math.max(4_000, text.length * 120));
+    const timer = setTimeout(() => done(), maxWaitMs);
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (interruptPlayback === done) interruptPlayback = null;
+      resolve();
+    };
+    interruptPlayback = done;
+    u.onend = () => done();
+    u.onerror = () => done();
+    try {
+      synth.speak(u);
+    } catch {
+      done();
+    }
+  });
   } finally {
     // Zmniejsz licznik mówienia TYLKO, jeśli ta tura wciąż „posiada" mówienie (myToken aktualny).
-    // Inaczej, przy nakładających się speak(), starsza tura wyzerowałaby licznik należący do nowszej
-    // → isSpeaking()=false mimo grającego TTS → nasłuch łapałby własny głos JARVISA (echo/self-trigger).
-    if (myToken === speakToken) speakingDepth = Math.max(0, speakingDepth - 1);
+    releaseSpeakTurn(myToken);
+  }
+}
+
+async function speakNativeWithTimeout(
+  opts: { text: string; pitch: number; rate: number; lang: string; voice?: string },
+): Promise<void> {
+  const rate = opts.rate > 0 ? opts.rate : 1;
+  const maxWaitMs = Math.min(60_000, Math.max(8_000, Math.ceil((opts.text.length * 140) / rate)));
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    await Promise.race([
+      NativeTTS.speak(opts),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(() => {
+          NativeTTS.stop().catch(() => {});
+          resolve();
+        }, maxWaitMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== null) clearTimeout(timer);
   }
 }
 
 export function stopSpeaking(): void {
-  speakToken++; // przerwij trwające potokowe czytanie (Gemini/streaming, po kawałkach)
-  speakingDepth = 0; // już nie mówimy — odblokuj nasłuch
+  resetSpeakingState(); // przerwij trwające potokowe czytanie i odblokuj nasłuch
   streamingTtsQueue.cancel(); // natychmiast przerwij kolejkę streaming TTS i in-flight fetch (barge-in)
   interruptPlayback?.(); // natychmiast rozwiąż bieżące odtwarzanie kawałka
   try {
@@ -750,7 +852,7 @@ export function stopSpeaking(): void {
     currentAudio.pause();
     currentAudio = null;
   }
-  cancelAnimationFrame(levelRaf);
+  if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(levelRaf);
   setLevel(0);
 }
 
@@ -762,30 +864,50 @@ export function stopSpeaking(): void {
 export async function speakLang(text: string, ttsLang: string, opts?: { voice?: string; premium?: boolean }): Promise<void> {
   if (!text.trim()) return;
   stopSpeaking();
-  // Głos PREMIUM (Gemini TTS) — naturalny, wielojęzyczny, działa wszędzie.
-  // Idealny do tłumacza: ukraiński/polski brzmią jak żywy człowiek.
-  if (opts?.premium !== false && primaryKey("gemini")) {
-    if (await geminiSpeak(text, opts?.voice)) return;
-  }
-  if (Capacitor.getPlatform?.() === "android") {
-    try {
-      await NativeTTS.speak({ text, pitch: 1, rate: 1, lang: ttsLang });
-      return;
-    } catch {
-      /* fallback do Web Speech */
+  const myToken = claimSpeakTurn();
+  try {
+    // Głos PREMIUM (Gemini TTS) — naturalny, wielojęzyczny, działa wszędzie.
+    // Idealny do tłumacza: ukraiński/polski brzmią jak żywy człowiek.
+    if (opts?.premium !== false && primaryKey("gemini")) {
+      if (await geminiSpeak(text, opts?.voice, myToken)) return;
     }
+    if (Capacitor.getPlatform?.() === "android") {
+      try {
+        await speakNativeWithTimeout({ text, pitch: 1, rate: 1, lang: ttsLang });
+        return;
+      } catch {
+        /* fallback do Web Speech */
+      }
+    }
+    const synth = window.speechSynthesis;
+    if (!synth) return;
+    if (!cachedVoices.length) await loadVoices();
+    if (myToken !== getSpeakToken()) return;
+    const u = new SpeechSynthesisUtterance(text);
+    const pref = ttsLang.slice(0, 2).toLowerCase();
+    const v = cachedVoices.find((x) => x.lang.toLowerCase() === ttsLang.toLowerCase())
+      || cachedVoices.find((x) => x.lang.toLowerCase().startsWith(pref));
+    if (v) u.voice = v;
+    u.lang = v?.lang || ttsLang;
+    try { synth.resume(); } catch { /* ignore */ }
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      const timer = setTimeout(() => done(), Math.min(45_000, Math.max(4_000, text.length * 120)));
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (interruptPlayback === done) interruptPlayback = null;
+        resolve();
+      };
+      interruptPlayback = done;
+      u.onend = () => done();
+      u.onerror = () => done();
+      try { synth.speak(u); } catch { done(); }
+    });
+  } finally {
+    releaseSpeakTurn(myToken);
   }
-  const synth = window.speechSynthesis;
-  if (!synth) return;
-  if (!cachedVoices.length) await loadVoices();
-  const u = new SpeechSynthesisUtterance(text);
-  const pref = ttsLang.slice(0, 2).toLowerCase();
-  const v = cachedVoices.find((x) => x.lang.toLowerCase() === ttsLang.toLowerCase())
-    || cachedVoices.find((x) => x.lang.toLowerCase().startsWith(pref));
-  if (v) u.voice = v;
-  u.lang = v?.lang || ttsLang;
-  try { synth.resume(); } catch { /* ignore */ }
-  synth.speak(u);
 }
 
 // --- Rozpoznawanie mowy (STT) ---

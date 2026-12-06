@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { unlock } from "../lib/secretsVault";
+import { unlock, resetAtRestOnSkip } from "../lib/secretsVault";
 import { brand } from "../lib/brand";
 
 // Ekran odblokowania kluczy API (gdy włączone szyfrowanie w spoczynku). Pokazywany
-// przy starcie, dopóki użytkownik nie poda hasła. Można pominąć — wtedy JARVIS działa
-// bez kluczy (poprosi o nie przy próbie rozmowy).
+// przy starcie, dopóki użytkownik nie poda hasła. Można pominąć — wtedy JARVIS wyłącza
+// starą blokadę i pozwala wpisać nowe klucze bez ich wymazywania przy restarcie.
 export default function UnlockKeys({ onDone }: { onDone: () => void }) {
   const [pass, setPass] = useState("");
   const [busy, setBusy] = useState(false);
@@ -23,6 +23,11 @@ export default function UnlockKeys({ onDone }: { onDone: () => void }) {
     }
   };
 
+  const skipAndReset = () => {
+    resetAtRestOnSkip();
+    onDone();
+  };
+
   return (
     <div className="onboard">
       <div className="onboard-card enter">
@@ -39,12 +44,12 @@ export default function UnlockKeys({ onDone }: { onDone: () => void }) {
             onKeyDown={(e) => e.key === "Enter" && void tryUnlock()}
             style={{ flex: 1 }}
           />
-          <button className="btn primary" style={{ width: "auto", marginTop: 0 }} onClick={() => void tryUnlock()} disabled={!pass.trim() || busy}>
+          <button type="button" className="btn primary" style={{ width: "auto", marginTop: 0 }} onClick={() => void tryUnlock()} disabled={!pass.trim() || busy}>
             {busy ? "⏳" : "Odblokuj"}
           </button>
         </div>
         {msg && <p className="muted" style={{ marginTop: 8 }}>{msg}</p>}
-        <button className="onboard-skip" onClick={onDone}>Pomiń — wpiszę klucze później</button>
+        <button type="button" className="onboard-skip" onClick={skipAndReset}>Pomiń — wpiszę klucze później</button>
       </div>
     </div>
   );

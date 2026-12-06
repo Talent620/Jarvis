@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useEscape } from "../hooks/useEscape";
+import { useModalFocusTrap } from "./Modal";
 import { useStore } from "../hooks/useStore";
 import { store } from "../lib/store";
 import { toast } from "../lib/toast";
@@ -14,6 +15,7 @@ const uid = () => `fp_${Date.now().toString(36)}${Math.random().toString(36).sli
 
 export default function FinancialDashboard({ onClose }: { onClose: () => void }) {
   useEscape(onClose);
+  const dialogTrap = useModalFocusTrap();
   const { data } = useStore();
   const projects = data.financeProjects || [];
   const k = financeKpis(projects);
@@ -46,13 +48,18 @@ export default function FinancialDashboard({ onClose }: { onClose: () => void })
         ? `💰 Dodano projekt: ${p.name}. W CRM jest ${nameMatches.length} klientów „${clientName}" — nie zgaduję, którego dotyczy (bez auto-połączenia).`
         : `💰 Dodano projekt: ${p.name}`);
   };
-  const setStatus = (id: string, status: FinanceStatus) => {
+  const setStatus = async (id: string, status: FinanceStatus) => {
     // „Opłacone" NIE ustawia po cichu pełnej wpłaty — pytamy o realnie wpłaconą kwotę (domyślnie reszta do zapłaty).
     if (status === "oplacone") {
       const p = (store.data.financeProjects || []).find((x) => x.id === id);
       if (!p) return;
       const due = Math.max(0, (Number(p.amount) || 0) - (Number(p.paidAmount) || 0));
-      const ans = window.prompt(`Ile realnie wpłacono na „${p.name}"? (zł)\nDo zapłaty pozostało: ${zl(due)}`, String(due));
+      const { requestPrompt } = await import("../lib/promptDialog");
+      const ans = await requestPrompt(`Ile realnie wpłacono na „${p.name}"? (zł)\nDo zapłaty pozostało: ${zl(due)}`, {
+        title: "Potwierdź wpłatę",
+        defaultValue: String(due),
+        confirmLabel: "Zapisz wpłatę",
+      });
       if (ans === null) return; // anulowano — status bez zmian
       const amount = Number(ans.replace(",", "."));
       store.setData((d) => {
@@ -89,8 +96,8 @@ export default function FinancialDashboard({ onClose }: { onClose: () => void })
 
   return (
     <div className="sheet" onClick={onClose}>
-      <div className="panel" onClick={(e) => e.stopPropagation()}>
-        <div className="panel-head"><div className="grabber" /><h2>💰 Financial Intelligence</h2></div>
+      <div {...dialogTrap} className="panel panel-xl" role="dialog" aria-modal="true" aria-label="Financial Intelligence" onClick={(e) => e.stopPropagation()}>
+        <div className="panel-head"><div className="grabber" /><div className="panel-head-row"><h2>💰 Financial Intelligence</h2><button type="button" className="panel-close" onClick={onClose} aria-label="Zamknij" title="Zamknij (Esc)">×</button></div></div>
         <div className="panel-body">
           {/* KPI */}
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>

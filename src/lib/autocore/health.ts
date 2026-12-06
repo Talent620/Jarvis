@@ -89,11 +89,23 @@ export function reportFailure(p: ProviderId, model: string, key: string, e: unkn
   const st = S();
   const pe = (st.providers[p] ??= { fails: 0, until: 0, ok: 0, ko: 0 });
   pe.ko++; pe.lastKind = c.kind;
+  const isZeroKey = key === "__jarvis_zero_key__";
   const keyed = key && key !== "local";
+  if (isZeroKey) {
+    if (c.kind === "rate" || c.kind === "server" || c.kind === "timeout" || c.kind === "payment" || c.kind === "auth") {
+      st.keys[kk(p, key)] = { kind: "rate", until: now + 12_000, hits: 1, at: now };
+    }
+    persist();
+    return c;
+  }
   if (keyed && (c.kind === "auth" || c.kind === "payment" || c.kind === "rate")) {
     const prev = st.keys[kk(p, key)];
     const hits = prev && prev.kind === c.kind ? prev.hits + 1 : 1;
-    const until = c.kind === "auth" ? FOREVER
+    const isTransient403 =
+      c.kind === "auth" &&
+      c.status === 403 &&
+      !/invalid.?api.?key|api key not valid|invalid authentication|incorrect api key/i.test(errMsg(e));
+    const until = c.kind === "auth" ? (isTransient403 ? now + 15 * 60_000 : FOREVER)
       : c.kind === "payment" ? now + 24 * H
       : now + (c.retryAfterSec !== undefined ? c.retryAfterSec * 1000 : Math.min(60_000 * 2 ** (hits - 1), 15 * 60_000));
     st.keys[kk(p, key)] = { kind: c.kind, until, hits, at: now };

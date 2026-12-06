@@ -47,6 +47,8 @@ export interface StepResult {
   readback?: Record<string, unknown>;
   /** Stan węzła SPRZED akcji (odczyt przed wykonaniem) — do bezpiecznego cofnięcia. */
   priorReadback?: Record<string, unknown>;
+  /** Znacznik czasu potwierdzonego cofnięcia (operacja odwrotna wykonana — nie cofaj ponownie). */
+  undoneAt?: number;
 }
 
 /** Wpis rejestru dowodów — jeden kwit na akcję, spięty jednym traceId. */

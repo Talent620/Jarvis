@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-02T04:30:34.738Z",
+  "taskId": "modal-in-app-launcher-wow-voice-and-v7-release",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "deddeca",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Dodano uruchamianie, wybudzanie i przelaczanie 9 modeli Modal Serverless bezposrednio z aplikacji JARVIS (src/lib/modalControl.ts, ModalControlCard w Ustawieniach i Live Studio, 1-klik parowanie jarvis-modal:// w czacie), lustro emocji i polski detektor konca tury (liveVoicePro.ts + voiceLoop.ts), model Mistral Small 3.2 24B abliterated, Zero-Copy Permanent Cloudflare Named Tunnel w Colabie (1150 CU) oraz podzial testow O1 (npm run test:quick / test:full). Pelna weryfikacja b1a30ed: secret-scan, lint, 403/403 testow (3400) i build PASS.",
+  "changedFiles": [
+    ".github/workflows/deploy-modal.yml",
+    "JARVIS_COLAB_LIVE_PHONE.ipynb",
+    "deploy/modal_brain.py",
+    "docs/JARVIS_REPAIR_PLAN.md",
+    "package.json",
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "project-memory/reports/test.json",
+    "roject-memory/CURRENT_STATE.json",
+    "src/components/LiveOverlay.tsx",
+    "src/components/ModalControlCard.tsx",
+    "src/components/Settings.tsx",
+    "src/lib/autoSetup.ts",
+    "src/lib/liveVoicePro.ts",
+    "src/lib/modalControl.ts",
+    "src/lib/modelHub.ts",
+    "src/lib/providers/registry.ts",
+    "src/lib/voiceLoop.ts",
+    "tests/modalControl.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npm run memory:check",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run test:quick",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "PASS",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "b1a30ed63cdb045d03adcfed49c4ec1c8f5cc12a",
+      "reportDigest": "07fc2004e791891fea812d291675f99405303621dc1cd8d27c3454b86b3ec853",
+      "finishedAt": "2026-12-02T04:23:10.251Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "b1a30ed63cdb045d03adcfed49c4ec1c8f5cc12a",
+      "reportDigest": "25a474904c068d615a63c2a52a9956c3ea92559ce0c5169337b4758b1826d8de",
+      "finishedAt": "2026-12-02T04:23:36.803Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu"
+    },
+    {
+      "check": "test",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "b1a30ed63cdb045d03adcfed49c4ec1c8f5cc12a",
+      "reportDigest": "75ca2cfaba5f866f9dcc9fb7065030d6b5314a4de6ec072dcbee4b03a8b1983e",
+      "finishedAt": "2026-12-02T04:29:35.715Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Test Files  403 passed (403) · Tests  3400 passed (3400)"
+    },
+    {
+      "check": "build",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "b1a30ed63cdb045d03adcfed49c4ec1c8f5cc12a",
+      "reportDigest": "8c25ab841d3956f4731852f7770dab96ecacf6337ee0fab734d2d326be29a506",
+      "finishedAt": "2026-12-02T04:30:23.934Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · built in 17.10s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Uruchomic workflowy android-v2.yml i ubuntu.yml dla v7-jarvis-live, zweryfikowac podpisany APK (apksigner + zipalign + SHA-256) oraz artefakty Ubuntu .deb/.AppImage.",
+  "relatedDecisions": [],
+  "redactions": 0
+}

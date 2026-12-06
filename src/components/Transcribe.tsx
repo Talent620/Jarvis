@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useEscape } from "../hooks/useEscape";
+import { useModalFocusTrap } from "./Modal";
 import { transcribeAudio, transcribeSupported } from "../lib/transcribe";
 import { store, uid } from "../lib/store";
 import { micAudioConstraints } from "../lib/mic";
@@ -14,6 +15,7 @@ const MAX_SECS = 600; // ~10 min — twarda granica, by blob nie urósł ponad l
 // tekst, zapisujesz jako notatkę lub wpis dziennika. Darmowe (klucz Groq).
 export default function Transcribe({ onClose }: { onClose: () => void }) {
   useEscape(onClose);
+  const dialogTrap = useModalFocusTrap();
   const [phase, setPhase] = useState<Phase>("idle");
   const [text, setText] = useState("");
   const [secs, setSecs] = useState(0);
@@ -21,13 +23,21 @@ export default function Transcribe({ onClose }: { onClose: () => void }) {
   const chunks = useRef<Blob[]>([]);
   const stream = useRef<MediaStream | null>(null);
   const timer = useRef<number | null>(null);
+  const unmountedRef = useRef(false);
 
   // Sprzątanie przy zamknięciu panelu (także w trakcie nagrywania): zatrzymaj
   // timer, recorder i zwolnij mikrofon — bez „utkniętego" mikrofonu w tle.
   useEffect(() => {
+    unmountedRef.current = false;
     return () => {
+      unmountedRef.current = true;
       if (timer.current) clearInterval(timer.current);
-      try { if (rec.current && rec.current.state !== "inactive") rec.current.stop(); } catch { /* ignore */ }
+      try {
+        if (rec.current) {
+          rec.current.onstop = null;
+          if (rec.current.state !== "inactive") rec.current.stop();
+        }
+      } catch { /* ignore */ }
       stream.current?.getTracks().forEach((t) => t.stop());
     };
   }, []);
@@ -35,18 +45,23 @@ export default function Transcribe({ onClose }: { onClose: () => void }) {
   const start = async () => {
     if (!transcribeSupported()) { toast("To urządzenie nie wspiera nagrywania."); return; }
     try {
-      stream.current = await navigator.mediaDevices.getUserMedia({ audio: micAudioConstraints() });
+      const s = await navigator.mediaDevices.getUserMedia({ audio: micAudioConstraints() });
+      if (unmountedRef.current) {
+        s.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      stream.current = s;
       chunks.current = [];
       const mr = new MediaRecorder(stream.current);
       mr.ondataavailable = (e) => { if (e.data.size) chunks.current.push(e.data); };
-      mr.onstop = () => void finish();
+      mr.onstop = () => { if (!unmountedRef.current) void finish(); };
       mr.start();
       rec.current = mr;
       setPhase("recording");
       setSecs(0);
       timer.current = window.setInterval(() => setSecs((x) => x + 1), 1000);
     } catch {
-      toast("Brak dostępu do mikrofonu.");
+      if (!unmountedRef.current) toast("Brak dostępu do mikrofonu.");
     }
   };
 
@@ -66,9 +81,11 @@ export default function Transcribe({ onClose }: { onClose: () => void }) {
   }, [secs, phase]);
 
   const finish = async () => {
+    if (unmountedRef.current) return;
     setPhase("working");
     const blob = new Blob(chunks.current, { type: "audio/webm" });
     const r = await transcribeAudio(blob);
+    if (unmountedRef.current) return;
     if ("error" in r) { toast(r.error); setPhase("idle"); return; }
     setText(r.text || "(nic nie rozpoznano)");
     setPhase("done");
@@ -89,10 +106,13 @@ export default function Transcribe({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="sheet" onClick={onClose}>
-      <div className="panel" onClick={(e) => e.stopPropagation()}>
+      <div {...dialogTrap} className="panel" role="dialog" aria-modal="true" aria-label="Transkrypcja" onClick={(e) => e.stopPropagation()}>
         <div className="panel-head">
           <div className="grabber" />
-          <h2>🎙 Transkrypcja</h2>
+          <div className="panel-head-row">
+            <h2>🎙 Transkrypcja</h2>
+            <button type="button" className="panel-close" onClick={onClose} aria-label="Zamknij" title="Zamknij (Esc)">×</button>
+          </div>
         </div>
         <div className="panel-body">
           <p className="muted">
@@ -103,7 +123,7 @@ export default function Transcribe({ onClose }: { onClose: () => void }) {
           <div style={{ textAlign: "center", padding: "14px 0" }}>
             {phase === "recording" ? (
               <>
-                <div style={{ fontFamily: "Orbitron", fontSize: 30, color: "#ff8585" }}>● {mm}:{ss}</div>
+                <div style={{ fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums", fontSize: 30, color: "#ff8585" }}>● {mm}:{ss}</div>
                 <button className="btn primary" style={{ marginTop: 10 }} onClick={stop}>⏹ Zatrzymaj i przepisz</button>
               </>
             ) : phase === "working" ? (

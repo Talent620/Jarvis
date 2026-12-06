@@ -8,6 +8,7 @@
 import { useMemo, useState } from "react";
 import { useStore } from "../hooks/useStore";
 import { useEscape } from "../hooks/useEscape";
+import { useModalFocusTrap } from "./Modal";
 import { loadJson, saveJson } from "../lib/lsJson";
 import {
   planDailyGrowth, actionToPlan, recordDecision, DEFAULT_ORCH_WEIGHTS,
@@ -26,6 +27,7 @@ const riskLabel: Record<GrowthAction["risk"], string> = { low: "niskie", medium:
 
 export default function GrowthDayPanel({ onClose }: { onClose: () => void }) {
   useEscape(onClose);
+  const dialogTrap = useModalFocusTrap();
   const { data } = useStore();
   const [weights, setWeights] = useState<OrchestratorWeights>(() => loadJson<OrchestratorWeights>(WEIGHTS_KEY, DEFAULT_ORCH_WEIGHTS));
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
@@ -85,10 +87,13 @@ export default function GrowthDayPanel({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="sheet" onClick={onClose}>
-      <div className="panel" onClick={(e) => e.stopPropagation()}>
+      <div {...dialogTrap} className="panel panel-wide" role="dialog" aria-modal="true" aria-label="Plan dnia" onClick={(e) => e.stopPropagation()}>
         <div className="panel-head">
           <div className="grabber" />
-          <h2>📅 Plan dnia — co dziś ruszy biznes</h2>
+          <div className="panel-head-row">
+            <h2>📅 Plan dnia — co dziś ruszy biznes</h2>
+            <button type="button" className="panel-close" onClick={onClose} aria-label="Zamknij" title="Zamknij (Esc)">×</button>
+          </div>
         </div>
         <div className="panel-body">
           <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>

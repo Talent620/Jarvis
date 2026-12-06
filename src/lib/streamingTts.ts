@@ -53,7 +53,7 @@ export async function unlockAudioContext(): Promise<boolean> {
 
 /** Zarejestruj jednorazowe odblokowanie AudioContext na pierwszy dotyk/klik (Android WebView). */
 export function registerAndroidAudioUnlock(): void {
-  if (unlockRegistered || typeof window === "undefined") return;
+  if (unlockRegistered || typeof window === "undefined" || typeof window.addEventListener !== "function") return;
   unlockRegistered = true;
   const once = () => {
     void unlockAudioContext();
@@ -168,8 +168,11 @@ export class StreamingTtsQueue {
 
         if (blob) {
           const played = await playBlob(blob, controller.signal);
-          if (!played || myGen !== this.generation || controller.signal.aborted) {
+          if (myGen !== this.generation || controller.signal.aborted) {
             return true;
+          }
+          if (!played) {
+            return i > 0;
           }
         }
       }
@@ -185,7 +188,28 @@ export class StreamingTtsQueue {
 
 export const streamingTtsQueue = new StreamingTtsQueue();
 
-// --- Adaptery dostawców neuralnego TTS (PL, niskie opóźnienie) ---
+// --- Adaptery dostawców neuralnego TTS (PL, niskie opóźnienie + twardy limit 5.5 s) ---
+
+const CHUNK_TIMEOUT_MS = 5_500;
+
+async function fetchWithChunkTimeout(
+  doFetch: typeof fetch,
+  url: string,
+  init: RequestInit,
+  extSignal?: AbortSignal,
+): Promise<Response> {
+  const ctrl = new AbortController();
+  if (extSignal?.aborted) ctrl.abort();
+  const onAbort = () => ctrl.abort();
+  extSignal?.addEventListener("abort", onAbort, { once: true });
+  const timer = setTimeout(() => ctrl.abort(), CHUNK_TIMEOUT_MS);
+  try {
+    return await doFetch(url, { ...init, signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+    extSignal?.removeEventListener("abort", onAbort);
+  }
+}
 
 export async function synthesizeElevenLabsChunk(
   text: string,
@@ -203,26 +227,30 @@ export async function synthesizeElevenLabsChunk(
   const doFetch = opts.fetchImpl || fetch;
   const modelId = opts.modelId || "eleven_flash_v2_5";
   const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(opts.voiceId.trim())}/stream?optimize_streaming_latency=3`;
-  const res = await doFetch(url, {
-    method: "POST",
-    signal: opts.signal,
-    headers: {
-      "xi-api-key": opts.apiKey.trim(),
-      "content-type": "application/json",
-      accept: "audio/mpeg",
-    },
-    body: JSON.stringify({
-      text,
-      model_id: modelId,
-      language_code: "pl",
-      voice_settings: {
-        stability: typeof opts.stability === "number" ? opts.stability : 0.4,
-        similarity_boost: 0.85,
-        style: typeof opts.style === "number" ? opts.style : 0,
-        use_speaker_boost: true,
+  const res = await fetchWithChunkTimeout(
+    doFetch,
+    url,
+    {
+      method: "POST",
+      headers: {
+        "xi-api-key": opts.apiKey.trim(),
+        "content-type": "application/json",
+        accept: "audio/mpeg",
       },
-    }),
-  });
+      body: JSON.stringify({
+        text,
+        model_id: modelId,
+        language_code: "pl",
+        voice_settings: {
+          stability: typeof opts.stability === "number" ? opts.stability : 0.4,
+          similarity_boost: 0.85,
+          style: typeof opts.style === "number" ? opts.style : 0,
+          use_speaker_boost: true,
+        },
+      }),
+    },
+    opts.signal,
+  );
   if (!res.ok) return null;
   return res.blob();
 }
@@ -253,15 +281,19 @@ export async function synthesizeOpenAiTtsChunk(
   if (model === "gpt-4o-mini-tts") {
     payload.instructions = "Mów naturalną, płynną polszczyzną, spokojnym i konkretnym tonem asystenta.";
   }
-  const res = await doFetch("https://api.openai.com/v1/audio/speech", {
-    method: "POST",
-    signal: opts.signal,
-    headers: {
-      authorization: `Bearer ${opts.apiKey.trim()}`,
-      "content-type": "application/json",
+  const res = await fetchWithChunkTimeout(
+    doFetch,
+    "https://api.openai.com/v1/audio/speech",
+    {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${opts.apiKey.trim()}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(payload),
     },
-    body: JSON.stringify(payload),
-  });
+    opts.signal,
+  );
   if (!res.ok) return null;
   return res.blob();
 }
@@ -273,6 +305,10 @@ export async function synthesizeModalVoiceTtsChunk(
     apiKey?: string;
     language?: string;
     exaggeration?: number;
+    voice?: string;
+    speed?: number;
+    pitchHz?: number;
+    engine?: "auto" | "chatterbox" | "edge";
     signal?: AbortSignal;
     fetchImpl?: typeof fetch;
   },
@@ -282,16 +318,27 @@ export async function synthesizeModalVoiceTtsChunk(
   const doFetch = opts.fetchImpl || fetch;
   const headers: Record<string, string> = { "content-type": "application/json" };
   if (opts.apiKey?.trim()) headers.authorization = `Bearer ${opts.apiKey.trim()}`;
-  const res = await doFetch(`${base}/v1/tts`, {
-    method: "POST",
-    signal: opts.signal,
-    headers,
-    body: JSON.stringify({
-      text,
-      language: opts.language || "pl",
-      exaggeration: typeof opts.exaggeration === "number" ? opts.exaggeration : 0.45,
-    }),
-  });
+  const payload: Record<string, unknown> = {
+    text,
+    language: opts.language || "pl",
+    exaggeration: typeof opts.exaggeration === "number" ? opts.exaggeration : 0.45,
+  };
+  if (opts.voice?.trim()) payload.voice = opts.voice.trim();
+  if (typeof opts.speed === "number" && Number.isFinite(opts.speed)) payload.speed = opts.speed;
+  if (typeof opts.pitchHz === "number" && Number.isFinite(opts.pitchHz) && opts.pitchHz !== 0) {
+    payload.pitch_hz = Math.max(-12, Math.min(12, Math.round(opts.pitchHz)));
+  }
+  if (opts.engine) payload.engine = opts.engine;
+  const res = await fetchWithChunkTimeout(
+    doFetch,
+    `${base}/v1/tts`,
+    {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+    },
+    opts.signal,
+  );
   if (!res.ok) return null;
   return res.blob();
 }

@@ -1,13 +1,20 @@
-import { useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { store } from "../lib/store";
-import { detectProvider, PROVIDERS, autoPick } from "../lib/providers/registry";
-import { testProvider } from "../lib/brain";
 import { speak } from "../lib/voice";
 import { cue } from "../lib/feedback";
 import { brand } from "../lib/brand";
+import { connectAnything, looksLikeConnectInput, runSilentBootAutoHeal } from "../lib/autoSetup";
+import {
+  activateBuiltInAiOneClick,
+  computeReadinessSnapshot,
+  ensureBrainReadyAutomatically,
+  subscribeReadiness,
+  verifyActiveBrainLive,
+} from "../lib/readinessGate";
+import { ensureMicPermission } from "../lib/mic";
 
-// Pierwsze uruchomienie: 3 kroki — (1) mózg AI, (2) głos i charakter, (3) tour po
-// funkcjach. Pokazywany raz; pomijalny w każdej chwili. Stan w localStorage.
+// Pierwsze uruchomienie: 3 czytelne kroki bez ręcznego wpisywania kluczy API:
+// (1) uruchomienie i prawdziwy test gotowości silnika AI, (2) głos i charakter, (3) start.
 const FLAG = "jarvis.onboarded.v1";
 export const needsOnboarding = (): boolean => {
   try {
@@ -25,32 +32,42 @@ const markDone = () => {
 };
 
 const PERSONAS = [
-  { id: "classic", icon: "🎩", name: "Klasyczny", desc: "brytyjski majordomus — elegancki i rzeczowy" },
+  { id: "classic", icon: "🎩", name: "Klasyczny", desc: "elegancki, rzeczowy partner" },
   { id: "operator", icon: "🎯", name: "Operator", desc: "minimum słów, maksimum konkretu" },
   { id: "warm", icon: "🤗", name: "Ciepły", desc: "wspierający i empatyczny" },
-  { id: "witty", icon: "😏", name: "Błyskotliwy", desc: "suchy humor, lekki sarkazm" },
+  { id: "witty", icon: "😏", name: "Błyskotliwy", desc: "suchy humor, żywa rozmowa" },
 ];
 
 const TOUR = [
-  { icon: "🎙", text: "Mów albo pisz — JARVIS działa: zadania, SMS-y, nawigacja, smart home." },
-  { icon: "☎", text: "Rozmowa na żywo — naciśnij słuchawkę i rozmawiaj jak przez telefon." },
-  { icon: "🎨", text: "Studio Obrazów — generuj i edytuj zdjęcia opisem (⋯ → Studio)." },
-  { icon: "💰", text: "Zarabianie — JARVIS szuka klientów, pisze oferty i buduje strony (⋯ → 💰)." },
-  { icon: "📔", text: "Dziennik, sejf haseł, szyfr, pulsometr — wszystko w ⋯ i 🧰." },
-  { icon: "🔐", text: "Wszystko zostaje na Twoim urządzeniu. Kopia zapasowa w ⚙ → Dane." },
+  { icon: "🎙", text: "Mów albo pisz po polsku — JARVIS sam tworzy zadania, wysyła SMS i pamięta kontekst." },
+  { icon: "🔒", text: "Czat i funkcje otwierają się dopiero wtedy, gdy silnik AI przejdzie test na żywo." },
+  { icon: "☎", text: "Rozmowa Live — naciśnij słuchawkę i rozmawiaj płynnie jak z człowiekiem." },
+  { icon: "⚡", text: "Zero ręcznego wpisywania kluczy — działa od razu po 1 kliknięciu albo sparowaniu QR." },
+  { icon: "🔐", text: "Twoje zadania, notatki i kopie zapasowe zostają bezpiecznie na Twoim urządzeniu." },
 ];
 
 export default function Onboarding({ onDone }: { onDone: () => void }) {
   const [step, setStep] = useState(0);
   const [leaving, setLeaving] = useState(false);
-  const [key, setKey] = useState("");
-  const [keyMsg, setKeyMsg] = useState("");
+  const [statusMsg, setStatusMsg] = useState("");
   const [testing, setTesting] = useState(false);
+  const [snap, setSnap] = useState(() => computeReadinessSnapshot());
+  const [micMsg, setMicMsg] = useState("");
   const [name, setName] = useState(store.settings.userName === "Sir" ? "" : store.settings.userName);
   const [persona, setPersona] = useState(store.settings.persona || "classic");
 
-  // Buildy z GitHuba mają wstrzyknięte klucze — wtedy krok 1 to tylko potwierdzenie.
-  const builtIn = useMemo(() => autoPick(store.settings.keys), []);
+  useEffect(() => subscribeReadiness(setSnap), []);
+
+  // Na starcie cicho wykryj i zweryfikuj lokalny lub sparowany serwer — bez żadnych formularzy API!
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      await runSilentBootAutoHeal().catch(() => {});
+      if (!alive) return;
+      await ensureBrainReadyAutomatically().catch(() => {});
+    })();
+    return () => { alive = false; };
+  }, []);
 
   const next = () => {
     cue("confirm");
@@ -69,40 +86,57 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
     onDone();
   };
 
-  const addKey = async () => {
-    const k = key.trim();
-    if (!k) return;
+  const handleOneClickStart = async () => {
     setTesting(true);
-    setKeyMsg("Wykrywam usługę AI i weryfikuję klucz…");
-    const { connectService, mergeProviderKey } = await import("../lib/autocore/discovery");
-    const conn = await connectService(k);
-    if (conn.ok && conn.provider) {
-      const result = await testProvider(conn.provider, k);
-      setTesting(false);
-      setKeyMsg(result.startsWith("✅") ? `${result} (${conn.discovery?.models.length ?? 0} modeli)` : conn.message);
-      if (result.startsWith("✅")) setTimeout(next, 700);
-      return;
-    }
-    const prov = detectProvider(k);
-    if (!prov) {
-      setTesting(false);
-      setKeyMsg(conn.message || "Nie rozpoznaję tego klucza — sprawdź, czy skopiowałeś całość.");
-      return;
-    }
-    setKeyMsg(`Łączę z ${PROVIDERS[prov].label}…`);
-    const { merged } = mergeProviderKey(store.settings.keys[prov] || "", k);
-    store.setSettings({ keys: { ...store.settings.keys, [prov]: merged } });
-    const result = await testProvider(prov, k);
+    setStatusMsg("⏳ Uruchamiam wbudowane AI i sprawdzam połączenie na żywo…");
+    const res = await activateBuiltInAiOneClick();
     setTesting(false);
-    setKeyMsg(result);
-    if (result.startsWith("✅")) {
-      setTimeout(next, 700);
+    setStatusMsg(res.message);
+    if (res.ok) {
+      setTimeout(next, 550);
+    }
+  };
+
+  const handleClipboardPair = async () => {
+    setTesting(true);
+    setStatusMsg("⏳ Sprawdzam schowek pod kątem linku parowania…");
+    try {
+      const clip = (await navigator.clipboard?.readText?.())?.trim() || "";
+      if (!clip || !looksLikeConnectInput(clip)) {
+        setTesting(false);
+        setStatusMsg("Brak linku parowania w schowku — kliknij powyżej „Włącz wbudowane AI”, aby zacząć od razu.");
+        return;
+      }
+      const conn = await connectAnything(clip);
+      if (conn.ok) {
+        setStatusMsg("⏳ Sprawdzam odpowiedź sparowanego serwera…");
+        const ok = await verifyActiveBrainLive({ force: true });
+        setTesting(false);
+        if (ok) {
+          setStatusMsg("✅ Serwer sparowany i gotowy!");
+          setTimeout(next, 550);
+        } else {
+          setStatusMsg("Serwer zapisany — trwa jego wybudzanie. Możesz też zacząć od razu na wbudowanym AI.");
+        }
+      } else {
+        setTesting(false);
+        setStatusMsg("Nie rozpoznano danych w schowku — użyj przycisku „Włącz wbudowane AI”.");
+      }
+    } catch {
+      setTesting(false);
+      setStatusMsg("Użyj przycisku „Włącz wbudowane AI”, aby zacząć bez konfiguracji.");
     }
   };
 
   const tryVoice = () => {
     const n = name.trim() || store.settings.userName;
-    speak(`Witaj, ${n}. Systemy online. Jestem do usług.`, { ...store.settings, persona, speak: true });
+    speak(`Witaj, ${n}. Systemy sprawdzone i gotowe.`, { ...store.settings, persona, speak: true });
+  };
+
+  const tryMic = async () => {
+    setMicMsg("Sprawdzam dostęp do mikrofonu…");
+    const ok = await ensureMicPermission();
+    setMicMsg(ok ? "✅ Mikrofon działa! Rozmowa głosowa jest gotowa." : "⚠ Brak zgody na mikrofon — zezwól w oknie systemu.");
   };
 
   return (
@@ -112,35 +146,45 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
           <>
             <div className="onboard-orb" />
             <h1>{brand()}</h1>
-            <p className="onboard-sub">Twój osobisty system AI — głos, działanie, pamięć.</p>
-            {builtIn ? (
+            <p className="onboard-sub">Gotowy do rozmowy dopiero po sprawdzeniu połączenia — zero ręcznego wpisywania kluczy.</p>
+            {snap.isChatUnlocked ? (
               <>
-                <p className="onboard-ok">✅ Mózg AI gotowy: {PROVIDERS[builtIn.provider].label}</p>
-                <button className="btn primary onboard-cta" onClick={next}>Rozpocznij konfigurację →</button>
+                <p className="onboard-ok">
+                  ✅ Gotowy do pracy: {snap.engineLabel}
+                </p>
+                <button className="btn primary onboard-cta" style={{ minHeight: 48 }} onClick={next}>
+                  Dalej — ustaw głos →
+                </button>
               </>
             ) : (
               <>
-                <p className="muted">
-                  Podłącz mózg: wklej dowolny klucz API.{" "}
-                  <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style={{ color: "var(--cyan)" }}>
-                    Darmowy klucz Gemini
-                  </a>{" "}
-                  (1 minuta, bez karty).
-                </p>
-                <div style={{ display: "flex", gap: 8, width: "100%" }}>
-                  <input
-                    value={key}
-                    placeholder="Wklej klucz API…"
-                    onChange={(e) => setKey(e.target.value)}
-                    onKeyDown={(e) => e.key === "Enter" && addKey()}
-                    style={{ flex: 1 }}
-                  />
-                  <button className="btn primary" style={{ width: "auto", marginTop: 0 }} onClick={addKey} disabled={!key.trim() || testing}>
-                    {testing ? "⏳" : "Połącz"}
-                  </button>
-                </div>
-                {keyMsg && <p className="muted" style={{ marginTop: 8 }}>{keyMsg}</p>}
-                <button className="onboard-skip" onClick={next}>Pomiń — skonfiguruję później</button>
+                <button
+                  type="button"
+                  className="btn primary onboard-cta"
+                  style={{ width: "100%", minHeight: 50, marginBottom: 10, fontSize: 14, fontWeight: 700 }}
+                  disabled={testing || snap.stage === "verifying"}
+                  onClick={() => void handleOneClickStart()}
+                >
+                  {testing || snap.stage === "verifying"
+                    ? "⏳ Sprawdzam połączenie na żywo…"
+                    : "⚡ Włącz wbudowane AI (1 klik · 0 zł)"}
+                </button>
+
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ width: "100%", minHeight: 44, marginTop: 0, fontSize: 12.5 }}
+                  disabled={testing}
+                  onClick={() => void handleClipboardPair()}
+                >
+                  📋 Mam skopiowany link parowania (połącz automatycznie)
+                </button>
+
+                {(statusMsg || snap.stage === "waking") && (
+                  <p className="muted" style={{ marginTop: 10, fontSize: 12.5, lineHeight: 1.45 }}>
+                    {statusMsg || snap.explanation}
+                  </p>
+                )}
               </>
             )}
           </>
@@ -169,14 +213,18 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
                 </button>
               ))}
             </div>
-            <button className="btn" onClick={tryVoice}>🔊 Posłuchaj próbki</button>
+            <div style={{ display: "flex", gap: 8, width: "100%" }}>
+              <button type="button" className="btn" style={{ flex: 1 }} onClick={tryVoice}>🔊 Posłuchaj głosu</button>
+              <button type="button" className="btn" style={{ flex: 1 }} onClick={() => void tryMic()}>🎙 Sprawdź mikrofon</button>
+            </div>
+            {micMsg && <p className="muted" style={{ marginTop: 6, fontSize: 12 }}>{micMsg}</p>}
             <button className="btn primary onboard-cta" onClick={next}>Dalej →</button>
           </>
         )}
 
         {step === 2 && (
           <>
-            <h1>Co potrafi JARVIS</h1>
+            <h1>Wszystko gotowe</h1>
             <div className="onboard-tour">
               {TOUR.map((t, i) => (
                 <div key={i} className="onboard-tip" style={{ animationDelay: `${i * 90}ms` }}>

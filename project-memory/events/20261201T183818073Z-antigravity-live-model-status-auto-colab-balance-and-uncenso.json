@@ -1,0 +1,99 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-01T18:38:18.073Z",
+  "taskId": "live-model-status-auto-colab-balance-and-uncensored-powerhouses",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "b5f4d460f729a7d8df829cd2c8b84cb4105b3588",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Dodano: (1) żywy status wszystkich modeli (liveModelStatus.ts + cichy heartbeat 15 s, VRAM used/total, tok/s, ping, świeżość); (2) autonomiczne 0-klik auto-dodawanie Colaba ze schowka i Ubuntu :3230 (/api/colab/pairing); (3) saldo Colab CU na bieżąco w pasku górnym, popowerze, LiveOverlay i CostPanel z kalibracją 1-klik (setActualColabBalance); (4) 10 mocnych zweryfikowanych modeli bez cenzury do 70B/405B (Llama3.3-70B, Qwen3-32B, DeepSeek-R1-32B, Gemma3-27B, Cydonia-24B, Valkyrie-49B) + naprawa hot-swap w Colab. Testy: 393/393 (3336 PASS), E2E 10/10, secret-scan/lint/build PASS.",
+  "changedFiles": [
+    "JARVIS_COLAB_LIVE_PHONE.ipynb",
+    "live-voice/server.mjs",
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "project-memory/reports/test.json",
+    "roject-memory/CURRENT_STATE.json",
+    "src/App.tsx",
+    "src/components/CostPanel.tsx",
+    "src/components/LiveOverlay.tsx",
+    "src/lib/colabConnect.ts",
+    "src/lib/colabTelemetry.ts",
+    "src/lib/jarvisLiveClient.ts",
+    "src/lib/liveModelStatus.ts",
+    "src/lib/modelHub.ts",
+    "src/lib/providers/registry.ts",
+    "tests/liveStatusAutoColabBalanceAndUncensored.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "node scripts/sync-project-state.mjs --run secret-scan,lint,build",
+      "exitCode": 0
+    },
+    {
+      "command": "node scripts/sync-project-state.mjs --run test",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run test:e2e:xvfb",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "STALE",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "b5f4d460f729a7d8df829cd2c8b84cb4105b3588",
+      "reportDigest": "1ca3c09862df8dbff4b73031ba25d02108424ed3179a44ea6417da70b6bd9f90",
+      "finishedAt": "2026-12-01T18:30:20.657Z",
+      "summary": "raport z commita b5f4d46, HEAD to 047868f — kod się różni · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "b5f4d460f729a7d8df829cd2c8b84cb4105b3588",
+      "reportDigest": "85110fd8678f5598fccedda5d5066cf09ce8ed03aa4801c1a90c96e210dd87dd",
+      "finishedAt": "2026-12-01T18:30:46.215Z",
+      "summary": "raport z commita b5f4d46, HEAD to 047868f — kod się różni"
+    },
+    {
+      "check": "test",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "b5f4d460f729a7d8df829cd2c8b84cb4105b3588",
+      "reportDigest": "837a4e3f4cd6ceee87adbc281b7cf8fe956eb1ec471c6ce1a2034bd72d0db4eb",
+      "finishedAt": "2026-12-01T18:37:50.223Z",
+      "summary": "raport z commita b5f4d46, HEAD to 047868f — kod się różni · Test Files  393 passed (393) · Tests  3336 passed (3336)"
+    },
+    {
+      "check": "build",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "b5f4d460f729a7d8df829cd2c8b84cb4105b3588",
+      "reportDigest": "efd73c9b70f93268312078a5da3cce86640b37fd295a99e6066c28cde881a40e",
+      "finishedAt": "2026-12-01T18:31:31.649Z",
+      "summary": "raport z commita b5f4d46, HEAD to 047868f — kod się różni · built in 15.18s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Zbudować i opublikować w GitHub Actions świeże artefakty v7-jarvis-live (Ubuntu .deb/.AppImage bez licencji i Android APK) oraz zaktualizować linki artefaktów (w tym immutable SHA do notatnika Colab).",
+  "relatedDecisions": [],
+  "redactions": 0
+}

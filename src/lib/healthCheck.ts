@@ -34,7 +34,13 @@ export function settingsFixes(s = store.settings): HealthItem[] {
   const out: HealthItem[] = [];
 
   // Dostawca wybrany ręcznie, ale bez klucza → czat nie odpowie. Naprawa: auto.
-  if (s.provider !== "auto" && s.provider !== "ollama" && !s.keys[s.provider]?.trim()) {
+  if (
+    s.provider !== "auto" &&
+    s.provider !== "ollama" &&
+    !(s.provider === "webllm" && s.webllmEnabled) &&
+    !(s.provider === "openrouter" && s.zeroKeyCloudEnabled && !s.onDeviceOnly) &&
+    !s.keys[s.provider]?.trim()
+  ) {
     out.push({
       id: "provider-nokey", icon: "🧠", title: "Mózg AI — zły wybór dostawcy", status: "err",
       detail: `Wybrany dostawca (${PROVIDERS[s.provider as keyof typeof PROVIDERS]?.label || s.provider}) nie ma wpisanego klucza, więc czat nie odpowie. Przełączę na tryb auto — JARVIS sam weźmie najlepszego dostawcę z kluczem.`,
@@ -43,8 +49,10 @@ export function settingsFixes(s = store.settings): HealthItem[] {
   }
 
   // Model nie pasuje do dostawcy (np. po zmianie dostawcy) → resetuj na domyślny.
+  // Wyjątek: własny serwer GPU / Google Colab (provider === "modal" + modalUrl) może mieć dowolny model HuggingFace.
   const meta = PROVIDERS[s.provider as keyof typeof PROVIDERS];
-  if (s.provider !== "auto" && meta && s.model !== "auto" && s.model && !meta.models.some((m) => m.id === s.model)) {
+  const isCustomModalGpu = s.provider === "modal" && Boolean(s.modalUrl?.trim());
+  if (s.provider !== "auto" && !isCustomModalGpu && meta && s.model !== "auto" && s.model && !meta.models.some((m) => m.id === s.model)) {
     out.push({
       id: "model-mismatch", icon: "🧠", title: "Model nie pasuje do dostawcy", status: "warn",
       detail: `Ustawiony model „${s.model}" nie należy do ${meta.label} — zapytania mogą padać. Ustawię domyślny model tego dostawcy.`,
@@ -91,7 +99,16 @@ export async function runHealthCheck(onUpdate?: (items: HealthItem[]) => void, l
   if (!r || !r.apiKey?.trim()) {
     push({
       id: "brain", icon: "🧠", title: "Mózg AI", status: "err",
-      detail: "Brak działającego dostawcy AI. Wklej dowolny klucz w polu wyżej (najlepiej Claude: sk-ant-… z platform.claude.com) — JARVIS sam go rozpozna.",
+      detail: "Brak działającego dostawcy AI. Kliknij przycisk naprawy poniżej, aby włączyć Wbudowane AI jednym kliknięciem (albo podłącz zaawansowanego dostawcę, np. sk-ant-…).",
+      fix: {
+        label: "⚡ Włącz wbudowane AI (1 klik)",
+        apply: () => store.setSettings({ provider: "auto", model: "auto", zeroKeyCloudEnabled: true, onDeviceOnly: false }),
+      },
+    });
+  } else if (r.apiKey === "__jarvis_zero_key__") {
+    push({
+      id: "brain", icon: "🧠", title: "Mózg AI", status: "ok",
+      detail: "Odpowiada: ⚡ Wbudowane AI JARVIS (bez kluczy) — czat, głos i narzędzia działają od razu.",
     });
   } else {
     const isClaude = r.provider === "anthropic";
@@ -109,13 +126,12 @@ export async function runHealthCheck(onUpdate?: (items: HealthItem[]) => void, l
     }
   }
 
-  // 1b. Zapasowy mózg — żeby NIGDY nie zabrakło. Failover działa tylko, gdy jest na co
-  // przełączyć; przy jednym dostawcy podpowiadamy dodać drugi (darmowy).
-  const brainsWithKey = Object.values(s.keys).filter((v) => (v as string)?.trim()).length;
+  // 1b. Zapasowy mózg — żeby NIGDY nie zabrakło.
+  const brainsWithKey = Object.values(s.keys).filter((v) => (v as string)?.trim()).length + (s.zeroKeyCloudEnabled ? 1 : 0);
   if (r && r.apiKey?.trim() && brainsWithKey <= 1 && !s.ollamaUrl?.trim()) {
     push({
-      id: "backup-brain", icon: "🧠", title: "Dodaj zapasowy mózg (nigdy nie zabraknie)", status: "info",
-      detail: "Masz tylko jeden mózg AI. Dodaj drugi DARMOWY klucz (Groq, Cerebras lub Gemini) w ⚙ → AI — gdy jeden wyczerpie limit, JARVIS sam przełączy się na zapas i odpowie dalej. Koniec strachu, że „API się skończy”.",
+      id: "backup-brain", icon: "🧠", title: "Zapasowy serwer GPU (opcjonalnie)", status: "info",
+      detail: "Działa jeden silnik AI. Możesz opcjonalnie sparować kodem QR prywatny serwer Modal 72B / Google Colab GPU lub lokalną Ollamę jako drugi tor zapasowy.",
     });
   }
 
@@ -299,10 +315,16 @@ export function featureChecks(s = store.settings): HealthItem[] {
       : { id: "n8n", icon: "⚙", title: "Automatyzacje (n8n)", status: "info", detail: "Opcjonalne. Podłącz n8n w ⚙ → Integracje, by odpalać własne automatyzacje." },
   );
 
-  // Słowo-klucz (wybudzanie głosem) — tylko na urządzeniu.
+  // Słowo-klucz (wybudzanie głosem) — tylko na urządzeniu; gdy wyłączone na desktopie, pokazuj spokojne „info” zamiast alarmującego „warn”.
   out.push(
     !wakeSupported()
-      ? { id: "wake", icon: "📢", title: "Słowo-klucz „Jarvis”", status: "warn", detail: "Dostępne w aplikacji na telefonie (Android). Tu nieaktywne." }
+      ? {
+          id: "wake",
+          icon: "📢",
+          title: "Słowo-klucz „Jarvis”",
+          status: s.wakeWord || s.backgroundWake ? "warn" : "info",
+          detail: "Wybudzanie głosem w tle działa w aplikacji mobilnej (Android). Na komputerze użyj mikrofonu lub skrótu ⌘K.",
+        }
       : s.wakeWord || s.backgroundWake
         ? { id: "wake", icon: "📢", title: "Słowo-klucz „Jarvis”", status: "ok", detail: "Wybudzanie głosem włączone — powiedz „Jarvis”." }
         : { id: "wake", icon: "📢", title: "Słowo-klucz „Jarvis”", status: "info", detail: "Wyłączone. Włącz w ⚙ → Głos, by budzić asystenta słowem „Jarvis”.",

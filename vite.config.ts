@@ -1,4 +1,4 @@
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -33,6 +33,8 @@ function projectStats() {
 // klucze po stronie serwera. Klucze użytkownika dozwolone tylko w trybie „własny klucz"
 // (BYOK) i są szyfrowane lokalnie. __DEFAULT_KEYS__ pozostaje PUSTE (kompatybilność store).
 const env = process.env;
+const cloudDesktopBuild = env.JARVIS_CLOUD_DESKTOP_BUILD === "true";
+const licenseRequired = env.JARVIS_LICENSE_REQUIRED === "true" || (!cloudDesktopBuild && env.JARVIS_LICENSE_REQUIRED !== "false");
 const DEFAULT_KEYS = {
   modal: "",
   anthropic: "",
@@ -46,12 +48,27 @@ const DEFAULT_KEYS = {
   tavily: "",
 };
 
+function cloudDesktopBuildMarker(): Plugin {
+  return {
+    name: "jarvis-cloud-desktop-build-marker",
+    apply: "build",
+    generateBundle() {
+      this.emitFile({
+        type: "asset",
+        fileName: "cloud-desktop-build.json",
+        source: `${JSON.stringify({ mode: "private-cloud-desktop", licenseRequired })}\n`,
+      });
+    },
+  };
+}
+
 export default defineConfig({
   base: "./",
   define: {
     __DEFAULT_KEYS__: JSON.stringify(DEFAULT_KEYS),
-    // Aktywacja licencją wymagana domyślnie; ustaw JARVIS_LICENSE_REQUIRED=false, by wyłączyć.
-    __LICENSE_REQUIRED__: JSON.stringify(env.JARVIS_LICENSE_REQUIRED !== "false"),
+    // Prywatny Cloud Desktop działa bez klucza jak pakiet Ubuntu; zwykły build zachowuje licencję.
+    // Właściciel może jawnie przywrócić aktywację przez JARVIS_LICENSE_REQUIRED=true.
+    __LICENSE_REQUIRED__: JSON.stringify(licenseRequired),
     // Adres serwera licencji (Cloudflare Worker). Pusty = tryb offline (sam podpis ECDSA).
     __LICENSE_URL__: JSON.stringify(env.JARVIS_LICENSE_URL || ""),
     // Tryb rygorystyczny: wymaga udanej aktywacji online (limit urządzeń, zdalne unieważnienie).
@@ -63,7 +80,7 @@ export default defineConfig({
     // Metryki kodu (moduły/komponenty/testy/LOC) — do wyceny projektu w panelu admina.
     __PROJECT_STATS__: JSON.stringify(projectStats()),
   },
-  plugins: [react()],
+  plugins: [react(), ...(cloudDesktopBuild ? [cloudDesktopBuildMarker()] : [])],
   // Workery (np. embeddingi on-device) dynamicznie importują ciężkie biblioteki —
   // wymaga formatu ES (iife nie wspiera code-splittingu w workerze).
   worker: { format: "es" },
@@ -82,6 +99,9 @@ export default defineConfig({
         manualChunks(id: string) {
           if (id.includes("/node_modules/react/") || id.includes("/node_modules/react-dom/") || id.includes("/node_modules/scheduler/")) {
             return "react-vendor";
+          }
+          if (id.includes("/node_modules/dexie/")) {
+            return "dexie-vendor";
           }
         },
       },

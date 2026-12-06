@@ -1,0 +1,141 @@
+{
+  "schema_version": "1.0.0",
+  "updated_at": "2026-12-01T11:05:00Z",
+  "source": "local_default",
+  "active_mode": "auto",
+  "manual_model_override": null,
+  "language": "pl",
+  "hardware_baseline": {
+    "target": "local_cpu_or_gpu",
+    "note": "Domyślne profile działają od ręki lokalnie na Ollama (4B/3B) bez płatnych API. Po uruchomieniu JARVIS_LIVE_COLAB.ipynb zaimportuj benchmark_report.json skryptem scripts/apply_colab_benchmark.py."
+  },
+  "vad": {
+    "engine": "silero_with_dsp_fallback",
+    "silero_threshold": 0.5,
+    "dsp_energy_threshold": 0.018,
+    "barge_in_energy_threshold": 0.042,
+    "min_speech_ms": 120,
+    "barge_in_min_ms": 128,
+    "silence_timeout_ms": 580,
+    "sample_rate": 16000,
+    "frame_ms": 32,
+    "echo_guard_multiplier": 2.1
+  },
+  "asr": {
+    "engine": "auto",
+    "preferred_order": [
+      "faster_whisper_local",
+      "colab_remote_stt",
+      "groq_whisper",
+      "modal_voice_stt",
+      "builtin_technical_normalizer"
+    ],
+    "model": "large-v3-turbo",
+    "local_model": "base",
+    "language": "pl",
+    "beam_size": 1,
+    "vad_filter": true,
+    "initial_prompt": "Rozmowa techniczna po polsku z asystentem JARVIS. Terminy: STM32, STM32H743, ESP32-S3, ATmega328P, I2C, SPI, UART, CAN, PWM, ADC, DAC, MOSFET, rezystor, kondensator, 10 kΩ, 4.7 kΩ, 100 nF, 0.1 µF, 3.3 V, 5 V, Git, TypeScript, Node.js, Vite, Vitest, Docker, SQLite, ChromaDB, Ollama, Piper, Silero VAD.",
+    "enable_polish_tech_normalizer": true
+  },
+  "tts": {
+    "engine": "auto",
+    "preferred_order": [
+      "piper_local",
+      "colab_remote_tts",
+      "elevenlabs_stream",
+      "modal_voice_tts",
+      "espeak_ng_local",
+      "builtin_pcm"
+    ],
+    "sample_rate": 24000,
+    "piper_voice": "pl_PL-darkman-medium",
+    "piper_fallback_voice": "pl_PL-gosia-medium",
+    "elevenlabs_model": "eleven_flash_v2_5",
+    "elevenlabs_voice_id": "21m00Tcm4TlvDq8ikWAM",
+    "sentence_streaming": true,
+    "first_chunk_max_chars": 42
+  },
+  "profiles": {
+    "FAST": {
+      "label": "FAST — Błyskawiczna rozmowa codzienna",
+      "provider": "ollama",
+      "endpoint": "http://127.0.0.1:11434",
+      "model": "qwen3:4b-instruct-2507-q4_K_M",
+      "fallback_provider": "ollama",
+      "fallback_model": "qwen2.5-coder:3b",
+      "num_ctx": 2048,
+      "num_predict": 180,
+      "temperature": 0.45,
+      "think": false,
+      "tools_enabled": false,
+      "memory_rag_top_k": 3,
+      "estimated_vram_gb": 3.2,
+      "estimated_ram_gb": 4.2,
+      "max_sentences_spoken": 3,
+      "benchmark_metrics": {
+        "ttft_ms": null,
+        "tok_per_s": null,
+        "polish_score": null,
+        "tool_score": null
+      }
+    },
+    "SMART": {
+      "label": "SMART — Pamięć kontekstowa, elektronika, narzędzia",
+      "provider": "ollama",
+      "endpoint": "http://127.0.0.1:11434",
+      "model": "qwen3:4b-instruct-2507-q4_K_M",
+      "fallback_provider": "ollama",
+      "fallback_model": "qwen2.5-coder:3b",
+      "num_ctx": 2048,
+      "num_predict": 320,
+      "temperature": 0.35,
+      "think": false,
+      "tools_enabled": true,
+      "memory_rag_top_k": 6,
+      "estimated_vram_gb": 3.5,
+      "estimated_ram_gb": 4.8,
+      "max_sentences_spoken": 5,
+      "benchmark_metrics": {
+        "ttft_ms": null,
+        "tok_per_s": null,
+        "polish_score": null,
+        "tool_score": null
+      }
+    },
+    "DEEP": {
+      "label": "DEEP — Głęboka analiza kodu, dokumentacji i wieloetapowe zadania",
+      "provider": "ollama",
+      "endpoint": "http://127.0.0.1:11434",
+      "model": "qwen3:4b-instruct-2507-q4_K_M",
+      "fallback_provider": "ollama",
+      "fallback_model": "qwen2.5-coder:3b",
+      "num_ctx": 4096,
+      "num_predict": 512,
+      "temperature": 0.2,
+      "think": false,
+      "tools_enabled": true,
+      "forge_escalation": true,
+      "memory_rag_top_k": 8,
+      "estimated_vram_gb": 3.2,
+      "estimated_ram_gb": 5.0,
+      "max_sentences_spoken": 6,
+      "benchmark_metrics": {
+        "ttft_ms": null,
+        "tok_per_s": null,
+        "polish_score": null,
+        "tool_score": null
+      }
+    }
+  },
+  "colab_benchmark": {
+    "imported": false,
+    "report_timestamp": null,
+    "gpu_name": null,
+    "gpu_vram_gb": null,
+    "cu_spent": 0,
+    "cu_budget_limit": 120,
+    "s2s_recommendation": "pipeline_recommended_until_colab_measured",
+    "interactive_endpoint_url": ""
+  }
+}

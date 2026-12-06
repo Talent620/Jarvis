@@ -5,7 +5,8 @@ name: Tests
 
 on:
   push:
-    branches: ["**"]
+    branches-ignore:
+      - "lock/**"
     paths-ignore:
       - "**.md"
   pull_request:
@@ -20,7 +21,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: "npm"
 
       - name: Install dependencies
@@ -28,6 +29,12 @@ jobs:
 
       - name: Skan sekretów (blokuje wyciek kluczy)
         run: npm run scan:secrets
+
+      - name: Lint (ESLint)
+        run: npm run lint
+
+      - name: Ensure Python Pillow for Colab notebook vision test
+        run: python3 -c "import PIL" 2>/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil)
 
       - name: Run tests
         run: npm test

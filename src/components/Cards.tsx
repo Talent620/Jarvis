@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useStore } from "../hooks/useStore";
 import { useEscape } from "../hooks/useEscape";
+import { useModalFocusTrap } from "./Modal";
 import { dueCards, reviewCard, addCard, removeCard, generateCards, cardStats, type Grade } from "../lib/cards";
 import { toast } from "../lib/toast";
 import Guide from "./Guide";
@@ -14,6 +15,7 @@ const GRADES: { g: Grade; label: string; color: string }[] = [
 
 export default function Cards({ onClose }: { onClose: () => void }) {
   useEscape(onClose);
+  const dialogTrap = useModalFocusTrap();
   const { data } = useStore();
   // Przelicz statystyki przy zmianie fiszek (cardStats czyta store wewnątrz — dep to trigger).
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -84,25 +86,28 @@ export default function Cards({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="sheet" onClick={onClose}>
-      <div className="panel" onClick={(e) => e.stopPropagation()}>
+      <div {...dialogTrap} className="panel panel-wide" role="dialog" aria-modal="true" aria-label="Kapsuły Wiedzy" onClick={(e) => e.stopPropagation()}>
         <div className="panel-head">
           <div className="grabber" />
-          <h2>🧠 Kapsuły Wiedzy</h2>
+          <div className="panel-head-row">
+            <h2>🧠 Kapsuły Wiedzy</h2>
+            <button type="button" className="panel-close" onClick={onClose} aria-label="Zamknij" title="Zamknij (Esc)">×</button>
+          </div>
         </div>
         <div className="panel-body">
           {mode === "home" && (
             <>
               <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
                 <div className="journal-card" style={{ flex: 1, margin: 0, textAlign: "center" }}>
-                  <div style={{ fontSize: 22, fontFamily: "Orbitron", color: "var(--cyan)" }}>{stats.due}</div>
+                  <div className="num-tab" style={{ fontSize: 22, fontWeight: 600, color: "var(--cyan)" }}>{stats.due}</div>
                   <div className="muted" style={{ fontSize: 11 }}>do powtórki</div>
                 </div>
                 <div className="journal-card" style={{ flex: 1, margin: 0, textAlign: "center" }}>
-                  <div style={{ fontSize: 22, fontFamily: "Orbitron", color: "var(--ok, #58e08a)" }}>{stats.learned}</div>
+                  <div className="num-tab" style={{ fontSize: 22, fontWeight: 600, color: "var(--ok, #58e08a)" }}>{stats.learned}</div>
                   <div className="muted" style={{ fontSize: 11 }}>w pamięci</div>
                 </div>
                 <div className="journal-card" style={{ flex: 1, margin: 0, textAlign: "center" }}>
-                  <div style={{ fontSize: 22, fontFamily: "Orbitron", color: "var(--gold)" }}>{stats.total}</div>
+                  <div className="num-tab" style={{ fontSize: 22, fontWeight: 600, color: "var(--gold)" }}>{stats.total}</div>
                   <div className="muted" style={{ fontSize: 11 }}>fiszek</div>
                 </div>
               </div>

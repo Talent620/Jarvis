@@ -40,3 +40,23 @@ tools/generated/*.candidate.cjs
 project-memory/reports/logs/
 project-memory/.lock
 project-memory/**/.tmp-*
+
+# Jarvis Forge: lokalne checkpointy, snapshoty i pamięć robocza uruchomień
+.jarvis-forge/
+
+# Jarvis Live Voice Engine: lokalna baza SQLite, tokeny runtime i kopie profili
+.jarvis-live/
+config/voice_profiles.json.bak
+__pycache__/
+*.pyc
+
+.aider*
+.env.*
+!.env.example
+data/
+node_modules/
+dist/
+*.db
+*.sqlite
+*.key
+*.pem

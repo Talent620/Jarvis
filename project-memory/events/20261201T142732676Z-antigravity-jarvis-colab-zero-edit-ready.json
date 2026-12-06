@@ -1,0 +1,91 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-01T14:27:32.676Z",
+  "taskId": "jarvis-colab-zero-edit-ready",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "30b94b3",
+  "endCommit": "62f137b46ff5da335289e33758be4a0af9341c6a",
+  "summary": "Ustawiono gotowe domyślne True w JARVIS_LIVE_COLAB.ipynb (z przyciskiem KOPIUJ KOD), wyłączono domyślne okno Drive OAuth w JARVIS_COLAB_LIVE_PHONE.ipynb oraz przełączono COLAB_NOTEBOOK_URL w APK na 1-klikowy notebook telefoniczny.",
+  "changedFiles": [
+    "JARVIS_COLAB_LIVE_PHONE.ipynb",
+    "JARVIS_LIVE_COLAB.ipynb",
+    "src/components/Settings.tsx",
+    "src/lib/jarvisLiveClient.ts"
+  ],
+  "commands": [
+    {
+      "command": "vitest jarvisLiveColabScripts+jarvisLiveVoice=17/17 PASS",
+      "exitCode": null
+    },
+    {
+      "command": "eslint modified",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run build=0 (16.45s)",
+      "exitCode": null
+    },
+    {
+      "command": "secret-scan --all",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "STALE",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "719aacfe575778b6580323296a4713785faa8308",
+      "reportDigest": "2525cf3ffa65d2713076951eaa4f5e0efe0b0efd04e3458e6a96383221d26107",
+      "finishedAt": "2026-12-01T12:07:19.561Z",
+      "summary": "raport z commita 719aacf, HEAD to 62f137b — kod się różni · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "719aacfe575778b6580323296a4713785faa8308",
+      "reportDigest": "0ca8ac94e8ce60e0f7f5c3cc53696ce09c6d95b6bec7f9b78b5240724a5e12d5",
+      "finishedAt": "2026-12-01T12:07:43.451Z",
+      "summary": "raport z commita 719aacf, HEAD to 62f137b — kod się różni"
+    },
+    {
+      "check": "test",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "719aacfe575778b6580323296a4713785faa8308",
+      "reportDigest": "268ae2fbf75eb2d7c32abf96be28f7cdf76e12d48da3dc8ed921b60ebb5a579e",
+      "finishedAt": "2026-12-01T12:13:06.058Z",
+      "summary": "raport z commita 719aacf, HEAD to 62f137b — kod się różni · Test Files  386 passed (386) · Tests  3278 passed (3278)"
+    },
+    {
+      "check": "build",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "719aacfe575778b6580323296a4713785faa8308",
+      "reportDigest": "79da010c4e0e8e96535741e421e47db091f7e292697b89c3fcdf3ace6446fcf9",
+      "finishedAt": "2026-12-01T12:13:49.541Z",
+      "summary": "raport z commita 719aacf, HEAD to 62f137b — kod się różni · built in 16.21s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Użytkownik otwiera gotowy link Colab na telefonie, klika ▶ i kopiuje kod do JARVIS v2 APK.",
+  "relatedDecisions": [
+    "ADR-0010"
+  ],
+  "redactions": 0
+}

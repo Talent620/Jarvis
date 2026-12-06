@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-04T07:47:48.450Z",
+  "taskId": "fix-colab-boot-empty-error",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "b1e6a47",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Fix blank 'Błąd startu serwera na Colabie: Error:' on Android/Web/Electron: replaced raise SystemExit(0) with clean function returns in Colab headless bootstrap (src/lib/colabAutoLauncher.ts & electron/colab-auto.cjs), parsed official Google Colab MCP executionError {name, value, traceback} with ANSI stripping, added zombie-safe PID liveness + early crash detection in bootstrap and POLL_READY_PY, and added 4 regression tests in tests/colabAutoLauncher.test.ts.",
+  "changedFiles": [
+    "electron/colab-auto.cjs",
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "project-memory/reports/test.json",
+    "roject-memory/CURRENT_STATE.json",
+    "src/lib/colabAutoLauncher.ts",
+    "tests/colabAutoLauncher.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npm run memory:check",
+      "exitCode": 0
+    },
+    {
+      "command": "node --check electron/colab-auto.cjs",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "PASS",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "71ee9c19eee0e54d4930e81f54b8c4c9bb1142ce",
+      "reportDigest": "68a4a9851f3a1eb1ef0fc27d1a2bf28dba44e75d42410736b95357bb9d939576",
+      "finishedAt": "2026-12-04T07:40:18.023Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "71ee9c19eee0e54d4930e81f54b8c4c9bb1142ce",
+      "reportDigest": "bf367eac84d4144f03fba5c1799ca21aa32a7e25c0e5c789657c6cadcc0e9456",
+      "finishedAt": "2026-12-04T07:40:44.121Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · ✖ 1 problem (0 errors, 1 warning)"
+    },
+    {
+      "check": "test",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "71ee9c19eee0e54d4930e81f54b8c4c9bb1142ce",
+      "reportDigest": "665b7abffcf32b43949f5c13524532f3015461c8bc9546671a113a554f923651",
+      "finishedAt": "2026-12-04T07:46:44.943Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Test Files  410 passed (410) · Tests  3478 passed (3478)"
+    },
+    {
+      "check": "build",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "71ee9c19eee0e54d4930e81f54b8c4c9bb1142ce",
+      "reportDigest": "7d96f9503ea46ace38f2b05e4d008b8bfb62aaf1e7d9a6259cc47dfb2a203592",
+      "finishedAt": "2026-12-04T07:47:34.255Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · built in 16.57s"
+    }
+  ],
+  "problems": [
+    "Google Colab MCP execute_code returns executionError with {name, value, traceback} (not ename/evalue) and turns raise SystemExit(0) on runtime reuse / already-booting into an executionError, producing blank 'Błąd startu serwera na Colabie: Error:'."
+  ],
+  "hypotheses": [],
+  "nextStep": "Dispatch android-v2.yml (release_tag=latest) on feat/jarvis-live-voice after owner confirmation to deliver OTA web-bundle/APK to Android.",
+  "relatedDecisions": [],
+  "redactions": 0
+}

@@ -3,6 +3,7 @@ import { store } from "./store";
 import { desktop } from "./desktop";
 import { gmailComposeUrl, mailtoUrl } from "./glinks";
 import { fetchTimeout } from "./http";
+import { saMakeCallDirect, saSendSmsDirect, systemActionsAvailable } from "./systemActions";
 
 // Otwieranie aplikacji i usług zewnętrznych. Na Androidzie/iOS używa AppLauncher,
 // na Windows (.exe) — powłoki systemowej (tel:/sms: → Phone Link, mapy →
@@ -65,16 +66,38 @@ export async function openService(service: string, query?: string): Promise<stri
 }
 
 export async function openUrl(url: string): Promise<string> {
-  const u = /^[a-z]+:\/\//i.test(url) ? url : `https://${url}`;
-  const ok = await open(u);
-  return ok ? `Otwieram: ${u}.` : `Nie udało się otworzyć: ${u}.`;
+  const raw = String(url || "").trim();
+  if (!raw) return "Podaj adres URL do otwarcia.";
+  const candidate = /^[a-z][a-z0-9+.-]*:/i.test(raw) ? raw : `https://${raw}`;
+  let parsed: URL;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    return `Nieprawidłowy adres URL: ${raw}.`;
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    return `Zablokowano niedozwolony protokół (${parsed.protocol}) — dozwolone są wyłącznie adresy http:// oraz https://.`;
+  }
+  const ok = await open(parsed.href);
+  return ok ? `Otwieram: ${parsed.href}.` : `Nie udało się otworzyć: ${parsed.href}.`;
 }
 
 // Zostaw tylko cyfry i wiodący „+" (usuwa spacje, myślniki, nawiasy).
 const cleanNum = (n: string) => (n || "").replace(/[^\d+]/g, "").replace(/(?!^)\+/g, "");
 
 export async function call(number: string): Promise<string> {
-  const ok = await open(`tel:${cleanNum(number)}`);
+  const clean = cleanNum(number);
+  if (!clean) return "Podaj poprawny numer telefonu.";
+  if (systemActionsAvailable()) {
+    const direct = await saMakeCallDirect(clean, true);
+    if (direct.calledDirect) {
+      return `📞 Dzwonię bezpośrednio pod ${number}.`;
+    }
+    if (direct.fallbackOpened) {
+      return `📞 Otworzyłem numer ${number} w telefonie — kliknij zieloną słuchawkę (żeby dzwonił sam od razu, przyznaj raz uprawnienie Telefon w Ustawieniach → ⚡ Autonomia telefonu).`;
+    }
+  }
+  const ok = await open(`tel:${clean}`);
   return ok ? `Dzwonię pod ${number}.` : "Nie udało się rozpocząć połączenia.";
 }
 
@@ -108,8 +131,25 @@ export async function openCompose(to: string, subject: string, body: string): Pr
 }
 
 export async function sms(number: string, body?: string): Promise<string> {
+  const clean = cleanNum(number);
+  if (!clean) return "Podaj poprawny numer telefonu.";
+  if (systemActionsAvailable() && body && body.trim()) {
+    const direct = await saSendSmsDirect(clean, body.trim(), true);
+    if (direct.sentDirect) {
+      return `✅ SMS wysłany bezpośrednio na ${number}${body ? ` („${body.trim()}”)` : ""}.`;
+    }
+    if (direct.fallbackOpened) {
+      const hint = direct.needsRestrictedUnlock
+        ? " Żeby następnym razem wysyłał sam od A do Z na Androidzie 15/16, kliknij raz w Ustawieniach → ⚡ Autonomia telefonu → Odblokuj SMS."
+        : "";
+      return `📱 Otworzyłem gotowy SMS do ${number} („${body.trim()}”) — kliknij Wyślij.${hint}`;
+    }
+    if (!direct.unsupported && direct.ok === false && direct.detail) {
+      return `⚠️ Nie udało się wysłać SMS bezpośrednio: ${direct.detail}`;
+    }
+  }
   // „?body=" działa najszerzej na Androidzie; iOS akceptuje też ten format.
-  const url = `sms:${cleanNum(number)}${body ? `?body=${q(body)}` : ""}`;
+  const url = `sms:${clean}${body ? `?body=${q(body)}` : ""}`;
   const ok = await open(url);
   return ok
     ? `Otwieram wiadomość do ${number}${body ? ` z treścią: „${body}"` : ""} — wystarczy wysłać.`
@@ -131,7 +171,11 @@ export async function smartHome(
   if (!homeAssistantUrl || !homeAssistantToken) {
     return "Home Assistant nie jest skonfigurowany. Dodaj adres i token w ⚙ Ustawienia.";
   }
-  const domain = entityId.split(".")[0] || "homeassistant";
+  const cleanEntity = String(entityId || "").trim();
+  if (!/^[a-z0-9_]+\.[a-z0-9_]+$/i.test(cleanEntity)) {
+    return `Nieprawidłowy identyfikator urządzenia Home Assistant („${cleanEntity}”) — użyj formatu domena.nazwa (np. light.salon).`;
+  }
+  const domain = cleanEntity.split(".")[0];
   const service = action === "on" ? "turn_on" : action === "off" ? "turn_off" : "toggle";
   const base = homeAssistantUrl.replace(/\/$/, "");
   const target = `${base}/api/services/${domain}/${service}`;
@@ -143,7 +187,7 @@ export async function smartHome(
         "content-type": "application/json",
         authorization: `Bearer ${homeAssistantToken}`,
       },
-      body: JSON.stringify({ entity_id: entityId }),
+      body: JSON.stringify({ entity_id: cleanEntity }),
     }, 12000);
     if (!res.ok) return `Home Assistant odrzucił żądanie (${res.status}).`;
     const label = action === "on" ? "włączone" : action === "off" ? "wyłączone" : "przełączone";

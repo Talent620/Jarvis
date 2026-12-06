@@ -1,4 +1,5 @@
 import { memo, useEffect, useRef, useState } from "react";
+import { Calendar, Check, Copy, Globe, Mail, Orbit, RotateCw, Volume2 } from "lucide-react";
 import type { ChatMessage } from "../types";
 import TypeText from "./TypeText";
 import { speak } from "../lib/voice";
@@ -12,9 +13,17 @@ import { livingPulse, nextBestAction } from "../lib/livingPulse";
 import { requestScreen } from "../lib/navIntent";
 import { lifeEntropy } from "../lib/lifeEntropy";
 import { ideaCollider, dayNumber } from "../lib/ideaCollider";
-import { providerShortName } from "../lib/providerNames";
+import { formatReplyProvenance } from "../lib/providerNames";
+import { buildGuardianHomeWhisper, loadLifeCompass } from "../lib/lifeCompass";
+import ErrorRemedyCard from "./ErrorRemedyCard";
+import ReadinessGate from "./ReadinessGate";
+import type { ReadinessSnapshot } from "../lib/readinessGate";
+import { runAutonomousZeroFrictionSetup } from "../lib/autoSetup";
+import { connectColabFromClipboard } from "../lib/colabConnect";
+import { hasColabApiCredentials, startAndConnectColabAuto } from "../lib/colabAutoLauncher";
+import { toast } from "../lib/toast";
 
-// Akcje pod odpowiedzią: odsłuchaj + kopiuj (z potwierdzeniem ✓).
+// Akcje pod odpowiedzią: odsłuchaj + kopiuj (z potwierdzeniem ✓) + regeneruj.
 function MsgActions({ text, onRegenerate }: { text: string; onRegenerate?: () => void }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
@@ -28,15 +37,18 @@ function MsgActions({ text, onRegenerate }: { text: string; onRegenerate?: () =>
   };
   return (
     <div className="msg-actions">
-      <button onClick={() => speak(text, { ...store.settings, speak: true })} title="Odsłuchaj">
-        🔊
+      <button type="button" onClick={() => speak(text, { ...store.settings, speak: true })} title="Odsłuchaj" aria-label="Odsłuchaj">
+        <Volume2 size={13} aria-hidden="true" />
+        <span>Odsłuchaj</span>
       </button>
-      <button onClick={copy} title="Kopiuj">
-        {copied ? "✓" : "📋"}
+      <button type="button" onClick={copy} title="Kopiuj do schowka" aria-label="Kopiuj">
+        {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+        <span>{copied ? "Skopiowano" : "Kopiuj"}</span>
       </button>
       {onRegenerate && (
-        <button onClick={onRegenerate} title="Inna odpowiedź (regeneruj)">
-          🔄
+        <button type="button" onClick={onRegenerate} title="Inna odpowiedź (regeneruj)" aria-label="Regeneruj odpowiedź">
+          <RotateCw size={13} aria-hidden="true" />
+          <span>Ponów</span>
         </button>
       )}
     </div>
@@ -76,12 +88,23 @@ function CouncilPanel({ council }: { council: NonNullable<ChatMessage["council"]
 // (nowy obiekt), reszta zachowuje referencję `m` → memo pomija ich re-render. Komparator ignoruje
 // tożsamość `onRetry` (zachowanie „ponów ostatnią" jest stałe), by memo realnie działało.
 const MessageBubble = memo(
-  function MessageBubble({ m, isLive, isLastAssistant, onRetry }: {
+  function MessageBubble({ m, isLive, isLastAssistant, onRetry, onTrimAndRetry }: {
     m: ChatMessage;
     isLive: boolean;
     isLastAssistant: boolean;
     onRetry?: () => void;
+    onTrimAndRetry?: () => void;
   }) {
+    const isErrorMsg = m.role === "assistant" && !!m.text && m.text.startsWith("⚠");
+    const displayText = isErrorMsg ? m.text.split("\n💡 Rozwiązanie:")[0] : m.text;
+    const safeCitations = (m.citations || []).filter((c) => {
+      try {
+        const u = new URL(String(c?.url || ""));
+        return u.protocol === "https:" || u.protocol === "http:";
+      } catch {
+        return false;
+      }
+    });
     return (
       <div className={`bubble ${m.role}`}>
         {m.image && (
@@ -91,7 +114,17 @@ const MessageBubble = memo(
             alt="załączone zdjęcie"
           />
         )}
-        {m.role === "assistant" ? <TypeText text={m.text} animate={isLive && !m.streamed} /> : m.text}
+        {isErrorMsg ? (
+          <ErrorRemedyCard
+            errorText={m.text}
+            onRetry={isLastAssistant ? onRetry : undefined}
+            onTrimAndRetry={isLastAssistant ? onTrimAndRetry : undefined}
+          />
+        ) : m.role === "assistant" ? (
+          <TypeText text={displayText} animate={isLive && !m.streamed} />
+        ) : (
+          m.text
+        )}
         {m.tools && m.tools.length > 0 && (
           <div className="tools">
             {m.tools.map((t) => (
@@ -100,28 +133,32 @@ const MessageBubble = memo(
           </div>
         )}
         {m.council && m.council.members.length > 1 && <CouncilPanel council={m.council} />}
-        {m.role === "assistant" && m.text?.startsWith("⚠") && onRetry && (
-          <button className="btn" style={{ marginTop: 8, padding: "6px 12px", fontSize: 13, width: "auto" }} onClick={onRetry}>
-            🔄 Ponów
-          </button>
-        )}
-        {m.role === "assistant" && m.text && (
+        {m.role === "assistant" && m.text && !isErrorMsg && (
           <MsgActions
             text={m.text}
-            onRegenerate={isLastAssistant && !m.text.startsWith("⚠") && onRetry ? onRetry : undefined}
+            onRegenerate={isLastAssistant && onRetry ? onRetry : undefined}
           />
         )}
-        {/* Transparentność: który dostawca odpowiedział (multi-provider — czego ChatGPT/Gemini nie pokażą). */}
-        {m.role === "assistant" && m.via && (
-          <div className="msg-via" style={{ fontSize: 10.5, color: "var(--text-dim)", opacity: 0.7, marginTop: 2, letterSpacing: 0.2 }}>
-            via {providerShortName(m.via)}{m.fellBack ? " · zapasowy" : ""}
+        {/* Transparentność: dokładny dostawca, model oraz ewentualny fallback i jego powód. */}
+        {m.role === "assistant" && (m.via || m.model) && (
+          <div
+            className="msg-via"
+            style={{
+              fontSize: 10.5,
+              color: m.fellBack ? "var(--gold, #f59e0b)" : "var(--text-dim)",
+              opacity: m.fellBack ? 0.92 : 0.75,
+              marginTop: 2,
+              letterSpacing: 0.2,
+            }}
+          >
+            {formatReplyProvenance(m, store.settings.modalUrl)}
           </div>
         )}
-        {m.citations && m.citations.length > 0 && (
+        {safeCitations.length > 0 && (
           <div className="citations">
             <div className="cit-head">Źródła</div>
-            {m.citations.map((c, i) => (
-              <a key={c.url} className="cit" href={c.url} target="_blank" rel="noopener">
+            {safeCitations.map((c, i) => (
+              <a key={`${c.url}-${i}`} className="cit" href={c.url} target="_blank" rel="noopener noreferrer">
                 [{i + 1}] {c.title}
               </a>
             ))}
@@ -139,26 +176,48 @@ export default function Conversation({
   liveId,
   onSuggest,
   onRetry,
+  onTrimAndRetry,
   thinking,
   needsSetup,
   onOpenKeys,
   onMemory,
   onBoss,
   onVoice,
+  onForge,
+  onFlow,
+  onSoul,
+  onGalaxy,
+  onWeb,
+  onUpdate,
+  updateBadge,
   tasksToday,
+  readiness,
+  onOpenQrPair,
+  onOpenTasks,
 }: {
   messages: ChatMessage[];
   interim: string;
   liveId: string | null;
   onSuggest: (text: string) => void;
   onRetry?: () => void;
+  onTrimAndRetry?: () => void;
   thinking?: boolean;
   needsSetup?: boolean;
   onOpenKeys?: () => void;
   onMemory?: () => void;
   onBoss?: () => void;
   onVoice?: () => void;
+  onForge?: () => void;
+  onFlow?: () => void;
+  onSoul?: () => void;
+  onGalaxy?: () => void;
+  onWeb?: () => void;
+  onUpdate?: () => void;
+  updateBadge?: string;
   tasksToday?: number;
+  readiness?: ReadinessSnapshot;
+  onOpenQrPair?: () => void;
+  onOpenTasks?: () => void;
 }) {
   const endRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -166,6 +225,7 @@ export default function Conversation({
   const [showJump, setShowJump] = useState(false); // przycisk „↓ nowe", gdy przewinął w górę
   // Ostatnia odpowiedź asystenta — przy niej pokażemy „Regeneruj".
   const lastAssistantId = [...messages].reverse().find((m) => m.role === "assistant")?.id;
+  const gateLocked = readiness ? !readiness.isChatUnlocked : Boolean(needsSetup);
 
   const onScroll = () => {
     const el = scrollRef.current;
@@ -177,11 +237,22 @@ export default function Conversation({
   const jumpToLatest = () => { atBottomRef.current = true; setShowJump(false); endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); };
 
   useEffect(() => {
+    // Na pustym ekranie startowym NIE przewijaj w dół (na wąskim telefonie ucinało powitanie i kartę startową!).
+    if (!messages.length && !interim) return;
     // Auto-przewijaj TYLKO, gdy użytkownik jest na dole — nie wyrywaj go z czytania historii.
     if (atBottomRef.current) endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages.length, interim, liveId, thinking]);
 
-  if (!messages.length && !interim) {
+  const isEmpty = !messages.length && !interim;
+  const renderedPulseKeyRef = useRef<string | undefined>(undefined);
+  renderedPulseKeyRef.current = undefined;
+
+  useEffect(() => {
+    if (!isEmpty || !renderedPulseKeyRef.current) return;
+    try { localStorage.setItem("jarvis.pulse.last", renderedPulseKeyRef.current); } catch { /* ignore */ }
+  });
+
+  if (isEmpty) {
     const lang = detectLang(store.settings.lang, typeof navigator !== "undefined" ? navigator.language : undefined);
     const suggestions = starterSuggestions(new Date(), { tasksToday, desktop: isDesktop(), lang });
     // Proaktywny one-liner + nawyk (streak/recap). Liczone DEFENSYWNIE: ekran startowy jest w rdzeniu
@@ -194,7 +265,7 @@ export default function Conversation({
     let entropy: ReturnType<typeof lifeEntropy> | null = null;
     let collision: ReturnType<typeof ideaCollider> = null;
     let action: ReturnType<typeof nextBestAction> = null;
-    if (!needsSetup) {
+    if (!gateLocked) {
       // ⚡ „Teraz" — jedna najlepsza czynność (pilność+wartość), anty-powtórka.
       try {
         let lastA: string | undefined;
@@ -208,7 +279,7 @@ export default function Conversation({
         let last: string | undefined;
         try { last = localStorage.getItem("jarvis.pulse.last") || undefined; } catch { /* ignore */ }
         pulse = livingPulse(d, Date.now(), last);
-        if (pulse) { try { localStorage.setItem("jarvis.pulse.last", pulse.key); } catch { /* ignore */ } }
+        renderedPulseKeyRef.current = pulse?.key;
       } catch { /* ignore */ }
       try { entropy = lifeEntropy(d, Date.now()); } catch { /* ignore */ }
       try { collision = ideaCollider(d, dayNumber(Date.now())); } catch { /* ignore */ }
@@ -219,7 +290,7 @@ export default function Conversation({
         <div className="empty">
           {t("empty.greeting", lang)}
           <br />
-          {t("empty.prompt", lang)}
+          {!gateLocked && t("empty.prompt", lang)}
           {/* ⚡ Teraz — jedna najlepsza czynność: co, dlaczego, „Zrób" (otwórz ekran) / „Później" */}
           {action && (
             <div className="journal-card" style={{ marginTop: 14, padding: "12px 14px", textAlign: "left", borderRadius: 14, border: "1px solid var(--gold)", background: "linear-gradient(135deg, rgba(245,200,90,.08), transparent 70%)" }}>
@@ -261,9 +332,9 @@ export default function Conversation({
                 <div style={{ marginTop: pulse ? 11 : 0 }}>
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 12 }}>
                     <span className="muted">🧭 Poziom rozproszenia</span>
-                    <span style={{ fontWeight: 700, color: entColor }}>{entropy.level}</span>
+                    <span className="num-tab" style={{ fontWeight: 700, color: entColor }}>{entropy.level}</span>
                   </div>
-                  <div style={{ height: 6, borderRadius: 4, background: "rgba(255,255,255,.08)", marginTop: 5, overflow: "hidden" }}>
+                  <div style={{ height: 6, borderRadius: 4, background: "var(--surface-2)", marginTop: 5, overflow: "hidden" }}>
                     <div style={{ height: "100%", width: `${entropy.score}%`, background: entColor, transition: "width .6s ease" }} />
                   </div>
                   {entropy.score >= 20 && <div className="muted" style={{ fontSize: 12, marginTop: 7, lineHeight: 1.45 }}>💡 {entropy.topFix}</div>}
@@ -281,56 +352,226 @@ export default function Conversation({
               )}
             </div>
           )}
-          {/* Pozycjonowanie: JEDNA idea — AI, które Cię zna, pamięta i działa. Trzy filary. */}
-          {!needsSetup && (onMemory || onBoss || onVoice) && (
+          {/* 🪽 Anioł Stróż — żywa karta prowadzenia (tylko gdy mózg odblokowany) */}
+          {onSoul && !gateLocked && (() => {
+            let whisper: ReturnType<typeof buildGuardianHomeWhisper> | null = null;
+            try { whisper = buildGuardianHomeWhisper(loadLifeCompass(), Date.now()); } catch { /* defensywnie */ }
+            if (!whisper) return null;
+            return (
+              <div className="guardian-home-card">
+                <div className="guardian-home-badge">{whisper.badge}</div>
+                <div className="guardian-home-title">{whisper.title}</div>
+                <div className="guardian-home-body muted">{whisper.body}</div>
+                <div className="guardian-home-actions">
+                  <button type="button" className="chip on" style={{ minHeight: 44 }} onClick={onSoul}>
+                    🪽 {whisper.primaryLabel}
+                  </button>
+                  <button
+                    type="button"
+                    className="chip"
+                    style={{ minHeight: 44 }}
+                    onClick={() => {
+                      store.setSettings({ personalityMode: "ANIOL_STROZ" });
+                      onSuggest(
+                        whisper!.chatPrompt ||
+                          "Pogadaj ze mną szczerze jak mój anioł stróż i lojalny kumpel — sprawdź jak się mam i pomóż mi mądrze przeżyć ten dzień.",
+                      );
+                    }}
+                  >
+                    💬 Pogadaj ze mną
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
+          {/* Dyskretny baner nowej wersji (gdy wykryta na GitHub) */}
+          {updateBadge && onUpdate && (
+            <button
+              type="button"
+              className="update-home-banner"
+              style={{ minHeight: 44 }}
+              onClick={onUpdate}
+            >
+              <span>✨ Dostępna nowa wersja JARVISA ({updateBadge})</span>
+              <strong>Aktualizuj →</strong>
+            </button>
+          )}
+          {/* Kokpit Mocy: 4 główne filary jednym kliknięciem — widoczny dopiero po odblokowaniu silnika AI */}
+          {!gateLocked && (onSoul || onMemory || onBoss || onVoice || onForge || onFlow) && (
             <div className="pillars">
-              <div className="pillars-tag">Jedno AI, które Cię zna, pamięta Twoje życie i działa za Ciebie.</div>
+              <div className="pillars-tag">Twój anioł stróż, lojalny kumpel i osobisty system mocy — zawsze przy Tobie.</div>
               <div className="pillars-row">
-                {onBoss && (
-                  <button className="pillar" onClick={onBoss}>
-                    <span className="pillar-ico">⬢</span><b>Działa</b><small>agent: zrób za mnie</small>
+                {onSoul && (
+                  <button type="button" className="pillar" style={{ minHeight: 44 }} onClick={onSoul}>
+                    <span className="pillar-ico">🪽</span><b>Anioł Stróż</b><small>kompas i wartości</small>
                   </button>
                 )}
-                {onMemory && (
-                  <button className="pillar" onClick={onMemory}>
+                {onFlow && (
+                  <button type="button" className="pillar" style={{ minHeight: 44 }} onClick={onFlow}>
+                    <span className="pillar-ico">⚡</span><b>Tryb Flow</b><small>skupienie i rytm</small>
+                  </button>
+                )}
+                {onForge && (
+                  <button type="button" className="pillar" style={{ minHeight: 44 }} onClick={onForge}>
+                    <span className="pillar-ico">⚒</span><b>Forge</b><small>autonomiczny kod</small>
+                  </button>
+                )}
+                {onBoss && (
+                  <button type="button" className="pillar" style={{ minHeight: 44 }} onClick={onBoss}>
+                    <span className="pillar-ico">⬢</span><b>Szef</b><small>zrób za mnie</small>
+                  </button>
+                )}
+                {!onSoul && onMemory && (
+                  <button type="button" className="pillar" style={{ minHeight: 44 }} onClick={onMemory}>
                     <span className="pillar-ico">🧠</span><b>Pamięta</b><small>zna Twoje życie</small>
                   </button>
                 )}
-                {onVoice && (
-                  <button className="pillar" onClick={onVoice}>
+                {!onForge && !onFlow && !onSoul && onVoice && (
+                  <button type="button" className="pillar" style={{ minHeight: 44 }} onClick={onVoice}>
                     <span className="pillar-ico">🎙</span><b>Rozmawia</b><small>naturalnie, głosem</small>
                   </button>
                 )}
               </div>
             </div>
           )}
-          {needsSetup ? (
-            <div style={{ marginTop: 16 }}>
-              <p className="notice" style={{ marginBottom: 10 }}>{t("empty.needsSetup", lang)}</p>
-              <button className="btn primary" style={{ width: "auto" }} onClick={() => onOpenKeys?.()}>{t("empty.addKey", lang)}</button>
+
+          {gateLocked && readiness ? (
+            <ReadinessGate
+              snapshot={readiness}
+              onOpenQrPair={onOpenQrPair}
+              onOpenTasks={onOpenTasks}
+              onOpenSettings={onOpenKeys}
+            />
+          ) : gateLocked ? (
+            <div className="home-setup-card">
+              <p className="home-setup-note">{t("empty.needsSetup", lang)}</p>
+              <div className="home-setup-actions">
+                <button
+                  type="button"
+                  className="btn primary"
+                  style={{ width: "auto", marginTop: 0, minHeight: 44 }}
+                  onClick={async () => {
+                    toast("✨ Wykrywam lokalną Ollamę, głos i ustawienia…");
+                    const res = await runAutonomousZeroFrictionSetup();
+                    toast(res.summary);
+                  }}
+                >
+                  ✨ {t("empty.autoSetup", lang)}
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ width: "auto", marginTop: 0, minHeight: 44 }}
+                  onClick={async () => {
+                    if (hasColabApiCredentials()) {
+                      toast("🚀 Uruchamiam serwer Google Colab GPU w chmurze…");
+                      const res = await startAndConnectColabAuto();
+                      toast(res.ok ? `🚀 ${res.message}` : `⚠ ${res.message}`);
+                    } else {
+                      const res = await connectColabFromClipboard();
+                      toast(res.ok ? `🚀 ${res.message}` : `⚠ ${res.message}`);
+                    }
+                  }}
+                >
+                  🚀 {hasColabApiCredentials() ? t("empty.startColab", lang) : t("empty.connectColab", lang)}
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ width: "auto", marginTop: 0, minHeight: 44 }}
+                  onClick={() => onOpenKeys?.()}
+                >
+                  ⚙ Ustawienia serwerów
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ width: "auto", marginTop: 0, minHeight: 44 }}
+                  onClick={async () => {
+                    const res = await runAutonomousZeroFrictionSetup({ allowWebllmFallback: true });
+                    toast(res.summary);
+                  }}
+                >
+                  📱 {t("empty.startOffline", lang)}
+                </button>
+              </div>
             </div>
           ) : (
-            <div className="chips" style={{ justifyContent: "center", flexWrap: "wrap", marginTop: 16 }}>
-              {suggestions.map((sg) => (
-                <button key={sg} className="chip" onClick={() => onSuggest(sg)}>
-                  {sg}
-                </button>
-              ))}
-            </div>
+            <>
+              <div className="chips" style={{ justifyContent: "center", flexWrap: "wrap", marginTop: 14 }}>
+                {suggestions.map((sg) => (
+                  <button key={sg} className="chip" onClick={() => onSuggest(sg)}>
+                    {sg}
+                  </button>
+                ))}
+              </div>
+
+              {/* 4 czytelne karty startowe — aktywne dopiero, gdy silnik AI przeszedł wszystkie 4 etapy gotowości */}
+              <div className="starter-section" aria-label={t("empty.startersTitle", lang)}>
+                <div className="starter-section-label">{t("empty.startersTitle", lang)}</div>
+                <div className="starter-grid">
+                  <button
+                    type="button"
+                    className="starter-card"
+                    onClick={() => onSuggest(t("empty.starter.planPrompt", lang))}
+                  >
+                    <span className="starter-ico"><Calendar size={17} strokeWidth={1.9} aria-hidden="true" /></span>
+                    <span className="starter-copy">
+                      <strong>{t("empty.starter.plan", lang)}</strong>
+                      <small>{t("empty.starter.planDesc", lang)}</small>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="starter-card"
+                    onClick={() => onSuggest(t("empty.starter.offerPrompt", lang))}
+                  >
+                    <span className="starter-ico"><Mail size={17} strokeWidth={1.9} aria-hidden="true" /></span>
+                    <span className="starter-copy">
+                      <strong>{t("empty.starter.offer", lang)}</strong>
+                      <small>{t("empty.starter.offerDesc", lang)}</small>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="starter-card"
+                    onClick={() => (onWeb ? onWeb() : requestScreen("web"))}
+                  >
+                    <span className="starter-ico"><Globe size={17} strokeWidth={1.9} aria-hidden="true" /></span>
+                    <span className="starter-copy">
+                      <strong>{t("empty.starter.web", lang)}</strong>
+                      <small>{t("empty.starter.webDesc", lang)}</small>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="starter-card is-pioneer"
+                    onClick={() => (onGalaxy ? onGalaxy() : requestScreen("galaxy"))}
+                  >
+                    <span className="starter-ico"><Orbit size={17} strokeWidth={1.9} aria-hidden="true" /></span>
+                    <span className="starter-copy">
+                      <strong>{t("empty.starter.galaxy", lang)}</strong>
+                      <small>{t("empty.starter.galaxyDesc", lang)}</small>
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <p className="muted" style={{ marginTop: 16, fontSize: 12.5, lineHeight: 1.6 }}>
+                {t("empty.hint", lang)}
+              </p>
+            </>
           )}
-          <p className="muted" style={{ marginTop: 18, fontSize: 13, lineHeight: 1.6 }}>
-            {t("empty.hint", lang)}
-          </p>
           {/* Nawyk: seria dni + dowód, że inwestycja procentuje. */}
           {(streak >= 2 || recap) && (
-            <p style={{ marginTop: 14, fontSize: 12.5, color: "var(--text-dim)" }}>
+            <p style={{ marginTop: 10, fontSize: 12.5, color: "var(--text-dim)" }}>
               {streak >= 2 && <b style={{ color: "var(--gold)" }}>🔥 {streak} dni z rzędu</b>}
               {streak >= 2 && recap ? " · " : ""}
               {recap}
             </p>
           )}
-          {/* Przewagi nad ChatGPT/Gemini — widoczne od pierwszej sekundy (research: ludzie nie wiedzą, że to mają). */}
-          <p style={{ marginTop: 14, fontSize: 12, letterSpacing: 0.3, color: "var(--cyan-dim)", opacity: 0.85 }}>
+          {/* Przewagi nad ChatGPT/Gemini — widoczne od pierwszej sekundy. */}
+          <p style={{ marginTop: 10, fontSize: 12, letterSpacing: 0.25, color: "var(--cyan-dim)", opacity: 0.9 }}>
             {t("edge.badges", lang)}
           </p>
         </div>
@@ -348,6 +589,7 @@ export default function Conversation({
           isLive={m.id === liveId}
           isLastAssistant={m.id === lastAssistantId}
           onRetry={onRetry}
+          onTrimAndRetry={onTrimAndRetry}
         />
       ))}
       {interim && <div className="bubble user">{interim}</div>}
@@ -355,6 +597,14 @@ export default function Conversation({
         <div className="bubble assistant typing" aria-label="JARVIS pisze">
           <span className="typing-dots"><i /><i /><i /></span>
         </div>
+      )}
+      {readiness && !readiness.isChatUnlocked && !thinking && (
+        <ReadinessGate
+          snapshot={readiness}
+          onOpenQrPair={onOpenQrPair}
+          onOpenTasks={onOpenTasks}
+          onOpenSettings={onOpenKeys}
+        />
       )}
       <div ref={endRef} />
       {showJump && (

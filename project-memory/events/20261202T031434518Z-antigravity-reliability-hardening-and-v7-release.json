@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-02T03:14:34.518Z",
+  "taskId": "reliability-hardening-and-v7-release",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "44ad05f",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Usunięto 6 przyczyn zwiech i cichych awarii: kolizję Gemini HTTP 400 (googleSearch + functionDeclarations) i samonaprawę 400/503, maskowanie pustych/zablokowanych odpowiedzi przez wielokropek '…' (failover w brain.ts), wykrywanie zamrożonego strumienia SSE w połowie odpowiedzi (mid-stream gap watchdog) + watchdog w cooldownLifeline, 1-strzałowe retry 529/5xx i 400 web_search w Anthropic oraz 502/503/504 w Ollama, a także watchdogi odtwarzania TTS (playUrlEnded, playAudioBlobWithMeter, NativeTTS.speak) chroniące przed permanentną blokadą głosu/czatu.",
+  "changedFiles": [
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "project-memory/reports/test.json",
+    "roject-memory/CURRENT_STATE.json",
+    "src/lib/aiHelpers.ts",
+    "src/lib/brain.ts",
+    "src/lib/liveVoicePro.ts",
+    "src/lib/providers/anthropic.ts",
+    "src/lib/providers/gemini.ts",
+    "src/lib/providers/ollama.ts",
+    "src/lib/voice.ts",
+    "tests/reliabilityHardening.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npm run memory:check",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "STALE",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "44ad05f2a22de8360f71fe138f809fbb1397c7cb",
+      "reportDigest": "3eb9dc70ada9dfb910a9bacd11bfa9091e975ebb1946f0fe37e31955be674d6c",
+      "finishedAt": "2026-12-02T03:06:42.235Z",
+      "summary": "raport z commita 44ad05f, HEAD to 4c73a15 — kod się różni · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "44ad05f2a22de8360f71fe138f809fbb1397c7cb",
+      "reportDigest": "bb3f32a3f522d6814fbf608e004bf0b2b8659deabc5f0bf06cdf3d0f02beaf70",
+      "finishedAt": "2026-12-02T03:07:11.822Z",
+      "summary": "raport z commita 44ad05f, HEAD to 4c73a15 — kod się różni"
+    },
+    {
+      "check": "test",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "44ad05f2a22de8360f71fe138f809fbb1397c7cb",
+      "reportDigest": "1b86dab8d4309fb25d77a3bd0fe5fc747567ef10131fade535d8dfe06d329417",
+      "finishedAt": "2026-12-02T03:13:09.588Z",
+      "summary": "raport z commita 44ad05f, HEAD to 4c73a15 — kod się różni · Test Files  401 passed (401) · Tests  3383 passed (3383)"
+    },
+    {
+      "check": "build",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "44ad05f2a22de8360f71fe138f809fbb1397c7cb",
+      "reportDigest": "55fcbd7bd98ed0531337688cccdce09a0cd08ae03a23a1e9e8d0a0387bdd5bd4",
+      "finishedAt": "2026-12-02T03:13:58.986Z",
+      "summary": "raport z commita 44ad05f, HEAD to 4c73a15 — kod się różni · built in 17.36s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Opublikować świeże buildy Release v7-jarvis-live (Android APK + Ubuntu .deb/.AppImage) z gałęzi feat/jarvis-live-voice i zweryfikować artefakty.",
+  "relatedDecisions": [],
+  "redactions": 0
+}

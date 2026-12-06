@@ -273,6 +273,11 @@ public class JarvisAccessibilityService extends AccessibilityService {
 
     /** Check-then-Act: wpisz tekst w aktywne lub wskazane [id] pole, z twardą blokadą pól haseł. */
     public ActionResult typeTextVerified(String text, Integer targetId, String expectedSignature) {
+        return typeTextVerified(text, targetId, expectedSignature, false);
+    }
+
+    /** Check-then-Act: wpisz tekst w aktywne lub wskazane [id] pole i opcjonalnie zatwierdź Enter/Szukaj. */
+    public ActionResult typeTextVerified(String text, Integer targetId, String expectedSignature, boolean submit) {
         UiSnapshot live = captureUiTree();
         if (live == null) return ActionResult.fail("Brak aktywnego okna ekranu.");
 
@@ -306,7 +311,38 @@ public class JarvisAccessibilityService extends AccessibilityService {
         Bundle args = new Bundle();
         args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text == null ? "" : text);
         boolean ok = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+        if (ok && submit) {
+            boolean submitted = false;
+            if (Build.VERSION.SDK_INT >= 30) {
+                submitted = node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId());
+            }
+            if (!submitted) {
+                AccessibilityNodeInfo sendBtn = findSubmitButtonNear(root);
+                if (sendBtn != null && !RiskGuard.isPasswordNode(sendBtn)) {
+                    submitted = sendBtn.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                }
+            }
+            return ActionResult.success(submitted ? "Wpisano tekst i zatwierdzono." : "Wpisano tekst.");
+        }
         return ok ? ActionResult.success("Wpisano tekst.") : ActionResult.fail("Nie udało się wpisać tekstu.");
+    }
+
+    private AccessibilityNodeInfo findSubmitButtonNear(AccessibilityNodeInfo node) {
+        if (node == null) return null;
+        if (node.isClickable()) {
+            StringBuilder hint = new StringBuilder();
+            if (node.getText() != null) hint.append(node.getText()).append(' ');
+            if (node.getContentDescription() != null) hint.append(node.getContentDescription()).append(' ');
+            String low = hint.toString().toLowerCase();
+            if (low.contains("szukaj") || low.contains("search") || low.contains("wyślij") || low.contains("send") || low.contains("idź")) {
+                return node;
+            }
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo hit = findSubmitButtonNear(node.getChild(i));
+            if (hit != null) return hit;
+        }
+        return null;
     }
 
     /** Check-then-Act: przewijanie ekranu (down | up | left | right). */

@@ -1,10 +1,9 @@
-import { orderedKeys, studioKeyList, coolDownKey } from "./keys";
+import { orderedKeys, studioKeyList, coolDownKey, primaryKey } from "./keys";
 import { store } from "./store";
 import { humanize } from "./aiHelpers";
 import { fetchTimeout } from "./http";
 import { localSdGenerate, type SdOpts } from "./localImage";
-import { recordUsage } from "./usageTelemetry";
-import type { ProviderId } from "./providers/types";
+import { getColabBaseUrl, getColabStatus, isColabConfigured } from "./colabConnect";
 
 // Szacowany koszt za jeden obraz (USD) — do licznika wydatków. fal.ai liczy za sztukę.
 const FAL_COST: Record<string, number> = { "fal-flux-kontext": 0.04, "fal-nano-banana": 0.08 };
@@ -16,12 +15,10 @@ export interface GenImage {
 type Result = GenImage | { error: string };
 type Img = { data: string; mediaType: string };
 
-// === Modele edycji obrazu (darmowe + premium) ===
-// Wybór modelu do edycji. Darmowy: Gemini „Nano Banana" (czołówka 2026, klucz
-// Gemini z darmowym tierem). Premium: FLUX.1 Kontext / Nano Banana Pro przez fal.ai
-// (płatne, ~$0.03–0.08 za obraz, wymaga klucza fal.ai) — najmocniejsza spójność
-// detali przy wielokrotnej edycji.
-export type ImageModelId = "pollinations" | "gemini" | "fal-flux-kontext" | "fal-nano-banana" | "local-sd";
+import { localEditPhoto } from "./localPhotoEditor";
+
+// === Modele edycji obrazu (darmowe + Colab GPU bez cenzury + lokalny retusz w telefonie + premium) ===
+export type ImageModelId = "colab-gpu" | "pollinations" | "local-photo" | "gemini" | "fal-flux-kontext" | "fal-nano-banana" | "local-sd";
 
 export interface ImageModelMeta {
   id: ImageModelId;
@@ -31,7 +28,9 @@ export interface ImageModelMeta {
 }
 
 export const IMAGE_MODELS_LIST: ImageModelMeta[] = [
+  { id: "colab-gpu", label: "🚀 Colab GPU (bez cenzury, 0 zł)", tier: "free", note: "Tworzy i przerabia obrazy na Twoim Google Colab GPU (SDXL-Turbo / FLUX) — 100% bez cenzury, bez osobnych kluczy." },
   { id: "pollinations", label: "Pollinations (darmowy, bez klucza)", tier: "free", note: "W pełni za darmo — bez klucza i bez logowania. Tworzy obraz z opisu (FLUX). Nie edytuje istniejących zdjęć." },
+  { id: "local-photo", label: "📱 Retusz w telefonie (0 zł, bez klucza)", tier: "free", note: "Natychmiastowy retusz dołączonego zdjęcia na urządzeniu (Odśwież, Odnów, Obróć, Packshot, Czarno-białe, Złote światło) — bez kluczy i bez internetu." },
   { id: "gemini", label: "Gemini Nano Banana", tier: "free", note: "Darmowy (klucz Gemini). Topowy edytor opisem — czołówka 2026." },
   { id: "fal-flux-kontext", label: "FLUX.1 Kontext Pro", tier: "premium", note: "Generuje z opisu ORAZ edytuje zdjęcia (FLUX). fal.ai, płatny (~$0.04/obraz). Klucz Gemini niepotrzebny." },
   { id: "fal-nano-banana", label: "Nano Banana Pro", tier: "premium", note: "Generuje z opisu ORAZ edytuje (Nano Banana przez fal.ai). Płatny (~$0.08/obraz). Klucz Gemini niepotrzebny." },
@@ -102,7 +101,7 @@ async function geminiEdit(prompt: string, inputs: Img[]): Promise<Result> {
       try {
         const r = await callGemini(model, key, parts);
         if (!("error" in r)) {
-          reportOutcome("gemini", model, key, true, { latencyMs: Date.now() - t0 });
+          reportOutcome("gemini", model, key, true, { latencyMs: Date.now() - t0, units: 1 });
           return r;
         }
         lastErr = r.error;
@@ -147,6 +146,10 @@ function viaProxy(url: string): string {
 }
 
 async function falEdit(modelId: ImageModelId, prompt: string, inputs: Img[]): Promise<Result> {
+  const { budgetGateExternal } = await import("./autocore/budget");
+  const { reportOutcome } = await import("./autocore/gateway");
+  const gate = budgetGateExternal("fal");
+  if (!gate.allowed) return { error: gate.reason || "Budżet AI został zatrzymany — płatne generowanie fal.ai wstrzymane." };
   // Oczyść klucz z UKRYTYCH znaków nie-ASCII (zero-width, BOM, miękki łącznik) — przy kopiowaniu
   // z czatu/zrzutu wkradają się i wywalają budowę nagłówka HTTP („non ISO-8859-1 code point").
   const key = (store.settings.falApiKey || "").replace(/[^\x20-\x7E]/g, "").trim();
@@ -183,9 +186,9 @@ async function falEdit(modelId: ImageModelId, prompt: string, inputs: Img[]): Pr
     const ir = await fetchTimeout(viaProxy(imgUrl), {}, 60000);
     if (!ir.ok) return { error: "Nie udało się pobrać wyniku z fal.ai." };
     const blob = await ir.blob();
-    // Zalicz koszt do licznika wydatków (fal.ai = za obraz). Liczba obrazów: tyle, ile zwrócił.
+    // Zalicz koszt do AutoCore (jednego licznika wydatków: fal.ai = za obraz).
     const n = Array.isArray(d.images) ? d.images.length : 1;
-    recordUsage({ at: Date.now(), provider: "fal" as ProviderId, model: FAL_ENDPOINT[modelId] || modelId, inputTokens: 0, outputTokens: 0, costUsd: (FAL_COST[modelId] || 0) * n });
+    reportOutcome("fal", FAL_ENDPOINT[modelId] || modelId, key, true, { costUsd: (FAL_COST[modelId] || 0.04) * n, units: n });
     return { data: await blobToBase64(blob), mediaType: blob.type || "image/png" };
   } catch (e) {
     return { error: `Błąd fal.ai: ${e instanceof Error ? e.message : e}` };
@@ -256,23 +259,78 @@ async function pollinationsGenerate(prompt: string, inputs: Img[], opts?: SdOpts
   }
 }
 
-/** Pure: dobierz najlepszy DOSTĘPNY model wg konfiguracji (SD > Gemini > darmowy bez klucza). */
+/** Generuj lub edytuj obraz bez cenzury bezpośrednio na podpiętym Google Colab GPU (/v1/images/generations). */
+export async function colabImageGenerate(prompt: string, inputs: Img[], opts?: SdOpts): Promise<Result> {
+  if (!isColabConfigured()) {
+    return { error: "Google Colab GPU nie jest podłączony — połącz Colab (1 klik) w pasku górnym lub wybierz Pollinations/Gemini." };
+  }
+  const base = getColabBaseUrl();
+  const token = String(store.settings.keys?.modal || "").trim().split(/[\r\n,]+/)[0]?.trim() || primaryKey("modal");
+  if (!base || !token) return { error: "Brak adresu lub tokenu sesji Google Colab GPU." };
+  if (!prompt.trim()) return { error: "Podaj opis obrazu." };
+
+  const w = opts?.width || 768;
+  const h = opts?.height || 768;
+  const body: Record<string, unknown> = {
+    prompt: prompt.trim(),
+    size: `${w}x${h}`,
+    ...(opts?.steps ? { steps: opts.steps } : {}),
+    ...(inputs.length > 0 ? { image_b64: inputs[0].data, strength: opts?.denoising ?? 0.65 } : {}),
+  };
+
+  try {
+    const res = await fetchTimeout(
+      `${base}/v1/images/generations`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+          "X-Colab-Token": token,
+        },
+        body: JSON.stringify(body),
+      },
+      120000,
+    );
+    const data = (await res.json().catch(() => null)) as {
+      data?: Array<{ b64_json?: string }>;
+      detail?: string;
+      error?: string;
+    } | null;
+    if (!res.ok || !data) {
+      return { error: data?.detail || data?.error || `Błąd generowania obrazu na Colab GPU (HTTP ${res.status}).` };
+    }
+    const b64 = data.data?.[0]?.b64_json;
+    if (!b64) return { error: "Serwer Colab GPU nie zwrócił danych obrazu (b64_json)." };
+    return { data: b64, mediaType: "image/png" };
+  } catch (e) {
+    return { error: `Błąd połączenia z Colab GPU (obrazy): ${e instanceof Error ? e.message : e}` };
+  }
+}
+
+/** Pure: dobierz najlepszy DOSTĘPNY model wg konfiguracji (SD > Colab GPU > fal.ai edit > Gemini > darmowy bez klucza). */
 export function bestImageModel(forEdit = false): ImageModelId {
   const s = store.settings;
   if (s.sdUrl?.trim()) return "local-sd"; // własny serwer — najlepsza jakość, bez limitów
+  if (isColabConfigured(s) && getColabStatus().state === "online" && getColabStatus().imageGenReady) {
+    return "colab-gpu"; // aktywny Colab GPU — obrazy bez cenzury, 0 zł dodatkowych kluczy
+  }
   // Masz skonfigurowany płatny fal.ai → to Twój domyślny EDYTOR (po to dodałeś klucz + kartę).
   // Dotyczy TYLKO edycji: fal edytuje istniejące zdjęcie; do generowania z opisu zostają darmowe modele.
   if (forEdit && s.falApiKey?.trim()) return "fal-flux-kontext";
   if (studioKeyList().length || orderedKeys("gemini").length) return "gemini"; // darmowy z kluczem, edytuje zdjęcia
+  if (forEdit) return "local-photo"; // bez kluczy: prawdziwy retusz w urządzeniu zamiast odrzucenia
   return "pollinations"; // zawsze działa, bez klucza
 }
 
 /**
- * Generowanie / precyzyjna edycja obrazu. Darmowo bez klucza (Pollinations), z kluczem Gemini
- * (Nano Banana — edycja zdjęć), lokalnie (SD) albo premium (fal.ai). Obsługuje wiele zdjęć wejściowych.
+ * Generowanie / precyzyjna edycja obrazu. Na Twoim Colab GPU (bez cenzury), darmowo bez klucza (Pollinations),
+ * lokalny retusz w telefonie (local-photo), z kluczem Gemini (Nano Banana), lokalnie (SD) albo premium (fal.ai).
  */
 export async function generateImage(prompt: string, input?: Img | Img[], model: ImageModelId = "gemini", sdOpts?: SdOpts, onSdProgress?: (pct: number) => void): Promise<Result> {
   const inputs = input ? (Array.isArray(input) ? input : [input]) : [];
+  if (model === "colab-gpu") return colabImageGenerate(prompt, inputs, sdOpts);
+  if (model === "local-photo") return localEditPhoto(prompt, inputs);
   if (model === "pollinations") return pollinationsGenerate(prompt, inputs, sdOpts);
   if (model === "gemini") return geminiEdit(prompt, inputs);
   if (model === "local-sd") return localSdGenerate(prompt, inputs, sdOpts, onSdProgress);

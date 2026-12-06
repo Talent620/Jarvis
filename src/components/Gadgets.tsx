@@ -10,6 +10,7 @@ import {
 } from "../lib/vault";
 import { isDesktop, typeText } from "../lib/desktop";
 import { useEscape } from "../hooks/useEscape";
+import { useModalFocusTrap } from "./Modal";
 
 type Tab = "torch" | "magnify" | "compass" | "level" | "noise" | "timer" | "metro" | "rec" | "nfc" | "pass" | "dice" | "qr" | "cipher" | "pulse" | "vault";
 
@@ -36,34 +37,44 @@ function Flashlight() {
   const streamRef = useRef<MediaStream | null>(null);
   const trackRef = useRef<any>(null);
   const sosRef = useRef<number | null>(null);
+  const unmountedRef = useRef(false);
   const [on, setOn] = useState(false);
   const [err, setErr] = useState("");
 
   async function ensure(): Promise<any | null> {
+    if (unmountedRef.current) return null;
     if (trackRef.current) return trackRef.current;
     try {
       const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+      if (unmountedRef.current) {
+        s.getTracks().forEach((x) => x.stop());
+        return null;
+      }
       streamRef.current = s;
       trackRef.current = s.getVideoTracks()[0];
       return trackRef.current;
     } catch {
-      setErr("Brak dostępu do aparatu / latarki.");
+      if (!unmountedRef.current) setErr("Brak dostępu do aparatu / latarki.");
       return null;
     }
   }
   async function set(v: boolean) {
+    if (!v && !trackRef.current) {
+      if (!unmountedRef.current) setOn(false);
+      return;
+    }
     const t = await ensure();
     if (!t) return;
     try {
       await t.applyConstraints({ advanced: [{ torch: v }] });
-      setOn(v);
+      if (!unmountedRef.current) setOn(v);
     } catch {
-      setErr("To urządzenie nie pozwala sterować latarką z przeglądarki.");
+      if (!unmountedRef.current) setErr("To urządzenie nie pozwala sterować latarką z przeglądarki.");
     }
   }
   function stopSos() {
-    if (sosRef.current) {
-      clearInterval(sosRef.current);
+    if (sosRef.current !== null) {
+      clearTimeout(sosRef.current);
       sosRef.current = null;
     }
   }
@@ -74,18 +85,23 @@ function Flashlight() {
     let i = 0;
     let lit = false;
     const tick = () => {
+      if (unmountedRef.current) return;
       lit = !lit;
-      set(lit);
+      void set(lit);
       sosRef.current = window.setTimeout(tick, pattern[i % pattern.length]) as unknown as number;
       i++;
     };
     tick();
   }
   useEffect(() => () => {
+    unmountedRef.current = true;
     stopSos();
-    set(false);
+    if (trackRef.current) {
+      try { void trackRef.current.applyConstraints({ advanced: [{ torch: false }] }).catch(() => {}); } catch { /* ignore */ }
+      trackRef.current = null;
+    }
     streamRef.current?.getTracks().forEach((x) => x.stop());
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    streamRef.current = null;
   }, []);
 
   return (
@@ -101,13 +117,13 @@ function Flashlight() {
           boxShadow: on ? "0 0 40px #9ff3ff" : "none",
         }}
       />
-      <button className="btn primary" onClick={() => set(!on)}>
+      <button type="button" className="btn primary" onClick={() => void set(!on)}>
         {on ? "Wyłącz" : "Włącz latarkę"}
       </button>
-      <button className="btn" onClick={() => { stopSos(); sos(); }}>
+      <button type="button" className="btn" onClick={() => { stopSos(); sos(); }}>
         SOS (miganie)
       </button>
-      <button className="btn" onClick={() => { stopSos(); set(false); }}>
+      <button type="button" className="btn" onClick={() => { stopSos(); void set(false); }}>
         Stop
       </button>
       {err && <p className="muted">{err}</p>}
@@ -154,7 +170,7 @@ function Compass() {
       >
         <div style={{ position: "absolute", top: 4, left: "50%", transform: "translateX(-50%)", color: "var(--danger)", fontWeight: 700 }}>N</div>
       </div>
-      <div style={{ fontSize: 28, fontFamily: "Orbitron", color: "var(--cyan)" }}>
+      <div style={{ fontSize: 28, fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums", color: "var(--cyan)" }}>
         {heading == null ? "—" : `${heading}° ${dir}`}
       </div>
       {heading == null && <p className="muted">Brak czujnika kierunku na tym urządzeniu.</p>}
@@ -190,9 +206,15 @@ function NoiseMeter() {
     let ctx: AudioContext | null = null;
     let raf = 0;
     let stream: MediaStream | null = null;
+    let disposed = false;
     (async () => {
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: micAudioConstraints() });
+        const s = await navigator.mediaDevices.getUserMedia({ audio: micAudioConstraints() });
+        if (disposed) {
+          s.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        stream = s;
         ctx = new AudioContext();
         const src = ctx.createMediaStreamSource(stream);
         const an = ctx.createAnalyser();
@@ -200,6 +222,7 @@ function NoiseMeter() {
         src.connect(an);
         const buf = new Float32Array(an.fftSize);
         const loop = () => {
+          if (disposed) return;
           an.getFloatTimeDomainData(buf);
           let sum = 0;
           for (const v of buf) sum += v * v;
@@ -210,13 +233,14 @@ function NoiseMeter() {
         };
         loop();
       } catch {
-        setDb(-1);
+        if (!disposed) setDb(-1);
       }
     })();
     return () => {
+      disposed = true;
       cancelAnimationFrame(raf);
       stream?.getTracks().forEach((t) => t.stop());
-      ctx?.close();
+      void ctx?.close().catch(() => {});
     };
   }, []);
   return (
@@ -225,7 +249,7 @@ function NoiseMeter() {
         <p className="muted">Brak dostępu do mikrofonu.</p>
       ) : (
         <>
-          <div style={{ fontSize: 56, fontFamily: "Orbitron", color: "var(--cyan)" }}>{db ?? "—"}</div>
+          <div style={{ fontSize: 56, fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums", color: "var(--cyan)" }}>{db ?? "—"}</div>
           <div className="muted">dB (orientacyjnie)</div>
           <div style={{ height: 10, background: "var(--bg)", borderRadius: 6, margin: "16px 0", overflow: "hidden", border: "1px solid var(--line)" }}>
             <div style={{ height: "100%", width: `${((db || 0) / 120) * 100}%`, background: (db || 0) > 85 ? "var(--danger)" : "var(--cyan)" }} />
@@ -260,7 +284,7 @@ function PasswordGen() {
         <input type="checkbox" checked={sym} onChange={(e) => setSym(e.target.checked)} style={{ width: 20, height: 20 }} />
       </div>
       <div
-        style={{ background: "var(--bg)", border: "1px solid var(--line-strong)", borderRadius: 10, padding: 14, margin: "12px 0", fontFamily: "Share Tech Mono", fontSize: 18, color: "var(--gold)", wordBreak: "break-all" }}
+        style={{ background: "var(--bg)", border: "1px solid var(--line-strong)", borderRadius: 10, padding: 14, margin: "12px 0", fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums", fontSize: 18, color: "var(--gold)", wordBreak: "break-all" }}
       >
         {pwd}
       </div>
@@ -276,7 +300,7 @@ function DiceCoin() {
   const rnd = (n: number) => 1 + Math.floor((crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32) * n);
   return (
     <div style={{ textAlign: "center", paddingTop: 16 }}>
-      <div style={{ fontSize: 64, fontFamily: "Orbitron", color: "var(--cyan)", minHeight: 80 }}>{out}</div>
+      <div style={{ fontSize: 64, fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums", color: "var(--cyan)", minHeight: 80 }}>{out}</div>
       <button className="btn primary" onClick={() => setOut(String(rnd(6)))}>🎲 Kostka (1–6)</button>
       <button className="btn" onClick={() => setOut(rnd(2) === 1 ? "ORZEŁ" : "RESZKA")}>🪙 Moneta</button>
       <button className="btn" onClick={() => setOut(String(rnd(100)))}>🔢 1–100</button>
@@ -291,6 +315,8 @@ function QrTool() {
   const [scan, setScan] = useState("");
   const videoRef = useRef<HTMLVideoElement>(null);
   const scanRef = useRef<number | null>(null);
+  const unmountedRef = useRef(false);
+  const streamRef = useRef<MediaStream | null>(null);
 
   const make = async () => {
     if (!text.trim()) return;
@@ -303,14 +329,21 @@ function QrTool() {
 
   const startScan = async () => {
     try {
+      streamRef.current?.getTracks().forEach((t) => t.stop());
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
-      const v = videoRef.current!;
+      if (unmountedRef.current || !videoRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      streamRef.current = stream;
+      const v = videoRef.current;
       v.srcObject = stream;
       await v.play();
       const canvas = document.createElement("canvas");
       const ctx = canvas.getContext("2d");
       if (!ctx) throw new Error("Canvas 2D niedostępny w tym środowisku.");
       const loop = () => {
+        if (unmountedRef.current) return;
         if (v.videoWidth) {
           canvas.width = v.videoWidth;
           canvas.height = v.videoHeight;
@@ -320,6 +353,7 @@ function QrTool() {
           if (code?.data) {
             setScan(code.data);
             stream.getTracks().forEach((t) => t.stop());
+            streamRef.current = null;
             return;
           }
         }
@@ -327,13 +361,19 @@ function QrTool() {
       };
       loop();
     } catch {
-      setScan("Brak dostępu do aparatu.");
+      if (!unmountedRef.current) setScan("Brak dostępu do aparatu.");
     }
   };
-  useEffect(() => () => {
-    if (scanRef.current) cancelAnimationFrame(scanRef.current);
-    const v = videoRef.current;
-    (v?.srcObject as MediaStream | null)?.getTracks().forEach((t) => t.stop());
+  useEffect(() => {
+    unmountedRef.current = false;
+    const videoEl = videoRef.current;
+    return () => {
+      unmountedRef.current = true;
+      if (scanRef.current) cancelAnimationFrame(scanRef.current);
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+      (videoEl?.srcObject as MediaStream | null)?.getTracks().forEach((t) => t.stop());
+    };
   }, []);
 
   return (
@@ -341,13 +381,13 @@ function QrTool() {
       <h3>Generuj</h3>
       <div className="field" style={{ display: "flex", gap: 8 }}>
         <input value={text} placeholder="tekst / link / WIFI:..." onChange={(e) => setText(e.target.value)} />
-        <button className="btn" style={{ width: "auto", marginTop: 0 }} onClick={make}>Twórz</button>
+        <button type="button" className="btn" style={{ width: "auto", marginTop: 0 }} onClick={make}>Twórz</button>
       </div>
       {img && <img src={img} alt="QR" style={{ display: "block", margin: "8px auto", borderRadius: 10 }} />}
 
       <h3>Skanuj</h3>
       <video ref={videoRef} playsInline style={{ width: "100%", borderRadius: 10, background: "#000", maxHeight: 240 }} />
-      <button className="btn" onClick={startScan}>Skanuj aparatem</button>
+      <button type="button" className="btn" onClick={startScan}>Skanuj aparatem</button>
       {scan && (
         <div style={{ background: "var(--bg)", border: "1px solid var(--line)", borderRadius: 10, padding: 10, marginTop: 8, wordBreak: "break-all", color: "var(--gold)" }}>
           {scan}
@@ -365,10 +405,15 @@ function Magnifier() {
   const [torch, setTorch] = useState(false);
   useEffect(() => {
     let stream: MediaStream | null = null;
+    let disposed = false;
     (async () => {
       try {
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
-        const v = videoRef.current!;
+        if (disposed || !videoRef.current) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        const v = videoRef.current;
         v.srcObject = stream;
         trackRef.current = stream.getVideoTracks()[0];
         await v.play();
@@ -376,7 +421,10 @@ function Magnifier() {
         /* ignore */
       }
     })();
-    return () => stream?.getTracks().forEach((t) => t.stop());
+    return () => {
+      disposed = true;
+      stream?.getTracks().forEach((t) => t.stop());
+    };
   }, []);
   const toggleTorch = async () => {
     try {
@@ -399,20 +447,33 @@ function Magnifier() {
         <label>Powiększenie: {zoom.toFixed(1)}×</label>
         <input type="range" min="1" max="6" step="0.1" value={zoom} onChange={(e) => setZoom(Number(e.target.value))} />
       </div>
-      <button className="btn" onClick={toggleTorch}>{torch ? "Zgaś światło" : "Doświetl"}</button>
+      <button type="button" className="btn" onClick={toggleTorch}>{torch ? "Zgaś światło" : "Doświetl"}</button>
     </div>
   );
 }
 
 // --- ⏱ Stoper + Minutnik ---
+let sharedBeepCtx: AudioContext | null = null;
 function beep() {
   try {
-    const c = new AudioContext();
+    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!sharedBeepCtx || sharedBeepCtx.state === "closed") {
+      sharedBeepCtx = new AudioCtx();
+    }
+    const c = sharedBeepCtx;
+    if (c.state === "suspended") void c.resume().catch(() => {});
     const o = c.createOscillator();
+    const g = c.createGain();
     o.frequency.value = 880;
-    o.connect(c.destination);
+    g.gain.value = 0.18;
+    o.connect(g);
+    g.connect(c.destination);
     o.start();
-    setTimeout(() => { o.stop(); c.close(); }, 250);
+    o.stop(c.currentTime + 0.12);
+    o.onended = () => {
+      try { o.disconnect(); g.disconnect(); } catch { /* ignore */ }
+    };
   } catch {
     /* ignore */
   }
@@ -439,7 +500,7 @@ function Stopwatch() {
     `${String(Math.floor(t / 60000)).padStart(2, "0")}:${String(Math.floor((t % 60000) / 1000)).padStart(2, "0")}.${String(Math.floor((t % 1000) / 10)).padStart(2, "0")}`;
   return (
     <div style={{ textAlign: "center", paddingTop: 16 }}>
-      <div style={{ fontSize: 48, fontFamily: "Share Tech Mono", color: "var(--cyan)" }}>{fmt(ms)}</div>
+      <div style={{ fontSize: 48, fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums", color: "var(--cyan)" }}>{fmt(ms)}</div>
       <button className="btn primary" onClick={() => setRun(!run)}>{run ? "Pauza" : "Start"}</button>
       <button className="btn" onClick={() => setLaps((l) => [ms, ...l])} disabled={!run}>Międzyczas</button>
       <button className="btn" onClick={() => { setRun(false); setMs(0); setLaps([]); }}>Reset</button>
@@ -469,7 +530,7 @@ function Metronome() {
   }, [on, bpm]);
   return (
     <div style={{ textAlign: "center", paddingTop: 16 }}>
-      <div style={{ fontSize: 56, fontFamily: "Orbitron", color: "var(--cyan)" }}>{bpm}</div>
+      <div style={{ fontSize: 56, fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums", color: "var(--cyan)" }}>{bpm}</div>
       <div className="muted">BPM</div>
       <div className="field" style={{ marginTop: 12 }}>
         <input type="range" min="40" max="220" value={bpm} onChange={(e) => setBpm(Number(e.target.value))} />
@@ -819,7 +880,7 @@ function HeartRate() {
       <div style={{ fontSize: 64, lineHeight: 1, margin: "8px 0" }}>
         <span style={{ display: "inline-block", animation: measuring ? "pulse 0.8s ease-in-out infinite" : "none" }}>❤️</span>
       </div>
-      <div style={{ fontSize: 40, fontFamily: "Orbitron", color: "var(--cyan)", minHeight: 48 }}>
+      <div style={{ fontSize: 40, fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums", color: "var(--cyan)", minHeight: 48 }}>
         {bpm ? `${bpm}` : measuring ? "…" : "—"}
         <span style={{ fontSize: 16, color: "var(--text-dim)" }}> BPM</span>
       </div>
@@ -941,7 +1002,7 @@ function Vault() {
             <button type="button" className="x" aria-label="Usuń wpis" title="Usuń wpis" style={{ cursor: "pointer" }} onClick={async () => { await removeCred(c.id); refresh(); }}>✕</button>
           </div>
           {c.login && <div className="muted" style={{ fontSize: 13 }}>{c.login}</div>}
-          <div className="muted" style={{ fontSize: 13, fontFamily: "Share Tech Mono" }}>
+          <div className="muted" style={{ fontSize: 13, fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums" }}>
             {reveal[c.id] ? c.password : "••••••••••"}
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
@@ -969,13 +1030,17 @@ function Vault() {
 
 export default function Gadgets({ onClose }: { onClose: () => void }) {
   useEscape(onClose);
+  const dialogTrap = useModalFocusTrap();
   const [tab, setTab] = useState<Tab>("torch");
   return (
     <div className="sheet" onClick={onClose}>
-      <div className="panel" onClick={(e) => e.stopPropagation()}>
+      <div {...dialogTrap} className="panel panel-wide" role="dialog" aria-modal="true" aria-label="Gadżety — multi-tool" onClick={(e) => e.stopPropagation()}>
         <div className="panel-head">
           <div className="grabber" />
-          <h2>🧰 Gadżety — multi-tool</h2>
+          <div className="panel-head-row">
+            <h2>🧰 Gadżety — multi-tool</h2>
+            <button type="button" className="panel-close" onClick={onClose} aria-label="Zamknij" title="Zamknij (Esc)">×</button>
+          </div>
           <div className="tabs" style={{ marginBottom: 0, marginTop: 12 }}>
             {TABS.map((t) => (
               <button key={t.id} className={`tab ${tab === t.id ? "active" : ""}`} onClick={() => setTab(t.id)}>

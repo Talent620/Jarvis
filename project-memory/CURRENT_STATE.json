@@ -1,22 +1,23 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-11-24T16:46:50.818Z",
+  "generatedAt": "2026-12-06T19:04:03.599Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "2afee4fd83f492bae7190167e2ca8680aa24f805",
-    "shortCommit": "2afee4f",
-    "branch": "main",
+    "commit": "0f6452a5d24c896ea3e616bb77ba14c930731bb5",
+    "shortCommit": "0f6452a",
+    "branch": "codex/jarvis-cloud-desktop",
     "dirty": true,
     "changes": [
-      "M project-memory/reports/apk.json",
+      "M project-memory/CURRENT_STATE.json",
+      " M project-memory/CURRENT_STATE.md",
       " M project-memory/reports/build.json",
-      " M project-memory/reports/guardian-heartbeat.json",
       " M project-memory/reports/lint.json",
       " M project-memory/reports/secret-scan.json",
-      " M project-memory/reports/test.json"
+      " M project-memory/reports/test.json",
+      "?? project-memory/events/20261206T190403333Z-antigravity-merge-cloud-desktop-to-main.json"
     ],
-    "worktreeFingerprint": "2609344d476d66d521435023411665f16ee4e0f4b48eefc816fd6f329691a9d5"
+    "worktreeFingerprint": "975f99559cc065d2d7eec45100f052061c2fe3953c3f11e717e62cec1c9de4a1"
   },
   "repository": {
     "status": "OK",
@@ -28,13 +29,8 @@
         "protocol": "https"
       }
     ],
-    "upstream": "origin/main",
-    "aheadBehind": {
-      "upstream": "origin/main",
-      "ahead": 0,
-      "behind": 0,
-      "note": "względem ostatniego lokalnego fetch"
-    }
+    "upstream": "NONE",
+    "aheadBehind": "UNKNOWN"
   },
   "project": {
     "name": "jarvis-ai-assistant",
@@ -43,47 +39,51 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 359
+      "files": 422
     },
     {
       "dir": "src/lib",
-      "files": 309
-    },
-    {
-      "dir": "src/components",
-      "files": 78
-    },
-    {
-      "dir": "android",
-      "files": 64
-    },
-    {
-      "dir": "docs",
-      "files": 30
-    },
-    {
-      "dir": "(root)",
-      "files": 20
+      "files": 351
     },
     {
       "dir": "project-memory",
-      "files": 17
+      "files": 105
+    },
+    {
+      "dir": "src/components",
+      "files": 96
+    },
+    {
+      "dir": "android",
+      "files": 65
+    },
+    {
+      "dir": "docs",
+      "files": 47
+    },
+    {
+      "dir": "scripts",
+      "files": 31
+    },
+    {
+      "dir": "(root)",
+      "files": 28
+    },
+    {
+      "dir": "electron",
+      "files": 27
     },
     {
       "dir": "ios",
       "files": 15
     },
     {
-      "dir": "scripts",
-      "files": 15
+      "dir": "forge",
+      "files": 13
     },
     {
       "dir": "proxy",
       "files": 13
-    },
-    {
-      "dir": "electron",
-      "files": 12
     },
     {
       "dir": "QA",
@@ -102,19 +102,35 @@
       "files": 10
     },
     {
+      "dir": "live-voice",
+      "files": 9
+    },
+    {
       "dir": "tools",
-      "files": 7
+      "files": 8
+    },
+    {
+      "dir": "deploy",
+      "files": 6
     },
     {
       "dir": "public",
       "files": 6
     },
     {
-      "dir": "deploy",
+      "dir": "extension",
+      "files": 5
+    },
+    {
+      "dir": "launcher",
       "files": 5
     },
     {
       "dir": "src",
+      "files": 5
+    },
+    {
+      "dir": "src/plugins",
       "files": 5
     },
     {
@@ -130,11 +146,19 @@
       "files": 4
     },
     {
-      "dir": "src/plugins",
+      "dir": "cloudpc",
+      "files": 3
+    },
+    {
+      "dir": "src/styles",
       "files": 3
     },
     {
       "dir": ".githooks",
+      "files": 1
+    },
+    {
+      "dir": "config",
       "files": 1
     },
     {
@@ -144,25 +168,35 @@
     {
       "dir": "src/generated",
       "files": 1
-    },
-    {
-      "dir": "src/styles",
-      "files": 1
     }
   ],
   "manifest": {
     "status": "OK",
-    "version": "4.0.0-apex",
+    "version": "5.0.0-production-rc",
     "modules": [
+      "JARVIS AUTOCORE (Centralny router AI, zdrowie dostawców, budżet 100%, discovery, jeden resolver TTS)",
       "Modal Brain (vLLM OpenAI-compatible)",
       "Streaming Polish TTS (ElevenLabs Flash v2.5 / OpenAI / Modal Voice / Gemini / Native fallback)",
       "Protokół Mówionej Polszczyzny (voice_mode + barge-in)",
-      "3 Tryby Osobowości (BOJOWY / KUMPEL / ADWOKAT_DIABLA / AUTO)",
+      "4 Tryby Osobowości (BOJOWY / KUMPEL / ANIOL_STROZ / ADWOKAT_DIABLA / AUTO)",
       "Nocny Sen (open_loops + user_lessons) + Budżet Ciszy (3/dzień, 22:00–07:00)",
       "Rada Ekspertów (Narada — 3 role równolegle Promise.all)",
       "Live Vision (Oczy w terenie — tylna kamera + instrukcja głosowa)",
       "Kolejka Misji w Tle (mission_queue z natychmiastowym potwierdzeniem Refleks)",
+      "Trwałe Cele Wieloetapowe (voiceCognition + agentPlanner + goalRuntime + resultVerifier)",
       "Android Phone Use Agent + RiskGuard (Check-then-Act, zakaz pól haseł)",
+      "OMNI-PILOT & Frontier Desktop Computer Use (Refleks <30ms, Hybryda AT-SPI2/UIA + Vision [0..1000], Dual-Track Strażnik Ekranu, Diagnostyka OS, RiskGuard + Kill-Switch Ctrl+Alt+X)",
+      "JARVIS FORGE + AUTOPILOT ORCHESTRATOR (Jedno polecenie zero-config: Adaptive Intelligence, dynamiczne zespoły, 14 darmowych/lokalnych modeli 0 USD, git worktree, pamięć projektu/ADR, bramka zgody waiting_approval, testy, cross-model review, checkpointy i rollback)",
+      "JARVIS FLOW — Reżyser Skupienia (100% offline sprinty 15/25/45 min, Parking Myśli → 1-klik Zadanie/Notatka, proceduralny Web Audio generator dźwięku, Momentum & debrief)",
+      "JARVIS ANIOŁ STRÓŻ & KOMPAS ŻYCIA (4. tryb duszy Anioł Stróż, 7 Filarów Charakteru z radarem SVG, Przymierze ze Sobą w protokole Zero-Wstydu, Skarbiec Zwycięstw, Kapsuły Czasu, Poranny Kompas / Wieczorne Lustro, Oddech 4-4-6, Tarcza Kryzysowa — 100% prywatnie offline)",
+      "Centrum Aktualizacji 1-Klik (Topbar + ⌘K + natywny downloader Electron z paskiem postępu %, weryfikacją SHA256, auto chmod +x dla AppImage oraz katalog Ubuntu .AppImage/.deb, Windows .exe i Android APK/OTA)",
+      "Uniwersalny Doktor Błędów & Samonaprawa w Locie (33 klasy błędów, karty naprawcze 1-klik ErrorRemedyCard, auto-kompresja kontekstu 413, fallback bez tools oraz instrukcje obejścia dla agenta)",
+      "Silnik Głębokiej Mądrości & Arsenał Polimatyczny (12 soczewek epistemicznych, detektor pułapek poznawczych, 66 modeli mentalnych, Macierz Decyzji EV, Kalkulator Finansowy/VAT/Kredytowy, Konwerter 45+ jednostek i stref, Walidator NIP/REGON/PESEL/IBAN, Inspektor JWT/SHA-256/Cron/Regex, Audytor Umów, Playbook Negocjacji, Tutor Feynmana, Checklisty i Biorytm)",
+      "SYMBIONT Faza 1: Ghost AR & Foveated Perception (przezroczysty celownik AR X11/Windows + Wayland fallback, percepcja deiktyczna 384×384 px pod kursorem, tarcza poufnych okien)",
+      "JARVIS HORIZON OS & Galaktyka 3D (Spatial Command Center, Live Split-View, interaktywny graf wiedzy 3D, Centrum Integracji i Autonomii)",
+      "Pełne sterowanie Androidem + praca w tle (odczyt/wysyłka SMS, dzwonienie, głośność/tryb cichy, latarka, wyszukiwanie, Dostępność UI, nasłuch „Jarvis” w tle, RiskGuard)",
+      "Grok (xAI), Gemini AI Studio (wielokluczowy Live Audio & Flash-Lite), Modal 72B/Voice, Google Colab GPU i OpenRouter",
+      "Dysk Google — Prywatna Baza Wiedzy JARVIS (listowanie, wyszukiwanie, odczyt Docs/Sheets/TXT/MD i szybki lokalny cache RAG)",
       "Bi-Temporal Core Memory + MCP Bridge"
     ],
     "tools": [
@@ -174,14 +208,23 @@
       "add_tally_item",
       "add_task",
       "android_back",
+      "android_background_mode",
+      "android_flashlight",
       "android_global",
       "android_open_app",
       "android_open_settings",
+      "android_read_sms",
       "android_scroll",
+      "android_search",
       "android_tap",
       "android_tap_id",
       "android_type",
       "android_ui_tree",
+      "android_volume",
+      "autopilot_decide",
+      "autopilot_rollback",
+      "autopilot_run",
+      "autopilot_status",
       "backup_data",
       "business_next_step",
       "business_status",
@@ -190,31 +233,55 @@
       "chief_of_staff",
       "clear_tally",
       "client_next_action",
+      "colab_stats_and_limits",
       "complete_task",
       "create_campaign_draft",
       "create_content_draft",
       "create_flashcards",
       "create_scene",
       "daily_briefing",
+      "data_swiss_knife",
+      "decision_matrix",
       "deep_solve",
       "desktop_active_window",
       "desktop_click",
+      "desktop_cursor_move",
+      "desktop_diagnose",
+      "desktop_drag",
+      "desktop_foveated_inspect",
       "desktop_hotkey",
       "desktop_launch_app",
       "desktop_media",
+      "desktop_mouse_action",
+      "desktop_omni_task",
       "desktop_open",
       "desktop_power",
+      "desktop_scroll",
+      "desktop_sentinel_start",
+      "desktop_sentinel_stop",
       "desktop_type",
+      "desktop_ui_tree",
+      "desktop_visual_act",
+      "desktop_visual_locate",
       "desktop_volume",
+      "desktop_window_focus",
+      "desktop_windows_list",
+      "dev_codec_inspector",
+      "diagnose_and_fix_error",
       "expert_council",
+      "feynman_tutor",
       "finance_add_project",
       "finance_set_status",
       "finance_summary",
+      "financial_calculator",
       "find_leads",
       "forget_fact",
       "gcal_add",
       "gcal_day",
       "gcal_list",
+      "gdrive_list",
+      "gdrive_read",
+      "gdrive_sync_knowledge",
       "get_jarvis_status",
       "get_markets",
       "get_news",
@@ -224,8 +291,11 @@
       "gmail_search",
       "gmail_send",
       "import_lead_candidates",
+      "jarvis_quick_setup",
+      "jarvis_self_repair",
       "lead_dossier",
       "lead_followup",
+      "life_compass_checkin",
       "list_calendar",
       "list_leads",
       "list_notes",
@@ -236,11 +306,13 @@
       "local_research_agent",
       "lock_assistant",
       "make_call",
+      "mental_model_advisor",
       "mission_demo",
       "mission_status",
       "mission_undo",
       "mission_why",
       "navigate_to",
+      "negotiation_playbook",
       "open_screen",
       "open_service",
       "open_url",
@@ -265,6 +337,8 @@
       "salesos_stats",
       "salesos_sync",
       "save_lead",
+      "save_life_promise",
+      "save_life_victory",
       "self_check",
       "send_offers_all",
       "send_sms",
@@ -279,9 +353,14 @@
       "smart_home",
       "suggest_ai",
       "switch_ai",
+      "sync_google_keys",
       "system_health",
+      "system_health_repair",
       "tally_report",
       "text_contact",
+      "text_intelligence",
+      "ubuntu_apk_bridge",
+      "unit_and_time_converter",
       "update_jarvis_settings",
       "web_research",
       "world_recall"
@@ -291,6 +370,7 @@
   "scripts": [
     "dev",
     "build",
+    "build:cloud-desktop",
     "preview",
     "icons",
     "scan:secrets",
@@ -306,13 +386,32 @@
     "desktop:ubuntu",
     "ubuntu:check",
     "ubuntu:setup",
+    "ubuntu:doctor",
+    "ubuntu:fix",
+    "ubuntu:apk-adb",
     "test",
+    "test:quick",
+    "test:full",
     "test:watch",
+    "test:e2e:xvfb",
     "lint",
     "build:studio",
     "knowledge",
     "siteos",
     "siteos:tunnel",
+    "forge",
+    "forge:status",
+    "forge:budget",
+    "forge:server",
+    "forge:accept",
+    "live:server",
+    "live:server:lan",
+    "live:e2e",
+    "jarvis:start",
+    "jarvis:cloud-desktop",
+    "jarvis:start:apk",
+    "jarvis:shortcut",
+    "jarvis:colab",
     "tools:verify",
     "quality",
     "memory:sync",
@@ -405,63 +504,63 @@
   ],
   "recentCommits": [
     {
-      "hash": "2afee4f",
-      "date": "2026-11-24T16:34:31Z",
-      "subject": "Merge feat/autocore into main (JARVIS AUTOCORE + Guardian 5a)"
+      "hash": "0f6452a",
+      "date": "2026-12-06T18:56:13Z",
+      "subject": "fix(providers,ci,colab): complete Together AI wiring & proxy allowlist, install python3-pil in CI, point Colab/Modal refs to main"
     },
     {
-      "hash": "713039d",
-      "date": "2026-11-24T16:34:29Z",
-      "subject": "chore(memory): verified autocore-finish snapshot & event (ADR-0002 accepted)"
+      "hash": "585e7b2",
+      "date": "2026-12-06T19:40:34+01:00",
+      "subject": "Sync: najnowsza wersja (bez sekretów)"
     },
     {
-      "hash": "ad66860",
-      "date": "2026-11-24T16:29:10Z",
-      "subject": "feat(autocore): route voice TTS, liveVoice, images & memory embeddings via AutoCore + accept ADR-0002"
+      "hash": "99414ac",
+      "date": "2026-12-05T21:30:09+01:00",
+      "subject": "Save JARVIS Cloud Control and Colab progress"
     },
     {
-      "hash": "ed8c129",
-      "date": "2026-11-24T15:46:22Z",
-      "subject": "chore(memory): autocore verified state snapshot, reports & event (ADR-0002 proposed)"
+      "hash": "bfd7ef6",
+      "date": "2026-12-04T14:14:15Z",
+      "subject": "feat(live): glosowe narzedzie sync_google_keys do odswiezania kluczy z konta Google"
     },
     {
-      "hash": "87f78dd",
-      "date": "2026-11-24T15:41:04Z",
-      "subject": "feat(guardian): remote git-ref agent-lock, local guardian-daemon + systemd, APK verifier, AGENTS.md roles & ADR-0002"
+      "hash": "464d069",
+      "date": "2026-12-04T13:52:44Z",
+      "subject": "fix(live): usun additionalProperties ze schematow narzedzi Gemini Live (WS 1007)"
     },
     {
-      "hash": "4916d35",
-      "date": "2026-11-24T15:39:42Z",
-      "subject": "feat(autocore): unified AI catalog, health, budget controller, A-J router, gateway, discovery & AutoCorePanel"
+      "hash": "d5e12f7",
+      "date": "2026-12-04T13:36:45Z",
+      "subject": "fix(live): resync kluczy Gemini z konta Google przy odrzuconym kluczu"
     },
     {
-      "hash": "5ecd05d",
-      "date": "2026-11-24T14:54:38Z",
-      "subject": "fix(proxy): allow Cerebras/Mistral hosts on /openai relay (were 403 with proxyUrl) + registry↔allowlist guard test"
+      "hash": "43e088a",
+      "date": "2026-12-04T13:16:37Z",
+      "subject": "feat(live): Gemini Live z auto-sync 8 kluczy Google, rotacja limitow i HUD TTFA"
     },
     {
-      "hash": "195d92b",
-      "date": "2026-11-24T14:43:00Z",
-      "subject": "chore(memory): first verified project state snapshot + guardian-5a event (ADR-0001 proposed)"
+      "hash": "ffdee53",
+      "date": "2026-12-04T12:26:08Z",
+      "subject": "feat(live): Gemini Native Audio jako glowny silnik rozmowy + wznawianie sesji i hybrydowe domykanie tur"
     },
     {
-      "hash": "07911a1",
-      "date": "2026-11-24T14:36:21Z",
-      "subject": "feat(guardian-5a): shared agent protocol (AGENTS.md/CLAUDE.md), project memory, state generator and event journal"
+      "hash": "e76b745",
+      "date": "2026-12-04T11:50:25Z",
+      "subject": "fix(voice): przywroc dzwiek TTS na Androidzie i skroc latencje Qwen3/Colab w trybie glosowym"
     },
     {
-      "hash": "f5a5dc4",
-      "date": "2026-11-24T13:05:40Z",
-      "subject": "fix(android): Play-Protect-safe sideload APK (strip AccessibilityService + QUERY_ALL_PACKAGES)"
+      "hash": "4279d0c",
+      "date": "2026-12-04T10:56:40Z",
+      "subject": "feat(live-voice): sharpen character, 130 mental models, sub-second clause TTS, WS tool curation & 6 voice reflexes"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-11-24T16:41:33.139Z",
-      "commit": "2afee4fd83f492bae7190167e2ca8680aa24f805",
-      "logPath": "project-memory/reports/logs/secret-scan-20261124T164132Z.log",
+      "finishedAt": "2026-12-06T18:56:24.233Z",
+      "commit": "0f6452a5d24c896ea3e616bb77ba14c930731bb5",
+      "logPath": "project-memory/reports/logs/secret-scan-20261206T185623Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
@@ -472,9 +571,9 @@
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-11-24T16:41:52.334Z",
-      "commit": "2afee4fd83f492bae7190167e2ca8680aa24f805",
-      "logPath": "project-memory/reports/logs/lint-20261124T164133Z.log",
+      "finishedAt": "2026-12-06T18:56:52.604Z",
+      "commit": "0f6452a5d24c896ea3e616bb77ba14c930731bb5",
+      "logPath": "project-memory/reports/logs/lint-20261206T185624Z.log",
       "summary": {
         "problems": null
       },
@@ -485,12 +584,12 @@
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-11-24T16:46:10.936Z",
-      "commit": "2afee4fd83f492bae7190167e2ca8680aa24f805",
-      "logPath": "project-memory/reports/logs/test-20261124T164152Z.log",
+      "finishedAt": "2026-12-06T19:02:57.889Z",
+      "commit": "0f6452a5d24c896ea3e616bb77ba14c930731bb5",
+      "logPath": "project-memory/reports/logs/test-20261206T185652Z.log",
       "summary": {
-        "testFiles": "Test Files  359 passed (359)",
-        "tests": "Tests  3026 passed (3026)"
+        "testFiles": "Test Files  416 passed (416)",
+        "tests": "Tests  3551 passed (3551)"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -499,11 +598,11 @@
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-11-24T16:46:49.509Z",
-      "commit": "2afee4fd83f492bae7190167e2ca8680aa24f805",
-      "logPath": "project-memory/reports/logs/build-20261124T164610Z.log",
+      "finishedAt": "2026-12-06T19:03:53.570Z",
+      "commit": "0f6452a5d24c896ea3e616bb77ba14c930731bb5",
+      "logPath": "project-memory/reports/logs/build-20261206T190257Z.log",
       "summary": {
-        "built": "built in 13.59s"
+        "built": "built in 18.63s"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -516,16 +615,16 @@
     "assets": [
       {
         "name": "jarvis-apex-v4.apk",
-        "size": 8750667,
+        "size": 9170283,
         "url": "https://github.com/Talent620/Jarvis/releases/download/v4-jarvis-apex-safe/jarvis-apex-v4.apk",
-        "digest": "sha256:2de0fa2e2833354fd62cbc608a97baf1ac497431ea0ede23922a9ae202f2f098"
+        "digest": "sha256:816113b8c75eba2bc27ae9cbb26f1ad55aecb7b25d1822622186026cdda9beb3"
       }
     ],
-    "runId": 45438729900,
-    "runSha": "2afee4fd83f492bae7190167e2ca8680aa24f805",
-    "checkedAt": "2026-11-24T16:46:50.811Z",
-    "status": "PASS",
-    "reason": "zielony build + asset .apk dla HEAD"
+    "runId": 47307823025,
+    "runSha": "bad83f956ea9e2e67d21a3bc534817a6bf9555c1",
+    "checkedAt": "2026-12-04T09:39:35.563Z",
+    "status": "STALE",
+    "reason": "APK zbudowany z bad83f9, nie z HEAD"
   },
   "openItems": [
     {
@@ -541,69 +640,27 @@
       "status": "oczekuje"
     },
     {
-      "source": "docs/JARVIS_REPAIR_PLAN.md:71",
-      "kind": "plan-napraw",
-      "text": "W1. Jeden diagnostyczny status zależności",
-      "status": "brak statusu w dokumencie"
-    },
-    {
-      "source": "docs/JARVIS_REPAIR_PLAN.md:77",
-      "kind": "plan-napraw",
-      "text": "W2. Intuicyjny kreator integracji",
-      "status": "brak statusu w dokumencie"
-    },
-    {
-      "source": "docs/JARVIS_REPAIR_PLAN.md:91",
+      "source": "docs/JARVIS_REPAIR_PLAN.md:95",
       "kind": "plan-napraw",
       "text": "W4. MCP stdio na Ubuntu — fundament wykonany",
       "status": "brak statusu w dokumencie"
     },
     {
-      "source": "docs/JARVIS_REPAIR_PLAN.md:113",
-      "kind": "plan-napraw",
-      "text": "O1. Podział testów",
-      "status": "brak statusu w dokumencie"
-    },
-    {
-      "source": "docs/JARVIS_REPAIR_PLAN.md:120",
-      "kind": "plan-napraw",
-      "text": "O2. Rozmiar aplikacji",
-      "status": "brak statusu w dokumencie"
-    },
-    {
-      "source": "docs/JARVIS_REPAIR_PLAN.md:127",
-      "kind": "plan-napraw",
-      "text": "O3. Lekki profil lokalny",
-      "status": "brak statusu w dokumencie"
-    },
-    {
-      "source": "docs/JARVIS_REPAIR_PLAN.md:134",
-      "kind": "plan-napraw",
-      "text": "O4. Powtarzalne obrazy i wydania",
-      "status": "brak statusu w dokumencie"
-    },
-    {
-      "source": "docs/JARVIS_REPAIR_PLAN.md:143",
+      "source": "docs/JARVIS_REPAIR_PLAN.md:155",
       "kind": "plan-napraw",
       "text": "R1. Trwały agent wykonawczy",
       "status": "brak statusu w dokumencie"
     },
     {
-      "source": "docs/JARVIS_REPAIR_PLAN.md:158",
+      "source": "docs/JARVIS_REPAIR_PLAN.md:170",
       "kind": "plan-napraw",
       "text": "R2. Bezpieczne narzędzia generowane",
       "status": "brak statusu w dokumencie"
     },
     {
-      "source": "docs/JARVIS_REPAIR_PLAN.md:170",
+      "source": "docs/JARVIS_REPAIR_PLAN.md:182",
       "kind": "plan-napraw",
       "text": "R3. Pamięć decyzji",
-      "status": "brak statusu w dokumencie"
-    },
-    {
-      "source": "docs/JARVIS_REPAIR_PLAN.md:179",
-      "kind": "plan-napraw",
-      "text": "R4. Centrum autonomii",
       "status": "brak statusu w dokumencie"
     },
     {
@@ -706,39 +763,95 @@
     ]
   },
   "events": {
-    "total": 3,
-    "valid": 3,
+    "total": 82,
+    "valid": 82,
     "invalid": [],
     "recent": [
       {
-        "file": "project-memory/events/20261124T163428808Z-antigravity-autocore-finish.json",
-        "timestamp": "2026-11-24T16:34:28.808Z",
+        "file": "project-memory/events/20261206T190403333Z-antigravity-merge-cloud-desktop-to-main.json",
+        "timestamp": "2026-12-06T19:04:03.333Z",
         "agent": "antigravity",
-        "taskId": "autocore-finish",
+        "taskId": "merge-cloud-desktop-to-main",
         "endCommit": "UNCOMMITTED",
-        "nextStep": "Weryfikacja APK v5-jarvis-autocore i odswiezenie memory:check --apk"
+        "nextStep": "Scalenie PR codex/jarvis-cloud-desktop -> main oraz publikacja paczek Ubuntu (.deb/.AppImage) i Android APK (android-v2.yml) na release latest."
       },
       {
-        "file": "project-memory/events/20261124T154622424Z-antigravity-autocore.json",
-        "timestamp": "2026-11-24T15:46:22.424Z",
-        "agent": "antigravity",
-        "taskId": "autocore",
+        "file": "project-memory/events/20261205T052410818Z-codex-cloud-control-resume-20261205.json",
+        "timestamp": "2026-12-05T05:24:10.818Z",
+        "agent": "codex",
+        "taskId": "cloud-control-resume-20261205",
         "endCommit": "UNCOMMITTED",
-        "nextStep": "Przeglad PR feat/autocore, ustawienie limitu budzetu w UI, opcjonalne uruchomienie scripts/install-guardian.sh na docelowym Linuxie"
+        "nextStep": "Zalogować laptop i S22 do prywatnego Tailscale, potem sprawdzić Colab, GPU/CU i dostęp telefonu."
       },
       {
-        "file": "project-memory/events/20261124T144248650Z-antigravity-guardian-5a.json",
-        "timestamp": "2026-11-24T14:42:48.650Z",
+        "file": "project-memory/events/20261205T021934561Z-codex-cloud-desktop-systemd-start-stop.json",
+        "timestamp": "2026-12-05T02:19:34.561Z",
+        "agent": "codex",
+        "taskId": "cloud-desktop-systemd-start-stop",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Po autoryzacji zalogować Google Colab i tailnet S22; następnie zweryfikować rzeczywiste GPU/CU i połączenie telefonu."
+      },
+      {
+        "file": "project-memory/events/20261205T021529919Z-codex-cloud-desktop-autostart-and-recovery.json",
+        "timestamp": "2026-12-05T02:15:29.919Z",
+        "agent": "codex",
+        "taskId": "cloud-desktop-autostart-and-recovery",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Po autoryzacji zalogować konto Google w Colab, uruchomić notebook i sparować worker; po konfiguracji Tailscale na laptopie i S22 włączyć prywatny Serve. W spokojnym środowisku osobno ponowić pełny zestaw testów."
+      },
+      {
+        "file": "project-memory/events/20261205T013620065Z-codex-jarvis-cloud-desktop-continuation.json",
+        "timestamp": "2026-12-05T01:36:20.065Z",
+        "agent": "codex",
+        "taskId": "jarvis-cloud-desktop-continuation",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Po uzyskaniu logowania Google uruchomić notebook i sparować worker; po skonfigurowaniu tailnetu uruchomić serve-private; ponowić pełny zestaw w spokojnym środowisku."
+      },
+      {
+        "file": "project-memory/events/20261204T141414540Z-antigravity-voice-sync-google-keys-tool.json",
+        "timestamp": "2026-12-04T14:14:14.540Z",
         "agent": "antigravity",
-        "taskId": "guardian-5a",
-        "endCommit": "07911a17ef627304cfb433953cbd472b788826cf",
-        "nextStep": "Recenzja feat/guardian-5a przez innego agenta lub właściciela (autor != jedyny recenzent), następnie Sprint 5b: monitoring bez LLM (CI/raporty) + zdalna blokada dla odizolowanych wykonawców."
+        "taskId": "voice-sync-google-keys-tool",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Zainstalowac APK; powiedziec JARVIS-owi 'odswiez klucze'."
+      },
+      {
+        "file": "project-memory/events/20261204T135243810Z-antigravity-gemini-live-tool-schema-1007.json",
+        "timestamp": "2026-12-04T13:52:43.810Z",
+        "agent": "antigravity",
+        "taskId": "gemini-live-tool-schema-1007",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Zainstalowac nowy APK i sprawdzic Gemini Live na telefonie."
+      },
+      {
+        "file": "project-memory/events/20261204T133644680Z-antigravity-gemini-live-stale-key-resync.json",
+        "timestamp": "2026-12-04T13:36:44.680Z",
+        "agent": "antigravity",
+        "taskId": "gemini-live-stale-key-resync",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Zainstalowac APK i sprawdzic Gemini Live."
+      },
+      {
+        "file": "project-memory/events/20261204T131636283Z-antigravity-gemini-live-api-and-hud-integration.json",
+        "timestamp": "2026-12-04T13:16:36.283Z",
+        "agent": "antigravity",
+        "taskId": "gemini-live-api-and-hud-integration",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Zainstalowac nowy APK i sprawdzic plakietke Gemini Live oraz TTFA na telefonie."
+      },
+      {
+        "file": "project-memory/events/20261204T122607923Z-antigravity-live-voice-gemini-native-primary.json",
+        "timestamp": "2026-12-04T12:26:07.923Z",
+        "agent": "antigravity",
+        "taskId": "live-voice-gemini-native-primary",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Fizyczny test na Samsungu: TTFA Gemini Live, efekt audioStreamEnd, wznowienie przy zmianie Wi-Fi/LTE."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261124T163428808Z-antigravity-autocore-finish.json",
-    "text": "Weryfikacja APK v5-jarvis-autocore i odswiezenie memory:check --apk"
+    "from": "project-memory/events/20261206T190403333Z-antigravity-merge-cloud-desktop-to-main.json",
+    "text": "Scalenie PR codex/jarvis-cloud-desktop -> main oraz publikacja paczek Ubuntu (.deb/.AppImage) i Android APK (android-v2.yml) na release latest."
   },
   "decisions": [
     {
@@ -749,9 +862,59 @@
     {
       "file": "project-memory/decisions/ADR-0002-autocore.md",
       "title": "ADR-0002: JARVIS AUTOCORE — centralne zarządzanie AI, budżetem i nadzorem",
-      "status": "UNKNOWN"
+      "status": "accepted"
+    },
+    {
+      "file": "project-memory/decisions/ADR-0003-apex-linux-android-ux.md",
+      "title": "ADR-0003: JARVIS Apex — parytet Linux Desktop, natywny Android UX i bezpieczny Markdown",
+      "status": "proposed"
+    },
+    {
+      "file": "project-memory/decisions/ADR-0004-omni-pilot.md",
+      "title": "ADR-0004: JARVIS OMNI-PILOT — głosowe sterowanie pulpitem, Visual Grounding [0..1000] i bezpieczna pętla Computer Use",
+      "status": "proposed"
+    },
+    {
+      "file": "project-memory/decisions/ADR-0005-omni-frontier.md",
+      "title": "ADR-0005: JARVIS OMNI-FRONTIER — Hybrydowe Drzewo UI (AT-SPI2/UIA), Dual-Track Strażnik Ekranu i Diagnostyka Systemu",
+      "status": "proposed"
+    },
+    {
+      "file": "project-memory/decisions/ADR-0006-ux-obsidian-precision.md",
+      "title": "ADR-0006: JARVIS UX/UI „Obsidian Precision” — Spójny System Wizualny, Ergonomia, Prawdziwy Motyw Jasny i Inspekcja Live",
+      "status": "proposed"
+    },
+    {
+      "file": "project-memory/decisions/ADR-0007-symbiont-ghost-ar.md",
+      "title": "ADR-0007: JARVIS SYMBIONT Faza 1 — Ghost AR Overlay + Percepcja Deiktyczna („Pod Kursorem”)",
+      "status": "proposed"
+    },
+    {
+      "file": "project-memory/decisions/ADR-0008-master-interface-and-siteos2.md",
+      "title": "ADR-0008: Spójna Ergonomia Wszystkich 34 Modułów Interfejsu, Motyw „Editorial Boutique” oraz `JARVIS Site OS 2.0`",
+      "status": "proposed"
+    },
+    {
+      "file": "project-memory/decisions/ADR-0009-jarvis-forge-evolution.md",
+      "title": "ADR-0009: JARVIS FORGE — Autonomiczne Środowisko Programistyczne (Autonomous Evolution)",
+      "status": "proposed"
+    },
+    {
+      "file": "project-memory/decisions/ADR-0010-jarvis-live-voice.md",
+      "title": "ADR-0010: JARVIS LIVE — Dwukierunkowy Silnik Rozmowy Głosowej Real-Time (Full-Duplex WebSocket PCM16)",
+      "status": "proposed"
+    },
+    {
+      "file": "project-memory/decisions/ADR-0011-full-autonomy-direct-phone-actions.md",
+      "title": "ADR-0011: Pełna autonomia osobista A→Z (`FULL`) i bezpośrednie akcje telefonu na Androidzie",
+      "status": "proposed"
+    },
+    {
+      "file": "project-memory/decisions/ADR-0012-staged-readiness-gate-and-zero-key-ai.md",
+      "title": "ADR-0012: Wieloetapowa Bramka Gotowości (`ReadinessGate`), blokada niepodpiętych modułów i bezkluczowe wbudowane AI",
+      "status": "proposed"
     }
   ],
-  "failedAttempts": 5,
-  "integrity": "198c843c09ffb4dd430d6752d69b7889f9e17e32d5dc1cd34a8629342384babe"
+  "failedAttempts": 9,
+  "integrity": "0dcc53039c40bc11424dc4320a89a1579e8a56c3a2ccd49ada7a76db2f4dc00d"
 }

@@ -50,6 +50,7 @@ export async function startAndRunGoal(input: StartGoalInput, storage?: GoalStora
     riskOf,
     execTool: makeDefaultExecTool(runTool, riskOf),
     shouldStop: control.shouldStop,
+    signal: control.signal,
     onStatus: input.onStatus,
     beforeTool: async (step) => {
       record = { ...record, results: { ...record.results, [step.id]: attempted(step.tool, "Przygotowano próbę; po awarii sprawdź, czy działanie zostało wykonane.") } };
@@ -97,6 +98,7 @@ export async function resumeAndRunGoal(
     execTool: makeDefaultExecTool(runTool, riskOf),
     seed,
     shouldStop: control.shouldStop,
+    signal: control.signal,
     onStatus: opts.onStatus,
     beforeTool: async (step) => {
       rec = { ...rec, results: { ...rec.results, [step.id]: attempted(step.tool, "Przygotowano próbę; po awarii sprawdź, czy działanie zostało wykonane.") } };

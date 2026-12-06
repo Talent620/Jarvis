@@ -3,12 +3,14 @@ import { askJarvis } from "../lib/brain";
 import { speak, stopSpeaking } from "../lib/voice";
 import { store } from "../lib/store";
 import { useEscape } from "../hooks/useEscape";
+import { useModalFocusTrap } from "./Modal";
 
 const PROMPT =
   "Jesteś wizją JARVIS-a (interfejs HUD). Zwięźle, w 1–2 zdaniach po polsku opisz co widać na obrazie, zidentyfikuj kluczowe obiekty i odczytaj widoczny tekst, jeśli jest. Bez wstępów.";
 
 export default function HudVision({ onClose }: { onClose: () => void }) {
   useEscape(onClose);
+  const dialogTrap = useModalFocusTrap();
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const [caption, setCaption] = useState("Inicjalizacja sensorów…");
@@ -19,20 +21,26 @@ export default function HudVision({ onClose }: { onClose: () => void }) {
   const [err, setErr] = useState("");
 
   useEffect(() => {
+    let disposed = false;
     (async () => {
       try {
         const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+        if (disposed) {
+          s.getTracks().forEach((t) => t.stop());
+          return;
+        }
         streamRef.current = s;
         if (videoRef.current) {
           videoRef.current.srcObject = s;
           await videoRef.current.play();
         }
-        setCaption("Gotowy. Naciśnij przycisk Skanuj.");
+        if (!disposed) setCaption("Gotowy. Naciśnij przycisk Skanuj.");
       } catch {
-        setErr("Brak dostępu do aparatu.");
+        if (!disposed) setErr("Brak dostępu do aparatu.");
       }
     })();
     return () => {
+      disposed = true;
       if (autoRef.current) clearInterval(autoRef.current);
       stopSpeaking();
       streamRef.current?.getTracks().forEach((t) => t.stop());
@@ -63,7 +71,7 @@ export default function HudVision({ onClose }: { onClose: () => void }) {
     try {
       const reply = await askJarvis([{ role: "user", content: PROMPT, image: img }]);
       setCaption(reply.text);
-      if (store.settings.speak) speak(reply.text, store.settings);
+      if (store.settings.speak) void speak(reply.text, store.settings).catch(() => {});
     } catch (e) {
       setCaption(`Błąd analizy: ${e instanceof Error ? e.message : e}`);
     } finally {
@@ -80,28 +88,36 @@ export default function HudVision({ onClose }: { onClose: () => void }) {
     } else {
       setAuto(true);
       autoRef.current = window.setInterval(() => {
-        if (!busyRef.current) scan();
+        if (!busyRef.current) void scan();
       }, 7000);
-      scan();
+      void scan();
     }
   };
 
   return (
     <div className="sheet hud" onClick={(e) => e.stopPropagation()}>
-      <video ref={videoRef} playsInline className="hud-video" />
-      <div className="hud-overlay">
-        <div className="hud-bracket tl" />
-        <div className="hud-bracket tr" />
-        <div className="hud-bracket bl" />
-        <div className="hud-bracket br" />
-        <div className="hud-scan" />
-        <div className="hud-top">JARVIS · WIZJA {auto ? "· AUTO" : ""}{busy ? " · SKAN…" : ""}</div>
-      </div>
-      <div className="hud-caption">{err || caption}</div>
-      <div className="hud-controls">
-        <button className="btn" onClick={onClose}>Zakończ</button>
-        <button className="btn" onClick={toggleAuto}>{auto ? "Auto: wł." : "Auto: wył."}</button>
-        <button className="btn primary" onClick={scan} disabled={busy}>Skanuj</button>
+      <div
+        {...dialogTrap}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Wizja HUD"
+        style={{ position: "relative", width: "100%", height: "100%" }}
+      >
+        <video ref={videoRef} playsInline className="hud-video" />
+        <div className="hud-overlay">
+          <div className="hud-bracket tl" />
+          <div className="hud-bracket tr" />
+          <div className="hud-bracket bl" />
+          <div className="hud-bracket br" />
+          <div className="hud-scan" />
+          <div className="hud-top">JARVIS · WIZJA {auto ? "· AUTO" : ""}{busy ? " · SKAN…" : ""}</div>
+        </div>
+        <div className="hud-caption" aria-live="polite">{err || caption}</div>
+        <div className="hud-controls">
+          <button type="button" className="btn" onClick={onClose}>Zakończ</button>
+          <button type="button" className="btn" onClick={toggleAuto}>{auto ? "Auto: wł." : "Auto: wył."}</button>
+          <button type="button" className="btn primary" onClick={() => void scan()} disabled={busy}>Skanuj</button>
+        </div>
       </div>
     </div>
   );

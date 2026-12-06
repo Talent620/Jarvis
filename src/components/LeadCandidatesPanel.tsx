@@ -5,6 +5,7 @@
 
 import { useMemo, useState } from "react";
 import { useEscape } from "../hooks/useEscape";
+import { useModalFocusTrap } from "./Modal";
 import { store, uid } from "../lib/store";
 import { toast, copyWithToast } from "../lib/toast";
 import { safeOpenExternal, smsUrl, mapsSearchUrl } from "../lib/glinks";
@@ -37,6 +38,7 @@ const NEXT_ACTION_LABEL: Record<IcpScore["bestNextAction"], string> = {
 
 export default function LeadCandidatesPanel({ onClose, onWeb, embedded, onImported }: { onClose: () => void; onWeb?: (ctx: GrowthContext) => void; embedded?: boolean; onImported?: () => void }) {
   useEscape(onClose);
+  const dialogTrap = useModalFocusTrap();
   const [niche, setNiche] = useState(store.settings.prospectNiche || "");
   const [city, setCity] = useState(store.settings.prospectLocation || "");
   const [busy, setBusy] = useState(false);
@@ -215,7 +217,7 @@ export default function LeadCandidatesPanel({ onClose, onWeb, embedded, onImport
                 <input type="checkbox" checked={selected.has(c.id)} onChange={() => toggle(c.id)} style={{ minWidth: 20, minHeight: 20 }} />
                 {/* ICP score — kolor sygnalizuje jakość (zielony ≥65, złoty ≥40, szary niżej). */}
                 <span title={`ICP score ${icp.score}/100 · pewność ${Math.round(icp.confidence * 100)}%`}
-                  style={{ fontFamily: "Orbitron, monospace", fontSize: 13, fontWeight: 700, minWidth: 34, textAlign: "center",
+                  style={{ fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums", fontSize: 13, fontWeight: 700, minWidth: 34, textAlign: "center",
                     color: icp.score >= 65 ? "var(--ok, #58e08a)" : icp.score >= 40 ? "var(--gold, #d9a400)" : "var(--text-dim, #8aa)" }}>
                   {icp.score}
                 </span>
@@ -300,10 +302,13 @@ export default function LeadCandidatesPanel({ onClose, onWeb, embedded, onImport
 
   return (
     <div className="sheet" onClick={onClose}>
-      <div className="panel" onClick={(e) => e.stopPropagation()}>
+      <div {...dialogTrap} className="panel panel-wide" role="dialog" aria-modal="true" aria-label="Kandydaci leadów" onClick={(e) => e.stopPropagation()}>
         <div className="panel-head">
           <div className="grabber" />
-          <h2>🧲 Kandydaci leadów</h2>
+          <div className="panel-head-row">
+            <h2>🧲 Kandydaci leadów</h2>
+            <button type="button" className="panel-close" onClick={onClose} aria-label="Zamknij" title="Zamknij (Esc)">×</button>
+          </div>
         </div>
         {body}
       </div>

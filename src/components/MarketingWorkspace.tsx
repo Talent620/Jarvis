@@ -6,6 +6,7 @@
 
 import { useMemo, useState } from "react";
 import { useEscape } from "../hooks/useEscape";
+import { useModalFocusTrap } from "./Modal";
 import { useStore } from "../hooks/useStore";
 import { toast } from "../lib/toast";
 import { MARKETING_TABS, campaignStatusLabel, campaignMainAction, type MarketingTab } from "../lib/marketingModel";
@@ -17,6 +18,7 @@ import BrandKit from "./BrandKit";
 
 export default function MarketingWorkspace({ onClose, initialTab = "content" }: { onClose: () => void; initialTab?: MarketingTab }) {
   useEscape(onClose);
+  const dialogTrap = useModalFocusTrap();
   const { data } = useStore();
   const [tab, setTab] = useState<MarketingTab>(initialTab);
   const campaigns = useMemo(() => data.campaigns || [], [data.campaigns]);
@@ -34,10 +36,13 @@ export default function MarketingWorkspace({ onClose, initialTab = "content" }: 
 
   return (
     <div className="sheet" onClick={onClose}>
-      <div className="panel" onClick={(e) => e.stopPropagation()}>
+      <div {...dialogTrap} className="panel panel-xl" role="dialog" aria-modal="true" aria-label="Marketing" onClick={(e) => e.stopPropagation()}>
         <div className="panel-head">
           <div className="grabber" />
-          <h2>📣 Marketing</h2>
+          <div className="panel-head-row">
+            <h2>📣 Marketing</h2>
+            <button type="button" className="panel-close" onClick={onClose} aria-label="Zamknij" title="Zamknij (Esc)">×</button>
+          </div>
           <div className="chips" style={{ flexWrap: "wrap", marginTop: 6, padding: "0 4px" }}>
             {MARKETING_TABS.map((t) => (
               <button key={t.id} type="button" className={`chip ${tab === t.id ? "on" : ""}`} aria-pressed={tab === t.id} onClick={() => setTab(t.id)} style={{ fontSize: 12 }}>

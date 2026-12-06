@@ -16,6 +16,14 @@ import { SmartConversation, type SmartState } from "../lib/smartConversation";
 import { DEFAULT_ENDPOINT } from "../lib/endpoint";
 import { enrollVoice, hasVoiceProfile } from "../lib/voiceEnroll";
 import { useEscape } from "../hooks/useEscape";
+import { useModalFocusTrap } from "./Modal";
+import { acquireVoice, releaseVoice } from "../lib/voiceSession";
+import { isDesktop } from "../lib/desktop";
+import { abortOmniPilot, executeOmniVoiceCommand } from "../lib/omniPilot";
+import { stopOmniSentinel } from "../lib/omniSentinel";
+import { stopAllGoals } from "../lib/goalControl";
+import { parseBossMeta } from "../lib/boss";
+import { handleVoiceOrChatGoalCommand } from "../lib/goalVoiceBridge";
 import type { Msg } from "../lib/providers/types";
 
 const LABEL: Record<SmartState, string> = {
@@ -35,6 +43,7 @@ const LABEL: Record<SmartState, string> = {
  */
 export default function HeadsetMode({ onClose }: { onClose: () => void }) {
   useEscape(onClose);
+  const dialogTrap = useModalFocusTrap();
   const { settings } = useStore();
   const [phase, setPhase] = useState<SmartState>("listening");
   const [wakeMode, setWakeMode] = useState(true);
@@ -81,12 +90,26 @@ export default function HeadsetMode({ onClose }: { onClose: () => void }) {
   };
 
   const handle = async (text: string) => {
-    if (busy.current || !text.trim()) return;
+    const clean = text.trim();
+    if (!clean) return;
+    if (parseBossMeta(clean) === "stop") {
+      abortOmniPilot();
+      stopOmniSentinel("Przerwano komendą głosową STOP (Słuchawki).");
+      stopAllGoals();
+      speechCancel.current?.();
+      stopSpeaking();
+      busy.current = false;
+      setCaption("⏹ Zatrzymano wszystko. Słucham dalej.");
+      setPhase("listening");
+      cue("confirm");
+      return;
+    }
+    if (busy.current) return;
     busy.current = true;
-    setCaption("🗣 " + text);
+    setCaption("🗣 " + clean);
     setPhase("thinking");
     cue("tap");
-    history.current = [...history.current, { role: "user" as const, content: text }].slice(-16);
+    history.current = [...history.current, { role: "user" as const, content: clean }].slice(-16);
 
     // Strumieniowy głos: mów każde zdanie, gdy tylko się pojawi (nie czekaj na całą odpowiedź).
     // Sekwencyjna kolejka, żeby zdania się nie nakładały; barge-in (speechCancel) ją przerywa.
@@ -107,6 +130,36 @@ export default function HeadsetMode({ onClose }: { onClose: () => void }) {
     };
 
     try {
+      // OMNI-PILOT (desktop Linux/Windows): natychmiastowe sterowanie kursorem, wizją i oknami z trybu głosowego (Ctrl+Shift+J).
+      if (isDesktop()) {
+        const omni = await executeOmniVoiceCommand(text);
+        if (omni.handled) {
+          const outText = omni.text || "Gotowe.";
+          history.current = [...history.current, { role: "assistant" as const, content: outText }].slice(-16);
+          saveLiveThread(history.current);
+          if (!cancelled) {
+            setCaption(outText);
+            if (omni.spokenText) say([omni.spokenText]);
+          }
+          await chain;
+          if (!cancelled) cue(omni.ok ? "confirm" : "error");
+          return;
+        }
+      }
+      // Trwałe cele wieloetapowe (voiceCognition → agentPlanner → goalRuntime) w trybie słuchawek.
+      const goalCmd = await handleVoiceOrChatGoalCommand(clean);
+      if (goalCmd.handled) {
+        const outText = goalCmd.text || "Gotowe.";
+        history.current = [...history.current, { role: "assistant" as const, content: outText }].slice(-16);
+        saveLiveThread(history.current);
+        if (!cancelled) {
+          setCaption(outText);
+          if (goalCmd.spokenText) say([goalCmd.spokenText]);
+        }
+        await chain;
+        if (!cancelled) cue(goalCmd.ok ? "confirm" : "error");
+        return;
+      }
       // Persona mowy (krótko, naturalnie, jak człowiek) + pamięć/profil/narzędzia/uczenie się z askJarvis.
       const reply = await askJarvis(
         history.current,
@@ -170,6 +223,8 @@ export default function HeadsetMode({ onClose }: { onClose: () => void }) {
   };
 
   useEffect(() => {
+    closed.current = false;
+    acquireVoice("headset", () => { convo.current?.stop(); });
     cue("wake");
     // Ciągłość: jeśli rozmawialiśmy niedawno, wznów wątek (JARVIS pamięta, o czym była mowa).
     history.current = loadLiveThread();
@@ -180,19 +235,18 @@ export default function HeadsetMode({ onClose }: { onClose: () => void }) {
       onNext: () => void musicCommand("next"),
       onPrev: () => void musicCommand("prev"),
     });
-    convo.current = buildEngine();
-    void convo.current.start();
     return () => {
       closed.current = true;
       convo.current?.stop();
       stopSpeaking();
+      releaseVoice("headset");
       stopHeadsetControls();
       releaseAwake();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Zmiana trybu wake/ciągły → przebuduj silnik.
+  // Zmiana trybu wake/ciągły (oraz pierwszy montaż) → zbuduj silnik raz.
   useEffect(() => {
     if (!closed.current) restart();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -202,16 +256,17 @@ export default function HeadsetMode({ onClose }: { onClose: () => void }) {
     convo.current?.stop();
     setEnrolling("Za chwilę nagram Twój głos — mów spokojnie, np. policz do dziesięciu.");
     const r = await enrollVoice(3, (i, t) => setEnrolling(`🎙 Próbka ${i}/${t} — mów teraz…`));
+    if (closed.current) return;
     setEnrolling(r.ok ? "✅ Nauczyłem się Twojego głosu — blokada głosu włączona." : `❌ ${r.error}`);
-    setTimeout(() => { setEnrolling(""); restart(); }, 1600);
+    setTimeout(() => { if (!closed.current) { setEnrolling(""); restart(); } }, 1600);
   };
 
   const voiceLockOn = !!settings.voiceLock && (settings.voiceProfile?.length || 0) > 0;
   const scale = 1 + Math.min(0.5, level * 0.6) + (phase === "capturing" ? 0.06 : 0);
 
   return (
-    <div className="headset">
-      <button className="voicemode-exit" onClick={onClose}>✕ Zakończ</button>
+    <div {...dialogTrap} className="headset" role="dialog" aria-modal="true" aria-label="Tryb Słuchawki">
+      <button type="button" className="voicemode-exit" onClick={onClose}>✕ Zakończ</button>
 
       <div className="headset-core" style={{ transform: `scale(${scale})` }} data-phase={phase} />
       <div className="headset-status">{LABEL[phase]}</div>

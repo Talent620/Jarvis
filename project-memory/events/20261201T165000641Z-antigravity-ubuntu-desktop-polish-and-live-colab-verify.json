@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-01T16:50:00.641Z",
+  "taskId": "ubuntu-desktop-polish-and-live-colab-verify",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "084c987de11aff59806f0b0c691920a402a73649",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Domknięto 5 luk wersji Ubuntu Desktop: spakowano live-voice + config + ws w electron-builder.json, dodano atomowy fallback JSON w live-voice/memory.mjs + preferencję systemowego Node 22+ w electron/local-live.cjs, dodano 1-klik deep-link jarvis-colab:// w Electronie (main.cjs/preload.cjs/intents.ts/MimeType), dodano /api/colab/catalog i /api/colab/switch-model w live-voice/server.mjs + connect-colab.sh, naprawiono porty w jarvis-ubuntu-doctor.sh i dodano release_tag + gate dpkg-deb w .github/workflows/ubuntu.yml. Zweryfikowano end-to-end Live Voice WS + Colab GPU hot-swap + 10/10 E2E Xvfb.",
+  "changedFiles": [
+    ".github/workflows/ubuntu.yml",
+    "electron-builder.json",
+    "electron/local-live.cjs",
+    "electron/main.cjs",
+    "electron/preload.cjs",
+    "live-voice/memory.mjs",
+    "live-voice/server.mjs",
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "roject-memory/CURRENT_STATE.json",
+    "scripts/connect-colab.sh",
+    "scripts/jarvis-ubuntu-doctor.sh",
+    "src/lib/desktop.ts",
+    "src/lib/intents.ts",
+    "tests/ubuntuDesktopAndColabLive.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "vitest(20 linux/desktop/live suites)=117/117 PASS; vitest(13 colab/live/modelhub suites)=115/115 PASS; test:e2e:xvfb=10/10 PASS; connect-colab.sh live CLI smoke",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "STALE",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "084c987de11aff59806f0b0c691920a402a73649",
+      "reportDigest": "4c83c9af2d9d9f73b3e57913fb5b3309aa4a68ca026930106a693bde19094315",
+      "finishedAt": "2026-12-01T16:48:14.165Z",
+      "summary": "raport z commita 084c987, HEAD to 63a939f — kod się różni · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "084c987de11aff59806f0b0c691920a402a73649",
+      "reportDigest": "50d7c815cd59a5914bdf444096952d50cfd2e09268df73fbdc0db011e95d603c",
+      "finishedAt": "2026-12-01T16:48:40.010Z",
+      "summary": "raport z commita 084c987, HEAD to 63a939f — kod się różni"
+    },
+    {
+      "check": "build",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "084c987de11aff59806f0b0c691920a402a73649",
+      "reportDigest": "bdaa3ecd5e4870f49ca045b0399f13bbf41a041d0771aae815e91c2a8bcfef83",
+      "finishedAt": "2026-12-01T16:49:25.027Z",
+      "summary": "raport z commita 084c987, HEAD to 63a939f — kod się różni · built in 15.42s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Zbudować i opublikować świeże JARVIS.deb + JARVIS.AppImage przez ubuntu.yml (v7-jarvis-live) oraz zweryfikować live na fizycznym Ubuntu.",
+  "relatedDecisions": [],
+  "redactions": 0
+}

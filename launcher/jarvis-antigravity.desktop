@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Google Antigravity
+Comment=Google Antigravity Web Interface (Fallback dla CPU AMD A6 bez AVX)
+Exec=xdg-open https://antigravity.google/
+Icon=applications-internet
+Terminal=false
+Categories=Development;
+StartupNotify=true

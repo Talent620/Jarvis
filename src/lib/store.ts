@@ -34,6 +34,9 @@ const emptyData: AppData = {
   siteProjects: [],
   financeProjects: [],
   world: { entities: [], relations: [] },
+  campaigns: [],
+  suppressedLeads: [],
+  predictionLedger: [],
   open_loops: [],
   user_lessons: [],
   proactive_budget: { date: "", usedToday: 0, dailyLimit: 3, quietStartHour: 22, quietEndHour: 7 },
@@ -49,7 +52,7 @@ const defaultSettings: Settings = {
   // Domyślnie STAŁY umysł: najlepszy darmowy model (Gemini 2.5 Flash, #1 tool-calling) zamiast
   // auto-przełączania. Bez klucza Gemini router płynnie spada na dostawcę, do którego masz klucz.
   provider: "gemini",
-  keys: { modal: "", anthropic: "", gemini: "", groq: "", cerebras: "", mistral: "", cohere: "", openrouter: "", nvidia: "", github: "" },
+  keys: { modal: "", anthropic: "", gemini: "", xai: "", groq: "", cerebras: "", mistral: "", cohere: "", together: "", openrouter: "", nvidia: "", github: "" },
   model: "gemini-2.5-flash",
   modalUrl: "",
   modalVoiceUrl: "",
@@ -80,6 +83,7 @@ const defaultSettings: Settings = {
   localEmbeddings: false,
   webllmEnabled: false,
   webllmModel: "",
+  zeroKeyCloudEnabled: false,
   localStt: false,
   localTts: false,
   localFirstSimple: false,
@@ -110,6 +114,7 @@ const defaultSettings: Settings = {
   guardianAutopilot: false,
   requireConsentAlways: false,
   autonomyProfile: "STANDARD",
+  ghostArEnabled: true,
   bossFullAccess: false,
   bossVoice: "kapitan",
   freeMode: false,
@@ -135,6 +140,15 @@ const defaultSettings: Settings = {
   studioKeys: "",
   n8nUrl: "",
   n8nToken: "",
+  liveVoiceUrl: "http://127.0.0.1:3230",
+  liveVoiceToken: "",
+  liveVoiceMode: "auto",
+  liveVoicePersona: "natural",
+  liveVoicePacing: "balanced",
+  liveVoiceBargeIn: true,
+  liveVoiceEarcons: true,
+  liveVoiceSyncChat: true,
+  colabTtsVoice: "pl-PL-MarekNeural",
   speak: true,
   voiceSystemPl: true,
   // Domyślnie STAŁY, premium głos JARVISA: tor Gemini (z kluczem) + przypięcie (bez podmian).
@@ -185,6 +199,17 @@ const defaultSettings: Settings = {
   micDeviceId: "",
   googleClientId: "",
   googleClientSecret: "",
+  colabAutoStart: true,
+  colabPreferredGpu: "AUTO",
+  colabPreferredModel: "AUTO (najmocniejszy dopasowany do GPU)",
+  colabQuotaProject: "",
+  colabOAuthRefreshToken: "",
+  colabOAuthAccessToken: "",
+  colabOAuthClientId: "",
+  colabOAuthClientSecret: "",
+  colabActiveRuntimeName: "",
+  colabActiveSessionName: "",
+  colabIdleStopMinutes: 45,
 };
 
 export function uid(): string {
@@ -359,6 +384,7 @@ export class Store {
   // się w trakcie i trzeba flush ponowić z najświeższym stanem.
   private flushing = false;
   private flushDirty = false;
+  private persistencePromise: Promise<void>;
 
   // STABILNE referencje handlerów — niezbędne, by removeEventListener faktycznie je odpiął.
   private onStorage = (e: StorageEvent) => {
@@ -378,8 +404,13 @@ export class Store {
   };
 
   constructor() {
-    void this.initPersistence();
+    this.persistencePromise = this.initPersistence();
     this.bindGlobalListeners();
+  }
+
+  /** Zwraca obietnicę rozwiązywaną po zakończeniu początkowej hydratacji/migracji IndexedDB. */
+  whenReady(): Promise<void> {
+    return this.persistencePromise;
   }
 
   /**

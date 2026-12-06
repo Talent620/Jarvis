@@ -1,0 +1,144 @@
+.hologram {
+  --holo-ink: #a9e6eb;
+  --holo-accent: #6edee9;
+  --holo-rgb: 110, 222, 233;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(100%, 420px);
+  min-width: 0;
+  margin: 0 auto;
+  padding: 0;
+  color: var(--holo-ink);
+  font: inherit;
+  text-align: center;
+  background: transparent;
+  border: 0;
+  border-radius: 18px;
+  isolation: isolate;
+}
+
+.hologram--accent-violet { --holo-ink: #c9ceff; --holo-accent: #b8b9ff; --holo-rgb: 184, 185, 255; }
+.hologram--accent-amber { --holo-ink: #f2d5a8; --holo-accent: #efc486; --holo-rgb: 239, 196, 134; }
+.hologram--thinking { --holo-ink: #e5c999; --holo-accent: #d7b679; --holo-rgb: 215, 182, 121; }
+.hologram--accent-amber.hologram--thinking { --holo-ink: #f7e6c1; --holo-accent: #f7e6c1; --holo-rgb: 247, 230, 193; }
+
+body.theme-light .hologram {
+  --holo-ink: #0f4c63;
+  --holo-accent: #0284c7;
+  --holo-rgb: 2, 132, 199;
+}
+body.theme-editorial .hologram {
+  --holo-ink: #5a341c;
+  --holo-accent: #9e582f;
+  --holo-rgb: 158, 88, 47;
+}
+
+.hologram__stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1.55;
+  max-height: 210px;
+  overflow: hidden;
+  border-radius: 16px;
+  background: radial-gradient(ellipse at 50% 49%, rgba(var(--holo-rgb), 0.05), transparent 66%);
+}
+
+.hologram__canvas { display: block; width: 100%; height: 100%; }
+.hologram__eyebrow {
+  position: absolute;
+  inset: 10px 16px auto;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font: 500 9px/1.4 var(--font-mono, "SFMono-Regular", Consolas, monospace);
+  letter-spacing: 0.14em;
+  color: var(--text-dim);
+  pointer-events: none;
+}
+
+.hologram__mode { display: inline-flex; align-items: center; gap: 6px; color: var(--holo-ink); }
+.hologram__mode i, .hologram__status-dot {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--holo-accent);
+  box-shadow: 0 0 8px rgba(var(--holo-rgb), 0.35);
+}
+
+.hologram__coordinate {
+  position: absolute;
+  top: 41%;
+  color: var(--text-dim);
+  font: 500 9px/1.7 var(--font-mono, "SFMono-Regular", Consolas, monospace);
+  letter-spacing: 0.12em;
+  text-align: left;
+  pointer-events: none;
+}
+
+.hologram__coordinate span { opacity: 0.78; font-size: 7.5px; line-height: 1.5; }
+.hologram__coordinate--left { left: 16px; }
+.hologram__coordinate--right { right: 16px; text-align: right; }
+.hologram__corner {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  border: solid rgba(var(--holo-rgb), 0.28);
+  pointer-events: none;
+}
+
+.hologram__corner--tl { top: 6px; left: 6px; border-width: 1px 0 0 1px; }
+.hologram__corner--tr { top: 6px; right: 6px; border-width: 1px 1px 0 0; }
+.hologram__corner--bl { bottom: 6px; left: 6px; border-width: 0 0 1px 1px; }
+.hologram__corner--br { bottom: 6px; right: 6px; border-width: 0 1px 1px 0; }
+.hologram__status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  max-width: 100%;
+  min-height: 24px;
+  margin: 2px 0 0;
+  padding: 0 12px;
+  color: var(--holo-ink);
+  font-size: 11.5px;
+  line-height: 1.45;
+  letter-spacing: 0.03em;
+  overflow-wrap: anywhere;
+}
+
+.hologram--idle .hologram__status { color: var(--text-dim); }
+.hologram--interactive { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.hologram--interactive:focus-visible { outline: 2px solid var(--holo-accent); outline-offset: 4px; }
+.hologram--interactive .hologram__corner { transition: border-color 180ms ease; }
+.hologram--interactive:hover .hologram__corner { border-color: rgba(var(--holo-rgb), 0.72); }
+.hologram--interactive:active { background: rgba(var(--holo-rgb), 0.04); }
+
+.hologram--compact { width: min(100%, 200px); }
+.hologram--compact .hologram__stage { aspect-ratio: 1.5; max-height: 110px; }
+.hologram--compact .hologram__coordinate { display: none; }
+.hologram--compact .hologram__eyebrow { inset: 6px 10px auto; font-size: 7px; letter-spacing: 0.08em; }
+.hologram--compact .hologram__corner { width: 6px; height: 6px; }
+.hologram--compact .hologram__status { font-size: 10.5px; margin-top: 0; }
+
+@media (max-width: 599px) {
+  .hologram__stage { max-height: 170px; }
+  .hologram__eyebrow { inset: 8px 12px auto; font-size: 7.5px; letter-spacing: 0.08em; }
+  .hologram__coordinate--left { left: 12px; }
+  .hologram__coordinate--right { right: 12px; }
+  .hologram__coordinate { font-size: 8px; }
+  .hologram__coordinate span { font-size: 6.5px; }
+  .hologram__status { font-size: 11px; }
+  .hologram--compact { width: min(100%, 160px); }
+  .hologram--compact .hologram__stage { aspect-ratio: 1.55; max-height: 92px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hologram *, .hologram *::before, .hologram *::after { animation: none !important; transition: none !important; }
+}
+
+.low-power .hologram__mode i, .low-power .hologram__status-dot { box-shadow: none; }

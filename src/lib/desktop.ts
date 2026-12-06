@@ -1,15 +1,40 @@
 // Most do sterowania komputerem (Windows/desktop) wystawiony przez Electron preload.
 // Na Androidzie/web window.jarvisDesktop nie istnieje — funkcje zwracają komunikat.
 
+export interface SystemDiagnosticItem {
+  id: string;
+  label: string;
+  status: "available" | "missing" | "disabled" | "error";
+  detail: string;
+  fixHint?: string;
+}
+
+export interface SystemDiagnosticsReport {
+  ok: boolean;
+  platform: string;
+  distro?: string;
+  sessionType?: string;
+  gpu?: string;
+  vramGb?: number;
+  items: SystemDiagnosticItem[];
+  error?: string;
+}
+
 export interface JarvisDesktop {
   platform: string;
-  ensureLocalSiteOs?(url: string): Promise<{ ok: boolean; started?: boolean; skipped?: boolean; error?: string }>;
+  ensureLocalSiteOs?(url: string): Promise<{ ok: boolean; started?: boolean; skipped?: boolean; token?: string; error?: string }>;
+  ensureLocalForge?(url?: string): Promise<{ ok: boolean; started?: boolean; skipped?: boolean; url?: string; token?: string; error?: string }>;
+  ensureLocalLive?(url?: string): Promise<{ ok: boolean; started?: boolean; skipped?: boolean; url?: string; token?: string; error?: string }>;
   ensureLocalOllama?(url: string): Promise<{ ok: boolean; started?: boolean; skipped?: boolean; error?: string }>;
   agentTool?(tool: string, input?: Record<string, unknown>): Promise<{ ok: boolean; error?: string; [key: string]: unknown }>;
   mcpStdioConnect?(config: Record<string, unknown>): Promise<{ ok: boolean; error?: string; tools?: unknown[] }>;
   mcpStdioCall?(server: string, tool: string, input?: Record<string, unknown>): Promise<{ ok: boolean; error?: string; result?: unknown }>;
   mcpStdioDisconnect?(server: string): Promise<{ ok: boolean; error?: string }>;
-  hardwareInfo?(): Promise<{ ok: boolean; platform?: string; cpu?: string; cores?: number; ramGb?: number; gpu?: string; vramGb?: number; error?: string }>;
+  hardwareInfo?(): Promise<{ ok: boolean; platform?: string; distro?: string; sessionType?: string; cpu?: string; cores?: number; ramGb?: number; gpu?: string; vramGb?: number; error?: string }>;
+  systemDiagnostics?(): Promise<SystemDiagnosticsReport>;
+  secureStorageAvailable?(): Promise<boolean>;
+  encryptSecret?(plaintext: string): Promise<{ ok: boolean; data?: string; error?: string }>;
+  decryptSecret?(b64: string): Promise<{ ok: boolean; text?: string; error?: string }>;
   open(target: string): Promise<string>;
   launch(appName: string): Promise<string>;
   power(action: string): Promise<string>;
@@ -24,6 +49,87 @@ export interface JarvisDesktop {
   clipWatch(enabled: boolean): Promise<boolean>;
   onClipboard(cb: (text: string) => void): () => void;
   onVoiceMode(cb: () => void): () => void;
+  consumeDeepLink?(): Promise<string>;
+  onDeepLink?(cb: (url: string) => void): () => void;
+  // OMNI-PILOT
+  pilotCursorPos?(): Promise<{ ok: boolean; x?: number; y?: number; estimated?: boolean; error?: string }>;
+  pilotMove?(payload: { mode?: "relative" | "absolute" | "named"; dx?: number; dy?: number; x?: number; y?: number; preset?: string; smooth?: boolean }): Promise<{ ok: boolean; x?: number; y?: number; error?: string }>;
+  pilotMouse?(payload: { action?: "click" | "left" | "double" | "right" | "middle"; x?: number; y?: number; smooth?: boolean }): Promise<{ ok: boolean; action?: string; error?: string }>;
+  pilotScroll?(payload: { direction?: "up" | "down" | "left" | "right"; amount?: number }): Promise<{ ok: boolean; direction?: string; amount?: number; error?: string }>;
+  pilotDrag?(payload: { x1: number; y1: number; x2: number; y2: number }): Promise<{ ok: boolean; error?: string }>;
+  pilotWindows?(): Promise<{ ok: boolean; windows?: { id: string; title: string }[]; error?: string }>;
+  pilotFocus?(query: string): Promise<{ ok: boolean; window?: { id: string; title: string }; error?: string }>;
+  pilotTypeUnicode?(text: string): Promise<{ ok: boolean; chars?: number; error?: string }>;
+  pilotHotkey?(combo: string): Promise<{ ok: boolean; combo?: string; error?: string }>;
+  pilotAbort?(): Promise<{ ok: boolean; seq?: number }>;
+  screenshotDetailed?(): Promise<{ ok: boolean; data?: string; mediaType?: string; width?: number; height?: number; screenWidth?: number; screenHeight?: number; cursorX?: number; cursorY?: number; error?: string }>;
+  pilotUiTree?(maxNodes?: number): Promise<{ ok: boolean; backend?: string; windowTitle?: string; nodes?: UiTreeNode[]; error?: string }>;
+  pilotUiFind?(query: string): Promise<{ ok: boolean; found?: boolean; backend?: string; windowTitle?: string; node?: UiTreeNode; score?: number; error?: string }>;
+  pilotUiNodeAt?(x: number, y: number): Promise<{ ok: boolean; found?: boolean; backend?: string; windowTitle?: string; node?: UiTreeNode; error?: string }>;
+  pilotFoveatedCrop?(opts?: { x?: number; y?: number; cropSize?: number; coordSpace?: "physical" | "dip" }): Promise<FoveatedCropResult>;
+  ghostShow?(payload: GhostTargetPayload): Promise<GhostShowResult>;
+  ghostHide?(reason?: string): Promise<{ ok: boolean; hidden?: boolean; reason?: string }>;
+  ghostSetEnabled?(enabled: boolean): Promise<GhostOverlayStatus>;
+  ghostStatus?(): Promise<GhostOverlayStatus>;
+  desktopDiagnose?(): Promise<DesktopDoctorReport>;
+  onOmniAbort?(cb: () => void): () => void;
+  downloadUpdate?(payload: { url: string; expectedSha256?: string }): Promise<{
+    ok: boolean;
+    filePath?: string;
+    filename?: string;
+    bytes?: number;
+    sha256?: string;
+    verifiedSha256?: boolean;
+    executableSet?: boolean;
+    error?: string;
+  }>;
+  openDownloadedUpdate?(filePath: string): Promise<{ ok: boolean; error?: string }>;
+  revealDownloadedUpdate?(filePath: string): Promise<{ ok: boolean; error?: string }>;
+  onUpdateProgress?(cb: (progress: { filename: string; receivedBytes: number; totalBytes: number; pct: number; speedBps: number }) => void): () => void;
+  browserBridge?(payload?: { action?: string; url?: string }): Promise<{
+    ok: boolean;
+    listening?: boolean;
+    port?: number;
+    connected?: boolean;
+    browser?: string | null;
+    extensionId?: string | null;
+    code?: string;
+    pairCode?: string | null;
+    pairExpiresAt?: number | null;
+    currentTab?: { tabId: number; url: string; title: string; updatedAt: number } | null;
+    extensionPath?: string;
+    error?: string;
+  }>;
+  monitorCommand?(payload?: Record<string, unknown>): Promise<{
+    ok: boolean;
+    data?: {
+      goals?: Array<{
+        id: string;
+        title: string;
+        state: string;
+        lastResult?: string;
+        lastCheckAt?: number | null;
+        nextCheckAt?: number | null;
+      }>;
+      events?: Array<{
+        id: string;
+        goalId: string;
+        title: string;
+        url: string;
+        observedAt: number;
+        state: string;
+      }>;
+      runtime?: { active?: boolean; host?: string };
+    };
+    code?: string;
+    error?: string;
+  }>;
+  monitorConnectors?(payload?: Record<string, unknown>): Promise<{
+    ok: boolean;
+    connectors?: Array<{ id: string; kind: string; label: string; baseUrl: string }>;
+    code?: string;
+    error?: string;
+  }>;
 }
 
 export function desktop(): JarvisDesktop | null {
@@ -31,8 +137,23 @@ export function desktop(): JarvisDesktop | null {
 }
 
 export const isDesktop = (): boolean => !!desktop();
+export const isLinuxDesktop = (): boolean => desktop()?.platform === "linux";
 
-const NOT_DESKTOP = "Ta akcja działa tylko w aplikacji desktopowej JARVIS (Windows .exe).";
+/** Pobierz ujednolicony raport diagnostyczny systemu (W1: available/missing/disabled/error). */
+export async function desktopDiagnostics(): Promise<SystemDiagnosticsReport | null> {
+  const d = desktop();
+  if (!d?.systemDiagnostics) return null;
+  try { return await d.systemDiagnostics(); } catch { return null; }
+}
+
+/** Sprawdź, czy pęk kluczy systemu (Linux Secret Service / KWallet / Windows DPAPI) jest dostępny. */
+export async function desktopKeyringAvailable(): Promise<boolean> {
+  const d = desktop();
+  if (!d?.secureStorageAvailable) return false;
+  try { return await d.secureStorageAvailable(); } catch { return false; }
+}
+
+const NOT_DESKTOP = "Ta akcja działa tylko w aplikacji desktopowej JARVIS (Linux / Windows).";
 
 export async function launchApp(appName: string): Promise<string> {
   const d = desktop();
@@ -62,7 +183,7 @@ export async function powerPc(action: string): Promise<string> {
   const a = action.toLowerCase().trim();
   const r = await d.power(a).catch((e) => `err:${e}`);
   if (r === "ok") return POWER_LABEL[a] || `Wykonano: ${a}.`;
-  if (r === "err:unsupported") return "Akcje zasilania są dostępne tylko na Windows.";
+  if (r === "err:unsupported") return "Akcje zasilania są dostępne tylko na desktopie (Linux / Windows).";
   return `Nie udało się wykonać akcji „${a}" (${r}).`;
 }
 
@@ -71,8 +192,9 @@ export async function volumePc(action: string): Promise<string> {
   if (!d) return NOT_DESKTOP;
   const a = action.toLowerCase().trim();
   const r = await d.volume(a).catch((e) => `err:${e}`);
-  if (r === "ok") return a === "mute" ? "Przełączam wyciszenie." : a === "up" ? "Głośniej." : "Ciszej.";
-  if (r === "err:unsupported") return "Sterowanie głośnością jest dostępne tylko na Windows.";
+  if (r === "ok") return a === "mute" ? "Przełączam wyciszenie." : a === "up" ? "Głośniej." : a === "down" ? "Ciszej." : `Głośność ustawiona (${a}).`;
+  if (r === "err:unsupported") return "Sterowanie głośnością jest dostępne tylko na desktopie (Linux / Windows).";
+  if (r === "err:not-found") return "Brak narzędzia audio (zainstaluj wpctl / pactl / amixer).";
   return `Nie udało się zmienić głośności (${r}).`;
 }
 
@@ -87,11 +209,12 @@ export async function mediaPc(action: string): Promise<string> {
   const a = action.toLowerCase().trim();
   const r = await d.media(a).catch((e) => `err:${e}`);
   if (r === "ok") return MEDIA_LABEL[a] || "Gotowe.";
-  if (r === "err:unsupported") return "Sterowanie multimediami jest dostępne tylko na Windows.";
+  if (r === "err:unsupported") return "Sterowanie multimediami jest dostępne tylko na desktopie (Linux / Windows).";
+  if (r === "err:not-found") return "Brak playerctl (zainstaluj: sudo apt install playerctl).";
   return `Nie udało się sterować odtwarzaniem (${r}).`;
 }
 
-/** Natywne powiadomienie Windows (lub false poza desktopem / starszym .exe). */
+/** Natywne powiadomienie systemowe (Linux / Windows; false poza desktopem). */
 export async function desktopNotify(title: string, body: string): Promise<boolean> {
   const d = desktop();
   if (!d?.notify) return false;
@@ -177,3 +300,384 @@ export async function hotkey(combo: string, window?: string): Promise<string> {
   if (r === "err:unknown") return `Nie rozpoznałem skrótu „${combo}".`;
   return `Nie udało się wysłać skrótu (${r}).`;
 }
+
+// === OMNI-PILOT: płynny kursor, mysz, przewijanie, drag, okna, UTF-8, szczegółowy zrzut ===
+
+export interface DetailedScreenshot {
+  data: string;
+  mediaType: string;
+  width: number;
+  height: number;
+  screenWidth: number;
+  screenHeight: number;
+  cursorX: number;
+  cursorY: number;
+}
+
+export function formatPilotError(code?: string): string {
+  const c = String(code || "");
+  if (c === "err:wayland-ydotool-missing") return "Na sesji Wayland zainstaluj ydotool (sudo apt install ydotool && sudo systemctl enable --now ydotoold) albo przełącz sesję na X11.";
+  if (c === "err:linux-xdotool-missing") return "Brak xdotool — zainstaluj: sudo apt install -y xdotool wmctrl.";
+  if (c === "err:window-not-found") return "Nie znaleziono otwartego okna pasującego do tej nazwy.";
+  if (c === "err:aborted") return "Przerwano sterowanie pulpitem.";
+  if (c === "err:no-window-manager") return "Brak menedżera okien EWMH w tej sesji X11 (np. czysty Xvfb) — okno istnieje, ale system nie obsługuje przełączania fokusu.";
+  return linuxInputError(c) || c || "nieznany błąd";
+}
+
+export async function captureScreenDetailed(): Promise<DetailedScreenshot | null> {
+  const d = desktop();
+  if (!d) return null;
+  if (d.screenshotDetailed) {
+    const r = await d.screenshotDetailed().catch(() => ({ ok: false as const }));
+    if (r.ok && "data" in r && r.data) {
+      return {
+        data: r.data,
+        mediaType: r.mediaType || "image/png",
+        width: r.width || 1440,
+        height: r.height || 810,
+        screenWidth: r.screenWidth || 1920,
+        screenHeight: r.screenHeight || 1080,
+        cursorX: r.cursorX ?? 0,
+        cursorY: r.cursorY ?? 0,
+      };
+    }
+  }
+  const fb = await captureScreen();
+  if (!fb) return null;
+  return {
+    data: fb.data,
+    mediaType: fb.mediaType,
+    width: 1600,
+    height: 900,
+    screenWidth: typeof window !== "undefined" ? window.screen?.width || 1920 : 1920,
+    screenHeight: typeof window !== "undefined" ? window.screen?.height || 1080 : 1080,
+    cursorX: 0,
+    cursorY: 0,
+  };
+}
+
+export async function moveCursorOnPc(payload: {
+  mode?: "relative" | "absolute" | "named";
+  dx?: number;
+  dy?: number;
+  x?: number;
+  y?: number;
+  preset?: string;
+  smooth?: boolean;
+}): Promise<{ ok: boolean; x?: number; y?: number; message: string }> {
+  const d = desktop();
+  if (!d?.pilotMove) return { ok: false, message: NOT_DESKTOP };
+  const r: { ok: boolean; x?: number; y?: number; error?: string } = await d
+    .pilotMove(payload)
+    .catch((e) => ({ ok: false, error: String(e) }));
+  if (r.ok) return { ok: true, x: r.x, y: r.y, message: `Przesunięto kursor (${r.x ?? 0}, ${r.y ?? 0}).` };
+  return { ok: false, message: `Nie udało się przesunąć kursora: ${formatPilotError(r.error)}` };
+}
+
+export async function mouseActionOnPc(payload: {
+  action?: "click" | "left" | "double" | "right" | "middle";
+  x?: number;
+  y?: number;
+  smooth?: boolean;
+}): Promise<{ ok: boolean; message: string }> {
+  const d = desktop();
+  if (!d?.pilotMouse) return { ok: false, message: NOT_DESKTOP };
+  const r = await d.pilotMouse(payload).catch((e) => ({ ok: false, error: String(e) }));
+  const labels: Record<string, string> = { click: "Kliknięto", left: "Kliknięto", double: "Kliknięto dwukrotnie", right: "Kliknięto prawym", middle: "Kliknięto środkowym" };
+  if (r.ok) return { ok: true, message: `${labels[payload.action || "click"] || "Kliknięto"}.` };
+  return { ok: false, message: `Nie udało się kliknąć: ${formatPilotError(r.error)}` };
+}
+
+export async function scrollOnPc(direction: "up" | "down" | "left" | "right", amount = 5): Promise<{ ok: boolean; message: string }> {
+  const d = desktop();
+  if (!d?.pilotScroll) return { ok: false, message: NOT_DESKTOP };
+  const r = await d.pilotScroll({ direction, amount }).catch((e) => ({ ok: false, error: String(e) }));
+  const labels: Record<string, string> = { up: "w górę", down: "w dół", left: "w lewo", right: "w prawo" };
+  if (r.ok) return { ok: true, message: `Przewinięto ${labels[direction] || direction}.` };
+  return { ok: false, message: `Nie udało się przewinąć: ${formatPilotError(r.error)}` };
+}
+
+export async function dragOnPc(x1: number, y1: number, x2: number, y2: number): Promise<{ ok: boolean; message: string }> {
+  const d = desktop();
+  if (!d?.pilotDrag) return { ok: false, message: NOT_DESKTOP };
+  const r = await d.pilotDrag({ x1, y1, x2, y2 }).catch((e) => ({ ok: false, error: String(e) }));
+  if (r.ok) return { ok: true, message: `Przeciągnięto z (${x1}, ${y1}) do (${x2}, ${y2}).` };
+  return { ok: false, message: `Nie udało się przeciągnąć: ${formatPilotError(r.error)}` };
+}
+
+export async function listWindowsOnPc(): Promise<{ ok: boolean; windows: { id: string; title: string }[]; message: string }> {
+  const d = desktop();
+  if (!d?.pilotWindows) return { ok: false, windows: [], message: NOT_DESKTOP };
+  const r: { ok: boolean; windows?: { id: string; title: string }[]; error?: string } = await d
+    .pilotWindows()
+    .catch((e) => ({ ok: false, windows: [], error: String(e) }));
+  if (r.ok) {
+    const list = r.windows || [];
+    const preview = list.slice(0, 12).map((w) => w.title).join(", ");
+    return { ok: true, windows: list, message: list.length ? `Otwarte okna (${list.length}): ${preview}.` : "Brak wykrytych otwartych okien." };
+  }
+  return { ok: false, windows: [], message: `Nie udało się pobrać listy okien: ${formatPilotError(r.error)}` };
+}
+
+export async function focusWindowOnPc(query: string): Promise<{ ok: boolean; title?: string; message: string }> {
+  const d = desktop();
+  if (!d?.pilotFocus) return { ok: false, message: NOT_DESKTOP };
+  const r: { ok: boolean; window?: { id: string; title: string }; error?: string } = await d
+    .pilotFocus(query)
+    .catch((e) => ({ ok: false, error: String(e) }));
+  if (r.ok) return { ok: true, title: r.window?.title, message: `Przełączono na okno: ${r.window?.title || query}.` };
+  return { ok: false, message: `Nie udało się przełączyć okna „${query}": ${formatPilotError(r.error)}` };
+}
+
+export async function typeUnicodeOnPc(text: string): Promise<{ ok: boolean; message: string }> {
+  const d = desktop();
+  if (!d?.pilotTypeUnicode) return { ok: false, message: NOT_DESKTOP };
+  const r = await d.pilotTypeUnicode(text).catch((e) => ({ ok: false, error: String(e) }));
+  if (r.ok) return { ok: true, message: `Wpisano tekst (${text.length} znaków).` };
+  return { ok: false, message: `Nie udało się wpisać tekstu: ${formatPilotError(r.error)}` };
+}
+
+export async function pilotHotkeyOnPc(combo: string): Promise<{ ok: boolean; message: string }> {
+  const d = desktop();
+  if (!d?.pilotHotkey) return { ok: false, message: NOT_DESKTOP };
+  const r = await d.pilotHotkey(combo).catch((e) => ({ ok: false, error: String(e) }));
+  if (r.ok) return { ok: true, message: `Wysłano skrót ${combo}.` };
+  return { ok: false, message: `Nie udało się wysłać skrótu ${combo}: ${formatPilotError(r.error)}` };
+}
+
+export async function abortDesktopPilot(): Promise<void> {
+  const d = desktop();
+  try { await d?.pilotAbort?.(); } catch { /* ignore */ }
+}
+
+// === OMNI-FRONTIER: Semantyczne Drzewo UI (AT-SPI2 / UIA) + Diagnostyka „Znajdź i Napraw” ===
+
+export interface UiTreeNode {
+  name: string;
+  role: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  centerX: number;
+  centerY: number;
+  isPassword?: boolean;
+}
+
+export interface UiFindResult {
+  ok: boolean;
+  found: boolean;
+  backend?: string;
+  windowTitle?: string;
+  node?: UiTreeNode;
+  score?: number;
+  error?: string;
+}
+
+export interface DesktopDoctorCheck {
+  id: string;
+  label: string;
+  status: "ok" | "warn" | "error";
+  detail: string;
+  fixHint?: string;
+}
+
+export interface DesktopDoctorReport {
+  ok: boolean;
+  platform: string;
+  sessionType?: string;
+  checks: DesktopDoctorCheck[];
+  generatedAt?: string;
+  error?: string;
+}
+
+export async function queryUiTreeOnPc(maxNodes = 160): Promise<{ ok: boolean; backend?: string; windowTitle?: string; nodes: UiTreeNode[]; message: string }> {
+  const d = desktop();
+  if (!d?.pilotUiTree) return { ok: false, nodes: [], message: NOT_DESKTOP };
+  const r: { ok: boolean; backend?: string; windowTitle?: string; nodes?: UiTreeNode[]; error?: string } = await d
+    .pilotUiTree(maxNodes)
+    .catch((e) => ({ ok: false, nodes: [], error: String(e) }));
+  if (r.ok) {
+    const nodes = r.nodes || [];
+    const sample = nodes.slice(0, 15).map((n) => `[${n.role}] ${n.name} (${n.centerX},${n.centerY})`).join(" | ");
+    return {
+      ok: true,
+      backend: r.backend,
+      windowTitle: r.windowTitle,
+      nodes,
+      message: `Drzewo UI (${r.backend || "os"}, okno „${r.windowTitle || "?"}”, ${nodes.length} elementów): ${sample || "brak widocznych etykiet"}.`,
+    };
+  }
+  return { ok: false, nodes: [], message: `Drzewo dostępności UI niedostępne (${r.error || "brak"}) — przechodzę na analizę wizyjną.` };
+}
+
+export async function findUiNodeOnPc(query: string): Promise<UiFindResult> {
+  const d = desktop();
+  if (!d?.pilotUiFind) return { ok: false, found: false, error: "err:not-desktop" };
+  const r: UiFindResult = await d
+    .pilotUiFind(query)
+    .then((res) => ({
+      ok: !!res.ok,
+      found: !!res.found,
+      backend: res.backend,
+      windowTitle: res.windowTitle,
+      node: res.node,
+      score: res.score,
+      error: res.error,
+    }))
+    .catch((e) => ({ ok: false, found: false, error: String(e) }));
+  return r;
+}
+
+export function formatDesktopDoctorReport(rep: DesktopDoctorReport): string {
+  if (!rep.ok) return `Nie udało się uruchomić diagnostyki systemu (${rep.error || "brak danych"}).`;
+  const icon = (s: DesktopDoctorCheck["status"]) => (s === "ok" ? "✅" : s === "warn" ? "⚠️" : "❌");
+  const lines = [
+    `🩺 **Diagnostyka systemu (${rep.platform}${rep.sessionType ? ` · ${rep.sessionType}` : ""}):**`,
+    ...rep.checks.map((c) => `- ${icon(c.status)} **${c.label}:** ${c.detail}${c.fixHint ? `\n  → Naprawa: \`${c.fixHint}\`` : ""}`),
+  ];
+  return lines.join("\n");
+}
+
+export async function diagnoseDesktopOnPc(): Promise<{ ok: boolean; report?: DesktopDoctorReport; message: string; spokenText: string }> {
+  const d = desktop();
+  if (!d?.desktopDiagnose) {
+    return { ok: false, message: NOT_DESKTOP, spokenText: "Diagnostyka systemu działa na komputerze z aplikacją JARVIS." };
+  }
+  const rep: DesktopDoctorReport = await d
+    .desktopDiagnose()
+    .catch((e) => ({ ok: false, platform: d.platform || "unknown", checks: [], error: String(e) }));
+  const warns = (rep.checks || []).filter((c) => c.status !== "ok");
+  const spokenText = !rep.ok
+    ? "Nie udało się pobrać diagnostyki systemu."
+    : warns.length === 0
+      ? "System wygląda zdrowo: dźwięk, dysk i narzędzia OMNI-PILOT działają prawidłowo."
+      : `Wykryłem ${warns.length} rzeczy do sprawdzenia: ${warns.map((w) => w.label).join(", ")}. Szczegóły i komendy naprawcze wypisałem na ekranie.`;
+  return { ok: rep.ok, report: rep, message: formatDesktopDoctorReport(rep), spokenText };
+}
+
+// === SYMBIONT PHASE 1: Ghost AR Overlay + Foveated Perception („Pod Kursorem”) ===
+
+export type GhostSourceKind = "at-spi2" | "win-uia" | "vision" | "cursor";
+export type GhostApprovalStatus = "preview" | "pending_consent" | "confirmed" | "blocked";
+
+export interface GhostTargetPayload {
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+  boxX?: number;
+  boxY?: number;
+  coordSpace?: "physical" | "dip";
+  label: string;
+  source?: GhostSourceKind;
+  sourceLabel?: string;
+  confidence?: number;
+  plannedAction?: string;
+  approvalStatus?: GhostApprovalStatus;
+  approvalLabel?: string;
+  windowTitle?: string;
+  role?: string;
+  isPassword?: boolean;
+  ttlMs?: number;
+}
+
+export interface GhostShowResult {
+  ok: boolean;
+  fallback?: boolean;
+  blocked?: boolean;
+  mode?: string;
+  backend?: string;
+  reason?: string;
+  geometry?: {
+    displayId: number;
+    displayBounds: { x: number; y: number; width: number; height: number };
+    scaleFactor: number;
+    localX: number;
+    localY: number;
+    localWidth: number;
+    localHeight: number;
+  };
+}
+
+export interface GhostOverlayStatus {
+  enabled: boolean;
+  visible: boolean;
+  windowCreated?: boolean;
+  supported: boolean;
+  mode: string;
+  backend?: string;
+  reason?: string;
+}
+
+export interface FoveatedCropResult {
+  ok: boolean;
+  blocked?: boolean;
+  data?: string;
+  mediaType?: string;
+  width?: number;
+  height?: number;
+  cursorX?: number;
+  cursorY?: number;
+  cursorRelX?: number;
+  cursorRelY?: number;
+  displayId?: number;
+  scaleFactor?: number;
+  windowTitle?: string;
+  backend?: string;
+  node?: UiTreeNode;
+  reason?: string;
+  error?: string;
+}
+
+export async function findUiNodeAtPointOnPc(x: number, y: number): Promise<UiFindResult> {
+  const d = desktop();
+  if (!d?.pilotUiNodeAt) return { ok: false, found: false, error: "err:not-desktop" };
+  return d
+    .pilotUiNodeAt(x, y)
+    .then((res) => ({
+      ok: !!res.ok,
+      found: !!res.found,
+      backend: res.backend,
+      windowTitle: res.windowTitle,
+      node: res.node,
+      error: res.error,
+    }))
+    .catch((e) => ({ ok: false, found: false, error: String(e) }));
+}
+
+export async function captureFoveatedCropOnPc(opts?: {
+  x?: number;
+  y?: number;
+  cropSize?: number;
+  coordSpace?: "physical" | "dip";
+}): Promise<FoveatedCropResult> {
+  const d = desktop();
+  if (!d?.pilotFoveatedCrop) return { ok: false, error: "err:not-desktop" };
+  return d.pilotFoveatedCrop(opts || {}).catch((e) => ({ ok: false, error: String(e) }));
+}
+
+export async function showGhostTargetOnPc(payload: GhostTargetPayload): Promise<GhostShowResult> {
+  const d = desktop();
+  if (!d?.ghostShow) return { ok: false, fallback: true, mode: "not-desktop" };
+  return d.ghostShow(payload).catch(() => ({ ok: false, fallback: true, mode: "ipc-error" }));
+}
+
+export async function hideGhostOverlayOnPc(reason = "manual"): Promise<void> {
+  const d = desktop();
+  try { await d?.ghostHide?.(reason); } catch { /* ignore */ }
+}
+
+export async function setGhostOverlayEnabledOnPc(enabled: boolean): Promise<GhostOverlayStatus | null> {
+  const d = desktop();
+  if (!d?.ghostSetEnabled) return null;
+  try { return await d.ghostSetEnabled(enabled); } catch { return null; }
+}
+
+export async function getGhostOverlayStatusOnPc(): Promise<GhostOverlayStatus | null> {
+  const d = desktop();
+  if (!d?.ghostStatus) return null;
+  try { return await d.ghostStatus(); } catch { return null; }
+}
+
+

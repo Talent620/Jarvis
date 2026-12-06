@@ -9,18 +9,32 @@ import { normalizeProactiveBudget } from "./sleepCompute";
 import type { ProactiveBudgetState, Settings } from "../types";
 import type { PersonalityMode } from "./soulModes";
 
-export const JARVIS_VERSION = "4.0.0-apex";
+export const JARVIS_VERSION = "5.0.0-production-rc";
 
 export const JARVIS_MODULES = [
+  "JARVIS AUTOCORE (Centralny router AI, zdrowie dostawców, budżet 100%, discovery, jeden resolver TTS)",
   "Modal Brain (vLLM OpenAI-compatible)",
   "Streaming Polish TTS (ElevenLabs Flash v2.5 / OpenAI / Modal Voice / Gemini / Native fallback)",
   "Protokół Mówionej Polszczyzny (voice_mode + barge-in)",
-  "3 Tryby Osobowości (BOJOWY / KUMPEL / ADWOKAT_DIABLA / AUTO)",
+  "4 Tryby Osobowości (BOJOWY / KUMPEL / ANIOL_STROZ / ADWOKAT_DIABLA / AUTO)",
   "Nocny Sen (open_loops + user_lessons) + Budżet Ciszy (3/dzień, 22:00–07:00)",
   "Rada Ekspertów (Narada — 3 role równolegle Promise.all)",
   "Live Vision (Oczy w terenie — tylna kamera + instrukcja głosowa)",
   "Kolejka Misji w Tle (mission_queue z natychmiastowym potwierdzeniem Refleks)",
+  "Trwałe Cele Wieloetapowe (voiceCognition + agentPlanner + goalRuntime + resultVerifier)",
   "Android Phone Use Agent + RiskGuard (Check-then-Act, zakaz pól haseł)",
+  "OMNI-PILOT & Frontier Desktop Computer Use (Refleks <30ms, Hybryda AT-SPI2/UIA + Vision [0..1000], Dual-Track Strażnik Ekranu, Diagnostyka OS, RiskGuard + Kill-Switch Ctrl+Alt+X)",
+  "JARVIS FORGE + AUTOPILOT ORCHESTRATOR (Jedno polecenie zero-config: Adaptive Intelligence, dynamiczne zespoły, 14 darmowych/lokalnych modeli 0 USD, git worktree, pamięć projektu/ADR, bramka zgody waiting_approval, testy, cross-model review, checkpointy i rollback)",
+  "JARVIS FLOW — Reżyser Skupienia (100% offline sprinty 15/25/45 min, Parking Myśli → 1-klik Zadanie/Notatka, proceduralny Web Audio generator dźwięku, Momentum & debrief)",
+  "JARVIS ANIOŁ STRÓŻ & KOMPAS ŻYCIA (4. tryb duszy Anioł Stróż, 7 Filarów Charakteru z radarem SVG, Przymierze ze Sobą w protokole Zero-Wstydu, Skarbiec Zwycięstw, Kapsuły Czasu, Poranny Kompas / Wieczorne Lustro, Oddech 4-4-6, Tarcza Kryzysowa — 100% prywatnie offline)",
+  "Centrum Aktualizacji 1-Klik (Topbar + ⌘K + natywny downloader Electron z paskiem postępu %, weryfikacją SHA256, auto chmod +x dla AppImage oraz katalog Ubuntu .AppImage/.deb, Windows .exe i Android APK/OTA)",
+  "Uniwersalny Doktor Błędów & Samonaprawa w Locie (33 klasy błędów, karty naprawcze 1-klik ErrorRemedyCard, auto-kompresja kontekstu 413, fallback bez tools oraz instrukcje obejścia dla agenta)",
+  "Silnik Głębokiej Mądrości & Arsenał Polimatyczny (12 soczewek epistemicznych, detektor pułapek poznawczych, 66 modeli mentalnych, Macierz Decyzji EV, Kalkulator Finansowy/VAT/Kredytowy, Konwerter 45+ jednostek i stref, Walidator NIP/REGON/PESEL/IBAN, Inspektor JWT/SHA-256/Cron/Regex, Audytor Umów, Playbook Negocjacji, Tutor Feynmana, Checklisty i Biorytm)",
+  "SYMBIONT Faza 1: Ghost AR & Foveated Perception (przezroczysty celownik AR X11/Windows + Wayland fallback, percepcja deiktyczna 384×384 px pod kursorem, tarcza poufnych okien)",
+  "JARVIS HORIZON OS & Galaktyka 3D (Spatial Command Center, Live Split-View, interaktywny graf wiedzy 3D, Centrum Integracji i Autonomii)",
+  "Pełne sterowanie Androidem + praca w tle (odczyt/wysyłka SMS, dzwonienie, głośność/tryb cichy, latarka, wyszukiwanie, Dostępność UI, nasłuch „Jarvis” w tle, RiskGuard)",
+  "Grok (xAI), Gemini AI Studio (wielokluczowy Live Audio & Flash-Lite), Modal 72B/Voice, Google Colab GPU i OpenRouter",
+  "Dysk Google — Prywatna Baza Wiedzy JARVIS (listowanie, wyszukiwanie, odczyt Docs/Sheets/TXT/MD i szybki lokalny cache RAG)",
   "Bi-Temporal Core Memory + MCP Bridge",
 ] as const;
 
@@ -45,7 +59,7 @@ export interface JarvisSelfManifest {
   };
   soul: {
     personalityMode: PersonalityMode;
-    autonomyProfile: "STANDARD" | "OPERATOR";
+    autonomyProfile: "STANDARD" | "OPERATOR" | "FULL";
   };
   silenceBudget: {
     usedToday: number;
@@ -90,11 +104,11 @@ export function buildSelfManifest(toolNames: string[] = []): JarvisSelfManifest 
 
   const limitations: string[] = [];
   if (platform === "android") {
-    limitations.push("Brak narzędzi desktop_* (Windows Electron); pełne sterowanie UI wymaga włączonej usługi Dostępności Androida.");
+    limitations.push("Brak narzędzi desktop_* (Electron); w wariancie pełnym działają SMS, połączenia, głośność, wyszukiwanie, Dostępność UI oraz praca w tle.");
   } else if (platform === "desktop") {
-    limitations.push("Brak natywnych pluginów Androida (android_*, dzwonienie/SMS); dostępne narzędzia desktop_*.");
+    limitations.push("Brak natywnych pluginów Androida (android_*, dzwonienie/SMS); pełne narzędzia desktop_* (Linux/Windows: aplikacje, audio, media, zasilanie, MCP, Ollama).");
   } else {
-    limitations.push("Tryb przeglądarkowy: brak natywnego sterowania telefonem (android_*) i pulpitem Windows (desktop_*).");
+    limitations.push("Tryb przeglądarkowy: brak natywnego sterowania telefonem (android_*) i pulpitem (desktop_*).");
   }
   if (!online) {
     limitations.push("Brak sieci: chmurowe AI i neuralny TTS przechodzą na tryb lokalny/natywny offline.");
@@ -121,7 +135,7 @@ export function buildSelfManifest(toolNames: string[] = []): JarvisSelfManifest 
     },
     soul: {
       personalityMode: (s.personalityMode || "AUTO") as PersonalityMode,
-      autonomyProfile: s.autonomyProfile === "OPERATOR" ? "OPERATOR" : "STANDARD",
+      autonomyProfile: s.autonomyProfile === "FULL" ? "FULL" : s.autonomyProfile === "OPERATOR" ? "OPERATOR" : "STANDARD",
     },
     silenceBudget: {
       usedToday: budget.usedToday,
@@ -146,9 +160,12 @@ export function buildSelfManifest(toolNames: string[] = []): JarvisSelfManifest 
 /** Kompaktowy blok samowiedzy wstrzykiwany do promptu systemowego JARVIS-a (zero zgadywania). */
 export function buildSelfAwarenessPromptBlock(toolNames: string[] = []): string {
   const m = buildSelfManifest(toolNames);
+  const s = store.settings;
   const conn = [
     m.ai.modalBrainConfigured ? "ModalBrain=OK" : "ModalBrain=nieustawiony",
     m.voice.modalVoiceConfigured ? "ModalVoice=OK" : "ModalVoice=nieustawiony",
+    s.keys?.xai?.trim() ? "Grok=OK" : "Grok=brak",
+    s.colabOAuthRefreshToken?.trim() || s.colabOAuthAccessToken?.trim() ? "GoogleOAuth=OK" : "GoogleOAuth=brak",
     m.ai.proxyConfigured ? "Proxy=OK" : "Proxy=brak",
     m.connections.cameraAvailable ? "Kamera=OK" : "Kamera=brak",
     m.connections.androidPluginsAvailable ? "AndroidPlugins=OK" : m.connections.desktopBridgeAvailable ? "DesktopBridge=OK" : "WebOnly",
@@ -157,12 +174,12 @@ export function buildSelfAwarenessPromptBlock(toolNames: string[] = []): string 
   return [
     `SAMOWIEDZA SYSTEMOWA (JARVIS v${m.version} · platforma: ${m.platform}):`,
     `- Mózg: dostawca=${m.ai.provider}, model=${m.ai.model}${m.ai.onDeviceOnly ? " (TYLKO ON-DEVICE)" : ""}.`,
-    `- Głos: ${m.voice.label} (tempo=${m.voice.rate.toFixed(2)}, ton=${m.voice.pitch.toFixed(2)}, voice_mode=${m.voice.voiceModeProtocol ? "WŁ" : "WYŁ"}).`,
-    `- Osobowość: ${m.soul.personalityMode} · Profil autonomii: ${m.soul.autonomyProfile} · Budżet Ciszy: ${m.silenceBudget.usedToday}/${m.silenceBudget.dailyLimit} (cisza ${m.silenceBudget.quietHours}).`,
+    `- Głos: ${m.voice.label} (tempo=${m.voice.rate.toFixed(2)}, ton=${m.voice.pitch.toFixed(2)}, personaLive=${s.liveVoicePersona || "natural"}, voice_mode=${m.voice.voiceModeProtocol ? "WŁ" : "WYŁ"}, wTle=${s.wakeWord ? "WŁ" : "WYŁ"}).`,
+    `- Osobowość: ${m.soul.personalityMode} · Profil autonomii: ${m.soul.autonomyProfile} · BezFiltra=${s.unfilteredLocal ? "WŁ" : "WYŁ"} · Budżet Ciszy: ${m.silenceBudget.usedToday}/${m.silenceBudget.dailyLimit}.`,
     `- Połączenia: ${conn}.`,
-    `- Narzędzia aktywne: ${m.capabilities.activeToolsCount} (w tym get_jarvis_status, update_jarvis_settings, rollback_jarvis_settings, expert_council, live_vision).`,
+    `- Narzędzia aktywne: ${m.capabilities.activeToolsCount} (w tym android_read_sms, android_volume, android_search, android_background_mode, gdrive_list, gdrive_read, gdrive_sync_knowledge, get_jarvis_status, update_jarvis_settings, rollback_jarvis_settings).`,
     `- Ograniczenia platformy: ${m.capabilities.limitations.join(" ")}`,
-    `- Gdy użytkownik pyta kim jesteś, co potrafisz lub jak jesteś skonfigurowany — odpowiadaj z tego stanu (nie zgaduj). Gdy prosi o zmianę ustawień — użyj update_jarvis_settings (zawsze z opcją cofnięcia przez rollback_jarvis_settings).`,
+    `- Gdy użytkownik pyta kim jesteś, co potrafisz lub jak jesteś skonfigurowany — odpowiadaj z tego stanu (nie zgaduj). Gdy prosi o zmianę dowolnych ustawień (model, dostawca np. xai/Grok/gemini/modal, głos, tempo, autonomia, praca w tle, persona, motyw) — użyj update_jarvis_settings (z opcją cofnięcia rollback_jarvis_settings).`,
   ].join("\n");
 }
 
@@ -172,13 +189,21 @@ const ROLLBACK_KEY = "jarvis.settings.rollback.v1";
 const MAX_ROLLBACK_STACK = 10;
 
 const ALLOWED_PROVIDERS = new Set([
-  "auto", "modal", "anthropic", "gemini", "groq", "cerebras", "mistral", "cohere", "openrouter", "nvidia", "github", "ollama", "webllm",
+  "auto", "modal", "anthropic", "gemini", "xai", "groq", "cerebras", "mistral", "cohere", "together", "openrouter", "nvidia", "github", "ollama", "webllm",
 ]);
 const ALLOWED_VOICE_MODES = new Set<VoiceMode>(["system", "gemini", "eleven", "openai", "modal", "fish", "local"]);
-const ALLOWED_PERSONALITIES = new Set<PersonalityMode>(["AUTO", "BOJOWY", "KUMPEL", "ADWOKAT_DIABLA"]);
+const ALLOWED_PERSONALITIES = new Set<PersonalityMode>(["AUTO", "BOJOWY", "KUMPEL", "ANIOL_STROZ", "ADWOKAT_DIABLA"]);
 const ALLOWED_ELEVEN_MODELS = new Set(["eleven_flash_v2_5", "eleven_multilingual_v2"]);
 const ALLOWED_OPENAI_TTS_MODELS = new Set(["gpt-4o-mini-tts", "tts-1", "tts-1-hd"]);
-const ALLOWED_AUTONOMY = new Set(["STANDARD", "OPERATOR"]);
+const ALLOWED_AUTONOMY = new Set(["STANDARD", "OPERATOR", "FULL"]);
+const ALLOWED_COLAB_VOICES = new Set(["pl-PL-MarekNeural", "pl-PL-ZofiaNeural"]);
+const ALLOWED_COLAB_GPUS = new Set(["AUTO", "L4", "A100", "T4", "H100"]);
+const ALLOWED_LIVE_MODES = new Set(["auto", "fast", "smart", "deep"]);
+const ALLOWED_LIVE_PERSONAS = new Set(["natural", "polymath", "mentor", "engineer"]);
+const ALLOWED_LIVE_PACING = new Set(["fast", "balanced", "patient"]);
+const ALLOWED_INTEL_MODES = new Set(["economy", "balanced", "maximum"]);
+const ALLOWED_RESPONSE_LENGTHS = new Set(["concise", "balanced", "detailed"]);
+const ALLOWED_THEMES = new Set(["default", "cyan", "emerald", "amber", "violet", "crimson", "editorial", "light", "gold", "green", "red", "purple"]);
 
 export interface SettingsUpdatePatch {
   provider?: string;
@@ -193,7 +218,26 @@ export interface SettingsUpdatePatch {
   geminiVoice?: string;
   personalityMode?: PersonalityMode;
   voiceModeProtocol?: boolean;
-  autonomyProfile?: "STANDARD" | "OPERATOR";
+  autonomyProfile?: "STANDARD" | "OPERATOR" | "FULL";
+  ghostArEnabled?: boolean;
+  colabTtsVoice?: "pl-PL-MarekNeural" | "pl-PL-ZofiaNeural";
+  colabAutoStart?: boolean;
+  colabPreferredGpu?: "AUTO" | "L4" | "A100" | "T4" | "H100";
+  colabPreferredModel?: string;
+  unfilteredLocal?: boolean;
+  freeMode?: boolean;
+  deepThink?: boolean;
+  webSearch?: boolean;
+  wakeWord?: boolean;
+  liveVoiceBargeIn?: boolean;
+  liveVoiceMode?: "auto" | "fast" | "smart" | "deep";
+  liveVoicePersona?: "natural" | "polymath" | "mentor" | "engineer";
+  liveVoicePacing?: "fast" | "balanced" | "patient";
+  liveVoiceEngine?: "auto" | "gemini" | "loop" | "jarvis-live";
+  intelligenceMode?: "economy" | "balanced" | "maximum";
+  responseLength?: "concise" | "balanced" | "detailed";
+  theme?: string;
+  userName?: string;
   modalUrl?: string;
   modalVoiceUrl?: string;
   proxyUrl?: string;
@@ -222,7 +266,19 @@ function isValidHttpUrl(val: string): boolean {
   if (!trimmed) return false;
   try {
     const u = new URL(trimmed);
-    return (u.protocol === "https:" || u.protocol === "http:") && Boolean(u.hostname);
+    if ((u.protocol !== "https:" && u.protocol !== "http:") || !u.hostname) return false;
+    const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    if (
+      h === "169.254.169.254" ||
+      h.indexOf("169.254.") === 0 ||
+      h === "metadata.google.internal" ||
+      h === "metadata" ||
+      h === "100.100.100.200" ||
+      h.indexOf("::ffff:169.254.") === 0
+    ) {
+      return false;
+    }
+    return true;
   } catch {
     return false;
   }
@@ -347,8 +403,81 @@ export function validateAndApplyJarvisSettings(
   }
   if ("autonomyProfile" in patch && patch.autonomyProfile !== undefined) {
     const ap = String(patch.autonomyProfile).trim().toUpperCase();
-    if (!ALLOWED_AUTONOMY.has(ap)) errors.push(`Nieznany profil autonomii: ${ap} (dozwolone: STANDARD, OPERATOR).`);
-    else stage("autonomyProfile", ap as "STANDARD" | "OPERATOR", "autonomyProfile");
+    if (!ALLOWED_AUTONOMY.has(ap)) errors.push(`Nieznany profil autonomii: ${ap} (dozwolone: STANDARD, OPERATOR, FULL).`);
+    else stage("autonomyProfile", ap as "STANDARD" | "OPERATOR" | "FULL", "autonomyProfile");
+  }
+  if ("ghostArEnabled" in patch && patch.ghostArEnabled !== undefined) {
+    if (typeof patch.ghostArEnabled !== "boolean") errors.push("Pole ghostArEnabled musi być wartością logiczną (true/false).");
+    else stage("ghostArEnabled", patch.ghostArEnabled, "ghostArEnabled");
+  }
+  if ("colabTtsVoice" in patch && patch.colabTtsVoice !== undefined) {
+    const cv = String(patch.colabTtsVoice).trim();
+    if (!ALLOWED_COLAB_VOICES.has(cv)) errors.push("Dozwolone głosy Neural PL: pl-PL-MarekNeural lub pl-PL-ZofiaNeural.");
+    else stage("colabTtsVoice", cv as "pl-PL-MarekNeural" | "pl-PL-ZofiaNeural", "colabTtsVoice");
+  }
+  if ("colabPreferredGpu" in patch && patch.colabPreferredGpu !== undefined) {
+    const g = String(patch.colabPreferredGpu).trim().toUpperCase();
+    if (!ALLOWED_COLAB_GPUS.has(g)) errors.push(`Nieznany typ GPU Colab: ${g}`);
+    else stage("colabPreferredGpu", g as "AUTO" | "L4" | "A100" | "T4" | "H100", "colabPreferredGpu");
+  }
+  if ("colabPreferredModel" in patch && patch.colabPreferredModel !== undefined) {
+    const cm = String(patch.colabPreferredModel).trim();
+    if (!cm || cm.length > 140) errors.push("Nazwa modelu Colab musi mieć 1–140 znaków.");
+    else stage("colabPreferredModel", cm, "colabPreferredModel");
+  }
+  if ("liveVoiceMode" in patch && patch.liveVoiceMode !== undefined) {
+    const lm = String(patch.liveVoiceMode).trim().toLowerCase();
+    if (!ALLOWED_LIVE_MODES.has(lm)) errors.push(`Nieznany tryb Live Voice: ${lm}`);
+    else stage("liveVoiceMode", lm as "auto" | "fast" | "smart" | "deep", "liveVoiceMode");
+  }
+  if ("liveVoicePersona" in patch && patch.liveVoicePersona !== undefined) {
+    const lp = String(patch.liveVoicePersona).trim().toLowerCase();
+    if (!ALLOWED_LIVE_PERSONAS.has(lp)) errors.push(`Nieznana persona Live Voice: ${lp}`);
+    else stage("liveVoicePersona", lp as "natural" | "polymath" | "mentor" | "engineer", "liveVoicePersona");
+  }
+  if ("liveVoicePacing" in patch && patch.liveVoicePacing !== undefined) {
+    const lpc = String(patch.liveVoicePacing).trim().toLowerCase();
+    if (!ALLOWED_LIVE_PACING.has(lpc)) errors.push(`Nieznane tempo pauz Live Voice: ${lpc}`);
+    else stage("liveVoicePacing", lpc as "fast" | "balanced" | "patient", "liveVoicePacing");
+  }
+  if ("liveVoiceEngine" in patch && patch.liveVoiceEngine !== undefined) {
+    const le = String(patch.liveVoiceEngine).trim().toLowerCase();
+    if (le !== "auto" && le !== "gemini" && le !== "loop" && le !== "jarvis-live") errors.push(`Nieznany silnik Live Voice: ${le}`);
+    else stage("liveVoiceEngine", le as "auto" | "gemini" | "loop" | "jarvis-live", "liveVoiceEngine");
+  }
+  if ("intelligenceMode" in patch && patch.intelligenceMode !== undefined) {
+    const im = String(patch.intelligenceMode).trim().toLowerCase();
+    if (!ALLOWED_INTEL_MODES.has(im)) errors.push(`Nieznany tryb inteligencji: ${im}`);
+    else stage("intelligenceMode", im as "economy" | "balanced" | "maximum", "intelligenceMode");
+  }
+  if ("responseLength" in patch && patch.responseLength !== undefined) {
+    const rl = String(patch.responseLength).trim().toLowerCase();
+    if (!ALLOWED_RESPONSE_LENGTHS.has(rl)) errors.push(`Nieznana długość odpowiedzi: ${rl}`);
+    else stage("responseLength", rl as "concise" | "balanced" | "detailed", "responseLength");
+  }
+  if ("theme" in patch && patch.theme !== undefined) {
+    const th = String(patch.theme).trim().toLowerCase();
+    if (!ALLOWED_THEMES.has(th)) errors.push(`Nieznany motyw: ${th}`);
+    else stage("theme", th, "theme");
+  }
+  if ("userName" in patch && patch.userName !== undefined) {
+    const un = String(patch.userName).trim();
+    if (!un || un.length > 40) errors.push("Imię użytkownika (userName) musi mieć 1–40 znaków.");
+    else stage("userName", un, "userName");
+  }
+  for (const boolKey of [
+    "colabAutoStart",
+    "unfilteredLocal",
+    "freeMode",
+    "deepThink",
+    "webSearch",
+    "wakeWord",
+    "liveVoiceBargeIn",
+  ] as const) {
+    if (boolKey in patch && patch[boolKey] !== undefined) {
+      if (typeof patch[boolKey] !== "boolean") errors.push(`Pole ${boolKey} musi być wartością logiczną (true/false).`);
+      else stage(boolKey, Boolean(patch[boolKey]) as Settings[typeof boolKey], boolKey);
+    }
   }
 
   for (const urlKey of ["modalUrl", "modalVoiceUrl", "proxyUrl"] as const) {

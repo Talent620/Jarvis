@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { useEscape } from "../hooks/useEscape";
+import { useModalFocusTrap } from "./Modal";
 import { loadChats, saveChats, type ChatSession } from "../lib/chats";
 
 // Historia rozmów — wyszukiwarka, grupowanie po dacie, podgląd ostatniej
@@ -35,6 +36,7 @@ export default function ChatHistory({
   onClose: () => void;
 }) {
   useEscape(onClose);
+  const dialogTrap = useModalFocusTrap();
   const [chats, setChats] = useState<ChatSession[]>(() => loadChats());
   const [q, setQ] = useState("");
   const [editing, setEditing] = useState<string>("");
@@ -77,10 +79,13 @@ export default function ChatHistory({
 
   return (
     <div className="sheet" onClick={onClose}>
-      <div className="panel" onClick={(e) => e.stopPropagation()}>
+      <div {...dialogTrap} className="panel panel-wide" role="dialog" aria-modal="true" aria-label="Historia rozmów" onClick={(e) => e.stopPropagation()}>
         <div className="panel-head">
           <div className="grabber" />
-          <h2>🕘 Historia rozmów</h2>
+          <div className="panel-head-row">
+            <h2>Historia rozmów</h2>
+            <button type="button" className="panel-close" onClick={onClose} aria-label="Zamknij" title="Zamknij (Esc)">×</button>
+          </div>
         </div>
         <div className="panel-body">
           {chats.length > 0 && (
@@ -127,7 +132,7 @@ export default function ChatHistory({
           )}
         </div>
         <div className="panel-foot" style={{ display: "flex", gap: 8 }}>
-          {chats.length > 0 && <button className="btn" onClick={clearAll}>🗑 Wyczyść</button>}
+          {chats.length > 0 && <button className="btn" style={{ width: "auto" }} onClick={clearAll}>🗑 Wyczyść</button>}
           <button className="btn" style={{ flex: 1 }} onClick={onClose}>Zamknij</button>
         </div>
       </div>

@@ -1,0 +1,106 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-11-29T01:14:18.485Z",
+  "taskId": "jarvis-hyper-wisdom-error-doctor",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-forge-evolution",
+  "startCommit": "3dd7df6",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Wdrożono Uniwersalny Doktor Błędów (32 klasy diagnozy, ErrorRemedyCard 1-klik w Conversation/ErrorBoundary/Guardian, wskazówki obejścia w runTool), samonaprawę w locie w brain.ts (auto-kompresja 413 i fallback bez tools), Silnik Głębokiej Mądrości (12 soczewek epistemicznych, 6 pułapek poznawczych, ekstraktor ograniczeń, 65 modeli mentalnych) oraz 11 narzędzi polimatycznych (polymathSkills.ts lazy chunk) i 2 wtyczki (checklists, biorhythm). Weryfikacja: 381 plików testowych PASS, E2E Xvfb 10/10 PASS.",
+  "changedFiles": [
+    "CHANGELOG.md",
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "project-memory/reports/test.json",
+    "roject-memory/CURRENT_STATE.json",
+    "src/App.tsx",
+    "src/components/Conversation.tsx",
+    "src/components/ErrorBoundary.tsx",
+    "src/components/ErrorRemedyCard.tsx",
+    "src/components/Guardian.tsx",
+    "src/lib/aiHelpers.ts",
+    "src/lib/brain.ts",
+    "src/lib/cognition.ts",
+    "src/lib/deepThinking.ts",
+    "src/lib/errorDoctor.ts",
+    "src/lib/knowledge.ts",
+    "src/lib/manual.ts",
+    "src/lib/permissions.ts",
+    "src/lib/polymathSkills.ts",
+    "src/lib/prompts.ts",
+    "src/lib/selfManifest.ts",
+    "src/lib/toolSelector.ts",
+    "src/lib/tools.ts",
+    "src/plugins/examples/bio_rhythm.plugin.ts",
+    "src/plugins/examples/checklists.plugin.ts",
+    "src/plugins/index.ts",
+    "tests/jarvisHyperWisdomAndErrorDoctor.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npm run test:e2e:xvfb",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run memory:check",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "PASS",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "64a22a0ac5e7e449941a13bb0f490e461defa1b4",
+      "reportDigest": "27ec27bd112d503fb565d4ab3cde7751379b348a1e3cbebb71bfe8b06262a473",
+      "finishedAt": "2026-11-29T01:07:12.542Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "64a22a0ac5e7e449941a13bb0f490e461defa1b4",
+      "reportDigest": "7903e381b54787057dc901255c9c3aae2c5df4b49283830897beffb3bfb07a8e",
+      "finishedAt": "2026-11-29T01:07:37.481Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu"
+    },
+    {
+      "check": "test",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "64a22a0ac5e7e449941a13bb0f490e461defa1b4",
+      "reportDigest": "a14e19d73a92dbcd9dc74b5d3d6aae67a12b6987725ca88eed9cbb50d8f9909b",
+      "finishedAt": "2026-11-29T01:13:07.543Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Test Files  381 passed (381) · Tests  3242 passed (3242)"
+    },
+    {
+      "check": "build",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "64a22a0ac5e7e449941a13bb0f490e461defa1b4",
+      "reportDigest": "d901b1e8a9b8cc7c1f0efab502b7d7297c6620a5c7ef53ba452644c17c314c65",
+      "finishedAt": "2026-11-29T01:13:53.325Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · built in 16.61s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Odbiór fizycznego Ubuntu wg JARVIS_PHYSICAL_HANDOFF_GUIDE.md lub zlecenie lokalnego scalenia do main.",
+  "relatedDecisions": [],
+  "redactions": 0
+}

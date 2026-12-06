@@ -134,3 +134,61 @@ describe("hasUsableBrain — czy jest jakikolwiek mózg", () => {
     expect(hasUsableBrain()).toBe(true);
   });
 });
+
+describe("autonomiczny failover po ciszy watchdoga, szybki retry i tryb Colab GPU", () => {
+  it("gdy główny mózg milczy (stall watchdog) → REALNIE i autonomicznie przełącza na kolejny mózg z czytelnym statusem", async () => {
+    store.setSettings({ keys: { ...noKeys, gemini: "G_STALL", groq: "GR_OK" } });
+    setImpl("gemini", async () => {
+      throw new Error("Dostawca AI milczy — przełączam na kolejny mózg.");
+    });
+    setImpl("groq", async () => reply("groq"));
+
+    const statuses: string[] = [];
+    const r = await askJarvis([{ role: "user", content: "hej" }], undefined, (s) => {
+      if (s) statuses.push(s);
+    });
+    expect(r.text).toBe("OK-groq");
+    expect(r.fellBack).toBe(true);
+    expect(r.via).toBe("groq");
+    expect(r.fellBackReasonKind).toBe("timeout");
+    expect(statuses.some((s) => /automatycznie przełączam/i.test(s))).toBe(true);
+  });
+
+  it("gdy jedyny dostępny mózg przekroczy czas na ciężkim prompcie → 1-razowy autonomiczny szybki retry bez narzędzi", async () => {
+    store.setSettings({ keys: { ...noKeys, groq: "GR_SOLO" } });
+    let calls = 0;
+    let secondCallTools = -1;
+    (PROVIDERS as any).groq.impl = async (ctx: any) => {
+      calls += 1;
+      if (calls === 1) throw new Error("Dostawca AI milczy — przełączam na kolejny mózg.");
+      secondCallTools = Array.isArray(ctx.tools) ? ctx.tools.length : -1;
+      return reply("groq-fast-retry");
+    };
+
+    const statuses: string[] = [];
+    const r = await askJarvis([{ role: "user", content: "hej" }], undefined, (s) => {
+      if (s) statuses.push(s);
+    });
+    expect(calls).toBe(2);
+    expect(secondCallTools).toBe(0);
+    expect(r.text).toBe("OK-groq-fast-retry");
+    expect(statuses.some((s) => /trybie szybkim/i.test(s))).toBe(true);
+  });
+
+  it("Google Colab GPU (modalUrl trycloudflare.com) automatycznie używa kompaktowego promptu bez 60 ciężkich schematów tools", async () => {
+    store.setSettings({
+      provider: "modal",
+      model: "dphn/Dolphin-Mistral-24B-Venice-Edition",
+      modalUrl: "https://demo-l4.trycloudflare.com/v1",
+      keys: { ...noKeys, modal: "colab_demo_tok" },
+    });
+    let receivedTools = -1;
+    (PROVIDERS as any).modal.impl = async (ctx: any) => {
+      receivedTools = Array.isArray(ctx.tools) ? ctx.tools.length : -1;
+      return reply("colab-l4");
+    };
+    const r = await askJarvis([{ role: "user", content: "Cześć Jarvis!" }]);
+    expect(r.text).toBe("OK-colab-l4");
+    expect(receivedTools).toBe(0);
+  });
+});

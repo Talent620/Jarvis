@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-02T13:35:52.137Z",
+  "taskId": "live-overlay-colab-autoswitch",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "e4d5e5f",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Fixed LiveOverlay auto-switch from Gemini Live to Colab GPU when background auto-start connects, added honest failover HUD badge when backup provider responds, embedded inline Colab control in Live model picker, and published fresh OTA + APK to latest and v7-jarvis-live",
+  "changedFiles": [
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/apk.json",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "roject-memory/CURRENT_STATE.json",
+    "src/components/LiveOverlay.tsx"
+  ],
+  "commands": [
+    {
+      "command": "npx vitest run tests/touchTargets.test.ts tests/liveVoicePro.test.ts tests/colabRoutingTransparencyAndFallback.test.ts",
+      "exitCode": 0
+    },
+    {
+      "command": "android-v2.yml latest (46892473769)",
+      "exitCode": 0
+    },
+    {
+      "command": "android-v2.yml v7-jarvis-live (46892478564)",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "PASS",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "c1a03688adf990de984e3422c34cbdd47bb0c537",
+      "reportDigest": "90bff640e603bc23c30a6f81e5284c256577098b8e3ba7df71cef1e9cea4a5e4",
+      "finishedAt": "2026-12-02T13:32:08.069Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "c1a03688adf990de984e3422c34cbdd47bb0c537",
+      "reportDigest": "b05b0a2c0d1b3e96bebf401731def44f1ea2cbfb14f2fb4d6daddc067e144e00",
+      "finishedAt": "2026-12-02T13:32:35.063Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · ✖ 1 problem (0 errors, 1 warning)"
+    },
+    {
+      "check": "build",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "c1a03688adf990de984e3422c34cbdd47bb0c537",
+      "reportDigest": "8c3aac31f99c8ff8ecbff15cce36357ee2c44058a3929fe981c291e2988359aa",
+      "finishedAt": "2026-12-02T13:33:23.365Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · built in 16.48s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "User taps Update (OTA) and verifies Rozmowa na żywo responds via Colab GPU + Colab neural PL TTS",
+  "relatedDecisions": [],
+  "redactions": 0
+}

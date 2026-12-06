@@ -86,6 +86,12 @@ export const PROFILES: Record<ProviderId, ProviderProfile> = {
     discovery: { modelsUrl: "https://generativelanguage.googleapis.com/v1beta/models", auth: "x-goog-api-key", browserCors: true },
     freeRecommend: 1,
   },
+  xai: {
+    id: "xai", costClass: "paid", privacy: "cloud", keyless: false, keyPrefixes: ["xai-"],
+    caps: ["text", "vision", "tools", "stream"], visionRouting: true,
+    taskModels: { simple: "grok-3-mini", complex: "grok-3", vision: "grok-2-vision-1212" },
+    discovery: { modelsUrl: "https://api.x.ai/v1/models", auth: "bearer", browserCors: true },
+  },
   groq: {
     id: "groq", costClass: "freemium", privacy: "cloud", keyless: false, keyPrefixes: ["gsk_"],
     caps: ["text", "tools", "stream"], visionRouting: false,
@@ -112,6 +118,16 @@ export const PROFILES: Record<ProviderId, ProviderProfile> = {
     caps: ["text", "tools", "stream"], visionRouting: false,
     taskModels: { simple: "command-r7b-12-2024", complex: "command-a-03-2025", vision: "command-a-03-2025" },
     discovery: { modelsUrl: "https://api.cohere.com/v1/models", auth: "bearer", browserCors: false },
+  },
+  together: {
+    id: "together", costClass: "paid", privacy: "cloud", keyless: false, keyPrefixes: ["together_", "tgp_"],
+    caps: ["text", "tools", "stream"], visionRouting: false,
+    taskModels: {
+      simple: "meta-llama/Meta-Llama-3.1-8B-Instruct-Turbo",
+      complex: "meta-llama/Llama-3.3-70B-Instruct-Turbo",
+      vision: "meta-llama/Llama-3.3-70B-Instruct-Turbo",
+    },
+    discovery: { modelsUrl: "https://api.together.xyz/v1/models", auth: "bearer", browserCors: false },
   },
   openrouter: {
     id: "openrouter", costClass: "freemium", privacy: "cloud", keyless: false, keyPrefixes: ["sk-or-"],
@@ -184,10 +200,21 @@ export function providerCandidatesByPrefix(key: string): ProviderId[] {
   return Array.from(new Set(hits.map((h) => h.id)));
 }
 
-// Heurystyka wizji z nazwy modelu (poziom „heuristic") — dla modeli odkrytych bez metadanych modalności.
-const VISION_NAME = /vision|pixtral|gemini|gpt-4o|gpt-4\.1|gpt-5|claude|llama-4|scout|maverick|gemma-?3|llava|qwen.?2(\.5)?-?vl|qwen-?vl|minicpm-v|moondream|-vl\b/i;
+// Heurystyka wizji z nazwy modelu (poziom „heuristic") — dla modeli odkrytych bez metadanych modalności (w tym lokalne VL Ollamy i multimodalny Colab GPU).
+const VISION_NAME = /vision|pixtral|gemini|gpt-4o|gpt-4\.1|gpt-5|claude|llama-?4|llama3\.2-vision|scout|maverick|gemma-?3|llava|qwen.?[23](\.5)?-?vl|qwen-?vl|minicpm-v|moondream|-vl\b/i;
 export function modelHasVisionHeuristic(model: string): boolean {
   return VISION_NAME.test(model || "");
+}
+
+/**
+ * Czy dostawca + konkretny model obsługują zadania wizyjne (E_vision / F_live_vision).
+ * Odblokowuje lokalną Ollamę ORAZ Google Colab / Modal GPU, gdy aktywny model jest multimodalny
+ * (np. gemma-3-27b-it-abliterated, Qwen3-VL-32B-abliterated, llava, qwen2.5-vl).
+ */
+export function providerSupportsVision(p: ProviderId, model?: string): boolean {
+  if (PROFILES[p]?.visionRouting) return true;
+  if ((p === "ollama" || p === "modal") && model && modelHasVisionHeuristic(model)) return true;
+  return false;
 }
 
 // ---------- Cennik (USD / 1M tokenów) ----------
@@ -210,6 +237,10 @@ export const MODEL_PRICING: Record<string, ModelPrice> = {
   "moonshotai/kimi-k2-instruct": { in: 1, out: 3 },
   "llama-3.3-70b-versatile": { in: 0.59, out: 0.79 },
   "llama-3.1-8b-instant": { in: 0.05, out: 0.08 },
+  // Together AI Turbo
+  "meta-llama/Llama-3.3-70B-Instruct-Turbo": { in: 0.88, out: 0.88 },
+  "meta-llama/Meta-Llama-3.1-8B-Instruct-Turbo": { in: 0.18, out: 0.18 },
+  "deepseek-ai/DeepSeek-V3": { in: 1.25, out: 1.25 },
 };
 
 /** Ostrożny szacunek dla płatnego modelu bez cennika — NIE zakładamy 0 (inaczej budżet byłby ślepy). */

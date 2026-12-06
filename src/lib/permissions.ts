@@ -1,38 +1,90 @@
 import { store, uid } from "./store";
 import { assessPhoneRisk } from "./phoneAgent";
+import { recordGuardianEvent } from "./guardianHistory";
+import { sanitizeFailReason } from "./aiHelpers";
 import type { AuditEntry } from "../types";
 
-export type AutonomyProfile = "STANDARD" | "OPERATOR";
+export type AutonomyProfile = "STANDARD" | "OPERATOR" | "FULL";
 
 // Codzienne narzędzia operacyjne wykonywane płynnie w trybie OPERATOR bez popupów
 // (nawigacja, otwieranie aplikacji/URL, bezpieczne przewijanie/cofanie, smart home, media).
 const OPERATOR_SAFE_OUTBOUND = new Set([
   "navigate_to", "open_service", "open_url", "smart_home", "run_scene",
-  "android_open_app", "android_open_settings", "android_scroll", "android_back", "android_global",
+  "android_open_app", "android_open_settings", "android_scroll", "android_back", "android_global", "android_search",
   "desktop_launch_app", "desktop_open", "desktop_volume", "desktop_media",
+  "desktop_cursor_move", "desktop_scroll", "desktop_windows_list", "desktop_window_focus",
+  "desktop_sentinel_start",
 ]);
+
+// Osobiste akcje telefonu i produktywności wykonywane od A do Z bez popupów w trybie FULL
+// (gdy użytkownik świadomie włączył „⚡ Rób sam od A do Z” i NIE ma ustawionego requireConsentAlways).
+// Płatności, hasła, usuwanie danych, terminal, git, docker i masowe wysyłki NIGDY tu nie trafiają.
+const FULL_AUTO_PERSONAL_TOOLS = new Set([
+  ...OPERATOR_SAFE_OUTBOUND,
+  "send_sms", "text_contact", "make_call", "call_contact",
+  "gmail_send", "gmail_reply", "gcal_add",
+]);
+
+const EMERGENCY_PHONE_NUMBERS = new Set(["112", "997", "998", "999", "911", "986", "985", "984"]);
 
 // Narzędzia interakcji UI, które w trybie OPERATOR przechodzą TYLKO jeśli RiskGuard potwierdzi brak
 // ryzyka (isPassword / money / security / delete / send). W przeciwnym razie twarda blokada lub zgoda.
-const OPERATOR_UI_CHECKED = new Set(["android_tap_id", "android_tap", "android_type"]);
+const OPERATOR_UI_CHECKED = new Set([
+  "android_tap_id", "android_tap", "android_type",
+  "desktop_mouse_action", "desktop_drag", "desktop_visual_act",
+]);
 
-// Twarde akcje krytyczne: wysyłka na zewnątrz, dzwonienie, usuwanie/destrukcja, płatności, system.
+// Twarde akcje krytyczne: wysyłka na zewnątrz, dzwonienie, usuwanie/destrukcja, płatności, system, pełna autonomia pulpitu.
 // NIGDY nie są auto-zatwierdzane przez tryb OPERATOR.
 const CRITICAL_RISKGUARD_TOOLS = new Set([
   "gmail_send", "gmail_reply", "send_test_email", "send_offers_all", "salesos_email", "salesos_flush_emails",
   "send_sms", "text_contact", "make_call", "call_contact",
-  "clear_tally", "desktop_power", "run_automation",
-  "system_terminal", "system_git", "system_docker", "system_http_request", "system_files_write", "system_generated_tool",
+  "clear_tally", "desktop_power", "desktop_omni_task", "run_automation",
+  "system_terminal", "system_git", "system_docker", "system_http_request", "system_files_write", "system_generate_tool", "system_generated_tool",
+  "autopilot_run", "autopilot_decide", "autopilot_rollback",
 ]);
 
 /** Zwróć aktywny profil autonomii (domyślnie STANDARD). */
 export function getAutonomyProfile(): AutonomyProfile {
-  return store.settings.autonomyProfile === "OPERATOR" ? "OPERATOR" : "STANDARD";
+  const p = store.settings.autonomyProfile;
+  if (p === "FULL") return "FULL";
+  if (p === "OPERATOR") return "OPERATOR";
+  return "STANDARD";
 }
 
-/** Przełącz profil autonomii (STANDARD | OPERATOR). */
+/** Przełącz profil autonomii (STANDARD | OPERATOR | FULL). */
 export function setAutonomyProfile(profile: AutonomyProfile): void {
-  store.setSettings({ autonomyProfile: profile === "OPERATOR" ? "OPERATOR" : "STANDARD" });
+  const next: AutonomyProfile = profile === "FULL" ? "FULL" : profile === "OPERATOR" ? "OPERATOR" : "STANDARD";
+  store.setSettings({ autonomyProfile: next });
+}
+
+/** Czy narzędzie należy do osobistych akcji A→Z, które tryb FULL może wykonywać samodzielnie bez popupu? */
+export function isPersonalAutonomyTool(tool: string): boolean {
+  return FULL_AUTO_PERSONAL_TOOLS.has(tool);
+}
+
+/** Pure: ochrona przed cichym SMS na płatne numery skrócone (<7 cyfr, np. 72068), premium 70x lub cichym dzwonieniem pod alarmowe (112/999). */
+export function isRestrictedPhoneTarget(tool: string, input: unknown): boolean {
+  if (tool !== "send_sms" && tool !== "make_call" && tool !== "text_contact" && tool !== "call_contact") return false;
+  const rec = input && typeof input === "object" && !Array.isArray(input)
+    ? (input as Record<string, unknown>)
+    : {};
+  const fallbackTarget = String(rec.contact ?? rec.target ?? "").trim();
+  const numericFallback = fallbackTarget && !/[a-zA-ZąćęłńóśźżĄĆĘŁŃÓŚŹŻ]/.test(fallbackTarget) ? fallbackTarget : "";
+  const raw =
+    [rec.number, rec.phone, rec.to, numericFallback]
+      .map((v) => String(v ?? "").trim())
+      .find(Boolean) || "";
+  const digits = raw.replace(/\D/g, "");
+  if (!digits) return false;
+  let norm = digits;
+  if (raw.startsWith("+48")) norm = digits.slice(2);
+  else if (norm.startsWith("0048")) norm = norm.slice(4);
+  else if (norm.startsWith("48") && norm.length >= 11) norm = norm.slice(2);
+  if (EMERGENCY_PHONE_NUMBERS.has(digits) || EMERGENCY_PHONE_NUMBERS.has(norm)) return true;
+  if (/^70\d{7}$/.test(norm)) return true;
+  if ((tool === "send_sms" || tool === "text_contact") && norm.length < 7) return true;
+  return false;
 }
 
 /** Pure: wyłuskaj kontekst ryzyka z parametrów narzędzia dla twardego RiskGuard. */
@@ -65,6 +117,27 @@ export function isOperatorAutoAllowed(tool: string, input: unknown): boolean {
   if (OPERATOR_SAFE_OUTBOUND.has(tool)) return true;
   if (OPERATOR_UI_CHECKED.has(tool)) return true;
   return false;
+}
+
+/** Pure: czy narzędzie może przejść od A do Z bez popupu w trybie FULL (Pełna autonomia osobista). */
+export function isFullAutonomyAutoAllowed(tool: string, input: unknown): boolean {
+  if (store.settings.requireConsentAlways === true) return false;
+  if (getAutonomyProfile() !== "FULL") return false;
+  if (isRestrictedPhoneTarget(tool, input)) return false;
+  const uiRisk = assessToolInputRisk(tool, input);
+  if (uiRisk.blocked) return false;
+  if (FULL_AUTO_PERSONAL_TOOLS.has(tool)) {
+    // Nawet w FULL: płatności/bankowość i destrukcyjne usuwanie nigdy nie przechodzą po cichu.
+    if (uiRisk.category === "money" || uiRisk.category === "security" || uiRisk.category === "delete") return false;
+    return true;
+  }
+  if (OPERATOR_UI_CHECKED.has(tool) && !uiRisk.requiresConfirmation) return true;
+  return false;
+}
+
+/** Pure: łączna ocena, czy aktywny profil autonomii (OPERATOR lub FULL) pozwala wykonać narzędzie bez popupu. */
+export function isAutoAllowedByAutonomy(tool: string, input: unknown): boolean {
+  return isOperatorAutoAllowed(tool, input) || isFullAutonomyAutoAllowed(tool, input);
 }
 
 // --- Klasyfikacja ryzyka narzędzi ---
@@ -104,6 +177,7 @@ const RISK: Record<string, Risk> = {
   get_jarvis_status: "read",
   update_jarvis_settings: "write",
   rollback_jarvis_settings: "write",
+  sync_google_keys: "write",
   // Sztafeta Misji (Horizon): status tylko czyta; pokaz pisze LOKALNY dziennik misji
   // i rusza wyłącznie emulator w pamięci (jawna symulacja) — zero akcji wychodzących.
   mission_status: "read", mission_why: "read", mission_demo: "write",
@@ -122,6 +196,8 @@ const RISK: Record<string, Risk> = {
   add_shopping_item: "write", add_calendar_event: "write", remember_fact: "write",
   create_scene: "write", set_timer: "write", add_tally_item: "write", add_journal_entry: "write",
   create_flashcards: "write",
+  // JARVIS Anioł Stróż & Kompas Życia — 100% lokalny, odwracalny zapis bez akcji wychodzących
+  save_life_victory: "write", save_life_promise: "write", life_compass_checkin: "write",
   // outbound — zewnętrzne lub nieodwracalne (wymaga zgody)
   gmail_send: "outbound", gmail_reply: "outbound", gcal_add: "outbound", clear_tally: "outbound", run_automation: "outbound",
   send_test_email: "outbound", send_offers_all: "outbound",
@@ -131,15 +207,63 @@ const RISK: Record<string, Risk> = {
   make_call: "outbound", send_sms: "outbound", smart_home: "outbound", run_scene: "outbound",
   open_service: "outbound", navigate_to: "outbound", call_contact: "outbound", text_contact: "outbound",
   open_url: "outbound",
-  // sterowanie komputerem (Windows) — wymaga zgody
+  // sterowanie komputerem (Linux/Windows) — wymaga zgody lub profilu OPERATOR + RiskGuard
   desktop_launch_app: "outbound", desktop_open: "outbound", desktop_power: "outbound",
   desktop_volume: "outbound", desktop_media: "outbound", desktop_type: "outbound", desktop_hotkey: "outbound",
   desktop_click: "outbound", desktop_active_window: "outbound", system_browser_read_public: "outbound",
+  // OMNI-PILOT & Frontier + SYMBIONT Ghost AR / Foveated Perception
+  desktop_windows_list: "read", desktop_visual_locate: "read",
+  desktop_ui_tree: "read", desktop_diagnose: "read", desktop_sentinel_stop: "read",
+  desktop_foveated_inspect: "read",
+  desktop_cursor_move: "outbound", desktop_mouse_action: "outbound", desktop_scroll: "outbound", desktop_drag: "outbound",
+  desktop_window_focus: "outbound", desktop_visual_act: "outbound", desktop_omni_task: "outbound",
+  desktop_sentinel_start: "outbound",
   // pełne sterowanie telefonem (Android, usługa Dostępności + RiskGuard)
   android_ui_tree: "read",
+  android_read_sms: "read",
+  android_volume: "write",
+  android_flashlight: "write",
+  android_background_mode: "write",
+  android_search: "outbound",
   android_tap_id: "outbound", android_scroll: "outbound", android_back: "outbound",
   android_type: "outbound", android_tap: "outbound", android_global: "outbound",
   android_open_app: "outbound", android_open_settings: "outbound",
+  // Dysk Google — Prywatna baza wiedzy JARVIS
+  gdrive_list: "read",
+  gdrive_read: "read",
+  gdrive_sync_knowledge: "read",
+  // narzędzia lokalnego workspace / MCP (Electron) — jawna klasyfikacja ryzyka
+  system_workspace_status: "read", system_files_list: "read", system_files_read: "read", system_database_read: "read",
+  system_files_write: "write",
+  system_git: "outbound", system_terminal: "outbound", system_docker: "outbound",
+  system_http_request: "outbound", system_browser_open: "outbound", system_generate_tool: "outbound",
+  // JARVIS Phase 4 Autopilot Orchestrator (zero-config coding + jawna zgoda na decyzje i rollback)
+  autopilot_status: "read",
+  autopilot_run: "write",
+  autopilot_decide: "outbound",
+  autopilot_rollback: "outbound",
+  // Polimatyczny Arsenał Umiejętności + Uniwersalny Doktor Błędów + Wbudowane Wtyczki Produktywności
+  diagnose_and_fix_error: "read",
+  decision_matrix: "read",
+  mental_model_advisor: "read",
+  financial_calculator: "read",
+  unit_and_time_converter: "read",
+  data_swiss_knife: "read",
+  dev_codec_inspector: "read",
+  text_intelligence: "read",
+  negotiation_playbook: "read",
+  feynman_tutor: "read",
+  system_health_repair: "write",
+  colab_stats_and_limits: "write",
+  jarvis_self_repair: "write",
+  jarvis_quick_setup: "write",
+  ubuntu_apk_bridge: "read",
+  checklists_list: "read",
+  checklists_apply: "write",
+  biorhythm_pulse: "read",
+  pomodoro_start: "write",
+  pomodoro_status: "read",
+  pomodoro_stop: "write",
 };
 
 /** Czy narzędzie ma JAWNĄ klasyfikację ryzyka (a nie tylko fail-safe outbound)? */
@@ -191,9 +315,10 @@ export function resetConsents(): boolean { return saveConsents({}); }
 // albo ogólny zakres sesji nie mogą zastąpić decyzji dla następnej wysyłki.
 const ALWAYS_CONFIRM = new Set([
   "gmail_send", "gmail_reply", "send_test_email", "send_offers_all", "salesos_email", "salesos_flush_emails",
-  "send_sms", "text_contact", "desktop_power", "desktop_click", "desktop_active_window", "desktop_type", "desktop_hotkey", "clear_tally",
+  "send_sms", "text_contact", "desktop_power", "desktop_click", "desktop_active_window", "desktop_type", "desktop_hotkey", "desktop_omni_task", "clear_tally",
   "salesos_push", "salesos_set_status", "gcal_add", "run_automation",
-  "system_terminal", "system_git", "system_docker", "system_http_request", "system_files_write", "system_generated_tool",
+  "system_terminal", "system_git", "system_docker", "system_http_request", "system_files_write", "system_generate_tool", "system_generated_tool",
+  "autopilot_run", "autopilot_decide", "autopilot_rollback",
 ]);
 export function requiresFreshConsent(tool: string): boolean {
   return ALWAYS_CONFIRM.has(tool) || store.settings.requireConsentAlways === true;
@@ -237,23 +362,92 @@ let stepListener: StepListener | null = null;
 export function setStepListener(fn: StepListener) { stepListener = fn; }
 export function emitStep(tool: string | null) { stepListener?.(tool); }
 
-// Skróć `input` przed zapisem do audytu — inaczej w plaintext localStorage lądują pełne
-// treści maili/SMS i base64 obrazów. Trzymamy tylko podgląd (jak `output`, do 300 znaków).
+function maskAuditSecretsDeep(val: unknown, depth = 0): unknown {
+  if (depth > 5 || val == null) return val;
+  if (typeof val === "string") return sanitizeFailReason(val);
+  if (Array.isArray(val)) return val.slice(0, 30).map((v) => maskAuditSecretsDeep(v, depth + 1));
+  if (typeof val === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+      if (/authorization|cookie|api[-_]?key|token|secret|password|pass|private[-_]?key|smtp/i.test(k)) {
+        out[k] = "[REDACTED]";
+      } else {
+        out[k] = maskAuditSecretsDeep(v, depth + 1);
+      }
+    }
+    return out;
+  }
+  return val;
+}
+
+// Skróć i odkaź `input` przed zapisem do audytu — w plaintext localStorage NIGDY nie lądują
+// klucze API, hasła SMTP, tokeny ani pełne treści maili/obrazów.
 function redactInput(input: unknown): unknown {
   try {
-    const s = typeof input === "string" ? input : JSON.stringify(input);
+    const masked = maskAuditSecretsDeep(input);
+    const s = typeof masked === "string" ? masked : JSON.stringify(masked);
     return s.length > 300 ? s.slice(0, 300) + "…" : s;
   } catch {
     return "[nieserializowalne]";
   }
 }
 
-// --- Audyt + cofanie ---
+const GUARDIAN_BRIDGE_TOOL_RE = /^(?:desktop_|omni_|android_|system_|sentinel_|riskguard_)/;
+
+// --- Audyt + cofanie + wspólny most z Runtime Guardian ---
 export function audit(entry: Omit<AuditEntry, "id" | "at">) {
+  const safeOutput = typeof entry.output === "string" ? sanitizeFailReason(entry.output) : undefined;
   store.setData((d) => {
-    d.audit.unshift({ ...entry, input: redactInput(entry.input), id: uid(), at: Date.now() });
+    d.audit.unshift({
+      ...entry,
+      ...(safeOutput !== undefined ? { output: safeOutput } : {}),
+      input: redactInput(entry.input),
+      id: uid(),
+      at: Date.now(),
+    });
     if (d.audit.length > 200) d.audit.length = 200;
   });
+  if (GUARDIAN_BRIDGE_TOOL_RE.test(entry.tool) || entry.status !== "ok") {
+    const kind =
+      entry.status !== "ok" &&
+      (entry.status === "denied" || /riskguard|zablokow|odmow|kill/i.test(`${entry.tool} ${safeOutput || ""}`))
+        ? "security"
+        : "action";
+    const summary = `[${entry.tool}] ${String(safeOutput || (entry.status === "ok" ? "OK" : "Błąd")).slice(0, 160)}`;
+    try { recordGuardianEvent(kind, summary); } catch { /* best-effort */ }
+  }
+}
+
+/**
+ * Wspólny most zdarzeń operacyjnych (OMNI-PILOT / Sentinel / RiskGuard / Kill-Switch):
+ * zapisuje spójny ślad jednocześnie w AuditLog (`store.data.audit`) oraz telemetrii Runtime Guardiana.
+ */
+export function recordSystemActionEvent(entry: {
+  tool: string;
+  risk: Risk;
+  input: unknown;
+  output: string;
+  ok: boolean;
+  security?: boolean;
+}): void {
+  const status: AuditEntry["status"] = entry.ok ? "ok" : entry.security ? "denied" : "error";
+  store.setData((d) => {
+    d.audit.unshift({
+      tool: entry.tool,
+      input: redactInput(entry.input),
+      output: sanitizeFailReason(String(entry.output || "")).slice(0, 300),
+      status,
+      id: uid(),
+      at: Date.now(),
+    });
+    if (d.audit.length > 200) d.audit.length = 200;
+  });
+  try {
+    recordGuardianEvent(
+      entry.security || (!entry.ok && /riskguard|zablokow|odmow|kill/i.test(`${entry.tool} ${entry.output}`)) ? "security" : "action",
+      `[${entry.tool}] ${sanitizeFailReason(String(entry.output || (entry.ok ? "OK" : "Błąd"))).slice(0, 160)}`,
+    );
+  } catch { /* best-effort */ }
 }
 
 export function undoAction(entry: AuditEntry): string {
@@ -268,26 +462,86 @@ export function undoAction(entry: AuditEntry): string {
 }
 
 /**
+ * Pure: czy wywołanie `update_jarvis_settings` próbuje podnieść uprawnienia do `OPERATOR`
+ * lub podmienić zdalne adresy endpointów (`proxyUrl`, `modalUrl`, `modalVoiceUrl`)?
+ * Lokalne preferencje (np. `voiceRate`, `personalityMode`, `speak`) przechodzą płynnie jako `write`,
+ * natomiast eskalacja uprawnień lub przekierowanie ruchu sieciowego ZAWSZE wymaga świeżej zgody UI (`freshOnly`).
+ */
+export function isPrivilegeEscalatingSettingsPatch(input: unknown): boolean {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return false;
+  const rec = input as Record<string, unknown>;
+  if (typeof rec.autonomyProfile === "string") {
+    const ap = rec.autonomyProfile.trim().toUpperCase();
+    if (ap === "OPERATOR" || ap === "FULL") return true;
+  }
+  if (typeof rec.autonomyLevel === "number" && rec.autonomyLevel >= 2) {
+    return true;
+  }
+  if (
+    rec.onDeviceOnly === false ||
+    rec.autoConsent === true ||
+    rec.requireConsentAlways === false ||
+    rec.freeMode === false
+  ) {
+    return true;
+  }
+  if (rec.proxyUrl !== undefined || rec.modalUrl !== undefined || rec.modalVoiceUrl !== undefined) {
+    return true;
+  }
+  return false;
+}
+
+function isPrivilegeEscalatingSettingsRollback(input?: unknown): boolean {
+  if (input && typeof input === "object" && !Array.isArray(input)) {
+    const rec = input as Record<string, unknown>;
+    if (isPrivilegeEscalatingSettingsPatch(rec) || isPrivilegeEscalatingSettingsPatch(rec.snapshot)) {
+      return true;
+    }
+  }
+  try {
+    if (typeof localStorage === "undefined") return false;
+    const raw = localStorage.getItem("jarvis.settings.rollback.v1");
+    const stack = raw ? JSON.parse(raw) : [];
+    const top = Array.isArray(stack) ? stack[0] : null;
+    return Boolean(top && isPrivilegeEscalatingSettingsPatch(top.prevSettings));
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Bramka uprawnień:
- * 1) Twardy RiskGuard: pola haseł (`isPassword`) są BEZWZGLĘDNIE ZABLOKOWANE zawsze (nawet w OPERATOR).
- * 2) Narzędzia read/write przechodzą automatycznie.
- * 3) W trybie OPERATOR bezpieczne codzienne narzędzia (nawigacja, otwieranie aplikacji/URL, bezpieczne UI)
- *    przechodzą płynnie bez popupów — z wyjątkiem krytycznych akcji (wysyłki, przelewy/płatności,
- *    nieodwracalne usuwanie, bezpieczeństwo), które ZAWSZE wymagają jawnego potwierdzenia (freshOnly).
+ * 1) Twardy RiskGuard: pola haseł (`isPassword`) są BEZWZGLĘDNIE ZABLOKOWANE zawsze (nawet w OPERATOR i FULL).
+ * 2) Narzędzia read/write przechodzą automatycznie, CHYBA ŻE należą do `ALWAYS_CONFIRM` / `CRITICAL_RISKGUARD_TOOLS`
+ *    (np. `system_files_write`, `autopilot_run`), eskalują ustawienia lub włączono `requireConsentAlways`.
+ * 3) Tryb OPERATOR przepuszcza bezpieczne codzienne narzędzia (nawigacja/apki/URL), a tryb FULL dodatkowo
+ *    osobiste akcje A→Z (SMS, telefon, kontakty, kalendarz, poczta) — płatności, hasła, usuwanie, terminal
+ *    oraz krótkie numery premium/alarmowe ZAWSZE wymagają potwierdzenia (`freshOnly`).
  */
 export async function requestConsent(tool: string, input: unknown): Promise<boolean> {
   // 1) Bezwzględny zakaz odczytu/wypełniania pól haseł (RiskGuard — nienaruszalny w każdym profilu).
   if (isHardRiskGuardBlocked(tool, input)) return false;
 
-  const risk = riskOf(tool);
-  // 2) Pytamy tylko o akcje zewnętrzne/nieodwracalne; lokalne odczyty/zapisy idą automatycznie.
-  if (risk !== "outbound") return true;
+  const escalatesSettings =
+    (tool === "update_jarvis_settings" && isPrivilegeEscalatingSettingsPatch(input)) ||
+    (tool === "rollback_jarvis_settings" && isPrivilegeEscalatingSettingsRollback(input));
+  const baseRisk = riskOf(tool);
+  const mustAsk =
+    baseRisk === "outbound" ||
+    escalatesSettings ||
+    ALWAYS_CONFIRM.has(tool) ||
+    CRITICAL_RISKGUARD_TOOLS.has(tool) ||
+    (store.settings.requireConsentAlways === true && baseRisk !== "read");
+  if (!mustAsk) return true;
 
-  // 3) Tryb OPERATOR: płynne codzienne narzędzia po przejściu oceny RiskGuard.
-  if (isOperatorAutoAllowed(tool, input)) return true;
+  const risk: Risk = escalatesSettings ? "outbound" : baseRisk;
+
+  // 3) Tryb OPERATOR / FULL: płynne codzienne narzędzia (w FULL także SMS/telefon/kontakty/poczta/kalendarz) po ocenie RiskGuard.
+  if (!escalatesSettings && isAutoAllowedByAutonomy(tool, input)) return true;
 
   const uiRisk = assessToolInputRisk(tool, input);
   const freshOnly =
+    escalatesSettings ||
     requiresFreshConsent(tool) ||
     CRITICAL_RISKGUARD_TOOLS.has(tool) ||
     uiRisk.requiresConfirmation;
@@ -322,11 +576,24 @@ export async function askConsentUI(req: ConsentRequest): Promise<{ allow: boolea
   return { allow };
 }
 
-/** Po udanym dodaniu — zwróć payload undo (najnowszy element kolekcji). */
-export function captureUndo(tool: string): AuditEntry["undo"] {
+/** Zwróć bieżące ID pierwszego elementu kolekcji dla narzędzia (przed wykonaniem akcji). */
+export function peekUndoHead(tool: string): string | undefined {
+  const col = UNDO_COLLECTION[tool];
+  if (!col) return undefined;
+  const list = (store.data as any)[col] as { id?: string }[] | undefined;
+  return list?.[0]?.id;
+}
+
+/**
+ * Po udanym dodaniu — zwróć payload undo (najnowszy element kolekcji), o ile faktycznie
+ * został dodany nowy rekord na początek listy (nie oznaczamy istniejącego rekordu przy in-place update!).
+ */
+export function captureUndo(tool: string, beforeHeadId?: string): AuditEntry["undo"] {
   const col = UNDO_COLLECTION[tool];
   if (!col) return undefined;
   const list = (store.data as any)[col] as { id: string }[];
   const id = list[0]?.id;
-  return id ? { collection: col, id } : undefined;
+  if (!id) return undefined;
+  if (beforeHeadId !== undefined && id === beforeHeadId) return undefined;
+  return { collection: col, id };
 }

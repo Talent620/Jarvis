@@ -7,6 +7,7 @@
 
 import { useMemo, useState } from "react";
 import { useEscape } from "../hooks/useEscape";
+import { useModalFocusTrap } from "./Modal";
 import { useStore } from "../hooks/useStore";
 import type { GrowthContext } from "../lib/growthContext";
 import { bucketCounts, type CrmBucket } from "../lib/crmBuckets";
@@ -30,6 +31,7 @@ export default function SalesCrm({ onClose, onWeb, onMoney, onConnections, initi
   initialTab?: CrmTab;
 }) {
   useEscape(onClose);
+  const dialogTrap = useModalFocusTrap();
   const { data } = useStore();
   const [tab, setTab] = useState<CrmTab>(initialTab);
   const counts = useMemo(() => bucketCounts(data.leads || []), [data.leads]);
@@ -37,10 +39,13 @@ export default function SalesCrm({ onClose, onWeb, onMoney, onConnections, initi
 
   return (
     <div className="sheet" onClick={onClose}>
-      <div className="panel" onClick={(e) => e.stopPropagation()}>
+      <div {...dialogTrap} className="panel panel-xl" role="dialog" aria-modal="true" aria-label="Sprzedaż i CRM" onClick={(e) => e.stopPropagation()}>
         <div className="panel-head">
           <div className="grabber" />
-          <h2>📈 Sprzedaż / CRM</h2>
+          <div className="panel-head-row">
+            <h2>📈 Sprzedaż / CRM</h2>
+            <button type="button" className="panel-close" onClick={onClose} aria-label="Zamknij" title="Zamknij (Esc)">×</button>
+          </div>
           {/* Zakładki — jedno miejsce nawigacji, licznik pokazuje ile firm w każdym kubełku. */}
           <div className="chips" style={{ flexWrap: "wrap", marginTop: 6, padding: "0 4px" }}>
             {TABS.map((t) => {

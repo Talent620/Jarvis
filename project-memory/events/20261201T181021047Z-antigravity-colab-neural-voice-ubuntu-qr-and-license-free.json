@@ -1,0 +1,109 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-01T18:10:21.047Z",
+  "taskId": "colab-neural-voice-ubuntu-qr-and-license-free",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "7651c1bfabf460b5087cbdb8e45e6362c630663e",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Dodano: (1) Colab Neural PL TTS (edge-tts, 0 GB VRAM, /v1/audio/speech) i GPU Whisper ASR (/v1/audio/transcriptions) na tym samym tunelu Colab + poprawka round(cu_per_hour) w /health; (2) Parowanie 1 skanem QR Ubuntu <-> Android (jarvis-ubuntu://, GET /api/lan-pair, UbuntuQrBridgeModal na <Modal>, AndroidManifest + Electron + UI); (3) Ubuntu Desktop bez klucza licencyjnego (JARVIS_LICENSE_REQUIRED=false + linux platform check). Testy: 392/392 plików (3329/3329 PASS), E2E Xvfb 10/10 PASS, secret-scan/lint/build PASS.",
+  "changedFiles": [
+    ".github/workflows/ubuntu.yml",
+    "JARVIS_COLAB_LIVE_PHONE.ipynb",
+    "android/app/src/main/AndroidManifest.xml",
+    "electron-builder.json",
+    "electron/main.cjs",
+    "live-voice/server.mjs",
+    "package.json",
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "project-memory/reports/test.json",
+    "roject-memory/CURRENT_STATE.json",
+    "scripts/start-jarvis-live.sh",
+    "src/App.tsx",
+    "src/components/Settings.tsx",
+    "src/components/UbuntuQrBridgeModal.tsx",
+    "src/lib/autoSetup.ts",
+    "src/lib/colabConnect.ts",
+    "src/lib/colabVoice.ts",
+    "src/lib/intents.ts",
+    "src/lib/jarvisLiveClient.ts",
+    "src/lib/license.ts",
+    "src/lib/transcribe.ts",
+    "src/lib/ubuntuQrPair.ts",
+    "src/lib/voice.ts",
+    "src/lib/whisperListener.ts",
+    "tests/colabVoiceUbuntuQrAndLicense.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "node scripts/sync-project-state.mjs --run secret-scan,lint,build",
+      "exitCode": 0
+    },
+    {
+      "command": "node scripts/sync-project-state.mjs --run test",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run test:e2e:xvfb",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "STALE",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "7651c1bfabf460b5087cbdb8e45e6362c630663e",
+      "reportDigest": "9c43ca26f936c1ae81375d3cfef64172a0e3d501b35b40044e162e12b9407751",
+      "finishedAt": "2026-12-01T18:01:20.154Z",
+      "summary": "raport z commita 7651c1b, HEAD to f768afc — kod się różni · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "7651c1bfabf460b5087cbdb8e45e6362c630663e",
+      "reportDigest": "7c2f5a22b528717ce7f443069ca210f2ee28e2e5c2474d8771acefda95e5719f",
+      "finishedAt": "2026-12-01T18:01:45.615Z",
+      "summary": "raport z commita 7651c1b, HEAD to f768afc — kod się różni"
+    },
+    {
+      "check": "test",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "7651c1bfabf460b5087cbdb8e45e6362c630663e",
+      "reportDigest": "c19409a32809d9e7804699337dfab16ec80fbb54ea2bd92fe62d7176dbf1edc1",
+      "finishedAt": "2026-12-01T18:09:14.313Z",
+      "summary": "raport z commita 7651c1b, HEAD to f768afc — kod się różni · Test Files  392 passed (392) · Tests  3329 passed (3329)"
+    },
+    {
+      "check": "build",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "7651c1bfabf460b5087cbdb8e45e6362c630663e",
+      "reportDigest": "dfd07c6fa9a79518d4d28b402cdbae4716db1dff502b6522ae33a8c2e46bf7fe",
+      "finishedAt": "2026-12-01T18:02:31.258Z",
+      "summary": "raport z commita 7651c1b, HEAD to f768afc — kod się różni · built in 15.39s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Zbudować i opublikować w GitHub Actions świeże artefakty v7-jarvis-live (Ubuntu .deb/.AppImage bez licencji i podpisany Android APK).",
+  "relatedDecisions": [],
+  "redactions": 0
+}

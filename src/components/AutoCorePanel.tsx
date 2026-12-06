@@ -8,6 +8,8 @@ import { routingLog } from "../lib/autocore/router";
 import { experimentHistory } from "../lib/autocore/experiments";
 import { resolveService } from "../lib/autocore/gateway";
 import { speak } from "../lib/voice";
+import { desktopDiagnostics, desktopKeyringAvailable, isDesktop, isLinuxDesktop, type SystemDiagnosticsReport } from "../lib/desktop";
+import { detectPlatform } from "../lib/selfManifest";
 
 /** Zwięzły raport głosowy stanu AUTOCORE (również dla Androida). */
 export function buildAutocoreVoiceReport(): string {
@@ -38,11 +40,25 @@ export function AutoCorePanel({
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [limitDraft, setLimitDraft] = useState(() => String(store.settings.aiMonthlyBudgetUsd || 0));
+  const [sysDiag, setSysDiag] = useState<SystemDiagnosticsReport | null>(null);
+  const [keyringOk, setKeyringOk] = useState<boolean | null>(null);
+  const [diagLoading, setDiagLoading] = useState(false);
   const [, setTick] = useState(0);
   const refresh = () => { setTick((t) => t + 1); onChanged(); };
 
   const s = store.settings;
   useMemo(() => migrateExistingConfig(), []);
+
+  const platform = detectPlatform();
+  const platformLabel = isLinuxDesktop()
+    ? "Linux Desktop"
+    : platform === "desktop"
+      ? "Desktop"
+      : platform === "android"
+        ? "Android APK"
+        : platform === "ios"
+          ? "iOS"
+          : "Web / PWA";
 
   const configured = PROVIDER_LIST.filter((p) =>
     p.id === "ollama" ? !!s.ollamaUrl?.trim() : p.id === "webllm" ? !!s.webllmEnabled : !!s.keys[p.id]?.trim(),
@@ -55,6 +71,9 @@ export function AutoCorePanel({
   const live = resolveService("live");
   const recentRoutes = routingLog().slice(-4).reverse();
   const recentExps = experimentHistory().slice(-3).reverse();
+
+  const budgetPct = budget.monthlyLimitUsd > 0 ? Math.min(100, Math.round((budget.spentMonthUsd / budget.monthlyLimitUsd) * 100)) : 0;
+  const budgetBarColor = budget.level === "stop" ? "var(--danger)" : budget.level === "warn" ? "var(--gold)" : "var(--ok)";
 
   const problems: string[] = [];
   if (!configured.length) problems.push("Brak aktywnego mózgu — wklej dowolny klucz AI poniżej albo uruchom lokalną Ollamę.");
@@ -82,43 +101,76 @@ export function AutoCorePanel({
     }
   };
 
+  const runSystemDiag = async () => {
+    setDiagLoading(true);
+    try {
+      const [rep, kr] = await Promise.all([desktopDiagnostics(), desktopKeyringAvailable()]);
+      setSysDiag(rep);
+      setKeyringOk(kr);
+    } finally {
+      setDiagLoading(false);
+    }
+  };
+
   return (
-    <div className="journal-card" style={{ padding: 14, marginBottom: 14, border: "1px solid var(--cyan)" }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+    <div className="autocore-card">
+      <div className="autocore-head">
         <div>
-          <b style={{ fontSize: 15, color: "var(--cyan)" }}>🧠 JARVIS AUTOCORE</b>
+          <div className="autocore-title">🧠 JARVIS AUTOCORE <span className="autocore-plat">{platformLabel}</span></div>
           <div className="muted" style={{ fontSize: 12 }}>
             Tryb: <b>{s.provider === "auto" ? "AUTO (domyślny)" : s.provider}</b> · Usługi: <b>{configured.length}</b> · Modele w puli: <b>{discoveredCount}</b>
           </div>
         </div>
-        <div style={{ display: "flex", gap: 6 }}>
+        <div className="autocore-actions">
           {s.provider !== "auto" && (
-            <button className="btn" onClick={() => { store.setSettings({ provider: "auto", model: "auto" }); refresh(); }}>
+            <button type="button" className="btn" onClick={() => { store.setSettings({ provider: "auto", model: "auto" }); refresh(); }}>
               Włącz AUTO
             </button>
           )}
-          <button className="btn" onClick={() => speak(buildAutocoreVoiceReport(), { ...store.settings, speak: true })}>
-            🔊 Raport głosowy
+          <button type="button" className="btn" onClick={() => speak(buildAutocoreVoiceReport(), { ...store.settings, speak: true })}>
+            Raport głosowy
           </button>
         </div>
       </div>
 
       {/* Stan podsystemów */}
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10, fontSize: 12 }}>
-        <span>{configured.length ? "🟢" : "🔴"} Mózg/Agenci ({configured.length})</span>
-        <span>{tts.allowed ? "🟢" : "🟡"} Głos TTS ({tts.provider})</span>
-        <span>{stt.allowed ? "🟢" : "🟡"} Słuch STT ({stt.provider})</span>
-        <span>{live.allowed ? "🟢" : "🟡"} Live Vision ({live.allowed ? "Gemini" : "wymaga klucza Gemini"})</span>
+      <div className="autocore-pills">
+        <span className={`ac-pill ${configured.length ? "ok" : "bad"}`}>{configured.length ? "🟢" : "🔴"} Mózg ({configured.length})</span>
+        <span className={`ac-pill ${tts.allowed ? "ok" : "warn"}`}>{tts.allowed ? "🟢" : "🟡"} TTS: {tts.provider}</span>
+        <span className={`ac-pill ${stt.allowed ? "ok" : "warn"}`}>{stt.allowed ? "🟢" : "🟡"} STT: {stt.provider}</span>
+        <span className={`ac-pill ${live.allowed ? "ok" : "warn"}`}>{live.allowed ? "🟢" : "🟡"} Live Vision</span>
       </div>
 
-      {/* Budżet */}
-      <div style={{ marginTop: 10, padding: "8px 10px", background: "rgba(255,255,255,0.03)", borderRadius: 8, fontSize: 12 }}>
-        <div>
-          <b>💰 Budżet:</b> dziś <b>{budget.spentTodayUsd.toFixed(3)} USD</b> · miesiąc <b>{budget.spentMonthUsd.toFixed(2)} USD</b>
-          {budget.monthlyLimitUsd > 0 ? ` / ${budget.monthlyLimitUsd.toFixed(2)} USD (prognoza ${budget.forecastMonthUsd.toFixed(2)} USD)` : " (brak limitu — ustaw poniżej, by chronić płatne usługi)"}
+      {/* Telemetria latencji i niezawodności */}
+      {health.length > 0 && (
+        <div className="autocore-telemetry">
+          {health.slice(0, 5).map((h) => {
+            const total = h.ok + h.ko;
+            const pct = total > 0 ? Math.round((h.ok / total) * 100) : 100;
+            return (
+              <span key={h.provider} className="ac-metric" title={`Sukcesy: ${h.ok}, błędy: ${h.ko}`}>
+                <b>{h.provider}</b> · {pct}%{typeof h.latencyEwma === "number" ? ` · ${h.latencyEwma} ms` : ""}
+              </span>
+            );
+          })}
         </div>
-        <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 6, flexWrap: "wrap" }}>
-          <label className="muted">Limit miesięczny (USD):</label>
+      )}
+
+      {/* Budżet + pasek postępu */}
+      <div className="autocore-section">
+        <div style={{ fontSize: 12 }}>
+          <b>Budżet:</b> dziś <b>{budget.spentTodayUsd.toFixed(3)} USD</b> · miesiąc <b>{budget.spentMonthUsd.toFixed(2)} USD</b>
+          {budget.monthlyLimitUsd > 0
+            ? ` / ${budget.monthlyLimitUsd.toFixed(2)} USD (${budgetPct}%, prognoza ${budget.forecastMonthUsd.toFixed(2)} USD)`
+            : " (brak limitu — ustaw poniżej, by chronić płatne usługi)"}
+        </div>
+        {budget.monthlyLimitUsd > 0 && (
+          <div className="ac-meter" aria-label={`Zużycie budżetu ${budgetPct}%`}>
+            <div className="ac-meter-fill" style={{ width: `${budgetPct}%`, background: budgetBarColor }} />
+          </div>
+        )}
+        <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8, flexWrap: "wrap" }}>
+          <label className="muted" style={{ fontSize: 12 }}>Limit miesięczny (USD):</label>
           <input
             type="number"
             min={0}
@@ -128,7 +180,9 @@ export function AutoCorePanel({
             style={{ width: 90 }}
           />
           <button
+            type="button"
             className="btn"
+            style={{ width: "auto", marginTop: 0, padding: "8px 13px", fontSize: 12.5 }}
             onClick={() => {
               const v = Math.max(0, Number(limitDraft) || 0);
               store.setSettings({ aiMonthlyBudgetUsd: v });
@@ -140,12 +194,13 @@ export function AutoCorePanel({
           </button>
         </div>
         {budget.pending.length > 0 && (
-          <div style={{ marginTop: 6, color: "var(--gold)" }}>
+          <div style={{ marginTop: 6, color: "var(--gold)", fontSize: 12 }}>
             ⏳ Oczekują na zatwierdzenie limitu: {budget.pending.map((p) => (
               <button
                 key={p}
+                type="button"
                 className="btn"
-                style={{ marginLeft: 6 }}
+                style={{ width: "auto", marginTop: 0, marginLeft: 6, padding: "6px 10px", fontSize: 12 }}
                 onClick={() => {
                   const r = authorizeService(p, Math.max(0, Number(limitDraft) || 0) || undefined);
                   setMsg(r.message);
@@ -160,27 +215,32 @@ export function AutoCorePanel({
       </div>
 
       {/* Jeden przycisk: Podłącz nową usługę AI */}
-      <div style={{ marginTop: 10 }}>
-        <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 4 }}>🔌 PODŁĄCZ NOWĄ USŁUGĘ AI</div>
-        <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ marginTop: 12 }}>
+        <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6 }}>Podłącz nową usługę AI</div>
+        <div style={{ display: "flex", gap: 8, alignItems: "stretch" }}>
           <input
             type="password"
             value={keyInput}
             placeholder="Wklej dowolny klucz API (JARVIS sam wykryje usługę)…"
             onChange={(e) => setKeyInput(e.target.value)}
-            style={{ flex: 1 }}
+            style={{ flex: 1, minWidth: 0 }}
           />
-          <button className="btn primary" disabled={busy || !keyInput.trim()} onClick={handleConnect}>
+          <button type="button" className="btn primary" style={{ width: "auto", marginTop: 0, padding: "10px 16px" }} disabled={busy || !keyInput.trim()} onClick={handleConnect}>
             {busy ? "Łączę…" : "Podłącz"}
           </button>
         </div>
-        <div style={{ marginTop: 4, display: "flex", gap: 12, alignItems: "center", fontSize: 11 }}>
-          <button className="btn" style={{ padding: "2px 8px", fontSize: 11 }} onClick={() => setShowEndpoint((v) => !v)}>
-            {showEndpoint ? "Ukryj własny endpoint" : "+ Mam własny URL (np. Modal / serwer)"}
+        <div style={{ marginTop: 8, display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", fontSize: 11.5 }}>
+          <button type="button" className="chip" style={{ fontSize: 11.5, padding: "5px 10px" }} onClick={() => setShowEndpoint((v) => !v)}>
+            {showEndpoint ? "Ukryj własny endpoint" : "+ Własny URL (Modal / serwer)"}
           </button>
           {onJumpBackup && (
-            <button className="btn" style={{ padding: "2px 8px", fontSize: 11 }} onClick={onJumpBackup}>
-              🔐 Kopia / przywrócenie konfiguracji (APK)
+            <button type="button" className="chip" style={{ fontSize: 11.5, padding: "5px 10px" }} onClick={onJumpBackup}>
+              Kopia / przywrócenie
+            </button>
+          )}
+          {isDesktop() && (
+            <button type="button" className="chip" style={{ fontSize: 11.5, padding: "5px 10px" }} disabled={diagLoading} onClick={runSystemDiag}>
+              {diagLoading ? "Sprawdzam system…" : "Diagnostyka systemu"}
             </button>
           )}
         </div>
@@ -194,6 +254,28 @@ export function AutoCorePanel({
         )}
         {msg && <p className="muted" style={{ marginTop: 6, fontSize: 12 }}>{msg}</p>}
       </div>
+
+      {/* Diagnostyka zależności systemu Linux/Desktop (W1) */}
+      {sysDiag && (
+        <div className="autocore-section" style={{ marginTop: 10 }}>
+          <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>
+            🖥 {sysDiag.distro || sysDiag.platform} · sesja: {sysDiag.sessionType || "native"}
+            {sysDiag.gpu ? ` · GPU: ${sysDiag.gpu}${sysDiag.vramGb ? ` (${sysDiag.vramGb} GB)` : ""}` : ""}
+            {keyringOk !== null ? ` · Pęk kluczy OS: ${keyringOk ? "aktywny" : "niedostępny"}` : ""}
+          </div>
+          <div className="ac-diag-list">
+            {sysDiag.items.map((it) => (
+              <div key={it.id} className="ac-diag-row">
+                <span>
+                  {it.status === "available" ? "🟢" : it.status === "disabled" ? "🟡" : it.status === "error" ? "🔴" : "⚪"}{" "}
+                  <b>{it.label}</b> — <span className="muted">{it.detail}</span>
+                </span>
+                {it.fixHint && <code className="ac-fix">{it.fixHint}</code>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Problemy i czego potrzebuje */}
       {problems.length > 0 && (

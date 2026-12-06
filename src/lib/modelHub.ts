@@ -1,0 +1,649 @@
+/**
+ * JARVIS Model Hub — prosty wybór modeli 1 kliknięciem (Colab GPU hot-swap + chmura + lokalne)
+ * oraz bezpieczny eksport prywatnych danych do treningu własnego modelu QLoRA → GGUF.
+ *
+ * ES2019 / Chrome 79 (Samsung S9) safe — bez lookbehind i bez \p{...}.
+ */
+import { store } from "./store";
+import { PROVIDERS, PROVIDER_LIST } from "./providers/registry";
+import { primaryKey } from "./keys";
+import { loadLifeCompass } from "./lifeCompass";
+import {
+  checkActiveColabHealth,
+  getColabBaseUrl,
+  getColabStatus,
+  isActiveBrainColab,
+  isColabConfigured,
+  shortModelLabel,
+} from "./colabConnect";
+import { getModalStatus, isModalServerlessUrl, startModalWakeInBackground } from "./modalControl";
+import type { ProviderId } from "./providers/types";
+
+export const COLAB_TRAINER_NOTEBOOK_URL =
+  "https://colab.research.google.com/github/Talent620/Jarvis/blob/main/JARVIS_TRAIN_MY_MODEL_COLAB.ipynb";
+
+export interface ColabCatalogItem {
+  id: string;
+  label: string;
+  badge: string;
+  tagline: string;
+  paramsB: number;
+  estVramGb: number;
+  uncensored: boolean;
+  vision?: boolean;
+  recommendedGpu: "T4" | "L4" | "A100";
+  fits?: boolean;
+  active?: boolean;
+}
+
+/** Wyselekcjonowany katalog najlepszych modeli open-weights dla T4 / L4 / A100 / H100 (w tym bardzo mocne modele 100% bez cenzury i Wizja). */
+export const COLAB_MODEL_CATALOG: ColabCatalogItem[] = [
+  {
+    id: "dphn/Dolphin-Mistral-24B-Venice-Edition",
+    label: "Dolphin-24B",
+    badge: "🐬",
+    tagline: "Król naturalnych rozmów totalnie bez cenzury (L4 / A100)",
+    paramsB: 24,
+    estVramGb: 16.7,
+    uncensored: true,
+    recommendedGpu: "L4",
+  },
+  {
+    id: "TheDrummer/Cydonia-24B-v4.3",
+    label: "Cydonia-24B",
+    badge: "🔥",
+    tagline: "Potężny, kreatywny 24B zero filtra i świetny styl (L4 / A100)",
+    paramsB: 24,
+    estVramGb: 16.7,
+    uncensored: true,
+    recommendedGpu: "L4",
+  },
+  {
+    id: "huihui-ai/Huihui-Mistral-Small-3.2-24B-Instruct-2506-abliterated",
+    label: "Mistral-3.2-24B",
+    badge: "⚡",
+    tagline: "Świeży Mistral Small 3.2 24B abliterated — szybki i błyskotliwy PL (L4 / A100)",
+    paramsB: 24,
+    estVramGb: 16.7,
+    uncensored: true,
+    recommendedGpu: "L4",
+  },
+  {
+    id: "mlabonne/gemma-3-27b-it-abliterated",
+    label: "Gemma3-27B",
+    badge: "👁",
+    tagline: "Google Gemma 3 27B WIZJA + tekst totalnie bez cenzury — wchodzi na L4!",
+    paramsB: 27,
+    estVramGb: 18.4,
+    uncensored: true,
+    vision: true,
+    recommendedGpu: "L4",
+  },
+  {
+    id: "mlabonne/gemma-3-12b-it-abliterated",
+    label: "Gemma3-12B",
+    badge: "👁",
+    tagline: "Gemma 3 12B WIZJA + tekst bez cenzury — działa nawet na T4 i L4!",
+    paramsB: 12.2,
+    estVramGb: 9.8,
+    uncensored: true,
+    vision: true,
+    recommendedGpu: "T4",
+  },
+  {
+    id: "huihui-ai/Huihui-Qwen3-VL-32B-Instruct-abliterated",
+    label: "Qwen3-VL-32B",
+    badge: "👁",
+    tagline: "Potwór WIZJI 32B: analiza zdjęć i zrzutów ekranu bez cenzury (A100)",
+    paramsB: 32.8,
+    estVramGb: 21.6,
+    uncensored: true,
+    vision: true,
+    recommendedGpu: "A100",
+  },
+  {
+    id: "huihui-ai/Qwen3-32B-abliterated",
+    label: "Qwen3-32B",
+    badge: "⚡",
+    tagline: "Potwór 32B: topowa inteligencja, kod i zero cenzury (A100)",
+    paramsB: 32.8,
+    estVramGb: 21.6,
+    uncensored: true,
+    recommendedGpu: "A100",
+  },
+  {
+    id: "huihui-ai/DeepSeek-R1-Distill-Qwen-32B-abliterated",
+    label: "DeepSeek-R1-32B",
+    badge: "🧩",
+    tagline: "Głębokie rozumowanie DeepSeek-R1 32B totalnie bez filtra (A100)",
+    paramsB: 32.8,
+    estVramGb: 21.6,
+    uncensored: true,
+    recommendedGpu: "A100",
+  },
+  {
+    id: "huihui-ai/Huihui-Qwen3.6-35B-A3B-abliterated",
+    label: "Qwen3.6-35B MoE",
+    badge: "🚀",
+    tagline: "Rakieta A100: wiedza 35B z szybkością 3B, totalnie bez filtra",
+    paramsB: 35,
+    estVramGb: 24.9,
+    uncensored: true,
+    recommendedGpu: "A100",
+  },
+  {
+    id: "huihui-ai/Llama-3.3-70B-Instruct-abliterated",
+    label: "Llama3.3-70B",
+    badge: "🐉",
+    tagline: "Gigant 70B totalnie bez cenzury — maksymalna moc (A100 80GB / H100)",
+    paramsB: 70.6,
+    estVramGb: 42.8,
+    uncensored: true,
+    recommendedGpu: "A100",
+  },
+  {
+    id: "Sao10K/L3.3-70B-Euryale-v2.3",
+    label: "Euryale-70B",
+    badge: "👑",
+    tagline: "Król długich, ludzkich rozmów i kreatywnej fikcji 18+ 70B (A100 80GB)",
+    paramsB: 70.6,
+    estVramGb: 42.8,
+    uncensored: true,
+    recommendedGpu: "A100",
+  },
+  {
+    id: "Qwen/Qwen2.5-72B-Instruct-AWQ",
+    label: "Qwen2.5-72B",
+    badge: "🏛",
+    tagline: "Flagowy gigant 72B AWQ: analityka, strategia, kod i narzędzia (A100 80GB)",
+    paramsB: 72.7,
+    estVramGb: 43.2,
+    uncensored: false,
+    recommendedGpu: "A100",
+  },
+  {
+    id: "mlabonne/Qwen3-14B-abliterated",
+    label: "Qwen3-14B",
+    badge: "🧠",
+    tagline: "Złoty środek: logika, wiedza, totalny brak cenzury (T4 / L4)",
+    paramsB: 14.8,
+    estVramGb: 10.8,
+    uncensored: true,
+    recommendedGpu: "T4",
+  },
+  {
+    id: "huihui-ai/DeepSeek-R1-Distill-Qwen-14B-abliterated",
+    label: "DeepSeek-R1-14B",
+    badge: "🔮",
+    tagline: "Rozumowanie DeepSeek-R1 14B bez cenzury nawet na T4 / L4",
+    paramsB: 14.8,
+    estVramGb: 10.8,
+    uncensored: true,
+    recommendedGpu: "T4",
+  },
+  {
+    id: "huihui-ai/Huihui-Qwen3-8B-abliterated-v2",
+    label: "Qwen3-8B Fast",
+    badge: "⚡",
+    tagline: "Błyskawiczna odpowiedź głosowa bez filtra (T4 / L4)",
+    paramsB: 8.2,
+    estVramGb: 6.6,
+    uncensored: true,
+    recommendedGpu: "T4",
+  },
+  {
+    id: "speakleash/Bielik-11B-v2.6-Instruct",
+    label: "Bielik-11B PL",
+    badge: "🇵🇱",
+    tagline: "Najbardziej naturalna polszczyzna (T4 / L4)",
+    paramsB: 11,
+    estVramGb: 8.6,
+    uncensored: false,
+    recommendedGpu: "T4",
+  },
+  {
+    id: "Qwen/Qwen2.5-Coder-14B-Instruct",
+    label: "Qwen-Coder-14B",
+    badge: "💻",
+    tagline: "Specjalista kodu, Ubuntu, Python/TS i napraw (T4 / L4)",
+    paramsB: 14.8,
+    estVramGb: 10.8,
+    uncensored: false,
+    recommendedGpu: "T4",
+  },
+  {
+    id: "NousResearch/Hermes-4-14B",
+    label: "Hermes-4-14B",
+    badge: "🔧",
+    tagline: "Neutralny architekt do narzędzi i planowania (T4 / L4)",
+    paramsB: 14.8,
+    estVramGb: 10.8,
+    uncensored: false,
+    recommendedGpu: "T4",
+  },
+  {
+    id: "Qwen/Qwen3-32B",
+    label: "Qwen3-32B Std",
+    badge: "📐",
+    tagline: "Głęboki polimata: matematyka, inżynieria, kod (A100)",
+    paramsB: 32.8,
+    estVramGb: 22.6,
+    uncensored: false,
+    recommendedGpu: "A100",
+  },
+  {
+    id: "NousResearch/Hermes-4.3-36B",
+    label: "Hermes-4.3-36B",
+    badge: "👑",
+    tagline: "Strategia, długie analizy i trudne decyzje (A100)",
+    paramsB: 36,
+    estVramGb: 25.5,
+    uncensored: false,
+    recommendedGpu: "A100",
+  },
+];
+
+export interface QuickModelChoice {
+  id: string;
+  kind: "auto" | "colab" | "modal" | "cloud" | "local";
+  provider: "auto" | ProviderId;
+  model: string;
+  label: string;
+  badge: string;
+  subtitle: string;
+  active: boolean;
+}
+
+/**
+ * Zwróć czystą, gotową do kliknięcia listę TYLKO działających/skonfigurowanych mózgów użytkownika
+ * (bez śmieciowych opcji, dla których brak klucza).
+ */
+export function listReadyQuickModels(): QuickModelChoice[] {
+  const s = store.settings;
+  const colab = getColabStatus();
+  const out: QuickModelChoice[] = [];
+
+  // 1) Tryb AUTO (najprostszy domyślny)
+  out.push({
+    id: "auto:auto",
+    kind: "auto",
+    provider: "auto",
+    model: "auto",
+    label: "Auto (najlepszy)",
+    badge: "✨",
+    subtitle: "Sam dobiera najszybszy dostępny mózg",
+    active: s.provider === "auto",
+  });
+
+  // 2) Aktywny Google Colab GPU (jeśli skonfigurowany)
+  if (isColabConfigured(s)) {
+    const m = colab.model || s.model || "dphn/Dolphin-Mistral-24B-Venice-Edition";
+    out.push({
+      id: `colab:${m}`,
+      kind: "colab",
+      provider: "modal",
+      model: m,
+      label: `Colab: ${shortModelLabel(m)}`,
+      badge: "🚀",
+      subtitle: colab.gpu ? `${colab.gpu}${colab.vramGb ? ` (${colab.vramGb} GB)` : ""}` : "Google Colab GPU",
+      active: isActiveBrainColab(s),
+    });
+  }
+
+  // 2b) Stały Modal Serverless GPU (*.modal.run — flagowe modele 24B/32B/35B/70B/72B)
+  const isModalServerless =
+    Boolean(s.modalUrl && /\.modal\.run(?:\/|$|\?)/i.test(s.modalUrl) && !/trycloudflare\.com|ngrok/i.test(s.modalUrl)) &&
+    Boolean(primaryKey("modal"));
+  if (isModalServerless) {
+    const modalSt = getModalStatus();
+    const mm =
+      modalSt.activeModel ||
+      (s.provider === "modal" && s.model && s.model !== "auto" ? s.model : "Qwen/Qwen2.5-72B-Instruct-AWQ");
+    out.push({
+      id: `modal:${mm}`,
+      kind: "modal",
+      provider: "modal",
+      model: mm,
+      label: `Modal 72B: ${shortModelLabel(mm)}`,
+      badge: "⚡",
+      subtitle: modalSt.state === "online" ? "Modal GPU aktywny" : modalSt.state === "waking" ? `Budzi się (${modalSt.pct || 20}%)…` : "Modal GPU (włączy się sam)",
+      active: s.provider === "modal" && !isActiveBrainColab(s),
+    });
+  }
+
+  // 3) Skonfigurowane modele chmurowe (tylko z wpisanym kluczem!)
+  for (const meta of PROVIDER_LIST) {
+    if (meta.id === "modal" || meta.id === "ollama" || meta.id === "webllm") continue;
+    const key = (s.keys?.[meta.id] || "").trim();
+    if (!key) continue;
+    const topModels = meta.id === "openrouter"
+      ? [
+          ...meta.models.slice(0, 2),
+          ...meta.models.filter((m) => /cydonia-24b|euryale-70b/i.test(m.id)),
+        ].filter((m, idx, arr) => arr.findIndex((x) => x.id === m.id) === idx)
+      : meta.models.slice(0, 2);
+    for (const m of topModels) {
+      const unc = /abliterated|uncensored|dolphin|cydonia|rocinante|euryale|lumimaid|valkyrie|skyfall|venice-edition/i.test(m.id);
+      out.push({
+        id: `${meta.id}:${m.id}`,
+        kind: "cloud",
+        provider: meta.id,
+        model: m.id,
+        label: `${meta.label}: ${shortModelLabel(m.id)}${unc ? " 🔓" : ""}`,
+        badge: unc ? "🔓" : meta.id === "groq" || meta.id === "cerebras" ? "⚡" : "☁",
+        subtitle: m.label,
+        active: s.provider === meta.id && (s.model === m.id || (s.model === "auto" && m.id === meta.defaultModel)),
+      });
+    }
+  }
+
+  // 3b) Wbudowane AI bez kluczy (gdy włączone 1 kliknięciem)
+  if (s.zeroKeyCloudEnabled && !s.onDeviceOnly && !(s.keys?.openrouter || "").trim()) {
+    out.push({
+      id: "builtin:zero-key",
+      kind: "cloud",
+      provider: "openrouter",
+      model: "auto",
+      label: "Wbudowane AI (bez kluczy)",
+      badge: "⚡",
+      subtitle: "Działa od razu bez rejestracji · 0 zł",
+      active: s.provider === "openrouter",
+    });
+  }
+
+  // 4) Lokalna Ollama (jeśli skonfigurowany adres)
+  if (s.ollamaUrl?.trim()) {
+    const om = s.ollamaModelComplex || s.ollamaModelSimple || "auto";
+    out.push({
+      id: `ollama:${om}`,
+      kind: "local",
+      provider: "ollama",
+      model: om,
+      label: `Ollama: ${shortModelLabel(om)}`,
+      badge: "🏠",
+      subtitle: "Lokalny PC (0 zł, offline)",
+      active: s.provider === "ollama" && (!s.unfilteredLocal || !s.ollamaModelUncensored),
+    });
+    if (s.ollamaModelUncensored?.trim() && s.ollamaModelUncensored.trim() !== om) {
+      const um = s.ollamaModelUncensored.trim();
+      out.push({
+        id: `ollama:${um}`,
+        kind: "local",
+        provider: "ollama",
+        model: um,
+        label: `Ollama 18+: ${shortModelLabel(um)} 🔓`,
+        badge: "🔓",
+        subtitle: "Lokalny model bez cenzury (0 zł, offline)",
+        active: s.provider === "ollama" && s.model === um,
+      });
+    }
+  }
+
+  // 5) WebLLM on-device (jeśli włączony)
+  if (s.webllmEnabled) {
+    const wm = s.webllmModel || "auto";
+    out.push({
+      id: `webllm:${wm}`,
+      kind: "local",
+      provider: "webllm",
+      model: wm,
+      label: `WebLLM: ${shortModelLabel(wm)}`,
+      badge: "📱",
+      subtitle: "Lokalnie w urządzeniu (offline)",
+      active: s.provider === "webllm",
+    });
+  }
+
+  return out;
+}
+
+/** Zastosuj wybrany model chmurowy / lokalny / auto w 1 kliknięciu. */
+export function applyQuickModelChoice(choice: Pick<QuickModelChoice, "provider" | "model" | "label">): string {
+  const unc = /abliterated|uncensored|dolphin|cydonia|rocinante|euryale|lumimaid|valkyrie|skyfall|venice-edition/i.test(
+    choice.model || "",
+  );
+  store.setSettings({
+    provider: choice.provider,
+    model: choice.model,
+    onDeviceOnly: false,
+    ...(unc ? { unfilteredLocal: true } : {}),
+    ...(choice.provider === "modal" || (choice.provider === "openrouter" && !/:free$/i.test(choice.model)) ? { freeMode: false } : {}),
+  });
+  if (choice.provider === "modal" && isModalServerlessUrl(store.settings.modalUrl) && getModalStatus().state !== "online") {
+    void startModalWakeInBackground();
+    return `⚡ Aktywowano ${choice.label} — budzę serwer w tle!`;
+  }
+  return `✅ Aktywny model: ${choice.label}`;
+}
+
+/**
+ * Pobierz listę modeli dostępnych na aktywnym serwerze Google Colab GPU (/api/catalog)
+ * z realną oceną dopasowania do VRAM karty (T4/L4/A100/H100). Fallback: lokalny katalog + VRAM ze statusu.
+ */
+export async function fetchColabModelCatalog(timeoutMs = 4500): Promise<ColabCatalogItem[]> {
+  const st = getColabStatus();
+  const activeId = st.model || store.settings.model || "";
+  const usableVram = st.vramGb ? st.vramGb * 0.9 : 21.6;
+
+  const fallbackList = () =>
+    COLAB_MODEL_CATALOG.map((item) => ({
+      ...item,
+      fits: item.estVramGb <= usableVram,
+      active: item.id === activeId,
+    }));
+
+  if (!isColabConfigured()) return fallbackList();
+  const baseUrl = getColabBaseUrl();
+  const token = primaryKey("modal");
+  if (!baseUrl || !token) return fallbackList();
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${baseUrl}/api/catalog`, {
+      headers: { Authorization: `Bearer ${token}`, "X-Colab-Token": token },
+      signal: ctrl.signal,
+    });
+    if (!res.ok) return fallbackList();
+    const data = (await res.json().catch(() => null)) as {
+      models?: Array<{ id: string; fits?: boolean; est_vram_gb?: number; active?: boolean; total_params_b?: number }>;
+    } | null;
+    if (!data?.models?.length) return fallbackList();
+
+    const byId = new Map(COLAB_MODEL_CATALOG.map((c) => [c.id, c]));
+    return data.models.map((srv) => {
+      const known = byId.get(srv.id);
+      return {
+        id: srv.id,
+        label: known?.label || shortModelLabel(srv.id),
+        badge: known?.badge || "🧠",
+        tagline: known?.tagline || "Model na Google Colab GPU",
+        paramsB: known?.paramsB || Number(srv.total_params_b || 14),
+        estVramGb: typeof srv.est_vram_gb === "number" ? srv.est_vram_gb : known?.estVramGb || 10,
+        uncensored: Boolean(known?.uncensored),
+        recommendedGpu: known?.recommendedGpu || "L4",
+        fits: srv.fits !== false,
+        active: Boolean(srv.active || srv.id === activeId),
+      };
+    });
+  } catch {
+    return fallbackList();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Hot-swap modelu bezpośrednio na działającym GPU Google Colab (POST /api/switch-model) —
+ * bez restartowania tunelu Cloudflare i bez ponownego parowania telefonu!
+ */
+export async function switchColabModelLive(
+  modelId: string,
+  timeoutMs = 150_000,
+): Promise<{ ok: boolean; model?: string; loadSec?: number; message: string }> {
+  const target = String(modelId || "").trim();
+  if (!target) return { ok: false, message: "Nie podano nazwy modelu." };
+  if (!isColabConfigured()) {
+    return { ok: false, message: "Najpierw połącz serwer Google Colab GPU (1 klik)." };
+  }
+  const baseUrl = getColabBaseUrl();
+  const token = primaryKey("modal");
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${baseUrl}/api/switch-model`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+        "X-Colab-Token": token,
+      },
+      body: JSON.stringify({ model_id: target }),
+      signal: ctrl.signal,
+    });
+    const data = (await res.json().catch(() => null)) as { ok?: boolean; model?: string; load_sec?: number; detail?: string; error?: string } | null;
+    if (!res.ok || !data?.ok) {
+      const reason = data?.detail || data?.error || `HTTP ${res.status}`;
+      if (res.status === 404) {
+        return {
+          ok: false,
+          message: "Twój uruchomiony notebook Colab jest starszą wersją bez przełączania na żywo. Otwórz najnowszy link Google Colab 1-KLIK.",
+        };
+      }
+      return { ok: false, message: `Nie udało się przełączyć modelu na Colab GPU: ${reason}` };
+    }
+    const resolved = data.model || target;
+    store.setSettings({ provider: "modal", model: resolved });
+    await checkActiveColabHealth(4500).catch(() => {});
+    const secPart = typeof data.load_sec === "number" ? ` (${data.load_sec} s)` : "";
+    return {
+      ok: true,
+      model: resolved,
+      loadSec: data.load_sec,
+      message: `✅ Przełączono Colab GPU na ${shortModelLabel(resolved)}${secPart}!`,
+    };
+  } catch (e) {
+    return {
+      ok: false,
+      message: `Błąd przełączania modelu na Colab GPU: ${e instanceof Error ? e.message : "timeout sieci"}`,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Oczyść tekst z potencjalnych kluczy API / tokenów przed eksportem do zestawu treningowego JSONL. */
+function redactSecretsForTraining(text: string): string {
+  return String(text || "")
+    .replace(/\b(?:sk-[A-Za-z0-9_-]{12,}|gsk_[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{20,}|ghp_[A-Za-z0-9]{20,}|hf_[A-Za-z0-9]{16,})\b/g, "[REDACTED]")
+    .replace(/(token|api[_-]?key|password|haslo)\s*[:=]\s*\S+/gi, "$1=[REDACTED]")
+    .trim();
+}
+
+/**
+ * Wygeneruj czysty, zredagowany z sekretów plik treningowy `.jsonl` (format ChatML messages)
+ * z preferencji, Kompasu Życia i pamięci użytkownika — gotowy do wgrania do `JARVIS_TRAIN_MY_MODEL_COLAB.ipynb`.
+ */
+export function buildPersonalTrainingDatasetJsonl(): { jsonl: string; examplesCount: number } {
+  const sys =
+    "Jesteś osobistym JARVIS-em użytkownika — mówisz naturalną, błyskotliwą polszczyzną, konkretnie, bez korpo-wstępów i bez moralizowania.";
+  const rows: { messages: { role: "system" | "user" | "assistant"; content: string }[] }[] = [];
+
+  // 1) Rdzeń stylu JARVIS-a (wysoka jakość mówionej polszczyzny, polimata, brak klisz ChatGPT)
+  rows.push(
+    {
+      messages: [
+        { role: "system", content: sys },
+        { role: "user", content: "Jak najlepiej uczyć się trudnych rzeczy w elektronice i programowaniu?" },
+        {
+          role: "assistant",
+          content:
+            "Zacznij od małego działającego układu albo skryptu, który psujesz i naprawiasz — mózg zapamiętuje błędy dziesięć razy mocniej niż bierne czytanie dokumentacji. Jaką konkretnie rzecz chcesz teraz ogarnąć na pierwszy ogień?",
+        },
+      ],
+    },
+    {
+      messages: [
+        { role: "system", content: sys },
+        { role: "user", content: "Mam wrażenie, że rozpraszam się na pięć projektów naraz." },
+        {
+          role: "assistant",
+          content:
+            "Pięć otwartych projektów naraz daje zero dowiezionych efektów, bo koszt przełączania kontekstu zjada Ci połowę energii. Wybierz dziś jeden projekt z największą dźwignią, a pozostałe cztery zaparkuj na liście na tydzień — od którego zaczynamy?",
+        },
+      ],
+    },
+  );
+
+  // 2) Kompas Życia (cele i wartości — bez prywatnych sekretów)
+  try {
+    const compass = loadLifeCompass();
+    if (compass.northStar?.trim()) {
+      rows.push({
+        messages: [
+          { role: "system", content: sys },
+          { role: "user", content: "Przypomnij mi mój główny kierunek, gdy stracę fokus." },
+          {
+            role: "assistant",
+            content: `Twój główny cel to: ${redactSecretsForTraining(compass.northStar)}. Trzymaj dzisiejsze decyzje przy tym kursie zamiast rozdrabniać się na poboczne tematy.`,
+          },
+        ],
+      });
+    }
+    if (compass.selectedValues?.length) {
+      rows.push({
+        messages: [
+          { role: "system", content: sys },
+          { role: "user", content: "Według jakich wartości chcę podejmować decyzje?" },
+          {
+            role: "assistant",
+            content: `Twoje kluczowe wartości to: ${compass.selectedValues.slice(0, 6).join(", ")}. Jeśli jakaś propozycja stoi w sprzeczności z którąś z nich, od razu powiem Ci to wprost.`,
+          },
+        ],
+      });
+    }
+  } catch {
+    /* ignore */
+  }
+
+  // 3) Zapamiętane fakty (z automatyczną redakcją sekretów)
+  try {
+    const facts = (store.data.memory || []).slice(-30);
+    for (const f of facts) {
+      const k = redactSecretsForTraining(f.key || "");
+      const v = redactSecretsForTraining(f.value || "");
+      if (!k || !v || v.includes("[REDACTED]")) continue;
+      rows.push({
+        messages: [
+          { role: "system", content: sys },
+          { role: "user", content: `Co pamiętasz o: ${k}?` },
+          { role: "assistant", content: `Pamiętam, że ${k} to ${v}.` },
+        ],
+      });
+    }
+  } catch {
+    /* ignore */
+  }
+
+  // 4) Informacja o skonfigurowanych dostawcach (bez kluczy!)
+  const userName = redactSecretsForTraining(store.settings.userName || "Szefie") || "Szefie";
+  rows.push({
+    messages: [
+      { role: "system", content: sys },
+      { role: "user", content: "Cześć Jarvis, jak się do mnie zwracasz?" },
+      {
+        role: "assistant",
+        content: `Cześć ${userName}! Zwracam się do Ciebie naturalnie i wprost — nad czym dzisiaj pracujemy?`,
+      },
+    ],
+  });
+
+  const jsonl = rows.map((r) => JSON.stringify(r)).join("\n") + "\n";
+  return { jsonl, examplesCount: rows.length };
+}
+
+/** Szybki label wybranego dostawcy z rejestru (do UI). */
+export function providerLabelOf(provider: "auto" | ProviderId): string {
+  if (provider === "auto") return "Auto";
+  return PROVIDERS[provider]?.label || provider;
+}

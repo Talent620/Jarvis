@@ -6,6 +6,8 @@ import { keepAwake, releaseAwake } from "../lib/wakeLock";
 import { subscribeLevel } from "../lib/audioLevel";
 import { setAutoConsent } from "../lib/permissions";
 import { useEscape } from "../hooks/useEscape";
+import { useModalFocusTrap } from "./Modal";
+import { acquireVoice, releaseVoice } from "../lib/voiceSession";
 import { BOSS_GREETING, bossSystem, bossQuickActions, bossVoiceProfile } from "../lib/boss";
 import { jarvisBriefing } from "../lib/capabilities";
 import { bossMemoryDigest } from "../lib/bossMemory";
@@ -33,6 +35,7 @@ const LABEL: Record<LoopState, string> = {
  */
 export default function BossMode({ onClose }: { onClose: () => void }) {
   useEscape(onClose);
+  const dialogTrap = useModalFocusTrap();
   const [state, setState] = useState<LoopState>("listening");
   const [caption, setCaption] = useState("Tryb Szefa online. Wydaj rozkaz głosem.");
   const [detail, setDetail] = useState("");
@@ -57,17 +60,36 @@ export default function BossMode({ onClose }: { onClose: () => void }) {
 
   const fullAccess = !!store.settings.bossFullAccess;
   // Auto-router: najmocniejszy GOTOWY mózg (zmierzony Ligą, inaczej orientacyjny).
+  const builtInOnly = Boolean(
+    store.settings.zeroKeyCloudEnabled &&
+      !store.settings.onDeviceOnly &&
+      !store.settings.keys.openrouter?.trim(),
+  );
   const brain = (() => {
     const ready = (id: ProviderId) =>
       id === "ollama"
         ? !!store.settings.ollamaUrl?.trim()
         : id === "modal"
           ? !!(store.settings.modalUrl?.trim() || store.settings.proxyUrl?.trim()) && !!store.settings.keys.modal?.trim()
-          : !!store.settings.keys[id]?.trim();
-    const inputs = PROVIDER_LIST.filter((p) => p.id !== "ollama").map((p) => ({ provider: p.id, model: p.defaultModel, label: p.label, ready: ready(p.id) }));
+          : id === "openrouter"
+            ? !!store.settings.keys.openrouter?.trim() || builtInOnly
+            : !!store.settings.keys[id]?.trim();
+    const inputs = PROVIDER_LIST.filter((p) => p.id !== "ollama").map((p) => ({
+      provider: p.id,
+      model: p.defaultModel,
+      label: idLabel(p.id, p.label),
+      ready: ready(p.id),
+    }));
+    function idLabel(id: ProviderId, fallback: string): string {
+      return id === "openrouter" && builtInOnly ? "⚡ Wbudowane AI JARVIS" : fallback;
+    }
     return store.settings.freeMode ? bestFreeBrain(inputs, loadIqResults()) : bestBrain(inputs, loadIqResults());
   })();
-  const brainLabel = brain ? `${PROVIDERS[brain.provider as ProviderId]?.label || brain.provider}` : "auto";
+  const brainLabel = brain
+    ? brain.provider === "openrouter" && builtInOnly
+      ? "⚡ Wbudowane AI JARVIS"
+      : `${PROVIDERS[brain.provider as ProviderId]?.label || brain.provider}`
+    : "auto";
 
   useEffect(() => {
     let cancelled = false;
@@ -106,12 +128,13 @@ export default function BossMode({ onClose }: { onClose: () => void }) {
       { verify: true, captureDecisions: true, stallMs: 9000, insight: true },
     );
     loopRef.current = loop;
+    acquireVoice("boss", () => { loop.stop(); });
     void (async () => {
       await keepAwake().catch(() => {});
       // Niezawodność: bez mózgu nie udawaj, że działasz — powiedz wprost i pokieruj.
       if (!hasUsableBrain()) {
-        const m = "Nie mam jeszcze mózgu. Dodaj darmowy klucz w ustawieniach, w sekcji AI — np. Gemini. Możesz też włączyć Tryb darmowy.";
-        if (!cancelled) { setState("error"); setCaption(m); setDetail("⚙ → AI: wklej darmowy klucz (Gemini/Groq) albo włącz 🆓 Tryb darmowy."); }
+        const m = "Silnik AI nie jest jeszcze włączony. Na ekranie głównym kliknij Włącz wbudowane AI jednym kliknięciem.";
+        if (!cancelled) { setState("error"); setCaption(m); setDetail("Kliknij „⚡ Włącz wbudowane AI (1 klik)” na ekranie startowym."); }
         try { await speak(m, { ...store.settings, speak: true, ...vpRef.current }); } catch { /* brak głosu */ }
         return;
       }
@@ -121,13 +144,13 @@ export default function BossMode({ onClose }: { onClose: () => void }) {
       try { await speak(BOSS_GREETING, { ...store.settings, speak: true, ...vpRef.current }); } catch { /* brak głosu — trudno */ }
       if (!cancelled) loop.start();
     })();
-    return () => { cancelled = true; loop.stop(); stopSpeaking(); releaseAwake(); setAutoConsent(false); loopRef.current = null; };
+    return () => { cancelled = true; loop.stop(); stopSpeaking(); releaseVoice("boss"); releaseAwake(); setAutoConsent(false); loopRef.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
     <div className="sheet bossmode" onClick={(e) => e.stopPropagation()}>
-      <div className="bossmode-inner">
+      <div {...dialogTrap} className="bossmode-inner" role="dialog" aria-modal="true" aria-label="Tryb Szefa">
         <div className="bossmode-title">⬢ TRYB SZEFA</div>
         <div className="bossmode-sub">AGENT GŁOSOWY · ROZUMIEM I WYKONUJĘ ROZKAZY</div>
         <div className="bossmode-access" data-full={fullAccess}>

@@ -1,0 +1,84 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-02T16:23:14.616Z",
+  "taskId": "deploy-and-verify-modal-72b-and-voice-live",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "112bab2",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Ustawiono domyślnie flagowy zestaw Modal Serverless: Qwen/Qwen2.5-72B-Instruct-AWQ (A100-80GB, 32K kontekstu, hermes tool-calling, scale-to-zero 60s) + Modal Voice PL (L4 CUDA faster-whisper large-v3-turbo z dekodowaniem ffmpeg->float32 PCM omijającym błąd PyAV 14 metadata_errors + Edge Neural PL Marek/Zofia), wdrożono na Modal (run 46924305599) i zweryfikowano na żywo czat po polsku (1643 ms) oraz pełną pętlę TTS->Whisper STT (1100 ms), wraz z 1-klikowym przyciskiem podłączenia w ModalControlCard i publikacją OTA.",
+  "changedFiles": [
+    ".github/workflows/deploy-modal.yml",
+    "JARVIS_COLAB_LIVE_PHONE.ipynb",
+    "deploy/modal_brain.py",
+    "deploy/modal_voice.py",
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/apk.json",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "roject-memory/CURRENT_STATE.json",
+    "src/components/ModalControlCard.tsx",
+    "src/lib/modalControl.ts",
+    "src/lib/providers/registry.ts"
+  ],
+  "commands": [
+    {
+      "command": "gh run watch 46924305599",
+      "exitCode": 0
+    },
+    {
+      "command": "gh run watch 46923828409",
+      "exitCode": 0
+    },
+    {
+      "command": "gh run watch 46923836118",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "PASS",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "aef648b5e6507f0c8a434f8d0cfe86338307eb16",
+      "reportDigest": "6843684c0e3ef6851e4833a21856ceed970f1ba3d15cd29454c0db68a807fe16",
+      "finishedAt": "2026-12-02T16:21:54.605Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "aef648b5e6507f0c8a434f8d0cfe86338307eb16",
+      "reportDigest": "5c20a8367aaa1fe549ad564ab19b01a878eff6c36be4105c769093a19c40de49",
+      "finishedAt": "2026-12-02T16:22:23.427Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · ✖ 1 problem (0 errors, 1 warning)"
+    },
+    {
+      "check": "build",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "aef648b5e6507f0c8a434f8d0cfe86338307eb16",
+      "reportDigest": "27005612fcd806805b86c76d21c3b424d85e75281d76e46fcec03f77d77a5285",
+      "finishedAt": "2026-12-02T16:23:12.768Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · built in 15.57s"
+    }
+  ],
+  "problems": [
+    "Nowy PyAV >= 14 rzucał metadata_errors w faster-whisper przy ścieżce pliku, a MODAL_BRAIN_PRESET nie był przekazywany do warstwy env kontenera Modal."
+  ],
+  "hypotheses": [],
+  "nextStep": "W aplikacji pobierz aktualizację OTA, wejdź w Modal GPU (24B-72B), wklej swój klucz VLLM_API_KEY i kliknij Podłącz mój serwer Modal (1 klik).",
+  "relatedDecisions": [],
+  "redactions": 0
+}

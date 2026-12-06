@@ -1,0 +1,114 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-03T01:20:35.100Z",
+  "taskId": "fix-broken-zero-key-voice-search-studio-paths",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "261d2ee",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Naprawiono niedziałające ścieżki: dodano NativeSttPlugin.java (SpeechRecognizer PL 0 MB ~150 ms) i queries Android 11-15, usunięto pętlę błędów 300 ms w voiceLoop i zawieszanie mikrofonu, naprawiono freeMode + heavy oraz ochronę sentinela w AutoCore Health, dodano bezkluczowe wyszukiwanie WWW/newsów/OSM oraz lokalny retusz zdjęć w Studio; 5/5 checków PASS i nowe APK/OTA (f08d1f2).",
+  "changedFiles": [
+    "android/app/src/main/AndroidManifest.xml",
+    "android/app/src/main/java/net/serwer256/jarvis/MainActivity.java",
+    "android/app/src/main/java/net/serwer256/jarvis/NativeSttPlugin.java",
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/apk.json",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "project-memory/reports/test.json",
+    "roject-memory/CURRENT_STATE.json",
+    "src/App.tsx",
+    "src/components/Settings.tsx",
+    "src/components/Studio.tsx",
+    "src/components/Translator.tsx",
+    "src/lib/autocore/health.ts",
+    "src/lib/bargain.ts",
+    "src/lib/brain.ts",
+    "src/lib/images.ts",
+    "src/lib/localPhotoEditor.ts",
+    "src/lib/localWhisper.ts",
+    "src/lib/openrouterBalance.ts",
+    "src/lib/places.ts",
+    "src/lib/providers/registry.ts",
+    "src/lib/research.ts",
+    "src/lib/smartConversation.ts",
+    "src/lib/tools.ts",
+    "src/lib/transcribe.ts",
+    "src/lib/voice.ts",
+    "src/lib/voiceLoop.ts",
+    "src/lib/whisperListener.ts",
+    "tests/readinessGateAndZeroKey.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npm run memory:check",
+      "exitCode": 0
+    },
+    {
+      "command": "gh run watch 47009445246",
+      "exitCode": 0
+    },
+    {
+      "command": "gh run watch 47009449109",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "PASS",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "f08d1f23b0b95064f6d11327b1f6ae6267b1a2b3",
+      "reportDigest": "7abcbd75587f93e2fa5b24c0ed432fb3fb5eefc6312fafc487c59d608074c51b",
+      "finishedAt": "2026-12-03T01:11:22.731Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "f08d1f23b0b95064f6d11327b1f6ae6267b1a2b3",
+      "reportDigest": "aaa27507feaed3389d92e9ba8a8618f03009a36a2c08d83587c61e027531fbe8",
+      "finishedAt": "2026-12-03T01:11:53.409Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · ✖ 1 problem (0 errors, 1 warning)"
+    },
+    {
+      "check": "test",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "f08d1f23b0b95064f6d11327b1f6ae6267b1a2b3",
+      "reportDigest": "ab882ae24cc514446fc5fe31ac0733c4476b2f4cd976b40e405303ccf7d26126",
+      "finishedAt": "2026-12-03T01:18:33.059Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Test Files  409 passed (409) · Tests  3465 passed (3465)"
+    },
+    {
+      "check": "build",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "f08d1f23b0b95064f6d11327b1f6ae6267b1a2b3",
+      "reportDigest": "e8fdd5f10d0a9aba6d7e1f22ffb429a00a977dae358bb09e06b261aa5e4af679",
+      "finishedAt": "2026-12-03T01:19:30.597Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · built in 18.10s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Zainstalować nowe podpisane APK (dla natywnego NativeSTT) i przetestować mikrofon, rozmowę Live, wyszukiwanie oraz Studio na telefonie.",
+  "relatedDecisions": [
+    "ADR-0012"
+  ],
+  "redactions": 0
+}

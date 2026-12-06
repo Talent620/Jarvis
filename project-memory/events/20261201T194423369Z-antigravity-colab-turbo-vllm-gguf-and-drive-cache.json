@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-01T19:44:23.369Z",
+  "taskId": "colab-turbo-vllm-gguf-and-drive-cache",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "47152f9c86edc787439b65f38fdcba2bbd4482c5",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Dodano Tryb Turbo w JARVIS_COLAB_LIVE_PHONE.ipynb: izolowany podproces vLLM OpenAI (127.0.0.1:8766, PagedAttention + CUDA Graphs, 60-110 tok/s) i opcjonalny silnik GGUF llama-cpp-python z automatycznym bezpiecznym fallbackiem do transformers, trwaly cache Google Drive (LLM HF, Whisper ASR, GGUF i vLLM compile cache) oraz telemetrie silnika i cache w /health i UI JARVIS (App.tsx, colabConnect.ts, jarvisLiveClient.ts). 396/396 test files (3349/3349 PASS).",
+  "changedFiles": [
+    "JARVIS_COLAB_LIVE_PHONE.ipynb",
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "project-memory/reports/test.json",
+    "roject-memory/CURRENT_STATE.json",
+    "src/App.tsx",
+    "src/lib/colabConnect.ts",
+    "src/lib/jarvisLiveClient.ts",
+    "tests/colabTurboEngineAndDriveCache.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npm test",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run lint",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run build",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "STALE",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "47152f9c86edc787439b65f38fdcba2bbd4482c5",
+      "reportDigest": "8ee1c0f1ac94bc21bdb293313b419afd039ae87747a1ada4f11e7bed8b94e9af",
+      "finishedAt": "2026-12-01T19:36:50.734Z",
+      "summary": "raport z commita 47152f9, HEAD to ec7e50e — kod się różni · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "47152f9c86edc787439b65f38fdcba2bbd4482c5",
+      "reportDigest": "229f59edcfce59ae4a1a49a95234f8b0d1ee08ea8ce3214bf6f02aee31523dcd",
+      "finishedAt": "2026-12-01T19:37:15.909Z",
+      "summary": "raport z commita 47152f9, HEAD to ec7e50e — kod się różni"
+    },
+    {
+      "check": "test",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "47152f9c86edc787439b65f38fdcba2bbd4482c5",
+      "reportDigest": "6f428cc5ceb58b4bdc6363068b8a728e4dc911262778a67305a77a8c99455c34",
+      "finishedAt": "2026-12-01T19:43:50.215Z",
+      "summary": "raport z commita 47152f9, HEAD to ec7e50e — kod się różni · Test Files  396 passed (396) · Tests  3349 passed (3349)"
+    },
+    {
+      "check": "build",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "47152f9c86edc787439b65f38fdcba2bbd4482c5",
+      "reportDigest": "5c6ad1188ae79024db8e0e9801691925d89b7e17c39aec1a50b72533c19e7a74",
+      "finishedAt": "2026-12-01T19:38:00.999Z",
+      "summary": "raport z commita 47152f9, HEAD to ec7e50e — kod się różni · built in 14.92s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Zbudowac swieze paczki CI (ubuntu.yml i android-v2.yml) na v7-jarvis-live i zaktualizowac karty pobierania.",
+  "relatedDecisions": [],
+  "redactions": 0
+}

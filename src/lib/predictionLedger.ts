@@ -285,18 +285,32 @@ export function compactLedger(records: PredictionRecord[]): PredictionRecord[] {
     }
     if (!over) return list;
   }
-  const pending = list.filter((r) => !r.evidence);
+  const pending: PredictionRecord[] = [];
   const resolvedByEntity = new Map<string, PredictionRecord[]>();
   for (const r of list) {
-    if (!r.evidence) continue;
-    const arr = resolvedByEntity.get(r.entityId) || [];
-    arr.push(r);
-    resolvedByEntity.set(r.entityId, arr);
+    if (!r.evidence) {
+      pending.push(r);
+      continue;
+    }
+    let arr = resolvedByEntity.get(r.entityId);
+    if (!arr) {
+      arr = [];
+      resolvedByEntity.set(r.entityId, arr);
+    }
+    if (arr.length < MAX_RESOLVED_PER_ENTITY) {
+      arr.push(r);
+      continue;
+    }
+    // Keep only the newest 12 as records arrive. Sorting every per-entity history made
+    // compaction pay O(n log n) before the global cap discarded most resolved records.
+    let oldestIndex = 0;
+    for (let i = 1; i < arr.length; i++) if (arr[i].madeAt < arr[oldestIndex].madeAt) oldestIndex = i;
+    if (r.madeAt > arr[oldestIndex].madeAt) arr[oldestIndex] = r;
   }
-  let resolved: PredictionRecord[] = [];
+  const resolved: PredictionRecord[] = [];
   for (const arr of resolvedByEntity.values()) {
     arr.sort((a, b) => b.madeAt - a.madeAt);
-    resolved = resolved.concat(arr.slice(0, MAX_RESOLVED_PER_ENTITY));
+    for (const r of arr) resolved.push(r);
   }
   resolved.sort((a, b) => b.madeAt - a.madeAt);
   const budget = Math.max(0, MAX_TOTAL_RECORDS - pending.length);

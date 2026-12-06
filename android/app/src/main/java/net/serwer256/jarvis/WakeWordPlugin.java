@@ -1,7 +1,11 @@
 package net.serwer256.jarvis;
 
+import android.Manifest;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.os.Build;
+
+import androidx.core.content.ContextCompat;
 
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -14,13 +18,21 @@ public class WakeWordPlugin extends Plugin {
 
     @PluginMethod
     public void start(PluginCall call) {
-        Intent i = new Intent(getContext(), WakeWordService.class);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            getContext().startForegroundService(i);
-        } else {
-            getContext().startService(i);
+        if (ContextCompat.checkSelfPermission(getContext(), Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            call.reject("Brak uprawnienia RECORD_AUDIO — nie można uruchomić usługi nasłuchu w tle.");
+            return;
         }
-        call.resolve();
+        try {
+            Intent i = new Intent(getContext(), WakeWordService.class);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                getContext().startForegroundService(i);
+            } else {
+                getContext().startService(i);
+            }
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Nie udało się uruchomić WakeWordService: " + e.getMessage());
+        }
     }
 
     @PluginMethod

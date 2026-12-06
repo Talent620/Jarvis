@@ -126,4 +126,39 @@ describe("Sprint 3 / Moduł 2 — Samowiedza (selfManifest) + Autonomiczna zmian
     expect(store.settings.personalityMode).toBe("AUTO");
     expect(store.settings.voiceRate).toBe(1.0);
   });
+
+  it("obsługuje pełne głosowe ustawienia (xai/Grok, głos PL, praca w tle, persona Live, bezFiltra, motyw, imię) i atomowy rollback", () => {
+    const res = validateAndApplyJarvisSettings({
+      provider: "xai",
+      model: "grok-3-mini",
+      colabTtsVoice: "pl-PL-ZofiaNeural",
+      wakeWord: true,
+      liveVoicePersona: "polymath",
+      liveVoicePacing: "fast",
+      unfilteredLocal: true,
+      theme: "cyan",
+      userName: "Artur",
+    });
+
+    expect(res.ok).toBe(true);
+    expect(store.settings.provider).toBe("xai");
+    expect(store.settings.model).toBe("grok-3-mini");
+    expect(store.settings.colabTtsVoice).toBe("pl-PL-ZofiaNeural");
+    expect(store.settings.wakeWord).toBe(true);
+    expect(store.settings.liveVoicePersona).toBe("polymath");
+    expect(store.settings.liveVoicePacing).toBe("fast");
+    expect(store.settings.unfilteredLocal).toBe(true);
+    expect(store.settings.theme).toBe("cyan");
+    expect(store.settings.userName).toBe("Artur");
+
+    const manifestBlock = buildSelfAwarenessPromptBlock(["android_read_sms", "android_volume", "gdrive_read"]);
+    expect(manifestBlock).toContain("android_read_sms");
+    expect(manifestBlock).toContain("gdrive_read");
+
+    const undo = rollbackJarvisSettings();
+    expect(undo.ok).toBe(true);
+    expect(store.settings.provider).toBe("gemini");
+    expect(store.settings.wakeWord).toBe(false);
+    expect(store.settings.userName).toBe("Sir");
+  });
 });

@@ -7,7 +7,7 @@
 
 import { resolveProvider, askModel, hasUsableBrain } from "./brain";
 import { getCitations, resetCitations } from "./tools";
-import { tavilySearch, hasWebSearch, groundingBlock } from "./research";
+import { smartWebSearch, groundingBlock } from "./research";
 
 export type Condition = "new" | "used";
 export type DealFlag = "scam" | "deal" | "fair" | "high";
@@ -228,8 +228,8 @@ export async function findBargains(query: string, region = "Polska"): Promise<Ba
 
   resetCitations();
   try {
-    // 1) Realne wyszukiwanie (Tavily) — grunt pod oferty z PRAWDZIWYMI linkami/cenami.
-    const hits = hasWebSearch() ? await tavilySearch(shoppingSearchQuery(clean), { maxResults: 10 }) : [];
+    // 1) Realne wyszukiwanie (Tavily lub darmowe źródła publiczne) — grunt pod oferty z PRAWDZIWYMI linkami/cenami.
+    const hits = await smartWebSearch(shoppingSearchQuery(clean), { maxResults: 10 });
     const grounded = groundingBlock(hits);
     // 2) Model wyłuskuje/sortuje oferty. Mocniejszy model (heavy) lepiej ekstrahuje z surowych wyników.
     const text = await askModel({

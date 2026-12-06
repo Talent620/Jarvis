@@ -8,7 +8,7 @@
 // UWAGA UCZCIWOŚCI: ten moduł testujemy przeciwko stubowi HTTP — NIE twierdzimy,
 // że przetestowano fizyczny sprzęt.
 import { fetchTimeout, appTokenHeader } from "../http";
-import { isAllowedHost, readAllowlist } from "../mcp";
+import { isAllowedHost, isOwnBackendUrl, readAllowlist } from "../mcp";
 import type { McpCallResult } from "./deviceEmulator";
 import type { McpDevice } from "./deviceNode";
 
@@ -46,7 +46,7 @@ export function httpMcpDevice(cfg: McpDeviceConfig): McpDevice {
       const headers: Record<string, string> = {
         "content-type": "application/json",
         accept: "application/json",
-        ...appTokenHeader(),
+        ...(isOwnBackendUrl(cfg.url) ? appTokenHeader() : {}),
       };
       if (cfg.token) headers.authorization = `Bearer ${cfg.token}`;
       try {

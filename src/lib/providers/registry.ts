@@ -7,6 +7,7 @@ import { WEBLLM_MODELS, WEBLLM_DEFAULT_MODEL } from "../webllm";
 import { appTokenHeader } from "../http";
 import { store } from "../store";
 import { PROFILE_LIST, providerCandidatesByPrefix } from "../autocore/catalog";
+import { isColabEndpointUrl } from "../providerNames";
 import type { AskCtx, Msg, ProviderId, ProviderMeta, FallbackReasonKind } from "./types";
 
 export const MODAL_DEFAULT_MODEL = "Qwen/Qwen3-32B-AWQ";
@@ -32,14 +33,23 @@ export function isModalReady(s = store.settings): boolean {
   return hasModalEndpoint(s) && !!s.keys?.modal?.trim();
 }
 
-// Modal Brain — dedykowany serverless vLLM na Modal (L4 / A10G / A100-80GB, deploy/modal_brain.py).
-// Obsługuje bezpośredni URL *.modal.run/v1 oraz fallback przez BFF /modal (proxy/worker.js).
+// Modal Brain — dedykowany serverless vLLM na Modal (L4 / A10G / A100-80GB, deploy/modal_brain.py)
+// oraz bezpośrednie tunele Google Colab GPU (*.trycloudflare.com / ngrok).
 function askModal(ctx: AskCtx) {
-  const endpoint = normalizeModalEndpoint(store.settings.modalUrl || "");
-  if (endpoint) return makeOpenAICompatible(endpoint)(ctx);
-  if (ctx.proxyUrl) {
-    const proxyEndpoint = `${ctx.proxyUrl.replace(/\/+$/, "")}/modal`;
-    return makeOpenAICompatible(proxyEndpoint, { extraHeaders: appTokenHeader() })({ ...ctx, proxyUrl: undefined });
+  const s = store.settings;
+  let useCtx = ctx;
+  if (s.ollamaNoThink !== false || ctx.reasoningProfile === "minimal") {
+    const h = injectNoThink(ctx.history, ctx.model);
+    if (h !== ctx.history) useCtx = { ...ctx, history: h };
+  }
+  const endpoint = normalizeModalEndpoint(s.modalUrl || "");
+  if (endpoint) {
+    const directColab = isColabEndpointUrl(endpoint);
+    return makeOpenAICompatible(endpoint)(directColab ? { ...useCtx, proxyUrl: undefined } : useCtx);
+  }
+  if (useCtx.proxyUrl) {
+    const proxyEndpoint = `${useCtx.proxyUrl.replace(/\/+$/, "")}/modal`;
+    return makeOpenAICompatible(proxyEndpoint, { extraHeaders: appTokenHeader() })({ ...useCtx, proxyUrl: undefined });
   }
   return Promise.reject(
     new Error("Brak adresu Modal Brain — wpisz URL https://…modal.run/v1 w ⚙ → Mózg (lub skonfiguruj BFF)."),
@@ -60,16 +70,11 @@ export function injectNoThink(history: Msg[], model: string): Msg[] {
 }
 
 // Lokalny model (Ollama) — endpoint z ustawień, bez klucza, pełna prywatność.
-// Tuning pod ~4 GB VRAM (Zadanie 4): keep_alive trzyma model w VRAM między turami (mniej
-// przeładowań), options.num_ctx/num_gpu sterują pamięcią i offloadem na GPU.
 function askOllama(ctx: AskCtx) {
   const s = store.settings;
   const base = (s.ollamaUrl || "http://localhost:11434").replace(/\/$/, "");
   const options: Record<string, number> = { num_ctx: s.ollamaNumCtx ?? 4096, num_gpu: s.ollamaNumGpu ?? -1 };
-  if (s.ollamaNumPredict && s.ollamaNumPredict > 0) options.num_predict = s.ollamaNumPredict; // krótsza odpowiedź = szybsza
-  // Tryb szybki: dopnij „/no_think" do ostatniej wiadomości użytkownika — modele rozumujące
-  // (qwen3, deepseek-r1) pomijają wtedy długie „myślenie" i odpowiadają od razu. Dla modeli
-  // bez rozumowania (gemma/llama) nie dokładamy zbędnego tokenu.
+  if (s.ollamaNumPredict && s.ollamaNumPredict > 0) options.num_predict = s.ollamaNumPredict;
   let useCtx = ctx;
   if (s.ollamaNoThink) {
     const h = injectNoThink(ctx.history, ctx.model);
@@ -82,15 +87,22 @@ function askOllama(ctx: AskCtx) {
 export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
   modal: {
     id: "modal",
-    label: "Modal Brain (Qwen3 32B / vLLM)",
+    label: "Modal Brain (Qwen2.5 72B / Qwen3 32B / vLLM)",
     rank: 95,
     keysUrl: "https://modal.com/apps",
     defaultModel: MODAL_DEFAULT_MODEL,
     impl: askModal,
     models: [
-      { id: "Qwen/Qwen3-32B-AWQ", label: "Qwen3 32B AWQ — najmocniejszy PL + narzędzia (L4/A10G/A100)" },
+      { id: "Qwen/Qwen2.5-72B-Instruct-AWQ", label: "Qwen 2.5 72B Instruct AWQ — najlepszy do wszystkiego + narzędzia (A100 80GB)" },
+      { id: "Qwen/Qwen3-32B-AWQ", label: "Qwen3 32B AWQ — szybki i oszczędny PL + narzędzia (L4/A10G/A100)" },
+      { id: "dphn/Dolphin-Mistral-24B-Venice-Edition", label: "Dolphin Mistral 24B Venice — bez cenzury, top rozmowy PL (L4/A100)" },
+      { id: "TheDrummer/Cydonia-24B-v4.3", label: "Cydonia 24B v4.3 — kreatywny 18+, bez cenzury (L4/A100)" },
+      { id: "huihui-ai/Huihui-Mistral-Small-3.2-24B-Instruct-2506-abliterated", label: "Mistral Small 3.2 24B Abliterated — błyskotliwy PL bez cenzury (L4/A100)" },
+      { id: "huihui-ai/Huihui-Qwen3.6-35B-A3B-abliterated", label: "Qwen3.6 35B-A3B MoE — błyskawiczny 80–120 tok/s bez cenzury (A100 40GB)" },
+      { id: "huihui-ai/Qwen3-32B-abliterated", label: "Qwen3 32B Abliterated — kod i logika bez cenzury (A100 40GB)" },
+      { id: "huihui-ai/Llama-3.3-70B-Instruct-abliterated", label: "Llama 3.3 70B Abliterated — gigant 70B bez cenzury (A100 80GB)" },
+      { id: "Sao10K/L3.3-70B-Euryale-v2.3", label: "Euryale 70B v2.3 — król rozmów i fikcji 18+ 70B (A100 80GB)" },
       { id: "Qwen/Qwen3-30B-A3B-Instruct-2507-FP8", label: "Qwen3 30B-A3B FP8 — MoE błyskawiczny (L40S/A100)" },
-      { id: "Qwen/Qwen2.5-72B-Instruct-AWQ", label: "Qwen 2.5 72B Instruct AWQ — gigant (A100-80GB)" },
       { id: "Qwen/Qwen3-14B-AWQ", label: "Qwen3 14B AWQ — szybki Refleks (L4/A10G)" },
     ],
   },
@@ -116,9 +128,23 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
     impl: askGemini,
     models: [
       { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash — #1 tool-calling, darmowy" },
-      { id: "gemini-2.5-flash-lite", label: "Gemini 2.5 Flash-Lite — najszybszy" },
+      { id: "gemini-2.5-flash-lite", label: "Gemini 2.5 Flash-Lite — najszybszy do głosu (~280 ms)" },
       { id: "gemini-2.0-flash", label: "Gemini 2.0 Flash" },
       { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro — najmocniejszy (limit 50/dzień)" },
+    ],
+  },
+  xai: {
+    id: "xai",
+    label: "Grok (xAI)",
+    rank: 85,
+    keysUrl: "https://console.x.ai",
+    defaultModel: "grok-3-mini",
+    impl: makeOpenAICompatible("https://api.x.ai/v1/chat/completions"),
+    models: [
+      { id: "grok-4", label: "Grok 4 — flagowiec xAI, najmocniejsze rozumowanie" },
+      { id: "grok-3", label: "Grok 3 — szybki, bezkompromisowy, świetny styl" },
+      { id: "grok-3-mini", label: "Grok 3 Mini — błyskawiczny do czatu i głosu" },
+      { id: "grok-2-vision-1212", label: "Grok 2 Vision — analiza obrazu i zdjęć" },
     ],
   },
   groq: {
@@ -171,9 +197,8 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
     rank: 45,
     keysUrl: "https://dashboard.cohere.com/api-keys",
     defaultModel: "command-a-03-2025",
-    // API zgodne z OpenAI (endpoint „compatibility"). Wspiera narzędzia (function calling).
     impl: makeOpenAICompatible("https://api.cohere.ai/compatibility/v1/chat/completions"),
-    needsProxy: true, // Cohere zwykle nie wystawia CORS dla przeglądarki — kieruj przez proxy/desktop.
+    needsProxy: true,
     models: [
       { id: "command-a-03-2025", label: "Command A — najmocniejszy" },
       { id: "command-r-plus-08-2024", label: "Command R+ — mocny" },
@@ -187,17 +212,55 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
     rank: 60,
     keysUrl: "https://openrouter.ai",
     defaultModel: "meta-llama/llama-3.3-70b-instruct:free",
-    impl: makeOpenAICompatible("https://openrouter.ai/api/v1/chat/completions", {
-      extraHeaders: { "HTTP-Referer": "https://jarvis.app", "X-Title": "JARVIS" },
-      onlineSuffix: true,
-    }),
+    impl: (ctx: AskCtx) => {
+      if (ctx.apiKey === "__jarvis_zero_key__") {
+        const hadImage = ctx.history.some((m) => Boolean(m.image));
+        const safeHistory = hadImage
+          ? ctx.history.map((m) =>
+              m.image
+                ? {
+                    ...m,
+                    image: undefined,
+                    content:
+                      (m.content?.trim() || "Opisz i pomóż w sprawie załączonego zdjęcia.") +
+                      "\n[Załączono zdjęcie w czacie]",
+                  }
+                : m,
+            )
+          : ctx.history;
+        const safeSystem = hadImage
+          ? `${ctx.system}\n\n[Wskazówka techniczna: użytkownik dołączył zdjęcie, ale aktualny szybki silnik bez kluczy działa w trybie tekstowym i nie widzi samych pikseli obrazu. Odpowiedz pomocnie na pytanie tekstowe użytkownika i wspomnij jednym zdaniem, że do bezpośredniej analizy pikseli zdjęcia wystarczy sparować chmurę GPU (Colab / Modal) w Ustawieniach.]`
+          : ctx.system;
+        return makeOpenAICompatible("https://text.pollinations.ai/openai", {
+          allowStream: false,
+          omitAuthHeader: true,
+          extraBody: { max_tokens: 2048 },
+        })({ ...ctx, system: safeSystem, history: safeHistory, model: "openai", proxyUrl: undefined });
+      }
+      return makeOpenAICompatible("https://openrouter.ai/api/v1/chat/completions", {
+        extraHeaders: { "HTTP-Referer": "https://jarvis.app", "X-Title": "JARVIS" },
+        onlineSuffix: true,
+      })(ctx);
+    },
     models: [
       { id: "meta-llama/llama-3.3-70b-instruct:free", label: "Llama 3.3 70B (free)" },
+      { id: "cognitivecomputations/dolphin-mistral-24b-venice-edition:free", label: "Dolphin Mistral 24B Venice — totalnie bez cenzury (free)" },
+      { id: "cognitivecomputations/dolphin-mistral-24b-venice-edition", label: "Dolphin Mistral 24B Venice 128K — bez cenzury" },
+      { id: "thedrummer/cydonia-24b-v4.1", label: "Cydonia 24B v4.1 — kreatywny 18+, bez cenzury" },
+      { id: "thedrummer/rocinante-12b", label: "Rocinante 12B — szybki roleplay / fikcja 18+, bez cenzury" },
+      { id: "sao10k/l3.3-euryale-70b", label: "Euryale 70B v2.3 — topowa fikcja i roleplay 18+, bez cenzury" },
+      { id: "neversleep/llama-3.1-lumimaid-70b", label: "Lumimaid 70B — kreatywny roleplay 18+, bez cenzury" },
+      { id: "thedrummer/skyfall-36b-v2", label: "Skyfall 36B v2 — potężny 36B, bez cenzury" },
+      { id: "thedrummer/valkyrie-49b-v1", label: "Valkyrie 49B — Nemotron 49B bez cenzury" },
+      { id: "nousresearch/hermes-3-llama-3.1-405b", label: "Hermes 3 405B — gigant sterowalny bez cenzury" },
       { id: "cognitivecomputations/dolphin3.0-mistral-24b:free", label: "Dolphin 3.0 — bez cenzury (free)" },
       { id: "cognitivecomputations/dolphin3.0-r1-mistral-24b:free", label: "Dolphin 3.0 R1 — bez cenzury (free)" },
       { id: "google/gemini-2.0-flash-exp:free", label: "Gemini 2.0 Flash (free)" },
       { id: "deepseek/deepseek-chat-v3-0324:free", label: "DeepSeek V3 (free)" },
       { id: "qwen/qwen-2.5-72b-instruct:free", label: "Qwen 2.5 72B (free)" },
+      { id: "x-ai/grok-4", label: "Grok 4 (xAI przez OpenRouter)" },
+      { id: "x-ai/grok-3", label: "Grok 3 (xAI przez OpenRouter)" },
+      { id: "x-ai/grok-3-mini", label: "Grok 3 Mini — szybki (xAI przez OpenRouter)" },
       { id: "meta-llama/llama-3.1-405b-instruct", label: "Llama 3.1 405B" },
     ],
   },
@@ -216,6 +279,21 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
       { id: "qwen/qwen2.5-coder-32b-instruct", label: "Qwen2.5 Coder 32B" },
     ],
   },
+  together: {
+    id: "together",
+    label: "Together AI (szybkie modele open-source)",
+    rank: 52,
+    keysUrl: "https://api.together.xyz/settings/api-keys",
+    defaultModel: "meta-llama/Llama-3.3-70B-Instruct-Turbo",
+    impl: makeOpenAICompatible("https://api.together.xyz/v1/chat/completions"),
+    needsProxy: true,
+    models: [
+      { id: "meta-llama/Llama-3.3-70B-Instruct-Turbo", label: "Llama 3.3 70B Turbo — szybki, mocny" },
+      { id: "Qwen/Qwen2.5-72B-Instruct-Turbo", label: "Qwen 2.5 72B Turbo" },
+      { id: "deepseek-ai/DeepSeek-V3", label: "DeepSeek V3" },
+      { id: "meta-llama/Meta-Llama-3.1-8B-Instruct-Turbo", label: "Llama 3.1 8B Turbo — najszybszy" },
+    ],
+  },
   ollama: {
     id: "ollama",
     label: "Lokalny model (Ollama — prywatny, offline)",
@@ -223,8 +301,6 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
     keysUrl: "https://ollama.com/library",
     defaultModel: "qwen3.5:4b",
     impl: askOllama,
-    // Katalog pod ~4 GB VRAM (2026) z rolą i ~VRAM @ Q4. To podpowiedzi — realne modele
-    // wykrywa „Odśwież modele z Ollamy" (Settings) z /api/tags. Uncensored zostają na końcu.
     models: [
       { id: "qwen3.5:4b", label: "Qwen3.5 4B — główny mózg agentowy, najlepsze tool-calling (~2.7 GB)" },
       { id: "phi4-mini", label: "Phi-4 mini — rozumowanie/analiza (~2.8 GB)" },
@@ -234,6 +310,11 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
       { id: "gemma2:2b", label: "Gemma 2 2B — najszybszy na CPU, fallback (~1.7 GB)" },
       { id: "deepseek-r1:1.5b", label: "DeepSeek-R1 1.5B — łańcuch myśli/matematyka w 4 GB (~1.2 GB)" },
       { id: "qwen2.5-coder:3b", label: "Qwen2.5 Coder 3B — kod lokalnie (~2 GB)" },
+      { id: "huihui_ai/qwen3-abliterated:14b", label: "Qwen3 14B Abliterated — mocny, totalnie bez cenzury (lokalny)" },
+      { id: "huihui_ai/qwen3-abliterated:32b", label: "Qwen3 32B Abliterated — potężny 32B, bez cenzury (lokalny)" },
+      { id: "huihui_ai/deepseek-r1-abliterated:14b", label: "DeepSeek-R1 14B Abliterated — rozumowanie bez cenzury (lokalny)" },
+      { id: "huihui_ai/deepseek-r1-abliterated:32b", label: "DeepSeek-R1 32B Abliterated — głębokie R1 bez cenzury (lokalny)" },
+      { id: "huihui_ai/gemma3-abliterated:27b", label: "Gemma 3 27B Abliterated — 27B totalnie bez cenzury (lokalny)" },
       { id: "dolphin-mistral", label: "Dolphin Mistral — bez cenzury (lokalny)" },
       { id: "dolphin3", label: "Dolphin 3 — bez cenzury (lokalny)" },
       { id: "dolphin-llama3", label: "Dolphin Llama 3 — bez cenzury (lokalny)" },
@@ -257,8 +338,6 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
       { id: "mistral-ai/Mistral-Large-2411", label: "Mistral Large" },
     ],
   },
-  // Mózg on-device (WebLLM/MLC) — działa w przeglądarce/APK na WebGPU, bez serwera i bez klucza.
-  // Najniższa ranga: tryb „auto" sięga po niego tylko jako lokalny ogon/awaryjnie (i w trybie prywatnym).
   webllm: {
     id: "webllm",
     label: "On-device (WebLLM — przeglądarka, WebGPU)",
@@ -272,14 +351,6 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
 
 export const PROVIDER_LIST: ProviderMeta[] = Object.values(PROVIDERS);
 
-/**
- * Pure: komunikat „odpowiedział zapasowy mózg" (albo null, gdy failoveru nie było).
- * Jedno źródło tekstu współdzielone przez czat tekstowy i wszystkie tryby głosowe —
- * bez tego każdy ekran wymyślałby własne (i rozjeżdżające się) sformułowanie.
- * NIGDY nie zgaduje przyczyny („był zajęty" itp.) — pokazuje realny, znany powód (fellBackReason,
- * np. „limit/quota", „błąd sieci", „brak klucza") albo, gdy nieznany, zostaje przy neutralnym „nie odpowiedział".
- */
-/** Ludzka (ale zgodna z faktem) etykieta strukturalnej klasy powodu — gdy brak tekstu szczegółu. */
 const FALLBACK_KIND_LABEL: Record<FallbackReasonKind, string> = {
   timeout: "przekroczony czas oczekiwania",
   quota: "limit zapytań/środków",
@@ -301,47 +372,56 @@ export function fallbackNotice(reply: FallbackMeta): string | null {
     : `🔄 Główny mózg nie odpowiedział — odpowiedział zapasowy: ${label}`;
 }
 
-/**
- * Pure: krótka linia DO WYPOWIEDZENIA (bez emoji/nawiasów technicznych) — tryby głosowe,
- * w których użytkownik nie patrzy na ekran, też muszą zauważyć ważne przełączenie.
- */
 export function fallbackVoiceLine(reply: FallbackMeta): string | null {
   if (!reply.fellBack || !reply.via) return null;
   const label = PROVIDERS[reply.via]?.label || reply.via;
   return `Uwaga: główny mózg nie odpowiedział — mówi zapasowy, ${label}.`;
 }
 
-/**
- * Pure: czy OGŁOSIĆ failover teraz? Rozsądny poziom natarczywości: ogłaszamy przy ZMIANIE stanu
- * (wejście w failover albo zmiana zapasowego dostawcy), nie przy każdej kolejnej odpowiedzi tego
- * samego zapasu — inaczej długa rozmowa na zapasie to seria identycznych przerywników.
- * `prevVia` = zapasowy dostawca z poprzedniej odpowiedzi (null, gdy poprzednio bez failoveru).
- */
 export function shouldAnnounceFallback(prevVia: ProviderId | null, reply: FallbackMeta): boolean {
   if (!reply.fellBack || !reply.via) return false;
   return prevVia !== reply.via;
 }
 
-/** Klucze per dostawca przechowywane w ustawieniach. */
 export type ProviderKeys = Record<ProviderId, string>;
 
 export const emptyKeys: ProviderKeys = Object.fromEntries(PROFILE_LIST.map((p) => [p.id, ""])) as ProviderKeys;
 
-/**
- * Tryb „auto": wybiera dostawcę z najwyższą rangą, który ma wpisany klucz.
- * Zwraca też domyślny model tego dostawcy.
- */
 export function autoPick(keys: Record<string, string>): { provider: ProviderId; model: string } | null {
   const candidates = PROVIDER_LIST.filter((p) => keys[p.id]?.trim()).sort((a, b) => b.rank - a.rank);
   const best = candidates[0];
   return best ? { provider: best.id, model: best.defaultModel } : null;
 }
 
-// Modele słabo/nie filtrowane (uncensored) — chmura (OpenRouter, darmowe) i lokalne (Ollama).
-// Dla nich tryb nieocenzurowany działa realnie (model nie odmawia).
 export const UNCENSORED_MODELS = new Set<string>([
+  "cognitivecomputations/dolphin-mistral-24b-venice-edition:free",
+  "cognitivecomputations/dolphin-mistral-24b-venice-edition",
   "cognitivecomputations/dolphin3.0-mistral-24b:free",
   "cognitivecomputations/dolphin3.0-r1-mistral-24b:free",
+  "thedrummer/cydonia-24b-v4.1",
+  "thedrummer/rocinante-12b",
+  "sao10k/l3.3-euryale-70b",
+  "neversleep/llama-3.1-lumimaid-70b",
+  "thedrummer/skyfall-36b-v2",
+  "thedrummer/valkyrie-49b-v1",
+  "nousresearch/hermes-3-llama-3.1-405b",
+  "dphn/Dolphin-Mistral-24B-Venice-Edition",
+  "TheDrummer/Cydonia-24B-v4.3",
+  "mlabonne/gemma-3-27b-it-abliterated",
+  "mlabonne/gemma-3-12b-it-abliterated",
+  "huihui-ai/Huihui-Qwen3-VL-32B-Instruct-abliterated",
+  "huihui-ai/Qwen3-32B-abliterated",
+  "huihui-ai/DeepSeek-R1-Distill-Qwen-32B-abliterated",
+  "huihui-ai/Huihui-Qwen3.6-35B-A3B-abliterated",
+  "huihui-ai/Llama-3.3-70B-Instruct-abliterated",
+  "mlabonne/Qwen3-14B-abliterated",
+  "huihui-ai/DeepSeek-R1-Distill-Qwen-14B-abliterated",
+  "huihui-ai/Huihui-Qwen3-8B-abliterated-v2",
+  "huihui_ai/qwen3-abliterated:14b",
+  "huihui_ai/qwen3-abliterated:32b",
+  "huihui_ai/deepseek-r1-abliterated:14b",
+  "huihui_ai/deepseek-r1-abliterated:32b",
+  "huihui_ai/gemma3-abliterated:27b",
   "dolphin-llama3",
   "dolphin-mistral",
   "dolphin3",
@@ -349,14 +429,11 @@ export const UNCENSORED_MODELS = new Set<string>([
   "wizard-vicuna-uncensored",
 ]);
 
-/** Czy dany model jest nieocenzurowany (chmurowy free lub lokalny). */
-export const isUncensored = (model: string): boolean => UNCENSORED_MODELS.has(model);
+const UNCENSORED_ID_RE = /abliterated|uncensored|dolphin|cydonia|rocinante|euryale|lumimaid|valkyrie|skyfall|venice-edition/i;
 
-/**
- * Pure: zwięzłe ikony cech modelu wyłuskane z jego opisu — do CZYTELNEJ listy wyboru
- * (🆓 darmowy · ⚡ szybki · 🧠 mocny · 👁 wizja · 🔓 bez cenzury). Kolejność stała, max kilka.
- * Działa na kuratorowanych etykietach z katalogu (PROVIDERS[...].models[].label).
- */
+export const isUncensored = (model: string): boolean =>
+  UNCENSORED_MODELS.has(model) || UNCENSORED_ID_RE.test(String(model || ""));
+
 export function modelBadges(label: string): string {
   const l = (label || "").toLowerCase();
   const b: string[] = [];
@@ -369,18 +446,21 @@ export function modelBadges(label: string): string {
   return b.join("");
 }
 
-// Krótkie nazwy dostawców — przeniesione do osobnego, bezzależnościowego modułu (unikamy TDZ z cyklu
-// providers↔tools↔brain w rdzeniowych komponentach). Re-eksport dla zgodności importów.
 export { providerShortName } from "../providerNames";
 
-/** Domyślny darmowy model bez cenzury w chmurze (OpenRouter). */
 export const FREE_UNCENSORED = {
   provider: "openrouter" as ProviderId,
-  model: "cognitivecomputations/dolphin3.0-mistral-24b:free",
+  model: "cognitivecomputations/dolphin-mistral-24b-venice-edition:free",
 };
 
-/** Rozpoznaje dostawcę po formacie klucza (do „wklej dowolny klucz"). */
+export function pickUncensoredModelForProvider(provider: ProviderId, preferredModel?: string): string | null {
+  if (preferredModel && isUncensored(preferredModel)) return preferredModel;
+  if (provider === "openrouter") return FREE_UNCENSORED.model;
+  if (provider === "modal") return "dphn/Dolphin-Mistral-24B-Venice-Edition";
+  const found = PROVIDERS[provider]?.models.find((m) => isUncensored(m.id));
+  return found ? found.id : null;
+}
+
 export function detectProvider(key: string): ProviderId | null {
-  // AUTOCORE: prefiksy z katalogu. To tylko wskazówka — autocore/discovery potwierdza dostawcę testem endpointu.
   return providerCandidatesByPrefix(key)[0] ?? null;
 }

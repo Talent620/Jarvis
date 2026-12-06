@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-01T22:44:18.043Z",
+  "taskId": "colab-stability-uncensored-readability",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "c29aaab",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Naprawa rozłączania Google Colab (HTTP/2 cloudflared, Tunnel Watchdog, SSE keepalive, vLLM max_tokens clamp, 3-strike histereza heartbeatu, wyższe domyślne limity sesji/idle), naprawa błędów OpenRouter (:free:online i No endpoints found that support tool use), priorytet modeli bez cenzury z 1-klik 🔓 18+ i zachowaniem granic bezpieczeństwa, poprawa czytelności UI oraz 6 testów integracyjnych (400/400 plików, 3373/3373 testów PASS)",
+  "changedFiles": [
+    "JARVIS_COLAB_LIVE_PHONE.ipynb",
+    "JARVIS_LIVE_COLAB.ipynb",
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "project-memory/reports/test.json",
+    "roject-memory/CURRENT_STATE.json",
+    "src/App.tsx",
+    "src/lib/aiHelpers.ts",
+    "src/lib/autoSetup.ts",
+    "src/lib/brain.ts",
+    "src/lib/colabConnect.ts",
+    "src/lib/colabTelemetry.ts",
+    "src/lib/modelHub.ts",
+    "src/lib/providers/openai.ts",
+    "src/lib/providers/registry.ts",
+    "src/styles/index.css",
+    "tests/colabStabilityUncensoredAutonomy.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npm run memory:check",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "STALE",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "c29aaabee228088ed65a4f9845add9f212be7963",
+      "reportDigest": "1218adb27360a77f6c9ff9a800f99f6737f732ca58b694315a20abf5280db118",
+      "finishedAt": "2026-12-01T22:36:36.658Z",
+      "summary": "raport z commita c29aaab, HEAD to a254120 — kod się różni · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "c29aaabee228088ed65a4f9845add9f212be7963",
+      "reportDigest": "188c08a53414dfc754d413bf44861538e7a30f670568e1932b8a94b1cb7e254b",
+      "finishedAt": "2026-12-01T22:37:02.061Z",
+      "summary": "raport z commita c29aaab, HEAD to a254120 — kod się różni"
+    },
+    {
+      "check": "test",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "c29aaabee228088ed65a4f9845add9f212be7963",
+      "reportDigest": "bae0eae83f799357fa81140c73264f941fe1188de7b7c7918cc7f243e470fee1",
+      "finishedAt": "2026-12-01T22:42:49.676Z",
+      "summary": "raport z commita c29aaab, HEAD to a254120 — kod się różni · Test Files  400 passed (400) · Tests  3373 passed (3373)"
+    },
+    {
+      "check": "build",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "c29aaabee228088ed65a4f9845add9f212be7963",
+      "reportDigest": "9b356d372a198478233b8eac3be317880eff1b3d4b2d781fcfe6feab865f3767",
+      "finishedAt": "2026-12-01T22:43:38.060Z",
+      "summary": "raport z commita c29aaab, HEAD to a254120 — kod się różni · built in 16.02s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Opcjonalnie zbudować świeży Release Android APK i Ubuntu .deb/.AppImage na feat/jarvis-live-voice oraz przejść do Fali 1 scalania JARVIS-a (Command Center sidebar + SplitView)",
+  "relatedDecisions": [],
+  "redactions": 0
+}

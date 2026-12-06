@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-04T13:16:36.283Z",
+  "taskId": "gemini-live-api-and-hud-integration",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "ffdee53",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Gemini Live: auto-sync 8 kluczy Google, filtrowanie modeli bidi (gemini-4-live/3.8-live/3.1-flash-live), rotacja kluczy z cooldownem przy limicie, fallback studioKeys, zachowanie tokenow jcolab_/jvllm_, przycisk Gemini Live w HUD z pomiarem TTFA, poprawki po recenzji.",
+  "changedFiles": [
+    "HANGELOG.md",
+    "project-memory/CURRENT_STATE.json",
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "project-memory/reports/test.json",
+    "src/App.tsx",
+    "src/components/LiveOverlay.tsx",
+    "src/lib/colabAutoLauncher.ts",
+    "src/lib/geminiCapabilities.ts",
+    "src/lib/keys.ts",
+    "src/lib/liveVoice.ts",
+    "tests/liveNativeAudioEngine.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npm test",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "PASS",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "ffdee535c1c80fcc81c1b70f697cad2c4a3cb234",
+      "reportDigest": "fc7c468c34d66fd4bd5e3ab5dce5542c65ddb9c2d9fd462a3890ca99cb7d4c0f",
+      "finishedAt": "2026-12-04T13:06:19.404Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "ffdee535c1c80fcc81c1b70f697cad2c4a3cb234",
+      "reportDigest": "9738a868b291a33deefa9acdb71cc522648c24e3db00bc6c83dd8f2381557dd9",
+      "finishedAt": "2026-12-04T13:07:05.725Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · ✖ 1 problem (0 errors, 1 warning)"
+    },
+    {
+      "check": "test",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "ffdee535c1c80fcc81c1b70f697cad2c4a3cb234",
+      "reportDigest": "16706cb592828e4b8c533bdba4d1bd1535fd64c174e994d439f7a4178d92f506",
+      "finishedAt": "2026-12-04T13:13:42.946Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Test Files  413 passed (413) · Tests  3532 passed (3532)"
+    },
+    {
+      "check": "build",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "ffdee535c1c80fcc81c1b70f697cad2c4a3cb234",
+      "reportDigest": "a93796b04ad7a1d767eb5de65a43e55fa485915cc4fd7526eb95fb50aaf54fb8",
+      "finishedAt": "2026-12-04T13:14:36.985Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · built in 17.10s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Zainstalowac nowy APK i sprawdzic plakietke Gemini Live oraz TTFA na telefonie.",
+  "relatedDecisions": [],
+  "redactions": 0
+}

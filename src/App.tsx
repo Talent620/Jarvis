@@ -1,32 +1,48 @@
 import { formatGoalProgress, isGoalProgressRequest } from "./lib/goalProgress";
 import { loadGoalsNewestFirst } from "./lib/goalRuntime";
-import InterfaceSwitch from "./components/InterfaceSwitch";
+import { handleVoiceOrChatGoalCommand } from "./lib/goalVoiceBridge";
+import { getActiveGoalIds, stopAllGoals } from "./lib/goalControl";
+import { isStopCommand } from "./lib/controlCommand";
+import { parseLocalToolCommand } from "./lib/localToolCommands";
+import { runTool } from "./lib/tools";
+import { Bell, Download, EyeOff, LayoutGrid, Orbit, PanelRight, Phone, Plus, Settings, ShieldCheck, Square } from "lucide-react";
 import { applyInterfaceCommand } from "./lib/interfaceMode";
-import { lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { CommandItem } from "./lib/commandPalette";
 import type { GrowthContext } from "./lib/growthContext";
 import type { SettingsTab } from "./lib/settingsModel";
 import Orb, { type OrbState } from "./components/Orb";
+import Hologram from "./components/Hologram";
 import Conversation from "./components/Conversation";
 import Composer from "./components/Composer";
+import CommandRail, { type SplitTab } from "./components/CommandRail";
+const SplitWorkspace = lazy(() => import("./components/SplitWorkspace"));
+const NeuralGalaxy = lazy(() => import("./components/NeuralGalaxy"));
+const IntegrationsHub = lazy(() => import("./components/IntegrationsHub"));
 const SettingsPanel = lazy(() => import("./components/Settings"));
 const Panels = lazy(() => import("./components/Panels"));
-import LiveOverlay from "./components/LiveOverlay";
+const LiveOverlay = lazy(() => import("./components/LiveOverlay"));
 const ChatHistory = lazy(() => import("./components/ChatHistory"));
 const Projects = lazy(() => import("./components/Projects"));
 const Journal = lazy(() => import("./components/Journal"));
 const SalesCrm = lazy(() => import("./components/SalesCrm"));
 const GrowthDayPanel = lazy(() => import("./components/GrowthDayPanel"));
 const GoalStatusPanel = lazy(() => import("./components/GoalStatusPanel"));
+const ForgeWorkspace = lazy(() => import("./components/ForgeWorkspace"));
+const UpdateModal = lazy(() => import("./components/UpdateModal"));
+const FlowCockpit = lazy(() => import("./components/FlowCockpit"));
+const GuardianSoulModal = lazy(() => import("./components/GuardianSoulModal"));
 const MoneyHub = lazy(() => import("./components/MoneyHub"));
 const FinancialDashboard = lazy(() => import("./components/FinancialDashboard"));
 const Help = lazy(() => import("./components/Help"));
 const More = lazy(() => import("./components/More"));
 import Boot from "./components/Boot";
 import BossFab from "./components/BossFab";
-import LockScreen from "./components/LockScreen";
+const LockScreen = lazy(() => import("./components/LockScreen"));
 import Onboarding, { needsOnboarding } from "./components/Onboarding";
-import LicenseGate from "./components/LicenseGate";
+const LicenseGate = lazy(() => import("./components/LicenseGate"));
+const UbuntuQrBridgeModal = lazy(() => import("./components/UbuntuQrBridgeModal"));
+const ModelWarehouseModal = lazy(() => import("./components/ModelWarehouseModal"));
 import { checkActivation, licenseRequired, licenseStatus, licenseExpiryNudge, type LicenseInfo } from "./lib/license";
 const HeadsetMode = lazy(() => import("./components/HeadsetMode"));
 import { watchHeadset } from "./lib/headset";
@@ -45,6 +61,25 @@ import { useWatchdog } from "./hooks/useWatchdog";
 import { valueToday, prettyMinutes } from "./lib/valueLog";
 import { rememberFact } from "./lib/memory";
 import { autoPlanDaily, autoPlanSummary } from "./lib/autoPlan";
+import {
+  getColabAutoState,
+  hasColabApiCredentials,
+  maybeAutoStartColabInBackground,
+  resumeColabBootIfNeeded,
+  stopActiveColabRuntime,
+  subscribeColabAutoState,
+  syncKeysFromGoogleAccount,
+  type ColabAutoState,
+} from "./lib/colabAutoLauncher";
+import {
+  connectModalFromInput,
+  getModalStatus,
+  resumeModalWakeIfNeeded,
+  subscribeModalStatus,
+  type ModalRuntimeStatus,
+} from "./lib/modalControl";
+const ColabAutoControlCard = lazy(() => import("./components/ColabAutoControlCard"));
+const ModalControlCard = lazy(() => import("./components/ModalControlCard"));
 import { notifySummary } from "./lib/notifyCenter";
 import { startGeneration, cancelGeneration, isCurrent } from "./lib/generation";
 import { nextNudge, markShown, type NudgeScreen } from "./lib/proactive";
@@ -54,13 +89,14 @@ import { refreshResumableGoals } from "./lib/goalResume";
 import { recordActiveDay } from "./lib/habit";
 import { nextTip, recordTipShown, contextualTipNow, dailyDigestNow, recordDigestShown, type Tip } from "./lib/tips";
 import TipBubble from "./components/TipBubble";
-import PermissionDialog from "./components/PermissionDialog";
+const PermissionDialog = lazy(() => import("./components/PermissionDialog"));
 import { lockIsSet } from "./lib/lock";
 
 const Gadgets = lazy(() => import("./components/Gadgets"));
 const HudVision = lazy(() => import("./components/HudVision"));
 const Studio = lazy(() => import("./components/Studio"));
 const SystemStatus = lazy(() => import("./components/SystemStatus"));
+const ArturCloudControl = lazy(() => import("./components/ArturCloudControl"));
 const CostPanel = lazy(() => import("./components/CostPanel"));
 const MemoryCenter = lazy(() => import("./components/MemoryCenter"));
 const AuditLog = lazy(() => import("./components/AuditLog"));
@@ -84,7 +120,9 @@ import { mcpManager } from "./lib/mcp";
 import { setConsentHandler, setStepListener, type ConsentRequest } from "./lib/permissions";
 import { startBackgroundWake } from "./lib/wakeword";
 import { Capacitor } from "@capacitor/core";
+import { App as CapApp } from "@capacitor/app";
 import { StatusBar, Style } from "@capacitor/status-bar";
+import { resolveBackAction, shouldExitOnBack, hapticTap, type AndroidBackState } from "./lib/androidNative";
 
 type PendingConsent = { req: ConsentRequest; resolve: (d: { allow: boolean; remember: boolean }) => void };
 import { askJarvis, resolveProvider, hasUsableBrain } from "./lib/brain";
@@ -102,39 +140,99 @@ import { PERSONALITY_MODES, parseVoicePersonalityCommand, type PersonalityMode }
 import { parseNaradaCommand, runExpertCouncil } from "./lib/expertCouncil";
 import { parseLiveVisionCommand, runLiveVision } from "./lib/liveVision";
 import { missionQueue, parseBackgroundMissionCommand, type QueuedMission } from "./lib/missionQueue";
-import Guardian from "./components/Guardian";
-import Mind from "./components/Mind";
+const Guardian = lazy(() => import("./components/Guardian"));
+const Mind = lazy(() => import("./components/Mind"));
 const GoalRunner = lazy(() => import("./components/GoalRunner"));
 const CommandPalette = lazy(() => import("./components/CommandPalette"));
 const Recall = lazy(() => import("./components/Recall"));
 const BossMode = lazy(() => import("./components/BossMode"));
-import { guardianAutoHeal } from "./lib/guardian";
-import { guardianScan } from "./lib/guardianAgents";
-import { checkForUpdate, applyUpdate } from "./lib/updater";
+import { checkForUpdate, buildLocalTime, type UpdateInfo } from "./lib/updater";
 import { topPredictions } from "./lib/predict";
-import { runProspecting } from "./lib/prospect";
 import { syncFromSalesOs, shouldAutoSyncSalesOs } from "./lib/salesOs";
-import { processPendingSiteOsCommands } from "./lib/siteOs";
-import { currentBrainMode } from "./lib/brainMode";
+import { processPendingSiteOsCommands, subscribeSiteOsEvents } from "./lib/siteOs";
 import { createListener, isSpeechSupported, loadVoices, speak, stopSpeaking, checkPinnedVoice, setVoiceUnavailableHandler, type VoiceListener, type VoiceUnavailableInfo } from "./lib/voice";
-import { capturePhoto } from "./lib/camera";
+import { capturePhoto, readImageFile } from "./lib/camera";
 import { captureScreen, desktop, isDesktop, watchClipboard } from "./lib/desktop";
+const OmniPilotHud = lazy(() => import("./components/OmniPilotHud").then((m) => ({ default: m.OmniPilotHud })));
 import ScreenBoundary from "./components/ScreenBoundary";
+import PromptModal from "./components/PromptModal";
+import { requestPrompt } from "./lib/promptDialog";
 import { getWeather } from "./lib/weather";
 import { buildChiefBriefing, formatBriefing } from "./lib/chiefOfStaff";
 import { maybePrewarm, warmNow } from "./lib/prewarm";
 import { feedback, buzz, cue } from "./lib/feedback";
 import { ensureNotifPerms, notify } from "./lib/notifications";
-import { registerIntents } from "./lib/intents";
+import { registerIntents, extractColabPairingUrl } from "./lib/intents";
+import { COLAB_NOTEBOOK_URL } from "./lib/jarvisLiveClient";
+import { primaryKey } from "./lib/keys";
+import { resolveGeminiLiveModels } from "./lib/geminiCapabilities";
+import {
+  checkActiveColabHealth,
+  connectColabFromClipboard,
+  connectColabFromInput,
+  describeActiveBrain,
+  disconnectColab,
+  dismissClipboardColabSuggestion,
+  getColabStatus,
+  isColabConfigured,
+  subscribeColabStatus,
+  tryAutonomousColabDiscovery,
+  type ColabRuntimeStatus,
+} from "./lib/colabConnect";
+import {
+  getColabUsageSummary,
+  setActualColabBalance,
+  setColabBudgetConfig,
+  subscribeColabTelemetry,
+  type ColabUsageSummary,
+} from "./lib/colabTelemetry";
+import {
+  formatFreshnessAge,
+  getLiveModelStatuses,
+  probeAllConfiguredModelsLive,
+  subscribeLiveModelStatuses,
+  type LiveModelsSnapshot,
+} from "./lib/liveModelStatus";
+import {
+  applyQuickModelChoice,
+  fetchColabModelCatalog,
+  listReadyQuickModels,
+  switchColabModelLive,
+  type ColabCatalogItem,
+} from "./lib/modelHub";
+import {
+  connectAnything,
+  looksLikeConnectInput,
+  runAutonomousZeroFrictionSetup,
+  runSilentBootAutoHeal,
+  selectBestWorkingBrainOneClick,
+} from "./lib/autoSetup";
+import {
+  activateBuiltInAiOneClick,
+  computeReadinessSnapshot,
+  ensureBrainReadyAutomatically,
+  evaluateFeatureGate,
+  markBrainRuntimeFailure,
+  markBrainVerifiedSuccess,
+  subscribeReadiness,
+  toPlainPolishIssue,
+  verifyActiveBrainLive,
+  type ReadinessSnapshot,
+} from "./lib/readinessGate";
+import { LIVE_PERSONA_LIST } from "./lib/liveConversationIntelligence";
 import { store, uid } from "./lib/store";
 import { brand } from "./lib/brand";
 import { isLocked as keysAreLocked } from "./lib/secretsVault";
-import UnlockKeys from "./components/UnlockKeys";
+const UnlockKeys = lazy(() => import("./components/UnlockKeys"));
 import { useStore } from "./hooks/useStore";
 import type { ChatMessage } from "./types";
 
 type PendingImage = { data: string; mediaType: string } | null;
 type SettingsRouteContext = { tab?: SettingsTab; anchor?: string };
+
+function localIsoDate(d = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 
 // Lokalne proaktywne powitanie (bez API) — pora dnia + krótki raport.
 function buildGreeting(): string {
@@ -143,7 +241,7 @@ function buildGreeting(): string {
   const now = new Date();
   const h = now.getHours();
   const part = h < 12 ? "Dzień dobry" : h < 18 ? "Dobre popołudnie" : "Dobry wieczór";
-  const today = now.toISOString().slice(0, 10);
+  const today = localIsoDate(now);
   const tasks = d.tasks.filter((t) => !t.done).length;
   const events = d.calendar.filter((e) => e.start.slice(0, 10) === today).length;
   const cards = dueCount();
@@ -222,6 +320,7 @@ export default function App() {
   const [micOn, setMicOn] = useState(false);
   const [liveId, setLiveId] = useState<string | null>(null);
   const [pendingImage, setPendingImage] = useState<PendingImage>(null);
+  const [externalDraft, setExternalDraft] = useState<{ id: number; text: string } | null>(null);
   const [pendingConsent, setPendingConsent] = useState<PendingConsent | null>(null);
   const [step, setStep] = useState<string | null>(null);
   const [councilStep, setCouncilStep] = useState<string | null>(null);
@@ -233,6 +332,70 @@ export default function App() {
   const showGrowthDay = route.screen === "growthDay"; const setShowGrowthDay = screenSetter("growthDay");
   const showCandidates = route.screen === "candidates"; const setShowCandidates = screenSetter("candidates");
   const showGoalStatus = route.screen === "goalStatus"; const setShowGoalStatus = screenSetter("goalStatus");
+  const showForge = route.screen === "forge"; const setShowForge = screenSetter("forge");
+  const showUpdate = route.screen === "update"; const setShowUpdate = screenSetter("update");
+  const showFlow = route.screen === "flow"; const setShowFlow = screenSetter("flow");
+  const showSoul = route.screen === "soul"; const setShowSoul = screenSetter("soul");
+  const showGalaxy = route.screen === "galaxy"; const setShowGalaxy = screenSetter("galaxy");
+  const showIntegrations = route.screen === "integrations"; const setShowIntegrations = screenSetter("integrations");
+  const [avatarMode, setAvatarMode] = useState<"orb" | "hologram">(() => {
+    try { return localStorage.getItem("jarvis.avatar.mode") === "hologram" ? "hologram" : "orb"; } catch { return "orb"; }
+  });
+  const selectAvatarMode = useCallback((mode: "orb" | "hologram") => {
+    setAvatarMode(mode);
+    try { localStorage.setItem("jarvis.avatar.mode", mode); } catch { /* ignore */ }
+  }, []);
+  const [railCollapsed, setRailCollapsed] = useState(() => {
+    try { return localStorage.getItem("jarvis.rail.collapsed") === "1"; } catch { return false; }
+  });
+  const [splitOpen, setSplitOpen] = useState(false);
+  const [splitTab, setSplitTab] = useState<SplitTab>("galaxy");
+  const [simpleUiMode, setSimpleUiMode] = useState(() => {
+    try { return localStorage.getItem("jarvis.ui.expert") !== "1"; } catch { return true; }
+  });
+  const toggleRailCollapsed = useCallback(() => {
+    setRailCollapsed((prev) => {
+      const next = !prev;
+      try { localStorage.setItem("jarvis.rail.collapsed", next ? "1" : "0"); } catch { /* ignore */ }
+      return next;
+    });
+  }, []);
+  const toggleSimpleUiMode = useCallback(() => {
+    setSimpleUiMode((prev) => {
+      const next = !prev;
+      try { localStorage.setItem("jarvis.ui.expert", next ? "0" : "1"); } catch { /* ignore */ }
+      toast(next ? "Tryb Prosty: czysty, spokojny interfejs" : "Tryb Ekspert: wszystkie przełączniki AI widoczne naraz");
+      return next;
+    });
+  }, []);
+  const toggleSplit = useCallback((targetTab?: SplitTab) => {
+    const isWide = typeof window !== "undefined" && window.innerWidth >= 1120;
+    if (!isWide) {
+      if (targetTab === "integrations") { openScreen("integrations"); return; }
+      if (targetTab === "tasks") { openScreen("tasks"); return; }
+      if (targetTab === "projects") { openScreen("projects"); return; }
+      if (targetTab === "pulse") { openScreen("growthDay"); return; }
+      if (targetTab === "gpu") {
+        dispatch({ type: "open", screen: "settings", ctx: { tab: "voice", anchor: "set-colab" } satisfies SettingsRouteContext });
+        return;
+      }
+      openScreen("galaxy");
+      return;
+    }
+    if (!targetTab) {
+      setSplitOpen((v) => !v);
+      return;
+    }
+    setSplitTab((curTab) => {
+      if (splitOpen && curTab === targetTab) {
+        setSplitOpen(false);
+        return curTab;
+      }
+      setSplitOpen(true);
+      return targetTab;
+    });
+  }, [openScreen, splitOpen]);
+  const [availableUpdate, setAvailableUpdate] = useState<UpdateInfo | null>(null);
   const [showCmd, setShowCmd] = useState(false);
   const showRecall = route.screen === "recall"; const setShowRecall = screenSetter("recall");
   const [recallSeed, setRecallSeed] = useState("");
@@ -250,14 +413,29 @@ export default function App() {
     setVoiceUnavailableHandler((info) => setVoiceIssue(info));
     return () => setVoiceUnavailableHandler(null);
   }, []);
-  // Skrót ⌘K / Ctrl+K — globalny.
+  // Skróty globalne: ⌘K / Ctrl+K (polecenia), Ctrl+B (pasek dowodzenia), Ctrl+\ (Split-View).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && (e.key === "k" || e.key === "K")) { e.preventDefault(); setShowCmd((v) => !v); }
+      if ((e.metaKey || e.ctrlKey) && (e.key === "k" || e.key === "K")) {
+        e.preventDefault();
+        setShowCmd((v) => !v);
+        return;
+      }
+      const tag = (e.target as HTMLElement | null)?.tagName || "";
+      const typing = tag === "INPUT" || tag === "TEXTAREA" || (e.target as HTMLElement | null)?.isContentEditable;
+      if (!typing && (e.metaKey || e.ctrlKey) && (e.key === "b" || e.key === "B")) {
+        e.preventDefault();
+        toggleRailCollapsed();
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key === "\\") {
+        e.preventDefault();
+        setSplitOpen((v) => !v);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [toggleRailCollapsed]);
   // 🩺 Watchdog Szefa (self-heal + alerty) — logika w useWatchdog (wydzielona z App.tsx).
   useWatchdog(() => setShowGuardian(true));
   const [online, setOnline] = useState(typeof navigator === "undefined" ? true : navigator.onLine);
@@ -266,6 +444,8 @@ export default function App() {
   const [keysLocked, setKeysLocked] = useState(keysAreLocked());
   const [clipSuggest, setClipSuggest] = useState<string>("");
   const [showVoice, setShowVoice] = useState(false);
+  const [showUbuntuQr, setShowUbuntuQr] = useState(false);
+  const [showModelWarehouse, setShowModelWarehouse] = useState(false);
   const showAdmin = route.screen === "admin"; const setShowAdmin = screenSetter("admin");
   const showCards = route.screen === "cards"; const setShowCards = screenSetter("cards");
   const showTranscribe = route.screen === "transcribe"; const setShowTranscribe = screenSetter("transcribe");
@@ -276,7 +456,11 @@ export default function App() {
   const showWhereToBuy = route.screen === "whereToBuy"; const setShowWhereToBuy = screenSetter("whereToBuy");
   const showShoppingList = route.screen === "shoppingList"; const setShowShoppingList = screenSetter("shoppingList");
   const [showNotifs, setShowNotifs] = useState(false);
+  const [popoverGpuTab, setPopoverGpuTab] = useState<"colab" | "modal">(() =>
+    getColabStatus().state === "online" ? "colab" : "modal",
+  );
   const showStatus = route.screen === "status"; const setShowStatus = screenSetter("status");
+  const showCloudControl = route.screen === "cloud-control"; const setShowCloudControl = screenSetter("cloud-control");
   const showCosts = route.screen === "costs"; const setShowCosts = screenSetter("costs");
   const showMemory = route.screen === "memory"; const setShowMemory = screenSetter("memory");
   const showAudit = route.screen === "audit"; const setShowAudit = screenSetter("audit");
@@ -308,18 +492,24 @@ export default function App() {
     const act = (id: string, title: string, icon: string, keywords = ""): CommandItem =>
       ({ id, title, icon, keywords, group: "Akcja", run: () => actionsRef.current[id]?.() });
     return [
+      open("galaxy", "Galaktyka 3D — Mapa Wiedzy", "🌌", "galaktyka 3d mapa wiedzy graf neural spatial swiat"),
+      open("integrations", "Centrum Połączeń i Integracji", "🔌", "integracje polaczenia ollama chmura browser bridge mcp poczta kalendarz"),
       open("settings", "Ustawienia", "⚙", "klucze model glos motyw konto api"),
       open("sales", "Pulpit Sprzedaży", "📈", "leady crm oferty klienci sprzedaz"),
       open("finance", "Finanse", "💰", "finanse projekty zysk marza cash flow kpi przychod faktury"),
       open("mail", "Wyślij e-mail", "✉", "mail email wyslij poczta oferta wiadomosc"),
       open("sent", "Wysłane", "📤", "wyslane maile skrzynka historia poczty"),
       open("brand", "Dusza Marki", "🎨", "marka brand ton kolory fonty styl spojnosc"),
-      open("goal", "🎯 Zleć cel", "🎯", "do-for-me projekt plan wieloetapowe cel"),
-      open("growthDay", "📅 Plan dnia", "📅", "plan dnia rekomendacje roi wzrost co dzis zrobic orchestrator"),
-      open("candidates", "🧲 Kandydaci leadów", "🧲", "kandydaci leady szukaj firmy osm import bez zapisu crm"),
-      open("goalStatus", "🎯 Cele (autonomia)", "🎯", "cele postep autonomia zatrzymaj wznow anuluj trwaly cel status"),
+      open("goal", "Zleć cel", "🎯", "do-for-me projekt plan wieloetapowe cel"),
+      open("growthDay", "Plan dnia", "📅", "plan dnia rekomendacje roi wzrost co dzis zrobic orchestrator"),
+      open("candidates", "Kandydaci leadów", "🧲", "kandydaci leady szukaj firmy osm import bez zapisu crm"),
+      open("goalStatus", "Cele (autonomia)", "🎯", "cele postep autonomia zatrzymaj wznow anuluj trwaly cel status"),
+      open("forge", "Jarvis Forge — autonomiczne programowanie", "⚒", "forge kod programowanie agent repo testy debug naprawa git"),
+      open("flow", "JARVIS Flow — Reżyser Skupienia", "⚡", "flow skupienie pomodoro focus parking mysli dzwiek szum alpha"),
+      open("soul", "Anioł Stróż & Kompas Życia", "🪽", "aniol stroz kompas zycia wartosci przymierze skarbiec zwyciestw kapsula czasu oddech motywacja"),
+      open("update", "Aktualizuj JARVIS (Ubuntu / Windows / Android)", "⬇", "aktualizuj aktualizacja pobierz appimage deb exe apk ota nowa wersja"),
       open("studio", "Studio Obrazów", "🎨", "zdjecia edycja generuj obraz foto"),
-      open("guardian", "Diagnoza i naprawa (dawny Strażnik)", "🩺", "napraw przyspiesz pomoc diagnoza strażnik"),
+      open("guardian", "Diagnoza i naprawa", "🩺", "napraw przyspiesz pomoc diagnoza strażnik"),
       open("mind", "Umysł JARVISA", "🧠", "odprawa pamiec swiat wzorce samoocena"),
       open("memory", "Co JARVIS o mnie wie", "🧠", "pamiec fakty edytuj usun wiedza"),
       open("profile", "Mój profil", "👤", "kim jestem profil"),
@@ -337,14 +527,15 @@ export default function App() {
       open("ads", "Generator reklam", "📢", "reklamy google facebook ads"),
       { id: "hud", title: "Wizja (kamera)", icon: "👁", keywords: "kamera widzisz obraz wizja", group: "Otwórz", run: () => setShowHud(true) },
       open("status", "Stan systemu", "🩺", "diagnostyka co dziala"),
-      open("recall", "🔎 Recall — znajdź wszystko", "🔎", "szukaj znajdz historia czat dziennik pamiec notatki recall"),
+      open("cloud-control", "ARTUR CLOUD CONTROL", "◈", "jarvis uslugi colab tailscale gpu vram cu laptop sterowanie panel"),
+      open("recall", "Recall — znajdź wszystko", "🔎", "szukaj znajdz historia czat dziennik pamiec notatki recall"),
       { id: "data", title: "Dane i kopia", icon: "🗄", keywords: "backup eksport dane kopia", group: "Otwórz", run: () => openScreen("panels") },
-      act("boss", "⬢ Tryb Szefa — agent głosowy (Matrix)", "⬢", "szef boss matrix agent glos rozkaz wykonaj strażnik"),
+      act("boss", "Tryb Szefa — agent głosowy (Matrix)", "⬢", "szef boss matrix agent glos rozkaz wykonaj strażnik"),
       act("voicemode", "Tryb Słuchawki (rozmowa)", "🎧", "glos hands-free rozmowa"),
       act("live", "Rozmowa na żywo", "☎", "live glos telefon"),
       act("newchat", "Nowa rozmowa", "＋", "wyczysc reset czat"),
       act("private", "Czat prywatny (przełącz)", "🕶", "prywatny incognito"),
-      act("exportmd", "📤 Eksportuj rozmowę (Markdown)", "📤", "eksport zapisz markdown kopiuj rozmowa udostepnij"),
+      act("exportmd", "Eksportuj rozmowę (Markdown)", "📤", "eksport zapisz markdown kopiuj rozmowa udostepnij"),
       act("mic", "Mikrofon (przełącz)", "🎤", "sluchaj mow mikrofon"),
       // ⚡ Szybkie startery (biblioteka promptów) — od razu ruszają z robotą.
       ...PRESETS.map((p): CommandItem => ({ id: p.id, title: p.title, icon: p.icon, keywords: p.kw, group: "⚡ Startery", run: () => actionsRef.current[p.id]?.() })),
@@ -397,6 +588,237 @@ export default function App() {
   busyRef.current = busy;
   const micSupported = isSpeechSupported();
 
+  const [colabStatus, setColabStatus] = useState<ColabRuntimeStatus>(() => getColabStatus());
+  const [colabAutoState, setColabAutoState] = useState<ColabAutoState>(() => getColabAutoState());
+  const [modalStatus, setModalStatus] = useState<ModalRuntimeStatus>(() => getModalStatus());
+  const [readinessSnap, setReadinessSnap] = useState<ReadinessSnapshot>(() => computeReadinessSnapshot());
+  const readinessRef = useRef<ReadinessSnapshot>(readinessSnap);
+  readinessRef.current = readinessSnap;
+  const [colabUsage, setColabUsage] = useState<ColabUsageSummary>(() => getColabUsageSummary(store.settings.modalUrl));
+  const [liveModels, setLiveModels] = useState<LiveModelsSnapshot>(() => getLiveModelStatuses());
+  const [liveRefreshBusy, setLiveRefreshBusy] = useState(false);
+  const [colabUncensoredOnly, setColabUncensoredOnly] = useState(false);
+  const [editingBalance, setEditingBalance] = useState(false);
+  const [balanceDraft, setBalanceDraft] = useState("");
+  const [colabBusy, setColabBusy] = useState(false);
+  const [clipColabCode, setClipColabCode] = useState<string>("");
+  const [showBrainPopover, setShowBrainPopover] = useState(false);
+  const [colabCatalog, setColabCatalog] = useState<ColabCatalogItem[]>([]);
+  const [modelSwitchBusy, setModelSwitchBusy] = useState("");
+  const [popoverKeyInput, setPopoverKeyInput] = useState("");
+  const [popoverKeyBusy, setPopoverKeyBusy] = useState(false);
+
+  const handlePopoverQuickConnect = useCallback(async (overrideRaw?: string) => {
+    const raw = (overrideRaw ?? popoverKeyInput).trim();
+    if (!raw || popoverKeyBusy) return;
+    setPopoverKeyBusy(true);
+    try {
+      const res = await connectAnything(raw);
+      toast(res.ok ? `✅ ${res.message}` : `⚠ ${res.message}`);
+      if (res.ok) {
+        setPopoverKeyInput("");
+        void verifyActiveBrainLive({ force: true });
+        void probeAllConfiguredModelsLive(2800);
+        if (res.kind === "colab") void fetchColabModelCatalog(4500).then(setColabCatalog);
+      }
+    } finally {
+      setPopoverKeyBusy(false);
+    }
+  }, [popoverKeyInput, popoverKeyBusy]);
+
+  const handleAutonomousColabConnect = useCallback(async (pairingUrl: string, sourceLabel = "1 klik") => {
+    setColabBusy(true);
+    setClipColabCode("");
+    toast("🚀 Łączę z serwerem Google Colab GPU…");
+    try {
+      const res = await connectColabFromInput(pairingUrl);
+      if (res.ok) {
+        toast(`✅ ${res.message} (${sourceLabel})`);
+        void verifyActiveBrainLive({ force: true });
+        void probeAllConfiguredModelsLive(2800);
+      } else {
+        toast(`⚠ ${res.message}`);
+      }
+    } finally {
+      setColabBusy(false);
+    }
+  }, []);
+
+  const handleConnectColabFromClipboard = useCallback(async () => {
+    if (colabBusy) return;
+    setColabBusy(true);
+    try {
+      const res = await connectColabFromClipboard();
+      if (res.ok) {
+        setClipColabCode("");
+        setShowBrainPopover(false);
+        toast(`✅ ${res.message}`);
+        void verifyActiveBrainLive({ force: true });
+        void probeAllConfiguredModelsLive(2800);
+      } else {
+        toast(`⚠ ${res.message}`);
+      }
+    } finally {
+      setColabBusy(false);
+    }
+  }, [colabBusy]);
+
+  useEffect(() => {
+    const offReadiness = subscribeReadiness(setReadinessSnap);
+    const offColab = subscribeColabStatus((st) => {
+      setColabStatus(st);
+      setColabUsage(getColabUsageSummary(st.endpoint || store.settings.modalUrl));
+    });
+    const offColabAuto = subscribeColabAutoState(setColabAutoState);
+    const offModal = subscribeModalStatus(setModalStatus);
+    const offTel = subscribeColabTelemetry(() => {
+      setColabUsage(getColabUsageSummary(getColabStatus().endpoint || store.settings.modalUrl));
+    });
+    const offLiveModels = subscribeLiveModelStatuses(setLiveModels);
+    void runSilentBootAutoHeal().then(() => ensureBrainReadyAutomatically());
+
+    const runLiveSyncAndAutoDiscover = () => {
+      // Jeśli użytkownik wyszedł z aplikacji podczas budzenia Modal 72B albo Colab GPU,
+      // po powrocie automatycznie wznawiamy ładowanie bez utraty postępu i bez klikania!
+      const resumedModal = resumeModalWakeIfNeeded();
+      if (resumedModal) {
+        void resumedModal.then((st) => {
+          if (st.state === "online") {
+            markBrainVerifiedSuccess(st.latencyMs || 150);
+            toast(`🟢 ${st.message || "Modal 72B gotowy!"}`);
+            void probeAllConfiguredModelsLive(3200);
+          }
+        });
+      }
+      const resumedColab = resumeColabBootIfNeeded();
+      if (resumedColab) {
+        void resumedColab.then((res) => {
+          if (res.ok && !res.alreadyOnline) {
+            markBrainVerifiedSuccess(200);
+            toast(`🚀 ${res.message}`);
+            void probeAllConfiguredModelsLive(3200);
+          }
+        });
+      }
+      if (!resumedModal && !resumedColab && !busyRef.current) {
+        void ensureBrainReadyAutomatically();
+      }
+      if (isColabConfigured() && !busyRef.current) {
+        void checkActiveColabHealth(8000, { silent: true });
+      }
+      // Autonomiczne auto-dodawanie Colaba (zero klików: ze schowka po powrocie z Colab LUB z Ubuntu :3230!)
+      void tryAutonomousColabDiscovery().then((disc) => {
+        if (disc.connected && disc.outcome?.ok) {
+          setClipColabCode("");
+          const srcTxt = disc.source === "live_server" ? "z Ubuntu :3230" : "automatycznie ze schowka";
+          toast(`🚀 ${disc.outcome.message} (${srcTxt})`);
+          void verifyActiveBrainLive({ force: true });
+          void probeAllConfiguredModelsLive(3200);
+        } else if (disc.fallbackClipCode) {
+          setClipColabCode(disc.fallbackClipCode);
+        }
+      });
+    };
+
+    runLiveSyncAndAutoDiscover();
+    void probeAllConfiguredModelsLive(3200);
+    const initialGemKey = primaryKey("gemini");
+    if (initialGemKey) {
+      void resolveGeminiLiveModels(initialGemKey).catch(() => {});
+    }
+    const multiGemChecked = (() => {
+      try {
+        return localStorage.getItem("jarvis.multiGemSync.v1") === "1";
+      } catch {
+        return false;
+      }
+    })();
+    if (
+      hasColabApiCredentials() &&
+      (!store.settings.keys?.modal?.trim() ||
+        !(store.settings.keys?.modal || "").includes("jvllm_") ||
+        !store.settings.keys?.gemini?.trim() ||
+        (!multiGemChecked && !store.settings.keys?.gemini?.includes("\n")) ||
+        !store.settings.colabQuotaProject?.trim() ||
+        !store.settings.modalUrl?.trim() ||
+        !store.settings.modalVoiceUrl?.trim())
+    ) {
+      void syncKeysFromGoogleAccount({ silent: true }).then((syncRes) => {
+        if (syncRes?.ok) {
+          try {
+            localStorage.setItem("jarvis.multiGemSync.v1", "1");
+          } catch {
+            /* ignore */
+          }
+          void verifyActiveBrainLive({ force: true });
+          void probeAllConfiguredModelsLive(3200);
+        }
+      });
+    }
+    if (store.settings.colabAutoStart) {
+      void maybeAutoStartColabInBackground("app-open").then((res) => {
+        if (res?.ok && !res.alreadyOnline) {
+          toast(`🚀 Colab uruchomiony automatycznie: ${res.message}`);
+          void verifyActiveBrainLive({ force: true });
+          void probeAllConfiguredModelsLive(3200);
+        }
+      });
+    }
+
+    // Żywy heartbeat co 20 s (wyłącznie gdy okno jest widoczne i GPU nie generuje właśnie odpowiedzi):
+    // saldo CU, ping, VRAM, tok/s i auto-wykrywanie Colaba bez fałszywego rozłączania przy obciążonym GPU!
+    const liveTimer = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      if (busyRef.current) return;
+      if (isColabConfigured()) {
+        void checkActiveColabHealth(8000, { silent: true });
+      } else {
+        void tryAutonomousColabDiscovery().then((disc) => {
+          if (disc.connected && disc.outcome?.ok) {
+            setClipColabCode("");
+            const srcTxt = disc.source === "live_server" ? "z Ubuntu :3230" : "automatycznie";
+            toast(`🚀 ${disc.outcome.message} (${srcTxt})`);
+            void verifyActiveBrainLive({ force: true });
+            void probeAllConfiguredModelsLive(3200);
+          }
+        });
+      }
+    }, 20_000);
+
+    const onVis = () => {
+      if (document.visibilityState === "visible") {
+        runLiveSyncAndAutoDiscover();
+        if (!busyRef.current) void probeAllConfiguredModelsLive(3200);
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("focus", runLiveSyncAndAutoDiscover);
+    const capSub = Capacitor.isNativePlatform()
+      ? CapApp.addListener("resume", runLiveSyncAndAutoDiscover)
+      : null;
+    return () => {
+      offReadiness();
+      offColab();
+      offColabAuto();
+      offModal();
+      offTel();
+      offLiveModels();
+      clearInterval(liveTimer);
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("focus", runLiveSyncAndAutoDiscover);
+      capSub?.then((s) => s.remove()).catch(() => {});
+    };
+  }, []);
+
+  // Natychmiastowe odświeżenie statusu wszystkich modeli + katalogu Colab przy otwarciu popowera
+  useEffect(() => {
+    if (!showBrainPopover) return;
+    void probeAllConfiguredModelsLive(2800);
+    if (isColabConfigured()) {
+      void fetchColabModelCatalog(4500).then(setColabCatalog);
+    }
+  }, [showBrainPopover]);
+
   useEffect(() => {
     loadVoices();
     // Voice Guardian — start aplikacji:
@@ -427,13 +849,18 @@ export default function App() {
       StatusBar.setStyle({ style: Style.Dark }).catch(() => {});
       StatusBar.setBackgroundColor({ color: "#04070f" }).catch(() => {});
     }
-    // Wymuś konfigurację TYLKO gdy brak JAKIEGOKOLWIEK mózgu — nie nękaj użytkowników
-    // korzystających tylko z Ollamy (tryb auto + lokalny serwer daje resolveProvider=null).
-    if (!hasUsableBrain()) setShowSettings(true);
-    // Skróty / udostępnienia → polecenie; jarvis://wake (nasłuch w tle) → start słuchania.
     const dispose = registerIntents(
-      (text) => sendRef.current(text),
+      (text) => {
+        const clean = text.trim();
+        if (!clean) return;
+        setExternalDraft({ id: Date.now(), text: clean });
+        toast("📥 Wczytano polecenie ze skrótu — sprawdź i wyślij (Enter).");
+      },
       () => {
+        if (!readinessRef.current.isChatUnlocked) {
+          toast(`🔒 ${readinessRef.current.headline}`);
+          return;
+        }
         stopSpeaking();
         feedback("wake");
         const text = "Tak? Słucham.";
@@ -443,7 +870,31 @@ export default function App() {
         if (store.settings.speak) void speak(text, store.settings).catch(() => {});
         if (micSupported) startListening(false);
       },
-      () => { stopSpeaking(); listenerRef.current?.stop(); setShowBoss(true); }, // jarvis://boss (hotword „szef”)
+      () => {
+        const g = evaluateFeatureGate("boss", { brainStage: readinessRef.current.stage });
+        if (g.locked) { toast(g.reason); return; }
+        stopSpeaking();
+        stopListening();
+        setShowBoss(true);
+      },
+      (pairingUrl) => { void handleAutonomousColabConnect(pairingUrl, "deep-link 1 klik"); },
+      (ubuntuUrl) => {
+        void import("./lib/ubuntuQrPair")
+          .then(({ applyUbuntuPairUri }) => applyUbuntuPairUri(ubuntuUrl))
+          .then((res) => {
+            toast(res.message);
+            if (res.ok) void verifyActiveBrainLive({ force: true });
+          })
+          .catch(() => toast("⚠ Nie udało się sparować z Ubuntu."));
+      },
+      (modalUrl) => {
+        void connectModalFromInput(modalUrl)
+          .then((res) => {
+            toast(res.message);
+            if (res.ok) void verifyActiveBrainLive({ force: true });
+          })
+          .catch(() => toast("⚠ Nie udało się sparować serwera Modal."));
+      },
     );
     if (store.settings.backgroundWake) startBackgroundWake();
     // Bramka zgód i podgląd kroków agenta.
@@ -457,10 +908,10 @@ export default function App() {
       if (r && (r.added || r.completed)) toast(autoPlanSummary(r));
     } catch { /* nie blokuj startu */ }
 
-    // Proaktywne powitanie + opcjonalny auto-nasłuch po otwarciu.
+    // Proaktywne powitanie + opcjonalny auto-nasłuch po otwarciu (wyłącznie gdy silnik AI przeszedł etap gotowości!).
     const t = setTimeout(() => {
       const st = store.settings;
-      const ready = hasUsableBrain(); // też tryb lokalny (Ollama/WebLLM), nie tylko klucz chmury
+      const ready = readinessRef.current.isChatUnlocked;
       if (st.proactiveOnOpen && messagesRef.current.length === 0 && ready) {
         cue("wake"); // sygnał „systemy online"
         const text = buildGreeting();
@@ -468,8 +919,6 @@ export default function App() {
         setLiveId(id);
         setMessages((m) => [...m, { id, role: "assistant", text, tools: ["proactive"], createdAt: Date.now() }]);
         if (st.speak) void speak(text, st).catch(() => {});
-        // Powitanie wspomina zadania/kalendarz/fiszki — nie powtarzaj ich od razu
-        // przez Agenta proaktywnego (zostają przypomnienia i follow-upy).
         markShown("tasks"); markShown("cards"); markShown("event");
       }
       if (st.autoListenOnOpen && micSupported && ready) startListening(st.wakeWord);
@@ -483,13 +932,8 @@ export default function App() {
   }, []);
 
   // === Proaktywny Agent: JARVIS sam się odzywa w trakcie pracy ===
-  // Co chwilę sprawdza, czy jest coś ważnego (przypomnienie po terminie, wydarzenie
-  // za moment, follow-up, zadanie na dziś, fiszka) i delikatnie to zgłasza — bubble
-  // w czacie + toast z akcją „Otwórz". Nie przerywa, gdy JARVIS pracuje, i nie spamuje.
   const openProactiveScreen = useCallback((screen?: NudgeScreen) => {
     if (screen === "goals") {
-      // Oferta wznowienia celu → panel celu (tam jest jawny przycisk „wznów";
-      // outbound nigdy nie wznawia się sam po cichu).
       setShowGoalStatus(true);
       return;
     }
@@ -498,16 +942,11 @@ export default function App() {
   useEffect(() => {
     recordActiveDay(); // licznik serii dni (nawyk) — raz dziennie
     const tick = () => {
-      void runProactiveNotifications().catch(() => {}); // push systemowy — trigger nawyku (działa też, gdy karta schowana; dedup pilnuje spamu)
-      // Dziennik Predykcji: rozstrzygnij prognozy po terminie i załóż nowe dla zaległych relacji —
-      // w CYKLU APLIKACJI (nie przy otwieraniu teczki). Idempotentne (bez zmian = bez zapisu),
-      // działa też przy schowanej karcie; pierwszy tick ~12 s po starcie = sprawdzenie startowe.
+      void runProactiveNotifications().catch(() => {});
       try { runPredictionCycleOnStore(); } catch { /* nie blokuj ticku proaktywnego */ }
-      // Kieszonkowa Ciągłość: odśwież cache wznawialnych celów (IndexedDB → pamięć),
-      // żeby nextNudge mógł synchronicznie zaoferować wznowienie po restarcie.
       void refreshResumableGoals().catch(() => {});
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-      if (busyRef.current || !hasUsableBrain()) return; // nie przerywaj pracy / brak mózgu (też lokalny)
+      if (busyRef.current || !readinessRef.current.isChatUnlocked) return;
       const n = nextNudge();
       if (!n) return;
       markShown(n.kind);
@@ -517,14 +956,23 @@ export default function App() {
       if (n.speak && store.settings.speak) void speak(n.text, store.settings).catch(() => {});
       toast("📌 JARVIS się odezwał", { label: "Otwórz", onClick: () => openProactiveScreen(n.screen) });
     };
-    const first = setTimeout(tick, 12_000);          // pierwszy szturchaniec ~12 s po starcie
-    const iv = setInterval(tick, 90_000);            // potem co 90 s (silnik i tak ma anty-spam)
+    const first = setTimeout(tick, 12_000);
+    const iv = setInterval(tick, 90_000);
     return () => { clearTimeout(first); clearInterval(iv); };
   }, [openProactiveScreen]);
 
   const attachImage = async () => {
     const img = await capturePhoto();
     if (img) setPendingImage(img);
+  };
+  const attachImageFile = async (file: File) => {
+    const img = await readImageFile(file);
+    if (img) {
+      setPendingImage(img);
+      toast("📷 Załączono obraz — napisz pytanie i wyślij.");
+    } else {
+      toast("⚠ Obsługiwane są obrazy do 12 MB (PNG/JPG/WebP).");
+    }
   };
 
   // Sprint 2 / Live Vision („Pokaż Jarvisowi”): 1 klik lub „popatrz na to” → tylna kamera + krótka instrukcja głosowa.
@@ -555,10 +1003,10 @@ export default function App() {
     }
   };
 
-  // Motyw HUD.
+  // Motyw interfejsu (ciemny Obsidian, Jasny, Editorial Boutique, motywy akcentowe).
   useEffect(() => {
     const b = document.body;
-    ["theme-gold", "theme-green", "theme-red", "theme-purple", "theme-matrix", "theme-amber", "theme-ocean", "theme-rose", "theme-retro", "theme-xp", "theme-nord", "theme-sunset", "theme-aurora"].forEach((c) => b.classList.remove(c));
+    ["theme-light", "theme-editorial", "theme-gold", "theme-green", "theme-red", "theme-purple", "theme-matrix", "theme-amber", "theme-ocean", "theme-rose", "theme-retro", "theme-xp", "theme-nord", "theme-sunset", "theme-aurora"].forEach((c) => b.classList.remove(c));
     if (settings.theme && settings.theme !== "default") b.classList.add(`theme-${settings.theme}`);
   }, [settings.theme]);
 
@@ -574,11 +1022,62 @@ export default function App() {
     });
   }, [messages, activeId, privateChat]);
 
+  const genAbortRef = useRef<AbortController | null>(null);
+
   // --- Wysłanie polecenia do JARVIS-a (agentowa pętla) ---
-  const handleSend = async (text: string, opts?: { council?: boolean; research?: boolean }) => {
+  const handleSend = async (text: string, opts?: { council?: boolean; research?: boolean; historyLimit?: number }) => {
     setInterim("");
     stopSpeaking();
     buzz(14); // subtelna haptyka przy wysłaniu
+
+    if (isStopCommand(text)) {
+      stopGeneration();
+      return;
+    }
+
+    // Natychmiastowe komendy lokalne 0 ms bez LLM („dodaj zadanie: …”, „dodaj notatkę: …”)
+    const localCmd = !pendingImageRef.current ? parseLocalToolCommand(text) : null;
+    if (localCmd) {
+      const userId = uid();
+      const replyId = uid();
+      setLiveId(replyId);
+      const out = await runTool(localCmd.name, localCmd.input);
+      setMessages((m) => [
+        ...m,
+        { id: userId, role: "user", text, createdAt: Date.now() },
+        { id: replyId, role: "assistant", text: out, tools: [localCmd.name], createdAt: Date.now() },
+      ]);
+      if (store.settings.speak) void speak(out, store.settings).catch(() => {});
+      return;
+    }
+
+    // Pełna autonomia: wklejenie klucza API, linku jarvis-colab://, jarvis-ubuntu:// lub adresu Ollamy
+    // prosto do czatu automatycznie konfiguruje mózg BEZ wysyłania sekretu do żadnego modelu!
+    if (!pendingImageRef.current && looksLikeConnectInput(text)) {
+      const maskedLabel = /^https?:\/\/|^jarvis-/i.test(text.trim())
+        ? "🔗 [Link konfiguracyjny — połączono]"
+        : "🔑 [Klucz API — bezpiecznie ukryty]";
+      const replyId = uid();
+      setBusy(true);
+      setLiveId(replyId);
+      setMessages((m) => [
+        ...m,
+        { id: uid(), role: "user", text: maskedLabel, createdAt: Date.now() },
+        { id: replyId, role: "assistant", text: "⏳ Rozpoznaję i automatycznie podłączam konfigurację…", tools: ["auto_setup"], createdAt: Date.now() },
+      ]);
+      try {
+        const conn = await connectAnything(text);
+        if (conn.ok) await verifyActiveBrainLive({ force: true });
+        const finalMsg = conn.ok
+          ? `${conn.message}\n\n✅ Wszystko skonfigurowane — możesz teraz normalnie pisać lub rozmawiać na żywo!`
+          : `⚠ ${toPlainPolishIssue(conn.message)}`;
+        setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, text: finalMsg } : x)));
+        toast(conn.message);
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
 
     const reply = applyInterfaceCommand(text);
     if (reply) {
@@ -599,23 +1098,6 @@ export default function App() {
       setMessages((m) => [...m, { id: uid(), role: "user", text, createdAt: Date.now() }, { id: replyId, role: "assistant", text: report, tools: ["postęp"], createdAt: Date.now() }]);
       if (store.settings.speak) void speak(report, store.settings).catch(() => {});
       return;
-    }
-
-    // ⬢ „Szef" (wpisane lub wypowiedziane) → przywołaj pełnoekranowego agenta głosowego.
-    if (isBossSummon(text)) { setShowBoss(true); return; }
-
-    // 💡 Kontekstowa porada „w samą porę": gdy treść pasuje do funkcji (np. „zaplanuj…" → Zleć cel),
-    // podpowiedz ją. Nienachalnie: respektuje ustawienie i limit sesji, raz na funkcję.
-    if (store.settings.tips !== false && tipCountRef.current < 4) {
-      const ct = contextualTipNow(text);
-      if (ct) { recordTipShown(ct.id); tipCountRef.current += 1; setTip(ct); }
-    }
-
-    // 🧠 Auto-capture decisions: jeśli padła decyzja/zobowiązanie, zaproponuj zapis do pamięci
-    // (lokalnie, natychmiast). Nienachalnie — jedna karta, można odrzucić.
-    if (store.settings.tips !== false) {
-      const d = detectDecision(text);
-      if (d) setDecision(d);
     }
 
     // Komenda: „przeczytaj na głos: <tekst>" — odczytaj DOSŁOWNIE podany tekst (TTS, bez mózgu, bez kosztu).
@@ -646,6 +1128,25 @@ export default function App() {
       return;
     }
 
+    // Etapy blokady: NIGDY nie wysyłaj wiadomości do niegotowego czatu AI — poinformuj jasno!
+    if (!readinessRef.current.isChatUnlocked && !isPrivateModeCommand(text)) {
+      toast(`🔒 ${readinessRef.current.headline}`);
+      return;
+    }
+
+    // ⬢ „Szef" (wpisane lub wypowiedziane) → przywołaj pełnoekranowego agenta głosowego.
+    if (isBossSummon(text)) { setShowBoss(true); return; }
+
+    if (store.settings.tips !== false && tipCountRef.current < 4) {
+      const ct = contextualTipNow(text);
+      if (ct) { recordTipShown(ct.id); tipCountRef.current += 1; setTip(ct); }
+    }
+
+    if (store.settings.tips !== false) {
+      const d = detectDecision(text);
+      if (d) setDecision(d);
+    }
+
     // Komenda „Narada: <temat>” → Rada Ekspertów (3 role równolegle + werdykt <= 30 s + rozwijana karta).
     const naradaTopic = parseNaradaCommand(text);
     if (naradaTopic) {
@@ -661,18 +1162,56 @@ export default function App() {
       ]);
       try {
         const res = await runExpertCouncil(naradaTopic, { onProgress: setCouncilStep });
+        markBrainVerifiedSuccess();
         setMessages((m) =>
           m.map((x) => (x.id === replyId ? { ...x, text: res.verdict, council: res.council } : x)),
         );
         if (store.settings.speak) void speak(res.spokenVerdict, store.settings).catch(() => {});
       } catch (e) {
-        const errMsg = `⚠ ${e instanceof Error ? e.message : String(e)}`;
+        const errMsg = `⚠ ${markBrainRuntimeFailure(e)}`;
         setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, text: errMsg } : x)));
       } finally {
         setCouncilStep(null);
         setBusy(false);
       }
       return;
+    }
+
+    // OMNI-PILOT (desktop Linux/Windows): sub-30ms Refleks Głosowy kursora/myszy/okien + Visual Grounding + Autopilot.
+    if (isDesktop() && !pendingImageRef.current) {
+      const { executeOmniVoiceCommand } = await import("./lib/omniPilot");
+      const omni = await executeOmniVoiceCommand(text);
+      if (omni.handled) {
+        const replyId = uid();
+        setLiveId(replyId);
+        setMessages((m) => [
+          ...m,
+          { id: uid(), role: "user", text, createdAt: Date.now() },
+          { id: replyId, role: "assistant", text: omni.text || "Gotowe.", tools: ["omni_pilot"], createdAt: Date.now() },
+        ]);
+        if (store.settings.speak && omni.spokenText) {
+          void speak(omni.spokenText, store.settings).catch(() => {});
+        }
+        return;
+      }
+    }
+
+    // Trwałe cele wieloetapowe (voiceCognition → agentPlanner → goalRuntime): rozpocznij / postęp / pauza / wznów / co dalej.
+    if (!pendingImageRef.current) {
+      const goalCmd = await handleVoiceOrChatGoalCommand(text);
+      if (goalCmd.handled) {
+        const replyId = uid();
+        setLiveId(replyId);
+        setMessages((m) => [
+          ...m,
+          { id: uid(), role: "user", text, createdAt: Date.now() },
+          { id: replyId, role: "assistant", text: goalCmd.text || "Gotowe.", tools: ["goal_runtime"], createdAt: Date.now() },
+        ]);
+        if (store.settings.speak && goalCmd.spokenText) {
+          void speak(goalCmd.spokenText, store.settings).catch(() => {});
+        }
+        return;
+      }
     }
 
     // Komenda głosowa „popatrz na to [pytanie]” → Live Vision (tylna kamera + krótka instrukcja głosowa).
@@ -763,11 +1302,20 @@ export default function App() {
     setBusy(true);
     setOrb("thinking");
     const genToken = startGeneration(); // do bezpiecznego „Stop"
+    try { genAbortRef.current?.abort(); } catch { /* ignore */ }
+    const genCtrl = new AbortController();
+    genAbortRef.current = genCtrl;
+    let streamId = "";
+    let cancelStreamFlush = () => {};
 
     try {
-      // Okno kontekstu: czysty dialog (bez komunikatów systemowych), ostatnie 30
-      // wiadomości — żeby JARVIS pamiętał, co napisałeś, a nie powitania/briefingi.
-      const history = buildContext([...messagesRef.current, userMsg], 30);
+      // Okno kontekstu: czysty dialog (bez komunikatów systemowych), domyślnie ostatnie 30
+      // wiadomości (lub mniej przy akcji „Skróć kontekst i ponów" bez kasowania historii czatu).
+      const ctxLimit = Math.max(2, Math.min(30, opts?.historyLimit || 30));
+      const baseHistory = opts?.historyLimit
+        ? messagesRef.current.filter((x) => !x.text?.startsWith("⚠"))
+        : messagesRef.current;
+      const history = buildContext([...baseHistory, userMsg], ctxLimit);
 
       // Głębokie badanie (🔬): wzmocnij ostatnie polecenie dyrektywą researchu ze
       // źródłami. Używa narzędzi (web_research), więc idzie normalną ścieżką.
@@ -789,9 +1337,6 @@ export default function App() {
       const useCouncil = !!wantCouncil && !image && !opts?.research && councilMembers(3).length >= 2;
       if (useCouncil) setCouncilStep(`⚖ Konsylium — pytam ${councilMembers(3).length} modele…`);
       let reply;
-      // Strumieniowanie: bąbel tworzymy LENIWIE przy pierwszym tokenie — dostawcy bez
-      // streamingu zachowują się dokładnie jak dotąd (bez pustego bąbla, zero regresji).
-      let streamId = "";
       // Batching tokenów: pierwszy token tworzy bąbel NATYCHMIAST, kolejne aktualizacje dławimy do
       // ~25 fps (40 ms). Mniej re-renderów = płynniejszy streaming na szybkich modelach (bez „szarpania").
       let pendingText = "";
@@ -810,7 +1355,7 @@ export default function App() {
           setMessages((m) => m.map((x) => (x.id === streamId ? { ...x, text: full } : x)));
         }
       };
-      const cancelStreamFlush = () => { if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; } };
+      cancelStreamFlush = () => { if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; } };
       const onTok = (full: string) => {
         if (!isCurrent(genToken)) return;
         pendingText = full;
@@ -818,7 +1363,31 @@ export default function App() {
         else if (!flushTimer) { flushTimer = setTimeout(flushStream, 40); }
       };
       try {
-        reply = useCouncil ? await askCouncil(history) : await askJarvis(history, onTok, setCouncilStep);
+        try {
+          reply = useCouncil
+            ? await askCouncil(history)
+            : await askJarvis(history, onTok, setCouncilStep, undefined, undefined, { signal: genCtrl.signal });
+        } catch (firstErr) {
+          if (!isCurrent(genToken) || genCtrl.signal.aborted) throw firstErr;
+          // Pełna autonomia: zanim pokażemy błąd, automatycznie naprawiamy konfigurację
+          // (wygasły Colab, martwy przypięty dostawca, pułapka freeMode/onDeviceOnly, cooldowny, Ollama)
+          // i ponawiamy odpowiedź 1 raz, jeśli odzyskano działający mózg!
+          setCouncilStep("🩺 Naprawiam połączenie i przełączam na działający mózg…");
+          const heal = await runAutonomousZeroFrictionSetup({ tryClipboardColab: false }).catch(() => null);
+          if (!isCurrent(genToken) || genCtrl.signal.aborted) throw firstErr;
+          if (heal && heal.actions.length > 0 && hasUsableBrain()) {
+            pendingText = "";
+            if (streamId) {
+              const dropId = streamId;
+              streamId = "";
+              setMessages((m) => m.filter((x) => x.id !== dropId));
+            }
+            setCouncilStep("⚡ Odzyskano mózg — ponawiam odpowiedź…");
+            reply = await askJarvis(history, onTok, setCouncilStep, undefined, undefined, { signal: genCtrl.signal });
+          } else {
+            throw firstErr;
+          }
+        }
       } finally {
         setCouncilStep(null);
       }
@@ -827,6 +1396,7 @@ export default function App() {
       // kolejnej odpowiedzi tego samego zapasu); metadane wiadomości (via/fellBack) zostają zawsze.
       // Użytkownik kliknął Stop (albo wysłał coś nowego) — porzuć spóźnioną odpowiedź.
       if (!isCurrent(genToken)) return;
+      markBrainVerifiedSuccess();
       const announceFallback = shouldAnnounceFallback(lastFallbackViaRef.current, reply);
       lastFallbackViaRef.current = reply.fellBack && reply.via ? reply.via : null;
       const notice = fallbackNotice(reply);
@@ -839,7 +1409,18 @@ export default function App() {
         const finalText = reply.text && reply.text.trim() && reply.text !== "…" ? reply.text : (pendingText || reply.text);
         setMessages((m) =>
           m.map((x) =>
-            x.id === sid ? { ...x, text: finalText, tools: reply.tools, citations: reply.citations, via: reply.via, fellBack: reply.fellBack } : x,
+            x.id === sid
+              ? {
+                  ...x,
+                  text: finalText,
+                  tools: reply.tools,
+                  citations: reply.citations,
+                  via: reply.via,
+                  model: reply.model,
+                  fellBack: reply.fellBack,
+                  fellBackReason: reply.fellBackReason,
+                }
+              : x,
           ),
         );
       } else {
@@ -852,7 +1433,9 @@ export default function App() {
           citations: reply.citations,
           council: (reply as Partial<CouncilReply>).council,
           via: reply.via,
+          model: reply.model,
           fellBack: reply.fellBack,
+          fellBackReason: reply.fellBackReason,
           createdAt: Date.now(),
         };
         setLiveId(aiMsg.id);
@@ -864,13 +1447,16 @@ export default function App() {
         await speak(reply.text, store.settings);
       }
     } catch (e) {
+      cancelStreamFlush();
       if (!isCurrent(genToken)) return; // zatrzymane przez użytkownika — nie pokazuj błędu
-      const err = e instanceof Error ? e.message : String(e);
+      const friendly = markBrainRuntimeFailure(e);
+      const partialId = streamId;
       setMessages((m) => [
-        ...m,
-        { id: uid(), role: "assistant", text: `⚠ ${err}`, createdAt: Date.now() },
+        ...(partialId ? m.filter((x) => x.id !== partialId) : m),
+        { id: uid(), role: "assistant", text: `⚠ ${friendly}`, createdAt: Date.now() },
       ]);
     } finally {
+      if (genAbortRef.current === genCtrl) genAbortRef.current = null;
       // Resetuj stan tylko, jeśli to wciąż ta sama generacja — inaczej Stop / nowa
       // wiadomość już ustawiły swój stan i nie wolno go nadpisać.
       if (isCurrent(genToken)) {
@@ -882,17 +1468,97 @@ export default function App() {
     }
   };
 
-  // Zatrzymanie generowania: ucisz głos, porzuć trwającą odpowiedź, odblokuj wejście.
+  // Zatrzymanie generowania i autonomii (STOP): przerwij in-flight HTTP, cele, pilot pulpitu, Ghost AR i głos.
   const stopGeneration = () => {
     cancelGeneration();
+    stopAllGoals();
+    try { genAbortRef.current?.abort(); } catch { /* ignore */ }
+    genAbortRef.current = null;
+    const d = desktop();
+    if (d) {
+      void d.pilotAbort?.().catch(() => {});
+      void d.ghostHide?.("stop").catch(() => {});
+      void d.monitorCommand?.({ action: "stop_all", trustedUserAction: true }).catch(() => {});
+    }
     stopSpeaking();
     setCouncilStep(null);
+    setStep(null);
     setBusy(false);
     setOrb(listenerRef.current?.listening ? "listening" : "idle");
-    toast("⏹ Zatrzymano");
+    toast("⏹ Zatrzymano działanie JARVIS-a");
+  };
+
+  const handleFoveatedInspect = async () => {
+    if (!isDesktop() || busy) return;
+    setBusy(true);
+    setOrb("thinking");
+    setStep("SYMBIONT Ghost AR — badam element pod kursorem…");
+    try {
+      const { executeFoveatedCommand } = await import("./lib/foveatedPerception");
+      const res = await executeFoveatedCommand("Co to jest pod kursorem i co mogę z tym zrobić?");
+      const replyId = uid();
+      setLiveId(replyId);
+      setMessages((m) => [
+        ...m,
+        { id: uid(), role: "user", text: "🎯 Zbadaj element pod kursorem (Ghost AR)", createdAt: Date.now() },
+        { id: replyId, role: "assistant", text: res.text || "Zbadano element pod kursorem.", tools: ["desktop_foveated_inspect"], createdAt: Date.now() },
+      ]);
+      if (store.settings.speak && res.spokenText) void speak(res.spokenText, store.settings).catch(() => {});
+    } catch (e) {
+      toast(`⚠ Ghost AR: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setStep(null);
+      setBusy(false);
+      setOrb(listenerRef.current?.listening ? "listening" : "idle");
+    }
   };
 
   sendRef.current = handleSend;
+
+  // Android: sprzętowy/gestowy przycisk Wstecz zamyka aktywny overlay/panel w kolejności LIFO
+  // zamiast natychmiast zamykać aplikację; na ekranie głównym wymaga podwójnego naciśnięcia (2 s).
+  const backHandlerRef = useRef<() => void>(() => {});
+  const lastBackAtRef = useRef(0);
+  backHandlerRef.current = () => {
+    const state: AndroidBackState = {
+      showCmd,
+      hasConsent: !!pendingConsent,
+      showRelicense,
+      showVoice,
+      showLive,
+      showHud,
+      showBoss,
+      showNotifs,
+      hasRouteScreen: !!route.screen,
+      isBusy: busy,
+    };
+    const action = resolveBackAction(state);
+    if (action !== "confirm_exit") hapticTap("light");
+    if (action === "close_cmd") { setShowCmd(false); return; }
+    if (action === "deny_consent") { pendingConsent?.resolve({ allow: false, remember: false }); setPendingConsent(null); return; }
+    if (action === "close_relicense") { setShowRelicense(false); return; }
+    if (action === "close_voice") { setShowVoice(false); return; }
+    if (action === "close_live") { setShowLive(false); return; }
+    if (action === "close_hud") { setShowHud(false); return; }
+    if (action === "close_boss") { setShowBoss(false); return; }
+    if (action === "close_notifs") { setShowNotifs(false); return; }
+    if (action === "route_back") { if (canGoBack(route)) goBack(); else dispatch({ type: "close" }); return; }
+    if (action === "stop_generation") { stopGeneration(); return; }
+    const now = Date.now();
+    if (shouldExitOnBack(lastBackAtRef.current, now)) {
+      lastBackAtRef.current = 0;
+      void CapApp.minimizeApp().catch(() => {});
+      return;
+    }
+    lastBackAtRef.current = now;
+    toast("Naciśnij Wstecz ponownie, aby zminimalizować JARVIS-a.");
+  };
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    let handle: { remove: () => Promise<void> } | null = null;
+    void CapApp.addListener("backButton", () => backHandlerRef.current()).then((h) => { handle = h; }).catch(() => {});
+    return () => { void handle?.remove().catch(() => {}); };
+  }, []);
 
   // Zrzut ekranu komputera → analiza wizyjna (desktop).
   const lookAtScreen = async () => {
@@ -900,7 +1566,7 @@ export default function App() {
     if (!img) {
       setMessages((m) => [
         ...m,
-        { id: uid(), role: "assistant", text: "Zrzut ekranu działa tylko w aplikacji desktopowej (Windows .exe).", createdAt: Date.now() },
+        { id: uid(), role: "assistant", text: "Zrzut ekranu działa tylko w aplikacji desktopowej (Linux / Windows).", createdAt: Date.now() },
       ]);
       return;
     }
@@ -951,7 +1617,7 @@ export default function App() {
         stopSpeaking();
         if (store.settings.voiceModeWake) {
           // Słowo „Jarvis" otwiera pełnoekranowy tryb głosowy (bez patrzenia).
-          listenerRef.current?.stop();
+          stopListening();
           setShowVoice(true);
           return;
         }
@@ -975,13 +1641,13 @@ export default function App() {
         }
       },
     });
-    listener.start();
     listenerRef.current = listener;
     setMicOn(true);
     setOrb(wake ? "idle" : "listening");
     // Główny mikrofon przejmuje arbitra; gdy ktoś inny (Słuchawki/Live/Szef) przejmie głos,
     // ten callback zatrzyma główny listener — koniec dwóch nasłuchów naraz.
     acquireVoice("main", () => { listenerRef.current?.stop(); listenerRef.current = null; setMicOn(false); setInterim(""); setOrb("idle"); });
+    listener.start();
   };
 
   const stopListening = () => {
@@ -994,8 +1660,15 @@ export default function App() {
   };
 
   const toggleMic = () => {
-    if (micOn) stopListening();
-    else startListening(settings.wakeWord);
+    if (micOn) {
+      stopListening();
+      return;
+    }
+    if (!readinessRef.current.isChatUnlocked) {
+      toast(`🔒 ${readinessRef.current.headline}`);
+      return;
+    }
+    startListening(settings.wakeWord);
   };
 
   // Easter egg: 5 szybkich tapnięć w orb → tryb „Stark Industries".
@@ -1112,6 +1785,7 @@ export default function App() {
           const last = Number(localStorage.getItem("jarvis.prospect.ts") || 0);
           if (Date.now() - last < 4 * 3600 * 1000) return; // ~6×/dzień
           localStorage.setItem("jarvis.prospect.ts", String(Date.now()));
+          const { runProspecting } = await import("./lib/prospect");
           const r = await runProspecting();
           if (r.added) {
             const id = uid();
@@ -1156,7 +1830,7 @@ export default function App() {
     return () => clearInterval(tick);
   }, []);
 
-  // --- Site OS: odbieraj polecenia z pełnoekranowego edytora i stosuj je obecnym silnikiem AI ---
+  // --- Site OS: odbieraj polecenia z pełnoekranowego edytora (natychmiastowo przez SSE + fallback 12 s) ---
   useEffect(() => {
     const run = async () => {
       try {
@@ -1167,9 +1841,13 @@ export default function App() {
       }
     };
     void run();
+    const unsubSse = subscribeSiteOsEvents(() => { void run(); });
     const tick = setInterval(() => { void run(); }, 12000);
-    return () => clearInterval(tick);
-  }, []);
+    return () => {
+      unsubSse();
+      clearInterval(tick);
+    };
+  }, [settings.siteOsUrl, settings.siteOsToken]);
 
   // Wznów tylko sparowaną lokalną usługę; nie uruchamiaj tunelu ani przeglądarki.
   useEffect(() => {
@@ -1206,32 +1884,30 @@ export default function App() {
     });
   }, []);
 
-  // Auto-sprawdzanie aktualizacji przy starcie (≤1×/dzień): gdy jest nowsza wersja, pokaż
-  // nienachalny toast z przyciskiem „Zaktualizuj". W przeglądarce aktualizacja jest płynna
-  // (czyści cache i przeładowuje — bez zamykania aplikacji); na telefonie/PC otwiera pobranie.
+  // Auto-sprawdzanie aktualizacji przy starcie (≤1×/10 min): zapisuje stan do availableUpdate
+  // (podświetla przycisk „Aktualizuj” na górnym pasku) i pokazuje nienachalny toast.
   useEffect(() => {
     const last = Number(localStorage.getItem("jarvis.update.lastCheck") || 0);
-    if (Date.now() - last < 24 * 60 * 60 * 1000) return;
+    if (Date.now() - last < 10 * 60 * 1000) return;
     const t = setTimeout(async () => {
       try {
         const r = await checkForUpdate();
         if ("error" in r) return; // błąd sieci — spróbujemy znów przy następnym starcie
-        // Zapisz znacznik PO udanym sprawdzeniu (też gdy brak nowości) — inaczej throttle 24h
-        // nie zadziała i sprawdzalibyśmy przy każdym starcie.
         localStorage.setItem("jarvis.update.lastCheck", String(Date.now()));
+        setAvailableUpdate(r);
         if (!r.newer) return;
         if (!r.assetAvailable) {
           toast(`Nowa wersja ${r.latest} jest wykryta. Instalator jeszcze się przygotowuje.`);
           return;
         }
-        toast(`🎉 Jest nowsza wersja JARVISA (${r.latest})`, {
-          label: r.platform === "web" ? "Odśwież" : "Pobierz",
-          onClick: () => void applyUpdate(r).then((result) => { if (!result.ok) toast(result.message); }),
+        toast(`🎉 Jest nowsza wersja JARVISA (${buildLocalTime(r.latest) || r.latest})`, {
+          label: "Aktualizuj",
+          onClick: () => setShowUpdate(true),
         });
       } catch { /* sieć — pomiń */ }
     }, 8000); // po starcie, nie blokuj pierwszego renderu
     return () => clearTimeout(t);
-  }, []);
+  }, [setShowUpdate]);
 
   // Silnik predykcyjny: po starcie (≤1×/dzień) wysuń PILNE przewidywania — JARVIS działa, zanim
   // zapytasz (zaległe zadania, terminy, follow-upy). Tylko gdy realnie jest coś pilnego.
@@ -1263,6 +1939,7 @@ export default function App() {
       try {
         // Pełny skan agentowy: konkretny problem zamiast ogólnika. Bez sprawdzania aktualizacji
         // (to robi dzienny check przy starcie) — oszczędza zapytania do GitHub i limity.
+        const { guardianScan } = await import("./lib/guardianAgents");
         const scan = await guardianScan({ checkUpdate: false });
         const topRec = scan.recs.find((r) => r.problem);
         // Proaktywnie zaczepiamy TYLKO przy realnym problemie (czerwony) albo wyraźnie niskiej
@@ -1272,6 +1949,7 @@ export default function App() {
         if (hasProblem || scan.health.score < 60) {
           // Autopilot: dyrygent sam stosuje bezpieczne naprawy; inaczej podpowiada KONKRET.
           if (store.settings.guardianAutopilot) {
+            const { guardianAutoHeal } = await import("./lib/guardian");
             const did = await guardianAutoHeal();
             if (did) { toast(did); const { recordGuardianEvent } = await import("./lib/guardianHistory"); recordGuardianEvent("fix", did); }
           } else {
@@ -1308,9 +1986,39 @@ export default function App() {
       setShowVoice(true);
     });
     const offVoice = (window as any).jarvisDesktop?.onVoiceMode?.(() => setShowVoice((v: boolean) => !v));
+    let offSentinel: (() => void) | undefined;
+    let disposed = false;
+    const offOmniAbort = (window as any).jarvisDesktop?.onOmniAbort?.(() => {
+      void import("./lib/omniPilot").then(({ abortOmniPilot }) => abortOmniPilot()).catch(() => {});
+      stopSpeaking();
+      toast("⏹ OMNI-PILOT zatrzymany awaryjnie (Ctrl+Alt+X)");
+    });
+    if (isDesktop()) {
+      void import("./lib/omniSentinel").then(({ subscribeSentinelAlerts }) => {
+        if (disposed) return;
+        offSentinel = subscribeSentinelAlerts((hit) => {
+          toast(`👁 Strażnik: ${hit.label}`);
+          const id = uid();
+          setMessages((m) => [
+            ...m,
+            {
+              id,
+              role: "assistant",
+              text: `👁 **Strażnik Ekranu znalazł:** **${hit.label}** (${hit.x}, ${hit.y})\n${hit.question}\n*(Powiedz np. „kliknij to”, „wskaż to”, „szukaj dalej” albo „zatrzymaj strażnika” — możesz też normalnie rozmawiać dalej.)*`,
+              tools: ["omni_sentinel"],
+              createdAt: Date.now(),
+            },
+          ]);
+          if (store.settings.speak) void speak(hit.question, store.settings).catch(() => {});
+        });
+      }).catch(() => {});
+    }
     return () => {
+      disposed = true;
       stop();
       offVoice?.();
+      offOmniAbort?.();
+      offSentinel?.();
     };
   }, []);
 
@@ -1322,9 +2030,27 @@ export default function App() {
   }, [settings.clipboardWatch]);
 
   if (licensed === null) return <div className="onboard"><div className="onboard-orb" /></div>;
-  if (!licensed) return <LicenseGate onActivated={() => { setLicensed(true); checkActivation().then((r) => setLicInfo(r)); }} />;
-  if (locked) return <LockScreen onUnlock={() => setLocked(false)} />;
-  if (keysLocked) return <UnlockKeys onDone={() => setKeysLocked(false)} />;
+  if (!licensed) {
+    return (
+      <ScreenBoundary name="Licencja">
+        <LicenseGate onActivated={() => { setLicensed(true); checkActivation().then((r) => setLicInfo(r)); }} />
+      </ScreenBoundary>
+    );
+  }
+  if (locked) {
+    return (
+      <ScreenBoundary name="Blokada">
+        <LockScreen onUnlock={() => setLocked(false)} />
+      </ScreenBoundary>
+    );
+  }
+  if (keysLocked) {
+    return (
+      <ScreenBoundary name="Sejf kluczy">
+        <UnlockKeys onDone={() => setKeysLocked(false)} />
+      </ScreenBoundary>
+    );
+  }
   if (onboarding)
     return (
       <Onboarding
@@ -1337,14 +2063,14 @@ export default function App() {
 
   // Świeże domknięcia dla akcji ⌘K (po zdefiniowaniu handlerów).
   actionsRef.current = {
-    boss: () => { stopSpeaking(); listenerRef.current?.stop(); setShowBoss(true); },
+    boss: () => { stopSpeaking(); stopListening(); setShowBoss(true); },
     exportmd: () => {
       const msgs = messagesRef.current;
       if (!msgs.length) { toast("Brak rozmowy do eksportu"); return; }
       copyWithToast(conversationToMarkdown(msgs.map((m) => ({ role: m.role, text: m.text }))), "Rozmowa skopiowana (Markdown) ✓");
     },
-    voicemode: () => { stopSpeaking(); listenerRef.current?.stop(); setShowVoice(true); },
-    live: () => { stopSpeaking(); listenerRef.current?.stop(); setShowLive(true); },
+    voicemode: () => { stopSpeaking(); stopListening(); setShowVoice(true); },
+    live: () => { stopSpeaking(); stopListening(); setShowLive(true); },
     newchat: newChat,
     private: togglePrivateChat,
     mic: toggleMic,
@@ -1355,10 +2081,78 @@ export default function App() {
   // Nie pokazujemy naraz decyzji i tipa; reszta sygnałów żyje w Powiadomieniach.
   const nowCard = pickNowCard({ consent: !!pendingConsent, decision: !!decision, suggestion: !!(tip && store.settings.tips !== false) });
 
+  const activeGoalsCount = getActiveGoalIds().length;
+  const railStats = {
+    openTasks: (store.data.tasks || []).filter((t) => !t.done).length,
+    projects: (store.data.projects || []).length,
+    leads: (store.data.leads || []).filter((l) => l.status !== "lost").length,
+    memory: (store.data.memory || []).filter((m) => !m.invalid_at).length,
+    colabOnline: colabStatus.state === "online",
+    hasBrain: hasUsableBrain(),
+    activeGoals: activeGoalsCount,
+  };
+
   return (
-    <div className={`app${messages.length ? " chatting" : ""}${settings.interfaceMode === "modern" ? " interface-modern" : ""}`}>
+    <div className={`app horizon-shell${messages.length ? " chatting" : ""}${settings.interfaceMode === "modern" ? " interface-modern" : ""}${splitOpen ? " has-split" : ""}${railCollapsed ? " rail-collapsed" : ""}`}>
       {booting && <Boot onDone={() => setBooting(false)} />}
-      {clipSuggest && (
+      <CommandRail
+        collapsed={railCollapsed}
+        onToggleCollapse={toggleRailCollapsed}
+        activeScreen={route.screen}
+        splitOpen={splitOpen}
+        splitTab={splitTab}
+        simpleMode={simpleUiMode}
+        onToggleSimpleMode={toggleSimpleUiMode}
+        onToggleSplit={toggleSplit}
+        onFocusChat={() => {
+          dispatch({ type: "close" });
+          setSplitOpen(false);
+        }}
+        onOpenLive={() => {
+          stopSpeaking();
+          listenerRef.current?.stop();
+          setShowLive(true);
+        }}
+        onOpenScreen={(id) => openScreen(id)}
+        onOpenMore={() => setShowMore(true)}
+        onOpenSettings={() => setShowSettings(true)}
+        onOpenGuardian={() => setShowGuardian(true)}
+        onFoveatedInspect={isDesktop() ? () => { void handleFoveatedInspect(); } : undefined}
+        stats={railStats}
+      />
+      <div className="horizon-main">
+      {clipColabCode && (
+        <div className="colab-clip-banner" role="region" aria-label="Wykryto kod Google Colab w schowku">
+          <div>
+            <strong>🚀 Wykryto gotowy serwer Google Colab GPU w schowku!</strong>
+            <span className="muted" style={{ fontSize: 12 }}>Kliknij raz — JARVIS sam sprawdzi GPU i się połączy.</span>
+          </div>
+          <div className="row-btns">
+            <button
+              type="button"
+              className="btn primary"
+              disabled={colabBusy}
+              style={{ width: "auto", marginTop: 0, padding: "8px 12px", fontSize: 13 }}
+              onClick={() => void handleAutonomousColabConnect(clipColabCode, "schowek 1 klik")}
+            >
+              {colabBusy ? "⏳ Łączę…" : "⚡ Połącz 1 kliknięciem"}
+            </button>
+            <button
+              type="button"
+              className="btn"
+              style={{ width: "auto", marginTop: 0, padding: "8px 10px", fontSize: 13 }}
+              onClick={() => {
+                dismissClipboardColabSuggestion(clipColabCode);
+                setClipColabCode("");
+              }}
+              aria-label="Zamknij baner Colab"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
+      {clipSuggest && !extractColabPairingUrl(clipSuggest) && (
         <div className="clip-widget">
           <p>📋 {clipSuggest.slice(0, 120)}</p>
           <div className="row-btns">
@@ -1384,109 +2178,927 @@ export default function App() {
           </div>
         </div>
       )}
-      <div className="topbar">
-        <div className="brand">
-          {brand()}
-          <small>
-            {(resolveProvider()?.model || (hasUsableBrain() ? "LOKALNY" : "BRAK API")).toUpperCase()}
-            {(() => {
-              const p = store.data.projects.find((x) => x.id === settings.activeProjectId);
-              return p ? ` · ${p.name.toUpperCase()}` : "";
-            })()}{" "}
-            · {online ? "ONLINE" : "OFFLINE"}
-            {(() => {
-              const m = currentBrainMode(online);
-              return (
-                <span title={m.title} style={{ color: m.kind === "cloud" ? "var(--cyan)" : "var(--gold)" }}>
-                  {" · "}{m.icon} {m.label}
-                </span>
-              );
-            })()}
-          </small>
-        </div>
-        {(() => {
-          const lvl = completionReport(store.settings).percent;
-          const col = lvl >= 90 ? "#2fbf71" : lvl >= 60 ? "#28c0c8" : "var(--gold)";
-          return (
-            <button
-              className="level-badge"
-              style={{ borderColor: col, color: col }}
-              onClick={() => setShowSettings(true)}
-              title={`Poziom JARVISA: ${lvl}% gotowości. Kliknij, by dokończyć konfigurację.`}
-              aria-label={`Poziom JARVISA ${lvl} procent`}
-            >
-              ⬢ {lvl}%
-            </button>
-          );
-        })()}
-        <div className="spacer" />
-        <InterfaceSwitch />
-        <button
-          className="icon-btn"
-          onClick={() => setShowGuardian(true)}
-          title="🛡 Strażnik JARVISA — napraw, przyspiesz, ulepsz, połącz serwery, doradź"
-          aria-label="Strażnik JARVISA"
-          style={{ color: "var(--gold)", borderColor: "var(--gold)" }}
-        >
-          🛡
-        </button>
-        <button
-          className="icon-btn"
-          onClick={() => {
-            stopSpeaking();
-            listenerRef.current?.stop();
-            setShowVoice(true);
-          }}
-          title="Tryb Słuchawki — rozmowa hands-free" aria-label="Tryb Słuchawki"
-        >
-          🎙
-        </button>
-        <button
-          className="icon-btn"
-          onClick={() => {
-            stopSpeaking();
-            listenerRef.current?.stop();
-            setShowLive(true);
-          }}
-          title="Rozmowa na żywo" aria-label="Rozmowa na żywo"
-        >
-          ☎
-        </button>
-        {messages.length > 0 && (
-          <button className="icon-btn" onClick={newChat} title="Nowa rozmowa" aria-label="Nowa rozmowa">
-            ＋
-          </button>
-        )}
-        <button
-          className="icon-btn"
-          onClick={togglePrivateChat}
-          title={privateChat ? "Czat prywatny WŁĄCZONY — nie zapisuję. Kliknij, by wyłączyć." : "Czat prywatny (tymczasowy — nie trafia do historii)"}
-          style={privateChat ? { color: "var(--gold)", borderColor: "var(--gold)" } : undefined}
-          aria-label="Czat prywatny"
-          aria-pressed={privateChat}
-        >
-          🕶
-        </button>
-        {(() => {
-          const n = notifySummary().total;
-          return (
-            <button className="icon-btn" style={{ position: "relative" }} onClick={() => setShowNotifs(true)} title="Powiadomienia" aria-label="Powiadomienia">
-              🔔
-              {n > 0 && (
-                <span className="notif-badge" style={{ position: "absolute", top: 0, right: 0, minWidth: 16, height: 16, padding: "0 3px", borderRadius: 9, background: "#e0584f", color: "#fff", fontSize: 10, lineHeight: "16px", textAlign: "center", fontWeight: 700, boxSizing: "border-box" }}>
-                  {n > 99 ? "99+" : n}
-                </span>
+      {(() => {
+        const brainSummary = describeActiveBrain(online, colabStatus, settings);
+        const proj = store.data.projects.find((x) => x.id === settings.activeProjectId);
+        const isColabBooting =
+          colabAutoState.phase === "checking" ||
+          colabAutoState.phase === "authenticating" ||
+          colabAutoState.phase === "allocating_gpu" ||
+          colabAutoState.phase === "booting_server" ||
+          colabAutoState.phase === "waiting_tunnel" ||
+          colabAutoState.phase === "connecting";
+        const isModalWaking = modalStatus.state === "waking";
+        const pillClass =
+          brainSummary.isColab && brainSummary.dot === "ok"
+            ? "brain-status-pill is-colab-ok"
+            : brainSummary.isColab && brainSummary.dot === "off"
+              ? "brain-status-pill is-colab-off"
+              : "brain-status-pill";
+        return (
+          <>
+            <div className="topbar">
+              <div className="brand">
+                {brand()}
+                <button
+                  type="button"
+                  className={pillClass}
+                  onClick={() => {
+                    const next = !showBrainPopover;
+                    setShowBrainPopover(next);
+                    if (next && isColabConfigured()) {
+                      void checkActiveColabHealth(5000);
+                      void fetchColabModelCatalog(4500).then(setColabCatalog);
+                    }
+                  }}
+                  title={`${brainSummary.statusLabel} — kliknij, aby wybrać model lub połączyć Modal/Colab 1 kliknięciem`}
+                  aria-expanded={showBrainPopover}
+                  aria-label={`Aktywny mózg: ${brainSummary.shortText}`}
+                >
+                  <span className={`brand-dot ${isColabBooting || isModalWaking ? "warn" : brainSummary.dot === "ok" ? "" : brainSummary.dot}`} />
+                  <span className="brain-status-pill-text">
+                    {modelSwitchBusy
+                      ? `⏳ ${modelSwitchBusy}…`
+                      : isModalWaking
+                        ? `⏳ Modal ${modalStatus.pct || 20}%`
+                        : isColabBooting
+                          ? `⏳ Colab ${colabAutoState.pct || 10}%`
+                          : `${brainSummary.shortText}${brainSummary.uncensored ? " 🔓" : ""}${brainSummary.isColab && colabStatus.state === "online" ? ` · ⚡ CU ${colabUsage.remainingPoolCu ?? "?"}` : ""}`}
+                    {proj ? ` · ${proj.name}` : ""}
+                  </span>
+                  <span className="brain-status-caret" aria-hidden="true">▾</span>
+                </button>
+              </div>
+              <div className="spacer" />
+              {(busy || activeGoalsCount > 0) && (
+                <button
+                  type="button"
+                  className="topbar-stop-btn"
+                  onClick={stopGeneration}
+                  title="Awaryjny STOP — natychmiast zatrzymaj generowanie, głos, cele i sterowanie"
+                  aria-label="Zatrzymaj działanie JARVIS-a"
+                >
+                  <Square size={12} fill="currentColor" strokeWidth={2} />
+                  <span>STOP</span>
+                </button>
               )}
-            </button>
-          );
-        })()}
-        <button className="icon-btn" onClick={() => setShowMore(true)} title="Centrum — wszystkie funkcje" aria-label="Centrum funkcji">
-          ⋯
-        </button>
-        <button className="icon-btn" onClick={() => setShowSettings(true)} title="Ustawienia" aria-label="Ustawienia">
-          ⚙
-        </button>
-      </div>
+              <button
+                type="button"
+                className={`topbar-update-btn${availableUpdate?.newer && availableUpdate.assetAvailable ? " has-update" : ""}`}
+                onClick={() => setShowUpdate(true)}
+                title={
+                  availableUpdate?.newer && availableUpdate.assetAvailable
+                    ? `Nowa wersja JARVISA (${buildLocalTime(availableUpdate.latest) || availableUpdate.latest}) — kliknij, aby zaktualizować`
+                    : "Centrum Aktualizacji (Ubuntu .AppImage/.deb · Windows .exe · Android .apk)"
+                }
+                aria-label="Aktualizuj JARVIS"
+              >
+                <Download size={15} strokeWidth={2} />
+                <span className="topbar-update-label">Aktualizuj</span>
+                {availableUpdate?.newer && availableUpdate.assetAvailable && (
+                  <span className="topbar-update-dot" aria-hidden="true" />
+                )}
+              </button>
+              <button
+                type="button"
+                className={`icon-btn topbar-galaxy-btn${splitOpen ? " active" : ""}`}
+                aria-disabled={!readinessSnap.isChatUnlocked || undefined}
+                style={!readinessSnap.isChatUnlocked ? { opacity: 0.42 } : undefined}
+                onClick={() => {
+                  const g = evaluateFeatureGate("galaxy", { brainStage: readinessSnap.stage });
+                  if (g.locked) { toast(g.reason); return; }
+                  toggleSplit("galaxy");
+                }}
+                title={!readinessSnap.isChatUnlocked ? readinessSnap.headline : "Galaktyka 3D & Split-View (Ctrl+\\)"}
+                aria-label="Galaktyka 3D i przestrzeń robocza"
+                aria-pressed={splitOpen}
+              >
+                <Orbit size={17} strokeWidth={1.85} className="topbar-mobile-only" />
+                <PanelRight size={17} strokeWidth={1.85} className="topbar-desktop-only" />
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setShowGuardian(true)}
+                title="Diagnoza i naprawa (Strażnik JARVISA)"
+                aria-label="Diagnoza i naprawa"
+              >
+                <ShieldCheck size={17} strokeWidth={1.85} />
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-disabled={!readinessSnap.isChatUnlocked || undefined}
+                style={!readinessSnap.isChatUnlocked ? { opacity: 0.42 } : undefined}
+                onClick={() => {
+                  const g = evaluateFeatureGate("live", { brainStage: readinessSnap.stage });
+                  if (g.locked) { toast(g.reason); return; }
+                  stopSpeaking();
+                  listenerRef.current?.stop();
+                  setShowLive(true);
+                }}
+                title={!readinessSnap.isChatUnlocked ? readinessSnap.headline : "Rozmowa na żywo"}
+                aria-label="Rozmowa na żywo"
+              >
+                <Phone size={17} strokeWidth={1.85} />
+              </button>
+              {messages.length > 0 && (
+                <button type="button" className="icon-btn" onClick={newChat} title="Nowa rozmowa" aria-label="Nowa rozmowa">
+                  <Plus size={18} strokeWidth={2} />
+                </button>
+              )}
+              {privateChat && (
+                <button
+                  type="button"
+                  className="icon-btn active"
+                  onClick={togglePrivateChat}
+                  title="Czat prywatny WŁĄCZONY — kliknij, by wyłączyć"
+                  aria-label="Czat prywatny"
+                  aria-pressed={privateChat}
+                >
+                  <EyeOff size={17} strokeWidth={1.85} />
+                </button>
+              )}
+              {(() => {
+                const n = notifySummary().total;
+                return (
+                  <button type="button" className="icon-btn" style={{ position: "relative" }} onClick={() => setShowNotifs(true)} title="Powiadomienia" aria-label="Powiadomienia">
+                    <Bell size={17} strokeWidth={1.85} />
+                    {n > 0 && (
+                      <span className="notif-badge" style={{ position: "absolute", top: -2, right: -2, minWidth: 16, height: 16, padding: "0 4px", borderRadius: 9, background: "var(--danger)", color: "#fff", fontSize: 10, lineHeight: "16px", textAlign: "center", fontWeight: 700, boxSizing: "border-box" }}>
+                        {n > 99 ? "99+" : n}
+                      </span>
+                    )}
+                  </button>
+                );
+              })()}
+              <button type="button" className="icon-btn" onClick={() => setShowMore(true)} title="Centrum — wszystkie funkcje" aria-label="Centrum funkcji">
+                <LayoutGrid size={17} strokeWidth={1.85} />
+              </button>
+              <button type="button" className="icon-btn" onClick={() => setShowSettings(true)} title="Ustawienia" aria-label="Ustawienia">
+                <Settings size={17} strokeWidth={1.85} />
+              </button>
+            </div>
+            {(isModalWaking || isColabBooting) && (
+              <div
+                role="status"
+                aria-live="polite"
+                onClick={() => setShowBrainPopover(true)}
+                style={{
+                  cursor: "pointer",
+                  padding: "6px 12px",
+                  background: isModalWaking ? "rgba(250, 204, 21, 0.11)" : "rgba(14, 165, 233, 0.12)",
+                  borderBottom: isModalWaking
+                    ? "1px solid rgba(250, 204, 21, 0.3)"
+                    : "1px solid rgba(56, 189, 248, 0.28)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 4,
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: 11.5, color: isModalWaking ? "#fef08a" : "#bae6fd" }}>
+                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {isModalWaking ? (
+                      <>
+                        ⚡ <b>Modal 72B w tle ({modalStatus.pct || 20}%)</b> · {modalStatus.message || "Budzę serwer — możesz wyjść z apki"}
+                      </>
+                    ) : (
+                      <>
+                        🚀 <b>Colab GPU w tle ({colabAutoState.pct || 10}%)</b> · {colabAutoState.message || "Ładuję serwer…"}
+                      </>
+                    )}
+                  </span>
+                  <span style={{ flexShrink: 0, fontSize: 10.5, color: "#7dd3fc" }}>Szczegóły ▾</span>
+                </div>
+                <div style={{ width: "100%", height: 3, borderRadius: 99, background: "rgba(148,163,184,0.2)", overflow: "hidden" }}>
+                  <div
+                    style={{
+                      width: `${Math.max(8, Math.min(100, isModalWaking ? (modalStatus.pct || 20) : (colabAutoState.pct || 10)))}%`,
+                      height: "100%",
+                      background: "linear-gradient(90deg, #38bdf8, #22c55e)",
+                      transition: "width 0.35s ease",
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+            {showBrainPopover && (
+              <>
+                <div className="brain-popover-backdrop" onClick={() => setShowBrainPopover(false)} />
+                <div className="brain-popover" role="dialog" aria-label="Centrum sterowania mózgiem AI i Google Colab GPU">
+                  <div className="brain-popover-head">
+                    <div className="brain-popover-title">
+                      <span className={`brand-dot ${brainSummary.dot === "ok" ? "" : brainSummary.dot}`} />
+                      <span>{brainSummary.providerBadge}</span>
+                    </div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        style={{ width: 28, height: 28, fontSize: 13 }}
+                        disabled={liveRefreshBusy}
+                        onClick={async () => {
+                          setLiveRefreshBusy(true);
+                          await probeAllConfiguredModelsLive(3000);
+                          if (isColabConfigured()) void fetchColabModelCatalog(4500).then(setColabCatalog);
+                          setLiveRefreshBusy(false);
+                        }}
+                        title={`Odśwież status modeli teraz (${formatFreshnessAge(liveModels.updatedAt || colabStatus.checkedAt)})`}
+                        aria-label="Odśwież status modeli na żywo"
+                      >
+                        {liveRefreshBusy ? "⏳" : "🔄"}
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        style={{ width: 28, height: 28, fontSize: 13 }}
+                        onClick={() => setShowBrainPopover(false)}
+                        aria-label="Zamknij status mózgu"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  </div>
+                  {/* ① 🎯 TERAZ ODPOWIADA + 1-KLIK USTAWIENIE I STAN MODELI */}
+                  <div
+                    className="journal-card"
+                    style={{
+                      padding: "9px 11px",
+                      marginBottom: 8,
+                      borderLeft: `3px solid ${brainSummary.dot === "ok" ? "var(--ok,#22c55e)" : brainSummary.dot === "warn" ? "var(--gold)" : "#ef4444"}`,
+                    }}
+                  >
+                    <div style={{ fontSize: 11.5, color: "var(--muted)", marginBottom: 2 }}>
+                      🎯 Teraz odpowiada ({formatFreshnessAge(liveModels.updatedAt || colabStatus.checkedAt)}):
+                    </div>
+                    <div style={{ fontSize: 13.5, fontWeight: 700, wordBreak: "break-word" }}>
+                      {brainSummary.statusLabel} · {brainSummary.modelFull}
+                      {brainSummary.uncensored ? " 🔓" : ""}
+                    </div>
+                    {brainSummary.isColab && colabStatus.gpu && (
+                      <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>
+                        {colabStatus.gpu}
+                        {colabStatus.vramUsedGb != null && colabStatus.vramGb != null
+                          ? ` · VRAM ${colabStatus.vramUsedGb}/${colabStatus.vramGb} GB`
+                          : colabStatus.vramGb
+                            ? ` · ${colabStatus.vramGb} GB VRAM`
+                            : ""}
+                        {colabStatus.tokensPerSec != null && colabStatus.tokensPerSec > 0 ? ` · ${colabStatus.tokensPerSec} tok/s` : ""}
+                      </div>
+                    )}
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
+                      <button
+                        type="button"
+                        className="btn primary"
+                        style={{ flex: "1 1 135px", marginTop: 0, minHeight: 44, padding: "6px 10px", fontSize: 11.5 }}
+                        disabled={liveRefreshBusy}
+                        onClick={async () => {
+                          setLiveRefreshBusy(true);
+                          toast("✨ Sprawdzam wszystkie modele i ustawiam najlepszy działający…");
+                          try {
+                            const res = await selectBestWorkingBrainOneClick();
+                            toast(res.summary);
+                          } finally {
+                            setLiveRefreshBusy(false);
+                          }
+                        }}
+                      >
+                        {liveRefreshBusy ? "⏳ Sprawdzam…" : "✨ Ustaw najlepszy (1 klik)"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{ width: "auto", marginTop: 0, minHeight: 44, padding: "6px 10px", fontSize: 11.5 }}
+                        disabled={liveRefreshBusy}
+                        onClick={async () => {
+                          setLiveRefreshBusy(true);
+                          try {
+                            const snap = await probeAllConfiguredModelsLive(4500, { deepCloudCheck: true });
+                            const okN = snap.items.filter((x) => x.state === "online" || x.state === "sleeping").length;
+                            const bad = snap.items.filter((x) => x.state === "error" || x.state === "offline");
+                            toast(
+                              bad.length
+                                ? `🩺 Działa: ${okN}/${snap.items.length}. Błędy: ${bad.map((b) => `${b.label}`).join(", ")}`
+                                : `🩺 Wszystkie modele gotowe (${okN}/${snap.items.length})!`,
+                            );
+                          } finally {
+                            setLiveRefreshBusy(false);
+                          }
+                        }}
+                      >
+                        🩺 Sprawdź stan
+                      </button>
+                    </div>
+                    {liveModels.items.length > 0 && (
+                      <div style={{ display: "grid", gap: 3, marginTop: 8, paddingTop: 6, borderTop: "1px solid var(--line)" }}>
+                        {liveModels.items.map((it) => {
+                          const dot =
+                            it.state === "online"
+                              ? "🟢"
+                              : it.state === "sleeping"
+                                ? "💤"
+                                : it.state === "ready"
+                                  ? "🔵"
+                                  : it.state === "checking"
+                                    ? "🟡"
+                                    : "🔴";
+                          return (
+                            <div key={it.id} style={{ display: "flex", justifyContent: "space-between", gap: 6, fontSize: 11 }}>
+                              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                {dot} <b>{it.label}</b>{it.model ? ` · ${it.model}` : ""}
+                              </span>
+                              <span
+                                className="muted"
+                                style={{
+                                  flexShrink: 0,
+                                  color: it.state === "error" ? "var(--danger, #ff6b6b)" : undefined,
+                                }}
+                              >
+                                {it.latencyMs ? `${it.latencyMs} ms` : it.state === "sleeping" ? "śpi ($0)" : it.state === "error" ? "błąd" : it.state}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 🧠 Wybierz model, który ma odpowiadać (WSZYSTKIE gotowe modele, bez ucinania!) */}
+                  <div className="brain-section-label">🧠 Wybierz, który model odpowiada (1 klik)</div>
+                  <div className="brain-model-chips" style={{ marginBottom: 8 }}>
+                    {listReadyQuickModels().map((q) => (
+                      <button
+                        key={q.id}
+                        type="button"
+                        className={`brain-model-chip ${q.active ? "active" : ""}`}
+                        style={{ minHeight: 44, padding: "6px 11px" }}
+                        title={q.subtitle}
+                        onClick={() => {
+                          toast(applyQuickModelChoice(q));
+                          if (q.kind === "colab") void fetchColabModelCatalog(4500).then(setColabCatalog);
+                          void probeAllConfiguredModelsLive(2800);
+                        }}
+                      >
+                        {q.active ? "✓ " : ""}{q.badge} {q.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* 🚀 Wybór modelu na żywo na podpiętym Google Colab GPU (hot-swap bez restartu!) */}
+                  {brainSummary.isColab && colabStatus.state === "online" && colabCatalog.length > 0 && (
+                    <>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                        <div className="brain-section-label" style={{ margin: "4px 0" }}>
+                          🚀 Zmień model na GPU Colab{modelSwitchBusy ? ` — ładuję ${modelSwitchBusy}…` : ""}
+                        </div>
+                        <button
+                          type="button"
+                          className={`brain-model-chip ${colabUncensoredOnly ? "active" : ""}`}
+                          style={{ padding: "3px 8px", fontSize: 10.5 }}
+                          onClick={() => setColabUncensoredOnly((v) => !v)}
+                        >
+                          🔓 Bez cenzury
+                        </button>
+                      </div>
+                      <div className="brain-model-chips" style={{ marginBottom: 8 }}>
+                        {colabCatalog
+                          .filter((m) => (!colabUncensoredOnly ? true : m.uncensored))
+                          .map((m) => (
+                            <button
+                              key={m.id}
+                              type="button"
+                              className={`brain-model-chip ${m.active ? "active" : ""}`}
+                              disabled={!m.fits || Boolean(modelSwitchBusy)}
+                              title={`${m.tagline} (~${m.estVramGb} GB VRAM)${m.vision ? " · 👁 obsługuje zdjęcia i zrzuty ekranu" : ""}${m.fits ? "" : " — wymaga mocniejszego GPU (np. A100)"}`}
+                              onClick={async () => {
+                                if (m.active || !m.fits) return;
+                                setModelSwitchBusy(m.label);
+                                toast(`⏳ Ładuję ${m.label} na GPU Google Colab (~30 s)…`);
+                                const res = await switchColabModelLive(m.id);
+                                setModelSwitchBusy("");
+                                toast(res.message);
+                                if (res.ok) {
+                                  void fetchColabModelCatalog(4500).then(setColabCatalog);
+                                  void probeAllConfiguredModelsLive(2800);
+                                }
+                              }}
+                            >
+                              {m.active ? "✓ " : ""}{m.badge} {m.label}{m.vision ? " 👁" : ""}{m.uncensored ? " 🔓" : ""}{m.fits ? "" : " 🔒"}
+                            </button>
+                          ))}
+                      </div>
+                    </>
+                  )}
+
+                  {/* ② ⚡ BEZKLUCZOWE PAROWANIE I WBUDOWANE AI (zero ręcznego wpisywania API!) */}
+                  {!readinessSnap.isChatUnlocked && (
+                    <button
+                      type="button"
+                      className="btn primary"
+                      disabled={popoverKeyBusy}
+                      style={{ width: "100%", marginTop: 0, marginBottom: 8, minHeight: 46, padding: "8px 12px", fontSize: 12.5, fontWeight: 700 }}
+                      onClick={async () => {
+                        setPopoverKeyBusy(true);
+                        try {
+                          const r = await activateBuiltInAiOneClick();
+                          toast(r.message);
+                          if (r.ok) {
+                            setShowBrainPopover(false);
+                            void probeAllConfiguredModelsLive(2800);
+                          }
+                        } finally {
+                          setPopoverKeyBusy(false);
+                        }
+                      }}
+                    >
+                      {popoverKeyBusy ? "⏳ Uruchamiam i sprawdzam…" : "⚡ Włącz wbudowane AI (1 klik · bez kluczy)"}
+                    </button>
+                  )}
+                  <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ flex: 1, marginTop: 0, minHeight: 42, padding: "6px 10px", fontSize: 11.5 }}
+                      onClick={() => {
+                        setShowBrainPopover(false);
+                        setShowUbuntuQr(true);
+                      }}
+                    >
+                      📷 Sparuj kodem QR
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={popoverKeyBusy}
+                      onClick={async () => {
+                        try {
+                          const txt = await navigator.clipboard?.readText?.();
+                          if (!txt?.trim()) {
+                            toast("ℹ Schowek jest pusty — użyj kodu QR lub wbudowanego AI.");
+                            return;
+                          }
+                          await handlePopoverQuickConnect(txt.trim());
+                        } catch {
+                          toast("ℹ Brak dostępu do schowka — użyj kodu QR.");
+                        }
+                      }}
+                      style={{ flex: 1, marginTop: 0, minHeight: 42, padding: "6px 10px", fontSize: 11.5 }}
+                    >
+                      📋 Połącz ze schowka
+                    </button>
+                  </div>
+                  <details style={{ marginBottom: 8 }}>
+                    <summary className="muted" style={{ cursor: "pointer", fontSize: 11, padding: "2px 0" }}>
+                      🔧 Zaawansowane parowanie ręczne ▾
+                    </summary>
+                    <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+                      <input
+                        type="text"
+                        value={popoverKeyInput}
+                        onChange={(e) => setPopoverKeyInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") void handlePopoverQuickConnect();
+                        }}
+                        placeholder="Link jarvis-ubuntu://, jarvis-modal:// lub adres serwera"
+                        spellCheck={false}
+                        style={{ flex: 1, minWidth: 0, minHeight: 40, fontSize: 12, padding: "6px 10px", borderRadius: 8 }}
+                      />
+                      <button
+                        type="button"
+                        className="btn primary"
+                        disabled={popoverKeyBusy || !popoverKeyInput.trim()}
+                        onClick={() => void handlePopoverQuickConnect()}
+                        style={{ width: "auto", marginTop: 0, minHeight: 40, padding: "6px 12px", fontSize: 12 }}
+                      >
+                        {popoverKeyBusy ? "⏳…" : "Połącz"}
+                      </button>
+                    </div>
+                  </details>
+
+                  {/* ⚡ 1-klik pełna autonomia telefonu od A do Z (SMS, telefon, aplikacje, nawigacja bez ciągłego pytania) */}
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 8,
+                      padding: "8px 10px",
+                      marginBottom: 8,
+                      borderRadius: 10,
+                      border: store.settings.autonomyProfile === "FULL" && !store.settings.requireConsentAlways
+                        ? "1px solid rgba(34, 197, 94, 0.55)"
+                        : "1px solid var(--line)",
+                      background: store.settings.autonomyProfile === "FULL" && !store.settings.requireConsentAlways
+                        ? "rgba(34, 197, 94, 0.1)"
+                        : "rgba(255,255,255,0.03)",
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: 12, fontWeight: 700 }}>
+                        ⚡ Rób sam od A do Z
+                      </div>
+                      <div className="muted" style={{ fontSize: 10.5, lineHeight: 1.25 }}>
+                        {store.settings.autonomyProfile === "FULL" && !store.settings.requireConsentAlways
+                          ? "SMS, telefon, apki i nawigacja bez pytań"
+                          : "Włącz, by wysyłał SMS i dzwonił sam"}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className={store.settings.autonomyProfile === "FULL" && !store.settings.requireConsentAlways ? "btn primary" : "btn"}
+                      style={{
+                        width: "auto",
+                        marginTop: 0,
+                        minHeight: 40,
+                        padding: "6px 12px",
+                        fontSize: 11.5,
+                        flexShrink: 0,
+                      }}
+                      onClick={() => {
+                        const isFull = store.settings.autonomyProfile === "FULL" && !store.settings.requireConsentAlways;
+                        if (isFull) {
+                          store.setSettings({ autonomyProfile: "STANDARD" });
+                          toast("🔒 Tryb Standard — JARVIS zapyta przed wysłaniem SMS lub połączeniem.");
+                        } else {
+                          store.setSettings({ autonomyProfile: "FULL", requireConsentAlways: false });
+                          toast("⚡ Pełna autonomia A→Z WŁĄCZONA — SMS, połączenia, aplikacje i nawigacja bez okienek zgody!");
+                        }
+                      }}
+                    >
+                      {store.settings.autonomyProfile === "FULL" && !store.settings.requireConsentAlways ? "✓ WŁ" : "Włącz"}
+                    </button>
+                  </div>
+
+                  {/* ⚡ Wbudowany sterownik GPU w chmurze: Modal 72B (domyślny) lub Google Colab GPU */}
+                  <div style={{ display: "flex", gap: 6, marginBottom: 6 }}>
+                    <button
+                      type="button"
+                      className={`brain-model-chip ${popoverGpuTab === "modal" ? "active" : ""}`}
+                      style={{ flex: 1, minHeight: 44, justifyContent: "center", fontSize: 11.5 }}
+                      onClick={() => setPopoverGpuTab("modal")}
+                    >
+                      {popoverGpuTab === "modal" ? "✓ " : ""}⚡ Modal 72B
+                    </button>
+                    <button
+                      type="button"
+                      className={`brain-model-chip ${popoverGpuTab === "colab" ? "active" : ""}`}
+                      style={{ flex: 1, minHeight: 44, justifyContent: "center", fontSize: 11.5 }}
+                      onClick={() => setPopoverGpuTab("colab")}
+                    >
+                      {popoverGpuTab === "colab" ? "✓ " : ""}🚀 Colab GPU
+                    </button>
+                  </div>
+                  <Suspense fallback={null}>
+                    <div style={{ marginBottom: 8 }}>
+                      {popoverGpuTab === "colab" ? (
+                        <ColabAutoControlCard
+                          compact
+                          onClosePanel={() => setShowBrainPopover(false)}
+                          onConnected={() => {
+                            void fetchColabModelCatalog(4500).then(setColabCatalog);
+                            void probeAllConfiguredModelsLive(2800);
+                          }}
+                        />
+                      ) : (
+                        <ModalControlCard
+                          compact
+                          onClosePanel={() => setShowBrainPopover(false)}
+                          onConnected={() => {
+                            void probeAllConfiguredModelsLive(2800);
+                          }}
+                        />
+                      )}
+                    </div>
+                  </Suspense>
+
+                  {/* ③ ⚙ WIĘCEJ: Saldo CU, Status wszystkich modeli, Styl głosu i narzędzia zaawansowane */}
+                  <details style={{ marginTop: 4 }}>
+                    <summary style={{ cursor: "pointer", fontSize: 12, fontWeight: 600, color: "var(--cyan)", padding: "4px 0" }}>
+                      ⚙ Więcej: Saldo CU ({colabUsage.remainingPoolCu ?? "nieznane"}), Styl głosu, Narzędzia i QR
+                    </summary>
+
+                    {/* ⚡ Saldo Google Colab CU (zawsze pod ręką + synchronizacja 1 klikiem + Smart CU-Saver) */}
+                    {(() => {
+                      const remPct = colabUsage.balanceSource === "configured_budget" && colabUsage.config.totalPoolCu > 0 && colabUsage.remainingPoolCu !== null
+                        ? Math.max(0, Math.min(100, Math.round((colabUsage.remainingPoolCu / colabUsage.config.totalPoolCu) * 100)))
+                        : 0;
+                      const barColor = colabUsage.balanceSource !== "configured_budget" ? "var(--muted)" : remPct <= 10 ? "var(--danger,#ff6b6b)" : remPct <= 25 ? "var(--gold)" : "var(--ok,#22c55e)";
+                      const rate = colabStatus.cuRatePerHour || colabUsage.activeRateCuPerHour;
+                      const hrsLeft = colabUsage.remainingPoolCu !== null && rate > 0 ? Math.round((colabUsage.remainingPoolCu / rate) * 10) / 10 : colabUsage.activeGpuHoursLeft;
+                      const idleStopMin = colabStatus.idleStopMin ?? colabUsage.config.idleShutdownMinutes ?? 20;
+                      const idleWarn =
+                        brainSummary.isColab &&
+                        colabStatus.state === "online" &&
+                        colabStatus.idleMin != null &&
+                        idleStopMin > 0 &&
+                        colabStatus.idleMin >= Math.max(5, idleStopMin - 5);
+                      return (
+                        <div className="journal-card" style={{ padding: "9px 11px", marginTop: 8, marginBottom: 6 }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 6, fontSize: 12 }}>
+                            <span style={{ whiteSpace: "nowrap" }}>
+                              ⚡ <b>{colabUsage.balanceSource === "manual" ? "Saldo wpisane ręcznie:" : colabUsage.balanceSource === "configured_budget" ? "Pozostały lokalny budżet:" : "Saldo konta nieznane:"}</b>{" "}
+                              <b className="num-tab" style={{ color: barColor }}>{colabUsage.remainingPoolCu ?? "—"} CU</b>
+                            </span>
+                            <div style={{ display: "flex", gap: 4, alignItems: "center", flexWrap: "nowrap" }}>
+                              <button
+                                type="button"
+                                className={`brain-model-chip ${colabUsage.config.smartCuSaver ? "active" : ""}`}
+                                style={{ padding: "3px 8px", fontSize: 10.5, whiteSpace: "nowrap" }}
+                                title="Proste, krótkie pytania kieruj na 0-CU refleks/lokalny; kod, obrazy, bez cenzury i trudne na Colab GPU"
+                                onClick={() => {
+                                  const next = !colabUsage.config.smartCuSaver;
+                                  setColabBudgetConfig({ smartCuSaver: next });
+                                  toast(next ? "🌿 Smart CU-Saver WŁ — proste pytania nie palą CU!" : "⚡ Smart CU-Saver WYŁ — wszystko leci na Colab GPU.");
+                                }}
+                              >
+                                🌿 CU-Saver {colabUsage.config.smartCuSaver ? "WŁ" : "WYŁ"}
+                              </button>
+                              <button
+                                type="button"
+                                className="brain-model-chip"
+                                style={{ padding: "3px 8px", fontSize: 10.5, whiteSpace: "nowrap" }}
+                                onClick={() => {
+                                  setEditingBalance((v) => !v);
+                                  setBalanceDraft(String(colabUsage.remainingPoolCu ?? ""));
+                                }}
+                              >
+                                {editingBalance ? "Anuluj" : "✏ Saldo"}
+                              </button>
+                            </div>
+                          </div>
+                          <div style={{ height: 5, borderRadius: 4, background: "var(--surface-2)", overflow: "hidden", margin: "5px 0" }}>
+                            <div style={{ height: "100%", width: `${remPct}%`, background: barColor }} />
+                          </div>
+                          <div className="muted" style={{ fontSize: 11 }}>
+                            {hrsLeft != null && rate > 0 ? <>Zapas ~<b>{hrsLeft} h</b> (stawka szacunkowa {rate} CU/h)</> : <>Zapas godzin nieznany — saldo konta: <code>colab usage</code></>} · Dziś: <b>{colabUsage.todayCu} CU{colabUsage.usageMeasurement === "estimated" || colabUsage.usageMeasurement === "mixed" ? " (est.)" : colabUsage.usageMeasurement === "unknown" ? " (nieznane)" : ""}</b>
+                            {colabStatus.cuSpent != null ? ` · Sesja: ${colabStatus.cuMeasurement === "measured" ? "" : "~"}${colabStatus.cuSpent} CU ${colabStatus.cuMeasurement === "estimated" ? "(szac.)" : ""}` : " · Saldo i zużycie CU: nieznane"}
+                            {idleStopMin > 0 ? ` · Auto-Idle: ${idleStopMin} min` : ""}
+                          </div>
+                          {idleWarn && (
+                            <div style={{ marginTop: 5, fontSize: 11, color: "var(--gold)" }}>
+                              ⏱ Colab bezczynny od <b>{colabStatus.idleMin} min</b> (auto-stop przy {idleStopMin} min) — kliknij <b>⏹ Zatrzymaj</b> powyżej.
+                            </div>
+                          )}
+                          {editingBalance && (
+                            <div style={{ display: "flex", gap: 5, marginTop: 6, flexWrap: "wrap", alignItems: "center" }}>
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.1"
+                                value={balanceDraft}
+                                onChange={(e) => setBalanceDraft(e.target.value)}
+                                placeholder="Wpisz saldo odczytane w Colab / colab usage"
+                                style={{ width: 95, padding: "4px 6px", fontSize: 12 }}
+                              />
+                              <button
+                                type="button"
+                                className="btn primary"
+                                style={{ width: "auto", marginTop: 0, padding: "4px 9px", fontSize: 11 }}
+                                onClick={() => {
+                                  const val = Number(balanceDraft.replace(",", "."));
+                                  if (!Number.isFinite(val) || val < 0) {
+                                    toast("⚠ Podaj poprawną liczbę CU.");
+                                    return;
+                                  }
+                                  setActualColabBalance(val);
+                                  setEditingBalance(false);
+                                  toast(`Zapisano ręczne saldo Colab: ${val.toFixed(2)} CU`);
+                                }}
+                              >
+                                Zapisz
+                              </button>
+                              <button
+                                type="button"
+                                className="brain-model-chip"
+                                style={{ padding: "3px 6px", fontSize: 10.5 }}
+                                onClick={() => {
+                                  setColabBudgetConfig({ totalPoolCu: 0, monthlyLimitCu: 0 });
+                                  setEditingBalance(false);
+                                  toast("Saldo Colab ustawiono na nieznane.");
+                                }}
+                              >
+                                Saldo nieznane
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                    {/* 📡 Status wszystkich skonfigurowanych modeli na żywo */}
+                    {liveModels.items.length > 0 && (
+                      <>
+                        <div className="brain-section-label">📡 Status wszystkich modeli na żywo</div>
+                        <div style={{ display: "flex", flexDirection: "column", gap: 4, marginBottom: 6 }}>
+                          {liveModels.items.slice(0, 6).map((item) => {
+                            const isOptionalLocalLive =
+                              item.id === "live" && item.state === "offline" && !settings.liveVoiceToken?.trim();
+                            const dotCol =
+                              item.state === "online"
+                                ? "#22c55e"
+                                : item.state === "ready"
+                                  ? "#38bdf8"
+                                  : item.state === "checking"
+                                    ? "#f59e0b"
+                                    : isOptionalLocalLive
+                                      ? "#64748b"
+                                      : "#ef4444";
+                            return (
+                              <div
+                                key={item.id}
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "space-between",
+                                  gap: 6,
+                                  fontSize: 11.5,
+                                  padding: "3px 6px",
+                                  borderRadius: 7,
+                                  background: "rgba(255,255,255,0.03)",
+                                }}
+                              >
+                                <span style={{ display: "inline-flex", alignItems: "center", gap: 6, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                  <span style={{ width: 7, height: 7, borderRadius: "50%", background: dotCol, flexShrink: 0 }} />
+                                  <b>{item.label}</b>
+                                  {item.model ? <span className="muted">· {item.model}{item.uncensored ? " 🔓" : ""}</span> : null}
+                                </span>
+                                <span className="muted" style={{ flexShrink: 0, fontSize: 10.5 }}>
+                                  {item.latencyMs != null
+                                    ? `${item.latencyMs} ms`
+                                    : isOptionalLocalLive
+                                      ? "Opcjonalny (PC)"
+                                      : item.detail || item.state}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </>
+                    )}
+
+                    {/* 🗣 1-klik Styl rozmowy + Głos */}
+                    <div className="brain-section-label">🗣 Styl rozmowy & Głos</div>
+                    <div className="brain-model-chips" style={{ marginBottom: 8 }}>
+                      {LIVE_PERSONA_LIST.map((p) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          className={`brain-model-chip ${(settings.liveVoicePersona || "natural") === p.id ? "active" : ""}`}
+                          title={p.tagline}
+                          onClick={() => {
+                            store.setSettings({ liveVoicePersona: p.id });
+                            toast(`${p.badge} Styl rozmowy: ${p.label}`);
+                          }}
+                        >
+                          {p.badge} {p.label}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        className={`brain-model-chip ${settings.speak ? "active" : ""}`}
+                        onClick={() => {
+                          const next = !settings.speak;
+                          store.setSettings({ speak: next });
+                          toast(next ? "🔊 Głos włączony" : "🔇 Głos wyciszony");
+                        }}
+                      >
+                        {settings.speak ? "🔊 Głos WŁ" : "🔇 Głos WYŁ"}
+                      </button>
+                    </div>
+
+                    <div className="brain-popover-actions">
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={colabBusy}
+                        onClick={() => void handleConnectColabFromClipboard()}
+                      >
+                        {colabBusy ? "⏳ Łączę…" : "⚡ Połącz Colab (schowek)"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => {
+                          setShowBrainPopover(false);
+                          stopSpeaking();
+                          listenerRef.current?.stop();
+                          setShowLive(true);
+                        }}
+                      >
+                        ☎ Rozmowa na żywo
+                      </button>
+                      {brainSummary.isColab && colabStatus.imageGenReady && (
+                        <button
+                          type="button"
+                          className="btn"
+                          onClick={() => {
+                            setShowBrainPopover(false);
+                            setShowStudio(true);
+                          }}
+                        >
+                          🎨 Obrazy (Colab 0 zł)
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => {
+                          setShowBrainPopover(false);
+                          openScreen("costs");
+                        }}
+                      >
+                        📊 Statystyki & Limity CU
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => {
+                          setShowBrainPopover(false);
+                          setShowModelWarehouse(true);
+                        }}
+                      >
+                        💾 Magazyn Drive (L4/A100)
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => {
+                          setShowBrainPopover(false);
+                          setShowGuardian(true);
+                        }}
+                      >
+                        🩺 Napraw / Profile 1-klik
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => {
+                          setShowBrainPopover(false);
+                          setShowUbuntuQr(true);
+                        }}
+                      >
+                        📱 Telefon ↔ Ubuntu (QR)
+                      </button>
+                      <a
+                        className="btn"
+                        href={COLAB_NOTEBOOK_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        ↗ Otwórz Colab
+                      </a>
+                      {brainSummary.isColab ? (
+                        <>
+                          <button
+                            type="button"
+                            className="btn"
+                            style={{ borderColor: "rgba(239,68,68,0.45)", color: "#fca5a5" }}
+                            onClick={async () => {
+                              const out = await stopActiveColabRuntime();
+                              setColabCatalog([]);
+                              setShowBrainPopover(false);
+                              toast(out.message);
+                            }}
+                          >
+                            ⏹ Zatrzymaj Colab
+                          </button>
+                          <button
+                            type="button"
+                            className="btn"
+                            onClick={async () => {
+                              await disconnectColab();
+                              setColabCatalog([]);
+                              setShowBrainPopover(false);
+                              toast("🔌 Odłączono Google Colab GPU.");
+                            }}
+                          >
+                            🔌 Odłącz Colab
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn"
+                          onClick={() => {
+                            setShowBrainPopover(false);
+                            dispatch({
+                              type: "open",
+                              screen: "settings",
+                              ctx: { tab: "ai", anchor: "set-colab-brain" } satisfies SettingsRouteContext,
+                            });
+                          }}
+                        >
+                          ⚙ Ustawienia Mózgu
+                        </button>
+                      )}
+                    </div>
+                  </details>
+                </div>
+              </>
+            )}
+          </>
+        );
+      })()}
 
       {(() => {
         const flags = statusFlags();
@@ -1509,8 +3121,41 @@ export default function App() {
       })()}
 
       {(messages.length === 0 || orb !== "idle") && (
-        <div onClick={onOrbTap}>
-          <Orb state={orb} label={councilStep || (step && busy ? `⚙ ${step}…` : undefined)} />
+        <div className="avatar-stage-wrap">
+          {avatarMode === "hologram" ? (
+            <div onClick={onOrbTap}>
+              <Hologram
+                state={orb}
+                compact={messages.length > 0}
+                label={councilStep || (step && busy ? `⚙ ${step}…` : undefined)}
+                onActivate={toggleMic}
+              />
+            </div>
+          ) : (
+            <div onClick={onOrbTap}>
+              <Orb state={orb} label={councilStep || (step && busy ? `⚙ ${step}…` : undefined)} />
+            </div>
+          )}
+          {messages.length === 0 && (
+            <div className="avatar-mode-switch" role="group" aria-label="Tryb wizualny awatara JARVIS">
+              <button
+                type="button"
+                className={`avatar-mode-btn${avatarMode === "orb" ? " on" : ""}`}
+                onClick={() => selectAvatarMode("orb")}
+                aria-pressed={avatarMode === "orb"}
+              >
+                ◉ Kula Orb
+              </button>
+              <button
+                type="button"
+                className={`avatar-mode-btn${avatarMode === "hologram" ? " on" : ""}`}
+                onClick={() => selectAvatarMode("hologram")}
+                aria-pressed={avatarMode === "hologram"}
+              >
+                👤 Hologram 3D
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -1544,14 +3189,39 @@ export default function App() {
         interim={interim}
         liveId={liveId}
         onSuggest={handleSend}
-        onRetry={() => { if (retryTextRef.current && !busy) handleSend(retryTextRef.current); }}
+        onRetry={() => { if (retryTextRef.current && !busyRef.current) void handleSend(retryTextRef.current); }}
+        onTrimAndRetry={() => {
+          if (retryTextRef.current && !busyRef.current) {
+            const q = retryTextRef.current;
+            // Usuń wyłącznie ostatni bąbel błędu `⚠`, zachowując 100% wcześniejszych wiadomości czatu!
+            setMessages((prev) => {
+              const last = prev[prev.length - 1];
+              return last?.role === "assistant" && last.text?.startsWith("⚠") ? prev.slice(0, -1) : prev;
+            });
+            void handleSend(q, { historyLimit: 4 });
+          }
+        }}
         thinking={busy}
-        needsSetup={!hasUsableBrain()}
+        needsSetup={!readinessSnap.isChatUnlocked}
+        readiness={readinessSnap}
+        onOpenQrPair={() => setShowUbuntuQr(true)}
+        onOpenTasks={() => openScreen("tasks")}
         onOpenKeys={() => setShowSettings(true)}
         onBoss={() => setShowBoss(true)}
         onMemory={() => setShowMemory(true)}
         onVoice={() => setShowVoice(true)}
-        tasksToday={(store.data.tasks || []).filter((t) => !t.done && (t.due || "").slice(0, 10) === new Date().toISOString().slice(0, 10)).length}
+        onForge={() => setShowForge(true)}
+        onFlow={() => setShowFlow(true)}
+        onSoul={() => setShowSoul(true)}
+        onGalaxy={() => toggleSplit("galaxy")}
+        onWeb={() => { setWebContext(null); setShowWeb(true); }}
+        onUpdate={() => setShowUpdate(true)}
+        updateBadge={
+          availableUpdate?.newer && availableUpdate.assetAvailable
+            ? (buildLocalTime(availableUpdate.latest) || availableUpdate.latest)
+            : undefined
+        }
+        tasksToday={(store.data.tasks || []).filter((t) => !t.done && (t.due || "").slice(0, 10) === localIsoDate()).length}
       />
 
       {tip && store.settings.tips !== false && nowCard === "suggestion" && (
@@ -1647,96 +3317,232 @@ export default function App() {
           <button type="button" className="chip" onClick={() => missionQueue.dismiss(m.id)} title="Zamknij">✕</button>
         </div>
       ))}
-      <div
-        className="soul-bar"
-        style={{ display: "flex", gap: 6, flexWrap: "wrap", padding: "0 10px 6px", alignItems: "center" }}
-      >
-        {(["AUTO", "BOJOWY", "KUMPEL", "ADWOKAT_DIABLA"] as PersonalityMode[]).map((mode) => {
-          const active = (store.settings.personalityMode || "AUTO") === mode;
-          const label = mode === "AUTO" ? "⚡ Auto" : `${PERSONALITY_MODES[mode].badge} ${PERSONALITY_MODES[mode].label}`;
-          const hint = mode === "AUTO" ? "Router Refleks/Kora sam dobiera styl" : PERSONALITY_MODES[mode].shortHint;
-          return (
+      {readinessSnap.isChatUnlocked && (
+      <div className="soul-bar" aria-label="Tryby pracy JARVIS">
+        {simpleUiMode ? (
+          <>
+            {(() => {
+              const cur = (store.settings.personalityMode || "AUTO") as PersonalityMode;
+              const order: PersonalityMode[] = ["AUTO", "ANIOL_STROZ", "KUMPEL", "BOJOWY", "ADWOKAT_DIABLA"];
+              const label = cur === "AUTO" ? "✨ Styl: Auto" : `${PERSONALITY_MODES[cur].badge} ${PERSONALITY_MODES[cur].label}`;
+              return (
+                <button
+                  type="button"
+                  className="chip on"
+                  onClick={() => {
+                    const next = order[(order.indexOf(cur) + 1) % order.length];
+                    store.setSettings({ personalityMode: next });
+                    toast(next === "AUTO" ? "Osobowość: Auto (Refleks/Kora)" : `Tryb: ${PERSONALITY_MODES[next].label}`);
+                  }}
+                  title="Kliknij, aby przełączyć charakter odpowiedzi (Auto / Anioł Stróż / Kumpel / Bojowy / Krytyk)"
+                >
+                  {label}
+                </button>
+              );
+            })()}
             <button
-              key={mode}
               type="button"
-              className={active ? "chip on" : "chip"}
+              className={store.settings.voiceModeProtocol ? "chip on" : "chip"}
               onClick={() => {
-                store.setSettings({ personalityMode: mode });
-                toast(mode === "AUTO" ? "Osobowość: Auto (Refleks/Kora)" : `Tryb: ${PERSONALITY_MODES[mode].label}`);
+                const next = !store.settings.voiceModeProtocol;
+                store.setSettings({ voiceModeProtocol: next });
+                toast(next ? "Protokół mówionej polszczyzny: WŁ" : "Protokół mówionej polszczyzny: WYŁ");
               }}
-              title={hint}
+              title="Krótkie, naturalne wypowiedzi pod głos"
             >
-              {label}
+              🎙 Głos
             </button>
-          );
-        })}
-        <button
-          type="button"
-          className={store.settings.voiceModeProtocol ? "chip on" : "chip"}
-          onClick={() => {
-            const next = !store.settings.voiceModeProtocol;
-            store.setSettings({ voiceModeProtocol: next });
-            toast(next ? "🎙 Protokół mówionej polszczyzny: WŁ" : "🎙 Protokół mówionej polszczyzny: WYŁ");
-          }}
-          title="Krótkie, naturalne wypowiedzi pod głos (max 2–3 zdania, zero markdownu)"
-        >
-          🎙 Głos
-        </button>
-        <button
-          type="button"
-          className="chip"
-          disabled={busy}
-          onClick={() => {
-            const topic = window.prompt("Temat dla Rady Ekspertów (Inżynier + Strateg + Krytyk):");
-            if (topic && topic.trim()) void handleSend(`Narada: ${topic.trim()}`);
-          }}
-          title="Rada Ekspertów: Inżynier-Praktyk + Strateg-Finansista + Sceptyczny Krytyk równolegle"
-        >
-          🏛 Narada
-        </button>
-        <button
-          type="button"
-          className="chip"
-          disabled={busy}
-          onClick={() => { void handleLiveVision(); }}
-          title="Oczy w terenie (Pokaż Jarvisowi): szybka klatka z tylnej kamery + krótka instrukcja głosowa"
-        >
-          👁 Pokaż
-        </button>
-        <button
-          type="button"
-          className={store.settings.autonomyProfile === "OPERATOR" ? "chip on" : "chip"}
-          onClick={() => {
-            const next = store.settings.autonomyProfile === "OPERATOR" ? "STANDARD" : "OPERATOR";
-            store.setSettings({ autonomyProfile: next });
-            toast(
-              next === "OPERATOR"
-                ? "🛡 Tryb Operatora: codzienne narzędzia płynnie, RiskGuard chroni hasła/płatności/wysyłki"
-                : "🔒 Tryb Standard: potwierdzenia akcji zewnętrznych",
-            );
-          }}
-          title="Profil autonomii: STANDARD vs OPERATOR (twardy RiskGuard zawsze aktywny)"
-        >
-          {store.settings.autonomyProfile === "OPERATOR" ? "🛡 Operator" : "🔒 Standard"}
-        </button>
+            <button
+              type="button"
+              className={store.settings.unfilteredLocal ? "chip chip-uncensored on" : "chip chip-uncensored"}
+              onClick={() => {
+                const next = !store.settings.unfilteredLocal;
+                store.setSettings({ unfilteredLocal: next });
+                if (next) {
+                  const hasColab = isColabConfigured();
+                  const hasOr = Boolean(store.settings.keys?.openrouter?.trim());
+                  const hasOllamaUnc = Boolean(store.settings.ollamaUrl?.trim() && store.settings.ollamaModelUncensored?.trim());
+                  toast(
+                    hasColab
+                      ? "🔓 Tryb 18+ bez cenzury WŁ — kieruję na Google Colab GPU (Cydonia / Dolphin)."
+                      : hasOr
+                        ? "🔓 Tryb 18+ bez cenzury WŁ — kieruję na OpenRouter (Dolphin-24B Venice / Cydonia)."
+                        : hasOllamaUnc
+                          ? "🔓 Tryb 18+ bez cenzury WŁ — kieruję na lokalny model Ollama bez cenzury."
+                          : "🔓 Tryb 18+ WŁ — podepnij Colab (Cydonia/Dolphin) lub darmowy klucz OpenRouter, aby korzystać z modeli bez cenzury.",
+                  );
+                } else {
+                  toast("🔒 Tryb 18+ WYŁ — przywrócono domyślny routing.");
+                }
+              }}
+              title="Tryb kreatywny 18+ bez cenzury"
+            >
+              {store.settings.unfilteredLocal ? "🔓 18+ WŁ" : "🔓 18+"}
+            </button>
+            <button
+              type="button"
+              className={splitOpen && splitTab === "galaxy" ? "chip on" : "chip"}
+              onClick={() => toggleSplit("galaxy")}
+              title="Otwórz interaktywną Galaktykę 3D (mapa zadań, projektów i pamięci)"
+            >
+              🌌 Galaktyka 3D
+            </button>
+            <button
+              type="button"
+              className="chip"
+              onClick={toggleSimpleUiMode}
+              title="Pokaż wszystkie zaawansowane tryby (Narada, Pokaż kamerą, Operator, wszystkie osobowości)"
+            >
+              ⚙ Więcej ▾
+            </button>
+          </>
+        ) : (
+          <>
+            {(["AUTO", "ANIOL_STROZ", "KUMPEL", "BOJOWY", "ADWOKAT_DIABLA"] as PersonalityMode[]).map((mode) => {
+              const active = (store.settings.personalityMode || "AUTO") === mode;
+              const label = mode === "AUTO" ? "Auto" : `${PERSONALITY_MODES[mode].badge} ${PERSONALITY_MODES[mode].label}`;
+              const hint = mode === "AUTO" ? "Router Refleks/Kora sam dobiera styl" : PERSONALITY_MODES[mode].shortHint;
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  className={active ? "chip on" : "chip"}
+                  onClick={() => {
+                    store.setSettings({ personalityMode: mode });
+                    toast(mode === "AUTO" ? "Osobowość: Auto (Refleks/Kora)" : `Tryb: ${PERSONALITY_MODES[mode].label}`);
+                  }}
+                  title={hint}
+                >
+                  {label}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              className={store.settings.voiceModeProtocol ? "chip on" : "chip"}
+              onClick={() => {
+                const next = !store.settings.voiceModeProtocol;
+                store.setSettings({ voiceModeProtocol: next });
+                toast(next ? "Protokół mówionej polszczyzny: WŁ" : "Protokół mówionej polszczyzny: WYŁ");
+              }}
+              title="Krótkie, naturalne wypowiedzi pod głos (max 2–3 zdania, zero markdownu)"
+            >
+              Głos
+            </button>
+            <button
+              type="button"
+              className="chip"
+              disabled={busy}
+              onClick={() => {
+                void (async () => {
+                  const topic = await requestPrompt({
+                    title: "Rada Ekspertów",
+                    message: "Temat dla Rady Ekspertów (Inżynier + Strateg + Krytyk):",
+                    placeholder: "np. czy warto migrować z chmury na własny serwer?",
+                    confirmLabel: "Zwołaj naradę",
+                  });
+                  if (topic && topic.trim()) void handleSend(`Narada: ${topic.trim()}`);
+                })();
+              }}
+              title="Rada Ekspertów: Inżynier-Praktyk + Strateg-Finansista + Sceptyczny Krytyk równolegle"
+            >
+              Narada
+            </button>
+            <button
+              type="button"
+              className="chip"
+              disabled={busy}
+              onClick={() => { void handleLiveVision(); }}
+              title="Oczy w terenie (Pokaż Jarvisowi): szybka klatka z tylnej kamery + krótka instrukcja głosowa"
+            >
+              Pokaż
+            </button>
+            <button
+              type="button"
+              className={store.settings.unfilteredLocal ? "chip chip-uncensored on" : "chip chip-uncensored"}
+              onClick={() => {
+                const next = !store.settings.unfilteredLocal;
+                store.setSettings({ unfilteredLocal: next });
+                if (next) {
+                  const hasColab = isColabConfigured();
+                  const hasOr = Boolean(store.settings.keys?.openrouter?.trim());
+                  const hasOllamaUnc = Boolean(store.settings.ollamaUrl?.trim() && store.settings.ollamaModelUncensored?.trim());
+                  toast(
+                    hasColab
+                      ? "🔓 Tryb 18+ bez cenzury WŁ — kieruję na Google Colab GPU (Cydonia / Dolphin)."
+                      : hasOr
+                        ? "🔓 Tryb 18+ bez cenzury WŁ — kieruję na OpenRouter (Dolphin-24B Venice / Cydonia)."
+                        : hasOllamaUnc
+                          ? "🔓 Tryb 18+ bez cenzury WŁ — kieruję na lokalny model Ollama bez cenzury."
+                          : "🔓 Tryb 18+ WŁ — podepnij Colab (Cydonia/Dolphin) lub darmowy klucz OpenRouter, aby korzystać z modeli bez cenzury.",
+                  );
+                } else {
+                  toast("🔒 Tryb 18+ WYŁ — przywrócono domyślny routing.");
+                }
+              }}
+              title="Tryb kreatywny 18+ bez cenzury (priorytet dla Cydonia-24B / Dolphin-Venice / modeli abliterated; z zachowaniem granic prawa)"
+            >
+              {store.settings.unfilteredLocal ? "🔓 18+ WŁ" : "🔓 18+"}
+            </button>
+            <button
+              type="button"
+              className={store.settings.autonomyProfile === "FULL" || store.settings.autonomyProfile === "OPERATOR" ? "chip on" : "chip"}
+              onClick={() => {
+                const cur = store.settings.autonomyProfile;
+                const next = cur === "FULL" ? "STANDARD" : cur === "OPERATOR" ? "FULL" : "OPERATOR";
+                store.setSettings({
+                  autonomyProfile: next,
+                  ...(next === "FULL" ? { requireConsentAlways: false } : {}),
+                });
+                toast(
+                  next === "FULL"
+                    ? "⚡ Tryb A→Z: SMS, telefon, apki, nawigacja i mail bez pytań (hasła i płatności chronione)"
+                    : next === "OPERATOR"
+                      ? "Tryb Operatora: codzienne otwieranie/nawigacja płynnie, SMS/wysyłki z potwierdzeniem"
+                      : "Tryb Standard: potwierdzenia akcji zewnętrznych",
+                );
+              }}
+              title="Profil autonomii: Standard → Operator → ⚡ A→Z (hasła i płatności zawsze chronione)"
+            >
+              {store.settings.autonomyProfile === "FULL"
+                ? "⚡ A→Z"
+                : store.settings.autonomyProfile === "OPERATOR"
+                  ? "Operator"
+                  : "Standard"}
+            </button>
+            <button
+              type="button"
+              className="chip"
+              onClick={toggleSimpleUiMode}
+              title="Zwiń pasek do Trybu Prostego"
+            >
+              Zwiń ▴
+            </button>
+          </>
+        )}
       </div>
+      )}
       <Composer
         onSend={handleSend}
         onStop={stopGeneration}
         onMic={toggleMic}
         onRecall={(q) => { setRecallSeed(q); setShowRecall(true); }}
         onAttach={attachImage}
+        onAttachFile={attachImageFile}
         onRemoveImage={() => setPendingImage(null)}
+        onCommandPalette={() => setShowCmd(true)}
         imagePreview={pendingImage ? `data:${pendingImage.mediaType};base64,${pendingImage.data}` : null}
         micOn={micOn}
         busy={busy}
         micSupported={micSupported}
         councilAvailable={councilMembers(3).length >= 2}
+        externalDraft={externalDraft}
+        lockedReason={readinessSnap.isChatUnlocked ? null : readinessSnap.headline}
       />
 
-      {/* 🚀 Droga do 100% — Szef proponuje następny krok; auto-kroki robi po „Zrób". */}
+      {/* Droga do 100% — pokazywana dopiero gdy mózg AI działa (bez dublowania CTA na ekranie startowym). */}
       {(() => {
-        if (completionHidden) return null;
+        if (completionHidden || !readinessSnap.isChatUnlocked) return null;
         const r = completionReport(store.settings);
         if (!r.next || r.percent >= 100) return null;
         const step = r.next;
@@ -1746,28 +3552,28 @@ export default function App() {
           else setShowSettings(true);
         };
         return (
-          <div className="journal-card" style={{ margin: "0 8px 8px", padding: "8px 10px", display: "flex", gap: 8, alignItems: "center", fontSize: 13, borderLeft: "3px solid #2bff88" }}>
+          <div className="journal-card" style={{ margin: "6px 2px 2px", padding: "8px 11px", display: "flex", gap: 8, alignItems: "center", fontSize: 12.5, borderLeft: "3px solid var(--cyan)" }}>
             <span style={{ flex: 1, minWidth: 0 }}>
-              🚀 JARVIS w <b>{r.percent}%</b> — następny krok: <b>{step.title}</b>{step.patch ? " — Szef zrobi to sam" : ""}.
+              Gotowość <b>{r.percent}%</b> · następny krok: <b>{step.title}</b>{step.patch ? " — Szef zrobi to sam" : ""}.
             </span>
-            <button className="chip on" onClick={apply}>{step.patch ? "Zrób" : "Otwórz"}</button>
-            <button className="chip" onClick={() => setCompletionHidden(true)} title="Później">✕</button>
+            <button type="button" className="chip on" onClick={apply}>{step.patch ? "Zrób" : "Otwórz"}</button>
+            <button type="button" className="chip" onClick={() => setCompletionHidden(true)} title="Później" aria-label="Ukryj krok">×</button>
           </div>
         );
       })()}
 
-      {/* 💬 Sugestie dalszych pytań (Perplexity-style) — po odpowiedzi, gdy nie pracujesz. */}
+      {/* 💬 Sugestie dalszych pytań (Perplexity-style) — po odpowiedzi, gdy czat odblokowany i nie pracujesz. */}
       {(() => {
-        if (busy || store.settings.tips === false || messages.length === 0) return null;
+        if (busy || !readinessSnap.isChatUnlocked || store.settings.tips === false || messages.length === 0) return null;
         const last = messages[messages.length - 1];
-        if (last.role !== "assistant" || !last.text) return null;
+        if (last.role !== "assistant" || !last.text || last.text.startsWith("⚠")) return null;
         const lastUser = [...messages].reverse().find((m) => m.role === "user")?.text || "";
         const sugg = followUps(lastUser, last.text);
         if (!sugg.length) return null;
         return (
           <div className="followups">
             {sugg.map((s, i) => (
-              <button key={i} className="chip" onClick={() => handleSend(s)} title="Zapytaj dalej">💬 {s}</button>
+              <button key={i} type="button" className="chip" onClick={() => handleSend(s)} title="Zapytaj dalej">💬 {s}</button>
             ))}
           </div>
         );
@@ -1778,64 +3584,86 @@ export default function App() {
         const v = valueToday(store.data.audit || []);
         if (v.actions < 1) return null;
         return (
-          <div className="value-card" onClick={() => setShowAudit(true)} title="Zobacz, co JARVIS zrobił (dziennik działań)">
+          <button type="button" className="value-card" onClick={() => setShowAudit(true)} title="Zobacz, co JARVIS zrobił (dziennik działań)">
             ✨ Dziś JARVIS zrobił za Ciebie <b>{v.actions}</b> {v.actions === 1 ? "rzecz" : v.actions < 5 ? "rzeczy" : "rzeczy"} — oszczędził Ci {prettyMinutes(v.minutes)}.
-          </div>
+          </button>
         );
       })()}
+      </div>
 
-      {/* ⬢ Szef zawsze w zasięgu — centralny agent głosowy, jedno tknięcie z każdego ekranu.
-          Ikonę można przeciągać (drag) — pozycja jest zapamiętywana. */}
-      <BossFab onOpen={() => setShowBoss(true)} />
+      {splitOpen && (
+        <Suspense fallback={<aside className="split-dock split-dock-loading" aria-busy="true">Otwieram przestrzeń roboczą…</aside>}>
+          <SplitWorkspace
+            tab={splitTab}
+            onChangeTab={setSplitTab}
+            onClose={() => setSplitOpen(false)}
+            onAsk={(prompt) => { void handleSend(prompt); }}
+            onOpenScreen={(id) => {
+              if (id === "settings") {
+                dispatch({ type: "open", screen: "settings", ctx: { tab: "voice", anchor: "set-colab" } satisfies SettingsRouteContext });
+              } else {
+                openScreen(id);
+              }
+            }}
+          />
+        </Suspense>
+      )}
 
-      {showVoice && (<ScreenBoundary><HeadsetMode onClose={() => { releaseVoice("headset"); setShowVoice(false); }} /></ScreenBoundary>)}
+      {/* ⬢ Szef widoczny dopiero po odblokowaniu silnika AI (żeby nie otwierał niedziałającego agenta). */}
+      {readinessSnap.isChatUnlocked && <BossFab onOpen={() => setShowBoss(true)} />}
+
+      {showVoice && (
+        <ScreenBoundary name="Tryb Słuchawki" onBack={() => { releaseVoice("headset"); setShowVoice(false); }}>
+          <HeadsetMode onClose={() => { releaseVoice("headset"); setShowVoice(false); }} />
+        </ScreenBoundary>
+      )}
       {showAdmin && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Panel Administratora" onBack={() => setShowAdmin(false)}>
           <AdminPanel onClose={() => setShowAdmin(false)} />
         </ScreenBoundary>
       )}
       {showCards && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Kapsuły Wiedzy" onBack={() => setShowCards(false)}>
           <Cards onClose={() => setShowCards(false)} />
         </ScreenBoundary>
       )}
       {showTranscribe && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Transkrypcja" onBack={() => setShowTranscribe(false)}>
           <Transcribe onClose={() => setShowTranscribe(false)} />
         </ScreenBoundary>
       )}
       {showProfile && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Mój profil" onBack={() => setShowProfile(false)}>
           <Profile onClose={() => setShowProfile(false)} />
         </ScreenBoundary>
       )}
       {showTasks && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Zadania" onBack={() => setShowTasks(false)}>
           <TaskHub onClose={() => setShowTasks(false)} />
         </ScreenBoundary>
       )}
       {showTranslator && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Tłumacz na żywo" onBack={() => setShowTranslator(false)}>
           <Translator onClose={() => setShowTranslator(false)} />
         </ScreenBoundary>
       )}
       {showBargain && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Łowca Okazji" onBack={() => setShowBargain(false)}>
           <BargainHunter onClose={() => setShowBargain(false)} />
         </ScreenBoundary>
       )}
       {showWhereToBuy && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Gdzie kupić" onBack={() => setShowWhereToBuy(false)}>
           <WhereToBuy onClose={() => setShowWhereToBuy(false)} />
         </ScreenBoundary>
       )}
       {showShoppingList && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Lista zakupów" onBack={() => setShowShoppingList(false)}>
           <ShoppingList onClose={() => setShowShoppingList(false)} />
         </ScreenBoundary>
       )}
       {showNotifs && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Powiadomienia" onBack={() => setShowNotifs(false)}>
           <Notifications
             onClose={() => setShowNotifs(false)}
             onTasks={() => { setShowNotifs(false); setShowTasks(true); }}
@@ -1849,26 +3677,62 @@ export default function App() {
           <SettingsPanel initialTab={settingsRoute?.tab} initialAnchor={settingsRoute?.anchor} onClose={closeSettings} />
         </ScreenBoundary>
       )}
-      {showPanels && (<ScreenBoundary><Panels onClose={() => setShowPanels(false)} /></ScreenBoundary>)}
-      {showLive && <LiveOverlay onClose={() => setShowLive(false)} />}
-      {showHistory && (
-        <ScreenBoundary><ChatHistory activeId={activeId} onOpen={openChat} onClose={() => setShowHistory(false)} /></ScreenBoundary>
+      {showPanels && (
+        <ScreenBoundary name="Dane i kopia" onBack={() => setShowPanels(false)}>
+          <Panels onClose={() => setShowPanels(false)} />
+        </ScreenBoundary>
       )}
-      {showProjects && (<ScreenBoundary><Projects onClose={() => setShowProjects(false)} /></ScreenBoundary>)}
-      {showJournal && (<ScreenBoundary><Journal onClose={() => setShowJournal(false)} /></ScreenBoundary>)}
+      {showLive && (
+        <ScreenBoundary name="Rozmowa na żywo" onBack={() => setShowLive(false)}>
+          <LiveOverlay
+            onClose={() => setShowLive(false)}
+            onOpenSettings={() => setShowSettings(true)}
+            recentMessages={messages.slice(-8).map((m) => ({ role: m.role, text: m.text }))}
+            onSyncTranscript={(turns) => {
+              if (!turns.length) return;
+              setMessages((prev) => [
+                ...prev,
+                ...turns.map((t) => ({
+                  id: uid(),
+                  role: t.role,
+                  text: t.text,
+                  model: t.model,
+                  tools: t.role === "assistant" ? ["live-voice"] : undefined,
+                  createdAt: t.at || Date.now(),
+                })),
+              ]);
+            }}
+          />
+        </ScreenBoundary>
+      )}
+      {showHistory && (
+        <ScreenBoundary name="Historia rozmów" onBack={() => setShowHistory(false)}>
+          <ChatHistory activeId={activeId} onOpen={openChat} onClose={() => setShowHistory(false)} />
+        </ScreenBoundary>
+      )}
+      {showProjects && (
+        <ScreenBoundary name="Projekty" onBack={() => setShowProjects(false)}>
+          <Projects onClose={() => setShowProjects(false)} />
+        </ScreenBoundary>
+      )}
+      {showJournal && (
+        <ScreenBoundary name="Dziennik" onBack={() => setShowJournal(false)}>
+          <Journal onClose={() => setShowJournal(false)} />
+        </ScreenBoundary>
+      )}
       {showSales && (
         <ScreenBoundary name="Sprzedaż / CRM" onBack={() => setShowSales(false)}>
-        <SalesCrm
-          initialTab="actionable"
-          onClose={() => setShowSales(false)}
-          onWeb={(ctx) => { setWebContext(ctx ?? null); setShowSales(false); setShowWeb(true); }}
-          onMoney={() => { setShowSales(false); setShowMoney(true); }}
-          onConnections={openConnectionSettings}
-        />
+          <SalesCrm
+            initialTab="actionable"
+            onClose={() => setShowSales(false)}
+            onWeb={(ctx) => { setWebContext(ctx ?? null); setShowSales(false); setShowWeb(true); }}
+            onMoney={() => { setShowSales(false); setShowMoney(true); }}
+            onConnections={openConnectionSettings}
+          />
         </ScreenBoundary>
       )}
       {showMoney && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Zarabianie" onBack={() => setShowMoney(false)}>
           <MoneyHub
             onClose={() => setShowMoney(false)}
             onSales={() => { setShowMoney(false); setShowSales(true); }}
@@ -1876,83 +3740,121 @@ export default function App() {
           />
         </ScreenBoundary>
       )}
-      {showHelp && (<ScreenBoundary><Help onClose={() => setShowHelp(false)} onFaq={() => setShowFaq(true)} /></ScreenBoundary>)}
+      {showHelp && (
+        <ScreenBoundary name="Pomoc" onBack={() => setShowHelp(false)}>
+          <Help onClose={() => setShowHelp(false)} onFaq={() => setShowFaq(true)} />
+        </ScreenBoundary>
+      )}
       {showRelicense && (
-        <LicenseGate
-          onActivated={() => { setShowRelicense(false); checkActivation().then((r) => { setLicInfo(r); setLicensed(r.valid); setLicNudgeOff(false); }); }}
-          onClose={() => setShowRelicense(false)}
-        />
+        <ScreenBoundary name="Licencja" onBack={() => setShowRelicense(false)}>
+          <LicenseGate
+            onActivated={() => { setShowRelicense(false); checkActivation().then((r) => { setLicInfo(r); setLicensed(r.valid); setLicNudgeOff(false); }); }}
+            onClose={() => setShowRelicense(false)}
+          />
+        </ScreenBoundary>
+      )}
+      {showUbuntuQr && (
+        <ScreenBoundary name="Parowanie Ubuntu QR" onBack={() => setShowUbuntuQr(false)}>
+          <UbuntuQrBridgeModal onClose={() => setShowUbuntuQr(false)} />
+        </ScreenBoundary>
+      )}
+      {showModelWarehouse && (
+        <ScreenBoundary name="Magazyn Modeli AI (Drive)" onBack={() => setShowModelWarehouse(false)}>
+          <ModelWarehouseModal
+            onClose={() => setShowModelWarehouse(false)}
+            onOpenStudio={() => setShowStudio(true)}
+          />
+        </ScreenBoundary>
       )}
       {showMore && (
-        <ScreenBoundary>
-        <More
-          onProjects={() => setShowProjects(true)}
-          onJournal={() => setShowJournal(true)}
-          onMoney={() => setShowMoney(true)}
-          onSales={() => setShowSales(true)}
-          onHistory={() => setShowHistory(true)}
-          onData={() => setShowPanels(true)}
-          onGadgets={() => setShowGadgets(true)}
-          onHud={() => setShowHud(true)}
-          onStudio={() => setShowStudio(true)}
-          onGuardian={() => setShowGuardian(true)}
-          onBoss={() => setShowBoss(true)}
-          onRecall={() => setShowRecall(true)}
-          onMind={() => setShowMind(true)}
-          onGoal={() => setShowGoal(true)}
-          onGrowthDay={() => setShowGrowthDay(true)}
-          onCandidates={() => setShowCandidates(true)}
-          onGoalStatus={() => setShowGoalStatus(true)}
-          onCommand={() => setShowCmd(true)}
-          onWeb={() => { setWebContext(null); setShowWeb(true); }}
-          onScreen={isDesktop() ? lookAtScreen : undefined}
-          onHelp={() => setShowHelp(true)}
-          onAdmin={() => setShowAdmin(true)}
-          onCards={() => setShowCards(true)}
-          onTranscribe={() => setShowTranscribe(true)}
-          onProfile={() => setShowProfile(true)}
-          onTasks={() => setShowTasks(true)}
-          onTranslator={() => setShowTranslator(true)}
-          onBargain={() => setShowBargain(true)}
-          onWhereToBuy={() => setShowWhereToBuy(true)}
-          onShoppingList={() => setShowShoppingList(true)}
-          onNotifications={() => setShowNotifs(true)}
-          onStatus={() => setShowStatus(true)}
-          onCosts={() => setShowCosts(true)}
-          onMemory={() => setShowMemory(true)}
-          onAudit={() => setShowAudit(true)}
-          onSent={() => setShowSent(true)}
-          onContent={() => setShowContent(true)}
-          onBrand={() => setShowBrand(true)}
-          onMail={() => setShowMail(true)}
-          onFinance={() => setShowFinance(true)}
-          onAds={() => setShowAds(true)}
-          onClose={() => setShowMore(false)}
-        />
+        <ScreenBoundary name="Centrum" onBack={() => setShowMore(false)}>
+          <More
+            onProjects={() => setShowProjects(true)}
+            onJournal={() => setShowJournal(true)}
+            onMoney={() => setShowMoney(true)}
+            onSales={() => setShowSales(true)}
+            onHistory={() => setShowHistory(true)}
+            onData={() => setShowPanels(true)}
+            onGadgets={() => setShowGadgets(true)}
+            onHud={() => setShowHud(true)}
+            onStudio={() => setShowStudio(true)}
+            onGuardian={() => setShowGuardian(true)}
+            onBoss={() => setShowBoss(true)}
+            onRecall={() => setShowRecall(true)}
+            onMind={() => setShowMind(true)}
+            onGoal={() => setShowGoal(true)}
+            onForge={() => setShowForge(true)}
+            onFlow={() => setShowFlow(true)}
+            onSoul={() => setShowSoul(true)}
+            onGalaxy={() => setShowGalaxy(true)}
+            onIntegrations={() => setShowIntegrations(true)}
+            onUpdate={() => setShowUpdate(true)}
+            onGrowthDay={() => setShowGrowthDay(true)}
+            onCandidates={() => setShowCandidates(true)}
+            onGoalStatus={() => setShowGoalStatus(true)}
+            onCommand={() => setShowCmd(true)}
+            onWeb={() => { setWebContext(null); setShowWeb(true); }}
+            onScreen={isDesktop() ? lookAtScreen : undefined}
+            onHelp={() => setShowHelp(true)}
+            onAdmin={() => setShowAdmin(true)}
+            onCards={() => setShowCards(true)}
+            onTranscribe={() => setShowTranscribe(true)}
+            onProfile={() => setShowProfile(true)}
+            onTasks={() => setShowTasks(true)}
+            onTranslator={() => setShowTranslator(true)}
+            onBargain={() => setShowBargain(true)}
+            onWhereToBuy={() => setShowWhereToBuy(true)}
+            onShoppingList={() => setShowShoppingList(true)}
+            onNotifications={() => setShowNotifs(true)}
+            onStatus={() => setShowStatus(true)}
+            onCosts={() => setShowCosts(true)}
+            onMemory={() => setShowMemory(true)}
+            onAudit={() => setShowAudit(true)}
+            onSent={() => setShowSent(true)}
+            onContent={() => setShowContent(true)}
+            onBrand={() => setShowBrand(true)}
+            onMail={() => setShowMail(true)}
+            onFinance={() => setShowFinance(true)}
+            onAds={() => setShowAds(true)}
+            onClose={() => setShowMore(false)}
+          />
+        </ScreenBoundary>
+      )}
+      {showIntegrations && (
+        <ScreenBoundary name="Integracje" onBack={() => setShowIntegrations(false)}>
+          <IntegrationsHub
+            onClose={() => setShowIntegrations(false)}
+            onOpenSettings={() => setShowSettings(true)}
+          />
         </ScreenBoundary>
       )}
       {showStatus && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Stan systemu" onBack={() => setShowStatus(false)}>
           <SystemStatus onClose={() => setShowStatus(false)} />
         </ScreenBoundary>
       )}
+      {showCloudControl && (
+        <ScreenBoundary name="ARTUR CLOUD CONTROL" onBack={() => setShowCloudControl(false)}>
+          <ArturCloudControl onOpenColabSettings={() => dispatch({ type: "open", screen: "settings", ctx: { tab: "voice", anchor: "set-colab" } satisfies SettingsRouteContext })} />
+        </ScreenBoundary>
+      )}
       {showCosts && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Koszty" onBack={() => setShowCosts(false)}>
           <CostPanel onClose={() => setShowCosts(false)} />
         </ScreenBoundary>
       )}
       {showMemory && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Pamięć" onBack={() => setShowMemory(false)}>
           <MemoryCenter onClose={() => setShowMemory(false)} />
         </ScreenBoundary>
       )}
       {showAudit && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Dziennik działań" onBack={() => setShowAudit(false)}>
           <AuditLog onClose={() => setShowAudit(false)} />
         </ScreenBoundary>
       )}
       {showSent && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Wysłane" onBack={() => setShowSent(false)}>
           <SentBox onClose={() => setShowSent(false)} />
         </ScreenBoundary>
       )}
@@ -1962,12 +3864,12 @@ export default function App() {
         </ScreenBoundary>
       )}
       {showMail && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Wyślij e-mail" onBack={() => setShowMail(false)}>
           <MailCompose onClose={() => setShowMail(false)} />
         </ScreenBoundary>
       )}
       {showFinance && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Finanse" onBack={() => setShowFinance(false)}>
           <FinancialDashboard onClose={() => setShowFinance(false)} />
         </ScreenBoundary>
       )}
@@ -1982,17 +3884,17 @@ export default function App() {
         </ScreenBoundary>
       )}
       {showFaq && (
-        <ScreenBoundary>
+        <ScreenBoundary name="FAQ" onBack={() => setShowFaq(false)}>
           <FAQ onClose={() => setShowFaq(false)} />
         </ScreenBoundary>
       )}
       {showStudio && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Studio Obrazów" onBack={() => setShowStudio(false)}>
           <Studio onClose={() => setShowStudio(false)} />
         </ScreenBoundary>
       )}
       {showGuardian && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Strażnik" onBack={() => setShowGuardian(false)}>
           <Guardian
             onClose={() => setShowGuardian(false)}
             onRun={(id) => {
@@ -2006,22 +3908,22 @@ export default function App() {
         </ScreenBoundary>
       )}
       {showMind && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Umysł JARVISA" onBack={() => setShowMind(false)}>
           <Mind onClose={() => setShowMind(false)} />
         </ScreenBoundary>
       )}
       {showGoal && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Zleć cel" onBack={() => setShowGoal(false)}>
           <GoalRunner onClose={() => setShowGoal(false)} />
         </ScreenBoundary>
       )}
       {showGrowthDay && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Plan dnia" onBack={() => setShowGrowthDay(false)}>
           <GrowthDayPanel onClose={() => setShowGrowthDay(false)} />
         </ScreenBoundary>
       )}
       {showCandidates && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Kandydaci leadów" onBack={() => setShowCandidates(false)}>
           <SalesCrm
             initialTab="found"
             onClose={() => setShowCandidates(false)}
@@ -2031,17 +3933,62 @@ export default function App() {
         </ScreenBoundary>
       )}
       {showGoalStatus && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Cele (autonomia)" onBack={() => setShowGoalStatus(false)}>
           <GoalStatusPanel onClose={() => setShowGoalStatus(false)} />
         </ScreenBoundary>
       )}
+      {showForge && (
+        <ScreenBoundary name="Jarvis Forge" onBack={() => setShowForge(false)}>
+          <ForgeWorkspace onClose={() => setShowForge(false)} />
+        </ScreenBoundary>
+      )}
+      {showUpdate && (
+        <ScreenBoundary name="Centrum Aktualizacji" onBack={() => setShowUpdate(false)}>
+          <UpdateModal
+            initialInfo={availableUpdate}
+            onInfoChange={setAvailableUpdate}
+            onClose={() => setShowUpdate(false)}
+          />
+        </ScreenBoundary>
+      )}
+      {showFlow && (
+        <ScreenBoundary name="JARVIS Flow" onBack={() => setShowFlow(false)}>
+          <FlowCockpit
+            onClose={() => setShowFlow(false)}
+            onDebrief={(prompt) => {
+              void handleSend(prompt);
+            }}
+          />
+        </ScreenBoundary>
+      )}
+      {showSoul && (
+        <ScreenBoundary name="Anioł Stróż" onBack={() => setShowSoul(false)}>
+          <GuardianSoulModal
+            onClose={() => setShowSoul(false)}
+            onStartTalk={(prompt) => {
+              void handleSend(prompt);
+            }}
+          />
+        </ScreenBoundary>
+      )}
+      {showGalaxy && (
+        <ScreenBoundary name="Galaktyka 3D" onBack={() => setShowGalaxy(false)}>
+          <NeuralGalaxy
+            onClose={() => setShowGalaxy(false)}
+            onAsk={(prompt) => {
+              void handleSend(prompt);
+            }}
+            onOpenScreen={(id) => openScreen(id)}
+          />
+        </ScreenBoundary>
+      )}
       {showCmd && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Polecenia" onBack={() => setShowCmd(false)}>
           <CommandPalette commands={commands} onClose={() => setShowCmd(false)} />
         </ScreenBoundary>
       )}
       {showRecall && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Recall" onBack={() => { setShowRecall(false); setRecallSeed(""); }}>
           <Recall
             seed={recallSeed}
             onClose={() => { setShowRecall(false); setRecallSeed(""); }}
@@ -2050,7 +3997,7 @@ export default function App() {
         </ScreenBoundary>
       )}
       {showBoss && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Tryb Szefa" onBack={() => setShowBoss(false)}>
           <BossMode onClose={() => setShowBoss(false)} />
         </ScreenBoundary>
       )}
@@ -2060,24 +4007,32 @@ export default function App() {
         </ScreenBoundary>
       )}
       {showGadgets && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Narzędzia" onBack={() => setShowGadgets(false)}>
           <Gadgets onClose={() => setShowGadgets(false)} />
         </ScreenBoundary>
       )}
       {showHud && (
-        <ScreenBoundary>
+        <ScreenBoundary name="Wizja" onBack={() => setShowHud(false)}>
           <HudVision onClose={() => setShowHud(false)} />
         </ScreenBoundary>
       )}
-      {pendingConsent && (
-        <PermissionDialog
-          req={pendingConsent.req}
-          onDecision={(allow, remember) => {
-            pendingConsent.resolve({ allow, remember });
-            setPendingConsent(null);
-          }}
-        />
+      {isDesktop() && (
+        <Suspense fallback={<span hidden />}>
+          <OmniPilotHud />
+        </Suspense>
       )}
+      {pendingConsent && (
+        <ScreenBoundary name="Autoryzacja" onBack={() => { pendingConsent.resolve({ allow: false, remember: false }); setPendingConsent(null); }}>
+          <PermissionDialog
+            req={pendingConsent.req}
+            onDecision={(allow, remember) => {
+              pendingConsent.resolve({ allow, remember });
+              setPendingConsent(null);
+            }}
+          />
+        </ScreenBoundary>
+      )}
+      <PromptModal />
     </div>
   );
 }

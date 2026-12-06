@@ -17,13 +17,18 @@ const GOOGLE_SCOPES = [
   "https://www.googleapis.com/auth/gmail.readonly",
   "https://www.googleapis.com/auth/gmail.send",
   "https://www.googleapis.com/auth/calendar.events",
+  "https://www.googleapis.com/auth/drive.readonly",
   "openid",
   "email",
 ].join(" ");
 
 async function smtpRelay({ host, port, user, pass, to, subject, body, verifyOnly }) {
-  const HOST = String(host || "smtp.gmail.com");
+  const HOST = noCRLF(host || "smtp.gmail.com");
   const PORT = Number(port) || 465;
+  const checkUrl = `https://${HOST}:${PORT}/`;
+  if (blocksCloudMetadata(checkUrl) || isPrivateHost(checkUrl)) {
+    return { ok: false, error: "Adres hosta SMTP jest niedozwolony." };
+  }
   const enc = new TextEncoder();
   const dec = new TextDecoder();
   const fail = (error) => ({ ok: false, error });
@@ -45,7 +50,10 @@ async function smtpRelay({ host, port, user, pass, to, subject, body, verifyOnly
       const lines = buf.split(/\r?\n/).filter(Boolean);
       const last = lines[lines.length - 1] || "";
       if (/^\d{3} /.test(last)) { buf = ""; return last; }
-      const { value, done } = await reader.read();
+      const { value, done } = await Promise.race([
+        reader.read(),
+        new Promise((_, rej) => setTimeout(() => rej(new Error("Przekroczono czas odpowiedzi SMTP.")), 15000)),
+      ]);
       if (done) break;
       buf += dec.decode(value, { stream: true });
     }
@@ -57,13 +65,13 @@ async function smtpRelay({ host, port, user, pass, to, subject, body, verifyOnly
   const authErr = "Logowanie odrzucone — sprawdź adres i HASŁO APLIKACJI (nie zwykłe hasło Gmaila).";
 
   try {
+    const sUser = noCRLF(user), sTo = noCRLF(to);
     let r = await readResp(); if (!/^220/.test(r)) return fail(`Serwer: ${r.slice(0, 120)}`);
     await send("EHLO jarvis.worker"); r = await readResp(); if (!/^250/.test(r)) return fail(`EHLO: ${r.slice(0, 120)}`);
     await send("AUTH LOGIN"); r = await readResp(); if (!/^334/.test(r)) return fail(`AUTH: ${r.slice(0, 120)}`);
-    await send(b64(user)); r = await readResp(); if (!/^334/.test(r)) return fail(`Login: ${r.slice(0, 120)}`);
+    await send(b64(sUser)); r = await readResp(); if (!/^334/.test(r)) return fail(`Login: ${r.slice(0, 120)}`);
     await send(b64(pass)); r = await readResp(); if (!/^235/.test(r)) return fail(authErr);
     if (verifyOnly) { await send("QUIT"); await close(); return { ok: true }; }
-    const sUser = noCRLF(user), sTo = noCRLF(to);
     await send(`MAIL FROM:<${sUser}>`); r = await readResp(); if (!/^250/.test(r)) return fail(`MAIL FROM: ${r.slice(0, 120)}`);
     await send(`RCPT TO:<${sTo}>`); r = await readResp(); if (!/^250/.test(r)) return fail(`RCPT TO: ${r.slice(0, 120)}`);
     await send("DATA"); r = await readResp(); if (!/^354/.test(r)) return fail(`DATA: ${r.slice(0, 120)}`);
@@ -84,7 +92,7 @@ async function smtpRelay({ host, port, user, pass, to, subject, body, verifyOnly
 }
 
 async function googleAccessToken(env, token) {
-  if (!env.JARVIS_KV) return null;
+  if (!env.JARVIS_KV || !token) return null;
   const rec = await env.JARVIS_KV.get(`google:${token}`);
   if (!rec) return null;
   const { refresh_token } = JSON.parse(rec);
@@ -102,9 +110,20 @@ async function googleAccessToken(env, token) {
   return d.access_token || null;
 }
 
+function readCookie(req, name) {
+  const raw = req.headers.get("cookie") || "";
+  for (const part of raw.split(";")) {
+    const [k, ...rest] = part.trim().split("=");
+    if (k === name) return rest.join("=").trim();
+  }
+  return "";
+}
+
 export async function handleIntegrationRoute(path, url, req, env) {
   // --- SYNC (KV) ---
   if (path === "/v1/sync") {
+    if (appTokenBad(req, env)) return json(401, { error: "Brak lub zły token aplikacji (x-app-token)." });
+    if (await rateLimited(req, env)) return json(429, { error: "Za dużo zapytań — spróbuj za chwilę." });
     const token = bearer(req);
     if (!token) return json(401, { error: "Brak tokenu sync." });
     if (!env.JARVIS_KV) return json(500, { error: "Brak bindingu KV (JARVIS_KV)." });
@@ -114,6 +133,8 @@ export async function handleIntegrationRoute(path, url, req, env) {
       return json(200, blob ? JSON.parse(blob) : { data: null, updatedAt: 0 });
     }
     if (req.method === "POST") {
+      const cl = Number(req.headers.get("content-length") || 0);
+      if (cl > 10 * 1024 * 1024) return json(413, { error: "Ładunek synchronizacji przekracza limit 10 MB." });
       const body = await req.json();
       const existing = await env.JARVIS_KV.get(key);
       const prev = existing ? JSON.parse(existing) : { updatedAt: 0 };
@@ -127,6 +148,7 @@ export async function handleIntegrationRoute(path, url, req, env) {
 
   // --- PROAKTYWNY BRIEFING (z Cron Triggera) ---
   if (path === "/v1/briefing" && req.method === "GET") {
+    if (appTokenBad(req, env)) return json(401, { error: "Brak lub zły token aplikacji (x-app-token)." });
     const token = bearer(req);
     if (!token) return json(401, { error: "Brak tokenu sync." });
     if (!env.JARVIS_KV) return json(500, { error: "Brak bindingu KV (JARVIS_KV)." });
@@ -150,24 +172,39 @@ export async function handleIntegrationRoute(path, url, req, env) {
     return json(r.ok ? 200 : 502, { answer: data.answer, results: data.results, citations });
   }
 
-  // --- AUDYT STRONY LEADA (SSRF-safe) ---
+  // --- AUDYT STRONY LEADA (SSRF-safe, ręczna walidacja każdego przekierowania PRZED połączeniem!) ---
   if (path === "/v1/site-audit" && req.method === "POST") {
     if (appTokenBad(req, env)) return json(401, { error: "Brak lub zły token aplikacji (x-app-token)." });
+    if (await rateLimited(req, env)) return json(429, { error: "Za dużo zapytań — spróbuj za chwilę." });
     let body;
     try { body = await req.json(); } catch { return json(400, { error: "Zły JSON." }); }
     let u = typeof body?.url === "string" ? body.url.trim() : "";
     if (!u) return json(400, { error: "Brak url." });
     if (!/^https?:\/\//i.test(u)) u = "https://" + u;
-    let parsed;
-    try { parsed = new URL(u); } catch { return json(400, { error: "Zły URL." }); }
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return json(400, { error: "Tylko http/https." });
-    if (blocksCloudMetadata(u) || isPrivateHost(u)) return json(403, { error: "Adres niedozwolony." });
     try {
-      const r = await fetchT(u, { method: "GET", redirect: "follow", headers: { "user-agent": "JARVIS-SiteAudit/1.0 (+sprzedaz)", accept: "text/html,application/xhtml+xml,*/*" } }, 12000);
-      if (r.url && (blocksCloudMetadata(r.url) || isPrivateHost(r.url))) return json(403, { error: "Przekierowanie na niedozwolony adres." });
+      let currentUrl = u;
+      let r = null;
+      for (let hop = 0; hop <= 5; hop++) {
+        let parsed;
+        try { parsed = new URL(currentUrl); } catch { return json(400, { error: "Zły URL." }); }
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return json(400, { error: "Tylko http/https." });
+        if (blocksCloudMetadata(currentUrl) || isPrivateHost(currentUrl)) return json(403, { error: "Adres niedozwolony." });
+        r = await fetchT(
+          currentUrl,
+          { method: "GET", redirect: "manual", headers: { "user-agent": "JARVIS-SiteAudit/1.0 (+sprzedaz)", accept: "text/html,application/xhtml+xml,*/*" } },
+          12000,
+        );
+        const loc = r.headers.get("location");
+        if (r.status >= 300 && r.status < 400 && loc) {
+          if (hop === 5) return json(400, { error: "Zbyt wiele przekierowań." });
+          currentUrl = new URL(loc, currentUrl).toString();
+          continue;
+        }
+        break;
+      }
       const buf = await r.arrayBuffer();
       const html = new TextDecoder("utf-8", { fatal: false }).decode(buf.slice(0, 400_000));
-      return json(200, { ok: r.ok, status: r.status, finalUrl: r.url || u, contentType: r.headers.get("content-type") || "", bytes: buf.byteLength, html });
+      return json(200, { ok: r.ok, status: r.status, finalUrl: currentUrl, contentType: r.headers.get("content-type") || "", bytes: buf.byteLength, html });
     } catch (e) {
       return json(200, { ok: false, error: String((e && e.message) || e) });
     }
@@ -176,6 +213,7 @@ export async function handleIntegrationRoute(path, url, req, env) {
   // --- AUDYT WYDAJNOŚCI (Google PageSpeed Insights) ---
   if (path === "/v1/pagespeed" && req.method === "POST") {
     if (appTokenBad(req, env)) return json(401, { error: "Brak lub zły token aplikacji (x-app-token)." });
+    if (await rateLimited(req, env)) return json(429, { error: "Za dużo zapytań — spróbuj za chwilę." });
     let body;
     try { body = await req.json(); } catch { return json(400, { error: "Zły JSON." }); }
     let u = typeof body?.url === "string" ? body.url.trim() : "";
@@ -232,10 +270,14 @@ export async function handleIntegrationRoute(path, url, req, env) {
     return json(200, { vectors });
   }
 
-  // --- GOOGLE OAUTH ---
+  // --- GOOGLE OAUTH (z kryptograficznym wiązaniem nonce w KV + ciasteczkiem SameSite=Lax przeciw OAuth CSRF!) ---
   if (path === "/v1/google/start") {
-    const token = url.searchParams.get("token");
+    const token = bearer(req) || url.searchParams.get("token");
     if (!token) return json(400, { error: "Brak token." });
+    if (!env.JARVIS_KV) return json(500, { error: "Brak bindingu KV (JARVIS_KV)." });
+    const nonceBytes = crypto.getRandomValues(new Uint8Array(18));
+    const nonce = Array.from(nonceBytes, (b) => b.toString(16).padStart(2, "0")).join("");
+    await env.JARVIS_KV.put(`oauth_state:${nonce}`, token, { expirationTtl: 600 });
     const redirect = `${url.origin}/v1/google/callback`;
     const auth = new URL("https://accounts.google.com/o/oauth2/v2/auth");
     auth.searchParams.set("client_id", env.GOOGLE_CLIENT_ID || "");
@@ -244,13 +286,31 @@ export async function handleIntegrationRoute(path, url, req, env) {
     auth.searchParams.set("scope", GOOGLE_SCOPES);
     auth.searchParams.set("access_type", "offline");
     auth.searchParams.set("prompt", "consent");
-    auth.searchParams.set("state", token);
-    return Response.redirect(auth.toString(), 302);
+    auth.searchParams.set("state", nonce);
+    const secureAttr = url.protocol === "https:" ? "; Secure" : "";
+    return new Response(null, {
+      status: 302,
+      headers: {
+        Location: auth.toString(),
+        "Set-Cookie": `jarvis_oauth_nonce=${nonce}; HttpOnly${secureAttr}; SameSite=Lax; Max-Age=600; Path=/v1/google/callback`,
+        "Referrer-Policy": "no-referrer",
+      },
+    });
   }
   if (path === "/v1/google/callback") {
     const code = url.searchParams.get("code");
-    const token = url.searchParams.get("state");
-    if (!code || !token) return new Response("Brak code/state.", { status: 400 });
+    const stateNonce = url.searchParams.get("state");
+    if (!code || !stateNonce) return new Response("Brak code/state.", { status: 400 });
+    if (!env.JARVIS_KV) return new Response("Brak bindingu KV — nie mogę zapisać połączenia.", { status: 500 });
+    const cookieNonce = readCookie(req, "jarvis_oauth_nonce");
+    if (!cookieNonce || cookieNonce !== stateNonce) {
+      return new Response("Odrzucono żądanie OAuth (niezgodny stan sesji CSRF). Rozpocznij logowanie ponownie z aplikacji JARVIS.", { status: 403 });
+    }
+    const token = await env.JARVIS_KV.get(`oauth_state:${stateNonce}`);
+    await env.JARVIS_KV.delete(`oauth_state:${stateNonce}`);
+    if (!token) {
+      return new Response("Sesja logowania OAuth wygasła lub została już użyta. Spróbuj ponownie.", { status: 403 });
+    }
     const redirect = `${url.origin}/v1/google/callback`;
     const r = await fetchT("https://oauth2.googleapis.com/token", {
       method: "POST",
@@ -267,14 +327,21 @@ export async function handleIntegrationRoute(path, url, req, env) {
     if (!d.refresh_token) {
       return new Response("Brak refresh_token (odłącz aplikację w koncie Google i spróbuj ponownie).", { status: 400 });
     }
-    if (!env.JARVIS_KV) return new Response("Brak bindingu KV — nie mogę zapisać połączenia.", { status: 500 });
     await env.JARVIS_KV.put(`google:${token}`, JSON.stringify({ refresh_token: d.refresh_token }));
+    const secureAttr = url.protocol === "https:" ? "; Secure" : "";
     return new Response(
       "<html><body style='background:#04070f;color:#6ce7ff;font-family:sans-serif;text-align:center;padding-top:60px'><h2>✅ Połączono z Google</h2><p>Możesz wrócić do JARVIS-a.</p></body></html>",
-      { headers: { "content-type": "text/html; charset=utf-8" } },
+      {
+        headers: {
+          "content-type": "text/html; charset=utf-8",
+          "Set-Cookie": `jarvis_oauth_nonce=; HttpOnly${secureAttr}; SameSite=Lax; Max-Age=0; Path=/v1/google/callback`,
+        },
+      },
     );
   }
   if (path === "/v1/google/status") {
+    if (appTokenBad(req, env)) return json(401, { error: "Brak lub zły token aplikacji (x-app-token)." });
+    if (await rateLimited(req, env)) return json(429, { error: "Za dużo zapytań — spróbuj za chwilę." });
     const token = bearer(req) || url.searchParams.get("token");
     const rec = env.JARVIS_KV && token ? await env.JARVIS_KV.get(`google:${token}`) : null;
     return json(200, { connected: !!rec });
@@ -282,6 +349,8 @@ export async function handleIntegrationRoute(path, url, req, env) {
 
   // --- GMAIL ---
   if (path === "/v1/gmail/list" && req.method === "POST") {
+    if (appTokenBad(req, env)) return json(401, { error: "Brak lub zły token aplikacji (x-app-token)." });
+    if (await rateLimited(req, env)) return json(429, { error: "Za dużo zapytań — spróbuj za chwilę." });
     const at = await googleAccessToken(env, bearer(req));
     if (!at) return json(401, { error: "Google niepołączone." });
     const { query = "", max = 10 } = await req.json();
@@ -305,6 +374,8 @@ export async function handleIntegrationRoute(path, url, req, env) {
     return json(200, { messages });
   }
   if (path === "/v1/gmail/get" && req.method === "POST") {
+    if (appTokenBad(req, env)) return json(401, { error: "Brak lub zły token aplikacji (x-app-token)." });
+    if (await rateLimited(req, env)) return json(429, { error: "Za dużo zapytań — spróbuj za chwilę." });
     const at = await googleAccessToken(env, bearer(req));
     if (!at) return json(401, { error: "Google niepołączone." });
     const { id } = await req.json();
@@ -351,6 +422,8 @@ export async function handleIntegrationRoute(path, url, req, env) {
     });
   }
   if (path === "/v1/gmail/send" && req.method === "POST") {
+    if (appTokenBad(req, env)) return json(401, { error: "Brak lub zły token aplikacji (x-app-token)." });
+    if (await rateLimited(req, env)) return json(429, { error: "Za dużo zapytań — spróbuj za chwilę." });
     const at = await googleAccessToken(env, bearer(req));
     if (!at) return json(401, { error: "Google niepołączone." });
     const { to, subject, body, threadId, inReplyTo } = await req.json();
@@ -376,6 +449,8 @@ export async function handleIntegrationRoute(path, url, req, env) {
 
   // --- SMTP RELAY ---
   if (path === "/v1/smtp/send" && req.method === "POST") {
+    if (appTokenBad(req, env)) return json(401, { error: "Brak lub zły token aplikacji (x-app-token)." });
+    if (await rateLimited(req, env)) return json(429, { error: "Za dużo zapytań — spróbuj za chwilę." });
     if (!bearer(req)) return json(401, { error: "Brak tokenu synchronizacji." });
     const { host, port, user, pass, to, subject, body } = await req.json();
     if (!user || !pass) return json(400, { error: "Brak danych poczty (adres + hasło aplikacji)." });
@@ -384,6 +459,8 @@ export async function handleIntegrationRoute(path, url, req, env) {
     return json(r.ok ? 200 : 502, r.ok ? { ok: true } : { error: r.error });
   }
   if (path === "/v1/smtp/verify" && req.method === "POST") {
+    if (appTokenBad(req, env)) return json(401, { error: "Brak lub zły token aplikacji (x-app-token)." });
+    if (await rateLimited(req, env)) return json(429, { error: "Za dużo zapytań — spróbuj za chwilę." });
     if (!bearer(req)) return json(401, { error: "Brak tokenu synchronizacji." });
     const { host, port, user, pass } = await req.json();
     if (!user || !pass) return json(400, { error: "Brak danych poczty (adres + hasło aplikacji)." });
@@ -393,6 +470,8 @@ export async function handleIntegrationRoute(path, url, req, env) {
 
   // --- GOOGLE CALENDAR ---
   if (path === "/v1/gcal/list" && req.method === "POST") {
+    if (appTokenBad(req, env)) return json(401, { error: "Brak lub zły token aplikacji (x-app-token)." });
+    if (await rateLimited(req, env)) return json(429, { error: "Za dużo zapytań — spróbuj za chwilę." });
     const at = await googleAccessToken(env, bearer(req));
     if (!at) return json(401, { error: "Google niepołączone." });
     const { max = 10, timeMin, timeMax } = await req.json();
@@ -415,6 +494,8 @@ export async function handleIntegrationRoute(path, url, req, env) {
     return json(200, { events });
   }
   if (path === "/v1/gcal/add" && req.method === "POST") {
+    if (appTokenBad(req, env)) return json(401, { error: "Brak lub zły token aplikacji (x-app-token)." });
+    if (await rateLimited(req, env)) return json(429, { error: "Za dużo zapytań — spróbuj za chwilę." });
     const at = await googleAccessToken(env, bearer(req));
     if (!at) return json(401, { error: "Google niepołączone." });
     const { summary, start, end, location } = await req.json();

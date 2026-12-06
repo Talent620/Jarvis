@@ -1,6 +1,9 @@
 import { store } from "./store";
 import { encryptText, decryptText } from "./cipher";
 import { loadChats, saveChats, type ChatSession } from "./chats";
+import { loadLifeCompass, saveLifeCompass, sanitizeLifeCompass } from "./lifeCompass";
+import { hasBlob } from "./secretsVault";
+import { requestPrompt } from "./promptDialog";
 import type { AppData, Settings } from "../types";
 
 // Eksport/import danych (kopia zapasowa). Trzy poziomy:
@@ -16,6 +19,8 @@ export const COLLECTIONS: (keyof AppData)[] = [
   "siteProjects", "imageHistory",
   // 💰 Finanse — projekty/zlecenia muszą przeżyć eksport/import (inaczej znika cała kasa):
   "financeProjects",
+  // Kampanie, wykluczenia leadów, dziennik predykcji oraz pamięć snu (open_loops / user_lessons):
+  "campaigns", "suppressedLeads", "predictionLedger", "open_loops", "user_lessons",
 ];
 
 // Bezpieczne ustawienia biznesowe — bez sekretów (kluczy, haseł SMTP, tokenów, endpointów).
@@ -39,13 +44,14 @@ export function sanitizeSafeSettings(raw: unknown): Partial<Settings> {
   return out as Partial<Settings>;
 }
 
-/** Zwykła kopia (bez sekretów): dane + wersjonowana sekcja bezpiecznych ustawień. */
+/** Zwykła kopia (bez sekretów): dane + wersjonowana sekcja bezpiecznych ustawień + Kompas Życia. */
 export function buildNormalPayload(): Record<string, unknown> {
   return {
     app: "jarvis",
     version: 1,
     exportedAt: Date.now(),
     data: dataDump(),
+    lifeCompass: loadLifeCompass(),
     safeSettings: pickSafeSettings(store.settings),
     safeSettingsVersion: 1,
   };
@@ -53,13 +59,16 @@ export function buildNormalPayload(): Record<string, unknown> {
 
 export function exportData(): void {
   // Tylko realne dane użytkownika (bez kluczy, bez audytu) — bezpieczny do dzielenia.
-  // Dokładamy wersjonowaną sekcję bezpiecznych ustawień (marka + podpisy), bez sekretów.
+  // Dokładamy wersjonowaną sekcja bezpiecznych ustawień (marka + podpisy), bez sekretów.
   download(buildNormalPayload(), `jarvis-backup-${new Date().toISOString().slice(0, 10)}.json`);
 }
 
-// Pola, które przekierowują ruch/pocztę — wstrzyknięte ze spreparowanej kopii mogłyby
-// po cichu wyprowadzić klucze i maile na wrogi serwer. Wymagają potwierdzenia.
-const ENDPOINT_KEYS = ["proxyUrl", "syncUrl", "salesOsUrl", "smtpHost", "homeAssistantUrl", "ollamaUrl", "sdUrl", "n8nUrl"] as const;
+// Pola, które przekierowują ruch/pocztę lub uruchamiają zewnętrzne procesy MCP — wstrzyknięte
+// ze spreparowanej kopii mogłyby po cichu wyprowadzić klucze/maile lub podpiąć wrogi serwer. Wymagają potwierdzenia.
+const ENDPOINT_KEYS = [
+  "proxyUrl", "syncUrl", "salesOsUrl", "smtpHost", "homeAssistantUrl", "ollamaUrl", "sdUrl", "n8nUrl",
+  "modalUrl", "modalVoiceUrl", "siteOsUrl", "memoryServiceUrl", "mcpServers", "mcpAllowlist",
+] as const;
 
 /**
  * Odsiej importowane ustawienia: tylko znane klucze o pasującym typie; zmianę
@@ -104,16 +113,26 @@ export function applyParsed(parsed: any): string {
   const d = (parsed.data ?? parsed) as Record<string, unknown>;
   store.setData((s) => {
     for (const c of COLLECTIONS) if (Array.isArray(d[c])) (s as any)[c] = d[c];
-    // World Model (graf encji/relacji) to obiekt, nie tablica — przywróć osobno, gdy jest.
+    // Obiekty specjalne (World Model, wagi ICP, Budżet Ciszy) — przywróć osobno, gdy są poprawnymi obiektami.
     if (d.world && typeof d.world === "object" && !Array.isArray(d.world)) (s as any).world = d.world;
+    if (d.scoringWeights && typeof d.scoringWeights === "object" && !Array.isArray(d.scoringWeights)) (s as any).scoringWeights = d.scoringWeights;
+    if (d.proactive_budget && typeof d.proactive_budget === "object" && !Array.isArray(d.proactive_budget)) (s as any).proactive_budget = d.proactive_budget;
   });
   // Historia rozmów (osobny magazyn) — przywróć, gdy kopia ją zawiera (pełna kopia).
   if (Array.isArray(parsed.chats)) saveChats(parsed.chats as ChatSession[]);
+  if (parsed.lifeCompass && typeof parsed.lifeCompass === "object") {
+    saveLifeCompass(sanitizeLifeCompass(parsed.lifeCompass));
+  }
   if (parsed.settings && typeof parsed.settings === "object") {
     const safe = sanitizeImportedSettings(parsed.settings, store.settings, (keys) =>
       typeof window !== "undefined" &&
-      window.confirm(`Kopia zmienia adresy serwerów: ${keys.join(", ")}.\nPrzywrócić je? To może przekierować ruch AI i pocztę na inny serwer.`),
+      window.confirm(`Kopia zmienia adresy serwerów/narzędzi: ${keys.join(", ")}.\nPrzywrócić je? To może przekierować ruch AI i pocztę na inny serwer.`),
     );
+    // Jeśli kopia miała włączone secretsAtRest, ale na tym urządzeniu nie ma lokalnego blobu `jarvis.secrets.v1`,
+    // wyłącz flagę przy imporcie, żeby świeżo zaimportowane klucze nie zostały wymazane z dysku i zablokowane po restarcie.
+    if (safe.secretsAtRest === true && !hasBlob()) {
+      safe.secretsAtRest = false;
+    }
     store.setSettings(safe);
     return "✅ Przywrócono dane i ustawienia (klucze API) z kopii.";
   }
@@ -139,9 +158,14 @@ export function importData(): Promise<string> {
       try {
         const text = await f.text();
         const parsed = JSON.parse(text);
-        // Kopia zaszyfrowana: poproś o hasło i odszyfruj zawartość.
+        // Kopia zaszyfrowana: poproś o hasło przez modal aplikacji (działa też w Electronie, gdzie window.prompt jest zablokowany).
         if (parsed?.kind === "full-encrypted" && typeof parsed.payload === "string") {
-          const pass = window.prompt("Kopia jest zaszyfrowana. Podaj hasło:") || "";
+          const pass = (await requestPrompt("Kopia jest zaszyfrowana. Podaj hasło:", {
+            title: "Odszyfruj kopię zapasową SEJF",
+            placeholder: "Hasło do kopii…",
+            inputType: "password",
+            confirmLabel: "Odszyfruj",
+          })) || "";
           if (!pass) return resolve("Anulowano — nie podano hasła.");
           try {
             resolve(await unpackEncrypted(parsed.payload, pass));
@@ -164,7 +188,7 @@ export const BACKUP_EXCLUDED: (keyof AppData)[] = [
   "audit", // dziennik audytu — lokalny ślad działań, nie przywracamy go między urządzeniami
 ];
 // Klucze obsługiwane specjalnie (obiekt, nie tablica) — poza pętlą COLLECTIONS.
-export const BACKUP_SPECIAL: (keyof AppData)[] = ["world"];
+export const BACKUP_SPECIAL: (keyof AppData)[] = ["world", "scoringWeights", "proactive_budget"];
 
 // Zrzut danych (bez wektorów pamięci — odtworzą się po imporcie).
 function dataDump(): Record<string, unknown> {
@@ -174,8 +198,10 @@ function dataDump(): Record<string, unknown> {
       ? (store.data.memory || []).map(({ embedding: _embedding, ...rest }) => rest)
       : store.data[c];
   }
-  // World Model (graf) — obiekt, dokładany do kopii, by kontekst nie zginął przy przenosinach.
+  // Obiekty specjalne (World Model, douczone wagi ICP, Budżet Ciszy) — dokładane do kopii.
   if (store.data.world) data.world = store.data.world;
+  if (store.data.scoringWeights) data.scoringWeights = store.data.scoringWeights;
+  if (store.data.proactive_budget) data.proactive_budget = store.data.proactive_budget;
   return data;
 }
 
@@ -191,7 +217,7 @@ function download(payload: unknown, name: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
-/** Pełny ładunek kopii: dane + wszystkie ustawienia (w tym klucze) + historia rozmów. */
+/** Pełny ładunek kopii: dane + wszystkie ustawienia (w tym klucze) + historia rozmów + Kompas Życia. */
 export function buildFullPayload(): Record<string, unknown> {
   return {
     app: "jarvis",
@@ -199,6 +225,7 @@ export function buildFullPayload(): Record<string, unknown> {
     version: 1,
     exportedAt: Date.now(),
     data: dataDump(),
+    lifeCompass: loadLifeCompass(),
     settings: store.settings,
     // Historia rozmów trzymana osobno (localStorage) — w pełnej kopii też, by nie zginęła.
     chats: loadChats(),

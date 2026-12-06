@@ -86,8 +86,31 @@ export function formatMcpResult(result: unknown): string {
 
 let rpcId = 0;
 
+export function isOwnBackendUrl(targetUrl: string): boolean {
+  try {
+    const targetOrigin = new URL(targetUrl).origin;
+    const { proxyUrl, syncUrl } = store.settings;
+    for (const raw of [proxyUrl, syncUrl]) {
+      if (raw?.trim()) {
+        try {
+          if (new URL(raw.trim()).origin === targetOrigin) return true;
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 async function rpc(url: string, method: string, params: Record<string, unknown>, token?: string): Promise<unknown> {
-  const headers: Record<string, string> = { "content-type": "application/json", accept: "application/json", ...appTokenHeader() };
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+    accept: "application/json",
+    ...(isOwnBackendUrl(url) ? appTokenHeader() : {}),
+  };
   if (token) headers.authorization = `Bearer ${token}`;
   const res = await fetchTimeout(url, {
     method: "POST",
@@ -117,18 +140,20 @@ export class McpManager {
           continue;
         }
         try {
-          const connected = await bridge.mcpStdioConnect(srv as unknown as Record<string, unknown>);
+          const { validateStdioConfig } = await import("./mcpBridge");
+          const validated = validateStdioConfig(srv);
+          const connected = await bridge.mcpStdioConnect(validated as unknown as Record<string, unknown>);
           if (!connected.ok) throw new Error(connected.error || "Nie udało się połączyć.");
-          for (const { def, original } of mcpToolsToDefs({ tools: connected.tools }, srv.name)) {
+          for (const { def, original } of mcpToolsToDefs({ tools: connected.tools }, validated.name)) {
             if (this.registered.has(def.name)) continue;
             try {
               registerTool(def, async (input) => {
-                const response = await bridge.mcpStdioCall!(srv.name, original, input as Record<string, unknown>);
+                const response = await bridge.mcpStdioCall!(validated.name, original, input as Record<string, unknown>);
                 if (!response.ok) return `Narzędzie MCP „${original}" niedostępne (${response.error || "błąd"}).`;
                 return formatMcpResult(response.result);
               });
               this.registered.add(def.name);
-              this.loaded.push({ toolName: def.name, server: srv.name, original });
+              this.loaded.push({ toolName: def.name, server: validated.name, original });
             } catch {
               /* nazwa zajęta / nieprawidłowa — pomiń to narzędzie */
             }

@@ -1,5 +1,5 @@
 import { store } from "./store";
-import { fetchTimeout } from "./http";
+import { appTokenHeader, fetchTimeout } from "./http";
 
 function base(): string | null {
   const u = store.settings.syncUrl?.trim();
@@ -14,7 +14,7 @@ async function call(path: string, body?: unknown): Promise<any> {
     // Backend robi po stronie serwera kilka zapytań do Google — dajemy zapas czasu (15 s).
     const res = await fetchTimeout(`${b}${path}`, {
       method: "POST",
-      headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" },
+      headers: { authorization: `Bearer ${tok}`, "content-type": "application/json", ...appTokenHeader() },
       body: JSON.stringify(body || {}),
     }, 15000);
     const data = await res.json().catch(() => ({}));
@@ -139,6 +139,21 @@ export async function gmailUnreadSummary(max = 5): Promise<string> {
 
 /** Pełna treść jednego e-maila (po id z gmail_search) — do czytania i odpowiadania. */
 export async function gmailRead(id: string): Promise<string> {
+  const b = deskGoogle();
+  if (b && typeof (b as { gmailGet?: unknown }).gmailGet === "function") {
+    if (!(await deskConnected(b))) return await desktopAutoConnect();
+    const dr = await (b as { gmailGet: (args: { id: string }) => Promise<any> }).gmailGet({ id });
+    if (dr?.error) return dr.error;
+    return [
+      `Od: ${dr.from}`,
+      `Temat: ${dr.subject}`,
+      dr.date ? `Data: ${dr.date}` : "",
+      "",
+      dr.body || "(pusta treść)",
+      "",
+      `[id=${dr.id}; threadId=${dr.threadId}; messageId=${dr.messageId}]`,
+    ].filter((x) => x !== "").join("\n");
+  }
   const r = await call("/v1/gmail/get", { id });
   if (r.error) return autoConnect(r.error) || r.error;
   return [

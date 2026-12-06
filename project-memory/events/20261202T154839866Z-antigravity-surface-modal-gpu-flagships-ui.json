@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-02T15:48:39.866Z",
+  "taskId": "surface-modal-gpu-flagships-ui",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "17bea49",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Wyciągnięto przełącznik 1-klik Modal Serverless GPU (flagowe modele 24B-72B na A100/L4) na samą górę Ustawień (Karta 2 obok Colab GPU) oraz do górnego paska Brain Popover i szybkich kafelków listReadyQuickModels(), wraz z przyciskiem 1-klik Używaj Modal w ModalControlCard.",
+  "changedFiles": [
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/apk.json",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "roject-memory/CURRENT_STATE.json",
+    "src/App.tsx",
+    "src/components/ModalControlCard.tsx",
+    "src/components/Settings.tsx",
+    "src/lib/modelHub.ts"
+  ],
+  "commands": [
+    {
+      "command": "npx vitest run tests/modalControl.test.ts tests/hyperLiveModalColab.test.ts tests/touchTargets.test.ts",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run build",
+      "exitCode": 0
+    },
+    {
+      "command": "gh run watch 46918128076",
+      "exitCode": 0
+    },
+    {
+      "command": "gh run watch 46918133271",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "PASS",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "85031d3d92a4dd1e6fba875951f9ad36873d1ef6",
+      "reportDigest": "acc7e5cdc6b1cf1acd66a5c4e35f5778e318733e9669dd20211757d20e8cc453",
+      "finishedAt": "2026-12-02T15:44:40.382Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "85031d3d92a4dd1e6fba875951f9ad36873d1ef6",
+      "reportDigest": "cee1abf466471aff5327f2e05449ef8e400cdc91b3b0cf992bdcbbbcc8530cc1",
+      "finishedAt": "2026-12-02T15:45:11.666Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · ✖ 1 problem (0 errors, 1 warning)"
+    },
+    {
+      "check": "build",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "85031d3d92a4dd1e6fba875951f9ad36873d1ef6",
+      "reportDigest": "c667bd2cae48e916060ef38073a2d490e70674b37f97a33c7350b7aeb938cb34",
+      "finishedAt": "2026-12-02T15:46:02.356Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · built in 15.14s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Pobierz aktualizację OTA w aplikacji i wybierz zakładkę Modal GPU (24B-72B) albo potwierdź na czacie, który model flagowy wdrożyć przez deploy-modal.yml.",
+  "relatedDecisions": [],
+  "redactions": 0
+}

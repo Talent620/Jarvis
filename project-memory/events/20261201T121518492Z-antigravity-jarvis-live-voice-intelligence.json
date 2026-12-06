@@ -1,0 +1,128 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-01T12:15:18.492Z",
+  "taskId": "jarvis-live-voice-intelligence",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "87b4185",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Zaimplementowano kompletny system JARVIS Live (Fazy 1-6): serwer WS PCM16 127.0.0.1:3230 (live-voice/*), VAD+Barge-In (21.36 ms), ASR PL + korektor elektroniki/IT, router FAST/SMART/DEEP + KV-cache + fallback Ollama, strumieniowy TTS 24 kHz, pamięć SQLite WAL+FTS5+ChromaDB, narzędzia + bramka zgody, notebook Colab Pro+ (120 CU) + importer, systemd + Electron IPC, analiza GPU 24/7, zmodernizowany LiveOverlay (Flow F OK). Zweryfikowano: 386/386 Vitest (3278/3278), 20/20 PL live-Ollama E2E, 10/10 Xvfb E2E.",
+  "changedFiles": [
+    ".gitignore",
+    "JARVIS_LIVE_COLAB.ipynb",
+    "config/voice_profiles.json",
+    "deploy/systemd/jarvis-live.service",
+    "docs/JARVIS_LIVE_AUDIT.md",
+    "docs/JARVIS_LIVE_DEDICATED_SERVER_COSTS.md",
+    "docs/JARVIS_LIVE_GUIDE.md",
+    "docs/JARVIS_LIVE_TASK_TRACKER.md",
+    "electron/local-live.cjs",
+    "electron/main.cjs",
+    "electron/preload.cjs",
+    "eslint.config.js",
+    "live-voice/asr.mjs",
+    "live-voice/config.mjs",
+    "live-voice/llm.mjs",
+    "live-voice/memory.mjs",
+    "live-voice/router.mjs",
+    "live-voice/server.mjs",
+    "live-voice/tools.mjs",
+    "live-voice/tts.mjs",
+    "live-voice/vad.mjs",
+    "package.json",
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/decisions/ADR-0010-jarvis-live-voice.md",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "project-memory/reports/test.json",
+    "roject-memory/CURRENT_STATE.json",
+    "scripts/apply_colab_benchmark.py",
+    "scripts/install-live-service.sh",
+    "src/components/LiveOverlay.tsx",
+    "src/lib/desktop.ts",
+    "src/lib/jarvisLiveClient.ts",
+    "src/lib/store.ts",
+    "src/styles/index.css",
+    "src/types.ts",
+    "tests/jarvisLiveColabScripts.test.ts",
+    "tests/jarvisLiveVoice.test.ts",
+    "tests/jarvis_live_20_pl_scenarios/CHATGPT_LIVE_COMPARISON_TEMPLATE.md",
+    "tests/jarvis_live_20_pl_scenarios/LOCAL_E2E_REPORT.json",
+    "tests/jarvis_live_20_pl_scenarios/LOCAL_E2E_REPORT.md",
+    "tests/jarvis_live_20_pl_scenarios/interactive_mic_vs_chatgpt_benchmark.mjs",
+    "tests/jarvis_live_20_pl_scenarios/run_e2e_20_pl.mjs",
+    "tests/jarvis_live_20_pl_scenarios/scenarios.json"
+  ],
+  "commands": [
+    {
+      "command": "npm run memory:check",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run test:e2e:xvfb",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run live:e2e",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "STALE",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "719aacfe575778b6580323296a4713785faa8308",
+      "reportDigest": "2525cf3ffa65d2713076951eaa4f5e0efe0b0efd04e3458e6a96383221d26107",
+      "finishedAt": "2026-12-01T12:07:19.561Z",
+      "summary": "raport z commita 719aacf, HEAD to 8b0ddca — kod się różni · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "719aacfe575778b6580323296a4713785faa8308",
+      "reportDigest": "0ca8ac94e8ce60e0f7f5c3cc53696ce09c6d95b6bec7f9b78b5240724a5e12d5",
+      "finishedAt": "2026-12-01T12:07:43.451Z",
+      "summary": "raport z commita 719aacf, HEAD to 8b0ddca — kod się różni"
+    },
+    {
+      "check": "test",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "719aacfe575778b6580323296a4713785faa8308",
+      "reportDigest": "268ae2fbf75eb2d7c32abf96be28f7cdf76e12d48da3dc8ed921b60ebb5a579e",
+      "finishedAt": "2026-12-01T12:13:06.058Z",
+      "summary": "raport z commita 719aacf, HEAD to 8b0ddca — kod się różni · Test Files  386 passed (386) · Tests  3278 passed (3278)"
+    },
+    {
+      "check": "build",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "719aacfe575778b6580323296a4713785faa8308",
+      "reportDigest": "79da010c4e0e8e96535741e421e47db091f7e292697b89c3fcdf3ace6446fcf9",
+      "finishedAt": "2026-12-01T12:13:49.541Z",
+      "summary": "raport z commita 719aacf, HEAD to 8b0ddca — kod się różni · built in 16.21s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Na fizycznym Ubuntu uruchom ./scripts/install-live-service.sh, opcjonalnie zainstaluj faster-whisper/piper PL, a w Colab Pro+ uruchom JARVIS_LIVE_COLAB.ipynb (limit 120 CU) i zaimportuj benchmark_report.json skryptem scripts/apply_colab_benchmark.py.",
+  "relatedDecisions": [
+    "ADR-0010"
+  ],
+  "redactions": 0
+}

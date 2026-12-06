@@ -1,5 +1,5 @@
 import { store } from "./store";
-import { fetchTimeout } from "./http";
+import { appTokenHeader, fetchTimeout } from "./http";
 import type { AppData } from "../types";
 
 // Kolekcje objęte synchronizacją (bez dziennika audytu — lokalny).
@@ -27,7 +27,27 @@ export function mergeById<T extends { id?: string; updatedAt?: number; createdAt
     if (!item) continue;
     if (typeof item.id !== "string") { noId.push(item); continue; }
     const existing = byId.get(item.id);
-    if (!existing || recency(item) >= recency(existing)) byId.set(item.id, item);
+    if (!existing) {
+      byId.set(item.id, item);
+      continue;
+    }
+    const rRemote = recency(item);
+    const rLocal = recency(existing);
+    if (rRemote > rLocal) {
+      byId.set(item.id, item);
+    } else if (rRemote === rLocal) {
+      // Przy równym znaczniku czasu (np. rekordy sprzed wprowadzenia updatedAt) zachowujemy wersję lokalną,
+      // ale adoptujemy monotoniczny postęp z chmury (np. ukończenie zadania/przypomnienia lub wyższe powtórki SM-2).
+      const locRec = existing as Record<string, unknown>;
+      const remRec = item as Record<string, unknown>;
+      const merged: Record<string, unknown> = { ...locRec };
+      if (remRec.done === true && locRec.done === false) merged.done = true;
+      if (remRec.fired === true && locRec.fired === false) merged.fired = true;
+      if (typeof remRec.reps === "number" && typeof locRec.reps === "number" && remRec.reps > locRec.reps) {
+        Object.assign(merged, remRec);
+      }
+      byId.set(item.id, merged as T);
+    }
   }
   return [...byId.values(), ...noId].sort((a, b) => recency(b) - recency(a));
 }
@@ -43,7 +63,7 @@ export async function testBackend(rawUrl: string): Promise<string> {
   const url = rawUrl?.trim();
   if (!url) return "Najpierw wpisz adres backendu.";
   try {
-    const res = await fetchTimeout(`${url.replace(/\/$/, "")}/v1/health`, {}, 10000);
+    const res = await fetchTimeout(`${url.replace(/\/$/, "")}/v1/health`, { headers: { ...appTokenHeader() } }, 10000);
     if (!res.ok) return `❌ Backend odpowiedział błędem (${res.status}).`;
     const d = await res.json().catch(() => ({}));
     if (!d?.ok) return "❌ To nie wygląda na backend JARVIS.";
@@ -58,12 +78,17 @@ export async function testBackend(rawUrl: string): Promise<string> {
 export async function pushSync(): Promise<string> {
   const url = endpoint();
   if (!url) return "Najpierw uzupełnij adres i token synchronizacji.";
+  await store.whenReady();
   const data: Record<string, unknown> = {};
-  for (const c of COLLECTIONS) data[c] = store.data[c];
+  for (const c of COLLECTIONS) {
+    data[c] = c === "memory"
+      ? (store.data.memory || []).map(({ embedding: _embedding, ...rest }) => rest)
+      : store.data[c];
+  }
   try {
     const res = await fetchTimeout(url, {
       method: "POST",
-      headers: { authorization: `Bearer ${store.settings.syncToken}`, "content-type": "application/json" },
+      headers: { authorization: `Bearer ${store.settings.syncToken}`, "content-type": "application/json", ...appTokenHeader() },
       body: JSON.stringify({ data, updatedAt: Date.now() }),
     }, 20000);
     if (res.status === 409) return "Na serwerze jest nowsza wersja — najpierw pobierz.";
@@ -80,8 +105,9 @@ export async function pushSync(): Promise<string> {
 export async function pullSync(): Promise<string> {
   const url = endpoint();
   if (!url) return "Najpierw uzupełnij adres i token synchronizacji.";
+  await store.whenReady();
   try {
-    const res = await fetchTimeout(url, { headers: { authorization: `Bearer ${store.settings.syncToken}` } }, 20000);
+    const res = await fetchTimeout(url, { headers: { authorization: `Bearer ${store.settings.syncToken}`, ...appTokenHeader() } }, 20000);
     if (!res.ok) return `Błąd pobierania: ${res.status}.`;
     const { data } = await res.json();
     if (!data) return "Brak danych w chmurze.";

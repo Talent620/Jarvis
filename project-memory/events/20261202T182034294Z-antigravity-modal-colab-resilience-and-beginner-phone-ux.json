@@ -1,0 +1,109 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-02T18:20:34.294Z",
+  "taskId": "modal-colab-resilience-and-beginner-phone-ux",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-live-voice",
+  "startCommit": "33f7d64",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Fixed Modal 72B cold-start timeout (22s->115s/180s), HTTP 401 false-online bug, exit-proof background wake/resume for Modal & Colab across Android app switches, Modal Voice PL auto-use, LiveOverlay Modal keep-alive, autonomous Colab default, fast Colab 503 failover (250ms), universal paste connect, hidden false :3230 phone alarm, and beginner-first 390x844 phone UX; published OTA/APK 898298b (runs 46936792028 & 46936817017).",
+  "changedFiles": [
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/apk.json",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "project-memory/reports/test.json",
+    "roject-memory/CURRENT_STATE.json",
+    "src/App.tsx",
+    "src/components/ColabAutoControlCard.tsx",
+    "src/components/LiveOverlay.tsx",
+    "src/components/ModalControlCard.tsx",
+    "src/components/Onboarding.tsx",
+    "src/components/Settings.tsx",
+    "src/lib/autoSetup.ts",
+    "src/lib/brain.ts",
+    "src/lib/colabAutoLauncher.ts",
+    "src/lib/colabConnect.ts",
+    "src/lib/liveModelStatus.ts",
+    "src/lib/modalControl.ts",
+    "src/lib/modelHub.ts",
+    "src/lib/providers/openai.ts",
+    "src/lib/store.ts",
+    "src/lib/voice.ts",
+    "tests/modalControl.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npm run memory:check",
+      "exitCode": 0
+    },
+    {
+      "command": "node scripts/sync-project-state.mjs --apk",
+      "exitCode": 0
+    },
+    {
+      "command": "gh run watch 46936792028",
+      "exitCode": 0
+    },
+    {
+      "command": "gh run watch 46936817017",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "PASS",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "898298ba65f6b0bc80e76c56f2301ba610412ed3",
+      "reportDigest": "e548e5aa74f9c73c53d367a16d58131589177228a79f92f15c1f42e821a6fdf8",
+      "finishedAt": "2026-12-02T18:12:54.500Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "898298ba65f6b0bc80e76c56f2301ba610412ed3",
+      "reportDigest": "e10d61bd94f1ed9e11f11c5b5f3de786992151a5cc8e578815ff99277488c1d1",
+      "finishedAt": "2026-12-02T18:13:20.192Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · ✖ 1 problem (0 errors, 1 warning)"
+    },
+    {
+      "check": "test",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "898298ba65f6b0bc80e76c56f2301ba610412ed3",
+      "reportDigest": "cdcfe3e7fc5c86305bc77b0239bea620132b84f3f13ca9f95cbe9612cf50abb3",
+      "finishedAt": "2026-12-02T18:19:12.546Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Test Files  407 passed (407) · Tests  3453 passed (3453)"
+    },
+    {
+      "check": "build",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "898298ba65f6b0bc80e76c56f2301ba610412ed3",
+      "reportDigest": "d9c54ff26198364a0a279d3e9deb0dcdeb4cac31c385a3044ffc93d7732da9b3",
+      "finishedAt": "2026-12-02T18:19:59.105Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · built in 14.63s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "User installs OTA 2026-12-02 18:13 (898298b) on phone, taps 1-click Modal 72B or 0 zl offline mode, can exit Settings/app freely during wake, and verifies chat + Live Voice.",
+  "relatedDecisions": [],
+  "redactions": 0
+}

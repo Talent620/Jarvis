@@ -4,6 +4,7 @@ import { useStore } from "../hooks/useStore";
 import { parseQuickTask, nextRepeat } from "../lib/taskParser";
 import { gcalEventUrl } from "../lib/glinks";
 import { useEscape } from "../hooks/useEscape";
+import { useModalFocusTrap } from "./Modal";
 import type { Task } from "../types";
 
 // Centrum Zadań w stylu Nozbe (GTD): Priorytet (dzisiejszy fokus), Dziś,
@@ -16,6 +17,7 @@ const todayISO = () => new Date().toISOString().slice(0, 10);
 
 export default function TaskHub({ onClose }: { onClose: () => void }) {
   useEscape(onClose);
+  const dialogTrap = useModalFocusTrap();
   const { data } = useStore();
   const tasks = useMemo(() => data.tasks || [], [data.tasks]);
   const projects = data.projects || [];
@@ -149,10 +151,13 @@ export default function TaskHub({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="sheet" onClick={onClose}>
-      <div className="panel" onClick={(e) => e.stopPropagation()}>
+      <div {...dialogTrap} className="panel panel-wide" role="dialog" aria-modal="true" aria-label="Zadania Pro" onClick={(e) => e.stopPropagation()}>
         <div className="panel-head">
           <div className="grabber" />
-          <h2>✅ Zadania Pro</h2>
+          <div className="panel-head-row">
+            <h2>✅ Zadania Pro</h2>
+            <button type="button" className="panel-close" onClick={onClose} aria-label="Zamknij" title="Zamknij (Esc)">×</button>
+          </div>
         </div>
         <div className="panel-body">
           {/* Szybkie dodawanie */}

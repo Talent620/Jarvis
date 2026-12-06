@@ -53,10 +53,12 @@ export async function guardianDiagnose(): Promise<GuardianStatus> {
 
   // Mózg: kto odpowie?
   const cloudKeys = PROVIDER_LIST.filter((p) => p.id !== "ollama" && s.keys[p.id]?.trim());
+  const builtInActive = Boolean(s.zeroKeyCloudEnabled && !s.onDeviceOnly);
   let brain = "—";
   if (s.provider === "ollama" || ollama === "ok") brain = "lokalny (Ollama)";
   else if (cloudKeys.length) brain = "chmura (auto)";
-  else { brain = "BRAK"; issues.push("Żaden mózg nie odpowie: uruchom Ollamę albo wpisz klucz API."); }
+  else if (builtInActive) brain = "wbudowane AI JARVIS";
+  else { brain = "BRAK"; issues.push("Żaden mózg nie odpowie: włącz wbudowane AI (1 klik) albo sparuj serwer."); }
 
   // Serwer obrazów
   let sd: GuardianStatus["sd"] = "off";
@@ -162,7 +164,9 @@ export const guardian = {
     const { recommendBrainMode, applyBrainMode, BRAIN_MODES } = await import("./brainModes");
     const s = store.settings;
     const d = s.ollamaUrl?.trim() ? await detectOllama(s.ollamaUrl) : { ok: false, models: [] as string[] };
-    const cloudKeys = PROVIDER_LIST.filter((p) => p.id !== "ollama" && s.keys[p.id]?.trim()).length;
+    const cloudKeys =
+      PROVIDER_LIST.filter((p) => p.id !== "ollama" && s.keys[p.id]?.trim()).length +
+      (s.zeroKeyCloudEnabled && !s.onDeviceOnly ? 1 : 0);
     const rec = recommendBrainMode({ ollamaOk: d.ok, ollamaModels: d.models.length, cloudKeys });
     applyBrainMode(rec.mode, d.ok ? d.models : []);
     void warmNow();

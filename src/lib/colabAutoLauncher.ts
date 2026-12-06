@@ -1,0 +1,2217 @@
+/**
+ * JARVIS Colab Auto-Launcher — autonomiczne uruchamianie, parowanie, wznawianie i zatrzymywanie
+ * Google Colab GPU BEZPOŚREDNIO Z WNĘTRZA JARVIS-A (Android APK + Ubuntu Desktop).
+ *
+ * Wykorzystuje oficjalne mechanizmy Google z 2026 roku:
+ *  1. Oficjalny Google Colab Hosted MCP / REST API (`https://colaboratory.googleapis.com/mcp`)
+ *     — działa bezpośrednio na Android APK (przez CapacitorHttp bez CORS) oraz na Ubuntu Desktop!
+ *  2. Oficjalny Google Colab CLI (`google-colab-cli`) przez Electron IPC na Ubuntu Desktop
+ *     — zero ręcznej konfiguracji Google Cloud Console na PC!
+ *
+ * Bezpieczeństwo & kompatybilność:
+ *  - 100% ES2019 / Chrome 79 (Samsung S9) safe — bez lookbehind i bez \p{...}.
+ *  - Zero sekretów w kodzie i logach; wszystkie tokeny przechowywane lokalnie i szyfrowane przez secretsVault.
+ */
+import { store } from "./store";
+import { resetHealth } from "./autocore/health";
+import { parseKeys } from "./keys";
+import {
+  checkActiveColabHealth,
+  connectColabFromInput,
+  disconnectColab,
+  isColabConfigured,
+  shutdownColabServerNow,
+} from "./colabConnect";
+
+export const COLAB_MCP_ENDPOINT = "https://colaboratory.googleapis.com/mcp";
+export const GOOGLE_OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token";
+export const GOOGLE_OAUTH_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
+export const MODAL_GOOGLE_SYNC_URL = "https://ajozefczak59--jarvis-sleep-sync-web.us-east.modal.run/v1/google-sync";
+export const DEFAULT_COLAB_QUOTA_PROJECT = "quantum-flow-497601-p7";
+export const COLAB_OAUTH_SCOPES = [
+  "openid",
+  "https://www.googleapis.com/auth/userinfo.email",
+  "https://www.googleapis.com/auth/colaboratory",
+  "https://www.googleapis.com/auth/drive.readonly",
+];
+export const COLAB_NOTEBOOK_RAW_URL =
+  "https://raw.githubusercontent.com/Talent620/Jarvis/main/JARVIS_COLAB_LIVE_PHONE.ipynb";
+export const COLAB_NOTEBOOK_RAW_FALLBACK_URL =
+  "https://raw.githubusercontent.com/Talent620/Jarvis/codex/jarvis-cloud-desktop/JARVIS_COLAB_LIVE_PHONE.ipynb";
+
+export interface GoogleKeySyncOutcome {
+  ok: boolean;
+  modalConfigured: boolean;
+  geminiCount: number;
+  quotaProject?: string;
+  syncedKeys: string[];
+  message: string;
+}
+
+export type ColabGpuTarget = "AUTO" | "L4" | "A100" | "T4" | "H100";
+
+export interface ColabModelPreset {
+  id: string;
+  label: string;
+  badge: string;
+  recommendedGpu: Exclude<ColabGpuTarget, "AUTO">;
+  uncensored: boolean;
+  tagline: string;
+}
+
+export const COLAB_AUTO_MODEL_CATALOG: ColabModelPreset[] = [
+  {
+    id: "AUTO (najmocniejszy dopasowany do GPU)",
+    label: "AUTO (najlepszy dla wykrytego GPU)",
+    badge: "✨",
+    recommendedGpu: "L4",
+    uncensored: true,
+    tagline: "Automatycznie dobiera najmocniejszy model 0 cenzury pod VRAM (L4→24B, A100→35B/70B, T4→11B/12B)",
+  },
+  {
+    id: "dphn/Dolphin-Mistral-24B-Venice-Edition",
+    label: "Dolphin 24B Venice (0 cenzury)",
+    badge: "🐬",
+    recommendedGpu: "L4",
+    uncensored: true,
+    tagline: "Naturalna rozmowa, świetny polski, idealny na L4 (~4.8 CU/h)",
+  },
+  {
+    id: "huihui-ai/Huihui-Mistral-Small-3.2-24B-Instruct-2506-abliterated",
+    label: "Mistral Small 3.2 24B (0 cenzury)",
+    badge: "⚡",
+    recommendedGpu: "L4",
+    uncensored: true,
+    tagline: "Świeży Mistral 3.2 24B abliterated — błyskotliwy i szybki na L4",
+  },
+  {
+    id: "TheDrummer/Cydonia-24B-v4.3",
+    label: "Cydonia 24B v4.3 (18+ / roleplay)",
+    badge: "🔥",
+    recommendedGpu: "L4",
+    uncensored: true,
+    tagline: "Kreatywny, barwny styl rozmowy i 0 odmów na L4",
+  },
+  {
+    id: "huihui-ai/Huihui-Qwen3.6-35B-A3B-abliterated",
+    label: "Qwen3.6 35B MoE (80–120 tok/s)",
+    badge: "🚀",
+    recommendedGpu: "A100",
+    uncensored: true,
+    tagline: "Rakieta głosowa MoE (wiedza 35B, prędkość 3B) — błyskawiczne odpowiedzi na A100",
+  },
+  {
+    id: "Sao10K/L3.3-70B-Euryale-v2.3",
+    label: "Euryale 70B v2.3 (flagowiec 70B)",
+    badge: "👑",
+    recommendedGpu: "A100",
+    uncensored: true,
+    tagline: "Najbardziej ludzkie rozmowy i głębia 70B na A100 80 GB",
+  },
+  {
+    id: "huihui-ai/Llama-3.3-70B-Instruct-abliterated",
+    label: "Llama 3.3 70B Abliterated",
+    badge: "🐉",
+    recommendedGpu: "A100",
+    uncensored: true,
+    tagline: "Wszechstronny kolos 70B bez cenzury na A100 80 GB",
+  },
+  {
+    id: "Qwen/Qwen2.5-72B-Instruct-AWQ",
+    label: "Qwen 2.5 72B AWQ",
+    badge: "🧠",
+    recommendedGpu: "A100",
+    uncensored: false,
+    tagline: "Maksymalna wiedza, kod i analityka 72B na A100 80 GB",
+  },
+];
+
+export type ColabAutoPhase =
+  | "idle"
+  | "checking"
+  | "authenticating"
+  | "allocating_gpu"
+  | "booting_server"
+  | "waiting_tunnel"
+  | "connecting"
+  | "ready"
+  | "stopping"
+  | "error";
+
+export interface ColabAutoState {
+  phase: ColabAutoPhase;
+  pct: number;
+  message: string;
+  runtimeName?: string;
+  sessionName?: string;
+  gpu?: string;
+  model?: string;
+  subscriptionTier?: string;
+  updatedAt: number;
+  error?: string;
+}
+
+export interface ParsedGoogleTokenJson {
+  ok: boolean;
+  clientId?: string;
+  clientSecret?: string;
+  refreshToken?: string;
+  accessToken?: string;
+  quotaProject?: string;
+  message: string;
+}
+
+export interface ColabRuntimeSpecItem {
+  variant: string;
+  accelerator: string;
+  shape: string;
+  eligible: boolean;
+}
+
+export interface ColabRemoteRuntimeInfo {
+  name: string;
+  variant?: string;
+  accelerator?: string;
+  shape?: string;
+  connectionUrl?: string;
+  expireTime?: string;
+}
+
+export interface ColabAccountInfo {
+  ok: boolean;
+  subscriptionTier?: string;
+  specs: ColabRuntimeSpecItem[];
+  runtimes: ColabRemoteRuntimeInfo[];
+  via: "mcp" | "desktop-cli" | "none";
+  cliInstalled?: boolean;
+  cliSignedIn?: boolean;
+  error?: string;
+}
+
+export interface ColabAutoLaunchOutcome {
+  ok: boolean;
+  alreadyOnline?: boolean;
+  reusedRuntime?: boolean;
+  runtimeName?: string;
+  sessionName?: string;
+  gpu?: string;
+  model?: string;
+  url?: string;
+  via?: "already-online" | "mcp" | "desktop-cli";
+  message: string;
+}
+
+interface DesktopColabBridge {
+  colabCliStatus?: () => Promise<{
+    ok: boolean;
+    installed?: boolean;
+    signedIn?: boolean;
+    command?: string;
+    tokenDetected?: boolean;
+    tokenPath?: string;
+    usage?: string;
+    error?: string;
+  }>;
+  colabCliInstall?: () => Promise<{ ok: boolean; output?: string; error?: string }>;
+  colabCliStart?: (opts: {
+    gpu?: string;
+    model?: string;
+    idleStopMinutes?: number;
+    ttsVoice?: string;
+    sessionName?: string;
+  }) => Promise<{
+    ok: boolean;
+    url?: string;
+    token?: string;
+    pairingCode?: string;
+    model?: string;
+    gpu?: string;
+    sessionName?: string;
+    error?: string;
+  }>;
+  colabCliStop?: (sessionName?: string) => Promise<{ ok: boolean; error?: string }>;
+  colabReadLocalToken?: () => Promise<{
+    ok: boolean;
+    clientId?: string;
+    clientSecret?: string;
+    refreshToken?: string;
+    quotaProject?: string;
+    source?: string;
+    error?: string;
+  }>;
+  colabOAuthConnect?: (clientId: string, clientSecret: string) => Promise<{
+    ok: boolean;
+    refresh_token?: string;
+    access_token?: string;
+    error?: string;
+  }>;
+  colabMcpCall?: (payload: {
+    url: string;
+    headers: Record<string, string>;
+    body: string;
+    timeoutMs?: number;
+  }) => Promise<{
+    ok: boolean;
+    status: number;
+    contentType?: string;
+    text: string;
+    error?: string;
+  }>;
+  colabOAuthTokenExchange?: (payload: Record<string, string>) => Promise<{
+    ok: boolean;
+    status: number;
+    data?: Record<string, unknown>;
+    error?: string;
+  }>;
+}
+
+function getDesktopBridge(): DesktopColabBridge | null {
+  if (typeof window === "undefined") return null;
+  const w = window as unknown as { jarvisDesktop?: DesktopColabBridge };
+  return w.jarvisDesktop || null;
+}
+
+/** Generuje UUID v4 kompatybilne z ES2019 / Chrome 79 (bez wymogu crypto.randomUUID). */
+export function makeUuidV4(): string {
+  const bytes = new Uint8Array(16);
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex: string[] = [];
+  for (let i = 0; i < 16; i++) {
+    hex.push(bytes[i].toString(16).padStart(2, "0"));
+  }
+  return (
+    hex.slice(0, 4).join("") +
+    "-" +
+    hex.slice(4, 6).join("") +
+    "-" +
+    hex.slice(6, 8).join("") +
+    "-" +
+    hex.slice(8, 10).join("") +
+    "-" +
+    hex.slice(10, 16).join("")
+  );
+}
+
+// ───────────────────── Stan reaktywny dla UI (Settings / LiveOverlay / App) ─────────────────────
+
+const stateListeners = new Set<(st: ColabAutoState) => void>();
+let autoState: ColabAutoState = {
+  phase: "idle",
+  pct: 0,
+  message: "",
+  updatedAt: 0,
+};
+let inFlightLaunch: Promise<ColabAutoLaunchOutcome> | null = null;
+let inFlightKeySync: Promise<GoogleKeySyncOutcome> | null = null;
+let lastAutoBgAttemptAt = 0;
+let lastKeySyncAt = 0;
+
+// Pamięć podręczna świeżego access_token (tylko w RAM, nigdy nie trafia do logów)
+let cachedAccessToken = "";
+let cachedAccessTokenExpMs = 0;
+
+export function getColabAutoState(): ColabAutoState {
+  return { ...autoState };
+}
+
+export function subscribeColabAutoState(fn: (st: ColabAutoState) => void): () => void {
+  stateListeners.add(fn);
+  fn(getColabAutoState());
+  return () => {
+    stateListeners.delete(fn);
+  };
+}
+
+const COLAB_BOOT_PENDING_KEY = "jarvis.colab.bootPendingUntil";
+const COLAB_BOOT_TTL_MS = 8 * 60_000;
+
+function setColabBootPending(active: boolean): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    if (active) localStorage.setItem(COLAB_BOOT_PENDING_KEY, String(Date.now() + COLAB_BOOT_TTL_MS));
+    else localStorage.removeItem(COLAB_BOOT_PENDING_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+export function hasPendingColabBoot(): boolean {
+  try {
+    if (typeof localStorage === "undefined") return false;
+    return Number(localStorage.getItem(COLAB_BOOT_PENDING_KEY) || 0) > Date.now();
+  } catch {
+    return false;
+  }
+}
+
+function updateAutoState(patch: Partial<ColabAutoState>): void {
+  autoState = {
+    ...autoState,
+    ...patch,
+    updatedAt: Date.now(),
+  };
+  if (
+    autoState.phase === "authenticating" ||
+    autoState.phase === "allocating_gpu" ||
+    autoState.phase === "booting_server" ||
+    autoState.phase === "waiting_tunnel" ||
+    autoState.phase === "connecting"
+  ) {
+    setColabBootPending(true);
+  } else if (autoState.phase === "ready" || autoState.phase === "idle" || autoState.phase === "stopping") {
+    setColabBootPending(false);
+  }
+  const snap = getColabAutoState();
+  for (const fn of stateListeners) {
+    try {
+      fn(snap);
+    } catch {
+      /* izoluj błąd listenera */
+    }
+  }
+}
+
+export function resetColabAutoRuntimeCacheForTests(): void {
+  cachedAccessToken = "";
+  cachedAccessTokenExpMs = 0;
+  inFlightLaunch = null;
+  inFlightKeySync = null;
+  lastAutoBgAttemptAt = 0;
+  lastKeySyncAt = 0;
+  setColabBootPending(false);
+  autoState = { phase: "idle", pct: 0, message: "", updatedAt: 0 };
+}
+
+// ───────────────────── Poświadczenia OAuth Google Colab ─────────────────────
+
+export function hasColabApiCredentials(): boolean {
+  const s = store.settings;
+  const hasRefresh = Boolean(
+    String(s.colabOAuthRefreshToken || "").trim() &&
+      String(s.colabOAuthClientId || s.googleClientId || "").trim(),
+  );
+  const hasAccess = Boolean(String(s.colabOAuthAccessToken || "").trim());
+  return hasRefresh || hasAccess;
+}
+
+function stripInvisibleAndSmartQuotes(raw: string): string {
+  let text = String(raw || "")
+    .replace(/\uFEFF|\u200B|\u200C|\u200D|\u2060/g, "")
+    .replace(/[\u201C\u201D\u201E\u201F\u00AB\u00BB]/g, '"')
+    .replace(/[\u2018\u2019]/g, "'")
+    .trim();
+  // Usuń ewentualne ogrodzenia markdown ```json ... ```
+  if (text.startsWith("```")) {
+    text = text.replace(/^```[a-zA-Z0-9_-]*\s*/, "").replace(/\s*```$/, "").trim();
+  }
+  return text;
+}
+
+/**
+ * Naprawia łamanie długich tokenów przez terminal mobilny (np. Cloud Shell na Androidzie),
+ * które wstawia surowe znaki nowej linii wewnątrz wartości tekstowych JSON.
+ */
+function repairMultilineJsonStrings(input: string): string {
+  let out = "";
+  let inStr = false;
+  let escaped = false;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (inStr) {
+      if (escaped) {
+        out += ch;
+        escaped = false;
+      } else if (ch === "\\") {
+        out += ch;
+        escaped = true;
+      } else if (ch === '"') {
+        out += ch;
+        inStr = false;
+      } else if (ch === "\r" || ch === "\n") {
+        // Pomiń zawijanie wiersza wewnątrz tokena / klucza JSON
+      } else {
+        out += ch;
+      }
+    } else {
+      if (ch === '"') inStr = true;
+      out += ch;
+    }
+  }
+  return out;
+}
+
+function tryParseJsonObject(candidate: string): Record<string, unknown> | null {
+  try {
+    const obj = JSON.parse(candidate);
+    if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+      return obj as Record<string, unknown>;
+    }
+  } catch {
+    // spróbujemy dalszych napraw poniżej
+  }
+  return null;
+}
+
+function extractFallbackOAuthFields(text: string): Record<string, string> {
+  const keys = [
+    "client_id",
+    "clientId",
+    "client_secret",
+    "clientSecret",
+    "refresh_token",
+    "refreshToken",
+    "token",
+    "access_token",
+    "accessToken",
+    "quota_project_id",
+    "quotaProject",
+    "project_id",
+  ];
+  const out: Record<string, string> = {};
+  for (const key of keys) {
+    // Dopasuj pełną wartość w cudzysłowach (nawet wieloliniową)
+    const quotedRe = new RegExp(`["']?${key}["']?\\s*:\\s*"([^"]*)"`);
+    const m = text.match(quotedRe);
+    if (m && m[1]) {
+      const cleanedVal = m[1].replace(/\s+/g, "");
+      if (cleanedVal) {
+        out[key] = cleanedVal;
+        continue;
+      }
+    }
+    // Obsługa uciętego końca schowka na telefonie (brak zamykającego cudzysłowu)
+    const truncatedRe = new RegExp(`["']?${key}["']?\\s*:\\s*"([A-Za-z0-9._:/~+\\-\\s]{8,})`);
+    const m2 = text.match(truncatedRe);
+    if (m2 && m2[1]) {
+      const cleanedVal = m2[1].replace(/\s+/g, "");
+      if (cleanedVal) out[key] = cleanedVal;
+    }
+  }
+  return out;
+}
+
+/**
+ * Parsuje wklejony JSON z `colab-cli` (`token.json`), `gcloud` (`application_default_credentials.json`)
+ * lub wyeksportowany plik OAuth Google i wyciąga pola potrzebne do automatycznego logowania Colab API.
+ * Odporny na typograficzne cudzysłowy i zawijanie wierszy w schowku mobilnym.
+ */
+export function parseGoogleTokenJson(raw: string): ParsedGoogleTokenJson {
+  const text = stripInvisibleAndSmartQuotes(raw);
+  if (!text) return { ok: false, message: "Wklej treść pliku token.json lub wybierz plik z telefonu." };
+
+  const compactToken = text.replace(/\s+/g, "");
+  // Obsługa także samego access_token (ya29....)
+  if (/^ya29\.[A-Za-z0-9._-]{20,}$/.test(compactToken)) {
+    return {
+      ok: true,
+      accessToken: compactToken,
+      message: "Rozpoznano token dostępowy Google (access_token).",
+    };
+  }
+
+  let parsed: Record<string, unknown> | null = tryParseJsonObject(text);
+
+  if (!parsed) {
+    const firstBrace = text.indexOf("{");
+    const lastBrace = text.lastIndexOf("}");
+    const sliced =
+      firstBrace >= 0
+        ? lastBrace > firstBrace
+          ? text.slice(firstBrace, lastBrace + 1)
+          : text.slice(firstBrace)
+        : text;
+    const repaired = repairMultilineJsonStrings(sliced).replace(/,\s*([}\]])/g, "$1");
+    parsed = tryParseJsonObject(repaired);
+    if (!parsed && repaired.startsWith("{") && !repaired.endsWith("}")) {
+      parsed = tryParseJsonObject(`${repaired.replace(/,\s*$/, "")}}`);
+    }
+  }
+
+  if (!parsed) {
+    const fallback = extractFallbackOAuthFields(text);
+    if (Object.keys(fallback).length > 0) {
+      parsed = fallback;
+    }
+  }
+
+  if (!parsed) {
+    return {
+      ok: false,
+      message: "Nieprawidłowy JSON. Użyj przycisku „Wybierz plik token.json” lub wklej pełną zawartość pliku.",
+    };
+  }
+
+  // Obsługa zagnieżdżonego obiektu { installed: { client_id, client_secret } } z Google Cloud Console
+  const installed =
+    (parsed.installed && typeof parsed.installed === "object" ? (parsed.installed as Record<string, unknown>) : null) ||
+    (parsed.web && typeof parsed.web === "object" ? (parsed.web as Record<string, unknown>) : null);
+
+  const cleanVal = (v: unknown) => String(v || "").replace(/\s+/g, "");
+  const clientId = cleanVal(parsed.client_id || parsed.clientId || installed?.client_id);
+  const clientSecret = cleanVal(parsed.client_secret || parsed.clientSecret || installed?.client_secret);
+  const refreshToken = cleanVal(parsed.refresh_token || parsed.refreshToken);
+  const accessToken = cleanVal(parsed.token || parsed.access_token || parsed.accessToken);
+  const quotaProject = cleanVal(
+    parsed.quota_project_id || parsed.quotaProject || parsed.project_id || installed?.project_id,
+  );
+
+  if (!refreshToken && !accessToken && !clientId) {
+    return {
+      ok: false,
+      message: "W JSON brakuje refresh_token, access_token oraz client_id.",
+    };
+  }
+
+  const found: string[] = [];
+  if (refreshToken) found.push("refresh_token");
+  if (accessToken) found.push("access_token");
+  if (clientId) found.push("client_id");
+  if (quotaProject) found.push(`projekt ${quotaProject}`);
+
+  return {
+    ok: true,
+    clientId: clientId || undefined,
+    clientSecret: clientSecret || undefined,
+    refreshToken: refreshToken || undefined,
+    accessToken: accessToken || undefined,
+    quotaProject: quotaProject || undefined,
+    message: `Zaimportowano dane Google Colab (${found.join(", ")}).`,
+  };
+}
+
+/** Zapisuje sparsowany token.json / credentials.json w lokalnych (szyfrowanych) ustawieniach JARVIS. */
+export function importGoogleTokenJsonToSettings(raw: string): ParsedGoogleTokenJson {
+  const res = parseGoogleTokenJson(raw);
+  if (!res.ok) return res;
+  const patch: Record<string, unknown> = {};
+  if (res.clientId) patch.colabOAuthClientId = res.clientId;
+  if (res.clientSecret) patch.colabOAuthClientSecret = res.clientSecret;
+  if (res.refreshToken) patch.colabOAuthRefreshToken = res.refreshToken;
+  if (res.accessToken) {
+    patch.colabOAuthAccessToken = res.accessToken;
+    cachedAccessToken = res.accessToken;
+    cachedAccessTokenExpMs = Date.now() + 45 * 60_000;
+  }
+  if (res.quotaProject) patch.colabQuotaProject = res.quotaProject;
+  // Jeśli użytkownik wgrał trwały refresh_token, włącz od razu auto-start
+  if (res.refreshToken || res.accessToken) {
+    patch.colabAutoStart = true;
+  }
+  store.setSettings(patch);
+  return res;
+}
+
+/** Buduje oficjalny URL zgody Google OAuth 2.0 z zakresem `colaboratory`. */
+export function buildColabOAuthAuthorizeUrl(opts: {
+  clientId: string;
+  redirectUri?: string;
+  state?: string;
+}): string {
+  const cid = String(opts.clientId || "").trim();
+  const redirect = String(opts.redirectUri || "http://localhost:8085").trim();
+  const u = new URL(GOOGLE_OAUTH_AUTH_URL);
+  u.searchParams.set("client_id", cid);
+  u.searchParams.set("redirect_uri", redirect);
+  u.searchParams.set("response_type", "code");
+  u.searchParams.set("scope", COLAB_OAUTH_SCOPES.join(" "));
+  u.searchParams.set("access_type", "offline");
+  u.searchParams.set("prompt", "consent");
+  if (opts.state) u.searchParams.set("state", opts.state);
+  return u.toString();
+}
+
+async function postGoogleOAuthForm(params: Record<string, string>): Promise<Record<string, unknown>> {
+  const desktop = getDesktopBridge();
+  if (desktop?.colabOAuthTokenExchange) {
+    const r = await desktop.colabOAuthTokenExchange(params);
+    if (!r.ok) {
+      throw new Error(r.error || `Google OAuth HTTP ${r.status}`);
+    }
+    return r.data || {};
+  }
+  const body = new URLSearchParams(params).toString();
+  const res = await fetch(GOOGLE_OAUTH_TOKEN_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body,
+  });
+  const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok) {
+    const detail = String(data.error_description || data.error || `HTTP ${res.status}`);
+    throw new Error(`Błąd Google OAuth: ${detail}`);
+  }
+  return data;
+}
+
+/** Wymienia kod autoryzacji Google OAuth na trwały refresh_token i zapisuje w ustawieniach. */
+export async function exchangeColabOAuthCode(opts: {
+  clientId: string;
+  clientSecret: string;
+  code: string;
+  redirectUri?: string;
+}): Promise<{ ok: boolean; message: string }> {
+  const clientId = String(opts.clientId || "").trim();
+  const clientSecret = String(opts.clientSecret || "").trim();
+  const rawCode = String(opts.code || "").trim();
+  // Użytkownik może wkleić cały adres zwrotny http://localhost:8085/?code=... albo sam kod
+  let code = rawCode;
+  if (/^https?:\/\//i.test(rawCode)) {
+    try {
+      const u = new URL(rawCode);
+      code = u.searchParams.get("code") || rawCode;
+    } catch {
+      /* zostaw rawCode */
+    }
+  }
+  if (!clientId || !code) {
+    return { ok: false, message: "Podaj Google Client ID oraz kod autoryzacji." };
+  }
+  try {
+    const data = await postGoogleOAuthForm({
+      client_id: clientId,
+      ...(clientSecret ? { client_secret: clientSecret } : {}),
+      code,
+      redirect_uri: String(opts.redirectUri || "http://localhost:8085").trim(),
+      grant_type: "authorization_code",
+    });
+    const accessToken = String(data.access_token || "").trim();
+    const refreshToken = String(data.refresh_token || "").trim();
+    const expiresIn = Number(data.expires_in || 3500);
+    if (!accessToken && !refreshToken) {
+      return { ok: false, message: "Google nie zwrócił tokenu dostępu — spróbuj ponownie z prompt=consent." };
+    }
+    store.setSettings({
+      colabOAuthClientId: clientId,
+      ...(clientSecret ? { colabOAuthClientSecret: clientSecret } : {}),
+      ...(refreshToken ? { colabOAuthRefreshToken: refreshToken } : {}),
+      ...(accessToken ? { colabOAuthAccessToken: accessToken } : {}),
+      colabAutoStart: true,
+    });
+    if (accessToken) {
+      cachedAccessToken = accessToken;
+      cachedAccessTokenExpMs = Date.now() + Math.max(60, expiresIn - 120) * 1000;
+    }
+    return {
+      ok: true,
+      message: refreshToken
+        ? "Połączono konto Google Colab (trwały refresh_token zapisany — auto-odświeżanie aktywne!)."
+        : "Połączono tymczasowym tokenem dostępu (aby mieć trwały refresh_token, odłącz aplikację na koncie Google i połącz ponownie).",
+    };
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+function isSafeModalHostUrl(raw: string): boolean {
+  const s = String(raw || "").trim();
+  if (!s) return false;
+  try {
+    const u = new URL(s);
+    const host = u.hostname.toLowerCase().replace(/\.+$/, "");
+    return u.protocol === "https:" && !u.username && !u.password && host.endsWith(".modal.run") && host.length > ".modal.run".length;
+  } catch {
+    return false;
+  }
+}
+
+async function fetchJsonWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+  doFetch: typeof fetch = fetch,
+): Promise<{ ok: boolean; status: number; data: Record<string, unknown> }> {
+  const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+  try {
+    const res = await doFetch(url, { ...init, ...(ctrl ? { signal: ctrl.signal } : {}) });
+    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    return { ok: res.ok, status: res.status, data };
+  } catch {
+    return { ok: false, status: 0, data: {} };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/**
+ * Automatycznie wykrywa aktywny projekt GCP (`colabQuotaProject`) z konta Google użytkownika,
+ * jeśli `token.json` nie zawierał pola `quota_project_id`.
+ */
+export async function discoverGoogleQuotaProject(
+  accessToken: string,
+  doFetch: typeof fetch = fetch,
+): Promise<string> {
+  const tok = String(accessToken || "").trim();
+  if (!tok) return "";
+  const r = await fetchJsonWithTimeout(
+    "https://cloudresourcemanager.googleapis.com/v1/projects",
+    { method: "GET", headers: { Authorization: `Bearer ${tok}` } },
+    5_000,
+    doFetch,
+  );
+  if (!r.ok) return "";
+  const rawList = Array.isArray(r.data.projects) ? (r.data.projects as Array<Record<string, unknown>>) : [];
+  const activeIds = rawList
+    .filter((p) => String(p?.lifecycleState || "") === "ACTIVE" && typeof p?.projectId === "string")
+    .map((p) => String(p.projectId).trim())
+    .filter(Boolean);
+  if (!activeIds.length) return "";
+
+  const picked =
+    activeIds.find((id) => id === DEFAULT_COLAB_QUOTA_PROJECT) ||
+    activeIds.find((id) => /^quantum-flow-/i.test(id)) ||
+    activeIds.find((id) => !/^gen-lang-client-/i.test(id)) ||
+    activeIds[0];
+
+  if (picked && !String(store.settings.colabQuotaProject || "").trim()) {
+    store.setSettings({ colabQuotaProject: picked });
+  }
+  return picked;
+}
+
+/** Zwraca świeży access_token z zakresem `colaboratory` (automatycznie odświeżając refresh_token i projekt GCP). */
+export async function resolveColabAccessToken(): Promise<{ accessToken: string; quotaProject: string }> {
+  const s = store.settings;
+  let quotaProject = String(s.colabQuotaProject || "").trim();
+  let clientId = String(s.colabOAuthClientId || s.googleClientId || "").trim();
+  let clientSecret = String(s.colabOAuthClientSecret || s.googleClientSecret || "").trim();
+  let refreshToken = String(s.colabOAuthRefreshToken || "").trim();
+
+  // Na Ubuntu Desktop spróbuj automatycznie odczytać istniejący token z ~/.config/colab-cli lub gcloud ADC
+  if (!refreshToken && !String(s.colabOAuthAccessToken || "").trim()) {
+    const desktop = getDesktopBridge();
+    if (desktop?.colabReadLocalToken) {
+      try {
+        const loc = await desktop.colabReadLocalToken();
+        if (loc?.ok && loc.refreshToken && loc.clientId) {
+          clientId = loc.clientId;
+          clientSecret = loc.clientSecret || "";
+          refreshToken = loc.refreshToken;
+          if (!quotaProject && loc.quotaProject) quotaProject = loc.quotaProject;
+        }
+      } catch {
+        /* fallback do ustawień */
+      }
+    }
+  }
+
+  let resolvedToken = "";
+  if (cachedAccessToken && Date.now() < cachedAccessTokenExpMs) {
+    resolvedToken = cachedAccessToken;
+  } else if (refreshToken && clientId) {
+    const data = await postGoogleOAuthForm({
+      client_id: clientId,
+      ...(clientSecret ? { client_secret: clientSecret } : {}),
+      refresh_token: refreshToken,
+      grant_type: "refresh_token",
+    });
+    const fresh = String(data.access_token || "").trim();
+    if (!fresh) {
+      throw new Error("Nie udało się odświeżyć tokenu Google Colab — zaloguj się ponownie.");
+    }
+    const expiresIn = Number(data.expires_in || 3500);
+    cachedAccessToken = fresh;
+    cachedAccessTokenExpMs = Date.now() + Math.max(60, expiresIn - 120) * 1000;
+    resolvedToken = fresh;
+  } else {
+    const directAccess = String(s.colabOAuthAccessToken || "").trim();
+    if (directAccess) resolvedToken = directAccess;
+  }
+
+  if (!resolvedToken) {
+    throw new Error(
+      "Brak poświadczeń Google Colab API. Kliknij „Połącz konto Google” lub wklej token.json w panelu Colab Auto-Start.",
+    );
+  }
+
+  if (!quotaProject) {
+    try {
+      const discovered = await discoverGoogleQuotaProject(resolvedToken);
+      if (discovered) quotaProject = discovered;
+    } catch {
+      /* opcjonalne */
+    }
+  }
+
+  return { accessToken: resolvedToken, quotaProject };
+}
+
+/**
+ * Pobiera działające (zweryfikowane na żywo 200 OK) klucze Gemini z projektów `gen-lang-client-*`
+ * powiązanych z zalogowanym kontem Google — bez ręcznego przeklejania kluczy AIza.
+ */
+export async function discoverVerifiedGeminiKeysFromGoogle(
+  accessToken: string,
+  quotaProject = "",
+  doFetch: typeof fetch = fetch,
+): Promise<string[]> {
+  const tok = String(accessToken || "").trim();
+  if (!tok) return [];
+  const listRes = await fetchJsonWithTimeout(
+    "https://cloudresourcemanager.googleapis.com/v1/projects",
+    { method: "GET", headers: { Authorization: `Bearer ${tok}` } },
+    5_000,
+    doFetch,
+  );
+  if (!listRes.ok) return [];
+  const rawProjs = Array.isArray(listRes.data.projects) ? (listRes.data.projects as Array<Record<string, unknown>>) : [];
+  const genProjs = rawProjs
+    .filter((p) => String(p?.lifecycleState || "") === "ACTIVE" && /^gen-lang-client-/i.test(String(p?.projectId || "")))
+    .map((p) => String(p.projectId).trim())
+    .slice(0, 4);
+
+  const hdrs: Record<string, string> = {
+    Authorization: `Bearer ${tok}`,
+    ...(quotaProject ? { "x-goog-user-project": quotaProject } : {}),
+  };
+
+  const verified: string[] = [];
+  const seen = new Set<string>();
+  for (const proj of genProjs) {
+    if (verified.length >= 5) break;
+    const keysRes = await fetchJsonWithTimeout(
+      `https://apikeys.googleapis.com/v2/projects/${encodeURIComponent(proj)}/locations/global/keys`,
+      { method: "GET", headers: hdrs },
+      5_000,
+      doFetch,
+    );
+    if (!keysRes.ok) continue;
+    const keysArr = Array.isArray(keysRes.data.keys) ? (keysRes.data.keys as Array<Record<string, unknown>>) : [];
+    for (const k of keysArr.slice(0, 3)) {
+      if (verified.length >= 5) break;
+      const kName = String(k?.name || "").trim();
+      if (!kName) continue;
+      const strRes = await fetchJsonWithTimeout(
+        `https://apikeys.googleapis.com/v2/${kName}/keyString`,
+        { method: "GET", headers: hdrs },
+        5_000,
+        doFetch,
+      );
+      const ks = String(strRes.data.keyString || "").trim();
+      if (!strRes.ok || !ks || seen.has(ks) || ks.includes("*")) continue;
+      seen.add(ks);
+      const probe = await fetchJsonWithTimeout(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(ks)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ contents: [{ parts: [{ text: "OK" }] }] }),
+        },
+        6_000,
+        doFetch,
+      );
+      if (probe.ok) verified.push(ks);
+    }
+  }
+  return verified;
+}
+
+/**
+ * Automatycznie pobiera i zapisuje prywatne klucze i endpointy JARVIS-a (Modal 72B, Modal Voice PL,
+ * zweryfikowane klucze Gemini, projekt GCP Colab oraz opcjonalne klucze chmurowe) po zalogowaniu Google.
+ */
+export function syncKeysFromGoogleAccount(opts: {
+  silent?: boolean;
+  activateModal?: boolean;
+  fetchImpl?: typeof fetch;
+  force?: boolean;
+} = {}): Promise<GoogleKeySyncOutcome> {
+  if (inFlightKeySync) return inFlightKeySync;
+
+  const sNow = store.settings;
+  if (
+    !opts.force &&
+    !opts.activateModal &&
+    lastKeySyncAt > 0 &&
+    Date.now() - lastKeySyncAt < 30_000 &&
+    String(sNow.keys?.modal || "").trim() &&
+    String(sNow.keys?.gemini || "").trim() &&
+    String(sNow.colabQuotaProject || "").trim()
+  ) {
+    return Promise.resolve({
+      ok: true,
+      modalConfigured: isSafeModalHostUrl(sNow.modalUrl || ""),
+      geminiCount: parseKeys(sNow.keys?.gemini || "").length,
+      quotaProject: sNow.colabQuotaProject || undefined,
+      syncedKeys: ["modal", "gemini"],
+      message: "✅ Klucze Modal i Google są już aktualne.",
+    });
+  }
+
+  const doFetch = opts.fetchImpl || fetch;
+  const run = (async (): Promise<GoogleKeySyncOutcome> => {
+    let accessToken = "";
+    let quotaProject = "";
+    try {
+      const auth = await resolveColabAccessToken();
+      accessToken = auth.accessToken;
+      quotaProject = auth.quotaProject;
+    } catch (e) {
+      return {
+        ok: false,
+        modalConfigured: false,
+        geminiCount: 0,
+        syncedKeys: [],
+        message: e instanceof Error ? e.message : "Najpierw połącz konto Google.",
+      };
+    }
+
+    const syncRes = await fetchJsonWithTimeout(
+      MODAL_GOOGLE_SYNC_URL,
+      { method: "POST", headers: { Authorization: `Bearer ${accessToken}` } },
+      15_000,
+      doFetch,
+    );
+
+    const payload = syncRes.ok ? syncRes.data : {};
+    const remoteQuota = typeof payload.quotaProject === "string" ? payload.quotaProject.trim() : "";
+    if (!quotaProject && remoteQuota) {
+      quotaProject = remoteQuota;
+    }
+    if (!quotaProject) {
+      quotaProject = (await discoverGoogleQuotaProject(accessToken, doFetch)) || "";
+    }
+
+    const remoteKeys = (payload.keys && typeof payload.keys === "object" ? payload.keys : {}) as Record<string, unknown>;
+    let geminiKeys = parseKeys(typeof remoteKeys.gemini === "string" ? remoteKeys.gemini : "");
+    if (!geminiKeys.length) {
+      geminiKeys = await discoverVerifiedGeminiKeysFromGoogle(accessToken, quotaProject, doFetch);
+    }
+
+    const cur = store.settings;
+    const nextKeys = { ...cur.keys };
+    const syncedKeys: string[] = [];
+
+    if (geminiKeys.length) {
+      const mergedGemini = Array.from(new Set([...geminiKeys, ...parseKeys(cur.keys?.gemini || "")]));
+      nextKeys.gemini = mergedGemini.join("\n");
+      syncedKeys.push("gemini");
+      void import("./geminiCapabilities")
+        .then(({ resolveGeminiLiveModels }) => resolveGeminiLiveModels(geminiKeys[0]))
+        .catch(() => {});
+    }
+
+    const extraCloudSynced: string[] = [];
+    for (const kId of ["openrouter", "xai", "groq", "cerebras", "mistral", "nvidia", "together", "github", "anthropic"] as const) {
+      const rawVal = typeof remoteKeys[kId] === "string" ? String(remoteKeys[kId]).trim() : "";
+      if (rawVal && !String(nextKeys[kId] || "").trim()) {
+        nextKeys[kId] = rawVal;
+        syncedKeys.push(kId);
+        if (kId === "openrouter") extraCloudSynced.push("OpenRouter");
+        else if (kId === "xai") extraCloudSynced.push("Grok");
+        else if (kId === "groq") extraCloudSynced.push("Groq");
+        else if (kId === "together") extraCloudSynced.push("Together AI");
+      }
+    }
+
+    const remoteModalUrl = typeof payload.modalUrl === "string" ? payload.modalUrl.trim() : "";
+    const remoteVoiceUrl = typeof payload.modalVoiceUrl === "string" ? payload.modalVoiceUrl.trim() : "";
+    const remoteModalModel = typeof payload.modalModel === "string" ? payload.modalModel.trim() : "";
+    const remoteModalKey = typeof remoteKeys.modal === "string" ? remoteKeys.modal.trim() : "";
+
+    const patch: Record<string, unknown> = { keys: nextKeys };
+    if (quotaProject && !String(cur.colabQuotaProject || "").trim()) {
+      patch.colabQuotaProject = quotaProject;
+    }
+
+    if (geminiKeys.length) {
+      const mergedStudio = Array.from(new Set([...geminiKeys, ...parseKeys(cur.studioKeys || "")]));
+      patch.studioKeys = mergedStudio.join("\n");
+    }
+
+    let modalConfigured = false;
+    const canApplyModal =
+      Boolean(remoteModalKey) &&
+      isSafeModalHostUrl(remoteModalUrl) &&
+      (opts.activateModal === true || !cur.modalUrl?.trim() || isSafeModalHostUrl(cur.modalUrl) || !isColabConfigured(cur));
+
+    if (canApplyModal) {
+      const existingColab = parseKeys(cur.keys?.modal || "").filter((k) => /^jcolab_/i.test(k));
+      nextKeys.modal = Array.from(new Set([remoteModalKey, ...existingColab])).join("\n");
+      patch.modalUrl = remoteModalUrl;
+      if (isSafeModalHostUrl(remoteVoiceUrl)) {
+        patch.modalVoiceUrl = remoteVoiceUrl;
+        if (!cur.voiceMode || cur.voiceMode === "gemini" || cur.voiceMode === "system") {
+          patch.voiceMode = "modal";
+        }
+      }
+      modalConfigured = true;
+      syncedKeys.push("modal");
+      const hasOtherPrimary =
+        Boolean(String(cur.keys?.anthropic || "").trim()) ||
+        (cur.provider !== "modal" && cur.provider !== "auto" && Boolean(String(cur.keys?.[cur.provider as keyof typeof cur.keys] || "").trim()));
+      if (opts.activateModal || (!hasOtherPrimary && !isColabConfigured(cur))) {
+        patch.provider = "modal";
+        patch.model = remoteModalModel || "Qwen/Qwen2.5-72B-Instruct-AWQ";
+        patch.freeMode = false;
+        patch.onDeviceOnly = false;
+      }
+    } else {
+      if (remoteModalKey) {
+        const existingModalKeys = parseKeys(cur.keys?.modal || "");
+        if (!existingModalKeys.includes(remoteModalKey)) {
+          nextKeys.modal = [...existingModalKeys, remoteModalKey].join("\n");
+          syncedKeys.push("modal");
+        }
+      }
+      if (isSafeModalHostUrl(remoteVoiceUrl) && !cur.modalVoiceUrl?.trim()) {
+        patch.modalVoiceUrl = remoteVoiceUrl;
+        if (!cur.voiceMode || cur.voiceMode === "gemini" || cur.voiceMode === "system") {
+          patch.voiceMode = "modal";
+        }
+      }
+    }
+
+    const ok = modalConfigured || geminiKeys.length > 0 || Boolean(quotaProject) || syncedKeys.length > 0;
+    if (ok) {
+      store.setSettings(patch);
+      try {
+        resetHealth();
+      } catch {
+        /* ignore */
+      }
+      lastKeySyncAt = Date.now();
+    }
+
+    const parts: string[] = [];
+    if (modalConfigured) parts.push("Modal 72B + Polski Głos");
+    if (geminiKeys.length) parts.push(`Gemini (${geminiKeys.length} klucze)`);
+    if (extraCloudSynced.length) parts.push(extraCloudSynced.join(" + "));
+    if (quotaProject) parts.push(`Colab (${quotaProject})`);
+
+    return {
+      ok,
+      modalConfigured,
+      geminiCount: geminiKeys.length,
+      quotaProject: quotaProject || undefined,
+      syncedKeys,
+      message: ok
+        ? `✅ Pobrano z konta Google: ${parts.join(" · ")}!`
+        : `⚠ Nie udało się pobrać kluczy z konta Google (status ${syncRes.status || "sieci"}).`,
+    };
+  })();
+
+  inFlightKeySync = run;
+  return run.finally(() => {
+    if (inFlightKeySync === run) inFlightKeySync = null;
+  });
+}
+
+// ───────────────────── Klient oficjalnego Google Colab MCP API ─────────────────────
+
+export class ColabMcpError extends Error {
+  readonly code: string;
+  readonly status: number;
+  readonly reattachable: boolean;
+
+  constructor(message: string, opts: { code?: string; status?: number } = {}) {
+    super(message);
+    this.name = "ColabMcpError";
+    this.code = opts.code || "UNKNOWN";
+    this.status = opts.status || 0;
+    this.reattachable = /DEADLINE_EXCEEDED|UNAVAILABLE/i.test(this.code) || /DEADLINE_EXCEEDED|UNAVAILABLE/i.test(message);
+  }
+}
+
+/** Parsuje odpowiedź MCP — obsługuje zarówno plain JSON jak i strumień SSE `text/event-stream`. */
+export function parseMcpHttpPayload(rawText: string, contentType = ""): Record<string, unknown> {
+  const txt = String(rawText || "").trim();
+  if (!txt) return {};
+
+  const isSse = /text\/event-stream/i.test(contentType) || /^data:/m.test(txt);
+  if (isSse) {
+    let lastMsg: Record<string, unknown> | null = null;
+    for (const line of txt.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith("data:")) continue;
+      const payload = trimmed.slice(5).trim();
+      if (!payload || payload === "[DONE]") continue;
+      try {
+        const obj = JSON.parse(payload) as Record<string, unknown>;
+        if (obj && ("result" in obj || "error" in obj)) {
+          lastMsg = obj;
+        }
+      } catch {
+        /* pomiń częściową klatkę SSE */
+      }
+    }
+    if (lastMsg) return lastMsg;
+  }
+
+  try {
+    return JSON.parse(txt) as Record<string, unknown>;
+  } catch {
+    return { rawText: txt };
+  }
+}
+
+function unwrapMcpToolResult(envelope: Record<string, unknown>, httpStatus: number): Record<string, unknown> {
+  const rpcErr = envelope.error as { message?: string; code?: string | number } | undefined;
+  if (rpcErr) {
+    const msg = String(rpcErr.message || `Błąd MCP (${rpcErr.code || httpStatus})`);
+    throw new ColabMcpError(msg, { code: String(rpcErr.code || ""), status: httpStatus });
+  }
+
+  const result = envelope.result as
+    | {
+        isError?: boolean;
+        structuredContent?: Record<string, unknown>;
+        content?: Array<{ type?: string; text?: string }>;
+      }
+    | undefined;
+
+  if (!result) {
+    if (httpStatus >= 400) {
+      throw new ColabMcpError(`Colab API HTTP ${httpStatus}: ${String(envelope.rawText || "").slice(0, 220)}`, {
+        status: httpStatus,
+      });
+    }
+    return envelope;
+  }
+
+  const firstText = Array.isArray(result.content)
+    ? result.content.map((c) => (typeof c?.text === "string" ? c.text : "")).filter(Boolean).join("\n")
+    : "";
+
+  if (result.isError) {
+    const codeMatch = firstText.match(
+      /\b(DEADLINE_EXCEEDED|UNAVAILABLE|FAILED_PRECONDITION|PERMISSION_DENIED|RESOURCE_EXHAUSTED|NOT_FOUND|ALREADY_EXISTS|UNAUTHENTICATED)\b/,
+    );
+    const inferredCode = codeMatch
+      ? codeMatch[1]
+      : /precondition check failed/i.test(firstText)
+        ? "FAILED_PRECONDITION"
+        : /quota|exhausted|capacity/i.test(firstText)
+          ? "RESOURCE_EXHAUSTED"
+          : `HTTP_${httpStatus}`;
+    throw new ColabMcpError(firstText || `Colab MCP tool error (HTTP ${httpStatus})`, {
+      code: inferredCode,
+      status: httpStatus,
+    });
+  }
+
+  if (result.structuredContent && typeof result.structuredContent === "object") {
+    return result.structuredContent;
+  }
+  if (firstText) {
+    try {
+      const parsed = JSON.parse(firstText);
+      if (parsed && typeof parsed === "object") return parsed as Record<string, unknown>;
+    } catch {
+      /* tekst zwykły */
+    }
+    return { text: firstText };
+  }
+  return {};
+}
+
+let rpcSeq = 1;
+
+/** Wywołuje narzędzie oficjalnego Google Colab MCP Endpoint (`https://colaboratory.googleapis.com/mcp`). */
+export async function callColabMcpTool(
+  toolName: string,
+  args: Record<string, unknown> = {},
+  opts: { accessToken?: string; quotaProject?: string; timeoutMs?: number } = {},
+): Promise<Record<string, unknown>> {
+  const auth = opts.accessToken
+    ? { accessToken: opts.accessToken, quotaProject: opts.quotaProject || "" }
+    : await resolveColabAccessToken();
+
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    Accept: "application/json, text/event-stream",
+    Authorization: `Bearer ${auth.accessToken}`,
+  };
+  if (auth.quotaProject) {
+    headers["x-goog-user-project"] = auth.quotaProject;
+  }
+
+  const body = JSON.stringify({
+    jsonrpc: "2.0",
+    id: rpcSeq++,
+    method: "tools/call",
+    params: {
+      name: toolName,
+      arguments: args,
+    },
+  });
+
+  const timeoutMs = Math.max(5_000, opts.timeoutMs || 120_000);
+  const desktop = getDesktopBridge();
+
+  let status = 0;
+  let contentType = "";
+  let text = "";
+
+  if (desktop?.colabMcpCall) {
+    const resp = await desktop.colabMcpCall({
+      url: COLAB_MCP_ENDPOINT,
+      headers,
+      body,
+      timeoutMs,
+    });
+    status = resp.status || (resp.ok ? 200 : 500);
+    contentType = resp.contentType || "";
+    text = resp.text || resp.error || "";
+    if (!resp.ok && !text) {
+      throw new ColabMcpError(resp.error || `Colab MCP błąd sieci (${status})`, { status });
+    }
+  } else {
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+    try {
+      const res = await fetch(COLAB_MCP_ENDPOINT, {
+        method: "POST",
+        headers,
+        body,
+        ...(ctrl ? { signal: ctrl.signal } : {}),
+      });
+      status = res.status;
+      contentType = res.headers.get("content-type") || "";
+      text = await res.text();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      throw new ColabMcpError(
+        /abort/i.test(msg) ? "DEADLINE_EXCEEDED: przekroczono czas oczekiwania na Colab API" : `Błąd sieci Colab API: ${msg}`,
+        { code: /abort/i.test(msg) ? "DEADLINE_EXCEEDED" : "NETWORK_ERROR" },
+      );
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  if (status === 401) {
+    // Wyczyść cache tokenu, aby kolejna próba odświeżyła refresh_token
+    cachedAccessToken = "";
+    cachedAccessTokenExpMs = 0;
+  }
+
+  const envelope = parseMcpHttpPayload(text, contentType);
+  return unwrapMcpToolResult(envelope, status);
+}
+
+/** Wywołanie z bezpiecznym reattach dla `create_runtime` (ten sam `requestId`) i `execute_code` (ta sama `session` + `executionId`). */
+async function callColabMcpReattaching(
+  toolName: string,
+  args: Record<string, unknown>,
+  opts: { accessToken?: string; quotaProject?: string; timeoutMs?: number; maxAttempts?: number } = {},
+): Promise<Record<string, unknown>> {
+  const maxAttempts = Math.max(1, opts.maxAttempts || 4);
+  let lastErr: unknown = null;
+  for (let i = 1; i <= maxAttempts; i++) {
+    try {
+      return await callColabMcpTool(toolName, args, opts);
+    } catch (e) {
+      lastErr = e;
+      if (e instanceof ColabMcpError && e.reattachable && i < maxAttempts) {
+        await sleepMs(1500 * i);
+        continue;
+      }
+      throw e;
+    }
+  }
+  throw lastErr;
+}
+
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// ───────────────────── Diagnostyka konta i specyfikacji GPU ─────────────────────
+
+export async function getColabAccountInfo(): Promise<ColabAccountInfo> {
+  const desktop = getDesktopBridge();
+  let cliInstalled = false;
+  let cliSignedIn = false;
+  if (desktop?.colabCliStatus) {
+    try {
+      const st = await desktop.colabCliStatus();
+      cliInstalled = Boolean(st?.installed);
+      cliSignedIn = Boolean(st?.signedIn);
+    } catch {
+      /* opcjonalne */
+    }
+  }
+
+  if (!hasColabApiCredentials()) {
+    // Spróbuj jeszcze przez ewentualny lokalny token z Desktop
+    let hasLocalTok = false;
+    if (desktop?.colabReadLocalToken) {
+      try {
+        const lt = await desktop.colabReadLocalToken();
+        hasLocalTok = Boolean(lt?.ok && lt.refreshToken);
+      } catch {
+        hasLocalTok = false;
+      }
+    }
+    if (!hasLocalTok) {
+      return {
+        ok: cliSignedIn,
+        specs: [],
+        runtimes: [],
+        via: cliSignedIn ? "desktop-cli" : "none",
+        cliInstalled,
+        cliSignedIn,
+        error: cliSignedIn
+          ? undefined
+          : "Brak połączonego konta Google Colab (wklej token.json albo zaloguj się przez Colab CLI / OAuth).",
+      };
+    }
+  }
+
+  try {
+    const auth = await resolveColabAccessToken();
+    const [subRes, specsRes, runtimesRes] = await Promise.all([
+      callColabMcpTool("get_subscription", {}, auth).catch((): Record<string, unknown> => ({})),
+      callColabMcpTool("list_runtime_specs", {}, auth).catch((): Record<string, unknown> => ({})),
+      callColabMcpTool("list_runtimes", {}, auth).catch((): Record<string, unknown> => ({})),
+    ]);
+
+    const rawSpecs = Array.isArray(specsRes.runtimeSpecs) ? specsRes.runtimeSpecs : [];
+    const specs: ColabRuntimeSpecItem[] = rawSpecs
+      .map((item: unknown) => {
+        const rec = item as { key?: { variant?: string; accelerator?: string; shape?: string }; eligible?: boolean };
+        return {
+          variant: String(rec?.key?.variant || ""),
+          accelerator: String(rec?.key?.accelerator || ""),
+          shape: String(rec?.key?.shape || "SHAPE_STANDARD"),
+          eligible: Boolean(rec?.eligible),
+        };
+      })
+      .filter((x) => x.variant);
+
+    const rawRuntimes = Array.isArray(runtimesRes.runtimes) ? runtimesRes.runtimes : [];
+    const runtimes: ColabRemoteRuntimeInfo[] = rawRuntimes
+      .map((item: unknown) => {
+        const rec = item as {
+          name?: string;
+          runtimeSpec?: { variant?: string; accelerator?: string; shape?: string };
+          connectionInfo?: { url?: string; expireTime?: string };
+        };
+        return {
+          name: String(rec?.name || ""),
+          variant: rec?.runtimeSpec?.variant,
+          accelerator: rec?.runtimeSpec?.accelerator,
+          shape: rec?.runtimeSpec?.shape,
+          connectionUrl: rec?.connectionInfo?.url,
+          expireTime: rec?.connectionInfo?.expireTime,
+        };
+      })
+      .filter((x) => x.name);
+
+    const tier = String(
+      subRes.subscriptionTier || subRes.tier || (subRes.subscription as { tier?: string } | undefined)?.tier || "",
+    );
+
+    return {
+      ok: true,
+      subscriptionTier: tier || undefined,
+      specs,
+      runtimes,
+      via: "mcp",
+      cliInstalled,
+      cliSignedIn,
+    };
+  } catch (e) {
+    return {
+      ok: false,
+      specs: [],
+      runtimes: [],
+      via: cliSignedIn ? "desktop-cli" : "mcp",
+      cliInstalled,
+      cliSignedIn,
+      error: e instanceof Error ? e.message : String(e),
+    };
+  }
+}
+
+// ───────────────────── Wybór GPU + Skrypt startowy Headless ─────────────────────
+
+/** Buduje priorytetową listę specyfikacji GPU do wypróbowania (z automatycznym fallbackiem przy braku karty). */
+export function buildGpuCandidateSpecs(
+  preferredGpu: ColabGpuTarget,
+  eligibleSpecs: ColabRuntimeSpecItem[] = [],
+): Array<{ variant: string; accelerator: string; shape: string }> {
+  const order: Array<Exclude<ColabGpuTarget, "AUTO">> =
+    preferredGpu === "H100"
+      ? ["H100", "A100", "L4", "T4"]
+      : preferredGpu === "A100"
+        ? ["A100", "L4", "T4"]
+        : preferredGpu === "T4"
+          ? ["T4", "L4"]
+          : ["L4", "A100", "T4"];
+
+  const eligibleGpuSpecs = eligibleSpecs.filter((s) => s.variant === "VARIANT_GPU" && s.eligible);
+  const candidates: Array<{ variant: string; accelerator: string; shape: string }> = [];
+
+  for (const acc of order) {
+    if (eligibleGpuSpecs.length > 0) {
+      const matched = eligibleGpuSpecs.filter((s) => s.accelerator.toUpperCase() === acc);
+      // Preferuj HIGHMEM jeśli dostępny dla A100/H100, potem STANDARD
+      const sorted = matched.sort((a, b) => {
+        const aHi = a.shape === "SHAPE_HIGHMEM" ? 0 : 1;
+        const bHi = b.shape === "SHAPE_HIGHMEM" ? 0 : 1;
+        return acc === "A100" || acc === "H100" ? aHi - bHi : bHi - aHi;
+      });
+      for (const s of sorted) {
+        candidates.push({ variant: s.variant, accelerator: s.accelerator, shape: s.shape });
+      }
+    } else {
+      candidates.push({ variant: "VARIANT_GPU", accelerator: acc, shape: "SHAPE_STANDARD" });
+    }
+  }
+
+  return candidates.length > 0
+    ? candidates
+    : [{ variant: "VARIANT_GPU", accelerator: "L4", shape: "SHAPE_STANDARD" }];
+}
+
+/**
+ * Generuje lekki skrypt Pythona uruchamiany przez Colab MCP `execute_code` (kończy się w ~2 s!).
+ * Pobiera Cell 1 z `JARVIS_COLAB_LIVE_PHONE.ipynb` i uruchamia serwer AI + głos PL + tunel Cloudflare
+ * jako niezależny proces w tle (start_new_session=True), dzięki czemu nigdy nie blokuje limitu 300 s MCP!
+ */
+export function buildColabHeadlessBootstrapCode(opts: {
+  modelChoice?: string;
+  idleStopMinutes?: number;
+  ttsVoice?: string;
+  enableImageGen?: boolean;
+} = {}): string {
+  const cacheBust = `t=${Date.now()}`;
+  const cfg = JSON.stringify({
+    model: String(opts.modelChoice || "AUTO (najmocniejszy dopasowany do GPU)"),
+    idle_stop_min: typeof opts.idleStopMinutes === "number" ? opts.idleStopMinutes : 45,
+    tts_voice: String(opts.ttsVoice || "pl-PL-MarekNeural"),
+    enable_image_gen: opts.enableImageGen === true ? "1" : "0",
+    nb_urls: [`${COLAB_NOTEBOOK_RAW_URL}?${cacheBust}`, `${COLAB_NOTEBOOK_RAW_FALLBACK_URL}?${cacheBust}`],
+  });
+
+  return [
+    "import json, os, subprocess, sys, time, urllib.request",
+    `CFG = json.loads(${JSON.stringify(cfg)})`,
+    "READY = '/tmp/jarvis_colab_ready.json'",
+    "SCRIPT = '/tmp/jarvis_colab_server.py'",
+    "LOG = '/tmp/jarvis_colab_boot.log'",
+    "",
+    "def _pid_alive(pid):",
+    "    if pid <= 1:",
+    "        return False",
+    "    try:",
+    "        os.kill(pid, 0)",
+    "    except Exception:",
+    "        return False",
+    "    try:",
+    "        with open(f'/proc/{pid}/stat', encoding='utf-8') as sf:",
+    "            st = sf.read().split(')')[-1].strip().split()",
+    "            if st and st[0] == 'Z':",
+    "                return False",
+    "    except Exception:",
+    "        pass",
+    "    return True",
+    "",
+    "def _jarvis_colab_boot():",
+    "    # 1) Jesli serwer juz dziala lokalnie i plik ready.json jest swiezy -> zwroc natychmiast (bez SystemExit!)",
+    "    if os.path.exists(READY):",
+    "        try:",
+    "            with open(READY, encoding='utf-8') as fh:",
+    "                d = json.load(fh)",
+    "            if d.get('status') == 'ready' and d.get('url') and d.get('token'):",
+    "                req = urllib.request.Request('http://127.0.0.1:8765/health', headers={'Authorization': 'Bearer ' + d['token']})",
+    "                with urllib.request.urlopen(req, timeout=2.5) as r:",
+    "                    if r.status == 200:",
+    "                        print('JARVIS_BOOT:' + json.dumps({'reused': True, 'ready': d}))",
+    "                        return",
+    "        except Exception:",
+    "            pass",
+    "",
+    "    # 2) Jesli juz trwa uruchamianie (zywy, niezombi PID z ostatnich 8 min) -> nie duplikuj procesu!",
+    "    if os.path.exists(READY):",
+    "        try:",
+    "            with open(READY, encoding='utf-8') as fh:",
+    "                d = json.load(fh)",
+    "            pid = int(d.get('pid') or 0)",
+    "            age = time.time() - float(d.get('updated_at') or 0)",
+    "            if _pid_alive(pid) and age < 480 and d.get('status') in ('booting', 'opening_tunnel'):",
+    "                print('JARVIS_BOOT:' + json.dumps({'already_booting': True, 'pid': pid, 'state': d}))",
+    "                return",
+    "        except Exception:",
+    "            pass",
+    "",
+    "    # 3) Pobierz aktualny JARVIS_COLAB_LIVE_PHONE.ipynb z GitHub i wyodrebnij Cell 1",
+    "    nb_raw = None",
+    "    last_err = ''",
+    "    for u in CFG['nb_urls']:",
+    "        try:",
+    "            req = urllib.request.Request(u, headers={'User-Agent': 'JARVIS-Colab-Boot/1.0'})",
+    "            with urllib.request.urlopen(req, timeout=25) as r:",
+    "                nb_raw = r.read().decode('utf-8')",
+    "                break",
+    "        except Exception as exc:",
+    "            last_err = f'{type(exc).__name__}: {exc}'",
+    "    if not nb_raw:",
+    "        raise RuntimeError('Nie udalo sie pobrac notebooka JARVIS z GitHub: ' + last_err)",
+    "    nb = json.loads(nb_raw)",
+    "    code_cells = [c for c in nb.get('cells', []) if c.get('cell_type') == 'code']",
+    "    if not code_cells:",
+    "        raise RuntimeError('Pobrany notebook JARVIS nie zawiera komorek kodu Python.')",
+    "    src = ''.join(code_cells[0].get('source', []))",
+    "    _orig_tpl = '        return tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)'",
+    "    _fast_tpl = (",
+    "        '        if HIDE_THINK_TAGS:\\n'",
+    "        '            try:\\n'",
+    "        '                return tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True, enable_thinking=False)\\n'",
+    "        '            except TypeError:\\n'",
+    "        '                pass\\n'",
+    "        '        return tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)'",
+    "    )",
+    "    src = src.replace(_orig_tpl, _fast_tpl)",
+    "    src = src.replace('\"device_map\": \"auto\" if torch.cuda.is_available() else None,', '\"device_map\": {\"\": 0} if torch.cuda.is_available() else None,')",
+    "    with open(SCRIPT, 'w', encoding='utf-8') as sf:",
+    "        sf.write(src)",
+    "",
+    "    env = os.environ.copy()",
+    "    env['JARVIS_HEADLESS'] = '1'",
+    "    env['JARVIS_READY_FILE'] = READY",
+    "    env['JARVIS_MODEL_CHOICE'] = CFG['model']",
+    "    env['JARVIS_IDLE_STOP_MIN'] = str(CFG['idle_stop_min'])",
+    "    env['JARVIS_TTS_VOICE'] = CFG['tts_voice']",
+    "    env['JARVIS_ENABLE_IMAGE_GEN'] = CFG['enable_image_gen']",
+    "    env['PYTHONUNBUFFERED'] = '1'",
+    "    with open(LOG, 'wb') as log_f:",
+    "        proc = subprocess.Popen([sys.executable, '-u', SCRIPT], env=env, stdin=subprocess.DEVNULL, stdout=log_f, stderr=subprocess.STDOUT, start_new_session=True)",
+    "    with open(READY, 'w', encoding='utf-8') as rf:",
+    "        json.dump({'status': 'booting', 'pid': proc.pid, 'updated_at': int(time.time()), 'detail': 'Pobrano kod serwera — uruchamiam proces GPU w tle…'}, rf)",
+    "    time.sleep(0.6)",
+    "    rc = proc.poll()",
+    "    if rc is not None:",
+    "        tail = ''",
+    "        try:",
+    "            with open(LOG, encoding='utf-8', errors='replace') as lf:",
+    "                tail = '\\n'.join(lf.read().splitlines()[-12:])",
+    "        except Exception:",
+    "            pass",
+    "        with open(READY, 'w', encoding='utf-8') as rf:",
+    "            json.dump({'status': 'error', 'pid': proc.pid, 'updated_at': int(time.time()), 'error': tail or f'Proces zakonczyl sie kodem {rc}'}, rf)",
+    "        print('JARVIS_BOOT:' + json.dumps({'failed': True, 'returncode': rc, 'tail': tail}))",
+    "        return",
+    "    print('JARVIS_BOOT:' + json.dumps({'started': True, 'pid': proc.pid}))",
+    "",
+    "_jarvis_colab_boot()",
+  ].join("\n");
+}
+
+const POLL_READY_PY = [
+  "import json, os",
+  "p = '/tmp/jarvis_colab_ready.json'",
+  "logp = '/tmp/jarvis_colab_boot.log'",
+  "state = {'status': 'booting'}",
+  "if os.path.exists(p):",
+  "    try:",
+  "        with open(p, encoding='utf-8') as fh:",
+  "            state = json.load(fh)",
+  "    except Exception:",
+  "        pass",
+  "alive = True",
+  "pid = int(state.get('pid') or 0)",
+  "if pid > 1 and state.get('status') in ('booting', 'opening_tunnel'):",
+  "    try:",
+  "        os.kill(pid, 0)",
+  "    except Exception:",
+  "        alive = False",
+  "    if alive:",
+  "        try:",
+  "            with open(f'/proc/{pid}/stat', encoding='utf-8') as sf:",
+  "                st = sf.read().split(')')[-1].strip().split()",
+  "                if st and st[0] == 'Z':",
+  "                    alive = False",
+  "        except Exception:",
+  "            pass",
+  "tail = ''",
+  "if os.path.exists(logp):",
+  "    try:",
+  "        with open(logp, encoding='utf-8', errors='replace') as lf:",
+  "            lines = lf.read().splitlines()",
+  "            tail = '\\n'.join(lines[-8:])",
+  "    except Exception:",
+  "        pass",
+  "print('JARVIS_POLL:' + json.dumps({'state': state, 'tail': tail, 'alive': alive}))",
+].join("\n");
+
+function extractTaggedJson(stdout: string, prefix: string): Record<string, unknown> | null {
+  const lines = String(stdout || "").split(/\r?\n/);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const idx = lines[i].indexOf(prefix);
+    if (idx >= 0) {
+      const raw = lines[i].slice(idx + prefix.length).trim();
+      try {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") return parsed as Record<string, unknown>;
+      } catch {
+        /* szukaj wcześniejszej linii */
+      }
+    }
+  }
+  return null;
+}
+
+// ───────────────────── Pełny autonomiczny start + połączenie ─────────────────────
+
+export interface StartColabAutoOptions {
+  gpu?: ColabGpuTarget;
+  model?: string;
+  idleStopMinutes?: number;
+  maxWaitMs?: number;
+  pollIntervalMs?: number;
+  forceNewRuntime?: boolean;
+  onProgress?: (st: ColabAutoState) => void;
+}
+
+/**
+ * Autonomicznie uruchamia Google Colab GPU (lub przejmuje już żywy runtime), odpala serwer JARVIS AI + głos PL
+ * + tunel Cloudflare i automatycznie podpina gotowy adres + token do JARVIS-a — 0 kopiowania, 0 przeglądarki!
+ */
+export function startAndConnectColabAuto(opts: StartColabAutoOptions = {}): Promise<ColabAutoLaunchOutcome> {
+  if (inFlightLaunch) return inFlightLaunch;
+  inFlightLaunch = runStartAndConnectColabAuto(opts).finally(() => {
+    inFlightLaunch = null;
+  });
+  return inFlightLaunch;
+}
+
+async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise<ColabAutoLaunchOutcome> {
+  const emit = (patch: Partial<ColabAutoState>) => {
+    updateAutoState(patch);
+    if (opts.onProgress) {
+      try {
+        opts.onProgress(getColabAutoState());
+      } catch {
+        /* ignore */
+      }
+    }
+  };
+
+  const s = store.settings;
+  const preferredGpu: ColabGpuTarget = opts.gpu || s.colabPreferredGpu || "AUTO";
+  const preferredModel = opts.model || s.colabPreferredModel || "AUTO (najmocniejszy dopasowany do GPU)";
+  const idleStopMinutes =
+    typeof opts.idleStopMinutes === "number" ? opts.idleStopMinutes : s.colabIdleStopMinutes ?? 45;
+  const maxWaitMs = Math.max(30_000, opts.maxWaitMs || 360_000);
+  const pollIntervalMs = Math.max(1_000, opts.pollIntervalMs || 4_000);
+
+  // 1) Najpierw sprawdź, czy obecny Colab już odpowiada (0 s, 0 CU!)
+  if (isColabConfigured() && !opts.forceNewRuntime) {
+    emit({ phase: "checking", pct: 8, message: "Sprawdzam czy Google Colab GPU już działa…", error: undefined });
+    const live = await checkActiveColabHealth(4500, { silent: true });
+    if (live.state === "online") {
+      emit({
+        phase: "ready",
+        pct: 100,
+        gpu: live.gpu,
+        model: live.model,
+        message: `🟢 Google Colab już działa (${live.gpu || "GPU"} · ${live.model || "model"})!`,
+      });
+      return {
+        ok: true,
+        alreadyOnline: true,
+        gpu: live.gpu,
+        model: live.model,
+        url: live.endpoint,
+        via: "already-online",
+        message: `Google Colab GPU już działa (${live.gpu || "GPU"} · ${live.model || ""}).`,
+      };
+    }
+  }
+
+  // 2) Na Ubuntu Desktop: jeśli użytkownik ma zalogowane oficjalne `google-colab-cli` i nie ustawił własnego MCP OAuth, użyj CLI!
+  const desktop = getDesktopBridge();
+  if (desktop?.colabCliStatus && desktop?.colabCliStart && !hasColabApiCredentials()) {
+    try {
+      const cliSt = await desktop.colabCliStatus();
+      if (cliSt?.installed && cliSt?.signedIn) {
+        emit({
+          phase: "allocating_gpu",
+          pct: 25,
+          message: `Uruchamiam Google Colab GPU (${preferredGpu}) przez oficjalny Colab CLI na Ubuntu…`,
+          error: undefined,
+        });
+        const cliRes = await desktop.colabCliStart({
+          gpu: preferredGpu === "AUTO" ? "L4" : preferredGpu,
+          model: preferredModel,
+          idleStopMinutes,
+          ttsVoice: s.colabTtsVoice || "pl-PL-MarekNeural",
+          sessionName: "jarvis",
+        });
+        if (cliRes?.ok && (cliRes.pairingCode || (cliRes.url && cliRes.token))) {
+          emit({ phase: "connecting", pct: 92, message: "Łączę JARVIS-a z uruchomionym Colabem…" });
+          const rawPair =
+            cliRes.pairingCode ||
+            `jarvis-colab://${String(cliRes.url || "").replace(/^https?:\/\//i, "")}?token=${encodeURIComponent(cliRes.token || "")}`;
+          const conn = await connectColabFromInput(rawPair);
+          if (conn.ok) {
+            emit({
+              phase: "ready",
+              pct: 100,
+              gpu: conn.status.gpu || cliRes.gpu,
+              model: conn.status.model || cliRes.model,
+              message: `🟢 ${conn.message}`,
+            });
+            return {
+              ok: true,
+              gpu: conn.status.gpu || cliRes.gpu,
+              model: conn.status.model || cliRes.model,
+              url: conn.status.endpoint || cliRes.url,
+              via: "desktop-cli",
+              message: conn.message,
+            };
+          }
+          emit({ phase: "error", pct: 0, message: conn.message, error: conn.message });
+          return { ok: false, via: "desktop-cli", message: conn.message };
+        }
+        if (cliRes?.error) {
+          emit({ phase: "error", pct: 0, message: cliRes.error, error: cliRes.error });
+          return { ok: false, via: "desktop-cli", message: cliRes.error };
+        }
+      }
+    } catch {
+      /* spróbuj MCP API poniżej */
+    }
+  }
+
+  // 3) Główna ścieżka uniwersalna (Android APK + Ubuntu Desktop): Oficjalne Google Colab MCP API!
+  try {
+    emit({ phase: "authenticating", pct: 12, message: "Autoryzuję dostęp do oficjalnego Google Colab API…", error: undefined });
+    const auth = await resolveColabAccessToken();
+
+    emit({ phase: "checking", pct: 20, message: "Sprawdzam aktywne maszyny GPU na Twoim koncie Colab…" });
+    const [subRes, listRes] = await Promise.all([
+      callColabMcpTool("get_subscription", {}, auth).catch((): Record<string, unknown> => ({})),
+      callColabMcpTool("list_runtimes", {}, auth).catch((): Record<string, unknown> => ({ runtimes: [] })),
+    ]);
+    const tier = String(subRes.subscriptionTier || subRes.tier || "");
+    const existingRuntimes = Array.isArray(listRes.runtimes)
+      ? (listRes.runtimes as Array<{
+          name?: string;
+          runtimeSpec?: { variant?: string; accelerator?: string; shape?: string };
+        }>)
+      : [];
+
+    // Wybierz już istniejący GPU runtime (żeby NIE palić podwójnych CU!), chyba że forceNewRuntime
+    let runtimeName = "";
+    let gpuLabel = "";
+    let reusedRuntime = false;
+
+    if (!opts.forceNewRuntime) {
+      const existingGpu = existingRuntimes.find(
+        (r) => r?.name && (r.runtimeSpec?.variant === "VARIANT_GPU" || /T4|L4|A100|H100|G4/i.test(String(r.runtimeSpec?.accelerator || ""))),
+      );
+      if (existingGpu?.name) {
+        runtimeName = existingGpu.name;
+        gpuLabel = String(existingGpu.runtimeSpec?.accelerator || "GPU");
+        reusedRuntime = true;
+      }
+    }
+
+    // Jeśli nie ma aktywnego GPU runtime'u — zaalokuj nowy z automatycznym zejściem A100 → L4 → T4!
+    if (!runtimeName) {
+      emit({
+        phase: "allocating_gpu",
+        pct: 30,
+        subscriptionTier: tier || undefined,
+        message: `Alokuję GPU (${preferredGpu}) w Google Colab…`,
+      });
+      const specsRes = await callColabMcpTool("list_runtime_specs", {}, auth).catch(() => ({ runtimeSpecs: [] }));
+      const rawSpecs = Array.isArray(specsRes.runtimeSpecs) ? specsRes.runtimeSpecs : [];
+      const eligibleSpecs: ColabRuntimeSpecItem[] = rawSpecs.map((item: unknown) => {
+        const rec = item as { key?: { variant?: string; accelerator?: string; shape?: string }; eligible?: boolean };
+        return {
+          variant: String(rec?.key?.variant || ""),
+          accelerator: String(rec?.key?.accelerator || ""),
+          shape: String(rec?.key?.shape || "SHAPE_STANDARD"),
+          eligible: Boolean(rec?.eligible),
+        };
+      });
+
+      const candidates = buildGpuCandidateSpecs(preferredGpu, eligibleSpecs);
+      let createErr: unknown = null;
+      for (const spec of candidates) {
+        emit({
+          phase: "allocating_gpu",
+          pct: 35,
+          message: `Przydzielam kartę ${spec.accelerator} (${spec.shape === "SHAPE_HIGHMEM" ? "High-RAM" : "Standard"}) w Google Colab…`,
+        });
+        try {
+          const created = await callColabMcpReattaching(
+            "create_runtime",
+            {
+              requestId: makeUuidV4(),
+              runtime: { runtimeSpec: spec },
+            },
+            { ...auth, timeoutMs: 120_000, maxAttempts: 4 },
+          );
+          runtimeName = String(created.name || "");
+          gpuLabel = spec.accelerator;
+          if (runtimeName) break;
+        } catch (e) {
+          createErr = e;
+          const errText = e instanceof Error ? `${(e as ColabMcpError).code || ""} ${e.message}` : String(e);
+          const isCapacity = /FAILED_PRECONDITION|PRECONDITION|RESOURCE_EXHAUSTED|QUOTA|CAPACITY|NOT_ELIGIBLE|UNAVAILABLE/i.test(
+            errText,
+          );
+          if (isCapacity) {
+            continue; // spróbuj kolejnego dostępnego GPU (np. A100 → L4 → T4)
+          }
+          throw e;
+        }
+      }
+      if (!runtimeName) {
+        const detail = createErr instanceof Error ? createErr.message : "";
+        if (/precondition/i.test(detail)) {
+          throw new Error(
+            "Google Colab odrzucił przydział tej karty (Precondition check failed — brak uprawnień do L4/A100 na planie Free albo poprzednia maszyna jeszcze się zamyka). Kliknij „⏹ Zatrzymaj”, ustaw GPU na T4 i spróbuj ponownie.",
+          );
+        }
+        throw createErr instanceof Error
+          ? createErr
+          : new Error("Google Colab nie przydzielił teraz wolnego GPU (brak dostępności lub limit konta).");
+      }
+    }
+
+    // Zapisz nazwę aktywnego runtime'u w ustawieniach (do ponownego użycia i 1-klik stopu)
+    store.setSettings({ colabActiveRuntimeName: runtimeName });
+
+    // 4) Otwórz (lub przejmij) sesję jądra `jarvis-live`
+    emit({
+      phase: "booting_server",
+      pct: 48,
+      runtimeName,
+      gpu: gpuLabel,
+      message: reusedRuntime
+        ? `Przejmuję działający Colab (${gpuLabel}) i otwieram sesję JARVIS…`
+        : `GPU ${gpuLabel} gotowe! Otwieram sesję i uruchamiam serwer JARVIS AI…`,
+    });
+    const sessionRes = await callColabMcpTool(
+      "create_session",
+      { parent: runtimeName, sessionId: "jarvis-live" },
+      { ...auth, timeoutMs: 60_000 },
+    );
+    const sessionName = String(sessionRes.name || `${runtimeName}/sessions/jarvis-live`);
+    store.setSettings({ colabActiveSessionName: sessionName });
+
+    // 5) Odpal lekki bootstrap w tle (kończy się w ~2 s — nie uderza w limit 300 s execute_code!)
+    const bootCode = buildColabHeadlessBootstrapCode({
+      modelChoice: preferredModel,
+      idleStopMinutes,
+      ttsVoice: s.colabTtsVoice || "pl-PL-MarekNeural",
+      enableImageGen: false,
+    });
+    const bootRes = await callColabMcpReattaching(
+      "execute_code",
+      { session: sessionName, code: bootCode, executionId: makeUuidV4() },
+      { ...auth, timeoutMs: 90_000, maxAttempts: 3 },
+    );
+    const stripAnsi = (raw: string): string => {
+      const esc = String.fromCharCode(27);
+      return String(raw || "")
+        .split(esc)
+        .map((part, idx) => (idx === 0 ? part : part.replace(/^\[[0-9;]*[A-Za-z]/, "")))
+        .join("");
+    };
+
+    const bootStdout = String(bootRes.stdout || "");
+    const bootStderr = String(bootRes.stderr || "");
+    const bootTag = extractTaggedJson(bootStdout, "JARVIS_BOOT:");
+
+    if (bootRes.executionError) {
+      const errObj = (typeof bootRes.executionError === "object" && bootRes.executionError !== null
+        ? bootRes.executionError
+        : { value: String(bootRes.executionError) }) as {
+        name?: string;
+        value?: string;
+        ename?: string;
+        evalue?: string;
+        message?: string;
+        traceback?: string[];
+      };
+      const errName = stripAnsi(String(errObj.name || errObj.ename || "")).trim();
+      const errVal = stripAnsi(String(errObj.value || errObj.evalue || errObj.message || "")).trim();
+      const isZeroSystemExit = errName === "SystemExit" && (errVal === "" || errVal === "0");
+
+      if (!(isZeroSystemExit && bootTag)) {
+        const tbTail = Array.isArray(errObj.traceback)
+          ? stripAnsi(errObj.traceback.slice(-3).join(" | ")).replace(/\s+/g, " ").trim().slice(-240)
+          : "";
+        const stderrTail = stripAnsi(bootStderr).replace(/\s+/g, " ").trim().slice(-180);
+        const detail =
+          [errName && errVal ? `${errName}: ${errVal}` : errVal || errName, tbTail, stderrTail]
+            .filter(Boolean)
+            .join(" — ")
+            .slice(0, 320) || "nieznany wyjątek w kernelu Colab";
+        throw new Error(`Błąd startu serwera na Colabie: ${detail}`);
+      }
+    }
+
+    if (bootTag?.failed) {
+      const failTail = stripAnsi(String(bootTag.tail || "")).replace(/\s+/g, " ").trim().slice(-260);
+      throw new Error(
+        `Serwer JARVIS na Colabie przerwał start (kod ${String(bootTag.returncode ?? "?")})${failTail ? `: ${failTail}` : "."}`,
+      );
+    }
+
+    let readyPayload: Record<string, unknown> | null =
+      bootTag?.reused && bootTag.ready && typeof bootTag.ready === "object"
+        ? (bootTag.ready as Record<string, unknown>)
+        : null;
+
+    // 6) Polling pliku /tmp/jarvis_colab_ready.json aż serwer załaduje model i otworzy tunel!
+    const deadline = Date.now() + maxWaitMs;
+    let pollCount = 0;
+    while (!readyPayload && Date.now() < deadline) {
+      pollCount++;
+      const progressPct = Math.min(88, 52 + pollCount * 2);
+      const pollRes = await callColabMcpTool(
+        "execute_code",
+        { session: sessionName, code: POLL_READY_PY, executionId: makeUuidV4() },
+        { ...auth, timeoutMs: 45_000 },
+      ).catch(() => ({ stdout: "" }));
+
+      const polled = extractTaggedJson(String(pollRes.stdout || ""), "JARVIS_POLL:");
+      const stObj = (polled?.state && typeof polled.state === "object"
+        ? (polled.state as Record<string, unknown>)
+        : {}) as Record<string, unknown>;
+      const statusStr = String(stObj.status || "booting");
+      const detailStr = String(stObj.detail || "").trim();
+      const tailStr = stripAnsi(String(polled?.tail || "")).replace(/\s+/g, " ").trim().slice(-240);
+
+      if (statusStr === "ready" && (stObj.pairing_code || (stObj.url && stObj.token))) {
+        readyPayload = stObj;
+        break;
+      }
+      if (statusStr === "error") {
+        throw new Error(String(stObj.error || detailStr || tailStr || "Serwer JARVIS na Colabie zakończył się błędem."));
+      }
+      if (polled?.alive === false && statusStr !== "ready") {
+        throw new Error(
+          `Proces serwera JARVIS na Colabie zatrzymał się przed otwarciem tunelu${tailStr ? `: ${tailStr}` : "."}`,
+        );
+      }
+
+      emit({
+        phase: statusStr === "opening_tunnel" ? "waiting_tunnel" : "booting_server",
+        pct: statusStr === "opening_tunnel" ? 84 : progressPct,
+        runtimeName,
+        sessionName,
+        gpu: String(stObj.gpu || gpuLabel || "GPU"),
+        model: stObj.model ? String(stObj.model) : undefined,
+        message:
+          detailStr ||
+          (statusStr === "opening_tunnel"
+            ? "Model załadowany — otwieram tunel Cloudflare…"
+            : `Ładuję model i polski głos neuronowy na GPU ${gpuLabel || "Colab"}…`),
+      });
+
+      await sleepMs(pollIntervalMs);
+    }
+
+    if (!readyPayload) {
+      throw new Error(
+        "Upłynął czas uruchamiania modelu na Colabie (pierwsze pobranie dużego modelu potrafi zająć 3–5 min). Kliknij ponownie — JARVIS przejmie ten sam runtime bez restartu!",
+      );
+    }
+
+    // 7) Automatyczne połączenie JARVIS-a z otrzymanym adresem + tokenem!
+    emit({
+      phase: "connecting",
+      pct: 94,
+      runtimeName,
+      sessionName,
+      gpu: String(readyPayload.gpu || gpuLabel || "GPU"),
+      model: readyPayload.model ? String(readyPayload.model) : undefined,
+      message: "Otrzymano tunel z Colaba — łączę i weryfikuję /health…",
+    });
+
+    const pairingInput =
+      String(readyPayload.pairing_code || "").trim() ||
+      `jarvis-colab://${String(readyPayload.url || "").replace(/^https?:\/\//i, "")}?token=${encodeURIComponent(String(readyPayload.token || ""))}`;
+
+    const conn = await connectColabFromInput(pairingInput);
+    if (!conn.ok) {
+      throw new Error(conn.message || "Nie udało się połączyć z otwartym tunelem Colab.");
+    }
+
+    emit({
+      phase: "ready",
+      pct: 100,
+      runtimeName,
+      sessionName,
+      gpu: conn.status.gpu || String(readyPayload.gpu || gpuLabel),
+      model: conn.status.model || String(readyPayload.model || ""),
+      message: `🟢 ${conn.message}`,
+      error: undefined,
+    });
+
+    return {
+      ok: true,
+      reusedRuntime,
+      runtimeName,
+      sessionName,
+      gpu: conn.status.gpu || String(readyPayload.gpu || gpuLabel),
+      model: conn.status.model || String(readyPayload.model || ""),
+      url: conn.status.endpoint || String(readyPayload.url || ""),
+      via: "mcp",
+      message: conn.message,
+    };
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    emit({ phase: "error", pct: 0, message: msg, error: msg });
+    return { ok: false, via: "mcp", message: msg };
+  }
+}
+
+/**
+ * Zatrzymuje serwer JARVIS i usuwa aktywny runtime w Google Colab (przez API lub CLI),
+ * natychmiast kończąc zużycie Compute Units!
+ */
+export async function stopActiveColabRuntime(): Promise<{ ok: boolean; message: string }> {
+  updateAutoState({ phase: "stopping", pct: 50, message: "Zatrzymuję serwer i zwalniam GPU Google Colab…" });
+  const parts: string[] = [];
+
+  // 1) Najpierw grzeczne /jarvis/shutdown przez aktywny tunel (jeśli odpowiada)
+  if (isColabConfigured()) {
+    try {
+      const r = await shutdownColabServerNow();
+      if (r.remoteStopped) parts.push("serwer wyłączony");
+    } catch {
+      await disconnectColab();
+    }
+  } else {
+    await disconnectColab();
+  }
+
+  // 2) Zwolnij VM przez oficjalne Colab MCP API (`delete_runtime` — również dla osieroconych maszyn)
+  const runtimeName = String(store.settings.colabActiveRuntimeName || "").trim();
+  if (hasColabApiCredentials()) {
+    try {
+      const auth = await resolveColabAccessToken();
+      const targets = new Set<string>();
+      if (runtimeName) targets.add(runtimeName);
+      if (targets.size === 0) {
+        const listed = await callColabMcpTool("list_runtimes", {}, { ...auth, timeoutMs: 20_000 }).catch(() => ({
+          runtimes: [],
+        }));
+        const rawList = Array.isArray(listed.runtimes) ? (listed.runtimes as Array<{ name?: string }>) : [];
+        for (const r of rawList) {
+          if (r?.name) targets.add(String(r.name));
+        }
+      }
+      for (const target of targets) {
+        await callColabMcpTool("delete_runtime", { name: target, allowMissing: true }, { ...auth, timeoutMs: 30_000 });
+        parts.push(`usunięto VM (${target.split("/").pop()})`);
+      }
+    } catch (e) {
+      parts.push(`uwaga delete_runtime: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  // 3) Jeśli na Ubuntu działała sesja `colab-cli` — też ją zatrzymaj
+  const desktop = getDesktopBridge();
+  if (desktop?.colabCliStop) {
+    try {
+      const st = await desktop.colabCliStop("jarvis");
+      if (st?.ok) parts.push("sesja CLI zatrzymana");
+    } catch {
+      /* ignore */
+    }
+  }
+
+  store.setSettings({ colabActiveRuntimeName: "", colabActiveSessionName: "" });
+  const msg = parts.length
+    ? `⏹ Google Colab GPU zatrzymany (${parts.join(" · ")}) — 0 CU zużycia.`
+    : "🔌 Odłączono Google Colab GPU.";
+  updateAutoState({ phase: "idle", pct: 0, runtimeName: undefined, sessionName: undefined, message: msg, error: undefined });
+  return { ok: true, message: msg };
+}
+
+/**
+ * Bezpieczny auto-start w tle przy otwarciu JARVIS-a lub ekranu rozmowy na żywo.
+ * Uruchamia się wyłącznie gdy `colabAutoStart === true`, istnieją poświadczenia (lub CLI)
+ * i Colab nie jest jeszcze online. Chroniony przed wielokrotnym wywołaniem (cooldown 90 s).
+ */
+export async function maybeAutoStartColabInBackground(
+  trigger: "app-open" | "live-open" = "app-open",
+): Promise<ColabAutoLaunchOutcome | null> {
+  const s = store.settings;
+  if (!s.colabAutoStart) return null;
+  if (inFlightLaunch) return inFlightLaunch;
+
+  // Jeśli aktywnym mózgiem użytkownika jest stały Modal Serverless GPU (*.modal.run + klucz),
+  // nie nadpisuj jego URL/klucza przez cichy auto-start Colaba.
+  const modalIsActive =
+    s.provider === "modal" &&
+    /\.modal\.run(?:\/|$|\?)/i.test(String(s.modalUrl || "")) &&
+    Boolean(String(s.keys?.modal || "").trim()) &&
+    !/^tok_/i.test(String(s.keys?.modal || "").trim());
+  if (modalIsActive) return null;
+
+  const now = Date.now();
+  if (now - lastAutoBgAttemptAt < 90_000) return null;
+
+  // Sprawdź czy w ogóle mamy jak uruchomić Colab (API OAuth albo CLI na Desktop)
+  let canStart = hasColabApiCredentials();
+  if (!canStart) {
+    const desktop = getDesktopBridge();
+    if (desktop?.colabCliStatus) {
+      try {
+        const st = await desktop.colabCliStatus();
+        canStart = Boolean(st?.installed && st?.signedIn);
+      } catch {
+        canStart = false;
+      }
+    }
+    if (!canStart && desktop?.colabReadLocalToken) {
+      try {
+        const lt = await desktop.colabReadLocalToken();
+        canStart = Boolean(lt?.ok && lt.refreshToken);
+      } catch {
+        canStart = false;
+      }
+    }
+  }
+  if (!canStart) return null;
+
+  lastAutoBgAttemptAt = now;
+  const res = await startAndConnectColabAuto({
+    gpu: s.colabPreferredGpu || "AUTO",
+    model: s.colabPreferredModel || undefined,
+    idleStopMinutes: s.colabIdleStopMinutes ?? 45,
+  });
+  if (!res.ok && trigger === "app-open") {
+    // Nie spamuj błędem przy cichym starcie aplikacji — stan jest widoczny w panelu Colab
+    return res;
+  }
+  return res;
+}
+
+/**
+ * Wznów przerwane przełączeniem aplikacji (Android WebView) uruchamianie Colab GPU —
+ * przejmuje istniejącą maszynę VM bez restartu i bez klikania użytkownika.
+ */
+export function resumeColabBootIfNeeded(): Promise<ColabAutoLaunchOutcome> | null {
+  if (inFlightLaunch) return inFlightLaunch;
+  if (!hasPendingColabBoot()) return null;
+  if (!hasColabApiCredentials()) {
+    setColabBootPending(false);
+    return null;
+  }
+  const s = store.settings;
+  return startAndConnectColabAuto({
+    gpu: s.colabPreferredGpu || "AUTO",
+    model: s.colabPreferredModel || undefined,
+    idleStopMinutes: s.colabIdleStopMinutes ?? 45,
+  });
+}

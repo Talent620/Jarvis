@@ -11,12 +11,18 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   mcpStdioCall: (server, tool, input = {}) => ipcRenderer.invoke("jarvis:mcp-stdio-call", { server, tool, input }),
   mcpStdioDisconnect: (server) => ipcRenderer.invoke("jarvis:mcp-stdio-disconnect", { server }),
   hardwareInfo: () => ipcRenderer.invoke("jarvis:hardware-info"),
+  systemDiagnostics: () => ipcRenderer.invoke("jarvis:system-diagnostics"),
+  secureStorageAvailable: () => ipcRenderer.invoke("jarvis:secure-available"),
+  encryptSecret: (plaintext) => ipcRenderer.invoke("jarvis:secure-encrypt", String(plaintext || "")),
+  decryptSecret: (b64) => ipcRenderer.invoke("jarvis:secure-decrypt", String(b64 || "")),
   ensureLocalOllama: (url) => ipcRenderer.invoke("jarvis:ollama-ensure-local", String(url || "")),
   // Otwórz URL, plik lub folder w domyślnej aplikacji systemu.
   open: (target) => ipcRenderer.invoke("jarvis:open", String(target || "")),
   ensureLocalSiteOs: (url) => ipcRenderer.invoke("jarvis:site-os-ensure-local", String(url || "")),
   // Uruchom dołączony kreator stron i otwórz go w domyślnej przeglądarce.
   siteOsStart: (tunnel = false) => ipcRenderer.invoke("jarvis:site-os-start", { tunnel: Boolean(tunnel) }),
+  ensureLocalForge: (url) => ipcRenderer.invoke("jarvis:forge-ensure-local", String(url || "http://127.0.0.1:3220")),
+  ensureLocalLive: (url) => ipcRenderer.invoke("jarvis:live-ensure-local", String(url || "http://127.0.0.1:3230")),
   // Uruchom lokalny program (po nazwie znanej lub ścieżce/poleceniu).
   launch: (appName) => ipcRenderer.invoke("jarvis:launch", String(appName || "")),
   // Akcja zasilania: lock | sleep | restart | shutdown | logoff.
@@ -33,14 +39,23 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   sendMail: (msg) => ipcRenderer.invoke("jarvis:sendmail", msg),
   // Sprawdzenie połączenia z pocztą (logowanie SMTP bez wysyłki testowej).
   verifyMail: (msg) => ipcRenderer.invoke("jarvis:verifymail", msg),
-  // Kalendarz Google natywnie (OAuth loopback, bez serwera).
+  // Kalendarz Google i Google Colab API natywnie (OAuth loopback + Colab MCP/CLI, bez CORS).
   googleConnect: (clientId, clientSecret) => ipcRenderer.invoke("jarvis:google-connect", { clientId, clientSecret }),
   googleStatus: () => ipcRenderer.invoke("jarvis:google-status"),
   googleDisconnect: () => ipcRenderer.invoke("jarvis:google-disconnect"),
+  colabOAuthConnect: (clientId, clientSecret) => ipcRenderer.invoke("jarvis:colab-oauth-connect", { clientId, clientSecret }),
+  colabReadLocalToken: () => ipcRenderer.invoke("jarvis:colab-read-local-token"),
+  colabMcpCall: (payload) => ipcRenderer.invoke("jarvis:colab-mcp-call", payload),
+  colabOAuthTokenExchange: (payload) => ipcRenderer.invoke("jarvis:colab-oauth-token-exchange", payload),
+  colabCliStatus: () => ipcRenderer.invoke("jarvis:colab-cli-status"),
+  colabCliInstall: () => ipcRenderer.invoke("jarvis:colab-cli-install"),
+  colabCliStart: (opts) => ipcRenderer.invoke("jarvis:colab-cli-start", opts),
+  colabCliStop: (sessionName) => ipcRenderer.invoke("jarvis:colab-cli-stop", String(sessionName || "jarvis")),
   gcalAdd: (ev) => ipcRenderer.invoke("jarvis:gcal-add", ev),
   gcalList: (opts) => ipcRenderer.invoke("jarvis:gcal-list", opts),
   gmailSend: (msg) => ipcRenderer.invoke("jarvis:gmail-send", msg),
   gmailList: (opts) => ipcRenderer.invoke("jarvis:gmail-list", opts),
+  gmailGet: (opts) => ipcRenderer.invoke("jarvis:gmail-get", opts),
   activeWindow: () => ipcRenderer.invoke("jarvis:active-window"),
   // Klik X11: renderer przesyła współrzędne i wymagany tytuł aktywnego okna.
   click: (x, y, window) => ipcRenderer.invoke("jarvis:click", { x, y, window }),
@@ -60,4 +75,51 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
     ipcRenderer.on("jarvis:voicemode", listener);
     return () => ipcRenderer.removeListener("jarvis:voicemode", listener);
   },
+  // Deep-linki 1-klik na Ubuntu/Windows (jarvis-colab://..., jarvis://...).
+  consumeDeepLink: () => ipcRenderer.invoke("jarvis:consume-deep-link"),
+  onDeepLink: (cb) => {
+    const listener = (_e, url) => cb(String(url || ""));
+    ipcRenderer.on("jarvis:deep-link", listener);
+    return () => ipcRenderer.removeListener("jarvis:deep-link", listener);
+  },
+  // === OMNI-PILOT (płynny kursor, mysz, przewijanie, drag, okna, UTF-8, zrzut ze skalą, Ctrl+Alt+X) ===
+  pilotCursorPos: () => ipcRenderer.invoke("jarvis:pilot-cursor-pos"),
+  pilotMove: (payload) => ipcRenderer.invoke("jarvis:pilot-move", payload),
+  pilotMouse: (payload) => ipcRenderer.invoke("jarvis:pilot-mouse", payload),
+  pilotScroll: (payload) => ipcRenderer.invoke("jarvis:pilot-scroll", payload),
+  pilotDrag: (payload) => ipcRenderer.invoke("jarvis:pilot-drag", payload),
+  pilotWindows: () => ipcRenderer.invoke("jarvis:pilot-windows"),
+  pilotFocus: (query) => ipcRenderer.invoke("jarvis:pilot-focus", String(query || "")),
+  pilotTypeUnicode: (text) => ipcRenderer.invoke("jarvis:pilot-type-unicode", String(text || "")),
+  pilotHotkey: (combo) => ipcRenderer.invoke("jarvis:pilot-hotkey", String(combo || "")),
+  pilotAbort: () => ipcRenderer.invoke("jarvis:pilot-abort"),
+  screenshotDetailed: () => ipcRenderer.invoke("jarvis:screenshot-detailed"),
+  pilotUiTree: (maxNodes) => ipcRenderer.invoke("jarvis:pilot-ui-tree", maxNodes),
+  pilotUiFind: (query) => ipcRenderer.invoke("jarvis:pilot-ui-find", String(query || "")),
+  pilotUiNodeAt: (x, y) => ipcRenderer.invoke("jarvis:pilot-ui-node-at", { x: Number(x), y: Number(y) }),
+  pilotFoveatedCrop: (opts = {}) => ipcRenderer.invoke("jarvis:pilot-foveated-crop", opts),
+  ghostShow: (payload = {}) => ipcRenderer.invoke("jarvis:ghost-show", payload),
+  ghostHide: (reason = "manual") => ipcRenderer.invoke("jarvis:ghost-hide", String(reason || "manual")),
+  ghostSetEnabled: (enabled) => ipcRenderer.invoke("jarvis:ghost-enable", Boolean(enabled)),
+  ghostStatus: () => ipcRenderer.invoke("jarvis:ghost-status"),
+  desktopDiagnose: () => ipcRenderer.invoke("jarvis:desktop-diagnose"),
+  onOmniAbort: (cb) => {
+    const listener = () => cb();
+    ipcRenderer.on("jarvis:omni-abort", listener);
+    return () => ipcRenderer.removeListener("jarvis:omni-abort", listener);
+  },
+  // === Natywny downloader aktualizacji (allowlista GitHub + SHA256 + auto chmod +x dla AppImage) ===
+  downloadUpdate: (payload) => ipcRenderer.invoke("jarvis:update-download", payload),
+  openDownloadedUpdate: (filePath) => ipcRenderer.invoke("jarvis:update-open-file", String(filePath || "")),
+  revealDownloadedUpdate: (filePath) => ipcRenderer.invoke("jarvis:update-reveal-file", String(filePath || "")),
+  onUpdateProgress: (cb) => {
+    const listener = (_e, data) => cb(data);
+    ipcRenderer.on("jarvis:update-progress", listener);
+    return () => ipcRenderer.removeListener("jarvis:update-progress", listener);
+  },
+  // === BrowserBridge (127.0.0.1:47823 WebExtension parowanie Chrome / Firefox) ===
+  browserBridge: (payload = {}) => ipcRenderer.invoke("jarvis:browser-bridge", payload),
+  // === Trwały harmonogram monitorów i konektorów (goal-service + monitor-connectors) ===
+  monitorCommand: (payload = {}) => ipcRenderer.invoke("jarvis:monitor-command", payload),
+  monitorConnectors: (payload = {}) => ipcRenderer.invoke("jarvis:monitor-connectors", payload),
 });

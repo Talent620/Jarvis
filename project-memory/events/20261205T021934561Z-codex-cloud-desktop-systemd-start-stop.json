@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-05T02:19:34.561Z",
+  "taskId": "cloud-desktop-systemd-start-stop",
+  "agent": "codex",
+  "branch": "codex/jarvis-cloud-desktop",
+  "startCommit": "bfd7ef69c0b0f63d1ddf133454d26cf955fd4840",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Zintegrowano launcher z aktywnym user systemd: start włącza unit, stop zatrzymuje go i usługi, ExecStop używa jawnego znacznika bez rekurencji. Potwierdzono offline po stop, wznowienie przez start, health/doctor PASS oraz autostart enabled/active.",
+  "changedFiles": [
+    "ARVIS_COLAB_LIVE_PHONE.ipynb",
+    "JARVIS_LIVE_COLAB.ipynb",
+    "cloudpc/ARTUR_CLOUD_PC_AUDIT.md",
+    "cloudpc/README.md",
+    "cloudpc/RECOVERY.md",
+    "forge/providers.mjs",
+    "live-voice/server.mjs",
+    "package.json",
+    "project-memory/CURRENT_STATE.json",
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "project-memory/reports/test.json",
+    "scripts/apply_colab_benchmark.py",
+    "scripts/cloudpc-private-proxy.mjs",
+    "scripts/connect-colab.sh",
+    "scripts/jarvis-cloud-desktop.sh",
+    "scripts/store-colab-pairing.py",
+    "src/App.tsx",
+    "src/components/CostPanel.tsx",
+    "src/components/LiveOverlay.tsx",
+    "src/components/Settings.tsx",
+    "src/lib/cloudDesktopOrigin.ts",
+    "src/lib/colabConnect.ts",
+    "src/lib/colabTelemetry.ts",
+    "src/lib/forgeClient.ts",
+    "src/lib/jarvisLiveClient.ts",
+    "src/lib/tools.ts",
+    "tests/cloudDesktopProxy.test.mjs",
+    "tests/colabStabilityUncensoredAutonomy.test.ts",
+    "tests/colabTelemetryAndSelfRepair.test.ts",
+    "tests/forgeColabProvider.test.ts",
+    "tests/jarvisForgeAdaptive.test.ts",
+    "tests/jarvisLiveColabScripts.test.ts",
+    "tests/jarvisPhase4Autopilot.test.ts",
+    "tests/jarvisPhase5Resilience.test.ts",
+    "tests/liveStatusAutoColabBalanceAndUncensored.test.ts",
+    "vitest.config.ts"
+  ],
+  "commands": [
+    {
+      "command": "npm run jarvis:cloud-desktop -- stop/start/status/doctor",
+      "exitCode": 0
+    },
+    {
+      "command": "systemctl --user is-active=0 after start; inactive after stop",
+      "exitCode": null
+    },
+    {
+      "command": "UI/Forge/Live health",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Po autoryzacji zalogować Google Colab i tailnet S22; następnie zweryfikować rzeczywiste GPU/CU i połączenie telefonu.",
+  "relatedDecisions": [],
+  "redactions": 0
+}

@@ -26,9 +26,11 @@ export interface ChatMessage {
   council?: { members: { label: string; text: string }[]; consensus: string; note: string };
   /** Wiadomość pojawiła się strumieniowo (słowo-po-słowie) — nie animuj jej ponownie maszyną do pisania. */
   streamed?: boolean;
-  /** Który dostawca faktycznie odpowiedział (transparentność multi-providera) + czy zapasowy. */
+  /** Który dostawca i dokładny model faktycznie odpowiedziały + ewentualny fallback i jego powód. */
   via?: string;
+  model?: string;
   fellBack?: boolean;
+  fellBackReason?: string;
   createdAt: number;
 }
 
@@ -62,12 +64,14 @@ export interface Task {
   /** Źródło autopilota (np. „call:<leadId>") — do dedupu i auto-domykania. */
   sourceId?: string;
   createdAt: number;
+  updatedAt?: number;
 }
 
 export interface Note {
   id: string;
   text: string;
   createdAt: number;
+  updatedAt?: number;
 }
 
 export interface Reminder {
@@ -76,6 +80,7 @@ export interface Reminder {
   at: string; // ISO datetime
   fired: boolean;
   createdAt: number;
+  updatedAt?: number;
 }
 
 export interface ShoppingItem {
@@ -84,6 +89,7 @@ export interface ShoppingItem {
   qty?: string;
   done: boolean;
   createdAt: number;
+  updatedAt?: number;
 }
 
 export interface CalendarEvent {
@@ -93,6 +99,7 @@ export interface CalendarEvent {
   end?: string; // ISO
   location?: string;
   createdAt: number;
+  updatedAt?: number;
 }
 
 export interface TallyItem {
@@ -101,6 +108,7 @@ export interface TallyItem {
   qty: number;
   unitPrice: number;
   createdAt: number;
+  updatedAt?: number;
 }
 
 export interface MemoryFact {
@@ -116,6 +124,7 @@ export interface MemoryFact {
    *  Porównujemy tylko wektory z tego samego modelu — inaczej wymiary się nie zgadzają. */
   embModel?: string;
   createdAt: number;
+  updatedAt?: number;
   /** Pamięć ludzka: ostatnie przypomnienie/użycie (wzmacnia trwałość). */
   lastUsedAt?: number;
   /** Ile razy wspomnienie zostało wzmocnione (przypomniane/powtórzone). */
@@ -155,6 +164,7 @@ export interface Scene {
   name: string;
   actions: SceneAction[];
   createdAt: number;
+  updatedAt?: number;
 }
 
 /**
@@ -175,6 +185,7 @@ export interface Flashcard {
   lapses: number; // ile razy zapomniana
   due: number; // timestamp następnej powtórki
   createdAt: number;
+  updatedAt?: number;
 }
 
 export interface AppData {
@@ -572,7 +583,7 @@ export interface Settings {
   signatures?: Signature[];
   /** Dusza Marki — opcjonalna, wstrzykiwana do generacji dla spójności (puste = bez zmian). */
   brandKit?: BrandKit;
-  /** Wybrany dostawca AI: "auto" lub konkretny (modal/anthropic/gemini/groq/openrouter/nvidia/github/ollama/webllm). */
+  /** Wybrany dostawca AI: "auto" lub konkretny (modal/anthropic/gemini/groq/together/cerebras/mistral/cohere/openrouter/nvidia/github/ollama/webllm). */
   provider: string;
   /** Klucze API per dostawca (przechowywane lokalnie na urządzeniu). */
   keys: Record<string, string>;
@@ -634,6 +645,8 @@ export interface Settings {
   webllmEnabled: boolean;
   /** Wybrany model WebLLM (pusty = domyślny z katalogu). */
   webllmModel: string;
+  /** Wbudowane chmurowe AI startowe (0 zł, bez ręcznego wpisywania kluczy API i bez zakładania kont; pełna obsługa narzędzi). */
+  zeroKeyCloudEnabled?: boolean;
   /** Rozpoznawanie mowy on-device (Whisper/Transformers.js) zamiast chmury. Fallback do chmury. */
   localStt: boolean;
   /** Synteza mowy on-device (Kokoro) zamiast chmury/systemu. Fallback do dotychczasowych głosów. */
@@ -693,8 +706,10 @@ export interface Settings {
   /** Bezpieczeństwo: wymagaj potwierdzenia akcji wychodzących ZAWSZE — także bez UI (tryb live):
    *  gdy brak ekranu zgody, akcja zewnętrzna jest BLOKOWANA zamiast wykonywana po cichu (fail-closed). */
   requireConsentAlways: boolean;
-  /** Profil autonomii (Sprint 3): STANDARD (domyślny) lub OPERATOR (płynne codzienne narzędzia, twardy RiskGuard tylko na krytyczne akcje). */
-  autonomyProfile?: "STANDARD" | "OPERATOR";
+  /** Profil autonomii: STANDARD (domyślny — pyta przed akcją), OPERATOR (płynne otwieranie/nawigacja) lub FULL (pełna autonomia A→Z dla SMS, telefonu, nawigacji, apek, kalendarza i poczty; hasła/płatności/system zawsze chronione). */
+  autonomyProfile?: "STANDARD" | "OPERATOR" | "FULL";
+  /** Warstwa Ghost AR na pulpicie (SYMBIONT): nieinwazyjny celownik i podgląd intencji nad oknami (X11/Windows; można całkowicie wyłączyć). */
+  ghostArEnabled?: boolean;
   /** Tryb Szefa — PEŁNY DOSTĘP: agent głosowy może użyć WSZYSTKICH narzędzi/akcji bez ekranów
    *  zgody (sam przewiduje i potwierdza głosem). Działa tylko, gdy Tryb Szefa jest otwarty. */
   bossFullAccess?: boolean;
@@ -727,8 +742,8 @@ export interface Settings {
   profile: UserProfile;
   /** Preset osobowości: classic | concise | warm | witty | custom. */
   persona: string;
-  /** Aktywny tryb osobowości (Sprint 2): AUTO (router Refleks/Kora) | BOJOWY | KUMPEL | ADWOKAT_DIABLA. */
-  personalityMode?: "AUTO" | "BOJOWY" | "KUMPEL" | "ADWOKAT_DIABLA";
+  /** Aktywny tryb osobowości / duszy: AUTO (router Refleks/Kora) | BOJOWY | KUMPEL | ANIOL_STROZ | ADWOKAT_DIABLA. */
+  personalityMode?: "AUTO" | "BOJOWY" | "KUMPEL" | "ANIOL_STROZ" | "ADWOKAT_DIABLA";
   /** Protokół Mówionej Polszczyzny (voice_mode): max 2–3 zdania, zero markdown/URL pod TTS i barge-in. */
   voiceModeProtocol?: boolean;
   /** Dodatkowy, własny opis osobowości (zawsze doklejany). */
@@ -752,6 +767,26 @@ export interface Settings {
   n8nUrl: string;
   /** Opcjonalny token autoryzacji do n8n. */
   n8nToken: string;
+  /** Adres lokalnego silnika rozmowy na żywo JARVIS Live Voice (domyślnie http://127.0.0.1:3230). */
+  liveVoiceUrl?: string;
+  /** Opcjonalny token autoryzacji JARVIS Live Voice (puste = automatyczne parowanie loopback). */
+  liveVoiceToken?: string;
+  /** Preferowany tryb routera głosowego JARVIS Live: auto | fast | smart | deep. */
+  liveVoiceMode?: "auto" | "fast" | "smart" | "deep";
+  /** Styl rozmowy JARVIS Live: naturalny kumpel (bez sztywności/moralizowania), inżynierski konkret lub mentor. */
+  liveVoicePersona?: "natural" | "polymath" | "engineer" | "mentor";
+  /** Tempo domykania tury mówiącego w Live Voice: fast (550 ms) | balanced (750–1050 ms) | patient (1250–1650 ms). */
+  liveVoicePacing?: "fast" | "balanced" | "patient";
+  /** Silnik rozmowy na żywo: auto (Gemini Native Audio, gdy dostępny) | gemini | loop (STT→mózg→TTS) | jarvis-live (serwer :3230). */
+  liveVoiceEngine?: "auto" | "gemini" | "loop" | "jarvis-live";
+  /** Hands-free przerywanie głosem (acoustic barge-in) w trakcie mówienia JARVIS-a. Domyślnie true. */
+  liveVoiceBargeIn?: boolean;
+  /** Subtelne sygnały akustyczne WebAudio (start nasłuchu, myślenie, przerwanie). Domyślnie true. */
+  liveVoiceEarcons?: boolean;
+  /** Automatyczny zapis tur rozmowy na żywo do głównego wątku czatu po zakończeniu. Domyślnie true. */
+  liveVoiceSyncChat?: boolean;
+  /** Wybrany polski głos neuronowy Google Colab (/v1/audio/speech): Marek lub Zofia. */
+  colabTtsVoice?: "pl-PL-MarekNeural" | "pl-PL-ZofiaNeural";
   /** Czy mówić odpowiedzi na głos. */
   speak: boolean;
   /** JEDEN, jednoznaczny wybór silnika głosu — źródło prawdy dla speak() (koniec walki flag).
@@ -863,8 +898,30 @@ export interface Settings {
   homeAssistantToken: string;
   /** Wybrany mikrofon (deviceId). Pusty = systemowy domyślny. Pomaga przy słuchawkach BT. */
   micDeviceId: string;
-  /** Google OAuth Client ID (do natywnej synchronizacji Kalendarza na komputerze). */
+  /** Google OAuth Client ID (do natywnej synchronizacji Kalendarza i Google Colab API). */
   googleClientId: string;
   /** Google OAuth Client Secret (przechowywany lokalnie; nie trafia do repo). */
   googleClientSecret: string;
+  /** Automatyczne uruchamianie i łączenie Google Colab GPU przy otwarciu JARVIS / Live. */
+  colabAutoStart?: boolean;
+  /** Preferowany akcelerator GPU Google Colab (AUTO / L4 / A100 / T4 / H100). */
+  colabPreferredGpu?: "AUTO" | "L4" | "A100" | "T4" | "H100";
+  /** Preferowany model LLM dla auto-uruchamianego Google Colab GPU. */
+  colabPreferredModel?: string;
+  /** Google Cloud Quota Project ID (nagłówek x-goog-user-project dla colaboratory.googleapis.com). */
+  colabQuotaProject?: string;
+  /** Zapisany lokalnie Google OAuth refresh_token z zakresem colaboratory (szyfrowany w secretsVault). */
+  colabOAuthRefreshToken?: string;
+  /** Opcjonalny tymczasowy Google OAuth access_token z zakresem colaboratory (szyfrowany w secretsVault). */
+  colabOAuthAccessToken?: string;
+  /** Opcjonalny osobny Google OAuth Client ID dla Colab API (gdy pusty, używa googleClientId). */
+  colabOAuthClientId?: string;
+  /** Opcjonalny osobny Google OAuth Client Secret dla Colab API (szyfrowany w secretsVault). */
+  colabOAuthClientSecret?: string;
+  /** Nazwa ostatniego uruchomionego runtime Colab API (runtimes/<id>) do ponownego użycia / zatrzymania. */
+  colabActiveRuntimeName?: string;
+  /** Nazwa ostatniej sesji jądra Colab API (runtimes/<id>/sessions/jarvis-live). */
+  colabActiveSessionName?: string;
+  /** Auto-wyłączanie serwera Colab po N minutach bezczynności (oszczędzanie CU, domyślnie 45). */
+  colabIdleStopMinutes?: number;
 }

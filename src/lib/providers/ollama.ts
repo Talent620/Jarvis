@@ -1,5 +1,4 @@
 import { fetchTimeout } from "../http";
-import { runTool } from "../tools";
 import type { AskCtx, JarvisReply } from "./types";
 
 interface OllamaMessage {
@@ -49,6 +48,12 @@ export async function askOllamaNative(
   ctx: AskCtx,
   config: { base: string; think: boolean; options: Record<string, number> },
 ): Promise<JarvisReply> {
+  const execTool = async (name: string, input: unknown): Promise<string> => {
+    if (ctx.signal?.aborted) throw new Error("aborted");
+    const fn = ctx.runTool ?? (await import("../tools")).runTool;
+    return fn(name, input);
+  };
+
   // Metadane modelu muszą potwierdzać obsługę obrazu. Bez tego model tekstowy
   // mógłby odpowiedzieć na podstawie samej historii i udawać analizę ekranu.
   if (ctx.history.some((message) => !!message.image)) {
@@ -57,6 +62,7 @@ export async function askOllamaNative(
       const r = await fetchTimeout(`${config.base}/api/show`, {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ model: ctx.model }),
+        signal: ctx.signal,
       }, 15000);
       if (r.ok) capabilities = (await r.json() as { capabilities?: unknown }).capabilities;
     } catch { /* brak potwierdzenia — nie przekazuj obrazu */ }
@@ -80,21 +86,57 @@ export async function askOllamaNative(
   let inputTokens = 0;
   let outputTokens = 0;
   let useTools = tools.length > 0;
+  let retriedTransient = false;
 
   for (let guard = 0; guard < 8; guard += 1) {
-    const response = await fetchTimeout(`${config.base}/api/chat`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        model: ctx.model,
-        messages: fitOllamaHistory(messages, useTools ? tools : [], config.options.num_ctx ?? 4096, config.options.num_predict),
-        stream: false,
-        think: config.think,
-        keep_alive: "30m",
-        options: config.options,
-        ...(useTools ? { tools } : {}),
-      }),
-    }, 180_000);
+    if (ctx.signal?.aborted) throw new Error("aborted");
+    let response: Response;
+    const waitRetry = (ms: number) =>
+      new Promise<void>((resolve, reject) => {
+        if (ctx.signal?.aborted) { reject(new Error("aborted")); return; }
+        const onAbort = () => { clearTimeout(t); reject(new Error("aborted")); };
+        const t = setTimeout(() => { ctx.signal?.removeEventListener("abort", onAbort); resolve(); }, ms);
+        ctx.signal?.addEventListener("abort", onAbort, { once: true });
+      });
+
+    try {
+      response = await fetchTimeout(`${config.base}/api/chat`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        signal: ctx.signal,
+        body: JSON.stringify({
+          model: ctx.model,
+          messages: fitOllamaHistory(messages, useTools ? tools : [], config.options.num_ctx ?? 4096, config.options.num_predict),
+          stream: false,
+          think: config.think,
+          keep_alive: "30m",
+          options: config.options,
+          ...(useTools ? { tools } : {}),
+        }),
+      }, 180_000);
+    } catch (netErr) {
+      const em = netErr instanceof Error ? netErr.message : String(netErr);
+      if (
+        !retriedTransient &&
+        !ctx.signal?.aborted &&
+        !/abort/i.test(em) &&
+        /failed to fetch|fetch failed|load failed|network|socket|econnreset/i.test(em)
+      ) {
+        retriedTransient = true;
+        await waitRetry(300);
+        if (ctx.signal?.aborted) throw new Error("aborted");
+        guard -= 1;
+        continue;
+      }
+      throw netErr;
+    }
+    if (!response.ok && !retriedTransient && !ctx.signal?.aborted && (response.status === 502 || response.status === 503 || response.status === 504)) {
+      retriedTransient = true;
+      await waitRetry(300);
+      if (ctx.signal?.aborted) throw new Error("aborted");
+      guard -= 1;
+      continue;
+    }
     const data = await response.json().catch(() => null) as {
       error?: string;
       message?: OllamaMessage;
@@ -127,7 +169,7 @@ export async function askOllamaNative(
         if (typeof args === "string") {
           try { args = JSON.parse(args); } catch { args = {}; }
         }
-        const output = await runTool(name, args);
+        const output = await execTool(name, args);
         messages.push({ role: "tool", tool_name: name, content: output });
       }
       continue;

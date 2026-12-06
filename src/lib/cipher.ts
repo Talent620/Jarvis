@@ -54,6 +54,9 @@ export async function decryptText(payload: string, pass: string): Promise<string
     if (data.length < 33) throw new Error("Nieprawidłowe dane.");
     const salt = data.slice(0, 16);
     const iter = new DataView(data.buffer, data.byteOffset, data.byteLength).getUint32(16, false);
+    if (!Number.isFinite(iter) || iter < 1_000 || iter > 2_000_000) {
+      throw new Error("Nieprawidłowy parametr iteracji KDF.");
+    }
     const iv = data.slice(20, 32);
     const ct = data.slice(32);
     const key = await deriveKey(pass, salt, iter);
