@@ -42,6 +42,7 @@ import {
   Stethoscope,
   Tag,
   Target,
+  Terminal,
   TrendingUp,
   User,
   UserPlus,
@@ -65,6 +66,7 @@ const ICON_BY_ID: Record<string, LucideIcon> = {
   galaxy: Orbit,
   soul: HeartHandshake,
   forge: Hammer,
+  antigravity: Terminal,
   flow: Zap,
   integrations: Blocks,
   update: Download,
@@ -141,6 +143,7 @@ export default function More({
   onMind,
   onGoal,
   onForge,
+  onAntigravity,
   onFlow,
   onSoul,
   onGalaxy,
@@ -190,6 +193,7 @@ export default function More({
   onMind: () => void;
   onGoal: () => void;
   onForge?: () => void;
+  onAntigravity?: () => void;
   onFlow?: () => void;
   onSoul?: () => void;
   onGalaxy?: () => void;
@@ -251,6 +255,7 @@ export default function More({
     ...(onIntegrations ? [{ id: "integrations", name: "Integracje", desc: "Lokalne AI, chmura GPU, BrowserBridge, poczta, kalendarz, MCP", fn: onIntegrations }] : []),
     ...(onSoul ? [{ id: "soul", name: "Anioł Stróż", desc: "Kompas Życia, 7 filarów, Przymierze, Skarbiec Zwycięstw i Oddech", fn: onSoul }] : []),
     ...(onForge ? [{ id: "forge", name: "Jarvis Forge", desc: "Autonomiczny inżynier: buduj, naprawiaj, testuj (0 USD)", fn: onForge }] : []),
+    ...(onAntigravity ? [{ id: "antigravity", name: "Antigravity K53", desc: "Google Antigravity w JARVIS (ASUS K53TK QEMU + sterowanie laptopem MCP)", fn: onAntigravity }] : []),
     ...(onFlow ? [{ id: "flow", name: "Tryb Flow", desc: "Reżyser skupienia: sprinty, Parking Myśli, dźwięk offline", fn: onFlow }] : []),
     ...(onUpdate ? [{ id: "update", name: "Aktualizuj JARVIS", desc: "1-klik pobierania + Ubuntu .AppImage/.deb, Windows .exe, Android .apk", fn: onUpdate }] : []),
     { id: "boss", name: "Szef", desc: "Agent głosowy: zrób za mnie, napraw, doradź", fn: onBoss },

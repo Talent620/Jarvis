@@ -35,6 +35,8 @@ const linuxApps = {
   word: [["libreoffice", "--writer"]],
   excel: [["libreoffice", "--calc"]],
   libreoffice: [["libreoffice"]],
+  antigravity: [["x-terminal-emulator", "-e", "agy"], ["gnome-terminal", "--", "agy"], ["xdg-open", "https://antigravity.google/"]],
+  agy: [["x-terminal-emulator", "-e", "agy"], ["gnome-terminal", "--", "agy"]],
 };
 
 function spawnStarted(command, args) {

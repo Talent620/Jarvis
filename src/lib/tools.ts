@@ -682,6 +682,71 @@ const tools: Tool[] = [
   },
   {
     def: {
+      name: "antigravity_k53_status",
+      description:
+        "Sprawdź gotowość Google Antigravity CLI wewnątrz JARVIS-a na tym laptopie (w tym ASUS K53TK: flagi CPU SSE4.2/AES/AVX/PCLMULQDQ, QEMU, RAM, wrapper agy->agy.real i podpięcie sterowania laptopem MCP jarvis-laptop).",
+      input_schema: obj({}),
+    },
+    run: async () => {
+      const { formatAntigravityStatusText, getAntigravityK53Status } = await import("./antigravityK53");
+      const status = await getAntigravityK53Status();
+      return formatAntigravityStatusText(status);
+    },
+  },
+  {
+    def: {
+      name: "antigravity_k53_setup",
+      description:
+        "Zainstaluj/napraw kompatybilność Antigravity dla ASUS K53TK (wrapper QEMU, limit RAM GOMEMLIMIT=768MiB) oraz podłącz serwer MCP jarvis-laptop, aby Antigravity mogło sterować laptopem.",
+      input_schema: obj({
+        enableLaptopControl: { type: "boolean", description: "Czy podpiąć mostek MCP sterowania laptopem (domyślnie true)." },
+        allowPower: { type: "boolean", description: "Czy zezwolić Antigravity w MCP na akcje zasilania (shutdown/reboot/suspend, domyślnie false)." },
+      }),
+    },
+    run: async ({ enableLaptopControl, allowPower }) => {
+      const { formatAntigravityStatusText, setupAntigravityK53 } = await import("./antigravityK53");
+      const res = await setupAntigravityK53({
+        installQemu: true,
+        installCli: true,
+        enableLaptopControl: enableLaptopControl !== false,
+        allowPower: allowPower === true,
+      });
+      const notes = (res.actions || []).join("\n");
+      const statusText = formatAntigravityStatusText(res.status || null);
+      const hint = res.manualHint ? `\nWskazówka: ${res.manualHint}` : "";
+      if (!res.ok) {
+        return `⚠️ Niepełna konfiguracja Antigravity K53: ${res.error || "wymagane dodatkowe kroki"}\n${notes}\n${statusText}${hint}`;
+      }
+      return `✅ Antigravity K53 skonfigurowane w JARVIS:\n${notes}\n\n${statusText}`;
+    },
+  },
+  {
+    def: {
+      name: "antigravity_k53_run",
+      description:
+        "Uruchom zadanie bezpośrednio w Google Antigravity CLI wewnątrz JARVIS-a (automatycznie przez wrapper QEMU K53 i z podpiętym sterowaniem laptopem MCP `jarvis-laptop`).",
+      input_schema: obj({
+        prompt: str("Polecenie do wykonania przez Antigravity (np. 'Użyj laptop_launch_app aby otworzyć firefox' lub zadanie programistyczne)."),
+        cwd: str("Opcjonalny katalog roboczy (domyślnie katalog domowy użytkownika)."),
+        model: str("Opcjonalny model Antigravity CLI."),
+      }, ["prompt"]),
+    },
+    run: async ({ prompt, cwd, model }) => {
+      const { runAntigravityK53 } = await import("./antigravityK53");
+      const res = await runAntigravityK53({
+        prompt: String(prompt || ""),
+        cwd: cwd ? String(cwd) : undefined,
+        model: model ? String(model) : undefined,
+      });
+      if (!res.ok) {
+        return `❌ Antigravity K53 błąd: ${res.error || res.stderr || `kod wyjścia ${String(res.code ?? -1)}`}`;
+      }
+      const out = (res.stdout || "").trim() || "(Antigravity zakończyło zadanie bez wyjścia tekstowego)";
+      return out.length > 4000 ? out.slice(0, 4000) + "\n… [skrócono]" : out;
+    },
+  },
+  {
+    def: {
       name: "make_call",
       description: "Zadzwoń bezpośrednio na podany numer telefonu (od A do Z na Androidzie; fallback: otwiera klawiaturę telefonu).",
       input_schema: obj({ number: str("Numer telefonu") }, ["number"]),

@@ -772,6 +772,17 @@ export function evaluateFeatureGate(
       reason: "Podgląd pulpitu działa w aplikacji JARVIS na komputerze.",
     };
   }
+  if (featureId === "antigravity") {
+    if (!desktop) {
+      return {
+        id: featureId,
+        locked: true,
+        badge: "🔒 Tylko komputer",
+        reason: "Antigravity K53 i sterowanie laptopem MCP działają w aplikacji JARVIS na komputerze Ubuntu/Linux.",
+      };
+    }
+    return { id: featureId, locked: false, badge: "Gotowe", reason: "" };
+  }
   if (featureId === "forge") {
     if (!forgeAvailable) {
       return {

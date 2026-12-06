@@ -45,6 +45,7 @@ export const SCREENS: ScreenDef[] = [
   { id: "data", label: "Dane i kopia", aliases: ["dane", "kopia", "backup", "eksport danych", "kopia zapasowa"] },
   { id: "history", label: "Historia rozmów", aliases: ["historia", "historia rozmów", "historia rozmow", "poprzednie czaty"] },
   { id: "forge", label: "Jarvis Forge / Autopilot", aliases: ["forge", "jarvis forge", "autopilot kodu", "programowanie", "kodowanie", "autonomiczny programista"] },
+  { id: "antigravity", label: "Antigravity K53 (QEMU + Laptop MCP)", aliases: ["antigravity", "agy", "antigravity k53", "k53", "asus k53tk", "uruchom antigravity"] },
   { id: "flow", label: "Tryb Flow — Reżyser Skupienia", aliases: ["flow", "tryb flow", "skupienie", "tryb skupienia", "pomodoro", "focus", "parking myśli", "parking mysli"] },
   { id: "soul", label: "Anioł Stróż & Kompas Życia", aliases: ["anioł stróż", "aniol stroz", "anioł", "aniol", "kompas życia", "kompas zycia", "wartości", "wartosci", "przymierze", "skarbiec zwycięstw", "skarbiec zwyciestw", "kapsuła czasu", "kapsula czasu", "oddech"] },
   { id: "update", label: "Aktualizuj JARVIS", aliases: ["aktualizuj", "aktualizacja", "aktualizacje", "pobierz aktualizację", "pobierz aktualizacje", "nowa wersja", "update"] },

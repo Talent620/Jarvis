@@ -42,6 +42,7 @@ const CRITICAL_RISKGUARD_TOOLS = new Set([
   "clear_tally", "desktop_power", "desktop_omni_task", "run_automation",
   "system_terminal", "system_git", "system_docker", "system_http_request", "system_files_write", "system_generate_tool", "system_generated_tool",
   "autopilot_run", "autopilot_decide", "autopilot_rollback",
+  "antigravity_k53_setup", "antigravity_k53_run",
 ]);
 
 /** Zwróć aktywny profil autonomii (domyślnie STANDARD). */
@@ -242,6 +243,9 @@ const RISK: Record<string, Risk> = {
   autopilot_run: "write",
   autopilot_decide: "outbound",
   autopilot_rollback: "outbound",
+  antigravity_k53_status: "read",
+  antigravity_k53_setup: "outbound",
+  antigravity_k53_run: "outbound",
   // Polimatyczny Arsenał Umiejętności + Uniwersalny Doktor Błędów + Wbudowane Wtyczki Produktywności
   diagnose_and_fix_error: "read",
   decision_matrix: "read",
@@ -319,6 +323,7 @@ const ALWAYS_CONFIRM = new Set([
   "salesos_push", "salesos_set_status", "gcal_add", "run_automation",
   "system_terminal", "system_git", "system_docker", "system_http_request", "system_files_write", "system_generate_tool", "system_generated_tool",
   "autopilot_run", "autopilot_decide", "autopilot_rollback",
+  "antigravity_k53_setup", "antigravity_k53_run",
 ]);
 export function requiresFreshConsent(tool: string): boolean {
   return ALWAYS_CONFIRM.has(tool) || store.settings.requireConsentAlways === true;

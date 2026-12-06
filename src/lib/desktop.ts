@@ -680,4 +680,140 @@ export async function getGhostOverlayStatusOnPc(): Promise<GhostOverlayStatus | 
   try { return await d.ghostStatus(); } catch { return null; }
 }
 
+export interface AntigravityK53Status {
+  ok: boolean;
+  platform: string;
+  supported: boolean;
+  k53Ready: boolean;
+  canControlLaptop: boolean;
+  hardware: {
+    modelName: string;
+    cores: number;
+    flags: string[];
+    missingAgyFlags: string[];
+    needsQemuCompat: boolean;
+    isLegacyAmdLlano: boolean;
+  };
+  memory: {
+    totalMB: number;
+    availableMB: number;
+    swapTotalMB: number;
+    swapFreeMB: number;
+    isLowMemory4GB: boolean;
+  };
+  qemuPath: string | null;
+  wrapperScriptPath: string;
+  wrapperScriptExists: boolean;
+  agy: {
+    installed: boolean;
+    agyPath: string | null;
+    agyRealPath: string | null;
+    isElf: boolean;
+    wrapped: boolean;
+    needsWrap: boolean;
+  };
+  mcp: {
+    mcpConfigured: boolean;
+    mcpServerPath: string;
+    mcpServerExists: boolean;
+    allowNonWorkspaceAccess: boolean;
+    runningLightSpeed: string;
+    systemdServiceInstalled: boolean;
+    systemdUnitPatched: boolean;
+  };
+  activeTasks: Array<{ id: string; prompt: string; cwd: string; startedAt: number; pid: number | null }>;
+  issues: string[];
+  error?: string;
+}
+
+export interface AntigravityK53RunResult {
+  ok: boolean;
+  taskId?: string;
+  code?: number;
+  signal?: string | null;
+  timedOut?: boolean;
+  stopped?: boolean;
+  stdout?: string;
+  stderr?: string;
+  error?: string;
+}
+
+export interface AntigravityDesktopBridge {
+  agyStatus?: () => Promise<AntigravityK53Status>;
+  agySetup?: (opts?: { installQemu?: boolean; installCli?: boolean; enableLaptopControl?: boolean; allowPower?: boolean }) => Promise<{ ok: boolean; actions?: string[]; status?: AntigravityK53Status; manualHint?: string; error?: string }>;
+  agyConfigureMcp?: (opts?: { enabled?: boolean; allowPower?: boolean }) => Promise<{ ok: boolean; enabled?: boolean; mcpConfigPath?: string; error?: string }>;
+  agyRun?: (opts: { prompt: string; cwd?: string; model?: string; timeoutMs?: number }) => Promise<AntigravityK53RunResult>;
+  agyStop?: (taskId?: string) => Promise<{ ok: boolean; stopped?: number; error?: string }>;
+  onAgyOutput?: (cb: (ev: { taskId: string; stream: "stdout" | "stderr"; chunk: string }) => void) => () => void;
+  onAgyExit?: (cb: (ev: AntigravityK53RunResult) => void) => () => void;
+}
+
+function agyBridge(): AntigravityDesktopBridge | null {
+  return desktop() as unknown as AntigravityDesktopBridge | null;
+}
+
+export async function getAntigravityK53Status(): Promise<AntigravityK53Status | null> {
+  const b = agyBridge();
+  if (!b?.agyStatus) return null;
+  return b.agyStatus().catch((e) => ({
+    ok: false,
+    platform: "unknown",
+    supported: false,
+    k53Ready: false,
+    canControlLaptop: false,
+    hardware: { modelName: "unknown", cores: 0, flags: [], missingAgyFlags: [], needsQemuCompat: false, isLegacyAmdLlano: false },
+    memory: { totalMB: 0, availableMB: 0, swapTotalMB: 0, swapFreeMB: 0, isLowMemory4GB: false },
+    qemuPath: null,
+    wrapperScriptPath: "",
+    wrapperScriptExists: false,
+    agy: { installed: false, agyPath: null, agyRealPath: null, isElf: false, wrapped: false, needsWrap: false },
+    mcp: { mcpConfigured: false, mcpServerPath: "", mcpServerExists: false, allowNonWorkspaceAccess: false, runningLightSpeed: "unknown", systemdServiceInstalled: false, systemdUnitPatched: false },
+    activeTasks: [],
+    issues: [],
+    error: String(e),
+  }));
+}
+
+export async function setupAntigravityK53(opts?: {
+  installQemu?: boolean;
+  installCli?: boolean;
+  enableLaptopControl?: boolean;
+  allowPower?: boolean;
+}): Promise<{ ok: boolean; actions?: string[]; status?: AntigravityK53Status; manualHint?: string; error?: string }> {
+  const b = agyBridge();
+  if (!b?.agySetup) return { ok: false, error: "err:not-desktop" };
+  return b.agySetup(opts || {}).catch((e) => ({ ok: false, error: String(e) }));
+}
+
+export async function configureAntigravityLaptopMcp(opts?: { enabled?: boolean; allowPower?: boolean }): Promise<{ ok: boolean; enabled?: boolean; mcpConfigPath?: string; error?: string }> {
+  const b = agyBridge();
+  if (!b?.agyConfigureMcp) return { ok: false, error: "err:not-desktop" };
+  return b.agyConfigureMcp(opts || {}).catch((e) => ({ ok: false, error: String(e) }));
+}
+
+export async function runAntigravityK53(opts: { prompt: string; cwd?: string; model?: string; timeoutMs?: number }): Promise<AntigravityK53RunResult> {
+  const b = agyBridge();
+  if (!b?.agyRun) return { ok: false, error: "err:not-desktop" };
+  return b.agyRun(opts).catch((e) => ({ ok: false, error: String(e) }));
+}
+
+export async function stopAntigravityK53(taskId?: string): Promise<{ ok: boolean; stopped?: number; error?: string }> {
+  const b = agyBridge();
+  if (!b?.agyStop) return { ok: false, error: "err:not-desktop" };
+  return b.agyStop(taskId).catch((e) => ({ ok: false, error: String(e) }));
+}
+
+export function subscribeAntigravityK53Output(cb: (ev: { taskId: string; stream: "stdout" | "stderr"; chunk: string }) => void): () => void {
+  const b = agyBridge();
+  if (!b?.onAgyOutput) return () => {};
+  return b.onAgyOutput(cb);
+}
+
+export function subscribeAntigravityK53Exit(cb: (ev: AntigravityK53RunResult) => void): () => void {
+  const b = agyBridge();
+  if (!b?.onAgyExit) return () => {};
+  return b.onAgyExit(cb);
+}
+
+
 
