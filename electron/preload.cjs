@@ -122,4 +122,20 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   // === Trwały harmonogram monitorów i konektorów (goal-service + monitor-connectors) ===
   monitorCommand: (payload = {}) => ipcRenderer.invoke("jarvis:monitor-command", payload),
   monitorConnectors: (payload = {}) => ipcRenderer.invoke("jarvis:monitor-connectors", payload),
+  // === Antigravity K53 + Sterowanie Laptopem MCP ===
+  agyStatus: () => ipcRenderer.invoke("jarvis:agy-status"),
+  agySetup: (opts = {}) => ipcRenderer.invoke("jarvis:agy-setup", opts),
+  agyConfigureMcp: (opts = {}) => ipcRenderer.invoke("jarvis:agy-mcp", opts),
+  agyRun: (opts = {}) => ipcRenderer.invoke("jarvis:agy-run", opts),
+  agyStop: (taskId) => ipcRenderer.invoke("jarvis:agy-stop", taskId),
+  onAgyOutput: (cb) => {
+    const h = (_e, payload) => cb(payload);
+    ipcRenderer.on("jarvis:agy-output", h);
+    return () => ipcRenderer.removeListener("jarvis:agy-output", h);
+  },
+  onAgyExit: (cb) => {
+    const h = (_e, payload) => cb(payload);
+    ipcRenderer.on("jarvis:agy-exit", h);
+    return () => ipcRenderer.removeListener("jarvis:agy-exit", h);
+  },
 });

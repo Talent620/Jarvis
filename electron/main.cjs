@@ -25,6 +25,7 @@ const { createBrowserBridgeService } = require("./browser-bridge.cjs");
 const { createGoalService } = require("./goal-service.cjs");
 const { createMonitorConnectors } = require("./monitor-connectors.cjs");
 const colabAuto = require("./colab-auto.cjs");
+const { createAntigravityK53Manager } = require("./antigravity-k53.cjs");
 const localOllama = createLocalOllamaManager();
 
 // Na Linuxie automatycznie dopasuj backend X11/Wayland (Ozone) zamiast twardego XWayland.
@@ -57,6 +58,27 @@ let forgeManager = null;
 let liveManager = null;
 let stdioMcp = null;
 let closingStdioMcp = false;
+let agyK53Manager = null;
+
+function getAgyK53Manager() {
+  if (!agyK53Manager) {
+    agyK53Manager = createAntigravityK53Manager({
+      rootDir: path.resolve(__dirname, ".."),
+      resourcesDir: process.resourcesPath || path.resolve(__dirname, ".."),
+      onOutput: (payload) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send("jarvis:agy-output", payload);
+        }
+      },
+      onExit: (payload) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send("jarvis:agy-exit", payload);
+        }
+      },
+    });
+  }
+  return agyK53Manager;
+}
 
 function siteOsPaths() {
   const base = path.join(app.getPath("userData"), "site-os");
@@ -1359,6 +1381,26 @@ if (!gotLock) {
         };
       }
     });
+    ipcMain.handle("jarvis:agy-status", (event) => {
+      if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+      try { return getAgyK53Manager().getStatus(); } catch (e) { return { ok: false, error: e && e.message ? e.message : String(e) }; }
+    });
+    ipcMain.handle("jarvis:agy-setup", async (event, opts) => {
+      if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+      try { return await getAgyK53Manager().installOrRepair(opts || {}); } catch (e) { return { ok: false, error: e && e.message ? e.message : String(e) }; }
+    });
+    ipcMain.handle("jarvis:agy-mcp", (event, opts) => {
+      if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+      try { return getAgyK53Manager().configureLaptopMcp(opts || {}); } catch (e) { return { ok: false, error: e && e.message ? e.message : String(e) }; }
+    });
+    ipcMain.handle("jarvis:agy-run", async (event, opts) => {
+      if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+      try { return await getAgyK53Manager().runTask(opts || {}); } catch (e) { return { ok: false, error: e && e.message ? e.message : String(e) }; }
+    });
+    ipcMain.handle("jarvis:agy-stop", (event, taskId) => {
+      if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+      try { return getAgyK53Manager().stopTask(taskId); } catch (e) { return { ok: false, error: e && e.message ? e.message : String(e) }; }
+    });
     void getBrowserBridge().ensureStarted();
     getGoalService().start();
 
@@ -1391,6 +1433,10 @@ if (!gotLock) {
     if (goalServiceInstance) {
       void goalServiceInstance.stop();
       goalServiceInstance = null;
+    }
+    if (agyK53Manager) {
+      try { agyK53Manager.stopTask(); } catch { /* ignore */ }
+      agyK53Manager = null;
     }
     localOllama.close();
     setClipWatch(false);

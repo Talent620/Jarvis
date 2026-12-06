@@ -29,6 +29,7 @@ const SalesCrm = lazy(() => import("./components/SalesCrm"));
 const GrowthDayPanel = lazy(() => import("./components/GrowthDayPanel"));
 const GoalStatusPanel = lazy(() => import("./components/GoalStatusPanel"));
 const ForgeWorkspace = lazy(() => import("./components/ForgeWorkspace"));
+const AntigravityK53Panel = lazy(() => import("./components/AntigravityK53Panel"));
 const UpdateModal = lazy(() => import("./components/UpdateModal"));
 const FlowCockpit = lazy(() => import("./components/FlowCockpit"));
 const GuardianSoulModal = lazy(() => import("./components/GuardianSoulModal"));
@@ -333,6 +334,7 @@ export default function App() {
   const showCandidates = route.screen === "candidates"; const setShowCandidates = screenSetter("candidates");
   const showGoalStatus = route.screen === "goalStatus"; const setShowGoalStatus = screenSetter("goalStatus");
   const showForge = route.screen === "forge"; const setShowForge = screenSetter("forge");
+  const showAntigravity = route.screen === "antigravity"; const setShowAntigravity = screenSetter("antigravity");
   const showUpdate = route.screen === "update"; const setShowUpdate = screenSetter("update");
   const showFlow = route.screen === "flow"; const setShowFlow = screenSetter("flow");
   const showSoul = route.screen === "soul"; const setShowSoul = screenSetter("soul");
@@ -505,6 +507,7 @@ export default function App() {
       open("candidates", "Kandydaci leadów", "🧲", "kandydaci leady szukaj firmy osm import bez zapisu crm"),
       open("goalStatus", "Cele (autonomia)", "🎯", "cele postep autonomia zatrzymaj wznow anuluj trwaly cel status"),
       open("forge", "Jarvis Forge — autonomiczne programowanie", "⚒", "forge kod programowanie agent repo testy debug naprawa git"),
+      open("antigravity", "Antigravity K53 — agent + sterowanie laptopem", "🤖", "antigravity agy k53 asus qemu sterowanie laptopem mcp"),
       open("flow", "JARVIS Flow — Reżyser Skupienia", "⚡", "flow skupienie pomodoro focus parking mysli dzwiek szum alpha"),
       open("soul", "Anioł Stróż & Kompas Życia", "🪽", "aniol stroz kompas zycia wartosci przymierze skarbiec zwyciestw kapsula czasu oddech motywacja"),
       open("update", "Aktualizuj JARVIS (Ubuntu / Windows / Android)", "⬇", "aktualizuj aktualizacja pobierz appimage deb exe apk ota nowa wersja"),
@@ -3784,6 +3787,7 @@ export default function App() {
             onMind={() => setShowMind(true)}
             onGoal={() => setShowGoal(true)}
             onForge={() => setShowForge(true)}
+            onAntigravity={() => setShowAntigravity(true)}
             onFlow={() => setShowFlow(true)}
             onSoul={() => setShowSoul(true)}
             onGalaxy={() => setShowGalaxy(true)}
@@ -3940,6 +3944,11 @@ export default function App() {
       {showForge && (
         <ScreenBoundary name="Jarvis Forge" onBack={() => setShowForge(false)}>
           <ForgeWorkspace onClose={() => setShowForge(false)} />
+        </ScreenBoundary>
+      )}
+      {showAntigravity && (
+        <ScreenBoundary name="Antigravity K53" onBack={() => setShowAntigravity(false)}>
+          <AntigravityK53Panel onClose={() => setShowAntigravity(false)} />
         </ScreenBoundary>
       )}
       {showUpdate && (

@@ -36,6 +36,7 @@ export const JARVIS_MODULES = [
   "Grok (xAI), Gemini AI Studio (wielokluczowy Live Audio & Flash-Lite), Modal 72B/Voice, Google Colab GPU i OpenRouter",
   "Dysk Google — Prywatna Baza Wiedzy JARVIS (listowanie, wyszukiwanie, odczyt Docs/Sheets/TXT/MD i szybki lokalny cache RAG)",
   "Bi-Temporal Core Memory + MCP Bridge",
+  "Antigravity K53 w JARVIS (emulacja QEMU dla CPU bez AVX/AES/PCLMULQDQ jak ASUS K53TK + limit RAM + sterowanie laptopem MCP jarvis-laptop)",
 ] as const;
 
 export interface JarvisSelfManifest {

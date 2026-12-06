@@ -98,6 +98,26 @@
       "filter": [
         "**/*"
       ]
+    },
+    {
+      "from": "scripts",
+      "to": "scripts",
+      "filter": [
+        "agy-compat-wrapper.sh",
+        "laptop-mcp-server.mjs"
+      ]
+    },
+    {
+      "from": "electron",
+      "to": "laptop-bridge",
+      "filter": [
+        "desktop-pilot.cjs",
+        "linux-system.cjs",
+        "linux-keyboard.cjs",
+        "launch-app.cjs",
+        "ui-tree.cjs",
+        "desktop-doctor.cjs"
+      ]
     }
   ]
 }

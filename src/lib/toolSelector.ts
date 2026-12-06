@@ -46,7 +46,7 @@ const GROUP_TOOLS: Record<string, string[]> = {
     "desktop_windows_list", "desktop_window_focus",
     "desktop_visual_locate", "desktop_visual_act", "desktop_omni_task",
     "desktop_ui_tree", "desktop_diagnose", "desktop_sentinel_start", "desktop_sentinel_stop",
-    "desktop_foveated_inspect",
+    "desktop_foveated_inspect", "antigravity_k53_status", "antigravity_k53_setup", "antigravity_k53_run",
   ],
   android: [
     "android_ui_tree", "android_tap_id", "android_scroll", "android_back",
@@ -63,6 +63,7 @@ const GROUP_TOOLS: Record<string, string[]> = {
     "system_files_write", "system_git", "system_terminal", "system_docker",
     "system_http_request", "system_browser_open", "system_browser_read_public", "system_generate_tool",
     "dev_codec_inspector", "data_swiss_knife", "diagnose_and_fix_error",
+    "antigravity_k53_status", "antigravity_k53_setup", "antigravity_k53_run",
   ],
   life: ["save_life_victory", "save_life_promise", "life_compass_checkin", "mental_model_advisor", "decision_matrix"],
   polymath: [
@@ -91,6 +92,7 @@ const GROUP_KEYWORDS: Record<string, string[]> = {
     "kliknij", "myszk", "na ekranie", "kursor", "pod kursorem", "wskazuj", "celownik", "ghost ar", "przesuń", "przesun", "przeciągnij", "przeciagnij", "ikon", "okno", "okna",
     "przewiń", "przewin", "scroll", "autopilot", "omni", "przełącz na", "przelacz na",
     "strażnik", "straznik", "pilnuj ekranu", "obserwuj ekran", "zdiagnozuj", "drzewo ui",
+    "antigravity", "agy", "k53", "qemu", "laptop",
   ],
   android: [
     "telefon", "kliknij w", "wpisz na ekran", "ustawienia androida", "dostępnoś", "dostepnos",

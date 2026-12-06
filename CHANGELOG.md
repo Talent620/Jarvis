@@ -5,6 +5,12 @@ Format wg [Keep a Changelog]. Sekcja „Unreleased" = bieżący branch
 
 ## [Unreleased]
 
+### Antigravity K53 w JARVIS + Sterowanie Laptopem (MCP `jarvis-laptop`)
+- **Uruchamianie Google Antigravity CLI (`agy`) wewnątrz JARVIS-a na ASUS K53TK i Linux Desktop:**
+  - `electron/antigravity-k53.cjs` + `scripts/agy-compat-wrapper.sh`: automatyczna detekcja brakujących flag CPU (`pclmulqdq`, `aes`, `avx` na AMD A6-3420M), bezpieczne owinięcie `agy -> agy.real` pod `qemu-x86_64`, limit pamięci `GOMEMLIMIT=768MiB`, `GOGC=50`, blokada `AGY_CLI_DISABLE_AUTO_UPDATE=true`, strażnik RAM (300 MB) i limit 2 równoległych sesji, naprawa `antigravity-cli-daemon.service` oraz strumieniowanie wyjścia na żywo do UI JARVIS-a.
+  - `scripts/laptop-mcp-server.mjs`: lekki serwer MCP (JSON-RPC stdio bez zewnętrznych zależności) podpinany jako `jarvis-laptop` w `~/.gemini/config/mcp_config.json` (plus `allowNonWorkspaceAccess: true` w `settings.json`), dający Antigravity bezpośrednie sterowanie laptopem: aplikacje (`laptop_launch_app`), kursor/kliknięcia/scroll (`laptop_cursor_move`, `laptop_mouse_action`, `laptop_scroll`), okna (`laptop_windows_list`, `laptop_window_focus`), drzewo UI AT-SPI2 (`laptop_ui_tree`), klawiatura UTF-8 i skróty (`laptop_type_text`, `laptop_hotkey`), głośność/media (`laptop_volume`, `laptop_media`), diagnostyka (`laptop_diagnose`, `laptop_system_stats`) oraz zasilanie chronione bramką `JARVIS_MCP_ALLOW_POWER=1`.
+  - Panel UI `AntigravityK53Panel.tsx` (dostępny w Centrum, `⌘K` i z czatu) oraz 3 nowe narzędzia AI (`antigravity_k53_status`, `antigravity_k53_setup`, `antigravity_k53_run` z RiskGuard i świeżą zgodą).
+
 ### Rozmowa na żywo — Gemini Native Audio jako główny silnik (wzorce LiveKit Agents / Pipecat / Smart Turn)
 - **Zmiana zachowania:** z kluczem Gemini okno rozmowy startuje na Gemini Native Audio (mowa↔mowa), także gdy mózgiem czatu jest Colab/Modal/inny dostawca. Pętla STT→mózg→TTS zostaje dla trybu bez filtrów, braku klucza/dostępu, jawnego wyboru (`liveVoiceEngine`) i jako automatyczny fallback. Uwaga: Gemini Live zużywa limit/koszt klucza Gemini.
 - Model Live wybierany z listy `/models` dla klucza (`bidiGenerateContent`, preferencja najszybszego Gemini 4 Live / 3.8 Live / 3.1 Flash Live / 2.5 Native Audio z wykluczeniem modeli tłumaczących/transkrypcji/robotics/extended-thinking) — wycofane snapshoty nie psują rozmowy; brak dostępu → od razu tryb rozmowy zamiast błędu.
