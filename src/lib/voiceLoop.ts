@@ -11,6 +11,7 @@ import { fallbackNotice, fallbackVoiceLine, shouldAnnounceFallback } from "./pro
 import { isDesktop } from "./desktop";
 import { abortOmniPilot, executeOmniVoiceCommand } from "./omniPilot";
 import { stopOmniSentinel } from "./omniSentinel";
+import { hasAnyInAppPopupOpen, tryResolveInAppPopupByVoice } from "./voicePopupClicker";
 import { stopAllGoals } from "./goalControl";
 import { toast } from "./toast";
 import { parseBossMeta } from "./boss";
@@ -320,6 +321,31 @@ export class ConversationLoop {
     const myTurn = ++this.turnSeq;
     const userTurnId = `u_${myTurn}_${Date.now()}`;
     const assistantTurnId = `a_${myTurn}_${Date.now()}`;
+
+    const cleanIncoming = String(text || "").trim();
+    if (cleanIncoming && hasAnyInAppPopupOpen()) {
+      try {
+        const popupRes = await tryResolveInAppPopupByVoice(cleanIncoming);
+        if (popupRes.handled) {
+          const ack = popupRes.message || (popupRes.approved ? "Zatwierdzone." : "Anulowane.");
+          this.onCaption("✓ " + ack);
+          this.opts.onTurn?.({ id: assistantTurnId, role: "assistant", text: ack });
+          try {
+            await speak(ack, { ...store.settings, speak: true, ...this.voiceTune });
+          } catch {
+            /* brak głosu */
+          }
+          this.processing = false;
+          if (!this.closed && this.wantListen && !this.muted) {
+            playLiveCue("listening", this.earconsEnabled);
+            this.listenOnce();
+          }
+          return;
+        }
+      } catch {
+        /* fallback do zwykłej ścieżki */
+      }
+    }
 
     // Sprawdź natychmiastowe komendy sterowania głosem w trakcie rozmowy (zmiana głosu, tempa, persony, zapamiętaj)
     const liveIntent = detectLiveVoiceIntent(text);

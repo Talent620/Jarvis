@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import {
   getAutonomyProfile,
   isRestrictedPhoneTarget,
+  registerPendingConsentDismiss,
   setAutonomyProfile,
   type ConsentRequest,
 } from "../lib/permissions";
 import { createListener, isSpeechSupported, speak, stopSpeaking, type VoiceListener } from "../lib/voice";
 import { parseVoiceConsent } from "../lib/voiceConsent";
+import { currentVoiceOwner } from "../lib/voiceSession";
 import { feedback } from "../lib/feedback";
 import { store } from "../lib/store";
 import { useEscape } from "../hooks/useEscape";
@@ -119,11 +121,26 @@ export default function PermissionDialog({
     !isRestrictedPhoneTarget(req.tool, req.input) &&
     getAutonomyProfile() !== "UNRESTRICTED";
 
+  // Zarejestruj aktywny dialog, aby głos z LiveOverlay / Rozmowy mógł od razu kliknąć Zezwól lub Odmów.
+  useEffect(() => {
+    registerPendingConsentDismiss((allow) => finish(allow, rememberRef.current));
+    return () => {
+      registerPendingConsentDismiss(null);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Potwierdzanie głosem (half-duplex): JARVIS NAJPIERW kończy mówić, dopiero potem nasłuchuje —
-  // i akceptuje TYLKO jednoznaczne „tak"/„nie" (słowa-akcje nie zatwierdzają). Timeout → odmowa.
+  // i akceptuje TYLKO jednoznaczne „tak"/„potwierdzam"/„akceptuj"/„nie". Gdy Rozmowa na żywo
+  // (LiveOverlay) już trzyma mikrofon, to ona przechwytuje głos i klika przycisk bez konfliktu audio.
   useEffect(() => {
     feedback("tap");
-    if (!store.settings.voiceConfirm || !isSpeechSupported()) return;
+    if (!store.settings.voiceConfirm) return;
+    if (currentVoiceOwner() === "live") {
+      setListening(true);
+      return;
+    }
+    if (!isSpeechSupported()) return;
     let decided = false;
     let listener: VoiceListener | null = null;
     let startTimer: ReturnType<typeof setTimeout> | null = null;
@@ -156,7 +173,7 @@ export default function PermissionDialog({
       deadline = setTimeout(() => decide(false), 20_000);
     };
     // Poczekaj aż TTS skończy (Promise), po czym krótki bufor ciszy, dopiero wtedy nasłuch.
-    speak(`${label}? Powiedz tak albo nie.`, { ...store.settings, speak: true })
+    speak(`${label}? Powiedz potwierdzam, akceptuj albo nie.`, { ...store.settings, speak: true })
       .catch(() => {})
       .then(() => { if (!cancelled && !decided) startTimer = setTimeout(beginListening, 350); });
     return () => {

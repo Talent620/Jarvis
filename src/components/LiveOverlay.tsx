@@ -63,6 +63,8 @@ import { store } from "../lib/store";
 import { brand } from "../lib/brand";
 import { toast } from "../lib/toast";
 import { acquireVoice, releaseVoice } from "../lib/voiceSession";
+import { parseVoiceConsent } from "../lib/voiceConsent";
+import { hasAnyInAppPopupOpen, tryResolveInAppPopupByVoice } from "../lib/voicePopupClicker";
 import { runAutonomousZeroFrictionSetup, selectBestWorkingBrainOneClick } from "../lib/autoSetup";
 import { probeAllConfiguredModelsLive } from "../lib/liveModelStatus";
 import { ensureMicPermission } from "../lib/mic";
@@ -231,6 +233,10 @@ export default function LiveOverlay({
   const syncedCountRef = useRef(0);
   const geminiAstTurnRef = useRef<{ id: string; text: string } | null>(null);
   const geminiUserTurnRef = useRef<{ id: string; text: string } | null>(null);
+  const confirmationRef = useRef<LiveConfirmationTicket | null>(null);
+  const voiceConsentDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastLivePopupUtteranceRef = useRef<string>("");
+  confirmationRef.current = confirmation;
 
   // Uniwersalna kamera wizyjna dla trybu `loop` (Colab Vision: Dolphin v1.2 / Qwen3-VL / Gemma-3, OpenAI, Claude)
   const loopCamStreamRef = useRef<MediaStream | null>(null);
@@ -487,6 +493,11 @@ export default function LiveOverlay({
 
   const stopAll = () => {
     genRef.current++;
+    if (voiceConsentDebounceRef.current) {
+      clearTimeout(voiceConsentDebounceRef.current);
+      voiceConsentDebounceRef.current = null;
+    }
+    lastLivePopupUtteranceRef.current = "";
     stopLoopCamera();
     setConfirmation(null);
     liveClientRef.current?.disconnect();
@@ -558,7 +569,20 @@ export default function LiveOverlay({
             if (genRef.current !== myGen) return;
             setTranscript(items);
             const last = items[items.length - 1];
-            if (last) setCaption(last.text.slice(-300));
+            if (last) {
+              setCaption(last.text.slice(-300));
+              if (last.role === "user" && last.text.trim() && hasAnyInAppPopupOpen()) {
+                const sig = `${last.id}:${last.text.trim()}`;
+                if (lastLivePopupUtteranceRef.current !== sig) {
+                  lastLivePopupUtteranceRef.current = sig;
+                  void tryResolveInAppPopupByVoice(last.text)
+                    .then((res) => {
+                      if (res.handled && res.message) toast(`✓ ${res.message}`);
+                    })
+                    .catch(() => {});
+                }
+              }
+            }
           },
           onDiagnostics: (diag) => {
             if (genRef.current !== myGen) return;
@@ -682,6 +706,7 @@ export default function LiveOverlay({
           }
           return runTool(name, args);
         };
+        const popupAcceptHint = "\n\nKLIKANIE WYSKAKUJĄCYCH OKIEN GŁOSEM: jeśli podczas rozmowy wyskoczy jakiekolwiek okno i użytkownik powie „potwierdzam”, „akceptuj”, „zatwierdź”, „zaakceptuj” lub „kliknij akceptuj”, natychmiast wywołaj narzędzie voice_confirm_popup (decision: \"accept\"). Dla „anuluj” wywołaj decision: \"cancel\".";
         const fullAutonomyHint =
           (getAutonomyProfile() === "UNRESTRICTED" || getAutonomyProfile() === "FULL") && !store.settings.requireConsentAlways
             ? "\n\nTRYB PEŁNYCH UPRAWNIEŃ AKTYWNY: gdy użytkownik prosi o wykonanie akcji (SMS, telefon, pulpit, system, pliki, przeglądarka, nawigacja, kalendarz, smart home lub e-mail), wywołaj narzędzie OD RAZU bez wcześniejszego dopytywania, a potem potwierdź krótko wynik (np. „Zrobione”). Zablokowane pozostają wyłącznie pola haseł i numery alarmowe."
@@ -692,7 +717,7 @@ export default function LiveOverlay({
         geminiUserTurnRef.current = null;
         const session = new LiveSession(
           activeGemKey,
-          `${systemPrompt({ mem0Block, voiceMode: true, compactLocal: true })}\n\n${LIVE_VOICE_STYLE}${fullAutonomyHint}\n\n${currentLoopPrompt()}`,
+          `${systemPrompt({ mem0Block, voiceMode: true, compactLocal: true })}\n\n${LIVE_VOICE_STYLE}${fullAutonomyHint}${popupAcceptHint}\n\n${currentLoopPrompt()}`,
           (s, d) => {
             if (genRef.current !== myGen) return;
             if (s === "listening") {
@@ -781,6 +806,30 @@ export default function LiveOverlay({
             const idU = curU?.id || `gl_u_${Date.now()}`;
             geminiUserTurnRef.current = { id: idU, text: nextU };
             setCaption(`🗣 ${nextU.slice(-300)}`);
+            if (voiceConsentDebounceRef.current) {
+              clearTimeout(voiceConsentDebounceRef.current);
+              voiceConsentDebounceRef.current = null;
+            }
+            if (confirmationRef.current || hasAnyInAppPopupOpen()) {
+              const snapshot = nextU.trim();
+              voiceConsentDebounceRef.current = setTimeout(() => {
+                voiceConsentDebounceRef.current = null;
+                if (genRef.current !== myGen) return;
+                const verdict = parseVoiceConsent(snapshot);
+                if (confirmationRef.current && (verdict === "yes" || verdict === "no")) {
+                  liveClientRef.current?.confirmTool(confirmationRef.current.confirmationId, verdict === "yes");
+                  toast(verdict === "yes" ? "✓ Potwierdzono głosem" : "✕ Anulowano głosem");
+                  return;
+                }
+                if (hasAnyInAppPopupOpen()) {
+                  void tryResolveInAppPopupByVoice(snapshot)
+                    .then((res) => {
+                      if (res.handled && res.message) toast(`✓ ${res.message}`);
+                    })
+                    .catch(() => {});
+                }
+              }, 260);
+            }
             setTranscript((prev) => {
               const idx = prev.findIndex((item) => item.id === idU);
               const item: LiveTranscriptItem = { id: idU, role: "user", text: nextU.trim(), at: Date.now() };

@@ -34,7 +34,7 @@ const ALLOWED_CLIENTS = new Set(["jarvis-ui", "cli", "electron"]);
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const CAPACITOR_PROTOCOLS = new Set(["capacitor:", "ionic:"]);
 
-const VOICE_CONFIRM_YES_RE = /^(?:tak|potwierdzam|zgoda|wykonaj|zrób to|tak,?\s*(?:potwierdzam|wykonaj|usuń|zgoda|zrób to)|jasne,?\s*(?:usuń|wykonaj))[!?. ]*$/i;
+const VOICE_CONFIRM_YES_RE = /^(?:tak|potwierdzam|potwierd[zź]|akcept(?:uj[eę]?)?|zaakceptuj|zatwierd[zź](?:am)?|zgoda|wykonaj|zezw[oó]l|zr[oó]b to|tak,?\s*(?:potwierdzam|akceptuj[eę]?|wykonaj|usu[ńn]|zgoda|zr[oó]b to)|jasne,?\s*(?:usu[ńn]|wykonaj|akceptuj))[!?. ]*$/i;
 const VOICE_CONFIRM_NO_RE = /^(?:nie|anuluj|stop|stój|odrzucam|nie\s+usuwaj|zatrzymaj|rezygnuję|nie,?\s*(?:anuluj|stop|dziękuję|usuwaj|wykonuj|rezygnuję)|anuluj\s+to)[!?. ]*$/i;
 
 function safeEqual(a, b) {

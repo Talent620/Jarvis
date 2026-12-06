@@ -8,7 +8,31 @@ export type ConsentSpeech = "yes" | "no" | "unclear";
 
 // Jednoznaczne „tak". CELOWO bez słów-akcji (wyślij/rób/dzwoń/proszę/dawaj/śmiało) — one
 // pojawiają się w mowie naturalnej i nie mogą same niczego zatwierdzać.
-const YES = ["tak", "potwierdzam", "potwierdzem", "zgoda", "zgadzam", "wykonaj", "zezwalam", "zezwol", "okej", "ok", "jasne", "dobrze"];
+const YES = [
+  "tak",
+  "potwierdzam",
+  "potwierdzem",
+  "potwierdz",
+  "potwierdź",
+  "akcept",
+  "akceptuj",
+  "akceptuje",
+  "akceptuję",
+  "zaakceptuj",
+  "zatwierdz",
+  "zatwierdź",
+  "zatwierdzam",
+  "zgoda",
+  "zgadzam",
+  "wykonaj",
+  "zezwalam",
+  "zezwol",
+  "zezwól",
+  "okej",
+  "ok",
+  "jasne",
+  "dobrze",
+];
 const NO = ["nie", "odmawiam", "odmow", "odmów", "anuluj", "stop", "przerwij", "zostaw", "zaniechaj"];
 
 /** Podziel na tokeny-słowa (litery PL + cyfry), małymi literami. Bez regex /u. */

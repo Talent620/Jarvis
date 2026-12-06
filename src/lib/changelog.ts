@@ -10,6 +10,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "Grudzień 2026 — Głosowe „Potwierdzam → Akceptuj” & Pełna Rozmowa na Żywo",
+    date: "2026-12-06",
+    items: [
+      "🎙 Powiedzenie „potwierdzam”, „akceptuj” lub „zatwierdź” podczas rozmowy na żywo automatycznie klika przycisk Akceptuj / Zezwól / Potwierdź / OK — zarówno w oknach JARVISA, jak i w zewnętrznych wyskakujących oknach na Ubuntu (`AT-SPI2`) oraz telefonie Android (z ochroną haseł RiskGuard).",
+      "⚡ Rozmowa na żywo Gemini Live na desktopie obsługuje teraz bezpośrednio `voice_confirm_popup`, `dual_cortex_execute`, `antigravity_k53_run`, `system_terminal` oraz sterowanie pulpitem bez konfliktu mikrofonów.",
+    ],
+  },
+  {
     version: "Grudzień 2026 — Pełne Uprawnienia Właściciela (Zero-Click)",
     date: "2026-12-06",
     items: [

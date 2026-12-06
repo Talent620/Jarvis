@@ -173,6 +173,58 @@ export function createDualCortexExecutor({ ubuntuDriver, androidBridge, worldSta
           step("verify", summary, true);
           return { handled: true, directSpeak: true, ok: true, data: list, spokenSummary: summary };
         }
+        if (intent.action === "accept_popup") {
+          step("act", "Szukam przycisku Akceptuj / Zezwól / Potwierdź w aktywnym oknie…");
+          const labels = ["akceptuj", "akceptuję", "zezwól", "potwierdź", "zatwierdź", "zgadzam", "kontynuuj", "tak", "ok", "accept", "allow", "confirm"];
+          for (const lbl of labels) {
+            const actRes = await ubuntuDriver.actUbuntuUiNode({ query: lbl, action: "click", signal: stepSignal });
+            if (actRes.blocked) {
+              return { handled: true, directSpeak: true, ok: false, data: actRes, spokenSummary: actRes.error || "RiskGuard zablokował okno uwierzytelniania." };
+            }
+            if (actRes.ok) {
+              worldState.recordAction({ kind: "ubuntu_accept_popup", target: actRes.name || lbl, ok: true, verified: true, summary: `Kliknięto ${actRes.name || lbl}` });
+              step("verify", `Kliknięto „${actRes.name || lbl}” przez AT-SPI2.`, true);
+              return { handled: true, directSpeak: true, ok: true, data: actRes, spokenSummary: `Kliknąłem przycisk „${actRes.name || lbl}” w aktywnym oknie.` };
+            }
+            if (!actRes.ok && actRes.x != null && actRes.y != null) {
+              const clk = await ubuntuDriver.sendUbuntuInput({ kind: "click", x: actRes.x, y: actRes.y, signal: stepSignal });
+              if (clk.ok) {
+                worldState.recordAction({ kind: "ubuntu_accept_popup", target: actRes.name || lbl, ok: true, verified: true, summary: `Kliknięto ${actRes.name || lbl}` });
+                step("verify", `Kliknięto „${actRes.name || lbl}” współrzędnymi.`, true);
+                return { handled: true, directSpeak: true, ok: true, data: { ...actRes, click: clk }, spokenSummary: `Kliknąłem „${actRes.name || lbl}”.` };
+              }
+            }
+          }
+
+          // Fallback na aktywne okno telefonu Android (WS Peer RPC lub ADB)
+          const acceptAndroidRe = /^(?:akceptuj[eę]?|zezw[oó]l|potwierd[zź](?:am)?|zatwierd[zź](?:am)?|zgadzam(?:\s+si[eę])?|kontynuuj|tak|ok|accept|allow|confirm|continue|yes)$/i;
+          const peer = androidBridge.pickActivePhonePeer(sessionId);
+          if (peer?.role === "android-apk") {
+            const rpc = await androidBridge.callPeerRpc("tap_accept", { labels }, { sessionId, timeoutMs: 3500, signal: stepSignal });
+            if (rpc.ok) {
+              worldState.recordAction({ kind: "android_accept_popup", target: rpc.label || "akceptuj", ok: true, verified: true, summary: `Kliknięto na telefonie: ${rpc.label || "akceptuj"}` });
+              return { handled: true, directSpeak: true, ok: true, data: rpc, spokenSummary: `Kliknąłem „${rpc.label || "Akceptuj"}” na telefonie.` };
+            }
+          }
+          const adbTree = await androidBridge.adbGetUiTree(undefined, { signal: stepSignal });
+          if (adbTree.ok && Array.isArray(adbTree.elements)) {
+            const hit = adbTree.elements.find((el) => !el.isPassword && el.label !== "[PASSWORD_BLOCKED]" && acceptAndroidRe.test(String(el.label || "").trim()));
+            if (hit) {
+              const tapped = await androidBridge.adbTap(hit.x, hit.y, { serial: adbTree.serial, signal: stepSignal });
+              if (tapped.ok) {
+                worldState.recordAction({ kind: "android_accept_popup", target: hit.label, ok: true, verified: true, summary: `ADB kliknięto ${hit.label}` });
+                return { handled: true, directSpeak: true, ok: true, data: { hit, tapped }, spokenSummary: `Kliknąłem „${hit.label}” na ekranie telefonu.` };
+              }
+            }
+          }
+
+          return {
+            handled: true,
+            directSpeak: true,
+            ok: false,
+            spokenSummary: "Nie znalazłem teraz otwartego okna z przyciskiem Akceptuj, Zezwól lub Potwierdź.",
+          };
+        }
         if (intent.action === "dismiss_popup") {
           step("act", "Próbuję bezpiecznie zamknąć wyskakujące okienko przez AT-SPI2…");
           let actRes = await ubuntuDriver.actUbuntuUiNode({ query: "zamknij", action: "click", signal: stepSignal });

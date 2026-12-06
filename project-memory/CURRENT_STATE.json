@@ -1,19 +1,17 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-06T22:45:02.666Z",
+  "generatedAt": "2026-12-06T23:19:54.544Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "b5ff10aa934bfff02c041f6f775a7274c8011ed5",
-    "shortCommit": "b5ff10a",
+    "commit": "5bd9b938e402ee3a044c6da7b9c3ccc1394679ba",
+    "shortCommit": "5bd9b93",
     "branch": "feat/dual-cortex-voice-os",
     "dirty": true,
     "changes": [
       "M CHANGELOG.md",
-      " M deploy/systemd/jarvis-dual-cortex.service",
-      " M electron/local-live.cjs",
-      " M electron/main.cjs",
       " M live-voice/dual-cortex/executor.mjs",
+      " M live-voice/dual-cortex/world-state.mjs",
       " M live-voice/server.mjs",
       " M project-memory/CURRENT_STATE.json",
       " M project-memory/CURRENT_STATE.md",
@@ -21,28 +19,23 @@
       " M project-memory/reports/lint.json",
       " M project-memory/reports/secret-scan.json",
       " M project-memory/reports/test.json",
-      " M scripts/jarvis-dual-cortex.sh",
       " M src/App.tsx",
       " M src/components/LiveOverlay.tsx",
       " M src/components/PermissionDialog.tsx",
-      " M src/components/Settings.tsx",
       " M src/lib/changelog.ts",
-      " M src/lib/dualCortexClient.ts",
-      " M src/lib/foveatedPerception.ts",
-      " M src/lib/jarvisLiveClient.ts",
+      " M src/lib/liveVoice.ts",
       " M src/lib/omniPilot.ts",
-      " M src/lib/omniSentinel.ts",
+      " M src/lib/omniReflex.ts",
       " M src/lib/permissions.ts",
-      " M src/lib/selfManifest.ts",
       " M src/lib/tools.ts",
+      " M src/lib/voiceConsent.ts",
       " M src/lib/voiceLoop.ts",
-      " M src/main.tsx",
-      " M src/types.ts",
-      "?? project-memory/decisions/ADR-0015-owner-unrestricted-autonomy.md",
-      "?? project-memory/events/20261206T224502385Z-antigravity-owner-unrestricted-autonomy-and-gdrive-backup.json",
-      "?? tests/ownerUnrestrictedAutonomy.test.ts"
+      "?? project-memory/decisions/ADR-0016-voice-popup-auto-accept-and-live-priority.md",
+      "?? project-memory/events/20261206T231954232Z-antigravity-voice-popup-auto-accept-and-live-priority.json",
+      "?? src/lib/voicePopupClicker.ts",
+      "?? tests/voicePopupAutoAccept.test.ts"
     ],
-    "worktreeFingerprint": "bc4cbcae5de72c25f494545b14078fb3b64801a5908997e0de9ea103a1017a69"
+    "worktreeFingerprint": "8a4804790d303f582dfee606527223e410d4c5c64a265d048f6d61589ab9fda2"
   },
   "repository": {
     "status": "OK",
@@ -64,7 +57,7 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 425
+      "files": 426
     },
     {
       "dir": "src/lib",
@@ -72,7 +65,7 @@
     },
     {
       "dir": "project-memory",
-      "files": 111
+      "files": 113
     },
     {
       "dir": "src/components",
@@ -395,6 +388,7 @@
       "ubuntu_apk_bridge",
       "unit_and_time_converter",
       "update_jarvis_settings",
+      "voice_confirm_popup",
       "web_research",
       "world_recall"
     ],
@@ -538,6 +532,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "5bd9b93",
+      "date": "2026-12-06T22:45:16Z",
+      "subject": "feat(permissions): owner UNRESTRICTED zero-click autonomy across UI, desktop, Android & Live Voice (ADR-0015)"
+    },
+    {
       "hash": "b5ff10a",
       "date": "2026-12-06T22:15:14Z",
       "subject": "feat(resilience,updater): automatic background updates and multi-layer fault immunity (ADR-0014)"
@@ -581,20 +580,15 @@
       "hash": "bfd7ef6",
       "date": "2026-12-04T14:14:15Z",
       "subject": "feat(live): glosowe narzedzie sync_google_keys do odswiezania kluczy z konta Google"
-    },
-    {
-      "hash": "464d069",
-      "date": "2026-12-04T13:52:44Z",
-      "subject": "fix(live): usun additionalProperties ze schematow narzedzi Gemini Live (WS 1007)"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-06T22:37:15.566Z",
-      "commit": "b5ff10aa934bfff02c041f6f775a7274c8011ed5",
-      "logPath": "project-memory/reports/logs/secret-scan-20261206T223714Z.log",
+      "finishedAt": "2026-12-06T23:11:52.777Z",
+      "commit": "5bd9b938e402ee3a044c6da7b9c3ccc1394679ba",
+      "logPath": "project-memory/reports/logs/secret-scan-20261206T231152Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
@@ -605,9 +599,9 @@
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-06T22:37:43.597Z",
-      "commit": "b5ff10aa934bfff02c041f6f775a7274c8011ed5",
-      "logPath": "project-memory/reports/logs/lint-20261206T223715Z.log",
+      "finishedAt": "2026-12-06T23:12:23.401Z",
+      "commit": "5bd9b938e402ee3a044c6da7b9c3ccc1394679ba",
+      "logPath": "project-memory/reports/logs/lint-20261206T231152Z.log",
       "summary": {
         "problems": null
       },
@@ -618,12 +612,12 @@
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-06T22:43:50.998Z",
-      "commit": "b5ff10aa934bfff02c041f6f775a7274c8011ed5",
-      "logPath": "project-memory/reports/logs/test-20261206T223743Z.log",
+      "finishedAt": "2026-12-06T23:18:50.653Z",
+      "commit": "5bd9b938e402ee3a044c6da7b9c3ccc1394679ba",
+      "logPath": "project-memory/reports/logs/test-20261206T231223Z.log",
       "summary": {
-        "testFiles": "Test Files  420 passed (420)",
-        "tests": "Tests  3596 passed (3596)"
+        "testFiles": "Test Files  421 passed (421)",
+        "tests": "Tests  3604 passed (3604)"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -632,11 +626,11 @@
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-06T22:44:43.213Z",
-      "commit": "b5ff10aa934bfff02c041f6f775a7274c8011ed5",
-      "logPath": "project-memory/reports/logs/build-20261206T224351Z.log",
+      "finishedAt": "2026-12-06T23:19:44.850Z",
+      "commit": "5bd9b938e402ee3a044c6da7b9c3ccc1394679ba",
+      "logPath": "project-memory/reports/logs/build-20261206T231850Z.log",
       "summary": {
-        "built": "built in 17.18s"
+        "built": "built in 17.98s"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -797,10 +791,18 @@
     ]
   },
   "events": {
-    "total": 86,
-    "valid": 86,
+    "total": 87,
+    "valid": 87,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261206T231954232Z-antigravity-voice-popup-auto-accept-and-live-priority.json",
+        "timestamp": "2026-12-06T23:19:54.232Z",
+        "agent": "antigravity",
+        "taskId": "voice-popup-auto-accept-and-live-priority",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Opcjonalny test manualny na fizycznej maszynie Ubuntu i telefonie Android w sesji Live Voice"
+      },
       {
         "file": "project-memory/events/20261206T224502385Z-antigravity-owner-unrestricted-autonomy-and-gdrive-backup.json",
         "timestamp": "2026-12-06T22:45:02.385Z",
@@ -872,20 +874,12 @@
         "taskId": "jarvis-cloud-desktop-continuation",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Po uzyskaniu logowania Google uruchomić notebook i sparować worker; po skonfigurowaniu tailnetu uruchomić serve-private; ponowić pełny zestaw w spokojnym środowisku."
-      },
-      {
-        "file": "project-memory/events/20261204T141414540Z-antigravity-voice-sync-google-keys-tool.json",
-        "timestamp": "2026-12-04T14:14:14.540Z",
-        "agent": "antigravity",
-        "taskId": "voice-sync-google-keys-tool",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Zainstalowac APK; powiedziec JARVIS-owi 'odswiez klucze'."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261206T224502385Z-antigravity-owner-unrestricted-autonomy-and-gdrive-backup.json",
-    "text": "Przetestować fizyczne działanie trybu UNRESTRICTED na Ubuntu + Android po połączeniu w sieci LAN/Tailscale"
+    "from": "project-memory/events/20261206T231954232Z-antigravity-voice-popup-auto-accept-and-live-priority.json",
+    "text": "Opcjonalny test manualny na fizycznej maszynie Ubuntu i telefonie Android w sesji Live Voice"
   },
   "decisions": [
     {
@@ -962,8 +956,13 @@
       "file": "project-memory/decisions/ADR-0015-owner-unrestricted-autonomy.md",
       "title": "ADR-0015 — Tryb Pełnych Uprawnień Właściciela (`UNRESTRICTED` / Zero-Click)",
       "status": "proposed"
+    },
+    {
+      "file": "project-memory/decisions/ADR-0016-voice-popup-auto-accept-and-live-priority.md",
+      "title": "ADR-0016 — Głosowy Auto-Klikacz Okienek („Potwierdzam → Akceptuj”) i Priorytet Rozmowy na Żywo",
+      "status": "proposed"
     }
   ],
   "failedAttempts": 9,
-  "integrity": "f10af52a1a4542efc5a15b98a9a07eb2c03932e8741b290fa9c9f93f619bffc3"
+  "integrity": "24d5b533003040acd65884f69e29a121dabd8d54c931388324fadd4c4cb1cc7e"
 }

@@ -3185,6 +3185,33 @@ const tools: Tool[] = [
       return buildFeynmanLesson(args);
     },
   },
+  {
+    def: {
+      name: "voice_confirm_popup",
+      description:
+        "Kliknij przycisk Akceptuj / Zezwól / Potwierdź / Tak / OK (lub Anuluj / Odmów) w wyskakującym oknie dialogowym na ekranie Ubuntu, Windows lub Androida albo w aktywnym oknie zgody JARVISA, gdy użytkownik mówi „potwierdzam”, „akceptuj”, „zatwierdź” lub „anuluj”.",
+      input_schema: obj(
+        {
+          decision: { type: "string", enum: ["accept", "cancel"], description: "Decyzja: accept (Akceptuj/Potwierdź/Tak/OK) albo cancel (Anuluj/Odmów)" },
+          button_label: str("Opcjonalna dokładna etykieta przycisku do kliknięcia (np. Akceptuj, Zezwól, Potwierdź)"),
+        },
+        [],
+      ),
+    },
+    run: async (args) => {
+      const a = args as { decision?: "accept" | "cancel"; button_label?: string };
+      const decision: "accept" | "cancel" = a.decision === "cancel" ? "cancel" : "accept";
+      const { tryResolveInAppPopupByVoice, clickExternalPopupByVoice, hasAnyInAppPopupOpen } = await import("./voicePopupClicker");
+      if (hasAnyInAppPopupOpen()) {
+        const resInApp = await tryResolveInAppPopupByVoice(decision === "cancel" ? "anuluj" : "potwierdzam");
+        if (resInApp.handled) {
+          return resInApp.message || (decision === "cancel" ? "Anulowano okno." : "Zatwierdzono okno.");
+        }
+      }
+      const ext = await clickExternalPopupByVoice(decision, { customLabel: a.button_label });
+      return ext.message;
+    },
+  },
 ];
 
 export const toolDefs: ToolDef[] = tools.map((t) => t.def);

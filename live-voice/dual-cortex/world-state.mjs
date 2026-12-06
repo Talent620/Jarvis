@@ -139,6 +139,13 @@ export function resolveDeicticIntent(utterance, snapshot = {}, lastExecution = n
   if (/\b(?:poka[żz]|wylistuj|jakie\s+mam)\s+(?:otwarte\s+)?okna\b/i.test(q)) {
     return { kind: "ubuntu_window_control", action: "list", raw };
   }
+  if (
+    /^(?:potwierdzam|potwierd[źz]|akcept(?:uj[ęe]?)?|zaakceptuj|zatwierd[źz](?:am)?|zgadzam\s+si[ęe])$/.test(q.replace(/[!?.,;:]+/g, " ").trim()) ||
+    /\b(?:kliknij|naci[śs]nij|wci[śs]nij)\s+(?:akcept(?:uj)?|potwierd[źz]|zezw[óo]l|zatwierd[źz]|tak|ok)\b/i.test(q) ||
+    /\b(?:potwierd[źz](?:am)?|zaakceptuj|akceptuj)\s+(?:to\s+)?(?:okn[oa]|okienk[oa]|ten\s+komunikat)\b/i.test(q)
+  ) {
+    return { kind: "ubuntu_window_control", action: "accept_popup", raw };
+  }
   if (/\b(?:zamknij|kliknij\s+ok\s+w)\s+(?:to\s+)?(?:wyskakuj[ąa]ce\s+)?okienk[oa]\b/i.test(q)) {
     return { kind: "ubuntu_window_control", action: "dismiss_popup", raw };
   }

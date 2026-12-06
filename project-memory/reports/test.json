@@ -4,24 +4,22 @@
   "command": "npm test",
   "available": true,
   "unavailableReason": null,
-  "startedAt": "2026-12-06T22:37:43.674Z",
-  "finishedAt": "2026-12-06T22:43:50.998Z",
-  "durationMs": 367324,
-  "commit": "b5ff10aa934bfff02c041f6f775a7274c8011ed5",
+  "startedAt": "2026-12-06T23:12:23.476Z",
+  "finishedAt": "2026-12-06T23:18:50.653Z",
+  "durationMs": 387177,
+  "commit": "5bd9b938e402ee3a044c6da7b9c3ccc1394679ba",
   "branch": "feat/dual-cortex-voice-os",
   "worktreeDirty": true,
-  "worktreeFingerprint": "bc4cbcae5de72c25f494545b14078fb3b64801a5908997e0de9ea103a1017a69",
+  "worktreeFingerprint": "8a4804790d303f582dfee606527223e410d4c5c64a265d048f6d61589ab9fda2",
   "exitCode": 0,
   "signal": null,
   "timedOut": false,
   "spawnError": null,
   "summary": {
-    "testFiles": "Test Files  420 passed (420)",
-    "tests": "Tests  3596 passed (3596)"
+    "testFiles": "Test Files  421 passed (421)",
+    "tests": "Tests  3604 passed (3604)"
   },
   "outputTail": [
-    "    at module.exports (/home/antigravity/Talent620/Jarvis/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)",
-    "    at /home/antigravity/Talent620/Jarvis/node_modules/jsdom/lib/jsdom/browser/Window.js:960:7",
     "    at startGoogleAuth (/home/antigravity/Talent620/Jarvis/src/lib/google.ts:48:17)",
     "    at autoConnect (/home/antigravity/Talent620/Jarvis/src/lib/google.ts:95:5)",
     "    at Module.gmailSend (/home/antigravity/Talent620/Jarvis/src/lib/google.ts:178:23)",
@@ -30,6 +28,8 @@
     "    at /home/antigravity/Talent620/Jarvis/tests/mailer.test.ts:39:15",
     "    at file:///home/antigravity/Talent620/Jarvis/node_modules/@vitest/runner/dist/index.js:533:5",
     "    at runTest (file:///home/antigravity/Talent620/Jarvis/node_modules/@vitest/runner/dist/index.js:1056:11) undefined",
+    "(node:205039) ExperimentalWarning: SQLite is an experimental feature and might change at any time",
+    "(Use `node --trace-warnings ...` to show where the warning was created)",
     "stderr | tests/googleGmail.test.ts > gmailReply — odpowiedź w wątku > gdy Google niepołączone → autonomicznie uruchamia łączenie (a nie suchy błąd)",
     "Error: Not implemented: window.open",
     "    at module.exports (/home/antigravity/Talent620/Jarvis/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)",
@@ -61,5 +61,5 @@
     "stderr | tests/chatsDegrade.test.ts > chats — brak cichej degradacji > gdy wszystkie próby padają → ok=false i warning o pełnej pamięci",
     "[chats] Nie udało się zapisać historii czatu — pamięć (localStorage) pełna."
   ],
-  "logPath": "project-memory/reports/logs/test-20261206T223743Z.log"
+  "logPath": "project-memory/reports/logs/test-20261206T231223Z.log"
 }

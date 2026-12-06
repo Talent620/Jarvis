@@ -1,0 +1,99 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-06T23:19:54.232Z",
+  "taskId": "voice-popup-auto-accept-and-live-priority",
+  "agent": "antigravity",
+  "branch": "feat/dual-cortex-voice-os",
+  "startCommit": "5bd9b93",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Wdrożono głosowy auto-klikacz okienek (potwierdzam/akceptuj -> kliknięcie Akceptuj/Zezwól/Potwierdź/OK w PermissionDialog, OmniPilot, Sentinel oraz oknach OS Ubuntu AT-SPI2 / Windows UIA / Android Accessibility), bezkonfliktową obsługę mikrofonu z LiveOverlay oraz rozszerzono narzędzia desktopowe Gemini Live (ADR-0016).",
+  "changedFiles": [
+    "HANGELOG.md",
+    "live-voice/dual-cortex/executor.mjs",
+    "live-voice/dual-cortex/world-state.mjs",
+    "live-voice/server.mjs",
+    "project-memory/CURRENT_STATE.json",
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/decisions/ADR-0016-voice-popup-auto-accept-and-live-priority.md",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "project-memory/reports/test.json",
+    "src/App.tsx",
+    "src/components/LiveOverlay.tsx",
+    "src/components/PermissionDialog.tsx",
+    "src/lib/changelog.ts",
+    "src/lib/liveVoice.ts",
+    "src/lib/omniPilot.ts",
+    "src/lib/omniReflex.ts",
+    "src/lib/permissions.ts",
+    "src/lib/tools.ts",
+    "src/lib/voiceConsent.ts",
+    "src/lib/voiceLoop.ts",
+    "src/lib/voicePopupClicker.ts",
+    "tests/voicePopupAutoAccept.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npm run memory:check",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "PASS",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "5bd9b938e402ee3a044c6da7b9c3ccc1394679ba",
+      "reportDigest": "0b2a9b90c1e803e321d8d6eb211ddb31e096b6fdef02bde8bfb4f8787ea73562",
+      "finishedAt": "2026-12-06T23:11:52.777Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "5bd9b938e402ee3a044c6da7b9c3ccc1394679ba",
+      "reportDigest": "1624a5816ebf66d2a307d23bd865456585ff5ff630123037b8414d94ff7461c0",
+      "finishedAt": "2026-12-06T23:12:23.401Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu"
+    },
+    {
+      "check": "test",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "5bd9b938e402ee3a044c6da7b9c3ccc1394679ba",
+      "reportDigest": "e6c17b1e6362919f7af047132c8922e94c014fe5a6832cfdb7a7224c75ff15c6",
+      "finishedAt": "2026-12-06T23:18:50.653Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Test Files  421 passed (421) · Tests  3604 passed (3604)"
+    },
+    {
+      "check": "build",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "5bd9b938e402ee3a044c6da7b9c3ccc1394679ba",
+      "reportDigest": "d807d9cf6a7762489aa22a455cb12798552e09eaa336635742eca0c585db36a2",
+      "finishedAt": "2026-12-06T23:19:44.850Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · built in 17.98s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Opcjonalny test manualny na fizycznej maszynie Ubuntu i telefonie Android w sesji Live Voice",
+  "relatedDecisions": [
+    "ADR-0016"
+  ],
+  "redactions": 0
+}

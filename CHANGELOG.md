@@ -5,6 +5,11 @@ Format wg [Keep a Changelog]. Sekcja „Unreleased" = bieżący branch
 
 ## [Unreleased]
 
+### Głosowy Auto-Klikacz Okienek („Potwierdzam → Akceptuj”) & Rozmowa na Żywo (ADR-0016)
+- **Zatwierdzanie dowolnych wyskakujących okien głosem (`src/lib/voicePopupClicker.ts`, `voiceConsent.ts`, `PermissionDialog.tsx`, `LiveOverlay.tsx`, `Dual-Cortex`):**
+  - Słowa *„potwierdzam”*, *„akceptuj”*, *„akcept”*, *„zatwierdź”*, *„zaakceptuj”* zamykają i zatwierdzają zarówno wewnętrzne okna JARVISA (`PermissionDialog`, `OMNI-PILOT`, `Sentinel`, `:3230`), jak i zewnętrzne komunikaty systemowe Ubuntu (`AT-SPI2`) oraz Androida (`Accessibility` / `ADB`) — z bezwzględnym zachowaniem blokady `RiskGuard` na hasła i Polkit.
+  - W otwartej Rozmowie na Żywo (`LiveOverlay`) rozpoznawanie zgody przebiega bez konfliktu dwóch mikrofonów, a `Gemini Live` na pulpicie zyskuje narzędzie `voice_confirm_popup` oraz pełny dostęp do `dual_cortex_execute`, `antigravity_k53_run`, `system_terminal`, `desktop_hotkey`, `desktop_type` i `desktop_click`.
+
 ### Tryb Pełnych Uprawnień Właściciela (`UNRESTRICTED` / Zero-Click, ADR-0015)
 - **Zero klikania „Akceptuj” w całym ekosystemie (`src/lib/permissions.ts`, `src/main.tsx`, `omniPilot.ts`, `foveatedPerception.ts`, `omniSentinel.ts`, `electron/main.cjs`):**
   - Dodano czwarty profil autonomii **`UNRESTRICTED`** (włączany jednorazowo przy starcie przez `ensureOwnerDefaultAutonomy()` z zachowaniem ręcznego przełącznika `Standard → Operator → ⚡ A→Z → 🔓 MAX` na górnym pasku i w Ustawieniach).

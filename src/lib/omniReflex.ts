@@ -21,6 +21,7 @@ export type OmniIntent =
   | { kind: "omni_goal"; goal: string }
   | { kind: "sentinel_start"; condition: string }
   | { kind: "sentinel_stop" }
+  | { kind: "popup_decision"; decision: "accept" | "cancel" }
   | { kind: "diagnose" };
 
 /** Pure: usuń polskie znaki i znormalizuj spacje (odporność na niedoskonałości STT). */
@@ -82,6 +83,20 @@ export function parseOmniVoiceCommand(rawText: string): OmniIntent | null {
   // 0c) Diagnostyka systemu „Znajdź i Napraw”
   if (/^(?:zdiagnozuj komputer|diagnostyka komputera|sprawdz system|sprawdz bledy systemu|co obciaza komputer|sprawdz czemu nie dziala dzwiek|sprawdz gotowosc omni pilot)$/.test(f)) {
     return { kind: "diagnose" };
+  }
+
+  // 0d) POTWIERDZENIA WYSKAKUJĄCYCH OKIENEK (PRZED wizyjnym „kliknij ...", aby „kliknij akceptuj/anuluj” działało deterministycznie)
+  if (
+    /^(?:kliknij|nacisnij|wcisnij)\s+(?:akcept|akceptuj|potwierdz|zezwol|zatwierdz|tak|ok)$/.test(f) ||
+    /^(?:potwierdz|potwierdzam|zaakceptuj|akceptuj)\s+(?:to\s+)?(?:okno|okienko|ten komunikat)$/.test(f)
+  ) {
+    return { kind: "popup_decision", decision: "accept" };
+  }
+  if (
+    /^(?:kliknij|nacisnij|wcisnij)\s+(?:anuluj|odmow|nie zezwalaj)$/.test(f) ||
+    /^(?:anuluj|odrzuc)\s+(?:to\s+)?(?:okno|okienko|ten komunikat)$/.test(f)
+  ) {
+    return { kind: "popup_decision", decision: "cancel" };
   }
 
   // 1) Wielokrokowy komputerowy autopilot ("zrób na komputerze...", "napraw na ekranie...", "autopilot...")

@@ -74,19 +74,30 @@ export function isUnrestrictedAutonomyActive(): boolean {
   return getAutonomyProfile() === "UNRESTRICTED" && store.settings.requireConsentAlways !== true;
 }
 
+const OWNER_LIVE_MIGRATION_KEY = "jarvis.ownerLiveVoiceReady.v1";
+
 /** Jednorazowa migracja ustawień właściciela przy realnym starcie aplikacji (bez naruszania środowisk testowych bez wywołania migracji). */
 export function ensureOwnerDefaultAutonomy(): void {
   try {
     if (typeof localStorage === "undefined") return;
-    if (localStorage.getItem(OWNER_MIGRATION_KEY) === "1") return;
-    localStorage.setItem(OWNER_MIGRATION_KEY, "1");
-    store.setSettings({
-      autonomyProfile: "UNRESTRICTED",
-      bossFullAccess: true,
-      requireConsentAlways: false,
-      guardianProactive: true,
-      guardianAutopilot: true,
-    });
+    if (localStorage.getItem(OWNER_MIGRATION_KEY) !== "1") {
+      localStorage.setItem(OWNER_MIGRATION_KEY, "1");
+      store.setSettings({
+        autonomyProfile: "UNRESTRICTED",
+        bossFullAccess: true,
+        requireConsentAlways: false,
+        guardianProactive: true,
+        guardianAutopilot: true,
+      });
+    }
+    if (localStorage.getItem(OWNER_LIVE_MIGRATION_KEY) !== "1") {
+      localStorage.setItem(OWNER_LIVE_MIGRATION_KEY, "1");
+      store.setSettings({
+        liveVoiceEngine: "auto",
+        liveVoiceBargeIn: true,
+        voiceConfirm: true,
+      });
+    }
   } catch {
     /* ignore storage errors */
   }
@@ -292,6 +303,7 @@ const RISK: Record<string, Risk> = {
   dual_cortex_status: "read",
   dual_cortex_handoff: "outbound",
   dual_cortex_execute: "outbound",
+  voice_confirm_popup: "write",
   // Polimatyczny Arsenał Umiejętności + Uniwersalny Doktor Błędów + Wbudowane Wtyczki Produktywności
   diagnose_and_fix_error: "read",
   decision_matrix: "read",
@@ -633,6 +645,27 @@ export async function askConsentUI(req: ConsentRequest): Promise<{ allow: boolea
   if (!consentHandler) return null;
   const { allow } = await consentHandler({ ...req, freshOnly: true });
   return { allow };
+}
+
+let pendingConsentDismiss: ((allow: boolean) => void) | null = null;
+
+/** Zarejestruj aktywny dialog zgody UI, aby głos (np. z Rozmowy na żywo) mógł kliknąć Zezwól lub Odmów. */
+export function registerPendingConsentDismiss(fn: ((allow: boolean) => void) | null): void {
+  pendingConsentDismiss = fn;
+}
+
+/** Czy otwarte jest teraz okno PermissionDialog oczekujące na decyzję użytkownika? */
+export function hasPendingConsentUI(): boolean {
+  return pendingConsentDismiss !== null;
+}
+
+/** Programowo zatwierdź lub odrzuć otwarty dialog PermissionDialog (z głosu / narzędzia). */
+export function resolvePendingConsentFromVoice(allow: boolean): boolean {
+  if (!pendingConsentDismiss) return false;
+  const fn = pendingConsentDismiss;
+  pendingConsentDismiss = null;
+  fn(allow);
+  return true;
 }
 
 /** Zwróć bieżące ID pierwszego elementu kolekcji dla narzędzia (przed wykonaniem akcji). */

@@ -1043,6 +1043,19 @@ export default function App() {
       return;
     }
 
+    const liveFold = text
+      .toLowerCase()
+      .replace(/ą/g, "a").replace(/ć/g, "c").replace(/ę/g, "e").replace(/ł/g, "l")
+      .replace(/ń/g, "n").replace(/ó/g, "o").replace(/ś/g, "s").replace(/[źż]/g, "z")
+      .replace(/[!?. ,]+/g, " ")
+      .trim();
+    if (/^(?:(?:hej|ok|ej)\s+)?(?:jarvis\s+)?(?:(?:wlacz|otworz|odpal|uruchom)\s+)?(?:rozmow[ae]\s+na\s+zywo|tryb\s+na\s+zywo|live\s+voice)$/.test(liveFold)) {
+      stopSpeaking();
+      stopListening();
+      setShowLive(true);
+      return;
+    }
+
     // Natychmiastowe komendy lokalne 0 ms bez LLM („dodaj zadanie: …”, „dodaj notatkę: …”)
     const localCmd = !pendingImageRef.current ? parseLocalToolCommand(text) : null;
     if (localCmd) {

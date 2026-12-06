@@ -163,14 +163,15 @@ export const LIVE_VOICE_CORE_TOOLS: ReadonlySet<string> = new Set([
   "android_ui_tree", "android_tap_id", "android_type", "android_scroll", "android_back",
   "android_open_app", "android_open_settings", "android_volume", "android_flashlight",
   "android_search", "android_background_mode",
-  "get_jarvis_status", "update_jarvis_settings", "rollback_jarvis_settings", "sync_google_keys",
+  "get_jarvis_status", "update_jarvis_settings", "rollback_jarvis_settings", "sync_google_keys", "voice_confirm_popup",
   "diagnose_and_fix_error", "system_health_repair",
   "decision_matrix", "mental_model_advisor", "financial_calculator", "negotiation_playbook", "feynman_tutor",
 ]);
 
 const LIVE_VOICE_DESKTOP_TOOLS: ReadonlySet<string> = new Set([
   "desktop_launch_app", "desktop_open", "desktop_volume", "desktop_media",
-  "desktop_active_window", "desktop_omni_task",
+  "desktop_active_window", "desktop_omni_task", "desktop_hotkey", "desktop_type", "desktop_click",
+  "dual_cortex_execute", "dual_cortex_handoff", "antigravity_k53_run", "system_terminal",
 ]);
 
 

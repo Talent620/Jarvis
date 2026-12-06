@@ -159,6 +159,7 @@ export interface OmniTaskResult {
 export interface OmniVoiceResult {
   handled: boolean;
   ok?: boolean;
+  blocked?: boolean;
   kind?: OmniIntent["kind"] | "sentinel_decision" | DeicticIntent["kind"];
   text?: string;
   spokenText?: string;
@@ -1670,6 +1671,18 @@ export async function executeOmniVoiceCommand(
         kind: intent.kind,
         text: "⏹ Zatrzymano Strażnika Ekranu.",
         spokenText: "Wyłączam Strażnika Ekranu.",
+      };
+    }
+    case "popup_decision": {
+      const { clickExternalPopupByVoice } = await import("./voicePopupClicker");
+      const res = await clickExternalPopupByVoice(intent.decision, { desktopActuator: act });
+      return {
+        handled: true,
+        ok: res.ok,
+        blocked: res.blocked,
+        kind: intent.kind,
+        text: res.ok ? `✓ ${res.message}` : `⚠ ${res.message}`,
+        spokenText: res.message,
       };
     }
     case "diagnose": {
