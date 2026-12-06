@@ -119,6 +119,16 @@ export const PROFILES: Record<ProviderId, ProviderProfile> = {
     taskModels: { simple: "command-r7b-12-2024", complex: "command-a-03-2025", vision: "command-a-03-2025" },
     discovery: { modelsUrl: "https://api.cohere.com/v1/models", auth: "bearer", browserCors: false },
   },
+  together: {
+    id: "together", costClass: "freemium", privacy: "cloud", keyless: false, keyPrefixes: ["together_", "tgp_"],
+    caps: ["text", "tools", "stream"], visionRouting: false,
+    taskModels: {
+      simple: "meta-llama/Meta-Llama-3.1-8B-Instruct-Turbo",
+      complex: "meta-llama/Llama-3.3-70B-Instruct-Turbo",
+      vision: "meta-llama/Llama-3.3-70B-Instruct-Turbo",
+    },
+    discovery: { modelsUrl: "https://api.together.xyz/v1/models", auth: "bearer", browserCors: false },
+  },
   openrouter: {
     id: "openrouter", costClass: "freemium", privacy: "cloud", keyless: false, keyPrefixes: ["sk-or-"],
     caps: ["text", "vision", "tools", "stream", "web"], visionRouting: true,
@@ -227,6 +237,10 @@ export const MODEL_PRICING: Record<string, ModelPrice> = {
   "moonshotai/kimi-k2-instruct": { in: 1, out: 3 },
   "llama-3.3-70b-versatile": { in: 0.59, out: 0.79 },
   "llama-3.1-8b-instant": { in: 0.05, out: 0.08 },
+  // Together AI Turbo
+  "meta-llama/Llama-3.3-70B-Instruct-Turbo": { in: 0.88, out: 0.88 },
+  "meta-llama/Meta-Llama-3.1-8B-Instruct-Turbo": { in: 0.18, out: 0.18 },
+  "deepseek-ai/DeepSeek-V3": { in: 1.25, out: 1.25 },
 };
 
 /** Ostrożny szacunek dla płatnego modelu bez cennika — NIE zakładamy 0 (inaczej budżet byłby ślepy). */

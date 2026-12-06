@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Codex (OpenAI)
+Comment=OpenAI Codex Developer CLI Workspace
+Exec=bash -c "cd ~/Jarvis && if command -v codex >/dev/null 2>&1; then codex; else echo 'Narzędzie OpenAI Codex CLI nie zostało wykryte w PATH.'; echo 'Sprawdź oficjalną instalację: https://github.com/openai'; read -p 'Naciśnij Enter, aby zamknąć terminal...'; fi"
+Icon=utilities-terminal
+Terminal=true
+Categories=Development;IDE;
+StartupNotify=true

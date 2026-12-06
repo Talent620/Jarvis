@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Gemini AI Studio
+Comment=Google AI Studio & Gemini Programming Dashboard
+Exec=xdg-open https://aistudio.google.com/
+Icon=applications-internet
+Terminal=false
+Categories=Development;
+StartupNotify=true

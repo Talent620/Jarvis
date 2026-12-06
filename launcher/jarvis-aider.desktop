@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Aider (Auto-Accept + Gemini)
+Comment=Aider AI Pair Programming w ~/Jarvis z auto-accept i obsługą Gemini
+Exec=bash -c 'export PATH="$HOME/.local/bin:$PATH"; cd "$HOME/Jarvis"; if ! command -v aider >/dev/null 2>&1; then echo "Instalowanie Aider w ~/.local/bin..."; curl -LsSf https://aider.chat/install.sh | sh; fi; if [ -z "${GEMINI_API_KEY:-}" ]; then echo "Brak zmiennej GEMINI_API_KEY."; xdg-open "https://aistudio.google.com/apikey" >/dev/null 2>&1 || true; read -rsp "Wklej klucz Gemini API z Google AI Studio: " GEMINI_API_KEY; echo; export GEMINI_API_KEY; fi; aider --model gemini/gemini-2.5-flash --yes-always --no-auto-commits'
+Icon=utilities-terminal
+Terminal=true
+Categories=Development;
+StartupNotify=true

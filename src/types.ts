@@ -583,7 +583,7 @@ export interface Settings {
   signatures?: Signature[];
   /** Dusza Marki — opcjonalna, wstrzykiwana do generacji dla spójności (puste = bez zmian). */
   brandKit?: BrandKit;
-  /** Wybrany dostawca AI: "auto" lub konkretny (modal/anthropic/gemini/groq/openrouter/nvidia/github/ollama/webllm). */
+  /** Wybrany dostawca AI: "auto" lub konkretny (modal/anthropic/gemini/groq/together/cerebras/mistral/cohere/openrouter/nvidia/github/ollama/webllm). */
   provider: string;
   /** Klucze API per dostawca (przechowywane lokalnie na urządzeniu). */
   keys: Record<string, string>;

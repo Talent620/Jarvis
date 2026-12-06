@@ -35,9 +35,6 @@ export function isModalReady(s = store.settings): boolean {
 
 // Modal Brain — dedykowany serverless vLLM na Modal (L4 / A10G / A100-80GB, deploy/modal_brain.py)
 // oraz bezpośrednie tunele Google Colab GPU (*.trycloudflare.com / ngrok).
-// Uwaga: tunel Google Colab zawsze wywołujemy BEZPOŚREDNIO (bez BFF /openai), ponieważ
-// allowlista proxy/lib/providers.js dopuszcza wyłącznie modal.run i oficjalne API chmurowe —
-// wysłanie tunelu Colab przez proxyUrl kończyło się HTTP 403 i cichym fallbackiem na innego dostawcę!
 function askModal(ctx: AskCtx) {
   const s = store.settings;
   let useCtx = ctx;
@@ -73,16 +70,11 @@ export function injectNoThink(history: Msg[], model: string): Msg[] {
 }
 
 // Lokalny model (Ollama) — endpoint z ustawień, bez klucza, pełna prywatność.
-// Tuning pod ~4 GB VRAM (Zadanie 4): keep_alive trzyma model w VRAM między turami (mniej
-// przeładowań), options.num_ctx/num_gpu sterują pamięcią i offloadem na GPU.
 function askOllama(ctx: AskCtx) {
   const s = store.settings;
   const base = (s.ollamaUrl || "http://localhost:11434").replace(/\/$/, "");
   const options: Record<string, number> = { num_ctx: s.ollamaNumCtx ?? 4096, num_gpu: s.ollamaNumGpu ?? -1 };
-  if (s.ollamaNumPredict && s.ollamaNumPredict > 0) options.num_predict = s.ollamaNumPredict; // krótsza odpowiedź = szybsza
-  // Tryb szybki: dopnij „/no_think" do ostatniej wiadomości użytkownika — modele rozumujące
-  // (qwen3, deepseek-r1) pomijają wtedy długie „myślenie" i odpowiadają od razu. Dla modeli
-  // bez rozumowania (gemma/llama) nie dokładamy zbędnego tokenu.
+  if (s.ollamaNumPredict && s.ollamaNumPredict > 0) options.num_predict = s.ollamaNumPredict;
   let useCtx = ctx;
   if (s.ollamaNoThink) {
     const h = injectNoThink(ctx.history, ctx.model);
@@ -205,9 +197,8 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
     rank: 45,
     keysUrl: "https://dashboard.cohere.com/api-keys",
     defaultModel: "command-a-03-2025",
-    // API zgodne z OpenAI (endpoint „compatibility"). Wspiera narzędzia (function calling).
     impl: makeOpenAICompatible("https://api.cohere.ai/compatibility/v1/chat/completions"),
-    needsProxy: true, // Cohere zwykle nie wystawia CORS dla przeglądarki — kieruj przez proxy/desktop.
+    needsProxy: true,
     models: [
       { id: "command-a-03-2025", label: "Command A — najmocniejszy" },
       { id: "command-r-plus-08-2024", label: "Command R+ — mocny" },
@@ -288,6 +279,21 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
       { id: "qwen/qwen2.5-coder-32b-instruct", label: "Qwen2.5 Coder 32B" },
     ],
   },
+  together: {
+    id: "together",
+    label: "Together AI (szybkie modele open-source)",
+    rank: 52,
+    keysUrl: "https://api.together.xyz/settings/api-keys",
+    defaultModel: "meta-llama/Llama-3.3-70B-Instruct-Turbo",
+    impl: makeOpenAICompatible("https://api.together.xyz/v1/chat/completions"),
+    needsProxy: true,
+    models: [
+      { id: "meta-llama/Llama-3.3-70B-Instruct-Turbo", label: "Llama 3.3 70B Turbo — szybki, mocny" },
+      { id: "Qwen/Qwen2.5-72B-Instruct-Turbo", label: "Qwen 2.5 72B Turbo" },
+      { id: "deepseek-ai/DeepSeek-V3", label: "DeepSeek V3" },
+      { id: "meta-llama/Meta-Llama-3.1-8B-Instruct-Turbo", label: "Llama 3.1 8B Turbo — najszybszy" },
+    ],
+  },
   ollama: {
     id: "ollama",
     label: "Lokalny model (Ollama — prywatny, offline)",
@@ -295,8 +301,6 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
     keysUrl: "https://ollama.com/library",
     defaultModel: "qwen3.5:4b",
     impl: askOllama,
-    // Katalog pod ~4 GB VRAM (2026) z rolą i ~VRAM @ Q4. To podpowiedzi — realne modele
-    // wykrywa „Odśwież modele z Ollamy" (Settings) z /api/tags. Uncensored zostają na końcu.
     models: [
       { id: "qwen3.5:4b", label: "Qwen3.5 4B — główny mózg agentowy, najlepsze tool-calling (~2.7 GB)" },
       { id: "phi4-mini", label: "Phi-4 mini — rozumowanie/analiza (~2.8 GB)" },
@@ -334,8 +338,6 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
       { id: "mistral-ai/Mistral-Large-2411", label: "Mistral Large" },
     ],
   },
-  // Mózg on-device (WebLLM/MLC) — działa w przeglądarce/APK na WebGPU, bez serwera i bez klucza.
-  // Najniższa ranga: tryb „auto" sięga po niego tylko jako lokalny ogon/awaryjnie (i w trybie prywatnym).
   webllm: {
     id: "webllm",
     label: "On-device (WebLLM — przeglądarka, WebGPU)",
@@ -349,14 +351,6 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
 
 export const PROVIDER_LIST: ProviderMeta[] = Object.values(PROVIDERS);
 
-/**
- * Pure: komunikat „odpowiedział zapasowy mózg" (albo null, gdy failoveru nie było).
- * Jedno źródło tekstu współdzielone przez czat tekstowy i wszystkie tryby głosowe —
- * bez tego każdy ekran wymyślałby własne (i rozjeżdżające się) sformułowanie.
- * NIGDY nie zgaduje przyczyny („był zajęty" itp.) — pokazuje realny, znany powód (fellBackReason,
- * np. „limit/quota", „błąd sieci", „brak klucza") albo, gdy nieznany, zostaje przy neutralnym „nie odpowiedział".
- */
-/** Ludzka (ale zgodna z faktem) etykieta strukturalnej klasy powodu — gdy brak tekstu szczegółu. */
 const FALLBACK_KIND_LABEL: Record<FallbackReasonKind, string> = {
   timeout: "przekroczony czas oczekiwania",
   quota: "limit zapytań/środków",
@@ -378,44 +372,27 @@ export function fallbackNotice(reply: FallbackMeta): string | null {
     : `🔄 Główny mózg nie odpowiedział — odpowiedział zapasowy: ${label}`;
 }
 
-/**
- * Pure: krótka linia DO WYPOWIEDZENIA (bez emoji/nawiasów technicznych) — tryby głosowe,
- * w których użytkownik nie patrzy na ekran, też muszą zauważyć ważne przełączenie.
- */
 export function fallbackVoiceLine(reply: FallbackMeta): string | null {
   if (!reply.fellBack || !reply.via) return null;
   const label = PROVIDERS[reply.via]?.label || reply.via;
   return `Uwaga: główny mózg nie odpowiedział — mówi zapasowy, ${label}.`;
 }
 
-/**
- * Pure: czy OGŁOSIĆ failover teraz? Rozsądny poziom natarczywości: ogłaszamy przy ZMIANIE stanu
- * (wejście w failover albo zmiana zapasowego dostawcy), nie przy każdej kolejnej odpowiedzi tego
- * samego zapasu — inaczej długa rozmowa na zapasie to seria identycznych przerywników.
- * `prevVia` = zapasowy dostawca z poprzedniej odpowiedzi (null, gdy poprzednio bez failoveru).
- */
 export function shouldAnnounceFallback(prevVia: ProviderId | null, reply: FallbackMeta): boolean {
   if (!reply.fellBack || !reply.via) return false;
   return prevVia !== reply.via;
 }
 
-/** Klucze per dostawca przechowywane w ustawieniach. */
 export type ProviderKeys = Record<ProviderId, string>;
 
 export const emptyKeys: ProviderKeys = Object.fromEntries(PROFILE_LIST.map((p) => [p.id, ""])) as ProviderKeys;
 
-/**
- * Tryb „auto": wybiera dostawcę z najwyższą rangą, który ma wpisany klucz.
- * Zwraca też domyślny model tego dostawcy.
- */
 export function autoPick(keys: Record<string, string>): { provider: ProviderId; model: string } | null {
   const candidates = PROVIDER_LIST.filter((p) => keys[p.id]?.trim()).sort((a, b) => b.rank - a.rank);
   const best = candidates[0];
   return best ? { provider: best.id, model: best.defaultModel } : null;
 }
 
-// Modele słabo/nie filtrowane (uncensored / abliterated) — Colab GPU, chmura (OpenRouter) i lokalne (Ollama).
-// Dla nich tryb nieocenzurowany działa realnie (model nie odmawia).
 export const UNCENSORED_MODELS = new Set<string>([
   "cognitivecomputations/dolphin-mistral-24b-venice-edition:free",
   "cognitivecomputations/dolphin-mistral-24b-venice-edition",
@@ -454,15 +431,9 @@ export const UNCENSORED_MODELS = new Set<string>([
 
 const UNCENSORED_ID_RE = /abliterated|uncensored|dolphin|cydonia|rocinante|euryale|lumimaid|valkyrie|skyfall|venice-edition/i;
 
-/** Czy dany model jest nieocenzurowany (Colab GPU, OpenRouter lub lokalna Ollama). */
 export const isUncensored = (model: string): boolean =>
   UNCENSORED_MODELS.has(model) || UNCENSORED_ID_RE.test(String(model || ""));
 
-/**
- * Pure: zwięzłe ikony cech modelu wyłuskane z jego opisu — do CZYTELNEJ listy wyboru
- * (🆓 darmowy · ⚡ szybki · 🧠 mocny · 👁 wizja · 🔓 bez cenzury). Kolejność stała, max kilka.
- * Działa na kuratorowanych etykietach z katalogu (PROVIDERS[...].models[].label).
- */
 export function modelBadges(label: string): string {
   const l = (label || "").toLowerCase();
   const b: string[] = [];
@@ -475,17 +446,13 @@ export function modelBadges(label: string): string {
   return b.join("");
 }
 
-// Krótkie nazwy dostawców — przeniesione do osobnego, bezzależnościowego modułu (unikamy TDZ z cyklu
-// providers↔tools↔brain w rdzeniowych komponentach). Re-eksport dla zgodności importów.
 export { providerShortName } from "../providerNames";
 
-/** Domyślny darmowy model bez cenzury w chmurze (OpenRouter). */
 export const FREE_UNCENSORED = {
   provider: "openrouter" as ProviderId,
   model: "cognitivecomputations/dolphin-mistral-24b-venice-edition:free",
 };
 
-/** Zwraca preferowany model bez cenzury dla danego dostawcy (gdy istnieje w jego katalogu), inaczej null. */
 export function pickUncensoredModelForProvider(provider: ProviderId, preferredModel?: string): string | null {
   if (preferredModel && isUncensored(preferredModel)) return preferredModel;
   if (provider === "openrouter") return FREE_UNCENSORED.model;
@@ -494,8 +461,6 @@ export function pickUncensoredModelForProvider(provider: ProviderId, preferredMo
   return found ? found.id : null;
 }
 
-/** Rozpoznaje dostawcę po formacie klucza (do „wklej dowolny klucz"). */
 export function detectProvider(key: string): ProviderId | null {
-  // AUTOCORE: prefiksy z katalogu. To tylko wskazówka — autocore/discovery potwierdza dostawcę testem endpointu.
   return providerCandidatesByPrefix(key)[0] ?? null;
 }

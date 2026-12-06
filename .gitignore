@@ -50,3 +50,13 @@ config/voice_profiles.json.bak
 __pycache__/
 *.pyc
 
+.aider*
+.env.*
+!.env.example
+data/
+node_modules/
+dist/
+*.db
+*.sqlite
+*.key
+*.pem
