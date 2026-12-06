@@ -25,6 +25,7 @@ import { isShortGreetingOrAck, normalizeMode, routeVoiceIntent } from "./router.
 import { createVoiceToolBridge } from "./tools.mjs";
 import { createTtsEngine } from "./tts.mjs";
 import { StreamingVad } from "./vad.mjs";
+import { createDualCortexEngine } from "./dual-cortex/index.mjs";
 
 const VERSION = "1.1.0";
 const MAX_BODY_BYTES = 2_000_000;
@@ -363,6 +364,13 @@ export function createLiveVoiceServer(opts = {}) {
   const asrEngine = createAsrEngine(profilesConfig.asr, { customTranscribe: opts.customTranscribe });
   const ttsEngine = createTtsEngine(profilesConfig.tts, { customSynthesize: opts.customSynthesize });
   const toolBridge = createVoiceToolBridge({ repoRoot, memoryStore, forgeUrl: opts.forgeUrl || "http://127.0.0.1:3220" });
+  const dualCortex = createDualCortexEngine({
+    repoRoot,
+    toolBridge,
+    basePort: port || 3230,
+    ubuntuDeps: opts.ubuntuDeps,
+    androidDeps: opts.androidDeps,
+  });
 
   let lastMetrics = {
     vadMs: 0,
@@ -781,6 +789,84 @@ export function createLiveVoiceServer(opts = {}) {
         });
       }
 
+      if (req.method === "GET" && pathname === "/api/cortex/state") {
+        const refresh = urlObj.searchParams.get("refresh") === "1";
+        const state = refresh ? await dualCortex.refreshSnapshot({ includeHeavy: false }) : dualCortex.getSnapshot();
+        return replyJson(req, res, 200, { ok: true, state });
+      }
+
+      if (req.method === "POST" && pathname === "/api/cortex/command") {
+        const body = await readJsonBody(req);
+        const text = String(body.text || "").trim();
+        const sid = String(body.sessionId || "rest_api").trim();
+        if (!text) return replyJson(req, res, 400, { ok: false, error: "Brak polecenia tekstowego." });
+        const pendingCfm = toolBridge.getPendingForSession(sid);
+        if (pendingCfm && (VOICE_CONFIRM_YES_RE.test(text) || VOICE_CONFIRM_NO_RE.test(text))) {
+          const approved = VOICE_CONFIRM_YES_RE.test(text);
+          const resCfm = await toolBridge.resolveConfirmation(pendingCfm.confirmationId, approved, {
+            sessionId: sid,
+            requireSessionMatch: true,
+          });
+          const state = await dualCortex.refreshSnapshot({ includeHeavy: false });
+          broadcastCortexState(state);
+          return replyJson(req, res, 200, {
+            ok: Boolean(resCfm.ok),
+            handled: true,
+            result: { ok: resCfm.ok, spokenSummary: resCfm.summary },
+            steps: [],
+            state,
+          });
+        }
+        const steps = [];
+        const resCortex = await dualCortex.tryHandleVoiceTurn(text, {
+          sessionId: sid,
+          emitStep: (ev) => steps.push(ev),
+        });
+        const state = await dualCortex.refreshSnapshot({ includeHeavy: false });
+        broadcastCortexState(state);
+        return replyJson(req, res, 200, {
+          ok: resCortex ? Boolean(resCortex.ok !== false) : false,
+          handled: Boolean(resCortex),
+          result: resCortex,
+          steps,
+          state,
+        });
+      }
+
+      if (req.method === "POST" && pathname === "/api/cortex/handoff") {
+        const body = await readJsonBody(req);
+        const kind = String(body.kind || (/^https?:\/\//i.test(String(body.value || "")) ? "url" : "text"));
+        const targetDevice = body.targetDevice === "ubuntu" ? "ubuntu" : "android";
+        const item = dualCortex.worldState.addDropItem({
+          kind,
+          value: String(body.value || ""),
+          title: String(body.title || ""),
+          sourceDevice: targetDevice === "android" ? "ubuntu" : "android",
+          targetDevice,
+        });
+        if (!item) return replyJson(req, res, 400, { ok: false, error: "Brak treści do przerzucenia." });
+        const bound = server.address();
+        const boundPort = typeof bound === "object" && bound ? bound.port : (port || 3230);
+        item.dropUrl = `http://127.0.0.1:${boundPort}/api/cortex/drop/${item.id}`;
+        let delivery = { ok: true, via: "drop-queue" };
+        if (targetDevice === "android") {
+          delivery = await dualCortex.androidBridge.deliverHandoffToAndroid(item);
+        } else {
+          await dualCortex.ubuntuDriver.writeUbuntuClipboard(item.value);
+          if (item.kind === "url") await dualCortex.ubuntuDriver.openUbuntuUrl(item.value);
+        }
+        const state = dualCortex.getSnapshot();
+        broadcastCortexState(state);
+        return replyJson(req, res, 200, { ok: true, item, delivery, state });
+      }
+
+      const dropMatch = pathname.match(/^\/api\/cortex\/drop\/([^/]+)$/);
+      if (req.method === "GET" && dropMatch) {
+        const item = dualCortex.worldState.getDropItem(decodeURIComponent(dropMatch[1]));
+        if (!item) return replyJson(req, res, 404, { ok: false, error: "Nie znaleziono elementu transferu." });
+        return replyJson(req, res, 200, { ok: true, item });
+      }
+
       return replyJson(req, res, 404, { ok: false, error: "Not found" });
     } catch (err) {
       return replyJson(req, res, 500, { ok: false, error: redactSecrets(err instanceof Error ? err.message : String(err)) });
@@ -790,6 +876,15 @@ export function createLiveVoiceServer(opts = {}) {
   // === Full-Duplex WebSocket Server (/ws/live) ===
   const wss = new WebSocketServer({ noServer: true, maxPayload: 4 * 1024 * 1024 });
   let warmupAbort = null;
+
+  const broadcastCortexState = (statePayload) => {
+    const payload = JSON.stringify({ type: "cortex_state", state: statePayload || dualCortex.getSnapshot() });
+    for (const client of wss.clients) {
+      if (client.readyState === client.OPEN) {
+        try { client.send(payload); } catch { /* ignore */ }
+      }
+    }
+  };
 
   const heartbeatInterval = setInterval(() => {
     for (const client of wss.clients) {
@@ -888,6 +983,7 @@ export function createLiveVoiceServer(opts = {}) {
       activeTurnId += 1;
       assistantSpeaking = false;
       clearPlaybackTail();
+      dualCortex.executor.onBargeIn(sessionId, source);
 
       if (activeAbort) {
         try { activeAbort.abort(); } catch { /* ignore */ }
@@ -982,9 +1078,49 @@ export function createLiveVoiceServer(opts = {}) {
         provider: route.profile.provider,
       });
 
-      // 5) Wykrywanie narzędzi Jarvisa + TWARDA BRAMKA POTWIERDZENIA
+      // 5) Dual-Cortex (Ubuntu + Android OS/GUI/Audio/Handoff/Course-Correction) + narzędzia Jarvisa
       let toolContext = "";
-      const toolIntent = toolBridge.detectVoiceToolIntent(cleanText);
+      const cortexOutcome = await dualCortex.tryHandleVoiceTurn(cleanText, {
+        sessionId,
+        signal: abortCtrl.signal,
+        emitStep: (ev) => sendEvent({ type: "cortex_step", turnId, ...ev }),
+      });
+      if (cortexOutcome) {
+        if ((abortCtrl.signal.aborted && !cortexOutcome.aborted) || turnId !== activeTurnId) return;
+        broadcastCortexState();
+        if (cortexOutcome.requiresConfirmation && cortexOutcome.ticket) {
+          sendEvent({ type: "tool_confirmation_required", turnId, ...cortexOutcome.ticket });
+          await speakDirectReply(turnId, cortexOutcome.spokenSummary, abortCtrl.signal, {
+            mode: route.mode,
+            model: "security_gate",
+            turnStart,
+            vadMs,
+            asrMs,
+          });
+          return;
+        }
+        sendEvent({
+          type: "tool_result",
+          turnId,
+          ok: cortexOutcome.ok !== false,
+          tool: "dual_cortex",
+          summary: cortexOutcome.spokenSummary,
+          data: cortexOutcome.data,
+        });
+        if (cortexOutcome.directSpeak) {
+          await speakDirectReply(turnId, cortexOutcome.spokenSummary, abortCtrl.signal, {
+            mode: route.mode,
+            model: "dual_cortex",
+            turnStart,
+            vadMs,
+            asrMs,
+          });
+          return;
+        }
+        toolContext = cortexOutcome.toolContext || cortexOutcome.spokenSummary || "";
+      }
+
+      const toolIntent = cortexOutcome ? null : toolBridge.detectVoiceToolIntent(cleanText);
       if (toolIntent) {
         if (toolIntent.requiresConfirmation) {
           const ticket = toolBridge.createConfirmation(toolIntent, sessionId);
@@ -1269,6 +1405,9 @@ export function createLiveVoiceServer(opts = {}) {
       tts: ttsEngine.capabilities,
     });
 
+    let registeredPeerId = null;
+    sendEvent({ type: "cortex_state", state: dualCortex.getSnapshot() });
+
     ws.on("message", async (data, isBinary) => {
       try {
         if (isBinary) {
@@ -1301,6 +1440,68 @@ export function createLiveVoiceServer(opts = {}) {
 
         const msg = JSON.parse(data.toString("utf8"));
         switch (msg.type) {
+          case "peer_hello": {
+            const peerId = String(msg.peerId || `${msg.role || "peer"}_${sessionId}`).slice(0, 80);
+            registeredPeerId = peerId;
+            dualCortex.androidBridge.registerPeer(
+              peerId,
+              {
+                role: msg.role || "mobile-pwa",
+                sessionId,
+                deviceName: msg.deviceName,
+                capabilities: msg.capabilities,
+                batteryPct: msg.batteryPct,
+                activeApp: msg.activeApp,
+                activeUrl: msg.activeUrl,
+                clipboard: msg.clipboard,
+                compactTree: msg.compactTree,
+              },
+              sendEvent,
+            );
+            const snap = await dualCortex.refreshSnapshot({ includeHeavy: false });
+            broadcastCortexState(snap);
+            break;
+          }
+
+          case "peer_state_sync":
+            if (registeredPeerId) {
+              dualCortex.androidBridge.updatePeerState(registeredPeerId, msg);
+              const snap = await dualCortex.refreshSnapshot({ includeHeavy: false });
+              broadcastCortexState(snap);
+            }
+            break;
+
+          case "peer_rpc_result":
+            dualCortex.androidBridge.resolvePeerRpc(msg.requestId, msg.result || { ok: Boolean(msg.ok), error: msg.error });
+            break;
+
+          case "cortex_handoff": {
+            const targetDevice = msg.targetDevice === "ubuntu" ? "ubuntu" : "android";
+            const item = dualCortex.worldState.addDropItem({
+              kind: String(msg.kind || (/^https?:\/\//i.test(String(msg.value || "")) ? "url" : "text")),
+              value: String(msg.value || ""),
+              title: String(msg.title || ""),
+              sourceDevice: targetDevice === "android" ? "ubuntu" : "android",
+              targetDevice,
+            });
+            if (item) {
+              if (targetDevice === "android") {
+                await dualCortex.androidBridge.deliverHandoffToAndroid(item, { sessionId });
+              } else {
+                await dualCortex.ubuntuDriver.writeUbuntuClipboard(item.value);
+                if (item.kind === "url") await dualCortex.ubuntuDriver.openUbuntuUrl(item.value);
+              }
+              const snap = dualCortex.getSnapshot();
+              broadcastCortexState(snap);
+            }
+            break;
+          }
+
+          case "emergency_stop":
+            triggerBargeIn("emergency_stop");
+            sendEvent({ type: "cortex_step", turnId: activeTurnId, phase: "stop", kind: "emergency_stop", detail: "Awaryjny STOP wykonany.", ok: true, at: Date.now() });
+            break;
+
           case "config":
             if (msg.mode) requestedMode = normalizeMode(msg.mode).toLowerCase();
             if (typeof msg.persona === "string" && msg.persona.trim()) {
@@ -1419,6 +1620,11 @@ export function createLiveVoiceServer(opts = {}) {
     });
 
     ws.on("close", () => {
+      if (registeredPeerId) {
+        dualCortex.androidBridge.unregisterPeer(registeredPeerId);
+        registeredPeerId = null;
+        broadcastCortexState();
+      }
       clearPlaybackTail();
       if (activeAbort) {
         try { activeAbort.abort(); } catch { /* ignore */ }

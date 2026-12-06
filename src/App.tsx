@@ -30,6 +30,7 @@ const GrowthDayPanel = lazy(() => import("./components/GrowthDayPanel"));
 const GoalStatusPanel = lazy(() => import("./components/GoalStatusPanel"));
 const ForgeWorkspace = lazy(() => import("./components/ForgeWorkspace"));
 const AntigravityK53Panel = lazy(() => import("./components/AntigravityK53Panel"));
+const DualCortexCockpit = lazy(() => import("./components/DualCortexCockpit"));
 const UpdateModal = lazy(() => import("./components/UpdateModal"));
 const FlowCockpit = lazy(() => import("./components/FlowCockpit"));
 const GuardianSoulModal = lazy(() => import("./components/GuardianSoulModal"));
@@ -335,6 +336,7 @@ export default function App() {
   const showGoalStatus = route.screen === "goalStatus"; const setShowGoalStatus = screenSetter("goalStatus");
   const showForge = route.screen === "forge"; const setShowForge = screenSetter("forge");
   const showAntigravity = route.screen === "antigravity"; const setShowAntigravity = screenSetter("antigravity");
+  const showDualCortex = route.screen === "dual-cortex"; const setShowDualCortex = screenSetter("dual-cortex");
   const showUpdate = route.screen === "update"; const setShowUpdate = screenSetter("update");
   const showFlow = route.screen === "flow"; const setShowFlow = screenSetter("flow");
   const showSoul = route.screen === "soul"; const setShowSoul = screenSetter("soul");
@@ -508,6 +510,7 @@ export default function App() {
       open("goalStatus", "Cele (autonomia)", "🎯", "cele postep autonomia zatrzymaj wznow anuluj trwaly cel status"),
       open("forge", "Jarvis Forge — autonomiczne programowanie", "⚒", "forge kod programowanie agent repo testy debug naprawa git"),
       open("antigravity", "Antigravity K53 — agent + sterowanie laptopem", "🤖", "antigravity agy k53 asus qemu sterowanie laptopem mcp"),
+      open("dual-cortex", "Dual-Cortex — Sterowanie Ubuntu + Telefonem", "📡", "dual cortex ubuntu android wayland at-spi2 pipewire sluchawki bluetooth whatsapp handoff"),
       open("flow", "JARVIS Flow — Reżyser Skupienia", "⚡", "flow skupienie pomodoro focus parking mysli dzwiek szum alpha"),
       open("soul", "Anioł Stróż & Kompas Życia", "🪽", "aniol stroz kompas zycia wartosci przymierze skarbiec zwyciestw kapsula czasu oddech motywacja"),
       open("update", "Aktualizuj JARVIS (Ubuntu / Windows / Android)", "⬇", "aktualizuj aktualizacja pobierz appimage deb exe apk ota nowa wersja"),
@@ -3788,6 +3791,7 @@ export default function App() {
             onGoal={() => setShowGoal(true)}
             onForge={() => setShowForge(true)}
             onAntigravity={() => setShowAntigravity(true)}
+            onDualCortex={() => setShowDualCortex(true)}
             onFlow={() => setShowFlow(true)}
             onSoul={() => setShowSoul(true)}
             onGalaxy={() => setShowGalaxy(true)}
@@ -3949,6 +3953,15 @@ export default function App() {
       {showAntigravity && (
         <ScreenBoundary name="Antigravity K53" onBack={() => setShowAntigravity(false)}>
           <AntigravityK53Panel onClose={() => setShowAntigravity(false)} />
+        </ScreenBoundary>
+      )}
+      {showDualCortex && (
+        <ScreenBoundary name="Dual-Cortex" onBack={() => setShowDualCortex(false)}>
+          <DualCortexCockpit
+            onClose={() => setShowDualCortex(false)}
+            onOpenQrPair={() => { setShowDualCortex(false); setShowUbuntuQr(true); }}
+            onOpenLiveVoice={() => { setShowDualCortex(false); setShowLive(true); }}
+          />
         </ScreenBoundary>
       )}
       {showUpdate && (

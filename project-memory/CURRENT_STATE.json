@@ -1,19 +1,20 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-06T21:00:30.833Z",
+  "generatedAt": "2026-12-06T21:41:20.496Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "55be820ab65bb344c3e72a0c2159425887a17f59",
-    "shortCommit": "55be820",
-    "branch": "feat/antigravity-k53-laptop",
+    "commit": "4efd972044df7ae9007d49ebc444e2cddc8f14e8",
+    "shortCommit": "4efd972",
+    "branch": "feat/dual-cortex-voice-os",
     "dirty": true,
     "changes": [
       "M CHANGELOG.md",
       " M electron-builder.json",
-      " M electron/launch-app.cjs",
-      " M electron/main.cjs",
-      " M electron/preload.cjs",
+      " M electron/desktop-pilot.cjs",
+      " M live-voice/server.mjs",
+      " M live-voice/tools.mjs",
+      " M package.json",
       " M project-memory/CURRENT_STATE.json",
       " M project-memory/CURRENT_STATE.md",
       " M project-memory/reports/build.json",
@@ -23,22 +24,27 @@
       " M src/App.tsx",
       " M src/components/More.tsx",
       " M src/lib/centerModel.ts",
-      " M src/lib/desktop.ts",
+      " M src/lib/jarvisLiveClient.ts",
       " M src/lib/navIntent.ts",
       " M src/lib/permissions.ts",
       " M src/lib/readinessGate.ts",
       " M src/lib/selfManifest.ts",
       " M src/lib/toolSelector.ts",
       " M src/lib/tools.ts",
-      "?? electron/antigravity-k53.cjs",
-      "?? project-memory/events/20261206T210030553Z-antigravity-antigravity-k53-laptop.json",
-      "?? scripts/agy-compat-wrapper.sh",
-      "?? scripts/laptop-mcp-server.mjs",
-      "?? src/components/AntigravityK53Panel.tsx",
-      "?? src/lib/antigravityK53.ts",
-      "?? tests/antigravityK53.test.ts"
+      "?? deploy/systemd/jarvis-dual-cortex.service",
+      "?? live-voice/dual-cortex/android-bridge.mjs",
+      "?? live-voice/dual-cortex/executor.mjs",
+      "?? live-voice/dual-cortex/index.mjs",
+      "?? live-voice/dual-cortex/ubuntu-driver.mjs",
+      "?? live-voice/dual-cortex/world-state.mjs",
+      "?? project-memory/decisions/ADR-0013-dual-cortex-ubuntu-android.md",
+      "?? project-memory/events/20261206T214120239Z-antigravity-dual-cortex-ubuntu-android.json",
+      "?? scripts/jarvis-dual-cortex.sh",
+      "?? src/components/DualCortexCockpit.tsx",
+      "?? src/lib/dualCortexClient.ts",
+      "?? tests/dualCortex.test.ts"
     ],
-    "worktreeFingerprint": "163d2a0d3af0661c484047ac5834c83270470e5edf028ff4dcbce7493b171c12"
+    "worktreeFingerprint": "fc516673c9c72210c2942358bf4c0f5fd1157af0c0bc6f0198e1ba682de91554"
   },
   "repository": {
     "status": "OK",
@@ -60,19 +66,19 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 422
+      "files": 423
     },
     {
       "dir": "src/lib",
-      "files": 351
+      "files": 352
     },
     {
       "dir": "project-memory",
-      "files": 106
+      "files": 107
     },
     {
       "dir": "src/components",
-      "files": 96
+      "files": 97
     },
     {
       "dir": "android",
@@ -84,7 +90,7 @@
     },
     {
       "dir": "scripts",
-      "files": 31
+      "files": 33
     },
     {
       "dir": "(root)",
@@ -92,7 +98,7 @@
     },
     {
       "dir": "electron",
-      "files": 27
+      "files": 28
     },
     {
       "dir": "ios",
@@ -219,7 +225,8 @@
       "Grok (xAI), Gemini AI Studio (wielokluczowy Live Audio & Flash-Lite), Modal 72B/Voice, Google Colab GPU i OpenRouter",
       "Dysk Google — Prywatna Baza Wiedzy JARVIS (listowanie, wyszukiwanie, odczyt Docs/Sheets/TXT/MD i szybki lokalny cache RAG)",
       "Bi-Temporal Core Memory + MCP Bridge",
-      "Antigravity K53 w JARVIS (emulacja QEMU dla CPU bez AVX/AES/PCLMULQDQ jak ASUS K53TK + limit RAM + sterowanie laptopem MCP jarvis-laptop)"
+      "Antigravity K53 w JARVIS (emulacja QEMU dla CPU bez AVX/AES/PCLMULQDQ jak ASUS K53TK + limit RAM + sterowanie laptopem MCP jarvis-laptop)",
+      "JARVIS Dual-Cortex (autonomiczne sterowanie Ubuntu 24.04 Wayland/X11/AT-SPI2/DBus/PipeWire + Android WS Peer RPC/ADB, wspólny schowek/transfer i korekta kursu Barge-In)"
     ],
     "tools": [
       "add_calendar_event",
@@ -293,6 +300,9 @@
       "desktop_windows_list",
       "dev_codec_inspector",
       "diagnose_and_fix_error",
+      "dual_cortex_execute",
+      "dual_cortex_handoff",
+      "dual_cortex_status",
       "expert_council",
       "feynman_tutor",
       "finance_add_project",
@@ -435,6 +445,7 @@
     "jarvis:start",
     "jarvis:cloud-desktop",
     "jarvis:start:apk",
+    "dual-cortex",
     "jarvis:shortcut",
     "jarvis:colab",
     "tools:verify",
@@ -529,6 +540,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "4efd972",
+      "date": "2026-12-06T21:00:44Z",
+      "subject": "feat(desktop): run Antigravity inside JARVIS with ASUS K53TK QEMU compat + laptop MCP control"
+    },
+    {
       "hash": "55be820",
       "date": "2026-12-06T20:08:17+01:00",
       "subject": "Merge pull request #8 from Talent620/codex/jarvis-cloud-desktop"
@@ -572,20 +588,15 @@
       "hash": "43e088a",
       "date": "2026-12-04T13:16:37Z",
       "subject": "feat(live): Gemini Live z auto-sync 8 kluczy Google, rotacja limitow i HUD TTFA"
-    },
-    {
-      "hash": "ffdee53",
-      "date": "2026-12-04T12:26:08Z",
-      "subject": "feat(live): Gemini Native Audio jako glowny silnik rozmowy + wznawianie sesji i hybrydowe domykanie tur"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-06T20:53:07.203Z",
-      "commit": "55be820ab65bb344c3e72a0c2159425887a17f59",
-      "logPath": "project-memory/reports/logs/secret-scan-20261206T205306Z.log",
+      "finishedAt": "2026-12-06T21:33:44.770Z",
+      "commit": "4efd972044df7ae9007d49ebc444e2cddc8f14e8",
+      "logPath": "project-memory/reports/logs/secret-scan-20261206T213344Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
@@ -596,9 +607,9 @@
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-06T20:53:33.291Z",
-      "commit": "55be820ab65bb344c3e72a0c2159425887a17f59",
-      "logPath": "project-memory/reports/logs/lint-20261206T205307Z.log",
+      "finishedAt": "2026-12-06T21:34:13.168Z",
+      "commit": "4efd972044df7ae9007d49ebc444e2cddc8f14e8",
+      "logPath": "project-memory/reports/logs/lint-20261206T213344Z.log",
       "summary": {
         "problems": null
       },
@@ -609,12 +620,12 @@
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-06T20:59:28.601Z",
-      "commit": "55be820ab65bb344c3e72a0c2159425887a17f59",
-      "logPath": "project-memory/reports/logs/test-20261206T205333Z.log",
+      "finishedAt": "2026-12-06T21:40:14.200Z",
+      "commit": "4efd972044df7ae9007d49ebc444e2cddc8f14e8",
+      "logPath": "project-memory/reports/logs/test-20261206T213413Z.log",
       "summary": {
-        "testFiles": "Test Files  417 passed (417)",
-        "tests": "Tests  3567 passed (3567)"
+        "testFiles": "Test Files  418 passed (418)",
+        "tests": "Tests  3582 passed (3582)"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -623,11 +634,11 @@
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-06T21:00:19.246Z",
-      "commit": "55be820ab65bb344c3e72a0c2159425887a17f59",
-      "logPath": "project-memory/reports/logs/build-20261206T205928Z.log",
+      "finishedAt": "2026-12-06T21:41:04.714Z",
+      "commit": "4efd972044df7ae9007d49ebc444e2cddc8f14e8",
+      "logPath": "project-memory/reports/logs/build-20261206T214014Z.log",
       "summary": {
-        "built": "built in 16.43s"
+        "built": "built in 16.32s"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -788,10 +799,18 @@
     ]
   },
   "events": {
-    "total": 83,
-    "valid": 83,
+    "total": 84,
+    "valid": 84,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261206T214120239Z-antigravity-dual-cortex-ubuntu-android.json",
+        "timestamp": "2026-12-06T21:41:20.239Z",
+        "agent": "antigravity",
+        "taskId": "dual-cortex-ubuntu-android",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Przetestować fizyczne parowanie telefonu po LAN/Tailscale i opcjonalnie skonfigurować uinput (--setup-uinput) na docelowym laptopie z sesją Wayland"
+      },
       {
         "file": "project-memory/events/20261206T210030553Z-antigravity-antigravity-k53-laptop.json",
         "timestamp": "2026-12-06T21:00:30.553Z",
@@ -863,20 +882,12 @@
         "taskId": "gemini-live-stale-key-resync",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Zainstalowac APK i sprawdzic Gemini Live."
-      },
-      {
-        "file": "project-memory/events/20261204T131636283Z-antigravity-gemini-live-api-and-hud-integration.json",
-        "timestamp": "2026-12-04T13:16:36.283Z",
-        "agent": "antigravity",
-        "taskId": "gemini-live-api-and-hud-integration",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Zainstalowac nowy APK i sprawdzic plakietke Gemini Live oraz TTFA na telefonie."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261206T210030553Z-antigravity-antigravity-k53-laptop.json",
-    "text": "Otworzyć PR feat/antigravity-k53-laptop -> main i zweryfikować CI (Tests + Build Ubuntu)"
+    "from": "project-memory/events/20261206T214120239Z-antigravity-dual-cortex-ubuntu-android.json",
+    "text": "Przetestować fizyczne parowanie telefonu po LAN/Tailscale i opcjonalnie skonfigurować uinput (--setup-uinput) na docelowym laptopie z sesją Wayland"
   },
   "decisions": [
     {
@@ -938,8 +949,13 @@
       "file": "project-memory/decisions/ADR-0012-staged-readiness-gate-and-zero-key-ai.md",
       "title": "ADR-0012: Wieloetapowa Bramka Gotowości (`ReadinessGate`), blokada niepodpiętych modułów i bezkluczowe wbudowane AI",
       "status": "proposed"
+    },
+    {
+      "file": "project-memory/decisions/ADR-0013-dual-cortex-ubuntu-android.md",
+      "title": "ADR-0013: JARVIS Dual-Cortex — Autonomiczny Głosowy System Operacyjny (Ubuntu 24.04 + Android)",
+      "status": "proposed"
     }
   ],
   "failedAttempts": 9,
-  "integrity": "b0f625f1ebcfd634642cda8490249cd047bf49188f2a3e6a33d109bae1120b38"
+  "integrity": "dd94549d4fcc811a92ae3eafec77cb0b6bce21ff3f46563033f7a8c4a5c748b1"
 }

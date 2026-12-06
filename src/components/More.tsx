@@ -33,6 +33,7 @@ import {
   Monitor,
   Orbit,
   Palette,
+  Radio,
   Receipt,
   Search,
   Send,
@@ -67,6 +68,7 @@ const ICON_BY_ID: Record<string, LucideIcon> = {
   soul: HeartHandshake,
   forge: Hammer,
   antigravity: Terminal,
+  "dual-cortex": Radio,
   flow: Zap,
   integrations: Blocks,
   update: Download,
@@ -144,6 +146,7 @@ export default function More({
   onGoal,
   onForge,
   onAntigravity,
+  onDualCortex,
   onFlow,
   onSoul,
   onGalaxy,
@@ -194,6 +197,7 @@ export default function More({
   onGoal: () => void;
   onForge?: () => void;
   onAntigravity?: () => void;
+  onDualCortex?: () => void;
   onFlow?: () => void;
   onSoul?: () => void;
   onGalaxy?: () => void;
@@ -256,6 +260,7 @@ export default function More({
     ...(onSoul ? [{ id: "soul", name: "Anioł Stróż", desc: "Kompas Życia, 7 filarów, Przymierze, Skarbiec Zwycięstw i Oddech", fn: onSoul }] : []),
     ...(onForge ? [{ id: "forge", name: "Jarvis Forge", desc: "Autonomiczny inżynier: buduj, naprawiaj, testuj (0 USD)", fn: onForge }] : []),
     ...(onAntigravity ? [{ id: "antigravity", name: "Antigravity K53", desc: "Google Antigravity w JARVIS (ASUS K53TK QEMU + sterowanie laptopem MCP)", fn: onAntigravity }] : []),
+    ...(onDualCortex ? [{ id: "dual-cortex", name: "Dual-Cortex", desc: "Głosowe sterowanie Ubuntu (Wayland/AT-SPI2) + Telefonem Android + Słuchawki BT", fn: onDualCortex }] : []),
     ...(onFlow ? [{ id: "flow", name: "Tryb Flow", desc: "Reżyser skupienia: sprinty, Parking Myśli, dźwięk offline", fn: onFlow }] : []),
     ...(onUpdate ? [{ id: "update", name: "Aktualizuj JARVIS", desc: "1-klik pobierania + Ubuntu .AppImage/.deb, Windows .exe, Android .apk", fn: onUpdate }] : []),
     { id: "boss", name: "Szef", desc: "Agent głosowy: zrób za mnie, napraw, doradź", fn: onBoss },

@@ -49,6 +49,7 @@
     "jarvis:start": "bash scripts/start-jarvis-live.sh",
     "jarvis:cloud-desktop": "bash scripts/jarvis-cloud-desktop.sh",
     "jarvis:start:apk": "bash scripts/start-jarvis-live.sh --lan",
+    "dual-cortex": "bash scripts/jarvis-dual-cortex.sh",
     "jarvis:shortcut": "bash scripts/start-jarvis-live.sh --install-shortcut",
     "jarvis:colab": "bash scripts/connect-colab.sh",
     "tools:verify": "node scripts/verify-workspace-tools.cjs",

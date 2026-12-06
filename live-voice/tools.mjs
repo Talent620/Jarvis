@@ -191,6 +191,11 @@ export function detectVoiceToolIntent(text) {
 
 export function createVoiceToolBridge({ repoRoot, memoryStore, forgeUrl = "http://127.0.0.1:3220" }) {
   const pendingConfirmations = new Map();
+  let customConfirmHandler = null;
+
+  function setCustomConfirmHandler(fn) {
+    customConfirmHandler = typeof fn === "function" ? fn : null;
+  }
 
   function pruneExpired() {
     const now = Date.now();
@@ -458,6 +463,11 @@ export function createVoiceToolBridge({ repoRoot, memoryStore, forgeUrl = "http:
       }
     }
 
+    if (customConfirmHandler && String(ticket.tool || "").startsWith("cortex_")) {
+      const handled = await customConfirmHandler(ticket);
+      if (handled) return handled;
+    }
+
     return {
       ok: true,
       approved: true,
@@ -472,5 +482,6 @@ export function createVoiceToolBridge({ repoRoot, memoryStore, forgeUrl = "http:
     getPendingForSession,
     executeSafeTool,
     resolveConfirmation,
+    setCustomConfirmHandler,
   };
 }

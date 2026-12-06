@@ -747,6 +747,59 @@ const tools: Tool[] = [
   },
   {
     def: {
+      name: "dual_cortex_status",
+      description:
+        "Pobierz połączoną świadomość sytuacyjną Dual-Cortex: sesja Ubuntu (Wayland/X11, Audio PipeWire, słuchawki, otwarte okna, aktywne okno, błędy) + podłączony telefon Android (WS Peer / ADB, aktywna aplikacja).",
+      input_schema: obj({}),
+    },
+    run: async () => {
+      const { fetchDualCortexState } = await import("./dualCortexClient");
+      const st = await fetchDualCortexState(true);
+      if (!st) return "Brak połączenia z serwerem JARVIS Live (:3230). Uruchom `./scripts/jarvis-dual-cortex.sh start`.";
+      return JSON.stringify(st, null, 2);
+    },
+  },
+  {
+    def: {
+      name: "dual_cortex_handoff",
+      description:
+        "Natychmiast przerzuć link lub tekst między komputerem Ubuntu a telefonem Android (np. „przerzuć to co mam otwarte na kompie na telefon” lub z telefonu na Ubuntu).",
+      input_schema: obj({
+        value: str("Treść lub URL do przerzucenia"),
+        title: str("Opcjonalny tytuł elementu"),
+        targetDevice: str("Urządzenie docelowe: 'android' (domyślnie) lub 'ubuntu'"),
+      }, ["value"]),
+    },
+    run: async ({ value, title, targetDevice }) => {
+      const { pushCrossDeviceHandoff } = await import("./dualCortexClient");
+      const target = targetDevice === "ubuntu" ? "ubuntu" : "android";
+      const res = await pushCrossDeviceHandoff({
+        value: String(value || ""),
+        title: title ? String(title) : undefined,
+        targetDevice: target,
+      });
+      if (!res.ok) return `❌ Błąd transferu Dual-Cortex: ${res.error || "nieznany błąd"}`;
+      return `✅ Przerzucono do ${target === "android" ? "telefonu Android" : "komputera Ubuntu"}: ${String(value || "").slice(0, 120)}`;
+    },
+  },
+  {
+    def: {
+      name: "dual_cortex_execute",
+      description:
+        "Wykonaj potoczne polskie polecenie na Ubuntu lub Androidzie przez Dual-Cortex (Wayland/AT-SPI2/systemd/audio/okna/projekty lub telefon Android + korekta kursu w locie).",
+      input_schema: obj({
+        command: str("Naturalne polecenie (np. 'ogarnij ten błąd co wyskoczył na Ubuntu', 'znajdź ostatni projekt i odpal go', 'przełącz na drugie okno')"),
+      }, ["command"]),
+    },
+    run: async ({ command }) => {
+      const { sendDualCortexCommand } = await import("./dualCortexClient");
+      const res = await sendDualCortexCommand(String(command || ""));
+      if (!res.ok) return `❌ Dual-Cortex: ${res.error || res.result?.spokenSummary || "nie udało się wykonać polecenia"}`;
+      return res.result?.spokenSummary || "✅ Wykonano przez Dual-Cortex.";
+    },
+  },
+  {
+    def: {
       name: "make_call",
       description: "Zadzwoń bezpośrednio na podany numer telefonu (od A do Z na Androidzie; fallback: otwiera klawiaturę telefonu).",
       input_schema: obj({ number: str("Numer telefonu") }, ["number"]),

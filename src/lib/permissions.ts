@@ -13,7 +13,7 @@ const OPERATOR_SAFE_OUTBOUND = new Set([
   "android_open_app", "android_open_settings", "android_scroll", "android_back", "android_global", "android_search",
   "desktop_launch_app", "desktop_open", "desktop_volume", "desktop_media",
   "desktop_cursor_move", "desktop_scroll", "desktop_windows_list", "desktop_window_focus",
-  "desktop_sentinel_start",
+  "desktop_sentinel_start", "dual_cortex_handoff",
 ]);
 
 // Osobiste akcje telefonu i produktywności wykonywane od A do Z bez popupów w trybie FULL
@@ -42,7 +42,7 @@ const CRITICAL_RISKGUARD_TOOLS = new Set([
   "clear_tally", "desktop_power", "desktop_omni_task", "run_automation",
   "system_terminal", "system_git", "system_docker", "system_http_request", "system_files_write", "system_generate_tool", "system_generated_tool",
   "autopilot_run", "autopilot_decide", "autopilot_rollback",
-  "antigravity_k53_setup", "antigravity_k53_run",
+  "antigravity_k53_setup", "antigravity_k53_run", "dual_cortex_execute",
 ]);
 
 /** Zwróć aktywny profil autonomii (domyślnie STANDARD). */
@@ -246,6 +246,9 @@ const RISK: Record<string, Risk> = {
   antigravity_k53_status: "read",
   antigravity_k53_setup: "outbound",
   antigravity_k53_run: "outbound",
+  dual_cortex_status: "read",
+  dual_cortex_handoff: "outbound",
+  dual_cortex_execute: "outbound",
   // Polimatyczny Arsenał Umiejętności + Uniwersalny Doktor Błędów + Wbudowane Wtyczki Produktywności
   diagnose_and_fix_error: "read",
   decision_matrix: "read",
@@ -323,7 +326,7 @@ const ALWAYS_CONFIRM = new Set([
   "salesos_push", "salesos_set_status", "gcal_add", "run_automation",
   "system_terminal", "system_git", "system_docker", "system_http_request", "system_files_write", "system_generate_tool", "system_generated_tool",
   "autopilot_run", "autopilot_decide", "autopilot_rollback",
-  "antigravity_k53_setup", "antigravity_k53_run",
+  "antigravity_k53_setup", "antigravity_k53_run", "dual_cortex_execute",
 ]);
 export function requiresFreshConsent(tool: string): boolean {
   return ALWAYS_CONFIRM.has(tool) || store.settings.requireConsentAlways === true;

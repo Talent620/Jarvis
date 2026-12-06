@@ -5,6 +5,16 @@ Format wg [Keep a Changelog]. Sekcja „Unreleased" = bieżący branch
 
 ## [Unreleased]
 
+### JARVIS Dual-Cortex — Autonomiczny Głosowy System Operacyjny (Ubuntu 24.04 + Android)
+- **Kora Ubuntu (`live-voice/dual-cortex/ubuntu-driver.mjs` + Wayland `electron/desktop-pilot.cjs`):**
+  - 4-warstwowa kaskada adaptacyjna dla Ubuntu 24.04 (Wayland i X11): `systemd --user` / `journalctl` / diagnostyka błędów, `AT-SPI2` (`grab_focus`, `do_action`, `password text` / Polkit RiskGuard), `wtype` / `ydotool` / `xdotool`, `wl-clipboard` / `xclip`, `wpctl` PipeWire / `pactl` (w tym przełączanie na słuchawki Bluetooth i wyciszanie mikrofonu) oraz wyszukiwanie i uruchamianie ostatnio edytowanych projektów z dysku.
+- **Kora Android (`live-voice/dual-cortex/android-bridge.mjs`):**
+  - Dwutorowy most: WebSocket Peer RPC (`peer_hello`, `peer_state_sync`, `peer_rpc_request`, `cortex_handoff_received`) dla telefonu APK / PWA po Wi-Fi / Tailscale oraz natywny fallback USB/Wireless `adb` z parserem XML `parseAndroidUiAutomatorXml` maskującym hasła jako `[PASSWORD_BLOCKED]`.
+- **Wspólna Świadomość Sytuacyjna, Polski Resolver Deiktyczny i Korekta Kursu w Locie (`world-state.mjs`, `executor.mjs`):**
+  - Wspólny graf stanu + kolejka transferu `sharedDrop` (`/api/cortex/*`), deterministyczne rozpoznawanie zaimków (*„ogarnij ten błąd co wyskoczył na Ubuntu”*, *„przerzuć to co mam teraz otwarte na kompie na telefon”*, *„znajdź w plikach ten ostatni projekt i odpal go”*, *„odpisz mu na WhatsAppie, że zaraz będę”*), korekta kursu Barge-In w locie (*„czekaj, nie to okno, to drugie”*) i twarda bramka potwierdzenia RiskGuard.
+- **Kokpit `DualCortexCockpit.tsx`, tryb słuchawek Bluetooth (`MediaSession` + `WakeLock`), usługa `systemd --user` i starter:**
+  - `./scripts/jarvis-dual-cortex.sh` (`npm run dual-cortex`) oraz `deploy/systemd/jarvis-dual-cortex.service`.
+
 ### Antigravity K53 w JARVIS + Sterowanie Laptopem (MCP `jarvis-laptop`)
 - **Uruchamianie Google Antigravity CLI (`agy`) wewnątrz JARVIS-a na ASUS K53TK i Linux Desktop:**
   - `electron/antigravity-k53.cjs` + `scripts/agy-compat-wrapper.sh`: automatyczna detekcja brakujących flag CPU (`pclmulqdq`, `aes`, `avx` na AMD A6-3420M), bezpieczne owinięcie `agy -> agy.real` pod `qemu-x86_64`, limit pamięci `GOMEMLIMIT=768MiB`, `GOGC=50`, blokada `AGY_CLI_DISABLE_AUTO_UPDATE=true`, strażnik RAM (300 MB) i limit 2 równoległych sesji, naprawa `antigravity-cli-daemon.service` oraz strumieniowanie wyjścia na żywo do UI JARVIS-a.

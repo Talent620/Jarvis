@@ -719,6 +719,7 @@ const OFFLINE_LOCAL_FEATURES = new Set([
   "admin",
   "command",
   "sent",
+  "dual-cortex",
 ]);
 
 const AI_REQUIRED_FEATURES = new Set([

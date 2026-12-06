@@ -47,11 +47,13 @@ const GROUP_TOOLS: Record<string, string[]> = {
     "desktop_visual_locate", "desktop_visual_act", "desktop_omni_task",
     "desktop_ui_tree", "desktop_diagnose", "desktop_sentinel_start", "desktop_sentinel_stop",
     "desktop_foveated_inspect", "antigravity_k53_status", "antigravity_k53_setup", "antigravity_k53_run",
+    "dual_cortex_status", "dual_cortex_handoff", "dual_cortex_execute",
   ],
   android: [
     "android_ui_tree", "android_tap_id", "android_scroll", "android_back",
     "android_type", "android_tap", "android_global", "android_open_app", "android_open_settings",
     "android_read_sms", "android_volume", "android_flashlight", "android_search", "android_background_mode",
+    "dual_cortex_status", "dual_cortex_handoff", "dual_cortex_execute",
   ],
   drive: [
     "gdrive_list", "gdrive_read", "gdrive_sync_knowledge",
@@ -64,6 +66,7 @@ const GROUP_TOOLS: Record<string, string[]> = {
     "system_http_request", "system_browser_open", "system_browser_read_public", "system_generate_tool",
     "dev_codec_inspector", "data_swiss_knife", "diagnose_and_fix_error",
     "antigravity_k53_status", "antigravity_k53_setup", "antigravity_k53_run",
+    "dual_cortex_status", "dual_cortex_execute",
   ],
   life: ["save_life_victory", "save_life_promise", "life_compass_checkin", "mental_model_advisor", "decision_matrix"],
   polymath: [
@@ -93,6 +96,7 @@ const GROUP_KEYWORDS: Record<string, string[]> = {
     "przewiń", "przewin", "scroll", "autopilot", "omni", "przełącz na", "przelacz na",
     "strażnik", "straznik", "pilnuj ekranu", "obserwuj ekran", "zdiagnozuj", "drzewo ui",
     "antigravity", "agy", "k53", "qemu", "laptop",
+    "ubuntu", "wayland", "pipewire", "słuchawk", "sluchawk", "przerzuć", "przerzuc", "dual-cortex", "dual cortex", "whatsapp",
   ],
   android: [
     "telefon", "kliknij w", "wpisz na ekran", "ustawienia androida", "dostępnoś", "dostepnos",
