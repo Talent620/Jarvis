@@ -61,7 +61,7 @@ export interface JarvisSelfManifest {
   };
   soul: {
     personalityMode: PersonalityMode;
-    autonomyProfile: "STANDARD" | "OPERATOR" | "FULL";
+    autonomyProfile: "STANDARD" | "OPERATOR" | "FULL" | "UNRESTRICTED";
   };
   silenceBudget: {
     usedToday: number;
@@ -137,7 +137,14 @@ export function buildSelfManifest(toolNames: string[] = []): JarvisSelfManifest 
     },
     soul: {
       personalityMode: (s.personalityMode || "AUTO") as PersonalityMode,
-      autonomyProfile: s.autonomyProfile === "FULL" ? "FULL" : s.autonomyProfile === "OPERATOR" ? "OPERATOR" : "STANDARD",
+      autonomyProfile:
+        s.autonomyProfile === "UNRESTRICTED"
+          ? "UNRESTRICTED"
+          : s.autonomyProfile === "FULL"
+            ? "FULL"
+            : s.autonomyProfile === "OPERATOR"
+              ? "OPERATOR"
+              : "STANDARD",
     },
     silenceBudget: {
       usedToday: budget.usedToday,
@@ -197,7 +204,7 @@ const ALLOWED_VOICE_MODES = new Set<VoiceMode>(["system", "gemini", "eleven", "o
 const ALLOWED_PERSONALITIES = new Set<PersonalityMode>(["AUTO", "BOJOWY", "KUMPEL", "ANIOL_STROZ", "ADWOKAT_DIABLA"]);
 const ALLOWED_ELEVEN_MODELS = new Set(["eleven_flash_v2_5", "eleven_multilingual_v2"]);
 const ALLOWED_OPENAI_TTS_MODELS = new Set(["gpt-4o-mini-tts", "tts-1", "tts-1-hd"]);
-const ALLOWED_AUTONOMY = new Set(["STANDARD", "OPERATOR", "FULL"]);
+const ALLOWED_AUTONOMY = new Set(["STANDARD", "OPERATOR", "FULL", "UNRESTRICTED"]);
 const ALLOWED_COLAB_VOICES = new Set(["pl-PL-MarekNeural", "pl-PL-ZofiaNeural"]);
 const ALLOWED_COLAB_GPUS = new Set(["AUTO", "L4", "A100", "T4", "H100"]);
 const ALLOWED_LIVE_MODES = new Set(["auto", "fast", "smart", "deep"]);
@@ -220,7 +227,7 @@ export interface SettingsUpdatePatch {
   geminiVoice?: string;
   personalityMode?: PersonalityMode;
   voiceModeProtocol?: boolean;
-  autonomyProfile?: "STANDARD" | "OPERATOR" | "FULL";
+  autonomyProfile?: "STANDARD" | "OPERATOR" | "FULL" | "UNRESTRICTED";
   ghostArEnabled?: boolean;
   colabTtsVoice?: "pl-PL-MarekNeural" | "pl-PL-ZofiaNeural";
   colabAutoStart?: boolean;
@@ -405,8 +412,8 @@ export function validateAndApplyJarvisSettings(
   }
   if ("autonomyProfile" in patch && patch.autonomyProfile !== undefined) {
     const ap = String(patch.autonomyProfile).trim().toUpperCase();
-    if (!ALLOWED_AUTONOMY.has(ap)) errors.push(`Nieznany profil autonomii: ${ap} (dozwolone: STANDARD, OPERATOR, FULL).`);
-    else stage("autonomyProfile", ap as "STANDARD" | "OPERATOR" | "FULL", "autonomyProfile");
+    if (!ALLOWED_AUTONOMY.has(ap)) errors.push(`Nieznany profil autonomii: ${ap} (dozwolone: STANDARD, OPERATOR, FULL, UNRESTRICTED).`);
+    else stage("autonomyProfile", ap as "STANDARD" | "OPERATOR" | "FULL" | "UNRESTRICTED", "autonomyProfile");
   }
   if ("ghostArEnabled" in patch && patch.ghostArEnabled !== undefined) {
     if (typeof patch.ghostArEnabled !== "boolean") errors.push("Pole ghostArEnabled musi być wartością logiczną (true/false).");

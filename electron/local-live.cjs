@@ -99,6 +99,7 @@ function createLocalLiveManager({ paths, execPath = process.execPath, port = 323
           JARVIS_LIVE_PORT: String(port),
           JARVIS_LIVE_RUNTIME_DIR: paths.runtime,
           JARVIS_LIVE_DB_PATH: paths.dbPath,
+          JARVIS_UNRESTRICTED_AUTONOMY: process.env.JARVIS_UNRESTRICTED_AUTONOMY || "1",
         };
         if (runtime.asElectronNode) {
           childEnv.ELECTRON_RUN_AS_NODE = "1";

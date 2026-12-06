@@ -5,6 +5,12 @@ Format wg [Keep a Changelog]. Sekcja „Unreleased" = bieżący branch
 
 ## [Unreleased]
 
+### Tryb Pełnych Uprawnień Właściciela (`UNRESTRICTED` / Zero-Click, ADR-0015)
+- **Zero klikania „Akceptuj” w całym ekosystemie (`src/lib/permissions.ts`, `src/main.tsx`, `omniPilot.ts`, `foveatedPerception.ts`, `omniSentinel.ts`, `electron/main.cjs`):**
+  - Dodano czwarty profil autonomii **`UNRESTRICTED`** (włączany jednorazowo przy starcie przez `ensureOwnerDefaultAutonomy()` z zachowaniem ręcznego przełącznika `Standard → Operator → ⚡ A→Z → 🔓 MAX` na górnym pasku i w Ustawieniach).
+  - Narzędzia czatu, terminal/Workspace/MCP, Forge Autopilot, Antigravity K53, pulpit `OMNI-PILOT`/`SYMBIONT`/`Sentinel`, Android (`SMS`/`połączenia`/`UI`), schowek/powiadomienia/ekran w Electronie oraz serwer `JARVIS Live Voice` + `Dual-Cortex` (`JARVIS_UNRESTRICTED_AUTONOMY=1`, WS `set_autonomy`) wykonują polecenia od razu bez wyskakujących okienek zgody i głosowego „powiedz tak, potwierdzam” — z pełnym logiem w `AuditLog`.
+  - Nieusuwalne bezpieczniki (Safety Floor) nadal chronią pola haseł (`isPassword` / `[PASSWORD_BLOCKED]`), numery alarmowe (`112`/`999`) i płatne SMS-y skrócone oraz blokują samoczynną zmianę adresów API z promptu LLM.
+
 ### Automatyczne Aktualizacje w Tle & Wielowarstwowa Tarcza Odporności (Fault Immunity)
 - **Autonomiczne aktualizacje (`src/lib/autoUpdater.ts`, `updater.ts`, `liveUpdate.ts`, `electron/updater-native.cjs`):**
   - Sprawdzanie wydań co 30 minut z `ETag` (`304 Not Modified`), tarczą anty-rate-limit (`403`/`429`) i obejściem webowych ograniczeń CORS przez natywny most Electrona (`fetchReleaseJson`).

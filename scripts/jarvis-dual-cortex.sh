@@ -18,6 +18,7 @@ CMD="${1:-start}"
 LIVE_PORT="${JARVIS_LIVE_PORT:-3230}"
 UI_PORT="${JARVIS_UI_PORT:-4173}"
 OLLAMA_URL="${OLLAMA_HOST:-http://127.0.0.1:11434}"
+export JARVIS_UNRESTRICTED_AUTONOMY="${JARVIS_UNRESTRICTED_AUTONOMY:-1}"
 
 export PATH="$HOME/.local/bin:$HOME/.local/ollama/bin:/opt/android-sdk/platform-tools:$PATH"
 

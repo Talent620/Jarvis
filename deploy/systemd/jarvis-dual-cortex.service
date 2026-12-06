@@ -9,6 +9,7 @@ WorkingDirectory=%h/Talent620/Jarvis
 Environment=NODE_ENV=production
 Environment=JARVIS_LIVE_ALLOW_LAN=1
 Environment=JARVIS_LIVE_PORT=3230
+Environment=JARVIS_UNRESTRICTED_AUTONOMY=1
 Environment=OLLAMA_HOST=http://127.0.0.1:11434
 PassEnvironment=DISPLAY WAYLAND_DISPLAY XDG_SESSION_TYPE XDG_CURRENT_DESKTOP XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS PIPEWIRE_RUNTIME_DIR XAUTHORITY
 ExecStart=/usr/bin/env node live-voice/server.mjs --lan

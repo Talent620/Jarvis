@@ -7,6 +7,7 @@ import { toast } from "./lib/toast";
 import "./styles/index.css";
 import { initPlugins } from "./plugins";
 import { installSecretsVault } from "./lib/secretsVault";
+import { ensureOwnerDefaultAutonomy } from "./lib/permissions";
 import { applyPerformanceProfile } from "./lib/performanceProfile";
 import { setChatStorageWarner } from "./lib/chats";
 import { initSystemMcp } from "./lib/systemMcp";
@@ -46,6 +47,7 @@ const isNeural = typeof location !== "undefined" && location.hash.replace(/^#\/?
 window.addEventListener("hashchange", () => location.reload()); // przełączanie #neural ⇄ klasyczny
 
 installSecretsVault(); // szyfrowanie kluczy w spoczynku (no-op, gdy wyłączone)
+ensureOwnerDefaultAutonomy(); // jednorazowa migracja właściciela do UNRESTRICTED (bez klikania Akceptuj)
 initPlugins();
 initSystemMcp();
 

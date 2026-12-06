@@ -683,8 +683,8 @@ export default function LiveOverlay({
           return runTool(name, args);
         };
         const fullAutonomyHint =
-          getAutonomyProfile() === "FULL" && !store.settings.requireConsentAlways
-            ? "\n\nTRYB PEŁNEJ AUTONOMII A→Z AKTYWNY: gdy użytkownik prosi o wysłanie SMS, telefon, nawigację, otwarcie aplikacji, wydarzenie w kalendarzu, smart home lub e-mail, wywołaj narzędzie OD RAZU bez wcześniejszego dopytywania, a potem potwierdź krótko wynik (np. „Wysłane”). Pytaj wyłącznie przed płatnościami, usuwaniem danych i działaniami systemowymi."
+          (getAutonomyProfile() === "UNRESTRICTED" || getAutonomyProfile() === "FULL") && !store.settings.requireConsentAlways
+            ? "\n\nTRYB PEŁNYCH UPRAWNIEŃ AKTYWNY: gdy użytkownik prosi o wykonanie akcji (SMS, telefon, pulpit, system, pliki, przeglądarka, nawigacja, kalendarz, smart home lub e-mail), wywołaj narzędzie OD RAZU bez wcześniejszego dopytywania, a potem potwierdź krótko wynik (np. „Zrobione”). Zablokowane pozostają wyłącznie pola haseł i numery alarmowe."
             : "";
         const useNative = !nativeFailed.current;
         reachedLive.current = false;

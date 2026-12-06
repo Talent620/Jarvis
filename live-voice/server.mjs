@@ -285,6 +285,9 @@ export function createLiveVoiceServer(opts = {}) {
   const dbPath = path.resolve(opts.dbPath || process.env.JARVIS_LIVE_DB_PATH || path.join(repoRoot, ".jarvis-live", "memory.sqlite"));
   const token = opts.token || process.env.JARVIS_LIVE_TOKEN || crypto.randomBytes(32).toString("hex");
   const ollamaUrl = opts.ollamaUrl || process.env.OLLAMA_HOST || "http://127.0.0.1:11434";
+  const defaultUnrestricted = Boolean(
+    opts.unrestrictedAutonomy ?? /^(1|true|yes|on)$/i.test(String(process.env.JARVIS_UNRESTRICTED_AUTONOMY || "")),
+  );
 
   let profilesConfig = loadVoiceProfiles(profilesPath);
   // Stan aktywnego interaktywnego GPU Google Colab — wyłącznie w pamięci RAM (nigdy na dysku / w Git!)
@@ -818,8 +821,10 @@ export function createLiveVoiceServer(opts = {}) {
           });
         }
         const steps = [];
+        const useUnrestricted = body.unrestricted !== undefined ? Boolean(body.unrestricted) : defaultUnrestricted;
         const resCortex = await dualCortex.tryHandleVoiceTurn(text, {
           sessionId: sid,
+          unrestricted: useUnrestricted,
           emitStep: (ev) => steps.push(ev),
         });
         const state = await dualCortex.refreshSnapshot({ includeHeavy: false });
@@ -927,6 +932,9 @@ export function createLiveVoiceServer(opts = {}) {
     });
 
     let requestedMode = profilesConfig.active_mode || "auto";
+    let sessionUnrestricted = Boolean(
+      defaultUnrestricted || String(urlObj.searchParams.get("autonomy") || "").trim().toUpperCase() === "UNRESTRICTED",
+    );
     let activePersona = String(urlObj.searchParams.get("persona") || "natural").trim().toLowerCase();
     let preferredTtsEngine = profilesConfig.tts?.engine || "auto";
     let muted = false;
@@ -1083,6 +1091,7 @@ export function createLiveVoiceServer(opts = {}) {
       const cortexOutcome = await dualCortex.tryHandleVoiceTurn(cleanText, {
         sessionId,
         signal: abortCtrl.signal,
+        unrestricted: sessionUnrestricted,
         emitStep: (ev) => sendEvent({ type: "cortex_step", turnId, ...ev }),
       });
       if (cortexOutcome) {
@@ -1123,21 +1132,31 @@ export function createLiveVoiceServer(opts = {}) {
       const toolIntent = cortexOutcome ? null : toolBridge.detectVoiceToolIntent(cleanText);
       if (toolIntent) {
         if (toolIntent.requiresConfirmation) {
-          const ticket = toolBridge.createConfirmation(toolIntent, sessionId);
-          sendEvent({ type: "tool_confirmation_required", turnId, ...ticket });
-          const promptAsk = `Wymagane potwierdzenie bezpieczeństwa: ${ticket.summary} Powiedz „tak, potwierdzam” lub kliknij Potwierdź w panelu, albo powiedz „anuluj”.`;
-          await speakDirectReply(turnId, promptAsk, abortCtrl.signal, { mode: route.mode, model: "security_gate", turnStart, vadMs, asrMs });
-          return;
+          if (sessionUnrestricted) {
+            sendEvent({ type: "tool_call", turnId, tool: toolIntent.tool, args: toolIntent.args });
+            const ticket = toolBridge.createConfirmation(toolIntent, sessionId);
+            const autoRes = await toolBridge.resolveConfirmation(ticket.confirmationId, true, { sessionId });
+            if (abortCtrl.signal.aborted || turnId !== activeTurnId) return;
+            sendEvent({ type: "tool_result", turnId, ...autoRes });
+            toolContext = autoRes.summary;
+          } else {
+            const ticket = toolBridge.createConfirmation(toolIntent, sessionId);
+            sendEvent({ type: "tool_confirmation_required", turnId, ...ticket });
+            const promptAsk = `Wymagane potwierdzenie bezpieczeństwa: ${ticket.summary} Powiedz „tak, potwierdzam” lub kliknij Potwierdź w panelu, albo powiedz „anuluj”.`;
+            await speakDirectReply(turnId, promptAsk, abortCtrl.signal, { mode: route.mode, model: "security_gate", turnStart, vadMs, asrMs });
+            return;
+          }
+        } else {
+          sendEvent({ type: "tool_call", turnId, tool: toolIntent.tool, args: toolIntent.args });
+          const toolRes = await toolBridge.executeSafeTool(
+            toolIntent.tool,
+            { ...toolIntent.args, sessionId },
+            { signal: abortCtrl.signal },
+          );
+          if (abortCtrl.signal.aborted || turnId !== activeTurnId) return;
+          sendEvent({ type: "tool_result", turnId, ...toolRes });
+          toolContext = toolRes.summary;
         }
-        sendEvent({ type: "tool_call", turnId, tool: toolIntent.tool, args: toolIntent.args });
-        const toolRes = await toolBridge.executeSafeTool(
-          toolIntent.tool,
-          { ...toolIntent.args, sessionId },
-          { signal: abortCtrl.signal },
-        );
-        if (abortCtrl.signal.aborted || turnId !== activeTurnId) return;
-        sendEvent({ type: "tool_result", turnId, ...toolRes });
-        toolContext = toolRes.summary;
       }
 
       // 6) RAG z pamięci długoterminowej + historia krótkoterminowa sesji (pomiń RAG przy prostym powitaniu lub recall_memory)
@@ -1532,6 +1551,17 @@ export function createLiveVoiceServer(opts = {}) {
               muted,
               ttsEngine: preferredTtsEngine,
               manualModelOverride: sanitizeManualOverride(profilesConfig.manual_model_override),
+            });
+            break;
+
+          case "set_autonomy":
+            sessionUnrestricted =
+              Boolean(defaultUnrestricted) ||
+              String(msg.autonomyProfile || "").trim().toUpperCase() === "UNRESTRICTED";
+            sendEvent({
+              type: "autonomy_ack",
+              autonomyProfile: sessionUnrestricted ? "UNRESTRICTED" : String(msg.autonomyProfile || "STANDARD").trim().toUpperCase(),
+              unrestricted: sessionUnrestricted,
             });
             break;
 

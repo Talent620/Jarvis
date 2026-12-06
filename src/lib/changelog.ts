@@ -10,6 +10,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "Grudzień 2026 — Pełne Uprawnienia Właściciela (Zero-Click)",
+    date: "2026-12-06",
+    items: [
+      "🔓 Nowy profil autonomii „UNRESTRICTED (MAX)” włączany automatycznie na starcie aplikacji: JARVIS wykonuje akcje na pulpicie Ubuntu, telefonie Android, w terminalu, poczcie, Dual-Cortex i rozmowie na żywo Live Voice bez okienek „Akceptuj” i głosowego dopytywania.",
+      "🛡 Zachowano twarde bezpieczniki na pola haseł/2FA (`isPassword`), numery alarmowe (`112`/`999`), płatne SMS-y premium oraz pełny ślad każdej wykonanej akcji w dzienniku audytu (`auto:unrestricted-owner`).",
+    ],
+  },
+  {
     version: "Grudzień 2026 — Auto-Aktualizacje & Tarcza Odporności",
     date: "2026-12-06",
     items: [

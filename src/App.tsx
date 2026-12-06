@@ -2686,27 +2686,29 @@ export default function App() {
                       padding: "8px 10px",
                       marginBottom: 8,
                       borderRadius: 10,
-                      border: store.settings.autonomyProfile === "FULL" && !store.settings.requireConsentAlways
+                      border: (store.settings.autonomyProfile === "UNRESTRICTED" || store.settings.autonomyProfile === "FULL") && !store.settings.requireConsentAlways
                         ? "1px solid rgba(34, 197, 94, 0.55)"
                         : "1px solid var(--line)",
-                      background: store.settings.autonomyProfile === "FULL" && !store.settings.requireConsentAlways
+                      background: (store.settings.autonomyProfile === "UNRESTRICTED" || store.settings.autonomyProfile === "FULL") && !store.settings.requireConsentAlways
                         ? "rgba(34, 197, 94, 0.1)"
                         : "rgba(255,255,255,0.03)",
                     }}
                   >
                     <div style={{ minWidth: 0 }}>
                       <div style={{ fontSize: 12, fontWeight: 700 }}>
-                        ⚡ Rób sam od A do Z
+                        {store.settings.autonomyProfile === "UNRESTRICTED" ? "🔓 Pełne uprawnienia (MAX)" : "⚡ Rób sam od A do Z"}
                       </div>
                       <div className="muted" style={{ fontSize: 10.5, lineHeight: 1.25 }}>
-                        {store.settings.autonomyProfile === "FULL" && !store.settings.requireConsentAlways
-                          ? "SMS, telefon, apki i nawigacja bez pytań"
-                          : "Włącz, by wysyłał SMS i dzwonił sam"}
+                        {store.settings.autonomyProfile === "UNRESTRICTED" && !store.settings.requireConsentAlways
+                          ? "Wszystko bez klikania Akceptuj (tylko hasła zablokowane)"
+                          : store.settings.autonomyProfile === "FULL" && !store.settings.requireConsentAlways
+                            ? "SMS, telefon, apki i nawigacja bez pytań"
+                            : "Włącz pełne uprawnienia bez klikania Akceptuj"}
                       </div>
                     </div>
                     <button
                       type="button"
-                      className={store.settings.autonomyProfile === "FULL" && !store.settings.requireConsentAlways ? "btn primary" : "btn"}
+                      className={(store.settings.autonomyProfile === "UNRESTRICTED" || store.settings.autonomyProfile === "FULL") && !store.settings.requireConsentAlways ? "btn primary" : "btn"}
                       style={{
                         width: "auto",
                         marginTop: 0,
@@ -2716,17 +2718,17 @@ export default function App() {
                         flexShrink: 0,
                       }}
                       onClick={() => {
-                        const isFull = store.settings.autonomyProfile === "FULL" && !store.settings.requireConsentAlways;
-                        if (isFull) {
+                        const isMax = store.settings.autonomyProfile === "UNRESTRICTED" && !store.settings.requireConsentAlways;
+                        if (isMax) {
                           store.setSettings({ autonomyProfile: "STANDARD" });
-                          toast("🔒 Tryb Standard — JARVIS zapyta przed wysłaniem SMS lub połączeniem.");
+                          toast("🔒 Tryb Standard — JARVIS zapyta przed wrażliwymi akcjami.");
                         } else {
-                          store.setSettings({ autonomyProfile: "FULL", requireConsentAlways: false });
-                          toast("⚡ Pełna autonomia A→Z WŁĄCZONA — SMS, połączenia, aplikacje i nawigacja bez okienek zgody!");
+                          store.setSettings({ autonomyProfile: "UNRESTRICTED", bossFullAccess: true, requireConsentAlways: false });
+                          toast("🔓 Pełne uprawnienia właściciela WŁĄCZONE — JARVIS działa bez klikania Akceptuj (hasła nadal chronione)!");
                         }
                       }}
                     >
-                      {store.settings.autonomyProfile === "FULL" && !store.settings.requireConsentAlways ? "✓ WŁ" : "Włącz"}
+                      {(store.settings.autonomyProfile === "UNRESTRICTED" || store.settings.autonomyProfile === "FULL") && !store.settings.requireConsentAlways ? "✓ WŁ" : "Włącz"}
                     </button>
                   </div>
 
@@ -3487,29 +3489,34 @@ export default function App() {
             </button>
             <button
               type="button"
-              className={store.settings.autonomyProfile === "FULL" || store.settings.autonomyProfile === "OPERATOR" ? "chip on" : "chip"}
+              className={store.settings.autonomyProfile === "UNRESTRICTED" || store.settings.autonomyProfile === "FULL" || store.settings.autonomyProfile === "OPERATOR" ? "chip on" : "chip"}
               onClick={() => {
                 const cur = store.settings.autonomyProfile;
-                const next = cur === "FULL" ? "STANDARD" : cur === "OPERATOR" ? "FULL" : "OPERATOR";
+                const next = cur === "UNRESTRICTED" ? "STANDARD" : cur === "FULL" ? "UNRESTRICTED" : cur === "OPERATOR" ? "FULL" : "OPERATOR";
                 store.setSettings({
                   autonomyProfile: next,
+                  ...(next === "UNRESTRICTED" ? { bossFullAccess: true, requireConsentAlways: false } : {}),
                   ...(next === "FULL" ? { requireConsentAlways: false } : {}),
                 });
                 toast(
-                  next === "FULL"
-                    ? "⚡ Tryb A→Z: SMS, telefon, apki, nawigacja i mail bez pytań (hasła i płatności chronione)"
-                    : next === "OPERATOR"
-                      ? "Tryb Operatora: codzienne otwieranie/nawigacja płynnie, SMS/wysyłki z potwierdzeniem"
-                      : "Tryb Standard: potwierdzenia akcji zewnętrznych",
+                  next === "UNRESTRICTED"
+                    ? "🔓 Pełne uprawnienia MAX: wszystko działa bez klikania Akceptuj (tylko hasła i 112 chronione)"
+                    : next === "FULL"
+                      ? "⚡ Tryb A→Z: SMS, telefon, apki, nawigacja i mail bez pytań (hasła i płatności chronione)"
+                      : next === "OPERATOR"
+                        ? "Tryb Operatora: codzienne otwieranie/nawigacja płynnie, SMS/wysyłki z potwierdzeniem"
+                        : "Tryb Standard: potwierdzenia akcji zewnętrznych",
                 );
               }}
-              title="Profil autonomii: Standard → Operator → ⚡ A→Z (hasła i płatności zawsze chronione)"
+              title="Profil autonomii: Standard → Operator → ⚡ A→Z → 🔓 MAX (bez klikania Akceptuj)"
             >
-              {store.settings.autonomyProfile === "FULL"
-                ? "⚡ A→Z"
-                : store.settings.autonomyProfile === "OPERATOR"
-                  ? "Operator"
-                  : "Standard"}
+              {store.settings.autonomyProfile === "UNRESTRICTED"
+                ? "🔓 MAX"
+                : store.settings.autonomyProfile === "FULL"
+                  ? "⚡ A→Z"
+                  : store.settings.autonomyProfile === "OPERATOR"
+                    ? "Operator"
+                    : "Standard"}
             </button>
             <button
               type="button"

@@ -1371,8 +1371,19 @@ if (!gotLock) {
       }
     }
 
-    // Mikrofon/kamera (rozmowa na żywo, HUD) — tylko media; inne prośby odrzucamy.
-    const ALLOWED_PERMISSIONS = new Set(["media", "audioCapture", "videoCapture", "mediaKeySystem", "speaker-selection"]);
+    // Mikrofon/kamera/schowek/powiadomienia/ekran dla głównej sesji JARVISA (uprawnienia właściciela bez zbędnych monitów).
+    const ALLOWED_PERMISSIONS = new Set([
+      "media",
+      "audioCapture",
+      "videoCapture",
+      "mediaKeySystem",
+      "speaker-selection",
+      "clipboard-read",
+      "clipboard-sanitized-write",
+      "notifications",
+      "display-capture",
+      "fullscreen",
+    ]);
     session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(ALLOWED_PERMISSIONS.has(perm)));
 
     // Naprawa CORS — wstrzykuj nagłówki, by zapytania do API działały jak w aplikacji

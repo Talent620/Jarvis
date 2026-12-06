@@ -40,7 +40,7 @@ import {
   type GroundedTarget,
   type OmniPlanStep,
 } from "./omniVision";
-import { recordSystemActionEvent } from "./permissions";
+import { isUnrestrictedAutonomyActive, recordSystemActionEvent } from "./permissions";
 import { stopAllGoals } from "./goalControl";
 import { verifyResult, type VerifyStep } from "./resultVerifier";
 import { draft as outcomeDraft, confirmed as outcomeConfirmed, failed as outcomeFailed } from "./actionOutcome";
@@ -594,7 +594,7 @@ export async function visualLocateAndAct(
   }
 
   const lowConfidenceAct = action !== "locate" && action !== "move" && located.confidence < 0.65;
-  const needsConfirm = riskVerdict.requiresConfirmation || lowConfidenceAct;
+  const needsConfirm = !isUnrestrictedAutonomyActive() && (riskVerdict.requiresConfirmation || lowConfidenceAct);
 
   // SYMBIONT Ghost AR: pokaż podgląd namierzonego celu na prawdziwym pulpicie PRZED wykonaniem akcji
   if (ghostAllowed) {
@@ -1057,7 +1057,7 @@ export async function runOmniAutonomousTask(goal: string, opts: OmniExecOptions 
       };
     }
 
-    if (riskVerdict.requiresConfirmation) {
+    if (!isUnrestrictedAutonomyActive() && riskVerdict.requiresConfirmation) {
       const approved = await requestConfirmation(
         {
           reason: riskVerdict.reason || `Potwierdź krok ${step}: ${plan.summary}`,
@@ -1161,7 +1161,7 @@ export async function runOmniAutonomousTask(goal: string, opts: OmniExecOptions 
                 spokenText: "Zablokowano ze względów bezpieczeństwa.",
               };
             }
-            if (treeRisk.requiresConfirmation && !riskVerdict.requiresConfirmation) {
+            if (!isUnrestrictedAutonomyActive() && treeRisk.requiresConfirmation && !riskVerdict.requiresConfirmation) {
               const approved = await requestConfirmation(
                 {
                   reason: treeRisk.reason || `Potwierdź kliknięcie elementu „${treeHit.node.name || plan.target}”`,
@@ -1233,7 +1233,7 @@ export async function runOmniAutonomousTask(goal: string, opts: OmniExecOptions 
                 spokenText: "Zablokowano ze względów bezpieczeństwa.",
               };
             }
-            if (extraRisk.requiresConfirmation && !riskVerdict.requiresConfirmation) {
+            if (!isUnrestrictedAutonomyActive() && extraRisk.requiresConfirmation && !riskVerdict.requiresConfirmation) {
               const approved = await requestConfirmation(
                 {
                   reason: extraRisk.reason || `Potwierdź akcję na „${located.label || plan.target}”`,
@@ -1545,7 +1545,7 @@ export async function executeOmniVoiceCommand(
         recordReflex("RiskGuard blokada", false, msg, { tool: "omni_launch", input: { app: intent.app }, security: true });
         return { handled: true, ok: false, kind: intent.kind, text: msg, spokenText: "Zablokowano ze względów bezpieczeństwa." };
       }
-      if (risk.requiresConfirmation || store.settings.requireConsentAlways === true) {
+      if ((risk.requiresConfirmation && !isUnrestrictedAutonomyActive()) || store.settings.requireConsentAlways === true) {
         const myToken = ++runToken;
         emitState({ visible: true, active: true, goal: `Uruchom: ${intent.app}`, step: 1, maxSteps: 1 });
         const reason = risk.reason || `Potwierdź uruchomienie aplikacji: „${intent.app}”`;
@@ -1580,7 +1580,7 @@ export async function executeOmniVoiceCommand(
         recordReflex("RiskGuard blokada", false, msg, { tool: "omni_hotkey", input: { combo: intent.combo }, security: true });
         return { handled: true, ok: false, kind: intent.kind, text: msg, spokenText: "Zablokowano ryzykowny skrót ze względów bezpieczeństwa." };
       }
-      if (risk.requiresConfirmation || store.settings.requireConsentAlways === true) {
+      if ((risk.requiresConfirmation && !isUnrestrictedAutonomyActive()) || store.settings.requireConsentAlways === true) {
         const myToken = ++runToken;
         emitState({ visible: true, active: true, goal: `Skrót: ${intent.combo}`, step: 1, maxSteps: 1 });
         const reason = risk.reason || `Potwierdź wysłanie skrótu: „${intent.combo}”`;
@@ -1603,7 +1603,7 @@ export async function executeOmniVoiceCommand(
         recordReflex("RiskGuard blokada", false, msg, { tool: "omni_type", input: { chars: intent.text.length }, security: true });
         return { handled: true, ok: false, kind: intent.kind, text: msg, spokenText: "Zablokowano ze względów bezpieczeństwa." };
       }
-      if (risk.requiresConfirmation || store.settings.requireConsentAlways === true) {
+      if ((risk.requiresConfirmation && !isUnrestrictedAutonomyActive()) || store.settings.requireConsentAlways === true) {
         const myToken = ++runToken;
         const preview = intent.text.slice(0, 48);
         emitState({ visible: true, active: true, goal: `Wpisywanie tekstu (${intent.text.length} zn.)`, step: 1, maxSteps: 1 });

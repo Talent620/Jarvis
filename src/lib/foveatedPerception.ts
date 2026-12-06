@@ -28,7 +28,7 @@ import {
 } from "./desktop";
 import { foldPolish } from "./omniReflex";
 import { assessDesktopActionRisk, type DesktopRiskKind } from "./omniVision";
-import { askConsentUI, recordSystemActionEvent } from "./permissions";
+import { askConsentUI, isUnrestrictedAutonomyActive, recordSystemActionEvent } from "./permissions";
 import { confirmed as outcomeConfirmed, draft as outcomeDraft, failed as outcomeFailed } from "./actionOutcome";
 import { verifyResult } from "./resultVerifier";
 import { shortenForVoice } from "./voiceCognition";
@@ -387,7 +387,9 @@ export async function executeFoveatedCommand(
           : "Kliknięcie";
     const risk = assessDesktopActionRisk(`${winTitle} ${label}`, intent.mouseAction, modelRisk);
     const lowConfidence = confidence < 0.65;
-    const needsConsent = risk.requiresConfirmation || lowConfidence || store.settings.requireConsentAlways === true;
+    const needsConsent =
+      store.settings.requireConsentAlways === true ||
+      (!isUnrestrictedAutonomyActive() && (risk.requiresConfirmation || lowConfidence));
 
     if (risk.blocked || isConfidentialContext({ windowTitle: winTitle, label })) {
       if (ghostAllowed) await act.ghostHide("riskguard-blocked");

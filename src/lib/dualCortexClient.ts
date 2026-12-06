@@ -353,10 +353,11 @@ export async function fetchDualCortexState(refresh = true): Promise<DualCortexSt
 export async function sendDualCortexCommand(text: string): Promise<{ ok: boolean; handled?: boolean; result?: { spokenSummary?: string; requiresConfirmation?: boolean }; error?: string }> {
   try {
     const { baseUrl, headers } = await resolveLiveSessionHeaders();
+    const unrestricted = store.settings.autonomyProfile === "UNRESTRICTED" && store.settings.requireConsentAlways !== true;
     const res = await fetch(`${baseUrl}/api/cortex/command`, {
       method: "POST",
       headers,
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, unrestricted }),
     });
     const data = (await res.json().catch(() => null)) as {
       ok?: boolean;

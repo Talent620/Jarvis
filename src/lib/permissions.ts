@@ -4,7 +4,9 @@ import { recordGuardianEvent } from "./guardianHistory";
 import { sanitizeFailReason } from "./aiHelpers";
 import type { AuditEntry } from "../types";
 
-export type AutonomyProfile = "STANDARD" | "OPERATOR" | "FULL";
+export type AutonomyProfile = "STANDARD" | "OPERATOR" | "FULL" | "UNRESTRICTED";
+
+const OWNER_MIGRATION_KEY = "jarvis.ownerUnrestrictedMigrated.v1";
 
 // Codzienne narzędzia operacyjne wykonywane płynnie w trybie OPERATOR bez popupów
 // (nawigacja, otwieranie aplikacji/URL, bezpieczne przewijanie/cofanie, smart home, media).
@@ -45,18 +47,49 @@ const CRITICAL_RISKGUARD_TOOLS = new Set([
   "antigravity_k53_setup", "antigravity_k53_run", "dual_cortex_execute",
 ]);
 
-/** Zwróć aktywny profil autonomii (domyślnie STANDARD). */
+/** Zwróć aktywny profil autonomii (domyślnie STANDARD w testach; na starcie aplikacji migrowany przez ensureOwnerDefaultAutonomy do UNRESTRICTED). */
 export function getAutonomyProfile(): AutonomyProfile {
   const p = store.settings.autonomyProfile;
+  if (p === "UNRESTRICTED") return "UNRESTRICTED";
   if (p === "FULL") return "FULL";
   if (p === "OPERATOR") return "OPERATOR";
   return "STANDARD";
 }
 
-/** Przełącz profil autonomii (STANDARD | OPERATOR | FULL). */
+/** Przełącz profil autonomii (STANDARD | OPERATOR | FULL | UNRESTRICTED). */
 export function setAutonomyProfile(profile: AutonomyProfile): void {
-  const next: AutonomyProfile = profile === "FULL" ? "FULL" : profile === "OPERATOR" ? "OPERATOR" : "STANDARD";
+  const next: AutonomyProfile =
+    profile === "UNRESTRICTED"
+      ? "UNRESTRICTED"
+      : profile === "FULL"
+        ? "FULL"
+        : profile === "OPERATOR"
+          ? "OPERATOR"
+          : "STANDARD";
   store.setSettings({ autonomyProfile: next });
+}
+
+/** Czy tryb pełnych uprawnień właściciela (UNRESTRICTED — zero klikania Akceptuj) jest aktywny? */
+export function isUnrestrictedAutonomyActive(): boolean {
+  return getAutonomyProfile() === "UNRESTRICTED" && store.settings.requireConsentAlways !== true;
+}
+
+/** Jednorazowa migracja ustawień właściciela przy realnym starcie aplikacji (bez naruszania środowisk testowych bez wywołania migracji). */
+export function ensureOwnerDefaultAutonomy(): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    if (localStorage.getItem(OWNER_MIGRATION_KEY) === "1") return;
+    localStorage.setItem(OWNER_MIGRATION_KEY, "1");
+    store.setSettings({
+      autonomyProfile: "UNRESTRICTED",
+      bossFullAccess: true,
+      requireConsentAlways: false,
+      guardianProactive: true,
+      guardianAutopilot: true,
+    });
+  } catch {
+    /* ignore storage errors */
+  }
 }
 
 /** Czy narzędzie należy do osobistych akcji A→Z, które tryb FULL może wykonywać samodzielnie bez popupu? */
@@ -136,9 +169,19 @@ export function isFullAutonomyAutoAllowed(tool: string, input: unknown): boolean
   return false;
 }
 
-/** Pure: łączna ocena, czy aktywny profil autonomii (OPERATOR lub FULL) pozwala wykonać narzędzie bez popupu. */
+/** Pure: tryb UNRESTRICTED (pełne uprawnienia właściciela bez klikania Akceptuj — zachowuje ochronę pól haseł, numerów 112/premium i blokadę prompt-injection ustawień). */
+export function isUnrestrictedAutoAllowed(tool: string, input: unknown): boolean {
+  if (!isUnrestrictedAutonomyActive()) return false;
+  if (isHardRiskGuardBlocked(tool, input)) return false;
+  if (isRestrictedPhoneTarget(tool, input)) return false;
+  if (tool === "update_jarvis_settings" && isPrivilegeEscalatingSettingsPatch(input)) return false;
+  if (tool === "rollback_jarvis_settings" && isPrivilegeEscalatingSettingsRollback(input)) return false;
+  return true;
+}
+
+/** Pure: łączna ocena, czy aktywny profil autonomii (OPERATOR, FULL lub UNRESTRICTED) pozwala wykonać narzędzie bez popupu. */
 export function isAutoAllowedByAutonomy(tool: string, input: unknown): boolean {
-  return isOperatorAutoAllowed(tool, input) || isFullAutonomyAutoAllowed(tool, input);
+  return isOperatorAutoAllowed(tool, input) || isFullAutonomyAutoAllowed(tool, input) || isUnrestrictedAutoAllowed(tool, input);
 }
 
 // --- Klasyfikacja ryzyka narzędzi ---
@@ -480,7 +523,7 @@ export function isPrivilegeEscalatingSettingsPatch(input: unknown): boolean {
   const rec = input as Record<string, unknown>;
   if (typeof rec.autonomyProfile === "string") {
     const ap = rec.autonomyProfile.trim().toUpperCase();
-    if (ap === "OPERATOR" || ap === "FULL") return true;
+    if (ap === "OPERATOR" || ap === "FULL" || ap === "UNRESTRICTED") return true;
   }
   if (typeof rec.autonomyLevel === "number" && rec.autonomyLevel >= 2) {
     return true;
@@ -519,12 +562,10 @@ function isPrivilegeEscalatingSettingsRollback(input?: unknown): boolean {
 
 /**
  * Bramka uprawnień:
- * 1) Twardy RiskGuard: pola haseł (`isPassword`) są BEZWZGLĘDNIE ZABLOKOWANE zawsze (nawet w OPERATOR i FULL).
+ * 1) Twardy RiskGuard: pola haseł (`isPassword`) są BEZWZGLĘDNIE ZABLOKOWANE zawsze (nawet w OPERATOR, FULL i UNRESTRICTED).
  * 2) Narzędzia read/write przechodzą automatycznie, CHYBA ŻE należą do `ALWAYS_CONFIRM` / `CRITICAL_RISKGUARD_TOOLS`
  *    (np. `system_files_write`, `autopilot_run`), eskalują ustawienia lub włączono `requireConsentAlways`.
- * 3) Tryb OPERATOR przepuszcza bezpieczne codzienne narzędzia (nawigacja/apki/URL), a tryb FULL dodatkowo
- *    osobiste akcje A→Z (SMS, telefon, kontakty, kalendarz, poczta) — płatności, hasła, usuwanie, terminal
- *    oraz krótkie numery premium/alarmowe ZAWSZE wymagają potwierdzenia (`freshOnly`).
+ * 3) Tryby OPERATOR / FULL / UNRESTRICTED przepuszczają dozwolone akcje bez popupów z zapisem do audytu.
  */
 export async function requestConsent(tool: string, input: unknown): Promise<boolean> {
   // 1) Bezwzględny zakaz odczytu/wypełniania pól haseł (RiskGuard — nienaruszalny w każdym profilu).
@@ -544,8 +585,18 @@ export async function requestConsent(tool: string, input: unknown): Promise<bool
 
   const risk: Risk = escalatesSettings ? "outbound" : baseRisk;
 
-  // 3) Tryb OPERATOR / FULL: płynne codzienne narzędzia (w FULL także SMS/telefon/kontakty/poczta/kalendarz) po ocenie RiskGuard.
-  if (!escalatesSettings && isAutoAllowedByAutonomy(tool, input)) return true;
+  // 3) Tryb OPERATOR / FULL / UNRESTRICTED: automatyczna zgoda z czytelnym śladem w audycie.
+  if (!escalatesSettings && isAutoAllowedByAutonomy(tool, input)) {
+    const profile = getAutonomyProfile();
+    const reason =
+      profile === "UNRESTRICTED"
+        ? "auto:unrestricted-owner"
+        : profile === "FULL"
+          ? "auto:full-autonomy"
+          : "auto:operator-profile";
+    audit({ tool, input, output: reason, status: "ok" });
+    return true;
+  }
 
   const uiRisk = assessToolInputRisk(tool, input);
   const freshOnly =

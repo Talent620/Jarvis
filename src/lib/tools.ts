@@ -2565,7 +2565,7 @@ const tools: Tool[] = [
   {
     def: {
       name: "update_jarvis_settings",
-      description: "Autonomiczna zmiana ustawień własnych JARVIS-a z walidacją schematu i zapisem stanu do cofnięcia (undo). Obsługuje: provider (auto/modal/gemini/xai/openrouter/groq/anthropic/ollama…), model, voiceMode, voiceRate (0.5-2.0), voicePitch (0.5-2.0), colabTtsVoice (Marek/Zofia), speak, personalityMode, voiceModeProtocol, autonomyProfile (STANDARD/OPERATOR/FULL), wakeWord (praca w tle), unfilteredLocal, freeMode, deepThink, webSearch, liveVoiceMode, liveVoicePersona, liveVoicePacing, liveVoiceEngine, liveVoiceBargeIn, intelligenceMode, responseLength, theme, userName, modalUrl, modalVoiceUrl, proxyUrl, proactiveDailyLimit, quietStartHour, quietEndHour.",
+      description: "Autonomiczna zmiana ustawień własnych JARVIS-a z walidacją schematu i zapisem stanu do cofnięcia (undo). Obsługuje: provider (auto/modal/gemini/xai/openrouter/groq/anthropic/ollama…), model, voiceMode, voiceRate (0.5-2.0), voicePitch (0.5-2.0), colabTtsVoice (Marek/Zofia), speak, personalityMode, voiceModeProtocol, autonomyProfile (STANDARD/OPERATOR/FULL/UNRESTRICTED), wakeWord (praca w tle), unfilteredLocal, freeMode, deepThink, webSearch, liveVoiceMode, liveVoicePersona, liveVoicePacing, liveVoiceEngine, liveVoiceBargeIn, intelligenceMode, responseLength, theme, userName, modalUrl, modalVoiceUrl, proxyUrl, proactiveDailyLimit, quietStartHour, quietEndHour.",
       input_schema: obj(
         {
           provider: str("Dostawca AI: auto, modal, gemini, xai (Grok), anthropic, groq, openrouter, ollama itp."),
@@ -2581,7 +2581,7 @@ const tools: Tool[] = [
           geminiVoice: str("Głos Gemini np. Charon, Orus, Puck, Aoede"),
           personalityMode: str("AUTO, BOJOWY, KUMPEL, ANIOL_STROZ lub ADWOKAT_DIABLA"),
           voiceModeProtocol: { type: "boolean", description: "Protokół Mówionej Polszczyzny (krótkie 2-3 zdania pod TTS)" },
-          autonomyProfile: str("STANDARD, OPERATOR lub FULL"),
+          autonomyProfile: str("STANDARD, OPERATOR, FULL lub UNRESTRICTED"),
           wakeWord: { type: "boolean", description: "Włącz/wyłącz działanie i nasłuch w tle na Androidzie" },
           unfilteredLocal: { type: "boolean", description: "Tryb 18+ bez filtra/moralizowania" },
           freeMode: { type: "boolean", description: "Tryb oszczędny / wyłącznie darmowe modele" },

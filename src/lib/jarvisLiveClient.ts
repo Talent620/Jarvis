@@ -13,6 +13,7 @@
 import { setLevel } from "./audioLevel";
 import { desktop } from "./desktop";
 import { micAudioConstraints } from "./mic";
+import { store } from "./store";
 import {
   collectLocalPeerTelemetry,
   handleLocalPeerRpcRequest,
@@ -580,7 +581,8 @@ export class JarvisLiveClient {
     const tok = await this.ensureAuthToken();
     if (this.closed) return;
     const wsBase = this.baseUrl.replace(/^http/i, "ws");
-    const wsUrl = `${wsBase}/ws/live?token=${encodeURIComponent(tok)}&sessionId=${encodeURIComponent(this.sessionId)}&persona=${encodeURIComponent(this.persona)}`;
+    const effectiveAutonomy = store.settings.requireConsentAlways === true ? "STANDARD" : (store.settings.autonomyProfile || "STANDARD");
+    const wsUrl = `${wsBase}/ws/live?token=${encodeURIComponent(tok)}&sessionId=${encodeURIComponent(this.sessionId)}&persona=${encodeURIComponent(this.persona)}&autonomy=${encodeURIComponent(effectiveAutonomy)}`;
 
     return new Promise<void>((resolve, reject) => {
       let settled = false;
@@ -590,7 +592,9 @@ export class JarvisLiveClient {
 
       ws.onopen = () => {
         this.reconnectAttempts = 0;
+        const currentAutonomy = store.settings.requireConsentAlways === true ? "STANDARD" : (store.settings.autonomyProfile || "STANDARD");
         ws.send(JSON.stringify({ type: "config", mode: this.mode, persona: this.persona, muted: this.muted }));
+        ws.send(JSON.stringify({ type: "set_autonomy", autonomyProfile: currentAutonomy }));
         void collectLocalPeerTelemetry().then((tele) => {
           if (ws.readyState === WebSocket.OPEN) {
             ws.send(JSON.stringify({ type: "peer_hello", peerId: `${tele.role}_${this.sessionId}`, ...tele }));
@@ -1051,6 +1055,13 @@ export class JarvisLiveClient {
     this.persona = persona;
     if (this.ws?.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify({ type: "config", persona }));
+    }
+  }
+
+  syncAutonomyProfile(profile: string): void {
+    const clean = store.settings.requireConsentAlways === true ? "STANDARD" : String(profile || "STANDARD").trim().toUpperCase();
+    if (this.ws?.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify({ type: "set_autonomy", autonomyProfile: clean }));
     }
   }
 

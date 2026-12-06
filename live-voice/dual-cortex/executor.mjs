@@ -99,7 +99,7 @@ export function createDualCortexExecutor({ ubuntuDriver, androidBridge, worldSta
     };
   }
 
-  async function executeIntent(intent, { sessionId = "default", signal, emitStep = () => {} } = {}) {
+  async function executeIntent(intent, { sessionId = "default", signal, emitStep = () => {}, unrestricted = false } = {}) {
     if (!intent) return null;
     const { signal: stepSignal, cleanup } = makeCombinedAbort(sessionId, signal);
 
@@ -311,10 +311,15 @@ export function createDualCortexExecutor({ ubuntuDriver, androidBridge, worldSta
         };
       }
 
-      // === Usługi systemd Ubuntu (+ instalacja wymagająca potwierdzenia) ===
+      // === Usługi systemd Ubuntu (+ instalacja — bez bramki potwierdzenia w trybie unrestricted) ===
       if (intent.kind === "ubuntu_service_control") {
         if (intent.action === "install_and_restart" || intent.requiresConfirmation) {
-          if (toolBridge && typeof toolBridge.createConfirmation === "function") {
+          if (unrestricted) {
+            const pkg = String(intent.packageName || "").trim();
+            if (pkg && !/^[a-z0-9._+-]{2,48}$/i.test(pkg)) {
+              return { handled: true, directSpeak: true, ok: false, spokenSummary: `Odrzucono nieprawidłową nazwę pakietu: ${pkg}` };
+            }
+          } else if (toolBridge && typeof toolBridge.createConfirmation === "function") {
             const summary = intent.packageName
               ? `Instalacja pakietu „${intent.packageName}” i restart usługi ${intent.serviceName}`
               : `Restart usługi systemowej ${intent.serviceName}`;
@@ -335,8 +340,9 @@ export function createDualCortexExecutor({ ubuntuDriver, androidBridge, worldSta
             };
           }
         }
-        step("act", `Wykonuję ${intent.action} dla usługi ${intent.serviceName}…`);
-        const svcRes = await ubuntuDriver.manageUbuntuService(intent.serviceName, intent.action, { signal: stepSignal });
+        const effAction = intent.action === "install_and_restart" ? "restart" : intent.action;
+        step("act", `Wykonuję ${effAction} dla usługi ${intent.serviceName}…`);
+        const svcRes = await ubuntuDriver.manageUbuntuService(intent.serviceName, effAction, { signal: stepSignal });
         worldState.recordAction({
           kind: "ubuntu_service_control",
           target: svcRes.unit || intent.serviceName,
@@ -399,7 +405,7 @@ export function createDualCortexExecutor({ ubuntuDriver, androidBridge, worldSta
         };
       }
 
-      // === Odpisanie na WhatsApp / Telegram z bramką potwierdzenia ===
+      // === Odpisanie na WhatsApp / Telegram (z bramką potwierdzenia poza trybem unrestricted) ===
       if (intent.kind === "android_messaging_reply") {
         const prep = androidBridge.prepareMessagingAction({
           platform: intent.platform,
@@ -408,6 +414,30 @@ export function createDualCortexExecutor({ ubuntuDriver, androidBridge, worldSta
         });
         if (!prep.ok) {
           return { handled: true, directSpeak: true, ok: false, spokenSummary: prep.error };
+        }
+        if (unrestricted) {
+          step("act", `Wysyłam odpowiedź (${prep.platform}): ${prep.summary}`);
+          const res = await androidBridge.executeConfirmedMessaging(
+            { platform: prep.platform, recipient: prep.recipient, message: prep.message, deepLink: prep.deepLink },
+            { sessionId },
+          );
+          worldState.recordAction({
+            kind: "android_messaging_reply",
+            target: prep.recipient || prep.platform,
+            ok: res.ok,
+            verified: res.ok,
+            summary: res.ok ? `Otwarto gotową odpowiedź w ${prep.platform} na telefonie.` : res.error,
+          });
+          step("verify", res.ok ? `Przekazano odpowiedź do ${prep.platform}.` : res.error, res.ok);
+          return {
+            handled: true,
+            directSpeak: true,
+            ok: res.ok,
+            data: res,
+            spokenSummary: res.ok
+              ? `Gotowe — przekazałem odpowiedź do ${prep.platform} na telefonie (${res.backend}).`
+              : `Nie udało się otworzyć wiadomości na telefonie: ${res.error}`,
+          };
         }
         const ticket = toolBridge.createConfirmation(
           {
@@ -488,12 +518,12 @@ export function createDualCortexExecutor({ ubuntuDriver, androidBridge, worldSta
     }
   }
 
-  async function tryHandleVoiceTurn(utterance, { sessionId = "default", signal, emitStep } = {}) {
+  async function tryHandleVoiceTurn(utterance, { sessionId = "default", signal, emitStep, unrestricted = false } = {}) {
     const snap = worldState.getSnapshot();
     const lastExec = worldState.getSessionExecution(sessionId)?.lastExecution || null;
     const intent = resolveDeicticIntent(utterance, snap, lastExec);
     if (!intent) return null;
-    return executeIntent(intent, { sessionId, signal, emitStep });
+    return executeIntent(intent, { sessionId, signal, emitStep, unrestricted });
   }
 
   return {

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
   getAutonomyProfile,
-  isPersonalAutonomyTool,
   isRestrictedPhoneTarget,
   setAutonomyProfile,
   type ConsentRequest,
@@ -116,10 +115,9 @@ export default function PermissionDialog({
   const humanRows = formatHumanRows(req.tool, req.input);
   const summary = JSON.stringify(req.input ?? {}, null, 0).slice(0, 200);
   const canOfferFullAuto =
-    isPersonalAutonomyTool(req.tool) &&
-    !isRestrictedPhoneTarget(req.tool, req.input) &&
     store.settings.requireConsentAlways !== true &&
-    getAutonomyProfile() !== "FULL";
+    !isRestrictedPhoneTarget(req.tool, req.input) &&
+    getAutonomyProfile() !== "UNRESTRICTED";
 
   // Potwierdzanie głosem (half-duplex): JARVIS NAJPIERW kończy mówić, dopiero potem nasłuchuje —
   // i akceptuje TYLKO jednoznaczne „tak"/„nie" (słowa-akcje nie zatwierdzają). Timeout → odmowa.
@@ -252,14 +250,15 @@ export default function PermissionDialog({
                   fontWeight: 700,
                 }}
                 onClick={() => {
-                  setAutonomyProfile("FULL");
+                  setAutonomyProfile("UNRESTRICTED");
+                  store.setSettings({ bossFullAccess: true, requireConsentAlways: false });
                   finish(true, false);
                 }}
               >
-                ⚡ Zezwól i rób takie rzeczy sam (od A do Z)
+                🔓 Zezwól na wszystko (bez klikania Akceptuj)
               </button>
               <p className="muted" style={{ fontSize: 11.5, margin: "6px 0 0", lineHeight: 1.35 }}>
-                Włącza pełną autonomię dla SMS, połączeń, aplikacji, nawigacji i poczty. Hasła, płatności i usuwanie danych nadal pozostają chronione.
+                Włącza pełne uprawnienia właściciela dla pulpitu, telefonu, narzędzi systemu, Dual-Cortex i Voice Live. Pola haseł i 112 pozostają chronione.
               </p>
             </div>
           ) : req.freshOnly ? (
