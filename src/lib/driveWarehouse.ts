@@ -25,7 +25,7 @@ export const WAREHOUSE_CATEGORIES: WarehouseCategoryMeta[] = [
 ];
 
 export const DRIVE_WAREHOUSE_NOTEBOOK_URL =
-  "https://colab.research.google.com/github/Talent620/Jarvis/blob/feat/jarvis-live-voice/JARVIS_DRIVE_MODEL_WAREHOUSE.ipynb";
+  "https://colab.research.google.com/github/Talent620/Jarvis/blob/main/JARVIS_DRIVE_MODEL_WAREHOUSE.ipynb";
 
 export interface WarehouseModelSpec {
   id: string;

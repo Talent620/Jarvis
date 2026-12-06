@@ -189,7 +189,7 @@ const ROLLBACK_KEY = "jarvis.settings.rollback.v1";
 const MAX_ROLLBACK_STACK = 10;
 
 const ALLOWED_PROVIDERS = new Set([
-  "auto", "modal", "anthropic", "gemini", "xai", "groq", "cerebras", "mistral", "cohere", "openrouter", "nvidia", "github", "ollama", "webllm",
+  "auto", "modal", "anthropic", "gemini", "xai", "groq", "cerebras", "mistral", "cohere", "together", "openrouter", "nvidia", "github", "ollama", "webllm",
 ]);
 const ALLOWED_VOICE_MODES = new Set<VoiceMode>(["system", "gemini", "eleven", "openai", "modal", "fish", "local"]);
 const ALLOWED_PERSONALITIES = new Set<PersonalityMode>(["AUTO", "BOJOWY", "KUMPEL", "ANIOL_STROZ", "ADWOKAT_DIABLA"]);

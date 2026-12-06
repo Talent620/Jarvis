@@ -35,9 +35,9 @@ export const COLAB_OAUTH_SCOPES = [
   "https://www.googleapis.com/auth/drive.readonly",
 ];
 export const COLAB_NOTEBOOK_RAW_URL =
-  "https://raw.githubusercontent.com/Talent620/Jarvis/feat/jarvis-live-voice/JARVIS_COLAB_LIVE_PHONE.ipynb";
-export const COLAB_NOTEBOOK_RAW_FALLBACK_URL =
   "https://raw.githubusercontent.com/Talent620/Jarvis/main/JARVIS_COLAB_LIVE_PHONE.ipynb";
+export const COLAB_NOTEBOOK_RAW_FALLBACK_URL =
+  "https://raw.githubusercontent.com/Talent620/Jarvis/codex/jarvis-cloud-desktop/JARVIS_COLAB_LIVE_PHONE.ipynb";
 
 export interface GoogleKeySyncOutcome {
   ok: boolean;
@@ -998,7 +998,7 @@ export function syncKeysFromGoogleAccount(opts: {
     }
 
     const extraCloudSynced: string[] = [];
-    for (const kId of ["openrouter", "xai", "groq", "cerebras", "mistral", "nvidia", "github", "anthropic"] as const) {
+    for (const kId of ["openrouter", "xai", "groq", "cerebras", "mistral", "nvidia", "together", "github", "anthropic"] as const) {
       const rawVal = typeof remoteKeys[kId] === "string" ? String(remoteKeys[kId]).trim() : "";
       if (rawVal && !String(nextKeys[kId] || "").trim()) {
         nextKeys[kId] = rawVal;
@@ -1006,6 +1006,7 @@ export function syncKeysFromGoogleAccount(opts: {
         if (kId === "openrouter") extraCloudSynced.push("OpenRouter");
         else if (kId === "xai") extraCloudSynced.push("Grok");
         else if (kId === "groq") extraCloudSynced.push("Groq");
+        else if (kId === "together") extraCloudSynced.push("Together AI");
       }
     }
 

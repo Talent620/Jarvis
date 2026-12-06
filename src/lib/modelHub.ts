@@ -20,7 +20,7 @@ import { getModalStatus, isModalServerlessUrl, startModalWakeInBackground } from
 import type { ProviderId } from "./providers/types";
 
 export const COLAB_TRAINER_NOTEBOOK_URL =
-  "https://colab.research.google.com/github/Talent620/Jarvis/blob/feat/jarvis-live-voice/JARVIS_TRAIN_MY_MODEL_COLAB.ipynb";
+  "https://colab.research.google.com/github/Talent620/Jarvis/blob/main/JARVIS_TRAIN_MY_MODEL_COLAB.ipynb";
 
 export interface ColabCatalogItem {
   id: string;

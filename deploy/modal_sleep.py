@@ -198,6 +198,7 @@ def sync_web():
             ("CEREBRAS_API_KEY", "cerebras"),
             ("MISTRAL_API_KEY", "mistral"),
             ("NVIDIA_API_KEY", "nvidia"),
+            ("TOGETHER_API_KEY", "together"),
             ("GITHUB_MODELS_TOKEN", "github"),
         ):
             val = (os.environ.get(env_name) or "").strip()

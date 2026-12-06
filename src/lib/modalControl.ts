@@ -164,7 +164,7 @@ export interface ModalDeployResult {
 }
 
 const DEFAULT_MODAL_REPO = "Talent620/Jarvis";
-const DEFAULT_MODAL_REF = "feat/jarvis-live-voice";
+const DEFAULT_MODAL_REF = "main";
 const DEFAULT_WORKFLOW_FILE = "deploy-modal.yml";
 const MODAL_WAKE_PENDING_KEY = "jarvis.modal.wakePendingUntil";
 const MODAL_WAKE_TTL_MS = 180_000;

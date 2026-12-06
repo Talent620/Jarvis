@@ -919,6 +919,7 @@ export async function selectBestWorkingBrainOneClick(): Promise<OneClickModelSel
     "openrouter",
     "mistral",
     "nvidia",
+    "together",
     "cohere",
     "github",
   ];

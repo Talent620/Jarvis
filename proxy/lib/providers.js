@@ -11,6 +11,7 @@ export const ALLOWED_OPENAI_HOSTS = [
   "api.cohere.ai",
   "api.cerebras.ai",
   "api.mistral.ai",
+  "api.together.xyz",
   "text.pollinations.ai",
   "modal.run",
 ];
@@ -40,6 +41,7 @@ export function envKeyForHost(host, env) {
   if (h === "api.cerebras.ai") return env.CEREBRAS_API_KEY;
   if (h === "api.mistral.ai") return env.MISTRAL_API_KEY;
   if (h === "api.cohere.ai") return env.COHERE_API_KEY;
+  if (h === "api.together.xyz") return env.TOGETHER_API_KEY;
   if (h === "modal.run" || h.endsWith(".modal.run")) {
     // Bezpieczeństwo (fail-closed): wstrzykuj klucz Modal WYŁĄCZNIE gdy MODAL_BRAIN_URL jest ustawione
     // i wskazuje dokładnie na ten sam host (nigdy dla dowolnego cudzego *.modal.run).

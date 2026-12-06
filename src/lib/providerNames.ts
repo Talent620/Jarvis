@@ -3,7 +3,7 @@
 // niekorzystnej kolejności ładowania bundla). Czyste, samowystarczalne.
 const PROVIDER_SHORT: Record<string, string> = {
   modal: "Modal Brain", anthropic: "Claude", gemini: "Gemini", xai: "Grok (xAI)", groq: "Groq", cerebras: "Cerebras", mistral: "Mistral",
-  cohere: "Cohere", openrouter: "OpenRouter", nvidia: "NVIDIA", github: "GitHub Models",
+  cohere: "Cohere", together: "Together AI", openrouter: "OpenRouter", nvidia: "NVIDIA", github: "GitHub Models",
   ollama: "lokalny (Ollama)", webllm: "lokalny (przeglądarka)",
 };
 

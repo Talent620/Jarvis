@@ -57,6 +57,7 @@ describe("worker openaiHostAllowed — ścisła biała lista hostów", () => {
     expect(openaiHostAllowed("integrate.api.nvidia.com")).toBe(true);
     expect(openaiHostAllowed("models.github.ai")).toBe(true);
     expect(openaiHostAllowed("api.cohere.ai")).toBe(true); // nowy dostawca Cohere przez proxy
+    expect(openaiHostAllowed("api.together.xyz")).toBe(true); // dostawca Together AI przez proxy
     expect(openaiHostAllowed("talent620--jarvis-brain-serve.modal.run")).toBe(true); // Modal Brain
   });
   it("przepuszcza subdomeny dozwolonych hostów", () => {
@@ -77,11 +78,12 @@ describe("worker openaiHostAllowed — ścisła biała lista hostów", () => {
     expect(urls.length).toBeGreaterThan(3);
     for (const u of urls) expect(openaiHostAllowed(new URL(u).hostname), u).toBe(true);
   });
-  it("mapuje opcjonalne klucze serwerowe Cerebras/Mistral/Cohere", () => {
-    const env = { CEREBRAS_API_KEY: "c", MISTRAL_API_KEY: "m", COHERE_API_KEY: "co" };
+  it("mapuje opcjonalne klucze serwerowe Cerebras/Mistral/Cohere/Together", () => {
+    const env = { CEREBRAS_API_KEY: "c", MISTRAL_API_KEY: "m", COHERE_API_KEY: "co", TOGETHER_API_KEY: "t" };
     expect(envKeyForHost("api.cerebras.ai", env)).toBe("c");
     expect(envKeyForHost("api.mistral.ai", env)).toBe("m");
     expect(envKeyForHost("api.cohere.ai", env)).toBe("co");
+    expect(envKeyForHost("api.together.xyz", env)).toBe("t");
   });
 });
 

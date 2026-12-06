@@ -120,7 +120,7 @@ export const PROFILES: Record<ProviderId, ProviderProfile> = {
     discovery: { modelsUrl: "https://api.cohere.com/v1/models", auth: "bearer", browserCors: false },
   },
   together: {
-    id: "together", costClass: "freemium", privacy: "cloud", keyless: false, keyPrefixes: ["together_", "tgp_"],
+    id: "together", costClass: "paid", privacy: "cloud", keyless: false, keyPrefixes: ["together_", "tgp_"],
     caps: ["text", "tools", "stream"], visionRouting: false,
     taskModels: {
       simple: "meta-llama/Meta-Llama-3.1-8B-Instruct-Turbo",

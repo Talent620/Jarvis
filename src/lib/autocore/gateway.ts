@@ -189,7 +189,7 @@ export function reportOutcome(
     }
     return;
   }
-  const known: ProviderId[] = ["modal", "anthropic", "gemini", "groq", "cerebras", "mistral", "cohere", "openrouter", "nvidia", "github", "ollama", "webllm"];
+  const known: ProviderId[] = ["modal", "anthropic", "gemini", "groq", "cerebras", "mistral", "cohere", "together", "openrouter", "nvidia", "github", "ollama", "webllm"];
   if (!known.includes(provider as ProviderId)) return;
   const pid = provider as ProviderId;
   if (ok) {
