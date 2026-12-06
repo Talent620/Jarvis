@@ -5,6 +5,17 @@ Format wg [Keep a Changelog]. Sekcja „Unreleased" = bieżący branch
 
 ## [Unreleased]
 
+### Automatyczne Aktualizacje w Tle & Wielowarstwowa Tarcza Odporności (Fault Immunity)
+- **Autonomiczne aktualizacje (`src/lib/autoUpdater.ts`, `updater.ts`, `liveUpdate.ts`, `electron/updater-native.cjs`):**
+  - Sprawdzanie wydań co 30 minut z `ETag` (`304 Not Modified`), tarczą anty-rate-limit (`403`/`429`) i obejściem webowych ograniczeń CORS przez natywny most Electrona (`fetchReleaseJson`).
+  - Natywny downloader Electron automatycznie pobiera sumę `SHA-256` z manifestu platformy (`linux.json`, `windows.json`, `bundle.json`), sprawdza ją ponownie tuż przed uruchomieniem (ochrona TOCTOU) i na Linuksie potrafi atomowo podmienić aktywny `.AppImage` (weryfikacja nagłówka ELF `\x7fELF` + kopia zapasowa `.bak`).
+  - Koordynator w tle respektuje aktywność użytkownika (`isJarvisIdleForUpdate`) i zrzuca stan przez `store.flushNow()`, a w Android OTA chroni przed pętlą uszkodzonej paczki (`OTA_FAILED_KEY`).
+  - W `./scripts/jarvis-dual-cortex.sh` dodano bezpieczną komendę `--update` (wymagającą czystego drzewa Git przed `git pull --ff-only && npm ci && npm run build`).
+- **Odporność całego systemu (`src/lib/faultShield.ts`, `store.ts`, `errorDoctor.ts`, `electron/main.cjs`, demony Node):**
+  - Globalna tarcza filtruje szum `AbortError` / `ResizeObserver`, automatycznie odświeża wygasłe chunki (`ChunkLoadError` / `vite:preloadError`) z blokadą pętli 45 s oraz resetuje bezpiecznik dostawców AI przy serii błędów sieci.
+  - `Store`: kwarantanna uszkodzonego JSON w `localStorage` (`.corrupt`), odzyskiwanie z kopii `.bak`, zwalnianie ulotnych cache przy `QuotaExceededError` oraz synchroniczne `flushNow()`.
+  - Electron `main.cjs` zyskał rotowany `crash-shield.log` z redakcją sekretów, obsługę `render-process-gone` i `did-fail-load`, a serwery `live-voice`, `forge` i `site-os` chronią proces przed `clientError` i błędami zerwanych gniazd (`EPIPE` / `ECONNRESET`).
+
 ### JARVIS Dual-Cortex — Autonomiczny Głosowy System Operacyjny (Ubuntu 24.04 + Android)
 - **Kora Ubuntu (`live-voice/dual-cortex/ubuntu-driver.mjs` + Wayland `electron/desktop-pilot.cjs`):**
   - 4-warstwowa kaskada adaptacyjna dla Ubuntu 24.04 (Wayland i X11): `systemd --user` / `journalctl` / diagnostyka błędów, `AT-SPI2` (`grab_focus`, `do_action`, `password text` / Polkit RiskGuard), `wtype` / `ydotool` / `xdotool`, `wl-clipboard` / `xclip`, `wpctl` PipeWire / `pactl` (w tym przełączanie na słuchawki Bluetooth i wyciszanie mikrofonu) oraz wyszukiwanie i uruchamianie ostatnio edytowanych projektów z dysku.

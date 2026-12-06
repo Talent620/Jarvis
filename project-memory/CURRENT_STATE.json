@@ -1,50 +1,48 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-06T21:41:20.496Z",
+  "generatedAt": "2026-12-06T22:14:24.062Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "4efd972044df7ae9007d49ebc444e2cddc8f14e8",
-    "shortCommit": "4efd972",
+    "commit": "dbe7d4563130d2304539d07d7462daa9de6b006e",
+    "shortCommit": "dbe7d45",
     "branch": "feat/dual-cortex-voice-os",
     "dirty": true,
     "changes": [
       "M CHANGELOG.md",
-      " M electron-builder.json",
-      " M electron/desktop-pilot.cjs",
+      " M electron/main.cjs",
+      " M electron/preload.cjs",
+      " M electron/updater-native.cjs",
+      " M forge/server.mjs",
       " M live-voice/server.mjs",
-      " M live-voice/tools.mjs",
-      " M package.json",
       " M project-memory/CURRENT_STATE.json",
       " M project-memory/CURRENT_STATE.md",
       " M project-memory/reports/build.json",
       " M project-memory/reports/lint.json",
       " M project-memory/reports/secret-scan.json",
       " M project-memory/reports/test.json",
+      " M scripts/jarvis-dual-cortex.sh",
+      " M site-os/server.mjs",
       " M src/App.tsx",
-      " M src/components/More.tsx",
-      " M src/lib/centerModel.ts",
-      " M src/lib/jarvisLiveClient.ts",
-      " M src/lib/navIntent.ts",
-      " M src/lib/permissions.ts",
-      " M src/lib/readinessGate.ts",
+      " M src/components/ErrorBoundary.tsx",
+      " M src/components/Settings.tsx",
+      " M src/components/UpdateModal.tsx",
+      " M src/lib/changelog.ts",
+      " M src/lib/desktop.ts",
+      " M src/lib/errorDoctor.ts",
+      " M src/lib/liveUpdate.ts",
       " M src/lib/selfManifest.ts",
-      " M src/lib/toolSelector.ts",
-      " M src/lib/tools.ts",
-      "?? deploy/systemd/jarvis-dual-cortex.service",
-      "?? live-voice/dual-cortex/android-bridge.mjs",
-      "?? live-voice/dual-cortex/executor.mjs",
-      "?? live-voice/dual-cortex/index.mjs",
-      "?? live-voice/dual-cortex/ubuntu-driver.mjs",
-      "?? live-voice/dual-cortex/world-state.mjs",
-      "?? project-memory/decisions/ADR-0013-dual-cortex-ubuntu-android.md",
-      "?? project-memory/events/20261206T214120239Z-antigravity-dual-cortex-ubuntu-android.json",
-      "?? scripts/jarvis-dual-cortex.sh",
-      "?? src/components/DualCortexCockpit.tsx",
-      "?? src/lib/dualCortexClient.ts",
-      "?? tests/dualCortex.test.ts"
+      " M src/lib/store.ts",
+      " M src/lib/updater.ts",
+      " M src/main.tsx",
+      " M src/types.ts",
+      "?? project-memory/decisions/ADR-0014-auto-updates-and-fault-immunity.md",
+      "?? project-memory/events/20261206T221423788Z-antigravity-auto-updates-and-fault-immunity.json",
+      "?? src/lib/autoUpdater.ts",
+      "?? src/lib/faultShield.ts",
+      "?? tests/autoUpdateAndFaultImmunity.test.ts"
     ],
-    "worktreeFingerprint": "fc516673c9c72210c2942358bf4c0f5fd1157af0c0bc6f0198e1ba682de91554"
+    "worktreeFingerprint": "f53a207da67bdaa1ff247b4f51e358b8c6ffa5b8de9160dd961068fd4980ca54"
   },
   "repository": {
     "status": "OK",
@@ -66,19 +64,19 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 423
+      "files": 424
     },
     {
       "dir": "src/lib",
-      "files": 352
+      "files": 353
     },
     {
       "dir": "project-memory",
-      "files": 107
+      "files": 109
     },
     {
       "dir": "src/components",
-      "files": 97
+      "files": 98
     },
     {
       "dir": "android",
@@ -90,7 +88,7 @@
     },
     {
       "dir": "scripts",
-      "files": 33
+      "files": 34
     },
     {
       "dir": "(root)",
@@ -103,6 +101,10 @@
     {
       "dir": "ios",
       "files": 15
+    },
+    {
+      "dir": "live-voice",
+      "files": 14
     },
     {
       "dir": "forge",
@@ -129,16 +131,12 @@
       "files": 10
     },
     {
-      "dir": "live-voice",
-      "files": 9
-    },
-    {
       "dir": "tools",
       "files": 8
     },
     {
       "dir": "deploy",
-      "files": 6
+      "files": 7
     },
     {
       "dir": "public",
@@ -216,8 +214,8 @@
       "JARVIS FORGE + AUTOPILOT ORCHESTRATOR (Jedno polecenie zero-config: Adaptive Intelligence, dynamiczne zespoły, 14 darmowych/lokalnych modeli 0 USD, git worktree, pamięć projektu/ADR, bramka zgody waiting_approval, testy, cross-model review, checkpointy i rollback)",
       "JARVIS FLOW — Reżyser Skupienia (100% offline sprinty 15/25/45 min, Parking Myśli → 1-klik Zadanie/Notatka, proceduralny Web Audio generator dźwięku, Momentum & debrief)",
       "JARVIS ANIOŁ STRÓŻ & KOMPAS ŻYCIA (4. tryb duszy Anioł Stróż, 7 Filarów Charakteru z radarem SVG, Przymierze ze Sobą w protokole Zero-Wstydu, Skarbiec Zwycięstw, Kapsuły Czasu, Poranny Kompas / Wieczorne Lustro, Oddech 4-4-6, Tarcza Kryzysowa — 100% prywatnie offline)",
-      "Centrum Aktualizacji 1-Klik (Topbar + ⌘K + natywny downloader Electron z paskiem postępu %, weryfikacją SHA256, auto chmod +x dla AppImage oraz katalog Ubuntu .AppImage/.deb, Windows .exe i Android APK/OTA)",
-      "Uniwersalny Doktor Błędów & Samonaprawa w Locie (33 klasy błędów, karty naprawcze 1-klik ErrorRemedyCard, auto-kompresja kontekstu 413, fallback bez tools oraz instrukcje obejścia dla agenta)",
+      "Centrum Aktualizacji 1-Klik & Auto-Aktualizacje w Tle (ETag 304, atomowa podmiana Ubuntu AppImage z kopią .bak, SHA256 TOCTOU, Windows .exe, Android APK Safe + anti-brick OTA i bramka bezczynności)",
+      "Uniwersalny Doktor Błędów, Tarcza Odporności & Samonaprawa w Locie (faultShield, auto-recovery ChunkLoadError, kwarantanna JSON .bak, ochrona Electron/Node, 35 klas błędów, ErrorRemedyCard, auto-kompresja 413 i fallback bez tools)",
       "Silnik Głębokiej Mądrości & Arsenał Polimatyczny (12 soczewek epistemicznych, detektor pułapek poznawczych, 66 modeli mentalnych, Macierz Decyzji EV, Kalkulator Finansowy/VAT/Kredytowy, Konwerter 45+ jednostek i stref, Walidator NIP/REGON/PESEL/IBAN, Inspektor JWT/SHA-256/Cron/Regex, Audytor Umów, Playbook Negocjacji, Tutor Feynmana, Checklisty i Biorytm)",
       "SYMBIONT Faza 1: Ghost AR & Foveated Perception (przezroczysty celownik AR X11/Windows + Wayland fallback, percepcja deiktyczna 384×384 px pod kursorem, tarcza poufnych okien)",
       "JARVIS HORIZON OS & Galaktyka 3D (Spatial Command Center, Live Split-View, interaktywny graf wiedzy 3D, Centrum Integracji i Autonomii)",
@@ -540,6 +538,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "dbe7d45",
+      "date": "2026-12-06T21:41:30Z",
+      "subject": "feat(dual-cortex): autonomous Ubuntu 24.04 + Android voice OS control system (ADR-0013)"
+    },
+    {
       "hash": "4efd972",
       "date": "2026-12-06T21:00:44Z",
       "subject": "feat(desktop): run Antigravity inside JARVIS with ASUS K53TK QEMU compat + laptop MCP control"
@@ -583,20 +586,15 @@
       "hash": "d5e12f7",
       "date": "2026-12-04T13:36:45Z",
       "subject": "fix(live): resync kluczy Gemini z konta Google przy odrzuconym kluczu"
-    },
-    {
-      "hash": "43e088a",
-      "date": "2026-12-04T13:16:37Z",
-      "subject": "feat(live): Gemini Live z auto-sync 8 kluczy Google, rotacja limitow i HUD TTFA"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-06T21:33:44.770Z",
-      "commit": "4efd972044df7ae9007d49ebc444e2cddc8f14e8",
-      "logPath": "project-memory/reports/logs/secret-scan-20261206T213344Z.log",
+      "finishedAt": "2026-12-06T22:06:58.232Z",
+      "commit": "dbe7d4563130d2304539d07d7462daa9de6b006e",
+      "logPath": "project-memory/reports/logs/secret-scan-20261206T220657Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
@@ -607,9 +605,9 @@
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-06T21:34:13.168Z",
-      "commit": "4efd972044df7ae9007d49ebc444e2cddc8f14e8",
-      "logPath": "project-memory/reports/logs/lint-20261206T213344Z.log",
+      "finishedAt": "2026-12-06T22:07:26.179Z",
+      "commit": "dbe7d4563130d2304539d07d7462daa9de6b006e",
+      "logPath": "project-memory/reports/logs/lint-20261206T220658Z.log",
       "summary": {
         "problems": null
       },
@@ -620,12 +618,12 @@
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-06T21:40:14.200Z",
-      "commit": "4efd972044df7ae9007d49ebc444e2cddc8f14e8",
-      "logPath": "project-memory/reports/logs/test-20261206T213413Z.log",
+      "finishedAt": "2026-12-06T22:13:24.647Z",
+      "commit": "dbe7d4563130d2304539d07d7462daa9de6b006e",
+      "logPath": "project-memory/reports/logs/test-20261206T220726Z.log",
       "summary": {
-        "testFiles": "Test Files  418 passed (418)",
-        "tests": "Tests  3582 passed (3582)"
+        "testFiles": "Test Files  419 passed (419)",
+        "tests": "Tests  3591 passed (3591)"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -634,11 +632,11 @@
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-06T21:41:04.714Z",
-      "commit": "4efd972044df7ae9007d49ebc444e2cddc8f14e8",
-      "logPath": "project-memory/reports/logs/build-20261206T214014Z.log",
+      "finishedAt": "2026-12-06T22:14:15.470Z",
+      "commit": "dbe7d4563130d2304539d07d7462daa9de6b006e",
+      "logPath": "project-memory/reports/logs/build-20261206T221324Z.log",
       "summary": {
-        "built": "built in 16.32s"
+        "built": "built in 16.11s"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -799,10 +797,18 @@
     ]
   },
   "events": {
-    "total": 84,
-    "valid": 84,
+    "total": 85,
+    "valid": 85,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261206T221423788Z-antigravity-auto-updates-and-fault-immunity.json",
+        "timestamp": "2026-12-06T22:14:23.788Z",
+        "agent": "antigravity",
+        "taskId": "auto-updates-and-fault-immunity",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Przetestować cykl auto-aktualizacji na docelowym pakiecie AppImage / APK po kolejnym wydaniu GitHub Release"
+      },
       {
         "file": "project-memory/events/20261206T214120239Z-antigravity-dual-cortex-ubuntu-android.json",
         "timestamp": "2026-12-06T21:41:20.239Z",
@@ -874,20 +880,12 @@
         "taskId": "gemini-live-tool-schema-1007",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Zainstalowac nowy APK i sprawdzic Gemini Live na telefonie."
-      },
-      {
-        "file": "project-memory/events/20261204T133644680Z-antigravity-gemini-live-stale-key-resync.json",
-        "timestamp": "2026-12-04T13:36:44.680Z",
-        "agent": "antigravity",
-        "taskId": "gemini-live-stale-key-resync",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Zainstalowac APK i sprawdzic Gemini Live."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261206T214120239Z-antigravity-dual-cortex-ubuntu-android.json",
-    "text": "Przetestować fizyczne parowanie telefonu po LAN/Tailscale i opcjonalnie skonfigurować uinput (--setup-uinput) na docelowym laptopie z sesją Wayland"
+    "from": "project-memory/events/20261206T221423788Z-antigravity-auto-updates-and-fault-immunity.json",
+    "text": "Przetestować cykl auto-aktualizacji na docelowym pakiecie AppImage / APK po kolejnym wydaniu GitHub Release"
   },
   "decisions": [
     {
@@ -954,8 +952,13 @@
       "file": "project-memory/decisions/ADR-0013-dual-cortex-ubuntu-android.md",
       "title": "ADR-0013: JARVIS Dual-Cortex — Autonomiczny Głosowy System Operacyjny (Ubuntu 24.04 + Android)",
       "status": "proposed"
+    },
+    {
+      "file": "project-memory/decisions/ADR-0014-auto-updates-and-fault-immunity.md",
+      "title": "ADR-0014: Automatyczne Aktualizacje w Tle i Wielowarstwowa Tarcza Odporności (Fault Immunity)",
+      "status": "proposed"
     }
   ],
   "failedAttempts": 9,
-  "integrity": "dd94549d4fcc811a92ae3eafec77cb0b6bce21ff3f46563033f7a8c4a5c748b1"
+  "integrity": "a99a40aab9caa5049f0b93d281af322c13f44b157124c795fd43b810b249aa27"
 }

@@ -8,6 +8,7 @@ import { runTool } from "./lib/tools";
 import { Bell, Download, EyeOff, LayoutGrid, Orbit, PanelRight, Phone, Plus, Settings, ShieldCheck, Square } from "lucide-react";
 import { applyInterfaceCommand } from "./lib/interfaceMode";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { lazyWithRetry } from "./lib/faultShield";
 import type { CommandItem } from "./lib/commandPalette";
 import type { GrowthContext } from "./lib/growthContext";
 import type { SettingsTab } from "./lib/settingsModel";
@@ -16,12 +17,12 @@ import Hologram from "./components/Hologram";
 import Conversation from "./components/Conversation";
 import Composer from "./components/Composer";
 import CommandRail, { type SplitTab } from "./components/CommandRail";
-const SplitWorkspace = lazy(() => import("./components/SplitWorkspace"));
-const NeuralGalaxy = lazy(() => import("./components/NeuralGalaxy"));
+const SplitWorkspace = lazyWithRetry(() => import("./components/SplitWorkspace"));
+const NeuralGalaxy = lazyWithRetry(() => import("./components/NeuralGalaxy"));
 const IntegrationsHub = lazy(() => import("./components/IntegrationsHub"));
 const SettingsPanel = lazy(() => import("./components/Settings"));
 const Panels = lazy(() => import("./components/Panels"));
-const LiveOverlay = lazy(() => import("./components/LiveOverlay"));
+const LiveOverlay = lazyWithRetry(() => import("./components/LiveOverlay"));
 const ChatHistory = lazy(() => import("./components/ChatHistory"));
 const Projects = lazy(() => import("./components/Projects"));
 const Journal = lazy(() => import("./components/Journal"));
@@ -31,7 +32,7 @@ const GoalStatusPanel = lazy(() => import("./components/GoalStatusPanel"));
 const ForgeWorkspace = lazy(() => import("./components/ForgeWorkspace"));
 const AntigravityK53Panel = lazy(() => import("./components/AntigravityK53Panel"));
 const DualCortexCockpit = lazy(() => import("./components/DualCortexCockpit"));
-const UpdateModal = lazy(() => import("./components/UpdateModal"));
+const UpdateModal = lazyWithRetry(() => import("./components/UpdateModal"));
 const FlowCockpit = lazy(() => import("./components/FlowCockpit"));
 const GuardianSoulModal = lazy(() => import("./components/GuardianSoulModal"));
 const MoneyHub = lazy(() => import("./components/MoneyHub"));
@@ -148,7 +149,8 @@ const GoalRunner = lazy(() => import("./components/GoalRunner"));
 const CommandPalette = lazy(() => import("./components/CommandPalette"));
 const Recall = lazy(() => import("./components/Recall"));
 const BossMode = lazy(() => import("./components/BossMode"));
-import { checkForUpdate, buildLocalTime, type UpdateInfo } from "./lib/updater";
+import { buildLocalTime, type UpdateInfo } from "./lib/updater";
+import { setUpdateActivityBusy, startAutoUpdater, subscribeAutoUpdater } from "./lib/autoUpdater";
 import { topPredictions } from "./lib/predict";
 import { syncFromSalesOs, shouldAutoSyncSalesOs } from "./lib/salesOs";
 import { processPendingSiteOsCommands, subscribeSiteOsEvents } from "./lib/siteOs";
@@ -1890,30 +1892,23 @@ export default function App() {
     });
   }, []);
 
-  // Auto-sprawdzanie aktualizacji przy starcie (≤1×/10 min): zapisuje stan do availableUpdate
-  // (podświetla przycisk „Aktualizuj” na górnym pasku) i pokazuje nienachalny toast.
+  // Auto-aktualizacje w tle: koordynator (co 30 min + powrót sieci/widoczności + bramka bezczynności),
+  // synchronizuje `availableUpdate` na pasku HUD i wstrzymuje restarty podczas rozmowy/czatu.
   useEffect(() => {
-    const last = Number(localStorage.getItem("jarvis.update.lastCheck") || 0);
-    if (Date.now() - last < 10 * 60 * 1000) return;
-    const t = setTimeout(async () => {
-      try {
-        const r = await checkForUpdate();
-        if ("error" in r) return; // błąd sieci — spróbujemy znów przy następnym starcie
-        localStorage.setItem("jarvis.update.lastCheck", String(Date.now()));
-        setAvailableUpdate(r);
-        if (!r.newer) return;
-        if (!r.assetAvailable) {
-          toast(`Nowa wersja ${r.latest} jest wykryta. Instalator jeszcze się przygotowuje.`);
-          return;
-        }
-        toast(`🎉 Jest nowsza wersja JARVISA (${buildLocalTime(r.latest) || r.latest})`, {
-          label: "Aktualizuj",
-          onClick: () => setShowUpdate(true),
-        });
-      } catch { /* sieć — pomiń */ }
-    }, 8000); // po starcie, nie blokuj pierwszego renderu
-    return () => clearTimeout(t);
-  }, [setShowUpdate]);
+    const unsub = subscribeAutoUpdater((st) => {
+      if (st.info) setAvailableUpdate(st.info);
+    });
+    const stop = startAutoUpdater();
+    return () => {
+      unsub();
+      stop();
+    };
+  }, []);
+
+  useEffect(() => {
+    setUpdateActivityBusy("live-overlay", Boolean(showLive));
+    setUpdateActivityBusy("chat-busy", Boolean(busy));
+  }, [showLive, busy]);
 
   // Silnik predykcyjny: po starcie (≤1×/dzień) wysuń PILNE przewidywania — JARVIS działa, zanim
   // zapytasz (zaległe zadania, terminy, follow-upy). Tylko gdy realnie jest coś pilnego.

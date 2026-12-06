@@ -67,11 +67,21 @@ export async function checkLiveUpdate(): Promise<LiveCheck> {
   }
 }
 
+const OTA_PENDING_KEY = "jarvis.ota.pendingVersion";
+const OTA_FAILED_KEY = "jarvis.ota.failedVersion";
+
 /** Pobierz i zastosuj web-bundle — przeładuje aplikację do nowej wersji (bez instalatora). */
-export async function applyLiveUpdate(m: LiveManifest): Promise<{ ok: boolean; error?: string }> {
+export async function applyLiveUpdate(m: LiveManifest, opts?: { force?: boolean }): Promise<{ ok: boolean; error?: string }> {
   if (!liveUpdateSupported()) return { ok: false, error: "Tylko w aplikacji na telefonie." };
   if (!m?.url || !isTrustedLiveBundleUrl(m.url)) {
     return { ok: false, error: "Odrzucono niezaufany adres paczki OTA." };
+  }
+  if (!opts?.force) {
+    try {
+      if (localStorage.getItem(OTA_FAILED_KEY) === m.version) {
+        return { ok: false, error: "Pominięto wersję OTA wycofaną wcześniej przez bezpiecznik startowy." };
+      }
+    } catch { /* ignore */ }
   }
   try {
     const { CapacitorUpdater } = await import("@capgo/capacitor-updater");
@@ -80,6 +90,7 @@ export async function applyLiveUpdate(m: LiveManifest): Promise<{ ok: boolean; e
       dlOpts.checksum = m.bundleSha256.trim().toLowerCase();
     }
     const bundle = await CapacitorUpdater.download(dlOpts);
+    try { localStorage.setItem(OTA_PENDING_KEY, m.version); } catch { /* ignore */ }
     await CapacitorUpdater.set({ id: bundle.id }); // aktywuje + przeładowuje do nowej paczki
     return { ok: true };
   } catch (e) {
@@ -96,6 +107,18 @@ export async function notifyLiveUpdateReady(): Promise<void> {
   try {
     const { CapacitorUpdater } = await import("@capgo/capacitor-updater");
     await CapacitorUpdater.notifyAppReady();
+    try {
+      const pending = localStorage.getItem(OTA_PENDING_KEY);
+      if (pending) {
+        localStorage.removeItem(OTA_PENDING_KEY);
+        const cur = currentBuild();
+        if (cur && pending !== cur) {
+          localStorage.setItem(OTA_FAILED_KEY, pending);
+        } else if (cur && cur === pending) {
+          localStorage.removeItem(OTA_FAILED_KEY);
+        }
+      }
+    } catch { /* ignore */ }
   } catch {
     /* brak wtyczki / starsze APK — pomiń łagodnie */
   }

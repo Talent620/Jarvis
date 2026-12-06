@@ -81,10 +81,20 @@ export interface JarvisDesktop {
     sha256?: string;
     verifiedSha256?: boolean;
     executableSet?: boolean;
+    canInPlaceAppImage?: boolean;
     error?: string;
   }>;
   openDownloadedUpdate?(filePath: string): Promise<{ ok: boolean; error?: string }>;
   revealDownloadedUpdate?(filePath: string): Promise<{ ok: boolean; error?: string }>;
+  applyDesktopUpdate?(payload: { filePath: string; restartNow?: boolean }): Promise<{
+    ok: boolean;
+    mode?: string;
+    updatedPath?: string;
+    backupPath?: string;
+    restarting?: boolean;
+    error?: string;
+  }>;
+  fetchReleaseJson?(url: string): Promise<{ ok: boolean; status?: number; data?: unknown; error?: string }>;
   onUpdateProgress?(cb: (progress: { filename: string; receivedBytes: number; totalBytes: number; pct: number; speedBps: number }) => void): () => void;
   browserBridge?(payload?: { action?: string; url?: string }): Promise<{
     ok: boolean;

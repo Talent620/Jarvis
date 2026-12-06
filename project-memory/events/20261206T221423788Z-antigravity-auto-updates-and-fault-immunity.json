@@ -1,0 +1,106 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-06T22:14:23.788Z",
+  "taskId": "auto-updates-and-fault-immunity",
+  "agent": "antigravity",
+  "branch": "feat/dual-cortex-voice-os",
+  "startCommit": "dbe7d45",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Wdrożono w pełni automatyczne aktualizacje w tle (ETag 304, atomowa podmiana AppImage z backupem .bak, TOCTOU SHA256, anti-brick OTA, bramka bezczynności) oraz wielowarstwową tarczę odporności na błędy (faultShield, odzyskiwanie uszkodzonego JSON w Store, ochrona procesów Electron i demonów Node)",
+  "changedFiles": [
+    "HANGELOG.md",
+    "electron/main.cjs",
+    "electron/preload.cjs",
+    "electron/updater-native.cjs",
+    "forge/server.mjs",
+    "live-voice/server.mjs",
+    "project-memory/CURRENT_STATE.json",
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/decisions/ADR-0014-auto-updates-and-fault-immunity.md",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "project-memory/reports/test.json",
+    "scripts/jarvis-dual-cortex.sh",
+    "site-os/server.mjs",
+    "src/App.tsx",
+    "src/components/ErrorBoundary.tsx",
+    "src/components/Settings.tsx",
+    "src/components/UpdateModal.tsx",
+    "src/lib/autoUpdater.ts",
+    "src/lib/changelog.ts",
+    "src/lib/desktop.ts",
+    "src/lib/errorDoctor.ts",
+    "src/lib/faultShield.ts",
+    "src/lib/liveUpdate.ts",
+    "src/lib/selfManifest.ts",
+    "src/lib/store.ts",
+    "src/lib/updater.ts",
+    "src/main.tsx",
+    "src/types.ts",
+    "tests/autoUpdateAndFaultImmunity.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npm run memory:check",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "PASS",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "dbe7d4563130d2304539d07d7462daa9de6b006e",
+      "reportDigest": "174f7d14d2d4027840674dfacdd59dc9c9625880649394f84555ab68d5ab1543",
+      "finishedAt": "2026-12-06T22:06:58.232Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "dbe7d4563130d2304539d07d7462daa9de6b006e",
+      "reportDigest": "a7f3ef5f47d3eac887f7337e3538587580b1461af05dc0189e3dd759c306ac74",
+      "finishedAt": "2026-12-06T22:07:26.179Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu"
+    },
+    {
+      "check": "test",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "dbe7d4563130d2304539d07d7462daa9de6b006e",
+      "reportDigest": "ba1cba3db46f386cf2ced5608a45f20c92bd99c4c4f7f604b7740b3ff500bfc0",
+      "finishedAt": "2026-12-06T22:13:24.647Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Test Files  419 passed (419) · Tests  3591 passed (3591)"
+    },
+    {
+      "check": "build",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "dbe7d4563130d2304539d07d7462daa9de6b006e",
+      "reportDigest": "01f0801cfb44062de43c6423445b55ca108209e58a56061ec265364d0664a83f",
+      "finishedAt": "2026-12-06T22:14:15.470Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · built in 16.11s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Przetestować cykl auto-aktualizacji na docelowym pakiecie AppImage / APK po kolejnym wydaniu GitHub Release",
+  "relatedDecisions": [
+    "ADR-0014"
+  ],
+  "redactions": 0
+}

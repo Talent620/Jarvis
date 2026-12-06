@@ -4489,7 +4489,19 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                         Pełna wersja instalacyjna
                       </button>
                     )}
-                    <div className="update-safety"><Clock3 size={14} aria-hidden="true" /> JARVIS sprawdza nowe wydanie raz dziennie. Dane i ustawienia zostają na miejscu.</div>
+                    <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", fontSize: 13, marginTop: 10 }}>
+                      <input
+                        type="checkbox"
+                        checked={s.autoUpdate !== false}
+                        onChange={(e) => {
+                          const next = e.target.checked;
+                          setS((prev) => ({ ...prev, autoUpdate: next }));
+                          store.setSettings({ autoUpdate: next });
+                        }}
+                      />
+                      <span>Automatyczne aktualizacje (pobieraj i aktualizuj w tle)</span>
+                    </label>
+                    <div className="update-safety"><Clock3 size={14} aria-hidden="true" /> JARVIS automatycznie sprawdza wydania co 30 min i instaluje je bezpiecznie w bezczynności. Dane i ustawienia zostają na miejscu.</div>
                   </section>
                 );
               })()}

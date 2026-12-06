@@ -20,13 +20,50 @@ const { createLocalOllamaManager } = require("./local-ollama.cjs");
 const { createLocalSiteOsManager } = require("./local-siteos.cjs");
 const { createLocalForgeManager } = require("./local-forge.cjs");
 const { createLocalLiveManager } = require("./local-live.cjs");
-const { downloadReleaseAsset, isPathInsideDir } = require("./updater-native.cjs");
+const {
+  downloadReleaseAsset,
+  isPathInsideDir,
+  fetchAllowedReleaseJson,
+  resolveManifestSha256ForAsset,
+  verifyFileSha256,
+  installAppImageInPlace,
+} = require("./updater-native.cjs");
 const { createBrowserBridgeService } = require("./browser-bridge.cjs");
 const { createGoalService } = require("./goal-service.cjs");
 const { createMonitorConnectors } = require("./monitor-connectors.cjs");
 const colabAuto = require("./colab-auto.cjs");
 const { createAntigravityK53Manager } = require("./antigravity-k53.cjs");
 const localOllama = createLocalOllamaManager();
+
+function redactCrashSecrets(text) {
+  return String(text || "")
+    .replace(/AIza[0-9A-Za-z_-]{30,}/g, "[REDACTED:google]")
+    .replace(/\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|gsk_[A-Za-z0-9]{20,})\b/g, "[REDACTED:key]")
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/-]{20,}=*/g, "Bearer [REDACTED:token]");
+}
+
+function appendCrashShieldLog(scope, err) {
+  try {
+    const logPath = path.join(app.getPath("userData"), "crash-shield.log");
+    try {
+      if (fs.existsSync(logPath) && fs.statSync(logPath).size > 262144) {
+        fs.renameSync(logPath, `${logPath}.1`);
+      }
+    } catch { /* ignore */ }
+    const msg = redactCrashSecrets(err && err.stack ? err.stack : err && err.message ? err.message : String(err || ""));
+    fs.appendFileSync(logPath, `[${new Date().toISOString()}] [${scope}] ${msg}\n`, "utf8");
+  } catch {
+    /* ignore */
+  }
+}
+
+process.on("unhandledRejection", (reason) => {
+  appendCrashShieldLog("main:unhandledRejection", reason);
+});
+
+process.on("uncaughtException", (err) => {
+  appendCrashShieldLog("main:uncaughtException", err);
+});
 
 // Na Linuxie automatycznie dopasuj backend X11/Wayland (Ozone) zamiast twardego XWayland.
 if (process.platform === "linux") {
@@ -270,6 +307,46 @@ function createWindow() {
     }
   });
 
+  let renderCrashCount = 0;
+  let lastRenderCrashAt = 0;
+  mainWindow.webContents.on("render-process-gone", (_e, details) => {
+    const reason = details && details.reason ? String(details.reason) : "unknown";
+    if (reason === "clean-exit") return;
+    appendCrashShieldLog("renderer:gone", `reason=${reason} exitCode=${details?.exitCode ?? "?"}`);
+    const now = Date.now();
+    if (now - lastRenderCrashAt > 120_000) renderCrashCount = 0;
+    lastRenderCrashAt = now;
+    if (renderCrashCount >= 3) return;
+    renderCrashCount++;
+    setTimeout(() => {
+      try {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.loadFile(path.join(__dirname, "../dist/index.html"));
+        } else {
+          createWindow();
+        }
+      } catch (err) {
+        appendCrashShieldLog("renderer:recover-failed", err);
+      }
+    }, 350);
+  });
+
+  let didRetryLoad = false;
+  mainWindow.webContents.on("did-fail-load", (_e, errorCode, errorDesc, _url, isMainFrame) => {
+    if (!isMainFrame || errorCode === -3 || didRetryLoad) return;
+    didRetryLoad = true;
+    appendCrashShieldLog("renderer:did-fail-load", `code=${errorCode} desc=${errorDesc}`);
+    setTimeout(() => {
+      try {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.loadFile(path.join(__dirname, "../dist/index.html"));
+        }
+      } catch {
+        /* ignore */
+      }
+    }, 400);
+  });
+
   ["resize", "move", "close"].forEach((ev) => mainWindow.on(ev, () => saveState(mainWindow)));
   mainWindow.on("closed", () => {
     mainWindow = null;
@@ -457,6 +534,7 @@ const isTrustedIpc = (event) => {
 
 function registerDesktopControl() {
   const verifiedUpdatePaths = new Set();
+  const verifiedUpdateHashes = new Map();
   const workspaceTools = createWorkspaceTools({
     root: path.join(app.getPath("documents"), "JARVIS Workspace"),
     openExternal: (url) => shell.openExternal(url),
@@ -576,7 +654,10 @@ function registerDesktopControl() {
   ipcMain.handle("jarvis:update-download", async (event, payload) => {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
     const url = String((payload && payload.url) || "").trim();
-    const expectedSha256 = String((payload && payload.expectedSha256) || "").trim();
+    let expectedSha256 = String((payload && payload.expectedSha256) || "").trim();
+    if (!expectedSha256) {
+      expectedSha256 = await resolveManifestSha256ForAsset(url).catch(() => "");
+    }
     const destDir = app.getPath("downloads");
     const dl = await downloadReleaseAsset({
       url,
@@ -593,9 +674,16 @@ function registerDesktopControl() {
       },
     });
     if (dl && dl.ok && dl.filePath && dl.verifiedSha256 === true) {
-      verifiedUpdatePaths.add(path.resolve(dl.filePath));
+      const resolved = path.resolve(dl.filePath);
+      verifiedUpdatePaths.add(resolved);
+      verifiedUpdateHashes.set(resolved, String(dl.sha256 || expectedSha256 || "").toLowerCase());
     }
-    return dl;
+    const canInPlaceAppImage = Boolean(
+      process.platform === "linux"
+      && process.env.APPIMAGE
+      && /\.AppImage$/i.test(process.env.APPIMAGE),
+    );
+    return dl && dl.ok ? { ...dl, canInPlaceAppImage } : dl;
   });
   ipcMain.handle("jarvis:update-open-file", async (event, rawPath) => {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
@@ -606,6 +694,10 @@ function registerDesktopControl() {
     }
     if (!isPathInsideDir(downloadsDir, target) || !fs.existsSync(target)) {
       return { ok: false, error: "Plik instalatora nie istnieje w katalogu Pobrane." };
+    }
+    const expectedHash = verifiedUpdateHashes.get(target);
+    if (!expectedHash || !verifyFileSha256(target, expectedHash)) {
+      return { ok: false, error: "Suma kontrolna SHA256 pliku uległa zmianie po pobraniu — uruchomienie zablokowane." };
     }
     if (!/\.(?:AppImage|deb|exe|apk|zip)$/i.test(target)) {
       return { ok: false, error: "Niedozwolony typ pliku do uruchomienia." };
@@ -623,6 +715,72 @@ function registerDesktopControl() {
     } catch (e) {
       return { ok: false, error: e && e.message ? e.message : String(e) };
     }
+  });
+  ipcMain.handle("jarvis:update-apply-desktop", async (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    const downloadsDir = app.getPath("downloads");
+    const target = path.resolve(String((payload && payload.filePath) || ""));
+    const restartNow = Boolean(payload && payload.restartNow);
+    if (!verifiedUpdatePaths.has(target)) {
+      return { ok: false, error: "Ze względów bezpieczeństwa można wdrożyć wyłącznie aktualizację pobraną i zweryfikowaną w tej sesji." };
+    }
+    if (!isPathInsideDir(downloadsDir, target) || !fs.existsSync(target)) {
+      return { ok: false, error: "Plik instalatora nie istnieje w katalogu Pobrane." };
+    }
+    const expectedHash = verifiedUpdateHashes.get(target);
+    if (!expectedHash || !verifyFileSha256(target, expectedHash)) {
+      return { ok: false, error: "Suma kontrolna SHA256 pliku uległa zmianie po pobraniu — aktualizacja zablokowana." };
+    }
+    const activeAppImage = String(process.env.APPIMAGE || "").trim();
+    if (process.platform === "linux" && activeAppImage && /\.AppImage$/i.test(activeAppImage) && /\.AppImage$/i.test(target)) {
+      const applied = installAppImageInPlace({
+        downloadedPath: target,
+        expectedSha256: expectedHash,
+        targetAppImagePath: activeAppImage,
+      });
+      if (!applied.ok) return applied;
+      if (restartNow) {
+        try {
+          const cleanEnv = { ...process.env };
+          delete cleanEnv.APPIMAGE;
+          delete cleanEnv.APPDIR;
+          delete cleanEnv.OWD;
+          delete cleanEnv.ARGV0;
+          const child = spawn(applied.updatedPath, [], { detached: true, stdio: "ignore", env: cleanEnv });
+          child.unref();
+          setTimeout(() => app.quit(), 150);
+        } catch (err) {
+          return { ok: false, error: `Podmieniono AppImage, ale nie udało się zrestartować: ${err && err.message ? err.message : String(err)}` };
+        }
+      }
+      return {
+        ok: true,
+        mode: "appimage-inplace",
+        updatedPath: applied.updatedPath,
+        backupPath: applied.backupPath,
+        restarting: restartNow,
+      };
+    }
+    if (restartNow) {
+      try {
+        if (process.platform === "linux" && /\.AppImage$/i.test(target)) {
+          try { fs.chmodSync(target, 0o755); } catch { /* ignore */ }
+          const child = spawn(target, [], { detached: true, stdio: "ignore" });
+          child.unref();
+        } else {
+          const errMsg = await shell.openPath(target);
+          if (errMsg) return { ok: false, error: errMsg };
+        }
+        return { ok: true, mode: "installer-launched", restarting: false };
+      } catch (e) {
+        return { ok: false, error: e && e.message ? e.message : String(e) };
+      }
+    }
+    return { ok: true, mode: "staged", restarting: false };
+  });
+  ipcMain.handle("jarvis:update-fetch-json", async (event, rawUrl) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    return fetchAllowedReleaseJson(String(rawUrl || ""));
   });
   ipcMain.handle("jarvis:update-reveal-file", (event, rawPath) => {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };

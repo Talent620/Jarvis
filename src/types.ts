@@ -924,4 +924,8 @@ export interface Settings {
   colabActiveSessionName?: string;
   /** Auto-wyłączanie serwera Colab po N minutach bezczynności (oszczędzanie CU, domyślnie 45). */
   colabIdleStopMinutes?: number;
+  /** Automatyczne sprawdzanie i pobieranie/wdrażanie aktualizacji w tle (domyślnie true). */
+  autoUpdate?: boolean;
+  /** Tryb automatycznych aktualizacji: auto (w bezczynności) | notify (pobierz w tle i czekaj na kliknięcie). */
+  autoUpdateMode?: "auto" | "notify";
 }

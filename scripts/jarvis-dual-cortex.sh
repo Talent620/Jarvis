@@ -7,6 +7,7 @@
 #   ./scripts/jarvis-dual-cortex.sh --check           # Głęboka diagnostyka Ubuntu (Wayland/X11, PipeWire, AT-SPI2, ADB, porty)
 #   ./scripts/jarvis-dual-cortex.sh --setup           # Instaluje pakiety apt Ubuntu 24.04 + zależności npm
 #   ./scripts/jarvis-dual-cortex.sh --setup-uinput    # Nadaje bezpieczne uprawnienia /dev/uinput dla grupy input (Wayland)
+#   ./scripts/jarvis-dual-cortex.sh --update          # Bezpieczna aktualizacja repozytorium i buildu (gdy czyste drzewo Git)
 #   ./scripts/jarvis-dual-cortex.sh install-service   # Instaluje i włącza usługę systemd --user jarvis-dual-cortex.service
 # ==============================================================================
 set -Eeuo pipefail
@@ -185,12 +186,31 @@ start_all() {
   wait "$UI_PID"
 }
 
+run_update() {
+  cd "$REPO_ROOT"
+  echo "Sprawdzam stan repozytorium przed aktualizacją JARVIS Dual-Cortex..."
+  if ! command -v git >/dev/null 2>&1; then
+    echo "Brak polecenia git w PATH." >&2
+    exit 1
+  fi
+  if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
+    echo "Wykryto lokalne niezatwierdzone zmiany w plikach śledzonych — przerywam, aby ich nie nadpisać." >&2
+    git status --short --untracked-files=no >&2
+    exit 1
+  fi
+  git pull --ff-only
+  npm ci
+  JARVIS_LICENSE_REQUIRED=false npm run build
+  echo "✅ Zaktualizowano JARVIS i zbudowano świeżą wersję! Uruchom: ./scripts/jarvis-dual-cortex.sh start"
+}
+
 case "$CMD" in
   --check|status) run_check ;;
   --setup|setup) run_setup ;;
   --setup-uinput) run_setup_uinput ;;
+  --update|update) run_update ;;
   install-service) install_service ;;
   start) start_all ;;
   -h|--help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' ;;
-  *) echo "Nieznana komenda: $CMD (użyj: start | --check | --setup | --setup-uinput | install-service)" >&2; exit 2 ;;
+  *) echo "Nieznana komenda: $CMD (użyj: start | --check | --setup | --setup-uinput | --update | install-service)" >&2; exit 2 ;;
 esac

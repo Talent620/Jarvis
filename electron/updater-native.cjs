@@ -279,10 +279,247 @@ function downloadReleaseAsset({
   });
 }
 
+function isAllowedManifestOrApiUrl(rawUrl) {
+  if (isAllowedInitialUrl(rawUrl)) return true;
+  try {
+    const u = new URL(String(rawUrl || ""));
+    return (
+      u.protocol === "https:"
+      && u.hostname === "api.github.com"
+      && !u.username
+      && !u.password
+      && u.pathname.startsWith("/repos/Talent620/Jarvis/releases/")
+    );
+  } catch {
+    return false;
+  }
+}
+
+function fetchAllowedReleaseJson(url, { maxRedirects = 5, timeoutMs = 15_000, requestFn = https.get } = {}) {
+  if (!isAllowedManifestOrApiUrl(url)) {
+    return Promise.resolve({ ok: false, status: 0, error: "Odmowa bezpieczeństwa: niedozwolony adres manifestu GitHub." });
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (result) => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
+    const fetchUrl = (currentUrl, redirectsLeft) => {
+      let req;
+      try {
+        req = requestFn(
+          currentUrl,
+          { headers: { "User-Agent": "JARVIS-Desktop-Updater/6.0", Accept: "application/json" }, timeout: timeoutMs },
+          (res) => {
+            const status = res.statusCode || 0;
+            if (status >= 300 && status < 400 && res.headers.location) {
+              res.resume();
+              if (redirectsLeft <= 0) {
+                done({ ok: false, status, error: "Zbyt wiele przekierowań manifestu GitHub." });
+                return;
+              }
+              const nextUrl = new URL(res.headers.location, currentUrl).toString();
+              if (!isAllowedRedirectUrl(nextUrl)) {
+                done({ ok: false, status, error: "Zablokowano przekierowanie manifestu poza zaufany serwer GitHub." });
+                return;
+              }
+              fetchUrl(nextUrl, redirectsLeft - 1);
+              return;
+            }
+            if (status !== 200) {
+              res.resume();
+              done({ ok: false, status, error: `Serwer GitHub zwrócił kod HTTP ${status}.` });
+              return;
+            }
+            let raw = "";
+            let total = 0;
+            res.setEncoding("utf8");
+            res.on("data", (chunk) => {
+              total += chunk.length;
+              if (total > 1024 * 1024) {
+                res.destroy();
+                done({ ok: false, status, error: "Manifest wydania przekroczył limit 1 MB." });
+                return;
+              }
+              raw += chunk;
+            });
+            res.on("error", (err) => done({ ok: false, status, error: err && err.message ? err.message : String(err) }));
+            res.on("end", () => {
+              try {
+                const data = JSON.parse(raw);
+                done({ ok: true, status: 200, data });
+              } catch {
+                done({ ok: false, status: 200, error: "Nieprawidłowy format JSON manifestu wydania." });
+              }
+            });
+          },
+        );
+      } catch (err) {
+        done({ ok: false, status: 0, error: err && err.message ? err.message : String(err) });
+        return;
+      }
+      req.on("timeout", () => {
+        req.destroy();
+        done({ ok: false, status: 0, error: "Przekroczono limit czasu odczytu manifestu z GitHub." });
+      });
+      req.on("error", (err) => {
+        done({ ok: false, status: 0, error: err && err.message ? err.message : String(err) });
+      });
+    };
+    fetchUrl(url, maxRedirects);
+  });
+}
+
+async function resolveManifestSha256ForAsset(assetUrl, opts = {}) {
+  if (!isAllowedInitialUrl(assetUrl)) return "";
+  try {
+    const u = new URL(String(assetUrl));
+    const m = u.pathname.match(/^\/Talent620\/Jarvis\/releases\/download\/([^/]+)\/([^/]+)$/i);
+    if (!m) return "";
+    const tag = m[1];
+    const filename = safeFilenameFromUrl(assetUrl);
+    if (!filename) return "";
+    const lower = filename.toLowerCase();
+    let manifestName = "";
+    let field = "";
+    if (lower === "jarvis.appimage") {
+      manifestName = "linux.json";
+      field = "sha256";
+    } else if (lower === "jarvis.deb") {
+      manifestName = "linux.json";
+      field = "debSha256";
+    } else if (lower === "jarvis.exe") {
+      manifestName = "windows.json";
+      field = "sha256";
+    } else if (lower === "jarvis-apex-v4.apk") {
+      manifestName = "bundle.json";
+      field = "apkSha256";
+    } else if (lower === "web-bundle.zip") {
+      manifestName = "bundle.json";
+      field = "bundleSha256";
+    } else {
+      return "";
+    }
+    const manifestUrl = `https://github.com/Talent620/Jarvis/releases/download/${tag}/${manifestName}`;
+    const res = await fetchAllowedReleaseJson(manifestUrl, opts);
+    if (!res.ok || !res.data || typeof res.data !== "object") return "";
+    const val = String(res.data[field] || "").trim().toLowerCase();
+    return /^[0-9a-f]{64}$/.test(val) ? val : "";
+  } catch {
+    return "";
+  }
+}
+
+function verifyFileSha256(filePath, expectedSha256) {
+  const cleanExpected = String(expectedSha256 || "").trim().toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(cleanExpected)) return false;
+  const resolved = path.resolve(String(filePath || ""));
+  if (!resolved || !fs.existsSync(resolved)) return false;
+  let fd = null;
+  try {
+    const hash = nodeCrypto.createHash("sha256");
+    fd = fs.openSync(resolved, "r");
+    const buf = Buffer.alloc(65536);
+    while (true) {
+      const readBytes = fs.readSync(fd, buf, 0, buf.length, null);
+      if (!readBytes) break;
+      hash.update(readBytes === buf.length ? buf : buf.subarray(0, readBytes));
+    }
+    return hash.digest("hex") === cleanExpected;
+  } catch {
+    return false;
+  } finally {
+    if (fd !== null) {
+      try { fs.closeSync(fd); } catch { /* ignore */ }
+    }
+  }
+}
+
+function installAppImageInPlace({
+  downloadedPath,
+  expectedSha256,
+  targetAppImagePath = process.env.APPIMAGE,
+  platform = process.platform,
+}) {
+  if (platform !== "linux") {
+    return { ok: false, error: "Atomowa podmiana AppImage jest obsługiwana wyłącznie na Linuksie." };
+  }
+  const rawTarget = String(targetAppImagePath || "").trim();
+  if (!rawTarget || !/\.AppImage$/i.test(rawTarget)) {
+    return { ok: false, error: "Brak prawidłowej ścieżki aktywnego pliku .AppImage." };
+  }
+  const target = path.resolve(rawTarget);
+  const src = path.resolve(String(downloadedPath || ""));
+  if (!src || !fs.existsSync(src)) {
+    return { ok: false, error: "Brak pobranego pliku aktualizacji .AppImage." };
+  }
+  const targetDir = path.dirname(target);
+  if (!fs.existsSync(targetDir)) {
+    return { ok: false, error: "Katalog docelowy aktywnego pliku AppImage nie istnieje." };
+  }
+  try {
+    fs.accessSync(targetDir, fs.constants.W_OK);
+  } catch {
+    return { ok: false, error: "Brak uprawnień zapisu do katalogu aktywnego pliku AppImage." };
+  }
+  if (!verifyFileSha256(src, expectedSha256)) {
+    return { ok: false, error: "Weryfikacja SHA256 przed podmianą AppImage nie powiodła się." };
+  }
+  let stat;
+  let headFd = null;
+  try {
+    stat = fs.statSync(src);
+    if (!stat.isFile() || stat.size < 65536) {
+      return { ok: false, error: "Pobrany plik AppImage jest zbyt mały lub uszkodzony." };
+    }
+    const magic = Buffer.alloc(4);
+    headFd = fs.openSync(src, "r");
+    const n = fs.readSync(headFd, magic, 0, 4, 0);
+    if (n < 4 || magic[0] !== 0x7f || magic[1] !== 0x45 || magic[2] !== 0x4c || magic[3] !== 0x46) {
+      return { ok: false, error: "Odrzucono plik bez nagłówka ELF — nie jest to prawidłowe AppImage." };
+    }
+  } catch (err) {
+    return { ok: false, error: `Nie można odczytać pliku AppImage: ${err && err.message ? err.message : String(err)}` };
+  } finally {
+    if (headFd !== null) {
+      try { fs.closeSync(headFd); } catch { /* ignore */ }
+    }
+  }
+
+  const tmpNew = `${target}.new-${process.pid}-${Date.now()}`;
+  const backupPath = `${target}.bak`;
+  let hasBackup = false;
+  try {
+    fs.copyFileSync(src, tmpNew);
+    fs.chmodSync(tmpNew, 0o755);
+    if (fs.existsSync(target)) {
+      fs.copyFileSync(target, backupPath);
+      try { fs.chmodSync(backupPath, 0o755); } catch { /* ignore */ }
+      hasBackup = true;
+    }
+    fs.renameSync(tmpNew, target);
+    return {
+      ok: true,
+      updatedPath: target,
+      backupPath: hasBackup ? backupPath : "",
+    };
+  } catch (err) {
+    try { if (fs.existsSync(tmpNew)) fs.unlinkSync(tmpNew); } catch { /* ignore */ }
+    return { ok: false, error: `Nie udało się podmienić AppImage atomowo: ${err && err.message ? err.message : String(err)}` };
+  }
+}
+
 module.exports = {
   isAllowedInitialUrl,
   isAllowedRedirectUrl,
+  isAllowedManifestOrApiUrl,
   safeFilenameFromUrl,
   isPathInsideDir,
   downloadReleaseAsset,
+  fetchAllowedReleaseJson,
+  resolveManifestSha256ForAsset,
+  verifyFileSha256,
+  installAppImageInPlace,
 };

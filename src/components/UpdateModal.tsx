@@ -29,6 +29,13 @@ import {
   type UpdateProgress,
 } from "../lib/updater";
 import { applyLiveUpdate, checkLiveUpdate, liveUpdateSupported } from "../lib/liveUpdate";
+import {
+  applyStagedUpdateNow,
+  getAutoUpdaterState,
+  subscribeAutoUpdater,
+  type AutoUpdaterState,
+} from "../lib/autoUpdater";
+import { store } from "../lib/store";
 import { CHANGELOG } from "../lib/changelog";
 import { desktop } from "../lib/desktop";
 import { openUrl } from "../lib/deviceControl";
@@ -97,6 +104,21 @@ export default function UpdateModal({ initialInfo = null, onInfoChange, onClose 
 
   const [otaBusy, setOtaBusy] = useState(false);
   const [showChangelog, setShowChangelog] = useState(false);
+  const [autoState, setAutoState] = useState<AutoUpdaterState>(() => getAutoUpdaterState());
+  const [autoEnabled, setAutoEnabled] = useState<boolean>(() => store.settings.autoUpdate !== false);
+  const [autoMode, setAutoMode] = useState<"auto" | "notify">(() => store.settings.autoUpdateMode || "auto");
+
+  useEffect(() => {
+    const unsubAuto = subscribeAutoUpdater((st) => setAutoState(st));
+    const unsubStore = store.subscribe(() => {
+      setAutoEnabled(store.settings.autoUpdate !== false);
+      setAutoMode(store.settings.autoUpdateMode || "auto");
+    });
+    return () => {
+      unsubAuto();
+      unsubStore();
+    };
+  }, []);
 
   const runCheck = useCallback(async (silent = false) => {
     setChecking(true);
@@ -218,9 +240,12 @@ export default function UpdateModal({ initialInfo = null, onInfoChange, onClose 
   const handleOpenDownloaded = async () => {
     const filePath = downloadResult?.filePath;
     if (!filePath) return;
-    const res = await desktop()?.openDownloadedUpdate?.(filePath);
+    const d = desktop();
+    const res = d?.applyDesktopUpdate
+      ? await d.applyDesktopUpdate({ filePath, restartNow: true })
+      : await d?.openDownloadedUpdate?.(filePath);
     if (res?.ok) {
-      toast("Uruchamiam pobrany instalator…");
+      toast("Uruchamiam pobraną aktualizację…");
     } else {
       setErrorMsg(res?.error || "Nie udało się uruchomić pliku — otwórz go z folderu Pobrane.");
     }
@@ -257,6 +282,11 @@ export default function UpdateModal({ initialInfo = null, onInfoChange, onClose 
 
   const isUpdateReady = Boolean(info?.newer && info.assetAvailable);
   const busy = checking || Boolean(downloadingId) || otaBusy;
+  const hasStagedUpdate = Boolean(
+    autoState.stagedFilePath ||
+    autoState.inPlaceAppImageUpdated ||
+    (autoState.phase === "staged" && autoState.info?.newer),
+  );
 
   return (
     <Modal
@@ -336,6 +366,40 @@ export default function UpdateModal({ initialInfo = null, onInfoChange, onClose 
             </div>
           )}
 
+          {hasStagedUpdate && (
+            <div className="update-done-card" role="status">
+              <div className="update-done-head">
+                <Sparkles size={16} />
+                <strong>
+                  {autoState.inPlaceAppImageUpdated
+                    ? "Aktualizacja zainstalowana atomowo w tle (AppImage gotowe)"
+                    : autoState.stagedFilePath
+                      ? "Aktualizacja pobrana i zweryfikowana w tle"
+                      : "Aktualizacja gotowa — oczekuje na bezczynność lub Twoje kliknięcie"}
+                </strong>
+              </div>
+              <div className="update-done-actions">
+                <button
+                  type="button"
+                  className="btn-primary"
+                  style={{ minHeight: 44 }}
+                  onClick={() => {
+                    void applyStagedUpdateNow().then((r) => {
+                      if (r.ok) {
+                        setStatusMsg(r.message);
+                        toast(r.message);
+                      } else {
+                        setErrorMsg(r.message);
+                      }
+                    });
+                  }}
+                >
+                  <Play size={15} /> Uruchom zaktualizowanego JARVISA teraz
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="update-primary-actions">
             <button
               type="button"
@@ -369,6 +433,37 @@ export default function UpdateModal({ initialInfo = null, onInfoChange, onClose 
                 </>
               )}
             </button>
+          </div>
+
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", marginTop: 10, paddingTop: 10, borderTop: "1px solid var(--border, rgba(255,255,255,0.08))" }}>
+            <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", fontSize: 13 }}>
+              <input
+                type="checkbox"
+                checked={autoEnabled}
+                onChange={(e) => {
+                  const next = e.target.checked;
+                  setAutoEnabled(next);
+                  store.setSettings({ autoUpdate: next });
+                  toast(next ? "Włączono automatyczne aktualizacje w tle ✓" : "Wyłączono automatyczne aktualizacje w tle");
+                }}
+              />
+              <span>Automatyczne aktualizacje w tle</span>
+            </label>
+            {autoEnabled && (
+              <select
+                aria-label="Tryb automatycznych aktualizacji"
+                value={autoMode}
+                onChange={(e) => {
+                  const next = e.target.value === "notify" ? "notify" : "auto";
+                  setAutoMode(next);
+                  store.setSettings({ autoUpdateMode: next });
+                }}
+                style={{ fontSize: 12.5, padding: "4px 8px", borderRadius: 8 }}
+              >
+                <option value="auto">Zainstaluj automatycznie w bezczynności</option>
+                <option value="notify">Pobierz w tle i zapytaj</option>
+              </select>
+            )}
           </div>
 
           {/* Pasek postępu natywnego pobierania Electron */}

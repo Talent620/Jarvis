@@ -10,6 +10,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "Grudzień 2026 — Auto-Aktualizacje & Tarcza Odporności",
+    date: "2026-12-06",
+    items: [
+      "🔄 Pełna automatyzacja aktualizacji w tle (Desktop AppImage/.deb/EXE, Android OTA i Web/PWA): cache GitHub API `ETag` (304) i zapas przy limitach 403/429, automatyczna weryfikacja sum kontrolnych SHA-256 (z ochroną TOCTOU), atomowa podmiana Linux `.AppImage` z backupem `.bak` i bezpiecznik pętli wycofanej paczki OTA.",
+      "⏸ Bramka bezczynności (`autoUpdater`): aktualizacje nigdy nie przerywają aktywnej rozmowy Live, mówienia TTS ani pisania w formularzach.",
+      "🛡 Wielowarstwowa tarcza odporności (`faultShield` + `Store` + Electron + demony Node): filtrowanie szumu `AbortError` / `ResizeObserver`, automatyczne odzyskiwanie nieaktualnych chunków (`ChunkLoadError`), kwarantanna uszkodzonego JSON (`.corrupt` + odzysk `.bak`), odzyskiwanie miejsca przy `QuotaExceededError`, auto-restart renderera Electron i ochrona serwerów przed błędami rozłączonych gniazd (`EPIPE` / `ECONNRESET`).",
+    ],
+  },
+  {
     version: "Listopad 2026 — JARVIS v6.1 Anioł Stróż & Kompas Życia",
     date: "2026-11-28",
     items: [

@@ -1707,6 +1707,13 @@ export function createLiveVoiceServer(opts = {}) {
     memoryStore.close();
   }
 
+  server.on("clientError", (_err, socket) => {
+    if (socket && socket.writable && !socket.destroyed) {
+      try { socket.end("HTTP/1.1 400 Bad Request\r\n\r\n"); } catch { /* ignore */ }
+    }
+    try { socket?.destroy(); } catch { /* ignore */ }
+  });
+
   return {
     server,
     wss,
@@ -1721,6 +1728,18 @@ export function createLiveVoiceServer(opts = {}) {
 // Uruchomienie CLI / usługi systemd
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
+  const isSocketNoise = (err) => {
+    const code = String(err?.code || "");
+    return code === "EPIPE" || code === "ECONNRESET" || code === "ERR_STREAM_WRITE_AFTER_END";
+  };
+  process.on("unhandledRejection", (reason) => {
+    if (isSocketNoise(reason)) return;
+    console.error("⚠ [Live Voice] nieobsłużone odrzucenie:", redactSecrets(reason?.message || String(reason)));
+  });
+  process.on("uncaughtException", (err) => {
+    if (isSocketNoise(err)) return;
+    console.error("⚠ [Live Voice] nieobsłużony wyjątek:", redactSecrets(err?.message || String(err)));
+  });
   const cliLan = process.argv.includes("--lan");
   const srv = createLiveVoiceServer(cliLan ? { allowLan: true } : {});
   srv.start().then((info) => {

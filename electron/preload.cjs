@@ -112,6 +112,8 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   downloadUpdate: (payload) => ipcRenderer.invoke("jarvis:update-download", payload),
   openDownloadedUpdate: (filePath) => ipcRenderer.invoke("jarvis:update-open-file", String(filePath || "")),
   revealDownloadedUpdate: (filePath) => ipcRenderer.invoke("jarvis:update-reveal-file", String(filePath || "")),
+  applyDesktopUpdate: (payload) => ipcRenderer.invoke("jarvis:update-apply-desktop", payload || {}),
+  fetchReleaseJson: (url) => ipcRenderer.invoke("jarvis:update-fetch-json", String(url || "")),
   onUpdateProgress: (cb) => {
     const listener = (_e, data) => cb(data);
     ipcRenderer.on("jarvis:update-progress", listener);
