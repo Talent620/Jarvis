@@ -45,6 +45,18 @@ function makeJsonResp(obj: unknown, status = 200, contentType = "application/jso
   } as unknown as Response;
 }
 
+function configureCostedColabTestRates(rates: Array<[string, number]>): void {
+  clearColabTelemetry();
+  setColabBudgetConfig({
+    gpuRateProfiles: {},
+    sessionLimitCu: 50,
+    dailyLimitCu: 0,
+    monthlyLimitCu: 0,
+    allowBoundedTestSession: false,
+  });
+  for (const [gpu, rate] of rates) setColabGpuRateManual(gpu, rate, "trusted test fixture rate");
+}
+
 describe("Google Colab Auto-Launcher (official Colab MCP API + headless boot + Desktop bridge)", () => {
   const origFetch = globalThis.fetch;
 
@@ -315,6 +327,10 @@ describe("Google Colab Auto-Launcher (official Colab MCP API + headless boot + D
           voice_asr: true,
         });
       }
+      if (url === "https://auto-live.trycloudflare.com/v1/chat/completions") {
+        calls.push("colab_inference");
+        return makeJsonResp({ choices: [{ message: { content: "OK" } }] });
+      }
       if (url === "https://auto-live.trycloudflare.com/jarvis/shutdown") {
         calls.push("colab_shutdown");
         return makeJsonResp({ ok: true });
@@ -341,6 +357,7 @@ describe("Google Colab Auto-Launcher (official Colab MCP API + headless boot + D
     expect(calls).toContain("create_session");
     expect(calls).toContain("execute_code");
     expect(calls).toContain("colab_health");
+    expect(calls).toContain("colab_inference");
 
     // 1-klik stop zwalnia runtime i zatrzymuje CU
     const stopRes = await stopActiveColabRuntime();
@@ -428,6 +445,7 @@ describe("Google Colab Auto-Launcher (official Colab MCP API + headless boot + D
   });
 
   it("falls back from L4 to T4 when Colab MCP returns plain 'Precondition check failed.'", async () => {
+    configureCostedColabTestRates([["L4", 4.8], ["T4", 1.2]]);
     importGoogleTokenJsonToSettings(
       JSON.stringify({
         client_id: "cid-demo.apps.googleusercontent.com",
@@ -506,6 +524,9 @@ describe("Google Colab Auto-Launcher (official Colab MCP API + headless boot + D
       if (url === "https://t4-fallback.trycloudflare.com/health") {
         return makeJsonResp({ ok: true, gpu: "Tesla T4", vram_gb: 15, model: "mlabonne/Qwen3-14B-abliterated", uncensored: true });
       }
+      if (url === "https://t4-fallback.trycloudflare.com/v1/chat/completions") {
+        return makeJsonResp({ choices: [{ message: { content: "OK" } }] });
+      }
       return makeJsonResp({ ok: false }, 404);
     }) as typeof fetch;
 
@@ -527,6 +548,7 @@ describe("Google Colab Auto-Launcher (official Colab MCP API + headless boot + D
   });
 
   it("parses official Google Colab MCP executionError {name, value, traceback} instead of showing blank 'Error:'", async () => {
+    configureCostedColabTestRates([["A100-40GB", 4]]);
     importGoogleTokenJsonToSettings(
       JSON.stringify({
         client_id: "cid-err.apps.googleusercontent.com",
@@ -594,6 +616,7 @@ describe("Google Colab Auto-Launcher (official Colab MCP API + headless boot + D
   });
 
   it("tolerates legacy SystemExit: 0 when JARVIS_BOOT reuse tag is already present in stdout", async () => {
+    configureCostedColabTestRates([["A100-40GB", 4]]);
     importGoogleTokenJsonToSettings(
       JSON.stringify({
         client_id: "cid-sysexit.apps.googleusercontent.com",
@@ -649,6 +672,9 @@ describe("Google Colab Auto-Launcher (official Colab MCP API + headless boot + D
       if (url === "https://reuse-ok.trycloudflare.com/health") {
         return makeJsonResp({ ok: true, gpu: "NVIDIA A100", vram_gb: 40, model: "Qwen/Qwen3-32B" });
       }
+      if (url === "https://reuse-ok.trycloudflare.com/v1/chat/completions") {
+        return makeJsonResp({ choices: [{ message: { content: "OK" } }] });
+      }
       return makeJsonResp({ ok: false }, 404);
     }) as typeof fetch;
 
@@ -659,6 +685,7 @@ describe("Google Colab Auto-Launcher (official Colab MCP API + headless boot + D
   });
 
   it("fails fast with log tail when Colab background server process exits before opening tunnel", async () => {
+    configureCostedColabTestRates([["A100-40GB", 4]]);
     importGoogleTokenJsonToSettings(
       JSON.stringify({
         client_id: "cid-dead.apps.googleusercontent.com",
