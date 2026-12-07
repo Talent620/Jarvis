@@ -1,35 +1,35 @@
-<!-- GENERATED: scripts/sync-project-state.mjs · sha256:1062243304e271407af5188dee9b2809bfec3a40758e7f65932a884b23e149a7 · DO NOT EDIT -->
+<!-- GENERATED: scripts/sync-project-state.mjs · sha256:3f9c1a70a783ddfd3cb74ab3875a3dcfa2e6f98341458790622a15331ebeb0bf · DO NOT EDIT -->
 # JARVIS — CURRENT STATE (generowany)
 
-> Wygenerowano 2026-12-07T20:12:05.148Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
+> Wygenerowano 2026-12-07T20:23:14.551Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
 > Statusy: PASS tylko z rzeczywistego uruchomienia dla bieżącego commita i drzewa; brak danych = UNKNOWN.
 
 ## Repozytorium
-- Commit `20dd5b6` na `feat/jarvis-intelligence-mesh-4` · zmiany w drzewie (poza project-memory): TAK
-- Zdalne: origin → github.com (https) · upstream: NONE
+- Commit `7c3f65a` na `main` · zmiany w drzewie (poza project-memory): TAK
+- Zdalne: origin → github.com (https) · upstream: origin/main
 - Projekt: jarvis-ai-assistant@5.1.0 · manifest JARVIS 5.1.0 (28 modułów, 171 narzędzi)
 
 ## Weryfikacja (rzeczywiste uruchomienia)
 | Check | Status | Commit | Kod | Kiedy | Szczegóły |
 |---|---|---|---|---|---|
-| secret-scan | **PASS** | 20dd5b6 | 0 | 2026-12-07T20:02:47.299Z | kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto. |
-| lint | **PASS** | 20dd5b6 | 0 | 2026-12-07T20:03:31.869Z | kod wyjścia 0 dla bieżącego stanu |
-| test | **PASS** | 20dd5b6 | 0 | 2026-12-07T20:10:51.499Z | kod wyjścia 0 dla bieżącego stanu · Test Files  431 passed (431) · Tests  3639 passed (3639) |
-| build | **PASS** | 20dd5b6 | 0 | 2026-12-07T20:11:49.798Z | kod wyjścia 0 dla bieżącego stanu · built in 17.82s |
-| apk | **STALE** | bad83f9 | — | 2026-12-04T09:39:35.563Z | APK zbudowany z bad83f9, nie z HEAD · v4-jarvis-apex-safe · jarvis-apex-v4.apk |
+| secret-scan | **PASS** | 20dd5b6 | 0 | 2026-12-07T20:02:47.299Z | kod wyjścia 0 — kod identyczny z commitem raportu 20dd5b6 (różnice tylko w project-memory/) · Skan sekretów: czysto. |
+| lint | **PASS** | 20dd5b6 | 0 | 2026-12-07T20:03:31.869Z | kod wyjścia 0 — kod identyczny z commitem raportu 20dd5b6 (różnice tylko w project-memory/) |
+| test | **PASS** | 20dd5b6 | 0 | 2026-12-07T20:10:51.499Z | kod wyjścia 0 — kod identyczny z commitem raportu 20dd5b6 (różnice tylko w project-memory/) · Test Files  431 passed (431) · Tests  3639 passed (3639) |
+| build | **PASS** | 20dd5b6 | 0 | 2026-12-07T20:11:49.798Z | kod wyjścia 0 — kod identyczny z commitem raportu 20dd5b6 (różnice tylko w project-memory/) · built in 17.82s |
+| apk | **PASS** | 7c3f65a | — | 2026-12-07T20:23:14.537Z | zielony build + asset .apk dla HEAD · v5.1.0-jarvis-mesh-4 · jarvis-apex-v4.apk |
 
 ## Główne moduły (pliki śledzone)
-`tests` 437 · `src/lib` 364 · `project-memory` 121 · `src/components` 99 · `android` 65 · `docs` 47 · `scripts` 35 · `electron` 29 · `(root)` 28 · `ios` 15 · `live-voice` 14 · `forge` 13
+`tests` 437 · `src/lib` 364 · `project-memory` 122 · `src/components` 99 · `android` 65 · `docs` 47 · `scripts` 35 · `electron` 29 · `(root)` 28 · `ios` 15 · `live-voice` 14 · `forge` 13
 
 ## Workflowy CI
 `android-v2.yml` (workflow_dispatch/push) · `android.yml` (push/workflow_dispatch) · `deploy-modal.yml` (workflow_dispatch) · `ios.yml` (workflow_dispatch/push) · `ollama-exe.yml` (workflow_dispatch/push) · `release.yml` (workflow_dispatch/push) · `sd-exe.yml` (workflow_dispatch/push) · `test.yml` (push/pull_request/workflow_dispatch) · `ubuntu.yml` (workflow_dispatch/pull_request/push) · `windows.yml` (workflow_dispatch/push)
 
 ## Ostatnie commity
+- `7c3f65a` Merge pull request #12 from Talent620/feat/jarvis-apk-autonomy-5.1
+- `6159d9f` chore(memory): record verified reports and event for APK autonomy parity v5.1.0
 - `20dd5b6` fix(live-voice): remove duplicate session_resume case for clean lint
 - `8661284` feat(apk): full mobile autonomy parity, LAN/Tailscale auto-pairing & v5.1.0 release setup
-- `bb93825` chore(memory): sync project state, reports, and ADR-0019 event for Intelligence Mesh 4.0
-- `e9f0c45` feat(mesh-4.0): JARVIS Autonomous Intelligence Mesh 4.0 — Colab CU recovery, Kaggle T4x2, Modal Live :3230 & $
-- `b3e3742` chore(merge): sync origin/main (PR #9 / 34be65d) cleanly into feat/jarvis-intelligence-mesh-4
+- `00fd26b` Merge pull request #11 from Talent620/feat/jarvis-intelligence-mesh-4
 
 ## Otwarte sprawy z istniejącej dokumentacji (21)
 - K4. Dodać bootstrap Ubuntu — `docs/JARVIS_REPAIR_PLAN.md:43`
