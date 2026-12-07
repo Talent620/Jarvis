@@ -4,11 +4,17 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { store } from "../src/lib/store";
 import {
+  clearColabTelemetry,
+  setColabBudgetConfig,
+  setColabGpuRateManual,
+} from "../src/lib/colabTelemetry";
+import {
   COLAB_AUTO_MODEL_CATALOG,
   COLAB_MCP_ENDPOINT,
   MODAL_GOOGLE_SYNC_URL,
   buildColabHeadlessBootstrapCode,
   buildColabOAuthAuthorizeUrl,
+  buildCostAwareGpuCandidateSpecs,
   buildGpuCandidateSpecs,
   callColabMcpTool,
   discoverGoogleQuotaProject,
@@ -39,6 +45,18 @@ function makeJsonResp(obj: unknown, status = 200, contentType = "application/jso
   } as unknown as Response;
 }
 
+function configureCostedColabTestRates(rates: Array<[string, number]>): void {
+  clearColabTelemetry();
+  setColabBudgetConfig({
+    gpuRateProfiles: {},
+    sessionLimitCu: 50,
+    dailyLimitCu: 0,
+    monthlyLimitCu: 0,
+    allowBoundedTestSession: false,
+  });
+  for (const [gpu, rate] of rates) setColabGpuRateManual(gpu, rate, "trusted test fixture rate");
+}
+
 describe("Google Colab Auto-Launcher (official Colab MCP API + headless boot + Desktop bridge)", () => {
   const origFetch = globalThis.fetch;
 
@@ -66,6 +84,8 @@ describe("Google Colab Auto-Launcher (official Colab MCP API + headless boot + D
   afterEach(() => {
     globalThis.fetch = origFetch;
     vi.restoreAllMocks();
+    clearColabTelemetry();
+    setColabBudgetConfig({ gpuRateProfiles: {}, allowBoundedTestSession: false });
   });
 
   it("parses Google token.json / ADC JSON, protects secrets in secretsVault and detects paste in chat", async () => {
@@ -147,7 +167,56 @@ describe("Google Colab Auto-Launcher (official Colab MCP API + headless boot + D
     expect(COLAB_AUTO_MODEL_CATALOG.length).toBeGreaterThanOrEqual(8);
   });
 
+  it("AUTO ranks H100 -> A100 -> L4 -> T4 and skips GPUs without an exact trusted CU rate", () => {
+    clearColabTelemetry();
+    setColabBudgetConfig({
+      gpuRateProfiles: {},
+      sessionLimitCu: 50,
+      dailyLimitCu: 0,
+      monthlyLimitCu: 0,
+      allowBoundedTestSession: false,
+    });
+    try {
+      setColabGpuRateManual("A100-40GB", 4, "test A100 rate");
+      setColabGpuRateManual("L4", 4.8, "test L4 rate");
+      const eligible = [
+        { variant: "VARIANT_GPU", accelerator: "H100", shape: "SHAPE_STANDARD", eligible: true },
+        { variant: "VARIANT_GPU", accelerator: "A100", shape: "SHAPE_STANDARD", eligible: true },
+        { variant: "VARIANT_GPU", accelerator: "L4", shape: "SHAPE_STANDARD", eligible: true },
+        { variant: "VARIANT_GPU", accelerator: "T4", shape: "SHAPE_STANDARD", eligible: true },
+      ];
+      const selected = buildCostAwareGpuCandidateSpecs("AUTO", eligible);
+      expect(selected.map((item) => item.accelerator)).toEqual(["A100", "L4"]);
+
+      setColabBudgetConfig({
+        gpuRateProfiles: {},
+        sessionLimitCu: 50,
+        allowBoundedTestSession: false,
+      });
+      setColabGpuRateManual("T4", 1.2, "test T4 rate");
+      const fallback = buildCostAwareGpuCandidateSpecs("AUTO", eligible);
+      expect(fallback.map((item) => item.accelerator)).toEqual(["T4"]);
+    } finally {
+      clearColabTelemetry();
+      setColabBudgetConfig({ gpuRateProfiles: {}, allowBoundedTestSession: false });
+    }
+  });
+
+  it("does not invent GPU candidates when Colab returns no eligible runtime specs", () => {
+    expect(buildGpuCandidateSpecs("AUTO", [])).toEqual([]);
+  });
+
   it("runs full autonomous cold-start: create_runtime (with GPU fallback) -> create_session -> detached boot -> poll -> auto-connect -> stop", async () => {
+    clearColabTelemetry();
+    setColabBudgetConfig({
+      gpuRateProfiles: {},
+      sessionLimitCu: 50,
+      dailyLimitCu: 0,
+      monthlyLimitCu: 0,
+      allowBoundedTestSession: false,
+    });
+    setColabGpuRateManual("A100-40GB", 4, "test A100 rate");
+    setColabGpuRateManual("L4", 4.8, "test L4 rate");
     importGoogleTokenJsonToSettings(
       JSON.stringify({
         client_id: "cid-demo.apps.googleusercontent.com",
@@ -258,6 +327,10 @@ describe("Google Colab Auto-Launcher (official Colab MCP API + headless boot + D
           voice_asr: true,
         });
       }
+      if (url === "https://auto-live.trycloudflare.com/v1/chat/completions") {
+        calls.push("colab_inference");
+        return makeJsonResp({ choices: [{ message: { content: "OK" } }] });
+      }
       if (url === "https://auto-live.trycloudflare.com/jarvis/shutdown") {
         calls.push("colab_shutdown");
         return makeJsonResp({ ok: true });
@@ -284,6 +357,7 @@ describe("Google Colab Auto-Launcher (official Colab MCP API + headless boot + D
     expect(calls).toContain("create_session");
     expect(calls).toContain("execute_code");
     expect(calls).toContain("colab_health");
+    expect(calls).toContain("colab_inference");
 
     // 1-klik stop zwalnia runtime i zatrzymuje CU
     const stopRes = await stopActiveColabRuntime();
@@ -371,6 +445,7 @@ describe("Google Colab Auto-Launcher (official Colab MCP API + headless boot + D
   });
 
   it("falls back from L4 to T4 when Colab MCP returns plain 'Precondition check failed.'", async () => {
+    configureCostedColabTestRates([["L4", 4.8], ["T4", 1.2]]);
     importGoogleTokenJsonToSettings(
       JSON.stringify({
         client_id: "cid-demo.apps.googleusercontent.com",
@@ -449,6 +524,9 @@ describe("Google Colab Auto-Launcher (official Colab MCP API + headless boot + D
       if (url === "https://t4-fallback.trycloudflare.com/health") {
         return makeJsonResp({ ok: true, gpu: "Tesla T4", vram_gb: 15, model: "mlabonne/Qwen3-14B-abliterated", uncensored: true });
       }
+      if (url === "https://t4-fallback.trycloudflare.com/v1/chat/completions") {
+        return makeJsonResp({ choices: [{ message: { content: "OK" } }] });
+      }
       return makeJsonResp({ ok: false }, 404);
     }) as typeof fetch;
 
@@ -470,6 +548,7 @@ describe("Google Colab Auto-Launcher (official Colab MCP API + headless boot + D
   });
 
   it("parses official Google Colab MCP executionError {name, value, traceback} instead of showing blank 'Error:'", async () => {
+    configureCostedColabTestRates([["A100-40GB", 4]]);
     importGoogleTokenJsonToSettings(
       JSON.stringify({
         client_id: "cid-err.apps.googleusercontent.com",
@@ -537,6 +616,7 @@ describe("Google Colab Auto-Launcher (official Colab MCP API + headless boot + D
   });
 
   it("tolerates legacy SystemExit: 0 when JARVIS_BOOT reuse tag is already present in stdout", async () => {
+    configureCostedColabTestRates([["A100-40GB", 4]]);
     importGoogleTokenJsonToSettings(
       JSON.stringify({
         client_id: "cid-sysexit.apps.googleusercontent.com",
@@ -592,6 +672,9 @@ describe("Google Colab Auto-Launcher (official Colab MCP API + headless boot + D
       if (url === "https://reuse-ok.trycloudflare.com/health") {
         return makeJsonResp({ ok: true, gpu: "NVIDIA A100", vram_gb: 40, model: "Qwen/Qwen3-32B" });
       }
+      if (url === "https://reuse-ok.trycloudflare.com/v1/chat/completions") {
+        return makeJsonResp({ choices: [{ message: { content: "OK" } }] });
+      }
       return makeJsonResp({ ok: false }, 404);
     }) as typeof fetch;
 
@@ -602,6 +685,7 @@ describe("Google Colab Auto-Launcher (official Colab MCP API + headless boot + D
   });
 
   it("fails fast with log tail when Colab background server process exits before opening tunnel", async () => {
+    configureCostedColabTestRates([["A100-40GB", 4]]);
     importGoogleTokenJsonToSettings(
       JSON.stringify({
         client_id: "cid-dead.apps.googleusercontent.com",

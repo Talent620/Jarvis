@@ -80,7 +80,7 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
   const [autoState, setAutoState] = useState<ColabAutoState>(() => getColabAutoState());
   const [colabStatus, setColabStatus] = useState<ColabRuntimeStatus>(() => getColabStatus());
   const [usageSummary, setUsageSummary] = useState<ColabUsageSummary>(() => getColabUsageSummary());
-  const [gpu, setGpu] = useState<ColabGpuTarget>(() => store.settings.colabPreferredGpu || "AUTO");
+  const [gpu, setGpu] = useState<ColabGpuTarget>("AUTO");
   const [rateGpuKey, setRateGpuKey] = useState<ColabGpuKey>(
     () => mapTargetToGpuKey(store.settings.colabPreferredGpu || "AUTO", getColabUsageSummary().config.preferredGpuKey) || "L4",
   );
@@ -91,9 +91,7 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
   const [boundedMinDraft, setBoundedMinDraft] = useState<number>(
     () => getColabUsageSummary().config.boundedTestMaxMinutes ?? 45,
   );
-  const [model, setModel] = useState<string>(
-    () => store.settings.colabPreferredModel || COLAB_AUTO_MODEL_CATALOG[0].id,
-  );
+  const [model, setModel] = useState<string>(COLAB_AUTO_MODEL_CATALOG[0].id);
   const [autoStart, setAutoStart] = useState<boolean>(() => Boolean(store.settings.colabAutoStart));
   const [idleMin, setIdleMin] = useState<number>(() => store.settings.colabIdleStopMinutes ?? 45);
   const [quotaProject, setQuotaProject] = useState<string>(() => store.settings.colabQuotaProject || "");
@@ -158,9 +156,12 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
   const selectedModelMeta =
     COLAB_AUTO_MODEL_CATALOG.find((m) => m.id === model) || COLAB_AUTO_MODEL_CATALOG[0];
 
-  const mappedPreferredKey = mapTargetToGpuKey(gpu, usageSummary.config.preferredGpuKey);
+  const mappedPreferredKey =
+    gpu === "AUTO"
+      ? usageSummary.config.preferredGpuKey
+      : mapTargetToGpuKey(gpu, usageSummary.config.preferredGpuKey);
   const liveStartGate = evaluateColabStartGate({
-    gpuHint: mappedPreferredKey || colabStatus.gpu || rateGpuKey,
+    gpuHint: mappedPreferredKey || (colabStatus.state === "online" ? colabStatus.gpu : undefined),
   });
 
   const handleGpuChange = (next: ColabGpuTarget) => {
