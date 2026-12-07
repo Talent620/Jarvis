@@ -4,11 +4,11 @@
   "command": "npm test",
   "available": true,
   "unavailableReason": null,
-  "startedAt": "2026-12-07T21:01:32.551Z",
-  "finishedAt": "2026-12-07T21:08:54.302Z",
-  "durationMs": 441751,
-  "commit": "17969d6f4ea0358d2ae9f07705ce5cc987468fbe",
-  "branch": "feat/jarvis-kaggle-universal-5.2",
+  "startedAt": "2026-12-07T21:16:09.299Z",
+  "finishedAt": "2026-12-07T21:23:15.540Z",
+  "durationMs": 426241,
+  "commit": "88a4b3fedba4c04749c2d201b5c879609366c064",
+  "branch": "main",
   "worktreeDirty": true,
   "worktreeFingerprint": "4dc15f20a8b5b0ee1fb7b031115ce491dddf2ffe1ce42cde7b035d68ed80e768",
   "exitCode": 0,
@@ -28,7 +28,7 @@
     "  File \"<string>\", line 23, in <module>",
     "  File \"notebook_cu_guard\", line 74, in <module>",
     "RuntimeError: GPU Worker zatrzymany: CU_ESTIMATE_PER_HOUR nie jest ustawione. Sprawdź bieżący Colab Resources, ustaw własną stawkę i budżet sesji; saldo konta jest nieznane.",
-    "(node:457485) ExperimentalWarning: SQLite is an experimental feature and might change at any time",
+    "(node:478224) ExperimentalWarning: SQLite is an experimental feature and might change at any time",
     "(Use `node --trace-warnings ...` to show where the warning was created)",
     "stderr | tests/googleGmail.test.ts > gmailReply — odpowiedź w wątku > gdy Google niepołączone → autonomicznie uruchamia łączenie (a nie suchy błąd)",
     "Error: Not implemented: window.open",
@@ -61,5 +61,5 @@
     "stderr | tests/chatsDegrade.test.ts > chats — brak cichej degradacji > gdy wszystkie próby padają → ok=false i warning o pełnej pamięci",
     "[chats] Nie udało się zapisać historii czatu — pamięć (localStorage) pełna."
   ],
-  "logPath": "project-memory/reports/logs/test-20261207T210132Z.log"
+  "logPath": "project-memory/reports/logs/test-20261207T211609Z.log"
 }

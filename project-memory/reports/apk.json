@@ -1,27 +1,27 @@
 {
   "schemaVersion": 1,
   "check": "apk",
-  "command": "gh run list --workflow android-v2.yml -L 1 && gh release view v5.1.0-jarvis-mesh-4",
-  "checkedAt": "2026-12-07T20:23:14.537Z",
-  "commit": "7c3f65aa7e26c196703f39f995cf8780336ae960",
+  "command": "gh run list --workflow android-v2.yml -L 1 && gh release view v5.2.0-jarvis-mesh-4",
+  "checkedAt": "2026-12-07T21:15:27.311Z",
+  "commit": "88a4b3fedba4c04749c2d201b5c879609366c064",
   "workflow": "android-v2.yml",
-  "releaseTag": "v5.1.0-jarvis-mesh-4",
+  "releaseTag": "v5.2.0-jarvis-mesh-4",
   "lastRun": {
     "conclusion": "success",
-    "createdAt": "2026-12-07T20:19:19Z",
-    "databaseId": 47910012335,
+    "createdAt": "2026-12-07T21:10:47Z",
+    "databaseId": 47919886084,
     "event": "push",
-    "headSha": "7c3f65aa7e26c196703f39f995cf8780336ae960",
+    "headSha": "88a4b3fedba4c04749c2d201b5c879609366c064",
     "status": "completed"
   },
-  "releaseUrl": "https://github.com/Talent620/Jarvis/releases/tag/v5.1.0-jarvis-mesh-4",
-  "releasePublishedAt": "2026-12-07T20:22:50Z",
+  "releaseUrl": "https://github.com/Talent620/Jarvis/releases/tag/v5.2.0-jarvis-mesh-4",
+  "releasePublishedAt": "2026-12-07T21:14:41Z",
   "apkAssets": [
     {
       "name": "jarvis-apex-v4.apk",
-      "size": 9302927,
-      "url": "https://github.com/Talent620/Jarvis/releases/download/v5.1.0-jarvis-mesh-4/jarvis-apex-v4.apk",
-      "digest": "sha256:fc0e549374a5b51508b57d3db135e2fd7bbc3e36f6dfaf442dc3a9d07ddb96c5"
+      "size": 9311119,
+      "url": "https://github.com/Talent620/Jarvis/releases/download/v5.2.0-jarvis-mesh-4/jarvis-apex-v4.apk",
+      "digest": "sha256:dcffcafc322fab5bbfbd6e64bd6a6d514f213123ed6dbca988f96bf5e5dadec4"
     }
   ]
 }

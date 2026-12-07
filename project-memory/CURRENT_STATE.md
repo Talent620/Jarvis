@@ -1,35 +1,35 @@
-<!-- GENERATED: scripts/sync-project-state.mjs · sha256:2ade062c1beda7e83167b59f319c73dab5d59bbe390cdd76eb11d899fec24b56 · DO NOT EDIT -->
+<!-- GENERATED: scripts/sync-project-state.mjs · sha256:a3c6ca3e25c38d9cfe5187ed809ede84449719c022dd3e2c2852d106c03c9ae8 · DO NOT EDIT -->
 # JARVIS — CURRENT STATE (generowany)
 
-> Wygenerowano 2026-12-07T21:10:12.198Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
+> Wygenerowano 2026-12-07T21:24:17.083Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
 > Statusy: PASS tylko z rzeczywistego uruchomienia dla bieżącego commita i drzewa; brak danych = UNKNOWN.
 
 ## Repozytorium
-- Commit `17969d6` na `feat/jarvis-kaggle-universal-5.2` · zmiany w drzewie (poza project-memory): TAK
-- Zdalne: origin → github.com (https) · upstream: NONE
+- Commit `88a4b3f` na `main` · zmiany w drzewie (poza project-memory): TAK
+- Zdalne: origin → github.com (https) · upstream: origin/main
 - Projekt: jarvis-ai-assistant@5.2.0 · manifest JARVIS 5.2.0 (28 modułów, 171 narzędzi)
 
 ## Weryfikacja (rzeczywiste uruchomienia)
 | Check | Status | Commit | Kod | Kiedy | Szczegóły |
 |---|---|---|---|---|---|
-| secret-scan | **PASS** | 17969d6 | 0 | 2026-12-07T21:00:58.738Z | kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto. |
-| lint | **PASS** | 17969d6 | 0 | 2026-12-07T21:01:32.487Z | kod wyjścia 0 dla bieżącego stanu |
-| test | **PASS** | 17969d6 | 0 | 2026-12-07T21:08:54.302Z | kod wyjścia 0 dla bieżącego stanu · Test Files  432 passed (432) · Tests  3643 passed (3643) |
-| build | **PASS** | 17969d6 | 0 | 2026-12-07T21:09:58.676Z | kod wyjścia 0 dla bieżącego stanu · built in 21.55s |
-| apk | **STALE** | 7c3f65a | — | 2026-12-07T20:23:14.537Z | APK zbudowany z 7c3f65a, nie z HEAD · v5.1.0-jarvis-mesh-4 · jarvis-apex-v4.apk |
+| secret-scan | **PASS** | 88a4b3f | 0 | 2026-12-07T21:15:35.322Z | kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto. |
+| lint | **PASS** | 88a4b3f | 0 | 2026-12-07T21:16:09.242Z | kod wyjścia 0 dla bieżącego stanu |
+| test | **PASS** | 88a4b3f | 0 | 2026-12-07T21:23:15.540Z | kod wyjścia 0 dla bieżącego stanu · Test Files  432 passed (432) · Tests  3643 passed (3643) |
+| build | **PASS** | 88a4b3f | 0 | 2026-12-07T21:24:17.047Z | kod wyjścia 0 dla bieżącego stanu · built in 19.92s |
+| apk | **PASS** | 88a4b3f | — | 2026-12-07T21:15:27.311Z | zielony build + asset .apk dla HEAD · v5.2.0-jarvis-mesh-4 · jarvis-apex-v4.apk |
 
 ## Główne moduły (pliki śledzone)
-`tests` 438 · `src/lib` 365 · `project-memory` 122 · `src/components` 99 · `android` 65 · `docs` 47 · `scripts` 35 · `electron` 29 · `(root)` 28 · `ios` 15 · `live-voice` 14 · `forge` 13
+`tests` 438 · `src/lib` 365 · `project-memory` 123 · `src/components` 99 · `android` 65 · `docs` 47 · `scripts` 35 · `electron` 29 · `(root)` 28 · `ios` 15 · `live-voice` 14 · `forge` 13
 
 ## Workflowy CI
 `android-v2.yml` (workflow_dispatch/push) · `android.yml` (push/workflow_dispatch) · `deploy-modal.yml` (workflow_dispatch) · `ios.yml` (workflow_dispatch/push) · `ollama-exe.yml` (workflow_dispatch/push) · `release.yml` (workflow_dispatch/push) · `sd-exe.yml` (workflow_dispatch/push) · `test.yml` (push/pull_request/workflow_dispatch) · `ubuntu.yml` (workflow_dispatch/pull_request/push) · `windows.yml` (workflow_dispatch/push)
 
 ## Ostatnie commity
+- `88a4b3f` Merge pull request #13 from Talent620/feat/jarvis-kaggle-universal-5.2
+- `c1b48ba` chore(memory): record verified reports and event for Universal Kaggle Engine v5.2.0
 - `17969d6` feat(kaggle,apk,ubuntu): JARVIS v5.2.0 — Universal Kaggle T4x2 Engine (Standalone APK + Ubuntu Zero-CLI)
 - `ea1f005` chore(memory): record verified v5.1.0-jarvis-mesh-4 signed APK release on main
 - `7c3f65a` Merge pull request #12 from Talent620/feat/jarvis-apk-autonomy-5.1
-- `6159d9f` chore(memory): record verified reports and event for APK autonomy parity v5.1.0
-- `20dd5b6` fix(live-voice): remove duplicate session_resume case for clean lint
 
 ## Otwarte sprawy z istniejącej dokumentacji (21)
 - K4. Dodać bootstrap Ubuntu — `docs/JARVIS_REPAIR_PLAN.md:43`
