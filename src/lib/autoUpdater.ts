@@ -10,7 +10,9 @@ import {
   buildLocalTime,
   checkForUpdate,
   downloadNativeDesktopUpdate,
+  getDesktopRollbackStatus,
   nativeDesktopDownloadSupported,
+  rollbackUpdateToPreviousVersion,
   type UpdateInfo,
   type UpdateProgress,
 } from "./updater";
@@ -30,7 +32,12 @@ export interface AutoUpdaterState {
   info: UpdateInfo | null;
   progress: UpdateProgress | null;
   stagedFilePath?: string;
+  verifiedSha256?: boolean;
+  sha256?: string;
   inPlaceAppImageUpdated?: boolean;
+  rollbackAvailable?: boolean;
+  backupPath?: string;
+  requiresFullApk?: boolean;
   lastCheckedAt: number;
   lastError?: string;
   nextCheckAt: number;
@@ -122,9 +129,25 @@ function toastOnceForBuild(buildTag: string, msg: string, action?: { label: stri
   toast(msg, action);
 }
 
+async function refreshRollbackAvailability(): Promise<void> {
+  const rb = await getDesktopRollbackStatus().catch(() => ({ available: false, backupPath: "" }));
+  if (rb.available || state.rollbackAvailable) {
+    setState({ rollbackAvailable: rb.available, backupPath: rb.backupPath || undefined });
+  }
+}
+
+export async function rollbackPreviousVersionNow(restartNow = false): Promise<{ ok: boolean; message: string }> {
+  const res = await rollbackUpdateToPreviousVersion({ restartNow });
+  if (res.ok) {
+    await refreshRollbackAvailability();
+  }
+  return res;
+}
+
 async function tryFinalizePendingIdleUpdate(): Promise<void> {
   if (state.phase !== "staged") return;
-  if (store.settings.autoUpdate === false || store.settings.autoUpdateMode === "notify") return;
+  // W trybach "notify" oraz "stage" NIE stosujemy aktualizacji bez kliknięcia użytkownika!
+  if (store.settings.autoUpdate === false || store.settings.autoUpdateMode !== "auto") return;
   if (!isJarvisIdleForUpdate()) return;
 
   if (liveUpdateSupported() && stagedOtaManifest) {
@@ -255,12 +278,22 @@ export async function runAutoUpdateCycle(opts?: { manual?: boolean; force?: bool
       return getAutoUpdaterState();
     }
 
-    // 1) Android / iOS Capacitor (błyskawiczne OTA)
+    // 1) Android / iOS Capacitor (błyskawiczne OTA lub pełny APK przy zmianach natywnych)
     if (liveUpdateSupported()) {
       const chk = await checkLiveUpdate();
+      if (chk.requiresFullApk) {
+        setState({ phase: "staged", requiresFullApk: true, verifiedSha256: Boolean(res.sha256), sha256: res.sha256 });
+        toastOnceForBuild(
+          res.latest,
+          `📦 Nowa wersja wymaga pełnego instalatora APK (${buildLocalTime(res.latest) || res.latest})`,
+          { label: "Pobierz APK", onClick: () => void applyStagedUpdateNow() },
+        );
+        return getAutoUpdaterState();
+      }
       if (chk.available && chk.manifest) {
         stagedOtaManifest = chk.manifest;
-        if (store.settings.autoUpdateMode !== "notify" && isJarvisIdleForUpdate()) {
+        setState({ requiresFullApk: false });
+        if (store.settings.autoUpdateMode === "auto" && isJarvisIdleForUpdate()) {
           try {
             await store.flushNow();
           } catch {
@@ -293,6 +326,7 @@ export async function runAutoUpdateCycle(opts?: { manual?: boolean; force?: bool
         state.stagedFilePath &&
         downloadedBuildTag === res.latest
       ) {
+        await refreshRollbackAvailability();
         return setState({ phase: "staged" });
       }
       if (!opts?.force && failedDownloadBuildTag === res.latest) {
@@ -316,6 +350,7 @@ export async function runAutoUpdateCycle(opts?: { manual?: boolean; force?: bool
         return setState({
           phase: "error",
           progress: null,
+          verifiedSha256: false,
           lastError: dl.message || "Nie udało się pobrać aktualizacji w tle.",
         });
       }
@@ -327,7 +362,7 @@ export async function runAutoUpdateCycle(opts?: { manual?: boolean; force?: bool
       if (
         res.platform === "linux" &&
         /\.AppImage$/i.test(dl.filename || dl.filePath) &&
-        store.settings.autoUpdateMode !== "notify" &&
+        store.settings.autoUpdateMode === "auto" &&
         typeof d?.applyDesktopUpdate === "function"
       ) {
         const applied = await d.applyDesktopUpdate({ filePath: dl.filePath, restartNow: false });
@@ -336,10 +371,14 @@ export async function runAutoUpdateCycle(opts?: { manual?: boolean; force?: bool
         }
       }
 
+      await refreshRollbackAvailability();
+
       setState({
         phase: "staged",
         progress: null,
         stagedFilePath: dl.filePath,
+        verifiedSha256: Boolean(dl.verifiedSha256),
+        sha256: dl.sha256,
         inPlaceAppImageUpdated: inPlaceDone,
         lastError: undefined,
       });
@@ -353,7 +392,7 @@ export async function runAutoUpdateCycle(opts?: { manual?: boolean; force?: bool
       } else {
         toastOnceForBuild(
           res.latest,
-          `⬇ Pobrano aktualizację JARVISA (${buildLocalTime(res.latest) || res.latest}) — gotowa do instalacji`,
+          `⬇ Pobrano i zweryfikowano aktualizację JARVISA (${buildLocalTime(res.latest) || res.latest})`,
           { label: "Zainstaluj teraz", onClick: () => void applyStagedUpdateNow() },
         );
       }
@@ -371,7 +410,7 @@ export async function runAutoUpdateCycle(opts?: { manual?: boolean; force?: bool
       if (alreadyReloaded) {
         return setState({ phase: "up_to_date" });
       }
-      if (store.settings.autoUpdateMode !== "notify" && isJarvisIdleForUpdate()) {
+      if (store.settings.autoUpdateMode === "auto" && isJarvisIdleForUpdate()) {
         try {
           sessionStorage.setItem(WEB_AUTO_RELOAD_KEY, res.latest);
         } catch {

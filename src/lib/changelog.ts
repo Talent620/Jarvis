@@ -10,6 +10,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "Grudzień 2026 — JARVIS Autonomy & Command Center 3.0",
+    date: "2026-12-07",
+    items: [
+      "🧭 Nowy ekran JARVIS Command Center 3.0: jeden panel dla Autonomous Supervisora (SAFE / OPERATOR / AUTONOMOUS, STOP / PAUZA / WZNÓW, zachowany RiskGuard, Smart CU Saver), centralnego rejestru 9 silników AI/GPU, salda Google Colab CU i Auto Update 3.0.",
+      "⚡ Prawdziwe saldo Google Colab Compute Units przez `colab usage` (`execFile`), rozróżnienie CLI / Ręczne / UNKNOWN, realne CU/h, alarmy 25% / 15% / 10%, auto-stop GPU, weryfikacja rzeczywistej odpowiedzi LLM i odzyskiwanie tunelu bez duplikowania runtime'u.",
+      "🎙 Przebudowany Live Command Center (LiveOverlay): oddzielone Audio / Mózg AI / STT / TTS, 9 przycisków szybkiego sterowania, zmiana modelu bezpiecznie kolejkowana na granicy tury oraz Auto Update 3.0 z trybem stage, SHA-256, potwierdzanym .deb i rollbackiem AppImage/OTA.",
+    ],
+  },
+  {
     version: "Grudzień 2026 — Pełne Narzędzia & Rozmowa Google Colab (Równoważność z Modalem)",
     date: "2026-12-06",
     items: [

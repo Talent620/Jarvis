@@ -433,12 +433,248 @@ async function colabCliStart(opts = {}, repoRoot = "") {
   }
 }
 
+const ANSI_CSI_RE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]*[ -/]*[@-~]`, "g");
+
+function stripAnsiCodes(raw) {
+  return String(raw || "").replace(ANSI_CSI_RE, "");
+}
+
+function redactColabSecrets(raw) {
+  return stripAnsiCodes(raw)
+    .replace(/Bearer\s+[A-Za-z0-9._~+/-]{12,}=*/gi, "Bearer [REDACTED]")
+    .replace(/ya29\.[0-9A-Za-z._~+/-]{10,}/g, "ya29.[REDACTED]")
+    .replace(/AIza[0-9A-Za-z_-]{20,}/g, "[REDACTED:google]");
+}
+
+/**
+ * Parsuje wyjście oficjalnego polecenia `colab usage` (`google-colab-cli`, GET /tun/m/ccu-info).
+ * Obsługuje zarówno format tekstowy CLI (`Current balance: ... compute units`, `Usage rate: .../hr`,
+ * `Active assignments: N`), jak i ewentualny JSON. Nigdy nie zmyśla wartości ani stawek GPU.
+ */
+function parseColabUsageOutput(rawStdout, rawStderr = "") {
+  const cleanOut = redactColabSecrets(rawStdout).trim();
+  const cleanErr = redactColabSecrets(rawStderr).trim();
+  const combined = `${cleanOut}\n${cleanErr}`.trim();
+  const authExpired = /not logged in|colab auth login|enter the authorization code|visit this url|no valid default credentials|not authenticated|unauthenticated|\bunauthorized\b|\b401\b|invalid_grant|token.*expired/i.test(
+    combined,
+  );
+  if (authExpired) {
+    return {
+      ok: false,
+      signedIn: false,
+      authExpired: true,
+      status: "UNKNOWN",
+      balanceCu: null,
+      burnRateCuPerHour: null,
+      activeAssignments: null,
+      error: "Google Colab CLI wymaga ponownego logowania (`colab auth login`).",
+    };
+  }
+
+  // 1) Próba parsowania JSON (gdy future CLI / proxy zwróci JSON)
+  if (cleanOut.startsWith("{") && cleanOut.endsWith("}")) {
+    try {
+      const j = JSON.parse(cleanOut);
+      if (j && typeof j === "object" && !Array.isArray(j)) {
+        const rawBal = j.balance ?? j.current_balance ?? j.currentBalance ?? j.paid_balance ?? j.compute_units ?? j.computeUnits;
+        const balNum = typeof rawBal === "number" ? rawBal : Number(rawBal);
+        if (Number.isFinite(balNum) && balNum >= 0) {
+          const rawRate = j.usage_rate ?? j.usageRate ?? j.burn_rate ?? j.burnRate ?? j.usage_rate_cu_hr;
+          const rateNum = rawRate === undefined || rawRate === null ? null : Number(rawRate);
+          const rawAct = j.active_assignments ?? j.activeAssignments ?? j.active_runtimes ?? j.activeRuntimes;
+          const actNum = rawAct === undefined || rawAct === null ? null : Number(rawAct);
+          return {
+            ok: true,
+            signedIn: true,
+            authExpired: false,
+            status: "REAL",
+            balanceCu: Math.round(balNum * 100) / 100,
+            burnRateCuPerHour: rateNum !== null && Number.isFinite(rateNum) && rateNum >= 0 ? Math.round(rateNum * 100) / 100 : null,
+            activeAssignments: actNum !== null && Number.isFinite(actNum) && actNum >= 0 ? Math.trunc(actNum) : null,
+            error: "",
+          };
+        }
+      }
+    } catch {
+      /* przejdź do parsera tekstowego CLI */
+    }
+  }
+
+  // 2) Oficjalny tekstowy format `colab usage`
+  const balMatch = cleanOut.match(
+    /(?:current\s+balance|compute\s+units?\s+balance|balance|saldo)\s*:\s*([0-9]+(?:[.,][0-9]+)?)(?:\s*(?:compute\s+units?|cu\b))?/i,
+  );
+  if (!balMatch) {
+    return {
+      ok: false,
+      signedIn: cleanOut.length > 0 && !/error|failed|exception/i.test(cleanErr),
+      authExpired: false,
+      status: "UNKNOWN",
+      balanceCu: null,
+      burnRateCuPerHour: null,
+      activeAssignments: null,
+      error: (cleanErr || cleanOut || "Nie udało się odczytać salda z `colab usage`.").slice(0, 260),
+    };
+  }
+
+  const balanceCu = Number(balMatch[1].replace(",", "."));
+  if (!Number.isFinite(balanceCu) || balanceCu < 0) {
+    return {
+      ok: false,
+      signedIn: false,
+      authExpired: false,
+      status: "UNKNOWN",
+      balanceCu: null,
+      burnRateCuPerHour: null,
+      activeAssignments: null,
+      error: "Nieprawidłowa wartość salda Compute Units z CLI.",
+    };
+  }
+
+  const rateMatch = cleanOut.match(
+    /(?:usage\s+rate|burn\s+rate|zu[żz]ycie)\s*:\s*([0-9]+(?:[.,][0-9]+)?)\s*(?:(?:compute\s+units?|cu)\s*)?\/\s*h(?:r|our)?/i,
+  );
+  const assignMatch = cleanOut.match(
+    /(?:active\s+assignments?|active\s+runtimes?|active\s+sessions?)\s*:\s*(\d+)/i,
+  );
+
+  const burnRateCuPerHour = rateMatch ? Number(rateMatch[1].replace(",", ".")) : null;
+  const activeAssignments = assignMatch ? Number(assignMatch[1]) : null;
+
+  return {
+    ok: true,
+    signedIn: true,
+    authExpired: false,
+    status: "REAL",
+    balanceCu: Math.round(balanceCu * 100) / 100,
+    burnRateCuPerHour: burnRateCuPerHour !== null && Number.isFinite(burnRateCuPerHour) && burnRateCuPerHour >= 0
+      ? Math.round(burnRateCuPerHour * 100) / 100
+      : null,
+    activeAssignments: activeAssignments !== null && Number.isFinite(activeAssignments) && activeAssignments >= 0
+      ? Math.trunc(activeAssignments)
+      : null,
+    error: "",
+  };
+}
+
+/** Odczytuje prawdziwe saldo Compute Units z konta Google przez `colab usage` (`execFile`, bez powłoki). */
+async function colabCliUsage(opts = {}) {
+  const syncedAt = Date.now();
+  const found = opts && opts.cliCommand && opts.cliCommand.cmd
+    ? { cmd: String(opts.cliCommand.cmd), prefixArgs: Array.isArray(opts.cliCommand.prefixArgs) ? opts.cliCommand.prefixArgs.map(String) : [] }
+    : await findColabCliCommand();
+
+  if (!found) {
+    return {
+      ok: false,
+      installed: false,
+      signedIn: false,
+      authExpired: false,
+      status: "UNKNOWN",
+      balanceCu: null,
+      burnRateCuPerHour: null,
+      activeAssignments: null,
+      syncedAt,
+      error: "Brak zainstalowanego Google Colab CLI (`colab`).",
+    };
+  }
+
+  const res = await runExecFile(found.cmd, [...found.prefixArgs, "usage"], {
+    timeoutMs: Number(opts.timeoutMs) || 15000,
+    env: opts.env,
+  });
+  const parsed = parseColabUsageOutput(res.stdout, res.stderr || res.error);
+  if (!res.ok && !parsed.ok) {
+    return {
+      ok: false,
+      installed: true,
+      signedIn: parsed.signedIn,
+      authExpired: parsed.authExpired,
+      status: "UNKNOWN",
+      balanceCu: null,
+      burnRateCuPerHour: null,
+      activeAssignments: null,
+      syncedAt,
+      error: parsed.error || redactColabSecrets(res.stderr || res.error || "Błąd wykonania `colab usage`.").slice(0, 260),
+    };
+  }
+
+  return {
+    ok: parsed.ok,
+    installed: true,
+    signedIn: parsed.signedIn,
+    authExpired: parsed.authExpired,
+    status: parsed.ok ? "REAL" : "UNKNOWN",
+    balanceCu: parsed.balanceCu,
+    burnRateCuPerHour: parsed.burnRateCuPerHour,
+    activeAssignments: parsed.activeAssignments,
+    syncedAt,
+    error: parsed.error,
+  };
+}
+
+/** Pobiera listę aktywnych sesji z `colab sessions` (do ponownego użycia bez tworzenia duplikatów). */
+async function colabCliListSessions(opts = {}) {
+  const found = opts && opts.cliCommand && opts.cliCommand.cmd
+    ? { cmd: String(opts.cliCommand.cmd), prefixArgs: Array.isArray(opts.cliCommand.prefixArgs) ? opts.cliCommand.prefixArgs.map(String) : [] }
+    : await findColabCliCommand();
+  if (!found) {
+    return { ok: false, installed: false, sessions: [], error: "Brak zainstalowanego Google Colab CLI." };
+  }
+  const res = await runExecFile(found.cmd, [...found.prefixArgs, "sessions"], {
+    timeoutMs: Number(opts.timeoutMs) || 12000,
+    env: opts.env,
+  });
+  const cleanOut = redactColabSecrets(res.stdout).trim();
+  const combined = `${cleanOut}\n${redactColabSecrets(res.stderr)}`;
+  const authExpired = /not logged in|auth login|enter the authorization code|visit this url|no valid default credentials|not authenticated|unauthorized|\b401\b/i.test(combined);
+  if (authExpired) {
+    return { ok: false, installed: true, authExpired: true, sessions: [], error: "Sesja Google Colab CLI wygasła." };
+  }
+  const sessions = [];
+  if (cleanOut.startsWith("[") || cleanOut.startsWith("{")) {
+    try {
+      const j = JSON.parse(cleanOut);
+      const arr = Array.isArray(j) ? j : Array.isArray(j?.sessions) ? j.sessions : [];
+      for (const item of arr) {
+        if (item && typeof item === "object") {
+          const id = String(item.name || item.session || item.id || "").trim();
+          if (id) {
+            sessions.push({
+              id,
+              gpu: item.gpu ? String(item.gpu) : undefined,
+              status: item.status ? String(item.status) : "running",
+            });
+          }
+        }
+      }
+      return { ok: true, installed: true, sessions };
+    } catch {
+      /* fallback tekstowy */
+    }
+  }
+  for (const line of cleanOut.split(/\r?\n/)) {
+    const t = line.trim();
+    if (!t || /^[-=\s]+$/.test(t) || /^(name|session|id)\b/i.test(t) || /no active/i.test(t)) continue;
+    const cols = t.split(/\s{2,}|\t|\|/).map((x) => x.trim()).filter(Boolean);
+    const id = cols[0] || "";
+    if (!id) continue;
+    const gpuHit = t.match(/\b(A100|L4|T4|H100|G4)\b/i);
+    sessions.push({
+      id,
+      gpu: gpuHit ? gpuHit[1].toUpperCase() : undefined,
+      status: /stop|term|dead/i.test(t) ? "stopped" : "running",
+    });
+  }
+  return { ok: res.ok, installed: true, sessions, error: res.ok ? "" : redactColabSecrets(res.stderr || res.error).slice(0, 220) };
+}
+
 async function colabCliStop(sessionName) {
   const found = await findColabCliCommand();
   if (!found) return { ok: false, error: "google-colab-cli nie jest zainstalowany." };
   const s = sanitizeSessionName(sessionName);
   const r = await runExecFile(found.cmd, [...found.prefixArgs, "stop", "-s", s], { timeoutMs: 30000 });
-  return { ok: r.ok, error: r.ok ? "" : (r.stderr || r.error).slice(0, 200) };
+  return { ok: r.ok, error: r.ok ? "" : redactColabSecrets(r.stderr || r.error).slice(0, 200) };
 }
 
 module.exports = {
@@ -446,10 +682,15 @@ module.exports = {
   ALLOWED_OAUTH_TOKEN_URL,
   sanitizeGpu,
   sanitizeSessionName,
+  stripAnsiCodes,
+  redactColabSecrets,
+  parseColabUsageOutput,
   readLocalGoogleColabToken,
   colabMcpCall,
   colabOAuthTokenExchange,
   colabCliStatus,
+  colabCliUsage,
+  colabCliListSessions,
   colabCliInstall,
   colabCliStart,
   colabCliStop,

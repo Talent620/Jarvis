@@ -57,7 +57,28 @@ import {
   switchColabModelLive,
   type ColabCatalogItem,
 } from "../lib/modelHub";
-import { getColabUsageSummary, subscribeColabTelemetry } from "../lib/colabTelemetry";
+import {
+  getColabUsageSummary,
+  subscribeColabTelemetry,
+  type ColabUsageSummary,
+} from "../lib/colabTelemetry";
+import {
+  getEnginesSnapshot,
+  getLiveConversationTopology,
+  refreshAllEnginesStatus,
+  startManagedEngine,
+  subscribeEngineManager,
+  type ManagedEngineState,
+} from "../lib/engineManager";
+import {
+  getSupervisorState,
+  pauseAutonomousSupervisor,
+  resumeAutonomousSupervisor,
+  setSmartCuSaverEnabled,
+  subscribeAutonomousSupervisor,
+  triggerGlobalEmergencyStop,
+  type SupervisorState,
+} from "../lib/autonomousSupervisor";
 import { isJarvisTailnetOrigin, privateJarvisEndpoint } from "../lib/cloudDesktopOrigin";
 import { store } from "../lib/store";
 import { brand } from "../lib/brand";
@@ -84,6 +105,7 @@ import {
 import {
   hasColabApiCredentials,
   maybeAutoStartColabInBackground,
+  repairColabConnectionOneClick,
   startAndConnectColabAuto,
   syncKeysFromGoogleAccount,
 } from "../lib/colabAutoLauncher";
@@ -200,7 +222,11 @@ export default function LiveOverlay({
   } | null>(null);
   const [colabStatus, setColabStatus] = useState<ColabRuntimeStatus>(() => getColabStatus());
   const [modalStatus, setModalStatus] = useState<ModalRuntimeStatus>(() => getModalStatus());
+  const [colabSummary, setColabSummary] = useState<ColabUsageSummary>(() => getColabUsageSummary(store.settings.modalUrl));
   const [colabBalanceCu, setColabBalanceCu] = useState<number | null>(() => getColabUsageSummary(store.settings.modalUrl).remainingPoolCu);
+  const [managedEngines, setManagedEngines] = useState<ManagedEngineState[]>(() => getEnginesSnapshot());
+  const [supervisor, setSupervisor] = useState<SupervisorState>(() => getSupervisorState());
+  const [pendingModelSwitchLabel, setPendingModelSwitchLabel] = useState("");
   const [colabActionBusy, setColabActionBusy] = useState(false);
   const [showModelPicker, setShowModelPicker] = useState(false);
   const [pickerGpuTab, setPickerGpuTab] = useState<"modal" | "colab">(() =>
@@ -220,6 +246,7 @@ export default function LiveOverlay({
   const liveRef = useRef<LiveSession | null>(null);
   const loopRef = useRef<ConversationLoop | null>(null);
   const startEngineRef = useRef<(which: Engine) => void>(() => undefined);
+  const pendingTurnSwitchRef = useRef<{ label: string; fn: () => void | Promise<void> } | null>(null);
   const pendingConfirm = useRef<{ sig: string; at: number } | null>(null);
   const reachedLive = useRef(false);
   const nativeFailed = useRef(false);
@@ -269,6 +296,30 @@ export default function LiveOverlay({
   transcriptRef.current = transcript;
   syncChatRef.current = syncChat;
 
+  const queueOrRunModelSwitch = useCallback((label: string, fn: () => void | Promise<void>) => {
+    if (stateRef.current === "speaking" || stateRef.current === "thinking") {
+      pendingTurnSwitchRef.current = { label, fn };
+      setPendingModelSwitchLabel(label);
+      toast(`⏳ Zmienię model na ${label} po zakończeniu tury…`);
+      return;
+    }
+    pendingTurnSwitchRef.current = null;
+    setPendingModelSwitchLabel("");
+    void fn();
+  }, []);
+
+  useEffect(() => {
+    if (
+      (state === "listening" || state === "disconnected" || state === "closed" || state === "barge_in") &&
+      pendingTurnSwitchRef.current
+    ) {
+      const queued = pendingTurnSwitchRef.current;
+      pendingTurnSwitchRef.current = null;
+      setPendingModelSwitchLabel("");
+      void queued.fn();
+    }
+  }, [state]);
+
   // Stoper czasu myślenia na żywo (jak tylko ruszy mowa → wyłącza się)
   useEffect(() => {
     if (state !== "thinking") {
@@ -282,7 +333,11 @@ export default function LiveOverlay({
   }, [state]);
 
   useEffect(() => {
-    const refreshBal = () => setColabBalanceCu(getColabUsageSummary(getColabStatus().endpoint || store.settings.modalUrl).remainingPoolCu);
+    const refreshBal = () => {
+      const nextSum = getColabUsageSummary(getColabStatus().endpoint || store.settings.modalUrl);
+      setColabSummary(nextSum);
+      setColabBalanceCu(nextSum.remainingPoolCu);
+    };
     const off = subscribeColabStatus((st) => {
       setColabStatus(st);
       refreshBal();
@@ -302,6 +357,9 @@ export default function LiveOverlay({
     });
     const offModal = subscribeModalStatus(setModalStatus);
     const offTel = subscribeColabTelemetry(refreshBal);
+    const offEngines = subscribeEngineManager(setManagedEngines);
+    const offSup = subscribeAutonomousSupervisor(setSupervisor);
+    void refreshAllEnginesStatus(2200).catch(() => {});
 
     const hasModal = isModalServerlessUrl(store.settings.modalUrl) || isModalServerlessUrl(store.settings.modalVoiceUrl);
     const modalActive =
@@ -345,6 +403,8 @@ export default function LiveOverlay({
       off();
       offModal();
       offTel();
+      offEngines();
+      offSup();
       clearInterval(iv);
       clearInterval(modalWarmIv);
     };
@@ -1252,7 +1312,19 @@ export default function LiveOverlay({
 
   const onlineNow = typeof navigator === "undefined" ? true : navigator.onLine;
   const activeBrain = describeActiveBrain(onlineNow, colabStatus);
+  const topology = getLiveConversationTopology(engine);
+  const activeEngineMeta = managedEngines.find((m) =>
+    engine === "gemini"
+      ? m.id === "gemini-live"
+      : engine === "jarvis-live"
+        ? m.id === "jarvis-live"
+        : activeBrain.isColab
+          ? m.id === "colab"
+          : m.id === "modal",
+  );
   const providerLabel = (() => {
+    if (engine === "gemini") return "GEMINI LIVE";
+    if (engine === "jarvis-live") return "JARVIS LIVE :3230";
     if (activeBrain.isColab) return activeBrain.providerBadge.toUpperCase();
     const r = resolveProvider();
     if (r) return PROVIDERS[r.provider].label.toUpperCase();
@@ -1263,9 +1335,9 @@ export default function LiveOverlay({
 
   const displayedModel =
     engine === "jarvis-live"
-      ? shortModelLabel(diagnostics?.model)
+      ? shortModelLabel(diagnostics?.model || topology.brainModel)
       : engine === "gemini"
-        ? geminiLiveLabel || "Gemini Live"
+        ? geminiLiveLabel || topology.brainModel || "Gemini Live"
         : shortModelLabel(loopMetrics?.model || activeBrain.modelFull);
 
   const displayedLatency =
@@ -1314,6 +1386,42 @@ export default function LiveOverlay({
             : providerLabel;
 
   const connOk = !failed && !liveFallbackProvider && !(engine === "loop" && activeBrain.isColab && colabStatus.state === "offline");
+  const gpuLabelText =
+    colabStatus.gpu && (activeBrain.isColab || colabStatus.state === "online")
+      ? `${colabStatus.gpu.replace(/NVIDIA\s*/i, "")}${colabStatus.vramGb ? ` · ${colabStatus.vramUsedGb ?? "?"}/${colabStatus.vramGb} GB VRAM` : ""}`
+      : activeEngineMeta?.gpu
+        ? `${activeEngineMeta.gpu}${activeEngineMeta.vramTotalGb ? ` · ${activeEngineMeta.vramUsedGb ?? "?"}/${activeEngineMeta.vramTotalGb} GB` : ""}`
+        : modalStatus.activeModel && isModalServerlessUrl(store.settings.modalUrl)
+          ? `Modal GPU (${shortModelLabel(modalStatus.activeModel)})`
+          : "CPU / Chmura";
+  const ttftDisplay =
+    engine === "jarvis-live"
+      ? diagnostics?.ttftMs != null
+        ? `${diagnostics.ttftMs} ms`
+        : "—"
+      : loopMetrics?.ttftMs != null
+        ? `${loopMetrics.ttftMs} ms`
+        : "—";
+  const ttfaDisplay =
+    engine === "jarvis-live"
+      ? diagnostics?.totalFirstAudioMs != null
+        ? `${diagnostics.totalFirstAudioMs} ms`
+        : "—"
+      : engine === "gemini"
+        ? geminiTtfaMs != null
+          ? `${geminiTtfaMs} ms`
+          : "<1 s Live"
+        : loopMetrics?.ttfaMs != null
+          ? `${loopMetrics.ttfaMs} ms`
+          : "—";
+  const colabBalanceText =
+    colabSummary.balanceSource === "unknown" && colabSummary.remainingPoolCu == null
+      ? "UNKNOWN"
+      : `${colabSummary.remainingPoolCu != null ? colabSummary.remainingPoolCu.toFixed(1) : "—"} CU (${
+          colabSummary.balanceSource === "cli_real" ? "CLI" : colabSummary.balanceSource === "manual" ? "Ręczne" : "Estymacja"
+        }${colabSummary.activeGpuHoursLeft != null ? ` · ~${colabSummary.activeGpuHoursLeft.toFixed(1)} h` : ""})`;
+  const readyEnginesCount = managedEngines.filter((m) => m.status === "READY" || m.status === "BUSY").length;
+
   const sparks = LIVE_CONVERSATION_SPARKS[persona] || LIVE_CONVERSATION_SPARKS.natural;
   const activePersonaMeta = LIVE_PERSONA_LIST.find((p) => p.id === persona) || LIVE_PERSONA_LIST[0];
   const lastAssistantItem = [...transcript].reverse().find((t) => t.role === "assistant" && t.text.trim());
@@ -1342,8 +1450,10 @@ export default function LiveOverlay({
               title="Rozmowa na żywo Gemini Native Audio (mowa↔mowa <1 s)"
               onClick={() => {
                 if (primaryKey("gemini")) {
-                  switchEngine("gemini");
-                  toast(`🎙 Rozmowa na żywo: ${geminiLiveLabel}`);
+                  queueOrRunModelSwitch(geminiLiveLabel || "Gemini Live", () => {
+                    switchEngine("gemini");
+                    toast(`🎙 Rozmowa na żywo: ${geminiLiveLabel}`);
+                  });
                 } else if (hasColabApiCredentials()) {
                   toast("🔑 Pobieram klucz Gemini Live z połączonego konta Google…");
                   setEngine("gemini");
@@ -1369,11 +1479,13 @@ export default function LiveOverlay({
                     (store.settings.provider === "modal" && store.settings.model && store.settings.model !== "auto"
                       ? store.settings.model
                       : "Qwen/Qwen2.5-72B-Instruct-AWQ");
-                  store.setSettings({ provider: "modal", model: modalModel, freeMode: false, onDeviceOnly: false });
-                  setEngine("loop");
-                  startEngine("loop");
-                  void startModalWakeInBackground();
-                  toast(`⚡ Rozmowa na żywo: Modal 72B (${shortModelLabel(modalModel)})`);
+                  queueOrRunModelSwitch(`Modal ${shortModelLabel(modalModel)}`, () => {
+                    store.setSettings({ provider: "modal", model: modalModel, freeMode: false, onDeviceOnly: false });
+                    setEngine("loop");
+                    startEngine("loop");
+                    void startModalWakeInBackground();
+                    toast(`⚡ Rozmowa na żywo: Modal 72B (${shortModelLabel(modalModel)})`);
+                  });
                 } else {
                   setPickerGpuTab("modal");
                   setShowModelPicker(true);
@@ -1393,15 +1505,17 @@ export default function LiveOverlay({
                   setLoopMetrics(null);
                   if (isColabConfigured()) {
                     const colabModel = colabStatus.model || store.settings.model || "dphn/Dolphin-Mistral-24B-Venice-Edition";
-                    store.setSettings({ provider: "modal", model: colabModel, freeMode: false });
-                    setEngine("loop");
-                    startEngine("loop");
-                    if (colabStatus.state === "offline" && hasColabApiCredentials()) {
-                      toast("🚀 Wybudzam Google Colab GPU w tle…");
-                      void startAndConnectColabAuto();
-                    } else {
-                      toast(`🚀 Rozmowa na żywo: Google Colab GPU (${shortModelLabel(colabModel)})`);
-                    }
+                    queueOrRunModelSwitch(`Colab ${shortModelLabel(colabModel)}`, () => {
+                      store.setSettings({ provider: "modal", model: colabModel, freeMode: false });
+                      setEngine("loop");
+                      startEngine("loop");
+                      if (colabStatus.state === "offline" && hasColabApiCredentials()) {
+                        toast("🚀 Wybudzam Google Colab GPU w tle…");
+                        void startAndConnectColabAuto();
+                      } else {
+                        toast(`🚀 Rozmowa na żywo: Google Colab GPU (${shortModelLabel(colabModel)})`);
+                      }
+                    });
                   } else if (hasColabApiCredentials()) {
                     toast("🚀 Uruchamiam Google Colab GPU w tle — przełączę głos automatycznie!");
                     void startAndConnectColabAuto();
@@ -1467,6 +1581,173 @@ export default function LiveOverlay({
             </button>
           </div>
         </div>
+
+        {/* LIVE COMMAND CENTER — pełna separacja Audio / Mózg AI / STT / TTS + 9 szybkich akcji */}
+        <section
+          className="live-command-center"
+          role="region"
+          aria-label="Live Command Center"
+          style={{
+            margin: "6px 0",
+            padding: "8px 10px",
+            borderRadius: 12,
+            border: "1px solid rgba(56,189,248,0.22)",
+            background: "rgba(15,23,42,0.58)",
+            display: "flex",
+            flexDirection: "column",
+            gap: 6,
+            fontSize: 11,
+          }}
+        >
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 10px", alignItems: "center", justifyContent: "space-between" }}>
+            <span><strong>Audio:</strong> {topology.audioEngineLabel} ({topology.liveEngineMode})</span>
+            <span><strong>Mózg AI:</strong> {topology.brainLabel} · {shortModelLabel(topology.brainModel)}</span>
+            <span><strong>STT:</strong> {topology.sttEngineId} · {topology.sttModel}</span>
+            <span><strong>TTS:</strong> {topology.ttsEngineId} · {topology.ttsModel}</span>
+            <span><strong>GPU/VRAM:</strong> {gpuLabelText}</span>
+            <span><strong>Prędkość:</strong> {activeEngineMeta?.latencyMs != null ? `${Math.round(1000 / Math.max(1, activeEngineMeta.latencyMs))} tok/s` : "—"}</span>
+            <span><strong>TTFT / TTFA:</strong> {ttftDisplay} / {ttfaDisplay}</span>
+            <span><strong>Mikrofon:</strong> {muted ? "Wyciszony" : "Aktywny"}</span>
+            <span><strong>Rozmowa:</strong> {supervisor.mode === "PAUSED" ? "PAUZA" : supervisor.mode === "STOPPED" ? "STOP" : state}</span>
+            <span><strong>Połączenie:</strong> {connLabel} ({readyEnginesCount}/{managedEngines.length} silników)</span>
+            <span><strong>Saldo Colab:</strong> {colabBalanceText}</span>
+          </div>
+
+          {pendingModelSwitchLabel && (
+            <div
+              role="status"
+              style={{
+                padding: "4px 8px",
+                borderRadius: 8,
+                background: "rgba(250,204,21,0.16)",
+                border: "1px solid rgba(250,204,21,0.35)",
+                color: "#fde68a",
+              }}
+            >
+              ⏳ Kolejka przełączenia na granicy tury: <strong>{pendingModelSwitchLabel}</strong> (uruchomi się po zakończeniu odpowiedzi)
+            </div>
+          )}
+
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
+            <button
+              type="button"
+              className="live-badge clickable"
+              onClick={() => {
+                void startManagedEngine("jarvis-live");
+                switchEngine("jarvis-live");
+              }}
+            >
+              URUCHOM JARVIS LIVE
+            </button>
+            <button
+              type="button"
+              className="live-badge clickable"
+              onClick={() => {
+                stopAll();
+                setState("closed");
+                setDetail("Zatrzymano sesję Live");
+                toast("⏹ Zatrzymano sesję Live");
+              }}
+            >
+              ZATRZYMAJ
+            </button>
+            <button
+              type="button"
+              className={`live-badge clickable ${supervisor.mode === "PAUSED" ? "warn" : ""}`}
+              onClick={() => {
+                pauseAutonomousSupervisor("Pauza z Live Command Center");
+                if (!muted) toggleMute();
+                loopRef.current?.interrupt();
+                liveRef.current?.interrupt();
+                liveClientRef.current?.sendBargeIn();
+                toast("⏸ Pauza autonomii i mikrofonu");
+              }}
+            >
+              PAUZA
+            </button>
+            <button
+              type="button"
+              className="live-badge clickable"
+              onClick={() => {
+                resumeAutonomousSupervisor();
+                if (muted) toggleMute();
+                if (state === "closed" || state === "disconnected") startEngine(engine);
+                toast("▶ Wznowiono rozmowę i autonomię");
+              }}
+            >
+              WZNÓW
+            </button>
+            <button
+              type="button"
+              className="live-badge clickable"
+              onClick={() => {
+                setShowModelPicker((v) => !v);
+                setShowStudioDrawer(false);
+                if (activeBrain.isColab || isColabConfigured()) {
+                  void fetchColabModelCatalog(4500).then(setColabModels);
+                }
+              }}
+            >
+              ZMIEŃ MODEL
+            </button>
+            <button
+              type="button"
+              className="live-badge clickable"
+              onClick={() => {
+                setPickerGpuTab((prev) => (prev === "colab" ? "modal" : "colab"));
+                setShowModelPicker(true);
+                setShowStudioDrawer(false);
+              }}
+            >
+              ZMIEŃ GPU
+            </button>
+            <button
+              type="button"
+              className="live-badge clickable"
+              onClick={async () => {
+                toast("🩺 Naprawiam połączenie…");
+                await refreshAllEnginesStatus(3500);
+                if (activeBrain.isColab || isColabConfigured()) {
+                  const res = await repairColabConnectionOneClick();
+                  toast(res.message);
+                  if (res.ok && engine === "loop") startEngine("loop");
+                } else {
+                  startEngine(engine);
+                }
+              }}
+            >
+              NAPRAW POŁĄCZENIE
+            </button>
+            <button
+              type="button"
+              className={`live-badge clickable ${supervisor.smartCuSaver ? "ok" : ""}`}
+              aria-pressed={supervisor.smartCuSaver}
+              onClick={() => {
+                const next = !supervisor.smartCuSaver;
+                setSmartCuSaverEnabled(next);
+                toast(next ? "🌱 Smart CU Saver włączony (proste pytania na darmowe silniki)" : "⚡ Smart CU Saver wyłączony");
+              }}
+            >
+              OSZCZĘDZAJ CU {supervisor.smartCuSaver ? "(ON)" : "(OFF)"}
+            </button>
+            <button
+              type="button"
+              className="live-badge clickable warn"
+              onClick={() => {
+                stopAll();
+                setState("closed");
+                setDetail("Zatrzymano awaryjnie wszystkie silniki");
+                void triggerGlobalEmergencyStop({
+                  stopAllEngines: true,
+                  reason: "STOP WSZYSTKICH SILNIKÓW z Live Command Center",
+                });
+                toast("🛑 Zatrzymano wszystkie silniki");
+              }}
+            >
+              STOP WSZYSTKICH SILNIKÓW
+            </button>
+          </div>
+        </section>
 
         {modalStatus.state === "waking" && (
           <div
@@ -1590,17 +1871,19 @@ export default function LiveOverlay({
                       className={`brain-model-chip ${m.active ? "active" : ""}`}
                       disabled={!m.fits || Boolean(modelSwitchBusy)}
                       title={`${m.tagline} (~${m.estVramGb} GB VRAM)${m.fits ? "" : " — wymaga mocniejszego GPU"}`}
-                      onClick={async () => {
+                      onClick={() => {
                         if (m.active || !m.fits) return;
-                        setModelSwitchBusy(m.label);
-                        toast(`⏳ Przełączam Colab GPU na ${m.label} (~30 s)…`);
-                        const res = await switchColabModelLive(m.id);
-                        setModelSwitchBusy("");
-                        toast(res.message);
-                        if (res.ok) {
-                          setShowModelPicker(false);
-                          void fetchColabModelCatalog(4500).then(setColabModels);
-                        }
+                        setShowModelPicker(false);
+                        queueOrRunModelSwitch(m.label, async () => {
+                          setModelSwitchBusy(m.label);
+                          toast(`⏳ Przełączam Colab GPU na ${m.label} (~30 s)…`);
+                          const res = await switchColabModelLive(m.id);
+                          setModelSwitchBusy("");
+                          toast(res.message);
+                          if (res.ok) {
+                            void fetchColabModelCatalog(4500).then(setColabModels);
+                          }
+                        });
                       }}
                     >
                       {m.badge} {m.label}{m.uncensored ? " 🔓" : ""}{m.fits ? "" : " 🔒"}
@@ -1619,14 +1902,16 @@ export default function LiveOverlay({
                   style={{ minHeight: 44, padding: "6px 11px" }}
                   onClick={() => {
                     setShowModelPicker(false);
-                    if (primaryKey("gemini")) {
-                      switchEngine("gemini");
-                      toast(`🎙 Aktywny silnik: ${geminiLiveLabel}`);
-                    } else {
-                      toast("🔑 Pobieram klucz Gemini Live z połączonego konta Google…");
-                      setEngine("gemini");
-                      startEngine("gemini");
-                    }
+                    queueOrRunModelSwitch(geminiLiveLabel || "Gemini Live", () => {
+                      if (primaryKey("gemini")) {
+                        switchEngine("gemini");
+                        toast(`🎙 Aktywny silnik: ${geminiLiveLabel}`);
+                      } else {
+                        toast("🔑 Pobieram klucz Gemini Live z połączonego konta Google…");
+                        setEngine("gemini");
+                        startEngine("gemini");
+                      }
+                    });
                   }}
                 >
                   {engine === "gemini" ? "✓ " : ""}🎙 Gemini Live (Native Audio · &lt;1 s)
@@ -1639,13 +1924,15 @@ export default function LiveOverlay({
                   className={`brain-model-chip ${q.active ? "active" : ""}`}
                   style={{ minHeight: 44, padding: "6px 11px" }}
                   onClick={() => {
-                    toast(applyQuickModelChoice(q));
-                    setLoopMetrics(null);
                     setShowModelPicker(false);
-                    if (engine !== "loop" && engine !== "jarvis-live") {
-                      setEngine("loop");
-                      startEngine("loop");
-                    }
+                    queueOrRunModelSwitch(q.label, () => {
+                      toast(applyQuickModelChoice(q));
+                      setLoopMetrics(null);
+                      if (engine !== "loop" && engine !== "jarvis-live") {
+                        setEngine("loop");
+                        startEngine("loop");
+                      }
+                    });
                   }}
                 >
                   {q.active ? "✓ " : ""}{q.badge} {q.label}

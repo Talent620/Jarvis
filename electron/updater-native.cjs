@@ -511,6 +511,166 @@ function installAppImageInPlace({
   }
 }
 
+function isValidElfBinary(filePath, minBytes = 65536) {
+  let headFd = null;
+  try {
+    const stat = fs.statSync(filePath);
+    if (!stat.isFile() || stat.size < minBytes) {
+      return { ok: false, bytes: stat?.size || 0, mtimeMs: stat?.mtimeMs || 0, error: "Plik AppImage jest zbyt mały lub uszkodzony." };
+    }
+    const magic = Buffer.alloc(4);
+    headFd = fs.openSync(filePath, "r");
+    const n = fs.readSync(headFd, magic, 0, 4, 0);
+    if (n < 4 || magic[0] !== 0x7f || magic[1] !== 0x45 || magic[2] !== 0x4c || magic[3] !== 0x46) {
+      return { ok: false, bytes: stat.size, mtimeMs: stat.mtimeMs, error: "Odrzucono plik bez nagłówka ELF." };
+    }
+    return { ok: true, bytes: stat.size, mtimeMs: stat.mtimeMs, error: "" };
+  } catch (err) {
+    return { ok: false, bytes: 0, mtimeMs: 0, error: err && err.message ? err.message : String(err) };
+  } finally {
+    if (headFd !== null) {
+      try { fs.closeSync(headFd); } catch { /* ignore */ }
+    }
+  }
+}
+
+function getAppImageRollbackInfo({
+  targetAppImagePath = process.env.APPIMAGE,
+  platform = process.platform,
+} = {}) {
+  if (platform !== "linux") {
+    return { available: false, targetPath: "", backupPath: "", backupBytes: 0, backupMtimeMs: 0 };
+  }
+  const rawTarget = String(targetAppImagePath || "").trim();
+  if (!rawTarget || !/\.AppImage$/i.test(rawTarget)) {
+    return { available: false, targetPath: "", backupPath: "", backupBytes: 0, backupMtimeMs: 0 };
+  }
+  const targetPath = path.resolve(rawTarget);
+  const backupPath = `${targetPath}.bak`;
+  if (!fs.existsSync(backupPath)) {
+    return { available: false, targetPath, backupPath, backupBytes: 0, backupMtimeMs: 0 };
+  }
+  const elf = isValidElfBinary(backupPath);
+  return {
+    available: elf.ok,
+    targetPath,
+    backupPath,
+    backupBytes: elf.bytes,
+    backupMtimeMs: elf.mtimeMs,
+  };
+}
+
+function rollbackAppImageInPlace({
+  targetAppImagePath = process.env.APPIMAGE,
+  platform = process.platform,
+} = {}) {
+  if (platform !== "linux") {
+    return { ok: false, error: "Rollback AppImage jest obsługiwany wyłącznie na Linuksie." };
+  }
+  const rawTarget = String(targetAppImagePath || "").trim();
+  if (!rawTarget || !/\.AppImage$/i.test(rawTarget)) {
+    return { ok: false, error: "Brak aktywnej ścieżki pliku .AppImage (uruchom z AppImage, aby użyć rollbacku)." };
+  }
+  const target = path.resolve(rawTarget);
+  const backupPath = `${target}.bak`;
+  if (!fs.existsSync(backupPath)) {
+    return { ok: false, error: "Brak kopii zapasowej .AppImage.bak do przywrócenia." };
+  }
+  const elf = isValidElfBinary(backupPath);
+  if (!elf.ok) {
+    return { ok: false, error: `Kopia zapasowa .AppImage.bak nie przeszła walidacji ELF: ${elf.error}` };
+  }
+  const dir = path.dirname(target);
+  const base = path.basename(target);
+  const tempPath = path.join(dir, `.${base}.rollback-${process.pid}-${Date.now()}.tmp`);
+  try {
+    fs.accessSync(dir, fs.constants.W_OK);
+    fs.copyFileSync(backupPath, tempPath);
+    fs.chmodSync(tempPath, 0o755);
+    fs.renameSync(tempPath, target);
+    return {
+      ok: true,
+      restoredPath: target,
+      backupPath,
+    };
+  } catch (err) {
+    try { if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath); } catch { /* ignore */ }
+    return {
+      ok: false,
+      error: `Nie udało się przywrócić poprzedniej wersji AppImage: ${err && err.message ? err.message : String(err)}`,
+    };
+  }
+}
+
+function installDebPackageConfirmed({
+  debPath,
+  expectedSha256,
+  confirmedByUser = false,
+  platform = process.platform,
+  execFileFn,
+} = {}) {
+  if (confirmedByUser !== true) {
+    return Promise.resolve({
+      ok: false,
+      error: "Instalacja pakietu systemowego .deb wymaga jawnego potwierdzenia użytkownika.",
+    });
+  }
+  if (platform !== "linux") {
+    return Promise.resolve({ ok: false, error: "Instalator .deb jest obsługiwany wyłącznie na Linuksie/Ubuntu." });
+  }
+  const resolved = path.resolve(String(debPath || ""));
+  if (!resolved || !/\.deb$/i.test(resolved) || !fs.existsSync(resolved)) {
+    return Promise.resolve({ ok: false, error: "Plik pakietu .deb nie istnieje." });
+  }
+  if (!verifyFileSha256(resolved, expectedSha256)) {
+    return Promise.resolve({ ok: false, error: "Weryfikacja SHA256 pliku .deb przed instalacją nie powiodła się — zablokowano." });
+  }
+  let headFd = null;
+  try {
+    const magic = Buffer.alloc(8);
+    headFd = fs.openSync(resolved, "r");
+    const n = fs.readSync(headFd, magic, 0, 8, 0);
+    if (n < 8 || magic.toString("ascii") !== "!<arch>\n") {
+      return Promise.resolve({ ok: false, error: "Odrzucono plik — nie jest to prawidłowe archiwum pakietu .deb." });
+    }
+  } catch (err) {
+    return Promise.resolve({ ok: false, error: `Nie można zweryfikować nagłówka .deb: ${err && err.message ? err.message : String(err)}` });
+  } finally {
+    if (headFd !== null) {
+      try { fs.closeSync(headFd); } catch { /* ignore */ }
+    }
+  }
+
+  const runExecFile = execFileFn || require("node:child_process").execFile;
+  return new Promise((resolve) => {
+    runExecFile(
+      "pkexec",
+      ["apt-get", "install", "-y", resolved],
+      { timeout: 180_000, windowsHide: true },
+      (err, stdout, stderr) => {
+        if (!err) {
+          resolve({
+            ok: true,
+            mode: "deb-pkexec",
+            installedPath: resolved,
+            output: String(stdout || "").trim().slice(-400),
+          });
+        } else {
+          const msg = String(stderr || err.message || "Nie udało się zainstalować pakietu .deb.").trim();
+          const cancelled = /dismissed|canceled|cancelled|not authorized|126|127/i.test(msg);
+          resolve({
+            ok: false,
+            cancelledByUser: cancelled,
+            error: cancelled
+              ? "Instalacja pakietu .deb przerwana lub odrzucona w systemowym oknie autoryzacji."
+              : msg.slice(0, 320),
+          });
+        }
+      },
+    );
+  });
+}
+
 module.exports = {
   isAllowedInitialUrl,
   isAllowedRedirectUrl,
@@ -522,4 +682,7 @@ module.exports = {
   resolveManifestSha256ForAsset,
   verifyFileSha256,
   installAppImageInPlace,
+  getAppImageRollbackInfo,
+  rollbackAppImageInPlace,
+  installDebPackageConfirmed,
 };

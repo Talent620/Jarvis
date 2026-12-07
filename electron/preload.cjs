@@ -16,13 +16,17 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   encryptSecret: (plaintext) => ipcRenderer.invoke("jarvis:secure-encrypt", String(plaintext || "")),
   decryptSecret: (b64) => ipcRenderer.invoke("jarvis:secure-decrypt", String(b64 || "")),
   ensureLocalOllama: (url) => ipcRenderer.invoke("jarvis:ollama-ensure-local", String(url || "")),
+  stopLocalOllama: () => ipcRenderer.invoke("jarvis:ollama-stop-local"),
   // Otwórz URL, plik lub folder w domyślnej aplikacji systemu.
   open: (target) => ipcRenderer.invoke("jarvis:open", String(target || "")),
   ensureLocalSiteOs: (url) => ipcRenderer.invoke("jarvis:site-os-ensure-local", String(url || "")),
   // Uruchom dołączony kreator stron i otwórz go w domyślnej przeglądarce.
   siteOsStart: (tunnel = false) => ipcRenderer.invoke("jarvis:site-os-start", { tunnel: Boolean(tunnel) }),
   ensureLocalForge: (url) => ipcRenderer.invoke("jarvis:forge-ensure-local", String(url || "http://127.0.0.1:3220")),
+  stopLocalForge: () => ipcRenderer.invoke("jarvis:forge-stop-local"),
   ensureLocalLive: (url) => ipcRenderer.invoke("jarvis:live-ensure-local", String(url || "http://127.0.0.1:3230")),
+  stopLocalLive: () => ipcRenderer.invoke("jarvis:live-stop-local"),
+  localEnginesStatus: () => ipcRenderer.invoke("jarvis:local-engines-status"),
   // Uruchom lokalny program (po nazwie znanej lub ścieżce/poleceniu).
   launch: (appName) => ipcRenderer.invoke("jarvis:launch", String(appName || "")),
   // Akcja zasilania: lock | sleep | restart | shutdown | logoff.
@@ -48,6 +52,8 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   colabMcpCall: (payload) => ipcRenderer.invoke("jarvis:colab-mcp-call", payload),
   colabOAuthTokenExchange: (payload) => ipcRenderer.invoke("jarvis:colab-oauth-token-exchange", payload),
   colabCliStatus: () => ipcRenderer.invoke("jarvis:colab-cli-status"),
+  colabCliUsage: () => ipcRenderer.invoke("jarvis:colab-cli-usage"),
+  colabCliListSessions: () => ipcRenderer.invoke("jarvis:colab-cli-sessions"),
   colabCliInstall: () => ipcRenderer.invoke("jarvis:colab-cli-install"),
   colabCliStart: (opts) => ipcRenderer.invoke("jarvis:colab-cli-start", opts),
   colabCliStop: (sessionName) => ipcRenderer.invoke("jarvis:colab-cli-stop", String(sessionName || "jarvis")),
@@ -113,6 +119,9 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   openDownloadedUpdate: (filePath) => ipcRenderer.invoke("jarvis:update-open-file", String(filePath || "")),
   revealDownloadedUpdate: (filePath) => ipcRenderer.invoke("jarvis:update-reveal-file", String(filePath || "")),
   applyDesktopUpdate: (payload) => ipcRenderer.invoke("jarvis:update-apply-desktop", payload || {}),
+  getUpdateRollbackInfo: () => ipcRenderer.invoke("jarvis:update-rollback-info"),
+  rollbackDesktopUpdate: (payload) => ipcRenderer.invoke("jarvis:update-rollback-desktop", payload || {}),
+  installDebUpdate: (payload) => ipcRenderer.invoke("jarvis:update-install-deb", payload || {}),
   fetchReleaseJson: (url) => ipcRenderer.invoke("jarvis:update-fetch-json", String(url || "")),
   onUpdateProgress: (cb) => {
     const listener = (_e, data) => cb(data);

@@ -184,12 +184,12 @@ export default function CommandRail({
 
         <button
           type="button"
-          className={`cmd-rail-item${activeScreen === "cloud-control" ? " on" : ""}`}
-          onClick={() => onOpenScreen("cloud-control")}
-          title="ARTUR CLOUD CONTROL — stan laptopa, JARVIS, Colab, GPU i prywatnego tunelu"
+          className={`cmd-rail-item${activeScreen === "command-center" || activeScreen === "cloud-control" ? " on" : ""}`}
+          onClick={() => onOpenScreen("command-center")}
+          title="JARVIS COMMAND CENTER 3.0 — autonomia, 9 silników, saldo Google Colab CU i aktualizacje"
         >
           <Activity size={17} strokeWidth={1.85} aria-hidden="true" />
-          {!collapsed && <span className="cmd-rail-label">Cloud Control</span>}
+          {!collapsed && <span className="cmd-rail-label">Command Center</span>}
         </button>
 
         <button

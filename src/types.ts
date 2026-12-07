@@ -926,6 +926,6 @@ export interface Settings {
   colabIdleStopMinutes?: number;
   /** Automatyczne sprawdzanie i pobieranie/wdrażanie aktualizacji w tle (domyślnie true). */
   autoUpdate?: boolean;
-  /** Tryb automatycznych aktualizacji: auto (w bezczynności) | notify (pobierz w tle i czekaj na kliknięcie). */
-  autoUpdateMode?: "auto" | "notify";
+  /** Tryb automatycznych aktualizacji: auto (w bezczynności) | stage (pobierz i zweryfikuj SHA-256 w tle, czekaj na kliknięcie) | notify (tylko powiadom). */
+  autoUpdateMode?: "auto" | "stage" | "notify";
 }

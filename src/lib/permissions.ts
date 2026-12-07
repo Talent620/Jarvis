@@ -5,6 +5,7 @@ import { sanitizeFailReason } from "./aiHelpers";
 import type { AuditEntry } from "../types";
 
 export type AutonomyProfile = "STANDARD" | "OPERATOR" | "FULL" | "UNRESTRICTED";
+export type SupervisorProfile = "SAFE" | "OPERATOR" | "AUTONOMOUS";
 
 const OWNER_MIGRATION_KEY = "jarvis.ownerUnrestrictedMigrated.v1";
 
@@ -67,6 +68,27 @@ export function setAutonomyProfile(profile: AutonomyProfile): void {
           ? "OPERATOR"
           : "STANDARD";
   store.setSettings({ autonomyProfile: next });
+}
+
+/** Zwróć ujednolicony profil Autonomous Supervisora (SAFE | OPERATOR | AUTONOMOUS). */
+export function getSupervisorProfile(): SupervisorProfile {
+  const cur = getAutonomyProfile();
+  if (cur === "OPERATOR") return "OPERATOR";
+  if (cur === "FULL" || cur === "UNRESTRICTED") return "AUTONOMOUS";
+  return "SAFE";
+}
+
+/** Ustaw profil Supervisora (SAFE | OPERATOR | AUTONOMOUS) z zachowaniem pełnej ochrony RiskGuard. */
+export function setSupervisorProfile(profile: SupervisorProfile): void {
+  if (profile === "OPERATOR") {
+    setAutonomyProfile("OPERATOR");
+    return;
+  }
+  if (profile === "AUTONOMOUS") {
+    setAutonomyProfile("FULL");
+    return;
+  }
+  setAutonomyProfile("STANDARD");
 }
 
 /** Czy tryb pełnych uprawnień właściciela (UNRESTRICTED — zero klikania Akceptuj) jest aktywny? */

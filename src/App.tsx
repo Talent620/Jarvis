@@ -100,6 +100,7 @@ const HudVision = lazy(() => import("./components/HudVision"));
 const Studio = lazy(() => import("./components/Studio"));
 const SystemStatus = lazy(() => import("./components/SystemStatus"));
 const ArturCloudControl = lazy(() => import("./components/ArturCloudControl"));
+const JarvisCommandCenter = lazy(() => import("./components/JarvisCommandCenter"));
 const CostPanel = lazy(() => import("./components/CostPanel"));
 const MemoryCenter = lazy(() => import("./components/MemoryCenter"));
 const AuditLog = lazy(() => import("./components/AuditLog"));
@@ -467,6 +468,7 @@ export default function App() {
   );
   const showStatus = route.screen === "status"; const setShowStatus = screenSetter("status");
   const showCloudControl = route.screen === "cloud-control"; const setShowCloudControl = screenSetter("cloud-control");
+  const showCommandCenter = route.screen === "command-center"; const setShowCommandCenter = screenSetter("command-center");
   const showCosts = route.screen === "costs"; const setShowCosts = screenSetter("costs");
   const showMemory = route.screen === "memory"; const setShowMemory = screenSetter("memory");
   const showAudit = route.screen === "audit"; const setShowAudit = screenSetter("audit");
@@ -536,6 +538,7 @@ export default function App() {
       { id: "hud", title: "Wizja (kamera)", icon: "👁", keywords: "kamera widzisz obraz wizja", group: "Otwórz", run: () => setShowHud(true) },
       open("status", "Stan systemu", "🩺", "diagnostyka co dziala"),
       open("cloud-control", "ARTUR CLOUD CONTROL", "◈", "jarvis uslugi colab tailscale gpu vram cu laptop sterowanie panel"),
+      open("command-center", "JARVIS COMMAND CENTER 3.0", "🧭", "command center supervisor autonomia silniki engine manager colab compute units update rollback"),
       open("recall", "Recall — znajdź wszystko", "🔎", "szukaj znajdz historia czat dziennik pamiec notatki recall"),
       { id: "data", title: "Dane i kopia", icon: "🗄", keywords: "backup eksport dane kopia", group: "Otwórz", run: () => openScreen("panels") },
       act("boss", "Tryb Szefa — agent głosowy (Matrix)", "⬢", "szef boss matrix agent glos rozkaz wykonaj strażnik"),
@@ -3859,6 +3862,15 @@ export default function App() {
       {showCloudControl && (
         <ScreenBoundary name="ARTUR CLOUD CONTROL" onBack={() => setShowCloudControl(false)}>
           <ArturCloudControl onOpenColabSettings={() => dispatch({ type: "open", screen: "settings", ctx: { tab: "voice", anchor: "set-colab" } satisfies SettingsRouteContext })} />
+        </ScreenBoundary>
+      )}
+      {showCommandCenter && (
+        <ScreenBoundary name="JARVIS COMMAND CENTER 3.0" onBack={() => setShowCommandCenter(false)}>
+          <JarvisCommandCenter
+            onOpenLive={() => setShowVoice(true)}
+            onOpenCloudControl={() => setShowCloudControl(true)}
+            onOpenSettings={() => dispatch({ type: "open", screen: "settings", ctx: { tab: "voice", anchor: "set-colab" } satisfies SettingsRouteContext })}
+          />
         </ScreenBoundary>
       )}
       {showCosts && (

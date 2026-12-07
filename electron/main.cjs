@@ -27,6 +27,9 @@ const {
   resolveManifestSha256ForAsset,
   verifyFileSha256,
   installAppImageInPlace,
+  getAppImageRollbackInfo,
+  rollbackAppImageInPlace,
+  installDebPackageConfirmed,
 } = require("./updater-native.cjs");
 const { createBrowserBridgeService } = require("./browser-bridge.cjs");
 const { createGoalService } = require("./goal-service.cjs");
@@ -629,6 +632,10 @@ function registerDesktopControl() {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
     return localOllama.ensure(url);
   });
+  ipcMain.handle("jarvis:ollama-stop-local", async (event) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    return localOllama.stop();
+  });
   ipcMain.handle("jarvis:site-os-ensure-local", async (event, url) => {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
     return localSiteOs().ensure(url);
@@ -645,9 +652,26 @@ function registerDesktopControl() {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
     return localForge().ensure(url || "http://127.0.0.1:3220");
   });
+  ipcMain.handle("jarvis:forge-stop-local", async (event) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    return localForge().stop();
+  });
   ipcMain.handle("jarvis:live-ensure-local", async (event, url) => {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
     return localLive().ensure(url || "http://127.0.0.1:3230");
+  });
+  ipcMain.handle("jarvis:live-stop-local", async (event) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    return localLive().stop();
+  });
+  ipcMain.handle("jarvis:local-engines-status", async (event) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    const [live, forge, ollama] = await Promise.all([
+      localLive().status().catch(() => ({ ok: false, running: false })),
+      localForge().status().catch(() => ({ ok: false, running: false })),
+      localOllama.status().catch(() => ({ ok: false, running: false })),
+    ]);
+    return { ok: true, live, forge, ollama };
   });
 
   // --- Natywny downloader aktualizacji (GitHub Releases allowlist + SHA256 + auto chmod +x dla AppImage) ---
@@ -778,6 +802,58 @@ function registerDesktopControl() {
     }
     return { ok: true, mode: "staged", restarting: false };
   });
+  ipcMain.handle("jarvis:update-rollback-info", (event) => {
+    if (!isTrustedIpc(event)) return { available: false, error: "forbidden" };
+    return getAppImageRollbackInfo();
+  });
+  ipcMain.handle("jarvis:update-rollback-desktop", (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    const restartNow = Boolean(payload && payload.restartNow);
+    const res = rollbackAppImageInPlace();
+    if (!res.ok) return res;
+    if (restartNow && res.restoredPath) {
+      try {
+        const cleanEnv = { ...process.env };
+        delete cleanEnv.APPIMAGE;
+        delete cleanEnv.APPDIR;
+        delete cleanEnv.OWD;
+        delete cleanEnv.ARGV0;
+        const child = spawn(res.restoredPath, [], { detached: true, stdio: "ignore", env: cleanEnv });
+        child.unref();
+        setTimeout(() => app.quit(), 150);
+      } catch (err) {
+        return {
+          ok: false,
+          error: `Przywrócono AppImage, ale nie udało się zrestartować: ${err && err.message ? err.message : String(err)}`,
+        };
+      }
+    }
+    return { ...res, restarting: restartNow };
+  });
+  ipcMain.handle("jarvis:update-install-deb", async (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    const downloadsDir = app.getPath("downloads");
+    const target = path.resolve(String((payload && payload.filePath) || ""));
+    const confirmedByUser = Boolean(payload && payload.confirmedByUser === true);
+    if (!confirmedByUser) {
+      return { ok: false, error: "Instalacja pakietu .deb wymaga jawnego potwierdzenia użytkownika." };
+    }
+    if (!verifiedUpdatePaths.has(target)) {
+      return { ok: false, error: "Ze względów bezpieczeństwa można zainstalować wyłącznie pakiet .deb zweryfikowany w tej sesji." };
+    }
+    if (!isPathInsideDir(downloadsDir, target) || !fs.existsSync(target)) {
+      return { ok: false, error: "Plik .deb nie istnieje w katalogu Pobrane." };
+    }
+    const expectedHash = verifiedUpdateHashes.get(target);
+    if (!expectedHash) {
+      return { ok: false, error: "Brak zweryfikowanej sumy SHA256 dla pakietu .deb." };
+    }
+    return installDebPackageConfirmed({
+      debPath: target,
+      expectedSha256: expectedHash,
+      confirmedByUser,
+    });
+  });
   ipcMain.handle("jarvis:update-fetch-json", async (event, rawUrl) => {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
     return fetchAllowedReleaseJson(String(rawUrl || ""));
@@ -841,6 +917,14 @@ function registerDesktopControl() {
   ipcMain.handle("jarvis:colab-cli-status", async (event) => {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
     return colabAuto.colabCliStatus();
+  });
+  ipcMain.handle("jarvis:colab-cli-usage", async (event) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: "UNKNOWN", error: "forbidden" };
+    return colabAuto.colabCliUsage();
+  });
+  ipcMain.handle("jarvis:colab-cli-sessions", async (event) => {
+    if (!isTrustedIpc(event)) return { ok: false, sessions: [], error: "forbidden" };
+    return colabAuto.colabCliListSessions();
   });
   ipcMain.handle("jarvis:colab-cli-install", async (event) => {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };

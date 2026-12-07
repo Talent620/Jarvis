@@ -117,6 +117,7 @@ export interface UpdateInfo {
   sha256?: string; // suma SHA256 pliku bieżącej platformy (jeśli w manifeście)
   releaseTag?: string;
   releaseUrl?: string;
+  releaseNotes?: string; // czysty tekst zmian z GitHub Releases
   downloads?: UpdateAssetItem[]; // wszystkie dostępne instalatory w wydaniu (Ubuntu/Windows/Android)
   checkedAt: number; // czas udanego sprawdzenia
 }
@@ -176,6 +177,7 @@ interface ReleaseApiCache {
     published_at?: string;
     html_url?: string;
     tag_name?: string;
+    body?: string;
   };
   manifestJson?: PlatformManifestJson | null;
 }
@@ -407,6 +409,7 @@ export async function checkForUpdate(opts?: { force?: boolean }): Promise<Update
             published_at: d.published_at,
             html_url: d.html_url,
             tag_name: d.tag_name,
+            body: typeof d.body === "string" ? d.body.slice(0, 2000) : undefined,
           },
           manifestJson,
         });
@@ -427,6 +430,7 @@ export async function checkForUpdate(opts?: { force?: boolean }): Promise<Update
     const primarySha = p === "android" ? manifestJson?.apkSha256 : manifestJson?.sha256;
     const safePrimaryUrl = isTrustedReleaseUrl(primaryAsset?.browser_download_url) ? primaryAsset!.browser_download_url! : downloadUrl(p);
     const safeHtmlUrl = isTrustedReleaseUrl(d.html_url) ? d.html_url : releasePageUrl("latest");
+    const rawBody = typeof d.body === "string" ? d.body.trim().slice(0, 2000) : "";
     return {
       current: cur || "?",
       latest: latestISO ? latestISO.slice(0, 16).replace("T", " ") : "?",
@@ -439,11 +443,79 @@ export async function checkForUpdate(opts?: { force?: boolean }): Promise<Update
       sha256: primarySha,
       releaseTag: typeof d.tag_name === "string" ? d.tag_name : "latest",
       releaseUrl: safeHtmlUrl,
+      ...(rawBody ? { releaseNotes: rawBody } : {}),
       downloads,
       checkedAt,
     };
   } catch (e) {
     return { error: humanizeUpdateError(e instanceof Error ? e.message : String(e)) };
+  }
+}
+
+/** Sprawdź, czy na tym urządzeniu istnieje kopia zapasowa do natychmiastowego rollbacku (.AppImage.bak). */
+export async function getDesktopRollbackStatus(): Promise<{
+  available: boolean;
+  targetPath?: string;
+  backupPath?: string;
+  backupBytes?: number;
+  backupMtimeMs?: number;
+}> {
+  const d = desktop();
+  if (!d?.getUpdateRollbackInfo) return { available: false };
+  try {
+    return await d.getUpdateRollbackInfo();
+  } catch {
+    return { available: false };
+  }
+}
+
+/** Przywróć poprzednią wersję aplikacji (AppImage .bak na Linuksie lub wbudowana paczka OTA na Androidzie). */
+export async function rollbackUpdateToPreviousVersion(opts: { restartNow?: boolean } = {}): Promise<UpdateApplyResult> {
+  const activePlat = platform();
+  if (activePlat === "android" || activePlat === "ios") {
+    const { rollbackLiveUpdateToBuiltin } = await import("./liveUpdate");
+    return rollbackLiveUpdateToBuiltin();
+  }
+  const d = desktop();
+  if (!d?.rollbackDesktopUpdate) {
+    return { ok: false, message: "Rollback poprzedniej wersji jest dostępny dla AppImage na Linuksie oraz Android OTA." };
+  }
+  try {
+    const res = await d.rollbackDesktopUpdate({ restartNow: Boolean(opts.restartNow) });
+    if (!res.ok) {
+      return { ok: false, message: res.error || "Nie udało się przywrócić poprzedniej wersji." };
+    }
+    return {
+      ok: true,
+      message: res.restarting
+        ? "Przywrócono poprzednią wersję AppImage — uruchamiam ponownie…"
+        : "Przywrócono poprzednią wersję AppImage (.AppImage.bak). Uruchom ponownie aplikację, aby użyć starszej wersji.",
+    };
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** Zainstaluj zweryfikowany SHA256 pakiet .deb (wyłącznie po jawnym potwierdzeniu użytkownika). */
+export async function installVerifiedDebWithUserConfirmation(
+  filePath: string,
+  confirmedByUser: boolean,
+): Promise<UpdateApplyResult> {
+  if (!confirmedByUser) {
+    return { ok: false, message: "Instalacja pakietu .deb wymaga jawnego potwierdzenia użytkownika." };
+  }
+  const d = desktop();
+  if (!d?.installDebUpdate) {
+    return { ok: false, message: "Instalacja pakietu .deb działa wyłącznie w natywnej aplikacji desktopowej Linux/Ubuntu." };
+  }
+  try {
+    const res = await d.installDebUpdate({ filePath, confirmedByUser: true });
+    if (!res.ok) {
+      return { ok: false, message: res.error || "Nie udało się zainstalować pakietu .deb." };
+    }
+    return { ok: true, message: "Pakiet .deb został zweryfikowany i zainstalowany pomyślnie." };
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : String(e) };
   }
 }
 

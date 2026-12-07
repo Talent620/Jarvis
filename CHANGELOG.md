@@ -5,6 +5,16 @@ Format wg [Keep a Changelog]. Sekcja „Unreleased" = bieżący branch
 
 ## [Unreleased]
 
+### JARVIS Autonomy & Command Center 3.0 (ADR-0018)
+- **Zunifikowany `JARVIS COMMAND CENTER 3.0` (`src/components/JarvisCommandCenter.tsx`, `src/styles/commandCenter.css`):**
+  - Jeden ekran dowodzenia łączący `AutonomousSupervisor` (`SAFE` / `OPERATOR` / `AUTONOMOUS`, globalne `STOP` / `PAUZA` / `WZNÓW`, zachowany `RiskGuard`, `Smart CU Saver`, pamięć ostatnich sprawnych modeli i dziennik akcji), centralny `EngineManager` dla 9 silników (`colab`, `modal`, `gemini-live`, `ollama`, `jarvis-live`, `whisper-stt`, `tts`, `forge`, `antigravity`), telemetrię salda Google Colab Compute Units z 11-etapowym auto-launcherem oraz `Auto Update 3.0`.
+- **Prawdziwe saldo Compute Units z `colab usage` (`electron/colab-auto.cjs`, `src/lib/colabTelemetry.ts`, `colabAutoLauncher.ts`):**
+  - Integracja z oficjalnym Google Colab CLI `colab usage` oraz `colab sessions` przez bezpieczne `execFile` bez powłoki (z usuwaniem ANSI i redakcją tokenów), rozróżnienie źródeł `CLI` / `Ręczna kalibracja` / `Estymacja` / `UNKNOWN`, wyliczanie pozostałych godzin wyłącznie z realnej stawki `CU/h` (zero zmyślonych stawek GPU), alarmy progowe `25%` / `15%` / `10%`, opcjonalny auto-stop GPU oraz odzyskiwanie utraconego tunelu z weryfikacją rzeczywistej odpowiedzi modelu (`/v1/chat/completions`).
+- **Live Command Center HUD (`src/components/LiveOverlay.tsx`, `src/lib/engineManager.ts`):**
+  - Ścisła separacja ról (`Audio ≠ Mózg AI ≠ STT ≠ TTS` — `Gemini Live` nigdy nie przypisuje odpowiedzi do Colaba), 9 przycisków szybkich akcji, bezpieczna kolejka przełączania modelu na granicy tury oraz nienaruszone przerywanie głosem (`BargeInController`).
+- **Auto Update 3.0 & Rollback (`electron/updater-native.cjs`, `src/lib/updater.ts`, `autoUpdater.ts`, `liveUpdate.ts`, `UpdateModal.tsx`):**
+  - Obsługa trybów `"auto" | "stage" | "notify"`, pełna weryfikacja SHA-256 i ochrona TOCTOU, jawnie potwierdzana instalacja `.deb` przez `pkexec`, wykrywanie `requiresFullApk` (`minNativeBuild`) oraz atomowy rollback `.AppImage.bak` i OTA (`rollbackLiveUpdateToBuiltin`).
+
 ### Równoważność Google Colab GPU z Modalem & Pełne Narzędzia (ADR-0017)
 - **Odblokowane wywoływanie narzędzi AI (`tool_calls`) dla Google Colab (`src/lib/toolSelector.ts`, `src/lib/brain.ts`, `src/lib/providers/openai.ts`):**
   - Usunięto twarde `tools = []` dla zapytań kierowanych do Google Colab GPU: nowa funkcja `selectToolsForColabGpu` przekazuje do `64` dopasowanych intencją narzędzi (m.in. `voice_confirm_popup`, `dual_cortex_execute`, `antigravity_k53_run`, `system_terminal`, `add_task`, `gmail_send`), zostawiając `0` narzutu dla luźnych powitań i zwykłej rozmowy oraz automatycznie ponawiając bez `tools`, gdy model bez cenzury (`uncensored`) na vLLM nie wspiera szablonu narzędzi.

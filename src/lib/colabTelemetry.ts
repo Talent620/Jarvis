@@ -5,15 +5,31 @@
  * - Rozdziela saldo dostawcy, ręczną kalibrację i lokalne estymacje; nie zakłada salda konta.
  * - Egzekwuje ustawione przez użytkownika twarde limity (sesyjny / dzienny / miesięczny) z opcją auto-rozłączenia.
  * - Wylicza zapas godzin wyłącznie na podstawie stawki jawnie podanej przez runtime.
- * - ES2019 / Chrome 79 (Samsung S9) safe — bez lookbehind i bez \p{...}.
+ * - ES2019 / Chrome 79 (Samsung S9) safe — bez lookbehind i bez Unicode property escapes.
  */
 import { loadJson, saveJson } from "./lsJson";
+import { desktop } from "./desktop";
+import { toast } from "./toast";
 
 const STORAGE_KEY = "jarvis.colab.telemetry.v1";
 const DAY_MS = 86_400_000;
 const MAX_SESSIONS = 120;
 
 export const COLAB_GPU_RATES_CU_PER_HOUR: Record<string, number> = {};
+
+export type ColabCliSyncState = "synced" | "not_installed" | "not_signed_in" | "error" | "unknown";
+export type ColabAlarmLevel = 25 | 15 | 10;
+
+export interface ColabCliUsageParseResult {
+  ok: boolean;
+  signedIn: boolean;
+  authExpired: boolean;
+  status: "REAL" | "UNKNOWN";
+  balanceCu: number | null;
+  burnRateCuPerHour: number | null;
+  activeAssignments: number | null;
+  error: string;
+}
 
 export interface ColabBudgetConfig {
   /** Ręczny, lokalny budżet do ochrony; nie oznacza odczytu salda konta Google. */
@@ -39,6 +55,24 @@ export interface ColabBudgetConfig {
   idleShutdownMinutes?: number;
   /** Hybrydowy Smart CU-Saver: proste pytania idą na 0-CU refleks/lokalny, ciężkie i bez cenzury na Colab GPU. */
   smartCuSaver?: boolean;
+  /** Rzeczywiste saldo Compute Units odczytane przez oficjalne CLI `colab usage`. */
+  cliBalanceCu?: number;
+  /** Punkt odniesienia dla alarmów progowych 25% / 15% / 10% salda. */
+  cliBaselineCu?: number;
+  /** Rzeczywiste zużycie CU/h z `colab usage` (`Usage rate`). */
+  cliBurnRateCuPerHour?: number;
+  /** Liczba aktywnych runtime'ów / przypisań z `colab usage` (`Active assignments`). */
+  cliActiveRuntimes?: number;
+  /** Czas ostatniej synchronizacji `colab usage` (epoch ms). */
+  cliSyncedAt?: number;
+  /** Status synchronizacji CLI. */
+  cliSyncState?: ColabCliSyncState;
+  /** Ostatni komunikat błędu synchronizacji CLI (bez tokenów). */
+  cliLastError?: string;
+  /** Próg alarmowy (procent pozostałego salda), przy którym automatycznie zatrzymać Colab GPU (0 = wyłączone). */
+  autoStopAtPct?: 0 | 10 | 15 | 25;
+  /** Zarejestrowane już progi alarmowe (25 / 15 / 10), resetowane po doładowaniu salda. */
+  firedAlarmLevels?: ColabAlarmLevel[];
 }
 
 export interface ColabSessionRecord {
@@ -95,11 +129,20 @@ export interface ColabUsageSummary {
   remainingPoolCu: number | null;
   /** Czy saldo bazuje na ręcznej/automatycznej synchronizacji z Google Colab. */
   balanceCalibrated: boolean;
-  balanceSource: "manual" | "configured_budget" | "unknown";
+  balanceSource: "cli_real" | "manual" | "configured_budget" | "unknown";
+  balanceProvenanceLabel: string;
   usageMeasurement: "measured" | "estimated" | "mixed" | "unknown";
-  /** Aktualna stawka spalania CU/h dla aktywnego (lub domyślnego L4) GPU. */
+  /** Aktualna stawka spalania CU/h dla aktywnego (lub z CLI `colab usage`) GPU. */
   activeRateCuPerHour: number;
-  /** Szacowany zapas godzin na aktualnie podłączonym (lub domyślnym L4) GPU. */
+  realBurnRateCuPerHour: number | null;
+  activeRuntimesCount: number | null;
+  predictedExhaustionAt: number | null;
+  pctRemaining: number | null;
+  alarmThresholdTriggered: ColabAlarmLevel | null;
+  cliSyncState: ColabCliSyncState;
+  cliSyncedAt: number | null;
+  cliLastError: string | null;
+  /** Szacowany zapas godzin na aktualnie podłączonym GPU (wyłącznie z rzeczywistej stawki CU/h). */
   activeGpuHoursLeft: number | null;
   activeSession: ColabSessionRecord | null;
   totalSessions: number;
@@ -121,10 +164,15 @@ const DEFAULT_CONFIG: ColabBudgetConfig = {
   monthlyLimitCu: 0,
   autoDisconnectOnLimit: true,
   activeAccountLabel: "Konto 1",
+  smartCuSaver: false,
+  autoStopAtPct: 0,
 };
 
 const listeners = new Set<() => void>();
 let memState: ColabTelemetryState | null = null;
+let autoSyncTimer: ReturnType<typeof setInterval> | null = null;
+let autoSyncInFlight: Promise<boolean> | null = null;
+let lowBalanceStopHandler: ((reason: string) => void | Promise<void>) | null = null;
 
 function notify(): void {
   for (const fn of listeners) {
@@ -148,6 +196,12 @@ function hasLocalStorage(): boolean {
   }
 }
 
+function normalizeAutoStopPct(raw: unknown): 0 | 10 | 15 | 25 {
+  const n = Number(raw);
+  if (n === 10 || n === 15 || n === 25) return n;
+  return 0;
+}
+
 function loadState(): ColabTelemetryState {
   const raw = hasLocalStorage()
     ? loadJson<Partial<ColabTelemetryState> | null>(STORAGE_KEY, memState)
@@ -160,6 +214,7 @@ function loadState(): ColabTelemetryState {
         cuMeasurement: (session.cuMeasurement === "unknown" || !(Number(session.cuSpent) > 0) ? "unknown" : "estimated") as ColabSessionRecord["cuMeasurement"],
       }))
     : [];
+  const hasCliBal = typeof cfg.cliBalanceCu === "number" && Number.isFinite(cfg.cliBalanceCu) && cfg.cliBalanceCu >= 0;
   return {
     version: 1,
     config: {
@@ -171,6 +226,25 @@ function loadState(): ColabTelemetryState {
       activeAccountLabel: String(cfg.activeAccountLabel || DEFAULT_CONFIG.activeAccountLabel).trim() || "Konto 1",
       idleShutdownMinutes: Math.max(0, Math.min(180, Number(cfg.idleShutdownMinutes ?? 45) || 0)),
       smartCuSaver: Boolean(cfg.smartCuSaver),
+      autoStopAtPct: normalizeAutoStopPct(cfg.autoStopAtPct),
+      cliSyncState: (cfg.cliSyncState as ColabCliSyncState) || (hasCliBal ? "synced" : "unknown"),
+      ...(cfg.cliSyncedAt ? { cliSyncedAt: Number(cfg.cliSyncedAt) } : {}),
+      ...(cfg.cliLastError ? { cliLastError: String(cfg.cliLastError) } : {}),
+      ...(hasCliBal ? { cliBalanceCu: round2(cfg.cliBalanceCu!) } : {}),
+      ...(typeof cfg.cliBaselineCu === "number" && Number.isFinite(cfg.cliBaselineCu) && cfg.cliBaselineCu > 0
+        ? { cliBaselineCu: round2(cfg.cliBaselineCu) }
+        : {}),
+      ...(typeof cfg.cliBurnRateCuPerHour === "number" && Number.isFinite(cfg.cliBurnRateCuPerHour) && cfg.cliBurnRateCuPerHour >= 0
+        ? { cliBurnRateCuPerHour: round2(cfg.cliBurnRateCuPerHour) }
+        : {}),
+      ...(typeof cfg.cliActiveRuntimes === "number" && Number.isFinite(cfg.cliActiveRuntimes) && cfg.cliActiveRuntimes >= 0
+        ? { cliActiveRuntimes: Math.trunc(cfg.cliActiveRuntimes) }
+        : {}),
+      ...(Array.isArray(cfg.firedAlarmLevels)
+        ? {
+            firedAlarmLevels: cfg.firedAlarmLevels.filter((x): x is ColabAlarmLevel => x === 25 || x === 15 || x === 10),
+          }
+        : {}),
       ...(typeof cfg.calibratedBalanceCu === "number" && Number.isFinite(cfg.calibratedBalanceCu) && String(cfg.calibratedBalanceSource || "") !== "provider_api"
         ? {
             calibratedBalanceCu: Math.max(0, round2(cfg.calibratedBalanceCu)),
@@ -227,6 +301,36 @@ export function setColabBudgetConfig(patch: Partial<ColabBudgetConfig>): ColabBu
         : (st.config.idleShutdownMinutes ?? 45),
     smartCuSaver:
       patch.smartCuSaver !== undefined ? Boolean(patch.smartCuSaver) : Boolean(st.config.smartCuSaver),
+    autoStopAtPct:
+      patch.autoStopAtPct !== undefined ? normalizeAutoStopPct(patch.autoStopAtPct) : (st.config.autoStopAtPct ?? 0),
+    cliSyncState: patch.cliSyncState ?? st.config.cliSyncState ?? "unknown",
+    ...(patch.cliSyncedAt !== undefined ? { cliSyncedAt: patch.cliSyncedAt } : st.config.cliSyncedAt ? { cliSyncedAt: st.config.cliSyncedAt } : {}),
+    ...(patch.cliLastError !== undefined ? { cliLastError: patch.cliLastError } : st.config.cliLastError ? { cliLastError: st.config.cliLastError } : {}),
+    ...(patch.cliBalanceCu !== undefined
+      ? { cliBalanceCu: Math.max(0, round2(Number(patch.cliBalanceCu) || 0)) }
+      : typeof st.config.cliBalanceCu === "number"
+        ? { cliBalanceCu: st.config.cliBalanceCu }
+        : {}),
+    ...(patch.cliBaselineCu !== undefined
+      ? { cliBaselineCu: Math.max(0, round2(Number(patch.cliBaselineCu) || 0)) }
+      : typeof st.config.cliBaselineCu === "number"
+        ? { cliBaselineCu: st.config.cliBaselineCu }
+        : {}),
+    ...(patch.cliBurnRateCuPerHour !== undefined
+      ? { cliBurnRateCuPerHour: Math.max(0, round2(Number(patch.cliBurnRateCuPerHour) || 0)) }
+      : typeof st.config.cliBurnRateCuPerHour === "number"
+        ? { cliBurnRateCuPerHour: st.config.cliBurnRateCuPerHour }
+        : {}),
+    ...(patch.cliActiveRuntimes !== undefined
+      ? { cliActiveRuntimes: Math.max(0, Math.trunc(Number(patch.cliActiveRuntimes) || 0)) }
+      : typeof st.config.cliActiveRuntimes === "number"
+        ? { cliActiveRuntimes: st.config.cliActiveRuntimes }
+        : {}),
+    ...(patch.firedAlarmLevels !== undefined
+      ? { firedAlarmLevels: patch.firedAlarmLevels }
+      : st.config.firedAlarmLevels
+        ? { firedAlarmLevels: st.config.firedAlarmLevels }
+        : {}),
     ...(!clearCalibration && typeof st.config.calibratedBalanceCu === "number"
       ? {
           calibratedBalanceCu: st.config.calibratedBalanceCu,
@@ -265,6 +369,8 @@ export function setActualColabBalance(currentBalanceCu: number, now = Date.now()
     calibratedBalanceSource: "manual",
     calibratedSpentBaselineCu: currentSpent,
     calibratedAt: now,
+    cliBaselineCu: Math.max(cleanBal, Number(st.config.cliBaselineCu || 0)),
+    firedAlarmLevels: [],
   };
   saveState(st);
   return st.config;
@@ -456,9 +562,291 @@ export function shouldUseFreeReflexToSaveColabCu(
   return true;
 }
 
+/** Zarejestruj funkcję zatrzymującą aktywny runtime GPU Colab przy przekroczeniu progu salda. */
+export function registerColabLowBalanceStopHandler(handler: ((reason: string) => void | Promise<void>) | null): void {
+  lowBalanceStopHandler = handler;
+}
+
+const ANSI_CSI_RE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]*[ -/]*[@-~]`, "g");
+
+function redactUsageText(raw: string): string {
+  return String(raw || "")
+    .replace(ANSI_CSI_RE, "")
+    .replace(/Bearer\s+[A-Za-z0-9._~+/-]{12,}=*/gi, "Bearer [REDACTED]")
+    .replace(/ya29\.[0-9A-Za-z._~+/-]{10,}/g, "ya29.[REDACTED]");
+}
+
+/**
+ * Pure (ES2019): parsuje wyjście oficjalnego `colab usage` (`google-colab-cli`, GET /tun/m/ccu-info).
+ * Obsługuje tekst (`Current balance: ... compute units`, `Usage rate: .../hr`, `Active assignments: N`) oraz JSON.
+ */
+export function parseColabCliUsageText(rawStdout: string, rawStderr = ""): ColabCliUsageParseResult {
+  const cleanOut = redactUsageText(rawStdout).trim();
+  const cleanErr = redactUsageText(rawStderr).trim();
+  const combined = `${cleanOut}\n${cleanErr}`.trim();
+  const authExpired = /not logged in|colab auth login|enter the authorization code|visit this url|no valid default credentials|not authenticated|unauthenticated|\bunauthorized\b|\b401\b|invalid_grant|token.*expired/i.test(
+    combined,
+  );
+  if (authExpired) {
+    return {
+      ok: false,
+      signedIn: false,
+      authExpired: true,
+      status: "UNKNOWN",
+      balanceCu: null,
+      burnRateCuPerHour: null,
+      activeAssignments: null,
+      error: "Google Colab CLI wymaga ponownego logowania (`colab auth login`).",
+    };
+  }
+  if (cleanOut.startsWith("{") && cleanOut.endsWith("}")) {
+    try {
+      const j = JSON.parse(cleanOut) as Record<string, unknown>;
+      const rawBal = j.balance ?? j.current_balance ?? j.currentBalance ?? j.paid_balance ?? j.compute_units ?? j.computeUnits;
+      const balNum = typeof rawBal === "number" ? rawBal : Number(rawBal);
+      if (Number.isFinite(balNum) && balNum >= 0) {
+        const rawRate = j.usage_rate ?? j.usageRate ?? j.burn_rate ?? j.burnRate ?? j.usage_rate_cu_hr;
+        const rateNum = rawRate === undefined || rawRate === null ? null : Number(rawRate);
+        const rawAct = j.active_assignments ?? j.activeAssignments ?? j.active_runtimes ?? j.activeRuntimes;
+        const actNum = rawAct === undefined || rawAct === null ? null : Number(rawAct);
+        return {
+          ok: true,
+          signedIn: true,
+          authExpired: false,
+          status: "REAL",
+          balanceCu: round2(balNum),
+          burnRateCuPerHour: rateNum !== null && Number.isFinite(rateNum) && rateNum >= 0 ? round2(rateNum) : null,
+          activeAssignments: actNum !== null && Number.isFinite(actNum) && actNum >= 0 ? Math.trunc(actNum) : null,
+          error: "",
+        };
+      }
+    } catch {
+      /* fallback tekstowy */
+    }
+  }
+  const balMatch = cleanOut.match(
+    /(?:current\s+balance|compute\s+units?\s+balance|balance|saldo)\s*:\s*([0-9]+(?:[.,][0-9]+)?)(?:\s*(?:compute\s+units?|cu\b))?/i,
+  );
+  if (!balMatch) {
+    return {
+      ok: false,
+      signedIn: cleanOut.length > 0 && !/error|failed|exception/i.test(cleanErr),
+      authExpired: false,
+      status: "UNKNOWN",
+      balanceCu: null,
+      burnRateCuPerHour: null,
+      activeAssignments: null,
+      error: (cleanErr || cleanOut || "Nie udało się odczytać salda z `colab usage`.").slice(0, 260),
+    };
+  }
+  const balanceCu = Number(balMatch[1].replace(",", "."));
+  if (!Number.isFinite(balanceCu) || balanceCu < 0) {
+    return {
+      ok: false,
+      signedIn: false,
+      authExpired: false,
+      status: "UNKNOWN",
+      balanceCu: null,
+      burnRateCuPerHour: null,
+      activeAssignments: null,
+      error: "Nieprawidłowa wartość salda Compute Units z CLI.",
+    };
+  }
+  const rateMatch = cleanOut.match(
+    /(?:usage\s+rate|burn\s+rate|zu[żz]ycie)\s*:\s*([0-9]+(?:[.,][0-9]+)?)\s*(?:(?:compute\s+units?|cu)\s*)?\/\s*h(?:r|our)?/i,
+  );
+  const assignMatch = cleanOut.match(/(?:active\s+assignments?|active\s+runtimes?|active\s+sessions?)\s*:\s*(\d+)/i);
+  const burnRateCuPerHour = rateMatch ? Number(rateMatch[1].replace(",", ".")) : null;
+  const activeAssignments = assignMatch ? Number(assignMatch[1]) : null;
+  return {
+    ok: true,
+    signedIn: true,
+    authExpired: false,
+    status: "REAL",
+    balanceCu: round2(balanceCu),
+    burnRateCuPerHour: burnRateCuPerHour !== null && Number.isFinite(burnRateCuPerHour) && burnRateCuPerHour >= 0 ? round2(burnRateCuPerHour) : null,
+    activeAssignments: activeAssignments !== null && Number.isFinite(activeAssignments) && activeAssignments >= 0 ? Math.trunc(activeAssignments) : null,
+    error: "",
+  };
+}
+
+function evaluateLowBalanceAlarms(st: ColabTelemetryState, remainingCu: number | null, now: number): {
+  triggeredNow: ColabAlarmLevel | null;
+  shouldAutoStop: boolean;
+  pctLeft: number | null;
+} {
+  if (remainingCu === null) return { triggeredNow: null, shouldAutoStop: false, pctLeft: null };
+  const hasRealCli = st.config.cliSyncState === "synced" && Number(st.config.cliBaselineCu || 0) > 0;
+  const baseline = hasRealCli
+    ? Math.max(Number(st.config.cliBaselineCu || 0), Number(st.config.totalPoolCu || 0))
+    : Math.max(Number(st.config.calibratedBalanceCu || 0), Number(st.config.totalPoolCu || 0));
+  if (!(baseline > 0)) return { triggeredNow: null, shouldAutoStop: false, pctLeft: null };
+
+  const pctLeft = Math.round(Math.max(0, Math.min(100, (remainingCu / baseline) * 100)) * 10) / 10;
+  let fired = Array.isArray(st.config.firedAlarmLevels) ? [...st.config.firedAlarmLevels] : [];
+  // Jeśli saldo wzrosło po doładowaniu powyżej progu, zresetuj wyższe alarmy.
+  fired = fired.filter((lvl) => pctLeft <= lvl + 2);
+
+  let triggeredNow: ColabAlarmLevel | null = null;
+  const thresholds: ColabAlarmLevel[] = [10, 15, 25];
+  for (const t of thresholds) {
+    if (pctLeft <= t && !fired.includes(t)) {
+      fired.push(t);
+      if (triggeredNow === null) triggeredNow = t;
+    }
+  }
+  st.config.firedAlarmLevels = fired.sort((a, b) => b - a);
+  void now;
+
+  const autoPct = normalizeAutoStopPct(st.config.autoStopAtPct);
+  const shouldAutoStop = autoPct > 0 && pctLeft <= autoPct;
+  return { triggeredNow, shouldAutoStop, pctLeft };
+}
+
+/** Zapisz odczytane przez `colab usage` dane salda (bez zmyślania stawek GPU) i oceń alarmy 25%/15%/10%. */
+export function applyColabCliUsageSnapshot(snap: {
+  ok: boolean;
+  installed?: boolean;
+  signedIn?: boolean;
+  authExpired?: boolean;
+  balanceCu?: number | null;
+  burnRateCuPerHour?: number | null;
+  activeAssignments?: number | null;
+  syncedAt?: number;
+  error?: string;
+}): ColabUsageSummary {
+  const st = loadState();
+  const now = snap.syncedAt ?? Date.now();
+  let alarmJustFired: ColabAlarmLevel | null = null;
+  let stopReason: string | null = null;
+
+  if (snap.ok && typeof snap.balanceCu === "number" && Number.isFinite(snap.balanceCu) && snap.balanceCu >= 0) {
+    const cleanBal = round2(snap.balanceCu);
+    st.config.cliBalanceCu = cleanBal;
+    if (!(st.config.cliBaselineCu && st.config.cliBaselineCu > 0) || cleanBal > st.config.cliBaselineCu) {
+      st.config.cliBaselineCu = cleanBal;
+      st.config.firedAlarmLevels = [];
+    }
+    if (typeof snap.burnRateCuPerHour === "number" && Number.isFinite(snap.burnRateCuPerHour) && snap.burnRateCuPerHour >= 0) {
+      st.config.cliBurnRateCuPerHour = round2(snap.burnRateCuPerHour);
+    }
+    if (typeof snap.activeAssignments === "number" && Number.isFinite(snap.activeAssignments) && snap.activeAssignments >= 0) {
+      st.config.cliActiveRuntimes = Math.trunc(snap.activeAssignments);
+    }
+    st.config.cliSyncedAt = now;
+    st.config.cliSyncState = "synced";
+    delete st.config.cliLastError;
+
+    const evalRes = evaluateLowBalanceAlarms(st, cleanBal, now);
+    alarmJustFired = evalRes.triggeredNow;
+    if (evalRes.shouldAutoStop) {
+      stopReason = `Saldo Google Colab spadło do ${cleanBal} CU (${evalRes.pctLeft}% bazy <= próg ${st.config.autoStopAtPct}%). Zatrzymuję GPU.`;
+    }
+  } else {
+    st.config.cliSyncedAt = now;
+    if (snap.installed === false) {
+      st.config.cliSyncState = "not_installed";
+    } else if (snap.authExpired || snap.signedIn === false) {
+      st.config.cliSyncState = "not_signed_in";
+    } else if (snap.error) {
+      st.config.cliSyncState = "error";
+    } else {
+      st.config.cliSyncState = "unknown";
+    }
+    st.config.cliLastError = String(snap.error || "Brak odpowiedzi `colab usage`.").slice(0, 240);
+  }
+
+  saveState(st);
+
+  if (alarmJustFired !== null) {
+    toast(`⚠ Saldo Google Colab <= ${alarmJustFired}% (${st.config.cliBalanceCu ?? "?"} CU).`);
+  }
+  if (stopReason && lowBalanceStopHandler) {
+    toast(`🛑 ${stopReason}`);
+    void Promise.resolve(lowBalanceStopHandler(stopReason)).catch(() => {});
+  }
+  return getColabUsageSummary(undefined, now);
+}
+
+/** Odczytaj aktualne saldo konta Google Colab bezpośrednio przez natywny Electron `colab usage`. */
+export async function syncColabBalanceFromCli(): Promise<{ ok: boolean; summary: ColabUsageSummary; error?: string }> {
+  if (autoSyncInFlight) {
+    await autoSyncInFlight;
+    return { ok: getColabBudgetConfig().cliSyncState === "synced", summary: getColabUsageSummary() };
+  }
+  const run = (async (): Promise<boolean> => {
+    const d = desktop();
+    if (!d?.colabCliUsage) {
+      applyColabCliUsageSnapshot({
+        ok: false,
+        installed: false,
+        error: "Odczyt prawdziwego salda `colab usage` wymaga aplikacji desktopowej Electron.",
+      });
+      return false;
+    }
+    try {
+      const res = await d.colabCliUsage();
+      applyColabCliUsageSnapshot(res);
+      return Boolean(res?.ok);
+    } catch (e) {
+      applyColabCliUsageSnapshot({
+        ok: false,
+        error: e instanceof Error ? e.message : String(e),
+      });
+      return false;
+    }
+  })();
+
+  autoSyncInFlight = run;
+  try {
+    const ok = await run;
+    const summary = getColabUsageSummary();
+    return { ok, summary, error: ok ? undefined : summary.cliLastError || undefined };
+  } finally {
+    autoSyncInFlight = null;
+  }
+}
+
+export function startColabBalanceAutoSync(intervalMs = 90_000): () => void {
+  if (autoSyncTimer !== null) return stopColabBalanceAutoSync;
+  void syncColabBalanceFromCli();
+  autoSyncTimer = setInterval(() => {
+    void syncColabBalanceFromCli();
+  }, Math.max(15_000, intervalMs));
+  return stopColabBalanceAutoSync;
+}
+
+export function stopColabBalanceAutoSync(): void {
+  if (autoSyncTimer !== null) {
+    clearInterval(autoSyncTimer);
+    autoSyncTimer = null;
+  }
+}
+
+export function clearColabCliSnapshot(): void {
+  const st = loadState();
+  delete st.config.cliBalanceCu;
+  delete st.config.cliBaselineCu;
+  delete st.config.cliBurnRateCuPerHour;
+  delete st.config.cliActiveRuntimes;
+  delete st.config.cliSyncedAt;
+  delete st.config.cliLastError;
+  delete st.config.firedAlarmLevels;
+  st.config.cliSyncState = "unknown";
+  saveState(st);
+}
+
 export function clearColabTelemetry(): void {
   const st = loadState();
   st.sessions = [];
+  delete st.config.cliBalanceCu;
+  delete st.config.cliBaselineCu;
+  delete st.config.cliBurnRateCuPerHour;
+  delete st.config.cliActiveRuntimes;
+  delete st.config.cliSyncedAt;
+  delete st.config.cliLastError;
+  delete st.config.firedAlarmLevels;
+  st.config.cliSyncState = "unknown";
   saveState(st);
 }
 
@@ -515,22 +903,44 @@ export function getColabUsageSummary(activeEndpoint?: string, now = Date.now()):
     ? [...sessions].reverse().find((s) => s.endpoint === ep && now - s.lastSeenAt < 4 * 3600_000) || null
     : [...sessions].reverse().find((s) => now - s.lastSeenAt < 15 * 60_000) || null;
 
-  const balanceCalibrated = typeof cfg.calibratedBalanceCu === "number" && Number.isFinite(cfg.calibratedBalanceCu);
-  const balanceSource: ColabUsageSummary["balanceSource"] = balanceCalibrated
-    ? (cfg.calibratedBalanceSource || "manual")
-    : cfg.totalPoolCu > 0 ? "configured_budget" : "unknown";
-  const deltaSinceCalib = balanceCalibrated ? Math.max(0, round2(allTimeCu - (cfg.calibratedSpentBaselineCu ?? 0))) : 0;
-  const remainingPoolCu = balanceCalibrated
-    ? round2(Math.max(0, (cfg.calibratedBalanceCu ?? 0) - deltaSinceCalib))
-    : cfg.totalPoolCu > 0
-      ? round2(Math.max(0, cfg.totalPoolCu - allTimeCu))
-      : null;
+  const hasRealCliBalance = cfg.cliSyncState === "synced" && typeof cfg.cliBalanceCu === "number" && Number.isFinite(cfg.cliBalanceCu);
+  const balanceCalibrated = hasRealCliBalance || (typeof cfg.calibratedBalanceCu === "number" && Number.isFinite(cfg.calibratedBalanceCu));
+  const balanceSource: ColabUsageSummary["balanceSource"] = hasRealCliBalance
+    ? "cli_real"
+    : typeof cfg.calibratedBalanceCu === "number" && Number.isFinite(cfg.calibratedBalanceCu)
+      ? (cfg.calibratedBalanceSource || "manual")
+      : cfg.totalPoolCu > 0
+        ? "configured_budget"
+        : "unknown";
+
+  const deltaSinceCalib = !hasRealCliBalance && typeof cfg.calibratedBalanceCu === "number"
+    ? Math.max(0, round2(allTimeCu - (cfg.calibratedSpentBaselineCu ?? 0)))
+    : 0;
+  const remainingPoolCu = hasRealCliBalance
+    ? round2(cfg.cliBalanceCu!)
+    : typeof cfg.calibratedBalanceCu === "number" && Number.isFinite(cfg.calibratedBalanceCu)
+      ? round2(Math.max(0, cfg.calibratedBalanceCu - deltaSinceCalib))
+      : cfg.totalPoolCu > 0
+        ? round2(Math.max(0, cfg.totalPoolCu - allTimeCu))
+        : null;
+
+  const balanceProvenanceLabel =
+    balanceSource === "cli_real"
+      ? "Rzeczywiste (Google Colab CLI)"
+      : balanceSource === "manual"
+        ? "Ręczna kalibracja"
+        : balanceSource === "configured_budget"
+          ? "Lokalna estymacja budżetu"
+          : "UNKNOWN (brak synchronizacji)";
 
   const sessionCu = activeSession && activeSession.cuMeasurement !== "unknown" ? activeSession.cuSpent : null;
   const sessionPct = cfg.sessionLimitCu > 0 && sessionCu !== null ? sessionCu / cfg.sessionLimitCu : 0;
   const dailyPct = cfg.dailyLimitCu > 0 ? todayCu / cfg.dailyLimitCu : 0;
   const monthlyPct = cfg.monthlyLimitCu > 0 ? monthCu / cfg.monthlyLimitCu : 0;
-  const poolPct = cfg.totalPoolCu > 0 && remainingPoolCu !== null ? Math.min(1, Math.max(0, (cfg.totalPoolCu - remainingPoolCu) / cfg.totalPoolCu)) : 0;
+  const poolBase = hasRealCliBalance
+    ? Math.max(cfg.cliBaselineCu || 0, cfg.totalPoolCu || 0)
+    : Math.max(cfg.calibratedBalanceCu || 0, cfg.totalPoolCu || 0);
+  const poolPct = poolBase > 0 && remainingPoolCu !== null ? Math.min(1, Math.max(0, (poolBase - remainingPoolCu) / poolBase)) : 0;
 
   const observed = sessions.filter((s) => s.cuMeasurement !== "unknown");
   const usageMeasurement: ColabUsageSummary["usageMeasurement"] = observed.length === 0
@@ -559,10 +969,36 @@ export function getColabUsageSummary(activeEndpoint?: string, now = Date.now()):
     reason = "Zbliżasz się do ustawionego limitu zużycia CU w Google Colab (>80%).";
   }
 
-  const activeRateCuPerHour = Number(activeSession?.cuRatePerHour || 0);
+  const cliRate = typeof cfg.cliBurnRateCuPerHour === "number" && cfg.cliBurnRateCuPerHour > 0 ? cfg.cliBurnRateCuPerHour : 0;
+  const sessionRate = Number(activeSession?.cuRatePerHour || 0);
+  const activeRateCuPerHour = cliRate > 0 ? cliRate : sessionRate;
+  const realBurnRateCuPerHour = typeof cfg.cliBurnRateCuPerHour === "number" ? cfg.cliBurnRateCuPerHour : (sessionRate > 0 ? sessionRate : null);
+  const activeRuntimesCount =
+    typeof cfg.cliActiveRuntimes === "number"
+      ? cfg.cliActiveRuntimes
+      : activeSession
+        ? 1
+        : null;
+
   const activeGpuHoursLeft = activeRateCuPerHour > 0 && remainingPoolCu !== null
     ? Math.round((remainingPoolCu / activeRateCuPerHour) * 10) / 10
     : null;
+  const predictedExhaustionAt =
+    activeRateCuPerHour > 0 && remainingPoolCu !== null
+      ? Math.round(now + (remainingPoolCu / activeRateCuPerHour) * 3_600_000)
+      : null;
+
+  const pctRemaining =
+    poolBase > 0 && remainingPoolCu !== null
+      ? Math.round(Math.max(0, Math.min(100, (remainingPoolCu / poolBase) * 100)) * 10) / 10
+      : null;
+  let alarmThresholdTriggered: ColabAlarmLevel | null = null;
+  if (pctRemaining !== null) {
+    if (pctRemaining <= 10) alarmThresholdTriggered = 10;
+    else if (pctRemaining <= 15) alarmThresholdTriggered = 15;
+    else if (pctRemaining <= 25) alarmThresholdTriggered = 25;
+  }
+
   const hoursRemaining = (["T4", "L4", "A100 40GB", "A100 80GB", "H100"] as const).map((gpu) => {
     const activeGpu = String(activeSession?.gpu || "").toUpperCase();
     const isActive = activeGpu.includes(gpu.replace(" ", "").toUpperCase())
@@ -585,8 +1021,17 @@ export function getColabUsageSummary(activeEndpoint?: string, now = Date.now()):
     remainingPoolCu,
     balanceCalibrated,
     balanceSource,
+    balanceProvenanceLabel,
     usageMeasurement,
     activeRateCuPerHour,
+    realBurnRateCuPerHour,
+    activeRuntimesCount,
+    predictedExhaustionAt,
+    pctRemaining,
+    alarmThresholdTriggered,
+    cliSyncState: cfg.cliSyncState || (hasRealCliBalance ? "synced" : "unknown"),
+    cliSyncedAt: cfg.cliSyncedAt ?? null,
+    cliLastError: cfg.cliLastError ?? null,
     activeGpuHoursLeft,
     activeSession,
     totalSessions: sessions.length,
