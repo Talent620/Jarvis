@@ -1,6 +1,7 @@
 // Realne wyszukiwanie w sieci (Tavily) — wspólny silnik dla Łowcy Okazji i innych funkcji,
 // które potrzebują PRAWDZIWYCH wyników (nie zmyślonych przez model). Czyste funkcje pomocnicze
 // (grounding) są testowalne; samo zapytanie sieciowe jest cienkie i odporne na błędy.
+import { Capacitor } from "@capacitor/core";
 import { store } from "./store";
 import { fetchTimeout, appTokenHeader } from "./http";
 
@@ -127,12 +128,33 @@ export async function freeWebSearch(query: string, opts: { maxResults?: number }
   const max = opts.maxResults ?? 6;
   const collected: SearchHit[] = [];
 
-  // 1) DuckDuckGo HTML (świetne na Androidzie APK z CapacitorHttp — prawdziwe sklepy, strony, oferty)
+  // 1) DuckDuckGo HTML (świetne na Androidzie APK z CapacitorHttp.request — prawdziwe sklepy, strony, oferty)
   try {
     const ddgUrl = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}&kl=pl-pl`;
-    const res = await fetchTimeout(ddgUrl, { method: "GET" }, 6500);
-    if (res.ok) {
-      const html = await res.text();
+    let html = "";
+    const isNative = typeof Capacitor?.isNativePlatform === "function" && Capacitor.isNativePlatform();
+    if (isNative) {
+      const capMod = (await import("@capacitor/core")) as unknown as {
+        CapacitorHttp?: { request: (opts: Record<string, unknown>) => Promise<{ status: number; data: unknown }> };
+      };
+      if (typeof capMod?.CapacitorHttp?.request === "function") {
+        const capResp = await capMod.CapacitorHttp.request({
+          url: ddgUrl,
+          method: "GET",
+          connectTimeout: 6500,
+          readTimeout: 6500,
+          responseType: "text",
+        });
+        if (capResp.status >= 200 && capResp.status < 300) {
+          html = typeof capResp.data === "string" ? capResp.data : String(capResp.data || "");
+        }
+      }
+    }
+    if (!html) {
+      const res = await fetchTimeout(ddgUrl, { method: "GET" }, 6500);
+      if (res.ok) html = await res.text();
+    }
+    if (html) {
       const blocks = html.split(/class="result__body"/i).slice(1, max + 3);
       for (const blk of blocks) {
         const aMatch = blk.match(/class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i);

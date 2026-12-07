@@ -1,17 +1,23 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-07T20:23:14.551Z",
+  "generatedAt": "2026-12-07T21:10:12.198Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "7c3f65aa7e26c196703f39f995cf8780336ae960",
-    "shortCommit": "7c3f65a",
-    "branch": "main",
+    "commit": "17969d6f4ea0358d2ae9f07705ce5cc987468fbe",
+    "shortCommit": "17969d6",
+    "branch": "feat/jarvis-kaggle-universal-5.2",
     "dirty": true,
     "changes": [
-      "M project-memory/reports/apk.json"
+      "M project-memory/CURRENT_STATE.json",
+      " M project-memory/CURRENT_STATE.md",
+      " M project-memory/reports/build.json",
+      " M project-memory/reports/lint.json",
+      " M project-memory/reports/secret-scan.json",
+      " M project-memory/reports/test.json",
+      "?? project-memory/events/20261207T211011881Z-antigravity-jarvis-v5.2.0-universal-kaggle-engine.json"
     ],
-    "worktreeFingerprint": "221533228a84b7304cb51ece05e35643936728689d25e4467cac13d2d4fe3ef6"
+    "worktreeFingerprint": "4dc15f20a8b5b0ee1fb7b031115ce491dddf2ffe1ce42cde7b035d68ed80e768"
   },
   "repository": {
     "status": "OK",
@@ -23,26 +29,21 @@
         "protocol": "https"
       }
     ],
-    "upstream": "origin/main",
-    "aheadBehind": {
-      "upstream": "origin/main",
-      "ahead": 0,
-      "behind": 0,
-      "note": "względem ostatniego lokalnego fetch"
-    }
+    "upstream": "NONE",
+    "aheadBehind": "UNKNOWN"
   },
   "project": {
     "name": "jarvis-ai-assistant",
-    "version": "5.1.0"
+    "version": "5.2.0"
   },
   "modules": [
     {
       "dir": "tests",
-      "files": 437
+      "files": 438
     },
     {
       "dir": "src/lib",
-      "files": 364
+      "files": 365
     },
     {
       "dir": "project-memory",
@@ -171,7 +172,7 @@
   ],
   "manifest": {
     "status": "OK",
-    "version": "5.1.0",
+    "version": "5.2.0",
     "modules": [
       "JARVIS AUTOCORE (Centralny router AI, zdrowie dostawców, budżet 100%, discovery, jeden resolver TTS)",
       "Modal Brain (vLLM OpenAI-compatible)",
@@ -516,6 +517,16 @@
   ],
   "recentCommits": [
     {
+      "hash": "17969d6",
+      "date": "2026-12-07T21:00:53Z",
+      "subject": "feat(kaggle,apk,ubuntu): JARVIS v5.2.0 — Universal Kaggle T4x2 Engine (Standalone APK + Ubuntu Zero-CLI)"
+    },
+    {
+      "hash": "ea1f005",
+      "date": "2026-12-07T20:23:24Z",
+      "subject": "chore(memory): record verified v5.1.0-jarvis-mesh-4 signed APK release on main"
+    },
+    {
       "hash": "7c3f65a",
       "date": "2026-12-07T21:19:16+01:00",
       "subject": "Merge pull request #12 from Talent620/feat/jarvis-apk-autonomy-5.1"
@@ -554,70 +565,60 @@
       "hash": "b3e3742",
       "date": "2026-12-07T18:17:02Z",
       "subject": "chore(merge): sync origin/main (PR #9 / 34be65d) cleanly into feat/jarvis-intelligence-mesh-4"
-    },
-    {
-      "hash": "c530f5f",
-      "date": "2026-12-07T17:17:41Z",
-      "subject": "feat(autonomy,colab,live,updater): JARVIS Autonomy & Command Center 3.0 (ADR-0018)"
-    },
-    {
-      "hash": "141f46e",
-      "date": "2026-12-07T00:15:01Z",
-      "subject": "feat(colab): full tool-calling autonomy and live-voice audio parity with Modal (ADR-0017)"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-07T20:02:47.299Z",
-      "commit": "20dd5b602048b8a56bd4828989b9f69e8ec1bde7",
-      "logPath": "project-memory/reports/logs/secret-scan-20261207T200246Z.log",
+      "finishedAt": "2026-12-07T21:00:58.738Z",
+      "commit": "17969d6f4ea0358d2ae9f07705ce5cc987468fbe",
+      "logPath": "project-memory/reports/logs/secret-scan-20261207T210057Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
       "status": "PASS",
-      "reason": "kod wyjścia 0 — kod identyczny z commitem raportu 20dd5b6 (różnice tylko w project-memory/)",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-07T20:03:31.869Z",
-      "commit": "20dd5b602048b8a56bd4828989b9f69e8ec1bde7",
-      "logPath": "project-memory/reports/logs/lint-20261207T200247Z.log",
+      "finishedAt": "2026-12-07T21:01:32.487Z",
+      "commit": "17969d6f4ea0358d2ae9f07705ce5cc987468fbe",
+      "logPath": "project-memory/reports/logs/lint-20261207T210058Z.log",
       "summary": {
         "problems": null
       },
       "status": "PASS",
-      "reason": "kod wyjścia 0 — kod identyczny z commitem raportu 20dd5b6 (różnice tylko w project-memory/)",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-07T20:10:51.499Z",
-      "commit": "20dd5b602048b8a56bd4828989b9f69e8ec1bde7",
-      "logPath": "project-memory/reports/logs/test-20261207T200331Z.log",
+      "finishedAt": "2026-12-07T21:08:54.302Z",
+      "commit": "17969d6f4ea0358d2ae9f07705ce5cc987468fbe",
+      "logPath": "project-memory/reports/logs/test-20261207T210132Z.log",
       "summary": {
-        "testFiles": "Test Files  431 passed (431)",
-        "tests": "Tests  3639 passed (3639)"
+        "testFiles": "Test Files  432 passed (432)",
+        "tests": "Tests  3643 passed (3643)"
       },
       "status": "PASS",
-      "reason": "kod wyjścia 0 — kod identyczny z commitem raportu 20dd5b6 (różnice tylko w project-memory/)",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-07T20:11:49.798Z",
-      "commit": "20dd5b602048b8a56bd4828989b9f69e8ec1bde7",
-      "logPath": "project-memory/reports/logs/build-20261207T201051Z.log",
+      "finishedAt": "2026-12-07T21:09:58.676Z",
+      "commit": "17969d6f4ea0358d2ae9f07705ce5cc987468fbe",
+      "logPath": "project-memory/reports/logs/build-20261207T210854Z.log",
       "summary": {
-        "built": "built in 17.82s"
+        "built": "built in 21.55s"
       },
       "status": "PASS",
-      "reason": "kod wyjścia 0 — kod identyczny z commitem raportu 20dd5b6 (różnice tylko w project-memory/)",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -635,8 +636,8 @@
     "runId": 47910012335,
     "runSha": "7c3f65aa7e26c196703f39f995cf8780336ae960",
     "checkedAt": "2026-12-07T20:23:14.537Z",
-    "status": "PASS",
-    "reason": "zielony build + asset .apk dla HEAD"
+    "status": "STALE",
+    "reason": "APK zbudowany z 7c3f65a, nie z HEAD"
   },
   "openItems": [
     {
@@ -775,10 +776,18 @@
     ]
   },
   "events": {
-    "total": 91,
-    "valid": 91,
+    "total": 92,
+    "valid": 92,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261207T211011881Z-antigravity-jarvis-v5.2.0-universal-kaggle-engine.json",
+        "timestamp": "2026-12-07T21:10:11.881Z",
+        "agent": "antigravity",
+        "taskId": "jarvis-v5.2.0-universal-kaggle-engine",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Scalić PR do main, zbudować i zweryfikować podpisane wydanie APK v5.2.0-jarvis-mesh-4 w GitHub Releases"
+      },
       {
         "file": "project-memory/events/20261207T201204867Z-antigravity-jarvis-mesh-4-apk-autonomy-release.json",
         "timestamp": "2026-12-07T20:12:04.867Z",
@@ -850,20 +859,12 @@
         "taskId": "antigravity-k53-laptop",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Otworzyć PR feat/antigravity-k53-laptop -> main i zweryfikować CI (Tests + Build Ubuntu)"
-      },
-      {
-        "file": "project-memory/events/20261206T190403333Z-antigravity-merge-cloud-desktop-to-main.json",
-        "timestamp": "2026-12-06T19:04:03.333Z",
-        "agent": "antigravity",
-        "taskId": "merge-cloud-desktop-to-main",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Scalenie PR codex/jarvis-cloud-desktop -> main oraz publikacja paczek Ubuntu (.deb/.AppImage) i Android APK (android-v2.yml) na release latest."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261207T201204867Z-antigravity-jarvis-mesh-4-apk-autonomy-release.json",
-    "text": "Merge PR #11 into main, run android-v2.yml release v5.1.0-jarvis-mesh-4 and verify signed APK"
+    "from": "project-memory/events/20261207T211011881Z-antigravity-jarvis-v5.2.0-universal-kaggle-engine.json",
+    "text": "Scalić PR do main, zbudować i zweryfikować podpisane wydanie APK v5.2.0-jarvis-mesh-4 w GitHub Releases"
   },
   "decisions": [
     {
@@ -963,5 +964,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "22520ff113aca0155a1b67a0a9e4de8655cf6bf37ace31755f9999ca5940ee12"
+  "integrity": "1e0193a19427786d9ddc269e529f771f4004365ed27904a4282e8dd00df9b82d"
 }

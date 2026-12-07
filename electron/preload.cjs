@@ -61,6 +61,8 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   kagglePushJob: (jobSpec) => ipcRenderer.invoke("jarvis:kaggle-push-job", jobSpec),
   kaggleJobStatus: (kernelSlug) => ipcRenderer.invoke("jarvis:kaggle-job-status", String(kernelSlug || "")),
   kaggleDownloadOutput: (payload) => ipcRenderer.invoke("jarvis:kaggle-download-output", payload),
+  kaggleSaveCredentials: (payload) => ipcRenderer.invoke("jarvis:kaggle-save-credentials", payload),
+  kaggleClearCredentials: () => ipcRenderer.invoke("jarvis:kaggle-clear-credentials"),
   gcalAdd: (ev) => ipcRenderer.invoke("jarvis:gcal-add", ev),
   gcalList: (opts) => ipcRenderer.invoke("jarvis:gcal-list", opts),
   gmailSend: (msg) => ipcRenderer.invoke("jarvis:gmail-send", msg),

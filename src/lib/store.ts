@@ -212,6 +212,9 @@ const defaultSettings: Settings = {
   colabIdleStopMinutes: 45,
   autoUpdate: true,
   autoUpdateMode: "auto",
+  kaggleApiToken: "",
+  kaggleUsername: "",
+  kaggleAuthMode: "auto",
 };
 
 export function uid(): string {

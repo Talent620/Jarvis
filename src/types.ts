@@ -928,4 +928,10 @@ export interface Settings {
   autoUpdate?: boolean;
   /** Tryb automatycznych aktualizacji: auto (w bezczynności) | stage (pobierz i zweryfikuj SHA-256 w tle, czekaj na kliknięcie) | notify (tylko powiadom). */
   autoUpdateMode?: "auto" | "stage" | "notify";
+  /** Token API Kaggle (KGAT_... lub legacy API key; szyfrowany w secretsVault). */
+  kaggleApiToken?: string;
+  /** Nazwa użytkownika Kaggle (np. do sluga username/kernel-slug w T4x2 Batch). */
+  kaggleUsername?: string;
+  /** Preferowany tryb autoryzacji Kaggle REST API: auto | bearer | basic. */
+  kaggleAuthMode?: "auto" | "bearer" | "basic";
 }

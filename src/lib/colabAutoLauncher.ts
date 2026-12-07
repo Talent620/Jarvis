@@ -12,6 +12,7 @@
  *  - 100% ES2019 / Chrome 79 (Samsung S9) safe — bez lookbehind i bez Unicode property escapes.
  *  - Zero sekretów w kodzie i logach; wszystkie tokeny przechowywane lokalnie i szyfrowane przez secretsVault.
  */
+import { Capacitor } from "@capacitor/core";
 import { store } from "./store";
 import { resetHealth } from "./autocore/health";
 import { parseKeys } from "./keys";
@@ -1362,6 +1363,7 @@ export async function callColabMcpTool(
   let contentType = "";
   let text = "";
 
+  const isNative = typeof Capacitor?.isNativePlatform === "function" && Capacitor.isNativePlatform();
   if (desktop?.colabMcpCall) {
     const resp = await desktop.colabMcpCall({
       url: COLAB_MCP_ENDPOINT,
@@ -1375,7 +1377,38 @@ export async function callColabMcpTool(
     if (!resp.ok && !text) {
       throw new ColabMcpError(resp.error || `Colab MCP błąd sieci (${status})`, { status });
     }
-  } else {
+  } else if (isNative) {
+    const capMod = (await import("@capacitor/core")) as unknown as {
+      CapacitorHttp?: {
+        request: (opts: Record<string, unknown>) => Promise<{
+          status: number;
+          data: unknown;
+          headers?: Record<string, string>;
+        }>;
+      };
+    };
+    if (typeof capMod?.CapacitorHttp?.request === "function") {
+      try {
+        const capResp = await capMod.CapacitorHttp.request({
+          url: COLAB_MCP_ENDPOINT,
+          method: "POST",
+          headers,
+          data: body,
+          connectTimeout: timeoutMs,
+          readTimeout: timeoutMs,
+          responseType: "text",
+        });
+        status = capResp.status;
+        const rh = capResp.headers || {};
+        contentType = rh["content-type"] || rh["Content-Type"] || "";
+        text = typeof capResp.data === "string" ? capResp.data : JSON.stringify(capResp.data ?? "");
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        throw new ColabMcpError(`Błąd sieci Colab API: ${msg}`, { code: "NETWORK_ERROR" });
+      }
+    }
+  }
+  if (!desktop?.colabMcpCall && !status && !text) {
     const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
     const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
     try {

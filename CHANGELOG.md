@@ -3,6 +3,18 @@
 Format wg [Keep a Changelog]. Sekcja „Unreleased" = bieżący branch
 `claude/functionality-modification-access-z9kod1` (PR #1 → main).
 
+## [5.2.0] - 2026-12-07
+
+### Uniwersalny Silnik Kaggle T4×2 (Android APK Standalone + Ubuntu Zero-CLI) & Integracja Mesh 4.0
+- **Bezpośredni transport Kaggle REST API v1 na Android APK (`src/lib/kaggleRestClient.ts`, `capacitor.config.ts`):**
+  - Wyłączono globalny patch `CapacitorHttp: { enabled: false }`, przywracając natywny `ReadableStream` / SSE w LLM oraz Live Audio; transport Kaggle wykonuje bezpośrednie wywołania `CapacitorHttp.request(...)` z `@capacitor/core` na `https://www.kaggle.com/api/v1` (omijając CORS w WebView nawet bez dostępu do PC `:3230` na LTE).
+  - Pełna obsługa obu formatów uwierzytelniania (`KGAT_...` Bearer oraz `kaggle.json` Basic — z automatycznym guardem dla `KGAT_` w JSON), auto-detekcja `username` (`kernels/list?mine=true` + `oauth2/introspect`), push/status/output + podgląd `jarvis_checkpoint.json` i `jarvis_result.json`.
+- **Zero-CLI Node.js HTTPS Fallback na Ubuntu & `0600` Sejf (`electron/kaggle-bridge.cjs`, `electron/main.cjs`, `live-voice/server.mjs`, `secretsVault.ts`):**
+  - Działa od razu na świeżym Ubuntu Desktop i serwerze `:3230` nawet przy braku `python3-pip` ani binarki `kaggle` CLI (`ENOENT`), zapisując poświadczenia w `~/.kaggle/{access_token|kaggle.json}` z uprawnieniami `0600` (katalog `0700`) oraz w szyfrowanym `secretsVault`.
+  - Dodano autoryzowaną synchronizację klucza PC ↔ Telefon (`/api/kaggle/credentials`, `/api/kaggle/export-for-mobile`), 100% redakcję `KGAT_...`/`KGRT_...` w logach/skanerze sekretów i czytelne komunikaty po polsku przy braku weryfikacji SMS dla GPU/Internetu.
+- **Command Center 3C (Desktop & Mobile ≥ 44 px, `src/components/JarvisCommandCenter.tsx`, `src/lib/intelligenceMesh.ts`, `autonomousSupervisor.ts`):**
+  - 1-klikowe wklejenie klucza ze schowka, plakietka trybu (`📱 Direct Mobile` / `🖥 Host Bridge :3230` / `💻 Ubuntu Direct`), szablony wsadowe T4×2 (32 GB VRAM, `$0 FREE-FIRST`, `canServeLive=false`) i offload oszczędzający Google Colab CU.
+
 ## [5.1.0] - 2026-12-07
 
 ### JARVIS Mesh 4.0 — Pełna Autonomia Android APK, Auto-Parowanie LAN/Tailscale & Updater (PR #11)

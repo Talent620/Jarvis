@@ -4,20 +4,20 @@
   "command": "npm test",
   "available": true,
   "unavailableReason": null,
-  "startedAt": "2026-12-07T20:03:31.924Z",
-  "finishedAt": "2026-12-07T20:10:51.499Z",
-  "durationMs": 439575,
-  "commit": "20dd5b602048b8a56bd4828989b9f69e8ec1bde7",
-  "branch": "feat/jarvis-intelligence-mesh-4",
+  "startedAt": "2026-12-07T21:01:32.551Z",
+  "finishedAt": "2026-12-07T21:08:54.302Z",
+  "durationMs": 441751,
+  "commit": "17969d6f4ea0358d2ae9f07705ce5cc987468fbe",
+  "branch": "feat/jarvis-kaggle-universal-5.2",
   "worktreeDirty": true,
-  "worktreeFingerprint": "221533228a84b7304cb51ece05e35643936728689d25e4467cac13d2d4fe3ef6",
+  "worktreeFingerprint": "4dc15f20a8b5b0ee1fb7b031115ce491dddf2ffe1ce42cde7b035d68ed80e768",
   "exitCode": 0,
   "signal": null,
   "timedOut": false,
   "spawnError": null,
   "summary": {
-    "testFiles": "Test Files  431 passed (431)",
-    "tests": "Tests  3639 passed (3639)"
+    "testFiles": "Test Files  432 passed (432)",
+    "tests": "Tests  3643 passed (3643)"
   },
   "outputTail": [
     "    at Module.sendOfferEmail (/home/antigravity/Talent620/Jarvis/src/lib/mailer.ts:251:15)",
@@ -28,7 +28,7 @@
     "  File \"<string>\", line 23, in <module>",
     "  File \"notebook_cu_guard\", line 74, in <module>",
     "RuntimeError: GPU Worker zatrzymany: CU_ESTIMATE_PER_HOUR nie jest ustawione. Sprawdź bieżący Colab Resources, ustaw własną stawkę i budżet sesji; saldo konta jest nieznane.",
-    "(node:426207) ExperimentalWarning: SQLite is an experimental feature and might change at any time",
+    "(node:457485) ExperimentalWarning: SQLite is an experimental feature and might change at any time",
     "(Use `node --trace-warnings ...` to show where the warning was created)",
     "stderr | tests/googleGmail.test.ts > gmailReply — odpowiedź w wątku > gdy Google niepołączone → autonomicznie uruchamia łączenie (a nie suchy błąd)",
     "Error: Not implemented: window.open",
@@ -49,7 +49,7 @@
     "stderr | tests/storeAudit.test.ts > store — setData nie wywala apki przy rzucającym mutatorze (#5) > wyjątek w mutatorze jest złapany, apka działa dalej",
     "[JARVIS] setData mutator error: Error: boom",
     "    at /home/antigravity/Talent620/Jarvis/tests/storeAudit.test.ts:46:46",
-    "    at Store.setData (/home/antigravity/Talent620/Jarvis/src/lib/store.ts:640:11)",
+    "    at Store.setData (/home/antigravity/Talent620/Jarvis/src/lib/store.ts:643:11)",
     "    at /home/antigravity/Talent620/Jarvis/tests/storeAudit.test.ts:46:24",
     "    at Proxy.assertThrows (file:///home/antigravity/Talent620/Jarvis/node_modules/chai/index.js:2767:5)",
     "    at Proxy.methodWrapper (file:///home/antigravity/Talent620/Jarvis/node_modules/chai/index.js:1686:25)",
@@ -61,5 +61,5 @@
     "stderr | tests/chatsDegrade.test.ts > chats — brak cichej degradacji > gdy wszystkie próby padają → ok=false i warning o pełnej pamięci",
     "[chats] Nie udało się zapisać historii czatu — pamięć (localStorage) pełna."
   ],
-  "logPath": "project-memory/reports/logs/test-20261207T200331Z.log"
+  "logPath": "project-memory/reports/logs/test-20261207T210132Z.log"
 }
