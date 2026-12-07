@@ -42,6 +42,7 @@ const localOllama = createLocalOllamaManager();
 function redactCrashSecrets(text) {
   return String(text || "")
     .replace(/AIza[0-9A-Za-z_-]{30,}/g, "[REDACTED:google]")
+    .replace(/\b(?:KGAT|KGRT)_[A-Za-z0-9_-]{6,}/g, "[REDACTED:KAGGLE_TOKEN]")
     .replace(/\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|gsk_[A-Za-z0-9]{20,})\b/g, "[REDACTED:key]")
     .replace(/\bBearer\s+[A-Za-z0-9._~+/-]{20,}=*/g, "Bearer [REDACTED:token]");
 }
@@ -955,6 +956,14 @@ function registerDesktopControl() {
     if (!isTrustedIpc(event)) return { ok: false, files: [], error: "forbidden" };
     const p = payload && typeof payload === "object" ? payload : {};
     return kaggleBridge.kaggleDownloadOutput(p.slug, p.destDir);
+  });
+  ipcMain.handle("jarvis:kaggle-save-credentials", async (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    return kaggleBridge.kaggleSaveCredentials(payload || {});
+  });
+  ipcMain.handle("jarvis:kaggle-clear-credentials", async (event) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    return kaggleBridge.kaggleClearCredentials();
   });
   ipcMain.handle("jarvis:gcal-add", async (event, ev) => {
     if (!isTrustedIpc(event)) return { error: "forbidden" };

@@ -16,7 +16,9 @@ import {
 import { getColabUsageSummary } from "./colabTelemetry";
 import {
   checkKaggleAvailability,
+  getActiveKaggleTransportBadge,
   getKaggleQueueSummary,
+  getLocalKaggleCredentials,
   KAGGLE_CAPABILITIES,
 } from "./kaggleProvider";
 import {
@@ -576,19 +578,29 @@ export function getIntelligenceMeshSnapshot(now = Date.now()): {
     const baseCaps = defaultCapabilitiesFor(id);
 
     if (id === "kaggle") {
+      const hasLocalCreds = getLocalKaggleCredentials().ok;
+      const transport = getActiveKaggleTransportBadge();
       let status: MeshProviderStatus = "OFF";
-      if (!kaggleSnap.auth.installed) status = "OFFLINE";
-      else if (!kaggleSnap.auth.authenticated) status = "AUTH_REQUIRED";
-      else if (kaggleSnap.quota.remainingGpuHoursThisWeek <= 0.1) status = "QUOTA_EXCEEDED";
-      else if (kaggleSnap.activeGpuJobsCount > 0) status = "BUSY";
-      else status = "READY";
+      if (kaggleSnap.quota.remainingGpuHoursThisWeek <= 0.1) {
+        status = "QUOTA_EXCEEDED";
+      } else if (kaggleSnap.activeGpuJobsCount > 0) {
+        status = "BUSY";
+      } else if (kaggleSnap.auth.authenticated) {
+        status = "READY";
+      } else if (hasLocalCreds && kaggleSnap.auth.checkedAt === 0) {
+        status = "READY";
+      } else if (kaggleSnap.auth.installed || hasLocalCreds || transport.mode !== "unconfigured") {
+        status = "AUTH_REQUIRED";
+      } else {
+        status = "OFFLINE";
+      }
       const base: MeshProviderDescriptor = {
         id: "kaggle",
         label: "Kaggle T4×2 (Free Batch)",
         status,
         warm: status === "READY" || status === "BUSY",
         capabilities: baseCaps,
-        currentModel: "Tesla T4 ×2 (30h/tydz.)",
+        currentModel: `Tesla T4 ×2 · 30h/tydz. (${transport.label})`,
         gpu: "NVIDIA T4 ×2",
         vramGb: 32,
         warmupMs: bm.warmupMs,
@@ -601,13 +613,16 @@ export function getIntelligenceMeshSnapshot(now = Date.now()): {
           const st = await checkKaggleAvailability();
           return {
             ok: st.authenticated,
-            message: st.authenticated ? "Kaggle T4×2 gotowy do zadań wsadowych." : (st.error || "Wymagana konfiguracja tokenu Kaggle."),
+            message: st.authenticated
+              ? `Kaggle T4×2 gotowy do zadań wsadowych (${transport.label}).`
+              : (st.error || "Wymagana konfiguracja tokenu Kaggle (KGAT_… lub kaggle.json)."),
           };
         },
         stop: async () => ({ ok: true, message: "Kaggle działa zadaniowo (wsad kończy się sam)." }),
         healthCheck: async () => {
           const st = await checkKaggleAvailability();
-          return st.authenticated ? "READY" : st.installed ? "AUTH_REQUIRED" : "OFFLINE";
+          if (st.authenticated) return "READY";
+          return st.installed || getLocalKaggleCredentials().ok ? "AUTH_REQUIRED" : "OFFLINE";
         },
       };
       return ov ? { ...base, ...ov, capabilities: { ...base.capabilities, ...(ov.capabilities || {}), liveVoice: false } } : base;

@@ -91,7 +91,7 @@ export function sanitizeFailReason(reason: string): string {
   // Pola JSON / obiektów z cudzysłowami: "api_key": "...", "password": "...", "token": "..."
   r = r.replace(/(["']?(?:api[_-]?key|x-api-key|x-goog-api-key|authorization|token|access_token|refresh_token|client_secret|secret|password|pass|smtpPass)["']?\s*[:=]\s*["'])[^"']+(["'])/gi, "$1***$2");
   // Nagłówki Bearer / Basic oraz typowe prefiksy kluczy
-  r = r.replace(/(sk-ant-|sk-|AIza|gsk_|ghp_|gho_|github_pat_|xox[baprs]-|api[_-]?key\s*[=:]\s*|token\s*[=:]\s*|password\s*[=:]\s*|pass\s*[=:]\s*|bearer\s+|basic\s+)[A-Za-z0-9_\-+=/~.]{4,}/gi, "$1***");
+  r = r.replace(/(sk-ant-|sk-|AIza|gsk_|ghp_|gho_|github_pat_|KGAT_|KGRT_|xox[baprs]-|api[_-]?key\s*[=:]\s*|token\s*[=:]\s*|password\s*[=:]\s*|pass\s*[=:]\s*|bearer\s+|basic\s+)[A-Za-z0-9_\-+=/~.]{4,}/gi, "$1***");
   // 16-znakowe Hasła Aplikacji Google/SMTP zapisane w 4 grupach po 4 litery (np. "abcd efgh ijkl mnop")
   if (/smtp|gmail|poczt|has[łl]o|pass|auth|login/i.test(r)) {
     r = r.replace(/\b[a-z]{4}(?:\s+[a-z]{4}){3}\b/gi, "***");

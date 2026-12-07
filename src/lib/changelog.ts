@@ -10,6 +10,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "5.2.0 — Uniwersalny Silnik Kaggle T4×2 (APK Standalone + Ubuntu Zero-CLI)",
+    date: "2026-12-07",
+    items: [
+      "📱 Bezpośrednie wsparcie Kaggle T4×2 (32 GB VRAM, 30 h/tydz.) na Android APK przez `CapacitorHttp.request` z zachowaniem natywnego `ReadableStream` (wyłączony globalny patch `CapacitorHttp`).",
+      "💻 Zero-CLI Node.js HTTPS fallback na Ubuntu Desktop i serwerze `:3230` z bezpiecznym zapisem `~/.kaggle` (`0600`), auto-detekcją `username`, diagnostyką weryfikacji SMS i 1-klikowym wklejaniem `KGAT_...` lub `kaggle.json`.",
+      "⚡ Inteligentna integracja z `IntelligenceMesh` i `AutonomousSupervisor`: automatyczny offload zadań wsadowych w trybie `$0 FREE-FIRST` oszczędzający jednostki Colab CU przy zachowaniu twardej blokady `canServeLive=false`.",
+    ],
+  },
+  {
     version: "Grudzień 2026 — JARVIS Autonomy & Command Center 3.0",
     date: "2026-12-07",
     items: [

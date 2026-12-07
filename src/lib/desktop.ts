@@ -88,13 +88,16 @@ export interface JarvisDesktop {
   colabCliInstall?(): Promise<{ ok: boolean; output?: string; error?: string }>;
   colabCliStart?(opts?: Record<string, unknown>): Promise<{ ok: boolean; url?: string; token?: string; pairingCode?: string; model?: string; gpu?: string; sessionName?: string; error?: string }>;
   colabCliStop?(sessionName?: string): Promise<{ ok: boolean; error?: string }>;
-  // Kaggle CLI Free Compute (T4x2 batch)
+  // Kaggle T4x2 Free Compute (CLI lub Zero-CLI Node.js HTTPS)
   kaggleStatus?(): Promise<{
     ok: boolean;
     installed?: boolean;
+    backend?: "cli" | "https_direct";
     authenticated?: boolean;
     authMethod?: "access_token" | "kaggle_json" | "env" | "none";
     username?: string;
+    needsUsernameHint?: boolean;
+    phoneVerificationRequired?: boolean;
     version?: string;
     tokenPath?: string;
     permissionWarning?: string;
@@ -109,21 +112,54 @@ export interface JarvisDesktop {
     enableInternet?: boolean;
     datasetSources?: string[];
     kernelSources?: string[];
-  }): Promise<{ ok: boolean; kernelSlug?: string; url?: string; rawOutput?: string; error?: string }>;
+  }): Promise<{
+    ok: boolean;
+    backend?: "cli" | "https_direct";
+    kernelSlug?: string;
+    url?: string;
+    phoneVerificationRequired?: boolean;
+    rawOutput?: string;
+    error?: string;
+  }>;
   kaggleJobStatus?(kernelSlug: string): Promise<{
     ok: boolean;
+    backend?: "cli" | "https_direct";
     kernelSlug?: string;
     status?: "queued" | "running" | "complete" | "error" | "cancelled" | "unknown";
+    failureMessage?: string;
+    phoneVerificationRequired?: boolean;
     rawOutput?: string;
     error?: string;
   }>;
   kaggleDownloadOutput?(payload: { slug: string; destDir?: string }): Promise<{
     ok: boolean;
+    backend?: "cli" | "https_direct";
     kernelSlug?: string;
     destDir?: string;
     files?: string[];
+    log?: string;
+    checkpoint?: Record<string, unknown>;
+    result?: Record<string, unknown>;
     error?: string;
   }>;
+  kaggleSaveCredentials?(payload: {
+    rawInput: string;
+    username?: string;
+    replaceLegacy?: boolean;
+  }): Promise<{
+    ok: boolean;
+    installed?: boolean;
+    backend?: "cli" | "https_direct";
+    authenticated?: boolean;
+    authMethod?: "access_token" | "kaggle_json" | "env" | "none";
+    username?: string;
+    needsUsernameHint?: boolean;
+    phoneVerificationRequired?: boolean;
+    tokenPath?: string;
+    permissionWarning?: string;
+    error?: string;
+  }>;
+  kaggleClearCredentials?(): Promise<{ ok: boolean; cleared?: boolean; error?: string }>;
   // Antigravity K53
   agyStatus?(): Promise<{ ok: boolean; available?: boolean; detail?: string; error?: string; [key: string]: unknown }>;
   agyRun?(opts?: Record<string, unknown>): Promise<{ ok: boolean; taskId?: string; error?: string }>;

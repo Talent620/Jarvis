@@ -95,7 +95,7 @@ describe("P2 — Kaggle T4×2 Free Compute Bridge, Quota Ledger, Checkpointing &
     const metaLog = path.join(tmpRoot, "pushed-meta.log");
     const stubBin = createFakeKaggleCliStub(tmpRoot, metaLog);
     const outDir = path.join(tmpRoot, "outputs");
-    const env = { ...process.env, KAGGLE_API_TOKEN: "KGAT_live_secret_token_abcdef", KAGGLE_USERNAME: "artur_test" };
+    const env = { ...process.env, KAGGLE_API_TOKEN: "KGAT_live_secret_token_abcdef", KAGGLE_USERNAME: "artur_test" }; // secret-scan-allow
 
     const st = await kaggleBridge.kaggleStatus({ binOverride: stubBin, env });
     expect(st.ok).toBe(true);

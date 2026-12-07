@@ -48,7 +48,13 @@ import { stopOmniSentinel } from "./omniSentinel";
 import { stopAllGoals } from "./goalControl";
 import { isModalServerlessUrl } from "./modalControl";
 import { getActiveColabTaskCount } from "./colabAutoLauncher";
-import { getKaggleQueueSummary } from "./kaggleProvider";
+import {
+  buildKaggleBatchScript,
+  getKaggleQueueSummary,
+  submitKaggleJob,
+  type KaggleBatchJob,
+  type KaggleTaskKind,
+} from "./kaggleProvider";
 import { getGlobalCostLedgerSummary } from "./globalCostLedger";
 import { getIntelligenceMeshSnapshot, type MeshProviderId } from "./intelligenceMesh";
 import {
@@ -785,6 +791,11 @@ export function runAutonomousSelfDiagnostics(now = Date.now()): AutonomousSelfDi
   if (!colabSummary.startGate.allowed) {
     issues.push(`Colab Start Gate: ${colabSummary.startGate.reason || "brak znanej stawki CU/h"}`);
   }
+  if (kaggleSnap.auth.phoneVerificationRequired) {
+    issues.push(
+      "Kaggle T4×2 wymaga jednorazowej weryfikacji numeru telefonu (SMS) w https://www.kaggle.com/settings, aby odblokować GPU i Internet.",
+    );
+  }
   if (degradedProviders.length > 0) {
     issues.push(`Silniki w stanie ERROR: ${degradedProviders.join(", ")}`);
   }
@@ -862,6 +873,54 @@ export async function switchSupervisorProvider(
     summary: res.ok
       ? `Przełączono aktywnego dostawcę na ${res.activeProvider}${res.degradationNotice ? ` (${res.degradationNotice})` : ""}.`
       : `Odmowa przełączenia na ${targetProvider}: ${res.error || "nieznany powód"}`,
+    ok: res.ok,
+  });
+  notify();
+  return res;
+}
+
+/**
+ * Zleca ciężkie zadanie wsadowe na darmowe Kaggle T4×2 (32 GB VRAM, 30 h/tydz.),
+ * oszczędzając jednostki CU Google Colab oraz płatne kredyty. NIGDY do rozmów Live.
+ */
+export async function offloadHeavyBatchToKaggle(input: {
+  title: string;
+  taskKind: KaggleTaskKind;
+  prompts?: string[];
+  modelId?: string;
+  code?: string;
+  estimatedMinutes?: number;
+  force?: boolean;
+}): Promise<{ ok: boolean; job?: KaggleBatchJob; phoneVerificationRequired?: boolean; error?: string }> {
+  if (state.mode !== "ACTIVE" && !input.force) {
+    return {
+      ok: false,
+      error: `Autonomous Supervisor jest w stanie ${state.mode} — wznów przed wysłaniem wsadu Kaggle.`,
+    };
+  }
+  state.lastActivityAt = Date.now();
+  const code =
+    input.code && input.code.trim()
+      ? input.code
+      : buildKaggleBatchScript({
+          taskKind: input.taskKind,
+          title: input.title,
+          modelId: input.modelId,
+          prompts: input.prompts,
+        });
+  const res = await submitKaggleJob({
+    title: input.title,
+    taskKind: input.taskKind,
+    code,
+    enableGpu: true,
+    enableInternet: true,
+    estimatedMinutes: input.estimatedMinutes ?? 35,
+  });
+  pushAction({
+    kind: res.ok ? "route" : "failover",
+    summary: res.ok
+      ? `Smart CU Saver: skierowano wsad "${input.title}" na Kaggle T4×2 (${res.job?.kernelSlug || "queued"}, 0 CU Colab).`
+      : `Nie udało się skierować wsadu "${input.title}" na Kaggle T4×2: ${res.error || "błąd"}`,
     ok: res.ok,
   });
   notify();

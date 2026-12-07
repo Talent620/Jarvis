@@ -281,6 +281,48 @@
   font: 12px var(--font-mono, monospace);
 }
 
+.cc-card {
+  min-width: 0;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 178, 214, 0.16);
+  background: rgba(6, 12, 22, 0.56);
+  overflow-wrap: anywhere;
+}
+
+.cc-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.cc-card-title {
+  margin: 0;
+  color: var(--cyan, #38bdf8);
+  font: 750 13px var(--font-mono, monospace);
+}
+
+.cc-kv {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cc-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 178, 214, 0.25);
+  background: rgba(15, 23, 42, 0.72);
+  font: 700 10px var(--font-mono, monospace);
+}
+
 .cc-grid-3 {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -337,7 +379,10 @@
   .cc-steps-list {
     grid-template-columns: minmax(0, 1fr);
   }
-  .cc-btn-row .cc-btn {
+  .cc-btn-row .cc-btn,
+  .cc-btn-row .cc-input,
+  .cc-btn-row .cc-select {
+    min-width: 0;
     flex: 1 1 auto;
   }
 }

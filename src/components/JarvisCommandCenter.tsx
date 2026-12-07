@@ -50,9 +50,19 @@ import {
   type ColabUsageSummary,
 } from "../lib/colabTelemetry";
 import {
+  buildKaggleBatchScript,
   checkKaggleAvailability,
+  clearStoredKaggleCredentials,
+  collectKaggleJobArtifacts,
+  configureKaggleCredentials,
+  getActiveKaggleTransportBadge,
   getKaggleQueueSummary,
+  KAGGLE_BATCH_TEMPLATES,
+  pollKaggleJob,
+  resumeInterruptedKaggleJob,
+  submitKaggleJob,
   subscribeKaggleProvider,
+  syncKaggleCredentialsFromPairedHost,
 } from "../lib/kaggleProvider";
 import {
   getGlobalCostLedgerSummary,
@@ -163,6 +173,16 @@ export default function JarvisCommandCenter({
   const [manualCuInput, setManualCuInput] = useState<string>("");
   const [autoStopPct, setAutoStopPct] = useState<number>(() => getColabBudgetConfig().autoStopAtPct || 0);
   const [kaggleQueue, setKaggleQueue] = useState(() => getKaggleQueueSummary());
+  const [kaggleTransport, setKaggleTransport] = useState(() => getActiveKaggleTransportBadge());
+  const [kaggleCredInput, setKaggleCredInput] = useState<string>("");
+  const [kaggleUserInput, setKaggleUserInput] = useState<string>(
+    () => getKaggleQueueSummary().auth.username || store.settings.kaggleUsername || "",
+  );
+  const [kaggleTemplateId, setKaggleTemplateId] = useState<string>(
+    () => KAGGLE_BATCH_TEMPLATES[0]?.id || "gpu_health_probe",
+  );
+  const [kaggleJobTitle, setKaggleJobTitle] = useState<string>("");
+  const [kaggleBusy, setKaggleBusy] = useState<boolean>(false);
   const [kaggleAvail, setKaggleAvail] = useState<string>("Sprawdzanie...");
   const [costLedger, setCostLedger] = useState(() => getGlobalCostLedgerSummary());
   const [meshSnap, setMeshSnap] = useState(() => getIntelligenceMeshSnapshot());
@@ -175,7 +195,15 @@ export default function JarvisCommandCenter({
   const [meshRoutePreview, setMeshRoutePreview] = useState(() => routeWorkloadToMeshProvider("live_conversation"));
 
   useEffect(() => {
-    const unsubKaggle = subscribeKaggleProvider(() => setKaggleQueue(getKaggleQueueSummary()));
+    const syncKaggleState = () => {
+      const next = getKaggleQueueSummary();
+      setKaggleQueue(next);
+      setKaggleTransport(getActiveKaggleTransportBadge());
+      if (next.auth.username) {
+        setKaggleUserInput((prev) => prev || next.auth.username);
+      }
+    };
+    const unsubKaggle = subscribeKaggleProvider(syncKaggleState);
     const unsubCost = subscribeGlobalCostLedger(() => {
       setCostLedger(getGlobalCostLedgerSummary());
       setMeshRoutePreview(routeWorkloadToMeshProvider("live_conversation"));
@@ -186,14 +214,18 @@ export default function JarvisCommandCenter({
     });
     const unsubCoord = subscribeSessionCoordinator(() => setSessionCoord(getSessionCoordinatorSnapshot()));
     void checkKaggleAvailability()
-      .then((res) =>
+      .then((res) => {
+        setKaggleTransport(getActiveKaggleTransportBadge());
+        if (res.username) {
+          setKaggleUserInput((prev) => prev || res.username);
+        }
         setKaggleAvail(
-          res.installed && res.authenticated
-            ? `Gotowy (@${res.username || "kaggle"} · ${res.authMethod})`
-            : `Niedostępny (${res.error || (res.installed ? "brak autoryzacji" : "brak CLI")})`,
-        ),
-      )
-      .catch(() => setKaggleAvail("Brak mostka Kaggle CLI"));
+          res.authenticated
+            ? `Gotowy (@${res.username || "kaggle"} · ${res.authMethod}${res.backend ? ` · ${res.backend}` : ""})`
+            : res.error || "Wymaga tokenu KGAT_… lub kaggle.json",
+        );
+      })
+      .catch(() => setKaggleAvail("Sprawdź połączenie lub wklej token KGAT_…"));
     return () => {
       unsubKaggle();
       unsubCost();
@@ -210,8 +242,16 @@ export default function JarvisCommandCenter({
   const [apkRelease, setApkRelease] = useState<GithubApkReleaseInfo | null>(null);
 
   useEffect(() => {
-    const offBridge = subscribeHostBridge((cfg) => setBridgeConfig(cfg));
-    void resolveActiveHostBridge().then((r) => setBridgeRes(r)).catch(() => {});
+    const offBridge = subscribeHostBridge((cfg) => {
+      setBridgeConfig(cfg);
+      setKaggleTransport(getActiveKaggleTransportBadge());
+    });
+    void resolveActiveHostBridge()
+      .then((r) => {
+        setBridgeRes(r);
+        setKaggleTransport(getActiveKaggleTransportBadge());
+      })
+      .catch(() => {});
     return () => {
       offBridge();
     };
@@ -929,119 +969,6 @@ export default function JarvisCommandCenter({
             >
               🚀 Połącz Colab (1 klik)
             </button>
-
-            <section
-              className="cc-section"
-              style={{ flexBasis: "100%", order: 99, width: "100%", marginTop: 16 }}
-              aria-label="Sekcja 3C — Kaggle T4x2 Free Compute"
-            >
-              <h2 className="cc-section-title">3C. Kaggle T4×2 Free Compute (30 h/tydz. · Batch Only)</h2>
-              <div className="cc-grid-2">
-                <div className="cc-card">
-                  <strong>Status &amp; limit tygodniowy GPU</strong>
-                  <div style={{ fontSize: 12, marginTop: 6, lineHeight: 1.55 }}>
-                    <div>Dostępność mostka CLI: <strong>{kaggleAvail}</strong></div>
-                    <div>
-                      Pozostała pula tygodnia:{" "}
-                      <strong>
-                        {kaggleQueue.quota.remainingGpuHoursThisWeek.toFixed(2)} / {kaggleQueue.quota.weeklyQuotaHours} h
-                      </strong>{" "}
-                      (reset: sobota 00:00 UTC)
-                    </div>
-                    <div>
-                      Kolejka GPU:{" "}
-                      <strong>
-                        {kaggleQueue.activeGpuJobsCount} / {kaggleQueue.capabilities.maxConcurrentGpuJobs}
-                      </strong>{" "}
-                      równolegle
-                    </div>
-                  </div>
-                </div>
-                <div className="cc-card">
-                  <strong>Kontrakt wykonania (`canServeLive=false`)</strong>
-                  <div className="cc-subtitle" style={{ marginTop: 6 }}>
-                    Kaggle służy wyłącznie do zadań wsadowych z checkpointingiem (batch, trening/LoRA, embeddingi, ewaluacja).
-                    Ruch głosowy Live oraz refleks są twardo odrzucane na poziomie routera.
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            <section
-              className="cc-section"
-              style={{ flexBasis: "100%", order: 100, width: "100%", marginTop: 12 }}
-              aria-label="Sekcja 3D — Intelligence Mesh i Global Cost Ledger"
-            >
-              <h2 className="cc-section-title">
-                3D. Intelligence Mesh ({meshSnap.providers.length} dostawców) &amp; Global Cost Ledger
-              </h2>
-              <div className="cc-btn-row" role="group" aria-label="Tryb kosztów AI">
-                {(["FREE-FIRST", "QUALITY", "PREMIUM"] as CostOptimizationMode[]).map((mode) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    className={`cc-btn ${costLedger.mode === mode ? "primary" : ""}`}
-                    aria-pressed={costLedger.mode === mode}
-                    onClick={() => {
-                      setCostOptimizationMode(mode);
-                      toast(`💰 Tryb kosztów ustawiony na ${mode}`);
-                    }}
-                  >
-                    {mode === "FREE-FIRST" ? "FREE-FIRST ($0)" : mode}
-                  </button>
-                ))}
-              </div>
-              <div className="cc-grid-2" style={{ marginBottom: 10 }}>
-                <div className="cc-card">
-                  <strong>Budżet i izolacja kredytów Modal</strong>
-                  <div style={{ fontSize: 12, marginTop: 6, lineHeight: 1.55 }}>
-                    <div>
-                      Aktywny tryb: <strong>{costLedger.mode}</strong> · Dodatkowy koszt:{" "}
-                      <strong>${costLedger.totals.paidApiSpentUsd.toFixed(2)}</strong>
-                    </div>
-                    <div>
-                      Kredyty Modal Compute:{" "}
-                      <strong>
-                        {costLedger.categories.modal_compute_credits.balance !== null
-                          ? `$${costLedger.categories.modal_compute_credits.balance.toFixed(2)}`
-                          : "nieznane"}
-                      </strong>{" "}
-                      (wyłącznie GPU Modal, odizolowane od zewnętrznych płatnych API)
-                    </div>
-                  </div>
-                </div>
-                <div className="cc-card">
-                  <strong>SessionCoordinator &amp; ModelRouter</strong>
-                  <div style={{ fontSize: 12, marginTop: 6, lineHeight: 1.55 }}>
-                    <div>
-                      Aktywny dostawca Live: <strong>{sessionCoord.activeProvider}</strong> · Faza:{" "}
-                      <strong>{sessionCoord.switchPhase}</strong> · Tury: <strong>{sessionCoord.turns.length}</strong>
-                    </div>
-                    <div>
-                      Rekomendacja Live: <strong>{meshRoutePreview.selectedProvider || "brak"}</strong> —{" "}
-                      {meshRoutePreview.rationale}
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <div className="cc-grid-3">
-                {meshSnap.providers.map((p) => {
-                  const isPaidApi =
-                    p.costCategory === "openai_api_credits" || p.costCategory === "anthropic_api_credits";
-                  return (
-                    <div key={p.id} className="cc-card">
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                        <strong>{p.label}</strong>
-                        <span className="cc-pill">{p.status}</span>
-                      </div>
-                      <div className="cc-subtitle" style={{ marginTop: 4 }}>
-                        {p.id} · {p.capabilities.liveVoice ? "Live OK" : "Batch Only"} · {isPaidApi ? "Paid API" : p.costCategory}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
             <button
               type="button"
               className="cc-btn warn"
@@ -1088,6 +1015,417 @@ export default function JarvisCommandCenter({
           </ul>
         </section>
       </div>
+
+      {/* SEKCJA 3C: KAGGLE T4x2 UNIVERSAL ENGINE (ANDROID APK + UBUNTU ZERO-CLI + MOSTEK :3230) */}
+      <section className="cc-panel" aria-label="Sekcja 3C — Kaggle T4x2 Free Compute">
+        <div className="cc-panel-title">
+          <span>3C. Kaggle T4×2 Universal Engine (30 h/tydz. · 32 GB VRAM · Batch Only)</span>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+            <span className="cc-badge ok" title={kaggleTransport.detail}>
+              {kaggleTransport.label}
+            </span>
+            <span
+              className={`cc-badge ${
+                kaggleQueue.auth.authenticated
+                  ? "ok"
+                  : kaggleQueue.auth.phoneVerificationRequired
+                    ? "danger"
+                    : "BUSY"
+              }`}
+            >
+              {kaggleQueue.auth.authenticated
+                ? `GOTOWY${kaggleQueue.auth.username ? ` @${kaggleQueue.auth.username}` : ""}`
+                : kaggleQueue.auth.phoneVerificationRequired
+                  ? "WYMAGA SMS"
+                  : "WYMAGA KLUCZA"}
+            </span>
+          </div>
+        </div>
+
+        <div className="cc-grid-2">
+          <div className="cc-card">
+            <strong>Status &amp; limit tygodniowy GPU ($0 FREE-FIRST)</strong>
+            <div style={{ fontSize: 12, marginTop: 6, lineHeight: 1.55 }}>
+              <div>Tryb transportu: <strong>{kaggleTransport.detail}</strong></div>
+              <div>Stan połączenia: <strong>{kaggleAvail}</strong></div>
+              <div>
+                Pozostała pula tygodnia:{" "}
+                <strong>
+                  {kaggleQueue.quota.remainingGpuHoursThisWeek.toFixed(2)} / {kaggleQueue.quota.weeklyQuotaHours} h
+                </strong>{" "}
+                (reset: sobota 00:00 UTC)
+              </div>
+              <div>
+                Kolejka GPU T4×2:{" "}
+                <strong>
+                  {kaggleQueue.activeGpuJobsCount} / {kaggleQueue.capabilities.maxConcurrentGpuJobs}
+                </strong>{" "}
+                równolegle · <code>canServeLive=false</code>
+              </div>
+            </div>
+          </div>
+
+          <div className="cc-card">
+            <strong>Klucz API 1-klik (`KGAT_…` lub `kaggle.json`)</strong>
+            <div className="cc-btn-row" style={{ alignItems: "stretch" }}>
+              <input
+                type="password"
+                className="cc-input"
+                style={{ flex: "2 1 180px" }}
+                placeholder="Wklej KGAT_… lub zawartość kaggle.json"
+                aria-label="Token Kaggle KGAT lub kaggle.json"
+                value={kaggleCredInput}
+                onChange={(e) => setKaggleCredInput(e.target.value)}
+              />
+              <input
+                type="text"
+                className="cc-input"
+                style={{ flex: "1 1 120px" }}
+                placeholder="Kaggle username (opcj.)"
+                aria-label="Nazwa użytkownika Kaggle"
+                value={kaggleUserInput}
+                onChange={(e) => setKaggleUserInput(e.target.value)}
+              />
+            </div>
+            <div className="cc-btn-row">
+              <button
+                type="button"
+                className="cc-btn primary"
+                disabled={kaggleBusy}
+                onClick={async () => {
+                  setKaggleBusy(true);
+                  try {
+                    const clipText =
+                      typeof navigator !== "undefined" && navigator.clipboard?.readText
+                        ? await navigator.clipboard.readText().catch(() => "")
+                        : "";
+                    const candidate = clipText.trim() || kaggleCredInput.trim();
+                    if (!candidate) {
+                      toast("📋 Schowek pusty — wklej token KGAT_… lub kaggle.json w pole powyżej.");
+                      return;
+                    }
+                    const res = await configureKaggleCredentials(candidate, {
+                      username: kaggleUserInput.trim() || undefined,
+                    });
+                    if (res.status.username) setKaggleUserInput(res.status.username);
+                    setKaggleCredInput("");
+                    setKaggleTransport(getActiveKaggleTransportBadge());
+                    setKaggleAvail(
+                      res.status.authenticated
+                        ? `Gotowy (@${res.status.username || "kaggle"} · ${res.status.authMethod})`
+                        : res.message,
+                    );
+                    toast(res.message);
+                  } finally {
+                    setKaggleBusy(false);
+                  }
+                }}
+              >
+                📋 Wklej ze schowka (1-klik)
+              </button>
+              <button
+                type="button"
+                className="cc-btn"
+                disabled={kaggleBusy}
+                onClick={async () => {
+                  setKaggleBusy(true);
+                  try {
+                    if (kaggleCredInput.trim()) {
+                      const res = await configureKaggleCredentials(kaggleCredInput.trim(), {
+                        username: kaggleUserInput.trim() || undefined,
+                      });
+                      if (res.status.username) setKaggleUserInput(res.status.username);
+                      setKaggleCredInput("");
+                      setKaggleAvail(
+                        res.status.authenticated
+                          ? `Gotowy (@${res.status.username || "kaggle"} · ${res.status.authMethod})`
+                          : res.message,
+                      );
+                      toast(res.message);
+                    } else {
+                      if (kaggleUserInput.trim() && kaggleUserInput.trim() !== store.settings.kaggleUsername) {
+                        store.setSettings({ kaggleUsername: kaggleUserInput.trim() });
+                      }
+                      const st = await checkKaggleAvailability();
+                      setKaggleAvail(
+                        st.authenticated
+                          ? `Gotowy (@${st.username || "kaggle"} · ${st.authMethod})`
+                          : st.error || "Brak poświadczeń",
+                      );
+                      toast(st.authenticated ? "✅ Kaggle T4×2 gotowy do pracy!" : `⚠ ${st.error || "Brak autoryzacji Kaggle"}`);
+                    }
+                  } finally {
+                    setKaggleBusy(false);
+                  }
+                }}
+              >
+                💾 Zapisz &amp; Testuj GPU
+              </button>
+              {bridgeRes?.reachable && (
+                <button
+                  type="button"
+                  className="cc-btn"
+                  disabled={kaggleBusy}
+                  onClick={async () => {
+                    setKaggleBusy(true);
+                    try {
+                      const res = await syncKaggleCredentialsFromPairedHost();
+                      if (res.status?.username) setKaggleUserInput(res.status.username);
+                      setKaggleTransport(getActiveKaggleTransportBadge());
+                      toast(res.message);
+                    } finally {
+                      setKaggleBusy(false);
+                    }
+                  }}
+                >
+                  📲 Pobierz klucz z PC
+                </button>
+              )}
+              {(Boolean(store.settings.kaggleApiToken) || kaggleQueue.auth.authenticated) && (
+                <button
+                  type="button"
+                  className="cc-btn danger"
+                  disabled={kaggleBusy}
+                  onClick={async () => {
+                    await clearStoredKaggleCredentials();
+                    setKaggleCredInput("");
+                    setKaggleUserInput("");
+                    setKaggleAvail("Wyczyszczono klucz Kaggle");
+                    toast("🧹 Usunięto lokalny klucz Kaggle");
+                  }}
+                >
+                  🧹 Wyczyść
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {(kaggleQueue.auth.phoneVerificationRequired ||
+          kaggleQueue.auth.permissionWarning ||
+          kaggleQueue.auth.error ||
+          kaggleQueue.auth.needsUsernameHint) && (
+          <div className="cc-badge danger" style={{ display: "flex", flexWrap: "wrap", margin: "8px 0" }}>
+            ⚠{" "}
+            {kaggleQueue.auth.error ||
+              kaggleQueue.auth.permissionWarning ||
+              "Uzupełnij swoje Kaggle username powyżej, ponieważ konto nie ma jeszcze utworzonych notebooków."}
+          </div>
+        )}
+
+        <div className="cc-card" style={{ marginTop: 10 }}>
+          <strong>Zleć zadanie Batch T4×2 (32 GB VRAM · checkpoint co krok)</strong>
+          <div className="cc-btn-row" style={{ alignItems: "stretch" }}>
+            <select
+              className="cc-select"
+              aria-label="Szablon zadania Kaggle T4x2"
+              value={kaggleTemplateId}
+              onChange={(e) => setKaggleTemplateId(e.target.value)}
+            >
+              {KAGGLE_BATCH_TEMPLATES.map((tpl) => (
+                <option key={tpl.id} value={tpl.id}>
+                  {tpl.label}
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              className="cc-input"
+              style={{ flex: "1 1 200px" }}
+              placeholder="Opcjonalna nazwa zadania wsadowego"
+              aria-label="Tytuł zadania Kaggle"
+              value={kaggleJobTitle}
+              onChange={(e) => setKaggleJobTitle(e.target.value)}
+            />
+            <button
+              type="button"
+              className="cc-btn primary"
+              disabled={kaggleBusy || !kaggleQueue.canSubmitNewGpuJob}
+              onClick={async () => {
+                setKaggleBusy(true);
+                try {
+                  const tpl =
+                    KAGGLE_BATCH_TEMPLATES.find((t) => t.id === kaggleTemplateId) || KAGGLE_BATCH_TEMPLATES[0];
+                  const title = kaggleJobTitle.trim() || tpl.defaultTitle;
+                  const code = buildKaggleBatchScript({
+                    taskKind: tpl.taskKind,
+                    title,
+                    modelId: tpl.modelId,
+                    templateId: tpl.id,
+                  });
+                  const res = await submitKaggleJob({
+                    title,
+                    taskKind: tpl.taskKind,
+                    username: kaggleUserInput.trim() || undefined,
+                    code,
+                    enableGpu: true,
+                    enableInternet: true,
+                    estimatedMinutes: tpl.estimatedMinutes,
+                  });
+                  if (res.ok && res.job) {
+                    setKaggleJobTitle("");
+                    toast(`🚀 Wysłano zadanie Kaggle T4×2: ${res.job.kernelSlug}`);
+                  } else {
+                    toast(`⚠ ${res.error || "Nie udało się wysłać zadania Kaggle"}`);
+                  }
+                } finally {
+                  setKaggleBusy(false);
+                }
+              }}
+            >
+              🚀 Zleć zadanie Batch T4×2
+            </button>
+          </div>
+
+          {kaggleQueue.recentJobs.length > 0 && (
+            <div className="cc-log-list" aria-label="Lista zadań Kaggle T4x2">
+              {kaggleQueue.recentJobs.slice(0, 5).map((job) => (
+                <div
+                  key={job.id}
+                  style={{
+                    padding: "6px 0",
+                    borderBottom: "1px solid rgba(148, 178, 214, 0.12)",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 6,
+                  }}
+                >
+                  <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 6 }}>
+                    <span>
+                      <strong>{job.title}</strong> ({job.kernelSlug})
+                    </span>
+                    <span className="cc-pill">
+                      {job.status}
+                      {job.checkpointStep ? ` · ckpt:${job.checkpointStep}` : ""}
+                    </span>
+                  </div>
+                  <div className="cc-btn-row" style={{ margin: 0 }}>
+                    <button
+                      type="button"
+                      className="cc-btn"
+                      onClick={() =>
+                        void pollKaggleJob(job.id).then((r) =>
+                          toast(r.ok ? `🔄 Status ${job.kernelSlug}: ${r.job?.status}` : `⚠ ${r.error}`),
+                        )
+                      }
+                    >
+                      🔄 Status
+                    </button>
+                    <button
+                      type="button"
+                      className="cc-btn"
+                      onClick={() =>
+                        void collectKaggleJobArtifacts(job.id).then((r) =>
+                          toast(
+                            r.ok
+                              ? `📥 Pobrano artefakty (${r.files.length})${r.result ? " + wynik JSON" : ""}`
+                              : `⚠ ${r.error}`,
+                          ),
+                        )
+                      }
+                    >
+                      📥 Wyniki / Checkpoint
+                    </button>
+                    {(job.status === "interrupted" || job.status === "error") && (
+                      <button
+                        type="button"
+                        className="cc-btn warn"
+                        onClick={() =>
+                          void resumeInterruptedKaggleJob(job.id).then((r) =>
+                            toast(r.ok ? `▶ Wznowiono: ${r.job?.kernelSlug}` : `⚠ ${r.error}`),
+                          )
+                        }
+                      >
+                        ▶ Wznów
+                      </button>
+                    )}
+                  </div>
+                  {(job.artifacts?.length || job.resultPreview) && (
+                    <div style={{ fontSize: 11, color: "#93c5fd" }}>
+                      {job.artifacts?.length ? `Artefakty: ${job.artifacts.join(", ")}` : ""}
+                      {job.resultPreview ? ` · GPU: ${String(job.resultPreview.gpu || "T4x2")}` : ""}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* SEKCJA 3D: INTELLIGENCE MESH & GLOBAL COST LEDGER */}
+      <section className="cc-panel" aria-label="Sekcja 3D — Intelligence Mesh i Global Cost Ledger">
+        <div className="cc-panel-title">
+          <span>3D. Intelligence Mesh ({meshSnap.providers.length} dostawców) &amp; Global Cost Ledger</span>
+          <span className="cc-badge ok">Tryb: {costLedger.mode}</span>
+        </div>
+        <div className="cc-btn-row" role="group" aria-label="Tryb kosztów AI">
+          {(["FREE-FIRST", "QUALITY", "PREMIUM"] as CostOptimizationMode[]).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              className={`cc-btn ${costLedger.mode === mode ? "primary" : ""}`}
+              aria-pressed={costLedger.mode === mode}
+              onClick={() => {
+                setCostOptimizationMode(mode);
+                toast(`💰 Tryb kosztów ustawiony na ${mode}`);
+              }}
+            >
+              {mode === "FREE-FIRST" ? "FREE-FIRST ($0)" : mode}
+            </button>
+          ))}
+        </div>
+        <div className="cc-grid-2" style={{ marginBottom: 10 }}>
+          <div className="cc-card">
+            <strong>Budżet i izolacja kredytów Modal</strong>
+            <div style={{ fontSize: 12, marginTop: 6, lineHeight: 1.55 }}>
+              <div>
+                Aktywny tryb: <strong>{costLedger.mode}</strong> · Dodatkowy koszt:{" "}
+                <strong>${costLedger.totals.paidApiSpentUsd.toFixed(2)}</strong>
+              </div>
+              <div>
+                Kredyty Modal Compute:{" "}
+                <strong>
+                  {costLedger.categories.modal_compute_credits.balance !== null
+                    ? `$${costLedger.categories.modal_compute_credits.balance.toFixed(2)}`
+                    : "nieznane"}
+                </strong>{" "}
+                (wyłącznie GPU Modal, odizolowane od zewnętrznych płatnych API)
+              </div>
+            </div>
+          </div>
+          <div className="cc-card">
+            <strong>SessionCoordinator &amp; ModelRouter</strong>
+            <div style={{ fontSize: 12, marginTop: 6, lineHeight: 1.55 }}>
+              <div>
+                Aktywny dostawca Live: <strong>{sessionCoord.activeProvider}</strong> · Faza:{" "}
+                <strong>{sessionCoord.switchPhase}</strong> · Tury: <strong>{sessionCoord.turns.length}</strong>
+              </div>
+              <div>
+                Rekomendacja Live: <strong>{meshRoutePreview.selectedProvider || "brak"}</strong> —{" "}
+                {meshRoutePreview.rationale}
+              </div>
+            </div>
+          </div>
+        </div>
+        <div className="cc-grid-3">
+          {meshSnap.providers.map((p) => {
+            const isPaidApi =
+              p.costCategory === "openai_api_credits" || p.costCategory === "anthropic_api_credits";
+            return (
+              <div key={p.id} className="cc-card">
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <strong>{p.label}</strong>
+                  <span className="cc-pill">{p.status}</span>
+                </div>
+                <div className="cc-subtitle" style={{ marginTop: 4 }}>
+                  {p.id} · {p.capabilities.liveVoice ? "Live OK" : "Batch Only"} · {isPaidApi ? "Paid API" : p.costCategory}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
 
       {/* SEKCJA 4: AUTO UPDATE 3.0 & ROLLBACK */}
       <section className="cc-panel" aria-label="Auto Update 3.0">
@@ -1272,6 +1610,10 @@ export default function JarvisCommandCenter({
                 if (/^(?:jarvis-(?:live|ubuntu):\/\/|https?:\/\/[^/]+\/#jarvisPair=|.*\b(?:lan|ts)=)/i.test(raw)) {
                   const res = await applyHostMagicPairInput(raw, { probe: true });
                   setBridgeRes(res.resolution || null);
+                  setKaggleTransport(getActiveKaggleTransportBadge());
+                  if (res.ok && res.resolution?.reachable && !store.settings.kaggleApiToken) {
+                    void syncKaggleCredentialsFromPairedHost().catch(() => null);
+                  }
                   toast(res.ok ? `✅ ${res.message}` : `⚠ ${res.message}`);
                   if (res.ok) setPairOrTunnelInput("");
                 } else {

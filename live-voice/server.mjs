@@ -1141,6 +1141,38 @@ export function createLiveVoiceServer(opts = {}) {
         return replyJson(req, res, dl?.ok ? 200 : 400, dl);
       }
 
+      if (req.method === "POST" && pathname === "/api/kaggle/credentials") {
+        if (!requireBridgeOrchestrationAccess()) return;
+        if (!kaggleCliBridge?.kaggleSaveCredentials) {
+          return replyJson(req, res, 501, { ok: false, error: "Brak obsługi zapisu poświadczeń Kaggle w kaggle-bridge.cjs." });
+        }
+        const body = await readJsonBody(req);
+        const saved = await kaggleCliBridge.kaggleSaveCredentials(body || {});
+        return replyJson(req, res, saved?.ok ? 200 : 400, saved);
+      }
+
+      if (req.method === "DELETE" && pathname === "/api/kaggle/credentials") {
+        if (!requireBridgeOrchestrationAccess()) return;
+        if (!kaggleCliBridge?.kaggleClearCredentials) {
+          return replyJson(req, res, 501, { ok: false, error: "Brak obsługi czyszczenia poświadczeń Kaggle." });
+        }
+        const cleared = await kaggleCliBridge.kaggleClearCredentials();
+        return replyJson(req, res, 200, cleared);
+      }
+
+      if (req.method === "POST" && pathname === "/api/kaggle/export-for-mobile") {
+        if (!requireBridgeOrchestrationAccess()) return;
+        if (String(req.headers["x-jarvis-confirm-sync"] || "") !== "1") {
+          return replyJson(req, res, 400, { ok: false, error: "Wymagany nagłówek potwierdzenia synchronizacji (X-Jarvis-Confirm-Sync: 1)." });
+        }
+        if (!kaggleCliBridge?.kaggleExportCredentialsForSync) {
+          return replyJson(req, res, 501, { ok: false, error: "Brak eksportu poświadczeń Kaggle." });
+        }
+        res.setHeader("Cache-Control", "no-store");
+        const exported = kaggleCliBridge.kaggleExportCredentialsForSync();
+        return replyJson(req, res, exported?.ok ? 200 : 404, exported);
+      }
+
       if (req.method === "GET" && pathname === "/api/modal/status") {
         return replyJson(req, res, 200, { ok: true, modal: publicModalState() });
       }

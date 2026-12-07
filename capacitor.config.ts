@@ -11,9 +11,10 @@ const config: CapacitorConfig = {
     allowMixedContent: true,
   },
   plugins: {
-    // Natywne zapytania HTTP — omija CORS w WebView (koniec "Failed to fetch").
+    // Nie włączamy globalnego patcha window.fetch (psuł ReadableStream / SSE streaming LLM i Live Audio).
+    // Natywne zapytania bez CORS wykonują bezpośrednio `CapacitorHttp.request(...)` z `@capacitor/core`.
     CapacitorHttp: {
-      enabled: true,
+      enabled: false,
     },
     // Aktualizacje OTA (sam web-bundle ~1–2 MB, nie cały APK). autoUpdate=false → NIE łączymy się
     // z chmurą Capgo; sami sprawdzamy/pobieramy paczkę z GitHub Releases (lib/liveUpdate.ts).

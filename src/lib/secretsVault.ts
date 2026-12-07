@@ -37,6 +37,7 @@ export const SENSITIVE_STRING_KEYS = [
   "colabOAuthAccessToken",
   "colabOAuthClientSecret",
   "liveVoiceToken",
+  "kaggleApiToken",
   "mcpServers",
 ] as const;
 
