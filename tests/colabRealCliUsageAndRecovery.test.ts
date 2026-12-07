@@ -235,6 +235,19 @@ process.exit(1);
     expect(badAuth.verified).toBe(false);
     expect(badAuth.error).toContain("401");
 
+    // 1b) 404/405 nigdy nie mogą być uznane za gotowość, nawet bez strict=true.
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("not found", { status: 404 })));
+    const notFound = await verifyColabRealResponse("https://demo.trycloudflare.com", "tok-1", "Dolphin-24B");
+    expect(notFound.ok).toBe(false);
+    expect(notFound.verified).toBe(false);
+    expect(notFound.error).toContain("404");
+
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("method not allowed", { status: 405 })));
+    const methodNotAllowed = await verifyColabRealResponse("https://demo.trycloudflare.com", "tok-1", "Dolphin-24B");
+    expect(methodNotAllowed.ok).toBe(false);
+    expect(methodNotAllowed.verified).toBe(false);
+    expect(methodNotAllowed.error).toContain("405");
+
     // 2) Odpowiedź 200 z treścią -> verified: true
     vi.stubGlobal(
       "fetch",

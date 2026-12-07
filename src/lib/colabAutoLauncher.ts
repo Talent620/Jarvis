@@ -1589,12 +1589,15 @@ export function buildGpuCandidateSpecs(
       ? ["H100", "A100", "L4", "T4"]
       : preferredGpu === "A100"
         ? ["A100", "L4", "T4"]
-        : preferredGpu === "T4"
-          ? ["T4", "L4"]
-          : ["L4", "A100", "T4"];
+        : preferredGpu === "L4"
+          ? ["L4", "T4"]
+          : preferredGpu === "T4"
+            ? ["T4", "L4"]
+            : ["H100", "A100", "L4", "T4"];
 
   const eligibleGpuSpecs = eligibleSpecs.filter((s) => s.variant === "VARIANT_GPU" && s.eligible);
   const candidates: Array<{ variant: string; accelerator: string; shape: string }> = [];
+  if (eligibleGpuSpecs.length === 0) return [];
 
   for (const acc of order) {
     if (eligibleGpuSpecs.length > 0) {
@@ -1613,9 +1616,66 @@ export function buildGpuCandidateSpecs(
     }
   }
 
-  return candidates.length > 0
-    ? candidates
-    : [{ variant: "VARIANT_GPU", accelerator: "L4", shape: "SHAPE_STANDARD" }];
+  return candidates;
+}
+
+function getColabRuntimeSpecVramGb(spec: { accelerator: string; shape?: string }): number | undefined {
+  const accelerator = String(spec.accelerator || "").toUpperCase();
+  if (accelerator.includes("H100")) return 80;
+  // Colab runtime "shape" denotes the VM shape, not proof of GPU VRAM.
+  // Use the conservative A100-40GB profile unless the accelerator itself names 80GB.
+  if (accelerator.includes("A100")) return /80\s*GB/.test(accelerator) ? 80 : 40;
+  if (accelerator.includes("L4")) return 24;
+  if (accelerator.includes("T4")) return 16;
+  return undefined;
+}
+
+/**
+ * Filtruje kwalifikujące się GPU przed alokacją. Kandydat przechodzi wyłącznie wtedy,
+ * gdy dla dokładnego wariantu GPU istnieje wiarygodna stawka i limit sesji,
+ * albo użytkownik jawnie włączył ograniczoną sesję testową.
+ */
+export function buildCostAwareGpuCandidateSpecs(
+  preferredGpu: ColabGpuTarget,
+  eligibleSpecs: ColabRuntimeSpecItem[] = [],
+  options: { boundedTestSession?: boolean; boundedTestMaxMinutes?: number; sessionLimitCu?: number } = {},
+): Array<{ variant: string; accelerator: string; shape: string }> {
+  return buildGpuCandidateSpecs(preferredGpu, eligibleSpecs).filter((spec) => {
+    const gate = evaluateColabStartGate({
+      gpuHint: spec.accelerator,
+      vramGb: getColabRuntimeSpecVramGb(spec),
+      overrideSessionLimitCu: options.sessionLimitCu,
+      boundedTestSession: options.boundedTestSession,
+      boundedTestMaxMinutes: options.boundedTestMaxMinutes,
+    });
+    return gate.allowed;
+  });
+}
+
+/** Kandydaci dla Desktop CLI, gdzie list_runtime_specs nie jest dostępne. */
+export function buildCostAwareGpuTargetOrder(
+  preferredGpu: ColabGpuTarget,
+  options: { boundedTestSession?: boolean; boundedTestMaxMinutes?: number; sessionLimitCu?: number } = {},
+): ColabGpuTarget[] {
+  const order: Exclude<ColabGpuTarget, "AUTO">[] =
+    preferredGpu === "H100"
+      ? ["H100", "A100", "L4", "T4"]
+      : preferredGpu === "A100"
+        ? ["A100", "L4", "T4"]
+        : preferredGpu === "L4"
+          ? ["L4", "T4"]
+          : preferredGpu === "T4"
+            ? ["T4", "L4"]
+            : ["H100", "A100", "L4", "T4"];
+  return order.filter((gpu) =>
+    evaluateColabStartGate({
+      gpuHint: gpu,
+      vramGb: gpu === "H100" ? 80 : gpu === "A100" ? 40 : gpu === "L4" ? 24 : 16,
+      overrideSessionLimitCu: options.sessionLimitCu,
+      boundedTestSession: options.boundedTestSession,
+      boundedTestMaxMinutes: options.boundedTestMaxMinutes,
+    }).allowed,
+  );
 }
 
 /**
@@ -1945,10 +2005,7 @@ export async function verifyColabRealResponse(
       return { ok: false, verified: false, latencyMs, error: `Błąd autoryzacji serwera Colab (HTTP ${res.status}).` };
     }
     if (res.status === 404 || res.status === 405) {
-      if (opts.strict) {
-        return { ok: false, verified: false, latencyMs, error: `Endpoint /v1/chat/completions nie odpowiada (HTTP ${res.status}).` };
-      }
-      return { ok: true, verified: false, latencyMs };
+      return { ok: false, verified: false, latencyMs, error: `Endpoint /v1/chat/completions nie odpowiada (HTTP ${res.status}); model nie został zweryfikowany.` };
     }
     if (!res.ok) {
       return { ok: false, verified: false, latencyMs, error: `Serwer modelu Colab zwrócił HTTP ${res.status} podczas testu odpowiedzi.` };
@@ -2091,21 +2148,15 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
     }
   }
 
-  // 1b) Brama startowa kosztów CU przed alokacją nowego VM (zawsze sprawdza przekroczenie limitu budżetu; przy enforceCostGate wymaga też stawki CU/h lub sesji testowej)
-  const budgetCfg = getColabBudgetConfig();
-  const specificHint = preferredGpu === "AUTO" ? (budgetCfg.preferredGpuKey || undefined) : preferredGpu;
+  // 1b) Najpierw egzekwuj limity budżetu/konta. Brak stawki dla zapisanej preferencji
+  // nie blokuje AUTO: rzeczywisty typ GPU i jego stawka zostaną ustalone po pobraniu runtime specs.
   const preGate = evaluateColabStartGate({
-    gpuHint: specificHint,
-    overrideCuPerHour: opts.cuEstimatePerHour,
-    overrideSessionLimitCu: opts.sessionLimitCu,
+    gpuHint: preferredGpu === "AUTO" ? undefined : preferredGpu,
     boundedTestSession: opts.boundedTestSession,
     boundedTestMaxMinutes: opts.boundedTestMaxMinutes,
   });
-  const hasAnyProfile = Boolean(budgetCfg.gpuRateProfiles && Object.keys(budgetCfg.gpuRateProfiles).length > 0);
-  const autoDefersToPostAlloc =
-    preferredGpu === "AUTO" && !specificHint && hasAnyProfile && preGate.remediationCode === "MISSING_GPU_RATE";
-  if (preGate.remediationCode === "BUDGET_EXCEEDED" || (opts.enforceCostGate && !preGate.allowed && !autoDefersToPostAlloc)) {
-    const gateMsg = preGate.reason || "Start Colab zablokowany przez kontrolę budżetu CU.";
+  if (preGate.remediationCode === "BUDGET_EXCEEDED") {
+    const gateMsg = preGate.reason || "Start Colab zablokowany przez limit budżetu CU.";
     emit({ phase: "error", pct: 0, stepIndex: 1, stepId: "auth", message: gateMsg, error: gateMsg });
     return {
       ok: false,
@@ -2126,19 +2177,24 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
         return { ok: false, via: "desktop-cli", authExpired: true, message: msg };
       }
       if (cliSt?.installed && cliSt?.signedIn) {
-        const targetCliGpu = preferredGpu === "AUTO" ? "L4" : preferredGpu;
-        const cliGate = evaluateColabStartGate({
+        const cliGpuCandidates = buildCostAwareGpuTargetOrder(preferredGpu, {
+          sessionLimitCu: opts.sessionLimitCu,
+          boundedTestSession: opts.boundedTestSession,
+          boundedTestMaxMinutes: opts.boundedTestMaxMinutes,
+        });
+        if (cliGpuCandidates.length === 0) {
+          const gateMsg = "Nie znaleziono GPU z wiarygodną stawką CU/h i bezpiecznym limitem sesji. JARVIS nie uruchomi maszyny o nieznanym koszcie.";
+          emit({ phase: "error", pct: 0, stepIndex: 4, stepId: "allocate_runtime", message: gateMsg, error: gateMsg });
+          return { ok: false, via: "desktop-cli", remediationCode: "MISSING_GPU_RATE", message: gateMsg };
+        }
+        let targetCliGpu: ColabGpuTarget = cliGpuCandidates[0];
+        let cliGate = evaluateColabStartGate({
           gpuHint: targetCliGpu,
-          overrideCuPerHour: opts.cuEstimatePerHour,
+          vramGb: targetCliGpu === "H100" ? 80 : targetCliGpu === "A100" ? 40 : targetCliGpu === "L4" ? 24 : 16,
           overrideSessionLimitCu: opts.sessionLimitCu,
           boundedTestSession: opts.boundedTestSession,
           boundedTestMaxMinutes: opts.boundedTestMaxMinutes,
         });
-        if ((opts.enforceCostGate || hasAnyProfile) && !cliGate.allowed) {
-          const gateMsg = cliGate.reason || `Brak stawki CU/h dla ${targetCliGpu}.`;
-          emit({ phase: "error", pct: 0, stepIndex: 4, stepId: "allocate_runtime", message: gateMsg, error: gateMsg });
-          return { ok: false, via: "desktop-cli", remediationCode: cliGate.remediationCode, message: gateMsg };
-        }
         emit({ phase: "checking", pct: 18, stepIndex: 2, stepId: "check_runtimes", message: "Sprawdzam istniejące sesje Colab CLI…" });
         const sessInfo = desktop.colabCliListSessions ? await desktop.colabCliListSessions().catch(() => null) : null;
         const reusableCli = sessInfo?.sessions?.find((x) => x.status !== "stopped");
@@ -2152,17 +2208,52 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
             : `Uruchamiam Google Colab GPU (${preferredGpu}) przez oficjalny Colab CLI na Ubuntu…`,
           error: undefined,
         });
-        const cliRes = await desktop.colabCliStart({
-          gpu: targetCliGpu,
-          model: preferredModel,
-          idleStopMinutes,
-          ttsVoice: s.colabTtsVoice || "pl-PL-MarekNeural",
-          sessionName: reusableCli?.id || "jarvis",
-          cuEstimatePerHour: cliGate.cuPerHour > 0 ? cliGate.cuPerHour : opts.cuEstimatePerHour,
-          cuBudget: cliGate.sessionLimitCu > 0 ? cliGate.sessionLimitCu : 10,
-          sessionMaxMinutes: cliGate.sessionMaxMin,
-          boundedTestSession: cliGate.boundedTestSession,
-        });
+        let cliRes: {
+          ok?: boolean; url?: string; token?: string; pairingCode?: string;
+          model?: string; gpu?: string; sessionName?: string; error?: string;
+        } | null = null;
+        const reusableGpu = String(reusableCli?.gpu || "");
+        const reusableTarget: ColabGpuTarget | null = reusableCli
+          ? (/H100/i.test(reusableGpu) ? "H100" : /A100/i.test(reusableGpu) ? "A100" : /L4/i.test(reusableGpu) ? "L4" : /T4/i.test(reusableGpu) ? "T4" : null)
+          : null;
+        const cliTargetsToTry = reusableCli ? (reusableTarget ? [reusableTarget] : []) : cliGpuCandidates;
+        if (reusableCli && cliTargetsToTry.length === 0) {
+          const msg = "Istniejąca sesja Colab CLI nie ujawnia typu GPU. JARVIS nie przejmie jej bez potwierdzenia kosztu.";
+          emit({ phase: "error", pct: 0, stepIndex: 3, stepId: "reuse_runtime", message: msg, error: msg });
+          return { ok: false, via: "desktop-cli", remediationCode: "MISSING_GPU_RATE", message: msg };
+        }
+        for (const candidateGpu of cliTargetsToTry) {
+          targetCliGpu = candidateGpu;
+          cliGate = evaluateColabStartGate({
+            gpuHint: targetCliGpu,
+            vramGb: targetCliGpu === "H100" ? 80 : targetCliGpu === "A100" ? 40 : targetCliGpu === "L4" ? 24 : 16,
+            overrideSessionLimitCu: opts.sessionLimitCu,
+            boundedTestSession: opts.boundedTestSession,
+            boundedTestMaxMinutes: opts.boundedTestMaxMinutes,
+          });
+          if (!cliGate.allowed) continue;
+          emit({
+            phase: "allocating_gpu",
+            pct: 38,
+            stepIndex: 4,
+            stepId: "allocate_runtime",
+            message: `Próbuję dostępne i wycenione GPU ${targetCliGpu} przez Colab CLI…`,
+          });
+          cliRes = await desktop.colabCliStart({
+            gpu: targetCliGpu,
+            model: preferredModel,
+            idleStopMinutes,
+            ttsVoice: s.colabTtsVoice || "pl-PL-MarekNeural",
+            sessionName: reusableCli?.id || "jarvis",
+            cuEstimatePerHour: cliGate.cuPerHour > 0 ? cliGate.cuPerHour : undefined,
+            cuBudget: cliGate.sessionLimitCu > 0 ? cliGate.sessionLimitCu : 10,
+            sessionMaxMinutes: cliGate.sessionMaxMin,
+            boundedTestSession: cliGate.boundedTestSession,
+          });
+          if (cliRes?.ok) break;
+          const capacityFailure = /FAILED_PRECONDITION|PRECONDITION|RESOURCE_EXHAUSTED|CAPACITY|NOT_ELIGIBLE|UNAVAILABLE|no (?:available|eligible)|GPU.*(?:unavailable|not available)/i.test(String(cliRes?.error || ""));
+          if (reusableCli || !capacityFailure) break;
+        }
         if (cliRes?.ok && (cliRes.pairingCode || (cliRes.url && cliRes.token))) {
           emit({ phase: "connecting", pct: 82, stepIndex: 9, stepId: "wire_pipeline", message: "Łączę mózg, STT i TTS z Colabem…" });
           const rawPair =
@@ -2242,6 +2333,7 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
     // Wybierz już istniejący GPU runtime (żeby NIE palić podwójnych CU!), chyba że forceNewRuntime
     let runtimeName = "";
     let gpuLabel = "";
+    let gpuVramGb: number | undefined;
     let reusedRuntime = false;
 
     if (!opts.forceNewRuntime) {
@@ -2251,6 +2343,10 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
       if (existingGpu?.name) {
         runtimeName = existingGpu.name;
         gpuLabel = String(existingGpu.runtimeSpec?.accelerator || "GPU");
+        gpuVramGb = getColabRuntimeSpecVramGb({
+          accelerator: gpuLabel,
+          shape: existingGpu.runtimeSpec?.shape,
+        });
         reusedRuntime = true;
         emit({ phase: "checking", pct: 28, stepIndex: 3, stepId: "reuse_runtime", runtimeName, gpu: gpuLabel, message: `Krok 3/11: Przejmuję aktywny runtime ${gpuLabel} bez tworzenia duplikatu…` });
       }
@@ -2278,7 +2374,34 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
         };
       });
 
-      const candidates = buildGpuCandidateSpecs(preferredGpu, eligibleSpecs);
+      const candidates = buildCostAwareGpuCandidateSpecs(preferredGpu, eligibleSpecs, {
+        sessionLimitCu: opts.sessionLimitCu,
+        boundedTestSession: opts.boundedTestSession,
+        boundedTestMaxMinutes: opts.boundedTestMaxMinutes,
+      });
+      if (candidates.length === 0) {
+        const available = buildGpuCandidateSpecs(preferredGpu, eligibleSpecs);
+        const firstSpec = available[0];
+        const firstGate = firstSpec
+          ? evaluateColabStartGate({
+              gpuHint: firstSpec.accelerator,
+              vramGb: getColabRuntimeSpecVramGb(firstSpec),
+              overrideSessionLimitCu: opts.sessionLimitCu,
+              boundedTestSession: opts.boundedTestSession,
+              boundedTestMaxMinutes: opts.boundedTestMaxMinutes,
+            })
+          : null;
+        const gateMsg = available.length === 0
+          ? "Google Colab nie zwrócił żadnego kwalifikującego się GPU. JARVIS nie zgaduje dostępności sprzętu."
+          : "Dostępne GPU nie mają wiarygodnej stawki CU/h lub limitu sesji. JARVIS nie uruchomi maszyny o nieznanym koszcie.";
+        emit({ phase: "error", pct: 0, stepIndex: 4, stepId: "allocate_runtime", message: gateMsg, error: gateMsg });
+        return {
+          ok: false,
+          via: "mcp",
+          remediationCode: firstGate?.remediationCode || "MISSING_GPU_RATE",
+          message: gateMsg,
+        };
+      }
       let createErr: unknown = null;
       for (const spec of candidates) {
         emit({
@@ -2299,6 +2422,7 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
           );
           runtimeName = String(created.name || "");
           gpuLabel = spec.accelerator;
+          gpuVramGb = getColabRuntimeSpecVramGb(spec);
           if (runtimeName) break;
         } catch (e) {
           createErr = e;
@@ -2316,7 +2440,7 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
         const detail = createErr instanceof Error ? createErr.message : "";
         if (/precondition/i.test(detail)) {
           throw new Error(
-            "Google Colab odrzucił przydział tej karty (Precondition check failed — brak uprawnień do L4/A100 na planie Free albo poprzednia maszyna jeszcze się zamyka). Kliknij „⏹ Zatrzymaj”, ustaw GPU na T4 i spróbuj ponownie.",
+            "Google Colab odrzucił przydział GPU. JARVIS sprawdził kolejne kwalifikujące się i wycenione karty; nie wymaga ręcznego przełączania na T4.",
           );
         }
         throw createErr instanceof Error
@@ -2326,15 +2450,15 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
     }
 
     // Brama kosztowa dla faktycznie przydzielonego GPU (nigdy nie kopiuj stawki L4 na fallback T4!)
-    const resolvedAllocGpu = normalizeColabGpuKey(gpuLabel) || gpuLabel;
+    const resolvedAllocGpu = normalizeColabGpuKey(gpuLabel, gpuVramGb) || gpuLabel;
     const allocGate = evaluateColabStartGate({
       gpuHint: resolvedAllocGpu,
-      overrideCuPerHour: opts.cuEstimatePerHour,
+      vramGb: gpuVramGb,
       overrideSessionLimitCu: opts.sessionLimitCu,
       boundedTestSession: opts.boundedTestSession,
       boundedTestMaxMinutes: opts.boundedTestMaxMinutes,
     });
-    if ((opts.enforceCostGate || hasAnyProfile) && !allocGate.allowed) {
+    if (!allocGate.allowed) {
       if (!reusedRuntime && runtimeName) {
         await callColabMcpTool("delete_runtime", { name: runtimeName, allowMissing: true }, { ...auth, timeoutMs: 15_000 }).catch(() => {});
       }
@@ -2860,8 +2984,8 @@ export async function maybeAutoStartColabInBackground(
 
   lastAutoBgAttemptAt = now;
   const res = await startAndConnectColabAuto({
-    gpu: s.colabPreferredGpu || "AUTO",
-    model: s.colabPreferredModel || undefined,
+    gpu: "AUTO",
+    model: "AUTO (najmocniejszy dopasowany do GPU)",
     idleStopMinutes: s.colabIdleStopMinutes ?? 45,
   });
   if (!res.ok && trigger === "app-open") {
@@ -2884,8 +3008,8 @@ export function resumeColabBootIfNeeded(): Promise<ColabAutoLaunchOutcome> | nul
   }
   const s = store.settings;
   return startAndConnectColabAuto({
-    gpu: s.colabPreferredGpu || "AUTO",
-    model: s.colabPreferredModel || undefined,
+    gpu: "AUTO",
+    model: "AUTO (najmocniejszy dopasowany do GPU)",
     idleStopMinutes: s.colabIdleStopMinutes ?? 45,
   });
 }

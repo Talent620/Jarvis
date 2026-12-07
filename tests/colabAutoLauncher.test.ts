@@ -4,11 +4,17 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { store } from "../src/lib/store";
 import {
+  clearColabTelemetry,
+  setColabBudgetConfig,
+  setColabGpuRateManual,
+} from "../src/lib/colabTelemetry";
+import {
   COLAB_AUTO_MODEL_CATALOG,
   COLAB_MCP_ENDPOINT,
   MODAL_GOOGLE_SYNC_URL,
   buildColabHeadlessBootstrapCode,
   buildColabOAuthAuthorizeUrl,
+  buildCostAwareGpuCandidateSpecs,
   buildGpuCandidateSpecs,
   callColabMcpTool,
   discoverGoogleQuotaProject,
@@ -145,6 +151,45 @@ describe("Google Colab Auto-Launcher (official Colab MCP API + headless boot + D
     expect(forA100[0]).toEqual({ variant: "VARIANT_GPU", accelerator: "A100", shape: "SHAPE_HIGHMEM" });
     expect(forA100.map((s) => s.accelerator)).toEqual(["A100", "A100", "L4", "T4"]);
     expect(COLAB_AUTO_MODEL_CATALOG.length).toBeGreaterThanOrEqual(8);
+  });
+
+  it("AUTO ranks H100 -> A100 -> L4 -> T4 and skips GPUs without an exact trusted CU rate", () => {
+    clearColabTelemetry();
+    setColabBudgetConfig({
+      gpuRateProfiles: {},
+      sessionLimitCu: 50,
+      dailyLimitCu: 0,
+      monthlyLimitCu: 0,
+      allowBoundedTestSession: false,
+    });
+    try {
+      setColabGpuRateManual("A100-40GB", 4, "test A100 rate");
+      setColabGpuRateManual("L4", 4.8, "test L4 rate");
+      const eligible = [
+        { variant: "VARIANT_GPU", accelerator: "H100", shape: "SHAPE_STANDARD", eligible: true },
+        { variant: "VARIANT_GPU", accelerator: "A100", shape: "SHAPE_STANDARD", eligible: true },
+        { variant: "VARIANT_GPU", accelerator: "L4", shape: "SHAPE_STANDARD", eligible: true },
+        { variant: "VARIANT_GPU", accelerator: "T4", shape: "SHAPE_STANDARD", eligible: true },
+      ];
+      const selected = buildCostAwareGpuCandidateSpecs("AUTO", eligible);
+      expect(selected.map((item) => item.accelerator)).toEqual(["A100", "L4"]);
+
+      setColabBudgetConfig({
+        gpuRateProfiles: {},
+        sessionLimitCu: 50,
+        allowBoundedTestSession: false,
+      });
+      setColabGpuRateManual("T4", 1.2, "test T4 rate");
+      const fallback = buildCostAwareGpuCandidateSpecs("AUTO", eligible);
+      expect(fallback.map((item) => item.accelerator)).toEqual(["T4"]);
+    } finally {
+      clearColabTelemetry();
+      setColabBudgetConfig({ gpuRateProfiles: {}, allowBoundedTestSession: false });
+    }
+  });
+
+  it("does not invent GPU candidates when Colab returns no eligible runtime specs", () => {
+    expect(buildGpuCandidateSpecs("AUTO", [])).toEqual([]);
   });
 
   it("runs full autonomous cold-start: create_runtime (with GPU fallback) -> create_session -> detached boot -> poll -> auto-connect -> stop", async () => {
