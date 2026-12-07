@@ -9,6 +9,7 @@
  * 4) Groq Whisper (`whisper-large-v3-turbo`, jeśli podano klucz w ENV/sesji),
  * 5) lokalny korektor/fallback (uczciwie raportuje brak modelu ASR przy surowym audio bez metadanych).
  */
+import crypto from "node:crypto";
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -163,12 +164,39 @@ export function createAsrEngine(asrConfig = {}, runtimeOpts = {}) {
 
     const wav = pcm16ToWavBuffer(pcmBuffer, sampleRate);
 
-    // 2. Zdalny endpoint GPU (Colab / Modal Voice `/v1/stt`) jeśli skonfigurowany w ENV
+    // 2. Zdalny endpoint GPU (Colab `/v1/audio/transcriptions` lub Modal Voice `/v1/stt`)
     const remoteUrl = (opts.remoteAsrUrl || process.env.JARVIS_LIVE_REMOTE_ASR_URL || "").trim();
     const remoteToken = (opts.remoteAsrToken || process.env.JARVIS_LIVE_REMOTE_TOKEN || "").trim();
     if (remoteUrl) {
-      try {
-        const res = await fetch(`${remoteUrl.replace(/\/+$/, "")}/v1/stt?language=${encodeURIComponent(language)}`, {
+      const remoteBase = remoteUrl.replace(/\/+$/, "").replace(/\/v1$/i, "");
+      const isColabRemote = opts.remoteProtocol === "colab" || /trycloudflare\.com|ngrok/i.test(remoteUrl);
+      const tryOpenAiTranscriptions = async () => {
+        const langCode = String(language || "pl").slice(0, 2) || "pl";
+        const boundary = `----jarvisColabAsr${crypto.randomBytes(8).toString("hex")}`;
+        const partFileHead = Buffer.from(
+          `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="utterance.wav"\r\nContent-Type: audio/wav\r\n\r\n`,
+          "utf8",
+        );
+        const partLang = Buffer.from(
+          `\r\n--${boundary}\r\nContent-Disposition: form-data; name="language"\r\n\r\n${langCode}\r\n--${boundary}--\r\n`,
+          "utf8",
+        );
+        const multipartBody = Buffer.concat([partFileHead, wav, partLang]);
+        const res = await fetch(`${remoteBase}/v1/audio/transcriptions`, {
+          method: "POST",
+          headers: {
+            "content-type": `multipart/form-data; boundary=${boundary}`,
+            ...(remoteToken ? { authorization: `Bearer ${remoteToken}`, "x-colab-token": remoteToken } : {}),
+          },
+          body: multipartBody,
+          signal: opts.signal || AbortSignal.timeout(15_000),
+        });
+        if (!res.ok) return null;
+        const data = await res.json().catch(() => null);
+        return data?.text ? finalize(data.text, "colab_whisper_gpu", performance.now() - t0) : null;
+      };
+      const tryModalStt = async () => {
+        const res = await fetch(`${remoteBase}/v1/stt?language=${encodeURIComponent(language)}`, {
           method: "POST",
           headers: {
             "content-type": "audio/wav",
@@ -177,12 +205,18 @@ export function createAsrEngine(asrConfig = {}, runtimeOpts = {}) {
           body: wav,
           signal: opts.signal || AbortSignal.timeout(15_000),
         });
-        if (res.ok) {
-          const data = await res.json();
-          if (data?.text) return finalize(data.text, "remote_gpu_stt", performance.now() - t0);
+        if (!res.ok) return null;
+        const data = await res.json().catch(() => null);
+        return data?.text ? finalize(data.text, "remote_gpu_stt", performance.now() - t0) : null;
+      };
+      const probes = isColabRemote ? [tryOpenAiTranscriptions, tryModalStt] : [tryModalStt, tryOpenAiTranscriptions];
+      for (const probe of probes) {
+        try {
+          const out = await probe();
+          if (out) return out;
+        } catch {
+          /* spróbuj kolejny protokół lub lokalny fallback */
         }
-      } catch {
-        /* fallback niżej */
       }
     }
 

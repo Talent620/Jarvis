@@ -5,7 +5,7 @@ import { toolDefs, resetCitations, getCitations, runTool } from "./tools";
 import { riskOf } from "./permissions";
 import { runPlan, makeDefaultExecTool, type RunResult } from "./agentRun";
 import type { AgentPlan } from "./agentPlanner";
-import { selectToolsForIntent, selectToolsForLocalWindow } from "./toolSelector";
+import { selectToolsForColabGpu, selectToolsForIntent, selectToolsForLocalWindow } from "./toolSelector";
 import { PROVIDERS, PROVIDER_LIST, autoPick, isUncensored, hasModalEndpoint, pickUncensoredModelForProvider } from "./providers/registry";
 import { prepareMemoryContext, memoryBlock, rememberFact, ensureIndexed, rankJournal } from "./memory";
 import { memoryContextBlock, addMemory, resolveNamespace, memoryServiceAvailable } from "./memoryService";
@@ -1559,7 +1559,9 @@ export async function askJarvis(
           }) + (rulesBlock ? `\n\n${rulesBlock}` : "") + (extraSystem ? `\n\n${extraSystem}` : "");
         const attemptSystem = useCompactLocal ? buildCompactSystem() : baseCtx.system;
         const attemptTools = isColabAttempt
-          ? []
+          ? (!lastUser?.image
+              ? selectToolsForColabGpu(lastUser?.content || "", toolDefs, attemptSystem.length)
+              : [])
           : provider === "ollama"
             ? (!lastUser?.image
                 ? selectToolsForLocalWindow(lastUser?.content || "", toolDefs, store.settings.ollamaNumCtx ?? 4096, attemptSystem.length)

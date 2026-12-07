@@ -65,9 +65,13 @@ export function makeOpenAICompatible(
     let lastFinishReason: string | undefined;
     let canStream = opts.allowStream === false ? false : !!ctx.onToken; // strumieniujemy tylko, gdy caller chce deltami i serwer wspiera SSE
 
+    const isModalServerless = /\.modal\.run/i.test(endpoint);
+    const isColabTunnel = /trycloudflare\.com|ngrok|127\.0\.0\.1:8765/i.test(endpoint);
+    const isGpuRemote = isModalServerless || isColabTunnel;
     const headers: Record<string, string> = {
       "content-type": "application/json",
       ...(isZeroKeyDirect ? {} : { authorization: `Bearer ${ctx.apiKey}` }),
+      ...(!isZeroKeyDirect && !effectiveProxy && isColabTunnel && ctx.apiKey ? { "x-colab-token": ctx.apiKey } : {}),
       ...opts.extraHeaders,
       ...(effectiveProxy ? appTokenHeader() : {}),
     };
@@ -75,8 +79,6 @@ export function makeOpenAICompatible(
     // Ollama dokłada tu keep_alive/options (Zadanie 4).
     // Niektóre modele lokalne (np. dolphin-mistral) NIE obsługują narzędzi i odrzucają request
     // z `tools` błędem 400. Trzymamy to przełączalnie i przy takim błędzie ponawiamy BEZ tools.
-    const isModalServerless = /\.modal\.run/i.test(endpoint);
-    const isGpuRemote = isModalServerless || /trycloudflare\.com|ngrok|127\.0\.0\.1:8765/i.test(endpoint);
     let useTools = hasTools;
     const isMinimalVoice = ctx.reasoningProfile === "minimal";
     const maxTokensCap = isMinimalVoice ? 384 : 8192;
@@ -199,7 +201,7 @@ export function makeOpenAICompatible(
         // → ponów BEZ tools, zamiast wywalać całą turę lub podmieniać model na ocenzurowany!
         if (
           useTools &&
-          /does not support tools|tool.?use.*not support|not support.*tool|support tool.?use|no endpoints.*tool|function calling.*not (?:enabled|support)|tools? (?:are )?not (?:yet )?support|tool_choice.*not support/i.test(
+          /does not support tools|tool.?use.*not support|not support.*tool|support tool.?use|no endpoints.*tool|function calling.*not (?:enabled|support)|tools? (?:are )?not (?:yet )?support|tool_choice.*not support|--enable-auto-tool-choice|auto-tool-choice|chat template.*tool|tool.*chat template|Żądanie narzędzi|Niepoprawny schemat narzędzia|niepoprawną listę tool_calls/i.test(
             em,
           )
         ) {

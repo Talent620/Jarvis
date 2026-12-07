@@ -4,20 +4,20 @@
   "command": "npm test",
   "available": true,
   "unavailableReason": null,
-  "startedAt": "2026-12-06T23:12:23.476Z",
-  "finishedAt": "2026-12-06T23:18:50.653Z",
-  "durationMs": 387177,
-  "commit": "5bd9b938e402ee3a044c6da7b9c3ccc1394679ba",
+  "startedAt": "2026-12-07T00:07:16.408Z",
+  "finishedAt": "2026-12-07T00:13:53.079Z",
+  "durationMs": 396671,
+  "commit": "40440784d1061e0dbe267982478a4f14d891166c",
   "branch": "feat/dual-cortex-voice-os",
   "worktreeDirty": true,
-  "worktreeFingerprint": "8a4804790d303f582dfee606527223e410d4c5c64a265d048f6d61589ab9fda2",
+  "worktreeFingerprint": "a0cf5dab840b2bbb6ebe5cb2ec260745669228f46482d75e5db4bb15dff948e8",
   "exitCode": 0,
   "signal": null,
   "timedOut": false,
   "spawnError": null,
   "summary": {
-    "testFiles": "Test Files  421 passed (421)",
-    "tests": "Tests  3604 passed (3604)"
+    "testFiles": "Test Files  422 passed (422)",
+    "tests": "Tests  3609 passed (3609)"
   },
   "outputTail": [
     "    at startGoogleAuth (/home/antigravity/Talent620/Jarvis/src/lib/google.ts:48:17)",
@@ -28,7 +28,7 @@
     "    at /home/antigravity/Talent620/Jarvis/tests/mailer.test.ts:39:15",
     "    at file:///home/antigravity/Talent620/Jarvis/node_modules/@vitest/runner/dist/index.js:533:5",
     "    at runTest (file:///home/antigravity/Talent620/Jarvis/node_modules/@vitest/runner/dist/index.js:1056:11) undefined",
-    "(node:205039) ExperimentalWarning: SQLite is an experimental feature and might change at any time",
+    "(node:233452) ExperimentalWarning: SQLite is an experimental feature and might change at any time",
     "(Use `node --trace-warnings ...` to show where the warning was created)",
     "stderr | tests/googleGmail.test.ts > gmailReply — odpowiedź w wątku > gdy Google niepołączone → autonomicznie uruchamia łączenie (a nie suchy błąd)",
     "Error: Not implemented: window.open",
@@ -61,5 +61,5 @@
     "stderr | tests/chatsDegrade.test.ts > chats — brak cichej degradacji > gdy wszystkie próby padają → ok=false i warning o pełnej pamięci",
     "[chats] Nie udało się zapisać historii czatu — pamięć (localStorage) pełna."
   ],
-  "logPath": "project-memory/reports/logs/test-20261206T231223Z.log"
+  "logPath": "project-memory/reports/logs/test-20261207T000716Z.log"
 }

@@ -10,6 +10,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "Grudzień 2026 — Pełne Narzędzia & Rozmowa Google Colab (Równoważność z Modalem)",
+    date: "2026-12-06",
+    items: [
+      "🔧 Odblokowano wywoływanie narzędzi AI (maks. 64 funkcje w `selectToolsForColabGpu`, w tym `voice_confirm_popup`, `dual_cortex_execute`, `antigravity_k53_run`, `add_task`) bezpośrednio w rozmowie i czacie Google Colab GPU — z automatycznym fallbackiem dla modeli bez cenzury nieobsługujących tool-use.",
+      "🎙 Lokalny serwer Full-Duplex `:3230` obsługuje teraz natywnie endpointy mowy Colaba (`/v1/audio/transcriptions` Whisper GPU oraz `/v1/audio/speech`), nagłówek `X-Colab-Token` i tryb `enable_thinking: false` dla Qwen3.",
+    ],
+  },
+  {
     version: "Grudzień 2026 — Głosowe „Potwierdzam → Akceptuj” & Pełna Rozmowa na Żywo",
     date: "2026-12-06",
     items: [

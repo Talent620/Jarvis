@@ -47,13 +47,13 @@ const GROUP_TOOLS: Record<string, string[]> = {
     "desktop_visual_locate", "desktop_visual_act", "desktop_omni_task",
     "desktop_ui_tree", "desktop_diagnose", "desktop_sentinel_start", "desktop_sentinel_stop",
     "desktop_foveated_inspect", "antigravity_k53_status", "antigravity_k53_setup", "antigravity_k53_run",
-    "dual_cortex_status", "dual_cortex_handoff", "dual_cortex_execute",
+    "dual_cortex_status", "dual_cortex_handoff", "dual_cortex_execute", "voice_confirm_popup",
   ],
   android: [
     "android_ui_tree", "android_tap_id", "android_scroll", "android_back",
     "android_type", "android_tap", "android_global", "android_open_app", "android_open_settings",
     "android_read_sms", "android_volume", "android_flashlight", "android_search", "android_background_mode",
-    "dual_cortex_status", "dual_cortex_handoff", "dual_cortex_execute",
+    "dual_cortex_status", "dual_cortex_handoff", "dual_cortex_execute", "voice_confirm_popup",
   ],
   drive: [
     "gdrive_list", "gdrive_read", "gdrive_sync_knowledge",
@@ -80,7 +80,7 @@ const GROUP_TOOLS: Record<string, string[]> = {
   ],
 };
 
-// Słowa-wyzwalacze (PL) → grupa. Dopasowanie po początku słowa (S9/ES2019-safe — bez lookbehind i \p{L}).
+// Słowa-wyzwalacze (PL) → grupa. Dopasowanie po początku słowa (S9/ES2019-safe — bez lookbehind i innych klas Unicode).
 const GROUP_KEYWORDS: Record<string, string[]> = {
   sales: ["lead", "leady", "klient", "klienci", "sprzedaż", "sprzedaz", "crm", "oferta", "oferty", "pulpit", "follow", "teczk", "sales os", "salesos", "kampani", "reklam"],
   finance: ["finans", "przychód", "przychod", "zysk", "marż", "marz", "faktur", "projekt finans", "zarobi", "kasa", "wpłat", "wplat", "opłac", "oplac", "pieniądz", "pieniadz", "kpi", "lejek", "płatnoś", "platnos", "kredyt", "raty", "rata", "vat", "netto", "brutto", "inflacj", "procent składany", "procent skladany"],
@@ -97,12 +97,13 @@ const GROUP_KEYWORDS: Record<string, string[]> = {
     "strażnik", "straznik", "pilnuj ekranu", "obserwuj ekran", "zdiagnozuj", "drzewo ui",
     "antigravity", "agy", "k53", "qemu", "laptop",
     "ubuntu", "wayland", "pipewire", "słuchawk", "sluchawk", "przerzuć", "przerzuc", "dual-cortex", "dual cortex", "whatsapp",
+    "potwierdz", "potwierdź", "akcept", "zaakceptuj", "zatwierdz", "zatwierdź", "zezwol", "zezwól", "okienk", "komunikat",
   ],
   android: [
-    "telefon", "kliknij w", "wpisz na ekran", "ustawienia androida", "dostępnoś", "dostepnos",
+    "telefon", "android", "kliknij w", "wpisz na ekran", "ustawienia androida", "dostępnoś", "dostepnos",
     "ciszej", "ścisz", "scisz", "podgłośnij", "podglosnij", "głośność", "glosnosc", "wycisz",
     "tryb cichy", "wibracj", "latark", "przeczytaj sms", "ostatnie sms", "smsy", "sms-y",
-    "w tle", "nasłuch w tle", "nasluch w tle", "wyszukaj w telefonie", "bateria w tle",
+    "w tle", "nasłuch w tle", "nasluch w tle", "wyszukaj w telefonie", "bateria w tle", "okienk",
   ],
   drive: [
     "dysk", "google drive", "gdrive", "jarvis_wiedza", "pliki na dysku", "dokumenty na dysku", "notatki z dysku", "baza wiedzy na dysku",
@@ -258,3 +259,19 @@ export function selectToolsForLocalWindow(
   }
   return picked;
 }
+
+/**
+ * Pure: dobór narzędzi dla serwera Google Colab GPU (limit <= 64 funkcji OpenAI w JARVIS_COLAB_LIVE_PHONE).
+ * - Zwykła rozmowa / powitanie bez słów akcji -> [] (0 narzutu tokenów i 0 opóźnień na Colabie).
+ * - Komenda zadaniowa / systemowa / głosowa -> dopasowane grupy domenowe + MCP + rdzeń, maks. 64 funkcje.
+ */
+export function selectToolsForColabGpu(
+  query: string,
+  defs: ToolDef[],
+  systemChars = 0,
+  maxTools = 64,
+): ToolDef[] {
+  const cap = Math.max(1, Math.min(64, Math.floor(maxTools)));
+  return selectToolsForLocalWindow(query, defs, 16384, systemChars).slice(0, cap);
+}
+

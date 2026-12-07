@@ -5,6 +5,12 @@ Format wg [Keep a Changelog]. Sekcja „Unreleased" = bieżący branch
 
 ## [Unreleased]
 
+### Równoważność Google Colab GPU z Modalem & Pełne Narzędzia (ADR-0017)
+- **Odblokowane wywoływanie narzędzi AI (`tool_calls`) dla Google Colab (`src/lib/toolSelector.ts`, `src/lib/brain.ts`, `src/lib/providers/openai.ts`):**
+  - Usunięto twarde `tools = []` dla zapytań kierowanych do Google Colab GPU: nowa funkcja `selectToolsForColabGpu` przekazuje do `64` dopasowanych intencją narzędzi (m.in. `voice_confirm_popup`, `dual_cortex_execute`, `antigravity_k53_run`, `system_terminal`, `add_task`, `gmail_send`), zostawiając `0` narzutu dla luźnych powitań i zwykłej rozmowy oraz automatycznie ponawiając bez `tools`, gdy model bez cenzury (`uncensored`) na vLLM nie wspiera szablonu narzędzi.
+- **Natywne audio i mniejsze opóźnienia Colaba w serwerze Full-Duplex `:3230` (`live-voice/`):**
+  - `live-voice/server.mjs`, `asr.mjs`, `tts.mjs` i `llm.mjs` wykorzystują teraz aktywne `/v1/audio/transcriptions` (`colab_whisper_gpu`), `/v1/audio/speech` (`colab_remote_tts` + dekodowanie MP3 przez `ffmpeg` i barge-in), nagłówek `X-Colab-Token` oraz `enable_thinking: false` dla modeli Qwen3.
+
 ### Głosowy Auto-Klikacz Okienek („Potwierdzam → Akceptuj”) & Rozmowa na Żywo (ADR-0016)
 - **Zatwierdzanie dowolnych wyskakujących okien głosem (`src/lib/voicePopupClicker.ts`, `voiceConsent.ts`, `PermissionDialog.tsx`, `LiveOverlay.tsx`, `Dual-Cortex`):**
   - Słowa *„potwierdzam”*, *„akceptuj”*, *„akcept”*, *„zatwierdź”*, *„zaakceptuj”* zamykają i zatwierdzają zarówno wewnętrzne okna JARVISA (`PermissionDialog`, `OMNI-PILOT`, `Sentinel`, `:3230`), jak i zewnętrzne komunikaty systemowe Ubuntu (`AT-SPI2`) oraz Androida (`Accessibility` / `ADB`) — z bezwzględnym zachowaniem blokady `RiskGuard` na hasła i Polkit.

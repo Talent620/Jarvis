@@ -301,6 +301,9 @@ export function createLiveVoiceServer(opts = {}) {
     cuMeasurement: "unknown",
     cuLimit: null,
     cuRatePerHour: null,
+    voiceTts: false,
+    voiceAsr: false,
+    ttsVoice: "pl-PL-MarekNeural",
     connectedAt: null,
     apiKey: "",
   };
@@ -316,6 +319,9 @@ export function createLiveVoiceServer(opts = {}) {
       cuMeasurement: colabRuntime.cuMeasurement,
       cuLimit: colabRuntime.cuLimit,
       cuRatePerHour: colabRuntime.cuRatePerHour,
+      voiceTts: colabRuntime.voiceTts,
+      voiceAsr: colabRuntime.voiceAsr,
+      ttsVoice: colabRuntime.ttsVoice,
       connectedAt: colabRuntime.connectedAt,
       hasToken: Boolean(colabRuntime.apiKey),
     };
@@ -610,6 +616,9 @@ export function createLiveVoiceServer(opts = {}) {
           cuMeasurement: typeof probe.data?.cu_spent_estimated === "number" || (probe.data?.cu_measurement == null && typeof probe.data?.cu_spent === "number") ? "estimated" : "unknown",
           cuLimit: typeof probe.data?.cu_limit === "number" ? probe.data.cu_limit : null,
           cuRatePerHour: typeof probe.data?.cu_rate_per_hour_estimated === "number" ? probe.data.cu_rate_per_hour_estimated : null,
+          voiceTts: probe.data?.voice_tts === true,
+          voiceAsr: probe.data?.voice_asr === true,
+          ttsVoice: String(probe.data?.tts_voice || "pl-PL-MarekNeural").trim() || "pl-PL-MarekNeural",
           connectedAt: new Date().toISOString(),
           apiKey,
         };
@@ -639,6 +648,9 @@ export function createLiveVoiceServer(opts = {}) {
           cuMeasurement: "unknown",
           cuLimit: null,
           cuRatePerHour: null,
+          voiceTts: false,
+          voiceAsr: false,
+          ttsVoice: "pl-PL-MarekNeural",
           connectedAt: null,
           apiKey: "",
         };
@@ -1235,6 +1247,14 @@ export function createLiveVoiceServer(opts = {}) {
             return ttsEngine.synthesizeSentenceStream(sentence, {
               signal: abortCtrl.signal,
               preferredEngine: preferredTtsEngine,
+              ...(colabRuntime.connected && colabRuntime.voiceTts
+                ? {
+                    remoteEndpoint: colabRuntime.endpoint,
+                    remoteToken: colabRuntime.apiKey,
+                    remoteProtocol: "colab",
+                    voice: colabRuntime.ttsVoice,
+                  }
+                : {}),
               onChunk: (pcmBuf) => {
                 if (abortCtrl.signal.aborted || turnId !== activeTurnId) return;
                 if (directMode) {
@@ -1362,6 +1382,14 @@ export function createLiveVoiceServer(opts = {}) {
         const tRes = await ttsEngine.synthesizeSentenceStream(clean, {
           signal,
           preferredEngine: preferredTtsEngine,
+          ...(colabRuntime.connected && colabRuntime.voiceTts
+            ? {
+                remoteEndpoint: colabRuntime.endpoint,
+                remoteToken: colabRuntime.apiKey,
+                remoteProtocol: "colab",
+                voice: colabRuntime.ttsVoice,
+              }
+            : {}),
           onChunk: (pcmBuf) => {
             directAudioBytes += pcmBuf.length;
             sendAudioChunk(turnId, 24000, pcmBuf);
@@ -1443,7 +1471,17 @@ export function createLiveVoiceServer(opts = {}) {
               const hint = pendingHintText;
               pendingHintText = null;
               const seq = ++asrSeq;
-              const asr = await asrEngine.transcribe(ev.pcm, { sampleRate: 16000, hintText: hint });
+              const asr = await asrEngine.transcribe(ev.pcm, {
+                sampleRate: 16000,
+                hintText: hint,
+                ...(colabRuntime.connected && colabRuntime.voiceAsr
+                  ? {
+                      remoteAsrUrl: colabRuntime.endpoint,
+                      remoteAsrToken: colabRuntime.apiKey,
+                      remoteProtocol: "colab",
+                    }
+                  : {}),
+              });
               if (seq !== asrSeq || ws.readyState !== ws.OPEN) return;
               if (asr.text) {
                 processUtterance(asr.text, { asrMs: asr.latencyMs, vadMs: ev.vadLatencyMs, asrEngineName: asr.engine }).catch((err) => {

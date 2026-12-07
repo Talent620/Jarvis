@@ -286,7 +286,7 @@ async function streamOpenAICompatible({
       method: "POST",
       headers: {
         "content-type": "application/json",
-        ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
+        ...(apiKey ? { authorization: `Bearer ${apiKey}`, "x-colab-token": apiKey } : {}),
       },
       body: JSON.stringify({
         model,
@@ -294,6 +294,7 @@ async function streamOpenAICompatible({
         stream: true,
         temperature: options.temperature ?? 0.35,
         max_tokens: options.num_predict ?? 320,
+        ...(/qwen3/i.test(model || "") ? { chat_template_kwargs: { enable_thinking: false } } : {}),
       }),
       signal: watchdog.signal,
     });

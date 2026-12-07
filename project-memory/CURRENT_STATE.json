@@ -1,41 +1,34 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-06T23:19:54.544Z",
+  "generatedAt": "2026-12-07T00:14:59.807Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "5bd9b938e402ee3a044c6da7b9c3ccc1394679ba",
-    "shortCommit": "5bd9b93",
+    "commit": "40440784d1061e0dbe267982478a4f14d891166c",
+    "shortCommit": "4044078",
     "branch": "feat/dual-cortex-voice-os",
     "dirty": true,
     "changes": [
       "M CHANGELOG.md",
-      " M live-voice/dual-cortex/executor.mjs",
-      " M live-voice/dual-cortex/world-state.mjs",
+      " M live-voice/asr.mjs",
+      " M live-voice/llm.mjs",
       " M live-voice/server.mjs",
+      " M live-voice/tts.mjs",
       " M project-memory/CURRENT_STATE.json",
       " M project-memory/CURRENT_STATE.md",
       " M project-memory/reports/build.json",
       " M project-memory/reports/lint.json",
       " M project-memory/reports/secret-scan.json",
       " M project-memory/reports/test.json",
-      " M src/App.tsx",
-      " M src/components/LiveOverlay.tsx",
-      " M src/components/PermissionDialog.tsx",
+      " M src/lib/brain.ts",
       " M src/lib/changelog.ts",
-      " M src/lib/liveVoice.ts",
-      " M src/lib/omniPilot.ts",
-      " M src/lib/omniReflex.ts",
-      " M src/lib/permissions.ts",
-      " M src/lib/tools.ts",
-      " M src/lib/voiceConsent.ts",
-      " M src/lib/voiceLoop.ts",
-      "?? project-memory/decisions/ADR-0016-voice-popup-auto-accept-and-live-priority.md",
-      "?? project-memory/events/20261206T231954232Z-antigravity-voice-popup-auto-accept-and-live-priority.json",
-      "?? src/lib/voicePopupClicker.ts",
-      "?? tests/voicePopupAutoAccept.test.ts"
+      " M src/lib/providers/openai.ts",
+      " M src/lib/toolSelector.ts",
+      "?? project-memory/decisions/ADR-0017-colab-full-parity-and-unrestricted-tools.md",
+      "?? project-memory/events/20261207T001459546Z-antigravity-colab-full-parity-and-unrestricted-tools.json",
+      "?? tests/colabModalParityAndPermissions.test.ts"
     ],
-    "worktreeFingerprint": "8a4804790d303f582dfee606527223e410d4c5c64a265d048f6d61589ab9fda2"
+    "worktreeFingerprint": "a0cf5dab840b2bbb6ebe5cb2ec260745669228f46482d75e5db4bb15dff948e8"
   },
   "repository": {
     "status": "OK",
@@ -57,15 +50,15 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 426
+      "files": 427
     },
     {
       "dir": "src/lib",
-      "files": 355
+      "files": 356
     },
     {
       "dir": "project-memory",
-      "files": 113
+      "files": 115
     },
     {
       "dir": "src/components",
@@ -532,6 +525,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "4044078",
+      "date": "2026-12-06T23:20:01Z",
+      "subject": "feat(voice): voice popup auto-accept clicker and expanded Live autonomy (ADR-0016)"
+    },
+    {
       "hash": "5bd9b93",
       "date": "2026-12-06T22:45:16Z",
       "subject": "feat(permissions): owner UNRESTRICTED zero-click autonomy across UI, desktop, Android & Live Voice (ADR-0015)"
@@ -575,20 +573,15 @@
       "hash": "99414ac",
       "date": "2026-12-05T21:30:09+01:00",
       "subject": "Save JARVIS Cloud Control and Colab progress"
-    },
-    {
-      "hash": "bfd7ef6",
-      "date": "2026-12-04T14:14:15Z",
-      "subject": "feat(live): glosowe narzedzie sync_google_keys do odswiezania kluczy z konta Google"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-06T23:11:52.777Z",
-      "commit": "5bd9b938e402ee3a044c6da7b9c3ccc1394679ba",
-      "logPath": "project-memory/reports/logs/secret-scan-20261206T231152Z.log",
+      "finishedAt": "2026-12-07T00:06:43.148Z",
+      "commit": "40440784d1061e0dbe267982478a4f14d891166c",
+      "logPath": "project-memory/reports/logs/secret-scan-20261207T000642Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
@@ -599,9 +592,9 @@
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-06T23:12:23.401Z",
-      "commit": "5bd9b938e402ee3a044c6da7b9c3ccc1394679ba",
-      "logPath": "project-memory/reports/logs/lint-20261206T231152Z.log",
+      "finishedAt": "2026-12-07T00:07:16.345Z",
+      "commit": "40440784d1061e0dbe267982478a4f14d891166c",
+      "logPath": "project-memory/reports/logs/lint-20261207T000643Z.log",
       "summary": {
         "problems": null
       },
@@ -612,12 +605,12 @@
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-06T23:18:50.653Z",
-      "commit": "5bd9b938e402ee3a044c6da7b9c3ccc1394679ba",
-      "logPath": "project-memory/reports/logs/test-20261206T231223Z.log",
+      "finishedAt": "2026-12-07T00:13:53.079Z",
+      "commit": "40440784d1061e0dbe267982478a4f14d891166c",
+      "logPath": "project-memory/reports/logs/test-20261207T000716Z.log",
       "summary": {
-        "testFiles": "Test Files  421 passed (421)",
-        "tests": "Tests  3604 passed (3604)"
+        "testFiles": "Test Files  422 passed (422)",
+        "tests": "Tests  3609 passed (3609)"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -626,11 +619,11 @@
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-06T23:19:44.850Z",
-      "commit": "5bd9b938e402ee3a044c6da7b9c3ccc1394679ba",
-      "logPath": "project-memory/reports/logs/build-20261206T231850Z.log",
+      "finishedAt": "2026-12-07T00:14:51.649Z",
+      "commit": "40440784d1061e0dbe267982478a4f14d891166c",
+      "logPath": "project-memory/reports/logs/build-20261207T001353Z.log",
       "summary": {
-        "built": "built in 17.98s"
+        "built": "built in 19.03s"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -791,10 +784,18 @@
     ]
   },
   "events": {
-    "total": 87,
-    "valid": 87,
+    "total": 88,
+    "valid": 88,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261207T001459546Z-antigravity-colab-full-parity-and-unrestricted-tools.json",
+        "timestamp": "2026-12-07T00:14:59.546Z",
+        "agent": "antigravity",
+        "taskId": "colab-full-parity-and-unrestricted-tools",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Opcjonalny test głosowy z żywym tunelem Google Colab GPU i serwerem :3230"
+      },
       {
         "file": "project-memory/events/20261206T231954232Z-antigravity-voice-popup-auto-accept-and-live-priority.json",
         "timestamp": "2026-12-06T23:19:54.232Z",
@@ -866,20 +867,12 @@
         "taskId": "cloud-desktop-autostart-and-recovery",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Po autoryzacji zalogować konto Google w Colab, uruchomić notebook i sparować worker; po konfiguracji Tailscale na laptopie i S22 włączyć prywatny Serve. W spokojnym środowisku osobno ponowić pełny zestaw testów."
-      },
-      {
-        "file": "project-memory/events/20261205T013620065Z-codex-jarvis-cloud-desktop-continuation.json",
-        "timestamp": "2026-12-05T01:36:20.065Z",
-        "agent": "codex",
-        "taskId": "jarvis-cloud-desktop-continuation",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Po uzyskaniu logowania Google uruchomić notebook i sparować worker; po skonfigurowaniu tailnetu uruchomić serve-private; ponowić pełny zestaw w spokojnym środowisku."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261206T231954232Z-antigravity-voice-popup-auto-accept-and-live-priority.json",
-    "text": "Opcjonalny test manualny na fizycznej maszynie Ubuntu i telefonie Android w sesji Live Voice"
+    "from": "project-memory/events/20261207T001459546Z-antigravity-colab-full-parity-and-unrestricted-tools.json",
+    "text": "Opcjonalny test głosowy z żywym tunelem Google Colab GPU i serwerem :3230"
   },
   "decisions": [
     {
@@ -961,8 +954,13 @@
       "file": "project-memory/decisions/ADR-0016-voice-popup-auto-accept-and-live-priority.md",
       "title": "ADR-0016 — Głosowy Auto-Klikacz Okienek („Potwierdzam → Akceptuj”) i Priorytet Rozmowy na Żywo",
       "status": "proposed"
+    },
+    {
+      "file": "project-memory/decisions/ADR-0017-colab-full-parity-and-unrestricted-tools.md",
+      "title": "ADR-0017 — Równoważność Google Colab GPU z Modalem (Pełne Narzędzia i Rozmowa `:3230`)",
+      "status": "proposed"
     }
   ],
   "failedAttempts": 9,
-  "integrity": "24d5b533003040acd65884f69e29a121dabd8d54c931388324fadd4c4cb1cc7e"
+  "integrity": "86954a015be6b6023c5f608248ad7d2c522fc9623440a2ab1dbdf082d176f586"
 }
