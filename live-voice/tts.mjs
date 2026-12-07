@@ -619,9 +619,11 @@ export function createTtsEngine(ttsConfig = {}, runtimeOpts = {}) {
     const baseOrder = ttsConfig.preferred_order || ["piper_local", "colab_remote_tts", "elevenlabs_stream", "espeak_ng_local", "builtin_pcm"];
     const order = preferredEngine && preferredEngine !== "auto"
       ? [preferredEngine, "builtin_pcm"]
-      : (dynEndpoint && remoteProtocol === "colab"
-          ? ["colab_remote_tts", ...baseOrder.filter((a) => a !== "colab_remote_tts")]
-          : baseOrder);
+      : (dynEndpoint && remoteProtocol === "modal"
+          ? ["modal_voice_tts", ...baseOrder.filter((a) => a !== "modal_voice_tts" && a !== "colab_remote_tts")]
+          : (dynEndpoint && remoteProtocol === "colab"
+              ? ["colab_remote_tts", ...baseOrder.filter((a) => a !== "colab_remote_tts")]
+              : baseOrder));
 
     for (const adapter of order) {
       if (signal?.aborted) break;

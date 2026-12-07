@@ -2801,7 +2801,16 @@ export default function App() {
                       const remPct = colabUsage.balanceSource === "configured_budget" && colabUsage.config.totalPoolCu > 0 && colabUsage.remainingPoolCu !== null
                         ? Math.max(0, Math.min(100, Math.round((colabUsage.remainingPoolCu / colabUsage.config.totalPoolCu) * 100)))
                         : 0;
-                      const barColor = colabUsage.balanceSource !== "configured_budget" ? "var(--muted)" : remPct <= 10 ? "var(--danger,#ff6b6b)" : remPct <= 25 ? "var(--gold)" : "var(--ok,#22c55e)";
+                      const barColor =
+                        colabUsage.balanceSource === "cli_real"
+                          ? (colabUsage.envelopes?.realAccountBalance.stale ? "var(--gold)" : "var(--ok,#22c55e)")
+                          : colabUsage.balanceSource !== "configured_budget"
+                            ? "var(--muted)"
+                            : remPct <= 10
+                              ? "var(--danger,#ff6b6b)"
+                              : remPct <= 25
+                                ? "var(--gold)"
+                                : "var(--ok,#22c55e)";
                       const rate = colabStatus.cuRatePerHour || colabUsage.activeRateCuPerHour;
                       const hrsLeft = colabUsage.remainingPoolCu !== null && rate > 0 ? Math.round((colabUsage.remainingPoolCu / rate) * 10) / 10 : colabUsage.activeGpuHoursLeft;
                       const idleStopMin = colabStatus.idleStopMin ?? colabUsage.config.idleShutdownMinutes ?? 20;
@@ -2811,11 +2820,19 @@ export default function App() {
                         colabStatus.idleMin != null &&
                         idleStopMin > 0 &&
                         colabStatus.idleMin >= Math.max(5, idleStopMin - 5);
+                      const balanceHeading =
+                        colabUsage.balanceSource === "cli_real"
+                          ? (colabUsage.envelopes?.realAccountBalance.stale ? "Saldo konta CLI (nieświeże):" : "Rzeczywiste saldo (CLI):")
+                          : colabUsage.balanceSource === "manual"
+                            ? "Saldo wpisane ręcznie:"
+                            : colabUsage.balanceSource === "configured_budget"
+                              ? "Pozostały lokalny budżet:"
+                              : "Saldo konta nieznane:";
                       return (
                         <div className="journal-card" style={{ padding: "9px 11px", marginTop: 8, marginBottom: 6 }}>
                           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 6, fontSize: 12 }}>
                             <span style={{ whiteSpace: "nowrap" }}>
-                              ⚡ <b>{colabUsage.balanceSource === "manual" ? "Saldo wpisane ręcznie:" : colabUsage.balanceSource === "configured_budget" ? "Pozostały lokalny budżet:" : "Saldo konta nieznane:"}</b>{" "}
+                              ⚡ <b>{balanceHeading}</b>{" "}
                               <b className="num-tab" style={{ color: barColor }}>{colabUsage.remainingPoolCu ?? "—"} CU</b>
                             </span>
                             <div style={{ display: "flex", gap: 4, alignItems: "center", flexWrap: "nowrap" }}>

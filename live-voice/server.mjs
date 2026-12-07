@@ -13,6 +13,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,6 +27,20 @@ import { createVoiceToolBridge } from "./tools.mjs";
 import { createTtsEngine } from "./tts.mjs";
 import { StreamingVad } from "./vad.mjs";
 import { createDualCortexEngine } from "./dual-cortex/index.mjs";
+
+const requireFromHere = createRequire(import.meta.url);
+let defaultColabAuto = null;
+let defaultKaggleBridge = null;
+try {
+  defaultColabAuto = requireFromHere("../electron/colab-auto.cjs");
+} catch {
+  defaultColabAuto = null;
+}
+try {
+  defaultKaggleBridge = requireFromHere("../electron/kaggle-bridge.cjs");
+} catch {
+  defaultKaggleBridge = null;
+}
 
 const VERSION = "1.1.0";
 const MAX_BODY_BYTES = 2_000_000;
@@ -290,6 +305,9 @@ export function createLiveVoiceServer(opts = {}) {
   );
 
   let profilesConfig = loadVoiceProfiles(profilesPath);
+  const colabCliBridge = opts.colabCliBridge || defaultColabAuto;
+  const kaggleCliBridge = opts.kaggleCliBridge || defaultKaggleBridge;
+
   // Stan aktywnego interaktywnego GPU Google Colab — wyłącznie w pamięci RAM (nigdy na dysku / w Git!)
   let colabRuntime = {
     connected: false,
@@ -305,6 +323,21 @@ export function createLiveVoiceServer(opts = {}) {
     voiceAsr: false,
     ttsVoice: "pl-PL-MarekNeural",
     connectedAt: null,
+    apiKey: "",
+  };
+
+  // Stan aktywnego Modal Brain + Modal Voice (serverless GPU full-duplex z 6 grudnia 2026) — wyłącznie w RAM!
+  let modalRuntime = {
+    connected: false,
+    brainEndpoint: "",
+    voiceEndpoint: "",
+    model: "",
+    gpu: "",
+    voiceTts: false,
+    voiceAsr: false,
+    ttsVoice: "pl-PL-MarekNeural",
+    connectedAt: null,
+    latencyMs: null,
     apiKey: "",
   };
 
@@ -325,6 +358,46 @@ export function createLiveVoiceServer(opts = {}) {
       connectedAt: colabRuntime.connectedAt,
       hasToken: Boolean(colabRuntime.apiKey),
     };
+  }
+
+  function publicModalState() {
+    return {
+      connected: modalRuntime.connected,
+      brainEndpoint: modalRuntime.brainEndpoint,
+      voiceEndpoint: modalRuntime.voiceEndpoint,
+      model: modalRuntime.model,
+      gpu: modalRuntime.gpu,
+      voiceTts: modalRuntime.voiceTts,
+      voiceAsr: modalRuntime.voiceAsr,
+      ttsVoice: modalRuntime.ttsVoice,
+      connectedAt: modalRuntime.connectedAt,
+      latencyMs: modalRuntime.latencyMs,
+      hasToken: Boolean(modalRuntime.apiKey),
+    };
+  }
+
+  function resolveActiveRemoteVoice() {
+    if (modalRuntime.connected && modalRuntime.voiceEndpoint) {
+      return {
+        remoteAsrUrl: modalRuntime.voiceAsr ? modalRuntime.voiceEndpoint : "",
+        remoteAsrToken: modalRuntime.apiKey,
+        remoteEndpoint: modalRuntime.voiceTts ? modalRuntime.voiceEndpoint : "",
+        remoteToken: modalRuntime.apiKey,
+        remoteProtocol: "modal",
+        voice: modalRuntime.ttsVoice,
+      };
+    }
+    if (colabRuntime.connected && colabRuntime.endpoint) {
+      return {
+        remoteAsrUrl: colabRuntime.voiceAsr ? colabRuntime.endpoint : "",
+        remoteAsrToken: colabRuntime.apiKey,
+        remoteEndpoint: colabRuntime.voiceTts ? colabRuntime.endpoint : "",
+        remoteToken: colabRuntime.apiKey,
+        remoteProtocol: "colab",
+        voice: colabRuntime.ttsVoice,
+      };
+    }
+    return null;
   }
 
   function sanitizeManualOverride(ov) {
@@ -367,6 +440,67 @@ export function createLiveVoiceServer(opts = {}) {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  async function probeModalRuntime({ brainEndpoint, voiceEndpoint, apiKey }) {
+    if (typeof opts.modalHealthProbe === "function") {
+      return opts.modalHealthProbe({ brainEndpoint, voiceEndpoint, apiKey });
+    }
+    const cleanBrain = String(brainEndpoint || "").trim().replace(/\/+$/, "").replace(/\/v1$/i, "");
+    const cleanVoice = String(voiceEndpoint || "").trim().replace(/\/+$/, "").replace(/\/v1\/(?:stt|tts|duplex)$/i, "");
+    let detectedModel = "";
+    let detectedGpu = "";
+    let brainOk = false;
+    let voiceOk = false;
+    const t0 = performance.now();
+
+    if (cleanBrain) {
+      const headers = apiKey ? { authorization: `Bearer ${apiKey}` } : {};
+      for (const pathTry of ["/health", "/v1/models"]) {
+        try {
+          const r = await fetch(`${cleanBrain}${pathTry}`, {
+            headers,
+            redirect: "manual",
+            signal: AbortSignal.timeout(5000),
+          });
+          if (r.ok) {
+            brainOk = true;
+            const d = await r.json().catch(() => null);
+            if (d?.model) detectedModel = String(d.model);
+            else if (Array.isArray(d?.data) && d.data[0]?.id) detectedModel = String(d.data[0].id);
+            if (d?.gpu) detectedGpu = String(d.gpu);
+            break;
+          }
+        } catch {
+          /* spróbuj kolejny endpoint */
+        }
+      }
+      if (!brainOk) {
+        return { ok: false, error: `Modal Brain nie odpowiada pod ${cleanBrain} (/health ani /v1/models).` };
+      }
+    }
+
+    if (cleanVoice) {
+      try {
+        const rv = await fetch(`${cleanVoice}/health`, {
+          headers: apiKey ? { authorization: `Bearer ${apiKey}` } : {},
+          redirect: "manual",
+          signal: AbortSignal.timeout(4000),
+        });
+        voiceOk = rv.ok;
+      } catch {
+        voiceOk = false;
+      }
+    }
+
+    return {
+      ok: Boolean(brainOk || voiceOk),
+      latencyMs: Math.round(performance.now() - t0),
+      model: detectedModel,
+      gpu: detectedGpu,
+      voiceAsr: voiceOk,
+      voiceTts: voiceOk,
+    };
   }
 
   const memoryStore = createLiveMemoryStore({ dbPath, chromaUrl: opts.chromaUrl || process.env.CHROMA_URL });
@@ -464,6 +598,7 @@ export function createLiveVoiceServer(opts = {}) {
         activeMode: profilesConfig.active_mode || "auto",
         profilesSource: profilesConfig.source || "local_default",
         colab: publicColabState(),
+        modal: publicModalState(),
         hardware: probeHardwareMetrics(),
         memory: memoryStore.stats(),
         asr: asrEngine.capabilities,
@@ -507,6 +642,7 @@ export function createLiveVoiceServer(opts = {}) {
           siteosPort: 3210,
         },
         colab: publicColabState(),
+        modal: publicModalState(),
       });
     }
 
@@ -518,10 +654,15 @@ export function createLiveVoiceServer(opts = {}) {
       if (req.method === "GET" && pathname === "/api/profiles") {
         const prevOverride = profilesConfig.manual_model_override;
         profilesConfig = loadVoiceProfiles(profilesPath);
-        if (colabRuntime.connected && prevOverride) {
+        if ((colabRuntime.connected || modalRuntime.connected) && prevOverride) {
           profilesConfig.manual_model_override = prevOverride;
         }
-        return replyJson(req, res, 200, { ok: true, config: sanitizeProfilesConfig(profilesConfig), colab: publicColabState() });
+        return replyJson(req, res, 200, {
+          ok: true,
+          config: sanitizeProfilesConfig(profilesConfig),
+          colab: publicColabState(),
+          modal: publicModalState(),
+        });
       }
 
       if (req.method === "POST" && pathname === "/api/profiles/mode") {
@@ -735,6 +876,204 @@ export function createLiveVoiceServer(opts = {}) {
         }
       }
 
+      const requireLoopbackCli = () => {
+        const remoteAddr = typeof opts.resolveRemoteAddress === "function"
+          ? opts.resolveRemoteAddress(req)
+          : req.socket?.remoteAddress;
+        if (!isLoopbackAddress(remoteAddr)) {
+          replyJson(req, res, 403, {
+            ok: false,
+            error: "Endpointy CLI (Colab/Kaggle) są ograniczone wyłącznie do hosta loopback (127.0.0.1).",
+          });
+          return false;
+        }
+        return true;
+      };
+
+      if (req.method === "GET" && pathname === "/api/colab/cli-usage") {
+        if (!requireLoopbackCli()) return;
+        if (!colabCliBridge?.colabCliUsage) {
+          return replyJson(req, res, 501, { ok: false, installed: false, error: "Brak mostka colab-auto.cjs." });
+        }
+        const snap = await colabCliBridge.colabCliUsage();
+        return replyJson(req, res, 200, snap);
+      }
+
+      if (req.method === "GET" && pathname === "/api/colab/cli-sessions") {
+        if (!requireLoopbackCli()) return;
+        if (!colabCliBridge?.colabCliListSessions) {
+          return replyJson(req, res, 501, { ok: false, sessions: [], error: "Brak mostka colab-auto.cjs." });
+        }
+        const sess = await colabCliBridge.colabCliListSessions();
+        return replyJson(req, res, 200, sess);
+      }
+
+      if (req.method === "GET" && pathname === "/api/kaggle/status") {
+        if (!requireLoopbackCli()) return;
+        if (!kaggleCliBridge?.kaggleStatus) {
+          return replyJson(req, res, 501, { ok: false, installed: false, error: "Brak mostka kaggle-bridge.cjs." });
+        }
+        const st = await kaggleCliBridge.kaggleStatus();
+        return replyJson(req, res, 200, st);
+      }
+
+      if (req.method === "POST" && pathname === "/api/kaggle/jobs") {
+        if (!requireLoopbackCli()) return;
+        if (!kaggleCliBridge?.kagglePushJob) {
+          return replyJson(req, res, 501, { ok: false, error: "Brak mostka kaggle-bridge.cjs." });
+        }
+        const body = await readJsonBody(req);
+        const resPush = await kaggleCliBridge.kagglePushJob(body);
+        return replyJson(req, res, resPush?.ok ? 200 : 400, resPush);
+      }
+
+      if (req.method === "GET" && pathname === "/api/kaggle/jobs/status") {
+        if (!requireLoopbackCli()) return;
+        if (!kaggleCliBridge?.kaggleGetJobStatus) {
+          return replyJson(req, res, 501, { ok: false, status: "unknown", error: "Brak mostka kaggle-bridge.cjs." });
+        }
+        const slug = String(urlObj.searchParams.get("slug") || "").trim();
+        const st = await kaggleCliBridge.kaggleGetJobStatus(slug);
+        return replyJson(req, res, st?.ok ? 200 : 400, st);
+      }
+
+      if (req.method === "POST" && pathname === "/api/kaggle/jobs/output") {
+        if (!requireLoopbackCli()) return;
+        if (!kaggleCliBridge?.kaggleDownloadOutput) {
+          return replyJson(req, res, 501, { ok: false, files: [], error: "Brak mostka kaggle-bridge.cjs." });
+        }
+        const body = await readJsonBody(req);
+        const dl = await kaggleCliBridge.kaggleDownloadOutput(body.slug, body.destDir);
+        return replyJson(req, res, dl?.ok ? 200 : 400, dl);
+      }
+
+      if (req.method === "GET" && pathname === "/api/modal/status") {
+        return replyJson(req, res, 200, { ok: true, modal: publicModalState() });
+      }
+
+      if (req.method === "POST" && pathname === "/api/modal/connect") {
+        const body = await readJsonBody(req);
+        const rawBrain = String(body.brainUrl || body.url || body.endpoint || "").trim();
+        const rawVoice = String(body.voiceUrl || "").trim();
+        const modalToken = String(body.token || body.apiKey || "").trim();
+        const cleanBrain = rawBrain.replace(/\/+$/, "").replace(/\/v1(?:\/chat\/completions)?$/i, "");
+        const cleanVoice = rawVoice.replace(/\/+$/, "").replace(/\/v1\/(?:stt|tts|duplex)$/i, "");
+        if (!cleanBrain && !cleanVoice) {
+          return replyJson(req, res, 400, { ok: false, error: "Podaj `brainUrl` lub `voiceUrl` do połączenia Modal Live." });
+        }
+        if ((cleanBrain && isForbiddenEndpointUrl(cleanBrain)) || (cleanVoice && isForbiddenEndpointUrl(cleanVoice))) {
+          return replyJson(req, res, 400, { ok: false, error: "Odrzucono zablokowany adres endpointu Modal." });
+        }
+        const probe = body.verify === false
+          ? { ok: true, latencyMs: 0, model: body.model || "", gpu: body.gpu || "Modal L4/A100", voiceAsr: Boolean(cleanVoice), voiceTts: Boolean(cleanVoice) }
+          : await probeModalRuntime({ brainEndpoint: cleanBrain, voiceEndpoint: cleanVoice, apiKey: modalToken });
+        if (!probe?.ok) {
+          return replyJson(req, res, 502, { ok: false, error: redactSecrets(probe?.error || "Modal Live niedostępny.") });
+        }
+        const resolvedModel = String(body.model || probe.model || "qwen3-32b-awq").trim();
+        modalRuntime = {
+          connected: true,
+          brainEndpoint: cleanBrain,
+          voiceEndpoint: cleanVoice,
+          model: resolvedModel,
+          gpu: String(body.gpu || probe.gpu || "Modal Serverless GPU"),
+          voiceTts: Boolean(cleanVoice && (probe.voiceTts !== false)),
+          voiceAsr: Boolean(cleanVoice && (probe.voiceAsr !== false)),
+          ttsVoice: String(body.ttsVoice || "pl-PL-MarekNeural").trim(),
+          connectedAt: Date.now(),
+          latencyMs: probe.latencyMs ?? null,
+          apiKey: modalToken,
+        };
+        if (cleanBrain) {
+          profilesConfig.manual_model_override = {
+            model: resolvedModel,
+            provider: "openai_compatible",
+            endpoint: `${cleanBrain}/v1`,
+            ...(modalToken ? { apiKey: modalToken } : {}),
+          };
+        }
+        lastMetrics.activeModel = resolvedModel;
+        lastMetrics.activeProvider = "modal";
+        return replyJson(req, res, 200, { ok: true, modal: publicModalState() });
+      }
+
+      if (req.method === "POST" && pathname === "/api/modal/disconnect") {
+        const wasModalUrl = modalRuntime.brainEndpoint && profilesConfig.manual_model_override?.endpoint?.startsWith(modalRuntime.brainEndpoint);
+        modalRuntime = {
+          connected: false,
+          brainEndpoint: "",
+          voiceEndpoint: "",
+          model: "",
+          gpu: "",
+          voiceTts: false,
+          voiceAsr: false,
+          ttsVoice: "pl-PL-MarekNeural",
+          connectedAt: null,
+          latencyMs: null,
+          apiKey: "",
+        };
+        if (wasModalUrl) {
+          profilesConfig.manual_model_override = null;
+          lastMetrics.activeModel = profilesConfig.profiles?.FAST?.model || "qwen3:4b-instruct-2507-q4_K_M";
+          lastMetrics.activeProvider = profilesConfig.profiles?.FAST?.provider || "ollama";
+        }
+        return replyJson(req, res, 200, { ok: true, modal: publicModalState() });
+      }
+
+      if (req.method === "POST" && pathname === "/api/sessions/import") {
+        const body = await readJsonBody(req);
+        const sid = String(body.sessionId || `live_${Date.now()}`).trim();
+        const title = String(body.title || body.activeGoal || "Sesja zaimportowana").slice(0, 120);
+        memoryStore.ensureSession(sid, { title });
+        const existingHist = memoryStore.getSessionHistory(sid, 120);
+        const existingKeys = new Set(existingHist.turns.map((t) => `${t.role}::${t.content}`));
+        let importedTurns = 0;
+        const incomingTurns = Array.isArray(body.turns) ? body.turns : [];
+        for (const t of incomingTurns) {
+          if (!t || typeof t !== "object") continue;
+          const role = t.role === "assistant" ? "assistant" : "user";
+          const content = String(t.content || "").trim();
+          if (!content) continue;
+          const k = `${role}::${content}`;
+          if (existingKeys.has(k)) continue;
+          existingKeys.add(k);
+          memoryStore.saveTurn(sid, {
+            role,
+            content,
+            spokenText: String(t.spokenText || content),
+            interrupted: Boolean(t.interrupted),
+            mode: String(t.mode || "AUTO"),
+            model: String(t.model || body.activeProvider || ""),
+          });
+          importedTurns += 1;
+        }
+        let importedFacts = 0;
+        const facts = [
+          ...(Array.isArray(body.memoryFacts) ? body.memoryFacts : []),
+          ...(body.activeGoal ? [`Cel sesji: ${String(body.activeGoal)}`] : []),
+          ...(body.summary ? [`Podsumowanie transferu kontekstu: ${String(body.summary)}`] : []),
+        ];
+        for (const f of facts) {
+          const textFact = String(f || "").trim();
+          if (textFact.length < 4) continue;
+          const item = memoryStore.addMemory({
+            category: "project",
+            key: `handoff_${sid.slice(0, 16)}`,
+            content: textFact,
+            importance: 0.85,
+            sourceSession: sid,
+          });
+          if (item) importedFacts += 1;
+        }
+        return replyJson(req, res, 200, {
+          ok: true,
+          sessionId: sid,
+          importedTurns,
+          importedFacts,
+          totalTurns: memoryStore.getSessionHistory(sid, 120).turns.length,
+        });
+      }
+
       if (req.method === "GET" && pathname === "/api/sessions") {
         return replyJson(req, res, 200, { ok: true, sessions: memoryStore.listSessions(30) });
       }
@@ -912,7 +1251,7 @@ export function createLiveVoiceServer(opts = {}) {
       client.isAlive = false;
       try { client.ping(); } catch { /* ignore */ }
     }
-  }, 30_000);
+  }, 15_000);
   heartbeatInterval.unref?.();
 
   server.on("upgrade", (req, socket, head) => {
@@ -933,7 +1272,7 @@ export function createLiveVoiceServer(opts = {}) {
   });
 
   wss.on("connection", (ws, _req, urlObj) => {
-    const sessionId = urlObj.searchParams.get("sessionId") || `live_${Date.now()}`;
+    let sessionId = urlObj.searchParams.get("sessionId") || `live_${Date.now()}`;
     memoryStore.ensureSession(sessionId);
     ws.isAlive = true;
     ws.on("pong", () => { ws.isAlive = true; });
@@ -1244,15 +1583,16 @@ export function createLiveVoiceServer(opts = {}) {
             if (abortCtrl.signal.aborted || turnId !== activeTurnId) {
               return { aborted: true, engine: usedTtsEngine, firstChunkMs: 0 };
             }
+            const remoteVoice = resolveActiveRemoteVoice();
             return ttsEngine.synthesizeSentenceStream(sentence, {
               signal: abortCtrl.signal,
               preferredEngine: preferredTtsEngine,
-              ...(colabRuntime.connected && colabRuntime.voiceTts
+              ...(remoteVoice && remoteVoice.remoteEndpoint
                 ? {
-                    remoteEndpoint: colabRuntime.endpoint,
-                    remoteToken: colabRuntime.apiKey,
-                    remoteProtocol: "colab",
-                    voice: colabRuntime.ttsVoice,
+                    remoteEndpoint: remoteVoice.remoteEndpoint,
+                    remoteToken: remoteVoice.remoteToken,
+                    remoteProtocol: remoteVoice.remoteProtocol,
+                    voice: remoteVoice.voice,
                   }
                 : {}),
               onChunk: (pcmBuf) => {
@@ -1379,15 +1719,16 @@ export function createLiveVoiceServer(opts = {}) {
       sendEvent({ type: "tts_start", turnId, sampleRate: 24000 });
       let directAudioBytes = 0;
       try {
+        const remoteVoice = resolveActiveRemoteVoice();
         const tRes = await ttsEngine.synthesizeSentenceStream(clean, {
           signal,
           preferredEngine: preferredTtsEngine,
-          ...(colabRuntime.connected && colabRuntime.voiceTts
+          ...(remoteVoice && remoteVoice.remoteEndpoint
             ? {
-                remoteEndpoint: colabRuntime.endpoint,
-                remoteToken: colabRuntime.apiKey,
-                remoteProtocol: "colab",
-                voice: colabRuntime.ttsVoice,
+                remoteEndpoint: remoteVoice.remoteEndpoint,
+                remoteToken: remoteVoice.remoteToken,
+                remoteProtocol: remoteVoice.remoteProtocol,
+                voice: remoteVoice.voice,
               }
             : {}),
           onChunk: (pcmBuf) => {
@@ -1444,6 +1785,7 @@ export function createLiveVoiceServer(opts = {}) {
       profiles: profilesConfig.profiles,
       colabBenchmark: profilesConfig.colab_benchmark,
       colab: publicColabState(),
+      modal: publicModalState(),
       restoredTurns: restored.turns,
       summary: restored.session.summary || "",
       memory: memoryStore.stats(),
@@ -1471,14 +1813,15 @@ export function createLiveVoiceServer(opts = {}) {
               const hint = pendingHintText;
               pendingHintText = null;
               const seq = ++asrSeq;
+              const remoteVoiceAsr = resolveActiveRemoteVoice();
               const asr = await asrEngine.transcribe(ev.pcm, {
                 sampleRate: 16000,
                 hintText: hint,
-                ...(colabRuntime.connected && colabRuntime.voiceAsr
+                ...(remoteVoiceAsr && remoteVoiceAsr.remoteAsrUrl
                   ? {
-                      remoteAsrUrl: colabRuntime.endpoint,
-                      remoteAsrToken: colabRuntime.apiKey,
-                      remoteProtocol: "colab",
+                      remoteAsrUrl: remoteVoiceAsr.remoteAsrUrl,
+                      remoteAsrToken: remoteVoiceAsr.remoteAsrToken,
+                      remoteProtocol: remoteVoiceAsr.remoteProtocol,
                     }
                   : {}),
               });
@@ -1624,7 +1967,18 @@ export function createLiveVoiceServer(opts = {}) {
               const hint = pendingHintText;
               pendingHintText = null;
               const seq = ++asrSeq;
-              const asr = await asrEngine.transcribe(flushed.pcm, { sampleRate: 16000, hintText: hint });
+              const remoteVoiceAsr = resolveActiveRemoteVoice();
+              const asr = await asrEngine.transcribe(flushed.pcm, {
+                sampleRate: 16000,
+                hintText: hint,
+                ...(remoteVoiceAsr && remoteVoiceAsr.remoteAsrUrl
+                  ? {
+                      remoteAsrUrl: remoteVoiceAsr.remoteAsrUrl,
+                      remoteAsrToken: remoteVoiceAsr.remoteAsrToken,
+                      remoteProtocol: remoteVoiceAsr.remoteProtocol,
+                    }
+                  : {}),
+              });
               if (seq !== asrSeq || ws.readyState !== ws.OPEN) return;
               if (asr.text) {
                 processUtterance(asr.text, { asrMs: asr.latencyMs, vadMs: flushed.vadLatencyMs, asrEngineName: asr.engine }).catch((err) => {
@@ -1671,6 +2025,23 @@ export function createLiveVoiceServer(opts = {}) {
               asrMs: 0,
             }).catch((err) => {
               sendEvent({ type: "error", message: redactSecrets(err instanceof Error ? err.message : String(err)) });
+            });
+            break;
+          }
+
+          case "session.resume":
+          case "session_resume": {
+            const targetSid = String(msg.sessionId || sessionId || "").trim();
+            if (targetSid) sessionId = targetSid;
+            memoryStore.ensureSession(sessionId, { title: String(msg.title || "Sesja wznowiona") });
+            const resumeHist = memoryStore.getSessionHistory(sessionId, 40);
+            sendEvent({
+              type: "session_resumed",
+              sessionId,
+              restoredTurns: resumeHist.turns,
+              summary: resumeHist.session.summary || "",
+              colab: publicColabState(),
+              modal: publicModalState(),
             });
             break;
           }

@@ -39,6 +39,7 @@ export const JARVIS_MODULES = [
   "Antigravity K53 w JARVIS (emulacja QEMU dla CPU bez AVX/AES/PCLMULQDQ jak ASUS K53TK + limit RAM + sterowanie laptopem MCP jarvis-laptop)",
   "JARVIS Dual-Cortex (autonomiczne sterowanie Ubuntu 24.04 Wayland/X11/AT-SPI2/DBus/PipeWire + Android WS Peer RPC/ADB, wspólny schowek/transfer i korekta kursu Barge-In)",
   "JARVIS Command Center 3.0 (AutonomousSupervisor SAFE/OPERATOR/AUTONOMOUS, EngineManager 9 silników, prawdziwe CLI saldo Google Colab Compute Units, Live Command Center, Auto Update 3.0 & Rollback)",
+  "JARVIS Autonomous Intelligence Mesh 4.0 (naprawa CU Colab per GPU + sesje testowe, Kaggle T4×2 batch 30h/tydz., 11 dostawców + 10-rolny router benchmarkowy, GlobalCostLedger $0 domyślnie i separacja kredytów Modal, SessionCoordinator z bezszwową zmianą na granicy tury i przywróconym Modal Live full-duplex)",
 ] as const;
 
 export interface JarvisSelfManifest {

@@ -211,16 +211,24 @@ export default function CostPanel({ onClose }: { onClose: () => void }) {
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
       <strong style={{ fontSize: 14 }}>🚀 Google Colab GPU — Saldo, Statystyki i Limity CU</strong>
               <span className="muted" style={{ fontSize: 12 }}>
-                {colabStats.balanceSource === "manual" ? "Saldo wpisane ręcznie" : colabStats.balanceSource === "configured_budget" ? "Pozostały budżet lokalny" : "Saldo konta nieznane"}: <b style={{ color: colabStats.remainingPoolCu === null ? "var(--muted)" : "var(--ok,#4ade80)" }}>{colabStats.remainingPoolCu ?? "—"} CU</b>
-                {colabStats.activeGpuHoursLeft !== null && colabStats.activeRateCuPerHour > 0 ? ` · ~${colabStats.activeGpuHoursLeft} h (${colabStats.activeRateCuPerHour} CU/h, est.)` : " · prognoza godzin nieznana"}
+                {colabStats.balanceSource === "cli_real"
+                  ? "Rzeczywiste saldo (Google Colab CLI)"
+                  : colabStats.balanceSource === "manual"
+                    ? "Saldo wpisane ręcznie"
+                    : colabStats.balanceSource === "configured_budget"
+                      ? "Pozostały budżet lokalny"
+                      : "Saldo konta nieznane"}: <b style={{ color: colabStats.remainingPoolCu === null ? "var(--muted)" : "var(--ok,#4ade80)" }}>{colabStats.remainingPoolCu ?? "—"} CU</b>
+                {colabStats.activeGpuHoursLeft !== null && colabStats.activeRateCuPerHour > 0 ? ` · ~${colabStats.activeGpuHoursLeft} h (${colabStats.activeRateCuPerHour} CU/h, ${colabStats.envelopes?.activeGpuRate.provenance === "measured_delta" ? "skalibrowane" : "ręczne"})` : " · prognoza godzin nieznana"}
               </span>
             </div>
             <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>
-              {colabStats.balanceSource === "manual"
-                ? "Saldo wpisane ręcznie; odejmowane są lokalne dane o zużyciu, które mogą być szacunkowe."
-                : colabStats.balanceSource === "configured_budget"
-                  ? "To lokalny limit ochronny, nie saldo konta Google. Runtime Colab nie udostępnia salda konta."
-                  : "Runtime Colab nie udostępnia salda konta; użycie i stawka mogą być nieznane albo szacunkowe."}
+              {colabStats.balanceSource === "cli_real"
+                ? `Rzeczywiste saldo z \`colab usage\` (${colabStats.envelopes?.realAccountBalance.stale ? "wymaga odświeżenia" : "świeży odczyt"}). Lokalny budżet i ręczna kalibracja są trzymane osobno.`
+                : colabStats.balanceSource === "manual"
+                  ? "Saldo wpisane ręcznie; odejmowane są lokalne dane o zużyciu, które mogą być szacunkowe."
+                  : colabStats.balanceSource === "configured_budget"
+                    ? "To lokalny limit ochronny, nie saldo konta Google. Runtime Colab nie udostępnia salda konta."
+                    : "Runtime Colab ani CLI nie dostarczyły jeszcze salda konta; użycie i stawka mogą być nieznane albo szacunkowe."}
             </div>
 
             <div style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 8, flexWrap: "wrap" }}>

@@ -22,7 +22,13 @@ import {
   isColabConfigured,
   shutdownColabServerNow,
 } from "./colabConnect";
-import { registerColabLowBalanceStopHandler, syncColabBalanceFromCli } from "./colabTelemetry";
+import {
+  evaluateColabStartGate,
+  getColabBudgetConfig,
+  normalizeColabGpuKey,
+  registerColabLowBalanceStopHandler,
+  syncColabBalanceFromCli,
+} from "./colabTelemetry";
 
 export const COLAB_MCP_ENDPOINT = "https://colaboratory.googleapis.com/mcp";
 export const GOOGLE_OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -68,6 +74,7 @@ export interface LastWorkingColabConfig {
   gpu?: string;
   model?: string;
   endpoint?: string;
+  warmupDurationMs?: number;
   updatedAt: number;
 }
 
@@ -95,7 +102,7 @@ export const COLAB_AUTO_MODEL_CATALOG: ColabModelPreset[] = [
     badge: "🐬",
     recommendedGpu: "L4",
     uncensored: true,
-    tagline: "Naturalna rozmowa, świetny polski, idealny na L4 (~4.8 CU/h)",
+    tagline: "Naturalna rozmowa, świetny polski, idealny na L4 (stawka wg Colab Resources)",
   },
   {
     id: "huihui-ai/Huihui-Mistral-Small-3.2-24B-Instruct-2506-abliterated",
@@ -228,6 +235,9 @@ export interface ColabAutoLaunchOutcome {
   gpu?: string;
   model?: string;
   url?: string;
+  cuMode?: "full_cost_control" | "bounded_test_session";
+  remediationCode?: string;
+  warmupDurationMs?: number;
   via?: "already-online" | "mcp" | "desktop-cli";
   message: string;
 }
@@ -257,6 +267,10 @@ interface DesktopColabBridge {
     idleStopMinutes?: number;
     ttsVoice?: string;
     sessionName?: string;
+    cuEstimatePerHour?: number;
+    cuBudget?: number;
+    sessionMaxMinutes?: number;
+    boundedTestSession?: boolean;
   }) => Promise<{
     ok: boolean;
     url?: string;
@@ -1520,13 +1534,33 @@ export function buildColabHeadlessBootstrapCode(opts: {
   idleStopMinutes?: number;
   ttsVoice?: string;
   enableImageGen?: boolean;
+  cuEstimatePerHour?: number;
+  cuBudget?: number;
+  sessionMaxMinutes?: number;
+  boundedTestSession?: boolean;
+  costControlMode?: "full_cost_control" | "bounded_test_session";
 } = {}): string {
   const cacheBust = `t=${Date.now()}`;
+  const cuRate = typeof opts.cuEstimatePerHour === "number" && Number.isFinite(opts.cuEstimatePerHour) && opts.cuEstimatePerHour > 0
+    ? opts.cuEstimatePerHour
+    : 0;
+  const boundedTest = Boolean(opts.boundedTestSession) && !(cuRate > 0);
+  const cuBudget = typeof opts.cuBudget === "number" && Number.isFinite(opts.cuBudget) && opts.cuBudget > 0
+    ? opts.cuBudget
+    : 10;
+  const sessionMaxMin = typeof opts.sessionMaxMinutes === "number" && Number.isFinite(opts.sessionMaxMinutes)
+    ? Math.max(15, Math.min(180, Math.round(opts.sessionMaxMinutes)))
+    : 45;
   const cfg = JSON.stringify({
     model: String(opts.modelChoice || "AUTO (najmocniejszy dopasowany do GPU)"),
     idle_stop_min: typeof opts.idleStopMinutes === "number" ? opts.idleStopMinutes : 45,
     tts_voice: String(opts.ttsVoice || "pl-PL-MarekNeural"),
     enable_image_gen: opts.enableImageGen === true ? "1" : "0",
+    cu_estimate_per_hour: cuRate,
+    cu_budget: cuBudget,
+    session_max_min: sessionMaxMin,
+    bounded_test_session: boundedTest ? "1" : "0",
+    cost_control_mode: opts.costControlMode || (boundedTest ? "bounded_test_session" : "full_cost_control"),
     nb_urls: [`${COLAB_NOTEBOOK_RAW_URL}?${cacheBust}`, `${COLAB_NOTEBOOK_RAW_FALLBACK_URL}?${cacheBust}`],
   });
 
@@ -1610,6 +1644,23 @@ export function buildColabHeadlessBootstrapCode(opts: {
     "    )",
     "    src = src.replace(_orig_tpl, _fast_tpl)",
     "    src = src.replace('\"device_map\": \"auto\" if torch.cuda.is_available() else None,', '\"device_map\": {\"\": 0} if torch.cuda.is_available() else None,')",
+    "    if 'ALLOW_BOUNDED_TEST_SESSION' not in src:",
+    "        src = src.replace(",
+    "            'if cu_per_hour is None:',",
+    "            \"if cu_per_hour is None and str(os.environ.get('JARVIS_BOUNDED_TEST_SESSION', '')).strip().lower() not in ('1', 'true', 'yes'):\",",
+    "        )",
+    "        src = src.replace(",
+    "            'hard_stop_cu = max(1.0, float(MAX_CU_BUDGET) - CU_SAFETY_MARGIN)',",
+    "            'hard_stop_cu = max(1.0, float(MAX_CU_BUDGET) - CU_SAFETY_MARGIN) if cu_per_hour is not None else 999999.0',",
+    "        )",
+    "        src = src.replace(",
+    "            'return round(((time.monotonic() - session_t0) / 3600.0) * cu_per_hour, 3)',",
+    "            'return 0.0 if cu_per_hour is None else round(((time.monotonic() - session_t0) / 3600.0) * cu_per_hour, 3)',",
+    "        )",
+    "        src = src.replace(",
+    "            '\"cu_rate_per_hour_estimated\": round(cu_per_hour, 2),',",
+    "            '\"cu_rate_per_hour_estimated\": (round(cu_per_hour, 2) if cu_per_hour is not None else None),',",
+    "        )",
     "    with open(SCRIPT, 'w', encoding='utf-8') as sf:",
     "        sf.write(src)",
     "",
@@ -1620,6 +1671,12 @@ export function buildColabHeadlessBootstrapCode(opts: {
     "    env['JARVIS_IDLE_STOP_MIN'] = str(CFG['idle_stop_min'])",
     "    env['JARVIS_TTS_VOICE'] = CFG['tts_voice']",
     "    env['JARVIS_ENABLE_IMAGE_GEN'] = CFG['enable_image_gen']",
+    "    env['JARVIS_CU_BUDGET'] = str(CFG['cu_budget'])",
+    "    env['JARVIS_SESSION_MAX_MIN'] = str(CFG['session_max_min'])",
+    "    env['JARVIS_BOUNDED_TEST_SESSION'] = str(CFG['bounded_test_session'])",
+    "    env['JARVIS_COST_CONTROL_MODE'] = str(CFG['cost_control_mode'])",
+    "    if float(CFG.get('cu_estimate_per_hour') or 0) > 0:",
+    "        env['JARVIS_CU_ESTIMATE_PER_HOUR'] = str(CFG['cu_estimate_per_hour'])",
     "    env['PYTHONUNBUFFERED'] = '1'",
     "    with open(LOG, 'wb') as log_f:",
     "        proc = subprocess.Popen([sys.executable, '-u', SCRIPT], env=env, stdin=subprocess.DEVNULL, stdout=log_f, stderr=subprocess.STDOUT, start_new_session=True)",
@@ -1701,6 +1758,18 @@ function extractTaggedJson(stdout: string, prefix: string): Record<string, unkno
 // ───────────────────── Pamięć ostatniego sprawnego GPU/modelu + test odpowiedzi ─────────────────────
 
 const COLAB_LAST_WORKING_KEY = "jarvis.colab.lastWorking.v1";
+const activeColabTasks = new Set<string>();
+
+export function beginColabActiveTask(taskId = `colab_task_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`): () => void {
+  activeColabTasks.add(taskId);
+  return () => {
+    activeColabTasks.delete(taskId);
+  };
+}
+
+export function getActiveColabTaskCount(): number {
+  return activeColabTasks.size;
+}
 
 export function getLastWorkingColabConfig(): LastWorkingColabConfig | null {
   try {
@@ -1715,7 +1784,12 @@ export function getLastWorkingColabConfig(): LastWorkingColabConfig | null {
   }
 }
 
-export function rememberWorkingColabConfig(cfg: { gpu?: string; model?: string; endpoint?: string }): void {
+export function rememberWorkingColabConfig(cfg: {
+  gpu?: string;
+  model?: string;
+  endpoint?: string;
+  warmupDurationMs?: number;
+}): void {
   try {
     if (typeof localStorage === "undefined") return;
     const prev = getLastWorkingColabConfig();
@@ -1723,6 +1797,7 @@ export function rememberWorkingColabConfig(cfg: { gpu?: string; model?: string; 
       gpu: cfg.gpu || prev?.gpu,
       model: cfg.model || prev?.model,
       endpoint: cfg.endpoint || prev?.endpoint,
+      warmupDurationMs: typeof cfg.warmupDurationMs === "number" ? cfg.warmupDurationMs : prev?.warmupDurationMs,
       updatedAt: Date.now(),
     };
     localStorage.setItem(COLAB_LAST_WORKING_KEY, JSON.stringify(next));
@@ -1830,6 +1905,11 @@ export interface StartColabAutoOptions {
   pollIntervalMs?: number;
   forceNewRuntime?: boolean;
   verifyInference?: boolean;
+  cuEstimatePerHour?: number;
+  sessionLimitCu?: number;
+  boundedTestSession?: boolean;
+  boundedTestMaxMinutes?: number;
+  enforceCostGate?: boolean;
   onProgress?: (st: ColabAutoState) => void;
 }
 
@@ -1846,6 +1926,7 @@ export function startAndConnectColabAuto(opts: StartColabAutoOptions = {}): Prom
 }
 
 async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise<ColabAutoLaunchOutcome> {
+  const launchStartedAt = Date.now();
   const lastWorking = getLastWorkingColabConfig();
   const emit = (patch: Partial<ColabAutoState>) => {
     updateAutoState({
@@ -1887,7 +1968,8 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
         emit({ phase: "error", pct: 0, stepIndex: 10, stepId: "verify_response", message: inf.error || "Błąd weryfikacji odpowiedzi.", error: inf.error });
         return { ok: false, inferenceVerified: false, message: inf.error || "Model Colab nie odpowiedział poprawnie." };
       }
-      rememberWorkingColabConfig({ gpu: live.gpu, model: live.model, endpoint: live.endpoint });
+      const warmupDurationMs = Math.max(0, Date.now() - launchStartedAt);
+      rememberWorkingColabConfig({ gpu: live.gpu, model: live.model, endpoint: live.endpoint, warmupDurationMs });
       void syncColabBalanceFromCli().catch(() => {});
       emit({
         phase: "ready",
@@ -1908,10 +1990,34 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
         gpu: live.gpu,
         model: live.model,
         url: live.endpoint,
+        warmupDurationMs,
         via: "already-online",
         message: `Google Colab GPU gotowy (${live.gpu || "GPU"} · ${live.model || ""}).`,
       };
     }
+  }
+
+  // 1b) Brama startowa kosztów CU przed alokacją nowego VM (zawsze sprawdza przekroczenie limitu budżetu; przy enforceCostGate wymaga też stawki CU/h lub sesji testowej)
+  const budgetCfg = getColabBudgetConfig();
+  const specificHint = preferredGpu === "AUTO" ? (budgetCfg.preferredGpuKey || undefined) : preferredGpu;
+  const preGate = evaluateColabStartGate({
+    gpuHint: specificHint,
+    overrideCuPerHour: opts.cuEstimatePerHour,
+    overrideSessionLimitCu: opts.sessionLimitCu,
+    boundedTestSession: opts.boundedTestSession,
+    boundedTestMaxMinutes: opts.boundedTestMaxMinutes,
+  });
+  const hasAnyProfile = Boolean(budgetCfg.gpuRateProfiles && Object.keys(budgetCfg.gpuRateProfiles).length > 0);
+  const autoDefersToPostAlloc =
+    preferredGpu === "AUTO" && !specificHint && hasAnyProfile && preGate.remediationCode === "MISSING_GPU_RATE";
+  if (preGate.remediationCode === "BUDGET_EXCEEDED" || (opts.enforceCostGate && !preGate.allowed && !autoDefersToPostAlloc)) {
+    const gateMsg = preGate.reason || "Start Colab zablokowany przez kontrolę budżetu CU.";
+    emit({ phase: "error", pct: 0, stepIndex: 1, stepId: "auth", message: gateMsg, error: gateMsg });
+    return {
+      ok: false,
+      remediationCode: preGate.remediationCode,
+      message: gateMsg,
+    };
   }
 
   // 2) Na Ubuntu Desktop: jeśli użytkownik ma zalogowane oficjalne `google-colab-cli` i nie ustawił własnego MCP OAuth, użyj CLI!
@@ -1926,6 +2032,19 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
         return { ok: false, via: "desktop-cli", authExpired: true, message: msg };
       }
       if (cliSt?.installed && cliSt?.signedIn) {
+        const targetCliGpu = preferredGpu === "AUTO" ? "L4" : preferredGpu;
+        const cliGate = evaluateColabStartGate({
+          gpuHint: targetCliGpu,
+          overrideCuPerHour: opts.cuEstimatePerHour,
+          overrideSessionLimitCu: opts.sessionLimitCu,
+          boundedTestSession: opts.boundedTestSession,
+          boundedTestMaxMinutes: opts.boundedTestMaxMinutes,
+        });
+        if ((opts.enforceCostGate || hasAnyProfile) && !cliGate.allowed) {
+          const gateMsg = cliGate.reason || `Brak stawki CU/h dla ${targetCliGpu}.`;
+          emit({ phase: "error", pct: 0, stepIndex: 4, stepId: "allocate_runtime", message: gateMsg, error: gateMsg });
+          return { ok: false, via: "desktop-cli", remediationCode: cliGate.remediationCode, message: gateMsg };
+        }
         emit({ phase: "checking", pct: 18, stepIndex: 2, stepId: "check_runtimes", message: "Sprawdzam istniejące sesje Colab CLI…" });
         const sessInfo = desktop.colabCliListSessions ? await desktop.colabCliListSessions().catch(() => null) : null;
         const reusableCli = sessInfo?.sessions?.find((x) => x.status !== "stopped");
@@ -1940,11 +2059,15 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
           error: undefined,
         });
         const cliRes = await desktop.colabCliStart({
-          gpu: preferredGpu === "AUTO" ? "L4" : preferredGpu,
+          gpu: targetCliGpu,
           model: preferredModel,
           idleStopMinutes,
           ttsVoice: s.colabTtsVoice || "pl-PL-MarekNeural",
           sessionName: reusableCli?.id || "jarvis",
+          cuEstimatePerHour: cliGate.cuPerHour > 0 ? cliGate.cuPerHour : opts.cuEstimatePerHour,
+          cuBudget: cliGate.sessionLimitCu > 0 ? cliGate.sessionLimitCu : 10,
+          sessionMaxMinutes: cliGate.sessionMaxMin,
+          boundedTestSession: cliGate.boundedTestSession,
         });
         if (cliRes?.ok && (cliRes.pairingCode || (cliRes.url && cliRes.token))) {
           emit({ phase: "connecting", pct: 82, stepIndex: 9, stepId: "wire_pipeline", message: "Łączę mózg, STT i TTS z Colabem…" });
@@ -1962,7 +2085,8 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
             }
             const finalGpu = conn.status.gpu || cliRes.gpu;
             const finalModel = conn.status.model || cliRes.model;
-            rememberWorkingColabConfig({ gpu: finalGpu, model: finalModel, endpoint: conn.status.endpoint || cliRes.url });
+            const warmupDurationMs = Math.max(0, Date.now() - launchStartedAt);
+            rememberWorkingColabConfig({ gpu: finalGpu, model: finalModel, endpoint: conn.status.endpoint || cliRes.url, warmupDurationMs });
             void syncColabBalanceFromCli().catch(() => {});
             emit({
               phase: "ready",
@@ -1983,6 +2107,8 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
               gpu: finalGpu,
               model: finalModel,
               url: conn.status.endpoint || cliRes.url,
+              cuMode: cliGate.boundedTestSession ? "bounded_test_session" : "full_cost_control",
+              warmupDurationMs,
               via: "desktop-cli",
               message: conn.message,
             };
@@ -2105,6 +2231,30 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
       }
     }
 
+    // Brama kosztowa dla faktycznie przydzielonego GPU (nigdy nie kopiuj stawki L4 na fallback T4!)
+    const resolvedAllocGpu = normalizeColabGpuKey(gpuLabel) || gpuLabel;
+    const allocGate = evaluateColabStartGate({
+      gpuHint: resolvedAllocGpu,
+      overrideCuPerHour: opts.cuEstimatePerHour,
+      overrideSessionLimitCu: opts.sessionLimitCu,
+      boundedTestSession: opts.boundedTestSession,
+      boundedTestMaxMinutes: opts.boundedTestMaxMinutes,
+    });
+    if ((opts.enforceCostGate || hasAnyProfile) && !allocGate.allowed) {
+      if (!reusedRuntime && runtimeName) {
+        await callColabMcpTool("delete_runtime", { name: runtimeName, allowMissing: true }, { ...auth, timeoutMs: 15_000 }).catch(() => {});
+      }
+      const gateMsg = allocGate.reason || `Brak stawki CU/h dla przydzielonego GPU ${gpuLabel}.`;
+      emit({ phase: "error", pct: 0, stepIndex: 4, stepId: "allocate_runtime", gpu: gpuLabel, message: gateMsg, error: gateMsg });
+      return {
+        ok: false,
+        via: "mcp",
+        gpu: gpuLabel,
+        remediationCode: allocGate.remediationCode,
+        message: gateMsg,
+      };
+    }
+
     // Zapisz nazwę aktywnego runtime'u w ustawieniach (do ponownego użycia i 1-klik stopu)
     store.setSettings({ colabActiveRuntimeName: runtimeName });
 
@@ -2144,6 +2294,11 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
       idleStopMinutes,
       ttsVoice: s.colabTtsVoice || "pl-PL-MarekNeural",
       enableImageGen: false,
+      cuEstimatePerHour: allocGate.cuPerHour > 0 ? allocGate.cuPerHour : opts.cuEstimatePerHour,
+      cuBudget: allocGate.sessionLimitCu > 0 ? allocGate.sessionLimitCu : 10,
+      sessionMaxMinutes: allocGate.sessionMaxMin,
+      boundedTestSession: allocGate.boundedTestSession,
+      costControlMode: allocGate.mode === "bounded_test_session" ? "bounded_test_session" : "full_cost_control",
     });
     const bootRes = await callColabMcpReattaching(
       "execute_code",
@@ -2321,7 +2476,8 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
 
     const finalGpu = conn.status.gpu || String(readyPayload.gpu || gpuLabel);
     const finalModel = conn.status.model || String(readyPayload.model || "");
-    rememberWorkingColabConfig({ gpu: finalGpu, model: finalModel, endpoint: activeEndpoint });
+    const warmupDurationMs = Math.max(0, Date.now() - launchStartedAt);
+    rememberWorkingColabConfig({ gpu: finalGpu, model: finalModel, endpoint: activeEndpoint, warmupDurationMs });
     void syncColabBalanceFromCli().catch(() => {});
 
     // 11) READY
@@ -2350,6 +2506,8 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
       gpu: finalGpu,
       model: finalModel,
       url: activeEndpoint,
+      cuMode: allocGate.boundedTestSession ? "bounded_test_session" : "full_cost_control",
+      warmupDurationMs,
       via: "mcp",
       message: conn.message,
     };
@@ -2482,7 +2640,17 @@ export async function repairColabConnectionOneClick(opts: { verifyInference?: bo
  * Zatrzymuje serwer JARVIS i usuwa aktywny runtime w Google Colab (przez API lub CLI),
  * natychmiast kończąc zużycie Compute Units!
  */
-export async function stopActiveColabRuntime(): Promise<{ ok: boolean; message: string }> {
+export async function stopActiveColabRuntime(opts?: {
+  reason?: "idle" | "manual" | "emergency" | "low_balance";
+  force?: boolean;
+}): Promise<{ ok: boolean; deferred?: boolean; message: string }> {
+  if (opts?.reason === "idle" && !opts?.force && activeColabTasks.size > 0) {
+    return {
+      ok: false,
+      deferred: true,
+      message: `Wstrzymano auto-stop Colab — trwa aktywne zadanie (${activeColabTasks.size}).`,
+    };
+  }
   updateAutoState({ phase: "stopping", pct: 50, message: "Zatrzymuję serwer i zwalniam GPU Google Colab…" });
   const parts: string[] = [];
 

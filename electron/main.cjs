@@ -35,6 +35,7 @@ const { createBrowserBridgeService } = require("./browser-bridge.cjs");
 const { createGoalService } = require("./goal-service.cjs");
 const { createMonitorConnectors } = require("./monitor-connectors.cjs");
 const colabAuto = require("./colab-auto.cjs");
+const kaggleBridge = require("./kaggle-bridge.cjs");
 const { createAntigravityK53Manager } = require("./antigravity-k53.cjs");
 const localOllama = createLocalOllamaManager();
 
@@ -937,6 +938,23 @@ function registerDesktopControl() {
   ipcMain.handle("jarvis:colab-cli-stop", async (event, sessionName) => {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
     return colabAuto.colabCliStop(sessionName);
+  });
+  ipcMain.handle("jarvis:kaggle-status", async (event) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    return kaggleBridge.kaggleStatus();
+  });
+  ipcMain.handle("jarvis:kaggle-push-job", async (event, jobSpec) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    return kaggleBridge.kagglePushJob(jobSpec || {});
+  });
+  ipcMain.handle("jarvis:kaggle-job-status", async (event, kernelSlug) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: "unknown", error: "forbidden" };
+    return kaggleBridge.kaggleGetJobStatus(kernelSlug);
+  });
+  ipcMain.handle("jarvis:kaggle-download-output", async (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, files: [], error: "forbidden" };
+    const p = payload && typeof payload === "object" ? payload : {};
+    return kaggleBridge.kaggleDownloadOutput(p.slug, p.destDir);
   });
   ipcMain.handle("jarvis:gcal-add", async (event, ev) => {
     if (!isTrustedIpc(event)) return { error: "forbidden" };

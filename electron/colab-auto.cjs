@@ -302,12 +302,20 @@ async function colabCliStart(opts = {}, repoRoot = "") {
     });
   }
 
+  const cuEstimatePerHour = Number(opts.cuEstimatePerHour || 0);
+  const boundedTestSession = Boolean(opts.boundedTestSession) && !(cuEstimatePerHour > 0);
+  const cuBudget = Math.max(1, Number(opts.cuBudget ?? opts.sessionLimitCu ?? 10) || 10);
+  const sessionMaxMinutes = Math.max(15, Math.min(180, Math.round(Number(opts.sessionMaxMinutes ?? 45) || 45)));
+
   const cfgJson = JSON.stringify({
     model,
     idle_stop_min: idleStop,
     tts_voice: ttsVoice,
+    cu_estimate_per_hour: cuEstimatePerHour > 0 ? cuEstimatePerHour : 0,
+    cu_budget: cuBudget,
+    session_max_min: sessionMaxMinutes,
+    bounded_test_session: boundedTestSession ? "1" : "0",
     nb_urls: [
-      "https://raw.githubusercontent.com/Talent620/Jarvis/feat/jarvis-live-voice/JARVIS_COLAB_LIVE_PHONE.ipynb",
       "https://raw.githubusercontent.com/Talent620/Jarvis/main/JARVIS_COLAB_LIVE_PHONE.ipynb",
     ],
   });
@@ -348,6 +356,23 @@ async function colabCliStart(opts = {}, repoRoot = "") {
     "        raise RuntimeError('Brak notebooka JARVIS_COLAB_LIVE_PHONE.ipynb')",
     "    nb = json.loads(nb_raw)",
     "    src = ''.join([c for c in nb['cells'] if c.get('cell_type') == 'code'][0]['source'])",
+    "    if 'ALLOW_BOUNDED_TEST_SESSION' not in src:",
+    "        src = src.replace(",
+    "            'if cu_per_hour is None:',",
+    "            \"if cu_per_hour is None and str(os.environ.get('JARVIS_BOUNDED_TEST_SESSION', '')).strip().lower() not in ('1', 'true', 'yes'):\",",
+    "        )",
+    "        src = src.replace(",
+    "            'hard_stop_cu = max(1.0, float(MAX_CU_BUDGET) - CU_SAFETY_MARGIN)',",
+    "            'hard_stop_cu = max(1.0, float(MAX_CU_BUDGET) - CU_SAFETY_MARGIN) if cu_per_hour is not None else 999999.0',",
+    "        )",
+    "        src = src.replace(",
+    "            'return round(((time.monotonic() - session_t0) / 3600.0) * cu_per_hour, 3)',",
+    "            'return 0.0 if cu_per_hour is None else round(((time.monotonic() - session_t0) / 3600.0) * cu_per_hour, 3)',",
+    "        )",
+    "        src = src.replace(",
+    "            '\"cu_rate_per_hour_estimated\": round(cu_per_hour, 2),',",
+    "            '\"cu_rate_per_hour_estimated\": (round(cu_per_hour, 2) if cu_per_hour is not None else None),',",
+    "        )",
     "    with open(SCRIPT, 'w', encoding='utf-8') as sf:",
     "        sf.write(src)",
     "    env = os.environ.copy()",
@@ -357,6 +382,11 @@ async function colabCliStart(opts = {}, repoRoot = "") {
     "    env['JARVIS_IDLE_STOP_MIN'] = str(CFG['idle_stop_min'])",
     "    env['JARVIS_TTS_VOICE'] = CFG['tts_voice']",
     "    env['JARVIS_ENABLE_IMAGE_GEN'] = '0'",
+    "    env['JARVIS_CU_BUDGET'] = str(CFG['cu_budget'])",
+    "    env['JARVIS_SESSION_MAX_MIN'] = str(CFG['session_max_min'])",
+    "    env['JARVIS_BOUNDED_TEST_SESSION'] = str(CFG['bounded_test_session'])",
+    "    if CFG['cu_estimate_per_hour'] > 0:",
+    "        env['JARVIS_CU_ESTIMATE_PER_HOUR'] = str(CFG['cu_estimate_per_hour'])",
     "    env['PYTHONUNBUFFERED'] = '1'",
     "    with open(LOG, 'wb') as lf:",
     "        p = subprocess.Popen([sys.executable, '-u', SCRIPT], env=env, stdin=subprocess.DEVNULL, stdout=lf, stderr=subprocess.STDOUT, start_new_session=True)",

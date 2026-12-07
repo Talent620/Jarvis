@@ -16,6 +16,17 @@ import {
   type ColabGpuTarget,
 } from "../lib/colabAutoLauncher";
 import {
+  evaluateColabStartGate,
+  getColabUsageSummary,
+  normalizeColabGpuKey,
+  setColabBudgetConfig,
+  setColabGpuRateManual,
+  subscribeColabTelemetry,
+  syncColabBalanceFromCli,
+  type ColabGpuKey,
+  type ColabUsageSummary,
+} from "../lib/colabTelemetry";
+import {
   getColabStatus,
   shortModelLabel,
   subscribeColabStatus,
@@ -56,6 +67,11 @@ function readFileAsText(file: File): Promise<string> {
   });
 }
 
+function mapTargetToGpuKey(target: ColabGpuTarget, fallback?: ColabGpuKey): ColabGpuKey | undefined {
+  if (target === "AUTO") return fallback;
+  return normalizeColabGpuKey(target) ?? fallback;
+}
+
 /**
  * Panel autonomicznego uruchamiania i łączenia Google Colab GPU bez wychodzenia z JARVIS-a
  * (Android APK przez oficjalne Google Colab MCP API + Ubuntu Desktop przez MCP API / google-colab-cli).
@@ -63,7 +79,18 @@ function readFileAsText(file: File): Promise<string> {
 export default function ColabAutoControlCard({ compact = false, onConnected, onClosePanel }: ColabAutoControlCardProps) {
   const [autoState, setAutoState] = useState<ColabAutoState>(() => getColabAutoState());
   const [colabStatus, setColabStatus] = useState<ColabRuntimeStatus>(() => getColabStatus());
+  const [usageSummary, setUsageSummary] = useState<ColabUsageSummary>(() => getColabUsageSummary());
   const [gpu, setGpu] = useState<ColabGpuTarget>(() => store.settings.colabPreferredGpu || "AUTO");
+  const [rateGpuKey, setRateGpuKey] = useState<ColabGpuKey>(
+    () => mapTargetToGpuKey(store.settings.colabPreferredGpu || "AUTO", getColabUsageSummary().config.preferredGpuKey) || "L4",
+  );
+  const [rateInput, setRateInput] = useState<string>("");
+  const [sessionLimitDraft, setSessionLimitDraft] = useState<string>(
+    () => String(getColabUsageSummary().config.sessionLimitCu || 10),
+  );
+  const [boundedMinDraft, setBoundedMinDraft] = useState<number>(
+    () => getColabUsageSummary().config.boundedTestMaxMinutes ?? 45,
+  );
   const [model, setModel] = useState<string>(
     () => store.settings.colabPreferredModel || COLAB_AUTO_MODEL_CATALOG[0].id,
   );
@@ -81,7 +108,7 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
   const [showAuthBox, setShowAuthBox] = useState<boolean>(() => !hasColabApiCredentials());
   const [accountInfo, setAccountInfo] = useState<ColabAccountInfo | null>(null);
   const [cliStatus, setCliStatus] = useState<{ installed: boolean; signedIn: boolean; tokenDetected: boolean } | null>(null);
-  const [busy, setBusy] = useState<"" | "start" | "stop" | "check" | "auth" | "cli-install" | "sync">("");
+  const [busy, setBusy] = useState<"" | "start" | "stop" | "check" | "auth" | "cli-install" | "sync" | "cli-usage">("");
   const [feedback, setFeedback] = useState<string>("");
   const tokenFileInputRef = useRef<HTMLInputElement | null>(null);
   const mountedRef = useRef<boolean>(true);
@@ -93,6 +120,9 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
     mountedRef.current = true;
     const off1 = subscribeColabAutoState(setAutoState);
     const off2 = subscribeColabStatus(setColabStatus);
+    const off3 = subscribeColabTelemetry(() => {
+      if (mountedRef.current) setUsageSummary(getColabUsageSummary());
+    });
     const desk = desktopBridge();
     if (desk?.colabCliStatus) {
       void desk.colabCliStatus().then((st) => {
@@ -120,6 +150,7 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
       mountedRef.current = false;
       off1();
       off2();
+      off3();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -127,9 +158,19 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
   const selectedModelMeta =
     COLAB_AUTO_MODEL_CATALOG.find((m) => m.id === model) || COLAB_AUTO_MODEL_CATALOG[0];
 
+  const mappedPreferredKey = mapTargetToGpuKey(gpu, usageSummary.config.preferredGpuKey);
+  const liveStartGate = evaluateColabStartGate({
+    gpuHint: mappedPreferredKey || colabStatus.gpu || rateGpuKey,
+  });
+
   const handleGpuChange = (next: ColabGpuTarget) => {
     setGpu(next);
     store.setSettings({ colabPreferredGpu: next });
+    const nextKey = mapTargetToGpuKey(next);
+    if (nextKey) {
+      setColabBudgetConfig({ preferredGpuKey: nextKey });
+      setRateGpuKey(nextKey);
+    }
   };
 
   const handleModelChange = (next: string) => {
@@ -149,6 +190,51 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
     store.setSettings({ colabIdleStopMinutes: next });
   };
 
+  const handleSaveInlineRate = () => {
+    const rateVal = Number(rateInput.replace(",", "."));
+    if (!Number.isFinite(rateVal) || rateVal <= 0) {
+      setFeedback("⚠ Podaj dodatnią stawkę CU/h odczytaną z Colab Resources (np. 1.96 lub 4.8).");
+      return;
+    }
+    const sessLim = Math.max(0, Number(sessionLimitDraft.replace(",", ".")) || usageSummary.config.sessionLimitCu || 10);
+    setColabGpuRateManual(rateGpuKey, rateVal, "Ustawione z karty sterowania Colab");
+    setColabBudgetConfig({
+      preferredGpuKey: rateGpuKey,
+      sessionLimitCu: sessLim > 0 ? sessLim : 10,
+      allowBoundedTestSession: false,
+    });
+    setRateInput("");
+    setFeedback(`✅ Zapisano stawkę ${rateGpuKey}: ${rateVal.toFixed(2)} CU/h (limit sesji ${sessLim > 0 ? sessLim : 10} CU).`);
+    toast(`✅ Stawka ${rateGpuKey}: ${rateVal.toFixed(2)} CU/h`);
+  };
+
+  const handleEnableBoundedTest = () => {
+    const clamped = Math.max(15, Math.min(120, Math.round(boundedMinDraft || 45)));
+    setBoundedMinDraft(clamped);
+    setColabBudgetConfig({
+      preferredGpuKey: mappedPreferredKey || rateGpuKey,
+      allowBoundedTestSession: true,
+      boundedTestMaxMinutes: clamped,
+    });
+    setFeedback(`⏱ Włączono sesję testową Colab z twardym limitem czasu (${clamped} min) — koszt CU będzie oznaczony jako NIEZNANY.`);
+    toast(`⏱ Sesja testowa Colab (${clamped} min) odblokowana`);
+  };
+
+  const handleSyncCliUsage = async () => {
+    if (busy) return;
+    setBusy("cli-usage");
+    try {
+      const r = await syncColabBalanceFromCli();
+      if (r.ok) {
+        toast(`✅ Saldo CLI Colab: ${r.summary.envelopes.realAccountBalance.value ?? "?"} CU`);
+      } else {
+        toast(`ℹ ${r.error || "Brak odpowiedzi CLI `colab usage`"}`);
+      }
+    } finally {
+      if (mountedRef.current) setBusy("");
+    }
+  };
+
   const handleStartAndConnect = async () => {
     if (busy) return;
     setBusy("start");
@@ -158,6 +244,8 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
         gpu,
         model,
         idleStopMinutes: idleMin,
+        enforceCostGate: true,
+        verifyInference: true,
       });
       toast(res.ok ? `🚀 ${res.message}` : `⚠ ${res.message}`);
       if (mountedRef.current) {
@@ -434,6 +522,134 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
             : "Podłącz raz konto Google poniżej (plik token.json), a potem Colab uruchamia się już sam bez Twojego udziału."}
       </div>
 
+      {/* Ściśle odseparowane pochodzenie salda, budżetu lokalnego i trybu bramki CU/h */}
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", fontSize: 11.5 }}>
+        <span
+          style={{
+            padding: "3px 8px",
+            borderRadius: 99,
+            background: "rgba(15,23,42,0.8)",
+            border: `1px solid ${usageSummary.envelopes.realAccountBalance.value !== null && !usageSummary.envelopes.realAccountBalance.stale ? "rgba(34,197,94,0.45)" : "rgba(148,163,184,0.28)"}`,
+            color: usageSummary.envelopes.realAccountBalance.value !== null ? "#e2e8f0" : "#94a3b8",
+          }}
+          title={usageSummary.envelopes.realAccountBalance.label}
+        >
+          CLI konta: <b>{usageSummary.envelopes.realAccountBalance.value ?? "UNKNOWN"}</b> CU
+          {usageSummary.envelopes.realAccountBalance.value !== null && usageSummary.envelopes.realAccountBalance.stale ? " (nieświeże)" : ""}
+        </span>
+        <span
+          style={{
+            padding: "3px 8px",
+            borderRadius: 99,
+            background: "rgba(15,23,42,0.8)",
+            border: "1px solid rgba(56,189,248,0.28)",
+            color: "#cbd5e1",
+          }}
+        >
+          Budżet lokalny: <b>{usageSummary.envelopes.localBudgetRemaining.value ?? (usageSummary.envelopes.manualBalance.value ?? "—")}</b> CU
+        </span>
+        <span
+          style={{
+            padding: "3px 8px",
+            borderRadius: 99,
+            background: "rgba(15,23,42,0.8)",
+            border: `1px solid ${liveStartGate.mode === "full_cost_control" ? "rgba(34,197,94,0.45)" : liveStartGate.mode === "bounded_test_session" ? "rgba(250,204,21,0.45)" : "rgba(248,113,113,0.45)"}`,
+            color: liveStartGate.mode === "full_cost_control" ? "#86efac" : liveStartGate.mode === "bounded_test_session" ? "#fde047" : "#fca5a5",
+          }}
+        >
+          {liveStartGate.mode === "full_cost_control"
+            ? `🛡 Kontrola CU (${liveStartGate.gpuLabel}: ${liveStartGate.cuPerHour} CU/h · limit ${liveStartGate.sessionLimitCu} CU)`
+            : liveStartGate.mode === "bounded_test_session"
+              ? `⏱ Sesja testowa (${liveStartGate.sessionMaxMin} min · koszt CU nieznany)`
+              : `⛔ Brama startu: ${liveStartGate.remediationCode}`}
+        </span>
+        <button
+          type="button"
+          className="btn"
+          disabled={Boolean(busy)}
+          onClick={() => void handleSyncCliUsage()}
+          style={{ width: "auto", marginTop: 0, padding: "3px 8px", minHeight: 28, fontSize: 11 }}
+        >
+          {busy === "cli-usage" ? "⏳…" : "🔄 Sync CLI CU"}
+        </button>
+      </div>
+
+      {/* Inline Cost Gate Remediation — 1-klikowe odblokowanie bez edycji .env lub kodu */}
+      {liveStartGate.mode !== "full_cost_control" && liveStartGate.remediationCode !== "BUDGET_EXCEEDED" && (
+        <div
+          style={{
+            padding: "8px 10px",
+            borderRadius: 10,
+            background: "rgba(30, 41, 59, 0.72)",
+            border: `1px solid ${liveStartGate.mode === "blocked" ? "rgba(250,204,21,0.45)" : "rgba(56,189,248,0.3)"}`,
+            display: "flex",
+            flexDirection: "column",
+            gap: 6,
+            fontSize: 11.5,
+          }}
+        >
+          <div style={{ color: liveStartGate.mode === "blocked" ? "#fde68a" : "#bae6fd", lineHeight: 1.35 }}>
+            {liveStartGate.reason}
+          </div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+            <select
+              value={rateGpuKey}
+              onChange={(e) => setRateGpuKey(e.target.value as ColabGpuKey)}
+              style={{ fontSize: 11.5, padding: "4px 6px", borderRadius: 6, minHeight: 34 }}
+            >
+              <option value="T4">T4</option>
+              <option value="L4">L4</option>
+              <option value="A100-40GB">A100-40GB</option>
+              <option value="A100-80GB">A100-80GB</option>
+              <option value="H100">H100</option>
+              <option value="G4">G4</option>
+            </select>
+            <input
+              type="text"
+              inputMode="decimal"
+              value={rateInput}
+              onChange={(e) => setRateInput(e.target.value)}
+              placeholder="Stawka CU/h (np. 1.96)"
+              style={{ width: 135, fontSize: 11.5, padding: "4px 8px", borderRadius: 6, minHeight: 34 }}
+            />
+            <input
+              type="text"
+              inputMode="decimal"
+              value={sessionLimitDraft}
+              onChange={(e) => setSessionLimitDraft(e.target.value)}
+              placeholder="Limit CU sesji"
+              style={{ width: 92, fontSize: 11.5, padding: "4px 8px", borderRadius: 6, minHeight: 34 }}
+            />
+            <button
+              type="button"
+              className="btn primary"
+              onClick={handleSaveInlineRate}
+              style={{ width: "auto", marginTop: 0, padding: "4px 10px", minHeight: 34, fontSize: 11.5 }}
+            >
+              ✓ Zapisz stawkę i limit
+            </button>
+            <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+              <input
+                type="number"
+                min={15}
+                max={120}
+                value={boundedMinDraft}
+                onChange={(e) => setBoundedMinDraft(Math.max(15, Math.min(120, Number(e.target.value) || 45)))}
+                style={{ width: 62, fontSize: 11.5, padding: "4px 6px", borderRadius: 6, minHeight: 34 }}
+              />
+              <button
+                type="button"
+                className="btn"
+                onClick={handleEnableBoundedTest}
+                style={{ width: "auto", marginTop: 0, padding: "4px 10px", minHeight: 34, fontSize: 11.5, borderColor: "rgba(250,204,21,0.5)", color: "#fde047" }}
+              >
+                ⏱ Sesja testowa ({boundedMinDraft} min)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Pasek postępu podczas samo-uruchamiania */}
       {isRunningPhase && (
         <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
@@ -526,9 +742,9 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
                 style={{ fontSize: 12, padding: "6px 8px", borderRadius: 8, minHeight: 44 }}
               >
                 <option value="AUTO">✨ AUTO (L4 → A100 → T4)</option>
-                <option value="L4">⚡ NVIDIA L4 (24 GB · ~4.8 CU/h)</option>
+                <option value="L4">⚡ NVIDIA L4 (24 GB · stawka wg Colab Resources)</option>
                 <option value="A100">👑 NVIDIA A100 (40/80 GB · 35B/70B)</option>
-                <option value="T4">💚 NVIDIA T4 (16 GB · ~1.9 CU/h)</option>
+                <option value="T4">💚 NVIDIA T4 (16 GB · stawka wg Colab Resources)</option>
                 <option value="H100">🚀 NVIDIA H100 (80 GB · turbo)</option>
               </select>
             </label>

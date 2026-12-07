@@ -2915,7 +2915,10 @@ const tools: Tool[] = [
       return [
         `🚀 Google Colab GPU — Statystyki i Limity (${s.config.activeAccountLabel})${liveSyncNote}`,
         `• Zużycie CU (${s.usageMeasurement}): dziś ${s.todayCu} CU · 7 dni ${s.weekCu} CU · 30 dni ${s.monthCu} CU · łącznie ${s.allTimeCu} CU`,
-        `• ${s.balanceSource === "manual" ? "Saldo wpisane ręcznie" : s.balanceSource === "configured_budget" ? "Pozostały lokalny budżet" : "Saldo konta nieznane"}: ${s.remainingPoolCu ?? "—"} CU${s.balanceSource === "configured_budget" ? ` (limit ${s.config.totalPoolCu} CU)` : ""}`,
+        `• ${s.balanceSource === "cli_real" ? "Rzeczywiste saldo (Colab CLI)" : s.balanceSource === "manual" ? "Saldo wpisane ręcznie" : s.balanceSource === "configured_budget" ? "Pozostały lokalny budżet" : "Saldo konta nieznane"}: ${s.remainingPoolCu ?? "—"} CU${s.balanceSource === "configured_budget" ? ` (limit ${s.config.totalPoolCu} CU)` : ""}`,
+        s.envelopes?.localBudgetRemaining.value !== null && s.balanceSource !== "configured_budget"
+          ? `• Osobny lokalny budżet ochronny: ${s.envelopes.localBudgetRemaining.value} CU (pula ${s.config.totalPoolCu} CU)`
+          : "",
         `• Limity: sesja ${s.config.sessionLimitCu || "brak"} CU · dzień ${s.config.dailyLimitCu || "brak"} CU · miesiąc ${s.config.monthlyLimitCu || "brak"} CU · auto-odłączenie: ${s.config.autoDisconnectOnLimit ? "WŁ" : "WYŁ"}`,
         `• Prognoza godzin przy jawnie skonfigurowanej stawce: ${hrs || "nieznana"}`,
         s.activeSession

@@ -88,6 +88,42 @@ export interface JarvisDesktop {
   colabCliInstall?(): Promise<{ ok: boolean; output?: string; error?: string }>;
   colabCliStart?(opts?: Record<string, unknown>): Promise<{ ok: boolean; url?: string; token?: string; pairingCode?: string; model?: string; gpu?: string; sessionName?: string; error?: string }>;
   colabCliStop?(sessionName?: string): Promise<{ ok: boolean; error?: string }>;
+  // Kaggle CLI Free Compute (T4x2 batch)
+  kaggleStatus?(): Promise<{
+    ok: boolean;
+    installed?: boolean;
+    authenticated?: boolean;
+    authMethod?: "access_token" | "kaggle_json" | "env" | "none";
+    username?: string;
+    version?: string;
+    tokenPath?: string;
+    permissionWarning?: string;
+    error?: string;
+  }>;
+  kagglePushJob?(jobSpec: {
+    id: string;
+    title?: string;
+    code: string;
+    enableGpu?: boolean;
+    machineShape?: string;
+    enableInternet?: boolean;
+    datasetSources?: string[];
+    kernelSources?: string[];
+  }): Promise<{ ok: boolean; kernelSlug?: string; url?: string; rawOutput?: string; error?: string }>;
+  kaggleJobStatus?(kernelSlug: string): Promise<{
+    ok: boolean;
+    kernelSlug?: string;
+    status?: "queued" | "running" | "complete" | "error" | "cancelled" | "unknown";
+    rawOutput?: string;
+    error?: string;
+  }>;
+  kaggleDownloadOutput?(payload: { slug: string; destDir?: string }): Promise<{
+    ok: boolean;
+    kernelSlug?: string;
+    destDir?: string;
+    files?: string[];
+    error?: string;
+  }>;
   // Antigravity K53
   agyStatus?(): Promise<{ ok: boolean; available?: boolean; detail?: string; error?: string; [key: string]: unknown }>;
   agyRun?(opts?: Record<string, unknown>): Promise<{ ok: boolean; taskId?: string; error?: string }>;

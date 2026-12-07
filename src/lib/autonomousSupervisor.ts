@@ -47,6 +47,17 @@ import { abortOmniPilot } from "./omniPilot";
 import { stopOmniSentinel } from "./omniSentinel";
 import { stopAllGoals } from "./goalControl";
 import { isModalServerlessUrl } from "./modalControl";
+import { getActiveColabTaskCount } from "./colabAutoLauncher";
+import { getKaggleQueueSummary } from "./kaggleProvider";
+import { getGlobalCostLedgerSummary } from "./globalCostLedger";
+import { getIntelligenceMeshSnapshot, type MeshProviderId } from "./intelligenceMesh";
+import {
+  getSessionCoordinatorSnapshot,
+  requestSeamlessProviderSwitch,
+  triggerEmergencyProviderFailover,
+  type EmergencyFailoverResult,
+  type SeamlessSwitchResult,
+} from "./sessionCoordinator";
 
 export type SupervisorMode = "ACTIVE" | "PAUSED" | "STOPPED";
 export type SupervisorTaskKind = "simple" | "coding" | "hard" | "live_voice" | "uncensored";
@@ -656,7 +667,7 @@ export async function runSupervisorHealthTick(now = Date.now()): Promise<void> {
   const colabState = getManagedEngine("colab");
   if (state.autoStopIdleResources && colabState.status === "READY") {
     const idleMin = Number(getColabBudgetConfig().idleShutdownMinutes ?? store.settings.colabIdleStopMinutes ?? 45);
-    if (idleMin > 0 && now - state.lastActivityAt >= idleMin * 60_000) {
+    if (idleMin > 0 && getActiveColabTaskCount() === 0 && now - state.lastActivityAt >= idleMin * 60_000) {
       await stopManagedEngine("colab");
       pushAction({
         kind: "autostop",
@@ -682,4 +693,157 @@ export function stopSupervisorWatchdog(): void {
     clearInterval(watchdogTimer);
     watchdogTimer = null;
   }
+}
+
+export interface AutonomousSelfDiagnostics {
+  checkedAt: number;
+  mode: SupervisorMode;
+  riskGuardActive: boolean;
+  activeProvider: MeshProviderId;
+  activeColabTasks: number;
+  colabGateBlocked: boolean;
+  colabGateReason: string;
+  kaggleQuotaRemainingHours: number;
+  costMode: string;
+  extraPaidUsd: number;
+  readyProviders: MeshProviderId[];
+  degradedProviders: MeshProviderId[];
+  issues: string[];
+  summary: string;
+}
+
+/** Centralny START Autonomous Supervisora (zachowuje RiskGuard=true). */
+export async function startAutonomousSupervisor(): Promise<SupervisorState> {
+  state.mode = "ACTIVE";
+  state.riskGuardActive = true;
+  state.lastActivityAt = Date.now();
+  startSupervisorWatchdog();
+  await refreshAllEnginesStatus(2500).catch(() => {});
+  pushAction({
+    kind: "autostart",
+    summary: "Uruchomiono centralny Autonomous Supervisor (RiskGuard aktywny).",
+    ok: true,
+  });
+  notify();
+  return getSupervisorState();
+}
+
+/** Zatrzymuje nadzór (z opcjonalnym bezpiecznym zatrzymaniem bezczynnego GPU chmury). */
+export async function stopAutonomousSupervisor(
+  opts: { stopCloudGpu?: boolean; force?: boolean; reason?: string } = {},
+): Promise<SupervisorState> {
+  stopSupervisorWatchdog();
+  state.mode = "STOPPED";
+  state.riskGuardActive = true;
+  stopSpeaking();
+  if (opts.stopCloudGpu && (opts.force || getActiveColabTaskCount() === 0)) {
+    await stopManagedEngine("colab").catch(() => {});
+  }
+  pushAction({
+    kind: "stop",
+    summary: opts.reason ? `Zatrzymano Autonomous Supervisor: ${opts.reason}` : "Zatrzymano Autonomous Supervisor.",
+    ok: true,
+  });
+  notify();
+  return getSupervisorState();
+}
+
+/** Zbiera pełną autodiagnostykę silników, bramek CU Colab, limitu Kaggle, kosztów i sesji Live. */
+export function runAutonomousSelfDiagnostics(now = Date.now()): AutonomousSelfDiagnostics {
+  const colabSummary = getColabUsageSummary(store.settings.modalUrl, now);
+  const kaggleSnap = getKaggleQueueSummary(now);
+  const costSummary = getGlobalCostLedgerSummary(now);
+  const mesh = getIntelligenceMeshSnapshot(now);
+  const coord = getSessionCoordinatorSnapshot();
+  const activeColabTasks = getActiveColabTaskCount();
+
+  const readyProviders = mesh.providers
+    .filter((p) => p.status === "READY" || p.status === "BUSY")
+    .map((p) => p.id);
+  const degradedProviders = mesh.providers
+    .filter((p) => p.status === "ERROR")
+    .map((p) => p.id);
+
+  const issues: string[] = [];
+  if (!colabSummary.startGate.allowed) {
+    issues.push(`Colab Start Gate: ${colabSummary.startGate.reason || "brak znanej stawki CU/h"}`);
+  }
+  if (degradedProviders.length > 0) {
+    issues.push(`Silniki w stanie ERROR: ${degradedProviders.join(", ")}`);
+  }
+  if (readyProviders.length === 0) {
+    issues.push("Brak aktywnego silnika w Intelligence Mesh — wymagany start lub fallback lokalny.");
+  }
+
+  return {
+    checkedAt: now,
+    mode: state.mode,
+    riskGuardActive: true,
+    activeProvider: coord.activeProvider,
+    activeColabTasks,
+    colabGateBlocked: !colabSummary.startGate.allowed,
+    colabGateReason: colabSummary.startGate.reason || "",
+    kaggleQuotaRemainingHours: kaggleSnap.quota.remainingGpuHoursThisWeek,
+    costMode: costSummary.mode,
+    extraPaidUsd: costSummary.totals.paidApiSpentUsd,
+    readyProviders,
+    degradedProviders,
+    issues,
+    summary:
+      issues.length === 0
+        ? `System zdrowy: ${readyProviders.length} gotowych dostawców, aktywny ${coord.activeProvider}, koszt ekstra $${costSummary.totals.paidApiSpentUsd.toFixed(2)}.`
+        : `Wykryto ${issues.length} problem(y): ${issues.join(" | ")}`,
+  };
+}
+
+/** Samonaprawa Autonomous Supervisora: odświeża stan silników i wykonuje failover jeśli aktywny dostawca padł. */
+export async function repairAutonomousSystem(): Promise<{
+  ok: boolean;
+  failoverResult: EmergencyFailoverResult | null;
+  diagnostics: AutonomousSelfDiagnostics;
+}> {
+  state.riskGuardActive = true;
+  await refreshAllEnginesStatus(2500).catch(() => {});
+  const before = runAutonomousSelfDiagnostics();
+  let failoverResult: EmergencyFailoverResult | null = null;
+
+  if (state.mode !== "STOPPED" && before.degradedProviders.includes(before.activeProvider)) {
+    failoverResult = await triggerEmergencyProviderFailover({
+      reason: "autonomous_self_repair",
+      failedProvider: before.activeProvider,
+    });
+  }
+
+  const after = runAutonomousSelfDiagnostics();
+  pushAction({
+    kind: "repair",
+    summary: failoverResult?.ok
+      ? `Samonaprawa: przełączono Live z ${failoverResult.fromProvider} na ${failoverResult.toProvider}.`
+      : `Samonaprawa zakończona: ${after.summary}`,
+    ok: after.readyProviders.length > 0,
+  });
+  notify();
+  return {
+    ok: after.readyProviders.length > 0,
+    failoverResult,
+    diagnostics: after,
+  };
+}
+
+/** Bezszwowe przełączenie aktywnego dostawcy przez Autonomous Supervisor + SessionCoordinator. */
+export async function switchSupervisorProvider(
+  targetProvider: MeshProviderId,
+  opts: { liveBridgeUrl?: string; liveBridgeToken?: string; waitForTurnBoundary?: boolean } = {},
+): Promise<SeamlessSwitchResult> {
+  const res = await requestSeamlessProviderSwitch(targetProvider, opts);
+  state.lastActivityAt = Date.now();
+  pushAction({
+    kind: res.ok ? "failover" : "route",
+    summary: res.ok
+      ? `Przełączono aktywnego dostawcę na ${res.activeProvider}${res.degradationNotice ? ` (${res.degradationNotice})` : ""}.`
+      : `Odmowa przełączenia na ${targetProvider}: ${res.error || "nieznany powód"}`,
+    ok: res.ok,
+  });
+  notify();
+  return res;
 }

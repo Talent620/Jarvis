@@ -59,9 +59,18 @@ import {
 } from "../lib/modelHub";
 import {
   getColabUsageSummary,
+  setColabCliWebBridge,
   subscribeColabTelemetry,
   type ColabUsageSummary,
 } from "../lib/colabTelemetry";
+import { setKaggleLiveBridge } from "../lib/kaggleProvider";
+import {
+  beginCoordinatorTurn,
+  completeCoordinatorTurn,
+  getSessionCoordinatorSnapshot,
+  syncSessionToLiveServer,
+  updateCoordinatorContext,
+} from "../lib/sessionCoordinator";
 import {
   getEnginesSnapshot,
   getLiveConversationTopology,
@@ -584,6 +593,17 @@ export default function LiveOverlay({
         at: t.at || Date.now(),
       })),
     );
+    const snap = getSessionCoordinatorSnapshot();
+    const existingCount = snap.turns.length;
+    if (all.length > existingCount) {
+      for (const item of fresh) {
+        if (item.role === "user") {
+          beginCoordinatorTurn({ role: "user", text: item.text.trim(), turnId: item.id, now: item.at });
+        } else {
+          completeCoordinatorTurn(item.id, item.text.trim(), { now: item.at });
+        }
+      }
+    }
     if (!silent) toast(`💾 Zapisano ${fresh.length} wypowiedzi z rozmowy na żywo w czacie.`);
     return fresh.length;
   }, [onSyncTranscript]);
@@ -615,6 +635,7 @@ export default function LiveOverlay({
     setCaption("");
     setDetail("");
     setState("connecting");
+    updateCoordinatorContext({ activeProvider: which === "gemini" ? "gemini" : isModalServerlessUrl(store.settings.modalUrl) ? "modal" : isActiveBrainColab(store.settings) ? "colab" : "ollama" });
 
     if (which === "jarvis-live") {
       const cli = new JarvisLiveClient(
@@ -631,6 +652,11 @@ export default function LiveOverlay({
             const last = items[items.length - 1];
             if (last) {
               setCaption(last.text.slice(-300));
+              if (last.role === "user" && last.text.trim()) {
+                beginCoordinatorTurn({ role: "user", text: last.text.trim(), turnId: last.id, now: last.at });
+              } else if (last.role === "assistant" && last.text.trim()) {
+                completeCoordinatorTurn(last.id, last.text.trim(), { now: last.at });
+              }
               if (last.role === "user" && last.text.trim() && hasAnyInAppPopupOpen()) {
                 const sig = `${last.id}:${last.text.trim()}`;
                 if (lastLivePopupUtteranceRef.current !== sig) {
@@ -1069,15 +1095,79 @@ export default function LiveOverlay({
   useEffect(() => {
     let cancelled = false;
     startEngine(engine);
+
+    const hydrateLiveServer = async () => {
+      const configuredTok = store.settings.liveVoiceToken || "";
+      let resolvedTok = configuredTok;
+      if (!resolvedTok) {
+        try {
+          const sessResp = await fetch(`${liveVoiceUrl}/api/session`, {
+            headers: { "X-Live-Client": "jarvis-ui" },
+          });
+          const sessData = (await sessResp.json().catch(() => null)) as { ok?: boolean; token?: string } | null;
+          if (sessResp.ok && sessData?.ok && sessData.token) {
+            resolvedTok = sessData.token;
+          }
+        } catch {
+          /* ignore */
+        }
+      }
+      if (cancelled) return;
+      setColabCliWebBridge({ baseUrl: liveVoiceUrl, token: resolvedTok });
+      setKaggleLiveBridge({ baseUrl: liveVoiceUrl, token: resolvedTok });
+
+      const modalBrainUrl = String(store.settings.modalUrl || "").trim();
+      const modalVoice = String(store.settings.modalVoiceUrl || "").trim();
+      if ((isModalServerlessUrl(modalBrainUrl) || modalVoice) && !isActiveBrainColab(store.settings)) {
+        await fetch(`${liveVoiceUrl}/api/modal/connect`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(resolvedTok ? { "X-Live-Token": resolvedTok } : {}),
+          },
+          body: JSON.stringify({
+            brainUrl: modalBrainUrl,
+            voiceUrl: modalVoice,
+            token: store.settings.keys?.modal || "",
+            model: store.settings.model || "",
+            ttsVoice: store.settings.colabTtsVoice || "pl-PL-MarekNeural",
+            verify: false,
+          }),
+        }).catch(() => {});
+        updateCoordinatorContext({ activeProvider: "modal" });
+      }
+      await syncSessionToLiveServer(liveVoiceUrl, resolvedTok).catch(() => {});
+    };
+
     // Cicha sonda lokalnej usługi JARVIS Live (:3230) — jeśli działa, automatycznie przełącz na Full-Duplex WS
     void probeJarvisLiveHealth(liveVoiceUrl, 750, store.settings.liveVoiceToken || "").then((res) => {
       if (cancelled || !res.ok) return;
       setLiveServerAvailable(true);
       setEngine("jarvis-live");
+      void hydrateLiveServer();
       startEngine("jarvis-live");
     });
+
+    const handleOnline = () => {
+      if (cancelled) return;
+      if (engineRef.current === "jarvis-live" && (stateRef.current === "error" || stateRef.current === "disconnected" || stateRef.current === "closed")) {
+        void hydrateLiveServer();
+        startEngineRef.current("jarvis-live");
+      }
+    };
+    const handleOffline = () => {
+      if (cancelled) return;
+      if (engineRef.current === "jarvis-live") {
+        setDetail("Utracono sieć — czekam na automatyczne wznowienie sesji…");
+      }
+    };
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+
     return () => {
       cancelled = true;
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
       if (bargeTimerRef.current) clearTimeout(bargeTimerRef.current);
       stopAll();
     };

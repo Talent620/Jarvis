@@ -2,11 +2,15 @@ import { useCallback, useEffect, useState } from "react";
 import {
   getSupervisorState,
   pauseAutonomousSupervisor,
+  repairAutonomousSystem,
   resumeAutonomousSupervisor,
   setAutoStopIdleResources,
   setSmartCuSaverEnabled,
   setSupervisorAutonomyProfile,
+  startAutonomousSupervisor,
+  stopAutonomousSupervisor,
   subscribeAutonomousSupervisor,
+  switchSupervisorProvider,
   triggerGlobalEmergencyStop,
   type SupervisorState,
 } from "../lib/autonomousSupervisor";
@@ -34,15 +38,38 @@ import {
   type ColabGpuTarget,
 } from "../lib/colabAutoLauncher";
 import {
-  clearColabTelemetry,
+  clearManualColabCalibration,
   getColabBudgetConfig,
   getColabUsageSummary,
   setActualColabBalance,
   setColabBudgetConfig,
+  setColabGpuRateManual,
   subscribeColabTelemetry,
   syncColabBalanceFromCli,
+  type ColabGpuKey,
   type ColabUsageSummary,
 } from "../lib/colabTelemetry";
+import {
+  checkKaggleAvailability,
+  getKaggleQueueSummary,
+  subscribeKaggleProvider,
+} from "../lib/kaggleProvider";
+import {
+  getGlobalCostLedgerSummary,
+  setCostOptimizationMode,
+  subscribeGlobalCostLedger,
+  type CostOptimizationMode,
+} from "../lib/globalCostLedger";
+import {
+  getIntelligenceMeshSnapshot,
+  routeWorkloadToMeshProvider,
+  subscribeIntelligenceMesh,
+  type MeshProviderId,
+} from "../lib/intelligenceMesh";
+import {
+  getSessionCoordinatorSnapshot,
+  subscribeSessionCoordinator,
+} from "../lib/sessionCoordinator";
 import {
   applyStagedUpdateNow,
   getAutoUpdaterState,
@@ -118,6 +145,45 @@ export default function JarvisCommandCenter({
   );
   const [manualCuInput, setManualCuInput] = useState<string>("");
   const [autoStopPct, setAutoStopPct] = useState<number>(() => getColabBudgetConfig().autoStopAtPct || 0);
+  const [kaggleQueue, setKaggleQueue] = useState(() => getKaggleQueueSummary());
+  const [kaggleAvail, setKaggleAvail] = useState<string>("Sprawdzanie...");
+  const [costLedger, setCostLedger] = useState(() => getGlobalCostLedgerSummary());
+  const [meshSnap, setMeshSnap] = useState(() => getIntelligenceMeshSnapshot());
+  const [sessionCoord, setSessionCoord] = useState(() => getSessionCoordinatorSnapshot());
+  const [gpuRateInput, setGpuRateInput] = useState<string>("");
+  const [boundedTestMin, setBoundedTestMin] = useState<number>(45);
+  const [switchTarget, setSwitchTarget] = useState<MeshProviderId>(
+    () => getSessionCoordinatorSnapshot().activeProvider || "modal",
+  );
+  const [meshRoutePreview, setMeshRoutePreview] = useState(() => routeWorkloadToMeshProvider("live_conversation"));
+
+  useEffect(() => {
+    const unsubKaggle = subscribeKaggleProvider(() => setKaggleQueue(getKaggleQueueSummary()));
+    const unsubCost = subscribeGlobalCostLedger(() => {
+      setCostLedger(getGlobalCostLedgerSummary());
+      setMeshRoutePreview(routeWorkloadToMeshProvider("live_conversation"));
+    });
+    const unsubMesh = subscribeIntelligenceMesh(() => {
+      setMeshSnap(getIntelligenceMeshSnapshot());
+      setMeshRoutePreview(routeWorkloadToMeshProvider("live_conversation"));
+    });
+    const unsubCoord = subscribeSessionCoordinator(() => setSessionCoord(getSessionCoordinatorSnapshot()));
+    void checkKaggleAvailability()
+      .then((res) =>
+        setKaggleAvail(
+          res.installed && res.authenticated
+            ? `Gotowy (@${res.username || "kaggle"} · ${res.authMethod})`
+            : `Niedostępny (${res.error || (res.installed ? "brak autoryzacji" : "brak CLI")})`,
+        ),
+      )
+      .catch(() => setKaggleAvail("Brak mostka Kaggle CLI"));
+    return () => {
+      unsubKaggle();
+      unsubCost();
+      unsubMesh();
+      unsubCoord();
+    };
+  }, []);
   const [rollbackAvailable, setRollbackAvailable] = useState<boolean>(false);
   const [debConfirmOpen, setDebConfirmOpen] = useState<boolean>(false);
   const [busyTag, setBusyTag] = useState<string>("");
@@ -270,10 +336,94 @@ export default function JarvisCommandCenter({
             STOP
           </button>
           {onOpenLive && (
-            <button type="button" className="cc-btn primary" onClick={onOpenLive}>
-              🎙 Live Command Center
+            <button
+              type="button"
+              className="cc-btn primary"
+              onClick={() => {
+                void startAutonomousSupervisor();
+                onOpenLive();
+              }}
+            >
+              🎙 START JARVIS LIVE
             </button>
           )}
+          <button
+            type="button"
+            className="cc-btn"
+            onClick={() => {
+              void startAutonomousSupervisor().then(() => toast("▶ Supervisor uruchomiony"));
+            }}
+          >
+            START
+          </button>
+          <button
+            type="button"
+            className="cc-btn"
+            onClick={() => {
+              if (supervisor.mode === "PAUSED") {
+                resumeAutonomousSupervisor();
+                toast("▶ Wznowiono autonomię");
+              } else {
+                pauseAutonomousSupervisor();
+                toast("⏸ Wstrzymano autonomię");
+              }
+            }}
+          >
+            {supervisor.mode === "PAUSED" ? "WZNÓW" : "PAUZA / WZNÓW"}
+          </button>
+          <button
+            type="button"
+            className="cc-btn"
+            onClick={() => {
+              void repairAutonomousSystem().then((res) => toast(`🛠 ${res.diagnostics.summary}`));
+            }}
+          >
+            NAPRAW
+          </button>
+          <select
+            aria-label="Docelowy dostawca Live"
+            className="cc-select"
+            value={switchTarget}
+            onChange={(e) => setSwitchTarget(e.target.value as MeshProviderId)}
+          >
+            <option value="modal">modal</option>
+            <option value="colab">colab</option>
+            <option value="gemini">gemini</option>
+            <option value="ollama">ollama</option>
+            <option value="cloud-free">cloud-free</option>
+            <option value="local-device">local-device</option>
+          </select>
+          <button
+            type="button"
+            className="cc-btn"
+            onClick={() => {
+              void switchSupervisorProvider(switchTarget).then((res) =>
+                toast(res.ok ? `🔄 Aktywny dostawca: ${res.activeProvider}` : `⚠ ${res.error || "Odmowa przełączenia"}`),
+              );
+            }}
+          >
+            PRZEŁĄCZ DOSTAWCĘ
+          </button>
+          <button
+            type="button"
+            className="cc-btn"
+            onClick={() => {
+              void stopAutonomousSupervisor({ reason: "Ręczny STOP z Command Center" }).then(() =>
+                toast("⏹ Supervisor zatrzymany"),
+              );
+            }}
+          >
+            SUPERVISOR STOP
+          </button>
+          <button
+            type="button"
+            className="cc-btn danger"
+            onClick={() => {
+              void triggerGlobalEmergencyStop().then(() => toast("🛑 AWARYJNY STOP wykonany"));
+            }}
+          >
+            AWARYJNY STOP
+          </button>
           {onOpenCloudControl && (
             <button type="button" className="cc-btn" onClick={onOpenCloudControl}>
               ☁ Cloud &amp; Tailscale
@@ -535,13 +685,134 @@ export default function JarvisCommandCenter({
               type="button"
               className="cc-btn"
               onClick={() => {
-                clearColabTelemetry();
+                clearManualColabCalibration();
                 setColabSummary(getColabUsageSummary(store.settings.modalUrl));
-                toast("🧹 Wyczyszczono ręczną kalibrację salda Colab");
+                toast("🧹 Wyczyszczono ręczną kalibrację (saldo CLI zachowane)");
               }}
             >
               Wyczyść ręczne dane
             </button>
+
+            <div
+              className="cc-grid-2"
+              style={{ flexBasis: "100%", width: "100%", marginTop: 10 }}
+              aria-label="Separacja źródeł CU Google Colab"
+            >
+              <div className="cc-card">
+                <strong>Rzeczywiste saldo konta (CLI)</strong>
+                <div style={{ fontSize: 16, fontWeight: 700, marginTop: 4 }}>
+                  {colabSummary.envelopes.realAccountBalance.value !== null
+                    ? `${colabSummary.envelopes.realAccountBalance.value.toFixed(2)} CU`
+                    : "nieznane"}
+                </div>
+                <div className="cc-subtitle" style={{ marginTop: 4 }}>
+                  {colabSummary.envelopes.realAccountBalance.stale ? "⚠ Wygasłe / nieaktualne" : "✓ Świeże"}
+                  {colabSummary.envelopes.realAccountBalance.ageMs != null
+                    ? ` · wiek ${Math.round(colabSummary.envelopes.realAccountBalance.ageMs / 60000)} min`
+                    : ""}
+                </div>
+              </div>
+
+              <div className="cc-card">
+                <strong>Ręczna kalibracja · Lokalny budżet · Stawka GPU CU/h</strong>
+                <div style={{ fontSize: 12, marginTop: 4, lineHeight: 1.5 }}>
+                  <div>
+                    Ręczna kalibracja:{" "}
+                    <strong>
+                      {colabSummary.envelopes.manualBalance.value !== null
+                        ? `${colabSummary.envelopes.manualBalance.value.toFixed(2)} CU`
+                        : "brak"}
+                    </strong>
+                  </div>
+                  <div>
+                    Lokalny budżet ochronny:{" "}
+                    <strong>
+                      {colabSummary.envelopes.localBudgetRemaining.value !== null
+                        ? `${colabSummary.envelopes.localBudgetRemaining.value.toFixed(2)} CU`
+                        : "nieograniczony lokalnie"}
+                    </strong>
+                    {" · "}Sesja:{" "}
+                    <strong>{(colabSummary.envelopes.sessionSpent.value ?? 0).toFixed(2)} CU</strong>
+                  </div>
+                  <div>
+                    Stawka GPU CU/h:{" "}
+                    <strong>
+                      {colabSummary.envelopes.activeGpuRate.value !== null
+                        ? `${colabSummary.envelopes.activeGpuRate.value.toFixed(2)} CU/h`
+                        : "nieznana"}
+                    </strong>{" "}
+                    ({colabSummary.envelopes.activeGpuRate.provenance})
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div
+              className="cc-card"
+              style={{ flexBasis: "100%", width: "100%", marginTop: 8 }}
+              aria-label="Cost Gate i stawka GPU Colab"
+            >
+              <div style={{ fontSize: 12, marginBottom: 6 }}>
+                <strong>Brak/status Cost Gate:</strong>{" "}
+                {colabSummary.startGate.allowed
+                  ? `✓ Odblokowany (${colabSummary.startGate.mode})`
+                  : `⛔ Zablokowany — ${colabSummary.startGate.reason || "podaj stawkę GPU CU/h lub uruchom sesję testową"}`}
+              </div>
+              <div className="cc-btn-row" style={{ alignItems: "center" }}>
+                <input
+                  type="number"
+                  step="0.01"
+                  className="cc-input"
+                  placeholder="Stawka GPU CU/h (np. 1.96)"
+                  value={gpuRateInput}
+                  onChange={(e) => setGpuRateInput(e.target.value)}
+                  style={{ maxWidth: 190 }}
+                />
+                <button
+                  type="button"
+                  className="cc-btn"
+                  onClick={() => {
+                    const rate = Number(gpuRateInput);
+                    if (!Number.isFinite(rate) || rate <= 0) {
+                      toast("Podaj poprawną dodatnią stawkę CU/h");
+                      return;
+                    }
+                    const gpuKey = (gpuTarget === "AUTO" ? "T4" : gpuTarget) as ColabGpuKey;
+                    setColabGpuRateManual(gpuKey, rate, "Command Center");
+                    setColabSummary(getColabUsageSummary(store.settings.modalUrl));
+                    setGpuRateInput("");
+                    toast(`💾 Zapisano stawkę ${gpuKey}: ${rate.toFixed(2)} CU/h`);
+                  }}
+                >
+                  Zapisz stawkę GPU CU/h
+                </button>
+                <input
+                  type="number"
+                  min={15}
+                  max={120}
+                  className="cc-input"
+                  value={boundedTestMin}
+                  onChange={(e) => setBoundedTestMin(Math.max(15, Math.min(120, Number(e.target.value) || 45)))}
+                  style={{ maxWidth: 80 }}
+                />
+                <button
+                  type="button"
+                  className="cc-btn primary"
+                  onClick={() =>
+                    void startAndConnectColabAuto({
+                      gpu: gpuTarget,
+                      model: selectedModel,
+                      boundedTestSession: true,
+                      boundedTestMaxMinutes: boundedTestMin,
+                      enforceCostGate: true,
+                      verifyInference: true,
+                    })
+                  }
+                >
+                  Sesja testowa {boundedTestMin} min
+                </button>
+              </div>
+            </div>
           </div>
 
           <div className="cc-btn-row" style={{ alignItems: "center" }}>
@@ -618,10 +889,130 @@ export default function JarvisCommandCenter({
             <button
               type="button"
               className="cc-btn primary"
-              onClick={() => void startAndConnectColabAuto({ gpu: gpuTarget, model: selectedModel })}
+              onClick={() =>
+                void startAndConnectColabAuto({
+                  gpu: gpuTarget,
+                  model: selectedModel,
+                  enforceCostGate: true,
+                  verifyInference: true,
+                })
+              }
             >
               🚀 Połącz Colab (1 klik)
             </button>
+
+            <section
+              className="cc-section"
+              style={{ flexBasis: "100%", order: 99, width: "100%", marginTop: 16 }}
+              aria-label="Sekcja 3C — Kaggle T4x2 Free Compute"
+            >
+              <h2 className="cc-section-title">3C. Kaggle T4×2 Free Compute (30 h/tydz. · Batch Only)</h2>
+              <div className="cc-grid-2">
+                <div className="cc-card">
+                  <strong>Status &amp; limit tygodniowy GPU</strong>
+                  <div style={{ fontSize: 12, marginTop: 6, lineHeight: 1.55 }}>
+                    <div>Dostępność mostka CLI: <strong>{kaggleAvail}</strong></div>
+                    <div>
+                      Pozostała pula tygodnia:{" "}
+                      <strong>
+                        {kaggleQueue.quota.remainingGpuHoursThisWeek.toFixed(2)} / {kaggleQueue.quota.weeklyQuotaHours} h
+                      </strong>{" "}
+                      (reset: sobota 00:00 UTC)
+                    </div>
+                    <div>
+                      Kolejka GPU:{" "}
+                      <strong>
+                        {kaggleQueue.activeGpuJobsCount} / {kaggleQueue.capabilities.maxConcurrentGpuJobs}
+                      </strong>{" "}
+                      równolegle
+                    </div>
+                  </div>
+                </div>
+                <div className="cc-card">
+                  <strong>Kontrakt wykonania (`canServeLive=false`)</strong>
+                  <div className="cc-subtitle" style={{ marginTop: 6 }}>
+                    Kaggle służy wyłącznie do zadań wsadowych z checkpointingiem (batch, trening/LoRA, embeddingi, ewaluacja).
+                    Ruch głosowy Live oraz refleks są twardo odrzucane na poziomie routera.
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section
+              className="cc-section"
+              style={{ flexBasis: "100%", order: 100, width: "100%", marginTop: 12 }}
+              aria-label="Sekcja 3D — Intelligence Mesh i Global Cost Ledger"
+            >
+              <h2 className="cc-section-title">
+                3D. Intelligence Mesh ({meshSnap.providers.length} dostawców) &amp; Global Cost Ledger
+              </h2>
+              <div className="cc-btn-row" role="group" aria-label="Tryb kosztów AI">
+                {(["FREE-FIRST", "QUALITY", "PREMIUM"] as CostOptimizationMode[]).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    className={`cc-btn ${costLedger.mode === mode ? "primary" : ""}`}
+                    aria-pressed={costLedger.mode === mode}
+                    onClick={() => {
+                      setCostOptimizationMode(mode);
+                      toast(`💰 Tryb kosztów ustawiony na ${mode}`);
+                    }}
+                  >
+                    {mode === "FREE-FIRST" ? "FREE-FIRST ($0)" : mode}
+                  </button>
+                ))}
+              </div>
+              <div className="cc-grid-2" style={{ marginBottom: 10 }}>
+                <div className="cc-card">
+                  <strong>Budżet i izolacja kredytów Modal</strong>
+                  <div style={{ fontSize: 12, marginTop: 6, lineHeight: 1.55 }}>
+                    <div>
+                      Aktywny tryb: <strong>{costLedger.mode}</strong> · Dodatkowy koszt:{" "}
+                      <strong>${costLedger.totals.paidApiSpentUsd.toFixed(2)}</strong>
+                    </div>
+                    <div>
+                      Kredyty Modal Compute:{" "}
+                      <strong>
+                        {costLedger.categories.modal_compute_credits.balance !== null
+                          ? `$${costLedger.categories.modal_compute_credits.balance.toFixed(2)}`
+                          : "nieznane"}
+                      </strong>{" "}
+                      (wyłącznie GPU Modal, odizolowane od zewnętrznych płatnych API)
+                    </div>
+                  </div>
+                </div>
+                <div className="cc-card">
+                  <strong>SessionCoordinator &amp; ModelRouter</strong>
+                  <div style={{ fontSize: 12, marginTop: 6, lineHeight: 1.55 }}>
+                    <div>
+                      Aktywny dostawca Live: <strong>{sessionCoord.activeProvider}</strong> · Faza:{" "}
+                      <strong>{sessionCoord.switchPhase}</strong> · Tury: <strong>{sessionCoord.turns.length}</strong>
+                    </div>
+                    <div>
+                      Rekomendacja Live: <strong>{meshRoutePreview.selectedProvider || "brak"}</strong> —{" "}
+                      {meshRoutePreview.rationale}
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div className="cc-grid-3">
+                {meshSnap.providers.map((p) => {
+                  const isPaidApi =
+                    p.costCategory === "openai_api_credits" || p.costCategory === "anthropic_api_credits";
+                  return (
+                    <div key={p.id} className="cc-card">
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                        <strong>{p.label}</strong>
+                        <span className="cc-pill">{p.status}</span>
+                      </div>
+                      <div className="cc-subtitle" style={{ marginTop: 4 }}>
+                        {p.id} · {p.capabilities.liveVoice ? "Live OK" : "Batch Only"} · {isPaidApi ? "Paid API" : p.costCategory}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
             <button
               type="button"
               className="cc-btn warn"
