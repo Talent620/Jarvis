@@ -407,15 +407,22 @@ export async function connectColabFromInput(rawInput: string): Promise<ColabConn
     latencyMs,
   });
 
-  // Opcjonalnie podepnij też lokalny serwer PC JARVIS Live (:3230), ale z krótkim limitem czasu, żeby APK nie czekało.
+  // Opcjonalnie podepnij też lokalny serwer PC JARVIS Live (:3230), z krótkim limitem czasu i bez strzelania w 127.0.0.1 na telefonie bez hosta.
   let liveAttached = false;
   try {
-    const canonicalPairing = `jarvis-colab://${parsed.url.replace(/^https?:\/\//i, "")}?token=${encodeURIComponent(parsed.token)}&model=${encodeURIComponent(resolvedModel)}`;
-    const attach = await Promise.race([
-      connectLiveServerToColab(cur.liveVoiceUrl || "http://127.0.0.1:3230", cur.liveVoiceToken || "", canonicalPairing),
-      new Promise<{ ok: boolean }>((r) => setTimeout(() => r({ ok: false }), 1500)),
-    ]);
-    liveAttached = Boolean(attach?.ok);
+    const { desktop } = await import("./desktop");
+    const { isStandaloneMobileRuntime, isLoopbackHostUrl } = await import("./hostBridgeResolver");
+    const liveUrl = String(cur.liveVoiceUrl || "").trim();
+    const canAttachLive = Boolean(desktop()) || (Boolean(liveUrl) && (!isStandaloneMobileRuntime() || !isLoopbackHostUrl(liveUrl)));
+    if (canAttachLive) {
+      const targetUrl = liveUrl || "http://127.0.0.1:3230";
+      const canonicalPairing = `jarvis-colab://${parsed.url.replace(/^https?:\/\//i, "")}?token=${encodeURIComponent(parsed.token)}&model=${encodeURIComponent(resolvedModel)}`;
+      const attach = await Promise.race([
+        connectLiveServerToColab(targetUrl, cur.liveVoiceToken || "", canonicalPairing),
+        new Promise<{ ok: boolean }>((r) => setTimeout(() => r({ ok: false }), 1500)),
+      ]);
+      liveAttached = Boolean(attach?.ok);
+    }
   } catch {
     liveAttached = false;
   }
@@ -565,11 +572,14 @@ export async function tryAutonomousColabDiscovery(): Promise<AutonomousColabDisc
     return { connected: false, fallbackClipCode: clipCode };
   }
 
-  // 2) Autonomiczny sync z zaufanego serwera Ubuntu JARVIS Live (:3230)
+  // 2) Autonomiczny sync z zaufanego serwera Ubuntu JARVIS Live (:3230) — pomiń loopback na standalone APK
   const s = store.settings;
-  const hasLiveTarget = Boolean(s.liveVoiceUrl?.trim()) || (typeof window !== "undefined" && Boolean((window as any).jarvisDesktop));
+  const { desktop } = await import("./desktop");
+  const { getPreferredLiveBridgeUrl, isStandaloneMobileRuntime, isLoopbackHostUrl } = await import("./hostBridgeResolver");
+  const preferredLive = getPreferredLiveBridgeUrl();
+  const hasLiveTarget = Boolean(desktop()) || (Boolean(preferredLive) && (!isStandaloneMobileRuntime() || !isLoopbackHostUrl(preferredLive)));
   if (hasLiveTarget) {
-    const liveUrl = s.liveVoiceUrl?.trim() || "http://127.0.0.1:3230";
+    const liveUrl = preferredLive || "http://127.0.0.1:3230";
     const remote = await fetchLiveServerColabPairing(liveUrl, s.liveVoiceToken || "", 1800).catch(() => ({
       ok: false,
       connected: false,
@@ -598,10 +608,15 @@ export async function disconnectColab(): Promise<ColabRuntimeStatus> {
   consecutiveSilentHealthFails = 0;
   const cur = store.settings;
   try {
-    await Promise.race([
-      disconnectLiveServerFromColab(cur.liveVoiceUrl || "http://127.0.0.1:3230", cur.liveVoiceToken || ""),
-      new Promise<void>((r) => setTimeout(r, 1200)),
-    ]);
+    const { desktop } = await import("./desktop");
+    const { getPreferredLiveBridgeUrl, isStandaloneMobileRuntime, isLoopbackHostUrl } = await import("./hostBridgeResolver");
+    const preferredLive = getPreferredLiveBridgeUrl();
+    if (Boolean(desktop()) || (Boolean(preferredLive) && (!isStandaloneMobileRuntime() || !isLoopbackHostUrl(preferredLive)))) {
+      await Promise.race([
+        disconnectLiveServerFromColab(preferredLive || "http://127.0.0.1:3230", cur.liveVoiceToken || ""),
+        new Promise<void>((r) => setTimeout(r, 1200)),
+      ]);
+    }
   } catch {
     /* best-effort */
   }

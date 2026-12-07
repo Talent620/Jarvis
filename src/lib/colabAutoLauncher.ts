@@ -29,6 +29,13 @@ import {
   registerColabLowBalanceStopHandler,
   syncColabBalanceFromCli,
 } from "./colabTelemetry";
+import {
+  buildBridgeAuthHeaders,
+  getHostBridgeConfig,
+  getPreferredLiveBridgeUrl,
+  isLoopbackHostUrl,
+  isStandaloneMobileRuntime,
+} from "./hostBridgeResolver";
 
 export const COLAB_MCP_ENDPOINT = "https://colaboratory.googleapis.com/mcp";
 export const GOOGLE_OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -317,10 +324,64 @@ interface DesktopColabBridge {
   }>;
 }
 
+async function fetchPairedColabBridgeJson<T extends Record<string, unknown>>(
+  pathname: string,
+  init?: RequestInit,
+  fallbackError = "Brak odpowiedzi mostka hosta PC.",
+): Promise<T> {
+  const base = getPreferredLiveBridgeUrl();
+  const tok = String(store.settings.liveVoiceToken || "").trim();
+  if (!base || !tok) {
+    return { ok: false, error: fallbackError } as unknown as T;
+  }
+  const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), 12_000) : null;
+  try {
+    const resp = await fetch(`${base}${pathname}`, {
+      ...init,
+      headers: {
+        Accept: "application/json",
+        ...(init?.body ? { "Content-Type": "application/json" } : {}),
+        ...buildBridgeAuthHeaders(tok, false),
+        ...(init?.headers as Record<string, string> | undefined),
+      },
+      signal: ctrl?.signal,
+    });
+    const data = (await resp.json().catch(() => null)) as T | null;
+    if (data && typeof data === "object") return data;
+    return { ok: false, error: `Mostek Live zwrócił HTTP ${resp.status}.` } as unknown as T;
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : fallbackError } as unknown as T;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 function getDesktopBridge(): DesktopColabBridge | null {
-  if (typeof window === "undefined") return null;
-  const w = window as unknown as { jarvisDesktop?: DesktopColabBridge };
-  return w.jarvisDesktop || null;
+  if (typeof window !== "undefined") {
+    const w = window as unknown as { jarvisDesktop?: DesktopColabBridge; electronAPI?: DesktopColabBridge };
+    if (w.jarvisDesktop) return w.jarvisDesktop;
+    if (w.electronAPI) return w.electronAPI;
+  }
+  const cfg = getHostBridgeConfig();
+  const tok = String(store.settings.liveVoiceToken || "").trim();
+  if ((cfg.lanUrl || cfg.tailscaleUrl) && tok && getPreferredLiveBridgeUrl()) {
+    return {
+      colabCliStatus: () => fetchPairedColabBridgeJson("/api/colab/cli-status", { method: "GET" }),
+      colabCliListSessions: () => fetchPairedColabBridgeJson("/api/colab/cli-sessions", { method: "GET" }),
+      colabCliStart: (opts) =>
+        fetchPairedColabBridgeJson("/api/colab/cli-start", {
+          method: "POST",
+          body: JSON.stringify(opts || {}),
+        }),
+      colabCliStop: (sessionName) =>
+        fetchPairedColabBridgeJson("/api/colab/cli-stop", {
+          method: "POST",
+          body: JSON.stringify({ sessionName: sessionName || "" }),
+        }),
+    };
+  }
+  return null;
 }
 
 /** Generuje UUID v4 kompatybilne z ES2019 / Chrome 79 (bez wymogu crypto.randomUUID). */
@@ -1876,8 +1937,8 @@ export async function verifyColabRealResponse(
 }
 
 async function wireLiveVoiceColabIfRunning(pairingInput: string): Promise<void> {
-  const liveUrl = String(store.settings.liveVoiceUrl || "http://127.0.0.1:3230").trim().replace(/\/+$/, "");
-  if (!liveUrl || !/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(liveUrl)) return;
+  const liveUrl = getPreferredLiveBridgeUrl();
+  if (!liveUrl || (isStandaloneMobileRuntime() && isLoopbackHostUrl(liveUrl))) return;
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 1600);
   try {
@@ -1885,7 +1946,7 @@ async function wireLiveVoiceColabIfRunning(pairingInput: string): Promise<void> 
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        ...(store.settings.liveVoiceToken ? { Authorization: `Bearer ${store.settings.liveVoiceToken}` } : {}),
+        ...buildBridgeAuthHeaders(store.settings.liveVoiceToken, false),
       },
       body: JSON.stringify({ pairing: pairingInput }),
       signal: ctrl.signal,

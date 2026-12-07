@@ -10,6 +10,12 @@
  */
 import { desktop } from "./desktop";
 import { loadJson, saveJson } from "./lsJson";
+import { store } from "./store";
+import {
+  buildBridgeAuthHeaders,
+  getHostBridgeConfig,
+  getPreferredLiveBridgeUrl,
+} from "./hostBridgeResolver";
 
 const STORAGE_KEY = "jarvis.kaggle.provider.v1";
 const MAX_JOBS = 60;
@@ -276,17 +282,29 @@ export function buildKaggleBatchScript(opts: {
   ].join("\n");
 }
 
+function resolveEffectiveKaggleBridge(): { baseUrl: string; token?: string } | null {
+  if (liveBridgeConfig?.baseUrl) return liveBridgeConfig;
+  const cfg = getHostBridgeConfig();
+  const tok = String(store.settings.liveVoiceToken || "").trim();
+  if ((cfg.lanUrl || cfg.tailscaleUrl) && tok) {
+    const baseUrl = getPreferredLiveBridgeUrl();
+    if (baseUrl) return { baseUrl, token: tok };
+  }
+  return null;
+}
+
 async function callLiveBridge(pathname: string, init?: RequestInit): Promise<Record<string, unknown> | null> {
-  if (!liveBridgeConfig?.baseUrl) return null;
+  const effectiveBridge = resolveEffectiveKaggleBridge();
+  if (!effectiveBridge?.baseUrl) return null;
   const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
   const timer = ctrl ? setTimeout(() => ctrl.abort(), 8_000) : null;
   try {
     const headers: Record<string, string> = {
       Accept: "application/json",
       ...(init?.body ? { "Content-Type": "application/json" } : {}),
-      ...(liveBridgeConfig.token ? { "X-Live-Token": liveBridgeConfig.token } : {}),
+      ...buildBridgeAuthHeaders(effectiveBridge.token, false),
     };
-    const resp = await fetch(`${liveBridgeConfig.baseUrl}${pathname}`, {
+    const resp = await fetch(`${effectiveBridge.baseUrl}${pathname}`, {
       ...init,
       headers: { ...headers, ...(init?.headers as Record<string, string> | undefined) },
       signal: ctrl?.signal,
@@ -300,7 +318,7 @@ async function callLiveBridge(pathname: string, init?: RequestInit): Promise<Rec
   }
 }
 
-/** Sprawdź dostępność Kaggle CLI oraz tokenu użytkownika (Electron IPC -> mostek loopback `:3230`). */
+/** Sprawdź dostępność Kaggle CLI oraz tokenu użytkownika (Electron IPC -> mostek `:3230`). */
 export async function checkKaggleAvailability(now = Date.now()): Promise<KaggleAuthStatusSnapshot> {
   const st = loadState(now);
   const d = desktop();
@@ -315,7 +333,7 @@ export async function checkKaggleAvailability(now = Date.now()): Promise<KaggleA
       authenticated: false,
       error: e instanceof Error ? e.message : String(e),
     }))) as Record<string, unknown>;
-  } else if (liveBridgeConfig?.baseUrl) {
+  } else if (resolveEffectiveKaggleBridge()?.baseUrl) {
     via = "live_bridge";
     res = await callLiveBridge("/api/kaggle/status", { method: "GET" });
   }

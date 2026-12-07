@@ -1,7 +1,7 @@
 {
   "name": "jarvis-ai-assistant",
   "private": true,
-  "version": "2.0.0",
+  "version": "5.1.0",
   "type": "module",
   "description": "JARVIS — futurystyczny, agentowy asystent głosowy i tekstowy napędzany Claude Opus 4.8.",
   "author": "Artur Józefczak",
@@ -47,6 +47,7 @@
     "live:server:lan": "node live-voice/server.mjs --lan",
     "live:e2e": "node tests/jarvis_live_20_pl_scenarios/run_e2e_20_pl.mjs",
     "jarvis:start": "bash scripts/start-jarvis-live.sh",
+    "jarvis:update": "bash scripts/update-jarvis.sh",
     "jarvis:cloud-desktop": "bash scripts/jarvis-cloud-desktop.sh",
     "jarvis:start:apk": "bash scripts/start-jarvis-live.sh --lan",
     "dual-cortex": "bash scripts/jarvis-dual-cortex.sh",

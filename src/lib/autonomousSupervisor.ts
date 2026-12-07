@@ -58,6 +58,12 @@ import {
   type EmergencyFailoverResult,
   type SeamlessSwitchResult,
 } from "./sessionCoordinator";
+import {
+  getHostBridgeConfig,
+  resolveActiveHostBridge,
+  type HostBridgeMode,
+  type HostBridgeRouteKind,
+} from "./hostBridgeResolver";
 
 export type SupervisorMode = "ACTIVE" | "PAUSED" | "STOPPED";
 export type SupervisorTaskKind = "simple" | "coding" | "hard" | "live_voice" | "uncensored";
@@ -706,6 +712,8 @@ export interface AutonomousSelfDiagnostics {
   kaggleQuotaRemainingHours: number;
   costMode: string;
   extraPaidUsd: number;
+  bridgeMode?: HostBridgeMode;
+  bridgeRoute?: HostBridgeRouteKind;
   readyProviders: MeshProviderId[];
   degradedProviders: MeshProviderId[];
   issues: string[];
@@ -756,6 +764,15 @@ export function runAutonomousSelfDiagnostics(now = Date.now()): AutonomousSelfDi
   const mesh = getIntelligenceMeshSnapshot(now);
   const coord = getSessionCoordinatorSnapshot();
   const activeColabTasks = getActiveColabTaskCount();
+  const bridgeCfg = getHostBridgeConfig();
+  const bridgeMode: HostBridgeMode =
+    bridgeCfg.activeRoute === "lan"
+      ? "paired-lan"
+      : bridgeCfg.activeRoute === "tailscale"
+        ? "paired-tailscale"
+        : bridgeCfg.activeRoute === "loopback"
+          ? "desktop"
+          : "standalone-mobile";
 
   const readyProviders = mesh.providers
     .filter((p) => p.status === "READY" || p.status === "BUSY")
@@ -786,6 +803,8 @@ export function runAutonomousSelfDiagnostics(now = Date.now()): AutonomousSelfDi
     kaggleQuotaRemainingHours: kaggleSnap.quota.remainingGpuHoursThisWeek,
     costMode: costSummary.mode,
     extraPaidUsd: costSummary.totals.paidApiSpentUsd,
+    bridgeMode,
+    bridgeRoute: bridgeCfg.activeRoute,
     readyProviders,
     degradedProviders,
     issues,
@@ -796,18 +815,19 @@ export function runAutonomousSelfDiagnostics(now = Date.now()): AutonomousSelfDi
   };
 }
 
-/** Samonaprawa Autonomous Supervisora: odświeża stan silników i wykonuje failover jeśli aktywny dostawca padł. */
+/** Samonaprawa Autonomous Supervisora: odświeża trasy mostka (LAN -> Tailscale -> Standalone) i wykonuje failover jeśli aktywny dostawca padł. */
 export async function repairAutonomousSystem(): Promise<{
   ok: boolean;
   failoverResult: EmergencyFailoverResult | null;
   diagnostics: AutonomousSelfDiagnostics;
 }> {
   state.riskGuardActive = true;
+  await resolveActiveHostBridge({ forceProbe: true }).catch(() => null);
   await refreshAllEnginesStatus(2500).catch(() => {});
   const before = runAutonomousSelfDiagnostics();
   let failoverResult: EmergencyFailoverResult | null = null;
 
-  if (state.mode !== "STOPPED" && before.degradedProviders.includes(before.activeProvider)) {
+  if (state.mode !== "STOPPED" && (before.degradedProviders.includes(before.activeProvider) || before.readyProviders.length === 0)) {
     failoverResult = await triggerEmergencyProviderFailover({
       reason: "autonomous_self_repair",
       failedProvider: before.activeProvider,

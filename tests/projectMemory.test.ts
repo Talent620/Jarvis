@@ -220,6 +220,33 @@ describe("wykrywanie nieaktualnych raportów", () => {
     expect(pm.evaluateApk({ ...base, lastRun: { ...base.lastRun, conclusion: "failure" } }, { commit: "a".repeat(40), now }).status).toBe("FAIL");
     expect(pm.evaluateApk(base, { commit: "a".repeat(40), now }).status).toBe("PASS");
   });
+
+  it("APK: commit zmieniający wyłącznie project-memory/ po runSha zachowuje PASS przy przekazanym root", () => {
+    const root = fixture();
+    const runSha = pm.gitSnapshot(root).commit;
+    const now = new Date();
+    const report = {
+      releaseTag: "v5.1.0",
+      checkedAt: now.toISOString(),
+      apkAssets: [{ name: "jarvis-apex-v4.apk" }],
+      lastRun: { databaseId: 100, headSha: runSha, conclusion: "success", status: "completed" },
+    };
+
+    pm.writeEvent(root, validEvent());
+    pm.syncState(root);
+    execFileSync("git", ["add", "project-memory/"], { cwd: root });
+    execFileSync("git", ["commit", "-m", "chore: record apk state"], { cwd: root });
+    const headAfterMemory = pm.gitSnapshot(root).commit;
+
+    expect(pm.evaluateApk(report, { commit: headAfterMemory, now, root }).status).toBe("PASS");
+
+    fs.appendFileSync(path.join(root, "src/lib/tools.ts"), "// real code edit\n");
+    execFileSync("git", ["add", "src/lib/tools.ts"], { cwd: root });
+    execFileSync("git", ["commit", "-m", "feat: code change"], { cwd: root });
+    const headAfterCode = pm.gitSnapshot(root).commit;
+
+    expect(pm.evaluateApk(report, { commit: headAfterCode, now, root }).status).toBe("STALE");
+  });
 });
 
 describe("schemat zdarzeń", () => {

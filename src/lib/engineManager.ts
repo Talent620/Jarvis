@@ -38,12 +38,16 @@ import {
 import { normalizeModalVoiceUrl } from "./modalVoice";
 import { isColabVoiceAsrReady, isColabVoiceTtsReady } from "./colabVoice";
 import {
-  normalizeLiveBaseUrl,
   probeJarvisLiveHealth,
 } from "./jarvisLiveClient";
 import { detectOllama } from "./privateMode";
 import { activeVoiceLabel, resolveVoiceMode, stopSpeaking } from "./voice";
 import { FORGE_DEFAULT_URL } from "./forgeClient";
+import {
+  getPreferredLiveBridgeUrl,
+  isLoopbackHostUrl,
+  isStandaloneMobileRuntime,
+} from "./hostBridgeResolver";
 
 export type ManagedEngineId =
   | "colab"
@@ -534,7 +538,7 @@ export function getLiveConversationTopology(
           ? "loop"
           : hasGemKey
             ? "gemini"
-            : s.liveVoiceUrl?.trim()
+            : getPreferredLiveBridgeUrl()
               ? "jarvis-live"
               : "loop";
 
@@ -681,10 +685,14 @@ export async function refreshAllEnginesStatus(timeoutMs = 2400): Promise<Managed
     ? d.localEnginesStatus().catch(() => null)
     : Promise.resolve(null);
 
-  const liveBase = normalizeLiveBaseUrl(s.liveVoiceUrl || "http://127.0.0.1:3230");
+  const standalone = isStandaloneMobileRuntime();
+  const liveBase = getPreferredLiveBridgeUrl();
   const forgeBase = FORGE_DEFAULT_URL.replace(/\/+$/, "");
 
   const probeForge = async (): Promise<{ ok: boolean; latencyMs: number | null }> => {
+    if (standalone && isLoopbackHostUrl(forgeBase)) {
+      return { ok: false, latencyMs: null };
+    }
     const t0 = Date.now();
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -699,6 +707,9 @@ export async function refreshAllEnginesStatus(timeoutMs = 2400): Promise<Managed
   };
 
   const probeLiveDetailed = async (): Promise<{ ok: boolean; latencyMs: number | null; data?: any }> => {
+    if (!liveBase) {
+      return { ok: false, latencyMs: null };
+    }
     const t0 = Date.now();
     const res = await probeJarvisLiveHealth(liveBase, timeoutMs, s.liveVoiceToken);
     if (res.ok) {
@@ -761,11 +772,15 @@ export async function refreshAllEnginesStatus(timeoutMs = 2400): Promise<Managed
     }
   };
 
+  const shouldProbeOllama =
+    Boolean(d?.localEnginesStatus) ||
+    (Boolean(s.ollamaUrl?.trim()) && (!standalone || !isLoopbackHostUrl(s.ollamaUrl)));
+
   const [localSt, colabHealth, modalSt, ollamaSt, liveSt, forgeSt, agySt] = await Promise.all([
     localStatusPromise,
     isColabConfigured() ? checkActiveColabHealth(timeoutMs, { silent: true }).catch(() => null) : Promise.resolve(null),
     probeModal(),
-    s.ollamaUrl?.trim() || d?.localEnginesStatus ? detectOllama(s.ollamaUrl || "http://127.0.0.1:11434").catch(() => null) : Promise.resolve(null),
+    shouldProbeOllama ? detectOllama(s.ollamaUrl || "http://127.0.0.1:11434").catch(() => null) : Promise.resolve(null),
     probeLiveDetailed(),
     probeForge(),
     d?.agyStatus ? d.agyStatus().catch(() => null) : Promise.resolve(null),
@@ -944,6 +959,9 @@ async function performStartEngine(id: ManagedEngineId, allowFallback: boolean): 
 
     if (id === "ollama") {
       const targetUrl = s.ollamaUrl?.trim() || "http://127.0.0.1:11434";
+      if (!d && isStandaloneMobileRuntime() && isLoopbackHostUrl(targetUrl)) {
+        throw new Error("Brak sparowanego adresu Ollamy z hosta PC w trybie Standalone Mobile.");
+      }
       if (d?.ensureLocalOllama) {
         const res = await d.ensureLocalOllama(targetUrl);
         if (!res.ok) throw new Error(res.error || "Nie udało się uruchomić lokalnej Ollamy.");
@@ -961,7 +979,10 @@ async function performStartEngine(id: ManagedEngineId, allowFallback: boolean): 
     }
 
     if (id === "jarvis-live") {
-      const targetUrl = normalizeLiveBaseUrl(s.liveVoiceUrl || "http://127.0.0.1:3230");
+      const targetUrl = getPreferredLiveBridgeUrl();
+      if (!targetUrl) {
+        throw new Error("Telefon APK działa w trybie Standalone — sparuj host PC lub użyj Colab/Modal/Gemini Live.");
+      }
       if (d?.ensureLocalLive) {
         const res = await d.ensureLocalLive(targetUrl);
         if (!res.ok) throw new Error(res.error || "Nie udało się uruchomić JARVIS Live Voice :3230.");
@@ -970,7 +991,7 @@ async function performStartEngine(id: ManagedEngineId, allowFallback: boolean): 
         }
       } else {
         const pr = await probeJarvisLiveHealth(targetUrl, 2500, s.liveVoiceToken);
-        if (!pr.ok) throw new Error("Serwer JARVIS Live Voice :3230 nie odpowiada.");
+        if (!pr.ok) throw new Error("Serwer JARVIS Live Voice (:3230) nie odpowiada.");
       }
       setEnginePatch("jarvis-live", {
         status: "READY",
@@ -983,6 +1004,9 @@ async function performStartEngine(id: ManagedEngineId, allowFallback: boolean): 
 
     if (id === "forge") {
       const targetUrl = FORGE_DEFAULT_URL.replace(/\/+$/, "");
+      if (!d && isStandaloneMobileRuntime() && isLoopbackHostUrl(targetUrl)) {
+        throw new Error("JARVIS Forge (:3220) wymaga sparowanego hosta desktopowego.");
+      }
       if (d?.ensureLocalForge) {
         const res = await d.ensureLocalForge(targetUrl);
         if (!res.ok) throw new Error(res.error || "Nie udało się uruchomić JARVIS Forge :3220.");

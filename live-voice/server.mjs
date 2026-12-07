@@ -47,7 +47,7 @@ const MAX_BODY_BYTES = 2_000_000;
 const MAX_WS_CLIENTS = Math.max(4, Number(process.env.JARVIS_LIVE_MAX_CLIENTS || 16));
 const ALLOWED_CLIENTS = new Set(["jarvis-ui", "cli", "electron"]);
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
-const CAPACITOR_PROTOCOLS = new Set(["capacitor:", "ionic:"]);
+const CAPACITOR_PROTOCOLS = new Set(["capacitor:", "ionic:", "app:"]);
 
 const VOICE_CONFIRM_YES_RE = /^(?:tak|potwierdzam|potwierd[zź]|akcept(?:uj[eę]?)?|zaakceptuj|zatwierd[zź](?:am)?|zgoda|wykonaj|zezw[oó]l|zr[oó]b to|tak,?\s*(?:potwierdzam|akceptuj[eę]?|wykonaj|usu[ńn]|zgoda|zr[oó]b to)|jasne,?\s*(?:usu[ńn]|wykonaj|akceptuj))[!?. ]*$/i;
 const VOICE_CONFIRM_NO_RE = /^(?:nie|anuluj|stop|stój|odrzucam|nie\s+usuwaj|zatrzymaj|rezygnuję|nie,?\s*(?:anuluj|stop|dziękuję|usuwaj|wykonuj|rezygnuję)|anuluj\s+to)[!?. ]*$/i;
@@ -59,6 +59,39 @@ function safeEqual(a, b) {
   return crypto.timingSafeEqual(ba, bb);
 }
 
+function loadOrCreatePersistentBridgeToken(explicitPath) {
+  const targetPath = path.resolve(
+    explicitPath ||
+      process.env.JARVIS_BRIDGE_TOKEN_FILE ||
+      path.join(os.homedir(), ".config", "jarvis", "bridge-token.json"),
+  );
+  try {
+    if (fs.existsSync(targetPath)) {
+      const parsed = JSON.parse(fs.readFileSync(targetPath, "utf8"));
+      if (parsed && typeof parsed.token === "string" && parsed.token.trim().length >= 16) {
+        try { fs.chmodSync(targetPath, 0o600); } catch { /* ignore */ }
+        return parsed.token.trim();
+      }
+    }
+  } catch {
+    /* create fresh token below */
+  }
+  const fresh = crypto.randomBytes(32).toString("hex");
+  try {
+    const dir = path.dirname(targetPath);
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(
+      targetPath,
+      JSON.stringify({ token: fresh, createdAt: new Date().toISOString() }, null, 2),
+      { encoding: "utf8", mode: 0o600 },
+    );
+    try { fs.chmodSync(targetPath, 0o600); } catch { /* ignore */ }
+  } catch {
+    /* ignore fs errors in read-only sandboxes */
+  }
+  return fresh;
+}
+
 function stripIpv4Mapped(addr) {
   const ip = String(addr || "").trim();
   return ip.startsWith("::ffff:") ? ip.slice(7) : ip;
@@ -67,6 +100,15 @@ function stripIpv4Mapped(addr) {
 export function isLoopbackAddress(addr) {
   const ip = stripIpv4Mapped(addr);
   return ip === "127.0.0.1" || ip === "::1";
+}
+
+export function isTailscaleIpv4(addr) {
+  const ip = stripIpv4Mapped(addr);
+  const m = ip.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!m) return false;
+  const [a, b, c, d] = m.slice(1).map(Number);
+  if (a > 255 || b > 255 || c > 255 || d > 255) return false;
+  return a === 100 && b >= 64 && b <= 127;
 }
 
 /**
@@ -100,12 +142,47 @@ export function detectPrivateLanIpv4List() {
   return out;
 }
 
+export function detectHostNetworkEndpoints(boundPort = 3230) {
+  const lanIps = [];
+  const tailscaleIps = [];
+  const ifaces = os.networkInterfaces();
+  for (const entries of Object.values(ifaces)) {
+    for (const info of entries || []) {
+      if (!info || info.family !== "IPv4" || info.internal) continue;
+      if (isTailscaleIpv4(info.address)) {
+        tailscaleIps.push(info.address);
+      } else if (isPrivateLanIpv4(info.address)) {
+        lanIps.push(info.address);
+      }
+    }
+  }
+  return {
+    lanIps,
+    tailscaleIps,
+    lanUrls: lanIps.map((ip) => `http://${ip}:${boundPort}`),
+    tailscaleUrls: tailscaleIps.map((ip) => `http://${ip}:${boundPort}`),
+    hostname: os.hostname(),
+  };
+}
+
+function buildHostMagicLinkServer(netInfo, bridgeToken) {
+  const params = new URLSearchParams();
+  if (netInfo.lanUrls?.[0]) params.set("lan", netInfo.lanUrls[0]);
+  if (netInfo.tailscaleUrls?.[0]) params.set("ts", netInfo.tailscaleUrls[0]);
+  if (bridgeToken) params.set("lt", bridgeToken);
+  if (netInfo.hostname) params.set("name", netInfo.hostname);
+  return `jarvis-live://pair?${params.toString()}`;
+}
+
 function isLocalOrigin(origin, allowLan = false) {
   if (!origin) return true;
   if (origin === "null") return false;
   try {
     const u = new URL(origin);
     if (LOOPBACK_HOSTS.has(u.hostname) && (u.protocol === "http:" || u.protocol === "https:" || CAPACITOR_PROTOCOLS.has(u.protocol))) {
+      return true;
+    }
+    if (CAPACITOR_PROTOCOLS.has(u.protocol)) {
       return true;
     }
     if (allowLan && (u.protocol === "http:" || u.protocol === "https:") && isPrivateLanIpv4(u.hostname)) {
@@ -128,9 +205,12 @@ function corsHeaders(req, allowLan = false) {
   const origin = req.headers.origin;
   const headers = {
     "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, X-Live-Token, X-Live-Client, Authorization",
+    "Access-Control-Allow-Headers": "Content-Type, X-Live-Token, X-Jarvis-Token, X-Live-Client, Authorization, Access-Control-Request-Private-Network",
     Vary: "Origin",
   };
+  if (allowLan || String(req.headers["access-control-request-private-network"] || "").toLowerCase() === "true") {
+    headers["Access-Control-Allow-Private-Network"] = "true";
+  }
   if (origin && isLocalOrigin(origin, allowLan)) {
     headers["Access-Control-Allow-Origin"] = origin;
   }
@@ -298,7 +378,17 @@ export function createLiveVoiceServer(opts = {}) {
   const profilesPath = opts.profilesPath || process.env.JARVIS_LIVE_PROFILES_PATH || DEFAULT_PROFILES_PATH;
   const runtimeDir = path.resolve(opts.runtimeDir || process.env.JARVIS_LIVE_RUNTIME_DIR || path.join(repoRoot, ".jarvis-live", "runtime"));
   const dbPath = path.resolve(opts.dbPath || process.env.JARVIS_LIVE_DB_PATH || path.join(repoRoot, ".jarvis-live", "memory.sqlite"));
-  const token = opts.token || process.env.JARVIS_LIVE_TOKEN || crypto.randomBytes(32).toString("hex");
+  const usePersistentBridgeFile =
+    !opts.token &&
+    !process.env.JARVIS_LIVE_TOKEN &&
+    (Boolean(opts.bridgeTokenPath) || (!opts.runtimeDir && !process.env.JARVIS_LIVE_RUNTIME_DIR));
+  const token =
+    opts.token ||
+    process.env.JARVIS_LIVE_TOKEN ||
+    (usePersistentBridgeFile
+      ? loadOrCreatePersistentBridgeToken(opts.bridgeTokenPath)
+      : crypto.randomBytes(32).toString("hex"));
+  const wsTickets = new Map();
   const ollamaUrl = opts.ollamaUrl || process.env.OLLAMA_HOST || "http://127.0.0.1:11434";
   const defaultUnrestricted = Boolean(
     opts.unrestrictedAutonomy ?? /^(1|true|yes|on)$/i.test(String(process.env.JARVIS_UNRESTRICTED_AUTONOMY || "")),
@@ -543,15 +633,50 @@ export function createLiveVoiceServer(opts = {}) {
     totalTurnP95Ms: percentile(metricsHistory.map((m) => m.totalTurnMs), 95),
   });
 
+  function getRemoteAddr(req) {
+    return typeof opts.resolveRemoteAddress === "function"
+      ? opts.resolveRemoteAddress(req)
+      : req.socket?.remoteAddress;
+  }
+
+  function extractReqToken(req, urlObj) {
+    const xLive = String(req.headers["x-live-token"] || "").trim();
+    if (xLive) return xLive;
+    const xJarvis = String(req.headers["x-jarvis-token"] || "").trim();
+    if (xJarvis) return xJarvis;
+    const authHdr = String(req.headers.authorization || "").trim();
+    if (authHdr.toLowerCase().startsWith("bearer ")) return authHdr.slice(7).trim();
+    if (urlObj) {
+      const qTok = String(urlObj.searchParams.get("token") || "").trim();
+      if (qTok) return qTok;
+      const ticket = String(urlObj.searchParams.get("ticket") || "").trim();
+      if (ticket) return ticket;
+    }
+    return "";
+  }
+
+  function isValidTokenOrTicket(candidate, { consumeTicket = false } = {}) {
+    const clean = String(candidate || "").trim();
+    if (!clean) return false;
+    if (safeEqual(clean, token)) return true;
+    const entry = wsTickets.get(clean);
+    if (entry && entry.expiresAt > Date.now()) {
+      if (consumeTicket) wsTickets.delete(clean);
+      return true;
+    }
+    if (entry) wsTickets.delete(clean);
+    return false;
+  }
+
   function isAllowedRemoteIp(addr) {
     if (isLoopbackAddress(addr)) return true;
     return allowLan && isPrivateLanIpv4(addr);
   }
 
-  // Automatyczne pobranie tokenu (/api/session) jest ZAWSZE ograniczone WYŁĄCZNIE do loopbacka (PC).
+  // Automatyczne pobranie tokenu (/api/session) oraz /api/lan-pair są ZAWSZE ograniczone WYŁĄCZNIE do loopbacka (PC).
   // Telefon Android (APK) w sieci LAN/Tailscale MUSI podać jawny 256-bitowy token z parowania!
   function isTrustedSessionRequest(req) {
-    if (!isLoopbackAddress(req.socket?.remoteAddress)) return false;
+    if (!isLoopbackAddress(getRemoteAddr(req))) return false;
     if (!isAllowedHostHeader(req.headers.host, false)) return false;
     if (req.headers["x-forwarded-for"] || req.headers["cf-connecting-ip"] || req.headers.forwarded) return false;
     const client = String(req.headers["x-live-client"] || "").trim().toLowerCase();
@@ -561,14 +686,11 @@ export function createLiveVoiceServer(opts = {}) {
   }
 
   function isAuthorizedReq(req, urlObj) {
-    if (!isAllowedRemoteIp(req.socket?.remoteAddress)) return false;
+    if (!isAllowedRemoteIp(getRemoteAddr(req))) return false;
     if (!isAllowedHostHeader(req.headers.host, allowLan)) return false;
     if (!isLocalOrigin(req.headers.origin, allowLan)) return false;
-    const hdrTok = String(req.headers["x-live-token"] || "").trim();
-    const authHdr = String(req.headers.authorization || "").trim();
-    const bearerTok = authHdr.toLowerCase().startsWith("bearer ") ? authHdr.slice(7).trim() : "";
-    const queryTok = urlObj ? String(urlObj.searchParams.get("token") || "").trim() : "";
-    return safeEqual(hdrTok, token) || safeEqual(bearerTok, token) || safeEqual(queryTok, token);
+    const candidate = extractReqToken(req, urlObj);
+    return isValidTokenOrTicket(candidate, { consumeTicket: false });
   }
 
   const replyJson = (req, res, status, payload) => sendJson(req, res, status, payload, allowLan);
@@ -587,16 +709,25 @@ export function createLiveVoiceServer(opts = {}) {
     }
 
     if (req.method === "GET" && pathname === "/api/health") {
-      if (!isAllowedRemoteIp(req.socket?.remoteAddress) || !isAllowedHostHeader(req.headers.host, allowLan)) {
+      if (!isAllowedRemoteIp(getRemoteAddr(req)) || !isAllowedHostHeader(req.headers.host, allowLan)) {
         return replyJson(req, res, 403, { ok: false, error: allowLan ? "Private LAN/loopback only" : "Loopback only" });
       }
+      const bound = server.address();
+      const boundPort = typeof bound === "object" && bound ? bound.port : (port || 3230);
+      const netInfo = detectHostNetworkEndpoints(boundPort);
       return replyJson(req, res, 200, {
         ok: true,
         name: "JARVIS Live Voice",
         version: VERSION,
+        hostname: os.hostname(),
         allowLan,
         activeMode: profilesConfig.active_mode || "auto",
         profilesSource: profilesConfig.source || "local_default",
+        network: {
+          allowLan,
+          lanUrls: allowLan ? netInfo.lanUrls : [],
+          tailscaleUrls: allowLan ? netInfo.tailscaleUrls : [],
+        },
         colab: publicColabState(),
         modal: publicModalState(),
         hardware: probeHardwareMetrics(),
@@ -626,15 +757,18 @@ export function createLiveVoiceServer(opts = {}) {
       }
       const bound = server.address();
       const boundPort = typeof bound === "object" && bound ? bound.port : (port || 3230);
-      const lanIps = detectPrivateLanIpv4List();
+      const netInfo = detectHostNetworkEndpoints(boundPort);
       return replyJson(req, res, 200, {
         ok: true,
         allowLan,
         port: boundPort,
         token,
         hostname: os.hostname(),
-        lanIps,
-        lanUrls: lanIps.map((ip) => `http://${ip}:${boundPort}`),
+        lanIps: netInfo.lanIps,
+        lanUrls: netInfo.lanUrls,
+        tailscaleIps: netInfo.tailscaleIps,
+        tailscaleUrls: netInfo.tailscaleUrls,
+        magicLink: buildHostMagicLinkServer(netInfo, token),
         services: {
           livePort: boundPort,
           ollamaPort: 11434,
@@ -646,8 +780,40 @@ export function createLiveVoiceServer(opts = {}) {
       });
     }
 
+    if (!isAllowedRemoteIp(getRemoteAddr(req)) || !isAllowedHostHeader(req.headers.host, allowLan) || !isLocalOrigin(req.headers.origin, allowLan)) {
+      return replyJson(req, res, 403, { ok: false, error: allowLan ? "Private LAN/loopback only" : "Loopback only" });
+    }
+
     if (!isAuthorizedReq(req, urlObj)) {
-      return replyJson(req, res, 401, { ok: false, error: "Brak autoryzacji JARVIS Live (wymagany X-Live-Token)." });
+      return replyJson(req, res, 401, { ok: false, error: "Brak autoryzacji JARVIS Live (wymagany Bearer / X-Jarvis-Token / X-Live-Token)." });
+    }
+
+    if (req.method === "GET" && pathname === "/api/bridge/pair-info") {
+      const bound = server.address();
+      const boundPort = typeof bound === "object" && bound ? bound.port : (port || 3230);
+      const netInfo = detectHostNetworkEndpoints(boundPort);
+      return replyJson(req, res, 200, {
+        ok: true,
+        allowLan,
+        port: boundPort,
+        hostname: os.hostname(),
+        lanIps: netInfo.lanIps,
+        lanUrls: netInfo.lanUrls,
+        tailscaleIps: netInfo.tailscaleIps,
+        tailscaleUrls: netInfo.tailscaleUrls,
+        magicLink: buildHostMagicLinkServer(netInfo, token),
+      });
+    }
+
+    if (req.method === "POST" && pathname === "/api/ws-ticket") {
+      const ticket = `jtk_${crypto.randomBytes(24).toString("hex")}`;
+      const expiresAt = Date.now() + 60_000;
+      wsTickets.set(ticket, { expiresAt });
+      return replyJson(req, res, 200, {
+        ok: true,
+        ticket,
+        expiresAt,
+      });
     }
 
     try {
@@ -876,22 +1042,30 @@ export function createLiveVoiceServer(opts = {}) {
         }
       }
 
-      const requireLoopbackCli = () => {
-        const remoteAddr = typeof opts.resolveRemoteAddress === "function"
-          ? opts.resolveRemoteAddress(req)
-          : req.socket?.remoteAddress;
-        if (!isLoopbackAddress(remoteAddr)) {
-          replyJson(req, res, 403, {
-            ok: false,
-            error: "Endpointy CLI (Colab/Kaggle) są ograniczone wyłącznie do hosta loopback (127.0.0.1).",
-          });
-          return false;
+      const requireBridgeOrchestrationAccess = () => {
+        const remoteAddr = getRemoteAddr(req);
+        if (isLoopbackAddress(remoteAddr)) return true;
+        if (allowLan && isPrivateLanIpv4(remoteAddr) && isValidTokenOrTicket(extractReqToken(req, urlObj))) {
+          return true;
         }
-        return true;
+        replyJson(req, res, 403, {
+          ok: false,
+          error: "Endpointy CLI (Colab/Kaggle) są ograniczone wyłącznie do hosta loopback (127.0.0.1) lub sparowanego LAN/Tailscale z --lan.",
+        });
+        return false;
       };
 
+      if (req.method === "GET" && pathname === "/api/colab/cli-status") {
+        if (!requireBridgeOrchestrationAccess()) return;
+        if (!colabCliBridge?.colabCliStatus) {
+          return replyJson(req, res, 501, { ok: false, installed: false, error: "Brak mostka colab-auto.cjs." });
+        }
+        const st = await colabCliBridge.colabCliStatus();
+        return replyJson(req, res, 200, st);
+      }
+
       if (req.method === "GET" && pathname === "/api/colab/cli-usage") {
-        if (!requireLoopbackCli()) return;
+        if (!requireBridgeOrchestrationAccess()) return;
         if (!colabCliBridge?.colabCliUsage) {
           return replyJson(req, res, 501, { ok: false, installed: false, error: "Brak mostka colab-auto.cjs." });
         }
@@ -900,7 +1074,7 @@ export function createLiveVoiceServer(opts = {}) {
       }
 
       if (req.method === "GET" && pathname === "/api/colab/cli-sessions") {
-        if (!requireLoopbackCli()) return;
+        if (!requireBridgeOrchestrationAccess()) return;
         if (!colabCliBridge?.colabCliListSessions) {
           return replyJson(req, res, 501, { ok: false, sessions: [], error: "Brak mostka colab-auto.cjs." });
         }
@@ -908,8 +1082,28 @@ export function createLiveVoiceServer(opts = {}) {
         return replyJson(req, res, 200, sess);
       }
 
+      if (req.method === "POST" && pathname === "/api/colab/cli-start") {
+        if (!requireBridgeOrchestrationAccess()) return;
+        if (!colabCliBridge?.colabCliStart) {
+          return replyJson(req, res, 501, { ok: false, error: "Brak mostka colab-auto.cjs." });
+        }
+        const body = await readJsonBody(req);
+        const resStart = await colabCliBridge.colabCliStart(body || {});
+        return replyJson(req, res, resStart?.ok ? 200 : 502, resStart);
+      }
+
+      if (req.method === "POST" && pathname === "/api/colab/cli-stop") {
+        if (!requireBridgeOrchestrationAccess()) return;
+        if (!colabCliBridge?.colabCliStop) {
+          return replyJson(req, res, 501, { ok: false, error: "Brak mostka colab-auto.cjs." });
+        }
+        const body = await readJsonBody(req);
+        const resStop = await colabCliBridge.colabCliStop(body?.sessionName ? String(body.sessionName) : undefined);
+        return replyJson(req, res, resStop?.ok ? 200 : 502, resStop);
+      }
+
       if (req.method === "GET" && pathname === "/api/kaggle/status") {
-        if (!requireLoopbackCli()) return;
+        if (!requireBridgeOrchestrationAccess()) return;
         if (!kaggleCliBridge?.kaggleStatus) {
           return replyJson(req, res, 501, { ok: false, installed: false, error: "Brak mostka kaggle-bridge.cjs." });
         }
@@ -918,7 +1112,7 @@ export function createLiveVoiceServer(opts = {}) {
       }
 
       if (req.method === "POST" && pathname === "/api/kaggle/jobs") {
-        if (!requireLoopbackCli()) return;
+        if (!requireBridgeOrchestrationAccess()) return;
         if (!kaggleCliBridge?.kagglePushJob) {
           return replyJson(req, res, 501, { ok: false, error: "Brak mostka kaggle-bridge.cjs." });
         }
@@ -928,7 +1122,7 @@ export function createLiveVoiceServer(opts = {}) {
       }
 
       if (req.method === "GET" && pathname === "/api/kaggle/jobs/status") {
-        if (!requireLoopbackCli()) return;
+        if (!requireBridgeOrchestrationAccess()) return;
         if (!kaggleCliBridge?.kaggleGetJobStatus) {
           return replyJson(req, res, 501, { ok: false, status: "unknown", error: "Brak mostka kaggle-bridge.cjs." });
         }
@@ -938,7 +1132,7 @@ export function createLiveVoiceServer(opts = {}) {
       }
 
       if (req.method === "POST" && pathname === "/api/kaggle/jobs/output") {
-        if (!requireLoopbackCli()) return;
+        if (!requireBridgeOrchestrationAccess()) return;
         if (!kaggleCliBridge?.kaggleDownloadOutput) {
           return replyJson(req, res, 501, { ok: false, files: [], error: "Brak mostka kaggle-bridge.cjs." });
         }
@@ -1256,10 +1450,26 @@ export function createLiveVoiceServer(opts = {}) {
 
   server.on("upgrade", (req, socket, head) => {
     const urlObj = new URL(req.url || "/", `http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${port || 3230}`);
-    if (urlObj.pathname !== "/ws/live" || !isAuthorizedReq(req, urlObj)) {
+    const remoteAddr = getRemoteAddr(req);
+    const transportAllowed =
+      urlObj.pathname === "/ws/live" &&
+      isAllowedRemoteIp(remoteAddr) &&
+      isAllowedHostHeader(req.headers.host, allowLan) &&
+      isLocalOrigin(req.headers.origin, allowLan);
+    if (!transportAllowed) {
       socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
       socket.destroy();
       return;
+    }
+    const providedTok = extractReqToken(req, urlObj);
+    let preAuthorized = false;
+    if (providedTok) {
+      if (!isValidTokenOrTicket(providedTok)) {
+        socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+        socket.destroy();
+        return;
+      }
+      preAuthorized = true;
     }
     if (wss.clients.size >= MAX_WS_CLIENTS) {
       socket.write("HTTP/1.1 429 Too Many Connections\r\nConnection: close\r\n\r\n");
@@ -1267,6 +1477,7 @@ export function createLiveVoiceServer(opts = {}) {
       return;
     }
     wss.handleUpgrade(req, socket, head, (ws) => {
+      ws._jarvisAuthorized = preAuthorized;
       wss.emit("connection", ws, req, urlObj);
     });
   });
@@ -1775,30 +1986,75 @@ export function createLiveVoiceServer(opts = {}) {
       }
     };
 
-    // Wyślij stan początkowy + pełną odtworzoną historię po restarcie/ponownym połączeniu
-    const restored = memoryStore.getSessionHistory(sessionId, 20);
-    sendEvent({
-      type: "session_ready",
-      sessionId,
-      version: VERSION,
-      activeMode: requestedMode,
-      profiles: profilesConfig.profiles,
-      colabBenchmark: profilesConfig.colab_benchmark,
-      colab: publicColabState(),
-      modal: publicModalState(),
-      restoredTurns: restored.turns,
-      summary: restored.session.summary || "",
-      memory: memoryStore.stats(),
-      hardware: probeHardwareMetrics(),
-      asr: asrEngine.capabilities,
-      tts: ttsEngine.capabilities,
-    });
-
     let registeredPeerId = null;
-    sendEvent({ type: "cortex_state", state: dualCortex.getSnapshot() });
+    let wsAuthorized = Boolean(ws._jarvisAuthorized);
+    let authDeadlineTimer = null;
+
+    const emitSessionReady = () => {
+      const restored = memoryStore.getSessionHistory(sessionId, 20);
+      sendEvent({
+        type: "session_ready",
+        sessionId,
+        version: VERSION,
+        activeMode: requestedMode,
+        profiles: profilesConfig.profiles,
+        colabBenchmark: profilesConfig.colab_benchmark,
+        colab: publicColabState(),
+        modal: publicModalState(),
+        restoredTurns: restored.turns,
+        summary: restored.session.summary || "",
+        memory: memoryStore.stats(),
+        hardware: probeHardwareMetrics(),
+        asr: asrEngine.capabilities,
+        tts: ttsEngine.capabilities,
+      });
+      sendEvent({ type: "cortex_state", state: dualCortex.getSnapshot() });
+    };
+
+    if (wsAuthorized) {
+      emitSessionReady();
+    } else {
+      authDeadlineTimer = setTimeout(() => {
+        if (!wsAuthorized && ws.readyState === ws.OPEN) {
+          try {
+            ws.close(4401, "Unauthorized");
+          } catch {
+            /* ignore */
+          }
+        }
+      }, 3000);
+      authDeadlineTimer.unref?.();
+      ws.once("close", () => {
+        if (authDeadlineTimer) {
+          clearTimeout(authDeadlineTimer);
+          authDeadlineTimer = null;
+        }
+      });
+    }
 
     ws.on("message", async (data, isBinary) => {
       try {
+        if (!wsAuthorized) {
+          if (isBinary) {
+            try { ws.close(4401, "Unauthorized"); } catch { /* ignore */ }
+            return;
+          }
+          const authMsg = JSON.parse(data.toString("utf8"));
+          if (authMsg && authMsg.type === "auth" && isValidTokenOrTicket(String(authMsg.token || "").trim())) {
+            wsAuthorized = true;
+            if (authDeadlineTimer) {
+              clearTimeout(authDeadlineTimer);
+              authDeadlineTimer = null;
+            }
+            sendEvent({ type: "auth_ok", sessionId });
+            emitSessionReady();
+            return;
+          }
+          sendEvent({ type: "error", message: "Brak autoryzacji WebSocket (4401)." });
+          try { ws.close(4401, "Unauthorized"); } catch { /* ignore */ }
+          return;
+        }
+
         if (isBinary) {
           const buf = Buffer.isBuffer(data) ? data : Buffer.from(data);
           const events = vad.processChunk(buf, { assistantSpeaking: assistantSpeaking || clientPlaybackActive, muted });
@@ -1840,6 +2096,20 @@ export function createLiveVoiceServer(opts = {}) {
 
         const msg = JSON.parse(data.toString("utf8"));
         switch (msg.type) {
+          case "auth":
+            sendEvent({ type: "auth_ok", sessionId });
+            break;
+
+          case "session_resume": {
+            const reqSess = String(msg.sessionId || "").trim();
+            if (reqSess && reqSess !== sessionId) {
+              sessionId = reqSess;
+              memoryStore.ensureSession(sessionId);
+            }
+            emitSessionReady();
+            break;
+          }
+
           case "peer_hello": {
             const peerId = String(msg.peerId || `${msg.role || "peer"}_${sessionId}`).slice(0, 80);
             registeredPeerId = peerId;
@@ -2098,13 +2368,16 @@ export function createLiveVoiceServer(opts = {}) {
     const displayHost = host === "0.0.0.0" ? "127.0.0.1" : host;
     const url = `http://${displayHost}:${actualPort}`;
     const wsUrl = `ws://${displayHost}:${actualPort}/ws/live`;
-    const lanUrls = allowLan ? detectPrivateLanIpv4List().map((ip) => `http://${ip}:${actualPort}`) : [];
+    const netInfo = detectHostNetworkEndpoints(actualPort);
+    const lanUrls = allowLan ? netInfo.lanUrls : [];
+    const tailscaleUrls = allowLan ? netInfo.tailscaleUrls : [];
+    const magicLink = allowLan ? buildHostMagicLinkServer(netInfo, token) : "";
 
     fs.mkdirSync(runtimeDir, { recursive: true });
     const connPath = path.join(runtimeDir, "connection.json");
     fs.writeFileSync(
       connPath,
-      JSON.stringify({ ok: true, name: "JARVIS Live Voice", url, wsUrl, allowLan, lanUrls, port: actualPort, token, pid: process.pid, startedAt: new Date().toISOString() }, null, 2),
+      JSON.stringify({ ok: true, name: "JARVIS Live Voice", url, wsUrl, allowLan, lanUrls, tailscaleUrls, port: actualPort, token, pid: process.pid, startedAt: new Date().toISOString() }, null, 2),
       { encoding: "utf8", mode: 0o600 },
     );
     try { fs.chmodSync(connPath, 0o600); } catch { /* ignore */ }
@@ -2129,7 +2402,7 @@ export function createLiveVoiceServer(opts = {}) {
       }
     }
 
-    return { url, wsUrl, allowLan, lanUrls, port: actualPort, token, connPath };
+    return { url, wsUrl, allowLan, lanUrls, tailscaleUrls, magicLink, port: actualPort, token, connPath };
   }
 
   async function close() {

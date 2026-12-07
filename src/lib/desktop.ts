@@ -243,7 +243,9 @@ export interface JarvisDesktop {
 }
 
 export function desktop(): JarvisDesktop | null {
-  return (typeof window !== "undefined" && (window as any).jarvisDesktop) || null;
+  if (typeof window === "undefined") return null;
+  const w = window as unknown as { jarvisDesktop?: JarvisDesktop; electronAPI?: JarvisDesktop };
+  return w.jarvisDesktop ?? w.electronAPI ?? null;
 }
 
 export const isDesktop = (): boolean => !!desktop();

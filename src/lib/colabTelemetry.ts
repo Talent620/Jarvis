@@ -10,6 +10,12 @@
 import { loadJson, saveJson } from "./lsJson";
 import { desktop } from "./desktop";
 import { toast } from "./toast";
+import { store } from "./store";
+import {
+  buildBridgeAuthHeaders,
+  getHostBridgeConfig,
+  getPreferredLiveBridgeUrl,
+} from "./hostBridgeResolver";
 
 const STORAGE_KEY = "jarvis.colab.telemetry.v1";
 const DAY_MS = 86_400_000;
@@ -1317,15 +1323,25 @@ export async function syncColabBalanceFromCli(options?: {
       }
     }
 
-    const bridge = options?.liveBaseUrl
+    let bridge = options?.liveBaseUrl
       ? { baseUrl: options.liveBaseUrl.replace(/\/+$/, ""), token: options.token }
       : cliWebBridge;
+    if (!bridge) {
+      const cfg = getHostBridgeConfig();
+      const pairedUrl = (cfg.lanUrl || cfg.tailscaleUrl) ? getPreferredLiveBridgeUrl() : "";
+      const tok = String(store.settings.liveVoiceToken || "").trim();
+      if (pairedUrl && tok) {
+        bridge = { baseUrl: pairedUrl, token: tok };
+      }
+    }
     if (bridge?.baseUrl) {
       const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
       const timer = ctrl ? setTimeout(() => ctrl.abort(), 4_000) : null;
       try {
-        const headers: Record<string, string> = { Accept: "application/json" };
-        if (bridge.token) headers["X-Live-Token"] = bridge.token;
+        const headers: Record<string, string> = {
+          Accept: "application/json",
+          ...buildBridgeAuthHeaders(bridge.token, false),
+        };
         const resp = await fetch(`${bridge.baseUrl}/api/colab/cli-usage`, {
           method: "GET",
           headers,

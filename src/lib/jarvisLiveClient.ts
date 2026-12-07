@@ -24,6 +24,12 @@ import {
   type DualCortexStateSnapshot,
   type DualCortexStepEvent,
 } from "./dualCortexClient";
+import {
+  buildBridgeAuthHeaders,
+  getPreferredLiveBridgeUrl,
+  isLoopbackHostUrl,
+  isStandaloneMobileRuntime,
+} from "./hostBridgeResolver";
 
 export type LiveMode = "auto" | "fast" | "smart" | "deep";
 export type LivePersona = "natural" | "polymath" | "engineer" | "mentor";
@@ -134,8 +140,7 @@ export function parsePcmAudioPacket(buf: ArrayBuffer): { turnId: number; sampleR
 }
 
 export function normalizeLiveBaseUrl(raw?: string): string {
-  const clean = (raw || "http://127.0.0.1:3230").trim().replace(/\/+$/, "");
-  return clean || "http://127.0.0.1:3230";
+  return getPreferredLiveBridgeUrl(raw);
 }
 
 /**
@@ -144,15 +149,15 @@ export function normalizeLiveBaseUrl(raw?: string): string {
  */
 export function parseLivePairingInput(raw: string): { url: string; token?: string } {
   const trimmed = String(raw || "").trim();
-  if (!trimmed) return { url: "http://127.0.0.1:3230" };
+  if (!trimmed) return { url: getPreferredLiveBridgeUrl() || "http://127.0.0.1:3230" };
   const normalizedScheme = trimmed.replace(/^jarvis-live:\/\//i, "http://");
   try {
     const u = new URL(normalizedScheme.includes("://") ? normalizedScheme : `http://${normalizedScheme}`);
-    let token = u.searchParams.get("token") || "";
+    let token = u.searchParams.get("token") || u.searchParams.get("lt") || "";
     if (!token && u.hash) {
       const hashStr = u.hash.replace(/^#/, "");
       const params = new URLSearchParams(hashStr);
-      token = params.get("token") || "";
+      token = params.get("token") || params.get("lt") || "";
     }
     const cleanUrl = `${u.protocol}//${u.host}`;
     return token ? { url: cleanUrl, token: token.trim() } : { url: cleanUrl };
@@ -164,11 +169,14 @@ export function parseLivePairingInput(raw: string): { url: string; token?: strin
 /** Szybka sonda (bez spamu błędami), czy silnik Jarvis Live (:3230) działa (PC lokalnie lub LAN/APK). */
 export async function probeJarvisLiveHealth(baseUrl?: string, timeoutMs = 800, token?: string): Promise<{ ok: boolean; data?: any }> {
   const base = normalizeLiveBaseUrl(baseUrl);
+  if (!base) return { ok: false };
+  if (isStandaloneMobileRuntime() && isLoopbackHostUrl(base)) {
+    return { ok: false };
+  }
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const headers: Record<string, string> = {};
-    if (token && token.trim()) headers["X-Live-Token"] = token.trim();
+    const headers = buildBridgeAuthHeaders(token, true);
     const res = await fetch(`${base}/api/health`, { signal: ctrl.signal, headers });
     if (!res.ok) return { ok: false };
     const data = await res.json().catch(() => null);
@@ -177,6 +185,69 @@ export async function probeJarvisLiveHealth(baseUrl?: string, timeoutMs = 800, t
     return { ok: false };
   } finally {
     clearTimeout(timer);
+  }
+}
+
+let sharedUnlockedAudioCtx: AudioContext | null = null;
+
+/**
+ * Odblokowuje kontekst WebAudio podczas pierwszego dotyku użytkownika w Android WebView / Chrome 79,
+ * zapobiegając cichym błędom odtwarzania PCM TTS po starcie bez dodatkowego kliknięcia.
+ */
+export async function unlockLiveAudioOnGesture(): Promise<boolean> {
+  if (typeof window === "undefined") return false;
+  try {
+    const AudioCtx =
+      typeof AudioContext !== "undefined"
+        ? AudioContext
+        : (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return false;
+    if (!sharedUnlockedAudioCtx || sharedUnlockedAudioCtx.state === "closed") {
+      sharedUnlockedAudioCtx = new AudioCtx();
+    }
+    if (sharedUnlockedAudioCtx.state === "suspended" && typeof sharedUnlockedAudioCtx.resume === "function") {
+      await sharedUnlockedAudioCtx.resume();
+    }
+    if (typeof sharedUnlockedAudioCtx.createBuffer === "function" && typeof sharedUnlockedAudioCtx.createBufferSource === "function") {
+      const buf = sharedUnlockedAudioCtx.createBuffer(1, 1, 22050);
+      const src = sharedUnlockedAudioCtx.createBufferSource();
+      src.buffer = buf;
+      src.connect(sharedUnlockedAudioCtx.destination);
+      if (typeof src.start === "function") src.start(0);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export interface LiveWakeLockHandle {
+  ok: boolean;
+  release: () => Promise<void>;
+}
+
+/** Zapobiega uśpieniu ekranu Androida podczas aktywnej rozmowy Live. */
+export async function acquireLiveWakeLock(): Promise<LiveWakeLockHandle> {
+  try {
+    const nav = typeof navigator !== "undefined"
+      ? (navigator as unknown as { wakeLock?: { request?: (type: "screen") => Promise<{ release?: () => Promise<void> }> } })
+      : null;
+    if (!nav?.wakeLock?.request) {
+      return { ok: false, release: async () => {} };
+    }
+    const sentinel = await nav.wakeLock.request("screen");
+    return {
+      ok: true,
+      release: async () => {
+        try {
+          if (sentinel?.release) await sentinel.release();
+        } catch {
+          /* ignore */
+        }
+      },
+    };
+  } catch {
+    return { ok: false, release: async () => {} };
   }
 }
 
@@ -385,7 +456,7 @@ async function resolveLiveTokenForRest(baseUrl: string, explicitToken?: string):
   const tok = String(explicitToken || "").trim();
   if (tok) return tok;
   const base = normalizeLiveBaseUrl(baseUrl);
-  if (!/^http:\/\/(127\.0\.0\.1|localhost):3230$/i.test(base)) return "";
+  if (!base || isStandaloneMobileRuntime() || !isLoopbackHostUrl(base)) return "";
   try {
     const r = await fetch(`${base}/api/session`, { headers: { "X-Live-Client": "jarvis-ui" } });
     if (!r.ok) return "";
@@ -402,12 +473,13 @@ export async function connectLiveServerToColab(
   pairing: string,
 ): Promise<{ ok: boolean; colab?: any; error?: string }> {
   const base = normalizeLiveBaseUrl(liveBaseUrl);
+  if (!base) return { ok: false, error: "Tryb Standalone Mobile — brak sparowanego hosta :3230." };
   const tok = await resolveLiveTokenForRest(base, liveToken);
   if (!tok) return { ok: false, error: "Serwer JARVIS Live nie odpowiada lokalnie ani z tokenem parowania." };
   try {
     const res = await fetch(`${base}/api/colab/connect`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Live-Token": tok },
+      headers: { "Content-Type": "application/json", ...buildBridgeAuthHeaders(tok, false) },
       body: JSON.stringify({ pairing }),
     });
     const data = await res.json().catch(() => null);
@@ -423,12 +495,13 @@ export async function disconnectLiveServerFromColab(
   liveToken: string,
 ): Promise<{ ok: boolean; error?: string }> {
   const base = normalizeLiveBaseUrl(liveBaseUrl);
+  if (!base) return { ok: false };
   const tok = await resolveLiveTokenForRest(base, liveToken);
   if (!tok) return { ok: false };
   try {
     const res = await fetch(`${base}/api/colab/disconnect`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Live-Token": tok },
+      headers: { "Content-Type": "application/json", ...buildBridgeAuthHeaders(tok, false) },
       body: "{}",
     });
     return { ok: res.ok };
@@ -444,13 +517,14 @@ export async function fetchLiveServerColabPairing(
   timeoutMs = 2000,
 ): Promise<{ ok: boolean; connected: boolean; pairing: string }> {
   const base = normalizeLiveBaseUrl(liveBaseUrl);
+  if (!base) return { ok: false, connected: false, pairing: "" };
   const tok = await resolveLiveTokenForRest(base, liveToken);
   if (!tok) return { ok: false, connected: false, pairing: "" };
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const res = await fetch(`${base}/api/colab/pairing`, {
-      headers: { "X-Live-Token": tok },
+      headers: buildBridgeAuthHeaders(tok, false),
       signal: ctrl.signal,
     });
     if (!res.ok) return { ok: false, connected: false, pairing: "" };
@@ -553,15 +627,39 @@ export class JarvisLiveClient {
     this.callbacks.onDiagnostics(this.getDiagnostics());
   }
 
+  setBaseUrlAndToken(baseUrl: string, token?: string): void {
+    const nextUrl = normalizeLiveBaseUrl(baseUrl);
+    if (nextUrl) this.baseUrl = nextUrl;
+    if (token !== undefined && token.trim()) {
+      this.token = token.trim();
+    }
+  }
+
+  sendSessionResume(lastTurnId = 0): void {
+    if (this.ws?.readyState === WebSocket.OPEN) {
+      try {
+        this.ws.send(JSON.stringify({ type: "session_resume", sessionId: this.sessionId, lastTurnId }));
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
   private async ensureAuthToken(): Promise<string> {
     if (this.token) return this.token;
+    if (!this.baseUrl) {
+      throw new Error("Brak sparowanego hosta JARVIS Live (:3230). Tryb Standalone używa bezpośrednio Colab/Modal/Chmury.");
+    }
     const d = desktop();
-    if (d?.ensureLocalLive && /^http:\/\/(127\.0\.0\.1|localhost):3230$/i.test(this.baseUrl)) {
+    if (d?.ensureLocalLive && isLoopbackHostUrl(this.baseUrl) && !isStandaloneMobileRuntime()) {
       const res = await d.ensureLocalLive(this.baseUrl).catch(() => null);
       if (res?.ok && res.token) {
         this.token = res.token;
         return this.token;
       }
+    }
+    if (isStandaloneMobileRuntime() || !isLoopbackHostUrl(this.baseUrl)) {
+      throw new Error("Wymagany token mostka hosta (:3230) — sparuj telefon Magic Linkiem lub kodem QR.");
     }
     const r = await fetch(`${this.baseUrl}/api/session`, {
       headers: { "X-Live-Client": "jarvis-ui" },
@@ -580,9 +678,13 @@ export class JarvisLiveClient {
 
     const tok = await this.ensureAuthToken();
     if (this.closed) return;
+    if (!this.baseUrl) {
+      throw new Error("Brak aktywnego adresu JARVIS Live (:3230).");
+    }
     const wsBase = this.baseUrl.replace(/^http/i, "ws");
     const effectiveAutonomy = store.settings.requireConsentAlways === true ? "STANDARD" : (store.settings.autonomyProfile || "STANDARD");
-    const wsUrl = `${wsBase}/ws/live?token=${encodeURIComponent(tok)}&sessionId=${encodeURIComponent(this.sessionId)}&persona=${encodeURIComponent(this.persona)}&autonomy=${encodeURIComponent(effectiveAutonomy)}`;
+    // Bezpieczeństwo: brak tokenu w URL WebSocket — autoryzacja leci natychmiast po otwarciu gniazda ramką `{ type: "auth", token }`.
+    const wsUrl = `${wsBase}/ws/live?sessionId=${encodeURIComponent(this.sessionId)}&persona=${encodeURIComponent(this.persona)}&autonomy=${encodeURIComponent(effectiveAutonomy)}`;
 
     return new Promise<void>((resolve, reject) => {
       let settled = false;
@@ -593,6 +695,7 @@ export class JarvisLiveClient {
       ws.onopen = () => {
         this.reconnectAttempts = 0;
         const currentAutonomy = store.settings.requireConsentAlways === true ? "STANDARD" : (store.settings.autonomyProfile || "STANDARD");
+        ws.send(JSON.stringify({ type: "auth", token: tok, client: "jarvis-ui" }));
         ws.send(JSON.stringify({ type: "config", mode: this.mode, persona: this.persona, muted: this.muted }));
         ws.send(JSON.stringify({ type: "set_autonomy", autonomyProfile: currentAutonomy }));
         void collectLocalPeerTelemetry().then((tele) => {
@@ -627,7 +730,7 @@ export class JarvisLiveClient {
         }
       };
 
-      ws.onclose = () => {
+      ws.onclose = (ev) => {
         if (this.peerSyncTimer) {
           clearInterval(this.peerSyncTimer);
           this.peerSyncTimer = null;
@@ -637,7 +740,16 @@ export class JarvisLiveClient {
           this.updateDiag({ connection: "disconnected" });
           return;
         }
-        if (/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(this.baseUrl)) {
+        if (ev && ev.code === 4401) {
+          this.updateDiag({ connection: "error" });
+          this.callbacks.onState("error", "Odrzucono autoryzację mostka JARVIS Live (4401) — odśwież kod parowania.");
+          if (!settled) {
+            settled = true;
+            reject(new Error("Niepoprawny token autoryzacji mostka (4401)."));
+          }
+          return;
+        }
+        if (isLoopbackHostUrl(this.baseUrl) && !isStandaloneMobileRuntime()) {
           this.token = "";
         }
         this.scheduleReconnect();
@@ -1091,7 +1203,7 @@ export class JarvisLiveClient {
     const tok = await this.ensureAuthToken();
     const qs = query.trim() ? `?q=${encodeURIComponent(query.trim())}` : "";
     const res = await fetch(`${this.baseUrl}/api/memory${qs}`, {
-      headers: { "X-Live-Token": tok },
+      headers: buildBridgeAuthHeaders(tok, false),
     });
     if (!res.ok) return [];
     const data = (await res.json()) as { items?: LiveMemoryItem[] };
@@ -1102,7 +1214,7 @@ export class JarvisLiveClient {
     const tok = await this.ensureAuthToken();
     const res = await fetch(`${this.baseUrl}/api/memory/${encodeURIComponent(id)}`, {
       method: "PUT",
-      headers: { "Content-Type": "application/json", "X-Live-Token": tok },
+      headers: { "Content-Type": "application/json", ...buildBridgeAuthHeaders(tok, false) },
       body: JSON.stringify({ content }),
     });
     if (!res.ok) return null;
@@ -1114,7 +1226,7 @@ export class JarvisLiveClient {
     const tok = await this.ensureAuthToken();
     const res = await fetch(`${this.baseUrl}/api/memory/${encodeURIComponent(id)}`, {
       method: "DELETE",
-      headers: { "X-Live-Token": tok },
+      headers: buildBridgeAuthHeaders(tok, false),
     });
     return res.ok;
   }

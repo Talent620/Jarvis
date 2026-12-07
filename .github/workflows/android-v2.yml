@@ -11,7 +11,7 @@ on:
       release_tag:
         description: "Tag GitHub Release dla podpisanego APK"
         required: false
-        default: "v4-jarvis-apex-safe"
+        default: "v5.1.0-jarvis-mesh-4"
       full_control:
         description: "Pełne sterowanie Androidem (Dostępność + READ_SMS + QUERY_ALL_PACKAGES + praca w tle)"
         required: false
@@ -164,7 +164,7 @@ jobs:
 
       - name: Utwórz manifest OTA i APK (bundle.json)
         env:
-          RELEASE_TAG: ${{ inputs.release_tag || 'v4-jarvis-apex-safe' }}
+          RELEASE_TAG: ${{ inputs.release_tag || 'v5.1.0-jarvis-mesh-4' }}
         run: |
           node -e '
             const fs = require("fs");
@@ -202,10 +202,10 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ inputs.release_tag || 'v4-jarvis-apex-safe' }}
-          name: ${{ inputs.release_tag == 'latest' && 'JARVIS — najnowszy build' || (inputs.release_tag == 'v7-jarvis-live' && 'JARVIS v7 Horizon OS — Live Voice, 3D Galaxy, Hologram, Ghost AR & Colab/Modal GPU') || 'JARVIS Apex v4 Safe (instaluje się mimo Play Protect)' }}
+          tag_name: ${{ inputs.release_tag || 'v5.1.0-jarvis-mesh-4' }}
+          name: ${{ inputs.release_tag == 'latest' && 'JARVIS — najnowszy build' || (inputs.release_tag == 'v5.1.0-jarvis-mesh-4' && 'JARVIS v5.1.0 — Autonomous Intelligence Mesh 4.0 & Android APK Parity') || (inputs.release_tag == 'v7-jarvis-live' && 'JARVIS v7 Horizon OS — Live Voice, 3D Galaxy, Hologram, Ghost AR & Colab/Modal GPU') || 'JARVIS Apex Safe (Android APK)' }}
           files: |
             jarvis-apex-v4.apk
             web-bundle.zip
             bundle.json
-          make_latest: false
+          make_latest: true

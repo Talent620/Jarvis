@@ -12,6 +12,7 @@
  * 100% ES2019-safe.
  */
 import { getIntelligenceMeshSnapshot, type MeshProviderId } from "./intelligenceMesh";
+import { buildBridgeAuthHeaders } from "./hostBridgeResolver";
 
 export type SwitchPhase =
   | "stable"
@@ -364,7 +365,7 @@ export async function syncSessionToLiveServer(
   try {
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
-      ...(token ? { "X-Live-Token": token } : {}),
+      ...buildBridgeAuthHeaders(token, false),
     };
     const resp = await fetch(`${cleanBase}/api/sessions/import`, {
       method: "POST",

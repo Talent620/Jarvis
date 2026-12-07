@@ -79,6 +79,23 @@ import {
   type AutoUpdaterState,
 } from "../lib/autoUpdater";
 import { getDesktopRollbackStatus, installVerifiedDebWithUserConfirmation } from "../lib/updater";
+import {
+  applyHostMagicPairInput,
+  buildHostMagicPairLink,
+  clearHostBridgeEndpoints,
+  connectDirectCloudTunnelOneClick,
+  getHostBridgeConfig,
+  resolveActiveHostBridge,
+  subscribeHostBridge,
+  type HostBridgeConfig,
+  type HostBridgeResolution,
+} from "../lib/hostBridgeResolver";
+import {
+  checkGithubApkUpdate,
+  openLatestApkDownload,
+  type GithubApkReleaseInfo,
+} from "../lib/githubReleaseUpdater";
+import { JARVIS_VERSION } from "../lib/selfManifest";
 import { CHANGELOG } from "../lib/changelog";
 import { store } from "../lib/store";
 import { toast } from "../lib/toast";
@@ -187,6 +204,18 @@ export default function JarvisCommandCenter({
   const [rollbackAvailable, setRollbackAvailable] = useState<boolean>(false);
   const [debConfirmOpen, setDebConfirmOpen] = useState<boolean>(false);
   const [busyTag, setBusyTag] = useState<string>("");
+  const [bridgeConfig, setBridgeConfig] = useState<HostBridgeConfig>(() => getHostBridgeConfig());
+  const [bridgeRes, setBridgeRes] = useState<HostBridgeResolution | null>(null);
+  const [pairOrTunnelInput, setPairOrTunnelInput] = useState<string>("");
+  const [apkRelease, setApkRelease] = useState<GithubApkReleaseInfo | null>(null);
+
+  useEffect(() => {
+    const offBridge = subscribeHostBridge((cfg) => setBridgeConfig(cfg));
+    void resolveActiveHostBridge().then((r) => setBridgeRes(r)).catch(() => {});
+    return () => {
+      offBridge();
+    };
+  }, []);
 
   const topology = getLiveConversationTopology();
   const lastColab = getLastWorkingColabConfig();
@@ -1190,6 +1219,149 @@ export default function JarvisCommandCenter({
               ))}
             </div>
           ))}
+        </div>
+      </section>
+
+      <section className="cc-card" style={{ marginTop: 14 }} aria-label="Tryb Mobilny APK i Parowanie Hosta">
+        <div className="cc-card-head">
+          <h3 className="cc-card-title">📱 7. Android APK Autonomy &amp; Mostek Hosta (LAN / Tailscale)</h3>
+          <span className={`cc-badge ${bridgeRes?.reachable ? "ok" : "warn"}`}>
+            {bridgeRes?.mode ? bridgeRes.mode.toUpperCase() : bridgeConfig.activeRoute.toUpperCase()}
+          </span>
+        </div>
+
+        <div className="cc-kv-grid">
+          <div className="cc-kv">
+            <span>Trasa aktywna</span>
+            <strong>{bridgeRes?.baseUrl || bridgeConfig.lastOkUrl || "Standalone Mobile (HTTPS / Chmura)"}</strong>
+          </div>
+          <div className="cc-kv">
+            <span>LAN / Tailscale</span>
+            <strong>{[bridgeConfig.lanUrl, bridgeConfig.tailscaleUrl].filter(Boolean).join(" | ") || "Nie sparowano"}</strong>
+          </div>
+          <div className="cc-kv">
+            <span>Wersja aplikacji</span>
+            <strong>v{JARVIS_VERSION}</strong>
+          </div>
+          <div className="cc-kv">
+            <span>Aktualizacja Ubuntu</span>
+            <strong>npm run jarvis:update</strong>
+          </div>
+        </div>
+
+        <div className="cc-btn-row" style={{ alignItems: "stretch" }}>
+          <input
+            type="text"
+            className="cc-input"
+            style={{ flex: "1 1 240px" }}
+            placeholder="Wklej Magic Link (jarvis-live://), jarvis-colab:// lub jarvis-modal://"
+            value={pairOrTunnelInput}
+            onChange={(e) => setPairOrTunnelInput(e.target.value)}
+          />
+          <button
+            type="button"
+            className="cc-btn primary"
+            onClick={async () => {
+              const raw = pairOrTunnelInput.trim();
+              if (!raw) {
+                toast("Wklej link parowania lub adres tunelu.");
+                return;
+              }
+              setBusyTag("pair");
+              try {
+                if (/^(?:jarvis-(?:live|ubuntu):\/\/|https?:\/\/[^/]+\/#jarvisPair=|.*\b(?:lan|ts)=)/i.test(raw)) {
+                  const res = await applyHostMagicPairInput(raw, { probe: true });
+                  setBridgeRes(res.resolution || null);
+                  toast(res.ok ? `✅ ${res.message}` : `⚠ ${res.message}`);
+                  if (res.ok) setPairOrTunnelInput("");
+                } else {
+                  const res = await connectDirectCloudTunnelOneClick(raw);
+                  toast(res.ok ? `✅ ${res.message}` : `⚠ ${res.message}`);
+                  if (res.ok) setPairOrTunnelInput("");
+                }
+                await refreshAll();
+              } finally {
+                setBusyTag("");
+              }
+            }}
+          >
+            {busyTag === "pair" ? "⏳ Łączenie..." : "🔗 Połącz 1-klikiem"}
+          </button>
+        </div>
+
+        <div className="cc-btn-row">
+          <button
+            type="button"
+            className="cc-btn"
+            onClick={async () => {
+              const r = await resolveActiveHostBridge({ forceProbe: true });
+              setBridgeRes(r);
+              toast(r.notice);
+            }}
+          >
+            🛰 Wykryj trasę (LAN → Tailscale → Standalone)
+          </button>
+          <button
+            type="button"
+            className="cc-btn"
+            onClick={() => {
+              const link = buildHostMagicPairLink({
+                lanUrl: bridgeConfig.lanUrl || store.settings.liveVoiceUrl,
+                tailscaleUrl: bridgeConfig.tailscaleUrl,
+                token: store.settings.liveVoiceToken,
+                hostName: bridgeConfig.hostName,
+                scheme: "jarvis-live",
+              });
+              if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+                void navigator.clipboard.writeText(link);
+                toast("📋 Skopiowano Magic Link parowania hosta");
+              } else {
+                toast("Wygenerowano Magic Link hosta");
+              }
+            }}
+          >
+            📋 Kopiuj Magic Link
+          </button>
+          <button
+            type="button"
+            className="cc-btn warn"
+            onClick={() => {
+              clearHostBridgeEndpoints();
+              setBridgeRes(null);
+              toast("📱 Odłączono hosta — aktywny czysty tryb Standalone Mobile.");
+            }}
+          >
+            📴 Tryb Standalone
+          </button>
+        </div>
+
+        <div className="cc-btn-row">
+          <button
+            type="button"
+            className="cc-btn"
+            onClick={async () => {
+              const info = await checkGithubApkUpdate();
+              setApkRelease(info);
+              if (info.error) {
+                toast(`⚠ ${info.error}`);
+              } else if (info.updateAvailable) {
+                toast(`🚀 Dostępna nowa wersja Android APK: v${info.latestVersion} (${info.tagName})`);
+              } else {
+                toast(`✅ Aplikacja aktualna (v${info.currentVersion}, GitHub: ${info.tagName || info.latestVersion})`);
+              }
+            }}
+          >
+            📲 Sprawdź Android APK na GitHub Releases
+          </button>
+          {(apkRelease?.apkUrl || apkRelease?.releaseUrl) && (
+            <button
+              type="button"
+              className="cc-btn primary"
+              onClick={() => void openLatestApkDownload(apkRelease.apkUrl || apkRelease.releaseUrl)}
+            >
+              ⬇ Pobierz podpisane .apk ({apkRelease.tagName || `v${apkRelease.latestVersion}`})
+            </button>
+          )}
         </div>
       </section>
     </div>

@@ -15,9 +15,16 @@ import { connectColabFromInput, getColabBaseUrl, getColabStatus, isColabConfigur
 import { connectModalFromInput, isModalServerlessUrl, startModalWakeInBackground } from "./modalControl";
 import { probeJarvisLiveHealth } from "./jarvisLiveClient";
 import { detectOllama, pickLocalModel } from "./privateMode";
+import {
+  buildBridgeAuthHeaders,
+  getPreferredLiveBridgeUrl,
+  isStandaloneMobileRuntime,
+  saveHostBridgeEndpoints,
+} from "./hostBridgeResolver";
 
 export interface UbuntuPairPayload {
   host: string;
+  tailscaleHost?: string;
   livePort?: number;
   liveToken?: string;
   ollamaPort?: number;
@@ -38,6 +45,9 @@ export interface UbuntuLanOffer {
   allowLan: boolean;
   hostname: string;
   lanIps: string[];
+  tailscaleIps?: string[];
+  tailscaleUrls?: string[];
+  magicLink?: string;
   livePort: number;
   liveToken: string;
   ollamaPort: number;
@@ -74,6 +84,9 @@ export function buildUbuntuPairUri(payload: UbuntuPairPayload): string {
   }
   const params = new URLSearchParams();
   params.set("host", host);
+  if (payload.tailscaleHost && isValidPairHost(payload.tailscaleHost)) {
+    params.set("ts", payload.tailscaleHost.trim());
+  }
   if (payload.livePort && payload.livePort > 0 && payload.livePort < 65536) {
     params.set("lp", String(Math.round(payload.livePort)));
   }
@@ -110,6 +123,8 @@ export function parseUbuntuPairUri(raw: string): UbuntuPairParsed {
     if (!isValidPairHost(host)) {
       return { ok: false, error: "Kod QR nie zawiera poprawnego adresu IP/hosta Ubuntu." };
     }
+    const rawTs = (u.searchParams.get("ts") || u.searchParams.get("tailscale") || u.searchParams.get("tailscaleHost") || "").trim();
+    const tailscaleHost = rawTs && isValidPairHost(rawTs) ? rawTs : undefined;
     const toPort = (v: string | null) => {
       const n = Number(v || 0);
       return Number.isFinite(n) && n > 0 && n < 65536 ? Math.round(n) : undefined;
@@ -127,7 +142,7 @@ export function parseUbuntuPairUri(raw: string): UbuntuPairParsed {
     }
     return {
       ok: true,
-      payload: { host, livePort, liveToken, ollamaPort, forgePort, colabPairing, modalPairing, label },
+      payload: { host, tailscaleHost, livePort, liveToken, ollamaPort, forgePort, colabPairing, modalPairing, label },
     };
   } catch {
     return { ok: false, error: "Nieprawidłowy format kodu parowania Ubuntu." };
@@ -176,44 +191,53 @@ export async function fetchUbuntuLanPairOffer(): Promise<UbuntuLanOffer> {
     await bridge.ensureLocalLive("http://127.0.0.1:3230").catch(() => {});
   }
 
-  try {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 3000);
+  const targetBase = getPreferredLiveBridgeUrl() || (!isStandaloneMobileRuntime() ? "http://127.0.0.1:3230" : "");
+  if (targetBase) {
     try {
-      const res = await fetch("http://127.0.0.1:3230/api/lan-pair", {
-        headers: { "X-Live-Client": "jarvis-ui" },
-        signal: ctrl.signal,
-      });
-      if (res.ok) {
-        const d = (await res.json()) as {
-          ok?: boolean;
-          allowLan?: boolean;
-          port?: number;
-          token?: string;
-          hostname?: string;
-          lanIps?: string[];
-          services?: { livePort?: number; ollamaPort?: number; forgePort?: number };
-        };
-        if (d?.ok) {
-          return {
-            ok: true,
-            allowLan: Boolean(d.allowLan),
-            hostname: d.hostname || "Ubuntu PC",
-            lanIps: Array.isArray(d.lanIps) ? d.lanIps : [],
-            livePort: d.services?.livePort || d.port || 3230,
-            liveToken: d.token || store.settings.liveVoiceToken || "",
-            ollamaPort: d.services?.ollamaPort || 11434,
-            forgePort: d.services?.forgePort || 3220,
-            hasActiveColab,
-            hasActiveModal,
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 3000);
+      try {
+        const res = await fetch(`${targetBase}/api/lan-pair`, {
+          headers: buildBridgeAuthHeaders(store.settings.liveVoiceToken, true),
+          signal: ctrl.signal,
+        });
+        if (res.ok) {
+          const d = (await res.json()) as {
+            ok?: boolean;
+            allowLan?: boolean;
+            port?: number;
+            token?: string;
+            hostname?: string;
+            lanIps?: string[];
+            tailscaleIps?: string[];
+            tailscaleUrls?: string[];
+            magicLink?: string;
+            services?: { livePort?: number; ollamaPort?: number; forgePort?: number };
           };
+          if (d?.ok) {
+            return {
+              ok: true,
+              allowLan: Boolean(d.allowLan),
+              hostname: d.hostname || "Ubuntu PC",
+              lanIps: Array.isArray(d.lanIps) ? d.lanIps : [],
+              tailscaleIps: Array.isArray(d.tailscaleIps) ? d.tailscaleIps : [],
+              tailscaleUrls: Array.isArray(d.tailscaleUrls) ? d.tailscaleUrls : [],
+              magicLink: d.magicLink,
+              livePort: d.services?.livePort || d.port || 3230,
+              liveToken: d.token || store.settings.liveVoiceToken || "",
+              ollamaPort: d.services?.ollamaPort || 11434,
+              forgePort: d.services?.forgePort || 3220,
+              hasActiveColab,
+              hasActiveModal,
+            };
+          }
         }
+      } finally {
+        clearTimeout(timer);
       }
-    } finally {
-      clearTimeout(timer);
+    } catch {
+      /* serwer :3230 może nie być uruchomiony — pozwalamy wygenerować QR ręcznie */
     }
-  } catch {
-    /* serwer :3230 może nie być uruchomiony — pozwalamy wygenerować QR ręcznie */
   }
 
   return {
@@ -221,6 +245,8 @@ export async function fetchUbuntuLanPairOffer(): Promise<UbuntuLanOffer> {
     allowLan: false,
     hostname: "Ubuntu PC",
     lanIps: [],
+    tailscaleIps: [],
+    tailscaleUrls: [],
     livePort: 3230,
     liveToken: store.settings.liveVoiceToken || "",
     ollamaPort: 11434,
@@ -241,13 +267,32 @@ export async function applyUbuntuPairUri(raw: string): Promise<{ ok: boolean; co
   const connected: string[] = [];
   const patch: Record<string, unknown> = {};
 
-  // 1) JARVIS Live Voice (:3230)
-  if (p.livePort) {
-    const liveUrl = `http://${p.host}:${p.livePort}`;
+  // 1) JARVIS Live Voice (:3230) — zapisz zarówno LAN jak i Tailscale (multi-homing)
+  if (p.livePort || p.tailscaleHost) {
+    const port = p.livePort || 3230;
+    const liveUrl = `http://${p.host}:${port}`;
+    const tsUrl = p.tailscaleHost ? `http://${p.tailscaleHost}:${port}` : undefined;
     patch.liveVoiceUrl = liveUrl;
     if (p.liveToken) patch.liveVoiceToken = p.liveToken;
+    saveHostBridgeEndpoints({
+      lanUrl: liveUrl,
+      tailscaleUrl: tsUrl,
+      token: p.liveToken,
+      hostName: p.label,
+      liveVoiceUrl: liveUrl,
+    });
     const probe = await probeJarvisLiveHealth(liveUrl, 2500, p.liveToken).catch(() => ({ ok: false }));
-    connected.push(probe.ok ? `🟢 JARVIS Live (${liveUrl})` : `🔗 Zapisano JARVIS Live (${liveUrl})`);
+    const tsProbe = !probe.ok && tsUrl
+      ? await probeJarvisLiveHealth(tsUrl, 2500, p.liveToken).catch(() => ({ ok: false }))
+      : { ok: false };
+    if (probe.ok) {
+      connected.push(`🟢 JARVIS Live (${liveUrl})`);
+    } else if (tsProbe.ok && tsUrl) {
+      patch.liveVoiceUrl = tsUrl;
+      connected.push(`🟢 JARVIS Live Tailscale (${tsUrl})`);
+    } else {
+      connected.push(`🔗 Zapisano JARVIS Live (${tsUrl ? `${liveUrl} / ${tsUrl}` : liveUrl})`);
+    }
   }
 
   // 2) Lokalna Ollama z Ubuntu (:11434)
