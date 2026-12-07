@@ -1,54 +1,23 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-07T17:16:57.146Z",
+  "generatedAt": "2026-12-07T19:15:00.379Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "141f46ea8aacdf0698fb37950bab69d224cb2f57",
-    "shortCommit": "141f46e",
-    "branch": "feat/jarvis-command-center-3",
+    "commit": "e9f0c457ed20224c30ab143431c8d3ae737a5076",
+    "shortCommit": "e9f0c45",
+    "branch": "feat/jarvis-intelligence-mesh-4",
     "dirty": true,
     "changes": [
-      "M CHANGELOG.md",
-      " M electron/colab-auto.cjs",
-      " M electron/local-forge.cjs",
-      " M electron/local-live.cjs",
-      " M electron/local-ollama.cjs",
-      " M electron/main.cjs",
-      " M electron/preload.cjs",
-      " M electron/updater-native.cjs",
-      " M project-memory/CURRENT_STATE.json",
+      "M project-memory/CURRENT_STATE.json",
       " M project-memory/CURRENT_STATE.md",
       " M project-memory/reports/build.json",
       " M project-memory/reports/lint.json",
       " M project-memory/reports/secret-scan.json",
       " M project-memory/reports/test.json",
-      " M src/App.tsx",
-      " M src/components/CommandRail.tsx",
-      " M src/components/LiveOverlay.tsx",
-      " M src/components/UpdateModal.tsx",
-      " M src/lib/autoUpdater.ts",
-      " M src/lib/changelog.ts",
-      " M src/lib/colabAutoLauncher.ts",
-      " M src/lib/colabTelemetry.ts",
-      " M src/lib/desktop.ts",
-      " M src/lib/liveUpdate.ts",
-      " M src/lib/permissions.ts",
-      " M src/lib/selfManifest.ts",
-      " M src/lib/updater.ts",
-      " M src/types.ts",
-      "?? project-memory/decisions/ADR-0018-jarvis-autonomy-and-command-center-3.md",
-      "?? project-memory/events/20261207T171656872Z-antigravity-jarvis-command-center-3.json",
-      "?? src/components/JarvisCommandCenter.tsx",
-      "?? src/lib/autonomousSupervisor.ts",
-      "?? src/lib/engineManager.ts",
-      "?? src/styles/commandCenter.css",
-      "?? tests/autoUpdate3AndRollback.test.ts",
-      "?? tests/colabRealCliUsageAndRecovery.test.ts",
-      "?? tests/engineManagerAndSupervisor.test.ts",
-      "?? tests/liveCommandCenterAndBargeIn.test.ts"
+      "?? project-memory/events/20261207T191500111Z-antigravity-jarvis-intelligence-mesh-4.json"
     ],
-    "worktreeFingerprint": "6c2a6b961559479e8d7c235473e9995312745d85cf5b6fcc1c3cd2b8e766cae6"
+    "worktreeFingerprint": "a432c4a641a35dd0a5a4f250dbde9a0a8e4c11085c80673ba4419d562f725388"
   },
   "repository": {
     "status": "OK",
@@ -70,19 +39,19 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 428
+      "files": 436
     },
     {
       "dir": "src/lib",
-      "files": 356
+      "files": 362
     },
     {
       "dir": "project-memory",
-      "files": 117
+      "files": 120
     },
     {
       "dir": "src/components",
-      "files": 98
+      "files": 99
     },
     {
       "dir": "android",
@@ -97,11 +66,11 @@
       "files": 34
     },
     {
-      "dir": "(root)",
-      "files": 28
+      "dir": "electron",
+      "files": 29
     },
     {
-      "dir": "electron",
+      "dir": "(root)",
       "files": 28
     },
     {
@@ -173,15 +142,15 @@
       "files": 4
     },
     {
+      "dir": "src/styles",
+      "files": 4
+    },
+    {
       "dir": "src/workers",
       "files": 4
     },
     {
       "dir": "cloudpc",
-      "files": 3
-    },
-    {
-      "dir": "src/styles",
       "files": 3
     },
     {
@@ -231,7 +200,8 @@
       "Bi-Temporal Core Memory + MCP Bridge",
       "Antigravity K53 w JARVIS (emulacja QEMU dla CPU bez AVX/AES/PCLMULQDQ jak ASUS K53TK + limit RAM + sterowanie laptopem MCP jarvis-laptop)",
       "JARVIS Dual-Cortex (autonomiczne sterowanie Ubuntu 24.04 Wayland/X11/AT-SPI2/DBus/PipeWire + Android WS Peer RPC/ADB, wspólny schowek/transfer i korekta kursu Barge-In)",
-      "JARVIS Command Center 3.0 (AutonomousSupervisor SAFE/OPERATOR/AUTONOMOUS, EngineManager 9 silników, prawdziwe CLI saldo Google Colab Compute Units, Live Command Center, Auto Update 3.0 & Rollback)"
+      "JARVIS Command Center 3.0 (AutonomousSupervisor SAFE/OPERATOR/AUTONOMOUS, EngineManager 9 silników, prawdziwe CLI saldo Google Colab Compute Units, Live Command Center, Auto Update 3.0 & Rollback)",
+      "JARVIS Autonomous Intelligence Mesh 4.0 (naprawa CU Colab per GPU + sesje testowe, Kaggle T4×2 batch 30h/tydz., 11 dostawców + 10-rolny router benchmarkowy, GlobalCostLedger $0 domyślnie i separacja kredytów Modal, SessionCoordinator z bezszwową zmianą na granicy tury i przywróconym Modal Live full-duplex)"
     ],
     "tools": [
       "add_calendar_event",
@@ -546,6 +516,21 @@
   ],
   "recentCommits": [
     {
+      "hash": "e9f0c45",
+      "date": "2026-12-07T19:06:57Z",
+      "subject": "feat(mesh-4.0): JARVIS Autonomous Intelligence Mesh 4.0 — Colab CU recovery, Kaggle T4x2, Modal Live :3230 & $0 cost ledger (ADR-0019)"
+    },
+    {
+      "hash": "b3e3742",
+      "date": "2026-12-07T18:17:02Z",
+      "subject": "chore(merge): sync origin/main (PR #9 / 34be65d) cleanly into feat/jarvis-intelligence-mesh-4"
+    },
+    {
+      "hash": "c530f5f",
+      "date": "2026-12-07T17:17:41Z",
+      "subject": "feat(autonomy,colab,live,updater): JARVIS Autonomy & Command Center 3.0 (ADR-0018)"
+    },
+    {
       "hash": "141f46e",
       "date": "2026-12-07T00:15:01Z",
       "subject": "feat(colab): full tool-calling autonomy and live-voice audio parity with Modal (ADR-0017)"
@@ -571,38 +556,23 @@
       "subject": "feat(dual-cortex): autonomous Ubuntu 24.04 + Android voice OS control system (ADR-0013)"
     },
     {
+      "hash": "34be65d",
+      "date": "2026-12-06T22:13:07+01:00",
+      "subject": "feat(desktop): run Antigravity inside JARVIS with ASUS K53TK QEMU compat + laptop MCP control (#9)"
+    },
+    {
       "hash": "4efd972",
       "date": "2026-12-06T21:00:44Z",
       "subject": "feat(desktop): run Antigravity inside JARVIS with ASUS K53TK QEMU compat + laptop MCP control"
-    },
-    {
-      "hash": "55be820",
-      "date": "2026-12-06T20:08:17+01:00",
-      "subject": "Merge pull request #8 from Talent620/codex/jarvis-cloud-desktop"
-    },
-    {
-      "hash": "f76d0b3",
-      "date": "2026-12-06T19:04:04Z",
-      "subject": "chore(memory): verified snapshot and event for codex/jarvis-cloud-desktop merge readiness"
-    },
-    {
-      "hash": "0f6452a",
-      "date": "2026-12-06T18:56:13Z",
-      "subject": "fix(providers,ci,colab): complete Together AI wiring & proxy allowlist, install python3-pil in CI, point Colab/Modal refs to main"
-    },
-    {
-      "hash": "585e7b2",
-      "date": "2026-12-06T19:40:34+01:00",
-      "subject": "Sync: najnowsza wersja (bez sekretów)"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-07T17:08:11.637Z",
-      "commit": "141f46ea8aacdf0698fb37950bab69d224cb2f57",
-      "logPath": "project-memory/reports/logs/secret-scan-20261207T170810Z.log",
+      "finishedAt": "2026-12-07T19:07:03.120Z",
+      "commit": "e9f0c457ed20224c30ab143431c8d3ae737a5076",
+      "logPath": "project-memory/reports/logs/secret-scan-20261207T190702Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
@@ -613,9 +583,9 @@
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-07T17:08:38.282Z",
-      "commit": "141f46ea8aacdf0698fb37950bab69d224cb2f57",
-      "logPath": "project-memory/reports/logs/lint-20261207T170811Z.log",
+      "finishedAt": "2026-12-07T19:07:30.442Z",
+      "commit": "e9f0c457ed20224c30ab143431c8d3ae737a5076",
+      "logPath": "project-memory/reports/logs/lint-20261207T190703Z.log",
       "summary": {
         "problems": null
       },
@@ -626,12 +596,12 @@
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-07T17:14:44.524Z",
-      "commit": "141f46ea8aacdf0698fb37950bab69d224cb2f57",
-      "logPath": "project-memory/reports/logs/test-20261207T170838Z.log",
+      "finishedAt": "2026-12-07T19:13:48.896Z",
+      "commit": "e9f0c457ed20224c30ab143431c8d3ae737a5076",
+      "logPath": "project-memory/reports/logs/test-20261207T190730Z.log",
       "summary": {
-        "testFiles": "Test Files  426 passed (426)",
-        "tests": "Tests  3621 passed (3621)"
+        "testFiles": "Test Files  430 passed (430)",
+        "tests": "Tests  3635 passed (3635)"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -640,11 +610,11 @@
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-07T17:15:37.957Z",
-      "commit": "141f46ea8aacdf0698fb37950bab69d224cb2f57",
-      "logPath": "project-memory/reports/logs/build-20261207T171444Z.log",
+      "finishedAt": "2026-12-07T19:14:41.105Z",
+      "commit": "e9f0c457ed20224c30ab143431c8d3ae737a5076",
+      "logPath": "project-memory/reports/logs/build-20261207T191348Z.log",
       "summary": {
-        "built": "built in 17.72s"
+        "built": "built in 16.42s"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -805,10 +775,18 @@
     ]
   },
   "events": {
-    "total": 89,
-    "valid": 89,
+    "total": 90,
+    "valid": 90,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261207T191500111Z-antigravity-jarvis-intelligence-mesh-4.json",
+        "timestamp": "2026-12-07T19:15:00.111Z",
+        "agent": "antigravity",
+        "taskId": "jarvis-intelligence-mesh-4",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Zmergować PR na main po przeglądzie właściciela, wykonać git pull na ASUS K53TK oraz zalogować CLI colab/kaggle/modal na hoście."
+      },
       {
         "file": "project-memory/events/20261207T171656872Z-antigravity-jarvis-command-center-3.json",
         "timestamp": "2026-12-07T17:16:56.872Z",
@@ -880,20 +858,12 @@
         "taskId": "cloud-control-resume-20261205",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Zalogować laptop i S22 do prywatnego Tailscale, potem sprawdzić Colab, GPU/CU i dostęp telefonu."
-      },
-      {
-        "file": "project-memory/events/20261205T021934561Z-codex-cloud-desktop-systemd-start-stop.json",
-        "timestamp": "2026-12-05T02:19:34.561Z",
-        "agent": "codex",
-        "taskId": "cloud-desktop-systemd-start-stop",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Po autoryzacji zalogować Google Colab i tailnet S22; następnie zweryfikować rzeczywiste GPU/CU i połączenie telefonu."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261207T171656872Z-antigravity-jarvis-command-center-3.json",
-    "text": "Przetestowac synchronizacje colab usage na fizycznym desktopie Ubuntu z zalogowanym google-colab-cli oraz ewentualnie utworzyc PR z galezi feat/jarvis-command-center-3 do main na polecenie wlasciciela."
+    "from": "project-memory/events/20261207T191500111Z-antigravity-jarvis-intelligence-mesh-4.json",
+    "text": "Zmergować PR na main po przeglądzie właściciela, wykonać git pull na ASUS K53TK oraz zalogować CLI colab/kaggle/modal na hoście."
   },
   "decisions": [
     {
@@ -985,8 +955,13 @@
       "file": "project-memory/decisions/ADR-0018-jarvis-autonomy-and-command-center-3.md",
       "title": "ADR-0018 — JARVIS Autonomy & Command Center 3.0",
       "status": "proposed"
+    },
+    {
+      "file": "project-memory/decisions/ADR-0019-jarvis-autonomous-intelligence-mesh-4.md",
+      "title": "ADR-0019 — JARVIS Autonomous Intelligence Mesh 4.0",
+      "status": "proposed"
     }
   ],
   "failedAttempts": 9,
-  "integrity": "aa03814457eda53e5e6cde4e4d2f7d43cece24c331e2126a398512dfa9b1c703"
+  "integrity": "41658eae10e5f0ebcacb0dfb41e85d995d4b931812a3c64ba4051cf01d0a8bbf"
 }
