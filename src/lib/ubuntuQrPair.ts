@@ -129,8 +129,8 @@ export function parseUbuntuPairUri(raw: string): UbuntuPairParsed {
       const n = Number(v || 0);
       return Number.isFinite(n) && n > 0 && n < 65536 ? Math.round(n) : undefined;
     };
-    const livePort = toPort(u.searchParams.get("lp") || u.searchParams.get("livePort"));
-    const liveToken = (u.searchParams.get("lt") || u.searchParams.get("liveToken") || "").trim() || undefined;
+    const livePort = toPort(u.searchParams.get("lp") || u.searchParams.get("livePort") || u.searchParams.get("live"));
+    const liveToken = (u.searchParams.get("lt") || u.searchParams.get("liveToken") || u.searchParams.get("token") || "").trim() || undefined;
     const ollamaPort = toPort(u.searchParams.get("op") || u.searchParams.get("ollamaPort"));
     const forgePort = toPort(u.searchParams.get("fp") || u.searchParams.get("forgePort"));
     const colabPairing = (u.searchParams.get("cb") || u.searchParams.get("colab") || "").trim() || undefined;
@@ -268,6 +268,7 @@ export async function applyUbuntuPairUri(raw: string): Promise<{ ok: boolean; co
   const patch: Record<string, unknown> = {};
 
   // 1) JARVIS Live Voice (:3230) — zapisz zarówno LAN jak i Tailscale (multi-homing)
+  let activeLiveBase = "";
   if (p.livePort || p.tailscaleHost) {
     const port = p.livePort || 3230;
     const liveUrl = `http://${p.host}:${port}`;
@@ -286,11 +287,14 @@ export async function applyUbuntuPairUri(raw: string): Promise<{ ok: boolean; co
       ? await probeJarvisLiveHealth(tsUrl, 2500, p.liveToken).catch(() => ({ ok: false }))
       : { ok: false };
     if (probe.ok) {
+      activeLiveBase = liveUrl;
       connected.push(`🟢 JARVIS Live (${liveUrl})`);
     } else if (tsProbe.ok && tsUrl) {
+      activeLiveBase = tsUrl;
       patch.liveVoiceUrl = tsUrl;
       connected.push(`🟢 JARVIS Live Tailscale (${tsUrl})`);
     } else {
+      activeLiveBase = liveUrl;
       connected.push(`🔗 Zapisano JARVIS Live (${tsUrl ? `${liveUrl} / ${tsUrl}` : liveUrl})`);
     }
   }
@@ -336,6 +340,99 @@ export async function applyUbuntuPairUri(raw: string): Promise<{ ok: boolean; co
     const cb = await connectColabFromInput(p.colabPairing).catch(() => ({ ok: false, message: "" }));
     if (cb.ok) {
       connected.push("🚀 Google Colab GPU (aktywny)");
+    }
+  }
+
+  // 6) Pełna synchronizacja poświadczeń z Ubuntu PC → Android APK (Colab OAuth, Kaggle T4x2, klucze .env)
+  if (activeLiveBase && p.liveToken && typeof fetch === "function") {
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 2500) : null;
+    try {
+      const expRes = await fetch(`${activeLiveBase}/api/credentials/export-for-mobile`, {
+        method: "POST",
+        headers: {
+          ...buildBridgeAuthHeaders(p.liveToken, false),
+          "X-Jarvis-Confirm-Sync": "1",
+        },
+        ...(ctrl ? { signal: ctrl.signal } : {}),
+      });
+      if (expRes.ok) {
+        const exp = (await expRes.json().catch(() => null)) as {
+          ok?: boolean;
+          colabToken?: {
+            clientId?: string;
+            clientSecret?: string;
+            refreshToken?: string;
+            quotaProject?: string;
+            source?: string;
+          } | null;
+          kaggle?: {
+            username?: string;
+            credentialPayload?: string;
+          } | null;
+          envKeys?: Record<string, string>;
+        } | null;
+        if (exp?.ok) {
+          if (
+            exp.colabToken?.refreshToken &&
+            exp.colabToken?.clientId &&
+            !store.settings.colabOAuthRefreshToken?.trim()
+          ) {
+            store.setSettings({
+              colabOAuthClientId: exp.colabToken.clientId,
+              colabOAuthClientSecret: exp.colabToken.clientSecret || "",
+              colabOAuthRefreshToken: exp.colabToken.refreshToken,
+              ...(exp.colabToken.quotaProject ? { colabQuotaProject: exp.colabToken.quotaProject } : {}),
+              colabAutoStart: true,
+              zeroKeyCloudEnabled: true,
+            });
+            connected.push("☁ Konto Google (Colab + Gemini)");
+            void import("./colabAutoLauncher").then((m) => m.syncKeysFromGoogleAccount({ silent: true })).catch(() => null);
+          }
+
+          if (exp.kaggle?.credentialPayload && !store.settings.kaggleApiToken?.trim()) {
+            const { configureKaggleCredentials } = await import("./kaggleProvider");
+            const kag = await configureKaggleCredentials(exp.kaggle.credentialPayload, {
+              username: exp.kaggle.username || "",
+              syncToHostBridge: false,
+            }).catch(() => ({ ok: false }));
+            if (kag?.ok) {
+              connected.push("🏁 Kaggle T4×2");
+            }
+          }
+
+          if (exp.envKeys && typeof exp.envKeys === "object") {
+            const cur = store.settings;
+            const mergedKeys = { ...(cur.keys || {}) } as Record<string, string>;
+            const syncedNames: string[] = [];
+            for (const field of ["gemini", "openrouter", "groq", "cerebras", "mistral", "anthropic", "xai", "nvidia"] as const) {
+              const incoming = String(exp.envKeys[field] || "").trim();
+              if (incoming && !String(mergedKeys[field] || "").trim()) {
+                mergedKeys[field] = incoming;
+                syncedNames.push(field);
+              }
+            }
+            const extraPatch: Record<string, unknown> = {};
+            if (exp.envKeys.modalUrl && !cur.modalUrl?.trim()) extraPatch.modalUrl = String(exp.envKeys.modalUrl).trim();
+            if (exp.envKeys.modalKey && !String(mergedKeys.modal || "").trim()) {
+              mergedKeys.modal = String(exp.envKeys.modalKey).trim();
+              syncedNames.push("modal");
+            }
+            if (syncedNames.length > 0 || Object.keys(extraPatch).length > 0) {
+              store.setSettings({
+                keys: mergedKeys as typeof cur.keys,
+                zeroKeyCloudEnabled: true,
+                ...extraPatch,
+              });
+              connected.push(`🔑 Klucze API z Ubuntu (${syncedNames.join(", ") || "Modal"})`);
+            }
+          }
+        }
+      }
+    } catch {
+      /* serwer Ubuntu mógł nie eksportować kluczy lub timeout — parowanie LAN nadal OK */
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   }
 

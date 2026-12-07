@@ -964,6 +964,10 @@ function registerDesktopControl() {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
     return colabAuto.colabCliInstall();
   });
+  ipcMain.handle("jarvis:colab-cli-login", async (event, opts) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    return colabAuto.colabCliLogin(opts || {});
+  });
   ipcMain.handle("jarvis:colab-cli-start", async (event, opts) => {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
     return colabAuto.colabCliStart(opts || {}, path.join(__dirname, ".."));

@@ -45,6 +45,7 @@ interface DesktopColabUiBridge {
   colabMcpCall?: unknown;
   colabCliStatus?: () => Promise<{ ok: boolean; installed?: boolean; signedIn?: boolean; tokenDetected?: boolean; tokenPath?: string }>;
   colabCliInstall?: () => Promise<{ ok: boolean; output?: string; error?: string }>;
+  colabCliLogin?: (opts?: Record<string, unknown>) => Promise<{ ok: boolean; alreadySignedIn?: boolean; clientId?: string; clientSecret?: string; refreshToken?: string; quotaProject?: string; source?: string; error?: string }>;
   colabOAuthConnect?: (clientId: string, clientSecret: string) => Promise<{ ok: boolean; refresh_token?: string; access_token?: string; error?: string }>;
   colabReadLocalToken?: () => Promise<{ ok: boolean; clientId?: string; clientSecret?: string; refreshToken?: string; quotaProject?: string; source?: string; error?: string }>;
 }
@@ -108,7 +109,7 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
   const [showAuthBox, setShowAuthBox] = useState<boolean>(() => !hasColabApiCredentials());
   const [accountInfo, setAccountInfo] = useState<ColabAccountInfo | null>(null);
   const [cliStatus, setCliStatus] = useState<{ installed: boolean; signedIn: boolean; tokenDetected: boolean } | null>(null);
-  const [busy, setBusy] = useState<"" | "start" | "stop" | "check" | "auth" | "cli-install" | "sync" | "cli-usage">("");
+  const [busy, setBusy] = useState<"" | "start" | "stop" | "check" | "auth" | "cli-install" | "cli-login" | "sync" | "cli-usage">("");
   const [feedback, setFeedback] = useState<string>("");
   const tokenFileInputRef = useRef<HTMLInputElement | null>(null);
   const mountedRef = useRef<boolean>(true);
@@ -464,10 +465,40 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
     try {
       const r = await desk.colabCliInstall();
       if (r.ok) {
-        setFeedback("✅ Zainstalowano google-colab-cli! Uruchom raz w terminalu `colab sessions`, aby zalogować konto Google, albo użyj OAuth poniżej.");
+        setFeedback("✅ Zainstalowano google-colab-cli! Kliknij teraz „🔐 Zaloguj przez Google (1 klik — bez Client ID)” lub uruchom `colab sessions`.");
         toast("✅ Zainstalowano google-colab-cli");
       } else {
         setFeedback(`❌ Instalacja nie powiodła się: ${r.error || "sprawdź pip3 / uv"}`);
+      }
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const handleDesktopCliLogin = async () => {
+    const desk = desktopBridge();
+    if (!desk?.colabCliLogin) return;
+    setBusy("cli-login");
+    setFeedback("🔐 Otwieram logowanie Google w przeglądarce (bez Client ID) — potwierdź dostęp i wróć do JARVIS…");
+    try {
+      const res = await desk.colabCliLogin();
+      if (res?.ok && res.refreshToken && res.clientId) {
+        store.setSettings({
+          colabOAuthClientId: res.clientId,
+          colabOAuthClientSecret: res.clientSecret || "",
+          colabOAuthRefreshToken: res.refreshToken,
+          ...(res.quotaProject ? { colabQuotaProject: res.quotaProject } : {}),
+          colabAutoStart: true,
+          zeroKeyCloudEnabled: true,
+        });
+        if (res.quotaProject) setQuotaProject(res.quotaProject);
+        setAutoStart(true);
+        setShowAuthBox(false);
+        setFeedback(`✅ Zalogowano konto Google (${res.source || "colab-cli"})! Pobieram Colab, Kaggle, Gemini i Modal…`);
+        toast("✅ Konto Google połączone!");
+        void handleSyncKeysFromGoogle(true);
+      } else {
+        setFeedback(`❌ ${res?.error || "Logowanie Google przerwane lub nieukończone."}`);
       }
     } finally {
       setBusy("");
@@ -822,7 +853,7 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
                 onClick={() => void handleSyncKeysFromGoogle(false)}
                 style={{ width: "auto", marginTop: 0, minHeight: 44, fontSize: 12 }}
               >
-                {busy === "sync" ? "⏳ Pobieram…" : "🔑 Pobierz Modal i klucze z Google"}
+                {busy === "sync" ? "⏳ Pobieram…" : "☁ Pobierz z Google: Colab + Kaggle + Gemini + Modal"}
               </button>
             )}
 
@@ -859,17 +890,38 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
 
           {isDesktop && (
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-              <button type="button" className="btn" disabled={Boolean(busy)} onClick={() => void handleImportLocalDesktopToken()}>
+              <button
+                type="button"
+                className="btn primary"
+                disabled={Boolean(busy)}
+                onClick={() => void handleDesktopCliLogin()}
+                style={{ width: "auto", marginTop: 0, minHeight: 44 }}
+              >
+                {busy === "cli-login" ? "⏳ Loguję w przeglądarce…" : "🔐 Zaloguj przez Google (1 klik — bez Client ID)"}
+              </button>
+              <button
+                type="button"
+                className="btn"
+                disabled={Boolean(busy)}
+                onClick={() => void handleImportLocalDesktopToken()}
+                style={{ width: "auto", marginTop: 0, minHeight: 44 }}
+              >
                 📥 Wykryj lokalny token Ubuntu (colab-cli / gcloud)
               </button>
               {!cliStatus?.installed && (
-                <button type="button" className="btn" disabled={Boolean(busy)} onClick={() => void handleInstallCli()}>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={Boolean(busy)}
+                  onClick={() => void handleInstallCli()}
+                  style={{ width: "auto", marginTop: 0, minHeight: 44 }}
+                >
                   {busy === "cli-install" ? "⏳ Instaluję…" : "📦 Zainstaluj Colab CLI"}
                 </button>
               )}
               {cliStatus?.installed && (
                 <span className="muted" style={{ fontSize: 11 }}>
-                  {cliStatus.signedIn ? "🟢 Colab CLI zalogowany" : "ℹ Colab CLI zainstalowany — zaloguj raz: `colab sessions`"}
+                  {cliStatus.signedIn ? "🟢 Colab CLI zalogowany" : "ℹ Colab CLI zainstalowany — kliknij „Zaloguj przez Google (1 klik)”"}
                 </span>
               )}
             </div>

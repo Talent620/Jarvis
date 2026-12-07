@@ -33,6 +33,7 @@ from typing import Any, Dict, Optional, Tuple
 CLOUDFLARE_RE = re.compile(r"(https://[a-zA-Z0-9-]+\.trycloudflare\.com)")
 HEARTBEAT_INTERVAL_SEC = int(os.environ.get("JARVIS_HEARTBEAT_INTERVAL_SEC", "25"))
 DRIVE_HEARTBEAT_DEFAULT = "/content/drive/MyDrive/jarvis/colab_heartbeat.json"
+DRIVE_HEARTBEAT_JARVIS = "/content/drive/MyDrive/Jarvis/colab_heartbeat.json"
 LOCAL_RUNTIME_HEARTBEAT = os.path.join(os.getcwd(), "colab_heartbeat.json")
 
 _running = True
@@ -188,11 +189,20 @@ def _atomic_write_json(path_str: str, payload: Dict[str, Any]) -> None:
 
 
 def _publish_heartbeat(payload: Dict[str, Any]) -> None:
-    hb_path = os.environ.get("COLAB_HEARTBEAT_PATH", "").strip() or DRIVE_HEARTBEAT_DEFAULT
+    explicit_hb = (
+        os.environ.get("COLAB_HEARTBEAT_PATH", "").strip()
+        or os.environ.get("DRIVE_HEARTBEAT_PATH", "").strip()
+    )
     drive_root = Path("/content/drive/MyDrive")
     targets = [LOCAL_RUNTIME_HEARTBEAT]
-    if drive_root.exists() or os.environ.get("COLAB_HEARTBEAT_PATH", "").strip():
-        targets.append(hb_path)
+    if explicit_hb and explicit_hb not in targets:
+        targets.append(explicit_hb)
+    if drive_root.exists():
+        for drive_target in (DRIVE_HEARTBEAT_JARVIS, DRIVE_HEARTBEAT_DEFAULT):
+            if drive_target == DRIVE_HEARTBEAT_DEFAULT and not (drive_root / "jarvis").exists():
+                continue
+            if drive_target not in targets:
+                targets.append(drive_target)
 
     for dest in targets:
         try:

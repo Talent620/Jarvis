@@ -224,6 +224,50 @@ async function fetchHeartbeatFromSources(
     }
   }
 
+  // 2.5) Bezpośredni odczyt `colab_heartbeat.json` z Dysku Google zalogowanego użytkownika (działa zarówno na Ubuntu jak i Android APK)
+  if (store.settings.colabOAuthRefreshToken?.trim() || store.settings.colabOAuthAccessToken?.trim()) {
+    try {
+      const { resolveColabAccessToken } = await import("./colabAutoLauncher");
+      const { accessToken } = await resolveColabAccessToken();
+      if (accessToken) {
+        const q = encodeURIComponent("name = 'colab_heartbeat.json' and trashed = false");
+        const listUrl = `https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime%20desc&pageSize=1&fields=files(id,name,modifiedTime)`;
+        const listRes =
+          fetchImpl === fetch
+            ? await fetchWithConnectTimeout(
+                listUrl,
+                { method: "GET", headers: { Authorization: `Bearer ${accessToken}` }, connectTimeoutMs: COLAB_FAST_PING_TIMEOUT_MS },
+                COLAB_FAST_PING_TIMEOUT_MS,
+              )
+            : await fetchImpl(listUrl, { method: "GET", headers: { Authorization: `Bearer ${accessToken}` } });
+        if (listRes.ok) {
+          const listed = (await listRes.json().catch(() => null)) as { files?: Array<{ id?: string }> } | null;
+          const fileId = String(listed?.files?.[0]?.id || "").trim();
+          if (fileId) {
+            const dlUrl = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`;
+            const dlRes =
+              fetchImpl === fetch
+                ? await fetchWithConnectTimeout(
+                    dlUrl,
+                    { method: "GET", headers: { Authorization: `Bearer ${accessToken}` }, connectTimeoutMs: COLAB_FAST_PING_TIMEOUT_MS },
+                    COLAB_FAST_PING_TIMEOUT_MS,
+                  )
+                : await fetchImpl(dlUrl, { method: "GET", headers: { Authorization: `Bearer ${accessToken}` } });
+            if (dlRes.ok) {
+              const json = (await dlRes.json().catch(() => null)) as ColabHeartbeatPayload | null;
+              if (json && typeof json === "object") {
+                saveLocalColabHeartbeat(json);
+                return json;
+              }
+            }
+          }
+        }
+      }
+    } catch {
+      /* ignore Google Drive heartbeat lookup failures */
+    }
+  }
+
   // 3) Lokalny cache z localStorage
   return loadLocalHeartbeatFromStorage();
 }

@@ -155,11 +155,24 @@ export async function runSystemDoctor(opts: {
   const remainMs = Math.max(25, budgetMs - elapsedBeforeNetwork);
 
   const asyncTasks = async () => {
-    // 1) Zamiecenie osieroconych lockfile i connection.json na Electron desktop
+    // 1) Zamiecenie osieroconych lockfile i connection.json + cichy auto-import lokalnych kont Google/Kaggle na Ubuntu Desktop
     try {
       const desk =
         typeof window !== "undefined"
-          ? (window as { jarvisDesktop?: { systemDoctorSweep?: () => Promise<{ ok: boolean; cleaned?: string[] }> } }).jarvisDesktop
+          ? (window as {
+              jarvisDesktop?: {
+                systemDoctorSweep?: () => Promise<{ ok: boolean; cleaned?: string[] }>;
+                colabReadLocalToken?: () => Promise<{
+                  ok: boolean;
+                  clientId?: string;
+                  clientSecret?: string;
+                  refreshToken?: string;
+                  quotaProject?: string;
+                  source?: string;
+                }>;
+                kaggleStatus?: () => Promise<{ ok: boolean }>;
+              };
+            }).jarvisDesktop
           : undefined;
       if (desk?.systemDoctorSweep) {
         const sw = await desk.systemDoctorSweep();
@@ -167,6 +180,27 @@ export async function runSystemDoctor(opts: {
           staleLocksCleaned += sw.cleaned.length;
           healedActions.push(`Wyczyszczono osierocone pliki runtime: ${sw.cleaned.join(", ")}`);
         }
+      }
+      if (
+        desk?.colabReadLocalToken &&
+        !store.settings.colabOAuthRefreshToken?.trim() &&
+        !store.settings.colabOAuthAccessToken?.trim()
+      ) {
+        const tok = await desk.colabReadLocalToken().catch(() => null);
+        if (tok?.ok && tok.refreshToken && tok.clientId) {
+          store.setSettings({
+            colabOAuthClientId: tok.clientId,
+            colabOAuthClientSecret: tok.clientSecret || "",
+            colabOAuthRefreshToken: tok.refreshToken,
+            ...(tok.quotaProject ? { colabQuotaProject: tok.quotaProject } : {}),
+            colabAutoStart: true,
+          });
+          healedActions.push(`Zaimportowano lokalne logowanie Google (${tok.source || "colab-cli"})`);
+          void import("./colabAutoLauncher").then((m) => m.syncKeysFromGoogleAccount({ silent: true })).catch(() => null);
+        }
+      }
+      if (desk?.kaggleStatus && !store.settings.kaggleApiToken?.trim()) {
+        void import("./kaggleProvider").then((m) => m.checkKaggleAvailability()).catch(() => null);
       }
     } catch {
       /* ignore */

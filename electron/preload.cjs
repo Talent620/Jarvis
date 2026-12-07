@@ -55,6 +55,7 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   colabCliUsage: () => ipcRenderer.invoke("jarvis:colab-cli-usage"),
   colabCliListSessions: () => ipcRenderer.invoke("jarvis:colab-cli-sessions"),
   colabCliInstall: () => ipcRenderer.invoke("jarvis:colab-cli-install"),
+  colabCliLogin: (opts) => ipcRenderer.invoke("jarvis:colab-cli-login", opts),
   colabCliStart: (opts) => ipcRenderer.invoke("jarvis:colab-cli-start", opts),
   colabCliStop: (sessionName) => ipcRenderer.invoke("jarvis:colab-cli-stop", String(sessionName || "jarvis")),
   kaggleStatus: () => ipcRenderer.invoke("jarvis:kaggle-status"),

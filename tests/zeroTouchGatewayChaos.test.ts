@@ -39,6 +39,11 @@ import {
   resetAutopilotStatusForTests,
 } from "../src/lib/autopilotStatus";
 import { resetSystemDoctorForTests, runSystemDoctor } from "../src/lib/systemDoctor";
+import { discoverPrivateVaultAndKaggleFromDrive, syncKeysFromGoogleAccount } from "../src/lib/colabAutoLauncher";
+import { connectAnything } from "../src/lib/autoSetup";
+import { applyUbuntuPairUri } from "../src/lib/ubuntuQrPair";
+import { resetKaggleProviderForTests } from "../src/lib/kaggleProvider";
+import { setKaggleHttpTransportForTests } from "../src/lib/kaggleRestClient";
 
 const noKeys = {
   anthropic: "",
@@ -67,6 +72,8 @@ beforeEach(() => {
   resetUnifiedGatewayForTests();
   resetAutopilotStatusForTests();
   resetSystemDoctorForTests();
+  resetKaggleProviderForTests();
+  setKaggleHttpTransportForTests(null);
   store.setSettings({
     provider: "auto",
     model: "auto",
@@ -74,6 +81,14 @@ beforeEach(() => {
     studioKeys: "",
     modalUrl: "",
     ollamaUrl: "",
+    liveVoiceUrl: "",
+    liveVoiceToken: "",
+    colabOAuthAccessToken: "",
+    colabOAuthRefreshToken: "",
+    colabOAuthClientId: "",
+    colabQuotaProject: "",
+    kaggleApiToken: "",
+    kaggleUsername: "",
     webllmEnabled: false,
     onDeviceOnly: false,
     freeMode: false,
@@ -90,6 +105,7 @@ afterEach(() => {
   for (const id of Object.keys(PROVIDERS)) {
     (PROVIDERS as Record<string, { impl: unknown }>)[id].impl = origImpls[id];
   }
+  setKaggleHttpTransportForTests(null);
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -545,5 +561,223 @@ describe("Chaos & Failover Suite — Zero-Touch Autonomous AI Gateway", () => {
     await vi.advanceTimersByTimeAsync(1600);
     const slowSnap = await slowPromise;
     expect(slowSnap.state).toBe("SLEEPING");
+  });
+
+  it("6. Google Drive private vault (jarvis-vault.json + kaggle.json + colab_heartbeat.json) zasila Colab, Kaggle i darmowe SOTA", async () => {
+    store.setSettings({
+      colabOAuthAccessToken: "ya29.test_drive_token_1234",
+    });
+    const nowIso = new Date().toISOString();
+    const driveFetch = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.includes("/v1/google-sync")) {
+        return new Response(JSON.stringify({ ok: true, keys: {}, quotaProject: "jarvis-drive-proj" }), { status: 200 });
+      }
+      if (url.includes("googleapis.com/drive/v3/files?")) {
+        return new Response(
+          JSON.stringify({
+            files: [
+              { id: "file-vault", name: "jarvis-vault.json" },
+              { id: "file-kaggle", name: "kaggle.json" },
+              { id: "file-hb", name: "colab_heartbeat.json" },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes("/files/file-vault?alt=media")) {
+        return new Response(
+          JSON.stringify({
+            gemini: "demo-gemini-vault-key-1",
+            cerebras: "demo-cerebras-vault-key-1",
+            mistral: "demo-mistral-vault-key-1",
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes("/files/file-kaggle?alt=media")) {
+        return new Response(
+          JSON.stringify({
+            username: "artur_kaggle_drive",
+            key: "kg_test_key_from_drive_01",
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes("/files/file-hb?alt=media")) {
+        return new Response(
+          JSON.stringify({
+            status: "ONLINE",
+            tunnel_url: "https://drive-colab-test.trycloudflare.com",
+            model: "Qwen/Qwen2.5-14B-Instruct",
+            gpu: "T4",
+            last_seen: nowIso,
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes("drive-colab-test.trycloudflare.com/v1/models")) {
+        return new Response(JSON.stringify({ data: [{ id: "Qwen/Qwen2.5-14B-Instruct" }] }), { status: 200 });
+      }
+      return new Response("{}", { status: 404 });
+    });
+
+    const directVault = await discoverPrivateVaultAndKaggleFromDrive("ya29.test_drive_token_1234", driveFetch as unknown as typeof fetch);
+    expect(directVault.keys.gemini).toBe("demo-gemini-vault-key-1");
+    expect(directVault.keys.cerebras).toBe("demo-cerebras-vault-key-1");
+    expect(directVault.keys.mistral).toBe("demo-mistral-vault-key-1");
+    expect(directVault.kaggleUsername).toBe("artur_kaggle_drive");
+    expect(directVault.heartbeatOnline).toBe(true);
+
+    const syncRes = await syncKeysFromGoogleAccount({
+      silent: true,
+      force: true,
+      fetchImpl: driveFetch as unknown as typeof fetch,
+    });
+    expect(syncRes.ok).toBe(true);
+    expect(store.settings.keys.gemini).toContain("demo-gemini-vault-key-1");
+    expect(store.settings.keys.cerebras).toContain("demo-cerebras-vault-key-1");
+    expect(store.settings.keys.mistral).toContain("demo-mistral-vault-key-1");
+    expect(store.settings.kaggleUsername).toBe("artur_kaggle_drive");
+    expect(store.settings.kaggleApiToken).toContain("kg_test_key_from_drive_01");
+    expect(store.settings.zeroKeyCloudEnabled).toBe(true);
+    expect(getColabZeroTouchSnapshot().state).toBe("ONLINE");
+  });
+
+  it("7. refreshColabZeroTouchDiscovery odczytuje colab_heartbeat.json bezpośrednio przez Google Drive API (Android APK + Ubuntu)", async () => {
+    store.setSettings({
+      colabOAuthAccessToken: "ya29.test_hb_drive_token_02",
+    });
+    const nowIso = new Date().toISOString();
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.includes("googleapis.com/drive/v3/files?q=")) {
+        return new Response(JSON.stringify({ files: [{ id: "hb-drive-id", name: "colab_heartbeat.json" }] }), { status: 200 });
+      }
+      if (url.includes("/files/hb-drive-id?alt=media")) {
+        return new Response(
+          JSON.stringify({
+            status: "ONLINE",
+            tunnel_url: "https://apk-colab-drive.trycloudflare.com",
+            model: "Qwen/Qwen2.5-14B-Instruct",
+            last_seen: nowIso,
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes("apk-colab-drive.trycloudflare.com/v1/models")) {
+        return new Response(JSON.stringify({ data: [{ id: "Qwen/Qwen2.5-14B-Instruct" }] }), { status: 200 });
+      }
+      return new Response("{}", { status: 404 });
+    });
+
+    const snap = await refreshColabZeroTouchDiscovery({ fetchImpl: fetchMock as unknown as typeof fetch });
+    expect(snap.state).toBe("ONLINE");
+    expect(snap.endpointUrl).toContain("apk-colab-drive.trycloudflare.com/v1");
+  });
+
+  it("8. connectAnything rozpoznaje KGAT_, kaggle.json, Google ya29. oraz wielowierszowy blok .env", async () => {
+    setKaggleHttpTransportForTests(async (opts) => {
+      const u = store.settings.kaggleUsername || "test_kaggle_user";
+      return { status: 200, url: opts.url, headers: {}, data: [{ ref: `${u}/demo-kernel` }] };
+    });
+
+    const kaggleRes = await connectAnything("KGAT_test1234567890");
+    expect(kaggleRes.ok).toBe(true);
+    expect(kaggleRes.kind).toBe("kaggle");
+    expect(store.settings.kaggleApiToken).toBe("KGAT_test1234567890");
+
+    const envRes = await connectAnything(
+      [
+        "# plik ~/.config/jarvis/.env",
+        "GEMINI_API_KEY=demo-gemini-env-1",
+        "CEREBRAS_API_KEY=demo-cerebras-env-1",
+        "MISTRAL_API_KEY=demo-mistral-env-1",
+        "KAGGLE_USERNAME=env_kaggle_user",
+        "KAGGLE_API_TOKEN=KGAT_test_env_987654",
+      ].join("\n"),
+    );
+    expect(envRes.ok).toBe(true);
+    expect(envRes.kind).toBe("api_key");
+    expect(store.settings.keys.gemini).toBe("demo-gemini-env-1");
+    expect(store.settings.keys.cerebras).toBe("demo-cerebras-env-1");
+    expect(store.settings.keys.mistral).toBe("demo-mistral-env-1");
+    expect(store.settings.kaggleUsername).toBe("env_kaggle_user");
+    expect(store.settings.kaggleApiToken).toBe("KGAT_test_env_987654");
+    expect(store.settings.zeroKeyCloudEnabled).toBe(true);
+
+    const googleRes = await connectAnything("ya29.test_pasted_google_session_1");
+    expect(googleRes.ok).toBe(true);
+    expect(googleRes.kind).toBe("colab");
+    expect(store.settings.colabOAuthAccessToken).toBe("ya29.test_pasted_google_session_1");
+  });
+
+  it("9. applyUbuntuPairUri pobiera Colab OAuth, Kaggle T4x2 i klucze API przez POST /api/credentials/export-for-mobile", async () => {
+    setKaggleHttpTransportForTests(async (opts) => ({
+      status: 200,
+      url: opts.url,
+      headers: {},
+      data: [{ ref: "ubuntu_kaggle/demo-kernel" }],
+    }));
+
+    const fetchStub = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/health")) {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      if (url.includes("/api/kaggle/status")) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            installed: true,
+            authenticated: true,
+            authMethod: "kaggle_json",
+            username: "ubuntu_kaggle",
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith("/api/credentials/export-for-mobile")) {
+        expect(init?.method).toBe("POST");
+        const hdrs = (init?.headers || {}) as Record<string, string>;
+        expect(hdrs["X-Jarvis-Confirm-Sync"]).toBe("1");
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            colabToken: {
+              clientId: "test-client-id.apps.googleusercontent.com",
+              clientSecret: "test-client-sec",
+              refreshToken: "1//test-refresh-ubuntu-sync",
+              quotaProject: "jarvis-ubuntu-proj",
+              source: "colab-cli",
+            },
+            kaggle: {
+              username: "ubuntu_kaggle",
+              credentialPayload: JSON.stringify({ username: "ubuntu_kaggle", key: "kg_ubuntu_sync_key_1" }),
+            },
+            envKeys: {
+              gemini: "demo-gemini-qr-sync",
+              cerebras: "demo-cerebras-qr-sync",
+              mistral: "demo-mistral-qr-sync",
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response("{}", { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchStub);
+
+    const paired = await applyUbuntuPairUri("jarvis-ubuntu://pair?host=192.168.1.44&live=3230&token=ubtok123&name=AsusPC");
+    expect(paired.ok).toBe(true);
+    expect(store.settings.colabOAuthRefreshToken).toBe("1//test-refresh-ubuntu-sync");
+    expect(store.settings.colabOAuthClientId).toBe("test-client-id.apps.googleusercontent.com");
+    expect(store.settings.colabQuotaProject).toBe("jarvis-ubuntu-proj");
+    expect(store.settings.kaggleUsername).toBe("ubuntu_kaggle");
+    expect(store.settings.kaggleApiToken).toContain("kg_ubuntu_sync_key_1");
+    expect(store.settings.keys.gemini).toBe("demo-gemini-qr-sync");
+    expect(store.settings.keys.cerebras).toBe("demo-cerebras-qr-sync");
+    expect(store.settings.keys.mistral).toBe("demo-mistral-qr-sync");
+    expect(store.settings.zeroKeyCloudEnabled).toBe(true);
   });
 });

@@ -148,8 +148,18 @@ export function extractCleanConnectInput(raw: string): string {
  */
 export function looksLikeConnectInput(raw: string): boolean {
   const trimmed = String(raw || "").trim();
-  if (!trimmed || trimmed.length > 2400) return false;
+  if (!trimmed || trimmed.length > 4000) return false;
   if (trimmed.startsWith("{") && trimmed.endsWith("}") && /"refresh_token"|"client_id"|"quota_project_id"/i.test(trimmed)) {
+    return true;
+  }
+  if (trimmed.startsWith("{") && trimmed.endsWith("}") && /"username"\s*:/i.test(trimmed) && /"key"\s*:/i.test(trimmed)) {
+    return true;
+  }
+  if (
+    /^(?:export\s+)?(?:GEMINI_API_KEYS?|OPENROUTER_API_KEY|JARVIS_OPENROUTER_KEY|GROQ_API_KEY|CEREBRAS_API_KEY|MISTRAL_API_KEY|ANTHROPIC_API_KEY|XAI_API_KEY|NVIDIA_API_KEY|KAGGLE_API_TOKEN|KAGGLE_KEY|KAGGLE_USERNAME|JARVIS_MODAL_URL|MODAL_API_KEY|OLLAMA_URL)\s*=\s*\S+/im.test(
+      trimmed,
+    )
+  ) {
     return true;
   }
   if (trimmed.length > 600) return false;
@@ -159,10 +169,10 @@ export function looksLikeConnectInput(raw: string): boolean {
   if (/^(?:https?:\/\/)?(?:127\.0\.0\.1|localhost|(?:\d{1,3}\.){3}\d{1,3}):(?:11434|3230)(?:\/|\?|#|$)/i.test(trimmed)) {
     return true;
   }
-  // Pojedynczy token bez spacji (lub z prefiksem KEY= / Bearer) pasujący do wzorca klucza API lub Modal jvllm_
+  // Pojedynczy token bez spacji (lub z prefiksem KEY= / Bearer) pasujący do wzorca klucza API, Google ya29., Kaggle KGAT_ lub Modal jvllm_
   const cleaned = extractCleanConnectInput(trimmed);
   if (/\s/.test(cleaned)) return false;
-  if (/^jvllm_[A-Za-z0-9_.-]{8,}$/i.test(cleaned)) return true;
+  if (/^(?:jvllm_|KGAT_|ya29\.)[A-Za-z0-9_.-]{8,}$/i.test(cleaned)) return true;
   return Boolean(detectProvider(cleaned));
 }
 
@@ -442,19 +452,101 @@ export function inspectJarvisReadiness(): ReadinessSnapshot {
 
 export interface ConnectAnythingResult {
   ok: boolean;
-  kind: "colab" | "modal" | "ubuntu" | "api_key" | "ollama" | "live_voice" | "unknown";
+  kind: "colab" | "modal" | "ubuntu" | "kaggle" | "api_key" | "ollama" | "live_voice" | "unknown";
   message: string;
 }
 
 /**
  * Jedno uniwersalne pole wejściowe: użytkownik może wkleić DOWOLNĄ rzecz
- * (klucz API dowolnego dostawcy, link `jarvis-colab://...`, link/URL Modal `jarvis-modal://` / `*.modal.run`,
+ * (klucz API dowolnego dostawcy, blok `.env`, token Google `token.json`/`ya29.`, Kaggle `KGAT_`/`kaggle.json`,
+ * link `jarvis-colab://...`, link/URL Modal `jarvis-modal://` / `*.modal.run`,
  * link QR `jarvis-ubuntu://...`, adres Ollamy lub kod JARVIS Live), a JARVIS sam rozpozna format, przetestuje i podłączy.
  */
 export async function connectAnything(rawInput: string): Promise<ConnectAnythingResult> {
+  const rawTrim = String(rawInput || "").trim();
+
+  // -1) Wklejony blok .env (wiele linii KEY=VAL z ~/.config/jarvis/.env)
+  if (
+    rawTrim &&
+    /\r?\n/.test(rawTrim) &&
+    /^(?:export\s+)?(?:GEMINI_API_KEYS?|OPENROUTER_API_KEY|JARVIS_OPENROUTER_KEY|GROQ_API_KEY|CEREBRAS_API_KEY|MISTRAL_API_KEY|ANTHROPIC_API_KEY|XAI_API_KEY|NVIDIA_API_KEY|KAGGLE_API_TOKEN|KAGGLE_KEY|KAGGLE_USERNAME|JARVIS_MODAL_URL|MODAL_API_KEY|OLLAMA_URL)\s*=\s*\S+/im.test(
+      rawTrim,
+    )
+  ) {
+    const envParsed: Record<string, string> = {};
+    for (const line of rawTrim.split(/\r?\n/)) {
+      const t = line.trim();
+      if (!t || t.startsWith("#")) continue;
+      const m = t.match(/^(?:export\s+)?([A-Z0-9_]+)\s*=\s*(.+)$/);
+      if (!m) continue;
+      const k = m[1];
+      let v = m[2].trim();
+      if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
+        v = v.slice(1, -1).trim();
+      }
+      if (v && !/^your[-_]|placeholder|changeme/i.test(v)) {
+        envParsed[k] = v;
+      }
+    }
+    const cur = store.settings;
+    const nextKeys = { ...(cur.keys || {}) } as Record<string, string>;
+    const importedLabels: string[] = [];
+    const mapKey = (envNames: string[], keyField: string, label: string) => {
+      for (const name of envNames) {
+        if (envParsed[name]) {
+          nextKeys[keyField] = envParsed[name];
+          importedLabels.push(label);
+          return;
+        }
+      }
+    };
+    mapKey(["GEMINI_API_KEYS", "GEMINI_API_KEY", "VITE_GEMINI_API_KEY"], "gemini", "Gemini");
+    mapKey(["JARVIS_OPENROUTER_KEY", "OPENROUTER_API_KEY", "VITE_OPENROUTER_API_KEY"], "openrouter", "OpenRouter");
+    mapKey(["GROQ_API_KEY", "VITE_GROQ_API_KEY"], "groq", "Groq");
+    mapKey(["CEREBRAS_API_KEY", "VITE_CEREBRAS_API_KEY"], "cerebras", "Cerebras");
+    mapKey(["MISTRAL_API_KEY", "VITE_MISTRAL_API_KEY"], "mistral", "Mistral");
+    mapKey(["ANTHROPIC_API_KEY", "CLAUDE_API_KEY"], "anthropic", "Claude");
+    mapKey(["XAI_API_KEY", "GROK_API_KEY"], "xai", "xAI");
+    mapKey(["NVIDIA_API_KEY", "NGC_API_KEY"], "nvidia", "Nvidia");
+    mapKey(["MODAL_API_KEY", "VLLM_API_KEY"], "modal", "Modal Key");
+
+    const envPatch: Record<string, unknown> = {
+      keys: nextKeys as typeof cur.keys,
+      zeroKeyCloudEnabled: true,
+    };
+    if (envParsed.JARVIS_MODAL_URL || envParsed.MODAL_URL) {
+      envPatch.modalUrl = envParsed.JARVIS_MODAL_URL || envParsed.MODAL_URL;
+      importedLabels.push("Modal URL");
+    }
+    if (envParsed.OLLAMA_URL) {
+      envPatch.ollamaUrl = normalizeOllamaUrl(envParsed.OLLAMA_URL);
+      importedLabels.push("Ollama");
+    }
+    if (envParsed.KAGGLE_USERNAME) {
+      envPatch.kaggleUsername = envParsed.KAGGLE_USERNAME;
+    }
+    if (importedLabels.length > 0 || envParsed.KAGGLE_API_TOKEN || envParsed.KAGGLE_KEY) {
+      store.setSettings(envPatch as Partial<Settings>);
+      if (envParsed.KAGGLE_API_TOKEN || envParsed.KAGGLE_KEY) {
+        const kagTok = envParsed.KAGGLE_API_TOKEN || envParsed.KAGGLE_KEY;
+        const { configureKaggleCredentials } = await import("./kaggleProvider");
+        const kag = await configureKaggleCredentials(kagTok, {
+          username: envParsed.KAGGLE_USERNAME || cur.kaggleUsername || "",
+        });
+        if (kag.ok) importedLabels.push("Kaggle T4×2");
+      }
+      unblockConfigurationTraps({ respectOnDevicePrivacy: false });
+      return {
+        ok: importedLabels.length > 0,
+        kind: "api_key",
+        message: `✅ Zaimportowano ${importedLabels.length} konfiguracje z .env: ${importedLabels.join(", ")}.`,
+      };
+    }
+  }
+
   const input = extractCleanConnectInput(rawInput);
   if (!input) {
-    return { ok: false, kind: "unknown", message: "Wklej klucz API, link z Google Colab (jarvis-colab://), Modal (jarvis-modal:// / *.modal.run), kod Ubuntu QR (jarvis-ubuntu://) lub adres Ollamy." };
+    return { ok: false, kind: "unknown", message: "Wklej klucz API, Kaggle (KGAT_.../kaggle.json), token Google, link z Google Colab (jarvis-colab://), Modal (*.modal.run), kod Ubuntu QR (jarvis-ubuntu://) lub blok .env." };
   }
 
   // 0) Link parowania Ubuntu QR (jarvis-ubuntu://pair?...)
@@ -464,12 +556,46 @@ export async function connectAnything(rawInput: string): Promise<ConnectAnything
     return { ok: res.ok, kind: "ubuntu", message: res.message };
   }
 
-  // 0.5) Wklejony token.json / application_default_credentials.json dla Google Colab Auto-Start
-  const rawTrim = String(rawInput || "").trim();
+  // 0.5) Wklejony token.json / application_default_credentials.json lub token Google ya29. dla Google Colab Auto-Start
   if (rawTrim.startsWith("{") && rawTrim.endsWith("}") && /"refresh_token"|"client_id"|"quota_project_id"/i.test(rawTrim)) {
-    const { importGoogleTokenJsonToSettings } = await import("./colabAutoLauncher");
+    const { importGoogleTokenJsonToSettings, syncKeysFromGoogleAccount } = await import("./colabAutoLauncher");
     const imp = importGoogleTokenJsonToSettings(rawTrim);
+    if (imp.ok) {
+      store.setSettings({ zeroKeyCloudEnabled: true });
+      unblockConfigurationTraps({ respectOnDevicePrivacy: false });
+      void syncKeysFromGoogleAccount({ silent: true }).catch(() => null);
+    }
     return { ok: imp.ok, kind: "colab", message: imp.message };
+  }
+  if (/^ya29\.[A-Za-z0-9_.-]{16,}$/.test(input)) {
+    const { syncKeysFromGoogleAccount } = await import("./colabAutoLauncher");
+    store.setSettings({
+      colabOAuthAccessToken: input,
+      colabAutoStart: true,
+      zeroKeyCloudEnabled: true,
+    });
+    unblockConfigurationTraps({ respectOnDevicePrivacy: false });
+    void syncKeysFromGoogleAccount({ silent: true }).catch(() => null);
+    return {
+      ok: true,
+      kind: "colab",
+      message: "✅ Zapisano sesję Google (ya29.) i uruchomiono synchronizację Colab / Drive / darmowych modeli SOTA.",
+    };
+  }
+
+  // 0.75) Kaggle API Token (KGAT_...) lub kaggle.json ({"username":"...","key":"..."})
+  if (
+    /^KGAT_[A-Za-z0-9_.-]{8,}$/i.test(input) ||
+    (rawTrim.startsWith("{") && rawTrim.endsWith("}") && /"username"\s*:/i.test(rawTrim) && /"key"\s*:/i.test(rawTrim))
+  ) {
+    const { configureKaggleCredentials } = await import("./kaggleProvider");
+    const payload = rawTrim.startsWith("{") ? rawTrim : input;
+    const res = await configureKaggleCredentials(payload);
+    if (res.ok) {
+      store.setSettings({ zeroKeyCloudEnabled: true });
+      unblockConfigurationTraps({ respectOnDevicePrivacy: false });
+    }
+    return { ok: res.ok, kind: "kaggle", message: res.message };
   }
 
   // 1) Link parowania Google Colab GPU (jarvis-colab://... lub jarvis://colab?...)

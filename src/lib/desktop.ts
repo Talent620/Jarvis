@@ -86,6 +86,7 @@ export interface JarvisDesktop {
     error?: string;
   }>;
   colabCliInstall?(): Promise<{ ok: boolean; output?: string; error?: string }>;
+  colabCliLogin?(opts?: Record<string, unknown>): Promise<{ ok: boolean; alreadySignedIn?: boolean; clientId?: string; clientSecret?: string; refreshToken?: string; quotaProject?: string; source?: string; error?: string }>;
   colabCliStart?(opts?: Record<string, unknown>): Promise<{ ok: boolean; url?: string; token?: string; pairingCode?: string; model?: string; gpu?: string; sessionName?: string; error?: string }>;
   colabCliStop?(sessionName?: string): Promise<{ ok: boolean; error?: string }>;
   // Kaggle T4x2 Free Compute (CLI lub Zero-CLI Node.js HTTPS)
