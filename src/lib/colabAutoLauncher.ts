@@ -25,7 +25,6 @@ import {
 } from "./colabConnect";
 import {
   evaluateColabStartGate,
-  getColabBudgetConfig,
   normalizeColabGpuKey,
   registerColabLowBalanceStopHandler,
   syncColabBalanceFromCli,
