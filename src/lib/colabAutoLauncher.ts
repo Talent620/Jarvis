@@ -1579,7 +1579,7 @@ export async function getColabAccountInfo(): Promise<ColabAccountInfo> {
 
 // ───────────────────── Wybór GPU + Skrypt startowy Headless ─────────────────────
 
-/** Buduje priorytetową listę specyfikacji GPU do wypróbowania (z automatycznym fallbackiem przy braku karty). */
+/** Buduje uporządkowaną listę wyłącznie eligible GPU zwróconych przez Colab; nie zgaduje specyfikacji. */
 export function buildGpuCandidateSpecs(
   preferredGpu: ColabGpuTarget,
   eligibleSpecs: ColabRuntimeSpecItem[] = [],
@@ -2251,7 +2251,7 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
             boundedTestSession: cliGate.boundedTestSession,
           });
           if (cliRes?.ok) break;
-          const capacityFailure = /FAILED_PRECONDITION|PRECONDITION|RESOURCE_EXHAUSTED|CAPACITY|NOT_ELIGIBLE|UNAVAILABLE|no (?:available|eligible)|GPU.*(?:unavailable|not available)/i.test(String(cliRes?.error || ""));
+          const capacityFailure = /FAILED_PRECONDITION|PRECONDITION|RESOURCE_EXHAUSTED|CAPACITY|NOT_ELIGIBLE|no (?:available|eligible)|GPU.*(?:unavailable|not available)/i.test(String(cliRes?.error || ""));
           if (reusableCli || !capacityFailure) break;
         }
         if (cliRes?.ok && (cliRes.pairingCode || (cliRes.url && cliRes.token))) {

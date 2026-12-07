@@ -72,6 +72,8 @@ describe("Google Colab Auto-Launcher (official Colab MCP API + headless boot + D
   afterEach(() => {
     globalThis.fetch = origFetch;
     vi.restoreAllMocks();
+    clearColabTelemetry();
+    setColabBudgetConfig({ gpuRateProfiles: {}, allowBoundedTestSession: false });
   });
 
   it("parses Google token.json / ADC JSON, protects secrets in secretsVault and detects paste in chat", async () => {
@@ -193,6 +195,16 @@ describe("Google Colab Auto-Launcher (official Colab MCP API + headless boot + D
   });
 
   it("runs full autonomous cold-start: create_runtime (with GPU fallback) -> create_session -> detached boot -> poll -> auto-connect -> stop", async () => {
+    clearColabTelemetry();
+    setColabBudgetConfig({
+      gpuRateProfiles: {},
+      sessionLimitCu: 50,
+      dailyLimitCu: 0,
+      monthlyLimitCu: 0,
+      allowBoundedTestSession: false,
+    });
+    setColabGpuRateManual("A100-40GB", 4, "test A100 rate");
+    setColabGpuRateManual("L4", 4.8, "test L4 rate");
     importGoogleTokenJsonToSettings(
       JSON.stringify({
         client_id: "cid-demo.apps.googleusercontent.com",
