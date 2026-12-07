@@ -1609,16 +1609,16 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                     <span className="muted" style={{ fontSize: 11.5 }}>{readiness.headline}</span>
                   </div>
 
-                  {/* ⚡ Autonomia telefonu od A do Z (SMS, telefon, aplikacje, nawigacja bez pytań + natywne uprawnienia Androida) */}
+                  {/* 🔓 Pełne uprawnienia właściciela (bez klikania Akceptuj) */}
                   <div
                     style={{
                       marginTop: 10,
                       padding: 12,
                       borderRadius: 12,
-                      border: s.autonomyProfile === "FULL" && !s.requireConsentAlways
+                      border: (s.autonomyProfile === "UNRESTRICTED" || s.autonomyProfile === "FULL") && !s.requireConsentAlways
                         ? "1px solid rgba(34, 197, 94, 0.55)"
                         : "1px solid var(--line)",
-                      background: s.autonomyProfile === "FULL" && !s.requireConsentAlways
+                      background: (s.autonomyProfile === "UNRESTRICTED" || s.autonomyProfile === "FULL") && !s.requireConsentAlways
                         ? "rgba(34, 197, 94, 0.08)"
                         : "rgba(255,255,255,0.03)",
                     }}
@@ -1626,26 +1626,28 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
                       <div style={{ minWidth: 0 }}>
                         <div style={{ fontSize: 13.5, fontWeight: 700 }}>
-                          ⚡ Autonomia telefonu (od A do Z)
+                          {s.autonomyProfile === "UNRESTRICTED" ? "🔓 Pełne uprawnienia właściciela (bez klikania)" : "⚡ Autonomia telefonu i systemu (od A do Z)"}
                         </div>
                         <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.35, marginTop: 2 }}>
-                          {s.autonomyProfile === "FULL" && !s.requireConsentAlways
-                            ? "WŁĄCZONA — wysyła SMS, dzwoni, otwiera aplikacje, nawigację i pocztę sam bez okienka zgody. Hasła, płatności i usuwanie nadal chronione."
-                            : "Włącz raz, żeby JARVIS sam wysyłał SMS-y, dzwonił i otwierał aplikacje bez pytania za każdym razem."}
+                          {s.autonomyProfile === "UNRESTRICTED" && !s.requireConsentAlways
+                            ? "WŁĄCZONA (MAX) — wykonuje akcje na pulpicie, telefonie, w terminalu, poczcie, Dual-Cortex i Voice Live bez klikania Akceptuj (tylko pola haseł i 112 chronione)."
+                            : s.autonomyProfile === "FULL" && !s.requireConsentAlways
+                              ? "WŁĄCZONA (A→Z) — wysyła SMS, dzwoni, otwiera aplikacje, nawigację i pocztę sam bez okienka zgody."
+                              : "Włącz raz, żeby JARVIS działał całkowicie płynnie bez klikania Akceptuj."}
                         </div>
                       </div>
                       <Toggle
-                        on={s.autonomyProfile === "FULL" && !s.requireConsentAlways}
+                        on={(s.autonomyProfile === "UNRESTRICTED" || s.autonomyProfile === "FULL") && !s.requireConsentAlways}
                         onClick={() => {
-                          const enable = !(s.autonomyProfile === "FULL" && !s.requireConsentAlways);
+                          const enable = !(s.autonomyProfile === "UNRESTRICTED" && !s.requireConsentAlways);
                           set({
-                            autonomyProfile: enable ? "FULL" : "STANDARD",
-                            ...(enable ? { requireConsentAlways: false } : {}),
+                            autonomyProfile: enable ? "UNRESTRICTED" : "STANDARD",
+                            ...(enable ? { bossFullAccess: true, requireConsentAlways: false } : {}),
                           });
                           toast(
                             enable
-                              ? "⚡ Pełna autonomia A→Z WŁĄCZONA — SMS i telefon działają bez pytań!"
-                              : "🔒 Tryb Standard — JARVIS zapyta przed wysłaniem SMS lub połączeniem.",
+                              ? "🔓 Pełne uprawnienia WŁĄCZONE — JARVIS wykonuje wszystko bez klikania Akceptuj!"
+                              : "🔒 Tryb Standard — JARVIS zapyta przed wrażliwymi akcjami.",
                           );
                         }}
                       />
@@ -4489,7 +4491,19 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                         Pełna wersja instalacyjna
                       </button>
                     )}
-                    <div className="update-safety"><Clock3 size={14} aria-hidden="true" /> JARVIS sprawdza nowe wydanie raz dziennie. Dane i ustawienia zostają na miejscu.</div>
+                    <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", fontSize: 13, marginTop: 10 }}>
+                      <input
+                        type="checkbox"
+                        checked={s.autoUpdate !== false}
+                        onChange={(e) => {
+                          const next = e.target.checked;
+                          setS((prev) => ({ ...prev, autoUpdate: next }));
+                          store.setSettings({ autoUpdate: next });
+                        }}
+                      />
+                      <span>Automatyczne aktualizacje (pobieraj i aktualizuj w tle)</span>
+                    </label>
+                    <div className="update-safety"><Clock3 size={14} aria-hidden="true" /> JARVIS automatycznie sprawdza wydania co 30 min i instaluje je bezpiecznie w bezczynności. Dane i ustawienia zostają na miejscu.</div>
                   </section>
                 );
               })()}

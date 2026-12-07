@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-07T00:14:59.546Z",
+  "taskId": "colab-full-parity-and-unrestricted-tools",
+  "agent": "antigravity",
+  "branch": "feat/dual-cortex-voice-os",
+  "startCommit": "4044078",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Wyrównano rozmowę Google Colab do poziomu Modala i pełnych uprawnień UNRESTRICTED: odblokowano inteligentny dobór narzędzi <=64 funkcji (selectToolsForColabGpu w brain.ts/toolSelector.ts z zachowaniem 0 narzutu dla zwykłej rozmowy i auto-fallbackiem dla modeli uncensored bez tool-use) oraz spięto /v1/audio/transcriptions i /v1/audio/speech Colaba z serwerem Full-Duplex :3230 (ADR-0017).",
+  "changedFiles": [
+    "HANGELOG.md",
+    "live-voice/asr.mjs",
+    "live-voice/llm.mjs",
+    "live-voice/server.mjs",
+    "live-voice/tts.mjs",
+    "project-memory/CURRENT_STATE.json",
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/decisions/ADR-0017-colab-full-parity-and-unrestricted-tools.md",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "project-memory/reports/test.json",
+    "src/lib/brain.ts",
+    "src/lib/changelog.ts",
+    "src/lib/providers/openai.ts",
+    "src/lib/toolSelector.ts",
+    "tests/colabModalParityAndPermissions.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npm run memory:check",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "PASS",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "40440784d1061e0dbe267982478a4f14d891166c",
+      "reportDigest": "83c0646ad7ef50f4878d5abfdd36c3d7edee322d8bad97695efe589e64da01e0",
+      "finishedAt": "2026-12-07T00:06:43.148Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "40440784d1061e0dbe267982478a4f14d891166c",
+      "reportDigest": "d24d70ad31a0580220a3a37945fbf0589483e86a902e912561c66cadbeb465ab",
+      "finishedAt": "2026-12-07T00:07:16.345Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu"
+    },
+    {
+      "check": "test",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "40440784d1061e0dbe267982478a4f14d891166c",
+      "reportDigest": "6410b4fef7cad3ab3836ac3a4765d398e2e58854c4b1027fc353ae4e2f900a96",
+      "finishedAt": "2026-12-07T00:13:53.079Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Test Files  422 passed (422) · Tests  3609 passed (3609)"
+    },
+    {
+      "check": "build",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "40440784d1061e0dbe267982478a4f14d891166c",
+      "reportDigest": "96692b33b23853f9aebc3ae51c9bcc87c0a5815c22df6e3c80c45660b94442b0",
+      "finishedAt": "2026-12-07T00:14:51.649Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · built in 19.03s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Opcjonalny test głosowy z żywym tunelem Google Colab GPU i serwerem :3230",
+  "relatedDecisions": [
+    "ADR-0017"
+  ],
+  "redactions": 0
+}

@@ -49,6 +49,8 @@ export type ErrorCode =
   | "code_syntax_or_type"
   | "git_conflict_or_dirty"
   | "react_render_crash"
+  | "stale_chunk_or_update"
+  | "live_voice_unreachable"
   | "general_recoverable";
 
 export type RemedyActionId =
@@ -137,6 +139,26 @@ export function diagnoseError(rawError: unknown, ctx: DiagnoseContext = {}): Err
       actions: [
         { id: "auto_heal", label: "Napraw ustawienia", icon: "🩹", primary: true },
         { id: "free_storage_space", label: "Oczyść cache widoku", icon: "🧹" },
+      ],
+    };
+  }
+
+  // 0b) Nieaktualny chunk JS/CSS po aktualizacji (ChunkLoadError / vite preload / dynamic import)
+  if (/chunkloaderror|loading chunk\s+\S+\s+failed|failed to fetch dynamically imported module|importing a module script failed|error loading dynamically imported module|unable to preload css/i.test(raw)) {
+    return {
+      code: "stale_chunk_or_update",
+      severity: "warning",
+      title: "Wykryto nieaktualny moduł aplikacji po wydaniu nowej wersji",
+      cause: clean,
+      solution: "Odśwież aplikację — pamięć podręczna zostanie bezpiecznie oczyszczona bez utraty Twoich danych.",
+      steps: [
+        "Przeglądarka lub WebView odwołała się do starego pliku sprzed aktualizacji.",
+        "Kliknij „Auto-Naprawa” lub odśwież stronę — zapisane rozmowy, notatki i zadania zostają bezpieczne.",
+      ],
+      agentRecoveryHint: "Błąd nieaktualnego chunku JS/CSS. Odśwież interfejs i oczyść cache.",
+      actions: [
+        { id: "auto_heal", label: "Auto-Naprawa", icon: "🩹", primary: true },
+        { id: "retry", label: "Ponów", icon: "🔄" },
       ],
     };
   }
@@ -282,6 +304,28 @@ export function diagnoseError(rawError: unknown, ctx: DiagnoseContext = {}): Err
       actions: [
         ...(desktopEnv ? [{ id: "start_local_siteos" as const, label: "Uruchom Site OS", icon: "🌐", primary: true }] : []),
         { id: "open_integrations_settings", label: "Parowanie Site OS", icon: "⚙", primary: !desktopEnv },
+      ],
+    };
+  }
+
+  if ((/\b3230\b|live.?voice|dual.?cortex/i.test(combinedCtx) && !isOllamaCtx) && /nie odpowiada|failed to fetch|fetch failed|econnrefused|connection|offline|nie uda[łl]o|timed?\s*out/i.test(raw)) {
+    return {
+      code: "live_voice_unreachable",
+      severity: "warning",
+      title: "Lokalny serwer JARVIS Live Voice / Dual-Cortex (:3230) nie odpowiada",
+      cause: clean,
+      solution: desktopEnv
+        ? "Uruchom serwer JARVIS Live Voice (`./scripts/jarvis-dual-cortex.sh start`) albo sprawdź port :3230."
+        : "Uruchom `./scripts/jarvis-dual-cortex.sh start` na komputerze i sprawdź adres/token w ⚙ → Głos.",
+      steps: [
+        "W katalogu projektu uruchom `./scripts/jarvis-dual-cortex.sh start` (lub usługę `systemd --user jarvis-dual-cortex.service`).",
+        "Jeśli łączysz się z telefonu po Wi-Fi / Tailscale — odśwież kod QR lub adres/token w panelu Live.",
+      ],
+      commands: ["./scripts/jarvis-dual-cortex.sh start", "./scripts/jarvis-dual-cortex.sh --check"],
+      agentRecoveryHint: "Serwer JARVIS Live Voice (:3230) nie odpowiada. Zaproponuj `./scripts/jarvis-dual-cortex.sh start` lub wbudowany tryb rozmowy.",
+      actions: [
+        { id: "auto_heal", label: "Auto-Naprawa", icon: "🩹", primary: true },
+        { id: "retry", label: "Ponów", icon: "🔄" },
       ],
     };
   }

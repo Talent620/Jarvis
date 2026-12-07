@@ -1087,6 +1087,26 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+server.on("clientError", (_err, socket) => {
+  if (socket && socket.writable && !socket.destroyed) {
+    try { socket.end("HTTP/1.1 400 Bad Request\r\n\r\n"); } catch { /* ignore */ }
+  }
+  try { socket?.destroy(); } catch { /* ignore */ }
+});
+
+const isSocketNoise = (err) => {
+  const code = String(err?.code || "");
+  return code === "EPIPE" || code === "ECONNRESET" || code === "ERR_STREAM_WRITE_AFTER_END";
+};
+process.on("unhandledRejection", (reason) => {
+  if (isSocketNoise(reason)) return;
+  console.error("⚠ [Site OS] nieobsłużone odrzucenie:", reason instanceof Error ? reason.message : String(reason));
+});
+process.on("uncaughtException", (err) => {
+  if (isSocketNoise(err)) return;
+  console.error("⚠ [Site OS] nieobsłużony wyjątek:", err instanceof Error ? err.message : String(err));
+});
+
 server.on("error", async (error) => {
   if (error?.code !== "EADDRINUSE") {
     console.error("Nie udało się uruchomić JARVIS Site OS:", error instanceof Error ? error.message : error);

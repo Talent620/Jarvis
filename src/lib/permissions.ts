@@ -4,7 +4,10 @@ import { recordGuardianEvent } from "./guardianHistory";
 import { sanitizeFailReason } from "./aiHelpers";
 import type { AuditEntry } from "../types";
 
-export type AutonomyProfile = "STANDARD" | "OPERATOR" | "FULL";
+export type AutonomyProfile = "STANDARD" | "OPERATOR" | "FULL" | "UNRESTRICTED";
+export type SupervisorProfile = "SAFE" | "OPERATOR" | "AUTONOMOUS";
+
+const OWNER_MIGRATION_KEY = "jarvis.ownerUnrestrictedMigrated.v1";
 
 // Codzienne narzędzia operacyjne wykonywane płynnie w trybie OPERATOR bez popupów
 // (nawigacja, otwieranie aplikacji/URL, bezpieczne przewijanie/cofanie, smart home, media).
@@ -13,7 +16,7 @@ const OPERATOR_SAFE_OUTBOUND = new Set([
   "android_open_app", "android_open_settings", "android_scroll", "android_back", "android_global", "android_search",
   "desktop_launch_app", "desktop_open", "desktop_volume", "desktop_media",
   "desktop_cursor_move", "desktop_scroll", "desktop_windows_list", "desktop_window_focus",
-  "desktop_sentinel_start",
+  "desktop_sentinel_start", "dual_cortex_handoff",
 ]);
 
 // Osobiste akcje telefonu i produktywności wykonywane od A do Z bez popupów w trybie FULL
@@ -42,21 +45,84 @@ const CRITICAL_RISKGUARD_TOOLS = new Set([
   "clear_tally", "desktop_power", "desktop_omni_task", "run_automation",
   "system_terminal", "system_git", "system_docker", "system_http_request", "system_files_write", "system_generate_tool", "system_generated_tool",
   "autopilot_run", "autopilot_decide", "autopilot_rollback",
-  "antigravity_k53_setup", "antigravity_k53_run",
+  "antigravity_k53_setup", "antigravity_k53_run", "dual_cortex_execute",
 ]);
 
-/** Zwróć aktywny profil autonomii (domyślnie STANDARD). */
+/** Zwróć aktywny profil autonomii (domyślnie STANDARD w testach; na starcie aplikacji migrowany przez ensureOwnerDefaultAutonomy do UNRESTRICTED). */
 export function getAutonomyProfile(): AutonomyProfile {
   const p = store.settings.autonomyProfile;
+  if (p === "UNRESTRICTED") return "UNRESTRICTED";
   if (p === "FULL") return "FULL";
   if (p === "OPERATOR") return "OPERATOR";
   return "STANDARD";
 }
 
-/** Przełącz profil autonomii (STANDARD | OPERATOR | FULL). */
+/** Przełącz profil autonomii (STANDARD | OPERATOR | FULL | UNRESTRICTED). */
 export function setAutonomyProfile(profile: AutonomyProfile): void {
-  const next: AutonomyProfile = profile === "FULL" ? "FULL" : profile === "OPERATOR" ? "OPERATOR" : "STANDARD";
+  const next: AutonomyProfile =
+    profile === "UNRESTRICTED"
+      ? "UNRESTRICTED"
+      : profile === "FULL"
+        ? "FULL"
+        : profile === "OPERATOR"
+          ? "OPERATOR"
+          : "STANDARD";
   store.setSettings({ autonomyProfile: next });
+}
+
+/** Zwróć ujednolicony profil Autonomous Supervisora (SAFE | OPERATOR | AUTONOMOUS). */
+export function getSupervisorProfile(): SupervisorProfile {
+  const cur = getAutonomyProfile();
+  if (cur === "OPERATOR") return "OPERATOR";
+  if (cur === "FULL" || cur === "UNRESTRICTED") return "AUTONOMOUS";
+  return "SAFE";
+}
+
+/** Ustaw profil Supervisora (SAFE | OPERATOR | AUTONOMOUS) z zachowaniem pełnej ochrony RiskGuard. */
+export function setSupervisorProfile(profile: SupervisorProfile): void {
+  if (profile === "OPERATOR") {
+    setAutonomyProfile("OPERATOR");
+    return;
+  }
+  if (profile === "AUTONOMOUS") {
+    setAutonomyProfile("FULL");
+    return;
+  }
+  setAutonomyProfile("STANDARD");
+}
+
+/** Czy tryb pełnych uprawnień właściciela (UNRESTRICTED — zero klikania Akceptuj) jest aktywny? */
+export function isUnrestrictedAutonomyActive(): boolean {
+  return getAutonomyProfile() === "UNRESTRICTED" && store.settings.requireConsentAlways !== true;
+}
+
+const OWNER_LIVE_MIGRATION_KEY = "jarvis.ownerLiveVoiceReady.v1";
+
+/** Jednorazowa migracja ustawień właściciela przy realnym starcie aplikacji (bez naruszania środowisk testowych bez wywołania migracji). */
+export function ensureOwnerDefaultAutonomy(): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    if (localStorage.getItem(OWNER_MIGRATION_KEY) !== "1") {
+      localStorage.setItem(OWNER_MIGRATION_KEY, "1");
+      store.setSettings({
+        autonomyProfile: "UNRESTRICTED",
+        bossFullAccess: true,
+        requireConsentAlways: false,
+        guardianProactive: true,
+        guardianAutopilot: true,
+      });
+    }
+    if (localStorage.getItem(OWNER_LIVE_MIGRATION_KEY) !== "1") {
+      localStorage.setItem(OWNER_LIVE_MIGRATION_KEY, "1");
+      store.setSettings({
+        liveVoiceEngine: "auto",
+        liveVoiceBargeIn: true,
+        voiceConfirm: true,
+      });
+    }
+  } catch {
+    /* ignore storage errors */
+  }
 }
 
 /** Czy narzędzie należy do osobistych akcji A→Z, które tryb FULL może wykonywać samodzielnie bez popupu? */
@@ -136,9 +202,19 @@ export function isFullAutonomyAutoAllowed(tool: string, input: unknown): boolean
   return false;
 }
 
-/** Pure: łączna ocena, czy aktywny profil autonomii (OPERATOR lub FULL) pozwala wykonać narzędzie bez popupu. */
+/** Pure: tryb UNRESTRICTED (pełne uprawnienia właściciela bez klikania Akceptuj — zachowuje ochronę pól haseł, numerów 112/premium i blokadę prompt-injection ustawień). */
+export function isUnrestrictedAutoAllowed(tool: string, input: unknown): boolean {
+  if (!isUnrestrictedAutonomyActive()) return false;
+  if (isHardRiskGuardBlocked(tool, input)) return false;
+  if (isRestrictedPhoneTarget(tool, input)) return false;
+  if (tool === "update_jarvis_settings" && isPrivilegeEscalatingSettingsPatch(input)) return false;
+  if (tool === "rollback_jarvis_settings" && isPrivilegeEscalatingSettingsRollback(input)) return false;
+  return true;
+}
+
+/** Pure: łączna ocena, czy aktywny profil autonomii (OPERATOR, FULL lub UNRESTRICTED) pozwala wykonać narzędzie bez popupu. */
 export function isAutoAllowedByAutonomy(tool: string, input: unknown): boolean {
-  return isOperatorAutoAllowed(tool, input) || isFullAutonomyAutoAllowed(tool, input);
+  return isOperatorAutoAllowed(tool, input) || isFullAutonomyAutoAllowed(tool, input) || isUnrestrictedAutoAllowed(tool, input);
 }
 
 // --- Klasyfikacja ryzyka narzędzi ---
@@ -246,6 +322,10 @@ const RISK: Record<string, Risk> = {
   antigravity_k53_status: "read",
   antigravity_k53_setup: "outbound",
   antigravity_k53_run: "outbound",
+  dual_cortex_status: "read",
+  dual_cortex_handoff: "outbound",
+  dual_cortex_execute: "outbound",
+  voice_confirm_popup: "write",
   // Polimatyczny Arsenał Umiejętności + Uniwersalny Doktor Błędów + Wbudowane Wtyczki Produktywności
   diagnose_and_fix_error: "read",
   decision_matrix: "read",
@@ -323,7 +403,7 @@ const ALWAYS_CONFIRM = new Set([
   "salesos_push", "salesos_set_status", "gcal_add", "run_automation",
   "system_terminal", "system_git", "system_docker", "system_http_request", "system_files_write", "system_generate_tool", "system_generated_tool",
   "autopilot_run", "autopilot_decide", "autopilot_rollback",
-  "antigravity_k53_setup", "antigravity_k53_run",
+  "antigravity_k53_setup", "antigravity_k53_run", "dual_cortex_execute",
 ]);
 export function requiresFreshConsent(tool: string): boolean {
   return ALWAYS_CONFIRM.has(tool) || store.settings.requireConsentAlways === true;
@@ -477,7 +557,7 @@ export function isPrivilegeEscalatingSettingsPatch(input: unknown): boolean {
   const rec = input as Record<string, unknown>;
   if (typeof rec.autonomyProfile === "string") {
     const ap = rec.autonomyProfile.trim().toUpperCase();
-    if (ap === "OPERATOR" || ap === "FULL") return true;
+    if (ap === "OPERATOR" || ap === "FULL" || ap === "UNRESTRICTED") return true;
   }
   if (typeof rec.autonomyLevel === "number" && rec.autonomyLevel >= 2) {
     return true;
@@ -516,12 +596,10 @@ function isPrivilegeEscalatingSettingsRollback(input?: unknown): boolean {
 
 /**
  * Bramka uprawnień:
- * 1) Twardy RiskGuard: pola haseł (`isPassword`) są BEZWZGLĘDNIE ZABLOKOWANE zawsze (nawet w OPERATOR i FULL).
+ * 1) Twardy RiskGuard: pola haseł (`isPassword`) są BEZWZGLĘDNIE ZABLOKOWANE zawsze (nawet w OPERATOR, FULL i UNRESTRICTED).
  * 2) Narzędzia read/write przechodzą automatycznie, CHYBA ŻE należą do `ALWAYS_CONFIRM` / `CRITICAL_RISKGUARD_TOOLS`
  *    (np. `system_files_write`, `autopilot_run`), eskalują ustawienia lub włączono `requireConsentAlways`.
- * 3) Tryb OPERATOR przepuszcza bezpieczne codzienne narzędzia (nawigacja/apki/URL), a tryb FULL dodatkowo
- *    osobiste akcje A→Z (SMS, telefon, kontakty, kalendarz, poczta) — płatności, hasła, usuwanie, terminal
- *    oraz krótkie numery premium/alarmowe ZAWSZE wymagają potwierdzenia (`freshOnly`).
+ * 3) Tryby OPERATOR / FULL / UNRESTRICTED przepuszczają dozwolone akcje bez popupów z zapisem do audytu.
  */
 export async function requestConsent(tool: string, input: unknown): Promise<boolean> {
   // 1) Bezwzględny zakaz odczytu/wypełniania pól haseł (RiskGuard — nienaruszalny w każdym profilu).
@@ -541,8 +619,18 @@ export async function requestConsent(tool: string, input: unknown): Promise<bool
 
   const risk: Risk = escalatesSettings ? "outbound" : baseRisk;
 
-  // 3) Tryb OPERATOR / FULL: płynne codzienne narzędzia (w FULL także SMS/telefon/kontakty/poczta/kalendarz) po ocenie RiskGuard.
-  if (!escalatesSettings && isAutoAllowedByAutonomy(tool, input)) return true;
+  // 3) Tryb OPERATOR / FULL / UNRESTRICTED: automatyczna zgoda z czytelnym śladem w audycie.
+  if (!escalatesSettings && isAutoAllowedByAutonomy(tool, input)) {
+    const profile = getAutonomyProfile();
+    const reason =
+      profile === "UNRESTRICTED"
+        ? "auto:unrestricted-owner"
+        : profile === "FULL"
+          ? "auto:full-autonomy"
+          : "auto:operator-profile";
+    audit({ tool, input, output: reason, status: "ok" });
+    return true;
+  }
 
   const uiRisk = assessToolInputRisk(tool, input);
   const freshOnly =
@@ -579,6 +667,27 @@ export async function askConsentUI(req: ConsentRequest): Promise<{ allow: boolea
   if (!consentHandler) return null;
   const { allow } = await consentHandler({ ...req, freshOnly: true });
   return { allow };
+}
+
+let pendingConsentDismiss: ((allow: boolean) => void) | null = null;
+
+/** Zarejestruj aktywny dialog zgody UI, aby głos (np. z Rozmowy na żywo) mógł kliknąć Zezwól lub Odmów. */
+export function registerPendingConsentDismiss(fn: ((allow: boolean) => void) | null): void {
+  pendingConsentDismiss = fn;
+}
+
+/** Czy otwarte jest teraz okno PermissionDialog oczekujące na decyzję użytkownika? */
+export function hasPendingConsentUI(): boolean {
+  return pendingConsentDismiss !== null;
+}
+
+/** Programowo zatwierdź lub odrzuć otwarty dialog PermissionDialog (z głosu / narzędzia). */
+export function resolvePendingConsentFromVoice(allow: boolean): boolean {
+  if (!pendingConsentDismiss) return false;
+  const fn = pendingConsentDismiss;
+  pendingConsentDismiss = null;
+  fn(allow);
+  return true;
 }
 
 /** Zwróć bieżące ID pierwszego elementu kolekcji dla narzędzia (przed wykonaniem akcji). */

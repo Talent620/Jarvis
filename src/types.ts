@@ -706,8 +706,8 @@ export interface Settings {
   /** Bezpieczeństwo: wymagaj potwierdzenia akcji wychodzących ZAWSZE — także bez UI (tryb live):
    *  gdy brak ekranu zgody, akcja zewnętrzna jest BLOKOWANA zamiast wykonywana po cichu (fail-closed). */
   requireConsentAlways: boolean;
-  /** Profil autonomii: STANDARD (domyślny — pyta przed akcją), OPERATOR (płynne otwieranie/nawigacja) lub FULL (pełna autonomia A→Z dla SMS, telefonu, nawigacji, apek, kalendarza i poczty; hasła/płatności/system zawsze chronione). */
-  autonomyProfile?: "STANDARD" | "OPERATOR" | "FULL";
+  /** Profil autonomii: STANDARD (pyta przed akcją), OPERATOR (płynna nawigacja), FULL (pełna autonomia A→Z dla SMS/telefonu/poczty) lub UNRESTRICTED (pełne uprawnienia właściciela — wszystko bez klikania Akceptuj, oprócz haseł). */
+  autonomyProfile?: "STANDARD" | "OPERATOR" | "FULL" | "UNRESTRICTED";
   /** Warstwa Ghost AR na pulpicie (SYMBIONT): nieinwazyjny celownik i podgląd intencji nad oknami (X11/Windows; można całkowicie wyłączyć). */
   ghostArEnabled?: boolean;
   /** Tryb Szefa — PEŁNY DOSTĘP: agent głosowy może użyć WSZYSTKICH narzędzi/akcji bez ekranów
@@ -924,4 +924,8 @@ export interface Settings {
   colabActiveSessionName?: string;
   /** Auto-wyłączanie serwera Colab po N minutach bezczynności (oszczędzanie CU, domyślnie 45). */
   colabIdleStopMinutes?: number;
+  /** Automatyczne sprawdzanie i pobieranie/wdrażanie aktualizacji w tle (domyślnie true). */
+  autoUpdate?: boolean;
+  /** Tryb automatycznych aktualizacji: auto (w bezczynności) | stage (pobierz i zweryfikuj SHA-256 w tle, czekaj na kliknięcie) | notify (tylko powiadom). */
+  autoUpdateMode?: "auto" | "stage" | "notify";
 }

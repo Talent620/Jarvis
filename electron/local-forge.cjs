@@ -110,7 +110,52 @@ function createLocalForgeManager({ paths, execPath = process.execPath, port = 32
     return pending;
   };
 
-  return { ensure, close };
+  const status = async () => {
+    const probe = await probeForge(port);
+    const ownedAlive = Boolean(child && child.exitCode === null && !child.killed);
+    return withToken({
+      ok: true,
+      port,
+      running: probe === "ready" || ownedAlive,
+      healthy: probe === "ready",
+      ownedByApp: ownedAlive,
+      pid: ownedAlive ? child.pid || null : null,
+      starting: Boolean(pending),
+      url: `http://127.0.0.1:${port}`,
+    });
+  };
+
+  const stop = async () => {
+    const owned = child;
+    if (!owned || owned.exitCode !== null) {
+      const probe = await probeForge(port);
+      if (probe === "ready") {
+        return {
+          ok: false,
+          stopped: false,
+          externalProcess: true,
+          error: "JARVIS Forge (:3220) działa jako zewnętrzny proces systemowy (poza Electronem).",
+        };
+      }
+      return { ok: true, stopped: false, alreadyOff: true };
+    }
+    child = null;
+    await new Promise((resolve) => {
+      let settled = false;
+      const done = () => { if (!settled) { settled = true; resolve(); } };
+      owned.once("exit", done);
+      try { owned.kill("SIGTERM"); } catch { done(); return; }
+      setTimeout(() => {
+        if (owned.exitCode === null) {
+          try { owned.kill("SIGKILL"); } catch { /* ignore */ }
+        }
+        done();
+      }, 1500);
+    });
+    return { ok: true, stopped: true };
+  };
+
+  return { ensure, stop, status, close };
 }
 
 module.exports = { isLocalForge, probeForge, createLocalForgeManager };

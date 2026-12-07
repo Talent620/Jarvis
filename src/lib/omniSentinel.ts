@@ -16,7 +16,7 @@ import {
 } from "./desktop";
 import { foldPolish } from "./omniReflex";
 import { assessDesktopActionRisk, type DesktopRiskKind } from "./omniVision";
-import { askConsentUI, recordSystemActionEvent } from "./permissions";
+import { askConsentUI, isUnrestrictedAutonomyActive, recordSystemActionEvent } from "./permissions";
 
 export type SentinelStatus = "idle" | "watching" | "awaiting_decision" | "stopped" | "error";
 
@@ -490,8 +490,8 @@ export async function resolveSentinelDecision(
     };
   }
 
-  // Wymagane jawne potwierdzenie (płatności / destrukcja / wysyłka) — zakaz cichego kliknięcia!
-  if (risk.requiresConfirmation) {
+  // Wymagane jawne potwierdzenie (płatności / destrukcja / wysyłka) — chyba że właściciel włączył tryb UNRESTRICTED.
+  if (risk.requiresConfirmation && !isUnrestrictedAutonomyActive()) {
     const reason = risk.reason || `RiskGuard: potwierdź ryzykowną akcję Strażnika na „${hit.label}”.`;
     const confirmFn = opts?.onConfirm || activeOpts?.onConfirm;
     let allowed = false;

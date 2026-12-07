@@ -8,6 +8,7 @@ import { runTool } from "./lib/tools";
 import { Bell, Download, EyeOff, LayoutGrid, Orbit, PanelRight, Phone, Plus, Settings, ShieldCheck, Square } from "lucide-react";
 import { applyInterfaceCommand } from "./lib/interfaceMode";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { lazyWithRetry } from "./lib/faultShield";
 import type { CommandItem } from "./lib/commandPalette";
 import type { GrowthContext } from "./lib/growthContext";
 import type { SettingsTab } from "./lib/settingsModel";
@@ -16,12 +17,12 @@ import Hologram from "./components/Hologram";
 import Conversation from "./components/Conversation";
 import Composer from "./components/Composer";
 import CommandRail, { type SplitTab } from "./components/CommandRail";
-const SplitWorkspace = lazy(() => import("./components/SplitWorkspace"));
-const NeuralGalaxy = lazy(() => import("./components/NeuralGalaxy"));
+const SplitWorkspace = lazyWithRetry(() => import("./components/SplitWorkspace"));
+const NeuralGalaxy = lazyWithRetry(() => import("./components/NeuralGalaxy"));
 const IntegrationsHub = lazy(() => import("./components/IntegrationsHub"));
 const SettingsPanel = lazy(() => import("./components/Settings"));
 const Panels = lazy(() => import("./components/Panels"));
-const LiveOverlay = lazy(() => import("./components/LiveOverlay"));
+const LiveOverlay = lazyWithRetry(() => import("./components/LiveOverlay"));
 const ChatHistory = lazy(() => import("./components/ChatHistory"));
 const Projects = lazy(() => import("./components/Projects"));
 const Journal = lazy(() => import("./components/Journal"));
@@ -30,7 +31,8 @@ const GrowthDayPanel = lazy(() => import("./components/GrowthDayPanel"));
 const GoalStatusPanel = lazy(() => import("./components/GoalStatusPanel"));
 const ForgeWorkspace = lazy(() => import("./components/ForgeWorkspace"));
 const AntigravityK53Panel = lazy(() => import("./components/AntigravityK53Panel"));
-const UpdateModal = lazy(() => import("./components/UpdateModal"));
+const DualCortexCockpit = lazy(() => import("./components/DualCortexCockpit"));
+const UpdateModal = lazyWithRetry(() => import("./components/UpdateModal"));
 const FlowCockpit = lazy(() => import("./components/FlowCockpit"));
 const GuardianSoulModal = lazy(() => import("./components/GuardianSoulModal"));
 const MoneyHub = lazy(() => import("./components/MoneyHub"));
@@ -98,6 +100,7 @@ const HudVision = lazy(() => import("./components/HudVision"));
 const Studio = lazy(() => import("./components/Studio"));
 const SystemStatus = lazy(() => import("./components/SystemStatus"));
 const ArturCloudControl = lazy(() => import("./components/ArturCloudControl"));
+const JarvisCommandCenter = lazy(() => import("./components/JarvisCommandCenter"));
 const CostPanel = lazy(() => import("./components/CostPanel"));
 const MemoryCenter = lazy(() => import("./components/MemoryCenter"));
 const AuditLog = lazy(() => import("./components/AuditLog"));
@@ -147,7 +150,8 @@ const GoalRunner = lazy(() => import("./components/GoalRunner"));
 const CommandPalette = lazy(() => import("./components/CommandPalette"));
 const Recall = lazy(() => import("./components/Recall"));
 const BossMode = lazy(() => import("./components/BossMode"));
-import { checkForUpdate, buildLocalTime, type UpdateInfo } from "./lib/updater";
+import { buildLocalTime, type UpdateInfo } from "./lib/updater";
+import { setUpdateActivityBusy, startAutoUpdater, subscribeAutoUpdater } from "./lib/autoUpdater";
 import { topPredictions } from "./lib/predict";
 import { syncFromSalesOs, shouldAutoSyncSalesOs } from "./lib/salesOs";
 import { processPendingSiteOsCommands, subscribeSiteOsEvents } from "./lib/siteOs";
@@ -335,6 +339,7 @@ export default function App() {
   const showGoalStatus = route.screen === "goalStatus"; const setShowGoalStatus = screenSetter("goalStatus");
   const showForge = route.screen === "forge"; const setShowForge = screenSetter("forge");
   const showAntigravity = route.screen === "antigravity"; const setShowAntigravity = screenSetter("antigravity");
+  const showDualCortex = route.screen === "dual-cortex"; const setShowDualCortex = screenSetter("dual-cortex");
   const showUpdate = route.screen === "update"; const setShowUpdate = screenSetter("update");
   const showFlow = route.screen === "flow"; const setShowFlow = screenSetter("flow");
   const showSoul = route.screen === "soul"; const setShowSoul = screenSetter("soul");
@@ -463,6 +468,7 @@ export default function App() {
   );
   const showStatus = route.screen === "status"; const setShowStatus = screenSetter("status");
   const showCloudControl = route.screen === "cloud-control"; const setShowCloudControl = screenSetter("cloud-control");
+  const showCommandCenter = route.screen === "command-center"; const setShowCommandCenter = screenSetter("command-center");
   const showCosts = route.screen === "costs"; const setShowCosts = screenSetter("costs");
   const showMemory = route.screen === "memory"; const setShowMemory = screenSetter("memory");
   const showAudit = route.screen === "audit"; const setShowAudit = screenSetter("audit");
@@ -508,6 +514,7 @@ export default function App() {
       open("goalStatus", "Cele (autonomia)", "🎯", "cele postep autonomia zatrzymaj wznow anuluj trwaly cel status"),
       open("forge", "Jarvis Forge — autonomiczne programowanie", "⚒", "forge kod programowanie agent repo testy debug naprawa git"),
       open("antigravity", "Antigravity K53 — agent + sterowanie laptopem", "🤖", "antigravity agy k53 asus qemu sterowanie laptopem mcp"),
+      open("dual-cortex", "Dual-Cortex — Sterowanie Ubuntu + Telefonem", "📡", "dual cortex ubuntu android wayland at-spi2 pipewire sluchawki bluetooth whatsapp handoff"),
       open("flow", "JARVIS Flow — Reżyser Skupienia", "⚡", "flow skupienie pomodoro focus parking mysli dzwiek szum alpha"),
       open("soul", "Anioł Stróż & Kompas Życia", "🪽", "aniol stroz kompas zycia wartosci przymierze skarbiec zwyciestw kapsula czasu oddech motywacja"),
       open("update", "Aktualizuj JARVIS (Ubuntu / Windows / Android)", "⬇", "aktualizuj aktualizacja pobierz appimage deb exe apk ota nowa wersja"),
@@ -531,6 +538,7 @@ export default function App() {
       { id: "hud", title: "Wizja (kamera)", icon: "👁", keywords: "kamera widzisz obraz wizja", group: "Otwórz", run: () => setShowHud(true) },
       open("status", "Stan systemu", "🩺", "diagnostyka co dziala"),
       open("cloud-control", "ARTUR CLOUD CONTROL", "◈", "jarvis uslugi colab tailscale gpu vram cu laptop sterowanie panel"),
+      open("command-center", "JARVIS COMMAND CENTER 3.0", "🧭", "command center supervisor autonomia silniki engine manager colab compute units update rollback"),
       open("recall", "Recall — znajdź wszystko", "🔎", "szukaj znajdz historia czat dziennik pamiec notatki recall"),
       { id: "data", title: "Dane i kopia", icon: "🗄", keywords: "backup eksport dane kopia", group: "Otwórz", run: () => openScreen("panels") },
       act("boss", "Tryb Szefa — agent głosowy (Matrix)", "⬢", "szef boss matrix agent glos rozkaz wykonaj strażnik"),
@@ -1035,6 +1043,19 @@ export default function App() {
 
     if (isStopCommand(text)) {
       stopGeneration();
+      return;
+    }
+
+    const liveFold = text
+      .toLowerCase()
+      .replace(/ą/g, "a").replace(/ć/g, "c").replace(/ę/g, "e").replace(/ł/g, "l")
+      .replace(/ń/g, "n").replace(/ó/g, "o").replace(/ś/g, "s").replace(/[źż]/g, "z")
+      .replace(/[!?. ,]+/g, " ")
+      .trim();
+    if (/^(?:(?:hej|ok|ej)\s+)?(?:jarvis\s+)?(?:(?:wlacz|otworz|odpal|uruchom)\s+)?(?:rozmow[ae]\s+na\s+zywo|tryb\s+na\s+zywo|live\s+voice)$/.test(liveFold)) {
+      stopSpeaking();
+      stopListening();
+      setShowLive(true);
       return;
     }
 
@@ -1887,30 +1908,23 @@ export default function App() {
     });
   }, []);
 
-  // Auto-sprawdzanie aktualizacji przy starcie (≤1×/10 min): zapisuje stan do availableUpdate
-  // (podświetla przycisk „Aktualizuj” na górnym pasku) i pokazuje nienachalny toast.
+  // Auto-aktualizacje w tle: koordynator (co 30 min + powrót sieci/widoczności + bramka bezczynności),
+  // synchronizuje `availableUpdate` na pasku HUD i wstrzymuje restarty podczas rozmowy/czatu.
   useEffect(() => {
-    const last = Number(localStorage.getItem("jarvis.update.lastCheck") || 0);
-    if (Date.now() - last < 10 * 60 * 1000) return;
-    const t = setTimeout(async () => {
-      try {
-        const r = await checkForUpdate();
-        if ("error" in r) return; // błąd sieci — spróbujemy znów przy następnym starcie
-        localStorage.setItem("jarvis.update.lastCheck", String(Date.now()));
-        setAvailableUpdate(r);
-        if (!r.newer) return;
-        if (!r.assetAvailable) {
-          toast(`Nowa wersja ${r.latest} jest wykryta. Instalator jeszcze się przygotowuje.`);
-          return;
-        }
-        toast(`🎉 Jest nowsza wersja JARVISA (${buildLocalTime(r.latest) || r.latest})`, {
-          label: "Aktualizuj",
-          onClick: () => setShowUpdate(true),
-        });
-      } catch { /* sieć — pomiń */ }
-    }, 8000); // po starcie, nie blokuj pierwszego renderu
-    return () => clearTimeout(t);
-  }, [setShowUpdate]);
+    const unsub = subscribeAutoUpdater((st) => {
+      if (st.info) setAvailableUpdate(st.info);
+    });
+    const stop = startAutoUpdater();
+    return () => {
+      unsub();
+      stop();
+    };
+  }, []);
+
+  useEffect(() => {
+    setUpdateActivityBusy("live-overlay", Boolean(showLive));
+    setUpdateActivityBusy("chat-busy", Boolean(busy));
+  }, [showLive, busy]);
 
   // Silnik predykcyjny: po starcie (≤1×/dzień) wysuń PILNE przewidywania — JARVIS działa, zanim
   // zapytasz (zaległe zadania, terminy, follow-upy). Tylko gdy realnie jest coś pilnego.
@@ -2688,27 +2702,29 @@ export default function App() {
                       padding: "8px 10px",
                       marginBottom: 8,
                       borderRadius: 10,
-                      border: store.settings.autonomyProfile === "FULL" && !store.settings.requireConsentAlways
+                      border: (store.settings.autonomyProfile === "UNRESTRICTED" || store.settings.autonomyProfile === "FULL") && !store.settings.requireConsentAlways
                         ? "1px solid rgba(34, 197, 94, 0.55)"
                         : "1px solid var(--line)",
-                      background: store.settings.autonomyProfile === "FULL" && !store.settings.requireConsentAlways
+                      background: (store.settings.autonomyProfile === "UNRESTRICTED" || store.settings.autonomyProfile === "FULL") && !store.settings.requireConsentAlways
                         ? "rgba(34, 197, 94, 0.1)"
                         : "rgba(255,255,255,0.03)",
                     }}
                   >
                     <div style={{ minWidth: 0 }}>
                       <div style={{ fontSize: 12, fontWeight: 700 }}>
-                        ⚡ Rób sam od A do Z
+                        {store.settings.autonomyProfile === "UNRESTRICTED" ? "🔓 Pełne uprawnienia (MAX)" : "⚡ Rób sam od A do Z"}
                       </div>
                       <div className="muted" style={{ fontSize: 10.5, lineHeight: 1.25 }}>
-                        {store.settings.autonomyProfile === "FULL" && !store.settings.requireConsentAlways
-                          ? "SMS, telefon, apki i nawigacja bez pytań"
-                          : "Włącz, by wysyłał SMS i dzwonił sam"}
+                        {store.settings.autonomyProfile === "UNRESTRICTED" && !store.settings.requireConsentAlways
+                          ? "Wszystko bez klikania Akceptuj (tylko hasła zablokowane)"
+                          : store.settings.autonomyProfile === "FULL" && !store.settings.requireConsentAlways
+                            ? "SMS, telefon, apki i nawigacja bez pytań"
+                            : "Włącz pełne uprawnienia bez klikania Akceptuj"}
                       </div>
                     </div>
                     <button
                       type="button"
-                      className={store.settings.autonomyProfile === "FULL" && !store.settings.requireConsentAlways ? "btn primary" : "btn"}
+                      className={(store.settings.autonomyProfile === "UNRESTRICTED" || store.settings.autonomyProfile === "FULL") && !store.settings.requireConsentAlways ? "btn primary" : "btn"}
                       style={{
                         width: "auto",
                         marginTop: 0,
@@ -2718,17 +2734,17 @@ export default function App() {
                         flexShrink: 0,
                       }}
                       onClick={() => {
-                        const isFull = store.settings.autonomyProfile === "FULL" && !store.settings.requireConsentAlways;
-                        if (isFull) {
+                        const isMax = store.settings.autonomyProfile === "UNRESTRICTED" && !store.settings.requireConsentAlways;
+                        if (isMax) {
                           store.setSettings({ autonomyProfile: "STANDARD" });
-                          toast("🔒 Tryb Standard — JARVIS zapyta przed wysłaniem SMS lub połączeniem.");
+                          toast("🔒 Tryb Standard — JARVIS zapyta przed wrażliwymi akcjami.");
                         } else {
-                          store.setSettings({ autonomyProfile: "FULL", requireConsentAlways: false });
-                          toast("⚡ Pełna autonomia A→Z WŁĄCZONA — SMS, połączenia, aplikacje i nawigacja bez okienek zgody!");
+                          store.setSettings({ autonomyProfile: "UNRESTRICTED", bossFullAccess: true, requireConsentAlways: false });
+                          toast("🔓 Pełne uprawnienia właściciela WŁĄCZONE — JARVIS działa bez klikania Akceptuj (hasła nadal chronione)!");
                         }
                       }}
                     >
-                      {store.settings.autonomyProfile === "FULL" && !store.settings.requireConsentAlways ? "✓ WŁ" : "Włącz"}
+                      {(store.settings.autonomyProfile === "UNRESTRICTED" || store.settings.autonomyProfile === "FULL") && !store.settings.requireConsentAlways ? "✓ WŁ" : "Włącz"}
                     </button>
                   </div>
 
@@ -2785,7 +2801,16 @@ export default function App() {
                       const remPct = colabUsage.balanceSource === "configured_budget" && colabUsage.config.totalPoolCu > 0 && colabUsage.remainingPoolCu !== null
                         ? Math.max(0, Math.min(100, Math.round((colabUsage.remainingPoolCu / colabUsage.config.totalPoolCu) * 100)))
                         : 0;
-                      const barColor = colabUsage.balanceSource !== "configured_budget" ? "var(--muted)" : remPct <= 10 ? "var(--danger,#ff6b6b)" : remPct <= 25 ? "var(--gold)" : "var(--ok,#22c55e)";
+                      const barColor =
+                        colabUsage.balanceSource === "cli_real"
+                          ? (colabUsage.envelopes?.realAccountBalance.stale ? "var(--gold)" : "var(--ok,#22c55e)")
+                          : colabUsage.balanceSource !== "configured_budget"
+                            ? "var(--muted)"
+                            : remPct <= 10
+                              ? "var(--danger,#ff6b6b)"
+                              : remPct <= 25
+                                ? "var(--gold)"
+                                : "var(--ok,#22c55e)";
                       const rate = colabStatus.cuRatePerHour || colabUsage.activeRateCuPerHour;
                       const hrsLeft = colabUsage.remainingPoolCu !== null && rate > 0 ? Math.round((colabUsage.remainingPoolCu / rate) * 10) / 10 : colabUsage.activeGpuHoursLeft;
                       const idleStopMin = colabStatus.idleStopMin ?? colabUsage.config.idleShutdownMinutes ?? 20;
@@ -2795,11 +2820,19 @@ export default function App() {
                         colabStatus.idleMin != null &&
                         idleStopMin > 0 &&
                         colabStatus.idleMin >= Math.max(5, idleStopMin - 5);
+                      const balanceHeading =
+                        colabUsage.balanceSource === "cli_real"
+                          ? (colabUsage.envelopes?.realAccountBalance.stale ? "Saldo konta CLI (nieświeże):" : "Rzeczywiste saldo (CLI):")
+                          : colabUsage.balanceSource === "manual"
+                            ? "Saldo wpisane ręcznie:"
+                            : colabUsage.balanceSource === "configured_budget"
+                              ? "Pozostały lokalny budżet:"
+                              : "Saldo konta nieznane:";
                       return (
                         <div className="journal-card" style={{ padding: "9px 11px", marginTop: 8, marginBottom: 6 }}>
                           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 6, fontSize: 12 }}>
                             <span style={{ whiteSpace: "nowrap" }}>
-                              ⚡ <b>{colabUsage.balanceSource === "manual" ? "Saldo wpisane ręcznie:" : colabUsage.balanceSource === "configured_budget" ? "Pozostały lokalny budżet:" : "Saldo konta nieznane:"}</b>{" "}
+                              ⚡ <b>{balanceHeading}</b>{" "}
                               <b className="num-tab" style={{ color: barColor }}>{colabUsage.remainingPoolCu ?? "—"} CU</b>
                             </span>
                             <div style={{ display: "flex", gap: 4, alignItems: "center", flexWrap: "nowrap" }}>
@@ -3489,29 +3522,34 @@ export default function App() {
             </button>
             <button
               type="button"
-              className={store.settings.autonomyProfile === "FULL" || store.settings.autonomyProfile === "OPERATOR" ? "chip on" : "chip"}
+              className={store.settings.autonomyProfile === "UNRESTRICTED" || store.settings.autonomyProfile === "FULL" || store.settings.autonomyProfile === "OPERATOR" ? "chip on" : "chip"}
               onClick={() => {
                 const cur = store.settings.autonomyProfile;
-                const next = cur === "FULL" ? "STANDARD" : cur === "OPERATOR" ? "FULL" : "OPERATOR";
+                const next = cur === "UNRESTRICTED" ? "STANDARD" : cur === "FULL" ? "UNRESTRICTED" : cur === "OPERATOR" ? "FULL" : "OPERATOR";
                 store.setSettings({
                   autonomyProfile: next,
+                  ...(next === "UNRESTRICTED" ? { bossFullAccess: true, requireConsentAlways: false } : {}),
                   ...(next === "FULL" ? { requireConsentAlways: false } : {}),
                 });
                 toast(
-                  next === "FULL"
-                    ? "⚡ Tryb A→Z: SMS, telefon, apki, nawigacja i mail bez pytań (hasła i płatności chronione)"
-                    : next === "OPERATOR"
-                      ? "Tryb Operatora: codzienne otwieranie/nawigacja płynnie, SMS/wysyłki z potwierdzeniem"
-                      : "Tryb Standard: potwierdzenia akcji zewnętrznych",
+                  next === "UNRESTRICTED"
+                    ? "🔓 Pełne uprawnienia MAX: wszystko działa bez klikania Akceptuj (tylko hasła i 112 chronione)"
+                    : next === "FULL"
+                      ? "⚡ Tryb A→Z: SMS, telefon, apki, nawigacja i mail bez pytań (hasła i płatności chronione)"
+                      : next === "OPERATOR"
+                        ? "Tryb Operatora: codzienne otwieranie/nawigacja płynnie, SMS/wysyłki z potwierdzeniem"
+                        : "Tryb Standard: potwierdzenia akcji zewnętrznych",
                 );
               }}
-              title="Profil autonomii: Standard → Operator → ⚡ A→Z (hasła i płatności zawsze chronione)"
+              title="Profil autonomii: Standard → Operator → ⚡ A→Z → 🔓 MAX (bez klikania Akceptuj)"
             >
-              {store.settings.autonomyProfile === "FULL"
-                ? "⚡ A→Z"
-                : store.settings.autonomyProfile === "OPERATOR"
-                  ? "Operator"
-                  : "Standard"}
+              {store.settings.autonomyProfile === "UNRESTRICTED"
+                ? "🔓 MAX"
+                : store.settings.autonomyProfile === "FULL"
+                  ? "⚡ A→Z"
+                  : store.settings.autonomyProfile === "OPERATOR"
+                    ? "Operator"
+                    : "Standard"}
             </button>
             <button
               type="button"
@@ -3788,6 +3826,7 @@ export default function App() {
             onGoal={() => setShowGoal(true)}
             onForge={() => setShowForge(true)}
             onAntigravity={() => setShowAntigravity(true)}
+            onDualCortex={() => setShowDualCortex(true)}
             onFlow={() => setShowFlow(true)}
             onSoul={() => setShowSoul(true)}
             onGalaxy={() => setShowGalaxy(true)}
@@ -3840,6 +3879,15 @@ export default function App() {
       {showCloudControl && (
         <ScreenBoundary name="ARTUR CLOUD CONTROL" onBack={() => setShowCloudControl(false)}>
           <ArturCloudControl onOpenColabSettings={() => dispatch({ type: "open", screen: "settings", ctx: { tab: "voice", anchor: "set-colab" } satisfies SettingsRouteContext })} />
+        </ScreenBoundary>
+      )}
+      {showCommandCenter && (
+        <ScreenBoundary name="JARVIS COMMAND CENTER 3.0" onBack={() => setShowCommandCenter(false)}>
+          <JarvisCommandCenter
+            onOpenLive={() => setShowVoice(true)}
+            onOpenCloudControl={() => setShowCloudControl(true)}
+            onOpenSettings={() => dispatch({ type: "open", screen: "settings", ctx: { tab: "voice", anchor: "set-colab" } satisfies SettingsRouteContext })}
+          />
         </ScreenBoundary>
       )}
       {showCosts && (
@@ -3949,6 +3997,15 @@ export default function App() {
       {showAntigravity && (
         <ScreenBoundary name="Antigravity K53" onBack={() => setShowAntigravity(false)}>
           <AntigravityK53Panel onClose={() => setShowAntigravity(false)} />
+        </ScreenBoundary>
+      )}
+      {showDualCortex && (
+        <ScreenBoundary name="Dual-Cortex" onBack={() => setShowDualCortex(false)}>
+          <DualCortexCockpit
+            onClose={() => setShowDualCortex(false)}
+            onOpenQrPair={() => { setShowDualCortex(false); setShowUbuntuQr(true); }}
+            onOpenLiveVoice={() => { setShowDualCortex(false); setShowLive(true); }}
+          />
         </ScreenBoundary>
       )}
       {showUpdate && (

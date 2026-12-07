@@ -19,16 +19,26 @@ import {
   currentBuild,
   downloadNativeDesktopUpdate,
   formatUpdateSize,
+  getDesktopRollbackStatus,
+  installVerifiedDebWithUserConfirmation,
   nativeDesktopDownloadSupported,
   platform,
   platformLabel,
   releasePageUrl,
+  rollbackUpdateToPreviousVersion,
   type NativeUpdateDownloadResult,
   type UpdateAssetItem,
   type UpdateInfo,
   type UpdateProgress,
 } from "../lib/updater";
 import { applyLiveUpdate, checkLiveUpdate, liveUpdateSupported } from "../lib/liveUpdate";
+import {
+  applyStagedUpdateNow,
+  getAutoUpdaterState,
+  subscribeAutoUpdater,
+  type AutoUpdaterState,
+} from "../lib/autoUpdater";
+import { store } from "../lib/store";
 import { CHANGELOG } from "../lib/changelog";
 import { desktop } from "../lib/desktop";
 import { openUrl } from "../lib/deviceControl";
@@ -55,7 +65,7 @@ const FALLBACK_DOWNLOADS: UpdateAssetItem[] = [
     platform: "linux",
     filename: "JARVIS.deb",
     url: "https://github.com/Talent620/Jarvis/releases/download/latest/JARVIS.deb",
-    note: "Natywny pakiet systemowy Ubuntu (sudo apt install ./JARVIS.deb).",
+    note: "Natywny pakiet systemowy Ubuntu (wymaga jawnego potwierdzenia).",
   },
   {
     id: "windows-exe",
@@ -94,9 +104,28 @@ export default function UpdateModal({ initialInfo = null, onInfoChange, onClose 
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [progress, setProgress] = useState<UpdateProgress | null>(null);
   const [downloadResult, setDownloadResult] = useState<NativeUpdateDownloadResult | null>(null);
+  const [rollbackAvailable, setRollbackAvailable] = useState<boolean>(canOta);
 
   const [otaBusy, setOtaBusy] = useState(false);
   const [showChangelog, setShowChangelog] = useState(false);
+  const [autoState, setAutoState] = useState<AutoUpdaterState>(() => getAutoUpdaterState());
+  const [autoEnabled, setAutoEnabled] = useState<boolean>(() => store.settings.autoUpdate !== false);
+  const [autoMode, setAutoMode] = useState<"auto" | "stage" | "notify">(() => store.settings.autoUpdateMode || "auto");
+
+  useEffect(() => {
+    const unsubAuto = subscribeAutoUpdater((st) => setAutoState(st));
+    const unsubStore = store.subscribe(() => {
+      setAutoEnabled(store.settings.autoUpdate !== false);
+      setAutoMode(store.settings.autoUpdateMode || "auto");
+    });
+    void getDesktopRollbackStatus().then((rb) => {
+      if (rb.available || canOta) setRollbackAvailable(Boolean(rb.available || canOta));
+    });
+    return () => {
+      unsubAuto();
+      unsubStore();
+    };
+  }, [canOta]);
 
   const runCheck = useCallback(async (silent = false) => {
     setChecking(true);
@@ -218,11 +247,43 @@ export default function UpdateModal({ initialInfo = null, onInfoChange, onClose 
   const handleOpenDownloaded = async () => {
     const filePath = downloadResult?.filePath;
     if (!filePath) return;
-    const res = await desktop()?.openDownloadedUpdate?.(filePath);
+    if (/\.deb$/i.test(filePath)) {
+      const ok = typeof window === "undefined"
+        ? false
+        : window.confirm(`Zainstalować zweryfikowany pakiet systemowy ${downloadResult?.filename || "JARVIS.deb"}? Wymaga systemowego okna autoryzacji (Polkit).`);
+      if (!ok) {
+        setStatusMsg("Anulowano instalację pakietu .deb.");
+        return;
+      }
+      const res = await installVerifiedDebWithUserConfirmation(filePath, true);
+      if (res.ok) {
+        setStatusMsg(res.message);
+        toast(res.message);
+      } else {
+        setErrorMsg(res.message);
+      }
+      return;
+    }
+    const d = desktop();
+    const res = d?.applyDesktopUpdate
+      ? await d.applyDesktopUpdate({ filePath, restartNow: true })
+      : await d?.openDownloadedUpdate?.(filePath);
     if (res?.ok) {
-      toast("Uruchamiam pobrany instalator…");
+      toast("Uruchamiam pobraną aktualizację…");
     } else {
       setErrorMsg(res?.error || "Nie udało się uruchomić pliku — otwórz go z folderu Pobrane.");
+    }
+  };
+
+  const handleRollbackUpdate = async () => {
+    setErrorMsg("");
+    setStatusMsg("");
+    const res = await rollbackUpdateToPreviousVersion({ restartNow: activePlat === "linux" });
+    if (res.ok) {
+      setStatusMsg(res.message);
+      toast(res.message);
+    } else {
+      setErrorMsg(res.message);
     }
   };
 
@@ -257,6 +318,11 @@ export default function UpdateModal({ initialInfo = null, onInfoChange, onClose 
 
   const isUpdateReady = Boolean(info?.newer && info.assetAvailable);
   const busy = checking || Boolean(downloadingId) || otaBusy;
+  const hasStagedUpdate = Boolean(
+    autoState.stagedFilePath ||
+    autoState.inPlaceAppImageUpdated ||
+    (autoState.phase === "staged" && autoState.info?.newer),
+  );
 
   return (
     <Modal
@@ -336,6 +402,40 @@ export default function UpdateModal({ initialInfo = null, onInfoChange, onClose 
             </div>
           )}
 
+          {hasStagedUpdate && (
+            <div className="update-done-card" role="status">
+              <div className="update-done-head">
+                <Sparkles size={16} />
+                <strong>
+                  {autoState.inPlaceAppImageUpdated
+                    ? "Aktualizacja zainstalowana atomowo w tle (AppImage gotowe)"
+                    : autoState.stagedFilePath
+                      ? "Aktualizacja pobrana i zweryfikowana w tle"
+                      : "Aktualizacja gotowa — oczekuje na bezczynność lub Twoje kliknięcie"}
+                </strong>
+              </div>
+              <div className="update-done-actions">
+                <button
+                  type="button"
+                  className="btn-primary"
+                  style={{ minHeight: 44 }}
+                  onClick={() => {
+                    void applyStagedUpdateNow().then((r) => {
+                      if (r.ok) {
+                        setStatusMsg(r.message);
+                        toast(r.message);
+                      } else {
+                        setErrorMsg(r.message);
+                      }
+                    });
+                  }}
+                >
+                  <Play size={15} /> Uruchom zaktualizowanego JARVISA teraz
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="update-primary-actions">
             <button
               type="button"
@@ -370,6 +470,55 @@ export default function UpdateModal({ initialInfo = null, onInfoChange, onClose 
               )}
             </button>
           </div>
+
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", marginTop: 10, paddingTop: 10, borderTop: "1px solid var(--border, rgba(255,255,255,0.08))" }}>
+            <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", fontSize: 13 }}>
+              <input
+                type="checkbox"
+                checked={autoEnabled}
+                onChange={(e) => {
+                  const next = e.target.checked;
+                  setAutoEnabled(next);
+                  store.setSettings({ autoUpdate: next });
+                  toast(next ? "Włączono automatyczne aktualizacje w tle ✓" : "Wyłączono automatyczne aktualizacje w tle");
+                }}
+              />
+              <span>Automatyczne aktualizacje w tle</span>
+            </label>
+            {autoEnabled && (
+              <select
+                aria-label="Tryb automatycznych aktualizacji"
+                value={autoMode}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  const next: "auto" | "stage" | "notify" = val === "notify" || val === "stage" ? val : "auto";
+                  setAutoMode(next);
+                  store.setSettings({ autoUpdateMode: next });
+                }}
+                style={{ fontSize: 12.5, padding: "4px 8px", borderRadius: 8 }}
+              >
+                <option value="auto">Zainstaluj automatycznie (bezpieczne)</option>
+                <option value="stage">Przygotuj w tle (SHA256) i czekaj na kliknięcie</option>
+                <option value="notify">Tylko powiadamiaj o nowej wersji</option>
+              </select>
+            )}
+          </div>
+
+          {(rollbackAvailable || autoState.rollbackAvailable) && (
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+              <span className="muted" style={{ fontSize: 12 }}>
+                Kopia zapasowa poprzedniej wersji dostępna do natychmiastowego cofnięcia.
+              </span>
+              <button
+                type="button"
+                className="btn-secondary"
+                style={{ minHeight: 38, fontSize: 12.5 }}
+                onClick={() => void handleRollbackUpdate()}
+              >
+                ↩ Przywróć poprzednią wersję (Rollback)
+              </button>
+            </div>
+          )}
 
           {/* Pasek postępu natywnego pobierania Electron */}
           {downloadingId && progress && (
@@ -406,7 +555,7 @@ export default function UpdateModal({ initialInfo = null, onInfoChange, onClose 
                   style={{ minHeight: 44 }}
                   onClick={() => void handleOpenDownloaded()}
                 >
-                  <Play size={15} /> Uruchom instalator
+                  <Play size={15} /> {/\.deb$/i.test(downloadResult.filePath) ? "Zainstaluj .deb (wymaga potwierdzenia)" : "Uruchom instalator"}
                 </button>
                 <button
                   type="button"
@@ -488,6 +637,16 @@ export default function UpdateModal({ initialInfo = null, onInfoChange, onClose 
           </button>
           {showChangelog && (
             <div className="update-changelog-list">
+              {info?.releaseNotes && (
+                <div className="update-changelog-entry">
+                  <div className="update-changelog-head">
+                    <strong>Opis wydania GitHub ({info.releaseTag || "latest"})</strong>
+                  </div>
+                  <p style={{ whiteSpace: "pre-wrap", fontSize: 12.5, opacity: 0.9, margin: "6px 0" }}>
+                    {info.releaseNotes}
+                  </p>
+                </div>
+              )}
               {CHANGELOG.slice(0, 4).map((entry) => (
                 <div key={`${entry.date}-${entry.version}`} className="update-changelog-entry">
                   <div className="update-changelog-head">

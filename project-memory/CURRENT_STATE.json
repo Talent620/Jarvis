@@ -1,44 +1,23 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-06T21:00:30.833Z",
+  "generatedAt": "2026-12-07T19:15:00.379Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "55be820ab65bb344c3e72a0c2159425887a17f59",
-    "shortCommit": "55be820",
-    "branch": "feat/antigravity-k53-laptop",
+    "commit": "e9f0c457ed20224c30ab143431c8d3ae737a5076",
+    "shortCommit": "e9f0c45",
+    "branch": "feat/jarvis-intelligence-mesh-4",
     "dirty": true,
     "changes": [
-      "M CHANGELOG.md",
-      " M electron-builder.json",
-      " M electron/launch-app.cjs",
-      " M electron/main.cjs",
-      " M electron/preload.cjs",
-      " M project-memory/CURRENT_STATE.json",
+      "M project-memory/CURRENT_STATE.json",
       " M project-memory/CURRENT_STATE.md",
       " M project-memory/reports/build.json",
       " M project-memory/reports/lint.json",
       " M project-memory/reports/secret-scan.json",
       " M project-memory/reports/test.json",
-      " M src/App.tsx",
-      " M src/components/More.tsx",
-      " M src/lib/centerModel.ts",
-      " M src/lib/desktop.ts",
-      " M src/lib/navIntent.ts",
-      " M src/lib/permissions.ts",
-      " M src/lib/readinessGate.ts",
-      " M src/lib/selfManifest.ts",
-      " M src/lib/toolSelector.ts",
-      " M src/lib/tools.ts",
-      "?? electron/antigravity-k53.cjs",
-      "?? project-memory/events/20261206T210030553Z-antigravity-antigravity-k53-laptop.json",
-      "?? scripts/agy-compat-wrapper.sh",
-      "?? scripts/laptop-mcp-server.mjs",
-      "?? src/components/AntigravityK53Panel.tsx",
-      "?? src/lib/antigravityK53.ts",
-      "?? tests/antigravityK53.test.ts"
+      "?? project-memory/events/20261207T191500111Z-antigravity-jarvis-intelligence-mesh-4.json"
     ],
-    "worktreeFingerprint": "163d2a0d3af0661c484047ac5834c83270470e5edf028ff4dcbce7493b171c12"
+    "worktreeFingerprint": "a432c4a641a35dd0a5a4f250dbde9a0a8e4c11085c80673ba4419d562f725388"
   },
   "repository": {
     "status": "OK",
@@ -60,19 +39,19 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 422
+      "files": 436
     },
     {
       "dir": "src/lib",
-      "files": 351
+      "files": 362
     },
     {
       "dir": "project-memory",
-      "files": 106
+      "files": 120
     },
     {
       "dir": "src/components",
-      "files": 96
+      "files": 99
     },
     {
       "dir": "android",
@@ -84,19 +63,23 @@
     },
     {
       "dir": "scripts",
-      "files": 31
+      "files": 34
+    },
+    {
+      "dir": "electron",
+      "files": 29
     },
     {
       "dir": "(root)",
       "files": 28
     },
     {
-      "dir": "electron",
-      "files": 27
-    },
-    {
       "dir": "ios",
       "files": 15
+    },
+    {
+      "dir": "live-voice",
+      "files": 14
     },
     {
       "dir": "forge",
@@ -123,16 +106,12 @@
       "files": 10
     },
     {
-      "dir": "live-voice",
-      "files": 9
-    },
-    {
       "dir": "tools",
       "files": 8
     },
     {
       "dir": "deploy",
-      "files": 6
+      "files": 7
     },
     {
       "dir": "public",
@@ -163,15 +142,15 @@
       "files": 4
     },
     {
+      "dir": "src/styles",
+      "files": 4
+    },
+    {
       "dir": "src/workers",
       "files": 4
     },
     {
       "dir": "cloudpc",
-      "files": 3
-    },
-    {
-      "dir": "src/styles",
       "files": 3
     },
     {
@@ -210,8 +189,8 @@
       "JARVIS FORGE + AUTOPILOT ORCHESTRATOR (Jedno polecenie zero-config: Adaptive Intelligence, dynamiczne zespoły, 14 darmowych/lokalnych modeli 0 USD, git worktree, pamięć projektu/ADR, bramka zgody waiting_approval, testy, cross-model review, checkpointy i rollback)",
       "JARVIS FLOW — Reżyser Skupienia (100% offline sprinty 15/25/45 min, Parking Myśli → 1-klik Zadanie/Notatka, proceduralny Web Audio generator dźwięku, Momentum & debrief)",
       "JARVIS ANIOŁ STRÓŻ & KOMPAS ŻYCIA (4. tryb duszy Anioł Stróż, 7 Filarów Charakteru z radarem SVG, Przymierze ze Sobą w protokole Zero-Wstydu, Skarbiec Zwycięstw, Kapsuły Czasu, Poranny Kompas / Wieczorne Lustro, Oddech 4-4-6, Tarcza Kryzysowa — 100% prywatnie offline)",
-      "Centrum Aktualizacji 1-Klik (Topbar + ⌘K + natywny downloader Electron z paskiem postępu %, weryfikacją SHA256, auto chmod +x dla AppImage oraz katalog Ubuntu .AppImage/.deb, Windows .exe i Android APK/OTA)",
-      "Uniwersalny Doktor Błędów & Samonaprawa w Locie (33 klasy błędów, karty naprawcze 1-klik ErrorRemedyCard, auto-kompresja kontekstu 413, fallback bez tools oraz instrukcje obejścia dla agenta)",
+      "Centrum Aktualizacji 1-Klik & Auto-Aktualizacje w Tle (ETag 304, atomowa podmiana Ubuntu AppImage z kopią .bak, SHA256 TOCTOU, Windows .exe, Android APK Safe + anti-brick OTA i bramka bezczynności)",
+      "Uniwersalny Doktor Błędów, Tarcza Odporności & Samonaprawa w Locie (faultShield, auto-recovery ChunkLoadError, kwarantanna JSON .bak, ochrona Electron/Node, 35 klas błędów, ErrorRemedyCard, auto-kompresja 413 i fallback bez tools)",
       "Silnik Głębokiej Mądrości & Arsenał Polimatyczny (12 soczewek epistemicznych, detektor pułapek poznawczych, 66 modeli mentalnych, Macierz Decyzji EV, Kalkulator Finansowy/VAT/Kredytowy, Konwerter 45+ jednostek i stref, Walidator NIP/REGON/PESEL/IBAN, Inspektor JWT/SHA-256/Cron/Regex, Audytor Umów, Playbook Negocjacji, Tutor Feynmana, Checklisty i Biorytm)",
       "SYMBIONT Faza 1: Ghost AR & Foveated Perception (przezroczysty celownik AR X11/Windows + Wayland fallback, percepcja deiktyczna 384×384 px pod kursorem, tarcza poufnych okien)",
       "JARVIS HORIZON OS & Galaktyka 3D (Spatial Command Center, Live Split-View, interaktywny graf wiedzy 3D, Centrum Integracji i Autonomii)",
@@ -219,7 +198,10 @@
       "Grok (xAI), Gemini AI Studio (wielokluczowy Live Audio & Flash-Lite), Modal 72B/Voice, Google Colab GPU i OpenRouter",
       "Dysk Google — Prywatna Baza Wiedzy JARVIS (listowanie, wyszukiwanie, odczyt Docs/Sheets/TXT/MD i szybki lokalny cache RAG)",
       "Bi-Temporal Core Memory + MCP Bridge",
-      "Antigravity K53 w JARVIS (emulacja QEMU dla CPU bez AVX/AES/PCLMULQDQ jak ASUS K53TK + limit RAM + sterowanie laptopem MCP jarvis-laptop)"
+      "Antigravity K53 w JARVIS (emulacja QEMU dla CPU bez AVX/AES/PCLMULQDQ jak ASUS K53TK + limit RAM + sterowanie laptopem MCP jarvis-laptop)",
+      "JARVIS Dual-Cortex (autonomiczne sterowanie Ubuntu 24.04 Wayland/X11/AT-SPI2/DBus/PipeWire + Android WS Peer RPC/ADB, wspólny schowek/transfer i korekta kursu Barge-In)",
+      "JARVIS Command Center 3.0 (AutonomousSupervisor SAFE/OPERATOR/AUTONOMOUS, EngineManager 9 silników, prawdziwe CLI saldo Google Colab Compute Units, Live Command Center, Auto Update 3.0 & Rollback)",
+      "JARVIS Autonomous Intelligence Mesh 4.0 (naprawa CU Colab per GPU + sesje testowe, Kaggle T4×2 batch 30h/tydz., 11 dostawców + 10-rolny router benchmarkowy, GlobalCostLedger $0 domyślnie i separacja kredytów Modal, SessionCoordinator z bezszwową zmianą na granicy tury i przywróconym Modal Live full-duplex)"
     ],
     "tools": [
       "add_calendar_event",
@@ -293,6 +275,9 @@
       "desktop_windows_list",
       "dev_codec_inspector",
       "diagnose_and_fix_error",
+      "dual_cortex_execute",
+      "dual_cortex_handoff",
+      "dual_cortex_status",
       "expert_council",
       "feynman_tutor",
       "finance_add_project",
@@ -387,6 +372,7 @@
       "ubuntu_apk_bridge",
       "unit_and_time_converter",
       "update_jarvis_settings",
+      "voice_confirm_popup",
       "web_research",
       "world_recall"
     ],
@@ -435,6 +421,7 @@
     "jarvis:start",
     "jarvis:cloud-desktop",
     "jarvis:start:apk",
+    "dual-cortex",
     "jarvis:shortcut",
     "jarvis:colab",
     "tools:verify",
@@ -529,63 +516,63 @@
   ],
   "recentCommits": [
     {
-      "hash": "55be820",
-      "date": "2026-12-06T20:08:17+01:00",
-      "subject": "Merge pull request #8 from Talent620/codex/jarvis-cloud-desktop"
+      "hash": "e9f0c45",
+      "date": "2026-12-07T19:06:57Z",
+      "subject": "feat(mesh-4.0): JARVIS Autonomous Intelligence Mesh 4.0 — Colab CU recovery, Kaggle T4x2, Modal Live :3230 & $0 cost ledger (ADR-0019)"
     },
     {
-      "hash": "f76d0b3",
-      "date": "2026-12-06T19:04:04Z",
-      "subject": "chore(memory): verified snapshot and event for codex/jarvis-cloud-desktop merge readiness"
+      "hash": "b3e3742",
+      "date": "2026-12-07T18:17:02Z",
+      "subject": "chore(merge): sync origin/main (PR #9 / 34be65d) cleanly into feat/jarvis-intelligence-mesh-4"
     },
     {
-      "hash": "0f6452a",
-      "date": "2026-12-06T18:56:13Z",
-      "subject": "fix(providers,ci,colab): complete Together AI wiring & proxy allowlist, install python3-pil in CI, point Colab/Modal refs to main"
+      "hash": "c530f5f",
+      "date": "2026-12-07T17:17:41Z",
+      "subject": "feat(autonomy,colab,live,updater): JARVIS Autonomy & Command Center 3.0 (ADR-0018)"
     },
     {
-      "hash": "585e7b2",
-      "date": "2026-12-06T19:40:34+01:00",
-      "subject": "Sync: najnowsza wersja (bez sekretów)"
+      "hash": "141f46e",
+      "date": "2026-12-07T00:15:01Z",
+      "subject": "feat(colab): full tool-calling autonomy and live-voice audio parity with Modal (ADR-0017)"
     },
     {
-      "hash": "99414ac",
-      "date": "2026-12-05T21:30:09+01:00",
-      "subject": "Save JARVIS Cloud Control and Colab progress"
+      "hash": "4044078",
+      "date": "2026-12-06T23:20:01Z",
+      "subject": "feat(voice): voice popup auto-accept clicker and expanded Live autonomy (ADR-0016)"
     },
     {
-      "hash": "bfd7ef6",
-      "date": "2026-12-04T14:14:15Z",
-      "subject": "feat(live): glosowe narzedzie sync_google_keys do odswiezania kluczy z konta Google"
+      "hash": "5bd9b93",
+      "date": "2026-12-06T22:45:16Z",
+      "subject": "feat(permissions): owner UNRESTRICTED zero-click autonomy across UI, desktop, Android & Live Voice (ADR-0015)"
     },
     {
-      "hash": "464d069",
-      "date": "2026-12-04T13:52:44Z",
-      "subject": "fix(live): usun additionalProperties ze schematow narzedzi Gemini Live (WS 1007)"
+      "hash": "b5ff10a",
+      "date": "2026-12-06T22:15:14Z",
+      "subject": "feat(resilience,updater): automatic background updates and multi-layer fault immunity (ADR-0014)"
     },
     {
-      "hash": "d5e12f7",
-      "date": "2026-12-04T13:36:45Z",
-      "subject": "fix(live): resync kluczy Gemini z konta Google przy odrzuconym kluczu"
+      "hash": "dbe7d45",
+      "date": "2026-12-06T21:41:30Z",
+      "subject": "feat(dual-cortex): autonomous Ubuntu 24.04 + Android voice OS control system (ADR-0013)"
     },
     {
-      "hash": "43e088a",
-      "date": "2026-12-04T13:16:37Z",
-      "subject": "feat(live): Gemini Live z auto-sync 8 kluczy Google, rotacja limitow i HUD TTFA"
+      "hash": "34be65d",
+      "date": "2026-12-06T22:13:07+01:00",
+      "subject": "feat(desktop): run Antigravity inside JARVIS with ASUS K53TK QEMU compat + laptop MCP control (#9)"
     },
     {
-      "hash": "ffdee53",
-      "date": "2026-12-04T12:26:08Z",
-      "subject": "feat(live): Gemini Native Audio jako glowny silnik rozmowy + wznawianie sesji i hybrydowe domykanie tur"
+      "hash": "4efd972",
+      "date": "2026-12-06T21:00:44Z",
+      "subject": "feat(desktop): run Antigravity inside JARVIS with ASUS K53TK QEMU compat + laptop MCP control"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-06T20:53:07.203Z",
-      "commit": "55be820ab65bb344c3e72a0c2159425887a17f59",
-      "logPath": "project-memory/reports/logs/secret-scan-20261206T205306Z.log",
+      "finishedAt": "2026-12-07T19:07:03.120Z",
+      "commit": "e9f0c457ed20224c30ab143431c8d3ae737a5076",
+      "logPath": "project-memory/reports/logs/secret-scan-20261207T190702Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
@@ -596,9 +583,9 @@
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-06T20:53:33.291Z",
-      "commit": "55be820ab65bb344c3e72a0c2159425887a17f59",
-      "logPath": "project-memory/reports/logs/lint-20261206T205307Z.log",
+      "finishedAt": "2026-12-07T19:07:30.442Z",
+      "commit": "e9f0c457ed20224c30ab143431c8d3ae737a5076",
+      "logPath": "project-memory/reports/logs/lint-20261207T190703Z.log",
       "summary": {
         "problems": null
       },
@@ -609,12 +596,12 @@
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-06T20:59:28.601Z",
-      "commit": "55be820ab65bb344c3e72a0c2159425887a17f59",
-      "logPath": "project-memory/reports/logs/test-20261206T205333Z.log",
+      "finishedAt": "2026-12-07T19:13:48.896Z",
+      "commit": "e9f0c457ed20224c30ab143431c8d3ae737a5076",
+      "logPath": "project-memory/reports/logs/test-20261207T190730Z.log",
       "summary": {
-        "testFiles": "Test Files  417 passed (417)",
-        "tests": "Tests  3567 passed (3567)"
+        "testFiles": "Test Files  430 passed (430)",
+        "tests": "Tests  3635 passed (3635)"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -623,11 +610,11 @@
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-06T21:00:19.246Z",
-      "commit": "55be820ab65bb344c3e72a0c2159425887a17f59",
-      "logPath": "project-memory/reports/logs/build-20261206T205928Z.log",
+      "finishedAt": "2026-12-07T19:14:41.105Z",
+      "commit": "e9f0c457ed20224c30ab143431c8d3ae737a5076",
+      "logPath": "project-memory/reports/logs/build-20261207T191348Z.log",
       "summary": {
-        "built": "built in 16.43s"
+        "built": "built in 16.42s"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -788,10 +775,66 @@
     ]
   },
   "events": {
-    "total": 83,
-    "valid": 83,
+    "total": 90,
+    "valid": 90,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261207T191500111Z-antigravity-jarvis-intelligence-mesh-4.json",
+        "timestamp": "2026-12-07T19:15:00.111Z",
+        "agent": "antigravity",
+        "taskId": "jarvis-intelligence-mesh-4",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Zmergować PR na main po przeglądzie właściciela, wykonać git pull na ASUS K53TK oraz zalogować CLI colab/kaggle/modal na hoście."
+      },
+      {
+        "file": "project-memory/events/20261207T171656872Z-antigravity-jarvis-command-center-3.json",
+        "timestamp": "2026-12-07T17:16:56.872Z",
+        "agent": "antigravity",
+        "taskId": "jarvis-command-center-3",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Przetestowac synchronizacje colab usage na fizycznym desktopie Ubuntu z zalogowanym google-colab-cli oraz ewentualnie utworzyc PR z galezi feat/jarvis-command-center-3 do main na polecenie wlasciciela."
+      },
+      {
+        "file": "project-memory/events/20261207T001459546Z-antigravity-colab-full-parity-and-unrestricted-tools.json",
+        "timestamp": "2026-12-07T00:14:59.546Z",
+        "agent": "antigravity",
+        "taskId": "colab-full-parity-and-unrestricted-tools",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Opcjonalny test głosowy z żywym tunelem Google Colab GPU i serwerem :3230"
+      },
+      {
+        "file": "project-memory/events/20261206T231954232Z-antigravity-voice-popup-auto-accept-and-live-priority.json",
+        "timestamp": "2026-12-06T23:19:54.232Z",
+        "agent": "antigravity",
+        "taskId": "voice-popup-auto-accept-and-live-priority",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Opcjonalny test manualny na fizycznej maszynie Ubuntu i telefonie Android w sesji Live Voice"
+      },
+      {
+        "file": "project-memory/events/20261206T224502385Z-antigravity-owner-unrestricted-autonomy-and-gdrive-backup.json",
+        "timestamp": "2026-12-06T22:45:02.385Z",
+        "agent": "antigravity",
+        "taskId": "owner-unrestricted-autonomy-and-gdrive-backup",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Przetestować fizyczne działanie trybu UNRESTRICTED na Ubuntu + Android po połączeniu w sieci LAN/Tailscale"
+      },
+      {
+        "file": "project-memory/events/20261206T221423788Z-antigravity-auto-updates-and-fault-immunity.json",
+        "timestamp": "2026-12-06T22:14:23.788Z",
+        "agent": "antigravity",
+        "taskId": "auto-updates-and-fault-immunity",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Przetestować cykl auto-aktualizacji na docelowym pakiecie AppImage / APK po kolejnym wydaniu GitHub Release"
+      },
+      {
+        "file": "project-memory/events/20261206T214120239Z-antigravity-dual-cortex-ubuntu-android.json",
+        "timestamp": "2026-12-06T21:41:20.239Z",
+        "agent": "antigravity",
+        "taskId": "dual-cortex-ubuntu-android",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Przetestować fizyczne parowanie telefonu po LAN/Tailscale i opcjonalnie skonfigurować uinput (--setup-uinput) na docelowym laptopie z sesją Wayland"
+      },
       {
         "file": "project-memory/events/20261206T210030553Z-antigravity-antigravity-k53-laptop.json",
         "timestamp": "2026-12-06T21:00:30.553Z",
@@ -815,68 +858,12 @@
         "taskId": "cloud-control-resume-20261205",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Zalogować laptop i S22 do prywatnego Tailscale, potem sprawdzić Colab, GPU/CU i dostęp telefonu."
-      },
-      {
-        "file": "project-memory/events/20261205T021934561Z-codex-cloud-desktop-systemd-start-stop.json",
-        "timestamp": "2026-12-05T02:19:34.561Z",
-        "agent": "codex",
-        "taskId": "cloud-desktop-systemd-start-stop",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Po autoryzacji zalogować Google Colab i tailnet S22; następnie zweryfikować rzeczywiste GPU/CU i połączenie telefonu."
-      },
-      {
-        "file": "project-memory/events/20261205T021529919Z-codex-cloud-desktop-autostart-and-recovery.json",
-        "timestamp": "2026-12-05T02:15:29.919Z",
-        "agent": "codex",
-        "taskId": "cloud-desktop-autostart-and-recovery",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Po autoryzacji zalogować konto Google w Colab, uruchomić notebook i sparować worker; po konfiguracji Tailscale na laptopie i S22 włączyć prywatny Serve. W spokojnym środowisku osobno ponowić pełny zestaw testów."
-      },
-      {
-        "file": "project-memory/events/20261205T013620065Z-codex-jarvis-cloud-desktop-continuation.json",
-        "timestamp": "2026-12-05T01:36:20.065Z",
-        "agent": "codex",
-        "taskId": "jarvis-cloud-desktop-continuation",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Po uzyskaniu logowania Google uruchomić notebook i sparować worker; po skonfigurowaniu tailnetu uruchomić serve-private; ponowić pełny zestaw w spokojnym środowisku."
-      },
-      {
-        "file": "project-memory/events/20261204T141414540Z-antigravity-voice-sync-google-keys-tool.json",
-        "timestamp": "2026-12-04T14:14:14.540Z",
-        "agent": "antigravity",
-        "taskId": "voice-sync-google-keys-tool",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Zainstalowac APK; powiedziec JARVIS-owi 'odswiez klucze'."
-      },
-      {
-        "file": "project-memory/events/20261204T135243810Z-antigravity-gemini-live-tool-schema-1007.json",
-        "timestamp": "2026-12-04T13:52:43.810Z",
-        "agent": "antigravity",
-        "taskId": "gemini-live-tool-schema-1007",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Zainstalowac nowy APK i sprawdzic Gemini Live na telefonie."
-      },
-      {
-        "file": "project-memory/events/20261204T133644680Z-antigravity-gemini-live-stale-key-resync.json",
-        "timestamp": "2026-12-04T13:36:44.680Z",
-        "agent": "antigravity",
-        "taskId": "gemini-live-stale-key-resync",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Zainstalowac APK i sprawdzic Gemini Live."
-      },
-      {
-        "file": "project-memory/events/20261204T131636283Z-antigravity-gemini-live-api-and-hud-integration.json",
-        "timestamp": "2026-12-04T13:16:36.283Z",
-        "agent": "antigravity",
-        "taskId": "gemini-live-api-and-hud-integration",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Zainstalowac nowy APK i sprawdzic plakietke Gemini Live oraz TTFA na telefonie."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261206T210030553Z-antigravity-antigravity-k53-laptop.json",
-    "text": "Otworzyć PR feat/antigravity-k53-laptop -> main i zweryfikować CI (Tests + Build Ubuntu)"
+    "from": "project-memory/events/20261207T191500111Z-antigravity-jarvis-intelligence-mesh-4.json",
+    "text": "Zmergować PR na main po przeglądzie właściciela, wykonać git pull na ASUS K53TK oraz zalogować CLI colab/kaggle/modal na hoście."
   },
   "decisions": [
     {
@@ -938,8 +925,43 @@
       "file": "project-memory/decisions/ADR-0012-staged-readiness-gate-and-zero-key-ai.md",
       "title": "ADR-0012: Wieloetapowa Bramka Gotowości (`ReadinessGate`), blokada niepodpiętych modułów i bezkluczowe wbudowane AI",
       "status": "proposed"
+    },
+    {
+      "file": "project-memory/decisions/ADR-0013-dual-cortex-ubuntu-android.md",
+      "title": "ADR-0013: JARVIS Dual-Cortex — Autonomiczny Głosowy System Operacyjny (Ubuntu 24.04 + Android)",
+      "status": "proposed"
+    },
+    {
+      "file": "project-memory/decisions/ADR-0014-auto-updates-and-fault-immunity.md",
+      "title": "ADR-0014: Automatyczne Aktualizacje w Tle i Wielowarstwowa Tarcza Odporności (Fault Immunity)",
+      "status": "proposed"
+    },
+    {
+      "file": "project-memory/decisions/ADR-0015-owner-unrestricted-autonomy.md",
+      "title": "ADR-0015 — Tryb Pełnych Uprawnień Właściciela (`UNRESTRICTED` / Zero-Click)",
+      "status": "proposed"
+    },
+    {
+      "file": "project-memory/decisions/ADR-0016-voice-popup-auto-accept-and-live-priority.md",
+      "title": "ADR-0016 — Głosowy Auto-Klikacz Okienek („Potwierdzam → Akceptuj”) i Priorytet Rozmowy na Żywo",
+      "status": "proposed"
+    },
+    {
+      "file": "project-memory/decisions/ADR-0017-colab-full-parity-and-unrestricted-tools.md",
+      "title": "ADR-0017 — Równoważność Google Colab GPU z Modalem (Pełne Narzędzia i Rozmowa `:3230`)",
+      "status": "proposed"
+    },
+    {
+      "file": "project-memory/decisions/ADR-0018-jarvis-autonomy-and-command-center-3.md",
+      "title": "ADR-0018 — JARVIS Autonomy & Command Center 3.0",
+      "status": "proposed"
+    },
+    {
+      "file": "project-memory/decisions/ADR-0019-jarvis-autonomous-intelligence-mesh-4.md",
+      "title": "ADR-0019 — JARVIS Autonomous Intelligence Mesh 4.0",
+      "status": "proposed"
     }
   ],
   "failedAttempts": 9,
-  "integrity": "b0f625f1ebcfd634642cda8490249cd047bf49188f2a3e6a33d109bae1120b38"
+  "integrity": "41658eae10e5f0ebcacb0dfb41e85d995d4b931812a3c64ba4051cf01d0a8bbf"
 }

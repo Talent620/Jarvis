@@ -13,6 +13,17 @@
 import { setLevel } from "./audioLevel";
 import { desktop } from "./desktop";
 import { micAudioConstraints } from "./mic";
+import { store } from "./store";
+import {
+  collectLocalPeerTelemetry,
+  handleLocalPeerRpcRequest,
+  publishDualCortexHandoff,
+  publishDualCortexState,
+  publishDualCortexStep,
+  type DualCortexDropItem,
+  type DualCortexStateSnapshot,
+  type DualCortexStepEvent,
+} from "./dualCortexClient";
 
 export type LiveMode = "auto" | "fast" | "smart" | "deep";
 export type LivePersona = "natural" | "polymath" | "engineer" | "mentor";
@@ -476,6 +487,7 @@ export class JarvisLiveClient {
   private captureInFlight = false;
   private reconnectAttempts = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private peerSyncTimer: ReturnType<typeof setInterval> | null = null;
   private mode: LiveMode = "auto";
   private persona: LivePersona = "natural";
   private transcript: LiveTranscriptItem[] = [];
@@ -569,7 +581,8 @@ export class JarvisLiveClient {
     const tok = await this.ensureAuthToken();
     if (this.closed) return;
     const wsBase = this.baseUrl.replace(/^http/i, "ws");
-    const wsUrl = `${wsBase}/ws/live?token=${encodeURIComponent(tok)}&sessionId=${encodeURIComponent(this.sessionId)}&persona=${encodeURIComponent(this.persona)}`;
+    const effectiveAutonomy = store.settings.requireConsentAlways === true ? "STANDARD" : (store.settings.autonomyProfile || "STANDARD");
+    const wsUrl = `${wsBase}/ws/live?token=${encodeURIComponent(tok)}&sessionId=${encodeURIComponent(this.sessionId)}&persona=${encodeURIComponent(this.persona)}&autonomy=${encodeURIComponent(effectiveAutonomy)}`;
 
     return new Promise<void>((resolve, reject) => {
       let settled = false;
@@ -579,7 +592,23 @@ export class JarvisLiveClient {
 
       ws.onopen = () => {
         this.reconnectAttempts = 0;
+        const currentAutonomy = store.settings.requireConsentAlways === true ? "STANDARD" : (store.settings.autonomyProfile || "STANDARD");
         ws.send(JSON.stringify({ type: "config", mode: this.mode, persona: this.persona, muted: this.muted }));
+        ws.send(JSON.stringify({ type: "set_autonomy", autonomyProfile: currentAutonomy }));
+        void collectLocalPeerTelemetry().then((tele) => {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: "peer_hello", peerId: `${tele.role}_${this.sessionId}`, ...tele }));
+          }
+        }).catch(() => {});
+        if (this.peerSyncTimer) clearInterval(this.peerSyncTimer);
+        this.peerSyncTimer = setInterval(() => {
+          if (ws.readyState !== WebSocket.OPEN) return;
+          void collectLocalPeerTelemetry().then((tele) => {
+            if (ws.readyState === WebSocket.OPEN) {
+              ws.send(JSON.stringify({ type: "peer_state_sync", ...tele }));
+            }
+          }).catch(() => {});
+        }, 15_000);
         void this.startAudioCapture().catch((err) => {
           this.callbacks.onState("listening", `Mikrofon niedostępny (${err instanceof Error ? err.message : "brak uprawnień"}) — możesz wpisywać polecenia na dole.`);
         });
@@ -599,6 +628,10 @@ export class JarvisLiveClient {
       };
 
       ws.onclose = () => {
+        if (this.peerSyncTimer) {
+          clearInterval(this.peerSyncTimer);
+          this.peerSyncTimer = null;
+        }
         this.flushPlayback();
         if (this.closed) {
           this.updateDiag({ connection: "disconnected" });
@@ -844,6 +877,36 @@ export class JarvisLiveClient {
         break;
       }
 
+      case "cortex_state":
+        if (msg.state) publishDualCortexState(msg.state as DualCortexStateSnapshot);
+        break;
+
+      case "cortex_step":
+        publishDualCortexStep({
+          phase: String(msg.phase || "step"),
+          kind: String(msg.kind || ""),
+          detail: String(msg.detail || ""),
+          ok: msg.ok !== false,
+          at: Number(msg.at || Date.now()),
+        } satisfies DualCortexStepEvent);
+        break;
+
+      case "cortex_handoff_received":
+        if (msg.item) publishDualCortexHandoff(msg.item as DualCortexDropItem);
+        break;
+
+      case "peer_rpc_request": {
+        const reqId = String(msg.requestId || "");
+        const action = String(msg.action || "");
+        const args = (msg.args && typeof msg.args === "object") ? (msg.args as Record<string, unknown>) : {};
+        void handleLocalPeerRpcRequest(action, args).then((result) => {
+          if (this.ws?.readyState === WebSocket.OPEN && reqId) {
+            this.ws.send(JSON.stringify({ type: "peer_rpc_result", requestId: reqId, result }));
+          }
+        });
+        break;
+      }
+
       case "error":
         this.callbacks.onState("error", String(msg.message || "Błąd silnika JARVIS Live."));
         break;
@@ -995,6 +1058,13 @@ export class JarvisLiveClient {
     }
   }
 
+  syncAutonomyProfile(profile: string): void {
+    const clean = store.settings.requireConsentAlways === true ? "STANDARD" : String(profile || "STANDARD").trim().toUpperCase();
+    if (this.ws?.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify({ type: "set_autonomy", autonomyProfile: clean }));
+    }
+  }
+
   sendBargeIn(): void {
     this.flushPlayback();
     this.activeTurnId += 1;
@@ -1051,6 +1121,10 @@ export class JarvisLiveClient {
 
   disconnect(): void {
     this.closed = true;
+    if (this.peerSyncTimer) {
+      clearInterval(this.peerSyncTimer);
+      this.peerSyncTimer = null;
+    }
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;

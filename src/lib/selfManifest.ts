@@ -27,8 +27,8 @@ export const JARVIS_MODULES = [
   "JARVIS FORGE + AUTOPILOT ORCHESTRATOR (Jedno polecenie zero-config: Adaptive Intelligence, dynamiczne zespoły, 14 darmowych/lokalnych modeli 0 USD, git worktree, pamięć projektu/ADR, bramka zgody waiting_approval, testy, cross-model review, checkpointy i rollback)",
   "JARVIS FLOW — Reżyser Skupienia (100% offline sprinty 15/25/45 min, Parking Myśli → 1-klik Zadanie/Notatka, proceduralny Web Audio generator dźwięku, Momentum & debrief)",
   "JARVIS ANIOŁ STRÓŻ & KOMPAS ŻYCIA (4. tryb duszy Anioł Stróż, 7 Filarów Charakteru z radarem SVG, Przymierze ze Sobą w protokole Zero-Wstydu, Skarbiec Zwycięstw, Kapsuły Czasu, Poranny Kompas / Wieczorne Lustro, Oddech 4-4-6, Tarcza Kryzysowa — 100% prywatnie offline)",
-  "Centrum Aktualizacji 1-Klik (Topbar + ⌘K + natywny downloader Electron z paskiem postępu %, weryfikacją SHA256, auto chmod +x dla AppImage oraz katalog Ubuntu .AppImage/.deb, Windows .exe i Android APK/OTA)",
-  "Uniwersalny Doktor Błędów & Samonaprawa w Locie (33 klasy błędów, karty naprawcze 1-klik ErrorRemedyCard, auto-kompresja kontekstu 413, fallback bez tools oraz instrukcje obejścia dla agenta)",
+  "Centrum Aktualizacji 1-Klik & Auto-Aktualizacje w Tle (ETag 304, atomowa podmiana Ubuntu AppImage z kopią .bak, SHA256 TOCTOU, Windows .exe, Android APK Safe + anti-brick OTA i bramka bezczynności)",
+  "Uniwersalny Doktor Błędów, Tarcza Odporności & Samonaprawa w Locie (faultShield, auto-recovery ChunkLoadError, kwarantanna JSON .bak, ochrona Electron/Node, 35 klas błędów, ErrorRemedyCard, auto-kompresja 413 i fallback bez tools)",
   "Silnik Głębokiej Mądrości & Arsenał Polimatyczny (12 soczewek epistemicznych, detektor pułapek poznawczych, 66 modeli mentalnych, Macierz Decyzji EV, Kalkulator Finansowy/VAT/Kredytowy, Konwerter 45+ jednostek i stref, Walidator NIP/REGON/PESEL/IBAN, Inspektor JWT/SHA-256/Cron/Regex, Audytor Umów, Playbook Negocjacji, Tutor Feynmana, Checklisty i Biorytm)",
   "SYMBIONT Faza 1: Ghost AR & Foveated Perception (przezroczysty celownik AR X11/Windows + Wayland fallback, percepcja deiktyczna 384×384 px pod kursorem, tarcza poufnych okien)",
   "JARVIS HORIZON OS & Galaktyka 3D (Spatial Command Center, Live Split-View, interaktywny graf wiedzy 3D, Centrum Integracji i Autonomii)",
@@ -37,6 +37,9 @@ export const JARVIS_MODULES = [
   "Dysk Google — Prywatna Baza Wiedzy JARVIS (listowanie, wyszukiwanie, odczyt Docs/Sheets/TXT/MD i szybki lokalny cache RAG)",
   "Bi-Temporal Core Memory + MCP Bridge",
   "Antigravity K53 w JARVIS (emulacja QEMU dla CPU bez AVX/AES/PCLMULQDQ jak ASUS K53TK + limit RAM + sterowanie laptopem MCP jarvis-laptop)",
+  "JARVIS Dual-Cortex (autonomiczne sterowanie Ubuntu 24.04 Wayland/X11/AT-SPI2/DBus/PipeWire + Android WS Peer RPC/ADB, wspólny schowek/transfer i korekta kursu Barge-In)",
+  "JARVIS Command Center 3.0 (AutonomousSupervisor SAFE/OPERATOR/AUTONOMOUS, EngineManager 9 silników, prawdziwe CLI saldo Google Colab Compute Units, Live Command Center, Auto Update 3.0 & Rollback)",
+  "JARVIS Autonomous Intelligence Mesh 4.0 (naprawa CU Colab per GPU + sesje testowe, Kaggle T4×2 batch 30h/tydz., 11 dostawców + 10-rolny router benchmarkowy, GlobalCostLedger $0 domyślnie i separacja kredytów Modal, SessionCoordinator z bezszwową zmianą na granicy tury i przywróconym Modal Live full-duplex)",
 ] as const;
 
 export interface JarvisSelfManifest {
@@ -60,7 +63,7 @@ export interface JarvisSelfManifest {
   };
   soul: {
     personalityMode: PersonalityMode;
-    autonomyProfile: "STANDARD" | "OPERATOR" | "FULL";
+    autonomyProfile: "STANDARD" | "OPERATOR" | "FULL" | "UNRESTRICTED";
   };
   silenceBudget: {
     usedToday: number;
@@ -136,7 +139,14 @@ export function buildSelfManifest(toolNames: string[] = []): JarvisSelfManifest 
     },
     soul: {
       personalityMode: (s.personalityMode || "AUTO") as PersonalityMode,
-      autonomyProfile: s.autonomyProfile === "FULL" ? "FULL" : s.autonomyProfile === "OPERATOR" ? "OPERATOR" : "STANDARD",
+      autonomyProfile:
+        s.autonomyProfile === "UNRESTRICTED"
+          ? "UNRESTRICTED"
+          : s.autonomyProfile === "FULL"
+            ? "FULL"
+            : s.autonomyProfile === "OPERATOR"
+              ? "OPERATOR"
+              : "STANDARD",
     },
     silenceBudget: {
       usedToday: budget.usedToday,
@@ -196,7 +206,7 @@ const ALLOWED_VOICE_MODES = new Set<VoiceMode>(["system", "gemini", "eleven", "o
 const ALLOWED_PERSONALITIES = new Set<PersonalityMode>(["AUTO", "BOJOWY", "KUMPEL", "ANIOL_STROZ", "ADWOKAT_DIABLA"]);
 const ALLOWED_ELEVEN_MODELS = new Set(["eleven_flash_v2_5", "eleven_multilingual_v2"]);
 const ALLOWED_OPENAI_TTS_MODELS = new Set(["gpt-4o-mini-tts", "tts-1", "tts-1-hd"]);
-const ALLOWED_AUTONOMY = new Set(["STANDARD", "OPERATOR", "FULL"]);
+const ALLOWED_AUTONOMY = new Set(["STANDARD", "OPERATOR", "FULL", "UNRESTRICTED"]);
 const ALLOWED_COLAB_VOICES = new Set(["pl-PL-MarekNeural", "pl-PL-ZofiaNeural"]);
 const ALLOWED_COLAB_GPUS = new Set(["AUTO", "L4", "A100", "T4", "H100"]);
 const ALLOWED_LIVE_MODES = new Set(["auto", "fast", "smart", "deep"]);
@@ -219,7 +229,7 @@ export interface SettingsUpdatePatch {
   geminiVoice?: string;
   personalityMode?: PersonalityMode;
   voiceModeProtocol?: boolean;
-  autonomyProfile?: "STANDARD" | "OPERATOR" | "FULL";
+  autonomyProfile?: "STANDARD" | "OPERATOR" | "FULL" | "UNRESTRICTED";
   ghostArEnabled?: boolean;
   colabTtsVoice?: "pl-PL-MarekNeural" | "pl-PL-ZofiaNeural";
   colabAutoStart?: boolean;
@@ -404,8 +414,8 @@ export function validateAndApplyJarvisSettings(
   }
   if ("autonomyProfile" in patch && patch.autonomyProfile !== undefined) {
     const ap = String(patch.autonomyProfile).trim().toUpperCase();
-    if (!ALLOWED_AUTONOMY.has(ap)) errors.push(`Nieznany profil autonomii: ${ap} (dozwolone: STANDARD, OPERATOR, FULL).`);
-    else stage("autonomyProfile", ap as "STANDARD" | "OPERATOR" | "FULL", "autonomyProfile");
+    if (!ALLOWED_AUTONOMY.has(ap)) errors.push(`Nieznany profil autonomii: ${ap} (dozwolone: STANDARD, OPERATOR, FULL, UNRESTRICTED).`);
+    else stage("autonomyProfile", ap as "STANDARD" | "OPERATOR" | "FULL" | "UNRESTRICTED", "autonomyProfile");
   }
   if ("ghostArEnabled" in patch && patch.ghostArEnabled !== undefined) {
     if (typeof patch.ghostArEnabled !== "boolean") errors.push("Pole ghostArEnabled musi być wartością logiczną (true/false).");

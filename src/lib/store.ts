@@ -210,20 +210,45 @@ const defaultSettings: Settings = {
   colabActiveRuntimeName: "",
   colabActiveSessionName: "",
   colabIdleStopMinutes: 45,
+  autoUpdate: true,
+  autoUpdateMode: "auto",
 };
 
 export function uid(): string {
   return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 }
 
-function read<T>(key: string, fallback: T): T {
+/** Odczyt JSON odporny na uszkodzenie (kwarantanna .corrupt + odzysk z kopii .bak). */
+export function readResilientJson<T>(key: string, fallback: T): T {
+  const safeParseObject = (rawText: string | null): Record<string, unknown> | null => {
+    if (!rawText) return null;
+    try {
+      const parsed = JSON.parse(rawText) as unknown;
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+      return parsed as Record<string, unknown>;
+    } catch {
+      return null;
+    }
+  };
+  let raw: string | null = null;
   try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return fallback;
-    return { ...fallback, ...JSON.parse(raw) } as T;
+    raw = localStorage.getItem(key);
   } catch {
     return fallback;
   }
+  if (!raw) return fallback;
+  const parsed = safeParseObject(raw);
+  if (parsed) return { ...fallback, ...parsed } as T;
+  try { localStorage.setItem(`${key}.corrupt`, raw.slice(0, 65536)); } catch { /* ignore */ }
+  try {
+    const bak = safeParseObject(localStorage.getItem(`${key}.bak`));
+    if (bak) return { ...fallback, ...bak } as T;
+  } catch { /* ignore */ }
+  return fallback;
+}
+
+function read<T>(key: string, fallback: T): T {
+  return readResilientJson(key, fallback);
 }
 
 /**
@@ -267,12 +292,37 @@ export function isStorageFull(): boolean {
   return storageFull;
 }
 function write(key: string, value: unknown): void {
+  const serialized = JSON.stringify(value);
+  if (key === SETTINGS_KEY) {
+    try {
+      const prev = localStorage.getItem(key);
+      if (prev && prev !== serialized) {
+        const parsedPrev = JSON.parse(prev) as unknown;
+        if (parsedPrev && typeof parsedPrev === "object" && !Array.isArray(parsedPrev)) {
+          localStorage.setItem(`${key}.bak`, prev);
+        }
+      }
+    } catch { /* ignore */ }
+  }
   try {
-    localStorage.setItem(key, JSON.stringify(value));
+    localStorage.setItem(key, serialized);
     storageFull = false;
   } catch (e) {
     const quota = e instanceof Error && (e.name === "QuotaExceededError" || /quota/i.test(e.message));
     if (quota) {
+      // Spróbuj odzyskać miejsce z ulotnych kluczy cache zanim zablokujemy zapis.
+      let freedOk = false;
+      try {
+        for (const evictKey of ["jarvis.update.releaseCache.v1", "jarvis.settings.v2.corrupt", "jarvis.data.v2.corrupt"]) {
+          localStorage.removeItem(evictKey);
+        }
+        localStorage.setItem(key, serialized);
+        freedOk = true;
+        storageFull = false;
+      } catch {
+        freedOk = false;
+      }
+      if (freedOk) return;
       storageFull = true;
       const now = Date.now();
       if (now - lastQuotaWarn > 300_000) { // ponów co ~5 min, nie tylko raz na sesję
@@ -518,6 +568,19 @@ export class Store {
       } while (this.flushDirty); // ktoś zmienił dane w trakcie flusha → przebieg jeszcze raz
     } finally {
       this.flushing = false;
+    }
+  }
+
+  /** Natychmiastowy zapis oczekujących kolekcji do IndexedDB (np. przed auto-restartem/aktualizacją). */
+  async flushNow(): Promise<void> {
+    if (this.idbFlushTimer) {
+      clearTimeout(this.idbFlushTimer);
+      this.idbFlushTimer = null;
+      await this.flushIdb();
+      return;
+    }
+    while (this.flushing) {
+      await new Promise((r) => setTimeout(r, 15));
     }
   }
 

@@ -5,6 +5,54 @@ Format wg [Keep a Changelog]. Sekcja „Unreleased" = bieżący branch
 
 ## [Unreleased]
 
+### JARVIS Autonomy & Command Center 3.0 (ADR-0018)
+- **Zunifikowany `JARVIS COMMAND CENTER 3.0` (`src/components/JarvisCommandCenter.tsx`, `src/styles/commandCenter.css`):**
+  - Jeden ekran dowodzenia łączący `AutonomousSupervisor` (`SAFE` / `OPERATOR` / `AUTONOMOUS`, globalne `STOP` / `PAUZA` / `WZNÓW`, zachowany `RiskGuard`, `Smart CU Saver`, pamięć ostatnich sprawnych modeli i dziennik akcji), centralny `EngineManager` dla 9 silników (`colab`, `modal`, `gemini-live`, `ollama`, `jarvis-live`, `whisper-stt`, `tts`, `forge`, `antigravity`), telemetrię salda Google Colab Compute Units z 11-etapowym auto-launcherem oraz `Auto Update 3.0`.
+- **Prawdziwe saldo Compute Units z `colab usage` (`electron/colab-auto.cjs`, `src/lib/colabTelemetry.ts`, `colabAutoLauncher.ts`):**
+  - Integracja z oficjalnym Google Colab CLI `colab usage` oraz `colab sessions` przez bezpieczne `execFile` bez powłoki (z usuwaniem ANSI i redakcją tokenów), rozróżnienie źródeł `CLI` / `Ręczna kalibracja` / `Estymacja` / `UNKNOWN`, wyliczanie pozostałych godzin wyłącznie z realnej stawki `CU/h` (zero zmyślonych stawek GPU), alarmy progowe `25%` / `15%` / `10%`, opcjonalny auto-stop GPU oraz odzyskiwanie utraconego tunelu z weryfikacją rzeczywistej odpowiedzi modelu (`/v1/chat/completions`).
+- **Live Command Center HUD (`src/components/LiveOverlay.tsx`, `src/lib/engineManager.ts`):**
+  - Ścisła separacja ról (`Audio ≠ Mózg AI ≠ STT ≠ TTS` — `Gemini Live` nigdy nie przypisuje odpowiedzi do Colaba), 9 przycisków szybkich akcji, bezpieczna kolejka przełączania modelu na granicy tury oraz nienaruszone przerywanie głosem (`BargeInController`).
+- **Auto Update 3.0 & Rollback (`electron/updater-native.cjs`, `src/lib/updater.ts`, `autoUpdater.ts`, `liveUpdate.ts`, `UpdateModal.tsx`):**
+  - Obsługa trybów `"auto" | "stage" | "notify"`, pełna weryfikacja SHA-256 i ochrona TOCTOU, jawnie potwierdzana instalacja `.deb` przez `pkexec`, wykrywanie `requiresFullApk` (`minNativeBuild`) oraz atomowy rollback `.AppImage.bak` i OTA (`rollbackLiveUpdateToBuiltin`).
+
+### Równoważność Google Colab GPU z Modalem & Pełne Narzędzia (ADR-0017)
+- **Odblokowane wywoływanie narzędzi AI (`tool_calls`) dla Google Colab (`src/lib/toolSelector.ts`, `src/lib/brain.ts`, `src/lib/providers/openai.ts`):**
+  - Usunięto twarde `tools = []` dla zapytań kierowanych do Google Colab GPU: nowa funkcja `selectToolsForColabGpu` przekazuje do `64` dopasowanych intencją narzędzi (m.in. `voice_confirm_popup`, `dual_cortex_execute`, `antigravity_k53_run`, `system_terminal`, `add_task`, `gmail_send`), zostawiając `0` narzutu dla luźnych powitań i zwykłej rozmowy oraz automatycznie ponawiając bez `tools`, gdy model bez cenzury (`uncensored`) na vLLM nie wspiera szablonu narzędzi.
+- **Natywne audio i mniejsze opóźnienia Colaba w serwerze Full-Duplex `:3230` (`live-voice/`):**
+  - `live-voice/server.mjs`, `asr.mjs`, `tts.mjs` i `llm.mjs` wykorzystują teraz aktywne `/v1/audio/transcriptions` (`colab_whisper_gpu`), `/v1/audio/speech` (`colab_remote_tts` + dekodowanie MP3 przez `ffmpeg` i barge-in), nagłówek `X-Colab-Token` oraz `enable_thinking: false` dla modeli Qwen3.
+
+### Głosowy Auto-Klikacz Okienek („Potwierdzam → Akceptuj”) & Rozmowa na Żywo (ADR-0016)
+- **Zatwierdzanie dowolnych wyskakujących okien głosem (`src/lib/voicePopupClicker.ts`, `voiceConsent.ts`, `PermissionDialog.tsx`, `LiveOverlay.tsx`, `Dual-Cortex`):**
+  - Słowa *„potwierdzam”*, *„akceptuj”*, *„akcept”*, *„zatwierdź”*, *„zaakceptuj”* zamykają i zatwierdzają zarówno wewnętrzne okna JARVISA (`PermissionDialog`, `OMNI-PILOT`, `Sentinel`, `:3230`), jak i zewnętrzne komunikaty systemowe Ubuntu (`AT-SPI2`) oraz Androida (`Accessibility` / `ADB`) — z bezwzględnym zachowaniem blokady `RiskGuard` na hasła i Polkit.
+  - W otwartej Rozmowie na Żywo (`LiveOverlay`) rozpoznawanie zgody przebiega bez konfliktu dwóch mikrofonów, a `Gemini Live` na pulpicie zyskuje narzędzie `voice_confirm_popup` oraz pełny dostęp do `dual_cortex_execute`, `antigravity_k53_run`, `system_terminal`, `desktop_hotkey`, `desktop_type` i `desktop_click`.
+
+### Tryb Pełnych Uprawnień Właściciela (`UNRESTRICTED` / Zero-Click, ADR-0015)
+- **Zero klikania „Akceptuj” w całym ekosystemie (`src/lib/permissions.ts`, `src/main.tsx`, `omniPilot.ts`, `foveatedPerception.ts`, `omniSentinel.ts`, `electron/main.cjs`):**
+  - Dodano czwarty profil autonomii **`UNRESTRICTED`** (włączany jednorazowo przy starcie przez `ensureOwnerDefaultAutonomy()` z zachowaniem ręcznego przełącznika `Standard → Operator → ⚡ A→Z → 🔓 MAX` na górnym pasku i w Ustawieniach).
+  - Narzędzia czatu, terminal/Workspace/MCP, Forge Autopilot, Antigravity K53, pulpit `OMNI-PILOT`/`SYMBIONT`/`Sentinel`, Android (`SMS`/`połączenia`/`UI`), schowek/powiadomienia/ekran w Electronie oraz serwer `JARVIS Live Voice` + `Dual-Cortex` (`JARVIS_UNRESTRICTED_AUTONOMY=1`, WS `set_autonomy`) wykonują polecenia od razu bez wyskakujących okienek zgody i głosowego „powiedz tak, potwierdzam” — z pełnym logiem w `AuditLog`.
+  - Nieusuwalne bezpieczniki (Safety Floor) nadal chronią pola haseł (`isPassword` / `[PASSWORD_BLOCKED]`), numery alarmowe (`112`/`999`) i płatne SMS-y skrócone oraz blokują samoczynną zmianę adresów API z promptu LLM.
+
+### Automatyczne Aktualizacje w Tle & Wielowarstwowa Tarcza Odporności (Fault Immunity)
+- **Autonomiczne aktualizacje (`src/lib/autoUpdater.ts`, `updater.ts`, `liveUpdate.ts`, `electron/updater-native.cjs`):**
+  - Sprawdzanie wydań co 30 minut z `ETag` (`304 Not Modified`), tarczą anty-rate-limit (`403`/`429`) i obejściem webowych ograniczeń CORS przez natywny most Electrona (`fetchReleaseJson`).
+  - Natywny downloader Electron automatycznie pobiera sumę `SHA-256` z manifestu platformy (`linux.json`, `windows.json`, `bundle.json`), sprawdza ją ponownie tuż przed uruchomieniem (ochrona TOCTOU) i na Linuksie potrafi atomowo podmienić aktywny `.AppImage` (weryfikacja nagłówka ELF `\x7fELF` + kopia zapasowa `.bak`).
+  - Koordynator w tle respektuje aktywność użytkownika (`isJarvisIdleForUpdate`) i zrzuca stan przez `store.flushNow()`, a w Android OTA chroni przed pętlą uszkodzonej paczki (`OTA_FAILED_KEY`).
+  - W `./scripts/jarvis-dual-cortex.sh` dodano bezpieczną komendę `--update` (wymagającą czystego drzewa Git przed `git pull --ff-only && npm ci && npm run build`).
+- **Odporność całego systemu (`src/lib/faultShield.ts`, `store.ts`, `errorDoctor.ts`, `electron/main.cjs`, demony Node):**
+  - Globalna tarcza filtruje szum `AbortError` / `ResizeObserver`, automatycznie odświeża wygasłe chunki (`ChunkLoadError` / `vite:preloadError`) z blokadą pętli 45 s oraz resetuje bezpiecznik dostawców AI przy serii błędów sieci.
+  - `Store`: kwarantanna uszkodzonego JSON w `localStorage` (`.corrupt`), odzyskiwanie z kopii `.bak`, zwalnianie ulotnych cache przy `QuotaExceededError` oraz synchroniczne `flushNow()`.
+  - Electron `main.cjs` zyskał rotowany `crash-shield.log` z redakcją sekretów, obsługę `render-process-gone` i `did-fail-load`, a serwery `live-voice`, `forge` i `site-os` chronią proces przed `clientError` i błędami zerwanych gniazd (`EPIPE` / `ECONNRESET`).
+
+### JARVIS Dual-Cortex — Autonomiczny Głosowy System Operacyjny (Ubuntu 24.04 + Android)
+- **Kora Ubuntu (`live-voice/dual-cortex/ubuntu-driver.mjs` + Wayland `electron/desktop-pilot.cjs`):**
+  - 4-warstwowa kaskada adaptacyjna dla Ubuntu 24.04 (Wayland i X11): `systemd --user` / `journalctl` / diagnostyka błędów, `AT-SPI2` (`grab_focus`, `do_action`, `password text` / Polkit RiskGuard), `wtype` / `ydotool` / `xdotool`, `wl-clipboard` / `xclip`, `wpctl` PipeWire / `pactl` (w tym przełączanie na słuchawki Bluetooth i wyciszanie mikrofonu) oraz wyszukiwanie i uruchamianie ostatnio edytowanych projektów z dysku.
+- **Kora Android (`live-voice/dual-cortex/android-bridge.mjs`):**
+  - Dwutorowy most: WebSocket Peer RPC (`peer_hello`, `peer_state_sync`, `peer_rpc_request`, `cortex_handoff_received`) dla telefonu APK / PWA po Wi-Fi / Tailscale oraz natywny fallback USB/Wireless `adb` z parserem XML `parseAndroidUiAutomatorXml` maskującym hasła jako `[PASSWORD_BLOCKED]`.
+- **Wspólna Świadomość Sytuacyjna, Polski Resolver Deiktyczny i Korekta Kursu w Locie (`world-state.mjs`, `executor.mjs`):**
+  - Wspólny graf stanu + kolejka transferu `sharedDrop` (`/api/cortex/*`), deterministyczne rozpoznawanie zaimków (*„ogarnij ten błąd co wyskoczył na Ubuntu”*, *„przerzuć to co mam teraz otwarte na kompie na telefon”*, *„znajdź w plikach ten ostatni projekt i odpal go”*, *„odpisz mu na WhatsAppie, że zaraz będę”*), korekta kursu Barge-In w locie (*„czekaj, nie to okno, to drugie”*) i twarda bramka potwierdzenia RiskGuard.
+- **Kokpit `DualCortexCockpit.tsx`, tryb słuchawek Bluetooth (`MediaSession` + `WakeLock`), usługa `systemd --user` i starter:**
+  - `./scripts/jarvis-dual-cortex.sh` (`npm run dual-cortex`) oraz `deploy/systemd/jarvis-dual-cortex.service`.
+
 ### Antigravity K53 w JARVIS + Sterowanie Laptopem (MCP `jarvis-laptop`)
 - **Uruchamianie Google Antigravity CLI (`agy`) wewnątrz JARVIS-a na ASUS K53TK i Linux Desktop:**
   - `electron/antigravity-k53.cjs` + `scripts/agy-compat-wrapper.sh`: automatyczna detekcja brakujących flag CPU (`pclmulqdq`, `aes`, `avx` na AMD A6-3420M), bezpieczne owinięcie `agy -> agy.real` pod `qemu-x86_64`, limit pamięci `GOMEMLIMIT=768MiB`, `GOGC=50`, blokada `AGY_CLI_DISABLE_AUTO_UPDATE=true`, strażnik RAM (300 MB) i limit 2 równoległych sesji, naprawa `antigravity-cli-daemon.service` oraz strumieniowanie wyjścia na żywo do UI JARVIS-a.

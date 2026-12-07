@@ -35,7 +35,7 @@ MODAL_BRAIN_PRESETS: dict[str, dict[str, str | int | None]] = {
         "gpu": "L4",
         "quant": "awq",
         "tool_parser": "hermes",
-        "max_len": 24576,
+        "max_len": 8192,
     },
     "dolphin-24b-uncensored": {
         "model": "dphn/Dolphin-Mistral-24B-Venice-Edition",

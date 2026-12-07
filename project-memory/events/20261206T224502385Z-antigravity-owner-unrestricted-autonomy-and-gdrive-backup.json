@@ -1,0 +1,106 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-06T22:45:02.385Z",
+  "taskId": "owner-unrestricted-autonomy-and-gdrive-backup",
+  "agent": "antigravity",
+  "branch": "feat/dual-cortex-voice-os",
+  "startCommit": "b5ff10a",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Wdrożono profil pełnych uprawnień właściciela UNRESTRICTED (zero klikania Akceptuj w UI, pulpicie, Androidzie, Electronie, Live Voice i Dual-Cortex z zachowaniem blokady haseł i 112), zweryfikowano pełny pakiet testów i przygotowano zapis stanu w pamięci oraz na Google Drive",
+  "changedFiles": [
+    "HANGELOG.md",
+    "deploy/systemd/jarvis-dual-cortex.service",
+    "electron/local-live.cjs",
+    "electron/main.cjs",
+    "live-voice/dual-cortex/executor.mjs",
+    "live-voice/server.mjs",
+    "project-memory/CURRENT_STATE.json",
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/decisions/ADR-0015-owner-unrestricted-autonomy.md",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "project-memory/reports/test.json",
+    "scripts/jarvis-dual-cortex.sh",
+    "src/App.tsx",
+    "src/components/LiveOverlay.tsx",
+    "src/components/PermissionDialog.tsx",
+    "src/components/Settings.tsx",
+    "src/lib/changelog.ts",
+    "src/lib/dualCortexClient.ts",
+    "src/lib/foveatedPerception.ts",
+    "src/lib/jarvisLiveClient.ts",
+    "src/lib/omniPilot.ts",
+    "src/lib/omniSentinel.ts",
+    "src/lib/permissions.ts",
+    "src/lib/selfManifest.ts",
+    "src/lib/tools.ts",
+    "src/lib/voiceLoop.ts",
+    "src/main.tsx",
+    "src/types.ts",
+    "tests/ownerUnrestrictedAutonomy.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npm run memory:check",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "PASS",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "b5ff10aa934bfff02c041f6f775a7274c8011ed5",
+      "reportDigest": "33ea2c794d65b813aade77793dc703bc1d2684dca7dc168c69d15d6e5164e2b9",
+      "finishedAt": "2026-12-06T22:37:15.566Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "b5ff10aa934bfff02c041f6f775a7274c8011ed5",
+      "reportDigest": "4af1c97c20338b7c0b522a668fd215f7654d2d7c04c97d91892a3cb97a3b78e8",
+      "finishedAt": "2026-12-06T22:37:43.597Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu"
+    },
+    {
+      "check": "test",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "b5ff10aa934bfff02c041f6f775a7274c8011ed5",
+      "reportDigest": "1d53432f58959ead450202a92ddf383834f8203915b72cebd7607332f628cbe0",
+      "finishedAt": "2026-12-06T22:43:50.998Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Test Files  420 passed (420) · Tests  3596 passed (3596)"
+    },
+    {
+      "check": "build",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "b5ff10aa934bfff02c041f6f775a7274c8011ed5",
+      "reportDigest": "cec68601f70099df84120e861c08a1a91f112c8420285bc7e53acaeecfa9f3b9",
+      "finishedAt": "2026-12-06T22:44:43.213Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · built in 17.18s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Przetestować fizyczne działanie trybu UNRESTRICTED na Ubuntu + Android po połączeniu w sieci LAN/Tailscale",
+  "relatedDecisions": [
+    "ADR-0015"
+  ],
+  "redactions": 0
+}

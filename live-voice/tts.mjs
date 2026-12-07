@@ -248,23 +248,197 @@ function findWavDataStart(buf) {
   return { status: "need_more" };
 }
 
-async function streamRemoteGpuTts(text, { endpoint, token, signal, onChunk }) {
-  const base = endpoint.replace(/\/+$/, "");
-  const res = await fetch(`${base}/v1/tts`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      ...(token ? { authorization: `Bearer ${token}` } : {}),
-    },
-    body: JSON.stringify({ text, language: "pl" }),
-    signal,
+function streamAudioViaFfmpegToPcm16(res, { signal, onChunk }) {
+  if (signal?.aborted) return Promise.resolve({ aborted: true, bytes: 0 });
+  return new Promise((resolve, reject) => {
+    const proc = spawn(
+      "ffmpeg",
+      ["-nostdin", "-loglevel", "error", "-i", "pipe:0", "-f", "s16le", "-ac", "1", "-ar", String(TARGET_SAMPLE_RATE), "pipe:1"],
+      { stdio: ["pipe", "pipe", "ignore"] },
+    );
+    let aborted = false;
+    let settled = false;
+    let stopped = false;
+    let bytes = 0;
+    let leftover = null;
+    let killTimer = null;
+
+    const cleanup = () => {
+      if (killTimer) clearTimeout(killTimer);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    const stopProc = () => {
+      if (stopped) return;
+      stopped = true;
+      try { proc.stdin.end(); } catch { /* ignore */ }
+      try { proc.kill("SIGTERM"); } catch { /* ignore */ }
+      killTimer = setTimeout(() => {
+        try { proc.kill("SIGKILL"); } catch { /* ignore */ }
+      }, 200);
+      killTimer.unref?.();
+    };
+    const onAbort = () => {
+      aborted = true;
+      stopProc();
+      try { res.body?.cancel?.(); } catch { /* ignore */ }
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+
+    proc.stdout.on("data", (chunk) => {
+      if (aborted || signal?.aborted) return;
+      let aligned = leftover ? Buffer.concat([leftover, chunk]) : Buffer.from(chunk);
+      if (aligned.length % 2 === 1) {
+        leftover = Buffer.from([aligned[aligned.length - 1]]);
+        aligned = aligned.subarray(0, aligned.length - 1);
+      } else {
+        leftover = null;
+      }
+      for (let off = 0; off < aligned.length; off += STREAM_CHUNK_BYTES) {
+        if (aborted || signal?.aborted) break;
+        const slice = aligned.subarray(off, Math.min(aligned.length, off + STREAM_CHUNK_BYTES));
+        bytes += slice.length;
+        onChunk(slice);
+      }
+    });
+    proc.on("error", (err) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    });
+    proc.on("close", (code) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (aborted || signal?.aborted) resolve({ aborted: true, bytes });
+      else if (code === 0 && bytes > 0) resolve({ aborted: false, bytes });
+      else reject(new Error(`ffmpeg decode exit ${code}`));
+    });
+
+    (async () => {
+      try {
+        if (!res.body || typeof res.body.getReader !== "function") {
+          const buf = Buffer.from(await res.arrayBuffer());
+          if (!aborted && !signal?.aborted) proc.stdin.end(buf);
+          return;
+        }
+        const reader = res.body.getReader();
+        for (;;) {
+          if (aborted || signal?.aborted) {
+            try { await reader.cancel(); } catch { /* ignore */ }
+            break;
+          }
+          const { value, done } = await reader.read();
+          if (done) break;
+          if (value && value.length) {
+            await new Promise((r) => {
+              if (!proc.stdin.write(Buffer.from(value))) proc.stdin.once("drain", r);
+              else r();
+            });
+          }
+        }
+        try { proc.stdin.end(); } catch { /* ignore */ }
+      } catch (err) {
+        stopProc();
+        if (!settled) {
+          settled = true;
+          cleanup();
+          reject(err);
+        }
+      }
+    })();
   });
-  if (!res.ok) throw new Error(`Remote TTS HTTP ${res.status}`);
-  const contentType = String(res.headers?.get?.("content-type") || "").toLowerCase();
-  if (/(?:audio\/mpeg|audio\/mp3|audio\/ogg|audio\/aac|audio\/opus|audio\/flac|audio\/webm|audio\/mp4|text\/html|application\/json)/i.test(contentType)) {
-    try { await res.body?.cancel?.(); } catch { /* ignore */ }
-    throw new Error(`Unsupported remote TTS MIME type: ${contentType}`);
+}
+
+async function streamRemoteGpuTts(text, { endpoint, token, protocol, voice, signal, onChunk }) {
+  const base = String(endpoint || "").replace(/\/+$/, "").replace(/\/v1$/i, "");
+  const isColab = protocol === "colab" || /trycloudflare\.com|ngrok/i.test(base);
+  const candidates = isColab
+    ? [
+        {
+          url: `${base}/v1/audio/speech`,
+          headers: {
+            "content-type": "application/json",
+            ...(token ? { authorization: `Bearer ${token}`, "x-colab-token": token } : {}),
+          },
+          body: JSON.stringify({
+            input: text,
+            voice: voice || "pl-PL-MarekNeural",
+            speed: 1.0,
+            response_format: "wav",
+          }),
+        },
+        {
+          url: `${base}/v1/tts`,
+          headers: {
+            "content-type": "application/json",
+            ...(token ? { authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({ text, language: "pl" }),
+        },
+      ]
+    : [
+        {
+          url: `${base}/v1/tts`,
+          headers: {
+            "content-type": "application/json",
+            ...(token ? { authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({ text, language: "pl" }),
+        },
+        {
+          url: `${base}/v1/audio/speech`,
+          headers: {
+            "content-type": "application/json",
+            ...(token ? { authorization: `Bearer ${token}`, "x-colab-token": token } : {}),
+          },
+          body: JSON.stringify({
+            input: text,
+            voice: voice || "pl-PL-MarekNeural",
+            speed: 1.0,
+            response_format: "wav",
+          }),
+        },
+      ];
+
+  let res = null;
+  let lastErr = null;
+  for (const cand of candidates) {
+    if (signal?.aborted) return { aborted: true, bytes: 0 };
+    try {
+      const r = await fetch(cand.url, {
+        method: "POST",
+        headers: cand.headers,
+        body: cand.body,
+        signal,
+      });
+      if (!r.ok) {
+        try { await r.body?.cancel?.(); } catch { /* ignore */ }
+        lastErr = new Error(`Remote TTS HTTP ${r.status}`);
+        continue;
+      }
+      const ct = String(r.headers?.get?.("content-type") || "").toLowerCase();
+      if (/text\/html|application\/json/i.test(ct)) {
+        try { await r.body?.cancel?.(); } catch { /* ignore */ }
+        lastErr = new Error(`Unsupported remote TTS MIME type: ${ct}`);
+        continue;
+      }
+      if (/(?:audio\/mpeg|audio\/mp3|audio\/ogg|audio\/aac|audio\/opus|audio\/flac|audio\/webm|audio\/mp4)/i.test(ct)) {
+        if (!whichExists("ffmpeg")) {
+          try { await r.body?.cancel?.(); } catch { /* ignore */ }
+          lastErr = new Error(`Unsupported remote TTS MIME type without ffmpeg: ${ct}`);
+          continue;
+        }
+        return await streamAudioViaFfmpegToPcm16(r, { signal, onChunk });
+      }
+      res = r;
+      break;
+    } catch (err) {
+      if (signal?.aborted) return { aborted: true, bytes: 0 };
+      lastErr = err;
+    }
   }
+  if (!res) throw lastErr || new Error("Remote GPU TTS unreachable");
   const headerRate = Number(res.headers?.get?.("x-sample-rate") || 0) || TARGET_SAMPLE_RATE;
 
   if (!res.body || typeof res.body.getReader !== "function") {
@@ -411,7 +585,10 @@ export function createTtsEngine(ttsConfig = {}, runtimeOpts = {}) {
   const piperModelPath = path.join(piperModelDir, `${piperVoiceName}.onnx`);
   const piperReady = hasPiperBin && fs.existsSync(piperModelPath);
 
-  async function synthesizeSentenceStream(text, { signal, preferredEngine, onChunk } = {}) {
+  async function synthesizeSentenceStream(
+    text,
+    { signal, preferredEngine, onChunk, remoteEndpoint, remoteToken, remoteProtocol, voice } = {},
+  ) {
     const t0 = performance.now();
     let firstChunkMs = null;
     let totalBytes = 0;
@@ -437,9 +614,16 @@ export function createTtsEngine(ttsConfig = {}, runtimeOpts = {}) {
       };
     }
 
+    const dynEndpoint = String(remoteEndpoint || process.env.JARVIS_LIVE_REMOTE_TTS_URL || "").trim();
+    const dynToken = String(remoteToken || process.env.JARVIS_LIVE_REMOTE_TOKEN || "").trim();
+    const baseOrder = ttsConfig.preferred_order || ["piper_local", "colab_remote_tts", "elevenlabs_stream", "espeak_ng_local", "builtin_pcm"];
     const order = preferredEngine && preferredEngine !== "auto"
       ? [preferredEngine, "builtin_pcm"]
-      : (ttsConfig.preferred_order || ["piper_local", "colab_remote_tts", "elevenlabs_stream", "espeak_ng_local", "builtin_pcm"]);
+      : (dynEndpoint && remoteProtocol === "modal"
+          ? ["modal_voice_tts", ...baseOrder.filter((a) => a !== "modal_voice_tts" && a !== "colab_remote_tts")]
+          : (dynEndpoint && remoteProtocol === "colab"
+              ? ["colab_remote_tts", ...baseOrder.filter((a) => a !== "colab_remote_tts")]
+              : baseOrder));
 
     for (const adapter of order) {
       if (signal?.aborted) break;
@@ -448,10 +632,12 @@ export function createTtsEngine(ttsConfig = {}, runtimeOpts = {}) {
           const r = await streamPiperLocal(text, { modelPath: piperModelPath, signal, onChunk: emitChunk });
           return { engine: "piper_local", aborted: r.aborted, firstChunkMs: firstChunkMs ?? 0, totalBytes, sampleRate: TARGET_SAMPLE_RATE };
         }
-        if ((adapter === "colab_remote_tts" || adapter === "modal_voice_tts") && process.env.JARVIS_LIVE_REMOTE_TTS_URL) {
+        if ((adapter === "colab_remote_tts" || adapter === "modal_voice_tts") && dynEndpoint) {
           const r = await streamRemoteGpuTts(text, {
-            endpoint: process.env.JARVIS_LIVE_REMOTE_TTS_URL,
-            token: process.env.JARVIS_LIVE_REMOTE_TOKEN || "",
+            endpoint: dynEndpoint,
+            token: dynToken,
+            protocol: remoteProtocol,
+            voice,
             signal,
             onChunk: emitChunk,
           });

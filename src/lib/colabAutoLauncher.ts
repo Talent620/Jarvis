@@ -9,7 +9,7 @@
  *     — zero ręcznej konfiguracji Google Cloud Console na PC!
  *
  * Bezpieczeństwo & kompatybilność:
- *  - 100% ES2019 / Chrome 79 (Samsung S9) safe — bez lookbehind i bez \p{...}.
+ *  - 100% ES2019 / Chrome 79 (Samsung S9) safe — bez lookbehind i bez Unicode property escapes.
  *  - Zero sekretów w kodzie i logach; wszystkie tokeny przechowywane lokalnie i szyfrowane przez secretsVault.
  */
 import { store } from "./store";
@@ -22,6 +22,13 @@ import {
   isColabConfigured,
   shutdownColabServerNow,
 } from "./colabConnect";
+import {
+  evaluateColabStartGate,
+  getColabBudgetConfig,
+  normalizeColabGpuKey,
+  registerColabLowBalanceStopHandler,
+  syncColabBalanceFromCli,
+} from "./colabTelemetry";
 
 export const COLAB_MCP_ENDPOINT = "https://colaboratory.googleapis.com/mcp";
 export const GOOGLE_OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -50,6 +57,27 @@ export interface GoogleKeySyncOutcome {
 
 export type ColabGpuTarget = "AUTO" | "L4" | "A100" | "T4" | "H100";
 
+export type ColabLaunchStepId =
+  | "auth"
+  | "check_runtimes"
+  | "reuse_runtime"
+  | "allocate_runtime"
+  | "open_notebook"
+  | "wait_gpu"
+  | "start_server_tunnel"
+  | "receive_pairing"
+  | "wire_pipeline"
+  | "verify_response"
+  | "ready";
+
+export interface LastWorkingColabConfig {
+  gpu?: string;
+  model?: string;
+  endpoint?: string;
+  warmupDurationMs?: number;
+  updatedAt: number;
+}
+
 export interface ColabModelPreset {
   id: string;
   label: string;
@@ -74,7 +102,7 @@ export const COLAB_AUTO_MODEL_CATALOG: ColabModelPreset[] = [
     badge: "🐬",
     recommendedGpu: "L4",
     uncensored: true,
-    tagline: "Naturalna rozmowa, świetny polski, idealny na L4 (~4.8 CU/h)",
+    tagline: "Naturalna rozmowa, świetny polski, idealny na L4 (stawka wg Colab Resources)",
   },
   {
     id: "huihui-ai/Huihui-Mistral-Small-3.2-24B-Instruct-2506-abliterated",
@@ -142,11 +170,18 @@ export interface ColabAutoState {
   phase: ColabAutoPhase;
   pct: number;
   message: string;
+  stepIndex?: number;
+  stepTotal?: number;
+  stepId?: ColabLaunchStepId;
   runtimeName?: string;
   sessionName?: string;
   gpu?: string;
   model?: string;
   subscriptionTier?: string;
+  inferenceVerified?: boolean;
+  authExpired?: boolean;
+  lastWorkingGpu?: string;
+  lastWorkingModel?: string;
   updatedAt: number;
   error?: string;
 }
@@ -192,11 +227,17 @@ export interface ColabAutoLaunchOutcome {
   ok: boolean;
   alreadyOnline?: boolean;
   reusedRuntime?: boolean;
+  recoveredTunnel?: boolean;
+  inferenceVerified?: boolean;
+  authExpired?: boolean;
   runtimeName?: string;
   sessionName?: string;
   gpu?: string;
   model?: string;
   url?: string;
+  cuMode?: "full_cost_control" | "bounded_test_session";
+  remediationCode?: string;
+  warmupDurationMs?: number;
   via?: "already-online" | "mcp" | "desktop-cli";
   message: string;
 }
@@ -212,6 +253,13 @@ interface DesktopColabBridge {
     usage?: string;
     error?: string;
   }>;
+  colabCliListSessions?: () => Promise<{
+    ok: boolean;
+    installed?: boolean;
+    authExpired?: boolean;
+    sessions?: Array<{ id: string; gpu?: string; status?: string }>;
+    error?: string;
+  }>;
   colabCliInstall?: () => Promise<{ ok: boolean; output?: string; error?: string }>;
   colabCliStart?: (opts: {
     gpu?: string;
@@ -219,6 +267,10 @@ interface DesktopColabBridge {
     idleStopMinutes?: number;
     ttsVoice?: string;
     sessionName?: string;
+    cuEstimatePerHour?: number;
+    cuBudget?: number;
+    sessionMaxMinutes?: number;
+    boundedTestSession?: boolean;
   }) => Promise<{
     ok: boolean;
     url?: string;
@@ -1482,13 +1534,33 @@ export function buildColabHeadlessBootstrapCode(opts: {
   idleStopMinutes?: number;
   ttsVoice?: string;
   enableImageGen?: boolean;
+  cuEstimatePerHour?: number;
+  cuBudget?: number;
+  sessionMaxMinutes?: number;
+  boundedTestSession?: boolean;
+  costControlMode?: "full_cost_control" | "bounded_test_session";
 } = {}): string {
   const cacheBust = `t=${Date.now()}`;
+  const cuRate = typeof opts.cuEstimatePerHour === "number" && Number.isFinite(opts.cuEstimatePerHour) && opts.cuEstimatePerHour > 0
+    ? opts.cuEstimatePerHour
+    : 0;
+  const boundedTest = Boolean(opts.boundedTestSession) && !(cuRate > 0);
+  const cuBudget = typeof opts.cuBudget === "number" && Number.isFinite(opts.cuBudget) && opts.cuBudget > 0
+    ? opts.cuBudget
+    : 10;
+  const sessionMaxMin = typeof opts.sessionMaxMinutes === "number" && Number.isFinite(opts.sessionMaxMinutes)
+    ? Math.max(15, Math.min(180, Math.round(opts.sessionMaxMinutes)))
+    : 45;
   const cfg = JSON.stringify({
     model: String(opts.modelChoice || "AUTO (najmocniejszy dopasowany do GPU)"),
     idle_stop_min: typeof opts.idleStopMinutes === "number" ? opts.idleStopMinutes : 45,
     tts_voice: String(opts.ttsVoice || "pl-PL-MarekNeural"),
     enable_image_gen: opts.enableImageGen === true ? "1" : "0",
+    cu_estimate_per_hour: cuRate,
+    cu_budget: cuBudget,
+    session_max_min: sessionMaxMin,
+    bounded_test_session: boundedTest ? "1" : "0",
+    cost_control_mode: opts.costControlMode || (boundedTest ? "bounded_test_session" : "full_cost_control"),
     nb_urls: [`${COLAB_NOTEBOOK_RAW_URL}?${cacheBust}`, `${COLAB_NOTEBOOK_RAW_FALLBACK_URL}?${cacheBust}`],
   });
 
@@ -1572,6 +1644,23 @@ export function buildColabHeadlessBootstrapCode(opts: {
     "    )",
     "    src = src.replace(_orig_tpl, _fast_tpl)",
     "    src = src.replace('\"device_map\": \"auto\" if torch.cuda.is_available() else None,', '\"device_map\": {\"\": 0} if torch.cuda.is_available() else None,')",
+    "    if 'ALLOW_BOUNDED_TEST_SESSION' not in src:",
+    "        src = src.replace(",
+    "            'if cu_per_hour is None:',",
+    "            \"if cu_per_hour is None and str(os.environ.get('JARVIS_BOUNDED_TEST_SESSION', '')).strip().lower() not in ('1', 'true', 'yes'):\",",
+    "        )",
+    "        src = src.replace(",
+    "            'hard_stop_cu = max(1.0, float(MAX_CU_BUDGET) - CU_SAFETY_MARGIN)',",
+    "            'hard_stop_cu = max(1.0, float(MAX_CU_BUDGET) - CU_SAFETY_MARGIN) if cu_per_hour is not None else 999999.0',",
+    "        )",
+    "        src = src.replace(",
+    "            'return round(((time.monotonic() - session_t0) / 3600.0) * cu_per_hour, 3)',",
+    "            'return 0.0 if cu_per_hour is None else round(((time.monotonic() - session_t0) / 3600.0) * cu_per_hour, 3)',",
+    "        )",
+    "        src = src.replace(",
+    "            '\"cu_rate_per_hour_estimated\": round(cu_per_hour, 2),',",
+    "            '\"cu_rate_per_hour_estimated\": (round(cu_per_hour, 2) if cu_per_hour is not None else None),',",
+    "        )",
     "    with open(SCRIPT, 'w', encoding='utf-8') as sf:",
     "        sf.write(src)",
     "",
@@ -1582,6 +1671,12 @@ export function buildColabHeadlessBootstrapCode(opts: {
     "    env['JARVIS_IDLE_STOP_MIN'] = str(CFG['idle_stop_min'])",
     "    env['JARVIS_TTS_VOICE'] = CFG['tts_voice']",
     "    env['JARVIS_ENABLE_IMAGE_GEN'] = CFG['enable_image_gen']",
+    "    env['JARVIS_CU_BUDGET'] = str(CFG['cu_budget'])",
+    "    env['JARVIS_SESSION_MAX_MIN'] = str(CFG['session_max_min'])",
+    "    env['JARVIS_BOUNDED_TEST_SESSION'] = str(CFG['bounded_test_session'])",
+    "    env['JARVIS_COST_CONTROL_MODE'] = str(CFG['cost_control_mode'])",
+    "    if float(CFG.get('cu_estimate_per_hour') or 0) > 0:",
+    "        env['JARVIS_CU_ESTIMATE_PER_HOUR'] = str(CFG['cu_estimate_per_hour'])",
     "    env['PYTHONUNBUFFERED'] = '1'",
     "    with open(LOG, 'wb') as log_f:",
     "        proc = subprocess.Popen([sys.executable, '-u', SCRIPT], env=env, stdin=subprocess.DEVNULL, stdout=log_f, stderr=subprocess.STDOUT, start_new_session=True)",
@@ -1660,7 +1755,147 @@ function extractTaggedJson(stdout: string, prefix: string): Record<string, unkno
   return null;
 }
 
-// ───────────────────── Pełny autonomiczny start + połączenie ─────────────────────
+// ───────────────────── Pamięć ostatniego sprawnego GPU/modelu + test odpowiedzi ─────────────────────
+
+const COLAB_LAST_WORKING_KEY = "jarvis.colab.lastWorking.v1";
+const activeColabTasks = new Set<string>();
+
+export function beginColabActiveTask(taskId = `colab_task_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`): () => void {
+  activeColabTasks.add(taskId);
+  return () => {
+    activeColabTasks.delete(taskId);
+  };
+}
+
+export function getActiveColabTaskCount(): number {
+  return activeColabTasks.size;
+}
+
+export function getLastWorkingColabConfig(): LastWorkingColabConfig | null {
+  try {
+    if (typeof localStorage === "undefined") return null;
+    const raw = localStorage.getItem(COLAB_LAST_WORKING_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as LastWorkingColabConfig;
+    if (!parsed || typeof parsed !== "object") return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function rememberWorkingColabConfig(cfg: {
+  gpu?: string;
+  model?: string;
+  endpoint?: string;
+  warmupDurationMs?: number;
+}): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    const prev = getLastWorkingColabConfig();
+    const next: LastWorkingColabConfig = {
+      gpu: cfg.gpu || prev?.gpu,
+      model: cfg.model || prev?.model,
+      endpoint: cfg.endpoint || prev?.endpoint,
+      warmupDurationMs: typeof cfg.warmupDurationMs === "number" ? cfg.warmupDurationMs : prev?.warmupDurationMs,
+      updatedAt: Date.now(),
+    };
+    localStorage.setItem(COLAB_LAST_WORKING_KEY, JSON.stringify(next));
+  } catch {
+    /* ignore */
+  }
+}
+
+function classifyColabAuthError(msg: string): boolean {
+  return /\b401\b|invalid_grant|unauthenticated|expired|revoked|brak tokenu google oauth|wymaga.*logowania|unauthorized/i.test(
+    String(msg || ""),
+  );
+}
+
+/**
+ * Krok 10: Weryfikuje rzeczywistą odpowiedź LLM (nie tylko /health) lekkim wywołaniem /v1/chat/completions.
+ * Przy `strict: true` (lub błędzie 5xx/401/sieci) wymaga pełnego HTTP 200 z niepustą odpowiedzią.
+ */
+export async function verifyColabRealResponse(
+  baseUrl: string,
+  token: string,
+  model?: string,
+  opts: { strict?: boolean; timeoutMs?: number } = {},
+): Promise<{ ok: boolean; verified: boolean; latencyMs?: number; sample?: string; error?: string }> {
+  const cleanBase = String(baseUrl || "").trim().replace(/\/+$/, "").replace(/\/v1$/i, "");
+  const cleanTok = String(token || "").trim();
+  if (!cleanBase || !cleanTok) {
+    return { ok: false, verified: false, error: "Brak adresu lub tokenu Colab do testu odpowiedzi." };
+  }
+  const t0 = Date.now();
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), Math.max(2500, opts.timeoutMs || 12_000));
+  try {
+    const res = await fetch(`${cleanBase}/v1/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${cleanTok}`,
+        "X-Colab-Token": cleanTok,
+      },
+      body: JSON.stringify({
+        model: model || store.settings.model || "default",
+        messages: [{ role: "user", content: "Odpowiedz jednym słowem: OK" }],
+        max_tokens: 6,
+        temperature: 0,
+      }),
+      signal: ctrl.signal,
+    });
+    const latencyMs = Date.now() - t0;
+    if (res.status === 401 || res.status === 403) {
+      return { ok: false, verified: false, latencyMs, error: `Błąd autoryzacji serwera Colab (HTTP ${res.status}).` };
+    }
+    if (res.status === 404 || res.status === 405) {
+      if (opts.strict) {
+        return { ok: false, verified: false, latencyMs, error: `Endpoint /v1/chat/completions nie odpowiada (HTTP ${res.status}).` };
+      }
+      return { ok: true, verified: false, latencyMs };
+    }
+    if (!res.ok) {
+      return { ok: false, verified: false, latencyMs, error: `Serwer modelu Colab zwrócił HTTP ${res.status} podczas testu odpowiedzi.` };
+    }
+    const data = (await res.json().catch(() => null)) as {
+      choices?: Array<{ message?: { content?: string }; text?: string }>;
+    } | null;
+    const content = String(data?.choices?.[0]?.message?.content || data?.choices?.[0]?.text || "").trim();
+    if (!content) {
+      return { ok: false, verified: false, latencyMs, error: "Model Colab zwrócił pustą odpowiedź podczas testu gotowości." };
+    }
+    return { ok: true, verified: true, latencyMs, sample: content.slice(0, 60) };
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    return { ok: false, verified: false, error: `Nie udało się uzyskać odpowiedzi modelu Colab: ${msg}` };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function wireLiveVoiceColabIfRunning(pairingInput: string): Promise<void> {
+  const liveUrl = String(store.settings.liveVoiceUrl || "http://127.0.0.1:3230").trim().replace(/\/+$/, "");
+  if (!liveUrl || !/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(liveUrl)) return;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 1600);
+  try {
+    await fetch(`${liveUrl}/api/colab/connect`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(store.settings.liveVoiceToken ? { Authorization: `Bearer ${store.settings.liveVoiceToken}` } : {}),
+      },
+      body: JSON.stringify({ pairing: pairingInput }),
+      signal: ctrl.signal,
+    }).catch(() => {});
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// ───────────────────── Pełny autonomiczny start + połączenie (11 kroków) ─────────────────────
 
 export interface StartColabAutoOptions {
   gpu?: ColabGpuTarget;
@@ -1669,12 +1904,18 @@ export interface StartColabAutoOptions {
   maxWaitMs?: number;
   pollIntervalMs?: number;
   forceNewRuntime?: boolean;
+  verifyInference?: boolean;
+  cuEstimatePerHour?: number;
+  sessionLimitCu?: number;
+  boundedTestSession?: boolean;
+  boundedTestMaxMinutes?: number;
+  enforceCostGate?: boolean;
   onProgress?: (st: ColabAutoState) => void;
 }
 
 /**
- * Autonomicznie uruchamia Google Colab GPU (lub przejmuje już żywy runtime), odpala serwer JARVIS AI + głos PL
- * + tunel Cloudflare i automatycznie podpina gotowy adres + token do JARVIS-a — 0 kopiowania, 0 przeglądarki!
+ * Autonomicznie uruchamia Google Colab GPU w 11 krokach (lub przejmuje już żywy runtime),
+ * odpala serwer JARVIS AI + STT/TTS + tunel Cloudflare, weryfikuje odpowiedź i synchronizuje CU.
  */
 export function startAndConnectColabAuto(opts: StartColabAutoOptions = {}): Promise<ColabAutoLaunchOutcome> {
   if (inFlightLaunch) return inFlightLaunch;
@@ -1685,8 +1926,15 @@ export function startAndConnectColabAuto(opts: StartColabAutoOptions = {}): Prom
 }
 
 async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise<ColabAutoLaunchOutcome> {
+  const launchStartedAt = Date.now();
+  const lastWorking = getLastWorkingColabConfig();
   const emit = (patch: Partial<ColabAutoState>) => {
-    updateAutoState(patch);
+    updateAutoState({
+      stepTotal: 11,
+      lastWorkingGpu: lastWorking?.gpu,
+      lastWorkingModel: lastWorking?.model,
+      ...patch,
+    });
     if (opts.onProgress) {
       try {
         opts.onProgress(getColabAutoState());
@@ -1697,8 +1945,12 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
   };
 
   const s = store.settings;
-  const preferredGpu: ColabGpuTarget = opts.gpu || s.colabPreferredGpu || "AUTO";
-  const preferredModel = opts.model || s.colabPreferredModel || "AUTO (najmocniejszy dopasowany do GPU)";
+  const rememberedGpu = lastWorking?.gpu && /T4|L4|A100|H100/i.test(lastWorking.gpu)
+    ? ((lastWorking.gpu.match(/T4|L4|A100|H100/i)?.[0].toUpperCase() as ColabGpuTarget) || "AUTO")
+    : "AUTO";
+  const preferredGpu: ColabGpuTarget =
+    opts.gpu || (s.colabPreferredGpu && s.colabPreferredGpu !== "AUTO" ? s.colabPreferredGpu : rememberedGpu);
+  const preferredModel = opts.model || s.colabPreferredModel || lastWorking?.model || "AUTO (najmocniejszy dopasowany do GPU)";
   const idleStopMinutes =
     typeof opts.idleStopMinutes === "number" ? opts.idleStopMinutes : s.colabIdleStopMinutes ?? 45;
   const maxWaitMs = Math.max(30_000, opts.maxWaitMs || 360_000);
@@ -1706,76 +1958,168 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
 
   // 1) Najpierw sprawdź, czy obecny Colab już odpowiada (0 s, 0 CU!)
   if (isColabConfigured() && !opts.forceNewRuntime) {
-    emit({ phase: "checking", pct: 8, message: "Sprawdzam czy Google Colab GPU już działa…", error: undefined });
+    emit({ phase: "checking", pct: 18, stepIndex: 2, stepId: "check_runtimes", message: "Sprawdzam czy Google Colab GPU już działa…", error: undefined, authExpired: false });
     const live = await checkActiveColabHealth(4500, { silent: true });
     if (live.state === "online") {
+      const tok = String(s.keys?.modal || "").trim();
+      emit({ phase: "connecting", pct: 95, stepIndex: 10, stepId: "verify_response", message: "Weryfikuję odpowiedź działającego modelu Colab…" });
+      const inf = await verifyColabRealResponse(live.endpoint || s.modalUrl || "", tok, live.model, { strict: opts.verifyInference });
+      if (!inf.ok) {
+        emit({ phase: "error", pct: 0, stepIndex: 10, stepId: "verify_response", message: inf.error || "Błąd weryfikacji odpowiedzi.", error: inf.error });
+        return { ok: false, inferenceVerified: false, message: inf.error || "Model Colab nie odpowiedział poprawnie." };
+      }
+      const warmupDurationMs = Math.max(0, Date.now() - launchStartedAt);
+      rememberWorkingColabConfig({ gpu: live.gpu, model: live.model, endpoint: live.endpoint, warmupDurationMs });
+      void syncColabBalanceFromCli().catch(() => {});
       emit({
         phase: "ready",
         pct: 100,
+        stepIndex: 11,
+        stepId: "ready",
         gpu: live.gpu,
         model: live.model,
-        message: `🟢 Google Colab już działa (${live.gpu || "GPU"} · ${live.model || "model"})!`,
+        inferenceVerified: inf.verified,
+        lastWorkingGpu: live.gpu,
+        lastWorkingModel: live.model,
+        message: `🟢 Google Colab gotowy (${live.gpu || "GPU"} · ${live.model || "model"})!`,
       });
       return {
         ok: true,
         alreadyOnline: true,
+        inferenceVerified: inf.verified,
         gpu: live.gpu,
         model: live.model,
         url: live.endpoint,
+        warmupDurationMs,
         via: "already-online",
-        message: `Google Colab GPU już działa (${live.gpu || "GPU"} · ${live.model || ""}).`,
+        message: `Google Colab GPU gotowy (${live.gpu || "GPU"} · ${live.model || ""}).`,
       };
     }
+  }
+
+  // 1b) Brama startowa kosztów CU przed alokacją nowego VM (zawsze sprawdza przekroczenie limitu budżetu; przy enforceCostGate wymaga też stawki CU/h lub sesji testowej)
+  const budgetCfg = getColabBudgetConfig();
+  const specificHint = preferredGpu === "AUTO" ? (budgetCfg.preferredGpuKey || undefined) : preferredGpu;
+  const preGate = evaluateColabStartGate({
+    gpuHint: specificHint,
+    overrideCuPerHour: opts.cuEstimatePerHour,
+    overrideSessionLimitCu: opts.sessionLimitCu,
+    boundedTestSession: opts.boundedTestSession,
+    boundedTestMaxMinutes: opts.boundedTestMaxMinutes,
+  });
+  const hasAnyProfile = Boolean(budgetCfg.gpuRateProfiles && Object.keys(budgetCfg.gpuRateProfiles).length > 0);
+  const autoDefersToPostAlloc =
+    preferredGpu === "AUTO" && !specificHint && hasAnyProfile && preGate.remediationCode === "MISSING_GPU_RATE";
+  if (preGate.remediationCode === "BUDGET_EXCEEDED" || (opts.enforceCostGate && !preGate.allowed && !autoDefersToPostAlloc)) {
+    const gateMsg = preGate.reason || "Start Colab zablokowany przez kontrolę budżetu CU.";
+    emit({ phase: "error", pct: 0, stepIndex: 1, stepId: "auth", message: gateMsg, error: gateMsg });
+    return {
+      ok: false,
+      remediationCode: preGate.remediationCode,
+      message: gateMsg,
+    };
   }
 
   // 2) Na Ubuntu Desktop: jeśli użytkownik ma zalogowane oficjalne `google-colab-cli` i nie ustawił własnego MCP OAuth, użyj CLI!
   const desktop = getDesktopBridge();
   if (desktop?.colabCliStatus && desktop?.colabCliStart && !hasColabApiCredentials()) {
     try {
+      emit({ phase: "authenticating", pct: 9, stepIndex: 1, stepId: "auth", message: "Sprawdzam logowanie Google Colab CLI…", error: undefined, authExpired: false });
       const cliSt = await desktop.colabCliStatus();
+      if (cliSt?.installed && !cliSt?.signedIn && !hasColabApiCredentials()) {
+        const msg = "Sesja Google Colab CLI wygasła lub wymaga logowania (`colab auth login`).";
+        emit({ phase: "error", pct: 0, stepIndex: 1, stepId: "auth", authExpired: true, message: msg, error: msg });
+        return { ok: false, via: "desktop-cli", authExpired: true, message: msg };
+      }
       if (cliSt?.installed && cliSt?.signedIn) {
+        const targetCliGpu = preferredGpu === "AUTO" ? "L4" : preferredGpu;
+        const cliGate = evaluateColabStartGate({
+          gpuHint: targetCliGpu,
+          overrideCuPerHour: opts.cuEstimatePerHour,
+          overrideSessionLimitCu: opts.sessionLimitCu,
+          boundedTestSession: opts.boundedTestSession,
+          boundedTestMaxMinutes: opts.boundedTestMaxMinutes,
+        });
+        if ((opts.enforceCostGate || hasAnyProfile) && !cliGate.allowed) {
+          const gateMsg = cliGate.reason || `Brak stawki CU/h dla ${targetCliGpu}.`;
+          emit({ phase: "error", pct: 0, stepIndex: 4, stepId: "allocate_runtime", message: gateMsg, error: gateMsg });
+          return { ok: false, via: "desktop-cli", remediationCode: cliGate.remediationCode, message: gateMsg };
+        }
+        emit({ phase: "checking", pct: 18, stepIndex: 2, stepId: "check_runtimes", message: "Sprawdzam istniejące sesje Colab CLI…" });
+        const sessInfo = desktop.colabCliListSessions ? await desktop.colabCliListSessions().catch(() => null) : null;
+        const reusableCli = sessInfo?.sessions?.find((x) => x.status !== "stopped");
         emit({
-          phase: "allocating_gpu",
-          pct: 25,
-          message: `Uruchamiam Google Colab GPU (${preferredGpu}) przez oficjalny Colab CLI na Ubuntu…`,
+          phase: reusableCli ? "booting_server" : "allocating_gpu",
+          pct: reusableCli ? 42 : 30,
+          stepIndex: reusableCli ? 3 : 4,
+          stepId: reusableCli ? "reuse_runtime" : "allocate_runtime",
+          message: reusableCli
+            ? `Przejmuję działającą sesję Colab CLI (${reusableCli.id})…`
+            : `Uruchamiam Google Colab GPU (${preferredGpu}) przez oficjalny Colab CLI na Ubuntu…`,
           error: undefined,
         });
         const cliRes = await desktop.colabCliStart({
-          gpu: preferredGpu === "AUTO" ? "L4" : preferredGpu,
+          gpu: targetCliGpu,
           model: preferredModel,
           idleStopMinutes,
           ttsVoice: s.colabTtsVoice || "pl-PL-MarekNeural",
-          sessionName: "jarvis",
+          sessionName: reusableCli?.id || "jarvis",
+          cuEstimatePerHour: cliGate.cuPerHour > 0 ? cliGate.cuPerHour : opts.cuEstimatePerHour,
+          cuBudget: cliGate.sessionLimitCu > 0 ? cliGate.sessionLimitCu : 10,
+          sessionMaxMinutes: cliGate.sessionMaxMin,
+          boundedTestSession: cliGate.boundedTestSession,
         });
         if (cliRes?.ok && (cliRes.pairingCode || (cliRes.url && cliRes.token))) {
-          emit({ phase: "connecting", pct: 92, message: "Łączę JARVIS-a z uruchomionym Colabem…" });
+          emit({ phase: "connecting", pct: 82, stepIndex: 9, stepId: "wire_pipeline", message: "Łączę mózg, STT i TTS z Colabem…" });
           const rawPair =
             cliRes.pairingCode ||
             `jarvis-colab://${String(cliRes.url || "").replace(/^https?:\/\//i, "")}?token=${encodeURIComponent(cliRes.token || "")}`;
           const conn = await connectColabFromInput(rawPair);
           if (conn.ok) {
+            await wireLiveVoiceColabIfRunning(rawPair);
+            emit({ phase: "connecting", pct: 94, stepIndex: 10, stepId: "verify_response", message: "Testuję rzeczywistą odpowiedź modelu Colab…" });
+            const inf = await verifyColabRealResponse(conn.status.endpoint || cliRes.url || "", cliRes.token || store.settings.keys?.modal || "", conn.status.model || cliRes.model, { strict: opts.verifyInference });
+            if (!inf.ok) {
+              emit({ phase: "error", pct: 0, stepIndex: 10, stepId: "verify_response", message: inf.error || "Test odpowiedzi modelu nie powiódł się.", error: inf.error });
+              return { ok: false, via: "desktop-cli", inferenceVerified: false, message: inf.error || "Model nie odpowiedział." };
+            }
+            const finalGpu = conn.status.gpu || cliRes.gpu;
+            const finalModel = conn.status.model || cliRes.model;
+            const warmupDurationMs = Math.max(0, Date.now() - launchStartedAt);
+            rememberWorkingColabConfig({ gpu: finalGpu, model: finalModel, endpoint: conn.status.endpoint || cliRes.url, warmupDurationMs });
+            void syncColabBalanceFromCli().catch(() => {});
             emit({
               phase: "ready",
               pct: 100,
-              gpu: conn.status.gpu || cliRes.gpu,
-              model: conn.status.model || cliRes.model,
+              stepIndex: 11,
+              stepId: "ready",
+              gpu: finalGpu,
+              model: finalModel,
+              inferenceVerified: inf.verified,
+              lastWorkingGpu: finalGpu,
+              lastWorkingModel: finalModel,
               message: `🟢 ${conn.message}`,
             });
             return {
               ok: true,
-              gpu: conn.status.gpu || cliRes.gpu,
-              model: conn.status.model || cliRes.model,
+              reusedRuntime: Boolean(reusableCli),
+              inferenceVerified: inf.verified,
+              gpu: finalGpu,
+              model: finalModel,
               url: conn.status.endpoint || cliRes.url,
+              cuMode: cliGate.boundedTestSession ? "bounded_test_session" : "full_cost_control",
+              warmupDurationMs,
               via: "desktop-cli",
               message: conn.message,
             };
           }
-          emit({ phase: "error", pct: 0, message: conn.message, error: conn.message });
+          emit({ phase: "error", pct: 0, stepIndex: 9, stepId: "wire_pipeline", message: conn.message, error: conn.message });
           return { ok: false, via: "desktop-cli", message: conn.message };
         }
         if (cliRes?.error) {
-          emit({ phase: "error", pct: 0, message: cliRes.error, error: cliRes.error });
-          return { ok: false, via: "desktop-cli", message: cliRes.error };
+          const expired = classifyColabAuthError(cliRes.error);
+          emit({ phase: "error", pct: 0, stepIndex: 4, stepId: "allocate_runtime", authExpired: expired, message: cliRes.error, error: cliRes.error });
+          return { ok: false, via: "desktop-cli", authExpired: expired, message: cliRes.error };
         }
       }
     } catch {
@@ -1785,10 +2129,10 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
 
   // 3) Główna ścieżka uniwersalna (Android APK + Ubuntu Desktop): Oficjalne Google Colab MCP API!
   try {
-    emit({ phase: "authenticating", pct: 12, message: "Autoryzuję dostęp do oficjalnego Google Colab API…", error: undefined });
+    emit({ phase: "authenticating", pct: 9, stepIndex: 1, stepId: "auth", message: "Krok 1/11: Autoryzuję dostęp do oficjalnego Google Colab API…", error: undefined, authExpired: false });
     const auth = await resolveColabAccessToken();
 
-    emit({ phase: "checking", pct: 20, message: "Sprawdzam aktywne maszyny GPU na Twoim koncie Colab…" });
+    emit({ phase: "checking", pct: 18, stepIndex: 2, stepId: "check_runtimes", message: "Krok 2/11: Sprawdzam aktywne maszyny GPU na Twoim koncie Colab…" });
     const [subRes, listRes] = await Promise.all([
       callColabMcpTool("get_subscription", {}, auth).catch((): Record<string, unknown> => ({})),
       callColabMcpTool("list_runtimes", {}, auth).catch((): Record<string, unknown> => ({ runtimes: [] })),
@@ -1814,6 +2158,7 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
         runtimeName = existingGpu.name;
         gpuLabel = String(existingGpu.runtimeSpec?.accelerator || "GPU");
         reusedRuntime = true;
+        emit({ phase: "checking", pct: 28, stepIndex: 3, stepId: "reuse_runtime", runtimeName, gpu: gpuLabel, message: `Krok 3/11: Przejmuję aktywny runtime ${gpuLabel} bez tworzenia duplikatu…` });
       }
     }
 
@@ -1821,9 +2166,11 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
     if (!runtimeName) {
       emit({
         phase: "allocating_gpu",
-        pct: 30,
+        pct: 32,
+        stepIndex: 4,
+        stepId: "allocate_runtime",
         subscriptionTier: tier || undefined,
-        message: `Alokuję GPU (${preferredGpu}) w Google Colab…`,
+        message: `Krok 4/11: Alokuję GPU (${preferredGpu}) w Google Colab…`,
       });
       const specsRes = await callColabMcpTool("list_runtime_specs", {}, auth).catch(() => ({ runtimeSpecs: [] }));
       const rawSpecs = Array.isArray(specsRes.runtimeSpecs) ? specsRes.runtimeSpecs : [];
@@ -1842,7 +2189,9 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
       for (const spec of candidates) {
         emit({
           phase: "allocating_gpu",
-          pct: 35,
+          pct: 38,
+          stepIndex: 4,
+          stepId: "allocate_runtime",
           message: `Przydzielam kartę ${spec.accelerator} (${spec.shape === "SHAPE_HIGHMEM" ? "High-RAM" : "Standard"}) w Google Colab…`,
         });
         try {
@@ -1864,7 +2213,7 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
             errText,
           );
           if (isCapacity) {
-            continue; // spróbuj kolejnego dostępnego GPU (np. A100 → L4 → T4)
+            continue;
           }
           throw e;
         }
@@ -1882,18 +2231,44 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
       }
     }
 
+    // Brama kosztowa dla faktycznie przydzielonego GPU (nigdy nie kopiuj stawki L4 na fallback T4!)
+    const resolvedAllocGpu = normalizeColabGpuKey(gpuLabel) || gpuLabel;
+    const allocGate = evaluateColabStartGate({
+      gpuHint: resolvedAllocGpu,
+      overrideCuPerHour: opts.cuEstimatePerHour,
+      overrideSessionLimitCu: opts.sessionLimitCu,
+      boundedTestSession: opts.boundedTestSession,
+      boundedTestMaxMinutes: opts.boundedTestMaxMinutes,
+    });
+    if ((opts.enforceCostGate || hasAnyProfile) && !allocGate.allowed) {
+      if (!reusedRuntime && runtimeName) {
+        await callColabMcpTool("delete_runtime", { name: runtimeName, allowMissing: true }, { ...auth, timeoutMs: 15_000 }).catch(() => {});
+      }
+      const gateMsg = allocGate.reason || `Brak stawki CU/h dla przydzielonego GPU ${gpuLabel}.`;
+      emit({ phase: "error", pct: 0, stepIndex: 4, stepId: "allocate_runtime", gpu: gpuLabel, message: gateMsg, error: gateMsg });
+      return {
+        ok: false,
+        via: "mcp",
+        gpu: gpuLabel,
+        remediationCode: allocGate.remediationCode,
+        message: gateMsg,
+      };
+    }
+
     // Zapisz nazwę aktywnego runtime'u w ustawieniach (do ponownego użycia i 1-klik stopu)
     store.setSettings({ colabActiveRuntimeName: runtimeName });
 
-    // 4) Otwórz (lub przejmij) sesję jądra `jarvis-live`
+    // 5) Otwórz notebook JARVIS LIVE / przejmij sesję jądra `jarvis-live`
     emit({
       phase: "booting_server",
       pct: 48,
+      stepIndex: 5,
+      stepId: "open_notebook",
       runtimeName,
       gpu: gpuLabel,
       message: reusedRuntime
-        ? `Przejmuję działający Colab (${gpuLabel}) i otwieram sesję JARVIS…`
-        : `GPU ${gpuLabel} gotowe! Otwieram sesję i uruchamiam serwer JARVIS AI…`,
+        ? `Krok 5/11: Przejmuję notebook JARVIS LIVE (${gpuLabel}) i otwieram sesję…`
+        : `Krok 5/11: GPU ${gpuLabel} gotowe! Otwieram notebook JARVIS LIVE…`,
     });
     const sessionRes = await callColabMcpTool(
       "create_session",
@@ -1903,12 +2278,27 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
     const sessionName = String(sessionRes.name || `${runtimeName}/sessions/jarvis-live`);
     store.setSettings({ colabActiveSessionName: sessionName });
 
-    // 5) Odpal lekki bootstrap w tle (kończy się w ~2 s — nie uderza w limit 300 s execute_code!)
+    // 6) Czekanie na GPU & odpalenie lekkiego bootstrapa w tle
+    emit({
+      phase: "booting_server",
+      pct: 55,
+      stepIndex: 6,
+      stepId: "wait_gpu",
+      runtimeName,
+      sessionName,
+      gpu: gpuLabel,
+      message: `Krok 6/11: Weryfikuję gotowość GPU ${gpuLabel} i uruchamiam serwer JARVIS AI…`,
+    });
     const bootCode = buildColabHeadlessBootstrapCode({
       modelChoice: preferredModel,
       idleStopMinutes,
       ttsVoice: s.colabTtsVoice || "pl-PL-MarekNeural",
       enableImageGen: false,
+      cuEstimatePerHour: allocGate.cuPerHour > 0 ? allocGate.cuPerHour : opts.cuEstimatePerHour,
+      cuBudget: allocGate.sessionLimitCu > 0 ? allocGate.sessionLimitCu : 10,
+      sessionMaxMinutes: allocGate.sessionMaxMin,
+      boundedTestSession: allocGate.boundedTestSession,
+      costControlMode: allocGate.mode === "bounded_test_session" ? "bounded_test_session" : "full_cost_control",
     });
     const bootRes = await callColabMcpReattaching(
       "execute_code",
@@ -1968,12 +2358,12 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
         ? (bootTag.ready as Record<string, unknown>)
         : null;
 
-    // 6) Polling pliku /tmp/jarvis_colab_ready.json aż serwer załaduje model i otworzy tunel!
+    // 7) Uruchomienie serwera + tunelu Cloudflare (polling /tmp/jarvis_colab_ready.json)
     const deadline = Date.now() + maxWaitMs;
     let pollCount = 0;
     while (!readyPayload && Date.now() < deadline) {
       pollCount++;
-      const progressPct = Math.min(88, 52 + pollCount * 2);
+      const progressPct = Math.min(82, 58 + pollCount * 2);
       const pollRes = await callColabMcpTool(
         "execute_code",
         { session: sessionName, code: POLL_READY_PY, executionId: makeUuidV4() },
@@ -2003,7 +2393,9 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
 
       emit({
         phase: statusStr === "opening_tunnel" ? "waiting_tunnel" : "booting_server",
-        pct: statusStr === "opening_tunnel" ? 84 : progressPct,
+        pct: statusStr === "opening_tunnel" ? 78 : progressPct,
+        stepIndex: 7,
+        stepId: "start_server_tunnel",
         runtimeName,
         sessionName,
         gpu: String(stObj.gpu || gpuLabel || "GPU"),
@@ -2011,8 +2403,8 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
         message:
           detailStr ||
           (statusStr === "opening_tunnel"
-            ? "Model załadowany — otwieram tunel Cloudflare…"
-            : `Ładuję model i polski głos neuronowy na GPU ${gpuLabel || "Colab"}…`),
+            ? "Krok 7/11: Model załadowany — otwieram tunel Cloudflare…"
+            : `Krok 7/11: Ładuję model i polski głos neuronowy na GPU ${gpuLabel || "Colab"}…`),
       });
 
       await sleepMs(pollIntervalMs);
@@ -2024,33 +2416,83 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
       );
     }
 
-    // 7) Automatyczne połączenie JARVIS-a z otrzymanym adresem + tokenem!
+    // 8) Odbiór danych parowania + 9) Spięcie mózgu, STT i TTS
     emit({
       phase: "connecting",
-      pct: 94,
+      pct: 86,
+      stepIndex: 8,
+      stepId: "receive_pairing",
       runtimeName,
       sessionName,
       gpu: String(readyPayload.gpu || gpuLabel || "GPU"),
       model: readyPayload.model ? String(readyPayload.model) : undefined,
-      message: "Otrzymano tunel z Colaba — łączę i weryfikuję /health…",
+      message: "Krok 8/11: Odebrano dane parowania — przygotowuję połączenie…",
     });
 
     const pairingInput =
       String(readyPayload.pairing_code || "").trim() ||
       `jarvis-colab://${String(readyPayload.url || "").replace(/^https?:\/\//i, "")}?token=${encodeURIComponent(String(readyPayload.token || ""))}`;
 
+    emit({
+      phase: "connecting",
+      pct: 91,
+      stepIndex: 9,
+      stepId: "wire_pipeline",
+      runtimeName,
+      sessionName,
+      gpu: String(readyPayload.gpu || gpuLabel || "GPU"),
+      model: readyPayload.model ? String(readyPayload.model) : undefined,
+      message: "Krok 9/11: Spinam mózg AI, Whisper STT i polski TTS…",
+    });
     const conn = await connectColabFromInput(pairingInput);
     if (!conn.ok) {
       throw new Error(conn.message || "Nie udało się połączyć z otwartym tunelem Colab.");
     }
+    await wireLiveVoiceColabIfRunning(pairingInput);
 
+    // 10) Test rzeczywistej odpowiedzi modelu
     emit({
-      phase: "ready",
-      pct: 100,
+      phase: "connecting",
+      pct: 96,
+      stepIndex: 10,
+      stepId: "verify_response",
       runtimeName,
       sessionName,
       gpu: conn.status.gpu || String(readyPayload.gpu || gpuLabel),
       model: conn.status.model || String(readyPayload.model || ""),
+      message: "Krok 10/11: Testuję rzeczywistą odpowiedź modelu LLM…",
+    });
+    const activeToken = String(readyPayload.token || store.settings.keys?.modal || "").trim();
+    const activeEndpoint = conn.status.endpoint || String(readyPayload.url || "");
+    const inf = await verifyColabRealResponse(
+      activeEndpoint,
+      activeToken,
+      conn.status.model || String(readyPayload.model || ""),
+      { strict: opts.verifyInference },
+    );
+    if (!inf.ok) {
+      throw new Error(inf.error || "Model Colab nie odpowiedział na zapytanie testowe.");
+    }
+
+    const finalGpu = conn.status.gpu || String(readyPayload.gpu || gpuLabel);
+    const finalModel = conn.status.model || String(readyPayload.model || "");
+    const warmupDurationMs = Math.max(0, Date.now() - launchStartedAt);
+    rememberWorkingColabConfig({ gpu: finalGpu, model: finalModel, endpoint: activeEndpoint, warmupDurationMs });
+    void syncColabBalanceFromCli().catch(() => {});
+
+    // 11) READY
+    emit({
+      phase: "ready",
+      pct: 100,
+      stepIndex: 11,
+      stepId: "ready",
+      runtimeName,
+      sessionName,
+      gpu: finalGpu,
+      model: finalModel,
+      inferenceVerified: inf.verified,
+      lastWorkingGpu: finalGpu,
+      lastWorkingModel: finalModel,
       message: `🟢 ${conn.message}`,
       error: undefined,
     });
@@ -2058,26 +2500,157 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
     return {
       ok: true,
       reusedRuntime,
+      inferenceVerified: inf.verified,
       runtimeName,
       sessionName,
-      gpu: conn.status.gpu || String(readyPayload.gpu || gpuLabel),
-      model: conn.status.model || String(readyPayload.model || ""),
-      url: conn.status.endpoint || String(readyPayload.url || ""),
+      gpu: finalGpu,
+      model: finalModel,
+      url: activeEndpoint,
+      cuMode: allocGate.boundedTestSession ? "bounded_test_session" : "full_cost_control",
+      warmupDurationMs,
       via: "mcp",
       message: conn.message,
     };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    emit({ phase: "error", pct: 0, message: msg, error: msg });
-    return { ok: false, via: "mcp", message: msg };
+    const expired = classifyColabAuthError(msg);
+    emit({ phase: "error", pct: 0, authExpired: expired, message: msg, error: msg });
+    return { ok: false, via: "mcp", authExpired: expired, message: msg };
   }
+}
+
+/**
+ * Odzyskiwanie utraconego tunelu Cloudflare bez alokowania drugiego VM i bez symulowania aktywności:
+ * sprawdza żywy runtime/sesję na koncie Google i pobiera odświeżony URL z `/tmp/jarvis_colab_ready.json`.
+ */
+export async function recoverColabTunnelIfRuntimeAlive(): Promise<ColabAutoLaunchOutcome> {
+  const s = store.settings;
+  const sessionName = String(s.colabActiveSessionName || "").trim();
+  const runtimeName = String(s.colabActiveRuntimeName || "").trim();
+  if (!sessionName && !runtimeName) {
+    return { ok: false, message: "Brak zapisanej sesji Google Colab do odzyskania tunelu." };
+  }
+  if (!hasColabApiCredentials()) {
+    return { ok: false, message: "Brak poświadczeń Google Colab API do odzyskania tunelu." };
+  }
+  try {
+    updateAutoState({ phase: "waiting_tunnel", pct: 65, stepIndex: 8, stepId: "receive_pairing", message: "Odzyskuję adres tunelu z działającego runtime Colab…" });
+    const auth = await resolveColabAccessToken();
+    const targetSession = sessionName || `${runtimeName}/sessions/jarvis-live`;
+    const pollRes = await callColabMcpTool(
+      "execute_code",
+      { session: targetSession, code: POLL_READY_PY, executionId: makeUuidV4() },
+      { ...auth, timeoutMs: 35_000 },
+    );
+    const polled = extractTaggedJson(String(pollRes.stdout || ""), "JARVIS_POLL:");
+    const stObj = (polled?.state && typeof polled.state === "object" ? polled.state : {}) as Record<string, unknown>;
+    if (stObj.status === "ready" && (stObj.pairing_code || (stObj.url && stObj.token))) {
+      const pairingInput =
+        String(stObj.pairing_code || "").trim() ||
+        `jarvis-colab://${String(stObj.url || "").replace(/^https?:\/\//i, "")}?token=${encodeURIComponent(String(stObj.token || ""))}`;
+      const conn = await connectColabFromInput(pairingInput);
+      if (conn.ok) {
+        await wireLiveVoiceColabIfRunning(pairingInput);
+        rememberWorkingColabConfig({ gpu: conn.status.gpu, model: conn.status.model, endpoint: conn.status.endpoint });
+        updateAutoState({
+          phase: "ready",
+          pct: 100,
+          stepIndex: 11,
+          stepId: "ready",
+          gpu: conn.status.gpu,
+          model: conn.status.model,
+          message: "🟢 Odzyskano połączenie z istniejącym tunelem Colab.",
+          error: undefined,
+        });
+        return {
+          ok: true,
+          reusedRuntime: true,
+          recoveredTunnel: true,
+          gpu: conn.status.gpu,
+          model: conn.status.model,
+          url: conn.status.endpoint,
+          via: "mcp",
+          message: "Odzyskano utracony tunel Google Colab bez tworzenia nowej maszyny.",
+        };
+      }
+    }
+    return { ok: false, message: "Istniejący runtime nie udostępnia jeszcze gotowego tunelu." };
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    return { ok: false, authExpired: classifyColabAuthError(msg), message: msg };
+  }
+}
+
+/**
+ * Przycisk „Napraw połączenie” 1-klik:
+ *  1) Sprawdza aktualny tunel + prawdziwą odpowiedź modelu,
+ *  2) Próbuje przejąć parowanie z lokalnego :3230 (Ubuntu) lub odzyskać tunel z żywego runtime'u,
+ *  3) Gdy trzeba — wznawia połączenie pamiętając ostatnie sprawne GPU i model.
+ */
+export async function repairColabConnectionOneClick(opts: { verifyInference?: boolean } = {}): Promise<ColabAutoLaunchOutcome> {
+  if (isColabConfigured()) {
+    const live = await checkActiveColabHealth(4500, { silent: true });
+    if (live.state === "online") {
+      const tok = String(store.settings.keys?.modal || "").trim();
+      const inf = await verifyColabRealResponse(live.endpoint || store.settings.modalUrl || "", tok, live.model, { strict: opts.verifyInference });
+      if (inf.ok) {
+        rememberWorkingColabConfig({ gpu: live.gpu, model: live.model, endpoint: live.endpoint });
+        updateAutoState({
+          phase: "ready",
+          pct: 100,
+          stepIndex: 11,
+          stepId: "ready",
+          gpu: live.gpu,
+          model: live.model,
+          inferenceVerified: inf.verified,
+          message: `🟢 Połączenie Colab sprawne (${live.gpu || "GPU"} · ${live.model || "model"}).`,
+          error: undefined,
+        });
+        return {
+          ok: true,
+          alreadyOnline: true,
+          inferenceVerified: inf.verified,
+          gpu: live.gpu,
+          model: live.model,
+          url: live.endpoint,
+          via: "already-online",
+          message: "Połączenie Google Colab jest aktywne i zweryfikowane.",
+        };
+      }
+    }
+  }
+
+  const recovered = await recoverColabTunnelIfRuntimeAlive();
+  if (recovered.ok) return recovered;
+  if (recovered.authExpired) {
+    const msg = "Wygasła autoryzacja Google OAuth — połącz konto Google ponownie.";
+    updateAutoState({ phase: "error", pct: 0, stepIndex: 1, stepId: "auth", authExpired: true, message: msg, error: msg });
+    return { ok: false, authExpired: true, message: msg };
+  }
+
+  const last = getLastWorkingColabConfig();
+  return startAndConnectColabAuto({
+    gpu: (last?.gpu && /T4|L4|A100|H100/i.test(last.gpu) ? (last.gpu.match(/T4|L4|A100|H100/i)?.[0].toUpperCase() as ColabGpuTarget) : undefined) || store.settings.colabPreferredGpu || "AUTO",
+    model: store.settings.colabPreferredModel || last?.model,
+    verifyInference: opts.verifyInference,
+  });
 }
 
 /**
  * Zatrzymuje serwer JARVIS i usuwa aktywny runtime w Google Colab (przez API lub CLI),
  * natychmiast kończąc zużycie Compute Units!
  */
-export async function stopActiveColabRuntime(): Promise<{ ok: boolean; message: string }> {
+export async function stopActiveColabRuntime(opts?: {
+  reason?: "idle" | "manual" | "emergency" | "low_balance";
+  force?: boolean;
+}): Promise<{ ok: boolean; deferred?: boolean; message: string }> {
+  if (opts?.reason === "idle" && !opts?.force && activeColabTasks.size > 0) {
+    return {
+      ok: false,
+      deferred: true,
+      message: `Wstrzymano auto-stop Colab — trwa aktywne zadanie (${activeColabTasks.size}).`,
+    };
+  }
   updateAutoState({ phase: "stopping", pct: 50, message: "Zatrzymuję serwer i zwalniam GPU Google Colab…" });
   const parts: string[] = [];
 
@@ -2130,12 +2703,19 @@ export async function stopActiveColabRuntime(): Promise<{ ok: boolean; message: 
   }
 
   store.setSettings({ colabActiveRuntimeName: "", colabActiveSessionName: "" });
+  void syncColabBalanceFromCli().catch(() => {});
   const msg = parts.length
     ? `⏹ Google Colab GPU zatrzymany (${parts.join(" · ")}) — 0 CU zużycia.`
     : "🔌 Odłączono Google Colab GPU.";
-  updateAutoState({ phase: "idle", pct: 0, runtimeName: undefined, sessionName: undefined, message: msg, error: undefined });
+  updateAutoState({ phase: "idle", pct: 0, stepIndex: undefined, stepId: undefined, runtimeName: undefined, sessionName: undefined, message: msg, error: undefined });
   return { ok: true, message: msg };
 }
+
+registerColabLowBalanceStopHandler(async () => {
+  if (isColabConfigured() || Boolean(store.settings.colabActiveRuntimeName)) {
+    await stopActiveColabRuntime();
+  }
+});
 
 /**
  * Bezpieczny auto-start w tle przy otwarciu JARVIS-a lub ekranu rozmowy na żywo.

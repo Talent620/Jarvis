@@ -117,6 +117,7 @@ export interface UpdateInfo {
   sha256?: string; // suma SHA256 pliku bieżącej platformy (jeśli w manifeście)
   releaseTag?: string;
   releaseUrl?: string;
+  releaseNotes?: string; // czysty tekst zmian z GitHub Releases
   downloads?: UpdateAssetItem[]; // wszystkie dostępne instalatory w wydaniu (Ubuntu/Windows/Android)
   checkedAt: number; // czas udanego sprawdzenia
 }
@@ -144,6 +145,7 @@ export function formatUpdateSize(bytes?: number): string {
 export function humanizeUpdateError(msg: string): string {
   const m = (msg || "").toLowerCase();
   if (/abort|signal|timeout|timed out/.test(m)) return "GitHub nie odpowiedział na czas — sprawdź internet i spróbuj ponownie.";
+  if (/rate.?limit|\b403\b|\b429\b/.test(m)) return "Przekroczono chwilowy limit zapytań GitHub — sprawdzę ponownie automatycznie za chwilę.";
   if (/failed to fetch|networkerror|network error|load failed|cors|ssl|dns/.test(m)) return "Brak internetu lub GitHub chwilowo niedostępny — spróbuj później.";
   return `Nie udało się sprawdzić aktualizacji: ${msg}`;
 }
@@ -164,6 +166,44 @@ interface PlatformManifestJson {
   debSha256?: string;
   apkUrl?: string;
   apkSha256?: string;
+}
+
+interface ReleaseApiCache {
+  etag: string;
+  platform: Plat;
+  savedAt: number;
+  releaseJson: {
+    assets?: RawReleaseAsset[];
+    published_at?: string;
+    html_url?: string;
+    tag_name?: string;
+    body?: string;
+  };
+  manifestJson?: PlatformManifestJson | null;
+}
+
+const RELEASE_CACHE_KEY = "jarvis.update.releaseCache.v1";
+
+function readReleaseCache(): ReleaseApiCache | null {
+  try {
+    const raw = localStorage.getItem(RELEASE_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const rec = parsed as Partial<ReleaseApiCache>;
+    if (!rec.releaseJson || typeof rec.releaseJson !== "object") return null;
+    return rec as ReleaseApiCache;
+  } catch {
+    return null;
+  }
+}
+
+function writeReleaseCache(entry: ReleaseApiCache): void {
+  try {
+    localStorage.setItem(RELEASE_CACHE_KEY, JSON.stringify(entry));
+  } catch {
+    /* ignoruj brak localStorage lub quota */
+  }
 }
 
 export function isTrustedReleaseUrl(raw?: string): boolean {
@@ -272,15 +312,21 @@ export function nativeDesktopDownloadSupported(): boolean {
 }
 
 /** Sprawdź wydanie „latest" na GitHub i porównaj z bieżącym buildem. */
-export async function checkForUpdate(): Promise<UpdateInfo | { error: string }> {
+export async function checkForUpdate(opts?: { force?: boolean }): Promise<UpdateInfo | { error: string }> {
   const p = platform();
   const url = `https://api.github.com/repos/${REPO}/releases/tags/latest`;
+  const cached = readReleaseCache();
+  const reqHeaders: Record<string, string> = { accept: "application/vnd.github+json" };
+  if (!opts?.force && cached?.etag && cached.platform === p) {
+    reqHeaders["If-None-Match"] = cached.etag;
+  }
+
   // Jedna ponowna próba — na telefonie pierwszy strzał bywa ucinany (wolna sieć/abort).
   let res: Response | null = null;
   let lastErr: unknown = null;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      res = await fetchTimeout(url, { headers: { accept: "application/vnd.github+json" } }, 15000);
+      res = await fetchTimeout(url, { headers: reqHeaders }, 15000);
       break;
     } catch (e) {
       lastErr = e;
@@ -288,37 +334,88 @@ export async function checkForUpdate(): Promise<UpdateInfo | { error: string }> 
   }
   if (!res) return { error: humanizeUpdateError(lastErr instanceof Error ? lastErr.message : String(lastErr)) };
   try {
-    const d = await res.json().catch(() => null);
-    if (!res.ok || !d) {
-      if (res.status === 404) return { error: "Brak opublikowanego wydania „latest” — najnowsza wersja jeszcze się buduje. Spróbuj później." };
-      return { error: `Nie udało się sprawdzić aktualizacji (HTTP ${res.status}).` };
+    let d: ReleaseApiCache["releaseJson"] | null = null;
+    let fromCache = false;
+    let cachedManifest: PlatformManifestJson | null = null;
+    if (res.status === 304 && cached?.releaseJson && cached.platform === p) {
+      d = cached.releaseJson;
+      cachedManifest = cached.manifestJson || null;
+      fromCache = true;
+    } else if ((res.status === 403 || res.status === 429) && cached?.releaseJson && cached.platform === p && Date.now() - cached.savedAt < 24 * 60 * 60 * 1000) {
+      d = cached.releaseJson;
+      cachedManifest = cached.manifestJson || null;
+      fromCache = true;
+    } else if (res.status === 403 || res.status === 429) {
+      return { error: humanizeUpdateError(`HTTP ${res.status} rate limit`) };
+    } else {
+      d = await res.json().catch(() => null);
+      if (!res.ok || !d) {
+        if (res.status === 404) return { error: "Brak opublikowanego wydania „latest” — najnowsza wersja jeszcze się buduje. Spróbuj później." };
+        return { error: `Nie udało się sprawdzić aktualizacji (HTTP ${res.status}).` };
+      }
     }
+
     const assets: RawReleaseAsset[] = Array.isArray(d.assets) ? d.assets : [];
     if (p === "linux" && !assets.some((a) => a.name === ASSET.linux) && !assets.some((a) => a.name === MANIFEST.linux)) {
       return { error: "W wydaniu nie ma jeszcze aktualizacji dla Linuksa." };
     }
     let latestISO = "";
     let verifiedBuild = false;
-    let manifestJson: PlatformManifestJson | null = null;
+    let manifestJson: PlatformManifestJson | null = cachedManifest;
     const manifest = assets.find((a) => a.name === MANIFEST[p]);
     const manifestUrl = isTrustedReleaseUrl(manifest?.browser_download_url) ? (manifest?.browser_download_url || "") : "";
-    const isGithubDownloadCrossOrigin =
-      typeof window !== "undefined" &&
-      /^https?:$/i.test(window.location?.protocol || "") &&
-      /^https:\/\/github\.com\/[^/]+\/[^/]+\/releases\/download\//i.test(manifestUrl);
-    if (manifestUrl && !isGithubDownloadCrossOrigin) {
-      try {
-        const mr = await fetchTimeout(`${manifestUrl}?t=${Date.now()}`, { headers: { accept: "application/json" } }, 15000);
-        const mj = (await mr.json().catch(() => null)) as PlatformManifestJson | null;
-        if (mj?.iso) {
-          latestISO = mj.iso;
-          verifiedBuild = true;
-          manifestJson = mj;
+
+    if (fromCache && manifestJson?.iso) {
+      latestISO = manifestJson.iso;
+      verifiedBuild = true;
+    } else if (manifestUrl) {
+      const canElectronJson = Boolean(desktop()?.fetchReleaseJson && /^https:\/\/github\.com\//i.test(manifestUrl));
+      const isNativeCapacitor = Capacitor.isNativePlatform?.() === true;
+      const isGithubDownloadCrossOrigin =
+        !isNativeCapacitor &&
+        typeof window !== "undefined" &&
+        /^https?:$/i.test(window.location?.protocol || "") &&
+        /^https:\/\/github\.com\/[^/]+\/[^/]+\/releases\/download\//i.test(manifestUrl);
+      if (canElectronJson || !isGithubDownloadCrossOrigin) {
+        try {
+          let mj: PlatformManifestJson | null = null;
+          if (canElectronJson) {
+            const jr = await desktop()!.fetchReleaseJson!(manifestUrl);
+            mj = (jr?.ok && jr.data && typeof jr.data === "object" ? jr.data : null) as PlatformManifestJson | null;
+          } else {
+            const mr = await fetchTimeout(`${manifestUrl}?t=${Date.now()}`, { headers: { accept: "application/json" } }, 15000);
+            mj = (mr.ok ? await mr.json().catch(() => null) : null) as PlatformManifestJson | null;
+          }
+          if (mj?.iso) {
+            latestISO = mj.iso;
+            verifiedBuild = true;
+            manifestJson = mj;
+          }
+        } catch {
+          /* brak/nieczytelny manifest → fallback poniżej */
         }
-      } catch {
-        /* brak/nieczytelny manifest → fallback poniżej */
       }
     }
+
+    if (!fromCache) {
+      const respEtag = res.headers?.get?.("etag") || "";
+      if (respEtag) {
+        writeReleaseCache({
+          etag: respEtag,
+          platform: p,
+          savedAt: Date.now(),
+          releaseJson: {
+            assets,
+            published_at: d.published_at,
+            html_url: d.html_url,
+            tag_name: d.tag_name,
+            body: typeof d.body === "string" ? d.body.slice(0, 2000) : undefined,
+          },
+          manifestJson,
+        });
+      }
+    }
+
     const primaryAsset =
       p === "android"
         ? (assets.find((a) => a.name === "jarvis-apex-v4.apk") || assets.find((a) => a.name === ASSET.android))
@@ -333,6 +430,7 @@ export async function checkForUpdate(): Promise<UpdateInfo | { error: string }> 
     const primarySha = p === "android" ? manifestJson?.apkSha256 : manifestJson?.sha256;
     const safePrimaryUrl = isTrustedReleaseUrl(primaryAsset?.browser_download_url) ? primaryAsset!.browser_download_url! : downloadUrl(p);
     const safeHtmlUrl = isTrustedReleaseUrl(d.html_url) ? d.html_url : releasePageUrl("latest");
+    const rawBody = typeof d.body === "string" ? d.body.trim().slice(0, 2000) : "";
     return {
       current: cur || "?",
       latest: latestISO ? latestISO.slice(0, 16).replace("T", " ") : "?",
@@ -345,11 +443,79 @@ export async function checkForUpdate(): Promise<UpdateInfo | { error: string }> 
       sha256: primarySha,
       releaseTag: typeof d.tag_name === "string" ? d.tag_name : "latest",
       releaseUrl: safeHtmlUrl,
+      ...(rawBody ? { releaseNotes: rawBody } : {}),
       downloads,
       checkedAt,
     };
   } catch (e) {
     return { error: humanizeUpdateError(e instanceof Error ? e.message : String(e)) };
+  }
+}
+
+/** Sprawdź, czy na tym urządzeniu istnieje kopia zapasowa do natychmiastowego rollbacku (.AppImage.bak). */
+export async function getDesktopRollbackStatus(): Promise<{
+  available: boolean;
+  targetPath?: string;
+  backupPath?: string;
+  backupBytes?: number;
+  backupMtimeMs?: number;
+}> {
+  const d = desktop();
+  if (!d?.getUpdateRollbackInfo) return { available: false };
+  try {
+    return await d.getUpdateRollbackInfo();
+  } catch {
+    return { available: false };
+  }
+}
+
+/** Przywróć poprzednią wersję aplikacji (AppImage .bak na Linuksie lub wbudowana paczka OTA na Androidzie). */
+export async function rollbackUpdateToPreviousVersion(opts: { restartNow?: boolean } = {}): Promise<UpdateApplyResult> {
+  const activePlat = platform();
+  if (activePlat === "android" || activePlat === "ios") {
+    const { rollbackLiveUpdateToBuiltin } = await import("./liveUpdate");
+    return rollbackLiveUpdateToBuiltin();
+  }
+  const d = desktop();
+  if (!d?.rollbackDesktopUpdate) {
+    return { ok: false, message: "Rollback poprzedniej wersji jest dostępny dla AppImage na Linuksie oraz Android OTA." };
+  }
+  try {
+    const res = await d.rollbackDesktopUpdate({ restartNow: Boolean(opts.restartNow) });
+    if (!res.ok) {
+      return { ok: false, message: res.error || "Nie udało się przywrócić poprzedniej wersji." };
+    }
+    return {
+      ok: true,
+      message: res.restarting
+        ? "Przywrócono poprzednią wersję AppImage — uruchamiam ponownie…"
+        : "Przywrócono poprzednią wersję AppImage (.AppImage.bak). Uruchom ponownie aplikację, aby użyć starszej wersji.",
+    };
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** Zainstaluj zweryfikowany SHA256 pakiet .deb (wyłącznie po jawnym potwierdzeniu użytkownika). */
+export async function installVerifiedDebWithUserConfirmation(
+  filePath: string,
+  confirmedByUser: boolean,
+): Promise<UpdateApplyResult> {
+  if (!confirmedByUser) {
+    return { ok: false, message: "Instalacja pakietu .deb wymaga jawnego potwierdzenia użytkownika." };
+  }
+  const d = desktop();
+  if (!d?.installDebUpdate) {
+    return { ok: false, message: "Instalacja pakietu .deb działa wyłącznie w natywnej aplikacji desktopowej Linux/Ubuntu." };
+  }
+  try {
+    const res = await d.installDebUpdate({ filePath, confirmedByUser: true });
+    if (!res.ok) {
+      return { ok: false, message: res.error || "Nie udało się zainstalować pakietu .deb." };
+    }
+    return { ok: true, message: "Pakiet .deb został zweryfikowany i zainstalowany pomyślnie." };
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : String(e) };
   }
 }
 

@@ -1,6 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { toast } from "../lib/toast";
 import { logError } from "../lib/errorLog";
+import { isStaleChunkError, recoverFromStaleChunk } from "../lib/faultShield";
 import Modal from "./Modal";
 import ErrorRemedyCard from "./ErrorRemedyCard";
 
@@ -23,6 +24,9 @@ export default class ErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo): void {
     console.error("[JARVIS] moduł uległ awarii:", error, errorInfo);
+    if (isStaleChunkError(error)) {
+      void recoverFromStaleChunk(error);
+    }
     // Diagnostyka: zapisz do lokalnego logu (widoczne w ⚙ → diagnostyka / Umysł) i zachowaj do podglądu.
     try { logError(`ui:${this.props.label || "render"}`, error, (errorInfo.componentStack || "").split("\n").slice(1, 3).join(" ").trim().slice(0, 160)); } catch { /* ignore */ }
     const stack = `${error?.name || "Error"}: ${error?.message || ""}\n${(errorInfo.componentStack || "").trim().split("\n").slice(0, 4).join("\n")}`;

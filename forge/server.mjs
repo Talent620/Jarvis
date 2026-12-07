@@ -742,6 +742,13 @@ export function createForgeServer({
     }
   });
 
+  server.on("clientError", (_err, socket) => {
+    if (socket && socket.writable && !socket.destroyed) {
+      try { socket.end("HTTP/1.1 400 Bad Request\r\n\r\n"); } catch { /* ignore */ }
+    }
+    try { socket?.destroy(); } catch { /* ignore */ }
+  });
+
   async function start() {
     await new Promise((resolve, reject) => {
       server.once("error", reject);
@@ -776,6 +783,18 @@ export function createForgeServer({
 // Bezpośrednie uruchomienie: `node forge/server.mjs`
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
 if (isMain) {
+  const isSocketNoise = (err) => {
+    const code = String(err?.code || "");
+    return code === "EPIPE" || code === "ECONNRESET" || code === "ERR_STREAM_WRITE_AFTER_END";
+  };
+  process.on("unhandledRejection", (reason) => {
+    if (isSocketNoise(reason)) return;
+    console.error("⚠ [Forge] nieobsłużone odrzucenie:", reason instanceof Error ? reason.message : String(reason));
+  });
+  process.on("uncaughtException", (err) => {
+    if (isSocketNoise(err)) return;
+    console.error("⚠ [Forge] nieobsłużony wyjątek:", err instanceof Error ? err.message : String(err));
+  });
   const srv = createForgeServer();
   srv.start().then(({ url }) => {
     console.log(`⚒ JARVIS Forge Server v${VERSION} działa na ${url} (loopback-only, 0-USD default)`);

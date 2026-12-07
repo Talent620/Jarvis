@@ -747,6 +747,59 @@ const tools: Tool[] = [
   },
   {
     def: {
+      name: "dual_cortex_status",
+      description:
+        "Pobierz połączoną świadomość sytuacyjną Dual-Cortex: sesja Ubuntu (Wayland/X11, Audio PipeWire, słuchawki, otwarte okna, aktywne okno, błędy) + podłączony telefon Android (WS Peer / ADB, aktywna aplikacja).",
+      input_schema: obj({}),
+    },
+    run: async () => {
+      const { fetchDualCortexState } = await import("./dualCortexClient");
+      const st = await fetchDualCortexState(true);
+      if (!st) return "Brak połączenia z serwerem JARVIS Live (:3230). Uruchom `./scripts/jarvis-dual-cortex.sh start`.";
+      return JSON.stringify(st, null, 2);
+    },
+  },
+  {
+    def: {
+      name: "dual_cortex_handoff",
+      description:
+        "Natychmiast przerzuć link lub tekst między komputerem Ubuntu a telefonem Android (np. „przerzuć to co mam otwarte na kompie na telefon” lub z telefonu na Ubuntu).",
+      input_schema: obj({
+        value: str("Treść lub URL do przerzucenia"),
+        title: str("Opcjonalny tytuł elementu"),
+        targetDevice: str("Urządzenie docelowe: 'android' (domyślnie) lub 'ubuntu'"),
+      }, ["value"]),
+    },
+    run: async ({ value, title, targetDevice }) => {
+      const { pushCrossDeviceHandoff } = await import("./dualCortexClient");
+      const target = targetDevice === "ubuntu" ? "ubuntu" : "android";
+      const res = await pushCrossDeviceHandoff({
+        value: String(value || ""),
+        title: title ? String(title) : undefined,
+        targetDevice: target,
+      });
+      if (!res.ok) return `❌ Błąd transferu Dual-Cortex: ${res.error || "nieznany błąd"}`;
+      return `✅ Przerzucono do ${target === "android" ? "telefonu Android" : "komputera Ubuntu"}: ${String(value || "").slice(0, 120)}`;
+    },
+  },
+  {
+    def: {
+      name: "dual_cortex_execute",
+      description:
+        "Wykonaj potoczne polskie polecenie na Ubuntu lub Androidzie przez Dual-Cortex (Wayland/AT-SPI2/systemd/audio/okna/projekty lub telefon Android + korekta kursu w locie).",
+      input_schema: obj({
+        command: str("Naturalne polecenie (np. 'ogarnij ten błąd co wyskoczył na Ubuntu', 'znajdź ostatni projekt i odpal go', 'przełącz na drugie okno')"),
+      }, ["command"]),
+    },
+    run: async ({ command }) => {
+      const { sendDualCortexCommand } = await import("./dualCortexClient");
+      const res = await sendDualCortexCommand(String(command || ""));
+      if (!res.ok) return `❌ Dual-Cortex: ${res.error || res.result?.spokenSummary || "nie udało się wykonać polecenia"}`;
+      return res.result?.spokenSummary || "✅ Wykonano przez Dual-Cortex.";
+    },
+  },
+  {
+    def: {
       name: "make_call",
       description: "Zadzwoń bezpośrednio na podany numer telefonu (od A do Z na Androidzie; fallback: otwiera klawiaturę telefonu).",
       input_schema: obj({ number: str("Numer telefonu") }, ["number"]),
@@ -2512,7 +2565,7 @@ const tools: Tool[] = [
   {
     def: {
       name: "update_jarvis_settings",
-      description: "Autonomiczna zmiana ustawień własnych JARVIS-a z walidacją schematu i zapisem stanu do cofnięcia (undo). Obsługuje: provider (auto/modal/gemini/xai/openrouter/groq/anthropic/ollama…), model, voiceMode, voiceRate (0.5-2.0), voicePitch (0.5-2.0), colabTtsVoice (Marek/Zofia), speak, personalityMode, voiceModeProtocol, autonomyProfile (STANDARD/OPERATOR/FULL), wakeWord (praca w tle), unfilteredLocal, freeMode, deepThink, webSearch, liveVoiceMode, liveVoicePersona, liveVoicePacing, liveVoiceEngine, liveVoiceBargeIn, intelligenceMode, responseLength, theme, userName, modalUrl, modalVoiceUrl, proxyUrl, proactiveDailyLimit, quietStartHour, quietEndHour.",
+      description: "Autonomiczna zmiana ustawień własnych JARVIS-a z walidacją schematu i zapisem stanu do cofnięcia (undo). Obsługuje: provider (auto/modal/gemini/xai/openrouter/groq/anthropic/ollama…), model, voiceMode, voiceRate (0.5-2.0), voicePitch (0.5-2.0), colabTtsVoice (Marek/Zofia), speak, personalityMode, voiceModeProtocol, autonomyProfile (STANDARD/OPERATOR/FULL/UNRESTRICTED), wakeWord (praca w tle), unfilteredLocal, freeMode, deepThink, webSearch, liveVoiceMode, liveVoicePersona, liveVoicePacing, liveVoiceEngine, liveVoiceBargeIn, intelligenceMode, responseLength, theme, userName, modalUrl, modalVoiceUrl, proxyUrl, proactiveDailyLimit, quietStartHour, quietEndHour.",
       input_schema: obj(
         {
           provider: str("Dostawca AI: auto, modal, gemini, xai (Grok), anthropic, groq, openrouter, ollama itp."),
@@ -2528,7 +2581,7 @@ const tools: Tool[] = [
           geminiVoice: str("Głos Gemini np. Charon, Orus, Puck, Aoede"),
           personalityMode: str("AUTO, BOJOWY, KUMPEL, ANIOL_STROZ lub ADWOKAT_DIABLA"),
           voiceModeProtocol: { type: "boolean", description: "Protokół Mówionej Polszczyzny (krótkie 2-3 zdania pod TTS)" },
-          autonomyProfile: str("STANDARD, OPERATOR lub FULL"),
+          autonomyProfile: str("STANDARD, OPERATOR, FULL lub UNRESTRICTED"),
           wakeWord: { type: "boolean", description: "Włącz/wyłącz działanie i nasłuch w tle na Androidzie" },
           unfilteredLocal: { type: "boolean", description: "Tryb 18+ bez filtra/moralizowania" },
           freeMode: { type: "boolean", description: "Tryb oszczędny / wyłącznie darmowe modele" },
@@ -2862,7 +2915,10 @@ const tools: Tool[] = [
       return [
         `🚀 Google Colab GPU — Statystyki i Limity (${s.config.activeAccountLabel})${liveSyncNote}`,
         `• Zużycie CU (${s.usageMeasurement}): dziś ${s.todayCu} CU · 7 dni ${s.weekCu} CU · 30 dni ${s.monthCu} CU · łącznie ${s.allTimeCu} CU`,
-        `• ${s.balanceSource === "manual" ? "Saldo wpisane ręcznie" : s.balanceSource === "configured_budget" ? "Pozostały lokalny budżet" : "Saldo konta nieznane"}: ${s.remainingPoolCu ?? "—"} CU${s.balanceSource === "configured_budget" ? ` (limit ${s.config.totalPoolCu} CU)` : ""}`,
+        `• ${s.balanceSource === "cli_real" ? "Rzeczywiste saldo (Colab CLI)" : s.balanceSource === "manual" ? "Saldo wpisane ręcznie" : s.balanceSource === "configured_budget" ? "Pozostały lokalny budżet" : "Saldo konta nieznane"}: ${s.remainingPoolCu ?? "—"} CU${s.balanceSource === "configured_budget" ? ` (limit ${s.config.totalPoolCu} CU)` : ""}`,
+        s.envelopes?.localBudgetRemaining.value !== null && s.balanceSource !== "configured_budget"
+          ? `• Osobny lokalny budżet ochronny: ${s.envelopes.localBudgetRemaining.value} CU (pula ${s.config.totalPoolCu} CU)`
+          : "",
         `• Limity: sesja ${s.config.sessionLimitCu || "brak"} CU · dzień ${s.config.dailyLimitCu || "brak"} CU · miesiąc ${s.config.monthlyLimitCu || "brak"} CU · auto-odłączenie: ${s.config.autoDisconnectOnLimit ? "WŁ" : "WYŁ"}`,
         `• Prognoza godzin przy jawnie skonfigurowanej stawce: ${hrs || "nieznana"}`,
         s.activeSession
@@ -3130,6 +3186,33 @@ const tools: Tool[] = [
     run: async (args) => {
       const { buildFeynmanLesson } = await import("./polymathSkills");
       return buildFeynmanLesson(args);
+    },
+  },
+  {
+    def: {
+      name: "voice_confirm_popup",
+      description:
+        "Kliknij przycisk Akceptuj / Zezwól / Potwierdź / Tak / OK (lub Anuluj / Odmów) w wyskakującym oknie dialogowym na ekranie Ubuntu, Windows lub Androida albo w aktywnym oknie zgody JARVISA, gdy użytkownik mówi „potwierdzam”, „akceptuj”, „zatwierdź” lub „anuluj”.",
+      input_schema: obj(
+        {
+          decision: { type: "string", enum: ["accept", "cancel"], description: "Decyzja: accept (Akceptuj/Potwierdź/Tak/OK) albo cancel (Anuluj/Odmów)" },
+          button_label: str("Opcjonalna dokładna etykieta przycisku do kliknięcia (np. Akceptuj, Zezwól, Potwierdź)"),
+        },
+        [],
+      ),
+    },
+    run: async (args) => {
+      const a = args as { decision?: "accept" | "cancel"; button_label?: string };
+      const decision: "accept" | "cancel" = a.decision === "cancel" ? "cancel" : "accept";
+      const { tryResolveInAppPopupByVoice, clickExternalPopupByVoice, hasAnyInAppPopupOpen } = await import("./voicePopupClicker");
+      if (hasAnyInAppPopupOpen()) {
+        const resInApp = await tryResolveInAppPopupByVoice(decision === "cancel" ? "anuluj" : "potwierdzam");
+        if (resInApp.handled) {
+          return resInApp.message || (decision === "cancel" ? "Anulowano okno." : "Zatwierdzono okno.");
+        }
+      }
+      const ext = await clickExternalPopupByVoice(decision, { customLabel: a.button_label });
+      return ext.message;
     },
   },
 ];

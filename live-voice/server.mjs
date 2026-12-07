@@ -13,6 +13,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,6 +26,21 @@ import { isShortGreetingOrAck, normalizeMode, routeVoiceIntent } from "./router.
 import { createVoiceToolBridge } from "./tools.mjs";
 import { createTtsEngine } from "./tts.mjs";
 import { StreamingVad } from "./vad.mjs";
+import { createDualCortexEngine } from "./dual-cortex/index.mjs";
+
+const requireFromHere = createRequire(import.meta.url);
+let defaultColabAuto = null;
+let defaultKaggleBridge = null;
+try {
+  defaultColabAuto = requireFromHere("../electron/colab-auto.cjs");
+} catch {
+  defaultColabAuto = null;
+}
+try {
+  defaultKaggleBridge = requireFromHere("../electron/kaggle-bridge.cjs");
+} catch {
+  defaultKaggleBridge = null;
+}
 
 const VERSION = "1.1.0";
 const MAX_BODY_BYTES = 2_000_000;
@@ -33,7 +49,7 @@ const ALLOWED_CLIENTS = new Set(["jarvis-ui", "cli", "electron"]);
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const CAPACITOR_PROTOCOLS = new Set(["capacitor:", "ionic:"]);
 
-const VOICE_CONFIRM_YES_RE = /^(?:tak|potwierdzam|zgoda|wykonaj|zrób to|tak,?\s*(?:potwierdzam|wykonaj|usuń|zgoda|zrób to)|jasne,?\s*(?:usuń|wykonaj))[!?. ]*$/i;
+const VOICE_CONFIRM_YES_RE = /^(?:tak|potwierdzam|potwierd[zź]|akcept(?:uj[eę]?)?|zaakceptuj|zatwierd[zź](?:am)?|zgoda|wykonaj|zezw[oó]l|zr[oó]b to|tak,?\s*(?:potwierdzam|akceptuj[eę]?|wykonaj|usu[ńn]|zgoda|zr[oó]b to)|jasne,?\s*(?:usu[ńn]|wykonaj|akceptuj))[!?. ]*$/i;
 const VOICE_CONFIRM_NO_RE = /^(?:nie|anuluj|stop|stój|odrzucam|nie\s+usuwaj|zatrzymaj|rezygnuję|nie,?\s*(?:anuluj|stop|dziękuję|usuwaj|wykonuj|rezygnuję)|anuluj\s+to)[!?. ]*$/i;
 
 function safeEqual(a, b) {
@@ -284,8 +300,14 @@ export function createLiveVoiceServer(opts = {}) {
   const dbPath = path.resolve(opts.dbPath || process.env.JARVIS_LIVE_DB_PATH || path.join(repoRoot, ".jarvis-live", "memory.sqlite"));
   const token = opts.token || process.env.JARVIS_LIVE_TOKEN || crypto.randomBytes(32).toString("hex");
   const ollamaUrl = opts.ollamaUrl || process.env.OLLAMA_HOST || "http://127.0.0.1:11434";
+  const defaultUnrestricted = Boolean(
+    opts.unrestrictedAutonomy ?? /^(1|true|yes|on)$/i.test(String(process.env.JARVIS_UNRESTRICTED_AUTONOMY || "")),
+  );
 
   let profilesConfig = loadVoiceProfiles(profilesPath);
+  const colabCliBridge = opts.colabCliBridge || defaultColabAuto;
+  const kaggleCliBridge = opts.kaggleCliBridge || defaultKaggleBridge;
+
   // Stan aktywnego interaktywnego GPU Google Colab — wyłącznie w pamięci RAM (nigdy na dysku / w Git!)
   let colabRuntime = {
     connected: false,
@@ -297,7 +319,25 @@ export function createLiveVoiceServer(opts = {}) {
     cuMeasurement: "unknown",
     cuLimit: null,
     cuRatePerHour: null,
+    voiceTts: false,
+    voiceAsr: false,
+    ttsVoice: "pl-PL-MarekNeural",
     connectedAt: null,
+    apiKey: "",
+  };
+
+  // Stan aktywnego Modal Brain + Modal Voice (serverless GPU full-duplex z 6 grudnia 2026) — wyłącznie w RAM!
+  let modalRuntime = {
+    connected: false,
+    brainEndpoint: "",
+    voiceEndpoint: "",
+    model: "",
+    gpu: "",
+    voiceTts: false,
+    voiceAsr: false,
+    ttsVoice: "pl-PL-MarekNeural",
+    connectedAt: null,
+    latencyMs: null,
     apiKey: "",
   };
 
@@ -312,9 +352,52 @@ export function createLiveVoiceServer(opts = {}) {
       cuMeasurement: colabRuntime.cuMeasurement,
       cuLimit: colabRuntime.cuLimit,
       cuRatePerHour: colabRuntime.cuRatePerHour,
+      voiceTts: colabRuntime.voiceTts,
+      voiceAsr: colabRuntime.voiceAsr,
+      ttsVoice: colabRuntime.ttsVoice,
       connectedAt: colabRuntime.connectedAt,
       hasToken: Boolean(colabRuntime.apiKey),
     };
+  }
+
+  function publicModalState() {
+    return {
+      connected: modalRuntime.connected,
+      brainEndpoint: modalRuntime.brainEndpoint,
+      voiceEndpoint: modalRuntime.voiceEndpoint,
+      model: modalRuntime.model,
+      gpu: modalRuntime.gpu,
+      voiceTts: modalRuntime.voiceTts,
+      voiceAsr: modalRuntime.voiceAsr,
+      ttsVoice: modalRuntime.ttsVoice,
+      connectedAt: modalRuntime.connectedAt,
+      latencyMs: modalRuntime.latencyMs,
+      hasToken: Boolean(modalRuntime.apiKey),
+    };
+  }
+
+  function resolveActiveRemoteVoice() {
+    if (modalRuntime.connected && modalRuntime.voiceEndpoint) {
+      return {
+        remoteAsrUrl: modalRuntime.voiceAsr ? modalRuntime.voiceEndpoint : "",
+        remoteAsrToken: modalRuntime.apiKey,
+        remoteEndpoint: modalRuntime.voiceTts ? modalRuntime.voiceEndpoint : "",
+        remoteToken: modalRuntime.apiKey,
+        remoteProtocol: "modal",
+        voice: modalRuntime.ttsVoice,
+      };
+    }
+    if (colabRuntime.connected && colabRuntime.endpoint) {
+      return {
+        remoteAsrUrl: colabRuntime.voiceAsr ? colabRuntime.endpoint : "",
+        remoteAsrToken: colabRuntime.apiKey,
+        remoteEndpoint: colabRuntime.voiceTts ? colabRuntime.endpoint : "",
+        remoteToken: colabRuntime.apiKey,
+        remoteProtocol: "colab",
+        voice: colabRuntime.ttsVoice,
+      };
+    }
+    return null;
   }
 
   function sanitizeManualOverride(ov) {
@@ -359,10 +442,78 @@ export function createLiveVoiceServer(opts = {}) {
     }
   }
 
+  async function probeModalRuntime({ brainEndpoint, voiceEndpoint, apiKey }) {
+    if (typeof opts.modalHealthProbe === "function") {
+      return opts.modalHealthProbe({ brainEndpoint, voiceEndpoint, apiKey });
+    }
+    const cleanBrain = String(brainEndpoint || "").trim().replace(/\/+$/, "").replace(/\/v1$/i, "");
+    const cleanVoice = String(voiceEndpoint || "").trim().replace(/\/+$/, "").replace(/\/v1\/(?:stt|tts|duplex)$/i, "");
+    let detectedModel = "";
+    let detectedGpu = "";
+    let brainOk = false;
+    let voiceOk = false;
+    const t0 = performance.now();
+
+    if (cleanBrain) {
+      const headers = apiKey ? { authorization: `Bearer ${apiKey}` } : {};
+      for (const pathTry of ["/health", "/v1/models"]) {
+        try {
+          const r = await fetch(`${cleanBrain}${pathTry}`, {
+            headers,
+            redirect: "manual",
+            signal: AbortSignal.timeout(5000),
+          });
+          if (r.ok) {
+            brainOk = true;
+            const d = await r.json().catch(() => null);
+            if (d?.model) detectedModel = String(d.model);
+            else if (Array.isArray(d?.data) && d.data[0]?.id) detectedModel = String(d.data[0].id);
+            if (d?.gpu) detectedGpu = String(d.gpu);
+            break;
+          }
+        } catch {
+          /* spróbuj kolejny endpoint */
+        }
+      }
+      if (!brainOk) {
+        return { ok: false, error: `Modal Brain nie odpowiada pod ${cleanBrain} (/health ani /v1/models).` };
+      }
+    }
+
+    if (cleanVoice) {
+      try {
+        const rv = await fetch(`${cleanVoice}/health`, {
+          headers: apiKey ? { authorization: `Bearer ${apiKey}` } : {},
+          redirect: "manual",
+          signal: AbortSignal.timeout(4000),
+        });
+        voiceOk = rv.ok;
+      } catch {
+        voiceOk = false;
+      }
+    }
+
+    return {
+      ok: Boolean(brainOk || voiceOk),
+      latencyMs: Math.round(performance.now() - t0),
+      model: detectedModel,
+      gpu: detectedGpu,
+      voiceAsr: voiceOk,
+      voiceTts: voiceOk,
+    };
+  }
+
   const memoryStore = createLiveMemoryStore({ dbPath, chromaUrl: opts.chromaUrl || process.env.CHROMA_URL });
   const asrEngine = createAsrEngine(profilesConfig.asr, { customTranscribe: opts.customTranscribe });
   const ttsEngine = createTtsEngine(profilesConfig.tts, { customSynthesize: opts.customSynthesize });
   const toolBridge = createVoiceToolBridge({ repoRoot, memoryStore, forgeUrl: opts.forgeUrl || "http://127.0.0.1:3220" });
+  const dualCortex = createDualCortexEngine({
+    repoRoot,
+    toolBridge,
+    basePort: port || 3230,
+    ubuntuDeps: opts.ubuntuDeps,
+    androidDeps: opts.androidDeps,
+  });
 
   let lastMetrics = {
     vadMs: 0,
@@ -447,6 +598,7 @@ export function createLiveVoiceServer(opts = {}) {
         activeMode: profilesConfig.active_mode || "auto",
         profilesSource: profilesConfig.source || "local_default",
         colab: publicColabState(),
+        modal: publicModalState(),
         hardware: probeHardwareMetrics(),
         memory: memoryStore.stats(),
         asr: asrEngine.capabilities,
@@ -490,6 +642,7 @@ export function createLiveVoiceServer(opts = {}) {
           siteosPort: 3210,
         },
         colab: publicColabState(),
+        modal: publicModalState(),
       });
     }
 
@@ -501,10 +654,15 @@ export function createLiveVoiceServer(opts = {}) {
       if (req.method === "GET" && pathname === "/api/profiles") {
         const prevOverride = profilesConfig.manual_model_override;
         profilesConfig = loadVoiceProfiles(profilesPath);
-        if (colabRuntime.connected && prevOverride) {
+        if ((colabRuntime.connected || modalRuntime.connected) && prevOverride) {
           profilesConfig.manual_model_override = prevOverride;
         }
-        return replyJson(req, res, 200, { ok: true, config: sanitizeProfilesConfig(profilesConfig), colab: publicColabState() });
+        return replyJson(req, res, 200, {
+          ok: true,
+          config: sanitizeProfilesConfig(profilesConfig),
+          colab: publicColabState(),
+          modal: publicModalState(),
+        });
       }
 
       if (req.method === "POST" && pathname === "/api/profiles/mode") {
@@ -599,6 +757,9 @@ export function createLiveVoiceServer(opts = {}) {
           cuMeasurement: typeof probe.data?.cu_spent_estimated === "number" || (probe.data?.cu_measurement == null && typeof probe.data?.cu_spent === "number") ? "estimated" : "unknown",
           cuLimit: typeof probe.data?.cu_limit === "number" ? probe.data.cu_limit : null,
           cuRatePerHour: typeof probe.data?.cu_rate_per_hour_estimated === "number" ? probe.data.cu_rate_per_hour_estimated : null,
+          voiceTts: probe.data?.voice_tts === true,
+          voiceAsr: probe.data?.voice_asr === true,
+          ttsVoice: String(probe.data?.tts_voice || "pl-PL-MarekNeural").trim() || "pl-PL-MarekNeural",
           connectedAt: new Date().toISOString(),
           apiKey,
         };
@@ -628,6 +789,9 @@ export function createLiveVoiceServer(opts = {}) {
           cuMeasurement: "unknown",
           cuLimit: null,
           cuRatePerHour: null,
+          voiceTts: false,
+          voiceAsr: false,
+          ttsVoice: "pl-PL-MarekNeural",
           connectedAt: null,
           apiKey: "",
         };
@@ -712,6 +876,204 @@ export function createLiveVoiceServer(opts = {}) {
         }
       }
 
+      const requireLoopbackCli = () => {
+        const remoteAddr = typeof opts.resolveRemoteAddress === "function"
+          ? opts.resolveRemoteAddress(req)
+          : req.socket?.remoteAddress;
+        if (!isLoopbackAddress(remoteAddr)) {
+          replyJson(req, res, 403, {
+            ok: false,
+            error: "Endpointy CLI (Colab/Kaggle) są ograniczone wyłącznie do hosta loopback (127.0.0.1).",
+          });
+          return false;
+        }
+        return true;
+      };
+
+      if (req.method === "GET" && pathname === "/api/colab/cli-usage") {
+        if (!requireLoopbackCli()) return;
+        if (!colabCliBridge?.colabCliUsage) {
+          return replyJson(req, res, 501, { ok: false, installed: false, error: "Brak mostka colab-auto.cjs." });
+        }
+        const snap = await colabCliBridge.colabCliUsage();
+        return replyJson(req, res, 200, snap);
+      }
+
+      if (req.method === "GET" && pathname === "/api/colab/cli-sessions") {
+        if (!requireLoopbackCli()) return;
+        if (!colabCliBridge?.colabCliListSessions) {
+          return replyJson(req, res, 501, { ok: false, sessions: [], error: "Brak mostka colab-auto.cjs." });
+        }
+        const sess = await colabCliBridge.colabCliListSessions();
+        return replyJson(req, res, 200, sess);
+      }
+
+      if (req.method === "GET" && pathname === "/api/kaggle/status") {
+        if (!requireLoopbackCli()) return;
+        if (!kaggleCliBridge?.kaggleStatus) {
+          return replyJson(req, res, 501, { ok: false, installed: false, error: "Brak mostka kaggle-bridge.cjs." });
+        }
+        const st = await kaggleCliBridge.kaggleStatus();
+        return replyJson(req, res, 200, st);
+      }
+
+      if (req.method === "POST" && pathname === "/api/kaggle/jobs") {
+        if (!requireLoopbackCli()) return;
+        if (!kaggleCliBridge?.kagglePushJob) {
+          return replyJson(req, res, 501, { ok: false, error: "Brak mostka kaggle-bridge.cjs." });
+        }
+        const body = await readJsonBody(req);
+        const resPush = await kaggleCliBridge.kagglePushJob(body);
+        return replyJson(req, res, resPush?.ok ? 200 : 400, resPush);
+      }
+
+      if (req.method === "GET" && pathname === "/api/kaggle/jobs/status") {
+        if (!requireLoopbackCli()) return;
+        if (!kaggleCliBridge?.kaggleGetJobStatus) {
+          return replyJson(req, res, 501, { ok: false, status: "unknown", error: "Brak mostka kaggle-bridge.cjs." });
+        }
+        const slug = String(urlObj.searchParams.get("slug") || "").trim();
+        const st = await kaggleCliBridge.kaggleGetJobStatus(slug);
+        return replyJson(req, res, st?.ok ? 200 : 400, st);
+      }
+
+      if (req.method === "POST" && pathname === "/api/kaggle/jobs/output") {
+        if (!requireLoopbackCli()) return;
+        if (!kaggleCliBridge?.kaggleDownloadOutput) {
+          return replyJson(req, res, 501, { ok: false, files: [], error: "Brak mostka kaggle-bridge.cjs." });
+        }
+        const body = await readJsonBody(req);
+        const dl = await kaggleCliBridge.kaggleDownloadOutput(body.slug, body.destDir);
+        return replyJson(req, res, dl?.ok ? 200 : 400, dl);
+      }
+
+      if (req.method === "GET" && pathname === "/api/modal/status") {
+        return replyJson(req, res, 200, { ok: true, modal: publicModalState() });
+      }
+
+      if (req.method === "POST" && pathname === "/api/modal/connect") {
+        const body = await readJsonBody(req);
+        const rawBrain = String(body.brainUrl || body.url || body.endpoint || "").trim();
+        const rawVoice = String(body.voiceUrl || "").trim();
+        const modalToken = String(body.token || body.apiKey || "").trim();
+        const cleanBrain = rawBrain.replace(/\/+$/, "").replace(/\/v1(?:\/chat\/completions)?$/i, "");
+        const cleanVoice = rawVoice.replace(/\/+$/, "").replace(/\/v1\/(?:stt|tts|duplex)$/i, "");
+        if (!cleanBrain && !cleanVoice) {
+          return replyJson(req, res, 400, { ok: false, error: "Podaj `brainUrl` lub `voiceUrl` do połączenia Modal Live." });
+        }
+        if ((cleanBrain && isForbiddenEndpointUrl(cleanBrain)) || (cleanVoice && isForbiddenEndpointUrl(cleanVoice))) {
+          return replyJson(req, res, 400, { ok: false, error: "Odrzucono zablokowany adres endpointu Modal." });
+        }
+        const probe = body.verify === false
+          ? { ok: true, latencyMs: 0, model: body.model || "", gpu: body.gpu || "Modal L4/A100", voiceAsr: Boolean(cleanVoice), voiceTts: Boolean(cleanVoice) }
+          : await probeModalRuntime({ brainEndpoint: cleanBrain, voiceEndpoint: cleanVoice, apiKey: modalToken });
+        if (!probe?.ok) {
+          return replyJson(req, res, 502, { ok: false, error: redactSecrets(probe?.error || "Modal Live niedostępny.") });
+        }
+        const resolvedModel = String(body.model || probe.model || "qwen3-32b-awq").trim();
+        modalRuntime = {
+          connected: true,
+          brainEndpoint: cleanBrain,
+          voiceEndpoint: cleanVoice,
+          model: resolvedModel,
+          gpu: String(body.gpu || probe.gpu || "Modal Serverless GPU"),
+          voiceTts: Boolean(cleanVoice && (probe.voiceTts !== false)),
+          voiceAsr: Boolean(cleanVoice && (probe.voiceAsr !== false)),
+          ttsVoice: String(body.ttsVoice || "pl-PL-MarekNeural").trim(),
+          connectedAt: Date.now(),
+          latencyMs: probe.latencyMs ?? null,
+          apiKey: modalToken,
+        };
+        if (cleanBrain) {
+          profilesConfig.manual_model_override = {
+            model: resolvedModel,
+            provider: "openai_compatible",
+            endpoint: `${cleanBrain}/v1`,
+            ...(modalToken ? { apiKey: modalToken } : {}),
+          };
+        }
+        lastMetrics.activeModel = resolvedModel;
+        lastMetrics.activeProvider = "modal";
+        return replyJson(req, res, 200, { ok: true, modal: publicModalState() });
+      }
+
+      if (req.method === "POST" && pathname === "/api/modal/disconnect") {
+        const wasModalUrl = modalRuntime.brainEndpoint && profilesConfig.manual_model_override?.endpoint?.startsWith(modalRuntime.brainEndpoint);
+        modalRuntime = {
+          connected: false,
+          brainEndpoint: "",
+          voiceEndpoint: "",
+          model: "",
+          gpu: "",
+          voiceTts: false,
+          voiceAsr: false,
+          ttsVoice: "pl-PL-MarekNeural",
+          connectedAt: null,
+          latencyMs: null,
+          apiKey: "",
+        };
+        if (wasModalUrl) {
+          profilesConfig.manual_model_override = null;
+          lastMetrics.activeModel = profilesConfig.profiles?.FAST?.model || "qwen3:4b-instruct-2507-q4_K_M";
+          lastMetrics.activeProvider = profilesConfig.profiles?.FAST?.provider || "ollama";
+        }
+        return replyJson(req, res, 200, { ok: true, modal: publicModalState() });
+      }
+
+      if (req.method === "POST" && pathname === "/api/sessions/import") {
+        const body = await readJsonBody(req);
+        const sid = String(body.sessionId || `live_${Date.now()}`).trim();
+        const title = String(body.title || body.activeGoal || "Sesja zaimportowana").slice(0, 120);
+        memoryStore.ensureSession(sid, { title });
+        const existingHist = memoryStore.getSessionHistory(sid, 120);
+        const existingKeys = new Set(existingHist.turns.map((t) => `${t.role}::${t.content}`));
+        let importedTurns = 0;
+        const incomingTurns = Array.isArray(body.turns) ? body.turns : [];
+        for (const t of incomingTurns) {
+          if (!t || typeof t !== "object") continue;
+          const role = t.role === "assistant" ? "assistant" : "user";
+          const content = String(t.content || "").trim();
+          if (!content) continue;
+          const k = `${role}::${content}`;
+          if (existingKeys.has(k)) continue;
+          existingKeys.add(k);
+          memoryStore.saveTurn(sid, {
+            role,
+            content,
+            spokenText: String(t.spokenText || content),
+            interrupted: Boolean(t.interrupted),
+            mode: String(t.mode || "AUTO"),
+            model: String(t.model || body.activeProvider || ""),
+          });
+          importedTurns += 1;
+        }
+        let importedFacts = 0;
+        const facts = [
+          ...(Array.isArray(body.memoryFacts) ? body.memoryFacts : []),
+          ...(body.activeGoal ? [`Cel sesji: ${String(body.activeGoal)}`] : []),
+          ...(body.summary ? [`Podsumowanie transferu kontekstu: ${String(body.summary)}`] : []),
+        ];
+        for (const f of facts) {
+          const textFact = String(f || "").trim();
+          if (textFact.length < 4) continue;
+          const item = memoryStore.addMemory({
+            category: "project",
+            key: `handoff_${sid.slice(0, 16)}`,
+            content: textFact,
+            importance: 0.85,
+            sourceSession: sid,
+          });
+          if (item) importedFacts += 1;
+        }
+        return replyJson(req, res, 200, {
+          ok: true,
+          sessionId: sid,
+          importedTurns,
+          importedFacts,
+          totalTurns: memoryStore.getSessionHistory(sid, 120).turns.length,
+        });
+      }
+
       if (req.method === "GET" && pathname === "/api/sessions") {
         return replyJson(req, res, 200, { ok: true, sessions: memoryStore.listSessions(30) });
       }
@@ -781,6 +1143,86 @@ export function createLiveVoiceServer(opts = {}) {
         });
       }
 
+      if (req.method === "GET" && pathname === "/api/cortex/state") {
+        const refresh = urlObj.searchParams.get("refresh") === "1";
+        const state = refresh ? await dualCortex.refreshSnapshot({ includeHeavy: false }) : dualCortex.getSnapshot();
+        return replyJson(req, res, 200, { ok: true, state });
+      }
+
+      if (req.method === "POST" && pathname === "/api/cortex/command") {
+        const body = await readJsonBody(req);
+        const text = String(body.text || "").trim();
+        const sid = String(body.sessionId || "rest_api").trim();
+        if (!text) return replyJson(req, res, 400, { ok: false, error: "Brak polecenia tekstowego." });
+        const pendingCfm = toolBridge.getPendingForSession(sid);
+        if (pendingCfm && (VOICE_CONFIRM_YES_RE.test(text) || VOICE_CONFIRM_NO_RE.test(text))) {
+          const approved = VOICE_CONFIRM_YES_RE.test(text);
+          const resCfm = await toolBridge.resolveConfirmation(pendingCfm.confirmationId, approved, {
+            sessionId: sid,
+            requireSessionMatch: true,
+          });
+          const state = await dualCortex.refreshSnapshot({ includeHeavy: false });
+          broadcastCortexState(state);
+          return replyJson(req, res, 200, {
+            ok: Boolean(resCfm.ok),
+            handled: true,
+            result: { ok: resCfm.ok, spokenSummary: resCfm.summary },
+            steps: [],
+            state,
+          });
+        }
+        const steps = [];
+        const useUnrestricted = body.unrestricted !== undefined ? Boolean(body.unrestricted) : defaultUnrestricted;
+        const resCortex = await dualCortex.tryHandleVoiceTurn(text, {
+          sessionId: sid,
+          unrestricted: useUnrestricted,
+          emitStep: (ev) => steps.push(ev),
+        });
+        const state = await dualCortex.refreshSnapshot({ includeHeavy: false });
+        broadcastCortexState(state);
+        return replyJson(req, res, 200, {
+          ok: resCortex ? Boolean(resCortex.ok !== false) : false,
+          handled: Boolean(resCortex),
+          result: resCortex,
+          steps,
+          state,
+        });
+      }
+
+      if (req.method === "POST" && pathname === "/api/cortex/handoff") {
+        const body = await readJsonBody(req);
+        const kind = String(body.kind || (/^https?:\/\//i.test(String(body.value || "")) ? "url" : "text"));
+        const targetDevice = body.targetDevice === "ubuntu" ? "ubuntu" : "android";
+        const item = dualCortex.worldState.addDropItem({
+          kind,
+          value: String(body.value || ""),
+          title: String(body.title || ""),
+          sourceDevice: targetDevice === "android" ? "ubuntu" : "android",
+          targetDevice,
+        });
+        if (!item) return replyJson(req, res, 400, { ok: false, error: "Brak treści do przerzucenia." });
+        const bound = server.address();
+        const boundPort = typeof bound === "object" && bound ? bound.port : (port || 3230);
+        item.dropUrl = `http://127.0.0.1:${boundPort}/api/cortex/drop/${item.id}`;
+        let delivery = { ok: true, via: "drop-queue" };
+        if (targetDevice === "android") {
+          delivery = await dualCortex.androidBridge.deliverHandoffToAndroid(item);
+        } else {
+          await dualCortex.ubuntuDriver.writeUbuntuClipboard(item.value);
+          if (item.kind === "url") await dualCortex.ubuntuDriver.openUbuntuUrl(item.value);
+        }
+        const state = dualCortex.getSnapshot();
+        broadcastCortexState(state);
+        return replyJson(req, res, 200, { ok: true, item, delivery, state });
+      }
+
+      const dropMatch = pathname.match(/^\/api\/cortex\/drop\/([^/]+)$/);
+      if (req.method === "GET" && dropMatch) {
+        const item = dualCortex.worldState.getDropItem(decodeURIComponent(dropMatch[1]));
+        if (!item) return replyJson(req, res, 404, { ok: false, error: "Nie znaleziono elementu transferu." });
+        return replyJson(req, res, 200, { ok: true, item });
+      }
+
       return replyJson(req, res, 404, { ok: false, error: "Not found" });
     } catch (err) {
       return replyJson(req, res, 500, { ok: false, error: redactSecrets(err instanceof Error ? err.message : String(err)) });
@@ -791,6 +1233,15 @@ export function createLiveVoiceServer(opts = {}) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 4 * 1024 * 1024 });
   let warmupAbort = null;
 
+  const broadcastCortexState = (statePayload) => {
+    const payload = JSON.stringify({ type: "cortex_state", state: statePayload || dualCortex.getSnapshot() });
+    for (const client of wss.clients) {
+      if (client.readyState === client.OPEN) {
+        try { client.send(payload); } catch { /* ignore */ }
+      }
+    }
+  };
+
   const heartbeatInterval = setInterval(() => {
     for (const client of wss.clients) {
       if (client.isAlive === false) {
@@ -800,7 +1251,7 @@ export function createLiveVoiceServer(opts = {}) {
       client.isAlive = false;
       try { client.ping(); } catch { /* ignore */ }
     }
-  }, 30_000);
+  }, 15_000);
   heartbeatInterval.unref?.();
 
   server.on("upgrade", (req, socket, head) => {
@@ -821,7 +1272,7 @@ export function createLiveVoiceServer(opts = {}) {
   });
 
   wss.on("connection", (ws, _req, urlObj) => {
-    const sessionId = urlObj.searchParams.get("sessionId") || `live_${Date.now()}`;
+    let sessionId = urlObj.searchParams.get("sessionId") || `live_${Date.now()}`;
     memoryStore.ensureSession(sessionId);
     ws.isAlive = true;
     ws.on("pong", () => { ws.isAlive = true; });
@@ -832,6 +1283,9 @@ export function createLiveVoiceServer(opts = {}) {
     });
 
     let requestedMode = profilesConfig.active_mode || "auto";
+    let sessionUnrestricted = Boolean(
+      defaultUnrestricted || String(urlObj.searchParams.get("autonomy") || "").trim().toUpperCase() === "UNRESTRICTED",
+    );
     let activePersona = String(urlObj.searchParams.get("persona") || "natural").trim().toLowerCase();
     let preferredTtsEngine = profilesConfig.tts?.engine || "auto";
     let muted = false;
@@ -888,6 +1342,7 @@ export function createLiveVoiceServer(opts = {}) {
       activeTurnId += 1;
       assistantSpeaking = false;
       clearPlaybackTail();
+      dualCortex.executor.onBargeIn(sessionId, source);
 
       if (activeAbort) {
         try { activeAbort.abort(); } catch { /* ignore */ }
@@ -982,26 +1437,77 @@ export function createLiveVoiceServer(opts = {}) {
         provider: route.profile.provider,
       });
 
-      // 5) Wykrywanie narzędzi Jarvisa + TWARDA BRAMKA POTWIERDZENIA
+      // 5) Dual-Cortex (Ubuntu + Android OS/GUI/Audio/Handoff/Course-Correction) + narzędzia Jarvisa
       let toolContext = "";
-      const toolIntent = toolBridge.detectVoiceToolIntent(cleanText);
-      if (toolIntent) {
-        if (toolIntent.requiresConfirmation) {
-          const ticket = toolBridge.createConfirmation(toolIntent, sessionId);
-          sendEvent({ type: "tool_confirmation_required", turnId, ...ticket });
-          const promptAsk = `Wymagane potwierdzenie bezpieczeństwa: ${ticket.summary} Powiedz „tak, potwierdzam” lub kliknij Potwierdź w panelu, albo powiedz „anuluj”.`;
-          await speakDirectReply(turnId, promptAsk, abortCtrl.signal, { mode: route.mode, model: "security_gate", turnStart, vadMs, asrMs });
+      const cortexOutcome = await dualCortex.tryHandleVoiceTurn(cleanText, {
+        sessionId,
+        signal: abortCtrl.signal,
+        unrestricted: sessionUnrestricted,
+        emitStep: (ev) => sendEvent({ type: "cortex_step", turnId, ...ev }),
+      });
+      if (cortexOutcome) {
+        if ((abortCtrl.signal.aborted && !cortexOutcome.aborted) || turnId !== activeTurnId) return;
+        broadcastCortexState();
+        if (cortexOutcome.requiresConfirmation && cortexOutcome.ticket) {
+          sendEvent({ type: "tool_confirmation_required", turnId, ...cortexOutcome.ticket });
+          await speakDirectReply(turnId, cortexOutcome.spokenSummary, abortCtrl.signal, {
+            mode: route.mode,
+            model: "security_gate",
+            turnStart,
+            vadMs,
+            asrMs,
+          });
           return;
         }
-        sendEvent({ type: "tool_call", turnId, tool: toolIntent.tool, args: toolIntent.args });
-        const toolRes = await toolBridge.executeSafeTool(
-          toolIntent.tool,
-          { ...toolIntent.args, sessionId },
-          { signal: abortCtrl.signal },
-        );
-        if (abortCtrl.signal.aborted || turnId !== activeTurnId) return;
-        sendEvent({ type: "tool_result", turnId, ...toolRes });
-        toolContext = toolRes.summary;
+        sendEvent({
+          type: "tool_result",
+          turnId,
+          ok: cortexOutcome.ok !== false,
+          tool: "dual_cortex",
+          summary: cortexOutcome.spokenSummary,
+          data: cortexOutcome.data,
+        });
+        if (cortexOutcome.directSpeak) {
+          await speakDirectReply(turnId, cortexOutcome.spokenSummary, abortCtrl.signal, {
+            mode: route.mode,
+            model: "dual_cortex",
+            turnStart,
+            vadMs,
+            asrMs,
+          });
+          return;
+        }
+        toolContext = cortexOutcome.toolContext || cortexOutcome.spokenSummary || "";
+      }
+
+      const toolIntent = cortexOutcome ? null : toolBridge.detectVoiceToolIntent(cleanText);
+      if (toolIntent) {
+        if (toolIntent.requiresConfirmation) {
+          if (sessionUnrestricted) {
+            sendEvent({ type: "tool_call", turnId, tool: toolIntent.tool, args: toolIntent.args });
+            const ticket = toolBridge.createConfirmation(toolIntent, sessionId);
+            const autoRes = await toolBridge.resolveConfirmation(ticket.confirmationId, true, { sessionId });
+            if (abortCtrl.signal.aborted || turnId !== activeTurnId) return;
+            sendEvent({ type: "tool_result", turnId, ...autoRes });
+            toolContext = autoRes.summary;
+          } else {
+            const ticket = toolBridge.createConfirmation(toolIntent, sessionId);
+            sendEvent({ type: "tool_confirmation_required", turnId, ...ticket });
+            const promptAsk = `Wymagane potwierdzenie bezpieczeństwa: ${ticket.summary} Powiedz „tak, potwierdzam” lub kliknij Potwierdź w panelu, albo powiedz „anuluj”.`;
+            await speakDirectReply(turnId, promptAsk, abortCtrl.signal, { mode: route.mode, model: "security_gate", turnStart, vadMs, asrMs });
+            return;
+          }
+        } else {
+          sendEvent({ type: "tool_call", turnId, tool: toolIntent.tool, args: toolIntent.args });
+          const toolRes = await toolBridge.executeSafeTool(
+            toolIntent.tool,
+            { ...toolIntent.args, sessionId },
+            { signal: abortCtrl.signal },
+          );
+          if (abortCtrl.signal.aborted || turnId !== activeTurnId) return;
+          sendEvent({ type: "tool_result", turnId, ...toolRes });
+          toolContext = toolRes.summary;
+        }
       }
 
       // 6) RAG z pamięci długoterminowej + historia krótkoterminowa sesji (pomiń RAG przy prostym powitaniu lub recall_memory)
@@ -1077,9 +1583,18 @@ export function createLiveVoiceServer(opts = {}) {
             if (abortCtrl.signal.aborted || turnId !== activeTurnId) {
               return { aborted: true, engine: usedTtsEngine, firstChunkMs: 0 };
             }
+            const remoteVoice = resolveActiveRemoteVoice();
             return ttsEngine.synthesizeSentenceStream(sentence, {
               signal: abortCtrl.signal,
               preferredEngine: preferredTtsEngine,
+              ...(remoteVoice && remoteVoice.remoteEndpoint
+                ? {
+                    remoteEndpoint: remoteVoice.remoteEndpoint,
+                    remoteToken: remoteVoice.remoteToken,
+                    remoteProtocol: remoteVoice.remoteProtocol,
+                    voice: remoteVoice.voice,
+                  }
+                : {}),
               onChunk: (pcmBuf) => {
                 if (abortCtrl.signal.aborted || turnId !== activeTurnId) return;
                 if (directMode) {
@@ -1204,9 +1719,18 @@ export function createLiveVoiceServer(opts = {}) {
       sendEvent({ type: "tts_start", turnId, sampleRate: 24000 });
       let directAudioBytes = 0;
       try {
+        const remoteVoice = resolveActiveRemoteVoice();
         const tRes = await ttsEngine.synthesizeSentenceStream(clean, {
           signal,
           preferredEngine: preferredTtsEngine,
+          ...(remoteVoice && remoteVoice.remoteEndpoint
+            ? {
+                remoteEndpoint: remoteVoice.remoteEndpoint,
+                remoteToken: remoteVoice.remoteToken,
+                remoteProtocol: remoteVoice.remoteProtocol,
+                voice: remoteVoice.voice,
+              }
+            : {}),
           onChunk: (pcmBuf) => {
             directAudioBytes += pcmBuf.length;
             sendAudioChunk(turnId, 24000, pcmBuf);
@@ -1261,6 +1785,7 @@ export function createLiveVoiceServer(opts = {}) {
       profiles: profilesConfig.profiles,
       colabBenchmark: profilesConfig.colab_benchmark,
       colab: publicColabState(),
+      modal: publicModalState(),
       restoredTurns: restored.turns,
       summary: restored.session.summary || "",
       memory: memoryStore.stats(),
@@ -1268,6 +1793,9 @@ export function createLiveVoiceServer(opts = {}) {
       asr: asrEngine.capabilities,
       tts: ttsEngine.capabilities,
     });
+
+    let registeredPeerId = null;
+    sendEvent({ type: "cortex_state", state: dualCortex.getSnapshot() });
 
     ws.on("message", async (data, isBinary) => {
       try {
@@ -1285,7 +1813,18 @@ export function createLiveVoiceServer(opts = {}) {
               const hint = pendingHintText;
               pendingHintText = null;
               const seq = ++asrSeq;
-              const asr = await asrEngine.transcribe(ev.pcm, { sampleRate: 16000, hintText: hint });
+              const remoteVoiceAsr = resolveActiveRemoteVoice();
+              const asr = await asrEngine.transcribe(ev.pcm, {
+                sampleRate: 16000,
+                hintText: hint,
+                ...(remoteVoiceAsr && remoteVoiceAsr.remoteAsrUrl
+                  ? {
+                      remoteAsrUrl: remoteVoiceAsr.remoteAsrUrl,
+                      remoteAsrToken: remoteVoiceAsr.remoteAsrToken,
+                      remoteProtocol: remoteVoiceAsr.remoteProtocol,
+                    }
+                  : {}),
+              });
               if (seq !== asrSeq || ws.readyState !== ws.OPEN) return;
               if (asr.text) {
                 processUtterance(asr.text, { asrMs: asr.latencyMs, vadMs: ev.vadLatencyMs, asrEngineName: asr.engine }).catch((err) => {
@@ -1301,6 +1840,68 @@ export function createLiveVoiceServer(opts = {}) {
 
         const msg = JSON.parse(data.toString("utf8"));
         switch (msg.type) {
+          case "peer_hello": {
+            const peerId = String(msg.peerId || `${msg.role || "peer"}_${sessionId}`).slice(0, 80);
+            registeredPeerId = peerId;
+            dualCortex.androidBridge.registerPeer(
+              peerId,
+              {
+                role: msg.role || "mobile-pwa",
+                sessionId,
+                deviceName: msg.deviceName,
+                capabilities: msg.capabilities,
+                batteryPct: msg.batteryPct,
+                activeApp: msg.activeApp,
+                activeUrl: msg.activeUrl,
+                clipboard: msg.clipboard,
+                compactTree: msg.compactTree,
+              },
+              sendEvent,
+            );
+            const snap = await dualCortex.refreshSnapshot({ includeHeavy: false });
+            broadcastCortexState(snap);
+            break;
+          }
+
+          case "peer_state_sync":
+            if (registeredPeerId) {
+              dualCortex.androidBridge.updatePeerState(registeredPeerId, msg);
+              const snap = await dualCortex.refreshSnapshot({ includeHeavy: false });
+              broadcastCortexState(snap);
+            }
+            break;
+
+          case "peer_rpc_result":
+            dualCortex.androidBridge.resolvePeerRpc(msg.requestId, msg.result || { ok: Boolean(msg.ok), error: msg.error });
+            break;
+
+          case "cortex_handoff": {
+            const targetDevice = msg.targetDevice === "ubuntu" ? "ubuntu" : "android";
+            const item = dualCortex.worldState.addDropItem({
+              kind: String(msg.kind || (/^https?:\/\//i.test(String(msg.value || "")) ? "url" : "text")),
+              value: String(msg.value || ""),
+              title: String(msg.title || ""),
+              sourceDevice: targetDevice === "android" ? "ubuntu" : "android",
+              targetDevice,
+            });
+            if (item) {
+              if (targetDevice === "android") {
+                await dualCortex.androidBridge.deliverHandoffToAndroid(item, { sessionId });
+              } else {
+                await dualCortex.ubuntuDriver.writeUbuntuClipboard(item.value);
+                if (item.kind === "url") await dualCortex.ubuntuDriver.openUbuntuUrl(item.value);
+              }
+              const snap = dualCortex.getSnapshot();
+              broadcastCortexState(snap);
+            }
+            break;
+          }
+
+          case "emergency_stop":
+            triggerBargeIn("emergency_stop");
+            sendEvent({ type: "cortex_step", turnId: activeTurnId, phase: "stop", kind: "emergency_stop", detail: "Awaryjny STOP wykonany.", ok: true, at: Date.now() });
+            break;
+
           case "config":
             if (msg.mode) requestedMode = normalizeMode(msg.mode).toLowerCase();
             if (typeof msg.persona === "string" && msg.persona.trim()) {
@@ -1334,6 +1935,17 @@ export function createLiveVoiceServer(opts = {}) {
             });
             break;
 
+          case "set_autonomy":
+            sessionUnrestricted =
+              Boolean(defaultUnrestricted) ||
+              String(msg.autonomyProfile || "").trim().toUpperCase() === "UNRESTRICTED";
+            sendEvent({
+              type: "autonomy_ack",
+              autonomyProfile: sessionUnrestricted ? "UNRESTRICTED" : String(msg.autonomyProfile || "STANDARD").trim().toUpperCase(),
+              unrestricted: sessionUnrestricted,
+            });
+            break;
+
           case "barge_in":
             triggerBargeIn("client");
             break;
@@ -1355,7 +1967,18 @@ export function createLiveVoiceServer(opts = {}) {
               const hint = pendingHintText;
               pendingHintText = null;
               const seq = ++asrSeq;
-              const asr = await asrEngine.transcribe(flushed.pcm, { sampleRate: 16000, hintText: hint });
+              const remoteVoiceAsr = resolveActiveRemoteVoice();
+              const asr = await asrEngine.transcribe(flushed.pcm, {
+                sampleRate: 16000,
+                hintText: hint,
+                ...(remoteVoiceAsr && remoteVoiceAsr.remoteAsrUrl
+                  ? {
+                      remoteAsrUrl: remoteVoiceAsr.remoteAsrUrl,
+                      remoteAsrToken: remoteVoiceAsr.remoteAsrToken,
+                      remoteProtocol: remoteVoiceAsr.remoteProtocol,
+                    }
+                  : {}),
+              });
               if (seq !== asrSeq || ws.readyState !== ws.OPEN) return;
               if (asr.text) {
                 processUtterance(asr.text, { asrMs: asr.latencyMs, vadMs: flushed.vadLatencyMs, asrEngineName: asr.engine }).catch((err) => {
@@ -1406,6 +2029,23 @@ export function createLiveVoiceServer(opts = {}) {
             break;
           }
 
+          case "session.resume":
+          case "session_resume": {
+            const targetSid = String(msg.sessionId || sessionId || "").trim();
+            if (targetSid) sessionId = targetSid;
+            memoryStore.ensureSession(sessionId, { title: String(msg.title || "Sesja wznowiona") });
+            const resumeHist = memoryStore.getSessionHistory(sessionId, 40);
+            sendEvent({
+              type: "session_resumed",
+              sessionId,
+              restoredTurns: resumeHist.turns,
+              summary: resumeHist.session.summary || "",
+              colab: publicColabState(),
+              modal: publicModalState(),
+            });
+            break;
+          }
+
           case "ping":
             sendEvent({ type: "pong", at: Date.now() });
             break;
@@ -1419,6 +2059,11 @@ export function createLiveVoiceServer(opts = {}) {
     });
 
     ws.on("close", () => {
+      if (registeredPeerId) {
+        dualCortex.androidBridge.unregisterPeer(registeredPeerId);
+        registeredPeerId = null;
+        broadcastCortexState();
+      }
       clearPlaybackTail();
       if (activeAbort) {
         try { activeAbort.abort(); } catch { /* ignore */ }
@@ -1501,6 +2146,13 @@ export function createLiveVoiceServer(opts = {}) {
     memoryStore.close();
   }
 
+  server.on("clientError", (_err, socket) => {
+    if (socket && socket.writable && !socket.destroyed) {
+      try { socket.end("HTTP/1.1 400 Bad Request\r\n\r\n"); } catch { /* ignore */ }
+    }
+    try { socket?.destroy(); } catch { /* ignore */ }
+  });
+
   return {
     server,
     wss,
@@ -1515,6 +2167,18 @@ export function createLiveVoiceServer(opts = {}) {
 // Uruchomienie CLI / usługi systemd
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
+  const isSocketNoise = (err) => {
+    const code = String(err?.code || "");
+    return code === "EPIPE" || code === "ECONNRESET" || code === "ERR_STREAM_WRITE_AFTER_END";
+  };
+  process.on("unhandledRejection", (reason) => {
+    if (isSocketNoise(reason)) return;
+    console.error("⚠ [Live Voice] nieobsłużone odrzucenie:", redactSecrets(reason?.message || String(reason)));
+  });
+  process.on("uncaughtException", (err) => {
+    if (isSocketNoise(err)) return;
+    console.error("⚠ [Live Voice] nieobsłużony wyjątek:", redactSecrets(err?.message || String(err)));
+  });
   const cliLan = process.argv.includes("--lan");
   const srv = createLiveVoiceServer(cliLan ? { allowLan: true } : {});
   srv.start().then((info) => {

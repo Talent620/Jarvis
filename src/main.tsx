@@ -4,13 +4,14 @@ import App from "./App";
 import ErrorBoundary from "./components/ErrorBoundary";
 import ScreenSkeleton from "./components/ScreenSkeleton";
 import { toast } from "./lib/toast";
-import { logError } from "./lib/errorLog";
 import "./styles/index.css";
 import { initPlugins } from "./plugins";
 import { installSecretsVault } from "./lib/secretsVault";
+import { ensureOwnerDefaultAutonomy } from "./lib/permissions";
 import { applyPerformanceProfile } from "./lib/performanceProfile";
 import { setChatStorageWarner } from "./lib/chats";
 import { initSystemMcp } from "./lib/systemMcp";
+import { installGlobalFaultShield, lazyWithRetry } from "./lib/faultShield";
 
 // Kompatybilność Chrome 79 / Samsung S9 (ES2019): bezpieczne polyfille dla `replaceAll` (ES2021)
 // oraz `structuredClone` (Chrome 98+, używane wewnętrznie m.in. przez pdfjs-dist).
@@ -41,11 +42,12 @@ if (typeof globalThis.structuredClone !== "function") {
 // Opcjonalny, OPT-IN podgląd „Neural Interface" pod hash-route `#neural` — ładowany leniwie,
 // więc framer-motion/Tailwind nie wchodzą do głównego bundla zwykłych użytkowników.
 // Domyślnie (bez hasha) renderujemy klasyczny <App/> — zero zmian w produkcyjnym przepływie.
-const NeuralInterface = React.lazy(() => import("./components/jarvis-ui/NeuralInterface"));
+const NeuralInterface = lazyWithRetry(() => import("./components/jarvis-ui/NeuralInterface"));
 const isNeural = typeof location !== "undefined" && location.hash.replace(/^#\/?/, "") === "neural";
 window.addEventListener("hashchange", () => location.reload()); // przełączanie #neural ⇄ klasyczny
 
 installSecretsVault(); // szyfrowanie kluczy w spoczynku (no-op, gdy wyłączone)
+ensureOwnerDefaultAutonomy(); // jednorazowa migracja właściciela do UNRESTRICTED (bez klikania Akceptuj)
 initPlugins();
 initSystemMcp();
 
@@ -74,8 +76,9 @@ void import("./lib/liveUpdate").then((m) => m.notifyLiveUpdateReady()).catch((e)
   console.warn("[JARVIS] OTA: nie potwierdziłem gotowości paczki (możliwy rollback przy następnym starcie).", e);
 });
 
-// Self-healing: b\u0142\u0119dy poza Reactem (asynchroniczne, sieciowe) nie gin\u0105 w konsoli \u2014
-// JARVIS m\u00f3wi o nich po ludzku. Throttling chroni przed lawin\u0105 toast\u00f3w.
+// Self-healing: błędy poza Reactem (asynchroniczne, sieciowe) nie giną w konsoli —
+// JARVIS mówi o nich po ludzku, filtruje niegroźny szum (Abort/ResizeObserver) i odświeża
+// nieaktualne chunki po aktualizacjach.
 let lastGlobalToast = 0;
 function softReport(msg: string): void {
   const now = Date.now();
@@ -83,19 +86,7 @@ function softReport(msg: string): void {
   lastGlobalToast = now;
   toast(msg);
 }
-window.addEventListener("unhandledrejection", (e) => {
-  console.error("[JARVIS] nieobs\u0142u\u017cony b\u0142\u0105d (promise):", e.reason);
-  logError("global", e.reason, "unhandledrejection"); // zasil monitor niezawodno\u015bci (\u2699 \u2192 Umys\u0142)
-  softReport("Wykry\u0142em drobny problem w tle \u2014 obs\u0142u\u017cy\u0142em go, dzia\u0142am dalej.");
-  e.preventDefault();
-});
-window.addEventListener("error", (e) => {
-  // B\u0142\u0119dy \u0142adowania zasob\u00f3w (img/script) zg\u0142aszaj\u0105 si\u0119 tutaj bez .error \u2014 pomijamy.
-  if (!e.error) return;
-  console.error("[JARVIS] nieobs\u0142u\u017cony b\u0142\u0105d:", e.error);
-  logError("global", e.error, "window.error"); // zasil monitor niezawodno\u015bci
-  softReport("Wykry\u0142em drobny problem w tle \u2014 obs\u0142u\u017cy\u0142em go, dzia\u0142am dalej.");
-});
+installGlobalFaultShield({ onSoftNotice: softReport });
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

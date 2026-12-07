@@ -1,0 +1,108 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-06T21:41:20.239Z",
+  "taskId": "dual-cortex-ubuntu-android",
+  "agent": "antigravity",
+  "branch": "feat/dual-cortex-voice-os",
+  "startCommit": "4efd972",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Wdrożono autorski system JARVIS Dual-Cortex (Ubuntu 24.04 Wayland/X11/AT-SPI2/PipeWire/systemd + Android WS Peer RPC + ADB, wspólny stan sytuacyjny, polski resolver deiktyczny, korekta kursu Barge-In w locie, tryb słuchawek Bluetooth, usługa systemd i skrypt startowy)",
+  "changedFiles": [
+    "HANGELOG.md",
+    "deploy/systemd/jarvis-dual-cortex.service",
+    "electron-builder.json",
+    "electron/desktop-pilot.cjs",
+    "live-voice/dual-cortex/android-bridge.mjs",
+    "live-voice/dual-cortex/executor.mjs",
+    "live-voice/dual-cortex/index.mjs",
+    "live-voice/dual-cortex/ubuntu-driver.mjs",
+    "live-voice/dual-cortex/world-state.mjs",
+    "live-voice/server.mjs",
+    "live-voice/tools.mjs",
+    "package.json",
+    "project-memory/CURRENT_STATE.json",
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/decisions/ADR-0013-dual-cortex-ubuntu-android.md",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "project-memory/reports/test.json",
+    "scripts/jarvis-dual-cortex.sh",
+    "src/App.tsx",
+    "src/components/DualCortexCockpit.tsx",
+    "src/components/More.tsx",
+    "src/lib/centerModel.ts",
+    "src/lib/dualCortexClient.ts",
+    "src/lib/jarvisLiveClient.ts",
+    "src/lib/navIntent.ts",
+    "src/lib/permissions.ts",
+    "src/lib/readinessGate.ts",
+    "src/lib/selfManifest.ts",
+    "src/lib/toolSelector.ts",
+    "src/lib/tools.ts",
+    "tests/dualCortex.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npm run memory:check",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "PASS",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "4efd972044df7ae9007d49ebc444e2cddc8f14e8",
+      "reportDigest": "1b56cd8628decdb6e611811d0ab8cc154fe5e8994e9e69595b74fdd6d691b5a3",
+      "finishedAt": "2026-12-06T21:33:44.770Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "4efd972044df7ae9007d49ebc444e2cddc8f14e8",
+      "reportDigest": "32e614a32c0ab40fe24dee6e3f095f6afcdfa87942d1c8bca5f5cc291bd568a6",
+      "finishedAt": "2026-12-06T21:34:13.168Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu"
+    },
+    {
+      "check": "test",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "4efd972044df7ae9007d49ebc444e2cddc8f14e8",
+      "reportDigest": "48039bdcf18dc0c0e9526fb31c42aa3eabfad42d20611e899060d1efa93884f2",
+      "finishedAt": "2026-12-06T21:40:14.200Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Test Files  418 passed (418) · Tests  3582 passed (3582)"
+    },
+    {
+      "check": "build",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "4efd972044df7ae9007d49ebc444e2cddc8f14e8",
+      "reportDigest": "6a8a25d7aa37fc112aae54994a7abf22cc3b5685c796070486dbf38724c49ccb",
+      "finishedAt": "2026-12-06T21:41:04.714Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · built in 16.32s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Przetestować fizyczne parowanie telefonu po LAN/Tailscale i opcjonalnie skonfigurować uinput (--setup-uinput) na docelowym laptopie z sesją Wayland",
+  "relatedDecisions": [
+    "ADR-0013"
+  ],
+  "redactions": 0
+}

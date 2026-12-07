@@ -312,6 +312,18 @@ function createDesktopPilot(deps = {}) {
           return { ok: true, windows };
         }
       }
+      if (isWayland()) {
+        const atspiPy = "import json,gi; gi.require_version('Atspi','2.0'); from gi.repository import Atspi; d=Atspi.get_desktop(0); out=[]\nfor i in range(d.get_child_count() if d else 0):\n a=d.get_child_at_index(i)\n for j in range(a.get_child_count() if a else 0):\n  w=a.get_child_at_index(j); t=(w.get_name() or '').strip()\n  if t: out.append({'id':f'atspi:{i}:{j}','title':t[:140]})\nprint(json.dumps(out[:40]))";
+        const atRes = await run("python3", ["-c", atspiPy], { env, timeoutMs: 2500 });
+        if (atRes.ok && atRes.stdout.trim()) {
+          try {
+            const parsed = JSON.parse(atRes.stdout.trim());
+            if (Array.isArray(parsed) && parsed.length > 0) return { ok: true, windows: parsed };
+          } catch {
+            /* fallback to err:wayland-window-list */
+          }
+        }
+      }
       return { ok: false, windows: [], error: isWayland() ? "err:wayland-window-list" : "err:linux-xdotool-missing" };
     }
     if (platform === "win32") {
@@ -338,6 +350,12 @@ function createDesktopPilot(deps = {}) {
     const hit = listed.windows.find((w) => w.title.toLowerCase().includes(q));
     if (!hit) return { ok: false, error: "err:window-not-found" };
     if (platform === "linux") {
+      if (String(hit.id).startsWith("atspi:")) {
+        const [, ai, wi] = String(hit.id).split(":");
+        const focusPy = "import json,sys,gi; gi.require_version('Atspi','2.0'); from gi.repository import Atspi; d=Atspi.get_desktop(0); w=d.get_child_at_index(int(sys.argv[1])).get_child_at_index(int(sys.argv[2])); c=w.get_component_iface(); print('1' if (c and c.grab_focus()) else '0')";
+        const atRes = await run("python3", ["-c", focusPy, ai, wi], { env, timeoutMs: 2500 });
+        if (atRes.ok && atRes.stdout.trim() === "1") return { ok: true, window: hit };
+      }
       const wm = await run("wmctrl", ["-ia", hit.id], { env });
       if (wm.ok) return { ok: true, window: hit };
       const xdo = await run("xdotool", ["windowactivate", "--sync", hit.id], { env });
@@ -362,6 +380,10 @@ function createDesktopPilot(deps = {}) {
   async function typeUnicode(text) {
     const s = String(text || "");
     if (!s || s.length > 4000) return { ok: false, error: "err:invalid-text" };
+    if (platform === "linux" && isWayland()) {
+      const wt = await run("wtype", ["--", s], { env });
+      if (wt.ok) return { ok: true, chars: s.length };
+    }
     if (clipboard) {
       const prev = clipboard.readText ? clipboard.readText() : "";
       clipboard.writeText(s);
@@ -400,6 +422,22 @@ function createDesktopPilot(deps = {}) {
       "alt+tab", "alt+left", "alt+right", "enter", "escape", "tab", "space", "backspace", "f5", "f11",
     ]);
     if (!allowed.has(c)) return { ok: false, error: "err:hotkey-not-allowed" };
+    if (platform === "linux" && isWayland()) {
+      const keyMap = { enter: "Return", escape: "Escape", space: "space", backspace: "BackSpace", tab: "Tab", left: "Left", right: "Right", f5: "F5", f11: "F11" };
+      const parts = c.split("+");
+      const mods = [];
+      let mainKey = "";
+      for (const p of parts) {
+        if (p === "ctrl" || p === "alt" || p === "shift") mods.push(p);
+        else mainKey = keyMap[p] || p;
+      }
+      if (mainKey) {
+        const wtypeArgs = [...mods.flatMap((m) => ["-M", m]), "-k", mainKey, ...mods.slice().reverse().flatMap((m) => ["-m", m])];
+        const wt = await run("wtype", wtypeArgs, { env });
+        if (wt.ok) return { ok: true, combo: c };
+      }
+      return { ok: false, error: "err:wayland-hotkey-unsupported" };
+    }
     if (platform === "linux" && !isWayland()) {
       const xdoKey = c
         .replace(/\benter\b/, "Return")

@@ -24,8 +24,17 @@ export interface JarvisDesktop {
   platform: string;
   ensureLocalSiteOs?(url: string): Promise<{ ok: boolean; started?: boolean; skipped?: boolean; token?: string; error?: string }>;
   ensureLocalForge?(url?: string): Promise<{ ok: boolean; started?: boolean; skipped?: boolean; url?: string; token?: string; error?: string }>;
+  stopLocalForge?(): Promise<{ ok: boolean; stopped?: boolean; externalProcess?: boolean; alreadyOff?: boolean; error?: string }>;
   ensureLocalLive?(url?: string): Promise<{ ok: boolean; started?: boolean; skipped?: boolean; url?: string; token?: string; error?: string }>;
+  stopLocalLive?(): Promise<{ ok: boolean; stopped?: boolean; externalProcess?: boolean; alreadyOff?: boolean; error?: string }>;
   ensureLocalOllama?(url: string): Promise<{ ok: boolean; started?: boolean; skipped?: boolean; error?: string }>;
+  stopLocalOllama?(): Promise<{ ok: boolean; stopped?: boolean; externalProcess?: boolean; alreadyOff?: boolean; error?: string }>;
+  localEnginesStatus?(): Promise<{
+    ok: boolean;
+    live?: { ok: boolean; port?: number; running?: boolean; healthy?: boolean; ownedByApp?: boolean; pid?: number | null; starting?: boolean; url?: string; token?: string };
+    forge?: { ok: boolean; port?: number; running?: boolean; healthy?: boolean; ownedByApp?: boolean; pid?: number | null; starting?: boolean; url?: string; token?: string };
+    ollama?: { ok: boolean; port?: number; running?: boolean; healthy?: boolean; ownedByApp?: boolean; pid?: number | null; starting?: boolean; url?: string };
+  }>;
   agentTool?(tool: string, input?: Record<string, unknown>): Promise<{ ok: boolean; error?: string; [key: string]: unknown }>;
   mcpStdioConnect?(config: Record<string, unknown>): Promise<{ ok: boolean; error?: string; tools?: unknown[] }>;
   mcpStdioCall?(server: string, tool: string, input?: Record<string, unknown>): Promise<{ ok: boolean; error?: string; result?: unknown }>;
@@ -51,6 +60,74 @@ export interface JarvisDesktop {
   onVoiceMode(cb: () => void): () => void;
   consumeDeepLink?(): Promise<string>;
   onDeepLink?(cb: (url: string) => void): () => void;
+  // Google Colab Native / CLI
+  colabOAuthConnect?(clientId: string, clientSecret: string): Promise<{ ok: boolean; refresh_token?: string; access_token?: string; error?: string }>;
+  colabReadLocalToken?(): Promise<{ ok: boolean; source?: string; clientId?: string; clientSecret?: string; refreshToken?: string; quotaProject?: string; error?: string }>;
+  colabMcpCall?(payload: { url: string; headers?: Record<string, string>; body?: string; timeoutMs?: number }): Promise<{ ok: boolean; status?: number; contentType?: string; text?: string; error?: string }>;
+  colabOAuthTokenExchange?(payload: Record<string, string>): Promise<{ ok: boolean; status?: number; data?: Record<string, unknown>; error?: string }>;
+  colabCliStatus?(): Promise<{ ok: boolean; installed?: boolean; signedIn?: boolean; command?: string; tokenDetected?: boolean; tokenPath?: string; usage?: string; error?: string }>;
+  colabCliUsage?(): Promise<{
+    ok: boolean;
+    installed?: boolean;
+    signedIn?: boolean;
+    authExpired?: boolean;
+    status?: "REAL" | "UNKNOWN";
+    balanceCu?: number | null;
+    burnRateCuPerHour?: number | null;
+    activeAssignments?: number | null;
+    syncedAt?: number;
+    error?: string;
+  }>;
+  colabCliListSessions?(): Promise<{
+    ok: boolean;
+    installed?: boolean;
+    authExpired?: boolean;
+    sessions?: Array<{ id: string; gpu?: string; status?: string }>;
+    error?: string;
+  }>;
+  colabCliInstall?(): Promise<{ ok: boolean; output?: string; error?: string }>;
+  colabCliStart?(opts?: Record<string, unknown>): Promise<{ ok: boolean; url?: string; token?: string; pairingCode?: string; model?: string; gpu?: string; sessionName?: string; error?: string }>;
+  colabCliStop?(sessionName?: string): Promise<{ ok: boolean; error?: string }>;
+  // Kaggle CLI Free Compute (T4x2 batch)
+  kaggleStatus?(): Promise<{
+    ok: boolean;
+    installed?: boolean;
+    authenticated?: boolean;
+    authMethod?: "access_token" | "kaggle_json" | "env" | "none";
+    username?: string;
+    version?: string;
+    tokenPath?: string;
+    permissionWarning?: string;
+    error?: string;
+  }>;
+  kagglePushJob?(jobSpec: {
+    id: string;
+    title?: string;
+    code: string;
+    enableGpu?: boolean;
+    machineShape?: string;
+    enableInternet?: boolean;
+    datasetSources?: string[];
+    kernelSources?: string[];
+  }): Promise<{ ok: boolean; kernelSlug?: string; url?: string; rawOutput?: string; error?: string }>;
+  kaggleJobStatus?(kernelSlug: string): Promise<{
+    ok: boolean;
+    kernelSlug?: string;
+    status?: "queued" | "running" | "complete" | "error" | "cancelled" | "unknown";
+    rawOutput?: string;
+    error?: string;
+  }>;
+  kaggleDownloadOutput?(payload: { slug: string; destDir?: string }): Promise<{
+    ok: boolean;
+    kernelSlug?: string;
+    destDir?: string;
+    files?: string[];
+    error?: string;
+  }>;
+  // Antigravity K53
+  agyStatus?(): Promise<{ ok: boolean; available?: boolean; detail?: string; error?: string; [key: string]: unknown }>;
+  agyRun?(opts?: Record<string, unknown>): Promise<{ ok: boolean; taskId?: string; error?: string }>;
+  agyStop?(taskId?: string): Promise<{ ok: boolean; error?: string }>;
   // OMNI-PILOT
   pilotCursorPos?(): Promise<{ ok: boolean; x?: number; y?: number; estimated?: boolean; error?: string }>;
   pilotMove?(payload: { mode?: "relative" | "absolute" | "named"; dx?: number; dy?: number; x?: number; y?: number; preset?: string; smooth?: boolean }): Promise<{ ok: boolean; x?: number; y?: number; error?: string }>;
@@ -81,10 +158,43 @@ export interface JarvisDesktop {
     sha256?: string;
     verifiedSha256?: boolean;
     executableSet?: boolean;
+    canInPlaceAppImage?: boolean;
     error?: string;
   }>;
   openDownloadedUpdate?(filePath: string): Promise<{ ok: boolean; error?: string }>;
   revealDownloadedUpdate?(filePath: string): Promise<{ ok: boolean; error?: string }>;
+  applyDesktopUpdate?(payload: { filePath: string; restartNow?: boolean }): Promise<{
+    ok: boolean;
+    mode?: string;
+    updatedPath?: string;
+    backupPath?: string;
+    restarting?: boolean;
+    error?: string;
+  }>;
+  getUpdateRollbackInfo?(): Promise<{
+    available: boolean;
+    targetPath?: string;
+    backupPath?: string;
+    backupBytes?: number;
+    backupMtimeMs?: number;
+    error?: string;
+  }>;
+  rollbackDesktopUpdate?(payload?: { restartNow?: boolean }): Promise<{
+    ok: boolean;
+    restoredPath?: string;
+    backupPath?: string;
+    restarting?: boolean;
+    error?: string;
+  }>;
+  installDebUpdate?(payload: { filePath: string; confirmedByUser: boolean }): Promise<{
+    ok: boolean;
+    mode?: string;
+    installedPath?: string;
+    cancelledByUser?: boolean;
+    output?: string;
+    error?: string;
+  }>;
+  fetchReleaseJson?(url: string): Promise<{ ok: boolean; status?: number; data?: unknown; error?: string }>;
   onUpdateProgress?(cb: (progress: { filename: string; receivedBytes: number; totalBytes: number; pct: number; speedBps: number }) => void): () => void;
   browserBridge?(payload?: { action?: string; url?: string }): Promise<{
     ok: boolean;

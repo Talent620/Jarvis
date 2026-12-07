@@ -10,6 +10,48 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "Grudzień 2026 — JARVIS Autonomy & Command Center 3.0",
+    date: "2026-12-07",
+    items: [
+      "🧭 Nowy ekran JARVIS Command Center 3.0: jeden panel dla Autonomous Supervisora (SAFE / OPERATOR / AUTONOMOUS, STOP / PAUZA / WZNÓW, zachowany RiskGuard, Smart CU Saver), centralnego rejestru 9 silników AI/GPU, salda Google Colab CU i Auto Update 3.0.",
+      "⚡ Prawdziwe saldo Google Colab Compute Units przez `colab usage` (`execFile`), rozróżnienie CLI / Ręczne / UNKNOWN, realne CU/h, alarmy 25% / 15% / 10%, auto-stop GPU, weryfikacja rzeczywistej odpowiedzi LLM i odzyskiwanie tunelu bez duplikowania runtime'u.",
+      "🎙 Przebudowany Live Command Center (LiveOverlay): oddzielone Audio / Mózg AI / STT / TTS, 9 przycisków szybkiego sterowania, zmiana modelu bezpiecznie kolejkowana na granicy tury oraz Auto Update 3.0 z trybem stage, SHA-256, potwierdzanym .deb i rollbackiem AppImage/OTA.",
+    ],
+  },
+  {
+    version: "Grudzień 2026 — Pełne Narzędzia & Rozmowa Google Colab (Równoważność z Modalem)",
+    date: "2026-12-06",
+    items: [
+      "🔧 Odblokowano wywoływanie narzędzi AI (maks. 64 funkcje w `selectToolsForColabGpu`, w tym `voice_confirm_popup`, `dual_cortex_execute`, `antigravity_k53_run`, `add_task`) bezpośrednio w rozmowie i czacie Google Colab GPU — z automatycznym fallbackiem dla modeli bez cenzury nieobsługujących tool-use.",
+      "🎙 Lokalny serwer Full-Duplex `:3230` obsługuje teraz natywnie endpointy mowy Colaba (`/v1/audio/transcriptions` Whisper GPU oraz `/v1/audio/speech`), nagłówek `X-Colab-Token` i tryb `enable_thinking: false` dla Qwen3.",
+    ],
+  },
+  {
+    version: "Grudzień 2026 — Głosowe „Potwierdzam → Akceptuj” & Pełna Rozmowa na Żywo",
+    date: "2026-12-06",
+    items: [
+      "🎙 Powiedzenie „potwierdzam”, „akceptuj” lub „zatwierdź” podczas rozmowy na żywo automatycznie klika przycisk Akceptuj / Zezwól / Potwierdź / OK — zarówno w oknach JARVISA, jak i w zewnętrznych wyskakujących oknach na Ubuntu (`AT-SPI2`) oraz telefonie Android (z ochroną haseł RiskGuard).",
+      "⚡ Rozmowa na żywo Gemini Live na desktopie obsługuje teraz bezpośrednio `voice_confirm_popup`, `dual_cortex_execute`, `antigravity_k53_run`, `system_terminal` oraz sterowanie pulpitem bez konfliktu mikrofonów.",
+    ],
+  },
+  {
+    version: "Grudzień 2026 — Pełne Uprawnienia Właściciela (Zero-Click)",
+    date: "2026-12-06",
+    items: [
+      "🔓 Nowy profil autonomii „UNRESTRICTED (MAX)” włączany automatycznie na starcie aplikacji: JARVIS wykonuje akcje na pulpicie Ubuntu, telefonie Android, w terminalu, poczcie, Dual-Cortex i rozmowie na żywo Live Voice bez okienek „Akceptuj” i głosowego dopytywania.",
+      "🛡 Zachowano twarde bezpieczniki na pola haseł/2FA (`isPassword`), numery alarmowe (`112`/`999`), płatne SMS-y premium oraz pełny ślad każdej wykonanej akcji w dzienniku audytu (`auto:unrestricted-owner`).",
+    ],
+  },
+  {
+    version: "Grudzień 2026 — Auto-Aktualizacje & Tarcza Odporności",
+    date: "2026-12-06",
+    items: [
+      "🔄 Pełna automatyzacja aktualizacji w tle (Desktop AppImage/.deb/EXE, Android OTA i Web/PWA): cache GitHub API `ETag` (304) i zapas przy limitach 403/429, automatyczna weryfikacja sum kontrolnych SHA-256 (z ochroną TOCTOU), atomowa podmiana Linux `.AppImage` z backupem `.bak` i bezpiecznik pętli wycofanej paczki OTA.",
+      "⏸ Bramka bezczynności (`autoUpdater`): aktualizacje nigdy nie przerywają aktywnej rozmowy Live, mówienia TTS ani pisania w formularzach.",
+      "🛡 Wielowarstwowa tarcza odporności (`faultShield` + `Store` + Electron + demony Node): filtrowanie szumu `AbortError` / `ResizeObserver`, automatyczne odzyskiwanie nieaktualnych chunków (`ChunkLoadError`), kwarantanna uszkodzonego JSON (`.corrupt` + odzysk `.bak`), odzyskiwanie miejsca przy `QuotaExceededError`, auto-restart renderera Electron i ochrona serwerów przed błędami rozłączonych gniazd (`EPIPE` / `ECONNRESET`).",
+    ],
+  },
+  {
     version: "Listopad 2026 — JARVIS v6.1 Anioł Stróż & Kompas Życia",
     date: "2026-11-28",
     items: [
