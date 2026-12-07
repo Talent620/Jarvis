@@ -62,7 +62,7 @@ export function registerIntents(
     if (trimmed === lastHandledUrl && now - lastHandledAt < 2500) return;
     lastHandledUrl = trimmed;
     lastHandledAt = now;
-    const ubuntuMatch = trimmed.match(/(jarvis-ubuntu:\/\/[^\s"'<>]+)/i);
+    const ubuntuMatch = trimmed.match(/(jarvis-(?:ubuntu|live):\/\/[^\s"'<>]+)/i);
     if (ubuntuMatch && onUbuntuPairing) { onUbuntuPairing(ubuntuMatch[1].trim()); return; }
     const modal = extractModalPairingUrl(trimmed);
     if (modal && onModalPairing) { onModalPairing(modal); return; }
@@ -107,7 +107,7 @@ export function registerIntents(
         const shared = intent?.title || intent?.description || intent?.url;
         if (shared) {
           const text = typeof shared === "string" ? shared : String(shared);
-          const ubuntuMatch = text.match(/(jarvis-ubuntu:\/\/[^\s"'<>]+)/i);
+          const ubuntuMatch = text.match(/(jarvis-(?:ubuntu|live):\/\/[^\s"'<>]+)/i);
           const modal = extractModalPairingUrl(text);
           const colab = extractColabPairingUrl(text);
           if (ubuntuMatch && onUbuntuPairing) {

@@ -33,6 +33,10 @@ const SECRET_RULES = [
     re: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,
     repl: "[REDACTED]",
   },
+  {
+    re: /([?&#](?:token|lt|access_token|bridgeToken|ticket)=)[^&\s"'#]+/gi,
+    repl: "$1[REDACTED]",
+  },
 ];
 
 export function redactSecrets(raw) {

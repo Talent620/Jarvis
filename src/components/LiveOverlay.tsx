@@ -18,7 +18,8 @@ import { memoryContextBlock, resolveNamespace } from "../lib/memoryService";
 import {
   COLAB_NOTEBOOK_URL,
   JarvisLiveClient,
-  probeJarvisLiveHealth,
+  acquireLiveWakeLock,
+  unlockLiveAudioOnGesture,
   type LiveConfirmationTicket,
   type LiveConnState,
   type LiveDiagnostics,
@@ -69,6 +70,7 @@ import {
   completeCoordinatorTurn,
   getSessionCoordinatorSnapshot,
   syncSessionToLiveServer,
+  triggerEmergencyProviderFailover,
   updateCoordinatorContext,
 } from "../lib/sessionCoordinator";
 import {
@@ -88,6 +90,13 @@ import {
   triggerGlobalEmergencyStop,
   type SupervisorState,
 } from "../lib/autonomousSupervisor";
+import {
+  buildBridgeAuthHeaders,
+  getPreferredLiveBridgeUrl,
+  isLoopbackHostUrl,
+  isStandaloneMobileRuntime,
+  resolveActiveHostBridge,
+} from "../lib/hostBridgeResolver";
 import { isJarvisTailnetOrigin, privateJarvisEndpoint } from "../lib/cloudDesktopOrigin";
 import { store } from "../lib/store";
 import { brand } from "../lib/brand";
@@ -175,8 +184,9 @@ export default function LiveOverlay({
   onSyncTranscript?: (turns: LiveSyncedTurn[]) => void;
 }) {
   const geminiKey = primaryKey("gemini");
-  const configuredLiveVoiceUrl = store.settings.liveVoiceUrl || "http://127.0.0.1:3230";
-  const liveVoiceUrl = isJarvisTailnetOrigin() && /^http:\/\/(127\.0\.0\.1|localhost):3230$/i.test(configuredLiveVoiceUrl)
+  const preferredLiveBridgeUrl = getPreferredLiveBridgeUrl();
+  const configuredLiveVoiceUrl = preferredLiveBridgeUrl || (!isStandaloneMobileRuntime() ? "http://127.0.0.1:3230" : "");
+  const liveVoiceUrl = isJarvisTailnetOrigin() && (!configuredLiveVoiceUrl || isLoopbackHostUrl(configuredLiveVoiceUrl))
     ? privateJarvisEndpoint("/api/live") || configuredLiveVoiceUrl
     : configuredLiveVoiceUrl;
   const [liveAvatar, setLiveAvatar] = useState<"orb" | "hologram">(() => {
@@ -631,6 +641,7 @@ export default function LiveOverlay({
 
   const startEngine = (which: Engine) => {
     stopAll();
+    void unlockLiveAudioOnGesture();
     const myGen = genRef.current;
     setCaption("");
     setDetail("");
@@ -638,6 +649,14 @@ export default function LiveOverlay({
     updateCoordinatorContext({ activeProvider: which === "gemini" ? "gemini" : isModalServerlessUrl(store.settings.modalUrl) ? "modal" : isActiveBrainColab(store.settings) ? "colab" : "ollama" });
 
     if (which === "jarvis-live") {
+      if (!liveVoiceUrl) {
+        const nextFallback: Engine = primaryKey("gemini") ? "gemini" : "loop";
+        updateCoordinatorContext({ activeProvider: nextFallback === "gemini" ? "gemini" : isActiveBrainColab(store.settings) ? "colab" : isModalServerlessUrl(store.settings.modalUrl) ? "modal" : "cloud-free" });
+        setEngine(nextFallback);
+        setDetail("Tryb Standalone Mobile — połączenie chmurowe / lokalne bez serwera :3230.");
+        startEngine(nextFallback);
+        return;
+      }
       const cli = new JarvisLiveClient(
         {
           onState: (s, d) => {
@@ -1094,14 +1113,26 @@ export default function LiveOverlay({
 
   useEffect(() => {
     let cancelled = false;
+    let releaseWakeLock: (() => Promise<void>) | null = null;
+    void acquireLiveWakeLock().then((wl) => {
+      if (cancelled) void wl.release();
+      else releaseWakeLock = wl.release;
+    });
+    const onFirstGesture = () => {
+      void unlockLiveAudioOnGesture();
+    };
+    window.addEventListener("pointerdown", onFirstGesture, { once: true, passive: true });
+    window.addEventListener("keydown", onFirstGesture, { once: true });
+
     startEngine(engine);
 
-    const hydrateLiveServer = async () => {
-      const configuredTok = store.settings.liveVoiceToken || "";
+    const hydrateLiveServer = async (targetBaseUrl: string, explicitTok?: string) => {
+      if (!targetBaseUrl) return;
+      const configuredTok = explicitTok ?? store.settings.liveVoiceToken ?? "";
       let resolvedTok = configuredTok;
-      if (!resolvedTok) {
+      if (!resolvedTok && !isStandaloneMobileRuntime() && isLoopbackHostUrl(targetBaseUrl)) {
         try {
-          const sessResp = await fetch(`${liveVoiceUrl}/api/session`, {
+          const sessResp = await fetch(`${targetBaseUrl}/api/session`, {
             headers: { "X-Live-Client": "jarvis-ui" },
           });
           const sessData = (await sessResp.json().catch(() => null)) as { ok?: boolean; token?: string } | null;
@@ -1113,17 +1144,17 @@ export default function LiveOverlay({
         }
       }
       if (cancelled) return;
-      setColabCliWebBridge({ baseUrl: liveVoiceUrl, token: resolvedTok });
-      setKaggleLiveBridge({ baseUrl: liveVoiceUrl, token: resolvedTok });
+      setColabCliWebBridge({ baseUrl: targetBaseUrl, token: resolvedTok });
+      setKaggleLiveBridge({ baseUrl: targetBaseUrl, token: resolvedTok });
 
       const modalBrainUrl = String(store.settings.modalUrl || "").trim();
       const modalVoice = String(store.settings.modalVoiceUrl || "").trim();
       if ((isModalServerlessUrl(modalBrainUrl) || modalVoice) && !isActiveBrainColab(store.settings)) {
-        await fetch(`${liveVoiceUrl}/api/modal/connect`, {
+        await fetch(`${targetBaseUrl}/api/modal/connect`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            ...(resolvedTok ? { "X-Live-Token": resolvedTok } : {}),
+            ...buildBridgeAuthHeaders(resolvedTok, false),
           },
           body: JSON.stringify({
             brainUrl: modalBrainUrl,
@@ -1136,23 +1167,52 @@ export default function LiveOverlay({
         }).catch(() => {});
         updateCoordinatorContext({ activeProvider: "modal" });
       }
-      await syncSessionToLiveServer(liveVoiceUrl, resolvedTok).catch(() => {});
+      await syncSessionToLiveServer(targetBaseUrl, resolvedTok).catch(() => {});
     };
 
-    // Cicha sonda lokalnej usługi JARVIS Live (:3230) — jeśli działa, automatycznie przełącz na Full-Duplex WS
-    void probeJarvisLiveHealth(liveVoiceUrl, 750, store.settings.liveVoiceToken || "").then((res) => {
-      if (cancelled || !res.ok) return;
-      setLiveServerAvailable(true);
-      setEngine("jarvis-live");
-      void hydrateLiveServer();
-      startEngine("jarvis-live");
-    });
+    const probeAndRouteBridge = async (isReconnect = false) => {
+      const bridgeRes = await resolveActiveHostBridge({ forceProbe: true }).catch(() => null);
+      if (cancelled || !bridgeRes) return;
+      if (bridgeRes.reachable && bridgeRes.baseUrl) {
+        setLiveServerAvailable(true);
+        void hydrateLiveServer(bridgeRes.baseUrl, bridgeRes.token);
+        if (engineRef.current !== "jarvis-live" || isReconnect || (stateRef.current === "error" || stateRef.current === "disconnected" || stateRef.current === "closed")) {
+          if (liveClientRef.current) {
+            liveClientRef.current.setBaseUrlAndToken(bridgeRes.baseUrl, bridgeRes.token);
+          }
+          setEngine("jarvis-live");
+          startEngineRef.current("jarvis-live");
+        }
+        return;
+      }
+
+      setLiveServerAvailable(false);
+      if (engineRef.current === "jarvis-live") {
+        stopAll();
+        await triggerEmergencyProviderFailover({
+          reason: "host_bridge_unreachable",
+          failedProvider: "ollama",
+        }).catch(() => {});
+        if (cancelled) return;
+        const fallbackEngine: Engine = primaryKey("gemini") ? "gemini" : "loop";
+        setEngine(fallbackEngine);
+        setDetail("Host PC poza zasięgiem — płynne przełączenie na tryb Standalone Mobile.");
+        startEngineRef.current(fallbackEngine);
+      }
+    };
+
+    if (liveVoiceUrl || isStandaloneMobileRuntime()) {
+      void probeAndRouteBridge(false);
+    }
 
     const handleOnline = () => {
       if (cancelled) return;
-      if (engineRef.current === "jarvis-live" && (stateRef.current === "error" || stateRef.current === "disconnected" || stateRef.current === "closed")) {
-        void hydrateLiveServer();
-        startEngineRef.current("jarvis-live");
+      void probeAndRouteBridge(true);
+    };
+    const handleVisibility = () => {
+      if (cancelled || document.visibilityState !== "visible") return;
+      if (engineRef.current === "jarvis-live" || isStandaloneMobileRuntime()) {
+        void probeAndRouteBridge(stateRef.current === "error" || stateRef.current === "disconnected");
       }
     };
     const handleOffline = () => {
@@ -1163,11 +1223,16 @@ export default function LiveOverlay({
     };
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
+    document.addEventListener("visibilitychange", handleVisibility);
 
     return () => {
       cancelled = true;
+      window.removeEventListener("pointerdown", onFirstGesture);
+      window.removeEventListener("keydown", onFirstGesture);
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
+      document.removeEventListener("visibilitychange", handleVisibility);
+      if (releaseWakeLock) void releaseWakeLock();
       if (bargeTimerRef.current) clearTimeout(bargeTimerRef.current);
       stopAll();
     };

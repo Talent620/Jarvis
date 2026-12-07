@@ -127,6 +127,11 @@ import { Capacitor } from "@capacitor/core";
 import { App as CapApp } from "@capacitor/app";
 import { StatusBar, Style } from "@capacitor/status-bar";
 import { resolveBackAction, shouldExitOnBack, hapticTap, type AndroidBackState } from "./lib/androidNative";
+import {
+  applyHostMagicPairInput,
+  consumeStartupMagicPairFromLocation,
+  resolveActiveHostBridge,
+} from "./lib/hostBridgeResolver";
 
 type PendingConsent = { req: ConsentRequest; resolve: (d: { allow: boolean; remember: boolean }) => void };
 import { askJarvis, resolveProvider, hasUsableBrain } from "./lib/brain";
@@ -686,6 +691,12 @@ export default function App() {
       setColabUsage(getColabUsageSummary(getColabStatus().endpoint || store.settings.modalUrl));
     });
     const offLiveModels = subscribeLiveModelStatuses(setLiveModels);
+    const magicPair = consumeStartupMagicPairFromLocation();
+    if (magicPair.consumed) {
+      void resolveActiveHostBridge({ forceProbe: true }).then((res) => {
+        if (res.reachable) toast(`🔗 ${res.notice}`);
+      });
+    }
     void runSilentBootAutoHeal().then(() => ensureBrainReadyAutomatically());
 
     const runLiveSyncAndAutoDiscover = () => {
@@ -890,6 +901,15 @@ export default function App() {
       },
       (pairingUrl) => { void handleAutonomousColabConnect(pairingUrl, "deep-link 1 klik"); },
       (ubuntuUrl) => {
+        if (/^jarvis-live:\/\//i.test(ubuntuUrl)) {
+          void applyHostMagicPairInput(ubuntuUrl, { probe: true })
+            .then((res) => {
+              toast(res.message);
+              if (res.ok) void verifyActiveBrainLive({ force: true });
+            })
+            .catch(() => toast("⚠ Nie udało się sparować Magic Linkiem hosta."));
+          return;
+        }
         void import("./lib/ubuntuQrPair")
           .then(({ applyUbuntuPairUri }) => applyUbuntuPairUri(ubuntuUrl))
           .then((res) => {

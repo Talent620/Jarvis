@@ -3,6 +3,16 @@
 Format wg [Keep a Changelog]. Sekcja „Unreleased" = bieżący branch
 `claude/functionality-modification-access-z9kod1` (PR #1 → main).
 
+## [5.1.0] - 2026-12-07
+
+### JARVIS Mesh 4.0 — Pełna Autonomia Android APK, Auto-Parowanie LAN/Tailscale & Updater (PR #11)
+- **Universal Host Bridge Resolver (`src/lib/hostBridgeResolver.ts`):**
+  - Automatyczne wykrywanie 2 pełnych trybów pracy na telefonie Android (`window.electronAPI === undefined` — zero strzałów w martwe `127.0.0.1:3230` w trybie Standalone LTE/poza domem) oraz płynne przełączanie trasy `LAN -> Tailscale -> Standalone` na `online` / `visibilitychange` bez podwójnego audio.
+- **Zero-Token-in-URL Magic Link & Hardened Bridge Server (`live-voice/server.mjs`, `src/lib/jarvisLiveClient.ts`, `ubuntuQrPair.ts`, `intents.ts`):**
+  - Trwały token mostka (`~/.config/jarvis/bridge-token.json`, `0600`), autoryzacja `Authorization: Bearer` / `X-Jarvis-Token` + post-connect ramka WS `{ type: "auth", token }`, nagłówki CORS + `Access-Control-Allow-Private-Network: true`, wykrywanie interfejsu Tailscale `100.64.0.0/10`, deep link `jarvis-live://` oraz natychmiastowe czyszczenie tokena z paska URL (`history.replaceState`).
+- **Audio/WakeLock/UI 44px & Updaters (`src/lib/githubReleaseUpdater.ts`, `scripts/update-jarvis.sh`, `LiveOverlay.tsx`, `JarvisCommandCenter.tsx`):**
+  - Odblokowanie `AudioContext` pierwszym dotykiem w Android WebView, `WakeLock` podczas rozmowy, responsywne przyciski/pola ≥ 44 px, wbudowane sprawdzanie najnowszych wydań `.apk` na GitHub Releases oraz 1-poleceniowa aktualizacja Ubuntu (`npm run jarvis:update`).
+
 ## [Unreleased]
 
 ### JARVIS Autonomy & Command Center 3.0 (ADR-0018)

@@ -25,6 +25,7 @@ import { getColabUsageSummary, setColabBudgetConfig } from "./colabTelemetry";
 import { getEvents } from "./errorLog";
 import { diagnoseError } from "./errorDoctor";
 import { probeJarvisLiveHealth } from "./jarvisLiveClient";
+import { getPreferredLiveBridgeUrl } from "./hostBridgeResolver";
 
 export type QuickSetupProfileId = "colab_ultra" | "android_apk" | "ubuntu_full";
 
@@ -179,8 +180,9 @@ export async function auditAndWakePlatform(opts: { wakeServices?: boolean } = {}
       if (d.ensureLocalOllama && store.settings.ollamaUrl?.trim()) {
         await d.ensureLocalOllama(store.settings.ollamaUrl).catch(() => {});
       }
+      const liveUrl = getPreferredLiveBridgeUrl() || "http://127.0.0.1:3230";
       if (d.ensureLocalLive) {
-        await d.ensureLocalLive(store.settings.liveVoiceUrl || "http://127.0.0.1:3230").catch(() => {});
+        await d.ensureLocalLive(liveUrl).catch(() => {});
       }
       if (d.ensureLocalForge) {
         await d.ensureLocalForge().catch(() => {});
@@ -199,11 +201,10 @@ export async function auditAndWakePlatform(opts: { wakeServices?: boolean } = {}
         });
       }
     }
-    const liveProbe = await probeJarvisLiveHealth(
-      store.settings.liveVoiceUrl || "http://127.0.0.1:3230",
-      1200,
-      store.settings.liveVoiceToken || "",
-    );
+    const preferredLive = getPreferredLiveBridgeUrl();
+    const liveProbe = preferredLive
+      ? await probeJarvisLiveHealth(preferredLive, 1200, store.settings.liveVoiceToken || "")
+      : { ok: false, data: null };
     checks.push({
       id: "ubuntu-live",
       label: "Serwer JARVIS Live (:3230)",

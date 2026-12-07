@@ -17,10 +17,15 @@ import {
   saType,
   systemActionsAvailable,
 } from "./systemActions";
+import {
+  buildBridgeAuthHeaders,
+  getPreferredLiveBridgeUrl,
+  isLoopbackHostUrl,
+  isStandaloneMobileRuntime,
+} from "./hostBridgeResolver";
 
 function normalizeLiveUrl(raw?: string): string {
-  const clean = (raw || "http://127.0.0.1:3230").trim().replace(/\/+$/, "");
-  return clean || "http://127.0.0.1:3230";
+  return getPreferredLiveBridgeUrl(raw);
 }
 
 export type DualCortexPeerRole = "android-apk" | "ubuntu-electron" | "mobile-pwa";
@@ -87,24 +92,26 @@ export function detectLocalPeerRole(): DualCortexPeerRole {
 }
 
 function liveConnectionConfig(): { baseUrl: string; token: string } {
-  const s = store.settings as unknown as { jarvisLiveUrl?: string; jarvisLiveToken?: string };
-  const baseUrl = normalizeLiveUrl(s?.jarvisLiveUrl || "http://127.0.0.1:3230");
-  const token = String(s?.jarvisLiveToken || "").trim();
+  const s = store.settings as unknown as { jarvisLiveUrl?: string; jarvisLiveToken?: string; liveVoiceUrl?: string; liveVoiceToken?: string };
+  const baseUrl = normalizeLiveUrl(s?.jarvisLiveUrl || s?.liveVoiceUrl);
+  const token = String(s?.jarvisLiveToken || s?.liveVoiceToken || "").trim();
   return { baseUrl, token };
 }
 
 async function resolveLiveSessionHeaders(): Promise<{ baseUrl: string; headers: Record<string, string> }> {
   const { baseUrl, token } = liveConnectionConfig();
   let tok = token;
-  if (!tok && /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(baseUrl)) {
+  if (baseUrl && !tok && !isStandaloneMobileRuntime() && isLoopbackHostUrl(baseUrl)) {
     const r = await fetch(`${baseUrl}/api/session`, { headers: { "X-Live-Client": "jarvis-ui" } }).catch(() => null);
     if (r && r.ok) {
       const data = (await r.json().catch(() => null)) as { token?: string } | null;
       if (data?.token) tok = data.token;
     }
   }
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (tok) headers["X-Live-Token"] = tok;
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...buildBridgeAuthHeaders(tok, true),
+  };
   return { baseUrl, headers };
 }
 
@@ -340,6 +347,7 @@ export function disableHeadsetCommandMode(): void {
 export async function fetchDualCortexState(refresh = true): Promise<DualCortexStateSnapshot | null> {
   try {
     const { baseUrl, headers } = await resolveLiveSessionHeaders();
+    if (!baseUrl) return null;
     const res = await fetch(`${baseUrl}/api/cortex/state${refresh ? "?refresh=1" : ""}`, { headers });
     if (!res.ok) return null;
     const data = (await res.json()) as { ok?: boolean; state?: DualCortexStateSnapshot };
@@ -353,6 +361,7 @@ export async function fetchDualCortexState(refresh = true): Promise<DualCortexSt
 export async function sendDualCortexCommand(text: string): Promise<{ ok: boolean; handled?: boolean; result?: { spokenSummary?: string; requiresConfirmation?: boolean }; error?: string }> {
   try {
     const { baseUrl, headers } = await resolveLiveSessionHeaders();
+    if (!baseUrl) return { ok: false, error: "Tryb Standalone Mobile — brak sparowanego hosta :3230." };
     const unrestricted = store.settings.autonomyProfile === "UNRESTRICTED" && store.settings.requireConsentAlways !== true;
     const res = await fetch(`${baseUrl}/api/cortex/command`, {
       method: "POST",
@@ -381,6 +390,7 @@ export async function sendDualCortexCommand(text: string): Promise<{ ok: boolean
 export async function pushCrossDeviceHandoff(opts: { value: string; title?: string; targetDevice?: "android" | "ubuntu"; kind?: "url" | "text" }): Promise<{ ok: boolean; item?: DualCortexDropItem; error?: string }> {
   try {
     const { baseUrl, headers } = await resolveLiveSessionHeaders();
+    if (!baseUrl) return { ok: false, error: "Tryb Standalone Mobile — brak sparowanego hosta :3230." };
     const res = await fetch(`${baseUrl}/api/cortex/handoff`, {
       method: "POST",
       headers,

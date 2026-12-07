@@ -1,10 +1,10 @@
 apply plugin: 'com.android.application'
 
 // Wersja zsynchronizowana z numerem builda CI (GITHUB_RUN_NUMBER / JARVIS_BUILD_NUMBER).
-// Offset +100 gwarantuje ściśle rosnący versionCode > wszystkich wcześniejszych wydań (<= 56),
+// Offset +500 gwarantuje ściśle rosnący versionCode >= 600 (> wszystkich wcześniejszych wydań <= 199),
 // zapobiegając błędowi Androida INSTALL_FAILED_VERSION_DOWNGRADE między workflowami.
-def buildNo = (System.getenv("JARVIS_BUILD_NUMBER") ?: System.getenv("GITHUB_RUN_NUMBER") ?: "56").toInteger()
-def appVersionCode = 100 + buildNo
+def buildNo = (System.getenv("JARVIS_BUILD_NUMBER") ?: System.getenv("GITHUB_RUN_NUMBER") ?: project.findProperty("versionCodeOffset") ?: "100").toInteger()
+def appVersionCode = 500 + buildNo
 
 android {
     namespace "net.serwer256.jarvis"
@@ -14,7 +14,7 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode appVersionCode
-        versionName "4.0." + appVersionCode
+        versionName "5.1." + appVersionCode
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

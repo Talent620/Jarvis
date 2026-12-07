@@ -397,14 +397,26 @@ export function runApkCheck(root, { workflow = "android-v2.yml", now = () => new
   return report;
 }
 
-export function evaluateApk(report, { commit, now = new Date() }) {
+export function evaluateApk(report, { commit, now = new Date(), root = null }) {
   if (!report) return { status: "UNKNOWN", reason: "nie sprawdzono (uruchom sync z --apk)" };
   if (!report.lastRun || !report.releaseTag) return { status: "UNKNOWN", reason: "brak danych z GitHub (gh niedostępny lub brak uprawnień)" };
   const base = { releaseTag: report.releaseTag, releaseUrl: report.releaseUrl, assets: report.apkAssets, runId: report.lastRun.databaseId, runSha: report.lastRun.headSha, checkedAt: report.checkedAt };
   if (report.lastRun.conclusion !== "success") return { ...base, status: report.lastRun.status === "completed" ? "FAIL" : "UNKNOWN", reason: `ostatni build: ${report.lastRun.status}/${report.lastRun.conclusion || "-"}` };
   if (!report.apkAssets?.length) return { ...base, status: "UNKNOWN", reason: "build zielony, ale brak pliku .apk w release" };
   if (now - Date.parse(report.checkedAt) > STALE_AFTER_MS) return { ...base, status: "STALE", reason: "sprawdzenie starsze niż 7 dni" };
-  if (report.lastRun.headSha !== commit) return { ...base, status: "STALE", reason: `APK zbudowany z ${String(report.lastRun.headSha).slice(0, 7)}, nie z HEAD` };
+  if (report.lastRun.headSha !== commit) {
+    if (root && report.lastRun.headSha) {
+      const codeDiff = git(root, ["diff", "--name-only", `${report.lastRun.headSha}..${commit}`, "--", ".", ...FINGERPRINT_EXCLUDE]);
+      if (codeDiff === "") {
+        return {
+          ...base,
+          status: "PASS",
+          reason: `zielony build + asset .apk dla ${String(report.lastRun.headSha).slice(0, 7)} (różnice tylko w ${MEMORY_DIR}/)`,
+        };
+      }
+    }
+    return { ...base, status: "STALE", reason: `APK zbudowany z ${String(report.lastRun.headSha).slice(0, 7)}, nie z HEAD` };
+  }
   return { ...base, status: "PASS", reason: "zielony build + asset .apk dla HEAD" };
 }
 
@@ -634,7 +646,7 @@ export function collectState(root, { now = new Date(), checks = Object.keys(DEFA
     workflows: readWorkflows(root),
     recentCommits: log ? log.split("\n").map((l) => { const [hash, date, subject] = l.split("\x1f"); return { hash, date, subject }; }) : "UNKNOWN",
     checks: checkResults,
-    apk: evaluateApk(readJson(P(root, "reports", "apk.json")), { commit: snap.commit, now }),
+    apk: evaluateApk(readJson(P(root, "reports", "apk.json")), { commit: snap.commit, now, root }),
     openItems: open.items,
     knowledgeGaps: { missingSources: open.missingSources, expectedButMissing: open.expectedMissing },
     events: {

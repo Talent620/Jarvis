@@ -42,6 +42,7 @@
                 <data android:scheme="jarvis-colab-http" />
                 <data android:scheme="jarvis-modal" />
                 <data android:scheme="jarvis-ubuntu" />
+                <data android:scheme="jarvis-live" />
             </intent-filter>
 
             <!-- Share-target: udostępnij tekst/link do JARVIS-a -->
@@ -109,6 +110,8 @@
     <uses-permission android:name="android.permission.CALL_PHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Otwieranie dowolnej zainstalowanej aplikacji po nazwie (Szef) -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />

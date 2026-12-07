@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-07T19:15:00.379Z",
+  "generatedAt": "2026-12-07T20:12:05.148Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "e9f0c457ed20224c30ab143431c8d3ae737a5076",
-    "shortCommit": "e9f0c45",
+    "commit": "20dd5b602048b8a56bd4828989b9f69e8ec1bde7",
+    "shortCommit": "20dd5b6",
     "branch": "feat/jarvis-intelligence-mesh-4",
     "dirty": true,
     "changes": [
@@ -15,9 +15,9 @@
       " M project-memory/reports/lint.json",
       " M project-memory/reports/secret-scan.json",
       " M project-memory/reports/test.json",
-      "?? project-memory/events/20261207T191500111Z-antigravity-jarvis-intelligence-mesh-4.json"
+      "?? project-memory/events/20261207T201204867Z-antigravity-jarvis-mesh-4-apk-autonomy-release.json"
     ],
-    "worktreeFingerprint": "a432c4a641a35dd0a5a4f250dbde9a0a8e4c11085c80673ba4419d562f725388"
+    "worktreeFingerprint": "221533228a84b7304cb51ece05e35643936728689d25e4467cac13d2d4fe3ef6"
   },
   "repository": {
     "status": "OK",
@@ -34,20 +34,20 @@
   },
   "project": {
     "name": "jarvis-ai-assistant",
-    "version": "2.0.0"
+    "version": "5.1.0"
   },
   "modules": [
     {
       "dir": "tests",
-      "files": 436
+      "files": 437
     },
     {
       "dir": "src/lib",
-      "files": 362
+      "files": 364
     },
     {
       "dir": "project-memory",
-      "files": 120
+      "files": 121
     },
     {
       "dir": "src/components",
@@ -63,7 +63,7 @@
     },
     {
       "dir": "scripts",
-      "files": 34
+      "files": 35
     },
     {
       "dir": "electron",
@@ -172,7 +172,7 @@
   ],
   "manifest": {
     "status": "OK",
-    "version": "5.0.0-production-rc",
+    "version": "5.1.0",
     "modules": [
       "JARVIS AUTOCORE (Centralny router AI, zdrowie dostawców, budżet 100%, discovery, jeden resolver TTS)",
       "Modal Brain (vLLM OpenAI-compatible)",
@@ -419,6 +419,7 @@
     "live:server:lan",
     "live:e2e",
     "jarvis:start",
+    "jarvis:update",
     "jarvis:cloud-desktop",
     "jarvis:start:apk",
     "dual-cortex",
@@ -516,6 +517,21 @@
   ],
   "recentCommits": [
     {
+      "hash": "20dd5b6",
+      "date": "2026-12-07T20:02:41Z",
+      "subject": "fix(live-voice): remove duplicate session_resume case for clean lint"
+    },
+    {
+      "hash": "8661284",
+      "date": "2026-12-07T19:55:59Z",
+      "subject": "feat(apk): full mobile autonomy parity, LAN/Tailscale auto-pairing & v5.1.0 release setup"
+    },
+    {
+      "hash": "bb93825",
+      "date": "2026-12-07T19:15:07Z",
+      "subject": "chore(memory): sync project state, reports, and ADR-0019 event for Intelligence Mesh 4.0"
+    },
+    {
       "hash": "e9f0c45",
       "date": "2026-12-07T19:06:57Z",
       "subject": "feat(mesh-4.0): JARVIS Autonomous Intelligence Mesh 4.0 — Colab CU recovery, Kaggle T4x2, Modal Live :3230 & $0 cost ledger (ADR-0019)"
@@ -549,30 +565,15 @@
       "hash": "b5ff10a",
       "date": "2026-12-06T22:15:14Z",
       "subject": "feat(resilience,updater): automatic background updates and multi-layer fault immunity (ADR-0014)"
-    },
-    {
-      "hash": "dbe7d45",
-      "date": "2026-12-06T21:41:30Z",
-      "subject": "feat(dual-cortex): autonomous Ubuntu 24.04 + Android voice OS control system (ADR-0013)"
-    },
-    {
-      "hash": "34be65d",
-      "date": "2026-12-06T22:13:07+01:00",
-      "subject": "feat(desktop): run Antigravity inside JARVIS with ASUS K53TK QEMU compat + laptop MCP control (#9)"
-    },
-    {
-      "hash": "4efd972",
-      "date": "2026-12-06T21:00:44Z",
-      "subject": "feat(desktop): run Antigravity inside JARVIS with ASUS K53TK QEMU compat + laptop MCP control"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-07T19:07:03.120Z",
-      "commit": "e9f0c457ed20224c30ab143431c8d3ae737a5076",
-      "logPath": "project-memory/reports/logs/secret-scan-20261207T190702Z.log",
+      "finishedAt": "2026-12-07T20:02:47.299Z",
+      "commit": "20dd5b602048b8a56bd4828989b9f69e8ec1bde7",
+      "logPath": "project-memory/reports/logs/secret-scan-20261207T200246Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
@@ -583,9 +584,9 @@
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-07T19:07:30.442Z",
-      "commit": "e9f0c457ed20224c30ab143431c8d3ae737a5076",
-      "logPath": "project-memory/reports/logs/lint-20261207T190703Z.log",
+      "finishedAt": "2026-12-07T20:03:31.869Z",
+      "commit": "20dd5b602048b8a56bd4828989b9f69e8ec1bde7",
+      "logPath": "project-memory/reports/logs/lint-20261207T200247Z.log",
       "summary": {
         "problems": null
       },
@@ -596,12 +597,12 @@
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-07T19:13:48.896Z",
-      "commit": "e9f0c457ed20224c30ab143431c8d3ae737a5076",
-      "logPath": "project-memory/reports/logs/test-20261207T190730Z.log",
+      "finishedAt": "2026-12-07T20:10:51.499Z",
+      "commit": "20dd5b602048b8a56bd4828989b9f69e8ec1bde7",
+      "logPath": "project-memory/reports/logs/test-20261207T200331Z.log",
       "summary": {
-        "testFiles": "Test Files  430 passed (430)",
-        "tests": "Tests  3635 passed (3635)"
+        "testFiles": "Test Files  431 passed (431)",
+        "tests": "Tests  3639 passed (3639)"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -610,11 +611,11 @@
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-07T19:14:41.105Z",
-      "commit": "e9f0c457ed20224c30ab143431c8d3ae737a5076",
-      "logPath": "project-memory/reports/logs/build-20261207T191348Z.log",
+      "finishedAt": "2026-12-07T20:11:49.798Z",
+      "commit": "20dd5b602048b8a56bd4828989b9f69e8ec1bde7",
+      "logPath": "project-memory/reports/logs/build-20261207T201051Z.log",
       "summary": {
-        "built": "built in 16.42s"
+        "built": "built in 17.82s"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -775,10 +776,18 @@
     ]
   },
   "events": {
-    "total": 90,
-    "valid": 90,
+    "total": 91,
+    "valid": 91,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261207T201204867Z-antigravity-jarvis-mesh-4-apk-autonomy-release.json",
+        "timestamp": "2026-12-07T20:12:04.867Z",
+        "agent": "antigravity",
+        "taskId": "jarvis-mesh-4-apk-autonomy-release",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Merge PR #11 into main, run android-v2.yml release v5.1.0-jarvis-mesh-4 and verify signed APK"
+      },
       {
         "file": "project-memory/events/20261207T191500111Z-antigravity-jarvis-intelligence-mesh-4.json",
         "timestamp": "2026-12-07T19:15:00.111Z",
@@ -850,20 +859,12 @@
         "taskId": "merge-cloud-desktop-to-main",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Scalenie PR codex/jarvis-cloud-desktop -> main oraz publikacja paczek Ubuntu (.deb/.AppImage) i Android APK (android-v2.yml) na release latest."
-      },
-      {
-        "file": "project-memory/events/20261205T052410818Z-codex-cloud-control-resume-20261205.json",
-        "timestamp": "2026-12-05T05:24:10.818Z",
-        "agent": "codex",
-        "taskId": "cloud-control-resume-20261205",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Zalogować laptop i S22 do prywatnego Tailscale, potem sprawdzić Colab, GPU/CU i dostęp telefonu."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261207T191500111Z-antigravity-jarvis-intelligence-mesh-4.json",
-    "text": "Zmergować PR na main po przeglądzie właściciela, wykonać git pull na ASUS K53TK oraz zalogować CLI colab/kaggle/modal na hoście."
+    "from": "project-memory/events/20261207T201204867Z-antigravity-jarvis-mesh-4-apk-autonomy-release.json",
+    "text": "Merge PR #11 into main, run android-v2.yml release v5.1.0-jarvis-mesh-4 and verify signed APK"
   },
   "decisions": [
     {
@@ -963,5 +964,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "41658eae10e5f0ebcacb0dfb41e85d995d4b931812a3c64ba4051cf01d0a8bbf"
+  "integrity": "843125a2a6e3109a635cf3daf15a66333571b49a8723d0e06267dd86ef1b60f7"
 }
