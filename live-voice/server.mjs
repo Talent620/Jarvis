@@ -2100,16 +2100,6 @@ export function createLiveVoiceServer(opts = {}) {
             sendEvent({ type: "auth_ok", sessionId });
             break;
 
-          case "session_resume": {
-            const reqSess = String(msg.sessionId || "").trim();
-            if (reqSess && reqSess !== sessionId) {
-              sessionId = reqSess;
-              memoryStore.ensureSession(sessionId);
-            }
-            emitSessionReady();
-            break;
-          }
-
           case "peer_hello": {
             const peerId = String(msg.peerId || `${msg.role || "peer"}_${sessionId}`).slice(0, 80);
             registeredPeerId = peerId;
