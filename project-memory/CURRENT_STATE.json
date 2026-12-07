@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-07T22:53:03.788Z",
+  "generatedAt": "2026-12-07T23:53:16.948Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "5ec30b7af51fdf941329bbe2dfc40a9c09fe0c53",
-    "shortCommit": "5ec30b7",
+    "commit": "e5f182bce33bf56f1000621da3215604216679e9",
+    "shortCommit": "e5f182b",
     "branch": "feat/zero-touch-autonomous-ai-gateway",
     "dirty": true,
     "changes": [
@@ -15,9 +15,9 @@
       " M project-memory/reports/lint.json",
       " M project-memory/reports/secret-scan.json",
       " M project-memory/reports/test.json",
-      "?? project-memory/events/20261207T225303415Z-antigravity-zero-touch-ai-gateway.json"
+      "?? project-memory/events/20261207T235316665Z-antigravity-zero-touch-google-colab-kaggle-v530.json"
     ],
-    "worktreeFingerprint": "6e0bf8d75bbef2f2ada8f5816a28a07dabf8f0a74e814f6d2e1ed8568f998554"
+    "worktreeFingerprint": "4f55561b2827131dc62223806194b3dce5077a4e03c048bcfbc8f35ebe4d9563"
   },
   "repository": {
     "status": "OK",
@@ -34,7 +34,7 @@
   },
   "project": {
     "name": "jarvis-ai-assistant",
-    "version": "5.2.0"
+    "version": "5.3.0"
   },
   "modules": [
     {
@@ -47,7 +47,7 @@
     },
     {
       "dir": "project-memory",
-      "files": 124
+      "files": 125
     },
     {
       "dir": "src/components",
@@ -63,7 +63,7 @@
     },
     {
       "dir": "scripts",
-      "files": 36
+      "files": 37
     },
     {
       "dir": "(root)",
@@ -172,7 +172,7 @@
   ],
   "manifest": {
     "status": "OK",
-    "version": "5.2.0",
+    "version": "5.3.0",
     "modules": [
       "JARVIS AUTOCORE (Centralny router AI, zdrowie dostawców, budżet 100%, discovery, jeden resolver TTS)",
       "Modal Brain (vLLM OpenAI-compatible)",
@@ -518,6 +518,16 @@
   ],
   "recentCommits": [
     {
+      "hash": "e5f182b",
+      "date": "2026-12-07T23:44:02Z",
+      "subject": "feat(v5.3.0): zero-touch Google/Drive/Colab/Kaggle sync, 1-click Ubuntu login & QR mobile export"
+    },
+    {
+      "hash": "90a12c2",
+      "date": "2026-12-07T22:53:20Z",
+      "subject": "chore(memory): record verified reports and event for Zero-Touch Autonomous AI Gateway"
+    },
+    {
       "hash": "5ec30b7",
       "date": "2026-12-07T22:44:26Z",
       "subject": "feat(gateway): add Zero-Touch AI Gateway, Frontier Cascade Router, SystemDoctor, and Chaos suite"
@@ -556,25 +566,15 @@
       "hash": "7c3f65a",
       "date": "2026-12-07T21:19:16+01:00",
       "subject": "Merge pull request #12 from Talent620/feat/jarvis-apk-autonomy-5.1"
-    },
-    {
-      "hash": "6159d9f",
-      "date": "2026-12-07T20:12:21Z",
-      "subject": "chore(memory): record verified reports and event for APK autonomy parity v5.1.0"
-    },
-    {
-      "hash": "20dd5b6",
-      "date": "2026-12-07T20:02:41Z",
-      "subject": "fix(live-voice): remove duplicate session_resume case for clean lint"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-07T22:44:32.291Z",
-      "commit": "5ec30b7af51fdf941329bbe2dfc40a9c09fe0c53",
-      "logPath": "project-memory/reports/logs/secret-scan-20261207T224431Z.log",
+      "finishedAt": "2026-12-07T23:44:07.067Z",
+      "commit": "e5f182bce33bf56f1000621da3215604216679e9",
+      "logPath": "project-memory/reports/logs/secret-scan-20261207T234406Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
@@ -585,9 +585,9 @@
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-07T22:45:03.454Z",
-      "commit": "5ec30b7af51fdf941329bbe2dfc40a9c09fe0c53",
-      "logPath": "project-memory/reports/logs/lint-20261207T224432Z.log",
+      "finishedAt": "2026-12-07T23:44:41.868Z",
+      "commit": "e5f182bce33bf56f1000621da3215604216679e9",
+      "logPath": "project-memory/reports/logs/lint-20261207T234407Z.log",
       "summary": {
         "problems": "✖ 1 problem (0 errors, 1 warning)"
       },
@@ -598,12 +598,12 @@
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-07T22:51:52.786Z",
-      "commit": "5ec30b7af51fdf941329bbe2dfc40a9c09fe0c53",
-      "logPath": "project-memory/reports/logs/test-20261207T224503Z.log",
+      "finishedAt": "2026-12-07T23:51:54.923Z",
+      "commit": "e5f182bce33bf56f1000621da3215604216679e9",
+      "logPath": "project-memory/reports/logs/test-20261207T234441Z.log",
       "summary": {
         "testFiles": "Test Files  433 passed (433)",
-        "tests": "Tests  3650 passed (3650)"
+        "tests": "Tests  3654 passed (3654)"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -612,11 +612,11 @@
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-07T22:52:49.880Z",
-      "commit": "5ec30b7af51fdf941329bbe2dfc40a9c09fe0c53",
-      "logPath": "project-memory/reports/logs/build-20261207T225152Z.log",
+      "finishedAt": "2026-12-07T23:52:58.639Z",
+      "commit": "e5f182bce33bf56f1000621da3215604216679e9",
+      "logPath": "project-memory/reports/logs/build-20261207T235155Z.log",
       "summary": {
-        "built": "built in 18.45s"
+        "built": "built in 20.49s"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -777,10 +777,18 @@
     ]
   },
   "events": {
-    "total": 93,
-    "valid": 93,
+    "total": 94,
+    "valid": 94,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261207T235316665Z-antigravity-zero-touch-google-colab-kaggle-v530.json",
+        "timestamp": "2026-12-07T23:53:16.665Z",
+        "agent": "antigravity",
+        "taskId": "zero-touch-google-colab-kaggle-v530",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Merge PR to main and publish v5.3.0-zero-touch-sota APK and Ubuntu packages"
+      },
       {
         "file": "project-memory/events/20261207T225303415Z-antigravity-zero-touch-ai-gateway.json",
         "timestamp": "2026-12-07T22:53:03.415Z",
@@ -852,20 +860,12 @@
         "taskId": "auto-updates-and-fault-immunity",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Przetestować cykl auto-aktualizacji na docelowym pakiecie AppImage / APK po kolejnym wydaniu GitHub Release"
-      },
-      {
-        "file": "project-memory/events/20261206T214120239Z-antigravity-dual-cortex-ubuntu-android.json",
-        "timestamp": "2026-12-06T21:41:20.239Z",
-        "agent": "antigravity",
-        "taskId": "dual-cortex-ubuntu-android",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Przetestować fizyczne parowanie telefonu po LAN/Tailscale i opcjonalnie skonfigurować uinput (--setup-uinput) na docelowym laptopie z sesją Wayland"
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261207T225303415Z-antigravity-zero-touch-ai-gateway.json",
-    "text": "Podpięcie lokalnego pliku .env wg .env.example na stacji roboczej oraz uruchomienie colab_autopilot_node.py w sesji Google Colab GPU."
+    "from": "project-memory/events/20261207T235316665Z-antigravity-zero-touch-google-colab-kaggle-v530.json",
+    "text": "Merge PR to main and publish v5.3.0-zero-touch-sota APK and Ubuntu packages"
   },
   "decisions": [
     {
@@ -970,5 +970,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "d4dea4d5f19eab99216b45d4c7e81b87534c06d801a9476379cd3b3d4df4fe5a"
+  "integrity": "94c71c7f6954b88117e5c7e75d8d9d29ee73c9ffc4b33589dd87110502c22223"
 }
