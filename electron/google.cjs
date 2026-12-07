@@ -79,13 +79,21 @@ async function exchangeCode({ clientId, clientSecret, code, redirectUri }) {
   });
 }
 
-async function refreshAccessToken({ clientId, clientSecret, refresh_token }) {
+async function refreshAccessTokenDetailed({ clientId, clientSecret, refresh_token }) {
   const d = await httpsJson("POST", "https://oauth2.googleapis.com/token", {
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: form({ client_id: clientId, client_secret: clientSecret, refresh_token, grant_type: "refresh_token" }),
   });
   if (!d.access_token) throw new Error("Brak access_token (połącz Google ponownie).");
-  return d.access_token;
+  return {
+    access_token: d.access_token,
+    expires_in: Number(d.expires_in || 3500),
+  };
+}
+
+async function refreshAccessToken(opts) {
+  const res = await refreshAccessTokenDetailed(opts);
+  return res.access_token;
 }
 
 // Pełna pętla logowania: start serwera loopback, otwarcie przeglądarki, odbiór code + weryfikacja state,
@@ -95,10 +103,18 @@ function connectGoogle({ clientId, clientSecret, openUrl, scope = SCOPES }) {
     let done = false;
     const expectedState = nodeCrypto.randomBytes(16).toString("hex");
     let server = null;
+    const closeSrv = () => {
+      try {
+        if (server) {
+          server.closeAllConnections?.();
+          server.close();
+        }
+      } catch { /* ignore */ }
+    };
     const timer = setTimeout(() => {
       if (!done) {
         done = true;
-        try { if (server) server.close(); } catch { /* ignore */ }
+        closeSrv();
         resolve({ ok: false, error: "Upłynął czas logowania (3 min)." });
       }
     }, 180000);
@@ -106,7 +122,7 @@ function connectGoogle({ clientId, clientSecret, openUrl, scope = SCOPES }) {
       if (!done) {
         done = true;
         clearTimeout(timer);
-        try { if (server) server.close(); } catch { /* ignore */ }
+        closeSrv();
         resolve(r);
       }
     };
@@ -125,9 +141,13 @@ function connectGoogle({ clientId, clientSecret, openUrl, scope = SCOPES }) {
         if (!gotState || gotState !== expectedState) {
           res.writeHead(403, { "content-type": "text/plain; charset=utf-8" });
           res.end("Niezgodny parametr bezpieczeństwa OAuth (state). Spróbuj połączyć ponownie.");
-          return;
+          return finish({ ok: false, error: "invalid_oauth_state" });
         }
-        if (!code) { res.statusCode = 400; res.end("Brak kodu autoryzacji."); return; }
+        if (!code) {
+          res.statusCode = 400;
+          res.end("Brak kodu autoryzacji.");
+          return finish({ ok: false, error: "missing_oauth_code" });
+        }
         const port = server.address().port;
         const tok = await exchangeCode({ clientId, clientSecret, code, redirectUri: `http://localhost:${port}` });
         res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
@@ -202,19 +222,26 @@ async function gmailSend({ accessToken, to, subject, body, threadId, inReplyTo }
   });
 }
 
-// Lista wiadomości (nagłówki: od, temat, data) — do podsumowań/odczytu.
+// Lista wiadomości (nagłówki: od, temat, data) — do podsumowań/odczytu (równolegle z limitem współbieżności).
 async function gmailList({ accessToken, query = "", max = 10 }) {
   const list = await httpsJson("GET", `https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=${max}&q=${encodeURIComponent(query)}`, {
     headers: { authorization: `Bearer ${accessToken}` },
   });
+  const refs = (list.messages || []).slice(0, max);
   const messages = [];
-  for (const m of (list.messages || []).slice(0, max)) {
-    const msg = await httpsJson("GET", `https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(m.id)}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date`, {
-      headers: { authorization: `Bearer ${accessToken}` },
-    });
-    const h = msg.payload?.headers || [];
-    const get = (n) => (h.find((x) => x.name === n) || {}).value || "";
-    messages.push({ id: m.id, threadId: msg.threadId || m.threadId, from: get("From"), subject: get("Subject"), date: get("Date"), snippet: msg.snippet || "" });
+  for (let i = 0; i < refs.length; i += 5) {
+    const chunk = refs.slice(i, i + 5);
+    const resolved = await Promise.all(
+      chunk.map(async (m) => {
+        const msg = await httpsJson("GET", `https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(m.id)}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date`, {
+          headers: { authorization: `Bearer ${accessToken}` },
+        });
+        const h = msg.payload?.headers || [];
+        const get = (n) => (h.find((x) => x.name === n) || {}).value || "";
+        return { id: m.id, threadId: msg.threadId || m.threadId, from: get("From"), subject: get("Subject"), date: get("Date"), snippet: msg.snippet || "" };
+      }),
+    );
+    messages.push(...resolved);
   }
   return { messages };
 }
@@ -264,4 +291,4 @@ async function gmailGet({ accessToken, id }) {
   };
 }
 
-module.exports = { buildAuthUrl, exchangeCode, refreshAccessToken, connectGoogle, connectColabOAuth, calAdd, calList, gmailSend, gmailList, gmailGet, SCOPES, COLAB_ONLY_SCOPES };
+module.exports = { buildAuthUrl, exchangeCode, refreshAccessToken, refreshAccessTokenDetailed, connectGoogle, connectColabOAuth, calAdd, calList, gmailSend, gmailList, gmailGet, SCOPES, COLAB_ONLY_SCOPES };

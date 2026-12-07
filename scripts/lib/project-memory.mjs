@@ -752,6 +752,16 @@ export function verifyGenerated(root) {
 
 // ───────────────────────────── Blokada zapisu stanu ─────────────────────────────
 
+function isPidAlive(pid) {
+  if (typeof pid !== "number" || !Number.isFinite(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e?.code !== "ESRCH";
+  }
+}
+
 /**
  * Blokada lokalna (ten sam katalog roboczy). Dla odizolowanych wykonawców (osobne klony/kontenery)
  * NIE wystarcza — tam stan jest i tak regenerowalny: przy konflikcie nie scalaj, tylko uruchom sync ponownie.
@@ -770,7 +780,18 @@ export function withLock(root, fn, { now = () => Date.now() } = {}) {
     } catch (e) {
       if (e.code !== "EEXIST") throw e;
       const info = readJson(lock);
-      if (info && now() - info.at > LOCK_STALE_MS) {
+      const staleByAge = info && typeof info.at === "number" && now() - info.at > LOCK_STALE_MS;
+      const deadPid = info && typeof info.pid === "number" && !isPidAlive(info.pid);
+      let corruptOld = false;
+      if (!info) {
+        try {
+          const st = fs.statSync(lock);
+          if (now() - st.mtimeMs > 2000) corruptOld = true;
+        } catch {
+          corruptOld = true;
+        }
+      }
+      if (staleByAge || deadPid || corruptOld) {
         fs.rmSync(lock, { force: true });
         continue;
       }

@@ -655,16 +655,24 @@ export function createLiveVoiceServer(opts = {}) {
     return "";
   }
 
+  function pruneExpiredWsTickets(now = Date.now()) {
+    for (const [k, v] of wsTickets.entries()) {
+      if (!v || v.expiresAt <= now) wsTickets.delete(k);
+    }
+  }
+
   function isValidTokenOrTicket(candidate, { consumeTicket = false } = {}) {
     const clean = String(candidate || "").trim();
     if (!clean) return false;
     if (safeEqual(clean, token)) return true;
+    const now = Date.now();
     const entry = wsTickets.get(clean);
-    if (entry && entry.expiresAt > Date.now()) {
+    if (entry && entry.expiresAt > now) {
       if (consumeTicket) wsTickets.delete(clean);
       return true;
     }
     if (entry) wsTickets.delete(clean);
+    if (wsTickets.size > 32) pruneExpiredWsTickets(now);
     return false;
   }
 
@@ -806,8 +814,10 @@ export function createLiveVoiceServer(opts = {}) {
     }
 
     if (req.method === "POST" && pathname === "/api/ws-ticket") {
+      const now = Date.now();
+      pruneExpiredWsTickets(now);
       const ticket = `jtk_${crypto.randomBytes(24).toString("hex")}`;
-      const expiresAt = Date.now() + 60_000;
+      const expiresAt = now + 60_000;
       wsTickets.set(ticket, { expiresAt });
       return replyJson(req, res, 200, {
         ok: true,
@@ -2438,6 +2448,15 @@ export function createLiveVoiceServer(opts = {}) {
     }
     await new Promise((resolve) => wss.close(() => resolve()));
     await new Promise((resolve) => server.close(() => resolve()));
+    try {
+      const connPath = path.join(runtimeDir, "connection.json");
+      if (fs.existsSync(connPath)) {
+        const cur = JSON.parse(fs.readFileSync(connPath, "utf8"));
+        if (!cur?.pid || cur.pid === process.pid) {
+          fs.unlinkSync(connPath);
+        }
+      }
+    } catch { /* ignore */ }
     memoryStore.close();
   }
 

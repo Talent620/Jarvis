@@ -4,6 +4,49 @@
 // Zero wstrzykiwania powłoki (wyłącznie execFile). Zero nieautoryzowanych modyfikacji systemu.
 
 const { execFile } = require("child_process");
+const fs = require("fs");
+const path = require("path");
+
+function isPidAliveSync(pid) {
+  if (typeof pid !== "number" || !Number.isFinite(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e && e.code !== "ESRCH";
+  }
+}
+
+function sweepStaleRuntimeArtifacts(repoRoot = path.resolve(__dirname, "..")) {
+  const cleaned = [];
+  const targets = [
+    path.join(repoRoot, ".jarvis-live", "runtime", "connection.json"),
+    path.join(repoRoot, ".jarvis-forge", "runtime", "connection.json"),
+    path.join(repoRoot, "project-memory", ".lock"),
+    path.join(repoRoot, "durable-monitors", ".goals-lock"),
+  ];
+  for (const filePath of targets) {
+    try {
+      if (!fs.existsSync(filePath)) continue;
+      let shouldRemove = false;
+      try {
+        const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
+        if (!parsed || typeof parsed !== "object") {
+          shouldRemove = true;
+        } else if (typeof parsed.pid === "number" && !isPidAliveSync(parsed.pid)) {
+          shouldRemove = true;
+        }
+      } catch {
+        shouldRemove = true;
+      }
+      if (shouldRemove) {
+        fs.unlinkSync(filePath);
+        cleaned.push(path.relative(repoRoot, filePath));
+      }
+    } catch { /* ignore */ }
+  }
+  return { ok: true, cleaned };
+}
 
 function defaultRun(cmd, args, opts = {}) {
   const timeoutMs = opts.timeoutMs || 2500;
@@ -198,12 +241,13 @@ function createDesktopDoctor(deps = {}) {
   }
 
   async function diagnose() {
+    sweepStaleRuntimeArtifacts();
     if (platform === "linux") return diagnoseLinux();
     if (platform === "win32") return diagnoseWindows();
     return { ok: false, platform, sessionType: platform, checks: [], error: "err:unsupported", generatedAt: new Date().toISOString() };
   }
 
-  return { diagnose };
+  return { diagnose, sweepStaleRuntimeArtifacts };
 }
 
-module.exports = { createDesktopDoctor };
+module.exports = { createDesktopDoctor, sweepStaleRuntimeArtifacts };

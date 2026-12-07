@@ -2,7 +2,7 @@
 // Klient dla deploy/modal_voice.py oraz deterministyczny kontroler przerywania wypowiedzi
 // (barge-in): gdy użytkownik zaczyna mówić podczas odtwarzania TTS, natychmiast przerywa
 // bieżący strumień HTTP (AbortController) oraz dźwięk i oddaje mikrofon.
-import { appTokenHeader } from "./http";
+import { appTokenHeader, fetchTimeout } from "./http";
 import { store } from "./store";
 
 /** Pure: znormalizuj bazowy adres Modal Voice (bez końcowego ukośnika). */
@@ -128,12 +128,12 @@ export async function transcribeModalStt(
   const t = voiceTarget("/v1/stt");
   if (!t) throw new Error("Brak adresu Modal Voice (modalVoiceUrl / proxyUrl).");
   const url = `${t.url}?language=${encodeURIComponent(opts.language || "pl")}`;
-  const res = await fetch(url, {
+  const res = await fetchTimeout(url, {
     method: "POST",
     headers: { ...t.headers, "content-type": audio.type || "audio/webm" },
     body: audio,
     signal: opts.signal,
-  });
+  }, 25_000);
   if (!res.ok) throw new Error(`Modal STT HTTP ${res.status}`);
   const data = (await res.json()) as { text?: string; language?: string; latency_ms?: number };
   return {
@@ -150,7 +150,7 @@ export async function fetchModalTtsAudio(
 ): Promise<Blob> {
   const t = voiceTarget("/v1/tts");
   if (!t) throw new Error("Brak adresu Modal Voice (modalVoiceUrl / proxyUrl).");
-  const res = await fetch(t.url, {
+  const res = await fetchTimeout(t.url, {
     method: "POST",
     headers: { ...t.headers, "content-type": "application/json" },
     body: JSON.stringify({
@@ -159,7 +159,7 @@ export async function fetchModalTtsAudio(
       exaggeration: opts.exaggeration ?? 0.45,
     }),
     signal: opts.signal,
-  });
+  }, 25_000);
   if (!res.ok) throw new Error(`Modal TTS HTTP ${res.status}`);
   return await res.blob();
 }

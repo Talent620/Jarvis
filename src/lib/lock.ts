@@ -41,7 +41,19 @@ function randHex(n: number): string {
 }
 
 export function lockIsSet(): boolean {
-  return !!localStorage.getItem(KEY);
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as Partial<LockData> | null;
+    if (!parsed || typeof parsed.salt !== "string" || typeof parsed.hash !== "string" || !parsed.salt || !parsed.hash) {
+      localStorage.removeItem(KEY);
+      return false;
+    }
+    return true;
+  } catch {
+    try { localStorage.removeItem(KEY); } catch { /* ignore */ }
+    return false;
+  }
 }
 
 export async function setPin(pin: string): Promise<void> {
@@ -58,6 +70,7 @@ export function clearPin(): void {
 // Ochrona przed zgadywaniem PIN-u: po serii błędów krótka, rosnąca blokada.
 // Łagodna (nie kasuje danych, nie blokuje na stałe) — utrudnia brute-force.
 const ATT_KEY = "jarvis.lock.att.v1";
+const MAX_LOCKOUT_MS = 300_000;
 interface Att { n: number; until: number }
 function loadAtt(): Att {
   try { return JSON.parse(localStorage.getItem(ATT_KEY) || "") as Att; } catch { return { n: 0, until: 0 }; }
@@ -68,7 +81,9 @@ function saveAtt(a: Att): void {
 
 /** Ile ms pozostało chwilowej blokady po zbyt wielu błędnych PIN-ach (0 = brak). */
 export function lockoutRemainingMs(): number {
-  return Math.max(0, loadAtt().until - Date.now());
+  const rem = Number(loadAtt().until || 0) - Date.now();
+  if (!Number.isFinite(rem) || rem <= 0) return 0;
+  return Math.min(MAX_LOCKOUT_MS, rem);
 }
 
 export async function verifyPin(pin: string): Promise<boolean> {

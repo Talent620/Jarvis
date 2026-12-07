@@ -248,7 +248,7 @@ function runExecFile(cmd, args, opts = {}) {
   };
   return new Promise((resolve) => {
     try {
-      execFile(
+      const child = execFile(
         cmd,
         args,
         {
@@ -275,6 +275,7 @@ function runExecFile(cmd, args, opts = {}) {
           resolve({ ok: true, code: 0, errnoCode: "", stdout: out, stderr: errOut, error: "" });
         },
       );
+      try { child?.stdin?.end?.(); } catch { /* ignore */ }
     } catch (e) {
       resolve({
         ok: false,

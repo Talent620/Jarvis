@@ -1,4 +1,4 @@
-import { fetchTimeout, createLinkedAbort, appTokenHeader } from "../http";
+import { fetchTimeout, fetchWithConnectTimeout, readChunkWithIdleTimeout, createLinkedAbort, appTokenHeader } from "../http";
 import { OAIStreamAccumulator, drainSSE } from "../stream";
 import type { AskCtx, JarvisReply } from "./types";
 
@@ -107,6 +107,7 @@ export function makeOpenAICompatible(
     };
 
     const reqTimeoutMs = isGpuRemote ? 180_000 : 120_000;
+    const streamIdleMs = ctx.streamIdleTimeoutMs ?? 30_000;
     const sleepAbortable = (ms: number, signal?: AbortSignal): Promise<void> =>
       new Promise((resolve, reject) => {
         if (signal?.aborted) { reject(new Error("aborted")); return; }
@@ -117,7 +118,20 @@ export function makeOpenAICompatible(
 
     // Pełna odpowiedź (bez strumienia) — ścieżka klasyczna / fallback.
     const requestFull = async (): Promise<OAIMessage> => {
-      const res = await fetchTimeout(url, { method: "POST", headers, body: JSON.stringify(body()), signal: ctx.signal }, reqTimeoutMs);
+      const res = ctx.connectTimeoutMs && ctx.connectTimeoutMs > 0
+        ? await fetchWithConnectTimeout(
+            url,
+            {
+              method: "POST",
+              headers,
+              body: JSON.stringify(body()),
+              signal: ctx.signal,
+              connectTimeoutMs: ctx.connectTimeoutMs,
+              totalTimeoutMs: reqTimeoutMs,
+            },
+            reqTimeoutMs,
+          )
+        : await fetchTimeout(url, { method: "POST", headers, body: JSON.stringify(body()), signal: ctx.signal }, reqTimeoutMs);
       // Brama/proxy może oddać HTML zamiast JSON — parsuj bezpiecznie i dołącz kod statusu.
       const data = await res.json().catch(() => null);
       if (!res.ok || !data) throw makeApiError(res, data);
@@ -131,7 +145,8 @@ export function makeOpenAICompatible(
 
     // Strumieniowanie (SSE) — treść leci deltami przez ctx.onToken; narzędzia składamy z fragmentów.
     const requestStream = async (): Promise<OAIMessage> => {
-      const linked = createLinkedAbort(ctx.signal, reqTimeoutMs);
+      const headerTimeoutMs = ctx.connectTimeoutMs && ctx.connectTimeoutMs > 0 ? ctx.connectTimeoutMs : reqTimeoutMs;
+      const linked = createLinkedAbort(ctx.signal, headerTimeoutMs);
       let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
       const dec = new TextDecoder();
       const acc = new OAIStreamAccumulator();
@@ -152,7 +167,7 @@ export function makeOpenAICompatible(
         if (!reader) throw new Error("stream-unsupported"); // brak strumienia → fallback do pełnej
         for (;;) {
           if (ctx.signal?.aborted || linked.signal.aborted) throw new Error("aborted");
-          const { done, value } = await reader.read();
+          const { done, value } = await readChunkWithIdleTimeout(reader, streamIdleMs, ctx.signal);
           if (done) break;
           buf += dec.decode(value, { stream: true });
           const { events, rest } = drainSSE(buf);
@@ -189,7 +204,7 @@ export function makeOpenAICompatible(
     };
 
     let transientRetries = 0;
-    const maxTransientRetries = isModalServerless ? 2 : 1;
+    const maxTransientRetries = ctx.fastFailover ? 0 : (isModalServerless ? 2 : 1);
     while (guard++ < 8) {
       if (ctx.signal?.aborted) throw new Error("aborted");
       let msg: OAIMessage;

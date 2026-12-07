@@ -1,4 +1,4 @@
-import { fetchTimeout, createLinkedAbort, appTokenHeader } from "../http";
+import { fetchTimeout, fetchWithConnectTimeout, readChunkWithIdleTimeout, createLinkedAbort, appTokenHeader } from "../http";
 import { AnthStreamAccumulator, drainSSE } from "../stream";
 import type { AskCtx, JarvisReply } from "./types";
 
@@ -71,18 +71,44 @@ export async function askAnthropic(ctx: AskCtx): Promise<JarvisReply> {
     return body;
   };
 
+  const makeApiError = (res: Response, data: Resp | null): Error => {
+    const err = new Error(`${data?.error?.message || "Błąd API"} (${res.status})`) as Error & {
+      status?: number;
+      retryAfter?: string;
+    };
+    err.status = res.status;
+    const retryAfter = res.headers?.get?.("retry-after");
+    if (retryAfter) err.retryAfter = retryAfter;
+    return err;
+  };
+
   // Pełna odpowiedź (bez strumienia) — ścieżka klasyczna / fallback.
   const requestFull = async (): Promise<{ content: Block[]; stop_reason: string }> => {
-    const res = await fetchTimeout(endpoint, { method: "POST", headers, body: JSON.stringify(buildBody()), signal: ctx.signal }, 120000);
+    const res = ctx.connectTimeoutMs && ctx.connectTimeoutMs > 0
+      ? await fetchWithConnectTimeout(
+          endpoint,
+          {
+            method: "POST",
+            headers,
+            body: JSON.stringify(buildBody()),
+            signal: ctx.signal,
+            connectTimeoutMs: ctx.connectTimeoutMs,
+            totalTimeoutMs: 120_000,
+          },
+          120_000,
+        )
+      : await fetchTimeout(endpoint, { method: "POST", headers, body: JSON.stringify(buildBody()), signal: ctx.signal }, 120000);
     const data = (await res.json().catch(() => null)) as Resp | null;
-    if (!res.ok || !data) throw new Error(`${data?.error?.message || "Błąd API"} (${res.status})`);
+    if (!res.ok || !data) throw makeApiError(res, data);
     if (data.usage) { inTok += data.usage.input_tokens || 0; outTok += data.usage.output_tokens || 0; }
     return { content: data.content, stop_reason: data.stop_reason };
   };
 
   // Strumieniowanie (SSE) — tekst leci deltami przez ctx.onToken; tool_use składamy z fragmentów.
+  const streamIdleMs = ctx.streamIdleTimeoutMs ?? 30_000;
   const requestStream = async (): Promise<{ content: Block[]; stop_reason: string }> => {
-    const linked = createLinkedAbort(ctx.signal, 120000);
+    const headerTimeoutMs = ctx.connectTimeoutMs && ctx.connectTimeoutMs > 0 ? ctx.connectTimeoutMs : 120_000;
+    const linked = createLinkedAbort(ctx.signal, headerTimeoutMs);
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
     const dec = new TextDecoder();
     const acc = new AnthStreamAccumulator();
@@ -92,13 +118,13 @@ export async function askAnthropic(ctx: AskCtx): Promise<JarvisReply> {
       linked.clearTimeoutOnly();
       if (!res.ok) {
         const data = (await res.json().catch(() => null)) as Resp | null;
-        throw new Error(`${data?.error?.message || "Błąd API"} (${res.status})`);
+        throw makeApiError(res, data);
       }
       reader = res.body?.getReader();
       if (!reader) throw new Error("stream-unsupported");
       for (;;) {
         if (ctx.signal?.aborted || linked.signal.aborted) throw new Error("aborted");
-        const { done, value } = await reader.read();
+        const { done, value } = await readChunkWithIdleTimeout(reader, streamIdleMs, ctx.signal);
         if (done) break;
         buf += dec.decode(value, { stream: true });
         const { events, rest } = drainSSE(buf);
@@ -140,6 +166,7 @@ export async function askAnthropic(ctx: AskCtx): Promise<JarvisReply> {
       }
       // Chwilowe przeciążenie Anthropic (529 overloaded) lub hiccup 502/503/504/sieci → 1 szybka ponowna próba.
       if (
+        !ctx.fastFailover &&
         !retriedTransient &&
         !ctx.signal?.aborted &&
         /\((?:502|503|504|529)\)|overloaded|failed to fetch|load failed|network|socket|econnreset/i.test(em)

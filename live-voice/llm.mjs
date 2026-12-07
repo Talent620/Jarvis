@@ -165,6 +165,12 @@ function createStreamWatchdog(externalSignal, totalBudgetMs = 20000, stallTimeou
   return {
     signal: ctrl.signal,
     touch,
+    abort: (reason) => {
+      if (!ctrl.signal.aborted) {
+        timedOutReason = reason || "LLM connect timeout";
+        ctrl.abort(new Error(timedOutReason));
+      }
+    },
     getTimedOutReason: () => timedOutReason,
     dispose() {
       if (totalTimer) clearTimeout(totalTimer);
@@ -267,6 +273,7 @@ async function streamOpenAICompatible({
   onDelta,
   timeoutBudgetMs = 20000,
   stallTimeoutMs = 9000,
+  connectTimeoutMs,
 }) {
   const base = String(endpoint || "").replace(/\/+$/, "");
   const url = /\/chat\/completions$/i.test(base)
@@ -275,7 +282,18 @@ async function streamOpenAICompatible({
       ? `${base}/chat/completions`
       : `${base}/v1/chat/completions`;
 
+  const isLocalOrTunnel = /127\.0\.0\.1|localhost|100\.|\.ts\.net|trycloudflare\.com|ngrok/i.test(base);
+  const effectiveConnectMs =
+    Number.isFinite(connectTimeoutMs) && connectTimeoutMs > 0
+      ? connectTimeoutMs
+      : isLocalOrTunnel
+        ? 1500
+        : 3000;
+
   const watchdog = createStreamWatchdog(signal, timeoutBudgetMs, stallTimeoutMs);
+  let connectTimer = setTimeout(() => {
+    watchdog.abort(`Connect timeout (${effectiveConnectMs}ms)`);
+  }, effectiveConnectMs);
   let reader = null;
   let sseBuf = "";
   let fullText = "";
@@ -298,10 +316,16 @@ async function streamOpenAICompatible({
       }),
       signal: watchdog.signal,
     });
+    if (connectTimer) {
+      clearTimeout(connectTimer);
+      connectTimer = null;
+    }
 
     if (!res.ok || !res.body) {
       const errText = await res.text().catch(() => "");
-      throw new Error(`OpenAI-compat HTTP ${res.status}: ${errText.slice(0, 200)}`);
+      const err = new Error(`OpenAI-compat HTTP ${res.status}: ${errText.slice(0, 200)}`);
+      err.status = res.status;
+      throw err;
     }
 
     reader = res.body.getReader();
@@ -342,6 +366,10 @@ async function streamOpenAICompatible({
       sseBuf = "";
     }
   } finally {
+    if (connectTimer) {
+      clearTimeout(connectTimer);
+      connectTimer = null;
+    }
     watchdog.dispose();
     if (reader) {
       try { await reader.cancel(); } catch { /* ignore */ }
@@ -499,11 +527,25 @@ export async function streamVoiceLlm({
         stallTimeoutMs,
       });
     }
+    const pickFirstKey = (raw) =>
+      String(raw || "")
+        .split(/[\n,;]+/)
+        .map((s) => s.trim())
+        .filter(Boolean)[0] || "";
+    const endpointLower = String(target.endpoint || "").toLowerCase();
     const apiKey =
       target.apiKey ||
-      process.env.JARVIS_LIVE_REMOTE_TOKEN ||
-      process.env.GROQ_API_KEY ||
-      process.env.OPENAI_API_KEY ||
+      (endpointLower.includes("groq.com") ? pickFirstKey(process.env.GROQ_API_KEY) : "") ||
+      (endpointLower.includes("openrouter.ai") ? pickFirstKey(process.env.OPENROUTER_API_KEY) : "") ||
+      (endpointLower.includes("cerebras.ai") ? pickFirstKey(process.env.CEREBRAS_API_KEY) : "") ||
+      (endpointLower.includes("generativelanguage.googleapis.com")
+        ? pickFirstKey(process.env.GEMINI_API_KEYS || process.env.GEMINI_API_KEY)
+        : "") ||
+      pickFirstKey(process.env.JARVIS_LIVE_REMOTE_TOKEN) ||
+      pickFirstKey(process.env.GROQ_API_KEY) ||
+      pickFirstKey(process.env.OPENROUTER_API_KEY) ||
+      pickFirstKey(process.env.CEREBRAS_API_KEY) ||
+      pickFirstKey(process.env.OPENAI_API_KEY) ||
       "";
     return streamOpenAICompatible({
       endpoint: target.endpoint,
@@ -515,6 +557,7 @@ export async function streamVoiceLlm({
       onDelta: emitDelta,
       timeoutBudgetMs: effectiveTimeout,
       stallTimeoutMs,
+      connectTimeoutMs: target.connectTimeoutMs,
     });
   };
 
@@ -532,20 +575,51 @@ export async function streamVoiceLlm({
     if (signal?.aborted) {
       aborted = true;
     } else {
-      // Automatyczny fallback do lokalnego modelu Ollama
+      // Automatyczny wielostopniowy fallback: chmurowe SOTA z .env -> lokalny model Ollama
       fallbackReason = err instanceof Error ? err.message : String(err);
-      const fbTarget = {
+      const fallbackCandidates = [];
+      const groqEnv = String(process.env.GROQ_API_KEY || "").split(/[\n,;]+/)[0]?.trim();
+      const orEnv = String(process.env.OPENROUTER_API_KEY || "").split(/[\n,;]+/)[0]?.trim();
+      if (groqEnv && profile.provider !== "groq") {
+        fallbackCandidates.push({
+          ...profile,
+          provider: "groq",
+          endpoint: "https://api.groq.com/openai/v1",
+          model: "llama-3.3-70b-versatile",
+          apiKey: groqEnv,
+          connectTimeoutMs: 3000,
+        });
+      }
+      if (orEnv && profile.provider !== "openrouter") {
+        fallbackCandidates.push({
+          ...profile,
+          provider: "openrouter",
+          endpoint: "https://openrouter.ai/api/v1",
+          model: "deepseek/deepseek-chat-v3-0324:free",
+          apiKey: orEnv,
+          connectTimeoutMs: 3000,
+        });
+      }
+      fallbackCandidates.push({
         ...profile,
         provider: profile.fallback_provider || "ollama",
         endpoint: localFallbackUrl,
         model: profile.fallback_model || "qwen3:4b-instruct-2507-q4_K_M",
-      };
-      const sameTarget =
-        fbTarget.provider === profile.provider &&
-        fbTarget.endpoint === profile.endpoint &&
-        fbTarget.model === profile.model;
+        connectTimeoutMs: 1500,
+      });
 
-      if (!sameTarget && !signal?.aborted) {
+      let recovered = false;
+      let lastFallbackErr = null;
+      for (const fbTarget of fallbackCandidates) {
+        if (signal?.aborted) {
+          aborted = true;
+          break;
+        }
+        const sameTarget =
+          fbTarget.provider === profile.provider &&
+          fbTarget.endpoint === profile.endpoint &&
+          fbTarget.model === profile.model;
+        if (sameTarget) continue;
         try {
           fullText = "";
           sentences.length = 0;
@@ -555,25 +629,28 @@ export async function streamVoiceLlm({
           activeModel = fbTarget.model;
           const r2 = await tryTarget(fbTarget);
           outputTokens = r2?.outputTokens || 0;
+          recovered = true;
+          break;
         } catch (err2) {
           if (signal?.aborted) {
             aborted = true;
-          } else {
-            // Ostateczny lokalny fallback tekstowy (nigdy nie zawiesza sesji głosowej)
-            fellBack = true;
-            activeProvider = "local_fallback";
-            activeModel = "deterministic_offline";
-            const msg = "Lokalny serwer modelu chwilowo nie odpowiada, ale połączenie głosowe działa. Sprawdź czy uruchomiona jest Ollama albo przełącz profil modelu.";
-            emitDelta(msg);
-            fallbackReason = `${fallbackReason}; fallback: ${err2 instanceof Error ? err2.message : String(err2)}`;
+            break;
           }
+          lastFallbackErr = err2;
         }
-      } else {
+      }
+      if (!aborted && !recovered) {
+        // Ostateczny lokalny fallback tekstowy (nigdy nie zawiesza sesji głosowej)
         fellBack = true;
         activeProvider = "local_fallback";
         activeModel = "deterministic_offline";
-        const msg = "Model lokalny jest chwilowo niedostępny. Uruchom Ollamę lub wybierz zapasowy profil w panelu Jarvis Live.";
+        const msg = lastFallbackErr
+          ? "Lokalny serwer modelu chwilowo nie odpowiada, ale połączenie głosowe działa. Sprawdź czy uruchomiona jest Ollama albo przełącz profil modelu."
+          : "Model lokalny jest chwilowo niedostępny. Uruchom Ollamę lub wybierz zapasowy profil w panelu Jarvis Live.";
         emitDelta(msg);
+        if (lastFallbackErr) {
+          fallbackReason = `${fallbackReason}; fallback: ${lastFallbackErr instanceof Error ? lastFallbackErr.message : String(lastFallbackErr)}`;
+        }
       }
     }
   }

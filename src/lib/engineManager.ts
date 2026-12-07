@@ -18,6 +18,7 @@
  */
 import { store } from "./store";
 import { desktop } from "./desktop";
+import { fetchTimeout } from "./http";
 import { primaryKey } from "./keys";
 import { resolveProvider, isColabModalEndpoint } from "./brain";
 import {
@@ -1011,7 +1012,7 @@ async function performStartEngine(id: ManagedEngineId, allowFallback: boolean): 
         const res = await d.ensureLocalForge(targetUrl);
         if (!res.ok) throw new Error(res.error || "Nie udało się uruchomić JARVIS Forge :3220.");
       } else {
-        const r = await fetch(`${targetUrl}/api/health`).catch(() => null);
+        const r = await fetchTimeout(`${targetUrl}/api/health`, {}, 3000).catch(() => null);
         if (!r || !r.ok) throw new Error("Serwer JARVIS Forge :3220 nie odpowiada.");
       }
       setEnginePatch("forge", {

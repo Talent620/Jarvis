@@ -424,7 +424,22 @@ export class LiveSession {
     const ws = new WebSocket(url);
     this.ws = ws;
     this.setupOk = false;
+    let handshakeTimer: ReturnType<typeof setTimeout> | undefined = setTimeout(() => {
+      handshakeTimer = undefined;
+      if (this.ws !== ws || this.closed) return;
+      if (this.tryResume(true)) return;
+      try { ws.close(); } catch { /* ignore */ }
+      this.teardownOnError();
+      this.onState("error", "Przekroczono czas połączenia z Gemini Live (timeout).");
+    }, 10_000);
+    const clearHandshake = () => {
+      if (handshakeTimer !== undefined) {
+        clearTimeout(handshakeTimer);
+        handshakeTimer = undefined;
+      }
+    };
     ws.onopen = () => {
+      clearHandshake();
       if (this.ws !== ws) return;
       if (!this.reconnecting) reportOutcome("gemini", this.model, useKey, true, { units: 15 });
       void this.affective;
@@ -443,6 +458,7 @@ export class LiveSession {
       if (this.ws === ws) void this.onMessage(ev);
     };
     ws.onerror = () => {
+      clearHandshake();
       if (this.ws !== ws) return;
       if (this.tryResume(true)) return;
       if (!this.closed && !this.everReady && useKey) coolDownKey("gemini", useKey);
@@ -450,6 +466,7 @@ export class LiveSession {
       if (!this.closed) { this.teardownOnError(); this.onState("error", "Nie udało się połączyć z Gemini Live."); }
     };
     ws.onclose = (ev) => {
+      clearHandshake();
       if (this.ws !== ws) return;
       if (this.closed) {
         const durSec = Math.max(0, Math.round((Date.now() - this.startedAt) / 1000));

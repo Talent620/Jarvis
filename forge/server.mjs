@@ -775,6 +775,17 @@ export function createForgeServer({
     }
     sseClients.clear();
     await new Promise((resolve) => server.close(() => resolve()));
+    if (runtimeDir) {
+      try {
+        const connPath = path.join(runtimeDir, "connection.json");
+        if (fs.existsSync(connPath)) {
+          const cur = JSON.parse(fs.readFileSync(connPath, "utf8"));
+          if (!cur?.pid || cur.pid === process.pid) {
+            fs.unlinkSync(connPath);
+          }
+        }
+      } catch { /* ignore */ }
+    }
   }
 
   return { server, start, close, token, pool };

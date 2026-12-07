@@ -30,7 +30,7 @@ function sanitizeSessionName(raw) {
 
 function runExecFile(cmd, args, { timeoutMs = 45000, env } = {}) {
   return new Promise((resolve) => {
-    execFile(
+    const child = execFile(
       cmd,
       args,
       {
@@ -56,6 +56,7 @@ function runExecFile(cmd, args, { timeoutMs = 45000, env } = {}) {
         });
       },
     );
+    try { child?.stdin?.end?.(); } catch { /* ignore */ }
   });
 }
 
@@ -293,8 +294,9 @@ async function colabCliStart(opts = {}, repoRoot = "") {
   }
 
   // 2) Jeśli mamy lokalny JARVIS_COLAB_LIVE_PHONE.ipynb w pakiecie aplikacji, wgraj Cell 1 albo pobierz z GitHub
-  const tmpBoot = path.join(os.tmpdir(), `jarvis-colab-boot-${process.pid}.py`);
-  const tmpPoll = path.join(os.tmpdir(), `jarvis-colab-poll-${process.pid}.py`);
+  const uniq = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const tmpBoot = path.join(os.tmpdir(), `jarvis-colab-boot-${uniq}.py`);
+  const tmpPoll = path.join(os.tmpdir(), `jarvis-colab-poll-${uniq}.py`);
   const localNb = repoRoot ? path.join(repoRoot, "JARVIS_COLAB_LIVE_PHONE.ipynb") : "";
   if (localNb && fs.existsSync(localNb)) {
     await runExecFile(found.cmd, [...found.prefixArgs, "upload", "-s", sessionName, localNb, "/tmp/jarvis_phone.ipynb"], {

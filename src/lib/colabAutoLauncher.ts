@@ -14,6 +14,7 @@
  */
 import { Capacitor } from "@capacitor/core";
 import { store } from "./store";
+import { fetchTimeout } from "./http";
 import { resetHealth } from "./autocore/health";
 import { parseKeys } from "./keys";
 import {
@@ -52,7 +53,7 @@ export const COLAB_OAUTH_SCOPES = [
 export const COLAB_NOTEBOOK_RAW_URL =
   "https://raw.githubusercontent.com/Talent620/Jarvis/main/JARVIS_COLAB_LIVE_PHONE.ipynb";
 export const COLAB_NOTEBOOK_RAW_FALLBACK_URL =
-  "https://raw.githubusercontent.com/Talent620/Jarvis/codex/jarvis-cloud-desktop/JARVIS_COLAB_LIVE_PHONE.ipynb";
+  "https://raw.githubusercontent.com/Talent620/Jarvis/main/JARVIS_COLAB_LIVE_PHONE.ipynb";
 
 export interface GoogleKeySyncOutcome {
   ok: boolean;
@@ -443,7 +444,31 @@ export function subscribeColabAutoState(fn: (st: ColabAutoState) => void): () =>
 }
 
 const COLAB_BOOT_PENDING_KEY = "jarvis.colab.bootPendingUntil";
+const COLAB_OAUTH_EXP_KEY = "jarvis.colab.oauthExp.v1";
 const COLAB_BOOT_TTL_MS = 8 * 60_000;
+
+function writeStoredColabOAuthExpMs(expMs: number): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    if (expMs > 0 && Number.isFinite(expMs)) {
+      localStorage.setItem(COLAB_OAUTH_EXP_KEY, String(Math.round(expMs)));
+    } else {
+      localStorage.removeItem(COLAB_OAUTH_EXP_KEY);
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+export function readStoredColabOAuthExpMs(): number {
+  try {
+    if (typeof localStorage === "undefined") return 0;
+    const n = Number(localStorage.getItem(COLAB_OAUTH_EXP_KEY) || 0);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  } catch {
+    return 0;
+  }
+}
 
 function setColabBootPending(active: boolean): void {
   try {
@@ -478,7 +503,12 @@ function updateAutoState(patch: Partial<ColabAutoState>): void {
     autoState.phase === "connecting"
   ) {
     setColabBootPending(true);
-  } else if (autoState.phase === "ready" || autoState.phase === "idle" || autoState.phase === "stopping") {
+  } else if (
+    autoState.phase === "ready" ||
+    autoState.phase === "idle" ||
+    autoState.phase === "stopping" ||
+    autoState.phase === "error"
+  ) {
     setColabBootPending(false);
   }
   const snap = getColabAutoState();
@@ -494,6 +524,7 @@ function updateAutoState(patch: Partial<ColabAutoState>): void {
 export function resetColabAutoRuntimeCacheForTests(): void {
   cachedAccessToken = "";
   cachedAccessTokenExpMs = 0;
+  writeStoredColabOAuthExpMs(0);
   inFlightLaunch = null;
   inFlightKeySync = null;
   lastAutoBgAttemptAt = 0;
@@ -750,11 +781,11 @@ async function postGoogleOAuthForm(params: Record<string, string>): Promise<Reco
     return r.data || {};
   }
   const body = new URLSearchParams(params).toString();
-  const res = await fetch(GOOGLE_OAUTH_TOKEN_URL, {
+  const res = await fetchTimeout(GOOGLE_OAUTH_TOKEN_URL, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body,
-  });
+  }, 10_000);
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok) {
     const detail = String(data.error_description || data.error || `HTTP ${res.status}`);
@@ -890,7 +921,7 @@ export async function discoverGoogleQuotaProject(
 }
 
 /** Zwraca świeży access_token z zakresem `colaboratory` (automatycznie odświeżając refresh_token i projekt GCP). */
-export async function resolveColabAccessToken(): Promise<{ accessToken: string; quotaProject: string }> {
+export async function resolveColabAccessToken(opts: { forceRefresh?: boolean } = {}): Promise<{ accessToken: string; quotaProject: string }> {
   const s = store.settings;
   let quotaProject = String(s.colabQuotaProject || "").trim();
   let clientId = String(s.colabOAuthClientId || s.googleClientId || "").trim();
@@ -916,7 +947,7 @@ export async function resolveColabAccessToken(): Promise<{ accessToken: string; 
   }
 
   let resolvedToken = "";
-  if (cachedAccessToken && Date.now() < cachedAccessTokenExpMs) {
+  if (!opts.forceRefresh && cachedAccessToken && Date.now() < cachedAccessTokenExpMs) {
     resolvedToken = cachedAccessToken;
   } else if (refreshToken && clientId) {
     const data = await postGoogleOAuthForm({
@@ -932,10 +963,17 @@ export async function resolveColabAccessToken(): Promise<{ accessToken: string; 
     const expiresIn = Number(data.expires_in || 3500);
     cachedAccessToken = fresh;
     cachedAccessTokenExpMs = Date.now() + Math.max(60, expiresIn - 120) * 1000;
+    writeStoredColabOAuthExpMs(cachedAccessTokenExpMs);
     resolvedToken = fresh;
   } else {
     const directAccess = String(s.colabOAuthAccessToken || "").trim();
-    if (directAccess) resolvedToken = directAccess;
+    const recordedExp = readStoredColabOAuthExpMs();
+    if (directAccess && recordedExp > 0 && Date.now() >= recordedExp) {
+      writeStoredColabOAuthExpMs(0);
+      store.setSettings({ colabOAuthAccessToken: "" });
+    } else if (directAccess) {
+      resolvedToken = directAccess;
+    }
   }
 
   if (!resolvedToken) {
@@ -1433,9 +1471,13 @@ export async function callColabMcpTool(
   }
 
   if (status === 401) {
-    // Wyczyść cache tokenu, aby kolejna próba odświeżyła refresh_token
+    // Wyczyść cache tokenu, aby kolejna próba odświeżyła refresh_token lub usunęła martwy token
     cachedAccessToken = "";
     cachedAccessTokenExpMs = 0;
+    writeStoredColabOAuthExpMs(0);
+    if (!String(store.settings.colabOAuthRefreshToken || "").trim() && String(store.settings.colabOAuthAccessToken || "").trim()) {
+      store.setSettings({ colabOAuthAccessToken: "" });
+    }
   }
 
   const envelope = parseMcpHttpPayload(text, contentType);

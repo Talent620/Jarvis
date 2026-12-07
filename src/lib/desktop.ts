@@ -185,6 +185,9 @@ export interface JarvisDesktop {
   ghostSetEnabled?(enabled: boolean): Promise<GhostOverlayStatus>;
   ghostStatus?(): Promise<GhostOverlayStatus>;
   desktopDiagnose?(): Promise<DesktopDoctorReport>;
+  readEnvConfig?(): Promise<{ ok: boolean; values?: Record<string, string>; filesLoaded?: string[]; error?: string }>;
+  readColabHeartbeat?(): Promise<{ ok: boolean; payload?: Record<string, unknown> | null; source?: string; error?: string }>;
+  systemDoctorSweep?(): Promise<{ ok: boolean; cleaned?: string[]; error?: string }>;
   onOmniAbort?(cb: () => void): () => void;
   downloadUpdate?(payload: { url: string; expectedSha256?: string }): Promise<{
     ok: boolean;

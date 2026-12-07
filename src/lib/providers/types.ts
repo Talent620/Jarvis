@@ -73,6 +73,12 @@ export interface AskCtx {
   signal?: AbortSignal;
   /** Wstrzyknięty wykonawca narzędzi (zrywa cykliczną zależność providers/* <-> tools.ts). */
   runTool?: (name: string, input: unknown) => Promise<string>;
+  /** Maksymalny czas nawiązania połączenia HTTP (ms) przed szybkim failoverem. */
+  connectTimeoutMs?: number;
+  /** Maksymalna bezczynność między chunkami SSE (ms). */
+  streamIdleTimeoutMs?: number;
+  /** Tryb natychmiastowego failoveru w bramce (< 50 ms): wyłącza lokalne sleep-retry 5xx. */
+  fastFailover?: boolean;
 }
 
 export type ProviderImpl = (ctx: AskCtx) => Promise<JarvisReply>;
