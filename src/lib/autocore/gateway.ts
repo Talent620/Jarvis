@@ -10,6 +10,16 @@ import { orderedKeys } from "../keys";
 import { budgetGate, budgetGateExternal, estimateSideServiceCost, recordCall, recordExternalCall } from "./budget";
 import { keyUsable, modelUsable, providerUsable, reportFailure, reportSuccess } from "./health";
 import { classifyTaskClass, type TaskClass } from "./router";
+import type { GatewayCallRequest, GatewayExecutionResult } from "../unifiedLlmGateway";
+
+export type { GatewayCallRequest, GatewayExecutionResult };
+
+export async function unifiedAiRequest(req: GatewayCallRequest): Promise<GatewayExecutionResult> {
+  const mod = await import("../unifiedLlmGateway");
+  return mod.executeWithUnifiedGateway(req);
+}
+
+export { unifiedAiRequest as executeWithUnifiedGateway };
 
 export type ServiceKind = "stt" | "tts" | "embed" | "image" | "live" | "search";
 export type ResolvedVoiceEngine = "system" | "gemini" | "eleven" | "openai" | "modal" | "fish" | "local";

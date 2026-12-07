@@ -51,7 +51,7 @@ import { buildSleepMemoryPromptBlock, consolidateOpenLoops, recordCorrectionLess
 import { buildSelfAwarenessPromptBlock } from "./selfManifest";
 import { VISION_ROUTABLE, PROFILE_LIST, taskModelFor, isKeylessProvider, modelHasVisionHeuristic, providerSupportsVision } from "./autocore/catalog";
 import {
-  providerUsable, modelUsable, keyUsable, blockReason, reportFailure, reportSuccess, providerCounters,
+  providerUsable, modelUsable, keyUsable, keyFingerprint, blockReason, reportFailure, reportSuccess, providerCounters,
 } from "./autocore/health";
 import { budgetFilter, budgetGate, budgetState, recordCall } from "./autocore/budget";
 import { discoveredModelsFor } from "./autocore/discovery";
@@ -59,6 +59,16 @@ import { classifyTaskClass, rankForTask, notePrimary, promotionFor, checkRollbac
 import { registerGatewayExecutor } from "./autocore/gateway";
 import { shouldUseFreeReflexToSaveColabCu, getColabLiveSnapshot } from "./colabTelemetry";
 import { getModalStatus, startModalWakeInBackground } from "./modalControl";
+import {
+  getOrderedPoolKeys, markKeyInvalidAuth, markKeyNoCredits, markKeyRateLimited, recordKeyUsageHit, trySilentRefreshOnce,
+} from "./credentialVault";
+import { markColabSleepingOnFailure } from "./colabZeroTouchDiscovery";
+import { recordGatewayPaidSpendUsd, verifyPaidBurstPreFlight, type CascadeTier } from "./frontierCascadeRouter";
+import {
+  CIRCUIT_OPEN_COOLDOWN_MS, NO_CREDITS_COOLDOWN_MS, classifyGatewayError, closeEndpointCircuit,
+  isEndpointCircuitBlocked, openEndpointCircuit, recordSilentGatewayDiagnostic,
+} from "./unifiedLlmGateway";
+import { recordAutopilotActiveTier } from "./autopilotStatus";
 import type { AskCtx, JarvisReply, Msg, ProviderId, FallbackReasonKind } from "./providers/types";
 
 // Retry przy chwilowym błędzie sieci — z WYKŁADNICZYM backoffem + jitterem (do 2 ponowień).
@@ -187,11 +197,15 @@ async function invokeProviderSelfHealing(
   let trimmedSystemOnOverflow = false;
   for (;;) {
     try {
-      const reply = await withRetry(
-        () => PROVIDERS[provider].impl({ ...ctx, model: curModel, system: curSystem, history: curHistory, tools: curTools }),
-        ctx.signal,
-        onResetStream,
-      );
+      const invokeOnce = () =>
+        PROVIDERS[provider].impl({ ...ctx, model: curModel, system: curSystem, history: curHistory, tools: curTools });
+      const reply = ctx.fastFailover
+        ? await invokeOnce()
+        : await withRetry(
+            invokeOnce,
+            ctx.signal,
+            onResetStream,
+          );
       if (isEmptyModelText(reply?.text) && (!reply?.tools || reply.tools.length === 0)) {
         const suffix = reply?.finishReason ? `, ${reply.finishReason}` : "";
         throw new Error(`Pusta odpowiedź modelu (${provider}:${curModel}${suffix}).`);
@@ -1428,18 +1442,50 @@ export async function askJarvis(
   // Obok tekstu trzymamy strukturalną klasę (timeout/quota/auth/…) — do logiki, nie zgadywania.
   let primaryFailReason: string | null = null;
   let primaryFailKind: FallbackReasonKind | null = null;
+  const resolveEndpointIdentity = (provider: ProviderId, model: string, apiKey: string) => {
+    const isColabEp = provider === "modal" && isColabModalEndpoint(store.settings.modalUrl);
+    const endpointUrl =
+      isColabEp || provider === "modal"
+        ? String(store.settings.modalUrl || "").trim()
+        : provider === "ollama"
+          ? String(store.settings.ollamaUrl || "http://127.0.0.1:11434").trim()
+          : "";
+    const isPaidAttempt =
+      provider === "anthropic" ||
+      (provider === "openrouter" && !String(model || "").endsWith(":free") && apiKey !== ZERO_KEY_SENTINEL);
+    const tier: CascadeTier = isKeyless(provider)
+      ? "TIER4_LOCAL_SURVIVAL"
+      : isColabEp
+        ? "TIER2_COLAB_GPU"
+        : isPaidAttempt
+          ? "TIER3_PAID_BURST"
+          : "TIER1_FREE_SOTA";
+    const endpointId = endpointUrl
+      ? `${isColabEp ? "colab" : provider}::${endpointUrl}`
+      : `${provider}::${keyFingerprint(apiKey || "anon")}${provider === "openrouter" && !isPaidAttempt ? "::free" : ""}`;
+    return { endpointId, isPaidAttempt, tier, isColabEp };
+  };
   const cooldownLifeline: Array<{ provider: ProviderId; model: string; apiKey: string }> = [];
   providerLoop:
   for (let i = 0; i < order.length; i++) {
     const { provider, model } = order[i];
-    const configuredKeys = isKeyless(provider) ? ["local"] : orderedKeys(provider);
+    const configuredKeys = isKeyless(provider)
+      ? ["local"]
+      : Array.from(new Set([...getOrderedPoolKeys(provider), ...orderedKeys(provider)]));
     const rawKeys =
       !configuredKeys.length && allowVoiceZeroKeyFallback && provider === "openrouter"
         ? [ZERO_KEY_SENTINEL]
         : configuredKeys;
-    // Bezpiecznik: dostawcę „otwartego" (świeża seria awarii) pomijamy szybko — ale NIGDY nie
+    const providerEp = resolveEndpointIdentity(provider, model, rawKeys[0] || "local");
+    // Bezpiecznik: dostawcę „otwartego" (świeża seria awarii / OPEN 120s) pomijamy szybko — ale NIGDY nie
     // zostawiamy pustego łańcucha (ostatniego z listy próbujemy zawsze, jako deska ratunku).
-    if ((!providerBreaker.canPass(provider) || !providerUsable(provider) || !modelUsable(provider, model, { needsVision: !!lastUser?.image })) && i < order.length - 1) {
+    if (
+      (!providerBreaker.canPass(provider) ||
+        !providerUsable(provider) ||
+        !modelUsable(provider, model, { needsVision: !!lastUser?.image }) ||
+        ((providerEp.isColabEp || provider === "modal" || provider === "ollama") && isEndpointCircuitBlocked(providerEp.endpointId))) &&
+      i < order.length - 1
+    ) {
       if (rawKeys.length > 0) cooldownLifeline.push({ provider, model, apiKey: rawKeys[0] });
       if (provider === primary && !primaryFailReason) {
         primaryFailReason = blockReason(provider, model, [], { needsVision: !!lastUser?.image }) || "ostatnio kilka razy nie odpowiedział pod rząd — chwilowo pomijam";
@@ -1447,8 +1493,14 @@ export async function askJarvis(
       }
       continue;
     }
-    // Ollama autoryzuje się adresem serwera, nie kluczem; pozostali — listą kluczy.
-    const keys = rawKeys.filter((k) => keyUsable(provider, k));
+    // Ollama autoryzuje się adresem serwera, nie kluczem; pozostali — listą kluczy (z circuit breakerem per klucz).
+    const keys = rawKeys.filter((k) => {
+      if (!keyUsable(provider, k)) return false;
+      if (i < order.length - 1 && isEndpointCircuitBlocked(resolveEndpointIdentity(provider, model, k).endpointId)) {
+        return false;
+      }
+      return true;
+    });
     if (!keys.length) {
       if (rawKeys.length > 0) cooldownLifeline.push({ provider, model, apiKey: rawKeys[0] });
       const reason = blockReason(provider, model, rawKeys, { needsVision: !!lastUser?.image });
@@ -1458,9 +1510,32 @@ export async function askJarvis(
     }
 
     let providerErr: unknown;
+    let silentRefreshTried = false;
     for (let j = 0; j < keys.length; j++) {
       if (opts?.signal?.aborted) throw new Error("aborted");
       const apiKey = keys[j];
+      const epMeta = resolveEndpointIdentity(provider, model, apiKey);
+      if (epMeta.isPaidAttempt && provider === "openrouter" && i < order.length - 1) {
+        const preFlight = await verifyPaidBurstPreFlight({
+          provider,
+          model,
+          apiKey,
+          isPaid: true,
+        });
+        if (!preFlight.allowed) {
+          recordSilentGatewayDiagnostic({
+            endpointId: epMeta.endpointId,
+            provider,
+            kind: "PREFLIGHT_SKIP",
+            detail: preFlight.reason || "PREFLIGHT_BLOCKED",
+          });
+          if (preFlight.reason === "INSUFFICIENT_CREDITS") {
+            markKeyNoCredits(provider, apiKey, NO_CREDITS_COOLDOWN_MS);
+            openEndpointCircuit(epMeta.endpointId, NO_CREDITS_COOLDOWN_MS, "NO_CREDITS", "Low OpenRouter credit");
+          }
+          continue;
+        }
+      }
       const t0 = Date.now();
       try {
         // Strumieniowanie: akumulator PER PRÓBA — przy failoverze tekst resetuje się czysto
@@ -1571,6 +1646,7 @@ export async function askJarvis(
               : isZeroKeyAttempt
                 ? selectToolsForLocalWindow(lastUser?.content || "", toolDefs, 8192, attemptSystem.length)
                 : baseCtx.tools;
+        recordKeyUsageHit(provider, apiKey, t0);
         const attemptP = invokeProviderSelfHealing(
           provider,
           {
@@ -1581,6 +1657,8 @@ export async function askJarvis(
             model,
             onToken: onTok,
             signal: attemptCtrl.signal,
+            connectTimeoutMs: isColabAttempt || isModalServerlessAttempt || provider === "ollama" ? 1500 : 3000,
+            fastFailover: hasFailover && !(store.settings.unfilteredLocal && isUncensored(model)),
           },
           () => {
             streamed = "";
@@ -1844,6 +1922,13 @@ export async function askJarvis(
         const cls = classifyTask(lastUser?.content || "", !!lastUser?.image);
         logRouteDecision({ provider, model, kind: cls.kind, reason: cls.reason, fellBack: meta.fellBack, latencyMs: lat });
         reportSuccess(provider, model, apiKey, lat);
+        closeEndpointCircuit(epMeta.endpointId);
+        if (epMeta.isPaidAttempt) {
+          const inUsd = ((reply.usage?.inputTokens || 0) / 1_000_000) * 3;
+          const outUsd = ((reply.usage?.outputTokens || 0) / 1_000_000) * 15;
+          recordGatewayPaidSpendUsd(Math.max(0.001, inUsd + outUsd));
+        }
+        recordAutopilotActiveTier(epMeta.tier, provider);
         notePrimary(taskCls, provider, model, cls.reason);
         recordCall(provider, model, reply.usage, lat);
         if (provider === "modal" && isColabModalEndpoint(store.settings.modalUrl)) {
@@ -1865,12 +1950,70 @@ export async function askJarvis(
         providerErr = e;
         lastErr = e;
         const msg = e instanceof Error ? e.message : String(e);
+        const safeMsg = sanitizeFailReason(humanize(msg) || msg);
         recordLatency("provider:" + provider, Date.now() - t0, false, model);
         const c = reportFailure(provider, model, apiKey, e);
+        const gwCls = classifyGatewayError(e);
         checkRollback(taskCls, providerCounters(provider), Date.now(), provider);
-        // Błąd klucza (limit/autoryzacja): odłóż go i spróbuj NASTĘPNEGO klucza tego
+
+        if (gwCls.kind === "AUTH" && !isKeyless(provider)) {
+          if (!silentRefreshTried) {
+            silentRefreshTried = true;
+            const refreshed = await trySilentRefreshOnce(provider).catch(() => null);
+            if (refreshed && refreshed !== apiKey && !keys.includes(refreshed)) {
+              keys.push(refreshed);
+              markKeyInvalidAuth(provider, apiKey, safeMsg || "401/403 Unauthorized");
+              coolDownKey(provider, apiKey);
+              continue;
+            }
+          }
+          markKeyInvalidAuth(provider, apiKey, safeMsg || "401/403 Unauthorized");
+          recordSilentGatewayDiagnostic({
+            endpointId: epMeta.endpointId,
+            provider,
+            kind: "AUTH_INVALID",
+            detail: safeMsg || "HTTP 401/403",
+          });
+        } else if (gwCls.kind === "RATE_LIMIT") {
+          markKeyRateLimited(provider, apiKey, gwCls.retryAfterSec);
+          recordSilentGatewayDiagnostic({
+            endpointId: epMeta.endpointId,
+            provider,
+            kind: "RATE_LIMIT",
+            detail: `Retry-After ${gwCls.retryAfterSec}s: ${safeMsg}`,
+          });
+        } else if (gwCls.kind === "NO_CREDITS") {
+          markKeyNoCredits(provider, apiKey, NO_CREDITS_COOLDOWN_MS);
+          openEndpointCircuit(epMeta.endpointId, NO_CREDITS_COOLDOWN_MS, "NO_CREDITS", safeMsg);
+          recordSilentGatewayDiagnostic({
+            endpointId: epMeta.endpointId,
+            provider,
+            kind: "NO_CREDITS",
+            detail: `30m cooldown: ${safeMsg}`,
+          });
+        } else if (gwCls.kind === "NETWORK_UPSTREAM") {
+          openEndpointCircuit(epMeta.endpointId, CIRCUIT_OPEN_COOLDOWN_MS, "OPEN", safeMsg);
+          if (epMeta.isColabEp) markColabSleepingOnFailure(safeMsg);
+          recordSilentGatewayDiagnostic({
+            endpointId: epMeta.endpointId,
+            provider,
+            kind: "NETWORK_OPEN",
+            detail: `120s cooldown: ${safeMsg}`,
+          });
+        }
+
+        // Błąd klucza (limit/autoryzacja/brak środków): odłóż go i spróbuj NASTĘPNEGO klucza tego
         // samego dostawcy, zanim zejdziemy do kolejnego dostawcy.
-        if (!isKeyless(provider) && (isKeyError(msg) || c.kind === "auth" || c.kind === "payment" || c.kind === "rate")) {
+        if (
+          !isKeyless(provider) &&
+          (isKeyError(msg) ||
+            c.kind === "auth" ||
+            c.kind === "payment" ||
+            c.kind === "rate" ||
+            gwCls.kind === "AUTH" ||
+            gwCls.kind === "NO_CREDITS" ||
+            gwCls.kind === "RATE_LIMIT")
+        ) {
           coolDownKey(provider, apiKey);
           if (j < keys.length - 1) continue;
         }

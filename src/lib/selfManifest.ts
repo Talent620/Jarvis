@@ -40,6 +40,7 @@ export const JARVIS_MODULES = [
   "JARVIS Dual-Cortex (autonomiczne sterowanie Ubuntu 24.04 Wayland/X11/AT-SPI2/DBus/PipeWire + Android WS Peer RPC/ADB, wspólny schowek/transfer i korekta kursu Barge-In)",
   "JARVIS Command Center 3.0 (AutonomousSupervisor SAFE/OPERATOR/AUTONOMOUS, EngineManager 9 silników, prawdziwe CLI saldo Google Colab Compute Units, Live Command Center, Auto Update 3.0 & Rollback)",
   "JARVIS Autonomous Intelligence Mesh 4.0 (naprawa CU Colab per GPU + sesje testowe, Kaggle T4×2 batch 30h/tydz., 11 dostawców + 10-rolny router benchmarkowy, GlobalCostLedger $0 domyślnie i separacja kredytów Modal, SessionCoordinator z bezszwową zmianą na granicy tury i przywróconym Modal Live full-duplex)",
+  "JARVIS Zero-Touch Autonomous AI Gateway (system-doctor < 500 ms, unified-llm-gateway z Circuit Breakerem 120 s i < 50 ms failover, frontier-cascade-router SOTA Tier 1-4 + OpenRouter /api/v1/auth/key & MAX_DAILY_BUDGET_USD, colab-zero-touch Tailscale/heartbeat 90 s TTL + 1500 ms ping, credential-vault .env + GEMINI_API_KEYS round-robin + SilentTokenRefresher)",
 ] as const;
 
 export interface JarvisSelfManifest {

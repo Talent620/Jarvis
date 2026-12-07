@@ -643,6 +643,36 @@ textarea,
   font-size: 9px;
   flex-shrink: 0;
 }
+.autopilot-status-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  max-width: 260px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  background: rgba(15, 23, 42, 0.72);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  flex-shrink: 1;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.autopilot-status-badge:hover {
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(15, 23, 42, 0.92);
+}
+@media (max-width: 520px) {
+  .autopilot-status-badge {
+    max-width: 160px;
+    font-size: 10px;
+    padding: 3px 8px;
+  }
+}
 .brain-popover-backdrop {
   position: fixed;
   inset: 0;
