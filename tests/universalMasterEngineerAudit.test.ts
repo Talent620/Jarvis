@@ -132,8 +132,23 @@ describe("Universal Master Engineer — P0/P1 Security, Persistence, Routing & U
       expect(await rawGetStatus(sitePort, "/%E0%A4%A")).toBe(400);
       expect(await rawGetStatus(sitePort, "/api/health")).toBe(200);
     } finally {
-      child.kill("SIGTERM");
-      rmSync(siteTmp, { recursive: true, force: true });
+      if (child.exitCode === null && child.signalCode === null) {
+        const closed = new Promise<void>((resolve) => {
+          child.once("exit", () => resolve());
+          child.once("close", () => resolve());
+        });
+        child.kill("SIGTERM");
+        await Promise.race([
+          closed,
+          new Promise<void>((resolve) => setTimeout(() => {
+            try {
+              if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+            } catch { /* ignore */ }
+            resolve();
+          }, 1500)),
+        ]);
+      }
+      rmSync(siteTmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
 

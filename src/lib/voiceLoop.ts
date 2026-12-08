@@ -31,6 +31,7 @@ import {
   shapePolishForNeuralTts,
   type LiveVoiceIntent,
 } from "./liveVoicePro";
+import { buildResumeWorkBriefing, detectResumeWorkIntent } from "./taskCheckpointLedger";
 import type { LivePersona } from "./jarvisLiveClient";
 import type { Msg, ProviderId } from "./providers/types";
 import type { Settings } from "../types";
@@ -621,16 +622,15 @@ export class ConversationLoop {
       pitchHz: Math.max(-10, Math.min(10, baseProsody.pitchHz + userVibe.pitchDelta)),
     };
     let resumeBriefingBlock = "";
-    try {
-      const { detectResumeWorkIntent, buildResumeWorkBriefing } = await import("./taskCheckpointLedger");
-      if (detectResumeWorkIntent(text)) {
+    if (detectResumeWorkIntent(text)) {
+      try {
         const brief = await buildResumeWorkBriefing();
         if (brief.hasWorkToResume && brief.summaryText) {
           resumeBriefingBlock = `KONTYNUACJA WCZORAJSZEJ PRACY (aktywny stan z pamięci zadań — nie wykonuj drugi raz kroków oznaczonych jako ukończone):\n${brief.summaryText}`;
         }
+      } catch {
+        /* ignore resume helper error */
       }
-    } catch {
-      /* ignore resume helper error */
     }
     const turnSystemSuffix = [
       this.systemSuffix,
