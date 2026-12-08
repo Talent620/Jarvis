@@ -51,7 +51,7 @@ export const COLAB_OAUTH_SCOPES = [
 export const COLAB_NOTEBOOK_RAW_URL =
   "https://raw.githubusercontent.com/Talent620/Jarvis/main/JARVIS_COLAB_LIVE_PHONE.ipynb";
 export const COLAB_NOTEBOOK_RAW_FALLBACK_URL =
-  "https://raw.githubusercontent.com/Talent620/Jarvis/codex/jarvis-cloud-desktop/JARVIS_COLAB_LIVE_PHONE.ipynb";
+  "https://github.com/Talent620/Jarvis/raw/refs/heads/main/JARVIS_COLAB_LIVE_PHONE.ipynb";
 
 export interface GoogleKeySyncOutcome {
   ok: boolean;
@@ -1228,7 +1228,7 @@ export class ColabMcpError extends Error {
     this.name = "ColabMcpError";
     this.code = opts.code || "UNKNOWN";
     this.status = opts.status || 0;
-    this.reattachable = /DEADLINE_EXCEEDED|UNAVAILABLE/i.test(this.code) || /DEADLINE_EXCEEDED|UNAVAILABLE/i.test(message);
+    this.reattachable = /DEADLINE_EXCEEDED|UNAVAILABLE|RESOURCE_EXHAUSTED/i.test(this.code) || /DEADLINE_EXCEEDED|UNAVAILABLE|RESOURCE_EXHAUSTED/i.test(message);
   }
 }
 
@@ -1455,7 +1455,11 @@ async function callColabMcpReattaching(
     } catch (e) {
       lastErr = e;
       if (e instanceof ColabMcpError && e.reattachable && i < maxAttempts) {
-        await sleepMs(1500 * i);
+        // RESOURCE_EXHAUSTED oznacza limit żądań, a nie brak dostępnego GPU.
+        // Dla limitu stosujemy exponential backoff; przy timeoutie ponawiamy reattach tej samej operacji.
+        const rateLimited = /RESOURCE_EXHAUSTED/i.test(`${e.code} ${e.message}`);
+        const delayMs = rateLimited ? Math.min(20_000, 1_000 * (2 ** (i - 1))) : 1_500 * i;
+        await sleepMs(delayMs);
         continue;
       }
       throw e;
@@ -1592,7 +1596,7 @@ export function buildGpuCandidateSpecs(
           ? ["L4", "T4"]
           : preferredGpu === "T4"
             ? ["T4", "L4"]
-            : ["H100", "A100", "L4", "T4"];
+            : ["A100", "L4", "T4"];
 
   const eligibleGpuSpecs = eligibleSpecs.filter((s) => s.variant === "VARIANT_GPU" && s.eligible);
   const candidates: Array<{ variant: string; accelerator: string; shape: string }> = [];
@@ -1665,7 +1669,7 @@ export function buildCostAwareGpuTargetOrder(
           ? ["L4", "T4"]
           : preferredGpu === "T4"
             ? ["T4", "L4"]
-            : ["H100", "A100", "L4", "T4"];
+            : ["A100", "L4", "T4"];
   return order.filter((gpu) =>
     evaluateColabStartGate({
       gpuHint: gpu,
@@ -2095,12 +2099,12 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
   };
 
   const s = store.settings;
-  const rememberedGpu = lastWorking?.gpu && /T4|L4|A100|H100/i.test(lastWorking.gpu)
-    ? ((lastWorking.gpu.match(/T4|L4|A100|H100/i)?.[0].toUpperCase() as ColabGpuTarget) || "AUTO")
-    : "AUTO";
+  // AUTO zawsze oznacza pełny porządek A100 → L4 → T4. Ostatni działający GPU to wyłącznie metadana diagnostyczna,
+  // nigdy ukryta preferencja, która mogłaby zablokować ponowną próbę A100 po wcześniejszym fallbacku T4.
   const preferredGpu: ColabGpuTarget =
-    opts.gpu || (s.colabPreferredGpu && s.colabPreferredGpu !== "AUTO" ? s.colabPreferredGpu : rememberedGpu);
-  const preferredModel = opts.model || s.colabPreferredModel || lastWorking?.model || "AUTO (najmocniejszy dopasowany do GPU)";
+    opts.gpu || (s.colabPreferredGpu && s.colabPreferredGpu !== "AUTO" ? s.colabPreferredGpu : "AUTO");
+  // Przy AUTO model wybiera runtime dopiero po odczytaniu faktycznego GPU/VRAM.
+  const preferredModel = opts.model || s.colabPreferredModel || "AUTO (najmocniejszy dopasowany do GPU)";
   const idleStopMinutes =
     typeof opts.idleStopMinutes === "number" ? opts.idleStopMinutes : s.colabIdleStopMinutes ?? 45;
   const maxWaitMs = Math.max(30_000, opts.maxWaitMs || 360_000);
@@ -2336,9 +2340,25 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
     let reusedRuntime = false;
 
     if (!opts.forceNewRuntime) {
-      const existingGpu = existingRuntimes.find(
-        (r) => r?.name && (r.runtimeSpec?.variant === "VARIANT_GPU" || /T4|L4|A100|H100|G4/i.test(String(r.runtimeSpec?.accelerator || ""))),
-      );
+      const existingGpuOrder: ColabGpuTarget[] = preferredGpu === "H100"
+        ? ["H100", "A100", "L4", "T4"]
+        : preferredGpu === "A100"
+          ? ["A100", "L4", "T4"]
+          : preferredGpu === "L4"
+            ? ["L4", "T4"]
+            : preferredGpu === "T4"
+              ? ["T4", "L4"]
+              : ["A100", "L4", "T4"];
+      const existingGpu = existingRuntimes
+        .filter((r) => r?.name && (r.runtimeSpec?.variant === "VARIANT_GPU" || /T4|L4|A100|H100|G4/i.test(String(r.runtimeSpec?.accelerator || ""))))
+        .sort((a, b) => {
+          const rank = (raw: string | undefined) => {
+            const label = String(raw || "").toUpperCase();
+            const match = existingGpuOrder.findIndex((candidate) => label.includes(candidate));
+            return match < 0 ? existingGpuOrder.length + 1 : match;
+          };
+          return rank(a.runtimeSpec?.accelerator) - rank(b.runtimeSpec?.accelerator);
+        })[0];
       if (existingGpu?.name) {
         runtimeName = existingGpu.name;
         gpuLabel = String(existingGpu.runtimeSpec?.accelerator || "GPU");
@@ -2426,9 +2446,9 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
         } catch (e) {
           createErr = e;
           const errText = e instanceof Error ? `${(e as ColabMcpError).code || ""} ${e.message}` : String(e);
-          const isCapacity = /FAILED_PRECONDITION|PRECONDITION|RESOURCE_EXHAUSTED|QUOTA|CAPACITY|NOT_ELIGIBLE|UNAVAILABLE/i.test(
-            errText,
-          );
+          // FAILED_PRECONDITION / quota / capacity dotyczy konkretnego GPU.
+          // RESOURCE_EXHAUSTED jest limitem API (obsługiwanym przez backoff), a UNAVAILABLE awarią przejściową.
+          const isCapacity = /FAILED_PRECONDITION|PRECONDITION|QUOTA|CAPACITY|NOT_ELIGIBLE/i.test(errText);
           if (isCapacity) {
             continue;
           }
