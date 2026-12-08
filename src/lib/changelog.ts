@@ -10,6 +10,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "5.3.0 — Zero-Touch AI Gateway, Auto-Colab/Drive & Pełna Synchronizacja Ubuntu ↔ APK",
+    date: "2026-12-07",
+    items: [
+      "☁ Natywna integracja z Google Drive użytkownika: prywatny sejf `jarvis-vault.json`, automatyczne wykrywanie `colab_heartbeat.json` (Android APK + Ubuntu) i odblokowana synchronizacja Colab + Kaggle T4×2 + Gemini/Cerebras/Mistral + Modal.",
+      "🔐 1-klikowe logowanie Google na Ubuntu Desktop (bez ręcznego Client ID) oraz bezszelestny auto-import przy starcie (`SystemDoctor`) z lokalnego `colab-cli` / `gcloud` i `~/.kaggle`.",
+      "📱 Pełny eksport poświadczeń Ubuntu → Android APK podczas parowania QR (`POST /api/credentials/export-for-mobile`), wklejanie bloków `.env` / `KGAT_` / `ya29.` jednym ruchem w `connectAnything` oraz 1-komendowy instalator `scripts/install-ubuntu-ready.sh`.",
+    ],
+  },
+  {
     version: "5.2.0 — Uniwersalny Silnik Kaggle T4×2 (APK Standalone + Ubuntu Zero-CLI)",
     date: "2026-12-07",
     items: [

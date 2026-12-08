@@ -5,6 +5,7 @@
 import { Capacitor } from "@capacitor/core";
 import { AppLauncher } from "@capacitor/app-launcher";
 import { isDesktop } from "./desktop";
+import { fetchTimeout } from "./http";
 import { store } from "./store";
 import { toast } from "./toast";
 import {
@@ -102,7 +103,7 @@ async function resolveLiveSessionHeaders(): Promise<{ baseUrl: string; headers: 
   const { baseUrl, token } = liveConnectionConfig();
   let tok = token;
   if (baseUrl && !tok && !isStandaloneMobileRuntime() && isLoopbackHostUrl(baseUrl)) {
-    const r = await fetch(`${baseUrl}/api/session`, { headers: { "X-Live-Client": "jarvis-ui" } }).catch(() => null);
+    const r = await fetchTimeout(`${baseUrl}/api/session`, { headers: { "X-Live-Client": "jarvis-ui" } }, 3000).catch(() => null);
     if (r && r.ok) {
       const data = (await r.json().catch(() => null)) as { token?: string } | null;
       if (data?.token) tok = data.token;
@@ -348,7 +349,7 @@ export async function fetchDualCortexState(refresh = true): Promise<DualCortexSt
   try {
     const { baseUrl, headers } = await resolveLiveSessionHeaders();
     if (!baseUrl) return null;
-    const res = await fetch(`${baseUrl}/api/cortex/state${refresh ? "?refresh=1" : ""}`, { headers });
+    const res = await fetchTimeout(`${baseUrl}/api/cortex/state${refresh ? "?refresh=1" : ""}`, { headers }, 5000);
     if (!res.ok) return null;
     const data = (await res.json()) as { ok?: boolean; state?: DualCortexStateSnapshot };
     if (data?.state) publishDualCortexState(data.state);
@@ -363,11 +364,11 @@ export async function sendDualCortexCommand(text: string): Promise<{ ok: boolean
     const { baseUrl, headers } = await resolveLiveSessionHeaders();
     if (!baseUrl) return { ok: false, error: "Tryb Standalone Mobile — brak sparowanego hosta :3230." };
     const unrestricted = store.settings.autonomyProfile === "UNRESTRICTED" && store.settings.requireConsentAlways !== true;
-    const res = await fetch(`${baseUrl}/api/cortex/command`, {
+    const res = await fetchTimeout(`${baseUrl}/api/cortex/command`, {
       method: "POST",
       headers,
       body: JSON.stringify({ text, unrestricted }),
-    });
+    }, 15_000);
     const data = (await res.json().catch(() => null)) as {
       ok?: boolean;
       handled?: boolean;
@@ -391,11 +392,11 @@ export async function pushCrossDeviceHandoff(opts: { value: string; title?: stri
   try {
     const { baseUrl, headers } = await resolveLiveSessionHeaders();
     if (!baseUrl) return { ok: false, error: "Tryb Standalone Mobile — brak sparowanego hosta :3230." };
-    const res = await fetch(`${baseUrl}/api/cortex/handoff`, {
+    const res = await fetchTimeout(`${baseUrl}/api/cortex/handoff`, {
       method: "POST",
       headers,
       body: JSON.stringify(opts),
-    });
+    }, 8000);
     const data = (await res.json().catch(() => null)) as { ok?: boolean; item?: DualCortexDropItem; state?: DualCortexStateSnapshot; error?: string } | null;
     if (!res.ok || !data?.ok) return { ok: false, error: data?.error || `HTTP ${res.status}` };
     if (data.state) publishDualCortexState(data.state);

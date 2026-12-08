@@ -1,23 +1,23 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-07T21:24:17.083Z",
+  "generatedAt": "2026-12-07T23:53:16.948Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "88a4b3fedba4c04749c2d201b5c879609366c064",
-    "shortCommit": "88a4b3f",
-    "branch": "main",
+    "commit": "e5f182bce33bf56f1000621da3215604216679e9",
+    "shortCommit": "e5f182b",
+    "branch": "feat/zero-touch-autonomous-ai-gateway",
     "dirty": true,
     "changes": [
       "M project-memory/CURRENT_STATE.json",
       " M project-memory/CURRENT_STATE.md",
-      " M project-memory/reports/apk.json",
       " M project-memory/reports/build.json",
       " M project-memory/reports/lint.json",
       " M project-memory/reports/secret-scan.json",
-      " M project-memory/reports/test.json"
+      " M project-memory/reports/test.json",
+      "?? project-memory/events/20261207T235316665Z-antigravity-zero-touch-google-colab-kaggle-v530.json"
     ],
-    "worktreeFingerprint": "4dc15f20a8b5b0ee1fb7b031115ce491dddf2ffe1ce42cde7b035d68ed80e768"
+    "worktreeFingerprint": "4f55561b2827131dc62223806194b3dce5077a4e03c048bcfbc8f35ebe4d9563"
   },
   "repository": {
     "status": "OK",
@@ -29,30 +29,25 @@
         "protocol": "https"
       }
     ],
-    "upstream": "origin/main",
-    "aheadBehind": {
-      "upstream": "origin/main",
-      "ahead": 0,
-      "behind": 0,
-      "note": "względem ostatniego lokalnego fetch"
-    }
+    "upstream": "NONE",
+    "aheadBehind": "UNKNOWN"
   },
   "project": {
     "name": "jarvis-ai-assistant",
-    "version": "5.2.0"
+    "version": "5.3.0"
   },
   "modules": [
     {
       "dir": "tests",
-      "files": 438
+      "files": 439
     },
     {
       "dir": "src/lib",
-      "files": 365
+      "files": 371
     },
     {
       "dir": "project-memory",
-      "files": 123
+      "files": 125
     },
     {
       "dir": "src/components",
@@ -68,15 +63,15 @@
     },
     {
       "dir": "scripts",
-      "files": 35
+      "files": 37
+    },
+    {
+      "dir": "(root)",
+      "files": 29
     },
     {
       "dir": "electron",
       "files": 29
-    },
-    {
-      "dir": "(root)",
-      "files": 28
     },
     {
       "dir": "ios",
@@ -177,7 +172,7 @@
   ],
   "manifest": {
     "status": "OK",
-    "version": "5.2.0",
+    "version": "5.3.0",
     "modules": [
       "JARVIS AUTOCORE (Centralny router AI, zdrowie dostawców, budżet 100%, discovery, jeden resolver TTS)",
       "Modal Brain (vLLM OpenAI-compatible)",
@@ -206,7 +201,8 @@
       "Antigravity K53 w JARVIS (emulacja QEMU dla CPU bez AVX/AES/PCLMULQDQ jak ASUS K53TK + limit RAM + sterowanie laptopem MCP jarvis-laptop)",
       "JARVIS Dual-Cortex (autonomiczne sterowanie Ubuntu 24.04 Wayland/X11/AT-SPI2/DBus/PipeWire + Android WS Peer RPC/ADB, wspólny schowek/transfer i korekta kursu Barge-In)",
       "JARVIS Command Center 3.0 (AutonomousSupervisor SAFE/OPERATOR/AUTONOMOUS, EngineManager 9 silników, prawdziwe CLI saldo Google Colab Compute Units, Live Command Center, Auto Update 3.0 & Rollback)",
-      "JARVIS Autonomous Intelligence Mesh 4.0 (naprawa CU Colab per GPU + sesje testowe, Kaggle T4×2 batch 30h/tydz., 11 dostawców + 10-rolny router benchmarkowy, GlobalCostLedger $0 domyślnie i separacja kredytów Modal, SessionCoordinator z bezszwową zmianą na granicy tury i przywróconym Modal Live full-duplex)"
+      "JARVIS Autonomous Intelligence Mesh 4.0 (naprawa CU Colab per GPU + sesje testowe, Kaggle T4×2 batch 30h/tydz., 11 dostawców + 10-rolny router benchmarkowy, GlobalCostLedger $0 domyślnie i separacja kredytów Modal, SessionCoordinator z bezszwową zmianą na granicy tury i przywróconym Modal Live full-duplex)",
+      "JARVIS Zero-Touch Autonomous AI Gateway (system-doctor < 500 ms, unified-llm-gateway z Circuit Breakerem 120 s i < 50 ms failover, frontier-cascade-router SOTA Tier 1-4 + OpenRouter /api/v1/auth/key & MAX_DAILY_BUDGET_USD, colab-zero-touch Tailscale/heartbeat 90 s TTL + 1500 ms ping, credential-vault .env + GEMINI_API_KEYS round-robin + SilentTokenRefresher)"
     ],
     "tools": [
       "add_calendar_event",
@@ -522,6 +518,31 @@
   ],
   "recentCommits": [
     {
+      "hash": "e5f182b",
+      "date": "2026-12-07T23:44:02Z",
+      "subject": "feat(v5.3.0): zero-touch Google/Drive/Colab/Kaggle sync, 1-click Ubuntu login & QR mobile export"
+    },
+    {
+      "hash": "90a12c2",
+      "date": "2026-12-07T22:53:20Z",
+      "subject": "chore(memory): record verified reports and event for Zero-Touch Autonomous AI Gateway"
+    },
+    {
+      "hash": "5ec30b7",
+      "date": "2026-12-07T22:44:26Z",
+      "subject": "feat(gateway): add Zero-Touch AI Gateway, Frontier Cascade Router, SystemDoctor, and Chaos suite"
+    },
+    {
+      "hash": "365088e",
+      "date": "2026-12-07T22:44:25Z",
+      "subject": "fix(reliability): harden fetch/WS timeouts, OAuth loopback, and stale runtime lock cleanup"
+    },
+    {
+      "hash": "bc4c5f1",
+      "date": "2026-12-07T21:24:53Z",
+      "subject": "chore(memory): record verified v5.2.0-jarvis-mesh-4 signed APK release on main"
+    },
+    {
       "hash": "88a4b3f",
       "date": "2026-12-07T22:10:44+01:00",
       "subject": "Merge pull request #13 from Talent620/feat/jarvis-kaggle-universal-5.2"
@@ -545,40 +566,15 @@
       "hash": "7c3f65a",
       "date": "2026-12-07T21:19:16+01:00",
       "subject": "Merge pull request #12 from Talent620/feat/jarvis-apk-autonomy-5.1"
-    },
-    {
-      "hash": "6159d9f",
-      "date": "2026-12-07T20:12:21Z",
-      "subject": "chore(memory): record verified reports and event for APK autonomy parity v5.1.0"
-    },
-    {
-      "hash": "20dd5b6",
-      "date": "2026-12-07T20:02:41Z",
-      "subject": "fix(live-voice): remove duplicate session_resume case for clean lint"
-    },
-    {
-      "hash": "8661284",
-      "date": "2026-12-07T19:55:59Z",
-      "subject": "feat(apk): full mobile autonomy parity, LAN/Tailscale auto-pairing & v5.1.0 release setup"
-    },
-    {
-      "hash": "00fd26b",
-      "date": "2026-12-07T20:37:16+01:00",
-      "subject": "Merge pull request #11 from Talent620/feat/jarvis-intelligence-mesh-4"
-    },
-    {
-      "hash": "bb93825",
-      "date": "2026-12-07T19:15:07Z",
-      "subject": "chore(memory): sync project state, reports, and ADR-0019 event for Intelligence Mesh 4.0"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-07T21:15:35.322Z",
-      "commit": "88a4b3fedba4c04749c2d201b5c879609366c064",
-      "logPath": "project-memory/reports/logs/secret-scan-20261207T211534Z.log",
+      "finishedAt": "2026-12-07T23:44:07.067Z",
+      "commit": "e5f182bce33bf56f1000621da3215604216679e9",
+      "logPath": "project-memory/reports/logs/secret-scan-20261207T234406Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
@@ -589,11 +585,11 @@
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-07T21:16:09.242Z",
-      "commit": "88a4b3fedba4c04749c2d201b5c879609366c064",
-      "logPath": "project-memory/reports/logs/lint-20261207T211535Z.log",
+      "finishedAt": "2026-12-07T23:44:41.868Z",
+      "commit": "e5f182bce33bf56f1000621da3215604216679e9",
+      "logPath": "project-memory/reports/logs/lint-20261207T234407Z.log",
       "summary": {
-        "problems": null
+        "problems": "✖ 1 problem (0 errors, 1 warning)"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -602,12 +598,12 @@
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-07T21:23:15.540Z",
-      "commit": "88a4b3fedba4c04749c2d201b5c879609366c064",
-      "logPath": "project-memory/reports/logs/test-20261207T211609Z.log",
+      "finishedAt": "2026-12-07T23:51:54.923Z",
+      "commit": "e5f182bce33bf56f1000621da3215604216679e9",
+      "logPath": "project-memory/reports/logs/test-20261207T234441Z.log",
       "summary": {
-        "testFiles": "Test Files  432 passed (432)",
-        "tests": "Tests  3643 passed (3643)"
+        "testFiles": "Test Files  433 passed (433)",
+        "tests": "Tests  3654 passed (3654)"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -616,11 +612,11 @@
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-07T21:24:17.047Z",
-      "commit": "88a4b3fedba4c04749c2d201b5c879609366c064",
-      "logPath": "project-memory/reports/logs/build-20261207T212315Z.log",
+      "finishedAt": "2026-12-07T23:52:58.639Z",
+      "commit": "e5f182bce33bf56f1000621da3215604216679e9",
+      "logPath": "project-memory/reports/logs/build-20261207T235155Z.log",
       "summary": {
-        "built": "built in 19.92s"
+        "built": "built in 20.49s"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -641,8 +637,8 @@
     "runId": 47919886084,
     "runSha": "88a4b3fedba4c04749c2d201b5c879609366c064",
     "checkedAt": "2026-12-07T21:15:27.311Z",
-    "status": "PASS",
-    "reason": "zielony build + asset .apk dla HEAD"
+    "status": "STALE",
+    "reason": "APK zbudowany z 88a4b3f, nie z HEAD"
   },
   "openItems": [
     {
@@ -781,10 +777,26 @@
     ]
   },
   "events": {
-    "total": 92,
-    "valid": 92,
+    "total": 94,
+    "valid": 94,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261207T235316665Z-antigravity-zero-touch-google-colab-kaggle-v530.json",
+        "timestamp": "2026-12-07T23:53:16.665Z",
+        "agent": "antigravity",
+        "taskId": "zero-touch-google-colab-kaggle-v530",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Merge PR to main and publish v5.3.0-zero-touch-sota APK and Ubuntu packages"
+      },
+      {
+        "file": "project-memory/events/20261207T225303415Z-antigravity-zero-touch-ai-gateway.json",
+        "timestamp": "2026-12-07T22:53:03.415Z",
+        "agent": "antigravity",
+        "taskId": "zero-touch-ai-gateway",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Podpięcie lokalnego pliku .env wg .env.example na stacji roboczej oraz uruchomienie colab_autopilot_node.py w sesji Google Colab GPU."
+      },
       {
         "file": "project-memory/events/20261207T211011881Z-antigravity-jarvis-v5.2.0-universal-kaggle-engine.json",
         "timestamp": "2026-12-07T21:10:11.881Z",
@@ -848,28 +860,12 @@
         "taskId": "auto-updates-and-fault-immunity",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Przetestować cykl auto-aktualizacji na docelowym pakiecie AppImage / APK po kolejnym wydaniu GitHub Release"
-      },
-      {
-        "file": "project-memory/events/20261206T214120239Z-antigravity-dual-cortex-ubuntu-android.json",
-        "timestamp": "2026-12-06T21:41:20.239Z",
-        "agent": "antigravity",
-        "taskId": "dual-cortex-ubuntu-android",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Przetestować fizyczne parowanie telefonu po LAN/Tailscale i opcjonalnie skonfigurować uinput (--setup-uinput) na docelowym laptopie z sesją Wayland"
-      },
-      {
-        "file": "project-memory/events/20261206T210030553Z-antigravity-antigravity-k53-laptop.json",
-        "timestamp": "2026-12-06T21:00:30.553Z",
-        "agent": "antigravity",
-        "taskId": "antigravity-k53-laptop",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Otworzyć PR feat/antigravity-k53-laptop -> main i zweryfikować CI (Tests + Build Ubuntu)"
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261207T211011881Z-antigravity-jarvis-v5.2.0-universal-kaggle-engine.json",
-    "text": "Scalić PR do main, zbudować i zweryfikować podpisane wydanie APK v5.2.0-jarvis-mesh-4 w GitHub Releases"
+    "from": "project-memory/events/20261207T235316665Z-antigravity-zero-touch-google-colab-kaggle-v530.json",
+    "text": "Merge PR to main and publish v5.3.0-zero-touch-sota APK and Ubuntu packages"
   },
   "decisions": [
     {
@@ -966,8 +962,13 @@
       "file": "project-memory/decisions/ADR-0019-jarvis-autonomous-intelligence-mesh-4.md",
       "title": "ADR-0019 — JARVIS Autonomous Intelligence Mesh 4.0",
       "status": "proposed"
+    },
+    {
+      "file": "project-memory/decisions/ADR-0020-zero-touch-autonomous-ai-gateway.md",
+      "title": "ADR-0020: Zero-Touch Autonomous AI Gateway, Self-Healing Auth & Cost-Aware SOTA Router",
+      "status": "Accepted"
     }
   ],
   "failedAttempts": 9,
-  "integrity": "ebc0b963385d270a1f01423b560334749ab08ca5668b6ec2dc79f28c71a34107"
+  "integrity": "94c71c7f6954b88117e5c7e75d8d9d29ee73c9ffc4b33589dd87110502c22223"
 }

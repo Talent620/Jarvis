@@ -12,6 +12,7 @@
  */
 import { setLevel } from "./audioLevel";
 import { desktop } from "./desktop";
+import { fetchTimeout } from "./http";
 import { micAudioConstraints } from "./mic";
 import { store } from "./store";
 import {
@@ -458,7 +459,7 @@ async function resolveLiveTokenForRest(baseUrl: string, explicitToken?: string):
   const base = normalizeLiveBaseUrl(baseUrl);
   if (!base || isStandaloneMobileRuntime() || !isLoopbackHostUrl(base)) return "";
   try {
-    const r = await fetch(`${base}/api/session`, { headers: { "X-Live-Client": "jarvis-ui" } });
+    const r = await fetchTimeout(`${base}/api/session`, { headers: { "X-Live-Client": "jarvis-ui" } }, 3000);
     if (!r.ok) return "";
     const d = (await r.json()) as { token?: string };
     return String(d?.token || "").trim();
@@ -477,11 +478,11 @@ export async function connectLiveServerToColab(
   const tok = await resolveLiveTokenForRest(base, liveToken);
   if (!tok) return { ok: false, error: "Serwer JARVIS Live nie odpowiada lokalnie ani z tokenem parowania." };
   try {
-    const res = await fetch(`${base}/api/colab/connect`, {
+    const res = await fetchTimeout(`${base}/api/colab/connect`, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...buildBridgeAuthHeaders(tok, false) },
       body: JSON.stringify({ pairing }),
-    });
+    }, 25_000);
     const data = await res.json().catch(() => null);
     if (!res.ok || !data?.ok) return { ok: false, error: data?.error || `HTTP ${res.status}` };
     return { ok: true, colab: data.colab };
@@ -499,11 +500,11 @@ export async function disconnectLiveServerFromColab(
   const tok = await resolveLiveTokenForRest(base, liveToken);
   if (!tok) return { ok: false };
   try {
-    const res = await fetch(`${base}/api/colab/disconnect`, {
+    const res = await fetchTimeout(`${base}/api/colab/disconnect`, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...buildBridgeAuthHeaders(tok, false) },
       body: "{}",
-    });
+    }, 5000);
     return { ok: res.ok };
   } catch {
     return { ok: false };
@@ -661,9 +662,9 @@ export class JarvisLiveClient {
     if (isStandaloneMobileRuntime() || !isLoopbackHostUrl(this.baseUrl)) {
       throw new Error("Wymagany token mostka hosta (:3230) — sparuj telefon Magic Linkiem lub kodem QR.");
     }
-    const r = await fetch(`${this.baseUrl}/api/session`, {
+    const r = await fetchTimeout(`${this.baseUrl}/api/session`, {
       headers: { "X-Live-Client": "jarvis-ui" },
-    });
+    }, 3000);
     if (!r.ok) throw new Error(`Brak dostępu do sesji Jarvis Live (HTTP ${r.status}). Na telefonie APK wklej kod parowania z komputera w Ustawienia → Głos.`);
     const data = (await r.json()) as { token?: string };
     if (!data?.token) throw new Error("Serwer Jarvis Live nie zwrócił tokenu sesji.");
@@ -691,8 +692,23 @@ export class JarvisLiveClient {
       const ws = new WebSocket(wsUrl);
       ws.binaryType = "arraybuffer";
       this.ws = ws;
+      let handshakeTimer: ReturnType<typeof setTimeout> | undefined = setTimeout(() => {
+        handshakeTimer = undefined;
+        if (!settled) {
+          settled = true;
+          try { ws.close(); } catch { /* ignore */ }
+          reject(new Error("Przekroczono czas połączenia WebSocket z JARVIS Live (timeout 5s)."));
+        }
+      }, 5000);
+      const clearHandshake = () => {
+        if (handshakeTimer !== undefined) {
+          clearTimeout(handshakeTimer);
+          handshakeTimer = undefined;
+        }
+      };
 
       ws.onopen = () => {
+        clearHandshake();
         this.reconnectAttempts = 0;
         const currentAutonomy = store.settings.requireConsentAlways === true ? "STANDARD" : (store.settings.autonomyProfile || "STANDARD");
         ws.send(JSON.stringify({ type: "auth", token: tok, client: "jarvis-ui" }));
@@ -724,6 +740,7 @@ export class JarvisLiveClient {
       ws.onmessage = (ev) => this.handleMessage(ev);
 
       ws.onerror = () => {
+        clearHandshake();
         if (!settled) {
           settled = true;
           reject(new Error("Nie udało się połączyć z serwerem JARVIS Live (:3230)."));
@@ -731,6 +748,7 @@ export class JarvisLiveClient {
       };
 
       ws.onclose = (ev) => {
+        clearHandshake();
         if (this.peerSyncTimer) {
           clearInterval(this.peerSyncTimer);
           this.peerSyncTimer = null;
@@ -1202,9 +1220,9 @@ export class JarvisLiveClient {
   async listMemories(query = ""): Promise<LiveMemoryItem[]> {
     const tok = await this.ensureAuthToken();
     const qs = query.trim() ? `?q=${encodeURIComponent(query.trim())}` : "";
-    const res = await fetch(`${this.baseUrl}/api/memory${qs}`, {
+    const res = await fetchTimeout(`${this.baseUrl}/api/memory${qs}`, {
       headers: buildBridgeAuthHeaders(tok, false),
-    });
+    }, 6000);
     if (!res.ok) return [];
     const data = (await res.json()) as { items?: LiveMemoryItem[] };
     return Array.isArray(data.items) ? data.items : [];
@@ -1212,11 +1230,11 @@ export class JarvisLiveClient {
 
   async updateMemory(id: string, content: string): Promise<LiveMemoryItem | null> {
     const tok = await this.ensureAuthToken();
-    const res = await fetch(`${this.baseUrl}/api/memory/${encodeURIComponent(id)}`, {
+    const res = await fetchTimeout(`${this.baseUrl}/api/memory/${encodeURIComponent(id)}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json", ...buildBridgeAuthHeaders(tok, false) },
       body: JSON.stringify({ content }),
-    });
+    }, 6000);
     if (!res.ok) return null;
     const data = (await res.json()) as { item?: LiveMemoryItem };
     return data.item || null;
@@ -1224,10 +1242,10 @@ export class JarvisLiveClient {
 
   async deleteMemory(id: string): Promise<boolean> {
     const tok = await this.ensureAuthToken();
-    const res = await fetch(`${this.baseUrl}/api/memory/${encodeURIComponent(id)}`, {
+    const res = await fetchTimeout(`${this.baseUrl}/api/memory/${encodeURIComponent(id)}`, {
       method: "DELETE",
       headers: buildBridgeAuthHeaders(tok, false),
-    });
+    }, 6000);
     return res.ok;
   }
 

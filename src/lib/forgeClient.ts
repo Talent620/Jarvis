@@ -4,6 +4,7 @@
 // klucze darmowych dostawców i adres Ollamy z `store.settings` (wyłącznie w RAM). S9-safe.
 
 import { desktop } from "./desktop";
+import { fetchTimeout } from "./http";
 import { privateJarvisEndpoint } from "./cloudDesktopOrigin";
 import { orderedKeys } from "./keys";
 import { store } from "./store";
@@ -310,7 +311,7 @@ export async function connectForge(baseUrl = FORGE_DEFAULT_URL): Promise<ForgeSe
   if (d && d.ensureLocalForge) {
     const ensured = await d.ensureLocalForge(cleanUrl + "/");
     if (ensured && ensured.ok && ensured.token) {
-      const healthRes = await fetch(`${cleanUrl}/api/health`);
+      const healthRes = await fetchTimeout(`${cleanUrl}/api/health`, {}, 3000);
       const health = await healthRes.json().catch(() => ({}));
       cachedSession = {
         url: ensured.url || cleanUrl,
@@ -322,9 +323,9 @@ export async function connectForge(baseUrl = FORGE_DEFAULT_URL): Promise<ForgeSe
     }
   }
 
-  const res = await fetch(`${cleanUrl}/api/session`, {
+  const res = await fetchTimeout(`${cleanUrl}/api/session`, {
     headers: { "X-Forge-Client": "jarvis-ui" },
-  });
+  }, 4000);
   const data = await res.json().catch(() => null);
   if (!res.ok || !data || !data.token) {
     throw new Error((data && data.error) || "Lokalny serwer JARVIS Forge nie odpowiada (uruchom: npm run forge:server).");
@@ -350,7 +351,7 @@ export function resetForgeSessionCache(): void {
 async function forgeFetch<T>(pathAndQuery: string, init: RequestInit = {}, baseUrl = FORGE_DEFAULT_URL): Promise<T> {
   let sess = await ensureSession(baseUrl);
   const doCall = async (s: ForgeSession) => {
-    const res = await fetch(`${s.url}${pathAndQuery}`, {
+    const res = await fetchTimeout(`${s.url}${pathAndQuery}`, {
       ...init,
       headers: {
         "Content-Type": "application/json",
@@ -358,7 +359,7 @@ async function forgeFetch<T>(pathAndQuery: string, init: RequestInit = {}, baseU
         "X-Forge-Client": "jarvis-ui",
         ...(init.headers || {}),
       },
-    });
+    }, 15_000);
     const data = await res.json().catch(() => null);
     return { res, data };
   };
@@ -436,7 +437,7 @@ export async function startAutopilotRun(opts: {
   const policy = opts.costPolicy || "zero_cost";
   let sess = await ensureSession();
   const doCall = async (s: ForgeSession) => {
-    const res = await fetch(`${s.url}/api/autopilot/run`, {
+    const res = await fetchTimeout(`${s.url}/api/autopilot/run`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -451,7 +452,7 @@ export async function startAutopilotRun(opts: {
         wait: opts.wait === true,
         providerKeys: collectJarvisProviderKeys(policy),
       }),
-    });
+    }, 30_000);
     const data = await res.json().catch(() => null);
     return { res, data };
   };
@@ -489,7 +490,7 @@ export async function decideAutopilotRun(opts: {
 }): Promise<{ ok: boolean; runId: string; status?: string; verdict?: string; run?: ForgeRunState }> {
   const policy = opts.costPolicy || "zero_cost";
   const sess = await ensureSession();
-  const res = await fetch(`${sess.url}/api/autopilot/${encodeURIComponent(opts.runId)}/decide`, {
+  const res = await fetchTimeout(`${sess.url}/api/autopilot/${encodeURIComponent(opts.runId)}/decide`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -502,7 +503,7 @@ export async function decideAutopilotRun(opts: {
       wait: opts.wait === true,
       providerKeys: collectJarvisProviderKeys(policy),
     }),
-  });
+  }, 20_000);
   const data = await res.json().catch(() => null);
   if (!res.ok || !data) {
     throw new Error((data && data.error) || `Błąd decyzji Autopilota (HTTP ${res.status}).`);

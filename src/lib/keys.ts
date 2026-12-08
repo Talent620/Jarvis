@@ -29,6 +29,13 @@ export function isTavilyKey(key: string): boolean {
 
 export const ZERO_KEY_SENTINEL = "__jarvis_zero_key__";
 
+let extraEnvKeysProvider: ((provider: ProviderId) => string[]) | null = null;
+
+/** Rejestruje opcjonalne źródło kluczy z CredentialVault (.env), bez tworzenia cykli importów. */
+export function registerEnvKeySource(fn: ((provider: ProviderId) => string[]) | null): void {
+  extraEnvKeysProvider = fn;
+}
+
 /** Lista kluczy danego dostawcy (rozdziel nową linią lub przecinkiem, bez duplikatów). */
 export function keyList(provider: ProviderId): string[] {
   const list = parseKeys(store.settings.keys[provider] || "");
@@ -37,6 +44,18 @@ export function keyList(provider: ProviderId): string[] {
       if (/^AIza/i.test(sk) && !list.includes(sk)) {
         list.push(sk);
       }
+    }
+  }
+  if (extraEnvKeysProvider) {
+    try {
+      for (const ek of extraEnvKeysProvider(provider) || []) {
+        const clean = String(ek || "").trim();
+        if (clean && !list.includes(clean)) {
+          list.push(clean);
+        }
+      }
+    } catch {
+      /* ignore */
     }
   }
   if (

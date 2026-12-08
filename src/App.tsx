@@ -63,6 +63,8 @@ import { completionReport } from "./lib/completion";
 import { useWatchdog } from "./hooks/useWatchdog";
 import { valueToday, prettyMinutes } from "./lib/valueLog";
 import { rememberFact } from "./lib/memory";
+import { runSystemDoctor } from "./lib/systemDoctor";
+import { computeAutopilotBadge, subscribeAutopilotBadge } from "./lib/autopilotStatus";
 import { autoPlanDaily, autoPlanSummary } from "./lib/autoPlan";
 import {
   getColabAutoState,
@@ -365,6 +367,22 @@ export default function App() {
   const [simpleUiMode, setSimpleUiMode] = useState(() => {
     try { return localStorage.getItem("jarvis.ui.expert") !== "1"; } catch { return true; }
   });
+  const [autopilotBadge, setAutopilotBadge] = useState(() => computeAutopilotBadge());
+  useEffect(() => {
+    const syncBadge = () => setAutopilotBadge(computeAutopilotBadge());
+    const offSub = subscribeAutopilotBadge(setAutopilotBadge);
+    if (typeof window !== "undefined") {
+      window.addEventListener("online", syncBadge);
+      window.addEventListener("offline", syncBadge);
+    }
+    return () => {
+      offSub();
+      if (typeof window !== "undefined") {
+        window.removeEventListener("online", syncBadge);
+        window.removeEventListener("offline", syncBadge);
+      }
+    };
+  }, []);
   const toggleRailCollapsed = useCallback(() => {
     setRailCollapsed((prev) => {
       const next = !prev;
@@ -684,6 +702,7 @@ export default function App() {
     const offColab = subscribeColabStatus((st) => {
       setColabStatus(st);
       setColabUsage(getColabUsageSummary(st.endpoint || store.settings.modalUrl));
+      setAutopilotBadge(computeAutopilotBadge({ colab: st }));
     });
     const offColabAuto = subscribeColabAutoState(setColabAutoState);
     const offModal = subscribeModalStatus(setModalStatus);
@@ -697,7 +716,11 @@ export default function App() {
         if (res.reachable) toast(`🔗 ${res.notice}`);
       });
     }
-    void runSilentBootAutoHeal().then(() => ensureBrainReadyAutomatically());
+    void runSystemDoctor()
+      .catch(() => undefined)
+      .then(() => runSilentBootAutoHeal())
+      .then(() => ensureBrainReadyAutomatically())
+      .finally(() => setAutopilotBadge(computeAutopilotBadge()));
 
     const runLiveSyncAndAutoDiscover = () => {
       // Jeśli użytkownik wyszedł z aplikacji podczas budzenia Modal 72B albo Colab GPU,
@@ -2264,6 +2287,16 @@ export default function App() {
                     {proj ? ` · ${proj.name}` : ""}
                   </span>
                   <span className="brain-status-caret" aria-hidden="true">▾</span>
+                </button>
+                <button
+                  type="button"
+                  className="autopilot-status-badge"
+                  data-testid="autopilot-status-badge"
+                  onClick={() => setShowBrainPopover((v) => !v)}
+                  title={autopilotBadge.text}
+                  aria-label={autopilotBadge.text}
+                >
+                  {autopilotBadge.text}
                 </button>
               </div>
               <div className="spacer" />

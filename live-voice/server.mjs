@@ -655,16 +655,24 @@ export function createLiveVoiceServer(opts = {}) {
     return "";
   }
 
+  function pruneExpiredWsTickets(now = Date.now()) {
+    for (const [k, v] of wsTickets.entries()) {
+      if (!v || v.expiresAt <= now) wsTickets.delete(k);
+    }
+  }
+
   function isValidTokenOrTicket(candidate, { consumeTicket = false } = {}) {
     const clean = String(candidate || "").trim();
     if (!clean) return false;
     if (safeEqual(clean, token)) return true;
+    const now = Date.now();
     const entry = wsTickets.get(clean);
-    if (entry && entry.expiresAt > Date.now()) {
+    if (entry && entry.expiresAt > now) {
       if (consumeTicket) wsTickets.delete(clean);
       return true;
     }
     if (entry) wsTickets.delete(clean);
+    if (wsTickets.size > 32) pruneExpiredWsTickets(now);
     return false;
   }
 
@@ -806,8 +814,10 @@ export function createLiveVoiceServer(opts = {}) {
     }
 
     if (req.method === "POST" && pathname === "/api/ws-ticket") {
+      const now = Date.now();
+      pruneExpiredWsTickets(now);
       const ticket = `jtk_${crypto.randomBytes(24).toString("hex")}`;
-      const expiresAt = Date.now() + 60_000;
+      const expiresAt = now + 60_000;
       wsTickets.set(ticket, { expiresAt });
       return replyJson(req, res, 200, {
         ok: true,
@@ -1171,6 +1181,84 @@ export function createLiveVoiceServer(opts = {}) {
         res.setHeader("Cache-Control", "no-store");
         const exported = kaggleCliBridge.kaggleExportCredentialsForSync();
         return replyJson(req, res, exported?.ok ? 200 : 404, exported);
+      }
+
+      if (req.method === "POST" && pathname === "/api/credentials/export-for-mobile") {
+        if (!requireBridgeOrchestrationAccess()) return;
+        if (String(req.headers["x-jarvis-confirm-sync"] || "") !== "1") {
+          return replyJson(req, res, 400, { ok: false, error: "Wymagany nagłówek potwierdzenia synchronizacji (X-Jarvis-Confirm-Sync: 1)." });
+        }
+        res.setHeader("Cache-Control", "no-store");
+        const colabRaw = colabCliBridge?.readLocalGoogleColabToken ? colabCliBridge.readLocalGoogleColabToken() : null;
+        const colabToken =
+          colabRaw && colabRaw.ok && colabRaw.refreshToken && colabRaw.clientId
+            ? {
+                clientId: String(colabRaw.clientId),
+                clientSecret: String(colabRaw.clientSecret || ""),
+                refreshToken: String(colabRaw.refreshToken),
+                quotaProject: String(colabRaw.quotaProject || ""),
+                source: String(colabRaw.source || "colab-cli"),
+              }
+            : null;
+        const kaggleRaw = kaggleCliBridge?.kaggleExportCredentialsForSync ? kaggleCliBridge.kaggleExportCredentialsForSync() : null;
+        const kaggle =
+          kaggleRaw && kaggleRaw.ok && kaggleRaw.credentialPayload
+            ? {
+                authMethod: String(kaggleRaw.authMethod || "basic"),
+                username: String(kaggleRaw.username || ""),
+                credentialPayload: String(kaggleRaw.credentialPayload),
+              }
+            : null;
+
+        const envMap = {};
+        const envCandidateFiles = [
+          path.join(repoRoot, ".env"),
+          path.join(os.homedir(), ".config", "jarvis", ".env"),
+        ];
+        for (const f of envCandidateFiles) {
+          try {
+            if (!fs.existsSync(f)) continue;
+            const rawEnv = fs.readFileSync(f, "utf8");
+            for (const line of rawEnv.split(/\r?\n/)) {
+              const t = line.trim();
+              if (!t || t.startsWith("#")) continue;
+              const m = t.match(/^(?:export\s+)?([A-Z0-9_]+)\s*=\s*(.+)$/);
+              if (!m) continue;
+              const k = m[1];
+              let v = m[2].trim();
+              if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
+                v = v.slice(1, -1).trim();
+              }
+              if (v && !envMap[k]) envMap[k] = v;
+            }
+          } catch {
+            /* ignore */
+          }
+        }
+        const pickEnv = (names) => {
+          for (const n of names) {
+            const v = String(envMap[n] || process.env[n] || "").trim();
+            if (v && !/^your[-_]|placeholder|changeme/i.test(v)) return v;
+          }
+          return "";
+        };
+        const envKeys = {
+          gemini: pickEnv(["GEMINI_API_KEYS", "GEMINI_API_KEY", "VITE_GEMINI_API_KEY"]),
+          openrouter: pickEnv(["JARVIS_OPENROUTER_KEY", "OPENROUTER_API_KEY", "VITE_OPENROUTER_API_KEY"]),
+          groq: pickEnv(["GROQ_API_KEY", "VITE_GROQ_API_KEY"]),
+          cerebras: pickEnv(["CEREBRAS_API_KEY", "VITE_CEREBRAS_API_KEY"]),
+          mistral: pickEnv(["MISTRAL_API_KEY", "VITE_MISTRAL_API_KEY"]),
+          anthropic: pickEnv(["ANTHROPIC_API_KEY", "CLAUDE_API_KEY"]),
+          xai: pickEnv(["XAI_API_KEY", "GROK_API_KEY"]),
+          nvidia: pickEnv(["NVIDIA_API_KEY", "NGC_API_KEY"]),
+          modalUrl: pickEnv(["JARVIS_MODAL_URL", "MODAL_URL"]),
+          modalKey: pickEnv(["MODAL_API_KEY", "VLLM_API_KEY"]),
+        };
+        for (const k of Object.keys(envKeys)) {
+          if (!envKeys[k]) delete envKeys[k];
+        }
+        const ok = Boolean(colabToken || kaggle || Object.keys(envKeys).length > 0);
+        return replyJson(req, res, 200, { ok, colabToken, kaggle, envKeys });
       }
 
       if (req.method === "GET" && pathname === "/api/modal/status") {
@@ -2438,6 +2526,15 @@ export function createLiveVoiceServer(opts = {}) {
     }
     await new Promise((resolve) => wss.close(() => resolve()));
     await new Promise((resolve) => server.close(() => resolve()));
+    try {
+      const connPath = path.join(runtimeDir, "connection.json");
+      if (fs.existsSync(connPath)) {
+        const cur = JSON.parse(fs.readFileSync(connPath, "utf8"));
+        if (!cur?.pid || cur.pid === process.pid) {
+          fs.unlinkSync(connPath);
+        }
+      }
+    } catch { /* ignore */ }
     memoryStore.close();
   }
 

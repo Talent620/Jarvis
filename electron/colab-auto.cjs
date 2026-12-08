@@ -11,7 +11,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const https = require("https");
-const { execFile } = require("child_process");
+const { execFile, spawn } = require("child_process");
 
 const ALLOWED_MCP_URL = "https://colaboratory.googleapis.com/mcp";
 const ALLOWED_OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -30,7 +30,7 @@ function sanitizeSessionName(raw) {
 
 function runExecFile(cmd, args, { timeoutMs = 45000, env } = {}) {
   return new Promise((resolve) => {
-    execFile(
+    const child = execFile(
       cmd,
       args,
       {
@@ -56,6 +56,7 @@ function runExecFile(cmd, args, { timeoutMs = 45000, env } = {}) {
         });
       },
     );
+    try { child?.stdin?.end?.(); } catch { /* ignore */ }
   });
 }
 
@@ -293,8 +294,9 @@ async function colabCliStart(opts = {}, repoRoot = "") {
   }
 
   // 2) Jeśli mamy lokalny JARVIS_COLAB_LIVE_PHONE.ipynb w pakiecie aplikacji, wgraj Cell 1 albo pobierz z GitHub
-  const tmpBoot = path.join(os.tmpdir(), `jarvis-colab-boot-${process.pid}.py`);
-  const tmpPoll = path.join(os.tmpdir(), `jarvis-colab-poll-${process.pid}.py`);
+  const uniq = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const tmpBoot = path.join(os.tmpdir(), `jarvis-colab-boot-${uniq}.py`);
+  const tmpPoll = path.join(os.tmpdir(), `jarvis-colab-poll-${uniq}.py`);
   const localNb = repoRoot ? path.join(repoRoot, "JARVIS_COLAB_LIVE_PHONE.ipynb") : "";
   if (localNb && fs.existsSync(localNb)) {
     await runExecFile(found.cmd, [...found.prefixArgs, "upload", "-s", sessionName, localNb, "/tmp/jarvis_phone.ipynb"], {
@@ -707,6 +709,111 @@ async function colabCliStop(sessionName) {
   return { ok: r.ok, error: r.ok ? "" : redactColabSecrets(r.stderr || r.error).slice(0, 200) };
 }
 
+async function findTerminalEmulator() {
+  const candidates = [
+    { bin: "x-terminal-emulator", args: ["-e"] },
+    { bin: "gnome-terminal", args: ["--"] },
+    { bin: "konsole", args: ["-e"] },
+    { bin: "xfce4-terminal", args: ["-x"] },
+    { bin: "xterm", args: ["-e"] },
+  ];
+  for (const c of candidates) {
+    const r = await runExecFile("which", [c.bin], { timeoutMs: 2000 });
+    if (r.ok && String(r.stdout || "").trim()) {
+      return { bin: String(r.stdout || c.bin).trim().split(/\s+/)[0], args: c.args };
+    }
+  }
+  return null;
+}
+
+/**
+ * Jednoklikowe logowanie Google dla Google Colab na Ubuntu Desktop bez ręcznego Client ID:
+ * automatycznie instaluje `google-colab-cli` (jeśli brak), otwiera OAuth w przeglądarce
+ * i odpytuje lokalny `token.json` aż użytkownik potwierdzi logowanie.
+ */
+async function colabCliLogin(opts = {}) {
+  const readToken = typeof opts.readTokenFn === "function" ? opts.readTokenFn : readLocalGoogleColabToken;
+  const existing = readToken();
+  if (existing && existing.ok && existing.refreshToken && existing.clientId) {
+    return { ok: true, alreadySignedIn: true, ...existing };
+  }
+
+  let found = opts && opts.cliCommand && opts.cliCommand.cmd
+    ? { cmd: String(opts.cliCommand.cmd), prefixArgs: Array.isArray(opts.cliCommand.prefixArgs) ? opts.cliCommand.prefixArgs.map(String) : [] }
+    : await findColabCliCommand();
+  if (!found) {
+    await colabCliInstall();
+    found = await findColabCliCommand();
+  }
+  if (!found) {
+    return { ok: false, error: "Nie udało się zainstalować google-colab-cli (wymagany Python/pip3 lub uv)." };
+  }
+
+  const hasDisplay = Boolean(process.env.DISPLAY || process.env.WAYLAND_DISPLAY);
+  const term = hasDisplay && !opts.noTerminal ? await findTerminalEmulator() : null;
+
+  const spawnOAuthStep = (cliArgs) => {
+    const cmd = term ? term.bin : found.cmd;
+    const fullArgs = term ? [...term.args, found.cmd, ...cliArgs] : cliArgs;
+    const child = spawn(cmd, fullArgs, {
+      detached: true,
+      stdio: "ignore",
+      env: opts.env || process.env,
+    });
+    child.unref();
+    return child;
+  };
+
+  let exitedNonZeroEarly = false;
+  let launched = false;
+  try {
+    const first = spawnOAuthStep([...found.prefixArgs, "auth", "login"]);
+    launched = true;
+    first.once("exit", (code) => {
+      if (code && code !== 0) {
+        exitedNonZeroEarly = true;
+      }
+    });
+  } catch {
+    try {
+      spawnOAuthStep([...found.prefixArgs, "sessions"]);
+      launched = true;
+    } catch {
+      launched = false;
+    }
+  }
+
+  if (!launched) {
+    return { ok: false, error: "Nie udało się uruchomić logowania Google Colab CLI." };
+  }
+
+  const timeoutMs = Math.max(400, Math.min(180000, Number(opts.timeoutMs) || 75000));
+  const pollIntervalMs = Math.max(100, Math.min(5000, Number(opts.pollIntervalMs) || 1500));
+  const deadline = Date.now() + timeoutMs;
+  let fallbackSpawned = false;
+
+  while (Date.now() < deadline) {
+    await sleep(pollIntervalMs);
+    const tok = readToken();
+    if (tok && tok.ok && tok.refreshToken && tok.clientId) {
+      return { ok: true, alreadySignedIn: false, ...tok };
+    }
+    if (exitedNonZeroEarly && !fallbackSpawned) {
+      fallbackSpawned = true;
+      try {
+        spawnOAuthStep([...found.prefixArgs, "sessions"]);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  return {
+    ok: false,
+    error: "Nie wykryto ukończenia logowania Google w oknie przeglądarki (limit czasu 75s). Dokończ logowanie w przeglądarce i spróbuj ponownie.",
+  };
+}
+
 module.exports = {
   ALLOWED_MCP_URL,
   ALLOWED_OAUTH_TOKEN_URL,
@@ -722,6 +829,7 @@ module.exports = {
   colabCliUsage,
   colabCliListSessions,
   colabCliInstall,
+  colabCliLogin,
   colabCliStart,
   colabCliStop,
 };

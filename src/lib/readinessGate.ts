@@ -363,7 +363,10 @@ export function computeReadinessSnapshot(opts?: {
         lastVerifiedAt: null,
       };
     }
-    if (colab.state === "offline") {
+    if (
+      colab.state === "offline" ||
+      (colab.state === "disconnected" && verification && verification.signature === sig && !verification.ok)
+    ) {
       return buildActionNeededSnapshot(
         engineLabel,
         "Sesja Google Colab jest obecnie wyłączona — uruchom ją ponownie albo przełącz jednym kliknięciem na wbudowane AI.",

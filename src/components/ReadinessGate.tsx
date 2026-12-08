@@ -58,19 +58,29 @@ export default function ReadinessGate({
   const handleActivateBuiltIn = async () => {
     setActionBusy(true);
     setStatusMsg("⏳ Włączam wbudowane AI i sprawdzam połączenie na żywo…");
-    const res = await activateBuiltInAiOneClick();
-    setActionBusy(false);
-    setStatusMsg(res.ok ? "" : res.message);
-    toast(res.message);
+    try {
+      const res = await activateBuiltInAiOneClick();
+      setStatusMsg(res.ok ? "" : res.message);
+      toast(res.message);
+    } catch (e) {
+      setStatusMsg(e instanceof Error ? e.message : "Nie udało się połączyć z AI.");
+    } finally {
+      setActionBusy(false);
+    }
   };
 
   const handleRetryVerify = async () => {
     setActionBusy(true);
     setStatusMsg("⏳ Ponawiam budzenie i sprawdzanie serwera…");
-    const ok = await verifyActiveBrainLive({ force: true });
-    setActionBusy(false);
-    setStatusMsg(ok ? "" : "Serwer nadal nie odpowiedział — możesz kliknąć „Włącz wbudowane AI” powyżej.");
-    if (ok) toast("✅ Połączenie potwierdzone — JARVIS jest gotowy!");
+    try {
+      const ok = await verifyActiveBrainLive({ force: true });
+      setStatusMsg(ok ? "" : "Serwer nadal nie odpowiedział — możesz kliknąć „Włącz wbudowane AI” powyżej.");
+      if (ok) toast("✅ Połączenie potwierdzone — JARVIS jest gotowy!");
+    } catch {
+      setStatusMsg("Nie udało się sprawdzić serwera — spróbuj wbudowanego AI powyżej.");
+    } finally {
+      setActionBusy(false);
+    }
   };
 
   const handleClipboardConnect = async () => {

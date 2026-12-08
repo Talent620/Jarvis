@@ -1,4 +1,4 @@
-import { fetchTimeout } from "../http";
+import { fetchTimeout, fetchWithConnectTimeout } from "../http";
 import type { AskCtx, JarvisReply } from "./types";
 
 interface OllamaMessage {
@@ -99,24 +99,40 @@ export async function askOllamaNative(
         ctx.signal?.addEventListener("abort", onAbort, { once: true });
       });
 
+    const reqBodyJson = JSON.stringify({
+      model: ctx.model,
+      messages: fitOllamaHistory(messages, useTools ? tools : [], config.options.num_ctx ?? 4096, config.options.num_predict),
+      stream: false,
+      think: config.think,
+      keep_alive: "30m",
+      options: config.options,
+      ...(useTools ? { tools } : {}),
+    });
+
     try {
-      response = await fetchTimeout(`${config.base}/api/chat`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        signal: ctx.signal,
-        body: JSON.stringify({
-          model: ctx.model,
-          messages: fitOllamaHistory(messages, useTools ? tools : [], config.options.num_ctx ?? 4096, config.options.num_predict),
-          stream: false,
-          think: config.think,
-          keep_alive: "30m",
-          options: config.options,
-          ...(useTools ? { tools } : {}),
-        }),
-      }, 180_000);
+      response = ctx.connectTimeoutMs && ctx.connectTimeoutMs > 0
+        ? await fetchWithConnectTimeout(
+            `${config.base}/api/chat`,
+            {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              signal: ctx.signal,
+              body: reqBodyJson,
+              connectTimeoutMs: ctx.connectTimeoutMs,
+              totalTimeoutMs: 180_000,
+            },
+            180_000,
+          )
+        : await fetchTimeout(`${config.base}/api/chat`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            signal: ctx.signal,
+            body: reqBodyJson,
+          }, 180_000);
     } catch (netErr) {
       const em = netErr instanceof Error ? netErr.message : String(netErr);
       if (
+        !ctx.fastFailover &&
         !retriedTransient &&
         !ctx.signal?.aborted &&
         !/abort/i.test(em) &&
@@ -130,7 +146,7 @@ export async function askOllamaNative(
       }
       throw netErr;
     }
-    if (!response.ok && !retriedTransient && !ctx.signal?.aborted && (response.status === 502 || response.status === 503 || response.status === 504)) {
+    if (!response.ok && !ctx.fastFailover && !retriedTransient && !ctx.signal?.aborted && (response.status === 502 || response.status === 503 || response.status === 504)) {
       retriedTransient = true;
       await waitRetry(300);
       if (ctx.signal?.aborted) throw new Error("aborted");

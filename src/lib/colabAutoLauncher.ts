@@ -14,6 +14,7 @@
  */
 import { Capacitor } from "@capacitor/core";
 import { store } from "./store";
+import { fetchTimeout } from "./http";
 import { resetHealth } from "./autocore/health";
 import { parseKeys } from "./keys";
 import {
@@ -51,7 +52,7 @@ export const COLAB_OAUTH_SCOPES = [
 export const COLAB_NOTEBOOK_RAW_URL =
   "https://raw.githubusercontent.com/Talent620/Jarvis/main/JARVIS_COLAB_LIVE_PHONE.ipynb";
 export const COLAB_NOTEBOOK_RAW_FALLBACK_URL =
-  "https://raw.githubusercontent.com/Talent620/Jarvis/codex/jarvis-cloud-desktop/JARVIS_COLAB_LIVE_PHONE.ipynb";
+  "https://raw.githubusercontent.com/Talent620/Jarvis/main/JARVIS_COLAB_LIVE_PHONE.ipynb";
 
 export interface GoogleKeySyncOutcome {
   ok: boolean;
@@ -442,7 +443,31 @@ export function subscribeColabAutoState(fn: (st: ColabAutoState) => void): () =>
 }
 
 const COLAB_BOOT_PENDING_KEY = "jarvis.colab.bootPendingUntil";
+const COLAB_OAUTH_EXP_KEY = "jarvis.colab.oauthExp.v1";
 const COLAB_BOOT_TTL_MS = 8 * 60_000;
+
+function writeStoredColabOAuthExpMs(expMs: number): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    if (expMs > 0 && Number.isFinite(expMs)) {
+      localStorage.setItem(COLAB_OAUTH_EXP_KEY, String(Math.round(expMs)));
+    } else {
+      localStorage.removeItem(COLAB_OAUTH_EXP_KEY);
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+export function readStoredColabOAuthExpMs(): number {
+  try {
+    if (typeof localStorage === "undefined") return 0;
+    const n = Number(localStorage.getItem(COLAB_OAUTH_EXP_KEY) || 0);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  } catch {
+    return 0;
+  }
+}
 
 function setColabBootPending(active: boolean): void {
   try {
@@ -477,7 +502,12 @@ function updateAutoState(patch: Partial<ColabAutoState>): void {
     autoState.phase === "connecting"
   ) {
     setColabBootPending(true);
-  } else if (autoState.phase === "ready" || autoState.phase === "idle" || autoState.phase === "stopping") {
+  } else if (
+    autoState.phase === "ready" ||
+    autoState.phase === "idle" ||
+    autoState.phase === "stopping" ||
+    autoState.phase === "error"
+  ) {
     setColabBootPending(false);
   }
   const snap = getColabAutoState();
@@ -493,6 +523,7 @@ function updateAutoState(patch: Partial<ColabAutoState>): void {
 export function resetColabAutoRuntimeCacheForTests(): void {
   cachedAccessToken = "";
   cachedAccessTokenExpMs = 0;
+  writeStoredColabOAuthExpMs(0);
   inFlightLaunch = null;
   inFlightKeySync = null;
   lastAutoBgAttemptAt = 0;
@@ -749,11 +780,11 @@ async function postGoogleOAuthForm(params: Record<string, string>): Promise<Reco
     return r.data || {};
   }
   const body = new URLSearchParams(params).toString();
-  const res = await fetch(GOOGLE_OAUTH_TOKEN_URL, {
+  const res = await fetchTimeout(GOOGLE_OAUTH_TOKEN_URL, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body,
-  });
+  }, 10_000);
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok) {
     const detail = String(data.error_description || data.error || `HTTP ${res.status}`);
@@ -889,7 +920,7 @@ export async function discoverGoogleQuotaProject(
 }
 
 /** Zwraca świeży access_token z zakresem `colaboratory` (automatycznie odświeżając refresh_token i projekt GCP). */
-export async function resolveColabAccessToken(): Promise<{ accessToken: string; quotaProject: string }> {
+export async function resolveColabAccessToken(opts: { forceRefresh?: boolean } = {}): Promise<{ accessToken: string; quotaProject: string }> {
   const s = store.settings;
   let quotaProject = String(s.colabQuotaProject || "").trim();
   let clientId = String(s.colabOAuthClientId || s.googleClientId || "").trim();
@@ -915,7 +946,7 @@ export async function resolveColabAccessToken(): Promise<{ accessToken: string; 
   }
 
   let resolvedToken = "";
-  if (cachedAccessToken && Date.now() < cachedAccessTokenExpMs) {
+  if (!opts.forceRefresh && cachedAccessToken && Date.now() < cachedAccessTokenExpMs) {
     resolvedToken = cachedAccessToken;
   } else if (refreshToken && clientId) {
     const data = await postGoogleOAuthForm({
@@ -931,10 +962,17 @@ export async function resolveColabAccessToken(): Promise<{ accessToken: string; 
     const expiresIn = Number(data.expires_in || 3500);
     cachedAccessToken = fresh;
     cachedAccessTokenExpMs = Date.now() + Math.max(60, expiresIn - 120) * 1000;
+    writeStoredColabOAuthExpMs(cachedAccessTokenExpMs);
     resolvedToken = fresh;
   } else {
     const directAccess = String(s.colabOAuthAccessToken || "").trim();
-    if (directAccess) resolvedToken = directAccess;
+    const recordedExp = readStoredColabOAuthExpMs();
+    if (directAccess && recordedExp > 0 && Date.now() >= recordedExp) {
+      writeStoredColabOAuthExpMs(0);
+      store.setSettings({ colabOAuthAccessToken: "" });
+    } else if (directAccess) {
+      resolvedToken = directAccess;
+    }
   }
 
   if (!resolvedToken) {
@@ -1025,9 +1063,137 @@ export async function discoverVerifiedGeminiKeysFromGoogle(
   return verified;
 }
 
+export interface DriveVaultDiscoveryResult {
+  keys: Record<string, string>;
+  kaggleRaw?: string;
+  kaggleUsername?: string;
+  colabTailscaleHost?: string;
+  heartbeatOnline?: boolean;
+}
+
+/**
+ * Odczytuje prywatne pliki konfiguracyjne z Dysku Google zalogowanego użytkownika
+ * (`jarvis-vault.json`, `jarvis-keys.json`, `kaggle.json`, `colab_heartbeat.json`),
+ * dzięki czemu jednym logowaniem Google podpinają się Colab + Kaggle + darmowe modele SOTA.
+ */
+export async function discoverPrivateVaultAndKaggleFromDrive(
+  accessToken: string,
+  doFetch: typeof fetch = fetch,
+): Promise<DriveVaultDiscoveryResult> {
+  const out: DriveVaultDiscoveryResult = { keys: {} };
+  const tok = String(accessToken || "").trim();
+  if (!tok) return out;
+
+  const q = encodeURIComponent(
+    "trashed = false and (name = 'jarvis-vault.json' or name = 'jarvis-keys.json' or name = 'kaggle.json' or name = 'colab_heartbeat.json')",
+  );
+  const searchRes = await fetchJsonWithTimeout(
+    `https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime%20desc&pageSize=8&fields=files(id,name,modifiedTime)`,
+    { method: "GET", headers: { Authorization: `Bearer ${tok}` } },
+    5_000,
+    doFetch,
+  );
+  if (!searchRes.ok || !Array.isArray(searchRes.data.files)) return out;
+
+  const seenNames = new Set<string>();
+  const files = searchRes.data.files as Array<{ id?: string; name?: string }>;
+  for (const f of files) {
+    const id = String(f?.id || "").trim();
+    const name = String(f?.name || "").trim().toLowerCase();
+    if (!id || !name || seenNames.has(name)) continue;
+    seenNames.add(name);
+
+    const fileRes = await fetchJsonWithTimeout(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?alt=media`,
+      { method: "GET", headers: { Authorization: `Bearer ${tok}` } },
+      5_000,
+      doFetch,
+    );
+    if (!fileRes.ok || !fileRes.data || typeof fileRes.data !== "object") continue;
+
+    if (name === "kaggle.json") {
+      const u = String(fileRes.data.username || "").trim();
+      const k = String(fileRes.data.key || fileRes.data.token || "").trim();
+      if (k) {
+        out.kaggleRaw = u ? JSON.stringify({ username: u, key: k }) : k;
+        if (u) out.kaggleUsername = u;
+      }
+      continue;
+    }
+
+    if (name === "colab_heartbeat.json") {
+      try {
+        const hb = fileRes.data as {
+          tunnel_url?: string;
+          tailscale_url?: string;
+          model?: string;
+          gpu?: string;
+          token?: string;
+          last_seen?: number | string;
+          status?: string;
+        };
+        if (hb.last_seen != null) {
+          const disc = await import("./colabZeroTouchDiscovery");
+          disc.saveLocalColabHeartbeat({ ...hb, last_seen: hb.last_seen });
+          const snap = await disc.refreshColabZeroTouchDiscovery({
+            heartbeatJson: { ...hb, last_seen: hb.last_seen },
+            fetchImpl: doFetch,
+          });
+          if (snap.state === "ONLINE") out.heartbeatOnline = true;
+        }
+      } catch {
+        /* ignore malformed heartbeat */
+      }
+      continue;
+    }
+
+    // jarvis-vault.json / jarvis-keys.json
+    const nestedKeys =
+      fileRes.data.keys && typeof fileRes.data.keys === "object"
+        ? (fileRes.data.keys as Record<string, unknown>)
+        : (fileRes.data as Record<string, unknown>);
+    for (const kId of [
+      "gemini",
+      "openrouter",
+      "groq",
+      "cerebras",
+      "mistral",
+      "nvidia",
+      "together",
+      "github",
+      "xai",
+      "anthropic",
+      "modal",
+    ] as const) {
+      const rawVal = nestedKeys[kId];
+      const strVal = Array.isArray(rawVal)
+        ? rawVal.map((x) => String(x || "").trim()).filter(Boolean).join("\n")
+        : typeof rawVal === "string"
+          ? rawVal.trim()
+          : "";
+      if (strVal && !out.keys[kId]) out.keys[kId] = strVal;
+    }
+    const kgObj =
+      fileRes.data.kaggle && typeof fileRes.data.kaggle === "object"
+        ? (fileRes.data.kaggle as Record<string, unknown>)
+        : null;
+    if (kgObj) {
+      const ku = String(kgObj.username || "").trim();
+      const kk = String(kgObj.key || kgObj.token || "").trim();
+      if (kk && !out.kaggleRaw) {
+        out.kaggleRaw = ku ? JSON.stringify({ username: ku, key: kk }) : kk;
+        if (ku) out.kaggleUsername = ku;
+      }
+    }
+    const tsHost = String(fileRes.data.colabTailscaleHost || "").trim();
+    if (tsHost && !out.colabTailscaleHost) out.colabTailscaleHost = tsHost;
+  }
+  return out;
+}
+
 /**
  * Automatycznie pobiera i zapisuje prywatne klucze i endpointy JARVIS-a (Modal 72B, Modal Voice PL,
- * zweryfikowane klucze Gemini, projekt GCP Colab oraz opcjonalne klucze chmurowe) po zalogowaniu Google.
+ * zweryfikowane klucze Gemini, projekt GCP Colab, prywatny vault Drive, Kaggle T4×2 oraz darmowe SOTA) po zalogowaniu Google.
  */
 export function syncKeysFromGoogleAccount(opts: {
   silent?: boolean;
@@ -1075,12 +1241,17 @@ export function syncKeysFromGoogleAccount(opts: {
       };
     }
 
-    const syncRes = await fetchJsonWithTimeout(
-      MODAL_GOOGLE_SYNC_URL,
-      { method: "POST", headers: { Authorization: `Bearer ${accessToken}` } },
-      15_000,
-      doFetch,
-    );
+    const [syncRes, driveVault] = await Promise.all([
+      fetchJsonWithTimeout(
+        MODAL_GOOGLE_SYNC_URL,
+        { method: "POST", headers: { Authorization: `Bearer ${accessToken}` } },
+        15_000,
+        doFetch,
+      ),
+      discoverPrivateVaultAndKaggleFromDrive(accessToken, doFetch).catch(
+        (): DriveVaultDiscoveryResult => ({ keys: {} }),
+      ),
+    ]);
 
     const payload = syncRes.ok ? syncRes.data : {};
     const remoteQuota = typeof payload.quotaProject === "string" ? payload.quotaProject.trim() : "";
@@ -1092,7 +1263,13 @@ export function syncKeysFromGoogleAccount(opts: {
     }
 
     const remoteKeys = (payload.keys && typeof payload.keys === "object" ? payload.keys : {}) as Record<string, unknown>;
-    let geminiKeys = parseKeys(typeof remoteKeys.gemini === "string" ? remoteKeys.gemini : "");
+    const mergedGeminiRaw = [
+      typeof remoteKeys.gemini === "string" ? remoteKeys.gemini : "",
+      driveVault.keys.gemini || "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+    let geminiKeys = parseKeys(mergedGeminiRaw);
     if (!geminiKeys.length) {
       geminiKeys = await discoverVerifiedGeminiKeysFromGoogle(accessToken, quotaProject, doFetch);
     }
@@ -1112,13 +1289,17 @@ export function syncKeysFromGoogleAccount(opts: {
 
     const extraCloudSynced: string[] = [];
     for (const kId of ["openrouter", "xai", "groq", "cerebras", "mistral", "nvidia", "together", "github", "anthropic"] as const) {
-      const rawVal = typeof remoteKeys[kId] === "string" ? String(remoteKeys[kId]).trim() : "";
+      const rawVal =
+        (typeof remoteKeys[kId] === "string" ? String(remoteKeys[kId]).trim() : "") ||
+        (driveVault.keys[kId] ? String(driveVault.keys[kId]).trim() : "");
       if (rawVal && !String(nextKeys[kId] || "").trim()) {
         nextKeys[kId] = rawVal;
         syncedKeys.push(kId);
         if (kId === "openrouter") extraCloudSynced.push("OpenRouter");
         else if (kId === "xai") extraCloudSynced.push("Grok");
         else if (kId === "groq") extraCloudSynced.push("Groq");
+        else if (kId === "cerebras") extraCloudSynced.push("Cerebras");
+        else if (kId === "mistral") extraCloudSynced.push("Mistral");
         else if (kId === "together") extraCloudSynced.push("Together AI");
       }
     }
@@ -1126,9 +1307,14 @@ export function syncKeysFromGoogleAccount(opts: {
     const remoteModalUrl = typeof payload.modalUrl === "string" ? payload.modalUrl.trim() : "";
     const remoteVoiceUrl = typeof payload.modalVoiceUrl === "string" ? payload.modalVoiceUrl.trim() : "";
     const remoteModalModel = typeof payload.modalModel === "string" ? payload.modalModel.trim() : "";
-    const remoteModalKey = typeof remoteKeys.modal === "string" ? remoteKeys.modal.trim() : "";
+    const remoteModalKey =
+      (typeof remoteKeys.modal === "string" ? remoteKeys.modal.trim() : "") ||
+      (driveVault.keys.modal ? driveVault.keys.modal.trim() : "");
 
     const patch: Record<string, unknown> = { keys: nextKeys };
+    if (!cur.onDeviceOnly && !cur.zeroKeyCloudEnabled) {
+      patch.zeroKeyCloudEnabled = true;
+    }
     if (quotaProject && !String(cur.colabQuotaProject || "").trim()) {
       patch.colabQuotaProject = quotaProject;
     }
@@ -1181,7 +1367,56 @@ export function syncKeysFromGoogleAccount(opts: {
       }
     }
 
-    const ok = modalConfigured || geminiKeys.length > 0 || Boolean(quotaProject) || syncedKeys.length > 0;
+    if (driveVault.colabTailscaleHost) {
+      try {
+        const { syncCredentialVaultConfigSync } = await import("./credentialVault");
+        syncCredentialVaultConfigSync({
+          includeProcessEnv: false,
+          envOverride: { COLAB_TAILSCALE_HOST: driveVault.colabTailscaleHost },
+        });
+      } catch {
+        /* ignore */
+      }
+    }
+
+    // Automatyczne podpięcie Kaggle T4×2 (z Drive `kaggle.json` / `jarvis-vault.json` lub Modal sync)
+    let kaggleConfigured = false;
+    const rawKaggle =
+      (typeof remoteKeys.kaggle === "string" ? remoteKeys.kaggle.trim() : "") ||
+      driveVault.kaggleRaw ||
+      "";
+    const remoteKgUser =
+      (typeof remoteKeys.kaggleUsername === "string" ? remoteKeys.kaggleUsername.trim() : "") ||
+      driveVault.kaggleUsername ||
+      "";
+    if (rawKaggle && !String(cur.kaggleApiToken || "").trim()) {
+      try {
+        const kg = await import("./kaggleProvider");
+        const kgRes = await kg.configureKaggleCredentials(rawKaggle, {
+          username: remoteKgUser || undefined,
+          syncToHostBridge: true,
+        });
+        if (kgRes.ok || Boolean(store.settings.kaggleApiToken?.trim())) {
+          kaggleConfigured = true;
+          syncedKeys.push("kaggle");
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+
+    if (driveVault.heartbeatOnline) {
+      syncedKeys.push("colab_heartbeat");
+    }
+
+    const freeEnabledNow = Boolean(!cur.onDeviceOnly && (patch.zeroKeyCloudEnabled || cur.zeroKeyCloudEnabled));
+    const ok =
+      modalConfigured ||
+      geminiKeys.length > 0 ||
+      Boolean(quotaProject) ||
+      syncedKeys.length > 0 ||
+      kaggleConfigured ||
+      freeEnabledNow;
     if (ok) {
       store.setSettings(patch);
       try {
@@ -1196,7 +1431,10 @@ export function syncKeysFromGoogleAccount(opts: {
     if (modalConfigured) parts.push("Modal 72B + Polski Głos");
     if (geminiKeys.length) parts.push(`Gemini (${geminiKeys.length} klucze)`);
     if (extraCloudSynced.length) parts.push(extraCloudSynced.join(" + "));
+    if (kaggleConfigured) parts.push("Kaggle T4×2");
+    if (driveVault.heartbeatOnline) parts.push("Colab Auto-Heartbeat");
     if (quotaProject) parts.push(`Colab (${quotaProject})`);
+    if (freeEnabledNow) parts.push("Darmowe SOTA (0 zł)");
 
     return {
       ok,
@@ -1432,9 +1670,13 @@ export async function callColabMcpTool(
   }
 
   if (status === 401) {
-    // Wyczyść cache tokenu, aby kolejna próba odświeżyła refresh_token
+    // Wyczyść cache tokenu, aby kolejna próba odświeżyła refresh_token lub usunęła martwy token
     cachedAccessToken = "";
     cachedAccessTokenExpMs = 0;
+    writeStoredColabOAuthExpMs(0);
+    if (!String(store.settings.colabOAuthRefreshToken || "").trim() && String(store.settings.colabOAuthAccessToken || "").trim()) {
+      store.setSettings({ colabOAuthAccessToken: "" });
+    }
   }
 
   const envelope = parseMcpHttpPayload(text, contentType);

@@ -11,6 +11,7 @@ import { getAutonomyProfile, isAutoAllowedByAutonomy, riskOf } from "../lib/perm
 import { ConversationLoop, type LoopState } from "../lib/voiceLoop";
 import { systemPrompt, resolveProvider, hasUsableBrain } from "../lib/brain";
 import { isDesktop } from "../lib/desktop";
+import { fetchTimeout } from "../lib/http";
 import { PROVIDERS } from "../lib/providers/registry";
 import { subscribeLevel } from "../lib/audioLevel";
 import { coolDownKey, isCoolingDown, orderedKeys, primaryKey } from "../lib/keys";
@@ -1132,9 +1133,9 @@ export default function LiveOverlay({
       let resolvedTok = configuredTok;
       if (!resolvedTok && !isStandaloneMobileRuntime() && isLoopbackHostUrl(targetBaseUrl)) {
         try {
-          const sessResp = await fetch(`${targetBaseUrl}/api/session`, {
+          const sessResp = await fetchTimeout(`${targetBaseUrl}/api/session`, {
             headers: { "X-Live-Client": "jarvis-ui" },
-          });
+          }, 3000);
           const sessData = (await sessResp.json().catch(() => null)) as { ok?: boolean; token?: string } | null;
           if (sessResp.ok && sessData?.ok && sessData.token) {
             resolvedTok = sessData.token;
@@ -1150,7 +1151,7 @@ export default function LiveOverlay({
       const modalBrainUrl = String(store.settings.modalUrl || "").trim();
       const modalVoice = String(store.settings.modalVoiceUrl || "").trim();
       if ((isModalServerlessUrl(modalBrainUrl) || modalVoice) && !isActiveBrainColab(store.settings)) {
-        await fetch(`${targetBaseUrl}/api/modal/connect`, {
+        await fetchTimeout(`${targetBaseUrl}/api/modal/connect`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -1164,7 +1165,7 @@ export default function LiveOverlay({
             ttsVoice: store.settings.colabTtsVoice || "pl-PL-MarekNeural",
             verify: false,
           }),
-        }).catch(() => {});
+        }, 8000).catch(() => {});
         updateCoordinatorContext({ activeProvider: "modal" });
       }
       await syncSessionToLiveServer(targetBaseUrl, resolvedTok).catch(() => {});

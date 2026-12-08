@@ -33,7 +33,18 @@ function probeSiteOs(port) {
 function readRuntimeToken(runtimeDir) {
   try {
     if (!runtimeDir) return undefined;
-    const raw = JSON.parse(fs.readFileSync(require("node:path").join(runtimeDir, "connection.json"), "utf8"));
+    const connPath = require("node:path").join(runtimeDir, "connection.json");
+    const raw = JSON.parse(fs.readFileSync(connPath, "utf8"));
+    if (typeof raw?.pid === "number" && raw.pid > 0) {
+      try {
+        process.kill(raw.pid, 0);
+      } catch (e) {
+        if (e && e.code === "ESRCH") {
+          try { fs.unlinkSync(connPath); } catch { /* ignore */ }
+          return undefined;
+        }
+      }
+    }
     return typeof raw?.token === "string" && raw.token.length > 20 ? raw.token : undefined;
   } catch {
     return undefined;

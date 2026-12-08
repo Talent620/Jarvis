@@ -200,6 +200,9 @@ def sync_web():
             ("NVIDIA_API_KEY", "nvidia"),
             ("TOGETHER_API_KEY", "together"),
             ("GITHUB_MODELS_TOKEN", "github"),
+            ("KAGGLE_API_TOKEN", "kaggle"),
+            ("KAGGLE_KEY", "kaggle"),
+            ("KAGGLE_USERNAME", "kaggleUsername"),
         ):
             val = (os.environ.get(env_name) or "").strip()
             if val and key_id not in keys:

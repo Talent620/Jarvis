@@ -20,7 +20,13 @@ let master = "";
 
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
-export const vaultExists = (): boolean => !!localStorage.getItem(KEY);
+export const vaultExists = (): boolean => {
+  try {
+    return !!localStorage.getItem(KEY);
+  } catch {
+    return false;
+  }
+};
 export const vaultUnlocked = (): boolean => cache !== null;
 
 /** Odblokuj istniejący sejf (lub utwórz nowy) hasłem głównym. */
@@ -30,7 +36,12 @@ export async function unlockVault(pass: string): Promise<boolean> {
   // musi go zaryglować, a nie zostawić stare wpisy widoczne przez listCreds().
   cache = null;
   master = "";
-  const blob = localStorage.getItem(KEY);
+  let blob: string | null = null;
+  try {
+    blob = localStorage.getItem(KEY);
+  } catch {
+    return false;
+  }
   if (!blob) {
     cache = [];
     master = pass;
@@ -38,7 +49,13 @@ export async function unlockVault(pass: string): Promise<boolean> {
     return true;
   }
   try {
-    cache = JSON.parse(await decryptText(blob, pass)) as Cred[];
+    const parsed = JSON.parse(await decryptText(blob, pass));
+    if (!Array.isArray(parsed)) {
+      cache = null;
+      master = "";
+      return false;
+    }
+    cache = parsed as Cred[];
     master = pass;
     return true;
   } catch {

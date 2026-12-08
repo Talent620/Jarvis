@@ -55,6 +55,7 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   colabCliUsage: () => ipcRenderer.invoke("jarvis:colab-cli-usage"),
   colabCliListSessions: () => ipcRenderer.invoke("jarvis:colab-cli-sessions"),
   colabCliInstall: () => ipcRenderer.invoke("jarvis:colab-cli-install"),
+  colabCliLogin: (opts) => ipcRenderer.invoke("jarvis:colab-cli-login", opts),
   colabCliStart: (opts) => ipcRenderer.invoke("jarvis:colab-cli-start", opts),
   colabCliStop: (sessionName) => ipcRenderer.invoke("jarvis:colab-cli-stop", String(sessionName || "jarvis")),
   kaggleStatus: () => ipcRenderer.invoke("jarvis:kaggle-status"),
@@ -115,6 +116,9 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   ghostSetEnabled: (enabled) => ipcRenderer.invoke("jarvis:ghost-enable", Boolean(enabled)),
   ghostStatus: () => ipcRenderer.invoke("jarvis:ghost-status"),
   desktopDiagnose: () => ipcRenderer.invoke("jarvis:desktop-diagnose"),
+  readEnvConfig: () => ipcRenderer.invoke("jarvis:read-env-config"),
+  readColabHeartbeat: () => ipcRenderer.invoke("jarvis:read-colab-heartbeat"),
+  systemDoctorSweep: () => ipcRenderer.invoke("jarvis:system-doctor-sweep"),
   onOmniAbort: (cb) => {
     const listener = () => cb();
     ipcRenderer.on("jarvis:omni-abort", listener);

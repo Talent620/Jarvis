@@ -1,7 +1,7 @@
 {
   "name": "jarvis-ai-assistant",
   "private": true,
-  "version": "5.2.0",
+  "version": "5.3.0",
   "type": "module",
   "description": "JARVIS — futurystyczny, agentowy asystent głosowy i tekstowy napędzany Claude Opus 4.8.",
   "author": "Artur Józefczak",

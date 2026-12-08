@@ -10,7 +10,7 @@ const { createLinuxKeyboard } = require("./linux-keyboard.cjs");
 const { linuxPower, linuxVolume, linuxMedia, detectLinuxGpu, readLinuxDistro, linuxDiagnostics, clampWindowBounds } = require("./linux-system.cjs");
 const { createDesktopPilot } = require("./desktop-pilot.cjs");
 const { createUiTreeInspector } = require("./ui-tree.cjs");
-const { createDesktopDoctor } = require("./desktop-doctor.cjs");
+const { createDesktopDoctor, sweepStaleRuntimeArtifacts } = require("./desktop-doctor.cjs");
 const { createGhostOverlayManager } = require("./ghost-overlay.cjs");
 const { createFoveatedCropper } = require("./foveated-crop.cjs");
 const linuxKeyboard = createLinuxKeyboard();
@@ -490,20 +490,30 @@ const { smtpSend } = require("./smtp.cjs");
 // Natywna synchronizacja z Kalendarzem Google (OAuth loopback) — moduł electron/google.cjs.
 const googleDesk = require("./google.cjs");
 const GTOK_FILE = path.join(app.getPath("userData"), "google-tokens.json");
+let cachedGoogleAccess = { token: "", expiresAt: 0 };
 function readGoogleTok() {
   try {
+    if (!fs.existsSync(GTOK_FILE)) return null;
     const raw = JSON.parse(fs.readFileSync(GTOK_FILE, "utf8"));
-    if (raw && typeof raw.encrypted === "string" && safeStorage?.isEncryptionAvailable?.()) {
+    if (raw && typeof raw.encrypted === "string") {
+      if (!safeStorage?.isEncryptionAvailable?.()) return null;
       const dec = safeStorage.decryptString(Buffer.from(raw.encrypted, "base64"));
-      return JSON.parse(dec);
+      const parsed = JSON.parse(dec);
+      return parsed && typeof parsed === "object" ? parsed : null;
     }
-    return raw;
+    return raw && typeof raw === "object" ? raw : null;
   } catch {
+    try {
+      if (fs.existsSync(GTOK_FILE)) {
+        fs.renameSync(GTOK_FILE, `${GTOK_FILE}.corrupt.bak`);
+      }
+    } catch { /* ignore */ }
     return null;
   }
 }
 function writeGoogleTok(o) {
   try {
+    cachedGoogleAccess = { token: "", expiresAt: 0 };
     const plain = JSON.stringify(o);
     const payload = safeStorage?.isEncryptionAvailable?.()
       ? JSON.stringify({ v: 1, encrypted: safeStorage.encryptString(plain).toString("base64") })
@@ -515,9 +525,31 @@ function writeGoogleTok(o) {
   } catch { /* ignore */ }
 }
 async function googleAccess() {
+  if (cachedGoogleAccess.token && Date.now() < cachedGoogleAccess.expiresAt - 300_000) {
+    return cachedGoogleAccess.token;
+  }
   const t = readGoogleTok();
   if (!t || !t.refresh_token) return null;
-  return googleDesk.refreshAccessToken(t);
+  try {
+    const detailed = googleDesk.refreshAccessTokenDetailed
+      ? await googleDesk.refreshAccessTokenDetailed(t)
+      : { access_token: await googleDesk.refreshAccessToken(t), expires_in: 3500 };
+    if (detailed?.access_token) {
+      cachedGoogleAccess = {
+        token: detailed.access_token,
+        expiresAt: Date.now() + Math.max(60, Number(detailed.expires_in || 3500)) * 1000,
+      };
+      return detailed.access_token;
+    }
+    return null;
+  } catch (err) {
+    const msg = String(err?.message || err || "");
+    if (/invalid_grant|revoked|unauthorized|401|400/i.test(msg)) {
+      cachedGoogleAccess = { token: "", expiresAt: 0 };
+      try { if (fs.existsSync(GTOK_FILE)) fs.unlinkSync(GTOK_FILE); } catch { /* ignore */ }
+    }
+    throw err;
+  }
 }
 
 // Zaufane źródło IPC: wyłącznie główna ramka naszego okna ładująca plik z dist/.
@@ -932,6 +964,10 @@ function registerDesktopControl() {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
     return colabAuto.colabCliInstall();
   });
+  ipcMain.handle("jarvis:colab-cli-login", async (event, opts) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    return colabAuto.colabCliLogin(opts || {});
+  });
   ipcMain.handle("jarvis:colab-cli-start", async (event, opts) => {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
     return colabAuto.colabCliStart(opts || {}, path.join(__dirname, ".."));
@@ -1007,6 +1043,90 @@ function registerDesktopControl() {
       if (!at) return { error: "Google niepołączone." };
       return await googleDesk.gmailGet({ accessToken: at, ...(opts || {}) });
     } catch (e) { return { error: e && e.message ? e.message : String(e) }; }
+  });
+
+  const ENV_WHITELIST = new Set([
+    "GEMINI_API_KEYS",
+    "GEMINI_API_KEY",
+    "OPENROUTER_API_KEY",
+    "GROQ_API_KEY",
+    "CEREBRAS_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "XAI_API_KEY",
+    "MISTRAL_API_KEY",
+    "NVIDIA_API_KEY",
+    "COLAB_TAILSCALE_HOST",
+    "COLAB_HEARTBEAT_URL",
+    "COLAB_HEARTBEAT_PATH",
+    "MAX_DAILY_BUDGET_USD",
+    "OLLAMA_URL",
+  ]);
+  const parseDotEnvFile = (filePath) => {
+    const out = {};
+    try {
+      if (!fs.existsSync(filePath)) return out;
+      const lines = fs.readFileSync(filePath, "utf8").split(/\r?\n/);
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line || line.startsWith("#")) continue;
+        const eqIdx = line.indexOf("=");
+        if (eqIdx <= 0) continue;
+        const k = line.slice(0, eqIdx).trim().replace(/^export\s+/, "");
+        if (!ENV_WHITELIST.has(k)) continue;
+        let v = line.slice(eqIdx + 1).trim();
+        if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
+          v = v.slice(1, -1);
+        }
+        if (v) out[k] = v;
+      }
+    } catch { /* ignore */ }
+    return out;
+  };
+  ipcMain.handle("jarvis:read-env-config", (event) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    const values = {};
+    const filesLoaded = [];
+    const envFiles = [
+      path.join(os.homedir(), ".config", "jarvis", ".env"),
+      path.resolve(__dirname, "..", ".env"),
+    ];
+    for (const f of envFiles) {
+      const parsed = parseDotEnvFile(f);
+      if (Object.keys(parsed).length > 0) {
+        filesLoaded.push(f);
+        Object.assign(values, parsed);
+      }
+    }
+    for (const k of ENV_WHITELIST) {
+      if (!values[k] && typeof process.env[k] === "string" && process.env[k].trim()) {
+        values[k] = process.env[k].trim();
+      }
+    }
+    return { ok: true, values, filesLoaded };
+  });
+  ipcMain.handle("jarvis:read-colab-heartbeat", (event) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    const repoRoot = path.resolve(__dirname, "..");
+    const envPath = String(process.env.COLAB_HEARTBEAT_PATH || parseDotEnvFile(path.join(repoRoot, ".env")).COLAB_HEARTBEAT_PATH || "").trim();
+    const candidates = [
+      envPath,
+      path.join(os.homedir(), ".config", "jarvis", "colab_heartbeat.json"),
+      path.join(repoRoot, ".jarvis-live", "runtime", "colab_heartbeat.json"),
+    ].filter(Boolean);
+    for (const p of candidates) {
+      try {
+        if (!fs.existsSync(p)) continue;
+        const payload = JSON.parse(fs.readFileSync(p, "utf8"));
+        if (payload && typeof payload === "object") {
+          return { ok: true, payload, source: p };
+        }
+      } catch { /* ignore malformed heartbeat file */ }
+    }
+    return { ok: true, payload: null };
+  });
+  ipcMain.handle("jarvis:system-doctor-sweep", (event) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    return sweepStaleRuntimeArtifacts(path.resolve(__dirname, ".."));
   });
 
   // Prawdziwa wysyłka e-maila (SMTP) — z Pulpitu Sprzedaży jednym potwierdzeniem.

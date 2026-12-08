@@ -1,4 +1,4 @@
-import { fetchTimeout, createLinkedAbort, appTokenHeader } from "../http";
+import { fetchTimeout, fetchWithConnectTimeout, readChunkWithIdleTimeout, createLinkedAbort, appTokenHeader } from "../http";
 import { GeminiStreamAccumulator, drainSSE } from "../stream";
 import type { AskCtx, JarvisReply } from "./types";
 import { geminiThinkingConfig, supportsGrounding, parseGroundingCitations } from "../geminiCapabilities";
@@ -113,11 +113,35 @@ export async function askGemini(ctx: AskCtx): Promise<JarvisReply> {
     return reqBody;
   };
 
+  const makeApiError = (res: Response, data: { error?: { message?: string } } | null): Error => {
+    const err = new Error(`${data?.error?.message || "Błąd API"} (${res.status})`) as Error & {
+      status?: number;
+      retryAfter?: string;
+    };
+    err.status = res.status;
+    const retryAfter = res.headers?.get?.("retry-after");
+    if (retryAfter) err.retryAfter = retryAfter;
+    return err;
+  };
+
   // Pełna odpowiedź — ścieżka klasyczna / fallback.
   const requestFull = async (): Promise<Part[]> => {
-    const res = await fetchTimeout(base, { method: "POST", headers, body: JSON.stringify(buildBody()), signal: ctx.signal }, 120000);
+    const res = ctx.connectTimeoutMs && ctx.connectTimeoutMs > 0
+      ? await fetchWithConnectTimeout(
+          base,
+          {
+            method: "POST",
+            headers,
+            body: JSON.stringify(buildBody()),
+            signal: ctx.signal,
+            connectTimeoutMs: ctx.connectTimeoutMs,
+            totalTimeoutMs: 120_000,
+          },
+          120_000,
+        )
+      : await fetchTimeout(base, { method: "POST", headers, body: JSON.stringify(buildBody()), signal: ctx.signal }, 120000);
     const data = await res.json().catch(() => null);
-    if (!res.ok) throw new Error(`${data?.error?.message || "Błąd API"} (${res.status})`);
+    if (!res.ok) throw makeApiError(res, data);
     // thoughtsTokenCount (tokeny myślenia) liczą się do kosztu — dolicz do output.
     if (data.usageMetadata) { inTok += data.usageMetadata.promptTokenCount || 0; outTok += (data.usageMetadata.candidatesTokenCount || 0) + (data.usageMetadata.thoughtsTokenCount || 0); }
     const cand = data.candidates?.[0];
@@ -129,8 +153,10 @@ export async function askGemini(ctx: AskCtx): Promise<JarvisReply> {
 
   // Strumieniowanie (SSE, tylko bezpośrednio) — tekst leci deltami; functionCall składamy.
   const streamUrl = `https://generativelanguage.googleapis.com/v1beta/models/${ctx.model}:streamGenerateContent?alt=sse`;
+  const streamIdleMs = ctx.streamIdleTimeoutMs ?? 30_000;
   const requestStream = async (): Promise<Part[]> => {
-    const linked = createLinkedAbort(ctx.signal, 120000);
+    const headerTimeoutMs = ctx.connectTimeoutMs && ctx.connectTimeoutMs > 0 ? ctx.connectTimeoutMs : 120_000;
+    const linked = createLinkedAbort(ctx.signal, headerTimeoutMs);
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
     const dec = new TextDecoder();
     const acc = new GeminiStreamAccumulator();
@@ -140,13 +166,13 @@ export async function askGemini(ctx: AskCtx): Promise<JarvisReply> {
       linked.clearTimeoutOnly();
       if (!res.ok) {
         const data = await res.json().catch(() => null);
-        throw new Error(`${data?.error?.message || "Błąd API"} (${res.status})`);
+        throw makeApiError(res, data);
       }
       reader = res.body?.getReader();
       if (!reader) throw new Error("stream-unsupported");
       for (;;) {
         if (ctx.signal?.aborted || linked.signal.aborted) throw new Error("aborted");
-        const { done, value } = await reader.read();
+        const { done, value } = await readChunkWithIdleTimeout(reader, streamIdleMs, ctx.signal);
         if (done) break;
         buf += dec.decode(value, { stream: true });
         const { events, rest } = drainSSE(buf);
@@ -204,6 +230,7 @@ export async function askGemini(ctx: AskCtx): Promise<JarvisReply> {
         continue;
       }
       if (
+        !ctx.fastFailover &&
         !retriedTransient &&
         !ctx.signal?.aborted &&
         /\((?:502|503|504)\)|failed to fetch|load failed|network|socket|econnreset/i.test(em)
