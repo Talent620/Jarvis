@@ -4,19 +4,19 @@
   "command": "npm run build",
   "available": true,
   "unavailableReason": null,
-  "startedAt": "2026-12-07T23:51:55.003Z",
-  "finishedAt": "2026-12-07T23:52:58.639Z",
-  "durationMs": 63636,
-  "commit": "e5f182bce33bf56f1000621da3215604216679e9",
-  "branch": "feat/zero-touch-autonomous-ai-gateway",
+  "startedAt": "2026-12-08T01:19:01.893Z",
+  "finishedAt": "2026-12-08T01:19:58.825Z",
+  "durationMs": 56932,
+  "commit": "17408121361fa930fc4dbff60af551b133948c5f",
+  "branch": "fix/colab-turbo-voice-and-l4-priority",
   "worktreeDirty": true,
-  "worktreeFingerprint": "4f55561b2827131dc62223806194b3dce5077a4e03c048bcfbc8f35ebe4d9563",
+  "worktreeFingerprint": "979659b215fb8c47bad0799e7936372629120c5d8fbc39fb0ef3f08c496f9579",
   "exitCode": 0,
   "signal": null,
   "timedOut": false,
   "spawnError": null,
   "summary": {
-    "built": "built in 20.49s"
+    "built": "built in 17.60s"
   },
   "outputTail": [
     "[plugin:vite:reporter] [plugin vite:reporter] ",
@@ -60,5 +60,5 @@
     "- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks",
     "- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit."
   ],
-  "logPath": "project-memory/reports/logs/build-20261207T235155Z.log"
+  "logPath": "project-memory/reports/logs/build-20261208T011901Z.log"
 }

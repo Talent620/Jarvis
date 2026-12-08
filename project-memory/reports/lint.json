@@ -4,13 +4,13 @@
   "command": "npm run lint",
   "available": true,
   "unavailableReason": null,
-  "startedAt": "2026-12-07T23:44:07.154Z",
-  "finishedAt": "2026-12-07T23:44:41.868Z",
-  "durationMs": 34714,
-  "commit": "e5f182bce33bf56f1000621da3215604216679e9",
-  "branch": "feat/zero-touch-autonomous-ai-gateway",
+  "startedAt": "2026-12-08T01:11:30.398Z",
+  "finishedAt": "2026-12-08T01:12:02.241Z",
+  "durationMs": 31843,
+  "commit": "17408121361fa930fc4dbff60af551b133948c5f",
+  "branch": "fix/colab-turbo-voice-and-l4-priority",
   "worktreeDirty": true,
-  "worktreeFingerprint": "4f55561b2827131dc62223806194b3dce5077a4e03c048bcfbc8f35ebe4d9563",
+  "worktreeFingerprint": "979659b215fb8c47bad0799e7936372629120c5d8fbc39fb0ef3f08c496f9579",
   "exitCode": 0,
   "signal": null,
   "timedOut": false,
@@ -22,8 +22,8 @@
     "/home/antigravity/Talent620/Jarvis/tests/zeroTouchGatewayChaos.test.ts",
     "  5:15  warning  'ProviderId' is defined but never used. Allowed unused vars must match /^_/u  @typescript-eslint/no-unused-vars",
     "✖ 1 problem (0 errors, 1 warning)",
-    "npm notice run jarvis-ai-assistant@5.3.0 lint",
+    "npm notice run jarvis-ai-assistant@5.3.1 lint",
     "npm notice run eslint ."
   ],
-  "logPath": "project-memory/reports/logs/lint-20261207T234407Z.log"
+  "logPath": "project-memory/reports/logs/lint-20261208T011130Z.log"
 }
