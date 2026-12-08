@@ -167,7 +167,7 @@ describe("Google Colab Auto-Launcher (official Colab MCP API + headless boot + D
     expect(COLAB_AUTO_MODEL_CATALOG.length).toBeGreaterThanOrEqual(8);
   });
 
-  it("AUTO ranks H100 -> A100 -> L4 -> T4 and skips GPUs without an exact trusted CU rate", () => {
+  it("AUTO ranks A100 -> L4 -> T4 and skips GPUs without an exact trusted CU rate", () => {
     clearColabTelemetry();
     setColabBudgetConfig({
       gpuRateProfiles: {},
@@ -185,6 +185,8 @@ describe("Google Colab Auto-Launcher (official Colab MCP API + headless boot + D
         { variant: "VARIANT_GPU", accelerator: "L4", shape: "SHAPE_STANDARD", eligible: true },
         { variant: "VARIANT_GPU", accelerator: "T4", shape: "SHAPE_STANDARD", eligible: true },
       ];
+      expect(buildGpuCandidateSpecs("AUTO", eligible).map((item) => item.accelerator)).toEqual(["A100", "L4", "T4"]);
+      expect(buildGpuCandidateSpecs("H100", eligible).map((item) => item.accelerator)).toEqual(["H100", "A100", "L4", "T4"]);
       const selected = buildCostAwareGpuCandidateSpecs("AUTO", eligible);
       expect(selected.map((item) => item.accelerator)).toEqual(["A100", "L4"]);
 
@@ -200,6 +202,22 @@ describe("Google Colab Auto-Launcher (official Colab MCP API + headless boot + D
       clearColabTelemetry();
       setColabBudgetConfig({ gpuRateProfiles: {}, allowBoundedTestSession: false });
     }
+  });
+
+  it("phone notebook documents AUTO allocation and reports the exact detected GPU tier", () => {
+    const notebookPath = path.resolve(REPO_ROOT, "JARVIS_COLAB_LIVE_PHONE.ipynb");
+    const nb = JSON.parse(fs.readFileSync(notebookPath, "utf8")) as {
+      metadata?: { colab?: { gpuType?: string } };
+      cells?: Array<{ cell_type: string; source: string[] | string }>;
+    };
+    const source = (nb.cells || [])
+      .map((cell) => Array.isArray(cell.source) ? cell.source.join("") : String(cell.source || ""))
+      .join("\n");
+    expect(nb.metadata?.colab?.gpuType).toBe("A100");
+    expect(source).toContain('"gpu_profile": gpu_profile');
+    expect(source).toContain('"gpu_tier": gpu_tier');
+    expect(source).not.toContain('"gpu_profile": "A100" if vram_gb >= 36.0 else "L4"');
+    expect(source).toContain("Ścieżka AUTO");
   });
 
   it("does not invent GPU candidates when Colab returns no eligible runtime specs", () => {
