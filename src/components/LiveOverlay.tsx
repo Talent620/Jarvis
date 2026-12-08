@@ -114,7 +114,9 @@ import ModalControlCard from "./ModalControlCard";
 import ColabAutoControlCard from "./ColabAutoControlCard";
 import Hologram from "./Hologram";
 import {
+  activateModalServerlessForLive,
   getModalStatus,
+  hasConfiguredModalServerless,
   isModalServerlessUrl,
   keepModalWarmOnce,
   startModalWakeInBackground,
@@ -158,13 +160,16 @@ const SPEED_PRESETS = [0.88, 1.0, 1.12, 1.24];
 const EQ_BARS = [0.35, 0.55, 0.72, 0.88, 1.0, 0.92, 0.78, 1.0, 0.78, 0.92, 1.0, 0.88, 0.72, 0.55, 0.35];
 
 export function isModalOrDedicatedGpuPreferredForLive(
-  settings: { provider?: string; modalUrl?: string; modalVoiceUrl?: string } = store.settings,
+  settings: { provider?: string; modalUrl?: string; modalVoiceUrl?: string; keys?: { modal?: string } } = store.settings,
 ): boolean {
+  if (hasConfiguredModalServerless(settings as typeof store.settings)) {
+    return settings.provider === "modal" || settings.provider === "auto" || !settings.provider;
+  }
   if (settings.provider !== "modal") return false;
   return (
     isModalServerlessUrl(settings.modalUrl) ||
     isModalServerlessUrl(settings.modalVoiceUrl) ||
-    isActiveBrainColab(settings as typeof store.settings)
+    (isActiveBrainColab(settings as typeof store.settings) && getColabStatus().state === "online")
   );
 }
 
@@ -401,7 +406,7 @@ export default function LiveOverlay({
     const offSup = subscribeAutonomousSupervisor(setSupervisor);
     void refreshAllEnginesStatus(2200).catch(() => {});
 
-    const hasModal = isModalServerlessUrl(store.settings.modalUrl) || isModalServerlessUrl(store.settings.modalVoiceUrl);
+    const hasModal = hasConfiguredModalServerless(store.settings) || isModalServerlessUrl(store.settings.modalVoiceUrl);
     const modalActive =
       hasModal &&
       store.settings.provider === "modal" &&
@@ -410,12 +415,26 @@ export default function LiveOverlay({
       void startModalWakeInBackground();
     } else if (isActiveBrainColab(store.settings)) {
       void checkActiveColabHealth(6500, { silent: true }).then((st) => {
-        if (st.state !== "online" && store.settings.colabAutoStart) {
-          void maybeAutoStartColabInBackground("live-open");
+        if (st.state !== "online") {
+          if (hasConfiguredModalServerless(store.settings)) {
+            const activated = activateModalServerlessForLive();
+            if (activated.ok && engineRef.current === "loop") {
+              startEngineRef.current("loop");
+              toast(`⚡ Colab offline — Rozmowa na żywo działa na Modal 72B (${shortModelLabel(activated.model)})`);
+            }
+          }
+          if (store.settings.colabAutoStart) {
+            void maybeAutoStartColabInBackground("live-open");
+          }
         }
       });
-    } else if (store.settings.colabAutoStart) {
-      void maybeAutoStartColabInBackground("live-open");
+    } else {
+      if (hasConfiguredModalServerless(store.settings) && store.settings.provider === "auto") {
+        void startModalWakeInBackground();
+      }
+      if (store.settings.colabAutoStart) {
+        void maybeAutoStartColabInBackground("live-open");
+      }
     }
 
     const iv = setInterval(() => {
@@ -432,7 +451,7 @@ export default function LiveOverlay({
         store.settings.provider === "modal" &&
         !isActiveBrainColab(store.settings) &&
         Date.now() - lastInteractionAtRef.current < 180_000 &&
-        (isModalServerlessUrl(store.settings.modalUrl) || isModalServerlessUrl(store.settings.modalVoiceUrl))
+        (hasConfiguredModalServerless(store.settings) || isModalServerlessUrl(store.settings.modalVoiceUrl))
       ) {
         void keepModalWarmOnce();
       }
@@ -1647,17 +1666,13 @@ export default function LiveOverlay({
               title="Włącz lub wybudź Modal 72B (+ Polski głos)"
               onClick={() => {
                 setLoopMetrics(null);
-                if (isModalServerlessUrl(store.settings.modalUrl) && primaryKey("modal")) {
-                  const modalModel =
-                    modalStatus.activeModel ||
-                    (store.settings.provider === "modal" && store.settings.model && store.settings.model !== "auto"
-                      ? store.settings.model
-                      : "Qwen/Qwen2.5-72B-Instruct-AWQ");
+                if (hasConfiguredModalServerless(store.settings)) {
+                  const res = activateModalServerlessForLive();
+                  const modalModel = res.model || modalStatus.activeModel || "Qwen/Qwen2.5-72B-Instruct-AWQ";
                   queueOrRunModelSwitch(`Modal ${shortModelLabel(modalModel)}`, () => {
-                    store.setSettings({ provider: "modal", model: modalModel, freeMode: false, onDeviceOnly: false });
+                    activateModalServerlessForLive();
                     setEngine("loop");
                     startEngine("loop");
-                    void startModalWakeInBackground();
                     toast(`⚡ Rozmowa na żywo: Modal 72B (${shortModelLabel(modalModel)})`);
                   });
                 } else {
@@ -2652,6 +2667,13 @@ export default function LiveOverlay({
                         className="btn"
                         style={{ width: "auto", marginTop: 0, padding: "8px 13px", fontSize: 12, minHeight: 44 }}
                         onClick={() => {
+                          if (hasConfiguredModalServerless(store.settings)) {
+                            const res = activateModalServerlessForLive();
+                            setEngine("loop");
+                            startEngine("loop");
+                            toast(`⚡ Rozmowa na żywo: Modal 72B (${shortModelLabel(res.model)})`);
+                            return;
+                          }
                           setPickerGpuTab("modal");
                           setShowModelPicker(true);
                           setShowStudioDrawer(false);

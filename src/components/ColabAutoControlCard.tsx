@@ -32,6 +32,7 @@ import {
   subscribeColabStatus,
   type ColabRuntimeStatus,
 } from "../lib/colabConnect";
+import { hasConfiguredModalServerless } from "../lib/modalControl";
 import { store } from "../lib/store";
 import { toast } from "../lib/toast";
 
@@ -242,9 +243,7 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
     setBusy("start");
     setFeedback("🚀 Uruchamiam Google Colab GPU w tle — możesz już wyjść z Ustawień!");
     try {
-      const useBoundedFallback = Boolean(
-        usageSummary.config.allowBoundedTestSession || liveStartGate.remediationCode === "MISSING_GPU_RATE",
-      );
+      const useBoundedFallback = usageSummary.config.allowBoundedTestSession !== false;
       const res = await startAndConnectColabAuto({
         gpu,
         model,
@@ -638,79 +637,85 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
         </button>
       </div>
 
-      {/* Inline Cost Gate Remediation — 1-klikowe odblokowanie bez edycji .env lub kodu */}
+      {/* Spokojna auto-ochrona CU + zaawansowane limity zwinięte domyślnie */}
       {liveStartGate.mode !== "full_cost_control" && liveStartGate.remediationCode !== "BUDGET_EXCEEDED" && (
         <div
           style={{
             padding: "8px 10px",
             borderRadius: 10,
             background: "rgba(30, 41, 59, 0.72)",
-            border: `1px solid ${liveStartGate.mode === "blocked" ? "rgba(250,204,21,0.45)" : "rgba(56,189,248,0.3)"}`,
+            border: "1px solid rgba(56,189,248,0.3)",
             display: "flex",
             flexDirection: "column",
             gap: 6,
             fontSize: 11.5,
           }}
         >
-          <div style={{ color: liveStartGate.mode === "blocked" ? "#fde68a" : "#bae6fd", lineHeight: 1.35 }}>
-            {liveStartGate.reason}
+          <div style={{ color: "#bae6fd", lineHeight: 1.35 }}>
+            🛡 <b>Auto-ochrona CU aktywna:</b> twardy limit sesji <b>{boundedMinDraft || 45} min</b> + auto-stop po ciszy
+            (stawka CU/h dla <b>{rateGpuKey}</b> skalibruje się automatycznie z CLI).
           </div>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-            <select
-              value={rateGpuKey}
-              onChange={(e) => setRateGpuKey(e.target.value as ColabGpuKey)}
-              style={{ fontSize: 11.5, padding: "4px 6px", borderRadius: 6, minHeight: 34 }}
-            >
-              <option value="T4">T4</option>
-              <option value="L4">L4</option>
-              <option value="A100-40GB">A100-40GB</option>
-              <option value="A100-80GB">A100-80GB</option>
-              <option value="H100">H100</option>
-              <option value="G4">G4</option>
-            </select>
-            <input
-              type="text"
-              inputMode="decimal"
-              value={rateInput}
-              onChange={(e) => setRateInput(e.target.value)}
-              placeholder="Stawka CU/h (np. 1.96)"
-              style={{ width: 135, fontSize: 11.5, padding: "4px 8px", borderRadius: 6, minHeight: 34 }}
-            />
-            <input
-              type="text"
-              inputMode="decimal"
-              value={sessionLimitDraft}
-              onChange={(e) => setSessionLimitDraft(e.target.value)}
-              placeholder="Limit CU sesji"
-              style={{ width: 92, fontSize: 11.5, padding: "4px 8px", borderRadius: 6, minHeight: 34 }}
-            />
-            <button
-              type="button"
-              className="btn primary"
-              onClick={handleSaveInlineRate}
-              style={{ width: "auto", marginTop: 0, padding: "4px 10px", minHeight: 34, fontSize: 11.5 }}
-            >
-              ✓ Zapisz stawkę i limit
-            </button>
-            <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+          <details>
+            <summary style={{ cursor: "pointer", color: "#93c5fd", fontWeight: 600 }}>
+              ⚙ Ręczna stawka CU/h i limity sesji (opcjonalnie)
+            </summary>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginTop: 6 }}>
+              <select
+                value={rateGpuKey}
+                onChange={(e) => setRateGpuKey(e.target.value as ColabGpuKey)}
+                style={{ fontSize: 11.5, padding: "4px 6px", borderRadius: 6, minHeight: 34 }}
+              >
+                <option value="T4">T4</option>
+                <option value="L4">L4</option>
+                <option value="A100-40GB">A100-40GB</option>
+                <option value="A100-80GB">A100-80GB</option>
+                <option value="H100">H100</option>
+                <option value="G4">G4</option>
+              </select>
               <input
-                type="number"
-                min={15}
-                max={120}
-                value={boundedMinDraft}
-                onChange={(e) => setBoundedMinDraft(Math.max(15, Math.min(120, Number(e.target.value) || 45)))}
-                style={{ width: 62, fontSize: 11.5, padding: "4px 6px", borderRadius: 6, minHeight: 34 }}
+                type="text"
+                inputMode="decimal"
+                value={rateInput}
+                onChange={(e) => setRateInput(e.target.value)}
+                placeholder="Stawka CU/h (np. 1.96)"
+                style={{ width: 135, fontSize: 11.5, padding: "4px 8px", borderRadius: 6, minHeight: 34 }}
+              />
+              <input
+                type="text"
+                inputMode="decimal"
+                value={sessionLimitDraft}
+                onChange={(e) => setSessionLimitDraft(e.target.value)}
+                placeholder="Limit CU sesji"
+                style={{ width: 92, fontSize: 11.5, padding: "4px 8px", borderRadius: 6, minHeight: 34 }}
               />
               <button
                 type="button"
-                className="btn"
-                onClick={handleEnableBoundedTest}
-                style={{ width: "auto", marginTop: 0, padding: "4px 10px", minHeight: 34, fontSize: 11.5, borderColor: "rgba(250,204,21,0.5)", color: "#fde047" }}
+                className="btn primary"
+                onClick={handleSaveInlineRate}
+                style={{ width: "auto", marginTop: 0, padding: "4px 10px", minHeight: 34, fontSize: 11.5 }}
               >
-                ⏱ Sesja testowa ({boundedMinDraft} min)
+                ✓ Zapisz stawkę i limit
               </button>
+              <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+                <input
+                  type="number"
+                  min={15}
+                  max={120}
+                  value={boundedMinDraft}
+                  onChange={(e) => setBoundedMinDraft(Math.max(15, Math.min(120, Number(e.target.value) || 45)))}
+                  style={{ width: 62, fontSize: 11.5, padding: "4px 6px", borderRadius: 6, minHeight: 34 }}
+                />
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={handleEnableBoundedTest}
+                  style={{ width: "auto", marginTop: 0, padding: "4px 10px", minHeight: 34, fontSize: 11.5, borderColor: "rgba(250,204,21,0.5)", color: "#fde047" }}
+                >
+                  ⏱ Sesja testowa ({boundedMinDraft} min)
+                </button>
+              </div>
             </div>
-          </div>
+          </details>
         </div>
       )}
 
@@ -730,6 +735,11 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
           <div style={{ fontSize: 11.5, color: "#7dd3fc" }}>
             ⚡ Ładowanie działa w tle — możesz wyjść z ustawień lub przełączyć aplikację (dokończy automatycznie po powrocie).
           </div>
+          {hasConfiguredModalServerless() && (
+            <div style={{ fontSize: 11.5, color: "#86efac" }}>
+              ⚡ Modal 72B obsługuje teraz Rozmowę na żywo bez czekania — Colab GPU dołączy sam w tle.
+            </div>
+          )}
         </div>
       )}
 

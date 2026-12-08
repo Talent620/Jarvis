@@ -9,8 +9,11 @@
 import { store } from "./store";
 import { primaryKey } from "./keys";
 import { normalizeModalEndpoint, isUncensored } from "./providers/registry";
-import { normalizeModalVoiceUrl } from "./modalVoice";
+import { normalizeModalVoiceUrl, readModalServerlessBackup } from "./modalVoice";
+import { isModalServerlessUrl } from "./providerNames";
 import { resetHealth } from "./autocore/health";
+
+export { isModalServerlessUrl };
 
 export type ModalGpuChoice = "auto" | "L4" | "L40S" | "A100-40GB" | "A100-80GB";
 export type ModalTtsEngineChoice = "auto" | "chatterbox" | "edge";
@@ -221,26 +224,105 @@ function emitStatus(next: ModalRuntimeStatus): ModalRuntimeStatus {
   return getModalStatus();
 }
 
-/** Pure: czy URL wskazuje na stały serverless endpoint Modal.com (*.modal.run). */
-export function isModalServerlessUrl(url?: string): boolean {
-  const s = String(url || "").trim();
-  if (!s) return false;
-  try {
-    const u = new URL(s);
-    if (u.protocol !== "https:") return false;
-    if (u.username || u.password) return false;
-    const host = u.hostname.toLowerCase().replace(/\.+$/, "");
-    return host.endsWith(".modal.run") && host.length > ".modal.run".length;
-  } catch {
-    return false;
+const MODAL_KNOWN_VOICE_URL = "https://ajozefczak59--jarvis-voice-voiceservice-web.us-east.modal.run";
+const MODAL_DEFAULT_BRAIN_MODEL = "Qwen/Qwen2.5-72B-Instruct-AWQ";
+
+export interface EffectiveModalServerlessConfig {
+  brainUrl: string;
+  voiceUrl: string;
+  token: string;
+  model: string;
+  fromBackup: boolean;
+}
+
+/** Pure/stateful: zwraca efektywną konfigurację Modal Serverless nawet jeśli `modalUrl` wskazuje tymczasowo na tunel Colab. */
+export function resolveEffectiveModalServerlessConfig(s = store.settings): EffectiveModalServerlessConfig {
+  const directBrainRaw = String(s.modalUrl || "").trim();
+  const directVoiceRaw = String(s.modalVoiceUrl || "").trim();
+  const directVoice = isModalServerlessUrl(directVoiceRaw) ? normalizeModalVoiceUrl(directVoiceRaw) : "";
+  const directToken =
+    String(s.keys?.modal || "").trim().split(/[\r\n,]+/)[0]?.trim() || primaryKey("modal") || "";
+
+  if (isModalServerlessUrl(directBrainRaw)) {
+    return {
+      brainUrl: directBrainRaw.replace(/\/+$/, ""),
+      voiceUrl: directVoice,
+      token: directToken,
+      model:
+        s.provider === "modal" && s.model && s.model !== "auto"
+          ? s.model
+          : MODAL_DEFAULT_BRAIN_MODEL,
+      fromBackup: false,
+    };
   }
+
+  const backup = readModalServerlessBackup();
+  if (backup && isModalServerlessUrl(backup.modalUrl)) {
+    return {
+      brainUrl: String(backup.modalUrl || "").trim().replace(/\/+$/, ""),
+      voiceUrl: directVoice || MODAL_KNOWN_VOICE_URL,
+      token: String(backup.modalKey || "").trim() || directToken,
+      model: String(backup.model || "").trim() || MODAL_DEFAULT_BRAIN_MODEL,
+      fromBackup: true,
+    };
+  }
+
+  return {
+    brainUrl: "",
+    voiceUrl: directVoice,
+    token: directToken,
+    model: MODAL_DEFAULT_BRAIN_MODEL,
+    fromBackup: false,
+  };
+}
+
+export function hasConfiguredModalServerless(s = store.settings): boolean {
+  const cfg = resolveEffectiveModalServerlessConfig(s);
+  return Boolean(cfg.brainUrl && cfg.token);
+}
+
+/** Przywraca zapisany stały Modal 72B + Voice PL jako aktywny mózg rozmowy i budzi go w tle. */
+export function activateModalServerlessForLive(): {
+  ok: boolean;
+  brainUrl: string;
+  voiceUrl: string;
+  model: string;
+  fromBackup: boolean;
+} {
+  const cfg = resolveEffectiveModalServerlessConfig();
+  if (!cfg.brainUrl || !cfg.token) {
+    return { ok: false, brainUrl: "", voiceUrl: "", model: "", fromBackup: false };
+  }
+  const normalizedBrain = /\/v1$/i.test(cfg.brainUrl) ? cfg.brainUrl : `${cfg.brainUrl}/v1`;
+  const targetVoice = cfg.voiceUrl || MODAL_KNOWN_VOICE_URL;
+  const targetModel = cfg.model || MODAL_DEFAULT_BRAIN_MODEL;
+  store.setSettings({
+    provider: "modal",
+    model: targetModel,
+    modalUrl: normalizedBrain,
+    modalVoiceUrl: targetVoice,
+    freeMode: false,
+    onDeviceOnly: false,
+    keys: { ...store.settings.keys, modal: cfg.token },
+  });
+  void startModalWakeInBackground({
+    brainUrl: normalizedBrain,
+    voiceUrl: targetVoice,
+    token: cfg.token,
+  });
+  return {
+    ok: true,
+    brainUrl: normalizedBrain,
+    voiceUrl: targetVoice,
+    model: targetModel,
+    fromBackup: cfg.fromBackup,
+  };
 }
 
 /** Pobierz aktualny stan połączenia z Modal Serverless GPU. */
 export function getModalStatus(): ModalRuntimeStatus {
-  const brainUrl = String(store.settings.modalUrl || "").trim();
-  const voiceUrl = String(store.settings.modalVoiceUrl || "").trim();
-  if (!isModalServerlessUrl(brainUrl) && !isModalServerlessUrl(voiceUrl)) {
+  const cfg = resolveEffectiveModalServerlessConfig();
+  if (!isModalServerlessUrl(cfg.brainUrl) && !isModalServerlessUrl(cfg.voiceUrl)) {
     return {
       state: "unconfigured",
       brainUrl: "",
@@ -253,8 +335,9 @@ export function getModalStatus(): ModalRuntimeStatus {
   return {
     ...modalStatus,
     state: baseState,
-    brainUrl: isModalServerlessUrl(brainUrl) ? brainUrl : modalStatus.brainUrl,
-    voiceUrl: isModalServerlessUrl(voiceUrl) ? voiceUrl : modalStatus.voiceUrl,
+    brainUrl: isModalServerlessUrl(cfg.brainUrl) ? cfg.brainUrl : modalStatus.brainUrl,
+    voiceUrl: isModalServerlessUrl(cfg.voiceUrl) ? cfg.voiceUrl : modalStatus.voiceUrl,
+    activeModel: modalStatus.activeModel || cfg.model,
   };
 }
 
@@ -484,9 +567,10 @@ export async function wakeModalGpu(opts: {
   fetchImpl?: typeof fetch;
 } = {}): Promise<ModalRuntimeStatus> {
   const doFetch = opts.fetchImpl || fetch;
-  const rawBrain = String(opts.brainUrl ?? store.settings.modalUrl ?? "").trim();
-  const rawVoice = String(opts.voiceUrl ?? store.settings.modalVoiceUrl ?? "").trim();
-  const token = String(opts.token ?? getModalToken()).trim();
+  const eff = resolveEffectiveModalServerlessConfig();
+  const rawBrain = String(opts.brainUrl !== undefined ? opts.brainUrl : eff.brainUrl).trim();
+  const rawVoice = String(opts.voiceUrl !== undefined ? opts.voiceUrl : eff.voiceUrl).trim();
+  const token = String(opts.token !== undefined ? opts.token : eff.token).trim();
   const hasBrain = isModalServerlessUrl(rawBrain);
   const hasVoice = isModalServerlessUrl(rawVoice);
 
@@ -534,7 +618,7 @@ export async function wakeModalGpu(opts: {
   const readyNow = hasBrain ? probe.brainOnline : probe.voiceOnline;
   if (readyNow) {
     clearWakePending();
-    if (probe.activeModel && store.settings.provider === "modal") {
+    if (probe.activeModel && store.settings.provider === "modal" && isModalServerlessUrl(store.settings.modalUrl)) {
       store.setSettings({ model: probe.activeModel });
     }
     const shortName = probe.activeModel ? probe.activeModel.split("/").pop() : undefined;
@@ -544,7 +628,7 @@ export async function wakeModalGpu(opts: {
       voiceUrl: hasVoice ? rawVoice : "",
       brainOnline: probe.brainOnline,
       voiceOnline: probe.voiceOnline,
-      activeModel: probe.activeModel || (store.settings.provider === "modal" ? store.settings.model : undefined),
+      activeModel: probe.activeModel || (store.settings.provider === "modal" && isModalServerlessUrl(store.settings.modalUrl) ? store.settings.model : eff.model),
       latencyMs: probe.latencyMs,
       checkedAt: Date.now(),
       pct: 100,
@@ -587,9 +671,10 @@ export function startModalWakeInBackground(opts: {
   if (inFlightWake) return inFlightWake;
 
   const doFetch = opts.fetchImpl || fetch;
-  const rawBrain = String(opts.brainUrl ?? store.settings.modalUrl ?? "").trim();
-  const rawVoice = String(opts.voiceUrl ?? store.settings.modalVoiceUrl ?? "").trim();
-  const token = String(opts.token ?? getModalToken()).trim();
+  const eff = resolveEffectiveModalServerlessConfig();
+  const rawBrain = String(opts.brainUrl !== undefined ? opts.brainUrl : eff.brainUrl).trim();
+  const rawVoice = String(opts.voiceUrl !== undefined ? opts.voiceUrl : eff.voiceUrl).trim();
+  const token = String(opts.token !== undefined ? opts.token : eff.token).trim();
   const hasBrain = isModalServerlessUrl(rawBrain);
   const hasVoice = isModalServerlessUrl(rawVoice);
 
@@ -658,7 +743,7 @@ export function startModalWakeInBackground(opts: {
       const readyNow = hasBrain ? probe.brainOnline : probe.voiceOnline;
       if (readyNow) {
         clearWakePending();
-        if (probe.activeModel && store.settings.provider === "modal") {
+        if (probe.activeModel && store.settings.provider === "modal" && isModalServerlessUrl(store.settings.modalUrl)) {
           store.setSettings({ model: probe.activeModel });
         }
         try {
@@ -673,7 +758,7 @@ export function startModalWakeInBackground(opts: {
           voiceUrl: hasVoice ? rawVoice : "",
           brainOnline: probe.brainOnline,
           voiceOnline: probe.voiceOnline,
-          activeModel: probe.activeModel || (store.settings.provider === "modal" ? store.settings.model : undefined),
+          activeModel: probe.activeModel || (store.settings.provider === "modal" && isModalServerlessUrl(store.settings.modalUrl) ? store.settings.model : eff.model),
           latencyMs: probe.latencyMs,
           checkedAt: Date.now(),
           pct: 100,
@@ -715,8 +800,8 @@ export function startModalWakeInBackground(opts: {
 export function resumeModalWakeIfNeeded(): Promise<ModalRuntimeStatus> | null {
   if (inFlightWake) return inFlightWake;
   if (!hasPendingModalWake()) return null;
-  const s = store.settings;
-  if (!isModalServerlessUrl(s.modalUrl) && !isModalServerlessUrl(s.modalVoiceUrl)) {
+  const eff = resolveEffectiveModalServerlessConfig();
+  if (!isModalServerlessUrl(eff.brainUrl) && !isModalServerlessUrl(eff.voiceUrl)) {
     clearWakePending();
     return null;
   }
@@ -728,15 +813,14 @@ export function resumeModalWakeIfNeeded(): Promise<ModalRuntimeStatus> | null {
  * (LiveOverlay). Po zamknięciu LiveOverlay pingi ustają → Modal usypia po 60 s za $0.
  */
 export async function keepModalWarmOnce(fetchImpl: typeof fetch = fetch): Promise<boolean> {
-  const s = store.settings;
-  const hasBrain = isModalServerlessUrl(s.modalUrl);
-  const hasVoice = isModalServerlessUrl(s.modalVoiceUrl);
+  const eff = resolveEffectiveModalServerlessConfig();
+  const hasBrain = isModalServerlessUrl(eff.brainUrl);
+  const hasVoice = isModalServerlessUrl(eff.voiceUrl);
   if (!hasBrain && !hasVoice) return false;
-  const token = getModalToken();
   const probe = await probeModalOnce({
-    rawBrain: s.modalUrl || "",
-    rawVoice: s.modalVoiceUrl || "",
-    token,
+    rawBrain: eff.brainUrl,
+    rawVoice: eff.voiceUrl,
+    token: eff.token,
     timeoutMs: 8_000,
     doFetch: fetchImpl,
   });

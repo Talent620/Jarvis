@@ -7,10 +7,12 @@ import { WEBLLM_MODELS, WEBLLM_DEFAULT_MODEL } from "../webllm";
 import { appTokenHeader } from "../http";
 import { store } from "../store";
 import { PROFILE_LIST, providerCandidatesByPrefix } from "../autocore/catalog";
-import { isColabEndpointUrl } from "../providerNames";
+import { isColabEndpointUrl, isModalServerlessUrl, getReportedColabConnState } from "../providerNames";
+import { readModalServerlessBackup } from "../modalVoice";
 import type { AskCtx, Msg, ProviderId, ProviderMeta, FallbackReasonKind } from "./types";
 
 export const MODAL_DEFAULT_MODEL = "Qwen/Qwen3-32B-AWQ";
+const MODAL_BACKUP_DEFAULT_MODEL = "Qwen/Qwen2.5-72B-Instruct-AWQ";
 
 /** Pure: znormalizuj adres Modal Brain do pełnego endpointu OpenAI /v1/chat/completions. */
 export function normalizeModalEndpoint(raw: string): string {
@@ -35,25 +37,62 @@ export function isModalReady(s = store.settings): boolean {
 
 // Modal Brain — dedykowany serverless vLLM na Modal (L4 / A10G / A100-80GB, deploy/modal_brain.py)
 // oraz bezpośrednie tunele Google Colab GPU (*.trycloudflare.com / ngrok).
-function askModal(ctx: AskCtx) {
+async function askModal(ctx: AskCtx) {
   const s = store.settings;
   let useCtx = ctx;
   if (s.ollamaNoThink !== false || ctx.reasoningProfile === "minimal") {
     const h = injectNoThink(ctx.history, ctx.model);
     if (h !== ctx.history) useCtx = { ...ctx, history: h };
   }
+  const backup = readModalServerlessBackup();
+  const hasModalBackup = Boolean(
+    backup &&
+    isModalServerlessUrl(backup.modalUrl) &&
+    String(backup.modalKey || "").trim(),
+  );
+  const callModalBackup = () => {
+    const backupEndpoint = normalizeModalEndpoint(backup!.modalUrl);
+    const backupModel =
+      backup!.model && backup!.model !== "auto" ? backup!.model : MODAL_BACKUP_DEFAULT_MODEL;
+    const backupKey = String(backup!.modalKey || "").trim();
+    const shouldSuppressThink = s.ollamaNoThink !== false || ctx.reasoningProfile === "minimal";
+    const backupHistory = shouldSuppressThink ? injectNoThink(ctx.history, backupModel) : ctx.history;
+    const extraBody =
+      shouldSuppressThink && /qwen3/i.test(backupModel)
+        ? { chat_template_kwargs: { enable_thinking: false } }
+        : undefined;
+    return makeOpenAICompatible(backupEndpoint, extraBody ? { extraBody } : {})({
+      ...ctx,
+      history: backupHistory,
+      model: backupModel,
+      apiKey: backupKey,
+      proxyUrl: undefined,
+    });
+  };
+
   const endpoint = normalizeModalEndpoint(s.modalUrl || "");
   if (endpoint) {
     const directColab = isColabEndpointUrl(endpoint);
-    return makeOpenAICompatible(endpoint)(directColab ? { ...useCtx, proxyUrl: undefined } : useCtx);
+    if (directColab && hasModalBackup && getReportedColabConnState() === "offline") {
+      return await callModalBackup();
+    }
+    try {
+      return await makeOpenAICompatible(endpoint)(directColab ? { ...useCtx, proxyUrl: undefined } : useCtx);
+    } catch (err) {
+      if (directColab && hasModalBackup && !ctx.signal?.aborted) {
+        return await callModalBackup();
+      }
+      throw err;
+    }
+  }
+  if (hasModalBackup) {
+    return await callModalBackup();
   }
   if (useCtx.proxyUrl) {
     const proxyEndpoint = `${useCtx.proxyUrl.replace(/\/+$/, "")}/modal`;
     return makeOpenAICompatible(proxyEndpoint, { extraHeaders: appTokenHeader() })({ ...useCtx, proxyUrl: undefined });
   }
-  return Promise.reject(
-    new Error("Brak adresu Modal Brain — wpisz URL https://…modal.run/v1 w ⚙ → Mózg (lub skonfiguruj BFF)."),
-  );
+  throw new Error("Brak adresu Modal Brain — wpisz URL https://…modal.run/v1 w ⚙ → Mózg (lub skonfiguruj BFF).");
 }
 
 // Tylko modele „rozumujące" rozumieją dyrektywę /no_think — dla gemma/llama to zbędny token.

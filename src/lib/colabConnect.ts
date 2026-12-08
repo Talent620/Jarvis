@@ -17,6 +17,7 @@ import {
 } from "./jarvisLiveClient";
 import { extractColabPairingUrl } from "./intents";
 import { getColabUsageSummary, recordColabHealthSample, setColabLiveSnapshot } from "./colabTelemetry";
+import { setReportedColabConnState } from "./providerNames";
 import { getModalStatus, isModalServerlessUrl } from "./modalControl";
 import {
   clearModalServerlessBackup,
@@ -114,6 +115,7 @@ function notify(): void {
 
 function setRuntimeStatus(next: ColabRuntimeStatus): ColabRuntimeStatus {
   runtimeStatus = next;
+  setReportedColabConnState(next.state);
   setColabLiveSnapshot({
     configured: next.configured,
     state: next.state,
@@ -200,6 +202,7 @@ export function getColabStatus(): ColabRuntimeStatus {
   const configured = isColabConfigured();
   if (!configured && runtimeStatus.configured && runtimeStatus.state !== "checking") {
     runtimeStatus = { configured: false, state: "disconnected" };
+    setReportedColabConnState("disconnected");
   }
   return {
     ...runtimeStatus,
