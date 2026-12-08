@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-08T15:24:22.437Z",
+  "taskId": "autonomous-live-modal-colab-resilience",
+  "agent": "antigravity",
+  "branch": "feat/autonomous-live-modal-colab-resilience",
+  "startCommit": "00157178f78830ee4b82af2d43c4b51fa17bdbaa",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Wdrożono pełną koegzystencję i automatyczny failover Modal 72B w Rozmowie na żywo (brak ukrywania *.modal.run po nadpisaniu modalUrl przez tunel Colab), przyspieszono bezprzeglądarkowy start Colab (JARVIS_HEADLESS=1) przez priorytet pre-kwantyzowanych modeli 4-bit AWQ (72B/32B/14B) i pojedynczą instalację pakietów, dodano samoleczenie sesji MCP i automatyczne przedłużanie oczekiwania gdy zdalny PID serwera żyje, oraz uproszczono kartę Colab (auto-ochrona 45 min bez wymuszania ręcznej stawki CU/h).",
+  "changedFiles": [
+    "JARVIS_COLAB_LIVE_PHONE.ipynb",
+    "electron/colab-auto.cjs",
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "project-memory/reports/test.json",
+    "roject-memory/CURRENT_STATE.json",
+    "src/App.tsx",
+    "src/components/ColabAutoControlCard.tsx",
+    "src/components/LiveOverlay.tsx",
+    "src/lib/colabAutoLauncher.ts",
+    "src/lib/colabConnect.ts",
+    "src/lib/modalControl.ts",
+    "src/lib/providerNames.ts",
+    "src/lib/providers/registry.ts",
+    "tests/autonomousLiveAndColabResilience.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "node scripts/sync-project-state.mjs --run secret-scan,lint,build",
+      "exitCode": 0
+    },
+    {
+      "command": "node scripts/sync-project-state.mjs --run test",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "PASS",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "28477811315e3b37ceba9d27ad52507382604a97",
+      "reportDigest": "ccf2368a2033c9e0eb53ebe3b017a56b3d35f57740cad501711649212c939608",
+      "finishedAt": "2026-12-08T15:14:44.388Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "28477811315e3b37ceba9d27ad52507382604a97",
+      "reportDigest": "e80576d7510675db30f9df7cd323fa3ee1e1bed1da91507d5f855e5efe975b0a",
+      "finishedAt": "2026-12-08T15:15:18.435Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · ✖ 1 problem (0 errors, 1 warning)"
+    },
+    {
+      "check": "test",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "28477811315e3b37ceba9d27ad52507382604a97",
+      "reportDigest": "88d601a85f52287ecdb89ac176ed642fcdafe41df24bd96c01795a24724891df",
+      "finishedAt": "2026-12-08T15:24:05.419Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Test Files  435 passed (435) · Tests  3694 passed (3694)"
+    },
+    {
+      "check": "build",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "28477811315e3b37ceba9d27ad52507382604a97",
+      "reportDigest": "7c3df71cb6bf25f3268a8e6595fb410bbadb589719897227096257a154daf7da",
+      "finishedAt": "2026-12-08T15:16:20.098Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · built in 20.06s"
+    }
+  ],
+  "problems": [
+    "Bezprzeglądarkowy start Colab zatrzymywał się na 82% i kończył błędem timeoutu po 6 min podczas pobierania 48-70 GB wag BF16 i instalacji vLLM, a nadpisanie modalUrl przez tunel Colab blokowało dostęp do zapisanego Modal 72B w LiveOverlay i askModal."
+  ],
+  "hypotheses": [],
+  "nextStep": "Po akceptacji właściciela scalić PR do main i opublikować zaktualizowane paczki Ubuntu (.deb/.AppImage) oraz Android (.apk).",
+  "relatedDecisions": [],
+  "redactions": 0
+}
