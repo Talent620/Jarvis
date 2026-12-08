@@ -44,6 +44,12 @@ export interface NativeUpdateDownloadResult {
   message: string;
 }
 
+export function getLinuxInstallKind(): "appimage" | "deb" | "source" {
+  const kind = desktop()?.linuxInstallKind;
+  if (kind === "deb" || kind === "appimage" || kind === "source") return kind;
+  return "appimage";
+}
+
 export function platform(): Plat {
   const p = Capacitor.getPlatform?.();
   if (p === "ios") return "ios";
@@ -74,6 +80,9 @@ export function downloadUrl(p: Plat = platform()): string {
   // iOS nie ma instalowalnego pliku w wydaniach (instalacja przez App Store / sideload) —
   // kierujemy do strony wydań z instrukcją zamiast do nieistniejącego .ipa.
   if (p === "ios") return `https://github.com/${REPO}/releases/latest`;
+  if (p === "linux" && getLinuxInstallKind() === "deb") {
+    return `https://github.com/${REPO}/releases/download/latest/JARVIS.deb`;
+  }
   return `https://github.com/${REPO}/releases/download/latest/${ASSET[p]}`;
 }
 
@@ -228,8 +237,10 @@ export function buildDownloadsCatalog(
 ): UpdateAssetItem[] {
   const find = (name: string) => assets.find((a) => a.name === name && isTrustedReleaseUrl(a.browser_download_url));
   const out: UpdateAssetItem[] = [];
-
+  const deb = find("JARVIS.deb");
   const appImage = find("JARVIS.AppImage");
+  const preferDeb = activePlatform === "linux" && getLinuxInstallKind() === "deb" && Boolean(deb?.browser_download_url);
+
   if (appImage?.browser_download_url) {
     out.push({
       id: "ubuntu-appimage",
@@ -239,12 +250,11 @@ export function buildDownloadsCatalog(
       url: appImage.browser_download_url,
       size: appImage.size,
       sha256: activePlatform === "linux" ? manifestData?.sha256 : undefined,
-      recommended: activePlatform === "linux",
+      recommended: activePlatform === "linux" && !preferDeb,
       note: "Przenośny pakiet Linux — bez instalacji (w Electronie automatyczne chmod +x).",
     });
   }
 
-  const deb = find("JARVIS.deb");
   if (deb?.browser_download_url) {
     out.push({
       id: "ubuntu-deb",
@@ -254,6 +264,7 @@ export function buildDownloadsCatalog(
       url: deb.browser_download_url,
       size: deb.size,
       sha256: activePlatform === "linux" ? manifestData?.debSha256 : undefined,
+      recommended: preferDeb,
       note: "Natywny pakiet systemowy Ubuntu (sudo apt install ./JARVIS.deb).",
     });
   }
@@ -356,7 +367,11 @@ export async function checkForUpdate(opts?: { force?: boolean }): Promise<Update
     }
 
     const assets: RawReleaseAsset[] = Array.isArray(d.assets) ? d.assets : [];
-    if (p === "linux" && !assets.some((a) => a.name === ASSET.linux) && !assets.some((a) => a.name === MANIFEST.linux)) {
+    if (
+      p === "linux" &&
+      !assets.some((a) => a.name === ASSET.linux || a.name === "JARVIS.deb") &&
+      !assets.some((a) => a.name === MANIFEST.linux)
+    ) {
       return { error: "W wydaniu nie ma jeszcze aktualizacji dla Linuksa." };
     }
     let latestISO = "";
@@ -416,10 +431,13 @@ export async function checkForUpdate(opts?: { force?: boolean }): Promise<Update
       }
     }
 
+    const preferDeb = p === "linux" && getLinuxInstallKind() === "deb";
     const primaryAsset =
       p === "android"
         ? (assets.find((a) => a.name === "jarvis-apex-v4.apk") || assets.find((a) => a.name === ASSET.android))
-        : assets.find((a) => a.name === ASSET[p]);
+        : preferDeb
+          ? (assets.find((a) => a.name === "JARVIS.deb") || assets.find((a) => a.name === ASSET.linux))
+          : assets.find((a) => a.name === ASSET[p]);
     if (!latestISO) {
       latestISO = primaryAsset?.updated_at || d.published_at || "";
     }
@@ -427,7 +445,12 @@ export async function checkForUpdate(opts?: { force?: boolean }): Promise<Update
     const checkedAt = Date.now();
     try { localStorage.setItem("jarvis.update.lastCheck", String(checkedAt)); } catch { /* storage może być wyłączony */ }
     const downloads = buildDownloadsCatalog(assets, p, manifestJson);
-    const primarySha = p === "android" ? manifestJson?.apkSha256 : manifestJson?.sha256;
+    const primarySha =
+      p === "android"
+        ? manifestJson?.apkSha256
+        : primaryAsset?.name === "JARVIS.deb"
+          ? (manifestJson?.debSha256 || manifestJson?.sha256)
+          : manifestJson?.sha256;
     const safePrimaryUrl = isTrustedReleaseUrl(primaryAsset?.browser_download_url) ? primaryAsset!.browser_download_url! : downloadUrl(p);
     const safeHtmlUrl = isTrustedReleaseUrl(d.html_url) ? d.html_url : releasePageUrl("latest");
     const rawBody = typeof d.body === "string" ? d.body.trim().slice(0, 2000) : "";
@@ -500,6 +523,7 @@ export async function rollbackUpdateToPreviousVersion(opts: { restartNow?: boole
 export async function installVerifiedDebWithUserConfirmation(
   filePath: string,
   confirmedByUser: boolean,
+  opts: { restartNow?: boolean } = {},
 ): Promise<UpdateApplyResult> {
   if (!confirmedByUser) {
     return { ok: false, message: "Instalacja pakietu .deb wymaga jawnego potwierdzenia użytkownika." };
@@ -509,14 +533,77 @@ export async function installVerifiedDebWithUserConfirmation(
     return { ok: false, message: "Instalacja pakietu .deb działa wyłącznie w natywnej aplikacji desktopowej Linux/Ubuntu." };
   }
   try {
-    const res = await d.installDebUpdate({ filePath, confirmedByUser: true });
+    const res = await d.installDebUpdate({
+      filePath,
+      confirmedByUser: true,
+      restartNow: opts.restartNow ?? true,
+    });
     if (!res.ok) {
       return { ok: false, message: res.error || "Nie udało się zainstalować pakietu .deb." };
     }
-    return { ok: true, message: "Pakiet .deb został zweryfikowany i zainstalowany pomyślnie." };
+    if (res.deferredInTerminal) {
+      return {
+        ok: true,
+        message: "Otwarto okno terminala w celu instalacji pakietu .deb — potwierdź hasłem sudo.",
+      };
+    }
+    return {
+      ok: true,
+      message: res.restarting
+        ? "Pakiet .deb zainstalowany pomyślnie — uruchamiam zaktualizowanego JARVISA…"
+        : "Pakiet .deb został zweryfikowany i zainstalowany pomyślnie.",
+    };
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message : String(e) };
   }
+}
+
+/** Zainstaluj i uruchom pobrany plik aktualizacji desktopowej (.deb z potwierdzeniem / .AppImage / .exe). */
+export async function installDownloadedDesktopFile(
+  filePath: string,
+  opts: { filename?: string; restartNow?: boolean; skipConfirm?: boolean } = {},
+): Promise<UpdateApplyResult> {
+  if (!filePath) {
+    return { ok: false, message: "Brak ścieżki pobranego pliku aktualizacji." };
+  }
+  const restartNow = opts.restartNow ?? true;
+  if (/\.deb$/i.test(filePath)) {
+    if (!opts.skipConfirm) {
+      const confirmed =
+        typeof window === "undefined"
+          ? false
+          : window.confirm(
+              `Zainstalować zweryfikowany pakiet systemowy ${opts.filename || "JARVIS.deb"}? Wymaga systemowego okna autoryzacji (Polkit) i zrestartuje aplikację.`,
+            );
+      if (!confirmed) {
+        return { ok: false, message: "Anulowano instalację pakietu .deb." };
+      }
+    }
+    return installVerifiedDebWithUserConfirmation(filePath, true, { restartNow });
+  }
+  const d = desktop();
+  if (d?.applyDesktopUpdate) {
+    const r = await d.applyDesktopUpdate({ filePath, restartNow });
+    if (!r.ok) {
+      return { ok: false, message: r.error || "Nie udało się uruchomić pobranej aktualizacji." };
+    }
+    return {
+      ok: true,
+      message: r.mode === "appimage-inplace"
+        ? (r.restarting ? "Podmieniono AppImage — uruchamiam nową wersję JARVISA…" : "Podmieniono AppImage w tle.")
+        : r.restarting
+          ? "Uruchamiam nową wersję JARVISA…"
+          : "Uruchamiam pobrany instalator aktualizacji…",
+    };
+  }
+  if (d?.openDownloadedUpdate) {
+    const r = await d.openDownloadedUpdate(filePath);
+    if (r.ok) {
+      return { ok: true, message: r.restarting ? "Uruchamiam nową wersję JARVISA…" : "Uruchamiam pobrany instalator…" };
+    }
+    return { ok: false, message: r.error || "Nie udało się uruchomić instalatora." };
+  }
+  return { ok: false, message: "Brak wsparcia natywnego instalatora w tej sesji." };
 }
 
 /** Pobierz instalator natywnie w Electronie (pasek postępu + SHA256 + auto chmod +x na Ubuntu). */

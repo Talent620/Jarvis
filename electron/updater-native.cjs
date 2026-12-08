@@ -404,9 +404,18 @@ async function resolveManifestSha256ForAsset(assetUrl, opts = {}) {
     }
     const manifestUrl = `https://github.com/Talent620/Jarvis/releases/download/${tag}/${manifestName}`;
     const res = await fetchAllowedReleaseJson(manifestUrl, opts);
-    if (!res.ok || !res.data || typeof res.data !== "object") return "";
-    const val = String(res.data[field] || "").trim().toLowerCase();
-    return /^[0-9a-f]{64}$/.test(val) ? val : "";
+    if (res.ok && res.data && typeof res.data === "object") {
+      const val = String(res.data[field] || "").trim().toLowerCase();
+      if (/^[0-9a-f]{64}$/.test(val)) return val;
+    }
+    const apiUrl = `https://api.github.com/repos/Talent620/Jarvis/releases/tags/${tag}`;
+    const apiRes = await fetchAllowedReleaseJson(apiUrl, opts);
+    if (apiRes.ok && apiRes.data && Array.isArray(apiRes.data.assets)) {
+      const matched = apiRes.data.assets.find((a) => String(a && a.name ? a.name : "").toLowerCase() === lower);
+      const digestMatch = String((matched && matched.digest) || "").trim().match(/^sha256:([0-9a-f]{64})$/i);
+      if (digestMatch) return digestMatch[1].toLowerCase();
+    }
+    return "";
   } catch {
     return "";
   }
@@ -602,6 +611,113 @@ function rollbackAppImageInPlace({
   }
 }
 
+function detectLinuxInstallKind({
+  platform = process.platform,
+  env = process.env,
+  execPath = process.execPath,
+  isPackaged = false,
+  rootDir = "",
+  fsMod = fs,
+} = {}) {
+  if (platform !== "linux") return "none";
+  const appImg = env && env.APPIMAGE ? String(env.APPIMAGE).trim() : "";
+  if (appImg && /\.AppImage$/i.test(appImg)) return "appimage";
+  const execStr = String(execPath || "").trim();
+  if (
+    !isPackaged &&
+    ((rootDir && fsMod.existsSync(path.join(rootDir, ".git"))) ||
+      /node_modules[\\/]+electron/i.test(execStr))
+  ) {
+    return "source";
+  }
+  if (
+    isPackaged ||
+    /^\/(?:opt\/JARVIS|usr\/(?:lib|bin|local))/i.test(execStr) ||
+    fsMod.existsSync("/opt/JARVIS/jarvis")
+  ) {
+    return "deb";
+  }
+  return "appimage";
+}
+
+function buildLinuxAppImageLaunchSpec(
+  appImagePath,
+  { env = process.env, fsMod = fs } = {},
+) {
+  const cleanEnv = { ...(env || {}) };
+  delete cleanEnv.APPIMAGE;
+  delete cleanEnv.APPDIR;
+  delete cleanEnv.OWD;
+  delete cleanEnv.ARGV0;
+  cleanEnv.JARVIS_UPDATING_WAIT_LOCK = "1";
+
+  const args = [];
+  const fusePaths = [
+    "/lib/x86_64-linux-gnu/libfuse.so.2",
+    "/usr/lib/x86_64-linux-gnu/libfuse.so.2",
+    "/lib64/libfuse.so.2",
+    "/usr/lib/libfuse.so.2",
+    "/lib/aarch64-linux-gnu/libfuse.so.2",
+    "/usr/lib/aarch64-linux-gnu/libfuse.so.2",
+  ];
+  const hasLibFuse2 = fusePaths.some((p) => {
+    try {
+      return fsMod.existsSync(p);
+    } catch {
+      return false;
+    }
+  });
+  if (!hasLibFuse2) {
+    cleanEnv.APPIMAGE_EXTRACT_AND_RUN = "1";
+    args.push("--appimage-extract-and-run");
+  }
+
+  let restrictUserNs = false;
+  try {
+    const val = String(
+      fsMod.readFileSync("/proc/sys/kernel/apparmor_restrict_unprivileged_userns", "utf8"),
+    ).trim();
+    if (val === "1") restrictUserNs = true;
+  } catch {
+    /* ignore */
+  }
+  if (!restrictUserNs) {
+    try {
+      const cloneVal = String(
+        fsMod.readFileSync("/proc/sys/kernel/unprivileged_userns_clone", "utf8"),
+      ).trim();
+      if (cloneVal === "0") restrictUserNs = true;
+    } catch {
+      /* ignore */
+    }
+  }
+  if (restrictUserNs) {
+    args.push("--no-sandbox");
+  }
+
+  args.push("--jarvis-relaunch");
+  return {
+    command: path.resolve(String(appImagePath || "")),
+    args,
+    env: cleanEnv,
+  };
+}
+
+function findExecutableOnPath(cmd, env = process.env, fsMod = fs) {
+  const rawPath = String((env && env.PATH) || "/usr/local/bin:/usr/bin:/bin");
+  for (const dir of rawPath.split(path.delimiter)) {
+    if (!dir) continue;
+    const candidate = path.join(dir, cmd);
+    try {
+      fsMod.accessSync(candidate, fsMod.constants ? fsMod.constants.X_OK : 1);
+      return candidate;
+    } catch {
+      /* continue */
+    }
+  }
+  return "";
+}
+
 function installDebPackageConfirmed({
   debPath,
   expectedSha256,
@@ -641,31 +757,122 @@ function installDebPackageConfirmed({
     }
   }
 
+  const isCancelledMsg = (msg, errObj) =>
+    /dismissed|canceled|cancelled|not authorized|authorization failed/i.test(String(msg || "")) ||
+    (errObj && (errObj.code === 126 || errObj.status === 126));
+  const isNoAgentErr = (msg, errObj) =>
+    Boolean(
+      (errObj && (errObj.code === "ENOENT" || errObj.code === 127 || errObj.status === 127)) ||
+      /no authentication agent|polkit|pkexec.*not found|not found: pkexec/i.test(String(msg || "")),
+    );
+
   const runExecFile = execFileFn || require("node:child_process").execFile;
   return new Promise((resolve) => {
+    const runDpkgFallback = () => {
+      runExecFile(
+        "pkexec",
+        ["dpkg", "-i", resolved],
+        { timeout: 180_000, windowsHide: true },
+        (dpkgErr, dpkgStdout, dpkgStderr) => {
+          if (!dpkgErr) {
+            resolve({
+              ok: true,
+              mode: "deb-pkexec-dpkg",
+              installedPath: resolved,
+              output: String(dpkgStdout || "").trim().slice(-400),
+            });
+            return;
+          }
+          const dpkgMsg = String(dpkgStderr || dpkgErr.message || "Nie udało się zainstalować pakietu .deb przez dpkg.").trim();
+          const cancelled = isCancelledMsg(dpkgMsg, dpkgErr);
+          resolve({
+            ok: false,
+            cancelledByUser: cancelled,
+            error: cancelled
+              ? "Instalacja pakietu .deb przerwana lub odrzucona w systemowym oknie autoryzacji."
+              : dpkgMsg.slice(0, 320),
+          });
+        },
+      );
+    };
+
     runExecFile(
       "pkexec",
       ["apt-get", "install", "-y", resolved],
       { timeout: 180_000, windowsHide: true },
       (err, stdout, stderr) => {
         if (!err) {
+          const outText = String(stdout || "").trim();
+          if (/\b0 (?:upgraded|aktualizowanych),\s*0 (?:newly installed|nowo instalowanych)/i.test(outText)) {
+            runDpkgFallback();
+            return;
+          }
           resolve({
             ok: true,
             mode: "deb-pkexec",
             installedPath: resolved,
-            output: String(stdout || "").trim().slice(-400),
+            output: outText.slice(-400),
           });
-        } else {
-          const msg = String(stderr || err.message || "Nie udało się zainstalować pakietu .deb.").trim();
-          const cancelled = /dismissed|canceled|cancelled|not authorized|126|127/i.test(msg);
+          return;
+        }
+        const msg = String(stderr || err.message || "Nie udało się zainstalować pakietu .deb.").trim();
+        if (isCancelledMsg(msg, err)) {
           resolve({
             ok: false,
-            cancelledByUser: cancelled,
-            error: cancelled
-              ? "Instalacja pakietu .deb przerwana lub odrzucona w systemowym oknie autoryzacji."
-              : msg.slice(0, 320),
+            cancelledByUser: true,
+            error: "Instalacja pakietu .deb przerwana lub odrzucona w systemowym oknie autoryzacji.",
           });
+          return;
         }
+        if (isNoAgentErr(msg, err)) {
+          if (!execFileFn) {
+            try {
+              const tmpDeb = path.join(
+                require("node:os").tmpdir(),
+                `jarvis-update-${process.pid}-${Date.now()}.deb`,
+              );
+              fs.copyFileSync(resolved, tmpDeb);
+              fs.chmodSync(tmpDeb, 0o644);
+              if (verifyFileSha256(tmpDeb, expectedSha256)) {
+                const { spawn } = require("node:child_process");
+                const shellCmd = 'echo "Instalacja aktualizacji JARVIS (.deb)..."; sudo dpkg -i "$1" || sudo apt-get install -f -y; echo "Gotowe! Uruchom ponownie JARVIS."; sleep 2';
+                const terminals = [
+                  ["x-terminal-emulator", ["-e", "sh", "-c", shellCmd, "_", tmpDeb]],
+                  ["gnome-terminal", ["--", "sh", "-c", shellCmd, "_", tmpDeb]],
+                  ["xfce4-terminal", ["-x", "sh", "-c", shellCmd, "_", tmpDeb]],
+                  ["konsole", ["-e", "sh", "-c", shellCmd, "_", tmpDeb]],
+                  ["xterm", ["-e", "sh", "-c", shellCmd, "_", tmpDeb]],
+                ];
+                for (const [termBin, termArgs] of terminals) {
+                  const binPath = findExecutableOnPath(termBin);
+                  if (!binPath) continue;
+                  try {
+                    const child = spawn(binPath, termArgs, { detached: true, stdio: "ignore" });
+                    child.unref();
+                    resolve({
+                      ok: true,
+                      mode: "deb-terminal-sudo",
+                      deferredInTerminal: true,
+                      installedPath: resolved,
+                    });
+                    return;
+                  } catch {
+                    /* try next terminal */
+                  }
+                }
+              }
+            } catch {
+              /* fall through to instruction */
+            }
+          }
+          resolve({
+            ok: false,
+            cancelledByUser: false,
+            error: `Brak aktywnego agenta Polkit (pkexec). Zainstaluj w terminalu: sudo dpkg -i "${resolved}"`,
+          });
+          return;
+        }
+        runDpkgFallback();
       },
     );
   });
@@ -681,6 +888,8 @@ module.exports = {
   fetchAllowedReleaseJson,
   resolveManifestSha256ForAsset,
   verifyFileSha256,
+  detectLinuxInstallKind,
+  buildLinuxAppImageLaunchSpec,
   installAppImageInPlace,
   getAppImageRollbackInfo,
   rollbackAppImageInPlace,

@@ -26,6 +26,8 @@ const {
   fetchAllowedReleaseJson,
   resolveManifestSha256ForAsset,
   verifyFileSha256,
+  detectLinuxInstallKind,
+  buildLinuxAppImageLaunchSpec,
   installAppImageInPlace,
   getAppImageRollbackInfo,
   rollbackAppImageInPlace,
@@ -100,7 +102,30 @@ let forgeManager = null;
 let liveManager = null;
 let stdioMcp = null;
 let closingStdioMcp = false;
+let isQuittingForUpdate = false;
 let agyK53Manager = null;
+
+function resolveDebInstalledBinary() {
+  if (fs.existsSync("/opt/JARVIS/jarvis")) return "/opt/JARVIS/jarvis";
+  if (fs.existsSync("/usr/bin/jarvis")) return "/usr/bin/jarvis";
+  return process.execPath;
+}
+
+function relaunchIntoUpdatedBinary(command, args = [], env = process.env) {
+  isQuittingForUpdate = true;
+  try { app.releaseSingleInstanceLock(); } catch { /* ignore */ }
+  const childEnv = { ...(env || {}), JARVIS_UPDATING_WAIT_LOCK: "1" };
+  const finalArgs = Array.isArray(args) && args.includes("--jarvis-relaunch")
+    ? args
+    : [...(Array.isArray(args) ? args : []), "--jarvis-relaunch"];
+  const child = spawn(command, finalArgs, { detached: true, stdio: "ignore", env: childEnv });
+  child.unref();
+  setTimeout(() => {
+    try { app.quit(); } catch { /* ignore */ }
+    const hardExit = setTimeout(() => process.exit(0), 1000);
+    if (typeof hardExit.unref === "function") hardExit.unref();
+  }, 120);
+}
 
 function getAgyK53Manager() {
   if (!agyK53Manager) {
@@ -741,7 +766,11 @@ function registerDesktopControl() {
       && process.env.APPIMAGE
       && /\.AppImage$/i.test(process.env.APPIMAGE),
     );
-    return dl && dl.ok ? { ...dl, canInPlaceAppImage } : dl;
+    const linuxInstallKind = detectLinuxInstallKind({
+      isPackaged: app.isPackaged,
+      rootDir: path.resolve(__dirname, ".."),
+    });
+    return dl && dl.ok ? { ...dl, canInPlaceAppImage, linuxInstallKind } : dl;
   });
   ipcMain.handle("jarvis:update-open-file", async (event, rawPath) => {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
@@ -763,9 +792,16 @@ function registerDesktopControl() {
     try {
       if (process.platform === "linux" && /\.AppImage$/i.test(target)) {
         try { fs.chmodSync(target, 0o755); } catch { /* ignore */ }
-        const child = spawn(target, [], { detached: true, stdio: "ignore" });
-        child.unref();
-        return { ok: true };
+        const spec = buildLinuxAppImageLaunchSpec(target);
+        relaunchIntoUpdatedBinary(spec.command, spec.args, spec.env);
+        return { ok: true, restarting: true };
+      }
+      if (process.platform === "linux" && /\.deb$/i.test(target)) {
+        return {
+          ok: false,
+          requiresDebConfirm: true,
+          error: "Pakiet .deb wymaga potwierdzenia instalacji systemowej — kliknij „Zainstaluj .deb”.",
+        };
       }
       const errMsg = await shell.openPath(target);
       if (errMsg) return { ok: false, error: errMsg };
@@ -791,22 +827,35 @@ function registerDesktopControl() {
     }
     const activeAppImage = String(process.env.APPIMAGE || "").trim();
     if (process.platform === "linux" && activeAppImage && /\.AppImage$/i.test(activeAppImage) && /\.AppImage$/i.test(target)) {
-      const applied = installAppImageInPlace({
+      let applied = installAppImageInPlace({
         downloadedPath: target,
         expectedSha256: expectedHash,
         targetAppImagePath: activeAppImage,
       });
+      if (!applied.ok && restartNow && /uprawnień zapisu|EACCES|EPERM/i.test(String(applied.error || ""))) {
+        if (!verifyFileSha256(target, expectedHash)) {
+          return { ok: false, error: "Weryfikacja SHA256 przed podmianą AppImage nie powiodła się." };
+        }
+        const resolvedActive = path.resolve(activeAppImage);
+        const { execFile } = require("node:child_process");
+        const privRes = await new Promise((resolvePriv) => {
+          execFile(
+            "pkexec",
+            ["install", "-m", "0755", target, resolvedActive],
+            { timeout: 120_000, windowsHide: true },
+            (privErr, _out, privStderr) => {
+              if (!privErr) resolvePriv({ ok: true, updatedPath: resolvedActive, backupPath: "" });
+              else resolvePriv({ ok: false, error: String(privStderr || privErr.message || "Nie udało się skopiować AppImage z uprawnieniami administratora.").trim() });
+            },
+          );
+        });
+        applied = privRes;
+      }
       if (!applied.ok) return applied;
       if (restartNow) {
         try {
-          const cleanEnv = { ...process.env };
-          delete cleanEnv.APPIMAGE;
-          delete cleanEnv.APPDIR;
-          delete cleanEnv.OWD;
-          delete cleanEnv.ARGV0;
-          const child = spawn(applied.updatedPath, [], { detached: true, stdio: "ignore", env: cleanEnv });
-          child.unref();
-          setTimeout(() => app.quit(), 150);
+          const spec = buildLinuxAppImageLaunchSpec(applied.updatedPath);
+          relaunchIntoUpdatedBinary(spec.command, spec.args, spec.env);
         } catch (err) {
           return { ok: false, error: `Podmieniono AppImage, ale nie udało się zrestartować: ${err && err.message ? err.message : String(err)}` };
         }
@@ -823,12 +872,27 @@ function registerDesktopControl() {
       try {
         if (process.platform === "linux" && /\.AppImage$/i.test(target)) {
           try { fs.chmodSync(target, 0o755); } catch { /* ignore */ }
-          const child = spawn(target, [], { detached: true, stdio: "ignore" });
-          child.unref();
-        } else {
-          const errMsg = await shell.openPath(target);
-          if (errMsg) return { ok: false, error: errMsg };
+          const spec = buildLinuxAppImageLaunchSpec(target);
+          relaunchIntoUpdatedBinary(spec.command, spec.args, spec.env);
+          return { ok: true, mode: "appimage-launched", restarting: true };
         }
+        if (process.platform === "linux" && /\.deb$/i.test(target)) {
+          if (!(payload && payload.confirmedByUser === true)) {
+            return { ok: false, requiresDebConfirm: true, error: "Instalacja pakietu .deb wymaga potwierdzenia użytkownika." };
+          }
+          const debRes = await installDebPackageConfirmed({
+            debPath: target,
+            expectedSha256: expectedHash,
+            confirmedByUser: true,
+          });
+          if (debRes && debRes.ok && !debRes.deferredInTerminal) {
+            relaunchIntoUpdatedBinary(resolveDebInstalledBinary(), [], process.env);
+            return { ...debRes, restarting: true };
+          }
+          return debRes;
+        }
+        const errMsg = await shell.openPath(target);
+        if (errMsg) return { ok: false, error: errMsg };
         return { ok: true, mode: "installer-launched", restarting: false };
       } catch (e) {
         return { ok: false, error: e && e.message ? e.message : String(e) };
@@ -847,14 +911,8 @@ function registerDesktopControl() {
     if (!res.ok) return res;
     if (restartNow && res.restoredPath) {
       try {
-        const cleanEnv = { ...process.env };
-        delete cleanEnv.APPIMAGE;
-        delete cleanEnv.APPDIR;
-        delete cleanEnv.OWD;
-        delete cleanEnv.ARGV0;
-        const child = spawn(res.restoredPath, [], { detached: true, stdio: "ignore", env: cleanEnv });
-        child.unref();
-        setTimeout(() => app.quit(), 150);
+        const spec = buildLinuxAppImageLaunchSpec(res.restoredPath);
+        relaunchIntoUpdatedBinary(spec.command, spec.args, spec.env);
       } catch (err) {
         return {
           ok: false,
@@ -882,11 +940,20 @@ function registerDesktopControl() {
     if (!expectedHash) {
       return { ok: false, error: "Brak zweryfikowanej sumy SHA256 dla pakietu .deb." };
     }
-    return installDebPackageConfirmed({
+    const debRes = await installDebPackageConfirmed({
       debPath: target,
       expectedSha256: expectedHash,
       confirmedByUser,
     });
+    if (debRes && debRes.ok && !debRes.deferredInTerminal && !(payload && payload.restartNow === false)) {
+      try {
+        relaunchIntoUpdatedBinary(resolveDebInstalledBinary(), [], process.env);
+        return { ...debRes, restarting: true };
+      } catch {
+        /* zainstalowano poprawnie, restart opcjonalny */
+      }
+    }
+    return debRes;
   });
   ipcMain.handle("jarvis:update-fetch-json", async (event, rawUrl) => {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
@@ -1567,12 +1634,23 @@ function dispatchDeepLink(rawUrl) {
   }
 }
 
-// Tylko jedna instancja aplikacji.
-const gotLock = app.requestSingleInstanceLock();
+// Tylko jedna instancja aplikacji (z krótkim oczekiwaniem na zwolnienie locka po restarcie aktualizacji).
+let gotLock = app.requestSingleInstanceLock();
+if (
+  !gotLock &&
+  (process.argv.includes("--jarvis-relaunch") || process.env.JARVIS_UPDATING_WAIT_LOCK === "1")
+) {
+  const waitBuf = new Int32Array(new SharedArrayBuffer(4));
+  for (let i = 0; i < 30 && !gotLock; i += 1) {
+    try { Atomics.wait(waitBuf, 0, 0, 200); } catch { /* ignore */ }
+    gotLock = app.requestSingleInstanceLock();
+  }
+}
 if (!gotLock) {
   app.quit();
 } else {
   app.on("second-instance", (_event, argv) => {
+    if (isQuittingForUpdate) return;
     const deepLink = extractDeepLinkFromArgv(argv);
     if (deepLink) {
       dispatchDeepLink(deepLink);
@@ -1814,7 +1892,7 @@ if (!gotLock) {
   });
 
   app.on("before-quit", (event) => {
-    if (!stdioMcp || closingStdioMcp) return;
+    if (isQuittingForUpdate || !stdioMcp || closingStdioMcp) return;
     event.preventDefault();
     closingStdioMcp = true;
     void stdioMcp.closeAll().finally(() => app.quit());

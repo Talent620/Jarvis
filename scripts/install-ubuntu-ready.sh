@@ -14,6 +14,7 @@ REPO_URL="${JARVIS_REPO_URL:-https://github.com/Talent620/Jarvis.git}"
 TARGET_DIR="${JARVIS_DIR:-$HOME/Jarvis}"
 BRANCH="${JARVIS_BRANCH:-main}"
 MODE="source"
+DEB_FILE=""
 AUTO_START=0
 NO_BUILD=0
 NO_SHORTCUT=0
@@ -27,6 +28,7 @@ Usage:
 
 Options:
   --deb             Download and install latest JARVIS.deb from GitHub Releases (verifies SHA-256 when published).
+  --file <path.deb> Install or upgrade JARVIS directly from a local JARVIS.deb file (implies --deb).
   --dir <path>      Target directory for source install (default: $HOME/Jarvis).
   --branch <name>   Git branch to clone/update (default: main).
   --start           Start ./scripts/start-jarvis-live.sh --lan immediately after setup.
@@ -39,6 +41,11 @@ EOF
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --deb) MODE="deb"; shift ;;
+    -f|--file)
+      MODE="deb"
+      DEB_FILE="${2:?Missing path for --file}"
+      shift 2
+      ;;
     --dir)
       TARGET_DIR="${2:?Missing path for --dir}"
       shift 2
@@ -118,39 +125,70 @@ install_colab_cli_best_effort() {
 }
 
 if [[ "$MODE" == "deb" ]]; then
-  echo "🚀 Pobieranie najnowszej paczki JARVIS (.deb) z GitHub Releases..."
-  if ! command -v curl >/dev/null 2>&1; then
-    run_priv apt-get update -qq && run_priv apt-get install -y curl
-  fi
   TMP_DIR="$(mktemp -d)"
+  chmod 755 "$TMP_DIR"
   trap 'rm -rf "$TMP_DIR"' EXIT
-  DEB_URL="https://github.com/Talent620/Jarvis/releases/latest/download/JARVIS.deb"
-  META_URL="https://github.com/Talent620/Jarvis/releases/latest/download/linux.json"
-  curl -fsSL "$DEB_URL" -o "$TMP_DIR/JARVIS.deb"
 
-  if curl -fsSL "$META_URL" -o "$TMP_DIR/linux.json" 2>/dev/null; then
-    EXPECTED_SHA=""
-    if command -v python3 >/dev/null 2>&1; then
-      EXPECTED_SHA="$(python3 -c '
+  if [[ -n "$DEB_FILE" ]]; then
+    if [[ ! -f "$DEB_FILE" ]]; then
+      echo "❌ Plik .deb nie istnieje: $DEB_FILE" >&2
+      exit 1
+    fi
+    cp "$DEB_FILE" "$TMP_DIR/JARVIS.deb"
+    chmod 644 "$TMP_DIR/JARVIS.deb"
+    echo "📦 Używam lokalnej paczki: $DEB_FILE"
+  else
+    echo "🚀 Pobieranie najnowszej paczki JARVIS (.deb) z GitHub Releases..."
+    if ! command -v curl >/dev/null 2>&1; then
+      run_priv apt-get update -qq || true
+      run_priv apt-get install -y curl
+    fi
+    DEB_URL="https://github.com/Talent620/Jarvis/releases/latest/download/JARVIS.deb"
+    META_URL="https://github.com/Talent620/Jarvis/releases/latest/download/linux.json"
+    curl -fsSL "$DEB_URL" -o "$TMP_DIR/JARVIS.deb"
+    chmod 644 "$TMP_DIR/JARVIS.deb"
+
+    if curl -fsSL "$META_URL" -o "$TMP_DIR/linux.json" 2>/dev/null; then
+      EXPECTED_SHA=""
+      if command -v python3 >/dev/null 2>&1; then
+        EXPECTED_SHA="$(python3 -c '
 import json, sys
 d = json.load(open(sys.argv[1]))
 print(d.get("debSha256") or d.get("sha256") or "")
 ' "$TMP_DIR/linux.json" 2>/dev/null || true)"
-    fi
-    if [[ -n "$EXPECTED_SHA" ]] && command -v sha256sum >/dev/null 2>&1; then
-      ACTUAL_SHA="$(sha256sum "$TMP_DIR/JARVIS.deb" | awk '{print $1}')"
-      if [[ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]]; then
-        echo "❌ Błąd sumy kontrolnej SHA-256 paczki JARVIS.deb ($ACTUAL_SHA != $EXPECTED_SHA)" >&2
-        exit 1
       fi
-      echo "✅ Zweryfikowano SHA-256 paczki JARVIS.deb: $ACTUAL_SHA"
+      if [[ -n "$EXPECTED_SHA" ]] && command -v sha256sum >/dev/null 2>&1; then
+        ACTUAL_SHA="$(sha256sum "$TMP_DIR/JARVIS.deb" | awk '{print $1}')"
+        if [[ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]]; then
+          echo "❌ Błąd sumy kontrolnej SHA-256 paczki JARVIS.deb ($ACTUAL_SHA != $EXPECTED_SHA)" >&2
+          exit 1
+        fi
+        echo "✅ Zweryfikowano SHA-256 paczki JARVIS.deb: $ACTUAL_SHA"
+      fi
     fi
   fi
 
-  run_priv apt-get update -qq
-  run_priv apt-get install -y "$TMP_DIR/JARVIS.deb"
+  WAS_RUNNING=0
+  if command -v pgrep >/dev/null 2>&1 && pgrep -f "/opt/JARVIS/jarvis" >/dev/null 2>&1; then
+    WAS_RUNNING=1
+    echo "🔄 Zamykam działającą starszą wersję JARVIS przed aktualizacją..."
+    pkill -TERM -f "/opt/JARVIS/jarvis" >/dev/null 2>&1 || true
+    sleep 1
+  fi
+
+  run_priv apt-get update -qq || true
+  if ! run_priv apt-get install -y --reinstall --allow-downgrades "$TMP_DIR/JARVIS.deb"; then
+    echo "⚠ apt-get install zwrócił błąd — instaluję bezpośrednio przez dpkg -i..."
+    run_priv dpkg -i "$TMP_DIR/JARVIS.deb" || run_priv apt-get install -f -y
+  fi
   ensure_env_template
   install_colab_cli_best_effort
+
+  if [[ "$WAS_RUNNING" -eq 1 ]] && [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]] && [[ -x /opt/JARVIS/jarvis ]]; then
+    nohup /opt/JARVIS/jarvis >/dev/null 2>&1 &
+    echo "🚀 Zaktualizowany JARVIS uruchomiony ponownie!"
+  fi
+
   echo ""
   echo "✅ JARVIS Desktop (.deb) zainstalowany!"
   echo "   Uruchom z menu aplikacji jako „JARVIS” lub w terminalu: jarvis"

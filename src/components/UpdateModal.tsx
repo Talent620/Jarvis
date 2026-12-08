@@ -20,7 +20,8 @@ import {
   downloadNativeDesktopUpdate,
   formatUpdateSize,
   getDesktopRollbackStatus,
-  installVerifiedDebWithUserConfirmation,
+  getLinuxInstallKind,
+  installDownloadedDesktopFile,
   nativeDesktopDownloadSupported,
   platform,
   platformLabel,
@@ -156,7 +157,12 @@ export default function UpdateModal({ initialInfo = null, onInfoChange, onClose 
     }
   }, [initialInfo, runCheck]);
 
-  const handleDownloadAsset = async (item: { id: string; url: string; sha256?: string; filename?: string }) => {
+  const preferDebOnLinux = activePlat === "linux" && getLinuxInstallKind() === "deb";
+
+  const handleDownloadAsset = async (
+    item: { id: string; url: string; sha256?: string; filename?: string },
+    opts?: { autoInstall?: boolean },
+  ) => {
     setErrorMsg("");
     setStatusMsg("");
     setDownloadResult(null);
@@ -176,6 +182,18 @@ export default function UpdateModal({ initialInfo = null, onInfoChange, onClose 
       if (res.ok) {
         setStatusMsg(res.message);
         toast(res.message);
+        if (opts?.autoInstall && res.filePath) {
+          const inst = await installDownloadedDesktopFile(res.filePath, {
+            filename: res.filename || item.filename,
+            restartNow: true,
+          });
+          if (inst.ok) {
+            setStatusMsg(inst.message);
+            toast(inst.message);
+          } else {
+            setErrorMsg(inst.message);
+          }
+        }
       } else {
         setErrorMsg(res.message);
       }
@@ -235,43 +253,36 @@ export default function UpdateModal({ initialInfo = null, onInfoChange, onClose 
       return;
     }
 
+    const fallbackLinuxFile = preferDebOnLinux ? "JARVIS.deb" : "JARVIS.AppImage";
     const targetUrl = info?.url || (activePlat === "linux"
-      ? "https://github.com/Talent620/Jarvis/releases/download/latest/JARVIS.AppImage"
+      ? `https://github.com/Talent620/Jarvis/releases/download/latest/${fallbackLinuxFile}`
       : activePlat === "windows"
         ? "https://github.com/Talent620/Jarvis/releases/download/latest/JARVIS.exe"
         : "https://github.com/Talent620/Jarvis/releases/download/latest/jarvis-apex-v4.apk");
-    const targetName = activePlat === "linux" ? "JARVIS.AppImage" : activePlat === "windows" ? "JARVIS.exe" : "jarvis-apex-v4.apk";
-    await handleDownloadAsset({ id: "primary", url: targetUrl, sha256: info?.sha256, filename: targetName });
+    const targetName = activePlat === "linux"
+      ? (/\.deb(?:$|\?)/i.test(targetUrl) ? "JARVIS.deb" : "JARVIS.AppImage")
+      : activePlat === "windows"
+        ? "JARVIS.exe"
+        : "jarvis-apex-v4.apk";
+    await handleDownloadAsset(
+      { id: "primary", url: targetUrl, sha256: info?.sha256, filename: targetName },
+      { autoInstall: canNativeDownload && activePlat !== "android" && activePlat !== "ios" },
+    );
   };
 
   const handleOpenDownloaded = async () => {
     const filePath = downloadResult?.filePath;
     if (!filePath) return;
-    if (/\.deb$/i.test(filePath)) {
-      const ok = typeof window === "undefined"
-        ? false
-        : window.confirm(`Zainstalować zweryfikowany pakiet systemowy ${downloadResult?.filename || "JARVIS.deb"}? Wymaga systemowego okna autoryzacji (Polkit).`);
-      if (!ok) {
-        setStatusMsg("Anulowano instalację pakietu .deb.");
-        return;
-      }
-      const res = await installVerifiedDebWithUserConfirmation(filePath, true);
-      if (res.ok) {
-        setStatusMsg(res.message);
-        toast(res.message);
-      } else {
-        setErrorMsg(res.message);
-      }
-      return;
-    }
-    const d = desktop();
-    const res = d?.applyDesktopUpdate
-      ? await d.applyDesktopUpdate({ filePath, restartNow: true })
-      : await d?.openDownloadedUpdate?.(filePath);
-    if (res?.ok) {
-      toast("Uruchamiam pobraną aktualizację…");
+    setErrorMsg("");
+    const res = await installDownloadedDesktopFile(filePath, {
+      filename: downloadResult?.filename,
+      restartNow: true,
+    });
+    if (res.ok) {
+      setStatusMsg(res.message);
+      toast(res.message);
     } else {
-      setErrorMsg(res?.error || "Nie udało się uruchomić pliku — otwórz go z folderu Pobrane.");
+      setErrorMsg(res.message);
     }
   };
 
@@ -313,7 +324,9 @@ export default function UpdateModal({ initialInfo = null, onInfoChange, onClose 
       ? info.downloads
       : FALLBACK_DOWNLOADS.map((item) => ({
           ...item,
-          recommended: item.platform === activePlat && item.id !== "ubuntu-deb",
+          recommended:
+            item.platform === activePlat &&
+            (activePlat !== "linux" || item.id === (preferDebOnLinux ? "ubuntu-deb" : "ubuntu-appimage")),
         }));
 
   const isUpdateReady = Boolean(info?.newer && info.assetAvailable);
@@ -464,8 +477,8 @@ export default function UpdateModal({ initialInfo = null, onInfoChange, onClose 
                 <>
                   <Download size={16} />
                   {isUpdateReady
-                    ? `Pobierz aktualizację (${platformLabel(activePlat)}${info?.size ? ` · ${formatUpdateSize(info.size)}` : ""})`
-                    : `Pobierz najnowszy instalator (${platformLabel(activePlat)})`}
+                    ? `${canNativeDownload && activePlat !== "android" && activePlat !== "ios" ? "Pobierz i zainstaluj aktualizację" : "Pobierz aktualizację"} (${platformLabel(activePlat)}${info?.size ? ` · ${formatUpdateSize(info.size)}` : ""})`
+                    : `${canNativeDownload && activePlat !== "android" && activePlat !== "ios" ? "Pobierz i zainstaluj" : "Pobierz najnowszy instalator"} (${platformLabel(activePlat)})`}
                 </>
               )}
             </button>
@@ -512,7 +525,7 @@ export default function UpdateModal({ initialInfo = null, onInfoChange, onClose 
               <button
                 type="button"
                 className="btn-secondary"
-                style={{ minHeight: 38, fontSize: 12.5 }}
+                style={{ minHeight: 44, fontSize: 12.5 }}
                 onClick={() => void handleRollbackUpdate()}
               >
                 ↩ Przywróć poprzednią wersję (Rollback)
@@ -555,7 +568,7 @@ export default function UpdateModal({ initialInfo = null, onInfoChange, onClose 
                   style={{ minHeight: 44 }}
                   onClick={() => void handleOpenDownloaded()}
                 >
-                  <Play size={15} /> {/\.deb$/i.test(downloadResult.filePath) ? "Zainstaluj .deb (wymaga potwierdzenia)" : "Uruchom instalator"}
+                  <Play size={15} /> {/\.deb$/i.test(downloadResult.filePath) ? "Zainstaluj .deb i uruchom ponownie" : "Zainstaluj i uruchom ponownie"}
                 </button>
                 <button
                   type="button"

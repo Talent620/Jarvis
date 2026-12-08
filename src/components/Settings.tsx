@@ -96,6 +96,7 @@ import {
   currentBuild,
   downloadNativeDesktopUpdate,
   formatUpdateSize,
+  installDownloadedDesktopFile,
   nativeDesktopDownloadSupported,
   platform,
   platformLabel,
@@ -755,7 +756,12 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
       setUpdMsg(nr.message);
       toast(nr.ok ? nr.message : `❌ ${nr.message}`);
       if (nr.ok && nr.filePath) {
-        void desktop()?.openDownloadedUpdate?.(nr.filePath);
+        const inst = await installDownloadedDesktopFile(nr.filePath, {
+          filename: nr.filename,
+          restartNow: true,
+        });
+        setUpdMsg(inst.message);
+        toast(inst.ok ? inst.message : `❌ ${inst.message}`);
       }
       return;
     }
