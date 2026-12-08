@@ -4,13 +4,13 @@
   "command": "npm test",
   "available": true,
   "unavailableReason": null,
-  "startedAt": "2026-12-08T04:18:34.187Z",
-  "finishedAt": "2026-12-08T04:25:49.229Z",
-  "durationMs": 435042,
-  "commit": "a87dcbb023512856bb009ffa7358b550d905335c",
+  "startedAt": "2026-12-08T13:07:06.714Z",
+  "finishedAt": "2026-12-08T13:14:01.888Z",
+  "durationMs": 415174,
+  "commit": "b2fa79acf5ea886f3936a766a52d8901b2d31cb4",
   "branch": "feat/modal-first-always-ready-autonomy-v540",
   "worktreeDirty": true,
-  "worktreeFingerprint": "7b25d81f682adab08ddf123b2edca8ffe38737c05a263e9a4063a131e40777ae",
+  "worktreeFingerprint": "6eb2a7b1dfe95047b727266d9ec04b261da3d64e183bf1c2e875fed93456923c",
   "exitCode": 0,
   "signal": null,
   "timedOut": false,
@@ -28,7 +28,7 @@
     "  File \"<string>\", line 23, in <module>",
     "  File \"notebook_cu_guard\", line 62, in <module>",
     "RuntimeError: GPU Worker zatrzymany: CU_ESTIMATE_PER_HOUR nie jest ustawione. Sprawdź bieżący Colab Resources, ustaw własną stawkę i budżet sesji; saldo konta jest nieznane.",
-    "(node:753008) ExperimentalWarning: SQLite is an experimental feature and might change at any time",
+    "(node:776788) ExperimentalWarning: SQLite is an experimental feature and might change at any time",
     "(Use `node --trace-warnings ...` to show where the warning was created)",
     "stderr | tests/googleGmail.test.ts > gmailReply — odpowiedź w wątku > gdy Google niepołączone → autonomicznie uruchamia łączenie (a nie suchy błąd)",
     "Error: Not implemented: window.open",
@@ -61,5 +61,5 @@
     "stderr | tests/chatsDegrade.test.ts > chats — brak cichej degradacji > gdy wszystkie próby padają → ok=false i warning o pełnej pamięci",
     "[chats] Nie udało się zapisać historii czatu — pamięć (localStorage) pełna."
   ],
-  "logPath": "project-memory/reports/logs/test-20261208T041834Z.log"
+  "logPath": "project-memory/reports/logs/test-20261208T130706Z.log"
 }

@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-08T04:26:06.039Z",
+  "generatedAt": "2026-12-08T13:14:14.077Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "a87dcbb023512856bb009ffa7358b550d905335c",
-    "shortCommit": "a87dcbb",
+    "commit": "b2fa79acf5ea886f3936a766a52d8901b2d31cb4",
+    "shortCommit": "b2fa79a",
     "branch": "feat/modal-first-always-ready-autonomy-v540",
     "dirty": true,
     "changes": [
@@ -15,9 +15,9 @@
       " M project-memory/reports/lint.json",
       " M project-memory/reports/secret-scan.json",
       " M project-memory/reports/test.json",
-      "?? project-memory/events/20261208T042605744Z-antigravity-modal-first-always-ready-autonomy-v540.json"
+      "?? project-memory/events/20261208T131413813Z-antigravity-v540-premerge-sync-and-release-prep.json"
     ],
-    "worktreeFingerprint": "7b25d81f682adab08ddf123b2edca8ffe38737c05a263e9a4063a131e40777ae"
+    "worktreeFingerprint": "6eb2a7b1dfe95047b727266d9ec04b261da3d64e183bf1c2e875fed93456923c"
   },
   "repository": {
     "status": "OK",
@@ -47,7 +47,7 @@
     },
     {
       "dir": "project-memory",
-      "files": 128
+      "files": 129
     },
     {
       "dir": "src/components",
@@ -518,6 +518,16 @@
   ],
   "recentCommits": [
     {
+      "hash": "b2fa79a",
+      "date": "2026-12-08T13:04:25Z",
+      "subject": "chore(release): sync origin/main, restore Colab form cellView & set v5.4.0 default tag in android-v2.yml"
+    },
+    {
+      "hash": "1e00de1",
+      "date": "2026-12-08T04:26:14Z",
+      "subject": "chore(memory): record modal-first-always-ready-autonomy-v540 event & sync state"
+    },
+    {
       "hash": "a87dcbb",
       "date": "2026-12-08T04:06:27Z",
       "subject": "test(benchmark): add 31-scenario Polish Modal-First autonomy benchmark & bump to v5.4.0"
@@ -531,6 +541,11 @@
       "hash": "bff7d0a",
       "date": "2026-12-08T04:06:27Z",
       "subject": "feat(live): Modal-First Always-Ready BootCoordinator, Polish speech shaping & Dolphin tool_call rescue"
+    },
+    {
+      "hash": "997c9fa",
+      "date": "2026-12-08T04:49:13+01:00",
+      "subject": "Utworzono za pomocą Colab"
     },
     {
       "hash": "90e62df",
@@ -551,30 +566,15 @@
       "hash": "b7dfcec",
       "date": "2026-12-08T02:20:49+01:00",
       "subject": "Merge pull request #18 from Talent620/fix/colab-turbo-voice-and-l4-priority"
-    },
-    {
-      "hash": "73bc9d6",
-      "date": "2026-12-08T01:20:14Z",
-      "subject": "chore(memory): record colab-turbo-voice-l4-priority-v531 event & sync state"
-    },
-    {
-      "hash": "1740812",
-      "date": "2026-12-08T01:11:26Z",
-      "subject": "fix(colab): L4/A100 priority, AWQ Turbo Voice + Whisper v3-turbo, Drive heartbeat & Modal 72B restore (v5.3.1)"
-    },
-    {
-      "hash": "f316673",
-      "date": "2026-12-08T01:03:54+01:00",
-      "subject": "Merge pull request #15 from Talent620/feat/zero-touch-autonomous-ai-gateway"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-08T04:16:40.163Z",
-      "commit": "a87dcbb023512856bb009ffa7358b550d905335c",
-      "logPath": "project-memory/reports/logs/secret-scan-20261208T041639Z.log",
+      "finishedAt": "2026-12-08T13:05:31.716Z",
+      "commit": "b2fa79acf5ea886f3936a766a52d8901b2d31cb4",
+      "logPath": "project-memory/reports/logs/secret-scan-20261208T130530Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
@@ -585,9 +585,9 @@
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-08T04:17:24.582Z",
-      "commit": "a87dcbb023512856bb009ffa7358b550d905335c",
-      "logPath": "project-memory/reports/logs/lint-20261208T041640Z.log",
+      "finishedAt": "2026-12-08T13:06:04.233Z",
+      "commit": "b2fa79acf5ea886f3936a766a52d8901b2d31cb4",
+      "logPath": "project-memory/reports/logs/lint-20261208T130531Z.log",
       "summary": {
         "problems": "✖ 1 problem (0 errors, 1 warning)"
       },
@@ -598,9 +598,9 @@
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-08T04:25:49.229Z",
-      "commit": "a87dcbb023512856bb009ffa7358b550d905335c",
-      "logPath": "project-memory/reports/logs/test-20261208T041834Z.log",
+      "finishedAt": "2026-12-08T13:14:01.888Z",
+      "commit": "b2fa79acf5ea886f3936a766a52d8901b2d31cb4",
+      "logPath": "project-memory/reports/logs/test-20261208T130706Z.log",
       "summary": {
         "testFiles": "Test Files  434 passed (434)",
         "tests": "Tests  3690 passed (3690)"
@@ -612,11 +612,11 @@
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-08T04:18:26.591Z",
-      "commit": "a87dcbb023512856bb009ffa7358b550d905335c",
-      "logPath": "project-memory/reports/logs/build-20261208T041724Z.log",
+      "finishedAt": "2026-12-08T13:07:01.167Z",
+      "commit": "b2fa79acf5ea886f3936a766a52d8901b2d31cb4",
+      "logPath": "project-memory/reports/logs/build-20261208T130604Z.log",
       "summary": {
-        "built": "built in 20.56s"
+        "built": "built in 18.94s"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -777,10 +777,18 @@
     ]
   },
   "events": {
-    "total": 97,
-    "valid": 97,
+    "total": 98,
+    "valid": 98,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261208T131413813Z-antigravity-v540-premerge-sync-and-release-prep.json",
+        "timestamp": "2026-12-08T13:14:13.813Z",
+        "agent": "antigravity",
+        "taskId": "v540-premerge-sync-and-release-prep",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Scalić PR #20 do main i opublikować paczki Ubuntu oraz Android APK v5.4.0."
+      },
       {
         "file": "project-memory/events/20261208T042605744Z-antigravity-modal-first-always-ready-autonomy-v540.json",
         "timestamp": "2026-12-08T04:26:05.744Z",
@@ -852,20 +860,12 @@
         "taskId": "jarvis-command-center-3",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Przetestowac synchronizacje colab usage na fizycznym desktopie Ubuntu z zalogowanym google-colab-cli oraz ewentualnie utworzyc PR z galezi feat/jarvis-command-center-3 do main na polecenie wlasciciela."
-      },
-      {
-        "file": "project-memory/events/20261207T001459546Z-antigravity-colab-full-parity-and-unrestricted-tools.json",
-        "timestamp": "2026-12-07T00:14:59.546Z",
-        "agent": "antigravity",
-        "taskId": "colab-full-parity-and-unrestricted-tools",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Opcjonalny test głosowy z żywym tunelem Google Colab GPU i serwerem :3230"
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261208T042605744Z-antigravity-modal-first-always-ready-autonomy-v540.json",
-    "text": "Przejrzeć i scalić PR v5.4.0 do main oraz zweryfikować sesję głosową na fizycznym mikrofonie i żywym kontenerze Modal GPU."
+    "from": "project-memory/events/20261208T131413813Z-antigravity-v540-premerge-sync-and-release-prep.json",
+    "text": "Scalić PR #20 do main i opublikować paczki Ubuntu oraz Android APK v5.4.0."
   },
   "decisions": [
     {
@@ -970,5 +970,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "ff42582216e411ae90b2b662b974ffd02583e845818dd8f91e1856360e4e983a"
+  "integrity": "3873a05ebfdc203be03401d0e39506a428d5bfec5f877b04d0dc79ade01d8c9e"
 }
