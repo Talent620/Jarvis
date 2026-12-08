@@ -5,6 +5,16 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("jarvisDesktop", {
   platform: process.platform,
+  linuxInstallKind:
+    process.platform !== "linux"
+      ? undefined
+      : process.env.APPIMAGE && /\.AppImage$/i.test(String(process.env.APPIMAGE))
+        ? "appimage"
+        : /^\/(?:opt\/JARVIS|usr\/(?:lib|bin|local))/i.test(String(process.execPath || ""))
+          ? "deb"
+          : /node_modules[\\/]+electron/i.test(String(process.execPath || ""))
+            ? "source"
+            : "appimage",
   // Bezpieczna warstwa narzędzi systemowych (MCP-style): zawsze przez jeden kontrolowany IPC.
   agentTool: (tool, input = {}) => ipcRenderer.invoke("jarvis:agent-tool", { tool: String(tool || ""), input }),
   mcpStdioConnect: (config) => ipcRenderer.invoke("jarvis:mcp-stdio-connect", config),

@@ -11,6 +11,7 @@ import {
   checkForUpdate,
   downloadNativeDesktopUpdate,
   getDesktopRollbackStatus,
+  installDownloadedDesktopFile,
   nativeDesktopDownloadSupported,
   rollbackUpdateToPreviousVersion,
   type UpdateInfo,
@@ -203,28 +204,13 @@ export async function applyStagedUpdateNow(): Promise<{ ok: boolean; message: st
   const staged = state.stagedFilePath;
   const d = desktop();
   if (staged && d) {
-    if (typeof d.applyDesktopUpdate === "function") {
-      const r = await d.applyDesktopUpdate({ filePath: staged, restartNow: true });
-      if (r.ok) {
-        setState({ phase: "applied", lastError: undefined });
-        return {
-          ok: true,
-          message: r.mode === "appimage-inplace"
-            ? "Podmieniono AppImage — uruchamiam nową wersję JARVISA…"
-            : "Uruchamiam pobrany instalator aktualizacji…",
-        };
-      }
-      setState({ phase: "error", lastError: r.error || "Nie udało się zastosować aktualizacji." });
-      return { ok: false, message: r.error || "Nie udało się uruchomić pobranej aktualizacji." };
+    const r = await installDownloadedDesktopFile(staged, { restartNow: true });
+    if (r.ok) {
+      setState({ phase: "applied", lastError: undefined });
+      return r;
     }
-    if (typeof d.openDownloadedUpdate === "function") {
-      const r = await d.openDownloadedUpdate(staged);
-      if (r.ok) {
-        setState({ phase: "applied", lastError: undefined });
-        return { ok: true, message: "Uruchamiam pobrany instalator…" };
-      }
-      return { ok: false, message: r.error || "Nie udało się uruchomić instalatora." };
-    }
+    setState({ phase: "error", lastError: r.message || "Nie udało się zastosować aktualizacji." });
+    return r;
   }
 
   if (state.info) {
@@ -332,10 +318,15 @@ export async function runAutoUpdateCycle(opts?: { manual?: boolean; force?: bool
       if (!opts?.force && failedDownloadBuildTag === res.latest) {
         return getAutoUpdaterState();
       }
+      const progressFilename = /\.deb$/i.test(res.url)
+        ? "JARVIS.deb"
+        : res.platform === "linux"
+          ? "JARVIS.AppImage"
+          : "JARVIS.exe";
       setState({
         phase: "downloading",
         progress: {
-          filename: res.platform === "linux" ? "JARVIS.AppImage" : "JARVIS.exe",
+          filename: progressFilename,
           receivedBytes: 0,
           totalBytes: res.size || 0,
           pct: 0,

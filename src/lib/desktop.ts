@@ -22,6 +22,7 @@ export interface SystemDiagnosticsReport {
 
 export interface JarvisDesktop {
   platform: string;
+  linuxInstallKind?: "appimage" | "deb" | "source";
   ensureLocalSiteOs?(url: string): Promise<{ ok: boolean; started?: boolean; skipped?: boolean; token?: string; error?: string }>;
   ensureLocalForge?(url?: string): Promise<{ ok: boolean; started?: boolean; skipped?: boolean; url?: string; token?: string; error?: string }>;
   stopLocalForge?(): Promise<{ ok: boolean; stopped?: boolean; externalProcess?: boolean; alreadyOff?: boolean; error?: string }>;
@@ -199,16 +200,19 @@ export interface JarvisDesktop {
     verifiedSha256?: boolean;
     executableSet?: boolean;
     canInPlaceAppImage?: boolean;
+    linuxInstallKind?: string;
     error?: string;
   }>;
-  openDownloadedUpdate?(filePath: string): Promise<{ ok: boolean; error?: string }>;
+  openDownloadedUpdate?(filePath: string): Promise<{ ok: boolean; restarting?: boolean; requiresDebConfirm?: boolean; error?: string }>;
   revealDownloadedUpdate?(filePath: string): Promise<{ ok: boolean; error?: string }>;
-  applyDesktopUpdate?(payload: { filePath: string; restartNow?: boolean }): Promise<{
+  applyDesktopUpdate?(payload: { filePath: string; restartNow?: boolean; confirmedByUser?: boolean }): Promise<{
     ok: boolean;
     mode?: string;
     updatedPath?: string;
     backupPath?: string;
     restarting?: boolean;
+    deferredInTerminal?: boolean;
+    requiresDebConfirm?: boolean;
     error?: string;
   }>;
   getUpdateRollbackInfo?(): Promise<{
@@ -226,11 +230,13 @@ export interface JarvisDesktop {
     restarting?: boolean;
     error?: string;
   }>;
-  installDebUpdate?(payload: { filePath: string; confirmedByUser: boolean }): Promise<{
+  installDebUpdate?(payload: { filePath: string; confirmedByUser: boolean; restartNow?: boolean }): Promise<{
     ok: boolean;
     mode?: string;
     installedPath?: string;
     cancelledByUser?: boolean;
+    deferredInTerminal?: boolean;
+    restarting?: boolean;
     output?: string;
     error?: string;
   }>;

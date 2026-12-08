@@ -7,7 +7,13 @@ import { createListener, isSpeechSupported, speak, stopSpeaking, type VoiceListe
 import { guardian, guardianAdvise, guardianChat, guardianExecute, guardianPlan, isOutgoingCommand, GUARDIAN_CAPABILITIES, type GuardianActionResult, type GuardianActionKey, type GuardianChatMsg } from "../lib/guardian";
 import { guardianScan, formatScanReport, type GuardianScan, type AgentReport, type AgentState } from "../lib/guardianAgents";
 import { recordGuardianEvent, getGuardianHistory, clearGuardianHistory, topFixes, recurringHint, type GuardianEvent } from "../lib/guardianHistory";
-import { checkForUpdate, applyUpdate } from "../lib/updater";
+import {
+  applyUpdate,
+  checkForUpdate,
+  downloadNativeDesktopUpdate,
+  installDownloadedDesktopFile,
+  nativeDesktopDownloadSupported,
+} from "../lib/updater";
 import ManualBook from "./ManualBook";
 import { hasUsableBrain } from "../lib/brain";
 import { canSendDirect, hasBackendGmail, canSendGmailNative } from "../lib/mailer";
@@ -92,6 +98,22 @@ export default function Guardian({ onClose, onRun }: { onClose: () => void; onRu
       if ("error" in r) { setMsg(`❌ ${r.error}`); return; }
       if (!r.newer) { setMsg(`✅ Masz najnowszą wersję (${r.current}).`); return; }
       if (!r.assetAvailable) { setMsg(`Nowa wersja ${r.latest} jest wykryta, ale instalator jeszcze się przygotowuje. Spróbuj ponownie za kilka minut.`); return; }
+      if (nativeDesktopDownloadSupported() && r.platform !== "web") {
+        setMsg(`🎉 Pobieram aktualizację (${r.latest})…`);
+        const dl = await downloadNativeDesktopUpdate(r.url, r.sha256, (p) => {
+          setMsg(`⬇ Pobieram ${p.filename}: ${p.pct}%…`);
+        });
+        if (!dl.ok || !dl.filePath) {
+          setMsg(`❌ ${dl.message}`);
+          return;
+        }
+        const applied = await installDownloadedDesktopFile(dl.filePath, {
+          filename: dl.filename,
+          restartNow: true,
+        });
+        setMsg(applied.ok ? `✅ ${applied.message}` : `❌ ${applied.message}`);
+        return;
+      }
       setMsg(`🎉 Jest nowsza wersja (${r.latest}) — ${r.platform === "web" ? "odświeżam…" : "pobieram, kliknij plik, by zainstalować."}`);
       const applied = await applyUpdate(r);
       if (!applied.ok) setMsg(`❌ ${applied.message}`);

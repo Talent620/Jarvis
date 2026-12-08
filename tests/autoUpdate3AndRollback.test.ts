@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import crypto from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -16,6 +17,7 @@ import {
   checkLiveUpdate,
   rollbackLiveUpdateToBuiltin,
 } from "../src/lib/liveUpdate";
+import { checkForUpdate } from "../src/lib/updater";
 import { store } from "../src/lib/store";
 import { CapacitorUpdater } from "@capgo/capacitor-updater";
 
@@ -252,5 +254,197 @@ describe("Auto Update 3.0 (SHA-256, TOCTOU, tryb stage, .deb pkexec, atomowy App
     const otaRb = await rollbackLiveUpdateToBuiltin();
     expect(otaRb.ok).toBe(true);
     expect(CapacitorUpdater.reset).toHaveBeenCalledTimes(1);
+  });
+
+  it("wykrywa tryb Ubuntu (.deb / AppImage / source), dobiera flagi libfuse2/AppArmor oraz obsługuje fallback dpkg -i i digest API", async () => {
+    const dir = makeTempDir("jarvis-ubuntu-fix-");
+    expect(
+      updaterNative.detectLinuxInstallKind({
+        platform: "linux",
+        env: { APPIMAGE: "/home/artur/JARVIS.AppImage" },
+        execPath: "/tmp/.mount_JARVIS/jarvis",
+        isPackaged: true,
+        fsMod: { existsSync: () => false },
+      }),
+    ).toBe("appimage");
+    expect(
+      updaterNative.detectLinuxInstallKind({
+        platform: "linux",
+        env: {},
+        execPath: "/opt/JARVIS/jarvis",
+        isPackaged: true,
+        fsMod: { existsSync: () => false },
+      }),
+    ).toBe("deb");
+    expect(
+      updaterNative.detectLinuxInstallKind({
+        platform: "linux",
+        env: {},
+        execPath: "/home/artur/Jarvis/node_modules/electron/dist/electron",
+        isPackaged: false,
+        rootDir: "/home/artur/Jarvis",
+        fsMod: { existsSync: () => true },
+      }),
+    ).toBe("source");
+
+    const launchSpec = updaterNative.buildLinuxAppImageLaunchSpec("/home/artur/Pobrane/JARVIS.AppImage", {
+      env: { PATH: "/usr/bin", APPIMAGE: "/old.AppImage", APPDIR: "/tmp/.mount", OWD: "/home/artur", ARGV0: "jarvis" },
+      fsMod: {
+        existsSync: () => false,
+        readFileSync: (p: string) => (String(p).includes("apparmor_restrict_unprivileged_userns") ? "1\n" : "1\n"),
+      },
+    });
+    expect(launchSpec.command).toBe("/home/artur/Pobrane/JARVIS.AppImage");
+    expect(launchSpec.args).toContain("--appimage-extract-and-run");
+    expect(launchSpec.args).toContain("--no-sandbox");
+    expect(launchSpec.args).toContain("--jarvis-relaunch");
+    expect(launchSpec.env.APPIMAGE_EXTRACT_AND_RUN).toBe("1");
+    expect(launchSpec.env.JARVIS_UPDATING_WAIT_LOCK).toBe("1");
+    expect(launchSpec.env.APPIMAGE).toBeUndefined();
+    expect(launchSpec.env.APPDIR).toBeUndefined();
+
+    // Paczka .deb: fallback do dpkg -i przy "0 upgraded, 0 newly installed" oraz przy błędzie repozytorium
+    const fakeDeb = path.join(dir, "JARVIS.deb");
+    const debBuf = Buffer.concat([Buffer.from("!<arch>\n"), Buffer.from("deb-update-test")]);
+    fs.writeFileSync(fakeDeb, debBuf);
+    const debSha = sha256Hex(debBuf);
+
+    const sameVerExec = vi.fn((_cmd: string, args: string[], _opts: unknown, cb: (err: Error | null, out: string, er: string) => void) => {
+      if (args[0] === "apt-get") {
+        cb(null, "0 upgraded, 0 newly installed, 0 to remove.", "");
+      } else {
+        cb(null, "Unpacking jarvis ...", "");
+      }
+    });
+    const sameVerRes = await updaterNative.installDebPackageConfirmed({
+      debPath: fakeDeb,
+      expectedSha256: debSha,
+      confirmedByUser: true,
+      platform: "linux",
+      execFileFn: sameVerExec,
+    });
+    expect(sameVerRes.ok).toBe(true);
+    expect(sameVerRes.mode).toBe("deb-pkexec-dpkg");
+    expect(sameVerExec).toHaveBeenNthCalledWith(2, "pkexec", ["dpkg", "-i", fakeDeb], expect.any(Object), expect.any(Function));
+
+    const brokenPpaExec = vi.fn((_cmd: string, args: string[], _opts: unknown, cb: (err: Error | null, out: string, er: string) => void) => {
+      if (args[0] === "apt-get") {
+        cb(new Error("apt-get failed"), "", "E: The repository does not have a Release file");
+      } else {
+        cb(null, "Setting up jarvis ...", "");
+      }
+    });
+    const brokenPpaRes = await updaterNative.installDebPackageConfirmed({
+      debPath: fakeDeb,
+      expectedSha256: debSha,
+      confirmedByUser: true,
+      platform: "linux",
+      execFileFn: brokenPpaExec,
+    });
+    expect(brokenPpaRes.ok).toBe(true);
+    expect(brokenPpaRes.mode).toBe("deb-pkexec-dpkg");
+
+    const cancelExec = vi.fn((_cmd: string, _args: string[], _opts: unknown, cb: (err: Error & { code?: number }, out: string, er: string) => void) => {
+      const e = new Error("Dismissed") as Error & { code?: number };
+      e.code = 126;
+      cb(e, "", "Request dismissed");
+    });
+    const cancelRes = await updaterNative.installDebPackageConfirmed({
+      debPath: fakeDeb,
+      expectedSha256: debSha,
+      confirmedByUser: true,
+      platform: "linux",
+      execFileFn: cancelExec,
+    });
+    expect(cancelRes.ok).toBe(false);
+    expect(cancelRes.cancelledByUser).toBe(true);
+    expect(cancelExec).toHaveBeenCalledTimes(1);
+
+    // Fallback sumy SHA256 z GitHub Release API assets[].digest gdy linux.json zwraca 404
+    const apiSrv = http.createServer((req, res) => {
+      if (String(req.url || "").includes("linux.json")) {
+        res.writeHead(404);
+        res.end("Not Found");
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ assets: [{ name: "JARVIS.deb", digest: `sha256:${debSha}` }] }));
+    });
+    await new Promise<void>((r) => apiSrv.listen(0, "127.0.0.1", r));
+    try {
+      const addr = apiSrv.address() as { port: number };
+      const fallbackDigest = await updaterNative.resolveManifestSha256ForAsset(
+        "https://github.com/Talent620/Jarvis/releases/download/latest/JARVIS.deb",
+        {
+          requestFn: (u: string, _opts: unknown, cb: (r: http.IncomingMessage) => void) => {
+            const p = new URL(u).pathname;
+            return http.get({ host: "127.0.0.1", port: addr.port, path: p }, cb);
+          },
+        },
+      );
+      expect(fallbackDigest).toBe(debSha);
+    } finally {
+      apiSrv.close();
+    }
+
+    // Frontend checkForUpdate + applyStagedUpdateNow na systemowej instalacji .deb wybiera JARVIS.deb + debSha256
+    const appSha = "a".repeat(64);
+    const installDebSpy = vi.fn(async () => ({ ok: true, mode: "deb-pkexec", restarting: true }));
+    const downloadSpy = vi.fn(async () => ({
+      ok: true,
+      filePath: "/home/artur/Downloads/JARVIS.deb",
+      filename: "JARVIS.deb",
+      bytes: 98_000_000,
+      sha256: debSha,
+      verifiedSha256: true,
+    }));
+    (window as unknown as { jarvisDesktop: unknown }).jarvisDesktop = {
+      platform: "linux",
+      linuxInstallKind: "deb",
+      downloadUpdate: downloadSpy,
+      installDebUpdate: installDebSpy,
+      fetchReleaseJson: vi.fn(async () => ({
+        ok: true,
+        data: { iso: "2099-05-01T10:00:00Z", sha256: appSha, debSha256: debSha },
+      })),
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            tag_name: "latest",
+            assets: [
+              { name: "JARVIS.AppImage", browser_download_url: "https://github.com/Talent620/Jarvis/releases/download/latest/JARVIS.AppImage", size: 150_000 },
+              { name: "JARVIS.deb", browser_download_url: "https://github.com/Talent620/Jarvis/releases/download/latest/JARVIS.deb", size: 98_000 },
+              { name: "linux.json", browser_download_url: "https://github.com/Talent620/Jarvis/releases/download/latest/linux.json" },
+            ],
+          }),
+          { status: 200 },
+        ),
+      ),
+    );
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+
+    const upd = await checkForUpdate({ force: true });
+    expect("error" in upd).toBe(false);
+    if (!("error" in upd)) {
+      expect(upd.url).toMatch(/JARVIS\.deb$/);
+      expect(upd.sha256).toBe(debSha);
+    }
+    store.setSettings({ autoUpdateMode: "stage" });
+    const stagedDeb = await runAutoUpdateCycle({ manual: true, force: true });
+    expect(stagedDeb.phase).toBe("staged");
+    expect(downloadSpy).toHaveBeenCalledWith({
+      url: "https://github.com/Talent620/Jarvis/releases/download/latest/JARVIS.deb",
+      expectedSha256: debSha,
+    });
+    const appliedDeb = await applyStagedUpdateNow();
+    expect(appliedDeb.ok).toBe(true);
+    expect(installDebSpy).toHaveBeenCalledWith({
+      filePath: "/home/artur/Downloads/JARVIS.deb",
+      confirmedByUser: true,
+      restartNow: true,
+    });
   });
 });

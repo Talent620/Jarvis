@@ -10,6 +10,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "5.3.2 — Naprawa Aktualizacji na Ubuntu (.deb / AppImage Lock Handover & Auto-Restart)",
+    date: "2026-12-08",
+    items: [
+      "🐧 Naprawiono aktualizację po pobraniu na Ubuntu: przed startem nowej wersji JARVIS zwalnia blokadę pojedynczej instancji (`releaseSingleInstanceLock`), nie zamyka nowego okna jako duplikatu i wznawia proces z nową wersją.",
+      "📦 Automatyczne dopasowanie typu instalacji Ubuntu: wersja `.deb` (`/opt/JARVIS`) pobiera teraz paczkę `JARVIS.deb` z weryfikacją `debSha256`, instaluje przez `pkexec` (z fallbackiem `dpkg -i` przy tej samej wersji lub uszkodzonym PPA i trybem terminala bez agenta Polkit) oraz automatycznie uruchamia zaktualizowaną aplikację.",
+      "🚀 Wersja `.AppImage` automatycznie obsługuje środowiska Ubuntu 22.04/24.04 bez `libfuse2` (`--appimage-extract-and-run`) oraz z ograniczeniem AppArmor userns (`--no-sandbox`), zarówno z Centrum Aktualizacji, Ustawień, jak i Strażnika.",
+    ],
+  },
+  {
     version: "5.3.1 — Colab Turbo Voice (AWQ + Whisper v3-Turbo), Priorytet L4/A100 & Koegzystencja z Modal 72B",
     date: "2026-12-07",
     items: [
