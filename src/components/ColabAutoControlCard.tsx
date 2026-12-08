@@ -242,14 +242,46 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
     setBusy("start");
     setFeedback("🚀 Uruchamiam Google Colab GPU w tle — możesz już wyjść z Ustawień!");
     try {
+      const useBoundedFallback = Boolean(
+        usageSummary.config.allowBoundedTestSession || liveStartGate.remediationCode === "MISSING_GPU_RATE",
+      );
       const res = await startAndConnectColabAuto({
         gpu,
         model,
         idleStopMinutes: idleMin,
+        boundedTestSession: useBoundedFallback,
+        boundedTestMaxMinutes: usageSummary.config.boundedTestMaxMinutes || 45,
         enforceCostGate: true,
         verifyInference: true,
       });
       toast(res.ok ? `🚀 ${res.message}` : `⚠ ${res.message}`);
+      if (mountedRef.current) {
+        setFeedback(res.ok ? `✅ ${res.message}` : `❌ ${res.message}`);
+        if (res.ok && onConnected) onConnected();
+      }
+    } finally {
+      if (mountedRef.current) setBusy("");
+    }
+  };
+
+  const handleUpgradeFromT4 = async () => {
+    if (busy) return;
+    setBusy("start");
+    const targetGpu: ColabGpuTarget = gpu === "T4" || gpu === "AUTO" ? "AUTO" : gpu;
+    setFeedback("⚡ Zwalniam słabsze T4 i alokuję mocniejsze GPU (A100 / L4)…");
+    try {
+      const res = await startAndConnectColabAuto({
+        gpu: targetGpu,
+        model,
+        idleStopMinutes: idleMin,
+        forceNewRuntime: true,
+        upgradeFromT4: true,
+        boundedTestSession: true,
+        boundedTestMaxMinutes: usageSummary.config.boundedTestMaxMinutes || 45,
+        enforceCostGate: true,
+        verifyInference: true,
+      });
+      toast(res.ok ? `⚡ ${res.message}` : `⚠ ${res.message}`);
       if (mountedRef.current) {
         setFeedback(res.ok ? `✅ ${res.message}` : `❌ ${res.message}`);
         if (res.ok && onConnected) onConnected();
@@ -732,6 +764,25 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
             }}
           >
             ↩ Wróć do czatu (ładuj w tle)
+          </button>
+        )}
+
+        {colabStatus.state === "online" && /\bT4\b/i.test(colabStatus.gpu || "") && !isRunningPhase && (
+          <button
+            type="button"
+            className="btn"
+            disabled={Boolean(busy)}
+            onClick={() => void handleUpgradeFromT4()}
+            style={{
+              width: "auto",
+              marginTop: 0,
+              minHeight: 44,
+              fontSize: 12,
+              borderColor: "rgba(56,189,248,0.55)",
+              color: "#7dd3fc",
+            }}
+          >
+            ⚡ Przełącz z T4 na mocniejsze GPU (L4 / A100)
           </button>
         )}
 

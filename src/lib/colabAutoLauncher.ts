@@ -1126,6 +1126,7 @@ export async function discoverPrivateVaultAndKaggleFromDrive(
         const hb = fileRes.data as {
           tunnel_url?: string;
           tailscale_url?: string;
+          pairing_code?: string;
           model?: string;
           gpu?: string;
           token?: string;
@@ -1139,7 +1140,19 @@ export async function discoverPrivateVaultAndKaggleFromDrive(
             heartbeatJson: { ...hb, last_seen: hb.last_seen },
             fetchImpl: doFetch,
           });
-          if (snap.state === "ONLINE") out.heartbeatOnline = true;
+          if (snap.state === "ONLINE") {
+            out.heartbeatOnline = true;
+            const rawPair =
+              String(hb.pairing_code || "").trim() ||
+              (hb.tunnel_url && hb.token
+                ? `jarvis-colab://${String(hb.tunnel_url).replace(/^https?:\/\//i, "")}?token=${encodeURIComponent(String(hb.token))}`
+                : "");
+            const modalPinned =
+              store.settings.provider === "modal" && isSafeModalHostUrl(store.settings.modalUrl || "");
+            if (doFetch === fetch && rawPair && !isColabConfigured() && !modalPinned) {
+              void connectColabFromInput(rawPair).catch(() => null);
+            }
+          }
         }
       } catch {
         /* ignore malformed heartbeat */
@@ -2028,16 +2041,17 @@ export function buildColabHeadlessBootstrapCode(opts: {
     "    if not code_cells:",
     "        raise RuntimeError('Pobrany notebook JARVIS nie zawiera komorek kodu Python.')",
     "    src = ''.join(code_cells[0].get('source', []))",
-    "    _orig_tpl = '        return tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)'",
-    "    _fast_tpl = (",
-    "        '        if HIDE_THINK_TAGS:\\n'",
-    "        '            try:\\n'",
-    "        '                return tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True, enable_thinking=False)\\n'",
-    "        '            except TypeError:\\n'",
-    "        '                pass\\n'",
-    "        '        return tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)'",
-    "    )",
-    "    src = src.replace(_orig_tpl, _fast_tpl)",
+    "    if 'enable_thinking=False' not in src:",
+    "        _orig_tpl = '        return tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)'",
+    "        _fast_tpl = (",
+    "            '        if HIDE_THINK_TAGS:\\n'",
+    "            '            try:\\n'",
+    "            '                return tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True, enable_thinking=False)\\n'",
+    "            '            except TypeError:\\n'",
+    "            '                pass\\n'",
+    "            '        return tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)'",
+    "        )",
+    "        src = src.replace(_orig_tpl, _fast_tpl)",
     "    src = src.replace('\"device_map\": \"auto\" if torch.cuda.is_available() else None,', '\"device_map\": {\"\": 0} if torch.cuda.is_available() else None,')",
     "    if 'ALLOW_BOUNDED_TEST_SESSION' not in src:",
     "        src = src.replace(",
@@ -2289,6 +2303,16 @@ async function wireLiveVoiceColabIfRunning(pairingInput: string): Promise<void> 
 
 // ───────────────────── Pełny autonomiczny start + połączenie (11 kroków) ─────────────────────
 
+export function getColabGpuTierRank(gpu?: string): number {
+  const s = String(gpu || "").toUpperCase();
+  if (/H100|H200/.test(s)) return 4;
+  if (/A100/.test(s)) return 3;
+  if (/L4/.test(s)) return 2;
+  if (/G4/.test(s)) return 1.5;
+  if (/T4/.test(s)) return 1;
+  return 0;
+}
+
 export interface StartColabAutoOptions {
   gpu?: ColabGpuTarget;
   model?: string;
@@ -2296,6 +2320,7 @@ export interface StartColabAutoOptions {
   maxWaitMs?: number;
   pollIntervalMs?: number;
   forceNewRuntime?: boolean;
+  upgradeFromT4?: boolean;
   verifyInference?: boolean;
   cuEstimatePerHour?: number;
   sessionLimitCu?: number;
@@ -2337,9 +2362,11 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
   };
 
   const s = store.settings;
-  const rememberedGpu = lastWorking?.gpu && /T4|L4|A100|H100/i.test(lastWorking.gpu)
-    ? ((lastWorking.gpu.match(/T4|L4|A100|H100/i)?.[0].toUpperCase() as ColabGpuTarget) || "AUTO")
-    : "AUTO";
+  // Nie zamykaj się w pułapce T4: jeśli ostatnio zadziałała słabsza karta T4, przy trybie AUTO zawsze próbuj H100 → A100 → L4 → T4.
+  const rememberedGpu: ColabGpuTarget =
+    getColabGpuTierRank(lastWorking?.gpu) >= 2
+      ? ((lastWorking?.gpu?.match(/L4|A100|H100/i)?.[0].toUpperCase() as ColabGpuTarget) || "AUTO")
+      : "AUTO";
   const preferredGpu: ColabGpuTarget =
     opts.gpu || (s.colabPreferredGpu && s.colabPreferredGpu !== "AUTO" ? s.colabPreferredGpu : rememberedGpu);
   const preferredModel = opts.model || s.colabPreferredModel || lastWorking?.model || "AUTO (najmocniejszy dopasowany do GPU)";
@@ -2438,7 +2465,20 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
         });
         emit({ phase: "checking", pct: 18, stepIndex: 2, stepId: "check_runtimes", message: "Sprawdzam istniejące sesje Colab CLI…" });
         const sessInfo = desktop.colabCliListSessions ? await desktop.colabCliListSessions().catch(() => null) : null;
-        const reusableCli = sessInfo?.sessions?.find((x) => x.status !== "stopped");
+        let reusableCli = opts.forceNewRuntime && !opts.upgradeFromT4
+          ? undefined
+          : sessInfo?.sessions?.find((x) => x.status !== "stopped");
+        const cliReqMinRank = preferredGpu === "H100" ? 4 : preferredGpu === "A100" ? 3 : preferredGpu === "L4" ? 2 : 0;
+        if (
+          reusableCli &&
+          getColabGpuTierRank(reusableCli.gpu) <= 1 &&
+          (opts.upgradeFromT4 || cliReqMinRank >= 2)
+        ) {
+          if (desktop.colabCliStop && reusableCli.id) {
+            await desktop.colabCliStop(reusableCli.id).catch(() => {});
+          }
+          reusableCli = undefined;
+        }
         emit({
           phase: reusableCli ? "booting_server" : "allocating_gpu",
           pct: reusableCli ? 42 : 30,
@@ -2571,16 +2611,62 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
         }>)
       : [];
 
-    // Wybierz już istniejący GPU runtime (żeby NIE palić podwójnych CU!), chyba że forceNewRuntime
+    // Wybierz już istniejący GPU runtime (preferując najwyższą kartę; zwalniaj słabsze T4 jeśli L4/A100 jest dostępne albo żądane)
     let runtimeName = "";
     let gpuLabel = "";
     let gpuVramGb: number | undefined;
     let reusedRuntime = false;
+    let prefetchedSpecsRes: Record<string, unknown> | null = null;
+    const requestedMinRank =
+      preferredGpu === "H100" ? 4 : preferredGpu === "A100" ? 3 : preferredGpu === "L4" ? 2 : 0;
 
-    if (!opts.forceNewRuntime) {
-      const existingGpu = existingRuntimes.find(
-        (r) => r?.name && (r.runtimeSpec?.variant === "VARIANT_GPU" || /T4|L4|A100|H100|G4/i.test(String(r.runtimeSpec?.accelerator || ""))),
-      );
+    if (opts.upgradeFromT4 && existingRuntimes.length > 0) {
+      for (const oldRt of existingRuntimes) {
+        if (oldRt?.name && getColabGpuTierRank(oldRt.runtimeSpec?.accelerator) <= 1) {
+          await callColabMcpTool("delete_runtime", { name: oldRt.name, allowMissing: true }, { ...auth, timeoutMs: 20_000 }).catch(() => {});
+        }
+      }
+    } else if (!opts.forceNewRuntime) {
+      const gpuCandidates = existingRuntimes
+        .filter((r) => r?.name && (r.runtimeSpec?.variant === "VARIANT_GPU" || /T4|L4|A100|H100|G4/i.test(String(r.runtimeSpec?.accelerator || ""))))
+        .sort((a, b) => getColabGpuTierRank(b.runtimeSpec?.accelerator) - getColabGpuTierRank(a.runtimeSpec?.accelerator));
+      let existingGpu: (typeof gpuCandidates)[number] | undefined = gpuCandidates[0];
+      if (existingGpu?.name) {
+        const existingRank = getColabGpuTierRank(existingGpu.runtimeSpec?.accelerator);
+        let shouldUpgrade = Boolean(requestedMinRank > existingRank && existingRank > 0);
+        if (!shouldUpgrade && preferredGpu === "AUTO" && existingRank === 1) {
+          prefetchedSpecsRes = await callColabMcpTool("list_runtime_specs", {}, auth).catch(() => ({ runtimeSpecs: [] }));
+          const rawPre = Array.isArray(prefetchedSpecsRes?.runtimeSpecs) ? prefetchedSpecsRes.runtimeSpecs : [];
+          const parsedPre: ColabRuntimeSpecItem[] = rawPre.map((item: unknown) => {
+            const rec = item as { key?: { variant?: string; accelerator?: string; shape?: string }; eligible?: boolean };
+            return {
+              variant: String(rec?.key?.variant || ""),
+              accelerator: String(rec?.key?.accelerator || ""),
+              shape: String(rec?.key?.shape || "SHAPE_STANDARD"),
+              eligible: Boolean(rec?.eligible),
+            };
+          });
+          const costedPre = buildCostAwareGpuCandidateSpecs("AUTO", parsedPre, {
+            sessionLimitCu: opts.sessionLimitCu,
+            boundedTestSession: opts.boundedTestSession,
+            boundedTestMaxMinutes: opts.boundedTestMaxMinutes,
+          });
+          if (costedPre.some((c) => getColabGpuTierRank(c.accelerator) >= 2)) {
+            shouldUpgrade = true;
+          }
+        }
+        if (shouldUpgrade) {
+          emit({
+            phase: "allocating_gpu",
+            pct: 29,
+            stepIndex: 3,
+            stepId: "reuse_runtime",
+            message: `Zwalniam słabszą kartę ${existingGpu.runtimeSpec?.accelerator || "T4"} i próbuję mocniejsze GPU (A100 / L4)…`,
+          });
+          await callColabMcpTool("delete_runtime", { name: existingGpu.name, allowMissing: true }, { ...auth, timeoutMs: 20_000 }).catch(() => {});
+          existingGpu = undefined;
+        }
+      }
       if (existingGpu?.name) {
         runtimeName = existingGpu.name;
         gpuLabel = String(existingGpu.runtimeSpec?.accelerator || "GPU");
@@ -2603,7 +2689,7 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
         subscriptionTier: tier || undefined,
         message: `Krok 4/11: Alokuję GPU (${preferredGpu}) w Google Colab…`,
       });
-      const specsRes = await callColabMcpTool("list_runtime_specs", {}, auth).catch(() => ({ runtimeSpecs: [] }));
+      const specsRes = prefetchedSpecsRes || (await callColabMcpTool("list_runtime_specs", {}, auth).catch(() => ({ runtimeSpecs: [] })));
       const rawSpecs = Array.isArray(specsRes.runtimeSpecs) ? specsRes.runtimeSpecs : [];
       const eligibleSpecs: ColabRuntimeSpecItem[] = rawSpecs.map((item: unknown) => {
         const rec = item as { key?: { variant?: string; accelerator?: string; shape?: string }; eligible?: boolean };
@@ -3088,9 +3174,16 @@ export async function repairColabConnectionOneClick(opts: { verifyInference?: bo
   }
 
   const last = getLastWorkingColabConfig();
+  const rememberedHigher =
+    getColabGpuTierRank(last?.gpu) >= 2
+      ? (last?.gpu?.match(/L4|A100|H100/i)?.[0].toUpperCase() as ColabGpuTarget | undefined)
+      : undefined;
   return startAndConnectColabAuto({
-    gpu: (last?.gpu && /T4|L4|A100|H100/i.test(last.gpu) ? (last.gpu.match(/T4|L4|A100|H100/i)?.[0].toUpperCase() as ColabGpuTarget) : undefined) || store.settings.colabPreferredGpu || "AUTO",
+    gpu: store.settings.colabPreferredGpu && store.settings.colabPreferredGpu !== "AUTO"
+      ? store.settings.colabPreferredGpu
+      : (rememberedHigher || "AUTO"),
     model: store.settings.colabPreferredModel || last?.model,
+    boundedTestSession: true,
     verifyInference: opts.verifyInference,
   });
 }
@@ -3228,6 +3321,7 @@ export async function maybeAutoStartColabInBackground(
     gpu: "AUTO",
     model: "AUTO (najmocniejszy dopasowany do GPU)",
     idleStopMinutes: s.colabIdleStopMinutes ?? 45,
+    boundedTestSession: true,
   });
   if (!res.ok && trigger === "app-open") {
     // Nie spamuj błędem przy cichym starcie aplikacji — stan jest widoczny w panelu Colab
@@ -3252,5 +3346,6 @@ export function resumeColabBootIfNeeded(): Promise<ColabAutoLaunchOutcome> | nul
     gpu: "AUTO",
     model: "AUTO (najmocniejszy dopasowany do GPU)",
     idleStopMinutes: s.colabIdleStopMinutes ?? 45,
+    boundedTestSession: true,
   });
 }

@@ -91,9 +91,96 @@ export class BargeInController {
   }
 }
 
+const SAVED_MODAL_SERVERLESS_KEY = "jarvis.modal.savedServerless.v1";
+
+export interface SavedModalServerlessBackup {
+  modalUrl: string;
+  modalKey: string;
+  model?: string;
+}
+
+let memoryModalServerlessBackup: SavedModalServerlessBackup | null = null;
+
+function isModalRunUrl(url?: string): boolean {
+  const s = String(url || "").trim();
+  if (!s) return false;
+  try {
+    const u = new URL(s);
+    if (u.protocol !== "https:") return false;
+    if (u.username || u.password) return false;
+    const host = u.hostname.toLowerCase().replace(/\.+$/, "");
+    return host.endsWith(".modal.run") && host.length > ".modal.run".length;
+  } catch {
+    return false;
+  }
+}
+
+export function saveModalServerlessBackup(backup: SavedModalServerlessBackup): void {
+  const modalUrl = String(backup.modalUrl || "").trim();
+  const modalKey = String(backup.modalKey || "").trim();
+  if (!isModalRunUrl(modalUrl) || !modalKey) return;
+  const clean: SavedModalServerlessBackup = {
+    modalUrl,
+    modalKey,
+    ...(backup.model ? { model: String(backup.model).trim() } : {}),
+  };
+  memoryModalServerlessBackup = clean;
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(SAVED_MODAL_SERVERLESS_KEY, JSON.stringify(clean));
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+export function readModalServerlessBackup(): SavedModalServerlessBackup | null {
+  try {
+    if (typeof localStorage !== "undefined") {
+      const raw = localStorage.getItem(SAVED_MODAL_SERVERLESS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<SavedModalServerlessBackup>;
+        const modalUrl = String(parsed?.modalUrl || "").trim();
+        const modalKey = String(parsed?.modalKey || "").trim();
+        if (isModalRunUrl(modalUrl) && modalKey) {
+          const clean: SavedModalServerlessBackup = {
+            modalUrl,
+            modalKey,
+            ...(parsed?.model ? { model: String(parsed.model).trim() } : {}),
+          };
+          memoryModalServerlessBackup = clean;
+          return clean;
+        }
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return memoryModalServerlessBackup ? { ...memoryModalServerlessBackup } : null;
+}
+
+export function clearModalServerlessBackup(): void {
+  memoryModalServerlessBackup = null;
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.removeItem(SAVED_MODAL_SERVERLESS_KEY);
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
 function voiceTarget(path: "/v1/stt" | "/v1/tts"): { url: string; headers: Record<string, string> } | null {
   const direct = normalizeModalVoiceUrl(store.settings.modalVoiceUrl || "");
-  const key = (store.settings.keys?.modal || "").trim();
+  const rawParts = String(store.settings.keys?.modal || "")
+    .split(/[\r\n,]+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  let key = rawParts.find((p) => /^jvllm_/i.test(p)) || rawParts[0] || "";
+  if (!/^jvllm_/i.test(key)) {
+    const saved = readModalServerlessBackup();
+    if (saved?.modalKey) key = saved.modalKey;
+  }
   const proxy = (store.settings.proxyUrl || "").trim().replace(/\/+$/, "");
 
   if (direct) {
