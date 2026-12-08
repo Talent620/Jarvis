@@ -81,16 +81,22 @@ async function transcribeWithGeminiAudio(blob: Blob, lang = "pl"): Promise<strin
 }
 
 export async function transcribeAudio(blob: Blob, lang = "pl"): Promise<{ text: string } | { error: string }> {
+  const onDeviceOnly = Boolean(store.settings.onDeviceOnly);
+
   // 0) Podłączony Google Colab GPU Whisper (najszybszy, 0 zł, bez dodatkowych kluczy)
-  if (isColabVoiceAsrReady()) {
+  if (!onDeviceOnly && isColabVoiceAsrReady()) {
     const colab = await transcribeWithColabWhisper(blob, lang);
     if (colab && typeof colab.text === "string" && colab.text.trim()) {
       return { text: colab.text.trim() };
     }
   }
 
-  // 0.5) Modal Voice Whisper large-v3-turbo (stały URL po sparowaniu klucza Modal)
-  if (normalizeModalVoiceUrl(store.settings.modalVoiceUrl || "") && store.settings.keys?.modal?.trim()) {
+  // 0.5) Modal Voice Whisper large-v3-turbo (stały URL po sparowaniu klucza Modal lub przy aktywnym dostawcy Modal)
+  if (
+    !onDeviceOnly &&
+    normalizeModalVoiceUrl(store.settings.modalVoiceUrl || "") &&
+    (store.settings.keys?.modal?.trim() || store.settings.provider === "modal")
+  ) {
     try {
       const mv = await transcribeModalStt(blob, { language: lang.slice(0, 2) || "pl" });
       if (mv && mv.text) return { text: mv.text };

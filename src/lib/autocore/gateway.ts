@@ -63,12 +63,17 @@ export async function aiRequest(req: GatewayRequest): Promise<JarvisReply> {
 export function resolveVoiceEngine(s: Settings = store.settings): ResolvedVoiceEngine {
   const vm = s.voiceMode as string | undefined;
   if (vm && vm !== "auto") return vm as ResolvedVoiceEngine;
-  if (s.localTts) return "local";
+  const modalVoicePreferred =
+    !s.onDeviceOnly &&
+    s.provider === "modal" &&
+    !s.voicePinned &&
+    /\.modal\.run/i.test(String(s.modalVoiceUrl || ""));
+  if (s.localTts && !modalVoicePreferred) return "local";
   if (s.fishAudioApiKey?.trim() && s.fishAudioVoiceId?.trim()) return "fish";
   const basicPl = s.voicePinned || s.voiceSystemPl !== false;
   if (!basicPl && s.elevenLabsApiKey?.trim() && s.elevenLabsVoiceId?.trim()) return "eleven";
   if (!basicPl && s.openaiTtsApiKey?.trim()) return "openai";
-  if (!basicPl && s.modalVoiceUrl?.trim()) return "modal";
+  if (modalVoicePreferred || (!basicPl && s.modalVoiceUrl?.trim())) return "modal";
   if (!basicPl && s.geminiTts && (orderedKeys("gemini")[0] || s.keys?.gemini?.trim())) return "gemini";
   return "system";
 }

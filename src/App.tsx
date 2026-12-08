@@ -64,6 +64,7 @@ import { useWatchdog } from "./hooks/useWatchdog";
 import { valueToday, prettyMinutes } from "./lib/valueLog";
 import { rememberFact } from "./lib/memory";
 import { runSystemDoctor } from "./lib/systemDoctor";
+import { runAlwaysReadyBoot } from "./lib/bootCoordinator";
 import { computeAutopilotBadge, subscribeAutopilotBadge } from "./lib/autopilotStatus";
 import { autoPlanDaily, autoPlanSummary } from "./lib/autoPlan";
 import {
@@ -720,6 +721,7 @@ export default function App() {
       .catch(() => undefined)
       .then(() => runSilentBootAutoHeal())
       .then(() => ensureBrainReadyAutomatically())
+      .then(() => runAlwaysReadyBoot({ skipDoctor: true, skipEngineProbe: true }))
       .finally(() => setAutopilotBadge(computeAutopilotBadge()));
 
     const runLiveSyncAndAutoDiscover = () => {

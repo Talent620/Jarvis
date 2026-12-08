@@ -989,3 +989,152 @@ export async function pollLatestModalDeployRun(opts: {
     };
   }
 }
+
+export const MODAL_PRICING_VERSION = "2026-12" as const;
+export const MODAL_GPU_HOURLY_USD = {
+  T4: 0.54,
+  L4: 0.742,
+  L40S: 1.95,
+  "A100-40GB": 2.189,
+  "A100-80GB": 2.689,
+  H100: 4.291,
+} as const;
+export type ModalPricedGpuKey = keyof typeof MODAL_GPU_HOURLY_USD;
+
+export type ModalTurnTier = "FAST" | "SMART" | "DEEP";
+
+export interface ModalTurnRoutingDecision {
+  tier: ModalTurnTier;
+  requiresToolCalling: boolean;
+  recommendedPresetId: string;
+  preferToolCapableModel: boolean;
+  reason: string;
+}
+
+/**
+ * Pure: inteligentny routing tury dla Modal (`FAST` / `SMART` / `DEEP`) oraz wykrywanie potrzeby
+ * narzędzi (Computer Use, pliki, poczta, kod, elektronika). Gdy bieżący model nie ma natywnego parsera
+ * narzędzi (np. Dolphin-24B), oznacza `preferToolCapableModel: true` (lub uruchamia rescue JSON).
+ */
+export function selectModalTurnTier(
+  query: string,
+  opts: { activeModel?: string; hasImage?: boolean; mode?: "auto" | "fast" | "smart" | "deep" } = {},
+): ModalTurnRoutingDecision {
+  const q = String(query || "").trim();
+  const low = q.toLowerCase();
+  const active = String(opts.activeModel || "").toLowerCase();
+  const requiresToolCalling =
+    /\b(otw[oó]rz|kliknij|przesu[ńn]|wpisz|uruchom|wy[śs]lij|sprawd[źz]\s+(?:mail|kalendarz|sms|dysk|okna)|zapisz\s+(?:plik|zadanie)|zrób\s+zrzut|zdiagnozuj|pobierz|przelicz|kontynuuj(?:my|emy)?\s+wczorajsz)\b/.test(
+      low,
+    );
+  const deepSignal =
+    Boolean(opts.hasImage) ||
+    q.length > 260 ||
+    /\b(architektur|debug|stm32|esp32|pcb|i2c|spi|uart|mosfet|algorytm|refaktor|dlaczego|przeanalizuj|por[oó]wnaj|bezpiecze[ńn]stw)\b/.test(
+      low,
+    );
+  const tier: ModalTurnTier =
+    opts.mode === "fast"
+      ? "FAST"
+      : opts.mode === "deep"
+        ? "DEEP"
+        : opts.mode === "smart"
+          ? "SMART"
+          : deepSignal
+            ? "DEEP"
+            : requiresToolCalling || q.length > 75
+              ? "SMART"
+              : "FAST";
+  const modelLacksNativeToolParser = /dolphin|cydonia|euryale/i.test(active);
+  const recommendedPresetId =
+    tier === "DEEP"
+      ? "qwen2.5-72b-awq"
+      : tier === "SMART"
+        ? "qwen3-32b-awq"
+        : requiresToolCalling
+          ? "qwen3-32b-awq"
+          : "dolphin-24b-uncensored";
+  return {
+    tier,
+    requiresToolCalling,
+    recommendedPresetId,
+    preferToolCapableModel: requiresToolCalling && modelLacksNativeToolParser,
+    reason:
+      tier === "DEEP"
+        ? "Złożone rozumowanie/inżynieria/wizja — eskalacja do tieru DEEP."
+        : requiresToolCalling
+          ? "Wykryto intencję narzędziową/Computer Use — wymagane niezawodne wywołania funkcji."
+          : tier === "SMART"
+            ? "Standardowy dialog i analiza (SMART)."
+            : "Szybka odpowiedź konwersacyjna (FAST).",
+  };
+}
+
+/**
+ * Rzeczywista weryfikacja inferencji Modal (nie tylko `/health`, lecz opcjonalna lekka sonda `/v1/models`
+ * + test `/v1/chat/completions` z `max_tokens: 4` przy sprawdzeniu gotowości).
+ */
+export async function verifyModalInferenceProbe(opts: {
+  brainUrl?: string;
+  token?: string;
+  timeoutMs?: number;
+  fetchImpl?: typeof fetch;
+} = {}): Promise<{ ok: boolean; model?: string; latencyMs: number; error?: string }> {
+  const doFetch = opts.fetchImpl || fetch;
+  const rawBrain = String(opts.brainUrl ?? store.settings.modalUrl ?? "").trim();
+  if (!isModalServerlessUrl(rawBrain)) {
+    return { ok: false, latencyMs: 0, error: "Brak poprawnego URL Modal Brain (*.modal.run)." };
+  }
+  const base = normalizeModalEndpoint(rawBrain).replace(/\/v1\/chat\/completions$/i, "");
+  const token = String(opts.token ?? getModalToken()).trim();
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+    ...(token ? { authorization: `Bearer ${token}` } : {}),
+  };
+  const t0 = Date.now();
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? 12_000);
+  try {
+    const modelsRes = await doFetch(`${base}/v1/models`, { method: "GET", headers, signal: ctrl.signal });
+    if (modelsRes.status === 401 || modelsRes.status === 403) {
+      return { ok: false, latencyMs: Math.max(1, Date.now() - t0), error: "HTTP 401/403 — nieprawidłowy token Modal." };
+    }
+    if (!modelsRes.ok) {
+      return { ok: false, latencyMs: Math.max(1, Date.now() - t0), error: `HTTP ${modelsRes.status} z /v1/models.` };
+    }
+    const modelsJson = (await modelsRes.json().catch(() => null)) as { data?: Array<{ id?: string }> } | null;
+    const activeModel = modelsJson?.data?.[0]?.id || store.settings.model || "Qwen/Qwen2.5-72B-Instruct-AWQ";
+    const inferRes = await doFetch(`${base}/v1/chat/completions`, {
+      method: "POST",
+      headers,
+      signal: ctrl.signal,
+      body: JSON.stringify({
+        model: activeModel,
+        messages: [{ role: "user", content: "OK" }],
+        max_tokens: 4,
+        temperature: 0,
+      }),
+    });
+    if (!inferRes.ok) {
+      return {
+        ok: false,
+        model: activeModel,
+        latencyMs: Math.max(1, Date.now() - t0),
+        error: `Inferencja nie przeszła (HTTP ${inferRes.status}).`,
+      };
+    }
+    return {
+      ok: true,
+      model: activeModel,
+      latencyMs: Math.max(1, Date.now() - t0),
+    };
+  } catch (e) {
+    return {
+      ok: false,
+      latencyMs: Math.max(1, Date.now() - t0),
+      error: e instanceof Error ? e.message : String(e),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}

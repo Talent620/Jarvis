@@ -718,14 +718,20 @@ export async function speak(text: string, settings: Settings, opts: { systemOver
     if (ok || myToken !== getSpeakToken()) return;
   }
 
-  // Streaming TTS zdanie-po-zdaniu: własny serwer Modal Voice — działa zarówno w trybie „modal",
-  // jak i automatycznie w trybie domyślnym „system", gdy podpięto Modal Voice PL (bez Colaba).
+  // Streaming TTS zdanie-po-zdaniu: własny serwer Modal Voice — działa w trybie „modal",
+  // przy aktywnym dostawcy „modal" z URL *.modal.run, oraz w „system" gdy podpięto Modal Voice PL (bez Colaba).
+  const modalVoiceUrlTrimmed = String(settings.modalVoiceUrl || "").trim();
+  const modalPreferredSpeak =
+    !settings.onDeviceOnly &&
+    settings.provider === "modal" &&
+    /\.modal\.run/i.test(modalVoiceUrlTrimmed) &&
+    settings.voiceMode !== "local";
   if (
     !offline &&
     !opts.systemOverride &&
-    settings.modalVoiceUrl?.trim() &&
-    Boolean(modalVoiceKey) &&
-    (mode === "modal" || (mode === "system" && !isColabVoiceTtsReady())) &&
+    modalVoiceUrlTrimmed &&
+    (Boolean(modalVoiceKey) || modalPreferredSpeak) &&
+    (mode === "modal" || (mode === "local" && modalPreferredSpeak) || (mode === "system" && !isColabVoiceTtsReady())) &&
     budgetGate("modal", "modal-voice").allowed
   ) {
     const t0 = Date.now();
