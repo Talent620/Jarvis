@@ -1469,10 +1469,16 @@ export function syncKeysFromGoogleAccount(opts: {
 
 // ───────────────────── Klient oficjalnego Google Colab MCP API ─────────────────────
 
+export function computeMcpRateLimitBackoffMs(attempt: number, baseMs = 1000, capMs = 16000): number {
+  const step = Math.max(0, Math.floor(Number(attempt || 1)) - 1);
+  return Math.min(capMs, Math.round(baseMs * Math.pow(2, step)));
+}
+
 export class ColabMcpError extends Error {
   readonly code: string;
   readonly status: number;
   readonly reattachable: boolean;
+  readonly rateLimited: boolean;
 
   constructor(message: string, opts: { code?: string; status?: number } = {}) {
     super(message);
@@ -1480,6 +1486,10 @@ export class ColabMcpError extends Error {
     this.code = opts.code || "UNKNOWN";
     this.status = opts.status || 0;
     this.reattachable = /DEADLINE_EXCEEDED|UNAVAILABLE/i.test(this.code) || /DEADLINE_EXCEEDED|UNAVAILABLE/i.test(message);
+    const isHardwareCapacityMiss = /accelerator|stockout|no gpu available|unsupported gpu|no backends available/i.test(message);
+    this.rateLimited =
+      !isHardwareCapacityMiss &&
+      (/RESOURCE_EXHAUSTED|TOO_MANY_REQUESTS|RATE_LIMIT/i.test(this.code) || this.status === 429);
   }
 }
 
@@ -1703,6 +1713,7 @@ async function callColabMcpReattaching(
   opts: { accessToken?: string; quotaProject?: string; timeoutMs?: number; maxAttempts?: number } = {},
 ): Promise<Record<string, unknown>> {
   const maxAttempts = Math.max(1, opts.maxAttempts || 4);
+  const rateLimitMax = Math.min(maxAttempts, 3);
   let lastErr: unknown = null;
   for (let i = 1; i <= maxAttempts; i++) {
     try {
@@ -1711,6 +1722,10 @@ async function callColabMcpReattaching(
       lastErr = e;
       if (e instanceof ColabMcpError && e.reattachable && i < maxAttempts) {
         await sleepMs(1500 * i);
+        continue;
+      }
+      if (e instanceof ColabMcpError && e.rateLimited && i < rateLimitMax) {
+        await sleepMs(computeMcpRateLimitBackoffMs(i));
         continue;
       }
       throw e;

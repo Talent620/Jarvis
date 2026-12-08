@@ -620,10 +620,23 @@ export class ConversationLoop {
       rate: Math.round(Math.max(0.75, Math.min(1.4, baseProsody.rate * userVibe.rateMult)) * 100) / 100,
       pitchHz: Math.max(-10, Math.min(10, baseProsody.pitchHz + userVibe.pitchDelta)),
     };
+    let resumeBriefingBlock = "";
+    try {
+      const { detectResumeWorkIntent, buildResumeWorkBriefing } = await import("./taskCheckpointLedger");
+      if (detectResumeWorkIntent(text)) {
+        const brief = await buildResumeWorkBriefing();
+        if (brief.hasWorkToResume && brief.summaryText) {
+          resumeBriefingBlock = `KONTYNUACJA WCZORAJSZEJ PRACY (aktywny stan z pamięci zadań — nie wykonuj drugi raz kroków oznaczonych jako ukończone):\n${brief.summaryText}`;
+        }
+      }
+    } catch {
+      /* ignore resume helper error */
+    }
     const turnSystemSuffix = [
       this.systemSuffix,
       userVibe.promptCue,
       epistemicCue ? `TAKTYKA ODPOWIEDZI: ${epistemicCue}` : "",
+      resumeBriefingBlock,
     ]
       .filter(Boolean)
       .join("\n") || undefined;

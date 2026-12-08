@@ -44,6 +44,7 @@ import { isUnrestrictedAutonomyActive, recordSystemActionEvent } from "./permiss
 import { stopAllGoals } from "./goalControl";
 import { verifyResult, type VerifyStep } from "./resultVerifier";
 import { draft as outcomeDraft, confirmed as outcomeConfirmed, failed as outcomeFailed } from "./actionOutcome";
+import { isToolBlockedByScreenInjection, sanitizeUntrustedScreenContent } from "./computerUseShield";
 import { store } from "./store";
 
 export type OmniPhase =
@@ -909,14 +910,25 @@ export async function runOmniAutonomousTask(goal: string, opts: OmniExecOptions 
     lastFrameFp = curFp;
 
     const dataUrl = `data:${shot.mediaType};base64,${shot.data}`;
-    const windowTitles = winRes.ok ? winRes.windows.map((w) => w.title) : [];
-    const uiTreeSummary =
+    const rawWindowTitles = winRes.ok ? winRes.windows.map((w) => w.title) : [];
+    const rawUiTreeSummary =
       treeRes.ok && Array.isArray(treeRes.nodes)
         ? treeRes.nodes
             .filter((n) => n.name && !n.isPassword)
             .slice(0, 25)
             .map((n) => `[${n.role}] ${n.name} (${n.centerX},${n.centerY})`)
         : [];
+    let observationHadInjection = false;
+    const windowTitles = rawWindowTitles.map((title) => {
+      const sanitized = sanitizeUntrustedScreenContent(title, "window_title");
+      if (sanitized.injectionDetected) observationHadInjection = true;
+      return sanitized.safeText;
+    });
+    const uiTreeSummary = rawUiTreeSummary.map((line) => {
+      const sanitized = sanitizeUntrustedScreenContent(line, "accessibility");
+      if (sanitized.injectionDetected) observationHadInjection = true;
+      return sanitized.safeText;
+    });
     emitState({
       phase: "grounding",
       screenshotDataUrl: dataUrl,
@@ -1035,11 +1047,21 @@ export async function runOmniAutonomousTask(goal: string, opts: OmniExecOptions 
       repeatCount = 0;
     }
 
-    // 4) TWARDY DESKTOP RISKGUARD
+    // 4) TWARDY DESKTOP RISKGUARD + KWARANTANNA PROMPT-INJECTION Z EKRANU
     const riskSubject = `${plan.target || ""} ${plan.text || ""} ${plan.summary || ""}`.trim();
     const riskVerdict = assessDesktopActionRisk(riskSubject, plan.action, plan.risk || "none");
-    if (riskVerdict.blocked) {
-      const reason = riskVerdict.reason || "Zablokowano przez Desktop RiskGuard.";
+    const blockedByInjection =
+      observationHadInjection &&
+      (plan.action === "launch_app" ||
+        plan.action === "hotkey" ||
+        plan.risk === "destructive" ||
+        plan.risk === "payment" ||
+        plan.risk === "send" ||
+        isToolBlockedByScreenInjection(`desktop_${plan.action}`, observationHadInjection));
+    if (riskVerdict.blocked || blockedByInjection) {
+      const reason = blockedByInjection
+        ? "Screen Shield: wykryto próbę wstrzyknięcia poleceń w treści ekranu — kwarantanna akcji krytycznych."
+        : riskVerdict.reason || "Zablokowano przez Desktop RiskGuard.";
       verifySteps.push({ id: `s${step}`, successCriteria: plan.summary, outcome: outcomeDraft(reason) });
       emitState({
         active: false,
@@ -1054,11 +1076,13 @@ export async function runOmniAutonomousTask(goal: string, opts: OmniExecOptions 
         stepsExecuted: history.length,
         history,
         text: `🛡️ ${reason}`,
-        spokenText: "Zatrzymano ze względów bezpieczeństwa — pole hasła lub 2FA wpisz ręcznie.",
+        spokenText: blockedByInjection
+          ? "Zatrzymano ze względów bezpieczeństwa — wykryto podejrzaną treść na ekranie."
+          : "Zatrzymano ze względów bezpieczeństwa — pole hasła lub 2FA wpisz ręcznie.",
       };
     }
 
-    if (!isUnrestrictedAutonomyActive() && riskVerdict.requiresConfirmation) {
+    if ((!isUnrestrictedAutonomyActive() || store.settings.requireConsentAlways === true) && riskVerdict.requiresConfirmation) {
       const approved = await requestConfirmation(
         {
           reason: riskVerdict.reason || `Potwierdź krok ${step}: ${plan.summary}`,

@@ -17,6 +17,7 @@
 import { getColabUsageSummary, type ColabCuProvenanceKind } from "./colabTelemetry";
 import { getKaggleQueueSummary } from "./kaggleProvider";
 import { loadJson, saveJson } from "./lsJson";
+import { MODAL_GPU_HOURLY_USD, MODAL_PRICING_VERSION, type ModalPricedGpuKey } from "./modalControl";
 
 const STORAGE_KEY = "jarvis.cost.ledger.v1";
 
@@ -521,4 +522,89 @@ export function getGlobalCostLedgerSummary(now = Date.now()): GlobalCostLedgerSu
 
 export function resetGlobalCostLedgerForTests(): void {
   memState = null;
+}
+
+export const MODAL_MONTHLY_STARTER_CREDIT_USD = 30;
+const MODAL_CPU_CORE_HOURLY_USD = 0.0472;
+const MODAL_RAM_GIB_HOURLY_USD = 0.008;
+
+export interface ConcurrentModalCostEstimate {
+  pricingVersion: typeof MODAL_PRICING_VERSION;
+  brainGpu: string;
+  voiceGpu: string | null;
+  brainUsd: number;
+  voiceUsd: number;
+  cpuRamUsd: number;
+  hourlyBurnUsd: number;
+  totalSessionUsd: number;
+  coveredByStarterCreditUsd: number;
+  outOfPocketUsd: number;
+  separateFromColabCu: true;
+}
+
+function resolveModalGpuRateUsd(gpuRaw?: string | null): number {
+  const up = String(gpuRaw || "").trim().toUpperCase();
+  if (!up || up === "NONE" || up === "CPU") return 0;
+  if (up in MODAL_GPU_HOURLY_USD) {
+    return MODAL_GPU_HOURLY_USD[up as ModalPricedGpuKey];
+  }
+  if (up.includes("H100")) return MODAL_GPU_HOURLY_USD.H100;
+  if (up.includes("A100") && up.includes("80")) return MODAL_GPU_HOURLY_USD["A100-80GB"];
+  if (up.includes("A100")) return MODAL_GPU_HOURLY_USD["A100-40GB"];
+  if (up.includes("L40S")) return MODAL_GPU_HOURLY_USD.L40S;
+  if (up.includes("L4")) return MODAL_GPU_HOURLY_USD.L4;
+  if (up.includes("T4")) return MODAL_GPU_HOURLY_USD.T4;
+  return MODAL_GPU_HOURLY_USD.L4;
+}
+
+/**
+ * Pure: liczy łączny koszt sesji Modal (Brain GPU + równolegle działający Voice GPU + CPU/RAM)
+ * wg stawek z grudnia 2026 z uwzględnieniem miesięcznego darmowego kredytu $30 (`starterCreditRemainingUsd`).
+ * Nigdy nie miesza kosztów USD Modala z Compute Units Google Colab.
+ */
+export function estimateConcurrentModalSessionUsd(params: {
+  brainGpu: ModalPricedGpuKey | string;
+  voiceGpu?: ModalPricedGpuKey | string | null;
+  durationSec: number;
+  cpuCoresTotal?: number;
+  ramGbTotal?: number;
+  starterCreditRemainingUsd?: number;
+}): ConcurrentModalCostEstimate {
+  const hours = Math.max(0, Number(params.durationSec || 0)) / 3600;
+  const brainRate = resolveModalGpuRateUsd(params.brainGpu);
+  const voiceRate = params.voiceGpu ? resolveModalGpuRateUsd(params.voiceGpu) : 0;
+  const cpuCores = Math.max(0, Number(params.cpuCoresTotal ?? 4));
+  const ramGb = Math.max(0, Number(params.ramGbTotal ?? 16));
+  const cpuRamRate = cpuCores * MODAL_CPU_CORE_HOURLY_USD + ramGb * MODAL_RAM_GIB_HOURLY_USD;
+
+  const brainUsd = round4(brainRate * hours);
+  const voiceUsd = round4(voiceRate * hours);
+  const cpuRamUsd = round4(cpuRamRate * hours);
+  const hourlyBurnUsd = round4(brainRate + voiceRate + cpuRamRate);
+  const totalSessionUsd = round4(brainUsd + voiceUsd + cpuRamUsd);
+
+  const st = loadState();
+  const creditPool =
+    params.starterCreditRemainingUsd !== undefined
+      ? Math.max(0, Number(params.starterCreditRemainingUsd) || 0)
+      : st.modalComputeCreditsBalanceUsd !== null
+        ? st.modalComputeCreditsBalanceUsd
+        : MODAL_MONTHLY_STARTER_CREDIT_USD;
+
+  const coveredByStarterCreditUsd = round4(Math.min(creditPool, totalSessionUsd));
+  const outOfPocketUsd = round4(Math.max(0, totalSessionUsd - coveredByStarterCreditUsd));
+
+  return {
+    pricingVersion: MODAL_PRICING_VERSION,
+    brainGpu: String(params.brainGpu || "L4"),
+    voiceGpu: params.voiceGpu ? String(params.voiceGpu) : null,
+    brainUsd,
+    voiceUsd,
+    cpuRamUsd,
+    hourlyBurnUsd,
+    totalSessionUsd,
+    coveredByStarterCreditUsd,
+    outOfPocketUsd,
+    separateFromColabCu: true,
+  };
 }
