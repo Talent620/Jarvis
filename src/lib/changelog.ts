@@ -10,6 +10,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "5.4.0 — Modal-First Always-Ready, Głosowy Computer Use Shield & Ciągłość Zadań",
+    date: "2026-12-08",
+    items: [
+      "⚡ Modal-First Live & Always-Ready BootCoordinator: naprawiono ciche przełączanie na Gemini gdy aktywny jest Modal Brain/Voice (*.modal.run), dodano nieblokujący rozruch z jawnymi flagami gotowości (`CONVERSATION_READY`, `BRAIN_WARMING_UP`, `BRAIN_READY`) i utrwalaniem ostatniego sprawnego profilu.",
+      "🧠 Inteligentny routing `FAST`/`SMART`/`DEEP` + ratunkowy parser `<tool_call>` dla `Dolphin-24B` (wykonywanie narzędzi i sterowania pulpitem bez czytania surowego JSON-a na głos) oraz ulepszona naturalna polszczyzna (pauzy przy wahaniu i urwanych przyimkach, wymowa IPv4/STM32/I2C).",
+      "🛡️ Idempotentny Rejestr Zadań (`TaskCheckpointLedger` + wznawianie „kontynuujemy wczorajszą pracę” bez duplikacji wysyłek), Computer Use Shield przeciw prompt-injection z ekranu, Colab CLI `AUTO` (`A100 → L4 → T4`) oraz dokładny cennik dual-GPU Modal 2026-12.",
+    ],
+  },
+  {
     version: "5.3.2 — Naprawa Aktualizacji na Ubuntu (.deb / AppImage Lock Handover & Auto-Restart)",
     date: "2026-12-08",
     items: [
