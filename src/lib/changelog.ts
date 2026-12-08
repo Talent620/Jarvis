@@ -10,6 +10,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "5.3.1 — Colab Turbo Voice (AWQ + Whisper v3-Turbo), Priorytet L4/A100 & Koegzystencja z Modal 72B",
+    date: "2026-12-07",
+    items: [
+      "🚀 Naprawiono pułapkę T4 i trudne łączenie Google Colab: 1-klik start automatycznie zwalnia przyklejoną lub bezczynną maszynę T4, odblokowuje próbę `A100 → L4 → T4` bez błędu `MISSING_GPU_RATE`, a w przeglądarce Google Colab działa od razu jednym kliknięciem ▶.",
+      "🎙 Rozmowa na żywo na Colabie na poziomie Modala (także na T4): natywny model `Qwen/Qwen2.5-14B-Instruct-AWQ` (`40–55 tok/s`, zero opóźnień `<think>`), wyłączony tryb myślenia w Qwen3 (`enable_thinking=False`), `faster-whisper large-v3-turbo` na CUDA, wyższy timeout TTS (`14 s`) i zapis `colab_heartbeat.json` na Dysku Google.",
+      "💎 Koegzystencja z Modalem 72B: podłączenie Colaba tworzy lokalną kopię zapasową Twojego endpointu `*.modal.run` + klucza `jvllm_`, a odłączenie Colaba przywraca konfigurację Modal 72B zamiast ją kasować.",
+    ],
+  },
+  {
     version: "5.3.0 — Zero-Touch AI Gateway, Auto-Colab/Drive & Pełna Synchronizacja Ubuntu ↔ APK",
     date: "2026-12-07",
     items: [

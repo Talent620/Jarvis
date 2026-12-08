@@ -18,7 +18,14 @@ import {
 import { extractColabPairingUrl } from "./intents";
 import { getColabUsageSummary, recordColabHealthSample, setColabLiveSnapshot } from "./colabTelemetry";
 import { getModalStatus, isModalServerlessUrl } from "./modalControl";
+import {
+  clearModalServerlessBackup,
+  readModalServerlessBackup,
+  saveModalServerlessBackup,
+} from "./modalVoice";
 import type { Settings } from "../types";
+
+export { readModalServerlessBackup };
 
 export type ColabConnState = "disconnected" | "checking" | "online" | "offline";
 
@@ -378,13 +385,20 @@ export async function connectColabFromInput(rawInput: string): Promise<ColabConn
   const resolvedModel = probe.model || parsed.model || "dphn/Dolphin-Mistral-24B-Venice-Edition";
   const resolvedRoleplayUncensored = /dolphin|cydonia|euryale|lumimaid/i.test(resolvedModel);
   const cur = store.settings;
-  const preservedJvllm = String(cur.keys?.modal || "")
+  const keyParts = String(cur.keys?.modal || "")
     .split(/[\r\n,]+/)
     .map((p) => p.trim())
-    .find((p) => /^jvllm_/i.test(p));
-  const nextModalKey = preservedJvllm && preservedJvllm !== parsed.token
-    ? `${parsed.token}\n${preservedJvllm}`
-    : parsed.token;
+    .filter(Boolean);
+  const preservedJvllm = keyParts.find((p) => /^jvllm_/i.test(p));
+  const fallbackServerlessKey =
+    preservedJvllm || keyParts.find((p) => !/^jcolab_/i.test(p) && !/^jvs_/i.test(p) && !/^tok_/i.test(p));
+  if (isModalServerlessUrl(cur.modalUrl) && fallbackServerlessKey) {
+    saveModalServerlessBackup({
+      modalUrl: cur.modalUrl,
+      modalKey: fallbackServerlessKey,
+      model: cur.provider === "modal" && cur.model && cur.model !== "auto" ? cur.model : "Qwen/Qwen2.5-72B-Instruct-AWQ",
+    });
+  }
   store.setSettings({
     provider: "modal",
     model: resolvedModel,
@@ -392,7 +406,7 @@ export async function connectColabFromInput(rawInput: string): Promise<ColabConn
     onDeviceOnly: false,
     freeMode: false,
     ...(resolvedRoleplayUncensored ? { unfilteredLocal: true } : {}),
-    keys: { ...cur.keys, modal: nextModalKey },
+    keys: { ...cur.keys, modal: preservedJvllm ? `${parsed.token}\n${preservedJvllm}` : parsed.token },
   });
 
   recordColabHealthSample({
@@ -621,12 +635,23 @@ export async function disconnectColab(): Promise<ColabRuntimeStatus> {
     /* best-effort */
   }
   if (isColabModalEndpoint(cur.modalUrl)) {
-    store.setSettings({
-      provider: "auto",
-      model: "auto",
-      modalUrl: "",
-      keys: { ...cur.keys, modal: "" },
-    });
+    const savedModal = readModalServerlessBackup();
+    if (savedModal) {
+      clearModalServerlessBackup();
+      store.setSettings({
+        provider: "modal",
+        model: savedModal.model || "Qwen/Qwen2.5-72B-Instruct-AWQ",
+        modalUrl: savedModal.modalUrl,
+        keys: { ...cur.keys, modal: savedModal.modalKey },
+      });
+    } else {
+      store.setSettings({
+        provider: "auto",
+        model: "auto",
+        modalUrl: "",
+        keys: { ...cur.keys, modal: "" },
+      });
+    }
   } else if (cur.provider === "modal") {
     store.setSettings({ provider: "auto", model: "auto" });
   }
