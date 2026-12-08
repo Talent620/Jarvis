@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-08T13:14:14.077Z",
+  "generatedAt": "2026-12-08T13:38:09.475Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "b2fa79acf5ea886f3936a766a52d8901b2d31cb4",
-    "shortCommit": "b2fa79a",
+    "commit": "39a9684666fa22c5289224c4e127d8812181eafd",
+    "shortCommit": "39a9684",
     "branch": "feat/modal-first-always-ready-autonomy-v540",
     "dirty": true,
     "changes": [
@@ -15,9 +15,9 @@
       " M project-memory/reports/lint.json",
       " M project-memory/reports/secret-scan.json",
       " M project-memory/reports/test.json",
-      "?? project-memory/events/20261208T131413813Z-antigravity-v540-premerge-sync-and-release-prep.json"
+      "?? project-memory/events/20261208T133809194Z-antigravity-v540-voiceloop-sync-and-ci-hardening.json"
     ],
-    "worktreeFingerprint": "6eb2a7b1dfe95047b727266d9ec04b261da3d64e183bf1c2e875fed93456923c"
+    "worktreeFingerprint": "ac0ad330054adfb9c36576699d3cb0897df3ada36b3b80d14acc58dc1c069976"
   },
   "repository": {
     "status": "OK",
@@ -47,7 +47,7 @@
     },
     {
       "dir": "project-memory",
-      "files": 129
+      "files": 130
     },
     {
       "dir": "src/components",
@@ -518,6 +518,16 @@
   ],
   "recentCommits": [
     {
+      "hash": "39a9684",
+      "date": "2026-12-08T13:29:22Z",
+      "subject": "fix(voice,tests): synchronous resume-intent check in voiceLoop & harden CI Chromium CDP startup"
+    },
+    {
+      "hash": "db00bb3",
+      "date": "2026-12-08T13:14:23Z",
+      "subject": "chore(memory): record v540 pre-merge sync and verification"
+    },
+    {
       "hash": "b2fa79a",
       "date": "2026-12-08T13:04:25Z",
       "subject": "chore(release): sync origin/main, restore Colab form cellView & set v5.4.0 default tag in android-v2.yml"
@@ -556,25 +566,15 @@
       "hash": "3fb37cc",
       "date": "2026-12-08T01:57:46Z",
       "subject": "chore(memory): record ubuntu-post-download-updater-fix-v532 event & sync state"
-    },
-    {
-      "hash": "bd30a53",
-      "date": "2026-12-08T01:48:52Z",
-      "subject": "fix(ubuntu): release single-instance lock before update relaunch, native .deb upgrade & libfuse2/AppArmor flags (v5.3.2)"
-    },
-    {
-      "hash": "b7dfcec",
-      "date": "2026-12-08T02:20:49+01:00",
-      "subject": "Merge pull request #18 from Talent620/fix/colab-turbo-voice-and-l4-priority"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-08T13:05:31.716Z",
-      "commit": "b2fa79acf5ea886f3936a766a52d8901b2d31cb4",
-      "logPath": "project-memory/reports/logs/secret-scan-20261208T130530Z.log",
+      "finishedAt": "2026-12-08T13:29:23.688Z",
+      "commit": "39a9684666fa22c5289224c4e127d8812181eafd",
+      "logPath": "project-memory/reports/logs/secret-scan-20261208T132922Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
@@ -585,9 +585,9 @@
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-08T13:06:04.233Z",
-      "commit": "b2fa79acf5ea886f3936a766a52d8901b2d31cb4",
-      "logPath": "project-memory/reports/logs/lint-20261208T130531Z.log",
+      "finishedAt": "2026-12-08T13:29:55.394Z",
+      "commit": "39a9684666fa22c5289224c4e127d8812181eafd",
+      "logPath": "project-memory/reports/logs/lint-20261208T132923Z.log",
       "summary": {
         "problems": "✖ 1 problem (0 errors, 1 warning)"
       },
@@ -598,9 +598,9 @@
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-08T13:14:01.888Z",
-      "commit": "b2fa79acf5ea886f3936a766a52d8901b2d31cb4",
-      "logPath": "project-memory/reports/logs/test-20261208T130706Z.log",
+      "finishedAt": "2026-12-08T13:37:56.039Z",
+      "commit": "39a9684666fa22c5289224c4e127d8812181eafd",
+      "logPath": "project-memory/reports/logs/test-20261208T133057Z.log",
       "summary": {
         "testFiles": "Test Files  434 passed (434)",
         "tests": "Tests  3690 passed (3690)"
@@ -612,11 +612,11 @@
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-08T13:07:01.167Z",
-      "commit": "b2fa79acf5ea886f3936a766a52d8901b2d31cb4",
-      "logPath": "project-memory/reports/logs/build-20261208T130604Z.log",
+      "finishedAt": "2026-12-08T13:30:51.753Z",
+      "commit": "39a9684666fa22c5289224c4e127d8812181eafd",
+      "logPath": "project-memory/reports/logs/build-20261208T132955Z.log",
       "summary": {
-        "built": "built in 18.94s"
+        "built": "built in 17.88s"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -777,10 +777,18 @@
     ]
   },
   "events": {
-    "total": 98,
-    "valid": 98,
+    "total": 99,
+    "valid": 99,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261208T133809194Z-antigravity-v540-voiceloop-sync-and-ci-hardening.json",
+        "timestamp": "2026-12-08T13:38:09.194Z",
+        "agent": "antigravity",
+        "taskId": "v540-voiceloop-sync-and-ci-hardening",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Potwierdzić zielone CI na PR #20, scalić do main i wydać paczki Ubuntu + Android v5.4.0."
+      },
       {
         "file": "project-memory/events/20261208T131413813Z-antigravity-v540-premerge-sync-and-release-prep.json",
         "timestamp": "2026-12-08T13:14:13.813Z",
@@ -852,20 +860,12 @@
         "taskId": "jarvis-intelligence-mesh-4",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Zmergować PR na main po przeglądzie właściciela, wykonać git pull na ASUS K53TK oraz zalogować CLI colab/kaggle/modal na hoście."
-      },
-      {
-        "file": "project-memory/events/20261207T171656872Z-antigravity-jarvis-command-center-3.json",
-        "timestamp": "2026-12-07T17:16:56.872Z",
-        "agent": "antigravity",
-        "taskId": "jarvis-command-center-3",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Przetestowac synchronizacje colab usage na fizycznym desktopie Ubuntu z zalogowanym google-colab-cli oraz ewentualnie utworzyc PR z galezi feat/jarvis-command-center-3 do main na polecenie wlasciciela."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261208T131413813Z-antigravity-v540-premerge-sync-and-release-prep.json",
-    "text": "Scalić PR #20 do main i opublikować paczki Ubuntu oraz Android APK v5.4.0."
+    "from": "project-memory/events/20261208T133809194Z-antigravity-v540-voiceloop-sync-and-ci-hardening.json",
+    "text": "Potwierdzić zielone CI na PR #20, scalić do main i wydać paczki Ubuntu + Android v5.4.0."
   },
   "decisions": [
     {
@@ -970,5 +970,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "3873a05ebfdc203be03401d0e39506a428d5bfec5f877b04d0dc79ade01d8c9e"
+  "integrity": "b7830f45fd836bee49defa3ec01e755cc139749e8bd76634b786a0316c828c73"
 }
