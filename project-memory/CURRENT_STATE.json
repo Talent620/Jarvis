@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-08T01:57:45.457Z",
+  "generatedAt": "2026-12-08T04:26:06.039Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "bd30a5392c3536f4809f23546f1f03842e3550b9",
-    "shortCommit": "bd30a53",
-    "branch": "fix/ubuntu-post-download-updater-v532",
+    "commit": "a87dcbb023512856bb009ffa7358b550d905335c",
+    "shortCommit": "a87dcbb",
+    "branch": "feat/modal-first-always-ready-autonomy-v540",
     "dirty": true,
     "changes": [
       "M project-memory/CURRENT_STATE.json",
@@ -15,9 +15,9 @@
       " M project-memory/reports/lint.json",
       " M project-memory/reports/secret-scan.json",
       " M project-memory/reports/test.json",
-      "?? project-memory/events/20261208T015745173Z-antigravity-ubuntu-post-download-updater-fix-v532.json"
+      "?? project-memory/events/20261208T042605744Z-antigravity-modal-first-always-ready-autonomy-v540.json"
     ],
-    "worktreeFingerprint": "63147a29ecf45bea76d4b31d06332631dc93294fab35745ee286b2d388dd070f"
+    "worktreeFingerprint": "7b25d81f682adab08ddf123b2edca8ffe38737c05a263e9a4063a131e40777ae"
   },
   "repository": {
     "status": "OK",
@@ -34,20 +34,20 @@
   },
   "project": {
     "name": "jarvis-ai-assistant",
-    "version": "5.3.2"
+    "version": "5.4.0"
   },
   "modules": [
     {
       "dir": "tests",
-      "files": 439
+      "files": 440
     },
     {
       "dir": "src/lib",
-      "files": 371
+      "files": 374
     },
     {
       "dir": "project-memory",
-      "files": 127
+      "files": 128
     },
     {
       "dir": "src/components",
@@ -172,7 +172,7 @@
   ],
   "manifest": {
     "status": "OK",
-    "version": "5.3.2",
+    "version": "5.4.0",
     "modules": [
       "JARVIS AUTOCORE (Centralny router AI, zdrowie dostawców, budżet 100%, discovery, jeden resolver TTS)",
       "Modal Brain (vLLM OpenAI-compatible)",
@@ -518,6 +518,31 @@
   ],
   "recentCommits": [
     {
+      "hash": "a87dcbb",
+      "date": "2026-12-08T04:06:27Z",
+      "subject": "test(benchmark): add 31-scenario Polish Modal-First autonomy benchmark & bump to v5.4.0"
+    },
+    {
+      "hash": "e602711",
+      "date": "2026-12-08T04:06:27Z",
+      "subject": "feat(autonomy): idempotent task checkpoint ledger, ComputerUseShield, Colab CLI AUTO & dual-GPU cost ledger"
+    },
+    {
+      "hash": "bff7d0a",
+      "date": "2026-12-08T04:06:27Z",
+      "subject": "feat(live): Modal-First Always-Ready BootCoordinator, Polish speech shaping & Dolphin tool_call rescue"
+    },
+    {
+      "hash": "90e62df",
+      "date": "2026-12-08T02:58:10+01:00",
+      "subject": "Merge pull request #19 from Talent620/fix/ubuntu-post-download-updater-v532"
+    },
+    {
+      "hash": "3fb37cc",
+      "date": "2026-12-08T01:57:46Z",
+      "subject": "chore(memory): record ubuntu-post-download-updater-fix-v532 event & sync state"
+    },
+    {
       "hash": "bd30a53",
       "date": "2026-12-08T01:48:52Z",
       "subject": "fix(ubuntu): release single-instance lock before update relaunch, native .deb upgrade & libfuse2/AppArmor flags (v5.3.2)"
@@ -541,40 +566,15 @@
       "hash": "f316673",
       "date": "2026-12-08T01:03:54+01:00",
       "subject": "Merge pull request #15 from Talent620/feat/zero-touch-autonomous-ai-gateway"
-    },
-    {
-      "hash": "ea5593f",
-      "date": "2026-12-07T23:53:18Z",
-      "subject": "chore(memory): record v5.3.0 verification evidence & agent event"
-    },
-    {
-      "hash": "e5f182b",
-      "date": "2026-12-07T23:44:02Z",
-      "subject": "feat(v5.3.0): zero-touch Google/Drive/Colab/Kaggle sync, 1-click Ubuntu login & QR mobile export"
-    },
-    {
-      "hash": "90a12c2",
-      "date": "2026-12-07T22:53:20Z",
-      "subject": "chore(memory): record verified reports and event for Zero-Touch Autonomous AI Gateway"
-    },
-    {
-      "hash": "5ec30b7",
-      "date": "2026-12-07T22:44:26Z",
-      "subject": "feat(gateway): add Zero-Touch AI Gateway, Frontier Cascade Router, SystemDoctor, and Chaos suite"
-    },
-    {
-      "hash": "365088e",
-      "date": "2026-12-07T22:44:25Z",
-      "subject": "fix(reliability): harden fetch/WS timeouts, OAuth loopback, and stale runtime lock cleanup"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-08T01:48:54.833Z",
-      "commit": "bd30a5392c3536f4809f23546f1f03842e3550b9",
-      "logPath": "project-memory/reports/logs/secret-scan-20261208T014854Z.log",
+      "finishedAt": "2026-12-08T04:16:40.163Z",
+      "commit": "a87dcbb023512856bb009ffa7358b550d905335c",
+      "logPath": "project-memory/reports/logs/secret-scan-20261208T041639Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
@@ -585,9 +585,9 @@
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-08T01:49:27.564Z",
-      "commit": "bd30a5392c3536f4809f23546f1f03842e3550b9",
-      "logPath": "project-memory/reports/logs/lint-20261208T014854Z.log",
+      "finishedAt": "2026-12-08T04:17:24.582Z",
+      "commit": "a87dcbb023512856bb009ffa7358b550d905335c",
+      "logPath": "project-memory/reports/logs/lint-20261208T041640Z.log",
       "summary": {
         "problems": "✖ 1 problem (0 errors, 1 warning)"
       },
@@ -598,12 +598,12 @@
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-08T01:56:26.878Z",
-      "commit": "bd30a5392c3536f4809f23546f1f03842e3550b9",
-      "logPath": "project-memory/reports/logs/test-20261208T014927Z.log",
+      "finishedAt": "2026-12-08T04:25:49.229Z",
+      "commit": "a87dcbb023512856bb009ffa7358b550d905335c",
+      "logPath": "project-memory/reports/logs/test-20261208T041834Z.log",
       "summary": {
-        "testFiles": "Test Files  433 passed (433)",
-        "tests": "Tests  3659 passed (3659)"
+        "testFiles": "Test Files  434 passed (434)",
+        "tests": "Tests  3690 passed (3690)"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -612,11 +612,11 @@
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-08T01:57:25.743Z",
-      "commit": "bd30a5392c3536f4809f23546f1f03842e3550b9",
-      "logPath": "project-memory/reports/logs/build-20261208T015626Z.log",
+      "finishedAt": "2026-12-08T04:18:26.591Z",
+      "commit": "a87dcbb023512856bb009ffa7358b550d905335c",
+      "logPath": "project-memory/reports/logs/build-20261208T041724Z.log",
       "summary": {
-        "built": "built in 18.71s"
+        "built": "built in 20.56s"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -777,10 +777,18 @@
     ]
   },
   "events": {
-    "total": 96,
-    "valid": 96,
+    "total": 97,
+    "valid": 97,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261208T042605744Z-antigravity-modal-first-always-ready-autonomy-v540.json",
+        "timestamp": "2026-12-08T04:26:05.744Z",
+        "agent": "antigravity",
+        "taskId": "modal-first-always-ready-autonomy-v540",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Przejrzeć i scalić PR v5.4.0 do main oraz zweryfikować sesję głosową na fizycznym mikrofonie i żywym kontenerze Modal GPU."
+      },
       {
         "file": "project-memory/events/20261208T015745173Z-antigravity-ubuntu-post-download-updater-fix-v532.json",
         "timestamp": "2026-12-08T01:57:45.173Z",
@@ -852,20 +860,12 @@
         "taskId": "colab-full-parity-and-unrestricted-tools",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Opcjonalny test głosowy z żywym tunelem Google Colab GPU i serwerem :3230"
-      },
-      {
-        "file": "project-memory/events/20261206T231954232Z-antigravity-voice-popup-auto-accept-and-live-priority.json",
-        "timestamp": "2026-12-06T23:19:54.232Z",
-        "agent": "antigravity",
-        "taskId": "voice-popup-auto-accept-and-live-priority",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Opcjonalny test manualny na fizycznej maszynie Ubuntu i telefonie Android w sesji Live Voice"
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261208T015745173Z-antigravity-ubuntu-post-download-updater-fix-v532.json",
-    "text": "Uruchom na Ubuntu 1-komendową aktualizację install-ubuntu-ready.sh --deb do v5.3.2; kolejne aktualizacje zainstalują się z aplikacji."
+    "from": "project-memory/events/20261208T042605744Z-antigravity-modal-first-always-ready-autonomy-v540.json",
+    "text": "Przejrzeć i scalić PR v5.4.0 do main oraz zweryfikować sesję głosową na fizycznym mikrofonie i żywym kontenerze Modal GPU."
   },
   "decisions": [
     {
@@ -970,5 +970,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "21d295bd16fa2e0ad816e35d6faf8723d747aa2d6fd665b3ea995282d0ba42c5"
+  "integrity": "ff42582216e411ae90b2b662b974ffd02583e845818dd8f91e1856360e4e983a"
 }
