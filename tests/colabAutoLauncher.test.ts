@@ -216,6 +216,10 @@ describe("Google Colab Auto-Launcher (official Colab MCP API + headless boot + D
     expect(nb.metadata?.colab?.gpuType).toBe("A100");
     expect(source).toContain('"gpu_profile": gpu_profile');
     expect(source).toContain('"gpu_tier": gpu_tier');
+    expect(source).toContain('"gpu_count"');
+    expect(source).toContain('"vram_free_gb"');
+    expect(source).toContain('"driver_version"');
+    expect(source).toContain('"cuda_available"');
     expect(source).not.toContain('"gpu_profile": "A100" if vram_gb >= 36.0 else "L4"');
     expect(source).toContain("Ścieżka AUTO");
   });
