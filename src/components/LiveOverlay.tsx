@@ -157,12 +157,31 @@ const MODES: LiveMode[] = ["auto", "fast", "smart", "deep"];
 const SPEED_PRESETS = [0.88, 1.0, 1.12, 1.24];
 const EQ_BARS = [0.35, 0.55, 0.72, 0.88, 1.0, 0.92, 0.78, 1.0, 0.78, 0.92, 1.0, 0.88, 0.72, 0.55, 0.35];
 
+export function isModalOrDedicatedGpuPreferredForLive(
+  settings: { provider?: string; modalUrl?: string; modalVoiceUrl?: string } = store.settings,
+): boolean {
+  if (settings.provider !== "modal") return false;
+  return (
+    isModalServerlessUrl(settings.modalUrl) ||
+    isModalServerlessUrl(settings.modalVoiceUrl) ||
+    isActiveBrainColab(settings as typeof store.settings)
+  );
+}
+
 function pickInitialEngine(geminiKey: string): Engine {
-  // Rozmowa na żywo = Gemini Native Audio (mowa↔mowa, bez etapów STT→LLM→TTS), gdy jest klucz (lub konto Google
-  // do auto-synchronizacji) i /models nie wykluczył dostępu. Resztkowy flag `unfilteredLocal` nie blokuje Gemini Live.
+  // Jeśli użytkownik ma podpięty Modal (Brain/Voice *.modal.run) lub aktywny dedykowany Colab GPU,
+  // tryb `auto` wybiera od razu Modal-First (`loop`) zamiast uciekać po cichu do Gemini Native Audio.
+  // Gdy nie ma aktywnego Modala/Colaba, AUTO wybiera Gemini Native Audio jeśli dostępny.
   const pref = store.settings.liveVoiceEngine;
   const resolvedPref = pref === "loop" && !hasUsableBrain() ? "auto" : pref;
-  if (!geminiKey && hasColabApiCredentials() && resolvedPref !== "loop" && resolvedPref !== "jarvis-live") {
+  const modalPreferred = isModalOrDedicatedGpuPreferredForLive(store.settings);
+  if (
+    !geminiKey &&
+    hasColabApiCredentials() &&
+    resolvedPref !== "loop" &&
+    resolvedPref !== "jarvis-live" &&
+    !modalPreferred
+  ) {
     return "gemini";
   }
   return pickLiveEngine({
@@ -170,6 +189,7 @@ function pickInitialEngine(geminiKey: string): Engine {
     preference: resolvedPref,
     liveAccess: geminiKey ? getCachedGeminiLiveModels(geminiKey).access : "none",
     unfiltered: false,
+    modalPreferred,
   });
 }
 
@@ -384,10 +404,8 @@ export default function LiveOverlay({
     const hasModal = isModalServerlessUrl(store.settings.modalUrl) || isModalServerlessUrl(store.settings.modalVoiceUrl);
     const modalActive =
       hasModal &&
-      engineRef.current === "loop" &&
       store.settings.provider === "modal" &&
-      !isActiveBrainColab(store.settings) &&
-      Date.now() - lastInteractionAtRef.current < 180_000;
+      !isActiveBrainColab(store.settings);
     if (modalActive) {
       void startModalWakeInBackground();
     } else if (isActiveBrainColab(store.settings)) {

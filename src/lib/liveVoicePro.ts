@@ -260,9 +260,12 @@ export function analyzePolishTurnCompleteness(rawTranscript: string): PolishTurn
   if (!s) return { complete: false, confidence: 0.2, extraSilenceMs: 650, reason: "empty" };
   const low = s.toLowerCase();
 
-  // Wyraźnie otwarte końcówki myśli w języku polskim — daj rozmówcy dodatkowe ~650 ms ciszy
+  // Wyraźnie otwarte końcówki myśli w języku polskim — daj rozmówcy dodatkowe ~650-750 ms ciszy
   if (/(?:\.\.\.|…)$/.test(s)) {
     return { complete: false, confidence: 0.85, extraSilenceMs: 700, reason: "trailing_ellipsis" };
+  }
+  if (/(?:^|\s)(?:yyy+|eee+|mmm+|hmm+|em+|yh+)[,\s]*$/i.test(low)) {
+    return { complete: false, confidence: 0.86, extraSilenceMs: 720, reason: "trailing_hesitation" };
   }
   if (
     /(?:^|\s)(?:i|a|ale|bo|wi[ęe]c|czyli|albo|lub|[żz]e|[żz]eby|gdy|kiedy|je[śs]li|poniewa[żz]|oraz|jak|w\s+sensie|no\s+i|czekaj|chwila|momencik|wiesz\s+co|my[śs]l[ęe]\s*,?\s*[żz]e|chodzi\s+o\s+to\s*,?\s*[żz]e)[,\s]*$/i.test(
@@ -270,6 +273,14 @@ export function analyzePolishTurnCompleteness(rawTranscript: string): PolishTurn
     )
   ) {
     return { complete: false, confidence: 0.88, extraSilenceMs: 650, reason: "trailing_conjunction" };
+  }
+  // Urwane przyimki i niedokończone polecenia przechodnie („otwórz mi…”, „sprawdź w…”, „zrób to na…”)
+  if (
+    /(?:^|\s)(?:w|na|do|z|od|po|o|dla|pod|nad|przy|przez|przed|mi[ęe]dzy|otw[oó]rz\s+mi|sprawd[źz]\s+(?:w|na|mi)|znajd[źz]\s+(?:w|na|mi)|uruchom\s+mi|w[łl][ąa]cz\s+mi)[,\s]*$/i.test(
+      low,
+    )
+  ) {
+    return { complete: false, confidence: 0.84, extraSilenceMs: 680, reason: "trailing_preposition" };
   }
 
   // Jasne zamknięcie: pytanie, wykrzyknik, krótkie potwierdzenie/komenda
@@ -284,7 +295,7 @@ export function analyzePolishTurnCompleteness(rawTranscript: string): PolishTurn
 
 /**
  * Pure: przygotuj pojedyncze zdanie pod naturalną wymowę neuronowego TTS po polsku
- * (zdejmuje markdown/emoji, zamienia jednostki SI i kropki dziesiętne 3.3 → 3,3).
+ * (zdejmuje markdown/emoji, zamienia jednostki SI, adresy IPv4, ścieżki plików, układy i kropki dziesiętne 3.3 → 3,3).
  * ES2019 / Chrome 79 safe (bez lookbehind i bez flagi /u).
  */
 export function shapePolishForNeuralTts(raw: string): string {
@@ -293,6 +304,10 @@ export function shapePolishForNeuralTts(raw: string): string {
   t = t.replace(/`([^`]*)`/g, "$1");
   t = t.replace(/!?\[([^\]]+)\]\([^)]+\)/g, "$1");
   t = t.replace(/https?:\/\/\S+/gi, "link").replace(/\bwww\.\S+/gi, "link");
+  // Ścieżki uniksowe / pliki z długim prefiksem skróć do ostatniego segmentu (np. /home/.../server.mjs -> plik server.mjs)
+  t = t.replace(/(?:^|\s)\/(?:[A-Za-z0-9._-]+\/){2,}([A-Za-z0-9._-]+)/g, " plik $1");
+  // Adresy IPv4 wymawiaj z wyraźnym „kropka” (zanim reguła liczb zamieni kropki dziesiętne na przecinki)
+  t = t.replace(/\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b/g, "$1 kropka $2 kropka $3 kropka $4");
   t = t.replace(/^\s{0,3}#{1,6}\s+/gm, "");
   t = t.replace(/^\s{0,3}[-*+•]\s+/gm, "");
   t = t.replace(/\*\*([^*]+)\*\*/g, "$1").replace(/\*([^*]+)\*/g, "$1");
@@ -306,6 +321,10 @@ export function shapePolishForNeuralTts(raw: string): string {
   t = t.replace(/\btzn\./gi, "to znaczy");
   t = t.replace(/\bm\.in\./gi, "między innymi");
   t = t.replace(/\bok\./gi, "około");
+  t = t.replace(/\bI2C\b/g, "i dwa ce");
+  t = t.replace(/\bSTM32\b/gi, "es te em 32");
+  t = t.replace(/\bESP32\b/gi, "e es pe 32");
+  t = t.replace(/\bPWM\b/g, "pe wu em");
   t = t.replace(/(\d+(?:[.,]\d+)?)\s*k(?:Ω|Ohm)(?![a-zA-Z])/gi, "$1 kilooma");
   t = t.replace(/(\d+(?:[.,]\d+)?)\s*M(?:Ω|Ohm)(?![a-zA-Z])/g, "$1 megaoma");
   t = t.replace(/(\d+(?:[.,]\d+)?)\s*(?:Ω|Ohm)(?![a-zA-Z])/gi, "$1 oma");
@@ -926,9 +945,17 @@ export function resolveLiveNeuralSynthesizer(
   // Modal Voice (deploy/modal_voice.py): szybki Edge Neural PL (~200 ms) zamiast wolnego Gemini REST TTS!
   // Aktywny w trybie "modal" (także bez klucza) oraz w "gemini" / "system" gdy skonfigurowano Modal Voice i klucz Modal.
   const modalApiKey = resolveModalVoiceApiKey(settings.keys?.modal);
+  const modalVoiceUrl = String(settings.modalVoiceUrl || "").trim();
+  const modalPreferred =
+    !settings.onDeviceOnly &&
+    settings.provider === "modal" &&
+    /\.modal\.run/i.test(modalVoiceUrl) &&
+    settings.voiceMode !== "local";
   if (
-    settings.modalVoiceUrl?.trim() &&
-    (mode === "modal" || ((mode === "gemini" || (mode === "system" && !isColabVoiceTtsReady())) && Boolean(modalApiKey))) &&
+    modalVoiceUrl &&
+    (mode === "modal" ||
+      (mode === "local" && modalPreferred) ||
+      ((mode === "gemini" || (mode === "system" && !isColabVoiceTtsReady())) && (Boolean(modalApiKey) || modalPreferred))) &&
     budgetGate("modal", "modal-voice").allowed
   ) {
     return {

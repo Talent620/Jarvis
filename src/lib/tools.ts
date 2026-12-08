@@ -3273,7 +3273,11 @@ const CLOUD_READ_TOOLS = new Set<string>([
   "salesos_stats",
 ]);
 
-export async function runTool(name: string, input: unknown): Promise<string> {
+export async function runTool(
+  name: string,
+  input: unknown,
+  opts?: { taskId?: string; conversationId?: string; idempotencyKey?: string; forceRepeat?: boolean; objective?: string },
+): Promise<string> {
   const fn = executors[name];
   if (!fn) return `Nieznane narzędzie: ${name}`;
 
@@ -3283,9 +3287,38 @@ export async function runTool(name: string, input: unknown): Promise<string> {
     return formatAgentErrorRecovery(name, blockedMsg);
   }
 
+  const {
+    checkSideEffectIdempotency,
+    recordTaskCheckpoint,
+    looksLikeFailedToolOutput,
+  } = await import("./taskCheckpointLedger");
+
+  const idem = checkSideEffectIdempotency(name, input, {
+    taskId: opts?.taskId,
+    idempotencyKey: opts?.idempotencyKey,
+    forceRepeat: opts?.forceRepeat,
+  });
+  if (idem.skip) {
+    const skipMsg = idem.reason || `Pominięto duplikat już wykonanej akcji „${name}”.`;
+    audit({ tool: name, input, output: skipMsg, status: "ok" });
+    return skipMsg;
+  }
+
   // Bramka uprawnień (write/outbound wymagają zgody; read przechodzi).
   const allowed = await requestConsent(name, input);
   if (!allowed) {
+    recordTaskCheckpoint({
+      taskId: opts?.taskId,
+      conversationId: opts?.conversationId,
+      objective: opts?.objective,
+      toolName: name,
+      input,
+      explicitIdempotencyKey: opts?.idempotencyKey,
+      status: "awaiting_approval",
+      resultSummary: "Oczekiwanie na zgodę lub odrzucono przez użytkownika.",
+      verified: false,
+      pendingApproval: true,
+    });
     audit({ tool: name, input, status: "denied" });
     return "Anulowano — użytkownik nie wyraził zgody na tę akcję.";
   }
@@ -3294,16 +3327,42 @@ export async function runTool(name: string, input: unknown): Promise<string> {
   emitStep(name);
   try {
     const out = await fn(input);
+    const outText = typeof out === "string" ? out : String(out ?? "");
+    const failedOut = looksLikeFailedToolOutput(outText);
+    recordTaskCheckpoint({
+      taskId: opts?.taskId,
+      conversationId: opts?.conversationId,
+      objective: opts?.objective,
+      toolName: name,
+      input,
+      explicitIdempotencyKey: opts?.idempotencyKey,
+      status: failedOut ? "failed" : "completed",
+      resultSummary: outText.slice(0, 300),
+      verified: !failedOut,
+      pendingApproval: false,
+    });
     audit({
       tool: name,
       input,
-      output: typeof out === "string" ? out.slice(0, 300) : "",
+      output: outText.slice(0, 300),
       status: "ok",
       undo: captureUndo(name, headBefore),
     });
     return out;
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
+    recordTaskCheckpoint({
+      taskId: opts?.taskId,
+      conversationId: opts?.conversationId,
+      objective: opts?.objective,
+      toolName: name,
+      input,
+      explicitIdempotencyKey: opts?.idempotencyKey,
+      status: "failed",
+      resultSummary: msg.slice(0, 300),
+      verified: false,
+      pendingApproval: false,
+    });
     audit({ tool: name, input, output: msg, status: "error" });
     logError("tool:" + name, e);
     return formatAgentErrorRecovery(name, e);

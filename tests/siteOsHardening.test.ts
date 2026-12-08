@@ -380,10 +380,21 @@ describe("P1 + F-03 + F-05 — Site OS 2.0: izolacja /p/:id, obrona /api/session
       [
         ...(process.env.DISPLAY ? [] : ["--headless=new", "--ozone-platform=headless"]),
         "--remote-allow-origins=*",
+        "--remote-debugging-address=127.0.0.1",
         "--no-sandbox",
         "--disable-gpu",
         "--disable-dev-shm-usage",
         "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-extensions",
+        "--disable-background-networking",
+        "--disable-sync",
+        "--disable-default-apps",
+        "--disable-component-update",
+        "--metrics-recording-only",
+        "--mute-audio",
+        "--password-store=basic",
+        "--use-mock-keychain",
         `--user-data-dir=${profileDir}`,
         `--remote-debugging-port=${cdpPort}`,
         "about:blank",
@@ -393,9 +404,11 @@ describe("P1 + F-03 + F-05 — Site OS 2.0: izolacja /p/:id, obrona /api/session
 
     try {
       let wsUrl = "";
-      for (let i = 0; i < 40; i++) {
+      for (let i = 0; i < 120; i++) {
         try {
-          const listRes = await fetch(`http://127.0.0.1:${cdpPort}/json/list`);
+          const listRes = await fetch(`http://127.0.0.1:${cdpPort}/json/list`, {
+            signal: AbortSignal.timeout(1500),
+          });
           const targets = (await listRes.json()) as Array<{ type: string; webSocketDebuggerUrl: string }>;
           const page = targets.find((t) => t.type === "page");
           if (page?.webSocketDebuggerUrl) {
@@ -547,8 +560,8 @@ describe("P1 + F-03 + F-05 — Site OS 2.0: izolacja /p/:id, obrona /api/session
       try {
         if (chrome.pid) process.kill(-chrome.pid, "SIGKILL");
       } catch { /* ignore */ }
-      rmSync(profileDir, { recursive: true, force: true });
+      rmSync(profileDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
       await inst.stop();
     }
-  }, 25000);
+  }, 45000);
 });

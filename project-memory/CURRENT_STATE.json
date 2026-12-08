@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-08T01:57:45.457Z",
+  "generatedAt": "2026-12-08T13:38:09.475Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "bd30a5392c3536f4809f23546f1f03842e3550b9",
-    "shortCommit": "bd30a53",
-    "branch": "fix/ubuntu-post-download-updater-v532",
+    "commit": "39a9684666fa22c5289224c4e127d8812181eafd",
+    "shortCommit": "39a9684",
+    "branch": "feat/modal-first-always-ready-autonomy-v540",
     "dirty": true,
     "changes": [
       "M project-memory/CURRENT_STATE.json",
@@ -15,9 +15,9 @@
       " M project-memory/reports/lint.json",
       " M project-memory/reports/secret-scan.json",
       " M project-memory/reports/test.json",
-      "?? project-memory/events/20261208T015745173Z-antigravity-ubuntu-post-download-updater-fix-v532.json"
+      "?? project-memory/events/20261208T133809194Z-antigravity-v540-voiceloop-sync-and-ci-hardening.json"
     ],
-    "worktreeFingerprint": "63147a29ecf45bea76d4b31d06332631dc93294fab35745ee286b2d388dd070f"
+    "worktreeFingerprint": "ac0ad330054adfb9c36576699d3cb0897df3ada36b3b80d14acc58dc1c069976"
   },
   "repository": {
     "status": "OK",
@@ -34,20 +34,20 @@
   },
   "project": {
     "name": "jarvis-ai-assistant",
-    "version": "5.3.2"
+    "version": "5.4.0"
   },
   "modules": [
     {
       "dir": "tests",
-      "files": 439
+      "files": 440
     },
     {
       "dir": "src/lib",
-      "files": 371
+      "files": 374
     },
     {
       "dir": "project-memory",
-      "files": 127
+      "files": 130
     },
     {
       "dir": "src/components",
@@ -172,7 +172,7 @@
   ],
   "manifest": {
     "status": "OK",
-    "version": "5.3.2",
+    "version": "5.4.0",
     "modules": [
       "JARVIS AUTOCORE (Centralny router AI, zdrowie dostawców, budżet 100%, discovery, jeden resolver TTS)",
       "Modal Brain (vLLM OpenAI-compatible)",
@@ -518,63 +518,63 @@
   ],
   "recentCommits": [
     {
-      "hash": "bd30a53",
-      "date": "2026-12-08T01:48:52Z",
-      "subject": "fix(ubuntu): release single-instance lock before update relaunch, native .deb upgrade & libfuse2/AppArmor flags (v5.3.2)"
+      "hash": "39a9684",
+      "date": "2026-12-08T13:29:22Z",
+      "subject": "fix(voice,tests): synchronous resume-intent check in voiceLoop & harden CI Chromium CDP startup"
     },
     {
-      "hash": "b7dfcec",
-      "date": "2026-12-08T02:20:49+01:00",
-      "subject": "Merge pull request #18 from Talent620/fix/colab-turbo-voice-and-l4-priority"
+      "hash": "db00bb3",
+      "date": "2026-12-08T13:14:23Z",
+      "subject": "chore(memory): record v540 pre-merge sync and verification"
     },
     {
-      "hash": "73bc9d6",
-      "date": "2026-12-08T01:20:14Z",
-      "subject": "chore(memory): record colab-turbo-voice-l4-priority-v531 event & sync state"
+      "hash": "b2fa79a",
+      "date": "2026-12-08T13:04:25Z",
+      "subject": "chore(release): sync origin/main, restore Colab form cellView & set v5.4.0 default tag in android-v2.yml"
     },
     {
-      "hash": "1740812",
-      "date": "2026-12-08T01:11:26Z",
-      "subject": "fix(colab): L4/A100 priority, AWQ Turbo Voice + Whisper v3-turbo, Drive heartbeat & Modal 72B restore (v5.3.1)"
+      "hash": "1e00de1",
+      "date": "2026-12-08T04:26:14Z",
+      "subject": "chore(memory): record modal-first-always-ready-autonomy-v540 event & sync state"
     },
     {
-      "hash": "f316673",
-      "date": "2026-12-08T01:03:54+01:00",
-      "subject": "Merge pull request #15 from Talent620/feat/zero-touch-autonomous-ai-gateway"
+      "hash": "a87dcbb",
+      "date": "2026-12-08T04:06:27Z",
+      "subject": "test(benchmark): add 31-scenario Polish Modal-First autonomy benchmark & bump to v5.4.0"
     },
     {
-      "hash": "ea5593f",
-      "date": "2026-12-07T23:53:18Z",
-      "subject": "chore(memory): record v5.3.0 verification evidence & agent event"
+      "hash": "e602711",
+      "date": "2026-12-08T04:06:27Z",
+      "subject": "feat(autonomy): idempotent task checkpoint ledger, ComputerUseShield, Colab CLI AUTO & dual-GPU cost ledger"
     },
     {
-      "hash": "e5f182b",
-      "date": "2026-12-07T23:44:02Z",
-      "subject": "feat(v5.3.0): zero-touch Google/Drive/Colab/Kaggle sync, 1-click Ubuntu login & QR mobile export"
+      "hash": "bff7d0a",
+      "date": "2026-12-08T04:06:27Z",
+      "subject": "feat(live): Modal-First Always-Ready BootCoordinator, Polish speech shaping & Dolphin tool_call rescue"
     },
     {
-      "hash": "90a12c2",
-      "date": "2026-12-07T22:53:20Z",
-      "subject": "chore(memory): record verified reports and event for Zero-Touch Autonomous AI Gateway"
+      "hash": "997c9fa",
+      "date": "2026-12-08T04:49:13+01:00",
+      "subject": "Utworzono za pomocą Colab"
     },
     {
-      "hash": "5ec30b7",
-      "date": "2026-12-07T22:44:26Z",
-      "subject": "feat(gateway): add Zero-Touch AI Gateway, Frontier Cascade Router, SystemDoctor, and Chaos suite"
+      "hash": "90e62df",
+      "date": "2026-12-08T02:58:10+01:00",
+      "subject": "Merge pull request #19 from Talent620/fix/ubuntu-post-download-updater-v532"
     },
     {
-      "hash": "365088e",
-      "date": "2026-12-07T22:44:25Z",
-      "subject": "fix(reliability): harden fetch/WS timeouts, OAuth loopback, and stale runtime lock cleanup"
+      "hash": "3fb37cc",
+      "date": "2026-12-08T01:57:46Z",
+      "subject": "chore(memory): record ubuntu-post-download-updater-fix-v532 event & sync state"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-08T01:48:54.833Z",
-      "commit": "bd30a5392c3536f4809f23546f1f03842e3550b9",
-      "logPath": "project-memory/reports/logs/secret-scan-20261208T014854Z.log",
+      "finishedAt": "2026-12-08T13:29:23.688Z",
+      "commit": "39a9684666fa22c5289224c4e127d8812181eafd",
+      "logPath": "project-memory/reports/logs/secret-scan-20261208T132922Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
@@ -585,9 +585,9 @@
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-08T01:49:27.564Z",
-      "commit": "bd30a5392c3536f4809f23546f1f03842e3550b9",
-      "logPath": "project-memory/reports/logs/lint-20261208T014854Z.log",
+      "finishedAt": "2026-12-08T13:29:55.394Z",
+      "commit": "39a9684666fa22c5289224c4e127d8812181eafd",
+      "logPath": "project-memory/reports/logs/lint-20261208T132923Z.log",
       "summary": {
         "problems": "✖ 1 problem (0 errors, 1 warning)"
       },
@@ -598,12 +598,12 @@
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-08T01:56:26.878Z",
-      "commit": "bd30a5392c3536f4809f23546f1f03842e3550b9",
-      "logPath": "project-memory/reports/logs/test-20261208T014927Z.log",
+      "finishedAt": "2026-12-08T13:37:56.039Z",
+      "commit": "39a9684666fa22c5289224c4e127d8812181eafd",
+      "logPath": "project-memory/reports/logs/test-20261208T133057Z.log",
       "summary": {
-        "testFiles": "Test Files  433 passed (433)",
-        "tests": "Tests  3659 passed (3659)"
+        "testFiles": "Test Files  434 passed (434)",
+        "tests": "Tests  3690 passed (3690)"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -612,11 +612,11 @@
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-08T01:57:25.743Z",
-      "commit": "bd30a5392c3536f4809f23546f1f03842e3550b9",
-      "logPath": "project-memory/reports/logs/build-20261208T015626Z.log",
+      "finishedAt": "2026-12-08T13:30:51.753Z",
+      "commit": "39a9684666fa22c5289224c4e127d8812181eafd",
+      "logPath": "project-memory/reports/logs/build-20261208T132955Z.log",
       "summary": {
-        "built": "built in 18.71s"
+        "built": "built in 17.88s"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -777,10 +777,34 @@
     ]
   },
   "events": {
-    "total": 96,
-    "valid": 96,
+    "total": 99,
+    "valid": 99,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261208T133809194Z-antigravity-v540-voiceloop-sync-and-ci-hardening.json",
+        "timestamp": "2026-12-08T13:38:09.194Z",
+        "agent": "antigravity",
+        "taskId": "v540-voiceloop-sync-and-ci-hardening",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Potwierdzić zielone CI na PR #20, scalić do main i wydać paczki Ubuntu + Android v5.4.0."
+      },
+      {
+        "file": "project-memory/events/20261208T131413813Z-antigravity-v540-premerge-sync-and-release-prep.json",
+        "timestamp": "2026-12-08T13:14:13.813Z",
+        "agent": "antigravity",
+        "taskId": "v540-premerge-sync-and-release-prep",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Scalić PR #20 do main i opublikować paczki Ubuntu oraz Android APK v5.4.0."
+      },
+      {
+        "file": "project-memory/events/20261208T042605744Z-antigravity-modal-first-always-ready-autonomy-v540.json",
+        "timestamp": "2026-12-08T04:26:05.744Z",
+        "agent": "antigravity",
+        "taskId": "modal-first-always-ready-autonomy-v540",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Przejrzeć i scalić PR v5.4.0 do main oraz zweryfikować sesję głosową na fizycznym mikrofonie i żywym kontenerze Modal GPU."
+      },
       {
         "file": "project-memory/events/20261208T015745173Z-antigravity-ubuntu-post-download-updater-fix-v532.json",
         "timestamp": "2026-12-08T01:57:45.173Z",
@@ -836,36 +860,12 @@
         "taskId": "jarvis-intelligence-mesh-4",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Zmergować PR na main po przeglądzie właściciela, wykonać git pull na ASUS K53TK oraz zalogować CLI colab/kaggle/modal na hoście."
-      },
-      {
-        "file": "project-memory/events/20261207T171656872Z-antigravity-jarvis-command-center-3.json",
-        "timestamp": "2026-12-07T17:16:56.872Z",
-        "agent": "antigravity",
-        "taskId": "jarvis-command-center-3",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Przetestowac synchronizacje colab usage na fizycznym desktopie Ubuntu z zalogowanym google-colab-cli oraz ewentualnie utworzyc PR z galezi feat/jarvis-command-center-3 do main na polecenie wlasciciela."
-      },
-      {
-        "file": "project-memory/events/20261207T001459546Z-antigravity-colab-full-parity-and-unrestricted-tools.json",
-        "timestamp": "2026-12-07T00:14:59.546Z",
-        "agent": "antigravity",
-        "taskId": "colab-full-parity-and-unrestricted-tools",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Opcjonalny test głosowy z żywym tunelem Google Colab GPU i serwerem :3230"
-      },
-      {
-        "file": "project-memory/events/20261206T231954232Z-antigravity-voice-popup-auto-accept-and-live-priority.json",
-        "timestamp": "2026-12-06T23:19:54.232Z",
-        "agent": "antigravity",
-        "taskId": "voice-popup-auto-accept-and-live-priority",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Opcjonalny test manualny na fizycznej maszynie Ubuntu i telefonie Android w sesji Live Voice"
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261208T015745173Z-antigravity-ubuntu-post-download-updater-fix-v532.json",
-    "text": "Uruchom na Ubuntu 1-komendową aktualizację install-ubuntu-ready.sh --deb do v5.3.2; kolejne aktualizacje zainstalują się z aplikacji."
+    "from": "project-memory/events/20261208T133809194Z-antigravity-v540-voiceloop-sync-and-ci-hardening.json",
+    "text": "Potwierdzić zielone CI na PR #20, scalić do main i wydać paczki Ubuntu + Android v5.4.0."
   },
   "decisions": [
     {
@@ -970,5 +970,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "21d295bd16fa2e0ad816e35d6faf8723d747aa2d6fd665b3ea995282d0ba42c5"
+  "integrity": "b7830f45fd836bee49defa3ec01e755cc139749e8bd76634b786a0316c828c73"
 }

@@ -15,12 +15,18 @@ const { execFile, spawn } = require("child_process");
 
 const ALLOWED_MCP_URL = "https://colaboratory.googleapis.com/mcp";
 const ALLOWED_OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token";
-const ALLOWED_GPUS = new Set(["T4", "L4", "A100", "H100", "G4"]);
+const ALLOWED_GPUS = new Set(["AUTO", "T4", "L4", "A100", "H100", "G4"]);
 const SAFE_SESSION_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/i;
 
 function sanitizeGpu(raw) {
   const g = String(raw || "L4").trim().toUpperCase();
   return ALLOWED_GPUS.has(g) ? g : "L4";
+}
+
+function resolveColabCliGpuOrder(raw) {
+  const g = sanitizeGpu(raw);
+  if (g === "AUTO") return ["A100", "L4", "T4"];
+  return [g];
 }
 
 function sanitizeSessionName(raw) {
@@ -271,24 +277,32 @@ async function colabCliStart(opts = {}, repoRoot = "") {
   if (!found) {
     return { ok: false, error: "Brak zainstalowanego google-colab-cli (kliknij „Zainstaluj Colab CLI”)." };
   }
-  const gpu = sanitizeGpu(opts.gpu);
+  const gpuCandidates = resolveColabCliGpuOrder(opts.gpu);
+  let gpu = gpuCandidates[0];
   const sessionName = sanitizeSessionName(opts.sessionName);
   const model = String(opts.model || "AUTO (najmocniejszy dopasowany do GPU)").slice(0, 140);
   const idleStop = Math.max(0, Math.min(180, Number(opts.idleStopMinutes ?? 45) || 45));
   const ttsVoice = String(opts.ttsVoice || "pl-PL-MarekNeural").slice(0, 64);
 
-  // 1) Sprawdź czy sesja już istnieje; jeśli nie — zaalokuj GPU
+  // 1) Sprawdź czy sesja już istnieje; jeśli nie — zaalokuj GPU (dla AUTO: A100 → L4 → T4)
   const st = await runExecFile(found.cmd, [...found.prefixArgs, "status", "-s", sessionName], { timeoutMs: 15000 });
   if (!st.ok) {
-    const created = await runExecFile(
-      found.cmd,
-      [...found.prefixArgs, "new", "-s", sessionName, "--gpu", gpu],
-      { timeoutMs: 120000 },
-    );
+    let created = { ok: false, stderr: "", stdout: "", error: "" };
+    const allocErrors = [];
+    for (const cand of gpuCandidates) {
+      gpu = cand;
+      created = await runExecFile(
+        found.cmd,
+        [...found.prefixArgs, "new", "-s", sessionName, "--gpu", cand],
+        { timeoutMs: 120000 },
+      );
+      if (created.ok) break;
+      allocErrors.push(`${cand}: ${(created.stderr || created.stdout || created.error).slice(0, 120)}`);
+    }
     if (!created.ok) {
       return {
         ok: false,
-        error: `colab new --gpu ${gpu} nie powiódł się: ${(created.stderr || created.stdout || created.error).slice(0, 320)}`,
+        error: `colab new --gpu ${gpuCandidates.join("/")} nie powiódł się: ${allocErrors.join(" | ").slice(0, 320)}`,
       };
     }
   }
@@ -818,6 +832,7 @@ module.exports = {
   ALLOWED_MCP_URL,
   ALLOWED_OAUTH_TOKEN_URL,
   sanitizeGpu,
+  resolveColabCliGpuOrder,
   sanitizeSessionName,
   stripAnsiCodes,
   redactColabSecrets,

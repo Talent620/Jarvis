@@ -9,6 +9,67 @@ interface OAIMessage {
   tool_call_id?: string;
 }
 
+export interface ExtractedEmbeddedToolResult {
+  cleanedText: string;
+  toolCalls: { id: string; type: string; function: { name: string; arguments: string } }[];
+}
+
+/**
+ * Pure: wyodrębnia wywołania narzędzi wyemitowane w tekście (`<tool_call>{...}</tool_call>` lub
+ * bloki ```tool_call / ```json {"name":...,"arguments":...}) dla modeli bez natywnego parsera
+ * w vLLM (np. Dolphin-Mistral-24B-Venice-Edition), czyszcząc surowy JSON z tekstu mowy.
+ */
+export function extractEmbeddedToolCalls(
+  rawText: string,
+  allowedToolNames?: Set<string>,
+): ExtractedEmbeddedToolResult {
+  const src = String(rawText || "");
+  if (!src) return { cleanedText: "", toolCalls: [] };
+
+  const found: { id: string; type: string; function: { name: string; arguments: string } }[] = [];
+  let seq = 0;
+
+  const tryAccept = (candidateJson: string): boolean => {
+    const trimmed = String(candidateJson || "").trim();
+    if (!trimmed) return false;
+    try {
+      const parsed = JSON.parse(trimmed) as { name?: unknown; arguments?: unknown; parameters?: unknown };
+      const name = typeof parsed?.name === "string" ? parsed.name.trim() : "";
+      if (!name) return false;
+      if (allowedToolNames && allowedToolNames.size > 0 && !allowedToolNames.has(name)) return false;
+      const argsVal = parsed.arguments !== undefined ? parsed.arguments : parsed.parameters;
+      const argsStr =
+        typeof argsVal === "string"
+          ? argsVal
+          : JSON.stringify(argsVal && typeof argsVal === "object" ? argsVal : {});
+      seq += 1;
+      found.push({
+        id: `rescue_tc_${seq}`,
+        type: "function",
+        function: { name, arguments: argsStr },
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  let cleaned = src.replace(/<tool_call>\s*([\s\S]*?)\s*<\/tool_call>/gi, (full, inner) =>
+    tryAccept(inner) ? "" : full,
+  );
+
+  if (found.length === 0) {
+    cleaned = cleaned.replace(/```(?:tool_call|json)?\s*([\s\S]*?)\s*```/gi, (full, inner) =>
+      tryAccept(inner) ? "" : full,
+    );
+  }
+
+  return {
+    cleanedText: cleaned.replace(/\n{3,}/g, "\n\n").trim(),
+    toolCalls: found,
+  };
+}
+
 // Wspólny adapter dla dostawców z API zgodnym z OpenAI (chat/completions + function calling).
 export function makeOpenAICompatible(
   endpoint: string,
@@ -245,6 +306,15 @@ export function makeOpenAICompatible(
           throw e;
         }
       }
+      if (!msg.tool_calls?.length && useTools && msg.content && ctx.tools.length > 0) {
+        const allowedSet = new Set(ctx.tools.map((t) => t.name));
+        const rescued = extractEmbeddedToolCalls(msg.content, allowedSet);
+        if (rescued.toolCalls.length > 0) {
+          msg.tool_calls = rescued.toolCalls;
+          msg.content = rescued.cleanedText || null;
+        }
+      }
+
       messages.push(msg);
 
       if (msg.tool_calls?.length) {

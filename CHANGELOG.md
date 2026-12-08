@@ -3,6 +3,21 @@
 Format wg [Keep a Changelog]. Sekcja „Unreleased" = bieżący branch
 `claude/functionality-modification-access-z9kod1` (PR #1 → main).
 
+## [5.4.0] - 2026-12-08
+
+### Modal-First Always-Ready, Głosowy Computer Use Shield, Rejestr Zadań & Naturalna Polszczyzna Live
+- **Modal-First Live & Priorytet Głosu (`LiveOverlay.tsx`, `liveVoice.ts`, `autocore/gateway.ts`, `liveVoicePro.ts`, `voice.ts`, `live-voice/tts.mjs`):**
+  - Naprawiono cichy skok `pickInitialEngine()` na Gemini Live gdy użytkownik ma podpięty Modal (`provider === "modal"`, `*.modal.run`) mimo zapisanych poświadczeń Google/Colab; jawny wybór silnika (`gemini` / `jarvis-live`) oraz tryb prywatny `onDeviceOnly` / `voiceMode: "local"` nadal są respektowane.
+  - Rozruch Modal Brain/Voice następuje od razu w tle po wejściu do `LiveOverlay`, a `keepModalWarmOnce()` utrzymuje ciepły kontener wyłącznie podczas aktywnej rozmowy (scale-to-zero po zamknięciu).
+- **Always-Ready `BootCoordinator` & Ratunkowy Parser `<tool_call>` (`src/lib/bootCoordinator.ts`, `src/App.tsx`, `src/lib/providers/openai.ts`, `src/lib/modalControl.ts`):**
+  - Dodano nieblokujący koordynator startowy ujawniający rzeczywiste flagi gotowości (`CONVERSATION_READY`, `VOICE_READY`, `BRAIN_WARMING_UP`, `BRAIN_READY`, `EXECUTOR_READY`, `COMPUTER_USE_READY`, `VISION_READY`, `READY_DEGRADED`, `RECONNECTING`, `NEEDS_OWNER_ACTION`), pamięć ostatniego sprawnego profilu oraz `verifyModalInferenceProbe()`.
+  - Dodano routing tury `selectModalTurnTier` (`FAST` / `SMART` / `DEEP`) oraz uniwersalny parser `extractEmbeddedToolCalls` wyłapujący `<tool_call>{...}</tool_call>` i bloki ```json dla modeli bez natywnego parsera narzędzi (np. `Dolphin-Mistral-24B-Venice-Edition`).
+- **Idempotentny Rejestr Zadań & Ciągłość („Kontynuujemy wczorajszą pracę”) (`src/lib/taskCheckpointLedger.ts`, `src/lib/tools.ts`, `src/lib/voiceLoop.ts`):**
+  - Rozdzielono pamięć konwersacji od trwałego stanu wykonania z atomową kopią `.bak`, sumą FNV-1a i ochroną przed podwójną wysyłką narzędzi zewnętrznych (`gmail_send`, `send_sms`, `make_call`, `desktop_power` itd.) po restarcie; zapytania o powrót do wczorajszej pracy automatycznie wstrzykują kontekst ukończonych i oczekujących kroków.
+- **Voice Computer Use Shield, Colab CLI `AUTO` & Koszty Dual-GPU Modal 2026-12 (`src/lib/computerUseShield.ts`, `omniPilot.ts`, `electron/colab-auto.cjs`, `colabAutoLauncher.ts`, `JARVIS_COLAB_LIVE_PHONE.ipynb`, `globalCostLedger.ts`):**
+  - Neutralizacja wstrzyknięć prompt-injection z treści ekranu/DOM/tytułów okien (`[UNTRUSTED_OBSERVATION]` + kwarantanna narzędzi krytycznych), hierarchia wykonania `official_api → dom_browser_bridge → accessibility_ui_tree → vision_screenshot → coordinates`, weryfikacja zmiany po akcji oraz diagnostyka Wayland vs X11.
+  - Naprawiono `sanitizeGpu("AUTO")` w `electron/colab-auto.cjs` (`A100 → L4 → T4`), dodano wykładniczy backoff dla `RESOURCE_EXHAUSTED` w MCP, uwzględniono `vram_free_gb` w notebooku Colab, dodano kalkulator `estimateConcurrentModalSessionUsd` wg stawek z grudnia 2026 oraz 31-scenariuszowy benchmark (`tests/modalFirstAlwaysReadyBenchmark.test.ts`).
+
 ## [5.2.0] - 2026-12-07
 
 ### Uniwersalny Silnik Kaggle T4×2 (Android APK Standalone + Ubuntu Zero-CLI) & Integracja Mesh 4.0

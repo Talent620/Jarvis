@@ -30,12 +30,14 @@ export function pickLiveEngine(input: {
   preference?: LiveEnginePreference | string;
   liveAccess?: GeminiLiveAccess;
   unfiltered?: boolean;
+  modalPreferred?: boolean;
 }): LiveEngine {
   const hasKey = Boolean(String(input.geminiKey || "").trim());
   const pref = input.preference;
   if (pref === "jarvis-live" || pref === "loop") return pref;
   if (pref === "gemini") return hasKey ? "gemini" : "loop";
   if (input.unfiltered) return "loop";
+  if (input.modalPreferred && (!pref || pref === "auto")) return "loop";
   if (!hasKey || input.liveAccess === "none") return "loop";
   return "gemini";
 }
