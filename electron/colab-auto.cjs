@@ -415,7 +415,29 @@ async function colabCliStart(opts = {}, repoRoot = "") {
   const pollScript = [
     "import json, os",
     "p = '/tmp/jarvis_colab_ready.json'",
-    "print('JARVIS_CLI_POLL:' + (open(p, encoding='utf-8').read() if os.path.exists(p) else '{\"status\":\"booting\"}'))",
+    "d = {'status': 'booting'}",
+    "if os.path.exists(p):",
+    "    try:",
+    "        with open(p, encoding='utf-8') as f:",
+    "            d = json.load(f)",
+    "    except Exception:",
+    "        d = {'status': 'booting'}",
+    "pid = d.get('pid')",
+    "alive = None",
+    "if isinstance(pid, int) and pid > 1:",
+    "    try:",
+    "        os.kill(pid, 0)",
+    "        alive = True",
+    "    except Exception:",
+    "        alive = False",
+    "d['alive'] = alive",
+    "if alive is False and d.get('status') != 'ready' and os.path.exists('/tmp/jarvis_colab.log'):",
+    "    try:",
+    "        with open('/tmp/jarvis_colab.log', encoding='utf-8', errors='replace') as lf:",
+    "            d['tail'] = lf.read()[-400:]",
+    "    except Exception:",
+    "        pass",
+    "print('JARVIS_CLI_POLL:' + json.dumps(d))",
   ].join("\n");
 
   try {
@@ -444,13 +466,26 @@ async function colabCliStart(opts = {}, repoRoot = "") {
     };
 
     let ready = extractPrefixed(bootExec.stdout, "JARVIS_CLI_READY:");
-    const deadline = Date.now() + 330000;
-    while (!ready && Date.now() < deadline) {
+    let deadline = Date.now() + 480000;
+    let lastAlive = true;
+    let cliExtensions = 0;
+    while (!ready) {
+      if (Date.now() >= deadline) {
+        if (lastAlive && cliExtensions < 2) {
+          cliExtensions++;
+          deadline = Date.now() + 180000;
+        } else {
+          break;
+        }
+      }
       await sleep(4500);
       const pr = await runExecFile(found.cmd, [...found.prefixArgs, "exec", "-s", sessionName, "-f", tmpPoll], {
         timeoutMs: 30000,
       });
       const stObj = extractPrefixed(pr.stdout, "JARVIS_CLI_POLL:");
+      if (stObj && typeof stObj.alive === "boolean") {
+        lastAlive = stObj.alive;
+      }
       if (stObj && stObj.status === "ready" && (stObj.pairing_code || (stObj.url && stObj.token))) {
         ready = stObj;
         break;
@@ -458,10 +493,16 @@ async function colabCliStart(opts = {}, repoRoot = "") {
       if (stObj && stObj.status === "error") {
         return { ok: false, error: String(stObj.error || "Błąd serwera na Colabie.") };
       }
+      if (stObj && stObj.alive === false && stObj.status !== "ready") {
+        return {
+          ok: false,
+          error: `Proces serwera Colab CLI zatrzymał się przed otwarciem tunelu${stObj.tail ? `: ${String(stObj.tail).slice(-200)}` : "."}`,
+        };
+      }
     }
 
     if (!ready) {
-      return { ok: false, error: "Upłynął czas uruchamiania modelu w Colab CLI — kliknij ponownie, aby przejąć działającą sesję." };
+      return { ok: false, error: "Upłynął czas uruchamiania modelu w Colab CLI — spróbuj ponownie lub przełącz na tryb MCP." };
     }
 
     return {

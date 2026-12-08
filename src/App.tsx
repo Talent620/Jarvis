@@ -487,9 +487,10 @@ export default function App() {
   const showWhereToBuy = route.screen === "whereToBuy"; const setShowWhereToBuy = screenSetter("whereToBuy");
   const showShoppingList = route.screen === "shoppingList"; const setShowShoppingList = screenSetter("shoppingList");
   const [showNotifs, setShowNotifs] = useState(false);
-  const [popoverGpuTab, setPopoverGpuTab] = useState<"colab" | "modal">(() =>
-    getColabStatus().state === "online" ? "colab" : "modal",
-  );
+  const [popoverGpuTab, setPopoverGpuTab] = useState<"colab" | "modal">(() => {
+    const colabSt = getColabStatus().state;
+    return colabSt === "online" || colabSt === "checking" ? "colab" : "modal";
+  });
   const showStatus = route.screen === "status"; const setShowStatus = screenSetter("status");
   const showCloudControl = route.screen === "cloud-control"; const setShowCloudControl = screenSetter("cloud-control");
   const showCommandCenter = route.screen === "command-center"; const setShowCommandCenter = screenSetter("command-center");

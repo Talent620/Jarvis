@@ -17,6 +17,32 @@ export function isColabEndpointUrl(url?: string): boolean {
   return /trycloudflare\.com|ngrok(?:-free)?\.(?:app|io|dev)|127\.0\.0\.1:8765/i.test(String(url || "").trim());
 }
 
+/** Pure: czy URL wskazuje na stały serverless endpoint Modal.com (*.modal.run). */
+export function isModalServerlessUrl(url?: string): boolean {
+  const s = String(url || "").trim();
+  if (!s) return false;
+  try {
+    const u = new URL(s);
+    if (u.protocol !== "https:") return false;
+    if (u.username || u.password) return false;
+    const host = u.hostname.toLowerCase().replace(/\.+$/, "");
+    return host.endsWith(".modal.run") && host.length > ".modal.run".length;
+  } catch {
+    return false;
+  }
+}
+
+export type ReportedColabConnState = "disconnected" | "checking" | "online" | "offline";
+let reportedColabConnState: ReportedColabConnState = "disconnected";
+
+export function setReportedColabConnState(state: ReportedColabConnState): void {
+  reportedColabConnState = state;
+}
+
+export function getReportedColabConnState(): ReportedColabConnState {
+  return reportedColabConnState;
+}
+
 /** Pure: czytelna nazwa dostawcy odpowiedzi (rozróżnia Google Colab GPU i Wbudowane AI od zewnętrznych dostawców). */
 export function formatReplyProviderLabel(via?: string, modalUrl?: string, model?: string): string {
   if (!via) return "";

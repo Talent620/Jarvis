@@ -102,7 +102,15 @@ export const COLAB_AUTO_MODEL_CATALOG: ColabModelPreset[] = [
     badge: "✨",
     recommendedGpu: "L4",
     uncensored: true,
-    tagline: "Automatycznie dobiera najmocniejszy model 0 cenzury pod VRAM (L4→24B, A100→35B/70B, T4→11B/12B)",
+    tagline: "Automatycznie dobiera szybki model pod VRAM (L4/T4→Qwen2.5-14B-AWQ, A100-40→Qwen3-32B-AWQ, A100-80→72B-AWQ)",
+  },
+  {
+    id: "AUTO_LIVE (Modal-grade AWQ — najszybszy start)",
+    label: "AUTO LIVE (szybki start AWQ jak Modal)",
+    badge: "⚡",
+    recommendedGpu: "L4",
+    uncensored: false,
+    tagline: "Pre-kwantyzowane AWQ 4-bit (3.5× szybsze pobieranie, 0 ms <think>, 70–120 tok/s vLLM)",
   },
   {
     id: "dphn/Dolphin-Mistral-24B-Venice-Edition",
@@ -938,6 +946,12 @@ export async function resolveColabAccessToken(opts: { forceRefresh?: boolean } =
           clientSecret = loc.clientSecret || "";
           refreshToken = loc.refreshToken;
           if (!quotaProject && loc.quotaProject) quotaProject = loc.quotaProject;
+          store.setSettings({
+            colabOAuthClientId: clientId,
+            ...(clientSecret ? { colabOAuthClientSecret: clientSecret } : {}),
+            colabOAuthRefreshToken: refreshToken,
+            ...(loc.quotaProject && !s.colabQuotaProject ? { colabQuotaProject: loc.quotaProject } : {}),
+          });
         }
       } catch {
         /* fallback do ustawień */
@@ -2334,6 +2348,7 @@ export interface StartColabAutoOptions {
   idleStopMinutes?: number;
   maxWaitMs?: number;
   pollIntervalMs?: number;
+  autoExtendWhileAlive?: boolean;
   forceNewRuntime?: boolean;
   upgradeFromT4?: boolean;
   verifyInference?: boolean;
@@ -2387,8 +2402,10 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
   const preferredModel = opts.model || s.colabPreferredModel || lastWorking?.model || "AUTO (najmocniejszy dopasowany do GPU)";
   const idleStopMinutes =
     typeof opts.idleStopMinutes === "number" ? opts.idleStopMinutes : s.colabIdleStopMinutes ?? 45;
-  const maxWaitMs = Math.max(30_000, opts.maxWaitMs || 360_000);
+  const maxWaitMs = Math.max(opts.maxWaitMs ? 1_000 : 30_000, opts.maxWaitMs || 480_000);
   const pollIntervalMs = Math.max(1_000, opts.pollIntervalMs || 4_000);
+  const allowAutoBounded = opts.boundedTestSession !== false;
+  let effectiveBounded = Boolean(opts.boundedTestSession);
 
   // 1) Najpierw sprawdź, czy obecny Colab już odpowiada (0 s, 0 CU!)
   if (isColabConfigured() && !opts.forceNewRuntime) {
@@ -2448,23 +2465,44 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
     };
   }
 
-  // 2) Na Ubuntu Desktop: jeśli użytkownik ma zalogowane oficjalne `google-colab-cli` i nie ustawił własnego MCP OAuth, użyj CLI!
+  // 2) Na Ubuntu Desktop: jeśli użytkownik ma zalogowane oficjalne `google-colab-cli` i nie ustawił własnego MCP OAuth, użyj CLI (z płynnym zejściem do MCP API w razie błędu)!
   const desktop = getDesktopBridge();
   if (desktop?.colabCliStatus && desktop?.colabCliStart && !hasColabApiCredentials()) {
     try {
       emit({ phase: "authenticating", pct: 9, stepIndex: 1, stepId: "auth", message: "Sprawdzam logowanie Google Colab CLI…", error: undefined, authExpired: false });
       const cliSt = await desktop.colabCliStatus();
       if (cliSt?.installed && !cliSt?.signedIn && !hasColabApiCredentials()) {
-        const msg = "Sesja Google Colab CLI wygasła lub wymaga logowania (`colab auth login`).";
-        emit({ phase: "error", pct: 0, stepIndex: 1, stepId: "auth", authExpired: true, message: msg, error: msg });
-        return { ok: false, via: "desktop-cli", authExpired: true, message: msg };
+        if (desktop.colabReadLocalToken) {
+          const loc = await desktop.colabReadLocalToken().catch(() => null);
+          if (loc?.ok && loc.refreshToken && loc.clientId) {
+            store.setSettings({
+              colabOAuthClientId: loc.clientId,
+              ...(loc.clientSecret ? { colabOAuthClientSecret: loc.clientSecret } : {}),
+              colabOAuthRefreshToken: loc.refreshToken,
+              ...(loc.quotaProject ? { colabQuotaProject: loc.quotaProject } : {}),
+            });
+          }
+        }
+        if (!hasColabApiCredentials()) {
+          const msg = "Sesja Google Colab CLI wygasła lub wymaga logowania (`colab auth login`).";
+          emit({ phase: "error", pct: 0, stepIndex: 1, stepId: "auth", authExpired: true, message: msg, error: msg });
+          return { ok: false, via: "desktop-cli", authExpired: true, message: msg };
+        }
       }
       if (cliSt?.installed && cliSt?.signedIn) {
-        const cliGpuCandidates = buildCostAwareGpuTargetOrder(preferredGpu, {
+        let cliGpuCandidates = buildCostAwareGpuTargetOrder(preferredGpu, {
           sessionLimitCu: opts.sessionLimitCu,
-          boundedTestSession: opts.boundedTestSession,
+          boundedTestSession: effectiveBounded,
           boundedTestMaxMinutes: opts.boundedTestMaxMinutes,
         });
+        if (cliGpuCandidates.length === 0 && allowAutoBounded) {
+          effectiveBounded = true;
+          cliGpuCandidates = buildCostAwareGpuTargetOrder(preferredGpu, {
+            sessionLimitCu: opts.sessionLimitCu,
+            boundedTestSession: true,
+            boundedTestMaxMinutes: opts.boundedTestMaxMinutes || 45,
+          });
+        }
         if (cliGpuCandidates.length === 0) {
           const gateMsg = "Nie znaleziono GPU z wiarygodną stawką CU/h i bezpiecznym limitem sesji. JARVIS nie uruchomi maszyny o nieznanym koszcie.";
           emit({ phase: "error", pct: 0, stepIndex: 4, stepId: "allocate_runtime", message: gateMsg, error: gateMsg });
@@ -2475,7 +2513,7 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
           gpuHint: targetCliGpu,
           vramGb: targetCliGpu === "H100" ? 80 : targetCliGpu === "A100" ? 40 : targetCliGpu === "L4" ? 24 : 16,
           overrideSessionLimitCu: opts.sessionLimitCu,
-          boundedTestSession: opts.boundedTestSession,
+          boundedTestSession: effectiveBounded,
           boundedTestMaxMinutes: opts.boundedTestMaxMinutes,
         });
         emit({ phase: "checking", pct: 18, stepIndex: 2, stepId: "check_runtimes", message: "Sprawdzam istniejące sesje Colab CLI…" });
@@ -2524,9 +2562,19 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
             gpuHint: targetCliGpu,
             vramGb: targetCliGpu === "H100" ? 80 : targetCliGpu === "A100" ? 40 : targetCliGpu === "L4" ? 24 : 16,
             overrideSessionLimitCu: opts.sessionLimitCu,
-            boundedTestSession: opts.boundedTestSession,
+            boundedTestSession: effectiveBounded,
             boundedTestMaxMinutes: opts.boundedTestMaxMinutes,
           });
+          if (!cliGate.allowed && cliGate.remediationCode === "MISSING_GPU_RATE" && allowAutoBounded) {
+            effectiveBounded = true;
+            cliGate = evaluateColabStartGate({
+              gpuHint: targetCliGpu,
+              vramGb: targetCliGpu === "H100" ? 80 : targetCliGpu === "A100" ? 40 : targetCliGpu === "L4" ? 24 : 16,
+              overrideSessionLimitCu: opts.sessionLimitCu,
+              boundedTestSession: true,
+              boundedTestMaxMinutes: opts.boundedTestMaxMinutes || 45,
+            });
+          }
           if (!cliGate.allowed) continue;
           emit({
             phase: "allocating_gpu",
@@ -2598,9 +2646,30 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
           return { ok: false, via: "desktop-cli", message: conn.message };
         }
         if (cliRes?.error) {
-          const expired = classifyColabAuthError(cliRes.error);
-          emit({ phase: "error", pct: 0, stepIndex: 4, stepId: "allocate_runtime", authExpired: expired, message: cliRes.error, error: cliRes.error });
-          return { ok: false, via: "desktop-cli", authExpired: expired, message: cliRes.error };
+          if (!hasColabApiCredentials() && desktop.colabReadLocalToken) {
+            const loc = await desktop.colabReadLocalToken().catch(() => null);
+            if (loc?.ok && loc.refreshToken && loc.clientId) {
+              store.setSettings({
+                colabOAuthClientId: loc.clientId,
+                ...(loc.clientSecret ? { colabOAuthClientSecret: loc.clientSecret } : {}),
+                colabOAuthRefreshToken: loc.refreshToken,
+                ...(loc.quotaProject ? { colabQuotaProject: loc.quotaProject } : {}),
+              });
+            }
+          }
+          if (hasColabApiCredentials()) {
+            emit({
+              phase: "authenticating",
+              pct: 12,
+              stepIndex: 1,
+              stepId: "auth",
+              message: "Przełączam automatycznie na bezpośrednie Google Colab MCP API…",
+            });
+          } else {
+            const expired = classifyColabAuthError(cliRes.error);
+            emit({ phase: "error", pct: 0, stepIndex: 4, stepId: "allocate_runtime", authExpired: expired, message: cliRes.error, error: cliRes.error });
+            return { ok: false, via: "desktop-cli", authExpired: expired, message: cliRes.error };
+          }
         }
       }
     } catch {
@@ -2716,9 +2785,9 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
         };
       });
 
-      const candidates = buildCostAwareGpuCandidateSpecs(preferredGpu, eligibleSpecs, {
+      let candidates = buildCostAwareGpuCandidateSpecs(preferredGpu, eligibleSpecs, {
         sessionLimitCu: opts.sessionLimitCu,
-        boundedTestSession: opts.boundedTestSession,
+        boundedTestSession: effectiveBounded,
         boundedTestMaxMinutes: opts.boundedTestMaxMinutes,
       });
       if (candidates.length === 0) {
@@ -2729,20 +2798,30 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
               gpuHint: firstSpec.accelerator,
               vramGb: getColabRuntimeSpecVramGb(firstSpec),
               overrideSessionLimitCu: opts.sessionLimitCu,
-              boundedTestSession: opts.boundedTestSession,
+              boundedTestSession: effectiveBounded,
               boundedTestMaxMinutes: opts.boundedTestMaxMinutes,
             })
           : null;
-        const gateMsg = available.length === 0
-          ? "Google Colab nie zwrócił żadnego kwalifikującego się GPU. JARVIS nie zgaduje dostępności sprzętu."
-          : "Dostępne GPU nie mają wiarygodnej stawki CU/h lub limitu sesji. JARVIS nie uruchomi maszyny o nieznanym koszcie.";
-        emit({ phase: "error", pct: 0, stepIndex: 4, stepId: "allocate_runtime", message: gateMsg, error: gateMsg });
-        return {
-          ok: false,
-          via: "mcp",
-          remediationCode: firstGate?.remediationCode || "MISSING_GPU_RATE",
-          message: gateMsg,
-        };
+        if (available.length > 0 && firstGate?.remediationCode === "MISSING_GPU_RATE" && allowAutoBounded) {
+          effectiveBounded = true;
+          candidates = buildCostAwareGpuCandidateSpecs(preferredGpu, eligibleSpecs, {
+            sessionLimitCu: opts.sessionLimitCu,
+            boundedTestSession: true,
+            boundedTestMaxMinutes: opts.boundedTestMaxMinutes || 45,
+          });
+        }
+        if (candidates.length === 0) {
+          const gateMsg = available.length === 0
+            ? "Google Colab nie zwrócił żadnego kwalifikującego się GPU. JARVIS nie zgaduje dostępności sprzętu."
+            : "Dostępne GPU nie mają wiarygodnej stawki CU/h lub limitu sesji. JARVIS nie uruchomi maszyny o nieznanym koszcie.";
+          emit({ phase: "error", pct: 0, stepIndex: 4, stepId: "allocate_runtime", message: gateMsg, error: gateMsg });
+          return {
+            ok: false,
+            via: "mcp",
+            remediationCode: firstGate?.remediationCode || "MISSING_GPU_RATE",
+            message: gateMsg,
+          };
+        }
       }
       let createErr: unknown = null;
       for (const spec of candidates) {
@@ -2793,13 +2872,23 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
 
     // Brama kosztowa dla faktycznie przydzielonego GPU (nigdy nie kopiuj stawki L4 na fallback T4!)
     const resolvedAllocGpu = normalizeColabGpuKey(gpuLabel, gpuVramGb) || gpuLabel;
-    const allocGate = evaluateColabStartGate({
+    let allocGate = evaluateColabStartGate({
       gpuHint: resolvedAllocGpu,
       vramGb: gpuVramGb,
       overrideSessionLimitCu: opts.sessionLimitCu,
-      boundedTestSession: opts.boundedTestSession,
+      boundedTestSession: effectiveBounded,
       boundedTestMaxMinutes: opts.boundedTestMaxMinutes,
     });
+    if (!allocGate.allowed && allocGate.remediationCode === "MISSING_GPU_RATE" && allowAutoBounded) {
+      effectiveBounded = true;
+      allocGate = evaluateColabStartGate({
+        gpuHint: resolvedAllocGpu,
+        vramGb: gpuVramGb,
+        overrideSessionLimitCu: opts.sessionLimitCu,
+        boundedTestSession: true,
+        boundedTestMaxMinutes: opts.boundedTestMaxMinutes || 45,
+      });
+    }
     if (!allocGate.allowed) {
       if (!reusedRuntime && runtimeName) {
         await callColabMcpTool("delete_runtime", { name: runtimeName, allowMissing: true }, { ...auth, timeoutMs: 15_000 }).catch(() => {});
@@ -2918,25 +3007,91 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
         ? (bootTag.ready as Record<string, unknown>)
         : null;
 
-    // 7) Uruchomienie serwera + tunelu Cloudflare (polling /tmp/jarvis_colab_ready.json)
-    const deadline = Date.now() + maxWaitMs;
+    // 7) Uruchomienie serwera + tunelu Cloudflare (polling /tmp/jarvis_colab_ready.json + samoleczenie sesji)
+    const canAutoExtend =
+      opts.autoExtendWhileAlive !== undefined
+        ? opts.autoExtendWhileAlive
+        : (!opts.maxWaitMs || opts.maxWaitMs >= 120_000);
+    const extensionWindowMs = opts.maxWaitMs
+      ? Math.min(240_000, Math.max(1_000, opts.maxWaitMs))
+      : 240_000;
+    let activeAuth = auth;
+    let activeSessionName = sessionName;
+    let consecutivePollFailures = 0;
+    let lastKnownAlive = false;
+    let autoExtensions = 0;
+    const maxAutoExtensions = canAutoExtend ? 2 : 0;
+    let deadline = Date.now() + maxWaitMs;
     let pollCount = 0;
-    while (!readyPayload && Date.now() < deadline) {
+
+    while (!readyPayload) {
+      if (Date.now() >= deadline) {
+        if (lastKnownAlive && autoExtensions < maxAutoExtensions) {
+          autoExtensions++;
+          deadline = Date.now() + extensionWindowMs;
+          activeAuth = await resolveColabAccessToken().catch(() => activeAuth);
+          const reSess = await callColabMcpTool(
+            "create_session",
+            { parent: runtimeName, sessionId: "jarvis-live" },
+            { ...activeAuth, timeoutMs: 30_000 },
+          ).catch(() => null);
+          if (reSess && typeof reSess.name === "string" && reSess.name) {
+            activeSessionName = reSess.name;
+            store.setSettings({ colabActiveSessionName: activeSessionName });
+          }
+          emit({
+            phase: "booting_server",
+            pct: 85,
+            stepIndex: 7,
+            stepId: "start_server_tunnel",
+            runtimeName,
+            sessionName: activeSessionName,
+            gpu: gpuLabel,
+            message: `Pobieranie wag modelu na Colab (${gpuLabel || "GPU"}) jeszcze trwa — kontynuuję automatycznie w tle (#${autoExtensions}/${maxAutoExtensions}) bez restartu…`,
+          });
+        } else {
+          break;
+        }
+      }
+
       pollCount++;
-      const progressPct = Math.min(82, 58 + pollCount * 2);
       const pollRes = await callColabMcpTool(
         "execute_code",
-        { session: sessionName, code: POLL_READY_PY, executionId: makeUuidV4() },
-        { ...auth, timeoutMs: 45_000 },
+        { session: activeSessionName, code: POLL_READY_PY, executionId: makeUuidV4() },
+        { ...activeAuth, timeoutMs: 45_000 },
       ).catch(() => ({ stdout: "" }));
 
       const polled = extractTaggedJson(String(pollRes.stdout || ""), "JARVIS_POLL:");
-      const stObj = (polled?.state && typeof polled.state === "object"
+      if (!polled) {
+        consecutivePollFailures++;
+        if (consecutivePollFailures >= 2) {
+          activeAuth = await resolveColabAccessToken({ forceRefresh: true }).catch(() => activeAuth);
+          const reSess = await callColabMcpTool(
+            "create_session",
+            { parent: runtimeName, sessionId: "jarvis-live" },
+            { ...activeAuth, timeoutMs: 30_000 },
+          ).catch(() => null);
+          if (reSess && typeof reSess.name === "string" && reSess.name) {
+            activeSessionName = reSess.name;
+            store.setSettings({ colabActiveSessionName: activeSessionName });
+          }
+          consecutivePollFailures = 0;
+        }
+        await sleepMs(pollIntervalMs);
+        continue;
+      }
+
+      consecutivePollFailures = 0;
+      if (typeof polled.alive === "boolean") {
+        lastKnownAlive = polled.alive;
+      }
+
+      const stObj = (polled.state && typeof polled.state === "object"
         ? (polled.state as Record<string, unknown>)
         : {}) as Record<string, unknown>;
       const statusStr = String(stObj.status || "booting");
       const detailStr = String(stObj.detail || "").trim();
-      const tailStr = stripAnsi(String(polled?.tail || "")).replace(/\s+/g, " ").trim().slice(-240);
+      const tailStr = stripAnsi(String(polled.tail || "")).replace(/\s+/g, " ").trim().slice(-240);
 
       if (statusStr === "ready" && (stObj.pairing_code || (stObj.url && stObj.token))) {
         readyPayload = stObj;
@@ -2945,19 +3100,23 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
       if (statusStr === "error") {
         throw new Error(String(stObj.error || detailStr || tailStr || "Serwer JARVIS na Colabie zakończył się błędem."));
       }
-      if (polled?.alive === false && statusStr !== "ready") {
+      if (polled.alive === false && statusStr !== "ready") {
         throw new Error(
           `Proces serwera JARVIS na Colabie zatrzymał się przed otwarciem tunelu${tailStr ? `: ${tailStr}` : "."}`,
         );
       }
 
+      const reportedPct = Number(stObj.pct) || 0;
+      const fallbackPct = Math.min(84, 58 + pollCount * 2);
+      const progressPct = Math.min(89, Math.max(fallbackPct, reportedPct));
+
       emit({
         phase: statusStr === "opening_tunnel" ? "waiting_tunnel" : "booting_server",
-        pct: statusStr === "opening_tunnel" ? 78 : progressPct,
+        pct: statusStr === "opening_tunnel" ? Math.max(84, progressPct) : progressPct,
         stepIndex: 7,
         stepId: "start_server_tunnel",
         runtimeName,
-        sessionName,
+        sessionName: activeSessionName,
         gpu: String(stObj.gpu || gpuLabel || "GPU"),
         model: stObj.model ? String(stObj.model) : undefined,
         message:
