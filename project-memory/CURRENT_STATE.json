@@ -1,25 +1,34 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-09T16:06:23.974Z",
+  "generatedAt": "2026-12-09T18:09:56.518Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "018f67137b504c0f34a9df27925fe70b2acea3e5",
-    "shortCommit": "018f671",
-    "branch": "main",
+    "commit": "a75adf1ab30bfd68e0144e3edd9e6f0f20b5ab9d",
+    "shortCommit": "a75adf1",
+    "branch": "feat/jarvis-full-unlock-showcase-v631",
     "dirty": true,
     "changes": [
       "M project-memory/CURRENT_STATE.json",
       " M project-memory/CURRENT_STATE.md",
-      " M project-memory/reports/apk.json",
       " M project-memory/reports/build.json",
       " M project-memory/reports/lint.json",
       " M project-memory/reports/secret-scan.json",
       " M project-memory/reports/test.json",
+      " M src/components/AutonomyOperatorDeck.tsx",
+      " M src/generated/knowledge-index.json",
+      " M src/lib/liveVoice.ts",
+      " M src/lib/missionManager.ts",
+      " M src/lib/operatorExtensions.ts",
+      " M src/lib/permissions.ts",
+      " M src/lib/toolSelector.ts",
+      " M src/lib/tools.ts",
+      " M tests/jarvisV63WowIntegration.test.ts",
       "?? .jarvis/logs/mcp.jsonl",
-      "?? JARVIS_V6_DEPLOYMENT_REPORT.md"
+      "?? JARVIS_V6_DEPLOYMENT_REPORT.md",
+      "?? project-memory/events/20261209T180956245Z-antigravity-jarvis-full-unlock-showcase-v631.json"
     ],
-    "worktreeFingerprint": "8cc98cfd0971fec4e2618a288931520e760656e335afe26a27a80eb7d5a2b87d"
+    "worktreeFingerprint": "9415de695299ad7a447e3ec1be9ad8c058154fee113e919a226df045a7a2f491"
   },
   "repository": {
     "status": "OK",
@@ -31,13 +40,8 @@
         "protocol": "https"
       }
     ],
-    "upstream": "origin/main",
-    "aheadBehind": {
-      "upstream": "origin/main",
-      "ahead": 0,
-      "behind": 0,
-      "note": "względem ostatniego lokalnego fetch"
-    }
+    "upstream": "NONE",
+    "aheadBehind": "UNKNOWN"
   },
   "project": {
     "name": "jarvis-ai-assistant",
@@ -353,9 +357,12 @@
       "open_url",
       "operator_capabilities",
       "operator_clipboard_copilot",
+      "operator_full_unlock",
+      "operator_omni_invoke",
       "operator_one_command_mission",
       "operator_research_report",
       "operator_self_repair",
+      "operator_showcase_demo",
       "operator_smart_guardian",
       "operator_workbench",
       "prediction_ledger_status",
@@ -550,6 +557,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "a75adf1",
+      "date": "2026-12-09T16:06:38Z",
+      "subject": "chore(memory): record v6.3.0 APK & release verification state"
+    },
+    {
       "hash": "018f671",
       "date": "2026-12-09T16:51:43+01:00",
       "subject": "Merge pull request #26 from Talent620/feat/jarvis-operator-autonomy-v62"
@@ -593,20 +605,15 @@
       "hash": "8014f07",
       "date": "2026-12-09T07:10:21Z",
       "subject": "feat(dual-cortex): Gemini Live + Qwen3.8-27B engine, Drive Model Cache & Colab updates"
-    },
-    {
-      "hash": "355e3e2",
-      "date": "2026-12-09T06:14:02+01:00",
-      "subject": "Merge pull request #23 from Talent620/feat/gemini-live-real-desktop-autonomy"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-09T15:57:11.805Z",
-      "commit": "018f67137b504c0f34a9df27925fe70b2acea3e5",
-      "logPath": "project-memory/reports/logs/secret-scan-20261209T155710Z.log",
+      "finishedAt": "2026-12-09T18:00:35.414Z",
+      "commit": "a75adf1ab30bfd68e0144e3edd9e6f0f20b5ab9d",
+      "logPath": "project-memory/reports/logs/secret-scan-20261209T180034Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
@@ -617,9 +624,9 @@
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-09T15:57:44.854Z",
-      "commit": "018f67137b504c0f34a9df27925fe70b2acea3e5",
-      "logPath": "project-memory/reports/logs/lint-20261209T155711Z.log",
+      "finishedAt": "2026-12-09T18:01:08.912Z",
+      "commit": "a75adf1ab30bfd68e0144e3edd9e6f0f20b5ab9d",
+      "logPath": "project-memory/reports/logs/lint-20261209T180035Z.log",
       "summary": {
         "problems": "✖ 1 problem (0 errors, 1 warning)"
       },
@@ -630,12 +637,12 @@
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-09T16:06:23.931Z",
-      "commit": "018f67137b504c0f34a9df27925fe70b2acea3e5",
-      "logPath": "project-memory/reports/logs/test-20261209T155853Z.log",
+      "finishedAt": "2026-12-09T18:09:39.786Z",
+      "commit": "a75adf1ab30bfd68e0144e3edd9e6f0f20b5ab9d",
+      "logPath": "project-memory/reports/logs/test-20261209T180217Z.log",
       "summary": {
         "testFiles": "Test Files  442 passed (442)",
-        "tests": "Tests  3798 passed (3798)"
+        "tests": "Tests  3806 passed (3806)"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -644,11 +651,11 @@
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-09T15:58:43.642Z",
-      "commit": "018f67137b504c0f34a9df27925fe70b2acea3e5",
-      "logPath": "project-memory/reports/logs/build-20261209T155744Z.log",
+      "finishedAt": "2026-12-09T18:02:10.006Z",
+      "commit": "a75adf1ab30bfd68e0144e3edd9e6f0f20b5ab9d",
+      "logPath": "project-memory/reports/logs/build-20261209T180108Z.log",
       "summary": {
-        "built": "built in 18.24s"
+        "built": "built in 19.92s"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -670,7 +677,7 @@
     "runSha": "018f67137b504c0f34a9df27925fe70b2acea3e5",
     "checkedAt": "2026-12-09T15:56:53.415Z",
     "status": "PASS",
-    "reason": "zielony build + asset .apk dla HEAD"
+    "reason": "zielony build + asset .apk dla 018f671 (różnice tylko w project-memory/)"
   },
   "openItems": [
     {
@@ -809,10 +816,18 @@
     ]
   },
   "events": {
-    "total": 106,
-    "valid": 106,
+    "total": 107,
+    "valid": 107,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261209T180956245Z-antigravity-jarvis-full-unlock-showcase-v631.json",
+        "timestamp": "2026-12-09T18:09:56.245Z",
+        "agent": "antigravity",
+        "taskId": "jarvis-full-unlock-showcase-v631",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Scalenie PR do main i odswiezenie wydan Ubuntu/Android v6.3.0-autonomous-operator + latest."
+      },
       {
         "file": "project-memory/events/20261209T154625926Z-antigravity-jarvis-v63-release-update.json",
         "timestamp": "2026-12-09T15:46:25.926Z",
@@ -884,20 +899,12 @@
         "taskId": "v540-premerge-sync-and-release-prep",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Scalić PR #20 do main i opublikować paczki Ubuntu oraz Android APK v5.4.0."
-      },
-      {
-        "file": "project-memory/events/20261208T042605744Z-antigravity-modal-first-always-ready-autonomy-v540.json",
-        "timestamp": "2026-12-08T04:26:05.744Z",
-        "agent": "antigravity",
-        "taskId": "modal-first-always-ready-autonomy-v540",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Przejrzeć i scalić PR v5.4.0 do main oraz zweryfikować sesję głosową na fizycznym mikrofonie i żywym kontenerze Modal GPU."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261209T154625926Z-antigravity-jarvis-v63-release-update.json",
-    "text": "Scalenie PR #26 do main i publikacja instalatorow v6.3.0 (.deb, .AppImage, .apk, OTA) w GitHub Releases."
+    "from": "project-memory/events/20261209T180956245Z-antigravity-jarvis-full-unlock-showcase-v631.json",
+    "text": "Scalenie PR do main i odswiezenie wydan Ubuntu/Android v6.3.0-autonomous-operator + latest."
   },
   "decisions": [
     {
@@ -1007,5 +1014,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "1d0c58f4786b454c2b5ee4cc9b3beba18398b48735cd577373a7c48f2561a684"
+  "integrity": "89bc930c44e13470500fdd5cdd2d2d7a378aa2d42533e699601f8a38cc343c5d"
 }

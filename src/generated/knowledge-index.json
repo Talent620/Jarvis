@@ -387,7 +387,7 @@
     {
       "path": "src/components/AutonomyOperatorDeck.tsx",
       "kind": "component",
-      "loc": 1024,
+      "loc": 1077,
       "exports": [
         "AutonomyOperatorDeck"
       ],
@@ -408,6 +408,7 @@
         "src/lib/store.ts",
         "src/lib/taskCheckpointLedger.ts",
         "src/lib/toast.ts",
+        "src/lib/tools.ts",
         "src/lib/workflowRecorder.ts",
         "src/types.ts"
       ],
@@ -4507,6 +4508,7 @@
         "src/components/AutonomyOperatorDeck.tsx",
         "src/components/JarvisCommandCenter.tsx",
         "src/components/LiveOverlay.tsx",
+        "src/lib/operatorExtensions.ts",
         "tests/androidApkAutonomyParity.test.ts",
         "tests/engineManagerAndSupervisor.test.ts",
         "tests/intelligenceMeshRoutingAndCost.test.ts",
@@ -4519,7 +4521,7 @@
         "hasTests": true,
         "risk": "wysokie",
         "refactorPriority": "wysoki",
-        "fanIn": 8
+        "fanIn": 9
       }
     },
     {
@@ -11587,7 +11589,7 @@
     {
       "path": "src/lib/liveVoice.ts",
       "kind": "lib",
-      "loc": 1132,
+      "loc": 1191,
       "exports": [
         "LiveEngine",
         "LiveEnginePreference",
@@ -12619,7 +12621,7 @@
     {
       "path": "src/lib/missionManager.ts",
       "kind": "lib",
-      "loc": 679,
+      "loc": 717,
       "exports": [
         "MissionStepStatus",
         "MissionLifecycleStatus",
@@ -13535,7 +13537,7 @@
     {
       "path": "src/lib/operatorExtensions.ts",
       "kind": "lib",
-      "loc": 741,
+      "loc": 998,
       "exports": [
         "WorkbenchReport",
         "runJarvisWorkbench",
@@ -13550,7 +13552,12 @@
         "ClipboardCopilotResult",
         "runSmartClipboardCopilot",
         "runN8nHybridAutomation",
-        "runMcpEcosystemSelfTest"
+        "runMcpEcosystemSelfTest",
+        "FullUnlockReport",
+        "runFullAutonomyUnlock",
+        "OperatorShowcaseReport",
+        "runOperatorShowcaseDemo",
+        "runUniversalOmniToolInvoke"
       ],
       "summary": "JARVIS v6.3 WOW Operator Extensions (Workbench, Smart Guardian, One-Command Missions, Research Mode, Self-Repair, Clipboard Copilot, n8n Hybrid, MCP Self-Test) Wykorzystuje wyłącznie istniejące moduły JARVIS-a — zero duplikacji transportów ",
       "uses": [
@@ -13565,11 +13572,15 @@
         "src/lib/mcpCatalog.ts",
         "src/lib/missionManager.ts",
         "src/lib/n8n.ts",
+        "src/lib/permissions.ts",
         "src/lib/polymathSkills.ts",
         "src/lib/projectKnowledge.ts",
         "src/lib/research.ts",
         "src/lib/selfRepairAgent.ts",
-        "src/lib/store.ts"
+        "src/lib/store.ts",
+        "src/lib/autonomousSupervisor.ts",
+        "src/lib/tools.ts",
+        "src/lib/voice.ts"
       ],
       "usedBy": [
         "src/components/AutonomyOperatorDeck.tsx",
@@ -13577,7 +13588,7 @@
         "tests/jarvisV63WowIntegration.test.ts"
       ],
       "quality": {
-        "complexity": "wysoka",
+        "complexity": "bardzo wysoka",
         "criticality": "średni",
         "hasTests": true,
         "risk": "średnie",
@@ -13643,7 +13654,7 @@
     {
       "path": "src/lib/permissions.ts",
       "kind": "lib",
-      "loc": 788,
+      "loc": 824,
       "exports": [
         "AutonomyProfile",
         "SupervisorProfile",
@@ -13652,6 +13663,7 @@
         "getSupervisorProfile",
         "setSupervisorProfile",
         "isUnrestrictedAutonomyActive",
+        "unlockFullOwnerAutonomy",
         "ensureOwnerDefaultAutonomy",
         "isPersonalAutonomyTool",
         "isRestrictedPhoneTarget",
@@ -13725,6 +13737,7 @@
         "src/lib/missionManager.ts",
         "src/lib/omniPilot.ts",
         "src/lib/omniSentinel.ts",
+        "src/lib/operatorExtensions.ts",
         "src/lib/polymathSkills.ts",
         "src/lib/qwenDualCortex.ts",
         "src/lib/recoveryPolicy.ts",
@@ -13788,12 +13801,12 @@
         "tests/workflowLearning.test.ts"
       ],
       "quality": {
-        "complexity": "wysoka",
+        "complexity": "bardzo wysoka",
         "criticality": "krytyczny",
         "hasTests": true,
         "risk": "wysokie",
         "refactorPriority": "wysoki",
-        "fanIn": 84
+        "fanIn": 85
       }
     },
     {
@@ -17100,7 +17113,7 @@
     {
       "path": "src/lib/tools.ts",
       "kind": "lib",
-      "loc": 4085,
+      "loc": 4138,
       "exports": [
         "TurnExecutionScope",
         "createTurnExecutionScope",
@@ -17209,6 +17222,7 @@
       ],
       "usedBy": [
         "src/App.tsx",
+        "src/components/AutonomyOperatorDeck.tsx",
         "src/components/LiveOverlay.tsx",
         "src/lib/bargain.ts",
         "src/lib/brain.ts",
@@ -17219,6 +17233,7 @@
         "src/lib/mcpBridge.ts",
         "src/lib/mcpCatalog.ts",
         "src/lib/missionManager.ts",
+        "src/lib/operatorExtensions.ts",
         "src/lib/places.ts",
         "src/lib/providers/anthropic.ts",
         "src/lib/providers/gemini.ts",
@@ -17285,13 +17300,13 @@
         "hasTests": true,
         "risk": "wysokie",
         "refactorPriority": "pilny",
-        "fanIn": 70
+        "fanIn": 72
       }
     },
     {
       "path": "src/lib/toolSelector.ts",
       "kind": "lib",
-      "loc": 381,
+      "loc": 383,
       "exports": [
         "matchedGroups",
         "selectToolsForIntent",
@@ -17879,6 +17894,7 @@
         "src/lib/guardian.ts",
         "src/lib/guardianAgents.ts",
         "src/lib/healthCheck.ts",
+        "src/lib/operatorExtensions.ts",
         "src/lib/selfManifest.ts",
         "src/lib/selfRepairAgent.ts",
         "src/lib/smartConversation.ts",
@@ -17903,7 +17919,7 @@
         "hasTests": true,
         "risk": "wysokie",
         "refactorPriority": "wysoki",
-        "fanIn": 37
+        "fanIn": 38
       }
     },
     {
@@ -23345,7 +23361,7 @@
     {
       "path": "tests/jarvisV63WowIntegration.test.ts",
       "kind": "test",
-      "loc": 444,
+      "loc": 549,
       "exports": [],
       "summary": "@vitest-environment jsdom",
       "uses": [

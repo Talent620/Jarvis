@@ -54,6 +54,7 @@ const GROUP_TOOLS: Record<string, string[]> = {
     "dual_cortex_status", "dual_cortex_handoff", "dual_cortex_execute", "voice_confirm_popup",
     "operator_capabilities", "operator_workbench", "operator_smart_guardian", "operator_one_command_mission",
     "operator_research_report", "operator_self_repair", "operator_clipboard_copilot",
+    "operator_full_unlock", "operator_showcase_demo", "operator_omni_invoke",
   ],
   android: [
     "android_ui_tree", "android_tap_id", "android_scroll", "android_back",
@@ -84,6 +85,7 @@ const GROUP_TOOLS: Record<string, string[]> = {
     "set_mode", "set_preference", "set_theme", "set_voice", "switch_ai", "lock_assistant", "suggest_ai", "system_health", "self_check",
     "backup_data", "predictions", "prediction_ledger_status", "deep_solve", "expert_council", "system_health_repair",
     "operator_capabilities", "operator_smart_guardian", "operator_self_repair",
+    "operator_full_unlock", "operator_showcase_demo", "operator_omni_invoke",
   ],
 };
 
