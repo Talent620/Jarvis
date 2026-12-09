@@ -51,6 +51,13 @@ export interface GlobalCostUsageTotals {
   colabCuSpentEstimated: number;
   modalComputeCreditsUsd: number;
   paidApiSpentUsd: number;
+  geminiApiSpentUsd?: number;
+  geminiLiveAudioMinutes?: number;
+  geminiRateLimitEvents?: number;
+  openaiSpentUsd?: number;
+  anthropicSpentUsd?: number;
+  cacheStagingRuns?: number;
+  gpuRuntimeMinutes?: number;
   freeCloudCalls: number;
 }
 
@@ -150,6 +157,13 @@ function loadState(): CostLedgerState {
       colabCuSpentEstimated: round2(Number(raw?.totals?.colabCuSpentEstimated ?? 0)),
       modalComputeCreditsUsd: round4(Number(raw?.totals?.modalComputeCreditsUsd ?? 0)),
       paidApiSpentUsd: round4(Number(raw?.totals?.paidApiSpentUsd ?? 0)),
+      geminiApiSpentUsd: round4(Number(raw?.totals?.geminiApiSpentUsd ?? 0)),
+      geminiLiveAudioMinutes: round2(Number(raw?.totals?.geminiLiveAudioMinutes ?? 0)),
+      geminiRateLimitEvents: Math.max(0, Math.trunc(Number(raw?.totals?.geminiRateLimitEvents ?? 0))),
+      openaiSpentUsd: round4(Number(raw?.totals?.openaiSpentUsd ?? 0)),
+      anthropicSpentUsd: round4(Number(raw?.totals?.anthropicSpentUsd ?? 0)),
+      cacheStagingRuns: Math.max(0, Math.trunc(Number(raw?.totals?.cacheStagingRuns ?? 0))),
+      gpuRuntimeMinutes: round2(Number(raw?.totals?.gpuRuntimeMinutes ?? 0)),
       freeCloudCalls: Math.max(0, Math.trunc(Number(raw?.totals?.freeCloudCalls ?? 0))),
     },
     updatedAt: Number(raw?.updatedAt || 0),
@@ -403,6 +417,13 @@ export function recordProviderUsageCost(entry: {
     st.totals.freeCloudCalls += 1;
   } else {
     st.totals.paidApiSpentUsd = round4(st.totals.paidApiSpentUsd + usd);
+    if (cat === "gemini_api_tier") {
+      st.totals.geminiApiSpentUsd = round4((st.totals.geminiApiSpentUsd ?? 0) + usd);
+    } else if (cat === "openai_api_credits") {
+      st.totals.openaiSpentUsd = round4((st.totals.openaiSpentUsd ?? 0) + usd);
+    } else if (cat === "anthropic_api_credits") {
+      st.totals.anthropicSpentUsd = round4((st.totals.anthropicSpentUsd ?? 0) + usd);
+    }
     if (st.paidConsent && st.paidConsent.granted) {
       st.paidConsent.spentUnderGrantUsd = round4(st.paidConsent.spentUnderGrantUsd + usd);
     }
@@ -410,10 +431,92 @@ export function recordProviderUsageCost(entry: {
   saveState(st);
 }
 
+export function recordGeminiLiveUsage(minutes: number, estimatedUsd = 0): void {
+  const st = loadState();
+  st.totals.geminiLiveAudioMinutes = round2((st.totals.geminiLiveAudioMinutes ?? 0) + Math.max(0, Number(minutes || 0)));
+  const usd = round4(Number(estimatedUsd || 0));
+  if (usd > 0) {
+    st.totals.geminiApiSpentUsd = round4((st.totals.geminiApiSpentUsd ?? 0) + usd);
+    st.totals.paidApiSpentUsd = round4(st.totals.paidApiSpentUsd + usd);
+  }
+  saveState(st);
+}
+
+export function recordGeminiRateLimit(): void {
+  const st = loadState();
+  st.totals.geminiRateLimitEvents = Math.max(0, (st.totals.geminiRateLimitEvents ?? 0) + 1);
+  saveState(st);
+}
+
+export function recordGpuSessionCost(entry: { cacheStagingRun?: boolean; gpuRuntimeMinutes?: number }): void {
+  const st = loadState();
+  if (entry.cacheStagingRun) {
+    st.totals.cacheStagingRuns = Math.max(0, (st.totals.cacheStagingRuns ?? 0) + 1);
+  }
+  if (entry.gpuRuntimeMinutes && Number.isFinite(entry.gpuRuntimeMinutes)) {
+    st.totals.gpuRuntimeMinutes = round2((st.totals.gpuRuntimeMinutes ?? 0) + Math.max(0, entry.gpuRuntimeMinutes));
+  }
+  saveState(st);
+}
+
+export interface BudgetThresholdEvaluation {
+  level: "ok" | "warning" | "throttle" | "hard_stop";
+  category: CostCategoryId | "mixed";
+  message: string | null;
+  requiresExplicitOwnerOverride: boolean;
+}
+
+export function evaluateBudgetThresholds(opts: { now?: number; projectedColabCu?: number } = {}): BudgetThresholdEvaluation {
+  const now = opts.now ?? Date.now();
+  const st = loadState();
+  const colab = getColabUsageSummary(undefined, now);
+  const projectedCu = Math.max(0, Number(opts.projectedColabCu || 0));
+
+  if (colab.limits.exceeded || colab.startGate.remediationCode === "BUDGET_EXCEEDED") {
+    return {
+      level: "hard_stop",
+      category: "colab_compute_units",
+      message: colab.limits.reason || colab.startGate.reason || "Osiągnięto twardy limit Colab CU — wymagana zgoda właściciela.",
+      requiresExplicitOwnerOverride: true,
+    };
+  }
+  if (colab.limits.warning || (colab.remainingPoolCu !== null && projectedCu > 0 && projectedCu >= colab.remainingPoolCu * 0.8)) {
+    return {
+      level: "warning",
+      category: "colab_compute_units",
+      message: "Ostrzeżenie budżetu Colab CU (>=80% limitu lub blisko progu).",
+      requiresExplicitOwnerOverride: false,
+    };
+  }
+  if (st.extraPaidBudgetUsd > 0 && st.totals.paidApiSpentUsd >= st.extraPaidBudgetUsd) {
+    return {
+      level: "hard_stop",
+      category: "gemini_api_tier",
+      message: `Osiągnięto dzienny limit płatnych API ($${st.extraPaidBudgetUsd.toFixed(2)}).`,
+      requiresExplicitOwnerOverride: true,
+    };
+  }
+  if ((st.totals.geminiRateLimitEvents ?? 0) >= 3) {
+    return {
+      level: "throttle",
+      category: "gemini_api_tier",
+      message: `Wykryto ${st.totals.geminiRateLimitEvents} ograniczeń Gemini 429 — włączam tryb oszczędny/rotację.`,
+      requiresExplicitOwnerOverride: false,
+    };
+  }
+  return {
+    level: "ok",
+    category: "local_zero_cost",
+    message: null,
+    requiresExplicitOwnerOverride: false,
+  };
+}
+
 export function getGlobalCostLedgerSummary(now = Date.now()): GlobalCostLedgerSummary {
   const st = loadState();
   const colab = getColabUsageSummary(undefined, now);
   const kaggle = getKaggleQueueSummary(now);
+  const colabBal = colab.envelopes.realAccountBalance.value ?? colab.remainingPoolCu;
 
   const categories: Record<CostCategoryId, GlobalCostCategorySnapshot> = {
     local_zero_cost: {
@@ -442,7 +545,7 @@ export function getGlobalCostLedgerSummary(now = Date.now()): GlobalCostLedgerSu
       id: "colab_compute_units",
       label: "Google Colab Compute Units",
       unit: "CU",
-      balance: colab.envelopes.realAccountBalance.value ?? colab.remainingPoolCu,
+      balance: colabBal,
       spent: colab.allTimeCu,
       provenance: colab.envelopes.realAccountBalance.value !== null
         ? colab.envelopes.realAccountBalance.provenance
@@ -451,7 +554,9 @@ export function getGlobalCostLedgerSummary(now = Date.now()): GlobalCostLedgerSu
           : colab.envelopes.manualBalance.provenance,
       usableForPaidModelApi: false,
       requiresExplicitPaidConsent: false,
-      note: colab.balanceProvenanceLabel,
+      note: colabBal === null
+        ? `${colab.balanceProvenanceLabel} Saldo konta niedostępne przez API — sprawdź w panelu Google Colab.`
+        : colab.balanceProvenanceLabel,
     },
     modal_compute_credits: {
       id: "modal_compute_credits",
@@ -469,18 +574,18 @@ export function getGlobalCostLedgerSummary(now = Date.now()): GlobalCostLedgerSu
       label: st.geminiPaidTierEnabled ? "Google Gemini Paid API" : "Google Gemini Free Tier ($0)",
       unit: "USD",
       balance: st.geminiPaidTierEnabled ? st.extraPaidBudgetUsd : null,
-      spent: st.geminiPaidTierEnabled ? st.totals.paidApiSpentUsd : 0,
+      spent: st.geminiPaidTierEnabled ? (st.totals.geminiApiSpentUsd ?? 0) : 0,
       provenance: st.geminiPaidTierEnabled ? "paid_api" : "free_tier",
       usableForPaidModelApi: true,
       requiresExplicitPaidConsent: st.geminiPaidTierEnabled,
-      note: st.geminiPaidTierEnabled ? "Wymaga jawnej zgody na wydatki USD." : "Darmowy limit Gemini bez opłat.",
+      note: st.geminiPaidTierEnabled ? "Wymaga jawnej zgody na wydatki USD." : "Darmowy limit Gemini bez opłat (osobny licznik Live Audio & 429).",
     },
     openai_api_credits: {
       id: "openai_api_credits",
       label: "OpenAI Paid API (USD)",
       unit: "USD",
       balance: st.openaiCreditsUsd,
-      spent: st.totals.paidApiSpentUsd,
+      spent: st.totals.openaiSpentUsd ?? 0,
       provenance: "paid_api",
       usableForPaidModelApi: true,
       requiresExplicitPaidConsent: true,
@@ -491,7 +596,7 @@ export function getGlobalCostLedgerSummary(now = Date.now()): GlobalCostLedgerSu
       label: "Anthropic Claude Paid API (USD)",
       unit: "USD",
       balance: st.anthropicCreditsUsd,
-      spent: st.totals.paidApiSpentUsd,
+      spent: st.totals.anthropicSpentUsd ?? 0,
       provenance: "paid_api",
       usableForPaidModelApi: true,
       requiresExplicitPaidConsent: true,

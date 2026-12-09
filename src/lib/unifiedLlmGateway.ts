@@ -20,6 +20,7 @@ import { PROVIDERS } from "./providers/registry";
 import { sanitizeFailReason, humanize } from "./aiHelpers";
 import { coolDownKey } from "./keys";
 import { reportFailure, reportSuccess, retryAfterOf, statusOf } from "./autocore/health";
+import { recordGeminiRateLimit } from "./globalCostLedger";
 import {
   markKeyInvalidAuth,
   markKeyNoCredits,
@@ -384,6 +385,9 @@ export async function executeWithUnifiedGateway(
       }
 
       if (cls.kind === "RATE_LIMIT") {
+        if (candidate.provider === "gemini") {
+          recordGeminiRateLimit();
+        }
         markKeyRateLimited(candidate.provider, candidate.apiKey, cls.retryAfterSec, errNow);
         coolDownKey(candidate.provider, candidate.apiKey);
         reportFailure(candidate.provider, candidate.model, candidate.apiKey, err, errNow);

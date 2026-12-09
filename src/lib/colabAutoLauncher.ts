@@ -30,6 +30,7 @@ import {
   registerColabLowBalanceStopHandler,
   syncColabBalanceFromCli,
 } from "./colabTelemetry";
+import { evaluateProviderCostAllowance } from "./globalCostLedger";
 import {
   buildBridgeAuthHeaders,
   getHostBridgeConfig,
@@ -168,6 +169,22 @@ export const COLAB_AUTO_MODEL_CATALOG: ColabModelPreset[] = [
     uncensored: false,
     tagline: "Maksymalna wiedza, kod i analityka 72B na A100 80 GB",
   },
+  {
+    id: "RedHatAI/Qwen3.8-27B-MXFP4",
+    label: "Qwen3.8-27B MXFP4 (Normal/A100-40)",
+    badge: "🧬",
+    recommendedGpu: "A100",
+    uncensored: false,
+    tagline: "Cortex B vLLM >=0.17.0: A100 40 GB lub ciasny L4 24 GB (UNVERIFIED_NEEDS_LIVE_GPU)",
+  },
+  {
+    id: "Qwen/Qwen3.8-27B-FP8",
+    label: "Qwen3.8-27B FP8 (Deep A100-80)",
+    badge: "👑",
+    recommendedGpu: "A100",
+    uncensored: false,
+    tagline: "Oficjalny Deep Mode Qwen3.8-27B FP8 dla A100 80 GB (UNVERIFIED_NEEDS_LIVE_GPU)",
+  },
 ];
 
 export type ColabAutoPhase =
@@ -242,6 +259,7 @@ export interface ColabAccountInfo {
 export interface ColabAutoLaunchOutcome {
   ok: boolean;
   alreadyOnline?: boolean;
+  gpuMismatch?: boolean;
   reusedRuntime?: boolean;
   recoveredTunnel?: boolean;
   inferenceVerified?: boolean;
@@ -2407,11 +2425,50 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
   const allowAutoBounded = opts.boundedTestSession !== false;
   let effectiveBounded = Boolean(opts.boundedTestSession);
 
+  // 0) Egzekwuj twardą bramkę kosztów (enforceCostGate) PRZED jakąkolwiek alokacją lub uruchomieniem GPU
+  const ledgerCostDecision = evaluateProviderCostAllowance("colab", { costCategory: "colab_compute_units" });
+  const preGateEarly = evaluateColabStartGate({
+    gpuHint: preferredGpu === "AUTO" ? undefined : preferredGpu,
+    overrideSessionLimitCu: opts.sessionLimitCu,
+    boundedTestSession: opts.boundedTestSession,
+    boundedTestMaxMinutes: opts.boundedTestMaxMinutes,
+  });
+  if (opts.enforceCostGate === true && (!ledgerCostDecision.allowed || !preGateEarly.allowed)) {
+    const gateMsg =
+      ledgerCostDecision.reason ||
+      preGateEarly.reason ||
+      "Start Colab zablokowany przez enforceCostGate (brak potwierdzonego kosztu/limitu sesji CU).";
+    emit({ phase: "error", pct: 0, stepIndex: 1, stepId: "auth", message: gateMsg, error: gateMsg });
+    return {
+      ok: false,
+      remediationCode: preGateEarly.allowed ? "BUDGET_EXCEEDED" : preGateEarly.remediationCode,
+      message: gateMsg,
+    };
+  }
+
   // 1) Najpierw sprawdź, czy obecny Colab już odpowiada (0 s, 0 CU!)
   if (isColabConfigured() && !opts.forceNewRuntime) {
     emit({ phase: "checking", pct: 18, stepIndex: 2, stepId: "check_runtimes", message: "Sprawdzam czy Google Colab GPU już działa…", error: undefined, authExpired: false });
     const live = await checkActiveColabHealth(4500, { silent: true });
     if (live.state === "online") {
+      const requestedGpu = opts.gpu && opts.gpu !== "AUTO" ? opts.gpu : null;
+      const liveGpuKey = normalizeColabGpuKey(live.gpu || "", live.vramGb);
+      const reqGpuFamily = requestedGpu ? requestedGpu.split("-")[0].toUpperCase() : null;
+      const liveGpuFamily = liveGpuKey ? liveGpuKey.split("-")[0].toUpperCase() : null;
+      if (requestedGpu && liveGpuFamily && reqGpuFamily && liveGpuFamily !== reqGpuFamily) {
+        const mismatchMsg = `Aktywny Colab działa na ${live.gpu || liveGpuKey}, a zażądano ${requestedGpu} — przełączam lub wymagam nowego runtime bez cichego reuse.`;
+        emit({ phase: "checking", pct: 22, stepIndex: 2, stepId: "check_runtimes", gpu: live.gpu, model: live.model, message: mismatchMsg });
+        return {
+          ok: false,
+          alreadyOnline: false,
+          gpuMismatch: true,
+          gpu: live.gpu,
+          model: live.model,
+          url: live.endpoint,
+          remediationCode: "GPU_MISMATCH",
+          message: mismatchMsg,
+        };
+      }
       const tok = String(s.keys?.modal || "").trim();
       emit({ phase: "connecting", pct: 95, stepIndex: 10, stepId: "verify_response", message: "Weryfikuję odpowiedź działającego modelu Colab…" });
       const inf = await verifyColabRealResponse(live.endpoint || s.modalUrl || "", tok, live.model, { strict: opts.verifyInference });
@@ -2450,17 +2507,12 @@ async function runStartAndConnectColabAuto(opts: StartColabAutoOptions): Promise
 
   // 1b) Najpierw egzekwuj limity budżetu/konta. Brak stawki dla zapisanej preferencji
   // nie blokuje AUTO: rzeczywisty typ GPU i jego stawka zostaną ustalone po pobraniu runtime specs.
-  const preGate = evaluateColabStartGate({
-    gpuHint: preferredGpu === "AUTO" ? undefined : preferredGpu,
-    boundedTestSession: opts.boundedTestSession,
-    boundedTestMaxMinutes: opts.boundedTestMaxMinutes,
-  });
-  if (preGate.remediationCode === "BUDGET_EXCEEDED") {
-    const gateMsg = preGate.reason || "Start Colab zablokowany przez limit budżetu CU.";
+  if (!ledgerCostDecision.allowed || preGateEarly.remediationCode === "BUDGET_EXCEEDED") {
+    const gateMsg = ledgerCostDecision.reason || preGateEarly.reason || "Start Colab zablokowany przez limit budżetu CU.";
     emit({ phase: "error", pct: 0, stepIndex: 1, stepId: "auth", message: gateMsg, error: gateMsg });
     return {
       ok: false,
-      remediationCode: preGate.remediationCode,
+      remediationCode: ledgerCostDecision.allowed ? preGateEarly.remediationCode : "BUDGET_EXCEEDED",
       message: gateMsg,
     };
   }

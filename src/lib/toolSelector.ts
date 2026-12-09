@@ -275,3 +275,97 @@ export function selectToolsForColabGpu(
   return selectToolsForLocalWindow(query, defs, 16384, systemChars).slice(0, cap);
 }
 
+/**
+ * Lista dostępnych domen narzędzi dla 2-poziomowego Dynamic Tool-Gating (bez zrzutu 171+ schematów).
+ */
+export const AVAILABLE_TOOL_DOMAINS: readonly string[] = Object.keys(GROUP_TOOLS);
+
+/**
+ * Zwraca opis i listę narzędzi z wybranej domeny dla narzędzia `discover_domain_tools`.
+ */
+export function listToolsForDomain(domain: string, defs: ToolDef[]): {
+  domain: string;
+  matched: boolean;
+  tools: Array<{ name: string; description: string }>;
+  availableDomains: string[];
+} {
+  const cleanDomain = String(domain || "").trim().toLowerCase();
+  const exactList = GROUP_TOOLS[cleanDomain];
+  if (!exactList) {
+    const partial = Object.entries(GROUP_TOOLS).find(
+      ([k]) => k.includes(cleanDomain) || cleanDomain.includes(k),
+    );
+    if (!partial) {
+      return {
+        domain: cleanDomain,
+        matched: false,
+        tools: [],
+        availableDomains: [...AVAILABLE_TOOL_DOMAINS],
+      };
+    }
+    const set = new Set(partial[1]);
+    return {
+      domain: partial[0],
+      matched: true,
+      tools: defs
+        .filter((d) => set.has(d.name))
+        .map((d) => ({ name: d.name, description: String(d.description || "").slice(0, 140) })),
+      availableDomains: [...AVAILABLE_TOOL_DOMAINS],
+    };
+  }
+  const set = new Set(exactList);
+  return {
+    domain: cleanDomain,
+    matched: true,
+    tools: defs
+      .filter((d) => set.has(d.name))
+      .map((d) => ({ name: d.name, description: String(d.description || "").slice(0, 140) })),
+    availableDomains: [...AVAILABLE_TOOL_DOMAINS],
+  };
+}
+
+/**
+ * Pure: 2-poziomowe Dynamic Tool-Gating (Dual Cortex / Qwen3.8):
+ * - Nigdy nie wysyła 171+ schematów naraz (limit twardy maxTools <= 28).
+ * - Zawsze udostępnia `discover_domain_tools` i `jarvis_delegate_task` + rdzeń + dopasowane domeny.
+ */
+export function selectToolsTwoTier(
+  query: string,
+  defs: ToolDef[],
+  opts: { maxTools?: number; extraDomains?: string[] } = {},
+): ToolDef[] {
+  const cap = Math.max(4, Math.min(28, Math.floor(opts.maxTools ?? 24)));
+  const alwaysInclude = new Set<string>([
+    "discover_domain_tools",
+    "jarvis_delegate_task",
+    "open_screen",
+    "get_jarvis_status",
+    "diagnose_and_fix_error",
+    "web_research",
+    "calculate",
+    "project_knowledge",
+  ]);
+  const groups = new Set<string>(matchedGroups(query));
+  for (const ed of opts.extraDomains || []) {
+    const clean = String(ed || "").trim().toLowerCase();
+    if (GROUP_TOOLS[clean]) groups.add(clean);
+  }
+  const pickedNames = new Set<string>(alwaysInclude);
+  for (const g of groups) {
+    for (const name of GROUP_TOOLS[g] || []) {
+      pickedNames.add(name);
+    }
+  }
+  const prioritized: ToolDef[] = [];
+  const restCore: ToolDef[] = [];
+  for (const d of defs) {
+    if (alwaysInclude.has(d.name)) {
+      prioritized.push(d);
+    } else if (pickedNames.has(d.name)) {
+      restCore.push(d);
+    }
+  }
+  const merged = [...prioritized, ...restCore];
+  return merged.slice(0, cap);
+}
+
