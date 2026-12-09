@@ -45,8 +45,17 @@ import {
 import { isUnrestrictedAutonomyActive, recordSystemActionEvent } from "./permissions";
 import { stopAllGoals } from "./goalControl";
 import { verifyResult, type VerifyStep } from "./resultVerifier";
-import { draft as outcomeDraft, confirmed as outcomeConfirmed, failed as outcomeFailed } from "./actionOutcome";
-import { isToolBlockedByScreenInjection, sanitizeUntrustedScreenContent } from "./computerUseShield";
+import {
+  draft as outcomeDraft,
+  attempted as outcomeAttempted,
+  confirmed as outcomeConfirmed,
+  failed as outcomeFailed,
+} from "./actionOutcome";
+import {
+  isToolBlockedByScreenInjection,
+  sanitizeUntrustedScreenContent,
+  verifyPostActionStateChange,
+} from "./computerUseShield";
 import { store } from "./store";
 
 export type OmniPhase =
@@ -155,12 +164,14 @@ export interface OmniExecOptions {
   askVision?: (system: string, prompt: string, img: { data: string; mediaType: string }) => Promise<string>;
   onConfirm?: (req: OmniConfirmRequest) => Promise<boolean>;
   maxSteps?: number;
+  verifyPostAction?: boolean;
 }
 
 export interface VisualActResult {
   ok: boolean;
   found: boolean;
   source?: "os-tree" | "vision";
+  postActionVerified?: boolean;
   blocked?: boolean;
   denied?: boolean;
   aborted?: boolean;
@@ -1063,6 +1074,12 @@ export async function visualLocateAndAct(
     right: "Kliknięto prawym na",
   };
   const summary = `${doneVerb[action]} „${displayLabel}” (${located.x}, ${located.y}).`;
+  const hasPreObs = lastScreenObservation !== null;
+  const preWindowTitle = uiBounds?.windowTitle ?? lastScreenObservation?.windowTitle;
+  const preNodesCount = lastScreenObservation?.nodesCount ?? 0;
+  const preFrameFp = hudState.screenshotDataUrl
+    ? computeFrameFingerprint(hudState.screenshotDataUrl.replace(/^data:[^;]+;base64,/, ""))
+    : "";
   let postWindowTitle = uiBounds?.windowTitle;
   let postNodesCount = lastScreenObservation?.nodesCount ?? 0;
   if (act.queryUiTree && myToken === runToken) {
@@ -1071,6 +1088,21 @@ export async function visualLocateAndAct(
       postWindowTitle = refreshedTree.windowTitle || postWindowTitle;
       postNodesCount = refreshedTree.nodes.length;
     }
+  }
+  let postActionVerified: boolean | undefined;
+  let postCheckReason = "";
+  if (opts?.verifyPostAction === true && action !== "move" && myToken === runToken) {
+    const postShot = act.captureScreenDetailed ? await act.captureScreenDetailed().catch(() => null) : null;
+    const afterFrameFp = postShot?.data ? computeFrameFingerprint(postShot.data) : "";
+    const postCheck = verifyPostActionStateChange({
+      beforeFingerprint: preFrameFp,
+      afterFingerprint: afterFrameFp,
+      uiDeltaCount: hasPreObs ? Math.abs(postNodesCount - preNodesCount) : 0,
+      windowChanged: Boolean(preWindowTitle && postWindowTitle && preWindowTitle !== postWindowTitle),
+      stepAction: action,
+    });
+    postActionVerified = postCheck.verified;
+    postCheckReason = postCheck.reason;
   }
   updateScreenObservation({
     at: Date.now(),
@@ -1107,10 +1139,22 @@ export async function visualLocateAndAct(
     steps: pushStepLog("done", summary, true),
   });
 
+  if (postActionVerified === false) {
+    return {
+      ok: false,
+      found: true,
+      source,
+      postActionVerified: false,
+      target: located,
+      text: `⚠ ${summary} (${sourceBadge} · pewność ${pct(located.confidence)} — ${postCheckReason})`,
+      spokenText: `Wykonałem akcję na ${displayLabel}, ale nie widać jeszcze zmiany na ekranie.`,
+    };
+  }
   return {
     ok: true,
     found: true,
     source,
+    ...(postActionVerified !== undefined ? { postActionVerified } : {}),
     target: located,
     text: `🎯 ${summary} (${sourceBadge} · pewność ${pct(located.confidence)})`,
     spokenText: `${doneVerb[action]} ${displayLabel}.`,
@@ -1168,6 +1212,11 @@ export async function runOmniAutonomousTask(goal: string, opts: OmniExecOptions 
   let repeatCount = 0;
   let lastFrameFp = "";
   let unchangedFrameStreak = 0;
+  let prevActionFp = "";
+  let prevActionUiCount = 0;
+  let prevActionWindowTitle = "";
+  let prevStepAction = "";
+  let prevVerifyStepsLen = 0;
 
   emitState({
     visible: true,
@@ -1229,6 +1278,32 @@ export async function runOmniAutonomousTask(goal: string, opts: OmniExecOptions 
 
     // Weryfikacja zmiany klatki ekranu po poprzedniej akcji (detekcja braku realnego efektu)
     const curFp = computeFrameFingerprint(shot.data);
+    const curUiCount = treeRes.ok ? treeRes.nodes.length : 0;
+    const curWindowTitle = winRes.ok && winRes.windows.length ? winRes.windows.map((w) => w.title).join("|") : "";
+    if (opts.verifyPostAction === true && step > 1 && verifySteps.length > prevVerifyStepsLen && prevActionFp) {
+      const lastIdx = verifySteps.length - 1;
+      const lastStep = verifySteps[lastIdx];
+      const postCheck = verifyPostActionStateChange({
+        beforeFingerprint: prevActionFp,
+        afterFingerprint: curFp,
+        uiDeltaCount: Math.abs(curUiCount - prevActionUiCount),
+        windowChanged: Boolean(prevActionWindowTitle && curWindowTitle && prevActionWindowTitle !== curWindowTitle),
+        stepAction: prevStepAction,
+      });
+      if (!postCheck.verified && lastStep.outcome?.state === "CONFIRMED") {
+        verifySteps[lastIdx] = {
+          ...lastStep,
+          outcome: outcomeAttempted(
+            lastStep.successCriteria || prevStepAction,
+            postCheck.reason,
+          ),
+        };
+      }
+    }
+    prevVerifyStepsLen = verifySteps.length;
+    prevActionFp = curFp;
+    prevActionUiCount = curUiCount;
+    prevActionWindowTitle = curWindowTitle;
     if (step > 1 && lastFrameFp && curFp === lastFrameFp) {
       unchangedFrameStreak += 1;
     } else {
@@ -1386,6 +1461,7 @@ export async function runOmniAutonomousTask(goal: string, opts: OmniExecOptions 
       prevSig = sig;
       repeatCount = 0;
     }
+    prevStepAction = plan.action;
 
     // 4) TWARDY DESKTOP RISKGUARD + KWARANTANNA PROMPT-INJECTION Z EKRANU
     const riskSubject = `${plan.target || ""} ${plan.text || ""} ${plan.summary || ""}`.trim();

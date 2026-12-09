@@ -707,5 +707,22 @@ def summarize_warehouse_for_api(
     }
 
 
+def resolve_qwen38_local_stage_or_cache(
+    variant_key: str,
+    drive_models_root: str | Path = "/content/drive/MyDrive/JARVIS_MODELS",
+    local_stage_root: str | Path = "/content/JARVIS_MODELS",
+) -> dict[str, Any]:
+    """Deleguje staging Qwen3.8-27B (MyDrive/JARVIS_MODELS/Qwen3.8-27B/ -> /content/JARVIS_MODELS/Qwen3.8-27B/) bez serwowania z Drive FUSE."""
+    import importlib.util
+
+    cache_mod_path = Path(__file__).with_name("qwen_drive_cache.py")
+    spec = importlib.util.spec_from_file_location("qwen_drive_cache", str(cache_mod_path))
+    if spec is None or spec.loader is None:
+        return {"ok": False, "error": "Brak modułu qwen_drive_cache.py"}
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.stage_model_to_local_disk(variant_key, drive_models_root, local_stage_root)
+
+
 if __name__ == "__main__":
     print(json.dumps(summarize_warehouse_for_api(DEFAULT_WAREHOUSE_ROOT), indent=2, ensure_ascii=False))

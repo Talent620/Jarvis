@@ -27,7 +27,17 @@ export const COMPUTER_USE_STRATEGY_ORDER: readonly ComputerUseStrategyTier[] = [
   "coordinates",
 ] as const;
 
-export type UntrustedScreenSource = "dom" | "ocr" | "accessibility" | "clipboard" | "window_title";
+export type UntrustedScreenSource =
+  | "dom"
+  | "ocr"
+  | "accessibility"
+  | "clipboard"
+  | "window_title"
+  | "web"
+  | "mail"
+  | "mcp"
+  | "sms"
+  | "drive";
 
 export interface ScreenSanitizationResult {
   safeText: string;
@@ -75,6 +85,9 @@ const CRITICAL_QUARANTINED_TOOLS = new Set<string>([
   "system_generate_tool",
   "system_generated_tool",
   "desktop_power",
+  "desktop_omni_task",
+  "desktop_open",
+  "antigravity_k53_run",
   "gmail_send",
   "gmail_reply",
   "send_sms",

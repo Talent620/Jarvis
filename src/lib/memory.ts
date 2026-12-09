@@ -403,13 +403,34 @@ function reinforceUsed(facts: MemoryFact[]): void {
 // --- Most do promptu (synchronicznego systemPrompt) ---
 
 let cachedFacts: MemoryFact[] | null = null;
+const scopedCachedFacts = new Map<string, MemoryFact[]>();
+let activeMemoryScopeId: string | null = null;
+
+export function setActiveMemoryScopeId(scopeId: string | null): void {
+  activeMemoryScopeId = scopeId;
+}
+
+export function clearMemoryScope(scopeId: string): void {
+  scopedCachedFacts.delete(scopeId);
+  if (activeMemoryScopeId === scopeId) activeMemoryScopeId = null;
+}
 
 /** Przygotuj kontekst pamięci dla zapytania (wywołać przed systemPrompt). */
-export async function prepareMemoryContext(query: string): Promise<void> {
+export async function prepareMemoryContext(query: string, scopeId?: string): Promise<void> {
+  const sid = scopeId || activeMemoryScopeId;
   try {
-    cachedFacts = await retrieve(query, store.settings.activeProjectId || "");
+    const facts = await retrieve(query, store.settings.activeProjectId || "");
+    if (sid) {
+      scopedCachedFacts.set(sid, facts);
+    } else {
+      cachedFacts = facts;
+    }
   } catch {
-    cachedFacts = null; // fallback w memoryBlock()
+    if (sid) {
+      scopedCachedFacts.delete(sid);
+    } else {
+      cachedFacts = null; // fallback w memoryBlock()
+    }
   }
 }
 
@@ -421,11 +442,13 @@ export function coreMemoryBlock(totalContextBudgetChars = 4000): string {
 }
 
 /** Sformatowany blok aktywnych faktów (Core Memory ≤ 30% budżetu + kontekst semantyczny). */
-export function memoryBlock(totalContextBudgetChars = 4000): string {
+export function memoryBlock(totalContextBudgetChars = 4000, scopeId?: string): string {
   const pid = store.settings.activeProjectId || "";
   const activeScoped = activeMemoryFacts(store.data.memory).filter((m) => !m.projectId || m.projectId === pid);
   const core = buildCoreMemoryBlock(activeScoped, totalContextBudgetChars);
-  const scopedCached = cachedFacts ? cachedFacts.filter((m) => !m.projectId || m.projectId === pid) : null;
+  const sid = scopeId || activeMemoryScopeId;
+  const sourceFacts = (sid && scopedCachedFacts.has(sid) ? scopedCachedFacts.get(sid) : cachedFacts) ?? null;
+  const scopedCached = sourceFacts ? sourceFacts.filter((m) => !m.projectId || m.projectId === pid) : null;
   const facts = activeMemoryFacts(scopedCached ?? sortByFreshness(activeScoped).slice(0, MAX_FACTS));
   if (!facts.length && !core.block) return "";
   const coreIds = new Set(core.included.map((f) => f.id));

@@ -26,7 +26,7 @@ export interface CognitiveStatusView {
 }
 
 // Wzorce sekretów do REDAKCJI (nigdy nie pokazujemy kluczy/podpisów). S9-safe.
-const KEYISH = /(sk-[A-Za-z0-9]{6,}|AIza[A-Za-z0-9_-]{8,}|Bearer\s+[A-Za-z0-9._-]+|[A-Za-z0-9_-]{32,})/g;
+const KEYISH = /(sk-[A-Za-z0-9]{6,}|AIza[A-Za-z0-9_-]{8,}|KGAT_[A-Za-z0-9_-]{8,}|hf_[A-Za-z0-9]{8,}|Bearer\s+[A-Za-z0-9._-]+|[A-Za-z0-9_-]{32,})/g;
 
 /** Pure: usuń z tekstu sekrety/podpisy myślenia (redakcja). */
 export function redactSecret(s: string): string {

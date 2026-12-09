@@ -133,6 +133,18 @@ import {
   syncKeysFromGoogleAccount,
 } from "../lib/colabAutoLauncher";
 import type { Msg } from "../lib/providers/types";
+import {
+  cancelDelegatedTask,
+  evaluateDelegationCostAllowance,
+  getDualCortexSnapshot,
+  orchestrateGpuProfileSwitch,
+  subscribeDualCortexState,
+} from "../lib/qwenDualCortex";
+import {
+  evaluateBudgetThresholds,
+  getGlobalCostLedgerSummary,
+  subscribeGlobalCostLedger,
+} from "../lib/globalCostLedger";
 
 type Engine = "jarvis-live" | "gemini" | "loop";
 type AnyState = LiveState | LoopState | LiveConnState;
@@ -288,6 +300,20 @@ export default function LiveOverlay({
   const [editingMemId, setEditingMemId] = useState<string | null>(null);
   const [editingMemText, setEditingMemText] = useState("");
   const [hybridInput, setHybridInput] = useState("");
+  const [dualCortex, setDualCortex] = useState(() => getDualCortexSnapshot());
+  const [costSummary, setCostSummary] = useState(() => getGlobalCostLedgerSummary());
+  const [gpuSwitchingBusy, setGpuSwitchingBusy] = useState(false);
+
+  useEffect(() => {
+    const unsubCortex = subscribeDualCortexState(setDualCortex);
+    const unsubLedger = subscribeGlobalCostLedger(() => {
+      setCostSummary(getGlobalCostLedgerSummary());
+    });
+    return () => {
+      unsubCortex();
+      unsubLedger();
+    };
+  }, []);
 
   const liveClientRef = useRef<JarvisLiveClient | null>(null);
   const liveRef = useRef<LiveSession | null>(null);
@@ -1222,7 +1248,19 @@ export default function LiveOverlay({
       if (bridgeRes.reachable && bridgeRes.baseUrl) {
         setLiveServerAvailable(true);
         void hydrateLiveServer(bridgeRes.baseUrl, bridgeRes.token);
-        if (engineRef.current !== "jarvis-live" || isReconnect || (stateRef.current === "error" || stateRef.current === "disconnected" || stateRef.current === "closed")) {
+        const preserveExplicitGemini =
+          engineRef.current === "gemini" &&
+          !isReconnect &&
+          stateRef.current !== "error" &&
+          stateRef.current !== "closed";
+        if (
+          !preserveExplicitGemini &&
+          (engineRef.current !== "jarvis-live" ||
+            isReconnect ||
+            stateRef.current === "error" ||
+            stateRef.current === "disconnected" ||
+            stateRef.current === "closed")
+        ) {
           if (liveClientRef.current) {
             liveClientRef.current.setBaseUrlAndToken(bridgeRes.baseUrl, bridgeRes.token);
           }
@@ -1293,10 +1331,9 @@ export default function LiveOverlay({
       setUnfilteredLive(false);
       unfilteredRef.current = false;
     }
-    // Ręczny wybór silnika w działającej rozmowie = preferencja na kolejne otwarcia. Kliknięcia ratunkowe
-    // (po błędzie) nie są zapisywane, a wybór Gemini wraca do AUTO (które i tak wybiera Native Audio).
+    // Ręczny wybór silnika w działającej rozmowie = preferencja na kolejne otwarcia (bez nadpisywania gemini na auto).
     if (stateRef.current !== "error" && stateRef.current !== "closed") {
-      store.setSettings({ liveVoiceEngine: which === "gemini" ? "auto" : which });
+      store.setSettings({ liveVoiceEngine: which });
     }
     setEngine(which);
     startEngine(which);
@@ -1676,8 +1713,7 @@ export default function LiveOverlay({
               onClick={() => {
                 setLoopMetrics(null);
                 if (hasConfiguredModalServerless(store.settings)) {
-                  const res = activateModalServerlessForLive();
-                  const modalModel = res.model || modalStatus.activeModel || "Qwen/Qwen2.5-72B-Instruct-AWQ";
+                  const modalModel = modalStatus.activeModel || "Qwen/Qwen2.5-72B-Instruct-AWQ";
                   queueOrRunModelSwitch(`Modal ${shortModelLabel(modalModel)}`, () => {
                     activateModalServerlessForLive();
                     setEngine("loop");
@@ -1803,7 +1839,7 @@ export default function LiveOverlay({
             <span><strong>STT:</strong> {topology.sttEngineId} · {topology.sttModel}</span>
             <span><strong>TTS:</strong> {topology.ttsEngineId} · {topology.ttsModel}</span>
             <span><strong>GPU/VRAM:</strong> {gpuLabelText}</span>
-            <span><strong>Prędkość:</strong> {activeEngineMeta?.latencyMs != null ? `${Math.round(1000 / Math.max(1, activeEngineMeta.latencyMs))} tok/s` : "—"}</span>
+            <span><strong>Prędkość:</strong> {colabStatus.tokensPerSec ? `${colabStatus.tokensPerSec.toFixed(1)} tok/s` : activeEngineMeta?.latencyMs != null ? `RTT ${activeEngineMeta.latencyMs} ms` : "—"}</span>
             <span><strong>TTFT / TTFA:</strong> {ttftDisplay} / {ttfaDisplay}</span>
             <span><strong>Mikrofon:</strong> {muted ? "Wyciszony" : "Aktywny"}</span>
             <span><strong>Rozmowa:</strong> {supervisor.mode === "PAUSED" ? "PAUZA" : supervisor.mode === "STOPPED" ? "STOP" : state}</span>
@@ -2699,6 +2735,158 @@ export default function LiveOverlay({
           </div>
         )}
 
+        {/* Pasek Dual-Brain: GEMINI LIVE (Cortex A — głos) + QWEN CORTEX (Cortex B — delegacja i kod) */}
+        {(() => {
+          const activeDelegatedTask = dualCortex.activeTasks.find(
+            (t) =>
+              t.state === "PLANNING" ||
+              t.state === "VALIDATING" ||
+              t.state === "READY" ||
+              t.state === "RUNNING" ||
+              t.state === "VERIFYING" ||
+              t.state === "WAITING_FOR_USER",
+          );
+          const budgetEval = evaluateBudgetThresholds({ now: costSummary.updatedAt || undefined });
+          const geminiRateLimits = costSummary.totals.geminiRateLimitEvents ?? 0;
+          const geminiPaidSpent = costSummary.totals.geminiApiSpentUsd ?? 0;
+          const cacheLabelMap: Record<string, string> = {
+            drive_staged_local: "Drive → NVMe OK",
+            hf_direct: "HF Direct",
+            not_staged: "Cache niegotowy",
+            unknown: "Cache niesprawdzony",
+          };
+          const handleSwitchQwenProfile = async (targetProfile: "NORMAL" | "DEEP") => {
+            if (gpuSwitchingBusy) return;
+            setGpuSwitchingBusy(true);
+            try {
+              const out = await orchestrateGpuProfileSwitch(
+                targetProfile,
+                {
+                  getCurrentRuntime: () => ({
+                    gpuClass: dualCortex.qwenCortex.gpuClass,
+                    vramGb: dualCortex.qwenCortex.vramGb,
+                    modelId: dualCortex.qwenCortex.modelId,
+                    supportsHotSwap: isColabConfigured(),
+                    supportsProgrammaticGpuSwitch: false,
+                  }),
+                  checkCostGate: () => evaluateDelegationCostAllowance("colab"),
+                  hotSwapSameGpu: isColabConfigured() ? (modelId) => switchColabModelLive(modelId) : undefined,
+                  onNotifyUser: (msg) => toast(msg),
+                },
+              );
+              toast(out.message);
+            } finally {
+              setGpuSwitchingBusy(false);
+            }
+          };
+          return (
+            <div
+              className="live-dual-cortex-strip"
+              role="region"
+              aria-label="Dual-Brain Status Strip"
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 6,
+                margin: "8px auto",
+                maxWidth: 680,
+                padding: "8px 10px",
+                borderRadius: 12,
+                background: "rgba(18, 24, 38, 0.72)",
+                border: "1px solid rgba(148, 163, 184, 0.24)",
+                fontSize: 12,
+              }}
+            >
+              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+                  <span className={`live-badge ${dualCortex.voiceBrain.state === "rate_limited" ? "warn" : "ok"}`}>
+                    🎙 GEMINI LIVE · {dualCortex.voiceBrain.state.toUpperCase()}
+                  </span>
+                  <span
+                    className={`live-badge ${
+                      dualCortex.qwenCortex.connectionState === "CONNECTED"
+                        ? "ok"
+                        : dualCortex.qwenCortex.connectionState === "BUDGET_BLOCKED"
+                          ? "warn"
+                          : ""
+                    }`}
+                  >
+                    🧠 QWEN CORTEX · {dualCortex.qwenCortex.activeProfile} ({dualCortex.qwenCortex.gpuClass}) ·{" "}
+                    {dualCortex.qwenCortex.connectionState}
+                  </span>
+                  <span className="muted" style={{ fontSize: 11 }}>
+                    {cacheLabelMap[dualCortex.qwenCortex.cacheSource] || dualCortex.qwenCortex.cacheSource} ·{" "}
+                    {dualCortex.qwenCortex.hardwareVerificationStatus}
+                  </span>
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                  <button
+                    type="button"
+                    className={`live-badge clickable ${dualCortex.qwenCortex.activeProfile === "NORMAL" ? "ok" : ""}`}
+                    style={{ minHeight: 44, padding: "6px 12px" }}
+                    disabled={gpuSwitchingBusy}
+                    onClick={() => void handleSwitchQwenProfile("NORMAL")}
+                  >
+                    {gpuSwitchingBusy ? "⏳…" : "NORMAL (L4)"}
+                  </button>
+                  <button
+                    type="button"
+                    className={`live-badge clickable ${dualCortex.qwenCortex.activeProfile === "DEEP" ? "ok" : ""}`}
+                    style={{ minHeight: 44, padding: "6px 12px" }}
+                    disabled={gpuSwitchingBusy}
+                    onClick={() => void handleSwitchQwenProfile("DEEP")}
+                  >
+                    {gpuSwitchingBusy ? "⏳…" : "DEEP (A100)"}
+                  </button>
+                </div>
+              </div>
+              {activeDelegatedTask && (
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 8,
+                    paddingTop: 4,
+                    borderTop: "1px solid rgba(148, 163, 184, 0.16)",
+                  }}
+                >
+                  <span>
+                    ⚙ <strong>{activeDelegatedTask.state}</strong> ({activeDelegatedTask.progress.pct}%):{" "}
+                    {activeDelegatedTask.progress.currentStep || activeDelegatedTask.plan?.goal || activeDelegatedTask.taskId}
+                  </span>
+                  <button
+                    type="button"
+                    className="live-badge clickable warn"
+                    style={{ minHeight: 44, padding: "6px 12px" }}
+                    onClick={() => {
+                      if (cancelDelegatedTask(activeDelegatedTask.taskId)) {
+                        toast("⏹ Anulowano zadanie delegowane Qwen");
+                      }
+                    }}
+                  >
+                    Anuluj
+                  </button>
+                </div>
+              )}
+              {(budgetEval.level !== "ok" || geminiRateLimits > 0 || geminiPaidSpent > 0) && (
+                <div
+                  className="muted"
+                  style={{
+                    fontSize: 11,
+                    color: budgetEval.level === "hard_stop" ? "#fca5a5" : "#fde68a",
+                  }}
+                >
+                  💳 {budgetEval.message || "Monitor budżetu aktywny"}
+                  {geminiRateLimits > 0 ? ` · Gemini 429: ${geminiRateLimits}` : ""}
+                  {geminiPaidSpent > 0 ? ` · Gemini Paid: $${geminiPaidSpent.toFixed(3)}` : ""}
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
         {/* Karta twardego potwierdzenia dla niebezpiecznych akcji */}
         {confirmation && (
           <div className="live-confirm-card" role="alertdialog" aria-label="Potwierdzenie akcji bezpieczeństwa">
@@ -2724,7 +2912,7 @@ export default function LiveOverlay({
         )}
 
         {/* Transkrypcja na żywo + szybkie kopiowanie / zapis do czatu */}
-        {(engine === "jarvis-live" || engine === "loop") && transcript.length > 0 ? (
+        {(engine === "jarvis-live" || engine === "loop" || engine === "gemini") && transcript.length > 0 ? (
           <div className="live-transcript-wrap">
             <div className="live-transcript-head">
               <button
@@ -2804,7 +2992,7 @@ export default function LiveOverlay({
         )}
 
         {/* Wysuwane hybrydowe pole tekstowe (nie zajmuje ekranu, gdy rozmawiasz tylko głosem) */}
-        {showKeyboard && (engine === "jarvis-live" || engine === "loop") && (
+        {showKeyboard && (engine === "jarvis-live" || engine === "loop" || engine === "gemini") && (
           <form className="live-hybrid-form" onSubmit={handleHybridSend}>
             <input
               type="text"

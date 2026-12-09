@@ -293,3 +293,105 @@ export async function fetchDriveWarehouseStatus(timeoutMs = 4500): Promise<Drive
     clearTimeout(timer);
   }
 }
+
+// === Trwały Cache Modeli Qwen3.8-27B na Google Drive + lokalny staging NVMe /content ===
+
+export const JARVIS_MODELS_ROOT = "/content/drive/MyDrive/JARVIS_MODELS";
+export const QWEN38_DRIVE_CACHE_ROOT = "/content/drive/MyDrive/JARVIS_MODELS/Qwen3.8-27B";
+export const QWEN38_LOCAL_STAGE_ROOT = "/content/JARVIS_MODELS/Qwen3.8-27B";
+
+export interface QwenDriveCacheManifest {
+  model_id: string;
+  source_repo: string;
+  origin: "official" | "community_quant";
+  revision: string;
+  quantization_variant: string;
+  total_bytes: number;
+  required_files: string[];
+  file_sha256: Record<string, string>;
+  checksum_provenance: "upstream_verified" | "local_cache_integrity_only";
+  downloaded_at: string;
+  transformers_version: string;
+  engine_version: string;
+  validation_result: "valid" | "incomplete" | "corrupted";
+  ready: boolean;
+}
+
+export interface QwenDriveCachePlan {
+  variantKey: string;
+  repoId: string;
+  revision: string;
+  driveDir: string;
+  localStageDir: string;
+  manifestPath: string;
+  minRequiredFreeBytes: number;
+  neverServeFromDriveFuse: true;
+  stagingSequence: readonly string[];
+}
+
+export function buildQwenDriveCachePlan(params: {
+  variantKey: string;
+  repoId: string;
+  revision: string;
+  diskSizeGiB: number;
+}): QwenDriveCachePlan {
+  const safeVariant = String(params.variantKey || "qwen38_mxfp4").replace(/[^a-zA-Z0-9_.-]/g, "_");
+  const safeRev = String(params.revision || "main").replace(/[^a-zA-Z0-9_.-]/g, "_");
+  const driveDir = `${QWEN38_DRIVE_CACHE_ROOT}/${safeVariant}/${safeRev}`;
+  const localStageDir = `${QWEN38_LOCAL_STAGE_ROOT}/${safeVariant}/${safeRev}`;
+  const sizeBytes = Math.max(0, Number(params.diskSizeGiB || 0)) * 1024 * 1024 * 1024;
+  return {
+    variantKey: safeVariant,
+    repoId: params.repoId,
+    revision: safeRev,
+    driveDir,
+    localStageDir,
+    manifestPath: `${driveDir}/manifest.json`,
+    minRequiredFreeBytes: Math.round(sizeBytes * 1.15),
+    neverServeFromDriveFuse: true,
+    stagingSequence: [
+      "MOUNT_DRIVE",
+      "CHECK_MODEL_MANIFEST",
+      "CHECK_FILE_COMPLETENESS",
+      "CHECK_STORAGE",
+      "STAGE_MODEL_TO_CONTENT",
+      "VERIFY_LOCAL_COPY",
+      "LOAD_MODEL",
+      "HEALTH_CHECK",
+      "START_API",
+    ] as const,
+  };
+}
+
+/**
+ * Pure: wybiera szybsze źródło stagingu na lokalny dysk `/content` na podstawie zmierzonych czasów.
+ * Jeśli kopiowanie z Google Drive jest wolniejsze niż pobranie z Hugging Face, zachowuje trwałą
+ * kopię na Drive jako backup, ale zaleca szybszą ścieżkę stagingu.
+ */
+export function selectFasterStagingSource(
+  driveCopySec: number | null,
+  hfDownloadSec: number | null,
+): { preferredSource: "drive_to_content" | "hf_to_content" | "unmeasured"; preserveDriveBackup: true; reason: string } {
+  const hasDrive = typeof driveCopySec === "number" && Number.isFinite(driveCopySec) && driveCopySec > 0;
+  const hasHf = typeof hfDownloadSec === "number" && Number.isFinite(hfDownloadSec) && hfDownloadSec > 0;
+  if (!hasDrive && !hasHf) {
+    return {
+      preferredSource: "unmeasured",
+      preserveDriveBackup: true,
+      reason: "Brak zmierzonych czasów kopiowania Drive vs pobierania HF (wymaga uruchomienia w Colab).",
+    };
+  }
+  if (hasDrive && (!hasHf || driveCopySec <= hfDownloadSec)) {
+    return {
+      preferredSource: "drive_to_content",
+      preserveDriveBackup: true,
+      reason: `Staging z Google Drive (${driveCopySec.toFixed(1)} s) jest co najmniej tak szybki jak HF${hasHf ? ` (${hfDownloadSec.toFixed(1)} s)` : ""}.`,
+    };
+  }
+  return {
+    preferredSource: "hf_to_content",
+    preserveDriveBackup: true,
+    reason: `Pobieranie z Hugging Face (${(hfDownloadSec || 0).toFixed(1)} s) okazało się szybsze niż kopiowanie z Drive (${(driveCopySec || 0).toFixed(1)} s) — używam szybszego stagingu przy zachowaniu trwałej kopii na Drive.`,
+  };
+}
+

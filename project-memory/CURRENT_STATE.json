@@ -1,34 +1,24 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-09T05:08:04.498Z",
+  "generatedAt": "2026-12-09T07:25:15.028Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "11958f52ad991f980c00b016f1d76f1d1ae77fbb",
-    "shortCommit": "11958f5",
-    "branch": "feat/gemini-live-real-desktop-autonomy",
+    "commit": "bf7c0af06359015754eeb448eb13a2e959ea6678",
+    "shortCommit": "bf7c0af",
+    "branch": "feat/jarvis-dual-cortex-qwen",
     "dirty": true,
     "changes": [
-      "M electron/desktop-pilot.cjs",
-      " M electron/launch-app.cjs",
-      " M electron/main.cjs",
-      " M project-memory/CURRENT_STATE.json",
+      "M project-memory/CURRENT_STATE.json",
       " M project-memory/CURRENT_STATE.md",
       " M project-memory/reports/build.json",
       " M project-memory/reports/lint.json",
       " M project-memory/reports/secret-scan.json",
       " M project-memory/reports/test.json",
-      " M src/components/LiveOverlay.tsx",
-      " M src/lib/desktop.ts",
-      " M src/lib/liveVoice.ts",
-      " M src/lib/omniPilot.ts",
-      " M src/lib/tools.ts",
-      " M tests/liveVoiceMasteryAudit.test.ts",
-      " M tests/omniPilot.test.ts",
-      "?? project-memory/events/20261209T050804214Z-antigravity-gemini-live-real-desktop-autonomy.json",
-      "?? tests/geminiLiveRealDesktopAutonomy.test.ts"
+      "?? project-memory/decisions/ADR-0021-gemini-live-qwen38-dual-cortex.md",
+      "?? project-memory/events/20261209T072514766Z-antigravity-jarvis-v6-dual-cortex-qwen.json"
     ],
-    "worktreeFingerprint": "8fe84937e506ba27c67a14d52c5dadab424e10a6ffacc776260801e578331b0c"
+    "worktreeFingerprint": "745fc900a62e7a492d13e09b51a040e165f2dc5323b705b5f5231e197110b722"
   },
   "repository": {
     "status": "OK",
@@ -40,13 +30,8 @@
         "protocol": "https"
       }
     ],
-    "upstream": "origin/main",
-    "aheadBehind": {
-      "upstream": "origin/main",
-      "ahead": 0,
-      "behind": 0,
-      "note": "względem ostatniego lokalnego fetch"
-    }
+    "upstream": "NONE",
+    "aheadBehind": "UNKNOWN"
   },
   "project": {
     "name": "jarvis-ai-assistant",
@@ -55,15 +40,15 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 441
+      "files": 445
     },
     {
       "dir": "src/lib",
-      "files": 374
+      "files": 375
     },
     {
       "dir": "project-memory",
-      "files": 132
+      "files": 133
     },
     {
       "dir": "src/components",
@@ -75,11 +60,11 @@
     },
     {
       "dir": "docs",
-      "files": 47
+      "files": 51
     },
     {
       "dir": "scripts",
-      "files": 37
+      "files": 39
     },
     {
       "dir": "(root)",
@@ -292,6 +277,7 @@
       "desktop_windows_list",
       "dev_codec_inspector",
       "diagnose_and_fix_error",
+      "discover_domain_tools",
       "dual_cortex_execute",
       "dual_cortex_handoff",
       "dual_cortex_status",
@@ -318,6 +304,7 @@
       "gmail_search",
       "gmail_send",
       "import_lead_candidates",
+      "jarvis_delegate_task",
       "jarvis_quick_setup",
       "jarvis_self_repair",
       "lead_dossier",
@@ -534,6 +521,26 @@
   ],
   "recentCommits": [
     {
+      "hash": "bf7c0af",
+      "date": "2026-12-09T07:15:24Z",
+      "subject": "fix(security,live,tests): CaMeL quarantine, TurnExecutionScope, LiveOverlay UI, 3 suites & docs"
+    },
+    {
+      "hash": "8014f07",
+      "date": "2026-12-09T07:10:21Z",
+      "subject": "feat(dual-cortex): Gemini Live + Qwen3.8-27B engine, Drive Model Cache & Colab updates"
+    },
+    {
+      "hash": "355e3e2",
+      "date": "2026-12-09T06:14:02+01:00",
+      "subject": "Merge pull request #23 from Talent620/feat/gemini-live-real-desktop-autonomy"
+    },
+    {
+      "hash": "90f454b",
+      "date": "2026-12-09T05:08:13Z",
+      "subject": "feat(live-desktop): integrate Gemini Live Native Audio with OMNI-PILOT Ubuntu autonomy"
+    },
+    {
       "hash": "11958f5",
       "date": "2026-12-08T17:32:44+01:00",
       "subject": "Merge pull request #22 from Talent620/feat/autonomous-live-modal-colab-resilience"
@@ -562,35 +569,15 @@
       "hash": "39a9684",
       "date": "2026-12-08T13:29:22Z",
       "subject": "fix(voice,tests): synchronous resume-intent check in voiceLoop & harden CI Chromium CDP startup"
-    },
-    {
-      "hash": "db00bb3",
-      "date": "2026-12-08T13:14:23Z",
-      "subject": "chore(memory): record v540 pre-merge sync and verification"
-    },
-    {
-      "hash": "b2fa79a",
-      "date": "2026-12-08T13:04:25Z",
-      "subject": "chore(release): sync origin/main, restore Colab form cellView & set v5.4.0 default tag in android-v2.yml"
-    },
-    {
-      "hash": "1e00de1",
-      "date": "2026-12-08T04:26:14Z",
-      "subject": "chore(memory): record modal-first-always-ready-autonomy-v540 event & sync state"
-    },
-    {
-      "hash": "a87dcbb",
-      "date": "2026-12-08T04:06:27Z",
-      "subject": "test(benchmark): add 31-scenario Polish Modal-First autonomy benchmark & bump to v5.4.0"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-09T04:49:03.807Z",
-      "commit": "11958f52ad991f980c00b016f1d76f1d1ae77fbb",
-      "logPath": "project-memory/reports/logs/secret-scan-20261209T044902Z.log",
+      "finishedAt": "2026-12-09T07:15:38.009Z",
+      "commit": "bf7c0af06359015754eeb448eb13a2e959ea6678",
+      "logPath": "project-memory/reports/logs/secret-scan-20261209T071537Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
@@ -601,9 +588,9 @@
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-09T04:49:50.625Z",
-      "commit": "11958f52ad991f980c00b016f1d76f1d1ae77fbb",
-      "logPath": "project-memory/reports/logs/lint-20261209T044903Z.log",
+      "finishedAt": "2026-12-09T07:16:22.451Z",
+      "commit": "bf7c0af06359015754eeb448eb13a2e959ea6678",
+      "logPath": "project-memory/reports/logs/lint-20261209T071538Z.log",
       "summary": {
         "problems": "✖ 1 problem (0 errors, 1 warning)"
       },
@@ -614,12 +601,12 @@
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-09T05:06:53.934Z",
-      "commit": "11958f52ad991f980c00b016f1d76f1d1ae77fbb",
-      "logPath": "project-memory/reports/logs/test-20261209T045950Z.log",
+      "finishedAt": "2026-12-09T07:24:01.955Z",
+      "commit": "bf7c0af06359015754eeb448eb13a2e959ea6678",
+      "logPath": "project-memory/reports/logs/test-20261209T071622Z.log",
       "summary": {
-        "testFiles": "Test Files  436 passed (436)",
-        "tests": "Tests  3704 passed (3704)"
+        "testFiles": "Test Files  439 passed (439)",
+        "tests": "Tests  3730 passed (3730)"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -628,11 +615,11 @@
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-09T04:59:38.317Z",
-      "commit": "11958f52ad991f980c00b016f1d76f1d1ae77fbb",
-      "logPath": "project-memory/reports/logs/build-20261209T045818Z.log",
+      "finishedAt": "2026-12-09T07:25:01.941Z",
+      "commit": "bf7c0af06359015754eeb448eb13a2e959ea6678",
+      "logPath": "project-memory/reports/logs/build-20261209T072402Z.log",
       "summary": {
-        "built": "built in 27.72s"
+        "built": "built in 19.34s"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -793,10 +780,18 @@
     ]
   },
   "events": {
-    "total": 101,
-    "valid": 101,
+    "total": 102,
+    "valid": 102,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261209T072514766Z-antigravity-jarvis-v6-dual-cortex-qwen.json",
+        "timestamp": "2026-12-09T07:25:14.766Z",
+        "agent": "antigravity",
+        "taskId": "jarvis-v6-dual-cortex-qwen",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Recenzja PR i wykonanie scripts/qwen38_gpu_selftest.py na fizycznym GPU Colab L4/A100"
+      },
       {
         "file": "project-memory/events/20261209T050804214Z-antigravity-gemini-live-real-desktop-autonomy.json",
         "timestamp": "2026-12-09T05:08:04.214Z",
@@ -868,20 +863,12 @@
         "taskId": "zero-touch-ai-gateway",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Podpięcie lokalnego pliku .env wg .env.example na stacji roboczej oraz uruchomienie colab_autopilot_node.py w sesji Google Colab GPU."
-      },
-      {
-        "file": "project-memory/events/20261207T211011881Z-antigravity-jarvis-v5.2.0-universal-kaggle-engine.json",
-        "timestamp": "2026-12-07T21:10:11.881Z",
-        "agent": "antigravity",
-        "taskId": "jarvis-v5.2.0-universal-kaggle-engine",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Scalić PR do main, zbudować i zweryfikować podpisane wydanie APK v5.2.0-jarvis-mesh-4 w GitHub Releases"
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261209T050804214Z-antigravity-gemini-live-real-desktop-autonomy.json",
-    "text": "Review and merge PR to main after CI Tests and Build Ubuntu pass, then verify live microphone and GNOME Wayland on physical Ubuntu desktop."
+    "from": "project-memory/events/20261209T072514766Z-antigravity-jarvis-v6-dual-cortex-qwen.json",
+    "text": "Recenzja PR i wykonanie scripts/qwen38_gpu_selftest.py na fizycznym GPU Colab L4/A100"
   },
   "decisions": [
     {
@@ -983,8 +970,13 @@
       "file": "project-memory/decisions/ADR-0020-zero-touch-autonomous-ai-gateway.md",
       "title": "ADR-0020: Zero-Touch Autonomous AI Gateway, Self-Healing Auth & Cost-Aware SOTA Router",
       "status": "Accepted"
+    },
+    {
+      "file": "project-memory/decisions/ADR-0021-gemini-live-qwen38-dual-cortex.md",
+      "title": "ADR-0021: Dual Cortex v6.0 — Gemini Live Native Audio + Qwen3.8-27B, Drive Model Cache & CaMeL Red-Team Hardening",
+      "status": "Accepted"
     }
   ],
   "failedAttempts": 9,
-  "integrity": "f04a9432b4726f33d17bdb8079c11ea15ebc8092c92ffdcab6ae461fcc313b16"
+  "integrity": "fa74e771554f16f13b950c942425f38b4b3693f2291b700d8efcac24728ca779"
 }

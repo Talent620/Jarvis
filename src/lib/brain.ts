@@ -1,13 +1,13 @@
 import { applyInterfaceCommand } from "./interfaceMode";
 import { store, uid } from "./store";
 import { brand } from "./brand";
-import { toolDefs, resetCitations, getCitations, runTool } from "./tools";
-import { riskOf } from "./permissions";
+import { toolDefs, resetCitations, getCitations, runTool, createTurnExecutionScope, runWithTurnScope } from "./tools";
+import { riskOf, clearTurnTaint } from "./permissions";
 import { runPlan, makeDefaultExecTool, type RunResult } from "./agentRun";
 import type { AgentPlan } from "./agentPlanner";
 import { selectToolsForColabGpu, selectToolsForIntent, selectToolsForLocalWindow } from "./toolSelector";
 import { PROVIDERS, PROVIDER_LIST, autoPick, isUncensored, hasModalEndpoint, pickUncensoredModelForProvider } from "./providers/registry";
-import { prepareMemoryContext, memoryBlock, rememberFact, ensureIndexed, rankJournal } from "./memory";
+import { prepareMemoryContext, memoryBlock, rememberFact, ensureIndexed, rankJournal, setActiveMemoryScopeId, clearMemoryScope } from "./memory";
 import { memoryContextBlock, addMemory, resolveNamespace, memoryServiceAvailable } from "./memoryService";
 import { COGNITIVE_CORE, REASONING_SYSTEM } from "./cognition";
 import { buildDeepThinkingBlock, buildVoiceEpistemicCue } from "./deepThinking";
@@ -785,7 +785,6 @@ export function systemPrompt(ctx: PromptContext = {}): string {
     soul.block,
     ``,
     localUnfiltered && s.personalityMode !== "ANIOL_STROZ" ? "" : buildLifeCompassPromptBlock(loadLifeCompass(), userText, now.getTime()),
-    `- Aktualny czas: ${now.toLocaleString("pl-PL", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}.`,
     (voiceMode || s.voiceModeProtocol)
       ? buildVoiceEpistemicCue(userText || "", 240)
       : buildDeepThinkingBlock(userText, { voiceMode: false }),
@@ -801,6 +800,7 @@ export function systemPrompt(ctx: PromptContext = {}): string {
     buildSleepMemoryPromptBlock(store.data.open_loops, store.data.user_lessons),
     projectCtx,
     journalCtx,
+    `- Aktualny czas: ${now.toLocaleString("pl-PL", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}.`,
   ].join("\n");
 }
 
@@ -1156,7 +1156,12 @@ export async function askJarvis(
   opts?: { voiceMode?: boolean; signal?: AbortSignal },
 ): Promise<JarvisReply> {
   if (opts?.signal?.aborted) throw new Error("aborted");
-  const last = history[history.length - 1];
+  const turnScope = createTurnExecutionScope();
+  return runWithTurnScope(turnScope, async () => {
+    setActiveMemoryScopeId(turnScope.turnId);
+    clearTurnTaint();
+    try {
+      const last = history[history.length - 1];
   const localReply = last?.role === "user" && !last.image ? applyInterfaceCommand(last.content) : null;
   if (localReply) return { text: localReply, tools: ["interfejs"] };
   const resolved = resolveForRequest(history);
@@ -1326,7 +1331,7 @@ export async function askJarvis(
   // Rozmowa na żywo: zawsze gwarantuj zapasowego dostawcę (zero-key OpenRouter), a gdy Modal śpi lub Colab jest offline/<3 tok/s,
   // przesuń szybkie mózgi chmurowe (Gemini Lite / Groq / xAI / Cerebras / OpenRouter) przed śpiące/wolne GPU!
   const allowVoiceZeroKeyFallback = Boolean(
-    opts?.voiceMode && !localOnly && !store.settings.freeMode && !lastUser?.image,
+    opts?.voiceMode && !localOnly && !store.settings.unfilteredLocal && !store.settings.freeMode && !lastUser?.image,
   );
   if (allowVoiceZeroKeyFallback && order.length > 0 && !order.some((o) => o.provider === "openrouter")) {
     const usableCount = order.filter((o) => isKeyless(o.provider) || orderedKeys(o.provider).length > 0).length;
@@ -1346,6 +1351,11 @@ export async function askJarvis(
           (typeof colabSnap.tokensPerSec === "number" && colabSnap.tokensPerSec > 0 && colabSnap.tokensPerSec < 3.0)),
     );
     if (modalSleeping || colabSlowOrOffline) {
+      onStatus?.(
+        modalSleeping
+          ? "⏳ Modal się wybudza — tymczasowy fallback na szybki mózg chmurowy…"
+          : "⚡ Colab GPU jest wyłączony lub zbyt wolny — automatyczne przełączenie na chmurę SOTA…",
+      );
       if (modalSleeping) {
         try { void startModalWakeInBackground(); } catch { /* ignore */ }
       }
@@ -2112,6 +2122,10 @@ export async function askJarvis(
     }
   }
   throw new Error(formatErrorWithSolution(humanize(lastErr instanceof Error ? lastErr.message : String(lastErr))));
+    } finally {
+      clearMemoryScope(turnScope.turnId);
+    }
+  });
 }
 
 // Rejestracja wykonawcy AI Gateway (jeden kontrakt dla całej aplikacji — pełne zachowanie task i prefer).

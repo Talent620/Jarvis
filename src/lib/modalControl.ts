@@ -29,6 +29,7 @@ export interface ModalBrainPresetMeta {
   estHourlyUsd: number;
   estFreeHoursPerMonth: number;
   tagline: string;
+  verifiedOnHardware?: boolean;
 }
 
 /** Kuratorowana lista najmocniejszych modeli na Modal Serverless (scale-to-zero po 60 s = $0 na postoju). */
@@ -131,6 +132,30 @@ export const MODAL_BRAIN_PRESET_CATALOG: ModalBrainPresetMeta[] = [
     estHourlyUsd: 2.5,
     estFreeHoursPerMonth: 12,
     tagline: "Wszechstronny kolos 70B bez cenzury (A100-80GB)",
+  },
+  {
+    id: "qwen3.8-27b-mxfp4-normal",
+    model: "RedHatAI/Qwen3.8-27B-MXFP4",
+    label: "Qwen3.8 27B MXFP4 (UNVERIFIED_NEEDS_LIVE_GPU)",
+    badge: "🧬",
+    gpu: "A100-40GB",
+    uncensored: false,
+    estHourlyUsd: 2.189,
+    estFreeHoursPerMonth: 13,
+    tagline: "Cortex B (vLLM >=0.17.0, tool-parser qwen3_coder, reasoning-parser qwen3) — wymaga weryfikacji sprzętowej",
+    verifiedOnHardware: false,
+  },
+  {
+    id: "qwen3.8-27b-fp8-deep",
+    model: "Qwen/Qwen3.8-27B-FP8",
+    label: "Qwen3.8 27B FP8 Deep (UNVERIFIED_NEEDS_LIVE_GPU)",
+    badge: "👑",
+    gpu: "A100-80GB",
+    uncensored: false,
+    estHourlyUsd: 2.689,
+    estFreeHoursPerMonth: 11,
+    tagline: "Oficjalny FP8 Deep Mode na A100 80 GB — wymaga weryfikacji sprzętowej",
+    verifiedOnHardware: false,
   },
 ];
 
