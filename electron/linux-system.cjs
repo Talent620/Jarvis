@@ -564,6 +564,217 @@ function clampWindowBounds(saved, displays) {
   return visible ? { width: w, height: h, x: saved.x, y: saved.y } : { width: w, height: h };
 }
 
+/** Redaguje sekrety ze schowka systemowego przed przekazaniem do modelu AI lub logów. */
+function redactClipboardSecrets(text) {
+  let out = String(text || "");
+  let containsSecret = false;
+  const rules = [
+    [/KGAT_[A-Za-z0-9_-]{8,}/g, "[REDACTED:KAGGLE_TOKEN]"],
+    [/sk-or-v1-[A-Za-z0-9]{12,}/g, "[REDACTED:OPENROUTER_KEY]"],
+    [/sk-ant-[A-Za-z0-9_-]{12,}/g, "[REDACTED:ANTHROPIC_KEY]"],
+    [/sk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{16,}/g, "[REDACTED:OPENAI_KEY]"],
+    [/AIza[0-9A-Za-z_-]{20,}/g, "[REDACTED:GOOGLE_KEY]"],
+    [/hf_[A-Za-z0-9]{12,}/g, "[REDACTED:HF_TOKEN]"],
+    [/gsk_[A-Za-z0-9]{12,}/g, "[REDACTED:GROQ_KEY]"],
+    [/(?:ghp|gho|ghu|ghs)_[A-Za-z0-9]{16,}/g, "[REDACTED:GITHUB_PAT]"],
+    [/github_pat_[A-Za-z0-9_]{20,}/g, "[REDACTED:GITHUB_PAT]"],
+    [/Bearer\s+[A-Za-z0-9._-]{16,}/gi, "Bearer [REDACTED]"],
+    [/-----BEGIN\s+(?:RSA\s+|EC\s+|OPENSSH\s+|PGP\s+)?PRIVATE\s+KEY-----[\s\S]*?-----END\s+(?:RSA\s+|EC\s+|OPENSSH\s+|PGP\s+)?PRIVATE\s+KEY-----/g, "[REDACTED:PRIVATE_KEY]"],
+  ];
+  for (const [re, repl] of rules) {
+    if (re.test(out)) {
+      containsSecret = true;
+      out = out.replace(re, repl);
+    }
+  }
+  return { text: out, redacted: containsSecret, containsSecret };
+}
+
+function defaultRunWithInput(cmd, args, input, timeoutMs = 2500) {
+  const { spawn } = require("child_process");
+  return new Promise((resolve) => {
+    let settled = false;
+    let stdout = "";
+    let stderr = "";
+    let child;
+    try {
+      child = spawn(cmd, args, { shell: false, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+    } catch (e) {
+      resolve({ ok: false, code: e?.code || "ERR", stdout: "", stderr: e?.message || String(e) });
+      return;
+    }
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      try { child.kill(); } catch { /* ignore */ }
+      resolve({ ok: false, code: "ETIMEDOUT", stdout, stderr: "timeout" });
+    }, timeoutMs);
+    child.stdout.on("data", (d) => { stdout = (stdout + d.toString()).slice(-16384); });
+    child.stderr.on("data", (d) => { stderr = (stderr + d.toString()).slice(-16384); });
+    child.on("error", (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ ok: false, code: err?.code || "ERR", stdout, stderr: err?.message || String(err) });
+    });
+    child.on("close", (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ ok: code === 0, code: code ?? 0, stdout, stderr });
+    });
+    try {
+      child.stdin.end(String(input || ""), "utf8");
+    } catch {
+      /* ignore broken pipe */
+    }
+  });
+}
+
+function isWaylandSession(env = process.env) {
+  return String(env?.XDG_SESSION_TYPE || "").toLowerCase() === "wayland" || Boolean(env?.WAYLAND_DISPLAY);
+}
+
+/** Odczyt schowka systemowego (wl-paste na Wayland → xclip/xsel na X11 → fallback Electron) z redakcją sekretów. */
+async function linuxClipboardRead(opts = {}) {
+  const runner = opts.run || defaultRun;
+  const env = opts.env || process.env;
+  const electronClipboard = opts.electronClipboard || null;
+  const candidates = isWaylandSession(env)
+    ? [
+        ["wl-paste", ["--no-newline"]],
+        ["xclip", ["-o", "-selection", "clipboard"]],
+        ["xsel", ["-ob"]],
+      ]
+    : [
+        ["xclip", ["-o", "-selection", "clipboard"]],
+        ["xsel", ["-ob"]],
+        ["wl-paste", ["--no-newline"]],
+      ];
+
+  let backend = null;
+  let raw = "";
+  for (const [cmd, args] of candidates) {
+    const r = await runner(cmd, args, 2000);
+    if (r.ok) {
+      backend = cmd;
+      raw = String(r.stdout || "");
+      break;
+    }
+  }
+
+  if (!backend && electronClipboard && typeof electronClipboard.readText === "function") {
+    try {
+      raw = String(electronClipboard.readText() || "");
+      backend = "electron-clipboard";
+    } catch {
+      backend = null;
+    }
+  }
+
+  if (!backend) {
+    return {
+      ok: false,
+      status: "UNAVAILABLE",
+      channel: "desktop-local",
+      backend: "none",
+      text: "",
+      length: 0,
+      containsSecret: false,
+      preview: "",
+      error: "Brak aktywnego narzędzia schowka (wl-clipboard / xclip / xsel).",
+      fixHint: isWaylandSession(env) ? "Zainstaluj wl-clipboard: sudo apt install wl-clipboard" : "Zainstaluj xclip: sudo apt install xclip",
+    };
+  }
+
+  const clipped = raw.slice(0, 8000);
+  const red = redactClipboardSecrets(clipped);
+  return {
+    ok: true,
+    status: "SUCCESS",
+    channel: "desktop-local",
+    backend,
+    text: red.text,
+    length: clipped.length,
+    containsSecret: red.containsSecret,
+    preview: red.text.slice(0, 160),
+  };
+}
+
+/** Bezpieczny zapis do schowka systemowego (wl-copy na Wayland → xclip/xsel na X11 → fallback Electron). */
+async function linuxClipboardWrite(text, opts = {}) {
+  const value = String(text ?? "");
+  if (!value) {
+    return { ok: false, status: "FAILED", channel: "desktop-local", backend: "none", error: "Tekst do skopiowania nie może być pusty.", verified: false };
+  }
+  if (value.length > 16000) {
+    return { ok: false, status: "FAILED", channel: "desktop-local", backend: "none", error: "Tekst do skopiowania przekracza limit 16 000 znaków.", verified: false };
+  }
+  const runInput = opts.runWithInput || defaultRunWithInput;
+  const env = opts.env || process.env;
+  const electronClipboard = opts.electronClipboard || null;
+
+  const candidates = isWaylandSession(env)
+    ? [
+        ["wl-copy", []],
+        ["xclip", ["-selection", "clipboard"]],
+        ["xsel", ["-ib"]],
+      ]
+    : [
+        ["xclip", ["-selection", "clipboard"]],
+        ["xsel", ["-ib"]],
+        ["wl-copy", []],
+      ];
+
+  for (const [cmd, args] of candidates) {
+    const r = await runInput(cmd, args, value, 2500);
+    if (r.ok) {
+      return {
+        ok: true,
+        status: "SUCCESS",
+        channel: "desktop-local",
+        backend: cmd,
+        length: value.length,
+        verified: true,
+      };
+    }
+  }
+
+  if (electronClipboard && typeof electronClipboard.writeText === "function") {
+    try {
+      electronClipboard.writeText(value);
+      return {
+        ok: true,
+        status: "SUCCESS",
+        channel: "desktop-local",
+        backend: "electron-clipboard",
+        length: value.length,
+        verified: true,
+      };
+    } catch (e) {
+      return {
+        ok: false,
+        status: "FAILED",
+        channel: "desktop-local",
+        backend: "electron-clipboard",
+        error: e?.message || String(e),
+        verified: false,
+      };
+    }
+  }
+
+  return {
+    ok: false,
+    status: "UNAVAILABLE",
+    channel: "desktop-local",
+    backend: "none",
+    length: 0,
+    verified: false,
+    error: "Brak narzędzia zapisu schowka (wl-clipboard / xclip / xsel).",
+    fixHint: isWaylandSession(env) ? "Zainstaluj wl-clipboard: sudo apt install wl-clipboard" : "Zainstaluj xclip: sudo apt install xclip",
+  };
+}
+
 module.exports = {
   linuxPower,
   linuxVolume,
@@ -574,4 +785,7 @@ module.exports = {
   readLinuxDistro,
   linuxDiagnostics,
   clampWindowBounds,
+  redactClipboardSecrets,
+  linuxClipboardRead,
+  linuxClipboardWrite,
 };

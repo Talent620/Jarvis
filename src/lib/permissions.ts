@@ -342,9 +342,12 @@ const RISK: Record<string, Risk> = {
   desktop_ui_tree: "read", desktop_diagnose: "read", desktop_sentinel_stop: "read",
   desktop_foveated_inspect: "read",
   desktop_files_list: "read", desktop_files_search: "read", desktop_screen_inspect: "read",
+  desktop_context_snapshot: "read", desktop_clipboard_read: "read", desktop_tmux_read: "read",
+  desktop_events_status: "read", mission_list: "read", desktop_mcp_catalog: "read",
+  desktop_clipboard_write: "write", mission_create: "write", mission_control: "write", workflow_recorder: "write",
   desktop_cursor_move: "outbound", desktop_mouse_action: "outbound", desktop_scroll: "outbound", desktop_drag: "outbound",
   desktop_window_focus: "outbound", desktop_window_manage: "outbound", desktop_visual_act: "outbound", desktop_omni_task: "outbound",
-  desktop_sentinel_start: "outbound",
+  desktop_sentinel_start: "outbound", desktop_tmux_exec: "outbound",
   // pełne sterowanie telefonem (Android, usługa Dostępności + RiskGuard)
   android_ui_tree: "read",
   android_read_sms: "read",

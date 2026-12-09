@@ -1,51 +1,47 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-09T12:44:21.631Z",
+  "generatedAt": "2026-12-09T13:12:29.526Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "cbc9ab257c8b0fe4175b09e5383196eb22c5ca46",
-    "shortCommit": "cbc9ab2",
-    "branch": "fix/true-desktop-autonomy-v61",
+    "commit": "b7fd622eb9ddb123f856cb147a20a9102faa7abb",
+    "shortCommit": "b7fd622",
+    "branch": "feat/jarvis-operator-autonomy-v62",
     "dirty": true,
     "changes": [
-      "M  electron/desktop-doctor.cjs",
-      "M  electron/desktop-pilot.cjs",
-      "M  electron/launch-app.cjs",
-      "A  electron/linux-files.cjs",
+      "A  electron/context-engine.cjs",
+      "A  electron/event-engine.cjs",
       "M  electron/linux-system.cjs",
       "M  electron/main.cjs",
       "M  electron/preload.cjs",
-      "M  live-voice/dual-cortex/android-bridge.mjs",
-      "M  live-voice/dual-cortex/executor.mjs",
-      "M  live-voice/dual-cortex/ubuntu-driver.mjs",
-      "MM project-memory/CURRENT_STATE.json",
-      "MM project-memory/CURRENT_STATE.md",
-      "AD project-memory/events/20261209T123405753Z-antigravity-true-desktop-autonomy-v61.json",
-      "MM project-memory/reports/build.json",
-      "MM project-memory/reports/lint.json",
-      "MM project-memory/reports/secret-scan.json",
-      "MM project-memory/reports/test.json",
-      "A  scripts/jarvis-gnome-bridge/README.md",
-      "A  scripts/jarvis-gnome-bridge/extension.js",
-      "A  scripts/jarvis-gnome-bridge/install.sh",
-      "A  scripts/jarvis-gnome-bridge/metadata.json",
-      "M  src/components/LiveOverlay.tsx",
+      "A  electron/tmux-manager.cjs",
+      " M project-memory/CURRENT_STATE.json",
+      " M project-memory/CURRENT_STATE.md",
+      " M project-memory/reports/build.json",
+      " M project-memory/reports/lint.json",
+      " M project-memory/reports/secret-scan.json",
+      " M project-memory/reports/test.json",
+      "M  scripts/laptop-mcp-server.mjs",
+      "A  src/components/AutonomyOperatorDeck.tsx",
+      "M  src/components/JarvisCommandCenter.tsx",
+      "M  src/lib/autonomousSupervisor.ts",
+      "A  src/lib/contextEngine.ts",
       "M  src/lib/desktop.ts",
-      "A  src/lib/desktopExecutionContract.ts",
-      "M  src/lib/errorDoctor.ts",
+      "A  src/lib/desktopEventEngine.ts",
       "M  src/lib/liveVoice.ts",
+      "A  src/lib/mcpCatalog.ts",
+      "A  src/lib/missionManager.ts",
       "M  src/lib/permissions.ts",
-      "M  src/lib/providers/ollama.ts",
-      "M  src/lib/research.ts",
       "M  src/lib/toolSelector.ts",
       "M  src/lib/tools.ts",
-      "A  tests/trueDesktopAutonomyAudit.test.ts",
+      "A  src/lib/workflowRecorder.ts",
+      "M  src/styles/commandCenter.css",
+      "A  tests/operatorAutonomySuite.test.ts",
       "?? .jarvis/logs/mcp.jsonl",
       "?? JARVIS_V6_DEPLOYMENT_REPORT.md",
-      "?? project-memory/events/20261209T124421368Z-antigravity-true-desktop-autonomy-v61.json"
+      "?? project-memory/events/20261209T131229209Z-antigravity-operator-autonomy-v62.json"
     ],
-    "worktreeFingerprint": "a144a9ce514ed717f2775d1fd5b08c1a1f2d69bf9a5cf51dbac2a419e3ad5515"
+    "worktreeFingerprint": "160f1baabfadd8759d87fac2da2d6c8969c7fc9350602e0f8a19174cbd64f06f"
   },
   "repository": {
     "status": "OK",
@@ -67,11 +63,11 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 446
+      "files": 447
     },
     {
       "dir": "src/lib",
-      "files": 376
+      "files": 381
     },
     {
       "dir": "project-memory",
@@ -79,7 +75,7 @@
     },
     {
       "dir": "src/components",
-      "files": 99
+      "files": 100
     },
     {
       "dir": "android",
@@ -95,7 +91,7 @@
     },
     {
       "dir": "electron",
-      "files": 30
+      "files": 33
     },
     {
       "dir": "(root)",
@@ -281,14 +277,19 @@
       "deep_solve",
       "desktop_active_window",
       "desktop_click",
+      "desktop_clipboard_read",
+      "desktop_clipboard_write",
+      "desktop_context_snapshot",
       "desktop_cursor_move",
       "desktop_diagnose",
       "desktop_drag",
+      "desktop_events_status",
       "desktop_files_list",
       "desktop_files_search",
       "desktop_foveated_inspect",
       "desktop_hotkey",
       "desktop_launch_app",
+      "desktop_mcp_catalog",
       "desktop_media",
       "desktop_mouse_action",
       "desktop_omni_task",
@@ -298,6 +299,8 @@
       "desktop_scroll",
       "desktop_sentinel_start",
       "desktop_sentinel_stop",
+      "desktop_tmux_exec",
+      "desktop_tmux_read",
       "desktop_type",
       "desktop_ui_tree",
       "desktop_visual_act",
@@ -352,7 +355,10 @@
       "lock_assistant",
       "make_call",
       "mental_model_advisor",
+      "mission_control",
+      "mission_create",
       "mission_demo",
+      "mission_list",
       "mission_status",
       "mission_undo",
       "mission_why",
@@ -409,6 +415,7 @@
       "update_jarvis_settings",
       "voice_confirm_popup",
       "web_research",
+      "workflow_recorder",
       "world_recall"
     ],
     "source": "src/lib/selfManifest.ts (JARVIS_VERSION, JARVIS_MODULES) + src/lib/tools.ts (name:)"
@@ -552,6 +559,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "b7fd622",
+      "date": "2026-12-09T12:44:29Z",
+      "subject": "fix: harden Ubuntu desktop autonomy, channel isolation, kgx/XDG files, Wayland bridge & Ollama recovery"
+    },
+    {
       "hash": "cbc9ab2",
       "date": "2026-12-09T08:45:41+01:00",
       "subject": "Merge pull request #24 from Talent620/feat/jarvis-dual-cortex-qwen"
@@ -595,20 +607,15 @@
       "hash": "2847781",
       "date": "2026-12-08T15:14:37Z",
       "subject": "feat(live,colab): Modal 72B live coexistence, headless AWQ fast-boot & self-healing Colab polling"
-    },
-    {
-      "hash": "0015717",
-      "date": "2026-12-08T14:42:55+01:00",
-      "subject": "Merge pull request #20 from Talent620/feat/modal-first-always-ready-autonomy-v540"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-09T12:35:00.431Z",
-      "commit": "cbc9ab257c8b0fe4175b09e5383196eb22c5ca46",
-      "logPath": "project-memory/reports/logs/secret-scan-20261209T123459Z.log",
+      "finishedAt": "2026-12-09T13:02:53.676Z",
+      "commit": "b7fd622eb9ddb123f856cb147a20a9102faa7abb",
+      "logPath": "project-memory/reports/logs/secret-scan-20261209T130252Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
@@ -619,9 +626,9 @@
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-09T12:35:34.827Z",
-      "commit": "cbc9ab257c8b0fe4175b09e5383196eb22c5ca46",
-      "logPath": "project-memory/reports/logs/lint-20261209T123500Z.log",
+      "finishedAt": "2026-12-09T13:03:27.919Z",
+      "commit": "b7fd622eb9ddb123f856cb147a20a9102faa7abb",
+      "logPath": "project-memory/reports/logs/lint-20261209T130253Z.log",
       "summary": {
         "problems": "✖ 1 problem (0 errors, 1 warning)"
       },
@@ -632,12 +639,12 @@
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-09T12:44:11.810Z",
-      "commit": "cbc9ab257c8b0fe4175b09e5383196eb22c5ca46",
-      "logPath": "project-memory/reports/logs/test-20261209T123642Z.log",
+      "finishedAt": "2026-12-09T13:12:16.344Z",
+      "commit": "b7fd622eb9ddb123f856cb147a20a9102faa7abb",
+      "logPath": "project-memory/reports/logs/test-20261209T130437Z.log",
       "summary": {
-        "testFiles": "Test Files  440 passed (440)",
-        "tests": "Tests  3745 passed (3745)"
+        "testFiles": "Test Files  441 passed (441)",
+        "tests": "Tests  3778 passed (3778)"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -646,11 +653,11 @@
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-09T12:36:35.443Z",
-      "commit": "cbc9ab257c8b0fe4175b09e5383196eb22c5ca46",
-      "logPath": "project-memory/reports/logs/build-20261209T123534Z.log",
+      "finishedAt": "2026-12-09T13:04:30.151Z",
+      "commit": "b7fd622eb9ddb123f856cb147a20a9102faa7abb",
+      "logPath": "project-memory/reports/logs/build-20261209T130328Z.log",
       "summary": {
-        "built": "built in 19.49s"
+        "built": "built in 19.20s"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -811,10 +818,18 @@
     ]
   },
   "events": {
-    "total": 103,
-    "valid": 103,
+    "total": 104,
+    "valid": 104,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261209T131229209Z-antigravity-operator-autonomy-v62.json",
+        "timestamp": "2026-12-09T13:12:29.209Z",
+        "agent": "antigravity",
+        "taskId": "operator-autonomy-v62",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Przejrzeć i scalić PR, a następnie wykonać fizyczną weryfikację na realnym pulpicie Ubuntu Wayland/GNOME (tmux, wl-clipboard, Smart Downloads, Playwright MCP, XDG Portal ScreenCast)."
+      },
       {
         "file": "project-memory/events/20261209T124421368Z-antigravity-true-desktop-autonomy-v61.json",
         "timestamp": "2026-12-09T12:44:21.368Z",
@@ -886,20 +901,12 @@
         "taskId": "colab-turbo-voice-l4-priority-v531",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Monitoruj telemetrię opóźnień STT/LLM/TTS na Colab L4/T4 oraz zużycie CU po wdrożeniu v5.3.1."
-      },
-      {
-        "file": "project-memory/events/20261207T235316665Z-antigravity-zero-touch-google-colab-kaggle-v530.json",
-        "timestamp": "2026-12-07T23:53:16.665Z",
-        "agent": "antigravity",
-        "taskId": "zero-touch-google-colab-kaggle-v530",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Merge PR to main and publish v5.3.0-zero-touch-sota APK and Ubuntu packages"
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261209T124421368Z-antigravity-true-desktop-autonomy-v61.json",
-    "text": "Przejrzeć i scalić PR, a następnie wykonać fizyczną weryfikację na realnym pulpicie Ubuntu Wayland/GNOME (mikrofon, XDG Portal ScreenCast, PipeWire, opcjonalny JARVIS GNOME Bridge)."
+    "from": "project-memory/events/20261209T131229209Z-antigravity-operator-autonomy-v62.json",
+    "text": "Przejrzeć i scalić PR, a następnie wykonać fizyczną weryfikację na realnym pulpicie Ubuntu Wayland/GNOME (tmux, wl-clipboard, Smart Downloads, Playwright MCP, XDG Portal ScreenCast)."
   },
   "decisions": [
     {
@@ -1009,5 +1016,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "57dc7053c94338bfeb7a1230337cfd19639366819f265cc3d081e56ed74870bf"
+  "integrity": "83918f5e64833dfbe0f29a79a34a74dcb6a99ac8569a0881f650ff690cb44d23"
 }

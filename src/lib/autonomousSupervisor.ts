@@ -279,6 +279,11 @@ export function setAutoStopIdleResources(enabled: boolean): void {
 
 export function pauseAutonomousSupervisor(reason = "Wstrzymano przez użytkownika."): SupervisorState {
   state = { ...state, mode: "PAUSED" };
+  try {
+    void import("./missionManager").then((m) => m.missionManager.pauseAll(reason)).catch(() => {});
+  } catch {
+    /* ignore */
+  }
   pushAction({
     kind: "pause",
     summary: `PAUZA autonomii: ${reason}`,
@@ -312,6 +317,10 @@ export async function triggerGlobalEmergencyStop(opts: {
   try { abortOmniPilot(); } catch { /* ignore */ }
   try { stopOmniSentinel("Globalne zatrzymanie STOP."); } catch { /* ignore */ }
   try { stopAllGoals(); } catch { /* ignore */ }
+  try {
+    const mod = await import("./missionManager");
+    mod.missionManager.stopAll(opts.reason || "Globalny STOP.");
+  } catch { /* ignore */ }
   const d = desktop();
   if (d?.pilotAbort) {
     void d.pilotAbort().catch(() => {});

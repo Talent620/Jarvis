@@ -356,6 +356,80 @@
   transition: width 0.3s ease;
 }
 
+.cc-operator-deck {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cc-operator-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cc-btn-tall {
+  min-height: 44px;
+  padding: 10px 14px;
+  font-weight: 600;
+}
+
+.cc-subcard {
+  border: 1px solid rgba(148, 178, 214, 0.16);
+  border-radius: 12px;
+  background: rgba(8, 18, 34, 0.56);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cc-subcard-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cc-list-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cc-row-card {
+  border: 1px solid rgba(148, 178, 214, 0.14);
+  border-radius: 9px;
+  padding: 8px 10px;
+  background: rgba(15, 23, 42, 0.52);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cc-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cc-hint {
+  font-size: 12px;
+  color: var(--text-dim, #8fa3bd);
+  line-height: 1.45;
+}
+
+.cc-preview-img {
+  width: 100%;
+  max-height: 320px;
+  object-fit: contain;
+  border-radius: 8px;
+  border: 1px solid rgba(56, 189, 248, 0.25);
+}
+
 @media (max-width: 1040px) {
   .cc-engine-grid,
   .cc-grid-3 {

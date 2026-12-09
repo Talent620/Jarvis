@@ -176,4 +176,22 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
     ipcRenderer.on("jarvis:agy-exit", h);
     return () => ipcRenderer.removeListener("jarvis:agy-exit", h);
   },
+  // === JARVIS Operator Autonomy (Context Engine, Smart Clipboard, tmux, Event Engine, Missions) ===
+  contextSnapshot: () => ipcRenderer.invoke("jarvis:context-snapshot"),
+  clipboardRead: () => ipcRenderer.invoke("jarvis:clipboard-read"),
+  clipboardWrite: (text) => ipcRenderer.invoke("jarvis:clipboard-write", String(text || "")),
+  tmuxCommand: (payload = {}) => ipcRenderer.invoke("jarvis:tmux-command", payload || {}),
+  eventEngineStatus: () => ipcRenderer.invoke("jarvis:event-engine-status"),
+  eventEngineScan: () => ipcRenderer.invoke("jarvis:event-engine-scan"),
+  eventEngineToggleRule: (ruleId, enabled) => ipcRenderer.invoke("jarvis:event-engine-toggle-rule", { ruleId, enabled: Boolean(enabled) }),
+  eventEngineAck: (eventId) => ipcRenderer.invoke("jarvis:event-engine-ack", String(eventId || "")),
+  eventEngineOrganize: (fileName, category) => ipcRenderer.invoke("jarvis:event-engine-organize", { fileName, category }),
+  eventEngineUndo: (undoId) => ipcRenderer.invoke("jarvis:event-engine-undo", String(undoId || "")),
+  onDesktopEvent: (cb) => {
+    const h = (_e, evt) => cb(evt);
+    ipcRenderer.on("jarvis:event-engine-event", h);
+    return () => ipcRenderer.removeListener("jarvis:event-engine-event", h);
+  },
+  missionsLoad: () => ipcRenderer.invoke("jarvis:missions-load"),
+  missionsSave: (missions) => ipcRenderer.invoke("jarvis:missions-save", missions),
 });

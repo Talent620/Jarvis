@@ -45,6 +45,9 @@ const GROUP_TOOLS: Record<string, string[]> = {
     "desktop_cursor_move", "desktop_mouse_action", "desktop_scroll", "desktop_drag",
     "desktop_windows_list", "desktop_window_focus", "desktop_window_manage", "desktop_screen_inspect",
     "desktop_files_list", "desktop_files_search",
+    "desktop_context_snapshot", "desktop_clipboard_read", "desktop_clipboard_write",
+    "desktop_tmux_read", "desktop_tmux_exec", "desktop_events_status",
+    "mission_create", "mission_list", "mission_control", "workflow_recorder", "desktop_mcp_catalog",
     "desktop_visual_locate", "desktop_visual_act", "desktop_omni_task",
     "desktop_ui_tree", "desktop_diagnose", "desktop_sentinel_start", "desktop_sentinel_stop",
     "desktop_foveated_inspect", "antigravity_k53_status", "antigravity_k53_setup", "antigravity_k53_run",
@@ -100,6 +103,7 @@ const GROUP_KEYWORDS: Record<string, string[]> = {
     "ubuntu", "wayland", "pipewire", "słuchawk", "sluchawk", "przerzuć", "przerzuc", "dual-cortex", "dual cortex", "whatsapp",
     "potwierdz", "potwierdź", "akcept", "zaakceptuj", "zatwierdz", "zatwierdź", "zezwol", "zezwól", "okienk", "komunikat",
     "pobrane", "dokumenty", "podfolder", "folder", "katalog", "terminal", "konsola", "kgx", "monitor", "obszar roboczy", "wyświetl pulpit", "wyswietl pulpit", "pokaż pulpit", "pokaz pulpit",
+    "schowek", "schowka", "clipboard", "skopiuj", "wklej", "tmux", "sesja terminal", "zdarzeni", "pobrane plik", "misj", "wstrzymaj misj", "kontynuuj", "nagraj", "procedur", "workflow", "kontekst", "co mam otwarte", "playwright", "mcp",
   ],
   android: [
     "telefon", "android", "kliknij w", "wpisz na ekran", "ustawienia androida", "dostępnoś", "dostepnos",

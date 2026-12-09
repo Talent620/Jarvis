@@ -109,6 +109,7 @@ import { JARVIS_VERSION } from "../lib/selfManifest";
 import { CHANGELOG } from "../lib/changelog";
 import { store } from "../lib/store";
 import { toast } from "../lib/toast";
+import { AutonomyOperatorDeck } from "./AutonomyOperatorDeck";
 import "../styles/commandCenter.css";
 
 const COLAB_11_STEPS = [
@@ -575,6 +576,8 @@ export default function JarvisCommandCenter({
           )}
         </div>
       </section>
+
+      <AutonomyOperatorDeck />
 
       {/* SEKCJA 2: ENGINE MANAGER (9 SILNIKÓW) */}
       <section className="cc-panel" aria-label="Engine Manager">

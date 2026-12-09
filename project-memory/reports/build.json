@@ -4,21 +4,23 @@
   "command": "npm run build",
   "available": true,
   "unavailableReason": null,
-  "startedAt": "2026-12-09T12:35:34.904Z",
-  "finishedAt": "2026-12-09T12:36:35.443Z",
-  "durationMs": 60539,
-  "commit": "cbc9ab257c8b0fe4175b09e5383196eb22c5ca46",
-  "branch": "fix/true-desktop-autonomy-v61",
+  "startedAt": "2026-12-09T13:03:28.010Z",
+  "finishedAt": "2026-12-09T13:04:30.151Z",
+  "durationMs": 62141,
+  "commit": "b7fd622eb9ddb123f856cb147a20a9102faa7abb",
+  "branch": "feat/jarvis-operator-autonomy-v62",
   "worktreeDirty": true,
-  "worktreeFingerprint": "a144a9ce514ed717f2775d1fd5b08c1a1f2d69bf9a5cf51dbac2a419e3ad5515",
+  "worktreeFingerprint": "160f1baabfadd8759d87fac2da2d6c8969c7fc9350602e0f8a19174cbd64f06f",
   "exitCode": 0,
   "signal": null,
   "timedOut": false,
   "spawnError": null,
   "summary": {
-    "built": "built in 19.49s"
+    "built": "built in 19.20s"
   },
   "outputTail": [
+    "[plugin:vite:reporter] [plugin vite:reporter] ",
+    "(!) /home/antigravity/Talent620/Jarvis/src/lib/jarvisLiveClient.ts is dynamically imported by /home/antigravity/Talent620/Jarvis/src/lib/hostBridgeResolver.ts but also statically imported by /home/antigravity/Talent620/Jarvis/src/App.tsx, /home/antigravity/Talent620/Jarvis/src/components/LiveOverlay.tsx, /home/antigravity/Talent620/Jarvis/src/components/Settings.tsx, /home/antigravity/Talent620/Jarvis/src/lib/autoSetup.ts, /home/antigravity/Talent620/Jarvis/src/lib/colabConnect.ts, /home/antigravity/Talent620/Jarvis/src/lib/engineManager.ts, /home/antigravity/Talent620/Jarvis/src/lib/liveModelStatus.ts, /home/antigravity/Talent620/Jarvis/src/lib/selfHeal.ts, /home/antigravity/Talent620/Jarvis/src/lib/selfRepairAgent.ts, /home/antigravity/Talent620/Jarvis/src/lib/ubuntuQrPair.ts, dynamic import will not move module into another chunk.",
     "[plugin:vite:reporter] [plugin vite:reporter] ",
     "(!) /home/antigravity/Talent620/Jarvis/src/lib/colabConnect.ts is dynamically imported by /home/antigravity/Talent620/Jarvis/src/lib/colabZeroTouchDiscovery.ts, /home/antigravity/Talent620/Jarvis/src/lib/errorDoctor.ts, /home/antigravity/Talent620/Jarvis/src/lib/hostBridgeResolver.ts, /home/antigravity/Talent620/Jarvis/src/lib/tools.ts but also statically imported by /home/antigravity/Talent620/Jarvis/src/App.tsx, /home/antigravity/Talent620/Jarvis/src/components/ColabAutoControlCard.tsx, /home/antigravity/Talent620/Jarvis/src/components/Conversation.tsx, /home/antigravity/Talent620/Jarvis/src/components/CostPanel.tsx, /home/antigravity/Talent620/Jarvis/src/components/IntegrationsHub.tsx, /home/antigravity/Talent620/Jarvis/src/components/LiveOverlay.tsx, /home/antigravity/Talent620/Jarvis/src/components/Settings.tsx, /home/antigravity/Talent620/Jarvis/src/components/Studio.tsx, /home/antigravity/Talent620/Jarvis/src/components/UbuntuQrBridgeModal.tsx, /home/antigravity/Talent620/Jarvis/src/lib/autoSetup.ts, /home/antigravity/Talent620/Jarvis/src/lib/colabAutoLauncher.ts, /home/antigravity/Talent620/Jarvis/src/lib/colabVoice.ts, /home/antigravity/Talent620/Jarvis/src/lib/driveWarehouse.ts, /home/antigravity/Talent620/Jarvis/src/lib/engineManager.ts, /home/antigravity/Talent620/Jarvis/src/lib/images.ts, /home/antigravity/Talent620/Jarvis/src/lib/integrationsHub.ts, /home/antigravity/Talent620/Jarvis/src/lib/liveModelStatus.ts, /home/antigravity/Talent620/Jarvis/src/lib/modelHub.ts, /home/antigravity/Talent620/Jarvis/src/lib/readinessGate.ts, /home/antigravity/Talent620/Jarvis/src/lib/selfRepairAgent.ts, /home/antigravity/Talent620/Jarvis/src/lib/systemDoctor.ts, /home/antigravity/Talent620/Jarvis/src/lib/ubuntuQrPair.ts, /home/antigravity/Talent620/Jarvis/src/lib/voice.ts, dynamic import will not move module into another chunk.",
     "[plugin:vite:reporter] [plugin vite:reporter] ",
@@ -40,8 +42,6 @@
     "[plugin:vite:reporter] [plugin vite:reporter] ",
     "(!) /home/antigravity/Talent620/Jarvis/src/lib/forgeClient.ts is dynamically imported by /home/antigravity/Talent620/Jarvis/src/lib/errorDoctor.ts, /home/antigravity/Talent620/Jarvis/src/lib/selfRepairAgent.ts, /home/antigravity/Talent620/Jarvis/src/lib/tools.ts, /home/antigravity/Talent620/Jarvis/src/lib/tools.ts, /home/antigravity/Talent620/Jarvis/src/lib/tools.ts, /home/antigravity/Talent620/Jarvis/src/lib/tools.ts but also statically imported by /home/antigravity/Talent620/Jarvis/src/components/ForgeWorkspace.tsx, /home/antigravity/Talent620/Jarvis/src/lib/engineManager.ts, dynamic import will not move module into another chunk.",
     "[plugin:vite:reporter] [plugin vite:reporter] ",
-    "(!) /home/antigravity/Talent620/Jarvis/src/lib/taskCheckpointLedger.ts is dynamically imported by /home/antigravity/Talent620/Jarvis/src/lib/tools.ts but also statically imported by /home/antigravity/Talent620/Jarvis/src/lib/bootCoordinator.ts, /home/antigravity/Talent620/Jarvis/src/lib/qwenDualCortex.ts, /home/antigravity/Talent620/Jarvis/src/lib/voiceLoop.ts, dynamic import will not move module into another chunk.",
-    "[plugin:vite:reporter] [plugin vite:reporter] ",
     "(!) /home/antigravity/Talent620/Jarvis/src/lib/cards.ts is dynamically imported by /home/antigravity/Talent620/Jarvis/src/lib/polymathSkills.ts, /home/antigravity/Talent620/Jarvis/src/lib/tools.ts but also statically imported by /home/antigravity/Talent620/Jarvis/src/App.tsx, /home/antigravity/Talent620/Jarvis/src/components/Cards.tsx, /home/antigravity/Talent620/Jarvis/src/lib/notifyCenter.ts, /home/antigravity/Talent620/Jarvis/src/lib/proactive.ts, dynamic import will not move module into another chunk.",
     "[plugin:vite:reporter] [plugin vite:reporter] ",
     "(!) /home/antigravity/Talent620/Jarvis/src/lib/expertCouncil.ts is dynamically imported by /home/antigravity/Talent620/Jarvis/src/lib/tools.ts but also statically imported by /home/antigravity/Talent620/Jarvis/src/App.tsx, dynamic import will not move module into another chunk.",
@@ -60,5 +60,5 @@
     "- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks",
     "- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit."
   ],
-  "logPath": "project-memory/reports/logs/build-20261209T123534Z.log"
+  "logPath": "project-memory/reports/logs/build-20261209T130328Z.log"
 }

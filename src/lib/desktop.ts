@@ -1,5 +1,6 @@
 // Most do sterowania komputerem (Windows/desktop) wystawiony przez Electron preload.
 // Na Androidzie/web window.jarvisDesktop nie istnieje — funkcje zwracają komunikat.
+import { formatDesktopOutcome } from "./desktopExecutionContract";
 
 export interface SystemDiagnosticItem {
   id: string;
@@ -322,6 +323,88 @@ export interface JarvisDesktop {
     code?: string;
     error?: string;
   }>;
+  contextSnapshot?(): Promise<{
+    ok: boolean;
+    session?: string;
+    platform?: string;
+    activeWindow?: { id: string; title: string } | null;
+    windowsCount?: number;
+    monitors?: Array<{ index: number; primary?: boolean; name: string; x: number; y: number; width: number; height: number }>;
+    monitorCount?: number;
+    activeWorkspace?: number | null;
+    workspaceCount?: number | null;
+    terminalSessions?: Array<{ name: string; windows: number; attached: boolean; activityTs: number | null }>;
+    tmuxAvailable?: boolean;
+    audio?: { available: boolean; backend: string; percent: number | null; muted: boolean | null };
+    browser?: { connected: boolean; activeUrl: string | null; activeTitle: string | null };
+    ollama?: { status: "online" | "offline"; modelsCount: number; activeModels: string[] };
+    jarvisAgent?: "online" | "offline";
+    gnomeBridge?: string;
+    xdgPortal?: string;
+    diskFreePercent?: number | null;
+    capturedAt?: number;
+    error?: string;
+  }>;
+  clipboardRead?(): Promise<{
+    ok: boolean;
+    status?: string;
+    backend?: string;
+    text?: string;
+    length?: number;
+    containsSecret?: boolean;
+    preview?: string;
+    fixHint?: string;
+    error?: string;
+  }>;
+  clipboardWrite?(text: string): Promise<{
+    ok: boolean;
+    status?: string;
+    backend?: string;
+    length?: number;
+    verified?: boolean;
+    fixHint?: string;
+    error?: string;
+  }>;
+  tmuxCommand?(payload: {
+    action: "available" | "list" | "create" | "send" | "capture" | "kill";
+    name?: string;
+    cwd?: string;
+    command?: string;
+    lines?: number;
+    enter?: boolean;
+  }): Promise<{
+    ok: boolean;
+    status?: string;
+    session?: string;
+    sessions?: Array<{ name: string; windows: number; attached: boolean; activityTs: number | null }>;
+    output?: string;
+    redacted?: boolean;
+    lines?: number;
+    version?: string;
+    cwd?: string;
+    summary?: string;
+    fixHint?: string;
+    blocked?: boolean;
+    verified?: boolean;
+    error?: string;
+  }>;
+  eventEngineStatus?(): Promise<{
+    ok: boolean;
+    running?: boolean;
+    downloadsDir?: string;
+    rules?: Array<{ id: string; enabled: boolean; title: string }>;
+    events?: Array<Record<string, unknown>>;
+    undoableMoves?: Array<{ undoId: string; fileName: string; from: string; to: string; at: number }>;
+    error?: string;
+  }>;
+  eventEngineScan?(): Promise<{ ok: boolean; emitted?: Array<Record<string, unknown>>; totalEvents?: number; error?: string }>;
+  eventEngineToggleRule?(ruleId: string, enabled: boolean): Promise<{ ok: boolean; rule?: { id: string; enabled: boolean; title: string }; error?: string }>;
+  eventEngineAck?(eventId: string): Promise<{ ok: boolean; error?: string }>;
+  eventEngineOrganize?(fileName: string, category?: string): Promise<{ ok: boolean; undoId?: string; folder?: string; from?: string; to?: string; error?: string }>;
+  eventEngineUndo?(undoId: string): Promise<{ ok: boolean; restoredTo?: string; error?: string }>;
+  onDesktopEvent?(cb: (evt: Record<string, unknown>) => void): () => void;
+  missionsLoad?(): Promise<{ ok: boolean; missions?: unknown[]; error?: string }>;
+  missionsSave?(missions: unknown[]): Promise<{ ok: boolean; count?: number; error?: string }>;
 }
 
 export function desktop(): JarvisDesktop | null {
@@ -1247,5 +1330,131 @@ export async function inspectDesktopScreenOnPc(includeUiTree = true): Promise<st
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+export async function readClipboardOnPc(): Promise<string> {
+  const d = desktop();
+  if (!d?.clipboardRead) {
+    return formatDesktopOutcome({
+      status: "UNAVAILABLE",
+      channel: "desktop-local",
+      action: "clipboard_read",
+      summary: "Odczyt schowka systemowego wymaga aplikacji desktopowej Electron.",
+      verified: false,
+    });
+  }
+  const res: Awaited<ReturnType<NonNullable<JarvisDesktop["clipboardRead"]>>> = await d
+    .clipboardRead()
+    .catch((e) => ({ ok: false, status: "FAILED", error: String(e) }));
+  if (res.ok) {
+    return formatDesktopOutcome({
+      status: "SUCCESS",
+      channel: "desktop-local",
+      action: "clipboard_read",
+      summary: `Schowek (${res.backend || "desktop"}, ${res.length ?? 0} zn.)${res.containsSecret ? " [SEKRET ZREDAGOWANY]" : ""}: ${res.text || "(pusty)"}`,
+      verified: true,
+    });
+  }
+  return formatDesktopOutcome({
+    status: res.status === "UNAVAILABLE" ? "UNAVAILABLE" : "FAILED",
+    channel: "desktop-local",
+    action: "clipboard_read",
+    summary: res.error || "Nie udało się odczytać schowka.",
+    fixHint: res.fixHint,
+    verified: false,
+  });
+}
+
+export async function writeClipboardOnPc(text: string): Promise<string> {
+  const d = desktop();
+  if (!d?.clipboardWrite) {
+    return formatDesktopOutcome({
+      status: "UNAVAILABLE",
+      channel: "desktop-local",
+      action: "clipboard_write",
+      summary: "Zapis do schowka systemowego wymaga aplikacji desktopowej Electron.",
+      verified: false,
+    });
+  }
+  const res: Awaited<ReturnType<NonNullable<JarvisDesktop["clipboardWrite"]>>> = await d
+    .clipboardWrite(text)
+    .catch((e) => ({ ok: false, status: "FAILED", error: String(e) }));
+  if (res.ok) {
+    return formatDesktopOutcome({
+      status: "SUCCESS",
+      channel: "desktop-local",
+      action: "clipboard_write",
+      summary: `Skopiowano do schowka (${res.backend || "desktop"}, ${res.length ?? text.length} zn.).`,
+      verified: true,
+    });
+  }
+  return formatDesktopOutcome({
+    status: res.status === "UNAVAILABLE" ? "UNAVAILABLE" : "FAILED",
+    channel: "desktop-local",
+    action: "clipboard_write",
+    summary: res.error || "Nie udało się zapisać do schowka.",
+    fixHint: res.fixHint,
+    verified: false,
+  });
+}
+
+export async function runTmuxOnPc(payload: {
+  action: "available" | "list" | "create" | "send" | "capture" | "kill";
+  name?: string;
+  cwd?: string;
+  command?: string;
+  lines?: number;
+}): Promise<string> {
+  const d = desktop();
+  if (!d?.tmuxCommand) {
+    return formatDesktopOutcome({
+      status: "UNAVAILABLE",
+      channel: "desktop-local",
+      action: `tmux_${payload.action}`,
+      summary: "Trwałe sesje tmux wymagają aplikacji desktopowej Electron.",
+      verified: false,
+    });
+  }
+  const res: Awaited<ReturnType<NonNullable<JarvisDesktop["tmuxCommand"]>>> = await d
+    .tmuxCommand(payload)
+    .catch((e) => ({ ok: false, status: "FAILED", error: String(e) }));
+  if (res.ok) {
+    if (payload.action === "list") {
+      const list = Array.isArray(res.sessions) ? res.sessions : [];
+      return formatDesktopOutcome({
+        status: "SUCCESS",
+        channel: "desktop-local",
+        action: "tmux_list",
+        summary: list.length
+          ? `Sesje tmux (${list.length}): ${list.map((s) => `${s.name} (${s.windows} ok., ${s.attached ? "podłączona" : "w tle"})`).join("; ")}`
+          : "Brak aktywnych sesji tmux.",
+        verified: true,
+      });
+    }
+    if (payload.action === "capture") {
+      return formatDesktopOutcome({
+        status: "SUCCESS",
+        channel: "desktop-local",
+        action: "tmux_capture",
+        summary: `Wyjście sesji tmux „${res.session || payload.name}” (${res.lines ?? 80} linii)${res.redacted ? " [ZREDAGOWANO]" : ""}:\n${res.output || "(puste)"}`,
+        verified: true,
+      });
+    }
+    return formatDesktopOutcome({
+      status: "SUCCESS",
+      channel: "desktop-local",
+      action: `tmux_${payload.action}`,
+      summary: res.summary || `Wykonano tmux ${payload.action} (${res.session || res.version || "OK"}).`,
+      verified: true,
+    });
+  }
+  return formatDesktopOutcome({
+    status: res.status === "UNAVAILABLE" ? "UNAVAILABLE" : "FAILED",
+    channel: "desktop-local",
+    action: `tmux_${payload.action}`,
+    summary: res.error || "Błąd operacji tmux.",
+    fixHint: res.fixHint,
+    verified: false,
+  });
 }
 

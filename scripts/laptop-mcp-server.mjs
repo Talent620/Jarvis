@@ -30,15 +30,33 @@ function resolveElectronHelpersDir() {
 const helpersDir = resolveElectronHelpersDir();
 const { launchLinux } = require(path.join(helpersDir, "launch-app.cjs"));
 const { createLinuxKeyboard } = require(path.join(helpersDir, "linux-keyboard.cjs"));
-const { linuxPower, linuxVolume, linuxMedia, linuxDiagnostics } = require(path.join(helpersDir, "linux-system.cjs"));
+const {
+  linuxPower,
+  linuxVolumeControl,
+  linuxVolumeStatus,
+  linuxMedia,
+  linuxDiagnostics,
+  linuxClipboardRead,
+  linuxClipboardWrite,
+} = require(path.join(helpersDir, "linux-system.cjs"));
+const { listLocalDir, searchLocalFiles } = require(path.join(helpersDir, "linux-files.cjs"));
 const { createDesktopPilot } = require(path.join(helpersDir, "desktop-pilot.cjs"));
 const { createUiTreeInspector } = require(path.join(helpersDir, "ui-tree.cjs"));
 const { createDesktopDoctor } = require(path.join(helpersDir, "desktop-doctor.cjs"));
+const { createTmuxManager } = require(path.join(helpersDir, "tmux-manager.cjs"));
+const { createContextEngine } = require(path.join(helpersDir, "context-engine.cjs"));
 
 const keyboard = createLinuxKeyboard();
 const pilot = createDesktopPilot({ env: process.env });
 const uiTree = createUiTreeInspector({ env: process.env });
 const doctor = createDesktopDoctor({ env: process.env });
+const tmuxManager = createTmuxManager({ env: process.env });
+const contextEngine = createContextEngine({
+  pilot,
+  tmux: tmuxManager,
+  linuxVolumeStatus,
+  env: process.env,
+});
 
 const ALLOW_POWER = process.env.JARVIS_MCP_ALLOW_POWER === "1";
 
@@ -156,11 +174,11 @@ const TOOLS = [
   },
   {
     name: "laptop_volume",
-    description: "Control laptop speaker volume ('up', 'down', 'mute', 'unmute', 'set').",
+    description: "Read or control laptop speaker volume with post-action verification ('get', 'up', 'down', 'mute', 'unmute', 'set').",
     inputSchema: {
       type: "object",
       properties: {
-        action: { type: "string", enum: ["up", "down", "mute", "unmute", "set"] },
+        action: { type: "string", enum: ["get", "up", "down", "mute", "unmute", "set"] },
         level: { type: "number", description: "Volume 0-100 when action is 'set' or step." },
       },
       required: ["action"],
@@ -186,6 +204,101 @@ const TOOLS = [
       type: "object",
       properties: {
         action: { type: "string", enum: ["lock", "suspend", "reboot", "shutdown"] },
+      },
+      required: ["action"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "laptop_context_snapshot",
+    description: "Capture live situational snapshot of the laptop (display session X11/Wayland, active window, monitors, workspace, tmux sessions, audio, browser, Ollama, agent health, free disk).",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "laptop_monitors_list",
+    description: "List attached displays/monitors with bounds and primary monitor flag.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "laptop_window_manage",
+    description: "Manage a window on X11 or Wayland (with JARVIS GNOME Bridge): 'focus', 'move_monitor', 'move_workspace', 'minimize', 'maximize', 'restore'.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["focus", "move_monitor", "move_workspace", "minimize", "maximize", "restore"] },
+        query: { type: "string" },
+        monitor: { type: "number" },
+        workspace: { type: "number" },
+      },
+      required: ["action", "query"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "laptop_workspace_switch",
+    description: "Switch virtual desktop/workspace by index (0-based) or direction ('next', 'prev').",
+    inputSchema: {
+      type: "object",
+      properties: {
+        target: { type: "string", description: "Workspace index like '0', '1', or 'next' / 'prev'." },
+      },
+      required: ["target"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "laptop_files_list",
+    description: "Read-only listing of directories/files inside user $HOME or XDG alias ('~', 'pobrane', 'dokumenty', 'pulpit'). Blocks symlink escapes and secrets.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string" },
+        onlyDirs: { type: "boolean" },
+        limit: { type: "number" },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "laptop_files_search",
+    description: "Read-only search for files or folders inside user $HOME or XDG directory.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string" },
+        path: { type: "string" },
+        onlyDirs: { type: "boolean" },
+        maxDepth: { type: "number" },
+        limit: { type: "number" },
+      },
+      required: ["query"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "laptop_clipboard",
+    description: "Read (with automatic secret redaction) or write the Linux clipboard via wl-clipboard (Wayland) / xclip / xsel.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["read", "write"] },
+        text: { type: "string", description: "Text to copy when action='write'." },
+      },
+      required: ["action"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "laptop_tmux",
+    description: "Manage persistent background terminal sessions in tmux ('list', 'create', 'send', 'capture', 'kill').",
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["list", "create", "send", "capture", "kill"] },
+        name: { type: "string", description: "Session name (alphanumeric, '-', '_')." },
+        cwd: { type: "string", description: "Working directory inside $HOME for 'create'." },
+        command: { type: "string", description: "Command to send on 'create' or 'send'." },
+        lines: { type: "number", description: "Number of lines for 'capture' (10-400)." },
       },
       required: ["action"],
       additionalProperties: false,
@@ -232,7 +345,7 @@ async function runToolCall(name, args = {}) {
     }
     case "laptop_volume":
       if (process.platform !== "linux") return { ok: false, error: "err:linux-only-helper" };
-      return await linuxVolume(String(args.action || "mute"), args.level);
+      return await linuxVolumeControl(String(args.action || "get"), args.level);
     case "laptop_media":
       if (process.platform !== "linux") return { ok: false, error: "err:linux-only-helper" };
       return await linuxMedia(String(args.action || "play-pause"));
@@ -247,6 +360,35 @@ async function runToolCall(name, args = {}) {
         };
       }
       return await linuxPower(action);
+    }
+    case "laptop_context_snapshot":
+      return await contextEngine.captureSnapshot();
+    case "laptop_monitors_list":
+      return await pilot.listMonitors();
+    case "laptop_window_manage":
+      return await pilot.manageWindow(args || {});
+    case "laptop_workspace_switch": {
+      const raw = args.target;
+      const parsed = raw === "next" || raw === "prev" ? raw : Number.isFinite(Number(raw)) ? Number(raw) : raw;
+      return await pilot.switchWorkspace({ target: parsed });
+    }
+    case "laptop_files_list":
+      return listLocalDir(args || {});
+    case "laptop_files_search":
+      return searchLocalFiles(args || {});
+    case "laptop_clipboard": {
+      if (process.platform !== "linux") return { ok: false, error: "err:linux-only-helper" };
+      if (args.action === "write") return await linuxClipboardWrite(String(args.text || ""), { env: process.env });
+      return await linuxClipboardRead({ env: process.env });
+    }
+    case "laptop_tmux": {
+      const act = String(args.action || "list").toLowerCase();
+      if (act === "list") return await tmuxManager.listSessions();
+      if (act === "create") return await tmuxManager.createSession(args || {});
+      if (act === "send") return await tmuxManager.sendKeys(args || {});
+      if (act === "capture") return await tmuxManager.capturePane(args || {});
+      if (act === "kill") return await tmuxManager.killSession(args || {});
+      return { ok: false, error: `Nieznana akcja laptop_tmux: ${act}` };
     }
     default:
       throw new Error(`Nieznane narzędzie laptop MCP: ${name}`);
@@ -275,7 +417,7 @@ async function handleRequest(msg) {
         result: {
           protocolVersion: "2024-11-05",
           capabilities: { tools: {} },
-          serverInfo: { name: "jarvis-laptop-control", version: "1.0.0" },
+          serverInfo: { name: "jarvis-laptop-control", version: "2.0.0" },
         },
       });
       return;
