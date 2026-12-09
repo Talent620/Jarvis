@@ -1,34 +1,25 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-09T18:09:56.518Z",
+  "generatedAt": "2026-12-09T18:29:43.803Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "a75adf1ab30bfd68e0144e3edd9e6f0f20b5ab9d",
-    "shortCommit": "a75adf1",
-    "branch": "feat/jarvis-full-unlock-showcase-v631",
+    "commit": "5931ad5d0e293a4b1ae050d686ad89a7715c10ef",
+    "shortCommit": "5931ad5",
+    "branch": "main",
     "dirty": true,
     "changes": [
       "M project-memory/CURRENT_STATE.json",
       " M project-memory/CURRENT_STATE.md",
+      " M project-memory/reports/apk.json",
       " M project-memory/reports/build.json",
       " M project-memory/reports/lint.json",
       " M project-memory/reports/secret-scan.json",
       " M project-memory/reports/test.json",
-      " M src/components/AutonomyOperatorDeck.tsx",
-      " M src/generated/knowledge-index.json",
-      " M src/lib/liveVoice.ts",
-      " M src/lib/missionManager.ts",
-      " M src/lib/operatorExtensions.ts",
-      " M src/lib/permissions.ts",
-      " M src/lib/toolSelector.ts",
-      " M src/lib/tools.ts",
-      " M tests/jarvisV63WowIntegration.test.ts",
       "?? .jarvis/logs/mcp.jsonl",
-      "?? JARVIS_V6_DEPLOYMENT_REPORT.md",
-      "?? project-memory/events/20261209T180956245Z-antigravity-jarvis-full-unlock-showcase-v631.json"
+      "?? JARVIS_V6_DEPLOYMENT_REPORT.md"
     ],
-    "worktreeFingerprint": "9415de695299ad7a447e3ec1be9ad8c058154fee113e919a226df045a7a2f491"
+    "worktreeFingerprint": "c85372396d4e5ebc324fd842144282c8c85e94d4425be391328d99edfd04da22"
   },
   "repository": {
     "status": "OK",
@@ -40,8 +31,13 @@
         "protocol": "https"
       }
     ],
-    "upstream": "NONE",
-    "aheadBehind": "UNKNOWN"
+    "upstream": "origin/main",
+    "aheadBehind": {
+      "upstream": "origin/main",
+      "ahead": 0,
+      "behind": 0,
+      "note": "względem ostatniego lokalnego fetch"
+    }
   },
   "project": {
     "name": "jarvis-ai-assistant",
@@ -58,7 +54,7 @@
     },
     {
       "dir": "project-memory",
-      "files": 139
+      "files": 140
     },
     {
       "dir": "src/components",
@@ -557,6 +553,16 @@
   ],
   "recentCommits": [
     {
+      "hash": "5931ad5",
+      "date": "2026-12-09T19:16:06+01:00",
+      "subject": "Merge pull request #27 from Talent620/feat/jarvis-full-unlock-showcase-v631"
+    },
+    {
+      "hash": "3118fbb",
+      "date": "2026-12-09T18:10:16Z",
+      "subject": "feat(unlock): 100% owner autonomy, universal tool bridge & Tryb Popisowy (Showcase Demo)"
+    },
+    {
       "hash": "a75adf1",
       "date": "2026-12-09T16:06:38Z",
       "subject": "chore(memory): record v6.3.0 APK & release verification state"
@@ -595,25 +601,15 @@
       "hash": "87ad07f",
       "date": "2026-12-09T07:25:25Z",
       "subject": "chore(memory): record jarvis-v6-dual-cortex-qwen verification & ADR-0021"
-    },
-    {
-      "hash": "bf7c0af",
-      "date": "2026-12-09T07:15:24Z",
-      "subject": "fix(security,live,tests): CaMeL quarantine, TurnExecutionScope, LiveOverlay UI, 3 suites & docs"
-    },
-    {
-      "hash": "8014f07",
-      "date": "2026-12-09T07:10:21Z",
-      "subject": "feat(dual-cortex): Gemini Live + Qwen3.8-27B engine, Drive Model Cache & Colab updates"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-09T18:00:35.414Z",
-      "commit": "a75adf1ab30bfd68e0144e3edd9e6f0f20b5ab9d",
-      "logPath": "project-memory/reports/logs/secret-scan-20261209T180034Z.log",
+      "finishedAt": "2026-12-09T18:20:53.110Z",
+      "commit": "5931ad5d0e293a4b1ae050d686ad89a7715c10ef",
+      "logPath": "project-memory/reports/logs/secret-scan-20261209T182052Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
@@ -624,9 +620,9 @@
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-09T18:01:08.912Z",
-      "commit": "a75adf1ab30bfd68e0144e3edd9e6f0f20b5ab9d",
-      "logPath": "project-memory/reports/logs/lint-20261209T180035Z.log",
+      "finishedAt": "2026-12-09T18:21:26.454Z",
+      "commit": "5931ad5d0e293a4b1ae050d686ad89a7715c10ef",
+      "logPath": "project-memory/reports/logs/lint-20261209T182053Z.log",
       "summary": {
         "problems": "✖ 1 problem (0 errors, 1 warning)"
       },
@@ -637,9 +633,9 @@
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-09T18:09:39.786Z",
-      "commit": "a75adf1ab30bfd68e0144e3edd9e6f0f20b5ab9d",
-      "logPath": "project-memory/reports/logs/test-20261209T180217Z.log",
+      "finishedAt": "2026-12-09T18:29:43.763Z",
+      "commit": "5931ad5d0e293a4b1ae050d686ad89a7715c10ef",
+      "logPath": "project-memory/reports/logs/test-20261209T182234Z.log",
       "summary": {
         "testFiles": "Test Files  442 passed (442)",
         "tests": "Tests  3806 passed (3806)"
@@ -651,11 +647,11 @@
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-09T18:02:10.006Z",
-      "commit": "a75adf1ab30bfd68e0144e3edd9e6f0f20b5ab9d",
-      "logPath": "project-memory/reports/logs/build-20261209T180108Z.log",
+      "finishedAt": "2026-12-09T18:22:26.331Z",
+      "commit": "5931ad5d0e293a4b1ae050d686ad89a7715c10ef",
+      "logPath": "project-memory/reports/logs/build-20261209T182126Z.log",
       "summary": {
-        "built": "built in 19.92s"
+        "built": "built in 19.16s"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -668,16 +664,16 @@
     "assets": [
       {
         "name": "jarvis-apex-v4.apk",
-        "size": 9487722,
+        "size": 9495914,
         "url": "https://github.com/Talent620/Jarvis/releases/download/v6.3.0-autonomous-operator/jarvis-apex-v4.apk",
-        "digest": "sha256:78e6c8f70275f0de85e7cf3f584781b986bd0245566063fd371c508df2d0cf82"
+        "digest": "sha256:fa1d280acf78f3b36580b521b11d891562fb7f1169656fa6ee7cf01527ff34ff"
       }
     ],
-    "runId": 48341725658,
-    "runSha": "018f67137b504c0f34a9df27925fe70b2acea3e5",
-    "checkedAt": "2026-12-09T15:56:53.415Z",
+    "runId": 48371758867,
+    "runSha": "5931ad5d0e293a4b1ae050d686ad89a7715c10ef",
+    "checkedAt": "2026-12-09T18:20:51.935Z",
     "status": "PASS",
-    "reason": "zielony build + asset .apk dla 018f671 (różnice tylko w project-memory/)"
+    "reason": "zielony build + asset .apk dla HEAD"
   },
   "openItems": [
     {
@@ -1014,5 +1010,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "89bc930c44e13470500fdd5cdd2d2d7a378aa2d42533e699601f8a38cc343c5d"
+  "integrity": "d745e968a7f94557a713b8aae80cbb84551e86b70680024670081ed2f2a5141f"
 }
