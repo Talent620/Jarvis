@@ -9,7 +9,7 @@ import { normalizeProactiveBudget } from "./sleepCompute";
 import type { ProactiveBudgetState, Settings } from "../types";
 import type { PersonalityMode } from "./soulModes";
 
-export const JARVIS_VERSION = "5.4.0";
+export const JARVIS_VERSION = "6.3.0";
 
 export const JARVIS_MODULES = [
   "JARVIS AUTOCORE (Centralny router AI, zdrowie dostawców, budżet 100%, discovery, jeden resolver TTS)",
@@ -41,6 +41,7 @@ export const JARVIS_MODULES = [
   "JARVIS Command Center 3.0 (AutonomousSupervisor SAFE/OPERATOR/AUTONOMOUS, EngineManager 9 silników, prawdziwe CLI saldo Google Colab Compute Units, Live Command Center, Auto Update 3.0 & Rollback)",
   "JARVIS Autonomous Intelligence Mesh 4.0 (naprawa CU Colab per GPU + sesje testowe, Kaggle T4×2 batch 30h/tydz., 11 dostawców + 10-rolny router benchmarkowy, GlobalCostLedger $0 domyślnie i separacja kredytów Modal, SessionCoordinator z bezszwową zmianą na granicy tury i przywróconym Modal Live full-duplex)",
   "JARVIS Zero-Touch Autonomous AI Gateway (system-doctor < 500 ms, unified-llm-gateway z Circuit Breakerem 120 s i < 50 ms failover, frontier-cascade-router SOTA Tier 1-4 + OpenRouter /api/v1/auth/key & MAX_DAILY_BUDGET_USD, colab-zero-touch Tailscale/heartbeat 90 s TTL + 1500 ms ping, credential-vault .env + GEMINI_API_KEYS round-robin + SilentTokenRefresher)",
+  "JARVIS v6.3 Autonomous Operator WOW (CapabilityRegistry 12 podsystemów z izolacją ADB, uczciwe tmux exec_verified + Ctrl+C interrupt, MissionManager DAG PAUZA/STOP/KONTYNUUJ, 5 przypiętych serwerów MCP bez @latest + Zero-Port Self-Tester, Workbench, Smart Guardian, One-Command Missions, Research Mode, Self-Repair, Teach Jarvis i AutonomyOperatorDeck)",
 ] as const;
 
 export interface JarvisSelfManifest {

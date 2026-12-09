@@ -10,6 +10,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "6.3.0 — Autonomiczny Operator WOW, Capability Registry, Zweryfikowane tmux & Przypięte MCP",
+    date: "2026-12-09",
+    items: [
+      "🤖 Zunifikowany Autonomiczny Operator (`CapabilityRegistry` 12 podsystemów z izolacją błędów Android ADB, Snapshot Time-Machine Delta oraz twarde `PAUZA` / `STOP` z `AbortController` i `Ctrl+C` w `MissionManager`).",
+      "🖥 Uczciwa weryfikacja terminala `tmux` (`sendKeys` jako `UNVERIFIED`, nowe `exec_verified` z kodem wyjścia i redakcją sekretów) oraz rozszerzenia WOW: Jarvis Workbench, Smart Guardian, One-Command Missions, Research Mode, Self-Repair, Teach Jarvis i Smart Clipboard Copilot.",
+      "🔌 Ekosystem 5 przypiętych serwerów MCP bez `@latest` (`jarvis-desktop@2.0.0`, `@playwright/mcp@0.0.86`, `sequential-thinking@2.2.1`, `context7-mcp@4.9.8`, `n8n-mcp@2.106.0`) z wbudowanym Zero-Port Self-Testerem i pełnym pakowaniem `laptop-bridge` w `.deb`/`.AppImage`.",
+    ],
+  },
+  {
     version: "5.4.0 — Modal-First Always-Ready, Głosowy Computer Use Shield & Ciągłość Zadań",
     date: "2026-12-08",
     items: [
