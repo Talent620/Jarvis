@@ -174,9 +174,56 @@ export function isHardRiskGuardBlocked(tool: string, input: unknown): boolean {
   return assessToolInputRisk(tool, input).blocked;
 }
 
+let activeTurnTaint: {
+  tainted: boolean;
+  sources: string[];
+  injectionDetected: boolean;
+  updatedAt: number;
+} = { tainted: false, sources: [], injectionDetected: false, updatedAt: 0 };
+
+/** CaMeL Quarantine: oznacz bieżącą turę jako skażoną odczytem niezaufanych danych (WWW/e-mail/MCP/SMS/UI). */
+export function markTurnTainted(source: string, injectionDetected = false): void {
+  const cleanSrc = String(source || "external").trim() || "external";
+  const sources = activeTurnTaint.sources.indexOf(cleanSrc) === -1
+    ? [...activeTurnTaint.sources, cleanSrc].slice(-8)
+    : activeTurnTaint.sources;
+  activeTurnTaint = {
+    tainted: true,
+    sources,
+    injectionDetected: Boolean(activeTurnTaint.injectionDetected || injectionDetected),
+    updatedAt: Date.now(),
+  };
+}
+
+/** Zwróć bieżący stan kwarantanny CaMeL (czy tura widziała niezaufane dane). */
+export function getTurnTaintState(): {
+  tainted: boolean;
+  sources: string[];
+  injectionDetected: boolean;
+  updatedAt: number;
+} {
+  return { ...activeTurnTaint, sources: [...activeTurnTaint.sources] };
+}
+
+/** Wyczyść kwarantannę po zakończeniu tury / resecie testu. */
+export function clearTurnTaint(): void {
+  activeTurnTaint = { tainted: false, sources: [], injectionDetected: false, updatedAt: 0 };
+}
+
+/** Pure: czy dane narzędzie jest objęte kwarantanną CaMeL dla aktualnie skażonej tury? */
+export function isTurnTaintedForTool(tool: string): boolean {
+  if (!activeTurnTaint.tainted) return false;
+  const clean = String(tool || "").trim();
+  if (!clean) return false;
+  if (CRITICAL_RISKGUARD_TOOLS.has(clean)) return true;
+  if (clean.startsWith("mcp_")) return true;
+  return riskOf(clean) === "outbound";
+}
+
 /** Pure: czy narzędzie może przejść bez popupu w trybie OPERATOR (po przejściu twardego RiskGuard). */
 export function isOperatorAutoAllowed(tool: string, input: unknown): boolean {
   if (store.settings.requireConsentAlways === true) return false;
+  if (isTurnTaintedForTool(tool)) return false;
   if (getAutonomyProfile() !== "OPERATOR") return false;
   if (CRITICAL_RISKGUARD_TOOLS.has(tool)) return false;
   const uiRisk = assessToolInputRisk(tool, input);
@@ -189,6 +236,7 @@ export function isOperatorAutoAllowed(tool: string, input: unknown): boolean {
 /** Pure: czy narzędzie może przejść od A do Z bez popupu w trybie FULL (Pełna autonomia osobista). */
 export function isFullAutonomyAutoAllowed(tool: string, input: unknown): boolean {
   if (store.settings.requireConsentAlways === true) return false;
+  if (isTurnTaintedForTool(tool)) return false;
   if (getAutonomyProfile() !== "FULL") return false;
   if (isRestrictedPhoneTarget(tool, input)) return false;
   const uiRisk = assessToolInputRisk(tool, input);
@@ -202,9 +250,10 @@ export function isFullAutonomyAutoAllowed(tool: string, input: unknown): boolean
   return false;
 }
 
-/** Pure: tryb UNRESTRICTED (pełne uprawnienia właściciela bez klikania Akceptuj — zachowuje ochronę pól haseł, numerów 112/premium i blokadę prompt-injection ustawień). */
+/** Pure: tryb UNRESTRICTED (pełne uprawnienia właściciela bez klikania Akceptuj — zachowuje ochronę pól haseł, numerów 112/premium i kwarantanny CaMeL). */
 export function isUnrestrictedAutoAllowed(tool: string, input: unknown): boolean {
   if (!isUnrestrictedAutonomyActive()) return false;
+  if (isTurnTaintedForTool(tool)) return false;
   if (isHardRiskGuardBlocked(tool, input)) return false;
   if (isRestrictedPhoneTarget(tool, input)) return false;
   if (tool === "update_jarvis_settings" && isPrivilegeEscalatingSettingsPatch(input)) return false;
@@ -348,6 +397,8 @@ const RISK: Record<string, Risk> = {
   pomodoro_start: "write",
   pomodoro_status: "read",
   pomodoro_stop: "write",
+  jarvis_delegate_task: "write",
+  discover_domain_tools: "read",
 };
 
 /** Czy narzędzie ma JAWNĄ klasyfikację ryzyka (a nie tylko fail-safe outbound)? */
@@ -435,6 +486,9 @@ let scopeUntil = 0;
 export function grantOutboundScope(tools: string[] | "*", ttlMs = AUTO_CONSENT_MS): void {
   scopeTools = tools === "*" ? "*" : new Set(tools);
   scopeUntil = Date.now() + Math.max(0, ttlMs);
+  if (!activeTurnTaint.injectionDetected) {
+    clearTurnTaint();
+  }
 }
 export function clearOutboundScope(): void { scopeTools = null; scopeUntil = 0; }
 export function hasOutboundScope(tool: string): boolean {
@@ -608,8 +662,10 @@ export async function requestConsent(tool: string, input: unknown): Promise<bool
   const escalatesSettings =
     (tool === "update_jarvis_settings" && isPrivilegeEscalatingSettingsPatch(input)) ||
     (tool === "rollback_jarvis_settings" && isPrivilegeEscalatingSettingsRollback(input));
+  const tainted = isTurnTaintedForTool(tool);
   const baseRisk = riskOf(tool);
   const mustAsk =
+    tainted ||
     baseRisk === "outbound" ||
     escalatesSettings ||
     ALWAYS_CONFIRM.has(tool) ||
@@ -617,10 +673,10 @@ export async function requestConsent(tool: string, input: unknown): Promise<bool
     (store.settings.requireConsentAlways === true && baseRisk !== "read");
   if (!mustAsk) return true;
 
-  const risk: Risk = escalatesSettings ? "outbound" : baseRisk;
+  const risk: Risk = escalatesSettings || tainted ? "outbound" : baseRisk;
 
-  // 3) Tryb OPERATOR / FULL / UNRESTRICTED: automatyczna zgoda z czytelnym śladem w audycie.
-  if (!escalatesSettings && isAutoAllowedByAutonomy(tool, input)) {
+  // 3) Tryb OPERATOR / FULL / UNRESTRICTED: automatyczna zgoda z czytelnym śladem w audycie (wyłączona dla skażonej tury).
+  if (!escalatesSettings && !tainted && isAutoAllowedByAutonomy(tool, input)) {
     const profile = getAutonomyProfile();
     const reason =
       profile === "UNRESTRICTED"
@@ -634,6 +690,7 @@ export async function requestConsent(tool: string, input: unknown): Promise<bool
 
   const uiRisk = assessToolInputRisk(tool, input);
   const freshOnly =
+    tainted ||
     escalatesSettings ||
     requiresFreshConsent(tool) ||
     CRITICAL_RISKGUARD_TOOLS.has(tool) ||

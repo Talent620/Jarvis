@@ -15,7 +15,8 @@ import { getWeather } from "./weather";
 import { scheduleReminder, scheduleTimer } from "./notifications";
 import { addEvent, listUpcoming } from "./deviceCalendar";
 import { callContact, textContact } from "./deviceContacts";
-import { requestConsent, emitStep, audit, captureUndo, peekUndoHead } from "./permissions";
+import { requestConsent, emitStep, audit, captureUndo, peekUndoHead, markTurnTainted, riskOf } from "./permissions";
+import { sanitizeUntrustedScreenContent, type UntrustedScreenSource } from "./computerUseShield";
 import { logError } from "./errorLog";
 import { formatAgentErrorRecovery } from "./errorDoctor";
 import { rememberFact } from "./memory";
@@ -49,10 +50,66 @@ import {
 import type { ProviderId } from "./providers/types";
 import type { Citation, Settings, LeadStatus } from "../types";
 
-// Bufor cytatów z ostatniego zapytania (research). Resetowany per wywołanie w brain.ts.
+// Izolowany zakres pojedynczej tury (eliminuje wyścig globalnych citationBuffer/cachedFacts między głosem a czatem).
+export interface TurnExecutionScope {
+  turnId: string;
+  citations: Citation[];
+  memoryFacts?: Array<{ id: string; key: string; value: string; projectId?: string }>;
+  tainted: boolean;
+  taintSources: string[];
+  injectionDetected: boolean;
+  confirmedUserTokens: Set<string>;
+}
+
+const turnScopeStack: TurnExecutionScope[] = [];
+
+export function createTurnExecutionScope(turnId = `turn_${Date.now().toString(36)}`): TurnExecutionScope {
+  return {
+    turnId,
+    citations: [],
+    tainted: false,
+    taintSources: [],
+    injectionDetected: false,
+    confirmedUserTokens: new Set<string>(),
+  };
+}
+
+export function getActiveTurnScope(): TurnExecutionScope | null {
+  return turnScopeStack.length > 0 ? turnScopeStack[turnScopeStack.length - 1] : null;
+}
+
+export async function runWithTurnScope<T>(scope: TurnExecutionScope, fn: () => Promise<T>): Promise<T> {
+  turnScopeStack.push(scope);
+  try {
+    return await fn();
+  } finally {
+    const idx = turnScopeStack.lastIndexOf(scope);
+    if (idx >= 0) turnScopeStack.splice(idx, 1);
+  }
+}
+
+// Bufor cytatów z ostatniego zapytania (research). Resetowany per wywołanie w brain.ts (z izolacją w TurnExecutionScope).
 let citationBuffer: Citation[] = [];
-export function resetCitations() { citationBuffer = []; }
-export function getCitations(): Citation[] { return citationBuffer.slice(0, 8); }
+export function pushCitation(c: Citation) {
+  const scope = getActiveTurnScope();
+  if (scope) {
+    scope.citations.push(c);
+  } else {
+    citationBuffer.push(c);
+  }
+}
+export function resetCitations() {
+  const scope = getActiveTurnScope();
+  if (scope) {
+    scope.citations = [];
+  } else {
+    citationBuffer = [];
+  }
+}
+export function getCitations(): Citation[] {
+  const scope = getActiveTurnScope();
+  return (scope ? scope.citations : citationBuffer).slice(0, 8);
+}
 
 // Definicja narzędzia w formacie Claude Messages API + lokalny wykonawca.
 export interface ToolDef {
@@ -999,7 +1056,7 @@ const tools: Tool[] = [
         if (!hits.length) {
           return "Brak wyników w sieci publicznej (lub brak połączenia). Opcjonalnie dla głębszego researchu możesz dodać klucz Tavily w ⚙ Ustawienia.";
         }
-        hits.forEach((r) => citationBuffer.push({ title: r.title || r.url, url: r.url }));
+        hits.forEach((r) => pushCitation({ title: r.title || r.url, url: r.url }));
         return (
           hits
             .map((r, i) => `[${i + 1}] ${r.title}\n${(r.content || "").slice(0, 400)}\nŹródło: ${r.url}`)
@@ -1016,7 +1073,7 @@ const tools: Tool[] = [
       const data = await res.json().catch(() => null);
       if (!res.ok || !data) return `Błąd wyszukiwania (${data?.error || res.status}). Spróbuj ponownie za chwilę.`;
       const results: any[] = data.results || [];
-      results.forEach((r) => citationBuffer.push({ title: r.title || r.url, url: r.url }));
+      results.forEach((r) => pushCitation({ title: r.title || r.url, url: r.url }));
       const answer = data.answer ? `Skrót: ${data.answer}\n\n` : "";
       return (
         answer +
@@ -1035,7 +1092,7 @@ const tools: Tool[] = [
     run: async ({ query }) => {
       const { runLocalResearchAgent } = await import("./localResearchAgent");
       const result = await runLocalResearchAgent(String(query || ""));
-      result.sources.forEach((source) => citationBuffer.push({ title: source.title, url: source.url }));
+      result.sources.forEach((source) => pushCitation({ title: source.title, url: source.url }));
       return `${result.report}\n\nModel lokalny: ${result.model}`;
     },
   },
@@ -1568,7 +1625,7 @@ const tools: Tool[] = [
         if (!items.length) {
           return "Nie udało się pobrać wiadomości z publicznego kanału (sprawdź połączenie z internetem lub opcjonalnie dodaj klucz Tavily w ⚙ Ustawienia).";
         }
-        items.forEach((r) => citationBuffer.push({ title: r.title || r.url, url: r.url }));
+        items.forEach((r) => pushCitation({ title: r.title || r.url, url: r.url }));
         return items.map((r, i) => `[${i + 1}] ${r.title}\n${(r.content || "").slice(0, 200)}\nŹródło: ${r.url}`).join("\n\n");
       }
       const res = await fetchTimeout("https://api.tavily.com/search", {
@@ -1579,7 +1636,7 @@ const tools: Tool[] = [
       const data = await res.json().catch(() => null);
       if (!res.ok || !data) return `Nie udało się pobrać wiadomości (${data?.error || res.status}).`;
       const items: any[] = data.results || [];
-      items.forEach((r) => citationBuffer.push({ title: r.title || r.url, url: r.url }));
+      items.forEach((r) => pushCitation({ title: r.title || r.url, url: r.url }));
       const head = data.answer ? `${data.answer}\n\n` : "";
       return head + items.map((r, i) => `[${i + 1}] ${r.title}\n${(r.content || "").slice(0, 200)}\nŹródło: ${r.url}`).join("\n\n");
     },
@@ -3235,6 +3292,99 @@ const tools: Tool[] = [
       return ext.message;
     },
   },
+  {
+    def: {
+      name: "discover_domain_tools",
+      description:
+        "2-poziomowe odkrywanie narzędzi JARVIS dla wybranej domeny (desktop, android, coding, memory, web, mail, finance, sales, calendar, drive) bez zrzucania wszystkich 170+ schematów.",
+      input_schema: obj(
+        {
+          domain: str("Nazwa domeny: desktop, android, coding, memory, mail, finance, sales, calendar, drive, productivity, system"),
+        },
+        ["domain"],
+      ),
+    },
+    run: async (args) => {
+      const a = args as { domain?: string };
+      const { listToolsForDomain } = await import("./toolSelector");
+      const found = listToolsForDomain(String(a.domain || ""), toolDefs);
+      if (!found.matched) {
+        return `Nieznana domena „${found.domain}”. Dostępne domeny: ${found.availableDomains.join(", ")}.`;
+      }
+      return `Domena ${found.domain} (${found.tools.length} narzędzi):\n` +
+        found.tools.map((t) => `- ${t.name}: ${t.description}`).join("\n");
+    },
+  },
+  {
+    def: {
+      name: "jarvis_delegate_task",
+      description:
+        "Deleguj złożone lub wieloetapowe zadanie (analiza błędów, programowanie, planowanie DAG, audyt, naprawy) do mózgu wykonawczego Qwen3.8-27B Dual Cortex, podczas gdy Gemini Live nadal swobodnie rozmawia z użytkownikiem.",
+      input_schema: obj(
+        {
+          goal: str("Konkretny cel zadania do wykonania i zweryfikowania"),
+          taskType: str("Typ zadania: coding, debugging, planning, research, automation, reasoning"),
+          profile: str("Opcjonalny profil: AUTO, NORMAL (L4) lub DEEP (A100)"),
+          contextSummary: str("Krótki kontekst z bieżącej rozmowy (bez całej historii)"),
+          idempotencyKey: str("Opcjonalny klucz idempotencji zapobiegający duplikatom"),
+        },
+        ["goal", "taskType"],
+      ),
+    },
+    run: async (args) => {
+      const a = args as {
+        goal?: string;
+        taskType?: string;
+        profile?: "AUTO" | "NORMAL" | "DEEP";
+        contextSummary?: string;
+        idempotencyKey?: string;
+      };
+      const goal = String(a.goal || "").trim();
+      if (!goal) return "Brak celu zadania (goal).";
+      const { delegateTaskToQwen } = await import("./qwenDualCortex");
+      const { confirmed, failed } = await import("./actionOutcome");
+      const { selectToolsTwoTier } = await import("./toolSelector");
+      const allowedCaps = selectToolsTwoTier(goal, toolDefs, { maxTools: 20 }).map((d) => d.name);
+
+      const res = await delegateTaskToQwen(
+        {
+          turnId: getActiveTurnScope()?.turnId || `live_${Date.now().toString(36)}`,
+          goal,
+          taskType: String(a.taskType || "reasoning"),
+          profile: a.profile === "DEEP" || a.profile === "NORMAL" ? a.profile : "AUTO",
+          context: a.contextSummary ? String(a.contextSummary) : undefined,
+          availableCapabilities: allowedCaps,
+          idempotencyKey: a.idempotencyKey ? String(a.idempotencyKey) : undefined,
+        },
+        {
+          planWithQwen: async (req) => ({
+            goal: req.goal,
+            steps: [
+              {
+                id: "s1_analyze",
+                intent: `Analiza zadania (${req.taskType}): ${req.goal}`,
+                tool: allowedCaps.includes("project_knowledge") ? "project_knowledge" : "get_jarvis_status",
+                arguments: allowedCaps.includes("project_knowledge") ? { question: req.goal } : {},
+                successCriteria: "Pobrano kontekst wykonawczy i potwierdzono stan.",
+              },
+            ],
+            confidence: 0.8,
+          }),
+          toolExists: (toolName) => Object.prototype.hasOwnProperty.call(executors, toolName),
+          riskOf,
+          execTool: async (toolName, toolArgs) => {
+            const out = await runTool(toolName, toolArgs, { objective: goal });
+            const err = /^(?:błąd|nie udało|anulowano|nieznane narzędzie)/i.test(out.trim());
+            return {
+              outcome: err ? failed(out, toolName) : confirmed({ source: toolName, message: out.slice(0, 200) }),
+              output: out,
+            };
+          },
+        },
+      );
+      return `[Cortex B · ${res.activeBrain} | Stan: ${res.state}] ${res.result}${res.notice ? `\n${res.notice}` : ""}`;
+    },
+  },
 ];
 
 export const toolDefs: ToolDef[] = tools.map((t) => t.def);
@@ -3347,7 +3497,39 @@ export async function runTool(
   emitStep(name);
   try {
     const out = await fn(input);
-    const outText = typeof out === "string" ? out : String(out ?? "");
+    let outText = typeof out === "string" ? out : String(out ?? "");
+    const untrustedSourceMap: Record<string, UntrustedScreenSource> = {
+      web_research: "web",
+      local_research_agent: "web",
+      system_browser_read_public: "web",
+      gmail_search: "mail",
+      gmail_read: "mail",
+      gdrive_read: "drive",
+      gdrive_sync_knowledge: "drive",
+      android_read_sms: "sms",
+      desktop_ui_tree: "accessibility",
+      android_ui_tree: "accessibility",
+    };
+    const untrustedSource: UntrustedScreenSource | undefined =
+      name.startsWith("mcp_") ? "mcp" : untrustedSourceMap[name];
+    let finalOut = out;
+    if (untrustedSource) {
+      const sanitized = sanitizeUntrustedScreenContent(outText, untrustedSource);
+      const shouldTaint = untrustedSource !== "accessibility" || sanitized.injectionDetected;
+      if (shouldTaint) {
+        markTurnTainted(untrustedSource, sanitized.injectionDetected);
+        const scope = getActiveTurnScope();
+        if (scope) {
+          scope.tainted = true;
+          if (scope.taintSources.indexOf(untrustedSource) === -1) scope.taintSources.push(untrustedSource);
+          if (sanitized.injectionDetected) scope.injectionDetected = true;
+        }
+      }
+      if ((untrustedSource !== "accessibility" && untrustedSource !== "mcp") || sanitized.injectionDetected) {
+        outText = sanitized.wrappedObservation;
+        finalOut = sanitized.wrappedObservation;
+      }
+    }
     const failedOut = looksLikeFailedToolOutput(outText);
     recordTaskCheckpoint({
       taskId: opts?.taskId,
@@ -3368,7 +3550,7 @@ export async function runTool(
       status: "ok",
       undo: captureUndo(name, headBefore),
     });
-    return out;
+    return finalOut;
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     recordTaskCheckpoint({

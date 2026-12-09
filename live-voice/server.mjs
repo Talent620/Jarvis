@@ -1486,7 +1486,12 @@ export function createLiveVoiceServer(opts = {}) {
           });
         }
         const steps = [];
-        const useUnrestricted = body.unrestricted !== undefined ? Boolean(body.unrestricted) : defaultUnrestricted;
+        const callerIsLoopback = isLoopbackAddress(getRemoteAddr(req));
+        const allowClientUnrestricted = callerIsLoopback || opts.allowLanUnrestricted === true;
+        const useUnrestricted =
+          body.unrestricted !== undefined
+            ? Boolean(body.unrestricted) && allowClientUnrestricted
+            : Boolean(defaultUnrestricted);
         const resCortex = await dualCortex.tryHandleVoiceTurn(text, {
           sessionId: sid,
           unrestricted: useUnrestricted,
@@ -1584,7 +1589,7 @@ export function createLiveVoiceServer(opts = {}) {
     const providedTok = extractReqToken(req, urlObj);
     let preAuthorized = false;
     if (providedTok) {
-      if (!isValidTokenOrTicket(providedTok)) {
+      if (!isValidTokenOrTicket(providedTok, { consumeTicket: true })) {
         socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
         socket.destroy();
         return;
@@ -1598,6 +1603,7 @@ export function createLiveVoiceServer(opts = {}) {
     }
     wss.handleUpgrade(req, socket, head, (ws) => {
       ws._jarvisAuthorized = preAuthorized;
+      ws._jarvisIsLoopback = isLoopbackAddress(getRemoteAddr(req));
       wss.emit("connection", ws, req, urlObj);
     });
   });
@@ -1614,8 +1620,10 @@ export function createLiveVoiceServer(opts = {}) {
     });
 
     let requestedMode = profilesConfig.active_mode || "auto";
+    const allowWsUnrestricted = Boolean(ws._jarvisIsLoopback) || opts.allowLanUnrestricted === true;
     let sessionUnrestricted = Boolean(
-      defaultUnrestricted || String(urlObj.searchParams.get("autonomy") || "").trim().toUpperCase() === "UNRESTRICTED",
+      defaultUnrestricted ||
+        (allowWsUnrestricted && String(urlObj.searchParams.get("autonomy") || "").trim().toUpperCase() === "UNRESTRICTED"),
     );
     let activePersona = String(urlObj.searchParams.get("persona") || "natural").trim().toLowerCase();
     let preferredTtsEngine = profilesConfig.tts?.engine || "auto";
@@ -2160,7 +2168,7 @@ export function createLiveVoiceServer(opts = {}) {
             return;
           }
           const authMsg = JSON.parse(data.toString("utf8"));
-          if (authMsg && authMsg.type === "auth" && isValidTokenOrTicket(String(authMsg.token || "").trim())) {
+          if (authMsg && authMsg.type === "auth" && isValidTokenOrTicket(String(authMsg.token || "").trim(), { consumeTicket: true })) {
             wsAuthorized = true;
             if (authDeadlineTimer) {
               clearTimeout(authDeadlineTimer);
@@ -2315,16 +2323,18 @@ export function createLiveVoiceServer(opts = {}) {
             });
             break;
 
-          case "set_autonomy":
+          case "set_autonomy": {
             sessionUnrestricted =
               Boolean(defaultUnrestricted) ||
-              String(msg.autonomyProfile || "").trim().toUpperCase() === "UNRESTRICTED";
+              (allowWsUnrestricted && String(msg.autonomyProfile || "").trim().toUpperCase() === "UNRESTRICTED");
+            const reqProf = String(msg.autonomyProfile || "STANDARD").trim().toUpperCase();
             sendEvent({
               type: "autonomy_ack",
-              autonomyProfile: sessionUnrestricted ? "UNRESTRICTED" : String(msg.autonomyProfile || "STANDARD").trim().toUpperCase(),
+              autonomyProfile: sessionUnrestricted ? "UNRESTRICTED" : reqProf === "UNRESTRICTED" ? "STANDARD" : reqProf,
               unrestricted: sessionUnrestricted,
             });
             break;
+          }
 
           case "barge_in":
             triggerBargeIn("client");

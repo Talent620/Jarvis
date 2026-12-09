@@ -300,11 +300,20 @@ async function streamOpenAICompatible({
   let chunks = 0;
 
   try {
+    const isOfficialApiHost =
+      /https?:\/\/([^/]+\.)?(groq\.com|openrouter\.ai|cerebras\.ai|generativelanguage\.googleapis\.com|openai\.com|anthropic\.com)(:|\/|$)/i.test(
+        String(url || ""),
+      );
     const res = await fetch(url, {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        ...(apiKey ? { authorization: `Bearer ${apiKey}`, "x-colab-token": apiKey } : {}),
+        ...(apiKey
+          ? {
+              authorization: `Bearer ${apiKey}`,
+              ...(!isOfficialApiHost ? { "x-colab-token": apiKey } : {}),
+            }
+          : {}),
       },
       body: JSON.stringify({
         model,
@@ -533,6 +542,12 @@ export async function streamVoiceLlm({
         .map((s) => s.trim())
         .filter(Boolean)[0] || "";
     const endpointLower = String(target.endpoint || "").toLowerCase();
+    const isOfficialProviderEndpoint =
+      endpointLower.includes("groq.com") ||
+      endpointLower.includes("openrouter.ai") ||
+      endpointLower.includes("cerebras.ai") ||
+      endpointLower.includes("generativelanguage.googleapis.com") ||
+      endpointLower.includes("openai.com");
     const apiKey =
       target.apiKey ||
       (endpointLower.includes("groq.com") ? pickFirstKey(process.env.GROQ_API_KEY) : "") ||
@@ -541,11 +556,8 @@ export async function streamVoiceLlm({
       (endpointLower.includes("generativelanguage.googleapis.com")
         ? pickFirstKey(process.env.GEMINI_API_KEYS || process.env.GEMINI_API_KEY)
         : "") ||
-      pickFirstKey(process.env.JARVIS_LIVE_REMOTE_TOKEN) ||
-      pickFirstKey(process.env.GROQ_API_KEY) ||
-      pickFirstKey(process.env.OPENROUTER_API_KEY) ||
-      pickFirstKey(process.env.CEREBRAS_API_KEY) ||
-      pickFirstKey(process.env.OPENAI_API_KEY) ||
+      (endpointLower.includes("openai.com") ? pickFirstKey(process.env.OPENAI_API_KEY) : "") ||
+      (!isOfficialProviderEndpoint ? pickFirstKey(process.env.JARVIS_LIVE_REMOTE_TOKEN) : "") ||
       "";
     return streamOpenAICompatible({
       endpoint: target.endpoint,
@@ -578,8 +590,9 @@ export async function streamVoiceLlm({
       // Automatyczny wielostopniowy fallback: chmurowe SOTA z .env -> lokalny model Ollama
       fallbackReason = err instanceof Error ? err.message : String(err);
       const fallbackCandidates = [];
-      const groqEnv = String(process.env.GROQ_API_KEY || "").split(/[\n,;]+/)[0]?.trim();
-      const orEnv = String(process.env.OPENROUTER_API_KEY || "").split(/[\n,;]+/)[0]?.trim();
+      const allowCloudFallback = !(profile?.onDeviceOnly || profile?.privateMode || profile?.unfiltered);
+      const groqEnv = allowCloudFallback ? String(process.env.GROQ_API_KEY || "").split(/[\n,;]+/)[0]?.trim() : "";
+      const orEnv = allowCloudFallback ? String(process.env.OPENROUTER_API_KEY || "").split(/[\n,;]+/)[0]?.trim() : "";
       if (groqEnv && profile.provider !== "groq") {
         fallbackCandidates.push({
           ...profile,

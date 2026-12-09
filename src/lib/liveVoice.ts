@@ -14,6 +14,8 @@ export { LIVE_MODEL_NATIVE, LIVE_MODEL_STABLE };
 import { setLevel } from "./audioLevel";
 import { micAudioConstraints } from "./mic";
 import { coolDownKey } from "./keys";
+import { clearTurnTaint, isTurnTaintedForTool } from "./permissions";
+import { recordGeminiRateLimit } from "./globalCostLedger";
 
 export type LiveEngine = "jarvis-live" | "gemini" | "loop";
 export type LiveEnginePreference = "auto" | LiveEngine;
@@ -169,7 +171,7 @@ export const LIVE_VOICE_CORE_TOOLS: ReadonlySet<string> = new Set([
   "android_search", "android_background_mode",
   "get_jarvis_status", "update_jarvis_settings", "rollback_jarvis_settings", "sync_google_keys", "voice_confirm_popup",
   "diagnose_and_fix_error", "system_health_repair",
-  "decision_matrix", "mental_model_advisor", "financial_calculator", "negotiation_playbook", "feynman_tutor",
+  "decision_matrix", "mental_model_advisor", "financial_calculator", "negotiation_playbook", "jarvis_delegate_task",
 ]);
 
 export const LIVE_VOICE_DESKTOP_TOOLS: ReadonlySet<string> = new Set([
@@ -247,6 +249,8 @@ export interface LiveToolExecutorDeps {
   isAutoAllowedByAutonomy: (name: string, args: unknown) => boolean;
   isHardRiskGuardBlocked: (name: string, args: unknown) => boolean;
   assessDesktopActionRisk?: (targetLabel: string, action: string) => { blocked: boolean; requiresConfirmation: boolean; reason?: string };
+  isTurnTainted?: (name: string) => boolean;
+  hasVerifiedUserConfirm?: (sig: string) => boolean;
   now?: () => number;
 }
 
@@ -259,6 +263,10 @@ const DESKTOP_RISK_TOOL_ACTION: Record<string, string> = {
   desktop_visual_act: "click",
   desktop_omni_task: "omni",
   desktop_launch_app: "launch_app",
+  desktop_open: "launch_app",
+  system_terminal: "terminal",
+  antigravity_k53_run: "omni",
+  dual_cortex_execute: "omni",
 };
 
 const POLKIT_PRIVILEGE_RE = /\b(?:polkit|pkexec|policykit|uwierzytelnienie\s+wymagane|authentication\s+required|podaj\s+has[lł]o\s+administratora)\b/i;
@@ -284,7 +292,7 @@ function normalizeLiveToolArgs(args: unknown): Record<string, unknown> {
 /**
  * Wspólny, bezpieczny wykonawca wywołań narzędzi z Gemini Live:
  * 1) Normalizuje argumenty i natychmiast blokuje twardy RiskGuard (hasła, 2FA, Polkit, 112/premium, ctrl+alt+del).
- * 2) Wymusza głosowe potwierdzenie akcji `outbound`, gdy nie obejmuje ich profil autonomii.
+ * 2) Wymusza kwarantannę CaMeL dla skażonych tur (blokuje samo-potwierdzenie przez powtórne wywołanie LLM).
  * 3) Izoluje błędy IPC/narzędzi tak, by nigdy nie przerwać sesji WebSocket, i przycina zbyt długie odpowiedzi.
  */
 export function createLiveToolExecutor(deps: LiveToolExecutorDeps): (name: string, args: unknown) => Promise<string> {
@@ -307,6 +315,8 @@ export function createLiveToolExecutor(deps: LiveToolExecutorDeps): (name: strin
       normArgs.window,
       normArgs.expectedLabel,
       normArgs.label,
+      normArgs.cmd,
+      normArgs.prompt,
     ]
       .map((v) => String(v ?? "").trim())
       .filter(Boolean);
@@ -340,9 +350,17 @@ export function createLiveToolExecutor(deps: LiveToolExecutorDeps): (name: strin
       }
     }
 
-    const outbound = !name.startsWith("mcp_") && deps.riskOf(name) === "outbound";
-    if (outbound && !deps.isAutoAllowedByAutonomy(name, normArgs)) {
-      const sig = `${name}:${JSON.stringify(normArgs)}`;
+    const tainted = deps.isTurnTainted ? deps.isTurnTainted(name) : isTurnTaintedForTool(name);
+    const sig = `${name}:${JSON.stringify(normArgs)}`;
+
+    if (tainted) {
+      if (!deps.hasVerifiedUserConfirm || !deps.hasVerifiedUserConfirm(sig)) {
+        return "🛡️ Kwarantanna CaMeL: tura zawiera niezaufane dane zewnętrzne (WWW/e-mail/MCP/SMS/UI). Powtórne wywołanie modelu NIE omija tej blokady — wymagane jawne potwierdzenie właściciela.";
+      }
+    }
+
+    const outbound = (tainted || !name.startsWith("mcp_")) && (tainted || deps.riskOf(name) === "outbound");
+    if (outbound && (tainted || !deps.isAutoAllowedByAutonomy(name, normArgs))) {
       const now = nowFn();
       if (!pendingConfirm || pendingConfirm.sig !== sig || now - pendingConfirm.at > 60_000) {
         pendingConfirm = { sig, at: now };
@@ -375,6 +393,10 @@ export const LIVE_VOICE_STYLE = [
   "• reaguj na intencję i emocje zanim zaczniesz wykład; używaj naturalnych polskich wtrąceń i rytmu,",
   "• masz pełną wiedzę o własnych funkcjach i ustawieniach — zamiast mówić „jako AI nie mogę”, działaj narzędziami (ustawienia przez update_jarvis_settings, klucze API przez sync_google_keys — pobierasz je z konta Google, nigdy nie prosisz o wklejanie, Dysk Google, pamięć),",
   "• na Androidzie możesz czytać i wysyłać SMS (android_read_sms/send_sms), dzwonić, zmieniać głośność/robić ciszej (android_volume), sterować latarką, szukać i włączać działanie w tle.",
+  "",
+  "DUAL CORTEX (GEMINI LIVE + QWEN3.8):",
+  "• proste pytania i natychmiastowe komendy wykonujesz sam na bieżąco; trudne zadania inżynierskie, analizę błędów, kodowanie i planowanie wieloetapowe delegujesz do mózgu wykonawczego przez `jarvis_delegate_task`, cały czas rozmawiając naturalnie z użytkownikiem.",
+  "• nigdy nie zgaduj i nie udawaj sukcesu — raportuj wyłącznie rezultaty potwierdzone przez ResultVerifier.",
   "",
   "STEROWANIE KOMPUTEREM UBUNTU (OMNI-PILOT):",
   "• gdy użytkownik wydaje polecenie działania na komputerze (otwarcie programu/folderu, kursor, kliknięcie, przewijanie, wpisywanie tekstu, przełączanie okien, sprawdzenie ekranu), wywołaj OD RAZU odpowiednie narzędzie zamiast tylko opisywać jak to zrobić,",
@@ -560,6 +582,7 @@ export class LiveSession {
   }
 
   async start(): Promise<void> {
+    clearTurnTaint();
     const { resolveService } = await import("./autocore/gateway");
     const svc = resolveService("live");
     if (svc.provider === "gemini" && !svc.allowed && (svc.apiKey || !this.apiKey?.trim()) && svc.reason) {
@@ -637,6 +660,9 @@ export class LiveSession {
       // Kod 1000 = normalne zamknięcie; inne wskazują przyczynę (klucz, model, limit).
       const reason = closeReason(ev.code, ev.reason);
       if (ev.code !== 1000) {
+        if (/quota|exceed|rate|exhaust|429|resource_exhausted/i.test(ev.reason || "")) {
+          recordGeminiRateLimit();
+        }
         if (useKey && (!this.everReady || ev.code === 1008 || ev.code === 1011 || /quota|exceed|rate|exhaust|key|permission|denied|invalid/i.test(ev.reason || ""))) {
           coolDownKey("gemini", useKey);
         }

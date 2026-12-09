@@ -12,6 +12,8 @@ import { fetchTimeout, appTokenHeader } from "./http";
 import { registerTool, type ToolDef } from "./tools";
 import { store } from "./store";
 import { desktop } from "./desktop";
+import { sanitizeUntrustedScreenContent } from "./computerUseShield";
+import { markTurnTainted } from "./permissions";
 
 export interface McpServerConfig {
   name: string;
@@ -150,7 +152,10 @@ export class McpManager {
               registerTool(def, async (input) => {
                 const response = await bridge.mcpStdioCall!(validated.name, original, input as Record<string, unknown>);
                 if (!response.ok) return `Narzędzie MCP „${original}" niedostępne (${response.error || "błąd"}).`;
-                return formatMcpResult(response.result);
+                const formatted = formatMcpResult(response.result);
+                const san = sanitizeUntrustedScreenContent(formatted, "mcp");
+                markTurnTainted("mcp", san.injectionDetected);
+                return san.injectionDetected ? san.wrappedObservation : formatted;
               });
               this.registered.add(def.name);
               this.loaded.push({ toolName: def.name, server: validated.name, original });
@@ -194,7 +199,10 @@ export class McpManager {
     if (!srv.url) return `Narzędzie MCP „${name}" nie ma adresu HTTP.`;
     try {
       const result = await rpc(srv.url, "tools/call", { name, arguments: args ?? {} }, srv.token);
-      return formatMcpResult(result);
+      const formatted = formatMcpResult(result);
+      const san = sanitizeUntrustedScreenContent(formatted, "mcp");
+      markTurnTainted("mcp", san.injectionDetected);
+      return san.injectionDetected ? san.wrappedObservation : formatted;
     } catch (e) {
       return `Narzędzie MCP „${name}" niedostępne (${e instanceof Error ? e.message : e}).`;
     }
