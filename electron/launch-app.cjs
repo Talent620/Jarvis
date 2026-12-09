@@ -4,6 +4,13 @@ const path = require("path");
 const fs = require("fs");
 const os = require("os");
 
+let resolveXdgUserDir = null;
+try {
+  ({ resolveXdgUserDir } = require("./linux-files.cjs"));
+} catch {
+  resolveXdgUserDir = null;
+}
+
 function existingHomeDir(...candidates) {
   const home = os.homedir();
   for (const rel of candidates) {
@@ -17,6 +24,13 @@ function existingHomeDir(...candidates) {
   return path.join(home, candidates[0] || "");
 }
 
+function getXdgFolder(kind, ...fallbacks) {
+  if (typeof resolveXdgUserDir === "function") {
+    return resolveXdgUserDir(kind, fallbacks);
+  }
+  return existingHomeDir(...fallbacks);
+}
+
 const linuxApps = {
   kalkulator: [["gnome-calculator"], ["kcalc"], ["qalculate-gtk"], ["xcalc"]],
   calculator: [["gnome-calculator"], ["kcalc"], ["qalculate-gtk"], ["xcalc"]],
@@ -28,20 +42,24 @@ const linuxApps = {
   firefox: [["firefox"]],
   firefoksa: [["firefox"]],
   "mozilla firefox": [["firefox"]],
-  pliki: [["xdg-open", os.homedir()]],
-  files: [["xdg-open", os.homedir()]],
-  eksplorator: [["xdg-open", os.homedir()]],
-  pobrane: [["xdg-open", existingHomeDir("Pobrane", "Downloads")]],
-  downloads: [["xdg-open", existingHomeDir("Downloads", "Pobrane")]],
-  pulpit: [["xdg-open", existingHomeDir("Pulpit", "Desktop")]],
-  desktop: [["xdg-open", existingHomeDir("Desktop", "Pulpit")]],
-  dokumenty: [["xdg-open", existingHomeDir("Dokumenty", "Documents")]],
-  documents: [["xdg-open", existingHomeDir("Documents", "Dokumenty")]],
-  jarvis: [["xdg-open", existingHomeDir("Jarvis", "Talent620/Jarvis")]],
+  pliki: () => [["xdg-open", os.homedir()]],
+  files: () => [["xdg-open", os.homedir()]],
+  eksplorator: () => [["xdg-open", os.homedir()]],
+  pobrane: () => [["xdg-open", getXdgFolder("DOWNLOAD", "Pobrane", "Downloads")]],
+  downloads: () => [["xdg-open", getXdgFolder("DOWNLOAD", "Downloads", "Pobrane")]],
+  pulpit: () => [["xdg-open", getXdgFolder("DESKTOP", "Pulpit", "Desktop")]],
+  desktop: () => [["xdg-open", getXdgFolder("DESKTOP", "Desktop", "Pulpit")]],
+  dokumenty: () => [["xdg-open", getXdgFolder("DOCUMENTS", "Dokumenty", "Documents")]],
+  documents: () => [["xdg-open", getXdgFolder("DOCUMENTS", "Documents", "Dokumenty")]],
+  jarvis: () => [["xdg-open", existingHomeDir("Jarvis", "Talent620/Jarvis")]],
   notatnik: [["gnome-text-editor"], ["gedit"], ["kate"], ["mousepad"]],
   notepad: [["gnome-text-editor"], ["gedit"], ["kate"], ["mousepad"]],
-  terminal: [["gnome-terminal"], ["konsole"], ["xfce4-terminal"], ["alacritty"], ["kitty"], ["x-terminal-emulator"]],
-  konsola: [["gnome-terminal"], ["konsole"], ["xfce4-terminal"], ["x-terminal-emulator"]],
+  terminal: [["x-terminal-emulator"], ["kgx"], ["gnome-terminal"], ["konsole"], ["xfce4-terminal"], ["alacritty"], ["kitty"]],
+  konsola: [["x-terminal-emulator"], ["kgx"], ["gnome-terminal"], ["konsole"], ["xfce4-terminal"], ["alacritty"], ["kitty"]],
+  console: [["x-terminal-emulator"], ["kgx"], ["gnome-terminal"], ["konsole"]],
+  "gnome-console": [["kgx"], ["x-terminal-emulator"], ["gnome-terminal"]],
+  kgx: [["kgx"], ["x-terminal-emulator"], ["gnome-terminal"]],
+  "gnome-terminal": [["gnome-terminal"], ["kgx"], ["x-terminal-emulator"]],
   code: [["code"], ["codium"]],
   vscode: [["code"], ["codium"]],
   "vs code": [["code"], ["codium"]],
@@ -61,33 +79,76 @@ const linuxApps = {
   word: [["libreoffice", "--writer"]],
   excel: [["libreoffice", "--calc"]],
   libreoffice: [["libreoffice"]],
-  antigravity: [["x-terminal-emulator", "-e", "agy"], ["gnome-terminal", "--", "agy"], ["xdg-open", "https://antigravity.google/"]],
-  agy: [["x-terminal-emulator", "-e", "agy"], ["gnome-terminal", "--", "agy"]],
+  antigravity: [["x-terminal-emulator", "-e", "agy"], ["kgx", "--", "agy"], ["gnome-terminal", "--", "agy"], ["xdg-open", "https://antigravity.google/"]],
+  agy: [["x-terminal-emulator", "-e", "agy"], ["kgx", "--", "agy"], ["gnome-terminal", "--", "agy"]],
 };
 
-function spawnStarted(command, args) {
+function resolveCandidates(name) {
+  const raw = String(name || "").trim();
+  const key = raw.toLowerCase();
+  if (!raw) return { empty: true, candidates: [] };
+  const entry = linuxApps[key];
+  if (typeof entry === "function") return { empty: false, candidates: entry() };
+  if (Array.isArray(entry)) return { empty: false, candidates: entry };
+  return { empty: false, candidates: /^[\w./-]+$/.test(raw) ? [[raw]] : [] };
+}
+
+function defaultSpawnStarted(command, args) {
   return new Promise((resolve) => {
     let child;
     try { child = spawn(command, args, { detached: true, stdio: "ignore" }); }
     catch (err) { resolve({ ok: false, code: err.code || "spawn" }); return; }
     child.once("error", (err) => resolve({ ok: false, code: err.code || "spawn" }));
-    child.once("spawn", () => { child.unref(); resolve({ ok: true }); });
+    child.once("spawn", () => { child.unref(); resolve({ ok: true, pid: child.pid }); });
   });
 }
 
-async function launchLinux(name) {
-  const raw = String(name || "").trim();
-  const key = raw.toLowerCase();
-  if (!raw) return "err:empty";
-  // Unknown input is a single executable name or path, never a command line or shell.
-  const candidates = linuxApps[key] || (/^[\w./-]+$/.test(raw) ? [[raw]] : []);
-  if (!candidates.length) return "err:unknown";
-  for (const [command, ...args] of candidates) {
-    const result = await spawnStarted(command, args);
-    if (result.ok) return "ok";
-    if (result.code !== "ENOENT") return `err:${result.code}`;
+async function launchLinuxDetailed(name, opts = {}) {
+  const { empty, candidates } = resolveCandidates(name);
+  if (empty) {
+    return { ok: false, status: "FAILED", channel: "desktop-local", error: "err:empty", detail: "Podaj nazwę programu lub ścieżkę." };
   }
-  return "err:not-found";
+  if (!candidates.length) {
+    return { ok: false, status: "FAILED", channel: "desktop-local", error: "err:unknown", detail: `Nieobsługiwana nazwa programu: ${String(name || "").trim()}` };
+  }
+  const spawner = opts.spawnStarted || defaultSpawnStarted;
+  for (const [command, ...args] of candidates) {
+    const result = await spawner(command, args);
+    if (result.ok) {
+      return {
+        ok: true,
+        status: "UNVERIFIED",
+        channel: "desktop-local",
+        command,
+        args,
+        pid: result.pid,
+        detail: `Uruchomiono proces ${command} (samo uruchomienie procesu nie gwarantuje jeszcze widocznego okna).`,
+      };
+    }
+    if (result.code !== "ENOENT") {
+      return {
+        ok: false,
+        status: "FAILED",
+        channel: "desktop-local",
+        command,
+        args,
+        error: `err:${result.code}`,
+        detail: `Nie udało się uruchomić ${command}: ${result.code}`,
+      };
+    }
+  }
+  return {
+    ok: false,
+    status: "UNAVAILABLE",
+    channel: "desktop-local",
+    error: "err:not-found",
+    detail: `Brak zainstalowanego programu (${candidates.map((c) => c[0]).join(", ")}).`,
+  };
 }
 
-module.exports = { launchLinux };
+async function launchLinux(name, opts = {}) {
+  const res = await launchLinuxDetailed(name, opts);
+  return res.ok ? "ok" : (res.error || "err:not-found");
+}
+
+module.exports = { launchLinux, launchLinuxDetailed, resolveCandidates };

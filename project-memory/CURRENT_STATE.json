@@ -1,24 +1,51 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-09T07:25:15.028Z",
+  "generatedAt": "2026-12-09T12:44:21.631Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "bf7c0af06359015754eeb448eb13a2e959ea6678",
-    "shortCommit": "bf7c0af",
-    "branch": "feat/jarvis-dual-cortex-qwen",
+    "commit": "cbc9ab257c8b0fe4175b09e5383196eb22c5ca46",
+    "shortCommit": "cbc9ab2",
+    "branch": "fix/true-desktop-autonomy-v61",
     "dirty": true,
     "changes": [
-      "M project-memory/CURRENT_STATE.json",
-      " M project-memory/CURRENT_STATE.md",
-      " M project-memory/reports/build.json",
-      " M project-memory/reports/lint.json",
-      " M project-memory/reports/secret-scan.json",
-      " M project-memory/reports/test.json",
-      "?? project-memory/decisions/ADR-0021-gemini-live-qwen38-dual-cortex.md",
-      "?? project-memory/events/20261209T072514766Z-antigravity-jarvis-v6-dual-cortex-qwen.json"
+      "M  electron/desktop-doctor.cjs",
+      "M  electron/desktop-pilot.cjs",
+      "M  electron/launch-app.cjs",
+      "A  electron/linux-files.cjs",
+      "M  electron/linux-system.cjs",
+      "M  electron/main.cjs",
+      "M  electron/preload.cjs",
+      "M  live-voice/dual-cortex/android-bridge.mjs",
+      "M  live-voice/dual-cortex/executor.mjs",
+      "M  live-voice/dual-cortex/ubuntu-driver.mjs",
+      "MM project-memory/CURRENT_STATE.json",
+      "MM project-memory/CURRENT_STATE.md",
+      "AD project-memory/events/20261209T123405753Z-antigravity-true-desktop-autonomy-v61.json",
+      "MM project-memory/reports/build.json",
+      "MM project-memory/reports/lint.json",
+      "MM project-memory/reports/secret-scan.json",
+      "MM project-memory/reports/test.json",
+      "A  scripts/jarvis-gnome-bridge/README.md",
+      "A  scripts/jarvis-gnome-bridge/extension.js",
+      "A  scripts/jarvis-gnome-bridge/install.sh",
+      "A  scripts/jarvis-gnome-bridge/metadata.json",
+      "M  src/components/LiveOverlay.tsx",
+      "M  src/lib/desktop.ts",
+      "A  src/lib/desktopExecutionContract.ts",
+      "M  src/lib/errorDoctor.ts",
+      "M  src/lib/liveVoice.ts",
+      "M  src/lib/permissions.ts",
+      "M  src/lib/providers/ollama.ts",
+      "M  src/lib/research.ts",
+      "M  src/lib/toolSelector.ts",
+      "M  src/lib/tools.ts",
+      "A  tests/trueDesktopAutonomyAudit.test.ts",
+      "?? .jarvis/logs/mcp.jsonl",
+      "?? JARVIS_V6_DEPLOYMENT_REPORT.md",
+      "?? project-memory/events/20261209T124421368Z-antigravity-true-desktop-autonomy-v61.json"
     ],
-    "worktreeFingerprint": "745fc900a62e7a492d13e09b51a040e165f2dc5323b705b5f5231e197110b722"
+    "worktreeFingerprint": "a144a9ce514ed717f2775d1fd5b08c1a1f2d69bf9a5cf51dbac2a419e3ad5515"
   },
   "repository": {
     "status": "OK",
@@ -40,15 +67,15 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 445
+      "files": 446
     },
     {
       "dir": "src/lib",
-      "files": 375
+      "files": 376
     },
     {
       "dir": "project-memory",
-      "files": 133
+      "files": 136
     },
     {
       "dir": "src/components",
@@ -64,14 +91,14 @@
     },
     {
       "dir": "scripts",
-      "files": 39
-    },
-    {
-      "dir": "(root)",
-      "files": 29
+      "files": 43
     },
     {
       "dir": "electron",
+      "files": 30
+    },
+    {
+      "dir": "(root)",
       "files": 29
     },
     {
@@ -257,6 +284,8 @@
       "desktop_cursor_move",
       "desktop_diagnose",
       "desktop_drag",
+      "desktop_files_list",
+      "desktop_files_search",
       "desktop_foveated_inspect",
       "desktop_hotkey",
       "desktop_launch_app",
@@ -265,6 +294,7 @@
       "desktop_omni_task",
       "desktop_open",
       "desktop_power",
+      "desktop_screen_inspect",
       "desktop_scroll",
       "desktop_sentinel_start",
       "desktop_sentinel_stop",
@@ -274,6 +304,7 @@
       "desktop_visual_locate",
       "desktop_volume",
       "desktop_window_focus",
+      "desktop_window_manage",
       "desktop_windows_list",
       "dev_codec_inspector",
       "diagnose_and_fix_error",
@@ -521,6 +552,16 @@
   ],
   "recentCommits": [
     {
+      "hash": "cbc9ab2",
+      "date": "2026-12-09T08:45:41+01:00",
+      "subject": "Merge pull request #24 from Talent620/feat/jarvis-dual-cortex-qwen"
+    },
+    {
+      "hash": "87ad07f",
+      "date": "2026-12-09T07:25:25Z",
+      "subject": "chore(memory): record jarvis-v6-dual-cortex-qwen verification & ADR-0021"
+    },
+    {
       "hash": "bf7c0af",
       "date": "2026-12-09T07:15:24Z",
       "subject": "fix(security,live,tests): CaMeL quarantine, TurnExecutionScope, LiveOverlay UI, 3 suites & docs"
@@ -559,25 +600,15 @@
       "hash": "0015717",
       "date": "2026-12-08T14:42:55+01:00",
       "subject": "Merge pull request #20 from Talent620/feat/modal-first-always-ready-autonomy-v540"
-    },
-    {
-      "hash": "c3e9643",
-      "date": "2026-12-08T13:38:10Z",
-      "subject": "chore(memory): record voiceLoop fix and full v5.4.0 verification"
-    },
-    {
-      "hash": "39a9684",
-      "date": "2026-12-08T13:29:22Z",
-      "subject": "fix(voice,tests): synchronous resume-intent check in voiceLoop & harden CI Chromium CDP startup"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-09T07:15:38.009Z",
-      "commit": "bf7c0af06359015754eeb448eb13a2e959ea6678",
-      "logPath": "project-memory/reports/logs/secret-scan-20261209T071537Z.log",
+      "finishedAt": "2026-12-09T12:35:00.431Z",
+      "commit": "cbc9ab257c8b0fe4175b09e5383196eb22c5ca46",
+      "logPath": "project-memory/reports/logs/secret-scan-20261209T123459Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
@@ -588,9 +619,9 @@
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-09T07:16:22.451Z",
-      "commit": "bf7c0af06359015754eeb448eb13a2e959ea6678",
-      "logPath": "project-memory/reports/logs/lint-20261209T071538Z.log",
+      "finishedAt": "2026-12-09T12:35:34.827Z",
+      "commit": "cbc9ab257c8b0fe4175b09e5383196eb22c5ca46",
+      "logPath": "project-memory/reports/logs/lint-20261209T123500Z.log",
       "summary": {
         "problems": "✖ 1 problem (0 errors, 1 warning)"
       },
@@ -601,12 +632,12 @@
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-09T07:24:01.955Z",
-      "commit": "bf7c0af06359015754eeb448eb13a2e959ea6678",
-      "logPath": "project-memory/reports/logs/test-20261209T071622Z.log",
+      "finishedAt": "2026-12-09T12:44:11.810Z",
+      "commit": "cbc9ab257c8b0fe4175b09e5383196eb22c5ca46",
+      "logPath": "project-memory/reports/logs/test-20261209T123642Z.log",
       "summary": {
-        "testFiles": "Test Files  439 passed (439)",
-        "tests": "Tests  3730 passed (3730)"
+        "testFiles": "Test Files  440 passed (440)",
+        "tests": "Tests  3745 passed (3745)"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -615,11 +646,11 @@
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-09T07:25:01.941Z",
-      "commit": "bf7c0af06359015754eeb448eb13a2e959ea6678",
-      "logPath": "project-memory/reports/logs/build-20261209T072402Z.log",
+      "finishedAt": "2026-12-09T12:36:35.443Z",
+      "commit": "cbc9ab257c8b0fe4175b09e5383196eb22c5ca46",
+      "logPath": "project-memory/reports/logs/build-20261209T123534Z.log",
       "summary": {
-        "built": "built in 19.34s"
+        "built": "built in 19.49s"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -780,10 +811,18 @@
     ]
   },
   "events": {
-    "total": 102,
-    "valid": 102,
+    "total": 103,
+    "valid": 103,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261209T124421368Z-antigravity-true-desktop-autonomy-v61.json",
+        "timestamp": "2026-12-09T12:44:21.368Z",
+        "agent": "antigravity",
+        "taskId": "true-desktop-autonomy-v61",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Przejrzeć i scalić PR, a następnie wykonać fizyczną weryfikację na realnym pulpicie Ubuntu Wayland/GNOME (mikrofon, XDG Portal ScreenCast, PipeWire, opcjonalny JARVIS GNOME Bridge)."
+      },
       {
         "file": "project-memory/events/20261209T072514766Z-antigravity-jarvis-v6-dual-cortex-qwen.json",
         "timestamp": "2026-12-09T07:25:14.766Z",
@@ -855,20 +894,12 @@
         "taskId": "zero-touch-google-colab-kaggle-v530",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Merge PR to main and publish v5.3.0-zero-touch-sota APK and Ubuntu packages"
-      },
-      {
-        "file": "project-memory/events/20261207T225303415Z-antigravity-zero-touch-ai-gateway.json",
-        "timestamp": "2026-12-07T22:53:03.415Z",
-        "agent": "antigravity",
-        "taskId": "zero-touch-ai-gateway",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Podpięcie lokalnego pliku .env wg .env.example na stacji roboczej oraz uruchomienie colab_autopilot_node.py w sesji Google Colab GPU."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261209T072514766Z-antigravity-jarvis-v6-dual-cortex-qwen.json",
-    "text": "Recenzja PR i wykonanie scripts/qwen38_gpu_selftest.py na fizycznym GPU Colab L4/A100"
+    "from": "project-memory/events/20261209T124421368Z-antigravity-true-desktop-autonomy-v61.json",
+    "text": "Przejrzeć i scalić PR, a następnie wykonać fizyczną weryfikację na realnym pulpicie Ubuntu Wayland/GNOME (mikrofon, XDG Portal ScreenCast, PipeWire, opcjonalny JARVIS GNOME Bridge)."
   },
   "decisions": [
     {
@@ -978,5 +1009,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "fa74e771554f16f13b950c942425f38b4b3693f2291b700d8efcac24728ca779"
+  "integrity": "57dc7053c94338bfeb7a1230337cfd19639366819f265cc3d081e56ed74870bf"
 }

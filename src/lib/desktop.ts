@@ -49,6 +49,39 @@ export interface JarvisDesktop {
   launch(appName: string): Promise<string>;
   power(action: string): Promise<string>;
   volume(action: string): Promise<string>;
+  volumeControl?(payload: { action: string; value?: number }): Promise<{
+    ok: boolean;
+    status?: string;
+    channel?: string;
+    action?: string;
+    backend?: string;
+    percent?: number | null;
+    muted?: boolean | null;
+    verified?: boolean;
+    detail?: string;
+    error?: string;
+  }>;
+  listLocalFiles?(payload: { path?: string; onlyDirs?: boolean; pattern?: string; sortBy?: "name" | "mtime"; limit?: number }): Promise<{
+    ok: boolean;
+    status?: string;
+    channel?: string;
+    resolvedPath?: string;
+    entries?: Array<{ name: string; type: "directory" | "file"; sizeBytes?: number; mtimeIso?: string }>;
+    totalCount?: number;
+    truncated?: boolean;
+    error?: string;
+  }>;
+  searchLocalFiles?(payload: { path?: string; query: string; onlyDirs?: boolean; maxDepth?: number; limit?: number }): Promise<{
+    ok: boolean;
+    status?: string;
+    channel?: string;
+    rootPath?: string;
+    query?: string;
+    matches?: Array<{ name: string; relPath: string; fullPath: string; type: "directory" | "file" }>;
+    scannedDirs?: number;
+    truncated?: boolean;
+    error?: string;
+  }>;
   media(action: string): Promise<string>;
   screenshot(): Promise<string>;
   notify(title: string, body: string): Promise<string>;
@@ -174,6 +207,9 @@ export interface JarvisDesktop {
   pilotDrag?(payload: { x1: number; y1: number; x2: number; y2: number }): Promise<{ ok: boolean; error?: string }>;
   pilotWindows?(): Promise<{ ok: boolean; windows?: { id: string; title: string }[]; error?: string }>;
   pilotFocus?(query: string): Promise<{ ok: boolean; window?: { id: string; title: string }; error?: string }>;
+  pilotMonitors?(): Promise<{ ok: boolean; status?: string; backend?: string; monitors?: Array<{ index: number; primary?: boolean; name: string; x: number; y: number; width: number; height: number }>; error?: string }>;
+  pilotManageWindow?(payload: { action: string; query?: string; monitor?: string | number; workspace?: number }): Promise<{ ok: boolean; status?: string; action?: string; backend?: string; verified?: boolean; window?: { id: string | number; title: string }; detail?: string; error?: string }>;
+  pilotSwitchWorkspace?(payload: { target: number | "next" | "prev" }): Promise<{ ok: boolean; status?: string; backend?: string; workspace?: number; total?: number; verified?: boolean; detail?: string; error?: string }>;
   pilotTypeUnicode?(text: string): Promise<{ ok: boolean; chars?: number; error?: string }>;
   pilotHotkey?(combo: string): Promise<{ ok: boolean; combo?: string; error?: string }>;
   pilotAbort?(): Promise<{ ok: boolean; seq?: number }>;
@@ -345,10 +381,25 @@ export async function powerPc(action: string): Promise<string> {
   return `Nie udało się wykonać akcji „${a}" (${r}).`;
 }
 
-export async function volumePc(action: string): Promise<string> {
+export async function volumePc(action: string, value?: number): Promise<string> {
   const d = desktop();
   if (!d) return NOT_DESKTOP;
   const a = action.toLowerCase().trim();
+  if (d.volumeControl) {
+    const res = await d.volumeControl({ action: a, value }).catch((e) => ({ ok: false, status: "FAILED", error: String(e) }));
+    const resObj = res as { ok?: boolean; status?: string; backend?: string; percent?: number | null; muted?: boolean | null; verified?: boolean; detail?: string; error?: string };
+    if (resObj.ok) {
+      const pctText = typeof resObj.percent === "number" ? `${resObj.percent}%` : "";
+      const muteText = resObj.muted ? " [WYCISZONO]" : "";
+      const tag = resObj.verified ? "[SUCCESS][desktop-local]" : "[UNVERIFIED][desktop-local]";
+      if (a === "get" || a === "status") {
+        return `${tag} Głośność systemu: ${pctText || "nieznana"}${muteText}${resObj.backend ? ` (${resObj.backend})` : ""}.`;
+      }
+      return `${tag} Głośność (${a})${pctText ? `: ${pctText}` : ""}${muteText}${resObj.backend ? ` (${resObj.backend})` : ""}.`;
+    }
+    const st = resObj.status === "UNAVAILABLE" ? "UNAVAILABLE" : "FAILED";
+    return `[${st}][desktop-local] ${resObj.error || "Nie udało się zmienić głośności."}`;
+  }
   const r = await d.volume(a).catch((e) => `err:${e}`);
   if (r === "ok") return a === "mute" ? "Przełączam wyciszenie." : a === "up" ? "Głośniej." : a === "down" ? "Ciszej." : `Głośność ustawiona (${a}).`;
   if (r === "err:unsupported") return "Sterowanie głośnością jest dostępne tylko na desktopie (Linux / Windows).";
@@ -391,7 +442,11 @@ export async function captureScreen(): Promise<{ data: string; mediaType: string
 
 function linuxInputError(r: string): string | null {
   const labels: Record<string, string> = {
-    "err:linux-session": "Sterowanie klawiaturą wymaga sesji X11. Sesja Wayland wymaga portalu i zgody systemowej; ta funkcja nie jest tu jeszcze dostępna.",
+    "err:linux-session": "Starsza ścieżka X11 nie obsługuje sesji Wayland — użyj OMNI-PILOT (`desktop_type` / `desktop_hotkey` z XDG RemoteDesktop Portal, `ydotool` lub `wtype`).",
+    "err:wayland-portal-permission": "System Wayland wymaga zgody w oknie XDG Desktop Portal (ScreenCast / PipeWire) na dostęp do ekranu.",
+    "err:wayland-window-move-unavailable": "Wayland izoluje przemieszczanie obcych okien; zainstaluj rozszerzenie `scripts/jarvis-gnome-bridge/install.sh` lub opcjonalnie użyj X11.",
+    "err:wayland-workspace-unavailable": "Przełączanie obszarów roboczych na Wayland wymaga rozszerzenia `scripts/jarvis-gnome-bridge/install.sh` lub sesji X11.",
+    "err:wayland-window-list": "Odczyt okien na Wayland wymaga AT-SPI2 (`python3-gi`, `gir1.2-atspi-2.0`) lub rozszerzenia JARVIS GNOME Bridge.",
     "err:linux-window-required": "Podaj fragment tytułu aktywnego okna docelowego.",
     "err:linux-window-mismatch": "Aktywne okno nie odpowiada wskazanemu tytułowi lub fokus się zmienił. Nie wysłano zdarzenia.",
     "err:linux-no-window": "Nie udało się ustalić aktywnego okna.",
@@ -399,7 +454,7 @@ function linuxInputError(r: string): string | null {
     "err:linux-text-unsupported": "Wpisywanie X11 obsługuje obecnie tylko zwykły tekst ASCII do 2000 znaków.",
     "err:linux-pointer-mismatch": "Wskaźnik nie znajduje się nad wskazanym aktywnym oknem. Nie kliknięto.",
     "err:linux-coordinates": "Nieprawidłowe współrzędne albo punkt poza aktywnym oknem. Nie kliknięto.",
-    "err:linux-input-failed": "Nie udało się wysłać zdarzenia klawiatury do okna X11.",
+    "err:linux-input-failed": "Nie udało się wysłać zdarzenia klawiatury do okna.",
   };
   return labels[r] || null;
 }
@@ -514,7 +569,10 @@ export interface DetailedScreenshot {
 
 export function formatPilotError(code?: string): string {
   const c = String(code || "");
-  if (c === "err:wayland-ydotool-missing") return "Na sesji Wayland zainstaluj ydotool (sudo apt install ydotool && sudo systemctl enable --now ydotoold) albo przełącz sesję na X11.";
+  if (c === "err:wayland-ydotool-missing") return "Na sesji Wayland zainstaluj ydotool (sudo apt install -y ydotool ydotoold && sudo systemctl enable --now ydotoold) lub włącz portal XDG RemoteDesktop.";
+  if (c === "err:wayland-portal-permission") return "Wayland: system wymaga zgody XDG Desktop Portal (ScreenCast / PipeWire) w oknie systemowym.";
+  if (c === "err:wayland-window-move-unavailable") return "Wayland izoluje przemieszczanie obcych okien; zainstaluj rozszerzenie `scripts/jarvis-gnome-bridge/install.sh` lub opcjonalnie użyj X11.";
+  if (c === "err:wayland-workspace-unavailable") return "Przełączanie obszarów roboczych na Wayland wymaga rozszerzenia `scripts/jarvis-gnome-bridge/install.sh` lub X11.";
   if (c === "err:linux-xdotool-missing") return "Brak xdotool — zainstaluj: sudo apt install -y xdotool wmctrl.";
   if (c === "err:window-not-found") return "Nie znaleziono otwartego okna pasującego do tej nazwy.";
   if (c === "err:aborted") return "Przerwano sterowanie pulpitem.";
@@ -1013,5 +1071,181 @@ export function subscribeAntigravityK53Exit(cb: (ev: AntigravityK53RunResult) =>
   return b.onAgyExit(cb);
 }
 
+// === Rozszerzone funkcje desktop_local (pliki $HOME/XDG, okna/obszary robocze, uczciwy podgląd pulpitu) ===
 
+export async function listLocalFilesOnPc(opts: {
+  path?: string;
+  onlyDirs?: boolean;
+  pattern?: string;
+  sortBy?: "name" | "mtime";
+  limit?: number;
+} = {}): Promise<string> {
+  const d = desktop();
+  if (!d) return NOT_DESKTOP;
+  if (!d.listLocalFiles) {
+    return "[UNAVAILABLE][desktop-local] Przeglądanie lokalnych katalogów wymaga aktualnego mostka Electron desktop.";
+  }
+  type ListLocalRes = Awaited<ReturnType<NonNullable<JarvisDesktop["listLocalFiles"]>>>;
+  const r: ListLocalRes = await d
+    .listLocalFiles(opts)
+    .catch((e): ListLocalRes => ({ ok: false, status: "FAILED", error: String(e) }));
+  if (!r.ok) {
+    const st = r.status || "FAILED";
+    return `[${st}][desktop-local] ${r.error || "Nie udało się odczytać lokalnego katalogu."}`;
+  }
+  const entries = r.entries || [];
+  if (!entries.length) {
+    return `[SUCCESS][desktop-local] Katalog ${r.resolvedPath || opts.path || "~"} jest pusty (lub brak pasujących wpisów).`;
+  }
+  const lines = entries.map((e) => {
+    const kind = e.type === "directory" ? "[DIR]" : "[FILE]";
+    return `${kind} ${e.name}`;
+  });
+  const trunc = r.truncated ? `\n… pokazano ${entries.length} z ${r.totalCount}` : "";
+  return `[SUCCESS][desktop-local] Katalog: ${r.resolvedPath} (${entries.length} wpisów):\n${lines.join("\n")}${trunc}`;
+}
+
+export async function searchLocalFilesOnPc(opts: {
+  query: string;
+  path?: string;
+  onlyDirs?: boolean;
+  maxDepth?: number;
+  limit?: number;
+}): Promise<string> {
+  const d = desktop();
+  if (!d) return NOT_DESKTOP;
+  if (!d.searchLocalFiles) {
+    return "[UNAVAILABLE][desktop-local] Wyszukiwanie lokalnych plików wymaga aktualnego mostka Electron desktop.";
+  }
+  type SearchLocalRes = Awaited<ReturnType<NonNullable<JarvisDesktop["searchLocalFiles"]>>>;
+  const r: SearchLocalRes = await d
+    .searchLocalFiles(opts)
+    .catch((e): SearchLocalRes => ({ ok: false, status: "FAILED", error: String(e) }));
+  if (!r.ok) {
+    const st = r.status || "FAILED";
+    return `[${st}][desktop-local] ${r.error || "Nie udało się przeszukać lokalnych plików."}`;
+  }
+  const matches = r.matches || [];
+  if (!matches.length) {
+    return `[SUCCESS][desktop-local] Brak wyników dla „${opts.query}” w ${r.rootPath || "~"} (przeskanowano katalogów: ${r.scannedDirs ?? 0}).`;
+  }
+  const lines = matches.map((m) => `${m.type === "directory" ? "[DIR]" : "[FILE]"} ${m.relPath} (${m.fullPath})`);
+  return `[SUCCESS][desktop-local] Wyniki wyszukiwania „${opts.query}” w ${r.rootPath} (${matches.length}):\n${lines.join("\n")}${r.truncated ? "\n… osiągnięto limit wyników" : ""}`;
+}
+
+export async function manageWindowOnPc(payload: {
+  action: "focus" | "move_monitor" | "move_workspace" | "minimize" | "maximize" | "restore";
+  query: string;
+  monitor?: string | number;
+  workspace?: number;
+}): Promise<string> {
+  const d = desktop();
+  if (!d) return NOT_DESKTOP;
+  if (!d.pilotManageWindow) {
+    if (payload.action === "focus") {
+      const f = await focusWindowOnPc(payload.query);
+      return `${f.ok ? "[SUCCESS]" : "[FAILED]"}[desktop-local] ${f.message}`;
+    }
+    return "[UNAVAILABLE][desktop-local] Przenoszenie i zmiana stanu okien wymagają aktualnego mostka OMNI-PILOT.";
+  }
+  const r = await d
+    .pilotManageWindow(payload)
+    .catch((e) => ({ ok: false, status: "FAILED", error: String(e) }));
+  const rObj = r as { ok?: boolean; status?: string; backend?: string; verified?: boolean; window?: { title?: string }; detail?: string; error?: string };
+  if (rObj.ok) {
+    const st = rObj.status || (rObj.verified ? "SUCCESS" : "UNVERIFIED");
+    return `[${st}][desktop-local] Akcja okna (${payload.action}) dla „${rObj.window?.title || payload.query}”${rObj.backend ? ` [${rObj.backend}]` : ""}.`;
+  }
+  const errMsg = rObj.detail || formatPilotError(rObj.error);
+  const st = rObj.status || (rObj.error && rObj.error.indexOf("wayland") >= 0 ? "UNAVAILABLE" : "FAILED");
+  return `[${st}][desktop-local] ${errMsg}`;
+}
+
+export async function switchWorkspaceOnPc(target: number | "next" | "prev"): Promise<string> {
+  const d = desktop();
+  if (!d) return NOT_DESKTOP;
+  if (!d.pilotSwitchWorkspace) {
+    return "[UNAVAILABLE][desktop-local] Przełączanie obszarów roboczych wymaga aktualnego mostka OMNI-PILOT.";
+  }
+  const r = await d
+    .pilotSwitchWorkspace({ target })
+    .catch((e) => ({ ok: false, status: "FAILED", error: String(e) }));
+  const rObj = r as { ok?: boolean; status?: string; backend?: string; workspace?: number; verified?: boolean; detail?: string; error?: string };
+  if (rObj.ok) {
+    const st = rObj.status || (rObj.verified ? "SUCCESS" : "UNVERIFIED");
+    return `[${st}][desktop-local] Aktywny obszar roboczy: #${(rObj.workspace ?? 0) + 1}${rObj.backend ? ` [${rObj.backend}]` : ""}.`;
+  }
+  const st = rObj.status || "UNAVAILABLE";
+  return `[${st}][desktop-local] ${rObj.detail || formatPilotError(rObj.error)}`;
+}
+
+export async function inspectDesktopScreenOnPc(includeUiTree = true): Promise<string> {
+  const d = desktop();
+  if (!d) return NOT_DESKTOP;
+
+  let shotErr = "";
+  let shotInfo: DetailedScreenshot | null = null;
+  if (d.screenshotDetailed) {
+    const raw = await d.screenshotDetailed().catch((e) => ({ ok: false as const, error: String(e) }));
+    if (raw.ok && "data" in raw && raw.data) {
+      shotInfo = {
+        data: raw.data,
+        mediaType: raw.mediaType || "image/png",
+        width: raw.width || 1440,
+        height: raw.height || 810,
+        screenWidth: raw.screenWidth || 1920,
+        screenHeight: raw.screenHeight || 1080,
+        cursorX: raw.cursorX ?? 0,
+        cursorY: raw.cursorY ?? 0,
+      };
+    } else {
+      shotErr = String((raw as { error?: string }).error || "");
+    }
+  } else {
+    const fb = await d.screenshot().catch((e) => `err:${e}`);
+    if (fb && !fb.startsWith("err")) {
+      shotInfo = { data: fb, mediaType: "image/png", width: 1600, height: 900, screenWidth: 1920, screenHeight: 1080, cursorX: 0, cursorY: 0 };
+    } else {
+      shotErr = String(fb || "");
+    }
+  }
+
+  const wins = await listWindowsOnPc();
+  const active = await activeWindowOnPc();
+  let uiSnippet = "";
+  if (includeUiTree && d.pilotUiTree) {
+    const tree = await queryUiTreeOnPc(25);
+    if (tree.ok && tree.nodes.length > 0) {
+      uiSnippet = `Elementy UI (${tree.nodes.length}): ${tree.nodes.slice(0, 10).map((n) => `[${n.role}] ${n.name}`).join(", ")}`;
+    }
+  }
+
+  if (shotInfo) {
+    const parts = [
+      `[SUCCESS][desktop-local] Przechwycono aktualny pulpit (${shotInfo.screenWidth}x${shotInfo.screenHeight}, kursor: ${shotInfo.cursorX},${shotInfo.cursorY}).`,
+      active,
+      wins.ok && wins.windows.length ? `Widoczne okna (${wins.windows.length}): ${wins.windows.slice(0, 6).map((w) => w.title).join(" | ")}` : "",
+      uiSnippet,
+    ].filter(Boolean);
+    return parts.join("\n");
+  }
+
+  if (shotErr === "err:wayland-portal-permission") {
+    return [
+      `[PERMISSION_REQUIRED][desktop-local] Wayland: system wymaga zatwierdzenia okna XDG Desktop Portal (ScreenCast / PipeWire), aby przechwycić obraz pulpitu.`,
+      wins.ok && wins.windows.length ? `Częściowy odczyt okien bez zrzutu: ${wins.windows.slice(0, 6).map((w) => w.title).join(" | ")}` : "",
+      uiSnippet,
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
+
+  return [
+    `[UNAVAILABLE][desktop-local] Nie udało się przechwycić obrazu pulpitu (${formatPilotError(shotErr)}). Kanał desktop-local (nie dotyczy ADB telefonu).`,
+    wins.ok && wins.windows.length ? `Dostępne okna: ${wins.windows.slice(0, 6).map((w) => w.title).join(" | ")}` : "",
+    uiSnippet,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
 

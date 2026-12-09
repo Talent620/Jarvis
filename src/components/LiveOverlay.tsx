@@ -10,7 +10,8 @@ import { toolDefs, runTool } from "../lib/tools";
 import { getAutonomyProfile, isAutoAllowedByAutonomy, isHardRiskGuardBlocked, riskOf } from "../lib/permissions";
 import { ConversationLoop, type LoopState } from "../lib/voiceLoop";
 import { systemPrompt, resolveProvider, hasUsableBrain } from "../lib/brain";
-import { isDesktop } from "../lib/desktop";
+import { desktop, isDesktop } from "../lib/desktop";
+import { buildLiveDesktopCapabilityPrompt } from "../lib/desktopExecutionContract";
 import { assessDesktopActionRisk } from "../lib/omniVision";
 import { abortOmniPilot, getOmniHudState } from "../lib/omniPilot";
 import { fetchTimeout } from "../lib/http";
@@ -875,13 +876,24 @@ export default function LiveOverlay({
           (getAutonomyProfile() === "UNRESTRICTED" || getAutonomyProfile() === "FULL") && !store.settings.requireConsentAlways
             ? "\n\nTRYB PEŁNYCH UPRAWNIEŃ AKTYWNY: gdy użytkownik prosi o wykonanie akcji (SMS, telefon, pulpit, system, pliki, przeglądarka, nawigacja, kalendarz, smart home lub e-mail), wywołaj narzędzie OD RAZU bez wcześniejszego dopytywania, a potem potwierdź krótko wynik (np. „Zrobione”). Zablokowane pozostają wyłącznie pola haseł i numery alarmowe."
             : "";
+        let desktopCapabilitiesHint = "";
+        const deskBridge = desktop();
+        if (isDesktop() && deskBridge?.desktopDiagnose) {
+          const diag = await Promise.race([
+            deskBridge.desktopDiagnose().catch(() => null),
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 400)),
+          ]);
+          if (genRef.current !== myGen) return;
+          const capText = buildLiveDesktopCapabilityPrompt(diag);
+          if (capText) desktopCapabilitiesHint = `\n\n${capText}`;
+        }
         const useNative = !nativeFailed.current;
         reachedLive.current = false;
         geminiAstTurnRef.current = null;
         geminiUserTurnRef.current = null;
         const session = new LiveSession(
           activeGemKey,
-          `${systemPrompt({ mem0Block, voiceMode: true, compactLocal: true })}\n\n${LIVE_VOICE_STYLE}${fullAutonomyHint}${popupAcceptHint}\n\n${currentLoopPrompt()}`,
+          `${systemPrompt({ mem0Block, voiceMode: true, compactLocal: true })}\n\n${LIVE_VOICE_STYLE}${desktopCapabilitiesHint}${fullAutonomyHint}${popupAcceptHint}\n\n${currentLoopPrompt()}`,
           (s, d) => {
             if (genRef.current !== myGen) return;
             if (s === "listening") {

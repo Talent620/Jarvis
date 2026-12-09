@@ -32,6 +32,7 @@ import {
   launchApp, openOnPc, powerPc, volumePc, mediaPc, typeText, clickOnPc, activeWindowOnPc,
   hotkey as desktopHotkey, moveCursorOnPc, mouseActionOnPc, scrollOnPc, dragOnPc, listWindowsOnPc, focusWindowOnPc,
   queryUiTreeOnPc, diagnoseDesktopOnPc,
+  listLocalFilesOnPc, searchLocalFilesOnPc, manageWindowOnPc, switchWorkspaceOnPc, inspectDesktopScreenOnPc,
 } from "./desktop";
 import { PROVIDER_LIST, PROVIDERS } from "./providers/registry";
 import { primaryKey } from "./keys";
@@ -500,13 +501,17 @@ const tools: Tool[] = [
   {
     def: {
       name: "desktop_volume",
-      description: "KOMPUTER (Ubuntu/Windows): głośność systemu — up (głośniej), down (ciszej), mute (wycisz/włącz dźwięk).",
+      description:
+        "KOMPUTER (Ubuntu/Windows): sprawdź lub zmień głośność systemu — get (sprawdź poziom %), up (głośniej), down (ciszej), mute (wycisz), unmute (odcisz), set (ustaw dokładny poziom 0-100%). Zwraca zweryfikowany stan po zmianie.",
       input_schema: obj(
-        { action: { type: "string", enum: ["up", "down", "mute"], description: "Zmiana głośności" } },
+        {
+          action: { type: "string", enum: ["get", "up", "down", "mute", "unmute", "set"], description: "Akcja głośności" },
+          percent: num("Docelowy poziom 0–100% (dla action='set') lub krok 5–30% (dla up/down)"),
+        },
         ["action"],
       ),
     },
-    run: ({ action }) => volumePc(action),
+    run: ({ action, percent }) => volumePc(String(action || "get"), percent != null ? Number(percent) : undefined),
   },
   {
     def: {
@@ -692,6 +697,94 @@ const tools: Tool[] = [
   },
   {
     def: {
+      name: "desktop_files_list",
+      description:
+        "KOMPUTER (lokalny system plików Ubuntu/Linux, read-only): wylistuj foldery i pliki w $HOME lub katalogach użytkownika ('pobrane', 'dokumenty', 'pulpit', 'obrazy', 'jarvis', '~/podkatalog'). Używaj do pytań o lokalne Pobrane i foldery na komputerze (NIE do Dysku Google).",
+      input_schema: obj({
+        path: str("Ścieżka lub alias, np. 'pobrane', 'dokumenty', 'pulpit', '~' (domyślnie 'pobrane')"),
+        onlyDirs: { type: "boolean", description: "true = pokaż same podfoldery" },
+        pattern: str("Opcjonalny filtr nazwy"),
+        sortBy: { type: "string", enum: ["name", "mtime"], description: "Sortowanie: name lub mtime (najnowsze)" },
+        limit: num("Limit wpisów (domyślnie 80, max 200)"),
+      }),
+    },
+    run: ({ path, onlyDirs, pattern, sortBy, limit }) =>
+      listLocalFilesOnPc({
+        path: path ? String(path) : "pobrane",
+        onlyDirs: onlyDirs === true,
+        pattern: pattern ? String(pattern) : undefined,
+        sortBy: sortBy === "mtime" ? "mtime" : "name",
+        limit: limit != null ? Number(limit) : undefined,
+      }),
+  },
+  {
+    def: {
+      name: "desktop_files_search",
+      description:
+        "KOMPUTER (lokalny system plików Ubuntu/Linux, read-only): wyszukaj pliki lub foldery w $HOME lub podkatalogu (np. 'pobrane', '~'). Nigdy nie czyta plików sekretów ani kluczy.",
+      input_schema: obj({
+        query: str("Fragment nazwy pliku lub folderu"),
+        path: str("Katalog startowy, np. '~', 'pobrane', 'dokumenty' (domyślnie '~')"),
+        onlyDirs: { type: "boolean", description: "true = szukaj samych katalogów" },
+        maxDepth: num("Głębokość skanowania 1–3 (domyślnie 3)"),
+        limit: num("Maksymalna liczba wyników (domyślnie 25, max 50)"),
+      }, ["query"]),
+    },
+    run: ({ query, path, onlyDirs, maxDepth, limit }) =>
+      searchLocalFilesOnPc({
+        query: String(query || ""),
+        path: path ? String(path) : "~",
+        onlyDirs: onlyDirs === true,
+        maxDepth: maxDepth != null ? Number(maxDepth) : undefined,
+        limit: limit != null ? Number(limit) : undefined,
+      }),
+  },
+  {
+    def: {
+      name: "desktop_window_manage",
+      description:
+        "KOMPUTER (Ubuntu X11 / Wayland z JARVIS GNOME Bridge): przenieś okno na monitor/obszar roboczy, zmaksymalizuj/zminimalizuj/przywróć lub przełącz cały obszar roboczy (switch_workspace). Uczciwie zgłasza UNAVAILABLE na czystym Waylandzie bez mostka GNOME.",
+      input_schema: obj({
+        action: {
+          type: "string",
+          enum: ["focus", "move_monitor", "move_workspace", "minimize", "maximize", "restore", "switch_workspace"],
+          description: "Operacja na oknie lub obszarze roboczym",
+        },
+        query: str("Fragment nazwy okna (wymagane poza switch_workspace)"),
+        monitor: num("Indeks monitora (0 = główny, 1 = drugi)"),
+        workspace: num("Indeks obszaru roboczego (0, 1, 2...)"),
+        direction: { type: "string", enum: ["next", "prev"], description: "Dla switch_workspace: next lub prev" },
+      }, ["action"]),
+    },
+    run: async ({ action, query, monitor, workspace, direction }) => {
+      const act = String(action || "focus").toLowerCase().trim();
+      if (act === "switch_workspace") {
+        const tgt = direction === "next" || direction === "prev" ? direction : Number(workspace || 0);
+        return switchWorkspaceOnPc(tgt);
+      }
+      return manageWindowOnPc({
+        action: (["focus", "move_monitor", "move_workspace", "minimize", "maximize", "restore"].includes(act)
+          ? act
+          : "focus") as "focus" | "move_monitor" | "move_workspace" | "minimize" | "maximize" | "restore",
+        query: String(query || ""),
+        monitor: monitor != null ? Number(monitor) : undefined,
+        workspace: workspace != null ? Number(workspace) : undefined,
+      });
+    },
+  },
+  {
+    def: {
+      name: "desktop_screen_inspect",
+      description:
+        "KOMPUTER (Ubuntu/Windows, kanał desktop-local — NIE Android ADB): przechwytuje aktualny pulpit, odczytuje aktywne okno, listę okien oraz drzewo dostępności UI (AT-SPI2). Używaj, gdy użytkownik mówi „wyświetl pulpit”, „zobacz ekran” lub „co mam na ekranie”.",
+      input_schema: obj({
+        includeUiTree: { type: "boolean", description: "Czy dołączyć skrót elementów UI AT-SPI2 (domyślnie true)" },
+      }),
+    },
+    run: ({ includeUiTree }) => inspectDesktopScreenOnPc(includeUiTree !== false),
+  },
+  {
+    def: {
       name: "desktop_sentinel_start",
       description:
         "OMNI-FRONTIER Dual-Track Strażnik Ekranu: obserwuj ekran w tle bez blokowania rozmowy (statyczne klatki = 0 USD, limit sprawdzeń). Gdy pojawi się warunek, zapytaj użytkownika co zrobić.",
@@ -858,20 +951,27 @@ const tools: Tool[] = [
     },
     run: async ({ command }) => {
       const cmd = String(command || "").trim();
-      const { sendDualCortexCommand } = await import("./dualCortexClient");
-      const res = await sendDualCortexCommand(cmd);
-      if (res.ok) return res.result?.spokenSummary || "✅ Wykonano przez Dual-Cortex.";
-      const targetsPhone = /\b(?:android|telefon|smartfon|komork|komórk|sms\b)/i.test(cmd);
+      const targetsPhone = /\b(?:android|telefon|smartfon|komork|komórk|sms\b|whatsapp|telegram)/i.test(cmd);
       if (isDesktop() && cmd && !targetsPhone) {
         const { executeOmniVoiceCommand, runOmniAutonomousTask } = await import("./omniPilot");
         const local = await executeOmniVoiceCommand(cmd);
         if (local.handled && local.text) return local.text;
+        const { sendDualCortexCommand } = await import("./dualCortexClient");
+        const res = await sendDualCortexCommand(cmd);
+        if (res.ok) return res.result?.spokenSummary || "✅ Wykonano przez Dual-Cortex.";
         const errStr = String(res.error || res.result?.spokenSummary || "");
+        if (/\badb\b|ensure adb|urządzenia adb/i.test(errStr)) {
+          return "[UNAVAILABLE][desktop-local] Polecenie dotyczy lokalnego komputera Ubuntu — nie używam ADB telefonu; użyj bezpośrednio narzędzia desktop_* / desktop_screen_inspect / desktop_omni_task.";
+        }
         if (/(?:ECONNREFUSED|fetch|network|offline|timeout|niedostepn|niedostępn|3230)/i.test(errStr)) {
           const auto = await runOmniAutonomousTask(cmd, { maxSteps: 6 });
           return auto.text;
         }
+        return `❌ Dual-Cortex: ${errStr || "nie udało się wykonać polecenia"}`;
       }
+      const { sendDualCortexCommand } = await import("./dualCortexClient");
+      const res = await sendDualCortexCommand(cmd);
+      if (res.ok) return res.result?.spokenSummary || "✅ Wykonano przez Dual-Cortex.";
       return `❌ Dual-Cortex: ${res.error || res.result?.spokenSummary || "nie udało się wykonać polecenia"}`;
     },
   },
@@ -2340,8 +2440,9 @@ const tools: Tool[] = [
   {
     def: {
       name: "open_screen",
-      description: "Otwiera ekran/moduł aplikacji JARVIS. Używaj, gdy użytkownik prosi otwórz/pokaż/przejdź do modułu — np. Finanse, Studio Obrazów, Kreator stron, Pulpit Sprzedaży, Reklamy, Kontent, Ustawienia, Pamięć, Zadania, Tłumacz, Koszty AI, Tryb Szefa. Dzięki temu nie musi szukać zakładki.",
-      input_schema: obj({ name: str("Nazwa modułu, np. Finanse, Studio, Kreator stron, Ustawienia, Reklamy") }, ["name"]),
+      description:
+        "Otwiera wewnętrzną zakładkę/ekran aplikacji JARVIS (np. Finanse, Studio Obrazów, Kreator stron, Pulpit Sprzedaży, Reklamy, Kontent, Ustawienia, Pamięć, Zadania, Tłumacz, Koszty AI, Tryb Szefa). UWAGA: NIE służy do podglądu pulpitu systemu Ubuntu ani ekranu laptopa (do pulpitu użyj `desktop_screen_inspect`, `desktop_windows_list` lub `desktop_ui_tree`).",
+      input_schema: obj({ name: str("Nazwa modułu JARVIS, np. Finanse, Studio, Kreator stron, Ustawienia, Reklamy") }, ["name"]),
     },
     run: ({ name }) => {
       const s = resolveScreen(String(name ?? ""));

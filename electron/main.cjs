@@ -7,7 +7,8 @@ const { spawn, exec } = require("child_process");
 const os = require("os");
 const { launchLinux } = require("./launch-app.cjs");
 const { createLinuxKeyboard } = require("./linux-keyboard.cjs");
-const { linuxPower, linuxVolume, linuxMedia, detectLinuxGpu, readLinuxDistro, linuxDiagnostics, clampWindowBounds } = require("./linux-system.cjs");
+const { linuxPower, linuxVolume, linuxVolumeControl, linuxMedia, detectLinuxGpu, readLinuxDistro, linuxDiagnostics, clampWindowBounds } = require("./linux-system.cjs");
+const { resolveXdgUserDir, listLocalDir, searchLocalFiles } = require("./linux-files.cjs");
 const { createDesktopPilot } = require("./desktop-pilot.cjs");
 const { createUiTreeInspector } = require("./ui-tree.cjs");
 const { createDesktopDoctor, sweepStaleRuntimeArtifacts } = require("./desktop-doctor.cjs");
@@ -1254,9 +1255,10 @@ function registerDesktopControl() {
       return path.join(home, names[0]);
     };
     let candidate = "";
-    if (low === "pobrane" || low === "downloads") candidate = resolveNamedDir("Pobrane", "Downloads");
-    else if (low === "dokumenty" || low === "documents") candidate = resolveNamedDir("Dokumenty", "Documents");
-    else if (low === "pulpit" || low === "desktop") candidate = resolveNamedDir("Pulpit", "Desktop");
+    if (low === "pobrane" || low === "downloads") candidate = resolveXdgUserDir("DOWNLOAD", ["Pobrane", "Downloads"], { homeDir: home });
+    else if (low === "dokumenty" || low === "documents") candidate = resolveXdgUserDir("DOCUMENTS", ["Dokumenty", "Documents"], { homeDir: home });
+    else if (low === "pulpit" || low === "desktop") candidate = resolveXdgUserDir("DESKTOP", ["Pulpit", "Desktop"], { homeDir: home });
+    else if (low === "obrazy" || low === "pictures") candidate = resolveXdgUserDir("PICTURES", ["Obrazy", "Pictures"], { homeDir: home });
     else if (low === "jarvis") candidate = resolveNamedDir("Jarvis", "Talent620/Jarvis");
     else if (rawTarget === "~" || rawTarget.startsWith("~/")) candidate = path.join(home, rawTarget.slice(2));
     else if (path.isAbsolute(rawTarget)) candidate = rawTarget;
@@ -1348,6 +1350,33 @@ function registerDesktopControl() {
     return "ok";
   });
 
+  ipcMain.handle("jarvis:volume-control", async (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", channel: "desktop-local", error: "err:forbidden" };
+    const p = payload && typeof payload === "object" ? payload : {};
+    const action = String(p.action || "get").toLowerCase().trim();
+    const value = p.value;
+    if (process.platform === "linux") {
+      return linuxVolumeControl(action, value);
+    }
+    if (process.platform === "win32") {
+      const vk = { up: 175, down: 174, mute: 173 }[action];
+      if (!vk) return { ok: false, status: "UNAVAILABLE", channel: "desktop-local", error: "Na Windowsie użyj up/down/mute." };
+      pressVk(vk);
+      return { ok: true, status: "UNVERIFIED", channel: "desktop-local", action, backend: "win32-vk", verified: false, detail: `Wysłano klawisz głośności (${action}) na Windows.` };
+    }
+    return { ok: false, status: "UNAVAILABLE", channel: "desktop-local", error: "err:unsupported" };
+  });
+
+  ipcMain.handle("jarvis:local-files-list", async (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", channel: "desktop-local", error: "err:forbidden" };
+    return listLocalDir(payload && typeof payload === "object" ? payload : {});
+  });
+
+  ipcMain.handle("jarvis:local-files-search", async (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", channel: "desktop-local", error: "err:forbidden" };
+    return searchLocalFiles(payload && typeof payload === "object" ? payload : {});
+  });
+
   ipcMain.handle("jarvis:media", async (event, action) => {
     if (!isTrustedIpc(event)) return "err:forbidden";
     const a = String(action || "").toLowerCase();
@@ -1363,6 +1392,7 @@ function registerDesktopControl() {
   // Zrzut ekranu → base64 PNG (do analizy wizyjnej „co mam na ekranie?").
   ipcMain.handle("jarvis:screenshot", async (event) => {
     if (!isTrustedIpc(event)) return "err:forbidden";
+    const isWayland = process.platform === "linux" && (process.env.XDG_SESSION_TYPE === "wayland" || !!process.env.WAYLAND_DISPLAY);
     try {
       const d = screen.getPrimaryDisplay();
       const maxW = 1600;
@@ -1372,10 +1402,14 @@ function registerDesktopControl() {
         thumbnailSize: { width: Math.round(d.size.width * scale), height: Math.round(d.size.height * scale) },
       });
       const src = sources[0];
-      if (!src) return "err:no-source";
+      if (!src) return isWayland ? "err:wayland-portal-permission" : "err:no-source";
       return src.thumbnail.toPNG().toString("base64");
     } catch (e) {
-      return `err:${e && e.message ? e.message : e}`;
+      const msg = e && e.message ? e.message : String(e);
+      if (isWayland && /permission|denied|portal|screencast|pipewire|cancel/i.test(msg)) {
+        return "err:wayland-portal-permission";
+      }
+      return `err:${msg}`;
     }
   });
 
@@ -1475,6 +1509,18 @@ function registerDesktopControl() {
     if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
     return pilot.focusWindow(String(query || ""));
   });
+  ipcMain.handle("jarvis:pilot-monitors", (event) => {
+    if (!isTrustedIpc(event)) return { ok: false, monitors: [], error: "err:forbidden" };
+    return pilot.listMonitors();
+  });
+  ipcMain.handle("jarvis:pilot-manage-window", (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", error: "err:forbidden" };
+    return pilot.manageWindow(payload || {});
+  });
+  ipcMain.handle("jarvis:pilot-switch-workspace", (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", error: "err:forbidden" };
+    return pilot.switchWorkspace(payload || {});
+  });
   ipcMain.handle("jarvis:pilot-type-unicode", (event, text) => {
     if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
     return pilot.typeUnicode(String(text || ""));
@@ -1490,6 +1536,7 @@ function registerDesktopControl() {
   });
   ipcMain.handle("jarvis:screenshot-detailed", async (event) => {
     if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+    const isWayland = process.platform === "linux" && (process.env.XDG_SESSION_TYPE === "wayland" || !!process.env.WAYLAND_DISPLAY);
     try {
       const sz = getPrimaryPhysicalSize();
       const screenWidth = sz.width;
@@ -1503,7 +1550,7 @@ function registerDesktopControl() {
         thumbnailSize: { width, height },
       });
       const src = sources[0];
-      if (!src) return { ok: false, error: "err:no-source" };
+      if (!src) return { ok: false, error: isWayland ? "err:wayland-portal-permission" : "err:no-source" };
       const cur = await pilot.cursorPosition();
       return {
         ok: true,
@@ -1517,7 +1564,11 @@ function registerDesktopControl() {
         cursorY: cur.y,
       };
     } catch (e) {
-      return { ok: false, error: `err:${e && e.message ? e.message : e}` };
+      const msg = e && e.message ? e.message : String(e);
+      if (isWayland && /permission|denied|portal|screencast|pipewire|cancel/i.test(msg)) {
+        return { ok: false, error: "err:wayland-portal-permission" };
+      }
+      return { ok: false, error: `err:${msg}` };
     }
   });
 

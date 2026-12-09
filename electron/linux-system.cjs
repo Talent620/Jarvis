@@ -302,6 +302,51 @@ async function linuxDiagnostics(opts = {}) {
     ...(pg.ok ? {} : { fixHint: "sudo apt install -y postgresql-client" }),
   });
 
+  // XDG Desktop Portal + PipeWire (kluczowe na Waylandzie bez przechodzenia na X11)
+  if (sessionType === "wayland" || env.XDG_CURRENT_DESKTOP) {
+    const portalSvc = await runner("systemctl", ["--user", "is-active", "xdg-desktop-portal"], 1800);
+    const portalGnome = await runner("systemctl", ["--user", "is-active", "xdg-desktop-portal-gnome"], 1800);
+    const portalBin = fs.existsSync("/usr/libexec/xdg-desktop-portal") || (await hasBin("xdg-desktop-portal", ["--version"])).ok;
+    const portalActive = portalSvc.ok && String(portalSvc.stdout || "").trim() === "active";
+    items.push({
+      id: "xdg_portal",
+      label: "XDG Desktop Portal (Wayland ScreenCast / RemoteDesktop)",
+      status: portalActive ? "available" : portalBin ? "disabled" : "missing",
+      detail: portalActive
+        ? `xdg-desktop-portal aktywny${portalGnome.ok ? " (gnome)" : ""}`
+        : portalBin
+          ? "Usługa xdg-desktop-portal nieaktywna w sesji użytkownika"
+          : "Brak xdg-desktop-portal",
+      ...(portalActive ? {} : { fixHint: "sudo apt install -y xdg-desktop-portal xdg-desktop-portal-gnome pipewire wireplumber && systemctl --user restart xdg-desktop-portal" }),
+    });
+  }
+
+  // Emulator terminala (Ubuntu 24.04 GNOME Console kgx / x-terminal-emulator / gnome-terminal)
+  const kgx = await hasBin("kgx", ["--version"]);
+  const xte = kgx.ok ? kgx : await hasBin("x-terminal-emulator", ["--help"]);
+  const gt = xte.ok ? xte : await hasBin("gnome-terminal", ["--version"]);
+  items.push({
+    id: "terminal",
+    label: "Terminal systemowy",
+    status: kgx.ok || xte.ok || gt.ok ? "available" : "missing",
+    detail: kgx.ok ? "kgx (GNOME Console)" : xte.ok ? "x-terminal-emulator" : gt.ok ? "gnome-terminal" : "Brak kgx / x-terminal-emulator / gnome-terminal",
+    ...(kgx.ok || xte.ok || gt.ok ? {} : { fixHint: "sudo apt install -y gnome-console" }),
+  });
+
+  // Opcjonalne rozszerzenie JARVIS GNOME Bridge (zarządzanie oknami i workspace na Waylandzie)
+  if (sessionType === "wayland") {
+    const gb = await runner("gdbus", ["call", "--session", "--dest", "org.jarvis.GnomeBridge", "--object-path", "/org/jarvis/GnomeBridge", "--method", "org.jarvis.GnomeBridge.GetWorkspaces"], 1500);
+    items.push({
+      id: "gnome_bridge",
+      label: "JARVIS GNOME Bridge (okna/obszary robocze Wayland)",
+      status: gb.ok ? "available" : "disabled",
+      detail: gb.ok
+        ? "Aktywne rozszerzenie D-Bus org.jarvis.GnomeBridge"
+        : "Opcjonalne rozszerzenie nieaktywne — przenoszenie okien i przełączanie pulpitów na Waylandzie wymaga mostka GNOME.",
+      ...(gb.ok ? {} : { fixHint: "bash scripts/jarvis-gnome-bridge/install.sh" }),
+    });
+  }
+
   return {
     ok: true,
     platform: "linux",
@@ -310,6 +355,191 @@ async function linuxDiagnostics(opts = {}) {
     gpu: gpuInfo.gpu,
     vramGb: gpuInfo.vramGb,
     items,
+  };
+}
+
+/** Odczytaj bieżący poziom głośności (0-100%) i wyciszenie z PipeWire / PulseAudio / ALSA. */
+async function linuxVolumeStatus(opts = {}) {
+  const runner = opts.run || defaultRun;
+
+  const wp = await runner("wpctl", ["get-volume", "@DEFAULT_AUDIO_SINK@"], 2000);
+  if (wp.ok && wp.stdout) {
+    const m = String(wp.stdout).match(/Volume:\s*([0-9]+(?:\.[0-9]+)?)/i);
+    if (m) {
+      const pct = Math.round(Number(m[1]) * 100);
+      const muted = /\[MUTED\]/i.test(wp.stdout);
+      return {
+        ok: true,
+        status: "SUCCESS",
+        channel: "desktop-local",
+        backend: "wpctl",
+        percent: Number.isFinite(pct) ? pct : null,
+        muted,
+        raw: wp.stdout.trim(),
+      };
+    }
+  }
+
+  const pv = await runner("pactl", ["get-sink-volume", "@DEFAULT_SINK@"], 2000);
+  if (pv.ok && pv.stdout) {
+    const m = String(pv.stdout).match(/(\d{1,3})%/);
+    const pm = await runner("pactl", ["get-sink-mute", "@DEFAULT_SINK@"], 2000);
+    const muted = pm.ok && /\byes\b/i.test(pm.stdout || "");
+    if (m) {
+      return {
+        ok: true,
+        status: "SUCCESS",
+        channel: "desktop-local",
+        backend: "pactl",
+        percent: Number(m[1]),
+        muted,
+        raw: pv.stdout.trim(),
+      };
+    }
+  }
+
+  const am = await runner("amixer", ["get", "Master"], 2000);
+  if (am.ok && am.stdout) {
+    const m = String(am.stdout).match(/\[(\d{1,3})%\]/);
+    if (m) {
+      return {
+        ok: true,
+        status: "SUCCESS",
+        channel: "desktop-local",
+        backend: "amixer",
+        percent: Number(m[1]),
+        muted: /\[off\]/i.test(am.stdout),
+        raw: am.stdout.trim(),
+      };
+    }
+  }
+
+  return {
+    ok: false,
+    status: "UNAVAILABLE",
+    channel: "desktop-local",
+    backend: "none",
+    percent: null,
+    muted: null,
+    error: "Brak aktywnego narzędzia audio (wpctl / pactl / amixer).",
+  };
+}
+
+/** Steruj głośnością z weryfikacją stanu przed/po i twardym limitem bezpieczeństwa 0–100%. */
+async function linuxVolumeControl(action, value, opts = {}) {
+  const runner = opts.run || defaultRun;
+  const act = String(action || "get").toLowerCase().trim();
+
+  if (act === "get" || act === "status") {
+    const cur = await linuxVolumeStatus({ run: runner });
+    return {
+      ...cur,
+      action: "get",
+      verified: cur.ok,
+      detail: cur.ok
+        ? `Głośność systemu (${cur.backend}): ${cur.percent}%${cur.muted ? " [WYCISZONO]" : ""}.`
+        : cur.error,
+    };
+  }
+
+  const step = Math.max(5, Math.min(30, Number(value) || 5));
+  let chain = null;
+
+  if (act === "set") {
+    const targetPct = Math.max(0, Math.min(100, Math.round(Number(value))));
+    if (!Number.isFinite(targetPct)) {
+      return { ok: false, status: "FAILED", channel: "desktop-local", action: act, error: "Podaj poziom głośności 0–100%." };
+    }
+    chain = [
+      ["wpctl", ["set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", `${targetPct}%`]],
+      ["pactl", ["set-sink-volume", "@DEFAULT_SINK@", `${targetPct}%`]],
+      ["amixer", ["-q", "sset", "Master", `${targetPct}%`]],
+    ];
+  } else if (act === "up") {
+    chain = [
+      ["wpctl", ["set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", `${step}%+`]],
+      ["pactl", ["set-sink-volume", "@DEFAULT_SINK@", `+${step}%`]],
+      ["amixer", ["-q", "sset", "Master", `${step}%+`]],
+    ];
+  } else if (act === "down") {
+    chain = [
+      ["wpctl", ["set-volume", "@DEFAULT_AUDIO_SINK@", `${step}%-`]],
+      ["pactl", ["set-sink-volume", "@DEFAULT_SINK@", `-${step}%`]],
+      ["amixer", ["-q", "sset", "Master", `${step}%-`]],
+    ];
+  } else if (act === "mute") {
+    chain = [
+      ["wpctl", ["set-mute", "@DEFAULT_AUDIO_SINK@", "1"]],
+      ["pactl", ["set-sink-mute", "@DEFAULT_SINK@", "1"]],
+      ["amixer", ["-q", "sset", "Master", "mute"]],
+    ];
+  } else if (act === "unmute") {
+    chain = [
+      ["wpctl", ["set-mute", "@DEFAULT_AUDIO_SINK@", "0"]],
+      ["pactl", ["set-sink-mute", "@DEFAULT_SINK@", "0"]],
+      ["amixer", ["-q", "sset", "Master", "unmute"]],
+    ];
+  } else if (act === "toggle") {
+    chain = [
+      ["wpctl", ["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]],
+      ["pactl", ["set-sink-mute", "@DEFAULT_SINK@", "toggle"]],
+      ["amixer", ["-q", "sset", "Master", "toggle"]],
+    ];
+  } else {
+    return { ok: false, status: "FAILED", channel: "desktop-local", action: act, error: `Nieznana akcja głośności: ${act}` };
+  }
+
+  let usedBackend = null;
+  let lastErr = "err:not-found";
+  for (const [cmd, args] of chain) {
+    const r = await runner(cmd, args, 2500);
+    if (r.ok) {
+      usedBackend = cmd;
+      break;
+    }
+    if (r.code !== "ENOENT") {
+      lastErr = `err:${r.code || "failed"}`;
+    }
+  }
+
+  if (!usedBackend) {
+    return {
+      ok: false,
+      status: lastErr === "err:not-found" ? "UNAVAILABLE" : "FAILED",
+      channel: "desktop-local",
+      action: act,
+      verified: false,
+      error: lastErr === "err:not-found"
+        ? "Brak aktywnego sterownika audio (wpctl / pactl / amixer)."
+        : `Nie udało się zmienić głośności (${lastErr}).`,
+    };
+  }
+
+  const after = await linuxVolumeStatus({ run: runner });
+  if (after.ok) {
+    return {
+      ok: true,
+      status: "SUCCESS",
+      channel: "desktop-local",
+      action: act,
+      backend: after.backend || usedBackend,
+      percent: after.percent,
+      muted: after.muted,
+      verified: true,
+      detail: `Głośność po akcji (${act}): ${after.percent}%${after.muted ? " [WYCISZONO]" : ""}.`,
+    };
+  }
+
+  return {
+    ok: true,
+    status: "UNVERIFIED",
+    channel: "desktop-local",
+    action: act,
+    backend: usedBackend,
+    percent: null,
+    muted: null,
+    verified: false,
+    detail: `Wysłano komendę audio (${usedBackend}), ale nie udało się odczytać aktualnego poziomu w celu potwierdzenia.`,
   };
 }
 
@@ -337,6 +567,8 @@ function clampWindowBounds(saved, displays) {
 module.exports = {
   linuxPower,
   linuxVolume,
+  linuxVolumeStatus,
+  linuxVolumeControl,
   linuxMedia,
   detectLinuxGpu,
   readLinuxDistro,

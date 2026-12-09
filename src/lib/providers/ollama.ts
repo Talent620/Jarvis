@@ -43,7 +43,60 @@ export function fitOllamaHistory(
   return out;
 }
 
-/** Natywne API Ollamy: respektuje think=false i zachowuje prawidłowe wywołania narzędzi. */
+const OLLAMA_EMBED_RE = /(?:^|[-_/:])(embed|embedding|minilm|bge-|e5-|nomic-embed|mxbai-embed)/i;
+
+function pickPreferredOllamaModel(candidates: string[], requestedModel: string): string | null {
+  const usable = candidates.filter((m) => m && !OLLAMA_EMBED_RE.test(m));
+  if (!usable.length) return null;
+  const reqLow = String(requestedModel || "").toLowerCase();
+  const family = reqLow.split(":")[0].replace(/[0-9.]+$/g, "");
+  if (family.length >= 3) {
+    const sameFam = usable.find((m) => m.toLowerCase().startsWith(family));
+    if (sameFam) return sameFam;
+  }
+  const preferredOrder = ["qwen", "bielik", "llama", "mistral", "gemma", "deepseek", "phi"];
+  for (const pref of preferredOrder) {
+    const hit = usable.find((m) => m.toLowerCase().includes(pref));
+    if (hit) return hit;
+  }
+  return usable[0];
+}
+
+async function resolveInstalledOllamaModel(
+  base: string,
+  requestedModel: string,
+  signal?: AbortSignal,
+): Promise<{ fallbackModel: string | null; installed: string[] }> {
+  const running: string[] = [];
+  const tagged: string[] = [];
+  try {
+    const psRes = await fetchTimeout(`${base}/api/ps`, { method: "GET", signal }, 3500);
+    if (psRes.ok) {
+      const psData = (await psRes.json().catch(() => null)) as { models?: Array<{ name?: string; model?: string }> } | null;
+      for (const m of psData?.models || []) {
+        const nm = String(m?.name || m?.model || "").trim();
+        if (nm && !running.includes(nm)) running.push(nm);
+      }
+    }
+  } catch { /* ignore */ }
+  try {
+    const tagsRes = await fetchTimeout(`${base}/api/tags`, { method: "GET", signal }, 4500);
+    if (tagsRes.ok) {
+      const tagsData = (await tagsRes.json().catch(() => null)) as { models?: Array<{ name?: string; model?: string }> } | null;
+      for (const m of tagsData?.models || []) {
+        const nm = String(m?.name || m?.model || "").trim();
+        if (nm && !tagged.includes(nm)) tagged.push(nm);
+      }
+    }
+  } catch { /* ignore */ }
+
+  const installed = Array.from(new Set([...running, ...tagged]));
+  const runningPick = pickPreferredOllamaModel(running, requestedModel);
+  const fallbackModel = runningPick || pickPreferredOllamaModel(installed, requestedModel);
+  return { fallbackModel, installed };
+}
+
+/** Natywne API Ollamy: respektuje think=false, wspiera narzędzia i auto-naprawia brakujący model (404 → /api/tags). */
 export async function askOllamaNative(
   ctx: AskCtx,
   config: { base: string; think: boolean; options: Record<string, number> },
@@ -54,6 +107,9 @@ export async function askOllamaNative(
     return fn(name, input);
   };
 
+  let activeModel = ctx.model;
+  let triedModelResolve = false;
+
   // Metadane modelu muszą potwierdzać obsługę obrazu. Bez tego model tekstowy
   // mógłby odpowiedzieć na podstawie samej historii i udawać analizę ekranu.
   if (ctx.history.some((message) => !!message.image)) {
@@ -61,10 +117,24 @@ export async function askOllamaNative(
     try {
       const r = await fetchTimeout(`${config.base}/api/show`, {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ model: ctx.model }),
+        body: JSON.stringify({ model: activeModel }),
         signal: ctx.signal,
       }, 15000);
-      if (r.ok) capabilities = (await r.json() as { capabilities?: unknown }).capabilities;
+      if (r.ok) {
+        capabilities = (await r.json() as { capabilities?: unknown }).capabilities;
+      } else if (r.status === 404) {
+        triedModelResolve = true;
+        const { fallbackModel } = await resolveInstalledOllamaModel(config.base, activeModel, ctx.signal);
+        if (fallbackModel && fallbackModel !== activeModel) {
+          activeModel = fallbackModel;
+          const r2 = await fetchTimeout(`${config.base}/api/show`, {
+            method: "POST", headers: { "content-type": "application/json" },
+            body: JSON.stringify({ model: activeModel }),
+            signal: ctx.signal,
+          }, 15000);
+          if (r2.ok) capabilities = (await r2.json() as { capabilities?: unknown }).capabilities;
+        }
+      }
     } catch { /* brak potwierdzenia — nie przekazuj obrazu */ }
     if (!Array.isArray(capabilities) || !capabilities.includes("vision")) {
       throw new Error("Nie mogę potwierdzić obsługi obrazów przez ten model Ollamy. Wybierz zainstalowany model wizyjny i sprawdź jego możliwości w Ollamie.");
@@ -100,7 +170,7 @@ export async function askOllamaNative(
       });
 
     const reqBodyJson = JSON.stringify({
-      model: ctx.model,
+      model: activeModel,
       messages: fitOllamaHistory(messages, useTools ? tools : [], config.options.num_ctx ?? 4096, config.options.num_predict),
       stream: false,
       think: config.think,
@@ -166,6 +236,17 @@ export async function askOllamaNative(
         : rawError && typeof rawError === "object" && "message" in rawError
           ? String((rawError as { message?: unknown }).message || `Ollama HTTP ${response.status}`)
           : `Ollama HTTP ${response.status}`;
+      if (!triedModelResolve && (response.status === 404 || /model\s+['"]?[^'"]+['"]?\s+not\s+found|not\s+found/i.test(error))) {
+        triedModelResolve = true;
+        const { fallbackModel, installed } = await resolveInstalledOllamaModel(config.base, activeModel, ctx.signal);
+        if (fallbackModel && fallbackModel !== activeModel) {
+          activeModel = fallbackModel;
+          guard -= 1;
+          continue;
+        }
+        const availText = installed.length ? installed.join(", ") : "brak pobranych modeli";
+        throw new Error(`[UNAVAILABLE] Model Ollamy '${activeModel}' nie jest zainstalowany (zainstalowane: ${availText}). Pobierz model np.: ollama pull qwen2.5:3b`);
+      }
       if (useTools && /does not support tools|tools?.*not support/i.test(error)) { useTools = false; continue; }
       if (/(context (?:length|window|size).*(?:exceed|limit|too (?:long|large)|overflow)|(?:exceed|too (?:long|large)|overflow).*(?:context (?:length|window|size))|too many tokens)/i.test(error)) {
         throw new Error(`Ollama odrzuciła zapytanie: przekroczono kontekst modelu. Skróć polecenie lub ogranicz kontekst projektu; nie zmieniono modelu ani ustawień. Szczegóły: ${error}`);

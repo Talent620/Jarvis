@@ -41,8 +41,12 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   launch: (appName) => ipcRenderer.invoke("jarvis:launch", String(appName || "")),
   // Akcja zasilania: lock | sleep | restart | shutdown | logoff.
   power: (action) => ipcRenderer.invoke("jarvis:power", String(action || "")),
-  // Sterowanie głośnością / wyciszeniem (Windows): up | down | mute.
+  // Sterowanie głośnością / wyciszeniem (Windows / Linux zweryfikowane): get | up | down | mute | unmute | set
   volume: (action) => ipcRenderer.invoke("jarvis:volume", String(action || "")),
+  volumeControl: (payload) => ipcRenderer.invoke("jarvis:volume-control", payload || {}),
+  // Bezpieczny odczyt lokalnych katalogów w $HOME (XDG Pobrane / Dokumenty / Pulpit)
+  listLocalFiles: (payload) => ipcRenderer.invoke("jarvis:local-files-list", payload || {}),
+  searchLocalFiles: (payload) => ipcRenderer.invoke("jarvis:local-files-search", payload || {}),
   // Multimedia (Windows): playpause | next | prev | stop.
   media: (action) => ipcRenderer.invoke("jarvis:media", String(action || "")),
   // Zrzut ekranu → base64 PNG (analiza wizyjna).
@@ -113,6 +117,9 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   pilotDrag: (payload) => ipcRenderer.invoke("jarvis:pilot-drag", payload),
   pilotWindows: () => ipcRenderer.invoke("jarvis:pilot-windows"),
   pilotFocus: (query) => ipcRenderer.invoke("jarvis:pilot-focus", String(query || "")),
+  pilotMonitors: () => ipcRenderer.invoke("jarvis:pilot-monitors"),
+  pilotManageWindow: (payload) => ipcRenderer.invoke("jarvis:pilot-manage-window", payload || {}),
+  pilotSwitchWorkspace: (payload) => ipcRenderer.invoke("jarvis:pilot-switch-workspace", payload || {}),
   pilotTypeUnicode: (text) => ipcRenderer.invoke("jarvis:pilot-type-unicode", String(text || "")),
   pilotHotkey: (combo) => ipcRenderer.invoke("jarvis:pilot-hotkey", String(combo || "")),
   pilotAbort: () => ipcRenderer.invoke("jarvis:pilot-abort"),

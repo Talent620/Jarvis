@@ -2,6 +2,7 @@
 // które potrzebują PRAWDZIWYCH wyników (nie zmyślonych przez model). Czyste funkcje pomocnicze
 // (grounding) są testowalne; samo zapytanie sieciowe jest cienkie i odporne na błędy.
 import { Capacitor } from "@capacitor/core";
+import { desktop, isDesktop } from "./desktop";
 import { store } from "./store";
 import { fetchTimeout, appTokenHeader } from "./http";
 
@@ -151,8 +152,21 @@ export async function freeWebSearch(query: string, opts: { maxResults?: number }
       }
     }
     if (!html) {
-      const res = await fetchTimeout(ddgUrl, { method: "GET" }, 6500);
-      if (res.ok) html = await res.text();
+      try {
+        const res = await fetchTimeout(ddgUrl, { method: "GET" }, 6500);
+        if (res.ok) html = await res.text();
+      } catch {
+        /* CORS na rendererze Electrona lub offline — niżej fallback przez desktop HTTP adapter */
+      }
+    }
+    if (!html && isDesktop()) {
+      const d = desktop();
+      if (d?.agentTool) {
+        const bridgeResp = await d.agentTool("http", { url: ddgUrl, method: "GET" }).catch(() => null);
+        if (bridgeResp?.ok && typeof bridgeResp.body === "string") {
+          html = bridgeResp.body;
+        }
+      }
     }
     if (html) {
       const blocks = html.split(/class="result__body"/i).slice(1, max + 3);

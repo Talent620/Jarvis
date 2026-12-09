@@ -207,6 +207,68 @@ function createDesktopDoctor(deps = {}) {
         : {}),
     });
 
+    // 7) XDG Desktop Portal + PipeWire (przechwytywanie ekranu / wejście Wayland bez wymuszania X11)
+    if (sessionType === "wayland") {
+      const [portalSvc, pipewireSvc] = await Promise.all([
+        run("systemctl", ["--user", "is-active", "xdg-desktop-portal"], { env, timeoutMs: 1400 }),
+        run("systemctl", ["--user", "is-active", "pipewire"], { env, timeoutMs: 1400 }),
+      ]);
+      const portalOk = portalSvc.ok && /active/i.test(portalSvc.stdout || "");
+      const pwOk = pipewireSvc.ok && /active/i.test(pipewireSvc.stdout || "");
+      checks.push({
+        id: "xdg_portal",
+        label: "XDG Desktop Portal & PipeWire",
+        status: portalOk && pwOk ? "ok" : "warn",
+        detail: `xdg-desktop-portal: ${portalOk ? "aktywny" : "nieaktywny"} · pipewire: ${pwOk ? "aktywny" : "nieaktywny"}`,
+        ...(portalOk && pwOk ? {} : { fixHint: "sudo apt install -y xdg-desktop-portal xdg-desktop-portal-gnome pipewire wireplumber && systemctl --user restart xdg-desktop-portal" }),
+      });
+
+      const bridgeProbe = await run("gdbus", ["call", "--session", "--dest", "org.jarvis.GnomeBridge", "--object-path", "/org/jarvis/GnomeBridge", "--method", "org.jarvis.GnomeBridge.GetWorkspaces"], { env, timeoutMs: 1200 });
+      checks.push({
+        id: "gnome_bridge",
+        label: "JARVIS GNOME Bridge (okna/pulpity Wayland)",
+        status: bridgeProbe.ok ? "ok" : "warn",
+        detail: bridgeProbe.ok
+          ? "Połączony przez D-Bus org.jarvis.GnomeBridge"
+          : "Nie zainstalowany (przenoszenie okien między monitorami/pulpitami na Wayland wymaga mostka GNOME).",
+        ...(bridgeProbe.ok ? {} : { fixHint: "bash scripts/jarvis-gnome-bridge/install.sh" }),
+      });
+    }
+
+    // 8) Terminal systemowy (kgx / x-terminal-emulator / gnome-terminal)
+    const [hasKgx, hasXte, hasGnomeTerm] = await Promise.all([
+      probeCommand("kgx", ["--version"]),
+      probeCommand("x-terminal-emulator", ["--help"]),
+      probeCommand("gnome-terminal", ["--version"]),
+    ]);
+    const termActive = hasKgx ? "kgx (GNOME Console)" : hasXte ? "x-terminal-emulator" : hasGnomeTerm ? "gnome-terminal" : "";
+    checks.push({
+      id: "terminal",
+      label: "Terminal systemowy",
+      status: termActive ? "ok" : "warn",
+      detail: termActive ? `Dostępny: ${termActive}` : "Brak wykrytego terminala (kgx / x-terminal-emulator / gnome-terminal).",
+      ...(termActive ? {} : { fixHint: "sudo apt install -y gnome-console" }),
+    });
+
+    // 9) Zainstalowane modele Ollamy (prawdziwa lista zamiast zgadywania qwen3.5:4b)
+    if (hasOllama) {
+      const listRes = await run("ollama", ["list"], { env, timeoutMs: 2200 });
+      if (listRes.ok) {
+        const models = (listRes.stdout || "")
+          .split(/\r?\n/)
+          .slice(1)
+          .map((l) => l.trim().split(/\s+/)[0])
+          .filter(Boolean);
+        checks.push({
+          id: "ollama_models",
+          label: "Modele Ollamy",
+          status: models.length ? "ok" : "warn",
+          detail: models.length ? `Zainstalowane (${models.length}): ${models.slice(0, 6).join(", ")}` : "Ollama działa, ale nie ma jeszcze pobranych modeli.",
+          ...(models.length ? {} : { fixHint: "ollama pull qwen2.5:3b" }),
+        });
+      }
+    }
+
     return { ok: true, platform: "linux", sessionType, checks, generatedAt: new Date().toISOString() };
   }
 

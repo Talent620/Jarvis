@@ -341,8 +341,9 @@ const RISK: Record<string, Risk> = {
   desktop_windows_list: "read", desktop_visual_locate: "read",
   desktop_ui_tree: "read", desktop_diagnose: "read", desktop_sentinel_stop: "read",
   desktop_foveated_inspect: "read",
+  desktop_files_list: "read", desktop_files_search: "read", desktop_screen_inspect: "read",
   desktop_cursor_move: "outbound", desktop_mouse_action: "outbound", desktop_scroll: "outbound", desktop_drag: "outbound",
-  desktop_window_focus: "outbound", desktop_visual_act: "outbound", desktop_omni_task: "outbound",
+  desktop_window_focus: "outbound", desktop_window_manage: "outbound", desktop_visual_act: "outbound", desktop_omni_task: "outbound",
   desktop_sentinel_start: "outbound",
   // pełne sterowanie telefonem (Android, usługa Dostępności + RiskGuard)
   android_ui_tree: "read",

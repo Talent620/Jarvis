@@ -45,6 +45,8 @@ export type ErrorCode =
   | "storage_quota_full"
   | "vault_locked"
   | "desktop_bridge_missing"
+  | "wayland_portal_or_wm"
+  | "android_adb_channel_error"
   | "android_accessibility_off"
   | "code_syntax_or_type"
   | "git_conflict_or_dirty"
@@ -737,6 +739,53 @@ export function diagnoseError(rawError: unknown, ctx: DiagnoseContext = {}): Err
       agentRecoveryHint: "Brak mostu desktopowego Electron. Zamiast `desktop_*` użyj narzędzi webowych/mobilnych dostępnych na bieżącej platformie.",
       actions: [
         { id: "open_guardian", label: "Sprawdź możliwości platformy", icon: "🖥", primary: true },
+      ],
+    };
+  }
+
+  // 19b) Błąd kanału Android ADB — wyraźna separacja od lokalnego pulpitu Ubuntu
+  if (/ensure adb is enabled|brak pod[łl][aą]czonego urz[aą]dzenia adb|adb(?:\s+bridge|\s+device)|failed to connect to the device.*adb/i.test(raw)) {
+    return {
+      code: "android_adb_channel_error",
+      severity: "warning",
+      title: "Błąd dotyczy wyłącznie mostka Android ADB (nie lokalnego pulpitu Ubuntu)",
+      cause: clean,
+      solution: "Do sterowania lokalnym pulpitem Ubuntu użyj narzędzi desktop_* / OMNI-PILOT (XDG Desktop Portal). ADB dotyczy wyłącznie podłączonego telefonu Android.",
+      steps: [
+        "Jeśli chciałeś wykonać akcję na komputerze Ubuntu: użyj `desktop_screen_inspect`, `desktop_launch_app` lub `desktop_omni_task`.",
+        "Jeśli faktycznie łączysz telefon Android: włącz debugowanie USB w opcjach programistycznych telefonu lub sparuj aplikację APK po Wi-Fi.",
+      ],
+      agentRecoveryHint: "To jest błąd kanału android-adb telefonu. NIGDY nie diagnozuj lokalnego pulpitu Ubuntu kablami USB ani ADB — użyj bezpośrednio desktop_*.",
+      actions: [
+        { id: "open_guardian", label: "Sprawdź kanały w Strażniku", icon: "🛡", primary: true },
+      ],
+    };
+  }
+
+  // 19c) Wayland XDG Desktop Portal / PipeWire / GNOME Bridge (bez zmuszania do X11)
+  if (/err:wayland-portal-permission|err:wayland-window-move-unavailable|err:wayland-workspace-unavailable|err:wayland-window-list|err:wayland-ydotool-missing|err:linux-session|xdg-desktop-portal|remotedesktop|screencast/i.test(raw)) {
+    const isPortalPerm = /portal|screencast|remotedesktop|err:wayland-portal-permission/i.test(raw);
+    return {
+      code: "wayland_portal_or_wm",
+      severity: "warning",
+      title: isPortalPerm
+        ? "Wayland: wymagana zgoda XDG Desktop Portal (ScreenCast / PipeWire)"
+        : "Wayland: funkcja wymaga rozszerzenia GNOME Bridge lub usługi wejścia",
+      cause: clean,
+      solution: isPortalPerm
+        ? "Zatwierdź systemowe okno udostępniania ekranu/pulpitu i sprawdź usługi `xdg-desktop-portal` oraz `pipewire`."
+        : "Dla przenoszenia okien/obszarów roboczych na Waylandzie zainstaluj `bash scripts/jarvis-gnome-bridge/install.sh` (bezpieczny D-Bus bez Eval), a dla wejścia `ydotool`/`wtype`.",
+      steps: [
+        "Wayland ma oficjalne interfejsy: XDG Desktop Portal (ScreenCast / RemoteDesktop) + PipeWire + AT-SPI2.",
+        "Opcjonalne rozszerzenie JARVIS GNOME Bridge: `bash scripts/jarvis-gnome-bridge/install.sh`.",
+      ],
+      commands: [
+        "systemctl --user status xdg-desktop-portal pipewire wireplumber",
+        "bash scripts/jarvis-gnome-bridge/install.sh",
+      ],
+      agentRecoveryHint: "Nie twierdź, że X11 jest jedynym wyjściem na Waylandzie. Zgłoś status PERMISSION_REQUIRED/UNAVAILABLE i podaj komendę XDG Portal lub GNOME Bridge.",
+      actions: [
+        { id: "open_guardian", label: "Diagnoza Wayland w Strażniku", icon: "🩺", primary: true },
       ],
     };
   }
