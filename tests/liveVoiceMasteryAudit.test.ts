@@ -119,7 +119,25 @@ describe("Audyt Live Voice — wczesne cięcie pierwszej klauzuli, charakter i k
     expect(names).not.toContain("salesos_sync");
 
     const deskTools = selectLiveVoiceTools(toolDefs, riskOf, { allowOutbound: true, desktop: true });
-    expect(deskTools.map((t) => t.name)).toContain("desktop_omni_task");
+    const deskNames = deskTools.map((t) => t.name);
+    expect(deskNames).toContain("desktop_omni_task");
+    expect(deskNames).toEqual(
+      expect.arrayContaining([
+        "desktop_cursor_move",
+        "desktop_mouse_action",
+        "desktop_scroll",
+        "desktop_drag",
+        "desktop_windows_list",
+        "desktop_window_focus",
+        "desktop_visual_locate",
+        "desktop_visual_act",
+        "desktop_ui_tree",
+        "desktop_foveated_inspect",
+        "desktop_diagnose",
+      ]),
+    );
+    expect(deskNames.some((n) => n.startsWith("android_"))).toBe(false);
+    expect(deskTools.length).toBeLessThan(toolDefs.length);
   });
 
   it("LiveSession obsługuje interrupt(), updateLiveDirective() i onTurnComplete przez WebSocket", async () => {

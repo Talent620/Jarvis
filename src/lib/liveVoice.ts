@@ -84,6 +84,8 @@ export interface LiveSessionOptions {
   safeConfig?: boolean;
   /** Callback metryk czasu odpowiedzi na żywo (TTFA do pierwszej ramki audio). */
   onMetrics?: (m: { ttfaMs?: number; model: string }) => void;
+  /** Wywoływane, gdy serwer Gemini Live wyśle toolCallCancellation (np. przerwanie głosem podczas wykonywania narzędzia). */
+  onToolCancel?: (ids: string[]) => void;
 }
 
 const LIVE_MAX_RESUMES = 4;
@@ -170,16 +172,37 @@ export const LIVE_VOICE_CORE_TOOLS: ReadonlySet<string> = new Set([
   "decision_matrix", "mental_model_advisor", "financial_calculator", "negotiation_playbook", "feynman_tutor",
 ]);
 
-const LIVE_VOICE_DESKTOP_TOOLS: ReadonlySet<string> = new Set([
-  "desktop_launch_app", "desktop_open", "desktop_volume", "desktop_media",
-  "desktop_active_window", "desktop_omni_task", "desktop_hotkey", "desktop_type", "desktop_click",
-  "dual_cortex_execute", "dual_cortex_handoff", "antigravity_k53_run", "system_terminal",
+export const LIVE_VOICE_DESKTOP_TOOLS: ReadonlySet<string> = new Set([
+  "desktop_launch_app",
+  "desktop_open",
+  "desktop_volume",
+  "desktop_media",
+  "desktop_active_window",
+  "desktop_cursor_move",
+  "desktop_mouse_action",
+  "desktop_scroll",
+  "desktop_drag",
+  "desktop_windows_list",
+  "desktop_window_focus",
+  "desktop_visual_locate",
+  "desktop_visual_act",
+  "desktop_ui_tree",
+  "desktop_foveated_inspect",
+  "desktop_omni_task",
+  "desktop_diagnose",
+  "desktop_hotkey",
+  "desktop_type",
+  "desktop_click",
+  "dual_cortex_execute",
+  "dual_cortex_handoff",
+  "antigravity_k53_run",
+  "system_terminal",
 ]);
 
 
 /**
  * Gemini Live (v1beta) odrzuca kodem 1007 pola JSON Schema spoza podzbioru OpenAPI
- * (np. `additionalProperties`, `$schema`, `default`) — usuwamy je rekurencyjnie ze schematów narzędzi.
+ * (np. `additionalProperties`, `$schema`, `default`, puste `required: []`) — usuwamy je rekurencyjnie.
  */
 const LIVE_SCHEMA_DROP = new Set(["additionalProperties", "$schema", "$id", "$ref", "$defs", "definitions", "default", "examples", "const", "patternProperties", "unevaluatedProperties", "strict"]);
 export function sanitizeLiveToolSchemas<T>(value: T): T {
@@ -188,6 +211,7 @@ export function sanitizeLiveToolSchemas<T>(value: T): T {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
       if (LIVE_SCHEMA_DROP.has(k)) continue;
+      if (k === "required" && Array.isArray(v) && v.length === 0) continue;
       out[k] = sanitizeLiveToolSchemas(v);
     }
     return out as T;
@@ -196,8 +220,9 @@ export function sanitizeLiveToolSchemas<T>(value: T): T {
 }
 
 /**
- * Kuratorowany zestaw narzędzi do Gemini Live WebSocket (~40–55 narzędzi zamiast pełnych 163),
- * redukujący rozmiar setup JSON i czas prefillu o ~10k tokenów bez utraty sprawczości głosowej.
+ * Kuratorowany zestaw narzędzi do Gemini Live WebSocket zamiast pełnych 171 narzędzi:
+ * - mobile/Android (`desktop: false`): rdzeń + android_* + mcp_* (bez desktop_*),
+ * - Ubuntu/Windows (`desktop: true`): rdzeń + pełny kuratorowany zestaw OMNI-PILOT desktop_* + mcp_* (bez android_*).
  */
 export function selectLiveVoiceTools(
   defs: ToolDefLike[],
@@ -208,11 +233,136 @@ export function selectLiveVoiceTools(
   const desktop = Boolean(opts.desktop);
   return defs
     .filter((d) => {
+      if (desktop && d.name.startsWith("android_")) return false;
       const inCore = LIVE_VOICE_CORE_TOOLS.has(d.name) || d.name.startsWith("mcp_") || (desktop && LIVE_VOICE_DESKTOP_TOOLS.has(d.name));
       if (!inCore) return false;
       return allowOutbound || d.name.startsWith("mcp_") || riskOf(d.name) !== "outbound";
     })
     .map((d) => ({ name: d.name, description: d.description, parameters: d.input_schema }));
+}
+
+export interface LiveToolExecutorDeps {
+  runTool: (name: string, args: unknown) => Promise<string>;
+  riskOf: (name: string) => "read" | "write" | "outbound";
+  isAutoAllowedByAutonomy: (name: string, args: unknown) => boolean;
+  isHardRiskGuardBlocked: (name: string, args: unknown) => boolean;
+  assessDesktopActionRisk?: (targetLabel: string, action: string) => { blocked: boolean; requiresConfirmation: boolean; reason?: string };
+  now?: () => number;
+}
+
+const DESKTOP_RISK_TOOL_ACTION: Record<string, string> = {
+  desktop_type: "type",
+  desktop_hotkey: "hotkey",
+  desktop_click: "click",
+  desktop_mouse_action: "click",
+  desktop_drag: "drag",
+  desktop_visual_act: "click",
+  desktop_omni_task: "omni",
+  desktop_launch_app: "launch_app",
+};
+
+const POLKIT_PRIVILEGE_RE = /\b(?:polkit|pkexec|policykit|uwierzytelnienie\s+wymagane|authentication\s+required|podaj\s+has[lł]o\s+administratora)\b/i;
+
+function normalizeLiveToolArgs(args: unknown): Record<string, unknown> {
+  if (typeof args === "string") {
+    const trimmed = args.trim();
+    if (!trimmed) return {};
+    try {
+      const parsed = JSON.parse(trimmed);
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
+        : {};
+    } catch {
+      return {};
+    }
+  }
+  return args && typeof args === "object" && !Array.isArray(args)
+    ? (args as Record<string, unknown>)
+    : {};
+}
+
+/**
+ * Wspólny, bezpieczny wykonawca wywołań narzędzi z Gemini Live:
+ * 1) Normalizuje argumenty i natychmiast blokuje twardy RiskGuard (hasła, 2FA, Polkit, 112/premium, ctrl+alt+del).
+ * 2) Wymusza głosowe potwierdzenie akcji `outbound`, gdy nie obejmuje ich profil autonomii.
+ * 3) Izoluje błędy IPC/narzędzi tak, by nigdy nie przerwać sesji WebSocket, i przycina zbyt długie odpowiedzi.
+ */
+export function createLiveToolExecutor(deps: LiveToolExecutorDeps): (name: string, args: unknown) => Promise<string> {
+  let pendingConfirm: { sig: string; at: number } | null = null;
+  const nowFn = deps.now || Date.now;
+
+  return async (name: string, args: unknown): Promise<string> => {
+    const normArgs = normalizeLiveToolArgs(args);
+
+    if (deps.isHardRiskGuardBlocked(name, normArgs)) {
+      return "🛡️ Zablokowano przez RiskGuard: pola haseł, kody 2FA oraz krytyczne cele są chronione i wymagają ręcznego działania użytkownika.";
+    }
+
+    const targetParts = [
+      normArgs.target,
+      normArgs.combo,
+      normArgs.text,
+      normArgs.app,
+      normArgs.goal,
+      normArgs.window,
+      normArgs.expectedLabel,
+      normArgs.label,
+    ]
+      .map((v) => String(v ?? "").trim())
+      .filter(Boolean);
+
+    if (name.startsWith("desktop_") && POLKIT_PRIVILEGE_RE.test(targetParts.join(" "))) {
+      return "🛡️ Zablokowano przez RiskGuard: okna Polkit / podwyższania uprawnień administratora wymagają ręcznego potwierdzenia użytkownika.";
+    }
+
+    if (deps.assessDesktopActionRisk && Object.prototype.hasOwnProperty.call(DESKTOP_RISK_TOOL_ACTION, name)) {
+      if (name === "desktop_hotkey") {
+        const comboStr = String(normArgs.combo || "").trim();
+        const hotkeyVerdict = deps.assessDesktopActionRisk(comboStr, "hotkey");
+        if (hotkeyVerdict.blocked) {
+          return `🛡️ ${hotkeyVerdict.reason || "Zablokowano przez Desktop RiskGuard."}`;
+        }
+        if (targetParts.length > 0) {
+          const textVerdict = deps.assessDesktopActionRisk(targetParts.join(" "), "type");
+          if (textVerdict.blocked) {
+            return `🛡️ ${textVerdict.reason || "Zablokowano przez Desktop RiskGuard."}`;
+          }
+        }
+      } else {
+        const desktopAction =
+          name === "desktop_visual_act"
+            ? String(normArgs.action || "click").trim() || "click"
+            : DESKTOP_RISK_TOOL_ACTION[name];
+        const verdict = deps.assessDesktopActionRisk(targetParts.join(" "), desktopAction);
+        if (verdict.blocked) {
+          return `🛡️ ${verdict.reason || "Zablokowano przez Desktop RiskGuard."}`;
+        }
+      }
+    }
+
+    const outbound = !name.startsWith("mcp_") && deps.riskOf(name) === "outbound";
+    if (outbound && !deps.isAutoAllowedByAutonomy(name, normArgs)) {
+      const sig = `${name}:${JSON.stringify(normArgs)}`;
+      const now = nowFn();
+      if (!pendingConfirm || pendingConfirm.sig !== sig || now - pendingConfirm.at > 60_000) {
+        pendingConfirm = { sig, at: now };
+        return "WYMAGA POTWIERDZENIA GŁOSOWEGO: nic jeszcze nie zrobiono. Zapytaj użytkownika na głos, czy mam to wykonać, i wywołaj to samo narzędzie PONOWNIE dopiero po wyraźnym „tak”.";
+      }
+      pendingConfirm = null;
+    }
+
+    try {
+      const out = await deps.runTool(name, normArgs);
+      const str = typeof out === "string" ? out : String(out ?? "");
+      if (str.length > 2800) {
+        return `${str.slice(0, 2780)}\n…[skrócono]`;
+      }
+      return str;
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      return `Błąd wykonania narzędzia ${name}: ${msg}`;
+    }
+  };
 }
 
 // Styl mówiony (flagowy) — żeby rozmowa na żywo brzmiała jak błyskotliwy, żywy człowiek o wyrazistym charakterze,
@@ -225,6 +375,13 @@ export const LIVE_VOICE_STYLE = [
   "• reaguj na intencję i emocje zanim zaczniesz wykład; używaj naturalnych polskich wtrąceń i rytmu,",
   "• masz pełną wiedzę o własnych funkcjach i ustawieniach — zamiast mówić „jako AI nie mogę”, działaj narzędziami (ustawienia przez update_jarvis_settings, klucze API przez sync_google_keys — pobierasz je z konta Google, nigdy nie prosisz o wklejanie, Dysk Google, pamięć),",
   "• na Androidzie możesz czytać i wysyłać SMS (android_read_sms/send_sms), dzwonić, zmieniać głośność/robić ciszej (android_volume), sterować latarką, szukać i włączać działanie w tle.",
+  "",
+  "STEROWANIE KOMPUTEREM UBUNTU (OMNI-PILOT):",
+  "• gdy użytkownik wydaje polecenie działania na komputerze (otwarcie programu/folderu, kursor, kliknięcie, przewijanie, wpisywanie tekstu, przełączanie okien, sprawdzenie ekranu), wywołaj OD RAZU odpowiednie narzędzie zamiast tylko opisywać jak to zrobić,",
+  "• proste akcje wykonuj wprost odpowiednim narzędziem (desktop_launch_app, desktop_open, desktop_cursor_move, desktop_mouse_action, desktop_scroll, desktop_drag, desktop_windows_list, desktop_window_focus, desktop_type, desktop_hotkey), a wieloetapowe/wizyjne zadania zlecaj przez desktop_omni_task,",
+  "• do lokalnego sterowania bieżącym komputerem Ubuntu używaj bezpośrednio narzędzi desktop_* / desktop_omni_task — NIE używaj dual_cortex_execute do lokalnego pulpitu,",
+  "• dla odniesień kontekstowych („to”, „tutaj”, „tam”, „ten przycisk”, „kliknij go”) najpierw sprawdź ekran (desktop_visual_locate, desktop_ui_tree, desktop_foveated_inspect), dopiero potem klikaj (desktop_visual_act / desktop_mouse_action) — nigdy nie zgaduj współrzędnych; gdy nie widać celu jednoznacznie, zadaj jedno krótkie pytanie,",
+  "• po wykonaniu sprawdź rezultat zwrócony przez narzędzie i powiedz krótko, co się stało; jeśli narzędzie zwróciło błąd, powiedz uczciwie dlaczego — nigdy nie udawaj sukcesu.",
   "",
   "DZIAŁANIA (telefon, SMS, nawigacja, otwieranie aplikacji/stron oraz inne nieodwracalne):",
   "masz do nich dostęp. Zanim wykonasz akcję o dużych skutkach (poza trybem Pełnej Autonomii),",
@@ -497,6 +654,29 @@ export class LiveSession {
   private setupTimer?: ReturnType<typeof setTimeout>;
   private failedResumes = 0;
   private modelTurnActive = false;
+  private handledToolCallIds = new Map<string, string>();
+  private cancelledToolCallIds = new Set<string>();
+
+  private rememberHandledToolCall(id: string, result: string): void {
+    if (!id) return;
+    if (this.handledToolCallIds.size >= 64) {
+      const oldest = this.handledToolCallIds.keys().next().value;
+      if (oldest !== undefined) this.handledToolCallIds.delete(oldest);
+    }
+    this.handledToolCallIds.set(id, result);
+  }
+
+  private markCancelledToolCalls(ids: unknown[]): string[] {
+    const cleanIds = ids.map((id) => String(id || "").trim()).filter(Boolean);
+    for (const id of cleanIds) {
+      if (this.cancelledToolCallIds.size >= 64) {
+        const oldest = this.cancelledToolCallIds.values().next().value;
+        if (oldest !== undefined) this.cancelledToolCallIds.delete(oldest);
+      }
+      this.cancelledToolCallIds.add(id);
+    }
+    return cleanIds;
+  }
 
   /**
    * Wznów sesję na nowym WS (wzorzec LiveKit Agents / Pipecat): z uchwytem `sessionResumption`
@@ -516,6 +696,8 @@ export class LiveSession {
     this.modelTurnActive = false;
     this.lastTurnPromptAt = 0;
     this.resetUserTurn();
+    this.handledToolCallIds.clear();
+    this.cancelledToolCallIds.clear();
     this.reconnecting = true;
     this.goAwayPending = false;
     if (this.goAwayTimer) { clearTimeout(this.goAwayTimer); this.goAwayTimer = undefined; }
@@ -606,6 +788,19 @@ export class LiveSession {
       return;
     }
 
+    // Serwer anuluje wywołania narzędzi (np. użytkownik przerwał wypowiedź w trakcie wykonywania).
+    if (Array.isArray(msg.toolCallCancellation?.ids) && msg.toolCallCancellation.ids.length > 0) {
+      const ids = this.markCancelledToolCalls(msg.toolCallCancellation.ids);
+      if (ids.length > 0) {
+        try {
+          this.opts.onToolCancel?.(ids);
+        } catch {
+          /* ignore */
+        }
+      }
+      return;
+    }
+
     // Model prosi o wykonanie narzędzia (function calling).
     if (msg.toolCall?.functionCalls?.length) {
       await this.handleToolCall(msg.toolCall.functionCalls);
@@ -685,22 +880,45 @@ export class LiveSession {
       this.onState("listening", `🔧 Wykonuję: ${calls.map((c) => c.name).join(", ")}…`);
     }
     const responses: Array<{ id?: string; name: string; response: { result: string } }> = [];
-    for (const c of calls) {
-      let result = "Narzędzie niedostępne w trybie live.";
-      if (this.runTool) {
-        try {
-          result = await this.runTool(c.name, c.args ?? {});
-        } catch (e) {
-          result = `Błąd narzędzia: ${e instanceof Error ? e.message : String(e)}`;
+    try {
+      for (const c of calls) {
+        const callId = c.id !== undefined ? String(c.id).trim() : "";
+        if (callId && this.cancelledToolCallIds.has(callId)) continue;
+        if (callId && this.handledToolCallIds.has(callId)) {
+          responses.push({
+            ...(c.id !== undefined ? { id: c.id } : {}),
+            name: c.name,
+            response: { result: this.handledToolCallIds.get(callId) || "Już wykonano." },
+          });
+          continue;
         }
+
+        let result = "Narzędzie niedostępne w trybie live.";
+        if (this.runTool) {
+          try {
+            result = await this.runTool(c.name, normalizeLiveToolArgs(c.args));
+          } catch (e) {
+            result = `Błąd narzędzia: ${e instanceof Error ? e.message : String(e)}`;
+          }
+        }
+        if (callId) {
+          this.rememberHandledToolCall(callId, result);
+          if (this.cancelledToolCallIds.has(callId)) continue;
+        }
+        if (this.closed) continue;
+        responses.push({
+          ...(c.id !== undefined ? { id: c.id } : {}),
+          name: c.name,
+          response: { result },
+        });
       }
-      responses.push({ id: c.id, name: c.name, response: { result } });
-    }
-    if (!this.closed) {
-      this.onState("listening", "");
-    }
-    if (this.ws === callWs && this.ws?.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify({ toolResponse: { functionResponses: responses } }));
+      if (!this.closed && responses.length > 0 && this.ws === callWs && this.ws?.readyState === WebSocket.OPEN) {
+        this.ws.send(JSON.stringify({ toolResponse: { functionResponses: responses } }));
+      }
+    } finally {
+      if (!this.closed) {
+        this.onState("listening", "");
+      }
     }
   }
 
@@ -850,6 +1068,8 @@ export class LiveSession {
 
   stop(): void {
     this.closed = true;
+    this.handledToolCallIds.clear();
+    this.cancelledToolCallIds.clear();
     if (this.goAwayTimer) { clearTimeout(this.goAwayTimer); this.goAwayTimer = undefined; }
     if (this.setupTimer) { clearTimeout(this.setupTimer); this.setupTimer = undefined; }
     this.flushPlayback();

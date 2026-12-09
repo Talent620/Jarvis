@@ -10,6 +10,7 @@ import {
 import {
   abortOmniPilot,
   executeOmniVoiceCommand,
+  getLastScreenObservation,
   getOmniHudState,
   resetOmniPilotState,
   respondOmniConfirm,
@@ -350,6 +351,112 @@ describe("OMNI-PILOT · Warstwa 4: Orkiestrator, HUD, RiskGuard i pętla autonom
     expect(aborted.ok).toBe(false);
     expect(aborted.aborted).toBe(true);
     expect(calls.some((c) => c.op === "abortHardware")).toBe(true);
+  });
+
+  it("zapamiętuje obserwację ekranu, obsługuje „kliknij go” i „tutaj”, odróżnia kursor od elementu i nie zgaduje przy niskiej pewności", async () => {
+    resetOmniPilotState();
+    const { actuator, calls } = makeMockActuator();
+
+    // 1) Brak świeżej obserwacji -> zero zgadywania współrzędnych dla „kliknij go”
+    const noCtx = await visualLocateAndAct("kliknij go", "click", { actuator });
+    expect(noCtx.ok).toBe(false);
+    expect(noCtx.found).toBe(false);
+    expect(calls.some((c) => c.op === "mouseAction")).toBe(false);
+
+    // 2) Namierzenie elementu przez AT-SPI2 rozróżnia pozycję elementu od aktualnego kursora (100, 100) i zapisuje snapshot
+    const treeActuator: OmniActuator = {
+      ...actuator,
+      cursorPos: async () => ({ ok: true, x: 100, y: 100 }),
+      findUiNode: async (query) => {
+        calls.push({ op: "findUiNode", arg: query });
+        if (!/zapisz/i.test(query)) return { ok: true, found: false };
+        return {
+          ok: true,
+          found: true,
+          backend: "at-spi2",
+          windowTitle: "Ustawienia",
+          score: 0.94,
+          node: {
+            id: "n1",
+            name: "Zapisz",
+            role: "push button",
+            x: 800,
+            y: 600,
+            width: 80,
+            height: 30,
+            centerX: 840,
+            centerY: 615,
+          },
+        };
+      },
+      queryUiTree: async () => ({
+        ok: true,
+        backend: "at-spi2",
+        windowTitle: "Ustawienia — zapisano",
+        nodes: [],
+        message: "OK",
+      }),
+    };
+    const located = await visualLocateAndAct("Zapisz", "locate", { actuator: treeActuator });
+    expect(located.ok).toBe(true);
+    expect(located.text).toContain("(840, 615)");
+    expect(located.text).toContain("kursor aktualnie (100, 100)");
+    expect(getLastScreenObservation()?.lastTarget?.label).toBe("Zapisz");
+
+    // 3) Kontekstowe „kliknij go” wykorzystuje świeżą obserwację i aktualizuje obserwację po wykonaniu
+    const clicked = await visualLocateAndAct("kliknij go", "click", {
+      actuator: treeActuator,
+      onConfirm: async () => true,
+    });
+    expect(clicked.ok).toBe(true);
+    expect(calls).toContainEqual({ op: "mouseAction", arg: { action: "click", x: 840, y: 615, smooth: true } });
+    expect(getLastScreenObservation()?.lastActionSummary).toContain("Zapisz");
+    expect(getLastScreenObservation()?.windowTitle).toBe("Ustawienia — zapisano");
+
+    // 4) „tutaj” czyta pozycję kursora i sprawdza węzeł pod kursorem (bezpieczny klik, a hasło blokuje RiskGuard)
+    const cursorActuator: OmniActuator = {
+      ...actuator,
+      cursorPos: async () => ({ ok: true, x: 777, y: 333 }),
+      nodeAtPoint: async (x, y) => ({
+        ok: true,
+        found: true,
+        backend: "at-spi2",
+        windowTitle: "Edytor",
+        node: { id: "c1", name: "Zastosuj", role: "push button", x: 750, y: 320, width: 60, height: 26, centerX: x, centerY: y },
+      }),
+    };
+    const clickHere = await visualLocateAndAct("tutaj", "click", {
+      actuator: cursorActuator,
+      onConfirm: async () => true,
+    });
+    expect(clickHere.ok).toBe(true);
+    expect(calls).toContainEqual({ op: "mouseAction", arg: { action: "click", x: 777, y: 333, smooth: true } });
+
+    const passwordUnderCursor: OmniActuator = {
+      ...actuator,
+      cursorPos: async () => ({ ok: true, x: 420, y: 260 }),
+      nodeAtPoint: async (x, y) => ({
+        ok: true,
+        found: true,
+        backend: "at-spi2",
+        windowTitle: "Logowanie",
+        node: { id: "p1", name: "Hasło", role: "password text", x: 400, y: 250, width: 140, height: 28, centerX: x, centerY: y, isPassword: true },
+      }),
+    };
+    const blockedHere = await visualLocateAndAct("tutaj", "click", { actuator: passwordUnderCursor });
+    expect(blockedHere.ok).toBe(false);
+    expect(blockedHere.blocked).toBe(true);
+
+    // 5) Niska pewność (< 0.5) bez potwierdzenia -> pytanie zamiast losowego kliknięcia
+    const callsBeforeLow = calls.filter((c) => c.op === "mouseAction").length;
+    const ambiguous = await visualLocateAndAct("nieznana ikona", "click", {
+      actuator,
+      askVision: async () => '{"found":true,"x":400,"y":400,"label":"Coś podobnego","confidence":0.35,"risk":"none"}',
+    });
+    expect(ambiguous.ok).toBe(false);
+    expect(ambiguous.found).toBe(true);
+    expect(ambiguous.text).toContain("Niejednoznaczny cel");
+    expect(calls.filter((c) => c.op === "mouseAction").length).toBe(callsBeforeLow);
   });
 
   it("zachowuje 100% zgodność ES2019 / Chrome 79 (brak lookbehind i klas Unicode property)", () => {

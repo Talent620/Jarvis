@@ -406,10 +406,21 @@ function linuxInputError(r: string): string | null {
 
 export async function activeWindowOnPc(): Promise<string> {
   const d = desktop();
-  if (!d?.activeWindow) return "Odczyt aktywnego okna wymaga aplikacji desktopowej z obsługą X11.";
-  const r = await d.activeWindow().catch(() => ({ ok: false, error: "err:linux-input-failed" }));
-  if (r.ok && "title" in r && r.title) return `Aktywne okno: ${r.title}`;
-  return linuxInputError(r.error || "") || `Nie udało się odczytać aktywnego okna (${r.error || "brak odpowiedzi"}).`;
+  if (!d) return "Odczyt aktywnego okna wymaga aplikacji desktopowej z obsługą X11.";
+  let errCode = "";
+  if (d.activeWindow) {
+    const r = await d.activeWindow().catch(() => ({ ok: false, error: "err:linux-input-failed" }));
+    if (r.ok && "title" in r && r.title) return `Aktywne okno: ${r.title}`;
+    errCode = r.error || "";
+  }
+  if (d.pilotUiTree) {
+    const tree = await d.pilotUiTree(1).catch(() => ({ ok: false as const, windowTitle: "" }));
+    if (tree.ok && tree.windowTitle) return `Aktywne okno: ${tree.windowTitle}`;
+  }
+  if (!d.activeWindow && !d.pilotUiTree) {
+    return "Odczyt aktywnego okna wymaga aplikacji desktopowej z obsługą X11.";
+  }
+  return linuxInputError(errCode) || `Nie udało się odczytać aktywnego okna (${errCode || "brak odpowiedzi"}).`;
 }
 
 export async function clickOnPc(x: number, y: number, window: string): Promise<string> {
@@ -423,6 +434,16 @@ export async function clickOnPc(x: number, y: number, window: string): Promise<s
 export async function typeText(text: string, window?: string): Promise<string> {
   const d = desktop();
   if (!d) return NOT_DESKTOP;
+  const win = String(window || "").trim();
+  if (d.pilotTypeUnicode) {
+    if (win && d.pilotFocus) {
+      const f = await focusWindowOnPc(win);
+      if (!f.ok) return f.message;
+    }
+    const r = await typeUnicodeOnPc(text);
+    if (r.ok) return win ? `Wpisano tekst w „${win}” (${text.length} znaków).` : r.message;
+    return r.message;
+  }
   const r = await d.type(text, window).catch((e) => `err:${e}`);
   if (r === "ok") return `Wpisuję tekst${window ? ` w „${window}"` : ""}.`;
   if (r === "err:unsupported") return "Pisanie tekstu jest dostępne tylko na Windows lub X11.";
@@ -450,6 +471,25 @@ export function watchClipboard(onText: (text: string) => void): (() => void) | n
 export async function hotkey(combo: string, window?: string): Promise<string> {
   const d = desktop();
   if (!d) return NOT_DESKTOP;
+  const win = String(window || "").trim();
+  if (d.pilotHotkey) {
+    if (win && d.pilotFocus) {
+      const f = await focusWindowOnPc(win);
+      if (!f.ok) return f.message;
+    }
+    const raw = await d.pilotHotkey(combo).catch((e) => ({ ok: false, error: String(e) }));
+    if (raw.ok) return `Wysłano skrót ${combo}${win ? ` w „${win}”` : ""}.`;
+    if (raw.error === "err:hotkey-not-allowed" && win && d.hotkey) {
+      const leg = await d.hotkey(combo, win).catch((e) => `err:${e}`);
+      if (leg === "ok") return `Skrót: ${combo} w „${win}".`;
+      if (leg === "err:unsupported") return "Skróty klawiszowe są dostępne tylko na Windows lub X11.";
+      const detail = linuxInputError(leg);
+      if (detail) return detail;
+      if (leg === "err:unknown") return `Nie rozpoznałem skrótu „${combo}".`;
+      return `Nie udało się wysłać skrótu (${leg}).`;
+    }
+    return `Nie udało się wysłać skrótu ${combo}: ${formatPilotError(raw.error)}`;
+  }
   const r = await d.hotkey(combo, window).catch((e) => `err:${e}`);
   if (r === "ok") return `Skrót: ${combo}${window ? ` w „${window}"` : ""}.`;
   if (r === "err:unsupported") return "Skróty klawiszowe są dostępne tylko na Windows lub X11.";

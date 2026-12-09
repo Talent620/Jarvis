@@ -4,20 +4,20 @@
   "command": "npm test",
   "available": true,
   "unavailableReason": null,
-  "startedAt": "2026-12-08T15:16:38.800Z",
-  "finishedAt": "2026-12-08T15:24:05.419Z",
-  "durationMs": 446619,
-  "commit": "28477811315e3b37ceba9d27ad52507382604a97",
-  "branch": "feat/autonomous-live-modal-colab-resilience",
+  "startedAt": "2026-12-09T04:59:50.405Z",
+  "finishedAt": "2026-12-09T05:06:53.934Z",
+  "durationMs": 423529,
+  "commit": "11958f52ad991f980c00b016f1d76f1d1ae77fbb",
+  "branch": "feat/gemini-live-real-desktop-autonomy",
   "worktreeDirty": true,
-  "worktreeFingerprint": "ab0525f11be282dd9b2264f907ee255956c0e98146e317c4821d9bd3fb8e7317",
+  "worktreeFingerprint": "8fe84937e506ba27c67a14d52c5dadab424e10a6ffacc776260801e578331b0c",
   "exitCode": 0,
   "signal": null,
   "timedOut": false,
   "spawnError": null,
   "summary": {
-    "testFiles": "Test Files  435 passed (435)",
-    "tests": "Tests  3694 passed (3694)"
+    "testFiles": "Test Files  436 passed (436)",
+    "tests": "Tests  3704 passed (3704)"
   },
   "outputTail": [
     "    at Module.sendOfferEmail (/home/antigravity/Talent620/Jarvis/src/lib/mailer.ts:251:15)",
@@ -28,7 +28,7 @@
     "  File \"<string>\", line 23, in <module>",
     "  File \"notebook_cu_guard\", line 62, in <module>",
     "RuntimeError: GPU Worker zatrzymany: CU_ESTIMATE_PER_HOUR nie jest ustawione. Sprawdź bieżący Colab Resources, ustaw własną stawkę i budżet sesji; saldo konta jest nieznane.",
-    "(node:865933) ExperimentalWarning: SQLite is an experimental feature and might change at any time",
+    "(node:991158) ExperimentalWarning: SQLite is an experimental feature and might change at any time",
     "(Use `node --trace-warnings ...` to show where the warning was created)",
     "stderr | tests/googleGmail.test.ts > gmailReply — odpowiedź w wątku > gdy Google niepołączone → autonomicznie uruchamia łączenie (a nie suchy błąd)",
     "Error: Not implemented: window.open",
@@ -61,5 +61,5 @@
     "stderr | tests/chatsDegrade.test.ts > chats — brak cichej degradacji > gdy wszystkie próby padają → ok=false i warning o pełnej pamięci",
     "[chats] Nie udało się zapisać historii czatu — pamięć (localStorage) pełna."
   ],
-  "logPath": "project-memory/reports/logs/test-20261208T151638Z.log"
+  "logPath": "project-memory/reports/logs/test-20261209T045950Z.log"
 }

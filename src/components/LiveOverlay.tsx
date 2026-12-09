@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { LiveSession, selectLiveVoiceTools, LIVE_VOICE_STYLE, pickLiveEngine, type LiveState } from "../lib/liveVoice";
+import { LiveSession, selectLiveVoiceTools, createLiveToolExecutor, LIVE_VOICE_STYLE, pickLiveEngine, type LiveState } from "../lib/liveVoice";
 import {
   geminiLiveModelLabel,
   getCachedGeminiLiveModels,
@@ -7,10 +7,12 @@ import {
   type GeminiLiveModels,
 } from "../lib/geminiCapabilities";
 import { toolDefs, runTool } from "../lib/tools";
-import { getAutonomyProfile, isAutoAllowedByAutonomy, riskOf } from "../lib/permissions";
+import { getAutonomyProfile, isAutoAllowedByAutonomy, isHardRiskGuardBlocked, riskOf } from "../lib/permissions";
 import { ConversationLoop, type LoopState } from "../lib/voiceLoop";
 import { systemPrompt, resolveProvider, hasUsableBrain } from "../lib/brain";
 import { isDesktop } from "../lib/desktop";
+import { assessDesktopActionRisk } from "../lib/omniVision";
+import { abortOmniPilot, getOmniHudState } from "../lib/omniPilot";
 import { fetchTimeout } from "../lib/http";
 import { PROVIDERS } from "../lib/providers/registry";
 import { subscribeLevel } from "../lib/audioLevel";
@@ -292,7 +294,6 @@ export default function LiveOverlay({
   const loopRef = useRef<ConversationLoop | null>(null);
   const startEngineRef = useRef<(which: Engine) => void>(() => undefined);
   const pendingTurnSwitchRef = useRef<{ label: string; fn: () => void | Promise<void> } | null>(null);
-  const pendingConfirm = useRef<{ sig: string; at: number } | null>(null);
   const reachedLive = useRef(false);
   const nativeFailed = useRef(false);
   const geminiKeyTriesRef = useRef(0);
@@ -616,6 +617,7 @@ export default function LiveOverlay({
     }
     lastLivePopupUtteranceRef.current = "";
     stopLoopCamera();
+    if (isDesktop()) abortOmniPilot();
     setConfirmation(null);
     liveClientRef.current?.disconnect();
     liveClientRef.current = null;
@@ -835,20 +837,13 @@ export default function LiveOverlay({
           allowOutbound: true,
           desktop: isDesktop(),
         });
-        const liveRunTool = async (name: string, args: unknown) => {
-          const outbound = !name.startsWith("mcp_") && riskOf(name) === "outbound";
-          if (outbound && !isAutoAllowedByAutonomy(name, args)) {
-            const sig = `${name}:${JSON.stringify(args ?? {})}`;
-            const now = Date.now();
-            const prev = pendingConfirm.current;
-            if (!prev || prev.sig !== sig || now - prev.at > 60_000) {
-              pendingConfirm.current = { sig, at: now };
-              return "WYMAGA POTWIERDZENIA GŁOSOWEGO: nic jeszcze nie zrobiono. Zapytaj użytkownika na głos, czy mam to wykonać, i wywołaj to samo narzędzie PONOWNIE dopiero po wyraźnym „tak”.";
-            }
-            pendingConfirm.current = null;
-          }
-          return runTool(name, args);
-        };
+        const liveRunTool = createLiveToolExecutor({
+          runTool,
+          riskOf,
+          isAutoAllowedByAutonomy,
+          isHardRiskGuardBlocked,
+          assessDesktopActionRisk,
+        });
         const popupAcceptHint = "\n\nKLIKANIE WYSKAKUJĄCYCH OKIEN GŁOSEM: jeśli podczas rozmowy wyskoczy jakiekolwiek okno i użytkownik powie „potwierdzam”, „akceptuj”, „zatwierdź”, „zaakceptuj” lub „kliknij akceptuj”, natychmiast wywołaj narzędzie voice_confirm_popup (decision: \"accept\"). Dla „anuluj” wywołaj decision: \"cancel\".";
         const fullAutonomyHint =
           (getAutonomyProfile() === "UNRESTRICTED" || getAutonomyProfile() === "FULL") && !store.settings.requireConsentAlways
@@ -949,6 +944,16 @@ export default function LiveOverlay({
             const idU = curU?.id || `gl_u_${Date.now()}`;
             geminiUserTurnRef.current = { id: idU, text: nextU };
             setCaption(`🗣 ${nextU.slice(-300)}`);
+            if (
+              isDesktop() &&
+              getOmniHudState().active &&
+              /^(?:stop|stoj|stój|zatrzymaj|zatrzymaj sie|zatrzymaj się|przerwij|anuluj|dosyc|dosyć|wystarczy|pauza|koniec)(?:[\s!.,]+(?:jarvis|natychmiast|teraz|wszystko|to))?[!.\s]*$/i.test(
+                nextU.trim(),
+              )
+            ) {
+              abortOmniPilot();
+              liveRef.current?.interrupt();
+            }
             if (voiceConsentDebounceRef.current) {
               clearTimeout(voiceConsentDebounceRef.current);
               voiceConsentDebounceRef.current = null;
@@ -997,6 +1002,9 @@ export default function LiveOverlay({
             onMetrics: (m) => {
               if (genRef.current !== myGen) return;
               if (m.ttfaMs) setGeminiTtfaMs(m.ttfaMs);
+            },
+            onToolCancel: () => {
+              if (isDesktop()) abortOmniPilot();
             },
           },
         );
@@ -1330,6 +1338,7 @@ export default function LiveOverlay({
       return;
     }
     if (state === "speaking") {
+      if (isDesktop() && getOmniHudState().active) abortOmniPilot();
       liveRef.current?.interrupt();
       flashBargeIn();
       return;
@@ -1845,6 +1854,7 @@ export default function LiveOverlay({
               className={`live-badge clickable ${supervisor.mode === "PAUSED" ? "warn" : ""}`}
               onClick={() => {
                 pauseAutonomousSupervisor("Pauza z Live Command Center");
+                if (isDesktop()) abortOmniPilot();
                 if (!muted) toggleMute();
                 loopRef.current?.interrupt();
                 liveRef.current?.interrupt();
