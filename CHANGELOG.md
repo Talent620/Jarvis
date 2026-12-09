@@ -3,6 +3,18 @@
 Format wg [Keep a Changelog]. Sekcja „Unreleased" = bieżący branch
 `claude/functionality-modification-access-z9kod1` (PR #1 → main).
 
+## [6.3.0] - 2026-12-09
+
+### Autonomiczny Operator WOW, Capability Registry, Zweryfikowane `tmux` & Przypięte MCP
+- **Jednolity `CapabilityRegistry` & `ToolOrchestrator` (`src/lib/capabilityRegistry.ts`, `AutonomyOperatorDeck.tsx`):**
+  - Centralny rejestr gotowości 12 podsystemów z jawną izolacją błędów kanału `android-adb` (błąd telefonu nigdy nie blokuje lokalnego pulpitu Ubuntu), weryfikacja zmian `verifyDesktopStateDelta` (Snapshot Time-Machine) oraz rozbudowany panel telemetryczny w Centrum Dowodzenia.
+- **Uczciwa weryfikacja `tmux` i twarde `PAUZA` / `STOP` / `KONTYNUUJ` (`electron/tmux-manager.cjs`, `electron/main.cjs`, `scripts/laptop-mcp-server.mjs`, `src/lib/missionManager.ts`):**
+  - `sendKeys` zwraca uczciwie `UNVERIFIED` (`verified: false`); nowe `exec_verified` (`__JARVIS_DONE_<nonce>:$?__`) potwierdza kod wyjścia i redaguje sekrety, a `MissionManager.stop()` przerywa aktywny `AbortController`, sesje `tmux` (`Ctrl+C`) oraz ruch pilota.
+- **Przypięty ekosystem 5 serwerów MCP bez `@latest` + Zero-Port Self-Tester (`src/lib/mcpCatalog.ts`, `electron-builder.json`):**
+  - Zintegrowano `jarvis-desktop` (`2.0.0`), `@playwright/mcp@0.0.86`, `@modelcontextprotocol/server-sequential-thinking@2.2.1`, `@upstash/context7-mcp@4.9.8` i `n8n-mcp@2.106.0`, dodano bezportowy tester `probeCatalogPresetHealth()`, macierz bezpieczeństwa GHSA oraz uzupełniono pakowanie `.cjs` w `laptop-bridge` dla paczek `.deb` / `.AppImage`.
+- **Rozszerzenia WOW A–J (`src/lib/operatorExtensions.ts`, `src/lib/workflowRecorder.ts`, `src/lib/tools.ts`, `src/lib/liveVoice.ts`):**
+  - Dodano **Jarvis Workbench**, **Smart Guardian**, **One-Command Missions**, **Research Mode** (`UNTRUSTED_OBSERVATION`), **Self-Repair**, **Teach Jarvis** (szablony startowe), **Smart Clipboard Copilot**, **Snapshot Delta Verifier**, **n8n Hybrid Automation** i **MCP Self-Test** (wyłącznie w `LIVE_VOICE_DESKTOP_TOOLS`).
+
 ## [5.4.0] - 2026-12-08
 
 ### Modal-First Always-Ready, Głosowy Computer Use Shield, Rejestr Zadań & Naturalna Polszczyzna Live

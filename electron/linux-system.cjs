@@ -302,6 +302,51 @@ async function linuxDiagnostics(opts = {}) {
     ...(pg.ok ? {} : { fixHint: "sudo apt install -y postgresql-client" }),
   });
 
+  // XDG Desktop Portal + PipeWire (kluczowe na Waylandzie bez przechodzenia na X11)
+  if (sessionType === "wayland" || env.XDG_CURRENT_DESKTOP) {
+    const portalSvc = await runner("systemctl", ["--user", "is-active", "xdg-desktop-portal"], 1800);
+    const portalGnome = await runner("systemctl", ["--user", "is-active", "xdg-desktop-portal-gnome"], 1800);
+    const portalBin = fs.existsSync("/usr/libexec/xdg-desktop-portal") || (await hasBin("xdg-desktop-portal", ["--version"])).ok;
+    const portalActive = portalSvc.ok && String(portalSvc.stdout || "").trim() === "active";
+    items.push({
+      id: "xdg_portal",
+      label: "XDG Desktop Portal (Wayland ScreenCast / RemoteDesktop)",
+      status: portalActive ? "available" : portalBin ? "disabled" : "missing",
+      detail: portalActive
+        ? `xdg-desktop-portal aktywny${portalGnome.ok ? " (gnome)" : ""}`
+        : portalBin
+          ? "Usługa xdg-desktop-portal nieaktywna w sesji użytkownika"
+          : "Brak xdg-desktop-portal",
+      ...(portalActive ? {} : { fixHint: "sudo apt install -y xdg-desktop-portal xdg-desktop-portal-gnome pipewire wireplumber && systemctl --user restart xdg-desktop-portal" }),
+    });
+  }
+
+  // Emulator terminala (Ubuntu 24.04 GNOME Console kgx / x-terminal-emulator / gnome-terminal)
+  const kgx = await hasBin("kgx", ["--version"]);
+  const xte = kgx.ok ? kgx : await hasBin("x-terminal-emulator", ["--help"]);
+  const gt = xte.ok ? xte : await hasBin("gnome-terminal", ["--version"]);
+  items.push({
+    id: "terminal",
+    label: "Terminal systemowy",
+    status: kgx.ok || xte.ok || gt.ok ? "available" : "missing",
+    detail: kgx.ok ? "kgx (GNOME Console)" : xte.ok ? "x-terminal-emulator" : gt.ok ? "gnome-terminal" : "Brak kgx / x-terminal-emulator / gnome-terminal",
+    ...(kgx.ok || xte.ok || gt.ok ? {} : { fixHint: "sudo apt install -y gnome-console" }),
+  });
+
+  // Opcjonalne rozszerzenie JARVIS GNOME Bridge (zarządzanie oknami i workspace na Waylandzie)
+  if (sessionType === "wayland") {
+    const gb = await runner("gdbus", ["call", "--session", "--dest", "org.jarvis.GnomeBridge", "--object-path", "/org/jarvis/GnomeBridge", "--method", "org.jarvis.GnomeBridge.GetWorkspaces"], 1500);
+    items.push({
+      id: "gnome_bridge",
+      label: "JARVIS GNOME Bridge (okna/obszary robocze Wayland)",
+      status: gb.ok ? "available" : "disabled",
+      detail: gb.ok
+        ? "Aktywne rozszerzenie D-Bus org.jarvis.GnomeBridge"
+        : "Opcjonalne rozszerzenie nieaktywne — przenoszenie okien i przełączanie pulpitów na Waylandzie wymaga mostka GNOME.",
+      ...(gb.ok ? {} : { fixHint: "bash scripts/jarvis-gnome-bridge/install.sh" }),
+    });
+  }
+
   return {
     ok: true,
     platform: "linux",
@@ -310,6 +355,191 @@ async function linuxDiagnostics(opts = {}) {
     gpu: gpuInfo.gpu,
     vramGb: gpuInfo.vramGb,
     items,
+  };
+}
+
+/** Odczytaj bieżący poziom głośności (0-100%) i wyciszenie z PipeWire / PulseAudio / ALSA. */
+async function linuxVolumeStatus(opts = {}) {
+  const runner = opts.run || defaultRun;
+
+  const wp = await runner("wpctl", ["get-volume", "@DEFAULT_AUDIO_SINK@"], 2000);
+  if (wp.ok && wp.stdout) {
+    const m = String(wp.stdout).match(/Volume:\s*([0-9]+(?:\.[0-9]+)?)/i);
+    if (m) {
+      const pct = Math.round(Number(m[1]) * 100);
+      const muted = /\[MUTED\]/i.test(wp.stdout);
+      return {
+        ok: true,
+        status: "SUCCESS",
+        channel: "desktop-local",
+        backend: "wpctl",
+        percent: Number.isFinite(pct) ? pct : null,
+        muted,
+        raw: wp.stdout.trim(),
+      };
+    }
+  }
+
+  const pv = await runner("pactl", ["get-sink-volume", "@DEFAULT_SINK@"], 2000);
+  if (pv.ok && pv.stdout) {
+    const m = String(pv.stdout).match(/(\d{1,3})%/);
+    const pm = await runner("pactl", ["get-sink-mute", "@DEFAULT_SINK@"], 2000);
+    const muted = pm.ok && /\byes\b/i.test(pm.stdout || "");
+    if (m) {
+      return {
+        ok: true,
+        status: "SUCCESS",
+        channel: "desktop-local",
+        backend: "pactl",
+        percent: Number(m[1]),
+        muted,
+        raw: pv.stdout.trim(),
+      };
+    }
+  }
+
+  const am = await runner("amixer", ["get", "Master"], 2000);
+  if (am.ok && am.stdout) {
+    const m = String(am.stdout).match(/\[(\d{1,3})%\]/);
+    if (m) {
+      return {
+        ok: true,
+        status: "SUCCESS",
+        channel: "desktop-local",
+        backend: "amixer",
+        percent: Number(m[1]),
+        muted: /\[off\]/i.test(am.stdout),
+        raw: am.stdout.trim(),
+      };
+    }
+  }
+
+  return {
+    ok: false,
+    status: "UNAVAILABLE",
+    channel: "desktop-local",
+    backend: "none",
+    percent: null,
+    muted: null,
+    error: "Brak aktywnego narzędzia audio (wpctl / pactl / amixer).",
+  };
+}
+
+/** Steruj głośnością z weryfikacją stanu przed/po i twardym limitem bezpieczeństwa 0–100%. */
+async function linuxVolumeControl(action, value, opts = {}) {
+  const runner = opts.run || defaultRun;
+  const act = String(action || "get").toLowerCase().trim();
+
+  if (act === "get" || act === "status") {
+    const cur = await linuxVolumeStatus({ run: runner });
+    return {
+      ...cur,
+      action: "get",
+      verified: cur.ok,
+      detail: cur.ok
+        ? `Głośność systemu (${cur.backend}): ${cur.percent}%${cur.muted ? " [WYCISZONO]" : ""}.`
+        : cur.error,
+    };
+  }
+
+  const step = Math.max(5, Math.min(30, Number(value) || 5));
+  let chain = null;
+
+  if (act === "set") {
+    const targetPct = Math.max(0, Math.min(100, Math.round(Number(value))));
+    if (!Number.isFinite(targetPct)) {
+      return { ok: false, status: "FAILED", channel: "desktop-local", action: act, error: "Podaj poziom głośności 0–100%." };
+    }
+    chain = [
+      ["wpctl", ["set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", `${targetPct}%`]],
+      ["pactl", ["set-sink-volume", "@DEFAULT_SINK@", `${targetPct}%`]],
+      ["amixer", ["-q", "sset", "Master", `${targetPct}%`]],
+    ];
+  } else if (act === "up") {
+    chain = [
+      ["wpctl", ["set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", `${step}%+`]],
+      ["pactl", ["set-sink-volume", "@DEFAULT_SINK@", `+${step}%`]],
+      ["amixer", ["-q", "sset", "Master", `${step}%+`]],
+    ];
+  } else if (act === "down") {
+    chain = [
+      ["wpctl", ["set-volume", "@DEFAULT_AUDIO_SINK@", `${step}%-`]],
+      ["pactl", ["set-sink-volume", "@DEFAULT_SINK@", `-${step}%`]],
+      ["amixer", ["-q", "sset", "Master", `${step}%-`]],
+    ];
+  } else if (act === "mute") {
+    chain = [
+      ["wpctl", ["set-mute", "@DEFAULT_AUDIO_SINK@", "1"]],
+      ["pactl", ["set-sink-mute", "@DEFAULT_SINK@", "1"]],
+      ["amixer", ["-q", "sset", "Master", "mute"]],
+    ];
+  } else if (act === "unmute") {
+    chain = [
+      ["wpctl", ["set-mute", "@DEFAULT_AUDIO_SINK@", "0"]],
+      ["pactl", ["set-sink-mute", "@DEFAULT_SINK@", "0"]],
+      ["amixer", ["-q", "sset", "Master", "unmute"]],
+    ];
+  } else if (act === "toggle") {
+    chain = [
+      ["wpctl", ["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]],
+      ["pactl", ["set-sink-mute", "@DEFAULT_SINK@", "toggle"]],
+      ["amixer", ["-q", "sset", "Master", "toggle"]],
+    ];
+  } else {
+    return { ok: false, status: "FAILED", channel: "desktop-local", action: act, error: `Nieznana akcja głośności: ${act}` };
+  }
+
+  let usedBackend = null;
+  let lastErr = "err:not-found";
+  for (const [cmd, args] of chain) {
+    const r = await runner(cmd, args, 2500);
+    if (r.ok) {
+      usedBackend = cmd;
+      break;
+    }
+    if (r.code !== "ENOENT") {
+      lastErr = `err:${r.code || "failed"}`;
+    }
+  }
+
+  if (!usedBackend) {
+    return {
+      ok: false,
+      status: lastErr === "err:not-found" ? "UNAVAILABLE" : "FAILED",
+      channel: "desktop-local",
+      action: act,
+      verified: false,
+      error: lastErr === "err:not-found"
+        ? "Brak aktywnego sterownika audio (wpctl / pactl / amixer)."
+        : `Nie udało się zmienić głośności (${lastErr}).`,
+    };
+  }
+
+  const after = await linuxVolumeStatus({ run: runner });
+  if (after.ok) {
+    return {
+      ok: true,
+      status: "SUCCESS",
+      channel: "desktop-local",
+      action: act,
+      backend: after.backend || usedBackend,
+      percent: after.percent,
+      muted: after.muted,
+      verified: true,
+      detail: `Głośność po akcji (${act}): ${after.percent}%${after.muted ? " [WYCISZONO]" : ""}.`,
+    };
+  }
+
+  return {
+    ok: true,
+    status: "UNVERIFIED",
+    channel: "desktop-local",
+    action: act,
+    backend: usedBackend,
+    percent: null,
+    muted: null,
+    verified: false,
+    detail: `Wysłano komendę audio (${usedBackend}), ale nie udało się odczytać aktualnego poziomu w celu potwierdzenia.`,
   };
 }
 
@@ -334,12 +564,228 @@ function clampWindowBounds(saved, displays) {
   return visible ? { width: w, height: h, x: saved.x, y: saved.y } : { width: w, height: h };
 }
 
+/** Redaguje sekrety ze schowka systemowego przed przekazaniem do modelu AI lub logów. */
+function redactClipboardSecrets(text) {
+  let out = String(text || "");
+  let containsSecret = false;
+  const rules = [
+    [/KGAT_[A-Za-z0-9_-]{8,}/g, "[REDACTED:KAGGLE_TOKEN]"],
+    [/sk-or-v1-[A-Za-z0-9]{12,}/g, "[REDACTED:OPENROUTER_KEY]"],
+    [/sk-ant-[A-Za-z0-9_-]{12,}/g, "[REDACTED:ANTHROPIC_KEY]"],
+    [/sk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{16,}/g, "[REDACTED:OPENAI_KEY]"],
+    [/AIza[0-9A-Za-z_-]{20,}/g, "[REDACTED:GOOGLE_KEY]"],
+    [/hf_[A-Za-z0-9]{12,}/g, "[REDACTED:HF_TOKEN]"],
+    [/gsk_[A-Za-z0-9]{12,}/g, "[REDACTED:GROQ_KEY]"],
+    [/(?:ghp|gho|ghu|ghs)_[A-Za-z0-9]{16,}/g, "[REDACTED:GITHUB_PAT]"],
+    [/github_pat_[A-Za-z0-9_]{20,}/g, "[REDACTED:GITHUB_PAT]"],
+    [/Bearer\s+[A-Za-z0-9._-]{16,}/gi, "Bearer [REDACTED]"],
+    [/-----BEGIN\s+(?:RSA\s+|EC\s+|OPENSSH\s+|PGP\s+)?PRIVATE\s+KEY-----[\s\S]*?-----END\s+(?:RSA\s+|EC\s+|OPENSSH\s+|PGP\s+)?PRIVATE\s+KEY-----/g, "[REDACTED:PRIVATE_KEY]"],
+  ];
+  for (const [re, repl] of rules) {
+    if (re.test(out)) {
+      containsSecret = true;
+      out = out.replace(re, repl);
+    }
+  }
+  return { text: out, redacted: containsSecret, containsSecret };
+}
+
+function defaultRunWithInput(cmd, args, input, timeoutMs = 2500) {
+  const { spawn } = require("child_process");
+  return new Promise((resolve) => {
+    let settled = false;
+    let stdout = "";
+    let stderr = "";
+    let child;
+    try {
+      child = spawn(cmd, args, { shell: false, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+    } catch (e) {
+      resolve({ ok: false, code: e?.code || "ERR", stdout: "", stderr: e?.message || String(e) });
+      return;
+    }
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      try { child.kill(); } catch { /* ignore */ }
+      resolve({ ok: false, code: "ETIMEDOUT", stdout, stderr: "timeout" });
+    }, timeoutMs);
+    child.stdout.on("data", (d) => { stdout = (stdout + d.toString()).slice(-16384); });
+    child.stderr.on("data", (d) => { stderr = (stderr + d.toString()).slice(-16384); });
+    child.on("error", (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ ok: false, code: err?.code || "ERR", stdout, stderr: err?.message || String(err) });
+    });
+    child.on("close", (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ ok: code === 0, code: code ?? 0, stdout, stderr });
+    });
+    try {
+      child.stdin.end(String(input || ""), "utf8");
+    } catch {
+      /* ignore broken pipe */
+    }
+  });
+}
+
+function isWaylandSession(env = process.env) {
+  return String(env?.XDG_SESSION_TYPE || "").toLowerCase() === "wayland" || Boolean(env?.WAYLAND_DISPLAY);
+}
+
+/** Odczyt schowka systemowego (wl-paste na Wayland → xclip/xsel na X11 → fallback Electron) z redakcją sekretów. */
+async function linuxClipboardRead(opts = {}) {
+  const runner = opts.run || defaultRun;
+  const env = opts.env || process.env;
+  const electronClipboard = opts.electronClipboard || null;
+  const candidates = isWaylandSession(env)
+    ? [
+        ["wl-paste", ["--no-newline"]],
+        ["xclip", ["-o", "-selection", "clipboard"]],
+        ["xsel", ["-ob"]],
+      ]
+    : [
+        ["xclip", ["-o", "-selection", "clipboard"]],
+        ["xsel", ["-ob"]],
+        ["wl-paste", ["--no-newline"]],
+      ];
+
+  let backend = null;
+  let raw = "";
+  for (const [cmd, args] of candidates) {
+    const r = await runner(cmd, args, 2000);
+    if (r.ok) {
+      backend = cmd;
+      raw = String(r.stdout || "");
+      break;
+    }
+  }
+
+  if (!backend && electronClipboard && typeof electronClipboard.readText === "function") {
+    try {
+      raw = String(electronClipboard.readText() || "");
+      backend = "electron-clipboard";
+    } catch {
+      backend = null;
+    }
+  }
+
+  if (!backend) {
+    return {
+      ok: false,
+      status: "UNAVAILABLE",
+      channel: "desktop-local",
+      backend: "none",
+      text: "",
+      length: 0,
+      containsSecret: false,
+      preview: "",
+      error: "Brak aktywnego narzędzia schowka (wl-clipboard / xclip / xsel).",
+      fixHint: isWaylandSession(env) ? "Zainstaluj wl-clipboard: sudo apt install wl-clipboard" : "Zainstaluj xclip: sudo apt install xclip",
+    };
+  }
+
+  const clipped = raw.slice(0, 8000);
+  const red = redactClipboardSecrets(clipped);
+  return {
+    ok: true,
+    status: "SUCCESS",
+    channel: "desktop-local",
+    backend,
+    text: red.text,
+    length: clipped.length,
+    containsSecret: red.containsSecret,
+    preview: red.text.slice(0, 160),
+  };
+}
+
+/** Bezpieczny zapis do schowka systemowego (wl-copy na Wayland → xclip/xsel na X11 → fallback Electron). */
+async function linuxClipboardWrite(text, opts = {}) {
+  const value = String(text ?? "");
+  if (!value) {
+    return { ok: false, status: "FAILED", channel: "desktop-local", backend: "none", error: "Tekst do skopiowania nie może być pusty.", verified: false };
+  }
+  if (value.length > 16000) {
+    return { ok: false, status: "FAILED", channel: "desktop-local", backend: "none", error: "Tekst do skopiowania przekracza limit 16 000 znaków.", verified: false };
+  }
+  const runInput = opts.runWithInput || defaultRunWithInput;
+  const env = opts.env || process.env;
+  const electronClipboard = opts.electronClipboard || null;
+
+  const candidates = isWaylandSession(env)
+    ? [
+        ["wl-copy", []],
+        ["xclip", ["-selection", "clipboard"]],
+        ["xsel", ["-ib"]],
+      ]
+    : [
+        ["xclip", ["-selection", "clipboard"]],
+        ["xsel", ["-ib"]],
+        ["wl-copy", []],
+      ];
+
+  for (const [cmd, args] of candidates) {
+    const r = await runInput(cmd, args, value, 2500);
+    if (r.ok) {
+      return {
+        ok: true,
+        status: "SUCCESS",
+        channel: "desktop-local",
+        backend: cmd,
+        length: value.length,
+        verified: true,
+      };
+    }
+  }
+
+  if (electronClipboard && typeof electronClipboard.writeText === "function") {
+    try {
+      electronClipboard.writeText(value);
+      return {
+        ok: true,
+        status: "SUCCESS",
+        channel: "desktop-local",
+        backend: "electron-clipboard",
+        length: value.length,
+        verified: true,
+      };
+    } catch (e) {
+      return {
+        ok: false,
+        status: "FAILED",
+        channel: "desktop-local",
+        backend: "electron-clipboard",
+        error: e?.message || String(e),
+        verified: false,
+      };
+    }
+  }
+
+  return {
+    ok: false,
+    status: "UNAVAILABLE",
+    channel: "desktop-local",
+    backend: "none",
+    length: 0,
+    verified: false,
+    error: "Brak narzędzia zapisu schowka (wl-clipboard / xclip / xsel).",
+    fixHint: isWaylandSession(env) ? "Zainstaluj wl-clipboard: sudo apt install wl-clipboard" : "Zainstaluj xclip: sudo apt install xclip",
+  };
+}
+
 module.exports = {
   linuxPower,
   linuxVolume,
+  linuxVolumeStatus,
+  linuxVolumeControl,
   linuxMedia,
   detectLinuxGpu,
   readLinuxDistro,
   linuxDiagnostics,
   clampWindowBounds,
+  redactClipboardSecrets,
+  linuxClipboardRead,
+  linuxClipboardWrite,
 };

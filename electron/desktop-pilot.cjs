@@ -586,6 +586,265 @@ function createDesktopPilot(deps = {}) {
     return { ok: false, error: isWayland() ? "err:wayland-hotkey-unsupported" : "err:unsupported" };
   }
 
+  async function callGnomeBridge(method, args = []) {
+    const r = await run(
+      "gdbus",
+      [
+        "call",
+        "--session",
+        "--dest",
+        "org.jarvis.GnomeBridge",
+        "--object-path",
+        "/org/jarvis/GnomeBridge",
+        "--method",
+        `org.jarvis.GnomeBridge.${method}`,
+        ...args.map((a) => String(a)),
+      ],
+      { env, timeoutMs: 2500 },
+    );
+    if (!r.ok) return null;
+    const raw = String(r.stdout || "").trim();
+    // gdbus zwraca np. "('[{\"id\":1}]',)" lub "(true, 'ok')"
+    const strMatch = raw.match(/^\(\s*'([\s\S]*)'\s*,?\s*\)$/) || raw.match(/^\(\s*"([\s\S]*)"\s*,?\s*\)$/);
+    if (strMatch) {
+      const inner = strMatch[1].replace(/\\'/g, "'").replace(/\\"/g, '"');
+      try {
+        return JSON.parse(inner);
+      } catch {
+        return { ok: true, raw: inner };
+      }
+    }
+    if (/^\(\s*true\b/i.test(raw)) return { ok: true, raw };
+    if (/^\(\s*false\b/i.test(raw)) return { ok: false, raw };
+    return { ok: true, raw };
+  }
+
+  /** Lista monitorów pulpitu (Wayland GNOME Bridge / X11 xrandr / primary fallback). */
+  async function listMonitors() {
+    if (platform === "linux" && isWayland()) {
+      const gb = await callGnomeBridge("GetMonitors");
+      if (Array.isArray(gb) && gb.length > 0) {
+        return { ok: true, status: "SUCCESS", backend: "gnome-bridge", monitors: gb };
+      }
+    }
+    if (platform === "linux" && !isWayland()) {
+      const xr = await run("xrandr", ["--listmonitors"], { env });
+      if (xr.ok && xr.stdout) {
+        const monitors = [];
+        for (const line of xr.stdout.split(/\r?\n/).slice(1)) {
+          const m = line.trim().match(/^(\d+):\s+(\+\*?)?(\S+)\s+(\d+)\/\d+x(\d+)\/\d+\+(-?\d+)\+(-?\d+)\s*(.*)$/);
+          if (m) {
+            monitors.push({
+              index: Number(m[1]),
+              primary: String(m[2] || "").includes("*"),
+              name: m[3],
+              width: Number(m[4]),
+              height: Number(m[5]),
+              x: Number(m[6]),
+              y: Number(m[7]),
+            });
+          }
+        }
+        if (monitors.length > 0) {
+          return { ok: true, status: "SUCCESS", backend: "xrandr", monitors };
+        }
+      }
+    }
+    const sz = getScreenSize();
+    return {
+      ok: true,
+      status: "SUCCESS",
+      backend: "primary-fallback",
+      monitors: [{ index: 0, primary: true, name: "primary", x: 0, y: 0, width: sz.width, height: sz.height }],
+    };
+  }
+
+  /** Zarządzanie oknem: focus, move_monitor, move_workspace, minimize, maximize, restore z weryfikacją stanu. */
+  async function manageWindow(payload = {}) {
+    const action = String(payload.action || "focus").toLowerCase().trim();
+    const query = String(payload.query || "").trim();
+    if (!query) {
+      return { ok: false, status: "FAILED", error: "err:empty", detail: "Podaj fragment nazwy okna docelowego." };
+    }
+
+    if (action === "focus") {
+      const f = await focusWindow(query);
+      if (f.ok) return { ok: true, status: "SUCCESS", action, window: f.window, verified: true };
+      return {
+        ok: false,
+        status: f.error === "err:wayland-window-list" || f.error === "err:linux-xdotool-missing" ? "UNAVAILABLE" : "FAILED",
+        action,
+        error: f.error,
+      };
+    }
+
+    if (platform === "linux" && isWayland()) {
+      const bridgeWins = await callGnomeBridge("GetWindows");
+      if (Array.isArray(bridgeWins)) {
+        const qLow = query.toLowerCase();
+        const hit = bridgeWins.find((w) => `${w.title || ""} ${w.wmClass || ""}`.toLowerCase().includes(qLow));
+        if (!hit) {
+          return { ok: false, status: "FAILED", action, error: "err:window-not-found", detail: `Nie znaleziono okna pasującego do „${query}”.` };
+        }
+        if (/(password|hasło|haslo|polkit|authentication|keyring)/i.test(String(hit.title || ""))) {
+          return { ok: false, status: "PERMISSION_REQUIRED", action, error: "err:riskguard-blocked", detail: "RiskGuard: okno uwierzytelniania wymaga ręcznego działania." };
+        }
+        let res = null;
+        if (action === "move_monitor") {
+          const mon = payload.monitor === "primary" ? 0 : Math.max(0, Number(payload.monitor) || 0);
+          res = await callGnomeBridge("MoveWindowToMonitor", [hit.id, mon]);
+        } else if (action === "move_workspace") {
+          const wsIdx = Math.max(0, Number(payload.workspace) || 0);
+          res = await callGnomeBridge("MoveWindowToWorkspace", [hit.id, wsIdx]);
+        } else if (action === "minimize") {
+          res = await callGnomeBridge("MinimizeWindow", [hit.id]);
+        } else if (action === "maximize" || action === "restore") {
+          res = await callGnomeBridge("MaximizeWindow", [hit.id, action === "maximize"]);
+        } else {
+          return { ok: false, status: "FAILED", action, error: "err:unknown-action" };
+        }
+        if (res && res.ok) {
+          return { ok: true, status: "SUCCESS", action, backend: "gnome-bridge", window: hit, verified: true };
+        }
+        return { ok: false, status: "FAILED", action, backend: "gnome-bridge", error: res?.error || "err:gnome-bridge-failed" };
+      }
+      return {
+        ok: false,
+        status: "UNAVAILABLE",
+        action,
+        error: "err:wayland-window-move-unavailable",
+        detail:
+          "Wayland izoluje przemieszczanie obcych okien między monitorami/obszarami roboczymi; zainstaluj lokalne rozszerzenie JARVIS GNOME Bridge (scripts/jarvis-gnome-bridge/install.sh) lub opcjonalnie użyj X11.",
+      };
+    }
+
+    if (platform === "linux" && !isWayland()) {
+      const listed = await listWindows();
+      if (!listed.ok) return { ok: false, status: "UNAVAILABLE", action, error: listed.error };
+      const qLow = query.toLowerCase();
+      const hit = listed.windows.find((w) => w.title.toLowerCase().includes(qLow));
+      if (!hit) return { ok: false, status: "FAILED", action, error: "err:window-not-found" };
+
+      if (action === "move_monitor") {
+        const mons = await listMonitors();
+        const targetIdx =
+          payload.monitor === "primary"
+            ? Math.max(0, mons.monitors.findIndex((m) => m.primary))
+            : Math.max(0, Number(payload.monitor) || 0);
+        const mon = mons.monitors[targetIdx] || mons.monitors[0];
+        if (!mon) return { ok: false, status: "FAILED", action, error: "err:monitor-not-found" };
+        await run("wmctrl", ["-i", "-r", hit.id, "-b", "remove,maximized_vert,maximized_horz"], { env });
+        const mv = await run("wmctrl", ["-i", "-r", hit.id, "-e", `0,${Math.round(mon.x + 40)},${Math.round(mon.y + 40)},-1,-1`], { env });
+        await run("wmctrl", ["-ia", hit.id], { env });
+        if (!mv.ok) return { ok: false, status: mv.code === "ENOENT" ? "UNAVAILABLE" : "FAILED", action, error: mv.code === "ENOENT" ? "err:no-window-manager" : `err:${mv.code}` };
+        const verifyLg = await run("wmctrl", ["-lG"], { env });
+        let verified = false;
+        if (verifyLg.ok && verifyLg.stdout) {
+          const row = verifyLg.stdout.split(/\r?\n/).find((l) => l.startsWith(hit.id));
+          if (row) {
+            const cols = row.trim().split(/\s+/);
+            const wx = Number(cols[2]);
+            const wy = Number(cols[3]);
+            if (Number.isFinite(wx) && wx >= mon.x - 50 && wx < mon.x + mon.width && Number.isFinite(wy)) {
+              verified = true;
+            }
+          }
+        }
+        return {
+          ok: true,
+          status: verified ? "SUCCESS" : "UNVERIFIED",
+          action,
+          backend: "wmctrl",
+          window: hit,
+          monitor: mon,
+          verified,
+        };
+      }
+
+      if (action === "move_workspace") {
+        const wsIdx = Math.max(0, Number(payload.workspace) || 0);
+        const mv = await run("wmctrl", ["-i", "-r", hit.id, "-t", String(wsIdx)], { env });
+        if (!mv.ok) return { ok: false, status: "FAILED", action, error: `err:${mv.code}` };
+        const check = await run("wmctrl", ["-l"], { env });
+        const verified = Boolean(check.ok && check.stdout.split(/\r?\n/).some((l) => {
+          const cols = l.trim().split(/\s+/);
+          return cols[0] === hit.id && Number(cols[1]) === wsIdx;
+        }));
+        return { ok: true, status: verified ? "SUCCESS" : "UNVERIFIED", action, backend: "wmctrl", window: hit, workspace: wsIdx, verified };
+      }
+
+      if (action === "maximize" || action === "restore") {
+        const op = action === "maximize" ? "add,maximized_vert,maximized_horz" : "remove,maximized_vert,maximized_horz";
+        const r = await run("wmctrl", ["-i", "-r", hit.id, "-b", op], { env });
+        return r.ok ? { ok: true, status: "SUCCESS", action, backend: "wmctrl", window: hit, verified: true } : { ok: false, status: "FAILED", action, error: `err:${r.code}` };
+      }
+
+      if (action === "minimize") {
+        const r = await run("xdotool", ["windowminimize", hit.id], { env });
+        return r.ok ? { ok: true, status: "SUCCESS", action, backend: "xdotool", window: hit, verified: true } : { ok: false, status: "FAILED", action, error: `err:${r.code}` };
+      }
+    }
+
+    return { ok: false, status: "UNAVAILABLE", action, error: "err:unsupported" };
+  }
+
+  /** Przełącz obszar roboczy / pulpit (X11 wmctrl lub Wayland org.jarvis.GnomeBridge). */
+  async function switchWorkspace(payload = {}) {
+    const rawTarget = payload.target;
+    if (platform === "linux" && isWayland()) {
+      const wsInfo = await callGnomeBridge("GetWorkspaces");
+      if (wsInfo && Array.isArray(wsInfo.workspaces)) {
+        const total = wsInfo.workspaces.length;
+        const active = Math.max(0, Number(wsInfo.active) || 0);
+        const nextIdx =
+          rawTarget === "next"
+            ? Math.min(total - 1, active + 1)
+            : rawTarget === "prev"
+              ? Math.max(0, active - 1)
+              : Math.max(0, Math.min(total - 1, Number(rawTarget) || 0));
+        const sw = await callGnomeBridge("SwitchWorkspace", [nextIdx]);
+        if (sw && sw.ok) return { ok: true, status: "SUCCESS", backend: "gnome-bridge", workspace: nextIdx, total, verified: true };
+        return { ok: false, status: "FAILED", backend: "gnome-bridge", error: sw?.error || "err:gnome-bridge-failed" };
+      }
+      return {
+        ok: false,
+        status: "UNAVAILABLE",
+        error: "err:wayland-workspace-unavailable",
+        detail: "Przełączanie obszarów roboczych na Wayland wymaga rozszerzenia JARVIS GNOME Bridge (scripts/jarvis-gnome-bridge/install.sh) lub sesji X11.",
+      };
+    }
+
+    if (platform === "linux" && !isWayland()) {
+      const d = await run("wmctrl", ["-d"], { env });
+      if (!d.ok) {
+        return { ok: false, status: "UNAVAILABLE", error: d.code === "ENOENT" ? "err:no-window-manager" : `err:${d.code}` };
+      }
+      const rows = (d.stdout || "").trim().split(/\r?\n/).filter(Boolean);
+      const activeIdx = Math.max(0, rows.findIndex((r) => /^\d+\s+\*/.test(r.trim())));
+      const nextIdx =
+        rawTarget === "next"
+          ? Math.min(rows.length - 1, activeIdx + 1)
+          : rawTarget === "prev"
+            ? Math.max(0, activeIdx - 1)
+            : Math.max(0, Math.min(rows.length - 1, Number(rawTarget) || 0));
+      const sw = await run("wmctrl", ["-s", String(nextIdx)], { env });
+      if (!sw.ok) return { ok: false, status: "FAILED", error: `err:${sw.code}` };
+      const verify = await run("wmctrl", ["-d"], { env });
+      const newActive = verify.ok ? verify.stdout.trim().split(/\r?\n/).findIndex((r) => /^\d+\s+\*/.test(r.trim())) : -1;
+      const verified = newActive === nextIdx;
+      return {
+        ok: true,
+        status: verified ? "SUCCESS" : "UNVERIFIED",
+        backend: "wmctrl",
+        workspace: nextIdx,
+        total: rows.length,
+        verified,
+      };
+    }
+
+    return { ok: false, status: "UNAVAILABLE", error: "err:unsupported" };
+  }
+
   return {
     abort,
     cursorPosition,
@@ -595,6 +854,9 @@ function createDesktopPilot(deps = {}) {
     drag,
     listWindows,
     focusWindow,
+    listMonitors,
+    manageWindow,
+    switchWorkspace,
     typeUnicode,
     globalHotkey,
   };

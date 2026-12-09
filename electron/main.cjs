@@ -7,10 +7,14 @@ const { spawn, exec } = require("child_process");
 const os = require("os");
 const { launchLinux } = require("./launch-app.cjs");
 const { createLinuxKeyboard } = require("./linux-keyboard.cjs");
-const { linuxPower, linuxVolume, linuxMedia, detectLinuxGpu, readLinuxDistro, linuxDiagnostics, clampWindowBounds } = require("./linux-system.cjs");
+const { linuxPower, linuxVolume, linuxVolumeStatus, linuxVolumeControl, linuxMedia, detectLinuxGpu, readLinuxDistro, linuxDiagnostics, clampWindowBounds, linuxClipboardRead, linuxClipboardWrite } = require("./linux-system.cjs");
+const { resolveXdgUserDir, listLocalDir, searchLocalFiles } = require("./linux-files.cjs");
 const { createDesktopPilot } = require("./desktop-pilot.cjs");
 const { createUiTreeInspector } = require("./ui-tree.cjs");
 const { createDesktopDoctor, sweepStaleRuntimeArtifacts } = require("./desktop-doctor.cjs");
+const { createTmuxManager } = require("./tmux-manager.cjs");
+const { createContextEngine } = require("./context-engine.cjs");
+const { createDesktopEventEngine } = require("./event-engine.cjs");
 const { createGhostOverlayManager } = require("./ghost-overlay.cjs");
 const { createFoveatedCropper } = require("./foveated-crop.cjs");
 const linuxKeyboard = createLinuxKeyboard();
@@ -608,7 +612,25 @@ function registerDesktopControl() {
   });
   ipcMain.handle("jarvis:mcp-stdio-connect", async (event, payload) => {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
-    return stdioMcp.connect(payload);
+    let nextPayload = payload;
+    if (
+      payload &&
+      typeof payload === "object" &&
+      String(payload.command || "").trim() === "node" &&
+      Array.isArray(payload.args) &&
+      payload.args.length === 1 &&
+      payload.args[0] === "scripts/laptop-mcp-server.mjs"
+    ) {
+      const candidates = [
+        process.resourcesPath ? path.join(process.resourcesPath, "scripts", "laptop-mcp-server.mjs") : "",
+        path.join(__dirname, "..", "scripts", "laptop-mcp-server.mjs"),
+      ].filter(Boolean);
+      const resolvedScript = candidates.find((p) => fs.existsSync(p));
+      if (resolvedScript) {
+        nextPayload = { ...payload, args: [resolvedScript] };
+      }
+    }
+    return stdioMcp.connect(nextPayload);
   });
   ipcMain.handle("jarvis:mcp-stdio-call", async (event, payload) => {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
@@ -1254,9 +1276,10 @@ function registerDesktopControl() {
       return path.join(home, names[0]);
     };
     let candidate = "";
-    if (low === "pobrane" || low === "downloads") candidate = resolveNamedDir("Pobrane", "Downloads");
-    else if (low === "dokumenty" || low === "documents") candidate = resolveNamedDir("Dokumenty", "Documents");
-    else if (low === "pulpit" || low === "desktop") candidate = resolveNamedDir("Pulpit", "Desktop");
+    if (low === "pobrane" || low === "downloads") candidate = resolveXdgUserDir("DOWNLOAD", ["Pobrane", "Downloads"], { homeDir: home });
+    else if (low === "dokumenty" || low === "documents") candidate = resolveXdgUserDir("DOCUMENTS", ["Dokumenty", "Documents"], { homeDir: home });
+    else if (low === "pulpit" || low === "desktop") candidate = resolveXdgUserDir("DESKTOP", ["Pulpit", "Desktop"], { homeDir: home });
+    else if (low === "obrazy" || low === "pictures") candidate = resolveXdgUserDir("PICTURES", ["Obrazy", "Pictures"], { homeDir: home });
     else if (low === "jarvis") candidate = resolveNamedDir("Jarvis", "Talent620/Jarvis");
     else if (rawTarget === "~" || rawTarget.startsWith("~/")) candidate = path.join(home, rawTarget.slice(2));
     else if (path.isAbsolute(rawTarget)) candidate = rawTarget;
@@ -1348,6 +1371,33 @@ function registerDesktopControl() {
     return "ok";
   });
 
+  ipcMain.handle("jarvis:volume-control", async (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", channel: "desktop-local", error: "err:forbidden" };
+    const p = payload && typeof payload === "object" ? payload : {};
+    const action = String(p.action || "get").toLowerCase().trim();
+    const value = p.value;
+    if (process.platform === "linux") {
+      return linuxVolumeControl(action, value);
+    }
+    if (process.platform === "win32") {
+      const vk = { up: 175, down: 174, mute: 173 }[action];
+      if (!vk) return { ok: false, status: "UNAVAILABLE", channel: "desktop-local", error: "Na Windowsie użyj up/down/mute." };
+      pressVk(vk);
+      return { ok: true, status: "UNVERIFIED", channel: "desktop-local", action, backend: "win32-vk", verified: false, detail: `Wysłano klawisz głośności (${action}) na Windows.` };
+    }
+    return { ok: false, status: "UNAVAILABLE", channel: "desktop-local", error: "err:unsupported" };
+  });
+
+  ipcMain.handle("jarvis:local-files-list", async (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", channel: "desktop-local", error: "err:forbidden" };
+    return listLocalDir(payload && typeof payload === "object" ? payload : {});
+  });
+
+  ipcMain.handle("jarvis:local-files-search", async (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", channel: "desktop-local", error: "err:forbidden" };
+    return searchLocalFiles(payload && typeof payload === "object" ? payload : {});
+  });
+
   ipcMain.handle("jarvis:media", async (event, action) => {
     if (!isTrustedIpc(event)) return "err:forbidden";
     const a = String(action || "").toLowerCase();
@@ -1363,6 +1413,7 @@ function registerDesktopControl() {
   // Zrzut ekranu → base64 PNG (do analizy wizyjnej „co mam na ekranie?").
   ipcMain.handle("jarvis:screenshot", async (event) => {
     if (!isTrustedIpc(event)) return "err:forbidden";
+    const isWayland = process.platform === "linux" && (process.env.XDG_SESSION_TYPE === "wayland" || !!process.env.WAYLAND_DISPLAY);
     try {
       const d = screen.getPrimaryDisplay();
       const maxW = 1600;
@@ -1372,10 +1423,14 @@ function registerDesktopControl() {
         thumbnailSize: { width: Math.round(d.size.width * scale), height: Math.round(d.size.height * scale) },
       });
       const src = sources[0];
-      if (!src) return "err:no-source";
+      if (!src) return isWayland ? "err:wayland-portal-permission" : "err:no-source";
       return src.thumbnail.toPNG().toString("base64");
     } catch (e) {
-      return `err:${e && e.message ? e.message : e}`;
+      const msg = e && e.message ? e.message : String(e);
+      if (isWayland && /permission|denied|portal|screencast|pipewire|cancel/i.test(msg)) {
+        return "err:wayland-portal-permission";
+      }
+      return `err:${msg}`;
     }
   });
 
@@ -1475,6 +1530,18 @@ function registerDesktopControl() {
     if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
     return pilot.focusWindow(String(query || ""));
   });
+  ipcMain.handle("jarvis:pilot-monitors", (event) => {
+    if (!isTrustedIpc(event)) return { ok: false, monitors: [], error: "err:forbidden" };
+    return pilot.listMonitors();
+  });
+  ipcMain.handle("jarvis:pilot-manage-window", (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", error: "err:forbidden" };
+    return pilot.manageWindow(payload || {});
+  });
+  ipcMain.handle("jarvis:pilot-switch-workspace", (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", error: "err:forbidden" };
+    return pilot.switchWorkspace(payload || {});
+  });
   ipcMain.handle("jarvis:pilot-type-unicode", (event, text) => {
     if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
     return pilot.typeUnicode(String(text || ""));
@@ -1490,6 +1557,7 @@ function registerDesktopControl() {
   });
   ipcMain.handle("jarvis:screenshot-detailed", async (event) => {
     if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+    const isWayland = process.platform === "linux" && (process.env.XDG_SESSION_TYPE === "wayland" || !!process.env.WAYLAND_DISPLAY);
     try {
       const sz = getPrimaryPhysicalSize();
       const screenWidth = sz.width;
@@ -1503,7 +1571,7 @@ function registerDesktopControl() {
         thumbnailSize: { width, height },
       });
       const src = sources[0];
-      if (!src) return { ok: false, error: "err:no-source" };
+      if (!src) return { ok: false, error: isWayland ? "err:wayland-portal-permission" : "err:no-source" };
       const cur = await pilot.cursorPosition();
       return {
         ok: true,
@@ -1517,7 +1585,11 @@ function registerDesktopControl() {
         cursorY: cur.y,
       };
     } catch (e) {
-      return { ok: false, error: `err:${e && e.message ? e.message : e}` };
+      const msg = e && e.message ? e.message : String(e);
+      if (isWayland && /permission|denied|portal|screencast|pipewire|cancel/i.test(msg)) {
+        return { ok: false, error: "err:wayland-portal-permission" };
+      }
+      return { ok: false, error: `err:${msg}` };
     }
   });
 
@@ -1591,6 +1663,52 @@ let ghostOverlayInstance = null;
 let browserBridgeInstance = null;
 let monitorConnectorsInstance = null;
 let goalServiceInstance = null;
+let tmuxManagerInstance = null;
+let contextEngineInstance = null;
+let eventEngineInstance = null;
+
+function getTmuxManager() {
+  if (!tmuxManagerInstance) {
+    tmuxManagerInstance = createTmuxManager({ env: process.env });
+  }
+  return tmuxManagerInstance;
+}
+
+function getContextEngine() {
+  if (!contextEngineInstance) {
+    if (!desktopPilotInstance) desktopPilotInstance = createDesktopPilot();
+    contextEngineInstance = createContextEngine({
+      pilot: desktopPilotInstance,
+      tmux: getTmuxManager(),
+      linuxVolumeStatus,
+      browserBridge: getBrowserBridge(),
+      env: process.env,
+    });
+  }
+  return contextEngineInstance;
+}
+
+function getEventEngine() {
+  if (!eventEngineInstance) {
+    const ce = getContextEngine();
+    eventEngineInstance = createDesktopEventEngine({
+      downloadsDir: resolveXdgUserDir("DOWNLOAD"),
+      checkDisk: async () => (await ce.captureSnapshot()).diskFreePercent,
+      checkOllama: async () => (await ce.captureSnapshot()).ollama,
+      checkAgent: async () => (await ce.captureSnapshot()).jarvisAgent,
+      onEvent: (evt) => {
+        try {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send("jarvis:event-engine-event", evt);
+          }
+        } catch {
+          /* ignore */
+        }
+      },
+    });
+  }
+  return eventEngineInstance;
+}
 
 function getBrowserBridge() {
   if (!browserBridgeInstance) {
@@ -1922,8 +2040,105 @@ if (!gotLock) {
       if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
       try { return getAgyK53Manager().stopTask(taskId); } catch (e) { return { ok: false, error: e && e.message ? e.message : String(e) }; }
     });
+    ipcMain.handle("jarvis:context-snapshot", async (event) => {
+      if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+      try { return await getContextEngine().captureSnapshot(); } catch (e) { return { ok: false, error: e?.message || String(e) }; }
+    });
+    ipcMain.handle("jarvis:clipboard-read", async (event) => {
+      if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+      try {
+        if (process.platform !== "linux") {
+          const raw = String(clipboard.readText() || "").slice(0, 8000);
+          const { redactClipboardSecrets } = require("./linux-system.cjs");
+          const red = redactClipboardSecrets(raw);
+          return { ok: true, status: "SUCCESS", channel: "desktop-local", backend: "electron-clipboard", text: red.text, length: raw.length, containsSecret: red.containsSecret, preview: red.text.slice(0, 160) };
+        }
+        return await linuxClipboardRead({ env: process.env, electronClipboard: clipboard });
+      } catch (e) {
+        return { ok: false, status: "FAILED", channel: "desktop-local", error: e?.message || String(e) };
+      }
+    });
+    ipcMain.handle("jarvis:clipboard-write", async (event, text) => {
+      if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+      try {
+        if (process.platform !== "linux") {
+          const val = String(text || "");
+          clipboard.writeText(val);
+          return { ok: true, status: "SUCCESS", channel: "desktop-local", backend: "electron-clipboard", length: val.length, verified: true };
+        }
+        return await linuxClipboardWrite(String(text || ""), { env: process.env, electronClipboard: clipboard });
+      } catch (e) {
+        return { ok: false, status: "FAILED", channel: "desktop-local", error: e?.message || String(e) };
+      }
+    });
+    ipcMain.handle("jarvis:tmux-command", async (event, payload) => {
+      if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+      try {
+        const tm = getTmuxManager();
+        const act = String(payload?.action || "list").toLowerCase();
+        if (act === "available") return await tm.isAvailable();
+        if (act === "list") return await tm.listSessions();
+        if (act === "create") return await tm.createSession(payload || {});
+        if (act === "send") return await tm.sendKeys(payload || {});
+        if (act === "exec_verified") return await tm.runVerifiedCommand(payload || {});
+        if (act === "interrupt") return await tm.interruptSession(payload || {});
+        if (act === "capture") return await tm.capturePane(payload || {});
+        if (act === "kill") return await tm.killSession(payload || {});
+        return { ok: false, status: "FAILED", error: `Nieznana akcja tmux: ${act}` };
+      } catch (e) {
+        return { ok: false, status: "FAILED", error: e?.message || String(e) };
+      }
+    });
+    ipcMain.handle("jarvis:event-engine-status", (event) => {
+      if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+      return getEventEngine().getStatus();
+    });
+    ipcMain.handle("jarvis:event-engine-scan", async (event) => {
+      if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+      return await getEventEngine().scanNow();
+    });
+    ipcMain.handle("jarvis:event-engine-toggle-rule", (event, payload) => {
+      if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+      return getEventEngine().setRuleEnabled(payload?.ruleId, payload?.enabled);
+    });
+    ipcMain.handle("jarvis:event-engine-ack", (event, eventId) => {
+      if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+      return getEventEngine().acknowledgeEvent(eventId);
+    });
+    ipcMain.handle("jarvis:event-engine-organize", (event, payload) => {
+      if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+      return getEventEngine().organizeDownloadFile(payload || {});
+    });
+    ipcMain.handle("jarvis:event-engine-undo", (event, undoId) => {
+      if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+      return getEventEngine().undoOrganize(undoId);
+    });
+    const missionsFile = path.join(app.getPath("userData"), "missions-v1.json");
+    ipcMain.handle("jarvis:missions-load", (event) => {
+      if (!isTrustedIpc(event)) return { ok: false, missions: [], error: "err:forbidden" };
+      try {
+        if (!fs.existsSync(missionsFile)) return { ok: true, missions: [] };
+        const parsed = JSON.parse(fs.readFileSync(missionsFile, "utf8"));
+        return { ok: true, missions: Array.isArray(parsed) ? parsed : [] };
+      } catch (e) {
+        return { ok: false, missions: [], error: e?.message || String(e) };
+      }
+    });
+    ipcMain.handle("jarvis:missions-save", (event, missions) => {
+      if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+      try {
+        const list = Array.isArray(missions) ? missions.slice(0, 40) : [];
+        const tmp = `${missionsFile}.tmp`;
+        fs.writeFileSync(tmp, JSON.stringify(list, null, 2), { encoding: "utf8", mode: 0o600 });
+        fs.renameSync(tmp, missionsFile);
+        return { ok: true, count: list.length };
+      } catch (e) {
+        return { ok: false, error: e?.message || String(e) };
+      }
+    });
     void getBrowserBridge().ensureStarted();
     getGoalService().start();
+    getEventEngine().start();
 
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -1954,6 +2169,10 @@ if (!gotLock) {
     if (goalServiceInstance) {
       void goalServiceInstance.stop();
       goalServiceInstance = null;
+    }
+    if (eventEngineInstance) {
+      eventEngineInstance.stop();
+      eventEngineInstance = null;
     }
     if (agyK53Manager) {
       try { agyK53Manager.stopTask(); } catch { /* ignore */ }

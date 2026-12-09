@@ -347,6 +347,9 @@ export function createUbuntuDriver(deps = {}) {
         gsettings: Boolean(which("gsettings")),
         systemctl: Boolean(which("systemctl")),
         playerctl: Boolean(which("playerctl")),
+        kgx: Boolean(which("kgx")),
+        xdgUserDir: Boolean(which("xdg-user-dir")),
+        xdgDesktopPortal: Boolean(which("xdg-desktop-portal") || fsImpl.existsSync("/usr/libexec/xdg-desktop-portal")),
       },
       probedAt: Date.now(),
     };
@@ -667,65 +670,123 @@ export function createUbuntuDriver(deps = {}) {
     };
   }
 
+  async function readUbuntuVolumeStatus({ signal } = {}) {
+    if (which("wpctl")) {
+      const r = await run("wpctl", ["get-volume", "@DEFAULT_AUDIO_SINK@"], { env, timeoutMs: 2000, signal });
+      if (r.ok && r.stdout) {
+        const m = String(r.stdout).match(/Volume:\s*([0-9]+(?:\.[0-9]+)?)/i);
+        if (m) {
+          return {
+            ok: true,
+            backend: "wpctl",
+            percent: Math.round(Number(m[1]) * 100),
+            muted: /\[MUTED\]/i.test(r.stdout),
+          };
+        }
+      }
+    }
+    if (which("pactl")) {
+      const r = await run("pactl", ["get-sink-volume", "@DEFAULT_SINK@"], { env, timeoutMs: 2000, signal });
+      if (r.ok && r.stdout) {
+        const m = String(r.stdout).match(/(\d{1,3})%/);
+        const rm = await run("pactl", ["get-sink-mute", "@DEFAULT_SINK@"], { env, timeoutMs: 2000, signal });
+        if (m) {
+          return {
+            ok: true,
+            backend: "pactl",
+            percent: Number(m[1]),
+            muted: rm.ok && /\byes\b/i.test(rm.stdout || ""),
+          };
+        }
+      }
+    }
+    return { ok: false, backend: "none", percent: null, muted: null };
+  }
+
   async function controlUbuntuAudio(action, value, { signal } = {}) {
     const act = String(action || "").toLowerCase();
     const step = Math.max(5, Math.min(30, Number(value) || 10));
 
+    if (act === "get" || act === "status") {
+      const st = await readUbuntuVolumeStatus({ signal });
+      return st.ok
+        ? { ...st, action: act, verified: true, channel: "desktop-local" }
+        : { ok: false, action: act, verified: false, channel: "desktop-local", error: "Brak aktywnego sterownika audio PipeWire (wpctl) lub PulseAudio (pactl)." };
+    }
+
     if (["play-pause", "next", "previous", "stop"].includes(act) && which("playerctl")) {
       const r = await run("playerctl", [act], { env, timeoutMs: 2500, signal });
-      return { ok: r.ok, action: act, backend: "playerctl" };
+      return { ok: r.ok, action: act, backend: "playerctl", verified: r.ok, channel: "desktop-local" };
     }
 
     if (which("wpctl")) {
       const target = act.startsWith("mic-") ? "@DEFAULT_AUDIO_SOURCE@" : "@DEFAULT_AUDIO_SINK@";
+      if (act === "set") {
+        const pct = Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
+        const r = await run("wpctl", ["set-volume", "-l", "1.0", target, `${pct}%`], { env, timeoutMs: 2500, signal });
+        const st = r.ok ? await readUbuntuVolumeStatus({ signal }) : { ok: false };
+        return { ok: r.ok, action: act, backend: "wpctl", verified: Boolean(r.ok && st.ok), percent: st.percent ?? pct, muted: st.muted ?? null, channel: "desktop-local" };
+      }
       if (act === "up") {
         const r = await run("wpctl", ["set-volume", "-l", "1.0", target, `${step}%+`], { env, timeoutMs: 2500, signal });
-        return { ok: r.ok, action: act, backend: "wpctl" };
+        const st = r.ok ? await readUbuntuVolumeStatus({ signal }) : { ok: false };
+        return { ok: r.ok, action: act, backend: "wpctl", verified: Boolean(r.ok && st.ok), percent: st.percent ?? null, muted: st.muted ?? null, channel: "desktop-local" };
       }
       if (act === "down") {
         const r = await run("wpctl", ["set-volume", target, `${step}%-`], { env, timeoutMs: 2500, signal });
-        return { ok: r.ok, action: act, backend: "wpctl" };
+        const st = r.ok ? await readUbuntuVolumeStatus({ signal }) : { ok: false };
+        return { ok: r.ok, action: act, backend: "wpctl", verified: Boolean(r.ok && st.ok), percent: st.percent ?? null, muted: st.muted ?? null, channel: "desktop-local" };
       }
       if (act === "mute" || act === "mic-mute") {
         const r = await run("wpctl", ["set-mute", target, "1"], { env, timeoutMs: 2500, signal });
-        return { ok: r.ok, action: act, backend: "wpctl" };
+        const st = r.ok && !act.startsWith("mic-") ? await readUbuntuVolumeStatus({ signal }) : { ok: false };
+        return { ok: r.ok, action: act, backend: "wpctl", verified: Boolean(r.ok), percent: st.percent ?? null, muted: st.muted ?? true, channel: "desktop-local" };
       }
       if (act === "unmute" || act === "mic-unmute") {
         const r = await run("wpctl", ["set-mute", target, "0"], { env, timeoutMs: 2500, signal });
-        return { ok: r.ok, action: act, backend: "wpctl" };
+        const st = r.ok && !act.startsWith("mic-") ? await readUbuntuVolumeStatus({ signal }) : { ok: false };
+        return { ok: r.ok, action: act, backend: "wpctl", verified: Boolean(r.ok), percent: st.percent ?? null, muted: st.muted ?? false, channel: "desktop-local" };
       }
       if (act === "switch-headset") {
         const st = await run("wpctl", ["status"], { env, timeoutMs: 2500, signal });
         const line = (st.stdout || "").split(/\r?\n/).find((l) => /^\s*\*?\s*(\d+)\.\s+.*(headset|headphone|bluez|usb|słuchawk|jabra|sony)/i.test(l));
         const m = line ? line.match(/(\d+)\./) : null;
-        if (!m) return { ok: false, error: "Nie znaleziono podłączonych słuchawek w PipeWire." };
+        if (!m) return { ok: false, channel: "desktop-local", error: "Nie znaleziono podłączonych słuchawek w PipeWire." };
         const sw = await run("wpctl", ["set-default", m[1]], { env, timeoutMs: 2500, signal });
-        return { ok: sw.ok, action: act, sinkId: m[1], backend: "wpctl" };
+        return { ok: sw.ok, action: act, sinkId: m[1], backend: "wpctl", verified: sw.ok, channel: "desktop-local" };
       }
     }
 
     if (which("pactl")) {
       const isMic = act.startsWith("mic-");
       const target = isMic ? "@DEFAULT_SOURCE@" : "@DEFAULT_SINK@";
+      if (act === "set" && !isMic) {
+        const pct = Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
+        const r = await run("pactl", ["set-sink-volume", target, `${pct}%`], { env, timeoutMs: 2500, signal });
+        const st = r.ok ? await readUbuntuVolumeStatus({ signal }) : { ok: false };
+        return { ok: r.ok, action: act, backend: "pactl", verified: Boolean(r.ok && st.ok), percent: st.percent ?? pct, muted: st.muted ?? null, channel: "desktop-local" };
+      }
       if (act === "up") {
         const r = await run("pactl", ["set-sink-volume", target, `+${step}%`], { env, timeoutMs: 2500, signal });
-        return { ok: r.ok, action: act, backend: "pactl" };
+        const st = r.ok ? await readUbuntuVolumeStatus({ signal }) : { ok: false };
+        return { ok: r.ok, action: act, backend: "pactl", verified: Boolean(r.ok && st.ok), percent: st.percent ?? null, muted: st.muted ?? null, channel: "desktop-local" };
       }
       if (act === "down") {
         const r = await run("pactl", ["set-sink-volume", target, `-${step}%`], { env, timeoutMs: 2500, signal });
-        return { ok: r.ok, action: act, backend: "pactl" };
+        const st = r.ok ? await readUbuntuVolumeStatus({ signal }) : { ok: false };
+        return { ok: r.ok, action: act, backend: "pactl", verified: Boolean(r.ok && st.ok), percent: st.percent ?? null, muted: st.muted ?? null, channel: "desktop-local" };
       }
       if (act === "mute" || act === "mic-mute") {
         const r = await run("pactl", [isMic ? "set-source-mute" : "set-sink-mute", target, "1"], { env, timeoutMs: 2500, signal });
-        return { ok: r.ok, action: act, backend: "pactl" };
+        return { ok: r.ok, action: act, backend: "pactl", verified: r.ok, muted: true, channel: "desktop-local" };
       }
       if (act === "unmute" || act === "mic-unmute") {
         const r = await run("pactl", [isMic ? "set-source-mute" : "set-sink-mute", target, "0"], { env, timeoutMs: 2500, signal });
-        return { ok: r.ok, action: act, backend: "pactl" };
+        return { ok: r.ok, action: act, backend: "pactl", verified: r.ok, muted: false, channel: "desktop-local" };
       }
     }
 
-    return { ok: false, error: "Brak aktywnego sterownika audio PipeWire (wpctl) lub PulseAudio (pactl)." };
+    return { ok: false, channel: "desktop-local", error: "Brak aktywnego sterownika audio PipeWire (wpctl) lub PulseAudio (pactl)." };
   }
 
   function findRecentProjects({ roots, limit = 8 } = {}) {
@@ -791,14 +852,14 @@ export function createUbuntuDriver(deps = {}) {
     }
     const candidates =
       openWith === "code" ? ["code", "codium", "xdg-open"]
-        : openWith === "terminal" ? ["x-terminal-emulator", "gnome-terminal", "xdg-open"]
+        : openWith === "terminal" ? ["x-terminal-emulator", "kgx", "gnome-terminal", "xdg-open"]
           : openWith === "agy" ? ["agy", "code", "xdg-open"]
-            : ["code", "agy", "x-terminal-emulator", "xdg-open"];
+            : ["code", "agy", "x-terminal-emulator", "kgx", "xdg-open"];
 
     for (const cmd of candidates) {
       if (!which(cmd)) continue;
-      if (cmd === "gnome-terminal") {
-        const r = await run(cmd, ["--working-directory", cleanPath], { env, timeoutMs: 3000, signal });
+      if (cmd === "gnome-terminal" || cmd === "kgx") {
+        const r = await run(cmd, [`--working-directory=${cleanPath}`], { env, timeoutMs: 3000, signal });
         if (r.ok) return { ok: true, opener: cmd, path: cleanPath };
       } else {
         const r = await run(cmd, [cleanPath], { env, cwd: cleanPath, timeoutMs: 3000, signal });

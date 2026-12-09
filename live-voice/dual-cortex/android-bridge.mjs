@@ -270,69 +270,69 @@ export function createAndroidBridge(deps = {}) {
 
   async function adbGetUiTree(serial, { signal } = {}) {
     const dev = await pickAdbSerial(serial, { signal });
-    if (!dev) return { ok: false, error: "Brak podłączonego urządzenia ADB." };
+    if (!dev) return { ok: false, channel: "android-adb", error: "Brak podłączonego urządzenia ADB. [kanał: android-adb — dotyczy wyłącznie telefonu Android, nie pulpitu Ubuntu]" };
     const dump = await run(adbBin, ["-s", dev, "exec-out", "sh", "-c", "uiautomator dump /dev/tty 2>/dev/null || (uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1 && cat /sdcard/window_dump.xml)"], {
       env,
       timeoutMs: 5000,
       signal,
     });
     if (!dump.ok || !dump.stdout.includes("<node")) {
-      return { ok: false, serial: dev, error: "Nie udało się odczytać drzewa UI przez ADB." };
+      return { ok: false, channel: "android-adb", serial: dev, error: "Nie udało się odczytać drzewa UI przez ADB. [kanał: android-adb — dotyczy wyłącznie telefonu Android]" };
     }
     const parsed = parseAndroidUiAutomatorXml(dump.stdout);
-    return { ok: true, serial: dev, ...parsed };
+    return { ok: true, channel: "android-adb", serial: dev, ...parsed };
   }
 
   async function adbLaunchApp(appName, { serial, signal } = {}) {
     const dev = await pickAdbSerial(serial, { signal });
-    if (!dev) return { ok: false, error: "Brak podłączonego urządzenia ADB." };
+    if (!dev) return { ok: false, channel: "android-adb", error: "Brak podłączonego urządzenia ADB. [kanał: android-adb — dotyczy wyłącznie telefonu Android, nie pulpitu Ubuntu]" };
     const key = String(appName || "").trim().toLowerCase();
     const pkg = ANDROID_APP_PACKAGES[key] || (key.includes(".") ? key : "");
     if (!pkg || !/^[a-zA-Z0-9._-]+$/.test(pkg)) {
-      return { ok: false, error: `Nieznana aplikacja Androida: ${appName}` };
+      return { ok: false, channel: "android-adb", error: `Nieznana aplikacja Androida: ${appName}` };
     }
     const r = await run(adbBin, ["-s", dev, "shell", "monkey", "-p", pkg, "-c", "android.intent.category.LAUNCHER", "1"], {
       env,
       timeoutMs: 4000,
       signal,
     });
-    return { ok: r.ok, serial: dev, app: appName, packageName: pkg, backend: "adb" };
+    return { ok: r.ok, channel: "android-adb", serial: dev, app: appName, packageName: pkg, backend: "adb" };
   }
 
   async function adbOpenUrl(url, { serial, signal } = {}) {
     const dev = await pickAdbSerial(serial, { signal });
-    if (!dev) return { ok: false, error: "Brak podłączonego urządzenia ADB." };
+    if (!dev) return { ok: false, channel: "android-adb", error: "Brak podłączonego urządzenia ADB. [kanał: android-adb — dotyczy wyłącznie telefonu Android]" };
     const cleanUrl = String(url || "").trim();
     if (!/^(?:https?|whatsapp):\/\/\S+$/i.test(cleanUrl)) {
-      return { ok: false, error: "Niedozwolony schemat URI dla ADB." };
+      return { ok: false, channel: "android-adb", error: "Niedozwolony schemat URI dla ADB." };
     }
     const r = await run(adbBin, ["-s", dev, "shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", cleanUrl], {
       env,
       timeoutMs: 4000,
       signal,
     });
-    return { ok: r.ok, serial: dev, url: cleanUrl, backend: "adb" };
+    return { ok: r.ok, channel: "android-adb", serial: dev, url: cleanUrl, backend: "adb" };
   }
 
   async function adbTap(x, y, { serial, signal } = {}) {
     const dev = await pickAdbSerial(serial, { signal });
-    if (!dev) return { ok: false, error: "Brak podłączonego urządzenia ADB." };
+    if (!dev) return { ok: false, channel: "android-adb", error: "Brak podłączonego urządzenia ADB. [kanał: android-adb — dotyczy wyłącznie telefonu Android]" };
     const px = Math.round(Number(x));
     const py = Math.round(Number(y));
     if (!Number.isFinite(px) || !Number.isFinite(py) || px < 0 || py < 0) {
-      return { ok: false, error: "Nieprawidłowe współrzędne tapnięcia Android." };
+      return { ok: false, channel: "android-adb", error: "Nieprawidłowe współrzędne tapnięcia Android." };
     }
     const r = await run(adbBin, ["-s", dev, "shell", "input", "tap", String(px), String(py)], { env, timeoutMs: 3000, signal });
-    return { ok: r.ok, serial: dev, x: px, y: py, backend: "adb" };
+    return { ok: r.ok, channel: "android-adb", serial: dev, x: px, y: py, backend: "adb" };
   }
 
   async function adbPushFile(localFilePath, { serial, signal } = {}) {
     const dev = await pickAdbSerial(serial, { signal });
-    if (!dev) return { ok: false, error: "Brak podłączonego urządzenia ADB." };
+    if (!dev) return { ok: false, channel: "android-adb", error: "Brak podłączonego urządzenia ADB. [kanał: android-adb — dotyczy wyłącznie telefonu Android]" };
     const base = path.basename(String(localFilePath || "")).replace(/[^a-zA-Z0-9._-]/g, "_");
     const dest = `/sdcard/Download/${base}`;
     const r = await run(adbBin, ["-s", dev, "push", localFilePath, dest], { env, timeoutMs: 12_000, signal });
-    return { ok: r.ok, serial: dev, remotePath: dest, backend: "adb" };
+    return { ok: r.ok, channel: "android-adb", serial: dev, remotePath: dest, backend: "adb" };
   }
 
   async function getAndroidSnapshot({ includeAdb = true, signal } = {}) {
@@ -406,11 +406,11 @@ export function createAndroidBridge(deps = {}) {
     const peer = pickActivePhonePeer(sessionId);
     if (peer && peer.role === "android-apk") {
       const rpc = await callPeerRpc("open_app", { app: appName }, { sessionId, timeoutMs: 4500, signal });
-      if (rpc.ok) return { ok: true, backend: "ws-peer-rpc", app: appName, detail: rpc };
+      if (rpc.ok) return { ok: true, channel: "android-ws", backend: "ws-peer-rpc", app: appName, detail: rpc };
     }
     const adbRes = await adbLaunchApp(appName, { signal });
     if (adbRes.ok) return adbRes;
-    return { ok: false, error: `Nie można uruchomić „${appName}” — połącz telefon APK przez LAN/Tailscale lub włącz ADB.` };
+    return { ok: false, channel: "android-adb", error: `Nie można uruchomić „${appName}” na telefonie Android — połącz telefon APK przez LAN/Tailscale lub włącz ADB.` };
   }
 
   function prepareMessagingAction({ platform = "whatsapp", recipient = "", message = "" }) {

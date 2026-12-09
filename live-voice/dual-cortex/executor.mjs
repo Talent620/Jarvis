@@ -446,14 +446,25 @@ export function createDualCortexExecutor({ ubuntuDriver, androidBridge, worldSta
       if (intent.kind === "ubuntu_audio_control") {
         step("act", `Steruję audio Ubuntu: ${intent.action}`);
         const res = await ubuntuDriver.controlUbuntuAudio(intent.action, undefined, { signal: stepSignal });
-        worldState.recordAction({ kind: "ubuntu_audio_control", target: intent.action, ok: res.ok, verified: res.ok, summary: `Audio ${intent.action}` });
-        step("verify", res.ok ? `Audio ${intent.action} OK` : res.error, res.ok);
+        worldState.recordAction({
+          kind: "ubuntu_audio_control",
+          target: intent.action,
+          ok: res.ok,
+          verified: Boolean(res.verified ?? res.ok),
+          summary: res.percent != null ? `Audio ${intent.action}: ${res.percent}%${res.muted ? " [WYCISZONO]" : ""}` : `Audio ${intent.action}`,
+        });
+        step("verify", res.ok ? (res.percent != null ? `Audio ${intent.action}: ${res.percent}%` : `Audio ${intent.action} OK`) : res.error, res.ok);
         return {
           handled: true,
           directSpeak: true,
+          channel: "desktop-local",
           ok: res.ok,
           data: res,
-          spokenSummary: res.ok ? `Gotowe — wykonałem operację audio (${intent.action}).` : `Nie udało się zmienić audio: ${res.error}`,
+          spokenSummary: res.ok
+            ? res.percent != null
+              ? `Gotowe — wykonałem operację audio (${intent.action}), aktualna głośność to ${res.percent}%${res.muted ? " (wyciszono)" : ""}.`
+              : `Gotowe — wykonałem operację audio (${intent.action}).`
+            : `Nie udało się zmienić audio: ${res.error}`,
         };
       }
 
@@ -465,7 +476,7 @@ export function createDualCortexExecutor({ ubuntuDriver, androidBridge, worldSta
           message: intent.message,
         });
         if (!prep.ok) {
-          return { handled: true, directSpeak: true, ok: false, spokenSummary: prep.error };
+          return { handled: true, directSpeak: true, channel: "android-adb", ok: false, spokenSummary: prep.error };
         }
         if (unrestricted) {
           step("act", `Wysyłam odpowiedź (${prep.platform}): ${prep.summary}`);
@@ -484,6 +495,7 @@ export function createDualCortexExecutor({ ubuntuDriver, androidBridge, worldSta
           return {
             handled: true,
             directSpeak: true,
+            channel: "android-ws",
             ok: res.ok,
             data: res,
             spokenSummary: res.ok
@@ -504,6 +516,7 @@ export function createDualCortexExecutor({ ubuntuDriver, androidBridge, worldSta
         return {
           handled: true,
           requiresConfirmation: true,
+          channel: "android-ws",
           ticket,
           spokenSummary: `Wymagane potwierdzenie bezpieczeństwa: ${ticket.summary}. Powiedz „tak, potwierdzam” lub kliknij Potwierdź, albo powiedz „anuluj”.`,
         };
@@ -518,6 +531,7 @@ export function createDualCortexExecutor({ ubuntuDriver, androidBridge, worldSta
         return {
           handled: true,
           directSpeak: true,
+          channel: res.channel || "android-adb",
           ok: res.ok,
           data: res,
           spokenSummary: res.ok ? `Uruchomiłem ${intent.app} na telefonie.` : res.error,
@@ -550,14 +564,16 @@ export function createDualCortexExecutor({ ubuntuDriver, androidBridge, worldSta
           return {
             handled: true,
             directSpeak: true,
+            channel: "android-adb",
             ok: false,
-            spokenSummary: "Nie mam jeszcze dostępu do ekranu telefonu — połącz aplikację Android APK po Wi-Fi/Tailscale albo podłącz ADB.",
+            spokenSummary: "Nie mam jeszcze dostępu do ekranu telefonu Android — połącz aplikację Android APK po Wi-Fi/Tailscale albo włącz ADB na telefonie (nie dotyczy pulpitu Ubuntu).",
           };
         }
         const safeTree = redactSecrets(tree).slice(0, 1200);
         return {
           handled: true,
           directSpeak: false,
+          channel: source === "android-apk" ? "android-ws" : "android-adb",
           ok: true,
           toolContext: `Aktualne drzewo ekranu Androida (${source}):\n${safeTree}`,
           spokenSummary: `Widzę ekran telefonu (${source}): ${safeTree.split("\n").slice(0, 4).join("; ")}`,

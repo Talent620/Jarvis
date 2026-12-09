@@ -43,11 +43,17 @@ const GROUP_TOOLS: Record<string, string[]> = {
     "desktop_launch_app", "desktop_open", "desktop_power", "desktop_volume", "desktop_media",
     "desktop_active_window", "desktop_click", "desktop_type", "desktop_hotkey",
     "desktop_cursor_move", "desktop_mouse_action", "desktop_scroll", "desktop_drag",
-    "desktop_windows_list", "desktop_window_focus",
+    "desktop_windows_list", "desktop_window_focus", "desktop_window_manage", "desktop_screen_inspect",
+    "desktop_files_list", "desktop_files_search",
+    "desktop_context_snapshot", "desktop_clipboard_read", "desktop_clipboard_write",
+    "desktop_tmux_read", "desktop_tmux_exec", "desktop_events_status",
+    "mission_create", "mission_list", "mission_control", "workflow_recorder", "desktop_mcp_catalog",
     "desktop_visual_locate", "desktop_visual_act", "desktop_omni_task",
     "desktop_ui_tree", "desktop_diagnose", "desktop_sentinel_start", "desktop_sentinel_stop",
     "desktop_foveated_inspect", "antigravity_k53_status", "antigravity_k53_setup", "antigravity_k53_run",
     "dual_cortex_status", "dual_cortex_handoff", "dual_cortex_execute", "voice_confirm_popup",
+    "operator_capabilities", "operator_workbench", "operator_smart_guardian", "operator_one_command_mission",
+    "operator_research_report", "operator_self_repair", "operator_clipboard_copilot",
   ],
   android: [
     "android_ui_tree", "android_tap_id", "android_scroll", "android_back",
@@ -58,7 +64,7 @@ const GROUP_TOOLS: Record<string, string[]> = {
   drive: [
     "gdrive_list", "gdrive_read", "gdrive_sync_knowledge",
   ],
-  info: ["get_weather", "get_news", "get_markets", "local_research_agent"],
+  info: ["get_weather", "get_news", "get_markets", "local_research_agent", "operator_research_report"],
   coding: [
     "autopilot_run", "autopilot_status", "autopilot_decide", "autopilot_rollback",
     "system_workspace_status", "system_files_list", "system_files_read", "system_database_read",
@@ -77,6 +83,7 @@ const GROUP_TOOLS: Record<string, string[]> = {
   system: [
     "set_mode", "set_preference", "set_theme", "set_voice", "switch_ai", "lock_assistant", "suggest_ai", "system_health", "self_check",
     "backup_data", "predictions", "prediction_ledger_status", "deep_solve", "expert_council", "system_health_repair",
+    "operator_capabilities", "operator_smart_guardian", "operator_self_repair",
   ],
 };
 
@@ -98,6 +105,8 @@ const GROUP_KEYWORDS: Record<string, string[]> = {
     "antigravity", "agy", "k53", "qemu", "laptop",
     "ubuntu", "wayland", "pipewire", "słuchawk", "sluchawk", "przerzuć", "przerzuc", "dual-cortex", "dual cortex", "whatsapp",
     "potwierdz", "potwierdź", "akcept", "zaakceptuj", "zatwierdz", "zatwierdź", "zezwol", "zezwól", "okienk", "komunikat",
+    "pobrane", "dokumenty", "podfolder", "folder", "katalog", "terminal", "konsola", "kgx", "monitor", "obszar roboczy", "wyświetl pulpit", "wyswietl pulpit", "pokaż pulpit", "pokaz pulpit",
+    "schowek", "schowka", "clipboard", "skopiuj", "wklej", "tmux", "sesja terminal", "zdarzeni", "pobrane plik", "misj", "wstrzymaj misj", "kontynuuj", "nagraj", "procedur", "workflow", "kontekst", "co mam otwarte", "playwright", "mcp",
   ],
   android: [
     "telefon", "android", "kliknij w", "wpisz na ekran", "ustawienia androida", "dostępnoś", "dostepnos",

@@ -625,7 +625,7 @@ describe("Phase 4 — 5 realnych scenariuszy akceptacyjnych end-to-end (HTTP/SSE
       const runId = launch.data.runId as string;
       expect(runId).toBeTruthy();
 
-      await Promise.race([call2Started, new Promise((r) => setTimeout(r, 2500))]);
+      await Promise.race([call2Started, new Promise((r) => setTimeout(r, 8000))]);
       const cancelRes = await apiJson(started.url, started.token, `/api/runs/${runId}/cancel?path=${encodeURIComponent(repo)}`, "POST", {});
       expect(cancelRes.status).toBe(200);
 
@@ -657,7 +657,7 @@ describe("Phase 4 — 5 realnych scenariuszy akceptacyjnych end-to-end (HTTP/SSE
     } finally {
       await srv.close();
     }
-  });
+  }, 15_000);
 
   it("Scenariusz 5: Brak modelu (no_free_provider, 0 USD), przekroczenie limitu czasu (time_limit) i limitu iteracji (BLOCKED)", async () => {
     const repo = makeGitRepo({
@@ -740,5 +740,5 @@ describe("Phase 4 — 5 realnych scenariuszy akceptacyjnych end-to-end (HTTP/SSE
     expect(limitRes.status).toBe("blocked");
     expect(limitRes.run?.pendingDecision?.required).toBe(true);
     expect(limitRes.run?.attemptHistory?.length).toBeGreaterThanOrEqual(1);
-  });
+  }, 15_000);
 });

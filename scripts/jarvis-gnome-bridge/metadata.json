@@ -1,0 +1,8 @@
+{
+  "uuid": "jarvis-gnome-bridge@talent620.github.io",
+  "name": "JARVIS GNOME Bridge",
+  "description": "Kontrolowany, bez-Eval interfejs D-Bus dla JARVIS OMNI-PILOT na sesji GNOME Wayland (lista okien, fokus, monitory, obszary robocze z blokadą okien haseł/Polkit).",
+  "shell-version": ["45", "46", "47"],
+  "version": 1,
+  "url": "https://github.com/Talent620/Jarvis"
+}

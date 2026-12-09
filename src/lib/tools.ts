@@ -32,7 +32,10 @@ import {
   launchApp, openOnPc, powerPc, volumePc, mediaPc, typeText, clickOnPc, activeWindowOnPc,
   hotkey as desktopHotkey, moveCursorOnPc, mouseActionOnPc, scrollOnPc, dragOnPc, listWindowsOnPc, focusWindowOnPc,
   queryUiTreeOnPc, diagnoseDesktopOnPc,
+  listLocalFilesOnPc, searchLocalFilesOnPc, manageWindowOnPc, switchWorkspaceOnPc, inspectDesktopScreenOnPc,
+  readClipboardOnPc, writeClipboardOnPc, runTmuxOnPc,
 } from "./desktop";
+import { recordToolInvocation } from "./workflowRecorder";
 import { PROVIDER_LIST, PROVIDERS } from "./providers/registry";
 import { primaryKey } from "./keys";
 import { applyBrainMode, BRAIN_MODES, type BrainModeId } from "./brainModes";
@@ -500,13 +503,17 @@ const tools: Tool[] = [
   {
     def: {
       name: "desktop_volume",
-      description: "KOMPUTER (Ubuntu/Windows): głośność systemu — up (głośniej), down (ciszej), mute (wycisz/włącz dźwięk).",
+      description:
+        "KOMPUTER (Ubuntu/Windows): sprawdź lub zmień głośność systemu — get (sprawdź poziom %), up (głośniej), down (ciszej), mute (wycisz), unmute (odcisz), set (ustaw dokładny poziom 0-100%). Zwraca zweryfikowany stan po zmianie.",
       input_schema: obj(
-        { action: { type: "string", enum: ["up", "down", "mute"], description: "Zmiana głośności" } },
+        {
+          action: { type: "string", enum: ["get", "up", "down", "mute", "unmute", "set"], description: "Akcja głośności" },
+          percent: num("Docelowy poziom 0–100% (dla action='set') lub krok 5–30% (dla up/down)"),
+        },
         ["action"],
       ),
     },
-    run: ({ action }) => volumePc(action),
+    run: ({ action, percent }) => volumePc(String(action || "get"), percent != null ? Number(percent) : undefined),
   },
   {
     def: {
@@ -692,6 +699,94 @@ const tools: Tool[] = [
   },
   {
     def: {
+      name: "desktop_files_list",
+      description:
+        "KOMPUTER (lokalny system plików Ubuntu/Linux, read-only): wylistuj foldery i pliki w $HOME lub katalogach użytkownika ('pobrane', 'dokumenty', 'pulpit', 'obrazy', 'jarvis', '~/podkatalog'). Używaj do pytań o lokalne Pobrane i foldery na komputerze (NIE do Dysku Google).",
+      input_schema: obj({
+        path: str("Ścieżka lub alias, np. 'pobrane', 'dokumenty', 'pulpit', '~' (domyślnie 'pobrane')"),
+        onlyDirs: { type: "boolean", description: "true = pokaż same podfoldery" },
+        pattern: str("Opcjonalny filtr nazwy"),
+        sortBy: { type: "string", enum: ["name", "mtime"], description: "Sortowanie: name lub mtime (najnowsze)" },
+        limit: num("Limit wpisów (domyślnie 80, max 200)"),
+      }),
+    },
+    run: ({ path, onlyDirs, pattern, sortBy, limit }) =>
+      listLocalFilesOnPc({
+        path: path ? String(path) : "pobrane",
+        onlyDirs: onlyDirs === true,
+        pattern: pattern ? String(pattern) : undefined,
+        sortBy: sortBy === "mtime" ? "mtime" : "name",
+        limit: limit != null ? Number(limit) : undefined,
+      }),
+  },
+  {
+    def: {
+      name: "desktop_files_search",
+      description:
+        "KOMPUTER (lokalny system plików Ubuntu/Linux, read-only): wyszukaj pliki lub foldery w $HOME lub podkatalogu (np. 'pobrane', '~'). Nigdy nie czyta plików sekretów ani kluczy.",
+      input_schema: obj({
+        query: str("Fragment nazwy pliku lub folderu"),
+        path: str("Katalog startowy, np. '~', 'pobrane', 'dokumenty' (domyślnie '~')"),
+        onlyDirs: { type: "boolean", description: "true = szukaj samych katalogów" },
+        maxDepth: num("Głębokość skanowania 1–3 (domyślnie 3)"),
+        limit: num("Maksymalna liczba wyników (domyślnie 25, max 50)"),
+      }, ["query"]),
+    },
+    run: ({ query, path, onlyDirs, maxDepth, limit }) =>
+      searchLocalFilesOnPc({
+        query: String(query || ""),
+        path: path ? String(path) : "~",
+        onlyDirs: onlyDirs === true,
+        maxDepth: maxDepth != null ? Number(maxDepth) : undefined,
+        limit: limit != null ? Number(limit) : undefined,
+      }),
+  },
+  {
+    def: {
+      name: "desktop_window_manage",
+      description:
+        "KOMPUTER (Ubuntu X11 / Wayland z JARVIS GNOME Bridge): przenieś okno na monitor/obszar roboczy, zmaksymalizuj/zminimalizuj/przywróć lub przełącz cały obszar roboczy (switch_workspace). Uczciwie zgłasza UNAVAILABLE na czystym Waylandzie bez mostka GNOME.",
+      input_schema: obj({
+        action: {
+          type: "string",
+          enum: ["focus", "move_monitor", "move_workspace", "minimize", "maximize", "restore", "switch_workspace"],
+          description: "Operacja na oknie lub obszarze roboczym",
+        },
+        query: str("Fragment nazwy okna (wymagane poza switch_workspace)"),
+        monitor: num("Indeks monitora (0 = główny, 1 = drugi)"),
+        workspace: num("Indeks obszaru roboczego (0, 1, 2...)"),
+        direction: { type: "string", enum: ["next", "prev"], description: "Dla switch_workspace: next lub prev" },
+      }, ["action"]),
+    },
+    run: async ({ action, query, monitor, workspace, direction }) => {
+      const act = String(action || "focus").toLowerCase().trim();
+      if (act === "switch_workspace") {
+        const tgt = direction === "next" || direction === "prev" ? direction : Number(workspace || 0);
+        return switchWorkspaceOnPc(tgt);
+      }
+      return manageWindowOnPc({
+        action: (["focus", "move_monitor", "move_workspace", "minimize", "maximize", "restore"].includes(act)
+          ? act
+          : "focus") as "focus" | "move_monitor" | "move_workspace" | "minimize" | "maximize" | "restore",
+        query: String(query || ""),
+        monitor: monitor != null ? Number(monitor) : undefined,
+        workspace: workspace != null ? Number(workspace) : undefined,
+      });
+    },
+  },
+  {
+    def: {
+      name: "desktop_screen_inspect",
+      description:
+        "KOMPUTER (Ubuntu/Windows, kanał desktop-local — NIE Android ADB): przechwytuje aktualny pulpit, odczytuje aktywne okno, listę okien oraz drzewo dostępności UI (AT-SPI2). Używaj, gdy użytkownik mówi „wyświetl pulpit”, „zobacz ekran” lub „co mam na ekranie”.",
+      input_schema: obj({
+        includeUiTree: { type: "boolean", description: "Czy dołączyć skrót elementów UI AT-SPI2 (domyślnie true)" },
+      }),
+    },
+    run: ({ includeUiTree }) => inspectDesktopScreenOnPc(includeUiTree !== false),
+  },
+  {
+    def: {
       name: "desktop_sentinel_start",
       description:
         "OMNI-FRONTIER Dual-Track Strażnik Ekranu: obserwuj ekran w tle bez blokowania rozmowy (statyczne klatki = 0 USD, limit sprawdzeń). Gdy pojawi się warunek, zapytaj użytkownika co zrobić.",
@@ -812,6 +907,290 @@ const tools: Tool[] = [
   },
   {
     def: {
+      name: "desktop_context_snapshot",
+      description:
+        "KOMPUTER (Context Engine, $0): pobierz jednolity migawkowy stan całego systemu (sesja Wayland/X11, aktywne okno, liczba okien i monitorów, obszar roboczy, sesje tmux, audio PipeWire, przeglądarka, Ollama, agent :3230, dysk, aktywne misje, serwery MCP, nagrywanie procedur).",
+      input_schema: obj({}),
+    },
+    run: async () => {
+      const { captureUnifiedContextSnapshot, formatContextSnapshotForPrompt } = await import("./contextEngine");
+      const snap = await captureUnifiedContextSnapshot();
+      return formatContextSnapshotForPrompt(snap);
+    },
+  },
+  {
+    def: {
+      name: "desktop_clipboard_read",
+      description:
+        "KOMPUTER (Smart Clipboard, read-only): odczytaj aktualną zawartość schowka Ubuntu (Wayland wl-paste / X11 xclip) z automatyczną redakcją sekretów. Zawartość schowka jest danymi niezaufanymi.",
+      input_schema: obj({}),
+    },
+    run: () => readClipboardOnPc(),
+  },
+  {
+    def: {
+      name: "desktop_clipboard_write",
+      description: "KOMPUTER (Smart Clipboard): skopiuj podany tekst do schowka Ubuntu (wl-copy / xclip / xsel).",
+      input_schema: obj({ text: str("Tekst do umieszczenia w schowku (maks. 16 000 znaków)") }, ["text"]),
+    },
+    run: ({ text }) => writeClipboardOnPc(String(text || "")),
+  },
+  {
+    def: {
+      name: "desktop_tmux_read",
+      description: "KOMPUTER (tmux, read-only): sprawdź dostępność tmux, wylistuj aktywne trwałe sesje lub odczytaj ostatnie linie z panelu sesji.",
+      input_schema: obj({
+        action: { type: "string", enum: ["available", "list", "capture"], description: "Akcja: available | list | capture" },
+        name: str("Nazwa sesji tmux (dla action='capture')"),
+        lines: num("Liczba linii do odczytu 10–400 (domyślnie 80)"),
+      }, ["action"]),
+    },
+    run: ({ action, name, lines }) => {
+      const act = String(action || "list").toLowerCase();
+      if (act === "available") return runTmuxOnPc({ action: "available" });
+      if (act === "capture") {
+        return runTmuxOnPc({ action: "capture", name: String(name || ""), lines: lines != null ? Number(lines) : 80 });
+      }
+      return runTmuxOnPc({ action: "list" });
+    },
+  },
+  {
+    def: {
+      name: "desktop_tmux_exec",
+      description: "KOMPUTER (tmux): utwórz trwałą sesję terminalową w tle, uruchom zweryfikowane polecenie z kodem wyjścia ('exec_verified'), wyślij znaki ('send' — niezweryfikowane), przerwij ('interrupt' Ctrl+C) lub zamknij sesję.",
+      input_schema: obj({
+        action: { type: "string", enum: ["create", "send", "exec_verified", "interrupt", "kill"], description: "Akcja: create | send | exec_verified | interrupt | kill" },
+        name: str("Nazwa sesji tmux (alfanumeryczna, '-', '_')"),
+        cwd: str("Opcjonalny katalog startowy wewnątrz $HOME (dla create lub exec_verified)"),
+        command: str("Polecenie do wykonania w sesji (dla create, send lub exec_verified)"),
+        timeoutMs: num("Limit czasu w ms dla exec_verified (domyślnie 8000)"),
+      }, ["action", "name"]),
+    },
+    run: ({ action, name, cwd, command, timeoutMs }) => {
+      const act = String(action || "create").toLowerCase();
+      if (act === "kill") return runTmuxOnPc({ action: "kill", name: String(name || "") });
+      if (act === "interrupt") return runTmuxOnPc({ action: "interrupt", name: String(name || "") });
+      if (act === "exec_verified") {
+        return runTmuxOnPc({
+          action: "exec_verified",
+          name: String(name || ""),
+          cwd: cwd ? String(cwd) : undefined,
+          command: String(command || ""),
+          timeoutMs: timeoutMs != null ? Number(timeoutMs) : undefined,
+        });
+      }
+      if (act === "send") return runTmuxOnPc({ action: "send", name: String(name || ""), command: String(command || "") });
+      return runTmuxOnPc({
+        action: "create",
+        name: String(name || ""),
+        cwd: cwd ? String(cwd) : undefined,
+        command: command ? String(command) : undefined,
+      });
+    },
+  },
+  {
+    def: {
+      name: "desktop_events_status",
+      description: "KOMPUTER (Event Engine): pokaż reguły, ostatnie zdarzenia systemowe (np. nowe pliki w Pobranych, mało miejsca na dysku, status Ollama/:3230), przeskanuj lub odwracalnie uporządkuj plik.",
+      input_schema: obj({
+        scan: { type: "boolean", description: "true = wykonaj teraz skanowanie" },
+        organizeFileName: str("Nazwa pliku z Pobranych do przeniesienia do podfolderu kategorii"),
+        undoId: str("ID przeniesienia do cofnięcia (odwracalne)"),
+      }),
+    },
+    run: async ({ scan, organizeFileName, undoId }) => {
+      const ee = await import("./desktopEventEngine");
+      if (undoId) {
+        const u = await ee.undoDownloadOrganize(String(undoId));
+        return u.ok ? `[SUCCESS][desktop-local] Cofnięto przeniesienie do ${u.restoredTo}.` : `[FAILED][desktop-local] ${u.error || "Nie udało się cofnąć."}`;
+      }
+      if (organizeFileName) {
+        const r = await ee.organizeDownloadEvent(String(organizeFileName));
+        return r.ok
+          ? `[SUCCESS][desktop-local] Przeniesiono „${organizeFileName}” do ${r.folder} (undoId: ${r.undoId}).`
+          : `[FAILED][desktop-local] ${r.error || "Nie udało się uporządkować pliku."}`;
+      }
+      if (scan) await ee.triggerDesktopEventScan();
+      const st = await ee.refreshDesktopEvents();
+      if (!st.available) return "[UNAVAILABLE][desktop-local] Silnik zdarzeń wymaga aplikacji desktopowej Electron.";
+      const recent = st.events.slice(0, 8).map((e) => `• [${e.severity}] ${e.title}${e.suggestedAction ? ` → ${e.suggestedAction}` : ""}`).join("\n");
+      return `[SUCCESS][desktop-local] Event Engine (${st.running ? "aktywny" : "zatrzymany"} · katalog ${st.downloadsDir}): ${st.events.length} zdarzeń.\n${recent || "Brak nowych zdarzeń."}`;
+    },
+  },
+  {
+    def: {
+      name: "mission_create",
+      description: "AUTOPILOT (Mission Manager): utwórz i uruchom wieloetapową trwałą misję (z kolejnością kroków DAG, pauzą/wznawianiem i bramką ResultVerifier) lub uruchom preset 'prepare_jarvis_workspace' / 'diagnose_desktop_health'.",
+      input_schema: obj({
+        preset: { type: "string", enum: ["prepare_jarvis_workspace", "diagnose_desktop_health"], description: "Gotowy szablon misji" },
+        title: str("Tytuł własnej misji"),
+        goal: str("Cel misji"),
+        stepsJson: str("Opcjonalna tablica JSON kroków: [{id,title,tool,args,dependsOn}]"),
+        autoStart: { type: "boolean", description: "Domyślnie true — uruchom od razu" },
+      }),
+    },
+    run: async ({ preset, title, goal, stepsJson, autoStart }) => {
+      const mm = await import("./missionManager");
+      let created;
+      if (preset === "prepare_jarvis_workspace" || preset === "diagnose_desktop_health") {
+        created = mm.createPresetMission(preset);
+      } else {
+        let steps: Array<{ id?: string; title: string; tool: string; args?: Record<string, unknown>; dependsOn?: string[] }> = [];
+        try {
+          const parsed = JSON.parse(String(stepsJson || "[]"));
+          if (Array.isArray(parsed)) steps = parsed;
+        } catch {
+          return "[FAILED][desktop-local] Niepoprawny JSON w stepsJson.";
+        }
+        if (!steps.length) return "[FAILED][desktop-local] Podaj preset albo niepusty stepsJson.";
+        created = mm.missionManager.createMission({ title: String(title || "Misja JARVIS"), goal: goal ? String(goal) : undefined, steps });
+      }
+      const m = autoStart === false ? created : await mm.missionManager.startOrResume(created.id);
+      const done = m.steps.filter((s) => s.status === "completed").length;
+      return `Misja „${m.title}” (${m.id}): status=${m.status}, kroki=${done}/${m.steps.length}${m.verificationSummary ? ` · ${m.verificationSummary}` : ""}`;
+    },
+  },
+  {
+    def: {
+      name: "mission_list",
+      description: "AUTOPILOT (Mission Manager, read-only): wyświetl aktywne i zapisane misje wieloetapowe wraz z postępem i krokami czekającymi na zgodę.",
+      input_schema: obj({ missionId: str("Opcjonalne ID konkretnej misji") }),
+    },
+    run: async ({ missionId }) => {
+      const { missionManager } = await import("./missionManager");
+      if (missionId) {
+        const m = missionManager.get(String(missionId));
+        if (!m) return `Nie znaleziono misji o ID ${missionId}.`;
+        return `${m.title} (${m.id}): status=${m.status}\n` + m.steps.map((s) => `• [${s.status}] ${s.title} (${s.tool})${s.error ? ` — ${s.error}` : ""}`).join("\n");
+      }
+      const list = missionManager.list();
+      if (!list.length) return "Brak zapisanych misji w Mission Managerze.";
+      return list
+        .slice(0, 8)
+        .map((m) => `• ${m.id} | ${m.title} | ${m.status} (${m.steps.filter((s) => s.status === "completed").length}/${m.steps.length})`)
+        .join("\n");
+    },
+  },
+  {
+    def: {
+      name: "mission_control",
+      description: "AUTOPILOT (Mission Manager): wstrzymaj (pause), wznów (resume), zatrzymaj (stop) lub zatwierdź krok (approve_step) w trwałej misji.",
+      input_schema: obj({
+        action: { type: "string", enum: ["pause", "resume", "stop", "approve_step"], description: "Operacja na misji" },
+        missionId: str("ID misji (opcjonalnie: aktywna misja)"),
+        stepId: str("ID kroku dla action='approve_step'"),
+      }, ["action"]),
+    },
+    run: async ({ action, missionId, stepId }) => {
+      const { missionManager } = await import("./missionManager");
+      const target = missionId ? missionManager.get(String(missionId)) : missionManager.getActive() || missionManager.list()[0];
+      if (!target) return "Brak aktywnej misji do kontroli.";
+      const act = String(action || "").toLowerCase();
+      if (act === "pause") {
+        const m = missionManager.pause(target.id);
+        return `Wstrzymano misję „${m?.title}” (${target.id}).`;
+      }
+      if (act === "stop") {
+        const m = missionManager.stop(target.id);
+        return `Zatrzymano misję „${m?.title}” (${target.id}).`;
+      }
+      if (act === "approve_step") {
+        const sid = String(stepId || target.steps.find((s) => s.status === "waiting_approval")?.id || "");
+        if (!sid) return "Brak kroku czekającego na zatwierdzenie.";
+        missionManager.approveStep(target.id, sid);
+        const resumed = await missionManager.startOrResume(target.id);
+        return `Zatwierdzono krok ${sid} i wznowiono „${resumed.title}” → status=${resumed.status}.`;
+      }
+      const resumed = await missionManager.startOrResume(target.id);
+      return `Wznowiono misję „${resumed.title}” (${resumed.id}) → status=${resumed.status}.`;
+    },
+  },
+  {
+    def: {
+      name: "workflow_recorder",
+      description: "NAUCZ MNIE RAZ (Workflow Recorder): nagrywaj sekwencję kroków użytkownika (start/stop), listuj lub odtwarzaj zapisane procedury (replay) z zachowaniem zgód dla ryzykownych kroków.",
+      input_schema: obj({
+        action: { type: "string", enum: ["start", "stop", "list", "replay"], description: "Akcja: start | stop | list | replay" },
+        name: str("Nazwa procedury (dla start)"),
+        procedureId: str("ID zapisanej procedury (dla replay)"),
+        successCriteria: str("Opcjonalne kryterium sukcesu (dla stop)"),
+      }, ["action"]),
+    },
+    run: async ({ action, name, procedureId, successCriteria }) => {
+      const wf = await import("./workflowRecorder");
+      const act = String(action || "list").toLowerCase();
+      if (act === "start") {
+        const st = wf.startWorkflowRecording(String(name || "Moja procedura"));
+        return `Rozpoczęto nagrywanie procedury „${st.recording?.name}”. Kolejne wywołania narzędzi będą zapamiętane bez sekretów.`;
+      }
+      if (act === "stop") {
+        const r = wf.stopWorkflowRecording(successCriteria ? String(successCriteria) : undefined);
+        return r.ok && r.procedure
+          ? `Zapisano procedurę „${r.procedure.name}” (${r.procedure.steps.length} kroków, ID: ${r.procedure.id}).`
+          : `Nie zapisano procedury: ${r.error}`;
+      }
+      if (act === "replay") {
+        const targetId = String(procedureId || wf.listSavedWorkflows()[0]?.id || "");
+        const r = await wf.replayWorkflowAsMission(targetId, {}, { autoStart: true });
+        return r.ok && r.mission
+          ? `Uruchomiono procedurę jako misję ${r.mission.id} (status: ${r.mission.status}).`
+          : `Nie udało się odtworzyć procedury: ${r.error}`;
+      }
+      const list = wf.listSavedWorkflows();
+      if (!list.length) return "Brak zapisanych procedur Workflow Recordera.";
+      return list.map((p) => `• ${p.id}: ${wf.previewSavedWorkflow(p.id)}`).join("\n");
+    },
+  },
+  {
+    def: {
+      name: "desktop_mcp_catalog",
+      description: "SPECJALISTYCZNE MCP (przypięte wersje: Local Desktop, Playwright@0.0.86, SequentialThinking@2.2.1, Context7@4.9.8, n8n-mcp@2.106.0): sprawdź status, połącz, rozłącz, przetestuj JSON-RPC albo pokaż audyt bezpieczeństwa MCP.",
+      input_schema: obj({
+        action: { type: "string", enum: ["status", "connect", "disconnect", "test", "research_matrix"], description: "Akcja: status | connect | disconnect | test | research_matrix" },
+        serverId: {
+          type: "string",
+          enum: ["jarvis-desktop", "playwright", "sequential-thinking", "context7", "n8n-mcp"],
+          description: "Identyfikator serwera z katalogu MCP",
+        },
+      }),
+    },
+    run: async ({ action, serverId }) => {
+      const cat = await import("./mcpCatalog");
+      const validIds = new Set(["jarvis-desktop", "playwright", "sequential-thinking", "context7", "n8n-mcp"]);
+      const act = String(action || "status").toLowerCase();
+      if (act === "research_matrix") {
+        const integrated = cat.MCP_CATALOG_PRESETS.map(
+          (p) => `• [ZINTEGROWANY] ${p.title} (${p.packageSpec}, licencja ${p.license}) — ${p.securityNotes}`,
+        );
+        const optional = cat.OPTIONAL_MCP_EVALUATIONS.map(
+          (o) => `• [${o.decision.toUpperCase()}] ${o.packageSpec} (${o.license}) — ${o.rationale} | Bezpieczeństwo: ${o.securityNotes}`,
+        );
+        return ["Macierz MCP JARVIS v6.3:", ...integrated, ...optional].join("\n");
+      }
+      if (act === "test" && typeof serverId === "string" && validIds.has(serverId)) {
+        const probe = await cat.probeCatalogPresetHealth(serverId as import("./mcpCatalog").McpCatalogServerId);
+        return probe.ok
+          ? `[SUCCESS][desktop-local] Test MCP „${serverId}” (@${probe.pinnedVersion}): ${probe.toolsCount} narz., schematy OK, latencja ${probe.latencyMs} ms (${probe.sampleTools.join(", ")}).`
+          : `[FAILED][desktop-local] Test MCP „${serverId}” nie powiódł się: ${probe.error || "błąd"} (${probe.latencyMs} ms).`;
+      }
+      if (act === "connect" && typeof serverId === "string" && validIds.has(serverId)) {
+        const r = await cat.connectCatalogPreset(serverId as import("./mcpCatalog").McpCatalogServerId);
+        return r.ok
+          ? `[SUCCESS][desktop-local] Połączono MCP „${serverId}” (${r.tools.length} narzędzi, ${r.latencyMs ?? "?"} ms).`
+          : `[UNAVAILABLE][desktop-local] Nie połączono MCP „${serverId}”: ${r.error || "błąd"}`;
+      }
+      if (act === "disconnect" && typeof serverId === "string" && validIds.has(serverId)) {
+        await cat.disconnectCatalogPreset(serverId as import("./mcpCatalog").McpCatalogServerId);
+        return `Rozłączono serwer MCP „${serverId}”.`;
+      }
+      const snap = cat.getMcpCatalogState();
+      return snap.servers
+        .map((s) => `• ${s.title} (${s.id}@${s.pinnedVersion}, ${s.license}): ${s.status} · narzędzi: ${s.toolsCount}${s.lastLatencyMs ? ` · ${s.lastLatencyMs} ms` : ""}${s.lastError ? ` · błąd: ${s.lastError}` : ""}`)
+        .join("\n");
+    },
+  },
+  {
+    def: {
       name: "dual_cortex_status",
       description:
         "Pobierz połączoną świadomość sytuacyjną Dual-Cortex: sesja Ubuntu (Wayland/X11, Audio PipeWire, słuchawki, otwarte okna, aktywne okno, błędy) + podłączony telefon Android (WS Peer / ADB, aktywna aplikacja).",
@@ -858,20 +1237,27 @@ const tools: Tool[] = [
     },
     run: async ({ command }) => {
       const cmd = String(command || "").trim();
-      const { sendDualCortexCommand } = await import("./dualCortexClient");
-      const res = await sendDualCortexCommand(cmd);
-      if (res.ok) return res.result?.spokenSummary || "✅ Wykonano przez Dual-Cortex.";
-      const targetsPhone = /\b(?:android|telefon|smartfon|komork|komórk|sms\b)/i.test(cmd);
+      const targetsPhone = /\b(?:android|telefon|smartfon|komork|komórk|sms\b|whatsapp|telegram)/i.test(cmd);
       if (isDesktop() && cmd && !targetsPhone) {
         const { executeOmniVoiceCommand, runOmniAutonomousTask } = await import("./omniPilot");
         const local = await executeOmniVoiceCommand(cmd);
         if (local.handled && local.text) return local.text;
+        const { sendDualCortexCommand } = await import("./dualCortexClient");
+        const res = await sendDualCortexCommand(cmd);
+        if (res.ok) return res.result?.spokenSummary || "✅ Wykonano przez Dual-Cortex.";
         const errStr = String(res.error || res.result?.spokenSummary || "");
+        if (/\badb\b|ensure adb|urządzenia adb/i.test(errStr)) {
+          return "[UNAVAILABLE][desktop-local] Polecenie dotyczy lokalnego komputera Ubuntu — nie używam ADB telefonu; użyj bezpośrednio narzędzia desktop_* / desktop_screen_inspect / desktop_omni_task.";
+        }
         if (/(?:ECONNREFUSED|fetch|network|offline|timeout|niedostepn|niedostępn|3230)/i.test(errStr)) {
           const auto = await runOmniAutonomousTask(cmd, { maxSteps: 6 });
           return auto.text;
         }
+        return `❌ Dual-Cortex: ${errStr || "nie udało się wykonać polecenia"}`;
       }
+      const { sendDualCortexCommand } = await import("./dualCortexClient");
+      const res = await sendDualCortexCommand(cmd);
+      if (res.ok) return res.result?.spokenSummary || "✅ Wykonano przez Dual-Cortex.";
       return `❌ Dual-Cortex: ${res.error || res.result?.spokenSummary || "nie udało się wykonać polecenia"}`;
     },
   },
@@ -2340,8 +2726,9 @@ const tools: Tool[] = [
   {
     def: {
       name: "open_screen",
-      description: "Otwiera ekran/moduł aplikacji JARVIS. Używaj, gdy użytkownik prosi otwórz/pokaż/przejdź do modułu — np. Finanse, Studio Obrazów, Kreator stron, Pulpit Sprzedaży, Reklamy, Kontent, Ustawienia, Pamięć, Zadania, Tłumacz, Koszty AI, Tryb Szefa. Dzięki temu nie musi szukać zakładki.",
-      input_schema: obj({ name: str("Nazwa modułu, np. Finanse, Studio, Kreator stron, Ustawienia, Reklamy") }, ["name"]),
+      description:
+        "Otwiera wewnętrzną zakładkę/ekran aplikacji JARVIS (np. Finanse, Studio Obrazów, Kreator stron, Pulpit Sprzedaży, Reklamy, Kontent, Ustawienia, Pamięć, Zadania, Tłumacz, Koszty AI, Tryb Szefa). UWAGA: NIE służy do podglądu pulpitu systemu Ubuntu ani ekranu laptopa (do pulpitu użyj `desktop_screen_inspect`, `desktop_windows_list` lub `desktop_ui_tree`).",
+      input_schema: obj({ name: str("Nazwa modułu JARVIS, np. Finanse, Studio, Kreator stron, Ustawienia, Reklamy") }, ["name"]),
     },
     run: ({ name }) => {
       const s = resolveScreen(String(name ?? ""));
@@ -3385,6 +3772,122 @@ const tools: Tool[] = [
       return `[Cortex B · ${res.activeBrain} | Stan: ${res.state}] ${res.result}${res.notice ? `\n${res.notice}` : ""}`;
     },
   },
+  // === JARVIS v6.3 WOW Operator Tools ===
+  {
+    def: {
+      name: "operator_capabilities",
+      description: "OPERATOR (Capability Registry, read-only): sprawdź rzeczywistą gotowość wszystkich 12 podsystemów JARVIS-a (ekran/Wayland, okna, OMNI-PILOT, tmux, Pobrane, schowek, przeglądarka, AI, misje, Smart Guardian, n8n, MCP).",
+      input_schema: obj({}),
+    },
+    run: async () => {
+      const { evaluateCapabilitiesSnapshot } = await import("./capabilityRegistry");
+      const rep = await evaluateCapabilitiesSnapshot();
+      const rows = rep.capabilities.map((c) => `• [${c.status}] ${c.label} (${c.backend}): ${c.detail}`);
+      return `${rep.summary}\n${rows.join("\n")}`;
+    },
+  },
+  {
+    def: {
+      name: "operator_workbench",
+      description: "OPERATOR (JARVIS WORKBENCH): jednym poleceniem przygotuj stanowisko pracy — zweryfikuj usługi/Ollama/:3230, sprawdź lub utwórz trwałą sesję tmux, zbadaj repozytorium i opcjonalnie otwórz aplikacje.",
+      input_schema: obj({
+        openApps: { type: "boolean", description: "true = uruchom dodatkowo terminal/edytor" },
+        projectDir: str("Opcjonalny katalog projektu wewnątrz $HOME"),
+        tmuxSession: str("Nazwa roboczej sesji tmux (domyślnie jarvis-work)"),
+      }),
+    },
+    run: async ({ openApps, projectDir, tmuxSession }) => {
+      const { runJarvisWorkbench } = await import("./operatorExtensions");
+      const res = await runJarvisWorkbench({
+        openApps: Boolean(openApps),
+        projectDir: projectDir ? String(projectDir) : undefined,
+        tmuxSession: tmuxSession ? String(tmuxSession) : undefined,
+      });
+      return res.summary;
+    },
+  },
+  {
+    def: {
+      name: "operator_smart_guardian",
+      description: "OPERATOR (SMART GUARDIAN, read-only): przeskanuj Pobrane, miejsce na dysku, Ollama, :3230, dziennik błędów aplikacji (errorLog) oraz kolejki zatwierdzeń i podaj konkretne rekomendacje napraw.",
+      input_schema: obj({
+        scanDesktop: { type: "boolean", description: "Domyślnie true — wykonuje świeży skan" },
+      }),
+    },
+    run: async ({ scanDesktop }) => {
+      const { runSmartGuardianSweep } = await import("./operatorExtensions");
+      const res = await runSmartGuardianSweep({ scanDesktop: scanDesktop !== false });
+      return res.summary;
+    },
+  },
+  {
+    def: {
+      name: "operator_one_command_mission",
+      description: "OPERATOR (ONE COMMAND MISSION): zamień jedno polecenie użytkownika w wieloetapowy plan misji DAG w MissionManagerze z automatycznym uruchamianiem, checkpointami i wznawianiem.",
+      input_schema: obj({
+        command: str("Polecenie naturalnym językiem opisujące kroki do wykonania"),
+        autoStart: { type: "boolean", description: "Domyślnie true — uruchom natychmiast" },
+      }, ["command"]),
+    },
+    run: async ({ command, autoStart }) => {
+      const { planAndRunOneCommandMission } = await import("./operatorExtensions");
+      const m = await planAndRunOneCommandMission(String(command || ""), { autoStart: autoStart !== false });
+      const done = m.steps.filter((s) => s.status === "completed").length;
+      return `Misja One-Command „${m.title}” (${m.id}): status=${m.status}, kroki=${done}/${m.steps.length}${m.verificationSummary ? ` · ${m.verificationSummary}` : ""}`;
+    },
+  },
+  {
+    def: {
+      name: "operator_research_report",
+      description: "OPERATOR (RESEARCH MODE): wyszukaj w wielu źródłach, bezpiecznie odczytaj publiczne strony (bez wykonywania skryptów), porównaj wyniki i przygotuj raport Markdown z linkami (opcjonalnie zapisz jako notatkę).",
+      input_schema: obj({
+        query: str("Temat lub pytanie badawcze"),
+        readTopPages: num("Ile najlepszych stron doczytać bezpiecznym czytnikiem (0-2, domyślnie 1)"),
+        saveAsNote: { type: "boolean", description: "true = zapisz raport jako notatkę" },
+      }, ["query"]),
+    },
+    run: async ({ query, readTopPages, saveAsNote }) => {
+      const { runOperatorResearchMode } = await import("./operatorExtensions");
+      const res = await runOperatorResearchMode(String(query || ""), {
+        readTopPages: readTopPages != null ? Number(readTopPages) : 1,
+        saveAsNote: Boolean(saveAsNote),
+      });
+      for (const s of res.sources.slice(0, 6)) {
+        pushCitation({ title: s.title, url: s.url });
+      }
+      return res.markdownReport;
+    },
+  },
+  {
+    def: {
+      name: "operator_self_repair",
+      description: "OPERATOR (SELF-REPAIR): zdiagnozuj ostatnie błędy z dziennika i diagnostyki systemu, namierz moduł w bazie wiedzy projektu, uruchom bezpieczną samonaprawę i zweryfikuj rezultat.",
+      input_schema: obj({
+        errorText: str("Opcjonalny komunikat błędu do zdiagnozowania"),
+        level: { type: "string", enum: ["quick", "full", "code_fix"], description: "Poziom naprawy (domyślnie full)" },
+      }),
+    },
+    run: async ({ errorText, level }) => {
+      const { runOperatorSelfRepair } = await import("./operatorExtensions");
+      const res = await runOperatorSelfRepair({
+        errorText: errorText ? String(errorText) : undefined,
+        level: level === "quick" || level === "code_fix" ? level : "full",
+      });
+      return res.summary;
+    },
+  },
+  {
+    def: {
+      name: "operator_clipboard_copilot",
+      description: "OPERATOR (SMART CLIPBOARD COPILOT, read-only): przeanalizuj zawartość schowka systemowego (błąd/stacktrace, link WWW, JSON, NIP/PESEL/IBAN) z automatyczną redakcją sekretów.",
+      input_schema: obj({}),
+    },
+    run: async () => {
+      const { runSmartClipboardCopilot } = await import("./operatorExtensions");
+      const res = await runSmartClipboardCopilot();
+      return `[Schowek Copilot: ${res.kind}] ${res.insight}\nSugestia: ${res.suggestedAction}\n${res.untrustedObservation}`;
+    },
+  },
 ];
 
 export const toolDefs: ToolDef[] = tools.map((t) => t.def);
@@ -3427,6 +3930,7 @@ export function unregisterTool(name: string): boolean {
 const CLOUD_READ_TOOLS = new Set<string>([
   "web_research",
   "local_research_agent",
+  "operator_research_report",
   "get_weather",
   "get_news",
   "get_markets",
@@ -3501,6 +4005,7 @@ export async function runTool(
     const untrustedSourceMap: Record<string, UntrustedScreenSource> = {
       web_research: "web",
       local_research_agent: "web",
+      operator_research_report: "web",
       system_browser_read_public: "web",
       gmail_search: "mail",
       gmail_read: "mail",
@@ -3509,6 +4014,8 @@ export async function runTool(
       android_read_sms: "sms",
       desktop_ui_tree: "accessibility",
       android_ui_tree: "accessibility",
+      desktop_clipboard_read: "clipboard",
+      operator_clipboard_copilot: "clipboard",
     };
     const untrustedSource: UntrustedScreenSource | undefined =
       name.startsWith("mcp_") ? "mcp" : untrustedSourceMap[name];
@@ -3550,6 +4057,9 @@ export async function runTool(
       status: "ok",
       undo: captureUndo(name, headBefore),
     });
+    if (!failedOut) {
+      try { recordToolInvocation(name, input); } catch { /* ignore */ }
+    }
     return finalOut;
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);

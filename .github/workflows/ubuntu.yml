@@ -59,6 +59,10 @@ jobs:
           echo "$DEB_LIST" | grep -q "resources/config/voice_profiles.json"
           echo "$DEB_LIST" | grep -q "resources/live-voice/node_modules/ws/package.json"
           echo "$DEB_LIST" | grep -q "resources/extension/browser-bridge/manifest.json"
+          echo "$DEB_LIST" | grep -q "resources/scripts/laptop-mcp-server.mjs"
+          echo "$DEB_LIST" | grep -q "resources/laptop-bridge/tmux-manager.cjs"
+          echo "$DEB_LIST" | grep -q "resources/laptop-bridge/linux-files.cjs"
+          echo "$DEB_LIST" | grep -q "resources/laptop-bridge/context-engine.cjs"
           DESKTOP_ENTRY="$(echo "$DEB_LIST" | awk '/usr\/share\/applications\/.*\.desktop$/ {print $NF; exit}')"
           test -n "$DESKTOP_ENTRY"
           dpkg-deb --fsys-tarfile release-desktop/JARVIS.deb | tar -xO "$DESKTOP_ENTRY" | grep -q "x-scheme-handler/jarvis-colab"
@@ -93,8 +97,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
-          name: JARVIS — build ${{ env.RELEASE_TAG }}
+          name: ${{ env.RELEASE_TAG == 'v6.3.0-autonomous-operator' && 'JARVIS v6.3.0 — Autonomous Operator WOW, Capability Registry, Verified tmux & Pinned MCP' || format('JARVIS — build {0}', env.RELEASE_TAG) }}
           files: |
             release-desktop/JARVIS.AppImage
             release-desktop/JARVIS.deb
             linux.json
+          make_latest: ${{ env.RELEASE_TAG != 'latest' }}
