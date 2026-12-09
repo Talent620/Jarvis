@@ -1,27 +1,27 @@
 {
   "schemaVersion": 1,
   "check": "apk",
-  "command": "gh run list --workflow android-v2.yml -L 1 && gh release view v5.2.0-jarvis-mesh-4",
-  "checkedAt": "2026-12-07T21:15:27.311Z",
-  "commit": "88a4b3fedba4c04749c2d201b5c879609366c064",
+  "command": "gh run list --workflow android-v2.yml -L 1 && gh release view v6.3.0-autonomous-operator",
+  "checkedAt": "2026-12-09T15:56:53.415Z",
+  "commit": "018f67137b504c0f34a9df27925fe70b2acea3e5",
   "workflow": "android-v2.yml",
-  "releaseTag": "v5.2.0-jarvis-mesh-4",
+  "releaseTag": "v6.3.0-autonomous-operator",
   "lastRun": {
     "conclusion": "success",
-    "createdAt": "2026-12-07T21:10:47Z",
-    "databaseId": 47919886084,
-    "event": "push",
-    "headSha": "88a4b3fedba4c04749c2d201b5c879609366c064",
+    "createdAt": "2026-12-09T15:52:03Z",
+    "databaseId": 48341725658,
+    "event": "workflow_dispatch",
+    "headSha": "018f67137b504c0f34a9df27925fe70b2acea3e5",
     "status": "completed"
   },
-  "releaseUrl": "https://github.com/Talent620/Jarvis/releases/tag/v5.2.0-jarvis-mesh-4",
-  "releasePublishedAt": "2026-12-07T21:14:41Z",
+  "releaseUrl": "https://github.com/Talent620/Jarvis/releases/tag/v6.3.0-autonomous-operator",
+  "releasePublishedAt": "2026-12-09T15:55:37Z",
   "apkAssets": [
     {
       "name": "jarvis-apex-v4.apk",
-      "size": 9311119,
-      "url": "https://github.com/Talent620/Jarvis/releases/download/v5.2.0-jarvis-mesh-4/jarvis-apex-v4.apk",
-      "digest": "sha256:dcffcafc322fab5bbfbd6e64bd6a6d514f213123ed6dbca988f96bf5e5dadec4"
+      "size": 9487722,
+      "url": "https://github.com/Talent620/Jarvis/releases/download/v6.3.0-autonomous-operator/jarvis-apex-v4.apk",
+      "digest": "sha256:78e6c8f70275f0de85e7cf3f584781b986bd0245566063fd371c508df2d0cf82"
     }
   ]
 }

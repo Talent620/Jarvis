@@ -1,35 +1,35 @@
-<!-- GENERATED: scripts/sync-project-state.mjs · sha256:fa6965e039639e393cc4c58f0007a2849481f036b033f8cebfeb83ea864cd66b · DO NOT EDIT -->
+<!-- GENERATED: scripts/sync-project-state.mjs · sha256:dae00bb7041514f5f6245b663230956f89881ca307e0d7c2ee841473b54dbf2c · DO NOT EDIT -->
 # JARVIS — CURRENT STATE (generowany)
 
-> Wygenerowano 2026-12-09T15:46:26.219Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
+> Wygenerowano 2026-12-09T16:06:23.974Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
 > Statusy: PASS tylko z rzeczywistego uruchomienia dla bieżącego commita i drzewa; brak danych = UNKNOWN.
 
 ## Repozytorium
-- Commit `e36bdc2` na `feat/jarvis-operator-autonomy-v62` · zmiany w drzewie (poza project-memory): TAK
-- Zdalne: origin → github.com (https) · upstream: NONE
+- Commit `018f671` na `main` · zmiany w drzewie (poza project-memory): TAK
+- Zdalne: origin → github.com (https) · upstream: origin/main
 - Projekt: jarvis-ai-assistant@6.3.0 · manifest JARVIS 6.3.0 (30 modułów, 195 narzędzi)
 
 ## Weryfikacja (rzeczywiste uruchomienia)
 | Check | Status | Commit | Kod | Kiedy | Szczegóły |
 |---|---|---|---|---|---|
-| secret-scan | **PASS** | e36bdc2 | 0 | 2026-12-09T15:37:03.548Z | kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto. |
-| lint | **PASS** | e36bdc2 | 0 | 2026-12-09T15:37:38.493Z | kod wyjścia 0 dla bieżącego stanu · ✖ 1 problem (0 errors, 1 warning) |
-| test | **PASS** | e36bdc2 | 0 | 2026-12-09T15:46:15.749Z | kod wyjścia 0 dla bieżącego stanu · Test Files  442 passed (442) · Tests  3798 passed (3798) |
-| build | **PASS** | e36bdc2 | 0 | 2026-12-09T15:38:39.986Z | kod wyjścia 0 dla bieżącego stanu · built in 19.07s |
-| apk | **STALE** | 88a4b3f | — | 2026-12-07T21:15:27.311Z | APK zbudowany z 88a4b3f, nie z HEAD · v5.2.0-jarvis-mesh-4 · jarvis-apex-v4.apk |
+| secret-scan | **PASS** | 018f671 | 0 | 2026-12-09T15:57:11.805Z | kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto. |
+| lint | **PASS** | 018f671 | 0 | 2026-12-09T15:57:44.854Z | kod wyjścia 0 dla bieżącego stanu · ✖ 1 problem (0 errors, 1 warning) |
+| test | **PASS** | 018f671 | 0 | 2026-12-09T16:06:23.931Z | kod wyjścia 0 dla bieżącego stanu · Test Files  442 passed (442) · Tests  3798 passed (3798) |
+| build | **PASS** | 018f671 | 0 | 2026-12-09T15:58:43.642Z | kod wyjścia 0 dla bieżącego stanu · built in 18.24s |
+| apk | **PASS** | 018f671 | — | 2026-12-09T15:56:53.415Z | zielony build + asset .apk dla HEAD · v6.3.0-autonomous-operator · jarvis-apex-v4.apk |
 
 ## Główne moduły (pliki śledzone)
-`tests` 448 · `src/lib` 383 · `project-memory` 138 · `src/components` 100 · `android` 65 · `docs` 52 · `scripts` 43 · `electron` 33 · `(root)` 29 · `ios` 15 · `live-voice` 14 · `forge` 13
+`tests` 448 · `src/lib` 383 · `project-memory` 139 · `src/components` 100 · `android` 65 · `docs` 52 · `scripts` 43 · `electron` 33 · `(root)` 29 · `ios` 15 · `live-voice` 14 · `forge` 13
 
 ## Workflowy CI
 `android-v2.yml` (workflow_dispatch/push) · `android.yml` (push/workflow_dispatch) · `deploy-modal.yml` (workflow_dispatch) · `ios.yml` (workflow_dispatch/push) · `ollama-exe.yml` (workflow_dispatch/push) · `release.yml` (workflow_dispatch/push) · `sd-exe.yml` (workflow_dispatch/push) · `test.yml` (push/pull_request/workflow_dispatch) · `ubuntu.yml` (workflow_dispatch/pull_request/push) · `windows.yml` (workflow_dispatch/push)
 
 ## Ostatnie commity
+- `018f671` Merge pull request #26 from Talent620/feat/jarvis-operator-autonomy-v62
+- `cad07d6` chore(release): bump JARVIS to v6.3.0 and enable Ubuntu/Android release updates
 - `e36bdc2` feat(operator-v6.3): unify CapabilityRegistry, verified tmux, pinned MCP ecosystem & WOW extensions
 - `3ce02ea` feat(autonomy): add tmux, Smart Clipboard, Context Engine, Event Engine, MissionManager, WorkflowRecorder, MCP
 - `b7fd622` fix: harden Ubuntu desktop autonomy, channel isolation, kgx/XDG files, Wayland bridge & Ollama recovery
-- `cbc9ab2` Merge pull request #24 from Talent620/feat/jarvis-dual-cortex-qwen
-- `87ad07f` chore(memory): record jarvis-v6-dual-cortex-qwen verification & ADR-0021
 
 ## Otwarte sprawy z istniejącej dokumentacji (21)
 - K4. Dodać bootstrap Ubuntu — `docs/JARVIS_REPAIR_PLAN.md:43`
