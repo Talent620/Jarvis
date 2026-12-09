@@ -6,8 +6,10 @@
 import {
   abortDesktopPilot,
   captureScreenDetailed,
+  desktop,
   diagnoseDesktopOnPc,
   dragOnPc,
+  findUiNodeAtPointOnPc,
   findUiNodeOnPc,
   focusWindowOnPc,
   hideGhostOverlayOnPc,
@@ -25,8 +27,8 @@ import {
   volumePc,
   type GhostSourceKind,
 } from "./desktop";
-import { parseOmniVoiceCommand, type OmniIntent } from "./omniReflex";
-import { executeFoveatedCommand, type DeicticIntent } from "./foveatedPerception";
+import { foldPolish, parseOmniVoiceCommand, type OmniIntent } from "./omniReflex";
+import { executeFoveatedCommand, isConfidentialContext, type DeicticIntent } from "./foveatedPerception";
 import {
   computeFrameFingerprint,
   startOmniSentinel,
@@ -101,11 +103,35 @@ export interface OmniHudState {
   updatedAt: number;
 }
 
+export interface ScreenObservationSnapshot {
+  at: number;
+  windowTitle?: string;
+  cursorX: number;
+  cursorY: number;
+  screenWidth: number;
+  screenHeight: number;
+  lastTarget: {
+    label: string;
+    x: number;
+    y: number;
+    xNorm: number;
+    yNorm: number;
+    source: "os-tree" | "vision";
+    confidence: number;
+    role?: string;
+    isPassword?: boolean;
+  } | null;
+  nodesCount: number;
+  lastActionSummary?: string;
+}
+
 export interface OmniActuator {
   isDesktop: () => boolean;
   captureScreenDetailed: typeof captureScreenDetailed;
   findUiNode: typeof findUiNodeOnPc;
   queryUiTree?: typeof queryUiTreeOnPc;
+  cursorPos?: () => Promise<{ ok: boolean; x?: number; y?: number; error?: string }>;
+  nodeAtPoint?: typeof findUiNodeAtPointOnPc;
   ghostShow?: typeof showGhostTargetOnPc;
   ghostHide?: typeof hideGhostOverlayOnPc;
   diagnose: typeof diagnoseDesktopOnPc;
@@ -166,11 +192,19 @@ export interface OmniVoiceResult {
   spokenText?: string;
 }
 
+async function readCursorPosOnPc(): Promise<{ ok: boolean; x?: number; y?: number; error?: string }> {
+  const d = desktop();
+  if (!d?.pilotCursorPos) return { ok: false, error: "err:not-desktop" };
+  return d.pilotCursorPos().catch((e) => ({ ok: false, error: String(e) }));
+}
+
 const DEFAULT_ACTUATOR: OmniActuator = {
   isDesktop,
   captureScreenDetailed,
   findUiNode: findUiNodeOnPc,
   queryUiTree: queryUiTreeOnPc,
+  cursorPos: readCursorPosOnPc,
+  nodeAtPoint: findUiNodeAtPointOnPc,
   ghostShow: showGhostTargetOnPc,
   ghostHide: hideGhostOverlayOnPc,
   diagnose: diagnoseDesktopOnPc,
@@ -207,10 +241,79 @@ function makeInitialState(): OmniHudState {
 }
 
 let hudState: OmniHudState = makeInitialState();
+let lastScreenObservation: ScreenObservationSnapshot | null = null;
 const listeners = new Set<(state: OmniHudState) => void>();
 let runToken = 0;
 let activeAbortController: AbortController = new AbortController();
 let pendingConfirmResolver: ((allow: boolean) => void) | null = null;
+
+const SCREEN_OBSERVATION_TTL_MS = 90_000;
+
+/** Odczytaj ostatnią zapamiętaną obserwację pulpitu (okno, kursor, ostatnio wskazany element). */
+export function getLastScreenObservation(): ScreenObservationSnapshot | null {
+  return lastScreenObservation;
+}
+
+function updateScreenObservation(patch: Partial<ScreenObservationSnapshot>): ScreenObservationSnapshot {
+  const sw = Math.max(
+    320,
+    patch.screenWidth ?? lastScreenObservation?.screenWidth ?? (typeof window !== "undefined" ? window.screen?.width || 1920 : 1920),
+  );
+  const sh = Math.max(
+    240,
+    patch.screenHeight ?? lastScreenObservation?.screenHeight ?? (typeof window !== "undefined" ? window.screen?.height || 1080 : 1080),
+  );
+  lastScreenObservation = {
+    at: patch.at ?? Date.now(),
+    windowTitle: patch.windowTitle ?? lastScreenObservation?.windowTitle,
+    cursorX: patch.cursorX ?? lastScreenObservation?.cursorX ?? 0,
+    cursorY: patch.cursorY ?? lastScreenObservation?.cursorY ?? 0,
+    screenWidth: sw,
+    screenHeight: sh,
+    lastTarget: patch.lastTarget !== undefined ? patch.lastTarget : (lastScreenObservation?.lastTarget ?? null),
+    nodesCount: patch.nodesCount ?? lastScreenObservation?.nodesCount ?? 0,
+    lastActionSummary: patch.lastActionSummary ?? lastScreenObservation?.lastActionSummary,
+  };
+  return lastScreenObservation;
+}
+
+/** Zapisz obserwację z narzędzia `desktop_ui_tree`, by kolejne wypowiedzi („kliknij go”) znały świeży stan ekranu. */
+export function recordDesktopUiTreeObservation(info: {
+  windowTitle?: string;
+  nodes: Array<{ name: string; role: string; centerX: number; centerY: number; isPassword?: boolean }>;
+  cursorX?: number;
+  cursorY?: number;
+  screenWidth?: number;
+  screenHeight?: number;
+}): ScreenObservationSnapshot {
+  const firstSafeNode = info.nodes.find((n) => n.name && !n.isPassword) || null;
+  const sw = Math.max(320, info.screenWidth ?? (typeof window !== "undefined" ? window.screen?.width || 1920 : 1920));
+  const sh = Math.max(240, info.screenHeight ?? (typeof window !== "undefined" ? window.screen?.height || 1080 : 1080));
+  return updateScreenObservation({
+    at: Date.now(),
+    windowTitle: info.windowTitle,
+    cursorX: info.cursorX,
+    cursorY: info.cursorY,
+    screenWidth: sw,
+    screenHeight: sh,
+    nodesCount: info.nodes.length,
+    ...(firstSafeNode
+      ? {
+          lastTarget: {
+            label: firstSafeNode.name,
+            x: firstSafeNode.centerX,
+            y: firstSafeNode.centerY,
+            xNorm: Math.max(0, Math.min(1000, Math.round((firstSafeNode.centerX / sw) * 1000))),
+            yNorm: Math.max(0, Math.min(1000, Math.round((firstSafeNode.centerY / sh) * 1000))),
+            source: "os-tree",
+            confidence: 0.9,
+            role: firstSafeNode.role,
+            isPassword: firstSafeNode.isPassword,
+          },
+        }
+      : {}),
+  });
+}
 
 /** Aktywny sygnał przerwania (AbortController) dla trwających operacji OMNI-PILOT. */
 export function getOmniAbortSignal(): AbortSignal {
@@ -271,6 +374,7 @@ export function resetOmniPilotState(): void {
     pendingConfirmResolver = null;
     fn(false);
   }
+  lastScreenObservation = null;
   hudState = makeInitialState();
   for (const cb of listeners) {
     try { cb(hudState); } catch { /* ignore */ }
@@ -367,9 +471,13 @@ function pct(confidence: number): string {
   return `${Math.round(Math.max(0, Math.min(1, confidence)) * 100)}%`;
 }
 
+const DEICTIC_CURSOR_TARGET_RE = /^(?:tutaj|tu|pod kursorem|w tym miejscu|miejsce kursora|obecna pozycja kursora|pod myszka)$/;
+const DEICTIC_LAST_TARGET_RE = /^(?:go|ja|je|to|tam|w to|na to|na niego|na nia|ten element|ten przycisk|ten guzik|te opcje|ta opcja|te ikone|ta ikona|ten link|ten punkt|ostatni element)$/;
+
 /**
  * Namierz element hybrydowo: najpierw lokalne Drzewo UI systemu (AT-SPI2 / Windows UIA, <80 ms, 0 USD),
  * a gdy element nie jest w drzewie dostępności — automatyczny fallback na Wizję AI [0..1000] przez AutoCore.
+ * Obsługuje odniesienia kontekstowe („tutaj”, „go”, „ten przycisk”) bez zgadywania współrzędnych.
  */
 export async function visualLocateAndAct(
   target: string,
@@ -407,10 +515,9 @@ export async function visualLocateAndAct(
     reticle: null,
     confirmRequest: null,
     steps: [{ ts: Date.now(), phase: "observing", summary: "Hybrydowe namierzanie (Drzewo OS → Wizja AI)", ok: true }],
-    statusMessage: `Szukam w drzewie UI systemu: „${target}”…`,
+    statusMessage: `Szukam elementu: „${target}”…`,
   });
 
-  // FAZA 0 (Frontier 1): Błyskawiczne, lokalne Drzewo Dostępności OS (AT-SPI2 / Windows UIA, <80 ms, 0 USD)
   let located: GroundedTarget | null = null;
   let source: "os-tree" | "vision" = "vision";
   let uiBounds: {
@@ -424,40 +531,183 @@ export async function visualLocateAndAct(
     isPassword?: boolean;
   } | null = null;
 
-  try {
-    const uiHit = await act.findUiNode(target);
-    if (myToken !== runToken) {
-      return { ok: false, found: false, aborted: true, text: "⏹ Przerwano operację.", spokenText: "Przerwano." };
+  let obsCursorX: number | undefined;
+  let obsCursorY: number | undefined;
+  let obsWidth = typeof window !== "undefined" && window.screen?.width ? window.screen.width : 1920;
+  let obsHeight = typeof window !== "undefined" && window.screen?.height ? window.screen.height : 1080;
+
+  const foldedTarget = foldPolish(target);
+  const deicticTarget = foldedTarget
+    .replace(
+      /^(?:kliknij|nacisnij|wcisnij|wybierz|wlacz|wylacz|zaznacz|otworz|sprawdz|zobacz|przesun|najedz)(?:\s+(?:na|w))?\s+/,
+      "",
+    )
+    .trim();
+
+  // ŚCIEŻKA A: Odniesienie do miejsca kursora („tutaj”, „tu”, „pod kursorem”)
+  if (DEICTIC_CURSOR_TARGET_RE.test(deicticTarget)) {
+    let cx: number | undefined;
+    let cy: number | undefined;
+    if (act.cursorPos) {
+      const cp = await act.cursorPos().catch(() => ({ ok: false as const }));
+      if (myToken !== runToken) {
+        return { ok: false, found: false, aborted: true, text: "⏹ Przerwano operację.", spokenText: "Przerwano." };
+      }
+      if (cp.ok && Number.isFinite(Number(cp.x)) && Number.isFinite(Number(cp.y))) {
+        cx = Math.round(Number(cp.x));
+        cy = Math.round(Number(cp.y));
+      }
     }
-    if (uiHit.ok && uiHit.found && uiHit.node) {
-      const n = uiHit.node;
-      const sw = typeof window !== "undefined" && window.screen?.width ? window.screen.width : 1920;
-      const sh = typeof window !== "undefined" && window.screen?.height ? window.screen.height : 1080;
-      located = {
-        found: true,
-        xNorm: Math.max(0, Math.min(1000, Math.round((n.centerX / Math.max(320, sw)) * 1000))),
-        yNorm: Math.max(0, Math.min(1000, Math.round((n.centerY / Math.max(240, sh)) * 1000))),
-        x: n.centerX,
-        y: n.centerY,
-        label: n.name || target,
-        confidence: uiHit.score ?? 0.95,
-        risk: n.isPassword ? "password" : "none",
-        reason: `Drzewo OS (${uiHit.backend || "a11y"} · rola: ${n.role}${uiHit.windowTitle ? ` · okno: ${uiHit.windowTitle}` : ""})`,
-      };
-      uiBounds = {
-        width: n.width,
-        height: n.height,
-        boxX: n.x,
-        boxY: n.y,
-        backend: uiHit.backend,
-        windowTitle: uiHit.windowTitle,
-        role: n.role,
-        isPassword: n.isPassword,
-      };
-      source = "os-tree";
+    if (cx === undefined || cy === undefined) {
+      const shot = await act.captureScreenDetailed();
+      if (myToken !== runToken) {
+        return { ok: false, found: false, aborted: true, text: "⏹ Przerwano operację.", spokenText: "Przerwano." };
+      }
+      if (shot) {
+        cx = shot.cursorX;
+        cy = shot.cursorY;
+        obsWidth = shot.screenWidth;
+        obsHeight = shot.screenHeight;
+      }
     }
-  } catch {
-    /* fallback do Wizji AI poniżej */
+    if (cx === undefined || cy === undefined) {
+      emitState({ active: false, phase: "need_human", statusMessage: "Brak odczytu pozycji kursora." });
+      return {
+        ok: false,
+        found: false,
+        text: "Nie udało się odczytać bieżącej pozycji kursora na ekranie — powiedz, o który element chodzi.",
+        spokenText: "Nie znam pozycji kursora — powiedz, co dokładnie kliknąć.",
+      };
+    }
+    obsCursorX = cx;
+    obsCursorY = cy;
+    let nodeConfidential = false;
+    let cursorLabel = "Element pod kursorem";
+    if (act.nodeAtPoint) {
+      const hit = await act.nodeAtPoint(cx, cy).catch(() => ({ ok: false as const, found: false as const }));
+      if (hit.ok && hit.found && hit.node) {
+        source = "os-tree";
+        cursorLabel = hit.node.name || cursorLabel;
+        nodeConfidential = isConfidentialContext({
+          windowTitle: hit.windowTitle,
+          label: hit.node.name,
+          role: hit.node.role,
+          isPassword: hit.node.isPassword,
+        });
+        uiBounds = {
+          width: hit.node.width,
+          height: hit.node.height,
+          boxX: hit.node.x,
+          boxY: hit.node.y,
+          backend: hit.backend,
+          windowTitle: hit.windowTitle,
+          role: hit.node.role,
+          isPassword: hit.node.isPassword || nodeConfidential,
+        };
+      }
+    }
+    located = {
+      found: true,
+      xNorm: Math.max(0, Math.min(1000, Math.round((cx / Math.max(320, obsWidth)) * 1000))),
+      yNorm: Math.max(0, Math.min(1000, Math.round((cy / Math.max(240, obsHeight)) * 1000))),
+      x: cx,
+      y: cy,
+      label: cursorLabel,
+      confidence: 0.96,
+      risk: nodeConfidential ? "password" : "none",
+      reason: `Bieżąca pozycja kursora (${cx}, ${cy})`,
+    };
+  }
+
+  // ŚCIEŻKA B: Odniesienie kontekstowe do ostatnio wskazanego elementu („kliknij go”, „włącz to”, „ten przycisk”)
+  if (!located && DEICTIC_LAST_TARGET_RE.test(deicticTarget)) {
+    const snap = lastScreenObservation;
+    const isFresh = Boolean(snap && Date.now() - snap.at <= SCREEN_OBSERVATION_TTL_MS);
+    if (!snap || !isFresh || !snap.lastTarget || snap.lastTarget.confidence < 0.55) {
+      const missMsg = "Nie mam jeszcze świeżej obserwacji tego elementu na ekranie. Powiedz krótko, o który przycisk lub opcję chodzi, albo pozwól najpierw spojrzeć na ekran.";
+      emitState({
+        active: false,
+        phase: "need_human",
+        statusMessage: missMsg,
+        steps: pushStepLog("need_human", "Brak kontekstu elementu (nie zgaduję współrzędnych)", false),
+      });
+      return {
+        ok: false,
+        found: false,
+        text: missMsg,
+        spokenText: "Nie wiem jeszcze, który element kliknąć — powiedz krótko o co chodzi.",
+      };
+    }
+    const prev = snap.lastTarget;
+    source = prev.source;
+    obsCursorX = snap.cursorX;
+    obsCursorY = snap.cursorY;
+    obsWidth = snap.screenWidth;
+    obsHeight = snap.screenHeight;
+    uiBounds = {
+      width: 40,
+      height: 24,
+      boxX: Math.max(0, prev.x - 20),
+      boxY: Math.max(0, prev.y - 12),
+      windowTitle: snap.windowTitle,
+      role: prev.role,
+      isPassword: prev.isPassword,
+    };
+    located = {
+      found: true,
+      xNorm: prev.xNorm,
+      yNorm: prev.yNorm,
+      x: prev.x,
+      y: prev.y,
+      label: prev.label,
+      confidence: prev.confidence,
+      risk: prev.isPassword ? "password" : "none",
+      reason: `Ostatnia obserwacja ekranu${snap.windowTitle ? ` · okno: ${snap.windowTitle}` : ""}`,
+    };
+  }
+
+  // FAZA 0 (Frontier 1): Błyskawiczne, lokalne Drzewo Dostępności OS (AT-SPI2 / Windows UIA, <80 ms, 0 USD)
+  if (!located) {
+    try {
+      const uiHit = await act.findUiNode(target);
+      if (myToken !== runToken) {
+        return { ok: false, found: false, aborted: true, text: "⏹ Przerwano operację.", spokenText: "Przerwano." };
+      }
+      if (uiHit.ok && uiHit.found && uiHit.node) {
+        const n = uiHit.node;
+        located = {
+          found: true,
+          xNorm: Math.max(0, Math.min(1000, Math.round((n.centerX / Math.max(320, obsWidth)) * 1000))),
+          yNorm: Math.max(0, Math.min(1000, Math.round((n.centerY / Math.max(240, obsHeight)) * 1000))),
+          x: n.centerX,
+          y: n.centerY,
+          label: n.name || target,
+          confidence: uiHit.score ?? 0.95,
+          risk: n.isPassword ? "password" : "none",
+          reason: `Drzewo OS (${uiHit.backend || "a11y"} · rola: ${n.role}${uiHit.windowTitle ? ` · okno: ${uiHit.windowTitle}` : ""})`,
+        };
+        uiBounds = {
+          width: n.width,
+          height: n.height,
+          boxX: n.x,
+          boxY: n.y,
+          backend: uiHit.backend,
+          windowTitle: uiHit.windowTitle,
+          role: n.role,
+          isPassword: n.isPassword,
+        };
+        source = "os-tree";
+        if (act.cursorPos && obsCursorX === undefined) {
+          const cp = await act.cursorPos().catch(() => ({ ok: false as const }));
+          if (cp.ok && Number.isFinite(Number(cp.x)) && Number.isFinite(Number(cp.y))) {
+            obsCursorX = Math.round(Number(cp.x));
+            obsCursorY = Math.round(Number(cp.y));
+          }
+        }
+      }
+    } catch {
+      /* fallback do Wizji AI poniżej */
+    }
   }
 
   // FAZA 1 (Fallback): Zrzut ekranu + AutoCore Visual Grounding [0..1000]
@@ -485,6 +735,11 @@ export async function visualLocateAndAct(
         spokenText: "Nie mogę zobaczyć ekranu — brak zrzutu.",
       };
     }
+
+    obsCursorX = shot.cursorX;
+    obsCursorY = shot.cursorY;
+    obsWidth = shot.screenWidth;
+    obsHeight = shot.screenHeight;
 
     const dataUrl = `data:${shot.mediaType};base64,${shot.data}`;
     emitState({
@@ -595,6 +850,25 @@ export async function visualLocateAndAct(
     };
   }
 
+  // Brak zgadywania przy niskiej pewności — zapytaj jednym zdaniem zamiast klikać losowo
+  if (action !== "locate" && located.confidence < 0.5 && !opts.onConfirm) {
+    const clarifyMsg = `Niejednoznaczny cel „${target}” (${displayLabel}, pewność ${pct(located.confidence)}) — doprecyzuj jednym zdaniem, o który element chodzi, zanim kliknę.`;
+    emitState({
+      active: false,
+      phase: "need_human",
+      statusMessage: clarifyMsg,
+      steps: pushStepLog("need_human", `Niejednoznaczny cel: ${target}`, false),
+    });
+    return {
+      ok: false,
+      found: true,
+      source,
+      target: located,
+      text: clarifyMsg,
+      spokenText: `Widzę niejednoznaczny cel dla ${target} — o który dokładnie element chodzi?`,
+    };
+  }
+
   const lowConfidenceAct = action !== "locate" && action !== "move" && located.confidence < 0.65;
   const needsConfirm = !isUnrestrictedAutonomyActive() && (riskVerdict.requiresConfirmation || lowConfidenceAct);
 
@@ -698,6 +972,29 @@ export async function visualLocateAndAct(
   }
 
   if (action === "locate") {
+    updateScreenObservation({
+      at: Date.now(),
+      windowTitle: uiBounds?.windowTitle,
+      cursorX: obsCursorX ?? lastScreenObservation?.cursorX ?? 0,
+      cursorY: obsCursorY ?? lastScreenObservation?.cursorY ?? 0,
+      screenWidth: obsWidth,
+      screenHeight: obsHeight,
+      lastTarget: {
+        label: displayLabel,
+        x: located.x,
+        y: located.y,
+        xNorm: located.xNorm,
+        yNorm: located.yNorm,
+        source,
+        confidence: located.confidence,
+        role: uiBounds?.role,
+        isPassword: uiBounds?.isPassword,
+      },
+    });
+    const cursorNote =
+      obsCursorX !== undefined && obsCursorY !== undefined && (obsCursorX !== located.x || obsCursorY !== located.y)
+        ? ` · kursor aktualnie (${obsCursorX}, ${obsCursorY})`
+        : "";
     recordSystemActionEvent({
       tool: "omni_visual_locate",
       risk: "read",
@@ -716,7 +1013,7 @@ export async function visualLocateAndAct(
       found: true,
       source,
       target: located,
-      text: `🎯 ${sourceBadge}: namierzono **${displayLabel}** w punkcie \`(${located.x}, ${located.y})\` (pewność ${pct(located.confidence)})${located.reason ? ` — ${located.reason}` : ""}.`,
+      text: `🎯 ${sourceBadge}: namierzono **${displayLabel}** w punkcie \`(${located.x}, ${located.y})\` (pewność ${pct(located.confidence)})${cursorNote}${located.reason ? ` — ${located.reason}` : ""}.`,
       spokenText: `Widzę ${displayLabel}, oznaczyłem punkt na podglądzie.`,
     };
   }
@@ -766,6 +1063,36 @@ export async function visualLocateAndAct(
     right: "Kliknięto prawym na",
   };
   const summary = `${doneVerb[action]} „${displayLabel}” (${located.x}, ${located.y}).`;
+  let postWindowTitle = uiBounds?.windowTitle;
+  let postNodesCount = lastScreenObservation?.nodesCount ?? 0;
+  if (act.queryUiTree && myToken === runToken) {
+    const refreshedTree = await act.queryUiTree(25).catch(() => null);
+    if (refreshedTree?.ok) {
+      postWindowTitle = refreshedTree.windowTitle || postWindowTitle;
+      postNodesCount = refreshedTree.nodes.length;
+    }
+  }
+  updateScreenObservation({
+    at: Date.now(),
+    windowTitle: postWindowTitle,
+    cursorX: located.x,
+    cursorY: located.y,
+    screenWidth: obsWidth,
+    screenHeight: obsHeight,
+    nodesCount: postNodesCount,
+    lastTarget: {
+      label: displayLabel,
+      x: located.x,
+      y: located.y,
+      xNorm: located.xNorm,
+      yNorm: located.yNorm,
+      source,
+      confidence: located.confidence,
+      role: uiBounds?.role,
+      isPassword: uiBounds?.isPassword,
+    },
+    lastActionSummary: summary,
+  });
   recordSystemActionEvent({
     tool: "omni_visual_act",
     risk: action === "move" ? "read" : "outbound",
@@ -918,6 +1245,19 @@ export async function runOmniAutonomousTask(goal: string, opts: OmniExecOptions 
             .slice(0, 25)
             .map((n) => `[${n.role}] ${n.name} (${n.centerX},${n.centerY})`)
         : [];
+    const activeTreeTitle =
+      treeRes.ok && typeof (treeRes as { windowTitle?: unknown }).windowTitle === "string"
+        ? (treeRes as { windowTitle?: string }).windowTitle
+        : undefined;
+    updateScreenObservation({
+      at: Date.now(),
+      cursorX: shot.cursorX,
+      cursorY: shot.cursorY,
+      screenWidth: shot.screenWidth,
+      screenHeight: shot.screenHeight,
+      windowTitle: activeTreeTitle || rawWindowTitles[0],
+      nodesCount: treeRes.ok && Array.isArray(treeRes.nodes) ? treeRes.nodes.length : 0,
+    });
     let observationHadInjection = false;
     const windowTitles = rawWindowTitles.map((title) => {
       const sanitized = sanitizeUntrustedScreenContent(title, "window_title");
@@ -1352,12 +1692,52 @@ export async function runOmniAutonomousTask(goal: string, opts: OmniExecOptions 
           const r = await act.moveCursor({ mode: "absolute", x: px, y: py, smooth: true });
           stepOk = r.ok;
           stepOutcome = r.message;
+          if (r.ok) {
+            updateScreenObservation({
+              at: Date.now(),
+              cursorX: r.x ?? px,
+              cursorY: r.y ?? py,
+              screenWidth: shot.screenWidth,
+              screenHeight: shot.screenHeight,
+              lastTarget: {
+                label,
+                x: px,
+                y: py,
+                xNorm: xNorm ?? Math.max(0, Math.min(1000, Math.round((px / shot.screenWidth) * 1000))),
+                yNorm: yNorm ?? Math.max(0, Math.min(1000, Math.round((py / shot.screenHeight) * 1000))),
+                source,
+                confidence,
+                ...(stepUiBounds?.role ? { role: stepUiBounds.role } : {}),
+              },
+              lastActionSummary: `move_cursor: ${label}`,
+            });
+          }
         } else {
           const mouseKind =
             plan.action === "visual_double" ? "double" : plan.action === "visual_right" ? "right" : "click";
           const r = await act.mouseAction({ action: mouseKind, x: px, y: py, smooth: true });
           stepOk = r.ok;
           stepOutcome = r.message;
+          if (r.ok) {
+            updateScreenObservation({
+              at: Date.now(),
+              cursorX: px,
+              cursorY: py,
+              screenWidth: shot.screenWidth,
+              screenHeight: shot.screenHeight,
+              lastTarget: {
+                label,
+                x: px,
+                y: py,
+                xNorm: xNorm ?? Math.max(0, Math.min(1000, Math.round((px / shot.screenWidth) * 1000))),
+                yNorm: yNorm ?? Math.max(0, Math.min(1000, Math.round((py / shot.screenHeight) * 1000))),
+                source,
+                confidence,
+                ...(stepUiBounds?.role ? { role: stepUiBounds.role } : {}),
+              },
+              lastActionSummary: `${plan.action}: ${label}`,
+            });
+          }
         }
       }
     } else if (plan.action === "type") {
@@ -1394,6 +1774,9 @@ export async function runOmniAutonomousTask(goal: string, opts: OmniExecOptions 
       outcome: stepOk ? outcomeConfirmed({ source: plan.action, message: stepOutcome }) : outcomeFailed(stepOutcome, plan.action),
       claimedSuccess: false,
     });
+    if (stepOk) {
+      updateScreenObservation({ at: Date.now(), lastActionSummary: logLine });
+    }
     recordSystemActionEvent({
       tool: `omni_step_${plan.action}`,
       risk: plan.action === "wait" ? "read" : "outbound",

@@ -1244,7 +1244,50 @@ function registerDesktopControl() {
       await shell.openExternal(rawTarget);
       return "ok";
     }
-    return "err:blocked-local-path";
+    const home = path.resolve(os.homedir());
+    const low = rawTarget.toLowerCase();
+    const resolveNamedDir = (...names) => {
+      for (const n of names) {
+        const candidate = path.join(home, n);
+        if (fs.existsSync(candidate)) return candidate;
+      }
+      return path.join(home, names[0]);
+    };
+    let candidate = "";
+    if (low === "pobrane" || low === "downloads") candidate = resolveNamedDir("Pobrane", "Downloads");
+    else if (low === "dokumenty" || low === "documents") candidate = resolveNamedDir("Dokumenty", "Documents");
+    else if (low === "pulpit" || low === "desktop") candidate = resolveNamedDir("Pulpit", "Desktop");
+    else if (low === "jarvis") candidate = resolveNamedDir("Jarvis", "Talent620/Jarvis");
+    else if (rawTarget === "~" || rawTarget.startsWith("~/")) candidate = path.join(home, rawTarget.slice(2));
+    else if (path.isAbsolute(rawTarget)) candidate = rawTarget;
+    else candidate = path.join(home, rawTarget);
+
+    const resolved = path.resolve(candidate);
+    const rel = path.relative(home, resolved);
+    if (rel.startsWith("..") || path.isAbsolute(rel)) {
+      return "err:blocked-local-path";
+    }
+    if (!fs.existsSync(resolved)) {
+      return "err:not-found";
+    }
+    let realHome = home;
+    let realTarget = resolved;
+    try {
+      realHome = fs.realpathSync(home);
+      realTarget = fs.realpathSync(resolved);
+    } catch {
+      return "err:not-found";
+    }
+    const realRel = path.relative(realHome, realTarget);
+    if (realRel.startsWith("..") || path.isAbsolute(realRel)) {
+      return "err:blocked-local-path";
+    }
+    const st = fs.statSync(realTarget);
+    if (st.isFile() && /\.(?:sh|exe|bat|cmd|appimage|desktop|bin|run)$/i.test(realTarget)) {
+      return "err:blocked-executable";
+    }
+    const openErr = await shell.openPath(realTarget);
+    return openErr ? `err:${openErr}` : "ok";
   });
 
   ipcMain.handle("jarvis:launch", async (event, name) => {

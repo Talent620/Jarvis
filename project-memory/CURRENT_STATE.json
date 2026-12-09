@@ -1,23 +1,34 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-08T15:24:22.720Z",
+  "generatedAt": "2026-12-09T05:08:04.498Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "28477811315e3b37ceba9d27ad52507382604a97",
-    "shortCommit": "2847781",
-    "branch": "feat/autonomous-live-modal-colab-resilience",
+    "commit": "11958f52ad991f980c00b016f1d76f1d1ae77fbb",
+    "shortCommit": "11958f5",
+    "branch": "feat/gemini-live-real-desktop-autonomy",
     "dirty": true,
     "changes": [
-      "M project-memory/CURRENT_STATE.json",
+      "M electron/desktop-pilot.cjs",
+      " M electron/launch-app.cjs",
+      " M electron/main.cjs",
+      " M project-memory/CURRENT_STATE.json",
       " M project-memory/CURRENT_STATE.md",
       " M project-memory/reports/build.json",
       " M project-memory/reports/lint.json",
       " M project-memory/reports/secret-scan.json",
       " M project-memory/reports/test.json",
-      "?? project-memory/events/20261208T152422437Z-antigravity-autonomous-live-modal-colab-resilience.json"
+      " M src/components/LiveOverlay.tsx",
+      " M src/lib/desktop.ts",
+      " M src/lib/liveVoice.ts",
+      " M src/lib/omniPilot.ts",
+      " M src/lib/tools.ts",
+      " M tests/liveVoiceMasteryAudit.test.ts",
+      " M tests/omniPilot.test.ts",
+      "?? project-memory/events/20261209T050804214Z-antigravity-gemini-live-real-desktop-autonomy.json",
+      "?? tests/geminiLiveRealDesktopAutonomy.test.ts"
     ],
-    "worktreeFingerprint": "ab0525f11be282dd9b2264f907ee255956c0e98146e317c4821d9bd3fb8e7317"
+    "worktreeFingerprint": "8fe84937e506ba27c67a14d52c5dadab424e10a6ffacc776260801e578331b0c"
   },
   "repository": {
     "status": "OK",
@@ -32,7 +43,7 @@
     "upstream": "origin/main",
     "aheadBehind": {
       "upstream": "origin/main",
-      "ahead": 1,
+      "ahead": 0,
       "behind": 0,
       "note": "względem ostatniego lokalnego fetch"
     }
@@ -52,7 +63,7 @@
     },
     {
       "dir": "project-memory",
-      "files": 131
+      "files": 132
     },
     {
       "dir": "src/components",
@@ -523,6 +534,16 @@
   ],
   "recentCommits": [
     {
+      "hash": "11958f5",
+      "date": "2026-12-08T17:32:44+01:00",
+      "subject": "Merge pull request #22 from Talent620/feat/autonomous-live-modal-colab-resilience"
+    },
+    {
+      "hash": "b29e093",
+      "date": "2026-12-08T15:24:36Z",
+      "subject": "chore(memory): record autonomous-live-modal-colab-resilience verification"
+    },
+    {
       "hash": "2847781",
       "date": "2026-12-08T15:14:37Z",
       "subject": "feat(live,colab): Modal 72B live coexistence, headless AWQ fast-boot & self-healing Colab polling"
@@ -561,25 +582,15 @@
       "hash": "a87dcbb",
       "date": "2026-12-08T04:06:27Z",
       "subject": "test(benchmark): add 31-scenario Polish Modal-First autonomy benchmark & bump to v5.4.0"
-    },
-    {
-      "hash": "e602711",
-      "date": "2026-12-08T04:06:27Z",
-      "subject": "feat(autonomy): idempotent task checkpoint ledger, ComputerUseShield, Colab CLI AUTO & dual-GPU cost ledger"
-    },
-    {
-      "hash": "bff7d0a",
-      "date": "2026-12-08T04:06:27Z",
-      "subject": "feat(live): Modal-First Always-Ready BootCoordinator, Polish speech shaping & Dolphin tool_call rescue"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-08T15:14:44.388Z",
-      "commit": "28477811315e3b37ceba9d27ad52507382604a97",
-      "logPath": "project-memory/reports/logs/secret-scan-20261208T151443Z.log",
+      "finishedAt": "2026-12-09T04:49:03.807Z",
+      "commit": "11958f52ad991f980c00b016f1d76f1d1ae77fbb",
+      "logPath": "project-memory/reports/logs/secret-scan-20261209T044902Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
@@ -590,9 +601,9 @@
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-08T15:15:18.435Z",
-      "commit": "28477811315e3b37ceba9d27ad52507382604a97",
-      "logPath": "project-memory/reports/logs/lint-20261208T151444Z.log",
+      "finishedAt": "2026-12-09T04:49:50.625Z",
+      "commit": "11958f52ad991f980c00b016f1d76f1d1ae77fbb",
+      "logPath": "project-memory/reports/logs/lint-20261209T044903Z.log",
       "summary": {
         "problems": "✖ 1 problem (0 errors, 1 warning)"
       },
@@ -603,12 +614,12 @@
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-08T15:24:05.419Z",
-      "commit": "28477811315e3b37ceba9d27ad52507382604a97",
-      "logPath": "project-memory/reports/logs/test-20261208T151638Z.log",
+      "finishedAt": "2026-12-09T05:06:53.934Z",
+      "commit": "11958f52ad991f980c00b016f1d76f1d1ae77fbb",
+      "logPath": "project-memory/reports/logs/test-20261209T045950Z.log",
       "summary": {
-        "testFiles": "Test Files  435 passed (435)",
-        "tests": "Tests  3694 passed (3694)"
+        "testFiles": "Test Files  436 passed (436)",
+        "tests": "Tests  3704 passed (3704)"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -617,11 +628,11 @@
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-08T15:16:20.098Z",
-      "commit": "28477811315e3b37ceba9d27ad52507382604a97",
-      "logPath": "project-memory/reports/logs/build-20261208T151518Z.log",
+      "finishedAt": "2026-12-09T04:59:38.317Z",
+      "commit": "11958f52ad991f980c00b016f1d76f1d1ae77fbb",
+      "logPath": "project-memory/reports/logs/build-20261209T045818Z.log",
       "summary": {
-        "built": "built in 20.06s"
+        "built": "built in 27.72s"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -782,10 +793,18 @@
     ]
   },
   "events": {
-    "total": 100,
-    "valid": 100,
+    "total": 101,
+    "valid": 101,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261209T050804214Z-antigravity-gemini-live-real-desktop-autonomy.json",
+        "timestamp": "2026-12-09T05:08:04.214Z",
+        "agent": "antigravity",
+        "taskId": "gemini-live-real-desktop-autonomy",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Review and merge PR to main after CI Tests and Build Ubuntu pass, then verify live microphone and GNOME Wayland on physical Ubuntu desktop."
+      },
       {
         "file": "project-memory/events/20261208T152422437Z-antigravity-autonomous-live-modal-colab-resilience.json",
         "timestamp": "2026-12-08T15:24:22.437Z",
@@ -857,20 +876,12 @@
         "taskId": "jarvis-v5.2.0-universal-kaggle-engine",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Scalić PR do main, zbudować i zweryfikować podpisane wydanie APK v5.2.0-jarvis-mesh-4 w GitHub Releases"
-      },
-      {
-        "file": "project-memory/events/20261207T201204867Z-antigravity-jarvis-mesh-4-apk-autonomy-release.json",
-        "timestamp": "2026-12-07T20:12:04.867Z",
-        "agent": "antigravity",
-        "taskId": "jarvis-mesh-4-apk-autonomy-release",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Merge PR #11 into main, run android-v2.yml release v5.1.0-jarvis-mesh-4 and verify signed APK"
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261208T152422437Z-antigravity-autonomous-live-modal-colab-resilience.json",
-    "text": "Po akceptacji właściciela scalić PR do main i opublikować zaktualizowane paczki Ubuntu (.deb/.AppImage) oraz Android (.apk)."
+    "from": "project-memory/events/20261209T050804214Z-antigravity-gemini-live-real-desktop-autonomy.json",
+    "text": "Review and merge PR to main after CI Tests and Build Ubuntu pass, then verify live microphone and GNOME Wayland on physical Ubuntu desktop."
   },
   "decisions": [
     {
@@ -975,5 +986,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "287521fb46861e5fd9b421a885851043291da95c3a766a7ed1a88e722b2cc35c"
+  "integrity": "f04a9432b4726f33d17bdb8079c11ea15ebc8092c92ffdcab6ae461fcc313b16"
 }

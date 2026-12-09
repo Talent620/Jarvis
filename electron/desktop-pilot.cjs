@@ -88,10 +88,29 @@ function createDesktopPilot(deps = {}) {
   const clipboard = deps.clipboard || null;
 
   let abortSeq = 0;
+  let activeMouseButton = 0;
+  let activeKeyInput = false;
 
-  /** Natychmiastowe przerwanie każdego trwającego ruchu/akcji (kill-switch Ctrl+Alt+X). */
+  /** Natychmiastowe przerwanie każdego trwającego ruchu/akcji (kill-switch Ctrl+Alt+X) ze zwolnieniem przytrzymanych przycisków/klawiszy. */
   function abort() {
     abortSeq++;
+    if (platform === "linux") {
+      if (activeMouseButton > 0) {
+        const btn = activeMouseButton;
+        activeMouseButton = 0;
+        const cmd = isWayland() ? "ydotool" : "xdotool";
+        const args = isWayland() ? ["click", "0x80"] : ["mouseup", String(btn)];
+        try { void run(cmd, args, { env, timeoutMs: 1500 }); } catch { /* ignore */ }
+      }
+      if (activeKeyInput) {
+        activeKeyInput = false;
+        if (!isWayland()) {
+          try {
+            void run("xdotool", ["keyup", "Shift_L", "Shift_R", "Control_L", "Control_R", "Alt_L", "Alt_R"], { env, timeoutMs: 1500 });
+          } catch { /* ignore */ }
+        }
+      }
+    }
     return { ok: true, seq: abortSeq };
   }
 
@@ -144,16 +163,24 @@ function createDesktopPilot(deps = {}) {
     const sz = getScreenSize();
     const dest = clampPoint(targetX, targetY, sz.width, sz.height);
     const smooth = opts.smooth !== false;
+    const start = await cursorPosition();
     if (!smooth) {
+      if (!start.estimated && start.x === dest.x && start.y === dest.y) {
+        return { ok: true, x: dest.x, y: dest.y };
+      }
       const status = await setCursorRaw(dest.x, dest.y);
       return status === "ok" ? { ok: true, x: dest.x, y: dest.y } : { ok: false, error: status };
     }
-    const start = await cursorPosition();
     const steps = opts.steps || 14;
     const stepDelayMs = opts.stepDelayMs ?? 10;
     const path = computeSmoothPath(start.x, start.y, dest.x, dest.y, steps);
+    let lastX = start.estimated ? NaN : Math.round(start.x);
+    let lastY = start.estimated ? NaN : Math.round(start.y);
     for (const pt of path) {
       if (mySeq !== abortSeq) return { ok: false, error: "err:aborted" };
+      if (pt.x === lastX && pt.y === lastY) continue;
+      lastX = pt.x;
+      lastY = pt.y;
       const status = await setCursorRaw(pt.x, pt.y);
       if (status !== "ok") return { ok: false, error: status };
       if (stepDelayMs > 0) await sleep(stepDelayMs);
@@ -270,16 +297,31 @@ function createDesktopPilot(deps = {}) {
     const x2 = Number(payload.x2);
     const y2 = Number(payload.y2);
     if (![x1, y1, x2, y2].every(Number.isFinite)) return { ok: false, error: "err:coordinates" };
-    if (platform !== "linux" || isWayland()) return { ok: false, error: "err:unsupported" };
+    if (platform !== "linux") return { ok: false, error: "err:unsupported" };
     const start = await glideTo(x1, y1, { smooth: true, steps: 8, stepDelayMs: payload.stepDelayMs });
     if (!start.ok) return start;
+    if (isWayland()) {
+      const down = await run("ydotool", ["click", "0x40"], { env });
+      if (!down.ok) return { ok: false, error: down.code === "ENOENT" ? "err:wayland-ydotool-missing" : `err:${down.code}` };
+      activeMouseButton = 1;
+      try {
+        const move = await glideTo(x2, y2, { smooth: true, steps: 14, stepDelayMs: payload.stepDelayMs ?? 12 });
+        if (!move.ok || mySeq !== abortSeq) return { ok: false, error: "err:aborted" };
+        return { ok: true, from: { x: x1, y: y1 }, to: { x: x2, y: y2 } };
+      } finally {
+        activeMouseButton = 0;
+        await run("ydotool", ["click", "0x80"], { env });
+      }
+    }
     const down = await run("xdotool", ["mousedown", "1"], { env });
-    if (!down.ok) return { ok: false, error: `err:${down.code}` };
+    if (!down.ok) return { ok: false, error: down.code === "ENOENT" ? "err:linux-xdotool-missing" : `err:${down.code}` };
+    activeMouseButton = 1;
     try {
       const move = await glideTo(x2, y2, { smooth: true, steps: 14, stepDelayMs: payload.stepDelayMs ?? 12 });
       if (!move.ok || mySeq !== abortSeq) return { ok: false, error: "err:aborted" };
       return { ok: true, from: { x: x1, y: y1 }, to: { x: x2, y: y2 } };
     } finally {
+      activeMouseButton = 0;
       await run("xdotool", ["mouseup", "1"], { env });
     }
   }
@@ -381,25 +423,35 @@ function createDesktopPilot(deps = {}) {
     const s = String(text || "");
     if (!s || s.length > 4000) return { ok: false, error: "err:invalid-text" };
     if (platform === "linux" && isWayland()) {
-      const wt = await run("wtype", ["--", s], { env });
-      if (wt.ok) return { ok: true, chars: s.length };
+      activeKeyInput = true;
+      try {
+        const wt = await run("wtype", ["--", s], { env });
+        if (wt.ok) return { ok: true, chars: s.length };
+      } finally {
+        activeKeyInput = false;
+      }
     }
     if (clipboard) {
       const prev = clipboard.readText ? clipboard.readText() : "";
       clipboard.writeText(s);
       let pasteRes;
-      if (platform === "linux") {
-        pasteRes = isWayland()
-          ? await run("ydotool", ["key", "29:1", "47:1", "47:0", "29:0"], { env })
-          : await run("xdotool", ["key", "--clearmodifiers", "ctrl+v"], { env });
-      } else if (platform === "win32") {
-        const ps = `Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('^v')`;
-        pasteRes = await run("powershell", ["-NoProfile", "-Command", ps], { env });
-      } else {
-        return { ok: false, error: "err:unsupported" };
+      activeKeyInput = true;
+      try {
+        if (platform === "linux") {
+          pasteRes = isWayland()
+            ? await run("ydotool", ["key", "29:1", "47:1", "47:0", "29:0"], { env })
+            : await run("xdotool", ["key", "--clearmodifiers", "ctrl+v"], { env });
+        } else if (platform === "win32") {
+          const ps = `Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('^v')`;
+          pasteRes = await run("powershell", ["-NoProfile", "-Command", ps], { env });
+        } else {
+          return { ok: false, error: "err:unsupported" };
+        }
+        await sleep(120);
+      } finally {
+        activeKeyInput = false;
+        try { if (clipboard.writeText) clipboard.writeText(prev); } catch { /* ignore */ }
       }
-      await sleep(120);
-      try { if (clipboard.writeText) clipboard.writeText(prev); } catch { /* ignore */ }
       if (pasteRes.ok) return { ok: true, chars: s.length };
       if (platform === "linux" && pasteRes.code === "ENOENT") {
         return { ok: false, error: isWayland() ? "err:wayland-ydotool-missing" : "err:linux-xdotool-missing" };
@@ -407,8 +459,13 @@ function createDesktopPilot(deps = {}) {
       return { ok: false, error: `err:${pasteRes.code}` };
     }
     if (platform === "linux" && !isWayland()) {
-      const r = await run("xdotool", ["type", "--clearmodifiers", "--delay", "12", "--", s], { env });
-      return r.ok ? { ok: true, chars: s.length } : { ok: false, error: r.code === "ENOENT" ? "err:linux-xdotool-missing" : `err:${r.code}` };
+      activeKeyInput = true;
+      try {
+        const r = await run("xdotool", ["type", "--clearmodifiers", "--delay", "12", "--", s], { env });
+        return r.ok ? { ok: true, chars: s.length } : { ok: false, error: r.code === "ENOENT" ? "err:linux-xdotool-missing" : `err:${r.code}` };
+      } finally {
+        activeKeyInput = false;
+      }
     }
     return { ok: false, error: "err:unsupported" };
   }
@@ -419,38 +476,87 @@ function createDesktopPilot(deps = {}) {
     const allowed = new Set([
       "ctrl+c", "ctrl+v", "ctrl+x", "ctrl+z", "ctrl+y", "ctrl+shift+z", "ctrl+s", "ctrl+a",
       "ctrl+t", "ctrl+w", "ctrl+tab", "ctrl+shift+tab", "ctrl+f", "ctrl+l", "ctrl+r",
-      "alt+tab", "alt+left", "alt+right", "enter", "escape", "tab", "space", "backspace", "f5", "f11",
+      "ctrl+home", "ctrl+end",
+      "alt+tab", "alt+shift+tab", "alt+left", "alt+right", "alt+f9",
+      "super+h",
+      "enter", "escape", "tab", "space", "backspace",
+      "up", "down", "left", "right", "home", "end", "pageup", "pagedown",
+      "f5", "f9", "f11",
     ]);
     if (!allowed.has(c)) return { ok: false, error: "err:hotkey-not-allowed" };
     if (platform === "linux" && isWayland()) {
-      const keyMap = { enter: "Return", escape: "Escape", space: "space", backspace: "BackSpace", tab: "Tab", left: "Left", right: "Right", f5: "F5", f11: "F11" };
+      const keyMap = {
+        enter: "Return",
+        escape: "Escape",
+        space: "space",
+        backspace: "BackSpace",
+        tab: "Tab",
+        up: "Up",
+        down: "Down",
+        left: "Left",
+        right: "Right",
+        home: "Home",
+        end: "End",
+        pageup: "Page_Up",
+        pagedown: "Page_Down",
+        f5: "F5",
+        f9: "F9",
+        f11: "F11",
+      };
       const parts = c.split("+");
       const mods = [];
       let mainKey = "";
       for (const p of parts) {
         if (p === "ctrl" || p === "alt" || p === "shift") mods.push(p);
+        else if (p === "super") mods.push("logo");
         else mainKey = keyMap[p] || p;
       }
       if (mainKey) {
-        const wtypeArgs = [...mods.flatMap((m) => ["-M", m]), "-k", mainKey, ...mods.slice().reverse().flatMap((m) => ["-m", m])];
-        const wt = await run("wtype", wtypeArgs, { env });
-        if (wt.ok) return { ok: true, combo: c };
+        activeKeyInput = true;
+        try {
+          const wtypeArgs = [...mods.flatMap((m) => ["-M", m]), "-k", mainKey, ...mods.slice().reverse().flatMap((m) => ["-m", m])];
+          const wt = await run("wtype", wtypeArgs, { env });
+          if (wt.ok) return { ok: true, combo: c };
+        } finally {
+          activeKeyInput = false;
+        }
       }
       return { ok: false, error: "err:wayland-hotkey-unsupported" };
     }
     if (platform === "linux" && !isWayland()) {
+      const xdoMap = {
+        ctrl: "ctrl",
+        alt: "alt",
+        shift: "shift",
+        super: "Super_L",
+        enter: "Return",
+        escape: "Escape",
+        space: "space",
+        backspace: "BackSpace",
+        tab: "Tab",
+        up: "Up",
+        down: "Down",
+        left: "Left",
+        right: "Right",
+        home: "Home",
+        end: "End",
+        pageup: "Page_Up",
+        pagedown: "Page_Down",
+        f5: "F5",
+        f9: "F9",
+        f11: "F11",
+      };
       const xdoKey = c
-        .replace(/\benter\b/, "Return")
-        .replace(/\bescape\b/, "Escape")
-        .replace(/\bspace\b/, "space")
-        .replace(/\bbackspace\b/, "BackSpace")
-        .replace(/\btab\b/, "Tab")
-        .replace(/\bleft\b/, "Left")
-        .replace(/\bright\b/, "Right")
-        .replace(/\bf5\b/, "F5")
-        .replace(/\bf11\b/, "F11");
-      const r = await run("xdotool", ["key", "--clearmodifiers", xdoKey], { env });
-      return r.ok ? { ok: true, combo: c } : { ok: false, error: r.code === "ENOENT" ? "err:linux-xdotool-missing" : `err:${r.code}` };
+        .split("+")
+        .map((p) => xdoMap[p] || p)
+        .join("+");
+      activeKeyInput = true;
+      try {
+        const r = await run("xdotool", ["key", "--clearmodifiers", xdoKey], { env });
+        return r.ok ? { ok: true, combo: c } : { ok: false, error: r.code === "ENOENT" ? "err:linux-xdotool-missing" : `err:${r.code}` };
+      } finally {
+        activeKeyInput = false;
+      }
     }
     if (platform === "win32") {
       const sk = c
@@ -462,9 +568,16 @@ function createDesktopPilot(deps = {}) {
         .replace(/\btab\b/, "{TAB}")
         .replace(/\bspace\b/, " ")
         .replace(/\bbackspace\b/, "{BACKSPACE}")
+        .replace(/\bup\b/, "{UP}")
+        .replace(/\bdown\b/, "{DOWN}")
         .replace(/\bleft\b/, "{LEFT}")
         .replace(/\bright\b/, "{RIGHT}")
+        .replace(/\bhome\b/, "{HOME}")
+        .replace(/\bend\b/, "{END}")
+        .replace(/\bpageup\b/, "{PGUP}")
+        .replace(/\bpagedown\b/, "{PGDN}")
         .replace(/\bf5\b/, "{F5}")
+        .replace(/\bf9\b/, "{F9}")
         .replace(/\bf11\b/, "{F11}");
       const ps = `Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('${sk}')`;
       const r = await run("powershell", ["-NoProfile", "-Command", ps], { env });

@@ -27,6 +27,7 @@ import { openSalesOs, syncFromSalesOs, salesOsStatsText, pushLeadsToSalesOs, sal
 import { callNowList, followUpsDue, followUpMessage, pipelineForecast, openLabel } from "./salesEngine";
 import { syncSalesTasks, autoPlanSummary } from "./autoPlan";
 import {
+  isDesktop,
   launchApp, openOnPc, powerPc, volumePc, mediaPc, typeText, clickOnPc, activeWindowOnPc,
   hotkey as desktopHotkey, moveCursorOnPc, mouseActionOnPc, scrollOnPc, dragOnPc, listWindowsOnPc, focusWindowOnPc,
   queryUiTreeOnPc, diagnoseDesktopOnPc,
@@ -422,7 +423,7 @@ const tools: Tool[] = [
     def: {
       name: "desktop_open",
       description:
-        "KOMPUTER (Windows): otwórz plik, folder lub adres URL w domyślnej aplikacji systemu. Np. 'C:/Users/.../raport.pdf', 'C:/Pobrane' albo 'https://...'.",
+        "KOMPUTER (Ubuntu/Windows): otwórz plik, folder w $HOME (np. 'pobrane', 'pulpit', 'dokumenty', 'jarvis', '~/plik.pdf') lub adres URL w domyślnej aplikacji systemu.",
       input_schema: obj({ target: str("Ścieżka do pliku/folderu lub URL") }, ["target"]),
     },
     run: ({ target }) => openOnPc(target),
@@ -431,7 +432,7 @@ const tools: Tool[] = [
     def: {
       name: "desktop_power",
       description:
-        "KOMPUTER (Windows): akcja zasilania — lock (zablokuj), sleep (uśpij), restart (uruchom ponownie), shutdown (wyłącz), logoff (wyloguj). Wymaga potwierdzenia użytkownika.",
+        "KOMPUTER (Ubuntu/Windows): akcja zasilania — lock (zablokuj), sleep (uśpij), restart (uruchom ponownie), shutdown (wyłącz), logoff (wyloguj). Wymaga potwierdzenia użytkownika.",
       input_schema: obj(
         { action: { type: "string", enum: ["lock", "sleep", "restart", "shutdown", "logoff"], description: "Akcja zasilania" } },
         ["action"],
@@ -442,7 +443,7 @@ const tools: Tool[] = [
   {
     def: {
       name: "desktop_volume",
-      description: "KOMPUTER (Windows): głośność systemu — up (głośniej), down (ciszej), mute (wycisz/włącz dźwięk).",
+      description: "KOMPUTER (Ubuntu/Windows): głośność systemu — up (głośniej), down (ciszej), mute (wycisz/włącz dźwięk).",
       input_schema: obj(
         { action: { type: "string", enum: ["up", "down", "mute"], description: "Zmiana głośności" } },
         ["action"],
@@ -454,7 +455,7 @@ const tools: Tool[] = [
     def: {
       name: "desktop_media",
       description:
-        "KOMPUTER (Windows): sterowanie odtwarzaniem multimediów (Spotify, YouTube, odtwarzacz) — playpause, next, prev, stop. Działa globalnie, niezależnie od aktywnego okna.",
+        "KOMPUTER (Ubuntu/Windows): sterowanie odtwarzaniem multimediów (Spotify, YouTube, odtwarzacz) — playpause, next, prev, stop. Działa globalnie, niezależnie od aktywnego okna.",
       input_schema: obj(
         { action: { type: "string", enum: ["playpause", "next", "prev", "stop"], description: "Akcja odtwarzania" } },
         ["action"],
@@ -465,7 +466,7 @@ const tools: Tool[] = [
   {
     def: {
       name: "desktop_active_window",
-      description: "Odczytaj tytuł aktualnie aktywnego okna w sesji X11. Tytuł może zawierać prywatne dane, dlatego przed odczytem wymagana jest zgoda. Nie odczytuj go bez potrzeby.",
+      description: "Odczytaj tytuł aktualnie aktywnego okna w sesji Ubuntu (X11/Wayland AT-SPI2) lub Windows. Tytuł może zawierać prywatne dane, dlatego przed odczytem wymagana jest zgoda. Nie odczytuj go bez potrzeby.",
       input_schema: obj({}),
     },
     run: () => activeWindowOnPc(),
@@ -482,7 +483,7 @@ const tools: Tool[] = [
     def: {
       name: "desktop_type",
       description:
-        "KOMPUTER (Windows/X11): wpisz tekst (na X11 wyłącznie ASCII). Na X11 wymagany jest fragment tytułu już aktywnego okna; JARVIS nie aktywuje go sam. W Windows podanie tytułu jest opcjonalne. Uruchom i aktywuj docelowy program przed pisaniem.",
+        "KOMPUTER (Ubuntu X11/Wayland + Windows, OMNI-PILOT UTF-8): wpisz dowolny tekst z polskimi znakami (np. 'Zażółć gęślą jaźń'). Opcjonalnie podaj 'window' (fragment tytułu okna) — JARVIS automatycznie przełączy okno przed pisaniem.",
       input_schema: obj({ text: str("Tekst do wpisania"), window: str("Fragment tytułu okna docelowego (opcjonalnie)") }, ["text"]),
     },
     run: ({ text, window }) => typeText(text, window),
@@ -491,7 +492,7 @@ const tools: Tool[] = [
     def: {
       name: "desktop_hotkey",
       description:
-        "KOMPUTER (Windows/X11): naciśnij skrót klawiszowy, np. 'ctrl+s', 'ctrl+shift+t', 'alt+f4', 'ctrl+c'. Na X11 wymagany 'window' = fragment tytułu aktualnie aktywnego okna. (Klawisz Windows nie jest obsługiwany.)",
+        "KOMPUTER (Ubuntu X11/Wayland + Windows, OMNI-PILOT): naciśnij skrót klawiszowy, np. 'ctrl+s', 'ctrl+a', 'ctrl+c', 'ctrl+shift+t', 'alt+tab', 'alt+f4', 'super'. Opcjonalnie podaj 'window' (fragment tytułu okna) — JARVIS przełączy fokus przed wysłaniem skrótu.",
       input_schema: obj({ combo: str("Skrót, np. ctrl+s"), window: str("Fragment tytułu okna (opcjonalnie)") }, ["combo"]),
     },
     run: ({ combo, window }) => desktopHotkey(combo, window),
@@ -614,7 +615,14 @@ const tools: Tool[] = [
         "OMNI-FRONTIER Drzewo UI systemu (Linux AT-SPI2 / Windows UIA, <80 ms, 0 USD): odczytaj semantyczną listę klikalnych przycisków, pól i zakładek aktywnego okna z dokładnymi pikselami.",
       input_schema: obj({ maxNodes: num("Maksymalna liczba węzłów (domyślnie 120)") }),
     },
-    run: async ({ maxNodes }) => (await queryUiTreeOnPc(maxNodes ?? 120)).message,
+    run: async ({ maxNodes }) => {
+      const res = await queryUiTreeOnPc(maxNodes ?? 120);
+      if (res.ok) {
+        const { recordDesktopUiTreeObservation } = await import("./omniPilot");
+        recordDesktopUiTreeObservation({ windowTitle: res.windowTitle, nodes: res.nodes });
+      }
+      return res.message;
+    },
   },
   {
     def: {
@@ -786,16 +794,28 @@ const tools: Tool[] = [
     def: {
       name: "dual_cortex_execute",
       description:
-        "Wykonaj potoczne polskie polecenie na Ubuntu lub Androidzie przez Dual-Cortex (Wayland/AT-SPI2/systemd/audio/okna/projekty lub telefon Android + korekta kursu w locie).",
+        "Zdalne wykonanie polecenia na sparowanym telefonie Android lub przez serwer Dual-Cortex :3230. Do sterowania bieżącym komputerem Ubuntu NIE używaj tego narzędzia — wywołaj bezpośrednio narzędzia desktop_* / desktop_omni_task.",
       input_schema: obj({
-        command: str("Naturalne polecenie (np. 'ogarnij ten błąd co wyskoczył na Ubuntu', 'znajdź ostatni projekt i odpal go', 'przełącz na drugie okno')"),
+        command: str("Naturalne polecenie na zdalne urządzenie (np. na Androida lub zdalny serwer Dual-Cortex)"),
       }, ["command"]),
     },
     run: async ({ command }) => {
+      const cmd = String(command || "").trim();
       const { sendDualCortexCommand } = await import("./dualCortexClient");
-      const res = await sendDualCortexCommand(String(command || ""));
-      if (!res.ok) return `❌ Dual-Cortex: ${res.error || res.result?.spokenSummary || "nie udało się wykonać polecenia"}`;
-      return res.result?.spokenSummary || "✅ Wykonano przez Dual-Cortex.";
+      const res = await sendDualCortexCommand(cmd);
+      if (res.ok) return res.result?.spokenSummary || "✅ Wykonano przez Dual-Cortex.";
+      const targetsPhone = /\b(?:android|telefon|smartfon|komork|komórk|sms\b)/i.test(cmd);
+      if (isDesktop() && cmd && !targetsPhone) {
+        const { executeOmniVoiceCommand, runOmniAutonomousTask } = await import("./omniPilot");
+        const local = await executeOmniVoiceCommand(cmd);
+        if (local.handled && local.text) return local.text;
+        const errStr = String(res.error || res.result?.spokenSummary || "");
+        if (/(?:ECONNREFUSED|fetch|network|offline|timeout|niedostepn|niedostępn|3230)/i.test(errStr)) {
+          const auto = await runOmniAutonomousTask(cmd, { maxSteps: 6 });
+          return auto.text;
+        }
+      }
+      return `❌ Dual-Cortex: ${res.error || res.result?.spokenSummary || "nie udało się wykonać polecenia"}`;
     },
   },
   {
