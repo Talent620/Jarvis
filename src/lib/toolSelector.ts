@@ -52,6 +52,8 @@ const GROUP_TOOLS: Record<string, string[]> = {
     "desktop_ui_tree", "desktop_diagnose", "desktop_sentinel_start", "desktop_sentinel_stop",
     "desktop_foveated_inspect", "antigravity_k53_status", "antigravity_k53_setup", "antigravity_k53_run",
     "dual_cortex_status", "dual_cortex_handoff", "dual_cortex_execute", "voice_confirm_popup",
+    "operator_capabilities", "operator_workbench", "operator_smart_guardian", "operator_one_command_mission",
+    "operator_research_report", "operator_self_repair", "operator_clipboard_copilot",
   ],
   android: [
     "android_ui_tree", "android_tap_id", "android_scroll", "android_back",
@@ -62,7 +64,7 @@ const GROUP_TOOLS: Record<string, string[]> = {
   drive: [
     "gdrive_list", "gdrive_read", "gdrive_sync_knowledge",
   ],
-  info: ["get_weather", "get_news", "get_markets", "local_research_agent"],
+  info: ["get_weather", "get_news", "get_markets", "local_research_agent", "operator_research_report"],
   coding: [
     "autopilot_run", "autopilot_status", "autopilot_decide", "autopilot_rollback",
     "system_workspace_status", "system_files_list", "system_files_read", "system_database_read",
@@ -81,6 +83,7 @@ const GROUP_TOOLS: Record<string, string[]> = {
   system: [
     "set_mode", "set_preference", "set_theme", "set_voice", "switch_ai", "lock_assistant", "suggest_ai", "system_health", "self_check",
     "backup_data", "predictions", "prediction_ledger_status", "deep_solve", "expert_council", "system_health_repair",
+    "operator_capabilities", "operator_smart_guardian", "operator_self_repair",
   ],
 };
 

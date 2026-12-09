@@ -115,10 +115,13 @@
       "filter": [
         "desktop-pilot.cjs",
         "linux-system.cjs",
+        "linux-files.cjs",
         "linux-keyboard.cjs",
         "launch-app.cjs",
         "ui-tree.cjs",
-        "desktop-doctor.cjs"
+        "desktop-doctor.cjs",
+        "tmux-manager.cjs",
+        "context-engine.cjs"
       ]
     }
   ]

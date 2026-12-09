@@ -224,6 +224,50 @@ export async function replayWorkflowAsMission(
   return { ok: true, mission };
 }
 
+export function installStarterWorkflowTemplates(): { added: number; total: number } {
+  loadProcedures();
+  const existingIds = new Set(procedures.map((p) => p.id));
+  const now = Date.now();
+  const starters: Array<{ id: string; name: string; tools: string[]; paramKeys: string[]; criteria: string }> = [
+    {
+      id: "wf_starter_workbench",
+      name: "Poranny przegląd stanowiska JARVIS",
+      tools: ["desktop_context_snapshot", "desktop_windows_list", "desktop_tmux_read"],
+      paramKeys: ["action"],
+      criteria: "Potwierdzony stan okien, sesji tmux i usług lokalnych.",
+    },
+    {
+      id: "wf_starter_downloads",
+      name: "Porządek w Pobranych i kontrola dysku",
+      tools: ["desktop_files_list", "desktop_events_status"],
+      paramKeys: ["path", "scan"],
+      criteria: "Przeskanowane Pobrane i sprawdzone wolne miejsce na dysku.",
+    },
+    {
+      id: "wf_starter_health_audio",
+      name: "Audyt kondycji pulpitu, modeli i audio",
+      tools: ["desktop_diagnose", "desktop_volume"],
+      paramKeys: ["action"],
+      criteria: "Zweryfikowany stan PipeWire/PulseAudio, portalu Wayland i Ollama.",
+    },
+  ];
+  let added = 0;
+  for (const st of starters) {
+    if (existingIds.has(st.id)) continue;
+    const proc = buildProcedure(
+      { signature: st.tools.join(" > "), tools: st.tools, count: 1, paramKeys: st.paramKeys },
+      { id: st.id, name: st.name, riskOf, now, successCriteria: st.criteria },
+    );
+    procedures = [proc, ...procedures].slice(0, MAX_PROCEDURES);
+    added += 1;
+  }
+  if (added > 0) {
+    saveProcedures();
+    emit();
+  }
+  return { added, total: procedures.length };
+}
+
 export function resetWorkflowRecorderForTests(): void {
   activeRecording = null;
   procedures = [];

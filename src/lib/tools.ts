@@ -957,17 +957,28 @@ const tools: Tool[] = [
   {
     def: {
       name: "desktop_tmux_exec",
-      description: "KOMPUTER (tmux): utwórz trwałą sesję terminalową w tle, wyślij do niej bezpieczne polecenie lub zamknij sesję (blokuje destrukcyjne komendy).",
+      description: "KOMPUTER (tmux): utwórz trwałą sesję terminalową w tle, uruchom zweryfikowane polecenie z kodem wyjścia ('exec_verified'), wyślij znaki ('send' — niezweryfikowane), przerwij ('interrupt' Ctrl+C) lub zamknij sesję.",
       input_schema: obj({
-        action: { type: "string", enum: ["create", "send", "kill"], description: "Akcja: create | send | kill" },
+        action: { type: "string", enum: ["create", "send", "exec_verified", "interrupt", "kill"], description: "Akcja: create | send | exec_verified | interrupt | kill" },
         name: str("Nazwa sesji tmux (alfanumeryczna, '-', '_')"),
-        cwd: str("Opcjonalny katalog startowy wewnątrz $HOME (dla create)"),
-        command: str("Polecenie do wykonania w sesji (dla create lub send)"),
+        cwd: str("Opcjonalny katalog startowy wewnątrz $HOME (dla create lub exec_verified)"),
+        command: str("Polecenie do wykonania w sesji (dla create, send lub exec_verified)"),
+        timeoutMs: num("Limit czasu w ms dla exec_verified (domyślnie 8000)"),
       }, ["action", "name"]),
     },
-    run: ({ action, name, cwd, command }) => {
+    run: ({ action, name, cwd, command, timeoutMs }) => {
       const act = String(action || "create").toLowerCase();
       if (act === "kill") return runTmuxOnPc({ action: "kill", name: String(name || "") });
+      if (act === "interrupt") return runTmuxOnPc({ action: "interrupt", name: String(name || "") });
+      if (act === "exec_verified") {
+        return runTmuxOnPc({
+          action: "exec_verified",
+          name: String(name || ""),
+          cwd: cwd ? String(cwd) : undefined,
+          command: String(command || ""),
+          timeoutMs: timeoutMs != null ? Number(timeoutMs) : undefined,
+        });
+      }
       if (act === "send") return runTmuxOnPc({ action: "send", name: String(name || ""), command: String(command || "") });
       return runTmuxOnPc({
         action: "create",
@@ -1133,27 +1144,49 @@ const tools: Tool[] = [
   {
     def: {
       name: "desktop_mcp_catalog",
-      description: "SPECJALISTYCZNE MCP (Local Desktop MCP / Playwright Browser MCP): sprawdź status aktywnych serwerów MCP albo połącz/rozłącz wybrany serwer.",
+      description: "SPECJALISTYCZNE MCP (przypięte wersje: Local Desktop, Playwright@0.0.86, SequentialThinking@2.2.1, Context7@4.9.8, n8n-mcp@2.106.0): sprawdź status, połącz, rozłącz, przetestuj JSON-RPC albo pokaż audyt bezpieczeństwa MCP.",
       input_schema: obj({
-        action: { type: "string", enum: ["status", "connect", "disconnect"], description: "Akcja: status | connect | disconnect" },
-        serverId: { type: "string", enum: ["jarvis-desktop", "playwright"], description: "Identyfikator serwera z katalogu MCP" },
+        action: { type: "string", enum: ["status", "connect", "disconnect", "test", "research_matrix"], description: "Akcja: status | connect | disconnect | test | research_matrix" },
+        serverId: {
+          type: "string",
+          enum: ["jarvis-desktop", "playwright", "sequential-thinking", "context7", "n8n-mcp"],
+          description: "Identyfikator serwera z katalogu MCP",
+        },
       }),
     },
     run: async ({ action, serverId }) => {
       const cat = await import("./mcpCatalog");
+      const validIds = new Set(["jarvis-desktop", "playwright", "sequential-thinking", "context7", "n8n-mcp"]);
       const act = String(action || "status").toLowerCase();
-      if (act === "connect" && (serverId === "jarvis-desktop" || serverId === "playwright")) {
-        const r = await cat.connectCatalogPreset(serverId);
+      if (act === "research_matrix") {
+        const integrated = cat.MCP_CATALOG_PRESETS.map(
+          (p) => `• [ZINTEGROWANY] ${p.title} (${p.packageSpec}, licencja ${p.license}) — ${p.securityNotes}`,
+        );
+        const optional = cat.OPTIONAL_MCP_EVALUATIONS.map(
+          (o) => `• [${o.decision.toUpperCase()}] ${o.packageSpec} (${o.license}) — ${o.rationale} | Bezpieczeństwo: ${o.securityNotes}`,
+        );
+        return ["Macierz MCP JARVIS v6.3:", ...integrated, ...optional].join("\n");
+      }
+      if (act === "test" && typeof serverId === "string" && validIds.has(serverId)) {
+        const probe = await cat.probeCatalogPresetHealth(serverId as import("./mcpCatalog").McpCatalogServerId);
+        return probe.ok
+          ? `[SUCCESS][desktop-local] Test MCP „${serverId}” (@${probe.pinnedVersion}): ${probe.toolsCount} narz., schematy OK, latencja ${probe.latencyMs} ms (${probe.sampleTools.join(", ")}).`
+          : `[FAILED][desktop-local] Test MCP „${serverId}” nie powiódł się: ${probe.error || "błąd"} (${probe.latencyMs} ms).`;
+      }
+      if (act === "connect" && typeof serverId === "string" && validIds.has(serverId)) {
+        const r = await cat.connectCatalogPreset(serverId as import("./mcpCatalog").McpCatalogServerId);
         return r.ok
-          ? `[SUCCESS][desktop-local] Połączono MCP „${serverId}” (${r.tools.length} narzędzi).`
+          ? `[SUCCESS][desktop-local] Połączono MCP „${serverId}” (${r.tools.length} narzędzi, ${r.latencyMs ?? "?"} ms).`
           : `[UNAVAILABLE][desktop-local] Nie połączono MCP „${serverId}”: ${r.error || "błąd"}`;
       }
-      if (act === "disconnect" && (serverId === "jarvis-desktop" || serverId === "playwright")) {
-        await cat.disconnectCatalogPreset(serverId);
+      if (act === "disconnect" && typeof serverId === "string" && validIds.has(serverId)) {
+        await cat.disconnectCatalogPreset(serverId as import("./mcpCatalog").McpCatalogServerId);
         return `Rozłączono serwer MCP „${serverId}”.`;
       }
       const snap = cat.getMcpCatalogState();
-      return snap.servers.map((s) => `• ${s.title} (${s.id}): ${s.status} · narzędzi: ${s.toolsCount}${s.lastError ? ` · błąd: ${s.lastError}` : ""}`).join("\n");
+      return snap.servers
+        .map((s) => `• ${s.title} (${s.id}@${s.pinnedVersion}, ${s.license}): ${s.status} · narzędzi: ${s.toolsCount}${s.lastLatencyMs ? ` · ${s.lastLatencyMs} ms` : ""}${s.lastError ? ` · błąd: ${s.lastError}` : ""}`)
+        .join("\n");
     },
   },
   {
@@ -3739,6 +3772,122 @@ const tools: Tool[] = [
       return `[Cortex B · ${res.activeBrain} | Stan: ${res.state}] ${res.result}${res.notice ? `\n${res.notice}` : ""}`;
     },
   },
+  // === JARVIS v6.3 WOW Operator Tools ===
+  {
+    def: {
+      name: "operator_capabilities",
+      description: "OPERATOR (Capability Registry, read-only): sprawdź rzeczywistą gotowość wszystkich 12 podsystemów JARVIS-a (ekran/Wayland, okna, OMNI-PILOT, tmux, Pobrane, schowek, przeglądarka, AI, misje, Smart Guardian, n8n, MCP).",
+      input_schema: obj({}),
+    },
+    run: async () => {
+      const { evaluateCapabilitiesSnapshot } = await import("./capabilityRegistry");
+      const rep = await evaluateCapabilitiesSnapshot();
+      const rows = rep.capabilities.map((c) => `• [${c.status}] ${c.label} (${c.backend}): ${c.detail}`);
+      return `${rep.summary}\n${rows.join("\n")}`;
+    },
+  },
+  {
+    def: {
+      name: "operator_workbench",
+      description: "OPERATOR (JARVIS WORKBENCH): jednym poleceniem przygotuj stanowisko pracy — zweryfikuj usługi/Ollama/:3230, sprawdź lub utwórz trwałą sesję tmux, zbadaj repozytorium i opcjonalnie otwórz aplikacje.",
+      input_schema: obj({
+        openApps: { type: "boolean", description: "true = uruchom dodatkowo terminal/edytor" },
+        projectDir: str("Opcjonalny katalog projektu wewnątrz $HOME"),
+        tmuxSession: str("Nazwa roboczej sesji tmux (domyślnie jarvis-work)"),
+      }),
+    },
+    run: async ({ openApps, projectDir, tmuxSession }) => {
+      const { runJarvisWorkbench } = await import("./operatorExtensions");
+      const res = await runJarvisWorkbench({
+        openApps: Boolean(openApps),
+        projectDir: projectDir ? String(projectDir) : undefined,
+        tmuxSession: tmuxSession ? String(tmuxSession) : undefined,
+      });
+      return res.summary;
+    },
+  },
+  {
+    def: {
+      name: "operator_smart_guardian",
+      description: "OPERATOR (SMART GUARDIAN, read-only): przeskanuj Pobrane, miejsce na dysku, Ollama, :3230, dziennik błędów aplikacji (errorLog) oraz kolejki zatwierdzeń i podaj konkretne rekomendacje napraw.",
+      input_schema: obj({
+        scanDesktop: { type: "boolean", description: "Domyślnie true — wykonuje świeży skan" },
+      }),
+    },
+    run: async ({ scanDesktop }) => {
+      const { runSmartGuardianSweep } = await import("./operatorExtensions");
+      const res = await runSmartGuardianSweep({ scanDesktop: scanDesktop !== false });
+      return res.summary;
+    },
+  },
+  {
+    def: {
+      name: "operator_one_command_mission",
+      description: "OPERATOR (ONE COMMAND MISSION): zamień jedno polecenie użytkownika w wieloetapowy plan misji DAG w MissionManagerze z automatycznym uruchamianiem, checkpointami i wznawianiem.",
+      input_schema: obj({
+        command: str("Polecenie naturalnym językiem opisujące kroki do wykonania"),
+        autoStart: { type: "boolean", description: "Domyślnie true — uruchom natychmiast" },
+      }, ["command"]),
+    },
+    run: async ({ command, autoStart }) => {
+      const { planAndRunOneCommandMission } = await import("./operatorExtensions");
+      const m = await planAndRunOneCommandMission(String(command || ""), { autoStart: autoStart !== false });
+      const done = m.steps.filter((s) => s.status === "completed").length;
+      return `Misja One-Command „${m.title}” (${m.id}): status=${m.status}, kroki=${done}/${m.steps.length}${m.verificationSummary ? ` · ${m.verificationSummary}` : ""}`;
+    },
+  },
+  {
+    def: {
+      name: "operator_research_report",
+      description: "OPERATOR (RESEARCH MODE): wyszukaj w wielu źródłach, bezpiecznie odczytaj publiczne strony (bez wykonywania skryptów), porównaj wyniki i przygotuj raport Markdown z linkami (opcjonalnie zapisz jako notatkę).",
+      input_schema: obj({
+        query: str("Temat lub pytanie badawcze"),
+        readTopPages: num("Ile najlepszych stron doczytać bezpiecznym czytnikiem (0-2, domyślnie 1)"),
+        saveAsNote: { type: "boolean", description: "true = zapisz raport jako notatkę" },
+      }, ["query"]),
+    },
+    run: async ({ query, readTopPages, saveAsNote }) => {
+      const { runOperatorResearchMode } = await import("./operatorExtensions");
+      const res = await runOperatorResearchMode(String(query || ""), {
+        readTopPages: readTopPages != null ? Number(readTopPages) : 1,
+        saveAsNote: Boolean(saveAsNote),
+      });
+      for (const s of res.sources.slice(0, 6)) {
+        pushCitation({ title: s.title, url: s.url });
+      }
+      return res.markdownReport;
+    },
+  },
+  {
+    def: {
+      name: "operator_self_repair",
+      description: "OPERATOR (SELF-REPAIR): zdiagnozuj ostatnie błędy z dziennika i diagnostyki systemu, namierz moduł w bazie wiedzy projektu, uruchom bezpieczną samonaprawę i zweryfikuj rezultat.",
+      input_schema: obj({
+        errorText: str("Opcjonalny komunikat błędu do zdiagnozowania"),
+        level: { type: "string", enum: ["quick", "full", "code_fix"], description: "Poziom naprawy (domyślnie full)" },
+      }),
+    },
+    run: async ({ errorText, level }) => {
+      const { runOperatorSelfRepair } = await import("./operatorExtensions");
+      const res = await runOperatorSelfRepair({
+        errorText: errorText ? String(errorText) : undefined,
+        level: level === "quick" || level === "code_fix" ? level : "full",
+      });
+      return res.summary;
+    },
+  },
+  {
+    def: {
+      name: "operator_clipboard_copilot",
+      description: "OPERATOR (SMART CLIPBOARD COPILOT, read-only): przeanalizuj zawartość schowka systemowego (błąd/stacktrace, link WWW, JSON, NIP/PESEL/IBAN) z automatyczną redakcją sekretów.",
+      input_schema: obj({}),
+    },
+    run: async () => {
+      const { runSmartClipboardCopilot } = await import("./operatorExtensions");
+      const res = await runSmartClipboardCopilot();
+      return `[Schowek Copilot: ${res.kind}] ${res.insight}\nSugestia: ${res.suggestedAction}\n${res.untrustedObservation}`;
+    },
+  },
 ];
 
 export const toolDefs: ToolDef[] = tools.map((t) => t.def);
@@ -3781,6 +3930,7 @@ export function unregisterTool(name: string): boolean {
 const CLOUD_READ_TOOLS = new Set<string>([
   "web_research",
   "local_research_agent",
+  "operator_research_report",
   "get_weather",
   "get_news",
   "get_markets",
@@ -3855,6 +4005,7 @@ export async function runTool(
     const untrustedSourceMap: Record<string, UntrustedScreenSource> = {
       web_research: "web",
       local_research_agent: "web",
+      operator_research_report: "web",
       system_browser_read_public: "web",
       gmail_search: "mail",
       gmail_read: "mail",
@@ -3864,6 +4015,7 @@ export async function runTool(
       desktop_ui_tree: "accessibility",
       android_ui_tree: "accessibility",
       desktop_clipboard_read: "clipboard",
+      operator_clipboard_copilot: "clipboard",
     };
     const untrustedSource: UntrustedScreenSource | undefined =
       name.startsWith("mcp_") ? "mcp" : untrustedSourceMap[name];

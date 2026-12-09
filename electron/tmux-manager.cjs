@@ -5,6 +5,7 @@
 // Redacts secrets in captured pane output and blocks destructive command patterns.
 
 const { execFile } = require("node:child_process");
+const nodeCrypto = require("node:crypto");
 const os = require("node:os");
 const path = require("node:path");
 
@@ -131,6 +132,7 @@ function createTmuxManager(opts = {}) {
   const runner = opts.exec || defaultExec;
   const env = opts.env || process.env;
   const homeDir = opts.homeDir || os.homedir() || "/home/user";
+  const sleepFn = opts.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
 
   async function isAvailable() {
     const res = await runner("tmux", ["-V"], { timeoutMs: 2000, env });
@@ -245,13 +247,14 @@ function createTmuxManager(opts = {}) {
         return { ok: false, status: "FAILED", channel: "desktop-local", error: ent.stderr || "Wysłano tekst, ale nie udało się wysłać Enter." };
       }
     }
+    // Wysłanie znaków nie dowodzi zakończenia ani sukcesu polecenia — uczciwie zwracamy UNVERIFIED.
     return {
       ok: true,
-      status: "SUCCESS",
+      status: "UNVERIFIED",
       channel: "desktop-local",
       session: nv.name,
-      verified: true,
-      summary: `Wysłano polecenie do sesji tmux „${nv.name}”.`,
+      verified: false,
+      summary: `Wysłano znaki do bufora sesji tmux „${nv.name}” (niezweryfikowano zakończenia — użyj capture lub exec_verified).`,
     };
   }
 
@@ -280,6 +283,17 @@ function createTmuxManager(opts = {}) {
     if (command !== undefined && String(command).trim() !== "") {
       const sent = await sendKeys({ name: nv.name, command, enter: true });
       if (!sent.ok) return sent;
+      return {
+        ok: true,
+        status: "UNVERIFIED",
+        channel: "desktop-local",
+        session: nv.name,
+        cwd: dir.cwd,
+        verified: false,
+        commandDispatched: true,
+        commandVerified: false,
+        summary: `Utworzono sesję tmux „${nv.name}” w ${dir.cwd} i wysłano polecenie startowe (zakończenie niezweryfikowane — użyj capture lub exec_verified).`,
+      };
     }
     return {
       ok: true,
@@ -318,6 +332,115 @@ function createTmuxManager(opts = {}) {
     };
   }
 
+  async function interruptSession({ name } = {}) {
+    const nv = validateSessionName(name);
+    if (!nv.ok) {
+      return { ok: false, status: "FAILED", channel: "desktop-local", error: nv.error };
+    }
+    const res = await runner("tmux", ["send-keys", "-t", nv.name, "C-c"], { timeoutMs: 2000, env });
+    if (!res.ok) {
+      if (res.code === "ENOENT") {
+        return { ok: false, status: "UNAVAILABLE", channel: "desktop-local", error: "err:tmux-not-installed", fixHint: "Zainstaluj tmux: sudo apt install tmux" };
+      }
+      return { ok: false, status: "FAILED", channel: "desktop-local", error: res.stderr || `Nie udało się przerwać sesji tmux „${nv.name}”.` };
+    }
+    return {
+      ok: true,
+      status: "SUCCESS",
+      channel: "desktop-local",
+      session: nv.name,
+      verified: true,
+      summary: `Wysłano sygnał przerwania (Ctrl+C) do sesji tmux „${nv.name}”.`,
+    };
+  }
+
+  async function runVerifiedCommand({ name, command, cwd, timeoutMs = 8000, pollIntervalMs = 120 } = {}) {
+    const nv = validateSessionName(name);
+    if (!nv.ok) {
+      return { ok: false, status: "FAILED", channel: "desktop-local", error: nv.error };
+    }
+    const cv = validateTmuxCommand(command);
+    if (!cv.ok) {
+      return { ok: false, status: "FAILED", channel: "desktop-local", blocked: true, error: cv.error };
+    }
+    const has = await runner("tmux", ["has-session", "-t", nv.name], { timeoutMs: 2000, env });
+    if (!has.ok) {
+      if (has.code === "ENOENT") {
+        return { ok: false, status: "UNAVAILABLE", channel: "desktop-local", error: "err:tmux-not-installed", fixHint: "Zainstaluj tmux: sudo apt install tmux" };
+      }
+      const created = await createSession({ name: nv.name, cwd });
+      if (!created.ok) return created;
+    }
+
+    const nonce = nodeCrypto.randomBytes(5).toString("hex");
+    const wrapped = `(${cv.command}); printf "\\n__JARVIS_DONE_${nonce}:%d__\\n" $?`;
+    const sent = await sendKeys({ name: nv.name, command: wrapped, enter: true });
+    if (!sent.ok) return sent;
+
+    const maxWait = Math.max(300, Math.min(30_000, Number(timeoutMs) || 8000));
+    const pollMs = Math.max(20, Math.min(1000, Number(pollIntervalMs) || 120));
+    const deadline = Date.now() + maxWait;
+    const markerRe = new RegExp(`__JARVIS_DONE_${nonce}:(\\d+)__`);
+
+    let lastOutput = "";
+    let lastRedacted = false;
+    while (true) {
+      const cap = await capturePane({ name: nv.name, lines: 160 });
+      if (!cap.ok) return cap;
+      lastOutput = String(cap.output || "");
+      lastRedacted = Boolean(cap.redacted);
+      const filtered = lastOutput
+        .split(/\r?\n/)
+        .filter((line) => !line.includes(`printf "\\n__JARVIS_DONE_${nonce}:`));
+      const cleanBlock = filtered.join("\n");
+      const m = cleanBlock.match(markerRe);
+      if (m) {
+        const exitCode = Number(m[1]);
+        const body = cleanBlock.replace(markerRe, "").trim();
+        const finalRedacted = redactTmuxSecrets(body);
+        if (exitCode === 0) {
+          return {
+            ok: true,
+            status: "SUCCESS",
+            channel: "desktop-local",
+            session: nv.name,
+            exitCode: 0,
+            output: finalRedacted.text,
+            redacted: lastRedacted || finalRedacted.redacted,
+            verified: true,
+            summary: `Polecenie w sesji tmux „${nv.name}” zakończone powodzeniem (exit 0).`,
+          };
+        }
+        return {
+          ok: false,
+          status: "FAILED",
+          channel: "desktop-local",
+          session: nv.name,
+          exitCode,
+          output: finalRedacted.text,
+          redacted: lastRedacted || finalRedacted.redacted,
+          verified: true,
+          error: `Polecenie w sesji tmux „${nv.name}” zakończyło się błędem (exit ${exitCode}).`,
+        };
+      }
+      if (Date.now() >= deadline) {
+        const partial = redactTmuxSecrets(cleanBlock.trim());
+        return {
+          ok: true,
+          status: "UNVERIFIED",
+          channel: "desktop-local",
+          session: nv.name,
+          runningInBackground: true,
+          output: partial.text,
+          redacted: lastRedacted || partial.redacted,
+          verified: false,
+          summary: `Polecenie nadal działa w tle w sesji tmux „${nv.name}” (niezweryfikowano zakończenia w limicie ${maxWait} ms).`,
+        };
+      }
+      await sleepFn(pollMs);
+    }
+  }
+
   async function killSession({ name } = {}) {
     const nv = validateSessionName(name);
     if (!nv.ok) {
@@ -346,6 +469,8 @@ function createTmuxManager(opts = {}) {
     createSession,
     sendKeys,
     capturePane,
+    interruptSession,
+    runVerifiedCommand,
     killSession,
   };
 }

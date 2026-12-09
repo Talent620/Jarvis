@@ -612,7 +612,25 @@ function registerDesktopControl() {
   });
   ipcMain.handle("jarvis:mcp-stdio-connect", async (event, payload) => {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
-    return stdioMcp.connect(payload);
+    let nextPayload = payload;
+    if (
+      payload &&
+      typeof payload === "object" &&
+      String(payload.command || "").trim() === "node" &&
+      Array.isArray(payload.args) &&
+      payload.args.length === 1 &&
+      payload.args[0] === "scripts/laptop-mcp-server.mjs"
+    ) {
+      const candidates = [
+        process.resourcesPath ? path.join(process.resourcesPath, "scripts", "laptop-mcp-server.mjs") : "",
+        path.join(__dirname, "..", "scripts", "laptop-mcp-server.mjs"),
+      ].filter(Boolean);
+      const resolvedScript = candidates.find((p) => fs.existsSync(p));
+      if (resolvedScript) {
+        nextPayload = { ...payload, args: [resolvedScript] };
+      }
+    }
+    return stdioMcp.connect(nextPayload);
   });
   ipcMain.handle("jarvis:mcp-stdio-call", async (event, payload) => {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
@@ -2062,6 +2080,8 @@ if (!gotLock) {
         if (act === "list") return await tm.listSessions();
         if (act === "create") return await tm.createSession(payload || {});
         if (act === "send") return await tm.sendKeys(payload || {});
+        if (act === "exec_verified") return await tm.runVerifiedCommand(payload || {});
+        if (act === "interrupt") return await tm.interruptSession(payload || {});
         if (act === "capture") return await tm.capturePane(payload || {});
         if (act === "kill") return await tm.killSession(payload || {});
         return { ok: false, status: "FAILED", error: `Nieznana akcja tmux: ${act}` };

@@ -371,52 +371,82 @@ describe("P1 + F-03 + F-05 — Site OS 2.0: izolacja /p/:id, obrona /api/session
     if (!hasChrome) return;
 
     const inst = await startSiteOsInstance();
-    const cdpPort = await getFreePort();
-    const profileDir = mkdtempSync(path.join(os.tmpdir(), "jarvis-chrome-p1-"));
     const childEnv = { ...process.env };
     if (!process.env.DISPLAY) delete childEnv.DISPLAY;
-    const chrome = spawn(
-      "google-chrome",
-      [
-        ...(process.env.DISPLAY ? [] : ["--headless=new", "--ozone-platform=headless"]),
-        "--remote-allow-origins=*",
-        "--remote-debugging-address=127.0.0.1",
-        "--no-sandbox",
-        "--disable-gpu",
-        "--disable-dev-shm-usage",
-        "--no-first-run",
-        "--no-default-browser-check",
-        "--disable-extensions",
-        "--disable-background-networking",
-        "--disable-sync",
-        "--disable-default-apps",
-        "--disable-component-update",
-        "--metrics-recording-only",
-        "--mute-audio",
-        "--password-store=basic",
-        "--use-mock-keychain",
-        `--user-data-dir=${profileDir}`,
-        `--remote-debugging-port=${cdpPort}`,
-        "about:blank",
-      ],
-      { env: childEnv, stdio: "ignore", detached: true },
-    );
+
+    let chrome: ReturnType<typeof spawn> | null = null;
+    let profileDir = "";
+    const cleanupChrome = () => {
+      try {
+        if (chrome?.pid) process.kill(-chrome.pid, "SIGKILL");
+      } catch { /* ignore */ }
+      if (profileDir) {
+        try {
+          rmSync(profileDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+        } catch { /* ignore */ }
+      }
+      chrome = null;
+    };
 
     try {
       let wsUrl = "";
-      for (let i = 0; i < 120; i++) {
-        try {
-          const listRes = await fetch(`http://127.0.0.1:${cdpPort}/json/list`, {
-            signal: AbortSignal.timeout(1500),
-          });
-          const targets = (await listRes.json()) as Array<{ type: string; webSocketDebuggerUrl: string }>;
-          const page = targets.find((t) => t.type === "page");
-          if (page?.webSocketDebuggerUrl) {
-            wsUrl = page.webSocketDebuggerUrl;
-            break;
-          }
-        } catch { /* retry */ }
-        await new Promise((r) => setTimeout(r, 150));
+      for (let attempt = 0; attempt < 2 && !wsUrl; attempt++) {
+        cleanupChrome();
+        const cdpPort = await getFreePort();
+        profileDir = mkdtempSync(path.join(os.tmpdir(), "jarvis-chrome-p1-"));
+        chrome = spawn(
+          "google-chrome",
+          [
+            ...(process.env.DISPLAY ? [] : ["--headless=new", "--ozone-platform=headless"]),
+            "--remote-allow-origins=*",
+            "--remote-debugging-address=127.0.0.1",
+            "--no-sandbox",
+            "--disable-gpu",
+            "--disable-software-rasterizer",
+            "--disable-dev-shm-usage",
+            "--disable-features=Translate,OptimizationHints,MediaRouter",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-extensions",
+            "--disable-background-networking",
+            "--disable-sync",
+            "--disable-default-apps",
+            "--disable-component-update",
+            "--metrics-recording-only",
+            "--mute-audio",
+            "--password-store=basic",
+            "--use-mock-keychain",
+            `--user-data-dir=${profileDir}`,
+            `--remote-debugging-port=${cdpPort}`,
+            "about:blank",
+          ],
+          { env: childEnv, stdio: "ignore", detached: true },
+        );
+
+        for (let i = 0; i < 90; i++) {
+          if (!chrome || chrome.exitCode !== null || chrome.signalCode !== null) break;
+          try {
+            const listRes = await fetch(`http://127.0.0.1:${cdpPort}/json/list`, {
+              signal: AbortSignal.timeout(1500),
+            });
+            const targets = (await listRes.json()) as Array<{ type: string; webSocketDebuggerUrl: string }>;
+            let page = targets.find((t) => t.type === "page");
+            if (!page && listRes.ok && i >= 12) {
+              const newRes = await fetch(`http://127.0.0.1:${cdpPort}/json/new?about:blank`, {
+                method: "PUT",
+                signal: AbortSignal.timeout(1500),
+              }).catch(() => null);
+              if (newRes?.ok) {
+                page = (await newRes.json()) as { type: string; webSocketDebuggerUrl: string };
+              }
+            }
+            if (page?.webSocketDebuggerUrl) {
+              wsUrl = page.webSocketDebuggerUrl;
+              break;
+            }
+          } catch { /* retry */ }
+          await new Promise((r) => setTimeout(r, 150));
+        }
       }
       expect(wsUrl).toBeTruthy();
 
@@ -557,10 +587,7 @@ describe("P1 + F-03 + F-05 — Site OS 2.0: izolacja /p/:id, obrona /api/session
 
       ws.close();
     } finally {
-      try {
-        if (chrome.pid) process.kill(-chrome.pid, "SIGKILL");
-      } catch { /* ignore */ }
-      rmSync(profileDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      cleanupChrome();
       await inst.stop();
     }
   }, 45000);

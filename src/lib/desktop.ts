@@ -366,12 +366,13 @@ export interface JarvisDesktop {
     error?: string;
   }>;
   tmuxCommand?(payload: {
-    action: "available" | "list" | "create" | "send" | "capture" | "kill";
+    action: "available" | "list" | "create" | "send" | "exec_verified" | "interrupt" | "capture" | "kill";
     name?: string;
     cwd?: string;
     command?: string;
     lines?: number;
     enter?: boolean;
+    timeoutMs?: number;
   }): Promise<{
     ok: boolean;
     status?: string;
@@ -380,6 +381,8 @@ export interface JarvisDesktop {
     output?: string;
     redacted?: boolean;
     lines?: number;
+    exitCode?: number;
+    runningInBackground?: boolean;
     version?: string;
     cwd?: string;
     summary?: string;
@@ -1399,11 +1402,12 @@ export async function writeClipboardOnPc(text: string): Promise<string> {
 }
 
 export async function runTmuxOnPc(payload: {
-  action: "available" | "list" | "create" | "send" | "capture" | "kill";
+  action: "available" | "list" | "create" | "send" | "exec_verified" | "interrupt" | "capture" | "kill";
   name?: string;
   cwd?: string;
   command?: string;
   lines?: number;
+  timeoutMs?: number;
 }): Promise<string> {
   const d = desktop();
   if (!d?.tmuxCommand) {
@@ -1440,21 +1444,23 @@ export async function runTmuxOnPc(payload: {
         verified: true,
       });
     }
+    const isUnverified = res.status === "UNVERIFIED" || res.verified === false;
+    const outputTail = payload.action === "exec_verified" && res.output ? `\n${res.output.slice(-800)}` : "";
     return formatDesktopOutcome({
-      status: "SUCCESS",
+      status: isUnverified ? "UNVERIFIED" : "SUCCESS",
       channel: "desktop-local",
       action: `tmux_${payload.action}`,
-      summary: res.summary || `Wykonano tmux ${payload.action} (${res.session || res.version || "OK"}).`,
-      verified: true,
+      summary: `${res.summary || `Wykonano tmux ${payload.action} (${res.session || res.version || "OK"}).`}${outputTail}`,
+      verified: !isUnverified,
     });
   }
   return formatDesktopOutcome({
     status: res.status === "UNAVAILABLE" ? "UNAVAILABLE" : "FAILED",
     channel: "desktop-local",
     action: `tmux_${payload.action}`,
-    summary: res.error || "Błąd operacji tmux.",
+    summary: `${res.error || "Błąd operacji tmux."}${res.output ? `\n${res.output.slice(-600)}` : ""}`,
     fixHint: res.fixHint,
-    verified: false,
+    verified: res.verified === true,
   });
 }
 

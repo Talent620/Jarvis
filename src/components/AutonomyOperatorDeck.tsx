@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
+import { sanitizeFailReason } from "../lib/aiHelpers";
 import {
   pauseAutonomousSupervisor,
   resumeAutonomousSupervisor,
   triggerGlobalEmergencyStop,
 } from "../lib/autonomousSupervisor";
+import {
+  evaluateCapabilitiesSnapshot,
+  type CapabilityRegistryReport,
+} from "../lib/capabilityRegistry";
 import { captureUnifiedContextSnapshot, type UnifiedContextSnapshot } from "../lib/contextEngine";
 import { desktop } from "../lib/desktop";
 import {
@@ -17,10 +22,13 @@ import {
   undoDownloadOrganize,
   type DesktopEventEngineState,
 } from "../lib/desktopEventEngine";
+import { getEvents, subscribeLog, type LogEvent } from "../lib/errorLog";
 import {
   connectCatalogPreset,
   disconnectCatalogPreset,
   getMcpCatalogState,
+  OPTIONAL_MCP_EVALUATIONS,
+  probeCatalogPresetHealth,
   subscribeMcpCatalog,
   type McpCatalogServerId,
   type McpCatalogSnapshot,
@@ -31,36 +39,108 @@ import {
   type DurableMission,
 } from "../lib/missionManager";
 import { abortOmniPilot } from "../lib/omniPilot";
+import {
+  planAndRunOneCommandMission,
+  runJarvisWorkbench,
+  runMcpEcosystemSelfTest,
+  runOperatorResearchMode,
+  runOperatorSelfRepair,
+  runSmartClipboardCopilot,
+  runSmartGuardianSweep,
+} from "../lib/operatorExtensions";
+import { subscribeToolStep } from "../lib/permissions";
+import { store } from "../lib/store";
+import { getTaskCheckpointLedgerSnapshot, type TaskExecutionCheckpoint } from "../lib/taskCheckpointLedger";
 import { toast } from "../lib/toast";
 import {
   deleteSavedWorkflow,
   getWorkflowRecorderState,
+  installStarterWorkflowTemplates,
   replayWorkflowAsMission,
   startWorkflowRecording,
   stopWorkflowRecording,
   subscribeWorkflowRecorder,
   type WorkflowRecorderSnapshot,
 } from "../lib/workflowRecorder";
+import type { AuditEntry } from "../types";
 
 function statusTone(status: string): "ok" | "warn" | "err" {
-  if (status === "completed" || status === "connected" || status === "online" || status === "available" || status === "ok") {
+  if (
+    status === "completed" ||
+    status === "connected" ||
+    status === "online" ||
+    status === "available" ||
+    status === "ok" ||
+    status === "READY"
+  ) {
     return "ok";
   }
-  if (status === "paused" || status === "waiting_approval" || status === "running" || status === "warn" || status === "info" || status === "connecting") {
+  if (
+    status === "paused" ||
+    status === "waiting_approval" ||
+    status === "awaiting_approval" ||
+    status === "running" ||
+    status === "warn" ||
+    status === "info" ||
+    status === "connecting" ||
+    status === "DEGRADED" ||
+    status === "PERMISSION_REQUIRED"
+  ) {
     return "warn";
   }
   return "err";
 }
 
+function summarizeVerification(auditItems: AuditEntry[], checkpoints: TaskExecutionCheckpoint[]): Array<{
+  id: string;
+  tool: string;
+  badge: string;
+  tone: "ok" | "warn" | "err";
+  detail: string;
+  at: number;
+}> {
+  const cpByTool = new Map<string, TaskExecutionCheckpoint>();
+  for (const cp of checkpoints) {
+    cpByTool.set(cp.toolName, cp);
+  }
+  const merged = auditItems.slice(0, 6).map((a) => {
+    const cp = cpByTool.get(a.tool);
+    const outText = sanitizeFailReason(String(a.output || ""));
+    const isUnverified = /\[UNVERIFIED\]|unverified/i.test(outText) || (cp && !cp.verified && cp.status === "completed");
+    if (a.status === "denied") {
+      return { id: a.id, tool: a.tool, badge: "ODRZUCONO", tone: "warn" as const, detail: outText || "Wymaga zgody", at: a.at };
+    }
+    if (a.status === "error" || /\[(?:FAILED|UNAVAILABLE)\]/i.test(outText)) {
+      return { id: a.id, tool: a.tool, badge: "BŁĄD", tone: "err" as const, detail: outText || "Błąd wykonania", at: a.at };
+    }
+    if (isUnverified) {
+      return { id: a.id, tool: a.tool, badge: "NIEZWERYFIKOWANO", tone: "warn" as const, detail: outText || "Wysłano bez potwierdzenia", at: a.at };
+    }
+    return { id: a.id, tool: a.tool, badge: "ZWERYFIKOWANO", tone: "ok" as const, detail: outText || "OK", at: a.at };
+  });
+  return merged;
+}
+
 export function AutonomyOperatorDeck() {
   const [ctxSnap, setCtxSnap] = useState<UnifiedContextSnapshot | null>(null);
+  const [capReport, setCapReport] = useState<CapabilityRegistryReport | null>(null);
   const [missions, setMissions] = useState<DurableMission[]>(() => missionManager.list());
   const [eventState, setEventState] = useState<DesktopEventEngineState>(() => getDesktopEventState());
   const [mcpState, setMcpState] = useState<McpCatalogSnapshot>(() => getMcpCatalogState());
   const [wfState, setWfState] = useState<WorkflowRecorderSnapshot>(() => getWorkflowRecorderState());
+  const [activeTool, setActiveTool] = useState<string | null>(null);
+  const [activeBrain, setActiveBrain] = useState<string>(() => `${store.settings.provider || "auto"} · ${store.settings.model || "domyślny"}`);
+  const [auditEntries, setAuditEntries] = useState<AuditEntry[]>(() => store.data.audit.slice(0, 6));
+  const [checkpoints, setCheckpoints] = useState<TaskExecutionCheckpoint[]>(() => getTaskCheckpointLedgerSnapshot().checkpoints);
+  const [appErrors, setAppErrors] = useState<LogEvent[]>(() => getEvents(30).filter((e) => e.level === "error").slice(0, 4));
   const [previewImgUrl, setPreviewImgUrl] = useState<string>("");
   const [previewNote, setPreviewNote] = useState<string>("");
   const [wfNameInput, setWfNameInput] = useState<string>("");
+  const [oneCmdInput, setOneCmdInput] = useState<string>("");
+  const [researchInput, setResearchInput] = useState<string>("");
+  const [wowOutputTitle, setWowOutputTitle] = useState<string>("");
+  const [wowOutputText, setWowOutputText] = useState<string>("");
+  const [showOptionalMcp, setShowOptionalMcp] = useState<boolean>(false);
   const [busyKey, setBusyKey] = useState<string>("");
 
   const reloadSnapshot = useCallback(async () => {
@@ -68,6 +148,8 @@ export function AutonomyOperatorDeck() {
     try {
       const snap = await captureUnifiedContextSnapshot();
       setCtxSnap(snap);
+      const rep = await evaluateCapabilitiesSnapshot(snap);
+      setCapReport(rep);
     } finally {
       setBusyKey("");
     }
@@ -78,6 +160,19 @@ export function AutonomyOperatorDeck() {
     const offEvents = subscribeDesktopEvents(setEventState);
     const offMcp = subscribeMcpCatalog(setMcpState);
     const offWf = subscribeWorkflowRecorder(setWfState);
+    const offStep = subscribeToolStep((toolName) => setActiveTool(toolName));
+    const offStore = store.subscribe(() => {
+      setActiveBrain(`${store.settings.provider || "auto"} · ${store.settings.model || "domyślny"}`);
+      setAuditEntries(store.data.audit.slice(0, 6));
+      try {
+        setCheckpoints(getTaskCheckpointLedgerSnapshot().checkpoints);
+      } catch {
+        /* ignore */
+      }
+    });
+    const offLog = subscribeLog(() => {
+      setAppErrors(getEvents(30).filter((e) => e.level === "error").slice(0, 4));
+    });
     void missionManager.hydrateFromDisk();
     void refreshDesktopEvents();
     void reloadSnapshot();
@@ -86,6 +181,9 @@ export function AutonomyOperatorDeck() {
       offEvents();
       offMcp();
       offWf();
+      offStep();
+      offStore();
+      offLog();
     };
   }, [reloadSnapshot]);
 
@@ -100,7 +198,7 @@ export function AutonomyOperatorDeck() {
     try {
       await triggerGlobalEmergencyStop({ stopAllEngines: false, reason: "Operator STOP w Centrum Dowodzenia." });
       missionManager.stopAll("Operator STOP.");
-      toast("⏹ STOP: przerwano bieżące misje i ruch pulpitu.");
+      toast("⏹ STOP: przerwano bieżące misje, procesy tmux i ruch pulpitu.");
     } finally {
       setBusyKey("");
     }
@@ -180,6 +278,115 @@ export function AutonomyOperatorDeck() {
     }
   };
 
+  const handleRunOneCommandMission = async () => {
+    const cmd = oneCmdInput.trim();
+    if (!cmd) {
+      toast("Wpisz cel misji po polsku (np. Sprawdź kondycję systemu i sesje tmux).");
+      return;
+    }
+    setBusyKey("one-cmd");
+    try {
+      const m = await planAndRunOneCommandMission(cmd, { autoStart: true });
+      setOneCmdInput("");
+      setWowOutputTitle(`Misja One-Command (${m.status})`);
+      setWowOutputText(
+        `${m.title}\n` +
+        m.steps.map((s) => `• [${s.status}] ${s.title} (${s.tool})${s.resultText ? `: ${s.resultText.slice(0, 120)}` : ""}`).join("\n"),
+      );
+      void reloadSnapshot();
+      toast(`🎯 Misja „${m.title}”: ${m.status}`);
+    } finally {
+      setBusyKey("");
+    }
+  };
+
+  const handleRunWorkbench = async () => {
+    setBusyKey("workbench");
+    try {
+      const res = await runJarvisWorkbench();
+      setWowOutputTitle("JARVIS Workbench — Stanowisko pracy");
+      setWowOutputText(res.summary);
+      setCtxSnap(res.afterCtx);
+      setCapReport(res.capabilities);
+      toast("🛠 JARVIS Workbench sprawdził stanowisko pracy.");
+    } finally {
+      setBusyKey("");
+    }
+  };
+
+  const handleRunSmartGuardian = async () => {
+    setBusyKey("guardian");
+    try {
+      const res = await runSmartGuardianSweep({ scanDesktop: true });
+      setWowOutputTitle(`Smart Guardian (${res.verdictLevel.toUpperCase()})`);
+      setWowOutputText(res.summary);
+      toast(res.verdictText);
+    } finally {
+      setBusyKey("");
+    }
+  };
+
+  const handleRunResearch = async () => {
+    const q = researchInput.trim() || "JARVIS Wayland XDG Desktop Portal RemoteDesktop";
+    setBusyKey("research");
+    try {
+      const res = await runOperatorResearchMode(q, { readTopPages: 1 });
+      setWowOutputTitle(`Research Mode: ${res.query}`);
+      setWowOutputText(res.markdownReport);
+      toast(`🔬 Research: zebrano ${res.sources.length} źródeł.`);
+    } finally {
+      setBusyKey("");
+    }
+  };
+
+  const handleRunSelfRepair = async (explicitError?: string) => {
+    setBusyKey("self-repair");
+    try {
+      const res = await runOperatorSelfRepair({ errorText: explicitError, level: "full" });
+      setWowOutputTitle("Self-Repair — Diagnoza i naprawa");
+      setWowOutputText(`${res.summary}\n${res.steps.join("\n")}${res.moduleHints ? `\n\n${res.moduleHints}` : ""}`);
+      void reloadSnapshot();
+      toast(res.ok ? "🩹 Self-Repair zakończony pomyślnie." : "⚠ Self-Repair wykrył element wymagający uwagi.");
+    } finally {
+      setBusyKey("");
+    }
+  };
+
+  const handleRunClipboardCopilot = async () => {
+    setBusyKey("clipboard");
+    try {
+      const res = await runSmartClipboardCopilot();
+      setWowOutputTitle(`Schowek Copilot (${res.kind})`);
+      setWowOutputText(`Podgląd: ${res.sanitizedPreview}\n\nAnaliza: ${res.insight}\nSugestia: ${res.suggestedAction}`);
+      toast("📋 Przeanalizowano zawartość schowka.");
+    } finally {
+      setBusyKey("");
+    }
+  };
+
+  const handleRunMcpSelfTest = async (id?: McpCatalogServerId) => {
+    setBusyKey(id ? `mcp-test:${id}` : "mcp-selftest");
+    try {
+      if (id) {
+        const probe = await probeCatalogPresetHealth(id);
+        setWowOutputTitle(`Zero-Port MCP Self-Test (${id}@${probe.pinnedVersion})`);
+        setWowOutputText(
+          probe.ok
+            ? `✅ Połączenie stdio JSON-RPC sprawne\nLatencja: ${probe.latencyMs} ms\nNarzędzi: ${probe.toolsCount} (schematy OK)\nPrzykłady: ${probe.sampleTools.join(", ")}`
+            : `❌ Błąd MCP ${id}: ${probe.error || "nieznany błąd"} (${probe.latencyMs} ms)`,
+        );
+        toast(probe.ok ? `🔍 MCP ${id}: OK (${probe.latencyMs} ms)` : `⚠ MCP ${id}: ${probe.error}`);
+      } else {
+        const res = await runMcpEcosystemSelfTest();
+        setWowOutputTitle("Zero-Port MCP Ecosystem Self-Test");
+        setWowOutputText(res.summary);
+        toast(res.ok ? "🔍 MCP Self-Test OK" : "⚠ Część serwerów MCP wymaga połączenia na desktopie");
+      }
+    } finally {
+      setBusyKey("");
+    }
+  };
+
   const handleToggleMcp = async (id: McpCatalogServerId, connected: boolean) => {
     setBusyKey(`mcp:${id}`);
     try {
@@ -196,11 +403,50 @@ export function AutonomyOperatorDeck() {
     }
   };
 
+  const runningMission = missions.find((m) => m.status === "running");
+  const runningStep = runningMission?.steps.find((s) => s.status === "running");
+  const currentWorkText = activeTool
+    ? `Narzędzie: ${activeTool}`
+    : runningStep
+      ? `${runningMission?.title}: ${runningStep.title}`
+      : busyKey
+        ? `Operacja: ${busyKey}`
+        : "Gotowy (czuwanie)";
+
+  const connectedMcpServers = mcpState.servers.filter((s) => s.status === "connected");
+  const connectedToolsTotal = connectedMcpServers.reduce((acc, s) => acc + s.toolsCount, 0);
+  const pendingApprovalList = missions.flatMap((m) =>
+    m.steps
+      .filter((s) => s.status === "waiting_approval")
+      .map((s) => ({ mission: m, step: s })),
+  );
+  const verifiedFeed = summarizeVerification(auditEntries, checkpoints);
+
   return (
     <section className="cc-panel cc-operator-deck" aria-label="Centrum Operatora JARVIS">
       <div className="cc-panel-title">
         <span>1B. Centrum Operatora — Live Context, Misje, Zdarzenia, Workflow i MCP</span>
-        <span className="cc-badge ok">Świadomość + Kontrola</span>
+        <span className="cc-badge ok">v6.3 Operator WOW</span>
+      </div>
+
+      {/* 1. Pasek żywego statusu: Co JARVIS robi, jaki model, MCP i oczekujące zgody */}
+      <div className="cc-live-strip" aria-label="Żywy status operatora">
+        <div className="cc-topology-box">
+          <small>CO JARVIS TERAZ ROBI</small>
+          <strong>{currentWorkText}</strong>
+        </div>
+        <div className="cc-topology-box">
+          <small>AKTYWNY MODEL / MÓZG</small>
+          <strong>{activeBrain}</strong>
+        </div>
+        <div className="cc-topology-box">
+          <small>POŁĄCZONE MCP (PRZYPIĘTE)</small>
+          <strong>{connectedMcpServers.length}/{mcpState.servers.length} · {connectedToolsTotal} narz.</strong>
+        </div>
+        <div className="cc-topology-box">
+          <small>OCZEKUJĄCE ZGODY / BŁĘDY</small>
+          <strong>{pendingApprovalList.length} zgód · {appErrors.length} błędów</strong>
+        </div>
       </div>
 
       {/* Pasek Operatora (cele dotykowe min. 44px) */}
@@ -260,6 +506,127 @@ export function AutonomyOperatorDeck() {
           {previewImgUrl && (
             <img src={previewImgUrl} alt="Podgląd pulpitu operatora" className="cc-preview-img" />
           )}
+        </div>
+      )}
+
+      {/* 2. Szybkie rozszerzenia WOW + One-Command Missions + Research Mode */}
+      <div className="cc-subcard" aria-label="Szybkie akcje operatora WOW">
+        <div className="cc-subcard-head">
+          <strong>Szybkie akcje WOW — Workbench, One-Command Mission, Research, Self-Repair</strong>
+          <span className="cc-badge ok">Gotowość: {capReport ? `${capReport.readyCount}/${capReport.totalCount}` : "…"}</span>
+        </div>
+        <div className="cc-btn-row">
+          <input
+            type="text"
+            className="cc-input"
+            aria-label="Polecenie misji 1-komendą"
+            placeholder="Misja 1-komendą (np. Sprawdź kondycję, sesje tmux i Pobrane)…"
+            value={oneCmdInput}
+            onChange={(e) => setOneCmdInput(e.target.value)}
+          />
+          <button
+            type="button"
+            className="cc-btn primary"
+            disabled={busyKey === "one-cmd"}
+            onClick={() => void handleRunOneCommandMission()}
+          >
+            🎯 Uruchom Misję
+          </button>
+          <input
+            type="text"
+            className="cc-input"
+            aria-label="Zapytanie Research Mode"
+            placeholder="Temat Research Mode (np. Wayland RemoteDesktop)…"
+            value={researchInput}
+            onChange={(e) => setResearchInput(e.target.value)}
+          />
+          <button
+            type="button"
+            className="cc-btn"
+            disabled={busyKey === "research"}
+            onClick={() => void handleRunResearch()}
+          >
+            🔬 Research Mode
+          </button>
+        </div>
+        <div className="cc-btn-row">
+          <button type="button" className="cc-btn primary" disabled={busyKey === "workbench"} onClick={() => void handleRunWorkbench()}>
+            🛠 Jarvis Workbench
+          </button>
+          <button type="button" className="cc-btn" disabled={busyKey === "guardian"} onClick={() => void handleRunSmartGuardian()}>
+            🛡 Smart Guardian
+          </button>
+          <button type="button" className="cc-btn warn" disabled={busyKey === "self-repair"} onClick={() => void handleRunSelfRepair()}>
+            🩹 Self-Repair
+          </button>
+          <button type="button" className="cc-btn" disabled={busyKey === "clipboard"} onClick={() => void handleRunClipboardCopilot()}>
+            📋 Schowek Copilot
+          </button>
+          <button type="button" className="cc-btn" disabled={busyKey === "mcp-selftest"} onClick={() => void handleRunMcpSelfTest()}>
+            🔍 Self-Test MCP
+          </button>
+        </div>
+
+        {capReport && (
+          <div className="cc-cap-grid" aria-label="Capability Registry">
+            {capReport.capabilities.map((cap) => (
+              <div key={cap.id} className="cc-cap-pill" title={`${cap.detail}${cap.fixHint ? ` · Naprawa: ${cap.fixHint}` : ""}`}>
+                <span>{cap.label}</span>
+                <span className={`cc-badge ${statusTone(cap.status)}`}>{cap.status}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {wowOutputText && (
+          <div className="cc-row-card">
+            <div className="cc-row-head">
+              <strong>{wowOutputTitle || "Raport operatora"}</strong>
+              <button type="button" className="cc-btn" onClick={() => { setWowOutputText(""); setWowOutputTitle(""); }}>
+                Zamknij
+              </button>
+            </div>
+            <pre className="cc-output-pre">{wowOutputText}</pre>
+          </div>
+        )}
+      </div>
+
+      {/* Kolejka kroków czekających na zatwierdzenie */}
+      {pendingApprovalList.length > 0 && (
+        <div className="cc-subcard" aria-label="Oczekujące zatwierdzenia">
+          <div className="cc-subcard-head">
+            <strong>Działania czekające na zatwierdzenie ({pendingApprovalList.length})</strong>
+            <span className="cc-badge warn">Wymagana decyzja</span>
+          </div>
+          <div className="cc-list-stack">
+            {pendingApprovalList.map(({ mission, step }) => (
+              <div key={`${mission.id}:${step.id}`} className="cc-row-card">
+                <div className="cc-row-head">
+                  <strong>{mission.title} → {step.title}</strong>
+                  <span className="cc-badge warn">{step.tool}</span>
+                </div>
+                <div className="cc-btn-row">
+                  <button
+                    type="button"
+                    className="cc-btn ok"
+                    onClick={() => {
+                      missionManager.approveStep(mission.id, step.id);
+                      void missionManager.startOrResume(mission.id);
+                    }}
+                  >
+                    ✅ Zatwierdź i kontynuuj
+                  </button>
+                  <button
+                    type="button"
+                    className="cc-btn danger"
+                    onClick={() => missionManager.rejectStep(mission.id, step.id)}
+                  >
+                    ✖ Odrzuć
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
@@ -400,19 +767,60 @@ export function AutonomyOperatorDeck() {
         </div>
       </div>
 
-      {/* Siatka 2x2: Event Engine + Workflow Recorder & Specjalistyczne MCP */}
+      {/* Siatka 2x2: Historia narzędzi & Weryfikacja + Smart Guardian & Radar błędów */}
       <div className="cc-grid-2">
-        <div className="cc-subcard" aria-label="Event Engine">
+        <div className="cc-subcard" aria-label="Wywołania narzędzi i weryfikacja">
           <div className="cc-subcard-head">
-            <strong>Event Engine — Reagowanie na zdarzenia ($0)</strong>
-            <button
-              type="button"
-              className="cc-btn"
-              onClick={() => void triggerDesktopEventScan()}
-            >
-              Skanuj teraz
-            </button>
+            <strong>Wywołane narzędzia &amp; Weryfikacja rezultatów</strong>
+            <span className="cc-badge ok">{verifiedFeed.length} ost.</span>
           </div>
+          {verifiedFeed.length === 0 ? (
+            <div className="cc-hint">Brak wywołanych narzędzi w tej sesji — po pierwszym zadaniu zobaczysz tu dowód weryfikacji.</div>
+          ) : (
+            <div className="cc-list-stack">
+              {verifiedFeed.map((item) => (
+                <div key={item.id} className="cc-row-card">
+                  <div className="cc-row-head">
+                    <strong>{item.tool}</strong>
+                    <span className={`cc-badge ${item.tone}`}>{item.badge}</span>
+                  </div>
+                  <div className="cc-hint">{item.detail.slice(0, 140)}</div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="cc-subcard" aria-label="Smart Guardian i wykryte błędy">
+          <div className="cc-subcard-head">
+            <strong>Event Engine &amp; Radar Błędów ({appErrors.length})</strong>
+            <div className="cc-btn-row">
+              <button type="button" className="cc-btn" onClick={() => void triggerDesktopEventScan()}>
+                Skanuj teraz
+              </button>
+              <button
+                type="button"
+                className="cc-btn warn"
+                disabled={busyKey === "self-repair"}
+                onClick={() => void handleRunSelfRepair(appErrors[0]?.message)}
+              >
+                🩹 Napraw
+              </button>
+            </div>
+          </div>
+          {appErrors.length > 0 && (
+            <div className="cc-list-stack">
+              {appErrors.slice(0, 2).map((err, i) => (
+                <div key={`${err.at}_${i}`} className="cc-row-card">
+                  <div className="cc-row-head">
+                    <strong>Błąd [{err.scope}]</strong>
+                    <span className="cc-badge err">ERROR</span>
+                  </div>
+                  <div className="cc-hint">{err.message.slice(0, 140)}</div>
+                </div>
+              ))}
+            </div>
+          )}
           {!eventState.available ? (
             <div className="cc-hint">Silnik zdarzeń lokalnych działa w aplikacji desktopowej Electron (Pobrane, dysk, Ollama, :3230).</div>
           ) : (
@@ -430,7 +838,7 @@ export function AutonomyOperatorDeck() {
                 ))}
               </div>
               <div className="cc-list-stack">
-                {eventState.events.slice(0, 4).map((ev) => {
+                {eventState.events.slice(0, 3).map((ev) => {
                   const fileName = typeof ev.payload?.fileName === "string" ? ev.payload.fileName : "";
                   const category = typeof ev.payload?.category === "string" ? ev.payload.category : undefined;
                   return (
@@ -475,10 +883,23 @@ export function AutonomyOperatorDeck() {
             </>
           )}
         </div>
+      </div>
 
-        <div className="cc-subcard" aria-label="Workflow Recorder i MCP">
+      {/* Siatka 2x2: Teach Jarvis Workflow Recorder & Przypięte Serwery MCP */}
+      <div className="cc-grid-2">
+        <div className="cc-subcard" aria-label="Teach Jarvis Workflow Recorder">
           <div className="cc-subcard-head">
-            <strong>Workflow Recorder &amp; Specjalistyczne MCP</strong>
+            <strong>Teach Jarvis — Nagrywanie procedur</strong>
+            <button
+              type="button"
+              className="cc-btn"
+              onClick={() => {
+                const res = installStarterWorkflowTemplates();
+                toast(res.added > 0 ? `✅ Dodano ${res.added} szablony Teach Jarvis` : "Szablony są już wgrane.");
+              }}
+            >
+              + Szablony startowe
+            </button>
           </div>
 
           <div className="cc-btn-row">
@@ -516,12 +937,13 @@ export function AutonomyOperatorDeck() {
 
           {wfState.procedures.length > 0 && (
             <div className="cc-list-stack">
-              {wfState.procedures.slice(0, 3).map((proc) => (
+              {wfState.procedures.slice(0, 4).map((proc) => (
                 <div key={proc.id} className="cc-row-card">
                   <div className="cc-row-head">
                     <strong>{proc.name}</strong>
                     <span className="cc-badge ok">{proc.steps.length} kroków</span>
                   </div>
+                  <div className="cc-hint">{proc.steps.map((s) => s.tool).join(" → ")}</div>
                   <div className="cc-btn-row">
                     <button
                       type="button"
@@ -538,16 +960,24 @@ export function AutonomyOperatorDeck() {
               ))}
             </div>
           )}
+        </div>
 
+        <div className="cc-subcard" aria-label="Specjalistyczne Serwery MCP">
+          <div className="cc-subcard-head">
+            <strong>Ekosystem MCP (przypięte wersje, zero @latest)</strong>
+            <button type="button" className="cc-btn" onClick={() => setShowOptionalMcp((v) => !v)}>
+              {showOptionalMcp ? "Ukryj audyt opcjonalnych" : "Audyt bezpieczeństwa MCP"}
+            </button>
+          </div>
           <div className="cc-list-stack">
             {mcpState.servers.map((srv) => {
               const isConn = srv.status === "connected";
               return (
                 <div key={srv.id} className="cc-row-card">
                   <div className="cc-row-head">
-                    <strong>{srv.title}</strong>
+                    <strong>{srv.title} <small>({srv.pinnedVersion} · {srv.license})</small></strong>
                     <span className={`cc-badge ${statusTone(srv.status)}`}>
-                      {srv.status} · {srv.toolsCount} narz.
+                      {srv.status} · {srv.toolsCount} narz.{srv.lastLatencyMs ? ` · ${srv.lastLatencyMs} ms` : ""}
                     </span>
                   </div>
                   <div className="cc-hint">{srv.description}{srv.lastError ? ` · Błąd: ${srv.lastError}` : ""}</div>
@@ -560,11 +990,32 @@ export function AutonomyOperatorDeck() {
                     >
                       {isConn ? "Rozłącz" : "Połącz MCP"}
                     </button>
+                    <button
+                      type="button"
+                      className="cc-btn"
+                      disabled={busyKey === `mcp-test:${srv.id}` || !mcpState.desktopAvailable}
+                      onClick={() => void handleRunMcpSelfTest(srv.id)}
+                    >
+                      🔍 Testuj
+                    </button>
                   </div>
                 </div>
               );
             })}
           </div>
+          {showOptionalMcp && (
+            <div className="cc-list-stack">
+              {OPTIONAL_MCP_EVALUATIONS.map((opt) => (
+                <div key={opt.id} className="cc-row-card">
+                  <div className="cc-row-head">
+                    <strong>{opt.packageSpec}</strong>
+                    <span className="cc-badge warn">{opt.decision}</span>
+                  </div>
+                  <div className="cc-hint">{opt.rationale} · {opt.securityNotes}</div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </section>

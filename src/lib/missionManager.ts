@@ -74,7 +74,7 @@ export interface DurableMission {
 export type MissionExecutor = (
   tool: string,
   args: Record<string, unknown>,
-  meta: { missionId: string; stepId: string; goal: string },
+  meta: { missionId: string; stepId: string; goal: string; signal?: AbortSignal },
 ) => Promise<string>;
 
 const STORAGE_KEY = "jarvis.missions.v1";
@@ -142,6 +142,8 @@ export class MissionManager {
   private listeners = new Set<(list: DurableMission[]) => void>();
   private pauseFlags = new Set<string>();
   private stopFlags = new Set<string>();
+  private activeControllers = new Map<string, AbortController>();
+  private activeTmuxSessions = new Map<string, Set<string>>();
 
   constructor(opts: { loadStorage?: boolean } = {}) {
     if (opts.loadStorage !== false) {
@@ -215,6 +217,11 @@ export class MissionManager {
     this.missions = [];
     this.pauseFlags.clear();
     this.stopFlags.clear();
+    for (const c of this.activeControllers.values()) {
+      try { c.abort(); } catch { /* ignore */ }
+    }
+    this.activeControllers.clear();
+    this.activeTmuxSessions.clear();
     if (hasStorage()) {
       try {
         localStorage.removeItem(STORAGE_KEY);
@@ -365,7 +372,28 @@ export class MissionManager {
   stop(missionId: string, reason = "Zatrzymano misję przyciskiem STOP."): DurableMission | null {
     const m = this.missions.find((x) => x.id === missionId);
     if (!m) return null;
+    if (m.status === "cancelled" && this.stopFlags.has(missionId)) {
+      return this.get(missionId);
+    }
     this.stopFlags.add(missionId);
+    const ctrl = this.activeControllers.get(missionId);
+    if (ctrl && !ctrl.signal.aborted) {
+      try { ctrl.abort(); } catch { /* ignore */ }
+    }
+    const d = desktop();
+    const tmuxNames = this.activeTmuxSessions.get(missionId);
+    if (tmuxNames && d?.tmuxCommand) {
+      for (const sess of tmuxNames) {
+        void d.tmuxCommand({ action: "interrupt", name: sess }).catch(() => {});
+      }
+    }
+    this.activeTmuxSessions.delete(missionId);
+    if (d?.pilotAbort) {
+      void d.pilotAbort().catch(() => {});
+    }
+    if (d?.agyStop) {
+      void d.agyStop().catch(() => {});
+    }
     if (m.status !== "completed") {
       for (const s of m.steps) {
         if (s.status === "pending" || s.status === "running" || s.status === "waiting_approval") {
@@ -399,6 +427,12 @@ export class MissionManager {
     if (this.missions.length !== before) {
       this.pauseFlags.delete(missionId);
       this.stopFlags.delete(missionId);
+      const ctrl = this.activeControllers.get(missionId);
+      if (ctrl) {
+        try { ctrl.abort(); } catch { /* ignore */ }
+        this.activeControllers.delete(missionId);
+      }
+      this.activeTmuxSessions.delete(missionId);
       this.emit();
       return true;
     }
@@ -423,6 +457,9 @@ export class MissionManager {
     m.updatedAt = Date.now();
     this.emit();
 
+    const controller = new AbortController();
+    this.activeControllers.set(missionId, controller);
+
     const execFn: MissionExecutor =
       opts.executor ||
       (async (tool, args, meta) => {
@@ -433,111 +470,141 @@ export class MissionManager {
         });
       });
 
-    while (true) {
-      if (this.stopFlags.has(missionId)) {
-        return this.stop(missionId)!;
-      }
-      if (this.pauseFlags.has(missionId)) {
-        return this.pause(missionId)!;
-      }
-
-      // Znajdź pierwszy krok nieukończony, którego wszystkie zależności są completed.
-      const nextStep = m.steps.find((s) => {
-        if (s.status !== "pending" && s.status !== "failed") return false;
-        if (s.status === "failed" && s.attempts > s.maxRetries) return false;
-        return s.dependsOn.every((depId) => {
-          const dep = m.steps.find((x) => x.id === depId);
-          return dep && dep.status === "completed" && dep.verified;
-        });
-      });
-
-      if (!nextStep) break;
-
-      if (nextStep.requiresApproval && !nextStep.approved) {
-        nextStep.status = "waiting_approval";
-        m.status = "waiting_approval";
-        m.verificationSummary = `Krok „${nextStep.title}” (${nextStep.tool}) wymaga Twojego zatwierdzenia.`;
-        m.canClaimSuccess = false;
-        m.updatedAt = Date.now();
-        this.emit();
-        return this.get(missionId)!;
-      }
-
-      nextStep.status = "running";
-      nextStep.startedAt = nextStep.startedAt || Date.now();
-      nextStep.attempts += 1;
-      m.updatedAt = Date.now();
-      this.emit();
-
-      let rawOut = "";
-      let thrownErr = "";
-      try {
-        rawOut = String(await execFn(nextStep.tool, nextStep.args, { missionId: m.id, stepId: nextStep.id, goal: m.goal }));
-      } catch (e) {
-        thrownErr = e instanceof Error ? e.message : String(e);
-      }
-
-      if (this.stopFlags.has(missionId)) {
-        return this.stop(missionId)!;
-      }
-
-      const trimmed = rawOut.trim();
-      const contractFail = /^\[(?:FAILED|UNAVAILABLE|PERMISSION_REQUIRED|UNVERIFIED)\]/i.test(trimmed);
-      const outputFail = Boolean(thrownErr) || contractFail || looksLikeFailedToolOutput(trimmed);
-
-      if (outputFail) {
-        const cls = classifyDesktopError(thrownErr || trimmed || "Nieznany błąd kroku.");
-        nextStep.resultText = trimmed;
-        nextStep.error = thrownErr || trimmed || cls.reason;
-        nextStep.verified = false;
-        nextStep.finishedAt = Date.now();
-        nextStep.status = "failed";
-        m.updatedAt = Date.now();
-        this.emit();
-
-        if (nextStep.attempts <= nextStep.maxRetries && !this.pauseFlags.has(missionId) && !this.stopFlags.has(missionId)) {
-          continue;
+    try {
+      while (true) {
+        if (this.stopFlags.has(missionId) || controller.signal.aborted) {
+          return this.stop(missionId)!;
         }
-        m.status = "failed";
-        m.lastError = nextStep.error;
-        m.canClaimSuccess = false;
-        break;
+        if (this.pauseFlags.has(missionId)) {
+          return this.pause(missionId)!;
+        }
+
+        // Znajdź pierwszy krok nieukończony, którego wszystkie zależności są completed.
+        const nextStep = m.steps.find((s) => {
+          if (s.status !== "pending" && s.status !== "failed") return false;
+          if (s.status === "failed" && s.attempts > s.maxRetries) return false;
+          return s.dependsOn.every((depId) => {
+            const dep = m.steps.find((x) => x.id === depId);
+            return dep && dep.status === "completed" && dep.verified;
+          });
+        });
+
+        if (!nextStep) break;
+
+        if (nextStep.requiresApproval && !nextStep.approved) {
+          nextStep.status = "waiting_approval";
+          m.status = "waiting_approval";
+          m.verificationSummary = `Krok „${nextStep.title}” (${nextStep.tool}) wymaga Twojego zatwierdzenia.`;
+          m.canClaimSuccess = false;
+          m.updatedAt = Date.now();
+          this.emit();
+          return this.get(missionId)!;
+        }
+
+        nextStep.status = "running";
+        nextStep.startedAt = nextStep.startedAt || Date.now();
+        nextStep.attempts += 1;
+        if (nextStep.tool === "desktop_tmux_exec" && nextStep.args?.name) {
+          let sessSet = this.activeTmuxSessions.get(missionId);
+          if (!sessSet) {
+            sessSet = new Set<string>();
+            this.activeTmuxSessions.set(missionId, sessSet);
+          }
+          sessSet.add(String(nextStep.args.name));
+        }
+        m.updatedAt = Date.now();
+        this.emit();
+
+        let rawOut = "";
+        let thrownErr = "";
+        try {
+          const execPromise = Promise.resolve(
+            execFn(nextStep.tool, nextStep.args, {
+              missionId: m.id,
+              stepId: nextStep.id,
+              goal: m.goal,
+              signal: controller.signal,
+            }),
+          );
+          const abortPromise = new Promise<string>((_, reject) => {
+            if (controller.signal.aborted) {
+              reject(new Error("ABORTED_BY_STOP"));
+              return;
+            }
+            controller.signal.addEventListener("abort", () => reject(new Error("ABORTED_BY_STOP")), { once: true });
+          });
+          rawOut = String(await Promise.race([execPromise, abortPromise]));
+        } catch (e) {
+          thrownErr = e instanceof Error ? e.message : String(e);
+        }
+
+        if (this.stopFlags.has(missionId) || controller.signal.aborted) {
+          return this.stop(missionId)!;
+        }
+
+        const trimmed = rawOut.trim();
+        const contractFail = /^\[(?:FAILED|UNAVAILABLE|PERMISSION_REQUIRED|UNVERIFIED)\]/i.test(trimmed);
+        const outputFail = Boolean(thrownErr) || contractFail || looksLikeFailedToolOutput(trimmed);
+
+        if (outputFail) {
+          const cls = classifyDesktopError(thrownErr || trimmed || "Nieznany błąd kroku.");
+          nextStep.resultText = trimmed;
+          nextStep.error = thrownErr || trimmed || cls.reason;
+          nextStep.verified = false;
+          nextStep.finishedAt = Date.now();
+          nextStep.status = "failed";
+          m.updatedAt = Date.now();
+          this.emit();
+
+          if (nextStep.attempts <= nextStep.maxRetries && !this.pauseFlags.has(missionId) && !this.stopFlags.has(missionId)) {
+            continue;
+          }
+          m.status = "failed";
+          m.lastError = nextStep.error;
+          m.canClaimSuccess = false;
+          break;
+        }
+
+        nextStep.status = "completed";
+        nextStep.resultText = trimmed || "OK";
+        nextStep.error = undefined;
+        nextStep.verified = true;
+        nextStep.finishedAt = Date.now();
+        m.updatedAt = Date.now();
+        this.emit();
       }
 
-      nextStep.status = "completed";
-      nextStep.resultText = trimmed || "OK";
-      nextStep.error = undefined;
-      nextStep.verified = true;
-      nextStep.finishedAt = Date.now();
+      if (this.pauseFlags.has(missionId)) return this.pause(missionId)!;
+      if (this.stopFlags.has(missionId) || controller.signal.aborted) return this.stop(missionId)!;
+
+      // Bramka Verifier AI / ResultVerifier: NIE wolno oznaczyć misji jako completed bez canClaimSuccess.
+      const runSteps: RunStepLike[] = m.steps.map((s) => ({
+        id: s.id,
+        intent: s.title,
+        successCriteria: s.successCriteria || s.title,
+        outcome: stepToOutcome(s),
+        skipped: s.status === "skipped" || s.status === "cancelled",
+      }));
+      const verdict = verifyRun({ goal: m.goal, steps: runSteps });
+      m.verificationSummary = verdict.summary;
+      m.canClaimSuccess = verdict.canClaimSuccess;
+
+      if (verdict.canClaimSuccess) {
+        m.status = "completed";
+        m.completedAt = Date.now();
+      } else {
+        m.status = "failed";
+        m.lastError = verdict.details[0] || verdict.summary;
+      }
       m.updatedAt = Date.now();
       this.emit();
+      return this.get(missionId)!;
+    } finally {
+      if (this.activeControllers.get(missionId) === controller) {
+        this.activeControllers.delete(missionId);
+      }
+      this.activeTmuxSessions.delete(missionId);
     }
-
-    if (this.pauseFlags.has(missionId)) return this.pause(missionId)!;
-    if (this.stopFlags.has(missionId)) return this.stop(missionId)!;
-
-    // Bramka Verifier AI / ResultVerifier: NIE wolno oznaczyć misji jako completed bez canClaimSuccess.
-    const runSteps: RunStepLike[] = m.steps.map((s) => ({
-      id: s.id,
-      intent: s.title,
-      successCriteria: s.successCriteria || s.title,
-      outcome: stepToOutcome(s),
-      skipped: s.status === "skipped" || s.status === "cancelled",
-    }));
-    const verdict = verifyRun({ goal: m.goal, steps: runSteps });
-    m.verificationSummary = verdict.summary;
-    m.canClaimSuccess = verdict.canClaimSuccess;
-
-    if (verdict.canClaimSuccess) {
-      m.status = "completed";
-      m.completedAt = Date.now();
-    } else {
-      m.status = "failed";
-      m.lastError = verdict.details[0] || verdict.summary;
-    }
-    m.updatedAt = Date.now();
-    this.emit();
-    return this.get(missionId)!;
   }
 }
 

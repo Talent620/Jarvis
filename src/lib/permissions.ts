@@ -344,10 +344,13 @@ const RISK: Record<string, Risk> = {
   desktop_files_list: "read", desktop_files_search: "read", desktop_screen_inspect: "read",
   desktop_context_snapshot: "read", desktop_clipboard_read: "read", desktop_tmux_read: "read",
   desktop_events_status: "read", mission_list: "read", desktop_mcp_catalog: "read",
+  operator_capabilities: "read", operator_smart_guardian: "read", operator_research_report: "read",
+  operator_clipboard_copilot: "read",
   desktop_clipboard_write: "write", mission_create: "write", mission_control: "write", workflow_recorder: "write",
+  operator_one_command_mission: "write", operator_self_repair: "write",
   desktop_cursor_move: "outbound", desktop_mouse_action: "outbound", desktop_scroll: "outbound", desktop_drag: "outbound",
   desktop_window_focus: "outbound", desktop_window_manage: "outbound", desktop_visual_act: "outbound", desktop_omni_task: "outbound",
-  desktop_sentinel_start: "outbound", desktop_tmux_exec: "outbound",
+  desktop_sentinel_start: "outbound", desktop_tmux_exec: "outbound", operator_workbench: "outbound",
   // pełne sterowanie telefonem (Android, usługa Dostępności + RiskGuard)
   android_ui_tree: "read",
   android_read_sms: "read",
@@ -502,8 +505,18 @@ export function hasOutboundScope(tool: string): boolean {
 
 type StepListener = (tool: string | null) => void;
 let stepListener: StepListener | null = null;
+const stepSubscribers = new Set<StepListener>();
 export function setStepListener(fn: StepListener) { stepListener = fn; }
-export function emitStep(tool: string | null) { stepListener?.(tool); }
+export function subscribeToolStep(fn: StepListener): () => void {
+  stepSubscribers.add(fn);
+  return () => { stepSubscribers.delete(fn); };
+}
+export function emitStep(tool: string | null) {
+  stepListener?.(tool);
+  for (const fn of stepSubscribers) {
+    try { fn(tool); } catch { /* ignore */ }
+  }
+}
 
 function maskAuditSecretsDeep(val: unknown, depth = 0): unknown {
   if (depth > 5 || val == null) return val;

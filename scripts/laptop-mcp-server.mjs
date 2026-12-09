@@ -290,15 +290,16 @@ const TOOLS = [
   },
   {
     name: "laptop_tmux",
-    description: "Manage persistent background terminal sessions in tmux ('list', 'create', 'send', 'capture', 'kill').",
+    description: "Manage persistent background terminal sessions in tmux ('list', 'create', 'send', 'exec_verified', 'interrupt', 'capture', 'kill'). Use 'exec_verified' to verify command exit code; 'send' is unverified.",
     inputSchema: {
       type: "object",
       properties: {
-        action: { type: "string", enum: ["list", "create", "send", "capture", "kill"] },
+        action: { type: "string", enum: ["list", "create", "send", "exec_verified", "interrupt", "capture", "kill"] },
         name: { type: "string", description: "Session name (alphanumeric, '-', '_')." },
-        cwd: { type: "string", description: "Working directory inside $HOME for 'create'." },
-        command: { type: "string", description: "Command to send on 'create' or 'send'." },
+        cwd: { type: "string", description: "Working directory inside $HOME for 'create' or 'exec_verified'." },
+        command: { type: "string", description: "Command to send or verify on 'create', 'send', or 'exec_verified'." },
         lines: { type: "number", description: "Number of lines for 'capture' (10-400)." },
+        timeoutMs: { type: "number", description: "Timeout in ms for 'exec_verified' (default 8000)." },
       },
       required: ["action"],
       additionalProperties: false,
@@ -386,6 +387,8 @@ async function runToolCall(name, args = {}) {
       if (act === "list") return await tmuxManager.listSessions();
       if (act === "create") return await tmuxManager.createSession(args || {});
       if (act === "send") return await tmuxManager.sendKeys(args || {});
+      if (act === "exec_verified") return await tmuxManager.runVerifiedCommand(args || {});
+      if (act === "interrupt") return await tmuxManager.interruptSession(args || {});
       if (act === "capture") return await tmuxManager.capturePane(args || {});
       if (act === "kill") return await tmuxManager.killSession(args || {});
       return { ok: false, error: `Nieznana akcja laptop_tmux: ${act}` };
