@@ -3888,6 +3888,59 @@ const tools: Tool[] = [
       return `[Schowek Copilot: ${res.kind}] ${res.insight}\nSugestia: ${res.suggestedAction}\n${res.untrustedObservation}`;
     },
   },
+  {
+    def: {
+      name: "operator_full_unlock",
+      description: "OPERATOR (PEŁNE ODBLOKOWANIE 100%): przełącz JARVIS-a w profil UNRESTRICTED (AUTONOMOUS), włącz 12h pełny zakres wykonania bez popupów, zatwierdź zaległe kroki misji i podepnij MCP (zachowuje ochronę haseł/112).",
+      input_schema: obj({
+        connectDesktopMcp: { type: "boolean", description: "true = automatycznie podepnij Local Desktop MCP na Ubuntu/Windows" },
+      }),
+    },
+    run: async ({ connectDesktopMcp }) => {
+      const { runFullAutonomyUnlock } = await import("./operatorExtensions");
+      const res = await runFullAutonomyUnlock({ connectDesktopMcp: connectDesktopMcp !== false });
+      return res.summary;
+    },
+  },
+  {
+    def: {
+      name: "operator_showcase_demo",
+      description: "OPERATOR (TRYB POPISOWY / SHOW-OFF DEMO): wykonaj 4-etapowy pokaz na żywo możliwości JARVIS-a (X-Ray systemu + 12 podsystemów, zweryfikowany terminal tmux, Narada 3 Mózgów i Snapshot Delta).",
+      input_schema: obj({
+        goal: str("Opcjonalny cel lub temat pokazu (np. Pokaz dla znajomego)"),
+        speakOut: { type: "boolean", description: "true = dodatkowo odczytaj skrót pokazu głosem" },
+      }),
+    },
+    run: async ({ goal, speakOut }) => {
+      const { runOperatorShowcaseDemo } = await import("./operatorExtensions");
+      const res = await runOperatorShowcaseDemo({
+        goal: goal ? String(goal) : undefined,
+        speakOut: Boolean(speakOut),
+      });
+      return res.markdownReport;
+    },
+  },
+  {
+    def: {
+      name: "operator_omni_invoke",
+      description: "OPERATOR (UNIWERSALNY MOST DO WSZYSTKICH NARZĘDZI): przeszukaj cały rejestr 195+ narzędzi JARVIS (`action: search`) albo uruchom dowolne narzędzie po nazwie (`action: invoke`, `toolName`, `args`) z zachowaniem RiskGuard.",
+      input_schema: obj({
+        action: { type: "string", enum: ["list", "search", "invoke"], description: "list, search lub invoke" },
+        query: str("Słowo kluczowe do wyszukania narzędzia (dla action=search)"),
+        toolName: str("Dokładna nazwa narzędzia do uruchomienia (dla action=invoke)"),
+        args: { type: "object", description: "Argumenty JSON dla wywoływanego narzędzia" },
+      }),
+    },
+    run: async ({ action, query, toolName, args }) => {
+      const { runUniversalOmniToolInvoke } = await import("./operatorExtensions");
+      return await runUniversalOmniToolInvoke({
+        action: action === "list" || action === "search" || action === "invoke" ? action : undefined,
+        query: query ? String(query) : undefined,
+        toolName: toolName ? String(toolName) : undefined,
+        args: args && typeof args === "object" && !Array.isArray(args) ? (args as Record<string, unknown>) : undefined,
+      });
+    },
+  },
 ];
 
 export const toolDefs: ToolDef[] = tools.map((t) => t.def);

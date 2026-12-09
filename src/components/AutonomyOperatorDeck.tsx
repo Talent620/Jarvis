@@ -41,17 +41,20 @@ import {
 import { abortOmniPilot } from "../lib/omniPilot";
 import {
   planAndRunOneCommandMission,
+  runFullAutonomyUnlock,
   runJarvisWorkbench,
   runMcpEcosystemSelfTest,
   runOperatorResearchMode,
   runOperatorSelfRepair,
+  runOperatorShowcaseDemo,
   runSmartClipboardCopilot,
   runSmartGuardianSweep,
 } from "../lib/operatorExtensions";
-import { subscribeToolStep } from "../lib/permissions";
+import { getAutonomyProfile, subscribeToolStep, type AutonomyProfile } from "../lib/permissions";
 import { store } from "../lib/store";
 import { getTaskCheckpointLedgerSnapshot, type TaskExecutionCheckpoint } from "../lib/taskCheckpointLedger";
 import { toast } from "../lib/toast";
+import { toolDefs } from "../lib/tools";
 import {
   deleteSavedWorkflow,
   getWorkflowRecorderState,
@@ -130,6 +133,7 @@ export function AutonomyOperatorDeck() {
   const [wfState, setWfState] = useState<WorkflowRecorderSnapshot>(() => getWorkflowRecorderState());
   const [activeTool, setActiveTool] = useState<string | null>(null);
   const [activeBrain, setActiveBrain] = useState<string>(() => `${store.settings.provider || "auto"} · ${store.settings.model || "domyślny"}`);
+  const [autonomyProfile, setAutonomyProfileState] = useState<AutonomyProfile>(() => getAutonomyProfile());
   const [auditEntries, setAuditEntries] = useState<AuditEntry[]>(() => store.data.audit.slice(0, 6));
   const [checkpoints, setCheckpoints] = useState<TaskExecutionCheckpoint[]>(() => getTaskCheckpointLedgerSnapshot().checkpoints);
   const [appErrors, setAppErrors] = useState<LogEvent[]>(() => getEvents(30).filter((e) => e.level === "error").slice(0, 4));
@@ -163,6 +167,7 @@ export function AutonomyOperatorDeck() {
     const offStep = subscribeToolStep((toolName) => setActiveTool(toolName));
     const offStore = store.subscribe(() => {
       setActiveBrain(`${store.settings.provider || "auto"} · ${store.settings.model || "domyślny"}`);
+      setAutonomyProfileState(getAutonomyProfile());
       setAuditEntries(store.data.audit.slice(0, 6));
       try {
         setCheckpoints(getTaskCheckpointLedgerSnapshot().checkpoints);
@@ -387,6 +392,36 @@ export function AutonomyOperatorDeck() {
     }
   };
 
+  const handleFullUnlock = async () => {
+    setBusyKey("full-unlock");
+    try {
+      const res = await runFullAutonomyUnlock({ connectDesktopMcp: true });
+      setAutonomyProfileState("UNRESTRICTED");
+      setWowOutputTitle("🔓 Pełne Odblokowanie Autonomii JARVIS (100%)");
+      setWowOutputText(res.summary);
+      void reloadSnapshot();
+      toast(`🔓 Odblokowano 100% autonomii (${res.builtInToolsCount + res.connectedMcpToolsCount} narzędzi)`);
+    } finally {
+      setBusyKey("");
+    }
+  };
+
+  const handleRunShowcaseDemo = async () => {
+    setBusyKey("showcase");
+    try {
+      const res = await runOperatorShowcaseDemo({
+        goal: oneCmdInput.trim() || undefined,
+        speakOut: false,
+      });
+      setWowOutputTitle("🎬 Pokaz Popisowy JARVIS (Show-Off Demo)");
+      setWowOutputText(res.markdownReport);
+      void reloadSnapshot();
+      toast(`🎬 Pokaz zakończony (${res.durationMs} ms · ${res.totalToolsCount} narz.)`);
+    } finally {
+      setBusyKey("");
+    }
+  };
+
   const handleToggleMcp = async (id: McpCatalogServerId, connected: boolean) => {
     setBusyKey(`mcp:${id}`);
     try {
@@ -426,7 +461,9 @@ export function AutonomyOperatorDeck() {
     <section className="cc-panel cc-operator-deck" aria-label="Centrum Operatora JARVIS">
       <div className="cc-panel-title">
         <span>1B. Centrum Operatora — Live Context, Misje, Zdarzenia, Workflow i MCP</span>
-        <span className="cc-badge ok">v6.3 Operator WOW</span>
+        <span className={`cc-badge ${autonomyProfile === "UNRESTRICTED" ? "ok" : "warn"}`}>
+          {autonomyProfile === "UNRESTRICTED" ? `UNRESTRICTED 100% · ${toolDefs.length + connectedToolsTotal} narz.` : `${autonomyProfile} · ${toolDefs.length + connectedToolsTotal} narz.`}
+        </span>
       </div>
 
       {/* 1. Pasek żywego statusu: Co JARVIS robi, jaki model, MCP i oczekujące zgody */}
@@ -550,6 +587,22 @@ export function AutonomyOperatorDeck() {
           </button>
         </div>
         <div className="cc-btn-row">
+          <button
+            type="button"
+            className="cc-btn primary"
+            disabled={busyKey === "full-unlock"}
+            onClick={() => void handleFullUnlock()}
+          >
+            🔓 Odblokuj 100% Autonomii
+          </button>
+          <button
+            type="button"
+            className="cc-btn primary"
+            disabled={busyKey === "showcase"}
+            onClick={() => void handleRunShowcaseDemo()}
+          >
+            🎬 Pokaz Popisowy (Show-Off Demo)
+          </button>
           <button type="button" className="cc-btn primary" disabled={busyKey === "workbench"} onClick={() => void handleRunWorkbench()}>
             🛠 Jarvis Workbench
           </button>

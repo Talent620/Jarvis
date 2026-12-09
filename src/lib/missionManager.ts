@@ -5,7 +5,7 @@
 import { confirmed, failed, attempted, type ActionOutcome } from "./actionOutcome";
 import { desktop } from "./desktop";
 import { classifyDesktopError } from "./desktopExecutionContract";
-import { isHardRiskGuardBlocked, riskOf } from "./permissions";
+import { isHardRiskGuardBlocked, isUnrestrictedAutoAllowed, riskOf } from "./permissions";
 import { verifyRun, type RunStepLike } from "./resultVerifier";
 import { looksLikeFailedToolOutput } from "./taskCheckpointLedger";
 
@@ -45,6 +45,7 @@ export interface MissionStep {
   args: Record<string, unknown>;
   dependsOn: string[];
   requiresApproval: boolean;
+  explicitApprovalRequired?: boolean;
   approved: boolean;
   maxRetries: number;
   attempts: number;
@@ -283,6 +284,7 @@ export class MissionManager {
         args,
         dependsOn: Array.isArray(s.dependsOn) ? s.dependsOn.map(String) : [],
         requiresApproval,
+        explicitApprovalRequired: Boolean(s.requiresApproval),
         approved: false,
         maxRetries: typeof s.maxRetries === "number" ? Math.max(0, Math.min(3, s.maxRetries)) : risk === "read" ? 1 : 0,
         attempts: 0,
@@ -343,6 +345,33 @@ export class MissionManager {
     m.updatedAt = Date.now();
     this.emit();
     return this.get(missionId);
+  }
+
+  approveAllPending(): number {
+    let count = 0;
+    const now = Date.now();
+    for (const m of this.missions) {
+      let changed = false;
+      for (const step of m.steps) {
+        if (step.status === "waiting_approval" || (step.requiresApproval && !step.approved && step.status === "pending")) {
+          step.approved = true;
+          if (step.status === "waiting_approval") {
+            step.status = "pending";
+            step.error = undefined;
+          }
+          count++;
+          changed = true;
+        }
+      }
+      if (changed) {
+        if (m.status === "waiting_approval") {
+          m.status = "paused";
+        }
+        m.updatedAt = now;
+      }
+    }
+    if (count > 0) this.emit();
+    return count;
   }
 
   pause(missionId: string, reason = "Wstrzymano misję."): DurableMission | null {
@@ -490,6 +519,15 @@ export class MissionManager {
         });
 
         if (!nextStep) break;
+
+        if (
+          nextStep.requiresApproval &&
+          !nextStep.approved &&
+          !nextStep.explicitApprovalRequired &&
+          isUnrestrictedAutoAllowed(nextStep.tool, nextStep.args)
+        ) {
+          nextStep.approved = true;
+        }
 
         if (nextStep.requiresApproval && !nextStep.approved) {
           nextStep.status = "waiting_approval";

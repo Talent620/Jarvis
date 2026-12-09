@@ -16,7 +16,7 @@ const OPERATOR_SAFE_OUTBOUND = new Set([
   "android_open_app", "android_open_settings", "android_scroll", "android_back", "android_global", "android_search",
   "desktop_launch_app", "desktop_open", "desktop_volume", "desktop_media",
   "desktop_cursor_move", "desktop_scroll", "desktop_windows_list", "desktop_window_focus",
-  "desktop_sentinel_start", "dual_cortex_handoff",
+  "desktop_sentinel_start", "dual_cortex_handoff", "operator_workbench",
 ]);
 
 // Osobiste akcje telefonu i produktywności wykonywane od A do Z bez popupów w trybie FULL
@@ -85,7 +85,8 @@ export function setSupervisorProfile(profile: SupervisorProfile): void {
     return;
   }
   if (profile === "AUTONOMOUS") {
-    setAutonomyProfile("FULL");
+    setAutonomyProfile("UNRESTRICTED");
+    store.setSettings({ bossFullAccess: true, requireConsentAlways: false });
     return;
   }
   setAutonomyProfile("STANDARD");
@@ -94,6 +95,39 @@ export function setSupervisorProfile(profile: SupervisorProfile): void {
 /** Czy tryb pełnych uprawnień właściciela (UNRESTRICTED — zero klikania Akceptuj) jest aktywny? */
 export function isUnrestrictedAutonomyActive(): boolean {
   return getAutonomyProfile() === "UNRESTRICTED" && store.settings.requireConsentAlways !== true;
+}
+
+/**
+ * Odblokuj 100% autonomii właściciela jednym wywołaniem: profil UNRESTRICTED, pełny zakres sesyjny `*`,
+ * tryb szefa i brak zbędnych popupów (z zachowaniem twardego RiskGuard: hasła, 2FA, 112/premium, CaMeL).
+ */
+export function unlockFullOwnerAutonomy(ttlMs = 12 * 60 * 60_000): {
+  ok: true;
+  autonomyProfile: "UNRESTRICTED";
+  supervisorProfile: "AUTONOMOUS";
+  scopeGranted: "*";
+} {
+  store.setSettings({
+    autonomyProfile: "UNRESTRICTED",
+    bossFullAccess: true,
+    requireConsentAlways: false,
+    guardianProactive: true,
+    guardianAutopilot: true,
+  });
+  setAutoConsent(true, ttlMs);
+  grantOutboundScope("*", ttlMs);
+  audit({
+    tool: "operator_full_unlock",
+    input: { profile: "UNRESTRICTED", ttlMs },
+    output: "auto:owner-full-unlock-100pct",
+    status: "ok",
+  });
+  return {
+    ok: true,
+    autonomyProfile: "UNRESTRICTED",
+    supervisorProfile: "AUTONOMOUS",
+    scopeGranted: "*",
+  };
 }
 
 const OWNER_LIVE_MIGRATION_KEY = "jarvis.ownerLiveVoiceReady.v1";
@@ -348,9 +382,11 @@ const RISK: Record<string, Risk> = {
   operator_clipboard_copilot: "read",
   desktop_clipboard_write: "write", mission_create: "write", mission_control: "write", workflow_recorder: "write",
   operator_one_command_mission: "write", operator_self_repair: "write",
+  operator_full_unlock: "write", operator_showcase_demo: "write",
   desktop_cursor_move: "outbound", desktop_mouse_action: "outbound", desktop_scroll: "outbound", desktop_drag: "outbound",
   desktop_window_focus: "outbound", desktop_window_manage: "outbound", desktop_visual_act: "outbound", desktop_omni_task: "outbound",
   desktop_sentinel_start: "outbound", desktop_tmux_exec: "outbound", operator_workbench: "outbound",
+  operator_omni_invoke: "outbound",
   // pełne sterowanie telefonem (Android, usługa Dostępności + RiskGuard)
   android_ui_tree: "read",
   android_read_sms: "read",

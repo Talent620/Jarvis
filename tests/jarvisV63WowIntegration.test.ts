@@ -26,15 +26,27 @@ import {
 import { missionManager } from "../src/lib/missionManager";
 import {
   planAndRunOneCommandMission,
+  runFullAutonomyUnlock,
   runJarvisWorkbench,
   runMcpEcosystemSelfTest,
   runN8nHybridAutomation,
   runOperatorResearchMode,
   runOperatorSelfRepair,
+  runOperatorShowcaseDemo,
   runSmartClipboardCopilot,
   runSmartGuardianSweep,
+  runUniversalOmniToolInvoke,
 } from "../src/lib/operatorExtensions";
-import { audit, isClassified, riskOf } from "../src/lib/permissions";
+import {
+  audit,
+  getAutonomyProfile,
+  isClassified,
+  isUnrestrictedAutonomyActive,
+  requestConsent,
+  riskOf,
+  setAutonomyProfile,
+  setSupervisorProfile,
+} from "../src/lib/permissions";
 import { resetTaskCheckpointLedgerForTests } from "../src/lib/taskCheckpointLedger";
 import { store } from "../src/lib/store";
 import { toolDefs } from "../src/lib/tools";
@@ -410,6 +422,8 @@ describe("JARVIS v6.3 — WOW Integration, Pinned MCPs, tmux Verification & Auto
     expect(txt).toContain("AKTYWNY MODEL / MÓZG");
     expect(txt).toContain("POŁĄCZONE MCP (PRZYPIĘTE)");
     expect(txt).toContain("OCZEKUJĄCE ZGODY");
+    expect(txt).toContain("Odblokuj 100% Autonomii");
+    expect(txt).toContain("Pokaz Popisowy");
     expect(txt).toContain("Jarvis Workbench");
     expect(txt).toContain("Smart Guardian");
     expect(txt).toContain("Research Mode");
@@ -428,6 +442,9 @@ describe("JARVIS v6.3 — WOW Integration, Pinned MCPs, tmux Verification & Auto
       "operator_research_report",
       "operator_self_repair",
       "operator_clipboard_copilot",
+      "operator_full_unlock",
+      "operator_showcase_demo",
+      "operator_omni_invoke",
     ];
     for (const name of operatorTools) {
       expect(toolDefs.some((d) => d.name === name)).toBe(true);
@@ -439,5 +456,93 @@ describe("JARVIS v6.3 — WOW Integration, Pinned MCPs, tmux Verification & Auto
     const mobileTools = selectLiveVoiceTools(toolDefs, riskOf, { allowOutbound: true, desktop: false });
     expect(mobileTools.length).toBeLessThanOrEqual(62);
     expect(mobileTools.some((t) => t.name.startsWith("desktop_") || t.name.startsWith("operator_"))).toBe(false);
+  });
+
+  it("7. Full Owner Unlock: AUTONOMOUS -> UNRESTRICTED 100%, auto-wykonanie misji bez popupów i odblokowanie narzędzi desktop", async () => {
+    setAutonomyProfile("STANDARD");
+    store.setSettings({ requireConsentAlways: false, bossFullAccess: false });
+
+    // Supervisor AUTONOMOUS ustawia pełny profil UNRESTRICTED
+    setSupervisorProfile("AUTONOMOUS");
+    expect(getAutonomyProfile()).toBe("UNRESTRICTED");
+    expect(isUnrestrictedAutonomyActive()).toBe(true);
+
+    // Wróć do STANDARD i użyj runFullAutonomyUnlock()
+    setAutonomyProfile("STANDARD");
+    const pendingM = missionManager.createMission({
+      title: "Zaległa misja do automatycznego odblokowania",
+      steps: [
+        { id: "p1", title: "Krok 1 outbound", tool: "desktop_tmux_exec", args: { action: "list" } },
+      ],
+    });
+    const pausedRun = await missionManager.startOrResume(pendingM.id);
+    expect(pausedRun.status).toBe("waiting_approval");
+
+    const unlockRes = await runFullAutonomyUnlock({ connectDesktopMcp: false });
+    expect(unlockRes.ok).toBe(true);
+    expect(unlockRes.autonomyProfile).toBe("UNRESTRICTED");
+    expect(unlockRes.approvedPendingCount).toBe(1);
+    expect(unlockRes.builtInToolsCount).toBe(toolDefs.length);
+
+    // Po odblokowaniu nowa misja z domyślnym krokiem outbound przechodzi od razu bez czekania na zgodę (z zachowaniem explicit requiresApproval i RiskGuard)
+    const autoMission = missionManager.createMission({
+      title: "Pełnoautonomiczna misja",
+      steps: [
+        { id: "a1", title: "Krok outbound w UNRESTRICTED", tool: "desktop_launch_app", args: { app: "firefox" } },
+      ],
+    });
+    const autoExecuted: string[] = [];
+    const doneAuto = await missionManager.startOrResume(autoMission.id, {
+      executor: async (tool) => {
+        autoExecuted.push(tool);
+        return "[SUCCESS][desktop-local] Uruchomiono Firefox";
+      },
+    });
+    expect(doneAuto.status).toBe("completed");
+    expect(autoExecuted).toEqual(["desktop_launch_app"]);
+    expect(await requestConsent("system_terminal", { cmd: "git status" })).toBe(true);
+
+    // Twarde bezpieczniki NIGDY nie puszczają haseł ani 112
+    expect(await requestConsent("desktop_type", { isPassword: true, text: "tajne" })).toBe(false);
+    expect(await requestConsent("make_call", { number: "112" })).toBe(false);
+
+    // Przywróć stan domyślny
+    setAutonomyProfile("STANDARD");
+  });
+
+  it("8. Showcase Demo (Tryb Popisowy) i Universal Omni-Tool Bridge udostępniają pełne możliwości z zachowaniem RiskGuard", async () => {
+    setAutonomyProfile("UNRESTRICTED");
+    store.setSettings({ requireConsentAlways: false, bossFullAccess: true });
+
+    const showcase = await runOperatorShowcaseDemo({
+      goal: "Pokaz dla znajomego",
+      speakOut: false,
+      executor: async () => "[SUCCESS][desktop-local] Linux 6.8 ## main...origin/main (exit 0)",
+    });
+    expect(showcase.ok).toBe(true);
+    expect(showcase.totalToolsCount).toBe(toolDefs.length);
+    expect(showcase.councilInsights).toHaveLength(3);
+    expect(showcase.tmuxVerifiedOutput).toContain("[SUCCESS]");
+    expect(showcase.markdownReport).toContain("POKAZ POPISOWY");
+    expect(showcase.spokenPitch).toContain("Pokaz JARVIS zakończony");
+
+    const found = await runUniversalOmniToolInvoke({ action: "search", query: "decision_matrix" });
+    expect(found).toContain("decision_matrix");
+
+    const invoked = await runUniversalOmniToolInvoke({
+      action: "invoke",
+      toolName: "calculate",
+      args: { expression: "21*2" },
+    });
+    expect(invoked).toContain("42");
+
+    const blocked = await runUniversalOmniToolInvoke({
+      action: "invoke",
+      toolName: "android_type",
+      args: { isPassword: true, text: "sekret" },
+    });
+    expect(blocked).toContain("RiskGuard");
+
+    setAutonomyProfile("STANDARD");
   });
 });
