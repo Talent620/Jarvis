@@ -43,7 +43,7 @@ const GROUP_TOOLS: Record<string, string[]> = {
     "desktop_launch_app", "desktop_open", "desktop_power", "desktop_volume", "desktop_media",
     "desktop_active_window", "desktop_click", "desktop_type", "desktop_hotkey",
     "desktop_cursor_move", "desktop_mouse_action", "desktop_scroll", "desktop_drag",
-    "desktop_windows_list", "desktop_window_focus", "desktop_window_manage", "desktop_screen_inspect",
+    "desktop_windows_list", "desktop_window_focus", "desktop_window_manage", "desktop_window_layout", "desktop_monitors_list", "desktop_screen_inspect",
     "desktop_files_list", "desktop_files_search",
     "desktop_context_snapshot", "desktop_clipboard_read", "desktop_clipboard_write",
     "desktop_tmux_read", "desktop_tmux_exec", "desktop_events_status",
@@ -54,7 +54,7 @@ const GROUP_TOOLS: Record<string, string[]> = {
     "dual_cortex_status", "dual_cortex_handoff", "dual_cortex_execute", "voice_confirm_popup",
     "operator_capabilities", "operator_workbench", "operator_smart_guardian", "operator_one_command_mission",
     "operator_research_report", "operator_self_repair", "operator_clipboard_copilot",
-    "operator_full_unlock", "operator_showcase_demo", "operator_omni_invoke",
+    "operator_full_unlock", "operator_showcase_demo", "operator_omni_invoke", "ubuntu_apk_bridge",
   ],
   android: [
     "android_ui_tree", "android_tap_id", "android_scroll", "android_back",
@@ -73,19 +73,20 @@ const GROUP_TOOLS: Record<string, string[]> = {
     "system_http_request", "system_browser_open", "system_browser_read_public", "system_generate_tool",
     "dev_codec_inspector", "data_swiss_knife", "diagnose_and_fix_error",
     "antigravity_k53_status", "antigravity_k53_setup", "antigravity_k53_run",
-    "dual_cortex_status", "dual_cortex_execute",
+    "dual_cortex_status", "dual_cortex_execute", "colab_stats_and_limits",
   ],
   life: ["save_life_victory", "save_life_promise", "life_compass_checkin", "mental_model_advisor", "decision_matrix"],
   polymath: [
     "decision_matrix", "mental_model_advisor", "financial_calculator", "unit_and_time_converter",
     "data_swiss_knife", "dev_codec_inspector", "text_intelligence", "negotiation_playbook",
-    "feynman_tutor", "diagnose_and_fix_error", "system_health_repair",
+    "feynman_tutor", "diagnose_and_fix_error", "system_health_repair", "jarvis_self_repair",
   ],
   system: [
     "set_mode", "set_preference", "set_theme", "set_voice", "switch_ai", "lock_assistant", "suggest_ai", "system_health", "self_check",
     "backup_data", "predictions", "prediction_ledger_status", "deep_solve", "expert_council", "system_health_repair",
     "operator_capabilities", "operator_smart_guardian", "operator_self_repair",
     "operator_full_unlock", "operator_showcase_demo", "operator_omni_invoke",
+    "jarvis_self_repair", "jarvis_quick_setup", "colab_stats_and_limits", "ubuntu_apk_bridge",
   ],
 };
 
@@ -108,6 +109,8 @@ const GROUP_KEYWORDS: Record<string, string[]> = {
     "ubuntu", "wayland", "pipewire", "słuchawk", "sluchawk", "przerzuć", "przerzuc", "dual-cortex", "dual cortex", "whatsapp",
     "potwierdz", "potwierdź", "akcept", "zaakceptuj", "zatwierdz", "zatwierdź", "zezwol", "zezwól", "okienk", "komunikat",
     "pobrane", "dokumenty", "podfolder", "folder", "katalog", "terminal", "konsola", "kgx", "monitor", "obszar roboczy", "wyświetl pulpit", "wyswietl pulpit", "pokaż pulpit", "pokaz pulpit",
+    "obok siebie", "siatk", "ułóż okn", "uloz okn", "ustaw okn", "rozmieść", "rozmiesc", "pełny ekran", "pelny ekran", "pełnym ekranie", "pelnym ekranie",
+    "zamknij okn", "zminimalizuj", "zmaksymalizuj", "przyciągnij", "przyciagnij", "połow", "polow", "ćwiartk", "cwiartk", "na wierzchu", "wyśrodkuj", "wysrodkuj", "kaskad", "ekran", "rozdzielczoś", "rozdzielczos",
     "schowek", "schowka", "clipboard", "skopiuj", "wklej", "tmux", "sesja terminal", "zdarzeni", "pobrane plik", "misj", "wstrzymaj misj", "kontynuuj", "nagraj", "procedur", "workflow", "kontekst", "co mam otwarte", "playwright", "mcp",
   ],
   android: [

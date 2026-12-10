@@ -110,6 +110,16 @@
       ]
     },
     {
+      "from": "scripts/jarvis-gnome-bridge",
+      "to": "scripts/jarvis-gnome-bridge",
+      "filter": [
+        "extension.js",
+        "metadata.json",
+        "install.sh",
+        "README.md"
+      ]
+    },
+    {
       "from": "electron",
       "to": "laptop-bridge",
       "filter": [

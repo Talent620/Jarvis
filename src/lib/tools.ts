@@ -34,6 +34,8 @@ import {
   queryUiTreeOnPc, diagnoseDesktopOnPc,
   listLocalFilesOnPc, searchLocalFilesOnPc, manageWindowOnPc, switchWorkspaceOnPc, inspectDesktopScreenOnPc,
   readClipboardOnPc, writeClipboardOnPc, runTmuxOnPc,
+  listMonitorsOnPc, arrangeWindowsOnPc, DESKTOP_WINDOW_ACTIONS, DESKTOP_WINDOW_LAYOUTS,
+  type DesktopWindowAction, type DesktopWindowLayout,
 } from "./desktop";
 import { recordToolInvocation } from "./workflowRecorder";
 import { PROVIDER_LIST, PROVIDERS } from "./providers/registry";
@@ -745,34 +747,72 @@ const tools: Tool[] = [
     def: {
       name: "desktop_window_manage",
       description:
-        "KOMPUTER (Ubuntu X11 / Wayland z JARVIS GNOME Bridge): przenieś okno na monitor/obszar roboczy, zmaksymalizuj/zminimalizuj/przywróć lub przełącz cały obszar roboczy (switch_workspace). Uczciwie zgłasza UNAVAILABLE na czystym Waylandzie bez mostka GNOME.",
+        "KOMPUTER (Ubuntu X11 / Wayland z JARVIS GNOME Bridge): pełne sterowanie oknem — focus, minimize/maximize/restore, close (grzeczne zamknięcie), fullscreen/unfullscreen, pin_top/unpin_top (zawsze na wierzchu), przyciąganie snap_left/snap_right/snap_top/snap_bottom i ćwiartki snap_top_left/…, center, move_resize (x,y,width,height), move_monitor, move_workspace, show_desktop (pokaż pulpit) oraz switch_workspace (next/prev/indeks). Każdy wynik ma status SUCCESS/UNVERIFIED/UNAVAILABLE z weryfikacją geometrii.",
       input_schema: obj({
         action: {
           type: "string",
-          enum: ["focus", "move_monitor", "move_workspace", "minimize", "maximize", "restore", "switch_workspace"],
+          enum: [...DESKTOP_WINDOW_ACTIONS, "switch_workspace"],
           description: "Operacja na oknie lub obszarze roboczym",
         },
-        query: str("Fragment nazwy okna (wymagane poza switch_workspace)"),
+        query: str("Fragment nazwy okna lub klasy aplikacji, np. 'firefox', 'terminal' (wymagane poza show_desktop/switch_workspace)"),
         monitor: num("Indeks monitora (0 = główny, 1 = drugi)"),
         workspace: num("Indeks obszaru roboczego (0, 1, 2...)"),
         direction: { type: "string", enum: ["next", "prev"], description: "Dla switch_workspace: next lub prev" },
+        x: num("Dla move_resize: pozycja X w px"),
+        y: num("Dla move_resize: pozycja Y w px"),
+        width: num("Dla move_resize: szerokość w px"),
+        height: num("Dla move_resize: wysokość w px"),
       }, ["action"]),
     },
-    run: async ({ action, query, monitor, workspace, direction }) => {
+    run: async ({ action, query, monitor, workspace, direction, x, y, width, height }) => {
       const act = String(action || "focus").toLowerCase().trim();
       if (act === "switch_workspace") {
         const tgt = direction === "next" || direction === "prev" ? direction : Number(workspace || 0);
         return switchWorkspaceOnPc(tgt);
       }
+      const known = (DESKTOP_WINDOW_ACTIONS as readonly string[]).indexOf(act) >= 0;
+      const num2 = (v: unknown) => (v != null && Number.isFinite(Number(v)) ? Number(v) : undefined);
       return manageWindowOnPc({
-        action: (["focus", "move_monitor", "move_workspace", "minimize", "maximize", "restore"].includes(act)
-          ? act
-          : "focus") as "focus" | "move_monitor" | "move_workspace" | "minimize" | "maximize" | "restore",
+        action: (known ? act : "focus") as DesktopWindowAction,
         query: String(query || ""),
         monitor: monitor != null ? Number(monitor) : undefined,
         workspace: workspace != null ? Number(workspace) : undefined,
+        x: num2(x),
+        y: num2(y),
+        width: num2(width),
+        height: num2(height),
       });
     },
+  },
+  {
+    def: {
+      name: "desktop_window_layout",
+      description:
+        "KOMPUTER (Ubuntu X11 / Wayland z JARVIS GNOME Bridge): ułóż kilka okien jednym poleceniem — side_by_side (obok siebie), grid (siatka), columns, rows, cascade (kaskada), focus (jedno okno zmaksymalizowane, reszta zminimalizowana) lub spread_monitors (rozłóż po monitorach). Np. „Firefox i terminal obok siebie” → layout='side_by_side', queries=['firefox','terminal']. Każde okno weryfikowane osobno.",
+      input_schema: obj({
+        layout: { type: "string", enum: [...DESKTOP_WINDOW_LAYOUTS], description: "Układ okien" },
+        queries: { type: "array", items: { type: "string" }, description: "Fragmenty nazw okien w kolejności (lewe→prawe, góra→dół)" },
+        monitor: num("Opcjonalny indeks monitora docelowego (0 = główny)"),
+      }, ["layout", "queries"]),
+    },
+    run: async ({ layout, queries, monitor }) => {
+      const lay = String(layout || "grid");
+      const list = Array.isArray(queries) ? queries.map((q: unknown) => String(q || "")) : String(queries || "").split(",");
+      return arrangeWindowsOnPc({
+        layout: ((DESKTOP_WINDOW_LAYOUTS as readonly string[]).indexOf(lay) >= 0 ? lay : "grid") as DesktopWindowLayout,
+        queries: list,
+        monitor: monitor != null && Number.isFinite(Number(monitor)) ? Number(monitor) : undefined,
+      });
+    },
+  },
+  {
+    def: {
+      name: "desktop_monitors_list",
+      description:
+        "KOMPUTER (read-only): wypisz podłączone monitory (rozdzielczość, pozycja, główny), liczbę obszarów roboczych i okien. Użyj przed przenoszeniem okien między monitorami lub gdy użytkownik pyta „ile mam monitorów / jaki mam ekran”.",
+      input_schema: obj({}),
+    },
+    run: async () => listMonitorsOnPc(),
   },
   {
     def: {

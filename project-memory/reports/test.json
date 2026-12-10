@@ -4,20 +4,20 @@
   "command": "npm test",
   "available": true,
   "unavailableReason": null,
-  "startedAt": "2026-12-09T18:22:34.072Z",
-  "finishedAt": "2026-12-09T18:29:43.763Z",
-  "durationMs": 429691,
-  "commit": "5931ad5d0e293a4b1ae050d686ad89a7715c10ef",
-  "branch": "main",
+  "startedAt": "2026-12-10T18:52:32.295Z",
+  "finishedAt": "2026-12-10T18:59:50.550Z",
+  "durationMs": 438255,
+  "commit": "ef03b5b7bec191e5175ee263567c1d9294050cfa",
+  "branch": "feat/jarvis-total-desktop-control-v632",
   "worktreeDirty": true,
-  "worktreeFingerprint": "c85372396d4e5ebc324fd842144282c8c85e94d4425be391328d99edfd04da22",
+  "worktreeFingerprint": "a5462a71fbd0bc16979e705a20ae6de41e8714cbc2f0188c3bfcaad9d7ec7a69",
   "exitCode": 0,
   "signal": null,
   "timedOut": false,
   "spawnError": null,
   "summary": {
-    "testFiles": "Test Files  442 passed (442)",
-    "tests": "Tests  3806 passed (3806)"
+    "testFiles": "Test Files  443 passed (443)",
+    "tests": "Tests  3837 passed (3837)"
   },
   "outputTail": [
     "    at Module.sendOfferEmail (/home/antigravity/Talent620/Jarvis/src/lib/mailer.ts:251:15)",
@@ -28,7 +28,7 @@
     "  File \"<string>\", line 23, in <module>",
     "  File \"notebook_cu_guard\", line 65, in <module>",
     "RuntimeError: GPU Worker zatrzymany: CU_ESTIMATE_PER_HOUR nie jest ustawione. Sprawdź bieżący Colab Resources, ustaw własną stawkę i budżet sesji; saldo konta jest nieznane.",
-    "(node:1386260) ExperimentalWarning: SQLite is an experimental feature and might change at any time",
+    "(node:1426310) ExperimentalWarning: SQLite is an experimental feature and might change at any time",
     "(Use `node --trace-warnings ...` to show where the warning was created)",
     "stderr | tests/googleGmail.test.ts > gmailReply — odpowiedź w wątku > gdy Google niepołączone → autonomicznie uruchamia łączenie (a nie suchy błąd)",
     "Error: Not implemented: window.open",
@@ -61,5 +61,5 @@
     "stderr | tests/chatsDegrade.test.ts > chats — brak cichej degradacji > gdy wszystkie próby padają → ok=false i warning o pełnej pamięci",
     "[chats] Nie udało się zapisać historii czatu — pamięć (localStorage) pełna."
   ],
-  "logPath": "project-memory/reports/logs/test-20261209T182234Z.log"
+  "logPath": "project-memory/reports/logs/test-20261210T185232Z.log"
 }

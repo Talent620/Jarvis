@@ -9,7 +9,7 @@ import { normalizeProactiveBudget } from "./sleepCompute";
 import type { ProactiveBudgetState, Settings } from "../types";
 import type { PersonalityMode } from "./soulModes";
 
-export const JARVIS_VERSION = "6.3.0";
+export const JARVIS_VERSION = "6.3.2";
 
 export const JARVIS_MODULES = [
   "JARVIS AUTOCORE (Centralny router AI, zdrowie dostawców, budżet 100%, discovery, jeden resolver TTS)",

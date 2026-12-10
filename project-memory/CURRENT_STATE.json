@@ -1,25 +1,52 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-09T18:29:43.803Z",
+  "generatedAt": "2026-12-10T19:00:01.881Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "5931ad5d0e293a4b1ae050d686ad89a7715c10ef",
-    "shortCommit": "5931ad5",
-    "branch": "main",
+    "commit": "ef03b5b7bec191e5175ee263567c1d9294050cfa",
+    "shortCommit": "ef03b5b",
+    "branch": "feat/jarvis-total-desktop-control-v632",
     "dirty": true,
     "changes": [
-      "M project-memory/CURRENT_STATE.json",
+      "M .github/workflows/android-v2.yml",
+      " M .github/workflows/ubuntu.yml",
+      " M CHANGELOG.md",
+      " M electron-builder.json",
+      " M electron/desktop-doctor.cjs",
+      " M electron/desktop-pilot.cjs",
+      " M electron/linux-system.cjs",
+      " M electron/main.cjs",
+      " M electron/preload.cjs",
+      " M package.json",
+      " M project-memory/CURRENT_STATE.json",
       " M project-memory/CURRENT_STATE.md",
-      " M project-memory/reports/apk.json",
       " M project-memory/reports/build.json",
       " M project-memory/reports/lint.json",
       " M project-memory/reports/secret-scan.json",
       " M project-memory/reports/test.json",
+      " M scripts/install-ubuntu-ready.sh",
+      " M scripts/jarvis-gnome-bridge/README.md",
+      " M scripts/jarvis-gnome-bridge/extension.js",
+      " M scripts/jarvis-gnome-bridge/metadata.json",
+      " M scripts/laptop-mcp-server.mjs",
+      " M scripts/update-jarvis.sh",
+      " M src/lib/brain.ts",
+      " M src/lib/capabilityRegistry.ts",
+      " M src/lib/changelog.ts",
+      " M src/lib/desktop.ts",
+      " M src/lib/liveVoice.ts",
+      " M src/lib/permissions.ts",
+      " M src/lib/selfManifest.ts",
+      " M src/lib/toolSelector.ts",
+      " M src/lib/tools.ts",
+      " M tests/productionStage3Integration.test.ts",
       "?? .jarvis/logs/mcp.jsonl",
-      "?? JARVIS_V6_DEPLOYMENT_REPORT.md"
+      "?? JARVIS_V6_DEPLOYMENT_REPORT.md",
+      "?? project-memory/events/20261210T190001598Z-antigravity-jarvis-total-desktop-control-v632.json",
+      "?? tests/jarvisV632TotalDesktopControl.test.ts"
     ],
-    "worktreeFingerprint": "c85372396d4e5ebc324fd842144282c8c85e94d4425be391328d99edfd04da22"
+    "worktreeFingerprint": "a5462a71fbd0bc16979e705a20ae6de41e8714cbc2f0188c3bfcaad9d7ec7a69"
   },
   "repository": {
     "status": "OK",
@@ -31,17 +58,12 @@
         "protocol": "https"
       }
     ],
-    "upstream": "origin/main",
-    "aheadBehind": {
-      "upstream": "origin/main",
-      "ahead": 0,
-      "behind": 0,
-      "note": "względem ostatniego lokalnego fetch"
-    }
+    "upstream": "NONE",
+    "aheadBehind": "UNKNOWN"
   },
   "project": {
     "name": "jarvis-ai-assistant",
-    "version": "6.3.0"
+    "version": "6.3.2"
   },
   "modules": [
     {
@@ -179,7 +201,7 @@
   ],
   "manifest": {
     "status": "OK",
-    "version": "6.3.0",
+    "version": "6.3.2",
     "modules": [
       "JARVIS AUTOCORE (Centralny router AI, zdrowie dostawców, budżet 100%, discovery, jeden resolver TTS)",
       "Modal Brain (vLLM OpenAI-compatible)",
@@ -275,6 +297,7 @@
       "desktop_launch_app",
       "desktop_mcp_catalog",
       "desktop_media",
+      "desktop_monitors_list",
       "desktop_mouse_action",
       "desktop_omni_task",
       "desktop_open",
@@ -291,6 +314,7 @@
       "desktop_visual_locate",
       "desktop_volume",
       "desktop_window_focus",
+      "desktop_window_layout",
       "desktop_window_manage",
       "desktop_windows_list",
       "dev_codec_inspector",
@@ -553,6 +577,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "ef03b5b",
+      "date": "2026-12-09T18:30:04Z",
+      "subject": "chore(memory): sync project-memory after v6.3.1 full unlock & showcase merge"
+    },
+    {
       "hash": "5931ad5",
       "date": "2026-12-09T19:16:06+01:00",
       "subject": "Merge pull request #27 from Talent620/feat/jarvis-full-unlock-showcase-v631"
@@ -596,20 +625,15 @@
       "hash": "cbc9ab2",
       "date": "2026-12-09T08:45:41+01:00",
       "subject": "Merge pull request #24 from Talent620/feat/jarvis-dual-cortex-qwen"
-    },
-    {
-      "hash": "87ad07f",
-      "date": "2026-12-09T07:25:25Z",
-      "subject": "chore(memory): record jarvis-v6-dual-cortex-qwen verification & ADR-0021"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-09T18:20:53.110Z",
-      "commit": "5931ad5d0e293a4b1ae050d686ad89a7715c10ef",
-      "logPath": "project-memory/reports/logs/secret-scan-20261209T182052Z.log",
+      "finishedAt": "2026-12-10T18:50:50.786Z",
+      "commit": "ef03b5b7bec191e5175ee263567c1d9294050cfa",
+      "logPath": "project-memory/reports/logs/secret-scan-20261210T185049Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
@@ -620,9 +644,9 @@
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-09T18:21:26.454Z",
-      "commit": "5931ad5d0e293a4b1ae050d686ad89a7715c10ef",
-      "logPath": "project-memory/reports/logs/lint-20261209T182053Z.log",
+      "finishedAt": "2026-12-10T18:51:23.888Z",
+      "commit": "ef03b5b7bec191e5175ee263567c1d9294050cfa",
+      "logPath": "project-memory/reports/logs/lint-20261210T185050Z.log",
       "summary": {
         "problems": "✖ 1 problem (0 errors, 1 warning)"
       },
@@ -633,12 +657,12 @@
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-09T18:29:43.763Z",
-      "commit": "5931ad5d0e293a4b1ae050d686ad89a7715c10ef",
-      "logPath": "project-memory/reports/logs/test-20261209T182234Z.log",
+      "finishedAt": "2026-12-10T18:59:50.550Z",
+      "commit": "ef03b5b7bec191e5175ee263567c1d9294050cfa",
+      "logPath": "project-memory/reports/logs/test-20261210T185232Z.log",
       "summary": {
-        "testFiles": "Test Files  442 passed (442)",
-        "tests": "Tests  3806 passed (3806)"
+        "testFiles": "Test Files  443 passed (443)",
+        "tests": "Tests  3837 passed (3837)"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -647,11 +671,11 @@
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-09T18:22:26.331Z",
-      "commit": "5931ad5d0e293a4b1ae050d686ad89a7715c10ef",
-      "logPath": "project-memory/reports/logs/build-20261209T182126Z.log",
+      "finishedAt": "2026-12-10T18:52:24.488Z",
+      "commit": "ef03b5b7bec191e5175ee263567c1d9294050cfa",
+      "logPath": "project-memory/reports/logs/build-20261210T185123Z.log",
       "summary": {
-        "built": "built in 19.16s"
+        "built": "built in 19.82s"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -673,7 +697,7 @@
     "runSha": "5931ad5d0e293a4b1ae050d686ad89a7715c10ef",
     "checkedAt": "2026-12-09T18:20:51.935Z",
     "status": "PASS",
-    "reason": "zielony build + asset .apk dla HEAD"
+    "reason": "zielony build + asset .apk dla 5931ad5 (różnice tylko w project-memory/)"
   },
   "openItems": [
     {
@@ -812,10 +836,18 @@
     ]
   },
   "events": {
-    "total": 107,
-    "valid": 107,
+    "total": 108,
+    "valid": 108,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261210T190001598Z-antigravity-jarvis-total-desktop-control-v632.json",
+        "timestamp": "2026-12-10T19:00:01.598Z",
+        "agent": "antigravity",
+        "taskId": "jarvis-total-desktop-control-v632",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Weryfikacja na zywym GNOME Wayland/X11 i wielu monitorach (NEEDS_LIVE_HARDWARE), relog po aktualizacji mostka."
+      },
       {
         "file": "project-memory/events/20261209T180956245Z-antigravity-jarvis-full-unlock-showcase-v631.json",
         "timestamp": "2026-12-09T18:09:56.245Z",
@@ -887,20 +919,12 @@
         "taskId": "v540-voiceloop-sync-and-ci-hardening",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Potwierdzić zielone CI na PR #20, scalić do main i wydać paczki Ubuntu + Android v5.4.0."
-      },
-      {
-        "file": "project-memory/events/20261208T131413813Z-antigravity-v540-premerge-sync-and-release-prep.json",
-        "timestamp": "2026-12-08T13:14:13.813Z",
-        "agent": "antigravity",
-        "taskId": "v540-premerge-sync-and-release-prep",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Scalić PR #20 do main i opublikować paczki Ubuntu oraz Android APK v5.4.0."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261209T180956245Z-antigravity-jarvis-full-unlock-showcase-v631.json",
-    "text": "Scalenie PR do main i odswiezenie wydan Ubuntu/Android v6.3.0-autonomous-operator + latest."
+    "from": "project-memory/events/20261210T190001598Z-antigravity-jarvis-total-desktop-control-v632.json",
+    "text": "Weryfikacja na zywym GNOME Wayland/X11 i wielu monitorach (NEEDS_LIVE_HARDWARE), relog po aktualizacji mostka."
   },
   "decisions": [
     {
@@ -1010,5 +1034,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "d745e968a7f94557a713b8aae80cbb84551e86b70680024670081ed2f2a5141f"
+  "integrity": "753c2cba626607bec5977b4a08223b97d22745d228c0b692d54172db23c49a40"
 }

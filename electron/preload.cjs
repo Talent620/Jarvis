@@ -120,6 +120,7 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   pilotMonitors: () => ipcRenderer.invoke("jarvis:pilot-monitors"),
   pilotManageWindow: (payload) => ipcRenderer.invoke("jarvis:pilot-manage-window", payload || {}),
   pilotSwitchWorkspace: (payload) => ipcRenderer.invoke("jarvis:pilot-switch-workspace", payload || {}),
+  pilotArrangeWindows: (payload) => ipcRenderer.invoke("jarvis:pilot-arrange-windows", payload || {}),
   pilotTypeUnicode: (text) => ipcRenderer.invoke("jarvis:pilot-type-unicode", String(text || "")),
   pilotHotkey: (combo) => ipcRenderer.invoke("jarvis:pilot-hotkey", String(combo || "")),
   pilotAbort: () => ipcRenderer.invoke("jarvis:pilot-abort"),

@@ -16,7 +16,7 @@ const OPERATOR_SAFE_OUTBOUND = new Set([
   "android_open_app", "android_open_settings", "android_scroll", "android_back", "android_global", "android_search",
   "desktop_launch_app", "desktop_open", "desktop_volume", "desktop_media",
   "desktop_cursor_move", "desktop_scroll", "desktop_windows_list", "desktop_window_focus",
-  "desktop_sentinel_start", "dual_cortex_handoff", "operator_workbench",
+  "desktop_sentinel_start", "dual_cortex_handoff", "operator_workbench", "desktop_window_layout",
 ]);
 
 // Osobiste akcje telefonu i produktywności wykonywane od A do Z bez popupów w trybie FULL
@@ -385,6 +385,7 @@ const RISK: Record<string, Risk> = {
   operator_full_unlock: "write", operator_showcase_demo: "write",
   desktop_cursor_move: "outbound", desktop_mouse_action: "outbound", desktop_scroll: "outbound", desktop_drag: "outbound",
   desktop_window_focus: "outbound", desktop_window_manage: "outbound", desktop_visual_act: "outbound", desktop_omni_task: "outbound",
+  desktop_window_layout: "outbound", desktop_monitors_list: "read",
   desktop_sentinel_start: "outbound", desktop_tmux_exec: "outbound", operator_workbench: "outbound",
   operator_omni_invoke: "outbound",
   // pełne sterowanie telefonem (Android, usługa Dostępności + RiskGuard)

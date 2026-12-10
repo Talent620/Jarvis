@@ -124,6 +124,29 @@ install_colab_cli_best_effort() {
   echo "ℹ Pominięto instalację google-colab-cli (zainstalujesz 1 kliknięciem w JARVIS)."
 }
 
+# Sterowanie oknami/pulpitem (OMNI-PILOT): wmctrl + xdotool (X11/XWayland) oraz JARVIS GNOME Bridge (Wayland).
+# Best-effort — brak sudo lub GNOME nie przerywa instalacji. Mostek instaluje się w ~/.local (bez roota).
+install_desktop_control_best_effort() {
+  local bridge_dir="${1:-}"
+  if command -v apt-get >/dev/null 2>&1; then
+    local missing=()
+    command -v wmctrl >/dev/null 2>&1 || missing+=(wmctrl)
+    command -v xdotool >/dev/null 2>&1 || missing+=(xdotool)
+    if [[ "${#missing[@]}" -gt 0 ]]; then
+      run_priv apt-get install -y "${missing[@]}" >/dev/null 2>&1 \
+        && echo "✅ Zainstalowano narzędzia sterowania oknami: ${missing[*]}" \
+        || echo "ℹ Pominięto ${missing[*]} (zainstaluj: sudo apt install -y ${missing[*]})."
+    fi
+  fi
+  if command -v gnome-shell >/dev/null 2>&1 && [[ -n "$bridge_dir" ]] && [[ -f "$bridge_dir/install.sh" ]] && [[ "${EUID:-$(id -u)}" -ne 0 ]]; then
+    if bash "$bridge_dir/install.sh" >/dev/null 2>&1; then
+      echo "✅ JARVIS GNOME Bridge (okna/monitory/przyciąganie na Wayland) zainstalowany/zaktualizowany — po pierwszej instalacji wyloguj i zaloguj się ponownie."
+    else
+      echo "ℹ Nie udało się zainstalować JARVIS GNOME Bridge — uruchom ręcznie: bash \"$bridge_dir/install.sh\""
+    fi
+  fi
+}
+
 if [[ "$MODE" == "deb" ]]; then
   TMP_DIR="$(mktemp -d)"
   chmod 755 "$TMP_DIR"
@@ -183,6 +206,7 @@ print(d.get("debSha256") or d.get("sha256") or "")
   fi
   ensure_env_template
   install_colab_cli_best_effort
+  install_desktop_control_best_effort "/opt/JARVIS/resources/scripts/jarvis-gnome-bridge"
 
   if [[ "$WAS_RUNNING" -eq 1 ]] && [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]] && [[ -x /opt/JARVIS/jarvis ]]; then
     nohup /opt/JARVIS/jarvis >/dev/null 2>&1 &
@@ -230,6 +254,7 @@ fi
 
 ensure_env_template
 install_colab_cli_best_effort
+install_desktop_control_best_effort "$TARGET_DIR/scripts/jarvis-gnome-bridge"
 
 if [[ "$NO_SHORTCUT" -eq 0 && -x "$TARGET_DIR/scripts/start-jarvis-live.sh" ]]; then
   "$TARGET_DIR/scripts/start-jarvis-live.sh" --install-shortcut || true

@@ -3,6 +3,15 @@
 Format wg [Keep a Changelog]. Sekcja „Unreleased" = bieżący branch
 `claude/functionality-modification-access-z9kod1` (PR #1 → main).
 
+## [6.3.2] - 2026-12-10
+
+### Pełne Sterowanie Oknami, Układy Wielu Okien i Monitory
+- **Rozszerzony router okien (`electron/desktop-pilot.cjs`):** nowe akcje `close`, `fullscreen`/`unfullscreen`, `pin_top`/`unpin_top`, `snap_left|right|top|bottom` i ćwiartki, `center`, `move_resize`, `show_desktop` — X11 przez `wmctrl` z weryfikacją geometrii (`wmctrl -lG`), Wayland przez JARVIS GNOME Bridge v2; bez mostka uczciwy fallback skrótem klawiszowym ze statusem `UNVERIFIED`. Okna haseł/Polkit/2FA nadal chronione (`PERMISSION_REQUIRED`).
+- **Nowe narzędzia:** `desktop_window_layout` (side_by_side, grid, columns, rows, cascade, focus, spread_monitors — każde okno weryfikowane osobno) i `desktop_monitors_list` (GNOME Bridge / `xrandr`); IPC `jarvis:pilot-arrange-windows`, MCP laptopa `laptop_window_layout`, Gemini Live na komputerze, Capability Registry i toolSelector.
+- **Wayland:** lista i fokus okien przez natywny mostek GNOME (wszystkie okna, nie tylko XWayland), skróty `wtype` → `ydotool` fallback, rozszerzona allowlista skrótów (alt+f4, super+strzałki, F1–F12, obszary robocze; bez `ctrl+alt+delete`).
+- **JARVIS GNOME Bridge v2 (`scripts/jarvis-gnome-bridge`):** metody `CloseWindow`, `SetFullscreen`, `SetAbove`, `MoveResizeWindow`, `ShowDesktop`, obszar roboczy monitorów, zgodność GNOME 45–49; pakowany w `.deb`/AppImage i instalowany automatycznie przez instalator i `update-jarvis.sh`.
+- **Spójność:** narzędzia bez grupy w toolSelector (`ubuntu_apk_bridge`, `colab_stats_and_limits`, `jarvis_self_repair`, `jarvis_quick_setup`) przypisane do grup, co zmniejsza szum w promptach.
+
 ## [6.3.0] - 2026-12-09
 
 ### Autonomiczny Operator WOW, Capability Registry, Zweryfikowane `tmux` & Przypięte MCP
