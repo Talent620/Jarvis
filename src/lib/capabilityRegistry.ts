@@ -153,7 +153,7 @@ export async function evaluateCapabilitiesSnapshot(
       backend: isWayland ? `GNOME Bridge (${ctx.gnomeBridge})` : ctx.session,
       detail: `${ctx.windowsCount} otwartych okien, aktywne: ${ctx.activeWindow?.title || "brak"}.`,
       fixHint: winStatus === "DEGRADED" ? "Zainstaluj mostek JARVIS GNOME Bridge: ./scripts/jarvis-ubuntu-doctor.sh --fix" : undefined,
-      tools: ["desktop_windows_list", "desktop_window_focus", "desktop_window_manage"],
+      tools: ["desktop_windows_list", "desktop_window_focus", "desktop_window_manage", "desktop_window_layout", "desktop_monitors_list"],
     },
     {
       id: "input_pilot",

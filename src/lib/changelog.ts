@@ -10,6 +10,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "6.3.2 — Pełne Sterowanie Oknami, Układy i Monitory",
+    date: "2026-12-10",
+    items: [
+      "🪟 Okna na życzenie: przyciąganie do połówek i ćwiartek, wyśrodkowanie, dowolne położenie/rozmiar, pełny ekran, zawsze na wierzchu, zamykanie i „pokaż pulpit” — z weryfikacją geometrii (X11 wmctrl / Wayland JARVIS GNOME Bridge v2).",
+      "🧩 Nowe narzędzia `desktop_window_layout` (obok siebie, siatka, kolumny, wiersze, kaskada, tryb skupienia, rozłóż po monitorach) i `desktop_monitors_list`; dostępne w Gemini Live, Centrum Dowodzenia i MCP laptopa (`laptop_window_layout`).",
+      "⌨️ Rozszerzone skróty (alt+f4, super+strzałki, F1–F12, przełączanie obszarów) z fallbackiem ydotool na GNOME Wayland; mostek GNOME instalowany automatycznie przez instalator, aktualizator i pakiet .deb (okna haseł/Polkit nadal chronione).",
+    ],
+  },
+  {
     version: "6.3.0 — Autonomiczny Operator WOW, Capability Registry, Zweryfikowane tmux & Przypięte MCP",
     date: "2026-12-09",
     items: [

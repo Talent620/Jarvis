@@ -45,12 +45,67 @@ const IFACE_XML = `
       <arg type="b" direction="in" name="maximize"/>
       <arg type="s" direction="out" name="resultJson"/>
     </method>
+    <method name="CloseWindow">
+      <arg type="u" direction="in" name="windowId"/>
+      <arg type="s" direction="out" name="resultJson"/>
+    </method>
+    <method name="SetFullscreen">
+      <arg type="u" direction="in" name="windowId"/>
+      <arg type="b" direction="in" name="fullscreen"/>
+      <arg type="s" direction="out" name="resultJson"/>
+    </method>
+    <method name="SetAbove">
+      <arg type="u" direction="in" name="windowId"/>
+      <arg type="b" direction="in" name="above"/>
+      <arg type="s" direction="out" name="resultJson"/>
+    </method>
+    <method name="MoveResizeWindow">
+      <arg type="u" direction="in" name="windowId"/>
+      <arg type="i" direction="in" name="x"/>
+      <arg type="i" direction="in" name="y"/>
+      <arg type="i" direction="in" name="width"/>
+      <arg type="i" direction="in" name="height"/>
+      <arg type="s" direction="out" name="resultJson"/>
+    </method>
+    <method name="ShowDesktop">
+      <arg type="s" direction="out" name="resultJson"/>
+    </method>
   </interface>
 </node>`;
 
+// GNOME 45–49: lista aktorów okien (GNOME 48+ przeniosło ją do global.compositor).
+function windowActors() {
+  try {
+    if (global.compositor && typeof global.compositor.get_window_actors === 'function') {
+      return global.compositor.get_window_actors();
+    }
+  } catch (_e) {
+    /* starsze GNOME */
+  }
+  return global.get_window_actors();
+}
+
+// GNOME 49 usunął argument Meta.MaximizeFlags — obsłuż oba API.
+function setMaximized(win, maximize) {
+  const flags = Meta.MaximizeFlags ? Meta.MaximizeFlags.BOTH : undefined;
+  try {
+    if (maximize) {
+      if (flags !== undefined) win.maximize(flags);
+      else win.maximize();
+    } else if (flags !== undefined) {
+      win.unmaximize(flags);
+    } else {
+      win.unmaximize();
+    }
+  } catch (_e) {
+    if (maximize) win.maximize();
+    else win.unmaximize();
+  }
+}
+
 function findWindowById(windowId) {
   const id = Number(windowId);
-  for (const actor of global.get_window_actors()) {
+  for (const actor of windowActors()) {
     const win = actor.meta_window;
     if (win && win.get_id() === id) return win;
   }
@@ -60,7 +115,7 @@ function findWindowById(windowId) {
 class GnomeBridgeService {
   GetWindows() {
     const list = [];
-    for (const actor of global.get_window_actors()) {
+    for (const actor of windowActors()) {
       const win = actor.meta_window;
       if (!win || win.skip_taskbar) continue;
       const title = String(win.get_title() || '');
@@ -84,8 +139,15 @@ class GnomeBridgeService {
     const n = display.get_n_monitors();
     const primary = display.get_primary_monitor();
     const out = [];
+    const activeWs = global.workspace_manager.get_active_workspace();
     for (let i = 0; i < n; i++) {
       const geo = display.get_monitor_geometry(i);
+      let work = null;
+      try {
+        work = activeWs ? activeWs.get_work_area_for_monitor(i) : null;
+      } catch (_e) {
+        work = null;
+      }
       out.push({
         index: i,
         primary: i === primary,
@@ -94,6 +156,7 @@ class GnomeBridgeService {
         y: geo.y,
         width: geo.width,
         height: geo.height,
+        ...(work ? { workX: work.x, workY: work.y, workWidth: work.width, workHeight: work.height } : {}),
       });
     }
     return JSON.stringify(out);
@@ -161,9 +224,64 @@ class GnomeBridgeService {
   MaximizeWindow(windowId, maximize) {
     const g = this._guardWindow(windowId);
     if (g.error) return JSON.stringify({ ok: false, error: g.error });
-    if (maximize) g.win.maximize(Meta.MaximizeFlags.BOTH);
-    else g.win.unmaximize(Meta.MaximizeFlags.BOTH);
+    setMaximized(g.win, Boolean(maximize));
     return JSON.stringify({ ok: true, id: windowId, maximized: Boolean(maximize) });
+  }
+
+  CloseWindow(windowId) {
+    const g = this._guardWindow(windowId);
+    if (g.error) return JSON.stringify({ ok: false, error: g.error });
+    // delete() = grzeczne żądanie zamknięcia (aplikacja może zapytać o zapis) — nie kill procesu.
+    g.win.delete(global.get_current_time());
+    return JSON.stringify({ ok: true, id: windowId, requested: true });
+  }
+
+  SetFullscreen(windowId, fullscreen) {
+    const g = this._guardWindow(windowId);
+    if (g.error) return JSON.stringify({ ok: false, error: g.error });
+    if (fullscreen) g.win.make_fullscreen();
+    else g.win.unmake_fullscreen();
+    return JSON.stringify({ ok: true, id: windowId, fullscreen: Boolean(fullscreen) });
+  }
+
+  SetAbove(windowId, above) {
+    const g = this._guardWindow(windowId);
+    if (g.error) return JSON.stringify({ ok: false, error: g.error });
+    if (above) g.win.make_above();
+    else g.win.unmake_above();
+    return JSON.stringify({ ok: true, id: windowId, above: Boolean(above) });
+  }
+
+  MoveResizeWindow(windowId, x, y, width, height) {
+    const g = this._guardWindow(windowId);
+    if (g.error) return JSON.stringify({ ok: false, error: g.error });
+    const win = g.win;
+    try {
+      if (win.is_fullscreen && win.is_fullscreen()) win.unmake_fullscreen();
+    } catch (_e) {
+      /* ignore */
+    }
+    setMaximized(win, false);
+    const w = Math.max(150, Math.round(Number(width) || 0));
+    const h = Math.max(100, Math.round(Number(height) || 0));
+    win.move_resize_frame(true, Math.round(Number(x) || 0), Math.round(Number(y) || 0), w, h);
+    win.activate(global.get_current_time());
+    const r = win.get_frame_rect();
+    return JSON.stringify({ ok: true, id: windowId, rect: { x: r.x, y: r.y, width: r.width, height: r.height } });
+  }
+
+  ShowDesktop() {
+    const ws = global.workspace_manager.get_active_workspace();
+    let minimized = 0;
+    for (const win of ws ? ws.list_windows() : []) {
+      if (!win || win.skip_taskbar || win.minimized) continue;
+      if (win.get_window_type && win.get_window_type() !== Meta.WindowType.NORMAL) continue;
+      const label = `${win.get_title() || ''} ${win.get_wm_class() || ''}`;
+      if (SENSITIVE_RE.test(label)) continue;
+      win.minimize();
+      minimized++;
+    }
+    return JSON.stringify({ ok: true, minimized });
   }
 }
 

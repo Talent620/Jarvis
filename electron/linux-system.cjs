@@ -343,7 +343,7 @@ async function linuxDiagnostics(opts = {}) {
       detail: gb.ok
         ? "Aktywne rozszerzenie D-Bus org.jarvis.GnomeBridge"
         : "Opcjonalne rozszerzenie nieaktywne — przenoszenie okien i przełączanie pulpitów na Waylandzie wymaga mostka GNOME.",
-      ...(gb.ok ? {} : { fixHint: "bash scripts/jarvis-gnome-bridge/install.sh" }),
+      ...(gb.ok ? {} : { fixHint: "bash scripts/jarvis-gnome-bridge/install.sh (paczka .deb: bash /opt/JARVIS/resources/scripts/jarvis-gnome-bridge/install.sh), potem wyloguj/zaloguj" }),
     });
   }
 

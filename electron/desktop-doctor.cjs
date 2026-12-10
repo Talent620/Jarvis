@@ -231,7 +231,7 @@ function createDesktopDoctor(deps = {}) {
         detail: bridgeProbe.ok
           ? "Połączony przez D-Bus org.jarvis.GnomeBridge"
           : "Nie zainstalowany (przenoszenie okien między monitorami/pulpitami na Wayland wymaga mostka GNOME).",
-        ...(bridgeProbe.ok ? {} : { fixHint: "bash scripts/jarvis-gnome-bridge/install.sh" }),
+        ...(bridgeProbe.ok ? {} : { fixHint: "bash scripts/jarvis-gnome-bridge/install.sh (paczka .deb: bash /opt/JARVIS/resources/scripts/jarvis-gnome-bridge/install.sh), potem wyloguj/zaloguj" }),
       });
     }
 

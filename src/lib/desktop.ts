@@ -209,7 +209,8 @@ export interface JarvisDesktop {
   pilotWindows?(): Promise<{ ok: boolean; windows?: { id: string; title: string }[]; error?: string }>;
   pilotFocus?(query: string): Promise<{ ok: boolean; window?: { id: string; title: string }; error?: string }>;
   pilotMonitors?(): Promise<{ ok: boolean; status?: string; backend?: string; monitors?: Array<{ index: number; primary?: boolean; name: string; x: number; y: number; width: number; height: number }>; error?: string }>;
-  pilotManageWindow?(payload: { action: string; query?: string; monitor?: string | number; workspace?: number }): Promise<{ ok: boolean; status?: string; action?: string; backend?: string; verified?: boolean; window?: { id: string | number; title: string }; detail?: string; error?: string }>;
+  pilotManageWindow?(payload: { action: string; query?: string; monitor?: string | number; workspace?: number; x?: number; y?: number; width?: number; height?: number }): Promise<{ ok: boolean; status?: string; action?: string; backend?: string; verified?: boolean; window?: { id: string | number; title: string }; rect?: { x: number; y: number; width: number; height: number }; minimized?: number; detail?: string; error?: string }>;
+  pilotArrangeWindows?(payload: { layout: string; queries: string[]; monitor?: number }): Promise<{ ok: boolean; status?: string; layout?: string; arranged?: number; verified?: number; total?: number; results?: Array<{ query: string; ok: boolean; status?: string; verified?: boolean; backend?: string; error?: string; detail?: string }>; detail?: string; error?: string }>;
   pilotSwitchWorkspace?(payload: { target: number | "next" | "prev" }): Promise<{ ok: boolean; status?: string; backend?: string; workspace?: number; total?: number; verified?: boolean; detail?: string; error?: string }>;
   pilotTypeUnicode?(text: string): Promise<{ ok: boolean; chars?: number; error?: string }>;
   pilotHotkey?(combo: string): Promise<{ ok: boolean; combo?: string; error?: string }>;
@@ -1219,11 +1220,54 @@ export async function searchLocalFilesOnPc(opts: {
   return `[SUCCESS][desktop-local] Wyniki wyszukiwania „${opts.query}” w ${r.rootPath} (${matches.length}):\n${lines.join("\n")}${r.truncated ? "\n… osiągnięto limit wyników" : ""}`;
 }
 
+export const DESKTOP_WINDOW_ACTIONS = [
+  "focus", "move_monitor", "move_workspace", "minimize", "maximize", "restore",
+  "close", "fullscreen", "unfullscreen", "pin_top", "unpin_top",
+  "snap_left", "snap_right", "snap_top", "snap_bottom",
+  "snap_top_left", "snap_top_right", "snap_bottom_left", "snap_bottom_right",
+  "center", "move_resize", "show_desktop",
+] as const;
+export type DesktopWindowAction = (typeof DESKTOP_WINDOW_ACTIONS)[number];
+
+export const DESKTOP_WINDOW_LAYOUTS = ["side_by_side", "grid", "columns", "rows", "cascade", "focus", "spread_monitors"] as const;
+export type DesktopWindowLayout = (typeof DESKTOP_WINDOW_LAYOUTS)[number];
+
+const LEGACY_PILOT_WINDOW_ACTIONS = ["focus", "move_monitor", "move_workspace", "minimize", "maximize", "restore"];
+
+const WINDOW_ACTION_PL: Record<string, string> = {
+  focus: "fokus",
+  move_monitor: "przeniesiono na monitor",
+  move_workspace: "przeniesiono na obszar roboczy",
+  minimize: "zminimalizowano",
+  maximize: "zmaksymalizowano",
+  restore: "przywrócono",
+  close: "zamknięto",
+  fullscreen: "pełny ekran",
+  unfullscreen: "wyjście z pełnego ekranu",
+  pin_top: "zawsze na wierzchu",
+  unpin_top: "zdjęto „zawsze na wierzchu”",
+  snap_left: "lewa połowa ekranu",
+  snap_right: "prawa połowa ekranu",
+  snap_top: "górna połowa ekranu",
+  snap_bottom: "dolna połowa ekranu",
+  snap_top_left: "lewa górna ćwiartka",
+  snap_top_right: "prawa górna ćwiartka",
+  snap_bottom_left: "lewa dolna ćwiartka",
+  snap_bottom_right: "prawa dolna ćwiartka",
+  center: "wyśrodkowano",
+  move_resize: "nowa pozycja i rozmiar",
+  show_desktop: "pokazano pulpit",
+};
+
 export async function manageWindowOnPc(payload: {
-  action: "focus" | "move_monitor" | "move_workspace" | "minimize" | "maximize" | "restore";
+  action: DesktopWindowAction;
   query: string;
   monitor?: string | number;
   workspace?: number;
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
 }): Promise<string> {
   const d = desktop();
   if (!d) return NOT_DESKTOP;
@@ -1237,14 +1281,102 @@ export async function manageWindowOnPc(payload: {
   const r = await d
     .pilotManageWindow(payload)
     .catch((e) => ({ ok: false, status: "FAILED", error: String(e) }));
-  const rObj = r as { ok?: boolean; status?: string; backend?: string; verified?: boolean; window?: { title?: string }; detail?: string; error?: string };
+  const rObj = r as {
+    ok?: boolean;
+    status?: string;
+    backend?: string;
+    verified?: boolean;
+    window?: { title?: string };
+    rect?: { x: number; y: number; width: number; height: number };
+    minimized?: number;
+    detail?: string;
+    error?: string;
+  };
+  // Starsza wersja mostka Electron (sprzed 6.3.2) nie zna nowych akcji — zgłoś uczciwie, zamiast udawać sukces.
+  if (!rObj.ok && rObj.error === "err:unknown-action" && LEGACY_PILOT_WINDOW_ACTIONS.indexOf(payload.action) < 0) {
+    return `[UNAVAILABLE][desktop-local] Akcja „${payload.action}” wymaga JARVIS Desktop 6.3.2+ (zaktualizuj aplikację).`;
+  }
   if (rObj.ok) {
     const st = rObj.status || (rObj.verified ? "SUCCESS" : "UNVERIFIED");
-    return `[${st}][desktop-local] Akcja okna (${payload.action}) dla „${rObj.window?.title || payload.query}”${rObj.backend ? ` [${rObj.backend}]` : ""}.`;
+    const label = WINDOW_ACTION_PL[payload.action] || payload.action;
+    const target = payload.action === "show_desktop" ? "pulpit" : `„${rObj.window?.title || payload.query}”`;
+    const geo = rObj.rect ? ` → ${rObj.rect.width}×${rObj.rect.height} @ ${rObj.rect.x},${rObj.rect.y}` : "";
+    const extra = typeof rObj.minimized === "number" ? ` (zminimalizowano okien: ${rObj.minimized})` : "";
+    const note = rObj.detail && st !== "SUCCESS" ? ` ${rObj.detail}` : "";
+    return `[${st}][desktop-local] Akcja okna (${payload.action}: ${label}) dla ${target}${geo}${extra}${rObj.backend ? ` [${rObj.backend}]` : ""}.${note}`;
   }
   const errMsg = rObj.detail || formatPilotError(rObj.error);
   const st = rObj.status || (rObj.error && rObj.error.indexOf("wayland") >= 0 ? "UNAVAILABLE" : "FAILED");
   return `[${st}][desktop-local] ${errMsg}`;
+}
+
+/** Lista monitorów + obszarów roboczych + liczba okien (most `pilotMonitors` był wystawiony, ale nieużywany). */
+export async function listMonitorsOnPc(): Promise<string> {
+  const d = desktop();
+  if (!d) return NOT_DESKTOP;
+  if (!d.pilotMonitors) return "[UNAVAILABLE][desktop-local] Lista monitorów wymaga aktualnego mostka OMNI-PILOT.";
+  const r = await d.pilotMonitors().catch((e) => ({ ok: false as const, error: String(e) }));
+  const mons = "monitors" in r && Array.isArray(r.monitors) ? r.monitors : [];
+  if (!r.ok || !mons.length) {
+    return `[UNAVAILABLE][desktop-local] Nie udało się odczytać monitorów (${formatPilotError((r as { error?: string }).error)}).`;
+  }
+  const lines = mons.map(
+    (m) => `#${m.index}${m.primary ? " (główny)" : ""} ${m.name}: ${m.width}×${m.height} @ ${m.x},${m.y}`,
+  );
+  let wsLine = "";
+  let winLine = "";
+  if (d.contextSnapshot) {
+    const snap = await d.contextSnapshot().catch(() => null);
+    if (snap && snap.ok) {
+      if (snap.workspaceCount != null) {
+        wsLine = `Obszary robocze: ${snap.workspaceCount}${snap.activeWorkspace != null ? ` (aktywny #${Number(snap.activeWorkspace) + 1})` : ""}.`;
+      }
+      if (snap.windowsCount != null) winLine = `Otwarte okna: ${snap.windowsCount}${snap.activeWindow?.title ? ` · aktywne: „${snap.activeWindow.title}”` : ""}.`;
+    }
+  }
+  const backend = (r as { backend?: string }).backend;
+  return [
+    `[SUCCESS][desktop-local] Monitory (${mons.length})${backend ? ` [${backend}]` : ""}:`,
+    ...lines,
+    wsLine,
+    winLine,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+/** Układ wielu okien jednym poleceniem (side_by_side, grid, columns, rows, cascade, focus, spread_monitors). */
+export async function arrangeWindowsOnPc(payload: { layout: DesktopWindowLayout; queries: string[]; monitor?: number }): Promise<string> {
+  const d = desktop();
+  if (!d) return NOT_DESKTOP;
+  const queries = (payload.queries || []).map((q) => String(q || "").trim()).filter(Boolean);
+  if (!queries.length) return "[FAILED][desktop-local] Podaj okna do ułożenia, np. queries: ['firefox', 'terminal'].";
+  if (!d.pilotArrangeWindows) {
+    return "[UNAVAILABLE][desktop-local] Układanie wielu okien wymaga JARVIS Desktop 6.3.2+ (zaktualizuj aplikację).";
+  }
+  const r = await d
+    .pilotArrangeWindows({ layout: payload.layout, queries, monitor: payload.monitor })
+    .catch((e) => ({ ok: false, status: "FAILED", error: String(e) }));
+  const rObj = r as {
+    ok?: boolean;
+    status?: string;
+    arranged?: number;
+    verified?: number;
+    total?: number;
+    results?: Array<{ query: string; ok: boolean; status?: string; verified?: boolean; backend?: string; error?: string; detail?: string }>;
+    detail?: string;
+    error?: string;
+  };
+  const st = rObj.status || (rObj.ok ? "UNVERIFIED" : "FAILED");
+  const rows = (rObj.results || []).map(
+    (x) =>
+      `• ${x.query}: ${x.ok ? (x.verified ? "✅ zweryfikowano" : "⚠ wysłano (bez pełnej weryfikacji)") : `❌ ${x.detail || formatPilotError(x.error)}`}${x.backend ? ` [${x.backend}]` : ""}`,
+  );
+  if (!rObj.ok && !rows.length) return `[${st}][desktop-local] ${rObj.detail || formatPilotError(rObj.error)}`;
+  return [
+    `[${st}][desktop-local] Układ „${payload.layout}”: ułożono ${rObj.arranged ?? 0}/${rObj.total ?? queries.length} okien (zweryfikowano: ${rObj.verified ?? 0}).`,
+    ...rows,
+  ].join("\n");
 }
 
 export async function switchWorkspaceOnPc(target: number | "next" | "prev"): Promise<string> {

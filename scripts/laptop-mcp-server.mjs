@@ -221,16 +221,43 @@ const TOOLS = [
   },
   {
     name: "laptop_window_manage",
-    description: "Manage a window on X11 or Wayland (with JARVIS GNOME Bridge): 'focus', 'move_monitor', 'move_workspace', 'minimize', 'maximize', 'restore'.",
+    description: "Manage a window on X11 or Wayland (with JARVIS GNOME Bridge): focus, move_monitor, move_workspace, minimize, maximize, restore, close, fullscreen, unfullscreen, pin_top, unpin_top, snap_left/right/top/bottom and quarters, center, move_resize (x,y,width,height) or show_desktop. Returns verified geometry/state where possible.",
     inputSchema: {
       type: "object",
       properties: {
-        action: { type: "string", enum: ["focus", "move_monitor", "move_workspace", "minimize", "maximize", "restore"] },
+        action: {
+          type: "string",
+          enum: [
+            "focus", "move_monitor", "move_workspace", "minimize", "maximize", "restore",
+            "close", "fullscreen", "unfullscreen", "pin_top", "unpin_top",
+            "snap_left", "snap_right", "snap_top", "snap_bottom",
+            "snap_top_left", "snap_top_right", "snap_bottom_left", "snap_bottom_right",
+            "center", "move_resize", "show_desktop",
+          ],
+        },
         query: { type: "string" },
         monitor: { type: "number" },
         workspace: { type: "number" },
+        x: { type: "number" },
+        y: { type: "number" },
+        width: { type: "number" },
+        height: { type: "number" },
       },
-      required: ["action", "query"],
+      required: ["action"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "laptop_window_layout",
+    description: "Arrange several windows at once: side_by_side, grid, columns, rows, cascade, focus (one maximized, others minimized) or spread_monitors. Each window is verified separately.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        layout: { type: "string", enum: ["side_by_side", "grid", "columns", "rows", "cascade", "focus", "spread_monitors"] },
+        queries: { type: "array", items: { type: "string" }, description: "Window title fragments, e.g. ['firefox','terminal']" },
+        monitor: { type: "number" },
+      },
+      required: ["layout", "queries"],
       additionalProperties: false,
     },
   },
@@ -368,6 +395,8 @@ async function runToolCall(name, args = {}) {
       return await pilot.listMonitors();
     case "laptop_window_manage":
       return await pilot.manageWindow(args || {});
+    case "laptop_window_layout":
+      return await pilot.arrangeWindows(args || {});
     case "laptop_workspace_switch": {
       const raw = args.target;
       const parsed = raw === "next" || raw === "prev" ? raw : Number.isFinite(Number(raw)) ? Number(raw) : raw;

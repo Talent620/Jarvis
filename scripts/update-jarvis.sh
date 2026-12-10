@@ -63,6 +63,12 @@ if [ -x "$REPO_ROOT/scripts/jarvis-ubuntu-doctor.sh" ]; then
   "$REPO_ROOT/scripts/jarvis-ubuntu-doctor.sh" --check || true
 fi
 
+# Aktualizuj JARVIS GNOME Bridge (sterowanie oknami na Wayland) — tylko w przestrzeni użytkownika, best-effort.
+if command -v gnome-shell >/dev/null 2>&1 && [ -f "$REPO_ROOT/scripts/jarvis-gnome-bridge/install.sh" ]; then
+  echo "🪟 Aktualizuję JARVIS GNOME Bridge (okna, monitory, przyciąganie)..."
+  bash "$REPO_ROOT/scripts/jarvis-gnome-bridge/install.sh" || echo "ℹ Mostek GNOME pominięty — uruchom ręcznie: bash scripts/jarvis-gnome-bridge/install.sh"
+fi
+
 if [ "$STASHED" -eq 1 ]; then
   echo "ℹ Twoje poprzednie niezapisane zmiany są bezpieczne w: git stash list"
 fi

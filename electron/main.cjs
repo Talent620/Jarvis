@@ -1538,6 +1538,10 @@ function registerDesktopControl() {
     if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", error: "err:forbidden" };
     return pilot.manageWindow(payload || {});
   });
+  ipcMain.handle("jarvis:pilot-arrange-windows", (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", error: "err:forbidden" };
+    return pilot.arrangeWindows(payload || {});
+  });
   ipcMain.handle("jarvis:pilot-switch-workspace", (event, payload) => {
     if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", error: "err:forbidden" };
     return pilot.switchWorkspace(payload || {});
