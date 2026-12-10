@@ -1,35 +1,35 @@
-<!-- GENERATED: scripts/sync-project-state.mjs · sha256:fc6c4ecc602cc1168249d58863bafc7fad23cc70b651522f0c399edb640eeee3 · DO NOT EDIT -->
+<!-- GENERATED: scripts/sync-project-state.mjs · sha256:504e2de8eb8dc35b714ff68fbe3901dec0d83b0d9fa7e305ce380fcaaafbf11c · DO NOT EDIT -->
 # JARVIS — CURRENT STATE (generowany)
 
-> Wygenerowano 2026-12-10T19:00:01.881Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
+> Wygenerowano 2026-12-10T19:44:06.365Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
 > Statusy: PASS tylko z rzeczywistego uruchomienia dla bieżącego commita i drzewa; brak danych = UNKNOWN.
 
 ## Repozytorium
-- Commit `ef03b5b` na `feat/jarvis-total-desktop-control-v632` · zmiany w drzewie (poza project-memory): TAK
-- Zdalne: origin → github.com (https) · upstream: NONE
+- Commit `7ba2d37` na `main` · zmiany w drzewie (poza project-memory): TAK
+- Zdalne: origin → github.com (https) · upstream: origin/main
 - Projekt: jarvis-ai-assistant@6.3.2 · manifest JARVIS 6.3.2 (30 modułów, 200 narzędzi)
 
 ## Weryfikacja (rzeczywiste uruchomienia)
 | Check | Status | Commit | Kod | Kiedy | Szczegóły |
 |---|---|---|---|---|---|
-| secret-scan | **PASS** | ef03b5b | 0 | 2026-12-10T18:50:50.786Z | kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto. |
-| lint | **PASS** | ef03b5b | 0 | 2026-12-10T18:51:23.888Z | kod wyjścia 0 dla bieżącego stanu · ✖ 1 problem (0 errors, 1 warning) |
-| test | **PASS** | ef03b5b | 0 | 2026-12-10T18:59:50.550Z | kod wyjścia 0 dla bieżącego stanu · Test Files  443 passed (443) · Tests  3837 passed (3837) |
-| build | **PASS** | ef03b5b | 0 | 2026-12-10T18:52:24.488Z | kod wyjścia 0 dla bieżącego stanu · built in 19.82s |
-| apk | **PASS** | 5931ad5 | — | 2026-12-09T18:20:51.935Z | zielony build + asset .apk dla 5931ad5 (różnice tylko w project-memory/) · v6.3.0-autonomous-operator · jarvis-apex-v4.apk |
+| secret-scan | **PASS** | 7ba2d37 | 0 | 2026-12-10T19:34:30.635Z | kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto. |
+| lint | **PASS** | 7ba2d37 | 0 | 2026-12-10T19:35:11.406Z | kod wyjścia 0 dla bieżącego stanu · ✖ 1 problem (0 errors, 1 warning) |
+| test | **PASS** | 7ba2d37 | 0 | 2026-12-10T19:44:06.319Z | kod wyjścia 0 dla bieżącego stanu · Test Files  443 passed (443) · Tests  3837 passed (3837) |
+| build | **PASS** | 7ba2d37 | 0 | 2026-12-10T19:36:19.747Z | kod wyjścia 0 dla bieżącego stanu · built in 21.82s |
+| apk | **PASS** | 7ba2d37 | — | 2026-12-10T19:34:27.932Z | zielony build + asset .apk dla HEAD · v6.3.2-total-desktop-control · jarvis-apex-v4.apk |
 
 ## Główne moduły (pliki śledzone)
-`tests` 448 · `src/lib` 383 · `project-memory` 140 · `src/components` 100 · `android` 65 · `docs` 52 · `scripts` 43 · `electron` 33 · `(root)` 29 · `ios` 15 · `live-voice` 14 · `forge` 13
+`tests` 449 · `src/lib` 383 · `project-memory` 141 · `src/components` 100 · `android` 65 · `docs` 52 · `scripts` 43 · `electron` 33 · `(root)` 29 · `ios` 15 · `live-voice` 14 · `forge` 13
 
 ## Workflowy CI
 `android-v2.yml` (workflow_dispatch/push) · `android.yml` (push/workflow_dispatch) · `deploy-modal.yml` (workflow_dispatch) · `ios.yml` (workflow_dispatch/push) · `ollama-exe.yml` (workflow_dispatch/push) · `release.yml` (workflow_dispatch/push) · `sd-exe.yml` (workflow_dispatch/push) · `test.yml` (push/pull_request/workflow_dispatch) · `ubuntu.yml` (workflow_dispatch/pull_request/push) · `windows.yml` (workflow_dispatch/push)
 
 ## Ostatnie commity
+- `7ba2d37` Merge pull request #28 from Talent620/feat/jarvis-total-desktop-control-v632
+- `6e8b1aa` feat(desktop-v6.3.2): total window control, multi-window layouts, monitors & GNOME Bridge v2
 - `ef03b5b` chore(memory): sync project-memory after v6.3.1 full unlock & showcase merge
 - `5931ad5` Merge pull request #27 from Talent620/feat/jarvis-full-unlock-showcase-v631
 - `3118fbb` feat(unlock): 100% owner autonomy, universal tool bridge & Tryb Popisowy (Showcase Demo)
-- `a75adf1` chore(memory): record v6.3.0 APK & release verification state
-- `018f671` Merge pull request #26 from Talent620/feat/jarvis-operator-autonomy-v62
 
 ## Otwarte sprawy z istniejącej dokumentacji (21)
 - K4. Dodać bootstrap Ubuntu — `docs/JARVIS_REPAIR_PLAN.md:43`

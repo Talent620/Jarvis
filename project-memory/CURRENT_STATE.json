@@ -1,52 +1,25 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-10T19:00:01.881Z",
+  "generatedAt": "2026-12-10T19:44:06.365Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "ef03b5b7bec191e5175ee263567c1d9294050cfa",
-    "shortCommit": "ef03b5b",
-    "branch": "feat/jarvis-total-desktop-control-v632",
+    "commit": "7ba2d37e6840a4e8e3c26cbe866e293dfbbdfa04",
+    "shortCommit": "7ba2d37",
+    "branch": "main",
     "dirty": true,
     "changes": [
-      "M .github/workflows/android-v2.yml",
-      " M .github/workflows/ubuntu.yml",
-      " M CHANGELOG.md",
-      " M electron-builder.json",
-      " M electron/desktop-doctor.cjs",
-      " M electron/desktop-pilot.cjs",
-      " M electron/linux-system.cjs",
-      " M electron/main.cjs",
-      " M electron/preload.cjs",
-      " M package.json",
-      " M project-memory/CURRENT_STATE.json",
+      "M project-memory/CURRENT_STATE.json",
       " M project-memory/CURRENT_STATE.md",
+      " M project-memory/reports/apk.json",
       " M project-memory/reports/build.json",
       " M project-memory/reports/lint.json",
       " M project-memory/reports/secret-scan.json",
       " M project-memory/reports/test.json",
-      " M scripts/install-ubuntu-ready.sh",
-      " M scripts/jarvis-gnome-bridge/README.md",
-      " M scripts/jarvis-gnome-bridge/extension.js",
-      " M scripts/jarvis-gnome-bridge/metadata.json",
-      " M scripts/laptop-mcp-server.mjs",
-      " M scripts/update-jarvis.sh",
-      " M src/lib/brain.ts",
-      " M src/lib/capabilityRegistry.ts",
-      " M src/lib/changelog.ts",
-      " M src/lib/desktop.ts",
-      " M src/lib/liveVoice.ts",
-      " M src/lib/permissions.ts",
-      " M src/lib/selfManifest.ts",
-      " M src/lib/toolSelector.ts",
-      " M src/lib/tools.ts",
-      " M tests/productionStage3Integration.test.ts",
       "?? .jarvis/logs/mcp.jsonl",
-      "?? JARVIS_V6_DEPLOYMENT_REPORT.md",
-      "?? project-memory/events/20261210T190001598Z-antigravity-jarvis-total-desktop-control-v632.json",
-      "?? tests/jarvisV632TotalDesktopControl.test.ts"
+      "?? JARVIS_V6_DEPLOYMENT_REPORT.md"
     ],
-    "worktreeFingerprint": "a5462a71fbd0bc16979e705a20ae6de41e8714cbc2f0188c3bfcaad9d7ec7a69"
+    "worktreeFingerprint": "8e36956b76aa29b18019383ada2aebbadc7f86901a5c7efffd97421b496050e7"
   },
   "repository": {
     "status": "OK",
@@ -58,8 +31,13 @@
         "protocol": "https"
       }
     ],
-    "upstream": "NONE",
-    "aheadBehind": "UNKNOWN"
+    "upstream": "origin/main",
+    "aheadBehind": {
+      "upstream": "origin/main",
+      "ahead": 0,
+      "behind": 0,
+      "note": "względem ostatniego lokalnego fetch"
+    }
   },
   "project": {
     "name": "jarvis-ai-assistant",
@@ -68,7 +46,7 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 448
+      "files": 449
     },
     {
       "dir": "src/lib",
@@ -76,7 +54,7 @@
     },
     {
       "dir": "project-memory",
-      "files": 140
+      "files": 141
     },
     {
       "dir": "src/components",
@@ -577,6 +555,16 @@
   ],
   "recentCommits": [
     {
+      "hash": "7ba2d37",
+      "date": "2026-12-10T20:04:31+01:00",
+      "subject": "Merge pull request #28 from Talent620/feat/jarvis-total-desktop-control-v632"
+    },
+    {
+      "hash": "6e8b1aa",
+      "date": "2026-12-10T19:00:08Z",
+      "subject": "feat(desktop-v6.3.2): total window control, multi-window layouts, monitors & GNOME Bridge v2"
+    },
+    {
       "hash": "ef03b5b",
       "date": "2026-12-09T18:30:04Z",
       "subject": "chore(memory): sync project-memory after v6.3.1 full unlock & showcase merge"
@@ -615,25 +603,15 @@
       "hash": "3ce02ea",
       "date": "2026-12-09T13:12:40Z",
       "subject": "feat(autonomy): add tmux, Smart Clipboard, Context Engine, Event Engine, MissionManager, WorkflowRecorder, MCP Catalog & Operator Deck"
-    },
-    {
-      "hash": "b7fd622",
-      "date": "2026-12-09T12:44:29Z",
-      "subject": "fix: harden Ubuntu desktop autonomy, channel isolation, kgx/XDG files, Wayland bridge & Ollama recovery"
-    },
-    {
-      "hash": "cbc9ab2",
-      "date": "2026-12-09T08:45:41+01:00",
-      "subject": "Merge pull request #24 from Talent620/feat/jarvis-dual-cortex-qwen"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-10T18:50:50.786Z",
-      "commit": "ef03b5b7bec191e5175ee263567c1d9294050cfa",
-      "logPath": "project-memory/reports/logs/secret-scan-20261210T185049Z.log",
+      "finishedAt": "2026-12-10T19:34:30.635Z",
+      "commit": "7ba2d37e6840a4e8e3c26cbe866e293dfbbdfa04",
+      "logPath": "project-memory/reports/logs/secret-scan-20261210T193428Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
@@ -644,9 +622,9 @@
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-10T18:51:23.888Z",
-      "commit": "ef03b5b7bec191e5175ee263567c1d9294050cfa",
-      "logPath": "project-memory/reports/logs/lint-20261210T185050Z.log",
+      "finishedAt": "2026-12-10T19:35:11.406Z",
+      "commit": "7ba2d37e6840a4e8e3c26cbe866e293dfbbdfa04",
+      "logPath": "project-memory/reports/logs/lint-20261210T193430Z.log",
       "summary": {
         "problems": "✖ 1 problem (0 errors, 1 warning)"
       },
@@ -657,9 +635,9 @@
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-10T18:59:50.550Z",
-      "commit": "ef03b5b7bec191e5175ee263567c1d9294050cfa",
-      "logPath": "project-memory/reports/logs/test-20261210T185232Z.log",
+      "finishedAt": "2026-12-10T19:44:06.319Z",
+      "commit": "7ba2d37e6840a4e8e3c26cbe866e293dfbbdfa04",
+      "logPath": "project-memory/reports/logs/test-20261210T193627Z.log",
       "summary": {
         "testFiles": "Test Files  443 passed (443)",
         "tests": "Tests  3837 passed (3837)"
@@ -671,11 +649,11 @@
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-10T18:52:24.488Z",
-      "commit": "ef03b5b7bec191e5175ee263567c1d9294050cfa",
-      "logPath": "project-memory/reports/logs/build-20261210T185123Z.log",
+      "finishedAt": "2026-12-10T19:36:19.747Z",
+      "commit": "7ba2d37e6840a4e8e3c26cbe866e293dfbbdfa04",
+      "logPath": "project-memory/reports/logs/build-20261210T193511Z.log",
       "summary": {
-        "built": "built in 19.82s"
+        "built": "built in 21.82s"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -683,21 +661,21 @@
     }
   },
   "apk": {
-    "releaseTag": "v6.3.0-autonomous-operator",
-    "releaseUrl": "https://github.com/Talent620/Jarvis/releases/tag/v6.3.0-autonomous-operator",
+    "releaseTag": "v6.3.2-total-desktop-control",
+    "releaseUrl": "https://github.com/Talent620/Jarvis/releases/tag/v6.3.2-total-desktop-control",
     "assets": [
       {
         "name": "jarvis-apex-v4.apk",
-        "size": 9495914,
-        "url": "https://github.com/Talent620/Jarvis/releases/download/v6.3.0-autonomous-operator/jarvis-apex-v4.apk",
-        "digest": "sha256:fa1d280acf78f3b36580b521b11d891562fb7f1169656fa6ee7cf01527ff34ff"
+        "size": 9500010,
+        "url": "https://github.com/Talent620/Jarvis/releases/download/v6.3.2-total-desktop-control/jarvis-apex-v4.apk",
+        "digest": "sha256:d319b1dfe16257931560814e761b827bb9ec7454604995dff0b3124d28213458"
       }
     ],
-    "runId": 48371758867,
-    "runSha": "5931ad5d0e293a4b1ae050d686ad89a7715c10ef",
-    "checkedAt": "2026-12-09T18:20:51.935Z",
+    "runId": 48623831381,
+    "runSha": "7ba2d37e6840a4e8e3c26cbe866e293dfbbdfa04",
+    "checkedAt": "2026-12-10T19:34:27.932Z",
     "status": "PASS",
-    "reason": "zielony build + asset .apk dla 5931ad5 (różnice tylko w project-memory/)"
+    "reason": "zielony build + asset .apk dla HEAD"
   },
   "openItems": [
     {
@@ -1034,5 +1012,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "753c2cba626607bec5977b4a08223b97d22745d228c0b692d54172db23c49a40"
+  "integrity": "8c9ff46bb3436035e345a99e3db82069855db4df199b057ac984d578bdd2d114"
 }
