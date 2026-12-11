@@ -39,6 +39,7 @@ const GROUP_TOOLS: Record<string, string[]> = {
     "list_scenes", "navigate_to", "open_service", "open_url", "run_automation", "live_vision",
     "mission_status", "mission_why", "mission_demo", "mission_undo",
   ],
+  browser: ["browser_status", "browser_tabs_list", "browser_gemini_status", "browser_tab_switch", "browser_tab_open"],
   desktop: [
     "desktop_launch_app", "desktop_open", "desktop_power", "desktop_volume", "desktop_media",
     "desktop_active_window", "desktop_click", "desktop_type", "desktop_hotkey",
@@ -99,6 +100,7 @@ const GROUP_KEYWORDS: Record<string, string[]> = {
   memory: ["zapamiętaj", "zapamietaj", "pamięć", "pamiec", "zapomnij", "wiem o", "co wiesz", "fakt o"],
   productivity: ["zadani", "todo", "notat", "przypomnij", "przypomnien", "lista zakup", "zakup", "dziennik", "fiszk", "minutnik", "stoper", "timer", "licznik", "checklist", "pomodoro"],
   device: ["zadzwoń", "zadzwon", "dzwoń", "dzwon", "sms", "nawiguj", "trasa", "dojazd", "scen", "dom", "światł", "swiatl", "automatyzacj", "otwórz aplikacj", "otworz aplikacj", "sztafet", "misj", "pokaż jarvisowi", "popatrz na"],
+  browser: ["gemini", "kart", "zakładk", "zaklad", "przeglądark", "przegladark", "chrome", "firefox", "brave", "chromium", "generuje", "karta"],
   desktop: [
     "komputer", "pulpit", "pulpic", "linux", "desktop", "głośność", "glosnosc", "uruchom", "otwórz aplikacj", "otworz aplikacj",
     "przeglądark", "przegladark", "stan systemu", "wciśnij", "wcisnij",

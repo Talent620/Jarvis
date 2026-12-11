@@ -212,7 +212,7 @@ export async function evaluateCapabilitiesSnapshot(
       detail: ctx.browser.connected
         ? `Połączona karta: ${ctx.browser.activeTitle || ctx.browser.activeUrl || "aktywna"}`
         : "Wyszukiwarka web + bezpieczny odczyt publicznych stron bez wykonywania skryptów.",
-      tools: ["web_research", "operator_research_report", "system_browser_read_public", "desktop_open"],
+      tools: ["web_research", "operator_research_report", "system_browser_read_public", "desktop_open", "browser_status", "browser_tabs_list", "browser_gemini_status", "browser_tab_switch", "browser_tab_open"],
     },
     {
       id: "ai_brains",

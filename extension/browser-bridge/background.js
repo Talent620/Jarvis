@@ -11,6 +11,10 @@ let timer = null;
 const setStatus = (status) => api.storage.local.set({ status, statusAt: Date.now() });
 const send = (m) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); };
 
+function safeUrl(u) {
+  try { const x = new URL(String(u ?? "")); return x.origin + x.pathname; } catch { return ""; }
+}
+
 async function activeTab() {
   const [t] = await api.tabs.query({ active: true, lastFocusedWindow: true });
   return t ?? null;
@@ -78,6 +82,27 @@ async function handle(m) {
       await api.tabs.update(t.id, { url });
       await loaded;
       data = { tabId: t.id };
+    } else if (m.method === "tabs.list") {
+      // Only metadata (id, window, active, host+path, title); query strings and fragments are dropped.
+      const all = await api.tabs.query({});
+      data = all.slice(0, 80).map((t) => ({ tabId: t.id, windowId: t.windowId, active: !!t.active, url: safeUrl(t.url), title: String(t.title ?? "").slice(0, 160) }));
+    } else if (m.method === "tab.activate") {
+      const id = Number(m.params?.tabId);
+      if (!Number.isInteger(id)) throw new Error("tabId required");
+      const t = await api.tabs.update(id, { active: true });
+      if (t?.windowId != null) await api.windows.update(t.windowId, { focused: true });
+      data = { tabId: id, active: !!t?.active };
+    } else if (m.method === "tab.open") {
+      const url = String(m.params?.url ?? "");
+      if (!/^https?:\/\//i.test(url)) throw new Error("only http and https addresses are allowed");
+      const t = await api.tabs.create({ url, active: true });
+      data = { tabId: t.id };
+    } else if (m.method === "gemini.state") {
+      const id = Number(m.params?.tabId);
+      if (!Number.isInteger(id)) throw new Error("tabId required");
+      const t = await api.tabs.get(id);
+      if (!/^https:\/\/gemini\.google\.com\//.test(t.url ?? "")) throw new Error("not a Gemini tab");
+      data = await api.tabs.sendMessage(id, { type: "gemini.state" });
     } else if (m.method === "page.selection" || m.method === "page.copySelection") {
       const t = await activeTab();
       if (!t) throw new Error("no active tab");

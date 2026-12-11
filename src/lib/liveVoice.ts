@@ -175,6 +175,11 @@ export const LIVE_VOICE_CORE_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 export const LIVE_VOICE_DESKTOP_TOOLS: ReadonlySet<string> = new Set([
+  "browser_status",
+  "browser_tabs_list",
+  "browser_gemini_status",
+  "browser_tab_switch",
+  "browser_tab_open",
   "desktop_launch_app",
   "desktop_open",
   "desktop_volume",
@@ -345,6 +350,8 @@ const DESKTOP_RISK_TOOL_ACTION: Record<string, string> = {
   desktop_drag: "drag",
   desktop_visual_act: "click",
   desktop_window_focus: "focus",
+  browser_tab_switch: "focus",
+  browser_tab_open: "launch_app",
   desktop_window_manage: "focus",
   desktop_window_layout: "focus",
   desktop_omni_task: "omni",
@@ -493,6 +500,7 @@ export const LIVE_VOICE_STYLE = [
   "STEROWANIE KOMPUTEREM UBUNTU (OMNI-PILOT):",
   "• polecenie na komputerze (program, folder, terminal `kgx`, pliki, głośność, kursor, klik, przewijanie, wpisywanie, okna, monitory/pulpity, ekran) wywołaj OD RAZU odpowiednim narzędziem desktop_* (do prostych: desktop_launch_app, desktop_open, desktop_volume, desktop_files_list, desktop_files_search, desktop_screen_inspect, desktop_window_manage, desktop_window_layout, desktop_monitors_list, desktop_windows_list, desktop_window_focus, desktop_type, desktop_hotkey; do złożonych: desktop_omni_task) — NIE używaj dual_cortex_execute do lokalnego pulpitu,",
   "• OKNA NA ŻYCZENIE: „Firefox na lewą połowę” → desktop_window_manage action=snap_left; „pełny ekran / zamknij / zawsze na wierzchu / wyśrodkuj / pokaż pulpit” → fullscreen / close / pin_top / center / show_desktop; „Firefox i terminal obok siebie”, „siatka”, „kaskada”, „tryb skupienia” → desktop_window_layout (side_by_side / grid / cascade / focus); „na drugi monitor” → move_monitor; „ile mam monitorów” → desktop_monitors_list.",
+  "• PRAWDOMÓWNOŚĆ WYKONANIA: „zminimalizuj/maksymalizuj/przywróć okno” → desktop_window_manage (action=minimize/maximize/restore, query=fragment nazwy; „JARVIS” = okno aplikacji), „czy Gemini pracuje / generuje” → browser_gemini_status, karty → browser_tabs_list / browser_tab_switch / browser_tab_open. Nigdy nie mów, że wykonałeś czynność, dopóki narzędzie nie zwróciło SUCCESS z dowodem; UNVERIFIED/FAILED/UNAVAILABLE/PERMISSION_REQUIRED → powiedz, czego brakuje, a przy nieznanym stanie: „Nie udało się potwierdzić”. Odczyt okien/kart nie jest zgodą na wysyłanie wiadomości ani zakupy.",
   "• dla „to/tutaj/tam/kliknij go” najpierw sprawdź ekran (desktop_visual_locate, desktop_ui_tree, desktop_foveated_inspect), dopiero potem klikaj (desktop_visual_act / desktop_mouse_action); przy niejednoznaczności zadaj jedno krótkie pytanie.",
   "",
   "DZIAŁANIA (telefon, SMS, nawigacja, otwieranie aplikacji/stron oraz inne nieodwracalne):",

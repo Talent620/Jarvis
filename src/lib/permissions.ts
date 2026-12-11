@@ -372,7 +372,7 @@ const RISK: Record<string, Risk> = {
   desktop_volume: "outbound", desktop_media: "outbound", desktop_type: "outbound", desktop_hotkey: "outbound",
   desktop_click: "outbound", desktop_active_window: "outbound", system_browser_read_public: "outbound",
   // OMNI-PILOT & Frontier + SYMBIONT Ghost AR / Foveated Perception
-  desktop_windows_list: "read", desktop_visual_locate: "read",
+  desktop_windows_list: "read", browser_status: "read", browser_tabs_list: "read", browser_gemini_status: "read", browser_tab_switch: "outbound", browser_tab_open: "outbound", desktop_visual_locate: "read",
   desktop_ui_tree: "read", desktop_diagnose: "read", desktop_sentinel_stop: "read",
   desktop_foveated_inspect: "read",
   desktop_files_list: "read", desktop_files_search: "read", desktop_screen_inspect: "read",
