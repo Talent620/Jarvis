@@ -27,6 +27,7 @@ import {
   validatePromoBudgetSpec,
   verifyModalPromoStatus,
 } from "./budget.mjs";
+import { shortHash } from "./security.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MODAL_BRIDGE_SCRIPT = path.join(__dirname, "modal-bridge.py");
@@ -34,6 +35,30 @@ const MODAL_BRIDGE_SCRIPT = path.join(__dirname, "modal-bridge.py");
 /** Usuń bloki rozumowania `<think>...</think>` emitowane przez modele Qwen3 / DeepSeek-R1 przed parsowaniem JSON/narzędzi. */
 export function stripThinkingTags(text) {
   return String(text || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+}
+
+/** Rozbij pulę kluczy API (oddzielonych przecinkiem, średnikiem lub nową linią) bez duplikatów. */
+export function parseApiKeyPool(raw) {
+  if (Array.isArray(raw)) {
+    const out = [];
+    for (const item of raw) {
+      for (const k of parseApiKeyPool(item)) {
+        if (!out.includes(k)) out.push(k);
+      }
+    }
+    return out;
+  }
+  if (typeof raw !== "string" || !raw.trim()) return [];
+  const seen = new Set();
+  const out = [];
+  for (const part of raw.split(/[,;\r\n]+/)) {
+    const k = part.trim();
+    if (k && !seen.has(k)) {
+      seen.add(k);
+      out.push(k);
+    }
+  }
+  return out;
 }
 
 /** @typedef {"local" | "free_api" | "promo_credit" | "paid"} CostTier */
@@ -65,9 +90,9 @@ export const FORGE_PROVIDERS = {
     costTier: "free_api",
     protocol: "gemini",
     endpoint: "https://generativelanguage.googleapis.com/v1beta",
-    envKeys: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+    envKeys: ["GEMINI_API_KEY", "GEMINI_API_KEYS", "GOOGLE_API_KEY"],
     requiresKey: true,
-    limitsNote: "~10–15 RPM, 250–1500 RPD (Flash / Flash-Lite), reset północ PT, bez karty.",
+    limitsNote: "~10–15 RPM, 250–1500 RPD (Flash / Flash-Lite), obsługa puli kluczy GEMINI_API_KEYS.",
     privacyNote: "W darmowym tierze Google może używać promptów do ulepszania usług — Forge redaguje sekrety.",
     contextChars: 120_000,
     roleModels: {
@@ -1209,28 +1234,116 @@ export function createProviderPool({
   memory = null,
   customProviders = {},
   enableModalBridge = false,
+  allowFreeColabT4 = false,
   modalBillingVerifier = verifyModalPromoStatus,
   transientCooldownMs = 30_000,
 } = {}) {
   const hardware = detectHardwareProfile();
   const registry = { ...FORGE_PROVIDERS, ...customProviders };
   const cooldownUntil = new Map(); // providerId -> timestamp
+  const geminiKeyCooldowns = new Map(); // modelId:keyFingerprint -> timestamp
+  const geminiCooldownKey = (modelId, apiKey) => `${modelId}:${shortHash(apiKey, 16)}`;
   const authBlocked = new Set();
   const modalBridge = createModalBridgeSession();
+  const freeColabEnabled = Boolean(allowFreeColabT4 || env?.JARVIS_COLAB_FREE_TIER === "1");
+  const maxFreeColabCalls = Math.max(1, Number(env?.JARVIS_COLAB_FREE_MAX_CALLS) || 40);
+  let freeColabCallsUsed = 0;
   let ollamaProbeCache = { checkedAt: 0, online: false, models: [], url: ollamaUrl || env.OLLAMA_URL || "http://127.0.0.1:11434" };
   let modalStatusCache = { checkedAt: 0, result: null };
 
-  function resolveKey(spec, overrideKeys = {}) {
-    if (!spec.requiresKey) return "local";
-    const direct = overrideKeys?.[spec.id];
-    if (typeof direct === "string" && direct.trim()) return direct.trim();
-    const init = runtimeKeys?.[spec.id];
-    if (typeof init === "string" && init.trim()) return init.trim();
-    for (const envName of spec.envKeys || []) {
-      const v = env?.[envName];
-      if (typeof v === "string" && v.trim()) return v.trim();
+  function effectiveSpecForPolicy(spec) {
+    if (!spec) return spec;
+    if (spec.id === "colab" && freeColabEnabled) {
+      return {
+        ...spec,
+        costTier: "free_api",
+        limitsNote: `Darmowy tryb Colab T4 (0 USD, limit bezpieczeństwa ${maxFreeColabCalls} wywołań/sesję).`,
+      };
     }
-    return "";
+    return spec;
+  }
+
+  function resolveKeyPool(spec, overrideKeys = {}) {
+    if (!spec.requiresKey) return ["local"];
+    const pool = [];
+    const seen = new Set();
+    const pushRaw = (val) => {
+      for (const k of parseApiKeyPool(val)) {
+        if (!seen.has(k)) {
+          seen.add(k);
+          pool.push(k);
+        }
+      }
+    };
+    pushRaw(overrideKeys?.[spec.id]);
+    pushRaw(runtimeKeys?.[spec.id]);
+    for (const envName of spec.envKeys || []) {
+      pushRaw(env?.[envName]);
+    }
+    return pool;
+  }
+
+  function resolveKey(spec, overrideKeys = {}) {
+    const pool = resolveKeyPool(spec, overrideKeys);
+    if (!pool.length) return "";
+    if (spec.id !== "gemini") return pool[0];
+    const now = Date.now();
+    const primaryModel = spec.roleModels?.developer || "gemini-2.5-flash";
+    const healthyPrimary = pool.find((k) => (geminiKeyCooldowns.get(geminiCooldownKey(primaryModel, k)) || 0) <= now);
+    if (healthyPrimary) return healthyPrimary;
+    return pool.find((k) => (geminiKeyCooldowns.get(geminiCooldownKey("gemini-2.5-flash-lite", k)) || 0) <= now) || "";
+  }
+
+  function sanitizeGeminiUrl(raw) {
+    if (!raw || typeof raw !== "string") return "";
+    try {
+      const u = new URL(raw.trim());
+      const host = u.hostname.toLowerCase();
+      if (u.protocol === "https:" && host === "generativelanguage.googleapis.com") return raw.trim();
+      if ((u.protocol === "http:" || u.protocol === "https:") && ["127.0.0.1", "localhost", "[::1]"].includes(host)) {
+        return raw.trim();
+      }
+      return "";
+    } catch {
+      return "";
+    }
+  }
+
+  function isRateLimitErr(err) {
+    const st = Number(err?.status || 0);
+    if (st === 429) return true;
+    return /RESOURCE_EXHAUSTED|rate limit|quota/i.test(String(err?.message || ""));
+  }
+
+  async function invokeGeminiWithRotation(cand, { overrideKeys = {}, system, messages, tools, signal }) {
+    const pool = resolveKeyPool(cand.spec, overrideKeys);
+    if (!pool.length) throw new Error("Brak klucza Gemini API.");
+    const models = cand.model === "gemini-2.5-flash-lite"
+      ? ["gemini-2.5-flash-lite"]
+      : [cand.model, "gemini-2.5-flash-lite"];
+    let lastErr = null;
+    for (let mIdx = 0; mIdx < models.length; mIdx += 1) {
+      const modelId = models[mIdx];
+      const now = Date.now();
+      const healthy = pool.filter((k) => (geminiKeyCooldowns.get(geminiCooldownKey(modelId, k)) || 0) <= now);
+      for (const apiKey of healthy) {
+        if (!apiKey) continue;
+        try {
+          const reply = await callGeminiProtocol({ endpoint: cand.endpoint, apiKey, model: modelId, system, messages, tools, signal });
+          return { reply, model: modelId };
+        } catch (err) {
+          lastErr = err;
+          if (signal?.aborted) throw err;
+          if (isRateLimitErr(err)) {
+            geminiKeyCooldowns.set(geminiCooldownKey(modelId, apiKey), Date.now() + parseRetryAfterMs(err?.retryAfter));
+          }
+          if (!isRateLimitErr(err) && Number(err?.status || 0) !== 401 && Number(err?.status || 0) !== 403) {
+            throw err;
+          }
+        }
+      }
+    }
+    throw lastErr || new Error("Błąd Gemini API (429)");
   }
 
   function sanitizeOllamaUrl(raw) {
@@ -1282,6 +1395,9 @@ export function createProviderPool({
       const candidate = sanitizeOllamaUrl(overrideKeys?.ollamaUrl) || sanitizeOllamaUrl(ollamaProbeCache.url) || spec.endpoint;
       return candidate.replace(/\/+$/, "");
     }
+    if (spec.id === "gemini") {
+      return sanitizeGeminiUrl(overrideKeys?.geminiUrl || runtimeKeys?.geminiUrl || env?.GEMINI_API_BASE_URL) || spec.endpoint;
+    }
     if (spec.id === "cloudflare") {
       const acc = overrideKeys?.cloudflareAccountId
         || runtimeKeys?.cloudflareAccountId
@@ -1301,6 +1417,15 @@ export function createProviderPool({
 
   async function enforceColabBudget(endpoint, apiKey) {
     const maxCu = Number(env?.JARVIS_COLAB_MAX_CU);
+    if (freeColabEnabled && (!Number.isFinite(maxCu) || maxCu <= 0)) {
+      if (freeColabCallsUsed >= maxFreeColabCalls) {
+        const err = new Error(`Osiągnięto limit darmowej sesji Colab T4 (${maxFreeColabCalls} wywołań).`);
+        err.code = "COLAB_FREE_SESSION_LIMIT";
+        throw err;
+      }
+      freeColabCallsUsed += 1;
+      return;
+    }
     if (!Number.isFinite(maxCu) || maxCu <= 0) {
       const err = new Error("Colab GPU zablokowany: ustaw jawny limit JARVIS_COLAB_MAX_CU (CU) przed użyciem.");
       err.code = "COLAB_CU_BUDGET_REQUIRED";
@@ -1373,14 +1498,24 @@ export function createProviderPool({
     const ollamaState = probeLocal ? await probeOllama(false, overrideKeys?.ollamaUrl) : ollamaProbeCache;
     const modalBridgeState = (enableModalBridge || env?.FORGE_MODAL_BRIDGE) ? probeModal(false) : null;
 
-    return Object.values(registry).map((spec) => {
+    return Object.values(registry).map((rawSpec) => {
+      const spec = effectiveSpecForPolicy(rawSpec);
+      const keyPool = resolveKeyPool(spec, overrideKeys);
       const key = resolveKey(spec, overrideKeys);
       const endpoint = resolveEndpoint(spec, overrideKeys);
       const defaultModel = spec.id === "ollama"
         ? (pickBestLocalOllamaModel(ollamaState.models, "developer", hardware) || spec.roleModels.developer)
         : spec.roleModels.developer;
       const policyCheck = isAllowedByCostPolicy(spec, defaultModel, costPolicy, { promoBudget, promoGovernor });
-      const cooledMs = Math.max(0, (cooldownUntil.get(spec.id) || 0) - Date.now());
+      let cooledMs = Math.max(0, (cooldownUntil.get(spec.id) || 0) - Date.now());
+      if (spec.id === "gemini" && keyPool.length > 0 && !key && cooledMs === 0) {
+        const modelsToCheck = [spec.roleModels?.developer || "gemini-2.5-flash", "gemini-2.5-flash-lite"];
+        const minKeyExpiry = keyPool.reduce((min, k) => {
+          const perKey = modelsToCheck.reduce((m, mod) => Math.max(m, geminiKeyCooldowns.get(geminiCooldownKey(mod, k)) || 0), 0);
+          return Math.min(min, perKey || Infinity);
+        }, Infinity);
+        if (Number.isFinite(minKeyExpiry)) cooledMs = Math.max(0, minKeyExpiry - Date.now());
+      }
       const usingModalBridge = spec.id === "modal" && (!key || !endpoint) && Boolean(modalBridgeState?.available);
 
       let status = "ready";
@@ -1395,9 +1530,9 @@ export function createProviderPool({
       } else if (usingModalBridge) {
         if (!policyCheck.ok) { status = "blocked_by_policy"; statusReason = policyCheck.reason; }
         else { status = "ready"; statusReason = `Modal Bridge (${modalBridgeState.profile}, Billed $0.00, kredyty promocyjne pod budżetem)`; }
-      } else if (!key || !endpoint) {
+      } else if ((keyPool.length === 0 && !key) || !endpoint) {
         status = "not_configured";
-        statusReason = !key ? `Brak klucza API (${(spec.envKeys || []).join(" / ") || "ustawienia"})` : "Brak adresu/Account ID";
+        statusReason = !keyPool.length ? `Brak klucza API (${(spec.envKeys || []).join(" / ") || "ustawienia"})` : "Brak adresu/Account ID";
       } else if (authBlocked.has(spec.id)) {
         status = "auth_error";
         statusReason = "Klucz odrzucony (401/403)";
@@ -1407,6 +1542,8 @@ export function createProviderPool({
       } else if (cooledMs > 0) {
         status = "cooldown";
         statusReason = `Limit 429 — ponowna próba za ${Math.ceil(cooledMs / 1000)} s`;
+      } else if (spec.id === "gemini" && keyPool.length > 1) {
+        statusReason = `Gotowy do pracy (pula kluczy AI Studio: ${keyPool.length} + kaskada Flash → Flash-Lite)`;
       }
 
       const devScore = activeMemory ? activeMemory.getModelScore(spec.id, defaultModel, "developer") : null;
@@ -1425,6 +1562,7 @@ export function createProviderPool({
         limitsNote: spec.limitsNote,
         privacyNote: spec.privacyNote,
         learnedScore: devScore,
+        ...(spec.id === "gemini" ? { keyPoolSize: keyPool.length } : {}),
         ...(spec.id === "ollama" ? { installedModels: ollamaState.models } : {}),
       };
     });
@@ -1454,7 +1592,8 @@ export function createProviderPool({
     const now = Date.now();
     const candidates = [];
 
-    for (const spec of Object.values(registry)) {
+    for (const rawSpec of Object.values(registry)) {
+      const spec = effectiveSpecForPolicy(rawSpec);
       if (exclude.has(spec.id)) continue;
       if (authBlocked.has(spec.id)) continue;
       if ((cooldownUntil.get(spec.id) || 0) > now) continue;
@@ -1616,6 +1755,7 @@ export function createProviderPool({
       }
 
       const t0 = Date.now();
+      let activeModel = cand.model;
       try {
         let reply;
         if (cand.provider === "colab") await enforceColabBudget(cand.endpoint, cand.apiKey);
@@ -1624,7 +1764,9 @@ export function createProviderPool({
         } else if (cand.useModalBridge) {
           reply = await modalBridge.invoke({ model: cand.model, system, messages, tools, temperature, signal });
         } else if (cand.spec.protocol === "gemini") {
-          reply = await callGeminiProtocol({ endpoint: cand.endpoint, apiKey: cand.apiKey, model: cand.model, system, messages, tools, signal });
+          const gemAttempt = await invokeGeminiWithRotation(cand, { overrideKeys, system, messages, tools, signal });
+          reply = gemAttempt.reply;
+          activeModel = gemAttempt.model;
         } else if (cand.spec.protocol === "ollama") {
           reply = await callOllamaProtocol({ endpoint: cand.endpoint, model: cand.model, system, messages, tools, hardware, temperature, signal });
         } else if (cand.provider === "colab") {
@@ -1667,7 +1809,7 @@ export function createProviderPool({
         }
         activeMemory?.recordModelOutcome({
           provider: cand.provider,
-          model: cand.model,
+          model: activeModel,
           role,
           ok: true,
           latencyMs,
@@ -1680,7 +1822,7 @@ export function createProviderPool({
         return {
           ...reply,
           provider: cand.provider,
-          model: cand.model,
+          model: activeModel,
           costTier: cand.spec.costTier,
           costCategory: costCategoryOf(cand.spec.costTier),
           contextChars: effectiveContextChars,

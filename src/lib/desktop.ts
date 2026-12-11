@@ -280,8 +280,13 @@ export interface JarvisDesktop {
   }>;
   fetchReleaseJson?(url: string): Promise<{ ok: boolean; status?: number; data?: unknown; error?: string }>;
   onUpdateProgress?(cb: (progress: { filename: string; receivedBytes: number; totalBytes: number; pct: number; speedBps: number }) => void): () => void;
-  browserBridge?(payload?: { action?: string; url?: string }): Promise<{
-    ok: boolean;
+  browserBridge?(payload?: { action?: string; url?: string; query?: string; tabId?: number }): Promise<{
+    ok?: boolean;
+    success?: boolean;
+    status?: string;
+    result?: unknown;
+    evidence?: Record<string, unknown>;
+    session?: string;
     listening?: boolean;
     port?: number;
     connected?: boolean;
@@ -1595,4 +1600,106 @@ export async function runTmuxOnPc(payload: {
     verified: res.verified === true,
   });
 }
+
+export type BrowserGeminiLiveState =
+  | "generating"
+  | "finished"
+  | "waiting_for_prompt"
+  | "not_open"
+  | "unknown"
+  | "unauthorized";
+
+export interface BrowserAwarenessSnapshot {
+  available: boolean;
+  connected: boolean;
+  listening: boolean;
+  browser: string | null;
+  session: "x11" | "wayland" | "unknown" | "not-desktop";
+  runningBrowsers: Array<{ id: string; label: string }>;
+  tabsCount: number;
+  activeTabTitle: string;
+  geminiOpen: boolean;
+  geminiState: BrowserGeminiLiveState;
+  error?: string;
+}
+
+/** Odczytuje bezpieczną telemetrię przeglądarki i stanu Gemini (bez logowania treści/tokenów; bezpieczne poza Electronem). */
+export async function probeBrowserAwarenessOnPc(): Promise<BrowserAwarenessSnapshot> {
+  const d = desktop();
+  if (!d || !d.browserBridge) {
+    return {
+      available: false,
+      connected: false,
+      listening: false,
+      browser: null,
+      session: "not-desktop",
+      runningBrowsers: [],
+      tabsCount: 0,
+      activeTabTitle: "",
+      geminiOpen: false,
+      geminiState: "unauthorized",
+      error: "err:not-desktop",
+    };
+  }
+  const [st, det] = await Promise.all([
+    d.browserBridge({ action: "status" }).catch(() => null),
+    d.browserBridge({ action: "detect_browsers" }).catch(() => null),
+  ]);
+  const connected = Boolean(st?.connected);
+  const listening = Boolean(st?.listening);
+  const sessionRaw = String(det?.session || "").toLowerCase();
+  const session: BrowserAwarenessSnapshot["session"] =
+    sessionRaw === "wayland" ? "wayland" : sessionRaw === "x11" ? "x11" : "unknown";
+  const detResult = (det?.result || {}) as { browsers?: Array<{ id: string; label: string }> };
+  const runningBrowsers = Array.isArray(detResult.browsers) ? detResult.browsers : [];
+
+  if (!connected) {
+    return {
+      available: true,
+      connected: false,
+      listening,
+      browser: st?.browser || null,
+      session,
+      runningBrowsers,
+      tabsCount: 0,
+      activeTabTitle: st?.currentTab?.title || "",
+      geminiOpen: false,
+      geminiState: "unauthorized",
+    };
+  }
+
+  const [gemRes, tabsRes] = await Promise.all([
+    d.browserBridge({ action: "gemini_status" }).catch(() => null),
+    d.browserBridge({ action: "tabs_list" }).catch(() => null),
+  ]);
+  const tabsPayload = (tabsRes?.result || {}) as { tabs?: Array<{ active?: boolean; title?: string }>; browser?: string | null };
+  const tabs = Array.isArray(tabsPayload.tabs) ? tabsPayload.tabs : [];
+  const activeTab = tabs.find((t) => t.active) || null;
+  const gemPayload = (gemRes?.result || {}) as { open?: boolean; state?: string };
+  const geminiOpen = Boolean(gemPayload.open);
+  let geminiState: BrowserGeminiLiveState = "unknown";
+  if (!geminiOpen && gemRes?.success) {
+    geminiState = "not_open";
+  } else if (
+    gemPayload.state === "generating" ||
+    gemPayload.state === "finished" ||
+    gemPayload.state === "waiting_for_prompt" ||
+    gemPayload.state === "not_open"
+  ) {
+    geminiState = gemPayload.state;
+  }
+  return {
+    available: true,
+    connected: true,
+    listening,
+    browser: tabsPayload.browser || st?.browser || null,
+    session,
+    runningBrowsers,
+    tabsCount: tabs.length,
+    activeTabTitle: activeTab?.title || st?.currentTab?.title || "",
+    geminiOpen,
+    geminiState,
+  };
+}
+
 

@@ -104,6 +104,7 @@ const Studio = lazy(() => import("./components/Studio"));
 const SystemStatus = lazy(() => import("./components/SystemStatus"));
 const ArturCloudControl = lazy(() => import("./components/ArturCloudControl"));
 const JarvisCommandCenter = lazy(() => import("./components/JarvisCommandCenter"));
+const TacticalMorningBriefModal = lazy(() => import("./components/TacticalMorningBriefModal"));
 const CostPanel = lazy(() => import("./components/CostPanel"));
 const MemoryCenter = lazy(() => import("./components/MemoryCenter"));
 const AuditLog = lazy(() => import("./components/AuditLog"));
@@ -318,6 +319,7 @@ export default function App() {
   const showMore = route.screen === "more"; const setShowMore = screenSetter("more");
   const showGadgets = route.screen === "gadgets"; const setShowGadgets = screenSetter("gadgets");
   const [showHud, setShowHud] = useState(false);
+  const [showStarkBrief, setShowStarkBrief] = useState(false);
   const showStudio = route.screen === "studio"; const setShowStudio = screenSetter("studio");
   const showWeb = route.screen === "web"; const setShowWeb = screenSetter("web");
   // Most Lead → demo: gdy „Zbuduj demo" ruszy z konkretnego leada, jego kontekst zasila kreator.
@@ -508,7 +510,7 @@ export default function App() {
   // raz przy montażu (settery useState są stabilne). Nieinwazyjne — nie rusza dotychczasowych ścieżek.
   useEffect(() => {
     // Overlaye systemowe mają własny stan (nie router). Reszta ekranów idzie przez openScreen (router).
-    const OVERLAY: Record<string, (v: boolean) => void> = { boss: setShowBoss, hud: setShowHud };
+    const OVERLAY: Record<string, (v: boolean) => void> = { boss: setShowBoss, hud: setShowHud, stark: setShowStarkBrief };
     const ROUTE_ALIAS: Record<string, string> = { data: "panels" }; // navIntent „data" → ekran „panels"
     // Otwarcie przez router SAMO zamyka poprzedni ekran i odkłada go na stos „Wstecz" (np. Centrum→ekran).
     return onScreenRequest((id) => {
@@ -516,6 +518,11 @@ export default function App() {
       openScreen(ROUTE_ALIAS[id] ?? id);
     });
   }, [openScreen]);
+  useEffect(() => {
+    const onOpenStark = () => setShowStarkBrief(true);
+    window.addEventListener("jarvis:open-stark-brief", onOpenStark);
+    return () => window.removeEventListener("jarvis:open-stark-brief", onOpenStark);
+  }, []);
   // ⌘K — rejestr poleceń. MUSI być po WSZYSTKICH useState (referuje settery), inaczej TDZ na pierwszym
   // renderze (fabryka useMemo wykonuje się od razu). Stabilny (deps []); akcje przez actionsRef.
   const commands = useMemo<CommandItem[]>(() => {
@@ -525,6 +532,7 @@ export default function App() {
     const act = (id: string, title: string, icon: string, keywords = ""): CommandItem =>
       ({ id, title, icon, keywords, group: "Akcja", run: () => actionsRef.current[id]?.() });
     return [
+      act("stark", "Protokół Stark — Holograficzna Odprawa J.A.R.V.I.S.", "⚡", "stark odprawa hud wow brief reaktor moc"),
       open("galaxy", "Galaktyka 3D — Mapa Wiedzy", "🌌", "galaktyka 3d mapa wiedzy graf neural spatial swiat"),
       open("integrations", "Centrum Połączeń i Integracji", "🔌", "integracje polaczenia ollama chmura browser bridge mcp poczta kalendarz"),
       open("settings", "Ustawienia", "⚙", "klucze model glos motyw konto api"),
@@ -2127,6 +2135,7 @@ export default function App() {
   // Świeże domknięcia dla akcji ⌘K (po zdefiniowaniu handlerów).
   actionsRef.current = {
     boss: () => { stopSpeaking(); stopListening(); setShowBoss(true); },
+    stark: () => { stopSpeaking(); stopListening(); setShowStarkBrief(true); },
     exportmd: () => {
       const msgs = messagesRef.current;
       if (!msgs.length) { toast("Brak rozmowy do eksportu"); return; }
@@ -3943,6 +3952,9 @@ export default function App() {
             onOpenLive={() => setShowVoice(true)}
             onOpenCloudControl={() => setShowCloudControl(true)}
             onOpenSettings={() => dispatch({ type: "open", screen: "settings", ctx: { tab: "voice", anchor: "set-colab" } satisfies SettingsRouteContext })}
+            onOpenForge={() => openScreen("forge")}
+            onOpenIntegrations={() => openScreen("integrations")}
+            onOpenStarkBrief={() => setShowStarkBrief(true)}
           />
         </ScreenBoundary>
       )}
@@ -4136,6 +4148,19 @@ export default function App() {
       {showHud && (
         <ScreenBoundary name="Wizja" onBack={() => setShowHud(false)}>
           <HudVision onClose={() => setShowHud(false)} />
+        </ScreenBoundary>
+      )}
+      {showStarkBrief && (
+        <ScreenBoundary name="Protokół Stark" onBack={() => setShowStarkBrief(false)}>
+          <TacticalMorningBriefModal
+            onClose={() => setShowStarkBrief(false)}
+            onOpenScreen={(id) => openScreen(id)}
+            onOpenLive={() => {
+              stopSpeaking();
+              stopListening();
+              setShowLive(true);
+            }}
+          />
         </ScreenBoundary>
       )}
       {isDesktop() && (

@@ -1,32 +1,38 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-11T02:37:06.114Z",
+  "generatedAt": "2026-12-11T03:48:38.392Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "4fe47b09e6fb152b003ded33e8af6a66f3020745",
-    "shortCommit": "4fe47b0",
-    "branch": "fix/voice-truthful-ubuntu-browser-v634",
+    "commit": "d46d2cf5a96eb9f3a14f19feee1e2b53b2a4d4d6",
+    "shortCommit": "d46d2cf",
+    "branch": "feat/jarvis-beast-aistudio-mesh-hud",
     "dirty": true,
     "changes": [
-      "M electron/browser-bridge.cjs",
-      " M electron/desktop-pilot.cjs",
-      " M extension/browser-bridge/background.js",
-      " M extension/browser-bridge/content.js",
-      " M src/lib/brain.ts",
-      " M src/lib/capabilityRegistry.ts",
-      " M src/lib/liveVoice.ts",
-      " M src/lib/permissions.ts",
-      " M src/lib/toolSelector.ts",
+      "M electron/desktop-pilot.cjs",
+      " M forge/providers.mjs",
+      " M forge/security.mjs",
+      " M project-memory/CURRENT_STATE.json",
+      " M project-memory/CURRENT_STATE.md",
+      " M project-memory/reports/build.json",
+      " M project-memory/reports/lint.json",
+      " M project-memory/reports/secret-scan.json",
+      " M project-memory/reports/test.json",
+      " M src/App.tsx",
+      " M src/components/IntegrationsHub.tsx",
+      " M src/components/JarvisCommandCenter.tsx",
+      " M src/lib/desktop.ts",
+      " M src/lib/interfaceMode.ts",
       " M src/lib/tools.ts",
+      " M src/lib/voiceTruth.ts",
+      " M src/styles/commandCenter.css",
       "?? .jarvis/logs/mcp.jsonl",
       "?? JARVIS_V6_DEPLOYMENT_REPORT.md",
-      "?? electron/browser-awareness.cjs",
-      "?? project-memory/events/20261211T023705839Z-antigravity-voice-truthful-ubuntu-browser-v634.json",
-      "?? src/lib/voiceTruth.ts",
-      "?? tests/voiceTruthUbuntuBrowser.test.ts"
+      "?? project-memory/events/20261211T034838093Z-antigravity-jarvis-beast-aistudio-mesh-hud.json",
+      "?? src/components/TacticalMorningBriefModal.tsx",
+      "?? tests/jarvisBeastAiStudioMeshHud.test.ts"
     ],
-    "worktreeFingerprint": "b4099ab810b28fa9ed041a510b5eee62c6d4c6121fdaac4a9b7998ad7cd147d5"
+    "worktreeFingerprint": "c96b926f29ce966a32349f525102b951ef0e16b096824c808fddd74fbe888ab7"
   },
   "repository": {
     "status": "OK",
@@ -48,15 +54,15 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 450
+      "files": 451
     },
     {
       "dir": "src/lib",
-      "files": 383
+      "files": 384
     },
     {
       "dir": "project-memory",
-      "files": 142
+      "files": 143
     },
     {
       "dir": "src/components",
@@ -76,7 +82,7 @@
     },
     {
       "dir": "electron",
-      "files": 33
+      "files": 34
     },
     {
       "dir": "(root)",
@@ -562,6 +568,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "d46d2cf",
+      "date": "2026-12-11T03:48:04+01:00",
+      "subject": "fix(voice): truthful Ubuntu window + browser control with verified state, Gemini status, claim guard (#30)"
+    },
+    {
       "hash": "4fe47b0",
       "date": "2026-12-11T01:26:11Z",
       "subject": "chore(memory): sync project-memory after v6.3.3 deb startup fix release"
@@ -605,65 +616,60 @@
       "hash": "5931ad5",
       "date": "2026-12-09T19:16:06+01:00",
       "subject": "Merge pull request #27 from Talent620/feat/jarvis-full-unlock-showcase-v631"
-    },
-    {
-      "hash": "3118fbb",
-      "date": "2026-12-09T18:10:16Z",
-      "subject": "feat(unlock): 100% owner autonomy, universal tool bridge & Tryb Popisowy (Showcase Demo)"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-11T01:16:01.024Z",
-      "commit": "eddd44b25e769566e6fe41c70b3b3d6f1cadaf66",
-      "logPath": "project-memory/reports/logs/secret-scan-20261211T011600Z.log",
+      "finishedAt": "2026-12-11T03:38:47.283Z",
+      "commit": "d46d2cf5a96eb9f3a14f19feee1e2b53b2a4d4d6",
+      "logPath": "project-memory/reports/logs/secret-scan-20261211T033846Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
-      "status": "STALE",
-      "reason": "raport z commita eddd44b, HEAD to 4fe47b0 — kod się różni",
+      "status": "PASS",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-11T01:16:38.160Z",
-      "commit": "eddd44b25e769566e6fe41c70b3b3d6f1cadaf66",
-      "logPath": "project-memory/reports/logs/lint-20261211T011601Z.log",
+      "finishedAt": "2026-12-11T03:39:22.895Z",
+      "commit": "d46d2cf5a96eb9f3a14f19feee1e2b53b2a4d4d6",
+      "logPath": "project-memory/reports/logs/lint-20261211T033847Z.log",
       "summary": {
         "problems": "✖ 1 problem (0 errors, 1 warning)"
       },
-      "status": "STALE",
-      "reason": "raport z commita eddd44b, HEAD to 4fe47b0 — kod się różni",
+      "status": "PASS",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-11T01:26:00.543Z",
-      "commit": "eddd44b25e769566e6fe41c70b3b3d6f1cadaf66",
-      "logPath": "project-memory/reports/logs/test-20261211T011753Z.log",
+      "finishedAt": "2026-12-11T03:48:16.883Z",
+      "commit": "d46d2cf5a96eb9f3a14f19feee1e2b53b2a4d4d6",
+      "logPath": "project-memory/reports/logs/test-20261211T034035Z.log",
       "summary": {
-        "testFiles": "Test Files  444 passed (444)",
-        "tests": "Tests  3841 passed (3841)"
+        "testFiles": "Test Files  446 passed (446)",
+        "tests": "Tests  3880 passed (3880)"
       },
-      "status": "STALE",
-      "reason": "raport z commita eddd44b, HEAD to 4fe47b0 — kod się różni",
+      "status": "PASS",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-11T01:17:46.510Z",
-      "commit": "eddd44b25e769566e6fe41c70b3b3d6f1cadaf66",
-      "logPath": "project-memory/reports/logs/build-20261211T011638Z.log",
+      "finishedAt": "2026-12-11T03:40:28.365Z",
+      "commit": "d46d2cf5a96eb9f3a14f19feee1e2b53b2a4d4d6",
+      "logPath": "project-memory/reports/logs/build-20261211T033922Z.log",
       "summary": {
-        "built": "built in 22.27s"
+        "built": "built in 21.45s"
       },
-      "status": "STALE",
-      "reason": "raport z commita eddd44b, HEAD to 4fe47b0 — kod się różni",
+      "status": "PASS",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -681,8 +687,8 @@
     "runId": 48687934495,
     "runSha": "eddd44b25e769566e6fe41c70b3b3d6f1cadaf66",
     "checkedAt": "2026-12-11T01:15:59.721Z",
-    "status": "PASS",
-    "reason": "zielony build + asset .apk dla eddd44b (różnice tylko w project-memory/)"
+    "status": "STALE",
+    "reason": "APK zbudowany z eddd44b, nie z HEAD"
   },
   "openItems": [
     {
@@ -821,10 +827,18 @@
     ]
   },
   "events": {
-    "total": 110,
-    "valid": 110,
+    "total": 111,
+    "valid": 111,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261211T034838093Z-antigravity-jarvis-beast-aistudio-mesh-hud.json",
+        "timestamp": "2026-12-11T03:48:38.093Z",
+        "agent": "antigravity",
+        "taskId": "jarvis-beast-aistudio-mesh-hud",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Przejrzec i scalic PR z feat/jarvis-beast-aistudio-mesh-hud; wydac paczke .deb na Ubuntu."
+      },
       {
         "file": "project-memory/events/20261211T023705839Z-antigravity-voice-truthful-ubuntu-browser-v634.json",
         "timestamp": "2026-12-11T02:37:05.839Z",
@@ -896,20 +910,12 @@
         "taskId": "jarvis-v6-dual-cortex-qwen",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Recenzja PR i wykonanie scripts/qwen38_gpu_selftest.py na fizycznym GPU Colab L4/A100"
-      },
-      {
-        "file": "project-memory/events/20261209T050804214Z-antigravity-gemini-live-real-desktop-autonomy.json",
-        "timestamp": "2026-12-09T05:08:04.214Z",
-        "agent": "antigravity",
-        "taskId": "gemini-live-real-desktop-autonomy",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Review and merge PR to main after CI Tests and Build Ubuntu pass, then verify live microphone and GNOME Wayland on physical Ubuntu desktop."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261211T023705839Z-antigravity-voice-truthful-ubuntu-browser-v634.json",
-    "text": "Test na zywym Ubuntu (NEEDS_LIVE_HARDWARE): glos 'zminimalizuj okno', 'czy Gemini generuje'; po akceptacji PR + wydanie"
+    "from": "project-memory/events/20261211T034838093Z-antigravity-jarvis-beast-aistudio-mesh-hud.json",
+    "text": "Przejrzec i scalic PR z feat/jarvis-beast-aistudio-mesh-hud; wydac paczke .deb na Ubuntu."
   },
   "decisions": [
     {
@@ -1019,5 +1025,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "fd30ce6a2d49eeaf5d7226dd82069e2da7af45dcc30b50a0153771a570732bad"
+  "integrity": "5f643076d8b961ec29300f12d9118280980abba1a3fa2ae0a28e2635d9ba655e"
 }

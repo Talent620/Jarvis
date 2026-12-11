@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-11T03:48:38.093Z",
+  "taskId": "jarvis-beast-aistudio-mesh-hud",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-beast-aistudio-mesh-hud",
+  "startCommit": "d46d2cf",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Beast Mode: CaMeL taint dla browser_tabs_list, fallback X11 wmctrl -lx (WM_CLASS + RiskGuard), uszczelniony VoiceTruth, Forge GEMINI_API_KEYS z rotacja 429 i kaskada Flash->Flash-Lite + allowFreeColabT4, radar Gemini w IntegrationsHub/CommandCenter, holograficzny HUD Protokol Stark (TTS, 0 USD).",
+  "changedFiles": [
+    ".jarvis/logs/mcp.jsonl",
+    "JARVIS_V6_DEPLOYMENT_REPORT.md",
+    "forge/providers.mjs",
+    "forge/security.mjs",
+    "lectron/desktop-pilot.cjs",
+    "project-memory/CURRENT_STATE.json",
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "project-memory/reports/test.json",
+    "src/App.tsx",
+    "src/components/IntegrationsHub.tsx",
+    "src/components/JarvisCommandCenter.tsx",
+    "src/components/TacticalMorningBriefModal.tsx",
+    "src/lib/desktop.ts",
+    "src/lib/interfaceMode.ts",
+    "src/lib/tools.ts",
+    "src/lib/voiceTruth.ts",
+    "src/styles/commandCenter.css",
+    "tests/jarvisBeastAiStudioMeshHud.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npm test",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "PASS",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "d46d2cf5a96eb9f3a14f19feee1e2b53b2a4d4d6",
+      "reportDigest": "5c7cd1a4fe2d0cea7a6fa48406e35081db6c9aa021405197b184c2cfc086b3a6",
+      "finishedAt": "2026-12-11T03:38:47.283Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "d46d2cf5a96eb9f3a14f19feee1e2b53b2a4d4d6",
+      "reportDigest": "b1dbc1b13ada06bcc0818aff69f67f2e0ddf97208d3718551ec6949273a73a39",
+      "finishedAt": "2026-12-11T03:39:22.895Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · ✖ 1 problem (0 errors, 1 warning)"
+    },
+    {
+      "check": "test",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "d46d2cf5a96eb9f3a14f19feee1e2b53b2a4d4d6",
+      "reportDigest": "662be23abb27ebc4fe7d8b209ad6b410c4d0ca1b05de7961f4466683af584caa",
+      "finishedAt": "2026-12-11T03:48:16.883Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Test Files  446 passed (446) · Tests  3880 passed (3880)"
+    },
+    {
+      "check": "build",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "d46d2cf5a96eb9f3a14f19feee1e2b53b2a4d4d6",
+      "reportDigest": "819e7180314d188bb34a2ceb1efdb54d035dd5c24d5f29c9aef65eb8110ce935",
+      "finishedAt": "2026-12-11T03:40:28.365Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · built in 21.45s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Przejrzec i scalic PR z feat/jarvis-beast-aistudio-mesh-hud; wydac paczke .deb na Ubuntu.",
+  "relatedDecisions": [],
+  "redactions": 0
+}
