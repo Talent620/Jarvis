@@ -248,7 +248,7 @@ describe("Etap 3 · Podpięcie martwych mózgów, hybryda OS-Tree -> Vision, X11
     expect(matchedGroups("otwórz aplikację na pulpicie Linux")).toContain("desktop");
     const selectedNames = selectToolsForIntent("przeciągnij okno na pulpicie", toolDefs).map((t) => t.name);
     expect(selectedNames).toContain("desktop_drag");
-    expect(JARVIS_VERSION).toBe("6.3.2");
+    expect(JARVIS_VERSION).toBe("6.3.3");
     expect(JARVIS_MODULES.some((m) => /AUTOCORE/i.test(m))).toBe(true);
   });
 });

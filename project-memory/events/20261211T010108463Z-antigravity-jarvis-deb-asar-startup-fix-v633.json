@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-11T01:01:08.463Z",
+  "taskId": "jarvis-deb-asar-startup-fix-v633",
+  "agent": "antigravity",
+  "branch": "fix/deb-asar-laptop-bridge-v633",
+  "startCommit": "299b468a4749640da661b2c2551cac20c1e92a07",
+  "endCommit": "UNCOMMITTED",
+  "summary": "JARVIS 6.3.3: naprawiono start .deb/.AppImage/.exe (Cannot find module './launch-app.cjs') przez requireElectronModule z fallbackiem na resources/laptop-bridge, poprawiono wykrywanie/uruchamianie /opt/JARVIS/jarvis-ai-assistant w main.cjs, updater-native.cjs i install-ubuntu-ready.sh, dodano bramke CI asar+laptop-bridge oraz 4 testy regresyjne.",
+  "changedFiles": [
+    ".github/workflows/ubuntu.yml",
+    ".jarvis/logs/mcp.jsonl",
+    "CHANGELOG.md",
+    "JARVIS_V6_DEPLOYMENT_REPORT.md",
+    "electron/main.cjs",
+    "electron/updater-native.cjs",
+    "github/workflows/android-v2.yml",
+    "package.json",
+    "project-memory/CURRENT_STATE.json",
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "project-memory/reports/test.json",
+    "scripts/install-ubuntu-ready.sh",
+    "src/lib/changelog.ts",
+    "src/lib/selfManifest.ts",
+    "tests/jarvisV633AsarPackaging.test.ts",
+    "tests/productionStage3Integration.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npm test",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "PASS",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "299b468a4749640da661b2c2551cac20c1e92a07",
+      "reportDigest": "51084b4dec2eea3f1f42ce47c538e6857d8a0dc6ebab4ad1aaeb68e28dc08427",
+      "finishedAt": "2026-12-11T00:50:43.606Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "299b468a4749640da661b2c2551cac20c1e92a07",
+      "reportDigest": "d20158234ad5efef680a42dd1e90af6d8599c0b42f2aa8cb4261e03a64e48d80",
+      "finishedAt": "2026-12-11T00:51:19.815Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · ✖ 1 problem (0 errors, 1 warning)"
+    },
+    {
+      "check": "test",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "299b468a4749640da661b2c2551cac20c1e92a07",
+      "reportDigest": "3edd043729892e396221abbc98e978ced5c62542b66ebe949dba74c85c789589",
+      "finishedAt": "2026-12-11T01:00:53.751Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Test Files  444 passed (444) · Tests  3841 passed (3841)"
+    },
+    {
+      "check": "build",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "299b468a4749640da661b2c2551cac20c1e92a07",
+      "reportDigest": "3def5f38d8c7cc0939805cec63e770c74a049319270c7c7e6bcc42c20b380ebf",
+      "finishedAt": "2026-12-11T00:52:24.743Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · built in 21.08s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Wydac v6.3.3-deb-startup-fix i zweryfikowac start /opt/JARVIS/jarvis-ai-assistant na Ubuntu.",
+  "relatedDecisions": [],
+  "redactions": 0
+}

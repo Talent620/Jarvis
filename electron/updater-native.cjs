@@ -633,6 +633,7 @@ function detectLinuxInstallKind({
   if (
     isPackaged ||
     /^\/(?:opt\/JARVIS|usr\/(?:lib|bin|local))/i.test(execStr) ||
+    fsMod.existsSync("/opt/JARVIS/jarvis-ai-assistant") ||
     fsMod.existsSync("/opt/JARVIS/jarvis")
   ) {
     return "deb";

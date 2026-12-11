@@ -192,10 +192,10 @@ print(d.get("debSha256") or d.get("sha256") or "")
   fi
 
   WAS_RUNNING=0
-  if command -v pgrep >/dev/null 2>&1 && pgrep -f "/opt/JARVIS/jarvis" >/dev/null 2>&1; then
+  if command -v pgrep >/dev/null 2>&1 && pgrep -f "([/]opt/JARVIS/|[J]ARVIS.*\.AppImage)" >/dev/null 2>&1; then
     WAS_RUNNING=1
     echo "🔄 Zamykam działającą starszą wersję JARVIS przed aktualizacją..."
-    pkill -TERM -f "/opt/JARVIS/jarvis" >/dev/null 2>&1 || true
+    pkill -TERM -f "([/]opt/JARVIS/|[J]ARVIS.*\.AppImage)" >/dev/null 2>&1 || true
     sleep 1
   fi
 
@@ -208,14 +208,26 @@ print(d.get("debSha256") or d.get("sha256") or "")
   install_colab_cli_best_effort
   install_desktop_control_best_effort "/opt/JARVIS/resources/scripts/jarvis-gnome-bridge"
 
-  if [[ "$WAS_RUNNING" -eq 1 ]] && [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]] && [[ -x /opt/JARVIS/jarvis ]]; then
-    nohup /opt/JARVIS/jarvis >/dev/null 2>&1 &
-    echo "🚀 Zaktualizowany JARVIS uruchomiony ponownie!"
+  JARVIS_BIN=""
+  for cand in /opt/JARVIS/jarvis-ai-assistant /usr/bin/jarvis-ai-assistant /opt/JARVIS/jarvis; do
+    if [[ -x "$cand" ]]; then
+      JARVIS_BIN="$cand"
+      break
+    fi
+  done
+
+  if [[ "$WAS_RUNNING" -eq 1 || "$AUTO_START" -eq 1 ]] && [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]] && [[ -n "$JARVIS_BIN" ]]; then
+    SANDBOX_FLAG=""
+    if [[ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" == "1" ]]; then
+      SANDBOX_FLAG="--no-sandbox"
+    fi
+    nohup "$JARVIS_BIN" ${SANDBOX_FLAG:+"$SANDBOX_FLAG"} >/tmp/jarvis-desktop.log 2>&1 </dev/null &
+    echo "🚀 Zaktualizowany JARVIS uruchomiony ($JARVIS_BIN)!"
   fi
 
   echo ""
   echo "✅ JARVIS Desktop (.deb) zainstalowany!"
-  echo "   Uruchom z menu aplikacji jako „JARVIS” lub w terminalu: jarvis"
+  echo "   Uruchom z menu aplikacji jako „JARVIS AI” lub w terminalu: jarvis-ai-assistant"
   echo "   Wskazówka Google Colab: w oknie JARVIS kliknij „🔐 Zaloguj przez Google (1 klik — bez Client ID)”."
   exit 0
 fi

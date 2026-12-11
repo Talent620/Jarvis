@@ -1,25 +1,36 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-10T19:44:06.365Z",
+  "generatedAt": "2026-12-11T01:01:08.747Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "7ba2d37e6840a4e8e3c26cbe866e293dfbbdfa04",
-    "shortCommit": "7ba2d37",
-    "branch": "main",
+    "commit": "299b468a4749640da661b2c2551cac20c1e92a07",
+    "shortCommit": "299b468",
+    "branch": "fix/deb-asar-laptop-bridge-v633",
     "dirty": true,
     "changes": [
-      "M project-memory/CURRENT_STATE.json",
+      "M .github/workflows/android-v2.yml",
+      " M .github/workflows/ubuntu.yml",
+      " M CHANGELOG.md",
+      " M electron/main.cjs",
+      " M electron/updater-native.cjs",
+      " M package.json",
+      " M project-memory/CURRENT_STATE.json",
       " M project-memory/CURRENT_STATE.md",
-      " M project-memory/reports/apk.json",
       " M project-memory/reports/build.json",
       " M project-memory/reports/lint.json",
       " M project-memory/reports/secret-scan.json",
       " M project-memory/reports/test.json",
+      " M scripts/install-ubuntu-ready.sh",
+      " M src/lib/changelog.ts",
+      " M src/lib/selfManifest.ts",
+      " M tests/productionStage3Integration.test.ts",
       "?? .jarvis/logs/mcp.jsonl",
-      "?? JARVIS_V6_DEPLOYMENT_REPORT.md"
+      "?? JARVIS_V6_DEPLOYMENT_REPORT.md",
+      "?? project-memory/events/20261211T010108463Z-antigravity-jarvis-deb-asar-startup-fix-v633.json",
+      "?? tests/jarvisV633AsarPackaging.test.ts"
     ],
-    "worktreeFingerprint": "8e36956b76aa29b18019383ada2aebbadc7f86901a5c7efffd97421b496050e7"
+    "worktreeFingerprint": "cbf6bedf96497580060a72eba69d83d18e790c01ace8139d9b28a54646f3dead"
   },
   "repository": {
     "status": "OK",
@@ -31,17 +42,12 @@
         "protocol": "https"
       }
     ],
-    "upstream": "origin/main",
-    "aheadBehind": {
-      "upstream": "origin/main",
-      "ahead": 0,
-      "behind": 0,
-      "note": "względem ostatniego lokalnego fetch"
-    }
+    "upstream": "NONE",
+    "aheadBehind": "UNKNOWN"
   },
   "project": {
     "name": "jarvis-ai-assistant",
-    "version": "6.3.2"
+    "version": "6.3.3"
   },
   "modules": [
     {
@@ -179,7 +185,7 @@
   ],
   "manifest": {
     "status": "OK",
-    "version": "6.3.2",
+    "version": "6.3.3",
     "modules": [
       "JARVIS AUTOCORE (Centralny router AI, zdrowie dostawców, budżet 100%, discovery, jeden resolver TTS)",
       "Modal Brain (vLLM OpenAI-compatible)",
@@ -555,6 +561,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "299b468",
+      "date": "2026-12-10T19:44:18Z",
+      "subject": "chore(memory): sync project-memory after v6.3.2 total desktop control release"
+    },
+    {
       "hash": "7ba2d37",
       "date": "2026-12-10T20:04:31+01:00",
       "subject": "Merge pull request #28 from Talent620/feat/jarvis-total-desktop-control-v632"
@@ -598,20 +609,15 @@
       "hash": "e36bdc2",
       "date": "2026-12-09T15:21:30Z",
       "subject": "feat(operator-v6.3): unify CapabilityRegistry, verified tmux, pinned MCP ecosystem & WOW extensions"
-    },
-    {
-      "hash": "3ce02ea",
-      "date": "2026-12-09T13:12:40Z",
-      "subject": "feat(autonomy): add tmux, Smart Clipboard, Context Engine, Event Engine, MissionManager, WorkflowRecorder, MCP Catalog & Operator Deck"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-10T19:34:30.635Z",
-      "commit": "7ba2d37e6840a4e8e3c26cbe866e293dfbbdfa04",
-      "logPath": "project-memory/reports/logs/secret-scan-20261210T193428Z.log",
+      "finishedAt": "2026-12-11T00:50:43.606Z",
+      "commit": "299b468a4749640da661b2c2551cac20c1e92a07",
+      "logPath": "project-memory/reports/logs/secret-scan-20261211T005042Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
@@ -622,9 +628,9 @@
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-10T19:35:11.406Z",
-      "commit": "7ba2d37e6840a4e8e3c26cbe866e293dfbbdfa04",
-      "logPath": "project-memory/reports/logs/lint-20261210T193430Z.log",
+      "finishedAt": "2026-12-11T00:51:19.815Z",
+      "commit": "299b468a4749640da661b2c2551cac20c1e92a07",
+      "logPath": "project-memory/reports/logs/lint-20261211T005043Z.log",
       "summary": {
         "problems": "✖ 1 problem (0 errors, 1 warning)"
       },
@@ -635,12 +641,12 @@
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-10T19:44:06.319Z",
-      "commit": "7ba2d37e6840a4e8e3c26cbe866e293dfbbdfa04",
-      "logPath": "project-memory/reports/logs/test-20261210T193627Z.log",
+      "finishedAt": "2026-12-11T01:00:53.751Z",
+      "commit": "299b468a4749640da661b2c2551cac20c1e92a07",
+      "logPath": "project-memory/reports/logs/test-20261211T005312Z.log",
       "summary": {
-        "testFiles": "Test Files  443 passed (443)",
-        "tests": "Tests  3837 passed (3837)"
+        "testFiles": "Test Files  444 passed (444)",
+        "tests": "Tests  3841 passed (3841)"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -649,11 +655,11 @@
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-10T19:36:19.747Z",
-      "commit": "7ba2d37e6840a4e8e3c26cbe866e293dfbbdfa04",
-      "logPath": "project-memory/reports/logs/build-20261210T193511Z.log",
+      "finishedAt": "2026-12-11T00:52:24.743Z",
+      "commit": "299b468a4749640da661b2c2551cac20c1e92a07",
+      "logPath": "project-memory/reports/logs/build-20261211T005119Z.log",
       "summary": {
-        "built": "built in 21.82s"
+        "built": "built in 21.08s"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -675,7 +681,7 @@
     "runSha": "7ba2d37e6840a4e8e3c26cbe866e293dfbbdfa04",
     "checkedAt": "2026-12-10T19:34:27.932Z",
     "status": "PASS",
-    "reason": "zielony build + asset .apk dla HEAD"
+    "reason": "zielony build + asset .apk dla 7ba2d37 (różnice tylko w project-memory/)"
   },
   "openItems": [
     {
@@ -814,10 +820,18 @@
     ]
   },
   "events": {
-    "total": 108,
-    "valid": 108,
+    "total": 109,
+    "valid": 109,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261211T010108463Z-antigravity-jarvis-deb-asar-startup-fix-v633.json",
+        "timestamp": "2026-12-11T01:01:08.463Z",
+        "agent": "antigravity",
+        "taskId": "jarvis-deb-asar-startup-fix-v633",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Wydac v6.3.3-deb-startup-fix i zweryfikowac start /opt/JARVIS/jarvis-ai-assistant na Ubuntu."
+      },
       {
         "file": "project-memory/events/20261210T190001598Z-antigravity-jarvis-total-desktop-control-v632.json",
         "timestamp": "2026-12-10T19:00:01.598Z",
@@ -889,20 +903,12 @@
         "taskId": "autonomous-live-modal-colab-resilience",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Po akceptacji właściciela scalić PR do main i opublikować zaktualizowane paczki Ubuntu (.deb/.AppImage) oraz Android (.apk)."
-      },
-      {
-        "file": "project-memory/events/20261208T133809194Z-antigravity-v540-voiceloop-sync-and-ci-hardening.json",
-        "timestamp": "2026-12-08T13:38:09.194Z",
-        "agent": "antigravity",
-        "taskId": "v540-voiceloop-sync-and-ci-hardening",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Potwierdzić zielone CI na PR #20, scalić do main i wydać paczki Ubuntu + Android v5.4.0."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261210T190001598Z-antigravity-jarvis-total-desktop-control-v632.json",
-    "text": "Weryfikacja na zywym GNOME Wayland/X11 i wielu monitorach (NEEDS_LIVE_HARDWARE), relog po aktualizacji mostka."
+    "from": "project-memory/events/20261211T010108463Z-antigravity-jarvis-deb-asar-startup-fix-v633.json",
+    "text": "Wydac v6.3.3-deb-startup-fix i zweryfikowac start /opt/JARVIS/jarvis-ai-assistant na Ubuntu."
   },
   "decisions": [
     {
@@ -1012,5 +1018,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "8c9ff46bb3436035e345a99e3db82069855db4df199b057ac984d578bdd2d114"
+  "integrity": "0c4b432acb369eaf2a66be7bb19e872ae7b8476de8079541f878cbaa937c4149"
 }

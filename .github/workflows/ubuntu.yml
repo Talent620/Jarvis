@@ -67,6 +67,21 @@ jobs:
           DESKTOP_ENTRY="$(echo "$DEB_LIST" | awk '/usr\/share\/applications\/.*\.desktop$/ {print $NF; exit}')"
           test -n "$DESKTOP_ENTRY"
           dpkg-deb --fsys-tarfile release-desktop/JARVIS.deb | tar -xO "$DESKTOP_ENTRY" | grep -q "x-scheme-handler/jarvis-colab"
+          node <<'NODE'
+            const fs = require("fs");
+            const asar = require("@electron/asar");
+            const packed = new Set(asar.listPackage("release-desktop/linux-unpacked/resources/app.asar").map((p) => p.replace(/^\/+/, "")));
+            const bridge = new Set(fs.readdirSync("release-desktop/linux-unpacked/resources/laptop-bridge"));
+            const mainSrc = fs.readFileSync("electron/main.cjs", "utf8");
+            for (const m of mainSrc.matchAll(/requireElectronModule\("([^"]+)"\)/g)) {
+              const ok = packed.has("electron/" + m[1]) || bridge.has(m[1]);
+              if (!ok) throw new Error("Brak modułu w app.asar ani laptop-bridge: " + m[1]);
+            }
+            for (const m of mainSrc.matchAll(/require\(["']\.\/([^"']+\.cjs)["']\)/g)) {
+              if (!packed.has("electron/" + m[1])) throw new Error("Brak modułu electron/" + m[1] + " w app.asar");
+            }
+            console.log("✅ Weryfikacja app.asar + laptop-bridge: wszystkie moduły main.cjs obecne.");
+          NODE
           echo "✅ Weryfikacja paczki JARVIS.deb: live-voice + config + ws + browser-bridge + jarvis-colab:// ($DESKTOP_ENTRY) OBECNE."
       - name: Upload Linux packages
         uses: actions/upload-artifact@v4
@@ -98,7 +113,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
-          name: ${{ env.RELEASE_TAG == 'v6.3.2-total-desktop-control' && 'JARVIS v6.3.2 — Total Desktop Control - Windows, Layouts & Monitors' || format('JARVIS — build {0}', env.RELEASE_TAG) }}
+          name: ${{ env.RELEASE_TAG == 'v6.3.3-deb-startup-fix' && 'JARVIS v6.3.3 — Startup Fix (app.asar + laptop-bridge) & Total Desktop Control' || format('JARVIS — build {0}', env.RELEASE_TAG) }}
           files: |
             release-desktop/JARVIS.AppImage
             release-desktop/JARVIS.deb
