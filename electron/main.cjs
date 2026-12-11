@@ -5,18 +5,30 @@ const fs = require("fs");
 const { fileURLToPath } = require("url");
 const { spawn, exec } = require("child_process");
 const os = require("os");
-const { launchLinux } = require("./launch-app.cjs");
-const { createLinuxKeyboard } = require("./linux-keyboard.cjs");
-const { linuxPower, linuxVolume, linuxVolumeStatus, linuxVolumeControl, linuxMedia, detectLinuxGpu, readLinuxDistro, linuxDiagnostics, clampWindowBounds, linuxClipboardRead, linuxClipboardWrite } = require("./linux-system.cjs");
-const { resolveXdgUserDir, listLocalDir, searchLocalFiles } = require("./linux-files.cjs");
-const { createDesktopPilot } = require("./desktop-pilot.cjs");
-const { createUiTreeInspector } = require("./ui-tree.cjs");
-const { createDesktopDoctor, sweepStaleRuntimeArtifacts } = require("./desktop-doctor.cjs");
-const { createTmuxManager } = require("./tmux-manager.cjs");
-const { createContextEngine } = require("./context-engine.cjs");
-const { createDesktopEventEngine } = require("./event-engine.cjs");
-const { createGhostOverlayManager } = require("./ghost-overlay.cjs");
-const { createFoveatedCropper } = require("./foveated-crop.cjs");
+
+function requireElectronModule(fileName) {
+  const localPath = path.join(__dirname, fileName);
+  if (fs.existsSync(localPath)) return require(localPath);
+  const resBase = typeof process.resourcesPath === "string" ? process.resourcesPath : "";
+  if (resBase) {
+    const bridgePath = path.join(resBase, "laptop-bridge", fileName);
+    if (fs.existsSync(bridgePath)) return require(bridgePath);
+  }
+  return require(`./${fileName}`);
+}
+
+const { launchLinux } = requireElectronModule("launch-app.cjs");
+const { createLinuxKeyboard } = requireElectronModule("linux-keyboard.cjs");
+const { linuxPower, linuxVolume, linuxVolumeStatus, linuxVolumeControl, linuxMedia, detectLinuxGpu, readLinuxDistro, linuxDiagnostics, clampWindowBounds, linuxClipboardRead, linuxClipboardWrite } = requireElectronModule("linux-system.cjs");
+const { resolveXdgUserDir, listLocalDir, searchLocalFiles } = requireElectronModule("linux-files.cjs");
+const { createDesktopPilot } = requireElectronModule("desktop-pilot.cjs");
+const { createUiTreeInspector } = requireElectronModule("ui-tree.cjs");
+const { createDesktopDoctor, sweepStaleRuntimeArtifacts } = requireElectronModule("desktop-doctor.cjs");
+const { createTmuxManager } = requireElectronModule("tmux-manager.cjs");
+const { createContextEngine } = requireElectronModule("context-engine.cjs");
+const { createDesktopEventEngine } = requireElectronModule("event-engine.cjs");
+const { createGhostOverlayManager } = requireElectronModule("ghost-overlay.cjs");
+const { createFoveatedCropper } = requireElectronModule("foveated-crop.cjs");
 const linuxKeyboard = createLinuxKeyboard();
 const { createWorkspaceTools } = require("./workspace-tools.cjs");
 const { createStdioMcpManager } = require("./mcp-stdio.cjs");
@@ -110,8 +122,9 @@ let isQuittingForUpdate = false;
 let agyK53Manager = null;
 
 function resolveDebInstalledBinary() {
-  if (fs.existsSync("/opt/JARVIS/jarvis")) return "/opt/JARVIS/jarvis";
-  if (fs.existsSync("/usr/bin/jarvis")) return "/usr/bin/jarvis";
+  for (const cand of ["/opt/JARVIS/jarvis-ai-assistant", "/usr/bin/jarvis-ai-assistant", "/opt/JARVIS/jarvis", "/usr/bin/jarvis"]) {
+    if (fs.existsSync(cand)) return cand;
+  }
   return process.execPath;
 }
 
@@ -2053,7 +2066,7 @@ if (!gotLock) {
       try {
         if (process.platform !== "linux") {
           const raw = String(clipboard.readText() || "").slice(0, 8000);
-          const { redactClipboardSecrets } = require("./linux-system.cjs");
+          const { redactClipboardSecrets } = requireElectronModule("linux-system.cjs");
           const red = redactClipboardSecrets(raw);
           return { ok: true, status: "SUCCESS", channel: "desktop-local", backend: "electron-clipboard", text: red.text, length: raw.length, containsSecret: red.containsSecret, preview: red.text.slice(0, 160) };
         }

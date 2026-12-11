@@ -4,13 +4,13 @@
   "command": "npm run lint",
   "available": true,
   "unavailableReason": null,
-  "startedAt": "2026-12-10T19:34:30.709Z",
-  "finishedAt": "2026-12-10T19:35:11.406Z",
-  "durationMs": 40697,
-  "commit": "7ba2d37e6840a4e8e3c26cbe866e293dfbbdfa04",
-  "branch": "main",
+  "startedAt": "2026-12-11T00:50:43.756Z",
+  "finishedAt": "2026-12-11T00:51:19.815Z",
+  "durationMs": 36059,
+  "commit": "299b468a4749640da661b2c2551cac20c1e92a07",
+  "branch": "fix/deb-asar-laptop-bridge-v633",
   "worktreeDirty": true,
-  "worktreeFingerprint": "8e36956b76aa29b18019383ada2aebbadc7f86901a5c7efffd97421b496050e7",
+  "worktreeFingerprint": "cbf6bedf96497580060a72eba69d83d18e790c01ace8139d9b28a54646f3dead",
   "exitCode": 0,
   "signal": null,
   "timedOut": false,
@@ -22,8 +22,8 @@
     "/home/antigravity/Talent620/Jarvis/tests/zeroTouchGatewayChaos.test.ts",
     "  5:15  warning  'ProviderId' is defined but never used. Allowed unused vars must match /^_/u  @typescript-eslint/no-unused-vars",
     "✖ 1 problem (0 errors, 1 warning)",
-    "npm notice run jarvis-ai-assistant@6.3.2 lint",
+    "npm notice run jarvis-ai-assistant@6.3.3 lint",
     "npm notice run eslint ."
   ],
-  "logPath": "project-memory/reports/logs/lint-20261210T193430Z.log"
+  "logPath": "project-memory/reports/logs/lint-20261211T005043Z.log"
 }

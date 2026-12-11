@@ -4,19 +4,19 @@
   "command": "npm run build",
   "available": true,
   "unavailableReason": null,
-  "startedAt": "2026-12-10T19:35:11.465Z",
-  "finishedAt": "2026-12-10T19:36:19.747Z",
-  "durationMs": 68282,
-  "commit": "7ba2d37e6840a4e8e3c26cbe866e293dfbbdfa04",
-  "branch": "main",
+  "startedAt": "2026-12-11T00:51:19.886Z",
+  "finishedAt": "2026-12-11T00:52:24.743Z",
+  "durationMs": 64857,
+  "commit": "299b468a4749640da661b2c2551cac20c1e92a07",
+  "branch": "fix/deb-asar-laptop-bridge-v633",
   "worktreeDirty": true,
-  "worktreeFingerprint": "8e36956b76aa29b18019383ada2aebbadc7f86901a5c7efffd97421b496050e7",
+  "worktreeFingerprint": "cbf6bedf96497580060a72eba69d83d18e790c01ace8139d9b28a54646f3dead",
   "exitCode": 0,
   "signal": null,
   "timedOut": false,
   "spawnError": null,
   "summary": {
-    "built": "built in 21.82s"
+    "built": "built in 21.08s"
   },
   "outputTail": [
     "[plugin:vite:reporter] [plugin vite:reporter] ",
@@ -60,5 +60,5 @@
     "- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks",
     "- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit."
   ],
-  "logPath": "project-memory/reports/logs/build-20261210T193511Z.log"
+  "logPath": "project-memory/reports/logs/build-20261211T005119Z.log"
 }

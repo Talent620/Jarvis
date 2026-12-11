@@ -11,7 +11,7 @@ on:
       release_tag:
         description: "Tag GitHub Release dla podpisanego APK"
         required: false
-        default: "v6.3.2-total-desktop-control"
+        default: "v6.3.3-deb-startup-fix"
       full_control:
         description: "Pełne sterowanie Androidem (Dostępność + READ_SMS + QUERY_ALL_PACKAGES + praca w tle)"
         required: false
@@ -164,7 +164,7 @@ jobs:
 
       - name: Utwórz manifest OTA i APK (bundle.json)
         env:
-          RELEASE_TAG: ${{ inputs.release_tag || 'v6.3.2-total-desktop-control' }}
+          RELEASE_TAG: ${{ inputs.release_tag || 'v6.3.3-deb-startup-fix' }}
         run: |
           node -e '
             const fs = require("fs");
@@ -202,8 +202,8 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ inputs.release_tag || 'v6.3.2-total-desktop-control' }}
-          name: ${{ inputs.release_tag == 'latest' && 'JARVIS — najnowszy build' || ((!inputs.release_tag || inputs.release_tag == 'v6.3.2-total-desktop-control') && 'JARVIS v6.3.2 — Total Desktop Control - Windows, Layouts & Monitors') || (inputs.release_tag == 'v5.4.0-modal-first-autonomy' && 'JARVIS v5.4.0 — Modal-First Always-Ready, Voice Computer Use Shield & Task Continuity') || (inputs.release_tag == 'v5.3.2-ubuntu-updater-fix' && 'JARVIS v5.3.2 — Naprawa Aktualizacji Ubuntu (.deb / AppImage Lock Handover & Auto-Restart)') || (inputs.release_tag == 'v5.3.1-colab-turbo-voice' && 'JARVIS v5.3.1 — Colab L4/A100 Priority, Turbo AWQ + Whisper v3-Turbo Voice & Modal 72B Restore') || (inputs.release_tag == 'v5.3.0-zero-touch-sota' && 'JARVIS v5.3.0 — Zero-Touch AI Gateway, Auto-Colab/Drive & Pełna Synchronizacja Ubuntu ↔ APK') || (inputs.release_tag == 'v5.2.0-jarvis-mesh-4' && 'JARVIS v5.2.0 — Universal Kaggle T4x2 Engine (Android APK + Ubuntu Zero-CLI) & Mesh 4.0') || (inputs.release_tag == 'v5.1.0-jarvis-mesh-4' && 'JARVIS v5.1.0 — Autonomous Intelligence Mesh 4.0 & Android APK Parity') || (inputs.release_tag == 'v7-jarvis-live' && 'JARVIS v7 Horizon OS — Live Voice, 3D Galaxy, Hologram, Ghost AR & Colab/Modal GPU') || 'JARVIS Apex Safe (Android APK)' }}
+          tag_name: ${{ inputs.release_tag || 'v6.3.3-deb-startup-fix' }}
+          name: ${{ inputs.release_tag == 'latest' && 'JARVIS — najnowszy build' || ((!inputs.release_tag || inputs.release_tag == 'v6.3.3-deb-startup-fix') && 'JARVIS v6.3.3 — Startup Fix (app.asar + laptop-bridge) & Total Desktop Control') || (inputs.release_tag == 'v5.4.0-modal-first-autonomy' && 'JARVIS v5.4.0 — Modal-First Always-Ready, Voice Computer Use Shield & Task Continuity') || (inputs.release_tag == 'v5.3.2-ubuntu-updater-fix' && 'JARVIS v5.3.2 — Naprawa Aktualizacji Ubuntu (.deb / AppImage Lock Handover & Auto-Restart)') || (inputs.release_tag == 'v5.3.1-colab-turbo-voice' && 'JARVIS v5.3.1 — Colab L4/A100 Priority, Turbo AWQ + Whisper v3-Turbo Voice & Modal 72B Restore') || (inputs.release_tag == 'v5.3.0-zero-touch-sota' && 'JARVIS v5.3.0 — Zero-Touch AI Gateway, Auto-Colab/Drive & Pełna Synchronizacja Ubuntu ↔ APK') || (inputs.release_tag == 'v5.2.0-jarvis-mesh-4' && 'JARVIS v5.2.0 — Universal Kaggle T4x2 Engine (Android APK + Ubuntu Zero-CLI) & Mesh 4.0') || (inputs.release_tag == 'v5.1.0-jarvis-mesh-4' && 'JARVIS v5.1.0 — Autonomous Intelligence Mesh 4.0 & Android APK Parity') || (inputs.release_tag == 'v7-jarvis-live' && 'JARVIS v7 Horizon OS — Live Voice, 3D Galaxy, Hologram, Ghost AR & Colab/Modal GPU') || 'JARVIS Apex Safe (Android APK)' }}
           files: |
             jarvis-apex-v4.apk
             web-bundle.zip

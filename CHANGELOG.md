@@ -3,6 +3,13 @@
 Format wg [Keep a Changelog]. Sekcja „Unreleased" = bieżący branch
 `claude/functionality-modification-access-z9kod1` (PR #1 → main).
 
+## [6.3.3] - 2026-12-10
+
+### Naprawa startu paczki `.deb` / `.AppImage` / `.exe` (`app.asar` + `laptop-bridge`)
+- **Ładowanie modułów mostka (`electron/main.cjs`):** dodano `requireElectronModule()`, który sprawdza `__dirname` i `process.resourcesPath/laptop-bridge/` (usuwa błąd `Cannot find module './launch-app.cjs'` powodowany przez przeniesienie 9 plików `.cjs` poza `app.asar` przez `extraResources`).
+- **Instalator i updater (`scripts/install-ubuntu-ready.sh`, `electron/updater-native.cjs`, `electron/main.cjs`):** wykrywanie i uruchamianie rzeczywistej binarki `/opt/JARVIS/jarvis-ai-assistant` (w tym `--start` dla `--deb` oraz `--no-sandbox` przy `apparmor_restrict_unprivileged_userns=1`).
+- **CI i testy:** dodano bramkę sprawdzającą moduły w `app.asar` + `laptop-bridge` w `.github/workflows/ubuntu.yml` oraz `tests/jarvisV633AsarPackaging.test.ts`.
+
 ## [6.3.2] - 2026-12-10
 
 ### Pełne Sterowanie Oknami, Układy Wielu Okien i Monitory

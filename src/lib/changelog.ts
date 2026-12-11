@@ -10,6 +10,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "6.3.3 — Naprawa startu paczki .deb / AppImage (app.asar + laptop-bridge)",
+    date: "2026-12-10",
+    items: [
+      "🔧 Naprawiono błąd startowy `Cannot find module './launch-app.cjs'` w paczkach `.deb` / `.AppImage` / `.exe`: `electron/main.cjs` ładuje teraz moduły przeniesione przez `extraResources` z fallbackiem na `resources/laptop-bridge/`.",
+      "📦 Poprawiono wykrywanie i restart rzeczywistej binarki `/opt/JARVIS/jarvis-ai-assistant` w instalatorze Ubuntu (`install-ubuntu-ready.sh --deb` z obsługą `--start` i Ubuntu 24.04 AppArmor) oraz w updaterze.",
+      "🛡️ Dodano automatyczną weryfikację `app.asar` + `laptop-bridge` w `ubuntu.yml` oraz testy regresyjne pakowania.",
+    ],
+  },
+  {
     version: "6.3.2 — Pełne Sterowanie Oknami, Układy i Monitory",
     date: "2026-12-10",
     items: [
