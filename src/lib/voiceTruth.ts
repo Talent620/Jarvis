@@ -55,13 +55,13 @@ export function getTurnToolLog(): TurnToolNote[] {
 /** Prefiksy narzędzi, których sukces można przywołać jako dowód wykonania czynności. */
 const ACTION_TOOL_RE = /^(desktop_|browser_|system_browser_open|operator_|dual_cortex|computer_)/;
 
-// Twierdzenia o wykonaniu czynności na komputerze/przeglądarce (1. os. i strona bierna).
+// Twierdzenia o wykonaniu czynności na komputerze/przeglądarce (1. os. i strona bierna, S9/ES2019-safe).
 const CLAIM_RE = new RegExp(
   [
-    "\\b(zminimalizowa|zmaksymalizowa|przywróci|przełączy|otworzy|uruchomi|przesuną|wpisa|wysła|zamknął|kliknął|przeniosł)(ł)?(em|am)\\b",
-    "\\bokno (zostało|jest już|jest teraz) (zminimalizowane|zmaksymalizowane|przywrócone|zamknięte|aktywne)",
+    "\\b(zminimalizowa|zmaksymalizowa|przywr[oó]ci|przełączy|przelaczy|otworzy|uruchomi|przesuną|przesuna|wpisa|wysła|wysla|zamkną|zamkna|klikną|klikna|przenios|ułoży|ulozy|ustawi|rozmieści|rozmiesci)(ł|l)?(em|am)\\b",
+    "\\bokno (zostało|zostalo|jest już|jest juz|jest teraz) (zminimalizowane|zmaksymalizowane|przywrócone|przywrocone|zamknięte|zamkniete|aktywne)",
     "\\bI (have )?(minimi[sz]ed|maximi[sz]ed|restored|switched|opened|closed|launched|clicked|sent)\\b",
-    "\\bgemini (już )?(skończył|zakończył)",
+    "\\bgemini (nadal |wciąż |wciaz |właśnie |wlasnie |już |juz )?(skończył|skonczyl|zakończył|zakonczyl|generuje|pracuje|odpowiada)\\b",
   ].join("|"),
   "i",
 );

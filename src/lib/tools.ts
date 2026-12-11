@@ -52,7 +52,7 @@ import {
   normalizePillar,
   upsertTodayRitual,
 } from "./lifeCompass";
-import { noteToolResult, formatEnvelope, makeEnvelope, statusOfToolOutput, type ToolEnvelope, type TruthStatus } from "./voiceTruth";
+import { noteToolResult, formatEnvelope, makeEnvelope, statusOfToolOutput, type TruthStatus } from "./voiceTruth";
 import type { ProviderId } from "./providers/types";
 import type { Citation, Settings, LeadStatus } from "../types";
 
@@ -4102,11 +4102,11 @@ async function browserBridgeTool(tool: string, action: string, extra: Record<str
   if (!d || !d.browserBridge) {
     return formatEnvelope("browser", "Sterowanie przeglądarką wymaga aplikacji JARVIS Desktop z BrowserBridge.", makeEnvelope("UNAVAILABLE", { error: "err:not-desktop" }));
   }
-  const r = (await d
-    .browserBridge({ action, ...extra } as { action?: string; url?: string })
-    .catch((e: unknown) => ({ success: false, status: "FAILED", error: String(e), result: null, evidence: {} }))) as unknown as ToolEnvelope & { ok?: boolean };
+  const r = await d
+    .browserBridge({ action, ...extra })
+    .catch((e: unknown) => ({ success: false, status: "FAILED", error: String(e), result: null, evidence: {} }));
   const status = (r && r.status ? r.status : "FAILED") as TruthStatus;
-  const env = makeEnvelope(status, { result: r?.result ?? null, error: r?.error ?? null, evidence: (r?.evidence as Record<string, unknown>) || {} });
+  const env = makeEnvelope(status, { result: r?.result ?? null, error: r?.error ?? null, evidence: r?.evidence || {} });
   const labels: Record<string, string> = {
     SUCCESS: "potwierdzone",
     UNVERIFIED: "Nie udało się potwierdzić",
@@ -4178,6 +4178,7 @@ export async function runTool(
       local_research_agent: "web",
       operator_research_report: "web",
       system_browser_read_public: "web",
+      browser_tabs_list: "web",
       gmail_search: "mail",
       gmail_read: "mail",
       gdrive_read: "drive",

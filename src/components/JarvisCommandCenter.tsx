@@ -105,6 +105,12 @@ import {
   openLatestApkDownload,
   type GithubApkReleaseInfo,
 } from "../lib/githubReleaseUpdater";
+import {
+  isDesktop,
+  openOnPc,
+  probeBrowserAwarenessOnPc,
+  type BrowserAwarenessSnapshot,
+} from "../lib/desktop";
 import { JARVIS_VERSION } from "../lib/selfManifest";
 import { CHANGELOG } from "../lib/changelog";
 import { store } from "../lib/store";
@@ -130,6 +136,9 @@ export interface JarvisCommandCenterProps {
   onOpenLive?: () => void;
   onOpenCloudControl?: () => void;
   onOpenSettings?: () => void;
+  onOpenForge?: () => void;
+  onOpenIntegrations?: () => void;
+  onOpenStarkBrief?: () => void;
 }
 
 function normalizeGpuTarget(g?: string | null): ColabGpuTarget {
@@ -154,6 +163,9 @@ export default function JarvisCommandCenter({
   onOpenLive,
   onOpenCloudControl,
   onOpenSettings,
+  onOpenForge,
+  onOpenIntegrations,
+  onOpenStarkBrief,
 }: JarvisCommandCenterProps) {
   const [supervisor, setSupervisor] = useState<SupervisorState>(() => getSupervisorState());
   const [engines, setEngines] = useState<ManagedEngineState[]>(() => getEnginesSnapshot());
@@ -241,8 +253,12 @@ export default function JarvisCommandCenter({
   const [bridgeRes, setBridgeRes] = useState<HostBridgeResolution | null>(null);
   const [pairOrTunnelInput, setPairOrTunnelInput] = useState<string>("");
   const [apkRelease, setApkRelease] = useState<GithubApkReleaseInfo | null>(null);
+  const [browserRadar, setBrowserRadar] = useState<BrowserAwarenessSnapshot | null>(null);
 
   useEffect(() => {
+    void probeBrowserAwarenessOnPc()
+      .then((snap) => setBrowserRadar(snap))
+      .catch(() => {});
     const offBridge = subscribeHostBridge((cfg) => {
       setBridgeConfig(cfg);
       setKaggleTransport(getActiveKaggleTransportBadge());
@@ -494,6 +510,11 @@ export default function JarvisCommandCenter({
           >
             AWARYJNY STOP
           </button>
+          {onOpenStarkBrief && (
+            <button type="button" className="cc-btn primary" onClick={onOpenStarkBrief}>
+              ⚡ Odprawa HUD
+            </button>
+          )}
           {onOpenCloudControl && (
             <button type="button" className="cc-btn" onClick={onOpenCloudControl}>
               ☁ Cloud &amp; Tailscale
@@ -574,6 +595,146 @@ export default function JarvisCommandCenter({
               </div>
             ))
           )}
+        </div>
+      </section>
+
+      {/* SEKCJA 1B: GEMINI AI STUDIO & DARMOWA SIATKA AUTONOMII (0 USD MESH) */}
+      <section className="cc-panel" aria-label="Gemini AI Studio i Darmowa Siatka Autonomii 0 USD Mesh">
+        <div className="cc-panel-title">
+          <span>⚡ Gemini AI Studio &amp; Darmowa Siatka Autonomii (0 USD Mesh)</span>
+          <span className={`cc-badge ${store.settings.keys?.gemini?.trim() || colabAuto.phase === "ready" ? "ok" : "BUSY"}`}>
+            {store.settings.keys?.gemini?.trim() ? "AI Studio GOTOWE (Flash → Flash-Lite)" : "Brak klucza AI Studio"}
+          </span>
+        </div>
+
+        <div className="cc-grid-3">
+          <div className="cc-card">
+            <div className="cc-card-head">
+              <strong>✨ Google AI Studio &amp; Multi-Key Mesh</strong>
+              <span className={`cc-badge ${store.settings.keys?.gemini?.trim() ? "ok" : ""}`}>
+                {store.settings.keys?.gemini?.trim() ? "SKONFIGUROWANO" : "NIEUSTAWIONE"}
+              </span>
+            </div>
+            <div className="cc-kv-grid">
+              <div>
+                <span>Kaskada 429</span>
+                <strong>Flash → Flash-Lite (0 USD)</strong>
+              </div>
+              <div>
+                <span>Pula kluczy Forge</span>
+                <strong>GEMINI_API_KEYS (auto-rotacja)</strong>
+              </div>
+            </div>
+          </div>
+
+          <div className="cc-card">
+            <div className="cc-card-head">
+              <strong>🆓 Darmowe &amp; Lokalne Silniki</strong>
+              <span className="cc-badge ok">0 USD</span>
+            </div>
+            <div className="cc-kv-grid">
+              <div>
+                <span>Ollama / Colab GPU</span>
+                <strong>
+                  {store.settings.ollamaUrl?.trim() ? "Ollama ON" : "Ollama OFF"} ·{" "}
+                  {colabAuto.phase === "ready" ? `Colab ${colabAuto.gpu || "GPU"}` : "Colab OFF"}
+                </strong>
+              </div>
+              <div>
+                <span>Cloud Free APIs</span>
+                <strong>
+                  {[
+                    store.settings.keys?.groq?.trim() ? "Groq" : null,
+                    store.settings.keys?.openrouter?.trim() ? "OpenRouter :free" : null,
+                    store.settings.keys?.cerebras?.trim() ? "Cerebras" : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ") || "OpenRouter zero-key"}
+                </strong>
+              </div>
+            </div>
+          </div>
+
+          <div className="cc-card">
+            <div className="cc-card-head">
+              <strong>🌐 Radar Ubuntu + BrowserBridge + Gemini Web</strong>
+              <span className={`cc-badge ${browserRadar?.connected ? "ok" : "BUSY"}`}>
+                {browserRadar ? browserRadar.session.toUpperCase() : "DESKTOP"}
+              </span>
+            </div>
+            <div className="cc-kv-grid">
+              <div>
+                <span>Mostek przeglądarki</span>
+                <strong>
+                  {browserRadar?.connected
+                    ? `${browserRadar.browser || "Połączono"} (${browserRadar.tabsCount} kart)`
+                    : browserRadar?.runningBrowsers?.length
+                      ? `Wykryto: ${browserRadar.runningBrowsers.map((b) => b.label).join(", ")}`
+                      : "Niepodłączony"}
+                </strong>
+              </div>
+              <div>
+                <span>Stan Gemini Web</span>
+                <strong>
+                  {browserRadar?.geminiState === "generating"
+                    ? "⚡ Generuje odpowiedź"
+                    : browserRadar?.geminiState === "finished"
+                      ? "✅ Zakończyło"
+                      : browserRadar?.geminiState === "waiting_for_prompt"
+                        ? "⏳ Oczekuje"
+                        : browserRadar?.geminiState === "not_open"
+                          ? "○ Nieotwarte"
+                          : browserRadar?.geminiState === "unauthorized"
+                            ? "🔒 Brak parowania"
+                            : "⚠ Nie udało się potwierdzić"}
+                </strong>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="cc-btn-row" style={{ marginTop: 10 }}>
+          {onOpenForge && (
+            <button type="button" className="cc-btn primary" onClick={onOpenForge}>
+              ⚒ Zleć zadanie w Jarvis Forge (0 USD)
+            </button>
+          )}
+          <button
+            type="button"
+            className="cc-btn"
+            onClick={() => {
+              const url = "https://aistudio.google.com";
+              if (isDesktop()) {
+                void openOnPc(url).then((msg) => toast(msg));
+              } else if (typeof window !== "undefined") {
+                window.open(url, "_blank", "noopener,noreferrer");
+              }
+            }}
+          >
+            ✨ Google AI Studio
+          </button>
+          {onOpenIntegrations && (
+            <button type="button" className="cc-btn" onClick={onOpenIntegrations}>
+              🔌 Paruj BrowserBridge
+            </button>
+          )}
+          {onOpenStarkBrief && (
+            <button type="button" className="cc-btn" onClick={onOpenStarkBrief}>
+              ⚡ Odprawa HUD (Protokół Stark)
+            </button>
+          )}
+          <button
+            type="button"
+            className="cc-btn"
+            onClick={() => {
+              void probeBrowserAwarenessOnPc().then((snap) => {
+                setBrowserRadar(snap);
+                toast(`Odświeżono radar przeglądarki (${snap.session.toUpperCase()}, Gemini: ${snap.geminiState})`);
+              });
+            }}
+          >
+            🔍 Sprawdź Gemini Web
+          </button>
         </div>
       </section>
 

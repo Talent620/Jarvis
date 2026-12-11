@@ -28,7 +28,7 @@ import { connectColabFromClipboard, disconnectColab } from "../lib/colabConnect"
 import { hasColabApiCredentials, startAndConnectColabAuto } from "../lib/colabAutoLauncher";
 import { wakeModalGpu } from "../lib/modalControl";
 import { findOllamaServer } from "../lib/privateMode";
-import { desktop, isDesktop } from "../lib/desktop";
+import { desktop, isDesktop, openOnPc, probeBrowserAwarenessOnPc, type BrowserAwarenessSnapshot } from "../lib/desktop";
 import { store } from "../lib/store";
 import { toast } from "../lib/toast";
 import type { SettingsTab } from "../lib/settingsModel";
@@ -43,6 +43,15 @@ const ICON_MAP: Record<IntegrationId, typeof Cpu> = {
   siteos: Globe,
   mcp: Blocks,
 };
+
+function geminiRadarBadge(state?: string): string {
+  if (state === "generating") return "⚡ Generuje odpowiedź";
+  if (state === "finished") return "✅ Zakończyło";
+  if (state === "waiting_for_prompt") return "⏳ Oczekuje na polecenie";
+  if (state === "not_open") return "○ Nieotwarte";
+  if (state === "unauthorized") return "🔒 Wymaga parowania";
+  return "⚠ Nie udało się potwierdzić";
+}
 
 export interface IntegrationsHubProps {
   embedded?: boolean;
@@ -62,6 +71,7 @@ export function IntegrationsHubContent({
     else onOpenSettings?.();
   };
   const [items, setItems] = useState<IntegrationSnapshot[]>([]);
+  const [browserRadar, setBrowserRadar] = useState<BrowserAwarenessSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string>("");
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -70,12 +80,36 @@ export function IntegrationsHubContent({
   const refreshAll = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await probeAllIntegrations();
+      const [res, radar] = await Promise.all([probeAllIntegrations(), probeBrowserAwarenessOnPc()]);
       setItems(res);
+      setBrowserRadar(radar);
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const checkGeminiNow = async () => {
+    setBusyId("gemini-radar");
+    try {
+      const radar = await probeBrowserAwarenessOnPc();
+      setBrowserRadar(radar);
+      toast(`Radar Gemini: ${geminiRadarBadge(radar.geminiState)}`);
+    } finally {
+      setBusyId("");
+    }
+  };
+
+  const openAiStudio = async () => {
+    const url = "https://aistudio.google.com";
+    if (isDesktop()) {
+      const res = await openOnPc(url);
+      toast(res);
+      return;
+    }
+    if (typeof window !== "undefined") {
+      window.open(url, "_blank", "noopener,noreferrer");
+    }
+  };
 
   const refreshOne = async (id: IntegrationId) => {
     setBusyId(`check:${id}`);
@@ -224,6 +258,43 @@ export function IntegrationsHubContent({
           <button type="button" className="chip" onClick={() => setPairCode("")}>Ukryj</button>
         </div>
       )}
+
+      <div className="ihub-pair-banner" role="region" aria-label="Radar Przeglądarki i Gemini">
+        <div>
+          <strong>Radar Ubuntu, Przeglądarki &amp; Gemini Web:</strong>{" "}
+          <span className={`ihub-badge is-${browserRadar?.geminiState === "generating" || browserRadar?.geminiState === "finished" ? "online" : browserRadar?.connected ? "ready" : "unconfigured"}`}>
+            {geminiRadarBadge(browserRadar?.geminiState)}
+          </span>
+          <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+            Sesja: {browserRadar ? browserRadar.session.toUpperCase() : "—"} · Przeglądarki:{" "}
+            {browserRadar?.runningBrowsers?.length
+              ? browserRadar.runningBrowsers.map((b) => b.label).join(", ")
+              : "brak wykrytych"}
+            {browserRadar?.connected
+              ? ` · Otwarte karty: ${browserRadar.tabsCount}${browserRadar.activeTabTitle ? ` (${browserRadar.activeTabTitle.slice(0, 36)})` : ""}`
+              : ""}
+          </div>
+        </div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+          <button
+            type="button"
+            className="btn"
+            style={{ width: "auto", marginTop: 0, minHeight: 44, padding: "8px 12px", fontSize: 12.5 }}
+            disabled={busyId !== ""}
+            onClick={() => void checkGeminiNow()}
+          >
+            🔍 Sprawdź Gemini
+          </button>
+          <button
+            type="button"
+            className="btn primary"
+            style={{ width: "auto", marginTop: 0, minHeight: 44, padding: "8px 12px", fontSize: 12.5 }}
+            onClick={() => void openAiStudio()}
+          >
+            ✨ Otwórz AI Studio
+          </button>
+        </div>
+      </div>
 
       <div className="ihub-grid">
         {items.map((it) => {

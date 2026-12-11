@@ -586,7 +586,10 @@ function createDesktopPilot(deps = {}) {
     if (!q) return { ok: false, error: "err:empty" };
     const listed = await listWindows();
     if (!listed.ok) return { ok: false, error: listed.error };
-    const hit = listed.windows.find((w) => `${w.title} ${w.wmClass || ""}`.toLowerCase().includes(q));
+    let hit = listed.windows.find((w) => `${w.title} ${w.wmClass || ""}`.toLowerCase().includes(q));
+    if (!hit && platform === "linux" && !isWayland()) {
+      hit = await findX11WindowByQuery(listed.windows, q);
+    }
     if (!hit) return { ok: false, error: "err:window-not-found" };
     if (platform === "linux") {
       if (String(hit.id).startsWith("gnome:")) {
@@ -889,6 +892,41 @@ function createDesktopPilot(deps = {}) {
     return list.find((w) => `${w.title || ""} ${w.wmClass || ""}`.toLowerCase().includes(qLow)) || null;
   }
 
+  /** X11: szukaj najpierw po tytule z listWindows (zero narzutu), a gdy brak trafienia — po WM_CLASS z `wmctrl -lx`. */
+  async function findX11WindowByQuery(listedWindows, query) {
+    const direct = matchWindow(listedWindows, query);
+    if (direct) return direct;
+    const qLow = String(query || "").trim().toLowerCase();
+    if (!qLow) return null;
+    const lx = await run("wmctrl", ["-lx"], { env });
+    if (!lx.ok || !lx.stdout) return null;
+    for (const line of String(lx.stdout).split(/\r?\n/)) {
+      const m = line.trim().match(/^(\S+)\s+(-?\d+)\s+(\S+)\s+\S+\s+(.+)$/);
+      if (!m) continue;
+      const candidate = { id: m[1], wmClass: m[3].trim(), title: m[4].trim() };
+      if (`${candidate.wmClass} ${candidate.title}`.toLowerCase().includes(qLow)) {
+        return candidate;
+      }
+    }
+    return null;
+  }
+
+  /** Sprawdź RiskGuard po tytule i WM_CLASS (na X11 w razie potrzeby dopytuje `wmctrl -lx` dla wskazanego id). */
+  async function isSensitiveWindow(hit) {
+    if (!hit) return false;
+    if (SENSITIVE_WINDOW_RE.test(`${hit.title || ""} ${hit.wmClass || ""}`)) return true;
+    if (hit.wmClass || platform !== "linux" || isWayland() || !hit.id) return false;
+    const lx = await run("wmctrl", ["-lx"], { env });
+    if (!lx.ok || !lx.stdout) return false;
+    for (const line of String(lx.stdout).split(/\r?\n/)) {
+      const m = line.trim().match(/^(\S+)\s+(-?\d+)\s+(\S+)\s+\S+\s+(.+)$/);
+      if (!m || m[1] !== hit.id) continue;
+      hit.wmClass = m[3].trim();
+      return SENSITIVE_WINDOW_RE.test(`${hit.title || ""} ${hit.wmClass} ${m[4] || ""}`);
+    }
+    return false;
+  }
+
   function monitorForRect(monitors, rect) {
     const list = Array.isArray(monitors) ? monitors : [];
     if (!list.length) return null;
@@ -1038,9 +1076,9 @@ function createDesktopPilot(deps = {}) {
       }
       const listed = await listWindows();
       if (!listed.ok) return { ok: false, status: "UNAVAILABLE", action, error: listed.error };
-      const hit = matchWindow(listed.windows, query);
+      const hit = await findX11WindowByQuery(listed.windows, query);
       if (!hit) return { ok: false, status: "FAILED", action, error: "err:window-not-found" };
-      if (SENSITIVE_WINDOW_RE.test(hit.title)) {
+      if (await isSensitiveWindow(hit)) {
         return { ok: false, status: "PERMISSION_REQUIRED", action, error: "err:riskguard-blocked", detail: "RiskGuard: okno uwierzytelniania wymaga ręcznego działania." };
       }
       if (action === "close") {
@@ -1254,10 +1292,9 @@ function createDesktopPilot(deps = {}) {
     if (platform === "linux" && !isWayland()) {
       const listed = await listWindows();
       if (!listed.ok) return { ok: false, status: "UNAVAILABLE", action, error: listed.error };
-      const qLow = query.toLowerCase();
-      const hit = listed.windows.find((w) => w.title.toLowerCase().includes(qLow));
+      const hit = await findX11WindowByQuery(listed.windows, query);
       if (!hit) return { ok: false, status: "FAILED", action, error: "err:window-not-found" };
-      if (SENSITIVE_WINDOW_RE.test(hit.title)) {
+      if (await isSensitiveWindow(hit)) {
         return { ok: false, status: "PERMISSION_REQUIRED", action, error: "err:riskguard-blocked", detail: "RiskGuard: okno uwierzytelniania wymaga ręcznego działania." };
       }
 

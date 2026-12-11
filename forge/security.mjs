@@ -243,7 +243,7 @@ export function assertSafeRepoTarget(root, absPath, mode = "read") {
   return { relLogical, relReal };
 }
 
-const SENSITIVE_ENV_KEY_RE = /(?:API_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|PRIVATE_KEY|AUTH|COOKIE|CREDENTIAL|^MODAL_|^GH_|^GITHUB_|^AWS_|^GCP_|^AZURE_|^ANTHROPIC_|^OPENAI_|^GEMINI_|^GOOGLE_API|^GROQ_|^CEREBRAS_|^OPENROUTER_|^MISTRAL_|^NVIDIA_|^COHERE_|^HF_|^HUGGINGFACE_|^CLOUDFLARE_|^CF_|^SAMBANOVA_|^VLLM_)/i;
+const SENSITIVE_ENV_KEY_RE = /(?:API_?KEYS?|TOKEN|SECRET|PASSWORD|PASSWD|PRIVATE_KEY|AUTH|COOKIE|CREDENTIAL|^MODAL_|^GH_|^GITHUB_|^AWS_|^GCP_|^AZURE_|^ANTHROPIC_|^OPENAI_|^GEMINI_|^GOOGLE_API|^GROQ_|^CEREBRAS_|^OPENROUTER_|^MISTRAL_|^NVIDIA_|^COHERE_|^HF_|^HUGGINGFACE_|^CLOUDFLARE_|^CF_|^SAMBANOVA_|^VLLM_)/i;
 
 /** Oczyść zmienne środowiskowe przekazywane do procesów potomnych (blokuje wyciek sekretów przez kod/testy repo). */
 export function sanitizeChildEnv(baseEnv = process.env, extraEnv = {}) {
