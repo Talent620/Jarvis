@@ -1,36 +1,25 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-11T01:01:08.747Z",
+  "generatedAt": "2026-12-11T01:26:00.588Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "299b468a4749640da661b2c2551cac20c1e92a07",
-    "shortCommit": "299b468",
-    "branch": "fix/deb-asar-laptop-bridge-v633",
+    "commit": "eddd44b25e769566e6fe41c70b3b3d6f1cadaf66",
+    "shortCommit": "eddd44b",
+    "branch": "main",
     "dirty": true,
     "changes": [
-      "M .github/workflows/android-v2.yml",
-      " M .github/workflows/ubuntu.yml",
-      " M CHANGELOG.md",
-      " M electron/main.cjs",
-      " M electron/updater-native.cjs",
-      " M package.json",
-      " M project-memory/CURRENT_STATE.json",
+      "M project-memory/CURRENT_STATE.json",
       " M project-memory/CURRENT_STATE.md",
+      " M project-memory/reports/apk.json",
       " M project-memory/reports/build.json",
       " M project-memory/reports/lint.json",
       " M project-memory/reports/secret-scan.json",
       " M project-memory/reports/test.json",
-      " M scripts/install-ubuntu-ready.sh",
-      " M src/lib/changelog.ts",
-      " M src/lib/selfManifest.ts",
-      " M tests/productionStage3Integration.test.ts",
       "?? .jarvis/logs/mcp.jsonl",
-      "?? JARVIS_V6_DEPLOYMENT_REPORT.md",
-      "?? project-memory/events/20261211T010108463Z-antigravity-jarvis-deb-asar-startup-fix-v633.json",
-      "?? tests/jarvisV633AsarPackaging.test.ts"
+      "?? JARVIS_V6_DEPLOYMENT_REPORT.md"
     ],
-    "worktreeFingerprint": "cbf6bedf96497580060a72eba69d83d18e790c01ace8139d9b28a54646f3dead"
+    "worktreeFingerprint": "a64f8899392e0605e71ab16cb52ae9116cca18053360668ac2caff59776cb110"
   },
   "repository": {
     "status": "OK",
@@ -42,8 +31,13 @@
         "protocol": "https"
       }
     ],
-    "upstream": "NONE",
-    "aheadBehind": "UNKNOWN"
+    "upstream": "origin/main",
+    "aheadBehind": {
+      "upstream": "origin/main",
+      "ahead": 0,
+      "behind": 0,
+      "note": "względem ostatniego lokalnego fetch"
+    }
   },
   "project": {
     "name": "jarvis-ai-assistant",
@@ -52,7 +46,7 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 449
+      "files": 450
     },
     {
       "dir": "src/lib",
@@ -60,7 +54,7 @@
     },
     {
       "dir": "project-memory",
-      "files": 141
+      "files": 142
     },
     {
       "dir": "src/components",
@@ -561,6 +555,21 @@
   ],
   "recentCommits": [
     {
+      "hash": "eddd44b",
+      "date": "2026-12-11T02:10:20+01:00",
+      "subject": "Merge pull request #29 from Talent620/fix/deb-asar-laptop-bridge-v633"
+    },
+    {
+      "hash": "50b4888",
+      "date": "2026-12-11T01:06:16Z",
+      "subject": "fix(ci): use heredoc in ubuntu.yml app.asar verification"
+    },
+    {
+      "hash": "31d0fc8",
+      "date": "2026-12-11T01:01:09Z",
+      "subject": "fix(desktop-v6.3.3): resolve laptop-bridge modules from app.asar & fix .deb launch binary"
+    },
+    {
       "hash": "299b468",
       "date": "2026-12-10T19:44:18Z",
       "subject": "chore(memory): sync project-memory after v6.3.2 total desktop control release"
@@ -594,30 +603,15 @@
       "hash": "a75adf1",
       "date": "2026-12-09T16:06:38Z",
       "subject": "chore(memory): record v6.3.0 APK & release verification state"
-    },
-    {
-      "hash": "018f671",
-      "date": "2026-12-09T16:51:43+01:00",
-      "subject": "Merge pull request #26 from Talent620/feat/jarvis-operator-autonomy-v62"
-    },
-    {
-      "hash": "cad07d6",
-      "date": "2026-12-09T15:46:40Z",
-      "subject": "chore(release): bump JARVIS to v6.3.0 and enable Ubuntu/Android release updates"
-    },
-    {
-      "hash": "e36bdc2",
-      "date": "2026-12-09T15:21:30Z",
-      "subject": "feat(operator-v6.3): unify CapabilityRegistry, verified tmux, pinned MCP ecosystem & WOW extensions"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-11T00:50:43.606Z",
-      "commit": "299b468a4749640da661b2c2551cac20c1e92a07",
-      "logPath": "project-memory/reports/logs/secret-scan-20261211T005042Z.log",
+      "finishedAt": "2026-12-11T01:16:01.024Z",
+      "commit": "eddd44b25e769566e6fe41c70b3b3d6f1cadaf66",
+      "logPath": "project-memory/reports/logs/secret-scan-20261211T011600Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
@@ -628,9 +622,9 @@
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-11T00:51:19.815Z",
-      "commit": "299b468a4749640da661b2c2551cac20c1e92a07",
-      "logPath": "project-memory/reports/logs/lint-20261211T005043Z.log",
+      "finishedAt": "2026-12-11T01:16:38.160Z",
+      "commit": "eddd44b25e769566e6fe41c70b3b3d6f1cadaf66",
+      "logPath": "project-memory/reports/logs/lint-20261211T011601Z.log",
       "summary": {
         "problems": "✖ 1 problem (0 errors, 1 warning)"
       },
@@ -641,9 +635,9 @@
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-11T01:00:53.751Z",
-      "commit": "299b468a4749640da661b2c2551cac20c1e92a07",
-      "logPath": "project-memory/reports/logs/test-20261211T005312Z.log",
+      "finishedAt": "2026-12-11T01:26:00.543Z",
+      "commit": "eddd44b25e769566e6fe41c70b3b3d6f1cadaf66",
+      "logPath": "project-memory/reports/logs/test-20261211T011753Z.log",
       "summary": {
         "testFiles": "Test Files  444 passed (444)",
         "tests": "Tests  3841 passed (3841)"
@@ -655,11 +649,11 @@
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-11T00:52:24.743Z",
-      "commit": "299b468a4749640da661b2c2551cac20c1e92a07",
-      "logPath": "project-memory/reports/logs/build-20261211T005119Z.log",
+      "finishedAt": "2026-12-11T01:17:46.510Z",
+      "commit": "eddd44b25e769566e6fe41c70b3b3d6f1cadaf66",
+      "logPath": "project-memory/reports/logs/build-20261211T011638Z.log",
       "summary": {
-        "built": "built in 21.08s"
+        "built": "built in 22.27s"
       },
       "status": "PASS",
       "reason": "kod wyjścia 0 dla bieżącego stanu",
@@ -667,21 +661,21 @@
     }
   },
   "apk": {
-    "releaseTag": "v6.3.2-total-desktop-control",
-    "releaseUrl": "https://github.com/Talent620/Jarvis/releases/tag/v6.3.2-total-desktop-control",
+    "releaseTag": "v6.3.3-deb-startup-fix",
+    "releaseUrl": "https://github.com/Talent620/Jarvis/releases/tag/v6.3.3-deb-startup-fix",
     "assets": [
       {
         "name": "jarvis-apex-v4.apk",
         "size": 9500010,
-        "url": "https://github.com/Talent620/Jarvis/releases/download/v6.3.2-total-desktop-control/jarvis-apex-v4.apk",
-        "digest": "sha256:d319b1dfe16257931560814e761b827bb9ec7454604995dff0b3124d28213458"
+        "url": "https://github.com/Talent620/Jarvis/releases/download/v6.3.3-deb-startup-fix/jarvis-apex-v4.apk",
+        "digest": "sha256:5074251609963cf065af7517a9a3dfe12ef291fd143e55206f352f962d15d6fd"
       }
     ],
-    "runId": 48623831381,
-    "runSha": "7ba2d37e6840a4e8e3c26cbe866e293dfbbdfa04",
-    "checkedAt": "2026-12-10T19:34:27.932Z",
+    "runId": 48687934495,
+    "runSha": "eddd44b25e769566e6fe41c70b3b3d6f1cadaf66",
+    "checkedAt": "2026-12-11T01:15:59.721Z",
     "status": "PASS",
-    "reason": "zielony build + asset .apk dla 7ba2d37 (różnice tylko w project-memory/)"
+    "reason": "zielony build + asset .apk dla HEAD"
   },
   "openItems": [
     {
@@ -1018,5 +1012,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "0c4b432acb369eaf2a66be7bb19e872ae7b8476de8079541f878cbaa937c4149"
+  "integrity": "94195088bed2cf6ac9f0c32a173e708392c4270fe93faa96b6aebd57c86e3768"
 }

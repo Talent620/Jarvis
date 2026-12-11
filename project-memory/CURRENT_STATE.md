@@ -1,35 +1,35 @@
-<!-- GENERATED: scripts/sync-project-state.mjs · sha256:1823b0536b96737b0ccb6caeb50c494e84b7603af4535ffd160d416fef074ccb · DO NOT EDIT -->
+<!-- GENERATED: scripts/sync-project-state.mjs · sha256:cf27790663e70c3fe72c9d58509f1b5a15a37ea861abf885c3ecc88ad4d9ffa7 · DO NOT EDIT -->
 # JARVIS — CURRENT STATE (generowany)
 
-> Wygenerowano 2026-12-11T01:01:08.747Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
+> Wygenerowano 2026-12-11T01:26:00.588Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
 > Statusy: PASS tylko z rzeczywistego uruchomienia dla bieżącego commita i drzewa; brak danych = UNKNOWN.
 
 ## Repozytorium
-- Commit `299b468` na `fix/deb-asar-laptop-bridge-v633` · zmiany w drzewie (poza project-memory): TAK
-- Zdalne: origin → github.com (https) · upstream: NONE
+- Commit `eddd44b` na `main` · zmiany w drzewie (poza project-memory): TAK
+- Zdalne: origin → github.com (https) · upstream: origin/main
 - Projekt: jarvis-ai-assistant@6.3.3 · manifest JARVIS 6.3.3 (30 modułów, 200 narzędzi)
 
 ## Weryfikacja (rzeczywiste uruchomienia)
 | Check | Status | Commit | Kod | Kiedy | Szczegóły |
 |---|---|---|---|---|---|
-| secret-scan | **PASS** | 299b468 | 0 | 2026-12-11T00:50:43.606Z | kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto. |
-| lint | **PASS** | 299b468 | 0 | 2026-12-11T00:51:19.815Z | kod wyjścia 0 dla bieżącego stanu · ✖ 1 problem (0 errors, 1 warning) |
-| test | **PASS** | 299b468 | 0 | 2026-12-11T01:00:53.751Z | kod wyjścia 0 dla bieżącego stanu · Test Files  444 passed (444) · Tests  3841 passed (3841) |
-| build | **PASS** | 299b468 | 0 | 2026-12-11T00:52:24.743Z | kod wyjścia 0 dla bieżącego stanu · built in 21.08s |
-| apk | **PASS** | 7ba2d37 | — | 2026-12-10T19:34:27.932Z | zielony build + asset .apk dla 7ba2d37 (różnice tylko w project-memory/) · v6.3.2-total-desktop-control · jarvis-apex-v4.apk |
+| secret-scan | **PASS** | eddd44b | 0 | 2026-12-11T01:16:01.024Z | kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto. |
+| lint | **PASS** | eddd44b | 0 | 2026-12-11T01:16:38.160Z | kod wyjścia 0 dla bieżącego stanu · ✖ 1 problem (0 errors, 1 warning) |
+| test | **PASS** | eddd44b | 0 | 2026-12-11T01:26:00.543Z | kod wyjścia 0 dla bieżącego stanu · Test Files  444 passed (444) · Tests  3841 passed (3841) |
+| build | **PASS** | eddd44b | 0 | 2026-12-11T01:17:46.510Z | kod wyjścia 0 dla bieżącego stanu · built in 22.27s |
+| apk | **PASS** | eddd44b | — | 2026-12-11T01:15:59.721Z | zielony build + asset .apk dla HEAD · v6.3.3-deb-startup-fix · jarvis-apex-v4.apk |
 
 ## Główne moduły (pliki śledzone)
-`tests` 449 · `src/lib` 383 · `project-memory` 141 · `src/components` 100 · `android` 65 · `docs` 52 · `scripts` 43 · `electron` 33 · `(root)` 29 · `ios` 15 · `live-voice` 14 · `forge` 13
+`tests` 450 · `src/lib` 383 · `project-memory` 142 · `src/components` 100 · `android` 65 · `docs` 52 · `scripts` 43 · `electron` 33 · `(root)` 29 · `ios` 15 · `live-voice` 14 · `forge` 13
 
 ## Workflowy CI
 `android-v2.yml` (workflow_dispatch/push) · `android.yml` (push/workflow_dispatch) · `deploy-modal.yml` (workflow_dispatch) · `ios.yml` (workflow_dispatch/push) · `ollama-exe.yml` (workflow_dispatch/push) · `release.yml` (workflow_dispatch/push) · `sd-exe.yml` (workflow_dispatch/push) · `test.yml` (push/pull_request/workflow_dispatch) · `ubuntu.yml` (workflow_dispatch/pull_request/push) · `windows.yml` (workflow_dispatch/push)
 
 ## Ostatnie commity
+- `eddd44b` Merge pull request #29 from Talent620/fix/deb-asar-laptop-bridge-v633
+- `50b4888` fix(ci): use heredoc in ubuntu.yml app.asar verification
+- `31d0fc8` fix(desktop-v6.3.3): resolve laptop-bridge modules from app.asar & fix .deb launch binary
 - `299b468` chore(memory): sync project-memory after v6.3.2 total desktop control release
 - `7ba2d37` Merge pull request #28 from Talent620/feat/jarvis-total-desktop-control-v632
-- `6e8b1aa` feat(desktop-v6.3.2): total window control, multi-window layouts, monitors & GNOME Bridge v2
-- `ef03b5b` chore(memory): sync project-memory after v6.3.1 full unlock & showcase merge
-- `5931ad5` Merge pull request #27 from Talent620/feat/jarvis-full-unlock-showcase-v631
 
 ## Otwarte sprawy z istniejącej dokumentacji (21)
 - K4. Dodać bootstrap Ubuntu — `docs/JARVIS_REPAIR_PLAN.md:43`

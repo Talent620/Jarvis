@@ -1,27 +1,27 @@
 {
   "schemaVersion": 1,
   "check": "apk",
-  "command": "gh run list --workflow android-v2.yml -L 1 && gh release view v6.3.2-total-desktop-control",
-  "checkedAt": "2026-12-10T19:34:27.932Z",
-  "commit": "7ba2d37e6840a4e8e3c26cbe866e293dfbbdfa04",
+  "command": "gh run list --workflow android-v2.yml -L 1 && gh release view v6.3.3-deb-startup-fix",
+  "checkedAt": "2026-12-11T01:15:59.721Z",
+  "commit": "eddd44b25e769566e6fe41c70b3b3d6f1cadaf66",
   "workflow": "android-v2.yml",
-  "releaseTag": "v6.3.2-total-desktop-control",
+  "releaseTag": "v6.3.3-deb-startup-fix",
   "lastRun": {
     "conclusion": "success",
-    "createdAt": "2026-12-10T19:04:47Z",
-    "databaseId": 48623831381,
+    "createdAt": "2026-12-11T01:10:29Z",
+    "databaseId": 48687934495,
     "event": "workflow_dispatch",
-    "headSha": "7ba2d37e6840a4e8e3c26cbe866e293dfbbdfa04",
+    "headSha": "eddd44b25e769566e6fe41c70b3b3d6f1cadaf66",
     "status": "completed"
   },
-  "releaseUrl": "https://github.com/Talent620/Jarvis/releases/tag/v6.3.2-total-desktop-control",
-  "releasePublishedAt": "2026-12-10T19:08:09Z",
+  "releaseUrl": "https://github.com/Talent620/Jarvis/releases/tag/v6.3.3-deb-startup-fix",
+  "releasePublishedAt": "2026-12-11T01:13:21Z",
   "apkAssets": [
     {
       "name": "jarvis-apex-v4.apk",
       "size": 9500010,
-      "url": "https://github.com/Talent620/Jarvis/releases/download/v6.3.2-total-desktop-control/jarvis-apex-v4.apk",
-      "digest": "sha256:d319b1dfe16257931560814e761b827bb9ec7454604995dff0b3124d28213458"
+      "url": "https://github.com/Talent620/Jarvis/releases/download/v6.3.3-deb-startup-fix/jarvis-apex-v4.apk",
+      "digest": "sha256:5074251609963cf065af7517a9a3dfe12ef291fd143e55206f352f962d15d6fd"
     }
   ]
 }
