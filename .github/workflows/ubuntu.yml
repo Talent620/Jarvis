@@ -67,7 +67,7 @@ jobs:
           DESKTOP_ENTRY="$(echo "$DEB_LIST" | awk '/usr\/share\/applications\/.*\.desktop$/ {print $NF; exit}')"
           test -n "$DESKTOP_ENTRY"
           dpkg-deb --fsys-tarfile release-desktop/JARVIS.deb | tar -xO "$DESKTOP_ENTRY" | grep -q "x-scheme-handler/jarvis-colab"
-          node -e '
+          node <<'NODE'
             const fs = require("fs");
             const asar = require("@electron/asar");
             const packed = new Set(asar.listPackage("release-desktop/linux-unpacked/resources/app.asar").map((p) => p.replace(/^\/+/, "")));
@@ -77,11 +77,11 @@ jobs:
               const ok = packed.has("electron/" + m[1]) || bridge.has(m[1]);
               if (!ok) throw new Error("Brak modułu w app.asar ani laptop-bridge: " + m[1]);
             }
-            for (const m of mainSrc.matchAll(/require\(["''']\.\/([^"''']+\.cjs)["''']\)/g)) {
+            for (const m of mainSrc.matchAll(/require\(["']\.\/([^"']+\.cjs)["']\)/g)) {
               if (!packed.has("electron/" + m[1])) throw new Error("Brak modułu electron/" + m[1] + " w app.asar");
             }
             console.log("✅ Weryfikacja app.asar + laptop-bridge: wszystkie moduły main.cjs obecne.");
-          '
+          NODE
           echo "✅ Weryfikacja paczki JARVIS.deb: live-voice + config + ws + browser-bridge + jarvis-colab:// ($DESKTOP_ENTRY) OBECNE."
       - name: Upload Linux packages
         uses: actions/upload-artifact@v4
