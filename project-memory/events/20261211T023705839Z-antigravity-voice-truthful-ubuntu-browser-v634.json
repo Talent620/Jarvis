@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-11T02:37:05.839Z",
+  "taskId": "voice-truthful-ubuntu-browser-v634",
+  "agent": "antigravity",
+  "branch": "fix/voice-truthful-ubuntu-browser-v634",
+  "startCommit": "4fe47b0",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Prawdomowne sterowanie: X11 minimize/maximize/restore z weryfikacja xprop, BrowserBridge tabs/Gemini state (PERMISSION_REQUIRED bez parowania), koperta success/status/result/error/evidence, straz przed falszywym zrobilem, 19 nowych testow.",
+  "changedFiles": [
+    ".jarvis/logs/mcp.jsonl",
+    "JARVIS_V6_DEPLOYMENT_REPORT.md",
+    "electron/browser-awareness.cjs",
+    "electron/desktop-pilot.cjs",
+    "extension/browser-bridge/background.js",
+    "extension/browser-bridge/content.js",
+    "lectron/browser-bridge.cjs",
+    "src/lib/brain.ts",
+    "src/lib/capabilityRegistry.ts",
+    "src/lib/liveVoice.ts",
+    "src/lib/permissions.ts",
+    "src/lib/toolSelector.ts",
+    "src/lib/tools.ts",
+    "src/lib/voiceTruth.ts",
+    "tests/voiceTruthUbuntuBrowser.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npx vitest run=0 (3869/3870, 1 fix po)",
+      "exitCode": null
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "STALE",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "eddd44b25e769566e6fe41c70b3b3d6f1cadaf66",
+      "reportDigest": "ffd1460bad563c7a4814c9ca15f5ce384b14aab9453b84d250153ed7f3a9cf10",
+      "finishedAt": "2026-12-11T01:16:01.024Z",
+      "summary": "raport z commita eddd44b, HEAD to 4fe47b0 — kod się różni · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "eddd44b25e769566e6fe41c70b3b3d6f1cadaf66",
+      "reportDigest": "2ebe3a7cc1fa260017dd349171372a818c3f5ffaeabbb4c0d43a31c759d5dadd",
+      "finishedAt": "2026-12-11T01:16:38.160Z",
+      "summary": "raport z commita eddd44b, HEAD to 4fe47b0 — kod się różni · ✖ 1 problem (0 errors, 1 warning)"
+    },
+    {
+      "check": "test",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "eddd44b25e769566e6fe41c70b3b3d6f1cadaf66",
+      "reportDigest": "0fb983608a9a37f0e7b2d08ce15dbee2a1d22a7eb0c98eb5e237c66e0ba8bd29",
+      "finishedAt": "2026-12-11T01:26:00.543Z",
+      "summary": "raport z commita eddd44b, HEAD to 4fe47b0 — kod się różni · Test Files  444 passed (444) · Tests  3841 passed (3841)"
+    },
+    {
+      "check": "build",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "eddd44b25e769566e6fe41c70b3b3d6f1cadaf66",
+      "reportDigest": "fd12c5cd786b45a443e583fcbcb0cf51a57178ba58be15a14596fd7711b9dd02",
+      "finishedAt": "2026-12-11T01:17:46.510Z",
+      "summary": "raport z commita eddd44b, HEAD to 4fe47b0 — kod się różni · built in 22.27s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Test na zywym Ubuntu (NEEDS_LIVE_HARDWARE): glos 'zminimalizuj okno', 'czy Gemini generuje'; po akceptacji PR + wydanie",
+  "relatedDecisions": [],
+  "redactions": 0
+}

@@ -10,6 +10,7 @@
 
 const http = require("node:http");
 const nodeCrypto = require("node:crypto");
+const awareness = require("./browser-awareness.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -392,6 +393,52 @@ function createBrowserBridgeService({ storageDir, port = DEFAULT_PORT } = {}) {
       if (!/^https?:\/\//i.test(url)) return { ok: false, error: "Dozwolone są tylko adresy http/https." };
       const data = await sendExtensionCommand("tab.navigate", { url });
       return { ok: true, data };
+    }
+    if (action === "detect_browsers") {
+      return { ...(await awareness.detectBrowsers()), session: awareness.detectSession() };
+    }
+    if (action === "tabs_list" || action === "tab_switch" || action === "tab_open" || action === "gemini_status") {
+      const connected = Boolean(activePeer && !activePeer.socket.destroyed);
+      if (!connected) {
+        const det = await awareness.detectBrowsers();
+        return awareness.permissionDenied({ browsersRunning: det.result?.browsers?.map((b) => b.id) || [] });
+      }
+      try {
+        const raw = await sendExtensionCommand("tabs.list");
+        const tabs = Array.isArray(raw) ? raw.map(awareness.sanitizeTab) : [];
+        if (action === "tabs_list") {
+          return awareness.envelope({ success: true, status: "SUCCESS", result: { tabs, browser: activePeer?.browser || null }, evidence: { count: tabs.length } });
+        }
+        if (action === "tab_open") {
+          const url = String(payload.url || "").trim();
+          if (!/^https?:\/\//i.test(url)) return awareness.envelope({ success: false, status: "FAILED", error: "err:bad-url", evidence: {} });
+          const data = await sendExtensionCommand("tab.open", { url });
+          const after = await sendExtensionCommand("tabs.list");
+          const opened = Array.isArray(after) && after.some((t) => t.tabId === data?.tabId);
+          return awareness.envelope({ success: opened, status: opened ? "SUCCESS" : "UNVERIFIED", result: { tabId: data?.tabId ?? null }, error: opened ? null : "err:tab-not-confirmed", evidence: { tabInList: opened } });
+        }
+        if (action === "tab_switch") {
+          const q = String(payload.query || "").toLowerCase().trim();
+          const id = payload.tabId != null ? Number(payload.tabId) : null;
+          const hit = tabs.find((t) => (id != null ? t.tabId === id : q && (t.title.toLowerCase().includes(q) || t.url.toLowerCase().includes(q))));
+          if (!hit) return awareness.envelope({ success: false, status: "FAILED", error: "err:tab-not-found", evidence: { tabsChecked: tabs.length } });
+          await sendExtensionCommand("tab.activate", { tabId: hit.tabId });
+          const after = await sendExtensionCommand("tabs.list");
+          const act = Array.isArray(after) ? after.find((t) => t.tabId === hit.tabId) : null;
+          const ok = Boolean(act && act.active);
+          return awareness.envelope({ success: ok, status: ok ? "SUCCESS" : "UNVERIFIED", result: { tabId: hit.tabId, title: hit.title, url: hit.url }, error: ok ? null : "err:tab-switch-unconfirmed", evidence: { activeAfter: ok } });
+        }
+        // gemini_status
+        const gem = tabs.filter((t) => awareness.isGeminiUrl(t.url));
+        let domState = null;
+        const target = gem.find((t) => t.active) || gem[0];
+        if (target) {
+          try { domState = await sendExtensionCommand("gemini.state", { tabId: target.tabId }, 8000); } catch { domState = null; }
+        }
+        return awareness.classifyGemini({ tabs, domState });
+      } catch (e) {
+        return awareness.envelope({ success: false, status: "FAILED", error: "err:bridge-command-failed", evidence: { message: String(e && e.message ? e.message : e).slice(0, 160) } });
+      }
     }
     if (action === "selection") {
       const data = await sendExtensionCommand("page.selection");

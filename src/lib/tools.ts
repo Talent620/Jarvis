@@ -28,7 +28,7 @@ import { openSalesOs, syncFromSalesOs, salesOsStatsText, pushLeadsToSalesOs, sal
 import { callNowList, followUpsDue, followUpMessage, pipelineForecast, openLabel } from "./salesEngine";
 import { syncSalesTasks, autoPlanSummary } from "./autoPlan";
 import {
-  isDesktop,
+  isDesktop, desktop,
   launchApp, openOnPc, powerPc, volumePc, mediaPc, typeText, clickOnPc, activeWindowOnPc,
   hotkey as desktopHotkey, moveCursorOnPc, mouseActionOnPc, scrollOnPc, dragOnPc, listWindowsOnPc, focusWindowOnPc,
   queryUiTreeOnPc, diagnoseDesktopOnPc,
@@ -52,6 +52,7 @@ import {
   normalizePillar,
   upsertTodayRitual,
 } from "./lifeCompass";
+import { noteToolResult, formatEnvelope, makeEnvelope, statusOfToolOutput, type ToolEnvelope, type TruthStatus } from "./voiceTruth";
 import type { ProviderId } from "./providers/types";
 import type { Citation, Settings, LeadStatus } from "../types";
 
@@ -772,7 +773,7 @@ const tools: Tool[] = [
       }
       const known = (DESKTOP_WINDOW_ACTIONS as readonly string[]).indexOf(act) >= 0;
       const num2 = (v: unknown) => (v != null && Number.isFinite(Number(v)) ? Number(v) : undefined);
-      return manageWindowOnPc({
+      const wmOut = await manageWindowOnPc({
         action: (known ? act : "focus") as DesktopWindowAction,
         query: String(query || ""),
         monitor: monitor != null ? Number(monitor) : undefined,
@@ -782,6 +783,15 @@ const tools: Tool[] = [
         width: num2(width),
         height: num2(height),
       });
+      // Kontrakt success/status/result/error/evidence: status bierzemy z realnego wyniku pilota, nigdy z deklaracji.
+      const wmStatus = statusOfToolOutput(wmOut);
+      const st: TruthStatus = wmStatus === "UNKNOWN" ? "UNVERIFIED" : wmStatus;
+      const env = makeEnvelope(st, {
+        result: { action: act, query: String(query || "") },
+        error: st === "SUCCESS" ? null : `err:${st.toLowerCase()}`,
+        evidence: { toolOutput: wmOut.slice(0, 300) },
+      });
+      return `${wmOut}\n${JSON.stringify(env)}`;
     },
   },
   {
@@ -813,6 +823,52 @@ const tools: Tool[] = [
       input_schema: obj({}),
     },
     run: async () => listMonitorsOnPc(),
+  },
+  {
+    def: {
+      name: "browser_status",
+      description:
+        "PRZEGLĄDARKA (read-only): wykryj uruchomione przeglądarki (Firefox/Chrome/Chromium/Brave/Edge) i sprawdź, czy rozszerzenie JARVIS Bridge jest sparowane (jawna autoryzacja). Zwraca status SUCCESS/PERMISSION_REQUIRED/UNAVAILABLE z dowodem. Nie czyta treści stron.",
+      input_schema: obj({}),
+    },
+    run: async () => browserBridgeTool("browser_status", "detect_browsers"),
+  },
+  {
+    def: {
+      name: "browser_tabs_list",
+      description:
+        "PRZEGLĄDARKA (read-only, wymaga sparowanego JARVIS Bridge): lista otwartych kart — tytuł, adres (bez parametrów zapytania), aktywna. Odczyt kart NIE oznacza zgody na wysyłanie wiadomości, klikanie zakupów ani inne działania zewnętrzne. Bez autoryzacji zwraca PERMISSION_REQUIRED.",
+      input_schema: obj({}),
+    },
+    run: async () => browserBridgeTool("browser_tabs_list", "tabs_list"),
+  },
+  {
+    def: {
+      name: "browser_gemini_status",
+      description:
+        "PRZEGLĄDARKA (read-only): sprawdź, czy karta Gemini (gemini.google.com) jest otwarta i czy FAKTYCZNIE generuje odpowiedź (generating), skończyła (finished) albo czeka na polecenie (waiting_for_prompt). Stan nieznany → UNVERIFIED „Nie udało się potwierdzić”. Użyj dla „Czy Gemini nadal pracuje?”. Nie czyta treści rozmowy.",
+      input_schema: obj({}),
+    },
+    run: async () => browserBridgeTool("browser_gemini_status", "gemini_status"),
+  },
+  {
+    def: {
+      name: "browser_tab_switch",
+      description:
+        "PRZEGLĄDARKA (wymaga sparowanego JARVIS Bridge): przełącz aktywną kartę wg fragmentu tytułu/adresu (np. 'gemini') albo tabId i POTWIERDŹ, że karta stała się aktywna.",
+      input_schema: obj({ query: str("Fragment tytułu lub adresu karty"), tabId: num("Opcjonalnie dokładny tabId z browser_tabs_list") }),
+    },
+    run: async ({ query, tabId }) =>
+      browserBridgeTool("browser_tab_switch", "tab_switch", { query: String(query || ""), tabId: tabId != null ? Number(tabId) : undefined }),
+  },
+  {
+    def: {
+      name: "browser_tab_open",
+      description:
+        "PRZEGLĄDARKA (wymaga sparowanego JARVIS Bridge): otwórz adres http/https w NOWEJ karcie sparowanej przeglądarki i potwierdź, że karta istnieje.",
+      input_schema: obj({ url: str("Adres http/https") }, ["url"]),
+    },
+    run: async ({ url }) => browserBridgeTool("browser_tab_open", "tab_open", { url: String(url || "") }),
   },
   {
     def: {
@@ -4040,6 +4096,27 @@ const CLOUD_READ_TOOLS = new Set<string>([
   "salesos_stats",
 ]);
 
+/** Wywołanie BrowserBridge z kontraktem success/status/result/error/evidence (bez udawania sukcesu). */
+async function browserBridgeTool(tool: string, action: string, extra: Record<string, unknown> = {}): Promise<string> {
+  const d = desktop();
+  if (!d || !d.browserBridge) {
+    return formatEnvelope("browser", "Sterowanie przeglądarką wymaga aplikacji JARVIS Desktop z BrowserBridge.", makeEnvelope("UNAVAILABLE", { error: "err:not-desktop" }));
+  }
+  const r = (await d
+    .browserBridge({ action, ...extra } as { action?: string; url?: string })
+    .catch((e: unknown) => ({ success: false, status: "FAILED", error: String(e), result: null, evidence: {} }))) as unknown as ToolEnvelope & { ok?: boolean };
+  const status = (r && r.status ? r.status : "FAILED") as TruthStatus;
+  const env = makeEnvelope(status, { result: r?.result ?? null, error: r?.error ?? null, evidence: (r?.evidence as Record<string, unknown>) || {} });
+  const labels: Record<string, string> = {
+    SUCCESS: "potwierdzone",
+    UNVERIFIED: "Nie udało się potwierdzić",
+    PERMISSION_REQUIRED: "brak autoryzacji przeglądarki",
+    UNAVAILABLE: "niedostępne",
+    FAILED: "błąd",
+  };
+  return formatEnvelope("browser", `${tool}: ${labels[status] || status}.`, env);
+}
+
 export async function runTool(
   name: string,
   input: unknown,
@@ -4087,6 +4164,7 @@ export async function runTool(
       pendingApproval: true,
     });
     audit({ tool: name, input, status: "denied" });
+    noteToolResult(name, "[PERMISSION_REQUIRED] użytkownik nie wyraził zgody");
     return "Anulowano — użytkownik nie wyraził zgody na tę akcję.";
   }
 
@@ -4131,6 +4209,7 @@ export async function runTool(
       }
     }
     const failedOut = looksLikeFailedToolOutput(outText);
+    noteToolResult(name, outText);
     recordTaskCheckpoint({
       taskId: opts?.taskId,
       conversationId: opts?.conversationId,

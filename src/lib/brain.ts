@@ -1,6 +1,7 @@
 import { applyInterfaceCommand } from "./interfaceMode";
 import { store, uid } from "./store";
 import { brand } from "./brand";
+import { beginTurnToolLog, guardUnverifiedClaims, TRUTHFULNESS_RULE } from "./voiceTruth";
 import { toolDefs, resetCitations, getCitations, runTool, createTurnExecutionScope, runWithTurnScope } from "./tools";
 import { riskOf, clearTurnTaint } from "./permissions";
 import { runPlan, makeDefaultExecTool, type RunResult } from "./agentRun";
@@ -762,6 +763,7 @@ export function systemPrompt(ctx: PromptContext = {}): string {
     isDesktop()
       ? `- Jesteś na KOMPUTERZE (${isLinuxDesktop() ? "Linux" : "Windows"}). Sterujesz nim narzędziami desktop_* i OMNI-PILOT/OMNI-FRONTIER: uruchamianie programów (desktop_launch_app), otwieranie plików/folderów/URL (desktop_open), kursor/mysz/przewijanie/przeciąganie (desktop_cursor_move, desktop_mouse_action, desktop_scroll, desktop_drag), okna (desktop_windows_list, desktop_window_focus, desktop_active_window, desktop_window_manage: snap/fullscreen/close/pin_top/center/move_resize/move_monitor/show_desktop/switch_workspace, desktop_window_layout: obok siebie/siatka/kaskada/skupienie, desktop_monitors_list), pisanie tekstu i skróty (desktop_type, desktop_hotkey), semantyczne Drzewo UI AT-SPI2/UIA i wizja (desktop_ui_tree, desktop_visual_locate, desktop_visual_act, desktop_omni_task), Strażnik Ekranu w tle (desktop_sentinel_start, desktop_sentinel_stop), diagnostyka systemu (desktop_diagnose), odtwarzanie (desktop_media), głośność (desktop_volume), zasilanie (desktop_power — wymaga zgody). Gdy użytkownik pyta „co mam na ekranie", zrzut ekranu dołącza się automatycznie — opisz go i pomóż.`
       : `- Jesteś na URZĄDZENIU MOBILNYM. Korzystaj z dzwonienia, SMS, nawigacji, otwierania aplikacji i kamery.`,
+    `- ${TRUTHFULNESS_RULE} Przeglądarka: browser_status, browser_tabs_list, browser_gemini_status, browser_tab_switch, browser_tab_open (wymagają sparowanego JARVIS Bridge).`,
     `- Gdy potrzeba aktualnych informacji lub źródeł, użyj narzędzia web_research i powołuj się na źródła numerami [1], [2].`,
     `- Akcje krytyczne (wysyłka wiadomości na zewnątrz, przelewy/płatności, nieodwracalne usuwanie, pola haseł) podlegają twardej ochronie RiskGuard — po potwierdzeniu potwierdź wynik krótko.`,
     `- Rozumiej polską odmianę przez przypadki (np. „szparagi", „szparagów", „szparagami" to ta sama rzecz). Dodawaj pozycje na listy i zadania od razu, bez zbędnego dopytywania.`,
@@ -1147,7 +1149,14 @@ export async function askModelRich(params: Parameters<typeof askModelReply>[0]):
   return { text: (r.text || "").trim(), finishReason: r.finishReason };
 }
 
-export async function askJarvis(
+/** Publiczne wejście: odpowiedź modelu przechodzi przez straż prawdomówności (brak twierdzeń bez potwierdzonego narzędzia). */
+export async function askJarvis(...args: Parameters<typeof askJarvisUnguarded>): Promise<JarvisReply> {
+  const reply = await askJarvisUnguarded(...args);
+  const g = guardUnverifiedClaims(reply.text || "");
+  return g.rewritten ? { ...reply, text: g.text } : reply;
+}
+
+async function askJarvisUnguarded(
   history: Msg[],
   onToken?: (fullText: string) => void,
   onStatus?: (s: string | null) => void,
@@ -1157,6 +1166,7 @@ export async function askJarvis(
 ): Promise<JarvisReply> {
   if (opts?.signal?.aborted) throw new Error("aborted");
   const turnScope = createTurnExecutionScope();
+  beginTurnToolLog();
   return runWithTurnScope(turnScope, async () => {
     setActiveMemoryScopeId(turnScope.turnId);
     clearTurnTaint();

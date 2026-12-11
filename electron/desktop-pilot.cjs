@@ -1165,6 +1165,31 @@ function createDesktopPilot(deps = {}) {
     return { ok: okCount > 0, status, layout, arranged: okCount, verified: verifiedCount, total: results.length, results };
   }
 
+  /** X11: odczytaj _NET_WM_STATE okna (xprop). Brak xprop = stan nieznany (nigdy „potwierdzone”). */
+  async function readX11WindowState(id) {
+    const r = await run("xprop", ["-id", String(id), "_NET_WM_STATE"], { env });
+    if (!r.ok) return { known: false, error: r.code === "ENOENT" ? "err:xprop-missing" : `err:${r.code}` };
+    const out = String(r.stdout || "");
+    return {
+      known: /_NET_WM_STATE/.test(out),
+      hidden: /_NET_WM_STATE_HIDDEN/.test(out),
+      maximized: /_NET_WM_STATE_MAXIMIZED_VERT/.test(out) && /_NET_WM_STATE_MAXIMIZED_HORZ/.test(out),
+    };
+  }
+
+  /** Po akcji minimize/maximize/restore sprawdź faktyczny stan okna; SUCCESS tylko z dowodem. */
+  async function x11ConfirmState(action, hit, backend, expected) {
+    await sleep(250);
+    const st = await readX11WindowState(hit.id);
+    const evidence = st.known ? { hidden: st.hidden, maximized: st.maximized, expected } : { expected, error: st.error || "err:state-unreadable" };
+    const matches = st.known && (expected === "minimized" ? st.hidden : expected === "maximized" ? st.maximized && !st.hidden : !st.hidden && !st.maximized);
+    if (matches) return { ok: true, status: "SUCCESS", action, backend, window: hit, verified: true, evidence };
+    if (!st.known) {
+      return { ok: true, status: "UNVERIFIED", action, backend, window: hit, verified: false, evidence, detail: "Polecenie wysłano, ale nie udało się potwierdzić stanu okna (brak xprop)." };
+    }
+    return { ok: false, status: "FAILED", action, backend, window: hit, verified: false, evidence, error: "err:state-not-changed", detail: "Okno nie zmieniło stanu po poleceniu." };
+  }
+
   /** Zarządzanie oknem (akcje legacy): focus, move_monitor, move_workspace, minimize, maximize, restore z weryfikacją stanu. */
   async function manageWindowLegacy(payload = {}) {
     const action = String(payload.action || "focus").toLowerCase().trim();
@@ -1287,12 +1312,15 @@ function createDesktopPilot(deps = {}) {
       if (action === "maximize" || action === "restore") {
         const op = action === "maximize" ? "add,maximized_vert,maximized_horz" : "remove,maximized_vert,maximized_horz";
         const r = await run("wmctrl", ["-i", "-r", hit.id, "-b", op], { env });
-        return r.ok ? { ok: true, status: "SUCCESS", action, backend: "wmctrl", window: hit, verified: true } : { ok: false, status: "FAILED", action, error: `err:${r.code}` };
+        if (!r.ok) return { ok: false, status: r.code === "ENOENT" ? "UNAVAILABLE" : "FAILED", action, error: r.code === "ENOENT" ? "err:no-window-manager" : `err:${r.code}` };
+        if (action === "restore") await run("wmctrl", ["-i", "-a", hit.id], { env });
+        return x11ConfirmState(action, hit, "wmctrl", action === "maximize" ? "maximized" : "restored");
       }
 
       if (action === "minimize") {
         const r = await run("xdotool", ["windowminimize", hit.id], { env });
-        return r.ok ? { ok: true, status: "SUCCESS", action, backend: "xdotool", window: hit, verified: true } : { ok: false, status: "FAILED", action, error: `err:${r.code}` };
+        if (!r.ok) return { ok: false, status: r.code === "ENOENT" ? "UNAVAILABLE" : "FAILED", action, error: r.code === "ENOENT" ? "err:xdotool-missing" : `err:${r.code}` };
+        return x11ConfirmState(action, hit, "xdotool", "minimized");
       }
     }
 
