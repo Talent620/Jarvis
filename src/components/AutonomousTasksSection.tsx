@@ -37,7 +37,18 @@ export default function AutonomousTasksSection() {
     return subscribeAutonomousTasks(setTasks);
   }, []);
 
-  if (tasks.length === 0) return null;
+  if (tasks.length === 0) {
+    return (
+      <div className="autonomy-sub-section" style={{ marginTop: 0, paddingTop: 0, borderTop: 0 }}>
+        <div className="autonomy-sub-head">
+          <b>⚡ Wieloetapowe zadania w tle (0)</b>
+        </div>
+        <p className="muted" style={{ fontSize: 12, lineHeight: 1.5, margin: "6px 0 0" }}>
+          Brak zadań w kolejce P4. Wpisz w czacie np. <code>plan: audyt projektu</code> lub <code>zadanie w tle: ...</code>, aby uruchomić nieblokujące wykonanie krok po kroku z możliwością pauzy i wznowienia.
+        </p>
+      </div>
+    );
+  }
 
   const hasFinished = tasks.some(
     (t) => t.status === "COMPLETED" || t.status === "FAILED" || t.status === "CANCELLED" || t.status === "ROLLED_BACK",

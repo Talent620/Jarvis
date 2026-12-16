@@ -40,7 +40,9 @@ import { outcomeLabel, type ActionOutcome } from "../lib/actionOutcome";
 import { missionQueue, type QueuedMission } from "../lib/missionQueue";
 import { desktop } from "../lib/desktop";
 import { emptyStateSuggestion } from "../lib/simpleFlow";
+import { setDirty, usePersistentState } from "../lib/workspaceState";
 import AutonomousTasksSection from "./AutonomousTasksSection";
+import WorkspaceLayout from "./workspace/WorkspaceLayout";
 
 const STATUS_LABEL: Record<GoalStatus, string> = {
   queued: "w kolejce",
@@ -104,9 +106,13 @@ export default function GoalStatusPanel({ onClose }: { onClose: () => void }) {
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
-  const [draftGoal, setDraftGoal] = useState("");
+  const [draftGoal, setDraftGoal] = usePersistentState("goalStatus", "draftGoal", "");
   const [resumeMsg, setResumeMsg] = useState("");
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    setDirty("goalStatus", Boolean(draftGoal.trim()));
+  }, [draftGoal]);
 
   const load = () => {
     setLoading(true);
@@ -261,6 +267,14 @@ export default function GoalStatusPanel({ onClose }: { onClose: () => void }) {
         </div>
 
         <div className="panel-body">
+          <WorkspaceLayout
+            moduleId="goalStatus"
+            title="Centrum Autonomii"
+            subtitle="Trwałe cele, misje w tle i zadania P4"
+            saveStatus={draftGoal.trim() ? "dirty" : "saved"}
+            rightLabel="Zadania Live P4"
+            right={<AutonomousTasksSection />}
+          >
           <div className="autonomy-kpi-row">
             <div className="autonomy-kpi-card">
               <span className="autonomy-kpi-val">{activeGoalsCount}</span>
@@ -340,8 +354,6 @@ export default function GoalStatusPanel({ onClose }: { onClose: () => void }) {
               <span>{resumeMsg}</span>
             </div>
           )}
-
-          <AutonomousTasksSection />
 
           <p className="muted" style={{ marginTop: 4, marginBottom: 12, fontSize: 12.5 }}>
             Trwałe cele przeżywają zamknięcie aplikacji. Każdy krok ma jawny status dowodowy —
@@ -573,6 +585,7 @@ export default function GoalStatusPanel({ onClose }: { onClose: () => void }) {
               ))}
             </section>
           )}
+          </WorkspaceLayout>
         </div>
       </div>
     </div>

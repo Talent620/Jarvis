@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* global window, document, localStorage, KeyboardEvent */
 /**
  * JARVIS 7.0 — Generator zrzutów ekranu i raportu layoutu (Playwright _electron)
  *
@@ -149,15 +150,16 @@ try {
     for (const scr of screens) {
       let openedBy = "chat-base";
       if (scr === "chat") {
-        // Powrót do głównego czatu (zamknij otwarty modal/ekran przez przycisk lub Escape)
-        await page.evaluate(() => {
-          window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-        });
-        await page.waitForTimeout(250);
-        const railChat = page.locator(".cmd-rail button", { hasText: /^Czat$/i }).first();
-        if (await railChat.count()) {
+        // Powrót do głównego czatu (przycisk w CommandRail działa zarówno rozwinięty, jak i zwinięty)
+        const railChat = page.locator('.cmd-rail button[title="Czat główny"]').first();
+        if (await railChat.isVisible().catch(() => false)) {
           await railChat.click({ timeout: 2000 }).catch(() => {});
+        } else {
+          await page.evaluate(() => {
+            window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+          });
         }
+        await page.waitForTimeout(350);
       } else {
         // 1) Najpierw próba kliknięcia w CommandRail
         let clicked = false;

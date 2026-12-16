@@ -1,8 +1,10 @@
+import { useEffect, useState } from "react";
 import {
   Activity,
   Blocks,
   Briefcase,
   CheckSquare,
+  Clock,
   Cpu,
   Crosshair,
   FolderKanban,
@@ -18,6 +20,7 @@ import {
   Settings,
   ShieldCheck,
   Sparkles,
+  Star,
   Target,
   Users,
   Wallet,
@@ -25,6 +28,8 @@ import {
 import { isDesktop } from "../lib/desktop";
 import { evaluateFeatureGate } from "../lib/readinessGate";
 import { toast } from "../lib/toast";
+import { screenLabel } from "../lib/workspaceNav";
+import { listFavorites, listRecents, subscribeWorkspaceState } from "../lib/workspaceState";
 
 export type SplitTab = "galaxy" | "gpu" | "integrations" | "tasks" | "projects" | "pulse";
 
@@ -77,6 +82,12 @@ export default function CommandRail({
 }: CommandRailProps) {
   const isChatActive = !activeScreen;
   const desktopEnv = isDesktop();
+  const [, setWsTick] = useState(0);
+
+  useEffect(() => subscribeWorkspaceState(() => setWsTick((n) => n + 1)), []);
+
+  const favorites = listFavorites();
+  const recents = listRecents(4).filter((id) => favorites.indexOf(id) < 0);
 
   const liveGate = evaluateFeatureGate("live");
   const galaxyGate = evaluateFeatureGate("galaxy");
@@ -118,7 +129,7 @@ export default function CommandRail({
       </div>
 
       <nav className="cmd-rail-scroll" aria-label="Główne obszary">
-        {!collapsed && <div className="cmd-rail-sec">PRZESTRZEŃ</div>}
+        {!collapsed && <div className="cmd-rail-sec">PRZESTRZEŃ &amp; LIVE</div>}
 
         <button
           type="button"
@@ -150,6 +161,44 @@ export default function CommandRail({
             </>
           )}
         </button>
+
+        {!collapsed && favorites.length > 0 && (
+          <>
+            <div className="cmd-rail-sec">ULUBIONE</div>
+            {favorites.slice(0, 5).map((favId) => (
+              <button
+                key={`fav:${favId}`}
+                type="button"
+                className={`cmd-rail-item${activeScreen === favId ? " on" : ""}`}
+                onClick={() => runGuarded(favId, () => onOpenScreen(favId))}
+                title={`Ulubiony moduł: ${screenLabel(favId)}`}
+              >
+                <Star size={15} strokeWidth={1.85} aria-hidden="true" />
+                <span className="cmd-rail-label">{screenLabel(favId)}</span>
+              </button>
+            ))}
+          </>
+        )}
+
+        {!collapsed && recents.length > 0 && (
+          <>
+            <div className="cmd-rail-sec">OSTATNIE</div>
+            {recents.map((recId) => (
+              <button
+                key={`rec:${recId}`}
+                type="button"
+                className={`cmd-rail-item${activeScreen === recId ? " on" : ""}`}
+                onClick={() => runGuarded(recId, () => onOpenScreen(recId))}
+                title={`Ostatnio otwarty: ${screenLabel(recId)}`}
+              >
+                <Clock size={15} strokeWidth={1.85} aria-hidden="true" />
+                <span className="cmd-rail-label">{screenLabel(recId)}</span>
+              </button>
+            ))}
+          </>
+        )}
+
+        {!collapsed && <div className="cmd-rail-sec">PAMIĘĆ, GPU &amp; DESKTOP</div>}
 
         <button
           type="button"
@@ -222,7 +271,7 @@ export default function CommandRail({
           </button>
         )}
 
-        {!collapsed && <div className="cmd-rail-sec">PRACA I AUTONOMIA</div>}
+        {!collapsed && <div className="cmd-rail-sec">AUTONOMIA &amp; ZADANIA</div>}
 
         <button
           type="button"
@@ -303,6 +352,8 @@ export default function CommandRail({
             </>
           )}
         </button>
+
+        {!collapsed && <div className="cmd-rail-sec">BIZNES &amp; KREACJA</div>}
 
         <button
           type="button"

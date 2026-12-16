@@ -4,6 +4,7 @@ import App from "./App";
 import ErrorBoundary from "./components/ErrorBoundary";
 import ScreenSkeleton from "./components/ScreenSkeleton";
 import { toast } from "./lib/toast";
+import "./styles/tokens.css";
 import "./styles/index.css";
 import { initPlugins } from "./plugins";
 import { installSecretsVault } from "./lib/secretsVault";

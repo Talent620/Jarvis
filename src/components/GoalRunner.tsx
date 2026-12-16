@@ -57,6 +57,7 @@ export default function GoalRunner({ onClose }: { onClose: () => void }) {
 
   return (
     <Modal
+      variant="dialog"
       title="🎯 Zleć wieloetapowy cel"
       onClose={() => {
         stop();

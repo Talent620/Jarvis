@@ -5,10 +5,11 @@
 // zgadywać, gdzie trafiła. Stare wejścia (Kandydaci / Pulpit) otwierają ten ekran na właściwej zakładce.
 // Addytywnie: reużywa istniejących komponentów w trybie embedded (bez duplikacji logiki).
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { useEscape } from "../hooks/useEscape";
 import { useModalFocusTrap } from "./Modal";
 import { useStore } from "../hooks/useStore";
+import { usePersistentState } from "../lib/workspaceState";
 import type { GrowthContext } from "../lib/growthContext";
 import { bucketCounts, type CrmBucket } from "../lib/crmBuckets";
 import LeadCandidatesPanel from "./LeadCandidatesPanel";
@@ -33,7 +34,10 @@ export default function SalesCrm({ onClose, onWeb, onMoney, onConnections, initi
   useEscape(onClose);
   const dialogTrap = useModalFocusTrap();
   const { data } = useStore();
-  const [tab, setTab] = useState<CrmTab>(initialTab);
+  const [tab, setTab] = usePersistentState<CrmTab>("sales", "tab", initialTab);
+  useEffect(() => {
+    if (initialTab === "found") setTab("found");
+  }, [initialTab, setTab]);
   const counts = useMemo(() => bucketCounts(data.leads || []), [data.leads]);
   const countFor = (t: CrmTab): number | null => (t === "found" ? null : counts[t]);
 

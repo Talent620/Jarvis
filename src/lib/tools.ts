@@ -7,6 +7,7 @@ import {
 } from "./systemActions";
 import { answerProjectQuestion, type KnowledgeIndex } from "./projectKnowledge";
 import { requestScreen, resolveScreen, SCREENS } from "./navIntent";
+import { invokeAction } from "./capabilityGateway";
 import { financeSummaryText, FINANCE_STATUSES, applyPayment, financeKpis } from "./finance";
 import { calibrationSummary, calibrationText, explainLearning } from "./predictionLedger";
 import { recommendBrain } from "./brainAdvisor";
@@ -2881,10 +2882,11 @@ const tools: Tool[] = [
         "Otwiera wewnętrzną zakładkę/ekran aplikacji JARVIS (np. Finanse, Studio Obrazów, Kreator stron, Pulpit Sprzedaży, Reklamy, Kontent, Ustawienia, Pamięć, Zadania, Tłumacz, Koszty AI, Tryb Szefa). UWAGA: NIE służy do podglądu pulpitu systemu Ubuntu ani ekranu laptopa (do pulpitu użyj `desktop_screen_inspect`, `desktop_windows_list` lub `desktop_ui_tree`).",
       input_schema: obj({ name: str("Nazwa modułu JARVIS, np. Finanse, Studio, Kreator stron, Ustawienia, Reklamy") }, ["name"]),
     },
-    run: ({ name }) => {
+    run: async ({ name }) => {
       const s = resolveScreen(String(name ?? ""));
       if (!s) return `Nie rozpoznałem modułu. Dostępne m.in.: ${SCREENS.slice(0, 12).map((x) => x.label).join(", ")}…`;
-      requestScreen(s.id);
+      const gw = await invokeAction(`nav.open:${s.id}`, { screen: s.id }, { origin: "chat" });
+      if (!gw.ok) requestScreen(s.id);
       return `✅ Otwieram: ${s.label}.`;
     },
   },

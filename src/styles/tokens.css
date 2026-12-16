@@ -1,0 +1,89 @@
+/* ==========================================================================
+   Obsidian Sovereign Studio 2.0 — Centralne tokeny projektowe (--oss-*)
+   ========================================================================== */
+
+:root {
+  /* Powierzchnie i tła */
+  --oss-bg-0: #060a12;
+  --oss-bg-1: #0b1120;
+  --oss-bg-2: #111827;
+  --oss-bg-3: #1a2336;
+  --oss-surface: #0f172a;
+  --oss-surface-raised: #172136;
+
+  /* Linie i tekst */
+  --oss-line: rgba(148, 163, 184, 0.16);
+  --oss-line-strong: rgba(56, 189, 248, 0.34);
+  --oss-text: #f1f5f9;
+  --oss-text-dim: #94a3b8;
+
+  /* Akcenty i stany semantyczne */
+  --oss-accent: #2dd4bf;
+  --oss-accent-dim: rgba(45, 212, 191, 0.16);
+  --oss-success: #34d399;
+  --oss-warning: #fbbf24;
+  --oss-error: #f87171;
+  --oss-simulated: #a78bfa;
+
+  /* Siatka odstępów 4 px */
+  --oss-sp-1: 4px;
+  --oss-sp-2: 8px;
+  --oss-sp-3: 12px;
+  --oss-sp-4: 16px;
+  --oss-sp-5: 20px;
+  --oss-sp-6: 24px;
+  --oss-sp-8: 32px;
+  --oss-sp-10: 40px;
+
+  /* Promienie zaokrągleń */
+  --oss-radius-sm: 6px;
+  --oss-radius-md: 10px;
+  --oss-radius-lg: 14px;
+
+  /* Wysokości kontrolek */
+  --oss-ctl-h-sm: 28px;
+  --oss-ctl-h-md: 32px;
+  --oss-ctl-h-lg: 36px;
+
+  /* Typografia */
+  --oss-fs-xs: 11px;
+  --oss-fs-sm: 12.5px;
+  --oss-fs-md: 14px;
+  --oss-fs-lg: 16px;
+  --oss-fs-xl: 20px;
+  --oss-lh: 1.5;
+
+  /* Wymiary Global Workspace Shell */
+  --oss-rail-w: 228px;
+  --oss-rail-w-collapsed: 62px;
+  --oss-topbar-h: 82px;
+  --oss-statusbar-h: 26px;
+
+  /* Warstwy */
+  --oss-z-workspace: 50;
+  --oss-z-rail: 55;
+  --oss-z-drawer: 65;
+  --oss-z-dialog: 90;
+  --oss-z-dock: 140;
+}
+
+body.theme-light {
+  --oss-bg-0: #eef2f6;
+  --oss-bg-1: #f8fafc;
+  --oss-bg-2: #ffffff;
+  --oss-bg-3: #e2e8f0;
+  --oss-surface: #ffffff;
+  --oss-surface-raised: #f1f5f9;
+
+  --oss-line: rgba(15, 23, 42, 0.13);
+  --oss-line-strong: rgba(13, 148, 136, 0.38);
+  --oss-text: #0f172a;
+  --oss-text-dim: #475569;
+
+  --oss-accent: #0d9488;
+  --oss-accent-dim: rgba(13, 148, 136, 0.12);
+  --oss-success: #059669;
+  --oss-warning: #d97706;
+  --oss-error: #dc2626;
+  --oss-simulated: #7c3aed;
+}

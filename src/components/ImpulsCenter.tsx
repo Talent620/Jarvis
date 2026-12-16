@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useEscape } from "../hooks/useEscape";
 import { useModalFocusTrap } from "./Modal";
+import { usePersistentState } from "../lib/workspaceState";
 import { toast } from "../lib/toast";
 import { desktop, openOnPc } from "../lib/desktop";
 import { safeOpenExternal } from "../lib/glinks";
@@ -59,12 +60,12 @@ export default function ImpulsCenter({ onClose, onAskJarvis, onOpenMail }: Impul
   const dialogTrap = useModalFocusTrap();
 
   const [state, setState] = useState<ImpulsCenterState>(() => loadImpulsState());
-  const [tab, setTab] = useState<ImpulsTab>("live");
+  const [tab, setTab] = usePersistentState<ImpulsTab>("impuls", "tab", "live");
   const [busyPatrol, setBusyPatrol] = useState(false);
 
   // Katalog
-  const [catQuery, setCatQuery] = useState("");
-  const [catTrack, setCatTrack] = useState("all");
+  const [catQuery, setCatQuery] = usePersistentState("impuls", "catQuery", "");
+  const [catTrack, setCatTrack] = usePersistentState("impuls", "catTrack", "all");
   const [editingCode, setEditingCode] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [editNet, setEditNet] = useState("");

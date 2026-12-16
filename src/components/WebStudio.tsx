@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { setDirty, usePersistentState } from "../lib/workspaceState";
 import { growthContextToBrief, demoProjectName, type GrowthContext } from "../lib/growthContext";
 import { blueprintSummary, type SiteBlueprint, type MotionLevel, type ThreeDMode, type FormMode } from "../lib/siteBlueprint";
 import { resolve3D, detectDeviceCaps, toPolicyMode } from "../lib/web3dPolicy";
@@ -69,16 +70,20 @@ const IDEAS: Record<string, string[]> = {
 export default function WebStudio({ onClose, initialContext }: { onClose: () => void; initialContext?: GrowthContext | null }) {
   useEscape(onClose);
   const dialogTrap = useModalFocusTrap();
-  const [prompt, setPrompt] = useState("");
+  const [prompt, setPrompt] = usePersistentState("web", "prompt", "");
   // Most Lead → demo: firma, dla której budujemy (z odpięciem). Null = zwykłe wejście z Centrum.
   const [demoFor, setDemoFor] = useState<GrowthContext | null>(initialContext ?? null);
-  const [kind, setKind] = useState<SiteKind>("auto");
-  const [style, setStyle] = useState<SiteStyle>("auto");
+  const [kind, setKind] = usePersistentState<SiteKind>("web", "kind", "auto");
+  const [style, setStyle] = usePersistentState<SiteStyle>("web", "style", "auto");
   const [html, setHtml] = useState("");
   const [busy, setBusy] = useState(false);
   const [siteOsBusy, setSiteOsBusy] = useState(false);
   const [err, setErr] = useState("");
-  const [view, setView] = useState<"preview" | "code">("preview");
+  const [view, setView] = usePersistentState<"preview" | "code">("web", "view", "preview");
+
+  useEffect(() => {
+    setDirty("web", Boolean(prompt.trim() && !html));
+  }, [prompt, html]);
   const [showBrief, setShowBrief] = useState(false);
   const [brief, setBrief] = useState<ClientBrief>({});
   const [quote, setQuote] = useState<Quote | null>(null);

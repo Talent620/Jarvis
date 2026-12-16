@@ -196,6 +196,7 @@ export default function UbuntuQrBridgeModal({ onClose, onPaired }: { onClose: ()
 
   return (
     <Modal
+      variant="dialog"
       title="📱↔🐧 Połącz Telefon z Ubuntu (QR)"
       ariaLabel="Parowanie Telefon Android i Ubuntu (QR)"
       onClose={() => { stopCamera(); onClose(); }}

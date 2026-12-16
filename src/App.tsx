@@ -177,6 +177,15 @@ import { captureScreen, desktop, isDesktop, watchClipboard } from "./lib/desktop
 const OmniPilotHud = lazy(() => import("./components/OmniPilotHud").then((m) => ({ default: m.OmniPilotHud })));
 import ScreenBoundary from "./components/ScreenBoundary";
 import PromptModal from "./components/PromptModal";
+import WorkspaceBreadcrumbs from "./components/workspace/WorkspaceBreadcrumbs";
+import WorkspaceStatusBar from "./components/workspace/WorkspaceStatusBar";
+import { listActions } from "./lib/capabilityGateway";
+import {
+  isDirty,
+  readScroll,
+  recordVisit,
+  saveScroll,
+} from "./lib/workspaceState";
 import {
   endLive,
   getConversationSession,
@@ -327,8 +336,24 @@ export default function App() {
   // blokada, Live/Boss/HUD/⌘K/powiadomienia) mają własny stan i nie przechodzą przez router.
   const [route, dispatch] = useReducer(uiRouteReducer, initialRoute);
   const screenSetter = (id: string) => (v: boolean) => dispatch(v ? { type: "open", screen: id } : { type: "closeIf", screen: id });
+  const routeScreenRef = useRef<string | null>(null);
+  routeScreenRef.current = route.screen;
+
   // Stabilny opener (dispatch jest stały) — do hooków z [] (requestScreen, ⌘K) bez migotania zależności.
-  const openScreen = useCallback((id: string) => dispatch({ type: "open", screen: id }), []);
+  const openScreen = useCallback((id: string) => {
+    const prev = routeScreenRef.current;
+    if (prev && prev !== id && typeof document !== "undefined") {
+      const bodyEl = document.querySelector<HTMLElement>(
+        '.sheet:not(.live):not(.hud):not([data-dialog="true"]) .panel-body',
+      );
+      if (bodyEl) saveScroll(prev, bodyEl.scrollTop);
+      if (isDirty(prev)) {
+        toast("Szkic zachowany — możesz wrócić w każdej chwili");
+      }
+    }
+    recordVisit(id);
+    dispatch({ type: "open", screen: id });
+  }, []);
   const openConnectionSettings = useCallback(() => dispatch({ type: "open", screen: "settings", ctx: { tab: "integrations", anchor: "set-salesos" } satisfies SettingsRouteContext }), []);
   const goBack = () => dispatch({ type: "back" });
   const showHistory = route.screen === "history"; const setShowHistory = screenSetter("history");
@@ -388,8 +413,64 @@ export default function App() {
     try { localStorage.setItem("jarvis.avatar.mode", mode); } catch { /* ignore */ }
   }, []);
   const [railCollapsed, setRailCollapsed] = useState(() => {
-    try { return localStorage.getItem("jarvis.rail.collapsed") === "1"; } catch { return false; }
+    try {
+      const saved = localStorage.getItem("jarvis.rail.collapsed");
+      if (saved === "1") return true;
+      if (saved === "0") return false;
+      return typeof window !== "undefined" && window.innerWidth >= 1120 && window.innerWidth < 1440;
+    } catch {
+      return false;
+    }
   });
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof document === "undefined") return;
+    const syncShellClasses = () => {
+      const desktopShell = window.innerWidth >= 1120;
+      document.body.classList.toggle("ows-shell", desktopShell);
+      document.body.classList.toggle("ows-rail-collapsed", desktopShell && railCollapsed);
+      document.body.classList.toggle("ows-has-screen", desktopShell && Boolean(route.screen));
+    };
+    syncShellClasses();
+    const onResize = () => {
+      syncShellClasses();
+      try {
+        if (localStorage.getItem("jarvis.rail.collapsed") === null && window.innerWidth >= 1120) {
+          setRailCollapsed(window.innerWidth < 1440);
+        }
+      } catch {
+        /* ignore */
+      }
+    };
+    window.addEventListener("resize", onResize);
+    return () => {
+      window.removeEventListener("resize", onResize);
+    };
+  }, [railCollapsed, route.screen]);
+
+  useEffect(() => {
+    if (!route.screen || typeof document === "undefined") return;
+    const savedTop = readScroll(route.screen);
+    if (!savedTop) return;
+    let tries = 0;
+    let rafId = 0;
+    const apply = () => {
+      tries++;
+      const el = document.querySelector<HTMLElement>(
+        '.sheet:not(.live):not(.hud):not([data-dialog="true"]) .panel-body',
+      );
+      if (el) {
+        el.scrollTop = savedTop;
+        if (el.scrollTop > 0 || tries >= 6) return;
+      }
+      if (tries < 6 && typeof requestAnimationFrame === "function") {
+        rafId = requestAnimationFrame(apply);
+      }
+    };
+    rafId = typeof requestAnimationFrame === "function" ? requestAnimationFrame(apply) : 0;
+    return () => {
+      if (rafId && typeof cancelAnimationFrame === "function") cancelAnimationFrame(rafId);
+    };
+  }, [route.screen]);
   const [splitOpen, setSplitOpen] = useState(false);
   const [splitTab, setSplitTab] = useState<SplitTab>("galaxy");
   const [simpleUiMode, setSimpleUiMode] = useState(() => {
@@ -603,6 +684,33 @@ export default function App() {
       act("mic", "Mikrofon (przełącz)", "🎤", "sluchaj mow mikrofon"),
       // ⚡ Szybkie startery (biblioteka promptów) — od razu ruszają z robotą.
       ...PRESETS.map((p): CommandItem => ({ id: p.id, title: p.title, icon: p.icon, keywords: p.kw, group: "⚡ Startery", run: () => actionsRef.current[p.id]?.() })),
+      // Dodatkowe ekrany z Unified Capability Gateway (bez duplikowania istniejących ID).
+      ...(() => {
+        const covered = new Set([
+          "galaxy", "integrations", "settings", "sales", "finance", "impuls", "mail", "sent", "brand",
+          "goal", "growthDay", "candidates", "goalStatus", "forge", "antigravity", "dual-cortex",
+          "flow", "soul", "update", "studio", "guardian", "mind", "memory", "profile", "tasks",
+          "journal", "web", "money", "bargain", "whereToBuy", "shoppingList", "translator", "transcribe",
+          "cards", "content", "ads", "hud", "status", "cloud-control", "command-center", "recall", "data",
+          "wheretobuy", "shoppinglist", "helpfaq",
+        ]);
+        const extra: CommandItem[] = [];
+        for (const a of listActions()) {
+          if (a.id.indexOf("nav.open:") !== 0) continue;
+          const scr = a.id.slice("nav.open:".length);
+          if (covered.has(scr)) continue;
+          covered.add(scr);
+          extra.push({
+            id: scr,
+            title: a.label.replace(/^Otwórz:\s*/, ""),
+            icon: "◫",
+            keywords: a.keywords.join(" "),
+            group: "Otwórz",
+            run: () => openScreen(scr),
+          });
+        }
+        return extra;
+      })(),
     ];
   }, [openScreen]);
   // 💡 Dymki-porady (coaching): nienachalnie, po chwili i co kilka minut, gdy nie pracujesz; maks 4/sesję.
@@ -4239,16 +4347,20 @@ export default function App() {
       )}
       {showCloudControl && (
         <ScreenBoundary name="ARTUR CLOUD CONTROL" onBack={() => setShowCloudControl(false)}>
-          <ArturCloudControl onOpenColabSettings={() => dispatch({ type: "open", screen: "settings", ctx: { tab: "voice", anchor: "set-colab" } satisfies SettingsRouteContext })} />
+          <div className="ows-embedded-workspace">
+            <ArturCloudControl onOpenColabSettings={() => dispatch({ type: "open", screen: "settings", ctx: { tab: "voice", anchor: "set-colab" } satisfies SettingsRouteContext })} />
+          </div>
         </ScreenBoundary>
       )}
       {showCommandCenter && (
         <ScreenBoundary name="JARVIS COMMAND CENTER 3.0" onBack={() => setShowCommandCenter(false)}>
-          <JarvisCommandCenter
-            onOpenLive={() => setShowVoice(true)}
-            onOpenCloudControl={() => setShowCloudControl(true)}
-            onOpenSettings={() => dispatch({ type: "open", screen: "settings", ctx: { tab: "voice", anchor: "set-colab" } satisfies SettingsRouteContext })}
-          />
+          <div className="ows-embedded-workspace">
+            <JarvisCommandCenter
+              onOpenLive={() => setShowVoice(true)}
+              onOpenCloudControl={() => setShowCloudControl(true)}
+              onOpenSettings={() => dispatch({ type: "open", screen: "settings", ctx: { tab: "voice", anchor: "set-colab" } satisfies SettingsRouteContext })}
+            />
+          </div>
         </ScreenBoundary>
       )}
       {showCosts && (
@@ -4480,6 +4592,15 @@ export default function App() {
           />
         </ScreenBoundary>
       )}
+      {route.screen && (
+        <WorkspaceBreadcrumbs
+          screenId={route.screen}
+          canBack={canGoBack(route)}
+          onBack={goBack}
+          onCloseToChat={() => dispatch({ type: "close" })}
+        />
+      )}
+      <WorkspaceStatusBar activeScreen={route.screen} />
       <LiveDock />
       <PromptModal />
     </div>

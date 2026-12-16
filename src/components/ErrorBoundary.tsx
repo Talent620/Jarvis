@@ -93,7 +93,7 @@ export default class ErrorBoundary extends Component<Props, State> {
       );
       if (this.props.onBack) {
         return (
-          <Modal title={this.props.label || "Błąd modułu"} onClose={() => this.props.onBack?.()}>
+          <Modal variant="dialog" title={this.props.label || "Błąd modułu"} onClose={() => this.props.onBack?.()}>
             {body}
           </Modal>
         );

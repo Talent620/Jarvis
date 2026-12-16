@@ -26,6 +26,7 @@ export default function Profile({ onClose }: { onClose: () => void }) {
 
   return (
     <Modal
+      variant="dialog"
       title="👤 Mój profil"
       onClose={onClose}
       foot={<button className="btn" onClick={onClose}>Zamknij</button>}

@@ -125,6 +125,7 @@ export default function Modal({
   className,
   ariaLabel,
   dirty,
+  variant = "workspace",
 }: {
   title?: ReactNode; // string → wyśrodkowany nagłówek z „grabberem"; pomiń, gdy panel ma własny head
   onClose: () => void;
@@ -136,6 +137,7 @@ export default function Modal({
   className?: string; // dodatkowa klasa na .panel
   ariaLabel?: string; // gdy title nie jest tekstem — nazwa dla czytników ekranu
   dirty?: boolean; // opt-in: gdy true, klik w tło/Escape pyta o niezapisane zmiany
+  variant?: "workspace" | "dialog";
 }): React.ReactElement {
   // Strażnik niezapisanych zmian (opt-in). Bez `dirty` zachowanie 1:1 jak dotąd.
   const guardedClose = useDirtyClose(!!dirty, onClose);
@@ -144,7 +146,7 @@ export default function Modal({
   const label = ariaLabel ?? (typeof title === "string" ? title : undefined);
   const dialogTrap = useModalFocusTrap();
   return (
-    <div className="sheet" style={sheetStyle} onClick={close}>
+    <div className="sheet" data-dialog={variant === "dialog" ? "true" : undefined} style={sheetStyle} onClick={close}>
       <div
         {...dialogTrap}
         className={"panel" + (className ? " " + className : "")}

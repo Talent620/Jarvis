@@ -23,6 +23,7 @@ function PromptModalInner({ req }: { req: PromptDialogRequest }) {
     <Modal
       title={title}
       onClose={cancel}
+      variant="dialog"
       sheetStyle={{ zIndex: 90 }}
       panelStyle={{ maxWidth: 440 }}
       footStyle={{ display: "flex", gap: 8 }}

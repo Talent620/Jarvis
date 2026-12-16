@@ -30,6 +30,7 @@ export default function Notifications({
 
   return (
     <Modal
+      variant="dialog"
       title="🔔 Powiadomienia"
       onClose={onClose}
       foot={<button className="btn" onClick={onClose}>Zamknij</button>}

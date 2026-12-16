@@ -8752,3 +8752,455 @@ body.theme-light .voice-channel-tag {
     transition: none;
   }
 }
+
+/* ==========================================================================
+   Obsidian Sovereign Studio 2.0 — Global Workspace Shell (Iteracja 2, P1)
+   Zgodność z HD 2500 / Chrome 79: wyłącza rozmycie, bez nowoczesnych selektorów
+   ========================================================================== */
+
+body.ows-shell .app.horizon-shell {
+  padding-bottom: var(--oss-statusbar-h);
+}
+
+body.ows-shell .cmd-rail {
+  position: relative;
+  z-index: var(--oss-z-rail);
+}
+
+.ows-breadcrumbs {
+  display: none;
+}
+
+.ows-statusbar {
+  display: none;
+}
+
+body.ows-shell .ows-breadcrumbs {
+  position: fixed;
+  top: 0;
+  left: var(--oss-rail-w);
+  right: 0;
+  height: 44px;
+  z-index: 54;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--oss-sp-3);
+  padding: 0 var(--oss-sp-5);
+  background: var(--oss-bg-2);
+  border-bottom: 1px solid var(--oss-line);
+  color: var(--oss-text);
+  font-size: var(--oss-fs-sm);
+}
+
+body.ows-shell.ows-rail-collapsed .ows-breadcrumbs {
+  left: var(--oss-rail-w-collapsed);
+}
+
+.ows-bc-left,
+.ows-bc-right {
+  display: flex;
+  align-items: center;
+  gap: var(--oss-sp-2);
+  min-width: 0;
+}
+
+.ows-bc-trail {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--oss-text-dim);
+}
+
+.ows-bc-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ows-bc-item .is-current {
+  color: var(--oss-text);
+  font-weight: 600;
+}
+
+.ows-bc-sep {
+  opacity: 0.45;
+}
+
+.ows-bc-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: var(--oss-ctl-h-sm);
+  padding: 0 10px;
+  border-radius: var(--oss-radius-sm);
+  border: 1px solid var(--oss-line);
+  background: var(--oss-surface);
+  color: var(--oss-text);
+  font-size: var(--oss-fs-xs);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ows-bc-btn:hover {
+  border-color: var(--oss-line-strong);
+  background: var(--oss-surface-raised);
+}
+
+.ows-bc-btn.is-fav {
+  color: var(--oss-warning);
+  border-color: rgba(251, 191, 36, 0.45);
+}
+
+.ows-save-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: var(--oss-fs-xs);
+  font-weight: 600;
+  border: 1px solid var(--oss-line);
+  background: var(--oss-surface);
+  color: var(--oss-text-dim);
+  white-space: nowrap;
+}
+
+.ows-save-pill.is-saved {
+  color: var(--oss-success);
+  border-color: rgba(52, 211, 153, 0.35);
+}
+
+.ows-save-pill.is-dirty {
+  color: var(--oss-warning);
+  border-color: rgba(251, 191, 36, 0.45);
+  background: rgba(251, 191, 36, 0.1);
+}
+
+body.ows-shell .ows-statusbar {
+  position: fixed;
+  bottom: 0;
+  left: var(--oss-rail-w);
+  right: 0;
+  height: var(--oss-statusbar-h);
+  z-index: 54;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--oss-sp-3);
+  padding: 0 var(--oss-sp-4);
+  background: var(--oss-bg-2);
+  border-top: 1px solid var(--oss-line);
+  color: var(--oss-text-dim);
+  font-size: var(--oss-fs-xs);
+}
+
+body.ows-shell.ows-rail-collapsed .ows-statusbar {
+  left: var(--oss-rail-w-collapsed);
+}
+
+.ows-sb-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.ows-sb-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ows-sb-item.is-live {
+  color: var(--oss-success);
+  font-weight: 600;
+}
+
+.ows-sb-item.is-dirty {
+  color: var(--oss-warning);
+  font-weight: 600;
+}
+
+.ows-sb-sep {
+  opacity: 0.4;
+}
+
+/* Pełnoekranowy tryb Workspace dla ekranów niebędących małymi dialogami */
+body.ows-shell .sheet:not(.live):not(.hud):not([data-dialog="true"]),
+body.ows-shell .ows-embedded-workspace {
+  position: fixed;
+  left: var(--oss-rail-w);
+  right: 0;
+  top: 44px;
+  bottom: var(--oss-statusbar-h);
+  background: var(--oss-bg-0);
+  display: flex;
+  align-items: stretch;
+  justify-content: stretch;
+  padding: 0;
+  z-index: var(--oss-z-workspace);
+  animation: none;
+  overflow: hidden;
+}
+
+body.ows-shell.ows-rail-collapsed .sheet:not(.live):not(.hud):not([data-dialog="true"]),
+body.ows-shell.ows-rail-collapsed .ows-embedded-workspace {
+  left: var(--oss-rail-w-collapsed);
+}
+
+body.ows-shell .sheet:not(.live):not(.hud):not([data-dialog="true"]) > .panel {
+  max-width: none !important;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  border-radius: 0;
+  border: 0;
+  border-left: 1px solid var(--oss-line);
+  box-shadow: none;
+  animation: none;
+  background: var(--oss-bg-1);
+}
+
+body.ows-shell .sheet:not(.live):not(.hud):not([data-dialog="true"]) > .panel > .panel-head {
+  padding: 12px 24px;
+  background: var(--oss-bg-2);
+}
+
+body.ows-shell .sheet:not(.live):not(.hud):not([data-dialog="true"]) > .panel > .panel-head .grabber {
+  display: none;
+}
+
+body.ows-shell .sheet:not(.live):not(.hud):not([data-dialog="true"]) > .panel > .panel-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 18px 24px;
+}
+
+body.ows-shell .sheet:not(.live):not(.hud):not([data-dialog="true"]) > .panel > .panel-body > p,
+body.ows-shell .sheet:not(.live):not(.hud):not([data-dialog="true"]) > .panel > .panel-body > .muted {
+  max-width: 92ch;
+}
+
+/* Małe dialogi w trybie ows-shell zachowują czytelny układ karty */
+body.ows-shell .sheet[data-dialog="true"] {
+  z-index: var(--oss-z-dialog);
+}
+
+/* Wewnętrzny 3-panelowy komponent WorkspaceLayout */
+.ows-root {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  contain: layout paint;
+  background: var(--oss-bg-1);
+  border: 1px solid var(--oss-line);
+  border-radius: var(--oss-radius-md);
+  overflow: hidden;
+}
+
+.ows-header {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--oss-sp-3);
+  padding: var(--oss-sp-3) var(--oss-sp-4);
+  background: var(--oss-bg-2);
+  border-bottom: 1px solid var(--oss-line);
+}
+
+.ows-header-left {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ows-header-crumbs {
+  font-size: var(--oss-fs-xs);
+  color: var(--oss-text-dim);
+}
+
+.ows-header-title-row {
+  display: flex;
+  align-items: center;
+  gap: var(--oss-sp-2);
+  flex-wrap: wrap;
+}
+
+.ows-title {
+  margin: 0;
+  font-size: var(--oss-fs-lg);
+  color: var(--oss-text);
+  font-weight: 600;
+}
+
+.ows-subtitle {
+  font-size: var(--oss-fs-sm);
+  color: var(--oss-text-dim);
+}
+
+.ows-header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--oss-sp-2);
+  flex-wrap: wrap;
+}
+
+.ows-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--oss-ctl-h-sm);
+  padding: 0 10px;
+  border-radius: var(--oss-radius-sm);
+  border: 1px solid var(--oss-line);
+  background: var(--oss-surface);
+  color: var(--oss-text);
+  font-size: var(--oss-fs-xs);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ows-tool-btn:hover,
+.ows-tool-btn.is-on {
+  border-color: var(--oss-line-strong);
+  background: var(--oss-accent-dim);
+  color: var(--oss-accent);
+}
+
+.ows-body {
+  flex: 1 1 auto;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.ows-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: var(--oss-sp-4);
+}
+
+.ows-pane {
+  flex: 0 0 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: var(--oss-sp-3);
+  background: var(--oss-surface);
+  contain: layout paint;
+}
+
+.ows-pane-left {
+  border-right: 1px solid var(--oss-line);
+}
+
+.ows-pane-right {
+  border-left: 1px solid var(--oss-line);
+}
+
+.ows-pane-bottom {
+  border-top: 1px solid var(--oss-line);
+}
+
+.ows-splitter {
+  flex: 0 0 5px;
+  background: transparent;
+  cursor: col-resize;
+  position: relative;
+  user-select: none;
+  touch-action: none;
+}
+
+.ows-splitter-bottom {
+  flex: 0 0 5px;
+  width: 100%;
+  cursor: row-resize;
+}
+
+.ows-splitter:hover,
+.ows-splitter:focus-visible {
+  background: var(--oss-accent-dim);
+  outline: none;
+}
+
+.ows-drawer {
+  position: absolute;
+  top: 56px;
+  bottom: 0;
+  width: min(360px, 86vw);
+  z-index: var(--oss-z-drawer);
+  display: flex;
+  flex-direction: column;
+  background: var(--oss-bg-2);
+  border: 1px solid var(--oss-line-strong);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+}
+
+.ows-drawer-left {
+  left: 0;
+}
+
+.ows-drawer-right {
+  right: 0;
+}
+
+.ows-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--oss-sp-2) var(--oss-sp-3);
+  border-bottom: 1px solid var(--oss-line);
+  font-size: var(--oss-fs-sm);
+  font-weight: 600;
+}
+
+.ows-drawer-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: var(--oss-sp-3);
+}
+
+body.theme-light .ows-breadcrumbs,
+body.theme-light .ows-statusbar,
+body.theme-light .ows-header {
+  background: var(--oss-bg-2);
+  color: var(--oss-text);
+}
+
+body.theme-light.ows-shell .sheet:not(.live):not(.hud):not([data-dialog="true"]) > .panel {
+  background: var(--oss-bg-1);
+}
+
+body.theme-light .ows-root,
+body.theme-light .ows-pane,
+body.theme-light .ows-drawer {
+  background: var(--oss-surface);
+  color: var(--oss-text);
+}
+
+@media (max-width: 1119px) {
+  .ows-breadcrumbs,
+  .ows-statusbar {
+    display: none;
+  }
+}

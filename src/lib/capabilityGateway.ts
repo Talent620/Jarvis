@@ -1,0 +1,252 @@
+/**
+ * JARVIS 7.0 — Unified Capability Gateway
+ *
+ * Wspólna szyna wywołań akcji dla UI, palety Ctrl+K, czatu tekstowego oraz LiveDock.
+ * Każda operacja ma jawny poziom ryzyka (RiskGuard + CaMeL) oraz trafia do dziennika audytu.
+ *
+ * 100% ES2019 safe — bez lookbehind, bez klas Unicode, bez replaceAll ani metody at.
+ */
+import { endLive, getConversationSession, requestLiveStart } from "./conversationSession";
+import { requestScreen } from "./navIntent";
+import type { Risk } from "./permissions";
+import { allNavScreens, screenLabel } from "./workspaceNav";
+import { recordVisit } from "./workspaceState";
+
+export type GatewayRiskLevel =
+  | "READ"
+  | "LOCAL_REVERSIBLE"
+  | "SYSTEM"
+  | "EXTERNAL"
+  | "FINANCIAL"
+  | "DESTRUCTIVE";
+
+export type ActionOrigin = "ui" | "palette" | "chat" | "voice";
+
+export interface GatewayActionContext {
+  origin: ActionOrigin;
+  approved?: boolean;
+  approve?: (req: { actionId: string; label: string; risk: GatewayRiskLevel; input: unknown }) => Promise<boolean>;
+}
+
+export interface CapabilityActionDef {
+  id: string;
+  label: string;
+  keywords: string[];
+  risk: GatewayRiskLevel;
+  requiresApproval?: boolean;
+  run: (input: unknown, ctx: GatewayActionContext) => unknown | Promise<unknown>;
+}
+
+export interface GatewayAuditEntry {
+  id: string;
+  at: number;
+  actionId: string;
+  origin: ActionOrigin;
+  risk: GatewayRiskLevel;
+  status: "EXECUTED" | "APPROVAL_REQUIRED" | "ERROR" | "NOT_FOUND";
+  detail?: string;
+}
+
+export interface GatewayInvokeResult {
+  ok: boolean;
+  status: "EXECUTED" | "APPROVAL_REQUIRED" | "ERROR" | "NOT_FOUND";
+  actionId: string;
+  risk?: GatewayRiskLevel;
+  result?: unknown;
+  message?: string;
+}
+
+const MAX_AUDIT = 200;
+const registry = new Map<string, CapabilityActionDef>();
+let auditLog: GatewayAuditEntry[] = [];
+
+export function mapLegacyRisk(r: Risk): GatewayRiskLevel {
+  if (r === "read") return "READ";
+  if (r === "write") return "LOCAL_REVERSIBLE";
+  return "EXTERNAL";
+}
+
+function pushAudit(entry: Omit<GatewayAuditEntry, "id" | "at">): void {
+  const rec: GatewayAuditEntry = {
+    id: `gw_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    at: Date.now(),
+    ...entry,
+  };
+  auditLog.unshift(rec);
+  if (auditLog.length > MAX_AUDIT) {
+    auditLog = auditLog.slice(0, MAX_AUDIT);
+  }
+}
+
+export function registerAction(def: CapabilityActionDef): void {
+  if (!def || !def.id) return;
+  registry.set(def.id, {
+    ...def,
+    keywords: Array.isArray(def.keywords) ? def.keywords.slice() : [],
+  });
+}
+
+export function listActions(): CapabilityActionDef[] {
+  return Array.from(registry.values());
+}
+
+export function getAction(id: string): CapabilityActionDef | undefined {
+  return registry.get(id);
+}
+
+export function searchActions(query: string): CapabilityActionDef[] {
+  const q = String(query || "").toLowerCase().trim();
+  if (!q) return listActions();
+  return listActions().filter((a) => {
+    if (a.id.toLowerCase().indexOf(q) >= 0) return true;
+    if (a.label.toLowerCase().indexOf(q) >= 0) return true;
+    for (let i = 0; i < a.keywords.length; i++) {
+      if (a.keywords[i].toLowerCase().indexOf(q) >= 0) return true;
+    }
+    return false;
+  });
+}
+
+function needsExplicitApproval(def: CapabilityActionDef): boolean {
+  return def.risk === "FINANCIAL" || def.risk === "DESTRUCTIVE" || def.requiresApproval === true;
+}
+
+export async function invokeAction(
+  id: string,
+  input: unknown,
+  ctx: GatewayActionContext,
+): Promise<GatewayInvokeResult> {
+  const def = registry.get(id);
+  if (!def) {
+    pushAudit({
+      actionId: id,
+      origin: ctx.origin,
+      risk: "SYSTEM",
+      status: "NOT_FOUND",
+      detail: "Nieznana akcja w Capability Gateway",
+    });
+    return {
+      ok: false,
+      status: "NOT_FOUND",
+      actionId: id,
+      message: `Nie znaleziono akcji „${id}”.`,
+    };
+  }
+
+  if (needsExplicitApproval(def)) {
+    let allowed = ctx.approved === true;
+    if (!allowed && typeof ctx.approve === "function") {
+      try {
+        allowed = Boolean(
+          await ctx.approve({
+            actionId: def.id,
+            label: def.label,
+            risk: def.risk,
+            input,
+          }),
+        );
+      } catch {
+        allowed = false;
+      }
+    }
+    if (!allowed) {
+      pushAudit({
+        actionId: def.id,
+        origin: ctx.origin,
+        risk: def.risk,
+        status: "APPROVAL_REQUIRED",
+        detail: "Wymagana jawna zgoda użytkownika",
+      });
+      return {
+        ok: false,
+        status: "APPROVAL_REQUIRED",
+        actionId: def.id,
+        risk: def.risk,
+        message: `Akcja „${def.label}” (${def.risk}) wymaga jawnej zgody użytkownika.`,
+      };
+    }
+  }
+
+  try {
+    const result = await def.run(input, ctx);
+    pushAudit({
+      actionId: def.id,
+      origin: ctx.origin,
+      risk: def.risk,
+      status: "EXECUTED",
+    });
+    return {
+      ok: true,
+      status: "EXECUTED",
+      actionId: def.id,
+      risk: def.risk,
+      result,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err || "Błąd akcji");
+    pushAudit({
+      actionId: def.id,
+      origin: ctx.origin,
+      risk: def.risk,
+      status: "ERROR",
+      detail: msg,
+    });
+    return {
+      ok: false,
+      status: "ERROR",
+      actionId: def.id,
+      risk: def.risk,
+      message: msg,
+    };
+  }
+}
+
+export function getGatewayAudit(): GatewayAuditEntry[] {
+  return auditLog.slice();
+}
+
+export function clearGatewayAuditForTests(): void {
+  auditLog = [];
+}
+
+function registerBuiltins(): void {
+  const screens = allNavScreens();
+  for (let i = 0; i < screens.length; i++) {
+    const screenId = screens[i];
+    const label = screenLabel(screenId);
+    registerAction({
+      id: `nav.open:${screenId}`,
+      label: `Otwórz: ${label}`,
+      keywords: [screenId, label, "otworz", "ekran", "modul"],
+      risk: "READ",
+      run: () => {
+        recordVisit(screenId);
+        requestScreen(screenId);
+        return { screen: screenId, label };
+      },
+    });
+  }
+
+  registerAction({
+    id: "live.toggle",
+    label: "Przełącz Rozmowę Live",
+    keywords: ["live", "rozmowa na zywo", "glos", "mikrofon"],
+    risk: "LOCAL_REVERSIBLE",
+    run: () => {
+      if (getConversationSession().active) {
+        endLive();
+        return { active: false };
+      }
+      const next = requestLiveStart({ view: "dock" });
+      return { active: next.active, sessionId: next.sessionId };
+    },
+  });
+}
+
+registerBuiltins();
+
+export function resetGatewayForTests(): void {
+  registry.clear();
+  auditLog = [];
+  registerBuiltins();
+}

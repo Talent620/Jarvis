@@ -188,7 +188,7 @@ export default function PermissionDialog({
   }, []);
 
   return (
-    <div className="sheet" style={{ zIndex: 60 }}>
+    <div className="sheet" data-dialog="true" style={{ zIndex: 60 }}>
       <div {...dialogTrap} className="panel" role="dialog" aria-modal="true" aria-label="Zgoda na akcję" style={{ maxWidth: 420 }} onClick={(e) => e.stopPropagation()}>
         <div className="panel-head">
           <div className="grabber" />

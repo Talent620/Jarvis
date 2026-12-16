@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Modal from "./Modal";
+import { setDirty, usePersistentState } from "../lib/workspaceState";
 import {
   cancelForgeRun,
   connectForge,
@@ -86,12 +87,16 @@ function formatDurationLimit(ms?: number): string {
 }
 
 export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
-  const [tab, setTab] = useState<"mission" | "memory" | "history">("mission");
+  const [tab, setTab] = usePersistentState<"mission" | "memory" | "history">("forge", "tab", "mission");
   const [connected, setConnected] = useState(false);
   const [connError, setConnError] = useState("");
   const [repoPath, setRepoPath] = useState("");
-  const [goal, setGoal] = useState("");
+  const [goal, setGoal] = usePersistentState("forge", "goal", "");
   const [costPolicy, setCostPolicy] = useState<ForgeCostPolicy>("zero_cost");
+
+  useEffect(() => {
+    setDirty("forge", Boolean(goal.trim()));
+  }, [goal]);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [launching, setLaunching] = useState(false);
   const [deciding, setDeciding] = useState(false);

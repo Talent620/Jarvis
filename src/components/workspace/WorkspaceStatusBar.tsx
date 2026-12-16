@@ -1,0 +1,100 @@
+import { useEffect, useState } from "react";
+import { Cpu, Headphones, Layers } from "lucide-react";
+import { listAutonomousTasks, subscribeAutonomousTasks } from "../../lib/autonomousTasks";
+import { useConversationSessionState } from "../../lib/conversationSession";
+import { describeActiveBrain, getColabStatus } from "../../lib/colabConnect";
+import { getCloudGpuWakePolicy } from "../../lib/modalControl";
+import { store } from "../../lib/store";
+import { anyDirty, isDirty, subscribeWorkspaceState } from "../../lib/workspaceState";
+
+function readUiHeapMb(): number | null {
+  try {
+    const perf = performance as Performance & { memory?: { usedJSHeapSize?: number } };
+    const bytes = perf?.memory?.usedJSHeapSize;
+    if (typeof bytes === "number" && bytes > 0) {
+      return Math.round(bytes / (1024 * 1024));
+    }
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
+
+function livePhaseLabel(phase: string): string {
+  if (phase === "listening") return "Słucham";
+  if (phase === "thinking") return "Myślę";
+  if (phase === "speaking") return "Mówię";
+  if (phase === "tool") return "Narzędzie";
+  if (phase === "paused") return "Pauza";
+  if (phase === "connecting") return "Łączę";
+  if (phase === "error") return "Błąd";
+  return "Czat";
+}
+
+export interface WorkspaceStatusBarProps {
+  activeScreen: string | null;
+}
+
+export default function WorkspaceStatusBar({ activeScreen }: WorkspaceStatusBarProps) {
+  const live = useConversationSessionState();
+  const [tasks, setTasks] = useState(() => listAutonomousTasks());
+  const [heapMb, setHeapMb] = useState<number | null>(() => readUiHeapMb());
+  const [, setWorkspaceTick] = useState(0);
+
+  useEffect(() => {
+    const offTasks = subscribeAutonomousTasks(setTasks);
+    const offWs = subscribeWorkspaceState(() => setWorkspaceTick((n) => n + 1));
+    const timer = setInterval(() => setHeapMb(readUiHeapMb()), 15_000);
+    return () => {
+      offTasks();
+      offWs();
+      clearInterval(timer);
+    };
+  }, []);
+
+  const activeTasks = tasks.filter(
+    (t) => t.status === "RUNNING" || t.status === "PLANNING" || t.status === "RETRYING" || t.status === "VERIFYING",
+  ).length;
+  const gpuPolicy = getCloudGpuWakePolicy(store.settings);
+  const gpuBadge = gpuPolicy === "manual" ? "GPU MANUAL" : gpuPolicy === "heavy_only" ? "GPU HEAVY" : "GPU AUTO";
+  const dirtyNow = activeScreen ? isDirty(activeScreen) : anyDirty();
+  const isOnline = typeof navigator !== "undefined" ? navigator.onLine : true;
+  const brainLabel = describeActiveBrain(isOnline, getColabStatus(), store.settings).shortText;
+
+  return (
+    <footer className="ows-statusbar" role="status" aria-label="Pasek stanu JARVIS">
+      <div className="ows-sb-group">
+        <span className="ows-sb-item">
+          <Cpu size={12} aria-hidden="true" />
+          <span>Mózg: {brainLabel}</span>
+        </span>
+        <span className="ows-sb-sep" aria-hidden="true">·</span>
+        <span className="ows-sb-item">{gpuBadge}</span>
+        <span className="ows-sb-sep" aria-hidden="true">·</span>
+        <span className={`ows-sb-item${live.active ? " is-live" : ""}`}>
+          <Headphones size={12} aria-hidden="true" />
+          <span>{live.active ? `Live: ${livePhaseLabel(live.phase)}` : "Tryb: Czat"}</span>
+        </span>
+      </div>
+
+      <div className="ows-sb-group">
+        <span className="ows-sb-item">
+          <Layers size={12} aria-hidden="true" />
+          <span>Zadania w tle: {activeTasks}</span>
+        </span>
+        {heapMb !== null && (
+          <>
+            <span className="ows-sb-sep" aria-hidden="true">·</span>
+            <span className="ows-sb-item">Sterta UI: {heapMb} MB</span>
+          </>
+        )}
+        {dirtyNow && (
+          <>
+            <span className="ows-sb-sep" aria-hidden="true">·</span>
+            <span className="ows-sb-item is-dirty">● Szkic niezapisany</span>
+          </>
+        )}
+      </div>
+    </footer>
+  );
+}

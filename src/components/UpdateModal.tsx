@@ -339,6 +339,7 @@ export default function UpdateModal({ initialInfo = null, onInfoChange, onClose 
 
   return (
     <Modal
+      variant="dialog"
       title="Centrum Aktualizacji JARVIS"
       ariaLabel="Centrum Aktualizacji JARVIS"
       className="update-modal-panel"
