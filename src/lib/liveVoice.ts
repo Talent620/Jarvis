@@ -319,6 +319,7 @@ export const LIVE_VOICE_DESKTOP_TOOLS: ReadonlySet<string> = new Set([
   "electronic_lab",
   "iot_hub",
   "printer_3d",
+  "impuls_bi_report",
 ]);
 
 

@@ -94,7 +94,7 @@ const GROUP_TOOLS: Record<string, string[]> = {
   ],
   impuls: [
     "impuls_status", "impuls_catalog_manage", "impuls_crm_manage", "impuls_payments_manage",
-    "impuls_adbot_control", "impuls_share_link", "impuls_guardian_run",
+    "impuls_adbot_control", "impuls_share_link", "impuls_guardian_run", "impuls_bi_report",
   ],
 };
 

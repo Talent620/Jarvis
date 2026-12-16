@@ -314,6 +314,33 @@ function registerBuiltins(): void {
     requiresApproval: true,
     run: (input) => ({ approvedForPrint: true, payload: input }),
   });
+
+  registerAction({
+    id: "impuls.launchPaidCampaign",
+    label: "Uruchomienie płatnej kampanii reklamowej ImPULS (ACTIVE_LIVE)",
+    keywords: ["impuls", "adbot", "kampania", "reklama", "google ads", "meta ads"],
+    risk: "FINANCIAL",
+    requiresApproval: true,
+    run: (input) => ({ campaignLaunchAuthorized: true, payload: input }),
+  });
+
+  registerAction({
+    id: "impuls.dispatchClientMessage",
+    label: "Wysyłka wiadomości e-mail / komunikatu do klienta ImPULS",
+    keywords: ["impuls", "klient", "email", "wysylka", "crm"],
+    risk: "EXTERNAL",
+    requiresApproval: true,
+    run: (input) => ({ messageDispatchAuthorized: true, payload: input }),
+  });
+
+  registerAction({
+    id: "impuls.mutateProductionDb",
+    label: "Modyfikacja produkcyjnej bazy / rekordów ImPULS Akademia",
+    keywords: ["impuls", "baza", "produkcja", "oracle", "admin"],
+    risk: "DESTRUCTIVE",
+    requiresApproval: true,
+    run: (input) => ({ dbMutationAuthorized: true, payload: input }),
+  });
 }
 
 registerBuiltins();

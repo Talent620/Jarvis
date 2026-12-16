@@ -466,6 +466,7 @@ const RISK: Record<string, Risk> = {
   electronic_lab: "read",
   iot_hub: "outbound",
   printer_3d: "outbound",
+  impuls_bi_report: "read",
 };
 
 /** Czy narzędzie ma JAWNĄ klasyfikację ryzyka (a nie tylko fail-safe outbound)? */

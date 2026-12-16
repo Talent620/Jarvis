@@ -1,13 +1,21 @@
 // Centrum Zarządzania A–Z dla ImPULS Finanse | Akademia (Next.js 15 / Prisma SQLite WAL / AdBot 4.0 PAUSED/LOCAL_ONLY).
-// Zapewnia 8 zakładek: Pulpit Live, Katalog 14 Produktów & Skarbiec ZIP, CRM 7 Etapów + NIP KSeF,
-// Płatności & Zamówienia, AdBot 4.0 (PAUSED / LOCAL_ONLY), Udostępnianie UTM + QR, Maile & Powiadomienia, Serwer Oracle / Repo / Rollback.
+// Zapewnia 9 zakładek: Pulpit Live, Katalog 14 Produktów & Skarbiec ZIP, CRM 7 Etapów + NIP KSeF,
+// Płatności & Zamówienia, AdBot 4.0 (PAUSED / LOCAL_ONLY), Udostępnianie UTM + QR, Maile & Powiadomienia,
+// Serwer Oracle / Repo / Rollback oraz BI & 30-dniowy Marketing Autopilot (PENDING_USER_APPROVAL).
 import { useEffect, useMemo, useState } from "react";
-import { useEscape } from "../hooks/useEscape";
-import { useModalFocusTrap } from "./Modal";
+import Modal from "./Modal";
+import WorkspaceLayout from "./workspace/WorkspaceLayout";
 import { usePersistentState } from "../lib/workspaceState";
 import { toast } from "../lib/toast";
 import { desktop, openOnPc } from "../lib/desktop";
 import { safeOpenExternal } from "../lib/glinks";
+import {
+  IMPULS_BI_ROLES,
+  generateImpuls30DayAutopilot,
+  runImpulsBiRole,
+  type Impuls30DayAutopilotPlan,
+  type ImpulsBiRoleId,
+} from "../lib/impulsIntelligence";
 import {
   IMPULS_CRM_STAGES,
   IMPULS_ORACLE_DIR,
@@ -36,7 +44,7 @@ import {
   type ImpulsProduct,
 } from "../lib/impulsManager";
 
-type ImpulsTab = "live" | "catalog" | "crm" | "orders" | "adbot" | "share" | "mail" | "ops";
+type ImpulsTab = "live" | "catalog" | "crm" | "orders" | "adbot" | "share" | "mail" | "ops" | "bi";
 
 export interface ImpulsCenterProps {
   onClose: () => void;
@@ -53,15 +61,16 @@ const TABS: { id: ImpulsTab; label: string }[] = [
   { id: "share", label: "Udostępnianie & QR" },
   { id: "mail", label: "Maile & Szablony" },
   { id: "ops", label: "Serwer, Repo & Rollback" },
+  { id: "bi", label: "BI & Autopilot 30-Dni" },
 ];
 
 export default function ImpulsCenter({ onClose, onAskJarvis, onOpenMail }: ImpulsCenterProps) {
-  useEscape(onClose);
-  const dialogTrap = useModalFocusTrap();
-
   const [state, setState] = useState<ImpulsCenterState>(() => loadImpulsState());
   const [tab, setTab] = usePersistentState<ImpulsTab>("impuls", "tab", "live");
   const [busyPatrol, setBusyPatrol] = useState(false);
+  const [biRole, setBiRole] = usePersistentState<ImpulsBiRoleId>("impuls", "biRole", "BUSINESS_ANALYST");
+  const [autopilotGoal, setAutopilotGoal] = useState("Wzrost sprzedaży pakietów ImPULS 2027 i kwalifikacji IP/08–IP/09");
+  const [autopilotPlan, setAutopilotPlan] = useState<Impuls30DayAutopilotPlan | null>(null);
 
   // Katalog
   const [catQuery, setCatQuery] = usePersistentState("impuls", "catQuery", "");
@@ -359,78 +368,108 @@ export default function ImpulsCenter({ onClose, onAskJarvis, onOpenMail }: Impul
 
   const adCompliance = validateAdCompliance(`${adHeadline} ${adText}`);
   const nipPreview = cNip.trim() ? validatePolishNip(cNip) : null;
+  const biReport = useMemo(() => runImpulsBiRole(biRole, state), [biRole, state]);
+
+  const leftPane = (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <p className="ows-pane-section-title">Obszary ImPULS (9)</p>
+      <div role="tablist" aria-label="Zakładki ImPULS Akademia" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.id}
+            className={`ows-rail-btn${tab === t.id ? " is-active" : ""}`}
+            style={{ width: "100%", justifyContent: "space-between", fontSize: 12 }}
+            onClick={() => setTab(t.id)}
+          >
+            <span>{t.label}</span>
+          </button>
+        ))}
+      </div>
+      <div className="journal-card" style={{ padding: 8, fontSize: 11.5 }}>
+        <div className="muted">Przychód opłacony: <b>{metrics.revenueGross.toFixed(0)} zł</b></div>
+        <div className="muted">Pipeline CRM: <b>{metrics.pipelineNet.toFixed(0)} zł netto</b></div>
+        <div className="muted">Zamówienia oczekujące: <b>{metrics.pendingOrders}</b></div>
+        <div className="muted">Pending Sync: <b>{metrics.pendingSync}</b></div>
+      </div>
+    </div>
+  );
+
+  const rightPane = (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <p className="ows-pane-section-title">Inspector BI &amp; Strażnik</p>
+      <div className="journal-card" style={{ padding: 10, fontSize: 12 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+          <b>{biReport.title}</b>
+          <span className="ows-badge is-ok">REAL DATA</span>
+        </div>
+        <p className="muted" style={{ fontSize: 11.5, margin: "0 0 6px" }}>{biReport.summary}</p>
+        <div style={{ display: "grid", gap: 4 }}>
+          {biReport.metrics.map((m) => (
+            <div key={m.label} style={{ display: "flex", justifyContent: "space-between", fontSize: 11.5 }}>
+              <span className="muted">{m.label}</span>
+              <b>{m.value}</b>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="journal-card" style={{ padding: 10, fontSize: 11.5 }}>
+        <b>Polityka AdBot 4.0</b>
+        <div style={{ marginTop: 4 }}>
+          <span className={`ows-badge ${state.adbotLiveUnlockApprovedByOwner ? "is-warn" : "is-ok"}`}>
+            {state.adbotLiveUnlockApprovedByOwner ? "AdBot: ODBLOKOWANY" : "AdBot: PAUSED / LOCAL_ONLY"}
+          </span>
+        </div>
+        <p className="muted" style={{ marginTop: 6, marginBottom: 0 }}>
+          Żadna płatna kampania, wysyłka maila do klienta ani modyfikacja produkcyjnej bazy Oracle nie ruszy bez Twojej zgody.
+        </p>
+      </div>
+    </div>
+  );
 
   return (
-    <div className="sheet" onClick={onClose}>
-      <div
-        {...dialogTrap}
-        className="panel panel-wide"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Centrum Zarządzania ImPULS Finanse | Akademia"
-        onClick={(e) => e.stopPropagation()}
-        style={{ maxWidth: 1120 }}
-      >
-        <div className="panel-head">
-          <div className="grabber" />
-          <div className="panel-head-row" style={{ gap: 10, flexWrap: "wrap" }}>
-            <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-              <h2 style={{ margin: 0 }}>ImPULS Finanse | Akademia — Centrum Zarządzania A–Z</h2>
-              <span className="muted" style={{ fontSize: 12 }}>
-                Next.js 15 · Prisma SQLite WAL · MASTER v2.1 (Edycja 2027) · {state.baseUrl}
-              </span>
+    <Modal ariaLabel="Centrum Zarządzania ImPULS Finanse | Akademia" className="panel-xl ows-hosted" onClose={onClose}>
+      <WorkspaceLayout
+        moduleId="impuls"
+        breadcrumbs={["JARVIS", "Business Center", "ImPULS Akademia A–Z"]}
+        title="ImPULS Finanse | Akademia — Business Center A–Z"
+        subtitle={`Next.js 15 · Prisma SQLite WAL · MASTER v2.1 (Edycja 2027) · ${state.baseUrl}`}
+        saveStatus={metrics.pendingSync > 0 ? "dirty" : "saved"}
+        defaultPanes={{ left: 235, right: 300, bottom: 130 }}
+        left={leftPane}
+        right={rightPane}
+        onClose={onClose}
+        toolbar={
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", width: "100%" }}>
+            <div className="ows-step-bar">
+              {TABS.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  className={`ows-step-pill${tab === t.id ? " is-active" : ""}`}
+                  onClick={() => setTab(t.id)}
+                >
+                  {t.label}
+                </button>
+              ))}
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-              <span
-                style={{
-                  fontSize: 11,
-                  fontWeight: 700,
-                  padding: "4px 9px",
-                  borderRadius: 999,
-                  background: state.adbotLiveUnlockApprovedByOwner ? "rgba(245,158,11,0.18)" : "rgba(16,185,129,0.16)",
-                  color: state.adbotLiveUnlockApprovedByOwner ? "#fbbf24" : "#34d399",
-                  border: "1px solid currentColor",
-                }}
-              >
+            <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+              <span className={`ows-badge ${state.adbotLiveUnlockApprovedByOwner ? "is-warn" : "is-ok"}`}>
                 {state.adbotLiveUnlockApprovedByOwner ? "AdBot: ODBLOKOWANY" : "AdBot: PAUSED / LOCAL_ONLY"}
               </span>
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={busyPatrol}
-                onClick={() => void triggerPatrol()}
-              >
+              <button type="button" className="btn btn-primary" style={{ marginTop: 0, width: "auto" }} disabled={busyPatrol} onClick={() => void triggerPatrol()}>
                 {busyPatrol ? "Sprawdzam…" : "⚡ Patrol Live"}
               </button>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => safeOpenExternal(state.baseUrl)}
-                title="Otwórz stronę produkcyjną w przeglądarce"
-              >
+              <button type="button" className="btn" style={{ marginTop: 0, width: "auto" }} onClick={() => safeOpenExternal(state.baseUrl)}>
                 🌐 Otwórz stronę
               </button>
-              <button type="button" className="panel-close" onClick={onClose} aria-label="Zamknij" title="Zamknij (Esc)">×</button>
             </div>
           </div>
-
-          <div className="menu-filter-bar" role="tablist" aria-label="Zakładki ImPULS Akademia" style={{ marginTop: 10 }}>
-            {TABS.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                aria-selected={tab === t.id}
-                className={`menu-filter-pill ${tab === t.id ? "on" : ""}`}
-                onClick={() => setTab(t.id)}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="panel-body" style={{ display: "grid", gap: 14 }}>
+        }
+      >
+        <div style={{ display: "grid", gap: 14 }}>
           {/* TAB 1: PULPIT & MONITORING LIVE */}
           {tab === "live" && (
             <div style={{ display: "grid", gap: 12 }}>
@@ -1112,12 +1151,95 @@ export default function ImpulsCenter({ onClose, onAskJarvis, onOpenMail }: Impul
               </div>
             </div>
           )}
-        </div>
 
-        <div className="panel-foot">
-          <button type="button" className="btn" onClick={onClose}>Zamknij</button>
+          {/* TAB 9: BUSINESS INTELLIGENCE & MARKETING AUTOPILOT 30-DNI */}
+          {tab === "bi" && (
+            <div style={{ display: "grid", gap: 12 }}>
+              <div className="journal-card" style={{ padding: 12 }}>
+                <strong style={{ fontSize: 13 }}>7 Ról Business Intelligence ImPULS (na rzeczywistych danych)</strong>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
+                  {IMPULS_BI_ROLES.map((r) => (
+                    <button
+                      key={r.id}
+                      type="button"
+                      className={`chip${biRole === r.id ? " is-active" : ""}`}
+                      onClick={() => setBiRole(r.id)}
+                    >
+                      {r.title}
+                    </button>
+                  ))}
+                </div>
+                <div className="ows-kpi-strip" style={{ marginTop: 10 }}>
+                  {biReport.metrics.map((m) => (
+                    <div key={m.label} className="ows-kpi-box">
+                      <div className="ows-kpi-box-label">{m.label}</div>
+                      <div className="ows-kpi-box-val">{m.value}</div>
+                    </div>
+                  ))}
+                </div>
+                <p style={{ fontSize: 12.5, fontWeight: 600, margin: "6px 0" }}>{biReport.summary}</p>
+                <ul className="muted" style={{ fontSize: 12, margin: "4px 0" }}>
+                  {biReport.findings.map((f) => <li key={f}>{f}</li>)}
+                </ul>
+                <strong style={{ fontSize: 11.5 }}>Rekomendacje operacyjne:</strong>
+                <ul style={{ fontSize: 12, margin: "4px 0 0" }}>
+                  {biReport.recommendations.map((rec) => <li key={rec}>{rec}</li>)}
+                </ul>
+              </div>
+
+              <div className="journal-card" style={{ padding: 12 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <strong style={{ fontSize: 13 }}>30-Dniowy Marketing Autopilot (Bramka Akceptacji Właściciela)</strong>
+                  <span className="ows-badge is-warn">PENDING_USER_APPROVAL</span>
+                </div>
+                <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+                  <input
+                    value={autopilotGoal}
+                    onChange={(e) => setAutopilotGoal(e.target.value)}
+                    placeholder="Cel 30-dniowego planu marketingowego ImPULS…"
+                    style={{ flex: "1 1 260px" }}
+                  />
+                  <button
+                    type="button"
+                    className="btn primary"
+                    style={{ width: "auto", marginTop: 0 }}
+                    onClick={() => {
+                      const plan = generateImpuls30DayAutopilot(autopilotGoal, state);
+                      setAutopilotPlan(plan);
+                      toast("Wygenerowano plan 30-dniowy (status: PENDING_USER_APPROVAL — wymaga akceptacji).");
+                    }}
+                  >
+                    Przygotuj Plan 30-Dni
+                  </button>
+                </div>
+
+                {autopilotPlan && (
+                  <div style={{ marginTop: 10, display: "grid", gap: 8 }}>
+                    <div className="muted" style={{ fontSize: 12 }}>
+                      Status: <b>{autopilotPlan.status}</b> · Polityka reklam: <b>{autopilotPlan.adbotPolicy}</b> ·
+                      Wykonanie automatyczne: <b>{autopilotPlan.autoExecutionBlocked ? "ZABLOKOWANE (wymaga zgody)" : "OK"}</b>
+                    </div>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 8 }}>
+                      {autopilotPlan.weeks.map((w) => (
+                        <div key={w.week} className="journal-card" style={{ padding: 8, fontSize: 11.5 }}>
+                          <b>Tydzień {w.week} ({w.daysRange}) — {w.theme}</b>
+                          <div className="muted" style={{ marginTop: 3 }}>UTM: <code>{w.utmCampaign}</code></div>
+                          <ul style={{ margin: "4px 0 0", paddingLeft: 16 }}>
+                            {w.deliverables.map((d) => <li key={d}>{d}</li>)}
+                          </ul>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="muted" style={{ fontSize: 11.5 }}>
+                      <b>Wymagana Twoja zgoda przed działaniem:</b> {autopilotPlan.requiresApprovalFor.join(" · ")}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </div>
-      </div>
-    </div>
+      </WorkspaceLayout>
+    </Modal>
   );
 }

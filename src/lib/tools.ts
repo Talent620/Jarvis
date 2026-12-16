@@ -64,6 +64,12 @@ import {
   type ImpulsCrmStage,
   type ImpulsPaymentStatus,
 } from "./impulsManager";
+import {
+  IMPULS_BI_ROLES,
+  generateImpuls30DayAutopilot,
+  runImpulsBiRole,
+  type ImpulsBiRoleId,
+} from "./impulsIntelligence";
 import { AGENT_ROLES, executeAgentTeamDag, listAgentTeamRuns } from "./agentTeams";
 import { buildSkillPackage, executeSkill, listSkills } from "./skillsManager";
 import { runDesktopBrowserOp, validateBrowserTargetUrl } from "./browserOperator";
@@ -4736,6 +4742,27 @@ const tools: Tool[] = [
       }
       const rep = analyzeGcode(String(gcode || ""), (String(material || "PLA") as "PLA"));
       return `Warstwy: ${rep.layerCount}, filament: ${rep.filamentMm} mm (${rep.filamentGrams} g), czas ~${rep.estimatedMinutes} min, ostrzeżenia: ${rep.riskWarnings.length}`;
+    },
+  },
+  {
+    def: {
+      name: "impuls_bi_report",
+      description: "Uruchom analitykę Business Intelligence ImPULS (7 ról: SEO, Market, Content, Sales, CRM, Campaign, Business) lub wygeneruj 30-dniowy plan Marketing Autopilot (PENDING_USER_APPROVAL).",
+      input_schema: obj({
+        action: { type: "string", description: "role | autopilot" },
+        roleId: { type: "string", description: "SEO_MANAGER | MARKET_RESEARCHER | CONTENT_CREATOR | SALES_ASSISTANT | CRM_MANAGER | CAMPAIGN_ANALYST | BUSINESS_ANALYST" },
+        goal: { type: "string" },
+      }),
+    },
+    run: async ({ action, roleId, goal }) => {
+      if (String(action || "role") === "autopilot") {
+        const plan = generateImpuls30DayAutopilot(goal ? String(goal) : undefined);
+        return JSON.stringify(plan, null, 2);
+      }
+      const rid = String(roleId || "BUSINESS_ANALYST").toUpperCase() as ImpulsBiRoleId;
+      const valid = IMPULS_BI_ROLES.some((r) => r.id === rid) ? rid : "BUSINESS_ANALYST";
+      const report = runImpulsBiRole(valid);
+      return `${report.title}: ${report.summary}\n${report.findings.join("\n")}`;
     },
   },
 ];
