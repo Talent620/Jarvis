@@ -1,32 +1,28 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-11T02:37:06.114Z",
+  "generatedAt": "2026-12-16T15:56:59.422Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "4fe47b09e6fb152b003ded33e8af6a66f3020745",
-    "shortCommit": "4fe47b0",
-    "branch": "fix/voice-truthful-ubuntu-browser-v634",
+    "commit": "d46d2cf5a96eb9f3a14f19feee1e2b53b2a4d4d6",
+    "shortCommit": "d46d2cf",
+    "branch": "fix/real-hardware-lxqt-optiplex-polish",
     "dirty": true,
     "changes": [
-      "M electron/browser-bridge.cjs",
-      " M electron/desktop-pilot.cjs",
-      " M extension/browser-bridge/background.js",
-      " M extension/browser-bridge/content.js",
-      " M src/lib/brain.ts",
+      "M electron/desktop-doctor.cjs",
+      " M electron/launch-app.cjs",
+      " M electron/linux-system.cjs",
+      " M electron/main.cjs",
+      " M electron/preload.cjs",
       " M src/lib/capabilityRegistry.ts",
-      " M src/lib/liveVoice.ts",
+      " M src/lib/desktop.ts",
       " M src/lib/permissions.ts",
       " M src/lib/toolSelector.ts",
       " M src/lib/tools.ts",
-      "?? .jarvis/logs/mcp.jsonl",
-      "?? JARVIS_V6_DEPLOYMENT_REPORT.md",
-      "?? electron/browser-awareness.cjs",
-      "?? project-memory/events/20261211T023705839Z-antigravity-voice-truthful-ubuntu-browser-v634.json",
-      "?? src/lib/voiceTruth.ts",
-      "?? tests/voiceTruthUbuntuBrowser.test.ts"
+      "?? project-memory/events/20261216T155659222Z-antigravity-real-hardware-lxqt-optiplex-polish.json",
+      "?? tests/realHardwareLxqtOptiplex.test.ts"
     ],
-    "worktreeFingerprint": "b4099ab810b28fa9ed041a510b5eee62c6d4c6121fdaac4a9b7998ad7cd147d5"
+    "worktreeFingerprint": "98ec245c410841be6ca43d52e04e3abd10590ddbdcbff7ee6c57e768048c701a"
   },
   "repository": {
     "status": "OK",
@@ -38,8 +34,13 @@
         "protocol": "https"
       }
     ],
-    "upstream": "NONE",
-    "aheadBehind": "UNKNOWN"
+    "upstream": "origin/main",
+    "aheadBehind": {
+      "upstream": "origin/main",
+      "ahead": 0,
+      "behind": 0,
+      "note": "względem ostatniego lokalnego fetch"
+    }
   },
   "project": {
     "name": "jarvis-ai-assistant",
@@ -48,15 +49,15 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 450
+      "files": 451
     },
     {
       "dir": "src/lib",
-      "files": 383
+      "files": 384
     },
     {
       "dir": "project-memory",
-      "files": 142
+      "files": 143
     },
     {
       "dir": "src/components",
@@ -76,7 +77,7 @@
     },
     {
       "dir": "electron",
-      "files": 33
+      "files": 34
     },
     {
       "dir": "(root)",
@@ -239,6 +240,7 @@
       "antigravity_k53_run",
       "antigravity_k53_setup",
       "antigravity_k53_status",
+      "audio_switch",
       "autopilot_decide",
       "autopilot_rollback",
       "autopilot_run",
@@ -330,6 +332,7 @@
       "gmail_reply",
       "gmail_search",
       "gmail_send",
+      "hardware_health",
       "import_lead_candidates",
       "jarvis_delegate_task",
       "jarvis_quick_setup",
@@ -562,8 +565,13 @@
   ],
   "recentCommits": [
     {
+      "hash": "d46d2cf",
+      "date": "2026-12-11T03:48:04+01:00",
+      "subject": "fix(voice): truthful Ubuntu window + browser control with verified state, Gemini status, claim guard (#30)"
+    },
+    {
       "hash": "4fe47b0",
-      "date": "2026-12-11T01:26:11Z",
+      "date": "2026-12-11T01:26:11+00:00",
       "subject": "chore(memory): sync project-memory after v6.3.3 deb startup fix release"
     },
     {
@@ -573,17 +581,17 @@
     },
     {
       "hash": "50b4888",
-      "date": "2026-12-11T01:06:16Z",
+      "date": "2026-12-11T01:06:16+00:00",
       "subject": "fix(ci): use heredoc in ubuntu.yml app.asar verification"
     },
     {
       "hash": "31d0fc8",
-      "date": "2026-12-11T01:01:09Z",
+      "date": "2026-12-11T01:01:09+00:00",
       "subject": "fix(desktop-v6.3.3): resolve laptop-bridge modules from app.asar & fix .deb launch binary"
     },
     {
       "hash": "299b468",
-      "date": "2026-12-10T19:44:18Z",
+      "date": "2026-12-10T19:44:18+00:00",
       "subject": "chore(memory): sync project-memory after v6.3.2 total desktop control release"
     },
     {
@@ -593,23 +601,18 @@
     },
     {
       "hash": "6e8b1aa",
-      "date": "2026-12-10T19:00:08Z",
+      "date": "2026-12-10T19:00:08+00:00",
       "subject": "feat(desktop-v6.3.2): total window control, multi-window layouts, monitors & GNOME Bridge v2"
     },
     {
       "hash": "ef03b5b",
-      "date": "2026-12-09T18:30:04Z",
+      "date": "2026-12-09T18:30:04+00:00",
       "subject": "chore(memory): sync project-memory after v6.3.1 full unlock & showcase merge"
     },
     {
       "hash": "5931ad5",
       "date": "2026-12-09T19:16:06+01:00",
       "subject": "Merge pull request #27 from Talent620/feat/jarvis-full-unlock-showcase-v631"
-    },
-    {
-      "hash": "3118fbb",
-      "date": "2026-12-09T18:10:16Z",
-      "subject": "feat(unlock): 100% owner autonomy, universal tool bridge & Tryb Popisowy (Showcase Demo)"
     }
   ],
   "checks": {
@@ -623,7 +626,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita eddd44b, HEAD to 4fe47b0 — kod się różni",
+      "reason": "raport z commita eddd44b, HEAD to d46d2cf — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -636,7 +639,7 @@
         "problems": "✖ 1 problem (0 errors, 1 warning)"
       },
       "status": "STALE",
-      "reason": "raport z commita eddd44b, HEAD to 4fe47b0 — kod się różni",
+      "reason": "raport z commita eddd44b, HEAD to d46d2cf — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -650,7 +653,7 @@
         "tests": "Tests  3841 passed (3841)"
       },
       "status": "STALE",
-      "reason": "raport z commita eddd44b, HEAD to 4fe47b0 — kod się różni",
+      "reason": "raport z commita eddd44b, HEAD to d46d2cf — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -663,7 +666,7 @@
         "built": "built in 22.27s"
       },
       "status": "STALE",
-      "reason": "raport z commita eddd44b, HEAD to 4fe47b0 — kod się różni",
+      "reason": "raport z commita eddd44b, HEAD to d46d2cf — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -681,8 +684,8 @@
     "runId": 48687934495,
     "runSha": "eddd44b25e769566e6fe41c70b3b3d6f1cadaf66",
     "checkedAt": "2026-12-11T01:15:59.721Z",
-    "status": "PASS",
-    "reason": "zielony build + asset .apk dla eddd44b (różnice tylko w project-memory/)"
+    "status": "STALE",
+    "reason": "APK zbudowany z eddd44b, nie z HEAD"
   },
   "openItems": [
     {
@@ -821,10 +824,18 @@
     ]
   },
   "events": {
-    "total": 110,
-    "valid": 110,
+    "total": 111,
+    "valid": 111,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261216T155659222Z-antigravity-real-hardware-lxqt-optiplex-polish.json",
+        "timestamp": "2026-12-16T15:56:59.222Z",
+        "agent": "antigravity",
+        "taskId": "real-hardware-lxqt-optiplex-polish",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Opcjonalnie scalic galaz fix/real-hardware-lxqt-optiplex-polish do main po akceptacji wlasciciela"
+      },
       {
         "file": "project-memory/events/20261211T023705839Z-antigravity-voice-truthful-ubuntu-browser-v634.json",
         "timestamp": "2026-12-11T02:37:05.839Z",
@@ -896,20 +907,12 @@
         "taskId": "jarvis-v6-dual-cortex-qwen",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Recenzja PR i wykonanie scripts/qwen38_gpu_selftest.py na fizycznym GPU Colab L4/A100"
-      },
-      {
-        "file": "project-memory/events/20261209T050804214Z-antigravity-gemini-live-real-desktop-autonomy.json",
-        "timestamp": "2026-12-09T05:08:04.214Z",
-        "agent": "antigravity",
-        "taskId": "gemini-live-real-desktop-autonomy",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Review and merge PR to main after CI Tests and Build Ubuntu pass, then verify live microphone and GNOME Wayland on physical Ubuntu desktop."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261211T023705839Z-antigravity-voice-truthful-ubuntu-browser-v634.json",
-    "text": "Test na zywym Ubuntu (NEEDS_LIVE_HARDWARE): glos 'zminimalizuj okno', 'czy Gemini generuje'; po akceptacji PR + wydanie"
+    "from": "project-memory/events/20261216T155659222Z-antigravity-real-hardware-lxqt-optiplex-polish.json",
+    "text": "Opcjonalnie scalic galaz fix/real-hardware-lxqt-optiplex-polish do main po akceptacji wlasciciela"
   },
   "decisions": [
     {
@@ -1019,5 +1022,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "fd30ce6a2d49eeaf5d7226dd82069e2da7af45dcc30b50a0153771a570732bad"
+  "integrity": "822fa38eaa6cd0859fe603eb0efe1810206aa557bd18952bbf596205f8f9a0da"
 }

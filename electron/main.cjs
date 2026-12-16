@@ -19,7 +19,7 @@ function requireElectronModule(fileName) {
 
 const { launchLinux } = requireElectronModule("launch-app.cjs");
 const { createLinuxKeyboard } = requireElectronModule("linux-keyboard.cjs");
-const { linuxPower, linuxVolume, linuxVolumeStatus, linuxVolumeControl, linuxMedia, detectLinuxGpu, readLinuxDistro, linuxDiagnostics, clampWindowBounds, linuxClipboardRead, linuxClipboardWrite } = requireElectronModule("linux-system.cjs");
+const { linuxPower, linuxVolume, linuxVolumeStatus, linuxVolumeControl, linuxMedia, detectLinuxGpu, readLinuxDistro, linuxDiagnostics, linuxHardwareHealth, linuxAudioDevices, linuxSetAudioDevice, clampWindowBounds, linuxClipboardRead, linuxClipboardWrite } = requireElectronModule("linux-system.cjs");
 const { resolveXdgUserDir, listLocalDir, searchLocalFiles } = requireElectronModule("linux-files.cjs");
 const { createDesktopPilot } = requireElectronModule("desktop-pilot.cjs");
 const { createUiTreeInspector } = requireElectronModule("ui-tree.cjs");
@@ -696,6 +696,34 @@ function registerDesktopControl() {
       vramGb: 0,
       items: [{ id: "desktop", label: "Środowisko desktopowe", status: "available", detail: `Platforma ${process.platform}` }],
     };
+  });
+  ipcMain.handle("jarvis:hardware-health", async (event) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", error: "forbidden" };
+    if (process.platform === "linux") return linuxHardwareHealth();
+    return {
+      ok: true,
+      status: "SUCCESS",
+      platform: process.platform,
+      cpu: { model: os.cpus()[0] ? os.cpus()[0].model : "", cores: os.cpus().length, governor: null, loadAvg: os.loadavg() },
+      memory: {
+        totalRamGb: Math.round((os.totalmem() / 1073741824) * 10) / 10,
+        availableRamGb: Math.round((os.freemem() / 1073741824) * 10) / 10,
+        zramActive: false,
+        zramGb: 0,
+        swappiness: null,
+        swappinessConflict: false,
+      },
+    };
+  });
+  ipcMain.handle("jarvis:audio-devices", async (event) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", error: "forbidden" };
+    if (process.platform === "linux") return linuxAudioDevices();
+    return { ok: false, status: "UNAVAILABLE", error: "err:unsupported", detail: "Lista urządzeń audio jest dostępna na Linuxie (PipeWire/PulseAudio)." };
+  });
+  ipcMain.handle("jarvis:audio-set-device", async (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", error: "forbidden" };
+    if (process.platform === "linux") return linuxSetAudioDevice(payload && typeof payload === "object" ? payload : {});
+    return { ok: false, status: "UNAVAILABLE", error: "err:unsupported", detail: "Przełączanie urządzeń audio jest dostępne na Linuxie (PipeWire/PulseAudio)." };
   });
   // Natywny pęk kluczy systemu (Linux Secret Service / KWallet, Windows DPAPI, macOS Keychain).
   ipcMain.handle("jarvis:secure-available", (event) => {

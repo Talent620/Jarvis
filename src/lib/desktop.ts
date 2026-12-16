@@ -42,6 +42,18 @@ export interface JarvisDesktop {
   mcpStdioCall?(server: string, tool: string, input?: Record<string, unknown>): Promise<{ ok: boolean; error?: string; result?: unknown }>;
   mcpStdioDisconnect?(server: string): Promise<{ ok: boolean; error?: string }>;
   hardwareInfo?(): Promise<{ ok: boolean; platform?: string; distro?: string; sessionType?: string; cpu?: string; cores?: number; ramGb?: number; gpu?: string; vramGb?: number; error?: string }>;
+  hardwareHealth?(): Promise<HardwareHealthReport>;
+  audioDevices?(): Promise<AudioDevicesReport>;
+  audioSetDevice?(payload: { kind: "sink" | "source" | "output" | "input"; target: string }): Promise<{
+    ok: boolean;
+    status?: string;
+    kind?: string;
+    verified?: boolean;
+    selected?: { id: string; name: string };
+    currentDefault?: string;
+    detail?: string;
+    error?: string;
+  }>;
   systemDiagnostics?(): Promise<SystemDiagnosticsReport>;
   secureStorageAvailable?(): Promise<boolean>;
   encryptSecret?(plaintext: string): Promise<{ ok: boolean; data?: string; error?: string }>;
@@ -880,6 +892,93 @@ export function formatDesktopDoctorReport(rep: DesktopDoctorReport): string {
     ...rep.checks.map((c) => `- ${icon(c.status)} **${c.label}:** ${c.detail}${c.fixHint ? `\n  → Naprawa: \`${c.fixHint}\`` : ""}`),
   ];
   return lines.join("\n");
+}
+
+export interface HardwareHealthReport {
+  ok: boolean;
+  status?: string;
+  platform?: string;
+  distro?: string;
+  sessionType?: string;
+  desktopEnv?: string;
+  cpu?: { model: string; cores: number; governor: string | null; loadAvg: number[] };
+  thermal?: { status: string; packageTempC: number | null; maxTempC: number | null; sensors: Array<{ label: string; tempC: number }> };
+  memory?: { totalRamGb: number; availableRamGb: number; zramActive: boolean; zramGb: number; swappiness: number | null; swappinessConflict: boolean; fixHint?: string };
+  gpu?: { gpu: string; vramGb: number };
+  storage?: { rootSummary: string; disks: string[]; isUsbRoot: boolean };
+  network?: { up: string[] };
+  audio?: { defaultSink: string; defaultSource: string; sourceMuted: boolean | null; volumePercent: number | null } | null;
+  error?: string;
+}
+
+export interface AudioDeviceEntry {
+  id: string;
+  name: string;
+  driver: string;
+  spec: string;
+  state: string;
+  isMonitor: boolean;
+  isDefault: boolean;
+}
+
+export interface AudioDevicesReport {
+  ok: boolean;
+  status?: string;
+  defaultSink?: string;
+  defaultSource?: string;
+  sourceMuted?: boolean | null;
+  volumePercent?: number | null;
+  volumeMuted?: boolean | null;
+  sinks?: AudioDeviceEntry[];
+  sources?: AudioDeviceEntry[];
+  microphones?: AudioDeviceEntry[];
+  detail?: string;
+  error?: string;
+}
+
+export async function getHardwareHealth(): Promise<string> {
+  const d = desktop();
+  if (!d?.hardwareHealth) return NOT_DESKTOP;
+  const r = await d.hardwareHealth().catch((e) => ({ ok: false, error: String(e) } as HardwareHealthReport));
+  if (!r.ok) return `Nie udało się odczytać telemetrii sprzętu (${r.error || "brak danych"}).`;
+  const lines = [
+    `🖥️ **Sprzęt i telemetria (${r.distro || r.platform || "Desktop"} · ${r.desktopEnv || r.sessionType || "?"}):**`,
+    r.cpu ? `- CPU: ${r.cpu.model} (${r.cpu.cores} rdzeni, governor: ${r.cpu.governor || "?"}, load: ${r.cpu.loadAvg.join(", ")})` : "",
+    r.thermal ? `- Temperatury: ${r.thermal.maxTempC !== null ? `max ${r.thermal.maxTempC}°C (${r.thermal.status})` : "brak czujników"}${r.thermal.sensors.length ? ` — ${r.thermal.sensors.slice(0, 4).map((s) => `${s.label} ${s.tempC}°C`).join(", ")}` : ""}` : "",
+    r.memory ? `- Pamięć: ${r.memory.availableRamGb}/${r.memory.totalRamGb} GiB RAM wolne · ZRAM: ${r.memory.zramActive ? `${r.memory.zramGb} GiB` : "brak"} · swappiness=${r.memory.swappiness ?? "?"}${r.memory.swappinessConflict ? ` ⚠️ (konflikt z ZRAM → ${r.memory.fixHint})` : ""}` : "",
+    r.gpu ? `- GPU: ${r.gpu.gpu}${r.gpu.vramGb ? ` (${r.gpu.vramGb} GB VRAM)` : ""}` : "",
+    r.storage ? `- Dysk: ${r.storage.rootSummary || "?"}${r.storage.isUsbRoot ? " [system na USB]" : ""}${r.storage.disks.length ? ` (${r.storage.disks.join("; ")})` : ""}` : "",
+    r.network?.up?.length ? `- Sieć: ${r.network.up.join(" | ")}` : "",
+    r.audio ? `- Audio: wyjście ${r.audio.defaultSink || "?"} · mikrofon ${r.audio.defaultSource || "?"}${r.audio.sourceMuted ? " [WYCISZONY]" : ""}` : "",
+  ].filter(Boolean);
+  return lines.join("\n");
+}
+
+export async function listAudioDevices(): Promise<string> {
+  const d = desktop();
+  if (!d?.audioDevices) return NOT_DESKTOP;
+  const r = await d.audioDevices().catch((e) => ({ ok: false, error: String(e) } as AudioDevicesReport));
+  if (!r.ok) return `[${r.status || "FAILED"}][desktop-local] ${r.detail || r.error || "Nie udało się pobrać listy urządzeń audio."}`;
+  const sinksText = (r.sinks || []).map((s) => `${s.isDefault ? "★ " : ""}[${s.id}] ${s.name} (${s.state})`).join("; ");
+  const micsText = (r.microphones || []).map((m) => `${m.isDefault ? "★ " : ""}[${m.id}] ${m.name} (${m.state})`).join("; ");
+  return [
+    `🎧 **Urządzenia audio (głośność: ${r.volumePercent ?? "?"}%${r.volumeMuted ? " [WYCISZONA]" : ""})**`,
+    `- Wyjścia (sinks): ${sinksText || "brak"}`,
+    `- Mikrofony (sources): ${micsText || "brak"}${r.sourceMuted ? " [DOMYŚLNY MIKROFON WYCISZONY]" : ""}`,
+  ].join("\n");
+}
+
+export async function switchAudioDevice(kind: "sink" | "source" | "output" | "input", target: string): Promise<string> {
+  const d = desktop();
+  if (!d?.audioSetDevice) return NOT_DESKTOP;
+  const r: Awaited<ReturnType<NonNullable<JarvisDesktop["audioSetDevice"]>>> = await d
+    .audioSetDevice({ kind, target })
+    .catch((e) => ({ ok: false, status: "FAILED", error: String(e) }));
+  if (r.ok) {
+    const tag = r.verified ? "[SUCCESS][desktop-local]" : "[UNVERIFIED][desktop-local]";
+    return `${tag} Przełączono ${r.kind === "source" ? "mikrofon" : "wyjście audio"} na: ${r.selected?.name || r.currentDefault || target}.`;
+  }
+  return `[${r.status || "FAILED"}][desktop-local] ${r.detail || r.error || "Nie udało się przełączyć urządzenia audio."}`;
 }
 
 export async function diagnoseDesktopOnPc(): Promise<{ ok: boolean; report?: DesktopDoctorReport; message: string; spokenText: string }> {

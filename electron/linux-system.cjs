@@ -42,12 +42,15 @@ async function linuxPower(action, opts = {}) {
     lock: [
       ["loginctl", ["lock-session"]],
       ["xdg-screensaver", ["lock"]],
+      ["xscreensaver-command", ["-lock"]],
+      ["lxqt-leave", ["--lockscreen"]],
       ["gnome-screensaver-command", ["-l"]],
     ],
     sleep: [["systemctl", ["suspend"]]],
     shutdown: [["systemctl", ["poweroff"]]],
     restart: [["systemctl", ["reboot"]]],
     logoff: [
+      ["lxqt-leave", ["--logout"]],
       ["gnome-session-quit", ["--logout", "--no-prompt"]],
       ["loginctl", ["terminate-user", user]],
     ],
@@ -321,16 +324,25 @@ async function linuxDiagnostics(opts = {}) {
     });
   }
 
-  // Emulator terminala (Ubuntu 24.04 GNOME Console kgx / x-terminal-emulator / gnome-terminal)
+  // Emulator terminala (Ubuntu 24.04 GNOME Console kgx / x-terminal-emulator / qterminal / gnome-terminal)
   const kgx = await hasBin("kgx", ["--version"]);
   const xte = kgx.ok ? kgx : await hasBin("x-terminal-emulator", ["--help"]);
-  const gt = xte.ok ? xte : await hasBin("gnome-terminal", ["--version"]);
+  const qt = xte.ok ? xte : await hasBin("qterminal", ["--version"]);
+  const gt = qt.ok ? qt : await hasBin("gnome-terminal", ["--version"]);
   items.push({
     id: "terminal",
     label: "Terminal systemowy",
-    status: kgx.ok || xte.ok || gt.ok ? "available" : "missing",
-    detail: kgx.ok ? "kgx (GNOME Console)" : xte.ok ? "x-terminal-emulator" : gt.ok ? "gnome-terminal" : "Brak kgx / x-terminal-emulator / gnome-terminal",
-    ...(kgx.ok || xte.ok || gt.ok ? {} : { fixHint: "sudo apt install -y gnome-console" }),
+    status: kgx.ok || xte.ok || qt.ok || gt.ok ? "available" : "missing",
+    detail: kgx.ok
+      ? "kgx (GNOME Console)"
+      : xte.ok
+        ? "x-terminal-emulator"
+        : qt.ok
+          ? "qterminal (LXQt)"
+          : gt.ok
+            ? "gnome-terminal"
+            : "Brak kgx / x-terminal-emulator / qterminal / gnome-terminal",
+    ...(kgx.ok || xte.ok || qt.ok || gt.ok ? {} : { fixHint: "sudo apt install -y qterminal" }),
   });
 
   // Opcjonalne rozszerzenie JARVIS GNOME Bridge (zarządzanie oknami i workspace na Waylandzie)
@@ -775,6 +787,271 @@ async function linuxClipboardWrite(text, opts = {}) {
   };
 }
 
+function parsePactlShortList(stdout, defaultName) {
+  return String(stdout || "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const parts = line.split(/\t+/);
+      const id = parts[0] || "";
+      const name = parts[1] || "";
+      const driver = parts[2] || "";
+      const spec = parts[3] || "";
+      const state = parts[4] || "";
+      return {
+        id,
+        name,
+        driver,
+        spec,
+        state,
+        isMonitor: /\.monitor$/i.test(name),
+        isDefault: Boolean(defaultName && name === defaultName),
+      };
+    })
+    .filter((d) => d.name);
+}
+
+/** Odczytaj wyjścia audio (sinks) i mikrofony (sources) w PipeWire / PulseAudio. */
+async function linuxAudioDevices(opts = {}) {
+  const runner = opts.run || defaultRun;
+  const [sinksRes, sourcesRes, defSinkRes, defSourceRes, srcMuteRes, volStatus] = await Promise.all([
+    runner("pactl", ["list", "short", "sinks"], 2200),
+    runner("pactl", ["list", "short", "sources"], 2200),
+    runner("pactl", ["get-default-sink"], 1800),
+    runner("pactl", ["get-default-source"], 1800),
+    runner("pactl", ["get-source-mute", "@DEFAULT_SOURCE@"], 1800),
+    linuxVolumeStatus({ run: runner }),
+  ]);
+
+  if (!sinksRes.ok && !sourcesRes.ok) {
+    return {
+      ok: false,
+      status: "UNAVAILABLE",
+      channel: "desktop-local",
+      error: "err:pactl-unavailable",
+      detail: "Brak aktywnego serwera audio PulseAudio/PipeWire (pactl).",
+    };
+  }
+
+  const defaultSink = defSinkRes.ok ? String(defSinkRes.stdout || "").trim() : "";
+  const defaultSource = defSourceRes.ok ? String(defSourceRes.stdout || "").trim() : "";
+  const sinks = parsePactlShortList(sinksRes.stdout, defaultSink);
+  const sources = parsePactlShortList(sourcesRes.stdout, defaultSource);
+  const microphones = sources.filter((s) => !s.isMonitor);
+  let sourceMuted = null;
+  if (srcMuteRes.ok) {
+    if (/\b(?:yes|true|tak)\b/i.test(srcMuteRes.stdout)) sourceMuted = true;
+    else if (/\b(?:no|false|nie)\b/i.test(srcMuteRes.stdout)) sourceMuted = false;
+  }
+
+  return {
+    ok: true,
+    status: "SUCCESS",
+    channel: "desktop-local",
+    defaultSink,
+    defaultSource,
+    sourceMuted,
+    volumePercent: volStatus.ok ? volStatus.percent : null,
+    volumeMuted: volStatus.ok ? volStatus.muted : null,
+    sinks,
+    sources,
+    microphones,
+  };
+}
+
+/** Przełącz domyślne wyjście audio (sink) lub mikrofon (source) po nazwie, fragmencie nazwy lub ID. */
+async function linuxSetAudioDevice(payload = {}, opts = {}) {
+  const runner = opts.run || defaultRun;
+  const kindRaw = String(payload.kind || "sink").toLowerCase().trim();
+  const isSource = kindRaw === "source" || kindRaw === "input" || kindRaw === "mic" || kindRaw === "microphone";
+  const target = String(payload.target || "").trim();
+  if (!target) {
+    return { ok: false, status: "FAILED", channel: "desktop-local", error: "err:empty", detail: "Podaj nazwę lub fragment nazwy urządzenia audio." };
+  }
+
+  const devInfo = await linuxAudioDevices({ run: runner });
+  if (!devInfo.ok) return devInfo;
+
+  const pool = isSource ? (devInfo.microphones.length ? devInfo.microphones : devInfo.sources) : devInfo.sinks;
+  const q = target.toLowerCase();
+  const hit =
+    pool.find((d) => d.id === target || d.name.toLowerCase() === q) ||
+    pool.find((d) => d.name.toLowerCase().includes(q));
+
+  if (!hit) {
+    return {
+      ok: false,
+      status: "FAILED",
+      channel: "desktop-local",
+      kind: isSource ? "source" : "sink",
+      error: "err:device-not-found",
+      detail: `Nie znaleziono urządzenia „${target}”. Dostępne: ${pool.map((d) => `${d.id}:${d.name}`).join(", ") || "brak"}.`,
+    };
+  }
+
+  const setCmd = isSource ? "set-default-source" : "set-default-sink";
+  const getCmd = isSource ? "get-default-source" : "get-default-sink";
+  const setRes = await runner("pactl", [setCmd, hit.name], 2200);
+  if (!setRes.ok) {
+    return {
+      ok: false,
+      status: "FAILED",
+      channel: "desktop-local",
+      kind: isSource ? "source" : "sink",
+      error: `err:${setRes.code}`,
+      detail: setRes.stderr || `Nie udało się przełączyć urządzenia na ${hit.name}.`,
+    };
+  }
+
+  const verifyRes = await runner("pactl", [getCmd], 1800);
+  const currentDefault = verifyRes.ok ? String(verifyRes.stdout || "").trim() : "";
+  const verified = currentDefault === hit.name;
+  return {
+    ok: true,
+    status: verified ? "SUCCESS" : "UNVERIFIED",
+    channel: "desktop-local",
+    kind: isSource ? "source" : "sink",
+    verified,
+    selected: hit,
+    currentDefault,
+  };
+}
+
+function parseSensorsTemperatures(stdout) {
+  const temps = [];
+  for (const line of String(stdout || "").split(/\r?\n/)) {
+    const m = line.match(/^([^:]{1,40}):\s*\+?(-?\d+(?:\.\d+)?)\s*°?C/i);
+    if (m) {
+      const val = Number(m[2]);
+      if (Number.isFinite(val) && val > -40 && val < 150) {
+        temps.push({ label: m[1].trim(), tempC: Math.round(val * 10) / 10 });
+      }
+    }
+  }
+  return temps;
+}
+
+/** Zbierz żywą telemetrię sprzętową komputera Linux (temperatury CPU, RAM/ZRAM/swappiness, dysk USB/SSD, sieć, audio). */
+async function linuxHardwareHealth(opts = {}) {
+  const runner = opts.run || defaultRun;
+  const env = opts.env || process.env;
+  const readFile = opts.readFile || ((p) => fs.readFileSync(p, "utf8"));
+  const readdir = opts.readdir || ((p) => fs.readdirSync(p));
+  const safeRead = (p) => {
+    try { return String(readFile(p)); } catch { return ""; }
+  };
+
+  const cpuList = typeof opts.cpus === "function" ? opts.cpus() : os.cpus();
+  const cpuModel = (cpuList && cpuList[0] && cpuList[0].model) || "Unknown CPU";
+  const cores = Array.isArray(cpuList) ? cpuList.length : 1;
+  const loadAvg = (typeof opts.loadavg === "function" ? opts.loadavg() : os.loadavg()).map((n) => Math.round(n * 100) / 100);
+  const governor = safeRead("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor").trim() || null;
+
+  // Temperatury: sensors → fallback sysfs hwmon
+  let temps = [];
+  const sensRes = await runner("sensors", [], 2000);
+  if (sensRes.ok && sensRes.stdout) {
+    temps = parseSensorsTemperatures(sensRes.stdout);
+  }
+  if (!temps.length) {
+    try {
+      const hwmons = readdir("/sys/class/hwmon").filter((n) => /^hwmon\d+$/.test(n));
+      for (const h of hwmons) {
+        const files = readdir(`/sys/class/hwmon/${h}`).filter((f) => /^temp\d+_input$/.test(f));
+        for (const f of files) {
+          const rawVal = Number(safeRead(`/sys/class/hwmon/${h}/${f}`).trim());
+          if (Number.isFinite(rawVal) && rawVal > 0) {
+            const lbl = safeRead(`/sys/class/hwmon/${h}/${f.replace("_input", "_label")}`).trim() || `${h}/${f}`;
+            temps.push({ label: lbl, tempC: Math.round((rawVal / 1000) * 10) / 10 });
+          }
+        }
+      }
+    } catch { /* ignore */ }
+  }
+  const maxTempC = temps.length ? Math.max(...temps.map((t) => t.tempC)) : null;
+  const pkgEntry = temps.find((t) => /package|tctl|tdie/i.test(t.label)) || temps[0] || null;
+  const thermalStatus = maxTempC === null ? "unknown" : maxTempC >= 92 ? "error" : maxTempC >= 80 ? "warn" : "ok";
+
+  // RAM, ZRAM i vm.swappiness
+  const meminfo = safeRead("/proc/meminfo");
+  const parseKb = (key) => {
+    const m = meminfo.match(new RegExp(`^${key}:\\s+(\\d+)\\s+kB`, "m"));
+    return m ? Number(m[1]) : null;
+  };
+  const memTotalKb = parseKb("MemTotal");
+  const memAvailKb = parseKb("MemAvailable");
+  const swapTotalKb = parseKb("SwapTotal");
+  const totalRamGb = memTotalKb ? Math.round((memTotalKb / 1048576) * 10) / 10 : Math.round(((typeof opts.totalmem === "function" ? opts.totalmem() : os.totalmem()) / 1073741824) * 10) / 10;
+  const availableRamGb = memAvailKb ? Math.round((memAvailKb / 1048576) * 10) / 10 : Math.round(((typeof opts.freemem === "function" ? opts.freemem() : os.freemem()) / 1073741824) * 10) / 10;
+  const swapsRaw = safeRead("/proc/swaps");
+  const zramActive = /\/dev\/zram/i.test(swapsRaw);
+  const zramGb = swapTotalKb ? Math.round((swapTotalKb / 1048576) * 10) / 10 : 0;
+  const swappinessRaw = safeRead("/proc/sys/vm/swappiness").trim();
+  const swappiness = /^\d+$/.test(swappinessRaw) ? Number(swappinessRaw) : null;
+  const swappinessConflict = Boolean(zramActive && swappiness !== null && swappiness <= 20);
+
+  // Dysk i sieć oraz GPU/Audio
+  const [gpuInfo, lsblkRes, dfRes, ipRes, audio] = await Promise.all([
+    detectLinuxGpu({ run: runner, readFile, readdir }),
+    runner("lsblk", ["-dno", "NAME,TRAN,MODEL,SIZE"], 2000),
+    runner("df", ["-P", "-h", "/"], 2000),
+    runner("ip", ["-br", "addr"], 2000),
+    linuxAudioDevices({ run: runner }),
+  ]);
+
+  const disks = lsblkRes.ok
+    ? String(lsblkRes.stdout || "")
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l && !/^loop\d+/i.test(l) && !/^zram\d+/i.test(l))
+    : [];
+  const isUsbRoot = disks.some((d) => /\busb\b/i.test(d));
+  let rootDiskSummary = "";
+  if (dfRes.ok) {
+    const row = (dfRes.stdout.trim().split(/\r?\n/)[1] || "").trim().split(/\s+/);
+    if (row.length >= 5) rootDiskSummary = `${row[2]} / ${row[1]} (${row[4]}), wolne ${row[3]}`;
+  }
+  const networkUp = ipRes.ok
+    ? String(ipRes.stdout || "")
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l && /\bUP\b/.test(l))
+    : [];
+
+  return {
+    ok: true,
+    status: "SUCCESS",
+    channel: "desktop-local",
+    platform: "linux",
+    distro: readLinuxDistro(readFile),
+    sessionType: env.XDG_SESSION_TYPE || (env.WAYLAND_DISPLAY ? "wayland" : env.DISPLAY ? "x11" : "headless"),
+    desktopEnv: env.XDG_CURRENT_DESKTOP || "",
+    cpu: { model: cpuModel, cores, governor, loadAvg },
+    thermal: { status: thermalStatus, packageTempC: pkgEntry ? pkgEntry.tempC : null, maxTempC, sensors: temps.slice(0, 8) },
+    memory: {
+      totalRamGb,
+      availableRamGb,
+      zramActive,
+      zramGb,
+      swappiness,
+      swappinessConflict,
+      ...(swappinessConflict ? { fixHint: "sudo sysctl -w vm.swappiness=100" } : {}),
+    },
+    gpu: gpuInfo,
+    storage: { rootSummary: rootDiskSummary, disks, isUsbRoot },
+    network: { up: networkUp },
+    audio: audio.ok
+      ? {
+          defaultSink: audio.defaultSink,
+          defaultSource: audio.defaultSource,
+          sourceMuted: audio.sourceMuted,
+          volumePercent: audio.volumePercent,
+        }
+      : null,
+  };
+}
+
 module.exports = {
   linuxPower,
   linuxVolume,
@@ -784,6 +1061,9 @@ module.exports = {
   detectLinuxGpu,
   readLinuxDistro,
   linuxDiagnostics,
+  linuxHardwareHealth,
+  linuxAudioDevices,
+  linuxSetAudioDevice,
   clampWindowBounds,
   redactClipboardSecrets,
   linuxClipboardRead,

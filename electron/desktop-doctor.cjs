@@ -65,6 +65,7 @@ function createDesktopDoctor(deps = {}) {
   const platform = deps.platform || process.platform;
   const env = deps.env || process.env;
   const run = deps.run || defaultRun;
+  const readFile = deps.readFile || ((p) => fs.readFileSync(p, "utf8"));
 
   async function probeCommand(cmd, args = ["--version"]) {
     const r = await run(cmd, args, { env, timeoutMs: 1200 });
@@ -235,19 +236,20 @@ function createDesktopDoctor(deps = {}) {
       });
     }
 
-    // 8) Terminal systemowy (kgx / x-terminal-emulator / gnome-terminal)
-    const [hasKgx, hasXte, hasGnomeTerm] = await Promise.all([
+    // 8) Terminal systemowy (kgx / x-terminal-emulator / qterminal / gnome-terminal)
+    const [hasKgx, hasXte, hasQterm, hasGnomeTerm] = await Promise.all([
       probeCommand("kgx", ["--version"]),
       probeCommand("x-terminal-emulator", ["--help"]),
+      probeCommand("qterminal", ["--version"]),
       probeCommand("gnome-terminal", ["--version"]),
     ]);
-    const termActive = hasKgx ? "kgx (GNOME Console)" : hasXte ? "x-terminal-emulator" : hasGnomeTerm ? "gnome-terminal" : "";
+    const termActive = hasKgx ? "kgx (GNOME Console)" : hasXte ? "x-terminal-emulator" : hasQterm ? "qterminal (LXQt)" : hasGnomeTerm ? "gnome-terminal" : "";
     checks.push({
       id: "terminal",
       label: "Terminal systemowy",
       status: termActive ? "ok" : "warn",
-      detail: termActive ? `Dostępny: ${termActive}` : "Brak wykrytego terminala (kgx / x-terminal-emulator / gnome-terminal).",
-      ...(termActive ? {} : { fixHint: "sudo apt install -y gnome-console" }),
+      detail: termActive ? `Dostępny: ${termActive}` : "Brak wykrytego terminala (kgx / x-terminal-emulator / qterminal / gnome-terminal).",
+      ...(termActive ? {} : { fixHint: "sudo apt install -y qterminal" }),
     });
 
     // 9) Zainstalowane modele Ollamy (prawdziwa lista zamiast zgadywania qwen3.5:4b)
@@ -267,6 +269,76 @@ function createDesktopDoctor(deps = {}) {
           ...(models.length ? {} : { fixHint: "ollama pull qwen2.5:3b" }),
         });
       }
+    }
+
+    // 10) Temperatury CPU (sensors)
+    const sens = await run("sensors", [], { env, timeoutMs: 1800 });
+    if (sens.ok && sens.stdout.trim()) {
+      const parsedTemps = [];
+      for (const line of sens.stdout.split(/\r?\n/)) {
+        const m = line.match(/^([^:]{1,40}):\s*\+?(-?\d+(?:\.\d+)?)\s*°?C/i);
+        if (m) {
+          const val = Number(m[2]);
+          if (Number.isFinite(val) && val > -40 && val < 150) {
+            parsedTemps.push({ label: m[1].trim(), tempC: val });
+          }
+        }
+      }
+      if (parsedTemps.length) {
+        const maxTemp = Math.max(...parsedTemps.map((t) => t.tempC));
+        const summary = parsedTemps.slice(0, 4).map((t) => `${t.label}: ${t.tempC}°C`).join(" · ");
+        checks.push({
+          id: "hardware_thermal",
+          label: "Temperatury CPU",
+          status: maxTemp >= 92 ? "error" : maxTemp >= 80 ? "warn" : "ok",
+          detail: `${summary} (max ${maxTemp}°C)`,
+          ...(maxTemp >= 80 ? { fixHint: "Sprawdź chłodzenie/wentylator CPU i obciążenie procesów." } : {}),
+        });
+      }
+    }
+
+    // 11) Pamięć RAM, ZRAM i konflikt vm.swappiness
+    try {
+      const memRaw = String(readFile("/proc/meminfo"));
+      const swapsRaw = String(readFile("/proc/swaps"));
+      const swappinessRaw = String(readFile("/proc/sys/vm/swappiness")).trim();
+      const totalM = memRaw.match(/^MemTotal:\s+(\d+)\s+kB/m);
+      const availM = memRaw.match(/^MemAvailable:\s+(\d+)\s+kB/m);
+      const swapM = memRaw.match(/^SwapTotal:\s+(\d+)\s+kB/m);
+      const totalGb = totalM ? Math.round((Number(totalM[1]) / 1048576) * 10) / 10 : null;
+      const availGb = availM ? Math.round((Number(availM[1]) / 1048576) * 10) / 10 : null;
+      const zramGb = swapM ? Math.round((Number(swapM[1]) / 1048576) * 10) / 10 : 0;
+      const hasZram = /\/dev\/zram/i.test(swapsRaw);
+      const swappiness = /^\d+$/.test(swappinessRaw) ? Number(swappinessRaw) : null;
+      const conflict = Boolean(hasZram && swappiness !== null && swappiness <= 20);
+      if (totalGb !== null) {
+        checks.push({
+          id: "memory_zram",
+          label: "Pamięć RAM i ZRAM",
+          status: conflict ? "warn" : "ok",
+          detail: `RAM: ${availGb ?? "?"}/${totalGb} GiB wolne · ZRAM: ${hasZram ? `${zramGb} GiB` : "brak"} · swappiness=${swappiness ?? "?"}${conflict ? " (konflikt z ZRAM)" : ""}`,
+          ...(conflict ? { fixHint: "sudo sysctl -w vm.swappiness=100 (albo ~/przyspiesz-system-i-brave.sh)" } : {}),
+        });
+      }
+    } catch { /* ignore */ }
+
+    // 12) Urządzenia audio (wyjście + mikrofon)
+    const [defSink, defSource, srcMute] = await Promise.all([
+      run("pactl", ["get-default-sink"], { env, timeoutMs: 1400 }),
+      run("pactl", ["get-default-source"], { env, timeoutMs: 1400 }),
+      run("pactl", ["get-source-mute", "@DEFAULT_SOURCE@"], { env, timeoutMs: 1400 }),
+    ]);
+    if (defSink.ok || defSource.ok) {
+      const sinkName = defSink.ok ? defSink.stdout.trim() : "?";
+      const srcName = defSource.ok ? defSource.stdout.trim() : "?";
+      const micMuted = srcMute.ok && /\b(?:yes|true|tak)\b/i.test(srcMute.stdout);
+      checks.push({
+        id: "audio_devices",
+        label: "Urządzenia audio (wyjście / mikrofon)",
+        status: micMuted ? "warn" : "ok",
+        detail: `Wyjście: ${sinkName} · Mikrofon: ${srcName}${micMuted ? " [WYCISZONY]" : ""}`,
+        ...(micMuted ? { fixHint: "pactl set-source-mute @DEFAULT_SOURCE@ 0" } : {}),
+      });
     }
 
     return { ok: true, platform: "linux", sessionType, checks, generatedAt: new Date().toISOString() };

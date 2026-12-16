@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-16T15:56:59.222Z",
+  "taskId": "real-hardware-lxqt-optiplex-polish",
+  "agent": "antigravity",
+  "branch": "fix/real-hardware-lxqt-optiplex-polish",
+  "startCommit": "d46d2cf",
+  "endCommit": "UNCOMMITTED",
+  "summary": "LXQt desktop app & power fallbacks, real hardware telemetry (hardware_health), PipeWire/PulseAudio device switcher (audio_switch) with PL locale support, and desktop-doctor thermal/ZRAM/audio checks verified on Dell OptiPlex 7010",
+  "changedFiles": [
+    "electron/launch-app.cjs",
+    "electron/linux-system.cjs",
+    "electron/main.cjs",
+    "electron/preload.cjs",
+    "lectron/desktop-doctor.cjs",
+    "src/lib/capabilityRegistry.ts",
+    "src/lib/desktop.ts",
+    "src/lib/permissions.ts",
+    "src/lib/toolSelector.ts",
+    "src/lib/tools.ts",
+    "tests/realHardwareLxqtOptiplex.test.ts"
+  ],
+  "commands": [],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "STALE",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "eddd44b25e769566e6fe41c70b3b3d6f1cadaf66",
+      "reportDigest": "ffd1460bad563c7a4814c9ca15f5ce384b14aab9453b84d250153ed7f3a9cf10",
+      "finishedAt": "2026-12-11T01:16:01.024Z",
+      "summary": "raport z commita eddd44b, HEAD to d46d2cf — kod się różni · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "eddd44b25e769566e6fe41c70b3b3d6f1cadaf66",
+      "reportDigest": "2ebe3a7cc1fa260017dd349171372a818c3f5ffaeabbb4c0d43a31c759d5dadd",
+      "finishedAt": "2026-12-11T01:16:38.160Z",
+      "summary": "raport z commita eddd44b, HEAD to d46d2cf — kod się różni · ✖ 1 problem (0 errors, 1 warning)"
+    },
+    {
+      "check": "test",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "eddd44b25e769566e6fe41c70b3b3d6f1cadaf66",
+      "reportDigest": "0fb983608a9a37f0e7b2d08ce15dbee2a1d22a7eb0c98eb5e237c66e0ba8bd29",
+      "finishedAt": "2026-12-11T01:26:00.543Z",
+      "summary": "raport z commita eddd44b, HEAD to d46d2cf — kod się różni · Test Files  444 passed (444) · Tests  3841 passed (3841)"
+    },
+    {
+      "check": "build",
+      "status": "STALE",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "eddd44b25e769566e6fe41c70b3b3d6f1cadaf66",
+      "reportDigest": "fd12c5cd786b45a443e583fcbcb0cf51a57178ba58be15a14596fd7711b9dd02",
+      "finishedAt": "2026-12-11T01:17:46.510Z",
+      "summary": "raport z commita eddd44b, HEAD to d46d2cf — kod się różni · built in 22.27s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Opcjonalnie scalic galaz fix/real-hardware-lxqt-optiplex-polish do main po akceptacji wlasciciela",
+  "relatedDecisions": [],
+  "redactions": 0
+}

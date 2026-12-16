@@ -242,7 +242,7 @@ export async function evaluateCapabilitiesSnapshot(
       status: "READY",
       backend: `EventEngine + ErrorDoctor + ${ctx.jarvisAgent}`,
       detail: `Agent :3230 ${ctx.jarvisAgent}, wolne miejsce: ${ctx.diskFreePercent !== null ? `${ctx.diskFreePercent}%` : "?"}.`,
-      tools: ["desktop_events_status", "desktop_diagnose", "operator_smart_guardian", "operator_self_repair"],
+      tools: ["desktop_events_status", "desktop_diagnose", "hardware_health", "audio_switch", "operator_smart_guardian", "operator_self_repair"],
     },
     {
       id: "n8n_automation",

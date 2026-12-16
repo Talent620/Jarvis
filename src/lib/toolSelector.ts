@@ -50,7 +50,7 @@ const GROUP_TOOLS: Record<string, string[]> = {
     "desktop_tmux_read", "desktop_tmux_exec", "desktop_events_status",
     "mission_create", "mission_list", "mission_control", "workflow_recorder", "desktop_mcp_catalog",
     "desktop_visual_locate", "desktop_visual_act", "desktop_omni_task",
-    "desktop_ui_tree", "desktop_diagnose", "desktop_sentinel_start", "desktop_sentinel_stop",
+    "desktop_ui_tree", "desktop_diagnose", "hardware_health", "audio_switch", "desktop_sentinel_start", "desktop_sentinel_stop",
     "desktop_foveated_inspect", "antigravity_k53_status", "antigravity_k53_setup", "antigravity_k53_run",
     "dual_cortex_status", "dual_cortex_handoff", "dual_cortex_execute", "voice_confirm_popup",
     "operator_capabilities", "operator_workbench", "operator_smart_guardian", "operator_one_command_mission",
@@ -114,6 +114,7 @@ const GROUP_KEYWORDS: Record<string, string[]> = {
     "obok siebie", "siatk", "ułóż okn", "uloz okn", "ustaw okn", "rozmieść", "rozmiesc", "pełny ekran", "pelny ekran", "pełnym ekranie", "pelnym ekranie",
     "zamknij okn", "zminimalizuj", "zmaksymalizuj", "przyciągnij", "przyciagnij", "połow", "polow", "ćwiartk", "cwiartk", "na wierzchu", "wyśrodkuj", "wysrodkuj", "kaskad", "ekran", "rozdzielczoś", "rozdzielczos",
     "schowek", "schowka", "clipboard", "skopiuj", "wklej", "tmux", "sesja terminal", "zdarzeni", "pobrane plik", "misj", "wstrzymaj misj", "kontynuuj", "nagraj", "procedur", "workflow", "kontekst", "co mam otwarte", "playwright", "mcp",
+    "temperatur", "procesor", "cpu", "ram", "zram", "swappiness", "parametr", "sprzęt", "sprzet", "dysk", "mikrofon", "głośnik", "glosnik", "audio", "jabra", "lxqt", "qterminal",
   ],
   android: [
     "telefon", "android", "kliknij w", "wpisz na ekran", "ustawienia androida", "dostępnoś", "dostepnos",

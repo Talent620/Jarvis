@@ -14,7 +14,7 @@ const OWNER_MIGRATION_KEY = "jarvis.ownerUnrestrictedMigrated.v1";
 const OPERATOR_SAFE_OUTBOUND = new Set([
   "navigate_to", "open_service", "open_url", "smart_home", "run_scene",
   "android_open_app", "android_open_settings", "android_scroll", "android_back", "android_global", "android_search",
-  "desktop_launch_app", "desktop_open", "desktop_volume", "desktop_media",
+  "desktop_launch_app", "desktop_open", "desktop_volume", "desktop_media", "audio_switch",
   "desktop_cursor_move", "desktop_scroll", "desktop_windows_list", "desktop_window_focus",
   "desktop_sentinel_start", "dual_cortex_handoff", "operator_workbench", "desktop_window_layout",
 ]);
@@ -373,7 +373,7 @@ const RISK: Record<string, Risk> = {
   desktop_click: "outbound", desktop_active_window: "outbound", system_browser_read_public: "outbound",
   // OMNI-PILOT & Frontier + SYMBIONT Ghost AR / Foveated Perception
   desktop_windows_list: "read", browser_status: "read", browser_tabs_list: "read", browser_gemini_status: "read", browser_tab_switch: "outbound", browser_tab_open: "outbound", desktop_visual_locate: "read",
-  desktop_ui_tree: "read", desktop_diagnose: "read", desktop_sentinel_stop: "read",
+  desktop_ui_tree: "read", desktop_diagnose: "read", hardware_health: "read", audio_switch: "outbound", desktop_sentinel_stop: "read",
   desktop_foveated_inspect: "read",
   desktop_files_list: "read", desktop_files_search: "read", desktop_screen_inspect: "read",
   desktop_context_snapshot: "read", desktop_clipboard_read: "read", desktop_tmux_read: "read",
