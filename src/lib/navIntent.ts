@@ -52,6 +52,7 @@ export const SCREENS: ScreenDef[] = [
   { id: "update", label: "Aktualizuj JARVIS", aliases: ["aktualizuj", "aktualizacja", "aktualizacje", "pobierz aktualizację", "pobierz aktualizacje", "nowa wersja", "update"] },
   { id: "galaxy", label: "Galaktyka 3D — Mapa Wiedzy", aliases: ["galaktyka", "galaktyka 3d", "galaktykę", "galaktyke", "galaktykę 3d", "mapa 3d", "mapę 3d", "mape 3d", "mapa wiedzy", "neural galaxy", "graf wiedzy"] },
   { id: "integrations", label: "Centrum Połączeń i Integracji", aliases: ["integracje", "połączenia", "polaczenia", "kreator integracji", "browser bridge", "browserbridge", "wtyczka przeglądarki", "mcp"] },
+  { id: "impuls", label: "ImPULS Akademia A–Z", aliases: ["impuls", "impuls akademia", "impuls finanse", "panel strony", "zarządzanie stroną", "zarzadzanie strona", "centrum impuls", "adbot"] },
   { id: "goalStatus", label: "Centrum Autonomii — Cele i Misje", aliases: ["autonomia", "centrum autonomii", "cele jarvisa", "aktywne cele", "status celów", "misje w tle"] },
   { id: "admin", label: "Administrator", aliases: ["administrator", "panel admina", "licencje"] },
 ];

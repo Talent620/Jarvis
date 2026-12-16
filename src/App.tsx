@@ -109,6 +109,7 @@ const MemoryCenter = lazy(() => import("./components/MemoryCenter"));
 const AuditLog = lazy(() => import("./components/AuditLog"));
 const SentBox = lazy(() => import("./components/SentBox"));
 const MarketingWorkspace = lazy(() => import("./components/MarketingWorkspace"));
+const ImpulsCenter = lazy(() => import("./components/ImpulsCenter"));
 const MailCompose = lazy(() => import("./components/MailCompose"));
 const FAQ = lazy(() => import("./components/FAQ"));
 const WebStudio = lazy(() => import("./components/WebStudio"));
@@ -162,6 +163,7 @@ import { buildLocalTime, type UpdateInfo } from "./lib/updater";
 import { setUpdateActivityBusy, startAutoUpdater, subscribeAutoUpdater } from "./lib/autoUpdater";
 import { topPredictions } from "./lib/predict";
 import { syncFromSalesOs, shouldAutoSyncSalesOs } from "./lib/salesOs";
+import { subscribeImpulsState, loadImpulsState, runImpulsGuardianPatrol } from "./lib/impulsManager";
 import { processPendingSiteOsCommands, subscribeSiteOsEvents } from "./lib/siteOs";
 import { createListener, isSpeechSupported, loadVoices, speak, stopSpeaking, checkPinnedVoice, setVoiceUnavailableHandler, type VoiceListener, type VoiceUnavailableInfo } from "./lib/voice";
 import { capturePhoto, readImageFile } from "./lib/camera";
@@ -353,6 +355,8 @@ export default function App() {
   const showSoul = route.screen === "soul"; const setShowSoul = screenSetter("soul");
   const showGalaxy = route.screen === "galaxy"; const setShowGalaxy = screenSetter("galaxy");
   const showIntegrations = route.screen === "integrations"; const setShowIntegrations = screenSetter("integrations");
+  const showImpuls = route.screen === "impuls"; const setShowImpuls = screenSetter("impuls");
+  const [mailPreset, setMailPreset] = useState<{ to: string; subject: string; body: string } | null>(null);
   const [avatarMode, setAvatarMode] = useState<"orb" | "hologram">(() => {
     try { return localStorage.getItem("jarvis.avatar.mode") === "hologram" ? "hologram" : "orb"; } catch { return "orb"; }
   });
@@ -530,6 +534,7 @@ export default function App() {
       open("settings", "Ustawienia", "⚙", "klucze model glos motyw konto api"),
       open("sales", "Pulpit Sprzedaży", "📈", "leady crm oferty klienci sprzedaz"),
       open("finance", "Finanse", "💰", "finanse projekty zysk marza cash flow kpi przychod faktury"),
+      open("impuls", "ImPULS Akademia — Centrum A–Z", "🏛", "impuls akademia finanse strona katalog crm platnosci adbot utm qr oracle"),
       open("mail", "Wyślij e-mail", "✉", "mail email wyslij poczta oferta wiadomosc"),
       open("sent", "Wysłane", "📤", "wyslane maile skrzynka historia poczty"),
       open("brand", "Dusza Marki", "🎨", "marka brand ton kolory fonty styl spojnosc"),
@@ -1966,6 +1971,50 @@ export default function App() {
       stop();
     };
   }, []);
+
+  // Autonomiczny strażnik ImPULS Finanse | Akademia: cykliczna weryfikacja produkcji Oracle, płatności i CRM.
+  useEffect(() => {
+    if (!isDesktop()) return;
+    let disposed = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleNext = () => {
+      const st = loadImpulsState();
+      if (disposed || !st.autonomousWatchEnabled) return;
+      const intervalMs = Math.max(5, Number(st.watchIntervalMin) || 15) * 60_000;
+      timer = setTimeout(async () => {
+        if (disposed) return;
+        try {
+          const rep = await runImpulsGuardianPatrol({ createTasks: true, checkAllProducts: false });
+          if (!rep.ok && rep.alerts.length) {
+            toast(`🏛 ImPULS Strażnik: ${rep.alerts[0]}`, {
+              label: "Otwórz ImPULS",
+              onClick: () => openScreen("impuls"),
+            });
+          }
+        } catch {
+          /* nie przerywaj pętli monitorowania */
+        }
+        scheduleNext();
+      }, intervalMs);
+    };
+    const initTimer = setTimeout(async () => {
+      if (disposed) return;
+      if (loadImpulsState().autonomousWatchEnabled) {
+        await runImpulsGuardianPatrol({ createTasks: false, checkAllProducts: false }).catch(() => {});
+        scheduleNext();
+      }
+    }, 45_000);
+    const unsub = subscribeImpulsState(() => {
+      if (timer) clearTimeout(timer);
+      scheduleNext();
+    });
+    return () => {
+      disposed = true;
+      clearTimeout(initTimer);
+      if (timer) clearTimeout(timer);
+      unsub();
+    };
+  }, [openScreen]);
 
   useEffect(() => {
     setUpdateActivityBusy("live-overlay", Boolean(showLive));
@@ -3912,8 +3961,9 @@ export default function App() {
             onSent={() => setShowSent(true)}
             onContent={() => setShowContent(true)}
             onBrand={() => setShowBrand(true)}
-            onMail={() => setShowMail(true)}
+            onMail={() => { setMailPreset(null); setShowMail(true); }}
             onFinance={() => setShowFinance(true)}
+            onImpuls={() => setShowImpuls(true)}
             onAds={() => setShowAds(true)}
             onClose={() => setShowMore(false)}
           />
@@ -3972,8 +4022,29 @@ export default function App() {
         </ScreenBoundary>
       )}
       {showMail && (
-        <ScreenBoundary name="Wyślij e-mail" onBack={() => setShowMail(false)}>
-          <MailCompose onClose={() => setShowMail(false)} />
+        <ScreenBoundary name="Wyślij e-mail" onBack={() => { setShowMail(false); setMailPreset(null); }}>
+          <MailCompose
+            onClose={() => { setShowMail(false); setMailPreset(null); }}
+            presetTo={mailPreset?.to || ""}
+            presetSubject={mailPreset?.subject || ""}
+            presetBody={mailPreset?.body || ""}
+          />
+        </ScreenBoundary>
+      )}
+      {showImpuls && (
+        <ScreenBoundary name="ImPULS Finanse | Akademia A–Z" onBack={() => setShowImpuls(false)}>
+          <ImpulsCenter
+            onClose={() => setShowImpuls(false)}
+            onAskJarvis={(prompt) => {
+              setShowImpuls(false);
+              void handleSend(prompt);
+            }}
+            onOpenMail={(preset) => {
+              setMailPreset(preset);
+              setShowImpuls(false);
+              setShowMail(true);
+            }}
+          />
         </ScreenBoundary>
       )}
       {showFinance && (

@@ -35,8 +35,24 @@ import {
   listLocalFilesOnPc, searchLocalFilesOnPc, manageWindowOnPc, switchWorkspaceOnPc, inspectDesktopScreenOnPc,
   readClipboardOnPc, writeClipboardOnPc, runTmuxOnPc,
   listMonitorsOnPc, arrangeWindowsOnPc, DESKTOP_WINDOW_ACTIONS, DESKTOP_WINDOW_LAYOUTS,
+  listInstalledAppsOnPc, readLocalFileOnPc, writeLocalFileOnPc, manageLocalPathOnPc,
+  controlDisplayOnPc, manageProcessesOnPc, getNetworkStatusOnPc, screenOcrOnPc, runSafeCommandOnPc,
   type DesktopWindowAction, type DesktopWindowLayout,
 } from "./desktop";
+import {
+  buildImpulsSharePackage,
+  controlImpulsAdbot,
+  createImpulsOrder,
+  loadImpulsState,
+  moveImpulsClientStage,
+  runImpulsGuardianPatrol,
+  setImpulsOrderPaymentStatus,
+  syncImpulsCrmWithJarvis,
+  updateImpulsProduct,
+  upsertImpulsClient,
+  type ImpulsCrmStage,
+  type ImpulsPaymentStatus,
+} from "./impulsManager";
 import { recordToolInvocation } from "./workflowRecorder";
 import { PROVIDER_LIST, PROVIDERS } from "./providers/registry";
 import { primaryKey } from "./keys";
@@ -4064,6 +4080,332 @@ const tools: Tool[] = [
         toolName: toolName ? String(toolName) : undefined,
         args: args && typeof args === "object" && !Array.isArray(args) ? (args as Record<string, unknown>) : undefined,
       });
+    },
+  },
+  // === Pełna autonomia pulpitu Linux/Ubuntu (Batch 2) ===
+  {
+    def: {
+      name: "desktop_apps_list",
+      description: "Wylistuj zainstalowane na komputerze aplikacje (.desktop) — pozwala znaleźć dokładną nazwę programu do uruchomienia.",
+      input_schema: obj({
+        query: str("Opcjonalny filtr nazwy aplikacji (np. 'firefox', 'office', 'pdf')"),
+        limit: num("Maksymalna liczba pozycji (domyślnie 60)"),
+      }),
+    },
+    run: async ({ query, limit }) => listInstalledAppsOnPc(query ? String(query) : undefined, limit ? Number(limit) : 60),
+  },
+  {
+    def: {
+      name: "desktop_files_read",
+      description: "Bezpiecznie odczytaj plik tekstowy w katalogu domowym $HOME użytkownika (np. ~/MojeDane/notatka.txt, dokumenty/plan.md). Hasła i sekrety są zablokowane.",
+      input_schema: obj({
+        path: str("Ścieżka do pliku w $HOME (obsługuje ~/, pobrane/, pulpit/, dokumenty/, mojedane/)"),
+        maxBytes: num("Limit bajtów odczytu (domyślnie 131072)"),
+      }, ["path"]),
+    },
+    run: async ({ path, maxBytes }) => readLocalFileOnPc(String(path || ""), maxBytes ? Number(maxBytes) : undefined),
+  },
+  {
+    def: {
+      name: "desktop_files_write",
+      description: "Zapisz lub dopisz plik tekstowy w katalogu użytkownika ($HOME, np. ~/MojeDane, ~/Dokumenty, ~/Pulpit) z weryfikacją po zapisie.",
+      input_schema: obj({
+        path: str("Ścieżka docelowa w $HOME"),
+        content: str("Treść tekstowa do zapisania"),
+        mode: { type: "string", enum: ["overwrite", "append", "create_only"], description: "Tryb zapisu" },
+      }, ["path", "content"]),
+    },
+    run: async ({ path, content, mode }) =>
+      writeLocalFileOnPc(
+        String(path || ""),
+        String(content ?? ""),
+        mode === "append" || mode === "create_only" ? mode : "overwrite",
+      ),
+  },
+  {
+    def: {
+      name: "desktop_files_manage",
+      description: "Zarządzaj plikami/folderami w $HOME: utwórz folder (mkdir), kopiuj (copy), przenieś (move), zmień nazwę (rename) lub bezpiecznie przenieś do kosza Freedesktop (trash, bez trwałego usuwania).",
+      input_schema: obj({
+        action: { type: "string", enum: ["mkdir", "copy", "move", "rename", "trash"], description: "Operacja na ścieżce" },
+        path: str("Ścieżka źródłowa lub katalog do utworzenia"),
+        destination: str("Ścieżka docelowa (dla copy/move/rename)"),
+      }, ["action", "path"]),
+    },
+    run: async ({ action, path, destination }) => {
+      const a = action === "mkdir" || action === "copy" || action === "move" || action === "rename" || action === "trash" ? action : "mkdir";
+      return manageLocalPathOnPc(a, String(path || ""), destination ? String(destination) : undefined);
+    },
+  },
+  {
+    def: {
+      name: "desktop_display",
+      description: "Steruj ekranem / monitorem X11 (xrandr): odczyt jasności (status), ustawienie jasności 20–150% (set_brightness), tryb nocny ciepły (night_on / night_off) lub reset.",
+      input_schema: obj({
+        action: { type: "string", enum: ["status", "set_brightness", "night_on", "night_off", "reset"], description: "Akcja ekranu" },
+        percent: num("Jasność w % (20–150) dla set_brightness"),
+        output: str("Opcjonalna nazwa wyjścia np. VGA-1"),
+      }, ["action"]),
+    },
+    run: async ({ action, percent, output }) => {
+      const a = action === "set_brightness" || action === "night_on" || action === "night_off" || action === "reset" ? action : "status";
+      return controlDisplayOnPc(a, percent !== undefined ? Number(percent) : undefined, output ? String(output) : undefined);
+    },
+  },
+  {
+    def: {
+      name: "desktop_processes",
+      description: "Podgląd procesów CPU/RAM na komputerze (list) oraz bezpieczne zamykanie niekrytycznego procesu użytkownika (kill, z ochroną sesji LXQt i Antigravity).",
+      input_schema: obj({
+        action: { type: "string", enum: ["list", "kill"], description: "list lub kill" },
+        query: str("Opcjonalny filtr nazwy procesu"),
+        sortBy: { type: "string", enum: ["cpu", "mem"], description: "Sortowanie listy" },
+        limit: num("Liczba procesów (domyślnie 20)"),
+        pid: num("PID procesu do zamknięcia (tylko dla kill)"),
+      }, ["action"]),
+    },
+    run: async ({ action, query, sortBy, limit, pid }) =>
+      manageProcessesOnPc(action === "kill" ? "kill" : "list", {
+        query: query ? String(query) : undefined,
+        sortBy: sortBy === "mem" ? "mem" : "cpu",
+        limit: limit ? Number(limit) : undefined,
+        pid: pid !== undefined ? Number(pid) : undefined,
+      }),
+  },
+  {
+    def: {
+      name: "desktop_network",
+      description: "Sprawdź stan sieci komputera: interfejsy IP, aktywne Wi-Fi (SSID, sygnał %, szybkość), bramę domyślną oraz opóźnienie ping 1.1.1.1.",
+      input_schema: obj({}),
+    },
+    run: async () => getNetworkStatusOnPc(),
+  },
+  {
+    def: {
+      name: "desktop_ocr",
+      description: "Odczytaj tekst widoczny aktualnie na ekranie komputera całkowicie offline (scrot + tesseract pol+eng).",
+      input_schema: obj({
+        lang: str("Język OCR tesseract (domyślnie 'pol+eng')"),
+      }),
+    },
+    run: async ({ lang }) => screenOcrOnPc(lang ? String(lang) : "pol+eng"),
+  },
+  {
+    def: {
+      name: "desktop_command",
+      description: "Wykonaj bezpieczne polecenie powłoki bash w katalogu domowym $HOME użytkownika (działa nawet bez tmux; blokuje sudo, destrukcję i sekrety).",
+      input_schema: obj({
+        command: str("Polecenie do wykonania"),
+        cwd: str("Opcjonalny katalog roboczy w $HOME"),
+        timeoutMs: num("Limit czasu w ms (1000–15000)"),
+      }, ["command"]),
+    },
+    run: async ({ command, cwd, timeoutMs }) =>
+      runSafeCommandOnPc(String(command || ""), cwd ? String(cwd) : undefined, timeoutMs ? Number(timeoutMs) : undefined),
+  },
+  // === ImPULS Finanse | Akademia — Centrum Zarządzania A–Z ===
+  {
+    def: {
+      name: "impuls_status",
+      description: "Sprawdź na żywo stan platformy ImPULS Finanse | Akademia (Oracle Cloud /api/health, DB SQLite WAL, ważność certyfikatu TLS, 14 produktów, stripeOnlineReady, katalog, CRM i zamówienia).",
+      input_schema: obj({
+        checkAllProducts: { type: "boolean", description: "true = sprawdź dodatkowo dostępność wszystkich 14 stron produktów i próbek IP/00" },
+      }),
+    },
+    run: async ({ checkAllProducts }) => {
+      const s = loadImpulsState();
+      const rep = await runImpulsGuardianPatrol({ createTasks: false, checkAllProducts: checkAllProducts !== false });
+      return [
+        rep.summary,
+        `Katalog: ${s.products.length} produktów (IP/01–IP/17) · CRM: ${s.clients.length} klientów · Zamówienia: ${s.orders.length} · AdBot: ${s.adbotLiveUnlockApprovedByOwner ? "odblokowany" : "PAUSED / LOCAL_ONLY"}.`,
+        rep.alerts.length ? `Alerty (${rep.alerts.length}):\n- ${rep.alerts.join("\n- ")}` : "Brak alertów krytycznych.",
+      ].join("\n");
+    },
+  },
+  {
+    def: {
+      name: "impuls_catalog_manage",
+      description: "Przeglądaj lub edytuj rekordy 14 produktów ImPULS Akademia (zmiana nazwy, ceny netto z automatycznym 23% VAT, widoczności, odznaki lub paczki Skarbca ZIP).",
+      input_schema: obj({
+        action: { type: "string", enum: ["list", "update"], description: "list albo update" },
+        codeOrSlug: str("Kod np. 'IP/01', 'IP/14' lub slug np. 'p01', 'horeca-development-pro' (dla update)"),
+        title: str("Nowa nazwa produktu"),
+        priceNetPln: num("Nowa cena netto w PLN"),
+        badge: str("Nowa odznaka np. 'Bestseller'"),
+        vaultArchiveName: str("Nazwa pliku ZIP w Skarbcu"),
+        active: { type: "boolean", description: "Czy produkt widoczny w ofercie" },
+      }, ["action"]),
+    },
+    run: async ({ action, codeOrSlug, title, priceNetPln, badge, vaultArchiveName, active }) => {
+      if (action === "update") {
+        const res = updateImpulsProduct(String(codeOrSlug || ""), {
+          ...(title !== undefined ? { title: String(title) } : {}),
+          ...(priceNetPln !== undefined ? { priceNetPln: Number(priceNetPln) } : {}),
+          ...(badge !== undefined ? { badge: String(badge) } : {}),
+          ...(vaultArchiveName !== undefined ? { vaultArchiveName: String(vaultArchiveName) } : {}),
+          ...(active !== undefined ? { active: Boolean(active) } : {}),
+        });
+        if (!res.ok) return `[FAILED] ${res.error}`;
+        return `[SUCCESS] Zaktualizowano ${res.product?.code}: "${res.product?.title}" — ${res.product?.priceNetPln.toFixed(2)} zł netto (${res.product?.priceGrossPln.toFixed(2)} zł brutto, Skarbiec: ${res.product?.vaultArchiveName}).`;
+      }
+      const s = loadImpulsState();
+      return s.products
+        .map((p) => `${p.code} (${p.slug}): ${p.priceNetPln} zł netto / ${p.priceGrossPln.toFixed(2)} zł brutto [${p.track}]${p.active ? "" : " [UKRYTY]"} — ${p.title}`)
+        .join("\n");
+    },
+  },
+  {
+    def: {
+      name: "impuls_crm_manage",
+      description: "Zarządzaj 7-etapowym CRM klientów ImPULS Akademia: listuj, dodaj/zaktualizuj klienta z walidacją NIP KSeF, zmień etap lejka lub zsynchronizuj dwukierunkowo z głównym CRM JARVIS.",
+      input_schema: obj({
+        action: { type: "string", enum: ["list", "upsert", "move_stage", "sync_jarvis"], description: "Operacja CRM" },
+        id: str("ID lub nazwa klienta (dla move_stage / upsert)"),
+        companyOrName: str("Nazwa firmy lub imię klienta"),
+        email: str("E-mail klienta"),
+        phone: str("Telefon klienta"),
+        nip: str("NIP firmy (dla faktury B2B KSeF)"),
+        stage: { type: "string", enum: ["new_brief", "qualification", "offer_sent", "awaiting_payment", "fulfillment", "won_upsell", "archived"], description: "Etap 1–7 CRM" },
+        interestedCode: str("Kod pakietu np. 'IP/14'"),
+        note: str("Notatka ze spotkania / briefu"),
+      }, ["action"]),
+    },
+    run: async ({ action, id, companyOrName, email, phone, nip, stage, interestedCode, note }) => {
+      if (action === "sync_jarvis") {
+        const r = syncImpulsCrmWithJarvis();
+        return `[SUCCESS] Synchronizacja CRM ImPULS ↔ JARVIS: do JARVIS +${r.pushedToJarvis}, z JARVIS +${r.pulledToImpuls} (łącznie ${r.totalImpulsClients} klientów).`;
+      }
+      if (action === "move_stage") {
+        const r = moveImpulsClientStage(String(id || companyOrName || ""), String(stage || "qualification") as ImpulsCrmStage);
+        return r.ok ? `[SUCCESS] Klient ${r.client?.companyOrName} przeniesiony na etap ${r.client?.stage}.` : `[FAILED] ${r.error}`;
+      }
+      if (action === "upsert") {
+        const r = upsertImpulsClient({
+          id: id ? String(id) : undefined,
+          companyOrName: String(companyOrName || ""),
+          email: email ? String(email) : undefined,
+          phone: phone ? String(phone) : undefined,
+          nip: nip ? String(nip) : undefined,
+          stage: stage ? (String(stage) as ImpulsCrmStage) : undefined,
+          interestedCode: interestedCode ? String(interestedCode) : undefined,
+          note: note ? String(note) : undefined,
+        });
+        if (!r.ok) return `[FAILED] ${r.error}`;
+        return `[SUCCESS] Zapisano klienta ${r.client?.companyOrName} (${r.client?.customerMode}, etap ${r.client?.stage}, ${r.client?.interestedCode}).${r.nipCheck ? ` Walidacja NIP: ${r.nipCheck.reason}` : ""}`;
+      }
+      const s = loadImpulsState();
+      if (!s.clients.length) return "Brak klientów w lokalnym CRM ImPULS.";
+      return s.clients.map((c) => `${c.companyOrName} [${c.stage}] · ${c.interestedCode} · ${c.dealValueNetPln} zł netto (${c.email || c.phone || "brak kontaktu"})`).join("\n");
+    },
+  },
+  {
+    def: {
+      name: "impuls_payments_manage",
+      description: "Zarządzaj zamówieniami i płatnościami ImPULS Akademia: listuj zamówienia, utwórz nowe z kluczem dostępu /zamowienie/..., oznacz przelew jako opłacony lub wygeneruj przypomnienie.",
+      input_schema: obj({
+        action: { type: "string", enum: ["list", "create", "mark_paid", "set_status"], description: "Operacja na zamówieniu" },
+        orderNumber: str("Numer zamówienia np. IMP-2026-0001"),
+        buyerName: str("Nazwa nabywcy (dla create)"),
+        buyerEmail: str("E-mail nabywcy (dla create)"),
+        nip: str("NIP nabywcy (opcjonalnie dla KSeF)"),
+        productCodes: { type: "array", items: { type: "string" }, description: "Kody produktów np. ['IP/14']" },
+        paymentStatus: { type: "string", enum: ["paid", "pending_transfer", "pending_online", "overdue", "refunded"], description: "Docelowy status płatności" },
+      }, ["action"]),
+    },
+    run: async ({ action, orderNumber, buyerName, buyerEmail, nip, productCodes, paymentStatus }) => {
+      if (action === "create") {
+        const codes = Array.isArray(productCodes) && productCodes.length ? productCodes.map(String) : ["IP/01"];
+        const r = createImpulsOrder({
+          orderNumber: orderNumber ? String(orderNumber) : undefined,
+          buyerName: String(buyerName || ""),
+          buyerEmail: String(buyerEmail || ""),
+          nip: nip ? String(nip) : undefined,
+          productCodes: codes,
+          paymentStatus: (paymentStatus as ImpulsPaymentStatus) || "pending_transfer",
+        });
+        if (!r.ok) return `[FAILED] ${r.error}`;
+        return `[SUCCESS] Zamówienie ${r.order?.orderNumber} (${r.order?.amountGrossPln.toFixed(2)} zł brutto). Link Skarbca: ${r.accessUrl}`;
+      }
+      if (action === "mark_paid" || action === "set_status") {
+        const targetStatus: ImpulsPaymentStatus = action === "mark_paid" ? "paid" : ((paymentStatus as ImpulsPaymentStatus) || "paid");
+        const r = setImpulsOrderPaymentStatus(String(orderNumber || ""), targetStatus);
+        if (!r.ok) return `[FAILED] ${r.error}`;
+        return `[SUCCESS] Zamówienie ${r.order?.orderNumber}: status ${r.order?.paymentStatus}, KSeF: ${r.order?.ksefStatus}. Link: ${r.accessUrl}`;
+      }
+      const s = loadImpulsState();
+      if (!s.orders.length) return "Brak lokalnych zamówień ImPULS.";
+      return s.orders.map((o) => `${o.orderNumber} · ${o.buyerName} · ${o.amountGrossPln.toFixed(2)} zł brutto · ${o.paymentStatus} · KSeF: ${o.ksefStatus}`).join("\n");
+    },
+  },
+  {
+    def: {
+      name: "impuls_adbot_control",
+      description: "Zarządzaj kampaniami AdBot 4.0 dla ImPULS Akademia z twardą ochroną polityki PAUSED / LOCAL_ONLY (blokuje uruchomienie płatnych reklam LIVE bez potwierdzenia właściciela).",
+      input_schema: obj({
+        action: { type: "string", enum: ["list", "create", "update", "set_status", "lock_paused_policy"], description: "Operacja AdBot 4.0" },
+        campaignId: str("ID kampanii"),
+        name: str("Nazwa kampanii"),
+        platform: { type: "string", enum: ["Google Ads", "Meta Ads", "LinkedIn"], description: "Platforma reklamowa" },
+        targetCode: str("Docelowy kod produktu np. IP/14"),
+        headline: str("Nagłówek reklamy"),
+        primaryText: str("Treść reklamy"),
+        dailyBudgetPln: num("Budżet dzienny PLN"),
+        status: { type: "string", enum: ["PAUSED", "LOCAL_DRAFT", "ACTIVE_LIVE"], description: "Status kampanii" },
+      }, ["action"]),
+    },
+    run: async (input) => {
+      const a = String(input?.action || "list") as "list" | "create" | "update" | "set_status" | "lock_paused_policy";
+      const res = controlImpulsAdbot({
+        action: a,
+        campaignId: input?.campaignId ? String(input.campaignId) : undefined,
+        name: input?.name ? String(input.name) : undefined,
+        platform: input?.platform as "Google Ads" | "Meta Ads" | "LinkedIn" | undefined,
+        targetCode: input?.targetCode ? String(input.targetCode) : undefined,
+        headline: input?.headline ? String(input.headline) : undefined,
+        primaryText: input?.primaryText ? String(input.primaryText) : undefined,
+        dailyBudgetPln: input?.dailyBudgetPln !== undefined ? Number(input.dailyBudgetPln) : undefined,
+        status: input?.status as "PAUSED" | "LOCAL_DRAFT" | "ACTIVE_LIVE" | undefined,
+      });
+      const warn = res.warnings?.length ? `\nOstrzeżenia zgodności: ${res.warnings.join(" | ")}` : "";
+      const list = res.campaigns.map((c) => `- [${c.id}] ${c.name} (${c.platform}, ${c.targetCode}): ${c.status}/${c.policyMode}, budżet ${c.dailyBudgetPln} zł/d`).join("\n");
+      return `${res.ok ? "[SUCCESS]" : "[PERMISSION_REQUIRED]"} ${res.message}${warn}\n${list}`;
+    },
+  },
+  {
+    def: {
+      name: "impuls_share_link",
+      description: "Wygeneruj link polecający z parametrami UTM, gotową wiadomością (e-mail/SMS/WhatsApp/LinkedIn) oraz kodem QR dla strony ImPULS, zamówienia lub dowolnego z 14 produktów.",
+      input_schema: obj({
+        target: str("Cel: 'home', 'zamowienie', 'baza-wiedzy', 'sample-cashflow', 'sample-msp' lub kod np. 'IP/01', 'IP/14', 'IP/17'"),
+        utmSource: str("Źródło UTM np. 'linkedin'"),
+        utmMedium: str("Medium UTM np. 'post'"),
+        utmCampaign: str("Kampania UTM np. 'edycja-2027'"),
+        channel: { type: "string", enum: ["email", "sms", "whatsapp", "linkedin"], description: "Format wiadomości" },
+      }, ["target"]),
+    },
+    run: async ({ target, utmSource, utmMedium, utmCampaign, channel }) => {
+      const pkg = await buildImpulsSharePackage({
+        target: String(target || "home"),
+        utmSource: utmSource ? String(utmSource) : undefined,
+        utmMedium: utmMedium ? String(utmMedium) : undefined,
+        utmCampaign: utmCampaign ? String(utmCampaign) : undefined,
+        channel: (channel as "email" | "sms" | "whatsapp" | "linkedin") || "email",
+        includeQr: true,
+      });
+      return `[SUCCESS] ${pkg.title}\nURL: ${pkg.url}\nKod QR PNG DataURL wygenerowany (${pkg.qrDataUrl ? "tak" : "nie"}).\n\nGotowa wiadomość:\n${pkg.messageText}`;
+    },
+  },
+  {
+    def: {
+      name: "impuls_guardian_run",
+      description: "Uruchom autonomiczny patrol ImPULS Akademia: sprawdź dostępność /api/health, TLS, wszystkich 14 produktów, płatności > 48h, zaległe follow-upy CRM i utwórz zadania na dziś w JARVIS.",
+      input_schema: obj({
+        createTasks: { type: "boolean", description: "true = automatycznie dodaj zadania do listy zadań JARVIS dla wykrytych zaległości" },
+      }),
+    },
+    run: async ({ createTasks }) => {
+      const rep = await runImpulsGuardianPatrol({ createTasks: createTasks !== false, checkAllProducts: true });
+      return `${rep.ok ? "[SUCCESS]" : "[DEGRADED]"} ${rep.summary}\nUtworzonych zadań: ${rep.tasksCreated}${rep.alerts.length ? `\nAlerty:\n- ${rep.alerts.join("\n- ")}` : ""}`;
     },
   },
 ];

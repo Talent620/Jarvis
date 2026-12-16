@@ -17,10 +17,38 @@ function requireElectronModule(fileName) {
   return require(`./${fileName}`);
 }
 
-const { launchLinux } = requireElectronModule("launch-app.cjs");
+const { launchLinux, listInstalledLinuxApps } = requireElectronModule("launch-app.cjs");
 const { createLinuxKeyboard } = requireElectronModule("linux-keyboard.cjs");
-const { linuxPower, linuxVolume, linuxVolumeStatus, linuxVolumeControl, linuxMedia, detectLinuxGpu, readLinuxDistro, linuxDiagnostics, linuxHardwareHealth, linuxAudioDevices, linuxSetAudioDevice, clampWindowBounds, linuxClipboardRead, linuxClipboardWrite } = requireElectronModule("linux-system.cjs");
-const { resolveXdgUserDir, listLocalDir, searchLocalFiles } = requireElectronModule("linux-files.cjs");
+const {
+  linuxPower,
+  linuxVolume,
+  linuxVolumeStatus,
+  linuxVolumeControl,
+  linuxMedia,
+  detectLinuxGpu,
+  readLinuxDistro,
+  linuxDiagnostics,
+  linuxHardwareHealth,
+  linuxAudioDevices,
+  linuxSetAudioDevice,
+  linuxDisplayControl,
+  linuxProcesses,
+  linuxNetworkStatus,
+  linuxScreenOcr,
+  linuxRunSafeCommand,
+  clampWindowBounds,
+  linuxClipboardRead,
+  linuxClipboardWrite,
+} = requireElectronModule("linux-system.cjs");
+const {
+  resolveXdgUserDir,
+  listLocalDir,
+  searchLocalFiles,
+  readLocalFile,
+  writeLocalFile,
+  manageLocalPath,
+} = requireElectronModule("linux-files.cjs");
+const { createImpulsBridge } = requireElectronModule("impuls-bridge.cjs");
 const { createDesktopPilot } = requireElectronModule("desktop-pilot.cjs");
 const { createUiTreeInspector } = requireElectronModule("ui-tree.cjs");
 const { createDesktopDoctor, sweepStaleRuntimeArtifacts } = requireElectronModule("desktop-doctor.cjs");
@@ -56,6 +84,28 @@ const colabAuto = require("./colab-auto.cjs");
 const kaggleBridge = require("./kaggle-bridge.cjs");
 const { createAntigravityK53Manager } = require("./antigravity-k53.cjs");
 const localOllama = createLocalOllamaManager();
+
+let impulsBridgeInstance = null;
+function getImpulsBridge() {
+  if (!impulsBridgeInstance) {
+    impulsBridgeInstance = createImpulsBridge({
+      storageDir: path.join(app.getPath("userData"), "impuls-akademia"),
+      encrypt: (plain) => {
+        if (!safeStorage || !safeStorage.isEncryptionAvailable()) {
+          throw new Error("Brak bezpiecznego magazynu kluczy (safeStorage).");
+        }
+        return safeStorage.encryptString(String(plain));
+      },
+      decrypt: (buf) => {
+        if (!safeStorage || !safeStorage.isEncryptionAvailable()) {
+          throw new Error("Brak bezpiecznego magazynu kluczy (safeStorage).");
+        }
+        return safeStorage.decryptString(Buffer.isBuffer(buf) ? buf : Buffer.from(buf));
+      },
+    });
+  }
+  return impulsBridgeInstance;
+}
 
 function redactCrashSecrets(text) {
   return String(text || "")
@@ -1437,6 +1487,76 @@ function registerDesktopControl() {
   ipcMain.handle("jarvis:local-files-search", async (event, payload) => {
     if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", channel: "desktop-local", error: "err:forbidden" };
     return searchLocalFiles(payload && typeof payload === "object" ? payload : {});
+  });
+
+  // === Pełna autonomia pulpitu Linux (Batch 2) ===
+  ipcMain.handle("jarvis:apps-list", async (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", error: "err:forbidden" };
+    if (process.platform !== "linux") return { ok: false, status: "UNAVAILABLE", error: "Skaner .desktop dotyczy systemu Linux." };
+    return listInstalledLinuxApps(payload && typeof payload === "object" ? payload : {});
+  });
+  ipcMain.handle("jarvis:local-files-read", async (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", error: "err:forbidden" };
+    return readLocalFile(payload && typeof payload === "object" ? payload : {});
+  });
+  ipcMain.handle("jarvis:local-files-write", async (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", error: "err:forbidden" };
+    return writeLocalFile(payload && typeof payload === "object" ? payload : {});
+  });
+  ipcMain.handle("jarvis:local-files-manage", async (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", error: "err:forbidden" };
+    return manageLocalPath(payload && typeof payload === "object" ? payload : {});
+  });
+  ipcMain.handle("jarvis:display-control", async (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", error: "err:forbidden" };
+    if (process.platform !== "linux") return { ok: false, status: "UNAVAILABLE", error: "Sterowanie xrandr dostępne na systemie Linux/X11." };
+    return linuxDisplayControl(payload && typeof payload === "object" ? payload : {});
+  });
+  ipcMain.handle("jarvis:processes", async (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", error: "err:forbidden" };
+    if (process.platform !== "linux") return { ok: false, status: "UNAVAILABLE", error: "Zarządzanie procesami Linux dotyczy systemu Linux." };
+    return linuxProcesses(payload && typeof payload === "object" ? payload : {});
+  });
+  ipcMain.handle("jarvis:network-status", async (event) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", error: "err:forbidden" };
+    if (process.platform !== "linux") return { ok: false, status: "UNAVAILABLE", error: "Diagnostyka sieci Linux dotyczy systemu Linux." };
+    return linuxNetworkStatus();
+  });
+  ipcMain.handle("jarvis:screen-ocr", async (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", error: "err:forbidden" };
+    if (process.platform !== "linux") return { ok: false, status: "UNAVAILABLE", error: "Lokalny OCR scrot/tesseract dostępny na Linuxie." };
+    return linuxScreenOcr(payload && typeof payload === "object" ? payload : {});
+  });
+  ipcMain.handle("jarvis:safe-command", async (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", error: "err:forbidden" };
+    if (process.platform !== "linux") return { ok: false, status: "UNAVAILABLE", error: "Wykonawca komend $HOME dostępny na Linuxie." };
+    return linuxRunSafeCommand(payload && typeof payload === "object" ? payload : {});
+  });
+
+  // === Mostek ImPULS Finanse | Akademia (SSRF-safe + safeStorage + Oracle/Repo) ===
+  ipcMain.handle("jarvis:impuls-audit", async (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", error: "err:forbidden" };
+    return getImpulsBridge().liveAudit(payload && typeof payload === "object" ? payload : {});
+  });
+  ipcMain.handle("jarvis:impuls-save-creds", async (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", error: "err:forbidden" };
+    return getImpulsBridge().saveCreds(payload && typeof payload === "object" ? payload : {});
+  });
+  ipcMain.handle("jarvis:impuls-creds-status", async (event) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", error: "err:forbidden" };
+    return getImpulsBridge().getCredsStatus();
+  });
+  ipcMain.handle("jarvis:impuls-admin-request", async (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", error: "err:forbidden" };
+    return getImpulsBridge().adminRequest(payload && typeof payload === "object" ? payload : {});
+  });
+  ipcMain.handle("jarvis:impuls-ops-status", async (event) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", error: "err:forbidden" };
+    return getImpulsBridge().opsStatus();
+  });
+  ipcMain.handle("jarvis:impuls-ops-run", async (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", error: "err:forbidden" };
+    return getImpulsBridge().opsRun(payload && typeof payload === "object" ? payload : {});
   });
 
   ipcMain.handle("jarvis:media", async (event, action) => {

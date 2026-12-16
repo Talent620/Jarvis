@@ -47,9 +47,25 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   // Sterowanie głośnością / wyciszeniem (Windows / Linux zweryfikowane): get | up | down | mute | unmute | set
   volume: (action) => ipcRenderer.invoke("jarvis:volume", String(action || "")),
   volumeControl: (payload) => ipcRenderer.invoke("jarvis:volume-control", payload || {}),
-  // Bezpieczny odczyt lokalnych katalogów w $HOME (XDG Pobrane / Dokumenty / Pulpit)
+  // Bezpieczny odczyt i operacje lokalnych katalogów/plików w $HOME
   listLocalFiles: (payload) => ipcRenderer.invoke("jarvis:local-files-list", payload || {}),
   searchLocalFiles: (payload) => ipcRenderer.invoke("jarvis:local-files-search", payload || {}),
+  listInstalledApps: (payload) => ipcRenderer.invoke("jarvis:apps-list", payload || {}),
+  readLocalFile: (payload) => ipcRenderer.invoke("jarvis:local-files-read", payload || {}),
+  writeLocalFile: (payload) => ipcRenderer.invoke("jarvis:local-files-write", payload || {}),
+  manageLocalPath: (payload) => ipcRenderer.invoke("jarvis:local-files-manage", payload || {}),
+  displayControl: (payload) => ipcRenderer.invoke("jarvis:display-control", payload || {}),
+  manageProcesses: (payload) => ipcRenderer.invoke("jarvis:processes", payload || {}),
+  networkStatus: () => ipcRenderer.invoke("jarvis:network-status"),
+  screenOcr: (payload) => ipcRenderer.invoke("jarvis:screen-ocr", payload || {}),
+  runSafeCommand: (payload) => ipcRenderer.invoke("jarvis:safe-command", payload || {}),
+  // Mostek ImPULS Finanse | Akademia
+  impulsAudit: (payload) => ipcRenderer.invoke("jarvis:impuls-audit", payload || {}),
+  impulsSaveCreds: (payload) => ipcRenderer.invoke("jarvis:impuls-save-creds", payload || {}),
+  impulsCredsStatus: () => ipcRenderer.invoke("jarvis:impuls-creds-status"),
+  impulsAdminRequest: (payload) => ipcRenderer.invoke("jarvis:impuls-admin-request", payload || {}),
+  impulsOpsStatus: () => ipcRenderer.invoke("jarvis:impuls-ops-status"),
+  impulsOpsRun: (payload) => ipcRenderer.invoke("jarvis:impuls-ops-run", payload || {}),
   // Multimedia (Windows): playpause | next | prev | stop.
   media: (action) => ipcRenderer.invoke("jarvis:media", String(action || "")),
   // Zrzut ekranu → base64 PNG (analiza wizyjna).

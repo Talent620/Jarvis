@@ -45,7 +45,8 @@ const GROUP_TOOLS: Record<string, string[]> = {
     "desktop_active_window", "desktop_click", "desktop_type", "desktop_hotkey",
     "desktop_cursor_move", "desktop_mouse_action", "desktop_scroll", "desktop_drag",
     "desktop_windows_list", "desktop_window_focus", "desktop_window_manage", "desktop_window_layout", "desktop_monitors_list", "desktop_screen_inspect",
-    "desktop_files_list", "desktop_files_search",
+    "desktop_files_list", "desktop_files_search", "desktop_files_read", "desktop_files_write", "desktop_files_manage",
+    "desktop_apps_list", "desktop_display", "desktop_processes", "desktop_network", "desktop_ocr", "desktop_command",
     "desktop_context_snapshot", "desktop_clipboard_read", "desktop_clipboard_write",
     "desktop_tmux_read", "desktop_tmux_exec", "desktop_events_status",
     "mission_create", "mission_list", "mission_control", "workflow_recorder", "desktop_mcp_catalog",
@@ -89,6 +90,10 @@ const GROUP_TOOLS: Record<string, string[]> = {
     "operator_full_unlock", "operator_showcase_demo", "operator_omni_invoke",
     "jarvis_self_repair", "jarvis_quick_setup", "colab_stats_and_limits", "ubuntu_apk_bridge",
   ],
+  impuls: [
+    "impuls_status", "impuls_catalog_manage", "impuls_crm_manage", "impuls_payments_manage",
+    "impuls_adbot_control", "impuls_share_link", "impuls_guardian_run",
+  ],
 };
 
 // Słowa-wyzwalacze (PL) → grupa. Dopasowanie po początku słowa (S9/ES2019-safe — bez lookbehind i innych klas Unicode).
@@ -115,6 +120,7 @@ const GROUP_KEYWORDS: Record<string, string[]> = {
     "zamknij okn", "zminimalizuj", "zmaksymalizuj", "przyciągnij", "przyciagnij", "połow", "polow", "ćwiartk", "cwiartk", "na wierzchu", "wyśrodkuj", "wysrodkuj", "kaskad", "ekran", "rozdzielczoś", "rozdzielczos",
     "schowek", "schowka", "clipboard", "skopiuj", "wklej", "tmux", "sesja terminal", "zdarzeni", "pobrane plik", "misj", "wstrzymaj misj", "kontynuuj", "nagraj", "procedur", "workflow", "kontekst", "co mam otwarte", "playwright", "mcp",
     "temperatur", "procesor", "cpu", "ram", "zram", "swappiness", "parametr", "sprzęt", "sprzet", "dysk", "mikrofon", "głośnik", "glosnik", "audio", "jabra", "lxqt", "qterminal",
+    "jasność", "jasnosc", "tryb nocny", "gamma", "proces", "zakończ", "zakoncz", "wi-fi", "wifi", "sieć", "siec", "ping", "ocr", "przeczytaj z ekranu", "zapisz plik", "utwórz plik", "utworz plik", "kosz", "mojedane", "zainstalowane",
   ],
   android: [
     "telefon", "android", "kliknij w", "wpisz na ekran", "ustawienia androida", "dostępnoś", "dostepnos",
@@ -145,6 +151,7 @@ const GROUP_KEYWORDS: Record<string, string[]> = {
     "błąd", "blad", "stack trace", "exception", "nie działa", "nie dziala", "napraw", "biorytm",
   ],
   system: ["motyw", "ustaw tryb", "przełącz ai", "przelacz ai", "głos jarvisa", "glos jarvisa", "kopia", "backup", "diagnoz", "stan systemu", "preferencj", "stały umysł", "staly umysl", "stały głos", "staly glos", "nie zmieniaj głosu", "nie zmieniaj glosu", "stały model", "staly model", "zablokuj mózg", "zablokuj mozg", "stały mózg", "staly mozg", "który ai", "ktory ai", "który model", "ktory model", "najlepszy ai", "co polecasz", "jaki mózg", "jaki mozg", "mądrzejszy", "madrzejszy", "narad", "rada ekspert"],
+  impuls: ["impuls", "akademia", "ip/0", "ip/1", "horeca", "cyfryzacja", "skarbiec", "adbot", "local_only", "ksef", "zamówieni", "zamowieni", "udostępnij", "udostepnij", "utm", "qr", "oracle", "sslip", "dotacj"],
 };
 
 const PL_WORD_CHAR = /[a-z0-9ąćęłńóśźż]/;

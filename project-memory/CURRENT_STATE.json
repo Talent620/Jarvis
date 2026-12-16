@@ -1,28 +1,39 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-16T15:56:59.422Z",
+  "generatedAt": "2026-12-16T16:39:00.314Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "d46d2cf5a96eb9f3a14f19feee1e2b53b2a4d4d6",
-    "shortCommit": "d46d2cf",
+    "commit": "5527327e0f34cd5fbec449cd565edad28b708f80",
+    "shortCommit": "5527327",
     "branch": "fix/real-hardware-lxqt-optiplex-polish",
     "dirty": true,
     "changes": [
-      "M electron/desktop-doctor.cjs",
-      " M electron/launch-app.cjs",
+      "M electron/launch-app.cjs",
+      " M electron/linux-files.cjs",
       " M electron/linux-system.cjs",
       " M electron/main.cjs",
       " M electron/preload.cjs",
+      " M src/App.tsx",
+      " M src/components/CommandRail.tsx",
+      " M src/components/More.tsx",
       " M src/lib/capabilityRegistry.ts",
+      " M src/lib/centerModel.ts",
       " M src/lib/desktop.ts",
+      " M src/lib/liveVoice.ts",
+      " M src/lib/manual.ts",
+      " M src/lib/navIntent.ts",
       " M src/lib/permissions.ts",
       " M src/lib/toolSelector.ts",
       " M src/lib/tools.ts",
-      "?? project-memory/events/20261216T155659222Z-antigravity-real-hardware-lxqt-optiplex-polish.json",
-      "?? tests/realHardwareLxqtOptiplex.test.ts"
+      " M tests/realHardwareLxqtOptiplex.test.ts",
+      "?? electron/impuls-bridge.cjs",
+      "?? project-memory/events/20261216T163900104Z-antigravity-real-hardware-autonomy-and-impuls.json",
+      "?? src/components/ImpulsCenter.tsx",
+      "?? src/lib/impulsManager.ts",
+      "?? tests/impulsCommandCenter.test.ts"
     ],
-    "worktreeFingerprint": "98ec245c410841be6ca43d52e04e3abd10590ddbdcbff7ee6c57e768048c701a"
+    "worktreeFingerprint": "54c753d3ecf30ac399e63f75449d7f82b41f91da2529a6de5f56d25ffee1bec6"
   },
   "repository": {
     "status": "OK",
@@ -37,7 +48,7 @@
     "upstream": "origin/main",
     "aheadBehind": {
       "upstream": "origin/main",
-      "ahead": 0,
+      "ahead": 1,
       "behind": 0,
       "note": "względem ostatniego lokalnego fetch"
     }
@@ -49,7 +60,7 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 451
+      "files": 452
     },
     {
       "dir": "src/lib",
@@ -57,7 +68,7 @@
     },
     {
       "dir": "project-memory",
-      "files": 143
+      "files": 144
     },
     {
       "dir": "src/components",
@@ -269,16 +280,22 @@
       "decision_matrix",
       "deep_solve",
       "desktop_active_window",
+      "desktop_apps_list",
       "desktop_click",
       "desktop_clipboard_read",
       "desktop_clipboard_write",
+      "desktop_command",
       "desktop_context_snapshot",
       "desktop_cursor_move",
       "desktop_diagnose",
+      "desktop_display",
       "desktop_drag",
       "desktop_events_status",
       "desktop_files_list",
+      "desktop_files_manage",
+      "desktop_files_read",
       "desktop_files_search",
+      "desktop_files_write",
       "desktop_foveated_inspect",
       "desktop_hotkey",
       "desktop_launch_app",
@@ -286,9 +303,12 @@
       "desktop_media",
       "desktop_monitors_list",
       "desktop_mouse_action",
+      "desktop_network",
+      "desktop_ocr",
       "desktop_omni_task",
       "desktop_open",
       "desktop_power",
+      "desktop_processes",
       "desktop_screen_inspect",
       "desktop_scroll",
       "desktop_sentinel_start",
@@ -334,6 +354,13 @@
       "gmail_send",
       "hardware_health",
       "import_lead_candidates",
+      "impuls_adbot_control",
+      "impuls_catalog_manage",
+      "impuls_crm_manage",
+      "impuls_guardian_run",
+      "impuls_payments_manage",
+      "impuls_share_link",
+      "impuls_status",
       "jarvis_delegate_task",
       "jarvis_quick_setup",
       "jarvis_self_repair",
@@ -565,6 +592,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "5527327",
+      "date": "2026-12-16T16:57:12+01:00",
+      "subject": "feat(linux-lxqt): real hardware telemetry, audio switcher & LXQt desktop polish"
+    },
+    {
       "hash": "d46d2cf",
       "date": "2026-12-11T03:48:04+01:00",
       "subject": "fix(voice): truthful Ubuntu window + browser control with verified state, Gemini status, claim guard (#30)"
@@ -608,11 +640,6 @@
       "hash": "ef03b5b",
       "date": "2026-12-09T18:30:04+00:00",
       "subject": "chore(memory): sync project-memory after v6.3.1 full unlock & showcase merge"
-    },
-    {
-      "hash": "5931ad5",
-      "date": "2026-12-09T19:16:06+01:00",
-      "subject": "Merge pull request #27 from Talent620/feat/jarvis-full-unlock-showcase-v631"
     }
   ],
   "checks": {
@@ -626,7 +653,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita eddd44b, HEAD to d46d2cf — kod się różni",
+      "reason": "raport z commita eddd44b, HEAD to 5527327 — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -639,7 +666,7 @@
         "problems": "✖ 1 problem (0 errors, 1 warning)"
       },
       "status": "STALE",
-      "reason": "raport z commita eddd44b, HEAD to d46d2cf — kod się różni",
+      "reason": "raport z commita eddd44b, HEAD to 5527327 — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -653,7 +680,7 @@
         "tests": "Tests  3841 passed (3841)"
       },
       "status": "STALE",
-      "reason": "raport z commita eddd44b, HEAD to d46d2cf — kod się różni",
+      "reason": "raport z commita eddd44b, HEAD to 5527327 — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -666,7 +693,7 @@
         "built": "built in 22.27s"
       },
       "status": "STALE",
-      "reason": "raport z commita eddd44b, HEAD to d46d2cf — kod się różni",
+      "reason": "raport z commita eddd44b, HEAD to 5527327 — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -824,10 +851,18 @@
     ]
   },
   "events": {
-    "total": 111,
-    "valid": 111,
+    "total": 112,
+    "valid": 112,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261216T163900104Z-antigravity-real-hardware-autonomy-and-impuls.json",
+        "timestamp": "2026-12-16T16:39:00.104Z",
+        "agent": "antigravity",
+        "taskId": "real-hardware-autonomy-and-impuls",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Add owner SSH key / GitHub PAT / ImPULS /admin credentials in Serwer tab and merge fix/real-hardware-lxqt-optiplex-polish after review."
+      },
       {
         "file": "project-memory/events/20261216T155659222Z-antigravity-real-hardware-lxqt-optiplex-polish.json",
         "timestamp": "2026-12-16T15:56:59.222Z",
@@ -899,20 +934,12 @@
         "taskId": "true-desktop-autonomy-v61",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Przejrzeć i scalić PR, a następnie wykonać fizyczną weryfikację na realnym pulpicie Ubuntu Wayland/GNOME (mikrofon, XDG Portal ScreenCast, PipeWire, opcjonalny JARVIS GNOME Bridge)."
-      },
-      {
-        "file": "project-memory/events/20261209T072514766Z-antigravity-jarvis-v6-dual-cortex-qwen.json",
-        "timestamp": "2026-12-09T07:25:14.766Z",
-        "agent": "antigravity",
-        "taskId": "jarvis-v6-dual-cortex-qwen",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Recenzja PR i wykonanie scripts/qwen38_gpu_selftest.py na fizycznym GPU Colab L4/A100"
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261216T155659222Z-antigravity-real-hardware-lxqt-optiplex-polish.json",
-    "text": "Opcjonalnie scalic galaz fix/real-hardware-lxqt-optiplex-polish do main po akceptacji wlasciciela"
+    "from": "project-memory/events/20261216T163900104Z-antigravity-real-hardware-autonomy-and-impuls.json",
+    "text": "Add owner SSH key / GitHub PAT / ImPULS /admin credentials in Serwer tab and merge fix/real-hardware-lxqt-optiplex-polish after review."
   },
   "decisions": [
     {
@@ -1022,5 +1049,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "822fa38eaa6cd0859fe603eb0efe1810206aa557bd18952bbf596205f8f9a0da"
+  "integrity": "0cb2b08ef8d075556c8d97aa9174da7c3121a3a3bbd7fcf6ac430866d9a19fdf"
 }

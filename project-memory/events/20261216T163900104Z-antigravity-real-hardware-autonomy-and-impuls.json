@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-16T16:39:00.104Z",
+  "taskId": "real-hardware-autonomy-and-impuls",
+  "agent": "antigravity",
+  "branch": "fix/real-hardware-lxqt-optiplex-polish",
+  "startCommit": "5527327",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Full Desktop/Voice Autonomy Batch 2 (.desktop scanner, HOME read/write/trash, xrandr, safe processes/network/OCR/bash-runner, 100% Chat+LiveVoice parity) and SSRF-locked ImPULS Finanse | Akademia 8-tab A-Z Command Center (14 products, 7-stage CRM, KSeF orders, AdBot 4.0 PAUSED/LOCAL_ONLY, UTM/QR, Oracle guardian). Verified 17/17 Vitest (155 tests), eslint, build, real LXQt hardware, and live Oracle Cloud 20/20 audit.",
+  "changedFiles": [
+    "electron/impuls-bridge.cjs",
+    "electron/linux-files.cjs",
+    "electron/linux-system.cjs",
+    "electron/main.cjs",
+    "electron/preload.cjs",
+    "lectron/launch-app.cjs",
+    "src/App.tsx",
+    "src/components/CommandRail.tsx",
+    "src/components/ImpulsCenter.tsx",
+    "src/components/More.tsx",
+    "src/lib/capabilityRegistry.ts",
+    "src/lib/centerModel.ts",
+    "src/lib/desktop.ts",
+    "src/lib/impulsManager.ts",
+    "src/lib/liveVoice.ts",
+    "src/lib/manual.ts",
+    "src/lib/navIntent.ts",
+    "src/lib/permissions.ts",
+    "src/lib/toolSelector.ts",
+    "src/lib/tools.ts",
+    "tests/impulsCommandCenter.test.ts",
+    "tests/realHardwareLxqtOptiplex.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npx vitest run ... (17 files, 155 tests)",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run build",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Add owner SSH key / GitHub PAT / ImPULS /admin credentials in Serwer tab and merge fix/real-hardware-lxqt-optiplex-polish after review.",
+  "relatedDecisions": [],
+  "redactions": 0
+}

@@ -102,6 +102,7 @@ const ICON_BY_ID: Record<string, LucideIcon> = {
   brand: Palette,
   mail: Mail,
   finance: Briefcase,
+  impuls: Globe,
   sent: Send,
   web: LayoutTemplate,
   hud: Eye,
@@ -180,6 +181,7 @@ export default function More({
   onBrand,
   onMail,
   onFinance,
+  onImpuls,
   onClose,
 }: {
   onProjects: () => void;
@@ -231,6 +233,7 @@ export default function More({
   onBrand: () => void;
   onMail: () => void;
   onFinance: () => void;
+  onImpuls?: () => void;
   onClose: () => void;
 }) {
   useEscape(onClose);
@@ -293,6 +296,7 @@ export default function More({
     { id: "brand", name: "Dusza Marki", desc: "Ton, kolory, fonty — spójne strony, treści i obrazy", fn: onBrand },
     { id: "mail", name: "Wyślij e-mail", desc: "Ręczna wysyłka maila z JARVIS-a (kontrola + AI)", fn: onMail },
     { id: "finance", name: "Finanse", desc: "Dashboard: projekty, zysk, marża, cash flow, KPI", fn: onFinance },
+    ...(onImpuls ? [{ id: "impuls", name: "ImPULS Akademia A–Z", desc: "Centrum strony: 14 produktów, CRM 7 etapów, płatności, AdBot, UTM/QR", fn: onImpuls }] : []),
     { id: "sent", name: "Wysłane", desc: "Gdzie wysłałem maile", fn: onSent },
     { id: "web", name: "Kreator stron", desc: "Zbuduj witrynę", fn: onWeb },
     { id: "hud", name: "Wizja HUD", desc: "Kamera — co widzisz?", fn: onHud },

@@ -25,7 +25,7 @@ export const CENTER_GOALS: CenterGoal[] = [
 // „Wszystkie funkcje" — pełna taksonomia (grupy). KAŻDE id pojawia się DOKŁADNIE raz (bez duplikatów).
 // „Dane" → „Moje dane i kopie"; „Pomoc i FAQ" scalone; Status/Diagnoza/dziennik = jeden obszar systemowy.
 export const CENTER_GROUPS: { title: string; ids: string[] }[] = [
-  { title: "📈 Sprzedaż i biznes", ids: ["growthDay", "candidates", "sales", "finance", "mail", "sent", "money"] },
+  { title: "📈 Sprzedaż i biznes", ids: ["impuls", "growthDay", "candidates", "sales", "finance", "mail", "sent", "money"] },
   { title: "📣 Marketing", ids: ["content", "ads", "brand", "web"] },
   { title: "✅ Praca i organizacja", ids: ["tasks", "flow", "projects", "journal", "cards"] },
   { title: "🛒 Zakupy i okazje", ids: ["bargain", "wheretobuy", "shoppinglist"] },

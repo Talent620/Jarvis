@@ -65,6 +65,12 @@ export const MANUAL: ManualEntry[] = [
 
   // — Sprzedaż i biznes —
   {
+    id: "impuls", icon: "🏛", title: "ImPULS Finanse | Akademia A–Z", category: "Sprzedaż i biznes",
+    how: `Pasek boczny → „ImPULS CMS” lub ${PALETTE} → „ImPULS”.`,
+    what: "Kompletne centrum zarządzania stroną produkcyjną ImPULS Akademia (14 produktów MASTER v2.1, Skarbiec ZIP, CRM 7 etapów z walidacją NIP KSeF, zamówienia, AdBot 4.0 w trybie PAUSED/LOCAL_ONLY, linki UTM/QR i autonomiczny strażnik Oracle Cloud).",
+    keywords: "impuls akademia finanse strona katalog produkty crm zamowienia ksef adbot qr utm oracle",
+  },
+  {
     id: "sales", icon: "📈", title: "Pulpit Sprzedaży / CRM", category: "Sprzedaż i biznes",
     how: `${PALETTE} → „Pulpit Sprzedaży”.`,
     what: "Centrum pozyskiwania klientów: znajduje firmy z OpenStreetMap (z telefonami, bez klucza), buduje teczkę klienta (audyt strony, słabe punkty, gotowy e-mail, skrypt rozmowy, scoring 0–100), prowadzi przez statusy: ✅ Klienci · 📞 Do dzwonienia · ✉ Mailowani · ❌ Odrzucili. Import/eksport CSV.",

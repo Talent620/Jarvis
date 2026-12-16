@@ -143,7 +143,7 @@ export async function evaluateCapabilitiesSnapshot(
             ? "Na Waylandzie zaakceptuj systemowe okno XDG Desktop Portal ScreenCast."
             : "Wymaga aplikacji desktopowej Electron na Ubuntu/Windows.",
       fixHint: visionStatus === "PERMISSION_REQUIRED" ? "Kliknij „Podgląd pulpitu” i zaakceptuj okno ScreenCast." : undefined,
-      tools: ["desktop_context_snapshot", "desktop_screen_inspect", "desktop_visual_locate", "desktop_foveated_inspect", "desktop_ui_tree"],
+      tools: ["desktop_context_snapshot", "desktop_screen_inspect", "desktop_ocr", "desktop_visual_locate", "desktop_foveated_inspect", "desktop_ui_tree", "desktop_display"],
     },
     {
       id: "window_workspace",
@@ -188,7 +188,7 @@ export async function evaluateCapabilitiesSnapshot(
       status: desk ? "READY" : "UNAVAILABLE",
       backend: "linux-files / XDG",
       detail: desk ? "Bezpieczny odczyt $HOME (blokada sekretów i ucieczki symlinków)." : "Wymaga aplikacji desktopowej.",
-      tools: ["desktop_files_list", "desktop_files_search"],
+      tools: ["desktop_files_list", "desktop_files_search", "desktop_files_read", "desktop_files_write", "desktop_files_manage"],
     },
     {
       id: "smart_clipboard",
@@ -242,7 +242,7 @@ export async function evaluateCapabilitiesSnapshot(
       status: "READY",
       backend: `EventEngine + ErrorDoctor + ${ctx.jarvisAgent}`,
       detail: `Agent :3230 ${ctx.jarvisAgent}, wolne miejsce: ${ctx.diskFreePercent !== null ? `${ctx.diskFreePercent}%` : "?"}.`,
-      tools: ["desktop_events_status", "desktop_diagnose", "hardware_health", "audio_switch", "operator_smart_guardian", "operator_self_repair"],
+      tools: ["desktop_events_status", "desktop_diagnose", "hardware_health", "audio_switch", "desktop_processes", "desktop_network", "desktop_command", "operator_smart_guardian", "operator_self_repair"],
     },
     {
       id: "n8n_automation",

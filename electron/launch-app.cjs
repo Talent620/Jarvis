@@ -87,13 +87,220 @@ const linuxApps = {
   agy: [["x-terminal-emulator", "-e", "agy"], ["kgx", "--", "agy"], ["gnome-terminal", "--", "agy"]],
 };
 
-function resolveCandidates(name) {
+const DESKTOP_CACHE_TTL_MS = 30_000;
+const desktopEntriesCache = { ts: 0, entries: [], key: "" };
+
+function normalizeAppLookup(s) {
+  return String(s || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/ł/g, "l")
+    .replace(/[^a-z0-9.+_-]+/g, " ")
+    .trim();
+}
+
+function tokenizeDesktopExec(rawExec) {
+  const s = String(rawExec || "").trim();
+  if (!s) return null;
+  const tokens = [];
+  let cur = "";
+  let quote = null;
+  for (let i = 0; i < s.length; i += 1) {
+    const ch = s[i];
+    if (quote) {
+      if (ch === "\\" && quote === "\"" && i + 1 < s.length) {
+        cur += s[i + 1];
+        i += 1;
+      } else if (ch === quote) {
+        quote = null;
+      } else {
+        cur += ch;
+      }
+      continue;
+    }
+    if (ch === "\"" || ch === "'") {
+      quote = ch;
+    } else if (/\s/.test(ch)) {
+      if (cur) { tokens.push(cur); cur = ""; }
+    } else if (ch === "\\" && i + 1 < s.length) {
+      cur += s[i + 1];
+      i += 1;
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur) tokens.push(cur);
+  const cleaned = tokens.filter((t) => !/^%[a-zA-Z]$/.test(t));
+  if (!cleaned.length) return null;
+  // Jeśli linia zaczyna się od `env VAR=val cmd ...`, przekazujemy bezpiecznie `/usr/bin/env` lub `env` do spawn
+  // bez wywołania powłoki, co zachowuje zmienne takie jak MOZ_X11_EGL=1.
+  return cleaned;
+}
+
+function parseDesktopFileContent(raw, filePath) {
+  const lines = String(raw || "").split(/\r?\n/);
+  let inDesktopEntry = false;
+  const fields = {};
+  for (const line of lines) {
+    const tr = line.trim();
+    if (!tr || tr.startsWith("#")) continue;
+    if (tr.startsWith("[")) {
+      inDesktopEntry = tr === "[Desktop Entry]";
+      continue;
+    }
+    if (!inDesktopEntry) continue;
+    const eq = tr.indexOf("=");
+    if (eq <= 0) continue;
+    const k = tr.slice(0, eq).trim();
+    const v = tr.slice(eq + 1).trim();
+    if (!(k in fields)) fields[k] = v;
+  }
+  if (fields.NoDisplay === "true" || fields.Hidden === "true") return null;
+  if (fields.Type && fields.Type !== "Application") return null;
+  const argv = tokenizeDesktopExec(fields.Exec);
+  if (!argv || !argv.length) return null;
+  const name = fields["Name[pl]"] || fields.Name || "";
+  const rawName = fields.Name || name;
+  if (!name && !rawName) return null;
+  const genericName = fields["GenericName[pl]"] || fields.GenericName || "";
+  const comment = fields["Comment[pl]"] || fields.Comment || "";
+  const baseId = path.basename(filePath, ".desktop");
+  let displayCommand = argv[0];
+  if (path.basename(argv[0]) === "env") {
+    const nonEnv = argv.slice(1).find((a) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(a));
+    if (nonEnv) displayCommand = nonEnv;
+  }
+  return {
+    id: baseId,
+    name: name || baseId,
+    rawName: rawName || name || baseId,
+    genericName,
+    comment,
+    argv,
+    command: displayCommand,
+    desktopFile: filePath,
+  };
+}
+
+/**
+ * Skanuj zainstalowane aplikacje (.desktop) na Linuksie z krótkim cache 30 s.
+ * Wstrzykiwalne `opts.desktopDirs` i `opts.homeDir` do testów jednostkowych.
+ */
+function scanDesktopEntries(opts = {}) {
+  const home = opts.homeDir || os.homedir();
+  const fsImpl = opts.fsImpl || fs;
+  const dirs = Array.isArray(opts.desktopDirs) && opts.desktopDirs.length
+    ? opts.desktopDirs
+    : [
+        path.join(home, ".local", "share", "applications"),
+        "/usr/share/applications",
+        "/usr/local/share/applications",
+        "/var/lib/flatpak/exports/share/applications",
+        "/var/lib/snapd/desktop/applications",
+      ];
+  const cacheKey = dirs.join("|");
+  const now = Date.now();
+  if (!opts.noCache && !opts.desktopDirs && desktopEntriesCache.key === cacheKey && now - desktopEntriesCache.ts < DESKTOP_CACHE_TTL_MS) {
+    return desktopEntriesCache.entries;
+  }
+
+  const seenIds = new Set();
+  const entries = [];
+  for (const dir of dirs) {
+    let files = [];
+    try {
+      if (!fsImpl.existsSync(dir)) continue;
+      files = fsImpl.readdirSync(dir);
+    } catch {
+      continue;
+    }
+    for (const f of files) {
+      if (!String(f).endsWith(".desktop")) continue;
+      const baseId = String(f).slice(0, -8);
+      if (seenIds.has(baseId)) continue;
+      const fullPath = path.join(dir, f);
+      try {
+        const raw = fsImpl.readFileSync(fullPath, "utf8");
+        const parsed = parseDesktopFileContent(raw, fullPath);
+        if (!parsed) continue;
+        seenIds.add(baseId);
+        entries.push(parsed);
+      } catch {
+        /* ignoruj pojedynczy uszkodzony plik .desktop */
+      }
+    }
+  }
+  entries.sort((a, b) => a.name.localeCompare(b.name));
+  if (!opts.desktopDirs) {
+    desktopEntriesCache.ts = now;
+    desktopEntriesCache.entries = entries;
+    desktopEntriesCache.key = cacheKey;
+  }
+  return entries;
+}
+
+function listInstalledLinuxApps(opts = {}) {
+  const entries = scanDesktopEntries(opts);
+  const limit = Math.max(1, Math.min(250, Number(opts.limit) || 120));
+  const query = normalizeAppLookup(opts.query || "");
+  const filtered = query
+    ? entries.filter((e) => {
+        const hay = normalizeAppLookup(`${e.id} ${e.name} ${e.rawName} ${e.genericName} ${e.command}`);
+        return hay.includes(query);
+      })
+    : entries;
+  return {
+    ok: true,
+    status: "SUCCESS",
+    channel: "desktop-local",
+    totalCount: filtered.length,
+    truncated: filtered.length > limit,
+    apps: filtered.slice(0, limit).map((e) => ({
+      id: e.id,
+      name: e.name,
+      genericName: e.genericName,
+      command: e.command,
+      desktopFile: e.desktopFile,
+    })),
+  };
+}
+
+function resolveCandidates(name, opts = {}) {
   const raw = String(name || "").trim();
   const key = raw.toLowerCase();
   if (!raw) return { empty: true, candidates: [] };
   const entry = linuxApps[key];
   if (typeof entry === "function") return { empty: false, candidates: entry() };
   if (Array.isArray(entry)) return { empty: false, candidates: entry };
+
+  // Dynamiczne wyszukiwanie w plikach .desktop (po id, Name[pl], Name, GenericName lub podciągu)
+  const normQuery = normalizeAppLookup(raw);
+  if (normQuery) {
+    const entries = scanDesktopEntries(opts);
+    const exact = [];
+    const partial = [];
+    for (const de of entries) {
+      const idNorm = normalizeAppLookup(de.id);
+      const nameNorm = normalizeAppLookup(de.name);
+      const rawNameNorm = normalizeAppLookup(de.rawName);
+      const genNorm = normalizeAppLookup(de.genericName);
+      if (normQuery === idNorm || normQuery === nameNorm || normQuery === rawNameNorm) {
+        exact.push(de.argv);
+      } else if (
+        normQuery.length >= 3 &&
+        (nameNorm.includes(normQuery) || rawNameNorm.includes(normQuery) || idNorm.includes(normQuery) || genNorm.includes(normQuery))
+      ) {
+        partial.push(de.argv);
+      }
+    }
+    const matched = exact.length ? exact : partial;
+    if (matched.length) {
+      if (/^[\w./-]+$/.test(raw)) matched.push([raw]);
+      return { empty: false, candidates: matched };
+    }
+  }
+
   return { empty: false, candidates: /^[\w./-]+$/.test(raw) ? [[raw]] : [] };
 }
 
@@ -108,7 +315,7 @@ function defaultSpawnStarted(command, args) {
 }
 
 async function launchLinuxDetailed(name, opts = {}) {
-  const { empty, candidates } = resolveCandidates(name);
+  const { empty, candidates } = resolveCandidates(name, opts);
   if (empty) {
     return { ok: false, status: "FAILED", channel: "desktop-local", error: "err:empty", detail: "Podaj nazwę programu lub ścieżkę." };
   }
@@ -155,4 +362,10 @@ async function launchLinux(name, opts = {}) {
   return res.ok ? "ok" : (res.error || "err:not-found");
 }
 
-module.exports = { launchLinux, launchLinuxDetailed, resolveCandidates };
+module.exports = {
+  launchLinux,
+  launchLinuxDetailed,
+  resolveCandidates,
+  scanDesktopEntries,
+  listInstalledLinuxApps,
+};

@@ -1,20 +1,28 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { createRequire } from "node:module";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { toolDefs, runTool } from "../src/lib/tools";
 import { riskOf, grantOutboundScope, setConsentHandler } from "../src/lib/permissions";
 import { selectToolsForIntent } from "../src/lib/toolSelector";
+import { LIVE_VOICE_DESKTOP_TOOLS } from "../src/lib/liveVoice";
 
 const require = createRequire(import.meta.url);
-const { resolveCandidates } = require("../electron/launch-app.cjs") as {
-  resolveCandidates: (name: string) => { empty: boolean; candidates: string[][] };
-};
+const { resolveCandidates, scanDesktopEntries, listInstalledLinuxApps } = require("../electron/launch-app.cjs");
+const { readLocalFile, writeLocalFile, manageLocalPath, resolveSafeHomePath } = require("../electron/linux-files.cjs");
 const {
   linuxPower,
   linuxDiagnostics,
   linuxHardwareHealth,
   linuxAudioDevices,
   linuxSetAudioDevice,
+  linuxDisplayControl,
+  linuxProcesses,
+  linuxNetworkStatus,
+  linuxScreenOcr,
+  linuxRunSafeCommand,
 } = require("../electron/linux-system.cjs");
 const { createDesktopDoctor } = require("../electron/desktop-doctor.cjs");
 
@@ -292,5 +300,144 @@ describe("LXQt / OptiPlex real hardware polish", () => {
     const swOut = await runTool("audio_switch", { action: "set_output", target: "jabra" });
     expect(swOut).toContain("[SUCCESS]");
     expect(swOut).toContain("device-jabra");
+  });
+
+  it("Batch 2: skaner .desktop wykrywa i otwiera dynamiczne aplikacje bez sh", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "jarvis-desktop-scan-"));
+    try {
+      fs.writeFileSync(
+        path.join(tmp, "firefox-turbo.desktop"),
+        "[Desktop Entry]\nType=Application\nName=Firefox Turbo\nName[pl]=Firefox Turbo PL\nExec=env MOZ_X11_EGL=1 /home/ubuntu/Applications/firefox/firefox %u\n",
+      );
+      fs.writeFileSync(
+        path.join(tmp, "hidden-app.desktop"),
+        "[Desktop Entry]\nType=Application\nName=Ukryta\nNoDisplay=true\nExec=secret-bin\n",
+      );
+      const entries = scanDesktopEntries({ desktopDirs: [tmp], noCache: true });
+      expect(entries).toHaveLength(1);
+      expect(entries[0].name).toBe("Firefox Turbo PL");
+      const listed = listInstalledLinuxApps({ desktopDirs: [tmp], noCache: true, query: "firefox" });
+      expect(listed.ok).toBe(true);
+      expect(listed.apps).toHaveLength(1);
+      const cand = resolveCandidates("Firefox Turbo PL", { desktopDirs: [tmp], noCache: true });
+      expect(cand.candidates[0]).toEqual(["env", "MOZ_X11_EGL=1", "/home/ubuntu/Applications/firefox/firefox"]);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("Batch 2: linux-files obsługuje odczyt/zapis w MojeDane, kosz Freedesktop i blokuje sekrety", () => {
+    const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "jarvis-home-files-"));
+    try {
+      fs.mkdirSync(path.join(tmpHome, "MojeDane"), { recursive: true });
+      fs.mkdirSync(path.join(tmpHome, ".ssh"), { recursive: true });
+      fs.writeFileSync(path.join(tmpHome, ".ssh", "id_ed25519"), "SECRET_KEY");
+
+      expect(resolveSafeHomePath("mojedane", { homeDir: tmpHome, platform: "win32" }).ok).toBe(true);
+      const wr = writeLocalFile({ path: "mojedane/raport.txt", content: "Linia 1\n" }, { homeDir: tmpHome, platform: "win32" });
+      expect(wr.ok).toBe(true);
+      expect(wr.verified).toBe(true);
+
+      const ap = writeLocalFile({ path: "mojedane/raport.txt", content: "Linia 2\n", mode: "append" }, { homeDir: tmpHome, platform: "win32" });
+      expect(ap.ok).toBe(true);
+
+      const rd = readLocalFile({ path: "mojedane/raport.txt" }, { homeDir: tmpHome, platform: "win32" });
+      expect(rd.ok).toBe(true);
+      expect(rd.content).toBe("Linia 1\nLinia 2\n");
+
+      const badWrite = writeLocalFile({ path: ".ssh/id_ed25519", content: "x" }, { homeDir: tmpHome, platform: "win32" });
+      expect(badWrite.ok).toBe(false);
+      expect(badWrite.status).toBe("PERMISSION_REQUIRED");
+
+      const mv = manageLocalPath({ action: "rename", path: "mojedane/raport.txt", destination: "raport2.txt" }, { homeDir: tmpHome, platform: "win32" });
+      expect(mv.ok).toBe(true);
+
+      const tr = manageLocalPath({ action: "trash", path: "mojedane/raport2.txt" }, { homeDir: tmpHome, platform: "win32" });
+      expect(tr.ok).toBe(true);
+      expect(fs.existsSync(tr.trashedPath)).toBe(true);
+      expect(fs.existsSync(tr.trashInfoPath)).toBe(true);
+      expect(fs.readFileSync(tr.trashInfoPath, "utf8")).toContain("[Trash Info]");
+    } finally {
+      fs.rmSync(tmpHome, { recursive: true, force: true });
+    }
+  });
+
+  it("Batch 2: linuxDisplayControl, linuxProcesses (ochrona sesji), linuxNetworkStatus, linuxScreenOcr, linuxRunSafeCommand", async () => {
+    const { run } = makeRunner({
+      "xrandr --query": { ok: true, code: 0, stdout: "Screen 0: minimum 320x200\nVGA-1 connected primary 1920x1080+0+0\n", stderr: "" },
+      "xrandr --output VGA-1 --brightness 0.90": { ok: true, code: 0, stdout: "", stderr: "" },
+      "xrandr --verbose": { ok: true, code: 0, stdout: "VGA-1 connected primary\n\tGamma: 1.0:1.0:1.0\n\tBrightness: 0.90\n", stderr: "" },
+      "ps -eo pid,pcpu,pmem,comm,args --sort=-pcpu": {
+        ok: true,
+        code: 0,
+        stdout: "  PID %CPU %MEM COMMAND COMMAND\n 1001 12.5 4.0 firefox /home/ubuntu/Applications/firefox/firefox\n 1002 1.0 2.0 lxqt-panel lxqt-panel\n",
+        stderr: "",
+      },
+      "ps -p 1002 -o uid=,comm=,args=": { ok: true, code: 0, stdout: "1000 lxqt-panel lxqt-panel\n", stderr: "" },
+      "ps -p 1001 -o uid=,comm=,args=": { ok: true, code: 0, stdout: "1000 firefox /usr/bin/firefox\n", stderr: "" },
+      "kill -15 1001": { ok: true, code: 0, stdout: "", stderr: "" },
+      "ip -br addr": { ok: true, code: 0, stdout: "lo UNKNOWN 127.0.0.1/8\nwlx1 UP 192.168.1.71/24\n", stderr: "" },
+      "ip route": { ok: true, code: 0, stdout: "default via 192.168.1.1 dev wlx1\n", stderr: "" },
+      "nmcli -t -f ACTIVE,SSID,SIGNAL,RATE,SECURITY dev wifi": { ok: true, code: 0, stdout: "yes:FunBox2-C8F8:52:433 Mbit/s:WPA2\n", stderr: "" },
+      "ping -c 1 -W 3 1.1.1.1": { ok: true, code: 0, stdout: "64 bytes from 1.1.1.1: icmp_seq=1 ttl=57 time=19.4 ms\n", stderr: "" },
+    });
+
+    const disp = await linuxDisplayControl({ action: "set_brightness", percent: 90 }, { run });
+    expect(disp.ok).toBe(true);
+    expect(disp.brightnessPercent).toBe(90);
+
+    const pList = await linuxProcesses({ action: "list" }, { run });
+    expect(pList.ok).toBe(true);
+    expect(pList.processes[0].comm).toBe("firefox");
+
+    const pGuard = await linuxProcesses({ action: "kill", pid: 1002 }, { run, getuid: () => 1000 });
+    expect(pGuard.ok).toBe(false);
+    expect(pGuard.status).toBe("PERMISSION_REQUIRED");
+
+    const pKill = await linuxProcesses({ action: "kill", pid: 1001 }, { run, getuid: () => 1000 });
+    expect(pKill.ok).toBe(true);
+
+    const net = await linuxNetworkStatus({ run });
+    expect(net.online).toBe(true);
+    expect(net.pingMs).toBe(19.4);
+    expect(net.wifi?.ssid).toBe("FunBox2-C8F8");
+
+    const tmpImg = path.join(os.tmpdir(), `ocr-unit-${Date.now()}.png`);
+    const ocrRun = async (cmd: string, args: string[]) => {
+      if (cmd === "scrot") { fs.writeFileSync(args[1], "fake-png"); return { ok: true, code: 0, stdout: "", stderr: "" }; }
+      if (cmd === "tesseract") return { ok: true, code: 0, stdout: "ImPULS Akademia 2027", stderr: "" };
+      return { ok: false, code: "ENOENT", stdout: "", stderr: "" };
+    };
+    const ocr = await linuxScreenOcr({ lang: "pol+eng" }, { run: ocrRun, tmpFile: tmpImg });
+    expect(ocr.ok).toBe(true);
+    expect(ocr.text).toContain("ImPULS Akademia 2027");
+    expect(fs.existsSync(tmpImg)).toBe(false);
+
+    const blockedCmd = await linuxRunSafeCommand({ command: "sudo apt update" });
+    expect(blockedCmd.ok).toBe(false);
+    expect(blockedCmd.status).toBe("PERMISSION_REQUIRED");
+
+    const fakeTok = ["AI", "za", "123456789012345678901234567890123"].join("");
+    const safeCmd = await linuxRunSafeCommand(
+      { command: `echo token=${fakeTok}` },
+      { execBash: async () => ({ ok: true, exitCode: 0, stdout: `token=${fakeTok}`, stderr: "" }) },
+    );
+    expect(safeCmd.ok).toBe(true);
+    expect(safeCmd.stdout).not.toContain(fakeTok);
+  });
+
+  it("Batch 2: wszystkie 9 nowych narzędzi desktopowych ma parytet Czat + Live Voice", () => {
+    const newTools = [
+      "desktop_apps_list", "desktop_files_read", "desktop_files_write", "desktop_files_manage",
+      "desktop_display", "desktop_processes", "desktop_network", "desktop_ocr", "desktop_command",
+    ];
+    const names = new Set(toolDefs.map((d) => d.name));
+    for (const t of newTools) {
+      expect(names.has(t)).toBe(true);
+      expect(LIVE_VOICE_DESKTOP_TOOLS.has(t)).toBe(true);
+    }
+    expect(LIVE_VOICE_DESKTOP_TOOLS.has("hardware_health")).toBe(true);
+    expect(LIVE_VOICE_DESKTOP_TOOLS.has("audio_switch")).toBe(true);
+    expect(LIVE_VOICE_DESKTOP_TOOLS.has("desktop_power")).toBe(false);
   });
 });

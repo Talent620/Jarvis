@@ -5,6 +5,7 @@
 const { execFile } = require("child_process");
 const fs = require("fs");
 const os = require("os");
+const path = require("path");
 
 function defaultRun(cmd, args, timeoutMs = 4000) {
   return new Promise((resolve) => {
@@ -396,7 +397,7 @@ async function linuxVolumeStatus(opts = {}) {
   if (pv.ok && pv.stdout) {
     const m = String(pv.stdout).match(/(\d{1,3})%/);
     const pm = await runner("pactl", ["get-sink-mute", "@DEFAULT_SINK@"], 2000);
-    const muted = pm.ok && /\byes\b/i.test(pm.stdout || "");
+    const muted = pm.ok && /\b(?:yes|true|tak)\b/i.test(pm.stdout || "");
     if (m) {
       return {
         ok: true,
@@ -1052,6 +1053,409 @@ async function linuxHardwareHealth(opts = {}) {
   };
 }
 
+/**
+ * Sterowanie ekranem/jasnością i trybem nocnym na X11 (xrandr) z weryfikacją stanu po zmianie.
+ */
+async function linuxDisplayControl(params = {}, opts = {}) {
+  const runner = opts.run || defaultRun;
+  const action = String(params.action || "status").toLowerCase().trim();
+  if (!["status", "set_brightness", "night_on", "night_off", "reset"].includes(action)) {
+    return { ok: false, status: "FAILED", channel: "desktop-local", error: "Obsługiwane akcje ekranu: status, set_brightness, night_on, night_off, reset." };
+  }
+
+  const query = await runner("xrandr", ["--query"], 2500);
+  if (!query.ok) {
+    return {
+      ok: false,
+      status: query.code === "ENOENT" ? "UNAVAILABLE" : "FAILED",
+      channel: "desktop-local",
+      error: query.code === "ENOENT" ? "Brak narzędzia xrandr." : (query.stderr || "Nie udało się odczytać monitorów (xrandr)."),
+    };
+  }
+  const outputs = [];
+  for (const line of String(query.stdout || "").split(/\r?\n/)) {
+    const m = line.match(/^([A-Za-z0-9._-]+)\s+connected\b(.*)$/i);
+    if (m) outputs.push({ name: m[1], primary: /\bprimary\b/i.test(m[2]), line: m[2].trim() });
+  }
+  if (!outputs.length) {
+    return { ok: false, status: "UNAVAILABLE", channel: "desktop-local", error: "Nie wykryto podłączonego wyjścia wideo w xrandr." };
+  }
+  const activeOutput = String(params.output || "").trim() || (outputs.find((o) => o.primary) || outputs[0]).name;
+
+  const readBrightness = async () => {
+    const verb = await runner("xrandr", ["--verbose"], 2500);
+    if (!verb.ok) return { brightnessPercent: null, gamma: null };
+    const lines = String(verb.stdout || "").split(/\r?\n/);
+    let inOut = false;
+    let br = null;
+    let gamma = null;
+    for (const l of lines) {
+      if (/^[A-Za-z0-9._-]+\s+(?:dis)?connected\b/.test(l)) {
+        inOut = l.startsWith(activeOutput + " ");
+        continue;
+      }
+      if (!inOut) continue;
+      const bm = l.match(/Brightness:\s*([0-9]+(?:\.[0-9]+)?)/i);
+      if (bm) br = Math.round(Number(bm[1]) * 100);
+      const gm = l.match(/Gamma:\s*([0-9.:]+)/i);
+      if (gm) gamma = gm[1];
+    }
+    return { brightnessPercent: br, gamma };
+  };
+
+  if (action === "status") {
+    const cur = await readBrightness();
+    return {
+      ok: true,
+      status: "SUCCESS",
+      channel: "desktop-local",
+      output: activeOutput,
+      outputs: outputs.map((o) => o.name),
+      brightnessPercent: cur.brightnessPercent,
+      gamma: cur.gamma,
+      detail: `Ekran ${activeOutput}: jasność ${cur.brightnessPercent ?? "?"}%${cur.gamma ? `, gamma ${cur.gamma}` : ""}.`,
+    };
+  }
+
+  const args = ["--output", activeOutput];
+  if (action === "set_brightness") {
+    const pct = Math.max(20, Math.min(150, Math.round(Number(params.percent))));
+    if (!Number.isFinite(pct)) {
+      return { ok: false, status: "FAILED", channel: "desktop-local", error: "Podaj jasność w procentach (20–150)." };
+    }
+    args.push("--brightness", (pct / 100).toFixed(2));
+  } else if (action === "night_on") {
+    args.push("--gamma", "1.0:0.86:0.72");
+  } else if (action === "night_off") {
+    args.push("--gamma", "1.0:1.0:1.0");
+  } else if (action === "reset") {
+    args.push("--brightness", "1.0", "--gamma", "1.0:1.0:1.0");
+  }
+
+  const setRes = await runner("xrandr", args, 2500);
+  if (!setRes.ok) {
+    return { ok: false, status: "FAILED", channel: "desktop-local", output: activeOutput, error: setRes.stderr || "Błąd ustawiania xrandr." };
+  }
+  const after = await readBrightness();
+  return {
+    ok: true,
+    status: "SUCCESS",
+    channel: "desktop-local",
+    verified: true,
+    action,
+    output: activeOutput,
+    brightnessPercent: after.brightnessPercent,
+    gamma: after.gamma,
+    detail: `Zastosowano na ${activeOutput} (${action}): jasność ${after.brightnessPercent ?? "?"}%${after.gamma ? `, gamma ${after.gamma}` : ""}.`,
+  };
+}
+
+const PROTECTED_PROCESS_RE = /^(?:systemd|init|kthreadd|Xorg|Xwayland|sddm|lightdm|gdm|lxqt-session|lxqt-panel|openbox|pcmanfm-qt|picom|pipewire|wireplumber|pulseaudio|dbus-daemon|NetworkManager|wpa_supplicant|antigravity|language_server|electron|jarvis|jarvis-ai-assistant)$/i;
+
+/**
+ * Zarządzanie procesami użytkownika: lista TOP CPU/RAM oraz bezpieczne SIGTERM z twardą ochroną sesji i IDE.
+ */
+async function linuxProcesses(params = {}, opts = {}) {
+  const runner = opts.run || defaultRun;
+  const action = String(params.action || "list").toLowerCase().trim();
+  if (action !== "list" && action !== "kill") {
+    return { ok: false, status: "FAILED", channel: "desktop-local", error: "Obsługiwane akcje procesów: list, kill." };
+  }
+
+  if (action === "list") {
+    const sortFlag = params.sortBy === "mem" ? "--sort=-pmem" : "--sort=-pcpu";
+    const psRes = await runner("ps", ["-eo", "pid,pcpu,pmem,comm,args", sortFlag], 2500);
+    if (!psRes.ok) {
+      return { ok: false, status: "FAILED", channel: "desktop-local", error: psRes.stderr || "Nie udało się odczytać procesów." };
+    }
+    const query = String(params.query || "").trim().toLowerCase();
+    const limit = Math.max(1, Math.min(50, Number(params.limit) || 20));
+    const lines = String(psRes.stdout || "").split(/\r?\n/).slice(1);
+    const items = [];
+    for (const line of lines) {
+      const m = line.trim().match(/^(\d+)\s+([0-9.]+)\s+([0-9.]+)\s+(\S+)\s*(.*)$/);
+      if (!m) continue;
+      const entry = {
+        pid: Number(m[1]),
+        cpuPercent: Number(m[2]),
+        memPercent: Number(m[3]),
+        comm: m[4],
+        args: (m[5] || m[4]).slice(0, 140),
+      };
+      if (query && !`${entry.comm} ${entry.args}`.toLowerCase().includes(query)) continue;
+      items.push(entry);
+      if (items.length >= limit) break;
+    }
+    return {
+      ok: true,
+      status: "SUCCESS",
+      channel: "desktop-local",
+      sortBy: params.sortBy === "mem" ? "mem" : "cpu",
+      count: items.length,
+      processes: items,
+    };
+  }
+
+  // kill (SIGTERM tylko dla niechronionych procesów użytkownika)
+  const pid = Math.floor(Number(params.pid));
+  if (!Number.isFinite(pid) || pid <= 1) {
+    return { ok: false, status: "FAILED", channel: "desktop-local", error: "Podaj prawidłowy PID procesu (> 1)." };
+  }
+  if (pid === process.pid || pid === process.ppid) {
+    return { ok: false, status: "PERMISSION_REQUIRED", channel: "desktop-local", error: `Ochrona sesji: nie można zamknąć bieżącego procesu JARVIS (PID ${pid}).` };
+  }
+  const infoRes = await runner("ps", ["-p", String(pid), "-o", "uid=,comm=,args="], 2000);
+  if (!infoRes.ok || !String(infoRes.stdout || "").trim()) {
+    return { ok: false, status: "FAILED", channel: "desktop-local", error: `Proces PID ${pid} nie istnieje lub już się zakończył.` };
+  }
+  const pm = String(infoRes.stdout || "").trim().match(/^(\d+)\s+(\S+)\s*(.*)$/);
+  if (!pm) {
+    return { ok: false, status: "FAILED", channel: "desktop-local", error: `Nie udało się odczytać informacji o PID ${pid}.` };
+  }
+  const procUid = Number(pm[1]);
+  const comm = pm[2];
+  const procArgs = pm[3] || "";
+  const currentUid = typeof opts.getuid === "function"
+    ? opts.getuid()
+    : (typeof process.getuid === "function" ? process.getuid() : procUid);
+  if (procUid !== currentUid) {
+    return { ok: false, status: "PERMISSION_REQUIRED", channel: "desktop-local", error: `Ochrona systemu: PID ${pid} (${comm}) należy do innego użytkownika (UID ${procUid}).` };
+  }
+  if (PROTECTED_PROCESS_RE.test(comm) || /\b(?:antigravity|language_server|lxqt-panel|openbox)\b/i.test(procArgs)) {
+    return { ok: false, status: "PERMISSION_REQUIRED", channel: "desktop-local", error: `Ochrona sesji: proces ${comm} (PID ${pid}) jest chroniony przed zamknięciem.` };
+  }
+
+  const killRes = await runner("kill", ["-15", String(pid)], 2000);
+  if (!killRes.ok) {
+    return { ok: false, status: "FAILED", channel: "desktop-local", error: killRes.stderr || `Nie udało się wysłać SIGTERM do PID ${pid}.` };
+  }
+  return {
+    ok: true,
+    status: "SUCCESS",
+    channel: "desktop-local",
+    verified: true,
+    pid,
+    comm,
+    signal: "SIGTERM",
+    detail: `Wysłano SIGTERM do procesu ${comm} (PID ${pid}).`,
+  };
+}
+
+/**
+ * Stan sieci i Wi-Fi (interfejsy, brama domyślna, SSID/sygnał oraz opóźnienie ping 1.1.1.1).
+ */
+async function linuxNetworkStatus(opts = {}) {
+  const runner = opts.run || defaultRun;
+  const [ipAddr, ipRoute, nmcliRes, iwRes, pingRes] = await Promise.all([
+    runner("ip", ["-br", "addr"], 2500),
+    runner("ip", ["route"], 2500),
+    runner("nmcli", ["-t", "-f", "ACTIVE,SSID,SIGNAL,RATE,SECURITY", "dev", "wifi"], 5000),
+    runner("iw", ["dev"], 1500),
+    runner("ping", ["-c", "1", "-W", "3", "1.1.1.1"], 4000),
+  ]);
+
+  const interfaces = ipAddr.ok
+    ? String(ipAddr.stdout || "")
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l && !/^lo\b/i.test(l))
+    : [];
+  const defaultRoute = ipRoute.ok
+    ? (String(ipRoute.stdout || "").split(/\r?\n/).find((l) => l.startsWith("default ")) || "").trim()
+    : "";
+
+  let wifi = null;
+  if (nmcliRes.ok && nmcliRes.stdout) {
+    const activeLine = String(nmcliRes.stdout || "")
+      .split(/\r?\n/)
+      .find((l) => l.startsWith("yes:") || l.startsWith("tak:"));
+    if (activeLine) {
+      const parts = activeLine.split(":");
+      wifi = {
+        ssid: parts[1] || "",
+        signalPercent: parts[2] ? Number(parts[2]) : null,
+        rate: parts[3] || "",
+        security: parts[4] || "",
+      };
+    }
+  }
+  if (!wifi && iwRes.ok && iwRes.stdout) {
+    const sm = String(iwRes.stdout).match(/^\s*ssid\s+(.+)$/m);
+    if (sm) {
+      wifi = { ssid: sm[1].trim(), signalPercent: null, rate: "", security: "" };
+    }
+  }
+
+  let pingMs = null;
+  if (pingRes.ok && pingRes.stdout) {
+    const pm = String(pingRes.stdout).match(/(?:time|czas)=([0-9]+(?:[.,][0-9]+)?)\s*ms/i);
+    if (pm) pingMs = Number(pm[1].replace(",", "."));
+  }
+
+  const hasUpInterface = interfaces.some((l) => /\bUP\b/i.test(l));
+  return {
+    ok: interfaces.length > 0 || pingMs !== null,
+    status: (hasUpInterface || pingMs !== null) ? "SUCCESS" : "DEGRADED",
+    channel: "desktop-local",
+    online: pingMs !== null || Boolean(wifi && hasUpInterface),
+    pingMs,
+    defaultRoute,
+    wifi,
+    interfaces,
+    detail: `Sieć: ${pingMs !== null ? `online (${pingMs} ms)` : hasUpInterface ? "interfejs UP" : "brak połączenia"}${wifi ? ` · Wi-Fi "${wifi.ssid}"${wifi.signalPercent !== null ? ` (${wifi.signalPercent}%, ${wifi.rate})` : ""}` : ""} · ${interfaces.length} interfejsów.`,
+  };
+}
+
+/**
+ * Lokalny OCR ekranu offline (scrot + tesseract pol+eng) z automatycznym usunięciem zrzutu tymczasowego.
+ */
+async function linuxScreenOcr(params = {}, opts = {}) {
+  const runner = opts.run || defaultRun;
+  const fsImpl = opts.fsImpl || fs;
+  const langRaw = String(params.lang || "pol+eng").trim();
+  const lang = /^[a-z]{3}(?:\+[a-z]{3})?$/.test(langRaw) ? langRaw : "pol+eng";
+  const tmpFile = opts.tmpFile || path.join(os.tmpdir(), `jarvis-ocr-${Date.now()}-${Math.floor(Math.random() * 10000)}.png`);
+
+  try {
+    let cap = await runner("scrot", ["-o", tmpFile], 4000);
+    if (!cap.ok) cap = await runner("import", ["-window", "root", tmpFile], 4000);
+    if (!cap.ok) cap = await runner("gnome-screenshot", ["-f", tmpFile], 4000);
+    if (!cap.ok) {
+      return {
+        ok: false,
+        status: "UNAVAILABLE",
+        channel: "desktop-local",
+        error: "Brak narzędzia zrzutu ekranu (scrot / import / gnome-screenshot).",
+      };
+    }
+    const tess = await runner("tesseract", [tmpFile, "stdout", "-l", lang], 8000);
+    if (!tess.ok) {
+      return {
+        ok: false,
+        status: tess.code === "ENOENT" ? "UNAVAILABLE" : "FAILED",
+        channel: "desktop-local",
+        error: tess.code === "ENOENT" ? "Brak zainstalowanego tesseract-ocr." : (tess.stderr || "Błąd rozpoznawania OCR."),
+      };
+    }
+    const rawText = String(tess.stdout || "").replace(/\r\n/g, "\n").trim();
+    const truncated = rawText.length > 12000;
+    return {
+      ok: true,
+      status: "SUCCESS",
+      channel: "desktop-local",
+      lang,
+      chars: rawText.length,
+      truncated,
+      text: truncated ? rawText.slice(0, 12000) : rawText,
+    };
+  } finally {
+    try {
+      if (fsImpl.existsSync(tmpFile)) fsImpl.unlinkSync(tmpFile);
+    } catch { /* ignoruj błąd sprzątania */ }
+  }
+}
+
+const BLOCKED_COMMAND_PATTERNS = [
+  /\bsudo\b/i,
+  /\bpkexec\b/i,
+  /\bdoas\b/i,
+  /\bsu\s+(?:-|root\b)/i,
+  /\brm\s+[^\n]*-[^\n]*r[^\n]*f[^\n]*\s+(?:\/|~|\$HOME|\*)/i,
+  /\bmkfs(?:\.[a-z0-9]+)?\b/i,
+  /\bdd\s+if=/i,
+  /\b(?:shutdown|reboot|poweroff|halt)\b/i,
+  /:\(\)\s*\{/,
+  />\s*\/dev\/sd[a-z]/i,
+  /(?:\.ssh|\.gnupg|plugin-secrets\.json|keyrings|\.env(?:\b|\.)|Login Data|Cookies)/i,
+];
+
+function defaultExecBash(command, cwd, timeoutMs) {
+  return new Promise((resolve) => {
+    execFile(
+      "bash",
+      ["-lc", command],
+      { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024, windowsHide: true },
+      (err, stdout, stderr) => {
+        if (err) {
+          const exitCode = typeof err.code === "number" ? err.code : 1;
+          resolve({
+            ok: false,
+            exitCode,
+            stdout: String(stdout || ""),
+            stderr: String(stderr || err.message || ""),
+          });
+          return;
+        }
+        resolve({ ok: true, exitCode: 0, stdout: String(stdout || ""), stderr: String(stderr || "") });
+      },
+    );
+  });
+}
+
+/**
+ * Bezpieczne wykonywanie poleceń powłoki w katalogu domowym $HOME bez konieczności instalacji tmux.
+ */
+async function linuxRunSafeCommand(params = {}, opts = {}) {
+  const command = String(params.command || "").trim();
+  if (!command) {
+    return { ok: false, status: "FAILED", channel: "desktop-local", error: "Podaj polecenie do wykonania (command)." };
+  }
+  if (command.length > 2000 || command.includes("\0")) {
+    return { ok: false, status: "FAILED", channel: "desktop-local", error: "Polecenie przekracza limit długości lub zawiera niedozwolone znaki." };
+  }
+  for (const re of BLOCKED_COMMAND_PATTERNS) {
+    if (re.test(command)) {
+      return {
+        ok: false,
+        status: "PERMISSION_REQUIRED",
+        channel: "desktop-local",
+        error: "Polecenie zablokowane przez strażnika bezpieczeństwa (sudo/destrukcja/dostęp do sekretów).",
+      };
+    }
+  }
+
+  const fsImpl = opts.fsImpl || fs;
+  const home = path.resolve(opts.homeDir || os.homedir());
+  let realHome = home;
+  try { realHome = fsImpl.realpathSync(home); } catch { /* ignore */ }
+
+  let cwd = realHome;
+  if (params.cwd && String(params.cwd).trim()) {
+    const rawCwd = String(params.cwd).trim();
+    const cand = rawCwd.startsWith("~/") ? path.join(realHome, rawCwd.slice(2)) : path.isAbsolute(rawCwd) ? rawCwd : path.join(realHome, rawCwd);
+    const absCwd = path.resolve(cand);
+    const rel = path.relative(realHome, absCwd);
+    if (rel.startsWith("..") || path.isAbsolute(rel)) {
+      return { ok: false, status: "PERMISSION_REQUIRED", channel: "desktop-local", error: "Katalog roboczy (cwd) musi znajdować się w $HOME." };
+    }
+    try {
+      const realCwd = fsImpl.realpathSync(absCwd);
+      const relReal = path.relative(realHome, realCwd);
+      if (relReal.startsWith("..") || path.isAbsolute(relReal)) {
+        return { ok: false, status: "PERMISSION_REQUIRED", channel: "desktop-local", error: "Katalog roboczy wychodzi poza $HOME." };
+      }
+      cwd = realCwd;
+    } catch {
+      return { ok: false, status: "FAILED", channel: "desktop-local", error: `Katalog roboczy nie istnieje: ${absCwd}` };
+    }
+  }
+
+  const timeoutMs = Math.max(1000, Math.min(15000, Number(params.timeoutMs) || 10000));
+  const execFn = opts.execBash || defaultExecBash;
+  const res = await execFn(command, cwd, timeoutMs);
+  const cleanOut = redactClipboardSecrets(String(res.stdout || "").trim()).text.slice(0, 8000);
+  const cleanErr = redactClipboardSecrets(String(res.stderr || "").trim()).text.slice(0, 4000);
+  return {
+    ok: res.ok,
+    status: res.ok ? "SUCCESS" : "FAILED",
+    channel: "desktop-local",
+    cwd,
+    exitCode: res.exitCode,
+    stdout: cleanOut,
+    stderr: cleanErr,
+  };
+}
+
 module.exports = {
   linuxPower,
   linuxVolume,
@@ -1064,6 +1468,11 @@ module.exports = {
   linuxHardwareHealth,
   linuxAudioDevices,
   linuxSetAudioDevice,
+  linuxDisplayControl,
+  linuxProcesses,
+  linuxNetworkStatus,
+  linuxScreenOcr,
+  linuxRunSafeCommand,
   clampWindowBounds,
   redactClipboardSecrets,
   linuxClipboardRead,

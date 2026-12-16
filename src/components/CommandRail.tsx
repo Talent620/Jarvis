@@ -1,6 +1,7 @@
 import {
   Activity,
   Blocks,
+  Briefcase,
   CheckSquare,
   Cpu,
   Crosshair,
@@ -332,6 +333,21 @@ export default function CommandRail({
         >
           <Wallet size={17} strokeWidth={1.85} aria-hidden="true" />
           {!collapsed && <span className="cmd-rail-label">Finanse</span>}
+        </button>
+
+        <button
+          type="button"
+          className={`cmd-rail-item${activeScreen === "impuls" ? " on" : ""}`}
+          onClick={() => onOpenScreen("impuls")}
+          title="ImPULS Finanse | Akademia — Centrum zarządzania stroną A–Z"
+        >
+          <Briefcase size={17} strokeWidth={1.85} aria-hidden="true" />
+          {!collapsed && (
+            <>
+              <span className="cmd-rail-label">ImPULS CMS</span>
+              <span className="cmd-rail-badge is-accent">A–Z</span>
+            </>
+          )}
         </button>
 
         <button

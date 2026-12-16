@@ -95,6 +95,94 @@ export interface JarvisDesktop {
     truncated?: boolean;
     error?: string;
   }>;
+  listInstalledApps?(payload?: { query?: string; limit?: number }): Promise<{
+    ok: boolean;
+    status?: string;
+    totalCount?: number;
+    truncated?: boolean;
+    apps?: Array<{ id: string; name: string; genericName?: string; command: string; desktopFile: string }>;
+    error?: string;
+  }>;
+  readLocalFile?(payload: { path: string; maxBytes?: number }): Promise<{
+    ok: boolean;
+    status?: string;
+    path?: string;
+    relPath?: string;
+    size?: number;
+    truncated?: boolean;
+    content?: string;
+    error?: string;
+  }>;
+  writeLocalFile?(payload: { path: string; content: string; mode?: "overwrite" | "append" | "create_only" }): Promise<{
+    ok: boolean;
+    status?: string;
+    verified?: boolean;
+    path?: string;
+    relPath?: string;
+    bytes?: number;
+    detail?: string;
+    error?: string;
+  }>;
+  manageLocalPath?(payload: { action: "mkdir" | "copy" | "move" | "rename" | "trash"; path?: string; source?: string; destination?: string }): Promise<{
+    ok: boolean;
+    status?: string;
+    verified?: boolean;
+    action?: string;
+    detail?: string;
+    error?: string;
+  }>;
+  displayControl?(payload: { action: "status" | "set_brightness" | "night_on" | "night_off" | "reset"; percent?: number; output?: string }): Promise<{
+    ok: boolean;
+    status?: string;
+    verified?: boolean;
+    output?: string;
+    brightnessPercent?: number | null;
+    gamma?: string | null;
+    detail?: string;
+    error?: string;
+  }>;
+  manageProcesses?(payload: { action: "list" | "kill"; query?: string; sortBy?: "cpu" | "mem"; limit?: number; pid?: number }): Promise<{
+    ok: boolean;
+    status?: string;
+    processes?: Array<{ pid: number; cpuPercent: number; memPercent: number; comm: string; args: string }>;
+    detail?: string;
+    error?: string;
+  }>;
+  networkStatus?(): Promise<{
+    ok: boolean;
+    status?: string;
+    online?: boolean;
+    pingMs?: number | null;
+    defaultRoute?: string;
+    wifi?: { ssid: string; signalPercent: number | null; rate: string; security: string } | null;
+    interfaces?: string[];
+    detail?: string;
+    error?: string;
+  }>;
+  screenOcr?(payload?: { lang?: string }): Promise<{
+    ok: boolean;
+    status?: string;
+    lang?: string;
+    chars?: number;
+    truncated?: boolean;
+    text?: string;
+    error?: string;
+  }>;
+  runSafeCommand?(payload: { command: string; cwd?: string; timeoutMs?: number }): Promise<{
+    ok: boolean;
+    status?: string;
+    cwd?: string;
+    exitCode?: number;
+    stdout?: string;
+    stderr?: string;
+    error?: string;
+  }>;
+  impulsAudit?(payload?: { baseUrl?: string; checkAllProducts?: boolean }): Promise<any>;
+  impulsSaveCreds?(payload: { baseUrl?: string; adminEmail?: string; adminPassword?: string; githubPat?: string; sshKeyPath?: string; localRepoPath?: string }): Promise<any>;
+  impulsCredsStatus?(): Promise<any>;
+  impulsAdminRequest?(payload: { baseUrl?: string; path: string; method?: string; body?: unknown; email?: string; password?: string; requireAuth?: boolean }): Promise<any>;
+  impulsOpsStatus?(): Promise<any>;
+  impulsOpsRun?(payload: { action: "status" | "git_pull_ai_studio" | "ssh_health" | "ssh_sqlite_wal_backup" }): Promise<any>;
   media(action: string): Promise<string>;
   screenshot(): Promise<string>;
   notify(title: string, body: string): Promise<string>;
@@ -979,6 +1067,81 @@ export async function switchAudioDevice(kind: "sink" | "source" | "output" | "in
     return `${tag} Przełączono ${r.kind === "source" ? "mikrofon" : "wyjście audio"} na: ${r.selected?.name || r.currentDefault || target}.`;
   }
   return `[${r.status || "FAILED"}][desktop-local] ${r.detail || r.error || "Nie udało się przełączyć urządzenia audio."}`;
+}
+
+export async function listInstalledAppsOnPc(query?: string, limit = 60): Promise<string> {
+  const d = desktop();
+  if (!d?.listInstalledApps) return NOT_DESKTOP;
+  const r = await d.listInstalledApps({ query, limit }).catch((e) => ({ ok: false, error: String(e) } as any));
+  if (!r.ok) return `[${r.status || "FAILED"}][desktop-local] ${r.error || "Nie udało się odczytać aplikacji .desktop."}`;
+  const list = (r.apps || []).map((a: any) => `${a.name} (${a.id} -> ${a.command})`).join(", ");
+  return `[SUCCESS][desktop-local] Zainstalowane aplikacje (${r.totalCount ?? 0}${r.truncated ? ", pokazano fragment" : ""}): ${list || "brak dopasowań"}`;
+}
+
+export async function readLocalFileOnPc(pathArg: string, maxBytes?: number): Promise<string> {
+  const d = desktop();
+  if (!d?.readLocalFile) return NOT_DESKTOP;
+  const r = await d.readLocalFile({ path: pathArg, maxBytes }).catch((e) => ({ ok: false, error: String(e) } as any));
+  if (!r.ok) return `[${r.status || "FAILED"}][desktop-local] ${r.error || "Nie udało się odczytać pliku."}`;
+  return `[SUCCESS][desktop-local] Plik ${r.relPath} (${r.size} B${r.truncated ? ", obcięto" : ""}):\n${r.content || ""}`;
+}
+
+export async function writeLocalFileOnPc(pathArg: string, content: string, mode: "overwrite" | "append" | "create_only" = "overwrite"): Promise<string> {
+  const d = desktop();
+  if (!d?.writeLocalFile) return NOT_DESKTOP;
+  const r = await d.writeLocalFile({ path: pathArg, content, mode }).catch((e) => ({ ok: false, error: String(e) } as any));
+  if (!r.ok) return `[${r.status || "FAILED"}][desktop-local] ${r.error || "Nie udało się zapisać pliku."}`;
+  return `[SUCCESS][desktop-local] ${r.detail || `Zapisano ${r.relPath}`}`;
+}
+
+export async function manageLocalPathOnPc(action: "mkdir" | "copy" | "move" | "rename" | "trash", pathArg: string, destination?: string): Promise<string> {
+  const d = desktop();
+  if (!d?.manageLocalPath) return NOT_DESKTOP;
+  const r = await d.manageLocalPath({ action, path: pathArg, destination }).catch((e) => ({ ok: false, error: String(e) } as any));
+  if (!r.ok) return `[${r.status || "FAILED"}][desktop-local] ${r.error || "Operacja na ścieżce nie powiodła się."}`;
+  return `[SUCCESS][desktop-local] ${r.detail || `Wykonano ${action}`}`;
+}
+
+export async function controlDisplayOnPc(action: "status" | "set_brightness" | "night_on" | "night_off" | "reset", percent?: number, output?: string): Promise<string> {
+  const d = desktop();
+  if (!d?.displayControl) return NOT_DESKTOP;
+  const r = await d.displayControl({ action, percent, output }).catch((e) => ({ ok: false, error: String(e) } as any));
+  if (!r.ok) return `[${r.status || "FAILED"}][desktop-local] ${r.error || "Błąd sterowania ekranem."}`;
+  return `[SUCCESS][desktop-local] ${r.detail || "Zaktualizowano ekran."}`;
+}
+
+export async function manageProcessesOnPc(action: "list" | "kill", opts?: { query?: string; sortBy?: "cpu" | "mem"; limit?: number; pid?: number }): Promise<string> {
+  const d = desktop();
+  if (!d?.manageProcesses) return NOT_DESKTOP;
+  const r = await d.manageProcesses({ action, ...(opts || {}) }).catch((e) => ({ ok: false, error: String(e) } as any));
+  if (!r.ok) return `[${r.status || "FAILED"}][desktop-local] ${r.error || "Błąd operacji na procesach."}`;
+  if (action === "kill") return `[SUCCESS][desktop-local] ${r.detail || "Zakończono proces."}`;
+  const lines = (r.processes || []).map((p: any) => `PID ${p.pid}: ${p.comm} (CPU ${p.cpuPercent}%, RAM ${p.memPercent}%) — ${p.args}`);
+  return `[SUCCESS][desktop-local] Procesy (${r.count || lines.length}):\n${lines.join("\n")}`;
+}
+
+export async function getNetworkStatusOnPc(): Promise<string> {
+  const d = desktop();
+  if (!d?.networkStatus) return NOT_DESKTOP;
+  const r = await d.networkStatus().catch((e) => ({ ok: false, error: String(e) } as any));
+  if (!r.ok) return `[${r.status || "FAILED"}][desktop-local] ${r.error || "Nie udało się pobrać stanu sieci."}`;
+  return `[SUCCESS][desktop-local] ${r.detail || "Sieć aktywna"}\nInterfejsy: ${(r.interfaces || []).join(" | ")}`;
+}
+
+export async function screenOcrOnPc(lang = "pol+eng"): Promise<string> {
+  const d = desktop();
+  if (!d?.screenOcr) return NOT_DESKTOP;
+  const r = await d.screenOcr({ lang }).catch((e) => ({ ok: false, error: String(e) } as any));
+  if (!r.ok) return `[${r.status || "FAILED"}][desktop-local] ${r.error || "Błąd OCR ekranu."}`;
+  return `[SUCCESS][desktop-local] OCR (${r.lang}, ${r.chars} znaków${r.truncated ? ", obcięto" : ""}):\n${r.text || "(brak tekstu na ekranie)"}`;
+}
+
+export async function runSafeCommandOnPc(command: string, cwd?: string, timeoutMs?: number): Promise<string> {
+  const d = desktop();
+  if (!d?.runSafeCommand) return NOT_DESKTOP;
+  const r = await d.runSafeCommand({ command, cwd, timeoutMs }).catch((e) => ({ ok: false, error: String(e) } as any));
+  if (!r.ok) return `[${r.status || "FAILED"}][desktop-local] ${r.error || r.stderr || `Kod wyjścia ${r.exitCode}`}`;
+  return `[SUCCESS][desktop-local] exit=0 (cwd=${r.cwd}):\n${r.stdout || "(brak wyjścia)"}${r.stderr ? `\nstderr: ${r.stderr}` : ""}`;
 }
 
 export async function diagnoseDesktopOnPc(): Promise<{ ok: boolean; report?: DesktopDoctorReport; message: string; spokenText: string }> {
