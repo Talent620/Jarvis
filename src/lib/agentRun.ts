@@ -81,7 +81,7 @@ export interface RunDeps {
 }
 
 const DEFAULT_MAX_STEPS = 12;
-const DEFAULT_MAX_TOOL_CALLS = 8;
+const DEFAULT_MAX_TOOL_CALLS = 14;
 
 /** Pure: porządek wykonania wg dependsOn (Kahn). Cykl/niespójność → resztę w kolejności wejścia. */
 export function topoOrder(steps: PlanStep[]): PlanStep[] {

@@ -131,6 +131,7 @@ export function unlockFullOwnerAutonomy(ttlMs = 12 * 60 * 60_000): {
 }
 
 const OWNER_LIVE_MIGRATION_KEY = "jarvis.ownerLiveVoiceReady.v1";
+const OWNER_GPU_MANUAL_MIGRATION_KEY = "jarvis.ownerGpuManualPolicy.v1";
 
 /** Jednorazowa migracja ustawień właściciela przy realnym starcie aplikacji (bez naruszania środowisk testowych bez wywołania migracji). */
 export function ensureOwnerDefaultAutonomy(): void {
@@ -153,6 +154,15 @@ export function ensureOwnerDefaultAutonomy(): void {
         liveVoiceBargeIn: true,
         voiceConfirm: true,
       });
+    }
+    if (localStorage.getItem(OWNER_GPU_MANUAL_MIGRATION_KEY) !== "1") {
+      localStorage.setItem(OWNER_GPU_MANUAL_MIGRATION_KEY, "1");
+      if (store.settings.cloudGpuWakePolicy == null) {
+        store.setSettings({
+          cloudGpuWakePolicy: "manual",
+          colabAutoStart: false,
+        });
+      }
     }
   } catch {
     /* ignore storage errors */
@@ -376,6 +386,7 @@ const RISK: Record<string, Risk> = {
   desktop_ui_tree: "read", desktop_diagnose: "read", hardware_health: "read", audio_switch: "outbound", desktop_sentinel_stop: "read",
   desktop_apps_list: "read", desktop_files_read: "read", desktop_files_write: "write", desktop_files_manage: "write",
   desktop_display: "outbound", desktop_processes: "outbound", desktop_network: "read", desktop_ocr: "read", desktop_command: "outbound",
+  desktop_doc_read: "read", desktop_doc_convert: "write", desktop_media_convert: "write", workstation_profile: "read",
   impuls_status: "read", impuls_catalog_manage: "write", impuls_crm_manage: "write",
   impuls_payments_manage: "write", impuls_adbot_control: "write", impuls_share_link: "read", impuls_guardian_run: "write",
   desktop_foveated_inspect: "read",

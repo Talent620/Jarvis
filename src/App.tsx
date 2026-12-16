@@ -77,10 +77,16 @@ import {
   syncKeysFromGoogleAccount,
   type ColabAutoState,
 } from "./lib/colabAutoLauncher";
+import { executeMultiStepGoal, type MultiStepRunSnapshot } from "./lib/multiStepEngine";
 import {
   connectModalFromInput,
+  getCloudGpuWakePolicy,
   getModalStatus,
+  isCloudGpuAutoWakeAllowed,
+  isModalServerlessUrl,
   resumeModalWakeIfNeeded,
+  setCloudGpuWakePolicy,
+  startModalWakeInBackground,
   subscribeModalStatus,
   type ModalRuntimeStatus,
 } from "./lib/modalControl";
@@ -731,9 +737,9 @@ export default function App() {
       .finally(() => setAutopilotBadge(computeAutopilotBadge()));
 
     const runLiveSyncAndAutoDiscover = () => {
-      // Jeśli użytkownik wyszedł z aplikacji podczas budzenia Modal 72B albo Colab GPU,
-      // po powrocie automatycznie wznawiamy ładowanie bez utraty postępu i bez klikania!
-      const resumedModal = resumeModalWakeIfNeeded();
+      // Wznowienie przerwanej sesji Modal/Colab na starcie WYŁĄCZNIE gdy polityka GPU zezwala na autostart ("auto")
+      const allowAutoGpuBoot = isCloudGpuAutoWakeAllowed("boot", store.settings);
+      const resumedModal = allowAutoGpuBoot ? resumeModalWakeIfNeeded() : null;
       if (resumedModal) {
         void resumedModal.then((st) => {
           if (st.state === "online") {
@@ -743,7 +749,7 @@ export default function App() {
           }
         });
       }
-      const resumedColab = resumeColabBootIfNeeded();
+      const resumedColab = allowAutoGpuBoot ? resumeColabBootIfNeeded() : null;
       if (resumedColab) {
         void resumedColab.then((res) => {
           if (res.ok && !res.alreadyOnline) {
@@ -759,7 +765,7 @@ export default function App() {
       if (isColabConfigured() && !busyRef.current) {
         void checkActiveColabHealth(8000, { silent: true });
       }
-      // Autonomiczne auto-dodawanie Colaba (zero klików: ze schowka po powrocie z Colab LUB z Ubuntu :3230!)
+      // Autonomiczne wykrywanie Colaba (nie przełącza na siłę, gdy polityka = manual)
       void tryAutonomousColabDiscovery().then((disc) => {
         if (disc.connected && disc.outcome?.ok) {
           setClipColabCode("");
@@ -808,7 +814,7 @@ export default function App() {
         }
       });
     }
-    if (store.settings.colabAutoStart) {
+    if (store.settings.colabAutoStart && isCloudGpuAutoWakeAllowed("boot", store.settings)) {
       void maybeAutoStartColabInBackground("app-open").then((res) => {
         if (res?.ok && !res.alreadyOnline) {
           toast(`🚀 Colab uruchomiony automatycznie: ${res.message}`);
@@ -1087,7 +1093,10 @@ export default function App() {
   const genAbortRef = useRef<AbortController | null>(null);
 
   // --- Wysłanie polecenia do JARVIS-a (agentowa pętla) ---
-  const handleSend = async (text: string, opts?: { council?: boolean; research?: boolean; historyLimit?: number }) => {
+  const handleSend = async (
+    text: string,
+    opts?: { council?: boolean; research?: boolean; multiStep?: boolean; historyLimit?: number },
+  ) => {
     setInterim("");
     stopSpeaking();
     buzz(14); // subtelna haptyka przy wysłaniu
@@ -1384,6 +1393,83 @@ export default function App() {
     let cancelStreamFlush = () => {};
 
     try {
+      // Tryb wieloetapowy (⚡ Plan lub prefiks `plan:` / `wieloetapowo:`) — rozbicie na kroki z narzędziami, dowodami i auto-korektą.
+      const isMultiStep =
+        !image &&
+        !opts?.council &&
+        (Boolean(opts?.multiStep) || /^(?:plan|wieloetapowo)\s*:\s*/i.test(text));
+      if (isMultiStep) {
+        const cleanGoal = text.replace(/^(?:plan|wieloetapowo)\s*:\s*/i, "").trim() || text;
+        const msId = uid();
+        setLiveId(msId);
+        setCouncilStep("⚡ Planuję etapy i przygotowuję narzędzia…");
+        setMessages((m) => [
+          ...m,
+          {
+            id: msId,
+            role: "assistant",
+            text: "⚡ Układam plan wieloetapowy i uruchamiam wykonanie…",
+            streamed: true,
+            createdAt: Date.now(),
+          },
+        ]);
+        try {
+          const finalSnap = await executeMultiStepGoal(cleanGoal, {
+            signal: genCtrl.signal,
+            allowTools: true,
+            maxSteps: 7,
+            onUpdate: (snap: MultiStepRunSnapshot) => {
+              if (!isCurrent(genToken)) return;
+              const activeStep = snap.steps.find((s) => s.status === "running");
+              if (activeStep) {
+                setCouncilStep(`⚡ Krok ${activeStep.index}/${snap.steps.length}: ${activeStep.title.slice(0, 48)}…`);
+              } else if (snap.phase === "reflecting") {
+                setCouncilStep("🔁 Auto-korekta kroku — próbuję alternatywnej ścieżki…");
+              } else if (snap.phase === "synthesizing") {
+                setCouncilStep("📝 Składam zweryfikowany raport końcowy…");
+              }
+              setMessages((m) =>
+                m.map((x) => (x.id === msId ? { ...x, multiStepRun: snap } : x)),
+              );
+            },
+          });
+          if (!isCurrent(genToken)) return;
+          markBrainVerifiedSuccess();
+          const allTools: string[] = [];
+          for (const st of finalSnap.steps) {
+            for (const tl of st.toolsUsed) {
+              if (allTools.indexOf(tl) < 0) allTools.push(tl);
+            }
+          }
+          const finalText = finalSnap.finalReport || "Zakończono plan wieloetapowy.";
+          setMessages((m) =>
+            m.map((x) =>
+              x.id === msId
+                ? {
+                    ...x,
+                    text: finalText,
+                    tools: allTools.length ? allTools : ["multi_step_engine"],
+                    multiStepRun: finalSnap,
+                  }
+                : x,
+            ),
+          );
+          if (store.settings.speak) {
+            setOrb("speaking");
+            const firstLines = finalText
+              .split(/\r?\n/)
+              .filter((ln) => ln.trim() && !ln.trim().startsWith("#"))
+              .slice(0, 3)
+              .join(" ")
+              .slice(0, 320);
+            if (firstLines) await speak(firstLines, store.settings);
+          }
+        } finally {
+          setCouncilStep(null);
+        }
+        return;
+      }
+
       // Okno kontekstu: czysty dialog (bez komunikatów systemowych), domyślnie ostatnie 30
       // wiadomości (lub mniej przy akcji „Skróć kontekst i ponów" bez kasowania historii czatu).
       const ctxLimit = Math.max(2, Math.min(30, opts?.historyLimit || 30));
@@ -2307,11 +2393,17 @@ export default function App() {
             : brainSummary.isColab && brainSummary.dot === "off"
               ? "brain-status-pill is-colab-off"
               : "brain-status-pill";
+        const gpuPolicy = getCloudGpuWakePolicy(settings);
+        const hasCloudGpuConfigured =
+          isColabConfigured(settings) ||
+          (isModalServerlessUrl(settings.modalUrl) && Boolean(primaryKey("modal")));
+        const gpuPolicyShort =
+          gpuPolicy === "manual" ? "GPU: Ręcznie" : gpuPolicy === "heavy_only" ? "GPU: Ciężkie" : "GPU: Auto";
         return (
           <>
             <div className="topbar">
               <div className="brand">
-                {brand()}
+                <span className="brand-wordmark">{brand()}</span>
                 <button
                   type="button"
                   className={pillClass}
@@ -2323,7 +2415,7 @@ export default function App() {
                       void fetchColabModelCatalog(4500).then(setColabCatalog);
                     }
                   }}
-                  title={`${brainSummary.statusLabel} — kliknij, aby wybrać model lub połączyć Modal/Colab 1 kliknięciem`}
+                  title={`${brainSummary.statusLabel} — kliknij, aby wybrać model lub ustawić politykę GPU`}
                   aria-expanded={showBrainPopover}
                   aria-label={`Aktywny mózg: ${brainSummary.shortText}`}
                 >
@@ -2338,6 +2430,9 @@ export default function App() {
                           : `${brainSummary.shortText}${brainSummary.uncensored ? " 🔓" : ""}${brainSummary.isColab && colabStatus.state === "online" ? ` · ⚡ CU ${colabUsage.remainingPoolCu ?? "?"}` : ""}`}
                     {proj ? ` · ${proj.name}` : ""}
                   </span>
+                  {hasCloudGpuConfigured && !isColabBooting && !isModalWaking && (
+                    <span className={`gpu-policy-pill is-${gpuPolicy}`}>{gpuPolicyShort}</span>
+                  )}
                   <span className="brain-status-caret" aria-hidden="true">▾</span>
                 </button>
                 <button
@@ -2645,26 +2740,115 @@ export default function App() {
                     )}
                   </div>
 
-                  {/* 🧠 Wybierz model, który ma odpowiadać (WSZYSTKIE gotowe modele, bez ucinania!) */}
-                  <div className="brain-section-label">🧠 Wybierz, który model odpowiada (1 klik)</div>
-                  <div className="brain-model-chips" style={{ marginBottom: 8 }}>
-                    {listReadyQuickModels().map((q) => (
-                      <button
-                        key={q.id}
-                        type="button"
-                        className={`brain-model-chip ${q.active ? "active" : ""}`}
-                        style={{ minHeight: 44, padding: "6px 11px" }}
-                        title={q.subtitle}
-                        onClick={() => {
-                          toast(applyQuickModelChoice(q));
-                          if (q.kind === "colab") void fetchColabModelCatalog(4500).then(setColabCatalog);
-                          void probeAllConfiguredModelsLive(2800);
-                        }}
-                      >
-                        {q.active ? "✓ " : ""}{q.badge} {q.label}
-                      </button>
-                    ))}
+                  {/* 🖐 Polityka uruchamiania Colab / Modal GPU (koniec niechcianego autostartu!) */}
+                  <div className="brain-section-label">⚡ Polityka uruchamiania Colab / Modal GPU</div>
+                  <div className="gpu-policy-seg" role="group" aria-label="Polityka uruchamiania GPU w chmurze">
+                    <button
+                      type="button"
+                      className={`gpu-policy-btn ${gpuPolicy === "manual" ? "active" : ""}`}
+                      onClick={() => {
+                        setCloudGpuWakePolicy("manual");
+                        toast("🖐 GPU ustawione na RĘCZNIE — Colab i Modal nie odpalą się same przy starcie.");
+                      }}
+                      title="Colab i Modal startują wyłącznie wtedy, gdy sam je uruchomisz"
+                    >
+                      🖐 Ręcznie ($0)
+                    </button>
+                    <button
+                      type="button"
+                      className={`gpu-policy-btn ${gpuPolicy === "heavy_only" ? "active" : ""}`}
+                      onClick={() => {
+                        setCloudGpuWakePolicy("heavy_only");
+                        toast("🧠 GPU na ciężkie zadania — proste pytania obsługuje szybkie AI bez budzenia GPU.");
+                      }}
+                      title="GPU nie odpala się przy starcie; może obudzić się przy ciężkich zadaniach"
+                    >
+                      🧠 Ciężkie
+                    </button>
+                    <button
+                      type="button"
+                      className={`gpu-policy-btn ${gpuPolicy === "auto" ? "active" : ""}`}
+                      onClick={() => {
+                        setCloudGpuWakePolicy("auto");
+                        toast("⚡ GPU w trybie Auto — wybudza się automatycznie w tle.");
+                      }}
+                      title="Automatyczne budzenie Colab / Modal w tle"
+                    >
+                      ⚡ Auto
+                    </button>
                   </div>
+
+                  {/* 🧠 Wybierz model, który ma odpowiadać — pogrupowane wg przeznaczenia */}
+                  {(() => {
+                    const quickModels = listReadyQuickModels();
+                    const groups = [
+                      {
+                        key: "auto",
+                        title: "✨ Auto & Szybkie na co dzień",
+                        items: quickModels.filter((q) => q.category === "auto" || q.category === "fast" || !q.category),
+                      },
+                      {
+                        key: "reasoning",
+                        title: "🧠 Głębokie rozumowanie i Kod",
+                        items: quickModels.filter((q) => q.category === "reasoning"),
+                      },
+                      {
+                        key: "local",
+                        title: "🏠 Lokalne (Ollama / Offline 0 zł)",
+                        items: quickModels.filter((q) => q.category === "local"),
+                      },
+                      {
+                        key: "gpu",
+                        title: `🚀 GPU w chmurze (${gpuPolicy === "manual" ? "na żądanie" : gpuPolicy === "heavy_only" ? "ciężkie" : "auto"})`,
+                        items: quickModels.filter((q) => q.category === "gpu"),
+                      },
+                    ].filter((g) => g.items.length > 0);
+                    return (
+                      <div className="brain-cat-groups" style={{ marginBottom: 8 }}>
+                        {groups.map((grp) => (
+                          <div key={grp.key} className="brain-cat-group">
+                            <div className="brain-cat-label">{grp.title}</div>
+                            <div className="brain-model-chips">
+                              {grp.items.map((q) => (
+                                <button
+                                  key={q.id}
+                                  type="button"
+                                  className={`brain-model-chip ${q.active ? "active" : ""}`}
+                                  style={{ minHeight: 40, padding: "5px 10px" }}
+                                  title={q.subtitle}
+                                  onClick={() => {
+                                    toast(applyQuickModelChoice(q, { wakeGpu: q.kind === "modal" }));
+                                    if (q.kind === "colab") void fetchColabModelCatalog(4500).then(setColabCatalog);
+                                    void probeAllConfiguredModelsLive(2800);
+                                  }}
+                                >
+                                  <span>{q.active ? "✓ " : ""}{q.badge} {q.label}</span>
+                                  {q.metaTag && <span className="brain-chip-tag">{q.metaTag}</span>}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                        {hasCloudGpuConfigured && (
+                          <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
+                            {isModalServerlessUrl(settings.modalUrl) && modalStatus.state !== "online" && (
+                              <button
+                                type="button"
+                                className="btn"
+                                style={{ flex: 1, marginTop: 0, minHeight: 36, fontSize: 11.5 }}
+                                onClick={() => {
+                                  void startModalWakeInBackground();
+                                  toast("⚡ Uruchamiam Modal GPU ręcznie na Twoje żądanie…");
+                                }}
+                              >
+                                ▶ Uruchom Modal GPU teraz
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {/* 🚀 Wybór modelu na żywo na podpiętym Google Colab GPU (hot-swap bez restartu!) */}
                   {brainSummary.isColab && colabStatus.state === "online" && colabCatalog.length > 0 && (
@@ -3686,9 +3870,9 @@ export default function App() {
         lockedReason={readinessSnap.isChatUnlocked ? null : readinessSnap.headline}
       />
 
-      {/* Droga do 100% — pokazywana dopiero gdy mózg AI działa (bez dublowania CTA na ekranie startowym). */}
+      {/* Droga do 100% — pokazywana na pustym ekranie startowym (bez zagracania aktywnej rozmowy). */}
       {(() => {
-        if (completionHidden || !readinessSnap.isChatUnlocked) return null;
+        if (completionHidden || !readinessSnap.isChatUnlocked || messages.length > 0) return null;
         const r = completionReport(store.settings);
         if (!r.next || r.percent >= 100) return null;
         const step = r.next;

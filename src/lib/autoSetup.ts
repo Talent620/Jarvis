@@ -35,6 +35,7 @@ import { extractColabPairingUrl } from "./intents";
 import { parseLivePairingInput, probeJarvisLiveHealth } from "./jarvisLiveClient";
 import { detectOllama, normalizeOllamaUrl, pickLocalModel } from "./privateMode";
 import { desktop, isDesktop } from "./desktop";
+import { getCloudGpuWakePolicy, isCloudGpuAutoWakeAllowed } from "./modalControl";
 import { runAutonomousSelfRepair } from "./selfRepairAgent";
 import { ensureMicPermission } from "./mic";
 import type { ProviderId } from "./providers/types";
@@ -1056,14 +1057,20 @@ export async function selectBestWorkingBrainOneClick(): Promise<OneClickModelSel
   const ollamaItem = working.find((x) => x.kind === "ollama" && x.state === "online");
   const webllmItem = items.find((x) => x.kind === "webllm");
 
-  if (modalItem) {
+  const gpuPolicy = getCloudGpuWakePolicy(store.settings);
+  const preferRunningOrCloudOverSleepingGpu = gpuPolicy !== "auto";
+  const onlineModalItem = modalItem && modalItem.state === "online" ? modalItem : undefined;
+  const sleepingModalItem = modalItem && modalItem.state === "sleeping" ? modalItem : undefined;
+
+  if (onlineModalItem || (!preferRunningOrCloudOverSleepingGpu && sleepingModalItem)) {
+    const chosenModal = onlineModalItem || sleepingModalItem!;
     const modelId =
-      modalItem.modelId ||
+      chosenModal.modelId ||
       (store.settings.provider === "modal" && store.settings.model && store.settings.model !== "auto"
         ? store.settings.model
         : "Qwen/Qwen2.5-72B-Instruct-AWQ");
     store.setSettings({ provider: "modal", model: modelId, freeMode: false, onDeviceOnly: false });
-    if (modalItem.state === "sleeping") {
+    if (chosenModal.state === "sleeping" && isCloudGpuAutoWakeAllowed("readiness", store.settings)) {
       const { startModalWakeInBackground } = await import("./modalControl");
       void startModalWakeInBackground();
     }
@@ -1074,7 +1081,7 @@ export async function selectBestWorkingBrainOneClick(): Promise<OneClickModelSel
       chosenModel: modelId,
       workingCount: working.length,
       brokenCount: broken.length,
-      summary: `✅ Aktywowano najmocniejszy mózg: ⚡ Modal GPU (${shortModelLabel(modelId)})${modalItem.state === "sleeping" ? " — budzę serwer w tle (możesz wyjść z ustawień)" : ` · ${modalItem.latencyMs} ms`}. Działa: ${working.length}/${items.length}.`,
+      summary: `✅ Aktywowano najmocniejszy mózg: ⚡ Modal GPU (${shortModelLabel(modelId)})${chosenModal.state === "sleeping" ? " — budzę serwer w tle (możesz wyjść z ustawień)" : ` · ${chosenModal.latencyMs} ms`}. Działa: ${working.length}/${items.length}.`,
     };
   }
 
@@ -1149,10 +1156,10 @@ export async function selectBestWorkingBrainOneClick(): Promise<OneClickModelSel
     };
   }
 
-  // Jeśli użytkownik ma poświadczenia Google Colab, uruchom Colab autonomicznie w tle bez ręcznego klikania!
+  // Jeśli użytkownik ma poświadczenia Google Colab I wyraźnie zezwolił na tryb Auto GPU — uruchom Colab w tle!
   try {
     const { hasColabApiCredentials, startAndConnectColabAuto } = await import("./colabAutoLauncher");
-    if (hasColabApiCredentials()) {
+    if (hasColabApiCredentials() && isCloudGpuAutoWakeAllowed("boot", store.settings)) {
       store.setSettings({ colabAutoStart: true });
       void startAndConnectColabAuto({
         gpu: store.settings.colabPreferredGpu || "AUTO",

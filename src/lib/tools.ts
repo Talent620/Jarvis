@@ -37,6 +37,7 @@ import {
   listMonitorsOnPc, arrangeWindowsOnPc, DESKTOP_WINDOW_ACTIONS, DESKTOP_WINDOW_LAYOUTS,
   listInstalledAppsOnPc, readLocalFileOnPc, writeLocalFileOnPc, manageLocalPathOnPc,
   controlDisplayOnPc, manageProcessesOnPc, getNetworkStatusOnPc, screenOcrOnPc, runSafeCommandOnPc,
+  readLocalDocOnPc, convertLocalDocOnPc, convertLocalMediaOnPc, getWorkstationProfileOnPc,
   type DesktopWindowAction, type DesktopWindowLayout,
 } from "./desktop";
 import {
@@ -4202,6 +4203,93 @@ const tools: Tool[] = [
     },
     run: async ({ command, cwd, timeoutMs }) =>
       runSafeCommandOnPc(String(command || ""), cwd ? String(cwd) : undefined, timeoutMs ? Number(timeoutMs) : undefined),
+  },
+  {
+    def: {
+      name: "desktop_doc_read",
+      description: "Odczytaj treść lokalnego dokumentu biurowego lub PDF w $HOME (.pdf przez pdftotext, .docx, arkusze .xlsx jako tabela, .csv, .txt, .md, .json). Bezpiecznie ograniczone do $HOME.",
+      input_schema: obj({
+        path: str("Ścieżka do pliku dokumentu w $HOME"),
+        sheet: str("Opcjonalna nazwa arkusza dla plików .xlsx"),
+        maxChars: num("Limit znaków treści (domyślnie 16000)"),
+        maxRows: num("Maksymalna liczba wierszy z .xlsx (domyślnie 120)"),
+      }, ["path"]),
+    },
+    run: async ({ path, sheet, maxChars, maxRows }) =>
+      readLocalDocOnPc({
+        path: String(path || ""),
+        sheet: sheet ? String(sheet) : undefined,
+        maxChars: maxChars ? Number(maxChars) : undefined,
+        maxRows: maxRows ? Number(maxRows) : undefined,
+      }),
+  },
+  {
+    def: {
+      name: "desktop_doc_convert",
+      description: "Przekonwertuj lokalny dokument (.docx/.xlsx/.pptx/.odt → .pdf przez LibreOffice) albo skompresuj/połącz pliki PDF (Ghostscript: outputFormat='pdf_compress' lub 'pdf_merge').",
+      input_schema: obj({
+        inputPath: str("Ścieżka pliku źródłowego w $HOME (dla pojedynczego pliku)"),
+        inputPaths: { type: "array", items: { type: "string" }, description: "Lista plików PDF w $HOME do połączenia (dla pdf_merge)" },
+        outputFormat: { type: "string", enum: ["pdf", "docx", "xlsx", "txt", "html", "pdf_compress", "pdf_merge"], description: "Format wynikowy lub akcja PDF" },
+        outputDir: str("Opcjonalny katalog docelowy w $HOME"),
+        outputPath: str("Opcjonalna pełna ścieżka docelowa w $HOME"),
+        pdfQuality: { type: "string", enum: ["screen", "ebook", "printer", "prepress"], description: "Jakość kompresji PDF (domyślnie ebook)" },
+      }),
+    },
+    run: async ({ inputPath, inputPaths, outputFormat, outputDir, outputPath, pdfQuality }) =>
+      convertLocalDocOnPc({
+        inputPath: inputPath ? String(inputPath) : undefined,
+        inputPaths: Array.isArray(inputPaths) ? inputPaths.map(String) : undefined,
+        outputFormat: outputFormat ? String(outputFormat) : "pdf",
+        outputDir: outputDir ? String(outputDir) : undefined,
+        outputPath: outputPath ? String(outputPath) : undefined,
+        pdfQuality:
+          pdfQuality === "screen" || pdfQuality === "ebook" || pdfQuality === "printer" || pdfQuality === "prepress"
+            ? pdfQuality
+            : undefined,
+      }),
+  },
+  {
+    def: {
+      name: "desktop_media_convert",
+      description: "Przetwarzaj lokalne obrazy i multimedia w $HOME całkowicie offline (ImageMagick: resize/compress/convert_image; FFmpeg: extract_audio/trim/convert_media).",
+      input_schema: obj({
+        inputPath: str("Ścieżka do obrazu/wideo/audio w $HOME"),
+        action: { type: "string", enum: ["resize", "compress", "convert_image", "extract_audio", "trim", "convert_media"], description: "Rodzaj operacji" },
+        outputPath: str("Opcjonalna ścieżka docelowa w $HOME"),
+        width: num("Docelowa szerokość w px (dla resize)"),
+        quality: num("Jakość JPEG/WebP 10–100"),
+        format: str("Docelowe rozszerzenie (np. webp, jpg, png, mp3, mp4)"),
+        startSec: num("Początek przycięcia w sekundach (dla trim)"),
+        durationSec: num("Czas trwania w sekundach (dla trim)"),
+      }, ["inputPath", "action"]),
+    },
+    run: async ({ inputPath, action, outputPath, width, quality, format, startSec, durationSec }) =>
+      convertLocalMediaOnPc({
+        inputPath: String(inputPath || ""),
+        action:
+          action === "compress" ||
+          action === "convert_image" ||
+          action === "extract_audio" ||
+          action === "trim" ||
+          action === "convert_media"
+            ? action
+            : "resize",
+        outputPath: outputPath ? String(outputPath) : undefined,
+        width: width !== undefined ? Number(width) : undefined,
+        quality: quality !== undefined ? Number(quality) : undefined,
+        format: format ? String(format) : undefined,
+        startSec: startSec !== undefined ? Number(startSec) : undefined,
+        durationSec: durationSec !== undefined ? Number(durationSec) : undefined,
+      }),
+  },
+  {
+    def: {
+      name: "workstation_profile",
+      description: "Sprawdź profil sprzętowy tego komputera (CPU, RAM, dysk, dostępne lokalne narzędzia CLI, modele Ollama) i uzyskaj rekomendacje dopasowane do tej stacji roboczej.",
+      input_schema: obj({}),
+    },
+    run: async () => getWorkstationProfileOnPc(),
   },
   // === ImPULS Finanse | Akademia — Centrum Zarządzania A–Z ===
   {

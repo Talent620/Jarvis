@@ -1,7 +1,8 @@
 import { memo, useEffect, useRef, useState } from "react";
-import { Calendar, Check, Copy, Globe, Mail, Orbit, RotateCw, Volume2 } from "lucide-react";
+import { Calendar, Check, Copy, FileText, Globe, Mail, Orbit, RotateCw, Volume2, Zap } from "lucide-react";
 import type { ChatMessage } from "../types";
 import TypeText from "./TypeText";
+import MultiStepCard from "./MultiStepCard";
 import { speak } from "../lib/voice";
 import { store } from "../lib/store";
 import { isDesktop } from "../lib/desktop";
@@ -121,7 +122,10 @@ const MessageBubble = memo(
             onTrimAndRetry={isLastAssistant ? onTrimAndRetry : undefined}
           />
         ) : m.role === "assistant" ? (
-          <TypeText text={displayText} animate={isLive && !m.streamed} />
+          <>
+            {m.multiStepRun && <MultiStepCard run={m.multiStepRun} />}
+            <TypeText text={displayText} animate={isLive && !m.streamed} />
+          </>
         ) : (
           m.text
         )}
@@ -187,7 +191,7 @@ export default function Conversation({
   onFlow,
   onSoul,
   onGalaxy,
-  onWeb,
+  onWeb: _onWeb,
   onUpdate,
   updateBadge,
   tasksToday,
@@ -512,6 +516,51 @@ export default function Conversation({
                 <div className="starter-grid">
                   <button
                     type="button"
+                    className="starter-card is-pioneer"
+                    onClick={() =>
+                      onSuggest(
+                        "plan: Najpierw sprawdź profil mojego komputera (workstation_profile) i zasoby RAM/dysku, potem oceń uruchomione narzędzia lokalne i wypisz 3 najcenniejsze rzeczy, które mogę dziś zautomatyzować.",
+                      )
+                    }
+                  >
+                    <span className="starter-ico"><Zap size={17} strokeWidth={1.9} aria-hidden="true" /></span>
+                    <span className="starter-copy">
+                      <strong>⚡ Wieloetapowy Audyt PC i Pracy</strong>
+                      <small>Plan krok po kroku + realne narzędzia + dowody</small>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="starter-card"
+                    onClick={() =>
+                      onSuggest(
+                        "Sprawdź stan platformy ImPULS Finanse | Akademia (impuls_status) oraz podsumuj najważniejsze zadania i aktywne sprawy na dziś.",
+                      )
+                    }
+                  >
+                    <span className="starter-ico"><Globe size={17} strokeWidth={1.9} aria-hidden="true" /></span>
+                    <span className="starter-copy">
+                      <strong>🏢 Patrol ImPULS Akademia</strong>
+                      <small>Produkcja Oracle, CRM, płatności i AdBot 4.0</small>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="starter-card"
+                    onClick={() =>
+                      onSuggest(
+                        "Wylistuj najnowsze dokumenty (PDF, DOCX, XLSX) w moim katalogu ~/MojeDane i ~/Dokumenty i zapytaj, który mam odczytać lub przekonwertować.",
+                      )
+                    }
+                  >
+                    <span className="starter-ico"><FileText size={17} strokeWidth={1.9} aria-hidden="true" /></span>
+                    <span className="starter-copy">
+                      <strong>📄 Czytnik PDF / Excel / Word</strong>
+                      <small>Odczyt, analiza i konwersja dokumentów lokalnie</small>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
                     className="starter-card"
                     onClick={() => onSuggest(t("empty.starter.planPrompt", lang))}
                   >
@@ -535,17 +584,6 @@ export default function Conversation({
                   <button
                     type="button"
                     className="starter-card"
-                    onClick={() => (onWeb ? onWeb() : requestScreen("web"))}
-                  >
-                    <span className="starter-ico"><Globe size={17} strokeWidth={1.9} aria-hidden="true" /></span>
-                    <span className="starter-copy">
-                      <strong>{t("empty.starter.web", lang)}</strong>
-                      <small>{t("empty.starter.webDesc", lang)}</small>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className="starter-card is-pioneer"
                     onClick={() => (onGalaxy ? onGalaxy() : requestScreen("galaxy"))}
                   >
                     <span className="starter-ico"><Orbit size={17} strokeWidth={1.9} aria-hidden="true" /></span>

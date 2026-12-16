@@ -48,6 +48,12 @@ const {
   writeLocalFile,
   manageLocalPath,
 } = requireElectronModule("linux-files.cjs");
+const {
+  readLocalDocument,
+  convertLocalDocument,
+  convertLocalMedia,
+  getWorkstationProfile,
+} = requireElectronModule("linux-docs.cjs");
 const { createImpulsBridge } = requireElectronModule("impuls-bridge.cjs");
 const { createDesktopPilot } = requireElectronModule("desktop-pilot.cjs");
 const { createUiTreeInspector } = requireElectronModule("ui-tree.cjs");
@@ -1531,6 +1537,28 @@ function registerDesktopControl() {
     if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", error: "err:forbidden" };
     if (process.platform !== "linux") return { ok: false, status: "UNAVAILABLE", error: "Wykonawca komend $HOME dostępny na Linuxie." };
     return linuxRunSafeCommand(payload && typeof payload === "object" ? payload : {});
+  });
+
+  // === Lokalne dokumenty, media i profil stacji roboczej ($HOME, zero shell) ===
+  ipcMain.handle("jarvis:doc-read", async (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", error: "err:forbidden" };
+    if (process.platform !== "linux") return { ok: false, status: "UNAVAILABLE", error: "Czytnik dokumentów dostępny na Linuxie." };
+    return readLocalDocument(payload && typeof payload === "object" ? payload : {});
+  });
+  ipcMain.handle("jarvis:doc-convert", async (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", error: "err:forbidden" };
+    if (process.platform !== "linux") return { ok: false, status: "UNAVAILABLE", error: "Konwerter dokumentów dostępny na Linuxie." };
+    return convertLocalDocument(payload && typeof payload === "object" ? payload : {});
+  });
+  ipcMain.handle("jarvis:media-convert", async (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", error: "err:forbidden" };
+    if (process.platform !== "linux") return { ok: false, status: "UNAVAILABLE", error: "Konwerter mediów dostępny na Linuxie." };
+    return convertLocalMedia(payload && typeof payload === "object" ? payload : {});
+  });
+  ipcMain.handle("jarvis:workstation-profile", async (event) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", error: "err:forbidden" };
+    if (process.platform !== "linux") return { ok: false, status: "UNAVAILABLE", error: "Profil stacji roboczej dostępny na Linuxie." };
+    return getWorkstationProfile();
   });
 
   // === Mostek ImPULS Finanse | Akademia (SSRF-safe + safeStorage + Oracle/Repo) ===

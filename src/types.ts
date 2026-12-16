@@ -24,6 +24,8 @@ export interface ChatMessage {
   citations?: Citation[];
   /** Wynik Trybu Konsylium (kilka modeli + ocena zgodności), jeśli użyty. */
   council?: { members: { label: string; text: string }[]; consensus: string; note: string };
+  /** Przebieg wieloetapowej autonomii z krokami, narzędziami i auto-korektą. */
+  multiStepRun?: import("./lib/multiStepEngine").MultiStepRunSnapshot;
   /** Wiadomość pojawiła się strumieniowo (słowo-po-słowie) — nie animuj jej ponownie maszyną do pisania. */
   streamed?: boolean;
   /** Który dostawca i dokładny model faktycznie odpowiedziały + ewentualny fallback i jego powód. */
@@ -904,6 +906,8 @@ export interface Settings {
   googleClientSecret: string;
   /** Automatyczne uruchamianie i łączenie Google Colab GPU przy otwarciu JARVIS / Live. */
   colabAutoStart?: boolean;
+  /** Polityka budzenia GPU w chmurze (Colab / Modal): manual (tylko ręcznie) | heavy_only (ciężkie zadania) | auto. */
+  cloudGpuWakePolicy?: "manual" | "heavy_only" | "auto";
   /** Preferowany akcelerator GPU Google Colab (AUTO / L4 / A100 / T4 / H100). */
   colabPreferredGpu?: "AUTO" | "L4" | "A100" | "T4" | "H100";
   /** Preferowany model LLM dla auto-uruchamianego Google Colab GPU. */

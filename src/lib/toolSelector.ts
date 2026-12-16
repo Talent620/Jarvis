@@ -57,6 +57,7 @@ const GROUP_TOOLS: Record<string, string[]> = {
     "operator_capabilities", "operator_workbench", "operator_smart_guardian", "operator_one_command_mission",
     "operator_research_report", "operator_self_repair", "operator_clipboard_copilot",
     "operator_full_unlock", "operator_showcase_demo", "operator_omni_invoke", "ubuntu_apk_bridge",
+    "desktop_doc_read", "desktop_doc_convert", "desktop_media_convert", "workstation_profile",
   ],
   android: [
     "android_ui_tree", "android_tap_id", "android_scroll", "android_back",
@@ -121,6 +122,7 @@ const GROUP_KEYWORDS: Record<string, string[]> = {
     "schowek", "schowka", "clipboard", "skopiuj", "wklej", "tmux", "sesja terminal", "zdarzeni", "pobrane plik", "misj", "wstrzymaj misj", "kontynuuj", "nagraj", "procedur", "workflow", "kontekst", "co mam otwarte", "playwright", "mcp",
     "temperatur", "procesor", "cpu", "ram", "zram", "swappiness", "parametr", "sprzęt", "sprzet", "dysk", "mikrofon", "głośnik", "glosnik", "audio", "jabra", "lxqt", "qterminal",
     "jasność", "jasnosc", "tryb nocny", "gamma", "proces", "zakończ", "zakoncz", "wi-fi", "wifi", "sieć", "siec", "ping", "ocr", "przeczytaj z ekranu", "zapisz plik", "utwórz plik", "utworz plik", "kosz", "mojedane", "zainstalowane",
+    "pdf", "docx", "xlsx", "excel", "word", "arkusz", "dokument", "konwert", "skompres", "połącz pdf", "polacz pdf", "ffmpeg", "wyciągnij audio", "wyciagnij audio", "zmniejsz zdjęcie", "zmniejsz zdjecie", "ollama", "możliwości pc", "mozliwosci pc", "skille",
   ],
   android: [
     "telefon", "android", "kliknij w", "wpisz na ekran", "ustawienia androida", "dostępnoś", "dostepnos",

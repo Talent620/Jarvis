@@ -177,6 +177,67 @@ export interface JarvisDesktop {
     stderr?: string;
     error?: string;
   }>;
+  docRead?(payload: { path: string; maxChars?: number; sheet?: string; maxRows?: number }): Promise<{
+    ok: boolean;
+    status?: string;
+    format?: string;
+    path?: string;
+    relPath?: string;
+    sheets?: string[];
+    activeSheet?: string;
+    rowCount?: number;
+    content?: string;
+    detail?: string;
+    error?: string;
+  }>;
+  docConvert?(payload: {
+    inputPath?: string;
+    inputPaths?: string[];
+    outputFormat?: string;
+    outputDir?: string;
+    outputPath?: string;
+    pdfQuality?: "screen" | "ebook" | "printer" | "prepress";
+  }): Promise<{
+    ok: boolean;
+    status?: string;
+    outputPath?: string;
+    relPath?: string;
+    bytes?: number;
+    beforeBytes?: number;
+    afterBytes?: number;
+    detail?: string;
+    error?: string;
+  }>;
+  mediaConvert?(payload: {
+    inputPath: string;
+    action?: "resize" | "compress" | "convert_image" | "extract_audio" | "trim" | "convert_media";
+    outputPath?: string;
+    width?: number;
+    quality?: number;
+    format?: string;
+    startSec?: number;
+    durationSec?: number;
+  }): Promise<{
+    ok: boolean;
+    status?: string;
+    outputPath?: string;
+    relPath?: string;
+    bytes?: number;
+    detail?: string;
+    error?: string;
+  }>;
+  workstationProfile?(): Promise<{
+    ok: boolean;
+    cpuModel?: string;
+    cpuCores?: number;
+    ramTotalGb?: number;
+    ramFreeGb?: number;
+    tools?: Record<string, boolean>;
+    ollama?: { running: boolean; models: string[] };
+    diskSummary?: string;
+    recommendedOllamaModels?: Array<{ id: string; ramGb: number; role: string }>;
+    error?: string;
+  }>;
   impulsAudit?(payload?: { baseUrl?: string; checkAllProducts?: boolean }): Promise<any>;
   impulsSaveCreds?(payload: { baseUrl?: string; adminEmail?: string; adminPassword?: string; githubPat?: string; sshKeyPath?: string; localRepoPath?: string }): Promise<any>;
   impulsCredsStatus?(): Promise<any>;
@@ -1855,6 +1916,176 @@ export async function runTmuxOnPc(payload: {
     summary: `${res.error || "Błąd operacji tmux."}${res.output ? `\n${res.output.slice(-600)}` : ""}`,
     fixHint: res.fixHint,
     verified: res.verified === true,
+  });
+}
+
+export async function readLocalDocOnPc(payload: {
+  path: string;
+  maxChars?: number;
+  sheet?: string;
+  maxRows?: number;
+}): Promise<string> {
+  const d = desktop();
+  if (!d?.docRead) {
+    return formatDesktopOutcome({
+      status: "UNAVAILABLE",
+      channel: "desktop-local",
+      action: "doc_read",
+      summary: "Czytnik dokumentów (PDF/DOCX/XLSX) wymaga aplikacji desktopowej Electron na Linuxie.",
+      verified: false,
+    });
+  }
+  const res: Awaited<ReturnType<NonNullable<JarvisDesktop["docRead"]>>> = await d
+    .docRead(payload)
+    .catch((e) => ({ ok: false, status: "FAILED", error: String(e) }));
+  if (res.ok) {
+    const sheetsInfo = res.sheets?.length ? `\nArkusze: ${res.sheets.join(", ")} (aktywny: ${res.activeSheet || "?"})` : "";
+    return formatDesktopOutcome({
+      status: "SUCCESS",
+      channel: "desktop-local",
+      action: "doc_read",
+      summary: `${res.detail || `Odczytano ${res.relPath}`}${sheetsInfo}\n\n${res.content || "(Dokument jest pusty)"}`,
+      verified: true,
+    });
+  }
+  return formatDesktopOutcome({
+    status: res.status === "UNAVAILABLE" ? "UNAVAILABLE" : "FAILED",
+    channel: "desktop-local",
+    action: "doc_read",
+    summary: res.error || "Nie udało się odczytać dokumentu.",
+    verified: false,
+  });
+}
+
+export async function convertLocalDocOnPc(payload: {
+  inputPath?: string;
+  inputPaths?: string[];
+  outputFormat?: string;
+  outputDir?: string;
+  outputPath?: string;
+  pdfQuality?: "screen" | "ebook" | "printer" | "prepress";
+}): Promise<string> {
+  const d = desktop();
+  if (!d?.docConvert) {
+    return formatDesktopOutcome({
+      status: "UNAVAILABLE",
+      channel: "desktop-local",
+      action: "doc_convert",
+      summary: "Konwerter dokumentów (LibreOffice / Ghostscript) wymaga aplikacji desktopowej Electron na Linuxie.",
+      verified: false,
+    });
+  }
+  const res: Awaited<ReturnType<NonNullable<JarvisDesktop["docConvert"]>>> = await d
+    .docConvert(payload)
+    .catch((e) => ({ ok: false, status: "FAILED", error: String(e) }));
+  if (res.ok) {
+    return formatDesktopOutcome({
+      status: "SUCCESS",
+      channel: "desktop-local",
+      action: "doc_convert",
+      summary: res.detail || `Zapisano: ${res.outputPath || ""}`,
+      verified: true,
+    });
+  }
+  return formatDesktopOutcome({
+    status: res.status === "UNAVAILABLE" ? "UNAVAILABLE" : "FAILED",
+    channel: "desktop-local",
+    action: "doc_convert",
+    summary: res.error || "Konwersja dokumentu nie powiodła się.",
+    verified: false,
+  });
+}
+
+export async function convertLocalMediaOnPc(payload: {
+  inputPath: string;
+  action?: "resize" | "compress" | "convert_image" | "extract_audio" | "trim" | "convert_media";
+  outputPath?: string;
+  width?: number;
+  quality?: number;
+  format?: string;
+  startSec?: number;
+  durationSec?: number;
+}): Promise<string> {
+  const d = desktop();
+  if (!d?.mediaConvert) {
+    return formatDesktopOutcome({
+      status: "UNAVAILABLE",
+      channel: "desktop-local",
+      action: "media_convert",
+      summary: "Lokalne przetwarzanie mediów (ImageMagick / FFmpeg) wymaga aplikacji desktopowej Electron na Linuxie.",
+      verified: false,
+    });
+  }
+  const res: Awaited<ReturnType<NonNullable<JarvisDesktop["mediaConvert"]>>> = await d
+    .mediaConvert(payload)
+    .catch((e) => ({ ok: false, status: "FAILED", error: String(e) }));
+  if (res.ok) {
+    return formatDesktopOutcome({
+      status: "SUCCESS",
+      channel: "desktop-local",
+      action: "media_convert",
+      summary: res.detail || `Zapisano: ${res.outputPath || ""}`,
+      verified: true,
+    });
+  }
+  return formatDesktopOutcome({
+    status: res.status === "UNAVAILABLE" ? "UNAVAILABLE" : "FAILED",
+    channel: "desktop-local",
+    action: "media_convert",
+    summary: res.error || "Konwersja multimediów nie powiodła się.",
+    verified: false,
+  });
+}
+
+export async function getWorkstationProfileOnPc(): Promise<string> {
+  const d = desktop();
+  if (!d?.workstationProfile) {
+    return formatDesktopOutcome({
+      status: "SUCCESS",
+      channel: "desktop-local",
+      action: "workstation_profile",
+      summary:
+        "Środowisko stacji roboczej: Dell OptiPlex 7010 (i5-3570S 4c, 8 GB RAM + ZRAM, Intel HD 2500, Ubuntu 24.04 LXQt). Uruchom aplikację desktopową Electron, aby odczytać na żywo zajętość RAM, dysku i listę narzędzi.",
+      verified: false,
+    });
+  }
+  const res: Awaited<ReturnType<NonNullable<JarvisDesktop["workstationProfile"]>>> = await d
+    .workstationProfile()
+    .catch((e) => ({ ok: false, error: String(e) }));
+  if (!res.ok) {
+    return formatDesktopOutcome({
+      status: "FAILED",
+      channel: "desktop-local",
+      action: "workstation_profile",
+      summary: res.error || "Nie udało się pobrać profilu stacji roboczej.",
+      verified: false,
+    });
+  }
+  const toolsList = Object.entries(res.tools || {})
+    .map(([k, ok]) => `${ok ? "✓" : "✗"} ${k}`)
+    .join(", ");
+  const ollamaTxt = res.ollama?.running
+    ? res.ollama.models.length
+      ? `Ollama ONLINE (${res.ollama.models.join(", ")})`
+      : "Ollama ONLINE (0 pobranych modeli — polecane: ollama pull qwen2.5:3b)"
+    : "Ollama zatrzymana";
+  const recs = (res.recommendedOllamaModels || [])
+    .map((r) => `- ${r.id} (~${r.ramGb} GB RAM): ${r.role}`)
+    .join("\n");
+  return formatDesktopOutcome({
+    status: "SUCCESS",
+    channel: "desktop-local",
+    action: "workstation_profile",
+    summary: [
+      `Stacja robocza: ${res.cpuModel || "CPU"} (${res.cpuCores || 4} rdzenie) · RAM: ${res.ramFreeGb ?? "?"}/${res.ramTotalGb ?? 8} GB`,
+      res.diskSummary ? `Dysk ($HOME): ${res.diskSummary}` : "",
+      `Narzędzia lokalne: ${toolsList}`,
+      `Lokalne AI: ${ollamaTxt}`,
+      recs ? `Rekomendowane modele lokalne:\n${recs}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n"),
+    verified: true,
   });
 }
 

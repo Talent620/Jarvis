@@ -16,7 +16,12 @@ import {
   isColabConfigured,
   shortModelLabel,
 } from "./colabConnect";
-import { getModalStatus, isModalServerlessUrl, startModalWakeInBackground } from "./modalControl";
+import {
+  getCloudGpuWakePolicy,
+  getModalStatus,
+  isModalServerlessUrl,
+  startModalWakeInBackground,
+} from "./modalControl";
 import type { ProviderId } from "./providers/types";
 
 export const COLAB_TRAINER_NOTEBOOK_URL =
@@ -286,15 +291,39 @@ export const COLAB_MODEL_CATALOG: ColabCatalogItem[] = [
   },
 ];
 
+export type QuickModelCategory = "auto" | "fast" | "reasoning" | "local" | "gpu";
+
 export interface QuickModelChoice {
   id: string;
   kind: "auto" | "colab" | "modal" | "cloud" | "local";
+  category?: QuickModelCategory;
+  metaTag?: string;
   provider: "auto" | ProviderId;
   model: string;
   label: string;
   badge: string;
   subtitle: string;
   active: boolean;
+}
+
+function classifyCloudModelChoice(
+  provider: ProviderId,
+  modelId: string,
+  uncensored: boolean,
+): { category: QuickModelCategory; metaTag: string } {
+  if (
+    provider === "anthropic" ||
+    /pro|sonnet|opus|o3|o1|deepseek-r1|reasoning|qwen-?3|70b|72b/i.test(modelId)
+  ) {
+    return {
+      category: "reasoning",
+      metaTag: uncensored ? "Kod / 18+" : "Głębokie / Kod",
+    };
+  }
+  return {
+    category: "fast",
+    metaTag: provider === "groq" || provider === "cerebras" ? "Ultra szybki" : "Codzienny",
+  };
 }
 
 /**
@@ -304,17 +333,22 @@ export interface QuickModelChoice {
 export function listReadyQuickModels(): QuickModelChoice[] {
   const s = store.settings;
   const colab = getColabStatus();
+  const gpuPolicy = getCloudGpuWakePolicy(s);
   const out: QuickModelChoice[] = [];
 
   // 1) Tryb AUTO (najprostszy domyślny)
   out.push({
     id: "auto:auto",
     kind: "auto",
+    category: "auto",
+    metaTag: "Router",
     provider: "auto",
     model: "auto",
     label: "Auto (najlepszy)",
     badge: "✨",
-    subtitle: "Sam dobiera najszybszy dostępny mózg",
+    subtitle: gpuPolicy === "manual"
+      ? "Sam dobiera najszybszy gotowy mózg (bez wybudzania GPU)"
+      : "Sam dobiera najszybszy dostępny mózg",
     active: s.provider === "auto",
   });
 
@@ -324,11 +358,17 @@ export function listReadyQuickModels(): QuickModelChoice[] {
     out.push({
       id: `colab:${m}`,
       kind: "colab",
+      category: "gpu",
+      metaTag: colab.state === "online" ? "GPU ON" : "Na żądanie",
       provider: "modal",
       model: m,
       label: `Colab: ${shortModelLabel(m)}`,
       badge: "🚀",
-      subtitle: colab.gpu ? `${colab.gpu}${colab.vramGb ? ` (${colab.vramGb} GB)` : ""}` : "Google Colab GPU",
+      subtitle: colab.gpu
+        ? `${colab.gpu}${colab.vramGb ? ` (${colab.vramGb} GB)` : ""}`
+        : gpuPolicy === "manual"
+          ? "Google Colab GPU (na żądanie)"
+          : "Google Colab GPU",
       active: isActiveBrainColab(s),
     });
   }
@@ -345,11 +385,20 @@ export function listReadyQuickModels(): QuickModelChoice[] {
     out.push({
       id: `modal:${mm}`,
       kind: "modal",
+      category: "gpu",
+      metaTag: modalSt.state === "online" ? "GPU ON" : gpuPolicy === "auto" ? "Auto-budzenie" : "Na żądanie",
       provider: "modal",
       model: mm,
       label: `Modal 72B: ${shortModelLabel(mm)}`,
       badge: "⚡",
-      subtitle: modalSt.state === "online" ? "Modal GPU aktywny" : modalSt.state === "waking" ? `Budzi się (${modalSt.pct || 20}%)…` : "Modal GPU (włączy się sam)",
+      subtitle:
+        modalSt.state === "online"
+          ? "Modal GPU aktywny"
+          : modalSt.state === "waking"
+            ? `Budzi się (${modalSt.pct || 20}%)…`
+            : gpuPolicy === "auto"
+              ? "Modal GPU (włączy się sam)"
+              : "GPU na żądanie ($0 gdy śpi)",
       active: s.provider === "modal" && !isActiveBrainColab(s),
     });
   }
@@ -367,13 +416,16 @@ export function listReadyQuickModels(): QuickModelChoice[] {
       : meta.models.slice(0, 2);
     for (const m of topModels) {
       const unc = /abliterated|uncensored|dolphin|cydonia|rocinante|euryale|lumimaid|valkyrie|skyfall|venice-edition/i.test(m.id);
+      const cls = classifyCloudModelChoice(meta.id, m.id, unc);
       out.push({
         id: `${meta.id}:${m.id}`,
         kind: "cloud",
+        category: cls.category,
+        metaTag: cls.metaTag,
         provider: meta.id,
         model: m.id,
         label: `${meta.label}: ${shortModelLabel(m.id)}${unc ? " 🔓" : ""}`,
-        badge: unc ? "🔓" : meta.id === "groq" || meta.id === "cerebras" ? "⚡" : "☁",
+        badge: unc ? "🔓" : meta.id === "groq" || meta.id === "cerebras" ? "⚡" : cls.category === "reasoning" ? "🧠" : "☁",
         subtitle: m.label,
         active: s.provider === meta.id && (s.model === m.id || (s.model === "auto" && m.id === meta.defaultModel)),
       });
@@ -385,6 +437,8 @@ export function listReadyQuickModels(): QuickModelChoice[] {
     out.push({
       id: "builtin:zero-key",
       kind: "cloud",
+      category: "fast",
+      metaTag: "0 zł",
       provider: "openrouter",
       model: "auto",
       label: "Wbudowane AI (bez kluczy)",
@@ -400,6 +454,8 @@ export function listReadyQuickModels(): QuickModelChoice[] {
     out.push({
       id: `ollama:${om}`,
       kind: "local",
+      category: "local",
+      metaTag: "Offline 0 zł",
       provider: "ollama",
       model: om,
       label: `Ollama: ${shortModelLabel(om)}`,
@@ -412,6 +468,8 @@ export function listReadyQuickModels(): QuickModelChoice[] {
       out.push({
         id: `ollama:${um}`,
         kind: "local",
+        category: "local",
+        metaTag: "Offline 18+",
         provider: "ollama",
         model: um,
         label: `Ollama 18+: ${shortModelLabel(um)} 🔓`,
@@ -428,6 +486,8 @@ export function listReadyQuickModels(): QuickModelChoice[] {
     out.push({
       id: `webllm:${wm}`,
       kind: "local",
+      category: "local",
+      metaTag: "On-device",
       provider: "webllm",
       model: wm,
       label: `WebLLM: ${shortModelLabel(wm)}`,
@@ -441,7 +501,10 @@ export function listReadyQuickModels(): QuickModelChoice[] {
 }
 
 /** Zastosuj wybrany model chmurowy / lokalny / auto w 1 kliknięciu. */
-export function applyQuickModelChoice(choice: Pick<QuickModelChoice, "provider" | "model" | "label">): string {
+export function applyQuickModelChoice(
+  choice: Pick<QuickModelChoice, "provider" | "model" | "label">,
+  opts: { wakeGpu?: boolean } = {},
+): string {
   const unc = /abliterated|uncensored|dolphin|cydonia|rocinante|euryale|lumimaid|valkyrie|skyfall|venice-edition/i.test(
     choice.model || "",
   );
@@ -449,12 +512,15 @@ export function applyQuickModelChoice(choice: Pick<QuickModelChoice, "provider" 
     provider: choice.provider,
     model: choice.model,
     onDeviceOnly: false,
-    ...(unc ? { unfilteredLocal: true } : {}),
+    unfilteredLocal: unc,
     ...(choice.provider === "modal" || (choice.provider === "openrouter" && !/:free$/i.test(choice.model)) ? { freeMode: false } : {}),
   });
   if (choice.provider === "modal" && isModalServerlessUrl(store.settings.modalUrl) && getModalStatus().state !== "online") {
+    if (opts.wakeGpu === false) {
+      return `⚡ Wybrano ${choice.label} (GPU czeka — kliknij Uruchom, gdy będzie potrzebny)`;
+    }
     void startModalWakeInBackground();
-    return `⚡ Aktywowano ${choice.label} — budzę serwer w tle!`;
+    return `⚡ Aktywowano ${choice.label} — budzę serwer na Twoje żądanie!`;
   }
   return `✅ Aktywny model: ${choice.label}`;
 }

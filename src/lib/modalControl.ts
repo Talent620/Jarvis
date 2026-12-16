@@ -18,6 +18,44 @@ export { isModalServerlessUrl };
 export type ModalGpuChoice = "auto" | "L4" | "L40S" | "A100-40GB" | "A100-80GB";
 export type ModalTtsEngineChoice = "auto" | "chatterbox" | "edge";
 export type ModalRuntimeConnState = "unconfigured" | "sleeping" | "waking" | "online" | "error";
+export type CloudGpuWakePolicy = "manual" | "heavy_only" | "auto";
+export type CloudGpuWakeTrigger = "boot" | "readiness" | "voice" | "heavy" | "manual";
+
+/**
+ * Zwróć aktywną politykę budzenia GPU w chmurze (Colab / Modal).
+ * Gdy `cloudGpuWakePolicy` nie jest jeszcze ustawione (`undefined`), zachowuje tryb legacy `"auto"`
+ * dla zgodności wstecznej testów; desktopowa migracja właściciela ustawia `"manual"`.
+ */
+export function getCloudGpuWakePolicy(
+  s: { cloudGpuWakePolicy?: CloudGpuWakePolicy } = store.settings,
+): CloudGpuWakePolicy {
+  const raw = s?.cloudGpuWakePolicy;
+  if (raw === "manual" || raw === "heavy_only" || raw === "auto") return raw;
+  return "auto";
+}
+
+/**
+ * Czy w danej sytuacji wolno automatycznie wybudzić Modal / odpalić Google Colab GPU?
+ * Trigger `"manual"` (świadome kliknięcie użytkownika) zawsze jest dozwolony.
+ */
+export function isCloudGpuAutoWakeAllowed(
+  trigger: CloudGpuWakeTrigger,
+  s: { cloudGpuWakePolicy?: CloudGpuWakePolicy } = store.settings,
+): boolean {
+  if (trigger === "manual") return true;
+  const policy = getCloudGpuWakePolicy(s);
+  if (policy === "manual") return false;
+  if (policy === "heavy_only") return trigger === "heavy";
+  return true;
+}
+
+/** Ustaw politykę budzenia Colab / Modal GPU (przy trybie Ręcznie wyłącza też colabAutoStart). */
+export function setCloudGpuWakePolicy(policy: CloudGpuWakePolicy): void {
+  store.setSettings({
+    cloudGpuWakePolicy: policy,
+    colabAutoStart: policy === "auto",
+  });
+}
 
 export interface ModalBrainPresetMeta {
   id: string;

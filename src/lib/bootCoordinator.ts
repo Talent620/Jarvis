@@ -21,7 +21,9 @@ import { refreshAllEnginesStatus } from "./engineManager";
 import { evaluateProviderCostAllowance } from "./globalCostLedger";
 import { primaryKey } from "./keys";
 import {
+  getCloudGpuWakePolicy,
   getModalStatus,
+  isCloudGpuAutoWakeAllowed,
   isModalServerlessUrl,
   startModalWakeInBackground,
   type ModalRuntimeStatus,
@@ -258,6 +260,7 @@ export async function runAlwaysReadyBoot(opts: {
   const modalConfigured = store.settings.provider === "modal" && (hasModalBrain || hasModalVoice);
   const fallbackAvailable = detectImmediateFallbackBrainAvailable();
   const desktopHost = isDesktop();
+  const allowBootGpuWake = isCloudGpuAutoWakeAllowed("boot", store.settings);
 
   updateBootFlags(
     {
@@ -268,8 +271,8 @@ export async function runAlwaysReadyBoot(opts: {
           primaryKey("gemini") ||
           primaryKey("groq"),
       ),
-      BRAIN_WARMING_UP: modalConfigured && getModalStatus().state !== "online",
-      BRAIN_READY: !modalConfigured ? fallbackAvailable : getModalStatus().state === "online",
+      BRAIN_WARMING_UP: modalConfigured && allowBootGpuWake && getModalStatus().state !== "online",
+      BRAIN_READY: !modalConfigured ? fallbackAvailable : getModalStatus().state === "online" || (!allowBootGpuWake && fallbackAvailable),
       EXECUTOR_READY: true,
       COMPUTER_USE_READY: desktopHost,
       VISION_READY: detectVisionCapability(),
@@ -278,7 +281,7 @@ export async function runAlwaysReadyBoot(opts: {
       NEEDS_OWNER_ACTION: !modalConfigured && !fallbackAvailable,
     },
     {
-      stage: "booting",
+      stage: modalConfigured && !allowBootGpuWake && getModalStatus().state !== "online" && fallbackAvailable ? "ready_degraded" : "booting",
       activeBrainModel: store.settings.model || "auto",
       activeVoiceEngine: resolveVoiceEngine(store.settings),
       lastVerifiedBrainProfile: prevVerified,
@@ -317,8 +320,24 @@ export async function runAlwaysReadyBoot(opts: {
     void refreshAllEnginesStatus(1500).catch(() => {});
   }
 
-  // 4) Jeśli Modal skonfigurowany -> wybudź asynchronicznie w tle (bez blokowania pierwszego ekranu)
-  if (modalConfigured) {
+  // 4) Jeśli Modal skonfigurowany i polityka na to pozwala -> wybudź asynchronicznie w tle
+  if (modalConfigured && (allowBootGpuWake || getModalStatus().state === "online")) {
+    if (!allowBootGpuWake && getModalStatus().state === "online") {
+      return updateBootFlags(
+        {
+          CONVERSATION_READY: true,
+          BRAIN_WARMING_UP: false,
+          BRAIN_READY: true,
+          READY_DEGRADED: false,
+          NEEDS_OWNER_ACTION: false,
+        },
+        {
+          stage: "ready_full",
+          activeBrainModel: getModalStatus().activeModel || store.settings.model || "auto",
+          ownerActionReason: null,
+        },
+      );
+    }
     const costDecision = evaluateProviderCostAllowance("modal");
     if (!costDecision.allowed) {
       return updateBootFlags(
@@ -407,6 +426,25 @@ export async function runAlwaysReadyBoot(opts: {
       return await wakePromise;
     }
     return getBootReadinessSnapshot();
+  }
+
+  if (modalConfigured && !allowBootGpuWake) {
+    return updateBootFlags(
+      {
+        CONVERSATION_READY: fallbackAvailable,
+        BRAIN_READY: fallbackAvailable,
+        BRAIN_WARMING_UP: false,
+        READY_DEGRADED: fallbackAvailable,
+        NEEDS_OWNER_ACTION: !fallbackAvailable,
+      },
+      {
+        stage: fallbackAvailable ? "ready_degraded" : "needs_owner_action",
+        ownerActionReason:
+          getCloudGpuWakePolicy(store.settings) === "manual"
+            ? "Modal GPU działa w trybie Ręcznie — kliknij Uruchom GPU w panelu modeli lub używaj szybkiego AI."
+            : "Modal GPU czeka na ciężkie zadanie (tryb Tylko ciężkie).",
+      },
+    );
   }
 
   return updateBootFlags(

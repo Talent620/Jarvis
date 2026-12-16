@@ -59,6 +59,11 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   networkStatus: () => ipcRenderer.invoke("jarvis:network-status"),
   screenOcr: (payload) => ipcRenderer.invoke("jarvis:screen-ocr", payload || {}),
   runSafeCommand: (payload) => ipcRenderer.invoke("jarvis:safe-command", payload || {}),
+  // Lokalne dokumenty, media i profil stacji roboczej
+  docRead: (payload) => ipcRenderer.invoke("jarvis:doc-read", payload || {}),
+  docConvert: (payload) => ipcRenderer.invoke("jarvis:doc-convert", payload || {}),
+  mediaConvert: (payload) => ipcRenderer.invoke("jarvis:media-convert", payload || {}),
+  workstationProfile: () => ipcRenderer.invoke("jarvis:workstation-profile"),
   // Mostek ImPULS Finanse | Akademia
   impulsAudit: (payload) => ipcRenderer.invoke("jarvis:impuls-audit", payload || {}),
   impulsSaveCreds: (payload) => ipcRenderer.invoke("jarvis:impuls-save-creds", payload || {}),

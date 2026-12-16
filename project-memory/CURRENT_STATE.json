@@ -1,39 +1,44 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-16T16:39:00.314Z",
+  "generatedAt": "2026-12-16T18:25:49.954Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "5527327e0f34cd5fbec449cd565edad28b708f80",
-    "shortCommit": "5527327",
+    "commit": "0992cba0b622960d4def137648551ed5d06ed7c9",
+    "shortCommit": "0992cba",
     "branch": "fix/real-hardware-lxqt-optiplex-polish",
     "dirty": true,
     "changes": [
-      "M electron/launch-app.cjs",
-      " M electron/linux-files.cjs",
-      " M electron/linux-system.cjs",
-      " M electron/main.cjs",
+      "M electron/main.cjs",
       " M electron/preload.cjs",
       " M src/App.tsx",
-      " M src/components/CommandRail.tsx",
-      " M src/components/More.tsx",
-      " M src/lib/capabilityRegistry.ts",
-      " M src/lib/centerModel.ts",
+      " M src/components/Composer.tsx",
+      " M src/components/Conversation.tsx",
+      " M src/components/GoalRunner.tsx",
+      " M src/components/LiveOverlay.tsx",
+      " M src/lib/agentRun.ts",
+      " M src/lib/autoSetup.ts",
+      " M src/lib/bootCoordinator.ts",
+      " M src/lib/brain.ts",
       " M src/lib/desktop.ts",
       " M src/lib/liveVoice.ts",
-      " M src/lib/manual.ts",
-      " M src/lib/navIntent.ts",
+      " M src/lib/modalControl.ts",
+      " M src/lib/modelHub.ts",
       " M src/lib/permissions.ts",
+      " M src/lib/readinessGate.ts",
       " M src/lib/toolSelector.ts",
       " M src/lib/tools.ts",
-      " M tests/realHardwareLxqtOptiplex.test.ts",
-      "?? electron/impuls-bridge.cjs",
-      "?? project-memory/events/20261216T163900104Z-antigravity-real-hardware-autonomy-and-impuls.json",
-      "?? src/components/ImpulsCenter.tsx",
-      "?? src/lib/impulsManager.ts",
-      "?? tests/impulsCommandCenter.test.ts"
+      " M src/styles/index.css",
+      " M src/types.ts",
+      "?? electron/linux-docs.cjs",
+      "?? project-memory/events/20261216T182549775Z-antigravity-premium-ui-autonomy-gpu-policy-local-skills.json",
+      "?? src/components/MultiStepCard.tsx",
+      "?? src/lib/multiStepEngine.ts",
+      "?? src/lib/workstationKnowledge.ts",
+      "?? tests/localDocsAndSkills.test.ts",
+      "?? tests/multiStepAndGpuPolicy.test.ts"
     ],
-    "worktreeFingerprint": "54c753d3ecf30ac399e63f75449d7f82b41f91da2529a6de5f56d25ffee1bec6"
+    "worktreeFingerprint": "3e42036e0ea6b49899f6885410f78e775c37c2f9c0c891804c5651db5bdaec7f"
   },
   "repository": {
     "status": "OK",
@@ -48,7 +53,7 @@
     "upstream": "origin/main",
     "aheadBehind": {
       "upstream": "origin/main",
-      "ahead": 1,
+      "ahead": 2,
       "behind": 0,
       "note": "względem ostatniego lokalnego fetch"
     }
@@ -60,19 +65,19 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 452
+      "files": 453
     },
     {
       "dir": "src/lib",
-      "files": 384
+      "files": 385
     },
     {
       "dir": "project-memory",
-      "files": 144
+      "files": 145
     },
     {
       "dir": "src/components",
-      "files": 100
+      "files": 101
     },
     {
       "dir": "android",
@@ -88,7 +93,7 @@
     },
     {
       "dir": "electron",
-      "files": 34
+      "files": 35
     },
     {
       "dir": "(root)",
@@ -289,6 +294,8 @@
       "desktop_cursor_move",
       "desktop_diagnose",
       "desktop_display",
+      "desktop_doc_convert",
+      "desktop_doc_read",
       "desktop_drag",
       "desktop_events_status",
       "desktop_files_list",
@@ -301,6 +308,7 @@
       "desktop_launch_app",
       "desktop_mcp_catalog",
       "desktop_media",
+      "desktop_media_convert",
       "desktop_monitors_list",
       "desktop_mouse_action",
       "desktop_network",
@@ -449,6 +457,7 @@
       "voice_confirm_popup",
       "web_research",
       "workflow_recorder",
+      "workstation_profile",
       "world_recall"
     ],
     "source": "src/lib/selfManifest.ts (JARVIS_VERSION, JARVIS_MODULES) + src/lib/tools.ts (name:)"
@@ -592,6 +601,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "0992cba",
+      "date": "2026-12-16T17:39:02+01:00",
+      "subject": "feat(autonomy+impuls): full LXQt desktop/voice parity & ImPULS Akademia A-Z Command Center"
+    },
+    {
       "hash": "5527327",
       "date": "2026-12-16T16:57:12+01:00",
       "subject": "feat(linux-lxqt): real hardware telemetry, audio switcher & LXQt desktop polish"
@@ -635,11 +649,6 @@
       "hash": "6e8b1aa",
       "date": "2026-12-10T19:00:08+00:00",
       "subject": "feat(desktop-v6.3.2): total window control, multi-window layouts, monitors & GNOME Bridge v2"
-    },
-    {
-      "hash": "ef03b5b",
-      "date": "2026-12-09T18:30:04+00:00",
-      "subject": "chore(memory): sync project-memory after v6.3.1 full unlock & showcase merge"
     }
   ],
   "checks": {
@@ -653,7 +662,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita eddd44b, HEAD to 5527327 — kod się różni",
+      "reason": "raport z commita eddd44b, HEAD to 0992cba — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -666,7 +675,7 @@
         "problems": "✖ 1 problem (0 errors, 1 warning)"
       },
       "status": "STALE",
-      "reason": "raport z commita eddd44b, HEAD to 5527327 — kod się różni",
+      "reason": "raport z commita eddd44b, HEAD to 0992cba — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -680,7 +689,7 @@
         "tests": "Tests  3841 passed (3841)"
       },
       "status": "STALE",
-      "reason": "raport z commita eddd44b, HEAD to 5527327 — kod się różni",
+      "reason": "raport z commita eddd44b, HEAD to 0992cba — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -693,7 +702,7 @@
         "built": "built in 22.27s"
       },
       "status": "STALE",
-      "reason": "raport z commita eddd44b, HEAD to 5527327 — kod się różni",
+      "reason": "raport z commita eddd44b, HEAD to 0992cba — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -851,10 +860,18 @@
     ]
   },
   "events": {
-    "total": 112,
-    "valid": 112,
+    "total": 113,
+    "valid": 113,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261216T182549775Z-antigravity-premium-ui-autonomy-gpu-policy-local-skills.json",
+        "timestamp": "2026-12-16T18:25:49.775Z",
+        "agent": "antigravity",
+        "taskId": "premium-ui-autonomy-gpu-policy-local-skills",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Opcjonalnie pobrać qwen2.5:3b i nomic-embed-text w Ollama pod 8 GB RAM."
+      },
       {
         "file": "project-memory/events/20261216T163900104Z-antigravity-real-hardware-autonomy-and-impuls.json",
         "timestamp": "2026-12-16T16:39:00.104Z",
@@ -926,20 +943,12 @@
         "taskId": "operator-autonomy-v62",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Przejrzeć i scalić PR, a następnie wykonać fizyczną weryfikację na realnym pulpicie Ubuntu Wayland/GNOME (tmux, wl-clipboard, Smart Downloads, Playwright MCP, XDG Portal ScreenCast)."
-      },
-      {
-        "file": "project-memory/events/20261209T124421368Z-antigravity-true-desktop-autonomy-v61.json",
-        "timestamp": "2026-12-09T12:44:21.368Z",
-        "agent": "antigravity",
-        "taskId": "true-desktop-autonomy-v61",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Przejrzeć i scalić PR, a następnie wykonać fizyczną weryfikację na realnym pulpicie Ubuntu Wayland/GNOME (mikrofon, XDG Portal ScreenCast, PipeWire, opcjonalny JARVIS GNOME Bridge)."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261216T163900104Z-antigravity-real-hardware-autonomy-and-impuls.json",
-    "text": "Add owner SSH key / GitHub PAT / ImPULS /admin credentials in Serwer tab and merge fix/real-hardware-lxqt-optiplex-polish after review."
+    "from": "project-memory/events/20261216T182549775Z-antigravity-premium-ui-autonomy-gpu-policy-local-skills.json",
+    "text": "Opcjonalnie pobrać qwen2.5:3b i nomic-embed-text w Ollama pod 8 GB RAM."
   },
   "decisions": [
     {
@@ -1049,5 +1058,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "0cb2b08ef8d075556c8d97aa9174da7c3121a3a3bbd7fcf6ac430866d9a19fdf"
+  "integrity": "619e95d17877b1f4f03d5bb53208d16725e7035b33b593e15a04e2afcf06e877"
 }

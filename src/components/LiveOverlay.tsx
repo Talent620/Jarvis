@@ -120,6 +120,7 @@ import {
   activateModalServerlessForLive,
   getModalStatus,
   hasConfiguredModalServerless,
+  isCloudGpuAutoWakeAllowed,
   isModalServerlessUrl,
   keepModalWarmOnce,
   startModalWakeInBackground,
@@ -439,8 +440,11 @@ export default function LiveOverlay({
       hasModal &&
       store.settings.provider === "modal" &&
       !isActiveBrainColab(store.settings);
+    const allowVoiceGpuWake = isCloudGpuAutoWakeAllowed("voice", store.settings);
     if (modalActive) {
-      void startModalWakeInBackground();
+      if (allowVoiceGpuWake) {
+        void startModalWakeInBackground();
+      }
     } else if (isActiveBrainColab(store.settings)) {
       void checkActiveColabHealth(6500, { silent: true }).then((st) => {
         if (st.state !== "online") {
@@ -451,16 +455,16 @@ export default function LiveOverlay({
               toast(`⚡ Colab offline — Rozmowa na żywo działa na Modal 72B (${shortModelLabel(activated.model)})`);
             }
           }
-          if (store.settings.colabAutoStart) {
+          if (allowVoiceGpuWake && store.settings.colabAutoStart) {
             void maybeAutoStartColabInBackground("live-open");
           }
         }
       });
     } else {
-      if (hasConfiguredModalServerless(store.settings) && store.settings.provider === "auto") {
+      if (allowVoiceGpuWake && hasConfiguredModalServerless(store.settings) && store.settings.provider === "auto") {
         void startModalWakeInBackground();
       }
-      if (store.settings.colabAutoStart) {
+      if (allowVoiceGpuWake && store.settings.colabAutoStart) {
         void maybeAutoStartColabInBackground("live-open");
       }
     }

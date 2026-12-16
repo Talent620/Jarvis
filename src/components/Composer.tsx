@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, Image, Mic, Scale, Search, Square, Volume2, X } from "lucide-react";
+import { ArrowUp, Image, ListChecks, Mic, Scale, Search, Square, Volume2, X } from "lucide-react";
 import { anticipate, type RecallHit } from "../lib/recall";
+import { shouldSuggestMultiStep } from "../lib/multiStepEngine";
 import { store } from "../lib/store";
 import { speak } from "../lib/voice";
 import { hapticTap } from "../lib/androidNative";
@@ -23,7 +24,7 @@ export default function Composer({
   externalDraft,
   lockedReason,
 }: {
-  onSend: (text: string, opts?: { council?: boolean; research?: boolean }) => void;
+  onSend: (text: string, opts?: { council?: boolean; research?: boolean; multiStep?: boolean }) => void;
   onStop?: () => void;
   onMic: () => void;
   onAttach: () => void;
@@ -42,6 +43,8 @@ export default function Composer({
   const [text, setText] = useState("");
   const [council, setCouncil] = useState(false);
   const [research, setResearch] = useState(false);
+  const [multiStep, setMultiStep] = useState(false);
+  const suggestMultiStep = !multiStep && shouldSuggestMultiStep(text);
   const [dragging, setDragging] = useState(false);
   const [hint, setHint] = useState<RecallHit | null>(null); // 🧲 anticipatory recall
   const dismissed = useRef<string>(""); // id trafienia odrzuconego przez użytkownika
@@ -105,9 +108,14 @@ export default function Composer({
       sentHistory.current = [t, ...sentHistory.current.filter((x) => x !== t)].slice(0, 30);
       histIdx.current = -1;
     }
-    onSend(t, { council: council && !imagePreview, research: research && !imagePreview });
+    onSend(t, {
+      council: council && !imagePreview,
+      research: research && !imagePreview,
+      multiStep: multiStep && !imagePreview,
+    });
     setText("");
     setResearch(false);
+    setMultiStep(false);
     setHint(null);
     if (taRef.current) taRef.current.style.height = "auto";
   };
@@ -169,6 +177,23 @@ export default function Composer({
       <div className="composer-tools">
         <button type="button" className="composer-pill" onClick={onAttach} title="Zdjęcie / aparat (możesz też wkleić Ctrl+V lub upuścić plik)" aria-label="Dodaj obraz" disabled={busy || isLocked}>
           <Image size={14} strokeWidth={1.9} /> <span className="pill-label">Obraz</span>
+        </button>
+        <button
+          type="button"
+          className={`composer-pill ${multiStep ? "on" : suggestMultiStep ? "is-suggested" : ""}`}
+          onClick={() => { hapticTap("light"); setMultiStep((v) => !v); }}
+          title={
+            multiStep
+              ? "Tryb wieloetapowy WŁĄCZONY — JARVIS ułoży plan, wykona kroki na narzędziach i sprawdzi wyniki"
+              : suggestMultiStep
+                ? "Wykryto złożone zadanie — kliknij, aby wykonać je wieloetapowo krok po kroku!"
+                : "Wieloetapowy plan: rozbij zadanie na kroki, przekaż wyniki i zweryfikuj całość"
+          }
+          aria-label="Wieloetapowo"
+          disabled={busy || isLocked}
+          aria-pressed={multiStep}
+        >
+          <ListChecks size={14} strokeWidth={1.9} /> <span className="pill-label">Plan</span>
         </button>
         <button
           type="button"

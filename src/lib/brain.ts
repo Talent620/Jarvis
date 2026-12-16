@@ -59,7 +59,8 @@ import { discoveredModelsFor } from "./autocore/discovery";
 import { classifyTaskClass, rankForTask, notePrimary, promotionFor, checkRollback, type TaskClass } from "./autocore/router";
 import { registerGatewayExecutor } from "./autocore/gateway";
 import { shouldUseFreeReflexToSaveColabCu, getColabLiveSnapshot } from "./colabTelemetry";
-import { getModalStatus, startModalWakeInBackground } from "./modalControl";
+import { getCloudGpuWakePolicy, getModalStatus, isCloudGpuAutoWakeAllowed, startModalWakeInBackground } from "./modalControl";
+import { buildWorkstationKnowledgeBlock, WORKSTATION_ANTI_REFUSAL_RULE } from "./workstationKnowledge";
 import {
   getOrderedPoolKeys, markKeyInvalidAuth, markKeyNoCredits, markKeyRateLimited, recordKeyUsageHit, trySilentRefreshOnce,
 } from "./credentialVault";
@@ -528,9 +529,13 @@ export function routeOrder(
   }
 
   // 🔓 Tryb kreatywny 18+ / Bez cenzury: w pierwszej kolejności kieruj na skonfigurowane modele bez cenzury
-  // (Colab Dolphin/Cydonia/Abliterated → OpenRouter Dolphin-Venice/Cydonia → Ollama uncensored),
-  // zachowując pozostałe działające modele na końcu kolejki jako awaryjny backup (zawsze odpowie).
-  if (s.unfilteredLocal && !hasImage) {
+  // — ale gdy zapytanie ewidentnie wymaga narzędzi systemowych/przeglądarki/plików/ImPULS, nie nadpisuj na siłę małym modelem,
+  // który słabiej wywołuje narzędzia!
+  const needsDesktopOrBrowserTools =
+    /\b(?:przeglądark|przegladar|gemini|kart[ay]|okn[oa]|ekran|zrzut|plik|folder|pdf|docx|xlsx|excel|word|komputer|sprzęt|sprzet|ollama|impuls|crm|reklam|zamówien|zamowien|wszystkie pliki)\b/i.test(
+      last?.content || "",
+    );
+  if (s.unfilteredLocal && !hasImage && !needsDesktopOrBrowserTools) {
     base = base.map((entry) => {
       if (entry.provider === "openrouter" && !isUncensored(entry.model)) {
         const unc = pickUncensoredModelForProvider("openrouter", s.model);
@@ -544,6 +549,16 @@ export function routeOrder(
     const rest = base.filter((e) => !isEntryUnc(e));
     if (uncFirst.length > 0) {
       base = [...uncFirst, ...rest];
+    }
+  }
+
+  // 🖐 Polityka GPU "Ręcznie": przy wyborze AUTO nie budzimy uśpionego Modal/Colab jeśli działa inny szybki dostawca.
+  if (s.provider === "auto" && getCloudGpuWakePolicy(s) === "manual") {
+    const modalOnlineNow = getModalStatus().state === "online" || getColabLiveSnapshot()?.state === "online";
+    if (!modalOnlineNow && base.some((e) => e.provider !== "modal")) {
+      const nonModal = base.filter((e) => e.provider !== "modal");
+      const modalEntries = base.filter((e) => e.provider === "modal");
+      base = [...nonModal, ...modalEntries];
     }
   }
 
@@ -719,6 +734,7 @@ export function systemPrompt(ctx: PromptContext = {}): string {
       `Charakter: ${tone}${extra}`,
       adultCreativeDirective,
       `- Gdy masz dopasowane narzędzia — użyj ich; przy błędzie wskaż konkretną przyczynę i gotowe rozwiązanie.`,
+      isDesktop() ? buildWorkstationKnowledgeBlock({ compact: true }) : WORKSTATION_ANTI_REFUSAL_RULE,
       isVoiceCompact
         ? buildVoiceEpistemicCue(userText || "", 240)
         : buildDeepThinkingBlock(userText, { voiceMode: false }),
@@ -761,8 +777,8 @@ export function systemPrompt(ctx: PromptContext = {}): string {
     `- E-MAIL: wysyłasz narzędziami gmail_send (jeden e-mail) i send_offers_all (do leadów). NIE odsyłaj do „n8n" przy zwykłej wysyłce maila — to inny moduł. Jeśli konto/poczta nie są jeszcze gotowe, narzędzie SAMO otworzy logowanie albo gotową wiadomość do wysłania jednym kliknięciem; krótko poprowadź użytkownika, ale najpierw spróbuj wysłać narzędziem.`,
     `- KALENDARZ GOOGLE: dodawaj/odczytuj narzędziami gcal_add, gcal_list, gcal_day. Jeśli konto nie jest połączone, narzędzie SAMO uruchomi logowanie — używaj śmiało, nie odmawiaj.`,
     isDesktop()
-      ? `- Jesteś na KOMPUTERZE (${isLinuxDesktop() ? "Linux" : "Windows"}). Sterujesz nim narzędziami desktop_* i OMNI-PILOT/OMNI-FRONTIER: uruchamianie programów (desktop_launch_app), otwieranie plików/folderów/URL (desktop_open), kursor/mysz/przewijanie/przeciąganie (desktop_cursor_move, desktop_mouse_action, desktop_scroll, desktop_drag), okna (desktop_windows_list, desktop_window_focus, desktop_active_window, desktop_window_manage: snap/fullscreen/close/pin_top/center/move_resize/move_monitor/show_desktop/switch_workspace, desktop_window_layout: obok siebie/siatka/kaskada/skupienie, desktop_monitors_list), pisanie tekstu i skróty (desktop_type, desktop_hotkey), semantyczne Drzewo UI AT-SPI2/UIA i wizja (desktop_ui_tree, desktop_visual_locate, desktop_visual_act, desktop_omni_task), Strażnik Ekranu w tle (desktop_sentinel_start, desktop_sentinel_stop), diagnostyka systemu (desktop_diagnose), odtwarzanie (desktop_media), głośność (desktop_volume), zasilanie (desktop_power — wymaga zgody). Gdy użytkownik pyta „co mam na ekranie", zrzut ekranu dołącza się automatycznie — opisz go i pomóż.`
-      : `- Jesteś na URZĄDZENIU MOBILNYM. Korzystaj z dzwonienia, SMS, nawigacji, otwierania aplikacji i kamery.`,
+      ? `- Jesteś na KOMPUTERZE (${isLinuxDesktop() ? "Linux" : "Windows"}). Sterujesz nim narzędziami desktop_* i OMNI-PILOT/OMNI-FRONTIER: uruchamianie programów (desktop_launch_app), otwieranie plików/folderów/URL (desktop_open), dokumenty i media (desktop_doc_read, desktop_doc_convert, desktop_media_convert, workstation_profile), kursor/mysz/przewijanie/przeciąganie (desktop_cursor_move, desktop_mouse_action, desktop_scroll, desktop_drag), okna (desktop_windows_list, desktop_window_focus, desktop_active_window, desktop_window_manage: snap/fullscreen/close/pin_top/center/move_resize/move_monitor/show_desktop/switch_workspace, desktop_window_layout: obok siebie/siatka/kaskada/skupienie, desktop_monitors_list), pisanie tekstu i skróty (desktop_type, desktop_hotkey), semantyczne Drzewo UI AT-SPI2/UIA i wizja (desktop_ui_tree, desktop_visual_locate, desktop_visual_act, desktop_omni_task), Strażnik Ekranu w tle (desktop_sentinel_start, desktop_sentinel_stop), diagnostyka systemu (desktop_diagnose), odtwarzanie (desktop_media), głośność (desktop_volume), zasilanie (desktop_power — wymaga zgody). Gdy użytkownik pyta „co mam na ekranie", zrzut ekranu dołącza się automatycznie — opisz go i pomóż.\n${buildWorkstationKnowledgeBlock()}`
+      : `- Jesteś na URZĄDZENIU MOBILNYM. Korzystaj z dzwonienia, SMS, nawigacji, otwierania aplikacji i kamery.\n- ${WORKSTATION_ANTI_REFUSAL_RULE}`,
     `- ${TRUTHFULNESS_RULE} Przeglądarka: browser_status, browser_tabs_list, browser_gemini_status, browser_tab_switch, browser_tab_open (wymagają sparowanego JARVIS Bridge).`,
     `- Gdy potrzeba aktualnych informacji lub źródeł, użyj narzędzia web_research i powołuj się na źródła numerami [1], [2].`,
     `- Akcje krytyczne (wysyłka wiadomości na zewnątrz, przelewy/płatności, nieodwracalne usuwanie, pola haseł) podlegają twardej ochronie RiskGuard — po potwierdzeniu potwierdź wynik krótko.`,
@@ -1366,7 +1382,7 @@ async function askJarvisUnguarded(
           ? "⏳ Modal się wybudza — tymczasowy fallback na szybki mózg chmurowy…"
           : "⚡ Colab GPU jest wyłączony lub zbyt wolny — automatyczne przełączenie na chmurę SOTA…",
       );
-      if (modalSleeping) {
+      if (modalSleeping && isCloudGpuAutoWakeAllowed("voice", store.settings)) {
         try { void startModalWakeInBackground(); } catch { /* ignore */ }
       }
       const FAST_VOICE_CLOUD = new Set<ProviderId>(["gemini", "groq", "xai", "cerebras", "openrouter"]);

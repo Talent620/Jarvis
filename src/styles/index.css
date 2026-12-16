@@ -7716,6 +7716,534 @@ body.theme-editorial .epistemic-badge.tone-warn {
   background: var(--surface);
 }
 
+/* =====================================================================
+   JARVIS OBSIDIAN SOVEREIGN STUDIO (Premium WOW UI Overhaul + Intel HD 2500)
+   ===================================================================== */
+
+/* 1. Naprawa kontrastu Toast — zawsze wyraźny i czytelny */
+.toast {
+  background: rgba(11, 17, 32, 0.96);
+  color: #f8fafc;
+  border: 1px solid rgba(56, 189, 248, 0.38);
+  border-left: 3px solid var(--cyan);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.58);
+  backdrop-filter: blur(8px);
+}
+body.theme-light .toast,
+body.theme-editorial .toast {
+  background: rgba(15, 23, 42, 0.95);
+  color: #f8fafc;
+  border-color: rgba(56, 189, 248, 0.45);
+}
+
+/* 2. Szlachetna głębia tła i szersza kolumna robocza na desktopie */
+.app {
+  background-image: radial-gradient(ellipse 82% 40% at 50% -10%, rgba(56, 189, 248, 0.08), transparent 72%);
+}
+body.theme-light .app,
+body.theme-editorial .app {
+  background-image: radial-gradient(ellipse 82% 38% at 50% -10%, rgba(14, 165, 233, 0.06), transparent 70%);
+}
+
+@media (min-width: 1120px) {
+  .horizon-main {
+    max-width: 960px;
+    padding: 10px 28px 14px;
+  }
+  .cmd-rail {
+    background: linear-gradient(180deg, rgba(13, 19, 34, 0.98) 0%, rgba(9, 13, 24, 0.98) 100%);
+    border-right: 1px solid rgba(148, 178, 214, 0.16);
+  }
+  body.theme-light .cmd-rail,
+  body.theme-editorial .cmd-rail {
+    background: var(--bg-2);
+  }
+}
+
+/* Aktywna pozycja CommandRail z lewym świecącym paskiem */
+.cmd-rail-item {
+  position: relative;
+}
+.cmd-rail-item.on {
+  background: linear-gradient(90deg, rgba(56, 189, 248, 0.16), rgba(56, 189, 248, 0.04));
+  border-color: rgba(56, 189, 248, 0.34);
+}
+.cmd-rail-item.on::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 7px;
+  bottom: 7px;
+  width: 3px;
+  border-radius: 99px;
+  background: var(--cyan);
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.75);
+}
+
+/* 3. Czysty, jednoliniowy Topbar bez zawijania i wizualnego tłoku */
+.topbar {
+  padding: 8px 4px 10px;
+  min-height: 52px;
+  border-bottom: 1px solid rgba(148, 178, 214, 0.1);
+  margin-bottom: 4px;
+  gap: 8px;
+}
+.topbar .brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+  font-size: 16px;
+  letter-spacing: 2.2px;
+}
+.brand-wordmark {
+  flex-shrink: 0;
+  background: linear-gradient(135deg, #f8fafc 0%, #94a3b8 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+body.theme-light .brand-wordmark,
+body.theme-editorial .brand-wordmark {
+  background: none;
+  color: var(--text);
+}
+.topbar .brain-status-pill {
+  margin-top: 0;
+  min-height: 30px;
+  padding: 4px 10px 4px 8px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 178, 214, 0.2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+body.theme-light .topbar .brain-status-pill,
+body.theme-editorial .topbar .brain-status-pill {
+  background: var(--surface);
+}
+.gpu-policy-pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  letter-spacing: 0.2px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  color: var(--text-dim);
+  background: rgba(255, 255, 255, 0.04);
+}
+.gpu-policy-pill.is-manual {
+  color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.35);
+  background: rgba(56, 189, 248, 0.1);
+}
+.gpu-policy-pill.is-heavy_only {
+  color: #f5b942;
+  border-color: rgba(245, 185, 66, 0.35);
+  background: rgba(245, 185, 66, 0.1);
+}
+.gpu-policy-pill.is-auto {
+  color: #34d399;
+  border-color: rgba(52, 211, 153, 0.35);
+  background: rgba(52, 211, 153, 0.1);
+}
+.topbar .autopilot-status-badge {
+  margin-top: 0;
+  flex-shrink: 0;
+}
+.topbar .icon-btn {
+  border-radius: 10px;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
+}
+.topbar .icon-btn:hover {
+  transform: translateY(-1px);
+  border-color: rgba(56, 189, 248, 0.32);
+}
+
+/* 4. Szlachetne karty wiadomości i lepsza czytelność */
+.convo {
+  padding: 12px 4px 16px;
+  gap: 12px;
+}
+.bubble {
+  max-width: min(92%, 780px);
+  font-size: 15px;
+  line-height: 1.65;
+  padding: 13px 16px;
+  border-radius: 16px;
+}
+.bubble.assistant {
+  background: #0d1424;
+  border: 1px solid rgba(148, 178, 214, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 6px 24px rgba(0, 0, 0, 0.24);
+}
+body.theme-light .bubble.assistant,
+body.theme-editorial .bubble.assistant {
+  background: var(--bg-2);
+  box-shadow: var(--shadow-1);
+}
+.bubble.user {
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.22), rgba(37, 99, 235, 0.18));
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  box-shadow: 0 4px 18px rgba(14, 165, 233, 0.1);
+}
+.bubble .msg-actions {
+  opacity: 0.62;
+  transition: opacity 0.16s ease;
+}
+.bubble:hover .msg-actions,
+.bubble:focus-within .msg-actions {
+  opacity: 1;
+}
+.bubble pre,
+.bubble code {
+  font-family: var(--font-mono);
+}
+.bubble table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 8px 0;
+  font-size: 13px;
+}
+.bubble th,
+.bubble td {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  text-align: left;
+}
+.bubble th {
+  background: rgba(56, 189, 248, 0.08);
+  font-weight: 600;
+}
+
+/* 5. Odchudzony Floating Command Dock zamiast 5 pięter bałaganu */
+.soul-bar {
+  padding: 3px 2px 6px;
+  gap: 5px;
+}
+.soul-bar .chip {
+  min-height: 28px;
+  padding: 3px 9px;
+  font-size: 11.5px;
+  background: rgba(15, 23, 42, 0.65);
+  border-color: rgba(148, 178, 214, 0.18);
+}
+body.theme-light .soul-bar .chip,
+body.theme-editorial .soul-bar .chip {
+  background: var(--surface);
+}
+.composer-wrap {
+  background: #0c1322;
+  border: 1px solid rgba(148, 178, 214, 0.22);
+  border-radius: 18px;
+  padding: 6px 10px 8px;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.composer-wrap:focus-within {
+  border-color: rgba(56, 189, 248, 0.48);
+  box-shadow: 0 12px 36px rgba(14, 165, 233, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+body.theme-light .composer-wrap,
+body.theme-editorial .composer-wrap {
+  background: var(--bg-2);
+  box-shadow: var(--shadow-1);
+}
+.composer-wrap .composer {
+  background: transparent;
+  border: 0;
+  padding: 2px 0 0;
+  gap: 8px;
+}
+.composer-wrap .composer textarea {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid transparent;
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 15px;
+}
+.composer-wrap .composer textarea:focus {
+  border-color: rgba(56, 189, 248, 0.35);
+  box-shadow: none;
+}
+.composer-pill.is-suggested {
+  border-color: rgba(245, 185, 66, 0.55);
+  color: var(--gold);
+  background: rgba(245, 185, 66, 0.12);
+}
+.followups {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin: 8px 2px 2px;
+  gap: 6px;
+}
+.followups::-webkit-scrollbar {
+  display: none;
+}
+.followups .chip {
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-size: 12px;
+  background: rgba(15, 23, 42, 0.58);
+}
+
+/* 6. Przebudowany Brain Popover — czytelne tło + kontroler GPU + kategorie modeli */
+.brain-popover {
+  background: rgba(10, 16, 30, 0.98);
+  border: 1px solid rgba(56, 189, 248, 0.38);
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.72);
+  max-width: 470px;
+  backdrop-filter: blur(8px);
+}
+body.theme-light .brain-popover,
+body.theme-editorial .brain-popover {
+  background: var(--bg-2);
+}
+.gpu-policy-seg {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--line);
+}
+.gpu-policy-btn {
+  min-height: 36px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+.gpu-policy-btn:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.05);
+}
+.gpu-policy-btn.active {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.48);
+  color: var(--cyan);
+  font-weight: 700;
+}
+.brain-cat-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.brain-cat-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.brain-cat-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--text-dim);
+}
+.brain-chip-tag {
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-dim);
+}
+.brain-model-chip.active .brain-chip-tag {
+  background: rgba(2, 19, 29, 0.18);
+  color: #02131d;
+}
+
+/* 7. Karta wieloetapowej autonomii (MultiStepCard) */
+.multistep-card {
+  border-radius: 13px;
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  background: rgba(7, 12, 24, 0.85);
+  margin-bottom: 10px;
+  overflow: hidden;
+}
+body.theme-light .multistep-card,
+body.theme-editorial .multistep-card {
+  background: var(--surface);
+}
+.multistep-card.phase-completed {
+  border-color: rgba(52, 211, 153, 0.35);
+}
+.multistep-card.phase-partial,
+.multistep-card.phase-reflecting {
+  border-color: rgba(245, 185, 66, 0.4);
+}
+.multistep-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.multistep-head-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.multistep-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.14);
+  color: var(--cyan);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  white-space: nowrap;
+}
+.multistep-phase {
+  font-size: 12.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.multistep-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--text-dim);
+  flex-shrink: 0;
+}
+.multistep-tools-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+}
+.multistep-progress-track {
+  height: 3px;
+  background: rgba(148, 163, 184, 0.16);
+}
+.multistep-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #38bdf8, #34d399);
+  transition: width 0.25s ease;
+}
+.multistep-body {
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.multistep-summary {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+.multistep-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.multistep-step {
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  background: rgba(255, 255, 255, 0.025);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.multistep-step.status-running {
+  border-color: rgba(56, 189, 248, 0.45);
+  background: rgba(56, 189, 248, 0.06);
+}
+.multistep-step.status-done {
+  border-color: rgba(52, 211, 153, 0.28);
+}
+.multistep-step.status-retried {
+  border-color: rgba(245, 185, 66, 0.35);
+}
+.multistep-step.status-failed {
+  border-color: rgba(248, 113, 113, 0.42);
+}
+.multistep-step-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+}
+.multistep-step-title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+.multistep-step-num {
+  color: var(--cyan);
+}
+.multistep-step-dur {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+.multistep-step-why {
+  font-size: 11.5px;
+  color: var(--text-dim);
+  padding-left: 21px;
+}
+.multistep-step-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-left: 21px;
+}
+.multistep-step-note {
+  font-size: 11.5px;
+  color: #fbbf24;
+  padding-left: 21px;
+}
+.multistep-step-err {
+  font-size: 11.5px;
+  color: #fca5a5;
+  padding-left: 21px;
+}
+.multistep-evidence {
+  padding-left: 21px;
+  font-size: 11.5px;
+}
+.multistep-evidence summary {
+  cursor: pointer;
+  color: var(--cyan);
+}
+.multistep-evidence-text {
+  margin-top: 4px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--text-dim);
+  white-space: pre-wrap;
+  max-height: 160px;
+  overflow-y: auto;
+}
+.ms-ico.is-done { color: #34d399; flex-shrink: 0; }
+.ms-ico.is-retried { color: #fbbf24; flex-shrink: 0; }
+.ms-ico.is-failed { color: #f87171; flex-shrink: 0; }
+.ms-ico.is-running { color: #38bdf8; flex-shrink: 0; }
+.ms-ico.is-pending,
+.ms-ico.is-skipped { color: var(--text-dim); flex-shrink: 0; }
+
+
 
 
 

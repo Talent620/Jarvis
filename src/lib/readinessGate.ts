@@ -14,7 +14,15 @@
 
 import { store } from "./store";
 import { hasUsableBrain, isColabModalEndpoint, resolveProvider, testProvider } from "./brain";
-import { getModalStatus, isModalServerlessUrl, startModalWakeInBackground, subscribeModalStatus, type ModalRuntimeStatus } from "./modalControl";
+import {
+  getCloudGpuWakePolicy,
+  getModalStatus,
+  isCloudGpuAutoWakeAllowed,
+  isModalServerlessUrl,
+  startModalWakeInBackground,
+  subscribeModalStatus,
+  type ModalRuntimeStatus,
+} from "./modalControl";
 import { checkActiveColabHealth, getColabStatus, subscribeColabStatus, type ColabRuntimeStatus } from "./colabConnect";
 import { getColabAutoState, hasColabApiCredentials, startAndConnectColabAuto, subscribeColabAutoState, type ColabAutoState } from "./colabAutoLauncher";
 import { enableBuiltInZeroKeyCloudMode } from "./autoSetup";
@@ -317,6 +325,15 @@ export function computeReadinessSnapshot(opts?: {
       const problem = toPlainPolishIssue(modal.message || (modal.authError ? "401" : "Serwer Modal nie odpowiedział"));
       return buildActionNeededSnapshot(engineLabel, problem, true);
     }
+    if (!isCloudGpuAutoWakeAllowed("readiness", s)) {
+      return buildActionNeededSnapshot(
+        engineLabel,
+        getCloudGpuWakePolicy(s) === "manual"
+          ? "Modal GPU jest uśpiony (tryb Ręcznie · $0) — kliknij Uruchom lub wybierz szybki model w chmurze."
+          : "Modal GPU czeka na ciężkie zadanie — przełącz na szybki model lub uruchom GPU ręcznie.",
+        true,
+      );
+    }
     // Stan "sleeping" lub "unconfigured" przed pierwszym pingiem — trzeba wybudzić!
     return {
       stage: "waking",
@@ -365,11 +382,14 @@ export function computeReadinessSnapshot(opts?: {
     }
     if (
       colab.state === "offline" ||
+      colab.state === "disconnected" && !isCloudGpuAutoWakeAllowed("readiness", s) ||
       (colab.state === "disconnected" && verification && verification.signature === sig && !verification.ok)
     ) {
       return buildActionNeededSnapshot(
         engineLabel,
-        "Sesja Google Colab jest obecnie wyłączona — uruchom ją ponownie albo przełącz jednym kliknięciem na wbudowane AI.",
+        !isCloudGpuAutoWakeAllowed("readiness", s)
+          ? "Google Colab GPU jest zatrzymany (tryb Ręcznie) — uruchom go przyciskiem poniżej lub wybierz model chmurowy/lokalny."
+          : "Sesja Google Colab jest obecnie wyłączona — uruchom ją ponownie albo przełącz jednym kliknięciem na wbudowane AI.",
         hasColabApiCredentials(),
       );
     }
@@ -560,12 +580,16 @@ export async function verifyActiveBrainLive(opts: { force?: boolean } = {}): Pro
 
   const resolved = resolveProvider();
 
-  // 1) Modal Serverless GPU — użyj odpornego wielorundowego budzenia w tle
+  // 1) Modal Serverless GPU — użyj odpornego wielorundowego budzenia w tle (tylko gdy polityka zezwala lub force)
   if (resolved?.provider === "modal" && isModalServerlessUrl(s.modalUrl)) {
     const mSt = getModalStatus();
     if (mSt.state === "online") {
       markBrainVerifiedSuccess(mSt.latencyMs || 150);
       return true;
+    }
+    if (!opts.force && !isCloudGpuAutoWakeAllowed("readiness", s)) {
+      notifySubscribers();
+      return false;
     }
     notifySubscribers();
     const res = await startModalWakeInBackground();
@@ -584,7 +608,7 @@ export async function verifyActiveBrainLive(opts: { force?: boolean } = {}): Pro
       markBrainVerifiedSuccess(health.latencyMs || 180);
       return true;
     }
-    if (hasColabApiCredentials()) {
+    if (hasColabApiCredentials() && (opts.force || (isCloudGpuAutoWakeAllowed("readiness", s) && s.colabAutoStart === true))) {
       const boot = await startAndConnectColabAuto();
       if (boot.ok) {
         markBrainVerifiedSuccess(250);
@@ -688,7 +712,7 @@ export async function ensureBrainReadyAutomatically(): Promise<boolean> {
     return false;
   }
   if (!hasUsableBrain()) {
-    if (hasColabApiCredentials() && store.settings.colabAutoStart !== false) {
+    if (hasColabApiCredentials() && isCloudGpuAutoWakeAllowed("boot", store.settings) && store.settings.colabAutoStart !== false) {
       void startAndConnectColabAuto();
     }
     notifySubscribers();
