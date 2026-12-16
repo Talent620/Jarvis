@@ -90,7 +90,7 @@ const GROUP_TOOLS: Record<string, string[]> = {
     "operator_capabilities", "operator_smart_guardian", "operator_self_repair",
     "operator_full_unlock", "operator_showcase_demo", "operator_omni_invoke",
     "jarvis_self_repair", "jarvis_quick_setup", "colab_stats_and_limits", "ubuntu_apk_bridge",
-    "task_status", "task_control", "security_status",
+    "task_status", "task_control", "security_status", "agent_team_run", "agent_team_status",
   ],
   impuls: [
     "impuls_status", "impuls_catalog_manage", "impuls_crm_manage", "impuls_payments_manage",

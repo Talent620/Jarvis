@@ -45,6 +45,7 @@ export const SCREENS: ScreenDef[] = [
   { id: "data", label: "Dane i kopia", aliases: ["dane", "kopia", "backup", "eksport danych", "kopia zapasowa"] },
   { id: "history", label: "Historia rozmów", aliases: ["historia", "historia rozmów", "historia rozmow", "poprzednie czaty"] },
   { id: "forge", label: "Jarvis Forge / Autopilot", aliases: ["forge", "jarvis forge", "autopilot kodu", "programowanie", "kodowanie", "autonomiczny programista"] },
+  { id: "agentWorkspace", label: "Agent Workspace", aliases: ["agenci", "zespół agentów", "zespol agentow", "agent workspace", "pokaż moich agentów", "pokaz moich agentow", "wirtualny zespół", "wirtualny zespol", "agent developer"] },
   { id: "antigravity", label: "Antigravity K53 (QEMU + Laptop MCP)", aliases: ["antigravity", "agy", "antigravity k53", "k53", "asus k53tk", "uruchom antigravity"] },
   { id: "dual-cortex", label: "Dual-Cortex — Sterowanie Ubuntu + Android", aliases: ["dual cortex", "dual-cortex", "sterowanie ubuntu i telefonem", "pilot ubuntu", "wspólny pulpit"] },
   { id: "flow", label: "Tryb Flow — Reżyser Skupienia", aliases: ["flow", "tryb flow", "skupienie", "tryb skupienia", "pomodoro", "focus", "parking myśli", "parking mysli"] },

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import {
   Activity,
   Blocks,
+  Bot,
   Briefcase,
   CheckSquare,
   Clock,
@@ -351,6 +352,16 @@ export default function CommandRail({
               {forgeGate.locked && <span className="cmd-rail-badge">🔒</span>}
             </>
           )}
+        </button>
+
+        <button
+          type="button"
+          className={`cmd-rail-item${activeScreen === "agentWorkspace" ? " on" : ""}`}
+          onClick={() => onOpenScreen("agentWorkspace")}
+          title="Agent Workspace — 10-rolny zespół DAG"
+        >
+          <Bot size={17} strokeWidth={1.85} aria-hidden="true" />
+          {!collapsed && <span className="cmd-rail-label">Agenci DAG</span>}
         </button>
 
         {!collapsed && <div className="cmd-rail-sec">BIZNES &amp; KREACJA</div>}

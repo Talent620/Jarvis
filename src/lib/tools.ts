@@ -64,6 +64,7 @@ import {
   type ImpulsCrmStage,
   type ImpulsPaymentStatus,
 } from "./impulsManager";
+import { AGENT_ROLES, executeAgentTeamDag, listAgentTeamRuns } from "./agentTeams";
 import { recordToolInvocation } from "./workflowRecorder";
 import { PROVIDER_LIST, PROVIDERS } from "./providers/registry";
 import { primaryKey } from "./keys";
@@ -4576,6 +4577,40 @@ const tools: Tool[] = [
     run: async ({ createTasks }) => {
       const rep = await runImpulsGuardianPatrol({ createTasks: createTasks !== false, checkAllProducts: true });
       return `${rep.ok ? "[SUCCESS]" : "[DEGRADED]"} ${rep.summary}\nUtworzonych zadań: ${rep.tasksCreated}${rep.alerts.length ? `\nAlerty:\n- ${rep.alerts.join("\n- ")}` : ""}`;
+    },
+  },
+  {
+    def: {
+      name: "agent_team_run",
+      description: "Uruchom wieloagentowy zespół DAG (10 ról JARVIS 7.0) dla złożonego zadania wraz z szacowaniem Cost Guard.",
+      input_schema: obj(
+        { goal: { type: "string", description: "Cel dla zespołu agentów" } },
+        ["goal"],
+      ),
+    },
+    run: async ({ goal }) => {
+      const res = await executeAgentTeamDag(String(goal || ""));
+      return `[${res.status}] ${res.finalReport || res.goal}`;
+    },
+  },
+  {
+    def: {
+      name: "agent_team_status",
+      description: "Sprawdź status ról agentów oraz ostatnie przebiegi DAG zespołu JARVIS.",
+      input_schema: obj({ role: { type: "string", description: "Opcjonalne ID roli (np. DEVELOPER, RESEARCHER)" } }),
+    },
+    run: async ({ role }) => {
+      const runs = listAgentTeamRuns();
+      const latest = runs[0];
+      const roleKey = String(role || "").toUpperCase();
+      if (roleKey && roleKey in AGENT_ROLES) {
+        const spec = AGENT_ROLES[roleKey as keyof typeof AGENT_ROLES];
+        const lastNode = latest?.nodes.find((n) => n.role === spec.id);
+        return `${spec.namePl} (profil ${spec.profile}): ${lastNode ? `${lastNode.status} — ${lastNode.title}` : "IDLE, gotowy"}.`;
+      }
+      return latest
+        ? `Ostatni DAG: ${latest.goal} · ${latest.status} (${latest.nodes.filter((n) => n.status === "COMPLETED").length}/${latest.nodes.length} kroków).`
+        : "Brak aktywnych przebiegów zespołu agentów. Wszystkie 10 ról jest gotowych.";
     },
   },
 ];

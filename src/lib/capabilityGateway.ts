@@ -7,6 +7,7 @@
  * 100% ES2019 safe — bez lookbehind, bez klas Unicode, bez replaceAll ani metody at.
  */
 import { endLive, getConversationSession, requestLiveStart } from "./conversationSession";
+import { cancelAgentTeamRun, executeAgentTeamDag, listAgentTeamRuns } from "./agentTeams";
 import { requestScreen } from "./navIntent";
 import type { Risk } from "./permissions";
 import { allNavScreens, screenLabel } from "./workspaceNav";
@@ -254,6 +255,36 @@ function registerBuiltins(): void {
         throw new Error("Projekt nie przeszedł bramki walidacji jakości — publikacja zablokowana.");
       }
       return { queuedForSiteOs: true, projectId: payload.id || "draft", name: payload.name || "Projekt" };
+    },
+  });
+
+  registerAction({
+    id: "agents.runDag",
+    label: "Uruchom Zespół Agentów (DAG)",
+    keywords: ["agenci", "dag", "zespol", "agent team"],
+    risk: "LOCAL_REVERSIBLE",
+    run: async (input) => {
+      const payload = (input || {}) as { goal?: string };
+      return await executeAgentTeamDag(String(payload.goal || "Analiza zadania"));
+    },
+  });
+
+  registerAction({
+    id: "agents.status",
+    label: "Status Zespołu Agentów",
+    keywords: ["agenci", "status", "co robi agent"],
+    risk: "READ",
+    run: () => listAgentTeamRuns(),
+  });
+
+  registerAction({
+    id: "agents.cancel",
+    label: "Anuluj przebieg Zespołu Agentów",
+    keywords: ["agenci", "anuluj", "stop"],
+    risk: "LOCAL_REVERSIBLE",
+    run: (input) => {
+      const payload = (input || {}) as { runId?: string };
+      return { cancelled: cancelAgentTeamRun(String(payload.runId || "")) };
     },
   });
 }

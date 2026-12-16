@@ -116,6 +116,7 @@ const AuditLog = lazy(() => import("./components/AuditLog"));
 const SentBox = lazy(() => import("./components/SentBox"));
 const MarketingWorkspace = lazy(() => import("./components/MarketingWorkspace"));
 const ImpulsCenter = lazy(() => import("./components/ImpulsCenter"));
+const AgentWorkspace = lazy(() => import("./components/AgentWorkspace"));
 const MailCompose = lazy(() => import("./components/MailCompose"));
 const FAQ = lazy(() => import("./components/FAQ"));
 const WebStudio = lazy(() => import("./components/WebStudio"));
@@ -404,6 +405,7 @@ export default function App() {
   const showGalaxy = route.screen === "galaxy"; const setShowGalaxy = screenSetter("galaxy");
   const showIntegrations = route.screen === "integrations"; const setShowIntegrations = screenSetter("integrations");
   const showImpuls = route.screen === "impuls"; const setShowImpuls = screenSetter("impuls");
+  const showAgentWorkspace = route.screen === "agentWorkspace"; const setShowAgentWorkspace = screenSetter("agentWorkspace");
   const [mailPreset, setMailPreset] = useState<{ to: string; subject: string; body: string } | null>(null);
   const [avatarMode, setAvatarMode] = useState<"orb" | "hologram">(() => {
     try { return localStorage.getItem("jarvis.avatar.mode") === "hologram" ? "hologram" : "orb"; } catch { return "orb"; }
@@ -4412,6 +4414,11 @@ export default function App() {
               setShowMail(true);
             }}
           />
+        </ScreenBoundary>
+      )}
+      {showAgentWorkspace && (
+        <ScreenBoundary name="Agent Workspace" onBack={() => setShowAgentWorkspace(false)}>
+          <AgentWorkspace onClose={() => setShowAgentWorkspace(false)} />
         </ScreenBoundary>
       )}
       {showFinance && (

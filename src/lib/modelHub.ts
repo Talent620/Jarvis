@@ -763,9 +763,137 @@ export type ModelProfile =
   | "REASONING"
   | "CODING"
   | "VISION"
+  | "REALTIME_VOICE"
+  | "RESEARCH"
+  | "ELECTRONICS"
+  | "BROWSER"
   | "LOCAL"
-  | "HEAVY"
-  | "REALTIME_VOICE";
+  | "HEAVY";
+
+export const ALL_MODEL_PROFILES: ModelProfile[] = [
+  "FAST",
+  "REASONING",
+  "CODING",
+  "VISION",
+  "REALTIME_VOICE",
+  "RESEARCH",
+  "ELECTRONICS",
+  "BROWSER",
+  "LOCAL",
+  "HEAVY",
+];
+
+export interface ProfileModelSelection {
+  provider: ProviderId;
+  model: string;
+  profile: ModelProfile;
+  supportsTools: boolean;
+  contextWindow: number;
+  estimatedUsdPer1kTokens: number | null;
+  pricingKnown: boolean;
+  gpuWakeBlocked: boolean;
+  reason: string;
+}
+
+const PROFILE_PREFERENCES: Record<ModelProfile, { providers: ProviderId[]; defaultModels: Partial<Record<ProviderId, string>>; context: number }> = {
+  FAST: { providers: ["groq", "cerebras", "gemini", "ollama"], defaultModels: { groq: "llama-3.3-70b-versatile", cerebras: "qwen-3-32b", gemini: "gemini-2.5-flash", ollama: "qwen3:1.7b" }, context: 32768 },
+  REASONING: { providers: ["anthropic", "gemini", "openrouter", "github", "ollama"], defaultModels: { anthropic: "claude-sonnet-4-20250514", gemini: "gemini-2.5-pro", openrouter: "deepseek/deepseek-r1", github: "openai/gpt-4o", ollama: "phi4-mini" }, context: 128000 },
+  CODING: { providers: ["anthropic", "openrouter", "github", "nvidia", "ollama"], defaultModels: { anthropic: "claude-sonnet-4-20250514", openrouter: "qwen/qwen3-coder:free", github: "openai/gpt-4o", nvidia: "qwen/qwen2.5-coder-32b-instruct", ollama: "qwen2.5-coder:3b" }, context: 128000 },
+  VISION: { providers: ["gemini", "github", "anthropic", "ollama"], defaultModels: { gemini: "gemini-2.5-flash", github: "openai/gpt-4o", anthropic: "claude-sonnet-4-20250514", ollama: "gemma3:4b-it-qat" }, context: 65536 },
+  REALTIME_VOICE: { providers: ["gemini", "groq", "cerebras", "ollama"], defaultModels: { gemini: "gemini-2.5-flash", groq: "llama-3.3-70b-versatile", cerebras: "qwen-3-32b", ollama: "qwen3:1.7b" }, context: 32768 },
+  RESEARCH: { providers: ["gemini", "openrouter", "anthropic", "nvidia", "ollama"], defaultModels: { gemini: "gemini-2.5-pro", openrouter: "meta-llama/llama-3.1-405b-instruct", anthropic: "claude-sonnet-4-20250514", ollama: "qwen3.5:4b" }, context: 128000 },
+  ELECTRONICS: { providers: ["anthropic", "gemini", "github", "openrouter", "ollama"], defaultModels: { anthropic: "claude-sonnet-4-20250514", gemini: "gemini-2.5-pro", github: "openai/gpt-4o", ollama: "phi4-mini" }, context: 65536 },
+  BROWSER: { providers: ["gemini", "groq", "github", "ollama"], defaultModels: { gemini: "gemini-2.5-flash", groq: "llama-3.3-70b-versatile", github: "openai/gpt-4o-mini", ollama: "qwen3.5:4b" }, context: 65536 },
+  LOCAL: { providers: ["ollama", "webllm"], defaultModels: { ollama: "qwen3.5:4b", webllm: "Qwen2.5-3B-Instruct" }, context: 32768 },
+  HEAVY: { providers: ["anthropic", "openrouter", "github", "modal", "ollama"], defaultModels: { anthropic: "claude-sonnet-4-20250514", openrouter: "qwen/qwen-2.5-72b-instruct:free", github: "openai/gpt-4o", ollama: "qwen3.5:4b" }, context: 128000 },
+};
+
+const EST_USD_PER_1K: Partial<Record<ProviderId, number | null>> = {
+  ollama: 0,
+  webllm: 0,
+  groq: 0,
+  cerebras: 0,
+  nvidia: 0,
+  github: 0,
+  gemini: 0.0004,
+  anthropic: 0.009,
+  openrouter: 0.002,
+  modal: null,
+};
+
+/**
+ * Intelligent Model Router (10 profili zadaniowych).
+ * Respektuje politykę GPU (`manual` nigdy nie wybudza uśpionego Colab/Modal)
+ * oraz dobiera dostępnego dostawcę wg kontekstu, obsługi narzędzi i kosztów.
+ */
+export function selectModelForProfile(
+  profile: ModelProfile,
+  opts: {
+    requireTools?: boolean;
+    minContextTokens?: number;
+    preferLocal?: boolean;
+    gpuPolicy?: CloudGpuWakePolicy;
+    availableProviders?: ProviderId[];
+  } = {},
+): ProfileModelSelection {
+  const pref = PROFILE_PREFERENCES[profile] || PROFILE_PREFERENCES.FAST;
+  const gpuPolicy = opts.gpuPolicy ?? getCloudGpuWakePolicy();
+  const colabOnline = getColabStatus().state === "online";
+  const modalOnline = getModalStatus().state === "online";
+  const gpuOnline = colabOnline || modalOnline;
+
+  let gpuWakeBlocked = false;
+  const configuredSet = new Set<ProviderId>(opts.availableProviders || []);
+  if (!opts.availableProviders) {
+    for (const pid of pref.providers) {
+      if (pid === "ollama") {
+        configuredSet.add("ollama");
+      } else if (pid === "webllm") {
+        configuredSet.add("webllm");
+      } else if (pid === "modal") {
+        const hasGpu = isColabConfigured() || isModalServerlessUrl(store.settings.modalUrl || "");
+        if (hasGpu && (gpuOnline || gpuPolicy === "auto" || (gpuPolicy === "heavy_only" && profile === "HEAVY"))) {
+          configuredSet.add("modal");
+        } else if (hasGpu) {
+          gpuWakeBlocked = true;
+        }
+      } else if (primaryKey(pid)) {
+        configuredSet.add(pid);
+      }
+    }
+  }
+
+  const order = opts.preferLocal ? (["ollama", ...pref.providers.filter((p) => p !== "ollama")] as ProviderId[]) : pref.providers;
+  let chosen: ProviderId = "ollama";
+  for (let i = 0; i < order.length; i++) {
+    const pid = order[i];
+    if (pid === "modal" && gpuPolicy === "manual" && !gpuOnline) {
+      gpuWakeBlocked = true;
+      continue;
+    }
+    if (configuredSet.has(pid)) {
+      chosen = pid;
+      break;
+    }
+  }
+
+  const provMeta = PROVIDERS[chosen];
+  const model = pref.defaultModels[chosen] || provMeta?.defaultModel || "qwen3.5:4b";
+  const price = EST_USD_PER_1K[chosen] === undefined ? null : EST_USD_PER_1K[chosen]!;
+  return {
+    provider: chosen,
+    model,
+    profile,
+    supportsTools: chosen !== "webllm",
+    contextWindow: Math.max(pref.context, opts.minContextTokens || 0),
+    estimatedUsdPer1kTokens: price,
+    pricingKnown: price !== null,
+    gpuWakeBlocked,
+    reason: chosen === "ollama" && !opts.preferLocal
+      ? `Fallback lokalny 0 USD (profil ${profile})`
+      : `Dobór dla profilu ${profile}: ${provMeta?.label || chosen} (${model})`,
+  };
+}
 
 export interface RealtimeVoiceCandidate {
   engine: "gemini" | "loop";

@@ -459,6 +459,8 @@ const RISK: Record<string, Risk> = {
   pomodoro_stop: "write",
   jarvis_delegate_task: "write",
   discover_domain_tools: "read",
+  agent_team_run: "write",
+  agent_team_status: "read",
 };
 
 /** Czy narzędzie ma JAWNĄ klasyfikację ryzyka (a nie tylko fail-safe outbound)? */

@@ -312,6 +312,8 @@ export const LIVE_VOICE_DESKTOP_TOOLS: ReadonlySet<string> = new Set([
   "impuls_adbot_control",
   "impuls_share_link",
   "impuls_guardian_run",
+  "agent_team_run",
+  "agent_team_status",
 ]);
 
 

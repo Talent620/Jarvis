@@ -49,9 +49,8 @@ export const WORKSPACE_AREAS: WorkspaceAreaDef[] = [
     label: "Agent Workspace",
     shortLabel: "Agenci",
     icon: "Bot",
-    screens: [],
-    available: false,
-    plannedStage: "P3",
+    screens: ["agentWorkspace"],
+    available: true,
   },
   {
     id: "skills",
