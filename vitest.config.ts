@@ -6,5 +6,8 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["tests/**/*.test.ts", "tests/**/*.test.mjs"],
+    // Ochrona I/O USB 3.0 i 8 GB RAM na docelowej stacji roboczej
+    maxWorkers: 2,
+    minWorkers: 1,
   },
 });

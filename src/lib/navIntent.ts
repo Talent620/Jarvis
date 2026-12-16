@@ -62,6 +62,9 @@ const subs = new Set<Cb>();
 
 /** Subskrybuj prośby o otwarcie ekranu (App.tsx). Zwraca funkcję odpinającą. */
 export function onScreenRequest(cb: Cb): () => void {
+  if (typeof window !== "undefined" && (window as unknown as Record<string, unknown>).__JARVIS_E2E__) {
+    (window as unknown as Record<string, unknown>).__jarvisOpenScreen = requestScreen;
+  }
   subs.add(cb);
   return () => { subs.delete(cb); };
 }

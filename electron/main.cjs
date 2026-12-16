@@ -1,5 +1,9 @@
 // Główny proces Electrona — JARVIS na komputer (Linux AppImage/.deb + Windows .exe), pełna wersja.
 const { app, BrowserWindow, shell, session, Menu, Tray, nativeImage, safeStorage, ipcMain, desktopCapturer, screen, globalShortcut, clipboard, Notification } = require("electron");
+if (process.env.JARVIS_USER_DATA_DIR) {
+  // Izolowany profil testowy, aby nie kolidować z uruchomioną instancją użytkownika
+  app.setPath("userData", process.env.JARVIS_USER_DATA_DIR);
+}
 const path = require("path");
 const fs = require("fs");
 const { fileURLToPath } = require("url");
