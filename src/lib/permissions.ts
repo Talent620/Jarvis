@@ -387,6 +387,7 @@ const RISK: Record<string, Risk> = {
   desktop_apps_list: "read", desktop_files_read: "read", desktop_files_write: "write", desktop_files_manage: "write",
   desktop_display: "outbound", desktop_processes: "outbound", desktop_network: "read", desktop_ocr: "read", desktop_command: "outbound",
   desktop_doc_read: "read", desktop_doc_convert: "write", desktop_media_convert: "write", workstation_profile: "read",
+  task_status: "read", task_control: "write", security_status: "read",
   impuls_status: "read", impuls_catalog_manage: "write", impuls_crm_manage: "write",
   impuls_payments_manage: "write", impuls_adbot_control: "write", impuls_share_link: "read", impuls_guardian_run: "write",
   desktop_foveated_inspect: "read",

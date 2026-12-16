@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-16T18:25:49.954Z",
+  "generatedAt": "2026-12-16T19:42:58.935Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "0992cba0b622960d4def137648551ed5d06ed7c9",
-    "shortCommit": "0992cba",
+    "commit": "008483d6593338d6f7978517bafd63b2cdc3908d",
+    "shortCommit": "008483d",
     "branch": "fix/real-hardware-lxqt-optiplex-polish",
     "dirty": true,
     "changes": [
@@ -14,31 +14,46 @@
       " M src/App.tsx",
       " M src/components/Composer.tsx",
       " M src/components/Conversation.tsx",
-      " M src/components/GoalRunner.tsx",
+      " M src/components/GoalStatusPanel.tsx",
       " M src/components/LiveOverlay.tsx",
-      " M src/lib/agentRun.ts",
-      " M src/lib/autoSetup.ts",
-      " M src/lib/bootCoordinator.ts",
-      " M src/lib/brain.ts",
+      " M src/components/Modal.tsx",
+      " M src/components/MultiStepCard.tsx",
+      " M src/hooks/useEscape.ts",
       " M src/lib/desktop.ts",
+      " M src/lib/goalVoiceBridge.ts",
       " M src/lib/liveVoice.ts",
-      " M src/lib/modalControl.ts",
       " M src/lib/modelHub.ts",
+      " M src/lib/multiStepEngine.ts",
       " M src/lib/permissions.ts",
-      " M src/lib/readinessGate.ts",
       " M src/lib/toolSelector.ts",
       " M src/lib/tools.ts",
+      " M src/main.tsx",
       " M src/styles/index.css",
       " M src/types.ts",
-      "?? electron/linux-docs.cjs",
-      "?? project-memory/events/20261216T182549775Z-antigravity-premium-ui-autonomy-gpu-policy-local-skills.json",
-      "?? src/components/MultiStepCard.tsx",
-      "?? src/lib/multiStepEngine.ts",
-      "?? src/lib/workstationKnowledge.ts",
-      "?? tests/localDocsAndSkills.test.ts",
-      "?? tests/multiStepAndGpuPolicy.test.ts"
+      " M tests/multiStepAndGpuPolicy.test.ts",
+      "?? docs/JARVIS_7_AGENT_SYSTEM.md",
+      "?? docs/JARVIS_7_AUTONOMY_BENCHMARK.md",
+      "?? docs/JARVIS_7_CHANGELOG.md",
+      "?? docs/JARVIS_7_CONVERSATION_SYSTEM.md",
+      "?? docs/JARVIS_7_IMPLEMENTATION_REPORT.md",
+      "?? docs/JARVIS_7_LIVE_VOICE_ARCHITECTURE.md",
+      "?? docs/JARVIS_7_MASTER_ARCHITECTURE.md",
+      "?? docs/JARVIS_7_MODEL_BENCHMARK.md",
+      "?? docs/JARVIS_7_SECURITY_AUDIT.md",
+      "?? docs/JARVIS_7_SKILLS_CATALOG.md",
+      "?? docs/JARVIS_7_WORKSTATION_AUDIT.md",
+      "?? project-memory/events/20261216T194258742Z-antigravity-jarvis-7-p0-p4.json",
+      "?? src/components/AutonomousTasksSection.tsx",
+      "?? src/components/LiveDock.tsx",
+      "?? src/lib/autonomousTasks.ts",
+      "?? src/lib/conversationSession.ts",
+      "?? src/lib/procedureMemory.ts",
+      "?? tests/autonomousTasks.test.ts",
+      "?? tests/conversationSession.test.ts",
+      "?? tests/jarvis7ToolsCompleteness.test.ts",
+      "?? tests/realtimeVoiceRouting.test.ts"
     ],
-    "worktreeFingerprint": "3e42036e0ea6b49899f6885410f78e775c37c2f9c0c891804c5651db5bdaec7f"
+    "worktreeFingerprint": "cfa5186493c22c5e0cd16df79f4e8838e6d181bf84b1f1052334ee9316358a3c"
   },
   "repository": {
     "status": "OK",
@@ -53,7 +68,7 @@
     "upstream": "origin/main",
     "aheadBehind": {
       "upstream": "origin/main",
-      "ahead": 2,
+      "ahead": 3,
       "behind": 0,
       "note": "względem ostatniego lokalnego fetch"
     }
@@ -65,19 +80,19 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 453
+      "files": 455
     },
     {
       "dir": "src/lib",
-      "files": 385
+      "files": 387
     },
     {
       "dir": "project-memory",
-      "files": 145
+      "files": 146
     },
     {
       "dir": "src/components",
-      "files": 101
+      "files": 102
     },
     {
       "dir": "android",
@@ -93,7 +108,7 @@
     },
     {
       "dir": "electron",
-      "files": 35
+      "files": 36
     },
     {
       "dir": "(root)",
@@ -431,6 +446,7 @@
       "save_lead",
       "save_life_promise",
       "save_life_victory",
+      "security_status",
       "self_check",
       "send_offers_all",
       "send_sms",
@@ -449,6 +465,8 @@
       "system_health",
       "system_health_repair",
       "tally_report",
+      "task_control",
+      "task_status",
       "text_contact",
       "text_intelligence",
       "ubuntu_apk_bridge",
@@ -601,6 +619,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "008483d",
+      "date": "2026-12-16T19:25:59+01:00",
+      "subject": "feat(autonomy,gpu-policy,ui): premium UI, manual GPU wake policy, multi-step reflection engine & local docs/PC skills"
+    },
+    {
       "hash": "0992cba",
       "date": "2026-12-16T17:39:02+01:00",
       "subject": "feat(autonomy+impuls): full LXQt desktop/voice parity & ImPULS Akademia A-Z Command Center"
@@ -644,11 +667,6 @@
       "hash": "7ba2d37",
       "date": "2026-12-10T20:04:31+01:00",
       "subject": "Merge pull request #28 from Talent620/feat/jarvis-total-desktop-control-v632"
-    },
-    {
-      "hash": "6e8b1aa",
-      "date": "2026-12-10T19:00:08+00:00",
-      "subject": "feat(desktop-v6.3.2): total window control, multi-window layouts, monitors & GNOME Bridge v2"
     }
   ],
   "checks": {
@@ -662,7 +680,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita eddd44b, HEAD to 0992cba — kod się różni",
+      "reason": "raport z commita eddd44b, HEAD to 008483d — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -675,7 +693,7 @@
         "problems": "✖ 1 problem (0 errors, 1 warning)"
       },
       "status": "STALE",
-      "reason": "raport z commita eddd44b, HEAD to 0992cba — kod się różni",
+      "reason": "raport z commita eddd44b, HEAD to 008483d — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -689,7 +707,7 @@
         "tests": "Tests  3841 passed (3841)"
       },
       "status": "STALE",
-      "reason": "raport z commita eddd44b, HEAD to 0992cba — kod się różni",
+      "reason": "raport z commita eddd44b, HEAD to 008483d — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -702,7 +720,7 @@
         "built": "built in 22.27s"
       },
       "status": "STALE",
-      "reason": "raport z commita eddd44b, HEAD to 0992cba — kod się różni",
+      "reason": "raport z commita eddd44b, HEAD to 008483d — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -860,10 +878,18 @@
     ]
   },
   "events": {
-    "total": 113,
-    "valid": 113,
+    "total": 114,
+    "valid": 114,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261216T194258742Z-antigravity-jarvis-7-p0-p4.json",
+        "timestamp": "2026-12-16T19:42:58.742Z",
+        "agent": "antigravity",
+        "taskId": "jarvis-7-p0-p4",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "W kolejnych iteracjach: P5 (A2A i Skills Manager), P6 (Playwright/IoT i pełny ImPULS CMS) oraz P7 (redesign Command Center); po stronie użytkownika: włączenie gnome-keyring na LXQt, weryfikacja mitigations=off i manualne próby głosowe ASR/barge-in."
+      },
       {
         "file": "project-memory/events/20261216T182549775Z-antigravity-premium-ui-autonomy-gpu-policy-local-skills.json",
         "timestamp": "2026-12-16T18:25:49.775Z",
@@ -935,20 +961,12 @@
         "taskId": "jarvis-v63-wow-autonomous-operator",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Po przejsciu GitHub Actions scalic PR #26 do main i wykonac checkliste na Ubuntu Wayland."
-      },
-      {
-        "file": "project-memory/events/20261209T131229209Z-antigravity-operator-autonomy-v62.json",
-        "timestamp": "2026-12-09T13:12:29.209Z",
-        "agent": "antigravity",
-        "taskId": "operator-autonomy-v62",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Przejrzeć i scalić PR, a następnie wykonać fizyczną weryfikację na realnym pulpicie Ubuntu Wayland/GNOME (tmux, wl-clipboard, Smart Downloads, Playwright MCP, XDG Portal ScreenCast)."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261216T182549775Z-antigravity-premium-ui-autonomy-gpu-policy-local-skills.json",
-    "text": "Opcjonalnie pobrać qwen2.5:3b i nomic-embed-text w Ollama pod 8 GB RAM."
+    "from": "project-memory/events/20261216T194258742Z-antigravity-jarvis-7-p0-p4.json",
+    "text": "W kolejnych iteracjach: P5 (A2A i Skills Manager), P6 (Playwright/IoT i pełny ImPULS CMS) oraz P7 (redesign Command Center); po stronie użytkownika: włączenie gnome-keyring na LXQt, weryfikacja mitigations=off i manualne próby głosowe ASR/barge-in."
   },
   "decisions": [
     {
@@ -1058,5 +1076,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "619e95d17877b1f4f03d5bb53208d16725e7035b33b593e15a04e2afcf06e877"
+  "integrity": "59baa16b6460422005926e9fb2ab149e606200eb7fc0bfe21b2796d9ffa13b8b"
 }

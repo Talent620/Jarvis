@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, Image, ListChecks, Mic, Scale, Search, Square, Volume2, X } from "lucide-react";
+import { ArrowUp, Image, ListChecks, Mic, Phone, Scale, Search, Square, Volume2, X } from "lucide-react";
 import { anticipate, type RecallHit } from "../lib/recall";
 import { shouldSuggestMultiStep } from "../lib/multiStepEngine";
+import type { ConversationMode } from "../lib/conversationSession";
 import { store } from "../lib/store";
 import { speak } from "../lib/voice";
 import { hapticTap } from "../lib/androidNative";
@@ -23,6 +24,10 @@ export default function Composer({
   councilAvailable,
   externalDraft,
   lockedReason,
+  conversationMode = "chat",
+  onConversationModeChange,
+  liveActive = false,
+  onToggleLive,
 }: {
   onSend: (text: string, opts?: { council?: boolean; research?: boolean; multiStep?: boolean }) => void;
   onStop?: () => void;
@@ -39,6 +44,10 @@ export default function Composer({
   councilAvailable?: boolean;
   externalDraft?: { id: number; text: string } | null;
   lockedReason?: string | null;
+  conversationMode?: ConversationMode;
+  onConversationModeChange?: (mode: ConversationMode) => void;
+  liveActive?: boolean;
+  onToggleLive?: () => void;
 }) {
   const [text, setText] = useState("");
   const [council, setCouncil] = useState(false);
@@ -231,6 +240,34 @@ export default function Composer({
           </button>
         )}
         <div className="spacer" />
+        {onConversationModeChange && (
+          <div className="conv-mode-seg" role="group" aria-label="Tryb komunikacji">
+            <button
+              type="button"
+              className={`conv-mode-btn ${conversationMode === "chat" && !liveActive ? "on" : ""}`}
+              onClick={() => onConversationModeChange("chat")}
+              title="Zwykły czat tekstowy"
+            >
+              💬 Czat
+            </button>
+            <button
+              type="button"
+              className={`conv-mode-btn ${conversationMode === "live" ? "on" : ""}`}
+              onClick={() => onConversationModeChange("live")}
+              title="Ciągła rozmowa głosowa Live"
+            >
+              🎧 Live
+            </button>
+            <button
+              type="button"
+              className={`conv-mode-btn ${conversationMode === "hybrid" ? "on" : ""}`}
+              onClick={() => onConversationModeChange("hybrid")}
+              title="Hybryda: mówisz głosem i jednocześnie piszesz/czytasz w czacie"
+            >
+              ⚡ Hybryda
+            </button>
+          </div>
+        )}
         {onCommandPalette && (
           <button
             type="button"
@@ -255,7 +292,11 @@ export default function Composer({
               ? `🔒 ${lockedReason}`
               : dragging
                 ? "Upuść obraz tutaj…"
-                : "Polecenie dla JARVISA…"
+                : liveActive && conversationMode === "live"
+                  ? "Napisz do JARVISA (odpowie głosem)…"
+                  : liveActive && conversationMode === "hybrid"
+                    ? "Napisz — odpowiedź w czacie, rozmowa głosowa trwa…"
+                    : "Polecenie dla JARVISA…"
           }
           onPaste={handlePaste}
           onChange={(e) => {
@@ -299,12 +340,42 @@ export default function Composer({
           <button
             type="button"
             className={`mic ${micOn ? "on" : ""}`}
-            disabled={isLocked}
+            disabled={isLocked || liveActive}
             onClick={() => { hapticTap("medium"); onMic(); }}
-            title={isLocked ? `Zablokowane: ${lockedReason}` : micOn ? "Zatrzymaj mikrofon" : "Mów"}
-            aria-label={micOn ? "Zatrzymaj mikrofon" : "Mów"}
+            title={
+              liveActive
+                ? "Mikrofon jest używany przez aktywną Rozmowę Live"
+                : isLocked
+                  ? `Zablokowane: ${lockedReason}`
+                  : micOn
+                    ? "Zatrzymaj nagrywanie"
+                    : "Nagraj pojedynczą wiadomość"
+            }
+            aria-label={micOn ? "Zatrzymaj nagrywanie" : "Nagraj wiadomość"}
           >
             {micOn ? <Square size={16} strokeWidth={2.2} /> : <Mic size={18} strokeWidth={1.9} />}
+          </button>
+        )}
+        {onToggleLive && (
+          <button
+            type="button"
+            className={`composer-live-btn ${liveActive ? "is-active" : ""}`}
+            disabled={isLocked}
+            onClick={() => { hapticTap("medium"); onToggleLive(); }}
+            title={liveActive ? "Zakończ aktywną Rozmowę Live (Ctrl+Shift+L)" : "Rozpocznij pełną Rozmowę Live bezpośrednio w czacie (Ctrl+Shift+L)"}
+            aria-label={liveActive ? "Zakończ Rozmowę Live" : "Rozpocznij Rozmowę Live"}
+          >
+            {liveActive ? (
+              <>
+                <span className="composer-live-dot" aria-hidden="true" />
+                <span>Zakończ Live</span>
+              </>
+            ) : (
+              <>
+                <Phone size={14} strokeWidth={2.1} />
+                <span>ROZMOWA LIVE</span>
+              </>
+            )}
           </button>
         )}
         {busy ? (

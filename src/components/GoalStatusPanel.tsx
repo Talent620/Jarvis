@@ -40,6 +40,7 @@ import { outcomeLabel, type ActionOutcome } from "../lib/actionOutcome";
 import { missionQueue, type QueuedMission } from "../lib/missionQueue";
 import { desktop } from "../lib/desktop";
 import { emptyStateSuggestion } from "../lib/simpleFlow";
+import AutonomousTasksSection from "./AutonomousTasksSection";
 
 const STATUS_LABEL: Record<GoalStatus, string> = {
   queued: "w kolejce",
@@ -339,6 +340,8 @@ export default function GoalStatusPanel({ onClose }: { onClose: () => void }) {
               <span>{resumeMsg}</span>
             </div>
           )}
+
+          <AutonomousTasksSection />
 
           <p className="muted" style={{ marginTop: 4, marginBottom: 12, fontSize: 12.5 }}>
             Trwałe cele przeżywają zamknięcie aplikacji. Każdy krok ma jawny status dowodowy —

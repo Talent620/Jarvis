@@ -18,6 +18,7 @@ export type MultiStepPhase =
   | "synthesizing"
   | "completed"
   | "partial"
+  | "paused"
   | "stopped";
 
 export interface MultiStepItem {
@@ -274,6 +275,7 @@ function buildStepExecutionPrompt(
   completedSteps: MultiStepItem[],
   allowTools: boolean,
   isRetry = false,
+  amendments: string[] = [],
 ): string {
   const depBlocks: string[] = [];
   for (let i = 0; i < completedSteps.length; i++) {
@@ -286,6 +288,7 @@ function buildStepExecutionPrompt(
   return [
     `Wykonujesz KROK ${step.index} w wieloetapowym zadaniu użytkownika.`,
     `CEL GŁÓWNY: ${goal}`,
+    amendments.length ? `ZMIANA OD UŻYTKOWNIKA: ${amendments.join(" | ")}` : "",
     `AKTUALNY KROK: ${step.title}`,
     `CEL KROKU (PO CO): ${step.why}`,
     `OCZEKIWANY DOWÓD: ${step.expectedOutcome}`,
@@ -294,6 +297,7 @@ function buildStepExecutionPrompt(
       ? "WYMAGANIE: Jeśli krok dotyczy sprawdzenia danych, plików, ekranu, przeglądarki, systemu lub ImPULS — WYWOŁAJ odpowiednie narzędzie i opisz wyłącznie zweryfikowane fakty."
       : "TRYB ANALIZY: Wykonaj rzetelną analizę bez zgadywania niezweryfikowanych danych zewnętrznych.",
     depBlocks.length ? `\nKONTEKST Z POPRZEDNICH KROKÓW:\n${depBlocks.join("\n")}` : "",
+    step.recoveryNote ? `\nUWAGA DO WZNOWIENIA: ${step.recoveryNote}` : "",
     isRetry
       ? `\nUWAGA (AUTO-KOREKTA): Poprzednia próba nie przyniosła weryfikowalnego wyniku (${step.error || "brak narzędzia/błąd"}). Zastosuj alternatywne narzędzie lub precyzyjniejsze wywołanie i podaj konkretny wynik albo dokładny powód techniczny.`
       : "",
@@ -367,6 +371,10 @@ export async function executeMultiStepGoal(
   goal: string,
   opts: {
     signal?: AbortSignal;
+    shouldStop?: () => boolean;
+    seedRun?: MultiStepRunSnapshot;
+    amendments?: string[];
+    planHint?: string;
     allowTools?: boolean;
     maxSteps?: number;
     maxRetriesPerStep?: number;
@@ -378,19 +386,34 @@ export async function executeMultiStepGoal(
 ): Promise<MultiStepRunSnapshot> {
   const allowTools = opts.allowTools !== false;
   const maxRetriesPerStep = Math.max(0, Math.min(2, opts.maxRetriesPerStep ?? 1));
-  const startedAt = Date.now();
+  const startedAt = opts.seedRun?.startedAt || Date.now();
+  const amendments = Array.isArray(opts.amendments) ? opts.amendments : [];
 
-  const snap: MultiStepRunSnapshot = {
-    id: makeRunId(),
-    goal: String(goal || "").trim(),
-    phase: "planning",
-    planSummary: "Układam przejrzysty plan wieloetapowy…",
-    steps: [],
-    startedAt,
-    totalToolsUsed: 0,
-    verifiedSteps: 0,
-    replannedCount: 0,
-  };
+  const snap: MultiStepRunSnapshot = opts.seedRun
+    ? cloneSnapshot({
+        ...opts.seedRun,
+        phase: "executing",
+        steps: opts.seedRun.steps.map((s) =>
+          s.status === "running"
+            ? {
+                ...s,
+                status: "pending",
+                recoveryNote: "Przerwany w trakcie — sprawdź stan przed ponowieniem (bez duplikowania działań)",
+              }
+            : s,
+        ),
+      })
+    : {
+        id: makeRunId(),
+        goal: String(goal || "").trim(),
+        phase: "planning",
+        planSummary: "Układam przejrzysty plan wieloetapowy…",
+        steps: [],
+        startedAt,
+        totalToolsUsed: 0,
+        verifiedSteps: 0,
+        replannedCount: 0,
+      };
   const emit = () => {
     try {
       opts.onUpdate?.(cloneSnapshot(snap));
@@ -422,9 +445,13 @@ export async function executeMultiStepGoal(
               `Rozbij zadanie użytkownika na ${maxSteps} lub mniej jasnych kroków po polsku.`,
               `Zwróć WYŁĄCZNIE czysty JSON (zero komentarzy):`,
               `{"planSummary":"krótki opis celu","steps":[{"id":"s1","title":"tytuł kroku","why":"po co","expectedOutcome":"oczekiwany dowód","deps":[],"toolHint":"opcjonalna wskazówka narzędzia"}]}`,
+              opts.planHint ? `Sprawdzona wcześniej procedura: ${opts.planHint}` : "",
+              amendments.length ? `Uwzględnij zmiany użytkownika: ${amendments.join(" | ")}` : "",
               `Środowisko: ${isDesktop() ? "Linux Desktop + narzędzia desktop_*/browser_*/impuls_*" : "Mobile/Web"}.`,
               `ZADANIE: ${g}`,
-            ].join("\n"),
+            ]
+              .filter(Boolean)
+              .join("\n"),
           },
         ],
         task: "A_reasoning",
@@ -454,9 +481,11 @@ export async function executeMultiStepGoal(
       return { text: res.text, toolsUsed: res.tools || [] };
     });
 
-  const plan = await buildMultiStepPlan(snap.goal, { askPlanner, maxSteps: opts.maxSteps });
-  snap.planSummary = plan.planSummary;
-  snap.steps = plan.steps;
+  if (!opts.seedRun || snap.steps.length === 0) {
+    const plan = await buildMultiStepPlan(snap.goal, { askPlanner, maxSteps: opts.maxSteps });
+    snap.planSummary = plan.planSummary;
+    snap.steps = plan.steps;
+  }
   snap.phase = "executing";
   emit();
 
@@ -472,7 +501,17 @@ export async function executeMultiStepGoal(
       return cloneSnapshot(snap);
     }
 
+    if (opts.shouldStop?.()) {
+      snap.phase = "paused";
+      emit();
+      return cloneSnapshot(snap);
+    }
+
     const step = snap.steps[i];
+    if (step.status === "done" || step.status === "retried") {
+      continue;
+    }
+
     if (hasBlockingFailureInDeps(step, snap.steps)) {
       step.status = "skipped";
       step.error = "Pominięto z powodu niepowodzenia poprzedniego kroku zależnego.";
@@ -489,7 +528,7 @@ export async function executeMultiStepGoal(
     let usedRecovery = false;
 
     for (let attempt = 0; attempt <= maxRetriesPerStep; attempt++) {
-      if (opts.signal?.aborted) break;
+      if (opts.signal?.aborted || opts.shouldStop?.()) break;
       const isRetry = attempt > 0;
       if (isRetry) {
         snap.phase = "reflecting";
@@ -497,7 +536,7 @@ export async function executeMultiStepGoal(
         emit();
       }
 
-      const stepPrompt = buildStepExecutionPrompt(snap.goal, step, snap.steps.slice(0, i), allowTools, isRetry);
+      const stepPrompt = buildStepExecutionPrompt(snap.goal, step, snap.steps.slice(0, i), allowTools, isRetry, amendments);
       try {
         const res = await runStep(stepPrompt, step, allowTools);
         const toolsUsed = Array.isArray(res.toolsUsed) ? res.toolsUsed : [];

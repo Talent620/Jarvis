@@ -238,6 +238,15 @@ export interface JarvisDesktop {
     recommendedOllamaModels?: Array<{ id: string; ramGb: number; role: string }>;
     error?: string;
   }>;
+  setLiveBackgroundActive?(active: boolean): Promise<{ ok: boolean; backgroundThrottling?: boolean; error?: string }>;
+  securityStatus?(): Promise<{
+    ok: boolean;
+    safeStorageAvailable?: boolean;
+    safeStorageBackend?: string;
+    mitigationsOff?: boolean;
+    kernel?: string;
+    error?: string;
+  }>;
   impulsAudit?(payload?: { baseUrl?: string; checkAllProducts?: boolean }): Promise<any>;
   impulsSaveCreds?(payload: { baseUrl?: string; adminEmail?: string; adminPassword?: string; githubPat?: string; sshKeyPath?: string; localRepoPath?: string }): Promise<any>;
   impulsCredsStatus?(): Promise<any>;
@@ -2085,6 +2094,44 @@ export async function getWorkstationProfileOnPc(): Promise<string> {
     ]
       .filter(Boolean)
       .join("\n"),
+    verified: true,
+  });
+}
+
+export async function getSecurityStatusOnPc(): Promise<string> {
+  const d = desktop();
+  if (!d?.securityStatus) {
+    return formatDesktopOutcome({
+      status: "UNAVAILABLE",
+      channel: "desktop-local",
+      action: "security_status",
+      summary: "Diagnostyka bezpieczeństwa jądra i safeStorage wymaga aplikacji desktopowej Electron.",
+      verified: false,
+    });
+  }
+  const res: Awaited<ReturnType<NonNullable<JarvisDesktop["securityStatus"]>>> = await d
+    .securityStatus()
+    .catch((e) => ({ ok: false, error: String(e) }));
+  if (!res.ok) {
+    return formatDesktopOutcome({
+      status: "FAILED",
+      channel: "desktop-local",
+      action: "security_status",
+      summary: res.error || "Nie udało się odczytać stanu bezpieczeństwa.",
+      verified: false,
+    });
+  }
+  const safeLine = res.safeStorageAvailable
+    ? `safeStorage: aktywne (${res.safeStorageBackend || "keyring"})`
+    : `safeStorage: NIEZABEZPIECZONE (${res.safeStorageBackend || "basic_text"} — sekrety nie są szyfrowane kluczem OS!)`;
+  const mitLine = res.mitigationsOff
+    ? "⚠ Kernel /proc/cmdline zawiera mitigations=off — zalecenie: przywróć domyślne ochrony CPU w GRUB."
+    : "Ochrona CPU (mitigations): domyślna (brak mitigations=off).";
+  return formatDesktopOutcome({
+    status: "SUCCESS",
+    channel: "desktop-local",
+    action: "security_status",
+    summary: `Kernel: ${res.kernel || "?"}\n${safeLine}\n${mitLine}`,
     verified: true,
   });
 }

@@ -8,6 +8,7 @@ import "./styles/index.css";
 import { initPlugins } from "./plugins";
 import { installSecretsVault } from "./lib/secretsVault";
 import { ensureOwnerDefaultAutonomy } from "./lib/permissions";
+import { recoverInterruptedTasks } from "./lib/autonomousTasks";
 import { applyPerformanceProfile } from "./lib/performanceProfile";
 import { setChatStorageWarner } from "./lib/chats";
 import { initSystemMcp } from "./lib/systemMcp";
@@ -48,6 +49,7 @@ window.addEventListener("hashchange", () => location.reload()); // przełączani
 
 installSecretsVault(); // szyfrowanie kluczy w spoczynku (no-op, gdy wyłączone)
 ensureOwnerDefaultAutonomy(); // jednorazowa migracja właściciela do UNRESTRICTED (bez klikania Akceptuj)
+recoverInterruptedTasks(); // bezpieczne przełączenie przerwanych zadań z poprzedniej sesji w PAUSED
 initPlugins();
 initSystemMcp();
 

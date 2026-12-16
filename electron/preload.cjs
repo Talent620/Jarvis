@@ -64,6 +64,9 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   docConvert: (payload) => ipcRenderer.invoke("jarvis:doc-convert", payload || {}),
   mediaConvert: (payload) => ipcRenderer.invoke("jarvis:media-convert", payload || {}),
   workstationProfile: () => ipcRenderer.invoke("jarvis:workstation-profile"),
+  // JARVIS 7.0: rozmowa Live w tle i status bezpieczeństwa OS/Electron
+  setLiveBackgroundActive: (active) => ipcRenderer.invoke("jarvis:live-background", Boolean(active)),
+  securityStatus: () => ipcRenderer.invoke("jarvis:security-status"),
   // Mostek ImPULS Finanse | Akademia
   impulsAudit: (payload) => ipcRenderer.invoke("jarvis:impuls-audit", payload || {}),
   impulsSaveCreds: (payload) => ipcRenderer.invoke("jarvis:impuls-save-creds", payload || {}),

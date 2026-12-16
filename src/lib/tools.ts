@@ -37,9 +37,18 @@ import {
   listMonitorsOnPc, arrangeWindowsOnPc, DESKTOP_WINDOW_ACTIONS, DESKTOP_WINDOW_LAYOUTS,
   listInstalledAppsOnPc, readLocalFileOnPc, writeLocalFileOnPc, manageLocalPathOnPc,
   controlDisplayOnPc, manageProcessesOnPc, getNetworkStatusOnPc, screenOcrOnPc, runSafeCommandOnPc,
-  readLocalDocOnPc, convertLocalDocOnPc, convertLocalMediaOnPc, getWorkstationProfileOnPc,
+  readLocalDocOnPc, convertLocalDocOnPc, convertLocalMediaOnPc, getWorkstationProfileOnPc, getSecurityStatusOnPc,
   type DesktopWindowAction, type DesktopWindowLayout,
 } from "./desktop";
+import {
+  cancelAutonomousTask,
+  describeTaskForVoice,
+  getAutonomousTask,
+  listAutonomousTasks,
+  pauseAutonomousTask,
+  resumeAutonomousTask,
+  startAutonomousTask,
+} from "./autonomousTasks";
 import {
   buildImpulsSharePackage,
   controlImpulsAdbot,
@@ -4290,6 +4299,77 @@ const tools: Tool[] = [
       input_schema: obj({}),
     },
     run: async () => getWorkstationProfileOnPc(),
+  },
+  {
+    def: {
+      name: "task_status",
+      description: "Sprawdź stan aktywnych i wstrzymanych wieloetapowych zadań autonomicznych JARVIS 7.0 (na jakim etapie jest zadanie, ile kroków ukończono, jaki model/GPU działa).",
+      input_schema: obj({
+        taskId: str("Opcjonalne ID konkretnego zadania"),
+      }),
+    },
+    run: async ({ taskId }) => {
+      const target = taskId ? getAutonomousTask(String(taskId)) : listAutonomousTasks()[0];
+      if (!target) {
+        return "Brak aktywnych ani niedawnych wieloetapowych zadań w kolejce.";
+      }
+      return describeTaskForVoice(target);
+    },
+  },
+  {
+    def: {
+      name: "task_control",
+      description: "Zarządzaj trwałym zadaniem autonomicznym: uruchom w tle (start), wstrzymaj na granicy kroku z checkpointem (pause), wznów z opcjonalną poprawką (resume) lub anuluj (cancel).",
+      input_schema: obj({
+        action: { type: "string", enum: ["start", "pause", "resume", "cancel"], description: "Operacja na zadaniu" },
+        goal: str("Treść zadania (wymagane dla action=start)"),
+        taskId: str("Opcjonalne ID zadania (dla pause/resume/cancel; brak = najnowsze pasujące)"),
+        amendment: str("Opcjonalna zmiana lub wskazówka dodawana przy wznowieniu (resume)"),
+      }, ["action"]),
+    },
+    run: async ({ action, goal, taskId, amendment }) => {
+      const a = String(action || "").toLowerCase();
+      if (a === "start") {
+        const cleanGoal = String(goal || "").trim();
+        if (!cleanGoal) return "Podaj opis zadania (parametr goal), aby uruchomić je w tle.";
+        const rec = startAutonomousTask(cleanGoal, { origin: "tool" });
+        return `Uruchomiono zadanie w tle [${rec.id}]: „${rec.goal}”.`;
+      }
+      const all = listAutonomousTasks();
+      const target = taskId
+        ? getAutonomousTask(String(taskId))
+        : a === "resume"
+          ? all.find((x) => x.status === "PAUSED") || all[0]
+          : all[0];
+      if (!target) return "Nie znaleziono zadania pasującego do żądanej operacji.";
+      if (a === "pause") {
+        const ok = pauseAutonomousTask(target.id);
+        return ok
+          ? `Wstrzymano zadanie [${target.id}] „${target.goal}” na najbliższej granicy kroku.`
+          : `Nie udało się wstrzymać zadania [${target.id}] (status: ${target.status}).`;
+      }
+      if (a === "resume") {
+        const res = resumeAutonomousTask(target.id, {
+          amendment: amendment ? String(amendment) : undefined,
+        });
+        return res
+          ? `Wznowiono zadanie [${res.id}] „${res.goal}”${amendment ? ` ze zmianą: „${String(amendment)}”` : ""}.`
+          : `Nie można wznowić zadania [${target.id}].`;
+      }
+      if (a === "cancel") {
+        const ok = cancelAutonomousTask(target.id);
+        return ok ? `Anulowano zadanie [${target.id}] „${target.goal}”.` : "Nie znaleziono zadania do anulowania.";
+      }
+      return `Nieznana akcja „${a}”. Użyj: start, pause, resume lub cancel.`;
+    },
+  },
+  {
+    def: {
+      name: "security_status",
+      description: "Sprawdź rzeczywisty stan bezpieczeństwa stacji roboczej: backend szyfrowania Electron safeStorage (keyring vs basic_text), jądro Linux i flagę mitigations=off.",
+      input_schema: obj({}),
+    },
+    run: async () => getSecurityStatusOnPc(),
   },
   // === ImPULS Finanse | Akademia — Centrum Zarządzania A–Z ===
   {

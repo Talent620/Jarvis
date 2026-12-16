@@ -9,6 +9,7 @@ import { parseVoiceGoalCommand, shortenForVoice, voiceCognition } from "./voiceC
 import { validatePlan, type AgentPlan } from "./agentPlanner";
 import { loadGoalsNewestFirst, resumeAndRunGoal, startAndRunGoal } from "./goalRuntime";
 import { getActiveGoalIds, requestGoalPause } from "./goalControl";
+import { handleAutonomousTaskCommand } from "./autonomousTasks";
 import type { GoalRecord, GoalStorage } from "./goalState";
 import { recordSystemActionEvent, riskOf } from "./permissions";
 import { toolDefs } from "./tools";
@@ -140,6 +141,16 @@ export async function handleVoiceOrChatGoalCommand(
   text: string,
   opts: GoalBridgeOptions = {},
 ): Promise<GoalBridgeResult> {
+  const autoTask = await handleAutonomousTaskCommand(text, "voice");
+  if (autoTask.handled) {
+    return {
+      handled: true,
+      ok: true,
+      goalId: autoTask.taskId,
+      text: autoTask.text,
+      spokenText: autoTask.spokenText ? shortenForVoice(autoTask.spokenText) : undefined,
+    };
+  }
   const cmd = parseVoiceGoalCommand(text);
   if (!cmd) return { handled: false };
 

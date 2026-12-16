@@ -21,6 +21,7 @@ import {
   getModalStatus,
   isModalServerlessUrl,
   startModalWakeInBackground,
+  type CloudGpuWakePolicy,
 } from "./modalControl";
 import type { ProviderId } from "./providers/types";
 
@@ -755,4 +756,108 @@ export function buildPersonalTrainingDatasetJsonl(): { jsonl: string; examplesCo
 export function providerLabelOf(provider: "auto" | ProviderId): string {
   if (provider === "auto") return "Auto";
   return PROVIDERS[provider]?.label || provider;
+}
+
+export type ModelProfile =
+  | "FAST"
+  | "REASONING"
+  | "CODING"
+  | "VISION"
+  | "LOCAL"
+  | "HEAVY"
+  | "REALTIME_VOICE";
+
+export interface RealtimeVoiceCandidate {
+  engine: "gemini" | "loop";
+  provider: string;
+  reason: string;
+}
+
+/**
+ * Dobiera i szereguje kandydatów pod profil REALTIME_VOICE:
+ *  1) Gemini Native Audio (najniższe opóźnienie pełnego dupleksu, gdy dostępny);
+ *  2) szybkie API chmurowe przez pętlę (Groq, Cerebras, Gemini Flash);
+ *  3) Modal / Colab GPU wyłącznie gdy jest już online LUB polityka GPU to "auto";
+ *  4) lokalna Ollama (offline 0 zł).
+ * Nigdy nie zwraca uśpionego GPU przy polityce "manual" lub "heavy_only".
+ */
+export function rankRealtimeVoiceCandidates(input: {
+  geminiKey: boolean;
+  geminiLiveAccess?: string;
+  groqKey: boolean;
+  cerebrasKey: boolean;
+  ollamaReady: boolean;
+  modalOnline: boolean;
+  colabOnline: boolean;
+  gpuPolicy: CloudGpuWakePolicy;
+}): RealtimeVoiceCandidate[] {
+  const out: RealtimeVoiceCandidate[] = [];
+
+  if (input.geminiKey && input.geminiLiveAccess !== "none") {
+    out.push({
+      engine: "gemini",
+      provider: "gemini",
+      reason: "Natywny streaming audio↔audio (full-duplex + barge-in)",
+    });
+  }
+  if (input.groqKey) {
+    out.push({
+      engine: "loop",
+      provider: "groq",
+      reason: "Bardzo niskie opóźnienie TTFT przez pętlę głosową",
+    });
+  }
+  if (input.cerebrasKey) {
+    out.push({
+      engine: "loop",
+      provider: "cerebras",
+      reason: "Błyskawiczna odpowiedź tekstowa do pętli głosowej",
+    });
+  }
+  if (input.geminiKey) {
+    out.push({
+      engine: "loop",
+      provider: "gemini",
+      reason: "Szybki Flash + narzędzia w pętli głosowej",
+    });
+  }
+
+  const allowAutoGpu = input.gpuPolicy === "auto";
+  if (input.colabOnline) {
+    out.push({
+      engine: "loop",
+      provider: "colab",
+      reason: "Google Colab GPU jest już uruchomiony (online)",
+    });
+  } else if (allowAutoGpu) {
+    out.push({
+      engine: "loop",
+      provider: "colab",
+      reason: "Polityka GPU = Auto (dozwolone automatyczne wybudzenie Colab)",
+    });
+  }
+
+  if (input.modalOnline) {
+    out.push({
+      engine: "loop",
+      provider: "modal",
+      reason: "Modal Serverless GPU jest już wybudzony (online)",
+    });
+  } else if (allowAutoGpu) {
+    out.push({
+      engine: "loop",
+      provider: "modal",
+      reason: "Polityka GPU = Auto (dozwolone automatyczne wybudzenie Modal)",
+    });
+  }
+
+  if (input.ollamaReady) {
+    out.push({
+      engine: "loop",
+      provider: "ollama",
+      reason: "Lokalna Ollama na komputerze (offline 0 zł)",
+    });
+  }
+
+  return out;
 }

@@ -128,6 +128,11 @@ import {
   type ModalRuntimeStatus,
 } from "../lib/modalControl";
 import {
+  mapEngineStateToPhase,
+  publishLiveState,
+  registerLiveController,
+} from "../lib/conversationSession";
+import {
   hasColabApiCredentials,
   maybeAutoStartColabInBackground,
   repairColabConnectionOneClick,
@@ -176,8 +181,17 @@ const SPEED_PRESETS = [0.88, 1.0, 1.12, 1.24];
 const EQ_BARS = [0.35, 0.55, 0.72, 0.88, 1.0, 0.92, 0.78, 1.0, 0.78, 0.92, 1.0, 0.88, 0.72, 0.55, 0.35];
 
 export function isModalOrDedicatedGpuPreferredForLive(
-  settings: { provider?: string; modalUrl?: string; modalVoiceUrl?: string; keys?: { modal?: string } } = store.settings,
+  settings: { provider?: string; modalUrl?: string; modalVoiceUrl?: string; keys?: { modal?: string }; cloudGpuWakePolicy?: "manual" | "heavy_only" | "auto" } = store.settings,
 ): boolean {
+  const explicitPolicy = settings.cloudGpuWakePolicy;
+  const colabOnline = isActiveBrainColab(settings as typeof store.settings) && getColabStatus().state === "online";
+  const modalOnline = getModalStatus().state === "online";
+  if (explicitPolicy === "manual" || explicitPolicy === "heavy_only") {
+    if (settings.provider === "modal") {
+      return modalOnline || colabOnline;
+    }
+    return false;
+  }
   if (hasConfiguredModalServerless(settings as typeof store.settings)) {
     return settings.provider === "modal" || settings.provider === "auto" || !settings.provider;
   }
@@ -185,7 +199,7 @@ export function isModalOrDedicatedGpuPreferredForLive(
   return (
     isModalServerlessUrl(settings.modalUrl) ||
     isModalServerlessUrl(settings.modalVoiceUrl) ||
-    (isActiveBrainColab(settings as typeof store.settings) && getColabStatus().state === "online")
+    colabOnline
   );
 }
 
@@ -219,11 +233,15 @@ export default function LiveOverlay({
   onOpenSettings,
   recentMessages,
   onSyncTranscript,
+  minimized = false,
+  onMinimize,
 }: {
   onClose: () => void;
   onOpenSettings?: () => void;
-  recentMessages?: { role: "user" | "assistant"; text: string }[];
+  recentMessages?: { role: "user" | "assistant"; text: string; channel?: "text" | "voice" }[];
   onSyncTranscript?: (turns: LiveSyncedTurn[]) => void;
+  minimized?: boolean;
+  onMinimize?: () => void;
 }) {
   const geminiKey = primaryKey("gemini");
   const preferredLiveBridgeUrl = getPreferredLiveBridgeUrl();
@@ -251,6 +269,7 @@ export default function LiveOverlay({
   const [camOn, setCamOn] = useState(false);
   const [camFacing, setCamFacing] = useState<"environment" | "user">("environment");
   const [muted, setMuted] = useState(false);
+  const [paused, setPaused] = useState(false);
   const [bargePulse, setBargePulse] = useState(false);
   const [liveMode, setLiveMode] = useState<LiveMode>(store.settings.liveVoiceMode || "auto");
   const [persona, setPersona] = useState<LivePersona>(store.settings.liveVoicePersona || "natural");
@@ -868,13 +887,17 @@ export default function LiveOverlay({
           allowOutbound: true,
           desktop: isDesktop(),
         });
-        const liveRunTool = createLiveToolExecutor({
+        const rawLiveRunTool = createLiveToolExecutor({
           runTool,
           riskOf,
           isAutoAllowedByAutonomy,
           isHardRiskGuardBlocked,
           assessDesktopActionRisk,
         });
+        const liveRunTool: typeof rawLiveRunTool = async (name, args) => {
+          publishLiveState({ phase: "tool", detail: `Wykonuję: ${name}` });
+          return rawLiveRunTool(name, args);
+        };
         const popupAcceptHint = "\n\nKLIKANIE WYSKAKUJĄCYCH OKIEN GŁOSEM: jeśli podczas rozmowy wyskoczy jakiekolwiek okno i użytkownik powie „potwierdzam”, „akceptuj”, „zatwierdź”, „zaakceptuj” lub „kliknij akceptuj”, natychmiast wywołaj narzędzie voice_confirm_popup (decision: \"accept\"). Dla „anuluj” wywołaj decision: \"cancel\".";
         const fullAutonomyHint =
           (getAutonomyProfile() === "UNRESTRICTED" || getAutonomyProfile() === "FULL") && !store.settings.requireConsentAlways
@@ -1547,8 +1570,147 @@ export default function LiveOverlay({
     onClose();
   };
 
-  useEscape(close);
-  const dialogTrap = useModalFocusTrap();
+  const minimizeToDock = () => {
+    syncNewTurnsToChat(true);
+    if (onMinimize) onMinimize();
+  };
+
+  useEscape(onMinimize ? minimizeToDock : close, !minimized);
+  const dialogTrap = useModalFocusTrap(!minimized);
+
+  // Publikuj stan silnika i wyciszenia do globalnego ConversationSessionManager
+  useEffect(() => {
+    publishLiveState({
+      active: true,
+      phase: paused ? "paused" : mapEngineStateToPhase(state),
+      muted,
+      paused,
+      engine,
+      modelLabel:
+        engine === "jarvis-live"
+          ? diagnostics?.model || "JARVIS Live"
+          : engine === "gemini"
+            ? geminiLiveLabel || "Gemini Live"
+            : loopMetrics?.model || "Pętla AI",
+      detail,
+      lastError: state === "error" ? detail || "Błąd połączenia Live" : "",
+    });
+  }, [state, paused, muted, engine, detail, geminiLiveLabel, diagnostics?.model, loopMetrics?.model]);
+
+  // Synchronizuj tury głosowe do wspólnego czatu w czasie rzeczywistym na każdej granicy tury
+  useEffect(() => {
+    if ((state === "listening" || state === "barge_in") && syncChatRef.current && transcript.length > 0) {
+      syncNewTurnsToChat(true);
+    }
+  }, [state, transcript.length, syncNewTurnsToChat]);
+
+  // Przekazuj kontekst z czatu tekstowego do aktywnego silnika Live (wspólny mózg tekst <-> głos)
+  const lastTextCtxSigRef = useRef("");
+  useEffect(() => {
+    if (!Array.isArray(recentMessages) || !recentMessages.length) return;
+    const textTurns = recentMessages
+      .filter((m) => m.channel !== "voice" && m.text && m.text.trim())
+      .slice(-6);
+    if (!textTurns.length) return;
+    const sig = textTurns.map((m) => `${m.role}:${m.text.slice(0, 60)}`).join("|");
+    if (sig === lastTextCtxSigRef.current) return;
+    lastTextCtxSigRef.current = sig;
+    const ctxBlock =
+      "\n\nKontekst z czatu tekstowego (ta sama rozmowa):\n" +
+      textTurns.map((m) => `${m.role === "user" ? "Ty" : "JARVIS"}: ${m.text.trim().slice(0, 300)}`).join("\n");
+    const combined = `${currentLoopPrompt()}${ctxBlock}`;
+    try { liveRef.current?.updateLiveDirective(combined); } catch { /* ignore */ }
+    try { loopRef.current?.setSystemSuffix(combined); } catch { /* ignore */ }
+  }, [recentMessages]);
+
+  // Rejestracja kontrolera sesji w ConversationSessionManager
+  const ctrlHandlersRef = useRef({
+    setMuted: (next: boolean) => {
+      setMuted(next);
+      mutedRef.current = next;
+      liveClientRef.current?.setMuted(next);
+      liveRef.current?.setMuted(next);
+      loopRef.current?.setMuted(next);
+    },
+    interrupt: () => {
+      if (engineRef.current === "jarvis-live") {
+        liveClientRef.current?.sendBargeIn();
+        flashBargeIn();
+      } else if (engineRef.current === "loop") {
+        loopRef.current?.interrupt();
+        flashBargeIn();
+      } else {
+        if (isDesktop() && getOmniHudState().active) abortOmniPilot();
+        liveRef.current?.interrupt();
+        flashBargeIn();
+      }
+    },
+    pause: () => {
+      setPaused(true);
+      ctrlHandlersRef.current.interrupt();
+      ctrlHandlersRef.current.setMuted(true);
+    },
+    resume: () => {
+      setPaused(false);
+      ctrlHandlersRef.current.setMuted(false);
+    },
+    end: () => {
+      close();
+    },
+    sendText: (txt: string) => {
+      handleQuickSend(txt);
+      return true;
+    },
+  });
+  ctrlHandlersRef.current = {
+    setMuted: (next: boolean) => {
+      setMuted(next);
+      mutedRef.current = next;
+      liveClientRef.current?.setMuted(next);
+      liveRef.current?.setMuted(next);
+      loopRef.current?.setMuted(next);
+    },
+    interrupt: () => {
+      if (engineRef.current === "jarvis-live") {
+        liveClientRef.current?.sendBargeIn();
+        flashBargeIn();
+      } else if (engineRef.current === "loop") {
+        loopRef.current?.interrupt();
+        flashBargeIn();
+      } else {
+        if (isDesktop() && getOmniHudState().active) abortOmniPilot();
+        liveRef.current?.interrupt();
+        flashBargeIn();
+      }
+    },
+    pause: () => {
+      setPaused(true);
+      ctrlHandlersRef.current.interrupt();
+      ctrlHandlersRef.current.setMuted(true);
+    },
+    resume: () => {
+      setPaused(false);
+      ctrlHandlersRef.current.setMuted(false);
+    },
+    end: () => {
+      close();
+    },
+    sendText: (txt: string) => {
+      handleQuickSend(txt);
+      return true;
+    },
+  };
+
+  useEffect(() => {
+    return registerLiveController({
+      setMuted: (n) => ctrlHandlersRef.current.setMuted(n),
+      pause: () => ctrlHandlersRef.current.pause(),
+      resume: () => ctrlHandlersRef.current.resume(),
+      interrupt: () => ctrlHandlersRef.current.interrupt(),
+      end: () => ctrlHandlersRef.current.end(),
+      sendText: (t) => ctrlHandlersRef.current.sendText(t),
+    });
+  }, []);
 
   useEffect(() => {
     acquireVoice("live", stopAll);
@@ -1687,7 +1849,12 @@ export default function LiveOverlay({
   );
 
   return (
-    <div className="sheet live" onClick={(e) => e.stopPropagation()}>
+    <div
+      className="sheet live"
+      aria-hidden={minimized || undefined}
+      style={minimized ? { display: "none" } : undefined}
+      onClick={(e) => e.stopPropagation()}
+    >
       <div
         {...dialogTrap}
         className="live-inner live-studio live-studio-v2"
@@ -1783,6 +1950,16 @@ export default function LiveOverlay({
             </span>
           </div>
           <div className="live-hud-right">
+            {onMinimize && (
+              <button
+                type="button"
+                className="live-badge clickable"
+                onClick={minimizeToDock}
+                title="Zwiń do kompaktowego Live Docka — rozmowa działa dalej w tle"
+              >
+                ⤓ Do docka
+              </button>
+            )}
             <button
               type="button"
               className={`live-badge clickable ${liveAvatar === "hologram" ? "ok" : ""}`}

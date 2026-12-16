@@ -31,11 +31,12 @@ function detachIfEmpty(): void {
  * naciśnięcie Escape zamyka wyłącznie najwyżej położony modal/arkusz (np. PromptModal, Zgoda, ⌘K, FAQ),
  * nie zamykając jednocześnie ekranu pod spodem.
  */
-export function useEscape(onClose: () => void): void {
+export function useEscape(onClose: () => void, enabled = true): void {
   const cbRef = useRef(onClose);
   cbRef.current = onClose;
 
   useEffect(() => {
+    if (!enabled) return;
     const entry: EscapeEntry = cbRef;
     escapeStack.push(entry);
     attachIfNeeded();
@@ -44,5 +45,5 @@ export function useEscape(onClose: () => void): void {
       if (idx >= 0) escapeStack.splice(idx, 1);
       detachIfEmpty();
     };
-  }, []);
+  }, [enabled]);
 }

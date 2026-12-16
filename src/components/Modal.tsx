@@ -13,13 +13,13 @@ let activeSheetCount = 0;
  * - Po zamknięciu przywraca fokus do elementu wywołującego sprzed otwarcia.
  * - Utrzymuje klasę `body.sheet-open`, aby dymki `.toast` nie zasłaniały nagłówka ani przycisku `×`.
  */
-export function useModalFocusTrap() {
+export function useModalFocusTrap(enabled = true) {
   const panelRef = useRef<HTMLDivElement | null>(null);
   const prevFocus = useRef<Element | null>(null);
   const capturedPrev = useRef(false);
 
   const trapTabEvent = useCallback((e: { key: string; shiftKey: boolean; defaultPrevented: boolean; preventDefault: () => void }) => {
-    if (e.key !== "Tab" || e.defaultPrevented) return;
+    if (!enabled || e.key !== "Tab" || e.defaultPrevented) return;
     const panel = panelRef.current;
     if (!panel) return;
     if (typeof document !== "undefined") {
@@ -48,11 +48,12 @@ export function useModalFocusTrap() {
       e.preventDefault();
       items[next]?.focus?.();
     }
-  }, []);
+  }, [enabled]);
 
   const setPanelRef = useCallback((panel: HTMLDivElement | null) => {
     const previous = panelRef.current;
     panelRef.current = panel;
+    if (!enabled) return;
     if (panel && panel !== previous) {
       if (!capturedPrev.current && typeof document !== "undefined") {
         capturedPrev.current = true;
@@ -61,9 +62,10 @@ export function useModalFocusTrap() {
       const first = panel.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
       (first ?? panel).focus?.();
     }
-  }, []);
+  }, [enabled]);
 
   useEffect(() => {
+    if (!enabled) return;
     if (!capturedPrev.current && typeof document !== "undefined") {
       capturedPrev.current = true;
       prevFocus.current = document.activeElement;
@@ -94,7 +96,7 @@ export function useModalFocusTrap() {
         }
       } catch { /* ignore */ }
     };
-  }, [trapTabEvent]);
+  }, [enabled, trapTabEvent]);
 
   const onKeyDownTrap = useCallback(
     (e: ReactKeyboardEvent<HTMLDivElement>) => trapTabEvent(e),

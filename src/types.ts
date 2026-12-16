@@ -26,6 +26,10 @@ export interface ChatMessage {
   council?: { members: { label: string; text: string }[]; consensus: string; note: string };
   /** Przebieg wieloetapowej autonomii z krokami, narzędziami i auto-korektą. */
   multiStepRun?: import("./lib/multiStepEngine").MultiStepRunSnapshot;
+  /** Kanał pochodzenia wiadomości (tekst lub głos live — wspólna historia rozmowy). */
+  channel?: "text" | "voice";
+  /** Identyfikator powiązanego trwałego zadania autonomicznego. */
+  taskId?: string;
   /** Wiadomość pojawiła się strumieniowo (słowo-po-słowie) — nie animuj jej ponownie maszyną do pisania. */
   streamed?: boolean;
   /** Który dostawca i dokładny model faktycznie odpowiedziały + ewentualny fallback i jego powód. */

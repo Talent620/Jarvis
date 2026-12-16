@@ -129,9 +129,10 @@ const MessageBubble = memo(
         ) : (
           m.text
         )}
-        {m.tools && m.tools.length > 0 && (
+        {((m.tools && m.tools.length > 0) || m.channel === "voice") && (
           <div className="tools">
-            {m.tools.map((t) => (
+            {m.channel === "voice" && <span className="tag voice-channel-tag">🎙 głos</span>}
+            {(m.tools || []).map((t) => (
               <span className="tag" key={t}>{t}</span>
             ))}
           </div>

@@ -178,4 +178,82 @@ describe("Silnik wieloetapowej autonomii (multiStepEngine)", () => {
     expect(snap.phase).toBe("stopped");
     expect(snap.steps.every((s) => s.status === "skipped")).toBe(true);
   });
+
+  it("executeMultiStepGoal wstrzymuje się na granicy kroku (phase='paused') przez shouldStop", async () => {
+    let pauseRequested = false;
+    let stepsRun = 0;
+
+    const snap = await executeMultiStepGoal("Wykonaj audyt etapami", {
+      shouldStop: () => pauseRequested,
+      askPlannerFn: async () =>
+        JSON.stringify({
+          planSummary: "Plan 2-krokowy",
+          steps: [
+            { id: "s1", title: "Krok 1", deps: [] },
+            { id: "s2", title: "Krok 2", deps: ["s1"] },
+          ],
+        }),
+      runStepFn: vi.fn(async () => {
+        stepsRun++;
+        pauseRequested = true;
+        return { text: "Krok 1 ukończony", toolsUsed: [] };
+      }),
+    });
+
+    expect(stepsRun).toBe(1);
+    expect(snap.phase).toBe("paused");
+    expect(snap.steps[0].status).toBe("done");
+    expect(snap.steps[1].status).toBe("pending");
+  });
+
+  it("executeMultiStepGoal w trybie seedRun pomija ukończone kroki i wstrzykuje poprawki użytkownika", async () => {
+    const promptsSeen: string[] = [];
+    const runStep = vi.fn(async (prompt: string) => {
+      promptsSeen.push(prompt);
+      return { text: "Krok 2 ukończony z poprawką", toolsUsed: ["add_note"] };
+    });
+
+    const pausedSeed = {
+      id: "ms_seed_1",
+      goal: "Analiza i notatka",
+      planSummary: "Plan 2-krokowy",
+      phase: "paused" as const,
+      startedAt: Date.now() - 1000,
+      replannedCount: 0,
+      totalToolsUsed: 0,
+      steps: [
+        {
+          id: "s1",
+          index: 1,
+          title: "Krok 1 już wykonany",
+          deps: [],
+          status: "done" as const,
+          attempts: 1,
+          toolsUsed: ["workstation_profile"],
+          evidence: "RAM 8 GB",
+        },
+        {
+          id: "s2",
+          index: 2,
+          title: "Krok 2 oczekujący",
+          deps: ["s1"],
+          status: "pending" as const,
+          attempts: 0,
+          toolsUsed: [],
+        },
+      ],
+    };
+
+    const snap = await executeMultiStepGoal("Analiza i notatka", {
+      seedRun: pausedSeed,
+      amendments: ["Uwzględnij również plik PDF z pulpitu"],
+      runStepFn: runStep,
+    });
+
+    expect(runStep).toHaveBeenCalledTimes(1);
+    expect(snap.phase).toBe("completed");
+    expect(snap.steps[0].status).toBe("done");
+    expect(snap.steps[1].status).toBe("done");
+    expect(promptsSeen[0]).toContain("Uwzględnij również plik PDF z pulpitu");
+  });
 });

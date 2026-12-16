@@ -32,7 +32,7 @@ const GROUP_TOOLS: Record<string, string[]> = {
   productivity: [
     "add_task", "complete_task", "list_tasks", "add_note", "list_notes", "add_reminder",
     "add_shopping_item", "list_shopping", "add_journal_entry", "add_tally_item", "tally_report", "clear_tally",
-    "create_flashcards", "set_timer", "feynman_tutor",
+    "create_flashcards", "set_timer", "feynman_tutor", "task_status", "task_control",
   ],
   device: [
     "make_call", "send_sms", "call_contact", "text_contact", "smart_home", "run_scene", "create_scene",
@@ -57,7 +57,7 @@ const GROUP_TOOLS: Record<string, string[]> = {
     "operator_capabilities", "operator_workbench", "operator_smart_guardian", "operator_one_command_mission",
     "operator_research_report", "operator_self_repair", "operator_clipboard_copilot",
     "operator_full_unlock", "operator_showcase_demo", "operator_omni_invoke", "ubuntu_apk_bridge",
-    "desktop_doc_read", "desktop_doc_convert", "desktop_media_convert", "workstation_profile",
+    "desktop_doc_read", "desktop_doc_convert", "desktop_media_convert", "workstation_profile", "security_status",
   ],
   android: [
     "android_ui_tree", "android_tap_id", "android_scroll", "android_back",
@@ -90,6 +90,7 @@ const GROUP_TOOLS: Record<string, string[]> = {
     "operator_capabilities", "operator_smart_guardian", "operator_self_repair",
     "operator_full_unlock", "operator_showcase_demo", "operator_omni_invoke",
     "jarvis_self_repair", "jarvis_quick_setup", "colab_stats_and_limits", "ubuntu_apk_bridge",
+    "task_status", "task_control", "security_status",
   ],
   impuls: [
     "impuls_status", "impuls_catalog_manage", "impuls_crm_manage", "impuls_payments_manage",
@@ -104,7 +105,7 @@ const GROUP_KEYWORDS: Record<string, string[]> = {
   mail: ["mail", "e-mail", "email", "poczt", "wyślij maila", "wyslij maila", "gmail", "wiadomość mailo", "wiadomosc mailo"],
   calendar: ["kalendarz", "spotkani", "termin", "wydarzeni", "umów spotkani", "umow spotkani", "umów wizyt", "umow wizyt", "umów rozmow", "umow rozmow", "umówi", "rezerwacj"],
   memory: ["zapamiętaj", "zapamietaj", "pamięć", "pamiec", "zapomnij", "wiem o", "co wiesz", "fakt o"],
-  productivity: ["zadani", "todo", "notat", "przypomnij", "przypomnien", "lista zakup", "zakup", "dziennik", "fiszk", "minutnik", "stoper", "timer", "licznik", "checklist", "pomodoro"],
+  productivity: ["zadani", "todo", "notat", "przypomnij", "przypomnien", "lista zakup", "zakup", "dziennik", "fiszk", "minutnik", "stoper", "timer", "licznik", "checklist", "pomodoro", "etap", "postęp", "postep", "wstrzymaj", "kontynuuj", "w tle"],
   device: ["zadzwoń", "zadzwon", "dzwoń", "dzwon", "sms", "nawiguj", "trasa", "dojazd", "scen", "dom", "światł", "swiatl", "automatyzacj", "otwórz aplikacj", "otworz aplikacj", "sztafet", "misj", "pokaż jarvisowi", "popatrz na"],
   browser: ["gemini", "kart", "zakładk", "zaklad", "przeglądark", "przegladark", "chrome", "firefox", "brave", "chromium", "generuje", "karta"],
   desktop: [
@@ -152,7 +153,7 @@ const GROUP_KEYWORDS: Record<string, string[]> = {
     "celsjusz", "fahrenheit", "kelvin", "stopni", "feynman", "wyjaśnij", "wyjasnij", "wytłumacz", "wytlumacz",
     "błąd", "blad", "stack trace", "exception", "nie działa", "nie dziala", "napraw", "biorytm",
   ],
-  system: ["motyw", "ustaw tryb", "przełącz ai", "przelacz ai", "głos jarvisa", "glos jarvisa", "kopia", "backup", "diagnoz", "stan systemu", "preferencj", "stały umysł", "staly umysl", "stały głos", "staly glos", "nie zmieniaj głosu", "nie zmieniaj glosu", "stały model", "staly model", "zablokuj mózg", "zablokuj mozg", "stały mózg", "staly mozg", "który ai", "ktory ai", "który model", "ktory model", "najlepszy ai", "co polecasz", "jaki mózg", "jaki mozg", "mądrzejszy", "madrzejszy", "narad", "rada ekspert"],
+  system: ["motyw", "ustaw tryb", "przełącz ai", "przelacz ai", "głos jarvisa", "glos jarvisa", "kopia", "backup", "diagnoz", "stan systemu", "preferencj", "stały umysł", "staly umysl", "stały głos", "staly glos", "nie zmieniaj głosu", "nie zmieniaj glosu", "stały model", "staly model", "zablokuj mózg", "zablokuj mozg", "stały mózg", "staly mozg", "który ai", "ktory ai", "który model", "ktory model", "najlepszy ai", "co polecasz", "jaki mózg", "jaki mozg", "mądrzejszy", "madrzejszy", "narad", "rada ekspert", "bezpieczeństw", "bezpieczenstw", "mitigations", "safestorage"],
   impuls: ["impuls", "akademia", "ip/0", "ip/1", "horeca", "cyfryzacja", "skarbiec", "adbot", "local_only", "ksef", "zamówieni", "zamowieni", "udostępnij", "udostepnij", "utm", "qr", "oracle", "sslip", "dotacj"],
 };
 

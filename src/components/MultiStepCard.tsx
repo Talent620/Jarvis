@@ -10,6 +10,7 @@ const PHASE_LABEL: Record<MultiStepPhase, string> = {
   synthesizing: "Składam raport końcowy…",
   completed: "Ukończono pomyślnie",
   partial: "Ukończono częściowo",
+  paused: "Wstrzymano — checkpoint zapisany",
   stopped: "Zatrzymano przez użytkownika",
 };
 

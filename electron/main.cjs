@@ -1561,6 +1561,49 @@ function registerDesktopControl() {
     return getWorkstationProfile();
   });
 
+  // === JARVIS 7.0 — Live Voice w tle (throttling) oraz Status Bezpieczeństwa OS/Electron ===
+  ipcMain.handle("jarvis:live-background", async (event, active) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+    const isLive = Boolean(active);
+    try {
+      if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
+        mainWindow.webContents.setBackgroundThrottling(!isLive);
+      }
+      return { ok: true, backgroundThrottling: !isLive };
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+  });
+  ipcMain.handle("jarvis:security-status", async (event) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+    let safeStorageAvailable = false;
+    let safeStorageBackend = "n/a";
+    try {
+      safeStorageAvailable = Boolean(safeStorage && safeStorage.isEncryptionAvailable());
+      if (safeStorage && typeof safeStorage.getSelectedStorageBackend === "function") {
+        safeStorageBackend = safeStorage.getSelectedStorageBackend();
+      }
+    } catch {
+      /* ignore */
+    }
+    let mitigationsOff = false;
+    if (process.platform === "linux") {
+      try {
+        const cmdline = fs.readFileSync("/proc/cmdline", "utf8");
+        mitigationsOff = /\bmitigations=off\b/i.test(cmdline);
+      } catch {
+        mitigationsOff = false;
+      }
+    }
+    return {
+      ok: true,
+      safeStorageAvailable,
+      safeStorageBackend,
+      mitigationsOff,
+      kernel: os.release(),
+    };
+  });
+
   // === Mostek ImPULS Finanse | Akademia (SSRF-safe + safeStorage + Oracle/Repo) ===
   ipcMain.handle("jarvis:impuls-audit", async (event, payload) => {
     if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", error: "err:forbidden" };

@@ -23,6 +23,7 @@ const IntegrationsHub = lazy(() => import("./components/IntegrationsHub"));
 const SettingsPanel = lazy(() => import("./components/Settings"));
 const Panels = lazy(() => import("./components/Panels"));
 const LiveOverlay = lazyWithRetry(() => import("./components/LiveOverlay"));
+import LiveDock from "./components/LiveDock";
 const ChatHistory = lazy(() => import("./components/ChatHistory"));
 const Projects = lazy(() => import("./components/Projects"));
 const Journal = lazy(() => import("./components/Journal"));
@@ -77,7 +78,6 @@ import {
   syncKeysFromGoogleAccount,
   type ColabAutoState,
 } from "./lib/colabAutoLauncher";
-import { executeMultiStepGoal, type MultiStepRunSnapshot } from "./lib/multiStepEngine";
 import {
   connectModalFromInput,
   getCloudGpuWakePolicy,
@@ -177,6 +177,22 @@ import { captureScreen, desktop, isDesktop, watchClipboard } from "./lib/desktop
 const OmniPilotHud = lazy(() => import("./components/OmniPilotHud").then((m) => ({ default: m.OmniPilotHud })));
 import ScreenBoundary from "./components/ScreenBoundary";
 import PromptModal from "./components/PromptModal";
+import {
+  endLive,
+  getConversationSession,
+  requestLiveStart,
+  sendTextToLive,
+  setConversationMode,
+  setLiveView,
+  useConversationSessionState,
+  type ConversationMode,
+  type LiveView,
+} from "./lib/conversationSession";
+import {
+  handleAutonomousTaskCommand,
+  startAutonomousTask,
+  type AutonomousTaskRecord,
+} from "./lib/autonomousTasks";
 import { requestPrompt } from "./lib/promptDialog";
 import { getWeather } from "./lib/weather";
 import { buildChiefBriefing, formatBriefing } from "./lib/chiefOfStaff";
@@ -338,6 +354,7 @@ export default function App() {
   const closeSettings = () => canGoBack(route) ? goBack() : setShowSettings(false);
   const showPanels = route.screen === "panels"; const setShowPanels = screenSetter("panels");
   const [showLive, setShowLive] = useState(false);
+  const liveSession = useConversationSessionState();
   const [micOn, setMicOn] = useState(false);
   const [liveId, setLiveId] = useState<string | null>(null);
   const [pendingImage, setPendingImage] = useState<PendingImage>(null);
@@ -1091,6 +1108,8 @@ export default function App() {
   }, [messages, activeId, privateChat]);
 
   const genAbortRef = useRef<AbortController | null>(null);
+  const openLiveRef = useRef<(view?: LiveView, mode?: ConversationMode) => void>(() => {});
+  const endLiveSessionRef = useRef<() => void>(() => {});
 
   // --- Wysłanie polecenia do JARVIS-a (agentowa pętla) ---
   const handleSend = async (
@@ -1113,9 +1132,7 @@ export default function App() {
       .replace(/[!?. ,]+/g, " ")
       .trim();
     if (/^(?:(?:hej|ok|ej)\s+)?(?:jarvis\s+)?(?:(?:wlacz|otworz|odpal|uruchom)\s+)?(?:rozmow[ae]\s+na\s+zywo|tryb\s+na\s+zywo|live\s+voice)$/.test(liveFold)) {
-      stopSpeaking();
-      stopListening();
-      setShowLive(true);
+      openLiveRef.current("full");
       return;
     }
 
@@ -1171,6 +1188,21 @@ export default function App() {
       setMessages((m) => [...m, { id: userId, role: "user", text, createdAt: Date.now() }, { id: replyId, role: "assistant", text: reply, tools: ["interfejs"], createdAt: Date.now() }]);
       if (store.settings.speak) void speak(reply, store.settings).catch(() => {});
       return;
+    }
+
+    if (!pendingImageRef.current) {
+      const taskCmd = await handleAutonomousTaskCommand(text, "chat");
+      if (taskCmd.handled && taskCmd.text) {
+        const replyId = uid();
+        setLiveId(replyId);
+        setMessages((m) => [
+          ...m,
+          { id: uid(), role: "user", text, createdAt: Date.now() },
+          { id: replyId, role: "assistant", text: taskCmd.text || "", tools: ["task_control"], taskId: taskCmd.taskId, createdAt: Date.now() },
+        ]);
+        if (store.settings.speak) void speak(taskCmd.spokenText || taskCmd.text || "", store.settings).catch(() => {});
+        return;
+      }
     }
 
     if (isGoalProgressRequest(text)) {
@@ -1383,6 +1415,82 @@ export default function App() {
     const userMsg: ChatMessage = { id: uid(), role: "user", text, image, createdAt: Date.now() };
     setMessages((m) => [...m, userMsg]);
     setPendingImage(null);
+
+    // Tryb wieloetapowy (⚡ Plan lub prefiks `plan:` / `wieloetapowo:`) działa nieblokująco w tle,
+    // dzięki czemu użytkownik może normalnie pisać lub rozmawiać dalej w trakcie realizacji kroków.
+    const isMultiStep =
+      !image &&
+      !opts?.council &&
+      (Boolean(opts?.multiStep) || /^(?:plan|wieloetapowo)\s*:\s*/i.test(text));
+    if (isMultiStep) {
+      const cleanGoal = text.replace(/^(?:plan|wieloetapowo)\s*:\s*/i, "").trim() || text;
+      const msId = uid();
+      setLiveId(msId);
+      setMessages((m) => [
+        ...m,
+        {
+          id: msId,
+          role: "assistant",
+          text: "⚡ Układam plan wieloetapowy — zadanie działa w tle, możesz dalej pisać…",
+          streamed: true,
+          createdAt: Date.now(),
+        },
+      ]);
+      const rec = startAutonomousTask(cleanGoal, {
+        origin: "chat",
+        onUpdate: (r: AutonomousTaskRecord) => {
+          setMessages((m) =>
+            m.map((x) =>
+              x.id === msId
+                ? { ...x, taskId: r.id, multiStepRun: r.run || x.multiStepRun }
+                : x,
+            ),
+          );
+        },
+        onFinish: (r: AutonomousTaskRecord) => {
+          const allTools: string[] = [];
+          const steps = r.run?.steps || [];
+          for (const st of steps) {
+            for (const tl of st.toolsUsed) {
+              if (allTools.indexOf(tl) < 0) allTools.push(tl);
+            }
+          }
+          let fallbackText = "Zakończono plan wieloetapowy.";
+          if (r.status === "PAUSED") fallbackText = "⏸ Zadanie wstrzymane — napisz lub powiedz „wznów zadanie”, aby kontynuować.";
+          else if (r.status === "CANCELLED") fallbackText = "⏹ Zadanie anulowane.";
+          else if (r.status === "FAILED") fallbackText = "⚠ Zadanie nie powiodło się.";
+          const finalText = r.run?.finalReport || fallbackText;
+          setMessages((m) =>
+            m.map((x) =>
+              x.id === msId
+                ? {
+                    ...x,
+                    taskId: r.id,
+                    text: finalText,
+                    tools: allTools.length ? allTools : ["multi_step_engine"],
+                    multiStepRun: r.run || x.multiStepRun,
+                  }
+                : x,
+            ),
+          );
+          if (r.status === "COMPLETED") {
+            markBrainVerifiedSuccess();
+          }
+          if (store.settings.speak) {
+            const firstLines = finalText
+              .split(/\r?\n/)
+              .filter((ln) => ln.trim() && !ln.trim().startsWith("#"))
+              .slice(0, 3)
+              .join(" ")
+              .slice(0, 320);
+            if (firstLines) void speak(firstLines, store.settings).catch(() => {});
+          }
+        },
+      });
+      setMessages((m) => m.map((x) => (x.id === msId ? { ...x, taskId: rec.id } : x)));
+      return;
+    }
+
     setBusy(true);
     setOrb("thinking");
     const genToken = startGeneration(); // do bezpiecznego „Stop"
@@ -1393,82 +1501,6 @@ export default function App() {
     let cancelStreamFlush = () => {};
 
     try {
-      // Tryb wieloetapowy (⚡ Plan lub prefiks `plan:` / `wieloetapowo:`) — rozbicie na kroki z narzędziami, dowodami i auto-korektą.
-      const isMultiStep =
-        !image &&
-        !opts?.council &&
-        (Boolean(opts?.multiStep) || /^(?:plan|wieloetapowo)\s*:\s*/i.test(text));
-      if (isMultiStep) {
-        const cleanGoal = text.replace(/^(?:plan|wieloetapowo)\s*:\s*/i, "").trim() || text;
-        const msId = uid();
-        setLiveId(msId);
-        setCouncilStep("⚡ Planuję etapy i przygotowuję narzędzia…");
-        setMessages((m) => [
-          ...m,
-          {
-            id: msId,
-            role: "assistant",
-            text: "⚡ Układam plan wieloetapowy i uruchamiam wykonanie…",
-            streamed: true,
-            createdAt: Date.now(),
-          },
-        ]);
-        try {
-          const finalSnap = await executeMultiStepGoal(cleanGoal, {
-            signal: genCtrl.signal,
-            allowTools: true,
-            maxSteps: 7,
-            onUpdate: (snap: MultiStepRunSnapshot) => {
-              if (!isCurrent(genToken)) return;
-              const activeStep = snap.steps.find((s) => s.status === "running");
-              if (activeStep) {
-                setCouncilStep(`⚡ Krok ${activeStep.index}/${snap.steps.length}: ${activeStep.title.slice(0, 48)}…`);
-              } else if (snap.phase === "reflecting") {
-                setCouncilStep("🔁 Auto-korekta kroku — próbuję alternatywnej ścieżki…");
-              } else if (snap.phase === "synthesizing") {
-                setCouncilStep("📝 Składam zweryfikowany raport końcowy…");
-              }
-              setMessages((m) =>
-                m.map((x) => (x.id === msId ? { ...x, multiStepRun: snap } : x)),
-              );
-            },
-          });
-          if (!isCurrent(genToken)) return;
-          markBrainVerifiedSuccess();
-          const allTools: string[] = [];
-          for (const st of finalSnap.steps) {
-            for (const tl of st.toolsUsed) {
-              if (allTools.indexOf(tl) < 0) allTools.push(tl);
-            }
-          }
-          const finalText = finalSnap.finalReport || "Zakończono plan wieloetapowy.";
-          setMessages((m) =>
-            m.map((x) =>
-              x.id === msId
-                ? {
-                    ...x,
-                    text: finalText,
-                    tools: allTools.length ? allTools : ["multi_step_engine"],
-                    multiStepRun: finalSnap,
-                  }
-                : x,
-            ),
-          );
-          if (store.settings.speak) {
-            setOrb("speaking");
-            const firstLines = finalText
-              .split(/\r?\n/)
-              .filter((ln) => ln.trim() && !ln.trim().startsWith("#"))
-              .slice(0, 3)
-              .join(" ")
-              .slice(0, 320);
-            if (firstLines) await speak(firstLines, store.settings);
-          }
-        } finally {
-          setCouncilStep(null);
-        }
-        return;
-      }
 
       // Okno kontekstu: czysty dialog (bez komunikatów systemowych), domyślnie ostatnie 30
       // wiadomości (lub mniej przy akcji „Skróć kontekst i ponów" bez kasowania historii czatu).
@@ -1821,6 +1853,10 @@ export default function App() {
   };
 
   const toggleMic = () => {
+    if (!micOn && getConversationSession().active) {
+      toast("🎧 Rozmowa Live jest aktywna — mikrofonem steruje teraz dock Live (Ctrl+Shift+L kończy rozmowę).");
+      return;
+    }
     if (micOn) {
       stopListening();
       return;
@@ -1831,6 +1867,37 @@ export default function App() {
     }
     startListening(settings.wakeWord);
   };
+
+  const openLive = (view: LiveView = "full", mode?: ConversationMode) => {
+    stopSpeaking();
+    stopListening();
+    requestLiveStart({ view, mode });
+    setShowLive(true);
+  };
+
+  const endLiveSession = () => {
+    endLive();
+    setShowLive(false);
+  };
+
+  openLiveRef.current = openLive;
+  endLiveSessionRef.current = endLiveSession;
+
+  // Globalny skrót Ctrl+Shift+L: szybkie uruchomienie lub zakończenie Rozmowy Live w Docku.
+  useEffect(() => {
+    const onShortcut = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === "L" || e.key === "l")) {
+        e.preventDefault();
+        if (getConversationSession().active) {
+          endLiveSessionRef.current();
+        } else {
+          openLiveRef.current("dock");
+        }
+      }
+    };
+    window.addEventListener("keydown", onShortcut);
+    return () => window.removeEventListener("keydown", onShortcut);
+  }, []);
 
   // Easter egg: 5 szybkich tapnięć w orb → tryb „Stark Industries".
   const tapRef = useRef<{ count: number; t: number }>({ count: 0, t: 0 });
@@ -2268,7 +2335,7 @@ export default function App() {
       copyWithToast(conversationToMarkdown(msgs.map((m) => ({ role: m.role, text: m.text }))), "Rozmowa skopiowana (Markdown) ✓");
     },
     voicemode: () => { stopSpeaking(); stopListening(); setShowVoice(true); },
-    live: () => { stopSpeaking(); stopListening(); setShowLive(true); },
+    live: () => openLive("full"),
     newchat: newChat,
     private: togglePrivateChat,
     mic: toggleMic,
@@ -2306,11 +2373,7 @@ export default function App() {
           dispatch({ type: "close" });
           setSplitOpen(false);
         }}
-        onOpenLive={() => {
-          stopSpeaking();
-          listenerRef.current?.stop();
-          setShowLive(true);
-        }}
+        onOpenLive={() => openLive("full")}
         onOpenScreen={(id) => openScreen(id)}
         onOpenMore={() => setShowMore(true)}
         onOpenSettings={() => setShowSettings(true)}
@@ -2510,9 +2573,7 @@ export default function App() {
                 onClick={() => {
                   const g = evaluateFeatureGate("live", { brainStage: readinessSnap.stage });
                   if (g.locked) { toast(g.reason); return; }
-                  stopSpeaking();
-                  listenerRef.current?.stop();
-                  setShowLive(true);
+                  openLive("full");
                 }}
                 title={!readinessSnap.isChatUnlocked ? readinessSnap.headline : "Rozmowa na żywo"}
                 aria-label="Rozmowa na żywo"
@@ -3305,9 +3366,7 @@ export default function App() {
                         className="btn"
                         onClick={() => {
                           setShowBrainPopover(false);
-                          stopSpeaking();
-                          listenerRef.current?.stop();
-                          setShowLive(true);
+                          openLive("full");
                         }}
                       >
                         ☎ Rozmowa na żywo
@@ -3853,7 +3912,12 @@ export default function App() {
       </div>
       )}
       <Composer
-        onSend={handleSend}
+        onSend={(text, opts) => {
+          if (liveSession.active && liveSession.mode === "live" && !opts?.multiStep && !pendingImage && sendTextToLive(text)) {
+            return;
+          }
+          return handleSend(text, opts);
+        }}
         onStop={stopGeneration}
         onMic={toggleMic}
         onRecall={(q) => { setRecallSeed(q); setShowRecall(true); }}
@@ -3868,6 +3932,10 @@ export default function App() {
         councilAvailable={councilMembers(3).length >= 2}
         externalDraft={externalDraft}
         lockedReason={readinessSnap.isChatUnlocked ? null : readinessSnap.headline}
+        conversationMode={liveSession.mode}
+        onConversationModeChange={(mode) => setConversationMode(mode)}
+        liveActive={liveSession.active}
+        onToggleLive={() => (liveSession.active ? endLiveSession() : openLive("full", liveSession.mode === "chat" ? "live" : liveSession.mode))}
       />
 
       {/* Droga do 100% — pokazywana na pustym ekranie startowym (bez zagracania aktywnej rozmowy). */}
@@ -4017,7 +4085,9 @@ export default function App() {
           <LiveOverlay
             onClose={() => setShowLive(false)}
             onOpenSettings={() => setShowSettings(true)}
-            recentMessages={messages.slice(-8).map((m) => ({ role: m.role, text: m.text }))}
+            minimized={liveSession.view !== "full"}
+            onMinimize={() => setLiveView("dock")}
+            recentMessages={messages.slice(-8).map((m) => ({ role: m.role, text: m.text, channel: m.channel }))}
             onSyncTranscript={(turns) => {
               if (!turns.length) return;
               setMessages((prev) => [
@@ -4027,6 +4097,7 @@ export default function App() {
                   role: t.role,
                   text: t.text,
                   model: t.model,
+                  channel: "voice" as const,
                   tools: t.role === "assistant" ? ["live-voice"] : undefined,
                   createdAt: t.at || Date.now(),
                 })),
@@ -4315,7 +4386,7 @@ export default function App() {
           <DualCortexCockpit
             onClose={() => setShowDualCortex(false)}
             onOpenQrPair={() => { setShowDualCortex(false); setShowUbuntuQr(true); }}
-            onOpenLiveVoice={() => { setShowDualCortex(false); setShowLive(true); }}
+            onOpenLiveVoice={() => { setShowDualCortex(false); openLive("full"); }}
           />
         </ScreenBoundary>
       )}
@@ -4409,6 +4480,7 @@ export default function App() {
           />
         </ScreenBoundary>
       )}
+      <LiveDock />
       <PromptModal />
     </div>
   );
