@@ -119,6 +119,8 @@ const ImpulsCenter = lazy(() => import("./components/ImpulsCenter"));
 const AgentWorkspace = lazy(() => import("./components/AgentWorkspace"));
 const SkillsManagerWorkspace = lazy(() => import("./components/SkillsManagerWorkspace"));
 const BrowserOperatorWorkspace = lazy(() => import("./components/BrowserOperatorWorkspace"));
+const ElectronicLabWorkspace = lazy(() => import("./components/ElectronicLabWorkspace"));
+const IotAndPrintWorkspace = lazy(() => import("./components/IotAndPrintWorkspace"));
 const MailCompose = lazy(() => import("./components/MailCompose"));
 const FAQ = lazy(() => import("./components/FAQ"));
 const WebStudio = lazy(() => import("./components/WebStudio"));
@@ -410,6 +412,8 @@ export default function App() {
   const showAgentWorkspace = route.screen === "agentWorkspace"; const setShowAgentWorkspace = screenSetter("agentWorkspace");
   const showSkillsManager = route.screen === "skillsManager"; const setShowSkillsManager = screenSetter("skillsManager");
   const showBrowserOperator = route.screen === "browserOperator"; const setShowBrowserOperator = screenSetter("browserOperator");
+  const showElectronicLab = route.screen === "electronicLab"; const setShowElectronicLab = screenSetter("electronicLab");
+  const showIotHub = route.screen === "iotHub"; const setShowIotHub = screenSetter("iotHub");
   const [mailPreset, setMailPreset] = useState<{ to: string; subject: string; body: string } | null>(null);
   const [avatarMode, setAvatarMode] = useState<"orb" | "hologram">(() => {
     try { return localStorage.getItem("jarvis.avatar.mode") === "hologram" ? "hologram" : "orb"; } catch { return "orb"; }
@@ -4433,6 +4437,16 @@ export default function App() {
       {showBrowserOperator && (
         <ScreenBoundary name="Browser Operator" onBack={() => setShowBrowserOperator(false)}>
           <BrowserOperatorWorkspace onClose={() => setShowBrowserOperator(false)} />
+        </ScreenBoundary>
+      )}
+      {showElectronicLab && (
+        <ScreenBoundary name="Electronic Lab" onBack={() => setShowElectronicLab(false)}>
+          <ElectronicLabWorkspace onClose={() => setShowElectronicLab(false)} />
+        </ScreenBoundary>
+      )}
+      {showIotHub && (
+        <ScreenBoundary name="IoT & 3D Print Hub" onBack={() => setShowIotHub(false)}>
+          <IotAndPrintWorkspace onClose={() => setShowIotHub(false)} />
         </ScreenBoundary>
       )}
       {showFinance && (

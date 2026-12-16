@@ -33,27 +33,20 @@ describe("JARVIS 7.0 — WorkspaceNav (14 obszarów bez luk i duplikatów)", () 
     expect(missing).toEqual([]);
   });
 
-  it("5. niezbudowane obszary (electronics, iot) mają available=false i puste ekrany; agents, skills, browser są aktywne", () => {
+  it("5. wszystkie 14 docelowych obszarów WorkspaceNav ma available=true i podpięte ekrany", () => {
     expect(WORKSPACE_AREAS.find((a) => a.id === "agents")?.available).toBe(true);
     expect(WORKSPACE_AREAS.find((a) => a.id === "skills")?.screens).toEqual(["skillsManager"]);
     expect(WORKSPACE_AREAS.find((a) => a.id === "browser")?.screens).toEqual(["browserOperator"]);
-
-    const plannedIds = ["electronics", "iot"];
-    for (const id of plannedIds) {
-      const area = WORKSPACE_AREAS.find((a) => a.id === id);
-      expect(area, `Brak obszaru ${id}`).toBeDefined();
-      expect(area?.available).toBe(false);
-      expect(area?.screens).toEqual([]);
-    }
+    expect(WORKSPACE_AREAS.find((a) => a.id === "electronics")?.screens).toEqual(["electronicLab"]);
+    expect(WORKSPACE_AREAS.find((a) => a.id === "iot")?.screens).toEqual(["iotHub"]);
+    expect(WORKSPACE_AREAS.every((a) => a.available && a.screens.length > 0)).toBe(true);
   });
 
-  it("6. availableWorkspaceAreas zwraca wyłącznie dostępne obszary", () => {
+  it("6. availableWorkspaceAreas zwraca wszystkie 14 dostępnych obszarów", () => {
     const avail = availableWorkspaceAreas();
-    expect(avail.every((a) => a.available)).toBe(true);
-    expect(avail.map((a) => a.id)).toContain("agents");
-    expect(avail.map((a) => a.id)).toContain("skills");
-    expect(avail.map((a) => a.id)).toContain("browser");
-    expect(avail.map((a) => a.id)).not.toContain("electronics");
+    expect(avail.length).toBe(14);
+    expect(avail.map((a) => a.id)).toContain("electronics");
+    expect(avail.map((a) => a.id)).toContain("iot");
     expect(avail.map((a) => a.id)).toContain("business");
   });
 

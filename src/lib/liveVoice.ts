@@ -316,6 +316,9 @@ export const LIVE_VOICE_DESKTOP_TOOLS: ReadonlySet<string> = new Set([
   "agent_team_status",
   "skills_manager",
   "browser_operator",
+  "electronic_lab",
+  "iot_hub",
+  "printer_3d",
 ]);
 
 

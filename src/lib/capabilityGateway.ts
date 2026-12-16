@@ -296,6 +296,24 @@ function registerBuiltins(): void {
     requiresApproval: true,
     run: (input) => ({ allowed: true, payload: input }),
   });
+
+  registerAction({
+    id: "iot.actuatorCommand",
+    label: "Sterowanie elementem wykonawczym IoT",
+    keywords: ["iot", "mqtt", "wentylator", "przekaznik", "warsztat"],
+    risk: "SYSTEM",
+    requiresApproval: true,
+    run: (input) => ({ dispatched: true, payload: input }),
+  });
+
+  registerAction({
+    id: "printer3d.motionOrHeat",
+    label: "Ruch osi lub grzanie drukarki 3D (Anycubic Chiron)",
+    keywords: ["drukarka 3d", "chiron", "gcode", "grzanie", "ruch"],
+    risk: "DESTRUCTIVE",
+    requiresApproval: true,
+    run: (input) => ({ approvedForPrint: true, payload: input }),
+  });
 }
 
 registerBuiltins();

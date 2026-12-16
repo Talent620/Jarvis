@@ -48,6 +48,8 @@ export const SCREENS: ScreenDef[] = [
   { id: "agentWorkspace", label: "Agent Workspace", aliases: ["agenci", "zespół agentów", "zespol agentow", "agent workspace", "pokaż moich agentów", "pokaz moich agentow", "wirtualny zespół", "wirtualny zespol", "agent developer"] },
   { id: "skillsManager", label: "Skills Manager & MCP", aliases: ["skille", "umiejętności", "umiejetnosci", "skills manager", "otwórz skills manager", "otworz skills manager", "kreator skilli"] },
   { id: "browserOperator", label: "Browser Operator (Playwright)", aliases: ["browser operator", "uruchom browser operator", "operator przeglądarki", "operator przegladarki", "playwright", "przeglądarka operatora"] },
+  { id: "electronicLab", label: "Electronic Lab & Inventory", aliases: ["elektronika", "electronic lab", "analiza elektroniki", "zleć analizę elektroniki", "zlec analize elektroniki", "magazyn części", "magazyn czesci", "schemat pcb", "kicad"] },
+  { id: "iotHub", label: "IoT Hub & 3D Printing", aliases: ["iot", "iot hub", "temperatura w warsztacie", "jaka jest temperatura w warsztacie", "esp32", "mqtt", "drukarka 3d", "anycubic chiron", "gcode"] },
   { id: "antigravity", label: "Antigravity K53 (QEMU + Laptop MCP)", aliases: ["antigravity", "agy", "antigravity k53", "k53", "asus k53tk", "uruchom antigravity"] },
   { id: "dual-cortex", label: "Dual-Cortex — Sterowanie Ubuntu + Android", aliases: ["dual cortex", "dual-cortex", "sterowanie ubuntu i telefonem", "pilot ubuntu", "wspólny pulpit"] },
   { id: "flow", label: "Tryb Flow — Reżyser Skupienia", aliases: ["flow", "tryb flow", "skupienie", "tryb skupienia", "pomodoro", "focus", "parking myśli", "parking mysli"] },

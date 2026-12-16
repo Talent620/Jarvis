@@ -67,6 +67,9 @@ import {
 import { AGENT_ROLES, executeAgentTeamDag, listAgentTeamRuns } from "./agentTeams";
 import { buildSkillPackage, executeSkill, listSkills } from "./skillsManager";
 import { runDesktopBrowserOp, validateBrowserTargetUrl } from "./browserOperator";
+import { designCircuit, listInventory, recognizeElectronicComponent, searchDatasheets } from "./electronicLab";
+import { dispatchIotCommand, enableWorkshopSimulator, listIotDevices } from "./iotHub";
+import { analyzeGcode, sendPrinterGcodeCommand } from "./printer3dManager";
 import { recordToolInvocation } from "./workflowRecorder";
 import { PROVIDER_LIST, PROVIDERS } from "./providers/registry";
 import { primaryKey } from "./keys";
@@ -4664,6 +4667,75 @@ const tools: Tool[] = [
       }
       const res = await runDesktopBrowserOp({ action: act, url, tabId });
       return JSON.stringify(res).slice(0, 3000);
+    },
+  },
+  {
+    def: {
+      name: "electronic_lab",
+      description: "Analizuj elementy PCB, wyszukuj datasheety, przeglądaj magazyn lub licz układ PWM z BOM/KiCad (blokada 230V AC).",
+      input_schema: obj({
+        action: { type: "string", description: "vision | datasheet | inventory | design" },
+        query: { type: "string" },
+        voltageV: { type: "number" },
+        currentA: { type: "number" },
+      }),
+    },
+    run: async ({ action, query, voltageV, currentA }) => {
+      const act = String(action || "inventory");
+      if (act === "vision") return JSON.stringify(recognizeElectronicComponent({ markingText: String(query || "") }));
+      if (act === "datasheet") return JSON.stringify(searchDatasheets(String(query || "")));
+      if (act === "design") {
+        const res = designCircuit({
+          title: String(query || "Regulator PWM 12V"),
+          inputVoltageV: Number(voltageV) || 12,
+          loadCurrentA: Number(currentA) || 5,
+          description: String(query || ""),
+        });
+        return res.ok ? `${res.topology}: strata MOSFET ${res.calculations?.totalMosfetLossW} W, BOM ${res.bom?.length} poz.` : res.message;
+      }
+      return JSON.stringify(listInventory("all", String(query || "")));
+    },
+  },
+  {
+    def: {
+      name: "iot_hub",
+      description: "Czytaj telemetrię warsztatu lub steruj urządzeniami IoT z wymogiem Closed-Loop STATE ACK i oznaczeniem SIMULATED.",
+      input_schema: obj({
+        action: { type: "string", description: "status | simulate | command" },
+        deviceId: { type: "string" },
+        stateKey: { type: "string" },
+        value: { type: "string" },
+      }),
+    },
+    run: async ({ action, deviceId, stateKey, value }) => {
+      const act = String(action || "status");
+      if (act === "simulate") return JSON.stringify(enableWorkshopSimulator());
+      if (act === "command" && deviceId && stateKey) {
+        const parsedVal = value === "true" ? true : value === "false" ? false : String(value || "");
+        const out = await dispatchIotCommand(String(deviceId), String(stateKey), parsedVal, { ctx: { origin: "voice" } });
+        return out.message;
+      }
+      const devs = listIotDevices();
+      return devs.length ? JSON.stringify(devs) : "Brak podłączonych urządzeń IoT (użyj symulatora SIMULATED).";
+    },
+  },
+  {
+    def: {
+      name: "printer_3d",
+      description: "Analizuj pliki .gcode dla Anycubic Chiron lub wyślij komendę G-code (wymaga zgody użytkownika przy ruchu i grzaniu).",
+      input_schema: obj({
+        action: { type: "string", description: "analyze | command" },
+        gcode: { type: "string" },
+        material: { type: "string" },
+      }),
+    },
+    run: async ({ action, gcode, material }) => {
+      if (String(action || "analyze") === "command") {
+        const res = await sendPrinterGcodeCommand(String(gcode || ""), { origin: "voice" });
+        return res.message;
+      }
+      const rep = analyzeGcode(String(gcode || ""), (String(material || "PLA") as "PLA"));
+      return `Warstwy: ${rep.layerCount}, filament: ${rep.filamentMm} mm (${rep.filamentGrams} g), czas ~${rep.estimatedMinutes} min, ostrzeżenia: ${rep.riskWarnings.length}`;
     },
   },
 ];

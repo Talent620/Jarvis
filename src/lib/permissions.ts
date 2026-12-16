@@ -463,6 +463,9 @@ const RISK: Record<string, Risk> = {
   agent_team_status: "read",
   skills_manager: "write",
   browser_operator: "outbound",
+  electronic_lab: "read",
+  iot_hub: "outbound",
+  printer_3d: "outbound",
 };
 
 /** Czy narzędzie ma JAWNĄ klasyfikację ryzyka (a nie tylko fail-safe outbound)? */

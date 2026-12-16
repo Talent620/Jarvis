@@ -19,6 +19,7 @@ import {
   PanelRight,
   Phone,
   Puzzle,
+  Radio,
   Settings,
   ShieldCheck,
   Sparkles,
@@ -383,6 +384,26 @@ export default function CommandRail({
         >
           <Globe size={17} strokeWidth={1.85} aria-hidden="true" />
           {!collapsed && <span className="cmd-rail-label">Browser Op</span>}
+        </button>
+
+        <button
+          type="button"
+          className={`cmd-rail-item${activeScreen === "electronicLab" ? " on" : ""}`}
+          onClick={() => onOpenScreen("electronicLab")}
+          title="Electronic Lab, Magazyn Części & Circuit Designer"
+        >
+          <Cpu size={17} strokeWidth={1.85} aria-hidden="true" />
+          {!collapsed && <span className="cmd-rail-label">Electronic Lab</span>}
+        </button>
+
+        <button
+          type="button"
+          className={`cmd-rail-item${activeScreen === "iotHub" ? " on" : ""}`}
+          onClick={() => onOpenScreen("iotHub")}
+          title="IoT Hub (MQTT/Serial) & Druk 3D Anycubic Chiron"
+        >
+          <Radio size={17} strokeWidth={1.85} aria-hidden="true" />
+          {!collapsed && <span className="cmd-rail-label">IoT &amp; Druk 3D</span>}
         </button>
 
         {!collapsed && <div className="cmd-rail-sec">BIZNES &amp; KREACJA</div>}
