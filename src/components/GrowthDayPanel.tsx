@@ -258,13 +258,13 @@ export default function GrowthDayPanel({ onClose }: { onClose: () => void }) {
                   )}
                   {res && <div style={{ fontSize: 13, marginTop: 2 }}>{res.icon} {res.text}</div>}
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 4 }}>
-                    <button type="button" className="btn primary" style={{ width: "auto", marginTop: 0, padding: "8px 14px", minHeight: 40 }} disabled={busyId === a.id} onClick={() => void doAction(a)}>
+                    <button type="button" className="btn primary" style={{ width: "auto", marginTop: 0, padding: "8px 14px", minHeight: 44 }} disabled={busyId === a.id} onClick={() => void doAction(a)}>
                       {busyId === a.id ? "…" : "Zrób"}
                     </button>
-                    <button type="button" className="btn" style={{ width: "auto", marginTop: 0, padding: "8px 12px", minHeight: 40 }} disabled={busyId === a.id} onClick={() => dismiss(a, false)}>
+                    <button type="button" className="btn" style={{ width: "auto", marginTop: 0, padding: "8px 12px", minHeight: 44 }} disabled={busyId === a.id} onClick={() => dismiss(a, false)}>
                       Później
                     </button>
-                    <button type="button" className="btn" style={{ width: "auto", marginTop: 0, padding: "8px 12px", minHeight: 40 }} disabled={busyId === a.id} onClick={() => dismiss(a, true)}>
+                    <button type="button" className="btn" style={{ width: "auto", marginTop: 0, padding: "8px 12px", minHeight: 44 }} disabled={busyId === a.id} onClick={() => dismiss(a, true)}>
                       Nie proponuj
                     </button>
                   </div>

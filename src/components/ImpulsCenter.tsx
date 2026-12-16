@@ -380,8 +380,8 @@ export default function ImpulsCenter({ onClose, onAskJarvis, onOpenMail }: Impul
             type="button"
             role="tab"
             aria-selected={tab === t.id}
-            className={`ows-rail-btn${tab === t.id ? " is-active" : ""}`}
-            style={{ width: "100%", justifyContent: "space-between", fontSize: 12 }}
+            className={`ows-list-btn${tab === t.id ? " is-selected" : ""}`}
+            style={{ fontSize: 12 }}
             onClick={() => setTab(t.id)}
           >
             <span>{t.label}</span>

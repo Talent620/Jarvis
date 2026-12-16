@@ -6,14 +6,14 @@
 |---|---|---|---|
 | **Tokeny `--oss-*`** | `src/styles/tokens.css` | `IMPLEMENTED` / `TESTED` | Zaimportowany w `src/main.tsx` przed `index.css`; wariant jasny `body.theme-light` |
 | **WorkspaceStateStore** | `src/lib/workspaceState.ts` | `IMPLEMENTED` / `TESTED` | `jarvis.workspace.v1`, debounce zapisu `400 ms` (ochrona USB 3.0), `usePersistentState`, `usePaneSizes`, `dirty`, `scroll`, `recents`, `favorites` |
-| **WorkspaceNav (14 obszarów)** | `src/lib/workspaceNav.ts` | `IMPLEMENTED` / `TESTED` | Pokrywa 100% ID z `CENTER_GROUPS` i `navIntent.SCREENS` bez duplikatów; obszary P3–P5 mają `available: false` |
-| **Unified Capability Gateway** | `src/lib/capabilityGateway.ts` | `IMPLEMENTED` / `TESTED` | 6 poziomów `GatewayRiskLevel`, blokada `FINANCIAL`/`DESTRUCTIVE`/`requiresApproval` bez zgody, audyt (200 wpisów), `nav.open:*` + `live.toggle` |
+| **WorkspaceNav (14 obszarów)** | `src/lib/workspaceNav.ts` | `IMPLEMENTED` / `TESTED` | Pokrywa 100% ID z `CENTER_GROUPS` i `navIntent.SCREENS` bez duplikatów; wszystkie 14 obszarów aktywne (`available: true`) |
+| **Unified Capability Gateway** | `src/lib/capabilityGateway.ts` | `IMPLEMENTED` / `TESTED` | 6 poziomów `GatewayRiskLevel`, blokada `FINANCIAL`/`DESTRUCTIVE`/`requiresApproval` bez zgody, audyt (200 wpisów), `nav.open:*`, `live.toggle`, `agents.*`, `browser.*`, `iot.*`, `printer3d.*`, `impuls.*` |
 | **Panel Resizable & Layout** | `src/components/workspace/ResizablePane.tsx`, `WorkspaceLayout.tsx` | `IMPLEMENTED` / `TESTED` | `role="separator"`, klawiatura + pointer capture rAF, szuflady `< 1366 px` / `< 1100 px`, `contain: layout paint` |
 | **Global Module Header & Statusbar** | `src/components/workspace/WorkspaceBreadcrumbs.tsx`, `WorkspaceStatusBar.tsx` | `IMPLEMENTED` | Ścieżka nawigacji, `Wstecz`, ulubione, status zapisu, stan mózgu AI, `GPU MANUAL`, faza Live, sterta UI JS |
 | **Tryb `body.ows-shell`** | `src/App.tsx`, `src/styles/index.css` | `IMPLEMENTED` / `TESTED` | Aktywny `>= 1120 px`; pełny obszar między `CommandRail` a paskami; małe dialogi zachowane przez `data-dialog="true"` |
-| **Trwałość stanu modułów** | `WebStudio.tsx`, `SalesCrm.tsx`, `ImpulsCenter.tsx`, `ForgeWorkspace.tsx`, `GoalStatusPanel.tsx` | `IMPLEMENTED` | Przełączenie zakładki/modułu zachowuje szkice, aktywne taby, pozycję przewijania (`useScrollMemory`) i status `dirty` |
+| **Trwałość stanu modułów** | `WebStudio.tsx`, `SalesCrm.tsx`, `ImpulsCenter.tsx`, `ForgeWorkspace.tsx`, `GoalStatusPanel.tsx`, `AgentWorkspace.tsx`, `SkillsManagerWorkspace.tsx`, `BrowserOperatorWorkspace.tsx`, `ElectronicLabWorkspace.tsx`, `IotAndPrintWorkspace.tsx` | `IMPLEMENTED` | Przełączenie zakładki/modułu zachowuje szkice, aktywne taby, pozycję przewijania (`useScrollMemory`) i status `dirty` |
 | **Zgrupowany `CommandRail`** | `src/components/CommandRail.tsx` | `IMPLEMENTED` | Dynamiczne sekcje `ULUBIONE` i `OSTATNIE` + logiczne grupy z zachowaniem wszystkich bramek `runGuarded` |
-| **Obszary docelowe P3–P5** | `agents`, `skills`, `browser`, `electronics`, `iot` | `PLANNED` | Zarezerwowane w `workspaceNav.ts` (`available: false`), bez makiet w UI |
+| **Obszary P3–P6 (Etapy P3–P6)** | `agents`, `skills`, `browser`, `electronics`, `iot`, `business` (`ImpulsCenter`) | `IMPLEMENTED` / `TESTED` | Wszystkie 6 domen w pełnowymiarowych `WorkspaceLayout`, spięte z `CapabilityGateway` i `LiveDock` |
 
 ---
 

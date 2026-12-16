@@ -51,7 +51,7 @@ const stage = argVal("--stage", "before");
 const sizesRaw = argVal("--sizes", "1920x1080,1600x900,1366x768,1280x720");
 const screensRaw = argVal(
   "--screens",
-  "chat,growthDay,goalStatus,tasks,projects,forge,sales,finance,impuls,web,integrations,settings,command-center",
+  "chat,growthDay,goalStatus,tasks,projects,agentWorkspace,skillsManager,browserOperator,electronicLab,iotHub,forge,sales,finance,impuls,web,integrations,settings,command-center",
 );
 const testLiveDock = hasFlag("--live-dock-test");
 const appendReport = hasFlag("--append");
@@ -67,6 +67,11 @@ const RAIL_LABELS = {
   goalStatus: /Autonomia/i,
   tasks: /Zadania/i,
   projects: /Projekty/i,
+  agentWorkspace: /Agent Workspace|Zespół Agentów/i,
+  skillsManager: /Skills Manager|Umiejętności/i,
+  browserOperator: /Browser Operator/i,
+  electronicLab: /Electronic Lab/i,
+  iotHub: /IoT Hub/i,
   forge: /Jarvis Forge/i,
   sales: /Klienci|CRM/i,
   finance: /Finanse/i,

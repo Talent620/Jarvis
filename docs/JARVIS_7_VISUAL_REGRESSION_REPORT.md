@@ -44,3 +44,18 @@
 - **Zweryfikowane zrzuty P2:** `docs/visual/p2/web-1920x1080.png`, `docs/visual/p2/forge-1920x1080.png`, `docs/visual/p2/finance-1920x1080.png`, `docs/visual/p2/web-1366x768.png`.
 - **Poprawki wizualne wdrożone po przeglądzie PNG:** zastosowano cienki ciemny scrollbar również dla `.ows-main` i `.ows-pane` (zlikwidowano jasny pasek Chromium na `1366×768`), oraz rozdzielono przycisk `Puls Dnia` (`splitOpen`) w `visual-snapshots.mjs` od pełnego ekranu `growthDay`.
 - **Testy bramki P2:** `webStudioIde.test.ts` (14/14 PASS), `p2Workspaces.test.ts` (11/11 PASS) oraz strażnicy (`webStudioFlow`, `interactiveSemantics`, `workspaceShellCss`, `horizonCommandCenterAndGalaxy`, `independentAuditSecurityAndBackend`, `ownerUnrestrictedAutonomy`) — łącznie `66/66 PASS`.
+
+---
+
+## 5. Etap P7 — Pełna weryfikacja wizualna `AFTER` i odbiór końcowy
+
+- **Zakres zrzutów (`docs/visual/after/report.json`):** `72` unikalne widoki (`18` ekranów × `4` rozdzielczości: `1920×1080`, `1600×900`, `1366×768`, `1280×720`; `80` wpisów łącznie z powtórnymi zrzutami `agentWorkspace` i `impuls` po poprawkach stylistycznych) oraz `docs/visual/after/live-dock-over-module.png`.
+- **Wyniki geometryczne:** `horizontalOverflow: false` (**`0` przepełnień poziomych** we wszystkich 80 pomiarach), `owsShell: true` na wszystkich ekranach.
+- **Nowe moduły P3–P6 na zrzutach `AFTER` (`1920×1080`):**
+  - `docs/visual/after/agentWorkspace-1920x1080.png` — 3-panelowy `Agent Workspace` (lista 10 ról z niezawijającymi się pigułkami profilu, graf DAG, inspektor modelu z `GPU MANUAL`).
+  - `docs/visual/after/skillsManager-1920x1080.png` — katalog 13 domen `Skills Manager & MCP`, uprawnienia RiskGuard, dokumentacja `SKILL.md` i log weryfikacji.
+  - `docs/visual/after/browserOperator-1920x1080.png` — izolowana sesja `persist:jarvis-operator`, pasek URL i selektorów semantycznych, `Accessibility Tree` i dziennik ochrony.
+  - `docs/visual/after/electronicLab-1920x1080.png` — 12 kategorii magazynu po lewej, schemat PWM (SVG/KiCad) pośrodku, kalkulator strat i BOM vs magazyn po prawej.
+  - `docs/visual/after/iotHub-1920x1080.png` — symulator warsztatowy jawnie oznaczony `SIMULATED`, profil `Anycubic Chiron (400×400×450 mm)` i zasady `Closed-Loop STATE ACK`.
+  - `docs/visual/after/impuls-1920x1080.png` — `ImpulsCenter` w `WorkspaceLayout` (9 obszarów ImPULS w lewym panelu `.ows-list-btn`, 9 zakładek i prawy `Inspector BI & Strażnik`).
+  - `docs/visual/after/live-dock-over-module.png` — pływający `LiveDock` (`300 × 153 px`, `x=964, y=479`) nad modułem `WebStudio` bez zasłaniania kontrolek roboczych.

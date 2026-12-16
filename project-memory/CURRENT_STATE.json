@@ -1,77 +1,101 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-16T21:39:24.449Z",
+  "generatedAt": "2026-12-16T23:07:34.909Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "0001ec1124c605443c88aed19cc8babb4fdb44b2",
-    "shortCommit": "0001ec1",
+    "commit": "192413f3e7849b04afe2f00f08b8526ef760df45",
+    "shortCommit": "192413f",
     "branch": "feat/jarvis7-iteration2-workspace",
     "dirty": true,
     "changes": [
-      "M scripts/visual-snapshots.mjs",
-      " M src/App.tsx",
-      " M src/components/AutonomousTasksSection.tsx",
-      " M src/components/CommandRail.tsx",
-      " M src/components/ErrorBoundary.tsx",
-      " M src/components/ForgeWorkspace.tsx",
-      " M src/components/GoalRunner.tsx",
-      " M src/components/GoalStatusPanel.tsx",
+      "M docs/JARVIS_7_MODULE_DESIGN_CATALOG.md",
+      " M docs/JARVIS_7_VISUAL_REGRESSION_REPORT.md",
+      " M docs/JARVIS_7_WORKSPACE_ARCHITECTURE.md",
+      " M scripts/visual-snapshots.mjs",
+      " M src/components/AgentWorkspace.tsx",
+      " M src/components/GrowthDayPanel.tsx",
       " M src/components/ImpulsCenter.tsx",
-      " M src/components/Modal.tsx",
-      " M src/components/Notifications.tsx",
-      " M src/components/PermissionDialog.tsx",
-      " M src/components/Profile.tsx",
-      " M src/components/PromptModal.tsx",
-      " M src/components/SalesCrm.tsx",
-      " M src/components/UbuntuQrBridgeModal.tsx",
-      " M src/components/UpdateModal.tsx",
-      " M src/components/WebStudio.tsx",
-      " M src/lib/tools.ts",
-      " M src/main.tsx",
-      " M src/styles/index.css",
-      "?? docs/JARVIS_7_VISUAL_REGRESSION_REPORT.md",
-      "?? docs/JARVIS_7_WORKSPACE_ARCHITECTURE.md",
-      "?? docs/JARVIS_7_WORKSPACE_DESIGN_SYSTEM.md",
-      "?? docs/visual/p1/chat-1280x720.png",
-      "?? docs/visual/p1/chat-1366x768.png",
-      "?? docs/visual/p1/chat-1920x1080.png",
-      "?? docs/visual/p1/forge-1280x720.png",
-      "?? docs/visual/p1/forge-1366x768.png",
-      "?? docs/visual/p1/forge-1920x1080.png",
-      "?? docs/visual/p1/goalStatus-1280x720.png",
-      "?? docs/visual/p1/goalStatus-1366x768.png",
-      "?? docs/visual/p1/goalStatus-1920x1080.png",
-      "?? docs/visual/p1/impuls-1280x720.png",
-      "?? docs/visual/p1/impuls-1366x768.png",
-      "?? docs/visual/p1/impuls-1920x1080.png",
-      "?? docs/visual/p1/live-dock-over-module.png",
-      "?? docs/visual/p1/report.json",
-      "?? docs/visual/p1/sales-1280x720.png",
-      "?? docs/visual/p1/sales-1366x768.png",
-      "?? docs/visual/p1/sales-1920x1080.png",
-      "?? docs/visual/p1/settings-1280x720.png",
-      "?? docs/visual/p1/settings-1366x768.png",
-      "?? docs/visual/p1/settings-1920x1080.png",
-      "?? docs/visual/p1/web-1280x720.png",
-      "?? docs/visual/p1/web-1366x768.png",
-      "?? docs/visual/p1/web-1920x1080.png",
-      "?? project-memory/events/20261216T213924259Z-antigravity-jarvis7-iter2-p1.json",
-      "?? src/components/workspace/ResizablePane.tsx",
-      "?? src/components/workspace/WorkspaceBreadcrumbs.tsx",
-      "?? src/components/workspace/WorkspaceLayout.tsx",
-      "?? src/components/workspace/WorkspaceStatusBar.tsx",
-      "?? src/lib/capabilityGateway.ts",
-      "?? src/lib/workspaceNav.ts",
-      "?? src/lib/workspaceState.ts",
-      "?? src/styles/tokens.css",
-      "?? tests/capabilityGateway.test.ts",
-      "?? tests/workspaceLayout.test.ts",
-      "?? tests/workspaceNav.test.ts",
-      "?? tests/workspaceShellCss.test.ts",
-      "?? tests/workspaceState.test.ts"
+      "?? docs/JARVIS_7_ITERATION_2_REPORT.md",
+      "?? docs/JARVIS_7_SECURITY_REVIEW.md",
+      "?? docs/visual/after/agentWorkspace-1280x720.png",
+      "?? docs/visual/after/agentWorkspace-1366x768.png",
+      "?? docs/visual/after/agentWorkspace-1600x900.png",
+      "?? docs/visual/after/agentWorkspace-1920x1080.png",
+      "?? docs/visual/after/browserOperator-1280x720.png",
+      "?? docs/visual/after/browserOperator-1366x768.png",
+      "?? docs/visual/after/browserOperator-1600x900.png",
+      "?? docs/visual/after/browserOperator-1920x1080.png",
+      "?? docs/visual/after/chat-1280x720.png",
+      "?? docs/visual/after/chat-1366x768.png",
+      "?? docs/visual/after/chat-1600x900.png",
+      "?? docs/visual/after/chat-1920x1080.png",
+      "?? docs/visual/after/command-center-1280x720.png",
+      "?? docs/visual/after/command-center-1366x768.png",
+      "?? docs/visual/after/command-center-1600x900.png",
+      "?? docs/visual/after/command-center-1920x1080.png",
+      "?? docs/visual/after/electronicLab-1280x720.png",
+      "?? docs/visual/after/electronicLab-1366x768.png",
+      "?? docs/visual/after/electronicLab-1600x900.png",
+      "?? docs/visual/after/electronicLab-1920x1080.png",
+      "?? docs/visual/after/finance-1280x720.png",
+      "?? docs/visual/after/finance-1366x768.png",
+      "?? docs/visual/after/finance-1600x900.png",
+      "?? docs/visual/after/finance-1920x1080.png",
+      "?? docs/visual/after/forge-1280x720.png",
+      "?? docs/visual/after/forge-1366x768.png",
+      "?? docs/visual/after/forge-1600x900.png",
+      "?? docs/visual/after/forge-1920x1080.png",
+      "?? docs/visual/after/goalStatus-1280x720.png",
+      "?? docs/visual/after/goalStatus-1366x768.png",
+      "?? docs/visual/after/goalStatus-1600x900.png",
+      "?? docs/visual/after/goalStatus-1920x1080.png",
+      "?? docs/visual/after/growthDay-1280x720.png",
+      "?? docs/visual/after/growthDay-1366x768.png",
+      "?? docs/visual/after/growthDay-1600x900.png",
+      "?? docs/visual/after/growthDay-1920x1080.png",
+      "?? docs/visual/after/impuls-1280x720.png",
+      "?? docs/visual/after/impuls-1366x768.png",
+      "?? docs/visual/after/impuls-1600x900.png",
+      "?? docs/visual/after/impuls-1920x1080.png",
+      "?? docs/visual/after/integrations-1280x720.png",
+      "?? docs/visual/after/integrations-1366x768.png",
+      "?? docs/visual/after/integrations-1600x900.png",
+      "?? docs/visual/after/integrations-1920x1080.png",
+      "?? docs/visual/after/iotHub-1280x720.png",
+      "?? docs/visual/after/iotHub-1366x768.png",
+      "?? docs/visual/after/iotHub-1600x900.png",
+      "?? docs/visual/after/iotHub-1920x1080.png",
+      "?? docs/visual/after/live-dock-over-module.png",
+      "?? docs/visual/after/projects-1280x720.png",
+      "?? docs/visual/after/projects-1366x768.png",
+      "?? docs/visual/after/projects-1600x900.png",
+      "?? docs/visual/after/projects-1920x1080.png",
+      "?? docs/visual/after/report.json",
+      "?? docs/visual/after/sales-1280x720.png",
+      "?? docs/visual/after/sales-1366x768.png",
+      "?? docs/visual/after/sales-1600x900.png",
+      "?? docs/visual/after/sales-1920x1080.png",
+      "?? docs/visual/after/settings-1280x720.png",
+      "?? docs/visual/after/settings-1366x768.png",
+      "?? docs/visual/after/settings-1600x900.png",
+      "?? docs/visual/after/settings-1920x1080.png",
+      "?? docs/visual/after/skillsManager-1280x720.png",
+      "?? docs/visual/after/skillsManager-1366x768.png",
+      "?? docs/visual/after/skillsManager-1600x900.png",
+      "?? docs/visual/after/skillsManager-1920x1080.png",
+      "?? docs/visual/after/tasks-1280x720.png",
+      "?? docs/visual/after/tasks-1366x768.png",
+      "?? docs/visual/after/tasks-1600x900.png",
+      "?? docs/visual/after/tasks-1920x1080.png",
+      "?? docs/visual/after/web-1280x720.png",
+      "?? docs/visual/after/web-1366x768.png",
+      "?? docs/visual/after/web-1600x900.png",
+      "?? docs/visual/after/web-1920x1080.png",
+      "?? project-memory/events/20261216T230734719Z-antigravity-jarvis7-iter2-p5-p7.json",
+      "?? tests/jarvis7Iteration2Benchmark.test.ts"
     ],
-    "worktreeFingerprint": "b132930cbd9ad47f5ad51a77362de555e4adc2fa2623d56e6200ca9da821427b"
+    "worktreeFingerprint": "7704ad006d82ebddfef36e5ece86c11f3cbdc9b299dc13ff456301383ad48880"
   },
   "repository": {
     "status": "OK",
@@ -93,23 +117,23 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 459
+      "files": 472
     },
     {
       "dir": "src/lib",
-      "files": 390
+      "files": 403
     },
     {
       "dir": "project-memory",
-      "files": 147
-    },
-    {
-      "dir": "src/components",
-      "files": 104
+      "files": 148
     },
     {
       "dir": "docs",
-      "files": 86
+      "files": 146
+    },
+    {
+      "dir": "src/components",
+      "files": 114
     },
     {
       "dir": "android",
@@ -121,11 +145,15 @@
     },
     {
       "dir": "electron",
-      "files": 36
+      "files": 37
     },
     {
       "dir": "(root)",
       "files": 29
+    },
+    {
+      "dir": "skills",
+      "files": 26
     },
     {
       "dir": "ios",
@@ -188,15 +216,15 @@
       "files": 5
     },
     {
+      "dir": "src/styles",
+      "files": 5
+    },
+    {
       "dir": "audit",
       "files": 4
     },
     {
       "dir": "src/hooks",
-      "files": 4
-    },
-    {
-      "dir": "src/styles",
       "files": 4
     },
     {
@@ -267,6 +295,8 @@
       "add_shopping_item",
       "add_tally_item",
       "add_task",
+      "agent_team_run",
+      "agent_team_status",
       "android_back",
       "android_background_mode",
       "android_flashlight",
@@ -291,6 +321,7 @@
       "autopilot_status",
       "backup_data",
       "browser_gemini_status",
+      "browser_operator",
       "browser_status",
       "browser_tab_open",
       "browser_tab_switch",
@@ -366,6 +397,7 @@
       "dual_cortex_execute",
       "dual_cortex_handoff",
       "dual_cortex_status",
+      "electronic_lab",
       "expert_council",
       "feynman_tutor",
       "finance_add_project",
@@ -391,12 +423,14 @@
       "hardware_health",
       "import_lead_candidates",
       "impuls_adbot_control",
+      "impuls_bi_report",
       "impuls_catalog_manage",
       "impuls_crm_manage",
       "impuls_guardian_run",
       "impuls_payments_manage",
       "impuls_share_link",
       "impuls_status",
+      "iot_hub",
       "jarvis_delegate_task",
       "jarvis_quick_setup",
       "jarvis_self_repair",
@@ -440,6 +474,7 @@
       "predictions",
       "prepare_lead_demo",
       "preview_lead_candidates",
+      "printer_3d",
       "project_knowledge",
       "rank_clients_by_efficiency",
       "reflect",
@@ -471,6 +506,7 @@
       "set_voice",
       "simulate_price_change",
       "simulate_send_offers",
+      "skills_manager",
       "smart_home",
       "suggest_ai",
       "switch_ai",
@@ -632,6 +668,36 @@
   ],
   "recentCommits": [
     {
+      "hash": "192413f",
+      "date": "2026-12-16T23:45:57+01:00",
+      "subject": "feat(iter2-p6): ImPULS Business Intelligence (7 ról BI, 30-dniowy Autopilot) i WorkspaceLayout"
+    },
+    {
+      "hash": "a01c9c1",
+      "date": "2026-12-16T23:37:40+01:00",
+      "subject": "feat(iter2-p5): Electronic Lab (Vision, BOM, KiCad/SVG), IoT Hub (STATE ACK, SIMULATED) i 3D Print Manager (Chiron)"
+    },
+    {
+      "hash": "8028d38",
+      "date": "2026-12-16T23:23:06+01:00",
+      "subject": "feat(iter2-p4): Universal Skills Manager (13 domen), adapter MCP i Playwright Browser Operator"
+    },
+    {
+      "hash": "167c332",
+      "date": "2026-12-16T23:10:29+01:00",
+      "subject": "feat(iter2-p3): platforma Agent Teams DAG (10 ról, A2A), 10 profili Model Routera, Cost Guard i Agent Workspace"
+    },
+    {
+      "hash": "7679244",
+      "date": "2026-12-16T23:02:28+01:00",
+      "subject": "feat(iter2-p2): przebudowa Kreatora Stron IDE, Forge, Autonomii DAG, Pulsu Dnia, CRM i Finansów"
+    },
+    {
+      "hash": "61838ba",
+      "date": "2026-12-16T22:39:25+01:00",
+      "subject": "feat(iter2-p1): Global Workspace Shell, Obsidian Sovereign Studio 2.0, WorkspaceStateStore, Capability Gateway"
+    },
+    {
       "hash": "0001ec1",
       "date": "2026-12-16T22:17:19+01:00",
       "subject": "chore(iter2-p0): audyt modułów, harness zrzutów playwright-core, limit workerów vitest"
@@ -650,36 +716,6 @@
       "hash": "0992cba",
       "date": "2026-12-16T17:39:02+01:00",
       "subject": "feat(autonomy+impuls): full LXQt desktop/voice parity & ImPULS Akademia A-Z Command Center"
-    },
-    {
-      "hash": "5527327",
-      "date": "2026-12-16T16:57:12+01:00",
-      "subject": "feat(linux-lxqt): real hardware telemetry, audio switcher & LXQt desktop polish"
-    },
-    {
-      "hash": "d46d2cf",
-      "date": "2026-12-11T03:48:04+01:00",
-      "subject": "fix(voice): truthful Ubuntu window + browser control with verified state, Gemini status, claim guard (#30)"
-    },
-    {
-      "hash": "4fe47b0",
-      "date": "2026-12-11T01:26:11+00:00",
-      "subject": "chore(memory): sync project-memory after v6.3.3 deb startup fix release"
-    },
-    {
-      "hash": "eddd44b",
-      "date": "2026-12-11T02:10:20+01:00",
-      "subject": "Merge pull request #29 from Talent620/fix/deb-asar-laptop-bridge-v633"
-    },
-    {
-      "hash": "50b4888",
-      "date": "2026-12-11T01:06:16+00:00",
-      "subject": "fix(ci): use heredoc in ubuntu.yml app.asar verification"
-    },
-    {
-      "hash": "31d0fc8",
-      "date": "2026-12-11T01:01:09+00:00",
-      "subject": "fix(desktop-v6.3.3): resolve laptop-bridge modules from app.asar & fix .deb launch binary"
     }
   ],
   "checks": {
@@ -693,7 +729,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita eddd44b, HEAD to 0001ec1 — kod się różni",
+      "reason": "raport z commita eddd44b, HEAD to 192413f — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -706,7 +742,7 @@
         "problems": "✖ 1 problem (0 errors, 1 warning)"
       },
       "status": "STALE",
-      "reason": "raport z commita eddd44b, HEAD to 0001ec1 — kod się różni",
+      "reason": "raport z commita eddd44b, HEAD to 192413f — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -720,7 +756,7 @@
         "tests": "Tests  3841 passed (3841)"
       },
       "status": "STALE",
-      "reason": "raport z commita eddd44b, HEAD to 0001ec1 — kod się różni",
+      "reason": "raport z commita eddd44b, HEAD to 192413f — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -733,7 +769,7 @@
         "built": "built in 22.27s"
       },
       "status": "STALE",
-      "reason": "raport z commita eddd44b, HEAD to 0001ec1 — kod się różni",
+      "reason": "raport z commita eddd44b, HEAD to 192413f — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -891,10 +927,18 @@
     ]
   },
   "events": {
-    "total": 115,
-    "valid": 115,
+    "total": 116,
+    "valid": 116,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261216T230734719Z-antigravity-jarvis7-iter2-p5-p7.json",
+        "timestamp": "2026-12-16T23:07:34.719Z",
+        "agent": "antigravity",
+        "taskId": "jarvis7-iter2-p5-p7",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Opcjonalne podlaczenie fizycznego brokera MQTT/ESP32 i portu USB Anycubic Chiron oraz testy glosowe live z mikrofonem Jabra."
+      },
       {
         "file": "project-memory/events/20261216T213924259Z-antigravity-jarvis7-iter2-p1.json",
         "timestamp": "2026-12-16T21:39:24.259Z",
@@ -966,20 +1010,12 @@
         "taskId": "jarvis-full-unlock-showcase-v631",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Scalenie PR do main i odswiezenie wydan Ubuntu/Android v6.3.0-autonomous-operator + latest."
-      },
-      {
-        "file": "project-memory/events/20261209T154625926Z-antigravity-jarvis-v63-release-update.json",
-        "timestamp": "2026-12-09T15:46:25.926Z",
-        "agent": "antigravity",
-        "taskId": "jarvis-v63-release-update",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Scalenie PR #26 do main i publikacja instalatorow v6.3.0 (.deb, .AppImage, .apk, OTA) w GitHub Releases."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261216T213924259Z-antigravity-jarvis7-iter2-p1.json",
-    "text": "Etap P2: przebudowa WebStudio do 3-kolumnowego IDE, Jarvis Forge IDE, Task Center DAG/Evidence, Overview oraz CRM/Finanse."
+    "from": "project-memory/events/20261216T230734719Z-antigravity-jarvis7-iter2-p5-p7.json",
+    "text": "Opcjonalne podlaczenie fizycznego brokera MQTT/ESP32 i portu USB Anycubic Chiron oraz testy glosowe live z mikrofonem Jabra."
   },
   "decisions": [
     {
@@ -1089,5 +1125,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "b54cd12a4fed47f4ad109391020a6a3c8430c252571ee8d3e88dd7abab2c55e5"
+  "integrity": "c5070e5159cb9e0cf6b5458f6adce3cae7050dd337711961d1a68ed720a34885"
 }

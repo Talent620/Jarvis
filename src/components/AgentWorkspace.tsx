@@ -111,7 +111,7 @@ export default function AgentWorkspace({ onClose }: { onClose: () => void }) {
                   <Bot size={12} style={{ verticalAlign: "middle", marginRight: 5 }} />
                   {spec.namePl}
                 </span>
-                <span className={`ows-badge ${working ? "is-accent" : ""}`}>
+                <span className={`ows-badge ${working ? "is-accent" : ""}`} style={{ flexShrink: 0, whiteSpace: "nowrap" }}>
                   {working ? "PRACA" : spec.profile}
                 </span>
               </button>
