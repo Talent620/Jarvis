@@ -64,7 +64,6 @@ const screens = screensRaw.split(",").map((s) => s.trim()).filter(Boolean);
 
 // Etykiety przycisków w CommandRail (do próby naturalnej nawigacji kliknięciem)
 const RAIL_LABELS = {
-  growthDay: /Puls Dnia/i,
   goalStatus: /Autonomia/i,
   tasks: /Zadania/i,
   projects: /Projekty/i,

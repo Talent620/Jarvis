@@ -18,6 +18,7 @@ export interface WorkspaceLayoutProps {
   rightLabel?: string;
   bottomLabel?: string;
   defaultPanes?: Partial<PaneSizesState>;
+  onClose?: () => void;
   children: ReactNode;
 }
 
@@ -41,6 +42,7 @@ export default function WorkspaceLayout({
   rightLabel = "Inspektor",
   bottomLabel = "Konsola i walidacja",
   defaultPanes,
+  onClose,
   children,
 }: WorkspaceLayoutProps) {
   const { panes, setPaneSize, togglePaneCollapsed } = usePaneSizes(moduleId, defaultPanes);
@@ -116,6 +118,17 @@ export default function WorkspaceLayout({
             >
               <PanelBottom size={15} />
               <span>{bottomLabel}</span>
+            </button>
+          )}
+          {onClose && (
+            <button
+              type="button"
+              className="ows-tool-btn ows-close-btn"
+              onClick={onClose}
+              title="Zamknij moduł (Esc)"
+              aria-label="Zamknij moduł"
+            >
+              <X size={15} />
             </button>
           )}
         </div>

@@ -1,16 +1,22 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { store, uid } from "../lib/store";
 import { useStore } from "../hooks/useStore";
 import { importDocument } from "../lib/documents";
 import { useEscape } from "../hooks/useEscape";
 import { useModalFocusTrap } from "./Modal";
+import { setDirty, usePersistentState } from "../lib/workspaceState";
+import WorkspaceLayout from "./workspace/WorkspaceLayout";
 
 export default function Projects({ onClose }: { onClose: () => void }) {
   useEscape(onClose);
   const dialogTrap = useModalFocusTrap();
   const { data, settings } = useStore();
-  const [name, setName] = useState("");
+  const [name, setName] = usePersistentState("projects", "draftName", "");
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setDirty("projects", Boolean(name.trim()));
+  }, [name]);
 
   const activeId = settings.activeProjectId;
   const active = data.projects.find((p) => p.id === activeId) || null;
@@ -30,7 +36,7 @@ export default function Projects({ onClose }: { onClose: () => void }) {
   const select = (id: string) => store.setSettings({ activeProjectId: id });
 
   const del = (id: string) => {
-    if (!window.confirm("Usun\u0105\u0107 projekt razem z jego dokumentami?")) return;
+    if (!window.confirm("Usunąć projekt razem z jego dokumentami?")) return;
     store.setData((d) => {
       d.projects = d.projects.filter((p) => p.id !== id);
       d.projectFiles = d.projectFiles.filter((f) => f.projectId !== id);
@@ -41,7 +47,10 @@ export default function Projects({ onClose }: { onClose: () => void }) {
   const editInstr = (v: string) =>
     store.setData((d) => {
       const p = d.projects.find((x) => x.id === activeId);
-      if (p) { p.instructions = v; p.updatedAt = Date.now(); }
+      if (p) {
+        p.instructions = v;
+        p.updatedAt = Date.now();
+      }
     });
 
   const attach = async () => {
@@ -65,9 +74,85 @@ export default function Projects({ onClose }: { onClose: () => void }) {
     }
   };
 
+  const leftPane = (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <p className="ows-pane-section-title">Kontekst projektu ({data.projects.length})</p>
+      <button
+        type="button"
+        className={`ows-list-btn${!activeId ? " is-selected" : ""}`}
+        aria-pressed={!activeId}
+        onClick={() => select("")}
+      >
+        <span>🌐 Ogólny (bez projektu)</span>
+      </button>
+      {data.projects.map((p) => (
+        <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 4 }}>
+          <button
+            type="button"
+            className={`ows-list-btn${p.id === activeId ? " is-selected" : ""}`}
+            aria-pressed={p.id === activeId}
+            onClick={() => select(p.id)}
+          >
+            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>📂 {p.name}</span>
+          </button>
+          <button type="button" className="x" aria-label="Usuń projekt" title="Usuń projekt" onClick={() => del(p.id)}>
+            ✕
+          </button>
+        </div>
+      ))}
+
+      <div className="field" style={{ display: "flex", gap: 6, marginTop: 8 }}>
+        <input
+          value={name}
+          placeholder="Nowy projekt…"
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && create()}
+        />
+        <button type="button" className="btn" style={{ width: "auto", marginTop: 0 }} onClick={create}>
+          Dodaj
+        </button>
+      </div>
+    </div>
+  );
+
+  const rightPane = (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <p className="ows-pane-section-title">Dokumenty projektu ({files.length})</p>
+      {!active ? (
+        <p className="muted" style={{ fontSize: 12 }}>Wybierz projekt po lewej, aby zarządzać dokumentami.</p>
+      ) : (
+        <>
+          <button type="button" className="btn primary" onClick={attach} disabled={busy}>
+            {busy ? "Wczytuję…" : "📎 Dodaj dokument (PDF / tekst)"}
+          </button>
+          {files.length === 0 ? (
+            <p className="muted" style={{ fontSize: 12 }}>Brak załączników w tym projekcie.</p>
+          ) : (
+            files.map((f) => (
+              <div key={f.id} className="journal-card" style={{ padding: 8, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 12.5, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>📄 {f.name}</div>
+                  <div className="muted" style={{ fontSize: 11 }}>{Math.round(f.text.length / 1000)}k zn. · {f.mime}</div>
+                </div>
+                <button
+                  type="button"
+                  className="x"
+                  aria-label="Usuń dokument"
+                  onClick={() => store.setData((d) => { d.projectFiles = d.projectFiles.filter((x) => x.id !== f.id); })}
+                >
+                  ✕
+                </button>
+              </div>
+            ))
+          )}
+        </>
+      )}
+    </div>
+  );
+
   return (
     <div className="sheet" onClick={onClose}>
-      <div {...dialogTrap} className="panel panel-wide" role="dialog" aria-modal="true" aria-label="Projekty i Workspace" onClick={(e) => e.stopPropagation()}>
+      <div {...dialogTrap} className="panel panel-wide ows-hosted" role="dialog" aria-modal="true" aria-label="Projekty i Workspace" onClick={(e) => e.stopPropagation()}>
         <div className="panel-head">
           <div className="grabber" />
           <div className="panel-head-row">
@@ -76,67 +161,47 @@ export default function Projects({ onClose }: { onClose: () => void }) {
           </div>
         </div>
         <div className="panel-body">
-          <div className={`list-item ${!activeId ? "done" : ""}`}>
-            <button type="button" className="linklike" style={{ flex: 1, textAlign: "left", minHeight: 44 }} aria-pressed={!activeId} onClick={() => select("")}>
-              🌐 Ogólny (bez projektu)
-            </button>
-          </div>
-          {data.projects.map((p) => (
-            <div key={p.id} className={`list-item ${p.id === activeId ? "done" : ""}`}>
-              <button type="button" className="linklike" style={{ flex: 1, textAlign: "left", minHeight: 44 }} aria-pressed={p.id === activeId} onClick={() => select(p.id)}>
-                📂 {p.name}
-                {p.id === activeId ? " · aktywny" : ""}
-              </button>
-              <button type="button" className="x" aria-label="Usuń projekt" title="Usuń projekt" onClick={() => del(p.id)}>
-                ✕
-              </button>
-            </div>
-          ))}
-
-          <div className="field" style={{ display: "flex", gap: 8, marginTop: 12 }}>
-            <input
-              value={name}
-              placeholder="Nowy projekt…"
-              onChange={(e) => setName(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && create()}
-            />
-            <button className="btn" style={{ width: "auto", marginTop: 0 }} onClick={create}>
-              Dodaj
-            </button>
-          </div>
-
-          {active && (
-            <>
-              <h3>Instrukcje projektu „{active.name}"</h3>
-              <textarea
-                className="ta"
-                placeholder="Np. To projekt 'Praca'. Odpowiadaj formalnie, używaj kontekstu z dokumentów."
-                value={active.instructions}
-                onChange={(e) => editInstr(e.target.value)}
-              />
-
-              <h3>Dokumenty ({files.length})</h3>
-              {files.map((f) => (
-                <div key={f.id} className="list-item">
-                  <span>
-                    📄 {f.name} <span className="muted">({Math.round(f.text.length / 1000)}k zn.)</span>
-                  </span>
-                  <span
-                    className="x"
-                    onClick={() => store.setData((d) => { d.projectFiles = d.projectFiles.filter((x) => x.id !== f.id); })}
-                  >
-                    ✕
-                  </span>
+          <WorkspaceLayout
+            moduleId="projects"
+            title={active ? `Projekt: ${active.name}` : "Projekty i Kontekst Pracy"}
+            subtitle="Instrukcje systemowe oraz baza wiedzy projektu"
+            breadcrumbs={["JARVIS", "Autonomia", "Projekty"]}
+            saveStatus={name.trim() ? "dirty" : "saved"}
+            leftLabel="Lista projektów"
+            rightLabel="Dokumenty"
+            defaultPanes={{ left: 260, right: 320, bottom: 160 }}
+            left={leftPane}
+            right={rightPane}
+            onClose={onClose}
+          >
+            {active ? (
+              <div style={{ display: "flex", flexDirection: "column", gap: 10, height: "100%" }}>
+                <div className="journal-card" style={{ padding: 12 }}>
+                  <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 6 }}>Instrukcje kontekstowe projektu „{active.name}"</div>
+                  <p className="muted" style={{ fontSize: 12, marginTop: 0 }}>
+                    Gdy ten projekt jest aktywny, JARVIS w rozmowach i zadaniach automatycznie uwzględnia poniższe reguły oraz załączone dokumenty.
+                  </p>
+                  <textarea
+                    className="ta"
+                    style={{ minHeight: 220 }}
+                    placeholder="Np. To projekt 'Praca'. Odpowiadaj formalnie, używaj kontekstu z dokumentów."
+                    value={active.instructions}
+                    onChange={(e) => editInstr(e.target.value)}
+                  />
                 </div>
-              ))}
-              <button className="btn" onClick={attach} disabled={busy}>
-                {busy ? "Wczytuję…" : "📎 Dodaj dokument (PDF / tekst)"}
-              </button>
-            </>
-          )}
+              </div>
+            ) : (
+              <div className="journal-card" style={{ padding: 16 }}>
+                <h3 style={{ marginTop: 0 }}>Tryb Ogólny (bez wybranego projektu)</h3>
+                <p className="muted" style={{ fontSize: 13 }}>
+                  Wybierz istniejący projekt po lewej lub utwórz nowy, aby przypisać mu dedykowane instrukcje i dokumenty PDF/tekstowe.
+                </p>
+              </div>
+            )}
+          </WorkspaceLayout>
         </div>
         <div className="panel-foot">
-          <button className="btn" onClick={onClose}>
+          <button type="button" className="btn" onClick={onClose}>
             Zamknij
           </button>
         </div>

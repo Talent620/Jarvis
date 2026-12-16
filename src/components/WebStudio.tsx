@@ -1,11 +1,74 @@
-import { useState, useEffect } from "react";
+import { useEffect, useMemo, useState } from "react";
+import {
+  ArrowDown,
+  ArrowUp,
+  CheckCircle2,
+  Code2,
+  Download,
+  Eye,
+  FolderOpen,
+  Layers,
+  Monitor,
+  Plus,
+  Redo2,
+  Rocket,
+  Save,
+  Smartphone,
+  Tablet,
+  Trash2,
+  Undo2,
+  Wand2,
+} from "lucide-react";
 import { setDirty, usePersistentState } from "../lib/workspaceState";
 import { growthContextToBrief, demoProjectName, type GrowthContext } from "../lib/growthContext";
 import { blueprintSummary, type SiteBlueprint, type MotionLevel, type ThreeDMode, type FormMode } from "../lib/siteBlueprint";
 import { resolve3D, detectDeviceCaps, toPolicyMode } from "../lib/web3dPolicy";
 import { validateSite, validationVerdict } from "../lib/siteValidator";
-import { generateSite, improveSite, auditSite, analyzeBusiness, buildStrategySeed, planBlueprint, repairTruncatedSite, continueSite, SECTION_PRESETS, buildClientBrief, clientHandoverMessage, estimateQuote, formatQuote, marketRanges, quotePackages, formatPackages, type SiteKind, type SiteStyle, type SiteAudit, type ClientBrief, type Quote, type QuotePackage } from "../lib/webgen";
-import { WEB_STEPS, currentStepInfo } from "../lib/webStudioFlow";
+import {
+  generateSite,
+  improveSite,
+  auditSite,
+  analyzeBusiness,
+  buildStrategySeed,
+  planBlueprint,
+  repairTruncatedSite,
+  continueSite,
+  SECTION_PRESETS,
+  buildClientBrief,
+  clientHandoverMessage,
+  estimateQuote,
+  formatQuote,
+  marketRanges,
+  quotePackages,
+  formatPackages,
+  type SiteKind,
+  type SiteStyle,
+  type SiteAudit,
+  type ClientBrief,
+  type Quote,
+  type QuotePackage,
+} from "../lib/webgen";
+import {
+  IDE_SECTION_PRESETS,
+  VIEWPORT_PRESETS,
+  WEB_STUDIO_8_STEPS,
+  ZOOM_LEVELS,
+  applyInspectorPatch,
+  createHistoryStack,
+  evaluateWebPublishReadiness,
+  extractHtmlSections,
+  insertHtmlSectionPreset,
+  moveHtmlSection,
+  pushHistory,
+  redoHistory,
+  removeHtmlSection,
+  undoHistory,
+  updateSectionHeading,
+  type HtmlHistoryStack,
+  type ViewportPresetId,
+  type WebIdeStepId,
+  type ZoomLevel,
+} from "../lib/webStudioIde";
 import { conversionAudit, conversionFixInstruction } from "../lib/conversionAi";
 import { assessSeo, seoFixInstruction } from "../lib/seoPreview";
 import { buildRobotsTxt, buildSitemapXml, extractInternalPaths, normalizeDomain } from "../lib/siteSeoFiles";
@@ -14,7 +77,9 @@ import { useModalFocusTrap } from "./Modal";
 import { copyWithToast, toast } from "../lib/toast";
 import { listSiteProjects, saveSiteProject, renameSiteProject, removeSiteProject, exportSiteProject, importSiteProject } from "../lib/siteProjects";
 import { openSiteOs, sendProjectToSiteOs } from "../lib/siteOs";
+import { invokeAction } from "../lib/capabilityGateway";
 import type { SiteProject } from "../types";
+import WorkspaceLayout from "./workspace/WorkspaceLayout";
 import Guide from "./Guide";
 
 const KINDS: { id: SiteKind; label: string }[] = [
@@ -27,7 +92,6 @@ const KINDS: { id: SiteKind; label: string }[] = [
   { id: "blog", label: "📝 Blog" },
 ];
 
-// Niesztampowe style — żeby strona nie wyglądała jak „kolejny szablon".
 const STYLES: { id: SiteStyle; label: string }[] = [
   { id: "auto", label: "✨ Auto" },
   { id: "boutique", label: "✒ Butik Editorial" },
@@ -39,7 +103,6 @@ const STYLES: { id: SiteStyle; label: string }[] = [
   { id: "organic", label: "🌿 Organiczny" },
   { id: "swiss", label: "🔲 Swiss" },
   { id: "luxury", label: "👑 Luxury" },
-  // Systemy projektowe klasy światowej (AI Design Engine):
   { id: "apple", label: "🍎 Apple" },
   { id: "stripe", label: "💳 Stripe" },
   { id: "linear", label: "📐 Linear" },
@@ -70,61 +133,171 @@ const IDEAS: Record<string, string[]> = {
 export default function WebStudio({ onClose, initialContext }: { onClose: () => void; initialContext?: GrowthContext | null }) {
   useEscape(onClose);
   const dialogTrap = useModalFocusTrap();
+
   const [prompt, setPrompt] = usePersistentState("web", "prompt", "");
-  // Most Lead → demo: firma, dla której budujemy (z odpięciem). Null = zwykłe wejście z Centrum.
-  const [demoFor, setDemoFor] = useState<GrowthContext | null>(initialContext ?? null);
   const [kind, setKind] = usePersistentState<SiteKind>("web", "kind", "auto");
   const [style, setStyle] = usePersistentState<SiteStyle>("web", "style", "auto");
-  const [html, setHtml] = useState("");
+  const [view, setView] = usePersistentState<"preview" | "code">("web", "view", "preview");
+  const [ideStep, setIdeStep] = usePersistentState<WebIdeStepId>("web", "ideStep", "brief");
+  const [viewport, setViewport] = usePersistentState<ViewportPresetId>("web", "viewport", "desktop");
+  const [zoom, setZoom] = usePersistentState<ZoomLevel>("web", "zoom", 100);
+  const [leftTab, setLeftTab] = usePersistentState<"structure" | "library" | "projects">("web", "leftTab", "projects");
+
+  const [demoFor, setDemoFor] = useState<GrowthContext | null>(initialContext ?? null);
+  const [history, setHistory] = useState<HtmlHistoryStack>(() => createHistoryStack("", 20));
+  const html = history.present;
+
+  const setHtmlWithHistory = (nextHtml: string, recordUndo = true) => {
+    setHistory((cur) => (recordUndo ? pushHistory(cur, nextHtml) : { ...cur, present: nextHtml }));
+  };
+
   const [busy, setBusy] = useState(false);
   const [siteOsBusy, setSiteOsBusy] = useState(false);
   const [err, setErr] = useState("");
-  const [view, setView] = usePersistentState<"preview" | "code">("web", "view", "preview");
-
-  useEffect(() => {
-    setDirty("web", Boolean(prompt.trim() && !html));
-  }, [prompt, html]);
   const [showBrief, setShowBrief] = useState(false);
   const [brief, setBrief] = useState<ClientBrief>({});
   const [quote, setQuote] = useState<Quote | null>(null);
   const [packages, setPackages] = useState<QuotePackage[] | null>(null);
-  const [audit, setAudit] = useState<SiteAudit | null>(null); // ocena jakości wygenerowanej strony
-  const [brokenDemo, setBrokenDemo] = useState<{ diagnostics: string[]; keptPrevious: boolean; editFlag: boolean } | null>(null); // demo ucięte i niedokończone
+  const [audit, setAudit] = useState<SiteAudit | null>(null);
+  const [brokenDemo, setBrokenDemo] = useState<{ diagnostics: string[]; keptPrevious: boolean; editFlag: boolean } | null>(null);
   const [showDiag, setShowDiag] = useState(false);
-  const [strategy, setStrategy] = useState(""); // ETAP 11 — strategia biznesowa przed budową
-  // Blueprint: plan strony wygenerowany przez model (structured output), edytowalny, STERUJE budową.
+  const [strategy, setStrategy] = useState("");
   const [blueprint, setBlueprint] = useState<SiteBlueprint | null>(null);
   const [planning, setPlanning] = useState(false);
-  // 💾 Projekty stron — zapis/wczytanie/wersje
-  const [projId, setProjId] = useState<string | null>(null); // aktywny projekt (upsert)
-  const [projName, setProjName] = useState("");
-  const [projs, setProjs] = useState<SiteProject[]>(listSiteProjects());
+
+  const [projId, setProjId] = useState<string | null>(null);
+  const [projName, setProjName] = usePersistentState("web", "projName", "");
+  const [projs, setProjs] = useState<SiteProject[]>(() => listSiteProjects());
+  const [savedSnapshotHtml, setSavedSnapshotHtml] = useState("");
+  const [selectedSectionIdx, setSelectedSectionIdx] = useState<number>(0);
+
+  // Pola Inspektora
+  const [accentColor, setAccentColor] = useState("#22d3ee");
+  const [bgColor, setBgColor] = useState("#0b1220");
+  const [textColor, setTextColor] = useState("#e5eef8");
+  const [fontFamily, setFontFamily] = useState("system-ui, -apple-system, sans-serif");
+  const [maxWidthPx, setMaxWidthPx] = useState("1200");
+  const [sectionPaddingPx, setSectionPaddingPx] = useState("48");
+  const [seoDomain, setSeoDomain] = useState("");
+  const [seoTitle, setSeoTitle] = useState("");
+  const [seoDesc, setSeoDesc] = useState("");
+  const [seoOgImg, setSeoOgImg] = useState("");
+  const [sectionHeadingEdit, setSectionHeadingEdit] = useState("");
+
   const refreshProjs = () => setProjs(listSiteProjects());
+
+  const hasUnsavedChanges = useMemo(
+    () => Boolean((prompt.trim() && !html) || (html && html !== savedSnapshotHtml)),
+    [prompt, html, savedSnapshotHtml],
+  );
+
+  useEffect(() => {
+    setDirty("web", hasUnsavedChanges);
+  }, [hasUnsavedChanges]);
+
+  useEffect(() => {
+    if (!initialContext) return;
+    setBrief(growthContextToBrief(initialContext));
+    setProjName((n) => n || demoProjectName(initialContext));
+    setShowBrief(true);
+  }, [initialContext, setProjName]);
+
+  const sections = useMemo(() => extractHtmlSections(html), [html]);
+  const selectedSection = sections[selectedSectionIdx] || null;
+  const readiness = useMemo(() => evaluateWebPublishReadiness(html), [html]);
+  const seoInfo = useMemo(() => (html ? assessSeo(html) : null), [html]);
+  const croInfo = useMemo(() => (html ? conversionAudit(html) : null), [html]);
+  const internalPaths = useMemo(() => (html ? extractInternalPaths(html) : []), [html]);
+
+  useEffect(() => {
+    if (selectedSection) setSectionHeadingEdit(selectedSection.heading);
+    else setSectionHeadingEdit("");
+  }, [selectedSection]);
+
+  useEffect(() => {
+    if (!seoInfo) return;
+    setSeoTitle(seoInfo.meta.title || "");
+    setSeoDesc(seoInfo.meta.description || "");
+    setSeoOgImg(seoInfo.meta.ogImage || "");
+  }, [html, seoInfo]);
+
   const saveProject = () => {
-    if (!html) { toast("Najpierw zbuduj stronę."); return; }
-    const rec = saveSiteProject({ id: projId || undefined, name: projName || `Projekt ${new Date().toLocaleDateString("pl-PL")}`, prompt, kind, style, html, brief });
-    setProjId(rec.id); setProjName(rec.name); refreshProjs();
+    if (!html) {
+      toast("Najpierw zbuduj stronę.");
+      return;
+    }
+    const rec = saveSiteProject({
+      id: projId || undefined,
+      name: projName || `Projekt ${new Date().toLocaleDateString("pl-PL")}`,
+      prompt,
+      kind,
+      style,
+      html,
+      brief,
+    });
+    setProjId(rec.id);
+    setProjName(rec.name);
+    setSavedSnapshotHtml(html);
+    refreshProjs();
     toast(`💾 Zapisano „${rec.name}" (wersji: ${rec.versions?.length || 1}).`);
   };
+
   const saveAsNew = () => {
-    if (!html) { toast("Najpierw zbuduj stronę."); return; }
-    const rec = saveSiteProject({ name: (projName ? `${projName} (kopia)` : "Nowy projekt"), prompt, kind, style, html, brief });
-    setProjId(rec.id); setProjName(rec.name); refreshProjs();
+    if (!html) {
+      toast("Najpierw zbuduj stronę.");
+      return;
+    }
+    const rec = saveSiteProject({
+      name: projName ? `${projName} (kopia)` : "Nowy projekt",
+      prompt,
+      kind,
+      style,
+      html,
+      brief,
+    });
+    setProjId(rec.id);
+    setProjName(rec.name);
+    setSavedSnapshotHtml(html);
+    refreshProjs();
     toast(`💾 Zapisano jako nowy: „${rec.name}".`);
   };
+
   const loadProject = (p: SiteProject) => {
-    setHtml(p.html); setPrompt(p.prompt || ""); setKind((p.kind as SiteKind) || "auto"); setStyle((p.style as SiteStyle) || "auto");
+    setHistory(createHistoryStack(p.html, 20));
+    setSavedSnapshotHtml(p.html);
+    setPrompt(p.prompt || "");
+    setKind((p.kind as SiteKind) || "auto");
+    setStyle((p.style as SiteStyle) || "auto");
     if (p.brief && typeof p.brief === "object") setBrief(p.brief as ClientBrief);
-    setProjId(p.id); setProjName(p.name); setAudit(auditSite(p.html)); setView("preview"); setErr(""); setBrokenDemo(null);
+    setProjId(p.id);
+    setProjName(p.name);
+    setAudit(auditSite(p.html));
+    setView("preview");
+    setLeftTab("structure");
+    setIdeStep("structure");
+    setErr("");
+    setBrokenDemo(null);
     toast(`📂 Wczytano „${p.name}".`);
   };
+
   const restoreVersion = (p: SiteProject, idx: number) => {
     const v = p.versions?.[idx];
     if (!v) return;
-    setHtml(v.html); setAudit(auditSite(v.html)); setView("preview");
-    toast(`↩ Przywrócono wersję z ${new Date(v.at).toLocaleString("pl-PL")} (nie zapisano — kliknij 💾, by utrwalić).`);
+    setHtmlWithHistory(v.html, true);
+    setAudit(auditSite(v.html));
+    setView("preview");
+    toast(`↩ Przywrócono wersję z ${new Date(v.at).toLocaleString("pl-PL")} (kliknij Zapisz, by utrwalić).`);
   };
-  const delProject = (id: string) => { removeSiteProject(id); if (projId === id) { setProjId(null); setProjName(""); } refreshProjs(); };
+
+  const delProject = (id: string) => {
+    removeSiteProject(id);
+    if (projId === id) {
+      setProjId(null);
+      setProjName("");
+    }
+    refreshProjs();
+  };
+
   const renameProj = async (p: SiteProject) => {
     const { requestPrompt } = await import("../lib/promptDialog");
     const n = await requestPrompt("Nazwa projektu:", {
@@ -132,8 +305,13 @@ export default function WebStudio({ onClose, initialContext }: { onClose: () => 
       defaultValue: p.name,
       confirmLabel: "Zapisz",
     });
-    if (n && n.trim()) { renameSiteProject(p.id, n.trim()); if (projId === p.id) setProjName(n.trim()); refreshProjs(); }
+    if (n && n.trim()) {
+      renameSiteProject(p.id, n.trim());
+      if (projId === p.id) setProjName(n.trim());
+      refreshProjs();
+    }
   };
+
   const exportProject = (id: string) => {
     const json = exportSiteProject(id);
     if (!json) return;
@@ -141,113 +319,138 @@ export default function WebStudio({ onClose, initialContext }: { onClose: () => 
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = `projekt-strony-${id}.json`;
-    document.body.appendChild(a); a.click(); a.remove();
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   };
+
   const importProject = (file: File) => {
     const r = new FileReader();
     r.onload = () => {
       const rec = importSiteProject(String(r.result || ""));
-      if (rec) { refreshProjs(); toast(`📥 Zaimportowano „${rec.name}".`); }
-      else toast("⚠ Niepoprawny plik projektu.");
+      if (rec) {
+        refreshProjs();
+        toast(`📥 Zaimportowano „${rec.name}".`);
+      } else {
+        toast("⚠ Niepoprawny plik projektu.");
+      }
     };
     r.readAsText(file);
   };
+
   const zl = (n: number) => `${Math.round(n).toLocaleString("pl-PL")} zł`;
-
-  // Most Lead → demo: przy wejściu z konkretnego leada wypełnij brief i nazwę projektu jego danymi
-  // (Marcin nie przepisuje niczego ręcznie). Odpalane raz, gdy podano initialContext.
-  useEffect(() => {
-    if (!initialContext) return;
-    setBrief(growthContextToBrief(initialContext));
-    setProjName((n) => n || demoProjectName(initialContext));
-    setShowBrief(true);
-  }, [initialContext]);
-
   const briefText = buildClientBrief(brief);
   const canBuild = !!(prompt.trim() || briefText);
 
   const run = async (edit: boolean, instructionOverride?: string) => {
     const promptText = instructionOverride ?? prompt;
-    // Edycja wymaga polecenia; budowa od zera może wyjść z briefu i/lub opisu.
     if (edit ? !promptText.trim() : !canBuild) return;
     setBusy(true);
     setErr("");
     try {
       const base = [briefText, prompt].filter((s) => s.trim()).join("\n\n");
-      const desc = edit ? promptText : buildStrategySeed(base, strategy); // wlej strategię (ETAP 11), gdy jest
-      // Zatwierdzony blueprint STERUJE budową (sekcje/CTA/ruch/3D/formularz/budżet/preloader).
-      // Rozstrzygnięcie 3D jest DEVICE-AWARE: żądany tryb z planu + realne możliwości urządzenia →
-      // S9/brak WebGL dostaje CSS/poster, REAL tylko gdy urządzenie daje radę (lazy + poster + fallback).
+      const desc = edit ? promptText : buildStrategySeed(base, strategy);
       const resolved3D = blueprint ? resolve3D(toPolicyMode(blueprint.threeDMode), detectDeviceCaps()) : undefined;
       const r = await generateSite(desc, edit && html ? html : undefined, kind, style, blueprint ?? undefined, resolved3D);
-      if ("error" in r) { setErr(r.error); return; }
-      // Auto-naprawa: jeśli odpowiedź AI jest UCIĘTA (struktura lub finishReason=MAX_TOKENS) — jedna
-      // bezpieczna próba dokończenia, scalenie i ponowna walidacja. Nigdy nie podajemy uciętego HTML.
+      if ("error" in r) {
+        setErr(r.error);
+        return;
+      }
       const rep = await repairTruncatedSite(r.html, continueSite, { finishReason: r.finishReason });
       const v = rep.validation;
       if (!v.safeToDownload) {
         const diagnostics = v.issues.filter((i) => i.severity === "critical").map((i) => i.message);
-        // Przy EDYCJI nie wolno zniszczyć dobrej strony — zachowaj ostatnią dobrą wersję (nie ustawiaj html).
         if (edit && html) {
           setBrokenDemo({ diagnostics, keptPrevious: true, editFlag: edit });
           toast("Nowa wersja była uszkodzona (ucięta) — zachowałem poprzednią, dobrą stronę.");
           return;
         }
-        // Nowa strona bez poprzedniej dobrej: pokaż podgląd, ale zablokuj pobranie i nie zapisuj projektu.
-        setHtml(rep.html); setAudit(auditSite(rep.html)); setView("preview");
+        setHtmlWithHistory(rep.html, true);
+        setAudit(auditSite(rep.html));
+        setView("preview");
         setBrokenDemo({ diagnostics, keptPrevious: false, editFlag: edit });
         return;
       }
-      // OK — bezpieczna, kompletna strona.
-      setHtml(rep.html);
+      setHtmlWithHistory(rep.html, true);
       setAudit(auditSite(rep.html));
       setView("preview");
+      setLeftTab("structure");
+      if (ideStep === "brief") setIdeStep("structure");
       setBrokenDemo(null);
       if (edit && !instructionOverride) setPrompt("");
       if (projId) {
-        const rec = saveSiteProject({ id: projId, name: projName, prompt: edit ? prompt : (instructionOverride ?? prompt), kind, style, html: rep.html, brief });
-        setProjId(rec.id); refreshProjs();
+        const rec = saveSiteProject({
+          id: projId,
+          name: projName,
+          prompt: edit ? prompt : instructionOverride ?? prompt,
+          kind,
+          style,
+          html: rep.html,
+          brief,
+        });
+        setProjId(rec.id);
+        setSavedSnapshotHtml(rep.html);
+        refreshProjs();
       }
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
-      setBusy(false); // zawsze odblokuj przycisk, nawet przy nieoczekiwanym błędzie
+      setBusy(false);
     }
   };
 
-  // 🔧 Napraw ponownie — kolejna JEDNA próba dokończenia uciętego demo (na żądanie użytkownika).
   const retryRepair = async () => {
     if (busy || !html) return;
-    setBusy(true); setErr("");
+    setBusy(true);
+    setErr("");
     try {
       const rep = await repairTruncatedSite(html, continueSite);
-      setHtml(rep.html); setAudit(auditSite(rep.html));
-      if (rep.validation.safeToDownload) { setBrokenDemo(null); setShowDiag(false); toast("✅ Udało się dokończyć stronę."); }
-      else { setBrokenDemo({ diagnostics: rep.validation.issues.filter((i) => i.severity === "critical").map((i) => i.message), keptPrevious: false, editFlag: false }); toast("Nadal nie udało się dokończyć — spróbuj przebudować od nowa."); }
+      setHtmlWithHistory(rep.html, true);
+      setAudit(auditSite(rep.html));
+      if (rep.validation.safeToDownload) {
+        setBrokenDemo(null);
+        setShowDiag(false);
+        toast("✅ Udało się dokończyć stronę.");
+      } else {
+        setBrokenDemo({
+          diagnostics: rep.validation.issues.filter((i) => i.severity === "critical").map((i) => i.message),
+          keptPrevious: false,
+          editFlag: false,
+        });
+        toast("Nadal nie udało się dokończyć — spróbuj przebudować od nowa.");
+      }
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
-    } finally { setBusy(false); }
+    } finally {
+      setBusy(false);
+    }
   };
 
-  // Kreator najpierw MYŚLI: wygeneruj plan strony (blueprint) przez model, potem można go edytować.
   const plan = async () => {
     if (busy || planning) return;
-    setPlanning(true); setErr("");
+    setPlanning(true);
+    setErr("");
     try {
       const { blueprint: bp } = await planBlueprint(brief);
       setBlueprint(bp);
-    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
-    finally { setPlanning(false); }
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setPlanning(false);
+    }
   };
   const patchBlueprint = (patch: Partial<SiteBlueprint>) => setBlueprint((b) => (b ? { ...b, ...patch } : b));
 
-  // ETAP 11 — AI Business Analyst: strategia przed budową (branża, USP, sekcje, ton).
   const analyze = async () => {
     if (busy) return;
     const desc = [buildClientBrief(brief), prompt].filter((s) => s.trim()).join("\n\n");
-    if (!desc.trim()) { setErr("Najpierw opisz, czego dotyczy strona."); return; }
-    setBusy(true); setErr("");
+    if (!desc.trim()) {
+      setErr("Najpierw opisz, czego dotyczy strona.");
+      return;
+    }
+    setBusy(true);
+    setErr("");
     try {
       const r = await analyzeBusiness(desc);
       if ("error" in r) setErr(r.error);
@@ -259,7 +462,6 @@ export default function WebStudio({ onClose, initialContext }: { onClose: () => 
     }
   };
 
-  // ETAP 10 — pętla samodoskonalenia: krytyka + przebudowa na wyższy poziom (jedno kliknięcie).
   const improve = async () => {
     if (!html || busy) return;
     setBusy(true);
@@ -267,22 +469,28 @@ export default function WebStudio({ onClose, initialContext }: { onClose: () => 
     try {
       const r = await improveSite(html, kind, style);
       if ("error" in r) setErr(r.error);
-      else { setHtml(r.html); setAudit(auditSite(r.html)); setView("preview"); }
+      else {
+        setHtmlWithHistory(r.html, true);
+        setAudit(auditSite(r.html));
+        setView("preview");
+      }
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
   };
+
   const setBriefField = (k: keyof ClientBrief, v: string) => setBrief((b) => ({ ...b, [k]: v }));
 
   const download = () => {
-    // Walidacja przed pobraniem: błędy KRYTYCZNE (ucięcie, javascript:, fałszywy „wysłano") blokują,
-    // z jawnym potwierdzeniem — nigdy nie oddajemy po cichu wadliwej/niepełnej strony.
     const v = validateSite(html);
     if (!v.safeToDownload) {
       const crit = v.issues.filter((i) => i.severity === "critical").map((i) => i.message).join("\n• ");
-      if (!confirm(`⛔ Strona ma błędy krytyczne:\n\n• ${crit}\n\nPobrać mimo to?`)) { toast("Pobieranie wstrzymane — popraw błędy krytyczne."); return; }
+      if (!confirm(`⛔ Strona ma błędy krytyczne:\n\n• ${crit}\n\nPobrać mimo to?`)) {
+        toast("Pobieranie wstrzymane — popraw błędy krytyczne.");
+        return;
+      }
     } else if (v.issues.some((i) => i.severity === "warning")) {
       toast(validationVerdict(v));
     }
@@ -299,9 +507,28 @@ export default function WebStudio({ onClose, initialContext }: { onClose: () => 
 
   const openInSiteOs = async () => {
     if (!html || brokenDemo) return;
+    if (!readiness.ready) {
+      setIdeStep("verify");
+      toast(`⛔ Publikacja zablokowana: ${readiness.blockers[0] || "ukończ walidację jakości."}`);
+      return;
+    }
+    const confirmed = window.confirm(
+      `Publikacja projektu „${projName || "Projekt strony"}" w JARVIS Site OS.\nWynik jakości: ${readiness.score}/100.\nCzy zatwierdzasz przekazanie projektu do publikacji?`,
+    );
+    if (!confirmed) return;
+
     setSiteOsBusy(true);
     try {
       const name = projName || (demoFor ? demoProjectName(demoFor) : "") || `Projekt ${new Date().toLocaleDateString("pl-PL")}`;
+      const gw = await invokeAction(
+        "web.publishSiteOs",
+        { id: projId || "draft", name, ready: readiness.ready },
+        { origin: "ui", approved: true },
+      );
+      if (!gw.ok) {
+        toast(gw.message || "Publikacja zatrzymana przez RiskGuard.");
+        return;
+      }
       await sendProjectToSiteOs({
         id: projId || `jarvis_${Date.now()}`,
         name,
@@ -309,7 +536,7 @@ export default function WebStudio({ onClose, initialContext }: { onClose: () => 
         brief: { ...brief, prompt, kind, style, lead: demoFor },
       });
       openSiteOs();
-      toast("Projekt otwarty w JARVIS Site OS.");
+      toast("Projekt przekazany i otwarty w JARVIS Site OS.");
     } catch (error) {
       toast(error instanceof Error ? error.message : String(error));
     } finally {
@@ -317,22 +544,553 @@ export default function WebStudio({ onClose, initialContext }: { onClose: () => 
     }
   };
 
-  // ⬇ Pobierz dowolny plik tekstowy (robots.txt / sitemap.xml).
   const downloadText = (content: string, filename: string, mime: string) => {
     const blob = new Blob([content], { type: mime });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
-    a.href = url; a.download = filename;
-    document.body.appendChild(a); a.click(); a.remove();
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
   };
-  const [seoDomain, setSeoDomain] = useState("");
+
+  const applyVisualOverrides = () => {
+    if (!html) return;
+    const next = applyInspectorPatch(html, {
+      accentColor,
+      bgColor,
+      textColor,
+      fontFamily,
+      maxWidthPx,
+      sectionPaddingPx,
+    });
+    setHtmlWithHistory(next, true);
+    setAudit(auditSite(next));
+    toast("🎨 Zastosowano style Inspektora.");
+  };
+
+  const applySeoOverrides = () => {
+    if (!html) return;
+    const next = applyInspectorPatch(html, {
+      title: seoTitle,
+      description: seoDesc,
+      canonical: seoDomain ? `https://${normalizeDomain(seoDomain)}` : undefined,
+      ogTitle: seoTitle,
+      ogImage: seoOgImg,
+    });
+    setHtmlWithHistory(next, true);
+    setAudit(auditSite(next));
+    toast("🔍 Zaktualizowano meta SEO i Open Graph.");
+  };
+
+  const applySectionHeading = () => {
+    if (!html || !selectedSection || !sectionHeadingEdit.trim()) return;
+    const next = updateSectionHeading(html, selectedSection.index, sectionHeadingEdit);
+    setHtmlWithHistory(next, true);
+    toast("✏ Zaktualizowano nagłówek sekcji.");
+  };
 
   const ideas = kind === "sklep" ? IDEAS.sklep : IDEAS.inne;
+  const currentVp = VIEWPORT_PRESETS[viewport] || VIEWPORT_PRESETS.desktop;
+
+  const toolbarContent = (
+    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+      <input
+        value={projName}
+        onChange={(e) => setProjName(e.target.value)}
+        placeholder="Nazwa projektu…"
+        aria-label="Nazwa projektu"
+        style={{ width: 150, height: 30, fontSize: 12, padding: "0 8px" }}
+      />
+      <button type="button" className="ows-tool-btn" disabled={!html} onClick={saveProject} title="Zapisz projekt">
+        <Save size={14} /> <span>Zapisz</span>
+      </button>
+      <button
+        type="button"
+        className="ows-tool-btn"
+        disabled={history.past.length === 0}
+        onClick={() => setHistory((h) => undoHistory(h))}
+        title="Cofnij (Undo)"
+        aria-label="Cofnij"
+      >
+        <Undo2 size={14} />
+      </button>
+      <button
+        type="button"
+        className="ows-tool-btn"
+        disabled={history.future.length === 0}
+        onClick={() => setHistory((h) => redoHistory(h))}
+        title="Ponów (Redo)"
+        aria-label="Ponów"
+      >
+        <Redo2 size={14} />
+      </button>
+      <div className="ows-step-bar" role="group" aria-label="Viewport">
+        <button
+          type="button"
+          className={`ows-tool-btn${viewport === "desktop" ? " is-on" : ""}`}
+          onClick={() => setViewport("desktop")}
+          title="Desktop"
+          aria-label="Viewport Desktop"
+        >
+          <Monitor size={13} />
+        </button>
+        <button
+          type="button"
+          className={`ows-tool-btn${viewport === "tablet" ? " is-on" : ""}`}
+          onClick={() => setViewport("tablet")}
+          title="Tablet (768px)"
+          aria-label="Viewport Tablet"
+        >
+          <Tablet size={13} />
+        </button>
+        <button
+          type="button"
+          className={`ows-tool-btn${viewport === "mobile" ? " is-on" : ""}`}
+          onClick={() => setViewport("mobile")}
+          title="Mobile (375px)"
+          aria-label="Viewport Mobile"
+        >
+          <Smartphone size={13} />
+        </button>
+      </div>
+      <select
+        aria-label="Zoom podglądu"
+        value={zoom}
+        onChange={(e) => setZoom(Number(e.target.value) as ZoomLevel)}
+        style={{ height: 30, fontSize: 11, padding: "0 6px" }}
+      >
+        {ZOOM_LEVELS.map((z) => (
+          <option key={z} value={z}>{z}%</option>
+        ))}
+      </select>
+      {html && (
+        <>
+          <button
+            type="button"
+            className={`ows-tool-btn${view === "preview" ? " is-on" : ""}`}
+            onClick={() => setView(view === "preview" ? "code" : "preview")}
+          >
+            {view === "preview" ? <Code2 size={13} /> : <Eye size={13} />}
+            <span>{view === "preview" ? "Kod" : "Podgląd"}</span>
+          </button>
+          <button type="button" className="ows-tool-btn" onClick={download} title="Pobierz plik HTML">
+            <Download size={13} /> <span>HTML</span>
+          </button>
+          <button
+            type="button"
+            className={`ows-tool-btn${readiness.ready ? " is-on" : ""}`}
+            disabled={siteOsBusy || !readiness.ready}
+            onClick={() => void openInSiteOs()}
+            title={readiness.ready ? "Gotowe do publikacji (wymaga zgody)" : `Zablokowane: ${readiness.blockers.join("; ")}`}
+          >
+            <Rocket size={13} />
+            <span>{siteOsBusy ? "Publikuję…" : readiness.ready ? "Publikuj (Site OS)" : "Zablokowane"}</span>
+          </button>
+        </>
+      )}
+    </div>
+  );
+
+  const leftPane = (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <div style={{ display: "flex", gap: 4 }}>
+        <button type="button" className={`ows-step-pill${leftTab === "projects" ? " is-active" : ""}`} onClick={() => setLeftTab("projects")}>
+          <FolderOpen size={12} /> Strony ({projs.length})
+        </button>
+        <button type="button" className={`ows-step-pill${leftTab === "structure" ? " is-active" : ""}`} onClick={() => setLeftTab("structure")}>
+          <Layers size={12} /> DOM ({sections.length})
+        </button>
+        <button type="button" className={`ows-step-pill${leftTab === "library" ? " is-active" : ""}`} onClick={() => setLeftTab("library")}>
+          <Plus size={12} /> Sekcje
+        </button>
+      </div>
+
+      {leftTab === "projects" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={{ display: "flex", gap: 6 }}>
+            <button type="button" className="btn" style={{ flex: 1, marginTop: 0, fontSize: 12 }} disabled={!html} onClick={saveProject}>
+              💾 Zapisz
+            </button>
+            <button type="button" className="btn" style={{ flex: 1, marginTop: 0, fontSize: 12 }} disabled={!html} onClick={saveAsNew}>
+              ＋ Kopia
+            </button>
+          </div>
+          {internalPaths.length > 0 && (
+            <div>
+              <p className="ows-pane-section-title">Wykryte ścieżki podstron</p>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                {internalPaths.map((p) => (
+                  <span key={p} className="ows-badge is-accent">{p}</span>
+                ))}
+              </div>
+            </div>
+          )}
+          <p className="ows-pane-section-title">Zapisane projekty</p>
+          {projs.length === 0 ? (
+            <p className="muted" style={{ fontSize: 12 }}>Brak zapisanych projektów. Zbuduj stronę lub wstaw sekcję.</p>
+          ) : (
+            projs.map((p) => (
+              <div key={p.id} className="journal-card" style={{ padding: 8, borderColor: projId === p.id ? "var(--oss-accent)" : undefined }}>
+                <div style={{ fontSize: 12.5, fontWeight: 600 }}>{p.name}</div>
+                <div className="muted" style={{ fontSize: 11 }}>{p.kind} · wersji: {p.versions?.length || 1}</div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 6 }}>
+                  <button type="button" className="chip" onClick={() => loadProject(p)}>Wczytaj</button>
+                  {(p.versions?.length || 0) > 1 && (
+                    <button type="button" className="chip" onClick={() => restoreVersion(p, 1)}>↩ Wersja</button>
+                  )}
+                  <button type="button" className="chip" onClick={() => void renameProj(p)}>Nazwa</button>
+                  <button type="button" className="chip" onClick={() => exportProject(p.id)}>JSON</button>
+                  <button type="button" className="chip" onClick={() => delProject(p.id)}>Usuń</button>
+                </div>
+              </div>
+            ))
+          )}
+          <label className="btn" style={{ textAlign: "center", cursor: "pointer", fontSize: 12 }}>
+            📥 Importuj projekt (.json)
+            <input
+              type="file"
+              accept="application/json,.json"
+              style={{ display: "none" }}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) importProject(f);
+                e.currentTarget.value = "";
+              }}
+            />
+          </label>
+        </div>
+      )}
+
+      {leftTab === "structure" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <p className="ows-pane-section-title">Drzewo sekcji DOM</p>
+          {sections.length === 0 ? (
+            <p className="muted" style={{ fontSize: 12 }}>
+              Brak sekcji. Wygeneruj stronę albo wstaw blok z zakładki „Sekcje”.
+            </p>
+          ) : (
+            sections.map((sec, idx) => (
+              <div
+                key={`${sec.tag}-${sec.index}-${sec.idAttr}`}
+                style={{
+                  border: `1px solid ${selectedSectionIdx === idx ? "var(--oss-accent)" : "var(--oss-line)"}`,
+                  borderRadius: 6,
+                  padding: "6px 8px",
+                  background: selectedSectionIdx === idx ? "var(--oss-accent-dim)" : "var(--oss-bg-2)",
+                }}
+              >
+                <button
+                  type="button"
+                  className="ows-list-btn"
+                  style={{ padding: 0 }}
+                  onClick={() => setSelectedSectionIdx(idx)}
+                >
+                  <span style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    &lt;{sec.tag}&gt; {sec.heading}
+                  </span>
+                </button>
+                <div style={{ display: "flex", gap: 4, marginTop: 4 }}>
+                  <button
+                    type="button"
+                    className="chip"
+                    disabled={idx === 0}
+                    aria-label="Przesuń sekcję w górę"
+                    onClick={() => {
+                      const next = moveHtmlSection(html, idx, -1);
+                      setHtmlWithHistory(next, true);
+                      setSelectedSectionIdx(Math.max(0, idx - 1));
+                    }}
+                  >
+                    <ArrowUp size={11} />
+                  </button>
+                  <button
+                    type="button"
+                    className="chip"
+                    disabled={idx === sections.length - 1}
+                    aria-label="Przesuń sekcję w dół"
+                    onClick={() => {
+                      const next = moveHtmlSection(html, idx, 1);
+                      setHtmlWithHistory(next, true);
+                      setSelectedSectionIdx(Math.min(sections.length - 1, idx + 1));
+                    }}
+                  >
+                    <ArrowDown size={11} />
+                  </button>
+                  <button
+                    type="button"
+                    className="chip"
+                    aria-label="Usuń sekcję"
+                    onClick={() => {
+                      const next = removeHtmlSection(html, idx);
+                      setHtmlWithHistory(next, true);
+                      setSelectedSectionIdx(0);
+                    }}
+                  >
+                    <Trash2 size={11} />
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {leftTab === "library" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <p className="ows-pane-section-title">Szybkie bloki HTML (lokalne)</p>
+          {IDE_SECTION_PRESETS.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              className="ows-list-btn"
+              onClick={() => {
+                const next = insertHtmlSectionPreset(html, preset.id);
+                setHtmlWithHistory(next, true);
+                setAudit(auditSite(next));
+                setView("preview");
+                if (ideStep === "brief") setIdeStep("structure");
+                toast(`➕ Dodano blok: ${preset.label}`);
+              }}
+            >
+              <span>{preset.label}</span>
+              <Plus size={13} />
+            </button>
+          ))}
+          {html && (
+            <>
+              <p className="ows-pane-section-title" style={{ marginTop: 8 }}>Sekcje generowane przez AI</p>
+              {SECTION_PRESETS.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  className="ows-list-btn"
+                  disabled={busy}
+                  title={s.instruction}
+                  onClick={() => void run(true, s.instruction)}
+                >
+                  <span>{s.label}</span>
+                  <Wand2 size={12} />
+                </button>
+              ))}
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
+  const rightPane = (
+    <div>
+      <p className="ows-pane-section-title">Inspektor właściwości</p>
+
+      <details className="ows-inspector-group" open={ideStep === "content" || Boolean(selectedSection)}>
+        <summary>1. Zaznaczona sekcja ({selectedSection ? `<${selectedSection.tag}>` : "brak"})</summary>
+        {selectedSection ? (
+          <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
+            <div className="muted" style={{ fontSize: 11 }}>
+              Tag: <code>&lt;{selectedSection.tag}&gt;</code> {selectedSection.idAttr ? `#${selectedSection.idAttr}` : ""}
+            </div>
+            <label style={{ fontSize: 11 }}>
+              Nagłówek sekcji
+              <input
+                value={sectionHeadingEdit}
+                onChange={(e) => setSectionHeadingEdit(e.target.value)}
+                style={{ marginTop: 2 }}
+              />
+            </label>
+            <button type="button" className="btn" style={{ marginTop: 2, fontSize: 12 }} onClick={applySectionHeading}>
+              Zastosuj nagłówek
+            </button>
+          </div>
+        ) : (
+          <p className="muted" style={{ fontSize: 11.5, marginTop: 6 }}>
+            Wybierz sekcję w drzewie DOM po lewej, aby edytować nagłówek i kolejność.
+          </p>
+        )}
+      </details>
+
+      <details className="ows-inspector-group" open={ideStep === "design" || ideStep === "responsive"}>
+        <summary>2. Układ, Kolory i Typografia</summary>
+        <div style={{ marginTop: 8, display: "grid", gap: 6, fontSize: 11.5 }}>
+          <label>
+            Akcent / CTA
+            <input type="color" value={accentColor} onChange={(e) => setAccentColor(e.target.value)} style={{ width: "100%", height: 28 }} />
+          </label>
+          <label>
+            Kolor tła
+            <input type="color" value={bgColor} onChange={(e) => setBgColor(e.target.value)} style={{ width: "100%", height: 28 }} />
+          </label>
+          <label>
+            Kolor tekstu
+            <input type="color" value={textColor} onChange={(e) => setTextColor(e.target.value)} style={{ width: "100%", height: 28 }} />
+          </label>
+          <label>
+            Czcionka
+            <select value={fontFamily} onChange={(e) => setFontFamily(e.target.value)}>
+              <option value="system-ui, -apple-system, sans-serif">System UI (Szybka)</option>
+              <option value="'Inter', system-ui, sans-serif">Inter / Grotesque</option>
+              <option value="'Georgia', serif">Editorial Serif</option>
+              <option value="'JetBrains Mono', monospace">Technical Mono</option>
+            </select>
+          </label>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+            <label>
+              Szerokość max (px)
+              <input type="number" value={maxWidthPx} onChange={(e) => setMaxWidthPx(e.target.value)} />
+            </label>
+            <label>
+              Odstęp Y (px)
+              <input type="number" value={sectionPaddingPx} onChange={(e) => setSectionPaddingPx(e.target.value)} />
+            </label>
+          </div>
+          <button type="button" className="btn" disabled={!html} onClick={applyVisualOverrides}>
+            Zastosuj styl wizualny
+          </button>
+        </div>
+      </details>
+
+      <details className="ows-inspector-group" open={ideStep === "seo"}>
+        <summary>3. SEO, Social (OG) &amp; Pliki Google</summary>
+        <div style={{ marginTop: 8, display: "grid", gap: 6, fontSize: 11.5 }}>
+          <label>
+            Tytuł strony (&lt;title&gt;)
+            <input value={seoTitle} onChange={(e) => setSeoTitle(e.target.value)} placeholder="Np. Kawa Speciality Warszawa" />
+          </label>
+          <label>
+            Opis meta (description)
+            <textarea className="ta" style={{ minHeight: 54 }} value={seoDesc} onChange={(e) => setSeoDesc(e.target.value)} />
+          </label>
+          <label>
+            Domena / Canonical
+            <input value={seoDomain} onChange={(e) => setSeoDomain(e.target.value)} placeholder="twojastrona.pl" />
+          </label>
+          <label>
+            Obrazek Open Graph (og:image URL)
+            <input value={seoOgImg} onChange={(e) => setSeoOgImg(e.target.value)} placeholder="https://..." />
+          </label>
+          <button type="button" className="btn" disabled={!html} onClick={applySeoOverrides}>
+            Zapisz tagi SEO
+          </button>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="chip"
+              onClick={() => downloadText(buildRobotsTxt(seoDomain || normalizeDomain(seoInfo?.meta.canonical || "")), "robots.txt", "text/plain")}
+            >
+              ⬇ robots.txt
+            </button>
+            <button
+              type="button"
+              className="chip"
+              disabled={!html}
+              onClick={() => downloadText(buildSitemapXml(seoDomain || normalizeDomain(seoInfo?.meta.canonical || ""), internalPaths), "sitemap.xml", "application/xml")}
+            >
+              ⬇ sitemap.xml
+            </button>
+          </div>
+        </div>
+      </details>
+
+      <details className="ows-inspector-group">
+        <summary>4. Wycena i Pakiety (Rynek PL)</summary>
+        <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
+          <button type="button" className="btn" disabled={busy} onClick={() => setQuote(estimateQuote(kind, brief))}>
+            💰 Wyceń ({zl(estimateQuote(kind, brief).totalMin)}–{zl(estimateQuote(kind, brief).totalMax)})
+          </button>
+          {quote && (
+            <div className="journal-card" style={{ padding: 8, fontSize: 11.5 }}>
+              {quote.oneTime.map((l) => (
+                <div key={l.label} style={{ display: "flex", justifyContent: "space-between", gap: 6 }}>
+                  <span>{l.label}</span>
+                  <span className="muted">{zl(l.min)}–{zl(l.max)}</span>
+                </div>
+              ))}
+              <button type="button" className="chip" style={{ marginTop: 6 }} onClick={() => copyWithToast(formatQuote(quote, brief), "Oferta cenowa skopiowana ✓")}>
+                Kopiuj wycenę
+              </button>
+            </div>
+          )}
+          <button type="button" className="btn" disabled={busy} onClick={() => setPackages(quotePackages(kind, brief))}>
+            📦 Pakiety Start / Pro / Premium
+          </button>
+          {packages && (
+            <div style={{ display: "grid", gap: 6 }}>
+              {packages.map((p) => (
+                <div key={p.id} className="journal-card" style={{ padding: 8, fontSize: 11.5 }}>
+                  <b>{p.name}</b> — {zl(p.price)}
+                </div>
+              ))}
+              <button type="button" className="chip" onClick={() => copyWithToast(formatPackages(packages, brief), "Pakiety skopiowane ✓")}>
+                Kopiuj pakiety
+              </button>
+            </div>
+          )}
+        </div>
+      </details>
+    </div>
+  );
+
+  const bottomDrawer = (
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 12 }}>
+      <div>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+          <strong>Bramka publikacji i jakości</strong>
+          <span className={`ows-badge ${readiness.ready ? "is-ok" : "is-warn"}`}>
+            {readiness.ready ? `GOTOWE (${readiness.score}/100)` : "ZABLOKOWANE"}
+          </span>
+        </div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+          {readiness.checklist.map((item) => (
+            <span key={item.id} className={`ows-badge ${item.ok ? "is-ok" : "is-danger"}`}>
+              {item.ok ? "✓" : "✕"} {item.label}
+            </span>
+          ))}
+        </div>
+        {readiness.blockers.length > 0 && (
+          <ul className="muted" style={{ fontSize: 11.5, margin: "6px 0 0", paddingLeft: 16 }}>
+            {readiness.blockers.map((b, i) => <li key={i}>{b}</li>)}
+          </ul>
+        )}
+      </div>
+
+      <div>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+          <strong>Optymalizacja AI &amp; CRO</strong>
+          {croInfo && <span className="ows-badge is-accent">CRO: {croInfo.score}/100 ({croInfo.grade})</span>}
+        </div>
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          <button type="button" className="chip" disabled={!html || busy} onClick={() => void improve()}>
+            ✨ Ulepsz jakość
+          </button>
+          {croInfo && croInfo.topFixes.length > 0 && (
+            <button type="button" className="chip" disabled={!html || busy} onClick={() => void run(true, conversionFixInstruction(croInfo))}>
+              🎯 Podnieś konwersję
+            </button>
+          )}
+          {seoInfo && seoInfo.issues.length > 0 && (
+            <button type="button" className="chip" disabled={!html || busy} onClick={() => void run(true, seoFixInstruction(seoInfo))}>
+              🔍 Napraw SEO
+            </button>
+          )}
+          {html && (
+            <button type="button" className="chip" onClick={() => copyWithToast(clientHandoverMessage(brief.business), "Wiadomość do klienta skopiowana ✓")}>
+              📨 Wiadomość przekazania
+            </button>
+          )}
+        </div>
+        <div className="muted" style={{ fontSize: 11, marginTop: 6 }}>
+          Historia edycji sesji: cofnij ({history.past.length}) · ponów ({history.future.length}) · stan {readiness.ready ? "spełnia wymogi" : "wymaga walidacji"}.
+        </div>
+      </div>
+    </div>
+  );
 
   return (
     <div className="sheet" onClick={onClose}>
-      <div {...dialogTrap} className="panel panel-xl" role="dialog" aria-modal="true" aria-label="Kreator stron i sklepów" onClick={(e) => e.stopPropagation()}>
+      <div {...dialogTrap} className="panel panel-xl ows-hosted" role="dialog" aria-modal="true" aria-label="Kreator stron i sklepów" onClick={(e) => e.stopPropagation()}>
         <div className="panel-head">
           <div className="grabber" />
           <div className="panel-head-row">
@@ -341,450 +1099,242 @@ export default function WebStudio({ onClose, initialContext }: { onClose: () => 
           </div>
         </div>
         <div className="panel-body">
-          {/* Prosty tor 4 kroków: Brief → Plan → Budowa → Dostarczenie. Zawsze widać, gdzie jesteś. */}
-          {(() => {
-            const info = currentStepInfo({ hasBrief: !!briefText.trim() || !!prompt.trim(), hasBlueprint: !!blueprint, hasSafeHtml: !!html && !brokenDemo });
-            return (
-              <div style={{ display: "flex", gap: 6, marginBottom: 10, alignItems: "stretch" }}>
-                {WEB_STEPS.map((s, i) => (
-                  <div key={s.id} style={{ flex: 1, textAlign: "center", padding: "6px 4px", borderRadius: 8, fontSize: 11,
-                    background: i === info.index ? "rgba(108, 231, 255, 0.14)" : "transparent",
-                    border: `1px solid ${i <= info.index ? "var(--cyan, #6ce7ff)" : "var(--line, #234)"}`,
-                    opacity: i <= info.index ? 1 : 0.55, fontWeight: i === info.index ? 700 : 400 }}>
-                    {i + 1}. {s.label}
-                  </div>
-                ))}
-              </div>
-            );
-          })()}
-          {demoFor && (
-            <div className="row" style={{ borderLeft: "3px solid var(--cyan)", paddingLeft: 10, marginBottom: 8, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-              <span style={{ fontSize: 13 }}>
-                🏢 <b>Demo dla:</b> {demoFor.company}
-                {demoFor.problems.length > 0 && <span className="muted"> · {demoFor.problems.length} wykrytych problemów</span>}
-              </span>
-              <button type="button" className="btn" style={{ width: "auto", marginTop: 0, padding: "4px 10px", fontSize: 12, minHeight: 44 }} onClick={() => setDemoFor(null)}>
-                Odepnij kontekst
-              </button>
+          <WorkspaceLayout
+            moduleId="web"
+            title="Kreator Stron & Sklepów IDE"
+            subtitle={audit ? `Jakość ${audit.score}/100 · ${currentVp.label} · ${zoom}%` : "Środowisko projektowe 8 etapów"}
+            breadcrumbs={["JARVIS", "Biznes", "Kreator Stron IDE"]}
+            saveStatus={hasUnsavedChanges ? "dirty" : "saved"}
+            leftLabel="Struktura i Sekcje"
+            rightLabel="Inspektor"
+            bottomLabel="Walidacja i SEO"
+            defaultPanes={{ left: 270, right: 320, bottom: 165 }}
+            toolbar={toolbarContent}
+            left={leftPane}
+            right={rightPane}
+            bottom={bottomDrawer}
+            onClose={onClose}
+          >
+            {/* 8-etapowy tor procesu IDE */}
+            <div className="ows-step-bar" style={{ marginBottom: 10 }} role="tablist" aria-label="8 etapów tworzenia strony">
+              {WEB_STUDIO_8_STEPS.map((st) => (
+                <button
+                  key={st.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={ideStep === st.id}
+                  className={`ows-step-pill${ideStep === st.id ? " is-active" : ""}`}
+                  title={st.hint}
+                  onClick={() => {
+                    setIdeStep(st.id);
+                    if (st.id === "responsive" && viewport === "desktop") setViewport("mobile");
+                  }}
+                >
+                  {readiness.ready && st.id === "verify" ? <CheckCircle2 size={11} /> : null}
+                  <span>{st.shortLabel}</span>
+                </button>
+              ))}
             </div>
-          )}
-          {!html && (
-            <>
-              <p className="muted">
-                Opisz stronę lub sklep, a JARVIS zbuduje kompletną, nowoczesną witrynę (HTML+CSS+JS w jednym pliku) —
-                z animacjami, responsywną, a sklep z <b>działającym koszykiem</b>. Podgląd na żywo, edycja słowem, pobranie.
-              </p>
 
-              {/* Wybór typu */}
-              <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>Typ strony</div>
-              <div className="chips" style={{ flexWrap: "wrap", marginBottom: 8 }}>
-                {KINDS.map((k) => (
-                  <button key={k.id} className={`chip ${kind === k.id ? "on" : ""}`} onClick={() => setKind(k.id)} disabled={busy}>
-                    {k.label}
-                  </button>
-                ))}
-              </div>
-
-              {/* Styl wizualny — niesztampowy charakter */}
-              <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>Styl (nadaje charakter — nie „kolejny szablon”)</div>
-              <div className="chips" style={{ flexWrap: "wrap", marginBottom: 8 }}>
-                {STYLES.map((st) => (
-                  <button key={st.id} className={`chip ${style === st.id ? "on" : ""}`} onClick={() => setStyle(st.id)} disabled={busy}>
-                    {st.label}
-                  </button>
-                ))}
-              </div>
-
-              {/* Pełen proces pod klienta — strukturalny brief */}
-              <details open={showBrief} onToggle={(e) => setShowBrief((e.target as HTMLDetailsElement).open)} style={{ marginBottom: 8 }}>
-                <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: 13 }}>🧾 Brief klienta (opcjonalnie — pełny proces pod klienta)</summary>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 8 }}>
-                  <input placeholder="Firma / marka" value={brief.business || ""} onChange={(e) => setBriefField("business", e.target.value)} />
-                  <input placeholder="Branża" value={brief.industry || ""} onChange={(e) => setBriefField("industry", e.target.value)} />
-                  <input placeholder="Cel strony (np. pozyskać klientów)" value={brief.goal || ""} onChange={(e) => setBriefField("goal", e.target.value)} />
-                  <input placeholder="Grupa docelowa" value={brief.audience || ""} onChange={(e) => setBriefField("audience", e.target.value)} />
-                  <input placeholder="Kolory / branding" value={brief.colors || ""} onChange={(e) => setBriefField("colors", e.target.value)} />
-                  <input placeholder="Kontakt (tel, e-mail)" value={brief.contact || ""} onChange={(e) => setBriefField("contact", e.target.value)} />
-                  <input style={{ gridColumn: "1 / -1" }} placeholder="Wymagane sekcje (np. cennik, opinie, FAQ)" value={brief.sections || ""} onChange={(e) => setBriefField("sections", e.target.value)} />
-                </div>
-              </details>
-
-              {/* Cennik rynkowy w Polsce — „ile to kosztuje" */}
-              <details style={{ marginBottom: 8 }}>
-                <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: 13 }}>💸 Ile takie strony kosztują w Polsce</summary>
-                <div style={{ marginTop: 8 }}>
-                  {marketRanges().map((r) => (
-                    <div key={r.kind} style={{ fontSize: 12, display: "flex", justifyContent: "space-between", gap: 8, lineHeight: 1.7 }}>
-                      <span>{r.label}</span>
-                      <span className="muted" style={{ whiteSpace: "nowrap" }}>{zl(r.min)}–{zl(r.max)}</span>
-                    </div>
-                  ))}
-                  <p className="muted" style={{ fontSize: 11, marginTop: 6 }}>
-                    Widełki rynkowe (freelancer → mała agencja) za samo wykonanie. Doliczane bywają treści,
-                    integracja płatności (sklep), domena + hosting (~120–350 zł/rok) i opieka (~80–300 zł/mc).
-                    Użyj „💰 Wyceń”, by policzyć pełny pakiet pod ten projekt.
-                  </p>
-                </div>
-              </details>
-
-              {/* Pomysły dopasowane do typu */}
-              <div className="chips" style={{ flexWrap: "wrap", marginBottom: 8 }}>
-                {ideas.map((i) => (
-                  <button key={i} className="chip" onClick={() => setPrompt(i)} disabled={busy}>
-                    {i.split(" — ")[0]}
-                  </button>
-                ))}
-              </div>
-
-              <Guide title="ℹ Jak opublikować stronę i ile to kosztuje">
-                <p><b>1. Plik masz za darmo</b> — kliknij „Pobierz .html". To gotowa, samodzielna strona.</p>
-                <p><b>2. Postaw ją online za 0 zł</b> — wejdź na <b>app.netlify.com/drop</b> (albo Vercel, Cloudflare Pages, GitHub Pages) i przeciągnij plik. Dostajesz adres typu <i>twojastrona.netlify.app</i> od ręki.</p>
-                <p><b>3. Własna domena</b> (opcjonalnie) — kup np. w <b>nazwa.pl / OVH / home.pl</b>: domena <b>.pl ~50–120 zł/rok</b>, <b>.com ~50–80 zł/rok</b>. Podłączasz ją do darmowego hostingu z punktu 2.</p>
-                <p><b>4. Sklep z prawdziwymi płatnościami</b> — ten kreator robi <b>wygląd i koszyk</b>. Żeby brać płatności, podłącz bramkę: <b>Przelewy24 / PayU / Stripe</b> (prowizja ~1–2% od transakcji). Pełny sklep z magazynem to też <b>Shopify (~120 zł/mc)</b> lub <b>WooCommerce</b> — JARVIS przygotuje front, integrację wdraża się osobno.</p>
-                <p><b>5. Zdjęcia</b> — wrzuć własne albo darmowe z <b>unsplash.com / pexels.com</b>.</p>
-              </Guide>
-            </>
-          )}
-
-          {html && (
-            <>
-              <div className="chips" style={{ marginBottom: 8 }}>
-                <button className={`chip ${view === "preview" ? "on" : ""}`} onClick={() => setView("preview")}>👁 Podgląd</button>
-                <button className={`chip ${view === "code" ? "on" : ""}`} onClick={() => setView("code")}>{"</>"} Kod</button>
-              </div>
-              {view === "preview" ? (
-                <iframe
-                  title="podgląd"
-                  srcDoc={`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; img-src https: data: blob:; media-src data: blob:; connect-src 'none'; form-action 'none'">\n${html}`}
-                  sandbox="allow-scripts"
-                  style={{ width: "100%", height: "48vh", border: "1px solid var(--line-strong)", borderRadius: 12, background: "#fff" }}
-                />
-              ) : (
-                <textarea
-                  readOnly
-                  value={html}
-                  onFocus={(e) => e.currentTarget.select()}
-                  style={{ width: "100%", height: "48vh", background: "var(--bg)", color: "var(--text)", border: "1px solid var(--line)", borderRadius: 10, padding: 10, fontFamily: "var(--font-mono)", fontSize: 12 }}
-                />
-              )}
-            </>
-          )}
-
-          <div className="field" style={{ marginTop: 10 }}>
-            <textarea
-              value={prompt}
-              placeholder={html ? "Co zmienić? np. zmień kolor na granat, dodaj sekcję opinii…" : kind === "sklep" ? "Opisz sklep: branża, produkty, styl…" : "Opisz stronę, którą chcesz…"}
-              onChange={(e) => setPrompt(e.target.value)}
-              className="ta" style={{ minHeight: 64 }}
-            />
-          </div>
-          {/* Kreator najpierw MYŚLI, potem projektuje: plan (blueprint) z modelu — edytowalny i STERUJĄCY budową. */}
-          {!html && (
-            <div style={{ marginBottom: 8, border: "1px solid var(--line, #234)", borderRadius: 8, padding: 8 }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-                <span style={{ fontSize: 13, fontWeight: 600 }}>🧠 Plan strony {blueprint ? "(steruje budową)" : "(najpierw myślimy)"}</span>
-                <button type="button" className="btn" style={{ width: "auto", marginTop: 0, padding: "6px 10px", fontSize: 12, minHeight: 44 }} disabled={busy || planning || !canBuild} onClick={() => void plan()}>
-                  {planning ? "⏳ Planuję…" : blueprint ? "↻ Przeplanuj" : "🧭 Zaplanuj stronę"}
+            {demoFor && (
+              <div className="row" style={{ borderLeft: "3px solid var(--oss-accent)", paddingLeft: 10, marginBottom: 10, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <span style={{ fontSize: 12.5 }}>
+                  🏢 <b>Demo dla:</b> {demoFor.company}
+                  {demoFor.problems.length > 0 && <span className="muted"> · {demoFor.problems.length} wykrytych problemów</span>}
+                </span>
+                <button type="button" className="btn" style={{ width: "auto", marginTop: 0, padding: "4px 10px", fontSize: 12 }} onClick={() => setDemoFor(null)}>
+                  Odepnij kontekst
                 </button>
               </div>
-              {blueprint && (
-                <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
-                  <pre style={{ whiteSpace: "pre-wrap", fontSize: 12, background: "var(--surface)", padding: 8, borderRadius: 8, margin: 0 }}>
-                    {blueprintSummary(blueprint)}
-                  </pre>
-                  {/* Edycja kluczowych pól planu — wprost wpływają na wygenerowaną stronę. */}
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", fontSize: 12 }}>
-                    <label style={{ display: "flex", flexDirection: "column", gap: 2 }}>Ruch
-                      <select value={blueprint.motionLevel} onChange={(e) => patchBlueprint({ motionLevel: e.target.value as MotionLevel })}>
-                        <option value="none">bez animacji</option><option value="subtle">subtelny</option><option value="rich">bogaty</option>
-                      </select>
-                    </label>
-                    <label style={{ display: "flex", flexDirection: "column", gap: 2 }}>3D
-                      <select value={blueprint.threeDMode} onChange={(e) => patchBlueprint({ threeDMode: e.target.value as ThreeDMode })}>
-                        <option value="off">OFF</option><option value="css">CSS 2.5D</option><option value="real">REAL</option><option value="auto">AUTO</option>
-                      </select>
-                    </label>
-                    <label style={{ display: "flex", flexDirection: "column", gap: 2 }}>Formularz
-                      <select value={blueprint.formMode} onChange={(e) => patchBlueprint({ formMode: e.target.value as FormMode })}>
-                        <option value="none">brak</option><option value="demo">demonstracyjny</option><option value="connected">podłączony</option>
-                      </select>
-                    </label>
-                    <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                      <input type="checkbox" checked={blueprint.preloader} onChange={(e) => patchBlueprint({ preloader: e.target.checked })} /> Preloader
-                    </label>
-                  </div>
-                  <input value={blueprint.primaryAction} onChange={(e) => patchBlueprint({ primaryAction: e.target.value })} placeholder="Główne CTA" style={{ fontSize: 12 }} />
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* ETAP 11 — strategia przed budową: branża, grupa docelowa, USP, sekcje, ton */}
-          {!html && (
-            <button className="btn" style={{ width: "100%", marginBottom: 8 }} disabled={busy || !canBuild} onClick={analyze}>
-              {busy ? "Analizuję…" : "🧭 Strategia (branża, USP, sekcje) — przed budową"}
-            </button>
-          )}
-          {strategy && !html && (
-            <div className="journal-card" style={{ padding: "10px 12px", marginBottom: 8 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                <span style={{ fontSize: 13, fontWeight: 600 }}>🧭 Strategia (użyję jej przy budowie)</span>
-                <button className="chip" style={{ fontSize: 11, padding: "1px 8px" }} onClick={() => setStrategy("")} title="Odrzuć">✕</button>
-              </div>
-              <textarea className="ta" style={{ minHeight: 120, marginTop: 6, fontSize: 12.5 }} value={strategy} onChange={(e) => setStrategy(e.target.value)} />
-            </div>
-          )}
-          <div style={{ display: "flex", gap: 8 }}>
-            <button className="btn primary" style={{ flex: 1 }} onClick={() => run(!!html)} disabled={busy || (html ? !prompt.trim() : !canBuild)}>
-              {busy ? "Buduję…" : html ? "✏ Zastosuj zmianę" : strategy ? "✨ Zbuduj wg strategii" : kind === "sklep" ? "🛒 Zbuduj sklep" : "✨ Zbuduj stronę"}
-            </button>
-            {html && !brokenDemo && (
-              <button className="btn" style={{ flex: 1 }} onClick={download}>⬇ Pobierz .html</button>
             )}
-          </div>
-          {html && !brokenDemo && (
-            <button
-              className="btn"
-              style={{ width: "100%", marginTop: 8, borderColor: "var(--cyan)" }}
-              onClick={openInSiteOs}
-              disabled={siteOsBusy}
-            >
-              {siteOsBusy ? "Przekazuję projekt…" : "▣ Otwórz w pełnym JARVIS Site OS"}
-            </button>
-          )}
-          {/* Ucięte demo — nie udajemy gotowego. Domyślne pobranie usunięte; jasne opcje naprawy. */}
-          {brokenDemo && (
-            <div style={{ marginTop: 8, padding: "10px 12px", borderRadius: 10, border: "1px solid #ff6b6b", background: "rgba(255, 107, 107, 0.08)" }}>
-              <div style={{ fontSize: 13, fontWeight: 600, color: "#ff6b6b" }}>⚠ Nie udało się dokończyć strony</div>
-              <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
-                {brokenDemo.keptPrevious
-                  ? "Nowa wersja była ucięta — zachowałem Twoją poprzednią, dobrą stronę. Możesz ponowić."
-                  : "Odpowiedź AI była ucięta, a próba dokończenia nie zamknęła dokumentu. Pobieranie zablokowane, żeby nie dać Ci uszkodzonego demo."}
-              </div>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
-                <button type="button" className="btn" style={{ width: "auto", marginTop: 0, padding: "6px 12px", minHeight: 44 }} disabled={busy} onClick={() => void run(brokenDemo.editFlag)}>🔄 Ponów</button>
-                {!brokenDemo.keptPrevious && (
-                  <button type="button" className="btn" style={{ width: "auto", marginTop: 0, padding: "6px 12px", minHeight: 44 }} disabled={busy} onClick={() => void retryRepair()}>🔧 Napraw ponownie</button>
-                )}
-                <button type="button" className="btn" style={{ width: "auto", marginTop: 0, padding: "6px 12px", minHeight: 44 }} onClick={() => setShowDiag((s) => !s)}>🔎 {showDiag ? "Ukryj" : "Pokaż"} diagnostykę</button>
-              </div>
-              {showDiag && (
-                <ul className="muted" style={{ fontSize: 11, margin: "8px 0 0", paddingLeft: 18 }}>
-                  {brokenDemo.diagnostics.map((d, i) => <li key={i}>{d}</li>)}
-                </ul>
-              )}
-            </div>
-          )}
-          {html && (
-            <div className="chips" style={{ marginTop: 8 }}>
-              <button className="btn" style={{ flex: 1, marginTop: 0 }} onClick={() => copyWithToast(html, "Kod skopiowany ✓")}>
-                📋 Kopiuj kod
-              </button>
-              <button className="btn" style={{ flex: 1, marginTop: 0 }} onClick={() => copyWithToast(clientHandoverMessage(brief.business), "Wiadomość do klienta skopiowana ✓")}>
-                📨 Wiadomość do klienta
-              </button>
-            </div>
-          )}
 
-          {/* 💾 Projekty stron — zapis / wczytanie / wersje / eksport / import (zawsze dostępne) */}
-          <details className="journal-card" style={{ marginTop: 10, padding: "8px 12px" }}>
-            <summary style={{ cursor: "pointer", fontWeight: 600, color: "var(--cyan)" }}>💾 Projekty {projs.length ? `(${projs.length})` : ""}</summary>
-            <div className="field" style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
-              <input value={projName} placeholder="Nazwa projektu" onChange={(e) => setProjName(e.target.value)} style={{ flex: "1 1 140px" }} />
-              <button className="btn" style={{ width: "auto", marginTop: 0 }} disabled={!html} onClick={saveProject}>💾 Zapisz</button>
-              <button className="btn" style={{ width: "auto", marginTop: 0 }} disabled={!html} onClick={saveAsNew}>＋ Jako nowy</button>
-            </div>
-            {projId && <p className="muted" style={{ fontSize: 11, marginTop: 4 }}>Aktywny projekt — „Zapisz" nadpisuje i dodaje wersję do historii.</p>}
-            {projs.length > 0 ? (
-              <div style={{ marginTop: 6 }}>
-                {projs.map((p) => (
-                  <div key={p.id} className="journal-card" style={{ padding: "8px 10px", marginTop: 6, border: projId === p.id ? "1px solid var(--cyan)" : undefined }}>
-                    <div style={{ fontSize: 13, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</div>
-                    <div className="muted" style={{ fontSize: 11 }}>{p.kind} · {new Date(p.updatedAt).toLocaleString("pl-PL")} · wersji: {p.versions?.length || 1}</div>
-                    <div className="chips" style={{ marginTop: 6, flexWrap: "wrap", gap: 6 }}>
-                      <button className="chip" onClick={() => loadProject(p)}>📂 Wczytaj</button>
-                      {(p.versions?.length || 0) > 1 && <button className="chip" onClick={() => restoreVersion(p, 1)}>↩ Poprzednia wersja</button>}
-                      <button className="chip" onClick={() => renameProj(p)}>✏ Nazwa</button>
-                      <button className="chip" onClick={() => exportProject(p.id)}>⬇ Eksport</button>
-                      <button className="chip" onClick={() => delProject(p.id)}>🗑 Usuń</button>
+            {(!html || ideStep === "brief") && (
+              <div style={{ display: "grid", gap: 10, marginBottom: 12 }}>
+                <div className="journal-card" style={{ padding: 12 }}>
+                  <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>1. Typ witryny i system wizualny</div>
+                  <div className="chips" style={{ flexWrap: "wrap", marginBottom: 8 }}>
+                    {KINDS.map((k) => (
+                      <button key={k.id} type="button" className={`chip ${kind === k.id ? "on" : ""}`} onClick={() => setKind(k.id)} disabled={busy}>
+                        {k.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="chips" style={{ flexWrap: "wrap" }}>
+                    {STYLES.map((st) => (
+                      <button key={st.id} type="button" className={`chip ${style === st.id ? "on" : ""}`} onClick={() => setStyle(st.id)} disabled={busy}>
+                        {st.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <details className="ows-inspector-group" open={showBrief} onToggle={(e) => setShowBrief((e.target as HTMLDetailsElement).open)}>
+                  <summary>Brief klienta (firma, cel, grupa docelowa, sekcje)</summary>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 8 }}>
+                    <input placeholder="Firma / marka" value={brief.business || ""} onChange={(e) => setBriefField("business", e.target.value)} />
+                    <input placeholder="Branża" value={brief.industry || ""} onChange={(e) => setBriefField("industry", e.target.value)} />
+                    <input placeholder="Cel strony (np. pozyskać klientów)" value={brief.goal || ""} onChange={(e) => setBriefField("goal", e.target.value)} />
+                    <input placeholder="Grupa docelowa" value={brief.audience || ""} onChange={(e) => setBriefField("audience", e.target.value)} />
+                    <input placeholder="Kolory / branding" value={brief.colors || ""} onChange={(e) => setBriefField("colors", e.target.value)} />
+                    <input placeholder="Kontakt (tel, e-mail)" value={brief.contact || ""} onChange={(e) => setBriefField("contact", e.target.value)} />
+                    <input style={{ gridColumn: "1 / -1" }} placeholder="Wymagane sekcje (np. cennik, opinie, FAQ)" value={brief.sections || ""} onChange={(e) => setBriefField("sections", e.target.value)} />
+                  </div>
+                </details>
+
+                <div className="journal-card" style={{ padding: 10 }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                    <span style={{ fontSize: 12.5, fontWeight: 600 }}>🧠 Plan (Blueprint) i Strategia przed budową</span>
+                    <div style={{ display: "flex", gap: 6 }}>
+                      <button type="button" className="chip" disabled={busy || planning || !canBuild} onClick={() => void plan()}>
+                        {planning ? "⏳ Planuję…" : blueprint ? "↻ Przeplanuj" : "🧭 Zaplanuj"}
+                      </button>
+                      <button type="button" className="chip" disabled={busy || !canBuild} onClick={() => void analyze()}>
+                        📊 Strategia AI
+                      </button>
                     </div>
                   </div>
-                ))}
-              </div>
-            ) : (
-              <p className="muted" style={{ fontSize: 12, marginTop: 6 }}>Brak zapisanych projektów. Zbuduj stronę i kliknij „Zapisz".</p>
-            )}
-            <label className="btn" style={{ display: "inline-block", marginTop: 8, cursor: "pointer" }}>
-              📥 Importuj projekt (.json)
-              <input type="file" accept="application/json,.json" style={{ display: "none" }} onChange={(e) => { const f = e.target.files?.[0]; if (f) importProject(f); e.currentTarget.value = ""; }} />
-            </label>
-          </details>
-
-          {/* ➕ Sekcje premium (ETAP 4) — model wstawia spójnie ze stylem strony */}
-          {html && (
-            <div style={{ marginTop: 8 }}>
-              <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>➕ Dodaj sekcję premium</div>
-              <div className="chips" style={{ flexWrap: "wrap", gap: 6 }}>
-                {SECTION_PRESETS.map((s) => (
-                  <button key={s.id} className="chip" disabled={busy} title={s.instruction} onClick={() => run(true, s.instruction)}>
-                    {s.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* 🔎 Audyt jakości (SEO/dostępność/UX) + pętla samodoskonalenia */}
-          {html && audit && (
-            <div className="journal-card" style={{ padding: "10px 12px", marginTop: 8 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, minWidth: 0 }}>
-                <span style={{ fontSize: 13, fontWeight: 600, minWidth: 0 }}>🔎 Jakość strony</span>
-                <span style={{ fontSize: 16, fontWeight: 800, flexShrink: 0, color: audit.score >= 85 ? "#39d98a" : audit.score >= 60 ? "var(--gold)" : "#ff6b6b" }}>{audit.score}/100</span>
-              </div>
-              {audit.missing.length > 0 ? (
-                <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>Do poprawy: {audit.missing.join(", ")}.</div>
-              ) : (
-                <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>Komplet: SEO, schema.org, dostępność, FAQ, formularz, RODO ✓</div>
-              )}
-              <button className="btn" style={{ width: "100%", marginTop: 8 }} disabled={busy} onClick={improve}>
-                {busy ? "Ulepszam…" : "✨ Ulepsz automatycznie (krytyka + wyższy poziom)"}
-              </button>
-            </div>
-          )}
-
-          {/* 🎯 Conversion AI (CRO) — osobny panel mocy sprzedażowej (nieinwazyjny dodatek) */}
-          {html && (() => {
-            const cro = conversionAudit(html);
-            return (
-              <div className="journal-card" style={{ padding: "10px 12px", marginTop: 8 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, minWidth: 0 }}>
-                  <span style={{ fontSize: 13, fontWeight: 600, minWidth: 0 }}>🎯 Konwersja (CRO)</span>
-                  <span style={{ fontSize: 16, fontWeight: 800, flexShrink: 0, color: cro.score >= 85 ? "#39d98a" : cro.score >= 60 ? "var(--gold)" : "#ff6b6b" }}>{cro.score}/100 · {cro.grade}</span>
+                  {blueprint && (
+                    <div style={{ marginTop: 8, display: "grid", gap: 6 }}>
+                      <pre style={{ whiteSpace: "pre-wrap", fontSize: 11.5, background: "var(--surface)", padding: 8, borderRadius: 6, margin: 0 }}>
+                        {blueprintSummary(blueprint)}
+                      </pre>
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", fontSize: 11.5 }}>
+                        <label>Ruch{" "}
+                          <select value={blueprint.motionLevel} onChange={(e) => patchBlueprint({ motionLevel: e.target.value as MotionLevel })}>
+                            <option value="none">brak</option><option value="subtle">subtelny</option><option value="rich">bogaty</option>
+                          </select>
+                        </label>
+                        <label>3D{" "}
+                          <select value={blueprint.threeDMode} onChange={(e) => patchBlueprint({ threeDMode: e.target.value as ThreeDMode })}>
+                            <option value="off">OFF</option><option value="css">CSS 2.5D</option><option value="real">REAL</option><option value="auto">AUTO</option>
+                          </select>
+                        </label>
+                        <label>Formularz{" "}
+                          <select value={blueprint.formMode} onChange={(e) => patchBlueprint({ formMode: e.target.value as FormMode })}>
+                            <option value="none">brak</option><option value="demo">demo</option><option value="connected">podłączony</option>
+                          </select>
+                        </label>
+                      </div>
+                    </div>
+                  )}
+                  {strategy && (
+                    <textarea className="ta" style={{ minHeight: 88, marginTop: 8, fontSize: 12 }} value={strategy} onChange={(e) => setStrategy(e.target.value)} />
+                  )}
                 </div>
-                {cro.topFixes.length > 0 ? (
-                  <ul className="muted" style={{ fontSize: 12, marginTop: 4, paddingLeft: 16 }}>
-                    {cro.topFixes.map((f, i) => <li key={i} style={{ marginBottom: 2 }}>{f}</li>)}
-                  </ul>
-                ) : (
-                  <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>Mocna strona sprzedażowa: CTA, dowód społeczny, lead capture ✓</div>
-                )}
-                {cro.topFixes.length > 0 && (
-                  <button className="btn" style={{ width: "100%", marginTop: 8 }} disabled={busy} onClick={() => run(true, conversionFixInstruction(cro))}>
-                    {busy ? "Optymalizuję…" : "🎯 Podnieś konwersję (zastosuj poprawki)"}
-                  </button>
-                )}
-              </div>
-            );
-          })()}
 
-          {/* 🔍 Podgląd w Google + social — jak strona wygląda w wynikach i przy udostępnieniu */}
-          {html && (() => {
-            const seo = assessSeo(html);
-            const m = seo.meta;
-            const host = (m.canonical || "https://twojastrona.pl").replace(/^https?:\/\//, "").replace(/\/$/, "");
-            return (
-              <details className="journal-card" style={{ padding: "10px 12px", marginTop: 8 }}>
-                <summary style={{ cursor: "pointer", fontSize: 13, fontWeight: 600, color: "var(--cyan)" }}>
-                  🔍 Podgląd w Google + social {seo.issues.length > 0 ? `· ${seo.issues.length} do poprawy` : "· OK ✓"}
-                </summary>
-                {/* Snippet Google */}
-                <div style={{ marginTop: 10, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 8, padding: "8px 10px" }}>
-                  <div style={{ fontSize: 11, color: "var(--text-dim)" }}>{host}</div>
-                  <div style={{ fontSize: 15, color: "var(--cyan)", fontWeight: 600, lineHeight: 1.25, marginTop: 2 }}>{m.title || "(brak tytułu — Google wybierze sam)"}</div>
-                  <div style={{ fontSize: 12, color: "var(--text)", opacity: 0.88, marginTop: 2 }}>{m.description || "(brak opisu — Google wytnie losowy fragment strony)"}</div>
-                </div>
-                {/* Karta social (OG) */}
-                <div style={{ marginTop: 8, border: "1px solid var(--line)", borderRadius: 8, overflow: "hidden" }}>
-                  <div style={{ height: 64, background: m.ogImage ? "var(--surface-2)" : "rgba(255,107,107,.12)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, color: "var(--text-dim)" }}>
-                    {m.ogImage ? "🖼 og:image ✓" : "⚠ brak og:image (link bez miniatury)"}
-                  </div>
-                  <div style={{ padding: "6px 10px" }}>
-                    <div style={{ fontSize: 11, color: "var(--text-dim)", textTransform: "uppercase" }}>{host}</div>
-                    <div style={{ fontSize: 13, fontWeight: 600 }}>{m.ogTitle || m.title || "(brak og:title)"}</div>
-                    <div style={{ fontSize: 12, color: "var(--text-dim)" }}>{m.ogDescription || m.description || ""}</div>
-                  </div>
-                </div>
-                {seo.issues.length > 0 && (
+                {!html && (
                   <>
-                    <ul className="muted" style={{ fontSize: 12, marginTop: 8, paddingLeft: 16 }}>
-                      {seo.issues.map((f, i) => <li key={i} style={{ marginBottom: 2 }}>{f}</li>)}
-                    </ul>
-                    <button className="btn" style={{ width: "100%", marginTop: 6 }} disabled={busy} onClick={() => run(true, seoFixInstruction(seo))}>
-                      {busy ? "Poprawiam…" : "🔍 Popraw SEO (zastosuj meta + Open Graph)"}
-                    </button>
+                    <div className="chips" style={{ flexWrap: "wrap" }}>
+                      {ideas.map((i) => (
+                        <button key={i} type="button" className="chip" onClick={() => setPrompt(i)} disabled={busy}>
+                          {i.split(" — ")[0]}
+                        </button>
+                      ))}
+                    </div>
+                    <Guide title="ℹ Jak opublikować i jakie są widełki rynkowe">
+                      <p>Wybierz szablon lub wpisz opis poniżej. Możesz też od razu złożyć stronę z bloków po lewej w zakładce „Sekcje”.</p>
+                      {marketRanges().slice(0, 3).map((r) => (
+                        <p key={r.kind}>{r.label}: {zl(r.min)}–{zl(r.max)}</p>
+                      ))}
+                    </Guide>
                   </>
                 )}
-                {/* 🤖 robots.txt + sitemap.xml — SEO techniczne do wgrania obok strony */}
-                <div style={{ marginTop: 10, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
-                  <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>🤖 Pliki dla Google (wgraj obok strony):</div>
-                  <input
-                    value={seoDomain}
-                    placeholder={`Twoja domena, np. ${normalizeDomain(m.canonical) || "v-ai.pl"}`}
-                    onChange={(e) => setSeoDomain(e.target.value)}
-                    style={{ width: "100%", marginBottom: 6 }}
-                  />
-                  <div className="chips" style={{ flexWrap: "wrap", gap: 6 }}>
-                    <button className="chip" onClick={() => downloadText(buildRobotsTxt(seoDomain || normalizeDomain(m.canonical)), "robots.txt", "text/plain")}>⬇ robots.txt</button>
-                    <button className="chip" onClick={() => downloadText(buildSitemapXml(seoDomain || normalizeDomain(m.canonical), extractInternalPaths(html)), "sitemap.xml", "application/xml")}>⬇ sitemap.xml</button>
-                  </div>
-                </div>
-              </details>
-            );
-          })()}
+              </div>
+            )}
 
-          {/* 💰 Automatyczna wycena — realne widełki rynku PL */}
-          <button className="btn" style={{ marginTop: 8, width: "100%" }} disabled={busy} onClick={() => setQuote(estimateQuote(kind, brief))}>
-            💰 Wyceń (rynek PL) — {zl(estimateQuote(kind, brief).totalMin)}–{zl(estimateQuote(kind, brief).totalMax)}
-          </button>
-          {quote && (
-            <div className="journal-card" style={{ padding: "10px 12px", marginTop: 8 }}>
-              <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>💰 Wycena (orientacyjna)</div>
-              {quote.oneTime.map((l) => (
-                <div key={l.label} style={{ fontSize: 12, display: "flex", justifyContent: "space-between", gap: 8, minWidth: 0 }}>
-                  <span style={{ minWidth: 0 }}>{l.label}</span><span className="muted" style={{ whiteSpace: "nowrap", flexShrink: 0 }}>{zl(l.min)}–{zl(l.max)}</span>
+            {html && ideStep !== "brief" && (
+              <div className="ows-canvas-stage">
+                {view === "preview" ? (
+                  <div
+                    style={{
+                      width: currentVp.widthCss,
+                      maxWidth: "100%",
+                      transform: zoom === 100 ? undefined : `scale(${zoom / 100})`,
+                      transformOrigin: "top center",
+                      transition: "width 0.15s ease",
+                    }}
+                  >
+                    <iframe
+                      title="podgląd"
+                      srcDoc={`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; img-src https: data: blob:; media-src data: blob:; connect-src 'none'; form-action 'none'">\n${html}`}
+                      sandbox="allow-scripts"
+                      style={{
+                        width: "100%",
+                        height: "52vh",
+                        border: "1px solid var(--oss-line-strong)",
+                        borderRadius: 10,
+                        background: "#fff",
+                      }}
+                    />
+                  </div>
+                ) : (
+                  <textarea
+                    aria-label="Kod źródłowy HTML strony"
+                    value={html}
+                    onChange={(e) => setHtmlWithHistory(e.target.value, false)}
+                    style={{
+                      width: "100%",
+                      height: "52vh",
+                      background: "var(--bg)",
+                      color: "var(--text)",
+                      border: "1px solid var(--oss-line)",
+                      borderRadius: 8,
+                      padding: 10,
+                      fontFamily: "var(--font-mono)",
+                      fontSize: 12,
+                    }}
+                  />
+                )}
+              </div>
+            )}
+
+            {brokenDemo && (
+              <div style={{ marginTop: 10, padding: "10px 12px", borderRadius: 8, border: "1px solid var(--oss-danger)", background: "rgba(255, 107, 107, 0.08)" }}>
+                <div style={{ fontSize: 13, fontWeight: 600, color: "var(--oss-danger)" }}>⚠ Nie udało się dokończyć strony</div>
+                <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
+                  {brokenDemo.keptPrevious
+                    ? "Nowa wersja była ucięta — zachowałem poprzednią dobrą stronę."
+                    : "Dokument HTML był niekompletny — pobieranie i publikacja zostały zablokowane."}
                 </div>
-              ))}
-              <div style={{ fontSize: 13, fontWeight: 700, display: "flex", justifyContent: "space-between", marginTop: 4, borderTop: "1px solid var(--line)", paddingTop: 4 }}>
-                <span>Razem (jednorazowo)</span><span>{zl(quote.totalMin)}–{zl(quote.totalMax)}</span>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+                  <button type="button" className="btn" style={{ width: "auto", marginTop: 0 }} disabled={busy} onClick={() => void run(brokenDemo.editFlag)}>🔄 Ponów</button>
+                  {!brokenDemo.keptPrevious && (
+                    <button type="button" className="btn" style={{ width: "auto", marginTop: 0 }} disabled={busy} onClick={() => void retryRepair()}>🔧 Napraw ponownie</button>
+                  )}
+                  <button type="button" className="btn" style={{ width: "auto", marginTop: 0 }} onClick={() => setShowDiag((s) => !s)}>🔎 {showDiag ? "Ukryj" : "Pokaż"} diagnostykę</button>
+                </div>
+                {showDiag && (
+                  <ul className="muted" style={{ fontSize: 11, margin: "8px 0 0", paddingLeft: 18 }}>
+                    {brokenDemo.diagnostics.map((d, i) => <li key={i}>{d}</li>)}
+                  </ul>
+                )}
               </div>
-              <div className="muted" style={{ fontSize: 11, marginTop: 6 }}>
-                Cyklicznie: {quote.recurring.map((l) => `${l.label} ${zl(l.min)}–${zl(l.max)}/${l.per}`).join(" · ")}
-              </div>
-              <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>
-                Rynkowo w PL: {zl(quote.marketMin)}–{zl(quote.marketMax)} za samą stronę tego typu.
-              </div>
-              <button className="btn" style={{ marginTop: 8, width: "auto", padding: "5px 12px", fontSize: 12 }} onClick={() => copyWithToast(formatQuote(quote, brief), "Oferta cenowa skopiowana ✓")}>
-                📄 Kopiuj ofertę cenową
+            )}
+
+            {/* Pasek poleceń AI zawsze pod ręką */}
+            <div style={{ marginTop: 10, display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
+              <textarea
+                value={prompt}
+                placeholder={html ? "Polecenie AI: zmień sekcję hero, dodaj cennik, popraw kolory…" : kind === "sklep" ? "Opisz sklep: produkty, koszyk, styl…" : "Opisz stronę, którą JARVIS ma zbudować…"}
+                onChange={(e) => setPrompt(e.target.value)}
+                className="ta"
+                style={{ flex: "1 1 320px", minHeight: 54 }}
+              />
+              <button
+                type="button"
+                className="btn primary"
+                style={{ width: "auto", minWidth: 160, marginTop: 0 }}
+                onClick={() => void run(!!html)}
+                disabled={busy || (html ? !prompt.trim() : !canBuild)}
+              >
+                {busy ? "Buduję…" : html ? "✏ Zastosuj zmianę" : strategy ? "✨ Zbuduj wg strategii" : kind === "sklep" ? "🛒 Zbuduj sklep" : "✨ Zbuduj stronę"}
               </button>
             </div>
-          )}
-
-          {/* 📦 Pakiety Start/Pro/Premium — ułatwiają klientowi decyzję */}
-          <button className="btn" style={{ marginTop: 8, width: "100%" }} disabled={busy} onClick={() => setPackages(quotePackages(kind, brief))}>
-            📦 Pakiety (Start / Pro / Premium)
-          </button>
-          {packages && (
-            <>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginTop: 8 }}>
-                {packages.map((p) => (
-                  <div key={p.id} className="journal-card" style={{ padding: "8px 10px", border: p.recommended ? "1px solid var(--gold)" : undefined }}>
-                    <div style={{ fontSize: 13, fontWeight: 700 }}>{p.name}{p.recommended ? " ⭐" : ""}</div>
-                    <div style={{ fontSize: 14, fontWeight: 800, color: "var(--cyan)", margin: "2px 0 6px" }}>{zl(p.price)}</div>
-                    <ul style={{ margin: 0, paddingLeft: 14, fontSize: 11, lineHeight: 1.5 }}>
-                      {p.features.map((f) => (<li key={f}>{f}</li>))}
-                    </ul>
-                  </div>
-                ))}
-              </div>
-              <button className="btn" style={{ marginTop: 8, width: "auto", padding: "5px 12px", fontSize: 12 }} onClick={() => copyWithToast(formatPackages(packages, brief), "Pakiety skopiowane ✓")}>
-                📄 Kopiuj pakiety dla klienta
-              </button>
-            </>
-          )}
-          {err && <p className="muted">{err}</p>}
+            {err && <p className="muted" style={{ color: "var(--oss-danger)", marginTop: 6 }}>{err}</p>}
+          </WorkspaceLayout>
         </div>
         <div className="panel-foot">
-          <button className="btn" onClick={onClose}>Zamknij</button>
+          <button type="button" className="btn" onClick={onClose}>Zamknij</button>
         </div>
       </div>
     </div>

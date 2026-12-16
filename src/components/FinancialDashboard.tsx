@@ -1,15 +1,15 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useEscape } from "../hooks/useEscape";
 import { useModalFocusTrap } from "./Modal";
 import { useStore } from "../hooks/useStore";
 import { store } from "../lib/store";
 import { toast } from "../lib/toast";
 import { financeKpis, monthlyRevenue, clientRanking, FINANCE_STATUSES, applyPayment, removeProjectById, restoreProject } from "../lib/finance";
+import { setDirty, usePersistentState } from "../lib/workspaceState";
+import WorkspaceLayout from "./workspace/WorkspaceLayout";
 import type { FinanceProject, FinanceStatus } from "../types";
 
-// 💰 Financial Intelligence — natywny moduł Jarvisa. Dashboard KPI + projekty + dodawanie.
-// Dane w store (kolekcja financeProjects). Liczenie w pure finance.ts. To fundament — Kanban,
-// wykresy, głos i eksport dochodzą w kolejnych iteracjach.
+// 💰 Financial Intelligence — natywny moduł Jarvisa na rzeczywistych danych store.data.financeProjects.
 const zl = (n: number) => `${Math.round(n).toLocaleString("pl-PL")} zł`;
 const uid = () => `fp_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
@@ -17,39 +17,64 @@ export default function FinancialDashboard({ onClose }: { onClose: () => void })
   useEscape(onClose);
   const dialogTrap = useModalFocusTrap();
   const { data } = useStore();
-  const projects = data.financeProjects || [];
+  const projects = useMemo(() => data.financeProjects || [], [data.financeProjects]);
+  const [statusFilter, setStatusFilter] = usePersistentState<FinanceStatus | "all">("finance", "statusFilter", "all");
+  const [query, setQuery] = usePersistentState("finance", "query", "");
+
+  const filteredProjects = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return projects.filter((p) => {
+      if (statusFilter !== "all" && p.status !== statusFilter) return false;
+      if (!q) return true;
+      return p.name.toLowerCase().includes(q) || (p.client || "").toLowerCase().includes(q);
+    });
+  }, [projects, statusFilter, query]);
+
   const k = financeKpis(projects);
   const months = monthlyRevenue(projects, Date.now(), 6);
-  const ranking = clientRanking(projects, 5);
+  const ranking = clientRanking(projects, 8);
   const maxMonth = Math.max(1, ...months.map((m) => m.revenue));
 
   const [form, setForm] = useState({ name: "", client: "", amount: "", cost: "", status: "lead" as FinanceStatus });
-  // Kandydaci do podpowiedzi klienta (autocomplete przez natywny <datalist>, bez ciężkiej biblioteki) —
-  // firma wpisana tu, jeśli dokładnie pasuje do istniejącego leada, łączy projekt z nim po ID (leadId),
-  // zamiast zostawiać go tylko na fuzzy dopasowaniu nazwy (patrz growthContext.hasProjectForClient).
   const leadCompanies = Array.from(new Set((data.leads || []).map((l) => l.company).filter(Boolean)));
+
+  useEffect(() => {
+    setDirty("finance", Boolean(form.name.trim() || form.amount.trim()));
+  }, [form.name, form.amount]);
+
   const add = () => {
-    if (!form.name.trim()) { toast("Podaj nazwę projektu."); return; }
+    if (!form.name.trim()) {
+      toast("Podaj nazwę projektu.");
+      return;
+    }
     const now = Date.now();
     const clientName = form.client.trim();
-    // Auto-łączenie TYLKO przy jednoznacznym dopasowaniu — dwie firmy o tej samej nazwie w CRM
-    // to sygnał, żeby NIE zgadywać (projekt zostaje z nazwą, bez leadId; można powiązać ręcznie).
     const nameMatches = clientName ? (data.leads || []).filter((l) => l.company.trim().toLowerCase() === clientName.toLowerCase()) : [];
     const matchedLead = nameMatches.length === 1 ? nameMatches[0] : undefined;
     const p: FinanceProject = {
-      id: uid(), name: form.name.trim(), client: clientName || undefined, leadId: matchedLead?.id, status: form.status,
-      amount: Number(form.amount) || 0, cost: Number(form.cost) || undefined, createdAt: now, updatedAt: now,
+      id: uid(),
+      name: form.name.trim(),
+      client: clientName || undefined,
+      leadId: matchedLead?.id,
+      status: form.status,
+      amount: Number(form.amount) || 0,
+      cost: Number(form.cost) || undefined,
+      createdAt: now,
+      updatedAt: now,
     };
-    store.setData((d) => { if (!d.financeProjects) d.financeProjects = []; d.financeProjects.unshift(p); });
+    store.setData((d) => {
+      if (!d.financeProjects) d.financeProjects = [];
+      d.financeProjects.unshift(p);
+    });
     setForm({ name: "", client: "", amount: "", cost: "", status: "lead" });
     toast(matchedLead
       ? `💰 Dodano projekt: ${p.name} (połączony z leadem ${matchedLead.company})`
       : nameMatches.length > 1
-        ? `💰 Dodano projekt: ${p.name}. W CRM jest ${nameMatches.length} klientów „${clientName}" — nie zgaduję, którego dotyczy (bez auto-połączenia).`
+        ? `💰 Dodano projekt: ${p.name}. W CRM jest ${nameMatches.length} klientów „${clientName}" — bez auto-połączenia.`
         : `💰 Dodano projekt: ${p.name}`);
   };
+
   const setStatus = async (id: string, status: FinanceStatus) => {
-    // „Opłacone" NIE ustawia po cichu pełnej wpłaty — pytamy o realnie wpłaconą kwotę (domyślnie reszta do zapłaty).
     if (status === "oplacone") {
       const p = (store.data.financeProjects || []).find((x) => x.id === id);
       if (!p) return;
@@ -60,7 +85,7 @@ export default function FinancialDashboard({ onClose }: { onClose: () => void })
         defaultValue: String(due),
         confirmLabel: "Zapisz wpłatę",
       });
-      if (ans === null) return; // anulowano — status bez zmian
+      if (ans === null) return;
       const amount = Number(ans.replace(",", "."));
       store.setData((d) => {
         const idx = (d.financeProjects || []).findIndex((x) => x.id === id);
@@ -70,127 +95,225 @@ export default function FinancialDashboard({ onClose }: { onClose: () => void })
       toast(p2?.status === "oplacone" ? "✅ Zapisano pełną wpłatę." : "💸 Zapisano częściową wpłatę.");
       return;
     }
-    store.setData((d) => { const p = (d.financeProjects || []).find((x) => x.id === id); if (p) { p.status = status; p.updatedAt = Date.now(); } });
+    store.setData((d) => {
+      const p = (d.financeProjects || []).find((x) => x.id === id);
+      if (p) {
+        p.status = status;
+        p.updatedAt = Date.now();
+      }
+    });
   };
+
   const remove = (id: string) => {
     let removed: ReturnType<typeof removeProjectById>["removed"] = null;
     let index = -1;
     store.setData((d) => {
       const r = removeProjectById(d.financeProjects || [], id);
-      d.financeProjects = r.next; removed = r.removed; index = r.index;
+      d.financeProjects = r.next;
+      removed = r.removed;
+      index = r.index;
     });
     if (removed) {
-      toast("🗑 Usunięto projekt", { label: "Cofnij", onClick: () => {
-        store.setData((d) => { d.financeProjects = restoreProject(d.financeProjects || [], removed!, index); });
-        toast("↩ Przywrócono projekt");
-      } });
+      toast("🗑 Usunięto projekt", {
+        label: "Cofnij",
+        onClick: () => {
+          store.setData((d) => {
+            d.financeProjects = restoreProject(d.financeProjects || [], removed!, index);
+          });
+          toast("↩ Przywrócono projekt");
+        },
+      });
     }
   };
 
-  const KPI = ({ label, value, color }: { label: string; value: string; color?: string }) => (
-    <div style={{ flex: "1 1 120px", minWidth: 120, padding: "10px 12px", borderRadius: 12, border: "1px solid var(--line)", background: "linear-gradient(135deg, rgba(108,231,255,.05), transparent 70%)" }}>
-      <div className="muted" style={{ fontSize: 11 }}>{label}</div>
-      <div style={{ fontSize: 18, fontWeight: 800, color: color || "var(--text)", marginTop: 2 }}>{value}</div>
+  const exportTransactions = (format: "csv" | "json") => {
+    const content = format === "json"
+      ? JSON.stringify(filteredProjects, null, 2)
+      : [
+          "id,nazwa,klient,status,kwota_netto,koszt,wplacono",
+          ...filteredProjects.map((p) =>
+            [p.id, `"${p.name.split('"').join('""')}"`, `"${(p.client || "").split('"').join('""')}"`, p.status, p.amount, p.cost || 0, p.paidAmount || 0].join(","),
+          ),
+        ].join("\n");
+    const blob = new Blob([content], { type: format === "json" ? "application/json" : "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `jarvis-finanse.${format}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  };
+
+  const leftPane = (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <p className="ows-pane-section-title">Filtr statusów</p>
+      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        <button type="button" className={`ows-list-btn${statusFilter === "all" ? " is-selected" : ""}`} onClick={() => setStatusFilter("all")}>
+          <span>Wszystkie projekty</span>
+          <span className="ows-badge">{projects.length}</span>
+        </button>
+        {FINANCE_STATUSES.map((s) => (
+          <button
+            key={s.id}
+            type="button"
+            className={`ows-list-btn${statusFilter === s.id ? " is-selected" : ""}`}
+            onClick={() => setStatusFilter(s.id)}
+          >
+            <span>{s.label}</span>
+            <span className="ows-badge">{projects.filter((p) => p.status === s.id).length}</span>
+          </button>
+        ))}
+      </div>
+
+      <div className="journal-card" style={{ padding: 10, marginTop: 6 }}>
+        <p className="ows-pane-section-title">➕ Nowy projekt finansowy</p>
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <input value={form.name} placeholder="Nazwa projektu" onChange={(e) => setForm({ ...form, name: e.target.value })} />
+          <input value={form.client} placeholder="Klient (opcjonalnie)" list="finance-client-suggestions" onChange={(e) => setForm({ ...form, client: e.target.value })} />
+          <datalist id="finance-client-suggestions">
+            {leadCompanies.map((c) => <option key={c} value={c} />)}
+          </datalist>
+          <div style={{ display: "flex", gap: 6 }}>
+            <input type="number" value={form.amount} placeholder="Kwota netto zł" onChange={(e) => setForm({ ...form, amount: e.target.value })} style={{ flex: 1 }} />
+            <input type="number" value={form.cost} placeholder="Koszt zł" onChange={(e) => setForm({ ...form, cost: e.target.value })} style={{ flex: 1 }} />
+          </div>
+          <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value as FinanceStatus })}>
+            {FINANCE_STATUSES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+          </select>
+          <button type="button" className="btn primary" onClick={add}>💾 Dodaj projekt</button>
+        </div>
+      </div>
+    </div>
+  );
+
+  const rightPane = (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <p className="ows-pane-section-title">Ranking klientów &amp; Eksport</p>
+      {ranking.length === 0 ? (
+        <p className="muted" style={{ fontSize: 12 }}>Brak danych o klientach w projektach finansowych.</p>
+      ) : (
+        <div className="journal-card" style={{ padding: 10 }}>
+          {ranking.map((r, i) => (
+            <div key={r.name} style={{ display: "flex", justifyContent: "space-between", fontSize: 12, padding: "4px 0", borderBottom: "1px solid var(--oss-line)" }}>
+              <span>{i + 1}. {r.name} <span className="muted">({r.projects})</span></span>
+              <b>{zl(r.revenue)}</b>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {(k.topClient || k.bestProject) && (
+        <div className="journal-card" style={{ padding: 10, fontSize: 12 }}>
+          {k.topClient && <div>🏆 Najlepszy klient: <b>{k.topClient.name}</b> ({zl(k.topClient.revenue)})</div>}
+          {k.bestProject && <div style={{ marginTop: 4 }}>💎 Najdochodowszy: <b>{k.bestProject.name}</b> ({zl(k.bestProject.profit)})</div>}
+        </div>
+      )}
+
+      <div style={{ display: "flex", gap: 6 }}>
+        <button type="button" className="btn" style={{ flex: 1, marginTop: 0, fontSize: 12 }} disabled={filteredProjects.length === 0} onClick={() => exportTransactions("csv")}>
+          ⬇ Eksport CSV
+        </button>
+        <button type="button" className="btn" style={{ flex: 1, marginTop: 0, fontSize: 12 }} disabled={filteredProjects.length === 0} onClick={() => exportTransactions("json")}>
+          ⬇ Eksport JSON
+        </button>
+      </div>
     </div>
   );
 
   return (
     <div className="sheet" onClick={onClose}>
-      <div {...dialogTrap} className="panel panel-xl" role="dialog" aria-modal="true" aria-label="Financial Intelligence" onClick={(e) => e.stopPropagation()}>
-        <div className="panel-head"><div className="grabber" /><div className="panel-head-row"><h2>💰 Financial Intelligence</h2><button type="button" className="panel-close" onClick={onClose} aria-label="Zamknij" title="Zamknij (Esc)">×</button></div></div>
-        <div className="panel-body">
-          {/* KPI */}
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-            <KPI label="Przychód" value={zl(k.revenue)} color="var(--cyan)" />
-            <KPI label="Lejek (prognoza)" value={zl(k.pipelineValue)} color="var(--gold)" />
-            <KPI label="Zysk" value={zl(k.profit)} color={k.profit >= 0 ? "#39d98a" : "#ff6b6b"} />
-            <KPI label="Marża" value={`${k.margin}%`} />
-            <KPI label="ROI" value={`${k.roi}%`} />
-            <KPI label="Koszty" value={zl(k.costs)} />
-            <KPI label="VAT (23%/proj.)" value={zl(k.vat)} />
-            <KPI label="Zapłacone" value={zl(k.paid)} color="#39d98a" />
-            <KPI label="Do zapłaty" value={zl(k.unpaid)} color={k.unpaid > 0 ? "var(--gold)" : undefined} />
-            <KPI label="Klienci" value={String(k.clients)} />
-            <KPI label="Aktywne" value={String(k.openCount)} />
-            <KPI label="Śr. wartość" value={zl(k.avgValue)} />
-            <KPI label="Stawka/h" value={k.effectiveHourlyRate ? zl(k.effectiveHourlyRate) : "—"} />
+      <div {...dialogTrap} className="panel panel-xl ows-hosted" role="dialog" aria-modal="true" aria-label="Financial Intelligence" onClick={(e) => e.stopPropagation()}>
+        <div className="panel-head">
+          <div className="grabber" />
+          <div className="panel-head-row">
+            <h2>💰 Financial Intelligence</h2>
+            <button type="button" className="panel-close" onClick={onClose} aria-label="Zamknij" title="Zamknij (Esc)">×</button>
           </div>
-          {(k.topClient || k.bestProject) && (
-            <p className="muted" style={{ fontSize: 12, marginTop: 8 }}>
-              {k.topClient && <>🏆 Najlepszy klient: <b>{k.topClient.name}</b> ({zl(k.topClient.revenue)}). </>}
-              {k.bestProject && <>💎 Najdochodowszy projekt: <b>{k.bestProject.name}</b> ({zl(k.bestProject.profit)}).</>}
-            </p>
-          )}
-
-          {/* Trend miesięczny (mini-wykres słupkowy) */}
-          <div style={{ marginTop: 14 }}>
-            <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>📈 Przychód (6 mies.)</div>
-            <div style={{ display: "flex", alignItems: "flex-end", gap: 6, height: 70 }}>
-              {months.map((m) => (
-                <div key={m.label} style={{ flex: 1, textAlign: "center" }}>
-                  <div style={{ height: `${Math.round((m.revenue / maxMonth) * 56)}px`, background: "var(--cyan)", borderRadius: "4px 4px 0 0", opacity: m.revenue ? 0.9 : 0.25, transition: "height .4s" }} />
-                  <div className="muted" style={{ fontSize: 9, marginTop: 3 }}>{m.label.slice(0, 5)}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {ranking.length > 0 && (
-            <div style={{ marginTop: 12 }}>
-              <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>👥 Ranking klientów</div>
-              {ranking.map((r, i) => (
-                <div key={r.name} style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, padding: "2px 0" }}>
-                  <span>{i + 1}. {r.name} <span className="muted">({r.projects})</span></span>
-                  <b>{zl(r.revenue)}</b>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* Dodaj projekt */}
-          <div className="journal-card" style={{ marginTop: 14, padding: "10px 12px" }}>
-            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>➕ Nowy projekt</div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-              <input value={form.name} placeholder="Nazwa projektu" onChange={(e) => setForm({ ...form, name: e.target.value })} />
-              <input value={form.client} placeholder="Klient (opcjonalnie)" list="finance-client-suggestions" onChange={(e) => setForm({ ...form, client: e.target.value })} />
-              <datalist id="finance-client-suggestions">
-                {leadCompanies.map((c) => <option key={c} value={c} />)}
-              </datalist>
-              <div style={{ display: "flex", gap: 6 }}>
-                <input type="number" value={form.amount} placeholder="Kwota netto zł" onChange={(e) => setForm({ ...form, amount: e.target.value })} style={{ flex: 1 }} />
-                <input type="number" value={form.cost} placeholder="Koszt zł" onChange={(e) => setForm({ ...form, cost: e.target.value })} style={{ flex: 1 }} />
-              </div>
-              <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value as FinanceStatus })}>
-                {FINANCE_STATUSES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-              </select>
-              <button className="btn primary" onClick={add}>💾 Dodaj projekt</button>
-            </div>
-          </div>
-
-          {/* Lista projektów */}
-          {projects.length > 0 ? (
-            <div style={{ marginTop: 12 }}>
-              <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>📋 Projekty ({projects.length})</div>
-              {projects.map((p) => (
-                <div key={p.id} className="journal-card" style={{ padding: "8px 10px", marginTop: 6 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: 13, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</div>
-                      <div className="muted" style={{ fontSize: 11 }}>{p.client || "—"} · {zl(p.amount)}{p.cost ? ` · koszt ${zl(p.cost)}` : ""}</div>
-                    </div>
-                    <button className="chip" onClick={() => remove(p.id)} title="Usuń">✕</button>
-                  </div>
-                  <select value={p.status} onChange={(e) => setStatus(p.id, e.target.value as FinanceStatus)} style={{ marginTop: 6, fontSize: 12 }}>
-                    {FINANCE_STATUSES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-                  </select>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="muted" style={{ fontSize: 12, marginTop: 12 }}>Brak projektów. Dodaj pierwszy — KPI policzą się same.</p>
-          )}
         </div>
-        <div className="panel-foot"><button className="btn" onClick={onClose}>Zamknij</button></div>
+        <div className="panel-body">
+          <WorkspaceLayout
+            moduleId="finance"
+            title="Financial Intelligence"
+            subtitle="Rzeczywiste przychody, marża, VAT i rozliczenia projektów"
+            breadcrumbs={["JARVIS", "Biznes", "Finanse"]}
+            saveStatus={form.name.trim() || form.amount.trim() ? "dirty" : "saved"}
+            leftLabel="Filtry i Nowy projekt"
+            rightLabel="Ranking i Eksport"
+            defaultPanes={{ left: 270, right: 290, bottom: 160 }}
+            left={leftPane}
+            right={rightPane}
+            onClose={onClose}
+            toolbar={
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Szukaj projektu lub klienta…"
+                aria-label="Szukaj projektu finansowego"
+                style={{ width: 190, height: 30, fontSize: 12, padding: "0 8px" }}
+              />
+            }
+          >
+            <div className="ows-kpi-strip">
+              <div className="ows-kpi-box"><div className="ows-kpi-box-label">Przychód</div><div className="ows-kpi-box-val" style={{ color: "var(--oss-accent)" }}>{zl(k.revenue)}</div></div>
+              <div className="ows-kpi-box"><div className="ows-kpi-box-label">Lejek (prognoza)</div><div className="ows-kpi-box-val">{zl(k.pipelineValue)}</div></div>
+              <div className="ows-kpi-box"><div className="ows-kpi-box-label">Zysk netto</div><div className="ows-kpi-box-val" style={{ color: k.profit >= 0 ? "var(--oss-ok)" : "var(--oss-danger)" }}>{zl(k.profit)}</div></div>
+              <div className="ows-kpi-box"><div className="ows-kpi-box-label">Marża / ROI</div><div className="ows-kpi-box-val">{k.margin}% / {k.roi}%</div></div>
+              <div className="ows-kpi-box"><div className="ows-kpi-box-label">Zapłacono</div><div className="ows-kpi-box-val">{zl(k.paid)}</div></div>
+              <div className="ows-kpi-box"><div className="ows-kpi-box-label">Do zapłaty</div><div className="ows-kpi-box-val">{zl(k.unpaid)}</div></div>
+            </div>
+
+            {/* Rzeczywisty trend miesięczny z store.data.financeProjects */}
+            <div className="journal-card" style={{ padding: 12, marginBottom: 12 }}>
+              <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>📈 Przychód z projektów (6 mies.)</div>
+              <div style={{ display: "flex", alignItems: "flex-end", gap: 8, height: 74 }}>
+                {months.map((m) => (
+                  <div key={m.label} style={{ flex: 1, textAlign: "center" }}>
+                    <div style={{ height: `${Math.round((m.revenue / maxMonth) * 56)}px`, background: "var(--oss-accent)", borderRadius: "4px 4px 0 0", opacity: m.revenue ? 0.9 : 0.2 }} />
+                    <div className="muted" style={{ fontSize: 10, marginTop: 3 }}>{m.label.slice(0, 5)}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {filteredProjects.length === 0 ? (
+              <p className="muted" style={{ fontSize: 12.5 }}>Brak projektów dla wybranego filtra. Dodaj pierwszy projekt w panelu po lewej.</p>
+            ) : (
+              <table className="ows-table">
+                <thead>
+                  <tr>
+                    <th>Projekt</th>
+                    <th>Klient</th>
+                    <th>Kwota netto</th>
+                    <th>Koszt</th>
+                    <th>Status</th>
+                    <th>Akcje</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredProjects.map((p) => (
+                    <tr key={p.id}>
+                      <td><b>{p.name}</b></td>
+                      <td className="muted">{p.client || "—"}</td>
+                      <td>{zl(p.amount)}</td>
+                      <td className="muted">{p.cost ? zl(p.cost) : "—"}</td>
+                      <td>
+                        <select value={p.status} onChange={(e) => void setStatus(p.id, e.target.value as FinanceStatus)} style={{ fontSize: 11.5 }}>
+                          {FINANCE_STATUSES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+                        </select>
+                      </td>
+                      <td>
+                        <button type="button" className="chip" onClick={() => remove(p.id)} title="Usuń">✕</button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </WorkspaceLayout>
+        </div>
+        <div className="panel-foot"><button type="button" className="btn" onClick={onClose}>Zamknij</button></div>
       </div>
     </div>
   );

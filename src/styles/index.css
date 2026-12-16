@@ -9204,3 +9204,241 @@ body.theme-light .ows-drawer {
     display: none;
   }
 }
+
+/* Subtelny ciemny pasek przewijania dla zwężonego paska bocznego CommandRail oraz paneli WorkspaceLayout */
+.cmd-rail-scroll,
+.ows-main,
+.ows-pane {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(120, 150, 185, 0.24) transparent;
+}
+.cmd-rail-scroll::-webkit-scrollbar,
+.ows-main::-webkit-scrollbar,
+.ows-pane::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+.cmd-rail-scroll::-webkit-scrollbar-track,
+.ows-main::-webkit-scrollbar-track,
+.ows-pane::-webkit-scrollbar-track {
+  background: transparent;
+}
+.cmd-rail-scroll::-webkit-scrollbar-thumb,
+.ows-main::-webkit-scrollbar-thumb,
+.ows-pane::-webkit-scrollbar-thumb {
+  background: rgba(120, 150, 185, 0.24);
+  border-radius: 4px;
+}
+
+/* Hostowanie pełnowymiarowego WorkspaceLayout wewnątrz .panel.ows-hosted (bez podwójnego nagłówka/stopki) */
+body.ows-shell .panel.ows-hosted > .panel-head,
+body.ows-shell .panel.ows-hosted > .panel-foot {
+  display: none;
+}
+body.ows-shell .panel.ows-hosted > .panel-body {
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+body.ows-shell .panel.ows-hosted > .panel-body > .ows-root {
+  border: none;
+  border-radius: 0;
+  flex: 1 1 auto;
+}
+
+.ows-close-btn:hover {
+  border-color: var(--oss-danger);
+  color: var(--oss-danger);
+}
+
+/* Wspólne klasy użytkowe Obsidian Sovereign Studio 2.0 (dla P2–P6) */
+.ows-step-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.ows-step-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: var(--oss-radius-sm);
+  border: 1px solid var(--oss-line);
+  background: var(--oss-surface);
+  color: var(--oss-text-dim);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.ows-step-pill.is-active {
+  border-color: var(--oss-accent);
+  background: var(--oss-accent-dim);
+  color: var(--oss-accent);
+  font-weight: 600;
+}
+.ows-step-pill.is-done {
+  border-color: rgba(34, 211, 168, 0.45);
+  color: var(--oss-text);
+}
+
+.ows-canvas-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 360px;
+  padding: var(--oss-sp-3);
+  background: var(--oss-bg-2);
+  border: 1px solid var(--oss-line);
+  border-radius: var(--oss-radius-md);
+  overflow: auto;
+}
+
+.ows-inspector-group {
+  border: 1px solid var(--oss-line);
+  border-radius: var(--oss-radius-sm);
+  background: var(--oss-bg-1);
+  padding: var(--oss-sp-2) var(--oss-sp-3);
+  margin-bottom: var(--oss-sp-2);
+}
+.ows-inspector-group > summary {
+  cursor: pointer;
+  font-size: var(--oss-fs-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--oss-accent);
+}
+
+.ows-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+  gap: var(--oss-sp-2);
+  margin-bottom: var(--oss-sp-3);
+}
+.ows-kpi-box {
+  padding: var(--oss-sp-2) var(--oss-sp-3);
+  border: 1px solid var(--oss-line);
+  border-radius: var(--oss-radius-sm);
+  background: var(--oss-surface);
+  min-width: 0;
+}
+.ows-kpi-box-label {
+  font-size: 11px;
+  color: var(--oss-text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ows-kpi-box-val {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--oss-text);
+  margin-top: 2px;
+}
+
+.ows-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--oss-fs-xs);
+}
+.ows-table th,
+.ows-table td {
+  text-align: left;
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--oss-line);
+  vertical-align: top;
+}
+.ows-table th {
+  color: var(--oss-text-dim);
+  font-weight: 600;
+  background: var(--oss-bg-2);
+  position: sticky;
+  top: 0;
+}
+.ows-table tr:hover td {
+  background: rgba(56, 212, 232, 0.04);
+}
+
+.ows-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  border: 1px solid var(--oss-line);
+  background: var(--oss-bg-2);
+  color: var(--oss-text-dim);
+}
+.ows-badge.is-ok {
+  border-color: rgba(34, 211, 168, 0.45);
+  color: var(--oss-ok);
+  background: rgba(34, 211, 168, 0.1);
+}
+.ows-badge.is-warn,
+.ows-badge.is-simulated {
+  border-color: rgba(245, 185, 66, 0.55);
+  color: var(--oss-warn);
+  background: rgba(245, 185, 66, 0.12);
+}
+.ows-badge.is-danger {
+  border-color: rgba(255, 107, 122, 0.55);
+  color: var(--oss-danger);
+  background: rgba(255, 107, 122, 0.12);
+}
+.ows-badge.is-accent {
+  border-color: var(--oss-line-strong);
+  color: var(--oss-accent);
+  background: var(--oss-accent-dim);
+}
+
+.ows-dag-box {
+  border: 1px solid var(--oss-line);
+  border-radius: var(--oss-radius-md);
+  background: var(--oss-bg-2);
+  padding: var(--oss-sp-3);
+  overflow-x: auto;
+}
+
+.ows-pane-section-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--oss-text-dim);
+  margin: 0 0 var(--oss-sp-2) 0;
+}
+
+.ows-list-btn {
+  width: 100%;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: var(--oss-radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--oss-text);
+  font-size: var(--oss-fs-xs);
+  cursor: pointer;
+}
+.ows-list-btn:hover {
+  background: var(--oss-bg-2);
+  border-color: var(--oss-line);
+}
+.ows-list-btn.is-selected {
+  background: var(--oss-accent-dim);
+  border-color: var(--oss-line-strong);
+  color: var(--oss-accent);
+}

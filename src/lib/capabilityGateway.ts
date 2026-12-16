@@ -241,6 +241,21 @@ function registerBuiltins(): void {
       return { active: next.active, sessionId: next.sessionId };
     },
   });
+
+  registerAction({
+    id: "web.publishSiteOs",
+    label: "Publikacja projektu w JARVIS Site OS",
+    keywords: ["publikuj", "strona", "site os", "webstudio", "deploy"],
+    risk: "EXTERNAL",
+    requiresApproval: true,
+    run: (input) => {
+      const payload = (input || {}) as { id?: string; name?: string; ready?: boolean };
+      if (payload.ready === false) {
+        throw new Error("Projekt nie przeszedł bramki walidacji jakości — publikacja zablokowana.");
+      }
+      return { queuedForSiteOs: true, projectId: payload.id || "draft", name: payload.name || "Projekt" };
+    },
+  });
 }
 
 registerBuiltins();

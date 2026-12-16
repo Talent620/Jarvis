@@ -43,6 +43,7 @@ import { emptyStateSuggestion } from "../lib/simpleFlow";
 import { setDirty, usePersistentState } from "../lib/workspaceState";
 import AutonomousTasksSection from "./AutonomousTasksSection";
 import WorkspaceLayout from "./workspace/WorkspaceLayout";
+import TaskDagGraph, { type DagGraphNode } from "./workspace/TaskDagGraph";
 
 const STATUS_LABEL: Record<GoalStatus, string> = {
   queued: "w kolejce",
@@ -107,6 +108,8 @@ export default function GoalStatusPanel({ onClose }: { onClose: () => void }) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [draftGoal, setDraftGoal] = usePersistentState("goalStatus", "draftGoal", "");
+  const [selectedGoalId, setSelectedGoalId] = usePersistentState("goalStatus", "selectedGoalId", "");
+  const [selectedStepId, setSelectedStepId] = useState<string>("");
   const [resumeMsg, setResumeMsg] = useState("");
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
@@ -116,10 +119,15 @@ export default function GoalStatusPanel({ onClose }: { onClose: () => void }) {
 
   const load = () => {
     setLoading(true);
-    void loadGoalsNewestFirst().then((g) => {
-      setGoals(g);
-      setLoading(false);
-    });
+    void loadGoalsNewestFirst()
+      .then((g) => {
+        setGoals(g);
+        setLoading(false);
+      })
+      .catch(() => {
+        setGoals([]);
+        setLoading(false);
+      });
     const d = desktop();
     if (d?.monitorCommand) {
       void d
@@ -237,16 +245,58 @@ export default function GoalStatusPanel({ onClose }: { onClose: () => void }) {
     (m) => m.status === "running" || m.status === "queued",
   ).length;
 
+  const selectedGoal = goals.find((g) => g.id === selectedGoalId) || goals[0] || null;
+  const dagNodes: DagGraphNode[] = selectedGoal
+    ? (selectedGoal.plan.steps || []).map((step, idx, arr) => ({
+        id: step.id,
+        title: step.intent,
+        status: selectedGoal.results[step.id]?.state || "DRAFT",
+        role: `Krok ${idx + 1}`,
+        deps: idx > 0 ? [arr[idx - 1].id] : [],
+        evidence: selectedGoal.results[step.id]?.evidence?.message,
+      }))
+    : [];
+  const inspectedDagNode = dagNodes.find((n) => n.id === selectedStepId) || dagNodes[0] || null;
+
+  const leftGoalsPane = (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <p className="ows-pane-section-title">Trwałe cele ({goals.length})</p>
+      {goals.length === 0 ? (
+        <p className="muted" style={{ fontSize: 12 }}>Brak celów. Wpisz nowy cel w centrum.</p>
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          {goals.map((g) => (
+            <button
+              key={g.id}
+              type="button"
+              className={`ows-list-btn${selectedGoal?.id === g.id ? " is-selected" : ""}`}
+              onClick={() => {
+                setSelectedGoalId(g.id);
+                setSelectedStepId("");
+              }}
+            >
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{g.goal}</span>
+              <span className="ows-badge">{STATUS_LABEL[g.status]}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {missions.length > 0 && (
+        <div>
+          <p className="ows-pane-section-title" style={{ marginTop: 8 }}>Kolejka misji ({missions.length})</p>
+          {missions.map((m) => (
+            <div key={m.id} className="muted" style={{ fontSize: 11.5, padding: "4px 0" }}>
+              • {m.title} ({m.status})
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <div className="sheet" onClick={onClose}>
-      <div
-        {...dialogTrap}
-        className="panel panel-wide"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Cele prowadzone przez JARVIS"
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div {...dialogTrap} className="panel panel-wide ows-hosted" role="dialog" aria-modal="true" aria-label="Cele prowadzone przez JARVIS" onClick={(e) => e.stopPropagation()}>
         <div className="panel-head">
           <div className="grabber" />
           <div className="panel-head-row">
@@ -269,11 +319,16 @@ export default function GoalStatusPanel({ onClose }: { onClose: () => void }) {
         <div className="panel-body">
           <WorkspaceLayout
             moduleId="goalStatus"
-            title="Centrum Autonomii"
-            subtitle="Trwałe cele, misje w tle i zadania P4"
+            title="Centrum Autonomii · Task Center"
+            subtitle="Trwałe cele, graf zależności DAG, dowody wykonania i zadania P4"
+            breadcrumbs={["JARVIS", "Autonomia", "Task Center"]}
             saveStatus={draftGoal.trim() ? "dirty" : "saved"}
+            leftLabel="Cele i Kolejka"
             rightLabel="Zadania Live P4"
+            defaultPanes={{ left: 260, right: 340, bottom: 160 }}
+            left={leftGoalsPane}
             right={<AutonomousTasksSection />}
+            onClose={onClose}
           >
           <div className="autonomy-kpi-row">
             <div className="autonomy-kpi-card">
@@ -359,6 +414,33 @@ export default function GoalStatusPanel({ onClose }: { onClose: () => void }) {
             Trwałe cele przeżywają zamknięcie aplikacji. Każdy krok ma jawny status dowodowy —
             JARVIS oznacza wynik jako <b>POTWIERDZONE</b> wyłącznie po twardym potwierdzeniu narzędzia.
           </p>
+
+          {selectedGoal && (
+            <section aria-label="Graf zależności DAG i dowody celu" style={{ marginBottom: 14 }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 6 }}>
+                <strong style={{ fontSize: 13 }}>Graf zależności (DAG): {selectedGoal.goal}</strong>
+                <span className="ows-badge is-accent">{STATUS_LABEL[selectedGoal.status]}</span>
+              </div>
+              <TaskDagGraph
+                nodes={dagNodes}
+                selectedId={inspectedDagNode?.id || null}
+                onSelect={setSelectedStepId}
+              />
+              {inspectedDagNode && (
+                <div className="journal-card" style={{ marginTop: 8, padding: "10px 12px" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                    <strong style={{ fontSize: 12.5 }}>
+                      Szczegóły kroku: {inspectedDagNode.title}
+                    </strong>
+                    <span className="ows-badge">{inspectedDagNode.status}</span>
+                  </div>
+                  <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+                    {inspectedDagNode.evidence || "Brak jeszcze zarejestrowanego dowodu wykonania (evidence) dla tego kroku."}
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
 
           {loading && <p className="muted" style={{ fontSize: 12 }}>Wczytuję stan autonomii…</p>}
 

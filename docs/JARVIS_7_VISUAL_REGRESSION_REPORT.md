@@ -34,3 +34,13 @@
 - **Nowe zestawy testów P1 (43 testy, 100% PASS):** `workspaceState.test.ts` (12/12), `workspaceNav.test.ts` (8/8), `capabilityGateway.test.ts` (12/12), `workspaceLayout.test.ts` (6/6), `workspaceShellCss.test.ts` (5/5).
 - **Weryfikacja motywu jasnego (`body.theme-light`) w Electronie:** `PARTIAL` (tokeny i override CSS zweryfikowane testem `workspaceShellCss.test.ts`, bez osobnego zrzutu light-theme w tej bramce).
 - **Uwaga kosmetyczna do kolejnego etapu (P2):** na zrzucie `chat-1366x768.png` pionowy pasek przewijania w zwiniętym `.cmd-rail-scroll` (62 px) ma domyślny jasny styl Chromia; warto zastosować dyskretny cienki scrollbar w P2.
+
+---
+
+## 4. Etap P2 — Przebudowa kluczowych środowisk pracy (`WorkspaceLayout`)
+
+- **Zmierzone zrzuty (`docs/visual/p2/report.json`):** `24` zrzuty (`web`, `forge`, `goalStatus`, `tasks`, `projects`, `growthDay`, `sales`, `finance` w rozmiarach `1920×1080`, `1366×768`, `1280×720`).
+- **Wyniki geometryczne:** `horizontalOverflow: false` (`0/24` przepełnień poziomych), wszystkie przebudowane moduły wypełniają cały obszar roboczy (`1691 × 978 px` na `1920×1080`, `1304 × 698 px` na `1366×768`, `1218 × 650 px` na `1280×720`).
+- **Zweryfikowane zrzuty P2:** `docs/visual/p2/web-1920x1080.png`, `docs/visual/p2/forge-1920x1080.png`, `docs/visual/p2/finance-1920x1080.png`, `docs/visual/p2/web-1366x768.png`.
+- **Poprawki wizualne wdrożone po przeglądzie PNG:** zastosowano cienki ciemny scrollbar również dla `.ows-main` i `.ows-pane` (zlikwidowano jasny pasek Chromium na `1366×768`), oraz rozdzielono przycisk `Puls Dnia` (`splitOpen`) w `visual-snapshots.mjs` od pełnego ekranu `growthDay`.
+- **Testy bramki P2:** `webStudioIde.test.ts` (14/14 PASS), `p2Workspaces.test.ts` (11/11 PASS) oraz strażnicy (`webStudioFlow`, `interactiveSemantics`, `workspaceShellCss`, `horizonCommandCenterAndGalaxy`, `independentAuditSecurityAndBackend`, `ownerUnrestrictedAutonomy`) — łącznie `66/66 PASS`.
