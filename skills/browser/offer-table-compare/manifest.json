@@ -1,0 +1,28 @@
+{
+  "id": "browser-offer-compare",
+  "name": "Porównywarka Ofert WWW (Playwright)",
+  "version": "1.0.0",
+  "domain": "browser",
+  "description": "Otwiera strony w izolowanym Browser Operator, wyciąga tabele cen i parametrów oraz chroni przed prompt injection.",
+  "inputs": [
+    {
+      "name": "url",
+      "type": "string",
+      "required": true,
+      "description": "Docelowy adres HTTP/HTTPS"
+    }
+  ],
+  "requiredTools": [
+    "browser_operator"
+  ],
+  "riskLevel": "EXTERNAL",
+  "dependencies": [
+    "playwright-core"
+  ],
+  "successCriteria": "Wyekstrahowano ustrukturyzowaną tabelę i przefiltrowano HTML przez shieldUntrustedWebContent.",
+  "hardwareSkill": false,
+  "hardwareVerified": false,
+  "changelog": [
+    "1.0.0: Obsługa Accessibility Tree i selektorów semantycznych"
+  ]
+}

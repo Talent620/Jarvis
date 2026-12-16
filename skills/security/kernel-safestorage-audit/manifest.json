@@ -1,0 +1,21 @@
+{
+  "id": "security-kernel-audit",
+  "name": "Audyt Bezpieczeństwa Host & Vault",
+  "version": "1.0.0",
+  "domain": "security",
+  "description": "Kontroluje tryb safeStorage (basic_text vs keyring), parametry jądra (mitigations) oraz dziennik RiskGuard.",
+  "inputs": [],
+  "requiredTools": [
+    "security_status"
+  ],
+  "riskLevel": "READ",
+  "dependencies": [
+    "electron-safeStorage"
+  ],
+  "successCriteria": "Raportuje jawnie stan szyfrowania sekretów oraz parametry /proc/cmdline.",
+  "hardwareSkill": false,
+  "hardwareVerified": false,
+  "changelog": [
+    "1.0.0: Diagnostyka bez modyfikacji bootloadera"
+  ]
+}

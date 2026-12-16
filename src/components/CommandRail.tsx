@@ -18,6 +18,7 @@ import {
   PanelLeftOpen,
   PanelRight,
   Phone,
+  Puzzle,
   Settings,
   ShieldCheck,
   Sparkles,
@@ -362,6 +363,26 @@ export default function CommandRail({
         >
           <Bot size={17} strokeWidth={1.85} aria-hidden="true" />
           {!collapsed && <span className="cmd-rail-label">Agenci DAG</span>}
+        </button>
+
+        <button
+          type="button"
+          className={`cmd-rail-item${activeScreen === "skillsManager" ? " on" : ""}`}
+          onClick={() => onOpenScreen("skillsManager")}
+          title="Skills Manager (13 domen) & MCP"
+        >
+          <Puzzle size={17} strokeWidth={1.85} aria-hidden="true" />
+          {!collapsed && <span className="cmd-rail-label">Skille &amp; MCP</span>}
+        </button>
+
+        <button
+          type="button"
+          className={`cmd-rail-item${activeScreen === "browserOperator" ? " on" : ""}`}
+          onClick={() => onOpenScreen("browserOperator")}
+          title="Browser Operator (Playwright)"
+        >
+          <Globe size={17} strokeWidth={1.85} aria-hidden="true" />
+          {!collapsed && <span className="cmd-rail-label">Browser Op</span>}
         </button>
 
         {!collapsed && <div className="cmd-rail-sec">BIZNES &amp; KREACJA</div>}

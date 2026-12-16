@@ -314,6 +314,8 @@ export const LIVE_VOICE_DESKTOP_TOOLS: ReadonlySet<string> = new Set([
   "impuls_guardian_run",
   "agent_team_run",
   "agent_team_status",
+  "skills_manager",
+  "browser_operator",
 ]);
 
 

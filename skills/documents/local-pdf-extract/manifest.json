@@ -1,0 +1,28 @@
+{
+  "id": "documents-pdf-extract",
+  "name": "Ekstrakcja Dokumentów Lokalnych (PDF/DOCX)",
+  "version": "1.0.0",
+  "domain": "documents",
+  "description": "Wydobywa tekst i metadane z lokalnych dokumentów PDF/Markdown do kontekstu roboczego.",
+  "inputs": [
+    {
+      "name": "filePath",
+      "type": "string",
+      "required": true,
+      "description": "Ścieżka pliku dokumentu"
+    }
+  ],
+  "requiredTools": [
+    "desktop_doc_read"
+  ],
+  "riskLevel": "READ",
+  "dependencies": [
+    "pdfjs-dist"
+  ],
+  "successCriteria": "Zwrócono treść lub komunikat błędu odczytu bez zgadywania.",
+  "hardwareSkill": false,
+  "hardwareVerified": false,
+  "changelog": [
+    "1.0.0: Integracja lokalnego czytnika dokumentów"
+  ]
+}

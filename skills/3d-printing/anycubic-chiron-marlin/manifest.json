@@ -1,0 +1,28 @@
+{
+  "id": "print3d-anycubic-chiron",
+  "name": "Profil Druku 3D: Anycubic Chiron (Marlin)",
+  "version": "1.0.0",
+  "domain": "3d-printing",
+  "description": "Analizuje pliki .gcode (warstwy, filament PLA/PETG, ryzykowne komendy) dla 400x400x450 mm z twardą blokadą ruchu/grzania.",
+  "inputs": [
+    {
+      "name": "gcodeText",
+      "type": "string",
+      "required": true,
+      "description": "Zawartość pliku .gcode do analizy"
+    }
+  ],
+  "requiredTools": [
+    "printer_3d"
+  ],
+  "riskLevel": "SYSTEM",
+  "dependencies": [
+    "printer3dManager"
+  ],
+  "successCriteria": "Przeanalizowano .gcode bez wysłania niezatwierdzonych komend G0/G1/G28/M104/M109/M140/M190.",
+  "hardwareSkill": true,
+  "hardwareVerified": false,
+  "changelog": [
+    "1.0.0: Analizator G-code + bramka zgód ruchu i grzania"
+  ]
+}

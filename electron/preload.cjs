@@ -185,6 +185,7 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   },
   // === BrowserBridge (127.0.0.1:47823 WebExtension parowanie Chrome / Firefox) ===
   browserBridge: (payload = {}) => ipcRenderer.invoke("jarvis:browser-bridge", payload),
+  browserOp: (payload = {}) => ipcRenderer.invoke("jarvis:browser-op", payload || {}),
   // === Trwały harmonogram monitorów i konektorów (goal-service + monitor-connectors) ===
   monitorCommand: (payload = {}) => ipcRenderer.invoke("jarvis:monitor-command", payload),
   monitorConnectors: (payload = {}) => ipcRenderer.invoke("jarvis:monitor-connectors", payload),

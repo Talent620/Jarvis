@@ -1,0 +1,30 @@
+{
+  "id": "linux-pipewire-diag",
+  "name": "Diagnostyka PipeWire & LXQt Audio",
+  "version": "1.0.0",
+  "domain": "linux",
+  "description": "Sprawdza aktywne źródła/ujścia PipeWire (np. Jabra Link 370), profil karty i obciążenie RAM/zram.",
+  "inputs": [
+    {
+      "name": "sinkFilter",
+      "type": "string",
+      "required": false,
+      "description": "Opcjonalny filtr nazwy urządzenia audio"
+    }
+  ],
+  "requiredTools": [
+    "hardware_health",
+    "desktop_diagnose"
+  ],
+  "riskLevel": "READ",
+  "dependencies": [
+    "pactl",
+    "wpctl"
+  ],
+  "successCriteria": "Odczytano co najmniej 1 urządzenie PipeWire oraz stan pamięci RAM.",
+  "hardwareSkill": false,
+  "hardwareVerified": false,
+  "changelog": [
+    "1.0.0: Wersja początkowa pod OptiPlex 7010 / Ubuntu 24.04 LXQt"
+  ]
+}

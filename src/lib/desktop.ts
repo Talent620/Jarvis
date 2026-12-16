@@ -579,6 +579,7 @@ export interface JarvisDesktop {
   onDesktopEvent?(cb: (evt: Record<string, unknown>) => void): () => void;
   missionsLoad?(): Promise<{ ok: boolean; missions?: unknown[]; error?: string }>;
   missionsSave?(missions: unknown[]): Promise<{ ok: boolean; count?: number; error?: string }>;
+  browserOp?(payload: Record<string, unknown>): Promise<Record<string, unknown>>;
 }
 
 export function desktop(): JarvisDesktop | null {

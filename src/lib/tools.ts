@@ -65,6 +65,8 @@ import {
   type ImpulsPaymentStatus,
 } from "./impulsManager";
 import { AGENT_ROLES, executeAgentTeamDag, listAgentTeamRuns } from "./agentTeams";
+import { buildSkillPackage, executeSkill, listSkills } from "./skillsManager";
+import { runDesktopBrowserOp, validateBrowserTargetUrl } from "./browserOperator";
 import { recordToolInvocation } from "./workflowRecorder";
 import { PROVIDER_LIST, PROVIDERS } from "./providers/registry";
 import { primaryKey } from "./keys";
@@ -4611,6 +4613,57 @@ const tools: Tool[] = [
       return latest
         ? `Ostatni DAG: ${latest.goal} · ${latest.status} (${latest.nodes.filter((n) => n.status === "COMPLETED").length}/${latest.nodes.length} kroków).`
         : "Brak aktywnych przebiegów zespołu agentów. Wszystkie 10 ról jest gotowych.";
+    },
+  },
+  {
+    def: {
+      name: "skills_manager",
+      description: "Przeglądaj, buduj (Skill Builder) lub wykonuj umiejętności z 13 domen oraz MCP.",
+      input_schema: obj({
+        action: { type: "string", description: "list | build | run" },
+        skillId: { type: "string" },
+        name: { type: "string" },
+        domain: { type: "string" },
+        description: { type: "string" },
+      }),
+    },
+    run: async ({ action, skillId, name, domain, description }) => {
+      const act = String(action || "list");
+      if (act === "build") {
+        const res = buildSkillPackage({
+          id: String(skillId || name || "custom-skill"),
+          name: String(name || "Nowy Skill"),
+          domain: (String(domain || "automation") as "automation"),
+          description: String(description || "Umiejętność utworzona głosowo/czatem"),
+        });
+        return res.ok ? `Utworzono Skill ${res.manifest?.id} (hardwareVerified=${res.manifest?.hardwareVerified}).` : `Błąd: ${res.error}`;
+      }
+      if (act === "run" && skillId) {
+        const out = await executeSkill(String(skillId), { ctx: { origin: "chat" } });
+        return `[${out.status}] ${out.message}`;
+      }
+      const all = listSkills();
+      return `Zainstalowane Skille (${all.length}): ${all.map((s) => `${s.manifest.id}[${s.manifest.domain}]`).join(", ")}`;
+    },
+  },
+  {
+    def: {
+      name: "browser_operator",
+      description: "Steruj izolowaną przeglądarką Playwright (karty, Accessibility Tree, ekstrakcja tabel, zrzut).",
+      input_schema: obj({
+        action: { type: "string", description: "openTab | listTabs | getAccessibilityTree | extractTables | captureScreenshot" },
+        url: { type: "string" },
+        tabId: { type: "string" },
+      }),
+    },
+    run: async ({ action, url, tabId }) => {
+      const act = String(action || "listTabs");
+      if ((act === "openTab" || act === "navigateTab") && url) {
+        const v = validateBrowserTargetUrl(String(url));
+        if (!v.ok) return v.reason || "Nieprawidłowy URL";
+      }
+      const res = await runDesktopBrowserOp({ action: act, url, tabId });
+      return JSON.stringify(res).slice(0, 3000);
     },
   },
 ];

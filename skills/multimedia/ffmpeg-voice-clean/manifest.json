@@ -1,0 +1,28 @@
+{
+  "id": "multimedia-voice-clean",
+  "name": "Optymalizacja Audio i Mediów",
+  "version": "1.0.0",
+  "domain": "multimedia",
+  "description": "Przygotowuje parametry konwersji i normalizacji nagrań głosowych dla PipeWire/ffmpeg.",
+  "inputs": [
+    {
+      "name": "inputFile",
+      "type": "string",
+      "required": true,
+      "description": "Plik wejściowy audio/wideo"
+    }
+  ],
+  "requiredTools": [
+    "desktop_media_convert"
+  ],
+  "riskLevel": "LOCAL_REVERSIBLE",
+  "dependencies": [
+    "ffmpeg"
+  ],
+  "successCriteria": "Wygenerowano plik wynikowy w osobnym katalogu bez nadpisywania oryginału.",
+  "hardwareSkill": false,
+  "hardwareVerified": false,
+  "changelog": [
+    "1.0.0: Bezpieczna konwersja mediów"
+  ]
+}

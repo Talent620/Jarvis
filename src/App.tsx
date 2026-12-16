@@ -117,6 +117,8 @@ const SentBox = lazy(() => import("./components/SentBox"));
 const MarketingWorkspace = lazy(() => import("./components/MarketingWorkspace"));
 const ImpulsCenter = lazy(() => import("./components/ImpulsCenter"));
 const AgentWorkspace = lazy(() => import("./components/AgentWorkspace"));
+const SkillsManagerWorkspace = lazy(() => import("./components/SkillsManagerWorkspace"));
+const BrowserOperatorWorkspace = lazy(() => import("./components/BrowserOperatorWorkspace"));
 const MailCompose = lazy(() => import("./components/MailCompose"));
 const FAQ = lazy(() => import("./components/FAQ"));
 const WebStudio = lazy(() => import("./components/WebStudio"));
@@ -406,6 +408,8 @@ export default function App() {
   const showIntegrations = route.screen === "integrations"; const setShowIntegrations = screenSetter("integrations");
   const showImpuls = route.screen === "impuls"; const setShowImpuls = screenSetter("impuls");
   const showAgentWorkspace = route.screen === "agentWorkspace"; const setShowAgentWorkspace = screenSetter("agentWorkspace");
+  const showSkillsManager = route.screen === "skillsManager"; const setShowSkillsManager = screenSetter("skillsManager");
+  const showBrowserOperator = route.screen === "browserOperator"; const setShowBrowserOperator = screenSetter("browserOperator");
   const [mailPreset, setMailPreset] = useState<{ to: string; subject: string; body: string } | null>(null);
   const [avatarMode, setAvatarMode] = useState<"orb" | "hologram">(() => {
     try { return localStorage.getItem("jarvis.avatar.mode") === "hologram" ? "hologram" : "orb"; } catch { return "orb"; }
@@ -4419,6 +4423,16 @@ export default function App() {
       {showAgentWorkspace && (
         <ScreenBoundary name="Agent Workspace" onBack={() => setShowAgentWorkspace(false)}>
           <AgentWorkspace onClose={() => setShowAgentWorkspace(false)} />
+        </ScreenBoundary>
+      )}
+      {showSkillsManager && (
+        <ScreenBoundary name="Skills Manager" onBack={() => setShowSkillsManager(false)}>
+          <SkillsManagerWorkspace onClose={() => setShowSkillsManager(false)} />
+        </ScreenBoundary>
+      )}
+      {showBrowserOperator && (
+        <ScreenBoundary name="Browser Operator" onBack={() => setShowBrowserOperator(false)}>
+          <BrowserOperatorWorkspace onClose={() => setShowBrowserOperator(false)} />
         </ScreenBoundary>
       )}
       {showFinance && (

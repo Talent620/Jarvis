@@ -461,6 +461,8 @@ const RISK: Record<string, Risk> = {
   discover_domain_tools: "read",
   agent_team_run: "write",
   agent_team_status: "read",
+  skills_manager: "write",
+  browser_operator: "outbound",
 };
 
 /** Czy narzędzie ma JAWNĄ klasyfikację ryzyka (a nie tylko fail-safe outbound)? */

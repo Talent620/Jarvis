@@ -287,6 +287,15 @@ function registerBuiltins(): void {
       return { cancelled: cancelAgentTeamRun(String(payload.runId || "")) };
     },
   });
+
+  registerAction({
+    id: "browser.sensitiveAction",
+    label: "Wrażliwa akcja przeglądarkowa (płatność / publikacja)",
+    keywords: ["przegladarka", "platnosc", "zakup", "publikacja"],
+    risk: "FINANCIAL",
+    requiresApproval: true,
+    run: (input) => ({ allowed: true, payload: input }),
+  });
 }
 
 registerBuiltins();

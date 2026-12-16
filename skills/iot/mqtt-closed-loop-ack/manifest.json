@@ -1,0 +1,28 @@
+{
+  "id": "iot-mqtt-closed-loop",
+  "name": "Telemetria i Sterowanie IoT (Closed-Loop ACK)",
+  "version": "1.0.0",
+  "domain": "iot",
+  "description": "Komunikuje się z ESP32 / MQTT / HTTP z wymogiem zwrotnego potwierdzenia stanu STATE ACK oraz trybem SIMULATED.",
+  "inputs": [
+    {
+      "name": "deviceId",
+      "type": "string",
+      "required": true,
+      "description": "ID urządzenia warsztatowego"
+    }
+  ],
+  "requiredTools": [
+    "iot_hub"
+  ],
+  "riskLevel": "SYSTEM",
+  "dependencies": [
+    "iotHub"
+  ],
+  "successCriteria": "Stan wykonawczy potwierdzony wyłącznie po otrzymaniu STATE ACK lub zgłoszono timeout.",
+  "hardwareSkill": true,
+  "hardwareVerified": false,
+  "changelog": [
+    "1.0.0: Wymóg Closed-Loop ACK + oznaczanie SIMULATED"
+  ]
+}

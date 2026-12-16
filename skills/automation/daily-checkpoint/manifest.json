@@ -1,0 +1,22 @@
+{
+  "id": "automation-daily-checkpoint",
+  "name": "Checkpoint Zadań Autonomicznych",
+  "version": "1.0.0",
+  "domain": "automation",
+  "description": "Zapisuje podsumowanie aktywnych celów i zadań P4 oraz sprawdza kolejki DAG.",
+  "inputs": [],
+  "requiredTools": [
+    "task_status",
+    "agent_team_status"
+  ],
+  "riskLevel": "LOCAL_REVERSIBLE",
+  "dependencies": [
+    "autonomousTasks"
+  ],
+  "successCriteria": "Zweryfikowano stany zadań i wypisano oczekujące akceptacje.",
+  "hardwareSkill": false,
+  "hardwareVerified": false,
+  "changelog": [
+    "1.0.0: Synchronizacja stanu Task Center"
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "id": "workshop-inventory-check",
+  "name": "Kontrola Magazynu Części Warsztatowych",
+  "version": "1.0.0",
+  "domain": "workshop",
+  "description": "Sprawdza stany MOSFET-ów, diod, rezystorów i złączy względem wygenerowanego BOM.",
+  "inputs": [
+    {
+      "name": "query",
+      "type": "string",
+      "required": false,
+      "description": "Fraza wyszukiwania elementu"
+    }
+  ],
+  "requiredTools": [
+    "electronic_lab"
+  ],
+  "riskLevel": "READ",
+  "dependencies": [
+    "electronicLab"
+  ],
+  "successCriteria": "Zwrócono listę stanów magazynowych i braki do zamówienia.",
+  "hardwareSkill": false,
+  "hardwareVerified": false,
+  "changelog": [
+    "1.0.0: Wsparcie eksportu CSV i JSON"
+  ]
+}

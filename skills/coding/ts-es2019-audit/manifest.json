@@ -1,0 +1,28 @@
+{
+  "id": "coding-es2019-audit",
+  "name": "Audyt Zgodności ES2019 & TypeScript",
+  "version": "1.0.0",
+  "domain": "coding",
+  "description": "Weryfikuje pliki źródłowe pod kątem lookbehind, replaceAll, at() oraz reguł CSS Horizon.",
+  "inputs": [
+    {
+      "name": "targetPath",
+      "type": "string",
+      "required": false,
+      "description": "Ścieżka katalogu src/"
+    }
+  ],
+  "requiredTools": [
+    "system_files_read"
+  ],
+  "riskLevel": "READ",
+  "dependencies": [
+    "typescript"
+  ],
+  "successCriteria": "Brak niedozwolonych konstrukcji składniowych w skanowanych plikach.",
+  "hardwareSkill": false,
+  "hardwareVerified": false,
+  "changelog": [
+    "1.0.0: Strażnik S9/Chrome 79"
+  ]
+}

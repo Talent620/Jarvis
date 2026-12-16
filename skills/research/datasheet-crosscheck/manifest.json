@@ -1,0 +1,27 @@
+{
+  "id": "research-datasheet-crosscheck",
+  "name": "Weryfikacja Datasheetów i Źródeł",
+  "version": "1.0.0",
+  "domain": "research",
+  "description": "Porównuje noty katalogowe według priorytetu producent -> oficjalna dokumentacja -> dystrybutorzy (Mouser/DigiKey/TME).",
+  "inputs": [
+    {
+      "name": "mpn",
+      "type": "string",
+      "required": true,
+      "description": "Oznaczenie katalogowe układu (MPN)"
+    }
+  ],
+  "requiredTools": [
+    "local_research_agent",
+    "electronic_lab"
+  ],
+  "riskLevel": "READ",
+  "dependencies": [],
+  "successCriteria": "Zapisano MPN, producenta, główne parametry graniczne i poziom zaufania źródła.",
+  "hardwareSkill": false,
+  "hardwareVerified": false,
+  "changelog": [
+    "1.0.0: Hierarchia wiarygodności źródeł technicznych"
+  ]
+}

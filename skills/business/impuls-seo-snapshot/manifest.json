@@ -1,0 +1,29 @@
+{
+  "id": "business-impuls-seo-snapshot",
+  "name": "Audyt BI & SEO ImPULS Akademia",
+  "version": "1.0.0",
+  "domain": "business",
+  "description": "Analizuje 14 produktów ImPULS, zamówienia KSeF, lejek CRM i tworzy raport bez publikacji automatycznych.",
+  "inputs": [
+    {
+      "name": "focusCode",
+      "type": "string",
+      "required": false,
+      "description": "Kod produktu np. IP/14"
+    }
+  ],
+  "requiredTools": [
+    "impuls_bi_report",
+    "impuls_status"
+  ],
+  "riskLevel": "READ",
+  "dependencies": [
+    "impulsManager"
+  ],
+  "successCriteria": "Raport na rzeczywistych danych bez zmian w bazie produkcyjnej ani płatnych reklam.",
+  "hardwareSkill": false,
+  "hardwareVerified": false,
+  "changelog": [
+    "1.0.0: Zgodny z polityką PAUSED / LOCAL_ONLY"
+  ]
+}

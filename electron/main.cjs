@@ -2218,6 +2218,14 @@ if (!gotLock) {
       }
       return getBrowserBridge().command(payload || {});
     });
+    ipcMain.handle("jarvis:browser-op", async (event, payload) => {
+      if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+      try {
+        return await require("./browser-operator.cjs").handleBrowserOpCommand(payload || {});
+      } catch (e) {
+        return { ok: false, error: e?.message || String(e) };
+      }
+    });
     ipcMain.handle("jarvis:monitor-command", async (event, payload) => {
       if (!isTrustedIpc(event)) {
         return { ok: false, error: "err:forbidden" };
@@ -2423,6 +2431,7 @@ if (!gotLock) {
     if (siteOsManager) siteOsManager.close();
     if (forgeManager) forgeManager.close();
     if (liveManager) liveManager.close();
+    try { void require("./browser-operator.cjs").getBrowserOperator().shutdown(); } catch { /* ignore */ }
     if (appTray) { try { appTray.destroy(); } catch { /* ignore */ } appTray = null; }
   });
 }

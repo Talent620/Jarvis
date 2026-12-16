@@ -33,12 +33,12 @@ describe("JARVIS 7.0 — WorkspaceNav (14 obszarów bez luk i duplikatów)", () 
     expect(missing).toEqual([]);
   });
 
-  it("5. niezbudowane obszary (skills, browser, electronics, iot) mają available=false i puste ekrany; agents jest aktywne", () => {
-    const agentsArea = WORKSPACE_AREAS.find((a) => a.id === "agents");
-    expect(agentsArea?.available).toBe(true);
-    expect(agentsArea?.screens).toEqual(["agentWorkspace"]);
+  it("5. niezbudowane obszary (electronics, iot) mają available=false i puste ekrany; agents, skills, browser są aktywne", () => {
+    expect(WORKSPACE_AREAS.find((a) => a.id === "agents")?.available).toBe(true);
+    expect(WORKSPACE_AREAS.find((a) => a.id === "skills")?.screens).toEqual(["skillsManager"]);
+    expect(WORKSPACE_AREAS.find((a) => a.id === "browser")?.screens).toEqual(["browserOperator"]);
 
-    const plannedIds = ["skills", "browser", "electronics", "iot"];
+    const plannedIds = ["electronics", "iot"];
     for (const id of plannedIds) {
       const area = WORKSPACE_AREAS.find((a) => a.id === id);
       expect(area, `Brak obszaru ${id}`).toBeDefined();
@@ -51,7 +51,9 @@ describe("JARVIS 7.0 — WorkspaceNav (14 obszarów bez luk i duplikatów)", () 
     const avail = availableWorkspaceAreas();
     expect(avail.every((a) => a.available)).toBe(true);
     expect(avail.map((a) => a.id)).toContain("agents");
-    expect(avail.map((a) => a.id)).not.toContain("skills");
+    expect(avail.map((a) => a.id)).toContain("skills");
+    expect(avail.map((a) => a.id)).toContain("browser");
+    expect(avail.map((a) => a.id)).not.toContain("electronics");
     expect(avail.map((a) => a.id)).toContain("business");
   });
 

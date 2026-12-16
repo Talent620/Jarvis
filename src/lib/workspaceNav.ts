@@ -57,9 +57,8 @@ export const WORKSPACE_AREAS: WorkspaceAreaDef[] = [
     label: "Skills Manager",
     shortLabel: "Skille",
     icon: "Puzzle",
-    screens: [],
-    available: false,
-    plannedStage: "P4",
+    screens: ["skillsManager"],
+    available: true,
   },
   {
     id: "memory",
@@ -90,9 +89,8 @@ export const WORKSPACE_AREAS: WorkspaceAreaDef[] = [
     label: "Browser Operator",
     shortLabel: "Przeglądarka",
     icon: "Globe",
-    screens: [],
-    available: false,
-    plannedStage: "P4",
+    screens: ["browserOperator"],
+    available: true,
   },
   {
     id: "desktop",

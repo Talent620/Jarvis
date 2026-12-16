@@ -1,0 +1,28 @@
+{
+  "id": "electronics-pwm-mosfet-calc",
+  "name": "Kalkulator Regulatora PWM 12V & MOSFET",
+  "version": "1.0.0",
+  "domain": "electronics",
+  "description": "Oblicza straty przewodzenia i przełączania MOSFET-a, dobiera diodę Schottky i bezpiecznik dla 12 V DC (z blokadą 230 V AC).",
+  "inputs": [
+    {
+      "name": "loadCurrentA",
+      "type": "number",
+      "required": true,
+      "description": "Prąd obciążenia [A]"
+    }
+  ],
+  "requiredTools": [
+    "electronic_lab"
+  ],
+  "riskLevel": "LOCAL_REVERSIBLE",
+  "dependencies": [
+    "electronicLab"
+  ],
+  "successCriteria": "Wyliczono straty mocy w W, BOM oraz ostrzeżenie weryfikacji inżynieryjnej.",
+  "hardwareSkill": false,
+  "hardwareVerified": false,
+  "changelog": [
+    "1.0.0: Obliczenia PWM DC z twardą blokadą 230 V AC"
+  ]
+}
