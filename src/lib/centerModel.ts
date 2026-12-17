@@ -32,7 +32,7 @@ export const CENTER_GROUPS: { title: string; ids: string[] }[] = [
   { title: "🎙 Narzędzia AI", ids: ["translator", "transcribe", "hud", "screen", "studio", "electronicLab", "iotHub"] },
   { title: "🧠 Ja i pamięć", ids: ["galaxy", "soul", "mind", "profile", "memory", "worldBrain"] },
   { title: "⬢ Szef i sterowanie", ids: ["forge", "agentWorkspace", "skillsManager", "browserOperator", "antigravity", "dual-cortex", "boss", "command", "recall", "goal", "goalStatus", "missionControl"] },
-  { title: "⚙️ System, dane i pomoc", ids: ["integrations", "update", "notifications", "status", "guardian", "history", "data", "audit", "costs", "gadgets", "helpfaq", "admin"] },
+  { title: "⚙️ System, dane i pomoc", ids: ["integrations", "portableProfile", "update", "notifications", "status", "guardian", "history", "data", "audit", "costs", "gadgets", "helpfaq", "admin"] },
 ];
 
 /** Pure: wszystkie id z taksonomii (kolejność zachowana). */

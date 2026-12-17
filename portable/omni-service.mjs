@@ -31,6 +31,7 @@ import {
 import { loadProtectedKernelPaths, assertSelfDevPathsAllowed } from "./selfdev/protectedPaths.mjs";
 import { createMissionControl } from "./selfdev/missionControl.mjs";
 import { createMissionWorktree, repairMovedWorktrees, listManagedWorktrees } from "./selfdev/worktreeManager.mjs";
+import { runFastStartAssimilation, runBackgroundDiscovery, listKnownHosts } from "./host/hostAssimilation.mjs";
 
 const START_TIME = Date.now();
 
@@ -302,6 +303,14 @@ export async function createOmniService({
         return missionControl.releases ? missionControl.releases.markBootHealthy() : null;
       case "release.rollback":
         return missionControl.releases ? missionControl.releases.rollbackToPrevious(params) : { ok: false };
+
+      // Staged Host Assimilation (P7)
+      case "host.fastStart":
+        return runFastStartAssimilation({ root, hostId: params.hostId || process.env.JARVIS_HOST_ID, hostnameOverride: params.hostnameOverride });
+      case "host.discover":
+        return runBackgroundDiscovery({ root, hostId: params.hostId || process.env.JARVIS_HOST_ID, checkOllama: params.checkOllama !== false });
+      case "host.listKnown":
+        return listKnownHosts(root);
 
       default: {
         const err = new Error(`Nieznana metoda Omni Service: ${method}`);

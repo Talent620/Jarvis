@@ -149,6 +149,7 @@ export const WORKSPACE_AREAS: WorkspaceAreaDef[] = [
     icon: "ShieldCheck",
     screens: [
       "integrations",
+      "portableProfile",
       "guardian",
       "settings",
       "status",

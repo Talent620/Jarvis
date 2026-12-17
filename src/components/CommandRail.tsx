@@ -12,6 +12,7 @@ import {
   FolderKanban,
   Globe,
   Hammer,
+  HardDrive,
   LayoutGrid,
   MessageSquare,
   Orbit,
@@ -425,6 +426,16 @@ export default function CommandRail({
         >
           <ShieldCheck size={17} strokeWidth={1.85} aria-hidden="true" />
           {!collapsed && <span className="cmd-rail-label">Mission Control</span>}
+        </button>
+
+        <button
+          type="button"
+          className={`cmd-rail-item${activeScreen === "portableProfile" ? " on" : ""}`}
+          onClick={() => onOpenScreen("portableProfile")}
+          title="Portable Profile Center — Profil USB, Asymilacja Hosta i Backup Google Drive"
+        >
+          <HardDrive size={17} strokeWidth={1.85} aria-hidden="true" />
+          {!collapsed && <span className="cmd-rail-label">Profil USB</span>}
         </button>
 
         {!collapsed && <div className="cmd-rail-sec">BIZNES &amp; KREACJA</div>}
