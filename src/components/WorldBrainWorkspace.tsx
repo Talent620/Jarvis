@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, Brain, Database, FileSearch, GitBranch, Lightbulb, RefreshCw, ShieldAlert, Sparkles } from "lucide-react";
 import Modal from "./Modal";
 import WorkspaceLayout from "./workspace/WorkspaceLayout";
-import { desktopApi } from "../lib/desktop";
+import { desktop } from "../lib/desktop";
 import { setDirty, usePersistentState } from "../lib/workspaceState";
 
 type BrainTab = "graph" | "scars" | "vault" | "console";
@@ -53,7 +53,7 @@ interface InsightItem {
 }
 
 async function callOmni<T>(method: string, params: Record<string, unknown> = {}): Promise<{ ok: boolean; result?: T; error?: string }> {
-  const api = desktopApi();
+  const api = desktop();
   if (!api || typeof api.omniCall !== "function") {
     return { ok: false, error: "Brak mostu desktopowego Electron (omniCall)." };
   }

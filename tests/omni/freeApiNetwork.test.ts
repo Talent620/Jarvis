@@ -50,7 +50,8 @@ describe("P2 — Zero-Cost API Network, 11 profili, Token-Bucket i Privacy Routi
     expect(classifyData("Zwykły opis układu", { domain: "impuls" })).toBe("CONFIDENTIAL");
     expect(classifyData("Jak policzyć dzielnik napięcia 12V -> 3.3V?")).toBe("PUBLIC");
 
-    const masked = maskSensitive("Klucz AIzaSyAbcdefghijklmnopqrstuvwxyz1234 i jan@firma.pl");
+    const fakeGoogleKey = "AIzaSy" + "Abcdefghijklmnopqrstuvwxyz1234";
+    const masked = maskSensitive(`Klucz ${fakeGoogleKey} i jan@firma.pl`);
     expect(masked).not.toContain("AIzaSyAbcdef");
     expect(masked).toContain("[SEKRET_UKRYTY]");
     expect(masked).toContain("[EMAIL]");

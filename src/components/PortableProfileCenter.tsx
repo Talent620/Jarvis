@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { CloudUpload, Cpu, HardDrive, RefreshCw, ShieldCheck } from "lucide-react";
 import Modal from "./Modal";
 import WorkspaceLayout from "./workspace/WorkspaceLayout";
-import { desktopApi } from "../lib/desktop";
+import { desktop } from "../lib/desktop";
 import { invokeAction } from "../lib/capabilityGateway";
 import { usePersistentState } from "../lib/workspaceState";
 
@@ -33,7 +33,7 @@ interface KnownHostRecord {
 }
 
 async function callOmni<T>(method: string, params: Record<string, unknown> = {}): Promise<{ ok: boolean; result?: T; error?: string }> {
-  const api = desktopApi();
+  const api = desktop();
   if (!api || typeof api.omniCall !== "function") {
     return { ok: false, error: "Brak mostu desktopowego Electron (omniCall)." };
   }
@@ -89,14 +89,19 @@ export default function PortableProfileCenter({ onClose }: { onClose: () => void
       "Czy zatwierdzasz przygotowanie 4-częściowego backupu (.bundle + .jvault + instrukcja + SHA256SUMS) oraz wysłanie na Google Drive właściciela?",
     );
     if (!approved) return;
+    const capsulePassword = window.prompt("Podaj hasło szyfrowania kapsuły profile.jvault (min. 10 znaków, NIE jest zapisywane w chmurze):", "");
+    if (!capsulePassword || capsulePassword.length < 10) {
+      setBackupMessage("Anulowano: hasło kapsuły musi mieć minimum 10 znaków.");
+      return;
+    }
     setBusy(true);
     try {
       const res = await invokeAction(
         "cloud.backupGoogleDrive",
-        { source: "portableProfileCenter" },
+        { source: "portableProfileCenter", capsulePassword, label: "v3.0" },
         { origin: "ui", approved: true },
       );
-      setBackupMessage(res.message);
+      setBackupMessage(res.message || (res.ok ? "Gotowe." : "Błąd wywołania akcji."));
     } finally {
       setBusy(false);
     }

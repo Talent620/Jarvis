@@ -33,6 +33,7 @@ import { createMissionControl } from "./selfdev/missionControl.mjs";
 import { createMissionWorktree, repairMovedWorktrees, listManagedWorktrees } from "./selfdev/worktreeManager.mjs";
 import { runFastStartAssimilation, runBackgroundDiscovery, listKnownHosts } from "./host/hostAssimilation.mjs";
 import { createQrShowcaseBridge } from "./showcase/qrBridge.mjs";
+import { stageCloudBackupBundle, verifyStagedChecksums } from "./cloud/gdriveBackup.mjs";
 
 const START_TIME = Date.now();
 
@@ -337,6 +338,18 @@ export async function createOmniService({
       case "showcase.stop":
         if (!qrBridge) return { ok: true, alreadyStopped: true };
         return qrBridge.stop();
+
+      // Google Drive Backup Staging (P9)
+      case "cloud.stageBackup":
+        return stageCloudBackupBundle({
+          repoDir: params.repoDir || process.cwd(),
+          portableRoot: root,
+          outDir: params.outDir || path.join(root, "backups", `v3.0-${Date.now()}`),
+          capsulePassword: params.capsulePassword,
+          label: params.label || "v3.0",
+        });
+      case "cloud.verifyStage":
+        return verifyStagedChecksums(params.outDir);
 
       default: {
         const err = new Error(`Nieznana metoda Omni Service: ${method}`);

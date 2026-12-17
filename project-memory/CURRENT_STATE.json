@@ -1,101 +1,26 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-16T23:07:34.909Z",
+  "generatedAt": "2026-12-17T01:27:40.716Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "192413f3e7849b04afe2f00f08b8526ef760df45",
-    "shortCommit": "192413f",
-    "branch": "feat/jarvis7-iteration2-workspace",
+    "commit": "70635b9d0e0b7636329dcbd5069763b72ae8cbd3",
+    "shortCommit": "70635b9",
+    "branch": "feat/jarvis-omni-owner-v3",
     "dirty": true,
     "changes": [
-      "M docs/JARVIS_7_MODULE_DESIGN_CATALOG.md",
-      " M docs/JARVIS_7_VISUAL_REGRESSION_REPORT.md",
-      " M docs/JARVIS_7_WORKSPACE_ARCHITECTURE.md",
-      " M scripts/visual-snapshots.mjs",
-      " M src/components/AgentWorkspace.tsx",
-      " M src/components/GrowthDayPanel.tsx",
-      " M src/components/ImpulsCenter.tsx",
-      "?? docs/JARVIS_7_ITERATION_2_REPORT.md",
-      "?? docs/JARVIS_7_SECURITY_REVIEW.md",
-      "?? docs/visual/after/agentWorkspace-1280x720.png",
-      "?? docs/visual/after/agentWorkspace-1366x768.png",
-      "?? docs/visual/after/agentWorkspace-1600x900.png",
-      "?? docs/visual/after/agentWorkspace-1920x1080.png",
-      "?? docs/visual/after/browserOperator-1280x720.png",
-      "?? docs/visual/after/browserOperator-1366x768.png",
-      "?? docs/visual/after/browserOperator-1600x900.png",
-      "?? docs/visual/after/browserOperator-1920x1080.png",
-      "?? docs/visual/after/chat-1280x720.png",
-      "?? docs/visual/after/chat-1366x768.png",
-      "?? docs/visual/after/chat-1600x900.png",
-      "?? docs/visual/after/chat-1920x1080.png",
-      "?? docs/visual/after/command-center-1280x720.png",
-      "?? docs/visual/after/command-center-1366x768.png",
-      "?? docs/visual/after/command-center-1600x900.png",
-      "?? docs/visual/after/command-center-1920x1080.png",
-      "?? docs/visual/after/electronicLab-1280x720.png",
-      "?? docs/visual/after/electronicLab-1366x768.png",
-      "?? docs/visual/after/electronicLab-1600x900.png",
-      "?? docs/visual/after/electronicLab-1920x1080.png",
-      "?? docs/visual/after/finance-1280x720.png",
-      "?? docs/visual/after/finance-1366x768.png",
-      "?? docs/visual/after/finance-1600x900.png",
-      "?? docs/visual/after/finance-1920x1080.png",
-      "?? docs/visual/after/forge-1280x720.png",
-      "?? docs/visual/after/forge-1366x768.png",
-      "?? docs/visual/after/forge-1600x900.png",
-      "?? docs/visual/after/forge-1920x1080.png",
-      "?? docs/visual/after/goalStatus-1280x720.png",
-      "?? docs/visual/after/goalStatus-1366x768.png",
-      "?? docs/visual/after/goalStatus-1600x900.png",
-      "?? docs/visual/after/goalStatus-1920x1080.png",
-      "?? docs/visual/after/growthDay-1280x720.png",
-      "?? docs/visual/after/growthDay-1366x768.png",
-      "?? docs/visual/after/growthDay-1600x900.png",
-      "?? docs/visual/after/growthDay-1920x1080.png",
-      "?? docs/visual/after/impuls-1280x720.png",
-      "?? docs/visual/after/impuls-1366x768.png",
-      "?? docs/visual/after/impuls-1600x900.png",
-      "?? docs/visual/after/impuls-1920x1080.png",
-      "?? docs/visual/after/integrations-1280x720.png",
-      "?? docs/visual/after/integrations-1366x768.png",
-      "?? docs/visual/after/integrations-1600x900.png",
-      "?? docs/visual/after/integrations-1920x1080.png",
-      "?? docs/visual/after/iotHub-1280x720.png",
-      "?? docs/visual/after/iotHub-1366x768.png",
-      "?? docs/visual/after/iotHub-1600x900.png",
-      "?? docs/visual/after/iotHub-1920x1080.png",
-      "?? docs/visual/after/live-dock-over-module.png",
-      "?? docs/visual/after/projects-1280x720.png",
-      "?? docs/visual/after/projects-1366x768.png",
-      "?? docs/visual/after/projects-1600x900.png",
-      "?? docs/visual/after/projects-1920x1080.png",
-      "?? docs/visual/after/report.json",
-      "?? docs/visual/after/sales-1280x720.png",
-      "?? docs/visual/after/sales-1366x768.png",
-      "?? docs/visual/after/sales-1600x900.png",
-      "?? docs/visual/after/sales-1920x1080.png",
-      "?? docs/visual/after/settings-1280x720.png",
-      "?? docs/visual/after/settings-1366x768.png",
-      "?? docs/visual/after/settings-1600x900.png",
-      "?? docs/visual/after/settings-1920x1080.png",
-      "?? docs/visual/after/skillsManager-1280x720.png",
-      "?? docs/visual/after/skillsManager-1366x768.png",
-      "?? docs/visual/after/skillsManager-1600x900.png",
-      "?? docs/visual/after/skillsManager-1920x1080.png",
-      "?? docs/visual/after/tasks-1280x720.png",
-      "?? docs/visual/after/tasks-1366x768.png",
-      "?? docs/visual/after/tasks-1600x900.png",
-      "?? docs/visual/after/tasks-1920x1080.png",
-      "?? docs/visual/after/web-1280x720.png",
-      "?? docs/visual/after/web-1366x768.png",
-      "?? docs/visual/after/web-1600x900.png",
-      "?? docs/visual/after/web-1920x1080.png",
-      "?? project-memory/events/20261216T230734719Z-antigravity-jarvis7-iter2-p5-p7.json",
-      "?? tests/jarvis7Iteration2Benchmark.test.ts"
+      "M portable/omni-service.mjs",
+      " M src/components/MissionControlWorkspace.tsx",
+      " M src/components/PortableProfileCenter.tsx",
+      " M src/components/ShowcaseWorkspace.tsx",
+      " M src/components/WorldBrainWorkspace.tsx",
+      " M src/lib/omni/showcaseEngine.ts",
+      " M tests/omni/freeApiNetwork.test.ts",
+      "?? docs/JARVIS_OMNI_OWNER_V3_REPORT.md",
+      "?? portable/cloud/gdriveBackup.mjs",
+      "?? tests/portable/cloudBackupStaging.test.ts"
     ],
-    "worktreeFingerprint": "7704ad006d82ebddfef36e5ece86c11f3cbdc9b299dc13ff456301383ad48880"
+    "worktreeFingerprint": "f7f9f3bf0cf39692a1650afe8a61ea55cd9ecfd9829dd7ef2f1ce2729a751e11"
   },
   "repository": {
     "status": "OK",
@@ -117,23 +42,23 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 472
+      "files": 482
     },
     {
       "dir": "src/lib",
-      "files": 403
-    },
-    {
-      "dir": "project-memory",
-      "files": 148
+      "files": 412
     },
     {
       "dir": "docs",
-      "files": 146
+      "files": 224
+    },
+    {
+      "dir": "project-memory",
+      "files": 149
     },
     {
       "dir": "src/components",
-      "files": 114
+      "files": 118
     },
     {
       "dir": "android",
@@ -145,7 +70,7 @@
     },
     {
       "dir": "electron",
-      "files": 37
+      "files": 42
     },
     {
       "dir": "(root)",
@@ -154,6 +79,10 @@
     {
       "dir": "skills",
       "files": 26
+    },
+    {
+      "dir": "portable",
+      "files": 23
     },
     {
       "dir": "ios",
@@ -196,15 +125,15 @@
       "files": 7
     },
     {
+      "dir": "launcher",
+      "files": 7
+    },
+    {
       "dir": "public",
       "files": 6
     },
     {
       "dir": "extension",
-      "files": 5
-    },
-    {
-      "dir": "launcher",
       "files": 5
     },
     {
@@ -668,54 +597,54 @@
   ],
   "recentCommits": [
     {
-      "hash": "192413f",
-      "date": "2026-12-16T23:45:57+01:00",
-      "subject": "feat(iter2-p6): ImPULS Business Intelligence (7 ról BI, 30-dniowy Autopilot) i WorkspaceLayout"
+      "hash": "70635b9",
+      "date": "2026-12-17T02:04:36+01:00",
+      "subject": "feat(omni-p8): Live Showcase Mode (4-aktowy Reality Chain), ghostCursorStep i QR Guest Bridge (R4)"
     },
     {
-      "hash": "a01c9c1",
-      "date": "2026-12-16T23:37:40+01:00",
-      "subject": "feat(iter2-p5): Electronic Lab (Vision, BOM, KiCad/SVG), IoT Hub (STATE ACK, SIMULATED) i 3D Print Manager (Chiron)"
+      "hash": "dce9704",
+      "date": "2026-12-17T02:02:59+01:00",
+      "subject": "feat(omni-p7): Staged Host Assimilation (FAST START <150ms + Discovery) i Portable Profile Center"
     },
     {
-      "hash": "8028d38",
-      "date": "2026-12-16T23:23:06+01:00",
-      "subject": "feat(iter2-p4): Universal Skills Manager (13 domen), adapter MCP i Playwright Browser Operator"
+      "hash": "b05658d",
+      "date": "2026-12-17T02:02:01+01:00",
+      "subject": "feat(omni-p6): Self-Development Engine, przenośne git worktree i Boot Watchdog"
     },
     {
-      "hash": "167c332",
-      "date": "2026-12-16T23:10:29+01:00",
-      "subject": "feat(iter2-p3): platforma Agent Teams DAG (10 ról, A2A), 10 profili Model Routera, Cost Guard i Agent Workspace"
+      "hash": "d3bd6a7",
+      "date": "2026-12-17T02:00:07+01:00",
+      "subject": "feat(omni-p5): Owner Access R0-R4 + CaMeL, Universal Operator (PKCE/Polkit) i generator wodoszczelnych obudów STL"
     },
     {
-      "hash": "7679244",
-      "date": "2026-12-16T23:02:28+01:00",
-      "subject": "feat(iter2-p2): przebudowa Kreatora Stron IDE, Forge, Autonomii DAG, Pulsu Dnia, CRM i Finansów"
+      "hash": "c56321d",
+      "date": "2026-12-17T01:55:42+01:00",
+      "subject": "feat(omni-p4): Kalkulatory eksperckie, Human Core, Jarvis Critic, Split-Brain Voice i Voice Consent"
     },
     {
-      "hash": "61838ba",
-      "date": "2026-12-16T22:39:25+01:00",
-      "subject": "feat(iter2-p1): Global Workspace Shell, Obsidian Sovereign Studio 2.0, WorkspaceStateStore, Capability Gateway"
+      "hash": "7fc0846",
+      "date": "2026-12-17T01:53:03+01:00",
+      "subject": "feat(omni-p3): World Brain (bi-temporalny graf, Pamięć Blizn, Knowledge Vault FTS5+RRF, serwis RPC i UI)"
     },
     {
-      "hash": "0001ec1",
-      "date": "2026-12-16T22:17:19+01:00",
-      "subject": "chore(iter2-p0): audyt modułów, harness zrzutów playwright-core, limit workerów vitest"
+      "hash": "ef969e8",
+      "date": "2026-12-17T01:47:35+01:00",
+      "subject": "feat(omni-p2): przenośny sejf AES-256-GCM, Zero-Context Key Ingestion, kapsuła .jvault i sieć darmowych API"
     },
     {
-      "hash": "93d00e3",
-      "date": "2026-12-16T20:44:04+01:00",
-      "subject": "feat(jarvis7): jednolita konwersacja, Live Dock, zadania autonomiczne P0-P4 i REALTIME_VOICE"
+      "hash": "6325f31",
+      "date": "2026-12-17T01:44:27+01:00",
+      "subject": "feat(omni-p1): Portable USB Core, jarvis://, PortableProfileLease, Single-Writer SQLite i izolacja hosta"
     },
     {
-      "hash": "008483d",
-      "date": "2026-12-16T19:25:59+01:00",
-      "subject": "feat(autonomy,gpu-policy,ui): premium UI, manual GPU wake policy, multi-step reflection engine & local docs/PC skills"
+      "hash": "eb627c4",
+      "date": "2026-12-17T01:15:36+01:00",
+      "subject": "chore(omni-p0): audyt nośnika USB/SQLite, baseline testów, zamrożone kontrakty v3 i lista PROTECTED_KERNEL_PATHS"
     },
     {
-      "hash": "0992cba",
-      "date": "2026-12-16T17:39:02+01:00",
-      "subject": "feat(autonomy+impuls): full LXQt desktop/voice parity & ImPULS Akademia A-Z Command Center"
+      "hash": "88725b6",
+      "date": "2026-12-17T00:07:47+01:00",
+      "subject": "feat(iter2-p7): benchmark 107 scenariuszy, regresja wizualna AFTER, audyt bezpieczeństwa i raport odbioru JARVIS 7.0"
     }
   ],
   "checks": {
@@ -729,7 +658,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita eddd44b, HEAD to 192413f — kod się różni",
+      "reason": "raport z commita eddd44b, HEAD to 70635b9 — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -742,7 +671,7 @@
         "problems": "✖ 1 problem (0 errors, 1 warning)"
       },
       "status": "STALE",
-      "reason": "raport z commita eddd44b, HEAD to 192413f — kod się różni",
+      "reason": "raport z commita eddd44b, HEAD to 70635b9 — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -756,7 +685,7 @@
         "tests": "Tests  3841 passed (3841)"
       },
       "status": "STALE",
-      "reason": "raport z commita eddd44b, HEAD to 192413f — kod się różni",
+      "reason": "raport z commita eddd44b, HEAD to 70635b9 — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -769,7 +698,7 @@
         "built": "built in 22.27s"
       },
       "status": "STALE",
-      "reason": "raport z commita eddd44b, HEAD to 192413f — kod się różni",
+      "reason": "raport z commita eddd44b, HEAD to 70635b9 — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -1125,5 +1054,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "c5070e5159cb9e0cf6b5458f6adce3cae7050dd337711961d1a68ed720a34885"
+  "integrity": "ca165c45d7e231e320a02cc285a5996c898e1524a4fbf821c767cf99feb18535"
 }

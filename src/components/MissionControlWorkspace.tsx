@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AlertOctagon, GitBranch, Play, RefreshCw, RotateCcw, ShieldCheck } from "lucide-react";
 import Modal from "./Modal";
 import WorkspaceLayout from "./workspace/WorkspaceLayout";
-import { desktopApi } from "../lib/desktop";
+import { desktop } from "../lib/desktop";
 import { setDirty, usePersistentState } from "../lib/workspaceState";
 
 interface MissionSummary {
@@ -26,7 +26,7 @@ interface ReleaseState {
 }
 
 async function callOmni<T>(method: string, params: Record<string, unknown> = {}): Promise<{ ok: boolean; result?: T; error?: string }> {
-  const api = desktopApi();
+  const api = desktop();
   if (!api || typeof api.omniCall !== "function") {
     return { ok: false, error: "Brak mostu Electron (omniCall)." };
   }

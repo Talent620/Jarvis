@@ -1,35 +1,35 @@
-<!-- GENERATED: scripts/sync-project-state.mjs · sha256:7aedec470924065b6d89157737b07b696a644055e519e9f237200107eaccbb7f · DO NOT EDIT -->
+<!-- GENERATED: scripts/sync-project-state.mjs · sha256:ccb97300b3351b1c25b2e5a7fd89b68a865d0370c2676c8f8e5543fc5e72d6e9 · DO NOT EDIT -->
 # JARVIS — CURRENT STATE (generowany)
 
-> Wygenerowano 2026-12-16T23:07:34.909Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
+> Wygenerowano 2026-12-17T01:27:40.716Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
 > Statusy: PASS tylko z rzeczywistego uruchomienia dla bieżącego commita i drzewa; brak danych = UNKNOWN.
 
 ## Repozytorium
-- Commit `192413f` na `feat/jarvis7-iteration2-workspace` · zmiany w drzewie (poza project-memory): TAK
+- Commit `70635b9` na `feat/jarvis-omni-owner-v3` · zmiany w drzewie (poza project-memory): TAK
 - Zdalne: origin → github.com (https) · upstream: NONE
 - Projekt: jarvis-ai-assistant@6.3.3 · manifest JARVIS 6.3.3 (30 modułów, 238 narzędzi)
 
 ## Weryfikacja (rzeczywiste uruchomienia)
 | Check | Status | Commit | Kod | Kiedy | Szczegóły |
 |---|---|---|---|---|---|
-| secret-scan | **STALE** | eddd44b | 0 | 2026-12-11T01:16:01.024Z | raport z commita eddd44b, HEAD to 192413f — kod się różni · Skan sekretów: czysto. |
-| lint | **STALE** | eddd44b | 0 | 2026-12-11T01:16:38.160Z | raport z commita eddd44b, HEAD to 192413f — kod się różni · ✖ 1 problem (0 errors, 1 warning) |
-| test | **STALE** | eddd44b | 0 | 2026-12-11T01:26:00.543Z | raport z commita eddd44b, HEAD to 192413f — kod się różni · Test Files  444 passed (444) · Tests  3841 passed (3841) |
-| build | **STALE** | eddd44b | 0 | 2026-12-11T01:17:46.510Z | raport z commita eddd44b, HEAD to 192413f — kod się różni · built in 22.27s |
+| secret-scan | **STALE** | eddd44b | 0 | 2026-12-11T01:16:01.024Z | raport z commita eddd44b, HEAD to 70635b9 — kod się różni · Skan sekretów: czysto. |
+| lint | **STALE** | eddd44b | 0 | 2026-12-11T01:16:38.160Z | raport z commita eddd44b, HEAD to 70635b9 — kod się różni · ✖ 1 problem (0 errors, 1 warning) |
+| test | **STALE** | eddd44b | 0 | 2026-12-11T01:26:00.543Z | raport z commita eddd44b, HEAD to 70635b9 — kod się różni · Test Files  444 passed (444) · Tests  3841 passed (3841) |
+| build | **STALE** | eddd44b | 0 | 2026-12-11T01:17:46.510Z | raport z commita eddd44b, HEAD to 70635b9 — kod się różni · built in 22.27s |
 | apk | **STALE** | eddd44b | — | 2026-12-11T01:15:59.721Z | APK zbudowany z eddd44b, nie z HEAD · v6.3.3-deb-startup-fix · jarvis-apex-v4.apk |
 
 ## Główne moduły (pliki śledzone)
-`tests` 472 · `src/lib` 403 · `project-memory` 148 · `docs` 146 · `src/components` 114 · `android` 65 · `scripts` 44 · `electron` 37 · `(root)` 29 · `skills` 26 · `ios` 15 · `live-voice` 14
+`tests` 482 · `src/lib` 412 · `docs` 224 · `project-memory` 149 · `src/components` 118 · `android` 65 · `scripts` 44 · `electron` 42 · `(root)` 29 · `skills` 26 · `portable` 23 · `ios` 15
 
 ## Workflowy CI
 `android-v2.yml` (workflow_dispatch/push) · `android.yml` (push/workflow_dispatch) · `deploy-modal.yml` (workflow_dispatch) · `ios.yml` (workflow_dispatch/push) · `ollama-exe.yml` (workflow_dispatch/push) · `release.yml` (workflow_dispatch/push) · `sd-exe.yml` (workflow_dispatch/push) · `test.yml` (push/pull_request/workflow_dispatch) · `ubuntu.yml` (workflow_dispatch/pull_request/push) · `windows.yml` (workflow_dispatch/push)
 
 ## Ostatnie commity
-- `192413f` feat(iter2-p6): ImPULS Business Intelligence (7 ról BI, 30-dniowy Autopilot) i WorkspaceLayout
-- `a01c9c1` feat(iter2-p5): Electronic Lab (Vision, BOM, KiCad/SVG), IoT Hub (STATE ACK, SIMULATED) i 3D Print Manager (Ch
-- `8028d38` feat(iter2-p4): Universal Skills Manager (13 domen), adapter MCP i Playwright Browser Operator
-- `167c332` feat(iter2-p3): platforma Agent Teams DAG (10 ról, A2A), 10 profili Model Routera, Cost Guard i Agent Workspac
-- `7679244` feat(iter2-p2): przebudowa Kreatora Stron IDE, Forge, Autonomii DAG, Pulsu Dnia, CRM i Finansów
+- `70635b9` feat(omni-p8): Live Showcase Mode (4-aktowy Reality Chain), ghostCursorStep i QR Guest Bridge (R4)
+- `dce9704` feat(omni-p7): Staged Host Assimilation (FAST START <150ms + Discovery) i Portable Profile Center
+- `b05658d` feat(omni-p6): Self-Development Engine, przenośne git worktree i Boot Watchdog
+- `d3bd6a7` feat(omni-p5): Owner Access R0-R4 + CaMeL, Universal Operator (PKCE/Polkit) i generator wodoszczelnych obudów 
+- `c56321d` feat(omni-p4): Kalkulatory eksperckie, Human Core, Jarvis Critic, Split-Brain Voice i Voice Consent
 
 ## Otwarte sprawy z istniejącej dokumentacji (21)
 - K4. Dodać bootstrap Ubuntu — `docs/JARVIS_REPAIR_PLAN.md:43`

@@ -151,11 +151,12 @@ export async function runShowcaseRealityChain(
     simulateAutoAckDelayMs: input.simulateAutoAck === false ? 0 : 10,
   });
 
+  const hasAck = cmdOut.ackStatus === "CONFIRMED";
   const draft = "[SIMULATED] Akt 4 wykonany: " + cmdOut.message;
   const critic = critiqueResponse({
     draft,
     hardwareActionAttempted: true,
-    hasStateAck: cmdOut.ackReceived,
+    hasStateAck: hasAck,
     isSimulated: true,
   });
 
@@ -165,9 +166,9 @@ export async function runShowcaseRealityChain(
     status: "SIMULATED",
     summary: critic.revisedText,
     evidence: {
-      simulated: true,
-      ackReceived: cmdOut.ackReceived,
-      deviceStatus: cmdOut.status,
+      simulated: cmdOut.simulated,
+      ackReceived: hasAck,
+      deviceStatus: cmdOut.ackStatus,
     },
   };
 

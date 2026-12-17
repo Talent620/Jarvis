@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import { Play, QrCode, ShieldAlert, Sparkles } from "lucide-react";
 import Modal from "./Modal";
 import WorkspaceLayout from "./workspace/WorkspaceLayout";
-import { desktopApi } from "../lib/desktop";
+import { desktop } from "../lib/desktop";
 import { runShowcaseRealityChain, type RealityChainReport } from "../lib/omni/showcaseEngine";
 import { usePersistentState } from "../lib/workspaceState";
 
@@ -24,7 +24,7 @@ export default function ShowcaseWorkspace({ onClose }: { onClose: () => void }) 
   const [busy, setBusy] = useState(false);
 
   const startQrSession = useCallback(async () => {
-    const api = desktopApi();
+    const api = desktop();
     if (!api || typeof api.omniCall !== "function") {
       setBridgeMsg("Tryb lokalny bez mostu Electron: symulacja sesji R4 dostępna poniżej.");
       return;
