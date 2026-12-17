@@ -32,6 +32,8 @@ import { desktop, isDesktop } from "../lib/desktop";
 import { store } from "../lib/store";
 import { toast } from "../lib/toast";
 import type { SettingsTab } from "../lib/settingsModel";
+import { MAX_AUTONOMOUS_SPEND, PROVIDER_CATALOG } from "../lib/omni/freeApiNetwork";
+import type { OmniDesktopStatus, OmniIntegrationItem } from "../lib/desktop";
 
 const ICON_MAP: Record<IntegrationId, typeof Cpu> = {
   colab: Cpu,
@@ -66,6 +68,27 @@ export function IntegrationsHubContent({
   const [busyId, setBusyId] = useState<string>("");
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [pairCode, setPairCode] = useState<string>("");
+  const [omniStatus, setOmniStatus] = useState<OmniDesktopStatus | null>(null);
+  const [omniReg, setOmniReg] = useState<Record<string, OmniIntegrationItem>>({});
+  const [vaultNames, setVaultNames] = useState<string[]>([]);
+  const [showAllApi, setShowAllApi] = useState(false);
+
+  const refreshOmni = useCallback(async () => {
+    const d = desktop();
+    if (!d?.omniStatus) return;
+    try {
+      const [st, reg, sec] = await Promise.all([
+        d.omniStatus(),
+        d.omniIntegrations ? d.omniIntegrations() : Promise.resolve({ ok: false, registry: { v: 1, items: {} } }),
+        d.omniVaultSecrets ? d.omniVaultSecrets() : Promise.resolve({ ok: false, names: [], status: { initialized: false, unlocked: false } }),
+      ]);
+      setOmniStatus(st);
+      setOmniReg(reg.registry?.items || {});
+      setVaultNames(Array.isArray(sec.names) ? sec.names : []);
+    } catch {
+      /* brak mostka desktopowego */
+    }
+  }, []);
 
   const refreshAll = useCallback(async () => {
     setLoading(true);
@@ -90,7 +113,8 @@ export function IntegrationsHubContent({
 
   useEffect(() => {
     void refreshAll();
-  }, [refreshAll]);
+    void refreshOmni();
+  }, [refreshAll, refreshOmni]);
 
   const handlePrimaryAction = async (it: IntegrationSnapshot) => {
     setBusyId(`act:${it.id}`);
@@ -224,6 +248,151 @@ export function IntegrationsHubContent({
           <button type="button" className="chip" onClick={() => setPairCode("")}>Ukryj</button>
         </div>
       )}
+
+      <div className="journal-card" style={{ padding: 12, marginBottom: 14, display: "grid", gap: 10 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <div>
+            <strong>API Provider Center &amp; Przenośny Sejf (limit autonomiczny: ${MAX_AUTONOMOUS_SPEND})</strong>
+            <div className="muted" style={{ fontSize: 12 }}>
+              Tryb: <b>{omniStatus?.mode || (isDesktop() ? "DESKTOP" : "WEB")}</b> · Sejf:{" "}
+              <b>
+                {omniStatus?.vault.unlocked
+                  ? `ODBLOKOWANY (${vaultNames.length} kluczy)`
+                  : omniStatus?.vault.initialized
+                    ? "ZABLOKOWANY"
+                    : "NIEUTWORZONY"}
+              </b>
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="btn primary"
+              style={{ width: "auto", marginTop: 0, minHeight: 44 }}
+              onClick={async () => {
+                const d = desktop();
+                if (!d?.omniVaultIngest) {
+                  toast("Przenośny sejf AES-256-GCM wymaga aplikacji desktopowej.");
+                  return;
+                }
+                const mode = omniStatus?.vault.initialized ? "unlock" : "vault-init";
+                const res = await d.omniVaultIngest({ mode });
+                if (res.ok) toast(mode === "vault-init" ? "Utworzono sejf." : "Sejf odblokowany.");
+                await refreshOmni();
+              }}
+            >
+              {omniStatus?.vault.unlocked ? "Zmień/dodaj w sejfie" : omniStatus?.vault.initialized ? "Odblokuj sejf" : "Utwórz sejf"}
+            </button>
+            <button
+              type="button"
+              className="btn"
+              style={{ width: "auto", marginTop: 0, minHeight: 44 }}
+              onClick={async () => {
+                const d = desktop();
+                if (!d?.omniPanicLock) {
+                  toast("Panic Lock dostępny w aplikacji desktopowej (Ctrl+Shift+K).");
+                  return;
+                }
+                await d.omniPanicLock();
+                toast("PANIC LOCK aktywowany — sejf zamknięty i żądania przerwane.");
+                await refreshOmni();
+              }}
+            >
+              Panic Lock (Ctrl+Shift+K)
+            </button>
+            <button
+              type="button"
+              className="btn"
+              style={{ width: "auto", marginTop: 0, minHeight: 44 }}
+              onClick={() => setShowAllApi((s) => !s)}
+            >
+              {showAllApi ? "Tylko darmowe" : `Pokaż wszystkie (${PROVIDER_CATALOG.length})`}
+            </button>
+          </div>
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 8 }}>
+          {PROVIDER_CATALOG.filter((p) =>
+            showAllApi ? true : p.billing === "FREE" || p.billing === "FREE_LIMITED" || p.billing === "LOCAL" || p.billing === "TRIAL",
+          ).map((p) => {
+            const reg = omniReg[`ai.${p.id}`];
+            const hasKey = vaultNames.indexOf(`api.${p.id}`) >= 0;
+            return (
+              <div key={p.id} className="journal-card" style={{ padding: 8, fontSize: 12, display: "grid", gap: 6 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 4 }}>
+                  <b>{p.label}</b>
+                  <span className={`ows-badge ${p.billing === "PAID_ONLY" || p.billing === "DEPRECATED" ? "is-warn" : "is-accent"}`}>
+                    {p.billing}
+                  </span>
+                </div>
+                <div className="muted" style={{ fontSize: 11.5 }}>
+                  {p.defaultFreeModel || "wymaga wyboru"} · {p.trainsOnFreeData === false ? "bez trenowania" : p.trainsOnFreeData === true ? "trenuje na Free" : "polityka nieznana"}
+                  {hasKey ? " · klucz w sejfie ✓" : ""}
+                  {reg ? ` · ${reg.state}: ${reg.detail}` : ""}
+                </div>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  {p.id !== "ollama" && p.billing !== "DEPRECATED" && (
+                    <button
+                      type="button"
+                      className="chip"
+                      onClick={async () => {
+                        const d = desktop();
+                        if (!d?.omniVaultIngest) {
+                          toast("Zero-Context Key Ingestion działa w aplikacji desktopowej.");
+                          return;
+                        }
+                        const res = await d.omniVaultIngest({
+                          mode: "secret",
+                          secretName: `api.${p.id}`,
+                          title: `Klucz API: ${p.label}`,
+                          label: "Wklej klucz (nie trafi do LLM, logów ani DOM)",
+                        });
+                        if (res.ok) toast(`Zapisano klucz ${p.id} w sejfie.`);
+                        await refreshOmni();
+                      }}
+                    >
+                      Wklej klucz (Zero-Context)
+                    </button>
+                  )}
+                  {p.sourceUrl && p.billing !== "DEPRECATED" && (
+                    <button
+                      type="button"
+                      className="chip"
+                      onClick={async () => {
+                        const d = desktop();
+                        if (d?.omniBlindAuthOpen) {
+                          await d.omniBlindAuthOpen(p.sourceUrl);
+                          toast("Otwarto izolowany portal Blind Auth.");
+                        }
+                      }}
+                    >
+                      Blind Auth Portal
+                    </button>
+                  )}
+                  {p.billing !== "DEPRECATED" && (
+                    <button
+                      type="button"
+                      className="chip"
+                      onClick={async () => {
+                        const d = desktop();
+                        if (!d?.omniProviderTest) {
+                          toast("Test połączenia wymaga aplikacji desktopowej.");
+                          return;
+                        }
+                        const res = await d.omniProviderTest(p.id);
+                        toast(`${p.id}: ${res.item.state} (${res.item.detail})`);
+                        await refreshOmni();
+                      }}
+                    >
+                      Testuj
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
 
       <div className="ihub-grid">
         {items.map((it) => {

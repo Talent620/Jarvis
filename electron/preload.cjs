@@ -223,4 +223,22 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   },
   missionsLoad: () => ipcRenderer.invoke("jarvis:missions-load"),
   missionsSave: (missions) => ipcRenderer.invoke("jarvis:missions-save", missions),
+  // === JARVIS Omni-Owner v3 (sejf, darmowe API, przenośny profil, serwis SQLite) — sekrety nigdy nie wracają tym kanałem ===
+  omniStatus: () => ipcRenderer.invoke("omni:status"),
+  omniCall: (method, params = {}, timeoutMs) => ipcRenderer.invoke("omni:call", { method: String(method || ""), params, timeoutMs }),
+  omniVaultIngest: (opts = {}) => ipcRenderer.invoke("omni:vault-open-ingest", opts || {}),
+  omniVaultLock: () => ipcRenderer.invoke("omni:vault-lock"),
+  omniVaultSecrets: () => ipcRenderer.invoke("omni:vault-secrets"),
+  omniVaultDeleteSecret: (name) => ipcRenderer.invoke("omni:vault-delete-secret", String(name || "")),
+  omniPanicLock: () => ipcRenderer.invoke("omni:panic-lock"),
+  omniBlindAuthOpen: (url) => ipcRenderer.invoke("omni:blind-auth-open", String(url || "")),
+  omniIntegrations: () => ipcRenderer.invoke("omni:integrations"),
+  omniIntegrationSet: (payload) => ipcRenderer.invoke("omni:integration-set", payload || {}),
+  omniProviderTest: (provider) => ipcRenderer.invoke("omni:provider-test", String(provider || "")),
+  omniProviderChat: (payload) => ipcRenderer.invoke("omni:provider-chat", payload || {}),
+  onOmniPanic: (cb) => {
+    const h = (_e, payload) => cb(payload);
+    ipcRenderer.on("omni:panic-locked", h);
+    return () => ipcRenderer.removeListener("omni:panic-locked", h);
+  },
 });

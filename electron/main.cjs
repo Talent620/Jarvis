@@ -4,6 +4,15 @@ if (process.env.JARVIS_USER_DATA_DIR) {
   // Izolowany profil testowy, aby nie kolidować z uruchomioną instancją użytkownika
   app.setPath("userData", process.env.JARVIS_USER_DATA_DIR);
 }
+// JARVIS Omni-Owner v3: przenośny profil na USB — osobne userData + sessionData per host PRZED ready i PRZED blokadą instancji.
+let portableHostInfo = { active: false, reason: "init" };
+try {
+  const portableHost = require("./portable-host.cjs");
+  portableHostInfo = portableHost.applyPortableHostPaths(app);
+  portableHost.maybeApplyPasswordStore(app);
+} catch (e) {
+  portableHostInfo = { active: false, reason: "error", error: String(e && e.message ? e.message : e) };
+}
 const path = require("path");
 const fs = require("fs");
 const { fileURLToPath } = require("url");
@@ -2095,6 +2104,20 @@ if (!gotLock) {
       "fullscreen",
     ]);
     session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(ALLOWED_PERMISSIONS.has(perm)));
+
+    // JARVIS Omni-Owner v3: sejf (Zero-Context Key Ingestion), Panic Lock Ctrl+Shift+K, proxy darmowych API, serwis SQLite.
+    try {
+      require("./omni-bridge.cjs").registerOmniBridge({
+        app,
+        ipcMain,
+        globalShortcut,
+        BrowserWindow,
+        getMainWindow: () => mainWindow,
+        portableHostInfo,
+      });
+    } catch (e) {
+      appendCrashShieldLog("omni-bridge:init", e);
+    }
 
     // Naprawa CORS — wstrzykuj nagłówki, by zapytania do API działały jak w aplikacji
     // mobilnej (Gemini, Claude, Groq, OpenRouter, NVIDIA, GitHub, Tavily, Home Assistant).

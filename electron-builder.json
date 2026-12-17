@@ -6,7 +6,9 @@
   },
   "files": [
     "dist/**/*",
-    "electron/**/*"
+    "electron/**/*",
+    "portable/**/*",
+    "launcher/**/*"
   ],
   "win": {
     "target": "nsis",
@@ -134,5 +136,9 @@
         "context-engine.cjs"
       ]
     }
+  ],
+  "asarUnpack": [
+    "portable/**/*",
+    "launcher/**/*"
   ]
 }

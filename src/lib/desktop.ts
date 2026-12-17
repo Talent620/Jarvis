@@ -580,6 +580,47 @@ export interface JarvisDesktop {
   missionsLoad?(): Promise<{ ok: boolean; missions?: unknown[]; error?: string }>;
   missionsSave?(missions: unknown[]): Promise<{ ok: boolean; count?: number; error?: string }>;
   browserOp?(payload: Record<string, unknown>): Promise<Record<string, unknown>>;
+  // === JARVIS Omni-Owner v3 — sekrety nigdy nie wracają do renderera ===
+  omniStatus?(): Promise<OmniDesktopStatus>;
+  omniCall?(method: string, params?: Record<string, unknown>, timeoutMs?: number): Promise<{ ok: boolean; result?: unknown; error?: string }>;
+  omniVaultIngest?(opts: { mode?: "vault-init" | "unlock" | "secret"; secretName?: string; title?: string; label?: string }): Promise<{ ok: boolean; cancelled?: boolean; error?: string; secretName?: string; unlocked?: boolean; initialized?: boolean }>;
+  omniVaultLock?(): Promise<{ ok: boolean }>;
+  omniVaultSecrets?(): Promise<{ ok: boolean; names: string[]; status: OmniVaultStatus }>;
+  omniVaultDeleteSecret?(name: string): Promise<{ ok: boolean }>;
+  omniPanicLock?(): Promise<{ ok: boolean; at: string }>;
+  omniBlindAuthOpen?(url: string): Promise<{ ok: boolean; origin?: string; error?: string }>;
+  omniIntegrations?(): Promise<{ ok: boolean; registry: { v: number; items: Record<string, OmniIntegrationItem> } }>;
+  omniIntegrationSet?(payload: { id: string; state: OmniIntegrationState; detail?: string }): Promise<{ ok: boolean; item: OmniIntegrationItem }>;
+  omniProviderTest?(provider: string): Promise<{ ok: boolean; item: OmniIntegrationItem }>;
+  omniProviderChat?(payload: { provider: string; model: string; messages: { role: string; content: string }[]; maxTokens?: number; temperature?: number; origin?: "autonomous" | "owner-explicit" }): Promise<{ ok: boolean; status?: number; rate?: Record<string, string>; body?: string; error?: string }>;
+  onOmniPanic?(cb: (payload: { at: string; source: string }) => void): () => void;
+}
+
+export type OmniIntegrationState = "CONNECTED" | "NEEDS_AUTHORIZATION" | "NEEDS_CONFIGURATION" | "LOCKED" | "UNAVAILABLE" | "ERROR";
+export interface OmniIntegrationItem {
+  id: string;
+  state: OmniIntegrationState;
+  detail: string;
+  checkedAt: string;
+  hostId: string;
+}
+export interface OmniVaultStatus {
+  initialized: boolean;
+  unlocked: boolean;
+  secretCount?: number;
+  error?: string;
+  [k: string]: unknown;
+}
+export interface OmniDesktopStatus {
+  mode: "PORTABLE_USB" | "LOCAL_FALLBACK";
+  root: string;
+  hostId: string;
+  hostname: string;
+  portable: Record<string, unknown>;
+  vault: OmniVaultStatus;
+  service: { running: boolean; lastError: string; restarts: number };
+  lastPanicAt: string | null;
+  providers: { id: string; billing: string }[];
 }
 
 export function desktop(): JarvisDesktop | null {

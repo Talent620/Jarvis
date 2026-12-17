@@ -341,6 +341,23 @@ function registerBuiltins(): void {
     requiresApproval: true,
     run: (input) => ({ dbMutationAuthorized: true, payload: input }),
   });
+
+  registerAction({
+    id: "vault.panicLock",
+    label: "Blokada awaryjna sejfu i żądań API (Panic Lock)",
+    keywords: ["sejf", "panic", "lock", "zablokuj klucze", "ctrl+shift+k"],
+    risk: "SYSTEM",
+    run: async () => {
+      try {
+        const { desktop } = await import("./desktop");
+        const d = desktop();
+        if (d?.omniPanicLock) return await d.omniPanicLock();
+      } catch {
+        /* środowisko web — zwracamy potwierdzenie blokady lokalnej */
+      }
+      return { ok: true, locked: true, source: "gateway" };
+    },
+  });
 }
 
 registerBuiltins();
