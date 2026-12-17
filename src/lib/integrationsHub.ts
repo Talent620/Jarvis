@@ -10,6 +10,7 @@ import { hasColabApiCredentials } from "./colabAutoLauncher";
 import { getModalStatus, isModalServerlessUrl } from "./modalControl";
 import { findOllamaServer } from "./privateMode";
 import { fetchTimeout } from "./http";
+import { getHydratedEnvKeys } from "./credentialVault";
 
 export type IntegrationId =
   | "colab"
@@ -154,22 +155,30 @@ export async function probeIntegration(id: IntegrationId): Promise<IntegrationSn
 
   if (id === "cloud") {
     const activeKeys = PROVIDER_LIST.filter(
-      (p) => p.id !== "modal" && p.id !== "ollama" && p.id !== "webllm" && Boolean((s.keys?.[p.id] || "").trim()),
+      (p) =>
+        p.id !== "modal" &&
+        p.id !== "ollama" &&
+        p.id !== "webllm" &&
+        (Boolean((s.keys?.[p.id] || "").trim()) || getHydratedEnvKeys(p.id).length > 0),
     );
-    const state: IntegrationState = activeKeys.length > 0 ? "online" : "unconfigured";
+    const zeroKeyActive = Boolean(s.zeroKeyCloudEnabled);
+    const state: IntegrationState = activeKeys.length > 0 || zeroKeyActive ? "online" : "unconfigured";
     return {
       id,
-      title: "AI Chmurowe (Gemini / Groq / Claude / OpenRouter)",
-      subtitle: "Darmowe klucze bez karty lub flagowe modele komercyjne",
+      title: "AI Chmurowe (Gemini / Groq / OpenRouter / Zero-Key)",
+      subtitle: "Darmowe klucze bez karty lub darmowa chmura Zero-Key (0 zł)",
       state,
       stateLabel: STATE_LABELS[state],
       userVerdict:
         activeKeys.length > 0
           ? `Skonfigurowano ${activeKeys.length} dostawców: ${activeKeys.map((p) => p.label.split("(")[0].trim()).join(", ")}.`
-          : "Dodaj darmowy klucz Gemini lub Groq (zajmuje 30 sekund, bez karty płatniczej).",
+          : zeroKeyActive
+            ? "Darmowa Chmura Zero-Key aktywna (0 zł, bez karty) — opcjonalnie dodaj darmowy klucz Gemini/Groq/OpenRouter dla wyższych limitów."
+            : "Dodaj darmowy klucz Gemini lub Groq (zajmuje 30 sekund, bez karty płatniczej).",
       technicalReport: [
         `Aktywny wybór dostawcy: ${s.provider || "auto"}`,
         `Aktywne klucze: ${activeKeys.map((k) => k.id).join(", ") || "brak"}`,
+        `Chmura Zero-Key (0 zł): ${zeroKeyActive ? "WŁ" : "WYŁ"}`,
         `WebLLM w przeglądarce: ${s.webllmEnabled ? "WŁ" : "WYŁ"}`,
       ],
     };

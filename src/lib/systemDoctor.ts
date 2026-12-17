@@ -28,6 +28,8 @@ import {
   refreshColabZeroTouchDiscovery,
 } from "./colabZeroTouchDiscovery";
 import { computeAutopilotBadge } from "./autopilotStatus";
+import { isDesktop } from "./desktop";
+import { MCP_CATALOG_PRESETS } from "./mcpCatalog";
 
 export interface SystemDoctorReport {
   ok: boolean;
@@ -142,6 +144,34 @@ export async function runSystemDoctor(opts: {
     if (cfg.ollamaUrl && !store.settings.ollamaUrl?.trim()) {
       store.setSettings({ ollamaUrl: cfg.ollamaUrl });
       healedActions.push(`Ustawiono OLLAMA_URL z .env (${cfg.ollamaUrl})`);
+    }
+    if (isDesktop() && !opts.envOverride && typeof localStorage !== "undefined") {
+      try {
+        if (!localStorage.getItem("jarvis.freeIntegrationsBootstrap.v1")) {
+          const cur = store.settings;
+          const patch: Partial<typeof cur> = {};
+          if (!cur.zeroKeyCloudEnabled && !cur.onDeviceOnly) {
+            patch.zeroKeyCloudEnabled = true;
+          }
+          if (!String(cur.siteOsUrl || "").trim()) {
+            patch.siteOsUrl = "http://127.0.0.1:3210";
+          }
+          if (!String(cur.liveVoiceUrl || "").trim()) {
+            patch.liveVoiceUrl = "http://127.0.0.1:3230";
+          }
+          const rawMcp = String(cur.mcpServers || "").trim();
+          if (!rawMcp || rawMcp === "[]") {
+            patch.mcpServers = JSON.stringify(MCP_CATALOG_PRESETS.map((p) => p.config), null, 2);
+          }
+          if (Object.keys(patch).length > 0) {
+            store.setSettings(patch);
+            healedActions.push("Aktywowano darmowe integracje lokalne i Zero-Key (0 zł)");
+          }
+          localStorage.setItem("jarvis.freeIntegrationsBootstrap.v1", "1");
+        }
+      } catch {
+        /* ignoruj brak localStorage */
+      }
     }
     startSilentTokenRefresher(60_000);
     // Nieblokujący przegląd tokenów bliskich wygaśnięcia

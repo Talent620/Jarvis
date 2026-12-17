@@ -9,8 +9,9 @@ import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
 
 // `node:sqlite` ładujemy przez process.getBuiltinModule — odporne na bundlery/transformery,
-// które obcinają prefiks `node:` (moduł istnieje wyłącznie z prefiksem).
-const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
+// oraz bezpieczne wewnątrz Electrona (Node 20), gdzie `node:sqlite` nie istnieje.
+const sqliteBuiltin = typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("node:sqlite") : null;
+const DatabaseSync = sqliteBuiltin ? sqliteBuiltin.DatabaseSync : null;
 
 export const MARKER_FILE = ".jarvis-portable-root";
 export const MARKER_VERSION = 1;
@@ -425,6 +426,7 @@ export function runCapabilityProbe(root) {
       if (second) throw new Error("O_EXCL nie wyklucza");
     });
     results.sqliteWal = tryStep(() => {
+      if (!DatabaseSync) throw new Error("node:sqlite niedostępny w tym runtime");
       const dbFile = path.join(probeDir, "probe.sqlite");
       const db = new DatabaseSync(dbFile);
       try {
