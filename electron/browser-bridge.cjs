@@ -444,6 +444,19 @@ function createBrowserBridgeService({ storageDir, port = DEFAULT_PORT } = {}) {
       const data = await sendExtensionCommand("page.selection");
       return { ok: true, selection: data };
     }
+    if (action === "aether_locate") {
+      const data = await sendExtensionCommand("aether.locate", {
+        query: String(payload.query || ""),
+        ordinalIndex: payload.ordinalIndex ?? null,
+        highlight: payload.highlight !== false,
+        ttlMs: payload.ttlMs || 5000,
+      }, 6000);
+      return { ok: true, data };
+    }
+    if (action === "aether_clear") {
+      const data = await sendExtensionCommand("aether.clearHighlight", {}, 4000);
+      return { ok: true, data };
+    }
     return { ok: false, error: `Nieznana akcja BrowserBridge: ${action}` };
   }
 

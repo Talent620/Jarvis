@@ -75,6 +75,7 @@ const { createTmuxManager } = requireElectronModule("tmux-manager.cjs");
 const { createContextEngine } = requireElectronModule("context-engine.cjs");
 const { createDesktopEventEngine } = requireElectronModule("event-engine.cjs");
 const { createGhostOverlayManager } = requireElectronModule("ghost-overlay.cjs");
+const { createAetherCompanionController } = require("./aether-companion.cjs");
 const { createFoveatedCropper } = requireElectronModule("foveated-crop.cjs");
 const linuxKeyboard = createLinuxKeyboard();
 const { createWorkspaceTools } = require("./workspace-tools.cjs");
@@ -1904,6 +1905,53 @@ function registerDesktopControl() {
   ipcMain.handle("jarvis:desktop-diagnose", (event) => {
     if (!isTrustedIpc(event)) return { ok: false, checks: [], error: "err:forbidden" };
     return desktopDoctor.diagnose();
+  });
+
+  // === AETHER OMNIVERSE: Desktop Companion & 5-Poziomowy Element Locator (bez klikania) ===
+  const aetherCompanion = createAetherCompanionController({
+    ghostOverlay,
+    uiTree,
+    browserBridge: getBrowserBridge(),
+    screen,
+    getActiveWindow: async () => ({ title: await getActiveWinTitle() }),
+    captureScreenBuffer: async () => {
+      if (!desktopCapturer || typeof desktopCapturer.getSources !== "function") return null;
+      const primary = screen.getPrimaryDisplay?.()?.size || { width: 1920, height: 1080 };
+      const scale = Math.min(1, 1280 / Math.max(1, primary.width));
+      const sources = await desktopCapturer.getSources({
+        types: ["screen"],
+        thumbnailSize: { width: Math.round(primary.width * scale), height: Math.round(primary.height * scale) },
+      });
+      const first = Array.isArray(sources) ? sources[0] : null;
+      return first && first.thumbnail ? { buffer: first.thumbnail.toPNG(), scale } : null;
+    },
+  });
+
+  ipcMain.handle("aether:companion-status", (event) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+    return aetherCompanion.status();
+  });
+  ipcMain.handle("aether:companion-set-mode", (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+    const p = payload && typeof payload === "object" ? payload : {};
+    return aetherCompanion.setMode(String(p.mode || "DOCKED"), p);
+  });
+  ipcMain.handle("aether:companion-locate", (event, payload) => {
+    if (!isTrustedIpc(event)) return { found: false, clicked: false, error: "err:forbidden" };
+    const p = payload && typeof payload === "object" ? payload : {};
+    return aetherCompanion.locateAndPoint(String(p.query || ""), p);
+  });
+  ipcMain.handle("aether:companion-clear", (event) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+    return aetherCompanion.clearPointer();
+  });
+  ipcMain.handle("aether:companion-disable", (event) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+    return aetherCompanion.disableAll();
+  });
+  ipcMain.handle("aether:companion-enable", (event) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+    return aetherCompanion.enableAll();
   });
 }
 

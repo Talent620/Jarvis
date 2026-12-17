@@ -287,7 +287,20 @@
               '<span>' + esc(approvalLabel) + '</span>' +
               '<span class="hotkey-hint">Ctrl+Alt+X ukryj</span>' +
             '</div>' +
-          '</div>';
+          '</div>' +
+          (p.companionMode && p.companionMode !== "HIDDEN" && p.companionMode !== "FOCUS"
+            ? (function () {
+                const ax = Number(p.companionAnchor && p.companionAnchor.x) || (vw - 140);
+                const ay = Number(p.companionAnchor && p.companionAnchor.y) || (vh - 150);
+                const formTag = p.companionForm === "CORE" ? "AETHER CORE" : "AETHER SYNTH";
+                return '<svg width="' + vw + '" height="' + vh + '" style="position:fixed;inset:0;pointer-events:none;">' +
+                  '<line x1="' + ax + '" y1="' + (ay - 22) + '" x2="' + x + '" y2="' + y + '" stroke="' + t.accent + '" stroke-width="1.6" stroke-dasharray="5 4" opacity="0.78" />' +
+                  '<circle cx="' + ax + '" cy="' + (ay - 44) + '" r="18" fill="rgba(18,23,34,0.85)" stroke="#b8956a" stroke-width="1.8" />' +
+                  '<rect x="' + (ax - 15) + '" y="' + (ay - 22) + '" width="30" height="40" rx="8" fill="rgba(18,23,34,0.88)" stroke="' + t.accent + '" stroke-width="1.5" />' +
+                  '<text x="' + ax + '" y="' + (ay + 32) + '" text-anchor="middle" fill="#e6edf7" font-size="10" font-weight="600">' + formTag + '</text>' +
+                '</svg>';
+              })()
+            : "");
 
         requestAnimationFrame(function () {
           stage.classList.add("visible");

@@ -5,7 +5,9 @@ export type LocalToolCommand =
   | { name: "add_note"; input: { text: string } }
   | { name: "send_sms"; input: { number: string; body: string } }
   | { name: "make_call"; input: { number: string } }
-  | { name: "forge_capture_fix"; input: { description: string; snapshot: ContextSnapshot } };
+  | { name: "forge_capture_fix"; input: { description: string; snapshot: ContextSnapshot } }
+  | { name: "aether_point_at"; input: { query: string } }
+  | { name: "aether_reality_bridge"; input: { variant?: "valid" | "faulty" } };
 
 function normalizeDirectPhone(raw: string): string {
   const cleaned = raw.replace(/[^\d+]/g, "").replace(/(?!^)\+/g, "");
@@ -15,6 +17,13 @@ function normalizeDirectPhone(raw: string): string {
 
 /** Explicit local commands (0 ms without waiting for LLM; still routed through runTool consent + audit). */
 export function parseLocalToolCommand(text: string): LocalToolCommand | null {
+  if (/^\s*(?:jarvis[, ]+)?zr[oó]bmy\s+to[.!?]*\s*$/i.test(text)) {
+    return { name: "aether_reality_bridge", input: { variant: "valid" } };
+  }
+  const pointMatch = /^\s*(?:jarvis[, ]+)?(?:poka[żz]\s+palcem|wska[żz]\s+palcem)\s+([^]+?)\s*$/i.exec(text);
+  if (pointMatch && pointMatch[1].trim() && pointMatch[1].length <= 240) {
+    return { name: "aether_point_at", input: { query: pointMatch[1].trim() } };
+  }
   const fixMatch =
     /^\s*(?:\/fix\b[:\s-]*|(?:jarvis[, ]+)?(?:zapisz(?:\s+w|\s+do)?\s+do\s+poprawy|zapisz\s+do\s+poprawy|do\s+poprawy)\s*[:\s-]+)([^]+?)\s*$/i.exec(
       text,

@@ -362,7 +362,7 @@ const RISK: Record<string, Risk> = {
   // write
   forget_fact: "write", save_lead: "write",
   // write — lokalny zapis (wymaga zgody, można zapamiętać)
-  forge_capture_fix: "write", add_task: "write", complete_task: "write", add_note: "write", add_reminder: "write",
+  forge_capture_fix: "write", aether_reality_bridge: "write", aether_point_at: "read", add_task: "write", complete_task: "write", add_note: "write", add_reminder: "write",
   add_shopping_item: "write", add_calendar_event: "write", remember_fact: "write",
   create_scene: "write", set_timer: "write", add_tally_item: "write", add_journal_entry: "write",
   create_flashcards: "write",

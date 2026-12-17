@@ -7,6 +7,7 @@ import {
 } from "./systemActions";
 import { answerProjectQuestion, type KnowledgeIndex } from "./projectKnowledge";
 import { captureContextSnapshot, saveCachedFix } from "./contextSnapshotBuffer";
+import { buildRealityBridgePackage, createPwmDemoGraph } from "./aether/technicalSceneGraph";
 import { requestScreen, resolveScreen, SCREENS } from "./navIntent";
 import { invokeAction } from "./capabilityGateway";
 import { financeSummaryText, FINANCE_STATUSES, applyPayment, financeKpis } from "./finance";
@@ -205,6 +206,57 @@ const tools: Tool[] = [
         void d.omniCall("forge.captureFix", { title: saved.title, description: desc, snapshot: snap }).catch(() => {});
       }
       return `Zapisano do poprawy (#${saved.id.slice(-6)}, widok: ${snap.activeView}, błędów: ${snap.recentErrors.length}): ${saved.title}`;
+    },
+  },
+  {
+    def: {
+      name: "aether_point_at",
+      description: "Odnajduje element na ekranie (Firefox / AT-SPI2 / DOM) i wskazuje go palcem przez AetherDesktopCompanion BEZ klikania.",
+      input_schema: obj(
+        {
+          query: str("Opis lub tekst elementu do wskazania, np. 'link Dokumentacja'"),
+          optInVision: { type: "boolean", description: "Opcjonalny lokalny OCR RAM (domyślnie false)" },
+        },
+        ["query"],
+      ),
+    },
+    run: async ({ query, optInVision }) => {
+      const d = desktop() as unknown as {
+        aetherCompanion?: {
+          locateAndPoint: (q: string, opts?: Record<string, unknown>) => Promise<{
+            found: boolean;
+            clicked: boolean;
+            ambiguous?: boolean;
+            level?: number;
+            source?: string;
+            label?: string;
+            reason?: string;
+          }>;
+        };
+      } | null;
+      if (!d?.aetherCompanion?.locateAndPoint) {
+        requestScreen("aether");
+        return `Otwarto AETHER Omniverse (wskazanie „${String(query || "")}” wymaga aplikacji desktopowej z nakładką X11/AT-SPI2).`;
+      }
+      const res = await d.aetherCompanion.locateAndPoint(String(query || ""), { optInVision: optInVision === true });
+      if (!res.found) return `Nie znaleziono elementu „${String(query || "")}”: ${res.reason || "brak danych"}. (clicked=false)`;
+      if (res.ambiguous) return `Znaleziono kilka pasujących elementów dla „${String(query || "")}” — doprecyzuj, który wskazać. (clicked=false)`;
+      return `Wskazano „${res.label || query}” (poziom ${res.level}, źródło: ${res.source}, clicked=${String(res.clicked)}).`;
+    },
+  },
+  {
+    def: {
+      name: "aether_reality_bridge",
+      description: "Komenda Reality Bridge („Zróbmy to”) — deterministycznie generuje z TechnicalSceneGraph: BOM, netlistę połączeń, punkty pomiarowe, testy oraz szkic Mission Control.",
+      input_schema: obj({
+        variant: { type: "string", description: "Opcjonalnie 'valid' lub 'faulty'" },
+      }),
+    },
+    run: ({ variant }) => {
+      const v = String(variant || "") === "faulty" ? "faulty" : "valid";
+      const pkg = buildRealityBridgePackage(createPwmDemoGraph(v));
+      requestScreen("aether");
+      return `Reality Bridge (${pkg.projectTitle}): status=${pkg.validation.status}, BOM=${pkg.bom.length} poz., netlista=${pkg.wiringNetlist.length} połączeń, MissionControl=${pkg.canSubmitToMissionControl ? "READY_FOR_REVIEW" : "BLOCKED_BY_TSG"}.`;
     },
   },
   {

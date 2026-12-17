@@ -241,4 +241,13 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
     ipcRenderer.on("omni:panic-locked", h);
     return () => ipcRenderer.removeListener("omni:panic-locked", h);
   },
+  // === JARVIS AETHER OMNIVERSE: Desktop Companion & Element Locator (ograniczone, typowane IPC) ===
+  aetherCompanion: {
+    status: () => ipcRenderer.invoke("aether:companion-status"),
+    setMode: (mode, opts = {}) => ipcRenderer.invoke("aether:companion-set-mode", { mode: String(mode || "DOCKED"), ...(opts || {}) }),
+    locateAndPoint: (query, opts = {}) => ipcRenderer.invoke("aether:companion-locate", { query: String(query || ""), ...(opts || {}) }),
+    clearPointer: () => ipcRenderer.invoke("aether:companion-clear"),
+    disableAll: () => ipcRenderer.invoke("aether:companion-disable"),
+    enableAll: () => ipcRenderer.invoke("aether:companion-enable"),
+  },
 });

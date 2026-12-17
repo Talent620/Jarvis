@@ -31,6 +31,7 @@ const SalesCrm = lazy(() => import("./components/SalesCrm"));
 const GrowthDayPanel = lazy(() => import("./components/GrowthDayPanel"));
 const GoalStatusPanel = lazy(() => import("./components/GoalStatusPanel"));
 const ForgeWorkspace = lazy(() => import("./components/ForgeWorkspace"));
+const AetherOmniverseWorkspace = lazy(() => import("./components/AetherOmniverseWorkspace"));
 const AntigravityK53Panel = lazy(() => import("./components/AntigravityK53Panel"));
 const DualCortexCockpit = lazy(() => import("./components/DualCortexCockpit"));
 const UpdateModal = lazyWithRetry(() => import("./components/UpdateModal"));
@@ -414,6 +415,7 @@ export default function App() {
   const showCandidates = route.screen === "candidates"; const setShowCandidates = screenSetter("candidates");
   const showGoalStatus = route.screen === "goalStatus"; const setShowGoalStatus = screenSetter("goalStatus");
   const showForge = route.screen === "forge"; const setShowForge = screenSetter("forge");
+  const showAether = route.screen === "aether"; const setShowAether = screenSetter("aether");
   const showAntigravity = route.screen === "antigravity"; const setShowAntigravity = screenSetter("antigravity");
   const showDualCortex = route.screen === "dual-cortex"; const setShowDualCortex = screenSetter("dual-cortex");
   const showUpdate = route.screen === "update"; const setShowUpdate = screenSetter("update");
@@ -680,6 +682,7 @@ export default function App() {
       open("missionControl", "Mission Control — Self-Dev & Watchdog", "🛡", "mission control selfdev watchdog worktree rollback"),
       open("portableProfile", "Portable Profile Center (USB & Cloud)", "💾", "portable profile usb pendrive asymilacja hosta jvault backup google drive"),
       open("showcase", "Live Showcase — 4-Aktowy Pokaz i QR R4", "✨", "showcase pokaz na zywo qr challenge reality chain stl"),
+      open("aether", "JARVIS AETHER Omniverse — Żywa Przestrzeń 3D", "🌌", "aether omniverse synth core human silnik dc mosfet holo companion"),
       open("forge", "Jarvis Forge — autonomiczne programowanie", "⚒", "forge kod programowanie agent repo testy debug naprawa git"),
       open("antigravity", "Antigravity K53 — agent + sterowanie laptopem", "🤖", "antigravity agy k53 asus qemu sterowanie laptopem mcp"),
       open("dual-cortex", "Dual-Cortex — Sterowanie Ubuntu + Telefonem", "📡", "dual cortex ubuntu android wayland at-spi2 pipewire sluchawki bluetooth whatsapp handoff"),
@@ -731,7 +734,7 @@ export default function App() {
           "flow", "soul", "update", "studio", "guardian", "mind", "memory", "profile", "tasks",
           "journal", "web", "money", "bargain", "whereToBuy", "shoppingList", "translator", "transcribe",
           "cards", "content", "ads", "hud", "status", "cloud-control", "command-center", "recall", "data",
-          "wheretobuy", "shoppinglist", "helpfaq", "worldBrain", "missionControl", "portableProfile", "showcase",
+          "wheretobuy", "shoppinglist", "helpfaq", "worldBrain", "missionControl", "portableProfile", "showcase", "aether",
         ]);
         const extra: CommandItem[] = [];
         for (const a of listActions()) {
@@ -4592,6 +4595,11 @@ export default function App() {
       {showForge && (
         <ScreenBoundary name="Jarvis Forge" onBack={() => setShowForge(false)}>
           <ForgeWorkspace onClose={() => setShowForge(false)} />
+        </ScreenBoundary>
+      )}
+      {showAether && (
+        <ScreenBoundary name="JARVIS AETHER Omniverse" onBack={() => setShowAether(false)}>
+          <AetherOmniverseWorkspace onClose={() => setShowAether(false)} />
         </ScreenBoundary>
       )}
       {showAntigravity && (

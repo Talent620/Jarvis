@@ -207,6 +207,21 @@ export default function CommandRail({
 
         <button
           type="button"
+          className={`cmd-rail-item${activeScreen === "aether" ? " on" : ""}`}
+          onClick={() => onOpenScreen("aether")}
+          title="JARVIS AETHER Omniverse — żywa postać SYNTH, światy 3D, TSG & Desktop Companion"
+        >
+          <Sparkles size={17} strokeWidth={1.85} aria-hidden="true" />
+          {!collapsed && (
+            <>
+              <span className="cmd-rail-label">AETHER 3D</span>
+              <span className="cmd-rail-badge is-accent">LIVE</span>
+            </>
+          )}
+        </button>
+
+        <button
+          type="button"
           className={`cmd-rail-item${activeScreen === "galaxy" || (splitOpen && splitTab === "galaxy") ? " on" : ""}`}
           aria-disabled={galaxyGate.locked || undefined}
           style={galaxyGate.locked ? { opacity: 0.45 } : undefined}

@@ -328,6 +328,9 @@ function createGhostOverlayManager(deps = {}) {
       plannedAction: String(payload.plannedAction || "Wskazanie").slice(0, 80),
       approvalStatus: payload.approvalStatus || "preview",
       approvalLabel: payload.approvalLabel || "",
+      companionMode: payload.companionMode || null,
+      companionForm: payload.companionForm || null,
+      companionAnchor: payload.companionAnchor || null,
       ttlMs: Number(payload.ttlMs) > 0 ? Math.min(30000, Number(payload.ttlMs)) : 4500,
     };
 

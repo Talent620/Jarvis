@@ -434,6 +434,80 @@ export async function createOmniService({
           maxOpportunities: params.maxOpportunities,
         });
 
+      // AETHER Omniverse — trwała personalizacja, Gesture DNA i sceny w istniejącym WorldGraph (Etap A5)
+      case "aether.savePreference": {
+        if (params.ownerConsent !== true) {
+          const err = new Error("Zapis preferencji AETHER wymaga świadomej zgody właściciela (ownerConsent: true).");
+          err.code = "CONSENT_REQUIRED";
+          throw err;
+        }
+        await graph.upsertEntity({
+          id: "aether:preferences",
+          kind: "aether_preference",
+          name: "JARVIS AETHER Preferences",
+          attrs: { updatedAt: new Date().toISOString() },
+        });
+        return graph.assert({
+          subject: "aether:preferences",
+          predicate: "active_profile",
+          value: {
+            artDirection: params.artDirection || "ASTRAL_BRONZE_OBSIDIAN",
+            presenceForm: params.presenceForm || "SYNTH",
+            preferredWorld: params.preferredWorld || "THE_PRESENCE_CHAMBER",
+          },
+          tier: 1,
+          sourceRef: "aether-owner-consent",
+        });
+      }
+      case "aether.loadPreferences":
+        return graph.currentFacts("aether:preferences");
+      case "aether.saveGesture": {
+        if (params.ownerConsent !== true) {
+          const err = new Error("Zapis gestu w Gesture DNA wymaga świadomej zgody właściciela (ownerConsent: true).");
+          err.code = "CONSENT_REQUIRED";
+          throw err;
+        }
+        const g = params.gesture || {};
+        const gestureId = String(g.id || `gesture_${Date.now()}`);
+        await graph.upsertEntity({
+          id: "aether:gestures",
+          kind: "aether_gesture_catalog",
+          name: "AETHER Gesture DNA Catalog",
+        });
+        return graph.assert({
+          subject: "aether:gestures",
+          predicate: gestureId,
+          value: g,
+          tier: 1,
+          sourceRef: "aether-gesture-consent",
+        });
+      }
+      case "aether.listGestures":
+        return graph.currentFacts("aether:gestures");
+      case "aether.saveScene": {
+        if (params.ownerConsent !== true) {
+          const err = new Error("Zapis sceny AETHER wymaga świadomej zgody właściciela (ownerConsent: true).");
+          err.code = "CONSENT_REQUIRED";
+          throw err;
+        }
+        const s = params.scene || {};
+        const sceneId = String(s.id || `scene_${Date.now()}`);
+        await graph.upsertEntity({
+          id: "aether:scenes",
+          kind: "aether_scene_catalog",
+          name: "AETHER Scene Blueprints",
+        });
+        return graph.assert({
+          subject: "aether:scenes",
+          predicate: sceneId,
+          value: s,
+          tier: 1,
+          sourceRef: "aether-scene-consent",
+        });
+      }
+      case "aether.listScenes":
+        return graph.currentFacts("aether:scenes");
+
       default: {
         const err = new Error(`Nieznana metoda Omni Service: ${method}`);
         err.code = "METHOD_NOT_FOUND";

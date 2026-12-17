@@ -107,6 +107,19 @@ async function handle(m) {
       const t = await activeTab();
       if (!t) throw new Error("no active tab");
       data = await api.tabs.sendMessage(t.id, { type: m.method });
+    } else if (m.method === "aether.locate" || m.method === "aether.clearHighlight") {
+      const t = await activeTab();
+      if (!t) throw new Error("no active tab");
+      const url = String(t.url || "");
+      if (/^(?:about:|chrome:|moz-extension:|chrome-extension:|view-source:)/i.test(url) || /\.pdf(?:$|\?)/i.test(url)) {
+        data = {
+          found: false,
+          restricted: true,
+          reason: `Ograniczona karta przeglądarki (${safeUrl(url) || url}) — content script niedostępny (użyj AT-SPI2 lub opt-in OCR).`,
+        };
+      } else {
+        data = await api.tabs.sendMessage(t.id, { type: m.method, params: m.params || {} });
+      }
     } else {
       throw new Error("unknown method");
     }

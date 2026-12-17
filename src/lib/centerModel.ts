@@ -31,7 +31,7 @@ export const CENTER_GROUPS: { title: string; ids: string[] }[] = [
   { title: "🛒 Zakupy i okazje", ids: ["bargain", "wheretobuy", "shoppinglist"] },
   { title: "🎙 Narzędzia AI", ids: ["translator", "transcribe", "hud", "screen", "studio", "electronicLab", "iotHub"] },
   { title: "🧠 Ja i pamięć", ids: ["galaxy", "soul", "mind", "profile", "memory", "worldBrain"] },
-  { title: "⬢ Szef i sterowanie", ids: ["forge", "agentWorkspace", "skillsManager", "browserOperator", "antigravity", "dual-cortex", "boss", "command", "recall", "goal", "goalStatus", "missionControl", "showcase"] },
+  { title: "⬢ Szef i sterowanie", ids: ["aether", "forge", "agentWorkspace", "skillsManager", "browserOperator", "antigravity", "dual-cortex", "boss", "command", "recall", "goal", "goalStatus", "missionControl", "showcase"] },
   { title: "⚙️ System, dane i pomoc", ids: ["integrations", "portableProfile", "update", "notifications", "status", "guardian", "history", "data", "audit", "costs", "gadgets", "helpfaq", "admin"] },
 ];
 

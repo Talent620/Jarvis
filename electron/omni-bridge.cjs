@@ -32,7 +32,7 @@ const OMNI_PROVIDER_ENDPOINTS = {
 };
 
 const INTEGRATION_STATES = new Set(["CONNECTED", "NEEDS_AUTHORIZATION", "NEEDS_CONFIGURATION", "LOCKED", "UNAVAILABLE", "ERROR"]);
-const SERVICE_METHOD_RE = /^(status|lease|brain|kv|scars|graph|context|memory|jvault|host|selfdev|mission|release|showcase|insight|inventory|operator|cloud|quota|forge|gaps|opportunity)\.[A-Za-z0-9_.]+$/;
+const SERVICE_METHOD_RE = /^(status|lease|brain|kv|scars|graph|context|memory|jvault|host|selfdev|mission|release|showcase|insight|inventory|operator|cloud|quota|forge|gaps|opportunity|aether)\.[A-Za-z0-9_.]+$/;
 
 function atomicWriteJson(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
