@@ -1,4 +1,17 @@
+/**
+ * Natychmiastowe komendy lokalne (0 ms, bez czekania na LLM; nadal kierowane przez RiskGuard i audyt).
+ * 100% zgodny z ES2019 (Chrome 79 / Samsung S9).
+ */
 import { captureContextSnapshot, type ContextSnapshot } from "./contextSnapshotBuffer";
+
+export type LocalUiCommandAction =
+  | { type: "preset"; preset: "focus" | "standard" | "operator" | "mission" | "research" | "developer" }
+  | { type: "split"; open: boolean }
+  | { type: "right"; open: boolean }
+  | { type: "bottom"; open: boolean }
+  | { type: "wow_showcase"; autoStart: boolean }
+  | { type: "time" }
+  | { type: "date" };
 
 export type LocalToolCommand =
   | { name: "add_task"; input: { title: string } }
@@ -11,7 +24,17 @@ export type LocalToolCommand =
   | { name: "owner_autonomy_control"; input: { action: "unlock_all" | "status" } }
   | { name: "companion_curiosity_hub"; input: { action: "random" | "riddle" | "capabilities"; query?: string } }
   | { name: "assisted_login"; input: { action: "start" | "confirm"; serviceOrUrl: string } }
-  | { name: "self_add_capability"; input: { action: "create"; name: string; description: string } };
+  | { name: "self_add_capability"; input: { action: "create"; name: string; description: string } }
+  | { name: "hardware_health"; input: Record<string, never> }
+  | { name: "desktop_windows_list"; input: Record<string, never> }
+  | { name: "desktop_volume"; input: { action: "get" | "up" | "down" | "mute" | "unmute" | "set"; percent?: number } }
+  | { name: "desktop_media"; input: { action: "playpause" | "next" | "prev" | "stop" } }
+  | { name: "desktop_launch_app"; input: { app: string } }
+  | { name: "open_url"; input: { url: string } }
+  | { name: "calculate"; input: { expression: string } }
+  | { name: "desktop_files_list"; input: { path: string } }
+  | { name: "desktop_files_search"; input: { query: string; path?: string } }
+  | { name: "ui_command"; input: LocalUiCommandAction };
 
 function normalizeDirectPhone(raw: string): string {
   const cleaned = raw.replace(/[^\d+]/g, "").replace(/(?!^)\+/g, "");
@@ -19,37 +42,57 @@ function normalizeDirectPhone(raw: string): string {
   return digits.length >= 3 && digits.length <= 15 ? cleaned : "";
 }
 
+function foldBasicPl(raw: string): string {
+  return String(raw || "")
+    .toLowerCase()
+    .replace(/ą/g, "a")
+    .replace(/ć/g, "c")
+    .replace(/ę/g, "e")
+    .replace(/ł/g, "l")
+    .replace(/ń/g, "n")
+    .replace(/ó/g, "o")
+    .replace(/ś/g, "s")
+    .replace(/[źż]/g, "z")
+    .replace(/[!?.,;:]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 /** Explicit local commands (0 ms without waiting for LLM; still routed through runTool consent + audit). */
 export function parseLocalToolCommand(text: string): LocalToolCommand | null {
-  if (/^\s*(?:jarvis[, ]+)?(?:w[łl][ąa]cz|odblokuj)\s+(?:pe[łl]n[ąa]\s+autonomi[ęe]|wszystkie\s+zgody)(?=$|[\s,.!?])/i.test(text)) {
+  const raw = String(text || "").trim();
+  if (!raw) return null;
+  const f = foldBasicPl(raw).replace(/^(?:(?:hej|ok|ej)\s+)?jarvis\s+/, "").trim();
+
+  if (/^\s*(?:jarvis[, ]+)?(?:w[łl][ąa]cz|odblokuj)\s+(?:pe[łl]n[ąa]\s+autonomi[ęe]|wszystkie\s+zgody)(?=$|[\s,.!?])/i.test(raw)) {
     return { name: "owner_autonomy_control", input: { action: "unlock_all" } };
   }
-  if (/^\s*(?:jarvis[, ]+)?(?:opowiedz|podaj|daj)\s+(?:jak[ąa][śs]\s+)?ciekawostk[ęea](?=$|[\s,.!?])/i.test(text)) {
+  if (/^\s*(?:jarvis[, ]+)?(?:opowiedz|podaj|daj)\s+(?:jak[ąa][śs]\s+)?ciekawostk[ęea](?=$|[\s,.!?])/i.test(raw)) {
     return { name: "companion_curiosity_hub", input: { action: "random" } };
   }
-  if (/^\s*(?:jarvis[, ]+)?(?:podaj|daj|rzu[ćc])\s+zagadk[ęe](?=$|[\s,.!?])/i.test(text)) {
+  if (/^\s*(?:jarvis[, ]+)?(?:podaj|daj|rzu[ćc])\s+zagadk[ęe](?=$|[\s,.!?])/i.test(raw)) {
     return { name: "companion_curiosity_hub", input: { action: "riddle" } };
   }
-  const loginMatch = /^\s*(?:jarvis[, ]+)?(?:zaloguj\s+mnie\s+(?:do|na)|otw[óo]rz\s+logowanie\s+(?:do|na))\s+([^]+?)\s*$/i.exec(text);
+  const loginMatch = /^\s*(?:jarvis[, ]+)?(?:zaloguj\s+mnie\s+(?:do|na)|otw[óo]rz\s+logowanie\s+(?:do|na))\s+([^]+?)\s*$/i.exec(raw);
   if (loginMatch && loginMatch[1].trim() && loginMatch[1].length <= 200) {
     return { name: "assisted_login", input: { action: "start", serviceOrUrl: loginMatch[1].trim() } };
   }
-  const addCapMatch = /^\s*(?:jarvis[, ]+)?dodaj\s+(?:sobie\s+)?funkcj[ęe]\s*:\s*([^]+?)\s*$/i.exec(text);
+  const addCapMatch = /^\s*(?:jarvis[, ]+)?dodaj\s+(?:sobie\s+)?funkcj[ęe]\s*:\s*([^]+?)\s*$/i.exec(raw);
   if (addCapMatch && addCapMatch[1].trim() && addCapMatch[1].length <= 400) {
     const rawDesc = addCapMatch[1].trim();
     const shortName = rawDesc.split(/[:.\-—]/)[0].trim().slice(0, 48) || "Nowa Funkcja";
     return { name: "self_add_capability", input: { action: "create", name: shortName, description: rawDesc } };
   }
-  if (/^\s*(?:jarvis[, ]+)?zr[oó]bmy\s+to[.!?]*\s*$/i.test(text)) {
+  if (/^\s*(?:jarvis[, ]+)?zr[oó]bmy\s+to[.!?]*\s*$/i.test(raw)) {
     return { name: "aether_reality_bridge", input: { variant: "valid" } };
   }
-  const pointMatch = /^\s*(?:jarvis[, ]+)?(?:poka[żz]\s+palcem|wska[żz]\s+palcem)\s+([^]+?)\s*$/i.exec(text);
+  const pointMatch = /^\s*(?:jarvis[, ]+)?(?:poka[żz]\s+palcem|wska[żz]\s+palcem)\s+([^]+?)\s*$/i.exec(raw);
   if (pointMatch && pointMatch[1].trim() && pointMatch[1].length <= 240) {
     return { name: "aether_point_at", input: { query: pointMatch[1].trim() } };
   }
   const fixMatch =
     /^\s*(?:\/fix\b[:\s-]*|(?:jarvis[, ]+)?(?:zapisz(?:\s+w|\s+do)?\s+do\s+poprawy|zapisz\s+do\s+poprawy|do\s+poprawy)\s*[:\s-]+)([^]+?)\s*$/i.exec(
-      text,
+      raw,
     );
   if (fixMatch && fixMatch[1].trim() && fixMatch[1].length <= 4000) {
     return {
@@ -61,7 +104,7 @@ export function parseLocalToolCommand(text: string): LocalToolCommand | null {
     };
   }
 
-  const match = /^\s*(?:Jarvis[, ]+)?dodaj\s+(zadanie|notatk[ęe])\s*:\s*([^]+?)\s*$/i.exec(text);
+  const match = /^\s*(?:Jarvis[, ]+)?dodaj\s+(zadanie|notatk[ęe])\s*:\s*([^]+?)\s*$/i.exec(raw);
   if (match && match[2].trim() && match[2].length <= 4000) {
     return match[1].toLowerCase() === "zadanie"
       ? { name: "add_task", input: { title: match[2].trim() } }
@@ -69,7 +112,7 @@ export function parseLocalToolCommand(text: string): LocalToolCommand | null {
   }
 
   // Bezpośredni SMS na numer: „wyślij sms na 600100200 testuje”, „wyślij sms do +48 600 100 200 o treści: hej”
-  const smsMatch = /^\s*(?:Jarvis[, ]+)?(?:wy[sś]lij|napisz)\s+(?:mi\s+)?sms(?:a)?\s+(?:na|do|pod)\s+(?:numer\s+)?(\+?[\d][\d\s-]{5,18}[\d])\s*(?:(?:o\s+tre[sś]ci|z\s+tre[sś]ci[ąa]|tre[sś][ćc])\s*[:,-]?|[:, -]+)\s*([^]+?)\s*$/i.exec(text);
+  const smsMatch = /^\s*(?:Jarvis[, ]+)?(?:wy[sś]lij|napisz)\s+(?:mi\s+)?sms(?:a)?\s+(?:na|do|pod)\s+(?:numer\s+)?(\+?[\d][\d\s-]{5,18}[\d])\s*(?:(?:o\s+tre[sś]ci|z\s+tre[sś]ci[ąa]|tre[sś][ćc])\s*[:,-]?|[:, -]+)\s*([^]+?)\s*$/i.exec(raw);
   if (smsMatch) {
     const number = normalizeDirectPhone(smsMatch[1]);
     const body = smsMatch[2].replace(/^["„”'«»]+|["„”'«»]+$/g, "").trim();
@@ -79,10 +122,98 @@ export function parseLocalToolCommand(text: string): LocalToolCommand | null {
   }
 
   // Bezpośrednie połączenie na numer: „zadzwoń na 600100200”, „zadzwoń pod +48 600 100 200”
-  const callMatch = /^\s*(?:Jarvis[, ]+)?(?:zadzwo[ńn]|po[łl][ąa]cz(?:\s+si[ęe])?|wybierz)\s+(?:na|pod|do)\s+(?:numer\s+)?(\+?[\d][\d\s-]{5,18}[\d])\s*[.!?]?\s*$/i.exec(text);
+  const callMatch = /^\s*(?:Jarvis[, ]+)?(?:zadzwo[ńn]|po[łl][ąa]cz(?:\s+si[ęe])?|wybierz)\s+(?:na|pod|do)\s+(?:numer\s+)?(\+?[\d][\d\s-]{5,18}[\d])\s*[.!?]?\s*$/i.exec(raw);
   if (callMatch) {
     const number = normalizeDirectPhone(callMatch[1]);
     if (number) return { name: "make_call", input: { number } };
+  }
+
+  // === PODSTAWOWE KOMENDY SYSTEMOWE, UI I POKAZ WOW (0 ms) ===
+
+  // 1) Pokaz WOW / Live Director
+  if (/^(?:pokaz dla goscia|zrob show|tryb wow|uruchom pokaz wow|pokaz wow|przedstaw sie koledze|live director|uruchom live director)$/.test(f)) {
+    return { name: "ui_command", input: { type: "wow_showcase", autoStart: true } };
+  }
+
+  // 2) Czas i data offline
+  if (/^(?:ktora godzina|jaki jest czas|podaj godzine|godzina)$/.test(f)) {
+    return { name: "ui_command", input: { type: "time" } };
+  }
+  if (/^(?:jaka dzis data|jaka dzisiaj data|jaki dzis dzien|podaj date|dzisiejsza data)$/.test(f)) {
+    return { name: "ui_command", input: { type: "date" } };
+  }
+
+  // 3) Presety i panele Adaptive Command Center
+  if (/^(?:tryb|uklad)\s+focus$/.test(f)) return { name: "ui_command", input: { type: "preset", preset: "focus" } };
+  if (/^(?:tryb|uklad)\s+standard$/.test(f)) return { name: "ui_command", input: { type: "preset", preset: "standard" } };
+  if (/^(?:tryb|uklad)\s+(?:operator|operatora)$/.test(f)) return { name: "ui_command", input: { type: "preset", preset: "operator" } };
+  if (/^(?:tryb|uklad)\s+(?:mission|mission control)$/.test(f)) return { name: "ui_command", input: { type: "preset", preset: "mission" } };
+  if (/^(?:tryb|uklad)\s+research$/.test(f)) return { name: "ui_command", input: { type: "preset", preset: "research" } };
+  if (/^(?:tryb|uklad)\s+(?:developer|deweloper|programista)$/.test(f)) return { name: "ui_command", input: { type: "preset", preset: "developer" } };
+  if (/^(?:otworz|wlacz|pokaz)\s+split\s*-?\s*view$/.test(f)) return { name: "ui_command", input: { type: "split", open: true } };
+  if (/^(?:zamknij|wylacz|ukryj)\s+split\s*-?\s*view$/.test(f)) return { name: "ui_command", input: { type: "split", open: false } };
+  if (/^(?:pokaz|otworz)\s+prawy panel$/.test(f)) return { name: "ui_command", input: { type: "right", open: true } };
+  if (/^(?:ukryj|zamknij|schowaj)\s+prawy panel$/.test(f)) return { name: "ui_command", input: { type: "right", open: false } };
+  if (/^(?:pokaz|otworz)\s+dolny panel$/.test(f)) return { name: "ui_command", input: { type: "bottom", open: true } };
+  if (/^(?:ukryj|zamknij|schowaj)\s+dolny panel$/.test(f)) return { name: "ui_command", input: { type: "bottom", open: false } };
+
+  // 4) Diagnostyka sprzętu i otwarte okna
+  if (/^(?:sprawdz komputer|parametry komputera|podaj parametry komputera|ile mam wolnego ramu|ile mam ramu|stan sprzetu|sprawdz sprzet)$/.test(f)) {
+    return { name: "hardware_health", input: {} };
+  }
+  if (/^(?:jakie mam otwarte okna|pokaz otwarte okna|lista okien|otwarte okna)$/.test(f)) {
+    return { name: "desktop_windows_list", input: {} };
+  }
+
+  // 5) Głośność i multimedia
+  const volSet = f.match(/^(?:ustaw glosnosc|glosnosc)(?:\s+na)?\s+(\d{1,3})(?:\s*%| procent)?$/);
+  if (volSet) {
+    return { name: "desktop_volume", input: { action: "set", percent: Math.max(0, Math.min(100, Number(volSet[1]))) } };
+  }
+  if (/^(?:glosniej|podglosnij|zwieksz glosnosc)$/.test(f)) return { name: "desktop_volume", input: { action: "up", percent: 10 } };
+  if (/^(?:ciszej|scisz|zmniejsz glosnosc)$/.test(f)) return { name: "desktop_volume", input: { action: "down", percent: 10 } };
+  if (/^(?:wycisz|wycisz dzwiek)$/.test(f)) return { name: "desktop_volume", input: { action: "mute" } };
+  if (/^(?:odcisz|wlacz dzwiek)$/.test(f)) return { name: "desktop_volume", input: { action: "unmute" } };
+  if (/^(?:pauza muzyki|zatrzymaj muzyke|wznow muzyke|pauza|odtwarzaj)$/.test(f)) return { name: "desktop_media", input: { action: "playpause" } };
+  if (/^(?:nastepny utwor|nastepna piosenka)$/.test(f)) return { name: "desktop_media", input: { action: "next" } };
+  if (/^(?:poprzedni utwor|poprzednia piosenka)$/.test(f)) return { name: "desktop_media", input: { action: "prev" } };
+
+  // 6) Kalkulator 0 ms
+  const calcMatch = raw.match(/^\s*(?:(?:hej|ok|ej)\s+)?(?:jarvis[,:\s]+)?(?:policz|oblicz)\s+([\d+\-*/().,%\s^zZ]+)\s*[.?]?\s*$/i);
+  if (calcMatch && /\d/.test(calcMatch[1])) {
+    return { name: "calculate", input: { expression: calcMatch[1].trim() } };
+  }
+
+  // 7) Pliki lokalne na komputerze
+  if (/^(?:pokaz|wylistuj)\s+pliki\s+na\s+pulpicie$/.test(f)) {
+    return { name: "desktop_files_list", input: { path: "pulpit" } };
+  }
+  if (/^(?:pokaz|wylistuj)\s+(?:pobrane\s+pliki|pliki\s+w\s+pobranych)$/.test(f)) {
+    return { name: "desktop_files_list", input: { path: "pobrane" } };
+  }
+  const searchFileMatch = raw.match(/^\s*(?:(?:hej|ok|ej)\s+)?(?:jarvis[,:\s]+)?znajd[źz]\s+plik\s+([^]+?)\s*$/i);
+  if (searchFileMatch && searchFileMatch[1].trim() && searchFileMatch[1].trim().length <= 120) {
+    return { name: "desktop_files_search", input: { query: searchFileMatch[1].trim(), path: "~" } };
+  }
+
+  // 8) Przeglądarka, YouTube i lokalne programy
+  const googleMatch = raw.match(/^\s*(?:(?:hej|ok|ej)\s+)?(?:jarvis[,:\s]+)?(?:wyszukaj|szukaj)\s+w\s+(?:google|necie|internecie)\s+([^]+?)\s*$/i);
+  if (googleMatch && googleMatch[1].trim() && googleMatch[1].trim().length <= 200) {
+    return { name: "open_url", input: { url: `https://www.google.com/search?q=${encodeURIComponent(googleMatch[1].trim())}` } };
+  }
+  if (/^otworz youtube$/.test(f)) {
+    return { name: "open_url", input: { url: "https://www.youtube.com" } };
+  }
+  const urlMatch = raw.match(/^\s*(?:(?:hej|ok|ej)\s+)?(?:jarvis[,:\s]+)?otw[óo]rz\s+(https?:\/\/\S+)\s*$/i);
+  if (urlMatch && urlMatch[1]) {
+    return { name: "open_url", input: { url: urlMatch[1].trim() } };
+  }
+  const launchMatch = raw.match(/^\s*(?:(?:hej|ok|ej)\s+)?(?:jarvis[,:\s]+)?(?:uruchom|odpal|otw[óo]rz\s+program|w[łl][ąa]cz\s+program)\s+([a-zA-Z0-9ąćęłńóśźżĄĆĘŁŃÓŚŹŻ ._+-]{2,40})\s*$/i);
+  if (launchMatch && launchMatch[1].trim()) {
+    const app = launchMatch[1].trim();
+    if (!/^(?:to|go|ja|je|ten|ta|sie|pokaz|glos|rozmowe)$/i.test(foldBasicPl(app))) {
+      return { name: "desktop_launch_app", input: { app } };
+    }
   }
 
   return null;

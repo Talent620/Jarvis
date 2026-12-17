@@ -5,7 +5,7 @@ import { getActiveGoalIds, stopAllGoals } from "./lib/goalControl";
 import { isStopCommand } from "./lib/controlCommand";
 import { parseLocalToolCommand } from "./lib/localToolCommands";
 import { runTool } from "./lib/tools";
-import { Bell, ChevronLeft, ChevronRight, Columns3, Download, EyeOff, HelpCircle, LayoutGrid, Orbit, PanelBottom, PanelRight, Phone, Plus, Settings, ShieldCheck, Sliders, Square } from "lucide-react";
+import { Bell, ChevronLeft, ChevronRight, Columns3, Download, EyeOff, HelpCircle, LayoutGrid, Orbit, PanelBottom, PanelRight, Phone, Plus, Settings, ShieldCheck, Sliders, Sparkles, Square } from "lucide-react";
 import { applyInterfaceCommand } from "./lib/interfaceMode";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { lazyWithRetry } from "./lib/faultShield";
@@ -457,6 +457,7 @@ export default function App() {
   const showMissionControl = route.screen === "missionControl"; const setShowMissionControl = screenSetter("missionControl");
   const showPortableProfile = route.screen === "portableProfile"; const setShowPortableProfile = screenSetter("portableProfile");
   const showShowcase = route.screen === "showcase"; const setShowShowcase = screenSetter("showcase");
+  const [showcaseAutoStart, setShowcaseAutoStart] = useState(false);
   const [mailPreset, setMailPreset] = useState<{ to: string; subject: string; body: string } | null>(null);
   const [avatarMode, setAvatarMode] = useState<"living" | "orb" | "hologram">(() => {
     try {
@@ -1377,13 +1378,39 @@ export default function App() {
       return;
     }
 
-    // Natychmiastowe komendy lokalne 0 ms bez LLM („dodaj zadanie: …”, „dodaj notatkę: …”)
+    // Natychmiastowe komendy lokalne 0 ms bez LLM („dodaj zadanie: …”, „dodaj notatkę: …”, komendy systemu/UI/WOW)
     const localCmd = !pendingImageRef.current ? parseLocalToolCommand(text) : null;
     if (localCmd) {
       const userId = uid();
       const replyId = uid();
       setLiveId(replyId);
-      const out = await runTool(localCmd.name, localCmd.input);
+      let out = "";
+      if (localCmd.name === "ui_command") {
+        const uiAct = localCmd.input;
+        if (uiAct.type === "preset") {
+          applyLayoutPreset(uiAct.preset);
+          out = `✅ Przełączono układ przestrzeni roboczej na tryb **${uiAct.preset.toUpperCase()}**.`;
+        } else if (uiAct.type === "split") {
+          setSplitEnabled(uiAct.open);
+          out = uiAct.open ? "✅ Otworzono wielopanelowy **Split-View** obok rozmowy." : "✅ Zamknięto Split-View.";
+        } else if (uiAct.type === "right") {
+          setRightPanelOpen(uiAct.open);
+          out = uiAct.open ? "✅ Otworzono **Prawy Panel Kontekstowy**." : "✅ Ukryto Prawy Panel Kontekstowy.";
+        } else if (uiAct.type === "bottom") {
+          setBottomPanelOpen(uiAct.open);
+          out = uiAct.open ? "✅ Otworzono **Dolny Panel Roboczy**." : "✅ Ukryto Dolny Panel Roboczy.";
+        } else if (uiAct.type === "wow_showcase") {
+          setShowcaseAutoStart(uiAct.autoStart);
+          openScreen("showcase");
+          out = "✨ Uruchamiam **Live Director — 5-Aktowy Pokaz WOW** (Sprzęt → Ghost AR → Inżynieria 3D .STL → Samorozwój AI → QR R4).";
+        } else if (uiAct.type === "time") {
+          out = `🕒 Jest teraz **${new Date().toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}**.`;
+        } else if (uiAct.type === "date") {
+          out = `📅 Dzisiaj jest **${new Date().toLocaleDateString("pl-PL", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}**.`;
+        }
+      } else {
+        out = await runTool(localCmd.name, localCmd.input);
+      }
       setMessages((m) => [
         ...m,
         { id: userId, role: "user", text, createdAt: Date.now() },
@@ -2761,6 +2788,19 @@ export default function App() {
             >
               <Sliders size={13} aria-hidden="true" />
               <span>Personalizacja</span>
+            </button>
+            <button
+              type="button"
+              className="acc-pill-btn is-wow"
+              onClick={() => {
+                setShowcaseAutoStart(false);
+                openScreen("showcase");
+              }}
+              title="Live Director — 5-Aktowy Pokaz Możliwości WOW dla zaproszonego gościa"
+              data-testid="strip-wow-showcase-btn"
+            >
+              <Sparkles size={13} aria-hidden="true" />
+              <span>Pokaz WOW</span>
             </button>
             <button
               type="button"
@@ -4874,8 +4914,12 @@ export default function App() {
         </ScreenBoundary>
       )}
       {showShowcase && (
-        <ScreenBoundary name="Live Showcase Mode" onBack={() => setShowShowcase(false)}>
-          <ShowcaseWorkspace onClose={() => setShowShowcase(false)} />
+        <ScreenBoundary name="Live Showcase Mode" onBack={() => { setShowcaseAutoStart(false); setShowShowcase(false); }}>
+          <ShowcaseWorkspace
+            autoStart={showcaseAutoStart}
+            onResetAutoStart={() => setShowcaseAutoStart(false)}
+            onClose={() => { setShowcaseAutoStart(false); setShowShowcase(false); }}
+          />
         </ScreenBoundary>
       )}
       {showFinance && (
