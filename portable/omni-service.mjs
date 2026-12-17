@@ -1,0 +1,334 @@
+#!/usr/bin/env node
+/**
+ * JARVIS Portable Omni-Owner Edition — Główny serwis backendu SQLite/World Brain (Etap P3).
+ *
+ * Uruchamiany jako osobny proces Node >= 22 (dzięki `node:sqlite`), komunikujący się przez
+ * JSON-Lines na stdin/stdout z głównym procesem Electron (`electron/omni-bridge.cjs`).
+ * Zachowuje pełną spójność na pendrive USB: Lease, UnplugGuard, kolejka SQLite, migracje.
+ */
+
+import path from "node:path";
+import readline from "node:readline";
+import { pathToFileURL } from "node:url";
+import { detectPortableRoot, ensureLayout, initPortableRoot, hasMarker, runCapabilityProbe } from "./core/paths.mjs";
+import { acquireLease, heartbeatLease, inspectLease, releaseLease, recoverLease } from "./core/lease.mjs";
+import { closeAllDbs, openSerializedDb, toAsyncDb } from "./core/sqliteQueue.mjs";
+import { applyMigrations } from "./core/migrations.mjs";
+import { createUnplugGuard } from "./core/unplugGuard.mjs";
+import { exportCapsule, restoreCapsule, verifyCapsuleRestore } from "./core/jvault.mjs";
+import { createWorldGraph } from "./brain/worldGraph.mjs";
+import { createExperienceMemory } from "./brain/experienceMemory.mjs";
+import { createKnowledgeVault } from "./brain/knowledgeVault.mjs";
+import { assembleDeepContext, assembleHotContext, parseMemoryCommand } from "./brain/contextAssembler.mjs";
+import { runIdleInsights } from "./brain/insightWorker.mjs";
+
+const START_TIME = Date.now();
+
+/**
+ * Tworzy kontroler serwisu Omni na przekazanym lub automatycznie wykrytym korzeniu przenośnym.
+ * Może być użyty zarówno przez pętlę stdio procesu, jak i w testach integracyjnych.
+ */
+export async function createOmniService({
+  root: explicitRoot,
+  appVersion = "3.0.0",
+  enableUnplugGuard = true,
+  heartbeatMs = 5000,
+  onEvent,
+} = {}) {
+  const detected = explicitRoot ? { root: path.resolve(explicitRoot), source: "explicit" } : detectPortableRoot();
+  const root = detected.root;
+  if (!hasMarker(root)) {
+    initPortableRoot(root);
+  } else {
+    ensureLayout(root);
+  }
+
+  const capabilities = runCapabilityProbe(root);
+  const leaseResult = acquireLease(root, { ttlMs: 30000, mode: "owner" });
+  if (!leaseResult.ok) {
+    const err = new Error(`Nie można przejąć dzierżawy profilu przenośnego: ${leaseResult.code || "LEASE_BUSY"}`);
+    err.code = leaseResult.code || "LEASE_BUSY";
+    err.details = leaseResult;
+    throw err;
+  }
+
+  const dbPath = path.join(root, "profile", "world-brain.sqlite");
+  const rawDb = openSerializedDb(dbPath, { fsType: capabilities.fsType });
+  const db = toAsyncDb(rawDb);
+  const graph = createWorldGraph(db);
+  const scars = createExperienceMemory(db);
+  const kv = createKnowledgeVault(db);
+
+  await graph.init();
+  await scars.init();
+  await kv.init();
+  await applyMigrations(db, [], {
+    appVersion,
+    backupDir: path.join(root, "profile", "snapshots"),
+  });
+
+  let unpluggedState = false;
+  let closed = false;
+
+  const unplugGuard = enableUnplugGuard
+    ? createUnplugGuard({
+        root,
+        intervalMs: 2500,
+        onUnplug: (info) => {
+          unpluggedState = true;
+          onEvent?.({ event: "unplug", ...info });
+        },
+        onReturn: (info) => {
+          unpluggedState = false;
+          onEvent?.({ event: "return", ...info });
+        },
+      })
+    : null;
+  if (unplugGuard) unplugGuard.start();
+
+  const hbTimer =
+    heartbeatMs > 0
+      ? setInterval(() => {
+          try {
+            if (!closed && !unpluggedState) heartbeatLease(root, { sessionId: leaseResult.lease.session_id });
+          } catch {
+            // UnplugGuard zaraportuje brak nośnika.
+          }
+        }, heartbeatMs)
+      : null;
+  if (hbTimer) hbTimer.unref();
+
+  const emitStatus = () => ({
+    ready: !closed && !unpluggedState,
+    unplugged: unpluggedState,
+    root,
+    rootSource: detected.source,
+    appVersion,
+    fsType: capabilities.fsType,
+    capabilities,
+    lease: inspectLease(root),
+    uptimeSec: Math.round((Date.now() - START_TIME) / 1000),
+    pid: process.pid,
+  });
+
+  async function shutdown() {
+    if (closed) return { ok: true, alreadyClosed: true };
+    closed = true;
+    if (hbTimer) clearInterval(hbTimer);
+    if (unplugGuard) unplugGuard.stop();
+    await closeAllDbs();
+    try {
+      releaseLease(root);
+    } catch {
+      /* wyjście nawet przy utracie nośnika */
+    }
+    return { ok: true };
+  }
+
+  async function handle(method, params = {}) {
+    if (closed && method !== "status.ping") {
+      const err = new Error("Serwis Omni został zamknięty.");
+      err.code = "SERVICE_CLOSED";
+      throw err;
+    }
+    switch (method) {
+      case "status.ping":
+        return { pong: true, pid: process.pid, unplugged: unpluggedState, ts: new Date().toISOString() };
+      case "status.get":
+        return emitStatus();
+      case "status.shutdown":
+        return shutdown();
+
+      case "lease.inspect":
+        return inspectLease(root);
+      case "lease.recover":
+        return recoverLease(root, params);
+
+      // World Graph
+      case "graph.upsertEntity":
+        return graph.upsertEntity(params);
+      case "graph.getEntity":
+        return graph.getEntity(params.id);
+      case "graph.relate":
+        return graph.relate(params);
+      case "graph.assert":
+        return graph.assert(params);
+      case "graph.currentFacts":
+        return graph.currentFacts(params.subject);
+      case "graph.factsAt":
+        return graph.factsAt(params.subject, params.ts, { recordedBefore: params.recordedBefore });
+      case "graph.neighbors":
+        return graph.neighbors(params.id, { depth: params.depth, relType: params.relType });
+      case "graph.retractFact":
+        return graph.retractFact(params.id, { reason: params.reason });
+      case "graph.explainFact":
+        return graph.explainFact(params.id);
+      case "graph.listContested":
+        return graph.listContested({ limit: params.limit });
+
+      // Experience Memory (Blizny)
+      case "scars.record":
+        return scars.recordScar(params);
+      case "scars.find":
+        return scars.findScars(params.symptom, {
+          limit: params.limit,
+          minScore: params.minScore,
+          environment: params.environment,
+        });
+      case "scars.markApplied":
+        return scars.markApplied(params.id, { success: params.success });
+      case "scars.list":
+        return scars.listScars({ includeQuarantined: params.includeQuarantined, limit: params.limit });
+      case "scars.release":
+        return scars.releaseFromQuarantine(params.id, { ownerConfirmed: params.ownerConfirmed });
+
+      // Knowledge Vault (FTS5 + wektory + RRF)
+      case "kv.indexText":
+        return kv.indexText(params);
+      case "kv.indexDirectory":
+        return kv.indexDirectory(params.dir, {
+          root: params.root || root,
+          prune: params.prune,
+          maxFileBytes: params.maxFileBytes,
+        });
+      case "kv.search": {
+        const hits = await kv.search(params.query, {
+          limit: params.limit,
+          graphUris: params.graphUris,
+          candidates: params.candidates,
+        });
+        return {
+          items: [...hits],
+          tookMs: hits.tookMs,
+          ftsQuery: hits.ftsQuery,
+        };
+      }
+      case "kv.stats":
+        return kv.stats();
+      case "kv.removeUri":
+        return kv.removeUri(params.uri);
+
+      // Context Assembler & Naturalne polecenia pamięci
+      case "context.hot":
+        return assembleHotContext({ graph, scars, kv, ...params });
+      case "context.deep":
+        return assembleDeepContext({ graph, scars, kv, ...params });
+      case "memory.parseCommand":
+        return parseMemoryCommand(params.input);
+
+      // Idle Insights
+      case "insight.run":
+        return runIdleInsights({ graph, scars, kv, maxInsights: params.maxInsights });
+
+      // Kapsuły .jvault
+      case "jvault.export":
+        return exportCapsule({
+          root,
+          dbFiles: params.dbFiles || [dbPath],
+          extraFiles: params.extraFiles || [],
+          password: params.password,
+          outPath: params.outPath,
+          kdf: params.kdf,
+        });
+      case "jvault.restore":
+        return restoreCapsule(params);
+      case "jvault.verify":
+        return verifyCapsuleRestore(params);
+
+      default: {
+        const err = new Error(`Nieznana metoda Omni Service: ${method}`);
+        err.code = "METHOD_NOT_FOUND";
+        throw err;
+      }
+    }
+  }
+
+  return {
+    root,
+    dbPath,
+    graph,
+    scars,
+    kv,
+    handle,
+    shutdown,
+    status: emitStatus,
+  };
+}
+
+function parseCliArgs(argv) {
+  const out = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "--root" && argv[i + 1]) out.root = argv[++i];
+    else if (a === "--host-id" && argv[i + 1]) out.hostId = argv[++i];
+    else if (a === "--no-unplug-guard") out.enableUnplugGuard = false;
+  }
+  return out;
+}
+
+async function runStdioServer() {
+  const args = parseCliArgs(process.argv.slice(2));
+  const writeLine = (obj) => {
+    try {
+      process.stdout.write(`${JSON.stringify(obj)}\n`);
+    } catch {
+      // Zamknięty stdout podczas wyłączania procesu.
+    }
+  };
+
+  let service;
+  try {
+    service = await createOmniService({
+      root: args.root,
+      enableUnplugGuard: args.enableUnplugGuard !== false,
+      onEvent: (ev) => writeLine({ type: "event", ...ev }),
+    });
+  } catch (err) {
+    writeLine({
+      type: "boot-error",
+      error: err?.message || String(err),
+      code: err?.code || "BOOT_FAILED",
+    });
+    process.exitCode = 1;
+    return;
+  }
+
+  writeLine({ type: "ready", root: service.root, fsType: service.status().fsType, pid: process.pid });
+
+  const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+  rl.on("line", async (line) => {
+    const clean = String(line || "").trim();
+    if (!clean) return;
+    let req;
+    try {
+      req = JSON.parse(clean);
+    } catch {
+      writeLine({ id: null, ok: false, error: "Niepoprawny JSON żądania", code: "BAD_JSON" });
+      return;
+    }
+    const id = req.id ?? null;
+    try {
+      const result = await service.handle(String(req.method || ""), req.params || {});
+      writeLine({ id, ok: true, result });
+      if (req.method === "status.shutdown") {
+        rl.close();
+      }
+    } catch (err) {
+      writeLine({ id, ok: false, error: err?.message || String(err), code: err?.code || "RPC_ERROR" });
+    }
+  });
+
+  const cleanExit = async () => {
+    await service.shutdown();
+    process.exit(0);
+  };
+  process.on("SIGINT", cleanExit);
+  process.on("SIGTERM", cleanExit);
+  rl.on("close", async () => {
+    await service.shutdown();
+  });
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  runStdioServer();
+}

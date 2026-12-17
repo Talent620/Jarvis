@@ -65,7 +65,7 @@ export const WORKSPACE_AREAS: WorkspaceAreaDef[] = [
     label: "Memory Center",
     shortLabel: "Pamięć",
     icon: "Brain",
-    screens: ["memory", "mind", "galaxy", "profile"],
+    screens: ["memory", "worldBrain", "mind", "galaxy", "profile"],
     available: true,
   },
   {

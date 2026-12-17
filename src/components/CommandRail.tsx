@@ -3,6 +3,7 @@ import {
   Activity,
   Blocks,
   Bot,
+  Brain,
   Briefcase,
   CheckSquare,
   Clock,
@@ -404,6 +405,16 @@ export default function CommandRail({
         >
           <Radio size={17} strokeWidth={1.85} aria-hidden="true" />
           {!collapsed && <span className="cmd-rail-label">IoT &amp; Druk 3D</span>}
+        </button>
+
+        <button
+          type="button"
+          className={`cmd-rail-item${activeScreen === "worldBrain" ? " on" : ""}`}
+          onClick={() => onOpenScreen("worldBrain")}
+          title="World Brain — bi-temporalny graf, Pamięć Blizn i Knowledge Vault"
+        >
+          <Brain size={17} strokeWidth={1.85} aria-hidden="true" />
+          {!collapsed && <span className="cmd-rail-label">World Brain</span>}
         </button>
 
         {!collapsed && <div className="cmd-rail-sec">BIZNES &amp; KREACJA</div>}

@@ -23,6 +23,7 @@ export const SCREENS: ScreenDef[] = [
   { id: "sent", label: "Skrzynka wysłanych", aliases: ["wysłane", "wyslane", "skrzynka wysłanych", "wysłane maile"] },
   { id: "costs", label: "Koszty AI", aliases: ["koszty", "koszty ai", "wydatki ai", "ile wydałem na ai"] },
   { id: "memory", label: "Pamięć", aliases: ["pamięć", "pamiec", "wspomnienia", "centrum pamięci"] },
+  { id: "worldBrain", label: "World Brain (Graf & Vault)", aliases: ["world brain", "graf świata", "graf swiata", "blizny", "knowledge vault", "pamięć blizn"] },
   { id: "tasks", label: "Zadania", aliases: ["zadania", "todo", "lista zadań", "lista zadan"] },
   { id: "cards", label: "Fiszki", aliases: ["fiszki", "nauka", "powtórki"] },
   { id: "translator", label: "Tłumacz", aliases: ["tłumacz", "tlumacz", "translator", "tłumaczenie"] },

@@ -121,6 +121,7 @@ const SkillsManagerWorkspace = lazy(() => import("./components/SkillsManagerWork
 const BrowserOperatorWorkspace = lazy(() => import("./components/BrowserOperatorWorkspace"));
 const ElectronicLabWorkspace = lazy(() => import("./components/ElectronicLabWorkspace"));
 const IotAndPrintWorkspace = lazy(() => import("./components/IotAndPrintWorkspace"));
+const WorldBrainWorkspace = lazy(() => import("./components/WorldBrainWorkspace"));
 const MailCompose = lazy(() => import("./components/MailCompose"));
 const FAQ = lazy(() => import("./components/FAQ"));
 const WebStudio = lazy(() => import("./components/WebStudio"));
@@ -414,6 +415,7 @@ export default function App() {
   const showBrowserOperator = route.screen === "browserOperator"; const setShowBrowserOperator = screenSetter("browserOperator");
   const showElectronicLab = route.screen === "electronicLab"; const setShowElectronicLab = screenSetter("electronicLab");
   const showIotHub = route.screen === "iotHub"; const setShowIotHub = screenSetter("iotHub");
+  const showWorldBrain = route.screen === "worldBrain"; const setShowWorldBrain = screenSetter("worldBrain");
   const [mailPreset, setMailPreset] = useState<{ to: string; subject: string; body: string } | null>(null);
   const [avatarMode, setAvatarMode] = useState<"orb" | "hologram">(() => {
     try { return localStorage.getItem("jarvis.avatar.mode") === "hologram" ? "hologram" : "orb"; } catch { return "orb"; }
@@ -666,6 +668,7 @@ export default function App() {
       open("guardian", "Diagnoza i naprawa", "🩺", "napraw przyspiesz pomoc diagnoza strażnik"),
       open("mind", "Umysł JARVISA", "🧠", "odprawa pamiec swiat wzorce samoocena"),
       open("memory", "Co JARVIS o mnie wie", "🧠", "pamiec fakty edytuj usun wiedza"),
+      open("worldBrain", "World Brain — Graf, Blizny i Knowledge Vault", "🧬", "world brain graf bitemporalny blizny knowledge vault fts5 rrf"),
       open("profile", "Mój profil", "👤", "kim jestem profil"),
       open("tasks", "Zadania", "✅", "gtd projekty priorytety todo"),
       open("journal", "Dziennik", "📔", "przemyslenia notatki"),
@@ -702,7 +705,7 @@ export default function App() {
           "flow", "soul", "update", "studio", "guardian", "mind", "memory", "profile", "tasks",
           "journal", "web", "money", "bargain", "whereToBuy", "shoppingList", "translator", "transcribe",
           "cards", "content", "ads", "hud", "status", "cloud-control", "command-center", "recall", "data",
-          "wheretobuy", "shoppinglist", "helpfaq",
+          "wheretobuy", "shoppinglist", "helpfaq", "worldBrain",
         ]);
         const extra: CommandItem[] = [];
         for (const a of listActions()) {
@@ -4447,6 +4450,11 @@ export default function App() {
       {showIotHub && (
         <ScreenBoundary name="IoT & 3D Print Hub" onBack={() => setShowIotHub(false)}>
           <IotAndPrintWorkspace onClose={() => setShowIotHub(false)} />
+        </ScreenBoundary>
+      )}
+      {showWorldBrain && (
+        <ScreenBoundary name="World Brain" onBack={() => setShowWorldBrain(false)}>
+          <WorldBrainWorkspace onClose={() => setShowWorldBrain(false)} />
         </ScreenBoundary>
       )}
       {showFinance && (
