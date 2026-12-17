@@ -467,6 +467,10 @@ const RISK: Record<string, Risk> = {
   iot_hub: "outbound",
   printer_3d: "outbound",
   impuls_bi_report: "read",
+  self_add_capability: "write",
+  assisted_login: "outbound",
+  owner_autonomy_control: "outbound",
+  companion_curiosity_hub: "read",
 };
 
 /** Czy narzędzie ma JAWNĄ klasyfikację ryzyka (a nie tylko fail-safe outbound)? */

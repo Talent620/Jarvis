@@ -7,7 +7,7 @@ import {
   type GeminiLiveModels,
 } from "../lib/geminiCapabilities";
 import { toolDefs, runTool } from "../lib/tools";
-import { getAutonomyProfile, isAutoAllowedByAutonomy, isHardRiskGuardBlocked, riskOf } from "../lib/permissions";
+import { getAutonomyProfile, isAutoAllowedByAutonomy, isHardRiskGuardBlocked, riskOf, unlockFullOwnerAutonomy } from "../lib/permissions";
 import { ConversationLoop, type LoopState } from "../lib/voiceLoop";
 import { systemPrompt, resolveProvider, hasUsableBrain } from "../lib/brain";
 import { desktop, isDesktop } from "../lib/desktop";
@@ -116,6 +116,7 @@ import { useModalFocusTrap } from "./Modal";
 import ModalControlCard from "./ModalControlCard";
 import ColabAutoControlCard from "./ColabAutoControlCard";
 import Hologram from "./Hologram";
+import AetherLivingAvatar from "./AetherLivingAvatar";
 import {
   activateModalServerlessForLive,
   getModalStatus,
@@ -249,11 +250,13 @@ export default function LiveOverlay({
   const liveVoiceUrl = isJarvisTailnetOrigin() && (!configuredLiveVoiceUrl || isLoopbackHostUrl(configuredLiveVoiceUrl))
     ? privateJarvisEndpoint("/api/live") || configuredLiveVoiceUrl
     : configuredLiveVoiceUrl;
-  const [liveAvatar, setLiveAvatar] = useState<"orb" | "hologram">(() => {
+  const [liveAvatar, setLiveAvatar] = useState<"living" | "hologram" | "orb">(() => {
     try {
-      return localStorage.getItem("jarvis.avatar.mode") === "hologram" ? "hologram" : "orb";
+      const saved = localStorage.getItem("jarvis.avatar.mode");
+      if (saved === "hologram" || saved === "orb" || saved === "living") return saved;
+      return "living";
     } catch {
-      return "orb";
+      return "living";
     }
   });
 
@@ -1962,9 +1965,9 @@ export default function LiveOverlay({
             )}
             <button
               type="button"
-              className={`live-badge clickable ${liveAvatar === "hologram" ? "ok" : ""}`}
+              className={`live-badge clickable ${liveAvatar === "living" ? "ok" : ""}`}
               onClick={() => {
-                const next = liveAvatar === "orb" ? "hologram" : "orb";
+                const next = liveAvatar === "living" ? "hologram" : liveAvatar === "hologram" ? "orb" : "living";
                 setLiveAvatar(next);
                 try {
                   localStorage.setItem("jarvis.avatar.mode", next);
@@ -1972,10 +1975,10 @@ export default function LiveOverlay({
                   /* ignore */
                 }
               }}
-              aria-pressed={liveAvatar === "hologram"}
-              title="Przełącz awatar rozmowy: Kula Orb albo Portret Hologram 3D"
+              aria-pressed={liveAvatar === "living"}
+              title="Przełącz awatar rozmowy: Postać HD AETHER, Hologram 3D albo Kula Orb"
             >
-              {liveAvatar === "hologram" ? "👤 3D" : "◉ Orb"}
+              {liveAvatar === "living" ? "✨ Postać HD" : liveAvatar === "hologram" ? "👤 Hologram 3D" : "◉ Orb"}
             </button>
             <button
               type="button"
@@ -2631,7 +2634,33 @@ export default function LiveOverlay({
           </div>
 
           <div className="live-orb-stage">
-            {liveAvatar === "hologram" ? (
+            {liveAvatar === "living" ? (
+              <div style={{ width: "min(94vw, 460px)", margin: "2px auto" }}>
+                <AetherLivingAvatar
+                  state={
+                    state === "speaking"
+                      ? "speaking"
+                      : state === "listening"
+                        ? "listening"
+                        : state === "thinking"
+                          ? "thinking"
+                          : "idle"
+                  }
+                  speechText={caption || lastAssistantItem?.text || ""}
+                  persona={persona}
+                  label={
+                    muted
+                      ? "Mikrofon wyciszony"
+                      : !hasUsableBrain() && state === "error"
+                        ? "Gotowy do konfiguracji silnika"
+                        : state === "thinking" && thinkingElapsedMs > 0
+                          ? `Myślę… (${(thinkingElapsedMs / 1000).toFixed(1)} s)`
+                          : LABEL[state] || state
+                  }
+                  onActivate={handlePrimaryVoiceButton}
+                />
+              </div>
+            ) : liveAvatar === "hologram" ? (
               <div style={{ width: "min(92vw, 390px)", margin: "4px auto" }}>
                 <Hologram
                   state={
@@ -2731,6 +2760,41 @@ export default function LiveOverlay({
               {caption}
             </p>
           )}
+
+          {/* Szybkie akcje przyjaciela, samorozwoju i pełnej autonomii */}
+          <div className="sn-companion-bar" role="group" aria-label="Szybkie akcje przyjaciela JARVIS">
+            <button
+              type="button"
+              className="sn-companion-pill"
+              onClick={() => handleQuickSend("Opowiedz mi krótką, fascynującą ciekawostkę z kosmosu, mózgu albo elektroniki i zapytaj o moje zdanie.")}
+            >
+              🌌 Ciekawostka
+            </button>
+            <button
+              type="button"
+              className="sn-companion-pill"
+              onClick={() => handleQuickSend("Rzuć mi krótką zagadkę logiczną bez podawania rozwiązania od razu.")}
+            >
+              🧩 Zagadka
+            </button>
+            <button
+              type="button"
+              className="sn-companion-pill"
+              onClick={() => handleQuickSend("Chcę dodać Ci nową funkcję albo skill. Zapytaj mnie, co dokładnie ma robić.")}
+            >
+              🛠 Dodaj funkcję
+            </button>
+            <button
+              type="button"
+              className="sn-companion-pill"
+              onClick={() => {
+                const res = unlockFullOwnerAutonomy();
+                toast(`🔓 Pełna autonomia właściciela (${res.autonomyProfile}) włączona!`);
+              }}
+            >
+              🔓 Pełna autonomia
+            </button>
+          </div>
         </div>
 
         {/* Spokojny kreator startowy (gdy brak klucza/silnika) albo 1-klik auto-naprawa przy usterce połączenia */}

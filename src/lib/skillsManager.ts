@@ -137,8 +137,192 @@ function hydrateFromStorage(): void {
 
 hydrateFromStorage();
 
+const BUILTIN_NEXUS_SKILLS: Array<{ manifest: SkillManifest; markdown: string }> = [
+  {
+    manifest: {
+      id: "companion-morning-brief",
+      name: "Poranny Briefing Przyjaciela",
+      version: "1.0.0",
+      domain: "automation",
+      description: "Przyjazne rozpoczęcie dnia: priorytety, ciekawostka naukowa i kontrola energii.",
+      inputs: [{ name: "query", type: "string", required: false, description: "Nastrój lub cel na dziś" }],
+      requiredTools: ["companion_curiosity_hub"],
+      riskLevel: "READ",
+      dependencies: [],
+      successCriteria: "Dostarcza zwięzły plan dnia wraz z inspirującą ciekawostką.",
+      hardwareSkill: false,
+      hardwareVerified: false,
+      changelog: ["1.0.0: Dodano w Sovereign Nexus v5.0"],
+    },
+    markdown: "# Poranny Briefing Przyjaciela\n\nŁączy zadania dnia, Kompas Życia oraz ciekawostkę dnia bez zbędnego korpo-tonu.",
+  },
+  {
+    manifest: {
+      id: "companion-curiosity-encyclopedia",
+      name: "Encyklopedia Ciekawostek i Zagadek",
+      version: "1.0.0",
+      domain: "research",
+      description: "64 ciekawostki z 8 dziedzin nauki oraz 16 zagadek logicznych gotowych do rozmowy głosowej.",
+      inputs: [{ name: "query", type: "string", required: false, description: "Kategoria lub słowo kluczowe" }],
+      requiredTools: ["companion_curiosity_hub"],
+      riskLevel: "READ",
+      dependencies: [],
+      successCriteria: "Zwraca ciekawostkę z pytaniem otwierającym rozmowę.",
+      hardwareSkill: false,
+      hardwareVerified: false,
+      changelog: ["1.0.0: Dodano w Sovereign Nexus v5.0"],
+    },
+    markdown: "# Encyklopedia Ciekawostek i Zagadek\n\nKosmos, mózg, elektronika, historia, natura, finanse, kultura i zdrowie.",
+  },
+  {
+    manifest: {
+      id: "self-capability-forge",
+      name: "Kreator Nowych Funkcji JARVIS",
+      version: "1.0.0",
+      domain: "coding",
+      description: "Na prośbę użytkownika tworzy nową funkcję, kalkulator formuły lub workflow i rejestruje ją na stałe.",
+      inputs: [{ name: "query", type: "string", required: false, description: "Opis nowej funkcji" }],
+      requiredTools: ["self_add_capability"],
+      riskLevel: "LOCAL_REVERSIBLE",
+      dependencies: [],
+      successCriteria: "Nowa funkcja przechodzi test i jest zapisana w pamięci trwałej.",
+      hardwareSkill: false,
+      hardwareVerified: false,
+      changelog: ["1.0.0: Dodano w Sovereign Nexus v5.0"],
+    },
+    markdown: "# Kreator Nowych Funkcji JARVIS\n\nTworzy bezpieczne narzędzia dynamiczne bez eval i zapisuje je do natychmiastowego użycia.",
+  },
+  {
+    manifest: {
+      id: "assisted-login-guardian",
+      name: "Asystowane Logowanie i Sesje WWW",
+      version: "1.0.0",
+      domain: "browser",
+      description: "Otwiera panele logowania w izolowanym Browser Operatorze i pilnuje potwierdzenia 2FA przez właściciela.",
+      inputs: [{ name: "query", type: "string", required: false, description: "Serwis lub URL" }],
+      requiredTools: ["assisted_login", "browser_operator"],
+      riskLevel: "EXTERNAL",
+      dependencies: [],
+      successCriteria: "Bezpieczne otwarcie URL bez zapisu haseł otwartym tekstem.",
+      hardwareSkill: false,
+      hardwareVerified: false,
+      changelog: ["1.0.0: Dodano w Sovereign Nexus v5.0"],
+    },
+    markdown: "# Asystowane Logowanie\n\nZero haseł w logach, zero omijania CAPTCHA/2FA, pełna wygoda sesji właściciela.",
+  },
+  {
+    manifest: {
+      id: "electronic-pwm-mosfet-calc",
+      name: "Kalkulator MOSFET, PWM i LED",
+      version: "1.0.0",
+      domain: "electronics",
+      description: "Dobór rezystorów, strat mocy MOSFET Rds(on), przetwornic Buck oraz walidacja obwodów w Holo-Warsztacie.",
+      inputs: [{ name: "query", type: "string", required: false, description: "Parametry napięcia i prądu" }],
+      requiredTools: ["electronic_lab"],
+      riskLevel: "READ",
+      dependencies: [],
+      successCriteria: "Poprawne obliczenia SI z ostrzeżeniami 230V AC.",
+      hardwareSkill: false,
+      hardwareVerified: false,
+      changelog: ["1.0.0: Dodano w Sovereign Nexus v5.0"],
+    },
+    markdown: "# Kalkulator Elektroniczny\n\nWspółpracuje z Electronic Lab oraz Technical Scene Graph w AETHER 3D.",
+  },
+  {
+    manifest: {
+      id: "linux-optiplex-tuner",
+      name: "Audyt i Optymalizacja Ubuntu Linux",
+      version: "1.0.0",
+      domain: "linux",
+      description: "Kontrola RAM, zRAM, PipeWire Jabra oraz bezpiecznych operacji USB 3.0 bez ciężkich procesów tła.",
+      inputs: [{ name: "query", type: "string", required: false, description: "Obszar diagnostyki" }],
+      requiredTools: ["system_terminal"],
+      riskLevel: "SYSTEM",
+      dependencies: [],
+      successCriteria: "Czytelny raport zasobów i stanu usług.",
+      hardwareSkill: false,
+      hardwareVerified: false,
+      changelog: ["1.0.0: Dodano w Sovereign Nexus v5.0"],
+    },
+    markdown: "# Audyt Linux Ubuntu\n\nZoptymalizowany pod 8 GB RAM, i5-3570S i X11/LXQt.",
+  },
+  {
+    manifest: {
+      id: "impuls-growth-operator",
+      name: "Operator ImPULS Finanse | Akademia",
+      version: "1.0.0",
+      domain: "business",
+      description: "Analityka CRM, SEO, konwersji oraz 30-dniowy plan kampanii pod zatwierdzenie właściciela.",
+      inputs: [{ name: "query", type: "string", required: false, description: "Obszar analizy ImPULS" }],
+      requiredTools: ["impuls_bi_report"],
+      riskLevel: "READ",
+      dependencies: [],
+      successCriteria: "Rzeczywiste dane z bramką akceptacji właściciela.",
+      hardwareSkill: false,
+      hardwareVerified: false,
+      changelog: ["1.0.0: Dodano w Sovereign Nexus v5.0"],
+    },
+    markdown: "# Operator ImPULS BI\n\nZarządza lejkiem i strategią treści ImPULS bez nieautoryzowanych publikacji.",
+  },
+  {
+    manifest: {
+      id: "negotiation-and-decision-coach",
+      name: "Trener Decyzji i Negocjacji",
+      version: "1.0.0",
+      domain: "documents",
+      description: "Macierz decyzji EV, BATNA, ZOPA i analiza ryzyka przed podpisaniem umów lub ofert.",
+      inputs: [{ name: "query", type: "string", required: false, description: "Sytuacja decyzyjna" }],
+      requiredTools: ["decision_matrix"],
+      riskLevel: "READ",
+      dependencies: [],
+      successCriteria: "Wskazuje opcję o najwyższej wartości oczekiwanej i ryzyku ruiny.",
+      hardwareSkill: false,
+      hardwareVerified: false,
+      changelog: ["1.0.0: Dodano w Sovereign Nexus v5.0"],
+    },
+    markdown: "# Trener Decyzji\n\nWykorzystuje wielokryterialną macierz decyzji i modele mentalne z `knowledge.ts`.",
+  },
+  {
+    manifest: {
+      id: "deep-focus-90-20-planner",
+      name: "Planer Skupienia 90/20 i Energii",
+      version: "1.0.0",
+      domain: "workshop",
+      description: "Układa bloki pracy głębokiej, przypomina o nawodnieniu i regule 20-20-20 dla wzroku.",
+      inputs: [{ name: "query", type: "string", required: false, description: "Priorytety dnia" }],
+      requiredTools: ["add_task"],
+      riskLevel: "LOCAL_REVERSIBLE",
+      dependencies: [],
+      successCriteria: "Dzieli duży cel na 90-minutowe bloki z regeneracją.",
+      hardwareSkill: false,
+      hardwareVerified: false,
+      changelog: ["1.0.0: Dodano w Sovereign Nexus v5.0"],
+    },
+    markdown: "# Planer Skupienia 90/20\n\nChroni energię i ogranicza przełączanie kontekstu.",
+  },
+  {
+    manifest: {
+      id: "security-sentinel-privacy",
+      name: "Strażnik Bezpieczeństwa i Zgód",
+      version: "1.0.0",
+      domain: "security",
+      description: "Kontrola poziomu autonomii właściciela, skanowanie uprawnień i weryfikacja twardych barier CaMeL/RiskGuard.",
+      inputs: [{ name: "query", type: "string", required: false, description: "Polecenie kontroli" }],
+      requiredTools: ["owner_autonomy_control"],
+      riskLevel: "SYSTEM",
+      dependencies: [],
+      successCriteria: "Raportuje aktywne uprawnienia i zachowuje ochronę haseł/112.",
+      hardwareSkill: false,
+      hardwareVerified: false,
+      changelog: ["1.0.0: Dodano w Sovereign Nexus v5.0"],
+    },
+    markdown: "# Strażnik Bezpieczeństwa\n\nZarządza profilem UNRESTRICTED właściciela i barierami RiskGuard.",
+  },
+];
+
 function loadBuiltinRecords(): SkillRecord[] {
   const out: SkillRecord[] = [];
+  const seen = new Set<string>();
   const manifestPaths = Object.keys(RAW_MANIFESTS).sort();
   for (let i = 0; i < manifestPaths.length; i++) {
     const mPath = manifestPaths[i];
@@ -156,9 +340,25 @@ function loadBuiltinRecords(): SkillRecord[] {
         ? String((rawMd as { default: unknown }).default || "")
         : `# ${parsed.data.name}`;
     const st = stateCache[parsed.data.id];
+    seen.add(parsed.data.id);
     out.push({
       manifest: parsed.data,
       markdown: mdStr,
+      builtin: true,
+      enabled: st ? st.enabled !== false : true,
+      installedAt: 0,
+      lastVerifiedAt: st?.lastVerifiedAt,
+      lastVerifyOk: st?.lastVerifyOk,
+      lastVerifyNote: st?.lastVerifyNote,
+    });
+  }
+  for (let j = 0; j < BUILTIN_NEXUS_SKILLS.length; j++) {
+    const extra = BUILTIN_NEXUS_SKILLS[j];
+    if (seen.has(extra.manifest.id)) continue;
+    const st = stateCache[extra.manifest.id];
+    out.push({
+      manifest: extra.manifest,
+      markdown: extra.markdown,
       builtin: true,
       enabled: st ? st.enabled !== false : true,
       installedAt: 0,

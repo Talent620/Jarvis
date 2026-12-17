@@ -7,7 +7,9 @@ import { toast } from "./lib/toast";
 import "./styles/tokens.css";
 import "./styles/index.css";
 import "./styles/tacticalStudio.css";
+import "./styles/sovereignNexus.css";
 import { initPlugins } from "./plugins";
+import { initDynamicCapabilities } from "./lib/tools";
 import { installSecretsVault } from "./lib/secretsVault";
 import { ensureOwnerDefaultAutonomy } from "./lib/permissions";
 import { recoverInterruptedTasks } from "./lib/autonomousTasks";
@@ -53,6 +55,7 @@ installSecretsVault(); // szyfrowanie kluczy w spoczynku (no-op, gdy wyłączone
 ensureOwnerDefaultAutonomy(); // jednorazowa migracja właściciela do UNRESTRICTED (bez klikania Akceptuj)
 recoverInterruptedTasks(); // bezpieczne przełączenie przerwanych zadań z poprzedniej sesji w PAUSED
 initPlugins();
+initDynamicCapabilities();
 initSystemMcp();
 
 // Profil wydajności: na słabszych urządzeniach (np. S9) włącz klasę low-power (CSS zdejmuje

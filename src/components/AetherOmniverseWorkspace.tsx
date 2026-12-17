@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import Modal from "./Modal";
 import WorkspaceLayout from "./workspace/WorkspaceLayout";
+import AetherLivingAvatar from "./AetherLivingAvatar";
 import { ART_DIRECTIONS, evaluateArtDirections, getArtDirection } from "../lib/aether/artDirection";
 import {
   BUILTIN_GESTURES,
@@ -124,6 +125,7 @@ export default function AetherOmniverseWorkspace({ onClose }: { onClose: () => v
   const [artId, setArtId] = usePersistentState<ArtDirectionId>("aether", "artId", artEval.winner);
   const [reducedMotion, setReducedMotion] = usePersistentState<boolean>("aether", "reducedMotion", hw.prefersReducedMotion);
   const [textFirstMode, setTextFirstMode] = usePersistentState<boolean>("aether", "textFirstMode", false);
+  const [stageView, setStageView] = useState<"canvas3d" | "livingHd">("canvas3d");
 
   const [qualityMetrics, setQualityMetrics] = useState(() => lodCtrlRef.current!.getMetrics());
   const [webglStatus, setWebglStatus] = useState<"probing" | "webgl2" | "canvas2d">("probing");
@@ -897,6 +899,13 @@ export default function AetherOmniverseWorkspace({ onClose }: { onClose: () => v
       </select>
       <button
         type="button"
+        className={`ots-ribbon-btn${stageView === "livingHd" ? " is-active" : ""}`}
+        onClick={() => setStageView(stageView === "livingHd" ? "canvas3d" : "livingHd")}
+      >
+        {stageView === "livingHd" ? "🧊 Scena 3D" : "✨ Portret HD"}
+      </button>
+      <button
+        type="button"
         className={`ots-ribbon-btn${reducedMotion ? " is-active" : ""}`}
         onClick={() => setReducedMotion(!reducedMotion)}
       >
@@ -992,7 +1001,15 @@ export default function AetherOmniverseWorkspace({ onClose }: { onClose: () => v
             )}
           </div>
 
-          {textFirstMode ? (
+          {stageView === "livingHd" && !textFirstMode ? (
+            <div className="ots-surface-card" style={{ padding: 14, textAlign: "center" }}>
+              <AetherLivingAvatar
+                state={speakingActive ? "speaking" : "idle"}
+                speechText={speechText}
+                label={speakingActive ? `Mówię (${lipTimeline.events.length} wizemów PL)…` : "Pionierska Postać AETHER HD — gotowa"}
+              />
+            </div>
+          ) : textFirstMode ? (
             <div className="ots-surface-card" data-testid="aether-text-first-view">
               <div className="ots-zone-kicker">TRYB TEKSTOWY (3D WSTRZYMANE DLA WYDAJNOŚCI / CZYTELNOŚCI)</div>
               <h3 style={{ margin: "6px 0" }}>{blueprint.title}</h3>

@@ -18,7 +18,20 @@ import { getWeather } from "./weather";
 import { scheduleReminder, scheduleTimer } from "./notifications";
 import { addEvent, listUpcoming } from "./deviceCalendar";
 import { callContact, textContact } from "./deviceContacts";
-import { requestConsent, emitStep, audit, captureUndo, peekUndoHead, markTurnTainted, riskOf } from "./permissions";
+import {
+  requestConsent,
+  emitStep,
+  audit,
+  captureUndo,
+  peekUndoHead,
+  markTurnTainted,
+  riskOf,
+  unlockFullOwnerAutonomy,
+  getAutonomyProfile,
+  setAutonomyProfile,
+  isUnrestrictedAutonomyActive,
+  type AutonomyProfile,
+} from "./permissions";
 import { sanitizeUntrustedScreenContent, type UntrustedScreenSource } from "./computerUseShield";
 import { logError } from "./errorLog";
 import { formatAgentErrorRecovery } from "./errorDoctor";
@@ -78,6 +91,22 @@ import { runDesktopBrowserOp, validateBrowserTargetUrl } from "./browserOperator
 import { designCircuit, listInventory, recognizeElectronicComponent, searchDatasheets } from "./electronicLab";
 import { dispatchIotCommand, enableWorkshopSimulator, listIotDevices } from "./iotHub";
 import { analyzeGcode, sendPrinterGcodeCommand } from "./printer3dManager";
+import {
+  createAndInstallDynamicCapability,
+  hydrateDynamicCapabilities,
+  listDynamicCapabilities,
+  removeDynamicCapability,
+  testDynamicCapability,
+} from "./selfCapabilityBuilder";
+import { confirmAssistedLoginSession, listLoginProfiles, startAssistedLogin } from "./assistedLogin";
+import {
+  getCompanionCapabilitiesOverview,
+  getCompanionRiddle,
+  getDailyCuriosity,
+  getRandomCuriosity,
+  searchCuriosities,
+  type CuriosityCategory,
+} from "./companionKnowledge";
 import { recordToolInvocation } from "./workflowRecorder";
 import { PROVIDER_LIST, PROVIDERS } from "./providers/registry";
 import { primaryKey } from "./keys";
@@ -4841,7 +4870,135 @@ const tools: Tool[] = [
       return `${report.title}: ${report.summary}\n${report.findings.join("\n")}`;
     },
   },
+  {
+    def: {
+      name: "self_add_capability",
+      description:
+        "Samorozwój JARVIS-a na prośbę użytkownika: utwórz, przetestuj, wyświetl lub usuń nową dynamiczną funkcję/kalkulator/workflow i zapisz ją na stałe.",
+      input_schema: obj({
+        action: { type: "string", description: "create | list | test | remove" },
+        name: { type: "string", description: "Czytelna nazwa funkcji (np. Kalkulator rezystora LED)" },
+        description: { type: "string", description: "Opis co funkcja robi" },
+        domain: { type: "string", description: "automation | coding | electronics | business | research" },
+        formulaExpr: { type: "string", description: "Opcjonalna formuła matematyczna bez eval np. (u - 2) / i" },
+        templateOutput: { type: "string", description: "Opcjonalny szablon odpowiedzi z {{query}}" },
+        toolName: { type: "string", description: "Nazwa narzędzia przy test/remove" },
+      }),
+    },
+    run: async ({ action, name, description, domain, formulaExpr, templateOutput, toolName }) => {
+      const act = String(action || "create").toLowerCase();
+      if (act === "list") {
+        const list = listDynamicCapabilities();
+        if (!list.length) return "Brak własnych funkcji dynamicznych dodanych przez użytkownika.";
+        return `Dodane funkcje (${list.length}): ${list.map((c) => `${c.name} [${c.toolName}, ${c.mode}]`).join(" | ")}`;
+      }
+      if (act === "remove") {
+        const res = removeDynamicCapability(String(toolName || name || ""), unregisterTool);
+        return res.message;
+      }
+      if (act === "test") {
+        const res = testDynamicCapability(String(toolName || name || ""), { query: "test", x: 10 });
+        return res.output;
+      }
+      const res = createAndInstallDynamicCapability(
+        {
+          name: String(name || "Nowa Funkcja"),
+          description: String(description || "Funkcja utworzona na prośbę właściciela"),
+          domain: (String(domain || "automation") as "automation"),
+          formulaExpr: formulaExpr ? String(formulaExpr) : undefined,
+          templateOutput: templateOutput ? String(templateOutput) : undefined,
+        },
+        { registerFn: registerTool },
+      );
+      return res.ok && res.spec
+        ? `Dodano i aktywowano nową funkcję „${res.spec.name}” (${res.spec.toolName}). Wynik próby: ${res.testOutput}`
+        : `Nie udało się utworzyć funkcji: ${res.error}`;
+    },
+  },
+  {
+    def: {
+      name: "assisted_login",
+      description:
+        "Asystowane logowanie i menadżer sesji serwisowych (Google, GitHub, ImPULS, Colab, własne panele). Otwiera stronę logowania i pilnuje 2FA bez zapisu haseł.",
+      input_schema: obj({
+        action: { type: "string", description: "start | confirm | list" },
+        serviceOrUrl: { type: "string", description: "Nazwa serwisu lub adres URL (https://...)" },
+      }),
+    },
+    run: async ({ action, serviceOrUrl }) => {
+      const act = String(action || "list").toLowerCase();
+      if (act === "start" && serviceOrUrl) {
+        const res = await startAssistedLogin(String(serviceOrUrl));
+        return `[${res.status}] ${res.message}`;
+      }
+      if (act === "confirm" && serviceOrUrl) {
+        const res = confirmAssistedLoginSession(String(serviceOrUrl));
+        return res.message;
+      }
+      const profs = listLoginProfiles();
+      return `Profile logowania (${profs.length}): ${profs.map((p) => `${p.service} [${p.sessionStatus}]`).join(" | ")}`;
+    },
+  },
+  {
+    def: {
+      name: "owner_autonomy_control",
+      description:
+        "Sprawdź lub włącz pełną autonomię i zgody właściciela (UNRESTRICTED — zero zbędnych potwierdzeń, przy zachowaniu twardej ochrony haseł/2FA/112).",
+      input_schema: obj({
+        action: { type: "string", description: "status | unlock_all | set_profile" },
+        profile: { type: "string", description: "STANDARD | OPERATOR | FULL | UNRESTRICTED" },
+      }),
+    },
+    run: async ({ action, profile }) => {
+      const act = String(action || "status").toLowerCase();
+      if (act === "unlock_all") {
+        const out = unlockFullOwnerAutonomy();
+        return `Odblokowano pełną autonomię właściciela: profil=${out.autonomyProfile}, supervisor=${out.supervisorProfile}, zakres=${out.scopeGranted}. RiskGuard dla haseł/112/2FA pozostaje aktywny.`;
+      }
+      if (act === "set_profile" && profile) {
+        const up = String(profile).toUpperCase() as AutonomyProfile;
+        setAutonomyProfile(up);
+        return `Ustawiono profil autonomii: ${getAutonomyProfile()}.`;
+      }
+      return `Profil autonomii: ${getAutonomyProfile()} · Pełny tryb właściciela: ${isUnrestrictedAutonomyActive() ? "TAK (UNRESTRICTED)" : "NIE"}.`;
+    },
+  },
+  {
+    def: {
+      name: "companion_curiosity_hub",
+      description:
+        "Tryb przyjaciela i encyklopedii: ciekawostka dnia lub z wybranej dziedziny, wyszukiwanie ciekawostek, zagadka logiczna lub pełny opis możliwości JARVIS-a.",
+      input_schema: obj({
+        action: { type: "string", description: "daily | random | search | riddle | capabilities" },
+        category: { type: "string", description: "kosmos | mozg | elektronika | historia | natura | finanse | kultura | zdrowie" },
+        query: { type: "string", description: "Słowo kluczowe do wyszukania" },
+      }),
+    },
+    run: async ({ action, category, query }) => {
+      const act = String(action || "random").toLowerCase();
+      if (act === "capabilities") return getCompanionCapabilitiesOverview();
+      if (act === "riddle") {
+        const r = getCompanionRiddle();
+        return `Zagadka: ${r.question}\n(Podpowiedź: ${r.hint} | Rozwiązanie: ${r.answer})`;
+      }
+      if (act === "daily") {
+        const c = getDailyCuriosity();
+        return `[${c.category.toUpperCase()}] ${c.title}: ${c.fact} ${c.followUpQuestion}`;
+      }
+      if (act === "search" && query) {
+        const hits = searchCuriosities(String(query), 3);
+        if (!hits.length) return `Nie znaleziono ciekawostki dla „${query}”.`;
+        return hits.map((c) => `• [${c.category}] ${c.title}: ${c.fact}`).join("\n");
+      }
+      const c = getRandomCuriosity(category as CuriosityCategory | undefined);
+      return `[${c.category.toUpperCase()}] ${c.title}: ${c.fact} ${c.followUpQuestion}`;
+    },
+  },
 ];
+
+export function initDynamicCapabilities(): number {
+  return hydrateDynamicCapabilities(registerTool);
+}
 
 export const toolDefs: ToolDef[] = tools.map((t) => t.def);
 

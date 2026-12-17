@@ -2,8 +2,41 @@ import InterfaceSwitch from "./InterfaceSwitch";
 import { lazy, useEffect, useMemo, useRef, useState } from "react";
 import ScreenBoundary from "./ScreenBoundary";
 const UbuntuQrBridgeModal = lazy(() => import("./UbuntuQrBridgeModal"));
-import { ArrowRight, BarChart3, BrainCircuit, Check, Clock3, Download, Mail, PanelsTopLeft, PlugZap, RefreshCw, ShieldCheck } from "lucide-react";
+import {
+  ArrowRight,
+  BarChart3,
+  BrainCircuit,
+  Check,
+  Clock3,
+  Download,
+  KeyRound,
+  Mail,
+  Palette,
+  PanelsTopLeft,
+  PlugZap,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  Unlock,
+  Volume2,
+} from "lucide-react";
 import { store } from "../lib/store";
+import {
+  getAutonomyProfile,
+  isUnrestrictedAutonomyActive,
+  setAutonomyProfile,
+  unlockFullOwnerAutonomy,
+  type AutonomyProfile,
+} from "../lib/permissions";
+import { AVATAR_PALETTES, getStoredAvatarPalette, type AvatarPaletteId } from "../lib/aether/livingAvatarEngine";
+import {
+  addOrUpdateLoginProfile,
+  confirmAssistedLoginSession,
+  listLoginProfiles,
+  startAssistedLogin,
+  type AssistedLoginProfile,
+} from "../lib/assistedLogin";
+import { listDynamicCapabilities } from "../lib/selfCapabilityBuilder";
 import { SETTINGS_TAB_META, DEFAULT_SETTINGS_GROUP, groupOfTab, GOOGLE_PLACES_KEY_WARNING, type SettingsGroup, type SettingsTab } from "../lib/settingsModel";
 import { listSpeechVoices, bestPlVoiceName, speak, activeVoiceLabel, resolveVoiceMode, type NativeVoiceInfo, type VoiceMode } from "../lib/voice";
 import {
@@ -208,6 +241,21 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
   const [s, setS] = useState<Settings>(() => ({ ...store.settings, keys: { ...store.settings.keys } }));
   const [tab, setTabRaw] = useState<Tab>(initialTab);
   const [settingsGroup, setSettingsGroup] = useState<SettingsGroup>(() => initialTab ? groupOfTab(initialTab) : DEFAULT_SETTINGS_GROUP);
+  const [showAllGroups, setShowAllGroups] = useState<boolean>(false);
+  const [avatarModePref, setAvatarModePref] = useState<"living" | "hologram" | "orb">(() => {
+    try {
+      const m = localStorage.getItem("jarvis.avatar.mode");
+      return m === "hologram" || m === "orb" || m === "living" ? m : "living";
+    } catch {
+      return "living";
+    }
+  });
+  const [avatarPalettePref, setAvatarPalettePref] = useState<AvatarPaletteId>(() => getStoredAvatarPalette());
+  const [loginProfiles, setLoginProfiles] = useState<AssistedLoginProfile[]>(() => listLoginProfiles());
+  const [newLoginService, setNewLoginService] = useState("");
+  const [newLoginUrl, setNewLoginUrl] = useState("");
+  const [loginMsg, setLoginMsg] = useState("");
+  const [dynCapCount, setDynCapCount] = useState<number>(() => listDynamicCapabilities().length);
   // Przełączenie zakładki przełącza też grupę (deep-link/szukanie w „Zaawansowane" samo je odsłoni).
   const setTab = (t: Tab) => { setTabRaw(t); setSettingsGroup(groupOfTab(t as SettingsTab)); };
   const [voices, setVoices] = useState<NativeVoiceInfo[]>([]);
@@ -794,55 +842,119 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
     else setUpdMsg(`❌ ${r.error || "Nie udało się zastosować aktualizacji."}`);
   };
 
+  const handleUnlockFullOwner = () => {
+    const out = unlockFullOwnerAutonomy();
+    store.setSettings({
+      expertKnowledge: true,
+      liveVoiceBargeIn: true,
+      voiceConfirm: true,
+    });
+    setS((p) => ({ ...p, ...store.settings }));
+    toast(`🔓 Pełna autonomia właściciela (${out.autonomyProfile}) i wszystkie zgody aktywne!`);
+  };
+
+  const tabIcon = (id: Tab) => {
+    if (id === "ai") return <BrainCircuit size={16} aria-hidden="true" />;
+    if (id === "voice") return <Volume2 size={16} aria-hidden="true" />;
+    if (id === "integrations") return <PlugZap size={16} aria-hidden="true" />;
+    if (id === "data") return <ShieldCheck size={16} aria-hidden="true" />;
+    if (id === "behavior") return <Sparkles size={16} aria-hidden="true" />;
+    return <Palette size={16} aria-hidden="true" />;
+  };
+
+  const tabBadge = (id: Tab): string => {
+    if (id === "ai") return hasUsableBrain(s) ? "Gotowy" : "Brak";
+    if (id === "voice") return s.liveVoiceBargeIn !== false ? "Live" : "Std";
+    if (id === "integrations") return `${loginProfiles.filter((p) => p.sessionStatus === "active").length} aktyw.`;
+    if (id === "data") return isUnrestrictedAutonomyActive() ? "100%" : getAutonomyProfile();
+    if (id === "interface") return s.theme || "default";
+    return s.personalityMode || "auto";
+  };
+
   return (
     <div className="sheet" onClick={onClose}>
-      <div {...dialogTrap} className="panel panel-xl" role="dialog" aria-modal="true" aria-label="Ustawienia" onClick={(e) => e.stopPropagation()}>
+      <div {...dialogTrap} className="panel panel-xl sn-settings-panel" role="dialog" aria-modal="true" aria-label="Ustawienia" onClick={(e) => e.stopPropagation()}>
         <div className="panel-head">
           <div className="grabber" />
           <div className="panel-head-row">
-            <h2>Ustawienia</h2>
+            <div>
+              <h2>Ustawienia Studio · Sovereign Nexus</h2>
+              <p className="muted" style={{ margin: "2px 0 0", fontSize: 12 }}>
+                Autonomia: <b>{getAutonomyProfile()}</b> · Funkcje własne: <b>{dynCapCount}</b> · Aktywna zakładka: <b>{SETTINGS_TAB_META[tab as SettingsTab]?.label ?? tab}</b>
+              </p>
+            </div>
             <button type="button" className="panel-close" onClick={onClose} aria-label="Zamknij" title="Zamknij (Esc)">×</button>
           </div>
-          {/* 🔎 Wpisz, czego szukasz — przeniesiemy Cię prosto do sekcji (bez przewijania). */}
-          <div style={{ position: "relative", marginTop: 10 }}>
-            <input
-              value={find}
-              placeholder="Szukaj ustawienia… (klucz, głos, PIN)"
-              onChange={(e) => setFind(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter" && findResults[0]) jumpTo(findResults[0]); if (e.key === "Escape") setFind(""); }}
-              style={{ width: "100%" }}
-            />
-            {findResults.length > 0 && (
-              <div className="journal-card" style={{ position: "absolute", left: 0, right: 0, top: "calc(100% + 4px)", zIndex: 20, padding: 4, maxHeight: 240, overflowY: "auto" }}>
-                {findResults.map((r) => (
-                  <button key={r.label} className="btn" style={{ width: "100%", textAlign: "left", padding: "8px 10px", marginTop: 2 }} onClick={() => jumpTo(r)}>
-                    <span style={{ fontSize: 13 }}>{r.label}</span>
-                    <span className="muted" style={{ fontSize: 11, display: "block" }}>{TABS.find((t) => t.id === r.tab)?.label}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-          {/* Podstawowe (Mózg/Głos/Połączenia/Prywatność) domyślnie; reszta pod „Zaawansowane". */}
-          <div className="chips" style={{ marginTop: 10 }}>
-            {([
-              { id: "basic", label: "Podstawowe" },
-              { id: "advanced", label: "Zaawansowane" },
-            ] as const).map((g) => (
-              <button key={g.id} type="button" className={`chip ${settingsGroup === g.id ? "on" : ""}`} aria-pressed={settingsGroup === g.id} onClick={() => setSettingsGroup(g.id)}>{g.label}</button>
-            ))}
-          </div>
-          <div className="chips" style={{ marginTop: 6 }}>
-            {TABS.filter((t) => SETTINGS_TAB_META[t.id as SettingsTab]?.group === settingsGroup).map((t) => (
-              <button key={t.id} type="button" className={`chip ${tab === t.id ? "on" : ""}`} aria-pressed={tab === t.id} onClick={() => setTab(t.id)}>
-                {SETTINGS_TAB_META[t.id as SettingsTab]?.label ?? t.label}
-              </button>
-            ))}
-          </div>
-          {/* Jednolinijkowy spis, co jest w aktywnej zakładce — wiadomo gdzie szukać bez klikania. */}
-          <p className="muted" style={{ margin: "8px 2px 0", fontSize: 12 }}>{TABS.find((t) => t.id === tab)?.summary}</p>
         </div>
-        <div className="panel-body">
+        <div className="sn-settings-shell">
+          <aside className="sn-settings-sidebar" aria-label="Nawigacja ustawień">
+            <div style={{ position: "relative" }}>
+              <input
+                value={find}
+                placeholder="Szukaj ustawienia… (klucz, głos, PIN)"
+                onChange={(e) => setFind(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter" && findResults[0]) jumpTo(findResults[0]); if (e.key === "Escape") setFind(""); }}
+                style={{ width: "100%" }}
+              />
+              {findResults.length > 0 && (
+                <div className="journal-card" style={{ position: "absolute", left: 0, right: 0, top: "calc(100% + 4px)", zIndex: 20, padding: 4, maxHeight: 240, overflowY: "auto" }}>
+                  {findResults.map((r) => (
+                    <button key={r.label} className="btn" style={{ width: "100%", textAlign: "left", padding: "8px 10px", marginTop: 2 }} onClick={() => jumpTo(r)}>
+                      <span style={{ fontSize: 13 }}>{r.label}</span>
+                      <span className="muted" style={{ fontSize: 11, display: "block" }}>{TABS.find((t) => t.id === r.tab)?.label}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="chips">
+              {([
+                { id: "basic", label: "Podstawowe" },
+                { id: "advanced", label: "Zaawansowane" },
+              ] as const).map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  className={`chip ${!showAllGroups && settingsGroup === g.id ? "on" : ""}`}
+                  aria-pressed={!showAllGroups && settingsGroup === g.id}
+                  onClick={() => { setShowAllGroups(false); setSettingsGroup(g.id); }}
+                >
+                  {g.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                className={`chip ${showAllGroups ? "on" : ""}`}
+                aria-pressed={showAllGroups}
+                onClick={() => setShowAllGroups(!showAllGroups)}
+              >
+                Wszystkie (6)
+              </button>
+            </div>
+
+            <div className="sn-settings-nav-list">
+              {TABS.filter((t) => showAllGroups || SETTINGS_TAB_META[t.id as SettingsTab]?.group === settingsGroup).map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  className={`sn-settings-nav-btn${tab === t.id ? " is-active" : ""}`}
+                  aria-pressed={tab === t.id}
+                  onClick={() => setTab(t.id)}
+                >
+                  <span className="sn-settings-nav-icon">{tabIcon(t.id)}</span>
+                  <span className="sn-settings-nav-meta">
+                    <span className="sn-settings-nav-title">
+                      <span>{SETTINGS_TAB_META[t.id as SettingsTab]?.label ?? t.label}</span>
+                      <span className="ots-pill">{tabBadge(t.id)}</span>
+                    </span>
+                    <span className="sn-settings-nav-desc">{t.summary}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </aside>
+          <div className="panel-body sn-settings-content">
           {/* ============ 🤖 AI (czytelny układ 4 kroków: 1. Model → 2. Colab GPU → 3. Klucze API → 4. Autonomia) ============ */}
           {tab === "ai" && (() => {
             const readiness = inspectJarvisReadiness();
@@ -866,6 +978,46 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
 
             return (
               <>
+                <div className="sn-owner-hero">
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <div>
+                      <strong style={{ fontSize: 14 }}>⚡ Centrum Pełnej Kontroli i Zgód Właściciela</strong>
+                      <p className="muted" style={{ margin: "3px 0 0", fontSize: 12 }}>
+                        JARVIS może samodzielnie dodawać funkcje (<code>self_add_capability</code>), otwierać logowanie i realizować cele od A do Z (z zachowaniem ochrony haseł, 2FA/CAPTCHA i 112).
+                      </p>
+                    </div>
+                    <span className={`sn-owner-badge ${isUnrestrictedAutonomyActive() ? "" : "is-locked"}`}>
+                      <Unlock size={12} aria-hidden="true" />
+                      {isUnrestrictedAutonomyActive() ? "PEŁNA AUTONOMIA AKTYWNA" : getAutonomyProfile()}
+                    </span>
+                  </div>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10 }}>
+                    <button
+                      type="button"
+                      className="btn primary"
+                      style={{ marginTop: 0, width: "auto", minHeight: 38, padding: "7px 13px", fontSize: 12.5 }}
+                      onClick={handleUnlockFullOwner}
+                      data-testid="settings-unlock-all-btn"
+                    >
+                      🔓 Włącz Pełną Autonomię i Wszystkie Zgody Właściciela
+                    </button>
+                    {(["STANDARD", "OPERATOR", "FULL", "UNRESTRICTED"] as AutonomyProfile[]).map((prof) => (
+                      <button
+                        key={prof}
+                        type="button"
+                        className={`chip ${getAutonomyProfile() === prof ? "on" : ""}`}
+                        onClick={() => {
+                          setAutonomyProfile(prof);
+                          setS((p) => ({ ...p, ...store.settings }));
+                          toast(`Profil autonomii: ${prof}`);
+                        }}
+                      >
+                        {prof}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 {/* ═══════════════════════════════════════════════════════════════════════════
                     KARTA 1: MODELE I SPRAWDZANIE STANU — WSZYSTKO 1 KLIKIEM
                    ═══════════════════════════════════════════════════════════════════════════ */}
@@ -3694,33 +3846,80 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                   </button>
                 ))}
               </div>
-              <h3 id="set-theme">Motyw interfejsu</h3>
-              <p className="muted">Wybierz motyw ciemny, jasny lub akcent kolorystyczny interfejsu.</p>
-              <div className="chips" style={{ marginBottom: 8, flexWrap: "wrap" }}>
+              <h3 id="set-theme">Motyw interfejsu &amp; Galeria Kolorów</h3>
+              <p className="muted">Wybierz paletę kolorystyczną aplikacji (w tym nowy motyw Sovereign Nexus).</p>
+              <div className="sn-theme-grid" role="group" aria-label="Galeria motywów">
                 {[
-                  { id: "default", l: "Obsidian (domyślny)" },
-                  { id: "light", l: "Jasny ☀" },
-                  { id: "editorial", l: "Editorial ✒" },
-                  { id: "aurora", l: "Aurora ✨" },
-                  { id: "gold", l: "Złoty" },
-                  { id: "amber", l: "Bursztyn" },
-                  { id: "green", l: "Zielony" },
-                  { id: "ocean", l: "Ocean" },
-                  { id: "red", l: "Czerwony" },
-                  { id: "rose", l: "Róż" },
-                  { id: "purple", l: "Fiolet" },
-                  { id: "matrix", l: "Matrix 🟢" },
-                  { id: "nord", l: "Nord ❄" },
-                  { id: "sunset", l: "Sunset 🌅" },
-                  { id: "retro", l: "Retro 95 🖥" },
-                  { id: "xp", l: "XP Luna 🪟" },
-                ].map((t) => (
+                  { id: "nexus", l: "Sovereign Nexus ✦", c1: "#070b14", c2: "#48e5ff", c3: "#e2b872" },
+                  { id: "default", l: "Obsidian (domyślny)", c1: "#0b101b", c2: "#2dd4bf", c3: "#38bdf8" },
+                  { id: "light", l: "Jasny ☀", c1: "#f8fafc", c2: "#0d9488", c3: "#0284c7" },
+                  { id: "editorial", l: "Editorial ✒", c1: "#f5efe6", c2: "#9e582f", c3: "#2b211a" },
+                  { id: "aurora", l: "Aurora ✨", c1: "#0f172a", c2: "#34d399", c3: "#a78bfa" },
+                  { id: "gold", l: "Złoty", c1: "#14110b", c2: "#eab308", c3: "#fde047" },
+                  { id: "amber", l: "Bursztyn", c1: "#17110a", c2: "#ffb84d", c3: "#f59e0b" },
+                  { id: "green", l: "Zielony", c1: "#091712", c2: "#22c55e", c3: "#10b981" },
+                  { id: "ocean", l: "Ocean", c1: "#081421", c2: "#4db8ff", c3: "#0ea5e9" },
+                  { id: "red", l: "Czerwony", c1: "#1b0b0e", c2: "#f87171", c3: "#ef4444" },
+                  { id: "rose", l: "Róż", c1: "#1b0b15", c2: "#ff8fb3", c3: "#f472b6" },
+                  { id: "purple", l: "Fiolet", c1: "#120c22", c2: "#a78bfa", c3: "#c084fc" },
+                  { id: "matrix", l: "Matrix 🟢", c1: "#030b05", c2: "#00ff66", c3: "#16a34a" },
+                  { id: "nord", l: "Nord ❄", c1: "#2e3440", c2: "#88c0d0", c3: "#81a1c1" },
+                  { id: "sunset", l: "Sunset 🌅", c1: "#1b1020", c2: "#fb7185", c3: "#fbbf24" },
+                  { id: "retro", l: "Retro 95 🖥", c1: "#c0c0c0", c2: "#000080", c3: "#008080" },
+                  { id: "xp", l: "XP Luna 🪟", c1: "#ece9d8", c2: "#245edc", c3: "#3a9d23" },
+                ].map((th) => (
                   <button
-                    key={t.id}
-                    className={`chip ${s.theme === t.id ? "on" : ""}`}
-                    onClick={() => set({ theme: t.id })}
+                    key={th.id}
+                    type="button"
+                    className={`sn-theme-card ${s.theme === th.id ? "is-on" : ""}`}
+                    onClick={() => set({ theme: th.id })}
+                    data-testid={`settings-theme-${th.id}`}
                   >
-                    {t.l}
+                    <div className="sn-theme-dots" aria-hidden="true">
+                      <span style={{ background: th.c1 }} />
+                      <span style={{ background: th.c2 }} />
+                      <span style={{ background: th.c3 }} />
+                    </div>
+                    <span style={{ fontSize: 12, fontWeight: 600 }}>{th.l}</span>
+                  </button>
+                ))}
+              </div>
+
+              <h3>✨ Postać Rozmowy na Żywo (Avatar Studio)</h3>
+              <p className="muted">Wybierz postać domyślną oraz paletę świetlną pionierskiego awatara AETHER HD.</p>
+              <div className="chips" style={{ marginBottom: 8 }}>
+                {([
+                  { id: "living", label: "✨ Postać HD AETHER (Domyślna)" },
+                  { id: "hologram", label: "👤 Hologram 3D" },
+                  { id: "orb", label: "◉ Kula Orb" },
+                ] as const).map((av) => (
+                  <button
+                    key={av.id}
+                    type="button"
+                    className={`chip ${avatarModePref === av.id ? "on" : ""}`}
+                    onClick={() => {
+                      setAvatarModePref(av.id);
+                      try { localStorage.setItem("jarvis.avatar.mode", av.id); } catch { /* ignore */ }
+                      toast(`Awatar rozmowy: ${av.label}`);
+                    }}
+                  >
+                    {av.label}
+                  </button>
+                ))}
+              </div>
+              <div className="chips" style={{ marginBottom: 12 }}>
+                {(Object.keys(AVATAR_PALETTES) as AvatarPaletteId[]).map((pid) => (
+                  <button
+                    key={pid}
+                    type="button"
+                    className={`chip ${avatarPalettePref === pid ? "on" : ""}`}
+                    onClick={() => {
+                      setAvatarPalettePref(pid);
+                      try { localStorage.setItem("jarvis.avatar.palette", pid); } catch { /* ignore */ }
+                      toast(`Paleta postaci: ${AVATAR_PALETTES[pid].name}`);
+                    }}
+                  >
+                    {AVATAR_PALETTES[pid].name}
                   </button>
                 ))}
               </div>
@@ -3857,6 +4056,93 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                           </article>
                         );
                       })}
+                    </div>
+
+                    <div className="journal-card" style={{ marginTop: 12, padding: 12 }} id="set-assisted-login">
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+                        <strong style={{ fontSize: 13.5 }}><KeyRound size={15} style={{ verticalAlign: "middle", marginRight: 6 }} />Menadżer Sesji i Asystowanego Logowania</strong>
+                        <span className="muted" style={{ fontSize: 11.5 }}>Zero haseł w logach · Zgodne z 2FA/CAPTCHA</span>
+                      </div>
+                      <div style={{ display: "grid", gap: 6 }}>
+                        {loginProfiles.map((prof) => (
+                          <div key={prof.id} className="row" style={{ padding: "6px 8px", borderRadius: 8, border: "1px solid var(--line)", gap: 8 }}>
+                            <div style={{ minWidth: 0, flex: 1 }}>
+                              <div style={{ fontSize: 12.5, fontWeight: 600 }}>{prof.service}</div>
+                              <div className="muted" style={{ fontSize: 11, overflow: "hidden", textOverflow: "ellipsis" }}>
+                                {prof.loginUrl} · status: <b>{prof.sessionStatus}</b>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              className="chip"
+                              onClick={async () => {
+                                const res = await startAssistedLogin(prof.id);
+                                setLoginProfiles(listLoginProfiles());
+                                setLoginMsg(res.message);
+                                toast(res.message);
+                              }}
+                            >
+                              Otwórz logowanie
+                            </button>
+                            <button
+                              type="button"
+                              className="chip on"
+                              onClick={() => {
+                                const res = confirmAssistedLoginSession(prof.id);
+                                setLoginProfiles(listLoginProfiles());
+                                setLoginMsg(res.message);
+                              }}
+                            >
+                              Potwierdź sesję
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
+                        <input
+                          value={newLoginService}
+                          onChange={(e) => setNewLoginService(e.target.value)}
+                          placeholder="Nazwa serwisu (np. Panel Firmy)"
+                          style={{ flex: "1 1 150px" }}
+                        />
+                        <input
+                          value={newLoginUrl}
+                          onChange={(e) => setNewLoginUrl(e.target.value)}
+                          placeholder="https://..."
+                          style={{ flex: "2 1 200px" }}
+                        />
+                        <button
+                          type="button"
+                          className="btn"
+                          style={{ width: "auto", marginTop: 0, padding: "6px 12px" }}
+                          onClick={() => {
+                            const r = addOrUpdateLoginProfile({ service: newLoginService, loginUrl: newLoginUrl });
+                            setLoginMsg(r.ok ? `Dodano profil logowania: ${r.profile?.service}` : r.error || "Błąd");
+                            if (r.ok) {
+                              setNewLoginService("");
+                              setNewLoginUrl("");
+                              setLoginProfiles(listLoginProfiles());
+                            }
+                          }}
+                        >
+                          + Dodaj serwis
+                        </button>
+                      </div>
+                      {loginMsg && <p className="muted" style={{ fontSize: 11.5, marginTop: 6 }}>{loginMsg}</p>}
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
+                        <button type="button" className="chip" onClick={() => { onClose(); requestScreen("skills"); }}>
+                          🧩 Skille &amp; Samorozwój ({dynCapCount})
+                        </button>
+                        <button type="button" className="chip" onClick={() => { setDynCapCount(listDynamicCapabilities().length); onClose(); requestScreen("aether"); }}>
+                          ✨ AETHER 3D &amp; Postać
+                        </button>
+                        <button type="button" className="chip" onClick={() => { onClose(); requestScreen("browserOperator"); }}>
+                          🌐 Browser Operator
+                        </button>
+                        <button type="button" className="chip" onClick={() => { onClose(); requestScreen("electronicLab"); }}>
+                          ⚡ Electronic Lab &amp; IoT
+                        </button>
+                      </div>
                     </div>
                   </section>
                 );
@@ -4642,6 +4928,24 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
               {pinMsg && <p className="muted">{pinMsg}</p>}
 
               <h3 id="set-privacy">Prywatność i zgody</h3>
+              <div className="sn-owner-hero" style={{ marginBottom: 10 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <div>
+                    <strong style={{ fontSize: 13 }}>🔓 Szybka zgoda i pełna autonomia właściciela</strong>
+                    <div className="muted" style={{ fontSize: 11.5 }}>
+                      Status: <b>{getAutonomyProfile()}</b> · Aktywne zapamiętane zgody zarządzane poniżej.
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn primary"
+                    style={{ marginTop: 0, width: "auto", minHeight: 36, padding: "6px 12px", fontSize: 12 }}
+                    onClick={handleUnlockFullOwner}
+                  >
+                    Odblokuj pełną autonomię
+                  </button>
+                </div>
+              </div>
               <ConsentManager />
 
               <h3>© O programie / Licencja</h3>
@@ -4656,6 +4960,7 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
               </p>
             </>
           )}
+          </div>
         </div>
         <div className="panel-foot">
           <button className="btn primary" onClick={save}>

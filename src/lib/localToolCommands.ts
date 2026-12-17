@@ -7,7 +7,11 @@ export type LocalToolCommand =
   | { name: "make_call"; input: { number: string } }
   | { name: "forge_capture_fix"; input: { description: string; snapshot: ContextSnapshot } }
   | { name: "aether_point_at"; input: { query: string } }
-  | { name: "aether_reality_bridge"; input: { variant?: "valid" | "faulty" } };
+  | { name: "aether_reality_bridge"; input: { variant?: "valid" | "faulty" } }
+  | { name: "owner_autonomy_control"; input: { action: "unlock_all" | "status" } }
+  | { name: "companion_curiosity_hub"; input: { action: "random" | "riddle" | "capabilities"; query?: string } }
+  | { name: "assisted_login"; input: { action: "start" | "confirm"; serviceOrUrl: string } }
+  | { name: "self_add_capability"; input: { action: "create"; name: string; description: string } };
 
 function normalizeDirectPhone(raw: string): string {
   const cleaned = raw.replace(/[^\d+]/g, "").replace(/(?!^)\+/g, "");
@@ -17,6 +21,25 @@ function normalizeDirectPhone(raw: string): string {
 
 /** Explicit local commands (0 ms without waiting for LLM; still routed through runTool consent + audit). */
 export function parseLocalToolCommand(text: string): LocalToolCommand | null {
+  if (/^\s*(?:jarvis[, ]+)?(?:w[łl][ąa]cz|odblokuj)\s+(?:pe[łl]n[ąa]\s+autonomi[ęe]|wszystkie\s+zgody)(?=$|[\s,.!?])/i.test(text)) {
+    return { name: "owner_autonomy_control", input: { action: "unlock_all" } };
+  }
+  if (/^\s*(?:jarvis[, ]+)?(?:opowiedz|podaj|daj)\s+(?:jak[ąa][śs]\s+)?ciekawostk[ęea](?=$|[\s,.!?])/i.test(text)) {
+    return { name: "companion_curiosity_hub", input: { action: "random" } };
+  }
+  if (/^\s*(?:jarvis[, ]+)?(?:podaj|daj|rzu[ćc])\s+zagadk[ęe](?=$|[\s,.!?])/i.test(text)) {
+    return { name: "companion_curiosity_hub", input: { action: "riddle" } };
+  }
+  const loginMatch = /^\s*(?:jarvis[, ]+)?(?:zaloguj\s+mnie\s+(?:do|na)|otw[óo]rz\s+logowanie\s+(?:do|na))\s+([^]+?)\s*$/i.exec(text);
+  if (loginMatch && loginMatch[1].trim() && loginMatch[1].length <= 200) {
+    return { name: "assisted_login", input: { action: "start", serviceOrUrl: loginMatch[1].trim() } };
+  }
+  const addCapMatch = /^\s*(?:jarvis[, ]+)?dodaj\s+(?:sobie\s+)?funkcj[ęe]\s*:\s*([^]+?)\s*$/i.exec(text);
+  if (addCapMatch && addCapMatch[1].trim() && addCapMatch[1].length <= 400) {
+    const rawDesc = addCapMatch[1].trim();
+    const shortName = rawDesc.split(/[:.\-—]/)[0].trim().slice(0, 48) || "Nowa Funkcja";
+    return { name: "self_add_capability", input: { action: "create", name: shortName, description: rawDesc } };
+  }
   if (/^\s*(?:jarvis[, ]+)?zr[oó]bmy\s+to[.!?]*\s*$/i.test(text)) {
     return { name: "aether_reality_bridge", input: { variant: "valid" } };
   }

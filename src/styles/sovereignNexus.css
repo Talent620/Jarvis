@@ -1,0 +1,491 @@
+/* ============================================================================
+ * JARVIS SOVEREIGN NEXUS v5.0 — Szlachetny Interfejs, Postać Live HD & Settings Studio
+ * 100% GPU-safe pod Intel HD 2500 / SwiftShader (ZERO backdrop-filter: blur, ZERO :has/:where)
+ * ============================================================================ */
+
+:root {
+  --sn-bg-deep: #060a14;
+  --sn-bg-panel: #0c1322;
+  --sn-bg-elevated: #121c30;
+  --sn-border: rgba(130, 178, 224, 0.16);
+  --sn-border-gold: rgba(226, 184, 114, 0.34);
+  --sn-cyan: #48e5ff;
+  --sn-gold: #e2b872;
+  --sn-emerald: #2dd4bf;
+  --sn-text: #eef4fc;
+  --sn-text-soft: #a4b5cc;
+}
+
+/* Nowy główny motyw Sovereign Nexus (Szafir & Złoto) + szlif czytelności domyślnego */
+body.theme-nexus {
+  --bg: #050912;
+  --bg-2: #0b1220;
+  --panel: #0f1728;
+  --surface: #131e33;
+  --cyan: #48e5ff;
+  --cyan-dim: #1c9eb5;
+  --gold: #e2b872;
+  --line: rgba(130, 178, 224, 0.18);
+  --line-strong: rgba(72, 229, 255, 0.42);
+  --text: #eef4fc;
+  --text-dim: #9db0cb;
+  background: radial-gradient(circle at 20% 10%, #101b33 0%, #060a14 55%, #04070e 100%);
+}
+
+body.theme-nexus .panel,
+body.theme-nexus .journal-card,
+body.theme-nexus .connection-card {
+  background: linear-gradient(180deg, rgba(19, 30, 51, 0.96), rgba(11, 18, 32, 0.98));
+  border-color: var(--sn-border);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 14px 36px rgba(2, 6, 16, 0.45);
+}
+
+/* Szlif kontrolek select w całej aplikacji (zero przyciętych liter na Linuxie/Chrome) */
+.panel select,
+.ows-workspace select {
+  padding: 4px 10px;
+  line-height: 1.3;
+  min-height: 30px;
+}
+
+.avatar-stage-wrap {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin: 8px auto 4px;
+}
+
+.sn-settings-sidebar input {
+  box-sizing: border-box;
+}
+
+.live-studio-v2,
+.sn-settings-content,
+.sn-settings-sidebar {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(72, 229, 255, 0.28) rgba(7, 11, 20, 0.45);
+}
+
+/* ============================================================================
+ * 1. PIONIERSKA POSTAĆ AETHER LIVING AVATAR (HD Portrait Stage)
+ * ============================================================================ */
+.aether-living-avatar {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(100%, 460px);
+  min-width: 0;
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #dff8ff;
+  font: inherit;
+  text-align: center;
+  isolation: isolate;
+}
+
+.aether-living-avatar.is-interactive {
+  cursor: pointer;
+}
+
+.aether-living-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1.32;
+  max-height: 310px;
+  border-radius: 20px;
+  overflow: hidden;
+  border: 1px solid rgba(92, 232, 246, 0.22);
+  background: radial-gradient(circle at 50% 42%, rgba(28, 52, 86, 0.45), rgba(6, 10, 18, 0.92) 74%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 16px 40px rgba(2, 6, 18, 0.55);
+  transition: border-color 180ms ease, transform 180ms ease;
+}
+
+.aether-living-avatar.is-speaking .aether-living-stage {
+  border-color: rgba(92, 232, 246, 0.56);
+}
+
+.aether-living-avatar.is-thinking .aether-living-stage {
+  border-color: rgba(226, 184, 114, 0.55);
+}
+
+.aether-living-avatar.is-listening .aether-living-stage {
+  border-color: rgba(45, 212, 191, 0.54);
+}
+
+.aether-living-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.aether-living-hud-top {
+  position: absolute;
+  inset: 10px 12px auto;
+  z-index: 2;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.aether-living-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font: 600 9.5px/1.2 var(--font-mono, ui-monospace, SFMono-Regular, monospace);
+  letter-spacing: 0.11em;
+  color: #cbe7f7;
+  background: rgba(7, 13, 24, 0.72);
+  border: 1px solid rgba(130, 178, 224, 0.24);
+}
+
+.aether-living-chip.is-emotion {
+  color: #7eeeff;
+  border-color: rgba(92, 232, 246, 0.34);
+}
+
+.aether-living-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #48e5ff;
+}
+
+.aether-living-avatar.is-thinking .aether-living-dot {
+  background: #e2b872;
+}
+
+.aether-living-avatar.is-listening .aether-living-dot {
+  background: #2dd4bf;
+}
+
+.aether-living-corner {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border: solid rgba(92, 232, 246, 0.4);
+  pointer-events: none;
+}
+
+.aether-living-corner.is-tl { top: 7px; left: 7px; border-width: 1.5px 0 0 1.5px; border-radius: 4px 0 0 0; }
+.aether-living-corner.is-tr { top: 7px; right: 7px; border-width: 1.5px 1.5px 0 0; border-radius: 0 4px 0 0; }
+.aether-living-corner.is-bl { bottom: 7px; left: 7px; border-width: 0 0 1.5px 1.5px; border-radius: 0 0 0 4px; }
+.aether-living-corner.is-br { bottom: 7px; right: 7px; border-width: 0 1.5px 1.5px 0; border-radius: 0 0 4px 0; }
+
+.aether-living-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  margin-top: 7px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #dff4ff;
+  background: rgba(12, 20, 36, 0.85);
+  border: 1px solid rgba(130, 178, 224, 0.22);
+}
+
+.aether-living-avatar.is-compact {
+  width: min(100%, 220px);
+}
+
+.aether-living-avatar.is-compact .aether-living-stage {
+  max-height: 132px;
+  aspect-ratio: 1.48;
+  border-radius: 14px;
+}
+
+.aether-living-avatar.is-compact .aether-living-hud-top {
+  inset: 6px 8px auto;
+}
+
+.aether-living-avatar.is-compact .aether-living-chip {
+  font-size: 8px;
+  padding: 2px 6px;
+}
+
+body.theme-light .aether-living-stage,
+body.theme-editorial .aether-living-stage {
+  background: radial-gradient(circle at 50% 42%, rgba(208, 228, 244, 0.65), rgba(235, 242, 249, 0.94) 76%);
+  border-color: rgba(14, 116, 144, 0.35);
+}
+
+body.theme-light .aether-living-status,
+body.theme-editorial .aether-living-status {
+  color: #0f172a;
+  background: rgba(255, 255, 255, 0.9);
+  border-color: rgba(15, 23, 42, 0.16);
+}
+
+/* ============================================================================
+ * 2. DWUKOLUMNOWE USTAWIENIA STUDIO (.sn-settings-*)
+ * ============================================================================ */
+.sn-settings-panel.panel.panel-xl {
+  width: min(1160px, 96vw);
+  max-height: min(92vh, 940px);
+}
+
+.sn-settings-shell {
+  display: grid;
+  grid-template-columns: 264px minmax(0, 1fr);
+  gap: 0;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+.sn-settings-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-right: 1px solid var(--sn-border);
+  background: linear-gradient(180deg, rgba(9, 14, 26, 0.96), rgba(6, 10, 19, 0.98));
+  overflow-y: auto;
+}
+
+.sn-settings-nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sn-settings-nav-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 11px;
+  border-radius: 11px;
+  border: 1px solid transparent;
+  background: rgba(18, 28, 48, 0.45);
+  color: var(--sn-text);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 140ms ease, border-color 140ms ease, background-color 140ms ease;
+}
+
+.sn-settings-nav-btn:hover {
+  transform: translateX(2px);
+  border-color: rgba(72, 229, 255, 0.28);
+  background: rgba(24, 38, 64, 0.72);
+}
+
+.sn-settings-nav-btn.is-active {
+  border-color: rgba(72, 229, 255, 0.52);
+  background: linear-gradient(135deg, rgba(22, 46, 74, 0.92), rgba(14, 28, 48, 0.96));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.sn-settings-nav-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: rgba(72, 229, 255, 0.1);
+  color: #67e8f9;
+}
+
+.sn-settings-nav-btn.is-active .sn-settings-nav-icon {
+  background: rgba(72, 229, 255, 0.2);
+  color: #aef4ff;
+}
+
+.sn-settings-nav-meta {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.sn-settings-nav-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.sn-settings-nav-desc {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--sn-text-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sn-settings-content {
+  padding: 16px 20px 26px;
+  overflow-y: auto;
+  min-width: 0;
+}
+
+body.theme-light .sn-settings-sidebar,
+body.theme-editorial .sn-settings-sidebar {
+  background: #f1f5f9;
+  border-right-color: rgba(15, 23, 42, 0.12);
+}
+
+body.theme-light .sn-settings-nav-btn,
+body.theme-editorial .sn-settings-nav-btn {
+  color: #0f172a;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+body.theme-light .sn-settings-nav-btn.is-active,
+body.theme-editorial .sn-settings-nav-btn.is-active {
+  background: #ffffff;
+  border-color: rgba(13, 148, 136, 0.45);
+}
+
+body.theme-light .sn-settings-nav-desc,
+body.theme-editorial .sn-settings-nav-desc {
+  color: #475569;
+}
+
+@media (max-width: 859px) {
+  .sn-settings-shell {
+    grid-template-columns: 1fr;
+    overflow-y: auto;
+  }
+  .sn-settings-sidebar {
+    border-right: 0;
+    border-bottom: 1px solid var(--sn-border);
+    overflow-y: visible;
+  }
+  .sn-settings-nav-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  }
+  .sn-settings-content {
+    overflow-y: visible;
+    padding: 14px;
+  }
+}
+
+/* Karta Centrum Pełnej Kontroli Właściciela */
+.sn-owner-hero {
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  border-radius: 14px;
+  border: 1px solid var(--sn-border-gold);
+  background: linear-gradient(135deg, rgba(226, 184, 114, 0.11), rgba(20, 34, 58, 0.92));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.sn-owner-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(52, 211, 153, 0.4);
+  color: #6ee7b7;
+}
+
+.sn-owner-badge.is-locked {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.4);
+  color: #fcd34d;
+}
+
+/* Galeria motywów w Ustawieniach Studio */
+.sn-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(144px, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.sn-theme-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--sn-border);
+  background: rgba(15, 23, 40, 0.85);
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  transition: transform 140ms ease, border-color 140ms ease;
+}
+
+.sn-theme-card:hover {
+  transform: translateY(-1px);
+  border-color: rgba(72, 229, 255, 0.4);
+}
+
+.sn-theme-card.is-on {
+  border-color: #48e5ff;
+  background: rgba(22, 42, 70, 0.94);
+}
+
+body.theme-light .sn-theme-card,
+body.theme-editorial .sn-theme-card {
+  background: #ffffff;
+  color: #0f172a;
+}
+
+.sn-theme-dots {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.sn-theme-dots span {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+/* Pasek szybkich akcji przyjaciela w LiveOverlay */
+.sn-companion-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin: 8px auto 2px;
+  max-width: 680px;
+}
+
+.sn-companion-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 11px;
+  min-height: 34px;
+  border-radius: 999px;
+  border: 1px solid rgba(130, 178, 224, 0.26);
+  background: rgba(14, 22, 38, 0.84);
+  color: #dcebff;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 140ms ease, border-color 140ms ease;
+}
+
+.sn-companion-pill:hover {
+  transform: translateY(-1px);
+  border-color: rgba(72, 229, 255, 0.52);
+  color: #ffffff;
+}

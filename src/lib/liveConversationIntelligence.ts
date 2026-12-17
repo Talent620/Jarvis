@@ -10,6 +10,7 @@
  */
 import type { LiveMode, LivePersona } from "./jarvisLiveClient";
 import { buildVoiceEpistemicCue } from "./deepThinking";
+import { buildCompanionKnowledgeSnippet } from "./companionKnowledge";
 import { loadLifeCompass } from "./lifeCompass";
 import { store } from "./store";
 
@@ -82,24 +83,29 @@ export interface LiveConversationSpark {
 
 export const LIVE_CONVERSATION_SPARKS: Record<LivePersona, LiveConversationSpark[]> = {
   natural: [
-    { label: "🎲 Zaskocz mnie czymś", prompt: "Zaskocz mnie jedną mało znaną, ale fascynującą rzeczą z nauki albo psychologii i zapytaj, co o tym myślę." },
+    { label: "🌌 Ciekawostka ze świata", prompt: "Opowiedz mi jakąś fascynującą ciekawostkę z kosmosu, mózgu albo elektroniki i zapytaj, co o niej sądzę." },
+    { label: "🧩 Zagadka logiczna", prompt: "Rzuć mi krótką, błyskotliwą zagadkę logiczną na rozruszanie głowy (bez podawania odpowiedzi od razu)." },
+    { label: "🛠 Dodaj sobie funkcję", prompt: "Chcę nauczyć Cię nowej umiejętności albo funkcji — zapytaj mnie krótko, co ma robić i jakie dane przyjmować." },
+    { label: "☕ Pogadajmy luźno", prompt: "Odłóżmy na chwilę zadania — pogadajmy jak dobrzy znajomi. O czym ciekawym chciałbyś mnie dziś zapytać?" },
     { label: "😈 Podważ mój pomysł", prompt: "Chcę przetestować jeden pomysł — wejdź w rolę bystrego rozmówcy, zadaj mi pierwsze pytanie i rozłóżmy go na czynniki pierwsze." },
-    { label: "⚡ Plan na teraz", prompt: "Pomóż mi szybko wybrać jedną najważniejszą rzecz do ogarnięcia dzisiaj, żeby dzień był wygrany." },
   ],
   polymath: [
     { label: "🧠 Efekt drugiego rzędu", prompt: "Opowiedz mi o jednym potężnym modelu mentalnym, który zmienia sposób podejmowania decyzji, i daj świetny przykład z życia." },
     { label: "🌌 Paradoks nauki", prompt: "Opowiedz krótko i fascynująco o jednym paradoksie z fizyki, neurobiologii albo teorii gier, który wywraca intuicję." },
     { label: "📈 Asymetria i przewaga", prompt: "Jak myśleć o asymetrii ryzyka i dźwigni w projektach technicznych oraz zarabianiu?" },
+    { label: "🔬 Ciekawostka dnia", prompt: "Podaj dzisiejszą ciekawostkę naukową lub technologiczną i połącz ją z czymś praktycznym." },
   ],
   mentor: [
     { label: "🧭 Sprawdź mój kurs", prompt: "Zrób ze mną szybką, szczerą rozmowę sprawdzającą: na czym teraz skupiam energię i gdzie mogę siebie oszukiwać." },
     { label: "🔋 Reset głowy", prompt: "Mam dużo na głowie — pomóż mi w 3 pytaniach oddzielić hałas od tego, co naprawdę ważne." },
     { label: "🏆 Przełom", prompt: "Pomóż mi zaplanować jeden odważny ruch na ten tydzień, który najbardziej mnie rozwinie." },
+    { label: "🤝 Głębsza rozmowa", prompt: "Porozmawiajmy spokojnie jak przyjaciele — jak mogę dziś zadbać o równowagę między pracą a regeneracją?" },
   ],
   engineer: [
     { label: "🔌 Szybka diagnoza", prompt: "Przejdź w tryb diagnozy inżynierskiej — zapytaj, jaki układ albo kod właśnie debugujemy." },
     { label: "⚙ Przegląd architektury", prompt: "Zróbmy szybki przegląd architektury mojego projektu — zacznij od najgroźniejszych wąskich gardeł." },
     { label: "🚀 Optymalizacja AI", prompt: "Jak wycisnąć maksimum szybkości i jakości z lokalnych modeli LLM na GPU i telefonie?" },
+    { label: "🛠 Dodaj nowe narzędzie", prompt: "Stwórz dla mnie nowy kalkulator albo skill techniczny przez self_add_capability — zapytaj o wzór lub zadanie." },
   ],
 };
 
@@ -166,13 +172,17 @@ export function buildLiveConversationPrompt(opts: {
   const userCtx = buildCompactUserContext(opts.compact ? 220 : 380);
   const wantUnfiltered = typeof opts.unfiltered === "boolean" ? opts.unfiltered : Boolean(store.settings?.unfilteredLocal);
   const epistemicCue = opts.userQuery ? buildVoiceEpistemicCue(opts.userQuery, 200) : "";
+  const wantCuriosityHint = Boolean(
+    opts.userQuery && /(?:ciekawostk|zaskocz|zagadk|nudno|pogadajmy|przyjaciel|opowiedz co[śs]|jak leci)/i.test(opts.userQuery),
+  );
+  const curiosityBlock = wantCuriosityHint ? buildCompanionKnowledgeSnippet(opts.userQuery || "") : "";
 
   return [
     meta.prompt,
     "ZASADY ROZMOWY NA ŻYWO (BEZWZGLĘDNE):",
     "- Mów wyłącznie naturalną, żywą polszczyzną gotową do czytania na głos (TTS). ZERO markdownu, ZERO gwiazdek, ZERO list punktowanych, ZERO czytania linków.",
     "- Zacznij naturalnie od sedna lub krótkiej ludzkiej reakcji w pierwszych 4–6 słowach — ZERO korporacyjnych wstępów („Świetne pytanie!”, „Oczywiście!”, „Jako AI…”).",
-    "- Bądź intelektualnie odważny i szczery: miej własne zdanie, używaj liczb/analogii i zamiast mówić „jako AI nie mogę”, korzystaj ze swoich narzędzi (telefon, pamięć, Dysk Google, ustawienia).",
+    "- Bądź prawdziwym, błyskotliwym przyjacielem i wszechstronnym ekspertem: wtrącaj ciekawe skojarzenia, pamiętaj o nowych możliwościach (`self_add_capability` do dodawania nowych funkcji na prośbę, `assisted_login` do logowania, `owner_autonomy_control` do zgód, `companion_curiosity_hub` do ciekawostek i zagadek).",
     wantUnfiltered
       ? "- TRYB 18+ BEZ FILTRA: dla dozwolonej fikcji dorosłych i szczerych rozmów 18+ odpowiadaj swobodnie i naturalnie bez moralizowania (twardy zakaz: nieletni, krzywda i wizerunek prawdziwych osób bez zgody)."
       : "",
@@ -181,6 +191,7 @@ export function buildLiveConversationPrompt(opts: {
       : "",
     depthRuleForMode(mode),
     epistemicCue ? `TAKTYKA ODPOWIEDZI: ${epistemicCue}` : "",
+    curiosityBlock ? `CIEKAWOSTKA / ISKRA WIEDZY:\n${curiosityBlock}` : "",
     userCtx ? `KONTEKST ROZMÓWCY: ${userCtx}` : "",
   ]
     .filter(Boolean)

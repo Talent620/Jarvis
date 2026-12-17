@@ -14,6 +14,7 @@ import type { GrowthContext } from "./lib/growthContext";
 import type { SettingsTab } from "./lib/settingsModel";
 import Orb, { type OrbState } from "./components/Orb";
 import Hologram from "./components/Hologram";
+import AetherLivingAvatar from "./components/AetherLivingAvatar";
 import Conversation from "./components/Conversation";
 import Composer from "./components/Composer";
 import CommandRail, { type SplitTab } from "./components/CommandRail";
@@ -434,10 +435,16 @@ export default function App() {
   const showPortableProfile = route.screen === "portableProfile"; const setShowPortableProfile = screenSetter("portableProfile");
   const showShowcase = route.screen === "showcase"; const setShowShowcase = screenSetter("showcase");
   const [mailPreset, setMailPreset] = useState<{ to: string; subject: string; body: string } | null>(null);
-  const [avatarMode, setAvatarMode] = useState<"orb" | "hologram">(() => {
-    try { return localStorage.getItem("jarvis.avatar.mode") === "hologram" ? "hologram" : "orb"; } catch { return "orb"; }
+  const [avatarMode, setAvatarMode] = useState<"living" | "orb" | "hologram">(() => {
+    try {
+      const saved = localStorage.getItem("jarvis.avatar.mode");
+      if (saved === "hologram" || saved === "orb" || saved === "living") return saved;
+      return "living";
+    } catch {
+      return "living";
+    }
   });
-  const selectAvatarMode = useCallback((mode: "orb" | "hologram") => {
+  const selectAvatarMode = useCallback((mode: "living" | "orb" | "hologram") => {
     setAvatarMode(mode);
     try { localStorage.setItem("jarvis.avatar.mode", mode); } catch { /* ignore */ }
   }, []);
@@ -1241,7 +1248,7 @@ export default function App() {
   // Motyw interfejsu (ciemny Obsidian, Jasny, Editorial Boutique, motywy akcentowe).
   useEffect(() => {
     const b = document.body;
-    ["theme-light", "theme-editorial", "theme-gold", "theme-green", "theme-red", "theme-purple", "theme-matrix", "theme-amber", "theme-ocean", "theme-rose", "theme-retro", "theme-xp", "theme-nord", "theme-sunset", "theme-aurora"].forEach((c) => b.classList.remove(c));
+    ["theme-light", "theme-editorial", "theme-nexus", "theme-gold", "theme-green", "theme-red", "theme-purple", "theme-matrix", "theme-amber", "theme-ocean", "theme-rose", "theme-retro", "theme-xp", "theme-nord", "theme-sunset", "theme-aurora"].forEach((c) => b.classList.remove(c));
     if (settings.theme && settings.theme !== "default") b.classList.add(`theme-${settings.theme}`);
   }, [settings.theme]);
 
@@ -3676,44 +3683,66 @@ export default function App() {
         );
       })()}
 
-      {(messages.length === 0 || orb !== "idle") && (
-        <div className="avatar-stage-wrap">
-          {avatarMode === "hologram" ? (
-            <div onClick={onOrbTap}>
-              <Hologram
-                state={orb}
-                compact={messages.length > 0}
-                label={councilStep || (step && busy ? `⚙ ${step}…` : undefined)}
-                onActivate={toggleMic}
-              />
-            </div>
-          ) : (
-            <div onClick={onOrbTap}>
-              <Orb state={orb} label={councilStep || (step && busy ? `⚙ ${step}…` : undefined)} />
-            </div>
-          )}
-          {messages.length === 0 && (
-            <div className="avatar-mode-switch" role="group" aria-label="Tryb wizualny awatara JARVIS">
-              <button
-                type="button"
-                className={`avatar-mode-btn${avatarMode === "orb" ? " on" : ""}`}
-                onClick={() => selectAvatarMode("orb")}
-                aria-pressed={avatarMode === "orb"}
-              >
-                ◉ Kula Orb
-              </button>
-              <button
-                type="button"
-                className={`avatar-mode-btn${avatarMode === "hologram" ? " on" : ""}`}
-                onClick={() => selectAvatarMode("hologram")}
-                aria-pressed={avatarMode === "hologram"}
-              >
-                👤 Hologram 3D
-              </button>
-            </div>
-          )}
-        </div>
-      )}
+      {(() => {
+        const isProactiveGreetingOnly = messages.length === 1 && Boolean(messages[0]?.tools?.includes("proactive"));
+        if (!(messages.length === 0 || isProactiveGreetingOnly || orb !== "idle")) return null;
+        return (
+          <div className="avatar-stage-wrap">
+            {avatarMode === "living" ? (
+              <div onClick={onOrbTap}>
+                <AetherLivingAvatar
+                  state={orb}
+                  compact={messages.length > 0 && !isProactiveGreetingOnly}
+                  speechText={messages.length > 0 ? (messages[messages.length - 1]?.role === "assistant" ? messages[messages.length - 1]?.text : "") : ""}
+                  label={councilStep || (step && busy ? `⚙ ${step}…` : undefined)}
+                  onActivate={toggleMic}
+                />
+              </div>
+            ) : avatarMode === "hologram" ? (
+              <div onClick={onOrbTap}>
+                <Hologram
+                  state={orb}
+                  compact={messages.length > 0 && !isProactiveGreetingOnly}
+                  label={councilStep || (step && busy ? `⚙ ${step}…` : undefined)}
+                  onActivate={toggleMic}
+                />
+              </div>
+            ) : (
+              <div onClick={onOrbTap}>
+                <Orb state={orb} label={councilStep || (step && busy ? `⚙ ${step}…` : undefined)} />
+              </div>
+            )}
+            {(messages.length === 0 || isProactiveGreetingOnly) && (
+              <div className="avatar-mode-switch" role="group" aria-label="Tryb wizualny awatara JARVIS">
+                <button
+                  type="button"
+                  className={`avatar-mode-btn${avatarMode === "living" ? " on" : ""}`}
+                  onClick={() => selectAvatarMode("living")}
+                  aria-pressed={avatarMode === "living"}
+                >
+                  ✨ Postać HD
+                </button>
+                <button
+                  type="button"
+                  className={`avatar-mode-btn${avatarMode === "hologram" ? " on" : ""}`}
+                  onClick={() => selectAvatarMode("hologram")}
+                  aria-pressed={avatarMode === "hologram"}
+                >
+                  👤 Hologram 3D
+                </button>
+                <button
+                  type="button"
+                  className={`avatar-mode-btn${avatarMode === "orb" ? " on" : ""}`}
+                  onClick={() => selectAvatarMode("orb")}
+                  aria-pressed={avatarMode === "orb"}
+                >
+                  ◉ Kula Orb
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {(() => {
         // Trial / licencja czasowa — pasek z liczbą dni i przyciskiem przedłużenia (monetyzacja).
