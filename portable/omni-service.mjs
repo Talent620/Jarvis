@@ -21,6 +21,13 @@ import { createExperienceMemory } from "./brain/experienceMemory.mjs";
 import { createKnowledgeVault } from "./brain/knowledgeVault.mjs";
 import { assembleDeepContext, assembleHotContext, parseMemoryCommand } from "./brain/contextAssembler.mjs";
 import { runIdleInsights } from "./brain/insightWorker.mjs";
+import {
+  buildOAuthAuthorizationUrl,
+  createPkcePair,
+  probeHostIntegrations,
+  selectLinuxAutomationCascade,
+  validatePolkitAction,
+} from "./operator/universalOperator.mjs";
 
 const START_TIME = Date.now();
 
@@ -234,6 +241,21 @@ export async function createOmniService({
         return restoreCapsule(params);
       case "jvault.verify":
         return verifyCapsuleRestore(params);
+
+      // Universal Integration Operator (P5)
+      case "operator.probe":
+        return probeHostIntegrations();
+      case "operator.pkceCreate": {
+        const pair = createPkcePair();
+        const url = params.authEndpoint
+          ? buildOAuthAuthorizationUrl({ ...params, codeChallenge: pair.codeChallenge })
+          : null;
+        return { ...pair, authUrl: url };
+      }
+      case "operator.polkitCheck":
+        return validatePolkitAction(params.actionId, params.extraArgs);
+      case "operator.linuxCascade":
+        return selectLinuxAutomationCascade(params);
 
       default: {
         const err = new Error(`Nieznana metoda Omni Service: ${method}`);

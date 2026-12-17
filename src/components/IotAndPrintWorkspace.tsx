@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
-import { Flame, Printer, Radio, ShieldCheck, Zap } from "lucide-react";
+import { Box, Flame, Printer, Radio, ShieldCheck, Zap } from "lucide-react";
 import Modal from "./Modal";
 import WorkspaceLayout from "./workspace/WorkspaceLayout";
+import { generateWaterproofEnclosureStl } from "../lib/omni/stlGenerator";
+import { filamentEstimate, mosfetPwmLosses } from "../lib/omni/expertCalc";
 import {
   dispatchIotCommand,
   enableWorkshopSimulator,
@@ -37,9 +39,17 @@ M104 S0
 M140 S0`;
 
 export default function IotAndPrintWorkspace({ onClose }: { onClose: () => void }) {
-  const [tab, setTab] = usePersistentState<"iot" | "print3d">("iotHub", "tab", "iot");
+  const [tab, setTab] = usePersistentState<"iot" | "print3d" | "enclosure">("iotHub", "tab", "iot");
   const [devices, setDevices] = useState(() => listIotDevices());
   const [events, setEvents] = useState(() => listIotEvents());
+
+  // Generator Obudów STL + Kalkulator
+  const [pcbW, setPcbW] = usePersistentState<number>("iotHub", "pcbW", 68);
+  const [pcbD, setPcbD] = usePersistentState<number>("iotHub", "pcbD", 48);
+  const [pcbH, setPcbH] = usePersistentState<number>("iotHub", "pcbH", 24);
+  const [generatedStl, setGeneratedStl] = useState(() =>
+    generateWaterproofEnclosureStl({ name: "sterownik-pwm-12v", pcbWidthMm: 68, pcbDepthMm: 48, pcbHeightMm: 24 }),
+  );
 
   // Druk 3D
   const [gcodeText, setGcodeText] = usePersistentState("iotHub", "gcode", SAMPLE_GCODE);
@@ -184,6 +194,9 @@ export default function IotAndPrintWorkspace({ onClose }: { onClose: () => void 
             <button type="button" className={`ows-step-pill${tab === "print3d" ? " is-active" : ""}`} onClick={() => setTab("print3d")}>
               <Printer size={12} /> Druk 3D · Anycubic Chiron
             </button>
+            <button type="button" className={`ows-step-pill${tab === "enclosure" ? " is-active" : ""}`} onClick={() => setTab("enclosure")}>
+              <Box size={12} /> Obudowy STL &amp; Kalkulator
+            </button>
           </div>
         }
       >
@@ -272,6 +285,77 @@ export default function IotAndPrintWorkspace({ onClose }: { onClose: () => void 
                 <button type="button" className="btn primary" style={{ width: "auto", marginTop: 0 }} onClick={() => void handleSendGcode(true)}>
                   Zatwierdź i wyślij G-code
                 </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {tab === "enclosure" && (
+          <div style={{ display: "grid", gap: 12 }}>
+            <div className="journal-card" style={{ padding: 12 }}>
+              <strong>Parametryczny Generator Wodoszczelnej Obudowy (.stl)</strong>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8, alignItems: "center" }}>
+                <label style={{ fontSize: 12 }}>
+                  Szer. PCB (mm)
+                  <input type="number" value={pcbW} onChange={(e) => setPcbW(Number(e.target.value) || 40)} style={{ width: 90, marginLeft: 6 }} />
+                </label>
+                <label style={{ fontSize: 12 }}>
+                  Głęb. PCB (mm)
+                  <input type="number" value={pcbD} onChange={(e) => setPcbD(Number(e.target.value) || 30)} style={{ width: 90, marginLeft: 6 }} />
+                </label>
+                <label style={{ fontSize: 12 }}>
+                  Wys. (mm)
+                  <input type="number" value={pcbH} onChange={(e) => setPcbH(Number(e.target.value) || 18)} style={{ width: 90, marginLeft: 6 }} />
+                </label>
+                <button
+                  type="button"
+                  className="btn primary"
+                  style={{ minHeight: 44, marginTop: 0, width: "auto" }}
+                  onClick={() =>
+                    setGeneratedStl(
+                      generateWaterproofEnclosureStl({
+                        name: "obudowa-pwm-" + pcbW + "x" + pcbD,
+                        pcbWidthMm: pcbW,
+                        pcbDepthMm: pcbD,
+                        pcbHeightMm: pcbH,
+                      }),
+                    )
+                  }
+                >
+                  Generuj siatkę STL
+                </button>
+              </div>
+              <div className="ows-kpi-strip" style={{ marginTop: 10, marginBottom: 0 }}>
+                <div className="ows-kpi-box">
+                  <div className="ows-kpi-box-label">Wymiar zewn.</div>
+                  <div className="ows-kpi-box-val">
+                    {generatedStl.outerDimsMm.width}×{generatedStl.outerDimsMm.depth}×{generatedStl.outerDimsMm.height} mm
+                  </div>
+                </div>
+                <div className="ows-kpi-box">
+                  <div className="ows-kpi-box-label">Trójkąty / Siatka</div>
+                  <div className="ows-kpi-box-val">
+                    {generatedStl.triangleCount} ({generatedStl.watertightAudit.isWatertight ? "WATERTIGHT OK" : "BŁĄD"})
+                  </div>
+                </div>
+                <div className="ows-kpi-box">
+                  <div className="ows-kpi-box-label">Filament PETG (30%)</div>
+                  <div className="ows-kpi-box-val">
+                    {(() => {
+                      const est = filamentEstimate({ volumeCm3: generatedStl.estimatedVolumeCm3, material: "PETG" });
+                      return est.ok ? est.massGrams + " g · " + est.estimatedMinutes + " min" : "—";
+                    })()}
+                  </div>
+                </div>
+                <div className="ows-kpi-box">
+                  <div className="ows-kpi-box-label">Przykł. straty IRFZ44N (12V 8A)</div>
+                  <div className="ows-kpi-box-val">
+                    {(() => {
+                      const m = mosfetPwmLosses({ currentA: 8, rdsOnMOhm: 17.5, freqHz: 25000, vSupply: 12 });
+                      return m.ok ? m.pTotalW + " W (Tj " + m.estimatedTjC + "°C)" : "—";
+                    })()}
+                  </div>
+                </div>
               </div>
             </div>
           </div>
