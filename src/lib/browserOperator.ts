@@ -9,6 +9,10 @@
  */
 import { desktop } from "./desktop";
 import { invokeAction, type GatewayActionContext } from "./capabilityGateway";
+import {
+  consumeVerifiedApproval,
+  type ActionApprovalDescriptor,
+} from "./voiceConsent";
 
 export interface BrowserTabSummary {
   tabId: string;
@@ -146,16 +150,29 @@ export async function guardAndExecuteBrowserClick(
   selectorLabel: string,
   execClick: () => Promise<unknown>,
   ctx: GatewayActionContext = { origin: "ui" },
+  strictApproval?: { approvalId: string; descriptor: ActionApprovalDescriptor },
 ): Promise<{ ok: boolean; status: string; message: string; result?: unknown }> {
   if (isSensitiveBrowserAction(selectorLabel)) {
-    const gw = await invokeAction("browser.sensitiveAction", { selectorLabel }, ctx);
-    if (!gw.ok) {
-      pushLog("APPROVAL_BLOCKED", `Zablokowano wrażliwe kliknięcie „${selectorLabel}” bez zgody.`);
-      return {
-        ok: false,
-        status: "APPROVAL_REQUIRED",
-        message: `Akcja „${selectorLabel}” dotyczy płatności lub publikacji i wymaga jawnej zgody użytkownika.`,
-      };
+    if (strictApproval) {
+      const check = consumeVerifiedApproval(strictApproval.approvalId, strictApproval.descriptor);
+      if (!check.ok) {
+        pushLog("APPROVAL_BLOCKED", `Odrzucono publikację/wysłanie „${selectorLabel}”: ${check.code}`);
+        return {
+          ok: false,
+          status: check.code,
+          message: check.reason,
+        };
+      }
+    } else {
+      const gw = await invokeAction("browser.sensitiveAction", { selectorLabel }, ctx);
+      if (!gw.ok) {
+        pushLog("APPROVAL_BLOCKED", `Zablokowano wrażliwe kliknięcie „${selectorLabel}” bez zgody.`);
+        return {
+          ok: false,
+          status: "APPROVAL_REQUIRED",
+          message: `Akcja „${selectorLabel}” dotyczy płatności lub publikacji i wymaga jawnej zgody użytkownika.`,
+        };
+      }
     }
   }
   const result = await execClick();

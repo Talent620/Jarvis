@@ -3,7 +3,7 @@
 // przewijanie, przeciąganie (drag&drop), listę i przełączanie okien, wpisywanie UTF-8 (polskie znaki)
 // oraz natychmiastowy sprzętowy kill-switch (abort). Zero wstrzykiwania powłoki (execFile/spawn shell:false).
 
-const { execFile } = require("child_process");
+const { execFile, spawnSync } = require("child_process");
 
 function defaultRun(cmd, args, opts = {}) {
   const timeoutMs = opts.timeoutMs || 6000;
@@ -526,6 +526,19 @@ function createDesktopPilot(deps = {}) {
           if (windows.length > 0) return { ok: true, windows: windows.slice(0, 40), backend: "gnome-bridge" };
         }
       }
+      // wmctrl -lx zwraca: 0x03200007  0 wmClass host Tytuł okna (np. featherpad.featherpad)
+      const wmx = await run("wmctrl", ["-lx"], { env });
+      if (wmx.ok && wmx.stdout.trim()) {
+        const windows = wmx.stdout
+          .trim()
+          .split(/\r?\n/)
+          .map((line) => {
+            const m = line.match(/^(\S+)\s+(-?\d+)\s+(\S+)\s+\S+\s+(.+)$/);
+            return m ? { id: m[1], wmClass: m[3], title: m[4].trim() } : null;
+          })
+          .filter((x) => x && x.title);
+        if (windows.length > 0) return { ok: true, windows: windows.slice(0, 40) };
+      }
       // wmctrl -l zwraca: 0x03200007  0 hostname Tytuł okna
       const wm = await run("wmctrl", ["-l"], { env });
       if (wm.ok && wm.stdout.trim()) {
@@ -601,7 +614,11 @@ function createDesktopPilot(deps = {}) {
         if (atRes.ok && atRes.stdout.trim() === "1") return { ok: true, window: hit };
       }
       const wm = await run("wmctrl", ["-ia", hit.id], { env });
-      if (wm.ok) return { ok: true, window: hit };
+      if (wm.ok) {
+        await run("xdotool", ["windowraise", hit.id], { env });
+        await run("xdotool", ["windowactivate", "--sync", hit.id], { env });
+        return { ok: true, window: hit };
+      }
       const xdo = await run("xdotool", ["windowactivate", "--sync", hit.id], { env });
       if (xdo.ok) return { ok: true, window: hit };
       const raised = await run("xdotool", ["windowraise", hit.id], { env });
@@ -649,7 +666,7 @@ function createDesktopPilot(deps = {}) {
         } else {
           return { ok: false, error: "err:unsupported" };
         }
-        await sleep(120);
+        await sleep(220);
       } finally {
         activeKeyInput = false;
         try { if (clipboard.writeText) clipboard.writeText(prev); } catch { /* ignore */ }
@@ -661,8 +678,42 @@ function createDesktopPilot(deps = {}) {
       return { ok: false, error: `err:${pasteRes.code}` };
     }
     if (platform === "linux" && !isWayland()) {
+      // Bezpieczny fallback UTF-8 przez xclip (stdio ignore dla stdout/stderr, aby nie blokowac selekcji X11)
+      let prevClip = "";
+      let hasXclip = false;
+      try {
+        const rd = spawnSync("xclip", ["-o", "-selection", "clipboard"], { env, encoding: "utf8", timeout: 1500 });
+        if (!rd.error) {
+          prevClip = rd.stdout || "";
+          const wr = spawnSync("xclip", ["-i", "-selection", "clipboard"], {
+            input: s,
+            env,
+            encoding: "utf8",
+            stdio: ["pipe", "ignore", "ignore"],
+            timeout: 1500,
+          });
+          hasXclip = !wr.error && wr.status === 0;
+        }
+      } catch {
+        hasXclip = false;
+      }
       activeKeyInput = true;
       try {
+        if (hasXclip) {
+          await sleep(80);
+          const pasteRes = await run("xdotool", ["key", "--clearmodifiers", "ctrl+v"], { env });
+          await sleep(250);
+          try {
+            spawnSync("xclip", ["-i", "-selection", "clipboard"], {
+              input: prevClip,
+              env,
+              encoding: "utf8",
+              stdio: ["pipe", "ignore", "ignore"],
+              timeout: 1500,
+            });
+          } catch { /* ignore */ }
+          if (pasteRes.ok) return { ok: true, chars: s.length, method: "xclip-paste" };
+        }
         const r = await run("xdotool", ["type", "--clearmodifiers", "--delay", "12", "--", s], { env });
         return r.ok ? { ok: true, chars: s.length } : { ok: false, error: r.code === "ENOENT" ? "err:linux-xdotool-missing" : `err:${r.code}` };
       } finally {

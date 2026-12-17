@@ -6,6 +6,7 @@
  * `persist:jarvis-operator` (zero dostępu do prywatnej przeglądarki użytkownika).
  * Używa wyłącznie wbudowanych modułów Node + dynamicznie ładowanego `playwright-core`.
  */
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -77,11 +78,14 @@ class BrowserOperatorSession {
       fs.mkdirSync(downloadsDir, { recursive: true });
 
       const hostScriptPath = path.join(this.workDir, "pw-browser-host.cjs");
-      const hostSource = `
+const hostSource = `
 const { app, BrowserWindow, session } = require("electron");
+if (typeof app.disableHardwareAcceleration === "function") app.disableHardwareAcceleration();
+app.commandLine.appendSwitch("no-sandbox");
+app.commandLine.appendSwitch("disable-gpu");
 app.setPath("userData", ${JSON.stringify(profileDir)});
 let primaryWin = null;
-global.__jarvisOpenOperatorTab = async (targetUrl) => {
+global.__jarvisOpenOperatorTab = async () => {
   const win = new BrowserWindow({
     width: 1280,
     height: 800,
@@ -94,7 +98,7 @@ global.__jarvisOpenOperatorTab = async (targetUrl) => {
       paintWhenInitiallyHidden: true,
     },
   });
-  await win.loadURL(targetUrl || "about:blank");
+  await win.loadURL("about:blank");
   return true;
 };
 app.whenReady().then(async () => {
@@ -123,9 +127,9 @@ app.on("window-all-closed", (e) => e.preventDefault());
 
       this.app = await electronApi.launch({
         executablePath: exe,
-        args: [hostScriptPath],
+        args: [hostScriptPath, "--no-sandbox", "--disable-gpu"],
         env: cleanEnv,
-        timeout: 20000,
+        timeout: 25000,
       });
 
       const firstPage = await this.app.firstWindow({ timeout: 15000 });
@@ -182,19 +186,24 @@ app.on("window-all-closed", (e) => e.preventDefault());
     }
 
     const prevCount = this.app.windows().length;
-    const winPromise = this.app.waitForEvent("window", { timeout: 12000 });
-    await this.app.evaluate(async (_ctx, targetUrl) => {
-      if (typeof global.__jarvisOpenOperatorTab === "function") {
-        await global.__jarvisOpenOperatorTab(targetUrl);
-      }
-    }, url);
-    const page = await winPromise;
-    await page.waitForLoadState("domcontentloaded", { timeout: 12000 }).catch(() => {});
+    const [page] = await Promise.all([
+      this.app.waitForEvent("window", { timeout: 15000 }),
+      this.app.evaluate(async () => {
+        if (typeof global.__jarvisOpenOperatorTab === "function") {
+          await global.__jarvisOpenOperatorTab();
+        }
+      }),
+    ]);
+    if (url && url !== "about:blank") {
+      await page.goto(url, { waitUntil: "domcontentloaded", timeout: 20000 });
+    } else {
+      await page.waitForLoadState("domcontentloaded", { timeout: 12000 }).catch(() => {});
+    }
     const tabId = `tab_${this.nextTabIdx++}`;
     this._attachDiagnostics(tabId, page);
     this.tabs.set(tabId, page);
     this.activeTabId = tabId;
-    return { ok: true, tabId, url: page.url(), title: await page.title(), windows: prevCount + 1 };
+    return { ok: true, tabId, url: page.url(), title: await page.title().catch(() => ""), windows: prevCount + 1 };
   }
 
   async listTabs() {
@@ -309,8 +318,13 @@ app.on("window-all-closed", (e) => e.preventDefault());
   async fillSemantic(tabId, by, selector, value) {
     const { page } = this._getPage(tabId);
     const loc = this._locatorFor(page, by, selector).first();
-    await loc.fill(String(value ?? ""), { timeout: 8000 });
-    return { ok: true, filled: selector };
+    const tag = await loc.evaluate((el) => (el.tagName || "").toLowerCase()).catch(() => "");
+    if (tag === "select") {
+      await loc.selectOption(String(value ?? ""), { timeout: 8000 });
+    } else {
+      await loc.fill(String(value ?? ""), { timeout: 8000 });
+    }
+    return { ok: true, filled: selector, tag };
   }
 
   async extractTables(tabId) {
@@ -359,22 +373,108 @@ app.on("window-all-closed", (e) => e.preventDefault());
     return { ok: true, ...(this.diagnostics.get(resolved) || { consoleErrors: [], pageErrors: [], failedRequests: [] }) };
   }
 
-  async downloadResource(tabId, targetUrl) {
+  async getPageContent(tabId) {
+    const { page } = this._getPage(tabId);
+    const data = await page.evaluate(() => {
+      const originHost = window.location.hostname;
+      const allLinks = Array.from(document.querySelectorAll("a[href]")).map((a) => ({
+        text: (a.textContent || "").replace(/\s+/g, " ").trim().slice(0, 120),
+        href: a.href,
+      }));
+      const links = allLinks.slice(0, 120);
+      const externalLinks = allLinks
+        .filter((l) => {
+          try {
+            const u = new URL(l.href);
+            return /^https?:$/.test(u.protocol) && u.hostname !== originHost;
+          } catch {
+            return false;
+          }
+        })
+        .slice(0, 60);
+      const text = (document.body?.innerText || "").replace(/\s+/g, " ").trim().slice(0, 40000);
+      const html = (document.documentElement?.outerHTML || "").slice(0, 80000);
+      const metaUpdated =
+        document.querySelector('meta[property="article:modified_time"],meta[name="last-modified"],time')?.getAttribute("datetime") ||
+        document.querySelector("time")?.textContent?.trim() ||
+        "";
+      return {
+        url: window.location.href,
+        title: document.title,
+        text,
+        html,
+        links,
+        externalLinks,
+        metaUpdated,
+      };
+    });
+    return { ok: true, ...data };
+  }
+
+  async findInPage(tabId, query) {
+    const { page } = this._getPage(tabId);
+    const q = String(query || "").trim();
+    if (!q) return { ok: false, found: false, matches: [] };
+    const found = await page.evaluate((needle) => {
+      const low = needle.toLowerCase();
+      const blocks = Array.from(document.querySelectorAll("section,article,div,p,li,h1,h2,h3,td"));
+      const matches = [];
+      let firstEl = null;
+      for (const el of blocks) {
+        const t = (el.innerText || el.textContent || "").replace(/\s+/g, " ").trim();
+        if (t && t.toLowerCase().includes(low)) {
+          if (!firstEl && el.tagName.toLowerCase() !== "div") firstEl = el;
+          matches.push({ tag: el.tagName.toLowerCase(), id: el.id || "", text: t.slice(0, 320) });
+          if (matches.length >= 8) break;
+        }
+      }
+      if (firstEl && typeof firstEl.scrollIntoView === "function") firstEl.scrollIntoView({ block: "center" });
+      return matches;
+    }, q);
+    return { ok: true, found: found.length > 0, query: q, matches: found };
+  }
+
+  async downloadResource(tabId, targetUrl, opts = {}) {
     if (!isAllowedHttpUrl(targetUrl)) {
       throw new Error(`BLOCKED_DOWNLOAD_URL: zabroniony adres pobierania (${targetUrl}).`);
     }
     const { page } = this._getPage(tabId);
     const raw = await page.evaluate(async (u) => {
       const resp = await fetch(u);
-      const text = await resp.text();
-      return { status: resp.status, text: text.slice(0, 512 * 1024) };
+      const buf = await resp.arrayBuffer();
+      const bytes = Array.from(new Uint8Array(buf).slice(0, 2 * 1024 * 1024));
+      return {
+        status: resp.status,
+        contentType: resp.headers.get("content-type") || "application/octet-stream",
+        disposition: resp.headers.get("content-disposition") || "",
+        serverSha256: resp.headers.get("x-content-sha256") || "",
+        bytes,
+      };
     }, targetUrl);
-    const downloadsDir = path.join(this.workDir, "downloads");
-    fs.mkdirSync(downloadsDir, { recursive: true });
-    const fname = `dl_${Date.now()}.txt`;
-    const fullPath = path.join(downloadsDir, fname);
-    fs.writeFileSync(fullPath, raw.text, "utf8");
-    return { ok: raw.status >= 200 && raw.status < 400, path: fullPath, bytes: raw.text.length, status: raw.status };
+    const destDir = opts.destDir && path.isAbsolute(String(opts.destDir))
+      ? String(opts.destDir)
+      : path.join(this.workDir, "downloads");
+    fs.mkdirSync(destDir, { recursive: true });
+    let safeName = "";
+    const dispMatch = /filename\*?=(?:UTF-8''|["']?)([^"';\r\n]+)["']?/i.exec(raw.disposition || "");
+    if (dispMatch && dispMatch[1]) safeName = path.basename(decodeURIComponent(dispMatch[1]));
+    if (!safeName) safeName = path.basename(new URL(targetUrl).pathname || "") || `dl_${Date.now()}.bin`;
+    safeName = safeName.replace(/[^a-zA-Z0-9._-]/g, "_");
+    const fullPath = path.join(destDir, safeName);
+    const payload = Buffer.from(raw.bytes);
+    fs.writeFileSync(fullPath, payload);
+    const sha256 = crypto.createHash("sha256").update(payload).digest("hex");
+    return {
+      ok: raw.status >= 200 && raw.status < 400,
+      path: fullPath,
+      fileName: safeName,
+      bytes: payload.length,
+      mimeType: raw.contentType,
+      sha256,
+      serverSha256: raw.serverSha256 || undefined,
+      status: raw.status,
+      executed: false,
+    };
   }
 
   /** Wizualna nakładka kursora w trybie Live Showcase bez naruszania ochrony domen ani prompt injection. */
@@ -445,7 +545,9 @@ async function handleBrowserOpCommand(payload = {}) {
   if (action === "extractTables") return await op.extractTables(payload.tabId);
   if (action === "captureScreenshot") return await op.captureScreenshot(payload.tabId);
   if (action === "getDiagnostics") return await op.getDiagnostics(payload.tabId);
-  if (action === "downloadResource") return await op.downloadResource(payload.tabId, payload.url);
+  if (action === "getPageContent") return await op.getPageContent(payload.tabId);
+  if (action === "findInPage") return await op.findInPage(payload.tabId, payload.query);
+  if (action === "downloadResource") return await op.downloadResource(payload.tabId, payload.url, payload);
   if (action === "ghostCursorStep") return await op.ghostCursorStep(payload.tabId, payload);
   if (action === "shutdown") return await op.shutdown();
   return { ok: false, error: `Nieznana akcja Browser Operator: ${action}` };

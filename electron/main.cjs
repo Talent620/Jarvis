@@ -2127,6 +2127,9 @@ if (!gotLock) {
   });
 
   app.whenReady().then(() => {
+    if (typeof app.setAccessibilitySupportEnabled === "function") {
+      try { app.setAccessibilitySupportEnabled(true); } catch { /* ignore */ }
+    }
     // Rejestracja protokołów 1-klik (jarvis-colab:// z Google Colab, jarvis-ubuntu:// QR, jarvis:// skróty).
     if (app.isPackaged) {
       for (const scheme of ["jarvis", "jarvis-colab", "jarvis-colab-http", "jarvis-ubuntu"]) {

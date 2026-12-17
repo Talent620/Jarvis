@@ -7,7 +7,7 @@ import {
   type ConsentRequest,
 } from "../lib/permissions";
 import { createListener, isSpeechSupported, speak, stopSpeaking, type VoiceListener } from "../lib/voice";
-import { parseVoiceConsent } from "../lib/voiceConsent";
+import { parseStrictActionVoiceConsent, parseVoiceConsent } from "../lib/voiceConsent";
 import { currentVoiceOwner } from "../lib/voiceSession";
 import { feedback } from "../lib/feedback";
 import { store } from "../lib/store";
@@ -160,7 +160,8 @@ export default function PermissionDialog({
         wakeWord: false,
         onError: () => { decided = true; setListening(false); },
         onFinal: (t) => {
-          const r = parseVoiceConsent(t);
+          const isStrictHighRisk = Boolean(req.freshOnly || req.risk === "outbound");
+          const r = isStrictHighRisk ? parseStrictActionVoiceConsent(t).decision : parseVoiceConsent(t);
           if (r === "yes") decide(true);
           else if (r === "no") decide(false);
           else listener?.start(); // niejasne — słuchaj dalej (do timeoutu)
@@ -173,7 +174,11 @@ export default function PermissionDialog({
       deadline = setTimeout(() => decide(false), 20_000);
     };
     // Poczekaj aż TTS skończy (Promise), po czym krótki bufor ciszy, dopiero wtedy nasłuch.
-    speak(`${label}? Powiedz potwierdzam, akceptuj albo nie.`, { ...store.settings, speak: true })
+    const strictPrompt = Boolean(req.freshOnly || req.risk === "outbound");
+    const promptMsg = strictPrompt
+      ? `${label}? Powiedz jednoznacznie: zatwierdzam publikację lub wysłanie, albo powiedz nie.`
+      : `${label}? Powiedz potwierdzam, akceptuj albo nie.`;
+    speak(promptMsg, { ...store.settings, speak: true })
       .catch(() => {})
       .then(() => { if (!cancelled && !decided) startTimer = setTimeout(beginListening, 350); });
     return () => {
@@ -241,7 +246,9 @@ export default function PermissionDialog({
           ) : null}
           {listening && (
             <p className="muted" style={{ margin: "0 0 8px" }}>
-              🎙 Powiedz „<b>tak</b>" albo „<b>nie</b>" — lub użyj przycisków.
+              {req.freshOnly || req.risk === "outbound"
+                ? <>🎙 Powiedz jednoznacznie „<b>zatwierdzam publikację/wysłanie</b>” albo „<b>nie/anuluj</b>” (samo „tak”/„okej” nie wystarcza).</>
+                : <>🎙 Powiedz „<b>tak</b>" albo „<b>nie</b>" — lub użyj przycisków.</>}
             </p>
           )}
           {!req.freshOnly && <label className="row" style={{ cursor: "pointer" }}>

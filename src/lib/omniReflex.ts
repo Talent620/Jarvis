@@ -65,7 +65,7 @@ export function parseOmniVoiceCommand(rawText: string): OmniIntent | null {
   if (!f) return null;
 
   // 0) Awaryjny STOP
-  if (/^(?:stop|stoj|przerwij|zatrzymaj kursor|zatrzymaj autopilota|anuluj ruch)$/.test(f)) {
+  if (/^(?:stop|stoj|przerwij|zatrzymaj|zatrzymaj kursor|zatrzymaj autopilota|anuluj ruch)$/.test(f)) {
     return { kind: "abort" };
   }
 
@@ -180,7 +180,7 @@ export function parseOmniVoiceCommand(rawText: string): OmniIntent | null {
   }
 
   // 6) OKNA PULPITU
-  if (/^(?:jakie mam otwarte okna|pokaz otwarte okna|lista okien|otwarte okna)$/.test(f)) {
+  if (/^(?:jakie mam otwarte okna|pokaz otwarte okna|pokaz liste okien|lista okien|otwarte okna)$/.test(f)) {
     return { kind: "windows_list" };
   }
   const focusMatch = original.match(/^(?:(?:hej|ok|ej)\s+)?(?:jarvis[,:\s]+)?(?:prze[łl][ąa]cz\s+(?:si[ęe]\s+)?na|przejd[źz]\s+(?:do|na)|poka[żz]\s+okno|aktywuj\s+okno)\s+(.+)$/i);
@@ -188,7 +188,11 @@ export function parseOmniVoiceCommand(rawText: string): OmniIntent | null {
     return { kind: "window_focus", query: focusMatch[1].trim() };
   }
 
-  // 7) URUCHAMIANIE APLIKACJI (krótki refleks — tylko konkretne znane polecenia, bez blokowania pytań ogólnych)
+  // 7) URUCHAMIANIE APLIKACJI (krótki refleks — konkretne polecenia oraz popularne aplikacje bez słowa „program")
+  const knownAppOpen = original.match(/^(?:(?:hej|ok|ej)\s+)?(?:jarvis[,:\s]+)?otw[óo]rz\s+(przegl[ąa]dark[ęe]|firefox|firefoksa|chrome|notatnik|featherpad|kalkulator|terminal|konsol[ęe]|pliki|ustawienia)$/i);
+  if (knownAppOpen && knownAppOpen[1]) {
+    return { kind: "launch", app: knownAppOpen[1].trim() };
+  }
   const launchMatch = original.match(/^(?:(?:hej|ok|ej)\s+)?(?:jarvis[,:\s]+)?(?:uruchom|odpal|otw[óo]rz\s+program|w[łl][ąa]cz\s+program)\s+([a-zA-Z0-9ąćęłńóśźżĄĆĘŁŃÓŚŹŻ ._+-]{2,40})$/i);
   if (launchMatch && launchMatch[1].trim()) {
     const app = launchMatch[1].trim();
@@ -209,6 +213,7 @@ export function parseOmniVoiceCommand(rawText: string): OmniIntent | null {
 
   // 9) SKRÓTY KLAWISZOWE I PISANIE UTF-8
   if (/^(?:cofnij|cofnij to)$/.test(f)) return { kind: "hotkey", combo: "ctrl+z", label: "Cofnij (Ctrl+Z)" };
+  if (/^(?:wroc|wstecz|cofnij strone)$/.test(f)) return { kind: "hotkey", combo: "alt+left", label: "Wróć (Alt+Left)" };
   if (/^(?:ponow|przywr[óo]c)$/.test(f)) return { kind: "hotkey", combo: "ctrl+y", label: "Ponów (Ctrl+Y)" };
   if (/^(?:zapisz|zapisz plik)$/.test(f)) return { kind: "hotkey", combo: "ctrl+s", label: "Zapisz (Ctrl+S)" };
   if (/^(?:skopiuj|kopiuj|skopiuj to)$/.test(f)) return { kind: "hotkey", combo: "ctrl+c", label: "Kopiuj (Ctrl+C)" };
