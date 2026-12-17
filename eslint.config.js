@@ -59,9 +59,9 @@ export default tseslint.config(
       "prefer-const": "warn",
     },
   },
-  // --- Node (ESM): skrypty .mjs/.js + setup proxy ---
+  // --- Node (ESM): skrypty .mjs/.js + setup proxy + rdzeń Portable Omni-Owner (system Node >=22.5) ---
   {
-    files: ["scripts/**/*.{mjs,js}", "proxy/setup.mjs"],
+    files: ["scripts/**/*.{mjs,js}", "proxy/setup.mjs", "portable/**/*.mjs", "launcher/**/*.mjs"],
     languageOptions: { sourceType: "module", globals: { ...globals.node } },
     rules: {
       "@typescript-eslint/no-unused-vars": ["warn", { argsIgnorePattern: "^_", varsIgnorePattern: "^_", caughtErrors: "none" }],

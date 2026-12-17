@@ -1,0 +1,23 @@
+{
+  "$comment": "PROTECTED_KERNEL_PATHS — każda próba edycji tych ścieżek przez Self-Development Engine lub agenta jest eskalowana do R4 (lokalne uwierzytelnienie właściciela). Wzorce: prefiks katalogu (kończy się '/') lub dokładny plik.",
+  "version": 1,
+  "paths": [
+    "portable/protected-kernel-paths.json",
+    "portable/core/vault.mjs",
+    "portable/core/lease.mjs",
+    "portable/core/paths.mjs",
+    "portable/core/jvault.mjs",
+    "portable/selfdev/releases.mjs",
+    "portable/selfdev/protectedPaths.mjs",
+    "launcher/",
+    "src/lib/capabilityGateway.ts",
+    "src/lib/permissions.ts",
+    "src/lib/computerUseShield.ts",
+    "src/lib/omni/ownerAccess.ts",
+    "src/lib/iotHub.ts",
+    "src/lib/printer3dManager.ts",
+    "electron/preload.cjs",
+    ".githooks/",
+    "scripts/secret-scan.mjs"
+  ]
+}
