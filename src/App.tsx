@@ -122,6 +122,7 @@ const BrowserOperatorWorkspace = lazy(() => import("./components/BrowserOperator
 const ElectronicLabWorkspace = lazy(() => import("./components/ElectronicLabWorkspace"));
 const IotAndPrintWorkspace = lazy(() => import("./components/IotAndPrintWorkspace"));
 const WorldBrainWorkspace = lazy(() => import("./components/WorldBrainWorkspace"));
+const MissionControlWorkspace = lazy(() => import("./components/MissionControlWorkspace"));
 const MailCompose = lazy(() => import("./components/MailCompose"));
 const FAQ = lazy(() => import("./components/FAQ"));
 const WebStudio = lazy(() => import("./components/WebStudio"));
@@ -416,6 +417,7 @@ export default function App() {
   const showElectronicLab = route.screen === "electronicLab"; const setShowElectronicLab = screenSetter("electronicLab");
   const showIotHub = route.screen === "iotHub"; const setShowIotHub = screenSetter("iotHub");
   const showWorldBrain = route.screen === "worldBrain"; const setShowWorldBrain = screenSetter("worldBrain");
+  const showMissionControl = route.screen === "missionControl"; const setShowMissionControl = screenSetter("missionControl");
   const [mailPreset, setMailPreset] = useState<{ to: string; subject: string; body: string } | null>(null);
   const [avatarMode, setAvatarMode] = useState<"orb" | "hologram">(() => {
     try { return localStorage.getItem("jarvis.avatar.mode") === "hologram" ? "hologram" : "orb"; } catch { return "orb"; }
@@ -658,6 +660,7 @@ export default function App() {
       open("growthDay", "Plan dnia", "📅", "plan dnia rekomendacje roi wzrost co dzis zrobic orchestrator"),
       open("candidates", "Kandydaci leadów", "🧲", "kandydaci leady szukaj firmy osm import bez zapisu crm"),
       open("goalStatus", "Cele (autonomia)", "🎯", "cele postep autonomia zatrzymaj wznow anuluj trwaly cel status"),
+      open("missionControl", "Mission Control — Self-Dev & Watchdog", "🛡", "mission control selfdev watchdog worktree rollback"),
       open("forge", "Jarvis Forge — autonomiczne programowanie", "⚒", "forge kod programowanie agent repo testy debug naprawa git"),
       open("antigravity", "Antigravity K53 — agent + sterowanie laptopem", "🤖", "antigravity agy k53 asus qemu sterowanie laptopem mcp"),
       open("dual-cortex", "Dual-Cortex — Sterowanie Ubuntu + Telefonem", "📡", "dual cortex ubuntu android wayland at-spi2 pipewire sluchawki bluetooth whatsapp handoff"),
@@ -705,7 +708,7 @@ export default function App() {
           "flow", "soul", "update", "studio", "guardian", "mind", "memory", "profile", "tasks",
           "journal", "web", "money", "bargain", "whereToBuy", "shoppingList", "translator", "transcribe",
           "cards", "content", "ads", "hud", "status", "cloud-control", "command-center", "recall", "data",
-          "wheretobuy", "shoppinglist", "helpfaq", "worldBrain",
+          "wheretobuy", "shoppinglist", "helpfaq", "worldBrain", "missionControl",
         ]);
         const extra: CommandItem[] = [];
         for (const a of listActions()) {
@@ -4455,6 +4458,11 @@ export default function App() {
       {showWorldBrain && (
         <ScreenBoundary name="World Brain" onBack={() => setShowWorldBrain(false)}>
           <WorldBrainWorkspace onClose={() => setShowWorldBrain(false)} />
+        </ScreenBoundary>
+      )}
+      {showMissionControl && (
+        <ScreenBoundary name="Mission Control" onBack={() => setShowMissionControl(false)}>
+          <MissionControlWorkspace onClose={() => setShowMissionControl(false)} />
         </ScreenBoundary>
       )}
       {showFinance && (

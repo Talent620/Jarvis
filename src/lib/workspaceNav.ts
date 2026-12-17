@@ -41,7 +41,7 @@ export const WORKSPACE_AREAS: WorkspaceAreaDef[] = [
     label: "Task Center · Autonomia",
     shortLabel: "Autonomia",
     icon: "Target",
-    screens: ["goalStatus", "goal", "tasks", "projects", "flow", "journal", "cards"],
+    screens: ["goalStatus", "missionControl", "goal", "tasks", "projects", "flow", "journal", "cards"],
     available: true,
   },
   {

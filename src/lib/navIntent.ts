@@ -60,6 +60,7 @@ export const SCREENS: ScreenDef[] = [
   { id: "integrations", label: "Centrum Połączeń i Integracji", aliases: ["integracje", "połączenia", "polaczenia", "kreator integracji", "browser bridge", "browserbridge", "wtyczka przeglądarki", "mcp"] },
   { id: "impuls", label: "ImPULS Akademia A–Z", aliases: ["impuls", "impuls akademia", "impuls finanse", "panel strony", "zarządzanie stroną", "zarzadzanie strona", "centrum impuls", "adbot"] },
   { id: "goalStatus", label: "Centrum Autonomii — Cele i Misje", aliases: ["autonomia", "centrum autonomii", "cele jarvisa", "aktywne cele", "status celów", "misje w tle"] },
+  { id: "missionControl", label: "Mission Control — Self-Dev & Watchdog", aliases: ["mission control", "samorozwój", "self-dev", "boot watchdog", "worktree", "rollback wydania"] },
   { id: "admin", label: "Administrator", aliases: ["administrator", "panel admina", "licencje"] },
 ];
 

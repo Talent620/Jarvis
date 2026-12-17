@@ -417,6 +417,16 @@ export default function CommandRail({
           {!collapsed && <span className="cmd-rail-label">World Brain</span>}
         </button>
 
+        <button
+          type="button"
+          className={`cmd-rail-item${activeScreen === "missionControl" ? " on" : ""}`}
+          onClick={() => onOpenScreen("missionControl")}
+          title="Mission Control — Self-Dev, Worktree i Boot Watchdog"
+        >
+          <ShieldCheck size={17} strokeWidth={1.85} aria-hidden="true" />
+          {!collapsed && <span className="cmd-rail-label">Mission Control</span>}
+        </button>
+
         {!collapsed && <div className="cmd-rail-sec">BIZNES &amp; KREACJA</div>}
 
         <button

@@ -28,6 +28,9 @@ import {
   selectLinuxAutomationCascade,
   validatePolkitAction,
 } from "./operator/universalOperator.mjs";
+import { loadProtectedKernelPaths, assertSelfDevPathsAllowed } from "./selfdev/protectedPaths.mjs";
+import { createMissionControl } from "./selfdev/missionControl.mjs";
+import { createMissionWorktree, repairMovedWorktrees, listManagedWorktrees } from "./selfdev/worktreeManager.mjs";
 
 const START_TIME = Date.now();
 
@@ -65,6 +68,7 @@ export async function createOmniService({
   const graph = createWorldGraph(db);
   const scars = createExperienceMemory(db);
   const kv = createKnowledgeVault(db);
+  const missionControl = createMissionControl({ root });
 
   await graph.init();
   await scars.init();
@@ -256,6 +260,48 @@ export async function createOmniService({
         return validatePolkitAction(params.actionId, params.extraArgs);
       case "operator.linuxCascade":
         return selectLinuxAutomationCascade(params);
+
+      // Self-Dev Engine & Releases (P6)
+      case "selfdev.protectedPaths":
+        return { paths: loadProtectedKernelPaths() };
+      case "selfdev.checkPaths":
+        return assertSelfDevPathsAllowed(params.paths || [], {
+          ring: params.ring || "R2_AUTONOMOUS_SAFE",
+          ownerApproved: params.ownerApproved === true,
+        });
+      case "selfdev.breakerStatus":
+        return missionControl.breakerStatus();
+      case "selfdev.resetBreaker":
+        return missionControl.resetBreaker({ ownerConfirmed: params.ownerConfirmed === true });
+      case "selfdev.worktreeCreate":
+        return createMissionWorktree({
+          repoDir: params.repoDir,
+          worktreesDir: path.join(root, "cache", "worktrees"),
+          missionId: params.missionId,
+          baseRef: params.baseRef || "HEAD",
+        });
+      case "selfdev.worktreeRepair":
+        return repairMovedWorktrees(params.repoDir, path.join(root, "cache", "worktrees"));
+      case "selfdev.worktreeList":
+        return listManagedWorktrees(params.repoDir);
+      case "mission.create":
+        return missionControl.createMission(params);
+      case "mission.advance":
+        return missionControl.advanceMission(params.missionId, params);
+      case "mission.complete":
+        return missionControl.completeMission(params.missionId, params);
+      case "mission.abort":
+        return missionControl.abortMission(params.missionId, params.reason);
+      case "mission.list":
+        return missionControl.listMissions();
+      case "release.status":
+        return missionControl.releases ? missionControl.releases.getState() : { current: null, previous: null };
+      case "release.record":
+        return missionControl.releases ? missionControl.releases.recordRelease(params) : null;
+      case "release.markHealthy":
+        return missionControl.releases ? missionControl.releases.markBootHealthy() : null;
+      case "release.rollback":
+        return missionControl.releases ? missionControl.releases.rollbackToPrevious(params) : { ok: false };
 
       default: {
         const err = new Error(`Nieznana metoda Omni Service: ${method}`);
