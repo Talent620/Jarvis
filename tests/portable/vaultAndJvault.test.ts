@@ -129,6 +129,7 @@ describe("P2 — Portable Secret Vault i Kapsuła Ratunkowa .jvault", () => {
       root,
       dbFiles: [dbPath],
       extraFiles: [path.join(root, "vault", "secrets.jvs")],
+      fullProfile: false,
       password: "KapsulaHaslo#2026",
       outPath: capsuleOut,
       kdf: FAST_TEST_KDF,
@@ -151,5 +152,74 @@ describe("P2 — Portable Secret Vault i Kapsuła Ratunkowa .jvault", () => {
     raw[raw.length - 5] ^= 0xff;
     fs.writeFileSync(capsuleOut, raw);
     await expect(verifyCapsuleRestore({ capsulePath: capsuleOut, password: "KapsulaHaslo#2026" })).rejects.toThrow();
+  });
+
+  it("5. round-trip pełnego profilu (fullProfile=true): pakuje SQLite, ustawienia, backlog, pomija node_modules/worktrees i odtwarza bitowo", async () => {
+    const root = makeTmp("jarvis-full-");
+    initPortableRoot(root, { ownerProfileId: "artur" });
+    ensureLayout(root);
+
+    // 1) Niepusta baza SQLite z danymi worldGraph / experienceMemory / tasks
+    const brainDbPath = path.join(root, "profile", "world-brain.sqlite");
+    const db = openSerializedDb(brainDbPath, { fsType: "ext4" });
+    await db.exec("CREATE TABLE world_entities (id TEXT PRIMARY KEY, name TEXT)");
+    await db.exec("CREATE TABLE experience_scars (id INTEGER PRIMARY KEY, symptom TEXT)");
+    await db.run("INSERT INTO world_entities (id, name) VALUES (?, ?)", "optiplex", "Dell OptiPlex 7010");
+    await db.run("INSERT INTO experience_scars (symptom) VALUES (?)", "E429 rate limit Groq");
+
+    // 2) Ustawienia, sejf, backlog Forge
+    const prefsPath = path.join(root, "profile", "prefs", "integrations.json");
+    fs.mkdirSync(path.dirname(prefsPath), { recursive: true });
+    const prefsBuf = Buffer.from(JSON.stringify({ v: 1, mode: "zero-cost", items: { mcp: { state: "CONNECTED" } } }, null, 2), "utf8");
+    fs.writeFileSync(prefsPath, prefsBuf);
+
+    const backlogPath = path.join(root, "FORGE_BACKLOG.md");
+    const backlogBuf = Buffer.from("# Forge Backlog\n- [TODO] Naprawić kaskadę 429\n", "utf8");
+    fs.writeFileSync(backlogPath, backlogBuf);
+
+    const v = createVault(root, { kdf: FAST_TEST_KDF });
+    await v.initialize("PelnaKapsula#2026");
+    await v.setSecret("api.gemini", "AIza" + "FakeRoundTripKey123456");
+
+    // 3) Katalogi ciężkie/tymczasowe, które MUSZĄ zostać pominięte
+    fs.mkdirSync(path.join(root, "node_modules", "heavy-pkg"), { recursive: true });
+    fs.writeFileSync(path.join(root, "node_modules", "heavy-pkg", "index.js"), "x".repeat(50000));
+    fs.mkdirSync(path.join(root, ".jarvis", "worktrees", "live-1"), { recursive: true });
+    fs.writeFileSync(path.join(root, ".jarvis", "worktrees", "live-1", "temp.ts"), "const x = 1;");
+    fs.writeFileSync(path.join(root, "cache", "temp-cache.bin"), Buffer.alloc(16000, 7));
+
+    const capsuleOut = path.join(makeTmp("jarvis-cap-full-"), "full-profile.jvault");
+    const pass = "SuperTajneHasloPelne#2026";
+    const exp = await exportCapsule({
+      root,
+      password: pass,
+      outPath: capsuleOut,
+      kdf: FAST_TEST_KDF,
+    });
+
+    expect(exp.ok).toBe(true);
+    expect(exp.size).toBeGreaterThan(1024);
+    const names = exp.entries.map((e: { name: string }) => e.name);
+    expect(names).toContain("profile/world-brain.sqlite");
+    expect(names).toContain("profile/prefs/integrations.json");
+    expect(names).toContain("FORGE_BACKLOG.md");
+    expect(names).toContain("vault/secrets.jvs");
+    expect(names.some((n: string) => n.includes("node_modules") || n.includes("worktrees") || n.includes("temp-cache"))).toBe(false);
+    expect(fs.readFileSync(capsuleOut).includes(Buffer.from(pass, "utf8"))).toBe(false);
+
+    const ver = await verifyCapsuleRestore({ capsulePath: capsuleOut, password: pass });
+    expect(ver.ok).toBe(true);
+
+    const restoreDir = path.join(makeTmp("jarvis-rest-full-"), "restored");
+    await restoreCapsule({ capsulePath: capsuleOut, password: pass, targetDir: restoreDir });
+
+    expect(Buffer.compare(fs.readFileSync(path.join(restoreDir, "profile", "prefs", "integrations.json")), prefsBuf)).toBe(0);
+    expect(Buffer.compare(fs.readFileSync(path.join(restoreDir, "FORGE_BACKLOG.md")), backlogBuf)).toBe(0);
+
+    const restoredDb = openSerializedDb(path.join(restoreDir, "profile", "world-brain.sqlite"), { fsType: "ext4" });
+    const ent = await restoredDb.get("SELECT name FROM world_entities WHERE id = ?", "optiplex");
+    const scar = await restoredDb.get("SELECT symptom FROM experience_scars WHERE id = 1");
+    expect(ent?.name).toBe("Dell OptiPlex 7010");
+    expect(scar?.symptom).toBe("E429 rate limit Groq");
   });
 });

@@ -1,12 +1,48 @@
-// === JARVIS AUTOPILOT & FORGE — IDE Workspace ===
-// Układ pełnego IDE: Eksplorator plików/przebiegów (lewo), Edytor Misji i Diff (środek),
-// Inspektor Agenta/Modeli/Pamięci (prawo), Terminal testów i logów (dół). S9/ES2019 safe.
+// === JARVIS AUTOPILOT & FORGE — 3-Strefowy Cockpit Obsidian Tactical Studio ===
+// Zachowuje pełną kompatybilność z forgeClient, WorkspaceLayout (moduleId="forge") oraz
+// łączy się na żywo z IPC Omni (Flight Recorder JSONL, Backlog /fix, Shadow Mode 5/5, Opportunity Engine).
+// 100% ES2019 safe.
 
-import { useCallback, useEffect, useState } from "react";
-import { FileCode2, FolderGit2, History, Play, Pause, RefreshCw, RotateCcw, Square, Terminal } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  CheckCircle2,
+  FileCode2,
+  Filter,
+  FolderGit2,
+  History,
+  Layers,
+  Pause,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  ShieldAlert,
+  Sparkles,
+  Square,
+  Terminal,
+  Wrench,
+  XCircle,
+} from "lucide-react";
 import Modal from "./Modal";
 import WorkspaceLayout from "./workspace/WorkspaceLayout";
+import ZeroCostTelemetryRibbon from "./workspace/ZeroCostTelemetryRibbon";
+import DiffSyntaxView, { computeDiffStats } from "./forge/DiffSyntaxView";
 import { setDirty, usePersistentState } from "../lib/workspaceState";
+import {
+  captureContextSnapshot,
+  listCachedFixes,
+  saveCachedFix,
+  setContextSnapshotMeta,
+} from "../lib/contextSnapshotBuffer";
+import {
+  hasDesktopOmniBridge,
+  omniInvoke,
+  type CapabilityGapRecord,
+  type ForgeBacklogRecord,
+  type ForgeTraceBundle,
+  type GenomeRuleRecord,
+  type OpportunityCardRecord,
+  type ShadowCapabilityRecord,
+} from "../lib/omni/omniClient";
 import {
   cancelForgeRun,
   connectForge,
@@ -68,6 +104,15 @@ const STEP_ICON: Record<string, string> = {
   failed: "⚠",
 };
 
+const LADDER_STAGES = [
+  { id: "zakres", label: "Zakres", filterStep: "" },
+  { id: "worktree", label: "Worktree", filterStep: "worktree" },
+  { id: "diff", label: "Diff", filterStep: "diff" },
+  { id: "typecheck", label: "Typecheck", filterStep: "typecheck" },
+  { id: "testy", label: "Testy", filterStep: "test" },
+  { id: "werdykt", label: "Werdykt", filterStep: "verify" },
+] as const;
+
 const EXAMPLES = [
   "Napraw wykryte błędy w testach i dodaj brakujący test regresyjny",
   "Dodaj walidację danych wejściowych w module API i sprawdź testami",
@@ -86,17 +131,47 @@ function formatDurationLimit(ms?: number): string {
   return `${Math.round(sec / 60)} min`;
 }
 
+function normalizeBacklogFromCache(): ForgeBacklogRecord[] {
+  return listCachedFixes().map((item, idx) => ({
+    id: idx + 1,
+    title: item.title,
+    description: item.description,
+    status: item.status,
+    scarId: null,
+    graphEntityId: null,
+    snapshot: item.snapshot,
+    worktreeId: null,
+    traceId: null,
+    createdAt: item.createdAt,
+    updatedAt: item.createdAt,
+  }));
+}
+
+function formatOpportunityPreviewDiff(opp: OpportunityCardRecord): string {
+  if (opp.patchDiff) return opp.patchDiff;
+  return [
+    `<<<<<<< SEARCH`,
+    `// Plik: ${opp.sourceFile}`,
+    `// Zidentyfikowany obszar (${opp.kind}): ${opp.title}`,
+    `=======`,
+    `// Rekomendowany refaktoring (${opp.estimatedGain})`,
+    `// Ryzyko: ${opp.riskLevel} · Metoda testu: ${opp.testMethod}`,
+    `>>>>>>> REPLACE`,
+  ].join("\n");
+}
+
 export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
   const [centerTab, setCenterTab] = usePersistentState<"diff" | "plan" | "memory">("forge", "tab", "diff");
+  const [evolutionTab, setEvolutionTab] = usePersistentState<"backlog" | "shadow" | "opportunity">(
+    "forge",
+    "evolutionTab",
+    "backlog",
+  );
   const [connected, setConnected] = useState(false);
   const [connError, setConnError] = useState("");
   const [repoPath, setRepoPath] = usePersistentState("forge", "repoPath", "");
   const [goal, setGoal] = usePersistentState("forge", "goal", "");
   const [costPolicy, setCostPolicy] = useState<ForgeCostPolicy>("zero_cost");
-
-  useEffect(() => {
-    setDirty("forge", Boolean(goal.trim()));
-  }, [goal]);
 
   const [launching, setLaunching] = useState(false);
   const [deciding, setDeciding] = useState(false);
@@ -110,7 +185,107 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
   const [showAttempts, setShowAttempts] = useState(false);
   const [notice, setNotice] = useState("");
 
+  // Stan 3-strefowego Cockpitu Omni (JSONL Flight Recorder, Live-Patch, Backlog, Shadow Mode, Opportunity Engine)
+  const [traces, setTraces] = useState<ForgeTraceBundle[]>([]);
+  const [selectedTraceId, setSelectedTraceId] = useState<string>("");
+  const [activeTraceBundle, setActiveTraceBundle] = useState<ForgeTraceBundle | null>(null);
+  const [selectedLadderId, setSelectedLadderId] = useState<string>("zakres");
+  const [errorsOnlyFilter, setErrorsOnlyFilter] = useState<boolean>(false);
+
+  const [diffOverride, setDiffOverride] = useState<{
+    label: string;
+    content: string;
+    worktreePath?: string;
+    files?: Array<{ path: string; content: string }>;
+    patchMode?: "HOT_SWAP_READY" | "READY_TO_APPLY";
+  } | null>(null);
+  const [applyingPatch, setApplyingPatch] = useState(false);
+
+  const [fixInput, setFixInput] = useState("");
+  const [backlogItems, setBacklogItems] = useState<ForgeBacklogRecord[]>(() => normalizeBacklogFromCache());
+  const [expandedSnapId, setExpandedSnapId] = useState<number | null>(null);
+
+  const [gapsList, setGapsList] = useState<CapabilityGapRecord[]>([]);
+  const [genomeRules, setGenomeRules] = useState<GenomeRuleRecord[]>([]);
+  const [shadowCards, setShadowCards] = useState<ShadowCapabilityRecord[]>([]);
+
+  const [opportunities, setOpportunities] = useState<OpportunityCardRecord[]>([]);
+  const [rejectedByCriticCount, setRejectedByCriticCount] = useState<number>(0);
+  const [scanningOpps, setScanningOpps] = useState<boolean>(false);
+
+  useEffect(() => {
+    setDirty("forge", Boolean(goal.trim() || fixInput.trim()));
+  }, [goal, fixInput]);
+
+  useEffect(() => {
+    setContextSnapshotMeta({ activeView: "forge" });
+  }, []);
+
+  const refreshOmniCockpit = useCallback(async () => {
+    if (!hasDesktopOmniBridge()) {
+      setBacklogItems(normalizeBacklogFromCache());
+      return;
+    }
+    const [trRes, blRes, gapsRes, genRes, shRes, oppRes] = await Promise.all([
+      omniInvoke<ForgeTraceBundle[]>("forge.listTraces", { limit: 20 }),
+      omniInvoke<ForgeBacklogRecord[]>("forge.listBacklog", { limit: 50 }),
+      omniInvoke<CapabilityGapRecord[]>("gaps.listGaps", { limit: 20 }),
+      omniInvoke<GenomeRuleRecord[]>("gaps.genome", { limit: 15 }),
+      omniInvoke<ShadowCapabilityRecord[]>("gaps.listShadow", { limit: 20 }),
+      omniInvoke<{ opportunities?: OpportunityCardRecord[]; rejectedByCritic?: unknown[] }>("opportunity.scan", { maxOpportunities: 12 }),
+    ]);
+
+    if (trRes.ok && Array.isArray(trRes.result)) {
+      setTraces(trRes.result);
+      const firstId = trRes.result[0]?.traceId || "";
+      setSelectedTraceId((cur) => {
+        if (cur && trRes.result?.some((t) => t.traceId === cur)) return cur;
+        return firstId;
+      });
+    }
+    if (blRes.ok && Array.isArray(blRes.result)) {
+      setBacklogItems(blRes.result);
+    } else {
+      setBacklogItems(normalizeBacklogFromCache());
+    }
+    if (gapsRes.ok && Array.isArray(gapsRes.result)) {
+      setGapsList(gapsRes.result);
+    }
+    if (genRes.ok && Array.isArray(genRes.result)) {
+      setGenomeRules(genRes.result);
+    }
+    if (shRes.ok && Array.isArray(shRes.result)) {
+      setShadowCards(shRes.result);
+    }
+    if (oppRes.ok && oppRes.result) {
+      setOpportunities(Array.isArray(oppRes.result.opportunities) ? oppRes.result.opportunities : []);
+      setRejectedByCriticCount(Array.isArray(oppRes.result.rejectedByCritic) ? oppRes.result.rejectedByCritic.length : 0);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!selectedTraceId) {
+      setActiveTraceBundle(null);
+      return;
+    }
+    const localMatch = traces.find((t) => t.traceId === selectedTraceId) || null;
+    if (!hasDesktopOmniBridge()) {
+      setActiveTraceBundle(localMatch);
+      return;
+    }
+    let cancelled = false;
+    void omniInvoke<ForgeTraceBundle>("forge.queryTrace", { traceId: selectedTraceId }).then((res) => {
+      if (!cancelled) {
+        setActiveTraceBundle(res.ok && res.result ? res.result : localMatch);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedTraceId, traces]);
+
   const refreshState = useCallback(async (targetRepo?: string, policy: ForgeCostPolicy = costPolicy) => {
+    void refreshOmniCockpit();
     try {
       const sess = await connectForge();
       setConnected(true);
@@ -138,7 +313,7 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
       setConnected(false);
       setConnError(e instanceof Error ? e.message : "Nie można połączyć z lokalnym serwerem JARVIS Forge.");
     }
-  }, [costPolicy, repoPath, setRepoPath]);
+  }, [costPolicy, repoPath, setRepoPath, refreshOmniCockpit]);
 
   useEffect(() => {
     void refreshState();
@@ -289,6 +464,11 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
   };
 
   const handleRollback = async () => {
+    if (diffOverride && !activeRun) {
+      setDiffOverride(null);
+      setNotice("Zamknięto podgląd łatki w inspektorze.");
+      return;
+    }
     if (!activeRun) return;
     try {
       const res = await rollbackForgeRunClient(activeRun.id, activeRun.repoRoot);
@@ -300,6 +480,94 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
       }
     } catch (e) {
       setNotice(e instanceof Error ? e.message : "Nie udało się wycofać zmian.");
+    }
+  };
+
+  const handleCaptureFixSubmit = async () => {
+    const text = fixInput.trim();
+    if (!text) return;
+    const clean = text.replace(/^\/fix\s+/i, "").replace(/^(?:zapisz\s+(?:w\s+)?)?do\s+poprawy\s*[:-]?\s*/i, "").trim() || text;
+    const snapshot = captureContextSnapshot();
+    saveCachedFix(clean, snapshot);
+    setFixInput("");
+    if (hasDesktopOmniBridge()) {
+      const res = await omniInvoke<{ id?: number }>("forge.captureFix", {
+        description: clean,
+        snapshot,
+      });
+      if (res.ok) {
+        setNotice(`Zapisano do poprawy (0 tokenów, ${res.rttMs} ms) i wyeksportowano FORGE_BACKLOG.md.`);
+        await refreshOmniCockpit();
+        return;
+      }
+    }
+    setBacklogItems(normalizeBacklogFromCache());
+    setNotice("Zapisano do poprawy w lokalnym buforze snapshotu.");
+  };
+
+  const handleShadowFeedback = async (shadowId: string, approved: boolean) => {
+    const res = await omniInvoke<ShadowCapabilityRecord>("gaps.feedback", { id: shadowId, approved });
+    if (res.ok && res.result) {
+      setShadowCards((prev) => prev.map((c) => (c.id === shadowId ? res.result! : c)));
+      setNotice(
+        res.result.status === "INSTANT_REFLEX"
+          ? `Umiejętność „${res.result.title}” osiągnęła 5/5 i awansowała do Instant Reflex!`
+          : approved
+            ? `Zatwierdzono (${res.result.approvals}/${res.result.threshold}) w kwarantannie Shadow Mode.`
+            : `Odrzucono „${res.result.title}” — przeniesiono do kwarantanny.`,
+      );
+    }
+  };
+
+  const handleCrystallizeGap = async (gap: CapabilityGapRecord) => {
+    const res = await omniInvoke<ShadowCapabilityRecord>("gaps.crystallize", {
+      gapKey: gap.gapKey,
+      title: gap.summary,
+      description: `Skrystalizowano z luki ${gap.detector} (${gap.domain})`,
+    });
+    if (res.ok && res.result) {
+      setShadowCards((prev) => [res.result!, ...prev.filter((c) => c.id !== res.result!.id)]);
+      setNotice(`Przeniesiono lukę „${gap.summary}” do kwarantanny Shadow Mode (0/5).`);
+    }
+  };
+
+  const handleScanOpportunities = async () => {
+    if (scanningOpps) return;
+    setScanningOpps(true);
+    try {
+      const res = await omniInvoke<{ opportunities?: OpportunityCardRecord[]; rejectedByCritic?: unknown[] }>(
+        "opportunity.scan",
+        { maxOpportunities: 12 },
+      );
+      if (res.ok && res.result) {
+        setOpportunities(Array.isArray(res.result.opportunities) ? res.result.opportunities : []);
+        setRejectedByCriticCount(Array.isArray(res.result.rejectedByCritic) ? res.result.rejectedByCritic.length : 0);
+        setNotice(`Skan Opportunity Engine zakończony (${res.rttMs} ms).`);
+      }
+    } finally {
+      setScanningOpps(false);
+    }
+  };
+
+  const handleApplyLivePatch = async () => {
+    if (!diffOverride?.worktreePath || !diffOverride.files || applyingPatch) return;
+    setApplyingPatch(true);
+    try {
+      const res = await omniInvoke<{ applied?: boolean; patchClass?: string; appliedFiles?: string[] }>(
+        "forge.applyLivePatch",
+        {
+          worktreePath: diffOverride.worktreePath,
+          files: diffOverride.files.map((f) => f.path),
+        },
+      );
+      if (res.ok && res.result?.applied) {
+        setNotice(`Zastosowano łatkę z worktree (${res.result.patchClass || "HOT_SWAP_READY"}).`);
+        await refreshOmniCockpit();
+      } else {
+        setNotice(res.error || "Nie udało się zastosować łatki z worktree.");
+      }
+    } finally {
+      setApplyingPatch(false);
     }
   };
 
@@ -327,6 +595,43 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
     (activeRun?.modifiedFiles || [])[0] ||
     null;
 
+  const displayedDiffText = useMemo(() => {
+    if (diffOverride) return diffOverride.content;
+    if (selectedFile?.diff) return selectedFile.diff;
+    const traceDiff = activeTraceBundle?.execution?.find((e) => Boolean(e.gitDiff))?.gitDiff || "";
+    return traceDiff;
+  }, [diffOverride, selectedFile, activeTraceBundle]);
+
+  const diffStats = useMemo(() => computeDiffStats(displayedDiffText), [displayedDiffText]);
+
+  const filteredExecutionEntries = useMemo(() => {
+    const entries = activeTraceBundle?.execution || [];
+    const stageDef = LADDER_STAGES.find((s) => s.id === selectedLadderId);
+    return entries.filter((entry) => {
+      if (errorsOnlyFilter && entry.exitCode === 0 && !entry.stderr) return false;
+      if (stageDef && stageDef.filterStep && selectedLadderId !== "zakres") {
+        const stepLower = String(entry.step || "").toLowerCase();
+        if (
+          selectedLadderId === "werdykt" ||
+          stepLower.indexOf(stageDef.filterStep) !== -1 ||
+          entries.length === 1
+        ) {
+          return true;
+        }
+        return false;
+      }
+      return true;
+    });
+  }, [activeTraceBundle, selectedLadderId, errorsOnlyFilter]);
+
+  const hasExecutionFailure = Boolean(
+    activeTraceBundle?.execution?.some((e) => e.exitCode !== 0),
+  );
+  const watchdogClassification = diffOverride?.patchMode
+    || (selectedFile?.path && /^(electron|portable|launcher)\//.test(selectedFile.path)
+      ? "READY_TO_APPLY"
+      : "HOT_SWAP_READY");
+
   const toolbar = (
     <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
       <input
@@ -335,7 +640,7 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
         value={repoPath}
         onChange={(e) => setRepoPath(e.target.value)}
         placeholder="Ścieżka repozytorium…"
-        style={{ width: 200, height: 30, fontSize: 12, padding: "0 8px" }}
+        style={{ width: 190, height: 30, fontSize: 12, padding: "0 8px" }}
       />
       <button
         type="button"
@@ -346,13 +651,13 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
           void refreshState(repoPath, next);
         }}
       >
-        {costPolicy === "zero_cost" ? "🛡 0 USD (Auto)" : "💻 Tylko Ollama"}
+        {costPolicy === "zero_cost" ? "🛡 0.00 PLN (Auto)" : "💻 Tylko Ollama"}
       </button>
       <button type="button" className="ows-tool-btn" onClick={() => void refreshState()}>
         <RefreshCw size={13} /> <span>Odśwież</span>
       </button>
       <span className={`ows-badge ${connected ? "is-ok" : "is-warn"}`}>
-        {connected ? `Online · ${readyCount} modeli` : "Offline"}
+        {connected ? `Online · ${readyCount} modeli` : "Tryb Omni Lokalny"}
       </span>
     </div>
   );
@@ -373,6 +678,7 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
                 type="button"
                 className={`ows-list-btn${selectedFile?.path === f.path ? " is-selected" : ""}`}
                 onClick={() => {
+                  setDiffOverride(null);
                   setSelectedFilePath(f.path);
                   setCenterTab("diff");
                 }}
@@ -392,13 +698,38 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
 
       <div>
         <p className="ows-pane-section-title">
+          <Layers size={12} style={{ verticalAlign: "middle" }} /> Ślady JSONL ({traces.length})
+        </p>
+        {traces.length === 0 ? (
+          <p className="muted" style={{ fontSize: 11.5 }}>Brak śladów Flight Recordera.</p>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            {traces.slice(0, 10).map((tr) => (
+              <button
+                key={tr.traceId}
+                type="button"
+                className={`ows-list-btn ots-tabular${selectedTraceId === tr.traceId ? " is-selected" : ""}`}
+                onClick={() => setSelectedTraceId(tr.traceId)}
+              >
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {tr.traceId}
+                </span>
+                <span className="ows-badge ots-tabular">{tr.execution.length}e</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div>
+        <p className="ows-pane-section-title">
           <History size={12} style={{ verticalAlign: "middle" }} /> Historia misji ({runs.length})
         </p>
         {runs.length === 0 ? (
-          <p className="muted" style={{ fontSize: 11.5 }}>Brak zapisanych przebiegów dla tego repozytorium.</p>
+          <p className="muted" style={{ fontSize: 11.5 }}>Brak zapisanych przebiegów Autopilota.</p>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            {runs.slice(0, 15).map((r) => (
+            {runs.slice(0, 12).map((r) => (
               <button
                 key={r.id}
                 type="button"
@@ -408,7 +739,7 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
                 <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {r.goal}
                 </span>
-                <span className="ows-badge">{r.progressPct}%</span>
+                <span className="ows-badge ots-tabular">{r.progressPct}%</span>
               </button>
             ))}
           </div>
@@ -429,7 +760,7 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
           <div className="muted" style={{ fontSize: 11.5 }}>
             Model: <code>{activeRun.activeExecutor ? `${activeRun.activeExecutor.provider}/${activeRun.activeExecutor.model}` : "automatyczny"}</code>
           </div>
-          <div className="muted" style={{ fontSize: 11.5, marginTop: 4 }}>
+          <div className="muted ots-tabular" style={{ fontSize: 11.5, marginTop: 4 }}>
             Postęp: {activeRun.progressPct}% ({activeRun.iteration}/{activeRun.maxIterations}) · limit {formatDurationLimit(activeRun.maxDurationMs)}
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 6 }}>
@@ -444,20 +775,22 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
             )}
             {activeRun.worktreePath && <span className="ows-badge is-ok">worktree</span>}
           </div>
-          {!activeBusy && activeRun.modifiedFiles.length > 0 && !activeRun.rolledBackAt && (
-            <button type="button" className="btn" style={{ marginTop: 8, fontSize: 12 }} onClick={() => void handleRollback()}>
-              <RotateCcw size={13} /> Cofnij zmiany ({activeRun.modifiedFiles.length})
-            </button>
-          )}
         </div>
       ) : (
-        <p className="muted" style={{ fontSize: 12 }}>Zleć lub wybierz misję z listy po lewej.</p>
+        <div className="ots-surface-work" style={{ fontSize: 11.5 }}>
+          <div style={{ fontWeight: 600, marginBottom: 4 }}>OwnerExpectationGenome ({genomeRules.length})</div>
+          {genomeRules.slice(0, 3).map((r) => (
+            <div key={r.key} className="muted" style={{ marginBottom: 4 }}>
+              • {r.ruleText}
+            </div>
+          ))}
+        </div>
       )}
 
       <details className="ows-inspector-group" open>
         <summary>Dostawcy i Sprzęt ({providers.length})</summary>
         {hardware && (
-          <div className="muted" style={{ fontSize: 11.5, marginTop: 6 }}>
+          <div className="muted ots-tabular" style={{ fontSize: 11.5, marginTop: 6 }}>
             {hardware.cpuCores} vCPU · {hardware.totalRamGb} GB RAM ({hardware.freeRamGb} GB wolne) · {hardware.localStrategy}
           </div>
         )}
@@ -499,7 +832,7 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
       <div>
         <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6 }}>
           <Terminal size={14} />
-          <strong>Wyniki testów ({passedTestsCount}/{totalTestsCount} PASS)</strong>
+          <strong className="ots-tabular">Wyniki testów ({passedTestsCount}/{totalTestsCount} PASS)</strong>
         </div>
         {!activeRun || activeRun.testResults.length === 0 ? (
           <p className="muted" style={{ fontSize: 12 }}>Brak wyników testów dla wybranego przebiegu.</p>
@@ -510,7 +843,7 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
               return (
                 <div key={key} className="forge-subcard">
                   <div className="forge-row-between">
-                    <span>{t.ok ? "✅" : "❌"} <code>{t.command}</code> <span className="muted">(exit {t.code}, {t.durationMs} ms)</span></span>
+                    <span className="ots-tabular">{t.ok ? "✅" : "❌"} <code>{t.command}</code> <span className="muted">(exit {t.code}, {t.durationMs} ms)</span></span>
                     <button type="button" className="chip" onClick={() => setExpandedTest((p) => ({ ...p, [key]: !p[key] }))}>
                       {expandedTest[key] ? "Ukryj log" : "Pokaż log"}
                     </button>
@@ -531,7 +864,7 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
           <div className="forge-log">
             {activeRun.recentActions.slice(0, 12).map((a, idx) => (
               <div key={`${a.at}-${idx}`} className="forge-log-row">
-                <span className="muted num-tab">{a.at.slice(11, 19)}</span>
+                <span className="muted ots-tabular">{a.at.slice(11, 19)}</span>
                 <span className="forge-role-tag">{a.role}</span>
                 <span>{a.ok ? "•" : "⚠"} {a.text}</span>
               </div>
@@ -546,15 +879,15 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
     <Modal
       ariaLabel="Jarvis Autopilot — autonomiczny wykonawca zadań programistycznych"
       className="panel-xl ows-hosted forge-panel"
-      dirty={Boolean(goal.trim())}
+      dirty={Boolean(goal.trim() || fixInput.trim())}
       onClose={onClose}
     >
       <WorkspaceLayout
         moduleId="forge"
         title="Jarvis Forge IDE"
-        subtitle={activeRun ? `${PHASE_LABEL[activeRun.status] || activeRun.status} · ${activeRun.progressPct}%` : "Autonomiczne środowisko inżynierskie"}
+        subtitle={activeRun ? `${PHASE_LABEL[activeRun.status] || activeRun.status} · ${activeRun.progressPct}%` : "Obsidian Tactical Studio · 0.00 PLN"}
         breadcrumbs={["JARVIS", "Pulpit & Forge", "Jarvis Forge"]}
-        saveStatus={goal.trim() ? "dirty" : "saved"}
+        saveStatus={goal.trim() || fixInput.trim() ? "dirty" : "saved"}
         leftLabel="Pliki i Historia"
         rightLabel="Agent i Pamięć"
         bottomLabel="Terminal i Testy"
@@ -565,89 +898,93 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
         bottom={bottomDrawer}
         onClose={onClose}
       >
-        {!connected && (
-          <div className="forge-card forge-warn" style={{ marginBottom: 10 }}>
-            <div style={{ fontWeight: 600, marginBottom: 4 }}>Lokalny silnik Jarvis Forge nie jest uruchomiony</div>
-            <div className="muted" style={{ fontSize: 12.5, marginBottom: 8 }}>
-              {connError || "Uruchom lokalnego towarzysza (w Electronie startuje automatycznie):"} <code>npm run forge:server</code>
-            </div>
-            <button type="button" className="btn primary" style={{ width: "auto", marginTop: 0 }} onClick={() => void refreshState()}>
-              ↻ Połącz ponownie
-            </button>
-          </div>
-        )}
+        <div className="ots-forge-cockpit">
+          {/* Stały Pasek Pulsu Systemu */}
+          <ZeroCostTelemetryRibbon compact />
 
-        {/* Pasek polecenia misji */}
-        <div className="forge-card forge-hero" style={{ marginBottom: 10 }}>
-          <label htmlFor="forge-goal-input" className="forge-hero-label">
-            Nowa misja programistyczna (0 USD domyślnie)
-          </label>
-          <div style={{ display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
-            <textarea
-              id="forge-goal-input"
-              className="ta forge-goal-ta"
-              style={{ flex: "1 1 360px", minHeight: 54 }}
-              value={goal}
-              onChange={(e) => setGoal(e.target.value)}
-              placeholder="Co mam zbudować, naprawić lub zrefaktoryzować w repozytorium?"
-              disabled={launching}
-            />
-            <button
-              type="button"
-              className="btn primary"
-              style={{ width: "auto", marginTop: 0, minHeight: 44, padding: "8px 18px" }}
-              disabled={!connected || launching || !goal.trim()}
-              onClick={() => void handleLaunch()}
-            >
-              <Play size={14} /> {launching ? "Planuję…" : "Uruchom Autopilot"}
-            </button>
-          </div>
-          {!activeRun && (
-            <div className="chips" style={{ flexWrap: "wrap", marginTop: 8 }}>
-              {EXAMPLES.map((ex) => (
-                <button key={ex} type="button" className="chip" onClick={() => setGoal(ex)}>
-                  {ex}
-                </button>
-              ))}
+          {!connected && (
+            <div className="ots-surface-work" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+              <span style={{ fontSize: 12 }}>
+                {connError || "Serwer Autopilota Forge jest wyłączony (aktywny lokalny Cockpit Omni SQLite/JSONL)."}
+              </span>
+              <button type="button" className="ots-ribbon-btn" onClick={() => void refreshState()}>
+                ↻ Połącz Autopilot
+              </button>
             </div>
           )}
-        </div>
 
-        {notice && <p className="notice" role="status">ℹ {notice}</p>}
-
-        {activeRun && (
-          <div style={{ display: "grid", gap: 10 }}>
-            {needsUserDecision && activeRun.pendingDecision && (
-              <div className="forge-card forge-decision-card" role="alert" data-testid="autopilot-decision-card">
-                <div className="forge-row-between">
-                  <div className="forge-kicker" style={{ color: "#f59e0b" }}>⚠ WYMAGANA DECYZJA UŻYTKOWNIKA</div>
-                  <span className="forge-badge forge-status-waiting_approval">{activeRun.pendingDecision.kind}</span>
-                </div>
-                <div style={{ fontWeight: 700, fontSize: 14.5, marginTop: 4 }}>{activeRun.pendingDecision.title}</div>
-                <div style={{ fontSize: 13, lineHeight: 1.5, marginTop: 4 }}>{activeRun.pendingDecision.reason}</div>
-                <div className="forge-actions-row">
-                  {activeRun.status === "waiting_approval" && activeRun.pendingDecision.kind !== "budget_escalation" && (
-                    <button type="button" className="btn primary" style={{ width: "auto", marginTop: 0 }} disabled={deciding} onClick={() => void handleDecision("approve")}>
-                      {deciding ? "⏳ Przetwarzam…" : "✅ Zatwierdź i wykonaj"}
-                    </button>
-                  )}
-                  {activeRun.status === "waiting_approval" && (
-                    <button type="button" className="btn" style={{ width: "auto", marginTop: 0 }} disabled={deciding} onClick={() => void handleDecision("reject")}>
-                      🛑 Odrzuć operację
-                    </button>
-                  )}
-                </div>
+          {/* Pasek zlecenia nowej misji */}
+          <div className="ots-surface-card">
+            <div className="ots-zone-head" style={{ marginBottom: 6 }}>
+              <label htmlFor="forge-goal-input" className="ots-zone-kicker">
+                Nowa misja programistyczna (0.00 PLN domyślnie)
+              </label>
+              <span className="ots-pill is-emerald ots-tabular">0.00 PLN ROUTE</span>
+            </div>
+            <div style={{ display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
+              <textarea
+                id="forge-goal-input"
+                className="ta forge-goal-ta"
+                style={{ flex: "1 1 340px", minHeight: 46 }}
+                value={goal}
+                onChange={(e) => setGoal(e.target.value)}
+                placeholder="Co mam zbudować, naprawić lub zrefaktoryzować w repozytorium?"
+                disabled={launching}
+              />
+              <button
+                type="button"
+                className="btn primary"
+                style={{ width: "auto", marginTop: 0, minHeight: 42, padding: "8px 16px" }}
+                disabled={!connected || launching || !goal.trim()}
+                onClick={() => void handleLaunch()}
+              >
+                <Play size={14} /> {launching ? "Planuję…" : "Uruchom Autopilot"}
+              </button>
+            </div>
+            {!activeRun && (
+              <div className="chips" style={{ flexWrap: "wrap", marginTop: 6 }}>
+                {EXAMPLES.map((ex) => (
+                  <button key={ex} type="button" className="chip" onClick={() => setGoal(ex)}>
+                    {ex}
+                  </button>
+                ))}
               </div>
             )}
+          </div>
 
-            {/* Sterowanie bieżącym zadaniem */}
-            <div className="forge-card">
+          {notice && <p className="notice" role="status">ℹ {notice}</p>}
+
+          {activeRun && (
+            <div className="ots-surface-card" style={{ display: "grid", gap: 8 }}>
+              {needsUserDecision && activeRun.pendingDecision && (
+                <div className="forge-card forge-decision-card" role="alert" data-testid="autopilot-decision-card">
+                  <div className="forge-row-between">
+                    <div className="forge-kicker" style={{ color: "#f59e0b" }}>⚠ WYMAGANA DECYZJA UŻYTKOWNIKA</div>
+                    <span className="forge-badge forge-status-waiting_approval">{activeRun.pendingDecision.kind}</span>
+                  </div>
+                  <div style={{ fontWeight: 700, fontSize: 14, marginTop: 4 }}>{activeRun.pendingDecision.title}</div>
+                  <div style={{ fontSize: 12.5, lineHeight: 1.5, marginTop: 4 }}>{activeRun.pendingDecision.reason}</div>
+                  <div className="forge-actions-row">
+                    {activeRun.status === "waiting_approval" && activeRun.pendingDecision.kind !== "budget_escalation" && (
+                      <button type="button" className="btn primary" style={{ width: "auto", marginTop: 0 }} disabled={deciding} onClick={() => void handleDecision("approve")}>
+                        {deciding ? "⏳ Przetwarzam…" : "✅ Zatwierdź i wykonaj"}
+                      </button>
+                    )}
+                    {activeRun.status === "waiting_approval" && (
+                      <button type="button" className="btn" style={{ width: "auto", marginTop: 0 }} disabled={deciding} onClick={() => void handleDecision("reject")}>
+                        🛑 Odrzuć operację
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
               <div className="forge-row-between">
                 <div>
-                  <div className="forge-kicker">AKTYWNA MISJA</div>
+                  <div className="ots-zone-kicker">AKTYWNA MISJA</div>
                   <div className="forge-goal-title">{activeRun.goal}</div>
                 </div>
-                <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
                   {activeBusy && (
                     <>
                       <button type="button" className="ows-tool-btn" onClick={() => void handlePause()}><Pause size={13} /> Pauza</button>
@@ -660,107 +997,521 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
                   <span className={`forge-badge forge-status-${activeRun.status}`}>{PHASE_LABEL[activeRun.status] || activeRun.status}</span>
                 </div>
               </div>
-              <div className="forge-progress-wrap" aria-label="Postęp zadania" style={{ marginTop: 8 }}>
+              <div className="forge-progress-wrap" aria-label="Postęp zadania">
                 <div className="forge-progress-bar" style={{ width: `${Math.max(4, activeRun.progressPct)}%` }} />
+              </div>
+
+              {activeRun.finalResult && (
+                <div className={`forge-subcard ${activeRun.status === "completed" ? "forge-ok" : "forge-warn"}`} data-testid="autopilot-verdict-card">
+                  <div className="forge-row-between">
+                    <span className="ots-zone-kicker">WYNIK KOŃCOWY</span>
+                    {verdictLabel && <span className={`forge-badge forge-status-${activeRun.status}`}>{verdictLabel}</span>}
+                  </div>
+                  <div style={{ fontSize: 13, lineHeight: 1.5, marginTop: 4 }}>{activeRun.finalResult}</div>
+                  {attemptsList.length > 0 && (
+                    <div style={{ marginTop: 6 }}>
+                      <button type="button" className="chip" onClick={() => setShowAttempts((v) => !v)}>
+                        {showAttempts ? "Ukryj próby" : `Historia prób (${attemptsList.length})`}
+                      </button>
+                      {showAttempts && (
+                        <div className="forge-list" style={{ marginTop: 6 }}>
+                          {attemptsList.map((att) => (
+                            <div key={`${att.attempt}-${att.at}`} className="forge-list-item ots-tabular">
+                              <span>{att.ok ? "✅" : "❌"} Próba #{att.attempt} · {att.strategy} · {att.provider}/{att.model}</span>
+                              <span className="muted">{att.testsPassed}/{att.testsTotal}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="ows-step-bar">
+                <button type="button" className={`ows-step-pill${centerTab === "diff" ? " is-active" : ""}`} onClick={() => setCenterTab("diff")}>
+                  Edytor Diff ({activeRun.modifiedFiles.length})
+                </button>
+                <button type="button" className={`ows-step-pill${centerTab === "plan" ? " is-active" : ""}`} onClick={() => setCenterTab("plan")}>
+                  Etapy planu ({activeRun.plan.length})
+                </button>
+                <button type="button" className={`ows-step-pill${centerTab === "memory" ? " is-active" : ""}`} onClick={() => setCenterTab("memory")}>
+                  Pamięć i Lekcje ({memory?.lessons.length || 0})
+                </button>
+              </div>
+
+              {centerTab === "plan" && activeRun.plan.length > 0 && (
+                <div className="forge-list">
+                  {activeRun.plan.map((s) => (
+                    <div key={s.id} className="forge-list-item">
+                      <span>{STEP_ICON[s.status] || "○"} <b>{s.id}.</b> {s.title}</span>
+                      <span className="muted">{s.role}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* STREFA A — Interaktywna Drabina Dowodowa (Evidence Ladder Strip) */}
+          <section className="ots-surface-card" aria-label="Drabina Dowodowa" data-testid="ots-zone-a-ladder">
+            <div className="ots-zone-head">
+              <div>
+                <div className="ots-zone-kicker">STREFA A · INTERAKTYWNA DRABINA DOWODOWA</div>
+                <div style={{ fontSize: 12.5, fontWeight: 600 }}>
+                  {activeTraceBundle
+                    ? <>Ślad <code className="ots-tabular">{activeTraceBundle.traceId}</code></>
+                    : "Wybierz ślad Flight Recordera (`routing.jsonl` + `execution.jsonl`)"}
+                </div>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                {traces.length > 0 && (
+                  <select
+                    aria-label="Wybierz traceId"
+                    value={selectedTraceId}
+                    onChange={(e) => setSelectedTraceId(e.target.value)}
+                    className="ots-tabular"
+                    style={{ height: 28, fontSize: 11.5, background: "#090B0F", color: "#e6edf7", border: "1px solid rgba(255,255,255,0.14)", borderRadius: 6, padding: "0 6px" }}
+                  >
+                    {traces.map((tr) => (
+                      <option key={tr.traceId} value={tr.traceId}>
+                        {tr.traceId}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <button
+                  type="button"
+                  className={`ots-ribbon-btn${errorsOnlyFilter ? " is-active" : ""}`}
+                  onClick={() => setErrorsOnlyFilter((v) => !v)}
+                  data-testid="ots-trace-errors-filter"
+                >
+                  <Filter size={12} aria-hidden="true" />
+                  <span>Tylko błędy</span>
+                </button>
               </div>
             </div>
 
-            {activeRun.finalResult && (
-              <div className={`forge-card ${activeRun.status === "completed" ? "forge-ok" : "forge-warn"}`} data-testid="autopilot-verdict-card">
-                <div className="forge-row-between">
-                  <div className="forge-kicker">WYNIK KOŃCOWY</div>
-                  {verdictLabel && <span className={`forge-badge forge-status-${activeRun.status}`}>{verdictLabel}</span>}
+            <div className="ots-ladder-strip">
+              {LADDER_STAGES.map((stage, idx) => {
+                const isSelected = selectedLadderId === stage.id;
+                const statusClass = !activeTraceBundle
+                  ? ""
+                  : hasExecutionFailure && stage.id === "werdykt"
+                    ? "is-fail"
+                    : activeTraceBundle.execution.length > 0 || activeTraceBundle.routing.length > 0
+                      ? "is-pass"
+                      : "is-warn";
+                return (
+                  <button
+                    key={stage.id}
+                    type="button"
+                    className={`ots-ladder-node ${statusClass}${isSelected ? " is-selected" : ""}`}
+                    onClick={() => setSelectedLadderId(stage.id)}
+                    data-testid={`ots-ladder-node-${stage.id}`}
+                  >
+                    <span className="ots-tabular" style={{ fontSize: 10, color: "#8b9bb4" }}>
+                      0{idx + 1}
+                    </span>
+                    <span style={{ fontSize: 12, fontWeight: 700 }}>{stage.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="ots-trace-inspector" data-testid="ots-trace-inspector">
+              {!activeTraceBundle ? (
+                <div className="muted" style={{ fontSize: 11.5 }}>
+                  Kliknięcie ogniwa pokaże skorelowane wpisy <code>routing.jsonl</code> i <code>execution.jsonl</code> po wspólnym <code>traceId</code>.
                 </div>
-                <div style={{ fontSize: 13.5, lineHeight: 1.55, marginTop: 4 }}>{activeRun.finalResult}</div>
-                {attemptsList.length > 0 && (
-                  <div style={{ marginTop: 8 }}>
-                    <button type="button" className="chip" onClick={() => setShowAttempts((v) => !v)}>
-                      {showAttempts ? "Ukryj próby" : `Historia prób (${attemptsList.length})`}
+              ) : (
+                <>
+                  {activeTraceBundle.routing.map((r, i) => (
+                    <div key={`r-${r.traceId}-${i}`} className="ots-bento-item" style={{ padding: "6px 8px" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", fontSize: 11.5 }}>
+                        <span className="ots-tabular">
+                          <strong style={{ color: "#67e8f9" }}>[ROUTING]</strong> {r.provider}/{r.model} · {r.privacyTier}
+                        </span>
+                        <span className="ots-tabular muted">
+                          limit: {r.limitState} · TTFT {r.ttftMs} ms
+                          {r.switchReason ? ` · powód: ${r.switchReason}` : ""}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                  {filteredExecutionEntries.length === 0 ? (
+                    <div className="muted" style={{ fontSize: 11.5 }}>
+                      Brak wpisów <code>execution.jsonl</code> pasujących do wybranego filtra.
+                    </div>
+                  ) : (
+                    filteredExecutionEntries.map((ex, i) => (
+                      <div key={`x-${ex.traceId}-${i}`} className="ots-bento-item" style={{ padding: "6px 8px" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", fontSize: 11.5 }}>
+                          <span className="ots-tabular">
+                            <strong style={{ color: ex.exitCode === 0 ? "#6ee7b7" : "#fca5a5" }}>[EXECUTION:{ex.step}]</strong>{" "}
+                            exitCode={ex.exitCode} · {ex.durationMs} ms
+                          </span>
+                          {ex.verificationArtifact && (
+                            <span className="ots-pill is-cyan ots-tabular">{ex.verificationArtifact}</span>
+                          )}
+                        </div>
+                        {ex.stderr && (
+                          <pre className="ots-diff-viewer" style={{ maxHeight: 90, color: "#fca5a5" }}>
+                            {ex.stderr}
+                          </pre>
+                        )}
+                      </div>
+                    ))
+                  )}
+                </>
+              )}
+            </div>
+          </section>
+
+          {/* STREFA B + STREFA C w układzie Split Cockpit */}
+          <div className="ots-zones-split">
+            {/* STREFA B — Inspektor Live-Patch & Diff Viewer */}
+            <section className="ots-surface-card" aria-label="Inspektor Live-Patch i Diff Viewer" data-testid="ots-zone-b-diff">
+              <div className="ots-zone-head">
+                <div>
+                  <div className="ots-zone-kicker">STREFA B · INSPEKTOR LIVE-PATCH & DIFF VIEWER</div>
+                  <div style={{ fontSize: 12.5, fontWeight: 700 }}>
+                    {diffOverride?.label || selectedFile?.path || (activeTraceBundle ? `Ślad ${activeTraceBundle.traceId}` : "Brak wybranej łatki")}
+                  </div>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  <span className="ots-pill is-emerald ots-tabular" data-testid="ots-diff-line-counter">
+                    +{diffStats.added} / -{diffStats.removed} linii
+                  </span>
+                  <span className="ots-pill is-amber ots-tabular" title="Status Boot Watchdoga dla tej łatki">
+                    Watchdog: {watchdogClassification}
+                  </span>
+                </div>
+              </div>
+
+              <DiffSyntaxView content={displayedDiffText} />
+
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
+                <button
+                  type="button"
+                  className="ots-ribbon-btn is-active"
+                  disabled={!diffOverride?.worktreePath || !diffOverride.files?.length || applyingPatch}
+                  onClick={() => void handleApplyLivePatch()}
+                  data-testid="ots-apply-hot-swap-btn"
+                >
+                  <Sparkles size={12} aria-hidden="true" />
+                  <span>{applyingPatch ? "Aplikowanie…" : "Zastosuj na żywo (Hot-Swap)"}</span>
+                </button>
+                <button
+                  type="button"
+                  className="ots-ribbon-btn"
+                  disabled={!diffOverride && (!activeRun || activeBusy || activeRun.modifiedFiles.length === 0 || Boolean(activeRun.rolledBackAt))}
+                  onClick={() => void handleRollback()}
+                  data-testid="ots-rollback-patch-btn"
+                >
+                  <RotateCcw size={12} aria-hidden="true" />
+                  <span>Cofnij zmianę</span>
+                </button>
+              </div>
+            </section>
+
+            {/* STREFA C — Centrum Ewolucji (Karty Bento) */}
+            <section className="ots-surface-card" aria-label="Centrum Ewolucji" data-testid="ots-zone-c-evolution">
+              <div className="ots-zone-head">
+                <div>
+                  <div className="ots-zone-kicker">STREFA C · CENTRUM EWOLUCJI (0.00 PLN)</div>
+                  <div style={{ fontSize: 12.5, fontWeight: 700 }}>Backlog /fix · Shadow Mode 5/5 · Opportunity Engine</div>
+                </div>
+              </div>
+
+              <div className="ots-bento-tabs" role="tablist" aria-label="Karty Centrum Ewolucji">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={evolutionTab === "backlog"}
+                  className={`ots-bento-tab ots-tabular${evolutionTab === "backlog" ? " is-active" : ""}`}
+                  onClick={() => setEvolutionTab("backlog")}
+                  data-testid="ots-tab-backlog"
+                >
+                  <Wrench size={13} aria-hidden="true" />
+                  <span>Do poprawy ({backlogItems.length})</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={evolutionTab === "shadow"}
+                  className={`ots-bento-tab ots-tabular${evolutionTab === "shadow" ? " is-active" : ""}`}
+                  onClick={() => setEvolutionTab("shadow")}
+                  data-testid="ots-tab-shadow"
+                >
+                  <ShieldAlert size={13} aria-hidden="true" />
+                  <span>Uczenie & Shadow Mode ({shadowCards.length})</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={evolutionTab === "opportunity"}
+                  className={`ots-bento-tab ots-tabular${evolutionTab === "opportunity" ? " is-active" : ""}`}
+                  onClick={() => setEvolutionTab("opportunity")}
+                  data-testid="ots-tab-opportunity"
+                >
+                  <Sparkles size={13} aria-hidden="true" />
+                  <span>Opportunity Deck ({opportunities.length})</span>
+                </button>
+              </div>
+
+              {/* ZAKŁADKA 1: Do poprawy (Backlog) */}
+              {evolutionTab === "backlog" && (
+                <div className="ots-bento-grid" data-testid="ots-backlog-panel">
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    <input
+                      type="text"
+                      value={fixInput}
+                      onChange={(e) => setFixInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          void handleCaptureFixSubmit();
+                        }
+                      }}
+                      placeholder="/fix Opisz usterkę do poprawy (0 tokenów, snapshot RAM)…"
+                      aria-label="Szybki wpis /fix do poprawy"
+                      style={{
+                        flex: "1 1 220px",
+                        height: 32,
+                        padding: "0 10px",
+                        borderRadius: 7,
+                        border: "1px solid rgba(255,255,255,0.14)",
+                        background: "#090B0F",
+                        color: "#e6edf7",
+                        fontSize: 12,
+                      }}
+                      data-testid="ots-fix-input"
+                    />
+                    <button
+                      type="button"
+                      className="ots-ribbon-btn is-active"
+                      disabled={!fixInput.trim()}
+                      onClick={() => void handleCaptureFixSubmit()}
+                      data-testid="ots-fix-submit-btn"
+                    >
+                      Zapisz do poprawy
                     </button>
-                    {showAttempts && (
-                      <div className="forge-list" style={{ marginTop: 6 }}>
-                        {attemptsList.map((att) => (
-                          <div key={`${att.attempt}-${att.at}`} className="forge-list-item">
-                            <span>{att.ok ? "✅" : "❌"} Próba #{att.attempt} · {att.strategy} · {att.provider}/{att.model}</span>
-                            <span className="muted">{att.testsPassed}/{att.testsTotal}</span>
+                  </div>
+
+                  {backlogItems.length === 0 ? (
+                    <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+                      Brak pozycji do poprawy. Wpisz <code>/fix …</code> lub użyj palety <code>Ctrl+K</code>.
+                    </p>
+                  ) : (
+                    backlogItems.slice(0, 8).map((item) => {
+                      const snapOpen = expandedSnapId === item.id;
+                      const errCount = Array.isArray(item.snapshot?.recentErrors) ? item.snapshot.recentErrors.length : 0;
+                      return (
+                        <div key={`fix-${item.id}`} className="ots-bento-item" data-testid={`ots-backlog-item-${item.id}`}>
+                          <div style={{ display: "flex", justifyContent: "space-between", gap: 6, alignItems: "center" }}>
+                            <strong style={{ fontSize: 12.5 }}>{item.title}</strong>
+                            <span className={`ots-pill ots-tabular ${item.status === "VERIFIED" ? "is-emerald" : "is-amber"}`}>
+                              {item.status}
+                            </span>
+                          </div>
+                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                            <button
+                              type="button"
+                              className="chip ots-tabular"
+                              onClick={() => setExpandedSnapId(snapOpen ? null : item.id)}
+                            >
+                              contextSnapshot · widok: {item.snapshot?.activeView || "forge"} · błędów: {errCount}
+                            </button>
+                          </div>
+                          {snapOpen && (
+                            <div className="ots-tabular muted" style={{ fontSize: 11, background: "#10141C", padding: 6, borderRadius: 6 }}>
+                              <div>Branch: {item.snapshot?.gitBranch || "—"} · Commit: {item.snapshot?.commitSha || "HEAD"}</div>
+                              {errCount > 0 && item.snapshot.recentErrors?.map((errLine, ei) => (
+                                <div key={`se-${ei}`} style={{ color: "#fca5a5" }}>• {errLine}</div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              )}
+
+              {/* ZAKŁADKA 2: Uczenie & Shadow Mode (5/5) */}
+              {evolutionTab === "shadow" && (
+                <div className="ots-bento-grid" data-testid="ots-shadow-panel">
+                  {shadowCards.length === 0 ? (
+                    <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+                      Brak aktywnych kart kwarantanny Shadow Mode. Krystalizuj wykryte luki poniżej.
+                    </p>
+                  ) : (
+                    shadowCards.map((card) => {
+                      const threshold = card.threshold || 5;
+                      const isPromoted = card.status === "INSTANT_REFLEX";
+                      const dots = [0, 1, 2, 3, 4];
+                      return (
+                        <div key={card.id} className="ots-bento-item" data-testid={`ots-shadow-card-${card.id}`}>
+                          <div style={{ display: "flex", justifyContent: "space-between", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                            <strong style={{ fontSize: 12.5 }}>{card.title}</strong>
+                            <span className={`ots-pill ots-tabular ${isPromoted ? "is-emerald" : card.rejections > 0 ? "is-crimson" : "is-amber"}`}>
+                              {card.status}
+                            </span>
+                          </div>
+                          {card.description && (
+                            <div className="muted" style={{ fontSize: 11.5 }}>{card.description}</div>
+                          )}
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                            <div className="ots-shadow-dots ots-tabular" data-testid={`ots-shadow-progress-${card.id}`}>
+                              {dots.map((d) => (
+                                <span
+                                  key={`dot-${d}`}
+                                  className={`ots-dot${d < card.approvals ? (isPromoted ? " is-promoted" : " is-filled") : ""}`}
+                                />
+                              ))}
+                              <span>{card.approvals}/{threshold} do Instant Reflex</span>
+                            </div>
+                            <div style={{ display: "flex", gap: 6 }}>
+                              <button
+                                type="button"
+                                className="ots-ribbon-btn is-active"
+                                disabled={isPromoted}
+                                onClick={() => void handleShadowFeedback(card.id, true)}
+                                data-testid={`ots-shadow-approve-${card.id}`}
+                              >
+                                <CheckCircle2 size={12} aria-hidden="true" />
+                                <span>Zatwierdź</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="ots-ribbon-btn"
+                                onClick={() => void handleShadowFeedback(card.id, false)}
+                                data-testid={`ots-shadow-reject-${card.id}`}
+                              >
+                                <XCircle size={12} aria-hidden="true" />
+                                <span>Odrzuć</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+
+                  {gapsList.length > 0 && (
+                    <div style={{ marginTop: 4 }}>
+                      <div className="ots-zone-kicker" style={{ marginBottom: 4 }}>
+                        Wykryte Luki Kompetencyjne ({gapsList.length})
+                      </div>
+                      <div className="ots-bento-grid">
+                        {gapsList.slice(0, 4).map((g) => (
+                          <div key={g.gapKey} className="ots-bento-item" style={{ padding: "6px 8px" }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", gap: 6, alignItems: "center" }}>
+                              <span style={{ fontSize: 12 }}>
+                                <strong className="ots-tabular">[{g.detector}]</strong> {g.summary}
+                              </span>
+                              {g.status === "OPEN" && (
+                                <button
+                                  type="button"
+                                  className="chip"
+                                  onClick={() => void handleCrystallizeGap(g)}
+                                >
+                                  Krystalizuj → Shadow
+                                </button>
+                              )}
+                            </div>
                           </div>
                         ))}
                       </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Zakładki edytora centralnego IDE */}
-            <div className="ows-step-bar">
-              <button type="button" className={`ows-step-pill${centerTab === "diff" ? " is-active" : ""}`} onClick={() => setCenterTab("diff")}>
-                Edytor Diff ({activeRun.modifiedFiles.length})
-              </button>
-              <button type="button" className={`ows-step-pill${centerTab === "plan" ? " is-active" : ""}`} onClick={() => setCenterTab("plan")}>
-                Etapy planu ({activeRun.plan.length})
-              </button>
-              <button type="button" className={`ows-step-pill${centerTab === "memory" ? " is-active" : ""}`} onClick={() => setCenterTab("memory")}>
-                Pamięć i Lekcje ({memory?.lessons.length || 0})
-              </button>
-            </div>
-
-            {centerTab === "diff" && (
-              <div className="forge-card">
-                {selectedFile ? (
-                  <>
-                    <div className="forge-row-between" style={{ marginBottom: 6 }}>
-                      <b>{selectedFile.path}</b>
-                      <span className="muted">{selectedFile.action} · składnia: {selectedFile.syntaxOk ? "OK ✓" : "BŁĄD ⚠"}</span>
                     </div>
-                    <pre className="forge-pre" style={{ maxHeight: "38vh", overflow: "auto" }}>
-                      {selectedFile.diff || "(brak zapisanego diffu dla tego pliku)"}
-                    </pre>
-                  </>
-                ) : (
-                  <p className="muted" style={{ fontSize: 12.5 }}>
-                    Wybierz zmodyfikowany plik z drzewa po lewej lub uruchom nową misję Autopilota.
-                  </p>
-                )}
-              </div>
-            )}
+                  )}
 
-            {centerTab === "plan" && (
-              <div className="forge-card">
-                {activeRun.plan.length === 0 ? (
-                  <p className="muted" style={{ fontSize: 12.5 }}>Brak kroków planu.</p>
-                ) : (
-                  <div className="forge-list">
-                    {activeRun.plan.map((s) => (
-                      <div key={s.id} className="forge-list-item">
-                        <span>{STEP_ICON[s.status] || "○"} <b>{s.id}.</b> {s.title}</span>
-                        <span className="muted">{s.role}</span>
+                  {genomeRules.length > 0 && (
+                    <div className="ots-surface-work" style={{ fontSize: 11.5 }}>
+                      <div className="ots-zone-kicker" style={{ marginBottom: 4 }}>
+                        OwnerExpectationGenome ({genomeRules.length} aktywnych reguł)
                       </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
+                      {genomeRules.slice(0, 4).map((rule) => (
+                        <div key={rule.key} className="muted ots-tabular">
+                          • ({Math.round(rule.confidence * 100)}%) {rule.ruleText}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
 
-            {centerTab === "memory" && (
-              <div className="forge-card">
-                <div className="forge-kicker">DOŚWIADCZENIE REPOZYTORIUM</div>
-                {!memory || (memory.lessons.length === 0 && memory.decisions.length === 0) ? (
-                  <p className="muted" style={{ fontSize: 12.5 }}>Pamięć wypełni się po ukończonych uruchomieniach.</p>
-                ) : (
-                  <div className="forge-list">
-                    {memory.lessons.map((l) => (
-                      <div key={l.id} className="forge-subcard">
-                        <b>✅ [{l.id}]</b> {l.fixSummary}
-                        <div className="muted" style={{ fontSize: 11.5 }}>{l.errorSummary}</div>
-                      </div>
-                    ))}
+              {/* ZAKŁADKA 3: Opportunity Deck */}
+              {evolutionTab === "opportunity" && (
+                <div className="ots-bento-grid" data-testid="ots-opportunity-panel">
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                    <span className="muted ots-tabular" style={{ fontSize: 11.5 }}>
+                      Odrzucono przez Jarvis Critic (brak dowodów/testu): {rejectedByCriticCount}
+                    </span>
+                    <button
+                      type="button"
+                      className="ots-ribbon-btn is-active"
+                      disabled={scanningOpps}
+                      onClick={() => void handleScanOpportunities()}
+                      data-testid="ots-scan-opportunities-btn"
+                    >
+                      <RefreshCw size={12} aria-hidden="true" />
+                      <span>{scanningOpps ? "Skanuję…" : "Skanuj okazje (0 tokenów)"}</span>
+                    </button>
                   </div>
-                )}
-              </div>
-            )}
+
+                  {opportunities.length === 0 ? (
+                    <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+                      Brak zaakceptowanych okazji w tym skanie. Kliknij „Skanuj okazje”, aby przeszukać repozytorium i ślady JSONL.
+                    </p>
+                  ) : (
+                    opportunities.map((opp) => {
+                      const pct = Math.max(5, Math.min(100, Math.round((opp.confidence || 0.75) * 100)));
+                      return (
+                        <div key={opp.id} className="ots-bento-item" data-testid={`ots-opportunity-card-${opp.id}`}>
+                          <div style={{ display: "flex", justifyContent: "space-between", gap: 6, flexWrap: "wrap" }}>
+                            <strong style={{ fontSize: 12.5 }}>{opp.title}</strong>
+                            <span className="ots-pill is-emerald ots-tabular">{opp.estimatedGain}</span>
+                          </div>
+                          <div className="muted" style={{ fontSize: 11.5 }}>{opp.summary}</div>
+                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                            <span className="ots-pill ots-tabular">{opp.sourceFile}</span>
+                            <span className="ots-pill is-amber ots-tabular">ryzyko: {opp.riskLevel}</span>
+                            {opp.worktreeProof?.verified && (
+                              <span className="ots-pill is-emerald ots-tabular">Worktree Build: PASS</span>
+                            )}
+                          </div>
+                          <div className="ots-conf-bar" title={`Pewność Critic: ${pct}%`}>
+                            <div className="ots-conf-fill" style={{ transform: `scaleX(${pct / 100})` }} />
+                          </div>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                            <span className="muted ots-tabular" style={{ fontSize: 11 }}>Pewność: {pct}% · Test: {opp.testMethod}</span>
+                            <button
+                              type="button"
+                              className="ots-ribbon-btn"
+                              onClick={() => {
+                                setDiffOverride({
+                                  label: `${opp.sourceFile} — ${opp.title}`,
+                                  content: formatOpportunityPreviewDiff(opp),
+                                  worktreePath: opp.worktreeProof?.worktreePath,
+                                  patchMode: "HOT_SWAP_READY",
+                                });
+                              }}
+                              data-testid={`ots-opp-preview-${opp.id}`}
+                            >
+                              Podgląd łatki w Inspektorze
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              )}
+            </section>
           </div>
-        )}
+        </div>
       </WorkspaceLayout>
     </Modal>
   );

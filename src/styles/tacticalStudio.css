@@ -1,0 +1,417 @@
+/* === JARVIS OMNI-OWNER v3.2 — Obsidian Tactical Studio (Premium Pro UI) ===
+ * Trójstopniowa hierarchia głębi (#090B0F -> #10141C -> #161B26), precyzyjne obrysy 1px,
+ * typografia tabular-nums dla telemetrii na żywo i bezpieczne przejścia 140ms (transform/opacity).
+ * 100% GPU-safe pod Intel HD 2500: wyłącznie lekkie powierzchnie bez rozmyć GPU i nowoczesnych selektorów CSS4.
+ */
+
+:root {
+  --ots-bg-base: #090b0f;
+  --ots-bg-work: #10141c;
+  --ots-bg-card: #161b26;
+  --ots-border: rgba(255, 255, 255, 0.07);
+  --ots-border-strong: rgba(255, 255, 255, 0.14);
+  --ots-highlight-top: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --ots-text-main: #e6edf7;
+  --ots-text-muted: #8b9bb4;
+  --ots-emerald: #10b981;
+  --ots-cyan: #22d3ee;
+  --ots-amber: #f59e0b;
+  --ots-crimson: #ef4444;
+  --ots-radius: 10px;
+}
+
+.ots-tabular {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-variant-numeric: tabular-nums;
+}
+
+/* === Stały Pasek Pulsu Systemu (Zero-Cost & Telemetry Ribbon) === */
+.ots-ribbon {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 6px 12px;
+  background: var(--ots-bg-work);
+  border-top: 1px solid var(--ots-border);
+  border-bottom: 1px solid var(--ots-border);
+  box-shadow: var(--ots-highlight-top);
+  color: var(--ots-text-main);
+  font-size: 11.5px;
+  line-height: 1.3;
+  transition: transform 140ms ease, opacity 140ms ease;
+}
+
+.ots-ribbon.is-compact {
+  border: 1px solid var(--ots-border);
+  border-radius: var(--ots-radius);
+  background: var(--ots-bg-base);
+}
+
+.ots-ribbon-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ots-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--ots-bg-card);
+  border: 1px solid var(--ots-border);
+  box-shadow: var(--ots-highlight-top);
+  color: var(--ots-text-main);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ots-pill.is-emerald {
+  border-color: rgba(16, 185, 129, 0.35);
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.1);
+}
+
+.ots-pill.is-cyan {
+  border-color: rgba(34, 211, 238, 0.35);
+  color: #67e8f9;
+  background: rgba(34, 211, 238, 0.1);
+}
+
+.ots-pill.is-amber {
+  border-color: rgba(245, 158, 11, 0.38);
+  color: #fcd34d;
+  background: rgba(245, 158, 11, 0.12);
+}
+
+.ots-pill.is-crimson {
+  border-color: rgba(239, 68, 68, 0.42);
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.12);
+}
+
+.ots-ribbon-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  min-height: 26px;
+  border-radius: 7px;
+  border: 1px solid var(--ots-border-strong);
+  background: var(--ots-bg-card);
+  box-shadow: var(--ots-highlight-top);
+  color: var(--ots-text-main);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 140ms ease, opacity 140ms ease;
+}
+
+.ots-ribbon-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: rgba(34, 211, 238, 0.45);
+}
+
+.ots-ribbon-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.ots-ribbon-btn.is-active {
+  border-color: rgba(34, 211, 238, 0.5);
+  color: #67e8f9;
+  background: rgba(34, 211, 238, 0.12);
+}
+
+.ots-mini-chart-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: var(--ots-bg-base);
+  border: 1px solid var(--ots-border);
+}
+
+/* === Adaptive Density & Zen Stage === */
+body[data-ots-density="expanded"] .ots-forge-cockpit {
+  gap: 14px;
+  padding: 4px;
+}
+
+body[data-ots-density="compact"] .ots-forge-cockpit {
+  gap: 8px;
+}
+
+body[data-ots-zen="true"] .soul-bar,
+body[data-ots-zen="true"] .ows-rail {
+  opacity: 0.18;
+  transition: opacity 160ms ease;
+}
+
+body[data-ots-zen="true"] .soul-bar:hover,
+body[data-ots-zen="true"] .ows-rail:hover {
+  opacity: 1;
+}
+
+/* === 3-Strefowy Cockpit Jarvis Forge === */
+.ots-forge-cockpit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  background: var(--ots-bg-base);
+  color: var(--ots-text-main);
+}
+
+.ots-surface-card {
+  background: var(--ots-bg-card);
+  border: 1px solid var(--ots-border);
+  box-shadow: var(--ots-highlight-top);
+  border-radius: var(--ots-radius);
+  padding: 12px;
+}
+
+.ots-surface-work {
+  background: var(--ots-bg-work);
+  border: 1px solid var(--ots-border);
+  box-shadow: var(--ots-highlight-top);
+  border-radius: var(--ots-radius);
+  padding: 10px 12px;
+}
+
+.ots-zone-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.ots-zone-kicker {
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ots-text-muted);
+  font-weight: 700;
+}
+
+/* Strefa A — Interaktywna Drabina Dowodowa (Evidence Ladder Strip) */
+.ots-ladder-strip {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+
+@media (max-width: 960px) {
+  .ots-ladder-strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.ots-ladder-node {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: var(--ots-bg-base);
+  border: 1px solid var(--ots-border);
+  box-shadow: var(--ots-highlight-top);
+  color: var(--ots-text-main);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 140ms ease, opacity 140ms ease;
+}
+
+.ots-ladder-node:hover {
+  transform: translateY(-1px);
+  border-color: rgba(34, 211, 238, 0.4);
+}
+
+.ots-ladder-node.is-selected {
+  border-color: rgba(34, 211, 238, 0.65);
+  background: rgba(34, 211, 238, 0.1);
+}
+
+.ots-ladder-node.is-pass {
+  border-left: 3px solid var(--ots-emerald);
+}
+
+.ots-ladder-node.is-warn {
+  border-left: 3px solid var(--ots-amber);
+}
+
+.ots-ladder-node.is-fail {
+  border-left: 3px solid var(--ots-crimson);
+}
+
+.ots-trace-inspector {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--ots-bg-base);
+  border: 1px solid var(--ots-border);
+  display: grid;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+/* Strefa B & C — Siatka Split na szerokich ekranach */
+.ots-zones-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.15fr);
+  gap: 10px;
+  align-items: start;
+}
+
+@media (max-width: 1180px) {
+  .ots-zones-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Strefa B — Inspektor Diff & SEARCH/REPLACE */
+.ots-diff-viewer {
+  margin: 0;
+  padding: 8px;
+  border-radius: 8px;
+  background: #06080c;
+  border: 1px solid var(--ots-border);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11.5px;
+  line-height: 1.45;
+  max-height: 300px;
+  overflow: auto;
+}
+
+.ots-diff-line {
+  display: block;
+  padding: 0 6px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.ots-diff-line.is-add {
+  background: rgba(16, 185, 129, 0.14);
+  color: #a7f3d0;
+}
+
+.ots-diff-line.is-del {
+  background: rgba(239, 68, 68, 0.14);
+  color: #fecaca;
+}
+
+.ots-diff-line.is-hunk {
+  background: rgba(34, 211, 238, 0.12);
+  color: #67e8f9;
+  font-weight: 700;
+}
+
+.ots-diff-line.is-marker {
+  background: rgba(245, 158, 11, 0.15);
+  color: #fde68a;
+  font-weight: 700;
+}
+
+/* Strefa C — Centrum Ewolucji (Karty Bento & Shadow 5/5) */
+.ots-bento-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.ots-bento-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--ots-bg-base);
+  border: 1px solid var(--ots-border);
+  color: var(--ots-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 140ms ease, opacity 140ms ease;
+}
+
+.ots-bento-tab.is-active {
+  color: var(--ots-text-main);
+  border-color: rgba(34, 211, 238, 0.55);
+  background: rgba(34, 211, 238, 0.1);
+}
+
+.ots-bento-grid {
+  display: grid;
+  gap: 8px;
+}
+
+.ots-bento-item {
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: var(--ots-bg-base);
+  border: 1px solid var(--ots-border);
+  box-shadow: var(--ots-highlight-top);
+  display: grid;
+  gap: 6px;
+}
+
+.ots-shadow-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fcd34d;
+}
+
+.ots-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(245, 158, 11, 0.6);
+  background: transparent;
+}
+
+.ots-dot.is-filled {
+  background: var(--ots-amber);
+}
+
+.ots-dot.is-promoted {
+  border-color: var(--ots-emerald);
+  background: var(--ots-emerald);
+}
+
+.ots-conf-bar {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.ots-conf-fill {
+  height: 100%;
+  background: var(--ots-emerald);
+  transition: transform 150ms ease;
+  transform-origin: left center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ots-ribbon,
+  .ots-ribbon-btn,
+  .ots-ladder-node,
+  .ots-bento-tab,
+  .ots-conf-fill {
+    transition: none !important;
+    animation: none !important;
+  }
+}

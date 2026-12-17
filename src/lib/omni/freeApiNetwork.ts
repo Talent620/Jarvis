@@ -767,7 +767,9 @@ export class TokenBucket {
       }
     }
 
-    if (status === 429 && blockMs === null) blockMs = this.defaultBackoffMs;
+    if ((status === 429 || status === 413) && blockMs === null) {
+      blockMs = status === 413 ? 15000 : this.defaultBackoffMs;
+    }
     if (blockMs !== null && blockMs > 0) {
       this.blockedUntil = Math.max(this.blockedUntil, now + blockMs);
       this.tokens = 0;
@@ -795,6 +797,23 @@ export function createDefaultBuckets(now: number = Date.now()): Record<string, T
 // Router
 // ---------------------------------------------------------------------------
 
+export type PrivacyTier = "LOCAL_ONLY" | "ZERO_RETENTION_API" | "PUBLIC_FREE";
+
+const LOCAL_ONLY_PATH_RE = /(?:^|\/)(?:\.env(?:\.[^/]*)?|vault\/|secrets\.|id_rsa|credentials|\.jvs$)/i;
+
+/** Klasyfikuje poufność żądania do wyboru wyłącznie dozwolonych dostawców (0 zł). */
+export function classifyPrivacyTier(
+  text: string,
+  opts: { filePath?: string; isPrivateCode?: boolean; domain?: string } = {},
+): PrivacyTier {
+  const fpath = String(opts.filePath || "").replace(/\\/g, "/");
+  if (fpath && LOCAL_ONLY_PATH_RE.test(fpath)) return "LOCAL_ONLY";
+  const dc = classifyData(text, opts);
+  if (dc === "SECRET") return "LOCAL_ONLY";
+  if (opts.isPrivateCode || dc === "CONFIDENTIAL") return "ZERO_RETENTION_API";
+  return "PUBLIC_FREE";
+}
+
 export interface RouteRequest {
   profile: RouterProfileId;
   dataClass: DataClass;
@@ -808,6 +827,14 @@ export interface RouteRequest {
   autonomous?: boolean;
   /** Czy pobrać żeton z bucketu wybranego dostawcy (domyślnie true). */
   consume?: boolean;
+  /** Jawna polityka prywatności (LOCAL_ONLY | ZERO_RETENTION_API | PUBLIC_FREE). */
+  privacyTier?: PrivacyTier;
+  /** Szacowana liczba tokenów żądania + odpowiedzi (kontrola max_context_tokens). */
+  estimatedTokens?: number;
+  /** Tryb tła IdleQuotaHarvester (wymusza rezerwę 35% na sesje właściciela). */
+  backgroundHarvester?: boolean;
+  /** Minimalna proporcja rezerwy dla właściciela (domyślnie 0.35). */
+  reserveRatio?: number;
 }
 
 export interface RouteSkip {
@@ -903,6 +930,20 @@ export function routeRequest(req: RouteRequest): RouteDecision {
       skipped.push({ provider: id, why: "CONFIDENTIAL_WYMAGA_LOKALNEGO_LUB_BEZ_TRENOWANIA" });
       continue;
     }
+    if (req.privacyTier === "LOCAL_ONLY" && entry.billing !== "LOCAL") {
+      skipped.push({ provider: id, why: "PRIVACY_LOCAL_ONLY" });
+      continue;
+    }
+    if (req.privacyTier === "ZERO_RETENTION_API" && !isPrivateProvider(entry)) {
+      skipped.push({ provider: id, why: "PRIVACY_ZERO_RETENTION_REQUIRED" });
+      continue;
+    }
+    if (typeof req.estimatedTokens === "number" && req.estimatedTokens > 0 && entry.capabilities.contextWindow > 0) {
+      if (req.estimatedTokens > entry.capabilities.contextWindow) {
+        skipped.push({ provider: id, why: "MAX_CONTEXT_TOKENS_EXCEEDED" });
+        continue;
+      }
+    }
     const n = profile.needs;
     if ((n.toolCalling && !entry.capabilities.toolCalling) || (n.vision && !entry.capabilities.vision) || (n.audio && !entry.capabilities.audio)) {
       skipped.push({ provider: id, why: "BRAK_WYMAGANEJ_ZDOLNOŚCI" });
@@ -913,10 +954,20 @@ export function routeRequest(req: RouteRequest): RouteDecision {
       continue;
     }
     const bucket = req.buckets ? req.buckets[id] : undefined;
-    if (bucket && !bucket.canTake(1, now)) {
-      const until = bucket.blockedUntil > now ? ` do ${new Date(bucket.blockedUntil).toISOString()}` : "";
-      skipped.push({ provider: id, why: `LIMIT_WYCZERPANY${until}` });
-      continue;
+    if (bucket) {
+      if (!bucket.canTake(1, now)) {
+        const until = bucket.blockedUntil > now ? ` do ${new Date(bucket.blockedUntil).toISOString()}` : "";
+        skipped.push({ provider: id, why: `LIMIT_WYCZERPANY${until}` });
+        continue;
+      }
+      if (req.backgroundHarvester) {
+        const ratio = typeof req.reserveRatio === "number" ? req.reserveRatio : 0.35;
+        const minReserve = bucket.capacity * ratio;
+        if (bucket.available(now) - 1 < minReserve) {
+          skipped.push({ provider: id, why: "RESERVE_35_PCT_PROTECTED" });
+          continue;
+        }
+      }
     }
     candidates.push(entry);
   }
@@ -971,4 +1022,196 @@ export function routeAfterRateLimit(
   if (!buckets[failedProvider]) buckets[failedProvider] = createBucketForProvider(failedProvider, now);
   buckets[failedProvider].noteRateLimitHeaders(headers, now, status);
   return routeRequest({ ...req, buckets, now });
+}
+
+// ---------------------------------------------------------------------------
+// Odporny parser SEARCH / REPLACE (chroni przed błędami numeracji linii LLM)
+// ---------------------------------------------------------------------------
+
+export interface SearchReplaceBlock {
+  search: string;
+  replace: string;
+}
+
+export interface SearchReplaceResult {
+  ok: boolean;
+  content: string;
+  appliedCount: number;
+  code?: "NO_BLOCKS" | "SEARCH_BLOCK_NOT_FOUND" | "AMBIGUOUS_SEARCH_BLOCK";
+  error?: string;
+}
+
+/** Wyciąga bloki `<<<<<<< SEARCH ... ======= ... >>>>>>> REPLACE` z odpowiedzi modelu. */
+export function parseSearchReplaceBlocks(patchText: string): SearchReplaceBlock[] {
+  const normalized = String(patchText || "").replace(/\r\n/g, "\n");
+  const blocks: SearchReplaceBlock[] = [];
+  const lines = normalized.split("\n");
+  let mode: "idle" | "search" | "replace" = "idle";
+  let searchBuf: string[] = [];
+  let replaceBuf: string[] = [];
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (mode === "idle" && line.trim() === "<<<<<<< SEARCH") {
+      mode = "search";
+      searchBuf = [];
+      replaceBuf = [];
+      continue;
+    }
+    if (mode === "search" && line.trim() === "=======") {
+      mode = "replace";
+      continue;
+    }
+    if (mode === "replace" && line.trim() === ">>>>>>> REPLACE") {
+      blocks.push({
+        search: searchBuf.join("\n"),
+        replace: replaceBuf.join("\n"),
+      });
+      mode = "idle";
+      continue;
+    }
+    if (mode === "search") searchBuf.push(line);
+    else if (mode === "replace") replaceBuf.push(line);
+  }
+  return blocks;
+}
+
+/** Aplikuje bloki SEARCH/REPLACE atomowo — wymaga dokładnego i unikalnego dopasowania każdego SEARCH. */
+export function applySearchReplaceBlocks(originalContent: string, blocks: SearchReplaceBlock[]): SearchReplaceResult {
+  if (!Array.isArray(blocks) || blocks.length === 0) {
+    return {
+      ok: false,
+      content: originalContent,
+      appliedCount: 0,
+      code: "NO_BLOCKS",
+      error: "Brak poprawnych bloków SEARCH / REPLACE.",
+    };
+  }
+  let working = String(originalContent || "").replace(/\r\n/g, "\n");
+  for (let i = 0; i < blocks.length; i++) {
+    const blk = blocks[i];
+    if (!blk.search) {
+      return {
+        ok: false,
+        content: originalContent,
+        appliedCount: 0,
+        code: "SEARCH_BLOCK_NOT_FOUND",
+        error: `Pusty blok SEARCH w kroku #${i + 1}.`,
+      };
+    }
+    const first = working.indexOf(blk.search);
+    if (first < 0) {
+      return {
+        ok: false,
+        content: originalContent,
+        appliedCount: 0,
+        code: "SEARCH_BLOCK_NOT_FOUND",
+        error: `Nie znaleziono bloku SEARCH #${i + 1} w pliku docelowym.`,
+      };
+    }
+    const second = working.indexOf(blk.search, first + blk.search.length);
+    if (second >= 0) {
+      return {
+        ok: false,
+        content: originalContent,
+        appliedCount: 0,
+        code: "AMBIGUOUS_SEARCH_BLOCK",
+        error: `Blok SEARCH #${i + 1} pasuje wielokrotnie — zawęź kontekst.`,
+      };
+    }
+    working = working.slice(0, first) + blk.replace + working.slice(first + blk.search.length);
+  }
+  return { ok: true, content: working, appliedCount: blocks.length };
+}
+
+// ---------------------------------------------------------------------------
+// IdleQuotaHarvester — kontrola rezerwy 35% + bezczynności i 0.00 PLN
+// ---------------------------------------------------------------------------
+
+export interface HarvesterBudgetCheckInput {
+  providerId: string;
+  rpmLimit: number;
+  rpmUsed: number;
+  rpdLimit: number;
+  rpdUsed: number;
+  tpmLimit?: number;
+  tpmEstimated?: number;
+  tokensNeeded?: number;
+  idleMs: number;
+  minIdleMs?: number;
+  freeRamMb?: number;
+  minFreeRamMb?: number;
+  reserveRatio?: number;
+}
+
+export interface HarvesterBudgetVerdict {
+  allowed: boolean;
+  reason: string;
+  minRemainingRpm: number;
+  minRemainingRpd: number;
+}
+
+/** Egzekwuje rezerwę >= 35% RPD/RPM/TPM dla sesji właściciela, bezczynność oraz 0.00 PLN. */
+export function evaluateHarvesterBudget(input: HarvesterBudgetCheckInput): HarvesterBudgetVerdict {
+  const entry = getProviderEntry(input.providerId);
+  if (!entry || ROUTABLE_BILLING.indexOf(entry.billing) < 0) {
+    return {
+      allowed: false,
+      reason: "HARVESTER_ONLY_FREE_PROVIDERS",
+      minRemainingRpm: 0,
+      minRemainingRpd: 0,
+    };
+  }
+  const minIdle = input.minIdleMs ?? 30000;
+  if (input.idleMs < minIdle) {
+    return {
+      allowed: false,
+      reason: "USER_ACTIVE_WAIT_FOR_IDLE",
+      minRemainingRpm: 0,
+      minRemainingRpd: 0,
+    };
+  }
+  if (typeof input.freeRamMb === "number" && input.freeRamMb < (input.minFreeRamMb ?? 900)) {
+    return {
+      allowed: false,
+      reason: "LOW_FREE_RAM_GUARD",
+      minRemainingRpm: 0,
+      minRemainingRpd: 0,
+    };
+  }
+  const reserve = typeof input.reserveRatio === "number" ? input.reserveRatio : 0.35;
+  const minRpmReserve = Math.ceil(Math.max(1, input.rpmLimit) * reserve);
+  const minRpdReserve = Math.ceil(Math.max(1, input.rpdLimit) * reserve);
+
+  const rpmLeftAfter = input.rpmLimit - (input.rpmUsed + 1);
+  const rpdLeftAfter = input.rpdLimit - (input.rpdUsed + 1);
+  if (rpmLeftAfter < minRpmReserve || rpdLeftAfter < minRpdReserve) {
+    return {
+      allowed: false,
+      reason: "RESERVE_35_PCT_PROTECTED",
+      minRemainingRpm: minRpmReserve,
+      minRemainingRpd: minRpdReserve,
+    };
+  }
+
+  if (input.tpmLimit && input.tpmLimit > 0) {
+    const tpmUsed = input.tpmEstimated ?? 0;
+    const needed = input.tokensNeeded ?? 500;
+    const minTpmReserve = input.tpmLimit * reserve;
+    if (input.tpmLimit - (tpmUsed + needed) < minTpmReserve) {
+      return {
+        allowed: false,
+        reason: "RESERVE_35_PCT_TPM_PROTECTED",
+        minRemainingRpm: minRpmReserve,
+        minRemainingRpd: minRpdReserve,
+      };
+    }
+  }
+
+  return {
+    allowed: true,
+    reason: "HARVESTER_BUDGET_OK",
+    minRemainingRpm: minRpmReserve,
+    minRemainingRpd: minRpdReserve,
+  };
 }

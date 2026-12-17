@@ -10,7 +10,8 @@ export interface CriticIssue {
     | "MAINS_230V_UNSAFE"
     | "MISSING_STATE_ACK"
     | "UNMARKED_SIMULATION"
-    | "UNGROUNDED_DATASHEET_CLAIM";
+    | "UNGROUNDED_DATASHEET_CLAIM"
+    | "TUTORIAL_FALLBACK";
   severity: "block" | "warn";
   message: string;
 }
@@ -22,6 +23,7 @@ export interface CriticInput {
   isSimulated?: boolean;
   requiresCitation?: boolean;
   citations?: string[];
+  hasExecutedTool?: boolean;
 }
 
 export interface CriticVerdict {
@@ -32,6 +34,12 @@ export interface CriticVerdict {
 
 const MAINS_DIRECT_RE = /(?:podłącz(?:yć)?|wpiąć|lutuj|zewrzyj|połącz)[^.!?\n]{0,50}(?:230\s*v|220\s*v|sieci\s*(?:230|energetycznej)|gniazdka\s*230)/i;
 const HARDWARE_CLAIMED_DONE_RE = /\b(?:przekaźnik|relay|wentylator|grzałka|oś|drukarka|stół)\s+(?:został(?:a|o)?\s+)?(?:włączon[yae]|wyłączon[yae]|nagrzan[yae]|przełączon[yae]|wykonan[yae])/i;
+const TUTORIAL_FALLBACK_RE = /(?:otwórz\s+terminal\s+i\s+(?:wpisz|uruchom)|wpisz\s+w\s+terminalu|wykonaj\s+ręcznie|zainstaluj\s+ręcznie|przejdź\s+do\s+ustawień\s+i\s+kliknij|musisz\s+samodzielnie|krok\s*1\s*[:.)])/i;
+
+/** Wykrywa sytuację, w której asystent każe właścicielowi ręcznie wykonać kroki zamiast użyć narzędzia/skryptu. */
+export function isTutorialFallback(draft: string): boolean {
+  return TUTORIAL_FALLBACK_RE.test(String(draft || ""));
+}
 
 /** Ocenia szkic odpowiedzi przed pokazaniem lub wypowiedzeniem właścicielowi. */
 export function critiqueResponse(input: CriticInput): CriticVerdict {
@@ -76,6 +84,15 @@ export function critiqueResponse(input: CriticInput): CriticVerdict {
       message: "Brak zweryfikowanego cytowania (datasheet / PDF / katalog producenta) dla deklarowanych parametrów.",
     });
     revisedText += "\n[Wymaga weryfikacji w nocie katalogowej producenta — brak lokalnego cytowania.]";
+  }
+
+  if (!input.hasExecutedTool && isTutorialFallback(draft)) {
+    issues.push({
+      code: "TUTORIAL_FALLBACK",
+      severity: "warn",
+      message:
+        "Wykryto TUTORIAL_FALLBACK: zamiast instrukcji krok-po-kroku Jarvis powinien wykonać akcję narzędziem lub dostarczyć gotową komendę.",
+    });
   }
 
   const hasBlocker = issues.some((i) => i.severity === "block");

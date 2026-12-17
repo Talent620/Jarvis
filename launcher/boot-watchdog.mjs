@@ -6,10 +6,13 @@
  * automatycznie przywraca poprzednie zdrowe wydanie przez `rollbackToPrevious()`.
  */
 
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { atomicWriteFileSync } from "../portable/core/paths.mjs";
 import { createReleaseRegistry } from "../portable/selfdev/releases.mjs";
+
+const DEFAULT_BOOT_STAGE_TIMEOUT_MS = 22000;
 
 function readState(file) {
   try {
@@ -93,11 +96,43 @@ export function createBootWatchdog({ root, maxCrashes = 3 } = {}) {
   function markHealthy() {
     const state = readState(stateFile);
     state.inFlightBoot = false;
+    state.bootingStage = null;
+    state.bootDeadlineMs = null;
     state.consecutiveCrashes = 0;
     state.lastHealthyAt = new Date().toISOString();
     saveState(state);
     const release = releases.markBootHealthy();
     return { state, release };
+  }
+
+  /** Sygnał etapowego rozruchu (przedłuża timeout o 20-25 s podczas ciężkiego bootu). */
+  function notifyBooting({ stage = "ipc_ready", timeoutMs = DEFAULT_BOOT_STAGE_TIMEOUT_MS, now = Date.now() } = {}) {
+    const bounded = Math.min(25000, Math.max(20000, Number(timeoutMs) || DEFAULT_BOOT_STAGE_TIMEOUT_MS));
+    const state = readState(stateFile);
+    state.inFlightBoot = true;
+    state.bootingStage = String(stage);
+    state.bootDeadlineMs = now + bounded;
+    saveState(state);
+    return { ok: true, stage: state.bootingStage, deadlineMs: state.bootDeadlineMs };
+  }
+
+  function isBootTimedOut(now = Date.now()) {
+    const state = readState(stateFile);
+    return Boolean(state.inFlightBoot && state.bootDeadlineMs && now > state.bootDeadlineMs);
+  }
+
+  /** Bezpieczny rollback z automatycznym `git stash push -u` przy brudnym drzewie roboczym. */
+  function rollbackRepoWithStash({ repoDir, reason = "boot_watchdog_rollback" } = {}) {
+    const rollback = releases.rollbackToPrevious({ reason });
+    let stashed = false;
+    if (repoDir && fs.existsSync(path.join(repoDir, ".git"))) {
+      const dirty = execFileSync("git", ["-C", repoDir, "status", "--porcelain"], { encoding: "utf8" }).trim();
+      if (dirty) {
+        execFileSync("git", ["-C", repoDir, "stash", "push", "-u", "-m", `watchdog-${Date.now()}`], { stdio: "ignore" });
+        stashed = true;
+      }
+    }
+    return { rollback, stashed };
   }
 
   function getStatus() {
@@ -108,5 +143,5 @@ export function createBootWatchdog({ root, maxCrashes = 3 } = {}) {
     };
   }
 
-  return { beginBootAttempt, recordCrash, markHealthy, getStatus, releases };
+  return { beginBootAttempt, recordCrash, markHealthy, notifyBooting, isBootTimedOut, rollbackRepoWithStash, getStatus, releases };
 }

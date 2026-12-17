@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
 import { MANUAL, searchManual, manualCategories, entryStatus, runIdFor, type ManualEntry, type ManualCaps } from "../src/lib/manual";
 
@@ -119,11 +120,13 @@ describe("manual — uruchamianie (runIdFor)", () => {
   it("każdy run-id (poza null) to realna komenda z palety App.tsx", () => {
     // Lista id komend z App.tsx (grupy Otwórz/Akcja) — runIdFor nie może wskazywać poza nią.
     const PALETTE_IDS = new Set([
-      "settings", "sales", "finance", "mail", "sent", "brand", "goal", "studio", "guardian", "mind",
+      "settings", "sales", "finance", "impuls", "mail", "sent", "brand", "goal", "studio", "guardian", "mind",
       "memory", "profile", "tasks", "journal", "web", "money", "bargain", "translator", "transcribe",
       "cards", "content", "ads", "hud", "status", "recall", "data", "boss", "voicemode", "live",
       "newchat", "private", "exportmd", "mic",
     ]);
+    const appSrc = readFileSync("src/App.tsx", "utf8");
+    expect(appSrc).toContain('open("impuls",');
     for (const e of MANUAL) {
       const rid = runIdFor(e);
       if (rid !== null) expect(PALETTE_IDS.has(rid), `${e.id} → ${rid} (brak takiej komendy)`).toBe(true);

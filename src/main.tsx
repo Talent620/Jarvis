@@ -6,6 +6,7 @@ import ScreenSkeleton from "./components/ScreenSkeleton";
 import { toast } from "./lib/toast";
 import "./styles/tokens.css";
 import "./styles/index.css";
+import "./styles/tacticalStudio.css";
 import { initPlugins } from "./plugins";
 import { installSecretsVault } from "./lib/secretsVault";
 import { ensureOwnerDefaultAutonomy } from "./lib/permissions";

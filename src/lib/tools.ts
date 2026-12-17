@@ -6,6 +6,7 @@ import {
   saReadSms, saControlVolume, saToggleFlashlight, saSearchOnPhone, saSetBackgroundMode, systemActionsAvailable,
 } from "./systemActions";
 import { answerProjectQuestion, type KnowledgeIndex } from "./projectKnowledge";
+import { captureContextSnapshot, saveCachedFix } from "./contextSnapshotBuffer";
 import { requestScreen, resolveScreen, SCREENS } from "./navIntent";
 import { invokeAction } from "./capabilityGateway";
 import { financeSummaryText, FINANCE_STATUSES, applyPayment, financeKpis } from "./finance";
@@ -183,6 +184,29 @@ interface Tool {
 }
 
 const tools: Tool[] = [
+  {
+    def: {
+      name: "forge_capture_fix",
+      description: "Natychmiast zapisz zgłoszenie do poprawy (/fix / do poprawy) wraz z contextSnapshot (widok, commit, ostatnie 25 błędów) w SQLite i FORGE_BACKLOG.md (< 50 ms, 0 tokenów).",
+      input_schema: obj(
+        {
+          description: str("Opis problemu lub ulepszenia do poprawy"),
+          snapshot: { type: "object", description: "Opcjonalny contextSnapshot" },
+        },
+        ["description"],
+      ),
+    },
+    run: ({ description, snapshot }) => {
+      const desc = String(description || "").trim();
+      const snap = (snapshot && typeof snapshot === "object" ? snapshot : captureContextSnapshot()) as ReturnType<typeof captureContextSnapshot>;
+      const saved = saveCachedFix(desc, snap);
+      const d = desktop();
+      if (d?.omniCall) {
+        void d.omniCall("forge.captureFix", { title: saved.title, description: desc, snapshot: snap }).catch(() => {});
+      }
+      return `Zapisano do poprawy (#${saved.id.slice(-6)}, widok: ${snap.activeView}, błędów: ${snap.recentErrors.length}): ${saved.title}`;
+    },
+  },
   {
     def: {
       name: "add_task",

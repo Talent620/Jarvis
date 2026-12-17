@@ -133,7 +133,8 @@
         "ui-tree.cjs",
         "desktop-doctor.cjs",
         "tmux-manager.cjs",
-        "context-engine.cjs"
+        "context-engine.cjs",
+        "linux-docs.cjs"
       ]
     }
   ],

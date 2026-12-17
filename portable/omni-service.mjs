@@ -20,7 +20,8 @@ import { createWorldGraph } from "./brain/worldGraph.mjs";
 import { createExperienceMemory } from "./brain/experienceMemory.mjs";
 import { createKnowledgeVault } from "./brain/knowledgeVault.mjs";
 import { assembleDeepContext, assembleHotContext, parseMemoryCommand } from "./brain/contextAssembler.mjs";
-import { runIdleInsights } from "./brain/insightWorker.mjs";
+import { runIdleInsights, scanOpportunities } from "./brain/insightWorker.mjs";
+import { createCapabilityGapEngine } from "./brain/capabilityGapEngine.mjs";
 import {
   buildOAuthAuthorizationUrl,
   createPkcePair,
@@ -34,6 +35,10 @@ import { createMissionWorktree, repairMovedWorktrees, listManagedWorktrees } fro
 import { runFastStartAssimilation, runBackgroundDiscovery, listKnownHosts } from "./host/hostAssimilation.mjs";
 import { createQrShowcaseBridge } from "./showcase/qrBridge.mjs";
 import { stageCloudBackupBundle, verifyStagedChecksums } from "./cloud/gdriveBackup.mjs";
+import { createQuotaLedger } from "./brain/quotaLedger.mjs";
+import { createFlightRecorder } from "./forge/flightRecorder.mjs";
+import { createBacklogStore } from "./forge/backlogStore.mjs";
+import { createLivePatchManager } from "./forge/livePatch.mjs";
 
 const START_TIME = Date.now();
 
@@ -71,12 +76,24 @@ export async function createOmniService({
   const graph = createWorldGraph(db);
   const scars = createExperienceMemory(db);
   const kv = createKnowledgeVault(db);
+  const quotaLedger = createQuotaLedger(db);
+  const flightRecorder = createFlightRecorder(root);
+  const backlogStore = createBacklogStore({ db, graph, scars, exportDir: paramsRepoOrCwd() });
+  const livePatch = createLivePatchManager({ repoDir: paramsRepoOrCwd(), root, flightRecorder });
+  const gapEngine = createCapabilityGapEngine({ db, graph, scars, backlogStore });
   const missionControl = createMissionControl({ root });
   let qrBridge = null;
+
+  function paramsRepoOrCwd() {
+    return process.env.JARVIS_REPO_DIR ? path.resolve(process.env.JARVIS_REPO_DIR) : process.cwd();
+  }
 
   await graph.init();
   await scars.init();
   await kv.init();
+  await quotaLedger.init();
+  await backlogStore.init();
+  await gapEngine.init();
   await applyMigrations(db, [], {
     appVersion,
     backupDir: path.join(root, "profile", "snapshots"),
@@ -350,6 +367,72 @@ export async function createOmniService({
         });
       case "cloud.verifyStage":
         return verifyStagedChecksums(params.outDir);
+
+      // Zero-Cost Quota Ledger & probeFreeProviders (Faza 1)
+      case "quota.snapshot":
+        return quotaLedger.getSnapshot();
+      case "quota.record":
+        return quotaLedger.recordCallOutcome(params);
+      case "quota.probeFreeProviders":
+        return quotaLedger.probeFreeProviders(params);
+      case "quota.harvesterCheck":
+        return quotaLedger.canHarvesterConsume(params.providerId, params.modelId, params);
+
+      // Jarvis Forge Flight Recorder, Backlog & Safe Live-Patch (Faza 2)
+      case "forge.captureFix":
+        return backlogStore.addFixItem(params);
+      case "forge.listBacklog":
+        return backlogStore.listItems(params);
+      case "forge.updateBacklogStatus":
+        return backlogStore.updateStatus(params.id, params.status, params);
+      case "forge.recordRouting":
+        return flightRecorder.recordRouting(params);
+      case "forge.recordExecution":
+        return flightRecorder.recordExecution(params);
+      case "forge.listTraces":
+        return flightRecorder.listRecentTraces(params.limit);
+      case "forge.queryTrace":
+        return flightRecorder.queryByTraceId(params.traceId);
+      case "forge.testLivePatch":
+        return livePatch.testPatchInWorktree(params);
+      case "forge.applyLivePatch":
+        return livePatch.applyVerifiedWorktree(params.worktreePath, params.files);
+      case "forge.status":
+        return {
+          worktreesBase: livePatch.worktreesBase,
+          tracesCount: flightRecorder.listRecentTraces(50).length,
+          backlogCount: (await backlogStore.listItems({ limit: 500 })).length,
+        };
+
+      // Capability Gap & Shadow Mode + Opportunity Engine (Faza 3)
+      case "gaps.record":
+        return gapEngine.detectAndRecord(params);
+      case "gaps.recordDialogue":
+        return gapEngine.recordEphemeralDialogue(params);
+      case "gaps.prune":
+        return gapEngine.pruneExpiredLogs(params);
+      case "gaps.listGaps":
+        return gapEngine.listGaps(params);
+      case "gaps.genome":
+        return gapEngine.listGenome(params);
+      case "gaps.crystallize":
+        return gapEngine.crystallizeGapToShadow(params);
+      case "gaps.listShadow":
+        return gapEngine.listShadowCapabilities(params);
+      case "gaps.feedback":
+        return gapEngine.recordOwnerFeedback(params.id, params);
+      case "opportunity.scan":
+        return scanOpportunities({
+          repoDir: params.repoDir || paramsRepoOrCwd(),
+          graph,
+          scars,
+          flightRecorder,
+          gapEngine,
+          livePatch,
+          candidates: params.candidates || null,
+          verifyInWorktree: params.verifyInWorktree === true,
+          maxOpportunities: params.maxOpportunities,
+        });
 
       default: {
         const err = new Error(`Nieznana metoda Omni Service: ${method}`);

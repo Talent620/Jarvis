@@ -188,12 +188,21 @@ import ScreenBoundary from "./components/ScreenBoundary";
 import PromptModal from "./components/PromptModal";
 import WorkspaceBreadcrumbs from "./components/workspace/WorkspaceBreadcrumbs";
 import WorkspaceStatusBar from "./components/workspace/WorkspaceStatusBar";
+import ZeroCostTelemetryRibbon from "./components/workspace/ZeroCostTelemetryRibbon";
 import { listActions } from "./lib/capabilityGateway";
+import { setContextSnapshotMeta } from "./lib/contextSnapshotBuffer";
+import {
+  omniInvoke,
+  toggleTacticalDensity,
+  toggleZenStage,
+  type ProbeFreeProvidersResult,
+} from "./lib/omni/omniClient";
 import {
   isDirty,
   readScroll,
   recordVisit,
   saveScroll,
+  setDraft,
 } from "./lib/workspaceState";
 import {
   endLive,
@@ -630,6 +639,10 @@ export default function App() {
   const showFinance = route.screen === "finance"; const setShowFinance = screenSetter("finance");
   const showAds = route.screen === "ads"; const setShowAds = screenSetter("ads");
 
+  useEffect(() => {
+    setContextSnapshotMeta({ activeView: route.screen || "chat" });
+  }, [route.screen]);
+
   // 🎯 Jeden Jarvis: czat/głos otwiera dowolny moduł (narzędzie open_screen → navIntent). Subskrypcja
   // raz przy montażu (settery useState są stabilne). Nieinwazyjne — nie rusza dotychczasowych ścieżek.
   useEffect(() => {
@@ -704,6 +717,10 @@ export default function App() {
       act("private", "Czat prywatny (przełącz)", "🕶", "prywatny incognito"),
       act("exportmd", "Eksportuj rozmowę (Markdown)", "📤", "eksport zapisz markdown kopiuj rozmowa udostepnij"),
       act("mic", "Mikrofon (przełącz)", "🎤", "sluchaj mow mikrofon"),
+      act("forge-probe-free", "Probe Free API — Test darmowych kluczy 0.00 PLN", "⚡", "probe free api klucze sejf 0 pln darmowe modele quota"),
+      act("forge-shadow-review", "Jarvis Forge — Przegląd kwarantanny Shadow Mode (5/5)", "🛡", "shadow mode kwarantanna 5/5 capability gaps luki forge"),
+      act("tactical-density-toggle", "Przełącz gęstość: Compact Tactical / Expanded Studio", "◫", "gestosc compact tactical expanded studio layout"),
+      act("tactical-zen-toggle", "Przełącz tryb Zen Stage", "⊡", "zen stage skupienie widok"),
       // ⚡ Szybkie startery (biblioteka promptów) — od razu ruszają z robotą.
       ...PRESETS.map((p): CommandItem => ({ id: p.id, title: p.title, icon: p.icon, keywords: p.kw, group: "⚡ Startery", run: () => actionsRef.current[p.id]?.() })),
       // Dodatkowe ekrany z Unified Capability Gateway (bez duplikowania istniejących ID).
@@ -2469,6 +2486,28 @@ export default function App() {
     newchat: newChat,
     private: togglePrivateChat,
     mic: toggleMic,
+    "forge-probe-free": () => {
+      void omniInvoke<ProbeFreeProvidersResult>("quota.probeFreeProviders", {}).then((res) => {
+        if (res.ok && res.result) {
+          const verified = (res.result.results || []).filter((r) => r.status === "ACTIVE_VERIFIED").length;
+          toast(`Probe Free API: ${verified}/${(res.result.results || []).length} ACTIVE_VERIFIED (${res.rttMs} ms)`);
+        } else {
+          toast(res.error || "Probe Free API wymaga działającego Omni Bridge.");
+        }
+      });
+    },
+    "forge-shadow-review": () => {
+      setDraft("forge", "evolutionTab", "shadow");
+      openScreen("forge");
+    },
+    "tactical-density-toggle": () => {
+      const next = toggleTacticalDensity();
+      toast(`Gęstość Studio: ${next.density === "compact" ? "Compact Tactical" : "Expanded Studio"}`);
+    },
+    "tactical-zen-toggle": () => {
+      const next = toggleZenStage();
+      toast(next.zenStage ? "Włączono tryb Zen Stage" : "Wyłączono tryb Zen Stage");
+    },
     ...Object.fromEntries(PRESETS.map((p) => [p.id, () => { setShowCmd(false); sendRef.current(p.text); }])),
   };
 
@@ -4611,7 +4650,11 @@ export default function App() {
       )}
       {showCmd && (
         <ScreenBoundary name="Polecenia" onBack={() => setShowCmd(false)}>
-          <CommandPalette commands={commands} onClose={() => setShowCmd(false)} />
+          <CommandPalette
+            commands={commands}
+            onClose={() => setShowCmd(false)}
+            onQuickFixCaptured={(desc) => toast(`Zapisano do poprawy (/fix): ${desc}`)}
+          />
         </ScreenBoundary>
       )}
       {showRecall && (
@@ -4667,6 +4710,7 @@ export default function App() {
           onCloseToChat={() => dispatch({ type: "close" })}
         />
       )}
+      {!showForge && <ZeroCostTelemetryRibbon />}
       <WorkspaceStatusBar activeScreen={route.screen} />
       <LiveDock />
       <PromptModal />

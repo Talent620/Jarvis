@@ -27,6 +27,75 @@ function scryptAsync(password, salt, kdf) {
   });
 }
 
+const JVAULT_EXCLUDED_DIRS = new Set([
+  "node_modules",
+  ".git",
+  ".jarvis",
+  "worktrees",
+  "cache",
+  "dist",
+  "release-desktop",
+  "__pycache__",
+]);
+
+const JVAULT_EXCLUDED_EXTS = [".wal", "-wal", "-shm", ".tmp", ".lock"];
+
+/**
+ * Zbiera kompletny stan operacyjny profilu (`profile/`, `vault/`, `tasks/`, `releases/`,
+ * `FORGE_BACKLOG.md`, `.jarvis-portable-root`, bazy `.sqlite`/`.db`) z pominięciem ciężkich
+ * katalogów tymczasowych (`node_modules`, `.jarvis/worktrees`, `cache`, `dist`).
+ */
+export function discoverOperationalProfileFiles(root) {
+  if (!root || !fs.existsSync(root)) return { dbFiles: [], extraFiles: [] };
+  const absRoot = path.resolve(root);
+  const dbFiles = [];
+  const extraFiles = [];
+  const targetTopDirs = new Set(["profile", "vault", "tasks", "releases", "rollback"]);
+  const targetTopFiles = new Set([".jarvis-portable-root", "FORGE_BACKLOG.md"]);
+
+  const walk = (dir, topSection) => {
+    let entries = [];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (JVAULT_EXCLUDED_DIRS.has(entry.name)) continue;
+      if (entry.isSymbolicLink()) continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full, topSection);
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      const lower = entry.name.toLowerCase();
+      if (JVAULT_EXCLUDED_EXTS.some((ext) => lower.endsWith(ext))) continue;
+      if (lower.endsWith(".sqlite") || lower.endsWith(".sqlite3") || lower.endsWith(".db")) {
+        dbFiles.push(full);
+      } else if (topSection) {
+        extraFiles.push(full);
+      }
+    }
+  };
+
+  for (const name of targetTopFiles) {
+    const p = path.join(absRoot, name);
+    if (fs.existsSync(p) && fs.statSync(p).isFile()) extraFiles.push(p);
+  }
+  for (const dirName of targetTopDirs) {
+    const d = path.join(absRoot, dirName);
+    if (fs.existsSync(d) && fs.statSync(d).isDirectory()) walk(d, dirName);
+  }
+  return { dbFiles: dbFiles.sort(), extraFiles: extraFiles.sort() };
+}
+
+function safeErrorWithoutSecret(err, password) {
+  const msg = String(err && err.message ? err.message : err || "Błąd kapsuły");
+  if (!password) return msg;
+  return msg.split(String(password)).join("[REDACTED]");
+}
+
 function requirePassword(password) {
   if (typeof password !== "string" || password.length < 8) {
     throw portableError("JVAULT_WEAK_PASSWORD", "Hasło kapsuły musi mieć co najmniej 8 znaków.");
@@ -160,6 +229,9 @@ async function openCapsule(capsulePath, password) {
   } catch {
     throw portableError("JVAULT_CORRUPT", "Dekompresja kapsuły nie powiodła się.");
   }
+  if (header.containerSha256 && sha256(container) !== header.containerSha256) {
+    throw portableError("JVAULT_CHECKSUM_MISMATCH", "Suma kontrolna kontenera kapsuły nie zgadza się.");
+  }
   return { header, ...parseContainer(container) };
 }
 
@@ -173,7 +245,15 @@ function tempDirFor(root) {
  * Eksport kapsuły.
  * @param {{ root?: string, dbFiles?: string[], extraFiles?: string[], password: string, outPath: string, kdf?: object }} opts
  */
-export async function exportCapsule({ root, dbFiles = [], extraFiles = [], password, outPath, kdf } = {}) {
+export async function exportCapsule({
+  root,
+  dbFiles = [],
+  extraFiles = [],
+  fullProfile = true,
+  password,
+  outPath,
+  kdf,
+} = {}) {
   requirePassword(password);
   if (!outPath) throw portableError("JVAULT_INVALID_OUT", "Brak ścieżki wyjściowej kapsuły.");
   if (!fs.existsSync(path.dirname(path.resolve(outPath)))) {
@@ -181,6 +261,26 @@ export async function exportCapsule({ root, dbFiles = [], extraFiles = [], passw
   }
   const tmp = tempDirFor(root);
   try {
+    const discovered = root && fullProfile !== false ? discoverOperationalProfileFiles(root) : { dbFiles: [], extraFiles: [] };
+    const mergedDbFiles = [];
+    const seenDb = new Set();
+    for (const f of [...dbFiles, ...discovered.dbFiles]) {
+      const abs = path.resolve(f);
+      if (!seenDb.has(abs) && fs.existsSync(abs)) {
+        seenDb.add(abs);
+        mergedDbFiles.push(abs);
+      }
+    }
+    const mergedExtraFiles = [];
+    const seenExtra = new Set();
+    for (const f of [...extraFiles, ...discovered.extraFiles]) {
+      const abs = path.resolve(f);
+      if (!seenExtra.has(abs) && !seenDb.has(abs) && fs.existsSync(abs)) {
+        seenExtra.add(abs);
+        mergedExtraFiles.push(abs);
+      }
+    }
+
     const entries = [];
     const names = new Set();
     const addName = (n) => {
@@ -189,15 +289,15 @@ export async function exportCapsule({ root, dbFiles = [], extraFiles = [], passw
       return n;
     };
     let i = 0;
-    for (const f of dbFiles) {
+    for (const f of mergedDbFiles) {
       const name = addName(entryName(root, f));
       const snap = path.join(tmp, `db-${i++}.sqlite`);
-      await snapshotDb(path.resolve(f), snap);
+      await snapshotDb(f, snap);
       entries.push({ name, kind: "sqlite", data: fs.readFileSync(snap) });
     }
-    for (const f of extraFiles) {
+    for (const f of mergedExtraFiles) {
       const name = addName(entryName(root, f));
-      entries.push({ name, kind: "file", data: fs.readFileSync(path.resolve(f)) });
+      entries.push({ name, kind: "file", data: fs.readFileSync(f) });
     }
     const { container, manifest } = buildContainer(entries);
     const gz = zlib.gzipSync(container, { level: 6 });
@@ -210,6 +310,7 @@ export async function exportCapsule({ root, dbFiles = [], extraFiles = [], passw
       ivB64: iv.toString("base64"),
       createdAt: manifest.createdAt,
       entryCount: entries.length,
+      containerSha256: sha256(container),
     };
     const headerBuf = Buffer.from(JSON.stringify(header), "utf8");
     const hlen = Buffer.alloc(4);
@@ -240,7 +341,7 @@ export async function exportCapsule({ root, dbFiles = [], extraFiles = [], passw
         fs.unlinkSync(out);
       } catch {}
       if (err.code === "JVAULT_VERIFY_FAILED") throw err;
-      throw portableError("JVAULT_VERIFY_FAILED", `Weryfikacja kapsuły nie powiodła się (${err.code || "błąd"}).`);
+      throw portableError("JVAULT_VERIFY_FAILED", `Weryfikacja kapsuły nie powiodła się (${err.code || safeErrorWithoutSecret(err, password)}).`);
     }
     return {
       ok: true,

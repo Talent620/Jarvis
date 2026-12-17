@@ -70,7 +70,7 @@ const GROUP_TOOLS: Record<string, string[]> = {
   ],
   info: ["get_weather", "get_news", "get_markets", "local_research_agent", "operator_research_report"],
   coding: [
-    "autopilot_run", "autopilot_status", "autopilot_decide", "autopilot_rollback",
+    "forge_capture_fix", "autopilot_run", "autopilot_status", "autopilot_decide", "autopilot_rollback",
     "system_workspace_status", "system_files_list", "system_files_read", "system_database_read",
     "system_files_write", "system_git", "system_terminal", "system_docker",
     "system_http_request", "system_browser_open", "system_browser_read_public", "system_generate_tool",
@@ -166,6 +166,10 @@ function hasKeywordPrefix(q: string, kw: string): boolean {
     const before = pos > 0 ? q.charAt(pos - 1) : " ";
     if (!PL_WORD_CHAR.test(before)) {
       if (kw === "sens" && pos >= 4 && q.slice(pos - 4, pos) === "bez ") {
+        pos = q.indexOf(kw, pos + 1);
+        continue;
+      }
+      if (kw === "termin" && q.slice(pos, pos + 8) === "terminal") {
         pos = q.indexOf(kw, pos + 1);
         continue;
       }
@@ -292,6 +296,15 @@ export function selectToolsForLocalWindow(
  * - Zwykła rozmowa / powitanie bez słów akcji -> [] (0 narzutu tokenów i 0 opóźnień na Colabie).
  * - Komenda zadaniowa / systemowa / głosowa -> dopasowane grupy domenowe + MCP + rdzeń, maks. 64 funkcje.
  */
+const COLAB_PRIORITY_TOOLS: readonly string[] = [
+  "voice_confirm_popup",
+  "dual_cortex_execute",
+  "antigravity_k53_run",
+  "system_terminal",
+  "add_task",
+  "gmail_send",
+];
+
 export function selectToolsForColabGpu(
   query: string,
   defs: ToolDef[],
@@ -299,7 +312,19 @@ export function selectToolsForColabGpu(
   maxTools = 64,
 ): ToolDef[] {
   const cap = Math.max(1, Math.min(64, Math.floor(maxTools)));
-  return selectToolsForLocalWindow(query, defs, 16384, systemChars).slice(0, cap);
+  const matched = selectToolsForLocalWindow(query, defs, 16384, systemChars);
+  if (matched.length <= cap) return matched;
+  const qLower = (query || "").toLowerCase();
+  const qMatched = matched.filter((d) => {
+    if (COLAB_PRIORITY_TOOLS.indexOf(d.name) < 0) return false;
+    // Priorytet tylko gdy narzędzie jest częścią aktywnej intencji zapytania
+    if (d.name === "add_task" || d.name === "gmail_send") return true;
+    return qLower.length > 0;
+  });
+  if (qMatched.length === 0) return matched.slice(0, cap);
+  const seen = new Set<string>(qMatched.map((d) => d.name));
+  const rest = matched.filter((d) => !seen.has(d.name));
+  return [...qMatched, ...rest].slice(0, cap);
 }
 
 /**

@@ -1,8 +1,11 @@
+import { captureContextSnapshot, type ContextSnapshot } from "./contextSnapshotBuffer";
+
 export type LocalToolCommand =
   | { name: "add_task"; input: { title: string } }
   | { name: "add_note"; input: { text: string } }
   | { name: "send_sms"; input: { number: string; body: string } }
-  | { name: "make_call"; input: { number: string } };
+  | { name: "make_call"; input: { number: string } }
+  | { name: "forge_capture_fix"; input: { description: string; snapshot: ContextSnapshot } };
 
 function normalizeDirectPhone(raw: string): string {
   const cleaned = raw.replace(/[^\d+]/g, "").replace(/(?!^)\+/g, "");
@@ -12,6 +15,20 @@ function normalizeDirectPhone(raw: string): string {
 
 /** Explicit local commands (0 ms without waiting for LLM; still routed through runTool consent + audit). */
 export function parseLocalToolCommand(text: string): LocalToolCommand | null {
+  const fixMatch =
+    /^\s*(?:\/fix\b[:\s-]*|(?:jarvis[, ]+)?(?:zapisz(?:\s+w|\s+do)?\s+do\s+poprawy|zapisz\s+do\s+poprawy|do\s+poprawy)\s*[:\s-]+)([^]+?)\s*$/i.exec(
+      text,
+    );
+  if (fixMatch && fixMatch[1].trim() && fixMatch[1].length <= 4000) {
+    return {
+      name: "forge_capture_fix",
+      input: {
+        description: fixMatch[1].trim(),
+        snapshot: captureContextSnapshot(),
+      },
+    };
+  }
+
   const match = /^\s*(?:Jarvis[, ]+)?dodaj\s+(zadanie|notatk[ęe])\s*:\s*([^]+?)\s*$/i.exec(text);
   if (match && match[2].trim() && match[2].length <= 4000) {
     return match[1].toLowerCase() === "zadanie"
