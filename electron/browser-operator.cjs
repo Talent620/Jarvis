@@ -377,6 +377,38 @@ app.on("window-all-closed", (e) => e.preventDefault());
     return { ok: raw.status >= 200 && raw.status < 400, path: fullPath, bytes: raw.text.length, status: raw.status };
   }
 
+  /** Wizualna nakładka kursora w trybie Live Showcase bez naruszania ochrony domen ani prompt injection. */
+  async ghostCursorStep(tabId, { label = "Krok JARVIS", x = 180, y = 140, durationMs = 700 } = {}) {
+    const step = {
+      label: String(label).slice(0, 120),
+      x: Math.max(0, Number(x) || 0),
+      y: Math.max(0, Number(y) || 0),
+      durationMs: Math.min(3000, Math.max(100, Number(durationMs) || 700)),
+      ts: new Date().toISOString(),
+    };
+    if (tabId && this.tabs.has(tabId)) {
+      const { page } = this._getPage(tabId);
+      await page.evaluate((st) => {
+        try {
+          let el = document.getElementById("jarvis-ghost-cursor");
+          if (!el) {
+            el = document.createElement("div");
+            el.id = "jarvis-ghost-cursor";
+            el.style.cssText =
+              "position:fixed;z-index:2147483647;pointer-events:none;padding:4px 8px;border-radius:999px;background:#0ea5e9;color:#fff;font:600 12px/1.2 sans-serif;box-shadow:0 4px 12px rgba(0,0,0,.35);transition:transform 0.25s ease;";
+            document.body.appendChild(el);
+          }
+          el.textContent = "⌖ " + st.label;
+          el.style.left = st.x + "px";
+          el.style.top = st.y + "px";
+        } catch {
+          /* ignoruj w stronach bez body */
+        }
+      }, step);
+    }
+    return { ok: true, step };
+  }
+
   async shutdown() {
     if (this.app) {
       await this.app.close().catch(() => {});
@@ -414,6 +446,7 @@ async function handleBrowserOpCommand(payload = {}) {
   if (action === "captureScreenshot") return await op.captureScreenshot(payload.tabId);
   if (action === "getDiagnostics") return await op.getDiagnostics(payload.tabId);
   if (action === "downloadResource") return await op.downloadResource(payload.tabId, payload.url);
+  if (action === "ghostCursorStep") return await op.ghostCursorStep(payload.tabId, payload);
   if (action === "shutdown") return await op.shutdown();
   return { ok: false, error: `Nieznana akcja Browser Operator: ${action}` };
 }

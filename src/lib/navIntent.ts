@@ -62,6 +62,7 @@ export const SCREENS: ScreenDef[] = [
   { id: "goalStatus", label: "Centrum Autonomii — Cele i Misje", aliases: ["autonomia", "centrum autonomii", "cele jarvisa", "aktywne cele", "status celów", "misje w tle"] },
   { id: "missionControl", label: "Mission Control — Self-Dev & Watchdog", aliases: ["mission control", "samorozwój", "self-dev", "boot watchdog", "worktree", "rollback wydania"] },
   { id: "portableProfile", label: "Portable Profile Center (USB & Cloud)", aliases: ["portable profile", "profil usb", "pendrive", "asymilacja hosta", "jvault", "backup google drive"] },
+  { id: "showcase", label: "Live Showcase & QR Challenge", aliases: ["showcase", "live showcase", "pokaz na żywo", "pokaz na zywo", "qr challenge", "reality chain"] },
   { id: "admin", label: "Administrator", aliases: ["administrator", "panel admina", "licencje"] },
 ];
 

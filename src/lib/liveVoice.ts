@@ -228,6 +228,8 @@ export const LIVE_VOICE_DESKTOP_TOOLS: ReadonlySet<string> = new Set([
   "operator_full_unlock",
   "operator_showcase_demo",
   "operator_omni_invoke",
+  "showcase_start",
+  "cloud_backup_gdrive",
   "desktop_hotkey",
   "desktop_type",
   "desktop_click",

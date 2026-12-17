@@ -438,6 +438,16 @@ export default function CommandRail({
           {!collapsed && <span className="cmd-rail-label">Profil USB</span>}
         </button>
 
+        <button
+          type="button"
+          className={`cmd-rail-item${activeScreen === "showcase" ? " on" : ""}`}
+          onClick={() => onOpenScreen("showcase")}
+          title="Live Showcase Mode — 4-aktowy Reality Chain & QR Challenge (R4)"
+        >
+          <Sparkles size={17} strokeWidth={1.85} aria-hidden="true" />
+          {!collapsed && <span className="cmd-rail-label">Live Showcase</span>}
+        </button>
+
         {!collapsed && <div className="cmd-rail-sec">BIZNES &amp; KREACJA</div>}
 
         <button

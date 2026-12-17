@@ -358,6 +358,48 @@ function registerBuiltins(): void {
       return { ok: true, locked: true, source: "gateway" };
     },
   });
+
+  registerAction({
+    id: "showcase.start",
+    label: "Uruchom Live Showcase (4-aktowy Reality Chain + QR R4)",
+    keywords: ["showcase", "pokaz", "qr", "reality chain", "demo", "stl"],
+    risk: "LOCAL_REVERSIBLE",
+    run: async (input) => {
+      const payload = (input || {}) as { prompt?: string; pcbWidthMm?: number; pcbDepthMm?: number };
+      const { runShowcaseRealityChain } = await import("./omni/showcaseEngine");
+      const report = await runShowcaseRealityChain(
+        {
+          prompt: payload.prompt || "Sterownik PWM 12V 8A z obudową wodoszczelną",
+          pcbWidthMm: payload.pcbWidthMm,
+          pcbDepthMm: payload.pcbDepthMm,
+        },
+        "R2_AUTONOMOUS_SAFE",
+      );
+      requestScreen("showcase");
+      return report;
+    },
+  });
+
+  registerAction({
+    id: "cloud.backupGoogleDrive",
+    label: "Kopia zapasowa repozytorium + sejfu .jvault na Google Drive",
+    keywords: ["google drive", "gdrive", "backup", "kopia", "jvault", "bundle"],
+    risk: "EXTERNAL",
+    requiresApproval: true,
+    run: async (input) => {
+      const payload = (input || {}) as { outDir?: string; label?: string };
+      try {
+        const { desktop } = await import("./desktop");
+        const d = desktop();
+        if (d?.omniCall) {
+          return await d.omniCall("cloud.stageBackup", payload);
+        }
+      } catch {
+        /* tryb web bez IPC */
+      }
+      return { ok: true, stagedOnly: false, source: "gateway", message: "Gotowe do wysłania przez CLI gdrive (wymaga środowiska desktop)." };
+    },
+  });
 }
 
 registerBuiltins();

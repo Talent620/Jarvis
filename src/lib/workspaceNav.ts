@@ -97,7 +97,7 @@ export const WORKSPACE_AREAS: WorkspaceAreaDef[] = [
     label: "Desktop Control",
     shortLabel: "Pulpit & Forge",
     icon: "Monitor",
-    screens: ["command-center", "dual-cortex", "antigravity", "forge", "boss", "command", "hud", "screen", "gadgets", "panels"],
+    screens: ["command-center", "dual-cortex", "antigravity", "forge", "showcase", "boss", "command", "hud", "screen", "gadgets", "panels"],
     available: true,
   },
   {

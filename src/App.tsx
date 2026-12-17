@@ -124,6 +124,7 @@ const IotAndPrintWorkspace = lazy(() => import("./components/IotAndPrintWorkspac
 const WorldBrainWorkspace = lazy(() => import("./components/WorldBrainWorkspace"));
 const MissionControlWorkspace = lazy(() => import("./components/MissionControlWorkspace"));
 const PortableProfileCenter = lazy(() => import("./components/PortableProfileCenter"));
+const ShowcaseWorkspace = lazy(() => import("./components/ShowcaseWorkspace"));
 const MailCompose = lazy(() => import("./components/MailCompose"));
 const FAQ = lazy(() => import("./components/FAQ"));
 const WebStudio = lazy(() => import("./components/WebStudio"));
@@ -420,6 +421,7 @@ export default function App() {
   const showWorldBrain = route.screen === "worldBrain"; const setShowWorldBrain = screenSetter("worldBrain");
   const showMissionControl = route.screen === "missionControl"; const setShowMissionControl = screenSetter("missionControl");
   const showPortableProfile = route.screen === "portableProfile"; const setShowPortableProfile = screenSetter("portableProfile");
+  const showShowcase = route.screen === "showcase"; const setShowShowcase = screenSetter("showcase");
   const [mailPreset, setMailPreset] = useState<{ to: string; subject: string; body: string } | null>(null);
   const [avatarMode, setAvatarMode] = useState<"orb" | "hologram">(() => {
     try { return localStorage.getItem("jarvis.avatar.mode") === "hologram" ? "hologram" : "orb"; } catch { return "orb"; }
@@ -664,6 +666,7 @@ export default function App() {
       open("goalStatus", "Cele (autonomia)", "🎯", "cele postep autonomia zatrzymaj wznow anuluj trwaly cel status"),
       open("missionControl", "Mission Control — Self-Dev & Watchdog", "🛡", "mission control selfdev watchdog worktree rollback"),
       open("portableProfile", "Portable Profile Center (USB & Cloud)", "💾", "portable profile usb pendrive asymilacja hosta jvault backup google drive"),
+      open("showcase", "Live Showcase — 4-Aktowy Pokaz i QR R4", "✨", "showcase pokaz na zywo qr challenge reality chain stl"),
       open("forge", "Jarvis Forge — autonomiczne programowanie", "⚒", "forge kod programowanie agent repo testy debug naprawa git"),
       open("antigravity", "Antigravity K53 — agent + sterowanie laptopem", "🤖", "antigravity agy k53 asus qemu sterowanie laptopem mcp"),
       open("dual-cortex", "Dual-Cortex — Sterowanie Ubuntu + Telefonem", "📡", "dual cortex ubuntu android wayland at-spi2 pipewire sluchawki bluetooth whatsapp handoff"),
@@ -711,7 +714,7 @@ export default function App() {
           "flow", "soul", "update", "studio", "guardian", "mind", "memory", "profile", "tasks",
           "journal", "web", "money", "bargain", "whereToBuy", "shoppingList", "translator", "transcribe",
           "cards", "content", "ads", "hud", "status", "cloud-control", "command-center", "recall", "data",
-          "wheretobuy", "shoppinglist", "helpfaq", "worldBrain", "missionControl", "portableProfile",
+          "wheretobuy", "shoppinglist", "helpfaq", "worldBrain", "missionControl", "portableProfile", "showcase",
         ]);
         const extra: CommandItem[] = [];
         for (const a of listActions()) {
@@ -4471,6 +4474,11 @@ export default function App() {
       {showPortableProfile && (
         <ScreenBoundary name="Portable Profile Center" onBack={() => setShowPortableProfile(false)}>
           <PortableProfileCenter onClose={() => setShowPortableProfile(false)} />
+        </ScreenBoundary>
+      )}
+      {showShowcase && (
+        <ScreenBoundary name="Live Showcase Mode" onBack={() => setShowShowcase(false)}>
+          <ShowcaseWorkspace onClose={() => setShowShowcase(false)} />
         </ScreenBoundary>
       )}
       {showFinance && (

@@ -32,6 +32,7 @@ import { loadProtectedKernelPaths, assertSelfDevPathsAllowed } from "./selfdev/p
 import { createMissionControl } from "./selfdev/missionControl.mjs";
 import { createMissionWorktree, repairMovedWorktrees, listManagedWorktrees } from "./selfdev/worktreeManager.mjs";
 import { runFastStartAssimilation, runBackgroundDiscovery, listKnownHosts } from "./host/hostAssimilation.mjs";
+import { createQrShowcaseBridge } from "./showcase/qrBridge.mjs";
 
 const START_TIME = Date.now();
 
@@ -70,6 +71,7 @@ export async function createOmniService({
   const scars = createExperienceMemory(db);
   const kv = createKnowledgeVault(db);
   const missionControl = createMissionControl({ root });
+  let qrBridge = null;
 
   await graph.init();
   await scars.init();
@@ -126,6 +128,14 @@ export async function createOmniService({
   async function shutdown() {
     if (closed) return { ok: true, alreadyClosed: true };
     closed = true;
+    if (qrBridge) {
+      try {
+        await qrBridge.stop();
+      } catch {
+        /* ignoruj */
+      }
+      qrBridge = null;
+    }
     if (hbTimer) clearInterval(hbTimer);
     if (unplugGuard) unplugGuard.stop();
     await closeAllDbs();
@@ -311,6 +321,22 @@ export async function createOmniService({
         return runBackgroundDiscovery({ root, hostId: params.hostId || process.env.JARVIS_HOST_ID, checkOllama: params.checkOllama !== false });
       case "host.listKnown":
         return listKnownHosts(root);
+
+      // Live Showcase & QR Guest Bridge (P8)
+      case "showcase.createSession": {
+        if (!qrBridge) qrBridge = createQrShowcaseBridge();
+        const started = await qrBridge.start();
+        const session = qrBridge.createSession({ label: params.label || "Live Showcase JARVIS" });
+        session.url = `http://${started.host}:${started.port}/?token=${session.guestToken}`;
+        return { host: started.host, port: started.port, session };
+      }
+      case "showcase.status":
+        return qrBridge ? qrBridge.getStatus() : { running: false, session: null, usedNoncesCount: 0, auditCount: 0 };
+      case "showcase.audit":
+        return qrBridge ? qrBridge.getAudit() : [];
+      case "showcase.stop":
+        if (!qrBridge) return { ok: true, alreadyStopped: true };
+        return qrBridge.stop();
 
       default: {
         const err = new Error(`Nieznana metoda Omni Service: ${method}`);
