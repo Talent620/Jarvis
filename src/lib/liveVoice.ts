@@ -16,6 +16,7 @@ import { micAudioConstraints } from "./mic";
 import { coolDownKey } from "./keys";
 import { clearTurnTaint, isTurnTaintedForTool } from "./permissions";
 import { recordGeminiRateLimit } from "./globalCostLedger";
+import { sanitizeBotPhrases } from "./omni/humanCore";
 
 export type LiveEngine = "jarvis-live" | "gemini" | "loop";
 export type LiveEnginePreference = "auto" | LiveEngine;
@@ -98,13 +99,14 @@ export type LiveState = "connecting" | "listening" | "speaking" | "closed" | "er
 // (tool_code, print(default_api.…)) zamiast mówić — to NIE jest tekst dla użytkownika.
 // Wycinamy takie fragmenty z napisów, by nie pokazywać surowego „kodu" na ekranie.
 export function cleanLiveText(t: string): string {
-  return (t || "")
+  const stripped = (t || "")
     .replace(/```(?:tool_code|python|json|tool_outputs?)?[\s\S]*?```/gi, "") // bloki kodu/narzędzi
     .replace(/^\s*tool_(code|outputs?)\b.*$/gim, "") // linie zaczynające się od tool_code/tool_outputs
     .replace(/\bprint\s*\(\s*default_api\.[\s\S]*?\)\s*/gi, "") // print(default_api.foo(...))
     .replace(/\bdefault_api\.\w+\s*\([^)]*\)/gi, "") // gołe wywołania default_api.foo(...)
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+  return sanitizeBotPhrases(stripped);
 }
 
 // Zamień kod/treść zamknięcia WebSocketu na zrozumiałą przyczynę.
