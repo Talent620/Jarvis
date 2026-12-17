@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
-import { PanelBottom, PanelLeft, PanelRight, X } from "lucide-react";
+import { HelpCircle, PanelBottom, PanelLeft, PanelRight, X } from "lucide-react";
 import { usePaneSizes, type PaneSizesState } from "../../lib/workspaceState";
 import ResizablePane from "./ResizablePane";
 
@@ -19,6 +19,7 @@ export interface WorkspaceLayoutProps {
   bottomLabel?: string;
   defaultPanes?: Partial<PaneSizesState>;
   onClose?: () => void;
+  onOpenHelp?: (moduleId: string) => void;
   children: ReactNode;
 }
 
@@ -43,6 +44,7 @@ export default function WorkspaceLayout({
   bottomLabel = "Konsola i walidacja",
   defaultPanes,
   onClose,
+  onOpenHelp,
   children,
 }: WorkspaceLayoutProps) {
   const { panes, setPaneSize, togglePaneCollapsed } = usePaneSizes(moduleId, defaultPanes);
@@ -120,6 +122,21 @@ export default function WorkspaceLayout({
               <span>{bottomLabel}</span>
             </button>
           )}
+          <button
+            type="button"
+            className="ows-tool-btn"
+            onClick={() => {
+              if (onOpenHelp) onOpenHelp(moduleId);
+              else if (typeof window !== "undefined") {
+                window.dispatchEvent(new CustomEvent("jarvis:open-module-help", { detail: { moduleId } }));
+              }
+            }}
+            title="Jak używać tego modułu?"
+            aria-label="Jak używać?"
+          >
+            <HelpCircle size={15} />
+            <span>Jak używać?</span>
+          </button>
           {onClose && (
             <button
               type="button"

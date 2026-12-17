@@ -8,6 +8,7 @@ import "./styles/tokens.css";
 import "./styles/index.css";
 import "./styles/tacticalStudio.css";
 import "./styles/sovereignNexus.css";
+import "./styles/adaptiveCommandCenter.css";
 import { initPlugins } from "./plugins";
 import { initDynamicCapabilities } from "./lib/tools";
 import { installSecretsVault } from "./lib/secretsVault";

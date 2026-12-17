@@ -5,7 +5,7 @@ import { getActiveGoalIds, stopAllGoals } from "./lib/goalControl";
 import { isStopCommand } from "./lib/controlCommand";
 import { parseLocalToolCommand } from "./lib/localToolCommands";
 import { runTool } from "./lib/tools";
-import { Bell, Download, EyeOff, LayoutGrid, Orbit, PanelRight, Phone, Plus, Settings, ShieldCheck, Square } from "lucide-react";
+import { Bell, ChevronLeft, ChevronRight, Columns3, Download, EyeOff, HelpCircle, LayoutGrid, Orbit, PanelBottom, PanelRight, Phone, Plus, Settings, ShieldCheck, Sliders, Square } from "lucide-react";
 import { applyInterfaceCommand } from "./lib/interfaceMode";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { lazyWithRetry } from "./lib/faultShield";
@@ -190,7 +190,30 @@ import ScreenBoundary from "./components/ScreenBoundary";
 import PromptModal from "./components/PromptModal";
 import WorkspaceBreadcrumbs from "./components/workspace/WorkspaceBreadcrumbs";
 import WorkspaceStatusBar from "./components/workspace/WorkspaceStatusBar";
-import ZeroCostTelemetryRibbon from "./components/workspace/ZeroCostTelemetryRibbon";
+import ResizeSplitter from "./components/workspace/ResizeSplitter";
+import ExecutionPipelineBar from "./components/workspace/ExecutionPipelineBar";
+import ContextInspectorPanel from "./components/workspace/ContextInspectorPanel";
+import BottomWorkbenchDrawer from "./components/workspace/BottomWorkbenchDrawer";
+import ModuleHelpDrawer from "./components/workspace/ModuleHelpDrawer";
+import {
+  LAYOUT_LIMITS,
+  LAYOUT_PRESETS,
+  QUICK_ACTION_CATALOG,
+  applyLayoutPreset,
+  recordRecentUiAction,
+  setBottomPanelHeight,
+  setBottomPanelOpen,
+  setLeftMenuMode,
+  setLeftMenuWidth,
+  setRightPanelOpen,
+  setRightPanelTab,
+  setRightPanelWidth,
+  setSplitEnabled,
+  toggleFocusPreset,
+  useAdaptiveLayout,
+  type LayoutPresetId,
+} from "./lib/adaptiveLayout";
+import { screenLabel } from "./lib/workspaceNav";
 import { listActions } from "./lib/capabilityGateway";
 import { setContextSnapshotMeta } from "./lib/contextSnapshotBuffer";
 import {
@@ -448,16 +471,18 @@ export default function App() {
     setAvatarMode(mode);
     try { localStorage.setItem("jarvis.avatar.mode", mode); } catch { /* ignore */ }
   }, []);
-  const [railCollapsed, setRailCollapsed] = useState(() => {
-    try {
-      const saved = localStorage.getItem("jarvis.rail.collapsed");
-      if (saved === "1") return true;
-      if (saved === "0") return false;
-      return typeof window !== "undefined" && window.innerWidth >= 1120 && window.innerWidth < 1440;
-    } catch {
-      return false;
-    }
-  });
+  const layout = useAdaptiveLayout();
+  const railCollapsed = layout.leftMode === "icons";
+  const [helpModuleId, setHelpModuleId] = useState<string | null>(null);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onHelpEvt = (e: Event) => {
+      const detail = (e as CustomEvent<{ moduleId?: string }>).detail;
+      setHelpModuleId(detail?.moduleId || route.screen || "chat");
+    };
+    window.addEventListener("jarvis:open-module-help", onHelpEvt);
+    return () => window.removeEventListener("jarvis:open-module-help", onHelpEvt);
+  }, [route.screen]);
   useEffect(() => {
     if (typeof window === "undefined" || typeof document === "undefined") return;
     const syncShellClasses = () => {
@@ -469,13 +494,6 @@ export default function App() {
     syncShellClasses();
     const onResize = () => {
       syncShellClasses();
-      try {
-        if (localStorage.getItem("jarvis.rail.collapsed") === null && window.innerWidth >= 1120) {
-          setRailCollapsed(window.innerWidth < 1440);
-        }
-      } catch {
-        /* ignore */
-      }
     };
     window.addEventListener("resize", onResize);
     return () => {
@@ -507,8 +525,13 @@ export default function App() {
       if (rafId && typeof cancelAnimationFrame === "function") cancelAnimationFrame(rafId);
     };
   }, [route.screen]);
-  const [splitOpen, setSplitOpen] = useState(false);
-  const [splitTab, setSplitTab] = useState<SplitTab>("galaxy");
+  const splitOpen = layout.split.enabled;
+  const setSplitOpen = useCallback((nextOrUpdater: boolean | ((prev: boolean) => boolean)) => {
+    const cur = layout.split.enabled;
+    const next = typeof nextOrUpdater === "function" ? nextOrUpdater(cur) : nextOrUpdater;
+    setSplitEnabled(next);
+  }, [layout.split.enabled]);
+  const [splitTab, setSplitTab] = useState<SplitTab>("tasks");
   const [simpleUiMode, setSimpleUiMode] = useState(() => {
     try { return localStorage.getItem("jarvis.ui.expert") !== "1"; } catch { return true; }
   });
@@ -529,12 +552,8 @@ export default function App() {
     };
   }, []);
   const toggleRailCollapsed = useCallback(() => {
-    setRailCollapsed((prev) => {
-      const next = !prev;
-      try { localStorage.setItem("jarvis.rail.collapsed", next ? "1" : "0"); } catch { /* ignore */ }
-      return next;
-    });
-  }, []);
+    setLeftMenuMode(layout.leftMode === "icons" ? "expanded" : "icons");
+  }, [layout.leftMode]);
   const toggleSimpleUiMode = useCallback(() => {
     setSimpleUiMode((prev) => {
       const next = !prev;
@@ -558,18 +577,17 @@ export default function App() {
       return;
     }
     if (!targetTab) {
-      setSplitOpen((v) => !v);
+      setSplitEnabled(!splitOpen);
       return;
     }
-    setSplitTab((curTab) => {
-      if (splitOpen && curTab === targetTab) {
-        setSplitOpen(false);
-        return curTab;
-      }
-      setSplitOpen(true);
-      return targetTab;
-    });
-  }, [openScreen, splitOpen]);
+    const firstMod = layout.split.panes[0]?.module;
+    if (splitOpen && firstMod === targetTab) {
+      setSplitEnabled(false);
+      return;
+    }
+    setSplitTab(targetTab);
+    setSplitEnabled(true, targetTab);
+  }, [openScreen, splitOpen, layout.split.panes]);
   const [availableUpdate, setAvailableUpdate] = useState<UpdateInfo | null>(null);
   const [showCmd, setShowCmd] = useState(false);
   const showRecall = route.screen === "recall"; const setShowRecall = screenSetter("recall");
@@ -588,7 +606,7 @@ export default function App() {
     setVoiceUnavailableHandler((info) => setVoiceIssue(info));
     return () => setVoiceUnavailableHandler(null);
   }, []);
-  // Skróty globalne: ⌘K / Ctrl+K (polecenia), Ctrl+B (pasek dowodzenia), Ctrl+\ (Split-View).
+  // Skróty globalne: Ctrl+K, Ctrl+B, Ctrl+Shift+B, Ctrl+\, Ctrl+Shift+I, Ctrl+J, Alt+Z, Alt+1..6, F1.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && (e.key === "k" || e.key === "K")) {
@@ -597,7 +615,12 @@ export default function App() {
         return;
       }
       const tag = (e.target as HTMLElement | null)?.tagName || "";
-      const typing = tag === "INPUT" || tag === "TEXTAREA" || (e.target as HTMLElement | null)?.isContentEditable;
+      const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (e.target as HTMLElement | null)?.isContentEditable;
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === "b" || e.key === "B")) {
+        e.preventDefault();
+        setLeftMenuMode(layout.leftMode === "hidden" ? "expanded" : "hidden");
+        return;
+      }
       if (!typing && (e.metaKey || e.ctrlKey) && (e.key === "b" || e.key === "B")) {
         e.preventDefault();
         toggleRailCollapsed();
@@ -606,11 +629,48 @@ export default function App() {
       if ((e.metaKey || e.ctrlKey) && e.key === "\\") {
         e.preventDefault();
         setSplitOpen((v) => !v);
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === "i" || e.key === "I")) {
+        e.preventDefault();
+        setRightPanelOpen(!layout.rightOpen);
+        return;
+      }
+      if (!typing && (e.metaKey || e.ctrlKey) && (e.key === "j" || e.key === "J")) {
+        e.preventDefault();
+        setBottomPanelOpen(!layout.bottomOpen);
+        return;
+      }
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        if (e.key === "z" || e.key === "Z") {
+          e.preventDefault();
+          const res = toggleFocusPreset();
+          toast(`Układ: ${LAYOUT_PRESETS.find((p) => p.id === res.preset)?.shortLabel || "Custom"}`);
+          return;
+        }
+        const presetMap: Record<string, LayoutPresetId> = {
+          "1": "focus",
+          "2": "standard",
+          "3": "operator",
+          "4": "mission",
+          "5": "research",
+          "6": "developer",
+        };
+        if (presetMap[e.key]) {
+          e.preventDefault();
+          applyLayoutPreset(presetMap[e.key]);
+          toast(`Układ: ${LAYOUT_PRESETS.find((p) => p.id === presetMap[e.key])?.shortLabel || presetMap[e.key]}`);
+          return;
+        }
+      }
+      if (e.key === "F1" || (!typing && e.shiftKey && e.key === "?")) {
+        e.preventDefault();
+        setHelpModuleId(route.screen || "chat");
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [toggleRailCollapsed]);
+  }, [toggleRailCollapsed, setSplitOpen, layout.leftMode, layout.rightOpen, layout.bottomOpen, route.screen]);
   // 🩺 Watchdog Szefa (self-heal + alerty) — logika w useWatchdog (wydzielona z App.tsx).
   useWatchdog(() => setShowGuardian(true));
   const [online, setOnline] = useState(typeof navigator === "undefined" ? true : navigator.onLine);
@@ -650,7 +710,21 @@ export default function App() {
 
   useEffect(() => {
     setContextSnapshotMeta({ activeView: route.screen || "chat" });
-  }, [route.screen]);
+    if (route.screen) {
+      recordRecentUiAction(screenLabel(route.screen), "screen", route.screen);
+      if (layout.prefs.autoContextRightPanel && layout.rightOpen && !layout.rightPinned) {
+        if (route.screen === "forge" || route.screen === "browserOperator" || route.screen === "hud") {
+          setRightPanelTab("desktop");
+        } else if (route.screen === "guardian" || route.screen === "command-center") {
+          setRightPanelTab("diagnostics");
+        } else if (route.screen === "goalStatus" || route.screen === "agentWorkspace") {
+          setRightPanelTab("plan");
+        } else if (route.screen === "tasks" || route.screen === "projects") {
+          setRightPanelTab("tasks");
+        }
+      }
+    }
+  }, [route.screen, layout.prefs.autoContextRightPanel, layout.rightOpen, layout.rightPinned]);
 
   // 🎯 Jeden Jarvis: czat/głos otwiera dowolny moduł (narzędzie open_screen → navIntent). Subskrypcja
   // raz przy montażu (settery useState są stabilne). Nieinwazyjne — nie rusza dotychczasowych ścieżek.
@@ -731,6 +805,16 @@ export default function App() {
       act("forge-shadow-review", "Jarvis Forge — Przegląd kwarantanny Shadow Mode (5/5)", "🛡", "shadow mode kwarantanna 5/5 capability gaps luki forge"),
       act("tactical-density-toggle", "Przełącz gęstość: Compact Tactical / Expanded Studio", "◫", "gestosc compact tactical expanded studio layout"),
       act("tactical-zen-toggle", "Przełącz tryb Zen Stage", "⊡", "zen stage skupienie widok"),
+      act("layout-focus", "Układ przestrzeni: Focus (Alt+1)", "🎯", "uklad focus czysty pelny ekran"),
+      act("layout-standard", "Układ przestrzeni: Standard (Alt+2)", "◫", "uklad standard domyslny"),
+      act("layout-operator", "Układ przestrzeni: Operator (Alt+3)", "🖥", "uklad operator desktop narzedzia"),
+      act("layout-mission", "Układ przestrzeni: Mission Control (Alt+4)", "📊", "uklad mission control zadania plan"),
+      act("layout-research", "Układ przestrzeni: Research 3 panele (Alt+5)", "🔎", "uklad research przegladarka 3 panele"),
+      act("layout-developer", "Układ przestrzeni: Developer (Alt+6)", "⌨", "uklad developer logi diagnostyka terminal"),
+      act("toggle-right-inspector", "Pokaż / ukryj Prawy Panel Kontekstowy (Ctrl+Shift+I)", "◨", "prawy panel inspektor plan zadania logi"),
+      act("toggle-bottom-panel", "Pokaż / ukryj Dolny Panel Roboczy (Ctrl+J)", "⬓", "dolny panel aktywnosc logi telemetria"),
+      act("open-personalization", "Personalizacja Przestrzeni Roboczej", "🧭", "personalizacja szerokosc profil uklad menu"),
+      act("open-help", "Jak używać? — Pomoc kontekstowa (F1)", "❓", "pomoc jak uzywac instrukcja skroty"),
       // ⚡ Szybkie startery (biblioteka promptów) — od razu ruszają z robotą.
       ...PRESETS.map((p): CommandItem => ({ id: p.id, title: p.title, icon: p.icon, keywords: p.kw, group: "⚡ Startery", run: () => actionsRef.current[p.id]?.() })),
       // Dodatkowe ekrany z Unified Capability Gateway (bez duplikowania istniejących ID).
@@ -2518,6 +2602,16 @@ export default function App() {
       const next = toggleZenStage();
       toast(next.zenStage ? "Włączono tryb Zen Stage" : "Wyłączono tryb Zen Stage");
     },
+    "layout-focus": () => applyLayoutPreset("focus"),
+    "layout-standard": () => applyLayoutPreset("standard"),
+    "layout-operator": () => applyLayoutPreset("operator"),
+    "layout-mission": () => applyLayoutPreset("mission"),
+    "layout-research": () => applyLayoutPreset("research"),
+    "layout-developer": () => applyLayoutPreset("developer"),
+    "toggle-right-inspector": () => setRightPanelOpen(!layout.rightOpen),
+    "toggle-bottom-panel": () => setBottomPanelOpen(!layout.bottomOpen),
+    "open-personalization": () => dispatch({ type: "open", screen: "settings", ctx: { tab: "interface", anchor: "set-adaptive-ui" } satisfies SettingsRouteContext }),
+    "open-help": () => setHelpModuleId(route.screen || "chat"),
     ...Object.fromEntries(PRESETS.map((p) => [p.id, () => { setShowCmd(false); sendRef.current(p.text); }])),
   };
 
@@ -2539,28 +2633,185 @@ export default function App() {
   return (
     <div className={`app horizon-shell${messages.length ? " chatting" : ""}${settings.interfaceMode === "modern" ? " interface-modern" : ""}${splitOpen ? " has-split" : ""}${railCollapsed ? " rail-collapsed" : ""}`}>
       {booting && <Boot onDone={() => setBooting(false)} />}
-      <CommandRail
-        collapsed={railCollapsed}
-        onToggleCollapse={toggleRailCollapsed}
-        activeScreen={route.screen}
-        splitOpen={splitOpen}
-        splitTab={splitTab}
-        simpleMode={simpleUiMode}
-        onToggleSimpleMode={toggleSimpleUiMode}
-        onToggleSplit={toggleSplit}
-        onFocusChat={() => {
-          dispatch({ type: "close" });
-          setSplitOpen(false);
-        }}
-        onOpenLive={() => openLive("full")}
-        onOpenScreen={(id) => openScreen(id)}
-        onOpenMore={() => setShowMore(true)}
-        onOpenSettings={() => setShowSettings(true)}
-        onOpenGuardian={() => setShowGuardian(true)}
-        onFoveatedInspect={isDesktop() ? () => { void handleFoveatedInspect(); } : undefined}
-        stats={railStats}
-      />
-      <div className="horizon-main">
+      {layout.leftMode !== "hidden" ? (
+        <>
+          <CommandRail
+            collapsed={railCollapsed}
+            onToggleCollapse={toggleRailCollapsed}
+            activeScreen={route.screen}
+            splitOpen={splitOpen}
+            splitTab={splitTab}
+            simpleMode={simpleUiMode}
+            onToggleSimpleMode={toggleSimpleUiMode}
+            onToggleSplit={toggleSplit}
+            onFocusChat={() => {
+              dispatch({ type: "close" });
+              setSplitOpen(false);
+            }}
+            onOpenLive={() => openLive("full")}
+            onOpenScreen={(id) => openScreen(id)}
+            onOpenMore={() => setShowMore(true)}
+            onOpenSettings={() => setShowSettings(true)}
+            onOpenGuardian={() => setShowGuardian(true)}
+            onOpenHelp={(id) => setHelpModuleId(id)}
+            onOpenPersonalization={() =>
+              dispatch({
+                type: "open",
+                screen: "settings",
+                ctx: { tab: "interface", anchor: "set-adaptive-ui" } satisfies SettingsRouteContext,
+              })
+            }
+            onFoveatedInspect={isDesktop() ? () => { void handleFoveatedInspect(); } : undefined}
+            stats={railStats}
+          />
+          {!railCollapsed && (
+            <ResizeSplitter
+              orientation="vertical"
+              label="Zmień szerokość lewego menu nawigacji"
+              currentValue={layout.leftWidth}
+              minValue={LAYOUT_LIMITS.leftMin}
+              maxValue={LAYOUT_LIMITS.leftMax}
+              testId="left-rail-splitter"
+              onDeltaResize={(delta) => setLeftMenuWidth(layout.leftWidth + delta)}
+              onReset={() => setLeftMenuWidth(244, false)}
+            />
+          )}
+        </>
+      ) : (
+        <button
+          type="button"
+          className="acc-edge-reveal is-left"
+          onClick={() => setLeftMenuMode("expanded")}
+          title="Pokaż lewe menu nawigacji (Ctrl+Shift+B)"
+          aria-label="Pokaż lewe menu"
+          data-testid="reveal-left-rail-btn"
+        >
+          <ChevronRight size={14} />
+          <span>Menu</span>
+        </button>
+      )}
+
+      <div className="acc-workspace-col">
+        <div className="acc-cmd-strip" role="toolbar" aria-label="Sterowanie przestrzenią roboczą">
+          <div className="acc-strip-group" aria-label="Presety układu">
+            <span className="acc-strip-kicker">UKŁAD:</span>
+            {LAYOUT_PRESETS.filter((p) => p.id !== "custom").map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className={`acc-preset-pill${layout.preset === p.id ? " is-active" : ""}`}
+                onClick={() => {
+                  applyLayoutPreset(p.id);
+                  toast(`Układ: ${p.shortLabel}`);
+                }}
+                title={`${p.description} (${p.shortcut})`}
+                data-testid={`preset-btn-${p.id}`}
+              >
+                {p.shortLabel}
+              </button>
+            ))}
+            {layout.preset === "custom" && (
+              <span className="acc-preset-pill is-active" data-testid="preset-badge-custom">Custom</span>
+            )}
+          </div>
+
+          <div className="acc-strip-group" aria-label="Panele i pomoc">
+            <button
+              type="button"
+              className={`acc-pill-btn${splitOpen ? " is-active" : ""}`}
+              onClick={() => toggleSplit()}
+              title="Włącz / wyłącz wielopanelowy Split-View (Ctrl+\)"
+              data-testid="strip-split-btn"
+            >
+              <Columns3 size={13} aria-hidden="true" />
+              <span>Split-View</span>
+            </button>
+            <button
+              type="button"
+              className={`acc-pill-btn${layout.rightOpen ? " is-active" : ""}`}
+              onClick={() => setRightPanelOpen(!layout.rightOpen)}
+              title="Pokaż / ukryj Prawy Panel Kontekstowy (Ctrl+Shift+I)"
+              data-testid="strip-right-panel-btn"
+            >
+              <PanelRight size={13} aria-hidden="true" />
+              <span>{layout.rightOpen ? "Ukryj prawy" : "Prawy panel"}</span>
+            </button>
+            <button
+              type="button"
+              className={`acc-pill-btn${layout.bottomOpen ? " is-active" : ""}`}
+              onClick={() => setBottomPanelOpen(!layout.bottomOpen)}
+              title="Pokaż / ukryj Dolny Panel Roboczy (Ctrl+J)"
+              data-testid="strip-bottom-panel-btn"
+            >
+              <PanelBottom size={13} aria-hidden="true" />
+              <span>Dolny panel</span>
+            </button>
+            <button
+              type="button"
+              className="acc-pill-btn"
+              onClick={() =>
+                dispatch({
+                  type: "open",
+                  screen: "settings",
+                  ctx: { tab: "interface", anchor: "set-adaptive-ui" } satisfies SettingsRouteContext,
+                })
+              }
+              title="Personalizacja układu, profili i modułów"
+              data-testid="strip-personalize-btn"
+            >
+              <Sliders size={13} aria-hidden="true" />
+              <span>Personalizacja</span>
+            </button>
+            <button
+              type="button"
+              className="acc-pill-btn"
+              onClick={() => setHelpModuleId(route.screen || "chat")}
+              title="Jak używać narzędzi JARVIS? (F1)"
+              data-testid="strip-help-btn"
+            >
+              <HelpCircle size={13} aria-hidden="true" />
+              <span>Jak używać?</span>
+            </button>
+          </div>
+        </div>
+
+        {layout.prefs.showQuickActionsBar && layout.preset !== "focus" && layout.nav.quickActionIds.length > 0 && (
+          <div className="acc-quick-actions" role="toolbar" aria-label="Pasek szybkich akcji" data-testid="quick-actions-bar">
+            {layout.nav.quickActionIds.map((qaId) => {
+              const qa = QUICK_ACTION_CATALOG.find((x) => x.id === qaId);
+              if (!qa) return null;
+              return (
+                <button
+                  key={qa.id}
+                  type="button"
+                  className="acc-qa-chip"
+                  data-testid={`qa-${qa.id}`}
+                  onClick={() => {
+                    if (qa.kind === "split") toggleSplit(qa.target as SplitTab);
+                    else if (qa.kind === "screen") openScreen(qa.target);
+                    else if (qa.target === "live") openLive("full");
+                    else if (qa.target === "guardian") setShowGuardian(true);
+                    else if (qa.target === "foveated" && isDesktop()) void handleFoveatedInspect();
+                  }}
+                >
+                  {qa.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="acc-stage-row">
+          <div
+            className={`horizon-main${layout.centerMaxWidth === "full" || splitOpen || layout.rightOpen ? " is-fluid" : ""}`}
+            style={
+              splitOpen
+                ? { flex: `${layout.split.mainRatio} 1 0%`, maxWidth: "none", margin: 0 }
+                : layout.centerMaxWidth === "full"
+                  ? undefined
+                  : { maxWidth: `${layout.centerMaxWidth}px` }
+            }
+          >
       {clipColabCode && (
         <div className="colab-clip-banner" role="region" aria-label="Wykryto kod Google Colab w schowku">
           <div>
@@ -3769,6 +4020,16 @@ export default function App() {
         </div>
       )}
 
+      {layout.prefs.showExecutionFlow && (
+        <ExecutionPipelineBar
+          messages={messages}
+          busy={busy}
+          stepText={councilStep || step || undefined}
+          onOpenDiagnostics={() => setRightPanelOpen(true, "diagnostics")}
+          onOpenHelp={() => setHelpModuleId("chat")}
+        />
+      )}
+
       <Conversation
         messages={messages}
         interim={interim}
@@ -4197,6 +4458,8 @@ export default function App() {
             onChangeTab={setSplitTab}
             onClose={() => setSplitOpen(false)}
             onAsk={(prompt) => { void handleSend(prompt); }}
+            onOpenHelp={(id) => setHelpModuleId(id)}
+            onFoveatedInspect={isDesktop() ? () => { void handleFoveatedInspect(); } : undefined}
             onOpenScreen={(id) => {
               if (id === "settings") {
                 dispatch({ type: "open", screen: "settings", ctx: { tab: "voice", anchor: "set-colab" } satisfies SettingsRouteContext });
@@ -4207,6 +4470,69 @@ export default function App() {
           />
         </Suspense>
       )}
+
+      {layout.rightOpen ? (
+        <>
+          <ResizeSplitter
+            orientation="vertical"
+            label="Zmień szerokość prawego panelu kontekstowego"
+            currentValue={layout.rightWidth}
+            minValue={LAYOUT_LIMITS.rightMin}
+            maxValue={LAYOUT_LIMITS.rightMax}
+            testId="right-panel-splitter"
+            onDeltaResize={(delta) => setRightPanelWidth(layout.rightWidth - delta)}
+            onReset={() => setRightPanelWidth(372)}
+          />
+          <ContextInspectorPanel
+            layout={layout}
+            messages={messages}
+            busy={busy}
+            stepText={councilStep || step || undefined}
+            activeScreen={route.screen}
+            onClose={() => setRightPanelOpen(false)}
+            onOpenScreen={(id) => openScreen(id)}
+            onOpenHelp={(id) => setHelpModuleId(id)}
+            onOpenGuardian={() => setShowGuardian(true)}
+            onRunPrompt={(prompt) => { void handleSend(prompt); }}
+            onFoveatedInspect={isDesktop() ? () => { void handleFoveatedInspect(); } : undefined}
+          />
+        </>
+      ) : (
+        <button
+          type="button"
+          className="acc-edge-reveal is-right"
+          onClick={() => setRightPanelOpen(true)}
+          title="Otwórz Prawy Panel Kontekstowy (Ctrl+Shift+I)"
+          aria-label="Otwórz prawy panel"
+          data-testid="reveal-right-panel-btn"
+        >
+          <ChevronLeft size={14} />
+          <span>Inspektor</span>
+        </button>
+      )}
+        </div>
+
+        {layout.bottomOpen && (
+          <>
+            <ResizeSplitter
+              orientation="horizontal"
+              label="Zmień wysokość dolnego panelu roboczego"
+              currentValue={layout.bottomHeight}
+              minValue={LAYOUT_LIMITS.bottomMin}
+              maxValue={LAYOUT_LIMITS.bottomMax}
+              testId="bottom-panel-splitter"
+              onDeltaResize={(delta) => setBottomPanelHeight(layout.bottomHeight - delta)}
+              onReset={() => setBottomPanelHeight(210)}
+            />
+            <BottomWorkbenchDrawer
+              layout={layout}
+              onClose={() => setBottomPanelOpen(false)}
+              onOpenScreen={(id) => openScreen(id)}
+              onRunPrompt={(prompt) => { void handleSend(prompt); }}
+            />
+          </>
+        )}
+      </div>
 
       {/* ⬢ Szef widoczny dopiero po odblokowaniu silnika AI (żeby nie otwierał niedziałającego agenta). */}
       {readinessSnap.isChatUnlocked && <BossFab onOpen={() => setShowBoss(true)} />}
@@ -4747,8 +5073,35 @@ export default function App() {
           onCloseToChat={() => dispatch({ type: "close" })}
         />
       )}
-      {!showForge && <ZeroCostTelemetryRibbon />}
-      <WorkspaceStatusBar activeScreen={route.screen} />
+      <ModuleHelpDrawer
+        open={Boolean(helpModuleId)}
+        moduleId={helpModuleId || "chat"}
+        statusContext={{
+          hasBrain: hasUsableBrain(),
+          isDesktop: isDesktop(),
+          colabOnline: colabStatus.state === "online",
+          gateLocked: !readinessSnap.isChatUnlocked,
+          gateReason: readinessSnap.headline,
+        }}
+        onClose={() => setHelpModuleId(null)}
+        onRunPrompt={(prompt) => {
+          dispatch({ type: "close" });
+          void handleSend(prompt);
+        }}
+        onOpenScreen={(id) => {
+          if (id === "settings:interface") {
+            dispatch({
+              type: "open",
+              screen: "settings",
+              ctx: { tab: "interface", anchor: "set-adaptive-ui" } satisfies SettingsRouteContext,
+            });
+          } else {
+            openScreen(id);
+          }
+        }}
+        onOpenSplit={(tab) => toggleSplit(tab)}
+      />
+      <WorkspaceStatusBar activeScreen={route.screen} onOpenHelp={(id) => setHelpModuleId(id)} />
       <LiveDock />
       <PromptModal />
     </div>

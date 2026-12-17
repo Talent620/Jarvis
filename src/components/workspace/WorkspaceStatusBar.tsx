@@ -1,11 +1,17 @@
 import { useEffect, useState } from "react";
-import { Cpu, Headphones, Layers } from "lucide-react";
+import { Cpu, Headphones, HelpCircle, Layers, PanelBottom, PanelRight } from "lucide-react";
 import { listAutonomousTasks, subscribeAutonomousTasks } from "../../lib/autonomousTasks";
 import { useConversationSessionState } from "../../lib/conversationSession";
 import { describeActiveBrain, getColabStatus } from "../../lib/colabConnect";
 import { getCloudGpuWakePolicy } from "../../lib/modalControl";
 import { store } from "../../lib/store";
 import { anyDirty, isDirty, subscribeWorkspaceState } from "../../lib/workspaceState";
+import {
+  LAYOUT_PRESETS,
+  setBottomPanelOpen,
+  setRightPanelOpen,
+  useAdaptiveLayout,
+} from "../../lib/adaptiveLayout";
 
 function readUiHeapMb(): number | null {
   try {
@@ -33,9 +39,11 @@ function livePhaseLabel(phase: string): string {
 
 export interface WorkspaceStatusBarProps {
   activeScreen: string | null;
+  onOpenHelp?: (moduleId: string) => void;
 }
 
-export default function WorkspaceStatusBar({ activeScreen }: WorkspaceStatusBarProps) {
+export default function WorkspaceStatusBar({ activeScreen, onOpenHelp }: WorkspaceStatusBarProps) {
+  const layout = useAdaptiveLayout();
   const live = useConversationSessionState();
   const [tasks, setTasks] = useState(() => listAutonomousTasks());
   const [heapMb, setHeapMb] = useState<number | null>(() => readUiHeapMb());
@@ -60,6 +68,7 @@ export default function WorkspaceStatusBar({ activeScreen }: WorkspaceStatusBarP
   const dirtyNow = activeScreen ? isDirty(activeScreen) : anyDirty();
   const isOnline = typeof navigator !== "undefined" ? navigator.onLine : true;
   const brainLabel = describeActiveBrain(isOnline, getColabStatus(), store.settings).shortText;
+  const presetName = LAYOUT_PRESETS.find((p) => p.id === layout.preset)?.shortLabel || "Custom";
 
   return (
     <footer className="ows-statusbar" role="status" aria-label="Pasek stanu JARVIS">
@@ -75,9 +84,41 @@ export default function WorkspaceStatusBar({ activeScreen }: WorkspaceStatusBarP
           <Headphones size={12} aria-hidden="true" />
           <span>{live.active ? `Live: ${livePhaseLabel(live.phase)}` : "Tryb: Czat"}</span>
         </span>
+        <span className="ows-sb-sep" aria-hidden="true">·</span>
+        <span className="ows-sb-item">Układ: {presetName}</span>
       </div>
 
       <div className="ows-sb-group">
+        <button
+          type="button"
+          className={`acc-sb-btn${layout.bottomOpen ? " is-on" : ""}`}
+          onClick={() => setBottomPanelOpen(!layout.bottomOpen)}
+          title="Pokaż / ukryj dolny panel (Ctrl+J)"
+        >
+          <PanelBottom size={12} aria-hidden="true" />
+          <span>Dolny panel</span>
+        </button>
+        <button
+          type="button"
+          className={`acc-sb-btn${layout.rightOpen ? " is-on" : ""}`}
+          onClick={() => setRightPanelOpen(!layout.rightOpen)}
+          title="Pokaż / ukryj prawy panel kontekstowy (Ctrl+Shift+I)"
+        >
+          <PanelRight size={12} aria-hidden="true" />
+          <span>Inspektor</span>
+        </button>
+        {onOpenHelp && (
+          <button
+            type="button"
+            className="acc-sb-btn"
+            onClick={() => onOpenHelp(activeScreen || "chat")}
+            title="Jak używać? (F1)"
+          >
+            <HelpCircle size={12} aria-hidden="true" />
+            <span>Pomoc</span>
+          </button>
+        )}
+        <span className="ows-sb-sep" aria-hidden="true">·</span>
         <span className="ows-sb-item">
           <Layers size={12} aria-hidden="true" />
           <span>Zadania w tle: {activeTasks}</span>

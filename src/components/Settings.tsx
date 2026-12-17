@@ -1,4 +1,5 @@
 import InterfaceSwitch from "./InterfaceSwitch";
+import AdaptiveUiPersonalization from "./workspace/AdaptiveUiPersonalization";
 import { lazy, useEffect, useMemo, useRef, useState } from "react";
 import ScreenBoundary from "./ScreenBoundary";
 const UbuntuQrBridgeModal = lazy(() => import("./UbuntuQrBridgeModal"));
@@ -205,6 +206,7 @@ const SETTINGS_INDEX: { label: string; tab: Tab; anchor?: string; keys: string }
   { label: "🎭 Osobowość / charakter", tab: "behavior", anchor: "set-persona", keys: "osobowosc charakter persona ton imie zwracanie" },
   { label: "💸 Automat sprzedaży / leady", tab: "behavior", anchor: "set-sales", keys: "sprzedaz leady prospekting oferty firmy" },
   { label: "🌍 Język interfejsu (PL/EN)", tab: "interface", anchor: "set-language", keys: "jezyk language english polski angielski lang i18n" },
+  { label: "🧭 Personalizacja przestrzeni roboczej (panele, profile, układy)", tab: "interface", anchor: "set-adaptive-ui", keys: "personalizacja uklad panele szerokosc focus operator mission control profile density tekst" },
   { label: "🎨 Motyw / wygląd", tab: "interface", anchor: "set-theme", keys: "motyw kolor wyglad interfejs hud theme" },
   { label: "🔗 Centrum połączeń", tab: "integrations", anchor: "set-connections", keys: "integracje polaczenia google kalendarz mcp salesos poczta ai pamiec sync" },
   { label: "📈 AI Sales OS", tab: "integrations", anchor: "set-salesos", keys: "sales os ai sales sprzedaz crm token klucz polaczenia" },
@@ -3832,6 +3834,7 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
           {/* ============ 🎨 INTERFEJS ============ */}
           {tab === "interface" && (
             <>
+              <AdaptiveUiPersonalization onCloseSettings={onClose} />
               <h3>Wygląd — układ interfejsu</h3>
               <InterfaceSwitch />
               <h3 id="set-language">🌍 {t("settings.language", uiLang)}</h3>

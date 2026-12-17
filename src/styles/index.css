@@ -8778,7 +8778,7 @@ body.ows-shell .cmd-rail {
 body.ows-shell .ows-breadcrumbs {
   position: fixed;
   top: 0;
-  left: var(--oss-rail-w);
+  left: var(--acc-active-rail-w, var(--oss-rail-w));
   right: 0;
   height: 44px;
   z-index: 54;
@@ -8794,7 +8794,7 @@ body.ows-shell .ows-breadcrumbs {
 }
 
 body.ows-shell.ows-rail-collapsed .ows-breadcrumbs {
-  left: var(--oss-rail-w-collapsed);
+  left: var(--acc-active-rail-w, var(--oss-rail-w-collapsed));
 }
 
 .ows-bc-left,
@@ -8883,7 +8883,7 @@ body.ows-shell.ows-rail-collapsed .ows-breadcrumbs {
 body.ows-shell .ows-statusbar {
   position: fixed;
   bottom: 0;
-  left: var(--oss-rail-w);
+  left: var(--acc-active-rail-w, var(--oss-rail-w));
   right: 0;
   height: var(--oss-statusbar-h);
   z-index: 54;
@@ -8899,7 +8899,7 @@ body.ows-shell .ows-statusbar {
 }
 
 body.ows-shell.ows-rail-collapsed .ows-statusbar {
-  left: var(--oss-rail-w-collapsed);
+  left: var(--acc-active-rail-w, var(--oss-rail-w-collapsed));
 }
 
 .ows-sb-group {
@@ -8935,7 +8935,7 @@ body.ows-shell.ows-rail-collapsed .ows-statusbar {
 body.ows-shell .sheet:not(.live):not(.hud):not([data-dialog="true"]),
 body.ows-shell .ows-embedded-workspace {
   position: fixed;
-  left: var(--oss-rail-w);
+  left: var(--acc-active-rail-w, var(--oss-rail-w));
   right: 0;
   top: 44px;
   bottom: var(--oss-statusbar-h);
@@ -8951,7 +8951,7 @@ body.ows-shell .ows-embedded-workspace {
 
 body.ows-shell.ows-rail-collapsed .sheet:not(.live):not(.hud):not([data-dialog="true"]),
 body.ows-shell.ows-rail-collapsed .ows-embedded-workspace {
-  left: var(--oss-rail-w-collapsed);
+  left: var(--acc-active-rail-w, var(--oss-rail-w-collapsed));
 }
 
 body.ows-shell .sheet:not(.live):not(.hud):not([data-dialog="true"]) > .panel {

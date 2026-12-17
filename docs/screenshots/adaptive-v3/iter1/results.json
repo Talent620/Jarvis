@@ -1,0 +1,370 @@
+{
+  "generatedAt": "2026-12-17T11:36:20.435Z",
+  "outDir": "/home/ubuntu/Jarvis-latest/docs/screenshots/adaptive-v3/iter1",
+  "total": 45,
+  "passed": 36,
+  "failed": 9,
+  "pageErrors": [],
+  "results": [
+    {
+      "id": "T01",
+      "category": "BASIC",
+      "title": "Brak stałego pustego prawego pasa w układzie Standard",
+      "status": "PASS",
+      "ms": 167,
+      "detail": "mainW=1120px"
+    },
+    {
+      "id": "T02",
+      "category": "BASIC",
+      "title": "Zero poziomego overflow w rozdzielczości 1920x1080",
+      "status": "PASS",
+      "ms": 8,
+      "detail": "1919/1919px"
+    },
+    {
+      "id": "T03",
+      "category": "BASIC",
+      "title": "Przeciąganie myszą szerokości lewego menu (left-rail-splitter)",
+      "status": "PASS",
+      "ms": 1445,
+      "detail": "244 -> 316px"
+    },
+    {
+      "id": "T04",
+      "category": "BASIC",
+      "title": "Dwuklik na left-rail-splitter przywraca domyślną szerokość",
+      "status": "PASS",
+      "ms": 322,
+      "detail": "width=244px"
+    },
+    {
+      "id": "T05",
+      "category": "BASIC",
+      "title": "Zwijanie lewego menu do paska ikon (~62px) + zrzut",
+      "status": "PASS",
+      "ms": 1023,
+      "detail": "collapsed=62px"
+    },
+    {
+      "id": "T06",
+      "category": "BASIC",
+      "title": "Całkowite ukrycie lewego menu i przywrócenie przyciskiem krawędziowym",
+      "status": "PASS",
+      "ms": 720,
+      "detail": "hidden -> restored"
+    },
+    {
+      "id": "T07",
+      "category": "BASIC",
+      "title": "Otwieranie i ukrywanie prawego panelu kontekstowego 1 kliknięciem",
+      "status": "PASS",
+      "ms": 737,
+      "detail": "open -> closed"
+    },
+    {
+      "id": "T08",
+      "category": "BASIC",
+      "title": "Zmiana szerokości prawego panelu myszą (right-panel-splitter)",
+      "status": "PASS",
+      "ms": 1530,
+      "detail": "372 -> 452px"
+    },
+    {
+      "id": "T09",
+      "category": "BASIC",
+      "title": "Otwieranie i zmiana wysokości dolnego panelu myszą",
+      "status": "PASS",
+      "ms": 1708,
+      "detail": "210 -> 274px"
+    },
+    {
+      "id": "T10",
+      "category": "BASIC",
+      "title": "Maksymalizowanie wybranego panelu i przywrócenie",
+      "status": "PASS",
+      "ms": 680,
+      "detail": "max=1675 -> norm=452"
+    },
+    {
+      "id": "T11",
+      "category": "BASIC",
+      "title": "Preset Operator — rozmowa i kontekstowy panel Desktop",
+      "status": "PASS",
+      "ms": 702,
+      "detail": "Operator active"
+    },
+    {
+      "id": "T12",
+      "category": "BASIC",
+      "title": "Preset Focus — ukryty prawy panel i maksymalna rozmowa",
+      "status": "PASS",
+      "ms": 607,
+      "detail": "Focus active"
+    },
+    {
+      "id": "T13",
+      "category": "BASIC",
+      "title": "Przełączanie presetów Mission, Research, Developer, Standard",
+      "status": "PASS",
+      "ms": 1463,
+      "detail": "4 presets switched"
+    },
+    {
+      "id": "T14",
+      "category": "BASIC",
+      "title": "Zwijanie kategorii nawigacji i wyszukiwanie 'pamiec'",
+      "status": "PASS",
+      "ms": 498,
+      "detail": "category collapsed + search ok"
+    },
+    {
+      "id": "T15",
+      "category": "BASIC",
+      "title": "System ulubionych (gwiazdka przy module)",
+      "status": "PASS",
+      "ms": 276,
+      "detail": "ULUBIONE active"
+    },
+    {
+      "id": "T16",
+      "category": "BASIC",
+      "title": "Trwałość szerokości paneli i zwiniętych kategorii po restarcie/reload",
+      "status": "PASS",
+      "ms": 3040,
+      "detail": "persisted 308px"
+    },
+    {
+      "id": "T17",
+      "category": "BASIC",
+      "title": "Split-View 3-panelowy, zmiana modułów, swap i zrzut",
+      "status": "PASS",
+      "ms": 1821,
+      "detail": "3 panes + swap ok"
+    },
+    {
+      "id": "T18",
+      "category": "BASIC",
+      "title": "Przeciąganie proporcji Split-View myszą i zamykanie obszaru",
+      "status": "FAIL",
+      "ms": 482,
+      "detail": "Main width po przeciągnięciu splittera: 1560.921875 -> 1560.921875"
+    },
+    {
+      "id": "T19",
+      "category": "BASIC",
+      "title": "System pomocy Jak używać? (Progressive Disclosure) + zrzut",
+      "status": "PASS",
+      "ms": 1120,
+      "detail": "help drawer verified"
+    },
+    {
+      "id": "T20",
+      "category": "BASIC",
+      "title": "Działanie przycisku Uruchom przykład (bezpieczne przełączenie bez skutków ubocznych)",
+      "status": "PASS",
+      "ms": 685,
+      "detail": "safe example ok"
+    },
+    {
+      "id": "T21",
+      "category": "BASIC",
+      "title": "Centrum Personalizacji (profile, JSON, reset) + zrzut",
+      "status": "PASS",
+      "ms": 2598,
+      "detail": "profile + json + reset ok"
+    },
+    {
+      "id": "T22",
+      "category": "BASIC",
+      "title": "Skróty klawiaturowe Ctrl+B i Ctrl+\\ działają poprawnie",
+      "status": "PASS",
+      "ms": 869,
+      "detail": "Ctrl+B + Ctrl+\\ ok"
+    },
+    {
+      "id": "T23",
+      "category": "BASIC",
+      "title": "Skróty Ctrl+Shift+I (prawy panel) i Ctrl+J (dolny panel)",
+      "status": "PASS",
+      "ms": 693,
+      "detail": "Ctrl+Shift+I + Ctrl+J ok"
+    },
+    {
+      "id": "T24",
+      "category": "BASIC",
+      "title": "Skróty Alt+1 (Focus) i Alt+3 (Operator) oraz Ctrl+K",
+      "status": "PASS",
+      "ms": 1168,
+      "detail": "Alt+1/2/3 + Ctrl+K ok"
+    },
+    {
+      "id": "T25",
+      "category": "BASIC",
+      "title": "Skrót F1 otwiera pomoc kontekstową",
+      "status": "PASS",
+      "ms": 274,
+      "detail": "F1 ok"
+    },
+    {
+      "id": "T26",
+      "category": "BASIC",
+      "title": "Istniejący moduł Integracje otwiera się w pełni poprawnie",
+      "status": "PASS",
+      "ms": 663,
+      "detail": "Integracje ok"
+    },
+    {
+      "id": "T27",
+      "category": "BASIC",
+      "title": "Istniejący moduł Command Center otwiera się i zachowuje breadcrumbs",
+      "status": "PASS",
+      "ms": 845,
+      "detail": "Command Center + breadcrumbs ok"
+    },
+    {
+      "id": "T28",
+      "category": "BASIC",
+      "title": "Istniejący moduł Agent Workspace otwiera się poprawnie",
+      "status": "PASS",
+      "ms": 815,
+      "detail": "Agent Workspace ok"
+    },
+    {
+      "id": "T29",
+      "category": "BASIC",
+      "title": "Główna rozmowa i pole polecenia (Composer) są aktywne i nieucięte",
+      "status": "PASS",
+      "ms": 95,
+      "detail": "800x44px"
+    },
+    {
+      "id": "T30",
+      "category": "BASIC",
+      "title": "Brak nieobsłużonych wyjątków JavaScript (pageerror)",
+      "status": "PASS",
+      "ms": 0,
+      "detail": "0 pageerrors"
+    },
+    {
+      "id": "UX01",
+      "category": "UX",
+      "title": "Szerokość głównego pola rozmowy w Standard (1920x1080) >= 800px",
+      "status": "PASS",
+      "ms": 345,
+      "detail": "mainW=1120px"
+    },
+    {
+      "id": "UX02",
+      "category": "UX",
+      "title": "W trybie Focus obszar rozmowy zajmuje >= 82% szerokości roboczej",
+      "status": "PASS",
+      "ms": 310,
+      "detail": "focusW=960px"
+    },
+    {
+      "id": "UX03",
+      "category": "UX",
+      "title": "Responsywność 1366x768 w Standard, Operator i Split-View (0 overflow) + zrzut 09",
+      "status": "PASS",
+      "ms": 1376,
+      "detail": "overflow 1366=0px"
+    },
+    {
+      "id": "UX04",
+      "category": "UX",
+      "title": "Responsywność 1280x720 (0 overflow i widoczny Composer)",
+      "status": "PASS",
+      "ms": 1206,
+      "detail": "1280x720 ok"
+    },
+    {
+      "id": "UX05",
+      "category": "UX",
+      "title": "Tryb Developer otwiera jednocześnie dolny panel i prawą diagnostykę",
+      "status": "PASS",
+      "ms": 377,
+      "detail": "Developer panels ok"
+    },
+    {
+      "id": "UX06",
+      "category": "UX",
+      "title": "Tryb Mission Control łączy rozmowę, Split-View zadań, plan i aktywność",
+      "status": "PASS",
+      "ms": 520,
+      "detail": "Mission Control ok"
+    },
+    {
+      "id": "UX07",
+      "category": "UX",
+      "title": "Zmiana skali tekstu (sm -> xl) i gęstości (compact -> spacious) aktualizuje body",
+      "status": "PASS",
+      "ms": 1428,
+      "detail": "text + density attrs ok"
+    },
+    {
+      "id": "UX08",
+      "category": "UX",
+      "title": "Ukrywanie modułu w Personalizacji usuwa go z menu i przywraca po odkliknięciu",
+      "status": "FAIL",
+      "ms": 30008,
+      "detail": "locator.click: Timeout 30000ms exceeded.\nCall log:\n  - waiting for getByTestId('pers-mod-vis-iotHub')\n    - locator resolved to <button type=\"button\" class=\"acc-mod-vis-btn\" data-testid=\"pers-mod-vis-iotHub\">…</button>\n  - attempting click action\n    2 × waiting for element to be visible, enabled and stable\n      - element is not visible\n    - retrying click action\n    - waiting 20ms\n    2 × waiting for element to be visible, enabled and stable\n      - element is not visible\n    - retrying click action\n      - waiting 100ms\n    47 × waiting for element to be visible, enabled and stable\n       - element is not visible\n     - retrying click action\n       - waiting 500ms\n    - waiting for element to be visible, enabled and stable\n"
+    },
+    {
+      "id": "UX09",
+      "category": "UX",
+      "title": "Przypinanie prawego panelu zmienia aria-pressed",
+      "status": "FAIL",
+      "ms": 30006,
+      "detail": "locator.click: Timeout 30000ms exceeded.\nCall log:\n  - waiting for getByTestId('strip-right-panel-btn')\n    - locator resolved to <button type=\"button\" class=\"acc-pill-btn\" data-testid=\"strip-right-panel-btn\" title=\"Pokaż / ukryj Prawy Panel Kontekstowy (Ctrl+Shift+I)\">…</button>\n  - attempting click action\n    2 × waiting for element to be visible, enabled and stable\n      - element is visible, enabled and stable\n      - scrolling into view if needed\n      - done scrolling\n      - <div role=\"navigation\" class=\"ows-breadcrumbs\" aria-label=\"Ścieżka aktywnego modułu\">…</div> intercepts pointer events\n    - retrying click action\n    - waiting 20ms\n    2 × waiting for element to be visible, enabled and stable\n      - element is visible, enabled and stable\n      - scrolling into view if needed\n      - done scrolling\n      - <div role=\"navigation\" class=\"ows-breadcrumbs\" aria-label=\"Ścieżka aktywnego modułu\">…</div> intercepts pointer events\n    - retrying click action\n      - waiting 100ms\n    45 × waiting for element to be visible, enabled and stable\n       - element is visible, enabled and stable\n       - scrolling into view if needed\n       - done scrolling\n       - <div role=\"navigation\" class=\"ows-breadcrumbs\" aria-label=\"Ścieżka aktywnego modułu\">…</div> intercepts pointer events\n     - retrying click action\n       - waiting 500ms\n    - waiting for element to be visible, enabled and stable\n"
+    },
+    {
+      "id": "UX10",
+      "category": "UX",
+      "title": "Wszystkie 7 zakładek prawego panelu prezentują niepustą, uczciwą zawartość",
+      "status": "FAIL",
+      "ms": 30002,
+      "detail": "locator.click: Timeout 30000ms exceeded.\nCall log:\n  - waiting for getByTestId('right-tab-overview')\n"
+    },
+    {
+      "id": "UX11",
+      "category": "UX",
+      "title": "Pasek przepływu POLECENIE->REZULTAT rozwija szczegóły wykonania",
+      "status": "FAIL",
+      "ms": 30010,
+      "detail": "locator.click: Timeout 30000ms exceeded.\nCall log:\n  - waiting for getByTestId('pipeline-details-toggle')\n    - locator resolved to <button type=\"button\" aria-expanded=\"false\" class=\"acc-pipe-toggle\" data-testid=\"pipeline-details-toggle\">…</button>\n  - attempting click action\n    2 × waiting for element to be visible, enabled and stable\n      - element is visible, enabled and stable\n      - scrolling into view if needed\n      - done scrolling\n      - <div class=\"acc-pers-block\">…</div> from <div>…</div> subtree intercepts pointer events\n    - retrying click action\n    - waiting 20ms\n    2 × waiting for element to be visible, enabled and stable\n      - element is visible, enabled and stable\n      - scrolling into view if needed\n      - done scrolling\n      - <div class=\"acc-pers-block\">…</div> from <div>…</div> subtree intercepts pointer events\n    - retrying click action\n      - waiting 100ms\n    46 × waiting for element to be visible, enabled and stable\n       - element is visible, enabled and stable\n       - scrolling into view if needed\n       - done scrolling\n       - <div class=\"acc-pers-block\">…</div> from <div>…</div> subtree intercepts pointer events\n     - retrying click action\n       - waiting 500ms\n    - waiting for element to be visible, enabled and stable\n"
+    },
+    {
+      "id": "UX12",
+      "category": "UX",
+      "title": "Przełącznik motywu Ciemny <-> Jasny (theme-light) zachowuje czytelność",
+      "status": "FAIL",
+      "ms": 30008,
+      "detail": "locator.click: Timeout 30000ms exceeded.\nCall log:\n  - waiting for getByTestId('strip-personalize-btn')\n    - locator resolved to <button type=\"button\" class=\"acc-pill-btn\" data-testid=\"strip-personalize-btn\" title=\"Personalizacja układu, profili i modułów\">…</button>\n  - attempting click action\n    2 × waiting for element to be visible, enabled and stable\n      - element is visible, enabled and stable\n      - scrolling into view if needed\n      - done scrolling\n      - <span class=\"ows-save-pill is-saved\">✓ Zapisano</span> from <div role=\"navigation\" class=\"ows-breadcrumbs\" aria-label=\"Ścieżka aktywnego modułu\">…</div> subtree intercepts pointer events\n    - retrying click action\n    - waiting 20ms\n    2 × waiting for element to be visible, enabled and stable\n      - element is visible, enabled and stable\n      - scrolling into view if needed\n      - done scrolling\n      - <span class=\"ows-save-pill is-saved\">✓ Zapisano</span> from <div role=\"navigation\" class=\"ows-breadcrumbs\" aria-label=\"Ścieżka aktywnego modułu\">…</div> subtree intercepts pointer events\n    - retrying click action\n      - waiting 100ms\n    46 × waiting for element to be visible, enabled and stable\n       - element is visible, enabled and stable\n       - scrolling into view if needed\n       - done scrolling\n       - <span class=\"ows-save-pill is-saved\">✓ Zapisano</span> from <div role=\"navigation\" class=\"ows-breadcrumbs\" aria-label=\"Ścieżka aktywnego modułu\">…</div> subtree intercepts pointer events\n     - retrying click action\n       - waiting 500ms\n"
+    },
+    {
+      "id": "UX13",
+      "category": "UX",
+      "title": "Historia ostatnich czynności rejestruje otwarte moduły",
+      "status": "FAIL",
+      "ms": 30006,
+      "detail": "locator.click: Timeout 30000ms exceeded.\nCall log:\n  - waiting for getByTestId('strip-right-panel-btn')\n    - locator resolved to <button type=\"button\" class=\"acc-pill-btn\" data-testid=\"strip-right-panel-btn\" title=\"Pokaż / ukryj Prawy Panel Kontekstowy (Ctrl+Shift+I)\">…</button>\n  - attempting click action\n    2 × waiting for element to be visible, enabled and stable\n      - element is visible, enabled and stable\n      - scrolling into view if needed\n      - done scrolling\n      - <div role=\"navigation\" class=\"ows-breadcrumbs\" aria-label=\"Ścieżka aktywnego modułu\">…</div> intercepts pointer events\n    - retrying click action\n    - waiting 20ms\n    2 × waiting for element to be visible, enabled and stable\n      - element is visible, enabled and stable\n      - scrolling into view if needed\n      - done scrolling\n      - <div role=\"navigation\" class=\"ows-breadcrumbs\" aria-label=\"Ścieżka aktywnego modułu\">…</div> intercepts pointer events\n    - retrying click action\n      - waiting 100ms\n    46 × waiting for element to be visible, enabled and stable\n       - element is visible, enabled and stable\n       - scrolling into view if needed\n       - done scrolling\n       - <div role=\"navigation\" class=\"ows-breadcrumbs\" aria-label=\"Ścieżka aktywnego modułu\">…</div> intercepts pointer events\n     - retrying click action\n       - waiting 500ms\n    - waiting for element to be visible, enabled and stable\n"
+    },
+    {
+      "id": "UX14",
+      "category": "UX",
+      "title": "Pasek szybkich akcji widoczny w Standard i ukryty w Focus",
+      "status": "FAIL",
+      "ms": 30005,
+      "detail": "locator.click: Timeout 30000ms exceeded.\nCall log:\n  - waiting for getByTestId('preset-btn-standard')\n    - locator resolved to <button type=\"button\" class=\"acc-preset-pill is-active\" data-testid=\"preset-btn-standard\" title=\"Wygodne menu kategorii po lewej, szeroka rozmowa pośrodku i prawy panel ukryty do jednego kliknięcia. (Alt+2)\">Standard</button>\n  - attempting click action\n    2 × waiting for element to be visible, enabled and stable\n      - element is visible, enabled and stable\n      - scrolling into view if needed\n      - done scrolling\n      - <span class=\"is-current\">Ustawienia</span> from <div role=\"navigation\" class=\"ows-breadcrumbs\" aria-label=\"Ścieżka aktywnego modułu\">…</div> subtree intercepts pointer events\n    - retrying click action\n    - waiting 20ms\n    2 × waiting for element to be visible, enabled and stable\n      - element is visible, enabled and stable\n      - scrolling into view if needed\n      - done scrolling\n      - <span class=\"is-current\">Ustawienia</span> from <div role=\"navigation\" class=\"ows-breadcrumbs\" aria-label=\"Ścieżka aktywnego modułu\">…</div> subtree intercepts pointer events\n    - retrying click action\n      - waiting 100ms\n    46 × waiting for element to be visible, enabled and stable\n       - element is visible, enabled and stable\n       - scrolling into view if needed\n       - done scrolling\n       - <span class=\"is-current\">Ustawienia</span> from <div role=\"navigation\" class=\"ows-breadcrumbs\" aria-label=\"Ścieżka aktywnego modułu\">…</div> subtree intercepts pointer events\n     - retrying click action\n       - waiting 500ms\n"
+    },
+    {
+      "id": "UX15",
+      "category": "UX",
+      "title": "Pomiar wydajności (czas przełączania presetu, węzły DOM, sterta JS)",
+      "status": "FAIL",
+      "ms": 30006,
+      "detail": "locator.click: Timeout 30000ms exceeded.\nCall log:\n  - waiting for getByTestId('preset-btn-operator')\n    - locator resolved to <button type=\"button\" class=\"acc-preset-pill\" data-testid=\"preset-btn-operator\" title=\"Kompaktowe menu ikon, pełna szerokość czatu + kontekstowy panel Desktop / Narzędzia po prawej. (Alt+3)\">Operator</button>\n  - attempting click action\n    2 × waiting for element to be visible, enabled and stable\n      - element is visible, enabled and stable\n      - scrolling into view if needed\n      - done scrolling\n      - <div role=\"navigation\" class=\"ows-breadcrumbs\" aria-label=\"Ścieżka aktywnego modułu\">…</div> intercepts pointer events\n    - retrying click action\n    - waiting 20ms\n    2 × waiting for element to be visible, enabled and stable\n      - element is visible, enabled and stable\n      - scrolling into view if needed\n      - done scrolling\n      - <div role=\"navigation\" class=\"ows-breadcrumbs\" aria-label=\"Ścieżka aktywnego modułu\">…</div> intercepts pointer events\n    - retrying click action\n      - waiting 100ms\n    46 × waiting for element to be visible, enabled and stable\n       - element is visible, enabled and stable\n       - scrolling into view if needed\n       - done scrolling\n       - <div role=\"navigation\" class=\"ows-breadcrumbs\" aria-label=\"Ścieżka aktywnego modułu\">…</div> intercepts pointer events\n     - retrying click action\n       - waiting 500ms\n"
+    }
+  ]
+}

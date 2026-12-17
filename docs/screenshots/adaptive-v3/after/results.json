@@ -1,0 +1,370 @@
+{
+  "generatedAt": "2026-12-17T11:42:04.725Z",
+  "outDir": "/home/ubuntu/Jarvis-latest/docs/screenshots/adaptive-v3/after",
+  "total": 45,
+  "passed": 45,
+  "failed": 0,
+  "pageErrors": [],
+  "results": [
+    {
+      "id": "T01",
+      "category": "BASIC",
+      "title": "Brak stałego pustego prawego pasa w układzie Standard",
+      "status": "PASS",
+      "ms": 18,
+      "detail": "mainW=1120px"
+    },
+    {
+      "id": "T02",
+      "category": "BASIC",
+      "title": "Zero poziomego overflow w rozdzielczości 1920x1080",
+      "status": "PASS",
+      "ms": 2,
+      "detail": "1919/1919px"
+    },
+    {
+      "id": "T03",
+      "category": "BASIC",
+      "title": "Przeciąganie myszą szerokości lewego menu (left-rail-splitter)",
+      "status": "PASS",
+      "ms": 1102,
+      "detail": "244 -> 316px"
+    },
+    {
+      "id": "T04",
+      "category": "BASIC",
+      "title": "Dwuklik na left-rail-splitter przywraca domyślną szerokość",
+      "status": "PASS",
+      "ms": 308,
+      "detail": "width=244px"
+    },
+    {
+      "id": "T05",
+      "category": "BASIC",
+      "title": "Zwijanie lewego menu do paska ikon (~62px) + zrzut",
+      "status": "PASS",
+      "ms": 1604,
+      "detail": "collapsed=62px"
+    },
+    {
+      "id": "T06",
+      "category": "BASIC",
+      "title": "Całkowite ukrycie lewego menu i przywrócenie przyciskiem krawędziowym",
+      "status": "PASS",
+      "ms": 674,
+      "detail": "hidden -> restored"
+    },
+    {
+      "id": "T07",
+      "category": "BASIC",
+      "title": "Otwieranie i ukrywanie prawego panelu kontekstowego 1 kliknięciem",
+      "status": "PASS",
+      "ms": 755,
+      "detail": "open -> closed"
+    },
+    {
+      "id": "T08",
+      "category": "BASIC",
+      "title": "Zmiana szerokości prawego panelu myszą (right-panel-splitter)",
+      "status": "PASS",
+      "ms": 1451,
+      "detail": "372 -> 452px"
+    },
+    {
+      "id": "T09",
+      "category": "BASIC",
+      "title": "Otwieranie i zmiana wysokości dolnego panelu myszą",
+      "status": "PASS",
+      "ms": 1343,
+      "detail": "210 -> 274px"
+    },
+    {
+      "id": "T10",
+      "category": "BASIC",
+      "title": "Maksymalizowanie wybranego panelu i przywrócenie",
+      "status": "PASS",
+      "ms": 603,
+      "detail": "max=1675 -> norm=452"
+    },
+    {
+      "id": "T11",
+      "category": "BASIC",
+      "title": "Preset Operator — rozmowa i kontekstowy panel Desktop",
+      "status": "PASS",
+      "ms": 622,
+      "detail": "Operator active"
+    },
+    {
+      "id": "T12",
+      "category": "BASIC",
+      "title": "Preset Focus — ukryty prawy panel i maksymalna rozmowa",
+      "status": "PASS",
+      "ms": 607,
+      "detail": "Focus active"
+    },
+    {
+      "id": "T13",
+      "category": "BASIC",
+      "title": "Przełączanie presetów Mission, Research, Developer, Standard",
+      "status": "PASS",
+      "ms": 1511,
+      "detail": "4 presets switched"
+    },
+    {
+      "id": "T14",
+      "category": "BASIC",
+      "title": "Zwijanie kategorii nawigacji i wyszukiwanie 'pamiec'",
+      "status": "PASS",
+      "ms": 507,
+      "detail": "category collapsed + search ok"
+    },
+    {
+      "id": "T15",
+      "category": "BASIC",
+      "title": "System ulubionych (gwiazdka przy module)",
+      "status": "PASS",
+      "ms": 279,
+      "detail": "ULUBIONE active"
+    },
+    {
+      "id": "T16",
+      "category": "BASIC",
+      "title": "Trwałość szerokości paneli i zwiniętych kategorii po restarcie/reload",
+      "status": "PASS",
+      "ms": 2777,
+      "detail": "persisted 308px"
+    },
+    {
+      "id": "T17",
+      "category": "BASIC",
+      "title": "Split-View 3-panelowy, zmiana modułów, swap i zrzut",
+      "status": "PASS",
+      "ms": 2039,
+      "detail": "3 panes + swap ok"
+    },
+    {
+      "id": "T18",
+      "category": "BASIC",
+      "title": "Przeciąganie proporcji Split-View myszą i zamykanie obszaru",
+      "status": "PASS",
+      "ms": 1092,
+      "detail": "659 -> 785px"
+    },
+    {
+      "id": "T19",
+      "category": "BASIC",
+      "title": "System pomocy Jak używać? (Progressive Disclosure) + zrzut",
+      "status": "PASS",
+      "ms": 768,
+      "detail": "help drawer verified"
+    },
+    {
+      "id": "T20",
+      "category": "BASIC",
+      "title": "Działanie przycisku Uruchom przykład (bezpieczne przełączenie bez skutków ubocznych)",
+      "status": "PASS",
+      "ms": 730,
+      "detail": "safe example ok"
+    },
+    {
+      "id": "T21",
+      "category": "BASIC",
+      "title": "Centrum Personalizacji (profile, JSON, reset) + zrzut",
+      "status": "PASS",
+      "ms": 2429,
+      "detail": "profile + json + reset ok"
+    },
+    {
+      "id": "T22",
+      "category": "BASIC",
+      "title": "Skróty klawiaturowe Ctrl+B i Ctrl+\\ działają poprawnie",
+      "status": "PASS",
+      "ms": 890,
+      "detail": "Ctrl+B + Ctrl+\\ ok"
+    },
+    {
+      "id": "T23",
+      "category": "BASIC",
+      "title": "Skróty Ctrl+Shift+I (prawy panel) i Ctrl+J (dolny panel)",
+      "status": "PASS",
+      "ms": 885,
+      "detail": "Ctrl+Shift+I + Ctrl+J ok"
+    },
+    {
+      "id": "T24",
+      "category": "BASIC",
+      "title": "Skróty Alt+1 (Focus) i Alt+3 (Operator) oraz Ctrl+K",
+      "status": "PASS",
+      "ms": 1209,
+      "detail": "Alt+1/2/3 + Ctrl+K ok"
+    },
+    {
+      "id": "T25",
+      "category": "BASIC",
+      "title": "Skrót F1 otwiera pomoc kontekstową",
+      "status": "PASS",
+      "ms": 267,
+      "detail": "F1 ok"
+    },
+    {
+      "id": "T26",
+      "category": "BASIC",
+      "title": "Istniejący moduł Integracje otwiera się w pełni poprawnie",
+      "status": "PASS",
+      "ms": 887,
+      "detail": "Integracje ok"
+    },
+    {
+      "id": "T27",
+      "category": "BASIC",
+      "title": "Istniejący moduł Command Center otwiera się i zachowuje breadcrumbs",
+      "status": "PASS",
+      "ms": 987,
+      "detail": "Command Center + breadcrumbs ok"
+    },
+    {
+      "id": "T28",
+      "category": "BASIC",
+      "title": "Istniejący moduł Agent Workspace otwiera się poprawnie",
+      "status": "PASS",
+      "ms": 860,
+      "detail": "Agent Workspace ok"
+    },
+    {
+      "id": "T29",
+      "category": "BASIC",
+      "title": "Główna rozmowa i pole polecenia (Composer) są aktywne i nieucięte",
+      "status": "PASS",
+      "ms": 75,
+      "detail": "800x44px"
+    },
+    {
+      "id": "T30",
+      "category": "BASIC",
+      "title": "Brak nieobsłużonych wyjątków JavaScript (pageerror)",
+      "status": "PASS",
+      "ms": 0,
+      "detail": "0 pageerrors"
+    },
+    {
+      "id": "UX01",
+      "category": "UX",
+      "title": "Szerokość głównego pola rozmowy w Standard (1920x1080) >= 800px",
+      "status": "PASS",
+      "ms": 387,
+      "detail": "mainW=1120px"
+    },
+    {
+      "id": "UX02",
+      "category": "UX",
+      "title": "W trybie Focus obszar rozmowy zajmuje >= 82% szerokości roboczej",
+      "status": "PASS",
+      "ms": 340,
+      "detail": "focusW=960px"
+    },
+    {
+      "id": "UX03",
+      "category": "UX",
+      "title": "Responsywność 1366x768 w Standard, Operator i Split-View (0 overflow) + zrzut 09",
+      "status": "PASS",
+      "ms": 1294,
+      "detail": "overflow 1366=0px"
+    },
+    {
+      "id": "UX04",
+      "category": "UX",
+      "title": "Responsywność 1280x720 (0 overflow i widoczny Composer)",
+      "status": "PASS",
+      "ms": 1212,
+      "detail": "1280x720 ok"
+    },
+    {
+      "id": "UX05",
+      "category": "UX",
+      "title": "Tryb Developer otwiera jednocześnie dolny panel i prawą diagnostykę",
+      "status": "PASS",
+      "ms": 510,
+      "detail": "Developer panels ok"
+    },
+    {
+      "id": "UX06",
+      "category": "UX",
+      "title": "Tryb Mission Control łączy rozmowę, Split-View zadań, plan i aktywność",
+      "status": "PASS",
+      "ms": 598,
+      "detail": "Mission Control ok"
+    },
+    {
+      "id": "UX07",
+      "category": "UX",
+      "title": "Zmiana skali tekstu (sm -> xl) i gęstości (compact -> spacious) aktualizuje body",
+      "status": "PASS",
+      "ms": 1996,
+      "detail": "text + density attrs ok"
+    },
+    {
+      "id": "UX08",
+      "category": "UX",
+      "title": "Ukrywanie modułu w Personalizacji usuwa go z menu i przywraca po odkliknięciu",
+      "status": "PASS",
+      "ms": 2862,
+      "detail": "hide & restore module ok"
+    },
+    {
+      "id": "UX09",
+      "category": "UX",
+      "title": "Przypinanie prawego panelu zmienia aria-pressed",
+      "status": "PASS",
+      "ms": 451,
+      "detail": "pinned=true"
+    },
+    {
+      "id": "UX10",
+      "category": "UX",
+      "title": "Wszystkie 7 zakładek prawego panelu prezentują niepustą, uczciwą zawartość",
+      "status": "PASS",
+      "ms": 1272,
+      "detail": "7 tabs verified"
+    },
+    {
+      "id": "UX11",
+      "category": "UX",
+      "title": "Pasek przepływu POLECENIE->REZULTAT rozwija szczegóły wykonania",
+      "status": "PASS",
+      "ms": 327,
+      "detail": "pipeline expand ok"
+    },
+    {
+      "id": "UX12",
+      "category": "UX",
+      "title": "Przełącznik motywu Ciemny <-> Jasny (theme-light) zachowuje czytelność",
+      "status": "PASS",
+      "ms": 1682,
+      "detail": "light/nexus toggle ok"
+    },
+    {
+      "id": "UX13",
+      "category": "UX",
+      "title": "Historia ostatnich czynności rejestruje otwarte moduły",
+      "status": "PASS",
+      "ms": 696,
+      "detail": "recent actions logged"
+    },
+    {
+      "id": "UX14",
+      "category": "UX",
+      "title": "Pasek szybkich akcji widoczny w Standard i ukryty w Focus",
+      "status": "PASS",
+      "ms": 658,
+      "detail": "quick actions bar ok"
+    },
+    {
+      "id": "UX15",
+      "category": "UX",
+      "title": "Pomiar wydajności (czas przełączania presetu, węzły DOM, sterta JS)",
+      "status": "PASS",
+      "ms": 367,
+      "detail": "switch=195ms, DOM=678, heap=15MB"
+    }
+  ]
+}
