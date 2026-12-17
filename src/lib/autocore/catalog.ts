@@ -102,12 +102,12 @@ export const PROFILES: Record<ProviderId, ProviderProfile> = {
   cerebras: {
     id: "cerebras", costClass: "freemium", privacy: "cloud", keyless: false, keyPrefixes: ["csk-"],
     caps: ["text", "tools", "stream"], visionRouting: false,
-    taskModels: { simple: "llama3.1-8b", complex: "llama-3.3-70b", vision: "llama-3.3-70b" },
+    taskModels: { simple: "inkling-2-small", complex: "qwen-3.8-27b", vision: "qwen-3.8-27b" },
     discovery: { modelsUrl: "https://api.cerebras.ai/v1/models", auth: "bearer", browserCors: true },
     freeRecommend: 2,
   },
   mistral: {
-    id: "mistral", costClass: "freemium", privacy: "cloud", keyless: false, keyPrefixes: [],
+    id: "mistral", costClass: "freemium", privacy: "cloud", keyless: false, keyPrefixes: ["mstrl_"],
     caps: ["text", "vision", "tools", "stream"], visionRouting: true,
     taskModels: { simple: "mistral-small-latest", complex: "mistral-large-latest", vision: "pixtral-12b-2409" },
     discovery: { modelsUrl: "https://api.mistral.ai/v1/models", auth: "bearer", browserCors: true },
@@ -143,8 +143,12 @@ export const PROFILES: Record<ProviderId, ProviderProfile> = {
   },
   nvidia: {
     id: "nvidia", costClass: "freemium", privacy: "cloud", keyless: false, keyPrefixes: ["nvapi-"],
-    caps: ["text", "tools", "stream"], visionRouting: false,
-    taskModels: { simple: "meta/llama-3.3-70b-instruct", complex: "meta/llama-3.1-405b-instruct", vision: "meta/llama-3.3-70b-instruct" },
+    caps: ["text", "vision", "tools", "stream"], visionRouting: false,
+    taskModels: {
+      simple: "nvidia/nemotron-3.5-bolt-e4b",
+      complex: "qwen/qwen4-35b-a3b",
+      vision: "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    },
     discovery: { modelsUrl: "https://integrate.api.nvidia.com/v1/models", auth: "bearer", browserCors: false },
   },
   github: {

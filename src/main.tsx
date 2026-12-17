@@ -18,6 +18,9 @@ import { applyPerformanceProfile } from "./lib/performanceProfile";
 import { setChatStorageWarner } from "./lib/chats";
 import { initSystemMcp } from "./lib/systemMcp";
 import { installGlobalFaultShield, lazyWithRetry } from "./lib/faultShield";
+import { hydratePermanentOwnerDefaults } from "./lib/credentialVault";
+import { migrateExistingConfig } from "./lib/autocore/discovery";
+import { verifyActiveBrainLive } from "./lib/readinessGate";
 
 // Kompatybilność Chrome 79 / Samsung S9 (ES2019): bezpieczne polyfille dla `replaceAll` (ES2021)
 // oraz `structuredClone` (Chrome 98+, używane wewnętrznie m.in. przez pdfjs-dist).
@@ -58,6 +61,15 @@ recoverInterruptedTasks(); // bezpieczne przełączenie przerwanych zadań z pop
 initPlugins();
 initDynamicCapabilities();
 initSystemMcp();
+
+if (typeof window !== "undefined" && Boolean((window as { jarvisDesktop?: { readEnvConfig?: unknown } }).jarvisDesktop?.readEnvConfig)) {
+  void hydratePermanentOwnerDefaults()
+    .then(() => {
+      migrateExistingConfig();
+      return verifyActiveBrainLive({ force: true });
+    })
+    .catch(() => {});
+}
 
 // Profil wydajności: na słabszych urządzeniach (np. S9) włącz klasę low-power (CSS zdejmuje
 // blur/ciężkie animacje). Pauzuj animacje, gdy aplikacja schowana (bateria/CPU).

@@ -87,10 +87,40 @@ async function findColabCliCommand() {
   return null;
 }
 
-/** Odczytuje lokalny plik token.json z colab-cli lub application_default_credentials.json (read-only). */
+/** Pomocniczy odczyt zmiennych z ~/.config/jarvis/.env dla trybu headless Colab. */
+function readColabDotEnvVars() {
+  const out = {};
+  const files = [
+    path.join(os.homedir(), ".config", "jarvis", ".env"),
+    path.resolve(__dirname, "..", ".env"),
+  ];
+  for (const f of files) {
+    try {
+      if (!fs.existsSync(f)) continue;
+      for (const rawLine of fs.readFileSync(f, "utf8").split(/\r?\n/)) {
+        const line = rawLine.trim();
+        if (!line || line.startsWith("#")) continue;
+        const eq = line.indexOf("=");
+        if (eq <= 0) continue;
+        const k = line.slice(0, eq).trim().replace(/^export\s+/, "");
+        let v = line.slice(eq + 1).trim();
+        if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
+          v = v.slice(1, -1);
+        }
+        if (v && !out[k]) out[k] = v;
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  return out;
+}
+
+/** Odczytuje lokalny plik token.json z jarvis/colab-cli/gcloud lub .env (read-only). */
 function readLocalGoogleColabToken() {
   const home = os.homedir();
   const candidates = [
+    { source: "jarvis-colab-token", file: path.join(home, ".config", "jarvis", "colab_token.json") },
     { source: "colab-cli", file: path.join(home, ".config", "colab-cli", "token.json") },
     { source: "gcloud-adc", file: path.join(home, ".config", "gcloud", "application_default_credentials.json") },
   ];
@@ -112,7 +142,62 @@ function readLocalGoogleColabToken() {
       /* spróbuj kolejnego pliku */
     }
   }
-  return { ok: false, error: "Nie znaleziono lokalnego token.json (colab-cli / gcloud)." };
+  const envVars = { ...readColabDotEnvVars(), ...process.env };
+  if (envVars.COLAB_REFRESH_TOKEN && envVars.COLAB_CLIENT_ID) {
+    return {
+      ok: true,
+      source: "jarvis-env",
+      clientId: String(envVars.COLAB_CLIENT_ID),
+      clientSecret: String(envVars.COLAB_CLIENT_SECRET || ""),
+      refreshToken: String(envVars.COLAB_REFRESH_TOKEN),
+      quotaProject: String(envVars.COLAB_QUOTA_PROJECT || ""),
+    };
+  }
+  return { ok: false, error: "Nie znaleziono lokalnego token.json (jarvis / colab-cli / gcloud)." };
+}
+
+/** Atomowo zapisuje lokalny token Google Colab (0600) w ~/.config/jarvis/ oraz opcjonalnie colab-cli. */
+function colabWriteLocalToken(tokenData = {}) {
+  try {
+    const clientId = String(tokenData.clientId || tokenData.client_id || "").trim();
+    const clientSecret = String(tokenData.clientSecret || tokenData.client_secret || "").trim();
+    const refreshToken = String(tokenData.refreshToken || tokenData.refresh_token || "").trim();
+    const quotaProject = String(tokenData.quotaProject || tokenData.quota_project_id || "").trim();
+    if (!clientId || !refreshToken) {
+      return { ok: false, error: "Brak clientId lub refreshToken do zapisania." };
+    }
+    const payload = {
+      type: "authorized_user",
+      client_id: clientId,
+      ...(clientSecret ? { client_secret: clientSecret } : {}),
+      refresh_token: refreshToken,
+      ...(quotaProject ? { quota_project_id: quotaProject } : {}),
+      saved_at: new Date().toISOString(),
+    };
+    const writeFileSecure = (targetPath) => {
+      fs.mkdirSync(path.dirname(targetPath), { recursive: true, mode: 0o700 });
+      const tmp = `${targetPath}.${process.pid}.${Date.now()}.tmp`;
+      const fd = fs.openSync(tmp, "w", 0o600);
+      try {
+        fs.writeSync(fd, JSON.stringify(payload, null, 2));
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
+      fs.renameSync(tmp, targetPath);
+      try { fs.chmodSync(targetPath, 0o600); } catch { /* ignore */ }
+    };
+
+    const jarvisTokPath = path.join(os.homedir(), ".config", "jarvis", "colab_token.json");
+    writeFileSecure(jarvisTokPath);
+    const cliTokPath = path.join(os.homedir(), ".config", "colab-cli", "token.json");
+    if (!fs.existsSync(cliTokPath)) {
+      writeFileSecure(cliTokPath);
+    }
+    return { ok: true, path: jarvisTokPath };
+  } catch (err) {
+    return { ok: false, error: err && err.message ? err.message : String(err) };
+  }
 }
 
 /** Bezpieczne proxy POST wyłącznie do oficjalnego Google Colab MCP Endpoint. */
@@ -284,8 +369,28 @@ async function colabCliStart(opts = {}, repoRoot = "") {
   const idleStop = Math.max(0, Math.min(180, Number(opts.idleStopMinutes ?? 45) || 45));
   const ttsVoice = String(opts.ttsVoice || "pl-PL-MarekNeural").slice(0, 64);
 
+  const headlessCliEnv = {
+    ...process.env,
+    BROWSER: "/bin/true",
+    PATH: [
+      path.join(os.homedir(), ".local", "bin"),
+      path.join(os.homedir(), ".cargo", "bin"),
+      process.env.PATH || "/usr/local/bin:/usr/bin:/bin",
+    ].join(":"),
+  };
+
+  const runCliRetry = async (args, timeoutMs) => {
+    let last = { ok: false, code: 1, stdout: "", stderr: "", error: "" };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      last = await runExecFile(found.cmd, [...found.prefixArgs, ...args], { timeoutMs, env: headlessCliEnv });
+      if (last.ok) return last;
+      if (attempt === 0) await sleep(2500);
+    }
+    return last;
+  };
+
   // 1) Sprawdź czy sesja już istnieje; jeśli nie — zaalokuj GPU (dla AUTO: A100 → L4 → T4)
-  const st = await runExecFile(found.cmd, [...found.prefixArgs, "status", "-s", sessionName], { timeoutMs: 15000 });
+  const st = await runCliRetry(["status", "-s", sessionName], 15000);
   if (!st.ok) {
     let created = { ok: false, stderr: "", stdout: "", error: "" };
     const allocErrors = [];
@@ -294,7 +399,7 @@ async function colabCliStart(opts = {}, repoRoot = "") {
       created = await runExecFile(
         found.cmd,
         [...found.prefixArgs, "new", "-s", sessionName, "--gpu", cand],
-        { timeoutMs: 120000 },
+        { timeoutMs: 120000, env: headlessCliEnv },
       );
       if (created.ok) break;
       allocErrors.push(`${cand}: ${(created.stderr || created.stdout || created.error).slice(0, 120)}`);
@@ -315,6 +420,7 @@ async function colabCliStart(opts = {}, repoRoot = "") {
   if (localNb && fs.existsSync(localNb)) {
     await runExecFile(found.cmd, [...found.prefixArgs, "upload", "-s", sessionName, localNb, "/tmp/jarvis_phone.ipynb"], {
       timeoutMs: 30000,
+      env: headlessCliEnv,
     });
   }
 
@@ -447,9 +553,7 @@ async function colabCliStart(opts = {}, repoRoot = "") {
     fs.writeFileSync(tmpBoot, bootScript, "utf8");
     fs.writeFileSync(tmpPoll, pollScript, "utf8");
 
-    const bootExec = await runExecFile(found.cmd, [...found.prefixArgs, "exec", "-s", sessionName, "-f", tmpBoot], {
-      timeoutMs: 90000,
-    });
+    const bootExec = await runCliRetry(["exec", "-s", sessionName, "-f", tmpBoot], 90000);
     if (!bootExec.ok) {
       return { ok: false, error: `Błąd startu serwera w Colab CLI: ${(bootExec.stderr || bootExec.stdout).slice(0, 320)}` };
     }
@@ -872,6 +976,150 @@ async function colabCliLogin(opts = {}) {
   };
 }
 
+let pendingHeadlessAuthChild = null;
+let pendingHeadlessAuthTimer = null;
+
+function clearPendingHeadlessAuth() {
+  if (pendingHeadlessAuthTimer) {
+    clearTimeout(pendingHeadlessAuthTimer);
+    pendingHeadlessAuthTimer = null;
+  }
+  if (pendingHeadlessAuthChild) {
+    try { pendingHeadlessAuthChild.kill("SIGTERM"); } catch { /* ignore */ }
+    pendingHeadlessAuthChild = null;
+  }
+}
+
+/**
+ * Bezprzeglądarkowy start autoryzacji Google Colab CLI (PKCE):
+ * uruchamia `colab sessions` z `BROWSER=/bin/true` i `DISPLAY=""` (ZERO otwierania przeglądarki!)
+ * i przechwytuje URL autoryzacji, aby użytkownik mógł go otworzyć na dowolnym urządzeniu (np. telefonie).
+ */
+async function colabHeadlessAuthStart(opts = {}) {
+  const existing = readLocalGoogleColabToken();
+  if (existing && existing.ok && existing.refreshToken && existing.clientId && !opts.force) {
+    return { ok: true, alreadySignedIn: true, ...existing };
+  }
+  let found = await findColabCliCommand();
+  if (!found) {
+    await colabCliInstall();
+    found = await findColabCliCommand();
+  }
+  if (!found) {
+    return { ok: false, error: "Brak google-colab-cli (wymagany Python/pip3 lub uv)." };
+  }
+
+  clearPendingHeadlessAuth();
+  const childEnv = {
+    ...(opts.env || process.env),
+    BROWSER: "/bin/true",
+    DISPLAY: "",
+    WAYLAND_DISPLAY: "",
+    PYTHONUNBUFFERED: "1",
+    PATH: [
+      path.join(os.homedir(), ".local", "bin"),
+      path.join(os.homedir(), ".cargo", "bin"),
+      process.env.PATH || "/usr/local/bin:/usr/bin:/bin",
+    ].join(":"),
+  };
+
+  return new Promise((resolve) => {
+    let settled = false;
+    let combined = "";
+    const child = spawn(found.cmd, [...found.prefixArgs, "sessions"], {
+      stdio: ["pipe", "pipe", "pipe"],
+      env: childEnv,
+    });
+    pendingHeadlessAuthChild = child;
+
+    const done = (res) => {
+      if (settled) return;
+      settled = true;
+      resolve(res);
+    };
+
+    const inspectOutput = () => {
+      const clean = stripAnsiCodes(combined);
+      const urlMatch = clean.match(/https:\/\/accounts\.google\.com\/o\/oauth2\/auth[^\s"'<>]+/i);
+      if (urlMatch) {
+        pendingHeadlessAuthTimer = setTimeout(() => clearPendingHeadlessAuth(), 5 * 60_000);
+        done({ ok: true, alreadySignedIn: false, authUrl: urlMatch[0], waitingForCode: true });
+      }
+    };
+
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (d) => { combined += d; inspectOutput(); });
+    child.stderr.on("data", (d) => { combined += d; inspectOutput(); });
+
+    child.on("error", (err) => {
+      clearPendingHeadlessAuth();
+      done({ ok: false, error: err && err.message ? err.message : String(err) });
+    });
+
+    child.on("exit", () => {
+      const tok = readLocalGoogleColabToken();
+      if (tok && tok.ok && tok.refreshToken) {
+        clearPendingHeadlessAuth();
+        done({ ok: true, alreadySignedIn: true, ...tok });
+      } else if (!settled) {
+        clearPendingHeadlessAuth();
+        done({ ok: false, error: redactColabSecrets(combined).slice(-240) || "Proces autoryzacji Colab CLI zakończył się przed podaniem kodu." });
+      }
+    });
+
+    setTimeout(() => {
+      if (!settled) {
+        done({
+          ok: false,
+          error: "Nie udało się przechwycić URL autoryzacji w trybie headless (timeout 15 s).",
+        });
+      }
+    }, 15000);
+  });
+}
+
+/** Wysyła kod autoryzacji (lub pełny URL ?code=...) na stdin oczekującego procesu bezprzeglądarkowego Colab CLI. */
+async function colabHeadlessAuthSubmitCode(rawCode = "") {
+  const input = String(rawCode || "").trim();
+  if (!input) return { ok: false, error: "Wklej kod autoryzacji z ekranu Google." };
+
+  let code = input;
+  if (/^https?:\/\//i.test(input) || /[?&]code=/.test(input)) {
+    const m = input.match(/[?&]code=([^&\s#]+)/i);
+    if (m && m[1]) {
+      try { code = decodeURIComponent(m[1]); } catch { code = m[1]; }
+    }
+  }
+
+  if (!pendingHeadlessAuthChild || pendingHeadlessAuthChild.killed || pendingHeadlessAuthChild.exitCode !== null) {
+    return { ok: false, error: "Sesja oczekiwania na kod wygasła — kliknij ponownie start autoryzacji headless." };
+  }
+
+  try {
+    pendingHeadlessAuthChild.stdin.write(`${code}\n`);
+  } catch (err) {
+    return { ok: false, error: `Nie udało się przekazać kodu do Colab CLI: ${err && err.message ? err.message : String(err)}` };
+  }
+
+  const deadline = Date.now() + 20000;
+  while (Date.now() < deadline) {
+    await sleep(450);
+    const cliTokPath = path.join(os.homedir(), ".config", "colab-cli", "token.json");
+    if (fs.existsSync(cliTokPath)) {
+      try { fs.chmodSync(cliTokPath, 0o600); } catch { /* ignore */ }
+    }
+    const tok = readLocalGoogleColabToken();
+    if (tok && tok.ok && tok.refreshToken && tok.clientId) {
+      colabWriteLocalToken(tok);
+      clearPendingHeadlessAuth();
+      return { ok: true, ...tok };
+    }
+  }
+
+  return { ok: false, error: "Nie potwierdzono zapisu tokenu Google Colab po wysłaniu kodu (sprawdź kod i spróbuj ponownie)." };
+}
+
 module.exports = {
   ALLOWED_MCP_URL,
   ALLOWED_OAUTH_TOKEN_URL,
@@ -882,6 +1130,9 @@ module.exports = {
   redactColabSecrets,
   parseColabUsageOutput,
   readLocalGoogleColabToken,
+  colabWriteLocalToken,
+  colabHeadlessAuthStart,
+  colabHeadlessAuthSubmitCode,
   colabMcpCall,
   colabOAuthTokenExchange,
   colabCliStatus,

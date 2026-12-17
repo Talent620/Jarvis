@@ -25,6 +25,10 @@ export interface CredentialVaultConfig {
   colabHeartbeatUrl: string;
   colabHeartbeatPath: string;
   ollamaUrl: string;
+  colabQuotaProject?: string;
+  colabRefreshToken?: string;
+  colabClientId?: string;
+  colabClientSecret?: string;
 }
 
 export interface KeyPoolState {
@@ -134,7 +138,15 @@ function buildEnvMap(
     ANTHROPIC_API_KEY: pickFirstNonEmpty(explicitOverride?.ANTHROPIC_API_KEY, ipcValues?.ANTHROPIC_API_KEY, vite.VITE_ANTHROPIC_API_KEY, proc.ANTHROPIC_API_KEY),
     XAI_API_KEY: pickFirstNonEmpty(explicitOverride?.XAI_API_KEY, ipcValues?.XAI_API_KEY, vite.VITE_XAI_API_KEY, proc.XAI_API_KEY),
     MISTRAL_API_KEY: pickFirstNonEmpty(explicitOverride?.MISTRAL_API_KEY, ipcValues?.MISTRAL_API_KEY, vite.VITE_MISTRAL_API_KEY, proc.MISTRAL_API_KEY),
+    COHERE_API_KEY: pickFirstNonEmpty(explicitOverride?.COHERE_API_KEY, ipcValues?.COHERE_API_KEY, vite.VITE_COHERE_API_KEY, proc.COHERE_API_KEY),
+    NVIDIA_API_KEYS: pickFirstNonEmpty(explicitOverride?.NVIDIA_API_KEYS, ipcValues?.NVIDIA_API_KEYS, vite.VITE_NVIDIA_API_KEYS, proc.NVIDIA_API_KEYS),
     NVIDIA_API_KEY: pickFirstNonEmpty(explicitOverride?.NVIDIA_API_KEY, ipcValues?.NVIDIA_API_KEY, vite.VITE_NVIDIA_API_KEY, proc.NVIDIA_API_KEY),
+    TOGETHER_API_KEY: pickFirstNonEmpty(explicitOverride?.TOGETHER_API_KEY, ipcValues?.TOGETHER_API_KEY, vite.VITE_TOGETHER_API_KEY, proc.TOGETHER_API_KEY),
+    GITHUB_MODELS_KEY: pickFirstNonEmpty(explicitOverride?.GITHUB_MODELS_KEY, ipcValues?.GITHUB_MODELS_KEY, vite.VITE_GITHUB_MODELS_KEY, proc.GITHUB_MODELS_KEY),
+    COLAB_REFRESH_TOKEN: pickFirstNonEmpty(explicitOverride?.COLAB_REFRESH_TOKEN, ipcValues?.COLAB_REFRESH_TOKEN, vite.VITE_COLAB_REFRESH_TOKEN, proc.COLAB_REFRESH_TOKEN),
+    COLAB_CLIENT_ID: pickFirstNonEmpty(explicitOverride?.COLAB_CLIENT_ID, ipcValues?.COLAB_CLIENT_ID, vite.VITE_COLAB_CLIENT_ID, proc.COLAB_CLIENT_ID),
+    COLAB_CLIENT_SECRET: pickFirstNonEmpty(explicitOverride?.COLAB_CLIENT_SECRET, ipcValues?.COLAB_CLIENT_SECRET, vite.VITE_COLAB_CLIENT_SECRET, proc.COLAB_CLIENT_SECRET),
+    COLAB_QUOTA_PROJECT: pickFirstNonEmpty(explicitOverride?.COLAB_QUOTA_PROJECT, ipcValues?.COLAB_QUOTA_PROJECT, vite.VITE_COLAB_QUOTA_PROJECT, proc.COLAB_QUOTA_PROJECT),
     COLAB_TAILSCALE_HOST: pickFirstNonEmpty(explicitOverride?.COLAB_TAILSCALE_HOST, ipcValues?.COLAB_TAILSCALE_HOST, vite.VITE_COLAB_TAILSCALE_HOST, proc.COLAB_TAILSCALE_HOST),
     COLAB_HEARTBEAT_URL: pickFirstNonEmpty(explicitOverride?.COLAB_HEARTBEAT_URL, ipcValues?.COLAB_HEARTBEAT_URL, vite.VITE_COLAB_HEARTBEAT_URL, proc.COLAB_HEARTBEAT_URL),
     COLAB_HEARTBEAT_PATH: pickFirstNonEmpty(explicitOverride?.COLAB_HEARTBEAT_PATH, ipcValues?.COLAB_HEARTBEAT_PATH, vite.VITE_COLAB_HEARTBEAT_PATH, proc.COLAB_HEARTBEAT_PATH),
@@ -152,6 +164,12 @@ function applyMergedEnvMap(merged: Record<string, string | undefined>): Credenti
   ].filter((v, idx, arr) => arr.indexOf(v) === idx);
   if (gemPool.length) nextEnvKeys.gemini = gemPool;
 
+  const nvidiaPool = [
+    ...splitEnvKeysRaw(merged.NVIDIA_API_KEYS),
+    ...splitEnvKeysRaw(merged.NVIDIA_API_KEY),
+  ].filter((v, idx, arr) => arr.indexOf(v) === idx);
+  if (nvidiaPool.length) nextEnvKeys.nvidia = nvidiaPool;
+
   const singleMap: Array<[ProviderId, string | undefined]> = [
     ["openrouter", merged.OPENROUTER_API_KEY],
     ["groq", merged.GROQ_API_KEY],
@@ -159,7 +177,9 @@ function applyMergedEnvMap(merged: Record<string, string | undefined>): Credenti
     ["anthropic", merged.ANTHROPIC_API_KEY],
     ["xai", merged.XAI_API_KEY],
     ["mistral", merged.MISTRAL_API_KEY],
-    ["nvidia", merged.NVIDIA_API_KEY],
+    ["cohere", merged.COHERE_API_KEY],
+    ["together", merged.TOGETHER_API_KEY],
+    ["github", merged.GITHUB_MODELS_KEY],
   ];
   for (const [pid, raw] of singleMap) {
     const parsed = splitEnvKeysRaw(raw);
@@ -180,6 +200,10 @@ function applyMergedEnvMap(merged: Record<string, string | undefined>): Credenti
     colabHeartbeatUrl: String(merged.COLAB_HEARTBEAT_URL || "").trim(),
     colabHeartbeatPath: String(merged.COLAB_HEARTBEAT_PATH || "").trim(),
     ollamaUrl: String(merged.OLLAMA_URL || "").trim(),
+    colabQuotaProject: String(merged.COLAB_QUOTA_PROJECT || "").trim(),
+    colabRefreshToken: String(merged.COLAB_REFRESH_TOKEN || "").trim(),
+    colabClientId: String(merged.COLAB_CLIENT_ID || "").trim(),
+    colabClientSecret: String(merged.COLAB_CLIENT_SECRET || "").trim(),
   };
 
   return { ...cachedConfig };
@@ -543,6 +567,9 @@ export function getDetectedEnvKeysSummary(includeProcessEnv = false): {
     checkVar("ANTHROPIC_API_KEY", "anthropic"),
     checkVar("XAI_API_KEY", "xai"),
     checkVar("MISTRAL_API_KEY", "mistral"),
+    checkVar("COHERE_API_KEY", "cohere"),
+    checkVar("NVIDIA_API_KEYS", "nvidia"),
+    checkVar("NVIDIA_API_KEY", "nvidia"),
     {
       name: "COLAB_TAILSCALE_HOST",
       active: Boolean(cachedConfig.colabTailscaleHost || proc.COLAB_TAILSCALE_HOST || vite.VITE_COLAB_TAILSCALE_HOST),
@@ -557,6 +584,115 @@ export function getDetectedEnvKeysSummary(includeProcessEnv = false): {
     },
   ];
   return { envFilesLoaded: [...envFilesLoaded], items };
+}
+
+export async function hydratePermanentOwnerDefaults(): Promise<{
+  hydratedProviders: ProviderId[];
+  switchedProvider?: ProviderId;
+  switchedModel?: string;
+}> {
+  const cfg = await hydrateCredentialVault();
+  const s = store.settings;
+  type KeyedProvider =
+    | "gemini"
+    | "openrouter"
+    | "groq"
+    | "cerebras"
+    | "anthropic"
+    | "xai"
+    | "mistral"
+    | "nvidia"
+    | "cohere"
+    | "together"
+    | "github";
+  const curKeys = { ...(s.keys || {}) } as Record<string, string>;
+  const providersToMerge: KeyedProvider[] = [
+    "gemini",
+    "openrouter",
+    "groq",
+    "cerebras",
+    "anthropic",
+    "xai",
+    "mistral",
+    "nvidia",
+    "cohere",
+    "together",
+    "github",
+  ];
+  const hydratedProviders: ProviderId[] = [];
+  let keysChanged = false;
+
+  for (let i = 0; i < providersToMerge.length; i++) {
+    const pid = providersToMerge[i];
+    const envList = hydratedEnvKeys[pid] || [];
+    if (!envList.length) continue;
+    const existing = parseKeys(curKeys[pid] || "");
+    let added = false;
+    for (let j = 0; j < envList.length; j++) {
+      const val = envList[j];
+      if (val && existing.indexOf(val) === -1) {
+        existing.push(val);
+        added = true;
+      }
+    }
+    if (added) {
+      curKeys[pid] = existing.join("\n");
+      keysChanged = true;
+    }
+    hydratedProviders.push(pid);
+  }
+
+  const patch: Partial<typeof store.settings> = {};
+  if (keysChanged) patch.keys = curKeys as typeof s.keys;
+  if (cfg.colabQuotaProject && !String(s.colabQuotaProject || "").trim()) {
+    patch.colabQuotaProject = cfg.colabQuotaProject;
+  }
+  if (cfg.colabRefreshToken && !String(s.colabOAuthRefreshToken || "").trim()) {
+    patch.colabOAuthRefreshToken = cfg.colabRefreshToken;
+  }
+  if (cfg.colabClientId && !String(s.colabOAuthClientId || "").trim()) {
+    patch.colabOAuthClientId = cfg.colabClientId;
+  }
+  if (cfg.colabClientSecret && !String(s.colabOAuthClientSecret || "").trim()) {
+    patch.colabOAuthClientSecret = cfg.colabClientSecret;
+  }
+
+  let switchedProvider: ProviderId | undefined;
+  let switchedModel: string | undefined;
+  const activeProv = s.provider;
+  const isLocalActive = activeProv === "ollama" || activeProv === "webllm";
+  const isModalActive = activeProv === "modal" && Boolean(String(s.modalUrl || "").trim());
+  const activeKeyCount = activeProv !== "auto" ? parseKeys(curKeys[activeProv] || "").length : 0;
+
+  if (!isLocalActive && !isModalActive && activeProv !== "auto" && activeKeyCount === 0) {
+    const fallbackOrder: Array<{ id: KeyedProvider; model: string }> = [
+      { id: "nvidia", model: "qwen/qwen4-35b-a3b" },
+      { id: "cohere", model: "command-a-03-2025" },
+      { id: "anthropic", model: "claude-sonnet-4-6" },
+      { id: "gemini", model: "gemini-2.5-flash" },
+      { id: "groq", model: "meta-llama/llama-4-scout-17b-16e-instruct" },
+      { id: "openrouter", model: "meta-llama/llama-3.3-70b-instruct:free" },
+      { id: "cerebras", model: "qwen-3.8-27b" },
+      { id: "xai", model: "grok-3-mini" },
+      { id: "mistral", model: "mistral-small-latest" },
+      { id: "together", model: "meta-llama/Llama-3.3-70B-Instruct-Turbo" },
+    ];
+    for (let i = 0; i < fallbackOrder.length; i++) {
+      const cand = fallbackOrder[i];
+      if (parseKeys(curKeys[cand.id] || "").length > 0) {
+        patch.provider = cand.id;
+        patch.model = cand.model;
+        switchedProvider = cand.id;
+        switchedModel = cand.model;
+        break;
+      }
+    }
+  }
+
+  if (Object.keys(patch).length > 0) {
+    store.setSettings(patch);
+  }
+  return { hydratedProviders, switchedProvider, switchedModel };
 }
 
 export function resetCredentialVaultForTests(): void {

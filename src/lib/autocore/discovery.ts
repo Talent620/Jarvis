@@ -16,6 +16,7 @@ import {
   type Capability, type CapLevel,
 } from "./catalog";
 import { markVerifiedFree, registerNewService } from "./budget";
+import { isDesktop } from "../desktop";
 
 const DISC_KEY = "jarvis.autocore.discovered.v1";
 const MIGRATED_KEY = "jarvis.autocore.migrated.v1";
@@ -156,7 +157,7 @@ export async function probeProvider(
   }
   const spec = PROFILES[p].discovery!;
   const proxy = (opts.proxyUrl ?? store.settings.proxyUrl ?? "").trim().replace(/\/+$/, "");
-  const needsProxy = !spec.browserCors && !proxy && typeof window !== "undefined";
+  const needsProxy = !spec.browserCors && !proxy && typeof window !== "undefined" && !isDesktop();
   if (needsProxy) {
     return {
       provider: p, ok: false, authOk: false, functionalVerified: false, needsProxy: true, latencyMs: 0, models: [],

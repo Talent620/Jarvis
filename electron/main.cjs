@@ -1168,6 +1168,18 @@ function registerDesktopControl() {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
     return colabAuto.colabCliLogin(opts || {});
   });
+  ipcMain.handle("jarvis:colab-write-local-token", async (event, tokenData) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    return colabAuto.colabWriteLocalToken(tokenData || {});
+  });
+  ipcMain.handle("jarvis:colab-headless-auth-start", async (event, opts) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    return colabAuto.colabHeadlessAuthStart(opts || {});
+  });
+  ipcMain.handle("jarvis:colab-headless-auth-submit", async (event, code) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    return colabAuto.colabHeadlessAuthSubmitCode(code);
+  });
   ipcMain.handle("jarvis:colab-cli-start", async (event, opts) => {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
     return colabAuto.colabCliStart(opts || {}, path.join(__dirname, ".."));
@@ -1254,7 +1266,15 @@ function registerDesktopControl() {
     "ANTHROPIC_API_KEY",
     "XAI_API_KEY",
     "MISTRAL_API_KEY",
+    "COHERE_API_KEY",
+    "NVIDIA_API_KEYS",
     "NVIDIA_API_KEY",
+    "TOGETHER_API_KEY",
+    "GITHUB_MODELS_KEY",
+    "COLAB_REFRESH_TOKEN",
+    "COLAB_CLIENT_ID",
+    "COLAB_CLIENT_SECRET",
+    "COLAB_QUOTA_PROJECT",
     "COLAB_TAILSCALE_HOST",
     "COLAB_HEARTBEAT_URL",
     "COLAB_HEARTBEAT_PATH",
@@ -1287,6 +1307,7 @@ function registerDesktopControl() {
     const values = {};
     const filesLoaded = [];
     const envFiles = [
+      path.join(app.getPath("userData"), ".env"),
       path.join(os.homedir(), ".config", "jarvis", ".env"),
       path.resolve(__dirname, "..", ".env"),
     ];

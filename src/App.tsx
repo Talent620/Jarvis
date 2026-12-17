@@ -1403,6 +1403,33 @@ export default function App() {
           setShowcaseAutoStart(uiAct.autoStart);
           openScreen("showcase");
           out = "✨ Uruchamiam **Live Director — 5-Aktowy Pokaz WOW** (Sprzęt → Ghost AR → Inżynieria 3D .STL → Samorozwój AI → QR R4).";
+        } else if (uiAct.type === "colab_auto") {
+          if (uiAct.action === "status") {
+            const st = getColabStatus();
+            const actProv = store.settings.provider;
+            const actMod = store.settings.model || "auto";
+            out = st.state === "online"
+              ? `🟢 **Google Colab GPU ONLINE** (${st.gpu || "GPU"} · ${st.model || "model"} · opóźnienie ${st.latencyMs || "?"} ms).`
+              : `ℹ **Google Colab GPU: ${st.state.toUpperCase()}** (${hasColabApiCredentials() ? "token OAuth gotowy" : "brak tokenu OAuth na dysku"}). Aktywny mózg zapasowy: **${actProv}** (\`${actMod}\`).`;
+          } else if (uiAct.action === "disconnect") {
+            const { stopActiveColabRuntime } = await import("./lib/colabAutoLauncher");
+            const res = await stopActiveColabRuntime();
+            out = res.message;
+          } else {
+            out = "🤖 Łączę autonomicznie z **Google Colab GPU** (tryb bez przeglądarki · auto-retry)…";
+            void import("./lib/colabAutoLauncher")
+              .then((m) => m.autonomousConnectColabResilient())
+              .then((res) => {
+                setMessages((m) =>
+                  m.map((x) =>
+                    x.id === replyId
+                      ? { ...x, text: res.ok ? `✅ ${res.message}` : `ℹ ${res.message}` }
+                      : x,
+                  ),
+                );
+              })
+              .catch(() => {});
+          }
         } else if (uiAct.type === "time") {
           out = `🕒 Jest teraz **${new Date().toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}**.`;
         } else if (uiAct.type === "date") {

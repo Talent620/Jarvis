@@ -10,6 +10,7 @@ export type LocalUiCommandAction =
   | { type: "right"; open: boolean }
   | { type: "bottom"; open: boolean }
   | { type: "wow_showcase"; autoStart: boolean }
+  | { type: "colab_auto"; action: "connect" | "status" | "disconnect" }
   | { type: "time" }
   | { type: "date" };
 
@@ -133,6 +134,17 @@ export function parseLocalToolCommand(text: string): LocalToolCommand | null {
   // 1) Pokaz WOW / Live Director
   if (/^(?:pokaz dla goscia|zrob show|tryb wow|uruchom pokaz wow|pokaz wow|przedstaw sie koledze|live director|uruchom live director)$/.test(f)) {
     return { name: "ui_command", input: { type: "wow_showcase", autoStart: true } };
+  }
+
+  // 1b) Autonomiczny Google Colab bez otwierania przeglądarki
+  if (/^(?:polacz z colab(?:em)?|podlacz colab(?:a)?|uruchom colab(?:a)?|wlacz colab(?:a)?)$/.test(f)) {
+    return { name: "ui_command", input: { type: "colab_auto", action: "connect" } };
+  }
+  if (/^(?:sprawdz colab(?:a)?|status colab(?:a)?)$/.test(f)) {
+    return { name: "ui_command", input: { type: "colab_auto", action: "status" } };
+  }
+  if (/^(?:rozlacz colab(?:a)?|zatrzymaj colab(?:a)?|wylacz colab(?:a)?)$/.test(f)) {
+    return { name: "ui_command", input: { type: "colab_auto", action: "disconnect" } };
   }
 
   // 2) Czas i data offline

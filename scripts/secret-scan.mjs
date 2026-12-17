@@ -31,6 +31,8 @@ const PATTERNS = [
   { name: "npm Token", re: /npm_[A-Za-z0-9]{30,}/ },
   { name: "PyPI Token", re: /pypi-[A-Za-z0-9_-]{36,}/ },
   { name: "NVIDIA API", re: /nvapi-[A-Za-z0-9_-]{30,}/ },
+  { name: "Cerebras", re: /csk-[A-Za-z0-9_-]{32,}/ },
+  { name: "Mistral", re: /mstrl_[A-Za-z0-9_-]{24,}/ },
   { name: "AWS Access Key", re: /AKIA[0-9A-Z]{16}/ },
   { name: "Kaggle Token", re: /KGAT_[A-Za-z0-9_-]{24,}/ },
   { name: "Private Key PEM", re: /-----BEGIN (?:RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----/ },

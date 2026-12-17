@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import QRCode from "qrcode";
 import {
   COLAB_AUTO_MODEL_CATALOG,
+  autonomousConnectColabResilient,
   buildColabOAuthAuthorizeUrl,
   exchangeColabOAuthCode,
   getColabAccountInfo,
@@ -49,6 +51,28 @@ interface DesktopColabUiBridge {
   colabCliLogin?: (opts?: Record<string, unknown>) => Promise<{ ok: boolean; alreadySignedIn?: boolean; clientId?: string; clientSecret?: string; refreshToken?: string; quotaProject?: string; source?: string; error?: string }>;
   colabOAuthConnect?: (clientId: string, clientSecret: string) => Promise<{ ok: boolean; refresh_token?: string; access_token?: string; error?: string }>;
   colabReadLocalToken?: () => Promise<{ ok: boolean; clientId?: string; clientSecret?: string; refreshToken?: string; quotaProject?: string; source?: string; error?: string }>;
+  colabWriteLocalToken?: (tokenData: Record<string, string>) => Promise<{ ok: boolean; path?: string; error?: string }>;
+  colabHeadlessAuthStart?: (opts?: Record<string, unknown>) => Promise<{
+    ok: boolean;
+    alreadySignedIn?: boolean;
+    waitingForCode?: boolean;
+    authUrl?: string;
+    clientId?: string;
+    clientSecret?: string;
+    refreshToken?: string;
+    quotaProject?: string;
+    source?: string;
+    error?: string;
+  }>;
+  colabHeadlessAuthSubmitCode?: (code: string) => Promise<{
+    ok: boolean;
+    clientId?: string;
+    clientSecret?: string;
+    refreshToken?: string;
+    quotaProject?: string;
+    source?: string;
+    error?: string;
+  }>;
 }
 
 function desktopBridge(): DesktopColabUiBridge | null {
@@ -105,6 +129,9 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
   );
   const [tokenJsonInput, setTokenJsonInput] = useState<string>("");
   const [oauthCodeInput, setOauthCodeInput] = useState<string>("");
+  const [headlessAuthUrl, setHeadlessAuthUrl] = useState<string>("");
+  const [headlessQrDataUrl, setHeadlessQrDataUrl] = useState<string>("");
+  const [headlessWaitingCli, setHeadlessWaitingCli] = useState<boolean>(false);
   const [showAuthBox, setShowAuthBox] = useState<boolean>(() => !hasColabApiCredentials());
   const [accountInfo, setAccountInfo] = useState<ColabAccountInfo | null>(null);
   const [cliStatus, setCliStatus] = useState<{ installed: boolean; signedIn: boolean; tokenDetected: boolean } | null>(null);
@@ -241,21 +268,15 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
   const handleStartAndConnect = async () => {
     if (busy) return;
     setBusy("start");
-    setFeedback("🚀 Uruchamiam Google Colab GPU w tle — możesz już wyjść z Ustawień!");
+    setFeedback("🤖 Łączę autonomicznie z Google Colab GPU (bez przeglądarki, auto-retry)…");
     try {
-      const useBoundedFallback = usageSummary.config.allowBoundedTestSession !== false;
-      const res = await startAndConnectColabAuto({
+      const res = await autonomousConnectColabResilient({
         gpu,
         model,
-        idleStopMinutes: idleMin,
-        boundedTestSession: useBoundedFallback,
-        boundedTestMaxMinutes: usageSummary.config.boundedTestMaxMinutes || 45,
-        enforceCostGate: true,
-        verifyInference: true,
       });
-      toast(res.ok ? `🚀 ${res.message}` : `⚠ ${res.message}`);
+      toast(res.ok ? `🚀 ${res.message}` : `ℹ ${res.message}`);
       if (mountedRef.current) {
-        setFeedback(res.ok ? `✅ ${res.message}` : `❌ ${res.message}`);
+        setFeedback(res.ok ? `✅ ${res.message}` : `⚠ ${res.message}`);
         if (res.ok && onConnected) onConnected();
       }
     } finally {
@@ -363,6 +384,19 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
       if (res.clientId) setClientId(res.clientId);
       setAutoStart(true);
       setShowAuthBox(false);
+      setHeadlessAuthUrl("");
+      setHeadlessQrDataUrl("");
+      setHeadlessWaitingCli(false);
+      const desk = desktopBridge();
+      if (desk?.colabWriteLocalToken) {
+        const cur = store.settings;
+        void desk.colabWriteLocalToken({
+          clientId: String(cur.colabOAuthClientId || ""),
+          clientSecret: String(cur.colabOAuthClientSecret || ""),
+          refreshToken: String(cur.colabOAuthRefreshToken || ""),
+          quotaProject: String(cur.colabQuotaProject || ""),
+        }).catch(() => {});
+      }
       const fromFile = sourceLabel ? ` z pliku ${sourceLabel}` : "";
       setFeedback(`✅ ${res.message}${fromFile} Pobieram Modal 72B i klucze Google…`);
       toast(`✅ ${res.message}${fromFile}`);
@@ -453,20 +487,94 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
     }
   };
 
-  const handleOpenManualOAuth = () => {
+  const handleOpenManualOAuth = async () => {
     const cid = clientId.trim();
     if (!cid) {
-      setFeedback("⚠ Wpisz Google OAuth Client ID przed otwarciem zgody Google.");
+      setFeedback("⚠ Wpisz Google OAuth Client ID przed wygenerowaniem linku zgody Google.");
       return;
     }
     const url = buildColabOAuthAuthorizeUrl({ clientId: cid, redirectUri: "http://localhost:8085" });
-    window.open(url, "_blank", "noopener,noreferrer");
-    setFeedback("🌐 Zatwierdź dostęp Google, a następnie skopiuj kod (lub cały URL z paska adresu localhost:8085/?code=…) i wklej poniżej.");
+    setHeadlessAuthUrl(url);
+    setHeadlessWaitingCli(false);
+    try {
+      const qr = await QRCode.toDataURL(url, { width: 170, margin: 1, color: { dark: "#06101d", light: "#e2f5ff" } });
+      if (mountedRef.current) setHeadlessQrDataUrl(qr);
+    } catch {
+      /* ignore */
+    }
+    try { await navigator.clipboard?.writeText?.(url); } catch { /* ignore */ }
+    setFeedback("🤖 Link autoryzacji skopiowany do schowka i wygenerowany jako QR (zero otwierania przeglądarki na tym PC). Otwórz go na telefonie i wklej kod poniżej.");
+  };
+
+  const handleStartHeadlessCliAuth = async () => {
+    const desk = desktopBridge();
+    if (!desk?.colabHeadlessAuthStart) return;
+    setBusy("auth");
+    setFeedback("🤖 Przygotowuję bezprzeglądarkowy link i kod QR autoryzacji Google Colab…");
+    try {
+      const res = await desk.colabHeadlessAuthStart();
+      if (res?.alreadySignedIn && res.refreshToken && res.clientId) {
+        store.setSettings({
+          colabOAuthClientId: res.clientId,
+          colabOAuthClientSecret: res.clientSecret || "",
+          colabOAuthRefreshToken: res.refreshToken,
+          ...(res.quotaProject ? { colabQuotaProject: res.quotaProject } : {}),
+          colabAutoStart: true,
+        });
+        setShowAuthBox(false);
+        setFeedback(`✅ Wykryto i zaimportowano gotowy token Google Colab (${res.source || "headless"})!`);
+        toast("✅ Google Colab gotowy!");
+        void handleSyncKeysFromGoogle(true);
+        return;
+      }
+      if (res?.ok && res.authUrl) {
+        setHeadlessAuthUrl(res.authUrl);
+        setHeadlessWaitingCli(true);
+        try {
+          const qr = await QRCode.toDataURL(res.authUrl, { width: 170, margin: 1, color: { dark: "#06101d", light: "#e2f5ff" } });
+          if (mountedRef.current) setHeadlessQrDataUrl(qr);
+        } catch {
+          /* ignore */
+        }
+        try { await navigator.clipboard?.writeText?.(res.authUrl); } catch { /* ignore */ }
+        setFeedback("🤖 Link skopiowany do schowka + gotowy kod QR (bez otwierania przeglądarki!). Zatwierdź na telefonie i wklej otrzymany kod poniżej.");
+      } else {
+        setFeedback(`⚠ ${res?.error || "Nie udało się rozpocząć autoryzacji headless."}`);
+      }
+    } finally {
+      if (mountedRef.current) setBusy("");
+    }
   };
 
   const handleExchangeManualCode = async () => {
     setBusy("auth");
     try {
+      const desk = desktopBridge();
+      if (headlessWaitingCli && desk?.colabHeadlessAuthSubmitCode) {
+        const cliAuth = await desk.colabHeadlessAuthSubmitCode(oauthCodeInput);
+        if (cliAuth?.ok && cliAuth.refreshToken && cliAuth.clientId) {
+          store.setSettings({
+            colabOAuthClientId: cliAuth.clientId,
+            colabOAuthClientSecret: cliAuth.clientSecret || "",
+            colabOAuthRefreshToken: cliAuth.refreshToken,
+            ...(cliAuth.quotaProject ? { colabQuotaProject: cliAuth.quotaProject } : {}),
+            colabAutoStart: true,
+          });
+          setOauthCodeInput("");
+          setHeadlessAuthUrl("");
+          setHeadlessQrDataUrl("");
+          setHeadlessWaitingCli(false);
+          setAutoStart(true);
+          setShowAuthBox(false);
+          setFeedback("✅ Token Google Colab zapisany na stałe bez przeglądarki!");
+          toast("✅ Token Google Colab zapisany!");
+          void handleSyncKeysFromGoogle(true);
+          return;
+        }
+        setFeedback(`❌ ${cliAuth?.error || "Niepoprawny kod autoryzacji."}`);
+        return;
+      }
+
       const res = await exchangeColabOAuthCode({
         clientId,
         clientSecret,
@@ -476,6 +584,8 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
       if (res.ok) {
         if (quotaProject.trim()) store.setSettings({ colabQuotaProject: quotaProject.trim() });
         setOauthCodeInput("");
+        setHeadlessAuthUrl("");
+        setHeadlessQrDataUrl("");
         setAutoStart(true);
         setShowAuthBox(false);
         setFeedback(`✅ ${res.message} Pobieram Modal 72B i klucze Gemini…`);
@@ -485,7 +595,7 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
         setFeedback(`❌ ${res.message}`);
       }
     } finally {
-      setBusy("");
+      if (mountedRef.current) setBusy("");
     }
   };
 
@@ -753,10 +863,10 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
           style={{ flex: "1 1 180px", marginTop: 0, fontSize: 12.5, minHeight: 44 }}
         >
           {busy === "start" || isRunningPhase
-            ? `⏳ Ładuję w tle… (${autoState.pct || 10}%)`
+            ? `⏳ Łączę w tle… (${autoState.pct || 10}%)`
             : colabStatus.state === "online"
               ? "✓ Colab gotowy (sprawdź / przełącz)"
-              : "🚀 Uruchom Colab GPU (1 klik)"}
+              : "⚡ Połącz Autonomicznie (Bez Przeglądarki · Auto-Retry)"}
         </button>
 
         {isRunningPhase && onClosePanel && (
@@ -956,10 +1066,10 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
                 type="button"
                 className="btn primary"
                 disabled={Boolean(busy)}
-                onClick={() => void handleDesktopCliLogin()}
+                onClick={() => void handleStartHeadlessCliAuth()}
                 style={{ width: "auto", marginTop: 0, minHeight: 44 }}
               >
-                {busy === "cli-login" ? "⏳ Loguję w przeglądarce…" : "🔐 Zaloguj przez Google (1 klik — bez Client ID)"}
+                {busy === "auth" ? "⏳ Generuję QR/link…" : "🤖 Autoryzacja Bez Przeglądarki (Link + QR + Kod)"}
               </button>
               <button
                 type="button"
@@ -969,6 +1079,15 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
                 style={{ width: "auto", marginTop: 0, minHeight: 44 }}
               >
                 📥 Wykryj lokalny token Ubuntu (colab-cli / gcloud)
+              </button>
+              <button
+                type="button"
+                className="btn"
+                disabled={Boolean(busy)}
+                onClick={() => void handleDesktopCliLogin()}
+                style={{ width: "auto", marginTop: 0, minHeight: 44 }}
+              >
+                {busy === "cli-login" ? "⏳ Loguję…" : "🌐 Klasyczne logowanie w przeglądarce"}
               </button>
               {!cliStatus?.installed && (
                 <button
@@ -981,10 +1100,53 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
                   {busy === "cli-install" ? "⏳ Instaluję…" : "📦 Zainstaluj Colab CLI"}
                 </button>
               )}
-              {cliStatus?.installed && (
+              {cliStatus?.installed && !headlessAuthUrl && (
                 <span className="muted" style={{ fontSize: 11 }}>
-                  {cliStatus.signedIn ? "🟢 Colab CLI zalogowany" : "ℹ Colab CLI zainstalowany — kliknij „Zaloguj przez Google (1 klik)”"}
+                  {cliStatus.signedIn ? "🟢 Colab CLI zalogowany" : "ℹ Colab CLI gotowy — kliknij „Autoryzacja Bez Przeglądarki”"}
                 </span>
+              )}
+              {headlessAuthUrl && (
+                <div
+                  style={{
+                    width: "100%",
+                    marginTop: 4,
+                    padding: 8,
+                    borderRadius: 8,
+                    border: "1px solid rgba(56,189,248,0.35)",
+                    background: "rgba(15, 23, 42, 0.78)",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                    {headlessQrDataUrl && (
+                      <img src={headlessQrDataUrl} alt="Kod QR autoryzacji Google Colab" style={{ width: 132, height: 132, borderRadius: 8 }} />
+                    )}
+                    <div style={{ flex: "1 1 220px", fontSize: 11.5, color: "#cbd5e1" }}>
+                      <b>Autoryzacja bez przeglądarki na tym PC:</b> link skopiowano do schowka. Otwórz go na telefonie (lub zeskanuj QR), zaloguj się do Google i wklej kod poniżej:
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    <input
+                      type="text"
+                      value={oauthCodeInput}
+                      onChange={(e) => setOauthCodeInput(e.target.value)}
+                      placeholder="Wklej kod autoryzacji z Google lub cały URL ?code=…"
+                      spellCheck={false}
+                      style={{ flex: "1 1 220px", fontSize: 12, padding: "5px 8px", borderRadius: 8, minHeight: 44 }}
+                    />
+                    <button
+                      type="button"
+                      className="btn primary"
+                      disabled={Boolean(busy) || !oauthCodeInput.trim()}
+                      onClick={() => void handleExchangeManualCode()}
+                      style={{ fontSize: 12, minHeight: 44 }}
+                    >
+                      ✅ Zatwierdź kod i połącz
+                    </button>
+                  </div>
+                </div>
               )}
             </div>
           )}
@@ -1083,30 +1245,40 @@ export default function ColabAutoControlCard({ compact = false, onConnected, onC
                     🔐 Zaloguj Google Colab (1-klik Ubuntu)
                   </button>
                 ) : (
-                  <button type="button" className="btn" onClick={handleOpenManualOAuth} style={{ fontSize: 12 }}>
-                    🌐 1. Otwórz zgodę Google (zakres colaboratory)
-                  </button>
-                )}
+                <button type="button" className="btn" onClick={() => void handleOpenManualOAuth()} style={{ fontSize: 12, minHeight: 44 }}>
+                  🤖 Wygeneruj Link + QR (bez przeglądarki na tym PC)
+                </button>
+              )}
               </div>
-              {!isDesktop && (
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                  <input
-                    type="text"
-                    value={oauthCodeInput}
-                    onChange={(e) => setOauthCodeInput(e.target.value)}
-                    placeholder="2. Wklej kod autoryzacji albo cały URL localhost:8085/?code=…"
-                    spellCheck={false}
-                    style={{ flex: "1 1 200px", fontSize: 12, padding: "5px 8px", borderRadius: 8 }}
-                  />
-                  <button
-                    type="button"
-                    className="btn primary"
-                    disabled={Boolean(busy) || !oauthCodeInput.trim()}
-                    onClick={() => void handleExchangeManualCode()}
-                    style={{ fontSize: 12 }}
-                  >
-                    ✅ Zakończ logowanie
-                  </button>
+              {!isDesktop && headlessAuthUrl && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  {headlessQrDataUrl && (
+                    <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                      <img src={headlessQrDataUrl} alt="Kod QR autoryzacji Google Colab" style={{ width: 136, height: 136, borderRadius: 8 }} />
+                      <div className="muted" style={{ fontSize: 11, maxWidth: 260 }}>
+                        Zeskanuj kod QR telefonem albo skopiuj link ze schowka, zatwierdź dostęp Google i wklej kod poniżej.
+                      </div>
+                    </div>
+                  )}
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    <input
+                      type="text"
+                      value={oauthCodeInput}
+                      onChange={(e) => setOauthCodeInput(e.target.value)}
+                      placeholder="Wklej kod autoryzacji albo cały URL ?code=…"
+                      spellCheck={false}
+                      style={{ flex: "1 1 200px", fontSize: 12, padding: "5px 8px", borderRadius: 8, minHeight: 44 }}
+                    />
+                    <button
+                      type="button"
+                      className="btn primary"
+                      disabled={Boolean(busy) || !oauthCodeInput.trim()}
+                      onClick={() => void handleExchangeManualCode()}
+                      style={{ fontSize: 12, minHeight: 44 }}
+                    >
+                      ✅ Zakończ i zapisz token
+                    </button>
+                  </div>
                 </div>
               )}
             </div>

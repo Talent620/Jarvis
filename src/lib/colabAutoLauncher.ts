@@ -325,6 +325,28 @@ interface DesktopColabBridge {
     source?: string;
     error?: string;
   }>;
+  colabWriteLocalToken?: (tokenData: Record<string, string>) => Promise<{ ok: boolean; path?: string; error?: string }>;
+  colabHeadlessAuthStart?: (opts?: Record<string, unknown>) => Promise<{
+    ok: boolean;
+    alreadySignedIn?: boolean;
+    waitingForCode?: boolean;
+    authUrl?: string;
+    clientId?: string;
+    clientSecret?: string;
+    refreshToken?: string;
+    quotaProject?: string;
+    source?: string;
+    error?: string;
+  }>;
+  colabHeadlessAuthSubmitCode?: (code: string) => Promise<{
+    ok: boolean;
+    clientId?: string;
+    clientSecret?: string;
+    refreshToken?: string;
+    quotaProject?: string;
+    source?: string;
+    error?: string;
+  }>;
   colabOAuthConnect?: (clientId: string, clientSecret: string) => Promise<{
     ok: boolean;
     refresh_token?: string;
@@ -3574,4 +3596,154 @@ export function resumeColabBootIfNeeded(): Promise<ColabAutoLaunchOutcome> | nul
     idleStopMinutes: s.colabIdleStopMinutes ?? 45,
     boundedTestSession: true,
   });
+}
+
+function isTransientColabConnectError(msg: string): boolean {
+  return /DEADLINE_EXCEEDED|UNAVAILABLE|timeout|timed?.?out|aborted|failed to fetch|network|cloudflare|tunnel|\b(408|429|500|502|503|504|520|521|522|523|524|530)\b/i.test(
+    msg || "",
+  );
+}
+
+/**
+ * Autonomiczne, BEZPRZEGLĄDARKOWE i odporne na błędy łączenie z Google Colab GPU (5 warstw):
+ *  1) Sprawdzenie aktywnego tunelu Colab (z szybkim ponowieniem przy 502/504).
+ *  2) Zero-Touch Discovery (Tailscale / colab_heartbeat.json < 90s).
+ *  3) Cichy auto-import lokalnego token.json / .env + domyślny projekt GCP.
+ *  4) Headless CLI / MCP Auto-Launch z sesją 45 min + do 2 automatycznych ponowień i odświeżeniem OAuth.
+ *  5) Zero-Crash Cloud Shield: w razie braku GPU/tokenu nie otwiera przeglądarki i zostawia rozmowę na stałych kluczach chmurowych.
+ */
+export async function autonomousConnectColabResilient(
+  opts: { gpu?: ColabGpuTarget; model?: string; silent?: boolean } = {},
+): Promise<ColabAutoLaunchOutcome> {
+  if (inFlightLaunch) return inFlightLaunch;
+  const targetGpu: ColabGpuTarget = opts.gpu || store.settings.colabPreferredGpu || "AUTO";
+  const targetModel = opts.model || store.settings.colabPreferredModel || "AUTO (najmocniejszy dopasowany do GPU)";
+
+  // 1) Sprawdź czy tunel Colab już żyje (z 1 szybką próbą naprawczą po chwilowej czkawce Cloudflare)
+  if (isColabConfigured()) {
+    updateAutoState({ phase: "checking", pct: 14, stepIndex: 2, stepId: "check_runtimes", message: "Sprawdzam aktywny tunel Google Colab…", error: undefined });
+    for (let probeTry = 0; probeTry < 2; probeTry++) {
+      const live = await checkActiveColabHealth(4500, { silent: true }).catch(() => ({ state: "offline" as const, endpoint: undefined, gpu: undefined, model: undefined }));
+      if (live.state === "online") {
+        updateAutoState({ phase: "ready", pct: 100, stepIndex: 11, stepId: "ready", gpu: live.gpu, model: live.model, message: `🟢 Google Colab aktywny (${live.gpu || "GPU"} · ${live.model || "model"}).` });
+        return {
+          ok: true,
+          alreadyOnline: true,
+          inferenceVerified: true,
+          gpu: live.gpu,
+          model: live.model,
+          url: live.endpoint,
+          via: "already-online",
+          message: `Google Colab GPU już działa (${live.gpu || "GPU"} · ${live.model || "model"}).`,
+        };
+      }
+      if (probeTry === 0) await sleepMs(900);
+    }
+  }
+
+  // 2) Zero-Touch Discovery: Tailscale lub colab_heartbeat.json
+  try {
+    const { refreshColabZeroTouchDiscovery } = await import("./colabZeroTouchDiscovery");
+    const snap = await refreshColabZeroTouchDiscovery();
+    if (snap.state === "ONLINE" && snap.endpointUrl) {
+      const cleanHost = snap.endpointUrl.replace(/^https?:\/\//i, "").replace(/\/v1\/?$/i, "");
+      const pairUri = `jarvis-colab://${cleanHost}?token=${encodeURIComponent(snap.token || "colab-autopilot")}`;
+      const conn = await connectColabFromInput(pairUri);
+      if (conn.ok) {
+        await wireLiveVoiceColabIfRunning(pairUri).catch(() => {});
+        const msg = `🟢 Połączono Zero-Touch z Google Colab (${snap.channel === "tailscale" ? "Tailscale" : "Heartbeat"})!`;
+        updateAutoState({ phase: "ready", pct: 100, stepIndex: 11, stepId: "ready", gpu: conn.status.gpu, model: conn.status.model, message: msg });
+        return {
+          ok: true,
+          alreadyOnline: true,
+          inferenceVerified: true,
+          gpu: conn.status.gpu,
+          model: conn.status.model,
+          url: conn.status.endpoint,
+          via: "already-online",
+          message: msg,
+        };
+      }
+    }
+  } catch {
+    /* przejdź do kolejnych warstw */
+  }
+
+  // 3) Cichy auto-import tokenu z dysku / sejfu .env (ZERO otwierania przeglądarki)
+  const desktop = getDesktopBridge();
+  if (!String(store.settings.colabQuotaProject || "").trim()) {
+    store.setSettings({ colabQuotaProject: DEFAULT_COLAB_QUOTA_PROJECT });
+  }
+  if (!hasColabApiCredentials() && desktop?.colabReadLocalToken) {
+    const loc = await desktop.colabReadLocalToken().catch(() => null);
+    if (loc?.ok && loc.refreshToken && loc.clientId) {
+      store.setSettings({
+        colabOAuthClientId: loc.clientId,
+        ...(loc.clientSecret ? { colabOAuthClientSecret: loc.clientSecret } : {}),
+        colabOAuthRefreshToken: loc.refreshToken,
+        colabQuotaProject: loc.quotaProject || store.settings.colabQuotaProject || DEFAULT_COLAB_QUOTA_PROJECT,
+        colabAutoStart: true,
+      });
+    }
+  }
+  if (!hasColabApiCredentials()) {
+    try {
+      const { hydratePermanentOwnerDefaults } = await import("./credentialVault");
+      await hydratePermanentOwnerDefaults();
+    } catch {
+      /* ignore */
+    }
+  }
+
+  // Sprawdź czy mamy jakikolwiek headless kanał (API credentials lub zalogowany colab-cli)
+  let cliSignedIn = false;
+  if (desktop?.colabCliStatus) {
+    const st = await desktop.colabCliStatus().catch(() => null);
+    cliSignedIn = Boolean(st?.installed && st?.signedIn);
+  }
+
+  if (!hasColabApiCredentials() && !cliSignedIn) {
+    const activeProv = store.settings.provider;
+    const msg =
+      `Brak jednorazowego tokenu Google Colab OAuth na tym dysku — nie otwieram przeglądarki. ` +
+      `Twoja rozmowa i narzędzia działają nieprzerwanie na stałych kluczach chmurowych (${activeProv.toUpperCase()}). ` +
+      `Aby aktywować bezprzeglądarkowy Colab GPU, w Ustawieniach Colab wklej token.json albo użyj sekcji „Autoryzacja Bez Przeglądarki”.`;
+    updateAutoState({ phase: "idle", pct: 0, message: msg, error: undefined });
+    return { ok: false, authExpired: true, message: msg };
+  }
+
+  // 4) Headless Auto-Launch z bezpieczną sesją 45 min + do 2 automatycznych ponowień i odświeżeniem OAuth
+  let lastOutcome: ColabAutoLaunchOutcome = { ok: false, message: "Nie udało się połączyć z Google Colab." };
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    lastOutcome = await startAndConnectColabAuto({
+      gpu: targetGpu,
+      model: targetModel,
+      idleStopMinutes: store.settings.colabIdleStopMinutes ?? 45,
+      boundedTestSession: true,
+      boundedTestMaxMinutes: 45,
+      enforceCostGate: false,
+      verifyInference: true,
+    });
+    if (lastOutcome.ok) return lastOutcome;
+    if (lastOutcome.authExpired || !isTransientColabConnectError(lastOutcome.message || "")) {
+      break;
+    }
+    if (attempt < 3) {
+      updateAutoState({
+        phase: "authenticating",
+        pct: 12,
+        stepIndex: 1,
+        stepId: "auth",
+        message: `Chwilowy błąd Colab (${attempt}/2) — odświeżam sesję i ponawiam autonomicznie…`,
+      });
+      await resolveColabAccessToken({ forceRefresh: true }).catch(() => null);
+      await sleepMs(1600 * attempt);
+    }
+  }
+
+  // 5) Zero-Crash Cloud Shield: spokojny komunikat + zachowanie ciągłości na stałych kluczach API
+  const safeMsg =
+    `${lastOutcome.message} ` +
+    `(Rozmowa i wszystkie narzędzia JARVIS-a działają dalej na stałych kluczach chmurowych — nic nie zostało przerwane.)`;
+  return { ...lastOutcome, message: safeMsg };
 }
