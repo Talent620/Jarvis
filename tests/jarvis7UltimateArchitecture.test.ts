@@ -161,7 +161,7 @@ describe("Faza 2.1 & 2.2: Main Env Vault (Zero-Renderer-Leak) i Exact-Substring 
 
 describe("Faza 2.3–2.10: Billing Quarantine, Normalizacja Tool-Calls, Wizja NVIDIA i CaMeL", () => {
   it("rozróżnia kwarantannę 402/403 (BILLING_QUARANTINE) od chwilowego 429 i pozwala na retestQuarantinedKey", () => {
-    const testKey = "csk-test-billing-402-quarantine-998877";
+    const testKey = "csk-test-billing-402-quarantine-998877"; // secret-scan-allow: fikcyjny klucz testowy do kwarantanny rozliczeń
     const rateKey = "nvapi-test-rate-limit-429-112233";
 
     markKeyBillingQuarantine("cerebras", testKey, 402, "HTTP 402 Payment Required");

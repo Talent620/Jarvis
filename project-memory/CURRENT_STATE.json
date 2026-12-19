@@ -1,216 +1,25 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-19T00:37:29.136Z",
+  "generatedAt": "2026-12-19T08:17:04.024Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "dee1f03d889e5cae18b83974b8c72cedcfcf67b1",
-    "shortCommit": "dee1f03",
-    "branch": "feat/jarvis-sovereign-nexus-v5",
+    "commit": "89c3c58e3707efc1a7f67d2cc4f0a8edf14b3e64",
+    "shortCommit": "89c3c58",
+    "branch": "feat/jarvis-sovereign-nexus-v5-colab6h",
     "dirty": true,
     "changes": [
-      "M .github/workflows/android-v2.yml",
-      " M .github/workflows/ios.yml",
-      " M .github/workflows/release.yml",
-      " M android/app/src/main/java/net/serwer256/jarvis/JarvisAccessibilityService.java",
-      " M android/app/src/main/java/net/serwer256/jarvis/SystemActionsPlugin.java",
-      " M electron/aether-companion.cjs",
-      " M electron/browser-operator.cjs",
-      " M electron/colab-auto.cjs",
-      " M electron/desktop-pilot.cjs",
-      " M electron/launch-app.cjs",
-      " M electron/local-live.cjs",
-      " M electron/local-ollama.cjs",
-      " M electron/main.cjs",
-      " M electron/preload.cjs",
-      " M forge/security.mjs",
-      " M live-voice/asr.mjs",
-      " M live-voice/llm.mjs",
-      " M portable/brain/quotaLedger.mjs",
-      " M project-memory/CURRENT_STATE.json",
+      "M project-memory/CURRENT_STATE.json",
       " M project-memory/CURRENT_STATE.md",
       " M project-memory/reports/build.json",
       " M project-memory/reports/lint.json",
       " M project-memory/reports/secret-scan.json",
       " M project-memory/reports/test.json",
-      " M proxy/lib/auth.js",
-      " M scripts/jarvis-dual-cortex.sh",
-      " M src/App.tsx",
-      " M src/components/LiveOverlay.tsx",
-      " M src/components/ShowcaseWorkspace.tsx",
-      " M src/generated/knowledge-index.json",
-      " M src/lib/aether/performanceEngine.ts",
-      " M src/lib/aiHelpers.ts",
-      " M src/lib/autocore/catalog.ts",
-      " M src/lib/autocore/discovery.ts",
-      " M src/lib/autopilotStatus.ts",
-      " M src/lib/brain.ts",
-      " M src/lib/capabilityGateway.ts",
-      " M src/lib/colabAutoLauncher.ts",
-      " M src/lib/companionKnowledge.ts",
-      " M src/lib/computerUseShield.ts",
-      " M src/lib/credentialVault.ts",
-      " M src/lib/desktop.ts",
-      " M src/lib/keys.ts",
-      " M src/lib/knowledge.ts",
-      " M src/lib/liveVoicePro.ts",
-      " M src/lib/localToolCommands.ts",
-      " M src/lib/permissions.ts",
-      " M src/lib/providers/anthropic.ts",
-      " M src/lib/providers/gemini.ts",
-      " M src/lib/providers/openai.ts",
-      " M src/lib/providers/registry.ts",
-      " M src/lib/providers/types.ts",
-      " M src/lib/toolSelector.ts",
-      " M src/lib/tools.ts",
-      " M src/lib/transcribe.ts",
-      " M src/lib/unifiedLlmGateway.ts",
-      " M src/lib/voice.ts",
-      " M tests/aether/aetherCoreAndPresence.test.ts",
-      " M tests/autocoreCatalog.test.ts",
-      " M tests/zeroTouchGatewayChaos.test.ts",
-      "?? QA/carbon-runs/20261217-101518/BENCHMARK.md",
-      "?? QA/carbon-runs/20261217-101518/FINAL_REPORT.md",
-      "?? QA/carbon-runs/20261217-101518/FIXES.md",
-      "?? QA/carbon-runs/20261217-101518/INTEGRATIONS.md",
-      "?? QA/carbon-runs/20261217-101518/TEST_MATRIX.csv",
-      "?? QA/carbon-runs/20261217-101518/VOICE_APPROVALS.md",
-      "?? QA/carbon-runs/20261217-101518/evidence/00-environment.json",
-      "?? QA/carbon-runs/20261217-101518/evidence/after-fix-desktop-retest.json",
-      "?? QA/carbon-runs/20261217-101518/evidence/afterfix-t04.png",
-      "?? QA/carbon-runs/20261217-101518/evidence/afterfix2-t04-07-08.json",
-      "?? QA/carbon-runs/20261217-101518/evidence/afterfix2-t04.png",
-      "?? QA/carbon-runs/20261217-101518/evidence/afterfix2-t08.png",
-      "?? QA/carbon-runs/20261217-101518/evidence/benchmark-results.json",
-      "?? QA/carbon-runs/20261217-101518/evidence/fixture-final-state.json",
-      "?? QA/carbon-runs/20261217-101518/evidence/level1-part1.json",
-      "?? QA/carbon-runs/20261217-101518/evidence/level1-results.json",
-      "?? QA/carbon-runs/20261217-101518/evidence/level1-retry-07-09.json",
-      "?? QA/carbon-runs/20261217-101518/evidence/level2-3-retry-11-30.json",
-      "?? QA/carbon-runs/20261217-101518/evidence/level2-results.json",
-      "?? QA/carbon-runs/20261217-101518/evidence/level3-results.json",
-      "?? QA/carbon-runs/20261217-101518/evidence/level4-results.json",
-      "?? QA/carbon-runs/20261217-101518/evidence/level5-results.json",
-      "?? QA/carbon-runs/20261217-101518/evidence/server-events.jsonl",
-      "?? QA/carbon-runs/20261217-101518/evidence/t01-desktop.png",
-      "?? QA/carbon-runs/20261217-101518/evidence/t01-ui-tree.json",
-      "?? QA/carbon-runs/20261217-101518/evidence/t02-hover-ocr.png",
-      "?? QA/carbon-runs/20261217-101518/evidence/t03-after-open-integracje.png",
-      "?? QA/carbon-runs/20261217-101518/evidence/t03-after-return.png",
-      "?? QA/carbon-runs/20261217-101518/evidence/t03-before-click.png",
-      "?? QA/carbon-runs/20261217-101518/evidence/t04-featherpad-polish.png",
-      "?? QA/carbon-runs/20261217-101518/evidence/t05-multiline.png",
-      "?? QA/carbon-runs/20261217-101518/evidence/t06-copy-paste.png",
-      "?? QA/carbon-runs/20261217-101518/evidence/t07-after-save.png",
-      "?? QA/carbon-runs/20261217-101518/evidence/t07-retry-after-save.png",
-      "?? QA/carbon-runs/20261217-101518/evidence/t08-retry-switch.png",
-      "?? QA/carbon-runs/20261217-101518/evidence/t09-drag-and-resize.png",
-      "?? QA/carbon-runs/20261217-101518/evidence/t09-retry-after-move.png",
-      "?? QA/carbon-runs/20261217-101518/evidence/t09-retry-drag.png",
-      "?? QA/carbon-runs/20261217-101518/evidence/t10-scale-full.png",
-      "?? QA/carbon-runs/20261217-101518/evidence/t10-scale-small.png",
-      "?? QA/carbon-runs/20261217-101518/evidence/t11-browser-op-pre-fix.json",
-      "?? QA/carbon-runs/20261217-101518/evidence/t11-official-nodejs.png",
-      "?? QA/carbon-runs/20261217-101518/evidence/t11-retry-official.png",
-      "?? QA/carbon-runs/20261217-101518/evidence/t16-returns-scrolled.png",
-      "?? QA/carbon-runs/20261217-101518/evidence/t17-tabs-3-left.png",
-      "?? QA/carbon-runs/20261217-101518/evidence/t19-login-gate.png",
-      "?? QA/carbon-runs/20261217-101518/evidence/t21-comment-draft.png",
-      "?? QA/carbon-runs/20261217-101518/evidence/t22-comment-published.png",
-      "?? QA/carbon-runs/20261217-101518/evidence/t24-voice-consent-pre-fix.json",
-      "?? QA/carbon-runs/20261217-101518/evidence/t26-reply-draft.png",
-      "?? QA/carbon-runs/20261217-101518/evidence/t27-form-filled-no-submit.png",
-      "?? QA/carbon-runs/20261217-101518/evidence/t30-post-published.png",
-      "?? QA/carbon-runs/20261217-101518/evidence/t35-integrations-inventory.json",
-      "?? QA/carbon-runs/20261217-101518/evidence/t41-report.md",
-      "?? QA/carbon-runs/20261217-101518/evidence/t43-browser-summary.png",
-      "?? QA/carbon-runs/20261217-101518/evidence/t44-multi-source-form.png",
-      "?? QA/carbon-runs/20261217-101518/evidence/t47-checklist.json",
-      "?? QA/carbon-runs/20261217-101518/evidence/t48-dynamic-dom-after.png",
-      "?? QA/carbon-runs/20261217-101518/evidence/t50-complete-draft.png",
-      "?? QA/carbon-runs/20261217-101518/evidence/t50-final-mission-report.md",
-      "?? QA/carbon-runs/20261217-101518/evidence/worktree-commit-stat.txt",
-      "?? QA/carbon-runs/20261217-101518/evidence/worktree-fixes.patch",
-      "?? electron/main-env-vault.cjs",
-      "?? project-memory/events/20261217T213337623Z-antigravity-jarvis7-ultimate-phase0-to-5.json",
-      "?? skills/3d-printing/filament-profile-tune/SKILL.md",
-      "?? skills/3d-printing/filament-profile-tune/manifest.json",
-      "?? skills/3d-printing/gcode-risk-inspect/SKILL.md",
-      "?? skills/3d-printing/gcode-risk-inspect/manifest.json",
-      "?? skills/3d-printing/watertight-stl-check/SKILL.md",
-      "?? skills/3d-printing/watertight-stl-check/manifest.json",
-      "?? skills/automation/dag-branch-planner/SKILL.md",
-      "?? skills/automation/dag-branch-planner/manifest.json",
-      "?? skills/automation/nightly-backup-verify/SKILL.md",
-      "?? skills/automation/nightly-backup-verify/manifest.json",
-      "?? skills/automation/webhook-idempotency-check/SKILL.md",
-      "?? skills/automation/webhook-idempotency-check/manifest.json",
-      "?? skills/browser/console-network-audit/SKILL.md",
-      "?? skills/browser/console-network-audit/manifest.json",
-      "?? skills/browser/dom-a11y-extractor/SKILL.md",
-      "?? skills/browser/dom-a11y-extractor/manifest.json",
-      "?? skills/browser/form-prefill-dryrun/SKILL.md",
-      "?? skills/browser/form-prefill-dryrun/manifest.json",
-      "?? skills/business/pricing-tier-architect/SKILL.md",
-      "?? skills/business/pricing-tier-architect/manifest.json",
-      "?? skills/business/sales-followup-cadence/SKILL.md",
-      "?? skills/business/sales-followup-cadence/manifest.json",
-      "?? skills/business/unit-economics-check/SKILL.md",
-      "?? skills/business/unit-economics-check/manifest.json",
-      "?? skills/coding/bundle-perf-trim/SKILL.md",
-      "?? skills/coding/bundle-perf-trim/manifest.json",
-      "?? skills/coding/refactor-diff-minimal/SKILL.md",
-      "?? skills/coding/refactor-diff-minimal/manifest.json",
-      "?? skills/coding/vitest-flake-hunter/SKILL.md",
-      "?? skills/coding/vitest-flake-hunter/manifest.json",
-      "?? skills/documents/csv-schema-validator/SKILL.md",
-      "?? skills/documents/csv-schema-validator/manifest.json",
-      "?? skills/documents/executive-brief-distill/SKILL.md",
-      "?? skills/documents/executive-brief-distill/manifest.json",
-      "?? skills/documents/markdown-spec-builder/SKILL.md",
-      "?? skills/documents/markdown-spec-builder/manifest.json",
-      "?? skills/electronics/i2c-spi-debug-plan/SKILL.md",
-      "?? skills/electronics/i2c-spi-debug-plan/manifest.json",
-      "?? skills/electronics/pcb-thermal-budget/SKILL.md",
-      "?? skills/electronics/pcb-thermal-budget/manifest.json",
-      "?? skills/electronics/voltage-divider-e24/SKILL.md",
-      "?? skills/electronics/voltage-divider-e24/manifest.json",
-      "?? skills/iot/esp32-deep-sleep-budget/SKILL.md",
-      "?? skills/iot/esp32-deep-sleep-budget/manifest.json",
-      "?? skills/iot/mqtt-topic-taxonomy/SKILL.md",
-      "?? skills/iot/mqtt-topic-taxonomy/manifest.json",
-      "?? skills/iot/watchdog-failsafe-spec/SKILL.md",
-      "?? skills/iot/watchdog-failsafe-spec/manifest.json",
-      "?? skills/linux/network-dns-diagnose/SKILL.md",
-      "?? skills/linux/network-dns-diagnose/manifest.json",
-      "?? skills/linux/systemd-service-triage/SKILL.md",
-      "?? skills/linux/systemd-service-triage/manifest.json",
-      "?? skills/linux/usb-io-latency-guard/SKILL.md",
-      "?? skills/linux/usb-io-latency-guard/manifest.json",
-      "?? skills/multimedia/audio-loudnorm-ffmpeg/SKILL.md",
-      "?? skills/multimedia/audio-loudnorm-ffmpeg/manifest.json",
-      "?? skills/multimedia/image-resize-webp/SKILL.md",
-      "?? skills/multimedia/image-resize-webp/manifest.json",
-      "?? skills/multimedia/screen-clip-compress/SKILL.md",
-      "?? skills/multimedia/screen-clip-compress/manifest.json",
-      "?? skills/research/market-competitor-matrix/SKILL.md",
-      "?? skills/research/market-competitor-matrix/manifest.json",
-      "?? skills/research/source-triangulation/SKILL.md",
-      "?? skills/research/source-triangulation/manifest.json",
-      "?? skills/research/tech-rfc-compare/SKILL.md",
-      "?? skills/research/tech-rfc-compare/manifest.json",
-      "?? skills/security/dependency-risk-triage/SKILL.md",
-      "?? skills/security/dependency-risk-triage/manifest.json",
-      "?? skills/security/prompt-injection-guard/SKILL.md",
-      "?? skills/security/prompt-injection-guard/manifest.json",
-      "?? skills/security/secret-substring-scan/SKILL.md",
-      "?? skills/security/secret-substring-scan/manifest.json",
-      "?? skills/workshop/bom-cost-optimizer/SKILL.md",
-      "?? skills/workshop/bom-cost-optimizer/manifest.json",
-      "?? skills/workshop/multimeter-fault-tree/SKILL.md",
-      "?? skills/workshop/multimeter-fault-tree/manifest.json"
+      " M tests/jarvis7UltimateArchitecture.test.ts",
+      "?? RAPORT_PORANNY_WOW.md",
+      "?? project-memory/events/20261219T081703840Z-codex-colab6h-omega-marathon.json"
     ],
-    "worktreeFingerprint": "6fb4dda5b29e8ad79514e394a184bfab2bdc41c6b79bd12749fcc8ac5ea94ddf"
+    "worktreeFingerprint": "2dd5a6496ba7a1e59b7687e515050d95c36607e8a6a57befa8caa558fa7628f0"
   },
   "repository": {
     "status": "OK",
@@ -232,11 +41,11 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 496
+      "files": 498
     },
     {
       "dir": "src/lib",
-      "files": 433
+      "files": 438
     },
     {
       "dir": "docs",
@@ -244,11 +53,19 @@
     },
     {
       "dir": "project-memory",
-      "files": 150
+      "files": 151
     },
     {
       "dir": "src/components",
       "files": 128
+    },
+    {
+      "dir": "skills",
+      "files": 104
+    },
+    {
+      "dir": "QA",
+      "files": 73
     },
     {
       "dir": "android",
@@ -260,19 +77,15 @@
     },
     {
       "dir": "electron",
-      "files": 43
+      "files": 44
+    },
+    {
+      "dir": "(root)",
+      "files": 30
     },
     {
       "dir": "portable",
       "files": 30
-    },
-    {
-      "dir": "(root)",
-      "files": 29
-    },
-    {
-      "dir": "skills",
-      "files": 26
     },
     {
       "dir": "ios",
@@ -289,10 +102,6 @@
     {
       "dir": "proxy",
       "files": 13
-    },
-    {
-      "dir": "QA",
-      "files": 11
     },
     {
       "dir": ".github",
@@ -795,6 +604,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "89c3c58",
+      "date": "2026-12-19T02:34:56+01:00",
+      "subject": "chore(safety): isolated pre-colab6h snapshot 20261219-020408"
+    },
+    {
       "hash": "dee1f03",
       "date": "2026-12-17T15:11:00+01:00",
       "subject": "chore(drive): add clean Google Drive exporter for Gemini browser audit"
@@ -838,20 +652,15 @@
       "hash": "4773211",
       "date": "2026-12-17T03:04:36+01:00",
       "subject": "feat(omni): naprawa node:sqlite w Electronie (DatabaseSync) i trwały bootstrap darmowych integracji (0 zł)"
-    },
-    {
-      "hash": "62d6bb4",
-      "date": "2026-12-17T02:27:51+01:00",
-      "subject": "feat(omni-p9): Moduł backupu Google Drive, pełna weryfikacja build/lint/vitest i raport JARVIS Omni-Owner v3.0"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-19T00:05:48.228Z",
-      "commit": "dee1f03d889e5cae18b83974b8c72cedcfcf67b1",
-      "logPath": "project-memory/reports/logs/secret-scan-20261219T000545Z.log",
+      "finishedAt": "2026-12-19T08:09:33.368Z",
+      "commit": "89c3c58e3707efc1a7f67d2cc4f0a8edf14b3e64",
+      "logPath": "project-memory/reports/logs/secret-scan-20261219T080931Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
@@ -862,9 +671,9 @@
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-19T00:06:45.845Z",
-      "commit": "dee1f03d889e5cae18b83974b8c72cedcfcf67b1",
-      "logPath": "project-memory/reports/logs/lint-20261219T000548Z.log",
+      "finishedAt": "2026-12-19T08:10:16.651Z",
+      "commit": "89c3c58e3707efc1a7f67d2cc4f0a8edf14b3e64",
+      "logPath": "project-memory/reports/logs/lint-20261219T080933Z.log",
       "summary": {
         "problems": "✖ 2 problems (0 errors, 2 warnings)"
       },
@@ -875,28 +684,28 @@
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-17T21:39:18.719Z",
-      "commit": "dee1f03d889e5cae18b83974b8c72cedcfcf67b1",
-      "logPath": "project-memory/reports/logs/test-20261217T213459Z.log",
+      "finishedAt": "2026-12-19T08:15:17.086Z",
+      "commit": "89c3c58e3707efc1a7f67d2cc4f0a8edf14b3e64",
+      "logPath": "project-memory/reports/logs/test-20261219T081016Z.log",
       "summary": {
-        "testFiles": "Test Files  491 passed (491)",
-        "tests": "Tests  4465 passed (4465)"
+        "testFiles": "Test Files  492 passed (492)",
+        "tests": "Tests  4472 passed (4472)"
       },
-      "status": "STALE",
-      "reason": "kod zmienił się po uruchomieniu (inny odcisk drzewa)",
+      "status": "PASS",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-17T21:40:25.204Z",
-      "commit": "dee1f03d889e5cae18b83974b8c72cedcfcf67b1",
-      "logPath": "project-memory/reports/logs/build-20261217T213919Z.log",
+      "finishedAt": "2026-12-19T08:16:40.284Z",
+      "commit": "89c3c58e3707efc1a7f67d2cc4f0a8edf14b3e64",
+      "logPath": "project-memory/reports/logs/build-20261219T081517Z.log",
       "summary": {
-        "built": "built in 17.96s"
+        "built": "built in 32.47s"
       },
-      "status": "STALE",
-      "reason": "kod zmienił się po uruchomieniu (inny odcisk drzewa)",
+      "status": "PASS",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -1054,10 +863,18 @@
     ]
   },
   "events": {
-    "total": 118,
-    "valid": 118,
+    "total": 119,
+    "valid": 119,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261219T081703840Z-codex-colab6h-omega-marathon.json",
+        "timestamp": "2026-12-19T08:17:03.840Z",
+        "agent": "codex",
+        "taskId": "colab6h-omega-marathon",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Przejrzeć raport poranny i ewentualnie otwarte sprawy w worktree."
+      },
       {
         "file": "project-memory/events/20261217T213337623Z-antigravity-jarvis7-ultimate-phase0-to-5.json",
         "timestamp": "2026-12-17T21:33:37.623Z",
@@ -1129,20 +946,12 @@
         "taskId": "voice-truthful-ubuntu-browser-v634",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Test na zywym Ubuntu (NEEDS_LIVE_HARDWARE): glos 'zminimalizuj okno', 'czy Gemini generuje'; po akceptacji PR + wydanie"
-      },
-      {
-        "file": "project-memory/events/20261211T010108463Z-antigravity-jarvis-deb-asar-startup-fix-v633.json",
-        "timestamp": "2026-12-11T01:01:08.463Z",
-        "agent": "antigravity",
-        "taskId": "jarvis-deb-asar-startup-fix-v633",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Wydac v6.3.3-deb-startup-fix i zweryfikowac start /opt/JARVIS/jarvis-ai-assistant na Ubuntu."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261217T213337623Z-antigravity-jarvis7-ultimate-phase0-to-5.json",
-    "text": "Eksport 7 czystych plikow i upload na Google Drive do folderu JARVIS_7_ULTIMATE_VERIFIED_2026-12-17."
+    "from": "project-memory/events/20261219T081703840Z-codex-colab6h-omega-marathon.json",
+    "text": "Przejrzeć raport poranny i ewentualnie otwarte sprawy w worktree."
   },
   "decisions": [
     {
@@ -1252,5 +1061,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "8824cfd6f244da841a0b891d2be4ab5353218dcb595d9e24c900d99a2c235a5a"
+  "integrity": "f679d4bed4942ddac4bd81f5652cf60be4d0b06f936c45f9206cb21d5770fc66"
 }
