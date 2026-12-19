@@ -79,6 +79,10 @@ export interface AskCtx {
   streamIdleTimeoutMs?: number;
   /** Tryb natychmiastowego failoveru w bramce (< 50 ms): wyłącza lokalne sleep-retry 5xx. */
   fastFailover?: boolean;
+  /** Znormalizowana historia wykonanych już wywołań narzędzi przy failoverze w połowie tury (NVIDIA -> Cohere). */
+  seedToolTurns?: Array<{ id: string; name: string; arguments: string; output: string }>;
+  /** Callback rejestrujący wykonane kroki narzędziowe do bezpiecznego failoveru między dostawcami. */
+  onToolTurnRecorded?: (entry: { id: string; name: string; arguments: string; output: string }) => void;
 }
 
 export type ProviderImpl = (ctx: AskCtx) => Promise<JarvisReply>;

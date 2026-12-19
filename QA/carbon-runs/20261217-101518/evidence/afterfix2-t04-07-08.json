@@ -1,0 +1,40 @@
+[
+  {
+    "id": "04-afterfix",
+    "status": "PASS",
+    "foc04": {
+      "ok": true,
+      "window": {
+        "id": "0x03400006",
+        "wmClass": "featherpad.FeatherPad",
+        "title": "Bez tytułu"
+      }
+    },
+    "act04": {
+      "ok": true,
+      "title": "Bez tytułu"
+    },
+    "ty04": {
+      "ok": true,
+      "chars": 32,
+      "method": "xclip-paste"
+    },
+    "got04": "Zażółć gęślą jaźń — ąćęłńóśźż, €"
+  },
+  {
+    "id": "07-afterfix",
+    "status": "FAIL",
+    "exists07": false,
+    "hashMatch": true,
+    "textReopen": ""
+  },
+  {
+    "id": "08-afterfix",
+    "status": "FAIL",
+    "ffReady": true,
+    "nFoc": false,
+    "fFoc": true,
+    "noteTxt": "",
+    "ffTxt": ""
+  }
+]

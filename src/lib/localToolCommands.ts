@@ -10,6 +10,9 @@ export type LocalUiCommandAction =
   | { type: "right"; open: boolean }
   | { type: "bottom"; open: boolean }
   | { type: "wow_showcase"; autoStart: boolean }
+  | { type: "chaos_failover" }
+  | { type: "engineer_eye" }
+  | { type: "live_autonomous" }
   | { type: "colab_auto"; action: "connect" | "status" | "disconnect" }
   | { type: "time" }
   | { type: "date" };
@@ -134,6 +137,15 @@ export function parseLocalToolCommand(text: string): LocalToolCommand | null {
   // 1) Pokaz WOW / Live Director
   if (/^(?:pokaz dla goscia|zrob show|tryb wow|uruchom pokaz wow|pokaz wow|przedstaw sie koledze|live director|uruchom live director)$/.test(f)) {
     return { name: "ui_command", input: { type: "wow_showcase", autoStart: true } };
+  }
+  if (/^(?:chaos failover|test odpornosci|przetestuj failover|test failoveru)$/.test(f)) {
+    return { name: "ui_command", input: { type: "chaos_failover" } };
+  }
+  if (/^(?:oko inzyniera|zanalizuj ekran|spojrz na pulpit|opisz ekran)$/.test(f)) {
+    return { name: "ui_command", input: { type: "engineer_eye" } };
+  }
+  if (/^(?:rozmowa na zywo|wlacz rozmowe na zywo|uruchom rozmowe na zywo|uruchom live|polacz z najlepszym modelem)$/.test(f)) {
+    return { name: "ui_command", input: { type: "live_autonomous" } };
   }
 
   // 1b) Autonomiczny Google Colab bez otwierania przeglądarki

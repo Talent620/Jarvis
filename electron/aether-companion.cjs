@@ -84,22 +84,52 @@ function parseTesseractTsv(tsvText, query) {
   return matches;
 }
 
-function defaultRunTesseractBuffer(pngBuffer, timeoutMs = 20000) {
+let cachedTesseractLangSpec = null;
+
+function detectInstalledTesseractLangs() {
+  if (cachedTesseractLangSpec) return Promise.resolve(cachedTesseractLangSpec);
+  return new Promise((resolve) => {
+    execFile("tesseract", ["--list-langs"], { timeout: 2500 }, (err, stdout) => {
+      if (err) {
+        cachedTesseractLangSpec = { langArg: "eng", hasPol: false, warning: "Brak odpowiedzi `tesseract --list-langs` — fallback na eng." };
+        resolve(cachedTesseractLangSpec);
+        return;
+      }
+      const langs = String(stdout || "")
+        .split(/\r?\n/)
+        .map((l) => l.trim().toLowerCase())
+        .filter((l) => l && !l.startsWith("list of available"));
+      const hasPol = langs.includes("pol");
+      const hasEng = langs.includes("eng");
+      const langArg = hasPol && hasEng ? "pol+eng" : hasPol ? "pol" : "eng";
+      cachedTesseractLangSpec = {
+        langArg,
+        hasPol,
+        warning: hasPol ? "" : "Brak pakietu `tesseract-ocr-pol` — używam `eng`.",
+      };
+      resolve(cachedTesseractLangSpec);
+    });
+  });
+}
+
+async function defaultRunTesseractBuffer(pngBuffer, timeoutMs = 5500) {
+  const safeTimeoutMs = Math.max(1500, Math.min(6000, Number(timeoutMs) || 5500));
+  const langInfo = await detectInstalledTesseractLangs();
   return new Promise((resolve) => {
     const proc = execFile(
       "tesseract",
-      ["stdin", "stdout", "-l", "pol+eng", "--oem", "1", "--psm", "11", "tsv"],
+      ["stdin", "stdout", "-l", langInfo.langArg, "--oem", "1", "--psm", "11", "tsv"],
       {
-        timeout: timeoutMs,
+        timeout: safeTimeoutMs,
         maxBuffer: 2 * 1024 * 1024,
         env: { ...process.env, OMP_THREAD_LIMIT: "2" },
       },
       (err, stdout) => {
         if (err) {
-          resolve({ ok: false, tsv: "", error: err.message });
+          resolve({ ok: false, tsv: "", lang: langInfo.langArg, warning: langInfo.warning, error: err.message });
           return;
         }
-        resolve({ ok: true, tsv: String(stdout || "") });
+        resolve({ ok: true, tsv: String(stdout || ""), lang: langInfo.langArg, warning: langInfo.warning });
       },
     );
     if (proc.stdin) {

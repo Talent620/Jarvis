@@ -25,6 +25,7 @@ import {
 } from "./streamingTts";
 import { budgetGate, budgetGateExternal } from "./autocore/budget";
 import { resolveVoiceEngine } from "./autocore/gateway";
+import { desktop } from "./desktop";
 import { isSpeaking as getIsSpeaking } from "./speakingState";
 
 export type LiveTurnPacing = "fast" | "balanced" | "patient";
@@ -972,6 +973,31 @@ export function resolveLiveNeuralSynthesizer(
           exaggeration: emo.exaggeration,
           signal,
         });
+      },
+    };
+  }
+
+  const desk = desktop();
+  if (desk && typeof desk.neuralTtsSynth === "function" && mode !== "local") {
+    return {
+      engine: /zofia/i.test(preferredPlVoice) ? "Edge Neural · Zofia PL" : "Edge Neural · Marek PL",
+      synth: async (sentence, signal) => {
+        if (signal.aborted) return null;
+        try {
+          const rateDelta = Math.round((effectiveRate - 1) * 100);
+          const res = await desk.neuralTtsSynth!({
+            text: sentence,
+            voice: preferredPlVoice,
+            ratePct: Math.max(-35, Math.min(45, rateDelta)),
+          });
+          if (signal.aborted || !res || !res.ok || !res.audioBase64) return null;
+          const bin = atob(res.audioBase64);
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          return new Blob([bytes], { type: res.mimeType || "audio/mpeg" });
+        } catch {
+          return null;
+        }
       },
     };
   }

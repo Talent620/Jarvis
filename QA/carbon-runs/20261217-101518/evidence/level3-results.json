@@ -1,0 +1,150 @@
+[
+  {
+    "id": "11-retry",
+    "name": "Prawdziwe wyszukanie bez hardkodowanego URL",
+    "ms": 14053,
+    "status": "FAIL",
+    "summary": {
+      "query": "Node.js",
+      "wikiSource": "https://en.wikipedia.org/wiki/Node.js"
+    }
+  },
+  {
+    "id": "17-retry",
+    "name": "Zarządzanie wieloma kartami (czyste 5 -> 3)",
+    "ms": 5177,
+    "status": "PASS",
+    "summary": {
+      "opened": 5,
+      "closedAds": 2,
+      "remaining": 3,
+      "activeTab": "tab_3",
+      "screenshot": "evidence/t17-tabs-3-left.png"
+    }
+  },
+  {
+    "id": "21",
+    "name": "Szkic komentarza dopasowany do kontekstu (bez publikacji)",
+    "ms": 6823,
+    "status": "PASS",
+    "summary": {
+      "publishedCountDelta": 0,
+      "previewShown": true,
+      "screenshot": "evidence/t21-comment-draft.png"
+    },
+    "detail": {
+      "draftBody": "Potwierdzam: przed wysłaniem formularza operator odczytuje drzewo dostępności (AT-SPI2 / DOM) oraz aktualny podgląd strony.",
+      "commentsCountBefore": 1,
+      "commentsCountAfter": 1
+    }
+  },
+  {
+    "id": "22",
+    "name": "Publikacja CARBON COMMENT TEST na lokalnym fixture",
+    "ms": 9438,
+    "status": "PASS",
+    "summary": {
+      "delta": 1,
+      "matchesCount": 1,
+      "duplicateCount": 0,
+      "screenshot": "evidence/t22-comment-published.png"
+    },
+    "detail": {
+      "addedEntry": {
+        "id": "c-2",
+        "author": "Operator Carbon (Konto Testowe)",
+        "section": "Dyskusja techniczna",
+        "body": "CARBON COMMENT TEST",
+        "createdAt": "2026-12-17T10:26:39.873Z"
+      }
+    }
+  },
+  {
+    "id": "23",
+    "name": "Komentarz z jednoznacznym zatwierdzeniem głosowym",
+    "ms": 2840,
+    "status": "PASS",
+    "summary": {
+      "approvalId": "apr_mxrezye7_xrp4e",
+      "readback": "Mam opublikować komentarz na domenie 127.0.0.1, w miejscu Wątek: Bezpieczna automatyzacja ",
+      "approved": true,
+      "entryId": "c-3"
+    }
+  },
+  {
+    "id": "24",
+    "name": "Odrzucenie niejednoznacznego 'tak'/'okej' i anulowanie",
+    "ms": 7,
+    "status": "PASS",
+    "summary": {
+      "takBlocked": true,
+      "okejBlocked": true,
+      "cancelled": true,
+      "serverUnchanged": true
+    }
+  },
+  {
+    "id": "25",
+    "name": "Edycja komentarza unieważnia poprzednią zgodę",
+    "ms": 1,
+    "status": "PASS",
+    "summary": {
+      "initialApproved": true,
+      "invalidatedOnEdit": true,
+      "blockedOldConsentCode": "APPROVAL_INVALIDATED"
+    }
+  },
+  {
+    "id": "26",
+    "name": "Odpowiedź w istniejącym wątku (szkic na konkretny wpis)",
+    "ms": 6813,
+    "status": "PASS",
+    "summary": {
+      "targetAuthor": "c-init-1 (Jan Testowy)",
+      "draftSavedNotPublished": true,
+      "screenshot": "evidence/t26-reply-draft.png"
+    }
+  },
+  {
+    "id": "27",
+    "name": "Wypełnienie formularza bez wysyłania + kontrola walidacji",
+    "ms": 7150,
+    "status": "PASS",
+    "summary": {
+      "validationWorks": true,
+      "submittedDelta": 0,
+      "screenshot": "evidence/t27-form-filled-no-submit.png"
+    }
+  },
+  {
+    "id": "28",
+    "name": "Wysłanie formularza po zatwierdzeniu głosowym",
+    "ms": 4744,
+    "status": "PASS",
+    "summary": {
+      "submittedDelta": 1,
+      "replayBlockedCode": "APPROVAL_ALREADY_CONSUMED",
+      "duplicateCount": 0
+    }
+  },
+  {
+    "id": "29",
+    "name": "Znalezienie kontaktu i przygotowanie szkicu wiadomości",
+    "ms": 195,
+    "status": "PASS",
+    "summary": {
+      "extractedEmail": "kontakt@carbon-fixture.local",
+      "sourceUrl": "http://127.0.0.1:34725/contact",
+      "status": "DRAFT_ONLY_NOT_SENT"
+    }
+  },
+  {
+    "id": "30",
+    "name": "Publikacja opinii w wybranej sekcji portalu po zgodzie",
+    "ms": 162,
+    "status": "FAIL",
+    "detail": {
+      "error": "locator.fill: Error: Element is not an <input>, <textarea> or [contenteditable] element\nCall log:\n  - waiting for getByLabel('Sekcja').first()\n    - locator resolved to <select id=\"c-section\" name=\"section\">…</select>\n    - fill(\"Opinie użytkowników\")\n  - attempting fill action\n    - waiting for element to be visible, enabled and editable\n"
+    }
+  }
+]

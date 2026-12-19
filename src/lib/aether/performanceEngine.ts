@@ -128,11 +128,16 @@ export function recommendTierForHardware(hw: {
   hardwareConcurrency: number;
 }): QualityTier {
   const lower = String(hw.rendererName || "").toLowerCase();
-  if (lower.indexOf("swiftshader") >= 0 || lower.indexOf("llvmpipe") >= 0) {
-    return "PERFORMANCE";
+  if (
+    lower.indexOf("swiftshader") >= 0 ||
+    lower.indexOf("llvmpipe") >= 0 ||
+    lower.indexOf("hd graphics 2500") >= 0 ||
+    lower.indexOf("ivb gt1") >= 0
+  ) {
+    return "CORE";
   }
   if (hw.isSoftwareRenderer) {
-    return "BALANCED";
+    return "CORE";
   }
   if (lower.indexOf("gtx") >= 0 || lower.indexOf("rtx") >= 0 || lower.indexOf("radeon rx") >= 0) {
     return hw.hardwareConcurrency >= 6 && (hw.deviceMemoryGb === null || hw.deviceMemoryGb >= 8) ? "ULTRA" : "HIGH";

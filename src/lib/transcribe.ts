@@ -1,9 +1,10 @@
 import { primaryKey } from "./keys";
 import { fetchTimeout } from "./http";
 import { store } from "./store";
-import { transcribeLocal, localSttUsable } from "./localWhisper";
+import { transcribeLocal, localSttUsable, decodeTo16kMono } from "./localWhisper";
 import { isColabVoiceAsrReady, transcribeWithColabWhisper } from "./colabVoice";
 import { normalizeModalVoiceUrl, transcribeModalStt } from "./modalVoice";
+import { bridgeJsonPost, shouldUseElectronMainBridge } from "./providers/electronBridge";
 
 // Transkrypcja audio: 1) szybki Whisper na podłączonym Google Colab GPU (0 zł, bez klucza Groq),
 // 2) Modal Voice Whisper large-v3-turbo (stały URL, scale-to-zero, bez klucza Groq),
@@ -36,6 +37,104 @@ function blobToBase64(blob: Blob): Promise<string> {
       })
       .catch(reject);
   });
+}
+
+function arrayBufferToBase64(bytes: Uint8Array): string {
+  const parts: string[] = [];
+  const chunkSize = 0x4000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const sub = bytes.subarray(i, Math.min(bytes.length, i + chunkSize));
+    let s = "";
+    for (let j = 0; j < sub.length; j++) s += String.fromCharCode(sub[j]);
+    parts.push(s);
+  }
+  return btoa(parts.join(""));
+}
+
+/** Pure (ES2019): koduje próbki mono Float32 [-1..1] do 16-bitowego RIFF/WAVE base64 dla NVIDIA Omni Audio. */
+export function encodeFloat32ToWavBase64(samples: Float32Array, sampleRate = 16000): string {
+  const numSamples = samples.length;
+  const dataBytes = numSamples * 2;
+  const buf = new ArrayBuffer(44 + dataBytes);
+  const view = new DataView(buf);
+  const writeAscii = (off: number, str: string) => {
+    for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i));
+  };
+  writeAscii(0, "RIFF");
+  view.setUint32(4, 36 + dataBytes, true);
+  writeAscii(8, "WAVE");
+  writeAscii(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeAscii(36, "data");
+  view.setUint32(40, dataBytes, true);
+  let pos = 44;
+  for (let i = 0; i < numSamples; i++) {
+    const clamped = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(pos, clamped < 0 ? Math.round(clamped * 32768) : Math.round(clamped * 32767), true);
+    pos += 2;
+  }
+  return arrayBufferToBase64(new Uint8Array(buf));
+}
+
+async function transcribeWithNvidiaOmniAudio(blob: Blob, lang = "pl"): Promise<string | null> {
+  const nvKey = primaryKey("nvidia");
+  if (!nvKey || !blob || blob.size < 256) return null;
+  try {
+    const pcm = await decodeTo16kMono(blob);
+    if (!pcm || pcm.length < 1600) return null;
+    const wavB64 = encodeFloat32ToWavBase64(pcm, 16000);
+    const url = "https://integrate.api.nvidia.com/v1/chat/completions";
+    const langName = lang.slice(0, 2) === "pl" ? "polskim" : lang;
+    const payload = JSON.stringify({
+      model: "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      max_tokens: 180,
+      chat_template_kwargs: { enable_thinking: false },
+      messages: [
+        {
+          role: "user",
+          content: [
+            {
+              type: "text",
+              text: `Przepisz dokładnie na tekst wypowiedź głosową w języku ${langName}. Zwróć WYŁĄCZNIE sam przepisany tekst bez komentarzy i cudzysłowów. Jeśli na nagraniu jest cisza lub szum bez słów, zwróć pusty ciąg.`,
+            },
+            {
+              type: "input_audio",
+              input_audio: { data: wavB64, format: "wav" },
+            },
+          ],
+        },
+      ],
+    });
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${nvKey}`,
+    };
+    if (shouldUseElectronMainBridge(url, nvKey, store.settings.proxyUrl)) {
+      const bRes = await bridgeJsonPost({
+        url,
+        apiKey: nvKey,
+        headers,
+        body: payload,
+        timeoutMs: 25_000,
+      });
+      if (!bRes.ok || !bRes.json) return null;
+      const content = bRes.json?.choices?.[0]?.message?.content;
+      return typeof content === "string" ? content.trim() : null;
+    }
+    const res = await fetchTimeout(url, { method: "POST", headers, body: payload }, 25_000);
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json) return null;
+    const content = json?.choices?.[0]?.message?.content;
+    return typeof content === "string" ? content.trim() : null;
+  } catch {
+    return null;
+  }
 }
 
 async function transcribeWithGeminiAudio(blob: Blob, lang = "pl"): Promise<string | null> {
@@ -116,16 +215,20 @@ export async function transcribeAudio(blob: Blob, lang = "pl"): Promise<{ text: 
   const svc = resolveService("stt");
   const key = svc.provider === "groq" ? svc.apiKey : primaryKey("groq");
   if (!key) {
-    // 2) Darmowy fallback Gemini Audio STT (gdy użytkownik ma klucz Gemini + np. Colab, bez osobnego klucza Groq!)
+    // 2) Darmowy fallback NVIDIA Omni Audio (gdy jest klucz NVIDIA w sejfie/env) + Gemini Audio STT
+    const nvText = await transcribeWithNvidiaOmniAudio(blob, lang);
+    if (nvText !== null) return { text: nvText };
     const gemText = await transcribeWithGeminiAudio(blob, lang);
     if (gemText !== null) return { text: gemText };
     return {
       error: store.settings.localStt
-        ? "Transkrypcja on-device niedostępna (brak WebGPU/sieci przy pierwszym pobraniu), a brak klucza Groq/Gemini jako zapasu — dodaj klucz w ⚙ → Mózg."
-        : "Transkrypcja używa Google Colab, Gemini lub Groq (darmowe) — dodaj klucz Gemini/Groq lub połącz Colab w ⚙ → Mózg.",
+        ? "Transkrypcja on-device niedostępna (brak WebGPU/sieci przy pierwszym pobraniu), a brak klucza Groq/NVIDIA/Gemini jako zapasu — dodaj klucz w ⚙ → Mózg."
+        : "Transkrypcja używa Google Colab, NVIDIA Omni, Gemini lub Groq — dodaj klucz NVIDIA/Gemini/Groq lub połącz Colab w ⚙ → Mózg.",
     };
   }
   if (svc.provider === "groq" && !svc.allowed && svc.reason) {
+    const nvText = await transcribeWithNvidiaOmniAudio(blob, lang);
+    if (nvText !== null) return { text: nvText };
     const gemText = await transcribeWithGeminiAudio(blob, lang);
     if (gemText !== null) return { text: gemText };
     return { error: svc.reason };
@@ -146,6 +249,8 @@ export async function transcribeAudio(blob: Blob, lang = "pl"): Promise<{ text: 
     if (!res.ok || !d) {
       const msg = d?.error?.message || `Błąd transkrypcji (${res.status}).`;
       reportOutcome("groq", "whisper-large-v3-turbo", key, false, { error: Object.assign(new Error(msg), { status: res.status }) });
+      const nvText = await transcribeWithNvidiaOmniAudio(blob, lang);
+      if (nvText !== null) return { text: nvText };
       const gemText = await transcribeWithGeminiAudio(blob, lang);
       if (gemText !== null) return { text: gemText };
       return { error: msg };
@@ -155,6 +260,8 @@ export async function transcribeAudio(blob: Blob, lang = "pl"): Promise<{ text: 
     return { text: (d.text || "").trim() };
   } catch (e) {
     reportOutcome("groq", "whisper-large-v3-turbo", key, false, { error: e });
+    const nvText = await transcribeWithNvidiaOmniAudio(blob, lang);
+    if (nvText !== null) return { text: nvText };
     const gemText = await transcribeWithGeminiAudio(blob, lang);
     if (gemText !== null) return { text: gemText };
     return { error: `Błąd połączenia: ${e instanceof Error ? e.message : e}` };

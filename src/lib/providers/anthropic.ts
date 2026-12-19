@@ -1,5 +1,7 @@
 import { fetchTimeout, fetchWithConnectTimeout, readChunkWithIdleTimeout, createLinkedAbort, appTokenHeader } from "../http";
 import { AnthStreamAccumulator, drainSSE } from "../stream";
+import { isMainVaultHandle } from "../keys";
+import { bridgeJsonPost, bridgeStreamPost, shouldUseElectronMainBridge } from "./electronBridge";
 import type { AskCtx, JarvisReply } from "./types";
 
 const API_URL = "https://api.anthropic.com/v1/messages";
@@ -55,9 +57,11 @@ export async function askAnthropic(ctx: AskCtx): Promise<JarvisReply> {
   let richThinking = !ctx.fast && !ctx.onToken;
   let canStream = !!ctx.onToken;
 
-  const headers = {
+  const isVaultKey = isMainVaultHandle(ctx.apiKey);
+  const useMainBridge = shouldUseElectronMainBridge(endpoint, ctx.apiKey, ctx.proxyUrl);
+  const headers: Record<string, string> = {
     "content-type": "application/json",
-    "x-api-key": ctx.apiKey,
+    ...(isVaultKey ? {} : { "x-api-key": ctx.apiKey }),
     "anthropic-version": "2023-06-01",
     "anthropic-dangerous-direct-browser-access": "true",
     ...(ctx.proxyUrl ? appTokenHeader() : {}),
@@ -71,19 +75,35 @@ export async function askAnthropic(ctx: AskCtx): Promise<JarvisReply> {
     return body;
   };
 
-  const makeApiError = (res: Response, data: Resp | null): Error => {
-    const err = new Error(`${data?.error?.message || "Błąd API"} (${res.status})`) as Error & {
+  const makeApiErrorFromMeta = (status: number, hdrs: Record<string, string> | Headers | undefined, data: Resp | null): Error => {
+    const err = new Error(`${data?.error?.message || "Błąd API"} (${status})`) as Error & {
       status?: number;
       retryAfter?: string;
     };
-    err.status = res.status;
-    const retryAfter = res.headers?.get?.("retry-after");
+    err.status = status;
+    const retryAfter = hdrs && typeof (hdrs as Headers).get === "function"
+      ? (hdrs as Headers).get("retry-after")
+      : (hdrs as Record<string, string> | undefined)?.["retry-after"];
     if (retryAfter) err.retryAfter = retryAfter;
     return err;
   };
 
-  // Pełna odpowiedź (bez strumienia) — ścieżka klasyczna / fallback.
+  // Pełna odpowiedź (bez strumienia) — ścieżka klasyczna / mostek Electrona.
   const requestFull = async (): Promise<{ content: Block[]; stop_reason: string }> => {
+    if (useMainBridge) {
+      const bRes = await bridgeJsonPost({
+        url: endpoint,
+        apiKey: ctx.apiKey,
+        headers,
+        body: JSON.stringify(buildBody()),
+        timeoutMs: 120_000,
+        signal: ctx.signal,
+      });
+      const data = bRes.json as Resp | null;
+      if (!bRes.ok || !data) throw makeApiErrorFromMeta(bRes.status, bRes.headers, data);
+      if (data.usage) { inTok += data.usage.input_tokens || 0; outTok += data.usage.output_tokens || 0; }
+      return { content: data.content, stop_reason: data.stop_reason };
+    }
     const res = ctx.connectTimeoutMs && ctx.connectTimeoutMs > 0
       ? await fetchWithConnectTimeout(
           endpoint,
@@ -99,7 +119,7 @@ export async function askAnthropic(ctx: AskCtx): Promise<JarvisReply> {
         )
       : await fetchTimeout(endpoint, { method: "POST", headers, body: JSON.stringify(buildBody()), signal: ctx.signal }, 120000);
     const data = (await res.json().catch(() => null)) as Resp | null;
-    if (!res.ok || !data) throw makeApiError(res, data);
+    if (!res.ok || !data) throw makeApiErrorFromMeta(res.status, res.headers, data);
     if (data.usage) { inTok += data.usage.input_tokens || 0; outTok += data.usage.output_tokens || 0; }
     return { content: data.content, stop_reason: data.stop_reason };
   };
@@ -108,38 +128,62 @@ export async function askAnthropic(ctx: AskCtx): Promise<JarvisReply> {
   const streamIdleMs = ctx.streamIdleTimeoutMs ?? 30_000;
   const requestStream = async (): Promise<{ content: Block[]; stop_reason: string }> => {
     const headerTimeoutMs = ctx.connectTimeoutMs && ctx.connectTimeoutMs > 0 ? ctx.connectTimeoutMs : 120_000;
-    const linked = createLinkedAbort(ctx.signal, headerTimeoutMs);
-    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
-    const dec = new TextDecoder();
     const acc = new AnthStreamAccumulator();
     let buf = "";
-    try {
-      const res = await fetch(endpoint, { method: "POST", headers, body: JSON.stringify({ ...buildBody(), stream: true }), signal: linked.signal });
-      linked.clearTimeoutOnly();
-      if (!res.ok) {
-        const data = (await res.json().catch(() => null)) as Resp | null;
-        throw makeApiError(res, data);
+    if (useMainBridge) {
+      const sRes = await bridgeStreamPost({
+        url: endpoint,
+        apiKey: ctx.apiKey,
+        headers,
+        body: JSON.stringify({ ...buildBody(), stream: true }),
+        connectTimeoutMs: headerTimeoutMs,
+        idleTimeoutMs: streamIdleMs,
+        signal: ctx.signal,
+        onChunk: (rawText) => {
+          buf += rawText;
+          const { events, rest } = drainSSE(buf);
+          buf = rest;
+          for (const ev of events) { const delta = acc.push(ev); if (delta) ctx.onToken?.(delta); }
+        },
+      });
+      if (!sRes.ok) throw makeApiErrorFromMeta(sRes.status, sRes.headers, (sRes.nonStreamedJson as Resp | null) || null);
+      if (sRes.nonStreamedJson) {
+        const data = sRes.nonStreamedJson as Resp;
+        if (data.usage) { inTok += data.usage.input_tokens || 0; outTok += data.usage.output_tokens || 0; }
+        return { content: data.content, stop_reason: data.stop_reason };
       }
-      reader = res.body?.getReader();
-      if (!reader) throw new Error("stream-unsupported");
-      for (;;) {
-        if (ctx.signal?.aborted || linked.signal.aborted) throw new Error("aborted");
-        const { done, value } = await readChunkWithIdleTimeout(reader, streamIdleMs, ctx.signal);
-        if (done) break;
-        buf += dec.decode(value, { stream: true });
-        const { events, rest } = drainSSE(buf);
-        buf = rest;
-        for (const ev of events) { const delta = acc.push(ev); if (delta) ctx.onToken?.(delta); }
-      }
-    } catch (err) {
-      if (reader) {
-        try { await reader.cancel(); } catch { /* ignore */ }
-      }
-      throw err;
-    } finally {
-      linked.dispose();
-      if (reader) {
-        try { reader.releaseLock(); } catch { /* ignore */ }
+    } else {
+      const linked = createLinkedAbort(ctx.signal, headerTimeoutMs);
+      let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+      const dec = new TextDecoder();
+      try {
+        const res = await fetch(endpoint, { method: "POST", headers, body: JSON.stringify({ ...buildBody(), stream: true }), signal: linked.signal });
+        linked.clearTimeoutOnly();
+        if (!res.ok) {
+          const data = (await res.json().catch(() => null)) as Resp | null;
+          throw makeApiErrorFromMeta(res.status, res.headers, data);
+        }
+        reader = res.body?.getReader();
+        if (!reader) throw new Error("stream-unsupported");
+        for (;;) {
+          if (ctx.signal?.aborted || linked.signal.aborted) throw new Error("aborted");
+          const { done, value } = await readChunkWithIdleTimeout(reader, streamIdleMs, ctx.signal);
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          const { events, rest } = drainSSE(buf);
+          buf = rest;
+          for (const ev of events) { const delta = acc.push(ev); if (delta) ctx.onToken?.(delta); }
+        }
+      } catch (err) {
+        if (reader) {
+          try { await reader.cancel(); } catch { /* ignore */ }
+        }
+        throw err;
+      } finally {
+        linked.dispose();
+        if (reader) {
+          try { reader.releaseLock(); } catch { /* ignore */ }
+        }
       }
     }
     const tail = drainSSE(buf + "\n\n");

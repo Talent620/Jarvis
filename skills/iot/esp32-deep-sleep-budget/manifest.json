@@ -1,0 +1,26 @@
+{
+  "id": "iot-esp32-deep-sleep-budget",
+  "name": "Budżet bateryjny ESP32 w trybie deep sleep",
+  "version": "1.0.0",
+  "domain": "iot",
+  "description": "Budżet bateryjny ESP32 w trybie deep sleep — gotowa procedura ekspercka JARVIS 7.0 (iot).",
+  "inputs": [
+    {
+      "name": "target",
+      "type": "string",
+      "required": false,
+      "description": "Obiekt, plik, parametr lub projekt"
+    }
+  ],
+  "requiredTools": [
+    "iot_hub"
+  ],
+  "riskLevel": "LOCAL_REVERSIBLE",
+  "dependencies": [],
+  "successCriteria": "Ukończono procedurę Budżet bateryjny ESP32 w trybie deep sleep z udokumentowanym wynikiem weryfikacji.",
+  "hardwareSkill": true,
+  "hardwareVerified": false,
+  "changelog": [
+    "1.0.0: Wbudowany gotowiec JARVIS 7.0 (iot)"
+  ]
+}

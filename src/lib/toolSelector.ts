@@ -5,6 +5,7 @@
 // więc nigdy nie jest gorzej niż dziś. S9-safe (bez regex /u, proste includes).
 
 import type { ToolDef } from "./tools";
+import { isDesktop } from "./desktop";
 
 // Narzędzia ZAWSZE dostępne (nawigacja + uniwersalne + Doktor Błędów) — niezależnie od intencji.
 const CORE_TOOLS = new Set<string>([
@@ -44,7 +45,7 @@ const GROUP_TOOLS: Record<string, string[]> = {
     "desktop_launch_app", "desktop_open", "desktop_power", "desktop_volume", "desktop_media",
     "desktop_active_window", "desktop_click", "desktop_type", "desktop_hotkey",
     "desktop_cursor_move", "desktop_mouse_action", "desktop_scroll", "desktop_drag",
-    "desktop_windows_list", "desktop_window_focus", "desktop_window_manage", "desktop_window_layout", "desktop_monitors_list", "desktop_screen_inspect",
+    "desktop_windows_list", "desktop_window_focus", "desktop_window_manage", "desktop_window_layout", "desktop_monitors_list", "desktop_screen_inspect", "desktop_screenshot",
     "desktop_files_list", "desktop_files_search", "desktop_files_read", "desktop_files_write", "desktop_files_manage",
     "desktop_apps_list", "desktop_display", "desktop_processes", "desktop_network", "desktop_ocr", "desktop_command",
     "desktop_context_snapshot", "desktop_clipboard_read", "desktop_clipboard_write",
@@ -199,12 +200,14 @@ const KNOWN_TOOLS = new Set<string>([...CORE_TOOLS, ...Object.values(GROUP_TOOLS
  * - trafione grupy → rdzeń + narzędzia tych grup + WSZYSTKIE nieznane (MCP/pluginy).
  */
 export function selectToolsForIntent(query: string, defs: ToolDef[]): ToolDef[] {
+  const onElectronDesktop = isDesktop();
+  const baseDefs = onElectronDesktop ? defs.filter((d) => d.name !== "dual_cortex_execute") : defs;
   const groups = matchedGroups(query);
-  if (groups.length === 0) return defs; // niejasna intencja — pełny zestaw
+  if (groups.length === 0) return baseDefs; // niejasna intencja — pełny zestaw
   const allowed = new Set<string>(CORE_TOOLS);
   for (const g of groups) for (const name of GROUP_TOOLS[g] || []) allowed.add(name);
   // Narzędzia dynamiczne (pluginy/MCP) nie są w żadnej grupie — zawsze je zostawiamy.
-  return defs.filter((d) => allowed.has(d.name) || !KNOWN_TOOLS.has(d.name));
+  return baseDefs.filter((d) => allowed.has(d.name) || !KNOWN_TOOLS.has(d.name));
 }
 
 /** Pure: zmierz koszt zestawu narzędzi (liczba + przybliżona długość schematów). */

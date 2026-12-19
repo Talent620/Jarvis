@@ -6,7 +6,7 @@
  * `persist:jarvis-operator` (zero dostępu do prywatnej przeglądarki użytkownika).
  * Używa wyłącznie wbudowanych modułów Node + dynamicznie ładowanego `playwright-core`.
  */
-const crypto = require("node:crypto");
+const nodeCrypto = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -24,6 +24,16 @@ async function loadPlaywrightElectron() {
         if (fs.existsSync(fallback)) {
           const mod = await import(pathToFileURL(fallback).href);
           return mod._electron;
+        }
+        const npxDir = path.join(os.homedir(), ".npm", "_npx");
+        if (fs.existsSync(npxDir)) {
+          for (const entry of fs.readdirSync(npxDir)) {
+            const cand = path.join(npxDir, entry, "node_modules", "playwright-core", "index.mjs");
+            if (fs.existsSync(cand)) {
+              const mod = await import(pathToFileURL(cand).href);
+              return mod._electron;
+            }
+          }
         }
         throw new Error("Brak playwright-core w node_modules ani w /tmp/jarvis-pw.");
       }
@@ -463,7 +473,7 @@ app.on("window-all-closed", (e) => e.preventDefault());
     const fullPath = path.join(destDir, safeName);
     const payload = Buffer.from(raw.bytes);
     fs.writeFileSync(fullPath, payload);
-    const sha256 = crypto.createHash("sha256").update(payload).digest("hex");
+    const sha256 = nodeCrypto.createHash("sha256").update(payload).digest("hex");
     return {
       ok: raw.status >= 200 && raw.status < 400,
       path: fullPath,

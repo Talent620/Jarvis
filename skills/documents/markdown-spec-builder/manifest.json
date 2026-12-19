@@ -1,0 +1,26 @@
+{
+  "id": "documents-markdown-spec-builder",
+  "name": "Generowanie zwięzłych specyfikacji technicznych",
+  "version": "1.0.0",
+  "domain": "documents",
+  "description": "Generowanie zwięzłych specyfikacji technicznych — gotowa procedura ekspercka JARVIS 7.0 (documents).",
+  "inputs": [
+    {
+      "name": "target",
+      "type": "string",
+      "required": false,
+      "description": "Obiekt, plik, parametr lub projekt"
+    }
+  ],
+  "requiredTools": [
+    "workspace_files"
+  ],
+  "riskLevel": "READ",
+  "dependencies": [],
+  "successCriteria": "Ukończono procedurę Generowanie zwięzłych specyfikacji technicznych z udokumentowanym wynikiem weryfikacji.",
+  "hardwareSkill": false,
+  "hardwareVerified": false,
+  "changelog": [
+    "1.0.0: Wbudowany gotowiec JARVIS 7.0 (documents)"
+  ]
+}

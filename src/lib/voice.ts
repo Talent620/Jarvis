@@ -5,6 +5,7 @@ import { primaryKey } from "./keys";
 import { fetchTimeout } from "./http";
 import { WhisperListener } from "./whisperListener";
 import { synthLocal, localTtsUsable } from "./localTts";
+import { desktop } from "./desktop";
 import { logError } from "./errorLog";
 import { budgetGate, budgetGateExternal } from "./autocore/budget";
 import { keyUsable } from "./autocore/health";
@@ -171,7 +172,7 @@ let cachedVoices: SpeechSynthesisVoice[] = [];
 
 export function loadVoices(): Promise<SpeechSynthesisVoice[]> {
   return new Promise((resolve) => {
-    const synth = window.speechSynthesis;
+  const synth = window.speechSynthesis;
     const got = synth?.getVoices() ?? [];
     if (got.length) {
       cachedVoices = got;
@@ -781,6 +782,30 @@ export async function speak(text: string, settings: Settings, opts: { systemOver
     }
   }
 
+  // Desktop Neural PL (Edge Neural pl-PL-MarekNeural / lokalny fallback eSpeak-NG w /dev/shm)
+  const desk = desktop();
+  if (desk && typeof desk.neuralTtsSynth === "function" && mode !== "local") {
+    try {
+      const rateDelta = Math.round(((settings.voiceRate || 1) - 1) * 100);
+      const res = await desk.neuralTtsSynth({
+        text,
+        voice: settings.colabTtsVoice || "pl-PL-MarekNeural",
+        ratePct: Math.max(-35, Math.min(45, rateDelta)),
+      });
+      if (myToken !== getSpeakToken()) return;
+      if (res?.ok && res.audioBase64) {
+        const bin = atob(res.audioBase64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const blob = new Blob([bytes], { type: res.mimeType || "audio/mpeg" });
+        await playUrlEnded(URL.createObjectURL(blob), fx);
+        return;
+      }
+    } catch {
+      /* fallback do Web Speech poniżej */
+    }
+  }
+
   const synth = window.speechSynthesis;
   if (!synth) return;
   // Na Androidzie lista głosów bywa pusta przy starcie — poczekaj na nią.
@@ -885,7 +910,7 @@ export async function speakLang(text: string, ttsLang: string, opts?: { voice?: 
         /* fallback do Web Speech */
       }
     }
-    const synth = window.speechSynthesis;
+  const synth = window.speechSynthesis;
     if (!synth) return;
     if (!cachedVoices.length) await loadVoices();
     if (myToken !== getSpeakToken()) return;

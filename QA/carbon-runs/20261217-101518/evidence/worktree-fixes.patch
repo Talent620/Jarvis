@@ -1,0 +1,954 @@
+diff --git a/electron/browser-operator.cjs b/electron/browser-operator.cjs
+index 1a28496..7508372 100644
+--- a/electron/browser-operator.cjs
++++ b/electron/browser-operator.cjs
+@@ -6,6 +6,7 @@
+  * `persist:jarvis-operator` (zero dostępu do prywatnej przeglądarki użytkownika).
+  * Używa wyłącznie wbudowanych modułów Node + dynamicznie ładowanego `playwright-core`.
+  */
++const crypto = require("node:crypto");
+ const fs = require("node:fs");
+ const os = require("node:os");
+ const path = require("node:path");
+@@ -77,11 +78,14 @@ class BrowserOperatorSession {
+       fs.mkdirSync(downloadsDir, { recursive: true });
+ 
+       const hostScriptPath = path.join(this.workDir, "pw-browser-host.cjs");
+-      const hostSource = `
++const hostSource = `
+ const { app, BrowserWindow, session } = require("electron");
++if (typeof app.disableHardwareAcceleration === "function") app.disableHardwareAcceleration();
++app.commandLine.appendSwitch("no-sandbox");
++app.commandLine.appendSwitch("disable-gpu");
+ app.setPath("userData", ${JSON.stringify(profileDir)});
+ let primaryWin = null;
+-global.__jarvisOpenOperatorTab = async (targetUrl) => {
++global.__jarvisOpenOperatorTab = async () => {
+   const win = new BrowserWindow({
+     width: 1280,
+     height: 800,
+@@ -94,7 +98,7 @@ global.__jarvisOpenOperatorTab = async (targetUrl) => {
+       paintWhenInitiallyHidden: true,
+     },
+   });
+-  await win.loadURL(targetUrl || "about:blank");
++  await win.loadURL("about:blank");
+   return true;
+ };
+ app.whenReady().then(async () => {
+@@ -123,9 +127,9 @@ app.on("window-all-closed", (e) => e.preventDefault());
+ 
+       this.app = await electronApi.launch({
+         executablePath: exe,
+-        args: [hostScriptPath],
++        args: [hostScriptPath, "--no-sandbox", "--disable-gpu"],
+         env: cleanEnv,
+-        timeout: 20000,
++        timeout: 25000,
+       });
+ 
+       const firstPage = await this.app.firstWindow({ timeout: 15000 });
+@@ -182,19 +186,24 @@ app.on("window-all-closed", (e) => e.preventDefault());
+     }
+ 
+     const prevCount = this.app.windows().length;
+-    const winPromise = this.app.waitForEvent("window", { timeout: 12000 });
+-    await this.app.evaluate(async (_ctx, targetUrl) => {
+-      if (typeof global.__jarvisOpenOperatorTab === "function") {
+-        await global.__jarvisOpenOperatorTab(targetUrl);
+-      }
+-    }, url);
+-    const page = await winPromise;
+-    await page.waitForLoadState("domcontentloaded", { timeout: 12000 }).catch(() => {});
++    const [page] = await Promise.all([
++      this.app.waitForEvent("window", { timeout: 15000 }),
++      this.app.evaluate(async () => {
++        if (typeof global.__jarvisOpenOperatorTab === "function") {
++          await global.__jarvisOpenOperatorTab();
++        }
++      }),
++    ]);
++    if (url && url !== "about:blank") {
++      await page.goto(url, { waitUntil: "domcontentloaded", timeout: 20000 });
++    } else {
++      await page.waitForLoadState("domcontentloaded", { timeout: 12000 }).catch(() => {});
++    }
+     const tabId = `tab_${this.nextTabIdx++}`;
+     this._attachDiagnostics(tabId, page);
+     this.tabs.set(tabId, page);
+     this.activeTabId = tabId;
+-    return { ok: true, tabId, url: page.url(), title: await page.title(), windows: prevCount + 1 };
++    return { ok: true, tabId, url: page.url(), title: await page.title().catch(() => ""), windows: prevCount + 1 };
+   }
+ 
+   async listTabs() {
+@@ -309,8 +318,13 @@ app.on("window-all-closed", (e) => e.preventDefault());
+   async fillSemantic(tabId, by, selector, value) {
+     const { page } = this._getPage(tabId);
+     const loc = this._locatorFor(page, by, selector).first();
+-    await loc.fill(String(value ?? ""), { timeout: 8000 });
+-    return { ok: true, filled: selector };
++    const tag = await loc.evaluate((el) => (el.tagName || "").toLowerCase()).catch(() => "");
++    if (tag === "select") {
++      await loc.selectOption(String(value ?? ""), { timeout: 8000 });
++    } else {
++      await loc.fill(String(value ?? ""), { timeout: 8000 });
++    }
++    return { ok: true, filled: selector, tag };
+   }
+ 
+   async extractTables(tabId) {
+@@ -359,22 +373,108 @@ app.on("window-all-closed", (e) => e.preventDefault());
+     return { ok: true, ...(this.diagnostics.get(resolved) || { consoleErrors: [], pageErrors: [], failedRequests: [] }) };
+   }
+ 
+-  async downloadResource(tabId, targetUrl) {
++  async getPageContent(tabId) {
++    const { page } = this._getPage(tabId);
++    const data = await page.evaluate(() => {
++      const originHost = window.location.hostname;
++      const allLinks = Array.from(document.querySelectorAll("a[href]")).map((a) => ({
++        text: (a.textContent || "").replace(/\s+/g, " ").trim().slice(0, 120),
++        href: a.href,
++      }));
++      const links = allLinks.slice(0, 120);
++      const externalLinks = allLinks
++        .filter((l) => {
++          try {
++            const u = new URL(l.href);
++            return /^https?:$/.test(u.protocol) && u.hostname !== originHost;
++          } catch {
++            return false;
++          }
++        })
++        .slice(0, 60);
++      const text = (document.body?.innerText || "").replace(/\s+/g, " ").trim().slice(0, 40000);
++      const html = (document.documentElement?.outerHTML || "").slice(0, 80000);
++      const metaUpdated =
++        document.querySelector('meta[property="article:modified_time"],meta[name="last-modified"],time')?.getAttribute("datetime") ||
++        document.querySelector("time")?.textContent?.trim() ||
++        "";
++      return {
++        url: window.location.href,
++        title: document.title,
++        text,
++        html,
++        links,
++        externalLinks,
++        metaUpdated,
++      };
++    });
++    return { ok: true, ...data };
++  }
++
++  async findInPage(tabId, query) {
++    const { page } = this._getPage(tabId);
++    const q = String(query || "").trim();
++    if (!q) return { ok: false, found: false, matches: [] };
++    const found = await page.evaluate((needle) => {
++      const low = needle.toLowerCase();
++      const blocks = Array.from(document.querySelectorAll("section,article,div,p,li,h1,h2,h3,td"));
++      const matches = [];
++      let firstEl = null;
++      for (const el of blocks) {
++        const t = (el.innerText || el.textContent || "").replace(/\s+/g, " ").trim();
++        if (t && t.toLowerCase().includes(low)) {
++          if (!firstEl && el.tagName.toLowerCase() !== "div") firstEl = el;
++          matches.push({ tag: el.tagName.toLowerCase(), id: el.id || "", text: t.slice(0, 320) });
++          if (matches.length >= 8) break;
++        }
++      }
++      if (firstEl && typeof firstEl.scrollIntoView === "function") firstEl.scrollIntoView({ block: "center" });
++      return matches;
++    }, q);
++    return { ok: true, found: found.length > 0, query: q, matches: found };
++  }
++
++  async downloadResource(tabId, targetUrl, opts = {}) {
+     if (!isAllowedHttpUrl(targetUrl)) {
+       throw new Error(`BLOCKED_DOWNLOAD_URL: zabroniony adres pobierania (${targetUrl}).`);
+     }
+     const { page } = this._getPage(tabId);
+     const raw = await page.evaluate(async (u) => {
+       const resp = await fetch(u);
+-      const text = await resp.text();
+-      return { status: resp.status, text: text.slice(0, 512 * 1024) };
++      const buf = await resp.arrayBuffer();
++      const bytes = Array.from(new Uint8Array(buf).slice(0, 2 * 1024 * 1024));
++      return {
++        status: resp.status,
++        contentType: resp.headers.get("content-type") || "application/octet-stream",
++        disposition: resp.headers.get("content-disposition") || "",
++        serverSha256: resp.headers.get("x-content-sha256") || "",
++        bytes,
++      };
+     }, targetUrl);
+-    const downloadsDir = path.join(this.workDir, "downloads");
+-    fs.mkdirSync(downloadsDir, { recursive: true });
+-    const fname = `dl_${Date.now()}.txt`;
+-    const fullPath = path.join(downloadsDir, fname);
+-    fs.writeFileSync(fullPath, raw.text, "utf8");
+-    return { ok: raw.status >= 200 && raw.status < 400, path: fullPath, bytes: raw.text.length, status: raw.status };
++    const destDir = opts.destDir && path.isAbsolute(String(opts.destDir))
++      ? String(opts.destDir)
++      : path.join(this.workDir, "downloads");
++    fs.mkdirSync(destDir, { recursive: true });
++    let safeName = "";
++    const dispMatch = /filename\*?=(?:UTF-8''|["']?)([^"';\r\n]+)["']?/i.exec(raw.disposition || "");
++    if (dispMatch && dispMatch[1]) safeName = path.basename(decodeURIComponent(dispMatch[1]));
++    if (!safeName) safeName = path.basename(new URL(targetUrl).pathname || "") || `dl_${Date.now()}.bin`;
++    safeName = safeName.replace(/[^a-zA-Z0-9._-]/g, "_");
++    const fullPath = path.join(destDir, safeName);
++    const payload = Buffer.from(raw.bytes);
++    fs.writeFileSync(fullPath, payload);
++    const sha256 = crypto.createHash("sha256").update(payload).digest("hex");
++    return {
++      ok: raw.status >= 200 && raw.status < 400,
++      path: fullPath,
++      fileName: safeName,
++      bytes: payload.length,
++      mimeType: raw.contentType,
++      sha256,
++      serverSha256: raw.serverSha256 || undefined,
++      status: raw.status,
++      executed: false,
++    };
+   }
+ 
+   /** Wizualna nakładka kursora w trybie Live Showcase bez naruszania ochrony domen ani prompt injection. */
+@@ -445,7 +545,9 @@ async function handleBrowserOpCommand(payload = {}) {
+   if (action === "extractTables") return await op.extractTables(payload.tabId);
+   if (action === "captureScreenshot") return await op.captureScreenshot(payload.tabId);
+   if (action === "getDiagnostics") return await op.getDiagnostics(payload.tabId);
+-  if (action === "downloadResource") return await op.downloadResource(payload.tabId, payload.url);
++  if (action === "getPageContent") return await op.getPageContent(payload.tabId);
++  if (action === "findInPage") return await op.findInPage(payload.tabId, payload.query);
++  if (action === "downloadResource") return await op.downloadResource(payload.tabId, payload.url, payload);
+   if (action === "ghostCursorStep") return await op.ghostCursorStep(payload.tabId, payload);
+   if (action === "shutdown") return await op.shutdown();
+   return { ok: false, error: `Nieznana akcja Browser Operator: ${action}` };
+diff --git a/electron/desktop-pilot.cjs b/electron/desktop-pilot.cjs
+index 624d042..48a488e 100644
+--- a/electron/desktop-pilot.cjs
++++ b/electron/desktop-pilot.cjs
+@@ -3,7 +3,7 @@
+ // przewijanie, przeciąganie (drag&drop), listę i przełączanie okien, wpisywanie UTF-8 (polskie znaki)
+ // oraz natychmiastowy sprzętowy kill-switch (abort). Zero wstrzykiwania powłoki (execFile/spawn shell:false).
+ 
+-const { execFile } = require("child_process");
++const { execFile, spawnSync } = require("child_process");
+ 
+ function defaultRun(cmd, args, opts = {}) {
+   const timeoutMs = opts.timeoutMs || 6000;
+@@ -526,6 +526,19 @@ function createDesktopPilot(deps = {}) {
+           if (windows.length > 0) return { ok: true, windows: windows.slice(0, 40), backend: "gnome-bridge" };
+         }
+       }
++      // wmctrl -lx zwraca: 0x03200007  0 wmClass host Tytuł okna (np. featherpad.featherpad)
++      const wmx = await run("wmctrl", ["-lx"], { env });
++      if (wmx.ok && wmx.stdout.trim()) {
++        const windows = wmx.stdout
++          .trim()
++          .split(/\r?\n/)
++          .map((line) => {
++            const m = line.match(/^(\S+)\s+(-?\d+)\s+(\S+)\s+\S+\s+(.+)$/);
++            return m ? { id: m[1], wmClass: m[3], title: m[4].trim() } : null;
++          })
++          .filter((x) => x && x.title);
++        if (windows.length > 0) return { ok: true, windows: windows.slice(0, 40) };
++      }
+       // wmctrl -l zwraca: 0x03200007  0 hostname Tytuł okna
+       const wm = await run("wmctrl", ["-l"], { env });
+       if (wm.ok && wm.stdout.trim()) {
+@@ -601,7 +614,11 @@ function createDesktopPilot(deps = {}) {
+         if (atRes.ok && atRes.stdout.trim() === "1") return { ok: true, window: hit };
+       }
+       const wm = await run("wmctrl", ["-ia", hit.id], { env });
+-      if (wm.ok) return { ok: true, window: hit };
++      if (wm.ok) {
++        await run("xdotool", ["windowraise", hit.id], { env });
++        await run("xdotool", ["windowactivate", "--sync", hit.id], { env });
++        return { ok: true, window: hit };
++      }
+       const xdo = await run("xdotool", ["windowactivate", "--sync", hit.id], { env });
+       if (xdo.ok) return { ok: true, window: hit };
+       const raised = await run("xdotool", ["windowraise", hit.id], { env });
+@@ -649,7 +666,7 @@ function createDesktopPilot(deps = {}) {
+         } else {
+           return { ok: false, error: "err:unsupported" };
+         }
+-        await sleep(120);
++        await sleep(220);
+       } finally {
+         activeKeyInput = false;
+         try { if (clipboard.writeText) clipboard.writeText(prev); } catch { /* ignore */ }
+@@ -661,8 +678,42 @@ function createDesktopPilot(deps = {}) {
+       return { ok: false, error: `err:${pasteRes.code}` };
+     }
+     if (platform === "linux" && !isWayland()) {
++      // Bezpieczny fallback UTF-8 przez xclip (stdio ignore dla stdout/stderr, aby nie blokowac selekcji X11)
++      let prevClip = "";
++      let hasXclip = false;
++      try {
++        const rd = spawnSync("xclip", ["-o", "-selection", "clipboard"], { env, encoding: "utf8", timeout: 1500 });
++        if (!rd.error) {
++          prevClip = rd.stdout || "";
++          const wr = spawnSync("xclip", ["-i", "-selection", "clipboard"], {
++            input: s,
++            env,
++            encoding: "utf8",
++            stdio: ["pipe", "ignore", "ignore"],
++            timeout: 1500,
++          });
++          hasXclip = !wr.error && wr.status === 0;
++        }
++      } catch {
++        hasXclip = false;
++      }
+       activeKeyInput = true;
+       try {
++        if (hasXclip) {
++          await sleep(80);
++          const pasteRes = await run("xdotool", ["key", "--clearmodifiers", "ctrl+v"], { env });
++          await sleep(250);
++          try {
++            spawnSync("xclip", ["-i", "-selection", "clipboard"], {
++              input: prevClip,
++              env,
++              encoding: "utf8",
++              stdio: ["pipe", "ignore", "ignore"],
++              timeout: 1500,
++            });
++          } catch { /* ignore */ }
++          if (pasteRes.ok) return { ok: true, chars: s.length, method: "xclip-paste" };
++        }
+         const r = await run("xdotool", ["type", "--clearmodifiers", "--delay", "12", "--", s], { env });
+         return r.ok ? { ok: true, chars: s.length } : { ok: false, error: r.code === "ENOENT" ? "err:linux-xdotool-missing" : `err:${r.code}` };
+       } finally {
+diff --git a/electron/main.cjs b/electron/main.cjs
+index 491d57b..8c4d945 100644
+--- a/electron/main.cjs
++++ b/electron/main.cjs
+@@ -2127,6 +2127,9 @@ if (!gotLock) {
+   });
+ 
+   app.whenReady().then(() => {
++    if (typeof app.setAccessibilitySupportEnabled === "function") {
++      try { app.setAccessibilitySupportEnabled(true); } catch { /* ignore */ }
++    }
+     // Rejestracja protokołów 1-klik (jarvis-colab:// z Google Colab, jarvis-ubuntu:// QR, jarvis:// skróty).
+     if (app.isPackaged) {
+       for (const scheme of ["jarvis", "jarvis-colab", "jarvis-colab-http", "jarvis-ubuntu"]) {
+diff --git a/src/components/PermissionDialog.tsx b/src/components/PermissionDialog.tsx
+index f066d49..7cb32a2 100644
+--- a/src/components/PermissionDialog.tsx
++++ b/src/components/PermissionDialog.tsx
+@@ -7,7 +7,7 @@ import {
+   type ConsentRequest,
+ } from "../lib/permissions";
+ import { createListener, isSpeechSupported, speak, stopSpeaking, type VoiceListener } from "../lib/voice";
+-import { parseVoiceConsent } from "../lib/voiceConsent";
++import { parseStrictActionVoiceConsent, parseVoiceConsent } from "../lib/voiceConsent";
+ import { currentVoiceOwner } from "../lib/voiceSession";
+ import { feedback } from "../lib/feedback";
+ import { store } from "../lib/store";
+@@ -160,7 +160,8 @@ export default function PermissionDialog({
+         wakeWord: false,
+         onError: () => { decided = true; setListening(false); },
+         onFinal: (t) => {
+-          const r = parseVoiceConsent(t);
++          const isStrictHighRisk = Boolean(req.freshOnly || req.risk === "outbound");
++          const r = isStrictHighRisk ? parseStrictActionVoiceConsent(t).decision : parseVoiceConsent(t);
+           if (r === "yes") decide(true);
+           else if (r === "no") decide(false);
+           else listener?.start(); // niejasne — słuchaj dalej (do timeoutu)
+@@ -173,7 +174,11 @@ export default function PermissionDialog({
+       deadline = setTimeout(() => decide(false), 20_000);
+     };
+     // Poczekaj aż TTS skończy (Promise), po czym krótki bufor ciszy, dopiero wtedy nasłuch.
+-    speak(`${label}? Powiedz potwierdzam, akceptuj albo nie.`, { ...store.settings, speak: true })
++    const strictPrompt = Boolean(req.freshOnly || req.risk === "outbound");
++    const promptMsg = strictPrompt
++      ? `${label}? Powiedz jednoznacznie: zatwierdzam publikację lub wysłanie, albo powiedz nie.`
++      : `${label}? Powiedz potwierdzam, akceptuj albo nie.`;
++    speak(promptMsg, { ...store.settings, speak: true })
+       .catch(() => {})
+       .then(() => { if (!cancelled && !decided) startTimer = setTimeout(beginListening, 350); });
+     return () => {
+@@ -241,7 +246,9 @@ export default function PermissionDialog({
+           ) : null}
+           {listening && (
+             <p className="muted" style={{ margin: "0 0 8px" }}>
+-              🎙 Powiedz „<b>tak</b>" albo „<b>nie</b>" — lub użyj przycisków.
++              {req.freshOnly || req.risk === "outbound"
++                ? <>🎙 Powiedz jednoznacznie „<b>zatwierdzam publikację/wysłanie</b>” albo „<b>nie/anuluj</b>” (samo „tak”/„okej” nie wystarcza).</>
++                : <>🎙 Powiedz „<b>tak</b>" albo „<b>nie</b>" — lub użyj przycisków.</>}
+             </p>
+           )}
+           {!req.freshOnly && <label className="row" style={{ cursor: "pointer" }}>
+diff --git a/src/lib/browserOperator.ts b/src/lib/browserOperator.ts
+index cdc2f3e..7bfd8d7 100644
+--- a/src/lib/browserOperator.ts
++++ b/src/lib/browserOperator.ts
+@@ -9,6 +9,10 @@
+  */
+ import { desktop } from "./desktop";
+ import { invokeAction, type GatewayActionContext } from "./capabilityGateway";
++import {
++  consumeVerifiedApproval,
++  type ActionApprovalDescriptor,
++} from "./voiceConsent";
+ 
+ export interface BrowserTabSummary {
+   tabId: string;
+@@ -146,16 +150,29 @@ export async function guardAndExecuteBrowserClick(
+   selectorLabel: string,
+   execClick: () => Promise<unknown>,
+   ctx: GatewayActionContext = { origin: "ui" },
++  strictApproval?: { approvalId: string; descriptor: ActionApprovalDescriptor },
+ ): Promise<{ ok: boolean; status: string; message: string; result?: unknown }> {
+   if (isSensitiveBrowserAction(selectorLabel)) {
+-    const gw = await invokeAction("browser.sensitiveAction", { selectorLabel }, ctx);
+-    if (!gw.ok) {
+-      pushLog("APPROVAL_BLOCKED", `Zablokowano wrażliwe kliknięcie „${selectorLabel}” bez zgody.`);
+-      return {
+-        ok: false,
+-        status: "APPROVAL_REQUIRED",
+-        message: `Akcja „${selectorLabel}” dotyczy płatności lub publikacji i wymaga jawnej zgody użytkownika.`,
+-      };
++    if (strictApproval) {
++      const check = consumeVerifiedApproval(strictApproval.approvalId, strictApproval.descriptor);
++      if (!check.ok) {
++        pushLog("APPROVAL_BLOCKED", `Odrzucono publikację/wysłanie „${selectorLabel}”: ${check.code}`);
++        return {
++          ok: false,
++          status: check.code,
++          message: check.reason,
++        };
++      }
++    } else {
++      const gw = await invokeAction("browser.sensitiveAction", { selectorLabel }, ctx);
++      if (!gw.ok) {
++        pushLog("APPROVAL_BLOCKED", `Zablokowano wrażliwe kliknięcie „${selectorLabel}” bez zgody.`);
++        return {
++          ok: false,
++          status: "APPROVAL_REQUIRED",
++          message: `Akcja „${selectorLabel}” dotyczy płatności lub publikacji i wymaga jawnej zgody użytkownika.`,
++        };
++      }
+     }
+   }
+   const result = await execClick();
+diff --git a/src/lib/omniReflex.ts b/src/lib/omniReflex.ts
+index 8098bbb..8909e34 100644
+--- a/src/lib/omniReflex.ts
++++ b/src/lib/omniReflex.ts
+@@ -65,7 +65,7 @@ export function parseOmniVoiceCommand(rawText: string): OmniIntent | null {
+   if (!f) return null;
+ 
+   // 0) Awaryjny STOP
+-  if (/^(?:stop|stoj|przerwij|zatrzymaj kursor|zatrzymaj autopilota|anuluj ruch)$/.test(f)) {
++  if (/^(?:stop|stoj|przerwij|zatrzymaj|zatrzymaj kursor|zatrzymaj autopilota|anuluj ruch)$/.test(f)) {
+     return { kind: "abort" };
+   }
+ 
+@@ -180,7 +180,7 @@ export function parseOmniVoiceCommand(rawText: string): OmniIntent | null {
+   }
+ 
+   // 6) OKNA PULPITU
+-  if (/^(?:jakie mam otwarte okna|pokaz otwarte okna|lista okien|otwarte okna)$/.test(f)) {
++  if (/^(?:jakie mam otwarte okna|pokaz otwarte okna|pokaz liste okien|lista okien|otwarte okna)$/.test(f)) {
+     return { kind: "windows_list" };
+   }
+   const focusMatch = original.match(/^(?:(?:hej|ok|ej)\s+)?(?:jarvis[,:\s]+)?(?:prze[łl][ąa]cz\s+(?:si[ęe]\s+)?na|przejd[źz]\s+(?:do|na)|poka[żz]\s+okno|aktywuj\s+okno)\s+(.+)$/i);
+@@ -188,7 +188,11 @@ export function parseOmniVoiceCommand(rawText: string): OmniIntent | null {
+     return { kind: "window_focus", query: focusMatch[1].trim() };
+   }
+ 
+-  // 7) URUCHAMIANIE APLIKACJI (krótki refleks — tylko konkretne znane polecenia, bez blokowania pytań ogólnych)
++  // 7) URUCHAMIANIE APLIKACJI (krótki refleks — konkretne polecenia oraz popularne aplikacje bez słowa „program")
++  const knownAppOpen = original.match(/^(?:(?:hej|ok|ej)\s+)?(?:jarvis[,:\s]+)?otw[óo]rz\s+(przegl[ąa]dark[ęe]|firefox|firefoksa|chrome|notatnik|featherpad|kalkulator|terminal|konsol[ęe]|pliki|ustawienia)$/i);
++  if (knownAppOpen && knownAppOpen[1]) {
++    return { kind: "launch", app: knownAppOpen[1].trim() };
++  }
+   const launchMatch = original.match(/^(?:(?:hej|ok|ej)\s+)?(?:jarvis[,:\s]+)?(?:uruchom|odpal|otw[óo]rz\s+program|w[łl][ąa]cz\s+program)\s+([a-zA-Z0-9ąćęłńóśźżĄĆĘŁŃÓŚŹŻ ._+-]{2,40})$/i);
+   if (launchMatch && launchMatch[1].trim()) {
+     const app = launchMatch[1].trim();
+@@ -209,6 +213,7 @@ export function parseOmniVoiceCommand(rawText: string): OmniIntent | null {
+ 
+   // 9) SKRÓTY KLAWISZOWE I PISANIE UTF-8
+   if (/^(?:cofnij|cofnij to)$/.test(f)) return { kind: "hotkey", combo: "ctrl+z", label: "Cofnij (Ctrl+Z)" };
++  if (/^(?:wroc|wstecz|cofnij strone)$/.test(f)) return { kind: "hotkey", combo: "alt+left", label: "Wróć (Alt+Left)" };
+   if (/^(?:ponow|przywr[óo]c)$/.test(f)) return { kind: "hotkey", combo: "ctrl+y", label: "Ponów (Ctrl+Y)" };
+   if (/^(?:zapisz|zapisz plik)$/.test(f)) return { kind: "hotkey", combo: "ctrl+s", label: "Zapisz (Ctrl+S)" };
+   if (/^(?:skopiuj|kopiuj|skopiuj to)$/.test(f)) return { kind: "hotkey", combo: "ctrl+c", label: "Kopiuj (Ctrl+C)" };
+diff --git a/src/lib/voiceConsent.ts b/src/lib/voiceConsent.ts
+index bf5ad12..320362b 100644
+--- a/src/lib/voiceConsent.ts
++++ b/src/lib/voiceConsent.ts
+@@ -1,13 +1,51 @@
+-// === Bezpieczne potwierdzenie głosowe (half-duplex) ===
+-// Problem: szerokie słowa („wyślij", „rób", „proszę") potrafiły SAME zatwierdzić akcję, a
+-// nasłuch startował, zanim JARVIS skończył mówić (mógł usłyszeć własne pytanie). Tu jest
+-// CZYSTY parser: akceptuje TYLKO jednoznaczne formy zgody/odmowy. S9-safe (bez /u, jawne
+-// klasy PL, proste tokeny).
++// === Bezpieczne potwierdzenie głosowe (half-duplex + Action-Bound Strict Consent) ===
++// 1) `parseVoiceConsent` zachowuje prosty parser dla podstawowych potwierdzeń lokalnych (zgodność z testami).
++// 2) `parseStrictActionVoiceConsent` + `createPendingActionApproval` / `consumeVerifiedApproval` realizują
++//    rygorystyczną politykę dla akcji wysokiego ryzyka (publikacje, wysyłki, formularze, płatności):
++//    - gołe „tak", „okej", „ok", „jasne", „dobrze" NIE zatwierdzają akcji wysokiego ryzyka;
++//    - niska pewność STT (< 0.72) wymusza powtórzenie/potwierdzenie nazwy;
++//    - zgoda jest przypisana do (actionType + domain + target + account + contentHash), ma krótki TTL
++//      i jest JEDNORAZOWA; jakakolwiek edycja treści/celu/konta unieważnia poprzednią zgodę.
+ 
+ export type ConsentSpeech = "yes" | "no" | "unclear";
+ 
+-// Jednoznaczne „tak". CELOWO bez słów-akcji (wyślij/rób/dzwoń/proszę/dawaj/śmiało) — one
+-// pojawiają się w mowie naturalnej i nie mogą same niczego zatwierdzać.
++export interface StrictConsentResult {
++  decision: ConsentSpeech;
++  reason:
++    | "explicit_action_approval"
++    | "explicit_cancel"
++    | "ambiguous_short_ack"
++    | "missing_target_reference"
++    | "low_stt_confidence"
++    | "mixed_yes_no"
++    | "unclear_speech";
++  normalizedTranscript: string;
++}
++
++export interface ActionApprovalDescriptor {
++  actionType: "publish_comment" | "submit_form" | "send_email" | "publish_post" | "external_write" | "payment";
++  domain: string;
++  target: string;
++  account: string;
++  content: string;
++}
++
++export interface ActionBoundApprovalRecord {
++  approvalId: string;
++  actionType: ActionApprovalDescriptor["actionType"];
++  domain: string;
++  target: string;
++  account: string;
++  contentHash: string;
++  bindingHash: string;
++  createdAt: number;
++  expiresAt: number;
++  status: "pending" | "approved" | "consumed" | "invalidated" | "rejected";
++  approvedAt?: number;
++  consumedAt?: number;
++  invalidationReason?: string;
++}
++
+ const YES = [
+   "tak",
+   "potwierdzam",
+@@ -35,6 +73,48 @@ const YES = [
+ ];
+ const NO = ["nie", "odmawiam", "odmow", "odmów", "anuluj", "stop", "przerwij", "zostaw", "zaniechaj"];
+ 
++const STRICT_APPROVAL_VERBS = [
++  "zatwierdzam",
++  "zatwierdz",
++  "zatwierdź",
++  "potwierdzam",
++  "zaakceptuj",
++  "akceptuje",
++  "akceptuję",
++  "zezwalam",
++];
++
++const STRICT_OBJECT_WORDS = [
++  "publikacje",
++  "publikację",
++  "komentarz",
++  "komentarza",
++  "wyslanie",
++  "wysłanie",
++  "wysylke",
++  "wysyłkę",
++  "formularz",
++  "formularza",
++  "wiadomosc",
++  "wiadomość",
++  "mail",
++  "maila",
++  "email",
++  "post",
++  "posta",
++  "opinie",
++  "opinię",
++  "zmiane",
++  "zmianę",
++  "zapis",
++  "platnosc",
++  "płatność",
++  "operacje",
++  "operację",
++];
++
++const AMBIGUOUS_SHORT_ONLY = new Set(["tak", "ok", "okej", "jasne", "dobrze", "spoko", "dobra", "no", "aha", "yhym"]);
++
+ /** Podziel na tokeny-słowa (litery PL + cyfry), małymi literami. Bez regex /u. */
+ function tokens(s: string): string[] {
+   return (s || "")
+@@ -43,9 +123,52 @@ function tokens(s: string): string[] {
+     .filter(Boolean);
+ }
+ 
++function foldAsciiLight(s: string): string {
++  return (s || "")
++    .toLowerCase()
++    .replace(/ą/g, "a")
++    .replace(/ć/g, "c")
++    .replace(/ę/g, "e")
++    .replace(/ł/g, "l")
++    .replace(/ń/g, "n")
++    .replace(/ó/g, "o")
++    .replace(/ś/g, "s")
++    .replace(/ź/g, "z")
++    .replace(/ż/g, "z")
++    .trim();
++}
++
++/** Prosty deterministyczny hash FNV-1a 64-bit (bez WebCrypto async, S9 safe). */
++export function hashApprovalPayload(raw: string): string {
++  let h1 = 0x811c9dc5;
++  let h2 = 0x050c5d1f;
++  const s = String(raw || "");
++  for (let i = 0; i < s.length; i++) {
++    const c = s.charCodeAt(i);
++    h1 ^= c;
++    h1 = Math.imul(h1, 0x01000193);
++    h2 ^= c + (i & 0xff);
++    h2 = Math.imul(h2, 0x01000193);
++  }
++  return (h1 >>> 0).toString(16).padStart(8, "0") + (h2 >>> 0).toString(16).padStart(8, "0");
++}
++
++function computeDescriptorHashes(desc: ActionApprovalDescriptor): { contentHash: string; bindingHash: string } {
++  const contentHash = hashApprovalPayload(desc.content || "");
++  const bindingHash = hashApprovalPayload(
++    JSON.stringify({
++      actionType: desc.actionType,
++      domain: (desc.domain || "").toLowerCase().trim(),
++      target: (desc.target || "").trim(),
++      account: (desc.account || "").trim(),
++      contentHash,
++    }),
++  );
++  return { contentHash, bindingHash };
++}
++
+ /**
+- * Pure: zinterpretuj wypowiedź jako zgodę/odmowę/niejasne.
+- * Gdy padają i „tak", i „nie" → niejasne (nie działamy). Słowa-akcje NIE liczą się jako zgoda.
++ * Pure: zinterpretuj wypowiedź jako zgodę/odmowę/niejasne (podstawowy parser dla prostych akcji lokalnych).
+  */
+ export function parseVoiceConsent(transcript: string): ConsentSpeech {
+   const t = tokens(transcript);
+@@ -56,3 +179,188 @@ export function parseVoiceConsent(transcript: string): ConsentSpeech {
+   if (hasNo) return "no";
+   return "unclear";
+ }
++
++/**
++ * Pure (Carbon High-Risk): wymaga jednoznacznego zatwierdzenia konkretnej czynności i wysokiej pewności STT.
++ * Zwykłe „tak", „okej", „dobra" NIGDY nie zatwierdza publikacji, wysyłki ani płatności.
++ */
++export function parseStrictActionVoiceConsent(
++  transcript: string,
++  opts: { confidence?: number; minConfidence?: number; requiredKeywords?: string[] } = {},
++): StrictConsentResult {
++  const raw = String(transcript || "").trim();
++  const normalizedTranscript = foldAsciiLight(raw);
++  const minConf = typeof opts.minConfidence === "number" ? opts.minConfidence : 0.72;
++  const tokRaw = tokens(raw);
++  const tokFold = tokens(normalizedTranscript);
++
++  if (tokRaw.some((w) => NO.includes(w))) {
++    if (tokRaw.some((w) => STRICT_APPROVAL_VERBS.includes(w) || YES.includes(w))) {
++      return { decision: "unclear", reason: "mixed_yes_no", normalizedTranscript };
++    }
++    return { decision: "no", reason: "explicit_cancel", normalizedTranscript };
++  }
++
++  if (typeof opts.confidence === "number" && opts.confidence < minConf) {
++    return { decision: "unclear", reason: "low_stt_confidence", normalizedTranscript };
++  }
++
++  if (!tokRaw.length || tokRaw.every((w) => AMBIGUOUS_SHORT_ONLY.has(w))) {
++    return { decision: "unclear", reason: "ambiguous_short_ack", normalizedTranscript };
++  }
++
++  const hasVerb = tokRaw.some((w) => STRICT_APPROVAL_VERBS.includes(w)) || tokFold.some((w) => STRICT_APPROVAL_VERBS.includes(w));
++  const hasObj = tokRaw.some((w) => STRICT_OBJECT_WORDS.includes(w)) || tokFold.some((w) => STRICT_OBJECT_WORDS.includes(w));
++  if (!hasVerb || !hasObj) {
++    // Samo „tak” lub nieprecyzyjne „potwierdzam” bez wskazania czynności -> odrzuć (dopytaj!)
++    return {
++      decision: "unclear",
++      reason: tokRaw.some((w) => YES.includes(w)) ? "ambiguous_short_ack" : "unclear_speech",
++      normalizedTranscript,
++    };
++  }
++
++  if (Array.isArray(opts.requiredKeywords) && opts.requiredKeywords.length > 0) {
++    const anyMatch = opts.requiredKeywords.some((kw) => {
++      const k = foldAsciiLight(kw);
++      return k.length >= 3 && normalizedTranscript.indexOf(k) >= 0;
++    });
++    if (!anyMatch) {
++      return { decision: "unclear", reason: "missing_target_reference", normalizedTranscript };
++    }
++  }
++
++  return { decision: "yes", reason: "explicit_action_approval", normalizedTranscript };
++}
++
++const approvalStore = new Map<string, ActionBoundApprovalRecord>();
++
++export function buildApprovalReadbackSummary(desc: ActionApprovalDescriptor): string {
++  const actLabel: Record<ActionApprovalDescriptor["actionType"], string> = {
++    publish_comment: "opublikować komentarz",
++    submit_form: "wysłać formularz",
++    send_email: "wysłać wiadomość",
++    publish_post: "opublikować post",
++    external_write: "zmienić dane zewnętrzne",
++    payment: "wykonać operację finansową",
++  };
++  const label = actLabel[desc.actionType] || "wykonać akcję";
++  return `Mam ${label} na domenie ${desc.domain}, w miejscu ${desc.target}, na koncie ${desc.account}. Treść: ${desc.content}`;
++}
++
++export function createPendingActionApproval(
++  desc: ActionApprovalDescriptor,
++  opts: { ttlMs?: number; now?: number } = {},
++): ActionBoundApprovalRecord {
++  const now = typeof opts.now === "number" ? opts.now : Date.now();
++  const ttlMs = Math.max(5_000, Math.min(120_000, Number(opts.ttlMs) || 45_000));
++  const { contentHash, bindingHash } = computeDescriptorHashes(desc);
++  const approvalId = `apr_${now.toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
++  const rec: ActionBoundApprovalRecord = {
++    approvalId,
++    actionType: desc.actionType,
++    domain: desc.domain,
++    target: desc.target,
++    account: desc.account,
++    contentHash,
++    bindingHash,
++    createdAt: now,
++    expiresAt: now + ttlMs,
++    status: "pending",
++  };
++  approvalStore.set(approvalId, rec);
++  return { ...rec };
++}
++
++export function evaluateVoiceApprovalAttempt(
++  approvalId: string,
++  speech: { transcript: string; confidence?: number; now?: number },
++): { approved: boolean; record: ActionBoundApprovalRecord | null; verdict: StrictConsentResult } {
++  const now = typeof speech.now === "number" ? speech.now : Date.now();
++  const rec = approvalStore.get(approvalId) || null;
++  if (!rec) {
++    return {
++      approved: false,
++      record: null,
++      verdict: { decision: "unclear", reason: "unclear_speech", normalizedTranscript: "" },
++    };
++  }
++  if (rec.status !== "pending") {
++    return {
++      approved: false,
++      record: { ...rec },
++      verdict: { decision: "no", reason: "explicit_cancel", normalizedTranscript: "" },
++    };
++  }
++  if (now > rec.expiresAt) {
++    rec.status = "invalidated";
++    rec.invalidationReason = "expired_ttl";
++    return {
++      approved: false,
++      record: { ...rec },
++      verdict: { decision: "unclear", reason: "unclear_speech", normalizedTranscript: "" },
++    };
++  }
++
++  const verdict = parseStrictActionVoiceConsent(speech.transcript, {
++    confidence: speech.confidence,
++    requiredKeywords: [rec.domain],
++  });
++  if (verdict.decision === "yes") {
++    rec.status = "approved";
++    rec.approvedAt = now;
++    return { approved: true, record: { ...rec }, verdict };
++  }
++  if (verdict.decision === "no") {
++    rec.status = "rejected";
++    rec.invalidationReason = "user_cancelled";
++  }
++  return { approved: false, record: { ...rec }, verdict };
++}
++
++export function invalidateApprovalIfChanged(
++  approvalId: string,
++  current: ActionApprovalDescriptor,
++): { changed: boolean; invalidated: boolean; record: ActionBoundApprovalRecord | null } {
++  const rec = approvalStore.get(approvalId) || null;
++  if (!rec) return { changed: false, invalidated: false, record: null };
++  const { bindingHash } = computeDescriptorHashes(current);
++  if (bindingHash !== rec.bindingHash) {
++    rec.status = "invalidated";
++    rec.invalidationReason = "payload_or_target_modified";
++    return { changed: true, invalidated: true, record: { ...rec } };
++  }
++  return { changed: false, invalidated: false, record: { ...rec } };
++}
++
++export function consumeVerifiedApproval(
++  approvalId: string,
++  current: ActionApprovalDescriptor,
++  now = Date.now(),
++): { ok: boolean; code: string; reason: string; record: ActionBoundApprovalRecord | null } {
++  const rec = approvalStore.get(approvalId) || null;
++  if (!rec) return { ok: false, code: "APPROVAL_NOT_FOUND", reason: "Brak rekordu zgody.", record: null };
++  if (rec.status === "consumed") {
++    return { ok: false, code: "APPROVAL_ALREADY_CONSUMED", reason: "Zgoda była jednorazowa i została już zużyta.", record: { ...rec } };
++  }
++  if (rec.status === "invalidated") {
++    return { ok: false, code: "APPROVAL_INVALIDATED", reason: `Zgoda została unieważniona (${rec.invalidationReason || "zmiana treści"}).`, record: { ...rec } };
++  }
++  if (rec.status !== "approved") {
++    return { ok: false, code: "APPROVAL_NOT_GRANTED", reason: `Brak jednoznacznego zatwierdzenia (status: ${rec.status}).`, record: { ...rec } };
++  }
++  if (now > rec.expiresAt) {
++    rec.status = "invalidated";
++    rec.invalidationReason = "expired_ttl";
++    return { ok: false, code: "APPROVAL_EXPIRED", reason: "Zgoda wygasła (przekroczono TTL).", record: { ...rec } };
++  }
++  const { bindingHash } = computeDescriptorHashes(current);
++  if (bindingHash !== rec.bindingHash) {
++    rec.status = "invalidated";
++    rec.invalidationReason = "binding_mismatch";
++    return { ok: false, code: "APPROVAL_MISMATCH", reason: "Treść, strona, konto lub wątek uległy zmianie — wymagana nowa zgoda.", record: { ...rec } };
++  }
++  rec.status = "consumed";
++  rec.consumedAt = now;
++  return { ok: true, code: "APPROVED_AND_CONSUMED", reason: "Jednorazowa zgoda zweryfikowana.", record: { ...rec } };
++}
+diff --git a/tests/carbonOperatorRegressions.test.ts b/tests/carbonOperatorRegressions.test.ts
+new file mode 100644
+index 0000000..efae9cc
+--- /dev/null
++++ b/tests/carbonOperatorRegressions.test.ts
+@@ -0,0 +1,108 @@
++import { describe, expect, it } from "vitest";
++import { createRequire } from "node:module";
++import {
++  parseVoiceConsent,
++  parseStrictActionVoiceConsent,
++  createPendingActionApproval,
++  evaluateVoiceApprovalAttempt,
++  invalidateApprovalIfChanged,
++  consumeVerifiedApproval,
++} from "../src/lib/voiceConsent";
++import { parseOmniVoiceCommand } from "../src/lib/omniReflex";
++
++const require = createRequire(import.meta.url);
++const { createDesktopPilot } = require("../electron/desktop-pilot.cjs");
++
++describe("Carbon Desktop Operator v2 — testy regresji", () => {
++  it("odrzuca niejednoznaczne krótkie potwierdzenia ('tak', 'okej') dla akcji wysokiego ryzyka i akceptuje tylko pełną formułę", () => {
++    expect(parseVoiceConsent("tak")).toBe("yes"); // podstawowy dialog lokalny zachowany
++
++    for (const shortAck of ["tak", "okej", "ok", "dobrze", "jasne"]) {
++      const r = parseStrictActionVoiceConsent(shortAck, { confidence: 0.95 });
++      expect(r.decision).toBe("unclear");
++      expect(r.reason).toBe("ambiguous_short_ack");
++    }
++
++    const lowConf = parseStrictActionVoiceConsent("Zatwierdzam publikację komentarza na 127.0.0.1", {
++      confidence: 0.45,
++      requiredKeywords: ["127.0.0.1"],
++    });
++    expect(lowConf.decision).toBe("unclear");
++    expect(lowConf.reason).toBe("low_stt_confidence");
++
++    const ok = parseStrictActionVoiceConsent("Zatwierdzam publikację tego komentarza na 127.0.0.1", {
++      confidence: 0.94,
++      requiredKeywords: ["127.0.0.1"],
++    });
++    expect(ok.decision).toBe("yes");
++    expect(ok.reason).toBe("explicit_action_approval");
++  });
++
++  it("egzekwuje jednorazowość zgody, TTL oraz unieważnienie po edycji treści/konta/domeny", () => {
++    const descV1 = {
++      actionType: "publish_comment" as const,
++      domain: "127.0.0.1",
++      target: "/thread/1",
++      account: "Operator Carbon",
++      content: "Wersja 1 komentarza",
++    };
++    const pending = createPendingActionApproval(descV1, { ttlMs: 30_000, now: 1000 });
++    const ev = evaluateVoiceApprovalAttempt(pending.approvalId, {
++      transcript: "Zatwierdzam publikację komentarza na 127.0.0.1",
++      confidence: 0.95,
++      now: 2000,
++    });
++    expect(ev.approved).toBe(true);
++
++    // Edycja treści musi unieważnić zgodę
++    const descV2 = { ...descV1, content: "Wersja 2 po edycji" };
++    const inv = invalidateApprovalIfChanged(pending.approvalId, descV2);
++    expect(inv.invalidated).toBe(true);
++    const blocked = consumeVerifiedApproval(pending.approvalId, descV2, 3000);
++    expect(blocked.ok).toBe(false);
++    expect(blocked.code).toBe("APPROVAL_INVALIDATED");
++
++    // Jednorazowe zużycie zgody dla niezmienionej treści
++    const pending2 = createPendingActionApproval(descV2, { ttlMs: 30_000, now: 5000 });
++    evaluateVoiceApprovalAttempt(pending2.approvalId, {
++      transcript: "Zatwierdzam publikację komentarza na 127.0.0.1",
++      confidence: 0.95,
++      now: 5500,
++    });
++    const firstConsume = consumeVerifiedApproval(pending2.approvalId, descV2, 6000);
++    expect(firstConsume.ok).toBe(true);
++    const replay = consumeVerifiedApproval(pending2.approvalId, descV2, 6100);
++    expect(replay.ok).toBe(false);
++    expect(replay.code).toBe("APPROVAL_ALREADY_CONSUMED");
++  });
++
++  it("desktop-pilot listWindows używa wmctrl -lx (wmClass), by znaleźć okno po klasie gdy tytuł to 'Bez tytułu'", async () => {
++    const run = async (cmd: string, args: string[]) => {
++      if (cmd === "wmctrl" && args[0] === "-lx") {
++        return {
++          ok: true,
++          code: 0,
++          stdout: "0x04400006 0 featherpad.featherpad host Bez tytułu\n",
++          stderr: "",
++        };
++      }
++      return { ok: true, code: 0, stdout: "", stderr: "" };
++    };
++    const pilot = createDesktopPilot({
++      platform: "linux",
++      env: { XDG_SESSION_TYPE: "x11", DISPLAY: ":0" },
++      run,
++      sleep: async () => {},
++    });
++    const focused = await pilot.focusWindow("featherpad");
++    expect(focused.ok).toBe(true);
++    expect(focused.window?.id).toBe("0x04400006");
++  });
++
++  it("omniReflex rozpoznaje naturalne polskie komendy głosowe z T31 ('otwórz przeglądarkę', 'pokaż listę okien', 'wróć', 'zatrzymaj')", () => {
++    expect(parseOmniVoiceCommand("otwórz przeglądarkę")).toEqual({ kind: "launch", app: "przeglądarkę" });
++    expect(parseOmniVoiceCommand("pokaż listę okien")).toEqual({ kind: "windows_list" });
++    expect(parseOmniVoiceCommand("wróć")).toEqual({ kind: "hotkey", combo: "alt+left", label: "Wróć (Alt+Left)" });
++    expect(parseOmniVoiceCommand("zatrzymaj")).toEqual({ kind: "abort" });
++  });
++});

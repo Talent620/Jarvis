@@ -4,26 +4,27 @@
   "command": "npm run lint",
   "available": true,
   "unavailableReason": null,
-  "startedAt": "2026-12-11T01:16:01.093Z",
-  "finishedAt": "2026-12-11T01:16:38.160Z",
-  "durationMs": 37067,
-  "commit": "eddd44b25e769566e6fe41c70b3b3d6f1cadaf66",
-  "branch": "main",
+  "startedAt": "2026-12-19T00:05:48.911Z",
+  "finishedAt": "2026-12-19T00:06:45.845Z",
+  "durationMs": 56934,
+  "commit": "dee1f03d889e5cae18b83974b8c72cedcfcf67b1",
+  "branch": "feat/jarvis-sovereign-nexus-v5",
   "worktreeDirty": true,
-  "worktreeFingerprint": "a64f8899392e0605e71ab16cb52ae9116cca18053360668ac2caff59776cb110",
+  "worktreeFingerprint": "6fb4dda5b29e8ad79514e394a184bfab2bdc41c6b79bd12749fcc8ac5ea94ddf",
   "exitCode": 0,
   "signal": null,
   "timedOut": false,
   "spawnError": null,
   "summary": {
-    "problems": "✖ 1 problem (0 errors, 1 warning)"
+    "problems": "✖ 2 problems (0 errors, 2 warnings)"
   },
   "outputTail": [
-    "/home/antigravity/Talent620/Jarvis/tests/zeroTouchGatewayChaos.test.ts",
-    "  5:15  warning  'ProviderId' is defined but never used. Allowed unused vars must match /^_/u  @typescript-eslint/no-unused-vars",
-    "✖ 1 problem (0 errors, 1 warning)",
-    "npm notice run jarvis-ai-assistant@6.3.3 lint",
-    "npm notice run eslint ."
+    "> jarvis-ai-assistant@6.3.3 lint",
+    "> eslint .",
+    "/home/ubuntu/Jarvis-latest/scripts/qa-adaptive-ui-e2e.mjs",
+    "  2:11  warning  'window' is defined but never used            @typescript-eslint/no-unused-vars",
+    "  2:43  warning  'getComputedStyle' is defined but never used  @typescript-eslint/no-unused-vars",
+    "✖ 2 problems (0 errors, 2 warnings)"
   ],
-  "logPath": "project-memory/reports/logs/lint-20261211T011601Z.log"
+  "logPath": "project-memory/reports/logs/lint-20261219T000548Z.log"
 }

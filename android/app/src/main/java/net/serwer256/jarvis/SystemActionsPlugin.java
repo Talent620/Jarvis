@@ -681,7 +681,7 @@ public class SystemActionsPlugin extends Plugin {
                 sentIntents.add(PendingIntent.getBroadcast(appCtx, baseReqCode + i, sentIntent, piFlags));
             }
 
-            handler.postDelayed(() -> {
+            final Runnable timeoutRunnable = () -> {
                 if (done.compareAndSet(false, true)) {
                     try { appCtx.unregisterReceiver(receiver); } catch (Exception ignored) { }
                     JSObject r = new JSObject();
@@ -691,9 +691,18 @@ public class SystemActionsPlugin extends Plugin {
                     r.put("detail", "SMS przekazany do operatora.");
                     call.resolve(r);
                 }
-            }, 15_000);
+            };
+            handler.postDelayed(timeoutRunnable, 15_000);
 
-            smsManager.sendMultipartTextMessage(number, null, parts, sentIntents, null);
+            try {
+                smsManager.sendMultipartTextMessage(number, null, parts, sentIntents, null);
+            } catch (Exception sendErr) {
+                handler.removeCallbacks(timeoutRunnable);
+                if (done.compareAndSet(false, true)) {
+                    try { appCtx.unregisterReceiver(receiver); } catch (Exception ignored) { }
+                }
+                throw sendErr;
+            }
         } catch (SecurityException se) {
             resolveSmsFallback(call, number, body, "Android zablokował bezpośrednie wysyłanie SMS (wymagane uprawnienie).");
         } catch (Exception e) {

@@ -1,0 +1,162 @@
+[
+  {
+    "id": "B01",
+    "name": "Otwarcie strony lokalnej (openTab + getPageContent)",
+    "runsMs": [
+      115,
+      109,
+      108
+    ],
+    "medianMs": 109,
+    "manualMode": "NOT_MEASURED",
+    "clicksOrInputs": 1,
+    "windowOrTabSwitches": 0,
+    "userQuestions": 0,
+    "errors": 0,
+    "retries": 0
+  },
+  {
+    "id": "B02",
+    "name": "Przełączenie okien X11 z weryfikacją tytułu (focusWindow + activeWindow)",
+    "runsMs": [
+      57,
+      43,
+      58
+    ],
+    "medianMs": 57,
+    "manualMode": "NOT_MEASURED",
+    "clicksOrInputs": 0,
+    "windowOrTabSwitches": 1,
+    "userQuestions": 0,
+    "errors": 0,
+    "retries": 0
+  },
+  {
+    "id": "B03",
+    "name": "Płynny ruch kursora (moveCursor 10 kroków X11)",
+    "runsMs": [
+      175,
+      127,
+      118
+    ],
+    "medianMs": 127,
+    "manualMode": "NOT_MEASURED",
+    "clicksOrInputs": 0,
+    "windowOrTabSwitches": 0,
+    "userQuestions": 0,
+    "errors": 0,
+    "retries": 0
+  },
+  {
+    "id": "B04",
+    "name": "Odczyt drzewa dostępności DOM (getAccessibilityTree)",
+    "runsMs": [
+      127,
+      123,
+      127
+    ],
+    "medianMs": 127,
+    "manualMode": "NOT_MEASURED",
+    "clicksOrInputs": 0,
+    "windowOrTabSwitches": 0,
+    "userQuestions": 0,
+    "errors": 0,
+    "retries": 0
+  },
+  {
+    "id": "B05",
+    "name": "Nawigacja po menu przez A11y (clickSemantic link)",
+    "runsMs": [
+      195,
+      201,
+      182
+    ],
+    "medianMs": 195,
+    "manualMode": "NOT_MEASURED",
+    "clicksOrInputs": 1,
+    "windowOrTabSwitches": 0,
+    "userQuestions": 0,
+    "errors": 0,
+    "retries": 0
+  },
+  {
+    "id": "B06",
+    "name": "Wyszukiwanie w długiej treści DOM (findInPage)",
+    "runsMs": [
+      109,
+      93,
+      96
+    ],
+    "medianMs": 96,
+    "manualMode": "NOT_MEASURED",
+    "clicksOrInputs": 0,
+    "windowOrTabSwitches": 0,
+    "userQuestions": 0,
+    "errors": 0,
+    "retries": 0
+  },
+  {
+    "id": "B07",
+    "name": "Pobranie pliku z weryfikacją SHA-256 (downloadResource)",
+    "runsMs": [
+      108,
+      92,
+      102
+    ],
+    "medianMs": 102,
+    "manualMode": "NOT_MEASURED",
+    "clicksOrInputs": 0,
+    "windowOrTabSwitches": 0,
+    "userQuestions": 0,
+    "errors": 0,
+    "retries": 0
+  },
+  {
+    "id": "B08",
+    "name": "Wypełnienie 5-polowego formularza z fixture bez wysyłania",
+    "runsMs": [
+      228,
+      224,
+      205
+    ],
+    "medianMs": 224,
+    "manualMode": "NOT_MEASURED",
+    "clicksOrInputs": 6,
+    "windowOrTabSwitches": 0,
+    "userQuestions": 0,
+    "errors": 0,
+    "retries": 0
+  },
+  {
+    "id": "B09",
+    "name": "Przygotowanie szkicu komentarza z podglądem na wątku",
+    "runsMs": [
+      2200,
+      2202,
+      2219
+    ],
+    "medianMs": 2202,
+    "manualMode": "NOT_MEASURED",
+    "clicksOrInputs": 2,
+    "windowOrTabSwitches": 0,
+    "userQuestions": 0,
+    "errors": 0,
+    "retries": 0
+  },
+  {
+    "id": "B10",
+    "name": "Porównanie 2 źródeł i wygenerowanie raportu Markdown",
+    "runsMs": [
+      212,
+      219,
+      206
+    ],
+    "medianMs": 212,
+    "manualMode": "NOT_MEASURED",
+    "clicksOrInputs": 0,
+    "windowOrTabSwitches": 2,
+    "userQuestions": 0,
+    "errors": 0,
+    "retries": 0
+  }
+]

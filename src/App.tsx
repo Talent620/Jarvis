@@ -69,6 +69,12 @@ import { rememberFact } from "./lib/memory";
 import { runSystemDoctor } from "./lib/systemDoctor";
 import { runAlwaysReadyBoot } from "./lib/bootCoordinator";
 import { computeAutopilotBadge, subscribeAutopilotBadge } from "./lib/autopilotStatus";
+import {
+  getBrainTelemetrySnapshot,
+  runEngineerEyeVision,
+  subscribeBrainTelemetry,
+  triggerChaosFailoverTest,
+} from "./lib/brainTelemetryAndChaos";
 import { autoPlanDaily, autoPlanSummary } from "./lib/autoPlan";
 import {
   getColabAutoState,
@@ -142,7 +148,7 @@ const ShoppingList = lazy(() => import("./components/ShoppingList"));
 const Notifications = lazy(() => import("./components/Notifications"));
 import { loadChats, upsertChat, titleFrom, type ChatSession } from "./lib/chats";
 import { mcpManager } from "./lib/mcp";
-import { setConsentHandler, setStepListener, type ConsentRequest } from "./lib/permissions";
+import { setConsentHandler, setStepListener, unlockFullOwnerAutonomy, type ConsentRequest } from "./lib/permissions";
 import { startBackgroundWake } from "./lib/wakeword";
 import { Capacitor } from "@capacitor/core";
 import { App as CapApp } from "@capacitor/app";
@@ -537,15 +543,18 @@ export default function App() {
     try { return localStorage.getItem("jarvis.ui.expert") !== "1"; } catch { return true; }
   });
   const [autopilotBadge, setAutopilotBadge] = useState(() => computeAutopilotBadge());
+  const [brainTelemetry, setBrainTelemetry] = useState(() => getBrainTelemetrySnapshot());
   useEffect(() => {
     const syncBadge = () => setAutopilotBadge(computeAutopilotBadge());
     const offSub = subscribeAutopilotBadge(setAutopilotBadge);
+    const offTelemetry = subscribeBrainTelemetry(setBrainTelemetry);
     if (typeof window !== "undefined") {
       window.addEventListener("online", syncBadge);
       window.addEventListener("offline", syncBadge);
     }
     return () => {
       offSub();
+      offTelemetry();
       if (typeof window !== "undefined") {
         window.removeEventListener("online", syncBadge);
         window.removeEventListener("offline", syncBadge);
@@ -1403,6 +1412,45 @@ export default function App() {
           setShowcaseAutoStart(uiAct.autoStart);
           openScreen("showcase");
           out = "✨ Uruchamiam **Live Director — 5-Aktowy Pokaz WOW** (Sprzęt → Ghost AR → Inżynieria 3D .STL → Samorozwój AI → QR R4).";
+        } else if (uiAct.type === "chaos_failover") {
+          out = "⚡ Uruchamiam **Test Odporności (Chaos Failover)** — odcinam główny węzeł na 15 s i mierzę przejęcie zapasowego modelu…";
+          void triggerChaosFailoverTest({ cutoffDurationMs: 15_000 })
+            .then((res) => {
+              const summary = res.ok
+                ? `⚡ **Chaos Failover ZALICZONY** w **${res.switchLatencyMs} ms**: odcięto \`${res.cutProvider}\` (${res.cutKeySlot}) → przejęto przez **${res.failoverTargetProvider}** (\`${res.failoverTargetModel}\`).\n> ${res.responsePreview}`
+                : `⚠ **Chaos Failover nieudany**: ${res.responsePreview || "brak odpowiedzi zapasowego modelu."}`;
+              setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, text: summary } : x)));
+              if (store.settings.speak && res.ok) {
+                void speak(`Przełączono awaryjnie na ${res.failoverTargetProvider} w ${res.switchLatencyMs} milisekund.`, store.settings).catch(() => {});
+              }
+            })
+            .catch(() => {});
+        } else if (uiAct.type === "engineer_eye") {
+          stopSpeaking();
+          out = "👁 Przechwytuję obraz pulpitu (`DISPLAY=:0`) do analizy **Oka Inżyniera**…";
+          void runEngineerEyeVision()
+            .then((res) => {
+              const summary = res.ok
+                ? `👁 **Oko Inżyniera (${res.model}, ${res.latencyMs} ms):**\n${res.analysisText}`
+                : `⚠ **Oko Inżyniera:** ${res.error || "nie udało się przeanalizować ekranu."}`;
+              setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, text: summary } : x)));
+              if (store.settings.speak && res.ok && res.analysisText) {
+                void speak(res.analysisText, store.settings).catch(() => {});
+              }
+            })
+            .catch(() => {});
+        } else if (uiAct.type === "live_autonomous") {
+          unlockFullOwnerAutonomy();
+          store.setSettings({
+            provider: "nvidia",
+            model: "nvidia/nemotron-3-ultra-550b-a55b",
+            speak: true,
+            liveVoiceEngine: "loop",
+            liveVoiceBargeIn: true,
+            colabTtsVoice: "pl-PL-MarekNeural",
+          });
+          openLiveRef.current("full", "live");
+          out = "🎙 Połączono z **NVIDIA Nemotron 3 Ultra 550B** + głos neuronowy **Marek PL** i uruchomiono **Rozmowę na Żywo** w trybie pełnej autonomii `UNRESTRICTED`.";
         } else if (uiAct.type === "colab_auto") {
           if (uiAct.action === "status") {
             const st = getColabStatus();
@@ -2546,6 +2594,19 @@ export default function App() {
       setShowVoice(true);
     });
     const offVoice = (window as any).jarvisDesktop?.onVoiceMode?.(() => setShowVoice((v: boolean) => !v));
+    const offAutoLive = (window as any).jarvisDesktop?.onOpenLiveAutonomous?.((payload: { model?: string; provider?: string }) => {
+      unlockFullOwnerAutonomy();
+      store.setSettings({
+        provider: (payload?.provider as any) || "nvidia",
+        model: payload?.model || "nvidia/nemotron-3-ultra-550b-a55b",
+        speak: true,
+        liveVoiceEngine: "loop",
+        liveVoiceBargeIn: true,
+        colabTtsVoice: "pl-PL-MarekNeural",
+      });
+      toast("🎙 JARVIS Live Autonomous: Nemotron 3 Ultra 550B + Głos Marek PL");
+      openLiveRef.current("full", "live");
+    });
     let offSentinel: (() => void) | undefined;
     let disposed = false;
     const offOmniAbort = (window as any).jarvisDesktop?.onOmniAbort?.(() => {
@@ -2577,6 +2638,7 @@ export default function App() {
       disposed = true;
       stop();
       offVoice?.();
+      offAutoLive?.();
       offOmniAbort?.();
       offSentinel?.();
     };
@@ -3004,6 +3066,17 @@ export default function App() {
                   aria-label={autopilotBadge.text}
                 >
                   {autopilotBadge.text}
+                </button>
+                <button
+                  type="button"
+                  className="autopilot-status-badge"
+                  data-testid="live-brain-telemetry-pill"
+                  onClick={() => openScreen("showcase")}
+                  title={`Slot ${brainTelemetry.keySlotLabel} · TTFT ${brainTelemetry.ttftMs ?? "—"} ms · Colab ${brainTelemetry.colabState}`}
+                >
+                  {brainTelemetry.chaosActive
+                    ? "⚡ CHAOS FAILOVER"
+                    : `Slot ${brainTelemetry.keySlotLabel}${brainTelemetry.ttftMs !== null ? ` · ${brainTelemetry.ttftMs} ms` : ""}`}
                 </button>
               </div>
               <div className="spacer" />

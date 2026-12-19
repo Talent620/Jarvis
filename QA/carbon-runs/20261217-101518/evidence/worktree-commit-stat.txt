@@ -1,0 +1,15 @@
+commit efe9d32dc5696721af18588a1626a64dad5b3b4c
+Author: Antigravity <antigravity@local>
+Date:   Thu Dec 17 11:46:23 2026 +0100
+
+    fix(carbon-qa): stabilny BrowserOperator Playwright, UTF-8/wmctrl-lx w desktop-pilot, strict Action-Bound VoiceConsent oraz frazy PL omniReflex
+
+ electron/browser-operator.cjs           | 154 ++++++++++++---
+ electron/desktop-pilot.cjs              |  57 +++++-
+ electron/main.cjs                       |   3 +
+ src/components/PermissionDialog.tsx     |  15 +-
+ src/lib/browserOperator.ts              |  33 +++-
+ src/lib/omniReflex.ts                   |  11 +-
+ src/lib/voiceConsent.ts                 | 326 +++++++++++++++++++++++++++++++-
+ tests/carbonOperatorRegressions.test.ts | 108 +++++++++++
+ 8 files changed, 654 insertions(+), 53 deletions(-)

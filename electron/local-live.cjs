@@ -2,7 +2,41 @@
 const http = require("node:http");
 const { spawn, execFileSync } = require("node:child_process");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
+
+function loadOwnerDotEnvForLive() {
+  const envOut = {};
+  const allowed = new Set([
+    "NVIDIA_API_KEYS",
+    "NVIDIA_API_KEY",
+    "COHERE_API_KEY",
+    "GEMINI_API_KEYS",
+    "GEMINI_API_KEY",
+    "GROQ_API_KEY",
+    "OPENROUTER_API_KEY",
+    "CEREBRAS_API_KEY",
+    "MISTRAL_API_KEY",
+    "OPENAI_API_KEY",
+  ]);
+  try {
+    const p = path.join(os.homedir(), ".config", "jarvis", ".env");
+    if (!fs.existsSync(p)) return envOut;
+    for (const line of fs.readFileSync(p, "utf8").split(/\r?\n/)) {
+      const tr = line.trim();
+      if (!tr || tr.startsWith("#")) continue;
+      const eq = tr.indexOf("=");
+      if (eq <= 0) continue;
+      const k = tr.slice(0, eq).trim();
+      if (!allowed.has(k)) continue;
+      const v = tr.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
+      if (v) envOut[k] = v;
+    }
+  } catch {
+    /* ignore */
+  }
+  return envOut;
+}
 
 /** Wybierz systemowy Node >=22.5 (pełny SQLite WAL+FTS5), a jeśli brak — wbudowany runtime Electrona (fallback JSON). */
 function resolveLiveRuntime(execPath) {
@@ -106,6 +140,7 @@ function createLocalLiveManager({ paths, execPath = process.execPath, port = 323
       try {
         const runtime = execPath === process.execPath ? resolveLiveRuntime(execPath) : { bin: execPath, asElectronNode: true };
         const childEnv = {
+          ...loadOwnerDotEnvForLive(),
           ...process.env,
           JARVIS_LIVE_PORT: String(port),
           JARVIS_LIVE_RUNTIME_DIR: paths.runtime,

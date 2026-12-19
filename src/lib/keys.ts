@@ -28,6 +28,11 @@ export function isTavilyKey(key: string): boolean {
 }
 
 export const ZERO_KEY_SENTINEL = "__jarvis_zero_key__";
+export const MAIN_VAULT_HANDLE_PREFIX = "__jarvis_main_vault__:";
+
+export function isMainVaultHandle(key: string): boolean {
+  return String(key || "").trim().indexOf(MAIN_VAULT_HANDLE_PREFIX) === 0;
+}
 
 let extraEnvKeysProvider: ((provider: ProviderId) => string[]) | null = null;
 

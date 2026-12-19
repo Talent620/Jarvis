@@ -1,5 +1,7 @@
 import { fetchTimeout, fetchWithConnectTimeout, readChunkWithIdleTimeout, createLinkedAbort, appTokenHeader } from "../http";
 import { GeminiStreamAccumulator, drainSSE } from "../stream";
+import { isMainVaultHandle } from "../keys";
+import { bridgeJsonPost, bridgeStreamPost, shouldUseElectronMainBridge } from "./electronBridge";
 import type { AskCtx, JarvisReply } from "./types";
 import { geminiThinkingConfig, supportsGrounding, parseGroundingCitations } from "../geminiCapabilities";
 
@@ -89,10 +91,12 @@ export async function askGemini(ctx: AskCtx): Promise<JarvisReply> {
   let groundCites: { title: string; url: string }[] = []; // prawdziwe źródła z grounding (gdy są)
   // Strumieniujemy tylko BEZPOŚREDNIO (proxy /gemini mapuje na generateContent, nie SSE).
   let canStream = !!ctx.onToken && !ctx.proxyUrl;
+  const isVaultKey = isMainVaultHandle(ctx.apiKey);
+  const useMainBridge = shouldUseElectronMainBridge(base, ctx.apiKey, ctx.proxyUrl);
   const headers: Record<string, string> = {
     "content-type": "application/json",
     ...(ctx.proxyUrl ? appTokenHeader() : {}),
-    ...(ctx.apiKey?.trim() && ctx.apiKey !== "proxy" ? { "x-goog-api-key": ctx.apiKey.trim() } : {}),
+    ...(ctx.apiKey?.trim() && ctx.apiKey !== "proxy" && !isVaultKey ? { "x-goog-api-key": ctx.apiKey.trim() } : {}),
   };
   // Grounding (aktualne dane ze źródłami) tylko gdy webSearch on, model to wspiera i brak functionDeclarations:
   // Google Gemini API odrzuca łączenie googleSearch + functionDeclarations w jednym żądaniu błędem HTTP 400
@@ -113,19 +117,38 @@ export async function askGemini(ctx: AskCtx): Promise<JarvisReply> {
     return reqBody;
   };
 
-  const makeApiError = (res: Response, data: { error?: { message?: string } } | null): Error => {
-    const err = new Error(`${data?.error?.message || "Błąd API"} (${res.status})`) as Error & {
+  const makeApiErrorFromMeta = (status: number, hdrs: Record<string, string> | Headers | undefined, data: { error?: { message?: string } } | null): Error => {
+    const err = new Error(`${data?.error?.message || "Błąd API"} (${status})`) as Error & {
       status?: number;
       retryAfter?: string;
     };
-    err.status = res.status;
-    const retryAfter = res.headers?.get?.("retry-after");
+    err.status = status;
+    const retryAfter = hdrs && typeof (hdrs as Headers).get === "function"
+      ? (hdrs as Headers).get("retry-after")
+      : (hdrs as Record<string, string> | undefined)?.["retry-after"];
     if (retryAfter) err.retryAfter = retryAfter;
     return err;
   };
 
-  // Pełna odpowiedź — ścieżka klasyczna / fallback.
+  // Pełna odpowiedź — ścieżka klasyczna / mostek Electrona.
   const requestFull = async (): Promise<Part[]> => {
+    if (useMainBridge) {
+      const bRes = await bridgeJsonPost({
+        url: base,
+        apiKey: ctx.apiKey,
+        headers,
+        body: JSON.stringify(buildBody()),
+        timeoutMs: 120_000,
+        signal: ctx.signal,
+      });
+      const data = bRes.json;
+      if (!bRes.ok) throw makeApiErrorFromMeta(bRes.status, bRes.headers, data);
+      if (data?.usageMetadata) { inTok += data.usageMetadata.promptTokenCount || 0; outTok += (data.usageMetadata.candidatesTokenCount || 0) + (data.usageMetadata.thoughtsTokenCount || 0); }
+      const cand = data?.candidates?.[0];
+      if (cand?.finishReason) lastFinishReason = cand.finishReason;
+      if (useGrounding) { const c = parseGroundingCitations(data); if (c.length) groundCites = c; }
+      return cand?.content?.parts || [];
+    }
     const res = ctx.connectTimeoutMs && ctx.connectTimeoutMs > 0
       ? await fetchWithConnectTimeout(
           base,
@@ -141,7 +164,7 @@ export async function askGemini(ctx: AskCtx): Promise<JarvisReply> {
         )
       : await fetchTimeout(base, { method: "POST", headers, body: JSON.stringify(buildBody()), signal: ctx.signal }, 120000);
     const data = await res.json().catch(() => null);
-    if (!res.ok) throw makeApiError(res, data);
+    if (!res.ok) throw makeApiErrorFromMeta(res.status, res.headers, data);
     // thoughtsTokenCount (tokeny myślenia) liczą się do kosztu — dolicz do output.
     if (data.usageMetadata) { inTok += data.usageMetadata.promptTokenCount || 0; outTok += (data.usageMetadata.candidatesTokenCount || 0) + (data.usageMetadata.thoughtsTokenCount || 0); }
     const cand = data.candidates?.[0];
@@ -156,38 +179,64 @@ export async function askGemini(ctx: AskCtx): Promise<JarvisReply> {
   const streamIdleMs = ctx.streamIdleTimeoutMs ?? 30_000;
   const requestStream = async (): Promise<Part[]> => {
     const headerTimeoutMs = ctx.connectTimeoutMs && ctx.connectTimeoutMs > 0 ? ctx.connectTimeoutMs : 120_000;
-    const linked = createLinkedAbort(ctx.signal, headerTimeoutMs);
-    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
-    const dec = new TextDecoder();
     const acc = new GeminiStreamAccumulator();
     let buf = "";
-    try {
-      const res = await fetch(streamUrl, { method: "POST", headers, body: JSON.stringify(buildBody()), signal: linked.signal });
-      linked.clearTimeoutOnly();
-      if (!res.ok) {
-        const data = await res.json().catch(() => null);
-        throw makeApiError(res, data);
+    if (useMainBridge) {
+      const sRes = await bridgeStreamPost({
+        url: streamUrl,
+        apiKey: ctx.apiKey,
+        headers,
+        body: JSON.stringify(buildBody()),
+        connectTimeoutMs: headerTimeoutMs,
+        idleTimeoutMs: streamIdleMs,
+        signal: ctx.signal,
+        onChunk: (rawText) => {
+          buf += rawText;
+          const { events, rest } = drainSSE(buf);
+          buf = rest;
+          for (const ev of events) { const delta = acc.push(ev); if (delta) ctx.onToken?.(delta); }
+        },
+      });
+      if (!sRes.ok) throw makeApiErrorFromMeta(sRes.status, sRes.headers, sRes.nonStreamedJson || null);
+      if (sRes.nonStreamedJson) {
+        const data = sRes.nonStreamedJson;
+        if (data?.usageMetadata) { inTok += data.usageMetadata.promptTokenCount || 0; outTok += (data.usageMetadata.candidatesTokenCount || 0) + (data.usageMetadata.thoughtsTokenCount || 0); }
+        const cand = data?.candidates?.[0];
+        if (cand?.finishReason) lastFinishReason = cand.finishReason;
+        return cand?.content?.parts || [];
       }
-      reader = res.body?.getReader();
-      if (!reader) throw new Error("stream-unsupported");
-      for (;;) {
-        if (ctx.signal?.aborted || linked.signal.aborted) throw new Error("aborted");
-        const { done, value } = await readChunkWithIdleTimeout(reader, streamIdleMs, ctx.signal);
-        if (done) break;
-        buf += dec.decode(value, { stream: true });
-        const { events, rest } = drainSSE(buf);
-        buf = rest;
-        for (const ev of events) { const delta = acc.push(ev); if (delta) ctx.onToken?.(delta); }
-      }
-    } catch (err) {
-      if (reader) {
-        try { await reader.cancel(); } catch { /* ignore */ }
-      }
-      throw err;
-    } finally {
-      linked.dispose();
-      if (reader) {
-        try { reader.releaseLock(); } catch { /* ignore */ }
+    } else {
+      const linked = createLinkedAbort(ctx.signal, headerTimeoutMs);
+      let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+      const dec = new TextDecoder();
+      try {
+        const res = await fetch(streamUrl, { method: "POST", headers, body: JSON.stringify(buildBody()), signal: linked.signal });
+        linked.clearTimeoutOnly();
+        if (!res.ok) {
+          const data = await res.json().catch(() => null);
+          throw makeApiErrorFromMeta(res.status, res.headers, data);
+        }
+        reader = res.body?.getReader();
+        if (!reader) throw new Error("stream-unsupported");
+        for (;;) {
+          if (ctx.signal?.aborted || linked.signal.aborted) throw new Error("aborted");
+          const { done, value } = await readChunkWithIdleTimeout(reader, streamIdleMs, ctx.signal);
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          const { events, rest } = drainSSE(buf);
+          buf = rest;
+          for (const ev of events) { const delta = acc.push(ev); if (delta) ctx.onToken?.(delta); }
+        }
+      } catch (err) {
+        if (reader) {
+          try { await reader.cancel(); } catch { /* ignore */ }
+        }
+        throw err;
+      } finally {
+        linked.dispose();
+        if (reader) {
+          try { reader.releaseLock(); } catch { /* ignore */ }
+        }
       }
     }
     const tail = drainSSE(buf + "\n\n");

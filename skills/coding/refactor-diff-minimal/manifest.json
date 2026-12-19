@@ -1,0 +1,26 @@
+{
+  "id": "coding-refactor-diff-minimal",
+  "name": "Minimalny refaktoryzacyjny diff bez regresji",
+  "version": "1.0.0",
+  "domain": "coding",
+  "description": "Minimalny refaktoryzacyjny diff bez regresji — gotowa procedura ekspercka JARVIS 7.0 (coding).",
+  "inputs": [
+    {
+      "name": "target",
+      "type": "string",
+      "required": false,
+      "description": "Obiekt, plik, parametr lub projekt"
+    }
+  ],
+  "requiredTools": [
+    "forge_workspace"
+  ],
+  "riskLevel": "LOCAL_REVERSIBLE",
+  "dependencies": [],
+  "successCriteria": "Ukończono procedurę Minimalny refaktoryzacyjny diff bez regresji z udokumentowanym wynikiem weryfikacji.",
+  "hardwareSkill": false,
+  "hardwareVerified": false,
+  "changelog": [
+    "1.0.0: Wbudowany gotowiec JARVIS 7.0 (coding)"
+  ]
+}

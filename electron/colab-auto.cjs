@@ -34,6 +34,20 @@ function sanitizeSessionName(raw) {
   return SAFE_SESSION_RE.test(s) ? s : "jarvis";
 }
 
+function buildHeadlessCliEnv(baseEnv = process.env) {
+  return {
+    ...(baseEnv || {}),
+    BROWSER: "/bin/true",
+    DISPLAY: "",
+    WAYLAND_DISPLAY: "",
+    PATH: [
+      path.join(os.homedir(), ".local", "bin"),
+      path.join(os.homedir(), ".cargo", "bin"),
+      (baseEnv && baseEnv.PATH) || process.env.PATH || "/usr/local/bin:/usr/bin:/bin",
+    ].join(":"),
+  };
+}
+
 function runExecFile(cmd, args, { timeoutMs = 45000, env } = {}) {
   return new Promise((resolve) => {
     const child = execFile(
@@ -42,14 +56,7 @@ function runExecFile(cmd, args, { timeoutMs = 45000, env } = {}) {
       {
         timeout: timeoutMs,
         maxBuffer: 8 * 1024 * 1024,
-        env: env || {
-          ...process.env,
-          PATH: [
-            path.join(os.homedir(), ".local", "bin"),
-            path.join(os.homedir(), ".cargo", "bin"),
-            process.env.PATH || "/usr/local/bin:/usr/bin:/bin",
-          ].join(":"),
-        },
+        env: buildHeadlessCliEnv(env || process.env),
         windowsHide: true,
       },
       (err, stdout, stderr) => {
@@ -369,15 +376,7 @@ async function colabCliStart(opts = {}, repoRoot = "") {
   const idleStop = Math.max(0, Math.min(180, Number(opts.idleStopMinutes ?? 45) || 45));
   const ttsVoice = String(opts.ttsVoice || "pl-PL-MarekNeural").slice(0, 64);
 
-  const headlessCliEnv = {
-    ...process.env,
-    BROWSER: "/bin/true",
-    PATH: [
-      path.join(os.homedir(), ".local", "bin"),
-      path.join(os.homedir(), ".cargo", "bin"),
-      process.env.PATH || "/usr/local/bin:/usr/bin:/bin",
-    ].join(":"),
-  };
+  const headlessCliEnv = buildHeadlessCliEnv(process.env);
 
   const runCliRetry = async (args, timeoutMs) => {
     let last = { ok: false, code: 1, stdout: "", stderr: "", error: "" };
@@ -457,10 +456,20 @@ async function colabCliStart(opts = {}, repoRoot = "") {
     "                req = urllib.request.Request('http://127.0.0.1:8765/health', headers={'Authorization': 'Bearer ' + d['token']})",
     "                with urllib.request.urlopen(req, timeout=2.5) as r:",
     "                    if r.status == 200:",
-    "                        print('JARVIS_CLI_READY:' + json.dumps(d))",
-    "                        return",
+    "                        # Jeśli żądany model jest taki sam (lub AUTO), spróbuj najpierw odświeżyć tunel bez ubijania sesji GPU",
+    "                        if CFG['model'].startswith('AUTO') or d.get('model') == CFG['model']:",
+    "                            print('JARVIS_CLI_READY:' + json.dumps(d))",
+    "                            return",
     "        except Exception:",
     "            pass",
+    "    # Ochrona przed CUDA OOM przy zmianie modelu: zwolnij poprzedni proces serwera i VRAM zanim wstanie nowy",
+    "    try:",
+    "        subprocess.run(['pkill', '-TERM', '-f', 'jarvis_colab_server.py|vllm.entrypoints|llama_cpp.server'], check=False)",
+    "        time.sleep(1.5)",
+    "        subprocess.run(['pkill', '-KILL', '-f', 'jarvis_colab_server.py|vllm.entrypoints|llama_cpp.server'], check=False)",
+    "        subprocess.run([sys.executable, '-c', 'import gc; gc.collect(); import torch; torch.cuda.is_available() and (torch.cuda.empty_cache(), torch.cuda.ipc_collect())'], check=False, timeout=5)",
+    "    except Exception:",
+    "        pass",
     "    nb_raw = None",
     "    if os.path.exists('/tmp/jarvis_phone.ipynb'):",
     "        with open('/tmp/jarvis_phone.ipynb', encoding='utf-8') as nf:",
@@ -506,6 +515,7 @@ async function colabCliStart(opts = {}, repoRoot = "") {
     "    env['JARVIS_ENABLE_IMAGE_GEN'] = '0'",
     "    env['JARVIS_CU_BUDGET'] = str(CFG['cu_budget'])",
     "    env['JARVIS_SESSION_MAX_MIN'] = str(CFG['session_max_min'])",
+    "    env['JARVIS_IDLE_AWARE_RENEWAL'] = '1'",
     "    env['JARVIS_BOUNDED_TEST_SESSION'] = str(CFG['bounded_test_session'])",
     "    if CFG['cu_estimate_per_hour'] > 0:",
     "        env['JARVIS_CU_ESTIMATE_PER_HOUR'] = str(CFG['cu_estimate_per_hour'])",

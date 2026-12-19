@@ -27,7 +27,7 @@ describe("AETHER Etap A1 & A2 — Art Direction, Performance Engine, Renderer & 
       isSoftwareRenderer: true,
     });
     expect(hw.vramIsEstimate).toBe(true);
-    expect(hw.recommendedTier).toBe("PERFORMANCE");
+    expect(hw.recommendedTier).toBe("CORE");
 
     const evalRes = evaluateArtDirections(hw);
     expect(evalRes.winner).toBe("ASTRAL_BRONZE_OBSIDIAN");

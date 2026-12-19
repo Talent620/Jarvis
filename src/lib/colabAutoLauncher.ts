@@ -371,6 +371,12 @@ interface DesktopColabBridge {
     data?: Record<string, unknown>;
     error?: string;
   }>;
+  readColabHeartbeat?: () => Promise<{
+    ok: boolean;
+    payload?: Record<string, unknown> | null;
+    source?: string;
+    error?: string;
+  }>;
 }
 
 async function fetchPairedColabBridgeJson<T extends Record<string, unknown>>(
@@ -3604,12 +3610,32 @@ function isTransientColabConnectError(msg: string): boolean {
   );
 }
 
+let activeColabStreamsCount = 0;
+let lastColabActivityAt = 0;
+
+/** Sygnalizuje aktywny strumień inferencji Colab (idle-aware renewal — nie tnie sesji w połowie odpowiedzi). */
+export function beginColabActiveStream(): void {
+  activeColabStreamsCount += 1;
+  lastColabActivityAt = Date.now();
+}
+
+export function endColabActiveStream(): void {
+  activeColabStreamsCount = Math.max(0, activeColabStreamsCount - 1);
+  lastColabActivityAt = Date.now();
+}
+
+export function isColabStreamIdleForRenewal(idleThresholdMs = 5 * 60_000, now = Date.now()): boolean {
+  if (activeColabStreamsCount > 0) return false;
+  if (lastColabActivityAt > 0 && now - lastColabActivityAt < idleThresholdMs) return false;
+  return true;
+}
+
 /**
  * Autonomiczne, BEZPRZEGLĄDARKOWE i odporne na błędy łączenie z Google Colab GPU (5 warstw):
- *  1) Sprawdzenie aktywnego tunelu Colab (z szybkim ponowieniem przy 502/504).
+ *  1) Sprawdzenie aktywnego tunelu Colab (z szybkim ponowieniem przy 502/504 i weryfikacją heartbeat zanim alokuje nową sesję).
  *  2) Zero-Touch Discovery (Tailscale / colab_heartbeat.json < 90s).
  *  3) Cichy auto-import lokalnego token.json / .env + domyślny projekt GCP.
- *  4) Headless CLI / MCP Auto-Launch z sesją 45 min + do 2 automatycznych ponowień i odświeżeniem OAuth.
+ *  4) Headless CLI / MCP Auto-Launch z idle-aware renewal + do 2 automatycznych ponowień i odświeżeniem OAuth.
  *  5) Zero-Crash Cloud Shield: w razie braku GPU/tokenu nie otwiera przeglądarki i zostawia rozmowę na stałych kluczach chmurowych.
  */
 export async function autonomousConnectColabResilient(
@@ -3618,8 +3644,9 @@ export async function autonomousConnectColabResilient(
   if (inFlightLaunch) return inFlightLaunch;
   const targetGpu: ColabGpuTarget = opts.gpu || store.settings.colabPreferredGpu || "AUTO";
   const targetModel = opts.model || store.settings.colabPreferredModel || "AUTO (najmocniejszy dopasowany do GPU)";
+  const desktop = getDesktopBridge();
 
-  // 1) Sprawdź czy tunel Colab już żyje (z 1 szybką próbą naprawczą po chwilowej czkawce Cloudflare)
+  // 1) Sprawdź czy tunel Colab już żyje (z 1 szybką próbą naprawczą po chwilowej czkawce Cloudflare 502/524)
   if (isColabConfigured()) {
     updateAutoState({ phase: "checking", pct: 14, stepIndex: 2, stepId: "check_runtimes", message: "Sprawdzam aktywny tunel Google Colab…", error: undefined });
     for (let probeTry = 0; probeTry < 2; probeTry++) {
@@ -3637,7 +3664,20 @@ export async function autonomousConnectColabResilient(
           message: `Google Colab GPU już działa (${live.gpu || "GPU"} · ${live.model || "model"}).`,
         };
       }
-      if (probeTry === 0) await sleepMs(900);
+      // Przed alokacją nowego runtime przy 502/524 odśwież heartbeat z dysku/Electrona (tunel mógł się właśnie zrotować)
+      if (probeTry === 0) {
+        try {
+          const hb = await desktop?.readColabHeartbeat?.();
+          const hbUrl = String((hb?.payload as { tunnel_url?: string } | null)?.tunnel_url || "").trim();
+          if (hb?.ok && hbUrl && hbUrl !== store.settings.modalUrl) {
+            const hbTok = String((hb.payload as { token?: string } | null)?.token || store.settings.keys?.modal || "colab-autopilot");
+            await connectColabFromInput(`${hbUrl}?token=${encodeURIComponent(hbTok)}`).catch(() => null);
+          }
+        } catch {
+          /* ignore */
+        }
+        await sleepMs(900);
+      }
     }
   }
 
@@ -3670,7 +3710,6 @@ export async function autonomousConnectColabResilient(
   }
 
   // 3) Cichy auto-import tokenu z dysku / sejfu .env (ZERO otwierania przeglądarki)
-  const desktop = getDesktopBridge();
   if (!String(store.settings.colabQuotaProject || "").trim()) {
     store.setSettings({ colabQuotaProject: DEFAULT_COLAB_QUOTA_PROJECT });
   }
@@ -3712,9 +3751,13 @@ export async function autonomousConnectColabResilient(
     return { ok: false, authExpired: true, message: msg };
   }
 
-  // 4) Headless Auto-Launch z bezpieczną sesją 45 min + do 2 automatycznych ponowień i odświeżeniem OAuth
+  // 4) Headless Auto-Launch z idle-aware renewal + do 2 automatycznych ponowień i odświeżeniem OAuth
   let lastOutcome: ColabAutoLaunchOutcome = { ok: false, message: "Nie udało się połączyć z Google Colab." };
   for (let attempt = 1; attempt <= 3; attempt++) {
+    // Ochrona przed utratą aktywnej sesji strumieniowej przy próbie odnowienia
+    if (!isColabStreamIdleForRenewal(10_000) && attempt > 1) {
+      await sleepMs(1000);
+    }
     lastOutcome = await startAndConnectColabAuto({
       gpu: targetGpu,
       model: targetModel,

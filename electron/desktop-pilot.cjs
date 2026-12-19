@@ -526,14 +526,14 @@ function createDesktopPilot(deps = {}) {
           if (windows.length > 0) return { ok: true, windows: windows.slice(0, 40), backend: "gnome-bridge" };
         }
       }
-      // wmctrl -lx zwraca: 0x03200007  0 wmClass host Tytuł okna (np. featherpad.featherpad)
+      // wmctrl -lx zwraca: 0x03200007  0 wmClass.Class host Tytuł okna (np. featherpad.featherpad)
       const wmx = await run("wmctrl", ["-lx"], { env });
       if (wmx.ok && wmx.stdout.trim()) {
         const windows = wmx.stdout
           .trim()
           .split(/\r?\n/)
           .map((line) => {
-            const m = line.match(/^(\S+)\s+(-?\d+)\s+(\S+)\s+\S+\s+(.+)$/);
+            const m = line.match(/^(\S+)\s+(-?\d+)\s+(\S+\.\S+|N\/A)\s+\S+\s+(.+)$/);
             return m ? { id: m[1], wmClass: m[3], title: m[4].trim() } : null;
           })
           .filter((x) => x && x.title);

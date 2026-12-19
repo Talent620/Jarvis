@@ -1,0 +1,26 @@
+{
+  "id": "workshop-power-supply-derating",
+  "name": "Dobór zasilacza DC z zapasem mocy 25%",
+  "version": "1.0.0",
+  "domain": "workshop",
+  "description": "Dobór zasilacza DC z zapasem mocy 25% — gotowa procedura ekspercka JARVIS 7.0 (workshop).",
+  "inputs": [
+    {
+      "name": "target",
+      "type": "string",
+      "required": false,
+      "description": "Obiekt, plik, parametr lub projekt"
+    }
+  ],
+  "requiredTools": [
+    "inventory_manager"
+  ],
+  "riskLevel": "LOCAL_REVERSIBLE",
+  "dependencies": [],
+  "successCriteria": "Ukończono procedurę Dobór zasilacza DC z zapasem mocy 25% z udokumentowanym wynikiem weryfikacji.",
+  "hardwareSkill": false,
+  "hardwareVerified": false,
+  "changelog": [
+    "1.0.0: Wbudowany gotowiec JARVIS 7.0 (workshop)"
+  ]
+}

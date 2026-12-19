@@ -1,0 +1,26 @@
+{
+  "id": "security-prompt-injection-guard",
+  "name": "Kwarantanna CaMeL dla niezaufanych treści",
+  "version": "1.0.0",
+  "domain": "security",
+  "description": "Kwarantanna CaMeL dla niezaufanych treści — gotowa procedura ekspercka JARVIS 7.0 (security).",
+  "inputs": [
+    {
+      "name": "target",
+      "type": "string",
+      "required": false,
+      "description": "Obiekt, plik, parametr lub projekt"
+    }
+  ],
+  "requiredTools": [
+    "security_audit"
+  ],
+  "riskLevel": "READ",
+  "dependencies": [],
+  "successCriteria": "Ukończono procedurę Kwarantanna CaMeL dla niezaufanych treści z udokumentowanym wynikiem weryfikacji.",
+  "hardwareSkill": false,
+  "hardwareVerified": false,
+  "changelog": [
+    "1.0.0: Wbudowany gotowiec JARVIS 7.0 (security)"
+  ]
+}

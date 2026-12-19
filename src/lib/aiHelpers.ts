@@ -79,19 +79,46 @@ export function classifyFailoverReason(msg: string): FallbackReasonKind {
 }
 
 /**
- * Odkaź powód failoveru zanim trafi do UI/głosu/logów: bez sekretów (klucze API, tokeny, hasła URL,
- * query params ?key=, JSON secrets, 16-znakowe hasła aplikacji SMTP), bez stack trace'ów.
+ * Rejestr dokładnych podciągów sekretów w pamięci procesu (o długości >= 10 znaków),
+ * używany przez `sanitizeFailReason` obok wzorców prefiksowych, aby bezprefiksowe klucze
+ * (np. Cohere / Mistral) nigdy nie wyciekły do UI/logów. ES2019 safe.
  */
-export function sanitizeFailReason(reason: string): string {
+const registeredSecrets: string[] = [];
+
+export function registerSecretForRedaction(secret: string): void {
+  const clean = String(secret || "").trim();
+  if (clean.length < 10 || clean.indexOf("__jarvis_") === 0) return;
+  if (registeredSecrets.indexOf(clean) === -1) {
+    registeredSecrets.push(clean);
+    registeredSecrets.sort((a, b) => b.length - a.length);
+  }
+}
+
+export function clearRegisteredSecretsForTests(): void {
+  registeredSecrets.length = 0;
+}
+
+/**
+ * Odkaź powód failoveru zanim trafi do UI/głosu/logów: bez sekretów (klucze API, tokeny, hasła URL,
+ * query params ?key=, JSON secrets, 16-znakowe hasła aplikacji SMTP, bezprefiksowe sekrety >= 10 zn.), bez stack trace'ów.
+ */
+export function sanitizeFailReason(reason: string, maxLen = 140): string {
   let r = (reason || "").split(/\r?\n/)[0]; // pierwsza linia — stack trace nigdy nie wychodzi do UI
+  // Dokładna redakcja każdego zarejestrowanego sekretu (>= 10 znaków)
+  for (let i = 0; i < registeredSecrets.length; i++) {
+    const sec = registeredSecrets[i];
+    if (sec.length >= 10 && r.indexOf(sec) !== -1) {
+      r = r.split(sec).join("[REDACTED]");
+    }
+  }
   // Poświadczenia w URL (np. postgres://user:pass@host, https://user:secret@host)
   r = r.replace(/(:\/\/[^/\s:@]+:)[^@\s/]+@/g, "$1***@");
   // Parametry query ?key= / &api_key= / &token= / &access_token= / &password= / &secret=
   r = r.replace(/([?&](?:api[_-]?key|key|token|access_token|refresh_token|client_secret|secret|password|pass)=)[^&\s#"']+/gi, "$1***");
   // Pola JSON / obiektów z cudzysłowami: "api_key": "...", "password": "...", "token": "..."
   r = r.replace(/(["']?(?:api[_-]?key|x-api-key|x-goog-api-key|authorization|token|access_token|refresh_token|client_secret|secret|password|pass|smtpPass)["']?\s*[:=]\s*["'])[^"']+(["'])/gi, "$1***$2");
-  // Nagłówki Bearer / Basic oraz typowe prefiksy kluczy
-  r = r.replace(/(sk-ant-|sk-|AIza|gsk_|ghp_|gho_|github_pat_|KGAT_|KGRT_|nvapi-|xai-|csk-|mstrl_|xox[baprs]-|api[_-]?key\s*[=:]\s*|token\s*[=:]\s*|password\s*[=:]\s*|pass\s*[=:]\s*|bearer\s+|basic\s+)[A-Za-z0-9_\-+=/~.]{4,}/gi, "$1***");
+  // Nagłówki Bearer / Basic oraz typowe prefiksy kluczy (NVIDIA, xAI, Cerebras, Mistral, Google OAuth, OpenAI, Groq, GitHub)
+  r = r.replace(/(sk-ant-|sk-or-v1-|sk-|AIza|ya29\.|1\/\/|gsk_|ghp_|gho_|ghu_|ghs_|ghr_|github_pat_|KGAT_|KGRT_|nvapi-|xai-|csk-|mstrl_|xox[baprs]-|api[_-]?key\s*[=:]\s*|token\s*[=:]\s*|password\s*[=:]\s*|pass\s*[=:]\s*|bearer\s+|basic\s+)[A-Za-z0-9_\-+=/~.]{4,}/gi, "$1[REDACTED]");
   // 16-znakowe Hasła Aplikacji Google/SMTP zapisane w 4 grupach po 4 litery (np. "abcd efgh ijkl mnop")
   if (/smtp|gmail|poczt|has[łl]o|pass|auth|login/i.test(r)) {
     r = r.replace(/\b[a-z]{4}(?:\s+[a-z]{4}){3}\b/gi, "***");
@@ -99,7 +126,8 @@ export function sanitizeFailReason(reason: string): string {
   // Gołe długie sekrety (base64/hex 24+ znaków) — zbyt podobne do kluczy, by je pokazywać.
   r = r.replace(/\b[A-Za-z0-9_-]{24,}\b/g, "***");
   r = r.replace(/\s+/g, " ").trim();
-  if (r.length > 140) r = r.slice(0, 139).trimEnd() + "…";
+  const limit = Number.isFinite(maxLen) && maxLen > 20 ? maxLen : 140;
+  if (r.length > limit) r = r.slice(0, limit - 1).trimEnd() + "…";
   return r;
 }
 

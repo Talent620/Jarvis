@@ -1,0 +1,7 @@
+{
+  "test": "T11 BrowserOperator pre-fix launch",
+  "status": "FAIL",
+  "file": "electron/browser-operator.cjs:124",
+  "error": "electron.launch: Timeout 20000ms exceeded (ws connected, but Electron app/window not ready within 20s without --disable-gpu / disableHardwareAcceleration)",
+  "observedAt": "2026-12-17T10:17:07Z"
+}

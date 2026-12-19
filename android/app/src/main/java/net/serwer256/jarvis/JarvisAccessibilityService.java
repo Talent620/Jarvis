@@ -449,9 +449,25 @@ public class JarvisAccessibilityService extends AccessibilityService {
         return node;
     }
 
-    /** Dotknij ekranu w punkcie (px) — gest tap. Wymaga API 24+. */
+    /** Dotknij ekranu w punkcie (px) — gest tap z ochroną RiskGuard (blokada pól haseł i akcji wysokiego ryzyka). Wymaga API 24+. */
     public boolean tap(float x, float y) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return false;
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root != null) {
+            AccessibilityNodeInfo target = findNodeAtPoint(root, x, y, false);
+            if (target != null) {
+                if (RiskGuard.isPasswordNode(target)) {
+                    return false;
+                }
+                CharSequence lblSeq = target.getText() != null ? target.getText() : target.getContentDescription();
+                String label = lblSeq != null ? lblSeq.toString() : "";
+                String pkg = target.getPackageName() != null ? target.getPackageName().toString() : "";
+                String riskCat = RiskGuard.classify(label, pkg, "");
+                if (RiskGuard.CAT_SECURITY.equals(riskCat) || RiskGuard.CAT_MONEY.equals(riskCat)) {
+                    return false;
+                }
+            }
+        }
         try {
             Path p = new Path();
             p.moveTo(x, y);

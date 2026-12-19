@@ -1,0 +1,26 @@
+{
+  "id": "3d-printing-watertight-stl-check",
+  "name": "Kontrola szczelności siatki STL przed drukiem",
+  "version": "1.0.0",
+  "domain": "3d-printing",
+  "description": "Weryfikacja szczelności i poprawności topologicznej modelu STL przed rozpoczęciem druku 3D w celu zapobieżenia błędom geometrii.",
+  "inputs": [
+    {
+      "name": "target",
+      "type": "string",
+      "required": false,
+      "description": "Obiekt, plik, parametr lub projekt"
+    }
+  ],
+  "requiredTools": [
+    "print3d_manager"
+  ],
+  "riskLevel": "LOCAL_REVERSIBLE",
+  "dependencies": [],
+  "successCriteria": "Model przechodzi wszystkie testy manifoldowości: brak otwartych krawędzi, brak kolizji ścianek, objętość zamknięta i dodatnia.",
+  "hardwareSkill": true,
+  "hardwareVerified": false,
+  "changelog": [
+    "1.0.0: Wbudowany gotowiec JARVIS 7.0 (3d-printing)"
+  ]
+}

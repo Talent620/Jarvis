@@ -151,8 +151,21 @@ start_all() {
     nohup ollama serve >"/tmp/jarvis-ollama.log" 2>&1 &
   fi
 
+  local ALLOW_LAN="${JARVIS_ALLOW_LAN:-0}"
+  if [[ "${2:-}" == "--lan" ]]; then ALLOW_LAN=1; fi
+  local LIVE_LAN_FLAG=()
+  local UI_BIND_HOST="127.0.0.1"
+  if [[ "$ALLOW_LAN" == "1" ]]; then
+    LIVE_LAN_FLAG=(--lan)
+    UI_BIND_HOST="0.0.0.0"
+  fi
+
   if ! curl -fsS --max-time 1 "http://127.0.0.1:${LIVE_PORT}/api/health" >/dev/null 2>&1; then
-    JARVIS_LIVE_ALLOW_LAN=1 JARVIS_LIVE_PORT="$LIVE_PORT" node live-voice/server.mjs --lan >"/tmp/jarvis-live-server.log" 2>&1 &
+    if [[ "$ALLOW_LAN" == "1" ]]; then
+      JARVIS_LIVE_ALLOW_LAN=1 JARVIS_LIVE_PORT="$LIVE_PORT" node live-voice/server.mjs --lan >"/tmp/jarvis-live-server.log" 2>&1 &
+    else
+      JARVIS_LIVE_ALLOW_LAN=0 JARVIS_LIVE_PORT="$LIVE_PORT" node live-voice/server.mjs >"/tmp/jarvis-live-server.log" 2>&1 &
+    fi
     LIVE_PID=$!
     for _ in $(seq 1 30); do
       if curl -fsS --max-time 1 "http://127.0.0.1:${LIVE_PORT}/api/health" >/dev/null 2>&1; then break; fi
@@ -165,9 +178,9 @@ start_all() {
   fi
 
   echo "================================================================"
-  echo "  JARVIS DUAL-CORTEX AKTYWNY (Ubuntu Desktop + Android Telefon)"
+  echo "  JARVIS DUAL-CORTEX AKTYWNY (Bind: ${UI_BIND_HOST}:${UI_PORT})"
   echo "================================================================"
-  if [[ -f "$REPO_ROOT/.jarvis-live/runtime/connection.json" ]]; then
+  if [[ "$ALLOW_LAN" == "1" && -f "$REPO_ROOT/.jarvis-live/runtime/connection.json" ]]; then
     node -e '
       const fs = require("node:fs");
       const c = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
@@ -179,7 +192,7 @@ start_all() {
   echo "  Panel Lokalny: http://127.0.0.1:${UI_PORT}"
   echo "  Naciśnij Ctrl+C, aby zamknąć sesję."
 
-  npx vite preview --host 0.0.0.0 --port "$UI_PORT" --strictPort >"/tmp/jarvis-dual-cortex-ui.log" 2>&1 &
+  npx vite preview --host "$UI_BIND_HOST" --port "$UI_PORT" --strictPort >"/tmp/jarvis-dual-cortex-ui.log" 2>&1 &
   UI_PID=$!
   if command -v xdg-open >/dev/null 2>&1 && [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
     xdg-open "http://127.0.0.1:${UI_PORT}" >/dev/null 2>&1 || true

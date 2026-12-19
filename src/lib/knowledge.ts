@@ -1,6 +1,7 @@
 // „Wszczepiona" wiedza ekspercka — destylowane modele mentalne i heurystyki.
 // Dobierane do pytania lokalnie (bez API, za darmo) i wstrzykiwane do promptu,
 // dzięki czemu JARVIS rozumuje z eksperckim rusztowaniem niezależnie od modelu.
+import { WORLD_CLASS_KNOWLEDGE } from "./knowledgePacks/worldClassKnowledge";
 
 export interface Insight {
   title: string;
@@ -174,7 +175,17 @@ export const EXTENDED_KNOWLEDGE: Insight[] = [
   { title: "Rozmowa w kryzysie decyzyjnym: 10-10-10", tags: "decyzja emocje stres perspektywa czas", body: "Zadaj trzy pytania: jak będę się z tym czuł za 10 minut, za 10 miesięcy i za 10 lat? Natychmiast oddziela chwilowy lęk lub impuls od rzeczy o trwałej wartości." },
 ];
 
-export const ALL_KNOWLEDGE: Insight[] = [...KNOWLEDGE, ...EXTENDED_KNOWLEDGE];
+const _baseKnowledge: Insight[] = [...KNOWLEDGE, ...EXTENDED_KNOWLEDGE];
+const _seenKnowledgeTitles = new Set(_baseKnowledge.map((x) => x.title.trim().toLowerCase()));
+export const ALL_KNOWLEDGE: Insight[] = [
+  ..._baseKnowledge,
+  ...WORLD_CLASS_KNOWLEDGE.filter((x) => {
+    const k = x.title.trim().toLowerCase();
+    if (_seenKnowledgeTitles.has(k)) return false;
+    _seenKnowledgeTitles.add(k);
+    return true;
+  }),
+];
 
 // Lokalna normalizacja (małe litery, bez polskich znaków — w tym ręczna podmiana „ł→l”, której NFD nie rozkłada).
 function norm(s: string): string {

@@ -400,6 +400,99 @@ function registerBuiltins(): void {
       return { ok: true, stagedOnly: false, source: "gateway", message: "Gotowe do wysłania przez CLI gdrive (wymaga środowiska desktop)." };
     },
   });
+
+  // === JARVIS 7.0 Power Toolkit (12 gotowych, bezkosztowych narzędzi offline) ===
+  const lazyToolkit = () => import("./powerToolkit");
+  registerAction({
+    id: "power.voltage_divider",
+    label: "Kalkulator dzielnika napięcia DC",
+    keywords: ["dzielnik", "napiecia", "rezystor", "vout", "elektronika"],
+    risk: "READ",
+    run: async (input) => (await lazyToolkit()).calcVoltageDivider(input as any),
+  });
+  registerAction({
+    id: "power.led_resistor",
+    label: "Dobór rezystora LED (szereg E24)",
+    keywords: ["led", "dioda", "rezystor", "e24", "elektronika"],
+    risk: "READ",
+    run: async (input) => (await lazyToolkit()).calcLedResistor(input as any),
+  });
+  registerAction({
+    id: "power.battery_runtime",
+    label: "Kalkulator czasu pracy akumulatora / powerbanku",
+    keywords: ["akumulator", "bateria", "mah", "wh", "czas pracy", "esp32"],
+    risk: "READ",
+    run: async (input) => (await lazyToolkit()).calcBatteryRuntime(input as any),
+  });
+  registerAction({
+    id: "power.rc_filter",
+    label: "Kalkulator filtru RC (fc i tau)",
+    keywords: ["filtr", "rc", "czestotliwosc", "tau", "kondensator"],
+    risk: "READ",
+    run: async (input) => (await lazyToolkit()).calcRcFilter(input as any),
+  });
+  registerAction({
+    id: "power.pcb_trace_width",
+    label: "Szerokość ścieżki PCB (IPC-2221 DC)",
+    keywords: ["pcb", "sciezka", "ipc", "2221", "prad", "miedz"],
+    risk: "READ",
+    run: async (input) => (await lazyToolkit()).calcPcbTraceWidth(input as any),
+  });
+  registerAction({
+    id: "power.unit_economics",
+    label: "Analizator Unit Economics (LTV / CAC / Payback)",
+    keywords: ["ltv", "cac", "churn", "saas", "biznes", "payback"],
+    risk: "READ",
+    run: async (input) => (await lazyToolkit()).calcUnitEconomics(input as any),
+  });
+  registerAction({
+    id: "power.price_from_margin",
+    label: "Kalkulator ceny netto/brutto z marży i VAT PL",
+    keywords: ["marza", "narzut", "cena", "vat", "biznes", "sklep"],
+    risk: "READ",
+    run: async (input) => (await lazyToolkit()).calcPriceFromMargin(input as any),
+  });
+  registerAction({
+    id: "power.compound_growth",
+    label: "Kalkulator procentu składanego z inflacją",
+    keywords: ["procent skladany", "inwestowanie", "inflacja", "oszczednosci", "finanse"],
+    risk: "READ",
+    run: async (input) => (await lazyToolkit()).calcCompoundGrowth(input as any),
+  });
+  registerAction({
+    id: "power.break_even",
+    label: "Kalkulator progu rentowności (Break-Even)",
+    keywords: ["bep", "prog rentownosci", "koszty stale", "biznes"],
+    risk: "READ",
+    run: async (input) => (await lazyToolkit()).calcBreakEven(input as any),
+  });
+  registerAction({
+    id: "power.subnet_ipv4",
+    label: "Kalkulator podsieci IPv4 CIDR",
+    keywords: ["cidr", "podsieć", "subnet", "ipv4", "maska", "siec"],
+    risk: "READ",
+    run: async (input) => {
+      const p = (input || {}) as { cidr?: string };
+      return (await lazyToolkit()).calcSubnetIpv4(String(p.cidr || input || ""));
+    },
+  });
+  registerAction({
+    id: "power.convert_units",
+    label: "Przelicznik jednostek SI i warsztatowych",
+    keywords: ["przelicznik", "jednostki", "mm", "cal", "dbm", "mw", "hp", "wh"],
+    risk: "READ",
+    run: async (input) => (await lazyToolkit()).convertUnits(input as any),
+  });
+  registerAction({
+    id: "power.audit_injection",
+    label: "Lokalny detektor Indirect Prompt Injection",
+    keywords: ["prompt injection", "bezpieczenstwo", "audyt", "camel", "ocr"],
+    risk: "READ",
+    run: async (input) => {
+      const p = (input || {}) as { text?: string };
+      return (await lazyToolkit()).auditTextPromptInjection(String(p.text || input || ""));
+    },
+  });
 }
 
 registerBuiltins();

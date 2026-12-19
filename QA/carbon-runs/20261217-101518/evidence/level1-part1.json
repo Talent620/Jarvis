@@ -1,0 +1,100 @@
+[
+  {
+    "id": "01",
+    "name": "Rozpoznanie pulpitu",
+    "ms": 3359,
+    "status": "PARTIAL",
+    "detail": {
+      "activeWindow": {
+        "ok": true,
+        "title": "JARVIS · AI Assistant"
+      },
+      "windowsCount": 5,
+      "atspiOk": true,
+      "atspiNodesCount": 0,
+      "atspiSampleNodes": [],
+      "ocrDetectedJarvis": true,
+      "screenshot": "evidence/t01-desktop.png",
+      "uiTreeJson": "evidence/t01-ui-tree.json"
+    }
+  },
+  {
+    "id": "02",
+    "name": "Poruszanie mysza bez klikania",
+    "ms": 87,
+    "status": "FAIL",
+    "detail": {
+      "targetNode": null,
+      "beforeLoc": {
+        "x": 1183,
+        "y": 471,
+        "window": "4218176"
+      },
+      "afterLoc": {
+        "x": 1183,
+        "y": 471,
+        "window": "4218176"
+      },
+      "errorPx": 9999,
+      "beforeWinTitle": "JARVIS · AI Assistant",
+      "afterWinTitle": "JARVIS · AI Assistant",
+      "mv": {
+        "ok": false,
+        "error": "no-button-in-tree"
+      },
+      "screenshot": "evidence/t02-hover-target.png"
+    }
+  },
+  {
+    "id": "03",
+    "name": "Klikniecie i weryfikacja",
+    "ms": 567,
+    "status": "FAIL",
+    "detail": {
+      "click1": null,
+      "settingsOpened": false,
+      "afterOpenNodesCount": 0,
+      "afterOpenSample": [],
+      "backBtn": null,
+      "click2": null,
+      "returned": false
+    }
+  },
+  {
+    "id": "04",
+    "name": "Pisanie po polsku",
+    "ms": 2781384,
+    "status": "FAIL",
+    "detail": {
+      "launched": {
+        "ok": true,
+        "status": "UNVERIFIED",
+        "channel": "desktop-local",
+        "command": "featherpad",
+        "args": [],
+        "pid": 704669,
+        "detail": "Uruchomiono proces featherpad (samo uruchomienie procesu nie gwarantuje jeszcze widocznego okna)."
+      },
+      "focusedWin": null,
+      "actBefore": {
+        "wid": "71303174",
+        "title": "Bez tytułu"
+      },
+      "expected": "Zażółć gęślą jaźń — ąćęłńóśźż, €",
+      "linuxKeyboardTypeResult": "err:linux-text-unsupported",
+      "pilotClipboardTypeResult": {
+        "ok": true,
+        "chars": 32
+      },
+      "actualEditorText": "JARVIS — ADAPTIVE COMMAND INTERFACE 2.0\nMASTER UI/UX REDESIGN & IMPLEMENTATION DIRECTIVE\n\nPracujesz jako autonomiczny zespół najwyższej klasy:\n\n    Senior Frontend Engineer\n\n    UI/UX Designer\n\n    Electron Application Architect\n\n    React & TypeScript Engineer\n\n    Interaction Designer\n\n    QA Automation Engineer\n\nTwoim zadaniem jest gruntownie poprawić istniejący interfejs JARVIS-a na podstawie dostarczonych zdjęć rzeczywistej aplikacji.\n\nNIE TWÓRZ NOWEJ APLIKACJI. NIE USUWAJ ISTNIEJĄCYCH FUNKCJI. ROZWIJAJ AKTUALNY PROJEKT.\n\nNie ograniczaj się do opisu, makiety ani propozycji. Przeanalizuj kod, zaplanuj zmiany, zaimplementuj je, uruchom aplikację i sprawdź rezultat.\n1. GŁÓWNY CEL\n\nPrzekształć JARVIS-a w nowoczesne, elastyczne centrum sterowania AI.\n\nInterfejs ma być:\n\n    maksymalnie czytelny;\n\n    konfigurowalny przez użytkownika;\n\n    responsywny;\n\n    wygodny na ekranie 1920 × 1080;\n\n    łatwy w obsłudze myszą i klawiaturą;\n\n    przygotowany do sterowania głosem;\n\n    pozbawiony niepotrzebnie zajmowanej przestrzeni;\n\n    spójny wizualnie we wszystkich modułach.\n\nNajważniejsza zasada: użytkownik sam decyduje, ile miejsca zajmuje każdy panel.\n2. SYSTEM SWOBODNEJ REGULACJI PANELI\n\nZaimplementuj rzeczywisty system zmiany rozmiarów paneli.\n\nDotyczy to:\n\n    lewego panelu nawigacyjnego;\n\n    głównego panelu rozmowy;\n\n    prawego panelu narzędziowego;\n\n    Split-View;\n\n    dodatkowych paneli i podglądów.\n\nWymagania:\n\n    Możliwość przeciągania granic paneli myszą.\n\n    Możliwość zwiększania i zmniejszania szerokości.\n\n    Możliwość regulacji wysokości tam, gdzie ma to sens.\n\n    Możliwość całkowitego ukrywania paneli.\n\n    Możliwość przywracania paneli jednym kliknięciem.\n\n    Przyciski: minimalizuj, maksymalizuj, przywróć.\n\n    Sensowne wartości minimalne i maksymalne, aby panel nie znikał ani nie zasłaniał pozostałych.\n\n    Płynne działanie bez przeskakiwania interfejsu.\n\n    Widoczny uchwyt zmiany rozmiaru po najechaniu kursorem.\n\n    Obsługa klawiatury, jeśli pozwala na to komponent.\n\nDodaj gotowe tryby:\n\n    Minimalny — maksimum przestrzeni na rozmowę.\n\n    Standardowy — klasyczny interfejs.\n\n    Operator — rozmowa i narzędzia obok siebie.\n\n    Rozszerzony — więcej miejsca na podglądy i diagnostykę.\n\n    Własny — układ skonfigurowany przez użytkownika.\n\nUkład ma być zapisywany i odtwarzany po ponownym uruchomieniu aplikacji.\n\nNie zapisuj przypadkowych lub nieprawidłowych wymiarów.\n3. PRZEBUDOWA LEWEGO MENU\n\nObecne menu zawiera dużo pozycji. Uporządkuj je w logiczne, zwijane grupy.\n\nZastosuj strukturę:\nA. ROZMOWA\n\n    Czat\n\n    Rozmowa Live\n\n    Historia rozmów\n\n    Ulubione rozmowy\n\nB. INTELIGENCJA I PAMIĘĆ\n\n    Centrum autonomii\n\n    Pamięć JARVIS-a\n\n    AETHER 3D\n\n    Galaktyka 3D\n\n    GPU Hub\n\n    Analiza kontekstu\n\nC. DESKTOP I STEROWANIE\n\n    Pod kursorem\n\n    Desktop Operator\n\n    Obsługa myszy i klawiatury\n\n    Zarządzanie oknami\n\n    Terminal\n\n    Przeglądarka\n\n    Zrzuty ekranu\n\nD. AUTONOMIA I ZADANIA\n\n    Autonomia\n\n    Zadania\n\n    Projekty\n\n    Puls dnia\n\n    Historia operacji\n\n    Harmonogram\n\nE. INTEGRACJE\n\n    Centrum integracji\n\n    Połączeni dostawcy AI\n\n    API i modele\n\n    Aplikacje zewnętrzne\n\n    Narzędzia systemowe\n\nF. MONITOROWANIE\n\n    Command Center\n\n    Monitor zasobów\n\n    GPU i CPU\n\n    Logi\n\n    Diagnostyka\n\n    Bezpieczeństwo\n\nWAŻNE:\nPowyższe grupy są docelową propozycją organizacji, a nie instrukcją usunięcia aktualnych modułów.\n\nNajpierw zinwentaryzuj istniejące pozycje i ich trasy. Dopasuj je do grup. Zachowaj wszystkie działające funkcje, nawet gdy mają inne nazwy.\n\nZaimplementuj:\n\n    zwijanie i rozwijanie każdej kategorii;\n\n    pamiętanie stanu kategorii;\n\n    możliwość zwinięcia całego menu do wąskiego paska ikon;\n\n    rozwijanie menu po kliknięciu;\n\n    czytelne ikony;\n\n    wyraźne oznaczenie aktywnej pozycji;\n\n    liczniki zadań, powiadomień i statusów, gdy dane są rzeczywiście dostępne.\n\nDodaj możliwość wyszukiwania modułów w menu.\n4. OPISY I INSTRUKCJE DO NARZĘDZI\n\nTo bardzo ważne.\n\nNie zakładaj, że użytkownik wie, do czego służy każda pozycja.\n\nKażdy moduł powinien posiadać:\n\n    krótką nazwę;\n\n    zrozumiały opis;\n\n    informację, do czego służy;\n\n    instrukcję rozpoczęcia pracy;\n\n    przykłady poleceń;\n\n    wymagania dotyczące uprawnień lub konfiguracji;\n\n    aktualny status działania.\n\nPrzykład:\n\nDESKTOP OPERATOR\n\nOpis:\nPozwala JARVIS-owi obsługiwać pulpit komputera.\n\nMożliwości:\n\n    sterowanie kursorem;\n\n    klikanie;\n\n    pisanie;\n\n    obsługa okien;\n\n    wykonywanie zadań w aplikacjach.\n\nPrzykładowe polecenia:\n\n    „Otwórz przeglądarkę”.\n\n    „Znajdź ustawienia Wi-Fi”.\n\n    „Otwórz terminal i sprawdź dostępne miejsce na dysku”.\n\nStatus:\n\n    Połączony / Niepołączony.\n\n    Uprawnienia przyznane / Wymagane.\n\n    Ostatnia operacja.\n\n    Ostatni błąd.\n\nDodaj kontekstowe ikony pomocy, podpowiedzi i rozwijane instrukcje.\n\nNie zaśmiecaj interfejsu. Szczegółowa instrukcja powinna być dostępna dopiero po kliknięciu „Pomoc” lub „Jak używać?”.\n5. GŁÓWNY OBSZAR ROZMOWY\n\nUlepsz centralny panel JARVIS-a.\n\nPowinien zawierać:\n\n    czytelny nagłówek;\n\n    wybrany model AI;\n\n    status połączenia;\n\n    status rozmowy Live;\n\n    historię wiadomości;\n\n    czytelne komunikaty systemowe;\n\n    pole wpisywania poleceń;\n\n    przycisk mikrofonu;\n\n    przesyłanie plików;\n\n    szybkie akcje;\n\n    tryb planowania;\n\n    tryb badania;\n\n    podgląd aktywnego zadania.\n\nWiadomości powinny być łatwe do rozróżnienia.\n\nRozdziel:\n\n    odpowiedzi JARVIS-a;\n\n    wypowiedzi użytkownika;\n\n    komunikaty systemowe;\n\n    wyniki narzędzi;\n\n    raporty wykonania;\n\n    prośby o zatwierdzenie.\n\nWprowadź możliwość rozwijania szczegółów operacji bez zajmowania dużej przestrzeni w historii.\n6. PRAWA KOLUMNA — PANEL KONTEKSTOWY\n\nNie usuwaj istniejących możliwości prawego panelu.\n\nZmień go w panel kontekstowy, który można:\n\n    otwierać;\n\n    zamykać;\n\n    powiększać;\n\n    pomniejszać;\n\n    przypinać;\n\n    odłączać, jeśli architektura aplikacji na to pozwala.\n\nPowinien wyświetlać zależnie od sytuacji:\n\n    aktualnie wykonywane zadanie;\n\n    plan działania;\n\n    postęp;\n\n    narzędzia używane przez JARVIS-a;\n\n    podgląd przeglądarki;\n\n    informacje o pulpicie;\n\n    logi;\n\n    wyniki diagnostyki;\n\n    szczegóły pamięci;\n\n    szczegóły połączenia z modelem.\n\nJeżeli nie ma nic do pokazania, panel nie powinien zabierać 1/3 ekranu.\n\nDodaj zakładki, np.:\n\nPODGLĄD | PLAN | NARZĘDZIA | DESKTOP | LOGI\n\nPamiętaj o możliwości zmiany szerokości każdej kolumny.\n7. SPLIT-VIEW 2.0\n\nRozbuduj istniejący Split-View.\n\nUmożliwiaj:\n\n    podział ekranu na dwie części;\n\n    podział na trzy części, gdy jest to potrzebne;\n\n    regulację proporcji;\n\n    zamianę miejscami paneli;\n\n    zamykanie pojedynczych obszarów;\n\n    wybieranie zawartości każdego obszaru.\n\nPrzykładowe zastosowanie:\n\nLEWA STRONA: rozmowa z JARVIS-em.\n\nŚRODEK: przeglądarka internetowa.\n\nPRAWA STRONA: aktualny plan i postęp wykonywania zadania.\n\nDrugi przykład:\n\nLEWA STRONA: terminal.\n\nPRAWA STRONA: logi i diagnostyka.\n\nNie implementuj ciężkiego systemu wielookienkowego, jeżeli istniejące komponenty pozwalają osiągnąć ten sam efekt prostszą metodą.\n8. PULPIT I STATUS SYSTEMU\n\nWprowadź czytelny panel statusu:\n\n    model AI;\n\n    dostawca AI;\n\n    połączenie z API;\n\n    status mikrofonu;\n\n    status TTS;\n\n    status STT;\n\n    dostępność narzędzi desktopowych;\n\n    CPU;\n\n    RAM;\n\n    GPU;\n\n    aktywne zadanie.\n\nNie pokazuj fikcyjnych danych ani fałszywych statusów.\n\nGdy nie ma dostępu do odczytu konkretnej wartości, pokaż „Brak danych”.\n9. WIZUALNY STANDARD\n\nZachowaj charakterystyczny wygląd JARVIS-a.\n\nPreferowany styl:\n\n    grafitowy i granatowy interfejs;\n\n    subtelne turkusowe akcenty;\n\n    czytelne kontrasty;\n\n    nowoczesna typografia;\n\n    delikatne animacje;\n\n    profesjonalny wygląd centrum dowodzenia;\n\n    rozsądna ilość efektów świetlnych.\n\nNie stosuj:\n\n    niepotrzebnych neonowych animacji;\n\n    nadmiernej liczby ramek;\n\n    gigantycznych przycisków;\n\n    zbędnych pustych obszarów;\n\n    mikroskopijnego tekstu;\n\n    przypadkowych odstępów;\n\n    elementów zasłaniających rozmowę.\n\nZadbaj o spójność między ekranami wszystkich modułów.\n10. USTAWIENIA INTERFEJSU\n\nDodaj osobną sekcję:\n\nUSTAWIENIA WYGLĄDU\n\nUżytkownik powinien móc:\n\n    ustawić szerokość lewego menu;\n\n    ustawić szerokość prawego panelu;\n\n    wybrać domyślny układ;\n\n    włączyć lub wyłączyć widoczność poszczególnych paneli;\n\n    zmienić gęstość interfejsu;\n\n    wybrać rozmiar tekstu;\n\n    wybrać animacje;\n\n    przywrócić ustawienia domyślne;\n\n    zapisać własny układ;\n\n    przełączać zapisane układy.\n\nDodaj podgląd zmian przed zapisaniem.\n11. WYDAJNOŚĆ I ARCHITEKTURA\n\nPrzed implementacją:\n\n    Przeanalizuj aktualną architekturę projektu.\n\n    Znajdź istniejące komponenty paneli.\n\n    Znajdź router i definicje nawigacji.\n\n    Znajdź obecny system Split-View.\n\n    Sprawdź mechanizm przechowywania ustawień.\n\n    Ustal, które komponenty można wykorzystać ponownie.\n\n    Sporządź listę zmian.\n\nNastępnie wdrażaj zmiany.\n\nWymagania techniczne:\n\n    zachowaj aktualny stack projektu;\n\n    wykorzystuj istniejące komponenty;\n\n    nie twórz niepotrzebnych zależności;\n\n    nie duplikuj logiki;\n\n    nie usuwaj istniejących endpointów i funkcji;\n\n    unikaj niepotrzebnych renderowań;\n\n    zabezpiecz stan paneli przed błędnymi wartościami;\n\n    zapewnij poprawne działanie przy zmianie rozdzielczości;\n\n    obsłuż stan po odświeżeniu i restarcie aplikacji.\n\n12. TESTY RZECZYWISTE\n\nNie uznawaj implementacji za zakończoną tylko dlatego, że kompilacja się udała.\n\nPrzetestuj rzeczywisty interfejs.\n\nWykonaj minimum 30 testów obejmujących:\n\n    Zwijanie i rozwijanie lewego menu.\n\n    Rozwijanie każdej kategorii.\n\n    Zapamiętywanie otwartych kategorii.\n\n    Wyszukiwanie pozycji menu.\n\n    Zmniejszanie lewej kolumny.\n\n    Zwiększanie lewej kolumny.\n\n    Zamykanie prawego panelu.\n\n    Otwieranie prawego panelu.\n\n    Zmianę jego szerokości.\n\n    Zapisywanie układu.\n\n    Odtwarzanie układu po restarcie.\n\n    Przywracanie układu domyślnego.\n\n    Poprawne działanie Split-View.\n\n    Zamianę miejscami paneli.\n\n    Działanie historii rozmowy.\n\n    Działanie pola wpisywania.\n\n    Działanie mikrofonu.\n\n    Wyświetlanie statusu modelu.\n\n    Wyświetlanie rzeczywistych statusów systemu.\n\n    Wyświetlanie podpowiedzi.\n\n    Rozwijanie instrukcji narzędzi.\n\n    Brak nachodzenia elementów.\n\n    Brak poziomego przewijania całej strony bez potrzeby.\n\n    Poprawny układ 1920 × 1080.\n\n    Poprawny układ 1366 × 768.\n\n    Obsługę zmiany rozmiaru okna.\n\n    Działanie klawiatury.\n\n    Sprawdzenie wydajności.\n\n    Sprawdzenie, czy stare funkcje nadal działają.\n\n    Pełny test regresji.\n\nTam, gdzie to możliwe, używaj Playwright i rzeczywistej aplikacji Electron.\n\nZapisz zrzuty ekranu przed i po zmianach.\n13. ZASADY BEZPIECZEŃSTWA\n\nZmiany wizualne i lokalne ustawienia interfejsu możesz wprowadzać autonomicznie.\n\nNie zmieniaj bez potrzeby:\n\n    uprawnień systemowych;\n\n    zabezpieczeń;\n\n    mechanizmów autoryzacji;\n\n    połączeń zewnętrznych;\n\n    ustawień bezpieczeństwa Electron.\n\nNie wyłączaj zabezpieczeń w celu uzyskania pozytywnego wyniku testów.\n14. KRYTERIA ZAKOŃCZENIA\n\nUznaj zadanie za zakończone dopiero, gdy:\n\n    nowy interfejs jest rzeczywiście wdrożony;\n\n    panele można swobodnie regulować;\n\n    menu jest uporządkowane w zwijane kategorie;\n\n    moduły mają czytelne opisy i instrukcje;\n\n    prawy panel można schować;\n\n    Split-View działa;\n\n    ustawienia układu są pamiętane;\n\n    stary zestaw funkcji JARVIS-a nadal działa;\n\n    testy nie wykazują regresji;\n\n    aplikacja została uruchomiona i obejrzana.\n\nNa koniec przygotuj raport:\n\n    Co dokładnie zmieniono.\n\n    Jakie komponenty zostały zmodyfikowane.\n\n    Jakie nowe funkcje dodano.\n\n    Które testy przeszły.\n\n    Które testy nie przeszły.\n\n    Jakie problemy pozostały.\n\n    Zrzuty ekranu nowego interfejsu.\n\nOSTATNIA DYREKTYWA:\n\nNie kończ na planowaniu i nie oddawaj mi samego kodu bez sprawdzenia działania.\n\nMasz doprowadzić istniejący JARVIS do realnie działającego, profesjonalnego i konfigurowalnego interfejsu Operator Command Center.\n\nNajważniejszy rezultat: użytkownik ma mieć pełną kontrolę nad przestrzenią roboczą i łatwy dostęp do wszystkich możliwości JARVIS-a bez chaosu w menu i niepotrzebnie zajętej przestrzeni ekranu.",
+      "exactMatchWithClipboard": false,
+      "pilotNoClipboardFallbackResult": {
+        "ok": true,
+        "chars": 32
+      },
+      "actualNoClipText": "Zaę gźl jaćł  , ",
+      "exactMatchNoClipboard": false,
+      "screenshot": "evidence/t04-featherpad-polish.png"
+    }
+  }
+]

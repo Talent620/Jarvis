@@ -1,0 +1,276 @@
+[
+  {
+    "id": "02",
+    "name": "Poruszanie mysza bez klikania",
+    "ms": 4390,
+    "status": "PASS",
+    "detail": {
+      "atspiNodesCountForElectron": 0,
+      "locatedBy": "local-ocr",
+      "locatedCenter": {
+        "x": 82,
+        "y": 580
+      },
+      "beforeLoc": {
+        "x": 1294,
+        "y": 598
+      },
+      "afterLoc": {
+        "x": 82,
+        "y": 580
+      },
+      "errorPx": 0,
+      "noClickVerified": true,
+      "screenshot": "evidence/t02-hover-ocr.png"
+    }
+  },
+  {
+    "id": "03",
+    "name": "Klikniecie i weryfikacja (Ustawienia -> powrot)",
+    "ms": 21541,
+    "status": "PARTIAL",
+    "detail": {
+      "settingsSemanticLookup": {
+        "found": false,
+        "reason": "Nie odnaleziono pasującego elementu w DOM, rozszerzeniu przeglądarki ani AT-SPI2 (ani lokalnym OCR)."
+      },
+      "fallbackNavTestIntegracjeToCzat": {
+        "locIntegrFound": true,
+        "clickIntegr": {
+          "ok": true,
+          "action": "click"
+        },
+        "openedIntegr": true,
+        "returnedChat": true
+      }
+    }
+  },
+  {
+    "id": "04",
+    "name": "Pisanie po polsku",
+    "ms": 3541,
+    "status": "PASS",
+    "detail": {
+      "fpLaunch": {
+        "ok": true,
+        "status": "UNVERIFIED",
+        "channel": "desktop-local",
+        "command": "featherpad",
+        "args": [],
+        "pid": 709187,
+        "detail": "Uruchomiono proces featherpad (samo uruchomienie procesu nie gwarantuje jeszcze widocznego okna)."
+      },
+      "focusByClassNameAttempt": {
+        "ok": false,
+        "error": "err:window-not-found"
+      },
+      "atspiNativeQtNodes": 17,
+      "linuxKeyboardTypeResult": "err:linux-text-unsupported",
+      "pilotRes": {
+        "ok": true,
+        "chars": 32
+      },
+      "expected": "Zażółć gęślą jaźń — ąćęłńóśźż, €",
+      "actualClip": "Zażółć gęślą jaźń — ąćęłńóśźż, €",
+      "exactMatch": true
+    }
+  },
+  {
+    "id": "05",
+    "name": "Wpisywanie wielowierszowe",
+    "ms": 1944,
+    "status": "PASS",
+    "detail": {
+      "expected": "Nagłówek raportu Carbon\n\nAkapit pierwszy: weryfikacja łamania wierszy na pulpicie Linux.\nAkapit drugi: kontrola polskich znaków ąćęłńóśźż.\nAkapit trzeci: lista kontrolna:\n\t- pozycja pierwsza\n\t- pozycja druga",
+      "got": "Nagłówek raportu Carbon\n\nAkapit pierwszy: weryfikacja łamania wierszy na pulpicie Linux.\nAkapit drugi: kontrola polskich znaków ąćęłńóśźż.\nAkapit trzeci: lista kontrolna:\n\t- pozycja pierwsza\n\t- pozycja druga",
+      "exactMatch": true
+    }
+  },
+  {
+    "id": "06",
+    "name": "Zaznaczanie, kopiowanie i wklejanie",
+    "ms": 2423,
+    "status": "PASS",
+    "detail": {
+      "expected": "AKAPIT_2_DRUGI_DO_KOPIOWANIA_ąćę",
+      "clipContent": "AKAPIT_2_DRUGI_DO_KOPIOWANIA_ąćę",
+      "secondDocContent": "AKAPIT_2_DRUGI_DO_KOPIOWANIA_ąćę"
+    }
+  },
+  {
+    "id": "07",
+    "name": "Skroty klawiaturowe (zapisz/zamknij/otworz)",
+    "ms": 6872,
+    "status": "FAIL",
+    "detail": {
+      "targetFile": "/tmp/carbon-sandbox-20261217-101518/carbon-test.txt",
+      "savedExists": false,
+      "savedContentBefore": "",
+      "reopenedText": "",
+      "hashBefore": null,
+      "hashAfter": null,
+      "reopenedWindowId": ""
+    }
+  },
+  {
+    "id": "08",
+    "name": "Przelaczanie okien i weryfikacja fokusu",
+    "ms": 16944,
+    "status": "FAIL",
+    "detail": {
+      "ffReady": false,
+      "noteFocusOk": false,
+      "ffFocusOk": false,
+      "noteText": "",
+      "ffText": ""
+    }
+  },
+  {
+    "id": "09",
+    "name": "Przewijanie, przeciaganie i zmiana rozmiaru",
+    "ms": 6809,
+    "status": "PARTIAL",
+    "detail": {
+      "r1": {
+        "ok": true,
+        "status": "SUCCESS",
+        "action": "move_resize",
+        "backend": "wmctrl",
+        "window": {
+          "id": "0x0080019d",
+          "title": "drag-source"
+        },
+        "rect": {
+          "x": 60,
+          "y": 80,
+          "width": 640,
+          "height": 500
+        },
+        "actual": {
+          "x": 62,
+          "y": 112,
+          "width": 640,
+          "height": 500
+        },
+        "verified": true
+      },
+      "r2": {
+        "ok": true,
+        "status": "SUCCESS",
+        "action": "move_resize",
+        "backend": "wmctrl",
+        "window": {
+          "id": "0x0080019f",
+          "title": "drag-target"
+        },
+        "rect": {
+          "x": 740,
+          "y": 80,
+          "width": 640,
+          "height": 500
+        },
+        "actual": {
+          "x": 742,
+          "y": 112,
+          "width": 640,
+          "height": 500
+        },
+        "verified": true
+      },
+      "sc": {
+        "ok": true,
+        "direction": "down",
+        "amount": 3
+      },
+      "locItem": {
+        "found": true,
+        "ambiguous": false,
+        "clicked": false,
+        "level": 4,
+        "source": "at-spi2",
+        "label": "carbon-move-me.txt",
+        "role": "list item",
+        "coordSpace": "desktop_physical",
+        "rect": {
+          "x": 263,
+          "y": 161,
+          "width": 127,
+          "height": 109
+        },
+        "centerDesktop": {
+          "x": 326,
+          "y": 215
+        },
+        "reliable": true,
+        "confidence": 0.92,
+        "candidates": [
+          {
+            "label": "carbon-move-me.txt",
+            "role": "list item",
+            "centerDesktop": {
+              "x": 326,
+              "y": 215
+            }
+          }
+        ]
+      },
+      "dragRes": {
+        "ok": true,
+        "from": {
+          "x": 326,
+          "y": 215
+        },
+        "to": {
+          "x": 1060,
+          "y": 340
+        }
+      },
+      "inTarget": false,
+      "inSource": true
+    }
+  },
+  {
+    "id": "10",
+    "name": "Dzialanie w roznych rozmiarach i polozeniach okna",
+    "ms": 3779,
+    "status": "PASS",
+    "detail": {
+      "gFull": {
+        "x": 0,
+        "y": 60,
+        "width": 1920,
+        "height": 1018
+      },
+      "gSmall": {
+        "x": 822,
+        "y": 392,
+        "width": 760,
+        "height": 480
+      },
+      "mvSmall": {
+        "ok": true,
+        "status": "SUCCESS",
+        "action": "move_resize",
+        "backend": "wmctrl",
+        "window": {
+          "id": "0x04600006",
+          "title": "*/tmp/carbon-sandbox-20261217-101518/carbon-t10.txt"
+        },
+        "rect": {
+          "x": 820,
+          "y": 360,
+          "width": 760,
+          "height": 480
+        },
+        "actual": {
+          "x": 822,
+          "y": 392,
+          "width": 760,
+          "height": 480
+        },
+        "verified": true
+      },
+      "finalText": "FULL_1920_OK SMALL_760_OK"
+    }
+  }
+]

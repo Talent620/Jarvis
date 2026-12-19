@@ -1,0 +1,26 @@
+{
+  "id": "3d-printing-filament-profile-tune",
+  "name": "Dobór temperatur i retrakcji PLA/PETG/ASA",
+  "version": "1.0.0",
+  "domain": "3d-printing",
+  "description": "Kalibracja profilu drukarskiego dla filamentów PLA, PETG i ASA poprzez doboru optymalnych temperatury ekstruzji, retrakcji i prędkości druku.",
+  "inputs": [
+    {
+      "name": "target",
+      "type": "string",
+      "required": false,
+      "description": "Obiekt, plik, parametr lub projekt"
+    }
+  ],
+  "requiredTools": [
+    "print3d_manager"
+  ],
+  "riskLevel": "LOCAL_REVERSIBLE",
+  "dependencies": [],
+  "successCriteria": "Druk testowy wykazuje brak defectów typu stringing, oozing ani layer shifting przy zachowanej dokładności wymiarowej ±0,1 mm.",
+  "hardwareSkill": true,
+  "hardwareVerified": false,
+  "changelog": [
+    "1.0.0: Wbudowany gotowiec JARVIS 7.0 (3d-printing)"
+  ]
+}

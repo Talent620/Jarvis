@@ -103,7 +103,28 @@ const { createMonitorConnectors } = require("./monitor-connectors.cjs");
 const colabAuto = require("./colab-auto.cjs");
 const kaggleBridge = require("./kaggle-bridge.cjs");
 const { createAntigravityK53Manager } = require("./antigravity-k53.cjs");
+const {
+  createMainEnvVault,
+  executeCloudLlmRequest,
+  validateAllowedCloudUrl,
+  injectVaultHeaders,
+  ensureRamRuntimeDir,
+  inspectCpuCapabilities,
+} = require("./main-env-vault.cjs");
 const localOllama = createLocalOllamaManager();
+let mainEnvVaultInstance = null;
+function getMainEnvVault() {
+  if (!mainEnvVaultInstance) {
+    mainEnvVaultInstance = createMainEnvVault({
+      getUserDataDir: () => {
+        try { return app.getPath("userData"); } catch { return ""; }
+      },
+      repoRoot: path.resolve(__dirname, ".."),
+    });
+    mainEnvVaultInstance.reload();
+  }
+  return mainEnvVaultInstance;
+}
 
 let impulsBridgeInstance = null;
 function getImpulsBridge() {
@@ -128,11 +149,17 @@ function getImpulsBridge() {
 }
 
 function redactCrashSecrets(text) {
-  return String(text || "")
+  let out = String(text || "");
+  try {
+    out = getMainEnvVault().redactText(out);
+  } catch {
+    /* ignore */
+  }
+  return out
     .replace(/AIza[0-9A-Za-z_-]{30,}/g, "[REDACTED:google]")
     .replace(/\b(?:KGAT|KGRT)_[A-Za-z0-9_-]{6,}/g, "[REDACTED:KAGGLE_TOKEN]")
-    .replace(/\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|gsk_[A-Za-z0-9]{20,})\b/g, "[REDACTED:key]")
-    .replace(/\bBearer\s+[A-Za-z0-9._~+/-]{20,}=*/g, "Bearer [REDACTED:token]");
+    .replace(/\b(?:nvapi-|xai-|csk-|mstrl_|sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|gsk_[A-Za-z0-9]{20,})[A-Za-z0-9._~+/-]*/g, "[REDACTED:key]")
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/-]{10,}=*/gi, "Bearer [REDACTED:token]");
 }
 
 function appendCrashShieldLog(scope, err) {
@@ -421,6 +448,18 @@ function createWindow() {
   mainWindow.webContents.on("did-finish-load", () => {
     if (pendingDeepLink && mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send("jarvis:deep-link", pendingDeepLink);
+    }
+    if (pendingAutoLive && mainWindow && !mainWindow.isDestroyed()) {
+      pendingAutoLive = false;
+      setTimeout(() => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          summonWindow();
+          mainWindow.webContents.send("jarvis:open-live-autonomous", {
+            model: "nvidia/nemotron-3-ultra-550b-a55b",
+            provider: "nvidia",
+          });
+        }
+      }, 900);
     }
   });
 
@@ -1258,28 +1297,7 @@ function registerDesktopControl() {
   });
 
   const ENV_WHITELIST = new Set([
-    "GEMINI_API_KEYS",
-    "GEMINI_API_KEY",
-    "OPENROUTER_API_KEY",
-    "GROQ_API_KEY",
-    "CEREBRAS_API_KEY",
-    "ANTHROPIC_API_KEY",
-    "XAI_API_KEY",
-    "MISTRAL_API_KEY",
-    "COHERE_API_KEY",
-    "NVIDIA_API_KEYS",
-    "NVIDIA_API_KEY",
-    "TOGETHER_API_KEY",
-    "GITHUB_MODELS_KEY",
-    "COLAB_REFRESH_TOKEN",
-    "COLAB_CLIENT_ID",
-    "COLAB_CLIENT_SECRET",
-    "COLAB_QUOTA_PROJECT",
-    "COLAB_TAILSCALE_HOST",
-    "COLAB_HEARTBEAT_URL",
     "COLAB_HEARTBEAT_PATH",
-    "MAX_DAILY_BUDGET_USD",
-    "OLLAMA_URL",
   ]);
   const parseDotEnvFile = (filePath) => {
     const out = {};
@@ -1304,26 +1322,275 @@ function registerDesktopControl() {
   };
   ipcMain.handle("jarvis:read-env-config", (event) => {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
-    const values = {};
-    const filesLoaded = [];
-    const envFiles = [
-      path.join(app.getPath("userData"), ".env"),
-      path.join(os.homedir(), ".config", "jarvis", ".env"),
-      path.resolve(__dirname, "..", ".env"),
+    // Zero-Renderer-Leak: Zwracamy WYŁĄCZNIE metadane `vaultMeta` i niesekretne `values`.
+    return getMainEnvVault().reload();
+  });
+  ipcMain.handle("jarvis:scrub-leaked-keys", (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    return getMainEnvVault().scrubLeakedKeys(payload && payload.keys ? payload.keys : {}, app.getPath("userData"));
+  });
+  ipcMain.handle("jarvis:cloud-llm-request", async (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: 403, error: "forbidden" };
+    try {
+      return await executeCloudLlmRequest(payload || {}, getMainEnvVault());
+    } catch (e) {
+      return {
+        ok: false,
+        status: Number(e && e.status) || 0,
+        error: redactCrashSecrets(e && e.message ? e.message : String(e)),
+      };
+    }
+  });
+  const activeCloudStreams = new Map();
+  ipcMain.handle("jarvis:cloud-llm-stream-start", async (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: 403, error: "forbidden" };
+    const streamId = String((payload && payload.streamId) || `st_${Date.now()}_${Math.random().toString(16).slice(2)}`);
+    const sender = event.sender;
+    const emit = (kind, data = {}) => {
+      try {
+        if (sender && !sender.isDestroyed()) {
+          sender.send("jarvis:cloud-llm-stream-event", { streamId, kind, ...data });
+        }
+      } catch { /* ignore */ }
+    };
+    const ctrl = new AbortController();
+    activeCloudStreams.set(streamId, ctrl);
+    const connectTimeoutMs = Math.max(1500, Math.min(60_000, Number(payload && payload.connectTimeoutMs) || 25_000));
+    const connectTimer = setTimeout(() => {
+      try { ctrl.abort(new Error(`Connect timeout after ${connectTimeoutMs}ms (ETIMEDOUT)`)); } catch { /* ignore */ }
+    }, connectTimeoutMs);
+    try {
+      const vault = getMainEnvVault();
+      const u = validateAllowedCloudUrl(payload && payload.url);
+      const headers = injectVaultHeaders(u, (payload && payload.headers) || {}, (payload && payload.vaultHandle) || "", vault);
+      const method = String((payload && payload.method) || "POST").toUpperCase();
+      const res = await fetch(u.toString(), {
+        method,
+        headers,
+        ...(method === "POST" && payload && payload.body !== undefined
+          ? { body: typeof payload.body === "string" ? payload.body : JSON.stringify(payload.body) }
+          : {}),
+        signal: ctrl.signal,
+      });
+      clearTimeout(connectTimer);
+      const responseHeaders = {};
+      if (res.headers && typeof res.headers.forEach === "function") {
+        res.headers.forEach((v, k) => { responseHeaders[k.toLowerCase()] = v; });
+      }
+      if (!res.ok) {
+        const errText = vault.redactText(await res.text().catch(() => ""));
+        activeCloudStreams.delete(streamId);
+        return { ok: false, status: res.status, headers: responseHeaders, bodyText: errText };
+      }
+      const reader = res.body && res.body.getReader ? res.body.getReader() : null;
+      if (!reader) {
+        const fullText = await res.text().catch(() => "");
+        activeCloudStreams.delete(streamId);
+        return { ok: true, status: res.status, headers: responseHeaders, bodyText: fullText, nonStreamed: true };
+      }
+      // Pomyślnie otwarto strumień — pompuj chunki asynchronicznie i zwróć od razu ok:true + headers
+      (async () => {
+        const dec = new TextDecoder();
+        try {
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value && value.length > 0) {
+              emit("chunk", { text: dec.decode(value, { stream: true }) });
+            }
+          }
+          const tail = dec.decode();
+          if (tail) emit("chunk", { text: tail });
+          emit("end", {});
+        } catch (err) {
+          emit("error", { error: redactCrashSecrets(err && err.message ? err.message : String(err)) });
+        } finally {
+          activeCloudStreams.delete(streamId);
+          try { reader.releaseLock(); } catch { /* ignore */ }
+        }
+      })();
+      return { ok: true, status: res.status, headers: responseHeaders, streamId };
+    } catch (e) {
+      clearTimeout(connectTimer);
+      activeCloudStreams.delete(streamId);
+      return {
+        ok: false,
+        status: Number(e && e.status) || 0,
+        error: redactCrashSecrets(e && e.message ? e.message : String(e)),
+      };
+    }
+  });
+  ipcMain.handle("jarvis:cloud-llm-stream-abort", (event, streamId) => {
+    if (!isTrustedIpc(event)) return { ok: false };
+    const ctrl = activeCloudStreams.get(String(streamId || ""));
+    if (ctrl) {
+      try { ctrl.abort(new Error("aborted")); } catch { /* ignore */ }
+      activeCloudStreams.delete(String(streamId || ""));
+    }
+    return { ok: true };
+  });
+  ipcMain.handle("jarvis:ram-runtime-info", (event) => {
+    if (!isTrustedIpc(event)) return { ok: false };
+    const ram = ensureRamRuntimeDir();
+    ram.cleanupOlderThan(15 * 60_000);
+    return { ok: true, dir: ram.dir, inRam: ram.inRam, cpu: inspectCpuCapabilities() };
+  });
+  let artifactHandoffServer = null;
+  let artifactHandoffPort = 0;
+  const artifactHandoffEntries = new Map();
+  const pickLanIpv4 = () => {
+    try {
+      const ifaces = os.networkInterfaces();
+      for (const name of Object.keys(ifaces)) {
+        const list = ifaces[name] || [];
+        for (const item of list) {
+          if (item && item.family === "IPv4" && !item.internal && item.address) {
+            return item.address;
+          }
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+    return "127.0.0.1";
+  };
+  const ensureArtifactHandoffServer = () => new Promise((resolve, reject) => {
+    if (artifactHandoffServer && artifactHandoffPort > 0) {
+      return resolve(artifactHandoffPort);
+    }
+    const httpMod = require("http");
+    const srv = httpMod.createServer((req, res) => {
+      try {
+        const parsedUrl = new URL(req.url || "/", "http://127.0.0.1");
+        const m = /^\/artifact\/([a-f0-9]{6,32})$/i.exec(parsedUrl.pathname);
+        if (!m || req.method !== "GET") {
+          res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+          res.end("Not found");
+          return;
+        }
+        const entry = artifactHandoffEntries.get(m[1]);
+        const now = Date.now();
+        if (!entry || now >= entry.expiresAt) {
+          if (entry) artifactHandoffEntries.delete(m[1]);
+          res.writeHead(410, { "Content-Type": "text/plain; charset=utf-8" });
+          res.end("Artifact expired");
+          return;
+        }
+        const provided = String(parsedUrl.searchParams.get("token") || "");
+        const expectedBuf = Buffer.from(entry.token, "utf8");
+        const providedBuf = Buffer.from(provided, "utf8");
+        if (expectedBuf.length !== providedBuf.length || !require("crypto").timingSafeEqual(expectedBuf, providedBuf)) {
+          res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" });
+          res.end("Forbidden");
+          return;
+        }
+        res.writeHead(200, {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store, max-age=0",
+          "X-Content-Type-Options": "nosniff",
+          "Content-Security-Policy": "default-src 'self' 'unsafe-inline' data: blob:;",
+        });
+        res.end(entry.html);
+      } catch {
+        res.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" });
+        res.end("Server error");
+      }
+    });
+    srv.once("error", reject);
+    srv.listen(0, "0.0.0.0", () => {
+      const addr = srv.address();
+      artifactHandoffServer = srv;
+      artifactHandoffPort = addr && typeof addr === "object" ? Number(addr.port || 0) : 0;
+      globalThis.__jarvisArtifactHandoffServer = srv;
+      resolve(artifactHandoffPort);
+    });
+  });
+  ipcMain.handle("jarvis:artifact-handoff-publish", async (event, payload = {}) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    try {
+      const html = String(payload && payload.html ? payload.html : "");
+      if (!html.trim()) return { ok: false, error: "Brak treści HTML artefaktu." };
+      if (Buffer.byteLength(html, "utf8") > 2 * 1024 * 1024) {
+        return { ok: false, error: "Artefakt przekracza limit 2 MB." };
+      }
+      const now = Date.now();
+      for (const [k, v] of artifactHandoffEntries.entries()) {
+        if (!v || now >= v.expiresAt) artifactHandoffEntries.delete(k);
+      }
+      const port = await ensureArtifactHandoffServer();
+      const cryptoMod = require("crypto");
+      const id = cryptoMod.randomBytes(6).toString("hex");
+      const token = cryptoMod.randomBytes(24).toString("hex");
+      const ttlRaw = Number(payload && payload.ttlMs ? payload.ttlMs : 15 * 60_000);
+      const ttlMs = Math.max(30_000, Math.min(60 * 60_000, Number.isFinite(ttlRaw) ? ttlRaw : 15 * 60_000));
+      const expiresAt = now + ttlMs;
+      artifactHandoffEntries.set(id, {
+        title: String(payload && payload.title ? payload.title : "JARVIS Artifact").slice(0, 120),
+        html,
+        token,
+        expiresAt,
+      });
+      const host = pickLanIpv4();
+      return {
+        ok: true,
+        url: `http://${host}:${port}/artifact/${id}?token=${token}`,
+        token,
+        expiresAt,
+      };
+    } catch (err) {
+      return { ok: false, error: redactCrashSecrets(err && err.message ? err.message : String(err)) };
+    }
+  });
+  ipcMain.handle("jarvis:neural-tts-synth", async (event, payload = {}) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    const text = String(payload && payload.text ? payload.text : "").trim().slice(0, 1500);
+    if (!text) return { ok: false, error: "Brak tekstu do syntezy." };
+    const voice = String(payload && payload.voice ? payload.voice : "pl-PL-MarekNeural").replace(/[^a-zA-Z0-9_-]/g, "") || "pl-PL-MarekNeural";
+    const rateRaw = Number(payload && payload.ratePct !== undefined ? payload.ratePct : 0);
+    const ratePct = Math.max(-35, Math.min(45, Number.isFinite(rateRaw) ? Math.round(rateRaw) : 0));
+    const rateArg = `${ratePct >= 0 ? "+" : ""}${ratePct}%`;
+    const ramTts = ensureRamRuntimeDir("tts");
+    ramTts.cleanupOlderThan(5 * 60_000);
+    const id = require("crypto").randomBytes(6).toString("hex");
+    const mp3Path = path.join(ramTts.dir, `tts_${id}.mp3`);
+    const wavPath = path.join(ramTts.dir, `tts_${id}.wav`);
+    const edgeCandidates = [
+      path.join(os.homedir(), ".local", "bin", "edge-tts"),
+      "edge-tts",
     ];
-    for (const f of envFiles) {
-      const parsed = parseDotEnvFile(f);
-      if (Object.keys(parsed).length > 0) {
-        filesLoaded.push(f);
-        Object.assign(values, parsed);
+    const runBin = (bin, args, timeoutMs = 12000) => new Promise((resolve) => {
+      const { execFile } = require("child_process");
+      execFile(bin, args, { timeout: timeoutMs }, (err) => resolve(!err));
+    });
+    for (const edgeBin of edgeCandidates) {
+      if (edgeBin.includes(path.sep) && !fs.existsSync(edgeBin)) continue;
+      const ok = await runBin(edgeBin, ["--voice", voice, `--rate=${rateArg}`, "--text", text, "--write-media", mp3Path], 12000);
+      if (ok && fs.existsSync(mp3Path)) {
+        try {
+          const buf = fs.readFileSync(mp3Path);
+          fs.unlinkSync(mp3Path);
+          if (buf.length > 64) {
+            return { ok: true, audioBase64: buf.toString("base64"), mimeType: "audio/mpeg", engine: "Edge Neural PL" };
+          }
+        } catch {
+          try { fs.unlinkSync(mp3Path); } catch { /* ignore */ }
+        }
+      }
+      try { if (fs.existsSync(mp3Path)) fs.unlinkSync(mp3Path); } catch { /* ignore */ }
+    }
+    const espeakOk = await runBin("espeak-ng", ["-v", "pl", "-s", "150", "-w", wavPath, text], 8000);
+    if (espeakOk && fs.existsSync(wavPath)) {
+      try {
+        const buf = fs.readFileSync(wavPath);
+        fs.unlinkSync(wavPath);
+        if (buf.length > 64) {
+          return { ok: true, audioBase64: buf.toString("base64"), mimeType: "audio/wav", engine: "Local eSpeak-NG PL" };
+        }
+      } catch {
+        try { fs.unlinkSync(wavPath); } catch { /* ignore */ }
       }
     }
-    for (const k of ENV_WHITELIST) {
-      if (!values[k] && typeof process.env[k] === "string" && process.env[k].trim()) {
-        values[k] = process.env[k].trim();
-      }
-    }
-    return { ok: true, values, filesLoaded };
+    return { ok: false, error: "Brak dostępnego desktopowego syntezatora Edge Neural / eSpeak-NG." };
   });
   ipcMain.handle("jarvis:read-colab-heartbeat", (event) => {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
@@ -2102,11 +2369,36 @@ function extractDeepLinkFromArgv(argv) {
   return "";
 }
 let pendingDeepLink = extractDeepLinkFromArgv(process.argv);
+let pendingAutoLive =
+  process.argv.includes("--auto-live") ||
+  /^jarvis:\/\/live-autonomous\b/i.test(pendingDeepLink);
+
+function dispatchAutoLive(argvOrLink) {
+  const hasFlag = Array.isArray(argvOrLink)
+    ? argvOrLink.includes("--auto-live") || argvOrLink.some((x) => /^jarvis:\/\/live-autonomous\b/i.test(String(x || "")))
+    : /^jarvis:\/\/live-autonomous\b/i.test(String(argvOrLink || ""));
+  if (!hasFlag) return false;
+  summonWindow();
+  if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isLoading()) {
+    mainWindow.webContents.send("jarvis:open-live-autonomous", {
+      model: "nvidia/nemotron-3-ultra-550b-a55b",
+      provider: "nvidia",
+    });
+    pendingAutoLive = false;
+  } else {
+    pendingAutoLive = true;
+  }
+  return true;
+}
 
 function dispatchDeepLink(rawUrl) {
   const clean = String(rawUrl || "").trim();
   if (!isValidDeepLink(clean)) return;
   pendingDeepLink = clean;
+  if (/^jarvis:\/\/live-autonomous\b/i.test(clean)) {
+    dispatchAutoLive(clean);
+    return;
+  }
   summonWindow();
   if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isLoading()) {
     mainWindow.webContents.send("jarvis:deep-link", clean);
@@ -2130,6 +2422,7 @@ if (!gotLock) {
 } else {
   app.on("second-instance", (_event, argv) => {
     if (isQuittingForUpdate) return;
+    if (dispatchAutoLive(argv)) return;
     const deepLink = extractDeepLinkFromArgv(argv);
     if (deepLink) {
       dispatchDeepLink(deepLink);
@@ -2527,6 +2820,10 @@ if (!gotLock) {
     if (forgeManager) forgeManager.close();
     if (liveManager) liveManager.close();
     try { void require("./browser-operator.cjs").getBrowserOperator().shutdown(); } catch { /* ignore */ }
+    if (globalThis.__jarvisArtifactHandoffServer) {
+      try { globalThis.__jarvisArtifactHandoffServer.close(); } catch { /* ignore */ }
+      globalThis.__jarvisArtifactHandoffServer = null;
+    }
     if (appTray) { try { appTray.destroy(); } catch { /* ignore */ } appTray = null; }
   });
 }

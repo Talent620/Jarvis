@@ -1,26 +1,216 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-17T01:27:40.716Z",
+  "generatedAt": "2026-12-19T00:37:29.136Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "70635b9d0e0b7636329dcbd5069763b72ae8cbd3",
-    "shortCommit": "70635b9",
-    "branch": "feat/jarvis-omni-owner-v3",
+    "commit": "dee1f03d889e5cae18b83974b8c72cedcfcf67b1",
+    "shortCommit": "dee1f03",
+    "branch": "feat/jarvis-sovereign-nexus-v5",
     "dirty": true,
     "changes": [
-      "M portable/omni-service.mjs",
-      " M src/components/MissionControlWorkspace.tsx",
-      " M src/components/PortableProfileCenter.tsx",
+      "M .github/workflows/android-v2.yml",
+      " M .github/workflows/ios.yml",
+      " M .github/workflows/release.yml",
+      " M android/app/src/main/java/net/serwer256/jarvis/JarvisAccessibilityService.java",
+      " M android/app/src/main/java/net/serwer256/jarvis/SystemActionsPlugin.java",
+      " M electron/aether-companion.cjs",
+      " M electron/browser-operator.cjs",
+      " M electron/colab-auto.cjs",
+      " M electron/desktop-pilot.cjs",
+      " M electron/launch-app.cjs",
+      " M electron/local-live.cjs",
+      " M electron/local-ollama.cjs",
+      " M electron/main.cjs",
+      " M electron/preload.cjs",
+      " M forge/security.mjs",
+      " M live-voice/asr.mjs",
+      " M live-voice/llm.mjs",
+      " M portable/brain/quotaLedger.mjs",
+      " M project-memory/CURRENT_STATE.json",
+      " M project-memory/CURRENT_STATE.md",
+      " M project-memory/reports/build.json",
+      " M project-memory/reports/lint.json",
+      " M project-memory/reports/secret-scan.json",
+      " M project-memory/reports/test.json",
+      " M proxy/lib/auth.js",
+      " M scripts/jarvis-dual-cortex.sh",
+      " M src/App.tsx",
+      " M src/components/LiveOverlay.tsx",
       " M src/components/ShowcaseWorkspace.tsx",
-      " M src/components/WorldBrainWorkspace.tsx",
-      " M src/lib/omni/showcaseEngine.ts",
-      " M tests/omni/freeApiNetwork.test.ts",
-      "?? docs/JARVIS_OMNI_OWNER_V3_REPORT.md",
-      "?? portable/cloud/gdriveBackup.mjs",
-      "?? tests/portable/cloudBackupStaging.test.ts"
+      " M src/generated/knowledge-index.json",
+      " M src/lib/aether/performanceEngine.ts",
+      " M src/lib/aiHelpers.ts",
+      " M src/lib/autocore/catalog.ts",
+      " M src/lib/autocore/discovery.ts",
+      " M src/lib/autopilotStatus.ts",
+      " M src/lib/brain.ts",
+      " M src/lib/capabilityGateway.ts",
+      " M src/lib/colabAutoLauncher.ts",
+      " M src/lib/companionKnowledge.ts",
+      " M src/lib/computerUseShield.ts",
+      " M src/lib/credentialVault.ts",
+      " M src/lib/desktop.ts",
+      " M src/lib/keys.ts",
+      " M src/lib/knowledge.ts",
+      " M src/lib/liveVoicePro.ts",
+      " M src/lib/localToolCommands.ts",
+      " M src/lib/permissions.ts",
+      " M src/lib/providers/anthropic.ts",
+      " M src/lib/providers/gemini.ts",
+      " M src/lib/providers/openai.ts",
+      " M src/lib/providers/registry.ts",
+      " M src/lib/providers/types.ts",
+      " M src/lib/toolSelector.ts",
+      " M src/lib/tools.ts",
+      " M src/lib/transcribe.ts",
+      " M src/lib/unifiedLlmGateway.ts",
+      " M src/lib/voice.ts",
+      " M tests/aether/aetherCoreAndPresence.test.ts",
+      " M tests/autocoreCatalog.test.ts",
+      " M tests/zeroTouchGatewayChaos.test.ts",
+      "?? QA/carbon-runs/20261217-101518/BENCHMARK.md",
+      "?? QA/carbon-runs/20261217-101518/FINAL_REPORT.md",
+      "?? QA/carbon-runs/20261217-101518/FIXES.md",
+      "?? QA/carbon-runs/20261217-101518/INTEGRATIONS.md",
+      "?? QA/carbon-runs/20261217-101518/TEST_MATRIX.csv",
+      "?? QA/carbon-runs/20261217-101518/VOICE_APPROVALS.md",
+      "?? QA/carbon-runs/20261217-101518/evidence/00-environment.json",
+      "?? QA/carbon-runs/20261217-101518/evidence/after-fix-desktop-retest.json",
+      "?? QA/carbon-runs/20261217-101518/evidence/afterfix-t04.png",
+      "?? QA/carbon-runs/20261217-101518/evidence/afterfix2-t04-07-08.json",
+      "?? QA/carbon-runs/20261217-101518/evidence/afterfix2-t04.png",
+      "?? QA/carbon-runs/20261217-101518/evidence/afterfix2-t08.png",
+      "?? QA/carbon-runs/20261217-101518/evidence/benchmark-results.json",
+      "?? QA/carbon-runs/20261217-101518/evidence/fixture-final-state.json",
+      "?? QA/carbon-runs/20261217-101518/evidence/level1-part1.json",
+      "?? QA/carbon-runs/20261217-101518/evidence/level1-results.json",
+      "?? QA/carbon-runs/20261217-101518/evidence/level1-retry-07-09.json",
+      "?? QA/carbon-runs/20261217-101518/evidence/level2-3-retry-11-30.json",
+      "?? QA/carbon-runs/20261217-101518/evidence/level2-results.json",
+      "?? QA/carbon-runs/20261217-101518/evidence/level3-results.json",
+      "?? QA/carbon-runs/20261217-101518/evidence/level4-results.json",
+      "?? QA/carbon-runs/20261217-101518/evidence/level5-results.json",
+      "?? QA/carbon-runs/20261217-101518/evidence/server-events.jsonl",
+      "?? QA/carbon-runs/20261217-101518/evidence/t01-desktop.png",
+      "?? QA/carbon-runs/20261217-101518/evidence/t01-ui-tree.json",
+      "?? QA/carbon-runs/20261217-101518/evidence/t02-hover-ocr.png",
+      "?? QA/carbon-runs/20261217-101518/evidence/t03-after-open-integracje.png",
+      "?? QA/carbon-runs/20261217-101518/evidence/t03-after-return.png",
+      "?? QA/carbon-runs/20261217-101518/evidence/t03-before-click.png",
+      "?? QA/carbon-runs/20261217-101518/evidence/t04-featherpad-polish.png",
+      "?? QA/carbon-runs/20261217-101518/evidence/t05-multiline.png",
+      "?? QA/carbon-runs/20261217-101518/evidence/t06-copy-paste.png",
+      "?? QA/carbon-runs/20261217-101518/evidence/t07-after-save.png",
+      "?? QA/carbon-runs/20261217-101518/evidence/t07-retry-after-save.png",
+      "?? QA/carbon-runs/20261217-101518/evidence/t08-retry-switch.png",
+      "?? QA/carbon-runs/20261217-101518/evidence/t09-drag-and-resize.png",
+      "?? QA/carbon-runs/20261217-101518/evidence/t09-retry-after-move.png",
+      "?? QA/carbon-runs/20261217-101518/evidence/t09-retry-drag.png",
+      "?? QA/carbon-runs/20261217-101518/evidence/t10-scale-full.png",
+      "?? QA/carbon-runs/20261217-101518/evidence/t10-scale-small.png",
+      "?? QA/carbon-runs/20261217-101518/evidence/t11-browser-op-pre-fix.json",
+      "?? QA/carbon-runs/20261217-101518/evidence/t11-official-nodejs.png",
+      "?? QA/carbon-runs/20261217-101518/evidence/t11-retry-official.png",
+      "?? QA/carbon-runs/20261217-101518/evidence/t16-returns-scrolled.png",
+      "?? QA/carbon-runs/20261217-101518/evidence/t17-tabs-3-left.png",
+      "?? QA/carbon-runs/20261217-101518/evidence/t19-login-gate.png",
+      "?? QA/carbon-runs/20261217-101518/evidence/t21-comment-draft.png",
+      "?? QA/carbon-runs/20261217-101518/evidence/t22-comment-published.png",
+      "?? QA/carbon-runs/20261217-101518/evidence/t24-voice-consent-pre-fix.json",
+      "?? QA/carbon-runs/20261217-101518/evidence/t26-reply-draft.png",
+      "?? QA/carbon-runs/20261217-101518/evidence/t27-form-filled-no-submit.png",
+      "?? QA/carbon-runs/20261217-101518/evidence/t30-post-published.png",
+      "?? QA/carbon-runs/20261217-101518/evidence/t35-integrations-inventory.json",
+      "?? QA/carbon-runs/20261217-101518/evidence/t41-report.md",
+      "?? QA/carbon-runs/20261217-101518/evidence/t43-browser-summary.png",
+      "?? QA/carbon-runs/20261217-101518/evidence/t44-multi-source-form.png",
+      "?? QA/carbon-runs/20261217-101518/evidence/t47-checklist.json",
+      "?? QA/carbon-runs/20261217-101518/evidence/t48-dynamic-dom-after.png",
+      "?? QA/carbon-runs/20261217-101518/evidence/t50-complete-draft.png",
+      "?? QA/carbon-runs/20261217-101518/evidence/t50-final-mission-report.md",
+      "?? QA/carbon-runs/20261217-101518/evidence/worktree-commit-stat.txt",
+      "?? QA/carbon-runs/20261217-101518/evidence/worktree-fixes.patch",
+      "?? electron/main-env-vault.cjs",
+      "?? project-memory/events/20261217T213337623Z-antigravity-jarvis7-ultimate-phase0-to-5.json",
+      "?? skills/3d-printing/filament-profile-tune/SKILL.md",
+      "?? skills/3d-printing/filament-profile-tune/manifest.json",
+      "?? skills/3d-printing/gcode-risk-inspect/SKILL.md",
+      "?? skills/3d-printing/gcode-risk-inspect/manifest.json",
+      "?? skills/3d-printing/watertight-stl-check/SKILL.md",
+      "?? skills/3d-printing/watertight-stl-check/manifest.json",
+      "?? skills/automation/dag-branch-planner/SKILL.md",
+      "?? skills/automation/dag-branch-planner/manifest.json",
+      "?? skills/automation/nightly-backup-verify/SKILL.md",
+      "?? skills/automation/nightly-backup-verify/manifest.json",
+      "?? skills/automation/webhook-idempotency-check/SKILL.md",
+      "?? skills/automation/webhook-idempotency-check/manifest.json",
+      "?? skills/browser/console-network-audit/SKILL.md",
+      "?? skills/browser/console-network-audit/manifest.json",
+      "?? skills/browser/dom-a11y-extractor/SKILL.md",
+      "?? skills/browser/dom-a11y-extractor/manifest.json",
+      "?? skills/browser/form-prefill-dryrun/SKILL.md",
+      "?? skills/browser/form-prefill-dryrun/manifest.json",
+      "?? skills/business/pricing-tier-architect/SKILL.md",
+      "?? skills/business/pricing-tier-architect/manifest.json",
+      "?? skills/business/sales-followup-cadence/SKILL.md",
+      "?? skills/business/sales-followup-cadence/manifest.json",
+      "?? skills/business/unit-economics-check/SKILL.md",
+      "?? skills/business/unit-economics-check/manifest.json",
+      "?? skills/coding/bundle-perf-trim/SKILL.md",
+      "?? skills/coding/bundle-perf-trim/manifest.json",
+      "?? skills/coding/refactor-diff-minimal/SKILL.md",
+      "?? skills/coding/refactor-diff-minimal/manifest.json",
+      "?? skills/coding/vitest-flake-hunter/SKILL.md",
+      "?? skills/coding/vitest-flake-hunter/manifest.json",
+      "?? skills/documents/csv-schema-validator/SKILL.md",
+      "?? skills/documents/csv-schema-validator/manifest.json",
+      "?? skills/documents/executive-brief-distill/SKILL.md",
+      "?? skills/documents/executive-brief-distill/manifest.json",
+      "?? skills/documents/markdown-spec-builder/SKILL.md",
+      "?? skills/documents/markdown-spec-builder/manifest.json",
+      "?? skills/electronics/i2c-spi-debug-plan/SKILL.md",
+      "?? skills/electronics/i2c-spi-debug-plan/manifest.json",
+      "?? skills/electronics/pcb-thermal-budget/SKILL.md",
+      "?? skills/electronics/pcb-thermal-budget/manifest.json",
+      "?? skills/electronics/voltage-divider-e24/SKILL.md",
+      "?? skills/electronics/voltage-divider-e24/manifest.json",
+      "?? skills/iot/esp32-deep-sleep-budget/SKILL.md",
+      "?? skills/iot/esp32-deep-sleep-budget/manifest.json",
+      "?? skills/iot/mqtt-topic-taxonomy/SKILL.md",
+      "?? skills/iot/mqtt-topic-taxonomy/manifest.json",
+      "?? skills/iot/watchdog-failsafe-spec/SKILL.md",
+      "?? skills/iot/watchdog-failsafe-spec/manifest.json",
+      "?? skills/linux/network-dns-diagnose/SKILL.md",
+      "?? skills/linux/network-dns-diagnose/manifest.json",
+      "?? skills/linux/systemd-service-triage/SKILL.md",
+      "?? skills/linux/systemd-service-triage/manifest.json",
+      "?? skills/linux/usb-io-latency-guard/SKILL.md",
+      "?? skills/linux/usb-io-latency-guard/manifest.json",
+      "?? skills/multimedia/audio-loudnorm-ffmpeg/SKILL.md",
+      "?? skills/multimedia/audio-loudnorm-ffmpeg/manifest.json",
+      "?? skills/multimedia/image-resize-webp/SKILL.md",
+      "?? skills/multimedia/image-resize-webp/manifest.json",
+      "?? skills/multimedia/screen-clip-compress/SKILL.md",
+      "?? skills/multimedia/screen-clip-compress/manifest.json",
+      "?? skills/research/market-competitor-matrix/SKILL.md",
+      "?? skills/research/market-competitor-matrix/manifest.json",
+      "?? skills/research/source-triangulation/SKILL.md",
+      "?? skills/research/source-triangulation/manifest.json",
+      "?? skills/research/tech-rfc-compare/SKILL.md",
+      "?? skills/research/tech-rfc-compare/manifest.json",
+      "?? skills/security/dependency-risk-triage/SKILL.md",
+      "?? skills/security/dependency-risk-triage/manifest.json",
+      "?? skills/security/prompt-injection-guard/SKILL.md",
+      "?? skills/security/prompt-injection-guard/manifest.json",
+      "?? skills/security/secret-substring-scan/SKILL.md",
+      "?? skills/security/secret-substring-scan/manifest.json",
+      "?? skills/workshop/bom-cost-optimizer/SKILL.md",
+      "?? skills/workshop/bom-cost-optimizer/manifest.json",
+      "?? skills/workshop/multimeter-fault-tree/SKILL.md",
+      "?? skills/workshop/multimeter-fault-tree/manifest.json"
     ],
-    "worktreeFingerprint": "f7f9f3bf0cf39692a1650afe8a61ea55cd9ecfd9829dd7ef2f1ce2729a751e11"
+    "worktreeFingerprint": "6fb4dda5b29e8ad79514e394a184bfab2bdc41c6b79bd12749fcc8ac5ea94ddf"
   },
   "repository": {
     "status": "OK",
@@ -42,23 +232,23 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 482
+      "files": 496
     },
     {
       "dir": "src/lib",
-      "files": 412
+      "files": 433
     },
     {
       "dir": "docs",
-      "files": 224
+      "files": 257
     },
     {
       "dir": "project-memory",
-      "files": 149
+      "files": 150
     },
     {
       "dir": "src/components",
-      "files": 118
+      "files": 128
     },
     {
       "dir": "android",
@@ -66,11 +256,15 @@
     },
     {
       "dir": "scripts",
-      "files": 44
+      "files": 48
     },
     {
       "dir": "electron",
-      "files": 42
+      "files": 43
+    },
+    {
+      "dir": "portable",
+      "files": 30
     },
     {
       "dir": "(root)",
@@ -79,10 +273,6 @@
     {
       "dir": "skills",
       "files": 26
-    },
-    {
-      "dir": "portable",
-      "files": 23
     },
     {
       "dir": "ios",
@@ -117,6 +307,10 @@
       "files": 10
     },
     {
+      "dir": "src/styles",
+      "files": 8
+    },
+    {
       "dir": "tools",
       "files": 8
     },
@@ -142,10 +336,6 @@
     },
     {
       "dir": "src/plugins",
-      "files": 5
-    },
-    {
-      "dir": "src/styles",
       "files": 5
     },
     {
@@ -224,6 +414,8 @@
       "add_shopping_item",
       "add_tally_item",
       "add_task",
+      "aether_point_at",
+      "aether_reality_bridge",
       "agent_team_run",
       "agent_team_status",
       "android_back",
@@ -243,6 +435,7 @@
       "antigravity_k53_run",
       "antigravity_k53_setup",
       "antigravity_k53_status",
+      "assisted_login",
       "audio_switch",
       "autopilot_decide",
       "autopilot_rollback",
@@ -263,6 +456,7 @@
       "clear_tally",
       "client_next_action",
       "colab_stats_and_limits",
+      "companion_curiosity_hub",
       "complete_task",
       "create_campaign_draft",
       "create_content_draft",
@@ -306,6 +500,7 @@
       "desktop_power",
       "desktop_processes",
       "desktop_screen_inspect",
+      "desktop_screenshot",
       "desktop_scroll",
       "desktop_sentinel_start",
       "desktop_sentinel_stop",
@@ -334,6 +529,7 @@
       "finance_summary",
       "financial_calculator",
       "find_leads",
+      "forge_capture_fix",
       "forget_fact",
       "gcal_add",
       "gcal_day",
@@ -399,6 +595,7 @@
       "operator_showcase_demo",
       "operator_smart_guardian",
       "operator_workbench",
+      "owner_autonomy_control",
       "prediction_ledger_status",
       "predictions",
       "prepare_lead_demo",
@@ -424,6 +621,7 @@
       "save_life_promise",
       "save_life_victory",
       "security_status",
+      "self_add_capability",
       "self_check",
       "send_offers_all",
       "send_sms",
@@ -597,108 +795,108 @@
   ],
   "recentCommits": [
     {
-      "hash": "70635b9",
-      "date": "2026-12-17T02:04:36+01:00",
-      "subject": "feat(omni-p8): Live Showcase Mode (4-aktowy Reality Chain), ghostCursorStep i QR Guest Bridge (R4)"
+      "hash": "dee1f03",
+      "date": "2026-12-17T15:11:00+01:00",
+      "subject": "chore(drive): add clean Google Drive exporter for Gemini browser audit"
     },
     {
-      "hash": "dce9704",
-      "date": "2026-12-17T02:02:59+01:00",
-      "subject": "feat(omni-p7): Staged Host Assimilation (FAST START <150ms + Discovery) i Portable Profile Center"
+      "hash": "0bffc28",
+      "date": "2026-12-17T15:05:29+01:00",
+      "subject": "feat(vault,colab): permanent env defaults, 2026 NVIDIA/Cerebras models & headless resilient Colab"
     },
     {
-      "hash": "b05658d",
-      "date": "2026-12-17T02:02:01+01:00",
-      "subject": "feat(omni-p6): Self-Development Engine, przenośne git worktree i Boot Watchdog"
+      "hash": "7c5806e",
+      "date": "2026-12-17T14:05:49+01:00",
+      "subject": "feat(wow): Live Director 5-act showcase, 0ms system commands & QA verification"
     },
     {
-      "hash": "d3bd6a7",
-      "date": "2026-12-17T02:00:07+01:00",
-      "subject": "feat(omni-p5): Owner Access R0-R4 + CaMeL, Universal Operator (PKCE/Polkit) i generator wodoszczelnych obudów STL"
+      "hash": "f3371b6",
+      "date": "2026-12-17T12:55:15+01:00",
+      "subject": "fix(carbon-qa): stabilny BrowserOperator Playwright, UTF-8/wmctrl-lx w desktop-pilot, strict Action-Bound VoiceConsent oraz frazy PL omniReflex"
     },
     {
-      "hash": "c56321d",
-      "date": "2026-12-17T01:55:42+01:00",
-      "subject": "feat(omni-p4): Kalkulatory eksperckie, Human Core, Jarvis Critic, Split-Brain Voice i Voice Consent"
+      "hash": "a96c475",
+      "date": "2026-12-17T12:44:33+01:00",
+      "subject": "feat(ui): JARVIS Adaptive Command Center v3.0 — resizable panels, 7 presets, 6-category nav, 3-pane Split-View, context help & personalization"
     },
     {
-      "hash": "7fc0846",
-      "date": "2026-12-17T01:53:03+01:00",
-      "subject": "feat(omni-p3): World Brain (bi-temporalny graf, Pamięć Blizn, Knowledge Vault FTS5+RRF, serwis RPC i UI)"
+      "hash": "301c63e",
+      "date": "2026-12-17T10:08:19+01:00",
+      "subject": "feat(nexus-v5): AetherLivingAvatar HD portrait, Settings Studio, self-add capabilities, assisted login & companion knowledge"
     },
     {
-      "hash": "ef969e8",
-      "date": "2026-12-17T01:47:35+01:00",
-      "subject": "feat(omni-p2): przenośny sejf AES-256-GCM, Zero-Context Key Ingestion, kapsuła .jvault i sieć darmowych API"
+      "hash": "d7878c7",
+      "date": "2026-12-17T04:47:25+01:00",
+      "subject": "feat(aether): JARVIS AETHER OMNIVERSE 3D engine, Desktop Companion, Firefox bridge & TSG/Reality Bridge"
     },
     {
-      "hash": "6325f31",
-      "date": "2026-12-17T01:44:27+01:00",
-      "subject": "feat(omni-p1): Portable USB Core, jarvis://, PortableProfileLease, Single-Writer SQLite i izolacja hosta"
+      "hash": "97d8300",
+      "date": "2026-12-17T03:54:50+01:00",
+      "subject": "feat(omni-v3.2): Fazy 0-4 — Zero-Cost Router, Forge Live-Patch JSONL, Capability Gap Shadow 5/5 i Obsidian Tactical Studio"
     },
     {
-      "hash": "eb627c4",
-      "date": "2026-12-17T01:15:36+01:00",
-      "subject": "chore(omni-p0): audyt nośnika USB/SQLite, baseline testów, zamrożone kontrakty v3 i lista PROTECTED_KERNEL_PATHS"
+      "hash": "4773211",
+      "date": "2026-12-17T03:04:36+01:00",
+      "subject": "feat(omni): naprawa node:sqlite w Electronie (DatabaseSync) i trwały bootstrap darmowych integracji (0 zł)"
     },
     {
-      "hash": "88725b6",
-      "date": "2026-12-17T00:07:47+01:00",
-      "subject": "feat(iter2-p7): benchmark 107 scenariuszy, regresja wizualna AFTER, audyt bezpieczeństwa i raport odbioru JARVIS 7.0"
+      "hash": "62d6bb4",
+      "date": "2026-12-17T02:27:51+01:00",
+      "subject": "feat(omni-p9): Moduł backupu Google Drive, pełna weryfikacja build/lint/vitest i raport JARVIS Omni-Owner v3.0"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-11T01:16:01.024Z",
-      "commit": "eddd44b25e769566e6fe41c70b3b3d6f1cadaf66",
-      "logPath": "project-memory/reports/logs/secret-scan-20261211T011600Z.log",
+      "finishedAt": "2026-12-19T00:05:48.228Z",
+      "commit": "dee1f03d889e5cae18b83974b8c72cedcfcf67b1",
+      "logPath": "project-memory/reports/logs/secret-scan-20261219T000545Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
-      "status": "STALE",
-      "reason": "raport z commita eddd44b, HEAD to 70635b9 — kod się różni",
+      "status": "PASS",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-11T01:16:38.160Z",
-      "commit": "eddd44b25e769566e6fe41c70b3b3d6f1cadaf66",
-      "logPath": "project-memory/reports/logs/lint-20261211T011601Z.log",
+      "finishedAt": "2026-12-19T00:06:45.845Z",
+      "commit": "dee1f03d889e5cae18b83974b8c72cedcfcf67b1",
+      "logPath": "project-memory/reports/logs/lint-20261219T000548Z.log",
       "summary": {
-        "problems": "✖ 1 problem (0 errors, 1 warning)"
+        "problems": "✖ 2 problems (0 errors, 2 warnings)"
       },
-      "status": "STALE",
-      "reason": "raport z commita eddd44b, HEAD to 70635b9 — kod się różni",
+      "status": "PASS",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-11T01:26:00.543Z",
-      "commit": "eddd44b25e769566e6fe41c70b3b3d6f1cadaf66",
-      "logPath": "project-memory/reports/logs/test-20261211T011753Z.log",
+      "finishedAt": "2026-12-17T21:39:18.719Z",
+      "commit": "dee1f03d889e5cae18b83974b8c72cedcfcf67b1",
+      "logPath": "project-memory/reports/logs/test-20261217T213459Z.log",
       "summary": {
-        "testFiles": "Test Files  444 passed (444)",
-        "tests": "Tests  3841 passed (3841)"
+        "testFiles": "Test Files  491 passed (491)",
+        "tests": "Tests  4465 passed (4465)"
       },
       "status": "STALE",
-      "reason": "raport z commita eddd44b, HEAD to 70635b9 — kod się różni",
+      "reason": "kod zmienił się po uruchomieniu (inny odcisk drzewa)",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-11T01:17:46.510Z",
-      "commit": "eddd44b25e769566e6fe41c70b3b3d6f1cadaf66",
-      "logPath": "project-memory/reports/logs/build-20261211T011638Z.log",
+      "finishedAt": "2026-12-17T21:40:25.204Z",
+      "commit": "dee1f03d889e5cae18b83974b8c72cedcfcf67b1",
+      "logPath": "project-memory/reports/logs/build-20261217T213919Z.log",
       "summary": {
-        "built": "built in 22.27s"
+        "built": "built in 17.96s"
       },
       "status": "STALE",
-      "reason": "raport z commita eddd44b, HEAD to 70635b9 — kod się różni",
+      "reason": "kod zmienił się po uruchomieniu (inny odcisk drzewa)",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -717,7 +915,7 @@
     "runSha": "eddd44b25e769566e6fe41c70b3b3d6f1cadaf66",
     "checkedAt": "2026-12-11T01:15:59.721Z",
     "status": "STALE",
-    "reason": "APK zbudowany z eddd44b, nie z HEAD"
+    "reason": "sprawdzenie starsze niż 7 dni"
   },
   "openItems": [
     {
@@ -856,10 +1054,26 @@
     ]
   },
   "events": {
-    "total": 116,
-    "valid": 116,
+    "total": 118,
+    "valid": 118,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261217T213337623Z-antigravity-jarvis7-ultimate-phase0-to-5.json",
+        "timestamp": "2026-12-17T21:33:37.623Z",
+        "agent": "antigravity",
+        "taskId": "jarvis7-ultimate-phase0-to-5",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Eksport 7 czystych plikow i upload na Google Drive do folderu JARVIS_7_ULTIMATE_VERIFIED_2026-12-17."
+      },
+      {
+        "file": "project-memory/events/20261217T012740950Z-antigravity-jarvis-omni-owner-v3.json",
+        "timestamp": "2026-12-17T01:27:40.950Z",
+        "agent": "antigravity",
+        "taskId": "jarvis-omni-owner-v3",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Etap P10: wysłanie i zdalna weryfikacja 4-częściowego backupu na Google Drive właściciela (TEST Z)."
+      },
       {
         "file": "project-memory/events/20261216T230734719Z-antigravity-jarvis7-iter2-p5-p7.json",
         "timestamp": "2026-12-16T23:07:34.719Z",
@@ -923,28 +1137,12 @@
         "taskId": "jarvis-deb-asar-startup-fix-v633",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Wydac v6.3.3-deb-startup-fix i zweryfikowac start /opt/JARVIS/jarvis-ai-assistant na Ubuntu."
-      },
-      {
-        "file": "project-memory/events/20261210T190001598Z-antigravity-jarvis-total-desktop-control-v632.json",
-        "timestamp": "2026-12-10T19:00:01.598Z",
-        "agent": "antigravity",
-        "taskId": "jarvis-total-desktop-control-v632",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Weryfikacja na zywym GNOME Wayland/X11 i wielu monitorach (NEEDS_LIVE_HARDWARE), relog po aktualizacji mostka."
-      },
-      {
-        "file": "project-memory/events/20261209T180956245Z-antigravity-jarvis-full-unlock-showcase-v631.json",
-        "timestamp": "2026-12-09T18:09:56.245Z",
-        "agent": "antigravity",
-        "taskId": "jarvis-full-unlock-showcase-v631",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Scalenie PR do main i odswiezenie wydan Ubuntu/Android v6.3.0-autonomous-operator + latest."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261216T230734719Z-antigravity-jarvis7-iter2-p5-p7.json",
-    "text": "Opcjonalne podlaczenie fizycznego brokera MQTT/ESP32 i portu USB Anycubic Chiron oraz testy glosowe live z mikrofonem Jabra."
+    "from": "project-memory/events/20261217T213337623Z-antigravity-jarvis7-ultimate-phase0-to-5.json",
+    "text": "Eksport 7 czystych plikow i upload na Google Drive do folderu JARVIS_7_ULTIMATE_VERIFIED_2026-12-17."
   },
   "decisions": [
     {
@@ -1054,5 +1252,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "ca165c45d7e231e320a02cc285a5996c898e1524a4fbf821c767cf99feb18535"
+  "integrity": "8824cfd6f244da841a0b891d2be4ab5353218dcb595d9e24c900d99a2c235a5a"
 }

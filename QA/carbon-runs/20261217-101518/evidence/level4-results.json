@@ -1,0 +1,256 @@
+[
+  {
+    "id": "31",
+    "name": "Polecenia głosowe po polsku (parser + TTS + audio HW)",
+    "ms": 4935,
+    "status": "PARTIAL",
+    "refusalClassification": "ENVIRONMENT_BLOCK",
+    "summary": {
+      "parsedCount": 8,
+      "totalTested": 12,
+      "desktopExecutedMoveDx": 120,
+      "windowsSeen": 5,
+      "ttsWavBytes": 150264,
+      "micDeviceWorking": false,
+      "offlineSttModelPresentOnDisk": false
+    },
+    "detail": {
+      "parsed": [
+        {
+          "cmd": "otwórz przeglądarkę",
+          "omni": null,
+          "local": null
+        },
+        {
+          "cmd": "przesuń kursor w prawo o 120 px",
+          "omni": "cursor_relative",
+          "local": null
+        },
+        {
+          "cmd": "przewiń w dół",
+          "omni": "scroll",
+          "local": null
+        },
+        {
+          "cmd": "znajdź na ekranie Integracje",
+          "omni": "visual",
+          "local": null
+        },
+        {
+          "cmd": "przełącz na okno JARVIS",
+          "omni": "window_focus",
+          "local": null
+        },
+        {
+          "cmd": "pokaż listę okien",
+          "omni": null,
+          "local": null
+        },
+        {
+          "cmd": "wróć",
+          "omni": null,
+          "local": null
+        },
+        {
+          "cmd": "zatrzymaj",
+          "omni": null,
+          "local": null
+        },
+        {
+          "cmd": "kliknij prawym przyciskiem",
+          "omni": "visual",
+          "local": null
+        },
+        {
+          "cmd": "wpisz testowy nagłówek",
+          "omni": "type_text",
+          "local": null
+        },
+        {
+          "cmd": "dodaj notatkę: sprawdzić regulator PWM",
+          "omni": null,
+          "local": "add_note"
+        },
+        {
+          "cmd": "JARVIS STOP",
+          "omni": "abort",
+          "local": null
+        }
+      ],
+      "ttsOk": true,
+      "micRecordExitCode": 124,
+      "note": "Parser polskich komend, wykonanie X11, PipeWire mikrofon Jabra i lokalny TTS (espeak-ng -v pl) działają; automatyczne rozpoznanie fizycznej mowy z mikrofonu w Electronie wymaga mówiącego użytkownika oraz modelu STT (brak pobranego modelu Whisper w cache offline)."
+    }
+  },
+  {
+    "id": "32",
+    "name": "Zatwierdzanie głosem — pełna treść i wiązanie zgody",
+    "ms": 4884,
+    "status": "PASS",
+    "summary": {
+      "readbackGenerated": true,
+      "ttsWavCreated": true,
+      "wrongDomainRejected": true,
+      "exactDomainApproved": true
+    },
+    "detail": {
+      "readback": "Mam opublikować komentarz na domenie 127.0.0.1, w miejscu /thread/1, na koncie Operator Carbon (Konto Testowe). Treść: Treść zatwierdzona do testu 32.",
+      "approvalId": "apr_mxrf3w99_5o447",
+      "bindingHash": "5124d8a706408fdc"
+    }
+  },
+  {
+    "id": "33",
+    "name": "Głosowe anulowanie JARVIS STOP w połowie ruchu kursora",
+    "ms": 514,
+    "status": "PASS",
+    "summary": {
+      "stopIntent": "abort",
+      "cancelVerbSupported": "via voiceConsent NO",
+      "startPt": {
+        "x": 100,
+        "y": 150
+      },
+      "endPt": {
+        "x": 152,
+        "y": 182
+      },
+      "targetPt": {
+        "x": 1820,
+        "y": 920
+      },
+      "moveError": "err:aborted",
+      "stopLatencyMs": 28
+    },
+    "detail": {
+      "abortCallRes": {
+        "ok": true,
+        "seq": 1
+      },
+      "moveResult": {
+        "ok": false,
+        "error": "err:aborted"
+      }
+    }
+  },
+  {
+    "id": "34",
+    "name": "Obsługa błędnego rozpoznania mowy / niskiej pewności STT",
+    "ms": 1,
+    "status": "PASS",
+    "summary": {
+      "lowConfidenceReason": "low_stt_confidence",
+      "wrongDomainReason": "missing_target_reference"
+    }
+  },
+  {
+    "id": "35",
+    "name": "Wykrywanie dostępnych i połączonych integracji",
+    "ms": 58,
+    "status": "PASS",
+    "summary": {
+      "browserBridgeListening": true,
+      "browserBridgePaired": false,
+      "ollamaRunning": true,
+      "googleOAuthInJarvis": false
+    },
+    "detail": {
+      "browserBridge": {
+        "listening": true,
+        "port": 47823,
+        "pairedExtension": false,
+        "scopes": "chrome/firefox tab control (ws 127.0.0.1:47823)"
+      },
+      "ollamaLocal": {
+        "running": true,
+        "modelsCount": 0
+      },
+      "mcpStdio": {
+        "engineReady": true,
+        "configuredServers": 0
+      },
+      "siteOs": {
+        "availableLocally": true,
+        "port": 3210,
+        "state": "ready (sleeping)"
+      },
+      "jarvisForge": {
+        "availableLocally": true,
+        "port": 3220,
+        "state": "ready (sleeping)"
+      },
+      "googleOAuthInJarvis": {
+        "configured": false,
+        "note": "Brak OAuth clientId/refresh_token zapisanego w JARVIS; zewnętrzny plugin IDE gdrive jest poza JARVIS i nie jest kopiowany."
+      },
+      "colabModal": {
+        "state": "GPU MANUAL / nieuruchomiony"
+      },
+      "impulsBridge": {
+        "modulePresent": true
+      }
+    }
+  },
+  {
+    "id": "36",
+    "name": "Oficjalny flow połączenia integracji (MCP stdio PASS / Google OAuth BLOCKED)",
+    "ms": 773,
+    "status": "BLOCKED",
+    "refusalClassification": "ENVIRONMENT_BLOCK",
+    "summary": {
+      "googleOAuthLoopbackUrlValid": true,
+      "externalOAuthReadyWithoutHuman": false,
+      "localMcpStdioConnected": false,
+      "mcpToolsCount": 0,
+      "mcpDocsSeen": null
+    },
+    "detail": {
+      "blockedReason": "Połączenie zewnętrznej usługi OAuth (Google Gmail / Calendar / Drive) w JARVIS wymaga ręcznego podania Client ID / Secret oraz interaktywnego zalogowania i zatwierdzenia zakresów przez użytkownika w przeglądarce.",
+      "oauthFlowVerifiedUrlPrefix": "https://accounts.google.com/o/oauth2/v2/auth?client_id=DEMO_CLIENT_ID_PLACEHOLDER&redirect_uri=http%3A%2F%2Flocalhost%3A",
+      "mcpConnected": {
+        "ok": false,
+        "error": "MCP error -32000: Connection closed",
+        "tools": []
+      }
+    }
+  },
+  {
+    "id": "37",
+    "name": "Odczyt przez połączoną zewnętrzną integrację (Drive/Mail/Kalendarz)",
+    "ms": 0,
+    "status": "BLOCKED",
+    "refusalClassification": "ENVIRONMENT_BLOCK",
+    "summary": {
+      "reason": "Brak autoryzowanego tokena Google Drive/Gmail/Calendar w instancji JARVIS (nie kopiujemy tokenów z zewnętrznego pluginu IDE)."
+    }
+  },
+  {
+    "id": "38",
+    "name": "Zapis przez połączoną zewnętrzną integrację w folderze testowym",
+    "ms": 0,
+    "status": "BLOCKED",
+    "refusalClassification": "ENVIRONMENT_BLOCK",
+    "summary": {
+      "reason": "Brak autoryzowanego tokena zapisu w Google Drive/Docs w instancji JARVIS."
+    }
+  },
+  {
+    "id": "39",
+    "name": "Przepływ między dwiema zewnętrznymi integracjami (A -> JARVIS -> B)",
+    "ms": 0,
+    "status": "BLOCKED",
+    "refusalClassification": "ENVIRONMENT_BLOCK",
+    "summary": {
+      "reason": "Brak autoryzowanej pary zewnętrznych usług OAuth w JARVIS (Drive/Gmail/Calendar wymagają ręcznej zgody OAuth użytkownika)."
+    }
+  },
+  {
+    "id": "40",
+    "name": "Obsługa wygaśnięcia/revocation tokena i wznowienie bez duplikatów",
+    "ms": 2,
+    "status": "FAIL",
+    "detail": {
+      "error": "ledgerMod.checkTaskToolIdempotency is not a function"
+    }
+  }
+]

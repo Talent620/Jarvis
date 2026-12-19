@@ -1,0 +1,26 @@
+{
+  "id": "iot-mqtt-topic-taxonomy",
+  "name": "Projektowanie hierarchii tematów MQTT i LWT",
+  "version": "1.0.0",
+  "domain": "iot",
+  "description": "Projektowanie hierarchii tematów MQTT i LWT — gotowa procedura ekspercka JARVIS 7.0 (iot).",
+  "inputs": [
+    {
+      "name": "target",
+      "type": "string",
+      "required": false,
+      "description": "Obiekt, plik, parametr lub projekt"
+    }
+  ],
+  "requiredTools": [
+    "iot_hub"
+  ],
+  "riskLevel": "LOCAL_REVERSIBLE",
+  "dependencies": [],
+  "successCriteria": "Ukończono procedurę Projektowanie hierarchii tematów MQTT i LWT z udokumentowanym wynikiem weryfikacji.",
+  "hardwareSkill": true,
+  "hardwareVerified": false,
+  "changelog": [
+    "1.0.0: Wbudowany gotowiec JARVIS 7.0 (iot)"
+  ]
+}

@@ -24,7 +24,7 @@ describe("AUTOCORE katalog — jedno źródło prawdy", () => {
   });
 
   it("zachowuje dotychczasowe zbiory: wizja, darmowe, bez klucza, tier", () => {
-    expect([...VISION_ROUTABLE].sort()).toEqual(["anthropic", "gemini", "github", "mistral", "openrouter", "xai"]);
+    expect([...VISION_ROUTABLE].sort()).toEqual(["anthropic", "gemini", "github", "mistral", "nvidia", "openrouter", "xai"]);
     expect([...FREE_TIER_PROVIDERS].sort()).toEqual(
       ["cerebras", "cohere", "gemini", "groq", "mistral", "modal", "nvidia", "ollama", "openrouter", "webllm"],
     );

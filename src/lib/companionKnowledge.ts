@@ -8,6 +8,7 @@
  *  - skrócony przewodnik możliwości JARVIS-a.
  * 100% ES2019 safe.
  */
+import { WORLD_CLASS_CURIOSITIES, WORLD_CLASS_RIDDLES } from "./knowledgePacks/worldClassCompanionPack";
 
 export type CuriosityCategory =
   | "kosmos"
@@ -498,6 +499,7 @@ export const CURIOSITIES: CuriosityEntry[] = [
     fact: "Długie sesje w słuchawkach przy wysokim poziomie tła męczą słuch nawet bez hałasu ulicznego — dobrze wyregulowana głośność mowy i pięć minut ciszy co półtorej godziny dają ogromną ulgę.",
     followUpQuestion: "Daj znać, gdyby moje tempo głosu albo głośność były za mocne — od razu dostroję!",
   },
+  ...WORLD_CLASS_CURIOSITIES,
 ];
 
 export const COMPANION_RIDDLES: CompanionRiddle[] = [
@@ -597,6 +599,7 @@ export const COMPANION_RIDDLES: CompanionRiddle[] = [
     hint: "Nie na pierwszym!",
     answer: "Na drugim miejscu — właśnie zająłeś jej miejsce.",
   },
+  ...WORLD_CLASS_RIDDLES,
 ];
 
 export const FRIEND_CONVERSATION_PACKS = [

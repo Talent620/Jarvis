@@ -1,0 +1,51 @@
+{
+  "timestamp": "2026-12-17T09:15:30.633Z",
+  "runDir": "/home/ubuntu/Jarvis-latest/QA/carbon-runs/20261217-101518",
+  "sandbox": "/tmp/carbon-sandbox-20261217-101518",
+  "host": "jarvis-kingston",
+  "user": "ubuntu",
+  "os": "Linux jarvis-kingston 7.0.0-44-generic #44~24.04.1-Ubuntu SMP PREEMPT_DYNAMIC Tue Nov 10 20:33:11 UTC 2 x86_64 x86_64 x86_64 GNU/Linux",
+  "node": "v22.23.5",
+  "npm": "10.9.9",
+  "memory": "razem       użyte       wolne    dzielone   buf/cache    dostępne\nPamięć:         7823        3663        1513         556        3428        4160\nWymiana:        3911         198        3713",
+  "disk": "System plików  rozm. użyte dost. %uż. zamont. na\n/dev/sda3       113G   23G   90G  20% /\n/dev/sda3       113G   23G   90G  20% /\ntmpfs           2,0G   39M  2,0G   2% /tmp",
+  "session": {
+    "XDG_SESSION_TYPE": "x11",
+    "DISPLAY": ":0",
+    "xrandr": "Screen 0: minimum 320 x 200, current 1920 x 1080, maximum 16384 x 16384\nVGA-1 connected primary 1920x1080+0+0 (normal left inverted right x axis y axis) 510mm x 287mm\n   1920x1080     60.00*+\n   1680x1050     59.95  \n   1280x1024     75.02    60.02  \n   1440x900      59.89  \n   1360x768      59.95  \n   1280x800      59.81  \n   1152x864      75.00  \n   1280x720      60.00  \n   1024x768      75.03    70.07    60.00  \n   832x624       74.55  \n   800x600       72.19    75.00    60.32    56.25  \n   640x480       75.00    72.81    66.67    59.94  \n   720x400       70.08",
+    "wmctrlWindows": "0x00800006 -1 6292   0    0    1920 1080 jarvis-kingston pcmanfm-desktop0\n0x00600004  0 131045 0    0    1920 1048 jarvis-kingston Computer Specs And Perfor...\n0x01000008 -1 201664 0    1048 1920 32   jarvis-kingston LXQt Panel\n0x0360002c  0 680528 0    60   1920 1018 jarvis-kingston Wdrożenie JARVIS — Mozilla Firefox\n0x03400004  0 703425 4    64   1916 1014 jarvis-kingston JARVIS · AI Assistant"
+  },
+  "audio": {
+    "pactlInfo": "ERR: Command failed: pactl info | grep -E \"Server Name|Default Sink|Default Source\"",
+    "sources": "48\talsa_output.usb-0b0e_Jabra_Link_370_745C4B15CA49011000-00.analog-stereo.monitor\tPipeWire\ts16le 2 k 48000 Hz\tSUSPENDED\n49\talsa_input.usb-0b0e_Jabra_Link_370_745C4B15CA49011000-00.mono-fallback\tPipeWire\ts16le 1 k 16000 Hz\tSUSPENDED\n50\talsa_output.pci-0000_00_1b.0.analog-stereo.monitor\tPipeWire\ts32le 2 k 48000 Hz\tSUSPENDED\n51\talsa_input.pci-0000_00_1b.0.analog-stereo\tPipeWire\ts32le 2 k 48000 Hz\tSUSPENDED",
+    "sinks": "48\talsa_output.usb-0b0e_Jabra_Link_370_745C4B15CA49011000-00.analog-stereo\tPipeWire\ts16le 2 k 48000 Hz\tSUSPENDED\n50\talsa_output.pci-0000_00_1b.0.analog-stereo\tPipeWire\ts32le 2 k 48000 Hz\tSUSPENDED"
+  },
+  "git": {
+    "repo": "/home/ubuntu/Jarvis-latest",
+    "branchAndStatus": "## feat/jarvis-sovereign-nexus-v5",
+    "head": "301c63efce7df98db7f6adb247c8f321824c7eb1",
+    "lastCommits": [
+      "301c63e feat(nexus-v5): AetherLivingAvatar HD portrait, Settings Studio, self-add capabilities, assisted login & companion knowledge",
+      "d7878c7 feat(aether): JARVIS AETHER OMNIVERSE 3D engine, Desktop Companion, Firefox bridge & TSG/Reality Bridge",
+      "97d8300 feat(omni-v3.2): Fazy 0-4 — Zero-Cost Router, Forge Live-Patch JSONL, Capability Gap Shadow 5/5 i Obsidian Tactical Studio",
+      "4773211 feat(omni): naprawa node:sqlite w Electronie (DatabaseSync) i trwały bootstrap darmowych integracji (0 zł)",
+      "62d6bb4 feat(omni-p9): Moduł backupu Google Drive, pełna weryfikacja build/lint/vitest i raport JARVIS Omni-Owner v3.0"
+    ],
+    "tags": [
+      "backup/pre-aether-97d8300",
+      "backup/pre-iteration2-20261216",
+      "backup/pre-jarvis7-20261216",
+      "backup/pre-nexus-d7878c7",
+      "backup/pre-omni-v3-20261217",
+      "v5.4.0-modal-first-autonomy",
+      "v6.3.0-autonomous-operator"
+    ]
+  },
+  "jarvisProcess": "ubuntu    703418  131126  0 10:08 pts/0    00:00:00 node /home/ubuntu/Jarvis-latest/node_modules/.bin/electron . --no-sandbox --disable-gpu\nubuntu    703456  703427 53 10:08 pts/0    00:03:42 /home/ubuntu/Jarvis/node_modules/electron/dist/electron --type=gpu-process --no-sandbox --enable-crash-reporter=ceb86544-6ada-433a-b837-0ca71f96c69a,no_channel --user-data-dir=/home/ubuntu/.config/jarvis-ai-assistant --gpu-preferences=UAAAAAAAAAAgAAAEAAAAAAAAAAAAAAAAAABgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAABAAAAAAAAAAEAAAAAAAAAAIAAAAAAAAAAgAAAAAAAAA --use-gl=angle --use-angle=swiftshader-webgl --shared-files --field-trial-handle=3,i,14318589749658251043,2401287163083472044,262144 --disable-features=SpareRendererForSitePerProcess --variations-seed-version\nubuntu    703463  703425  0 10:08 pts/0    00:00:01 /home/ubuntu/Jarvis/node_modules/electron/dist/electron --type=utility --utility-sub-type=network.mojom.NetworkService --lang=pl --service-sandbox-type=none --no-sandbox --enable-crash-reporter=ceb86544-6ada-433a-b837-0ca71f96c69a,no_channel --user-data-dir=/home/ubuntu/.config/jarvis-ai-assistant --shared-files=v8_context_snapshot_data:100 --field-trial-handle=3,i,14318589749658251043,2401287163083472044,262144 --disable-features=SpareRendererForSitePerProcess --variations-seed-version\nubuntu    703475  703428 21 10:08 pts/0    00:01:30 /home/ubuntu/Jarvis/node_modules/electron/dist/electron --type=renderer --enable-crash-reporter=ceb86544-6ada-433a-b837-0ca71f96c69a,no_channel --user-data-dir=/home/ubuntu/.config/jarvis-ai-assistant --app-path=/home/ubuntu/Jarvis-latest --enable-sandbox --no-sandbox --disable-gpu-compositing --lang=pl --num-raster-threads=2 --enable-main-frame-before-activation --renderer-client-id=4 --time-ticks-at-unix-epoch=-1797433774753024 --launch-time-ticks=64737955042 --shared-files=v8_context_snapshot_data:100 --field-trial-handle=3,i,14318589749658251043,2401287163083472044,262144 --disable-features=SpareRendererForSitePerProcess --variations-seed-version\nubuntu    703615  703425  0 10:08 pts/0    00:00:00 /usr/bin/node --no-warnings /home/ubuntu/Jarvis-latest/portable/omni-service.mjs --root /home/ubuntu/.config/jarvis-ai-assistant/omni-local --host-id f95d9a27df2c19fc\nubuntu    703622  703425  2 10:08 pts/0    00:00:11 /home/ubuntu/Jarvis/node_modules/electron/dist/electron --type=utility --utility-sub-type=audio.mojom.AudioService --lang=pl --service-sandbox-type=none --no-sandbox --enable-crash-reporter=ceb86544-6ada-433a-b837-0ca71f96c69a,no_channel --user-data-dir=/home/ubuntu/.config/jarvis-ai-assistant --shared-files=v8_context_snapshot_data:100 --field-trial-handle=3,i,14318589749658251043,2401287163083472044,262144 --disable-features=SpareRendererForSitePerProcess --variations-seed-version",
+  "browserControlArchitecture": {
+    "browserOperatorProfile": "Własny izolowany profil Electron (partition persist:jarvis-operator w /tmp/jarvis-browser-op-*) — NIE używa profilu prywatnej przeglądarki użytkownika",
+    "browserBridgePort47823": "LISTEN 0      511        127.0.0.1:47823      0.0.0.0:*",
+    "browserBridgePairingTokensFileExists": false,
+    "firefoxPrivateProfileUntouched": true
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "id": "3d-printing-gcode-risk-inspect",
+  "name": "Audyt G-code (temperatury, limity osi, ruchy G28)",
+  "version": "1.0.0",
+  "domain": "3d-printing",
+  "description": "Audyt wygenerowanego pliku G-code pod kątem bezpieczeństwa: temperatur, limitów osi, ruchów G28 i potencjalnych kolizji.",
+  "inputs": [
+    {
+      "name": "target",
+      "type": "string",
+      "required": false,
+      "description": "Obiekt, plik, parametr lub projekt"
+    }
+  ],
+  "requiredTools": [
+    "print3d_manager"
+  ],
+  "riskLevel": "LOCAL_REVERSIBLE",
+  "dependencies": [],
+  "successCriteria": "Plik G-code nie zawiera przekroczeń temperatur, wyjazdów poza pole robocze ani nieautoryzowanych ruchów osi Z podczas druku warstw.",
+  "hardwareSkill": true,
+  "hardwareVerified": false,
+  "changelog": [
+    "1.0.0: Wbudowany gotowiec JARVIS 7.0 (3d-printing)"
+  ]
+}

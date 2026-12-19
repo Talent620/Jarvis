@@ -1366,19 +1366,23 @@ export default function LiveOverlay({
   }, []);
 
   const switchEngine = (which: Engine) => {
-    geminiKeyTriesRef.current = 0;
-    geminiSyncRetryRef.current = false;
-    if (which === "gemini") {
-      nativeFailed.current = false;
-      setUnfilteredLive(false);
-      unfilteredRef.current = false;
-    }
-    // Ręczny wybór silnika w działającej rozmowie = preferencja na kolejne otwarcia (bez nadpisywania gemini na auto).
-    if (stateRef.current !== "error" && stateRef.current !== "closed") {
-      store.setSettings({ liveVoiceEngine: which });
-    }
-    setEngine(which);
-    startEngine(which);
+    const applySwitch = () => {
+      geminiKeyTriesRef.current = 0;
+      geminiSyncRetryRef.current = false;
+      if (which === "gemini") {
+        nativeFailed.current = false;
+        setUnfilteredLive(false);
+        unfilteredRef.current = false;
+      }
+      // Ręczny wybór silnika w działającej rozmowie = preferencja na kolejne otwarcia (bez nadpisywania gemini na auto).
+      if (stateRef.current !== "error" && stateRef.current !== "closed") {
+        store.setSettings({ liveVoiceEngine: which });
+      }
+      setEngine(which);
+      startEngine(which);
+    };
+    const label = which === "gemini" ? (geminiLiveLabel || "Gemini Live") : which === "jarvis-live" ? "JARVIS Live" : "JARVIS Loop";
+    queueOrRunModelSwitch(label, applySwitch);
   };
 
   const toggleMute = () => {
@@ -3012,29 +3016,31 @@ export default function LiveOverlay({
             not_staged: "Cache niegotowy",
             unknown: "Cache niesprawdzony",
           };
-          const handleSwitchQwenProfile = async (targetProfile: "NORMAL" | "DEEP") => {
+          const handleSwitchQwenProfile = (targetProfile: "NORMAL" | "DEEP") => {
             if (gpuSwitchingBusy) return;
-            setGpuSwitchingBusy(true);
-            try {
-              const out = await orchestrateGpuProfileSwitch(
-                targetProfile,
-                {
-                  getCurrentRuntime: () => ({
-                    gpuClass: dualCortex.qwenCortex.gpuClass,
-                    vramGb: dualCortex.qwenCortex.vramGb,
-                    modelId: dualCortex.qwenCortex.modelId,
-                    supportsHotSwap: isColabConfigured(),
-                    supportsProgrammaticGpuSwitch: false,
-                  }),
-                  checkCostGate: () => evaluateDelegationCostAllowance("colab"),
-                  hotSwapSameGpu: isColabConfigured() ? (modelId) => switchColabModelLive(modelId) : undefined,
-                  onNotifyUser: (msg) => toast(msg),
-                },
-              );
-              toast(out.message);
-            } finally {
-              setGpuSwitchingBusy(false);
-            }
+            queueOrRunModelSwitch(`Qwen ${targetProfile}`, async () => {
+              setGpuSwitchingBusy(true);
+              try {
+                const out = await orchestrateGpuProfileSwitch(
+                  targetProfile,
+                  {
+                    getCurrentRuntime: () => ({
+                      gpuClass: dualCortex.qwenCortex.gpuClass,
+                      vramGb: dualCortex.qwenCortex.vramGb,
+                      modelId: dualCortex.qwenCortex.modelId,
+                      supportsHotSwap: isColabConfigured(),
+                      supportsProgrammaticGpuSwitch: false,
+                    }),
+                    checkCostGate: () => evaluateDelegationCostAllowance("colab"),
+                    hotSwapSameGpu: isColabConfigured() ? (modelId) => switchColabModelLive(modelId) : undefined,
+                    onNotifyUser: (msg) => toast(msg),
+                  },
+                );
+                toast(out.message);
+              } finally {
+                setGpuSwitchingBusy(false);
+              }
+            });
           };
           return (
             <div

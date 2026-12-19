@@ -1,0 +1,26 @@
+{
+  "id": "documents-executive-brief-distill",
+  "name": "Destylacja długiego dokumentu do 1 strony",
+  "version": "1.0.0",
+  "domain": "documents",
+  "description": "Destylacja długiego dokumentu do 1 strony — gotowa procedura ekspercka JARVIS 7.0 (documents).",
+  "inputs": [
+    {
+      "name": "target",
+      "type": "string",
+      "required": false,
+      "description": "Obiekt, plik, parametr lub projekt"
+    }
+  ],
+  "requiredTools": [
+    "workspace_files"
+  ],
+  "riskLevel": "READ",
+  "dependencies": [],
+  "successCriteria": "Ukończono procedurę Destylacja długiego dokumentu do 1 strony z udokumentowanym wynikiem weryfikacji.",
+  "hardwareSkill": false,
+  "hardwareVerified": false,
+  "changelog": [
+    "1.0.0: Wbudowany gotowiec JARVIS 7.0 (documents)"
+  ]
+}

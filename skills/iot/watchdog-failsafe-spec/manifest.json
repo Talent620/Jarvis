@@ -1,0 +1,26 @@
+{
+  "id": "iot-watchdog-failsafe-spec",
+  "name": "Specyfikacja stanów bezpiecznych po utracie łączności",
+  "version": "1.0.0",
+  "domain": "iot",
+  "description": "Specyfikacja stanów bezpiecznych po utracie łączności — gotowa procedura ekspercka JARVIS 7.0 (iot).",
+  "inputs": [
+    {
+      "name": "target",
+      "type": "string",
+      "required": false,
+      "description": "Obiekt, plik, parametr lub projekt"
+    }
+  ],
+  "requiredTools": [
+    "iot_hub"
+  ],
+  "riskLevel": "LOCAL_REVERSIBLE",
+  "dependencies": [],
+  "successCriteria": "Ukończono procedurę Specyfikacja stanów bezpiecznych po utracie łączności z udokumentowanym wynikiem weryfikacji.",
+  "hardwareSkill": true,
+  "hardwareVerified": false,
+  "changelog": [
+    "1.0.0: Wbudowany gotowiec JARVIS 7.0 (iot)"
+  ]
+}

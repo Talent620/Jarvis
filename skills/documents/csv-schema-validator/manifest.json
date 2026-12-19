@@ -1,0 +1,26 @@
+{
+  "id": "documents-csv-schema-validator",
+  "name": "Walidacja i czyszczenie plików CSV/TSV",
+  "version": "1.0.0",
+  "domain": "documents",
+  "description": "Walidacja i czyszczenie plików CSV/TSV — gotowa procedura ekspercka JARVIS 7.0 (documents).",
+  "inputs": [
+    {
+      "name": "target",
+      "type": "string",
+      "required": false,
+      "description": "Obiekt, plik, parametr lub projekt"
+    }
+  ],
+  "requiredTools": [
+    "workspace_files"
+  ],
+  "riskLevel": "READ",
+  "dependencies": [],
+  "successCriteria": "Ukończono procedurę Walidacja i czyszczenie plików CSV/TSV z udokumentowanym wynikiem weryfikacji.",
+  "hardwareSkill": false,
+  "hardwareVerified": false,
+  "changelog": [
+    "1.0.0: Wbudowany gotowiec JARVIS 7.0 (documents)"
+  ]
+}

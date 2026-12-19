@@ -17,6 +17,8 @@ import {
 } from "./catalog";
 import { markVerifiedFree, registerNewService } from "./budget";
 import { isDesktop } from "../desktop";
+import { isMainVaultHandle } from "../keys";
+import { isKeyBillingQuarantined, markKeyBillingQuarantine } from "../credentialVault";
 
 const DISC_KEY = "jarvis.autocore.discovered.v1";
 const MIGRATED_KEY = "jarvis.autocore.migrated.v1";
@@ -149,33 +151,73 @@ export function parseModelsPayload(p: ProviderId, data: unknown): { models: Disc
 export async function probeProvider(
   p: ProviderId,
   apiKey: string,
-  opts: { endpoint?: string; proxyUrl?: string; fetchFn?: typeof fetch } = {},
+  opts: { endpoint?: string; proxyUrl?: string; fetchFn?: typeof fetch; forceRetest?: boolean } = {},
 ): Promise<DiscoveryResult> {
   const url = resolveModelsUrl(p, opts.endpoint);
   if (!url) {
     return { provider: p, ok: false, authOk: false, functionalVerified: false, latencyMs: 0, models: [], error: "Brak adresu endpointu." };
   }
+  const cleanKey = apiKey.trim();
+  if (!opts.forceRetest && isKeyBillingQuarantined(p, cleanKey)) {
+    return {
+      provider: p,
+      ok: false,
+      authOk: false,
+      functionalVerified: false,
+      latencyMs: 0,
+      models: [],
+      error: "BILLING_QUARANTINE (402/403 — pominięto do czasu zmiany klucza lub ręcznego re-testu)",
+    };
+  }
   const spec = PROFILES[p].discovery!;
+  const desk = typeof window !== "undefined" ? (window as { jarvisDesktop?: { cloudLlmRequest?: (p: Record<string, unknown>) => Promise<{ ok: boolean; status: number; bodyText?: string; error?: string }> } }).jarvisDesktop : undefined;
+  const useMainVaultBridge = !opts.fetchFn && isDesktop() && isMainVaultHandle(cleanKey) && typeof desk?.cloudLlmRequest === "function";
+
   const proxy = (opts.proxyUrl ?? store.settings.proxyUrl ?? "").trim().replace(/\/+$/, "");
-  const needsProxy = !spec.browserCors && !proxy && typeof window !== "undefined" && !isDesktop();
+  const needsProxy = !useMainVaultBridge && !spec.browserCors && !proxy && typeof window !== "undefined" && !isDesktop();
   if (needsProxy) {
     return {
       provider: p, ok: false, authOk: false, functionalVerified: false, needsProxy: true, latencyMs: 0, models: [],
       error: `${PROVIDERS[p].label} wymaga proxy BFF lub trybu desktop (CORS).`,
     };
   }
-  const target = !spec.browserCors && proxy ? `${proxy}/passthrough?u=${encodeURIComponent(url)}` : url;
-  const headers: Record<string, string> = { ...authHeaders(p, apiKey.trim()), ...(!spec.browserCors && proxy ? appTokenHeader() : {}) };
+  const target = !useMainVaultBridge && !spec.browserCors && proxy ? `${proxy}/passthrough?u=${encodeURIComponent(url)}` : url;
+  const headers: Record<string, string> = useMainVaultBridge
+    ? { ...(spec.auth === "x-api-key" ? { "anthropic-version": "2023-06-01" } : {}) }
+    : { ...authHeaders(p, cleanKey), ...(!spec.browserCors && proxy ? appTokenHeader() : {}) };
   const t0 = Date.now();
   try {
-    const res = opts.fetchFn
-      ? await opts.fetchFn(target, { method: "GET", headers })
-      : await fetchTimeout(target, { method: "GET", headers }, 10_000);
-    const latencyMs = Date.now() - t0;
-    if (!res.ok) {
-      return { provider: p, ok: false, authOk: false, functionalVerified: false, latencyMs, models: [], error: `HTTP ${res.status}` };
+    let ok = false;
+    let status = 0;
+    let data: unknown = null;
+    if (useMainVaultBridge && desk?.cloudLlmRequest) {
+      const bridgeRes = await desk.cloudLlmRequest({
+        url: target,
+        method: "GET",
+        headers,
+        vaultHandle: cleanKey,
+        timeoutMs: 10_000,
+      });
+      status = Number(bridgeRes.status || 0);
+      ok = Boolean(bridgeRes.ok);
+      if (bridgeRes.bodyText) {
+        try { data = JSON.parse(bridgeRes.bodyText); } catch { data = null; }
+      }
+    } else {
+      const res = opts.fetchFn
+        ? await opts.fetchFn(target, { method: "GET", headers })
+        : await fetchTimeout(target, { method: "GET", headers }, 10_000);
+      status = res.status;
+      ok = res.ok;
+      if (ok) data = await res.json().catch(() => null);
     }
-    const data = await res.json().catch(() => null);
+    const latencyMs = Date.now() - t0;
+    if (!ok) {
+      if (status === 402 || status === 403) {
+        markKeyBillingQuarantine(p, cleanKey, status, `HTTP ${status} (${p} discovery)`);
+      }
+      return { provider: p, ok: false, authOk: false, functionalVerified: false, latencyMs, models: [], error: `HTTP ${status}` };
+    }
     const { models, verifiedFreeIds } = parseModelsPayload(p, data);
     if (verifiedFreeIds.length) markVerifiedFree(p, verifiedFreeIds);
     D()[p] = { at: Date.now(), models };

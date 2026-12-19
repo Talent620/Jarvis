@@ -165,6 +165,23 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   ghostStatus: () => ipcRenderer.invoke("jarvis:ghost-status"),
   desktopDiagnose: () => ipcRenderer.invoke("jarvis:desktop-diagnose"),
   readEnvConfig: () => ipcRenderer.invoke("jarvis:read-env-config"),
+  scrubLeakedKeys: (keys) => ipcRenderer.invoke("jarvis:scrub-leaked-keys", { keys: keys || {} }),
+  cloudLlmRequest: (payload) => ipcRenderer.invoke("jarvis:cloud-llm-request", payload || {}),
+  cloudLlmStreamStart: (payload) => ipcRenderer.invoke("jarvis:cloud-llm-stream-start", payload || {}),
+  cloudLlmStreamAbort: (streamId) => ipcRenderer.invoke("jarvis:cloud-llm-stream-abort", String(streamId || "")),
+  onCloudLlmStreamEvent: (cb) => {
+    const h = (_e, payload) => cb(payload);
+    ipcRenderer.on("jarvis:cloud-llm-stream-event", h);
+    return () => ipcRenderer.removeListener("jarvis:cloud-llm-stream-event", h);
+  },
+  ramRuntimeInfo: () => ipcRenderer.invoke("jarvis:ram-runtime-info"),
+  neuralTtsSynth: (payload) => ipcRenderer.invoke("jarvis:neural-tts-synth", payload || {}),
+  onOpenLiveAutonomous: (cb) => {
+    const h = (_e, payload) => cb(payload || {});
+    ipcRenderer.on("jarvis:open-live-autonomous", h);
+    return () => ipcRenderer.removeListener("jarvis:open-live-autonomous", h);
+  },
+  artifactHandoffPublish: (payload) => ipcRenderer.invoke("jarvis:artifact-handoff-publish", payload || {}),
   readColabHeartbeat: () => ipcRenderer.invoke("jarvis:read-colab-heartbeat"),
   systemDoctorSweep: () => ipcRenderer.invoke("jarvis:system-doctor-sweep"),
   onOmniAbort: (cb) => {

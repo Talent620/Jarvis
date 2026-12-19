@@ -1,0 +1,26 @@
+{
+  "id": "research-tech-rfc-compare",
+  "name": "Porównanie technologii (koszt, ryzyko, migracja)",
+  "version": "1.0.0",
+  "domain": "research",
+  "description": "Procedura porównania alternatywnych rozwiązań technologicznych pod kątem kosztu wdrożenia, ryzyka projektowego i trudności migracji.",
+  "inputs": [
+    {
+      "name": "target",
+      "type": "string",
+      "required": false,
+      "description": "Obiekt, plik, parametr lub projekt"
+    }
+  ],
+  "requiredTools": [
+    "web_research"
+  ],
+  "riskLevel": "READ",
+  "dependencies": [],
+  "successCriteria": "Każda porównywana technologia ma oszacowany koszt TCO, poziom ryzyka i plan migracji z uzasadnieniem rekomendacji.",
+  "hardwareSkill": false,
+  "hardwareVerified": false,
+  "changelog": [
+    "1.0.0: Wbudowany gotowiec JARVIS 7.0 (research)"
+  ]
+}

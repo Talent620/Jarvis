@@ -1,0 +1,36 @@
+{
+  "browserBridge": {
+    "listening": true,
+    "port": 47823,
+    "pairedExtension": false,
+    "scopes": "chrome/firefox tab control (ws 127.0.0.1:47823)"
+  },
+  "ollamaLocal": {
+    "running": true,
+    "modelsCount": 0
+  },
+  "mcpStdio": {
+    "engineReady": true,
+    "configuredServers": 0
+  },
+  "siteOs": {
+    "availableLocally": true,
+    "port": 3210,
+    "state": "ready (sleeping)"
+  },
+  "jarvisForge": {
+    "availableLocally": true,
+    "port": 3220,
+    "state": "ready (sleeping)"
+  },
+  "googleOAuthInJarvis": {
+    "configured": false,
+    "note": "Brak OAuth clientId/refresh_token zapisanego w JARVIS; zewnętrzny plugin IDE gdrive jest poza JARVIS i nie jest kopiowany."
+  },
+  "colabModal": {
+    "state": "GPU MANUAL / nieuruchomiony"
+  },
+  "impulsBridge": {
+    "modulePresent": true
+  }
+}

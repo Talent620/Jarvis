@@ -42,7 +42,7 @@ const OPERATOR_UI_CHECKED = new Set([
 const CRITICAL_RISKGUARD_TOOLS = new Set([
   "gmail_send", "gmail_reply", "send_test_email", "send_offers_all", "salesos_email", "salesos_flush_emails",
   "send_sms", "text_contact", "make_call", "call_contact",
-  "clear_tally", "desktop_power", "desktop_omni_task", "run_automation",
+  "clear_tally", "desktop_power", "desktop_omni_task", "desktop_command", "desktop_tmux_exec", "desktop_files_write", "desktop_files_manage", "run_automation",
   "system_terminal", "system_git", "system_docker", "system_http_request", "system_files_write", "system_generate_tool", "system_generated_tool",
   "autopilot_run", "autopilot_decide", "autopilot_rollback",
   "antigravity_k53_setup", "antigravity_k53_run", "dual_cortex_execute",
@@ -220,12 +220,13 @@ export function isHardRiskGuardBlocked(tool: string, input: unknown): boolean {
 
 let activeTurnTaint: {
   tainted: boolean;
+  untrustedContext: boolean;
   sources: string[];
   injectionDetected: boolean;
   updatedAt: number;
-} = { tainted: false, sources: [], injectionDetected: false, updatedAt: 0 };
+} = { tainted: false, untrustedContext: false, sources: [], injectionDetected: false, updatedAt: 0 };
 
-/** CaMeL Quarantine: oznacz bieżącą turę jako skażoną odczytem niezaufanych danych (WWW/e-mail/MCP/SMS/UI). */
+/** CaMeL Quarantine: oznacz bieżącą turę jako skażoną odczytem niezaufanych danych (WWW/e-mail/MCP/SMS/UI/OCR). */
 export function markTurnTainted(source: string, injectionDetected = false): void {
   const cleanSrc = String(source || "external").trim() || "external";
   const sources = activeTurnTaint.sources.indexOf(cleanSrc) === -1
@@ -233,15 +234,22 @@ export function markTurnTainted(source: string, injectionDetected = false): void
     : activeTurnTaint.sources;
   activeTurnTaint = {
     tainted: true,
+    untrustedContext: true,
     sources,
     injectionDetected: Boolean(activeTurnTaint.injectionDetected || injectionDetected),
     updatedAt: Date.now(),
   };
 }
 
+/** Alias semantyczny: aktywuje flagę `untrustedContext` w bieżącym kroku/turze. */
+export function markUntrustedContext(source: string, injectionDetected = false): void {
+  markTurnTainted(source, injectionDetected);
+}
+
 /** Zwróć bieżący stan kwarantanny CaMeL (czy tura widziała niezaufane dane). */
 export function getTurnTaintState(): {
   tainted: boolean;
+  untrustedContext: boolean;
   sources: string[];
   injectionDetected: boolean;
   updatedAt: number;
@@ -251,12 +259,12 @@ export function getTurnTaintState(): {
 
 /** Wyczyść kwarantannę po zakończeniu tury / resecie testu. */
 export function clearTurnTaint(): void {
-  activeTurnTaint = { tainted: false, sources: [], injectionDetected: false, updatedAt: 0 };
+  activeTurnTaint = { tainted: false, untrustedContext: false, sources: [], injectionDetected: false, updatedAt: 0 };
 }
 
-/** Pure: czy dane narzędzie jest objęte kwarantanną CaMeL dla aktualnie skażonej tury? */
+/** Pure: czy dane narzędzie jest objęte kwarantanną CaMeL dla aktualnie skażonej tury (`untrustedContext`)? */
 export function isTurnTaintedForTool(tool: string): boolean {
-  if (!activeTurnTaint.tainted) return false;
+  if (!activeTurnTaint.tainted && !activeTurnTaint.untrustedContext) return false;
   const clean = String(tool || "").trim();
   if (!clean) return false;
   if (CRITICAL_RISKGUARD_TOOLS.has(clean)) return true;
@@ -391,6 +399,7 @@ const RISK: Record<string, Risk> = {
   impuls_status: "read", impuls_catalog_manage: "write", impuls_crm_manage: "write",
   impuls_payments_manage: "write", impuls_adbot_control: "write", impuls_share_link: "read", impuls_guardian_run: "write",
   desktop_foveated_inspect: "read",
+  desktop_screenshot: "read",
   desktop_files_list: "read", desktop_files_search: "read", desktop_screen_inspect: "read",
   desktop_context_snapshot: "read", desktop_clipboard_read: "read", desktop_tmux_read: "read",
   desktop_events_status: "read", mission_list: "read", desktop_mcp_catalog: "read",

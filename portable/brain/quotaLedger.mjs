@@ -281,16 +281,19 @@ export function createQuotaLedger(db) {
    * Lekki ping autoryzacyjny (0.00 PLN, bez obciążania limitów rozmów) dla kluczy darmowych dostawców.
    */
   async function probeFreeProviders({ envValues, fetchImpl = fetch, timeoutMs = 4000 } = {}) {
-    const mergedEnv = {
-      ...parseDotEnv(path.join(os.homedir(), ".config", "jarvis", ".env")),
-      ...process.env,
-      ...(envValues || {}),
-    };
+    const isIsolatedVitest = Boolean(process.env.VITEST) && !envValues;
+    const mergedEnv = isIsolatedVitest
+      ? {}
+      : {
+          ...parseDotEnv(path.join(os.homedir(), ".config", "jarvis", ".env")),
+          ...process.env,
+          ...(envValues || {}),
+        };
     const keyMap = {
       gemini: mergedEnv.GEMINI_API_KEY || mergedEnv.GEMINI_API_KEYS?.split(/[\n,;]+/)[0] || "",
       groq: mergedEnv.GROQ_API_KEY || "",
       openrouter: mergedEnv.OPENROUTER_API_KEY || "",
-      nvidia: mergedEnv.NVIDIA_API_KEY || "",
+      nvidia: mergedEnv.NVIDIA_API_KEY || mergedEnv.NVIDIA_API_KEYS?.split(/[\n,;]+/)[0] || "",
       ollama: "__local__",
     };
 

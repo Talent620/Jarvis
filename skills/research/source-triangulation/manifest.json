@@ -1,0 +1,26 @@
+{
+  "id": "research-source-triangulation",
+  "name": "Triangulacja faktów z 3 niezależnych źródeł",
+  "version": "1.0.0",
+  "domain": "research",
+  "description": "Procedura weryfikacji faktów poprzez konfrontację informacji z co najmniej trzech niezależnych źródeł w celu wyeliminacji błędów i uprzedzeń.",
+  "inputs": [
+    {
+      "name": "target",
+      "type": "string",
+      "required": false,
+      "description": "Obiekt, plik, parametr lub projekt"
+    }
+  ],
+  "requiredTools": [
+    "web_research"
+  ],
+  "riskLevel": "READ",
+  "dependencies": [],
+  "successCriteria": "Każdy kluczowy fakt potwierdzony min. trzema źródłami o udokumentowanej niezależności, z odnotowanymi rozbieżnościami.",
+  "hardwareSkill": false,
+  "hardwareVerified": false,
+  "changelog": [
+    "1.0.0: Wbudowany gotowiec JARVIS 7.0 (research)"
+  ]
+}

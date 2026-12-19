@@ -301,7 +301,7 @@ async function streamOpenAICompatible({
 
   try {
     const isOfficialApiHost =
-      /https?:\/\/([^/]+\.)?(groq\.com|openrouter\.ai|cerebras\.ai|generativelanguage\.googleapis\.com|openai\.com|anthropic\.com)(:|\/|$)/i.test(
+      /https?:\/\/([^/]+\.)?(integrate\.api\.nvidia\.com|api\.cohere\.(?:ai|com)|groq\.com|openrouter\.ai|cerebras\.ai|generativelanguage\.googleapis\.com|openai\.com|anthropic\.com)(:|\/|$)/i.test(
         String(url || ""),
       );
     const res = await fetch(url, {
@@ -321,7 +321,7 @@ async function streamOpenAICompatible({
         stream: true,
         temperature: options.temperature ?? 0.35,
         max_tokens: options.num_predict ?? 320,
-        ...(/qwen3/i.test(model || "") ? { chat_template_kwargs: { enable_thinking: false } } : {}),
+        ...(/qwen3|qwen4|nemotron-3/i.test(model || "") ? { chat_template_kwargs: { enable_thinking: false } } : {}),
       }),
       signal: watchdog.signal,
     });
@@ -543,6 +543,8 @@ export async function streamVoiceLlm({
         .filter(Boolean)[0] || "";
     const endpointLower = String(target.endpoint || "").toLowerCase();
     const isOfficialProviderEndpoint =
+      endpointLower.includes("integrate.api.nvidia.com") ||
+      endpointLower.includes("api.cohere.") ||
       endpointLower.includes("groq.com") ||
       endpointLower.includes("openrouter.ai") ||
       endpointLower.includes("cerebras.ai") ||
@@ -550,6 +552,10 @@ export async function streamVoiceLlm({
       endpointLower.includes("openai.com");
     const apiKey =
       target.apiKey ||
+      (endpointLower.includes("integrate.api.nvidia.com")
+        ? pickFirstKey(process.env.NVIDIA_API_KEYS || process.env.NVIDIA_API_KEY)
+        : "") ||
+      (endpointLower.includes("api.cohere.") ? pickFirstKey(process.env.COHERE_API_KEY) : "") ||
       (endpointLower.includes("groq.com") ? pickFirstKey(process.env.GROQ_API_KEY) : "") ||
       (endpointLower.includes("openrouter.ai") ? pickFirstKey(process.env.OPENROUTER_API_KEY) : "") ||
       (endpointLower.includes("cerebras.ai") ? pickFirstKey(process.env.CEREBRAS_API_KEY) : "") ||
@@ -591,8 +597,32 @@ export async function streamVoiceLlm({
       fallbackReason = err instanceof Error ? err.message : String(err);
       const fallbackCandidates = [];
       const allowCloudFallback = !(profile?.onDeviceOnly || profile?.privateMode || profile?.unfiltered);
+      const nvEnv = allowCloudFallback
+        ? String(process.env.NVIDIA_API_KEYS || process.env.NVIDIA_API_KEY || "").split(/[\n,;]+/)[0]?.trim()
+        : "";
+      const cohereEnv = allowCloudFallback ? String(process.env.COHERE_API_KEY || "").split(/[\n,;]+/)[0]?.trim() : "";
       const groqEnv = allowCloudFallback ? String(process.env.GROQ_API_KEY || "").split(/[\n,;]+/)[0]?.trim() : "";
       const orEnv = allowCloudFallback ? String(process.env.OPENROUTER_API_KEY || "").split(/[\n,;]+/)[0]?.trim() : "";
+      if (nvEnv && profile.provider !== "nvidia") {
+        fallbackCandidates.push({
+          ...profile,
+          provider: "nvidia",
+          endpoint: "https://integrate.api.nvidia.com/v1",
+          model: "qwen/qwen4-35b-a3b",
+          apiKey: nvEnv,
+          connectTimeoutMs: 3000,
+        });
+      }
+      if (cohereEnv && profile.provider !== "cohere") {
+        fallbackCandidates.push({
+          ...profile,
+          provider: "cohere",
+          endpoint: "https://api.cohere.ai/compatibility/v1",
+          model: "command-a-03-2025",
+          apiKey: cohereEnv,
+          connectTimeoutMs: 3000,
+        });
+      }
       if (groqEnv && profile.provider !== "groq") {
         fallbackCandidates.push({
           ...profile,

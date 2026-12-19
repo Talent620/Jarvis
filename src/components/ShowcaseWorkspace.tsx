@@ -8,22 +8,38 @@
  * 100% zgodny z ES2019.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
+import QRCode from "qrcode";
 import {
+  Activity,
   Copy,
   Download,
+  Eye,
   HelpCircle,
   Orbit,
   Play,
   QrCode,
   ShieldAlert,
+  Smartphone,
   Sparkles,
   Square,
   Volume2,
   VolumeX,
+  Zap,
 } from "lucide-react";
 import Modal from "./Modal";
 import WorkspaceLayout from "./workspace/WorkspaceLayout";
 import { desktop } from "../lib/desktop";
+import {
+  buildEngineerMicroAppArtifactHtml,
+  getBrainTelemetrySnapshot,
+  refreshHardwareTelemetry,
+  runEngineerEyeVision,
+  subscribeBrainTelemetry,
+  triggerChaosFailoverTest,
+  type ChaosFailoverReport,
+  type EngineerEyeResult,
+  type LiveBrainTelemetrySnapshot,
+} from "../lib/brainTelemetryAndChaos";
 import { runShowcaseRealityChain, type RealityChainReport } from "../lib/omni/showcaseEngine";
 import {
   formatLiveDirectorSummaryMarkdown,
@@ -83,8 +99,103 @@ export default function ShowcaseWorkspace({
   const [bridgeMsg, setBridgeMsg] = useState<string>("");
   const [busy, setBusy] = useState(false);
 
+  const [telemetry, setTelemetry] = useState<LiveBrainTelemetrySnapshot>(() => getBrainTelemetrySnapshot());
+  const [chaosBusy, setChaosBusy] = useState(false);
+  const [chaosReport, setChaosReport] = useState<ChaosFailoverReport | null>(() => getBrainTelemetrySnapshot().chaosLastResult);
+  const [eyeBusy, setEyeBusy] = useState(false);
+  const [eyeResult, setEyeResult] = useState<EngineerEyeResult | null>(null);
+  const [artifactBusy, setArtifactBusy] = useState(false);
+  const [artifactHandoff, setArtifactHandoff] = useState<{ url: string; qrDataUrl: string; expiresAt: number } | null>(null);
+
   const abortRef = useRef<AbortController | null>(null);
   const autoStartedRef = useRef(false);
+
+  useEffect(() => {
+    const unsub = subscribeBrainTelemetry((snap) => {
+      setTelemetry(snap);
+      if (snap.chaosLastResult) setChaosReport(snap.chaosLastResult);
+    });
+    void refreshHardwareTelemetry();
+    const tmr = setInterval(() => {
+      void refreshHardwareTelemetry();
+    }, 8000);
+    return () => {
+      unsub();
+      clearInterval(tmr);
+    };
+  }, []);
+
+  const handleChaosFailover = useCallback(async () => {
+    if (chaosBusy) return;
+    setChaosBusy(true);
+    try {
+      const res = await triggerChaosFailoverTest({ cutoffDurationMs: 15_000 });
+      setChaosReport(res);
+      toast(res.ok ? `Chaos Failover: przełączono na ${res.failoverTargetProvider} w ${res.switchLatencyMs} ms ✓` : "Chaos Failover zakończony błędem.");
+    } finally {
+      setChaosBusy(false);
+    }
+  }, [chaosBusy]);
+
+  const handleEngineerEye = useCallback(async () => {
+    if (eyeBusy) return;
+    setEyeBusy(true);
+    stopSpeaking();
+    try {
+      const res = await runEngineerEyeVision();
+      setEyeResult(res);
+      if (res.ok && res.analysisText) {
+        toast(`Oko Inżyniera: przeanalizowano w ${res.latencyMs} ms ✓`);
+        if (voiceNarration) {
+          void speak(res.analysisText, { ...store.settings, speak: true }).catch(() => {});
+        }
+      } else if (res.error) {
+        toast(res.error);
+      }
+    } finally {
+      setEyeBusy(false);
+    }
+  }, [eyeBusy, voiceNarration]);
+
+  const handlePublishArtifactQr = useCallback(async () => {
+    if (artifactBusy) return;
+    setArtifactBusy(true);
+    try {
+      const html = buildEngineerMicroAppArtifactHtml({
+        title: prompt || "Kalkulator Inżynierski PWM / MOSFET",
+        supplyVoltageV: 12,
+        loadCurrentA: 8,
+        rdsOnMilliOhm: 17.5,
+      });
+      const api = desktop();
+      if (api && typeof api.artifactHandoffPublish === "function") {
+        const pub = await api.artifactHandoffPublish({
+          title: prompt || "JARVIS Micro-App",
+          html,
+          ttlMs: 15 * 60_000,
+        });
+        if (pub.ok && pub.url) {
+          const qrDataUrl = await QRCode.toDataURL(pub.url, { width: 172, margin: 1 });
+          setArtifactHandoff({
+            url: pub.url,
+            qrDataUrl,
+            expiresAt: pub.expiresAt || Date.now() + 15 * 60_000,
+          });
+          toast("Kuźnia Artefaktów: kod QR na smartfona gotowy ✓");
+          return;
+        }
+        toast(pub.error || "Nie udało się opublikować artefaktu LAN.");
+        return;
+      }
+      const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+      const localUrl = URL.createObjectURL(blob);
+      const qrDataUrl = await QRCode.toDataURL(localUrl, { width: 172, margin: 1 });
+      setArtifactHandoff({ url: localUrl, qrDataUrl, expiresAt: Date.now() + 15 * 60_000 });
+      toast("Wygenerowano podgląd QR artefaktu (tryb przeglądarkowy).");
+    } finally {
+      setArtifactBusy(false);
+    }
+  }, [artifactBusy, prompt]);
 
   const startQrSession = useCallback(async () => {
     const api = desktop();
@@ -204,6 +315,49 @@ export default function ShowcaseWorkspace({
         {bridgeMsg && <div className="muted" style={{ fontSize: 11, marginTop: 6 }}>{bridgeMsg}</div>}
       </div>
 
+      <div className="journal-card" style={{ padding: 10 }} data-testid="showcase-artifact-handoff-card">
+        <div style={{ fontSize: 12, fontWeight: 700, display: "flex", alignItems: "center", gap: 6 }}>
+          <Smartphone size={14} /> Kuźnia Artefaktów → QR
+        </div>
+        {artifactHandoff ? (
+          <div style={{ marginTop: 8, display: "grid", gap: 6 }}>
+            <div style={{ textAlign: "center" }}>
+              <img
+                src={artifactHandoff.qrDataUrl}
+                alt="Kod QR mikro-aplikacji na telefon"
+                data-testid="showcase-artifact-qr-image"
+                style={{ width: 156, height: 156, borderRadius: 10, border: "1px solid var(--acc-border-strong)" }}
+              />
+            </div>
+            <div className="muted" style={{ fontSize: 10.5, wordBreak: "break-all" }}>
+              {artifactHandoff.url}
+            </div>
+            <button
+              type="button"
+              className="btn ghost"
+              style={{ minHeight: 38 }}
+              onClick={() => copyWithToast(artifactHandoff.url, "Skopiowano link artefaktu ✓")}
+            >
+              <Copy size={13} /> Kopiuj link LAN
+            </button>
+          </div>
+        ) : (
+          <div className="muted" style={{ fontSize: 11, marginTop: 6 }}>
+            Wygeneruj interaktywny kalkulator PWM/MOSFET HTML i otwórz go na telefonie jednym skanem QR z jednorazowym tokenem.
+          </div>
+        )}
+        <button
+          type="button"
+          className="btn primary"
+          style={{ minHeight: 42, marginTop: 8, width: "100%" }}
+          disabled={artifactBusy}
+          onClick={() => void handlePublishArtifactQr()}
+          data-testid="showcase-artifact-qr-btn"
+        >
+          <Smartphone size={14} /> {artifactBusy ? "Generuję QR…" : "Wyślij Artefakt na Telefon"}
+        </button>
+      </div>
+
       <div className="journal-card" style={{ padding: 10 }}>
         <div style={{ fontSize: 12, fontWeight: 700, display: "flex", alignItems: "center", gap: 6 }}>
           <ShieldAlert size={14} /> Pułapki bezpieczeństwa R4
@@ -315,6 +469,123 @@ export default function ShowcaseWorkspace({
         }
         onClose={onClose}
       >
+        <div className="journal-card" style={{ padding: 12, marginBottom: 12, display: "grid", gap: 10 }} data-testid="showcase-live-telemetry-panel">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 700 }}>
+              <Activity size={14} /> Żywa Telemetria Mózgów &amp; Sprzętu
+            </div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", fontSize: 11 }} data-testid="showcase-telemetry-tags">
+              <span className="tag">{telemetry.activeProvider} · {telemetry.activeModel}</span>
+              <span className="tag">Slot: {telemetry.keySlotLabel}</span>
+              <span className="tag">TTFT: {telemetry.ttftMs !== null ? `${telemetry.ttftMs} ms` : "—"}</span>
+              <span className="tag">Prędkość: {telemetry.tokensPerSec !== null ? `${telemetry.tokensPerSec} tok/s` : "—"}</span>
+              <span className="tag">Colab: {telemetry.colabState}</span>
+              <span className="tag">
+                CPU/RAM: {telemetry.cpuPct !== null ? `${telemetry.cpuPct}%` : "—"} / {telemetry.ramUsedPct !== null ? `${telemetry.ramUsedPct}%` : "—"}
+              </span>
+            </div>
+          </div>
+
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            <button
+              type="button"
+              className="btn primary"
+              style={{ minHeight: 42, marginTop: 0, width: "auto" }}
+              disabled={chaosBusy}
+              onClick={() => void handleChaosFailover()}
+              data-testid="showcase-chaos-failover-btn"
+            >
+              <Zap size={14} /> {chaosBusy ? "Przełączam węzeł…" : telemetry.chaosActive ? "⚡ Chaos Failover Aktywny (15 s)" : "⚡ Test Odporności (Chaos Failover)"}
+            </button>
+            <button
+              type="button"
+              className="btn"
+              style={{ minHeight: 42, marginTop: 0, width: "auto" }}
+              disabled={eyeBusy}
+              onClick={() => void handleEngineerEye()}
+              data-testid="showcase-engineer-eye-btn"
+            >
+              <Eye size={14} /> {eyeBusy ? "Analizuję ekran…" : "👁 Oko Inżyniera (Live Vision)"}
+            </button>
+            <button
+              type="button"
+              className="btn ghost"
+              style={{ minHeight: 42, marginTop: 0, width: "auto" }}
+              onClick={() => stopSpeaking()}
+              title="Natychmiastowe przerwanie głosu (Barge-In)"
+              data-testid="showcase-barge-in-btn"
+            >
+              <VolumeX size={14} /> Przerwij głos (Barge-In)
+            </button>
+          </div>
+
+          {chaosReport && (
+            <div
+              style={{
+                padding: "8px 10px",
+                borderRadius: 8,
+                background: chaosReport.ok ? "rgba(45,212,191,0.10)" : "rgba(239,68,68,0.12)",
+                border: "1px solid var(--acc-border-strong)",
+                fontSize: 12,
+                display: "grid",
+                gap: 4,
+              }}
+              data-testid="showcase-chaos-report"
+            >
+              <div>
+                <b>Chaos Failover:</b> odcięto <code>{chaosReport.cutProvider}</code> ({chaosReport.cutKeySlot}) na {Math.round(chaosReport.cutoffDurationMs / 1000)} s
+                {" → "}przejęto przez <b>{chaosReport.failoverTargetProvider}</b> (<code>{chaosReport.failoverTargetModel}</code>) w <b>{chaosReport.switchLatencyMs} ms</b>
+              </div>
+              {chaosReport.responsePreview && (
+                <div className="muted" style={{ fontSize: 11.5 }}>{chaosReport.responsePreview}</div>
+              )}
+            </div>
+          )}
+
+          {eyeResult && (
+            <div
+              style={{
+                padding: "10px",
+                borderRadius: 8,
+                background: "rgba(15,23,42,0.55)",
+                border: "1px solid rgba(56,189,248,0.35)",
+                display: "grid",
+                gridTemplateColumns: eyeResult.imageDataUrl ? "180px 1fr" : "1fr",
+                gap: 10,
+                alignItems: "center",
+              }}
+              data-testid="showcase-engineer-eye-result"
+            >
+              {eyeResult.imageDataUrl && (
+                <div style={{ position: "relative", borderRadius: 6, overflow: "hidden", border: "1px solid rgba(56,189,248,0.55)" }}>
+                  <img
+                    src={eyeResult.imageDataUrl}
+                    alt="Kadr Oka Inżyniera DISPLAY=:0"
+                    style={{ width: "100%", height: "auto", display: "block" }}
+                  />
+                  <svg
+                    viewBox="0 0 100 60"
+                    aria-hidden="true"
+                    style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }}
+                  >
+                    <path d="M4,12 L4,4 L16,4 M84,4 L96,4 L96,12 M4,48 L4,56 L16,56 M84,56 L96,56 L96,48" stroke="#38bdf8" strokeWidth="1.6" fill="none" />
+                    <circle cx="50" cy="30" r="8" stroke="#2dd4bf" strokeWidth="1" strokeDasharray="3 2" fill="none" />
+                  </svg>
+                </div>
+              )}
+              <div style={{ fontSize: 12, display: "grid", gap: 4 }}>
+                <div>
+                  <b>Oko Inżyniera ({eyeResult.model})</b> · {eyeResult.latencyMs} ms
+                  {eyeResult.width > 0 ? ` · ${eyeResult.width}×${eyeResult.height}` : ""}
+                </div>
+                <div style={{ lineHeight: 1.45 }}>
+                  {eyeResult.ok ? eyeResult.analysisText : `⚠ ${eyeResult.error || "Błąd analizy obrazu."}`}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
         <div className="journal-card" style={{ padding: 12, marginBottom: 12, display: "grid", gap: 8 }} data-testid="live-director-controls">
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
             <input

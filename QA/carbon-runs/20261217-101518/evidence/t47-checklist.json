@@ -1,0 +1,22 @@
+[
+  {
+    "step": "open_pricing",
+    "ok": true
+  },
+  {
+    "step": "open_terms",
+    "ok": true
+  },
+  {
+    "step": "save_note",
+    "ok": true
+  },
+  {
+    "step": "prepare_comment_draft",
+    "ok": true
+  },
+  {
+    "step": "tidy_tabs",
+    "ok": true
+  }
+]

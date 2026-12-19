@@ -1,0 +1,26 @@
+{
+  "id": "linux-usb-io-latency-guard",
+  "name": "Ochrona I/O USB 3.0 i strojenie tmpfs",
+  "version": "1.0.0",
+  "domain": "linux",
+  "description": "Ochrona I/O USB 3.0 i strojenie tmpfs — gotowa procedura ekspercka JARVIS 7.0 (linux).",
+  "inputs": [
+    {
+      "name": "target",
+      "type": "string",
+      "required": false,
+      "description": "Obiekt, plik, parametr lub projekt"
+    }
+  ],
+  "requiredTools": [
+    "system_doctor"
+  ],
+  "riskLevel": "LOCAL_REVERSIBLE",
+  "dependencies": [],
+  "successCriteria": "Ukończono procedurę Ochrona I/O USB 3.0 i strojenie tmpfs z udokumentowanym wynikiem weryfikacji.",
+  "hardwareSkill": false,
+  "hardwareVerified": false,
+  "changelog": [
+    "1.0.0: Wbudowany gotowiec JARVIS 7.0 (linux)"
+  ]
+}

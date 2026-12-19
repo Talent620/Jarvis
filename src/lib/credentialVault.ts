@@ -12,12 +12,23 @@
  */
 
 import { store } from "./store";
-import { parseKeys, registerEnvKeySource, ZERO_KEY_SENTINEL } from "./keys";
+import { isMainVaultHandle, keyList, parseKeys, registerEnvKeySource, ZERO_KEY_SENTINEL } from "./keys";
+import { registerSecretForRedaction } from "./aiHelpers";
 import { keyFingerprint } from "./autocore/health";
 import { dedupe } from "./resilience";
 import type { ProviderId } from "./providers/types";
 
-export type CredentialStatus = "ACTIVE" | "RATE_LIMITED" | "INVALID_AUTH" | "NO_CREDITS";
+export type CredentialStatus = "ACTIVE" | "RATE_LIMITED" | "INVALID_AUTH" | "NO_CREDITS" | "BILLING_QUARANTINE";
+
+export interface VaultProviderMeta {
+  provider: ProviderId;
+  hasKey: boolean;
+  poolSize: number;
+  maskedHints: string[];
+  keyHashesSha256?: string[];
+  handles: string[];
+  status: string;
+}
 
 export interface CredentialVaultConfig {
   maxDailyBudgetUsd: number;
@@ -67,6 +78,7 @@ const DEFAULT_FREE_RPD_LIMIT = 1500;
 
 let vaultHydrated = false;
 let hydratedEnvKeys: Partial<Record<ProviderId, string[]>> = {};
+let hydratedVaultMeta: Partial<Record<ProviderId, VaultProviderMeta>> = {};
 let envFilesLoaded: string[] = [];
 let cachedConfig: CredentialVaultConfig = {
   maxDailyBudgetUsd: DEFAULT_DAILY_BUDGET_USD,
@@ -186,6 +198,35 @@ function applyMergedEnvMap(merged: Record<string, string | undefined>): Credenti
     if (parsed.length) nextEnvKeys[pid] = parsed;
   }
 
+  const envRawEntries: Array<[ProviderId, string | undefined]> = [
+    ["gemini", merged.GEMINI_API_KEYS],
+    ["gemini", merged.GEMINI_API_KEY],
+    ["nvidia", merged.NVIDIA_API_KEYS],
+    ["nvidia", merged.NVIDIA_API_KEY],
+    ["openrouter", merged.OPENROUTER_API_KEY],
+    ["groq", merged.GROQ_API_KEY],
+    ["cerebras", merged.CEREBRAS_API_KEY],
+    ["anthropic", merged.ANTHROPIC_API_KEY],
+    ["xai", merged.XAI_API_KEY],
+    ["mistral", merged.MISTRAL_API_KEY],
+    ["cohere", merged.COHERE_API_KEY],
+    ["together", merged.TOGETHER_API_KEY],
+    ["github", merged.GITHUB_MODELS_KEY],
+  ];
+  for (const [, rawVal] of envRawEntries) {
+    for (const sec of splitEnvKeysRaw(rawVal)) registerSecretForRedaction(sec);
+  }
+  if (merged.COLAB_REFRESH_TOKEN) registerSecretForRedaction(merged.COLAB_REFRESH_TOKEN);
+  if (merged.COLAB_CLIENT_SECRET) registerSecretForRedaction(merged.COLAB_CLIENT_SECRET);
+
+  // Jeśli `vaultMeta` z bezpiecznego IPC Electrona jest obecne, zachowaj jego uchwyty `__jarvis_main_vault__:*`
+  // zamiast pustej mapy — zero surowych sekretów w Rendererze!
+  for (const [pid, meta] of Object.entries(hydratedVaultMeta) as Array<[ProviderId, VaultProviderMeta | undefined]>) {
+    if (meta?.handles?.length && (!nextEnvKeys[pid] || nextEnvKeys[pid]!.length === 0)) {
+      nextEnvKeys[pid] = [...meta.handles];
+    }
+  }
+
   hydratedEnvKeys = nextEnvKeys;
   vaultHydrated = true;
   registerEnvKeySource(getHydratedEnvKeys);
@@ -229,25 +270,47 @@ export async function hydrateCredentialVault(opts: {
   includeProcessEnv?: boolean;
 } = {}): Promise<CredentialVaultConfig> {
   let ipcValues: Record<string, string | undefined> | undefined;
+  const nextVaultMeta: Partial<Record<ProviderId, VaultProviderMeta>> = {};
   try {
     const desk =
       typeof window !== "undefined"
-        ? (window as { jarvisDesktop?: { readEnvConfig?: () => Promise<{ ok: boolean; values?: Record<string, string>; filesLoaded?: string[] }> } }).jarvisDesktop
+        ? (window as {
+            jarvisDesktop?: {
+              readEnvConfig?: () => Promise<{
+                ok: boolean;
+                values?: Record<string, string>;
+                vaultMeta?: Record<string, VaultProviderMeta>;
+                filesLoaded?: string[];
+              }>;
+            };
+          }).jarvisDesktop
         : undefined;
     if (desk?.readEnvConfig) {
       const res = await desk.readEnvConfig();
-      if (res?.ok && res.values) {
-        ipcValues = res.values;
+      if (res?.ok) {
+        if (res.values) ipcValues = res.values;
+        if (res.vaultMeta && typeof res.vaultMeta === "object") {
+          for (const [pid, meta] of Object.entries(res.vaultMeta)) {
+            if (meta && Array.isArray(meta.handles) && meta.handles.length > 0) {
+              nextVaultMeta[pid as ProviderId] = { ...meta, provider: pid as ProviderId };
+            }
+          }
+        }
         if (Array.isArray(res.filesLoaded)) envFilesLoaded = res.filesLoaded;
       }
     }
   } catch {
     /* ignore */
   }
+  hydratedVaultMeta = nextVaultMeta;
   const merged = buildEnvMap(opts.envOverride, ipcValues, opts.includeProcessEnv !== false);
   const cfg = applyMergedEnvMap(merged);
   ensureGoogleOAuthRefresherRegistered();
   return cfg;
+}
+
+export function getVaultMetaSnapshot(): Partial<Record<ProviderId, VaultProviderMeta>> {
+  return { ...hydratedVaultMeta };
 }
 
 export function getCredentialVaultConfig(): CredentialVaultConfig {
@@ -288,7 +351,7 @@ function getOrCreateKeyState(
     entry.rpdCount = 0;
   }
   entry.rpmTimestamps = entry.rpmTimestamps.filter((ts) => now - ts < 60_000);
-  if (entry.status !== "INVALID_AUTH" && entry.cooldownUntil > 0 && entry.cooldownUntil <= now) {
+  if (entry.status !== "INVALID_AUTH" && entry.status !== "BILLING_QUARANTINE" && entry.cooldownUntil > 0 && entry.cooldownUntil <= now) {
     entry.status = "ACTIVE";
     entry.cooldownUntil = 0;
     entry.lastError = undefined;
@@ -414,6 +477,47 @@ export function markKeyNoCredits(
   st.status = "NO_CREDITS";
   st.cooldownUntil = now + Math.max(60_000, cooldownMs);
   st.lastError = "402 Brak środków / niski limit";
+}
+
+/**
+ * Kwarantanna BILLING_QUARANTINE (HTTP 402 / 403): trzyma klucz wykluczony w sesji aż do zmiany
+ * klucza/odcisku albo jawnego wywołania `retestQuarantinedKey` — nie traci czasu w `discovery.ts`.
+ */
+export function markKeyBillingQuarantine(
+  provider: ProviderId,
+  key: string,
+  statusCode: number = 402,
+  reason?: string,
+  now = Date.now(),
+): void {
+  const clean = String(key || "").trim();
+  if (!clean || clean === "local" || clean === ZERO_KEY_SENTINEL) return;
+  const st = getOrCreateKeyState(provider, clean, isMainVaultHandle(clean) ? "env" : "settings", now);
+  st.status = "BILLING_QUARANTINE";
+  st.cooldownUntil = Number.MAX_SAFE_INTEGER;
+  st.lastError = reason || `HTTP ${statusCode} BILLING_QUARANTINE`;
+}
+
+export function isKeyBillingQuarantined(provider: ProviderId, key: string): boolean {
+  const clean = String(key || "").trim();
+  if (!clean) return false;
+  const st = keyStates.get(stateKey(provider, clean));
+  return st?.status === "BILLING_QUARANTINE";
+}
+
+export function retestQuarantinedKey(provider: ProviderId, key?: string): number {
+  let cleared = 0;
+  for (const st of keyStates.values()) {
+    if (st.provider !== provider) continue;
+    if (key && st.key !== key.trim()) continue;
+    if (st.status === "BILLING_QUARANTINE" || st.status === "NO_CREDITS" || st.status === "INVALID_AUTH") {
+      st.status = "ACTIVE";
+      st.cooldownUntil = 0;
+      st.lastError = undefined;
+      cleared += 1;
+    }
+  }
+  return cleared;
 }
 
 export function markKeyRecovered(provider: ProviderId, key: string): void {
@@ -590,6 +694,7 @@ export async function hydratePermanentOwnerDefaults(): Promise<{
   hydratedProviders: ProviderId[];
   switchedProvider?: ProviderId;
   switchedModel?: string;
+  scrubbedLeakedCount?: number;
 }> {
   const cfg = await hydrateCredentialVault();
   const s = store.settings;
@@ -606,6 +711,58 @@ export async function hydratePermanentOwnerDefaults(): Promise<{
     | "together"
     | "github";
   const curKeys = { ...(s.keys || {}) } as Record<string, string>;
+  let keysChanged = false;
+  let scrubbedLeakedCount = 0;
+
+  // Migracja czyszcząca Zero-Renderer-Leak: usuń z `localStorage` / `store.settings.keys` surowe klucze `.env`
+  // oraz przypadkowo utrwalone uchwyty `__jarvis_main_vault__:*`
+  try {
+    const desk =
+      typeof window !== "undefined"
+        ? (window as {
+            jarvisDesktop?: {
+              scrubLeakedKeys?: (keys: Record<string, string>) => Promise<{
+                ok: boolean;
+                scrubbedCount?: number;
+                cleanedKeys?: Record<string, string>;
+              }>;
+            };
+          }).jarvisDesktop
+        : undefined;
+    if (desk?.scrubLeakedKeys) {
+      const sc = await desk.scrubLeakedKeys(curKeys).catch(() => null);
+      if (sc?.ok && sc.cleanedKeys) {
+        for (const [k, v] of Object.entries(sc.cleanedKeys)) {
+          if (curKeys[k] !== v) {
+            curKeys[k] = v;
+            keysChanged = true;
+          }
+        }
+        scrubbedLeakedCount += Number(sc.scrubbedCount || 0);
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+
+  // Usuń też lokalnie klucze pasujące dokładnie do hydratedEnvKeys (tryb testów/legacy) oraz uchwyty sejfu
+  for (const pid of Object.keys(curKeys)) {
+    const envRawSet = new Set((hydratedEnvKeys[pid as ProviderId] || []).filter((v) => !isMainVaultHandle(v)));
+    const curList = parseKeys(curKeys[pid] || "");
+    const kept = curList.filter((item) => {
+      if (isMainVaultHandle(item) || envRawSet.has(item)) {
+        scrubbedLeakedCount += 1;
+        return false;
+      }
+      return true;
+    });
+    const nextJoined = kept.join("\n");
+    if (nextJoined !== (curKeys[pid] || "")) {
+      curKeys[pid] = nextJoined;
+      keysChanged = true;
+    }
+  }
+
   const providersToMerge: KeyedProvider[] = [
     "gemini",
     "openrouter",
@@ -620,26 +777,12 @@ export async function hydratePermanentOwnerDefaults(): Promise<{
     "github",
   ];
   const hydratedProviders: ProviderId[] = [];
-  let keysChanged = false;
-
   for (let i = 0; i < providersToMerge.length; i++) {
     const pid = providersToMerge[i];
     const envList = hydratedEnvKeys[pid] || [];
-    if (!envList.length) continue;
-    const existing = parseKeys(curKeys[pid] || "");
-    let added = false;
-    for (let j = 0; j < envList.length; j++) {
-      const val = envList[j];
-      if (val && existing.indexOf(val) === -1) {
-        existing.push(val);
-        added = true;
-      }
+    if (envList.length > 0) {
+      hydratedProviders.push(pid);
     }
-    if (added) {
-      curKeys[pid] = existing.join("\n");
-      keysChanged = true;
-    }
-    hydratedProviders.push(pid);
   }
 
   const patch: Partial<typeof store.settings> = {};
@@ -647,14 +790,8 @@ export async function hydratePermanentOwnerDefaults(): Promise<{
   if (cfg.colabQuotaProject && !String(s.colabQuotaProject || "").trim()) {
     patch.colabQuotaProject = cfg.colabQuotaProject;
   }
-  if (cfg.colabRefreshToken && !String(s.colabOAuthRefreshToken || "").trim()) {
-    patch.colabOAuthRefreshToken = cfg.colabRefreshToken;
-  }
   if (cfg.colabClientId && !String(s.colabOAuthClientId || "").trim()) {
     patch.colabOAuthClientId = cfg.colabClientId;
-  }
-  if (cfg.colabClientSecret && !String(s.colabOAuthClientSecret || "").trim()) {
-    patch.colabOAuthClientSecret = cfg.colabClientSecret;
   }
 
   let switchedProvider: ProviderId | undefined;
@@ -662,7 +799,7 @@ export async function hydratePermanentOwnerDefaults(): Promise<{
   const activeProv = s.provider;
   const isLocalActive = activeProv === "ollama" || activeProv === "webllm";
   const isModalActive = activeProv === "modal" && Boolean(String(s.modalUrl || "").trim());
-  const activeKeyCount = activeProv !== "auto" ? parseKeys(curKeys[activeProv] || "").length : 0;
+  const activeKeyCount = activeProv !== "auto" ? keyList(activeProv as ProviderId).length : 0;
 
   if (!isLocalActive && !isModalActive && activeProv !== "auto" && activeKeyCount === 0) {
     const fallbackOrder: Array<{ id: KeyedProvider; model: string }> = [
@@ -679,7 +816,7 @@ export async function hydratePermanentOwnerDefaults(): Promise<{
     ];
     for (let i = 0; i < fallbackOrder.length; i++) {
       const cand = fallbackOrder[i];
-      if (parseKeys(curKeys[cand.id] || "").length > 0) {
+      if (parseKeys(curKeys[cand.id] || "").length > 0 || (hydratedEnvKeys[cand.id] || []).length > 0) {
         patch.provider = cand.id;
         patch.model = cand.model;
         switchedProvider = cand.id;
@@ -692,7 +829,7 @@ export async function hydratePermanentOwnerDefaults(): Promise<{
   if (Object.keys(patch).length > 0) {
     store.setSettings(patch);
   }
-  return { hydratedProviders, switchedProvider, switchedModel };
+  return { hydratedProviders, switchedProvider, switchedModel, scrubbedLeakedCount };
 }
 
 export function resetCredentialVaultForTests(): void {
@@ -700,6 +837,7 @@ export function resetCredentialVaultForTests(): void {
   registerEnvKeySource(null);
   vaultHydrated = false;
   hydratedEnvKeys = {};
+  hydratedVaultMeta = {};
   envFilesLoaded = [];
   cachedConfig = {
     maxDailyBudgetUsd: DEFAULT_DAILY_BUDGET_USD,

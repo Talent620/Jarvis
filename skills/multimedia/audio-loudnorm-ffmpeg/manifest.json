@@ -1,0 +1,26 @@
+{
+  "id": "multimedia-audio-loudnorm-ffmpeg",
+  "name": "Normalizacja głośności nagrań -16 LUFS",
+  "version": "1.0.0",
+  "domain": "multimedia",
+  "description": "Normalizacja głośności nagrań -16 LUFS — gotowa procedura ekspercka JARVIS 7.0 (multimedia).",
+  "inputs": [
+    {
+      "name": "target",
+      "type": "string",
+      "required": false,
+      "description": "Obiekt, plik, parametr lub projekt"
+    }
+  ],
+  "requiredTools": [
+    "multimedia_ffmpeg"
+  ],
+  "riskLevel": "LOCAL_REVERSIBLE",
+  "dependencies": [],
+  "successCriteria": "Ukończono procedurę Normalizacja głośności nagrań -16 LUFS z udokumentowanym wynikiem weryfikacji.",
+  "hardwareSkill": false,
+  "hardwareVerified": false,
+  "changelog": [
+    "1.0.0: Wbudowany gotowiec JARVIS 7.0 (multimedia)"
+  ]
+}

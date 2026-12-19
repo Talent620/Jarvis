@@ -1,0 +1,26 @@
+{
+  "id": "electronics-i2c-spi-debug-plan",
+  "name": "Plan uruchomienia i debugowania szyn I2C/SPI/UART",
+  "version": "1.0.0",
+  "domain": "electronics",
+  "description": "Plan uruchomienia i debugowania szyn I2C/SPI/UART — gotowa procedura ekspercka JARVIS 7.0 (electronics).",
+  "inputs": [
+    {
+      "name": "target",
+      "type": "string",
+      "required": false,
+      "description": "Obiekt, plik, parametr lub projekt"
+    }
+  ],
+  "requiredTools": [
+    "electronic_lab"
+  ],
+  "riskLevel": "LOCAL_REVERSIBLE",
+  "dependencies": [],
+  "successCriteria": "Ukończono procedurę Plan uruchomienia i debugowania szyn I2C/SPI/UART z udokumentowanym wynikiem weryfikacji.",
+  "hardwareSkill": false,
+  "hardwareVerified": false,
+  "changelog": [
+    "1.0.0: Wbudowany gotowiec JARVIS 7.0 (electronics)"
+  ]
+}

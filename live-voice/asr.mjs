@@ -85,8 +85,48 @@ export function pcm16ToWavBuffer(pcmBuffer, sampleRate = 16000) {
 }
 
 let cachedFasterWhisperAvailable = null;
+let cachedCpuHasAvx2 = null;
+let localBinaryBlockedBySigill = false;
+
+export function detectCpuHasAvx2() {
+  if (cachedCpuHasAvx2 !== null) return cachedCpuHasAvx2;
+  try {
+    const cpuinfo = fs.readFileSync("/proc/cpuinfo", "utf8");
+    const m = cpuinfo.match(/^flags\s*:\s*(.+)$/m);
+    const flags = m ? m[1].trim().split(/\s+/) : [];
+    cachedCpuHasAvx2 = flags.includes("avx2");
+  } catch {
+    cachedCpuHasAvx2 = true; // poza Linuksem nie blokujemy prewencyjnie
+  }
+  return cachedCpuHasAvx2;
+}
+
+export function getAsrRamTempDir() {
+  const useShm = fs.existsSync("/dev/shm");
+  const base = path.join(useShm ? "/dev/shm" : os.tmpdir(), "jarvis-runtime");
+  const asrDir = path.join(base, "asr");
+  try {
+    fs.mkdirSync(base, { recursive: true, mode: 0o700 });
+    fs.chmodSync(base, 0o700);
+    fs.mkdirSync(asrDir, { recursive: true, mode: 0o700 });
+    fs.chmodSync(asrDir, 0o700);
+    // Posprzątaj ewentualne stare pliki > 10 minut
+    const now = Date.now();
+    for (const f of fs.readdirSync(asrDir)) {
+      const full = path.join(asrDir, f);
+      try {
+        const st = fs.statSync(full);
+        if (st.isFile() && now - st.mtimeMs > 10 * 60_000) fs.unlinkSync(full);
+      } catch { /* ignore */ }
+    }
+    return { dir: asrDir, inRam: useShm };
+  } catch {
+    return { dir: os.tmpdir(), inRam: false };
+  }
+}
 
 export function probeFasterWhisperAvailable() {
+  if (localBinaryBlockedBySigill) return false;
   if (cachedFasterWhisperAvailable !== null) return cachedFasterWhisperAvailable;
   try {
     execFileSync("python3", ["-c", "import faster_whisper"], {
@@ -100,36 +140,85 @@ export function probeFasterWhisperAvailable() {
   return cachedFasterWhisperAvailable;
 }
 
-function runLocalFasterWhisper(wavPath, { model = "base", language = "pl", initialPrompt = "" }) {
+let persistentWhisperWorker = null;
+function runLocalFasterWhisperPersistent(wavPath, { model = "base", language = "pl", initialPrompt = "" }) {
   return new Promise((resolve, reject) => {
-    const pyCode = [
-      "import json, sys",
-      "from faster_whisper import WhisperModel",
-      "wav_path, model_name, lang, prompt = sys.argv[1:5]",
-      "m = WhisperModel(model_name, device='auto', compute_type='int8')",
-      "segs, info = m.transcribe(wav_path, language=lang, beam_size=1, vad_filter=True, initial_prompt=prompt or None)",
-      "txt = ' '.join(s.text.strip() for s in segs).strip()",
-      "print(json.dumps({'text': txt, 'language': getattr(info, 'language', lang)}))",
-    ].join("\n");
-    const proc = spawn("python3", ["-c", pyCode, wavPath, model, language, initialPrompt], {
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    let out = "";
-    let err = "";
-    proc.stdout.on("data", (d) => { out += d.toString("utf8"); });
-    proc.stderr.on("data", (d) => { err += d.toString("utf8"); });
-    proc.on("error", reject);
-    proc.on("close", (code) => {
-      if (code !== 0) {
-        reject(new Error(`faster-whisper exit ${code}: ${err.slice(0, 200)}`));
-        return;
-      }
-      try {
-        resolve(JSON.parse(out.trim().split(/\r?\n/).pop() || "{}"));
-      } catch (e) {
-        reject(e);
-      }
-    });
+    if (localBinaryBlockedBySigill) {
+      reject(new Error("SIGILL_BLOCKED"));
+      return;
+    }
+    if (!persistentWhisperWorker || persistentWhisperWorker.killed || persistentWhisperWorker.exitCode !== null) {
+      const pyWorkerCode = [
+        "import json, sys",
+        "from faster_whisper import WhisperModel",
+        "models = {}",
+        "for line in sys.stdin:",
+        "    line = line.strip()",
+        "    if not line: continue",
+        "    req = json.loads(line)",
+        "    mname = req.get('model', 'base')",
+        "    if mname not in models:",
+        "        models[mname] = WhisperModel(mname, device='auto', compute_type='int8')",
+        "    segs, info = models[mname].transcribe(req['wav'], language=req.get('lang','pl'), beam_size=1, vad_filter=True, initial_prompt=req.get('prompt') or None)",
+        "    txt = ' '.join(s.text.strip() for s in segs).strip()",
+        "    print(json.dumps({'id': req.get('id'), 'text': txt, 'language': getattr(info, 'language', req.get('lang','pl'))}), flush=True)",
+      ].join("\n");
+      const proc = spawn("python3", ["-u", "-c", pyWorkerCode], {
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+      if (typeof proc.unref === "function") proc.unref();
+      let buf = "";
+      const inflight = new Map();
+      proc.stdout.setEncoding("utf8");
+      proc.stdout.on("data", (chunk) => {
+        buf += chunk;
+        let idx = buf.indexOf("\n");
+        while (idx >= 0) {
+          const line = buf.slice(0, idx).trim();
+          buf = buf.slice(idx + 1);
+          idx = buf.indexOf("\n");
+          if (!line) continue;
+          try {
+            const msg = JSON.parse(line);
+            const cb = inflight.get(msg.id);
+            if (cb) {
+              inflight.delete(msg.id);
+              clearTimeout(cb.timer);
+              cb.res(msg);
+            }
+          } catch { /* ignore */ }
+        }
+      });
+      proc.on("exit", (code, signal) => {
+        if (signal === "SIGILL" || code === 132) {
+          localBinaryBlockedBySigill = true;
+        }
+        for (const [id, cb] of inflight) {
+          clearTimeout(cb.timer);
+          cb.rej(new Error(`faster-whisper worker exit code=${code} signal=${signal}`));
+          inflight.delete(id);
+        }
+        if (persistentWhisperWorker && persistentWhisperWorker.proc === proc) {
+          persistentWhisperWorker = null;
+        }
+      });
+      persistentWhisperWorker = { proc, inflight, seq: 0 };
+    }
+
+    const w = persistentWhisperWorker;
+    const reqId = ++w.seq;
+    const timer = setTimeout(() => {
+      w.inflight.delete(reqId);
+      reject(new Error("faster-whisper timeout"));
+    }, 15_000);
+    w.inflight.set(reqId, { res: resolve, rej: reject, timer });
+    try {
+      w.proc.stdin.write(`${JSON.stringify({ id: reqId, wav: wavPath, model, lang: language, prompt: initialPrompt })}\n`);
+    } catch (e) {
+      w.inflight.delete(reqId);
+      clearTimeout(timer);
+      reject(e);
+    }
   });
 }
 
@@ -220,19 +309,20 @@ export function createAsrEngine(asrConfig = {}, runtimeOpts = {}) {
       }
     }
 
-    // 3. Lokalny faster-whisper (Python)
+    // 3. Lokalny faster-whisper (Python) w RAM-dysku `/dev/shm/jarvis-runtime/asr` + trwały worker bez zimnego ładowania modelu
     if (probeFasterWhisperAvailable()) {
-      const tmpWav = path.join(os.tmpdir(), `jarvis-live-asr-${Date.now()}-${Math.random().toString(16).slice(2)}.wav`);
+      const { dir: ramDir } = getAsrRamTempDir();
+      const tmpWav = path.join(ramDir, `jarvis-live-asr-${Date.now()}-${Math.random().toString(16).slice(2)}.wav`);
       try {
-        fs.writeFileSync(tmpWav, wav);
-        const res = await runLocalFasterWhisper(tmpWav, {
+        fs.writeFileSync(tmpWav, wav, { mode: 0o600 });
+        const res = await runLocalFasterWhisperPersistent(tmpWav, {
           model: asrConfig.local_model || "base",
           language,
           initialPrompt,
         });
         if (res?.text) return finalize(res.text, "faster_whisper_local", performance.now() - t0);
       } catch {
-        /* fallback niżej */
+        /* fallback niżej (np. brak AVX2 / SIGILL -> Groq lub zdalny GPU) */
       } finally {
         try { fs.unlinkSync(tmpWav); } catch { /* ignore */ }
       }

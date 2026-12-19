@@ -2,7 +2,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { askJarvis } from "../src/lib/brain";
 import { PROVIDERS } from "../src/lib/providers/registry";
-import type { ProviderId } from "../src/lib/providers/types";
 import { store } from "../src/lib/store";
 import { fetchWithConnectTimeout } from "../src/lib/http";
 import { resetHealth } from "../src/lib/autocore/health";

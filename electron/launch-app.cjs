@@ -1,5 +1,5 @@
-// Launch without a shell; a spawn event proves only that a process started, not that a window opened.
-const { spawn } = require("child_process");
+// Launch without a shell; verify process survival and X11 window registration after spawn.
+const { execFile, spawn } = require("child_process");
 const path = require("path");
 const fs = require("fs");
 const os = require("os");
@@ -304,13 +304,77 @@ function resolveCandidates(name, opts = {}) {
   return { empty: false, candidates: /^[\w./-]+$/.test(raw) ? [[raw]] : [] };
 }
 
+function checkPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 1) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function checkX11WindowForPidOrName(pid, commandName) {
+  return new Promise((resolve) => {
+    if (process.platform !== "linux" || !process.env.DISPLAY) {
+      resolve({ checked: false, found: false });
+      return;
+    }
+    execFile("wmctrl", ["-lp"], { timeout: 1500 }, (err, stdout) => {
+      if (err) {
+        resolve({ checked: false, found: false });
+        return;
+      }
+      const lines = String(stdout || "").split(/\r?\n/);
+      const base = path.basename(String(commandName || "")).toLowerCase();
+      for (const ln of lines) {
+        if (!ln.trim()) continue;
+        const cols = ln.trim().split(/\s+/);
+        const winPid = Number(cols[2]);
+        const title = cols.slice(4).join(" ").toLowerCase();
+        if ((Number.isInteger(pid) && winPid === pid) || (base.length >= 3 && title.includes(base))) {
+          resolve({ checked: true, found: true, windowTitle: cols.slice(4).join(" ") });
+          return;
+        }
+      }
+      resolve({ checked: true, found: false });
+    });
+  });
+}
+
 function defaultSpawnStarted(command, args) {
   return new Promise((resolve) => {
     let child;
+    let earlyExitCode = null;
+    let earlySignal = null;
+    let earlyExited = false;
     try { child = spawn(command, args, { detached: true, stdio: "ignore" }); }
     catch (err) { resolve({ ok: false, code: err.code || "spawn" }); return; }
     child.once("error", (err) => resolve({ ok: false, code: err.code || "spawn" }));
-    child.once("spawn", () => { child.unref(); resolve({ ok: true, pid: child.pid }); });
+    child.once("exit", (code, signal) => {
+      earlyExited = true;
+      earlyExitCode = code;
+      earlySignal = signal;
+    });
+    child.once("spawn", () => {
+      const pid = child.pid;
+      child.unref();
+      setTimeout(async () => {
+        const isOneShotWrapper = /^(?:xdg-open|gio)$/i.test(path.basename(command));
+        if (earlyExited && (earlySignal || (earlyExitCode !== 0 && !isOneShotWrapper))) {
+          resolve({ ok: false, code: earlySignal ? `signal-${earlySignal}` : `exit-${earlyExitCode}` });
+          return;
+        }
+        const alive = checkPidAlive(pid);
+        const x11 = await checkX11WindowForPidOrName(pid, command);
+        const cleanEarlyExit = earlyExited && earlyExitCode === 0 && !earlySignal;
+        if (!alive && !x11.found && !isOneShotWrapper && !cleanEarlyExit) {
+          resolve({ ok: false, code: "exited-early" });
+          return;
+        }
+        resolve({ ok: true, pid, alive, windowVerified: x11.found, windowTitle: x11.windowTitle || "" });
+      }, 220);
+    });
   });
 }
 
@@ -323,17 +387,25 @@ async function launchLinuxDetailed(name, opts = {}) {
     return { ok: false, status: "FAILED", channel: "desktop-local", error: "err:unknown", detail: `Nieobsługiwana nazwa programu: ${String(name || "").trim()}` };
   }
   const spawner = opts.spawnStarted || defaultSpawnStarted;
+  const customSpawner = Boolean(opts.spawnStarted);
   for (const [command, ...args] of candidates) {
     const result = await spawner(command, args);
     if (result.ok) {
+      const verified = Boolean(result.windowVerified);
       return {
         ok: true,
-        status: "UNVERIFIED",
+        status: customSpawner ? "UNVERIFIED" : verified ? "VERIFIED" : "RUNNING",
+        verified,
         channel: "desktop-local",
         command,
         args,
         pid: result.pid,
-        detail: `Uruchomiono proces ${command} (samo uruchomienie procesu nie gwarantuje jeszcze widocznego okna).`,
+        ...(result.windowTitle ? { windowTitle: result.windowTitle } : {}),
+        detail: verified
+          ? `Uruchomiono ${command} (potwierdzono okno X11: ${result.windowTitle}).`
+          : customSpawner
+            ? `Uruchomiono proces ${command} (samo uruchomienie procesu nie gwarantuje jeszcze widocznego okna).`
+            : `Uruchomiono i potwierdzono żywy proces ${command} (PID ${result.pid}).`,
       };
     }
     if (result.code !== "ENOENT") {

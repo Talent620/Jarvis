@@ -51,13 +51,28 @@ function timingSafeEqualStr(a, b) {
 }
 
 // Token aplikacji niepoprawny?
-// Domyślny (zgodny wstecz): egzekwuje gdy APP_TOKEN ustawiony.
-// Fail-closed (REQUIRE_APP_TOKEN=1): wymaga poprawnego tokenu ZAWSZE.
+// - Spoza loopbacku (LAN/WAN wg cf-connecting-ip, x-forwarded-for, x-real-ip, host) -> ZAWSZE fail-closed (wymaga APP_TOKEN).
+// - Loopback / mocki testowe bez nagłówków sieci -> zgodny wstecz, chyba że ustawiono REQUIRE_APP_TOKEN=1.
 const truthy = (v) => v === "1" || v === "true" || v === true;
-export const appTokenBad = (req, env) => {
-  const failClosed = truthy(env.REQUIRE_APP_TOKEN);
-  if (failClosed && !env.APP_TOKEN) return true;
-  if (!env.APP_TOKEN) return false;
+const isLoopbackIpOrHost = (raw) => {
+  const clean = String(raw || "").trim().toLowerCase().split(",")[0].trim().replace(/^\[|\]$/g, "");
+  if (!clean) return true;
+  const hostOnly = clean.replace(/:\d+$/, "");
+  return hostOnly === "127.0.0.1" || hostOnly === "localhost" || hostOnly === "::1" || hostOnly === "::ffff:127.0.0.1";
+};
+const isRemoteRequest = (req) => {
+  const h = req?.headers;
+  const getH = (k) => (typeof h?.get === "function" ? h.get(k) : h?.[k]) || "";
+  const clientIp = getH("cf-connecting-ip") || getH("x-forwarded-for") || getH("x-real-ip");
+  if (clientIp && !isLoopbackIpOrHost(clientIp)) return true;
+  const hostHdr = getH("host");
+  if (hostHdr && !isLoopbackIpOrHost(hostHdr)) return true;
+  return false;
+};
+export const appTokenBad = (req, env = {}) => {
+  const failClosed = truthy(env?.REQUIRE_APP_TOKEN) || isRemoteRequest(req);
+  if (failClosed && !env?.APP_TOKEN) return true;
+  if (!env?.APP_TOKEN) return false;
   return !timingSafeEqualStr(req.headers.get("x-app-token") || "", env.APP_TOKEN);
 };
 

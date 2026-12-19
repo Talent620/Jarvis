@@ -23,7 +23,7 @@ import {
   isStallOrTimeoutError, isModelMismatchError, isEmptyModelText, humanize, classifyFailoverReason, sanitizeFailReason, PERSONAL_CUES,
 } from "./aiHelpers";
 import { providerShortName } from "./providerNames";
-import { orderedKeys, primaryKey, coolDownKey, ZERO_KEY_SENTINEL } from "./keys";
+import { orderedKeys, primaryKey, coolDownKey, keyList, ZERO_KEY_SENTINEL } from "./keys";
 import { classifyTask, needsDeepThink, isComplex, logRouteDecision, adaptiveConfidenceThreshold, type TaskKind } from "./modelRouter";
 import { classifyCognitionLocal } from "./cognitiveController";
 import { learnFromUserMessage, correctionRulesBlock } from "./cognitiveRuntime";
@@ -50,9 +50,9 @@ import { buildSoulPromptBlock } from "./soulModes";
 import { buildLifeCompassPromptBlock, loadLifeCompass } from "./lifeCompass";
 import { buildSleepMemoryPromptBlock, consolidateOpenLoops, recordCorrectionLesson } from "./sleepCompute";
 import { buildSelfAwarenessPromptBlock } from "./selfManifest";
-import { VISION_ROUTABLE, PROFILE_LIST, taskModelFor, isKeylessProvider, modelHasVisionHeuristic, providerSupportsVision } from "./autocore/catalog";
+import { VISION_ROUTABLE, PROFILES, PROFILE_LIST, taskModelFor, isKeylessProvider, modelHasVisionHeuristic, providerSupportsVision } from "./autocore/catalog";
 import {
-  providerUsable, modelUsable, keyUsable, keyFingerprint, blockReason, reportFailure, reportSuccess, providerCounters,
+  providerUsable, modelUsable, keyUsable, keyFingerprint, blockReason, reportFailure, reportSuccess, providerCounters, statusOf,
 } from "./autocore/health";
 import { budgetFilter, budgetGate, budgetState, recordCall } from "./autocore/budget";
 import { discoveredModelsFor } from "./autocore/discovery";
@@ -61,9 +61,11 @@ import { registerGatewayExecutor } from "./autocore/gateway";
 import { shouldUseFreeReflexToSaveColabCu, getColabLiveSnapshot } from "./colabTelemetry";
 import { getCloudGpuWakePolicy, getModalStatus, isCloudGpuAutoWakeAllowed, startModalWakeInBackground } from "./modalControl";
 import { buildWorkstationKnowledgeBlock, WORKSTATION_ANTI_REFUSAL_RULE } from "./workstationKnowledge";
+import { recordBrainTelemetryMetric } from "./brainTelemetryAndChaos";
 import {
-  getOrderedPoolKeys, markKeyInvalidAuth, markKeyNoCredits, markKeyRateLimited, recordKeyUsageHit, trySilentRefreshOnce,
+  getOrderedPoolKeys, markKeyBillingQuarantine, markKeyInvalidAuth, markKeyNoCredits, markKeyRateLimited, recordKeyUsageHit, trySilentRefreshOnce,
 } from "./credentialVault";
+import type { CompletedToolTurnEntry } from "./providers/electronBridge";
 import { markColabSleepingOnFailure } from "./colabZeroTouchDiscovery";
 import { recordGatewayPaidSpendUsd, verifyPaidBurstPreFlight, type CascadeTier } from "./frontierCascadeRouter";
 import {
@@ -222,7 +224,11 @@ async function invokeProviderSelfHealing(
         onResetStream?.();
         continue;
       }
-      const fallbackDefault = PROVIDERS[provider]?.defaultModel;
+      const profileCfg = PROFILES[provider];
+      const fallbackDefault =
+        isModelMismatchError(msg) && statusOf(err) === 410 && profileCfg?.taskModels?.simple && profileCfg.taskModels.simple !== curModel
+          ? profileCfg.taskModels.simple
+          : PROVIDERS[provider]?.defaultModel;
       const isColabDirect = provider === "modal" && isColabModalEndpoint(store.settings.modalUrl);
       if (
         !retriedDefaultModel &&
@@ -403,17 +409,20 @@ const isKeyless = isKeylessProvider;
 const hasCloudCreds = (id: ProviderId, s = store.settings): boolean => {
   if (id === "ollama" || id === "webllm") return false;
   if (id === "openrouter" && s.zeroKeyCloudEnabled && !s.onDeviceOnly) return true;
-  if (!s.keys[id]?.trim()) return false;
+  const hasAnyKey = Boolean(s.keys[id]?.trim() || keyList(id).length > 0);
+  if (!hasAnyKey) return false;
   if (id === "modal") return hasModalEndpoint(s);
   return true;
 };
 
-function modelFor(p: ProviderId, complex: boolean, vision: boolean): string {
-  if (p === "openrouter" && !store.settings.keys?.openrouter?.trim() && store.settings.zeroKeyCloudEnabled) {
+function modelFor(p: ProviderId, complex: boolean, vision: boolean, voiceMode = false): string {
+  if (p === "openrouter" && !store.settings.keys?.openrouter?.trim() && keyList("openrouter").filter((k) => k !== ZERO_KEY_SENTINEL).length === 0 && store.settings.zeroKeyCloudEnabled) {
     return "meta-llama/llama-3.3-70b-instruct:free";
   }
   const m = TASK_MODELS[p];
-  return vision ? m.vision : complex ? m.complex : m.simple;
+  if (vision) return m.vision;
+  if (voiceMode && !complex) return m.simple;
+  return complex ? m.complex : m.simple;
 }
 
 /** Model Ollamy dla typu zadania: jawny wybór > bez-cenzury (gdy włączone) > nadpisanie per-kind > wykryty lokalny VL > katalog. */
@@ -871,7 +880,14 @@ export function resolveProvider(): { provider: ProviderId; model: string; apiKey
   const s = store.settings;
   const colabFree = isColabModalEndpoint(s.modalUrl);
   if (s.provider === "auto") {
-    let usableKeys: Record<string, string> = hasModalEndpoint(s) ? { ...s.keys } : { ...s.keys, modal: "" };
+    let usableKeys: Record<string, string> = { ...s.keys };
+    for (const p of PROVIDER_LIST) {
+      if (!isKeyless(p.id) && !usableKeys[p.id]?.trim()) {
+        const pool = keyList(p.id);
+        if (pool.length > 0) usableKeys[p.id] = pool[0];
+      }
+    }
+    if (!hasModalEndpoint(s)) usableKeys = { ...usableKeys, modal: "" };
     if (s.zeroKeyCloudEnabled && !s.onDeviceOnly && !usableKeys.openrouter?.trim()) {
       usableKeys = { ...usableKeys, openrouter: "__jarvis_zero_key__" };
     }
@@ -1103,6 +1119,7 @@ async function askModelReply(params: {
     throw new Error(bf.blocked[0]?.reason || "Żaden dostawca AI nie ma wpisanego klucza — ⚙ → AI (Szybki start).");
   }
   let lastErr: unknown;
+  const recordedToolTurns: CompletedToolTurnEntry[] = [];
   for (let i = 0; i < order.length; i++) {
     const { provider, model } = order[i];
     const isBuiltInZeroKey =
@@ -1128,11 +1145,26 @@ async function askModelReply(params: {
       const apiKey = keys[j];
       const t0 = Date.now();
       try {
-        const reply = await invokeProviderSelfHealing(provider, { ...baseCtx, apiKey, model: useModel });
+        const reply = await invokeProviderSelfHealing(provider, {
+          ...baseCtx,
+          apiKey,
+          model: useModel,
+          ...(recordedToolTurns.length > 0 ? { seedToolTurns: [...recordedToolTurns] } : {}),
+          onToolTurnRecorded: (entry) => {
+            recordedToolTurns.push(entry);
+          },
+        });
         const lat = Date.now() - t0;
         reportSuccess(provider, useModel, apiKey, lat);
         notePrimary(taskCls, provider, useModel, params.task ? `gateway:${params.task}` : "gateway");
         recordCall(provider, useModel, reply.usage, lat);
+        recordBrainTelemetryMetric({
+          provider,
+          model: useModel,
+          apiKey,
+          totalLatencyMs: lat,
+          outputTokens: reply.usage?.outputTokens,
+        });
         return { ...reply, via: provider };
       } catch (e) {
         providerErr = e;
@@ -1345,13 +1377,19 @@ async function askJarvisUnguarded(
           entry,
         ];
       }
+      if (entry.provider === "nvidia" && entry.model === "qwen/qwen4-35b-a3b") {
+        return [
+          { provider: "nvidia" as ProviderId, model: "nvidia/nemotron-3.5-bolt-e4b" },
+          entry,
+        ];
+      }
       return [entry];
     });
   }
   // Auto-router Szefa: jeśli wskazano najmocniejszy zmierzony mózg i ma klucz — na CZOŁO
   // łańcucha (reszta zostaje jako failover). Tak Szef zawsze rusza najlepszym dostępnym.
   const localOnly = store.settings.onDeviceOnly || store.settings.provider === "ollama" || store.settings.provider === "webllm";
-  if (prefer && (!localOnly || isKeyless(prefer.provider)) && (prefer.provider === "ollama" ? !!store.settings.ollamaUrl?.trim() : prefer.provider === "webllm" ? !!store.settings.webllmEnabled : !!store.settings.keys[prefer.provider]?.trim())) {
+  if (prefer && (!localOnly || isKeyless(prefer.provider)) && (prefer.provider === "ollama" ? !!store.settings.ollamaUrl?.trim() : prefer.provider === "webllm" ? !!store.settings.webllmEnabled : (!!store.settings.keys[prefer.provider]?.trim() || keyList(prefer.provider).length > 0))) {
     order = [prefer, ...order.filter((o) => !(o.provider === prefer.provider && o.model === prefer.model))];
   }
   // Rozmowa na żywo: zawsze gwarantuj zapasowego dostawcę (zero-key OpenRouter), a gdy Modal śpi lub Colab jest offline/<3 tok/s,
@@ -1470,6 +1508,7 @@ async function askJarvisUnguarded(
     (p) => isKeyless(p) || orderedKeys(p).length > 0,
   );
   let lastErr: unknown;
+  const recordedToolTurns: CompletedToolTurnEntry[] = [];
   // Brama Pewności (Zadanie 8): jeśli refleks lokalny był niepewny i eskalujemy, trzymamy
   // jego odpowiedź jako deskę ratunku — gdyby Kora też padła, nie gubimy lokalnej odpowiedzi.
   let escalateFallback: JarvisReply | null = null;
@@ -1579,6 +1618,7 @@ async function askJarvisUnguarded(
         let streamed = "";
         let progressed = false;
         let lastProgressAt = 0;
+        let firstTokenAt: number | null = null;
         let settled = false;
         let attemptWon = false;
         const attemptCtrl = new AbortController();
@@ -1595,6 +1635,7 @@ async function askJarvisUnguarded(
               const hasVisible = delta.trim().length > 0;
               if (hasVisible) {
                 if (!progressed) onStatus?.(null);
+                if (firstTokenAt === null) firstTokenAt = Date.now();
                 progressed = true;
                 lastProgressAt = Date.now();
               } else if (progressed) {
@@ -1695,6 +1736,10 @@ async function askJarvisUnguarded(
             signal: attemptCtrl.signal,
             connectTimeoutMs: isColabAttempt || isModalServerlessAttempt || provider === "ollama" ? 1500 : 3000,
             fastFailover: hasFailover && !(store.settings.unfilteredLocal && isUncensored(model)),
+            ...(recordedToolTurns.length > 0 ? { seedToolTurns: [...recordedToolTurns] } : {}),
+            onToolTurnRecorded: (entry) => {
+              recordedToolTurns.push(entry);
+            },
           },
           () => {
             streamed = "";
@@ -1967,6 +2012,14 @@ async function askJarvisUnguarded(
         recordAutopilotActiveTier(epMeta.tier, provider);
         notePrimary(taskCls, provider, model, cls.reason);
         recordCall(provider, model, reply.usage, lat);
+        recordBrainTelemetryMetric({
+          provider,
+          model,
+          apiKey,
+          ttftMs: firstTokenAt !== null ? Math.max(1, firstTokenAt - t0) : lat,
+          totalLatencyMs: lat,
+          outputTokens: reply.usage?.outputTokens,
+        });
         if (provider === "modal" && isColabModalEndpoint(store.settings.modalUrl)) {
           void import("./colabTelemetry")
             .then((m) =>
@@ -1993,22 +2046,26 @@ async function askJarvisUnguarded(
         checkRollback(taskCls, providerCounters(provider), Date.now(), provider);
 
         if (gwCls.kind === "AUTH" && !isKeyless(provider)) {
-          if (!silentRefreshTried) {
-            silentRefreshTried = true;
-            const refreshed = await trySilentRefreshOnce(provider).catch(() => null);
-            if (refreshed && refreshed !== apiKey && !keys.includes(refreshed)) {
-              keys.push(refreshed);
-              markKeyInvalidAuth(provider, apiKey, safeMsg || "401/403 Unauthorized");
-              coolDownKey(provider, apiKey);
-              continue;
+          if (gwCls.status === 403) {
+            markKeyBillingQuarantine(provider, apiKey, 403, safeMsg || "403 Forbidden");
+          } else {
+            if (!silentRefreshTried) {
+              silentRefreshTried = true;
+              const refreshed = await trySilentRefreshOnce(provider).catch(() => null);
+              if (refreshed && refreshed !== apiKey && !keys.includes(refreshed)) {
+                keys.push(refreshed);
+                markKeyInvalidAuth(provider, apiKey, safeMsg || "401 Unauthorized");
+                coolDownKey(provider, apiKey);
+                continue;
+              }
             }
+            markKeyInvalidAuth(provider, apiKey, safeMsg || "401 Unauthorized");
           }
-          markKeyInvalidAuth(provider, apiKey, safeMsg || "401/403 Unauthorized");
           recordSilentGatewayDiagnostic({
             endpointId: epMeta.endpointId,
             provider,
             kind: "AUTH_INVALID",
-            detail: safeMsg || "HTTP 401/403",
+            detail: safeMsg || `HTTP ${gwCls.status || 401}`,
           });
         } else if (gwCls.kind === "RATE_LIMIT") {
           markKeyRateLimited(provider, apiKey, gwCls.retryAfterSec);
@@ -2019,13 +2076,14 @@ async function askJarvisUnguarded(
             detail: `Retry-After ${gwCls.retryAfterSec}s: ${safeMsg}`,
           });
         } else if (gwCls.kind === "NO_CREDITS") {
+          markKeyBillingQuarantine(provider, apiKey, gwCls.status || 402, safeMsg || "402 Payment Required");
           markKeyNoCredits(provider, apiKey, NO_CREDITS_COOLDOWN_MS);
           openEndpointCircuit(epMeta.endpointId, NO_CREDITS_COOLDOWN_MS, "NO_CREDITS", safeMsg);
           recordSilentGatewayDiagnostic({
             endpointId: epMeta.endpointId,
             provider,
             kind: "NO_CREDITS",
-            detail: `30m cooldown: ${safeMsg}`,
+            detail: `BILLING_QUARANTINE: ${safeMsg}`,
           });
         } else if (gwCls.kind === "NETWORK_UPSTREAM") {
           openEndpointCircuit(epMeta.endpointId, CIRCUIT_OPEN_COOLDOWN_MS, "OPEN", safeMsg);

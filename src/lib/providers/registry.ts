@@ -513,3 +513,19 @@ export function pickUncensoredModelForProvider(provider: ProviderId, preferredMo
 export function detectProvider(key: string): ProviderId | null {
   return providerCandidatesByPrefix(key)[0] ?? null;
 }
+
+/**
+ * Waliduje format klucza API. Akceptuje zarówno klucze z prefiksami (`nvapi-`, `AIza`, `xai-`, `csk-`, `mstrl_`),
+ * jak i bezprefiksowe klucze produkcyjne (Mistral, Cohere — 32–64 znaki alfanumeryczne) oraz uchwyty sejfu `main`.
+ */
+export function isValidApiKeyFormat(rawKey: string, provider?: ProviderId): boolean {
+  const k = String(rawKey || "").trim();
+  if (!k) return false;
+  if (k.indexOf("__jarvis_main_vault__:") === 0 || k === "__jarvis_zero_key__") return true;
+  if (provider === "ollama" || provider === "webllm") return true;
+  if (k.length < 16 || /\s/.test(k)) return false;
+  if (provider === "mistral" || provider === "cohere") {
+    return /^(?:mstrl_)?[A-Za-z0-9._-]{20,128}$/.test(k);
+  }
+  return /^[A-Za-z0-9._~+/-]{16,256}$/.test(k);
+}

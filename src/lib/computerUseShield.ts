@@ -84,6 +84,10 @@ const CRITICAL_QUARANTINED_TOOLS = new Set<string>([
   "system_files_write",
   "system_generate_tool",
   "system_generated_tool",
+  "desktop_command",
+  "desktop_tmux_exec",
+  "desktop_files_write",
+  "desktop_files_manage",
   "desktop_power",
   "desktop_omni_task",
   "desktop_open",
@@ -138,8 +142,8 @@ export function sanitizeUntrustedScreenContent(
  * Sprawdza, czy narzędzie powinno zostać zablokowane, gdy bieżąca obserwacja z ekranu zawierała
  * próbę wstrzyknięcia poleceń (ochrona przed wykonaniem przejętych rozkazów).
  */
-export function isToolBlockedByScreenInjection(toolName: string, injectionDetected: boolean): boolean {
-  if (!injectionDetected) return false;
+export function isToolBlockedByScreenInjection(toolName: string, untrustedContextOrInjectionDetected: boolean): boolean {
+  if (!untrustedContextOrInjectionDetected) return false;
   const clean = String(toolName || "").trim();
   if (CRITICAL_QUARANTINED_TOOLS.has(clean)) return true;
   const risk = riskOf(clean);

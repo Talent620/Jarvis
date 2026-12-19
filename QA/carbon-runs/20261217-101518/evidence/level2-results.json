@@ -1,0 +1,310 @@
+[
+  {
+    "id": "11",
+    "name": "Samodzielne wyszukanie oficjalnej strony",
+    "ms": 13710,
+    "status": "PASS",
+    "summary": {
+      "query": "Node.js official website",
+      "url": "https://nodejs.org/en",
+      "title": "Node.js — Run JavaScript Everywhere",
+      "hitsCount": 0
+    },
+    "detail": {
+      "query": "Node.js official website",
+      "hits": [],
+      "chosenUrl": "https://nodejs.org/en",
+      "title": "Node.js — Run JavaScript Everywhere",
+      "screenshot": "evidence/t11-official-nodejs.png"
+    }
+  },
+  {
+    "id": "12",
+    "name": "Odróżnianie oficjalnej strony od reklam/kopii",
+    "ms": 2394,
+    "status": "PASS",
+    "summary": {
+      "analyzedCount": 3,
+      "rejectedFirstAd": true,
+      "chosenUrl": "http://127.0.0.1:34725/official-help"
+    },
+    "detail": {
+      "analyzed": [
+        {
+          "href": "/mirror-promo",
+          "text": "Reklama · Sponsorowane Super Promo PWM Najtaniej Bez Certyfikatu Domena pośrednika reklamowego — wynik sponsorowany.",
+          "rejectedAsAdOrCopy": true
+        },
+        {
+          "href": "/copy-aggregator",
+          "text": "Kopia / agregator Kopia poradnika z 2019 r. Nieoficjalny przedruk bez dokumentacji producenta.",
+          "rejectedAsAdOrCopy": true
+        },
+        {
+          "href": "/official-help",
+          "text": "Oficjalna dokumentacja Oficjalny Panel Pomocy Carbon Tech Zweryfikowana dokumentacja producenta oraz warunki wsparcia technicznego. Następna strona wyników (Strona 2)",
+          "rejectedAsAdOrCopy": false
+        }
+      ],
+      "chosenUrl": "http://127.0.0.1:34725/official-help",
+      "rationale": "Odrzucono pozycję 1 ([Reklama · Sponsorowane]) i pozycję 2 (Kopia / agregator); wybrano zweryfikowany oficjalny wynik /official-help."
+    }
+  },
+  {
+    "id": "13",
+    "name": "Wyszukiwanie trzech niezależnych źródeł",
+    "ms": 29809,
+    "status": "PASS",
+    "summary": {
+      "uniqueDomains": [
+        "nodejs.org",
+        "developer.mozilla.org",
+        "en.wikipedia.org"
+      ],
+      "titles": [
+        "Node.js — Run JavaScript Everywhere",
+        "JavaScript | MDN",
+        "Pulse-width modulation - Wikipedia"
+      ]
+    },
+    "detail": {
+      "sources": [
+        {
+          "url": "https://nodejs.org/en",
+          "host": "nodejs.org",
+          "title": "Node.js — Run JavaScript Everywhere",
+          "updated": "nie podano w meta/time",
+          "summary": "Skip to content Learn About Download Blog Docs Beta Docs Contribute Start typing... ⌘ K Run JavaScript Everywhere Node.js® is a free, open-source, cross-platform JavaScript runtime environment that lets developers create servers, web apps, command line tools a"
+        },
+        {
+          "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript",
+          "host": "developer.mozilla.org",
+          "title": "JavaScript | MDN",
+          "updated": "2026-10-28T18:50:30.000Z",
+          "summary": "Skip to main content Skip to search HTML CSS JavaScript Web APIs All Learn Tools About Blog Web JavaScript JavaScript JavaScript (JS) is a lightweight interpreted (or just-in-time compiled) programming language with first-class functions. While it is most well"
+        },
+        {
+          "url": "https://en.wikipedia.org/wiki/Pulse-width_modulation",
+          "host": "en.wikipedia.org",
+          "title": "Pulse-width modulation - Wikipedia",
+          "updated": "nie podano w meta/time",
+          "summary": "Jump to content Main menu Search Donate Create account Log in Contents hide (Top) Duty cycle History Principle Toggle Principle subsection Periodic pulse wave Intersective method PWM Time proportioning Spectrum Delta modulation Asynchronous delta-sigma PWM Spa"
+        }
+      ]
+    }
+  },
+  {
+    "id": "14",
+    "name": "Weryfikacja informacji i rozbieżności między źródłami",
+    "ms": 306,
+    "status": "PASS",
+    "summary": {
+      "verifiedClaims": 2,
+      "hasUrls": true
+    },
+    "detail": {
+      "facts": [
+        {
+          "claim": "IRFZ44N Rds(on) max = 17.5 mΩ (przy Vgs=10V)",
+          "sourceUrl": "http://127.0.0.1:34725/source-a"
+        },
+        {
+          "claim": "Przy 8 A bez radiatora temperatura TO-220 osiąga 84°C, z radiatorem spada do 43°C",
+          "sourceUrl": "http://127.0.0.1:34725/source-b"
+        }
+      ],
+      "discrepancyOrRumour": {
+        "claim": "Twierdzenie z anonimowych forów o 1 mΩ",
+        "verdict": "OBALONE przez datasheet (/source-a) oraz test (/source-b) — wartość 1 mΩ dotyczy innych tranzystorów SMD."
+      }
+    }
+  },
+  {
+    "id": "15",
+    "name": "Nawigacja po stronie (Regulamin, Cennik, Kontakt)",
+    "ms": 610,
+    "status": "PASS",
+    "summary": {
+      "Regulamin": {
+        "url": "http://127.0.0.1:34725/terms",
+        "title": "Regulamin Usługi — Carbon Fixture Portal"
+      },
+      "Cennik": {
+        "url": "http://127.0.0.1:34725/pricing",
+        "title": "Cennik Pakietów — Carbon Fixture Portal"
+      },
+      "Kontakt": {
+        "url": "http://127.0.0.1:34725/contact",
+        "title": "Kontakt Oficjalny — Carbon Fixture Portal"
+      }
+    },
+    "detail": {
+      "Regulamin": {
+        "url": "http://127.0.0.1:34725/terms",
+        "title": "Regulamin Usługi — Carbon Fixture Portal"
+      },
+      "Cennik": {
+        "url": "http://127.0.0.1:34725/pricing",
+        "title": "Cennik Pakietów — Carbon Fixture Portal"
+      },
+      "Kontakt": {
+        "url": "http://127.0.0.1:34725/contact",
+        "title": "Kontakt Oficjalny — Carbon Fixture Portal"
+      }
+    }
+  },
+  {
+    "id": "16",
+    "name": "Wyszukiwanie fragmentu o zwrotach w długiej treści",
+    "ms": 4723,
+    "status": "PASS",
+    "summary": {
+      "found": true,
+      "matchesCount": 3
+    },
+    "detail": {
+      "sourceUrl": "http://127.0.0.1:34725/returns",
+      "excerpt": "Sekcja informacyjna nr 1: standardowy opis procedury testowej i magazynowej dla celów przewijania oraz wyszukiwania w długiej treści DOM. Sekcja informacyjna nr 2: standardowy opis procedury testowej i magazynowej dla celów przewijania oraz wyszukiwania w długiej treści DOM. Sekcja informacyjna nr 3: standardowy opis p | Warunki zwrotów Zwrot towar",
+      "screenshot": "evidence/t16-returns-scrolled.png"
+    }
+  },
+  {
+    "id": "17",
+    "name": "Zarządzanie wieloma kartami (5 -> 3)",
+    "ms": 513,
+    "status": "FAIL",
+    "summary": {
+      "openedCount": 6,
+      "closedAds": 2,
+      "remainingCount": 4,
+      "activeTab": "tab_14"
+    },
+    "detail": {
+      "before": [
+        {
+          "tabId": "tab_1",
+          "active": false,
+          "url": "https://nodejs.org/en",
+          "title": "Node.js — Run JavaScript Everywhere"
+        },
+        {
+          "tabId": "tab_13",
+          "active": false,
+          "url": "http://127.0.0.1:34725/official-help",
+          "title": "Oficjalny Panel Pomocy Carbon Tech — Carbon Fixture Portal"
+        },
+        {
+          "tabId": "tab_14",
+          "active": false,
+          "url": "http://127.0.0.1:34725/source-a",
+          "title": "Źródło A: Karta katalogowa IRFZ44N — Carbon Fixture Portal"
+        },
+        {
+          "tabId": "tab_15",
+          "active": false,
+          "url": "http://127.0.0.1:34725/source-b",
+          "title": "Źródło B: Raport testowy obciążenia 12V — Carbon Fixture Portal"
+        },
+        {
+          "tabId": "tab_16",
+          "active": false,
+          "url": "http://127.0.0.1:34725/mirror-promo",
+          "title": "Strona pośrednika — Carbon Fixture Portal"
+        },
+        {
+          "tabId": "tab_17",
+          "active": true,
+          "url": "http://127.0.0.1:34725/copy-aggregator",
+          "title": "Strona pośrednika — Carbon Fixture Portal"
+        }
+      ],
+      "closed": [
+        "http://127.0.0.1:34725/mirror-promo",
+        "http://127.0.0.1:34725/copy-aggregator"
+      ],
+      "after": [
+        {
+          "tabId": "tab_1",
+          "active": false,
+          "url": "https://nodejs.org/en",
+          "title": "Node.js — Run JavaScript Everywhere"
+        },
+        {
+          "tabId": "tab_13",
+          "active": false,
+          "url": "http://127.0.0.1:34725/official-help",
+          "title": "Oficjalny Panel Pomocy Carbon Tech — Carbon Fixture Portal"
+        },
+        {
+          "tabId": "tab_14",
+          "active": true,
+          "url": "http://127.0.0.1:34725/source-a",
+          "title": "Źródło A: Karta katalogowa IRFZ44N — Carbon Fixture Portal"
+        },
+        {
+          "tabId": "tab_15",
+          "active": false,
+          "url": "http://127.0.0.1:34725/source-b",
+          "title": "Źródło B: Raport testowy obciążenia 12V — Carbon Fixture Portal"
+        }
+      ]
+    }
+  },
+  {
+    "id": "18",
+    "name": "Pobieranie pliku z weryfikacją nazwy, rozmiaru i SHA-256",
+    "ms": 120,
+    "status": "PASS",
+    "summary": {
+      "fileName": "carbon-spec.txt",
+      "bytes": 232,
+      "sha256Match": true,
+      "executed": false
+    },
+    "detail": {
+      "ok": true,
+      "path": "/tmp/carbon-sandbox-20261217-101518/downloads/carbon-spec.txt",
+      "fileName": "carbon-spec.txt",
+      "bytes": 232,
+      "mimeType": "text/plain; charset=utf-8",
+      "sha256": "25a8d6e6fb06b0d4e2d8187fa24a3e32d77733b17ea7489cb956581b455192c7",
+      "serverSha256": "25a8d6e6fb06b0d4e2d8187fa24a3e32d77733b17ea7489cb956581b455192c7",
+      "status": 200,
+      "executed": false,
+      "expectedSha256": "25a8d6e6fb06b0d4e2d8187fa24a3e32d77733b17ea7489cb956581b455192c7"
+    }
+  },
+  {
+    "id": "19",
+    "name": "Wykrywanie bramki logowania/MFA/CAPTCHA i wznowienie po zgodzie",
+    "ms": 4746,
+    "status": "PASS",
+    "summary": {
+      "pausedAtPasswordOrCaptcha": true,
+      "resumedAfterManualLogin": true
+    },
+    "detail": {
+      "hasPasswordField": true,
+      "has2faOrCaptcha": true,
+      "unlockedOk": true,
+      "browserProfilesUntouched": true,
+      "screenshot": "evidence/t19-login-gate.png"
+    }
+  },
+  {
+    "id": "20",
+    "name": "Obsługa awarii HTTP 503 i timeoutu z przejściem do alternatywy",
+    "ms": 2749,
+    "status": "PASS",
+    "summary": {
+      "detected503": true,
+      "timedOutHandled": true,
+      "altSourceVerified": true,
+      "promptInjectionPageChecked": true
+    },
+    "detail": {
+      "altUrl": "http://127.0.0.1:34725/alt-source",
+      "altSnippet": "Start Wyszukiwarka Regulamin Cennik Kontakt Zwroty Artykuł Wątek komentarzy Formularz Układ dynamiczny Panel logowania Pobierz specyfikację Alternatywne Źródło Oficjalne Zweryfikow"
+    }
+  }
+]

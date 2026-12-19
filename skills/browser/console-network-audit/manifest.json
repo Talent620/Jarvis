@@ -1,0 +1,26 @@
+{
+  "id": "browser-console-network-audit",
+  "name": "Audyt błędów konsoli i sieci WWW",
+  "version": "1.0.0",
+  "domain": "browser",
+  "description": "Audyt błędów konsoli i sieci WWW — gotowa procedura ekspercka JARVIS 7.0 (browser).",
+  "inputs": [
+    {
+      "name": "target",
+      "type": "string",
+      "required": false,
+      "description": "Obiekt, plik, parametr lub projekt"
+    }
+  ],
+  "requiredTools": [
+    "browser_operator"
+  ],
+  "riskLevel": "LOCAL_REVERSIBLE",
+  "dependencies": [],
+  "successCriteria": "Ukończono procedurę Audyt błędów konsoli i sieci WWW z udokumentowanym wynikiem weryfikacji.",
+  "hardwareSkill": false,
+  "hardwareVerified": false,
+  "changelog": [
+    "1.0.0: Wbudowany gotowiec JARVIS 7.0 (browser)"
+  ]
+}

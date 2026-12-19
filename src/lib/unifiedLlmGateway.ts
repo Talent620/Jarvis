@@ -22,6 +22,7 @@ import { coolDownKey } from "./keys";
 import { reportFailure, reportSuccess, retryAfterOf, statusOf } from "./autocore/health";
 import { recordGeminiRateLimit } from "./globalCostLedger";
 import {
+  markKeyBillingQuarantine,
   markKeyInvalidAuth,
   markKeyNoCredits,
   markKeyRateLimited,
@@ -369,7 +370,11 @@ export async function executeWithUnifiedGateway(
             lastError = retryErr;
           }
         }
-        markKeyInvalidAuth(candidate.provider, candidate.apiKey, safeReason);
+        if (cls.status === 403) {
+          markKeyBillingQuarantine(candidate.provider, candidate.apiKey, 403, safeReason, errNow);
+        } else {
+          markKeyInvalidAuth(candidate.provider, candidate.apiKey, safeReason);
+        }
         reportFailure(candidate.provider, candidate.model, candidate.apiKey, err, errNow);
         openEndpointCircuit(candidate.endpointId, CIRCUIT_OPEN_COOLDOWN_MS, "INVALID_AUTH", safeReason, errNow);
         recordSilentGatewayDiagnostic({
@@ -404,6 +409,7 @@ export async function executeWithUnifiedGateway(
       }
 
       if (cls.kind === "NO_CREDITS") {
+        markKeyBillingQuarantine(candidate.provider, candidate.apiKey, cls.status || 402, safeReason, errNow);
         markKeyNoCredits(candidate.provider, candidate.apiKey, NO_CREDITS_COOLDOWN_MS, errNow);
         openEndpointCircuit(candidate.endpointId, NO_CREDITS_COOLDOWN_MS, "NO_CREDITS", safeReason, errNow);
         reportFailure(candidate.provider, candidate.model, candidate.apiKey, err, errNow);

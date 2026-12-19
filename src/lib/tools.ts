@@ -1056,6 +1056,17 @@ const tools: Tool[] = [
   },
   {
     def: {
+      name: "desktop_screenshot",
+      description:
+        "KOMPUTER (zrzut pulpitu X11/DISPLAY=:0): wykonuje natychmiastowy zrzut ekranu pulpitu oraz podsumowuje otwarte okna i kontrolki UI.",
+      input_schema: obj({
+        includeUiTree: { type: "boolean", description: "Czy dołączyć drzewo elementów UI AT-SPI2 (domyślnie true)" },
+      }),
+    },
+    run: ({ includeUiTree }) => inspectDesktopScreenOnPc(includeUiTree !== false),
+  },
+  {
+    def: {
       name: "desktop_sentinel_start",
       description:
         "OMNI-FRONTIER Dual-Track Strażnik Ekranu: obserwuj ekran w tle bez blokowania rozmowy (statyczne klatki = 0 USD, limit sprawdzeń). Gdy pojawi się warunek, zapytaj użytkownika co zrobić.",
@@ -5139,11 +5150,16 @@ export async function runTool(
       local_research_agent: "web",
       operator_research_report: "web",
       system_browser_read_public: "web",
+      browser_operator: "web",
       gmail_search: "mail",
       gmail_read: "mail",
       gdrive_read: "drive",
       gdrive_sync_knowledge: "drive",
       android_read_sms: "sms",
+      desktop_ocr: "ocr",
+      desktop_screen_inspect: "ocr",
+      desktop_screenshot: "ocr",
+      desktop_foveated_inspect: "ocr",
       desktop_ui_tree: "accessibility",
       android_ui_tree: "accessibility",
       desktop_clipboard_read: "clipboard",
@@ -5154,15 +5170,13 @@ export async function runTool(
     let finalOut = out;
     if (untrustedSource) {
       const sanitized = sanitizeUntrustedScreenContent(outText, untrustedSource);
-      const shouldTaint = untrustedSource !== "accessibility" || sanitized.injectionDetected;
-      if (shouldTaint) {
-        markTurnTainted(untrustedSource, sanitized.injectionDetected);
-        const scope = getActiveTurnScope();
-        if (scope) {
-          scope.tainted = true;
-          if (scope.taintSources.indexOf(untrustedSource) === -1) scope.taintSources.push(untrustedSource);
-          if (sanitized.injectionDetected) scope.injectionDetected = true;
-        }
+      // Aktywuj flagę untrustedContext dla każdego zewnętrznego odczytu (OCR, WWW, mail, schowek, SMS, MCP, UI/DOM)
+      markTurnTainted(untrustedSource, sanitized.injectionDetected);
+      const scope = getActiveTurnScope();
+      if (scope) {
+        scope.tainted = true;
+        if (scope.taintSources.indexOf(untrustedSource) === -1) scope.taintSources.push(untrustedSource);
+        if (sanitized.injectionDetected) scope.injectionDetected = true;
       }
       if ((untrustedSource !== "accessibility" && untrustedSource !== "mcp") || sanitized.injectionDetected) {
         outText = sanitized.wrappedObservation;

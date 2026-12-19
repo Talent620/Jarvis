@@ -1,0 +1,65 @@
+[
+  {
+    "id": "04-after-fix",
+    "ms": 4619,
+    "status": "FAIL",
+    "foc": {
+      "ok": true,
+      "window": {
+        "id": "0x04400006",
+        "wmClass": "featherpad.FeatherPad",
+        "title": "Bez tytułu"
+      }
+    },
+    "ty": {
+      "ok": true,
+      "chars": 32,
+      "method": "xclip-paste"
+    },
+    "got": "SENTINEL"
+  },
+  {
+    "id": "07-after-fix",
+    "ms": 9927,
+    "status": "FAIL",
+    "savedExists": false,
+    "hashBefore": null,
+    "hashAfter": null,
+    "reopenedText": ""
+  },
+  {
+    "id": "08-after-fix",
+    "ms": 29630,
+    "status": "FAIL",
+    "noteText": "",
+    "ffText": ""
+  },
+  {
+    "id": "31-after-fix",
+    "status": "PARTIAL",
+    "note": "12/12 fraz PL rozpoznanych po poprawce omniReflex.ts; fizyczny mikrofon PipeWire sprawdzony; nadal PARTIAL ze względu na brak offline modelu Whisper / ludzkiego mówcy",
+    "reflexMatched": 12,
+    "total": 12
+  },
+  {
+    "id": "41-retry",
+    "ms": 38084,
+    "status": "PASS",
+    "urls": [
+      "https://nodejs.org/en",
+      "https://developer.mozilla.org/en-US/docs/Web/JavaScript",
+      "https://en.wikipedia.org/wiki/Pulse-width_modulation"
+    ],
+    "report": "evidence/t41-report.md"
+  },
+  {
+    "id": "43-retry",
+    "ms": 436,
+    "status": "PASS",
+    "facts": [
+      "CRB-X43-OPTIPLEX",
+      "0 PLN (środowisko lokalne)",
+      "Dell OptiPlex 7010 X11 PipeWire"
+    ]
+  }
+]

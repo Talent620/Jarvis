@@ -1,0 +1,26 @@
+{
+  "id": "browser-form-prefill-dryrun",
+  "name": "Bezpieczne przygotowanie formularzy bez wysyłki",
+  "version": "1.0.0",
+  "domain": "browser",
+  "description": "Bezpieczne przygotowanie formularzy bez wysyłki — gotowa procedura ekspercka JARVIS 7.0 (browser).",
+  "inputs": [
+    {
+      "name": "target",
+      "type": "string",
+      "required": false,
+      "description": "Obiekt, plik, parametr lub projekt"
+    }
+  ],
+  "requiredTools": [
+    "browser_operator"
+  ],
+  "riskLevel": "LOCAL_REVERSIBLE",
+  "dependencies": [],
+  "successCriteria": "Ukończono procedurę Bezpieczne przygotowanie formularzy bez wysyłki z udokumentowanym wynikiem weryfikacji.",
+  "hardwareSkill": false,
+  "hardwareVerified": false,
+  "changelog": [
+    "1.0.0: Wbudowany gotowiec JARVIS 7.0 (browser)"
+  ]
+}

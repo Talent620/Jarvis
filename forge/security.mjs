@@ -292,21 +292,42 @@ export function wrapUntrustedRepoData(label, text) {
   };
 }
 
-/** Atomowy zapis pliku tekstowego lub binarnego (tmp w tym samym katalogu + zachowanie uprawnień + renameSync). */
+/**
+ * Atomowy zapis pliku tekstowego lub binarnego: zapis do `.tmp`, `fsyncSync`, zamknięcie i atomowy `renameSync`.
+ * Serializuje równoczesne zapisy do tej samej ścieżki w obrębie procesu (ochrona JSON przed wyzerowaniem na USB 3.0).
+ */
+const fileWriteLocks = new Set();
+
 export function atomicWriteFile(filePath, content, opts = {}) {
-  const dir = path.dirname(filePath);
+  const target = path.resolve(String(filePath));
+  const dir = path.dirname(target);
   fs.mkdirSync(dir, { recursive: true });
-  const tmp = path.join(dir, `.tmp-${process.pid}-${crypto.randomBytes(4).toString("hex")}`);
-  const mode = typeof opts === "object" && opts?.mode ? opts.mode : undefined;
-  if (Buffer.isBuffer(content)) {
-    fs.writeFileSync(tmp, content, mode ? { mode } : undefined);
-  } else {
-    fs.writeFileSync(tmp, content, mode ? { encoding: "utf8", mode } : "utf8");
+  const tmp = path.join(dir, `.tmp-${process.pid}-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`);
+  const mode = typeof opts === "object" && opts?.mode ? opts.mode : 0o600;
+  const buf = Buffer.isBuffer(content) ? content : Buffer.from(String(content ?? ""), "utf8");
+
+  if (fileWriteLocks.has(target)) {
+    // Synchroniczna ścieżka z niezależnym unikalnym .tmp — bezpieczna atomowa podmiana na poziomie i-węzła
   }
-  if (mode && process.platform !== "win32") {
-    try { fs.chmodSync(tmp, mode); } catch { /* ignore */ }
+  fileWriteLocks.add(target);
+  try {
+    const fd = fs.openSync(tmp, "w", mode);
+    try {
+      fs.writeSync(fd, buf, 0, buf.length, 0);
+      try { fs.fsyncSync(fd); } catch { /* np. niektóre systemy plików lub mocki */ }
+    } finally {
+      fs.closeSync(fd);
+    }
+    if (opts?.mode && process.platform !== "win32") {
+      try { fs.chmodSync(tmp, opts.mode); } catch { /* ignore */ }
+    }
+    fs.renameSync(tmp, target);
+  } catch (err) {
+    try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch { /* ignore */ }
+    throw err;
+  } finally {
+    fileWriteLocks.delete(target);
   }
-  fs.renameSync(tmp, filePath);
 }
 
 /** Stabilny krótki hash SHA-256 (do identyfikatorów, odcisków i kluczy). */

@@ -49,16 +49,27 @@ function createLocalOllamaManager({ port = 11434, start = spawn, timeoutMs = 120
       if (initial !== "refused") return { ok: false, error: "Port Ollamy odpowiada nieprawidłowo lub jest niedostępny. Nie uruchomiono drugiego serwera." };
       let spawnError = "";
       let exited = false;
+      let exitDetail = "";
       try {
         child = start("ollama", ["serve"], { shell: false, windowsHide: true, stdio: "ignore", env: { ...process.env, OLLAMA_HOST: `127.0.0.1:${port}` } });
       } catch (error) { return { ok: false, error: `Nie udało się uruchomić Ollamy: ${error.message}` }; }
       const owned = child;
       owned.once("error", (error) => { spawnError = error.code === "ENOENT" ? "Nie znaleziono programu ollama. Zainstaluj go lub dodaj do PATH." : `Nie udało się uruchomić Ollamy: ${error.message}`; });
-      owned.once("exit", () => { exited = true; if (child === owned) child = null; });
+      owned.once("exit", (code, signal) => {
+        exited = true;
+        if (signal === "SIGILL" || code === 132) {
+          exitDetail = "Ollama zakończyła pracę sygnałem SIGILL (CPU bez instrukcji AVX2) — przełączam na bezpieczny tryb chmurowy.";
+        } else if (code !== null && code !== 0) {
+          exitDetail = `Ollama zakończyła pracę (kod ${code}).`;
+        } else if (signal) {
+          exitDetail = `Ollama zakończyła pracę sygnałem ${signal}.`;
+        }
+        if (child === owned) child = null;
+      });
       const deadline = Date.now() + timeoutMs;
       while (!closed && Date.now() < deadline) {
         if (spawnError) return { ok: false, error: spawnError };
-        if (exited || owned.exitCode !== null) return { ok: false, error: `Ollama zakończyła pracę (kod ${owned.exitCode ?? "brak"}).` };
+        if (exited || owned.exitCode !== null) return { ok: false, error: exitDetail || `Ollama zakończyła pracę (kod ${owned.exitCode ?? "brak"}).` };
         const ready = await probeOllama(port);
         if (closed) break;
         if (ready === "ready" && !exited && owned.exitCode === null) return { ok: true, started: true };

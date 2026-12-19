@@ -1,0 +1,121 @@
+[
+  {
+    "id": "07",
+    "name": "Skroty klawiaturowe (zapisz/zamknij/otworz)",
+    "ms": 9262,
+    "status": "FAIL",
+    "detail": {
+      "targetFile": "/tmp/carbon-sandbox-20261217-101518/carbon-test.txt",
+      "savedExists": false,
+      "savedContentBefore": "",
+      "reopenedText": "",
+      "hashBefore": null,
+      "hashAfter": null,
+      "dlgNodesCount": 15
+    }
+  },
+  {
+    "id": "08",
+    "name": "Przelaczanie okien i weryfikacja fokusu",
+    "ms": 9240,
+    "status": "PARTIAL",
+    "detail": {
+      "ffReady": true,
+      "noteFocusOk": true,
+      "ffFocusOk": true,
+      "noteText": "TEKST_DO_NOTATNIKA_08",
+      "ffText": "\nStart Wyszukiwarka Regulamin Cennik Kontakt Zwroty Artykuł Wątek komentarzy Formularz Układ dynamiczny Panel logowania Pobierz specyfikację\nCarbon Local Fixture Hub\n\nLokalne środowisko testowe operatora JARVIS Carbon (tryb bezpieczny).\nPole testowe fokusu okna (Test 08)\n"
+    }
+  },
+  {
+    "id": "09",
+    "name": "Przewijanie, przeciaganie i zmiana rozmiaru",
+    "ms": 7083,
+    "status": "PASS",
+    "detail": {
+      "r1": {
+        "ok": true,
+        "status": "SUCCESS",
+        "action": "move_resize",
+        "backend": "wmctrl",
+        "window": {
+          "id": "0x008001b8",
+          "title": "drag-source"
+        },
+        "rect": {
+          "x": 60,
+          "y": 80,
+          "width": 640,
+          "height": 500
+        },
+        "actual": {
+          "x": 62,
+          "y": 112,
+          "width": 640,
+          "height": 500
+        },
+        "verified": true
+      },
+      "r2": {
+        "ok": true,
+        "status": "SUCCESS",
+        "action": "move_resize",
+        "backend": "wmctrl",
+        "window": {
+          "id": "0x008001ba",
+          "title": "drag-target"
+        },
+        "rect": {
+          "x": 740,
+          "y": 80,
+          "width": 640,
+          "height": 500
+        },
+        "actual": {
+          "x": 742,
+          "y": 112,
+          "width": 640,
+          "height": 500
+        },
+        "verified": true
+      },
+      "sc": {
+        "ok": true,
+        "direction": "down",
+        "amount": 3
+      },
+      "locItem": {
+        "ok": true,
+        "found": true,
+        "backend": "at-spi2",
+        "windowTitle": "drag-source",
+        "node": {
+          "name": "carbon-move-me.txt",
+          "role": "list item",
+          "x": 263,
+          "y": 161,
+          "width": 127,
+          "height": 109,
+          "centerX": 326,
+          "centerY": 215,
+          "isPassword": false
+        },
+        "score": 0.89
+      },
+      "dragRes": {
+        "ok": true,
+        "from": {
+          "x": 326,
+          "y": 215
+        },
+        "to": {
+          "x": 1060,
+          "y": 340
+        }
+      },
+      "menuClicked": true,
+      "inTarget": true,
+      "inSource": false
+    }
+  }
+]

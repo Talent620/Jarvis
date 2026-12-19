@@ -1,5 +1,7 @@
 import { fetchTimeout, fetchWithConnectTimeout, readChunkWithIdleTimeout, createLinkedAbort, appTokenHeader } from "../http";
 import { OAIStreamAccumulator, drainSSE } from "../stream";
+import { isMainVaultHandle } from "../keys";
+import { bridgeJsonPost, bridgeStreamPost, normalizeToolMessagesForProvider, shouldUseElectronMainBridge } from "./electronBridge";
 import type { AskCtx, JarvisReply } from "./types";
 
 interface OAIMessage {
@@ -119,7 +121,21 @@ export function makeOpenAICompatible(
           : ({ role: m.role, content: m.content } as OAIMessage),
       ),
     ];
-    const used = new Set<string>();
+    if (Array.isArray(ctx.seedToolTurns) && ctx.seedToolTurns.length > 0) {
+      messages.push({
+        role: "assistant",
+        content: "",
+        tool_calls: ctx.seedToolTurns.map((t) => ({
+          id: t.id,
+          type: "function",
+          function: { name: t.name, arguments: t.arguments },
+        })),
+      });
+      for (const t of ctx.seedToolTurns) {
+        messages.push({ role: "tool", tool_call_id: t.id, content: t.output });
+      }
+    }
+    const used = new Set<string>(Array.isArray(ctx.seedToolTurns) ? ctx.seedToolTurns.map((t) => t.name) : []);
     let inTok = 0;
     let outTok = 0;
     let guard = 0;
@@ -129,40 +145,44 @@ export function makeOpenAICompatible(
     const isModalServerless = /\.modal\.run/i.test(endpoint);
     const isColabTunnel = /trycloudflare\.com|ngrok|127\.0\.0\.1:8765/i.test(endpoint);
     const isGpuRemote = isModalServerless || isColabTunnel;
+    const isVaultKey = isMainVaultHandle(ctx.apiKey);
+    const useMainBridge = shouldUseElectronMainBridge(url, ctx.apiKey, effectiveProxy);
     const headers: Record<string, string> = {
       "content-type": "application/json",
-      ...(isZeroKeyDirect ? {} : { authorization: `Bearer ${ctx.apiKey}` }),
-      ...(!isZeroKeyDirect && !effectiveProxy && isColabTunnel && ctx.apiKey ? { "x-colab-token": ctx.apiKey } : {}),
+      ...(isZeroKeyDirect || isVaultKey ? {} : { authorization: `Bearer ${ctx.apiKey}` }),
+      ...(!isZeroKeyDirect && !isVaultKey && !effectiveProxy && isColabTunnel && ctx.apiKey ? { "x-colab-token": ctx.apiKey } : {}),
       ...opts.extraHeaders,
       ...(effectiveProxy ? appTokenHeader() : {}),
     };
-    // extraBody płytko domieszane — domyślnie puste (zero zmian dla pozostałych dostawców);
-    // Ollama dokłada tu keep_alive/options (Zadanie 4).
-    // Niektóre modele lokalne (np. dolphin-mistral) NIE obsługują narzędzi i odrzucają request
-    // z `tools` błędem 400. Trzymamy to przełączalnie i przy takim błędzie ponawiamy BEZ tools.
     let useTools = hasTools;
     const isMinimalVoice = ctx.reasoningProfile === "minimal";
+    const isNvidiaSuperVl = /nemotron-3\.5-super-vl/i.test(model);
     const maxTokensCap = isMinimalVoice ? 384 : 8192;
     const extraNoThink =
-      isMinimalVoice && isGpuRemote && /qwen3/i.test(model)
+      (isMinimalVoice && isGpuRemote && /qwen3/i.test(model)) ||
+      (isMinimalVoice && /integrate\.api\.nvidia\.com/i.test(endpoint) && /qwen4|nemotron-3/i.test(model)) ||
+      (isNvidiaSuperVl && ctx.reasoningProfile !== "high")
         ? { chat_template_kwargs: { enable_thinking: false } }
         : {};
-    const body = (): Record<string, unknown> =>
-      // Budżet odpowiedzi: 384 w trybie szybkim głosowym (minimal) albo 8192 dla pełnych odpowiedzi / stron WWW.
-      ({
+    const body = (): Record<string, unknown> => {
+      const normalizedMessages = normalizeToolMessagesForProvider(messages as any, endpoint);
+      return {
         model,
-        messages,
+        messages: normalizedMessages,
         ...(useTools ? { tools, tool_choice: "auto" } : {}),
         max_tokens: maxTokensCap,
         ...extraNoThink,
         ...(opts.extraBody || {}),
-      });
+      };
+    };
 
-    const makeApiError = (res: Response, data: { error?: { message?: string }; detail?: string } | null): Error => {
+    const makeApiErrorFromMeta = (status: number, hdrs: Record<string, string> | Headers | undefined, data: { error?: { message?: string }; detail?: string } | null): Error => {
       const msg = data?.error?.message || (typeof data?.detail === "string" ? data.detail : "") || "Błąd API";
-      const err = new Error(`${msg} (${res.status})`) as Error & { status?: number; retryAfter?: string };
-      err.status = res.status;
-      const retryAfter = res.headers?.get?.("retry-after");
+      const err = new Error(`${msg} (${status})`) as Error & { status?: number; retryAfter?: string };
+      err.status = status;
+      const retryAfter = hdrs && typeof (hdrs as Headers).get === "function"
+        ? (hdrs as Headers).get("retry-after")
+        : (hdrs as Record<string, string> | undefined)?.["retry-after"];
       if (retryAfter) err.retryAfter = retryAfter;
       return err;
     };
@@ -177,8 +197,26 @@ export function makeOpenAICompatible(
         signal?.addEventListener("abort", onAbort, { once: true });
       });
 
-    // Pełna odpowiedź (bez strumienia) — ścieżka klasyczna / fallback.
+    // Pełna odpowiedź (bez strumienia) — przez bezpieczny mostek główny Electrona (jeśli dostępny) lub fetch.
     const requestFull = async (): Promise<OAIMessage> => {
+      if (useMainBridge) {
+        const bRes = await bridgeJsonPost({
+          url,
+          apiKey: ctx.apiKey,
+          headers,
+          body: JSON.stringify(body()),
+          timeoutMs: reqTimeoutMs,
+          signal: ctx.signal,
+        });
+        if (!bRes.ok || !bRes.json) throw makeApiErrorFromMeta(bRes.status, bRes.headers, bRes.json);
+        const data = bRes.json;
+        if (data.usage) { inTok += data.usage.prompt_tokens || 0; outTok += data.usage.completion_tokens || 0; }
+        const choice = data.choices?.[0];
+        if (choice?.finish_reason) lastFinishReason = choice.finish_reason;
+        const m: OAIMessage | undefined = choice?.message;
+        if (!m) throw new Error("Pusta odpowiedź modelu.");
+        return m;
+      }
       const res = ctx.connectTimeoutMs && ctx.connectTimeoutMs > 0
         ? await fetchWithConnectTimeout(
             url,
@@ -193,9 +231,8 @@ export function makeOpenAICompatible(
             reqTimeoutMs,
           )
         : await fetchTimeout(url, { method: "POST", headers, body: JSON.stringify(body()), signal: ctx.signal }, reqTimeoutMs);
-      // Brama/proxy może oddać HTML zamiast JSON — parsuj bezpiecznie i dołącz kod statusu.
       const data = await res.json().catch(() => null);
-      if (!res.ok || !data) throw makeApiError(res, data);
+      if (!res.ok || !data) throw makeApiErrorFromMeta(res.status, res.headers, data);
       if (data.usage) { inTok += data.usage.prompt_tokens || 0; outTok += data.usage.completion_tokens || 0; }
       const choice = data.choices?.[0];
       if (choice?.finish_reason) lastFinishReason = choice.finish_reason;
@@ -207,46 +244,80 @@ export function makeOpenAICompatible(
     // Strumieniowanie (SSE) — treść leci deltami przez ctx.onToken; narzędzia składamy z fragmentów.
     const requestStream = async (): Promise<OAIMessage> => {
       const headerTimeoutMs = ctx.connectTimeoutMs && ctx.connectTimeoutMs > 0 ? ctx.connectTimeoutMs : reqTimeoutMs;
-      const linked = createLinkedAbort(ctx.signal, headerTimeoutMs);
-      let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
-      const dec = new TextDecoder();
       const acc = new OAIStreamAccumulator();
       let buf = "";
-      try {
-        const res = await fetch(url, {
-          method: "POST",
+      if (useMainBridge) {
+        const sRes = await bridgeStreamPost({
+          url,
+          apiKey: ctx.apiKey,
           headers,
           body: JSON.stringify({ ...body(), stream: true, stream_options: { include_usage: true } }),
-          signal: linked.signal,
+          connectTimeoutMs: headerTimeoutMs,
+          idleTimeoutMs: streamIdleMs,
+          signal: ctx.signal,
+          onChunk: (rawText) => {
+            buf += rawText;
+            const { events, rest } = drainSSE(buf);
+            buf = rest;
+            for (const ev of events) {
+              const delta = acc.push(ev);
+              if (delta) ctx.onToken?.(delta);
+            }
+          },
         });
-        linked.clearTimeoutOnly();
-        if (!res.ok) {
-          const data = await res.json().catch(() => null);
-          throw makeApiError(res, data);
+        if (!sRes.ok) {
+          throw makeApiErrorFromMeta(sRes.status, sRes.headers, sRes.nonStreamedJson || null);
         }
-        reader = res.body?.getReader();
-        if (!reader) throw new Error("stream-unsupported"); // brak strumienia → fallback do pełnej
-        for (;;) {
-          if (ctx.signal?.aborted || linked.signal.aborted) throw new Error("aborted");
-          const { done, value } = await readChunkWithIdleTimeout(reader, streamIdleMs, ctx.signal);
-          if (done) break;
-          buf += dec.decode(value, { stream: true });
-          const { events, rest } = drainSSE(buf);
-          buf = rest;
-          for (const ev of events) {
-            const delta = acc.push(ev);
-            if (delta) ctx.onToken?.(delta);
+        if (sRes.nonStreamedJson) {
+          const data = sRes.nonStreamedJson;
+          if (data.usage) { inTok += data.usage.prompt_tokens || 0; outTok += data.usage.completion_tokens || 0; }
+          const choice = data.choices?.[0];
+          if (choice?.finish_reason) lastFinishReason = choice.finish_reason;
+          const m: OAIMessage | undefined = choice?.message;
+          if (!m) throw new Error("Pusta odpowiedź modelu.");
+          if (m.content) ctx.onToken?.(m.content);
+          return m;
+        }
+      } else {
+        const linked = createLinkedAbort(ctx.signal, headerTimeoutMs);
+        let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+        const dec = new TextDecoder();
+        try {
+          const res = await fetch(url, {
+            method: "POST",
+            headers,
+            body: JSON.stringify({ ...body(), stream: true, stream_options: { include_usage: true } }),
+            signal: linked.signal,
+          });
+          linked.clearTimeoutOnly();
+          if (!res.ok) {
+            const data = await res.json().catch(() => null);
+            throw makeApiErrorFromMeta(res.status, res.headers, data);
           }
-        }
-      } catch (err) {
-        if (reader) {
-          try { await reader.cancel(); } catch { /* ignore */ }
-        }
-        throw err;
-      } finally {
-        linked.dispose();
-        if (reader) {
-          try { reader.releaseLock(); } catch { /* ignore */ }
+          reader = res.body?.getReader();
+          if (!reader) throw new Error("stream-unsupported");
+          for (;;) {
+            if (ctx.signal?.aborted || linked.signal.aborted) throw new Error("aborted");
+            const { done, value } = await readChunkWithIdleTimeout(reader, streamIdleMs, ctx.signal);
+            if (done) break;
+            buf += dec.decode(value, { stream: true });
+            const { events, rest } = drainSSE(buf);
+            buf = rest;
+            for (const ev of events) {
+              const delta = acc.push(ev);
+              if (delta) ctx.onToken?.(delta);
+            }
+          }
+        } catch (err) {
+          if (reader) {
+            try { await reader.cancel(); } catch { /* ignore */ }
+          }
+          throw err;
+        } finally {
+          linked.dispose();
+          if (reader) {
+            try { reader.releaseLock(); } catch { /* ignore */ }
+          }
         }
       }
       const tail = drainSSE(buf + "\n\n");
@@ -327,7 +398,14 @@ export function makeOpenAICompatible(
             /* puste argumenty */
           }
           const out = await execTool(tc.function.name, args);
-          messages.push({ role: "tool", tool_call_id: tc.id, content: out });
+          const cleanOut = String(out ?? "");
+          ctx.onToolTurnRecorded?.({
+            id: tc.id,
+            name: tc.function.name,
+            arguments: tc.function.arguments || "{}",
+            output: cleanOut,
+          });
+          messages.push({ role: "tool", tool_call_id: tc.id, content: cleanOut });
         }
         continue;
       }

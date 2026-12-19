@@ -395,7 +395,51 @@ export interface JarvisDesktop {
   ghostSetEnabled?(enabled: boolean): Promise<GhostOverlayStatus>;
   ghostStatus?(): Promise<GhostOverlayStatus>;
   desktopDiagnose?(): Promise<DesktopDoctorReport>;
-  readEnvConfig?(): Promise<{ ok: boolean; values?: Record<string, string>; filesLoaded?: string[]; error?: string }>;
+  readEnvConfig?(): Promise<{
+    ok: boolean;
+    values?: Record<string, string>;
+    vaultMeta?: Record<string, {
+      provider: string;
+      hasKey: boolean;
+      poolSize: number;
+      maskedHints: string[];
+      keyHashesSha256?: string[];
+      handles: string[];
+      status: string;
+    }>;
+    oauthPresence?: { hasColabRefreshToken?: boolean; hasColabClientSecret?: boolean };
+    filesLoaded?: string[];
+    error?: string;
+  }>;
+  scrubLeakedKeys?(keys: Record<string, string>): Promise<{
+    ok: boolean;
+    scrubbedCount?: number;
+    cleanedKeys?: Record<string, string>;
+    cleanedFiles?: string[];
+  }>;
+  cloudLlmRequest?(payload: {
+    url: string;
+    method?: "GET" | "POST";
+    headers?: Record<string, string>;
+    body?: string | Record<string, unknown>;
+    vaultHandle?: string;
+    timeoutMs?: number;
+  }): Promise<{ ok: boolean; status: number; headers?: Record<string, string>; bodyText?: string; error?: string }>;
+  cloudLlmStreamStart?(payload: {
+    streamId?: string;
+    url: string;
+    method?: "GET" | "POST";
+    headers?: Record<string, string>;
+    body?: string | Record<string, unknown>;
+    vaultHandle?: string;
+    connectTimeoutMs?: number;
+  }): Promise<{ ok: boolean; status: number; headers?: Record<string, string>; bodyText?: string; streamId?: string; nonStreamed?: boolean; error?: string }>;
+  cloudLlmStreamAbort?(streamId: string): Promise<{ ok: boolean }>;
+  onCloudLlmStreamEvent?(cb: (ev: { streamId: string; kind: "chunk" | "end" | "error"; text?: string; error?: string }) => void): () => void;
+  ramRuntimeInfo?(): Promise<{ ok: boolean; dir?: string; inRam?: boolean; cpu?: { hasAvx2: boolean; hasAvx: boolean; hasSse42: boolean; hasFma: boolean; safeForAvx2Binaries: boolean; recommendation: string } }>;
+  neuralTtsSynth?(payload: { text: string; voice?: string; ratePct?: number }): Promise<{ ok: boolean; audioBase64?: string; mimeType?: string; engine?: string; error?: string }>;
+  onOpenLiveAutonomous?(cb: (payload: { model?: string; provider?: string }) => void): () => void;
+  artifactHandoffPublish?(payload: { title?: string; html: string; ttlMs?: number }): Promise<{ ok: boolean; url?: string; token?: string; expiresAt?: number; error?: string }>;
   readColabHeartbeat?(): Promise<{ ok: boolean; payload?: Record<string, unknown> | null; source?: string; error?: string }>;
   systemDoctorSweep?(): Promise<{ ok: boolean; cleaned?: string[]; error?: string }>;
   onOmniAbort?(cb: () => void): () => void;

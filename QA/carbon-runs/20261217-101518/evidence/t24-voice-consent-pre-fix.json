@@ -1,0 +1,7 @@
+{
+  "tak": "yes",
+  "okej": "yes",
+  "ok": "yes",
+  "anuluj": "no",
+  "finding": "FAIL for Carbon T24/T25: parseVoiceConsent(\"tak\") and parseVoiceConsent(\"okej\") return \"yes\" without requiring explicit action/domain/thread/account confirmation or contentHash binding/invalidation."
+}
