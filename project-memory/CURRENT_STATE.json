@@ -1,25 +1,19 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-19T08:17:04.024Z",
+  "generatedAt": "2026-12-19T08:24:05.894Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "89c3c58e3707efc1a7f67d2cc4f0a8edf14b3e64",
-    "shortCommit": "89c3c58",
-    "branch": "feat/jarvis-sovereign-nexus-v5-colab6h",
+    "commit": "ce962bace90cd583cbedc744c0969b567feb7f2e",
+    "shortCommit": "ce962ba",
+    "branch": "feat/jarvis-sovereign-nexus-v5",
     "dirty": true,
     "changes": [
-      "M project-memory/CURRENT_STATE.json",
-      " M project-memory/CURRENT_STATE.md",
-      " M project-memory/reports/build.json",
-      " M project-memory/reports/lint.json",
-      " M project-memory/reports/secret-scan.json",
-      " M project-memory/reports/test.json",
-      " M tests/jarvis7UltimateArchitecture.test.ts",
-      "?? RAPORT_PORANNY_WOW.md",
-      "?? project-memory/events/20261219T081703840Z-codex-colab6h-omega-marathon.json"
+      "M RAPORT_PORANNY_WOW.md",
+      " M project-memory/CURRENT_STATE.json",
+      " M project-memory/CURRENT_STATE.md"
     ],
-    "worktreeFingerprint": "2dd5a6496ba7a1e59b7687e515050d95c36607e8a6a57befa8caa558fa7628f0"
+    "worktreeFingerprint": "15717b6ba04f717290f5736c8a145d85eaa7b3647e24db5fbfc7231243e82cf7"
   },
   "repository": {
     "status": "OK",
@@ -53,7 +47,7 @@
     },
     {
       "dir": "project-memory",
-      "files": 151
+      "files": 152
     },
     {
       "dir": "src/components",
@@ -81,7 +75,7 @@
     },
     {
       "dir": "(root)",
-      "files": 30
+      "files": 31
     },
     {
       "dir": "portable",
@@ -604,6 +598,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "ce962ba",
+      "date": "2026-12-19T09:17:08+01:00",
+      "subject": "docs(omega): podsumuj maraton i zapisz zdarzenie"
+    },
+    {
       "hash": "89c3c58",
       "date": "2026-12-19T02:34:56+01:00",
       "subject": "chore(safety): isolated pre-colab6h snapshot 20261219-020408"
@@ -647,11 +646,6 @@
       "hash": "97d8300",
       "date": "2026-12-17T03:54:50+01:00",
       "subject": "feat(omni-v3.2): Fazy 0-4 — Zero-Cost Router, Forge Live-Patch JSONL, Capability Gap Shadow 5/5 i Obsidian Tactical Studio"
-    },
-    {
-      "hash": "4773211",
-      "date": "2026-12-17T03:04:36+01:00",
-      "subject": "feat(omni): naprawa node:sqlite w Electronie (DatabaseSync) i trwały bootstrap darmowych integracji (0 zł)"
     }
   ],
   "checks": {
@@ -664,8 +658,8 @@
       "summary": {
         "result": "Skan sekretów: czysto."
       },
-      "status": "PASS",
-      "reason": "kod wyjścia 0 dla bieżącego stanu",
+      "status": "STALE",
+      "reason": "raport z commita 89c3c58, HEAD to ce962ba — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -677,8 +671,8 @@
       "summary": {
         "problems": "✖ 2 problems (0 errors, 2 warnings)"
       },
-      "status": "PASS",
-      "reason": "kod wyjścia 0 dla bieżącego stanu",
+      "status": "STALE",
+      "reason": "raport z commita 89c3c58, HEAD to ce962ba — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -691,8 +685,8 @@
         "testFiles": "Test Files  492 passed (492)",
         "tests": "Tests  4472 passed (4472)"
       },
-      "status": "PASS",
-      "reason": "kod wyjścia 0 dla bieżącego stanu",
+      "status": "STALE",
+      "reason": "raport z commita 89c3c58, HEAD to ce962ba — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -704,8 +698,8 @@
       "summary": {
         "built": "built in 32.47s"
       },
-      "status": "PASS",
-      "reason": "kod wyjścia 0 dla bieżącego stanu",
+      "status": "STALE",
+      "reason": "raport z commita 89c3c58, HEAD to ce962ba — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -1061,5 +1055,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "f679d4bed4942ddac4bd81f5652cf60be4d0b06f936c45f9206cb21d5770fc66"
+  "integrity": "703d3021b795ea3f3a954f56a09454bfc924fd817a88e00f2e373db0fb62b059"
 }

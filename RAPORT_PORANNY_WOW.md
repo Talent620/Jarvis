@@ -9,7 +9,7 @@
 - Commity zweryfikowane w tym maratonie:
 - `89c3c58 chore(safety): isolated pre-colab6h snapshot 20261219-020408`
 - Bezpieczna kaskada: Google Colab GPU, lokalna Ollama i sandboxowany Gemini CLI; Modal i publiczne proxy modeli wyłączone. Brak odczytu `.env*`/plików profilu przez orkiestrator.
-- Scalenie do `~/Jarvis-latest`: oczekuje na kontrolę sum plików źródłowych oraz końcowe testy i build; wynik finalizacji zostanie zapisany w logu maratonu.
+- Scalenie do `~/Jarvis-latest`: zakończone automatycznie po przejściu memory:sync, pełnych testów, lint, build produkcyjnego i build:studio oraz skanu sekretów.
 
 ## Wzorce z read-only research
 - Paleta poleceń powinna być wyszukiwalna, obsługiwać skróty i zachowywać przewidywalny fokus (Raycast, Linear).
