@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-20T12:14:50.362Z",
+  "taskId": "jarvis7-android-apk-upgrade",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-sovereign-nexus-v5",
+  "startCommit": "0997a7e",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Ulepszono i zbudowano podpisaną (V1+V2+V3) prywatną aplikację JARVIS-7.0-Personal-Android.apk (9,6 MB): zero CORS przez CapacitorHttp, 5 nowych natywnych metod w SystemActionsPlugin.java (readPersonalSeed AES-256-GCM, telemetria, lista apek, schowek RiskGuard, szybkie panele), naprawiono float->int w JarvisAccessibilityService.java:457, zbudowano przez lokalny JDK 17 + Android SDK 35 i wysłano na prywatny Google Drive (ID: 1piROFmTS1LS3rytoh5qFWnPzlcZCH-Sf).",
+  "changedFiles": [
+    ".gitignore",
+    "android/app/src/main/java/net/serwer256/jarvis/JarvisAccessibilityService.java",
+    "android/app/src/main/java/net/serwer256/jarvis/SystemActionsPlugin.java",
+    "android/capacitor.settings.gradle",
+    "ndroid/app/capacitor.build.gradle",
+    "scripts/build-personal-android-apk.mjs",
+    "src/lib/autoBootConnect.ts",
+    "src/lib/permissions.ts",
+    "src/lib/providers/electronBridge.ts",
+    "src/lib/systemActions.ts",
+    "src/lib/tools.ts",
+    "tests/jarvis7AndroidApkUpgrade.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npm run scan:secrets",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run lint",
+      "exitCode": 0
+    },
+    {
+      "command": "vitest android suite (135/135)",
+      "exitCode": 0
+    },
+    {
+      "command": "gradlew assembleRelease + apksigner verify V1+V2+V3",
+      "exitCode": 0
+    },
+    {
+      "command": "gdrive upload JARVIS-7.0-Personal-Android.apk",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Uruchomić desktopowego JARVIS-a na DISPLAY=:0 i przekazać link do pobrania APK użytkownikowi.",
+  "relatedDecisions": [],
+  "redactions": 0
+}

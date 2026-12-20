@@ -1,22 +1,19 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-20T11:05:21.007Z",
+  "generatedAt": "2026-12-20T12:14:50.609Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "3127029459ee968de1706b6f84a379984691dea7",
-    "shortCommit": "3127029",
+    "commit": "bd7a621bfa00cf1f9091930a9e4da8759305a849",
+    "shortCommit": "bd7a621",
     "branch": "feat/jarvis-sovereign-nexus-v5",
     "dirty": true,
     "changes": [
-      "M project-memory/CURRENT_STATE.json",
-      " M project-memory/CURRENT_STATE.md",
-      " M project-memory/reports/build.json",
-      " M project-memory/reports/lint.json",
-      " M project-memory/reports/test.json",
-      "?? project-memory/events/20261220T110520768Z-antigravity-jarvis7-weak-spots-fixed.json"
+      "M android/app/capacitor.build.gradle",
+      " M android/capacitor.settings.gradle",
+      "?? project-memory/events/20261220T121450362Z-antigravity-jarvis7-android-apk-upgrade.json"
     ],
-    "worktreeFingerprint": "1ad09c6886a3667d9c0a9ad4c8fdaae6ce2bf94374e826b8f9fc529b91d0434a"
+    "worktreeFingerprint": "c09f644ae5a5f150fea8278b2e0e2105043d91ed6a4274170660d052ecc29eb0"
   },
   "repository": {
     "status": "OK",
@@ -38,7 +35,7 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 505
+      "files": 506
     },
     {
       "dir": "src/lib",
@@ -50,7 +47,7 @@
     },
     {
       "dir": "project-memory",
-      "files": 159
+      "files": 160
     },
     {
       "dir": "src/components",
@@ -74,7 +71,7 @@
     },
     {
       "dir": "scripts",
-      "files": 49
+      "files": 50
     },
     {
       "dir": "(root)",
@@ -227,10 +224,14 @@
       "ambient_soundscape_control",
       "android_back",
       "android_background_mode",
+      "android_clipboard",
+      "android_device_telemetry",
       "android_flashlight",
       "android_global",
+      "android_list_apps",
       "android_open_app",
       "android_open_settings",
+      "android_quick_settings",
       "android_read_sms",
       "android_scroll",
       "android_search",
@@ -615,6 +616,16 @@
   ],
   "recentCommits": [
     {
+      "hash": "bd7a621",
+      "date": "2026-12-20T13:14:47+01:00",
+      "subject": "feat(android): CapacitorHttp zero-CORS bridge, native telemetry/apps/clipboard/quick-settings, AES-256-GCM personal seed builder"
+    },
+    {
+      "hash": "0997a7e",
+      "date": "2026-12-20T12:05:21+01:00",
+      "subject": "chore(memory): sync state after fixing weak spots"
+    },
+    {
       "hash": "3127029",
       "date": "2026-12-20T12:05:19+01:00",
       "subject": "feat(jarvis7): telegram bridge, desktop wake-word, hardware auto-scaling tier, new PC migration pack, live mic voice lock"
@@ -653,16 +664,6 @@
       "hash": "44237f2",
       "date": "2026-12-20T10:20:52+01:00",
       "subject": "chore(memory): sync project state"
-    },
-    {
-      "hash": "80b9d42",
-      "date": "2026-12-20T10:20:51+01:00",
-      "subject": "feat(boardroom-autoconnect-ui): Unified Boot Auto-Connect, Dual-Voice Boardroom (Marek vs Zofia), Voiceprint Lock & Obsidian Studio 2.2"
-    },
-    {
-      "hash": "e92612b",
-      "date": "2026-12-20T10:00:33+01:00",
-      "subject": "chore(memory): sync project state"
     }
   ],
   "checks": {
@@ -676,7 +677,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita 4c0d75e, HEAD to 3127029 — kod się różni",
+      "reason": "raport z commita 4c0d75e, HEAD to bd7a621 — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -689,7 +690,7 @@
         "problems": "✖ 4 problems (1 error, 3 warnings)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 3127029 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to bd7a621 — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -703,7 +704,7 @@
         "tests": "Tests  1 failed | 4594 passed (4595)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 3127029 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to bd7a621 — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -716,7 +717,7 @@
         "built": null
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 3127029 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to bd7a621 — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -874,10 +875,18 @@
     ]
   },
   "events": {
-    "total": 127,
-    "valid": 127,
+    "total": 128,
+    "valid": 128,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261220T121450362Z-antigravity-jarvis7-android-apk-upgrade.json",
+        "timestamp": "2026-12-20T12:14:50.362Z",
+        "agent": "antigravity",
+        "taskId": "jarvis7-android-apk-upgrade",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Uruchomić desktopowego JARVIS-a na DISPLAY=:0 i przekazać link do pobrania APK użytkownikowi."
+      },
       {
         "file": "project-memory/events/20261220T110520768Z-antigravity-jarvis7-weak-spots-fixed.json",
         "timestamp": "2026-12-20T11:05:20.768Z",
@@ -949,20 +958,12 @@
         "taskId": "colab6h-omega-marathon",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Przejrzeć raport poranny i ewentualnie otwarte sprawy w worktree."
-      },
-      {
-        "file": "project-memory/events/20261217T213337623Z-antigravity-jarvis7-ultimate-phase0-to-5.json",
-        "timestamp": "2026-12-17T21:33:37.623Z",
-        "agent": "antigravity",
-        "taskId": "jarvis7-ultimate-phase0-to-5",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Eksport 7 czystych plikow i upload na Google Drive do folderu JARVIS_7_ULTIMATE_VERIFIED_2026-12-17."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261220T110520768Z-antigravity-jarvis7-weak-spots-fixed.json",
-    "text": "Uruchomić najnowszego JARVIS-a na DISPLAY=:0 i wykonać zrzut weryfikacyjny AFTER."
+    "from": "project-memory/events/20261220T121450362Z-antigravity-jarvis7-android-apk-upgrade.json",
+    "text": "Uruchomić desktopowego JARVIS-a na DISPLAY=:0 i przekazać link do pobrania APK użytkownikowi."
   },
   "decisions": [
     {
@@ -1072,5 +1073,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "9725807b5640b6bf25d814c756e20cb38e95b6e7cb17a6391ab68aecaac762a2"
+  "integrity": "54d6f613aaba2114183a370201e7d74fdb51a6beff7c0ac8ef6f102e47f9b470"
 }
