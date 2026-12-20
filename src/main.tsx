@@ -10,7 +10,6 @@ import "./styles/sovereignNexus.css";
 import "./styles/adaptiveCommandCenter.css";
 import { installSecretsVault } from "./lib/secretsVault";
 import { ensureOwnerDefaultAutonomy } from "./lib/permissions";
-import { recoverInterruptedTasks } from "./lib/autonomousTasks";
 import { applyPerformanceProfile } from "./lib/performanceProfile";
 import { setChatStorageWarner } from "./lib/chats";
 import { installGlobalFaultShield, lazyWithRetry } from "./lib/faultShield";
@@ -51,24 +50,26 @@ window.addEventListener("hashchange", () => location.reload()); // przełączani
 
 installSecretsVault(); // szyfrowanie kluczy w spoczynku (no-op, gdy wyłączone)
 ensureOwnerDefaultAutonomy(); // pełna autonomia właściciela UNRESTRICTED + optymalne ustawienia zakładka po zakładce
-recoverInterruptedTasks(); // bezpieczne przełączenie przerwanych zadań z poprzedniej sesji w PAUSED
 
 // Asynchroniczny rozruch demonów nieblokujących pierwszej klatki UI — znacząco odchudza startowy chunk index-*.js.
 void Promise.resolve().then(async () => {
   try {
     const [
+      { recoverInterruptedTasks },
       { initAutonomousDriveMemorySync },
       { initPcKnowledgeRadar },
       { initPlugins },
       { initDynamicCapabilities },
       { initSystemMcp },
     ] = await Promise.all([
+      import("./lib/autonomousTasks"),
       import("./lib/autonomousDriveMemory"),
       import("./lib/pcKnowledgeRadar"),
       import("./plugins"),
       import("./lib/tools"),
       import("./lib/systemMcp"),
     ]);
+    recoverInterruptedTasks(); // bezpieczne przełączenie przerwanych zadań z poprzedniej sesji w PAUSED
     initAutonomousDriveMemorySync(); // automatyczny zapis i scalanie pamięci JARVIS-a na Google Drive
     initPcKnowledgeRadar(); // żywy radar programów, nowych instalacji i danych na komputerze
     initPlugins();

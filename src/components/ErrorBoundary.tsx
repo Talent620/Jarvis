@@ -1,9 +1,9 @@
-import { Component, type ErrorInfo, type ReactNode } from "react";
+import { Component, Suspense, lazy, type ErrorInfo, type ReactNode } from "react";
 import { toast } from "../lib/toast";
 import { logError } from "../lib/errorLog";
 import { isStaleChunkError, recoverFromStaleChunk } from "../lib/faultShield";
 import Modal from "./Modal";
-import ErrorRemedyCard from "./ErrorRemedyCard";
+const ErrorRemedyCard = lazy(() => import("./ErrorRemedyCard"));
 
 // Samoleczenie interfejsu: crash renderu nie wywala całej aplikacji.
 // Boundary przechwytuje błąd, automatycznie restartuje poddrzewo (remount przez
@@ -61,12 +61,14 @@ export default class ErrorBoundary extends Component<Props, State> {
             bezpieczne — zapisuję wszystko na bieżąco.
           </p>
           <div style={{ maxWidth: 420, width: "100%" }}>
-            <ErrorRemedyCard
-              errorText={details}
-              context={{ scope: `ui:${this.props.label || "render"}` }}
-              onRetry={resetSubtree}
-              compact
-            />
+            <Suspense fallback={null}>
+              <ErrorRemedyCard
+                errorText={details}
+                context={{ scope: `ui:${this.props.label || "render"}` }}
+                onRetry={resetSubtree}
+                compact
+              />
+            </Suspense>
           </div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
             {/* Ponów: spróbuj ODBUDOWAĆ tylko ten ekran (remount) — bez przeładowania całej apki. */}
