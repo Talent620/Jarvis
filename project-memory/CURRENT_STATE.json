@@ -1,25 +1,15 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-20T07:30:05.152Z",
+  "generatedAt": "2026-12-20T07:30:20.702Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "78eeab4d0c513343a73352371676ac368a96430c",
-    "shortCommit": "78eeab4",
+    "commit": "2f91046c9bd1ff172d08c58cf38ef270c0541754",
+    "shortCommit": "2f91046",
     "branch": "feat/jarvis-sovereign-nexus-v5",
-    "dirty": true,
-    "changes": [
-      "M project-memory/reports/build.json",
-      " M project-memory/reports/lint.json",
-      " M project-memory/reports/secret-scan.json",
-      " M project-memory/reports/test.json",
-      " M src/lib/autoSetup.ts",
-      " M src/lib/brain.ts",
-      " M src/lib/credentialVault.ts",
-      " M src/lib/providers/registry.ts",
-      " M src/lib/readinessGate.ts"
-    ],
-    "worktreeFingerprint": "566dd7451c2e4ddf432cff942e7907f135851adefa1a81622e9df7fdfd4bc356"
+    "dirty": false,
+    "changes": [],
+    "worktreeFingerprint": "e3c8d8e9a3a0ea42c8f98d706e73782747922e965add12c5ead0b5b2e96cf889"
   },
   "repository": {
     "status": "OK",
@@ -53,7 +43,7 @@
     },
     {
       "dir": "project-memory",
-      "files": 153
+      "files": 154
     },
     {
       "dir": "src/components",
@@ -604,6 +594,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "2f91046",
+      "date": "2026-12-20T08:30:20+01:00",
+      "subject": "fix(startup): prevent env hydration race from falling back to quarantined xAI"
+    },
+    {
       "hash": "78eeab4",
       "date": "2026-12-20T08:13:45+01:00",
       "subject": "chore(memory): sync project state"
@@ -647,11 +642,6 @@
       "hash": "f3371b6",
       "date": "2026-12-17T12:55:15+01:00",
       "subject": "fix(carbon-qa): stabilny BrowserOperator Playwright, UTF-8/wmctrl-lx w desktop-pilot, strict Action-Bound VoiceConsent oraz frazy PL omniReflex"
-    },
-    {
-      "hash": "a96c475",
-      "date": "2026-12-17T12:44:33+01:00",
-      "subject": "feat(ui): JARVIS Adaptive Command Center v3.0 — resizable panels, 7 presets, 6-category nav, 3-pane Split-View, context help & personalization"
     }
   ],
   "checks": {
@@ -664,8 +654,8 @@
       "summary": {
         "result": "Skan sekretów: czysto."
       },
-      "status": "PASS",
-      "reason": "kod wyjścia 0 dla bieżącego stanu",
+      "status": "STALE",
+      "reason": "raport z commita 78eeab4, HEAD to 2f91046 — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -677,8 +667,8 @@
       "summary": {
         "problems": "✖ 2 problems (0 errors, 2 warnings)"
       },
-      "status": "PASS",
-      "reason": "kod wyjścia 0 dla bieżącego stanu",
+      "status": "STALE",
+      "reason": "raport z commita 78eeab4, HEAD to 2f91046 — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -691,8 +681,8 @@
         "testFiles": "Test Files  493 passed (493)",
         "tests": "Tests  4479 passed (4479)"
       },
-      "status": "PASS",
-      "reason": "kod wyjścia 0 dla bieżącego stanu",
+      "status": "STALE",
+      "reason": "raport z commita 78eeab4, HEAD to 2f91046 — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -704,8 +694,8 @@
       "summary": {
         "built": "built in 26.04s"
       },
-      "status": "PASS",
-      "reason": "kod wyjścia 0 dla bieżącego stanu",
+      "status": "STALE",
+      "reason": "raport z commita 78eeab4, HEAD to 2f91046 — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -863,10 +853,18 @@
     ]
   },
   "events": {
-    "total": 120,
-    "valid": 120,
+    "total": 121,
+    "valid": 121,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261220T073019901Z-antigravity-fix-startup-env-hydration-race-20261220.json",
+        "timestamp": "2026-12-20T07:30:19.901Z",
+        "agent": "antigravity",
+        "taskId": "fix-startup-env-hydration-race-20261220",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Zrestartować JARVIS-a na DISPLAY=:0, potwierdzić brak kłódki na zrzucie okna i zaktualizować 7 plików na Google Drive."
+      },
       {
         "file": "project-memory/events/20261220T071344077Z-antigravity-ultimate-owner-edition-20261220.json",
         "timestamp": "2026-12-20T07:13:44.077Z",
@@ -938,20 +936,12 @@
         "taskId": "real-hardware-autonomy-and-impuls",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Add owner SSH key / GitHub PAT / ImPULS /admin credentials in Serwer tab and merge fix/real-hardware-lxqt-optiplex-polish after review."
-      },
-      {
-        "file": "project-memory/events/20261216T155659222Z-antigravity-real-hardware-lxqt-optiplex-polish.json",
-        "timestamp": "2026-12-16T15:56:59.222Z",
-        "agent": "antigravity",
-        "taskId": "real-hardware-lxqt-optiplex-polish",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Opcjonalnie scalic galaz fix/real-hardware-lxqt-optiplex-polish do main po akceptacji wlasciciela"
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261220T071344077Z-antigravity-ultimate-owner-edition-20261220.json",
-    "text": "Eksport 7 czystych plików na Google Drive (JARVIS_7_ULTIMATE_VERIFIED_2026-12-20) i uruchomienie świeżego JARVIS-a na DISPLAY=:0."
+    "from": "project-memory/events/20261220T073019901Z-antigravity-fix-startup-env-hydration-race-20261220.json",
+    "text": "Zrestartować JARVIS-a na DISPLAY=:0, potwierdzić brak kłódki na zrzucie okna i zaktualizować 7 plików na Google Drive."
   },
   "decisions": [
     {
@@ -1061,5 +1051,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "0f71f7db4fea2e5aaa53c7ac551d41f28a02ea11d50cbb0117b889cb8b8e8439"
+  "integrity": "c3347fbe9c63f1625858cacf05c751d881150338195b2d30a30b7088fa7d948a"
 }
