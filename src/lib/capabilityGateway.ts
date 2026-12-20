@@ -7,7 +7,6 @@
  * 100% ES2019 safe — bez lookbehind, bez klas Unicode, bez replaceAll ani metody at.
  */
 import { endLive, getConversationSession, requestLiveStart } from "./conversationSession";
-import { cancelAgentTeamRun, executeAgentTeamDag, listAgentTeamRuns } from "./agentTeams";
 import { requestScreen } from "./navIntent";
 import type { Risk } from "./permissions";
 import { allNavScreens, screenLabel } from "./workspaceNav";
@@ -265,6 +264,7 @@ function registerBuiltins(): void {
     risk: "LOCAL_REVERSIBLE",
     run: async (input) => {
       const payload = (input || {}) as { goal?: string };
+      const { executeAgentTeamDag } = await import("./agentTeams");
       return await executeAgentTeamDag(String(payload.goal || "Analiza zadania"));
     },
   });
@@ -274,7 +274,10 @@ function registerBuiltins(): void {
     label: "Status Zespołu Agentów",
     keywords: ["agenci", "status", "co robi agent"],
     risk: "READ",
-    run: () => listAgentTeamRuns(),
+    run: async () => {
+      const { listAgentTeamRuns } = await import("./agentTeams");
+      return listAgentTeamRuns();
+    },
   });
 
   registerAction({
@@ -282,8 +285,9 @@ function registerBuiltins(): void {
     label: "Anuluj przebieg Zespołu Agentów",
     keywords: ["agenci", "anuluj", "stop"],
     risk: "LOCAL_REVERSIBLE",
-    run: (input) => {
+    run: async (input) => {
       const payload = (input || {}) as { runId?: string };
+      const { cancelAgentTeamRun } = await import("./agentTeams");
       return { cancelled: cancelAgentTeamRun(String(payload.runId || "")) };
     },
   });

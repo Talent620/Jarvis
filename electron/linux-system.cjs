@@ -7,9 +7,36 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 
+const SECRET_ENV_NAME_RE =
+  /(?:_API_KEY|_API_KEYS|_SECRET|_TOKEN|_PASSWORD|_PRIVATE_KEY|_PASSWD|^JARVIS_VAULT_|^TELEGRAM_BOT_TOKEN$|^GH_TOKEN$|^GITHUB_TOKEN$)/i;
+const SECRET_ENV_VALUE_RE =
+  /^(?:nvapi-|gsk_|xai-|csk-|mstrl_|sk-ant-|sk-or-v1-|AIza|tvly-|KGAT_|__jarvis_main_vault__:)/;
+
+/**
+ * Zwraca oczyszczoną kopię `process.env` dla procesów potomnych (wycina sekrety/klucze API).
+ */
+function buildSanitizedChildEnv(baseEnv = process.env, extra = {}) {
+  const out = {};
+  const src = baseEnv && typeof baseEnv === "object" ? baseEnv : {};
+  for (const [k, v] of Object.entries(src)) {
+    if (v === undefined || v === null) continue;
+    if (SECRET_ENV_NAME_RE.test(k)) continue;
+    const sv = String(v);
+    if (SECRET_ENV_VALUE_RE.test(sv.trim())) continue;
+    out[k] = sv;
+  }
+  if (extra && typeof extra === "object") {
+    for (const [ek, ev] of Object.entries(extra)) {
+      if (ev === undefined || ev === null) delete out[ek];
+      else out[ek] = String(ev);
+    }
+  }
+  return out;
+}
+
 function defaultRun(cmd, args, timeoutMs = 4000) {
   return new Promise((resolve) => {
-    execFile(cmd, args, { timeout: timeoutMs, windowsHide: true }, (err, stdout, stderr) => {
+    execFile(cmd, args, { timeout: timeoutMs, windowsHide: true, env: buildSanitizedChildEnv() }, (err, stdout, stderr) => {
       if (err) {
         resolve({
           ok: false,
@@ -1640,4 +1667,5 @@ module.exports = {
   redactClipboardSecrets,
   linuxClipboardRead,
   linuxClipboardWrite,
+  buildSanitizedChildEnv,
 };

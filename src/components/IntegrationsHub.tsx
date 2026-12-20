@@ -185,7 +185,7 @@ export function IntegrationsHubContent({
     void refreshAll();
     void refreshTgAndHw();
     void refreshOmni();
-  }, [refreshAll, refreshOmni]);
+  }, [refreshAll, refreshTgAndHw, refreshOmni]);
 
   const handlePrimaryAction = async (it: IntegrationSnapshot) => {
     setBusyId(`act:${it.id}`);

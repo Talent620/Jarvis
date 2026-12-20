@@ -173,7 +173,7 @@ function installBrowserExtensionPackage(opts = {}) {
   };
 }
 
-function prepareAndPairBrowserBridge(opts = {}) {
+async function prepareAndPairBrowserBridge(opts = {}) {
   const pkg = installBrowserExtensionPackage(opts);
   if (!pkg.ok) return pkg;
   let pairingCode = "";
@@ -181,7 +181,10 @@ function prepareAndPairBrowserBridge(opts = {}) {
   let wsUrl = pkg.wsUrl;
   if (opts.browserBridge && typeof opts.browserBridge.command === "function") {
     try {
-      const pairRes = opts.browserBridge.command({ action: "pair:start" });
+      let pairRes = await opts.browserBridge.command({ action: "pair" });
+      if (!pairRes || !pairRes.ok) {
+        pairRes = await opts.browserBridge.command({ action: "pair:start" });
+      }
       if (pairRes && pairRes.ok) {
         pairingCode = String(pairRes.code || pairRes.pairingCode || "");
         expiresAt = Number(pairRes.expiresAt || 0);

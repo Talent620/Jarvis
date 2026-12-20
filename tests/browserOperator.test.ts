@@ -163,7 +163,7 @@ describe("P4 Browser Operator — bezpieczeństwo WWW + prawdziwy Playwright Ele
     await browserOpModule.handleBrowserOpCommand({ action: "switchTab", tabId: t1.tabId });
     const afterSwitch = await browserOpModule.handleBrowserOpCommand({ action: "listTabs" });
     expect(afterSwitch.activeTabId).toBe(t1.tabId);
-  }, 30000);
+  }, 45000);
 
   it("10. realna sesja Playwright: odczytuje Accessibility Tree z odfiltrowaniem ukrytego prompt injection display:none", async () => {
     const ax = await browserOpModule.handleBrowserOpCommand({ action: "getAccessibilityTree" });

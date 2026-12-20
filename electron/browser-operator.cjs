@@ -12,6 +12,22 @@ const os = require("node:os");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 
+const SECRET_ENV_NAME_RE =
+  /(?:_API_KEY|_API_KEYS|_SECRET|_TOKEN|_PASSWORD|_PRIVATE_KEY|_PASSWD|^JARVIS_VAULT_|^TELEGRAM_BOT_TOKEN$|^GH_TOKEN$|^GITHUB_TOKEN$)/i;
+const SECRET_ENV_VALUE_RE =
+  /^(?:nvapi-|gsk_|xai-|csk-|mstrl_|sk-ant-|sk-or-v1-|AIza|tvly-|KGAT_|__jarvis_main_vault__:)/;
+
+function buildSanitizedChildEnv(baseEnv = process.env) {
+  const out = {};
+  for (const [k, v] of Object.entries(baseEnv || {})) {
+    if (v === undefined || v === null) continue;
+    if (SECRET_ENV_NAME_RE.test(k)) continue;
+    if (SECRET_ENV_VALUE_RE.test(String(v).trim())) continue;
+    out[k] = String(v);
+  }
+  return out;
+}
+
 let pwElectronPromise = null;
 async function loadPlaywrightElectron() {
   if (!pwElectronPromise) {
@@ -140,17 +156,17 @@ app.on("window-all-closed", (e) => e.preventDefault());
 `;
       fs.writeFileSync(hostScriptPath, hostSource, "utf8");
 
-      const cleanEnv = { ...process.env };
+      const cleanEnv = buildSanitizedChildEnv(process.env);
       delete cleanEnv.ELECTRON_RUN_AS_NODE;
 
       this.app = await electronApi.launch({
         executablePath: exe,
         args: [hostScriptPath, "--no-sandbox", "--disable-gpu"],
         env: cleanEnv,
-        timeout: 25000,
+        timeout: 45000,
       });
 
-      const firstPage = await this.app.firstWindow({ timeout: 15000 });
+      const firstPage = await this.app.firstWindow({ timeout: 25000 });
       const tabId = `tab_${this.nextTabIdx++}`;
       this._attachDiagnostics(tabId, firstPage);
       this.tabs.set(tabId, firstPage);

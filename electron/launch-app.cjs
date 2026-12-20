@@ -4,6 +4,13 @@ const path = require("path");
 const fs = require("fs");
 const os = require("os");
 
+let buildSanitizedChildEnv = (base = process.env) => ({ ...base });
+try {
+  ({ buildSanitizedChildEnv } = require("./linux-system.cjs"));
+} catch {
+  /* fallback */
+}
+
 let resolveXdgUserDir = null;
 try {
   ({ resolveXdgUserDir } = require("./linux-files.cjs"));
@@ -320,7 +327,7 @@ function checkX11WindowForPidOrName(pid, commandName) {
       resolve({ checked: false, found: false });
       return;
     }
-    execFile("wmctrl", ["-lp"], { timeout: 1500 }, (err, stdout) => {
+    execFile("wmctrl", ["-lp"], { timeout: 1500, env: buildSanitizedChildEnv() }, (err, stdout) => {
       if (err) {
         resolve({ checked: false, found: false });
         return;
@@ -348,7 +355,7 @@ function defaultSpawnStarted(command, args) {
     let earlyExitCode = null;
     let earlySignal = null;
     let earlyExited = false;
-    try { child = spawn(command, args, { detached: true, stdio: "ignore" }); }
+    try { child = spawn(command, args, { detached: true, stdio: "ignore", env: buildSanitizedChildEnv() }); }
     catch (err) { resolve({ ok: false, code: err.code || "spawn" }); return; }
     child.once("error", (err) => resolve({ ok: false, code: err.code || "spawn" }));
     child.once("exit", (code, signal) => {

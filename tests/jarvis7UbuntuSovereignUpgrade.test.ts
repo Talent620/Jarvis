@@ -4,7 +4,10 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  Float32PreRollRingBuffer,
   computePcmRms,
+  downsampleFloat32To16k,
+  encodePcm16kToWavBlob,
   extractWakeCommand,
   resetDesktopWakeForTests,
 } from "../src/lib/desktopWakeWord";
@@ -301,24 +304,36 @@ describe("JARVIS 7.0 — Pakiet Ubuntu Sovereign OS (Pozycje 1–7)", () => {
       const searchRes = await brain.search("Marlin");
       expect(searchRes.ok).toBe(true);
       expect(searchRes.results.some((r: { title: string }) => r.title === "uchwyt_chiron.gcode")).toBe(true);
+
+      // Trudne zapytania z operatorami FTS5 (NEAR, *, cudzysłowy, dwukropki, nawiasy) — zero wyjątków
+      const trickyRes = await brain.search('title:Marlin (NEAR *) "M104" AND NOT OR');
+      expect(trickyRes.ok).toBe(true);
+      expect(Array.isArray(trickyRes.results)).toBe(true);
+      const onlyOps = await brain.search("OR AND NOT NEAR *** ::: ()");
+      expect(onlyOps.ok).toBe(true);
+      expect(onlyOps.results).toEqual([]);
     } finally {
       guardian.stop();
     }
   });
 
-  it("5. Instalator BrowserBridge buduje poprawny pakiet ZIP/XPI (PK\\x03\\x04) + kod 6-cyfrowy oraz Tailscale wykrywa CGNAT", () => {
+  it("5. Instalator BrowserBridge (async pair) buduje poprawny pakiet ZIP/XPI (PK\\x03\\x04) + kod 6-cyfrowy oraz Tailscale wykrywa CGNAT", async () => {
     const outDir = makeTempDir("jarvis-ext-");
+    const seenActions: string[] = [];
     const mockBridge = {
-      command: (payload: { action: string }) =>
-        payload.action === "pair:start"
+      command: async (payload: { action: string }) => {
+        seenActions.push(payload.action);
+        return payload.action === "pair"
           ? { ok: true, code: "482913", expiresAt: Date.now() + 120000, wsUrl: "ws://127.0.0.1:47823" }
-          : { ok: false },
+          : { ok: false };
+      },
     };
 
-    const res = extInstallerMod.prepareAndPairBrowserBridge({
+    const res = await extInstallerMod.prepareAndPairBrowserBridge({
       targetRoot: outDir,
       browserBridge: mockBridge,
     });
+    expect(seenActions[0]).toBe("pair");
     expect(res.ok).toBe(true);
     expect(res.pairingCode).toBe("482913");
     expect(fs.existsSync(path.join(res.unpackedDir, "manifest.json"))).toBe(true);
@@ -341,6 +356,63 @@ describe("JARVIS 7.0 — Pakiet Ubuntu Sovereign OS (Pozycje 1–7)", () => {
     });
     expect(tsRes.running).toBe(true);
     expect(tsRes.tailscaleIps).toContain("100.88.12.34");
+  });
+
+  it("7. buildSanitizedChildEnv wycina zmienne sekretne i wartości z prefiksami kluczy, zachowując zmienne systemowe", () => {
+    const fakeEnv: Record<string, string> = {
+      PATH: "/usr/bin:/bin",
+      HOME: "/home/ubuntu",
+      DISPLAY: ":0",
+      XDG_RUNTIME_DIR: "/run/user/1000",
+      NVIDIA_API_KEYS: "dummy_val_1",
+      COHERE_API_KEY: "dummy_val_2",
+      TELEGRAM_BOT_TOKEN: "dummy_val_3",
+      CUSTOM_REF: ["__jarvis_main_vault__", "nvidia:0"].join(":"),
+    };
+    const clean = linuxSys.buildSanitizedChildEnv(fakeEnv);
+    expect(clean.PATH).toBe("/usr/bin:/bin");
+    expect(clean.HOME).toBe("/home/ubuntu");
+    expect(clean.DISPLAY).toBe(":0");
+    expect(clean.XDG_RUNTIME_DIR).toBe("/run/user/1000");
+    expect(clean.NVIDIA_API_KEYS).toBeUndefined();
+    expect(clean.COHERE_API_KEY).toBeUndefined();
+    expect(clean.TELEGRAM_BOT_TOKEN).toBeUndefined();
+    expect(clean.CUSTOM_REF).toBeUndefined();
+  });
+
+  it("8. sanitizeFts5Query neutralizuje operatory i znaki specjalne SQLite FTS5", () => {
+    const q = docBrainMod.sanitizeFts5Query('C++ node:fs (NEAR *) "jarvis" OR AND NOT żółć');
+    expect(q.tokens).toEqual(["node", "fs", "jarvis", "żółć"]);
+    expect(q.andQuery).toBe('"node"* AND "fs"* AND "jarvis"* AND "żółć"*');
+    expect(q.orQuery).toBe('"node"* OR "fs"* OR "jarvis"* OR "żółć"*');
+    expect(docBrainMod.sanitizeFts5Query("AND OR NOT NEAR ***").tokens).toEqual([]);
+  });
+
+  it("9. Bufor kołowy Pre-Roll PCM (560 ms), downsampler 48k→16k i koder RIFF/WAVE działają poprawnie", async () => {
+    const ring = new Float32PreRollRingBuffer(5);
+    ring.push([1, 2, 3]);
+    expect(Array.from(ring.snapshot())).toEqual([1, 2, 3]);
+    ring.push([4, 5, 6, 7]);
+    // Po zawinięciu (wrap-around) zachowuje dokładnie 5 ostatnich próbek chronologicznie
+    expect(ring.size).toBe(5);
+    expect(Array.from(ring.snapshot())).toEqual([3, 4, 5, 6, 7]);
+    ring.clear();
+    expect(ring.size).toBe(0);
+
+    // Downsampling 48000 -> 16000 Hz (3:1)
+    const in48 = new Float32Array(480);
+    in48.fill(0.25);
+    const out16 = downsampleFloat32To16k(in48, 48000);
+    expect(out16.length).toBe(160);
+    expect(out16[0]).toBeCloseTo(0.25, 4);
+
+    // Koder WAV: nagłówek RIFF/WAVE (44 B + 2 * N B)
+    const blob = encodePcm16kToWavBlob([new Float32Array([0, 0.5, -0.5, 1]), new Float32Array([0, -1])], 16000);
+    expect(blob.type).toBe("audio/wav");
+    expect(blob.size).toBe(44 + 6 * 2);
+    const hdr = new Uint8Array(await blob.arrayBuffer());
+    expect(String.fromCharCode(hdr[0], hdr[1], hdr[2], hdr[3])).toBe("RIFF");
+    expect(String.fromCharCode(hdr[8], hdr[9], hdr[10], hdr[11])).toBe("WAVE");
   });
 
   it("6. Zmienione pliki src/ są w 100% zgodne z ES2019 i nie zawierają blur GPU", () => {

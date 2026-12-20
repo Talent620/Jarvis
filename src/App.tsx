@@ -193,7 +193,6 @@ import { buildLocalTime, type UpdateInfo } from "./lib/updater";
 import { setUpdateActivityBusy, startAutoUpdater, subscribeAutoUpdater } from "./lib/autoUpdater";
 import { topPredictions } from "./lib/predict";
 import { syncFromSalesOs, shouldAutoSyncSalesOs } from "./lib/salesOs";
-import { subscribeImpulsState, loadImpulsState, runImpulsGuardianPatrol } from "./lib/impulsManager";
 import { processPendingSiteOsCommands, subscribeSiteOsEvents } from "./lib/siteOs";
 import { createListener, isSpeechSupported, loadVoices, speak, stopSpeaking, checkPinnedVoice, setVoiceUnavailableHandler, type VoiceListener, type VoiceUnavailableInfo } from "./lib/voice";
 import { capturePhoto, readImageFile } from "./lib/camera";
@@ -2549,47 +2548,53 @@ export default function App() {
     };
   }, []);
 
-  // Autonomiczny strażnik ImPULS Finanse | Akademia: cykliczna weryfikacja produkcji Oracle, płatności i CRM.
+  // Autonomiczny strażnik ImPULS Finanse | Akademia: leniwy import + cykliczna weryfikacja produkcji Oracle.
   useEffect(() => {
     if (!isDesktop()) return;
     let disposed = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
-    const scheduleNext = () => {
-      const st = loadImpulsState();
-      if (disposed || !st.autonomousWatchEnabled) return;
-      const intervalMs = Math.max(5, Number(st.watchIntervalMin) || 15) * 60_000;
-      timer = setTimeout(async () => {
-        if (disposed) return;
-        try {
-          const rep = await runImpulsGuardianPatrol({ createTasks: true, checkAllProducts: false });
-          if (!rep.ok && rep.alerts.length) {
-            toast(`🏛 ImPULS Strażnik: ${rep.alerts[0]}`, {
-              label: "Otwórz ImPULS",
-              onClick: () => openScreen("impuls"),
-            });
-          }
-        } catch {
-          /* nie przerywaj pętli monitorowania */
-        }
-        scheduleNext();
-      }, intervalMs);
-    };
-    const initTimer = setTimeout(async () => {
+    let unsub: (() => void) | null = null;
+    const initTimer = setTimeout(() => {
       if (disposed) return;
-      if (loadImpulsState().autonomousWatchEnabled) {
-        await runImpulsGuardianPatrol({ createTasks: false, checkAllProducts: false }).catch(() => {});
-        scheduleNext();
-      }
+      void import("./lib/impulsManager")
+        .then(({ subscribeImpulsState, loadImpulsState, runImpulsGuardianPatrol }) => {
+          if (disposed) return;
+          const scheduleNext = () => {
+            const st = loadImpulsState();
+            if (disposed || !st.autonomousWatchEnabled) return;
+            const intervalMs = Math.max(5, Number(st.watchIntervalMin) || 15) * 60_000;
+            timer = setTimeout(async () => {
+              if (disposed) return;
+              try {
+                const rep = await runImpulsGuardianPatrol({ createTasks: true, checkAllProducts: false });
+                if (!rep.ok && rep.alerts.length) {
+                  toast(`🏛 ImPULS Strażnik: ${rep.alerts[0]}`, {
+                    label: "Otwórz ImPULS",
+                    onClick: () => openScreen("impuls"),
+                  });
+                }
+              } catch {
+                /* nie przerywaj pętli monitorowania */
+              }
+              scheduleNext();
+            }, intervalMs);
+          };
+          if (loadImpulsState().autonomousWatchEnabled) {
+            void runImpulsGuardianPatrol({ createTasks: false, checkAllProducts: false }).catch(() => {});
+            scheduleNext();
+          }
+          unsub = subscribeImpulsState(() => {
+            if (timer) clearTimeout(timer);
+            scheduleNext();
+          });
+        })
+        .catch(() => {});
     }, 45_000);
-    const unsub = subscribeImpulsState(() => {
-      if (timer) clearTimeout(timer);
-      scheduleNext();
-    });
     return () => {
       disposed = true;
       clearTimeout(initTimer);
       if (timer) clearTimeout(timer);
-      unsub();
+      if (unsub) unsub();
     };
   }, [openScreen]);
 

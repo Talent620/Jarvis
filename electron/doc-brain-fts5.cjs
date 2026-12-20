@@ -11,6 +11,42 @@ const os = require("os");
 const path = require("path");
 const { execFile } = require("child_process");
 
+const SECRET_ENV_NAME_RE =
+  /(?:_API_KEY|_API_KEYS|_SECRET|_TOKEN|_PASSWORD|_PRIVATE_KEY|_PASSWD|^JARVIS_VAULT_|^TELEGRAM_BOT_TOKEN$|^GH_TOKEN$|^GITHUB_TOKEN$)/i;
+const SECRET_ENV_VALUE_RE =
+  /^(?:nvapi-|gsk_|xai-|csk-|mstrl_|sk-ant-|sk-or-v1-|AIza|tvly-|KGAT_|__jarvis_main_vault__:)/;
+
+function buildSanitizedChildEnv(baseEnv = process.env) {
+  const out = {};
+  for (const [k, v] of Object.entries(baseEnv || {})) {
+    if (v === undefined || v === null) continue;
+    if (SECRET_ENV_NAME_RE.test(k)) continue;
+    if (SECRET_ENV_VALUE_RE.test(String(v).trim())) continue;
+    out[k] = String(v);
+  }
+  return out;
+}
+
+const FTS5_RESERVED_OPS = new Set(["AND", "OR", "NOT", "NEAR"]);
+
+/**
+ * Oczyszcza surowe zapytanie użytkownika pod kątem bezpiecznej składni SQLite FTS5 MATCH:
+ * usuwa operatory (`AND`, `OR`, `NOT`, `NEAR`), cudzysłowy, dwukropki, gwiazdki, nawiasy i `^`.
+ */
+function sanitizeFts5Query(rawQuery, maxTokens = 8) {
+  const cleaned = String(rawQuery || "").replace(/["*:()^]+/g, " ").trim();
+  const rawTokens = cleaned.match(/[0-9A-Za-z\u00C0-\u024F]{2,}/g) || [];
+  const tokens = [];
+  for (let i = 0; i < rawTokens.length && tokens.length < maxTokens; i += 1) {
+    const t = rawTokens[i];
+    if (FTS5_RESERVED_OPS.has(t.toUpperCase())) continue;
+    tokens.push(t);
+  }
+  const andQuery = tokens.map((t) => `"${t}"*`).join(" AND ");
+  const orQuery = tokens.map((t) => `"${t}"*`).join(" OR ");
+  return { tokens, andQuery, orQuery };
+}
+
 const ALLOWED_EXTS = new Set([
   ".txt", ".md", ".pdf", ".csv", ".json", ".html", ".htm", ".xml",
   ".js", ".mjs", ".cjs", ".ts", ".tsx", ".py", ".sh",
@@ -53,7 +89,7 @@ function extractPdfText(filePath, maxChars = 32000, timeoutMs = 2200) {
     execFile(
       "pdftotext",
       ["-q", "-f", "1", "-l", "8", filePath, "-"],
-      { timeout: timeoutMs, maxBuffer: 2 * 1024 * 1024, encoding: "utf8" },
+      { timeout: timeoutMs, maxBuffer: 2 * 1024 * 1024, encoding: "utf8", env: buildSanitizedChildEnv() },
       (err, stdout) => {
         if (err || !stdout) return resolve("");
         resolve(String(stdout).replace(/\s+/g, " ").trim().slice(0, maxChars));
@@ -104,16 +140,29 @@ const PY_FTS_SCRIPT = [
   "elif op == 'search':",
   "    q_raw = str(payload.get('query', '') or '').strip()",
   "    limit = max(1, min(30, int(payload.get('limit', 8) or 8)))",
-  "    tokens = [t for t in re.findall(r'[0-9A-Za-z\\u00C0-\\u024F]{2,}', q_raw)][:8]",
+  "    reserved = {'AND', 'OR', 'NOT', 'NEAR'}",
+  "    pre_tokens = payload.get('tokens')",
+  "    if isinstance(pre_tokens, list):",
+  "        tokens = [str(t) for t in pre_tokens if len(str(t)) >= 2 and str(t).upper() not in reserved][:8]",
+  "    else:",
+  "        tokens = [t for t in re.findall(r'[0-9A-Za-z\\u00C0-\\u024F]{2,}', q_raw) if t.upper() not in reserved][:8]",
   "    if not tokens:",
   "        out = {'ok': True, 'results': []}",
   "    else:",
   "        fts_q = ' AND '.join('\"' + t.replace('\"', '') + '\"*' for t in tokens)",
   "        sql = \"SELECT f.path, f.title, m.ext, snippet(docs_fts, 2, '[', ']', '…', 14), m.size, m.mtime_ms, bm25(docs_fts, 2.0, 1.0) AS score FROM docs_fts f JOIN docs_meta m ON m.path = f.path WHERE docs_fts MATCH ? ORDER BY score LIMIT ?\"",
-  "        rows = conn.execute(sql, (fts_q, limit)).fetchall()",
-  "        if not rows and len(tokens) > 1:",
-  "            fts_or = ' OR '.join('\"' + t.replace('\"', '') + '\"*' for t in tokens)",
-  "            rows = conn.execute(sql, (fts_or, limit)).fetchall()",
+  "        rows = []",
+  "        try:",
+  "            rows = conn.execute(sql, (fts_q, limit)).fetchall()",
+  "            if not rows and len(tokens) > 1:",
+  "                fts_or = ' OR '.join('\"' + t.replace('\"', '') + '\"*' for t in tokens)",
+  "                rows = conn.execute(sql, (fts_or, limit)).fetchall()",
+  "        except sqlite3.OperationalError:",
+  "            try:",
+  "                fts_or = ' OR '.join('\"' + t.replace('\"', '') + '\"*' for t in tokens)",
+  "                rows = conn.execute(sql, (fts_or, limit)).fetchall()",
+  "            except sqlite3.OperationalError:",
+  "                rows = []",
   "        out = {'ok': True, 'results': [{'path': r[0], 'title': r[1], 'ext': r[2], 'snippet': r[3] or '', 'size': r[4], 'mtimeMs': r[5], 'score': round(float(r[6]), 4)} for r in rows]}",
   "elif op == 'status':",
   "    row = conn.execute('SELECT COUNT(*), COALESCE(MAX(indexed_at), 0) FROM docs_meta').fetchone()",
@@ -129,7 +178,7 @@ function runPyFts(payload, timeoutMs = 15000) {
     const child = execFile(
       "python3",
       ["-c", PY_FTS_SCRIPT],
-      { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, encoding: "utf8" },
+      { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, encoding: "utf8", env: buildSanitizedChildEnv() },
       (err, stdout, stderr) => {
         if (err) {
           return resolve({ ok: false, error: String((stderr || err.message || "python_fts_error")).slice(0, 240) });
@@ -307,8 +356,10 @@ function createDocBrainFts5(opts = {}) {
     const t0 = Date.now();
     const q = String(query || "").trim();
     if (!q) return { ok: true, query: "", durationMs: 0, results: [] };
+    const safeQ = sanitizeFts5Query(q);
+    if (!safeQ.tokens.length) return { ok: true, query: q, durationMs: Math.max(1, Date.now() - t0), results: [] };
     const limit = Math.max(1, Math.min(20, Number(callOpts.limit) || 8));
-    const res = await runPyFts({ dbPath, op: "search", query: q, limit }, 8000);
+    const res = await runPyFts({ dbPath, op: "search", query: q, tokens: safeQ.tokens, limit }, 8000);
     if (!res.ok) {
       return { ok: false, query: q, durationMs: Date.now() - t0, results: [], error: res.error };
     }
@@ -409,6 +460,7 @@ function createDocBrainFts5(opts = {}) {
 
 module.exports = {
   createDocBrainFts5,
+  sanitizeFts5Query,
   isSensitivePath,
   defaultRoots,
 };

@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-20T15:23:58.532Z",
+  "taskId": "post-audit-hardening-and-decomp",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-sovereign-nexus-v5",
+  "startCommit": "961a8faba73adbe65eecff7dccf59af12db5f218",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Wdrożono najlepsze usprawnienia po audycie AI Studio: (1) buildSanitizedChildEnv() w linux-system.cjs/launch-app.cjs/browser-operator.cjs/doc-brain-fts5.cjs (samowystarczalne w app.asar); (2) sanitizeFts5Query() + try/except OperationalError w SQLite FTS5; (3) poprawka async action:'pair' w browser-bridge-installer.cjs/main.cjs; (4) Float32PreRollRingBuffer 560 ms + downsampler 48k->16k + WAV w desktopWakeWord.ts; (5) leniwe wydzielenie 9 modułów domenowych z tools.ts, capabilityGateway.ts i App.tsx (index-*.js spadł do 2186,76 kB / 769,34 kB gzip). 501/501 plików (4622/4622 testów) PASS.",
+  "changedFiles": [
+    "android/capacitor.settings.gradle",
+    "electron/browser-bridge-installer.cjs",
+    "electron/browser-operator.cjs",
+    "electron/doc-brain-fts5.cjs",
+    "electron/launch-app.cjs",
+    "electron/linux-system.cjs",
+    "electron/main.cjs",
+    "ndroid/app/capacitor.build.gradle",
+    "src/App.tsx",
+    "src/components/IntegrationsHub.tsx",
+    "src/lib/capabilityGateway.ts",
+    "src/lib/desktopWakeWord.ts",
+    "src/lib/tools.ts",
+    "tests/browserOperator.test.ts",
+    "tests/jarvis7UbuntuSovereignUpgrade.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npm run scan:secrets",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run lint",
+      "exitCode": 0
+    },
+    {
+      "command": "JARVIS_LICENSE_REQUIRED=false npm run build",
+      "exitCode": 0
+    },
+    {
+      "command": "npm test (501/501 files, 4622/4622 tests PASS)",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Fizyczna weryfikacja barge-in z pre-roll 560 ms na Jabra Link 370 oraz ewentualna dalsza dekompozycja Settings.tsx.",
+  "relatedDecisions": [],
+  "redactions": 0
+}

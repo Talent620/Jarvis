@@ -7,7 +7,6 @@ import {
 } from "./systemActions";
 import { answerProjectQuestion, type KnowledgeIndex } from "./projectKnowledge";
 import { captureContextSnapshot, saveCachedFix } from "./contextSnapshotBuffer";
-import { buildRealityBridgePackage, createPwmDemoGraph } from "./aether/technicalSceneGraph";
 import { requestScreen, resolveScreen, SCREENS } from "./navIntent";
 import { invokeAction } from "./capabilityGateway";
 import { financeSummaryText, FINANCE_STATUSES, applyPayment, financeKpis } from "./finance";
@@ -65,32 +64,8 @@ import {
   resumeAutonomousTask,
   startAutonomousTask,
 } from "./autonomousTasks";
-import {
-  buildImpulsSharePackage,
-  controlImpulsAdbot,
-  createImpulsOrder,
-  loadImpulsState,
-  moveImpulsClientStage,
-  runImpulsGuardianPatrol,
-  setImpulsOrderPaymentStatus,
-  syncImpulsCrmWithJarvis,
-  updateImpulsProduct,
-  upsertImpulsClient,
-  type ImpulsCrmStage,
-  type ImpulsPaymentStatus,
-} from "./impulsManager";
-import {
-  IMPULS_BI_ROLES,
-  generateImpuls30DayAutopilot,
-  runImpulsBiRole,
-  type ImpulsBiRoleId,
-} from "./impulsIntelligence";
-import { AGENT_ROLES, executeAgentTeamDag, listAgentTeamRuns } from "./agentTeams";
-import { buildSkillPackage, executeSkill, listSkills } from "./skillsManager";
-import { runDesktopBrowserOp, validateBrowserTargetUrl } from "./browserOperator";
-import { designCircuit, listInventory, recognizeElectronicComponent, searchDatasheets } from "./electronicLab";
-import { dispatchIotCommand, enableWorkshopSimulator, listIotDevices } from "./iotHub";
-import { analyzeGcode, sendPrinterGcodeCommand } from "./printer3dManager";
+import type { ImpulsCrmStage, ImpulsPaymentStatus } from "./impulsManager";
+import type { ImpulsBiRoleId } from "./impulsIntelligence";
 import {
   createAndInstallDynamicCapability,
   hydrateDynamicCapabilities,
@@ -98,7 +73,6 @@ import {
   removeDynamicCapability,
   testDynamicCapability,
 } from "./selfCapabilityBuilder";
-import { confirmAssistedLoginSession, listLoginProfiles, startAssistedLogin } from "./assistedLogin";
 import {
   getCompanionCapabilitiesOverview,
   getCompanionRiddle,
@@ -281,8 +255,9 @@ const tools: Tool[] = [
         variant: { type: "string", description: "Opcjonalnie 'valid' lub 'faulty'" },
       }),
     },
-    run: ({ variant }) => {
+    run: async ({ variant }) => {
       const v = String(variant || "") === "faulty" ? "faulty" : "valid";
+      const { buildRealityBridgePackage, createPwmDemoGraph } = await import("./aether/technicalSceneGraph");
       const pkg = buildRealityBridgePackage(createPwmDemoGraph(v));
       requestScreen("aether");
       return `Reality Bridge (${pkg.projectTitle}): status=${pkg.validation.status}, BOM=${pkg.bom.length} poz., netlista=${pkg.wiringNetlist.length} połączeń, MissionControl=${pkg.canSubmitToMissionControl ? "READY_FOR_REVIEW" : "BLOCKED_BY_TSG"}.`;
@@ -4512,6 +4487,7 @@ const tools: Tool[] = [
       }),
     },
     run: async ({ checkAllProducts }) => {
+      const { loadImpulsState, runImpulsGuardianPatrol } = await import("./impulsManager");
       const s = loadImpulsState();
       const rep = await runImpulsGuardianPatrol({ createTasks: false, checkAllProducts: checkAllProducts !== false });
       return [
@@ -4536,6 +4512,7 @@ const tools: Tool[] = [
       }, ["action"]),
     },
     run: async ({ action, codeOrSlug, title, priceNetPln, badge, vaultArchiveName, active }) => {
+      const { updateImpulsProduct, loadImpulsState } = await import("./impulsManager");
       if (action === "update") {
         const res = updateImpulsProduct(String(codeOrSlug || ""), {
           ...(title !== undefined ? { title: String(title) } : {}),
@@ -4570,6 +4547,7 @@ const tools: Tool[] = [
       }, ["action"]),
     },
     run: async ({ action, id, companyOrName, email, phone, nip, stage, interestedCode, note }) => {
+      const { syncImpulsCrmWithJarvis, moveImpulsClientStage, upsertImpulsClient, loadImpulsState } = await import("./impulsManager");
       if (action === "sync_jarvis") {
         const r = syncImpulsCrmWithJarvis();
         return `[SUCCESS] Synchronizacja CRM ImPULS ↔ JARVIS: do JARVIS +${r.pushedToJarvis}, z JARVIS +${r.pulledToImpuls} (łącznie ${r.totalImpulsClients} klientów).`;
@@ -4612,6 +4590,7 @@ const tools: Tool[] = [
       }, ["action"]),
     },
     run: async ({ action, orderNumber, buyerName, buyerEmail, nip, productCodes, paymentStatus }) => {
+      const { createImpulsOrder, setImpulsOrderPaymentStatus, loadImpulsState } = await import("./impulsManager");
       if (action === "create") {
         const codes = Array.isArray(productCodes) && productCodes.length ? productCodes.map(String) : ["IP/01"];
         const r = createImpulsOrder({
@@ -4653,6 +4632,7 @@ const tools: Tool[] = [
       }, ["action"]),
     },
     run: async (input) => {
+      const { controlImpulsAdbot } = await import("./impulsManager");
       const a = String(input?.action || "list") as "list" | "create" | "update" | "set_status" | "lock_paused_policy";
       const res = controlImpulsAdbot({
         action: a,
@@ -4683,6 +4663,7 @@ const tools: Tool[] = [
       }, ["target"]),
     },
     run: async ({ target, utmSource, utmMedium, utmCampaign, channel }) => {
+      const { buildImpulsSharePackage } = await import("./impulsManager");
       const pkg = await buildImpulsSharePackage({
         target: String(target || "home"),
         utmSource: utmSource ? String(utmSource) : undefined,
@@ -4703,6 +4684,7 @@ const tools: Tool[] = [
       }),
     },
     run: async ({ createTasks }) => {
+      const { runImpulsGuardianPatrol } = await import("./impulsManager");
       const rep = await runImpulsGuardianPatrol({ createTasks: createTasks !== false, checkAllProducts: true });
       return `${rep.ok ? "[SUCCESS]" : "[DEGRADED]"} ${rep.summary}\nUtworzonych zadań: ${rep.tasksCreated}${rep.alerts.length ? `\nAlerty:\n- ${rep.alerts.join("\n- ")}` : ""}`;
     },
@@ -4717,6 +4699,7 @@ const tools: Tool[] = [
       ),
     },
     run: async ({ goal }) => {
+      const { executeAgentTeamDag } = await import("./agentTeams");
       const res = await executeAgentTeamDag(String(goal || ""));
       return `[${res.status}] ${res.finalReport || res.goal}`;
     },
@@ -4728,6 +4711,7 @@ const tools: Tool[] = [
       input_schema: obj({ role: { type: "string", description: "Opcjonalne ID roli (np. DEVELOPER, RESEARCHER)" } }),
     },
     run: async ({ role }) => {
+      const { AGENT_ROLES, listAgentTeamRuns } = await import("./agentTeams");
       const runs = listAgentTeamRuns();
       const latest = runs[0];
       const roleKey = String(role || "").toUpperCase();
@@ -4754,6 +4738,7 @@ const tools: Tool[] = [
       }),
     },
     run: async ({ action, skillId, name, domain, description }) => {
+      const { buildSkillPackage, executeSkill, listSkills } = await import("./skillsManager");
       const act = String(action || "list");
       if (act === "build") {
         const res = buildSkillPackage({
@@ -4783,6 +4768,7 @@ const tools: Tool[] = [
       }),
     },
     run: async ({ action, url, tabId }) => {
+      const { runDesktopBrowserOp, validateBrowserTargetUrl } = await import("./browserOperator");
       const act = String(action || "listTabs");
       if ((act === "openTab" || act === "navigateTab") && url) {
         const v = validateBrowserTargetUrl(String(url));
@@ -4804,6 +4790,7 @@ const tools: Tool[] = [
       }),
     },
     run: async ({ action, query, voltageV, currentA }) => {
+      const { designCircuit, listInventory, recognizeElectronicComponent, searchDatasheets } = await import("./electronicLab");
       const act = String(action || "inventory");
       if (act === "vision") return JSON.stringify(recognizeElectronicComponent({ markingText: String(query || "") }));
       if (act === "datasheet") return JSON.stringify(searchDatasheets(String(query || "")));
@@ -4831,6 +4818,7 @@ const tools: Tool[] = [
       }),
     },
     run: async ({ action, deviceId, stateKey, value }) => {
+      const { dispatchIotCommand, enableWorkshopSimulator, listIotDevices } = await import("./iotHub");
       const act = String(action || "status");
       if (act === "simulate") return JSON.stringify(enableWorkshopSimulator());
       if (act === "command" && deviceId && stateKey) {
@@ -4853,6 +4841,7 @@ const tools: Tool[] = [
       }),
     },
     run: async ({ action, gcode, material }) => {
+      const { analyzeGcode, sendPrinterGcodeCommand } = await import("./printer3dManager");
       if (String(action || "analyze") === "command") {
         const res = await sendPrinterGcodeCommand(String(gcode || ""), { origin: "voice" });
         return res.message;
@@ -4872,6 +4861,7 @@ const tools: Tool[] = [
       }),
     },
     run: async ({ action, roleId, goal }) => {
+      const { IMPULS_BI_ROLES, generateImpuls30DayAutopilot, runImpulsBiRole } = await import("./impulsIntelligence");
       if (String(action || "role") === "autopilot") {
         const plan = generateImpuls30DayAutopilot(goal ? String(goal) : undefined);
         return JSON.stringify(plan, null, 2);
@@ -4938,6 +4928,7 @@ const tools: Tool[] = [
       }),
     },
     run: async ({ action, serviceOrUrl }) => {
+      const { confirmAssistedLoginSession, listLoginProfiles, startAssistedLogin } = await import("./assistedLogin");
       const act = String(action || "list").toLowerCase();
       if (act === "start" && serviceOrUrl) {
         const res = await startAssistedLogin(String(serviceOrUrl));

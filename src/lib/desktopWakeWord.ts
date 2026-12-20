@@ -107,6 +107,116 @@ function hasVadSttSupport(): boolean {
   }
 }
 
+/**
+ * Stały bufor kołowy PCM (domyślnie 8960 próbek = 560 ms przy 16 kHz)
+ * zachowujący początek słowa wybudzającego („Hej…”) przed przekroczeniem progu VAD.
+ * 100% ES2019 safe.
+ */
+export class Float32PreRollRingBuffer {
+  private readonly buf: Float32Array;
+  private writeIdx = 0;
+  private filled = 0;
+
+  constructor(capacity = 8960) {
+    const cap = Math.max(1, Math.floor(capacity));
+    this.buf = new Float32Array(cap);
+  }
+
+  get size(): number {
+    return this.filled;
+  }
+
+  push(chunk: ArrayLike<number>): void {
+    const len = chunk ? chunk.length : 0;
+    const cap = this.buf.length;
+    for (let i = 0; i < len; i += 1) {
+      this.buf[this.writeIdx] = Number(chunk[i] || 0);
+      this.writeIdx += 1;
+      if (this.writeIdx >= cap) this.writeIdx = 0;
+      if (this.filled < cap) this.filled += 1;
+    }
+  }
+
+  snapshot(): Float32Array {
+    const out = new Float32Array(this.filled);
+    if (this.filled === 0) return out;
+    const cap = this.buf.length;
+    const start = this.filled < cap ? 0 : this.writeIdx;
+    for (let i = 0; i < this.filled; i += 1) {
+      out[i] = this.buf[(start + i) % cap];
+    }
+    return out;
+  }
+
+  clear(): void {
+    this.writeIdx = 0;
+    this.filled = 0;
+  }
+}
+
+/**
+ * Lekki downsampler uśredniający (box-filter) z częstotliwości wejściowej (np. 48 kHz / 44.1 kHz) do 16 kHz.
+ */
+export function downsampleFloat32To16k(input: Float32Array, inputSampleRate: number): Float32Array {
+  const targetRate = 16000;
+  if (!input || input.length === 0) return new Float32Array(0);
+  if (!inputSampleRate || inputSampleRate <= targetRate) {
+    return new Float32Array(input);
+  }
+  const ratio = inputSampleRate / targetRate;
+  const outLen = Math.max(1, Math.floor(input.length / ratio));
+  const out = new Float32Array(outLen);
+  for (let i = 0; i < outLen; i += 1) {
+    const start = Math.floor(i * ratio);
+    const end = Math.min(input.length, Math.max(start + 1, Math.floor((i + 1) * ratio)));
+    let sum = 0;
+    for (let j = start; j < end; j += 1) {
+      sum += input[j];
+    }
+    out[i] = sum / (end - start);
+  }
+  return out;
+}
+
+/**
+ * Skleja ramki Float32 PCM (16 kHz mono) w poprawny plik RIFF/WAVE (16-bit PCM).
+ */
+export function encodePcm16kToWavBlob(chunks16k: Float32Array[], sampleRate = 16000): Blob {
+  let totalSamples = 0;
+  for (let i = 0; i < chunks16k.length; i += 1) {
+    totalSamples += chunks16k[i].length;
+  }
+  const dataBytes = totalSamples * 2;
+  const buffer = new ArrayBuffer(44 + dataBytes);
+  const view = new DataView(buffer);
+  const writeAscii = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i += 1) view.setUint8(offset + i, str.charCodeAt(i));
+  };
+  writeAscii(0, "RIFF");
+  view.setUint32(4, 36 + dataBytes, true);
+  writeAscii(8, "WAVE");
+  writeAscii(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeAscii(36, "data");
+  view.setUint32(40, dataBytes, true);
+  let pos = 44;
+  for (let c = 0; c < chunks16k.length; c += 1) {
+    const ch = chunks16k[c];
+    for (let i = 0; i < ch.length; i += 1) {
+      const clamped = Math.max(-1, Math.min(1, ch[i]));
+      view.setInt16(pos, clamped < 0 ? Math.round(clamped * 32768) : Math.round(clamped * 32767), true);
+      pos += 2;
+    }
+  }
+  return new Blob([buffer], { type: "audio/wav" });
+}
+
 let recognition: SpeechRecLike | null = null;
 let restartTimer: ReturnType<typeof setTimeout> | null = null;
 let triggerHandler: WakeTriggerHandler | null = null;
@@ -118,6 +228,11 @@ let vadStream: MediaStream | null = null;
 let vadAudioCtx: AudioContext | null = null;
 let vadTimer: ReturnType<typeof setInterval> | null = null;
 let vadRecorder: MediaRecorder | null = null;
+let vadProcessor: ScriptProcessorNode | null = null;
+let vadSilentGain: GainNode | null = null;
+let vadPreRollRing = new Float32PreRollRingBuffer(8960);
+let vadCapturedChunks: Float32Array[] = [];
+let vadCapturingPcm = false;
 let vadBusy = false;
 let vadSpeechFrames = 0;
 let vadSilenceMs = 0;
@@ -171,6 +286,26 @@ function teardownVadResources(): void {
     clearInterval(vadTimer);
     vadTimer = null;
   }
+  if (vadProcessor) {
+    try {
+      vadProcessor.onaudioprocess = null;
+      vadProcessor.disconnect();
+    } catch {
+      /* ignore */
+    }
+    vadProcessor = null;
+  }
+  if (vadSilentGain) {
+    try {
+      vadSilentGain.disconnect();
+    } catch {
+      /* ignore */
+    }
+    vadSilentGain = null;
+  }
+  vadPreRollRing.clear();
+  vadCapturedChunks = [];
+  vadCapturingPcm = false;
   if (vadRecorder) {
     try {
       if (vadRecorder.state !== "inactive") vadRecorder.stop();
@@ -242,6 +377,120 @@ function beginVadSttFallback(): void {
       const ctx = new AudioCtx();
       vadAudioCtx = ctx;
       const src = ctx.createMediaStreamSource(stream);
+
+      const dispatchWakeBlob = (blob: Blob) => {
+        if (!state.enabled || blob.size < 900 || vadBusy) return;
+        vadBusy = true;
+        import("./transcribe")
+          .then((mod) => mod.transcribeAudio(blob, "pl"))
+          .then((res) => {
+            if (!state.enabled || isSpeaking() || (externalPauseCheck && externalPauseCheck())) return;
+            if ("text" in res && res.text && res.text.trim()) {
+              const text = res.text.trim();
+              state = { ...state, lastTranscript: text, error: null };
+              const parsed = extractWakeCommand(text);
+              if (parsed.triggered) {
+                const now = Date.now();
+                if (now - state.lastTriggerAt >= 2500) {
+                  state = { ...state, lastTriggerAt: now, pausedReason: null };
+                  playSynapticCue("wand_connect");
+                  emit();
+                  if (triggerHandler) triggerHandler(parsed);
+                }
+              }
+            }
+          })
+          .catch(() => {
+            /* Cicha odporność na chwilowy błąd STT w tle */
+          })
+          .then(() => {
+            vadBusy = false;
+          });
+      };
+
+      // Ścieżka preferowana dla Jabra Link 370 / PipeWire:
+      // ciągły bufor kołowy pre-roll 560 ms (zero zamykania/otwierania urządzenia, zero ucinania "Hej…")
+      if (typeof ctx.createScriptProcessor === "function") {
+        vadPreRollRing = new Float32PreRollRingBuffer(8960);
+        vadCapturedChunks = [];
+        vadCapturingPcm = false;
+        const proc = ctx.createScriptProcessor(2048, 1, 1);
+        const silentGain = ctx.createGain();
+        silentGain.gain.value = 0;
+        vadProcessor = proc;
+        vadSilentGain = silentGain;
+
+        const finishPcmClip = () => {
+          if (!vadCapturingPcm) return;
+          vadCapturingPcm = false;
+          const chunks = vadCapturedChunks;
+          vadCapturedChunks = [];
+          if (!chunks.length) return;
+          dispatchWakeBlob(encodePcm16kToWavBlob(chunks, 16000));
+        };
+
+        proc.onaudioprocess = (ev) => {
+          if (!state.enabled) {
+            teardownVadResources();
+            return;
+          }
+          if (isSpeaking() || (externalPauseCheck && externalPauseCheck())) {
+            vadSpeechFrames = 0;
+            vadPreRollRing.clear();
+            if (vadCapturingPcm) {
+              vadCapturingPcm = false;
+              vadCapturedChunks = [];
+            }
+            if (state.pausedReason !== "Aktywna rozmowa Live") {
+              state = { ...state, pausedReason: "Aktywna rozmowa Live" };
+              emit();
+            }
+            return;
+          }
+          if (state.pausedReason) {
+            state = { ...state, pausedReason: null };
+            emit();
+          }
+          const inData = ev.inputBuffer.getChannelData(0);
+          const rms = computePcmRms(inData);
+          const chunk16 = downsampleFloat32To16k(inData, ctx.sampleRate || 48000);
+          const frameMs = Math.max(10, Math.round((chunk16.length / 16000) * 1000));
+
+          if (!vadCapturingPcm) {
+            vadPreRollRing.push(chunk16);
+            if (rms >= VAD_RMS_THRESHOLD) {
+              vadSpeechFrames += 1;
+              if (!vadBusy && vadSpeechFrames >= VAD_TRIGGER_FRAMES) {
+                vadCapturingPcm = true;
+                vadClipStartAt = Date.now();
+                vadSilenceMs = 0;
+                vadCapturedChunks = [vadPreRollRing.snapshot()];
+              }
+            } else {
+              vadSpeechFrames = 0;
+            }
+          } else {
+            vadCapturedChunks.push(chunk16);
+            if (rms >= VAD_RMS_THRESHOLD) {
+              vadSilenceMs = 0;
+            } else {
+              vadSilenceMs += frameMs;
+            }
+            const elapsed = Date.now() - vadClipStartAt;
+            if (vadSilenceMs >= VAD_SILENCE_STOP_MS || elapsed >= VAD_MAX_CLIP_MS) {
+              finishPcmClip();
+            }
+          }
+        };
+
+        src.connect(proc);
+        proc.connect(silentGain);
+        silentGain.connect(ctx.destination);
+        state = { ...state, listening: true, mode: "vad_stt", pausedReason: null, error: null };
+        emit();
+        return;
+      }
+
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 512;
       src.connect(analyser);
@@ -262,33 +511,7 @@ function beginVadSttFallback(): void {
             if (vadRecorder === rec) vadRecorder = null;
             if (!state.enabled || !chunks.length) return;
             const blob = new Blob(chunks, { type: rec.mimeType || "audio/webm" });
-            if (blob.size < 900) return;
-            vadBusy = true;
-            import("./transcribe")
-              .then((mod) => mod.transcribeAudio(blob, "pl"))
-              .then((res) => {
-                if (!state.enabled || isSpeaking() || (externalPauseCheck && externalPauseCheck())) return;
-                if ("text" in res && res.text && res.text.trim()) {
-                  const text = res.text.trim();
-                  state = { ...state, lastTranscript: text, error: null };
-                  const parsed = extractWakeCommand(text);
-                  if (parsed.triggered) {
-                    const now = Date.now();
-                    if (now - state.lastTriggerAt >= 2500) {
-                      state = { ...state, lastTriggerAt: now, pausedReason: null };
-                      playSynapticCue("wand_connect");
-                      emit();
-                      if (triggerHandler) triggerHandler(parsed);
-                    }
-                  }
-                }
-              })
-              .catch(() => {
-                /* Cicha odporność na chwilowy błąd STT w tle */
-              })
-              .then(() => {
-                vadBusy = false;
-              });
+            dispatchWakeBlob(blob);
           };
           rec.start();
         } catch {

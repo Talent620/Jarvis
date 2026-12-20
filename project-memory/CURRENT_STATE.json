@@ -1,40 +1,32 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-20T13:26:13.088Z",
+  "generatedAt": "2026-12-20T15:23:58.748Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "4b79bcc6c61d9c81c11d6d8ed187340c1a454e90",
-    "shortCommit": "4b79bcc",
+    "commit": "961a8faba73adbe65eecff7dccf59af12db5f218",
+    "shortCommit": "961a8fa",
     "branch": "feat/jarvis-sovereign-nexus-v5",
     "dirty": true,
     "changes": [
       "M android/app/capacitor.build.gradle",
       " M android/capacitor.settings.gradle",
+      " M electron/browser-bridge-installer.cjs",
+      " M electron/browser-operator.cjs",
       " M electron/doc-brain-fts5.cjs",
+      " M electron/launch-app.cjs",
       " M electron/linux-system.cjs",
-      " M electron/main-env-vault.cjs",
       " M electron/main.cjs",
-      " M electron/preload.cjs",
-      " M scripts/migrate-to-new-pc.mjs",
       " M src/App.tsx",
       " M src/components/IntegrationsHub.tsx",
-      " M src/lib/desktop.ts",
+      " M src/lib/capabilityGateway.ts",
       " M src/lib/desktopWakeWord.ts",
-      " M src/lib/localToolCommands.ts",
       " M src/lib/tools.ts",
-      " M src/lib/transcribe.ts",
-      " M vite.config.ts",
-      "?? electron/browser-bridge-installer.cjs",
-      "?? electron/downloads-guardian.cjs",
-      "?? electron/safe-storage-vault.cjs",
-      "?? electron/tailscale-mesh.cjs",
-      "?? project-memory/events/20261220T132612872Z-antigravity-ubuntu-sovereign-os-upgrade.json",
-      "?? scripts/install-ubuntu-systemd.sh",
-      "?? scripts/ubuntu-jarvis-launcher.sh",
-      "?? tests/jarvis7UbuntuSovereignUpgrade.test.ts"
+      " M tests/browserOperator.test.ts",
+      " M tests/jarvis7UbuntuSovereignUpgrade.test.ts",
+      "?? project-memory/events/20261220T152358532Z-antigravity-post-audit-hardening-and-decomp.json"
     ],
-    "worktreeFingerprint": "0e5fdfb12bada718fbdb43eb74df9094110f8b4fb9d5801ee700b414a505f949"
+    "worktreeFingerprint": "d88a60db21b4e94c8b0483fc3b01db806f927bfe865a60f6ac66e5951dbc38cc"
   },
   "repository": {
     "status": "OK",
@@ -56,7 +48,7 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 506
+      "files": 507
     },
     {
       "dir": "src/lib",
@@ -64,11 +56,11 @@
     },
     {
       "dir": "docs",
-      "files": 258
+      "files": 259
     },
     {
       "dir": "project-memory",
-      "files": 161
+      "files": 162
     },
     {
       "dir": "src/components",
@@ -88,11 +80,11 @@
     },
     {
       "dir": "electron",
-      "files": 50
+      "files": 54
     },
     {
       "dir": "scripts",
-      "files": 50
+      "files": 52
     },
     {
       "dir": "(root)",
@@ -637,6 +629,21 @@
   ],
   "recentCommits": [
     {
+      "hash": "961a8fa",
+      "date": "2026-12-20T14:30:47+01:00",
+      "subject": "chore(export): zawężenie skanu dokładnych wartości .env do zmiennych sekretnych"
+    },
+    {
+      "hash": "7995532",
+      "date": "2026-12-20T14:30:03+01:00",
+      "subject": "docs(ai-studio): przewodnik architektoniczny PL i pełny eksporter anty-wyciekowy dla Google AI Studio"
+    },
+    {
+      "hash": "9f23549",
+      "date": "2026-12-20T14:26:18+01:00",
+      "subject": "feat(ubuntu): kompletny pakiet Ubuntu Sovereign OS (STT, Jabra PipeWire, sejf JVS2, Strażnik FTS5, BrowserBridge XPI, Tailscale, launcher GPU/systemd)"
+    },
+    {
       "hash": "4b79bcc",
       "date": "2026-12-20T13:14:51+01:00",
       "subject": "chore(memory): sync state after JARVIS 7.0 Android APK build"
@@ -670,21 +677,6 @@
       "hash": "4c0d75e",
       "date": "2026-12-20T10:54:31+01:00",
       "subject": "chore(memory): sync state after jarvis7 next-level polish"
-    },
-    {
-      "hash": "9c11d21",
-      "date": "2026-12-20T10:54:30+01:00",
-      "subject": "feat(jarvis7): next-level polish, X11 focus aliases, live AI boardroom prefetch, soundscape, QR wand, inline micro-apps"
-    },
-    {
-      "hash": "8f0f366",
-      "date": "2026-12-20T10:26:33+01:00",
-      "subject": "chore(memory): sync project state"
-    },
-    {
-      "hash": "6e5167c",
-      "date": "2026-12-20T10:26:21+01:00",
-      "subject": "fix(boot): emit unified all-connected status immediately before background integration probes"
     }
   ],
   "checks": {
@@ -698,7 +690,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita 4c0d75e, HEAD to 4b79bcc — kod się różni",
+      "reason": "raport z commita 4c0d75e, HEAD to 961a8fa — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -711,7 +703,7 @@
         "problems": "✖ 4 problems (1 error, 3 warnings)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 4b79bcc — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 961a8fa — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -725,7 +717,7 @@
         "tests": "Tests  1 failed | 4594 passed (4595)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 4b79bcc — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 961a8fa — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -738,7 +730,7 @@
         "built": null
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 4b79bcc — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 961a8fa — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -896,10 +888,18 @@
     ]
   },
   "events": {
-    "total": 129,
-    "valid": 129,
+    "total": 130,
+    "valid": 130,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261220T152358532Z-antigravity-post-audit-hardening-and-decomp.json",
+        "timestamp": "2026-12-20T15:23:58.532Z",
+        "agent": "antigravity",
+        "taskId": "post-audit-hardening-and-decomp",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Fizyczna weryfikacja barge-in z pre-roll 560 ms na Jabra Link 370 oraz ewentualna dalsza dekompozycja Settings.tsx."
+      },
       {
         "file": "project-memory/events/20261220T132612872Z-antigravity-ubuntu-sovereign-os-upgrade.json",
         "timestamp": "2026-12-20T13:26:12.872Z",
@@ -971,20 +971,12 @@
         "taskId": "fix-startup-env-hydration-race-20261220",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Zrestartować JARVIS-a na DISPLAY=:0, potwierdzić brak kłódki na zrzucie okna i zaktualizować 7 plików na Google Drive."
-      },
-      {
-        "file": "project-memory/events/20261220T071344077Z-antigravity-ultimate-owner-edition-20261220.json",
-        "timestamp": "2026-12-20T07:13:44.077Z",
-        "agent": "antigravity",
-        "taskId": "ultimate-owner-edition-20261220",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Eksport 7 czystych plików na Google Drive (JARVIS_7_ULTIMATE_VERIFIED_2026-12-20) i uruchomienie świeżego JARVIS-a na DISPLAY=:0."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261220T132612872Z-antigravity-ubuntu-sovereign-os-upgrade.json",
-    "text": "Opcjonalnie: systemctl --user enable --now jarvis.service, załadowanie XPI w Firefox i instalacja Tailscale pod dostęp z Android APK po LTE."
+    "from": "project-memory/events/20261220T152358532Z-antigravity-post-audit-hardening-and-decomp.json",
+    "text": "Fizyczna weryfikacja barge-in z pre-roll 560 ms na Jabra Link 370 oraz ewentualna dalsza dekompozycja Settings.tsx."
   },
   "decisions": [
     {
@@ -1094,5 +1086,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "c9572e23c8419c6bee51dbacdf0bf795d02ccf36e21610d8b4c72b5219023586"
+  "integrity": "74645c2bb9a54884ed937cf23317c5a6a85d3b1aad061c1ed3a6e19fbfb7a22d"
 }

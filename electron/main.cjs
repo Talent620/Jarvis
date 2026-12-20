@@ -3201,9 +3201,9 @@ if (!gotLock) {
       const dg = getDownloadsGuardian();
       return enabled ? dg.start() : dg.stop();
     });
-    ipcMain.handle("jarvis:browser-ext-prepare-pair", (event) => {
+    ipcMain.handle("jarvis:browser-ext-prepare-pair", async (event) => {
       if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
-      return prepareAndPairBrowserBridge({ browserBridge: getBrowserBridge() });
+      return await prepareAndPairBrowserBridge({ browserBridge: getBrowserBridge() });
     });
     ipcMain.handle("jarvis:browser-ext-open-folder", (event) => {
       if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
