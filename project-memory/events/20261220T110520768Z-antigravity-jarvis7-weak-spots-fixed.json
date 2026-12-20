@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-20T11:05:20.768Z",
+  "taskId": "jarvis7-weak-spots-fixed",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-sovereign-nexus-v5",
+  "startCommit": "d9ef13c",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Naprawiono słabe punkty JARVIS-a: prywatny Telegram Bridge fail-closed (parowanie /pair, /status, /szukaj, /ekran z RiskGuard, /rada, /ask), pasywny desktopowy nasłuch „Hej Jarvis” (z auto-pauzą podczas TTS/Live), automatyczne skalowanie sprzętowe pod nowy komputer (ECO_LEGACY/STANDARD_PC/WORKSTATION_PRO/SOVEREIGN_BEAST) + pakiet migracyjny 1-klik na Pulpicie bez sekretów oraz prawdziwy mikrofon LIVE_MIC w Głosowym Zamku Szefa.",
+  "changedFiles": [
+    "electron/doc-brain-fts5.cjs",
+    "electron/hardware-tier.cjs",
+    "electron/main.cjs",
+    "electron/preload.cjs",
+    "electron/telegram-bridge.cjs",
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/test.json",
+    "roject-memory/CURRENT_STATE.json",
+    "scripts/migrate-to-new-pc.mjs",
+    "src/App.tsx",
+    "src/components/IntegrationsHub.tsx",
+    "src/components/ShowcaseWorkspace.tsx",
+    "src/components/workspace/WorkspaceStatusBar.tsx",
+    "src/lib/desktop.ts",
+    "src/lib/desktopWakeWord.ts",
+    "src/lib/liveVoice.ts",
+    "src/lib/permissions.ts",
+    "src/lib/tools.ts",
+    "tests/jarvis7WeakSpotsFixed.test.ts",
+    "tests/jarvis7ZenWhisperAndDocBrain.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npm run scan:secrets",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run lint",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run build",
+      "exitCode": 0
+    },
+    {
+      "command": "vitest targeted (26/26)",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Uruchomić najnowszego JARVIS-a na DISPLAY=:0 i wykonać zrzut weryfikacyjny AFTER.",
+  "relatedDecisions": [],
+  "redactions": 0
+}

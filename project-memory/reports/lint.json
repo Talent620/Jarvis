@@ -4,27 +4,31 @@
   "command": "npm run lint",
   "available": true,
   "unavailableReason": null,
-  "startedAt": "2026-12-20T10:16:07.217Z",
-  "finishedAt": "2026-12-20T10:17:04.569Z",
-  "durationMs": 57352,
-  "commit": "4c0d75e1d723f181aa77395ac1d78f32233d5048",
+  "startedAt": "2026-12-20T10:54:21.870Z",
+  "finishedAt": "2026-12-20T10:55:10.837Z",
+  "durationMs": 48967,
+  "commit": "d9ef13c4cdcae250a483a05ee5db231ba249043d",
   "branch": "feat/jarvis-sovereign-nexus-v5",
   "worktreeDirty": true,
-  "worktreeFingerprint": "68796baeecdc15a5d6db254336582096f15f4e95ad0116b3275d49579f7b66c9",
-  "exitCode": 0,
+  "worktreeFingerprint": "2198af21f468062ed4fc17cd52a3dd662e7f92536f7633f7328a2736ccecb0e1",
+  "exitCode": 1,
   "signal": null,
   "timedOut": false,
   "spawnError": null,
   "summary": {
-    "problems": "✖ 2 problems (0 errors, 2 warnings)"
+    "problems": "✖ 4 problems (1 error, 3 warnings)"
   },
   "outputTail": [
     "> jarvis-ai-assistant@6.3.3 lint",
     "> eslint .",
+    "/home/ubuntu/Jarvis-latest/scripts/migrate-to-new-pc.mjs",
+    "  58:46  error  Unnecessary escape character: \\$  no-useless-escape",
     "/home/ubuntu/Jarvis-latest/scripts/qa-adaptive-ui-e2e.mjs",
     "  2:11  warning  'window' is defined but never used            @typescript-eslint/no-unused-vars",
     "  2:43  warning  'getComputedStyle' is defined but never used  @typescript-eslint/no-unused-vars",
-    "✖ 2 problems (0 errors, 2 warnings)"
+    "/home/ubuntu/Jarvis-latest/src/components/IntegrationsHub.tsx",
+    "  142:6  warning  React Hook useEffect has a missing dependency: 'refreshTgAndHw'. Either include it or remove the dependency array  react-hooks/exhaustive-deps",
+    "✖ 4 problems (1 error, 3 warnings)"
   ],
-  "logPath": "project-memory/reports/logs/lint-20261220T101607Z.log"
+  "logPath": "project-memory/reports/logs/lint-20261220T105421Z.log"
 }
