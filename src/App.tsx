@@ -42,7 +42,7 @@ const MoneyHub = lazy(() => import("./components/MoneyHub"));
 const FinancialDashboard = lazy(() => import("./components/FinancialDashboard"));
 const Help = lazy(() => import("./components/Help"));
 const More = lazy(() => import("./components/More"));
-import Boot from "./components/Boot";
+const Boot = lazy(() => import("./components/Boot"));
 import BossFab from "./components/BossFab";
 const LockScreen = lazy(() => import("./components/LockScreen"));
 const Onboarding = lazy(() => import("./components/Onboarding"));
@@ -115,7 +115,7 @@ import { runPredictionCycleOnStore } from "./lib/predictionCycle";
 import { refreshResumableGoals } from "./lib/goalResume";
 import { recordActiveDay } from "./lib/habit";
 import { nextTip, recordTipShown, contextualTipNow, dailyDigestNow, recordDigestShown, type Tip } from "./lib/tips";
-import TipBubble from "./components/TipBubble";
+const TipBubble = lazy(() => import("./components/TipBubble"));
 const PermissionDialog = lazy(() => import("./components/PermissionDialog"));
 import { lockIsSet } from "./lib/lock";
 
@@ -2929,7 +2929,11 @@ export default function App() {
 
   return (
     <div className={`app horizon-shell${messages.length ? " chatting" : ""}${settings.interfaceMode === "modern" ? " interface-modern" : ""}${splitOpen ? " has-split" : ""}${railCollapsed ? " rail-collapsed" : ""}${zenMode ? " is-zen-mode" : ""}`}>
-      {booting && <Boot onDone={() => setBooting(false)} />}
+      {booting && (
+        <Suspense fallback={null}>
+          <Boot onDone={() => setBooting(false)} />
+        </Suspense>
+      )}
       {zenMode && (
         <button
           type="button"
@@ -4428,7 +4432,9 @@ export default function App() {
       />
 
       {tip && store.settings.tips !== false && nowCard === "suggestion" && (
-        <TipBubble tip={tip} onAction={onTipAction} onDismiss={() => setTip(null)} />
+        <Suspense fallback={null}>
+          <TipBubble tip={tip} onAction={onTipAction} onDismiss={() => setTip(null)} />
+        </Suspense>
       )}
       {/* ← Wstecz — pojawia się, gdy jest dokąd wrócić (np. Centrum → ekran). Zachowuje kontekst trasy. */}
       {canGoBack(route) && (

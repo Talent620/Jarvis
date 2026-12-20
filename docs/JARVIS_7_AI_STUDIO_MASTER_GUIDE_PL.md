@@ -137,3 +137,27 @@ Każda przyszła zmiana sugerowana przez AI Studio musi respektować:
 3. **Pełna automatyzacja włączania `BrowserBridge` i `Tailscale`:** dodanie przycisku automatycznej konfiguracji `systemd --user enable --now jarvis.service` z poziomu UI oraz pełnego testu end-to-end połączenia `Android APK ↔ Ubuntu FTS5` przez `Tailscale`.
 4. **Dalsze porządki w ostrzeżeniach ESLint i testach równoległych:** wyeliminowanie 3 drobnych ostrzeżeń lint (`IntegrationsHub.tsx:188`, `qa-adaptive-ui-e2e.mjs`) oraz podniesienie timeoutu `electron.launch` w `browserOperator.test.ts` przy ciężkim równoległym I/O.
 5. **Fizyczna weryfikacja sprzętowa:** rzeczywisty test `ESP32` MQTT, drukarki `Anycubic Chiron`, fizycznej rozmowy `barge-in` na `Jabra Link 370` oraz instalacji podpisanego `JARVIS-7.0-Personal-Android.apk` na telefonie.
+
+---
+
+## 9. Pakiet JARVIS 7.0 Sovereign Pioneer Upgrade (5 filarów po commicie `8890dcf`)
+
+1. **Dekompozycja warstwy wejścia i UI (`-33,2%` bundla startowego):**
+   - W `src/main.tsx` zamieniono statyczny `import App` na `lazyWithRetry(() => import("./App"))` w `<Suspense>` oraz przeniesiono ciężkie demony startowe (`plugins`, `tools.initDynamicCapabilities`, `systemMcp`, `autonomousDriveMemory`, `pcKnowledgeRadar`, `credentialVault`/`discovery`/`autoBootConnect`/`readinessGate`) do asynchronicznego rozruchu `Promise.resolve().then(...)` (kolejność `tokens.css` przed `index.css` zachowana).
+   - W `src/lib/tools.ts` i `src/lib/siteOs.ts` wydzielono `selfCapabilityBuilder`, `companionKnowledge` i `webgen` na dynamiczne `await import(...)`; w `src/App.tsx` przełączono `Boot` i `TipBubble` na `React.lazy`.
+   - Rozmiar startowego chunka `dist/assets/index-*.js` spadł z **`2 186,76 kB` (`769,34 kB` gzip)** do **`1 460,70 kB` (`513,58 kB` gzip)** (`-726,06 kB` raw / `-255,76 kB` gzip; `0` ostrzeżeń `Circular chunk`, `0` błędów i `0` ostrzeżeń ESLint; `App-*.js`: `392,32 kB` / `137,43 kB` gzip).
+2. **Sovereign Action Ledger + „Cofnij ostatnią akcję” (SHA-256 Audit Chain + RAM Rollback Staging):**
+   - `src/lib/sovereignActionLedger.ts` (czysta, synchroniczna implementacja SHA-256 zgodna z ES2019, łańcuch `GENESIS -> prevHash -> entryHash`, `detectDefaultExecutionOrigin()`, `undoLastSovereignAction()`, `verifySovereignLedgerChain()`).
+   - `electron/rollback-staging.cjs` (100% samowystarczalny moduł `app.asar`, snapshoty w `/dev/shm/jarvis-runtime/rollback-staging`, budżet `32 MB` / maks. `8 MB` na plik, rotacja FIFO) + IPC `jarvis:rollback-stage`, `jarvis:rollback-restore`, `jarvis:rollback-status`.
+   - Integracja z `src/lib/capabilityGateway.ts` (`system.undoLastAction`, `system.actionLedgerStatus`), komenda `0 ms` `sovereign_undo_last` w `src/lib/localToolCommands.ts`, narzędzie w `src/lib/tools.ts` oraz jawna klasyfikacja `sovereign_undo_last: "write"` w `src/lib/permissions.ts`.
+3. **Ambient Context Fusion (`< 60 ms`, X11 + BrowserBridge `:47823` + Doc-Brain FTS5):**
+   - `src/lib/omni/ambientContextFusion.ts` (`collectAmbientContextFusion` z twardym budżetem `55 ms` i cichym fallbackiem) podpięty nieblokująco w `src/lib/brain.ts` (tylko gdy `isDesktop()`).
+   - Obowiązkowa tarcza prywatności `redactSensitiveAmbientContext()` w `src/lib/computerUseShield.ts`: blokuje menedżery haseł (Bitwarden, KeePass, 1Password, keyring), bankowość/OAuth/2FA oraz pliki `.env`/`.jvault`/`.pem`/`.key`, maskuje wzorce tokenów (`[REDACTED_SECRET]`) i neutralizuje prompt-injection.
+4. **Pełny Dupleks Voice *Barge-In* (`> 180 ms`) + Spekulatywny Pre-Warming Chunków:**
+   - `src/lib/unifiedLlmGateway.ts`: rejestr `activeGatewayAbortControllers` i `abortActiveUnifiedGatewayCalls()`.
+   - `src/lib/desktopWakeWord.ts`: `DuplexBargeInDetector` (`thresholdRms = 0.045`, `minContinuousSpeechMs = 185`), `triggerDuplexBargeIn()` i `subscribeDuplexBargeIn()` (podpięte w `LiveDock.tsx` i `LiveOverlay.tsx`) z ciągłym buforem `Float32PreRollRingBuffer (560 ms)`.
+   - `src/lib/toolSelector.ts`: `prewarmLikelyDomainModules()` z deduplikacją 1×/sesję (wywoływane w `localToolCommands.ts` i `desktopWakeWord.ts`).
+5. **Kontrakt `VerificationProof` (*Proof-of-Execution*) w `agentTeams`:**
+   - `src/lib/agentTeams.ts`: `verifyNodeExecutionProof()`, jawny `executionOrigin` (`LIVE_UBUNTU` | `TESTED_100%` | `SIMULATED_FALLBACK`) oraz kontrolowana pętla samonaprawy `[SELF_REPAIR ...]` (maks. `2` próby naprawcze; brak dowodu kończy `FAILED` zamiast fałszywego `COMPLETED`).
+   - `src/components/AgentWorkspace.tsx`: plakietka `VerificationProof` w inspektorze węzła.
+- **Testy i bramki po wdrożeniu:** `tests/jarvis7PioneeringSovereignCore.test.ts` (`8/8`), **`502/502` plików testowych (`4632/4632` testów PASS)**, `npm run scan:secrets = 0`, `npm run lint = 0 błędów / 0 ostrzeżeń`, `tsc -b && vite build = PASS`.

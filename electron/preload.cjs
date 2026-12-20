@@ -204,6 +204,9 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   docBrainStatus: () => ipcRenderer.invoke("jarvis:doc-brain-status"),
   downloadsGuardianStatus: () => ipcRenderer.invoke("jarvis:downloads-guardian-status"),
   downloadsGuardianToggle: (enabled) => ipcRenderer.invoke("jarvis:downloads-guardian-toggle", Boolean(enabled)),
+  rollbackStage: (payload) => ipcRenderer.invoke("jarvis:rollback-stage", payload || {}),
+  rollbackRestore: (snapshotId) => ipcRenderer.invoke("jarvis:rollback-restore", String(snapshotId || "")),
+  rollbackStatus: () => ipcRenderer.invoke("jarvis:rollback-status"),
   onDownloadsGuardianEvent: (cb) => {
     const h = (_e, entry) => cb(entry || {});
     ipcRenderer.on("jarvis:downloads-guardian-event", h);

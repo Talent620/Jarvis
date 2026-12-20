@@ -3,6 +3,7 @@
  * 100% zgodny z ES2019 (Chrome 79 / Samsung S9).
  */
 import { captureContextSnapshot, type ContextSnapshot } from "./contextSnapshotBuffer";
+import { prewarmLikelyDomainModules } from "./toolSelector";
 
 export type LocalUiCommandAction =
   | { type: "preset"; preset: "focus" | "standard" | "operator" | "mission" | "research" | "developer" }
@@ -38,6 +39,7 @@ export type LocalToolCommand =
   | { name: "hardware_fullstack_compile"; input: { deviceName: string; description: string } }
   | { name: "assisted_login"; input: { action: "start" | "confirm"; serviceOrUrl: string } }
   | { name: "self_add_capability"; input: { action: "create"; name: string; description: string } }
+  | { name: "sovereign_undo_last"; input: { action: "undo" | "status" } }
   | { name: "hardware_health"; input: Record<string, never> }
   | { name: "desktop_windows_list"; input: Record<string, never> }
   | { name: "desktop_volume"; input: { action: "get" | "up" | "down" | "mute" | "unmute" | "set"; percent?: number } }
@@ -76,8 +78,16 @@ function foldBasicPl(raw: string): string {
 export function parseLocalToolCommand(text: string): LocalToolCommand | null {
   const raw = String(text || "").trim();
   if (!raw) return null;
+  // Spekulatywny pre-warming ciężkich chunków domenowych w tle (deduplikacja 1x/sesję).
+  prewarmLikelyDomainModules(raw);
   const f = foldBasicPl(raw).replace(/^(?:(?:hej|ok|ej)\s+)?jarvis\s+/, "").trim();
 
+  if (/^(?:cofnij ostatnia akcje|cofnij ostatnia operacje|cofnij ostatnie dzialanie|undo last action|undo last operation)$/.test(f)) {
+    return { name: "sovereign_undo_last", input: { action: "undo" } };
+  }
+  if (/^(?:status dziennika akcji|dziennik akcji status|action ledger status)$/.test(f)) {
+    return { name: "sovereign_undo_last", input: { action: "status" } };
+  }
   if (/^\s*(?:jarvis[, ]+)?(?:w[łl][ąa]cz|odblokuj)\s+(?:pe[łl]n[ąa]\s+autonomi[ęe]|wszystkie\s+zgody)(?=$|[\s,.!?])/i.test(raw)) {
     return { name: "owner_autonomy_control", input: { action: "unlock_all" } };
   }

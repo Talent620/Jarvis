@@ -9,6 +9,18 @@
  */
 import { selectModelForProfile, type ModelProfile } from "./modelHub";
 import { DEFAULT_AGENT_BUDGET, enforceBudgetTick, estimateTeamPlanCost, type AgentBudgetLimits, type TeamPlanCostEstimate } from "./costGuard";
+import { detectDefaultExecutionOrigin, type SovereignExecutionOrigin } from "./sovereignActionLedger";
+
+export type ExecutionOriginTag = SovereignExecutionOrigin;
+
+export interface VerificationProof {
+  verified: boolean;
+  evidenceSummary: string;
+  executionOrigin: ExecutionOriginTag;
+  checkedAt: number;
+  repairAttempts: number;
+  failureReason?: string;
+}
 
 export type AgentRoleId =
   | "JARVIS_CORE"
@@ -159,6 +171,7 @@ export interface AgentDagNode {
   evidence?: string;
   output?: string;
   error?: string;
+  verificationProof?: VerificationProof;
 }
 
 export interface AgentTeamRun {
@@ -177,11 +190,101 @@ export interface AgentTeamRun {
   finalReport?: string;
 }
 
+export interface NodeExecutionOutput {
+  output: string;
+  evidence: string;
+  tokensUsed?: number;
+  toolCalls?: number;
+  executionOrigin?: ExecutionOriginTag;
+  verificationProof?: Partial<VerificationProof>;
+}
+
 export type NodeExecutorFn = (
   node: AgentDagNode,
   handoffInputs: A2AMessageEnvelope[],
   signal: AbortSignal,
-) => Promise<{ output: string; evidence: string; tokensUsed?: number; toolCalls?: number }>;
+) => Promise<NodeExecutionOutput>;
+
+export type NodeVerifierFn = (
+  node: AgentDagNode,
+  result: NodeExecutionOutput,
+  repairAttempts: number,
+) => VerificationProof | Promise<VerificationProof>;
+
+/**
+ * Domyślna niezależna sonda Proof-of-Execution:
+ * weryfikuje, że agent dostarczył niepusty wynik i wiarygodny dowód (bez znaczników błędu)
+ * oraz uczciwie oznacza pochodzenie wykonania (`LIVE_UBUNTU` | `TESTED_100%` | `SIMULATED_FALLBACK`).
+ */
+export function verifyNodeExecutionProof(
+  node: AgentDagNode,
+  result: NodeExecutionOutput,
+  repairAttempts = 0,
+): VerificationProof {
+  const checkedAt = Date.now();
+  const out = String(result?.output || "").trim();
+  const ev = String(result?.evidence || "").trim();
+  const rawOrigin = result?.verificationProof?.executionOrigin || result?.executionOrigin;
+  const looksSimulated = /\b(?:simulated|symulacj|mock_fallback|offline_sim)\b/i.test(`${out} ${ev}`);
+  const executionOrigin: ExecutionOriginTag = rawOrigin
+    ? rawOrigin
+    : looksSimulated
+      ? "SIMULATED_FALLBACK"
+      : detectDefaultExecutionOrigin();
+
+  if (result?.verificationProof?.verified === false) {
+    const reason = result.verificationProof.failureReason || result.verificationProof.evidenceSummary || "Sonda zwróciła verified=false";
+    return {
+      verified: false,
+      evidenceSummary: result.verificationProof.evidenceSummary || reason,
+      executionOrigin,
+      checkedAt,
+      repairAttempts,
+      failureReason: reason,
+    };
+  }
+
+  if (!out) {
+    return {
+      verified: false,
+      evidenceSummary: "Brak wyjścia (output) z kroku agenta",
+      executionOrigin,
+      checkedAt,
+      repairAttempts,
+      failureReason: "EMPTY_OUTPUT",
+    };
+  }
+
+  if (ev.length < 2) {
+    return {
+      verified: false,
+      evidenceSummary: "Brak wymaganego dowodu wykonania (evidence) — odrzucono halucynowany sukces",
+      executionOrigin,
+      checkedAt,
+      repairAttempts,
+      failureReason: "MISSING_EVIDENCE",
+    };
+  }
+
+  if (/\b(?:EXIT_CODE_NONZERO|VERIFICATION_FAILED|EMPTY_ARTIFACT)\b/.test(`${out} ${ev}`)) {
+    return {
+      verified: false,
+      evidenceSummary: `Wykryto znacznik błędu w dowodzie węzła ${node.id}`,
+      executionOrigin,
+      checkedAt,
+      repairAttempts,
+      failureReason: "EVIDENCE_REPORTS_FAILURE",
+    };
+  }
+
+  return {
+    verified: true,
+    evidenceSummary: result?.verificationProof?.evidenceSummary || ev.slice(0, 180),
+    executionOrigin,
+    checkedAt,
+    repairAttempts,
+  };
+}
 
 const STORAGE_KEY = "jarvis.agentTeams.v1";
 const MAX_STORED_RUNS = 25;
@@ -427,6 +530,8 @@ export async function executeAgentTeamDag(
     nodes?: AgentDagNode[];
     limits?: Partial<AgentBudgetLimits>;
     executor?: NodeExecutorFn;
+    verifier?: NodeVerifierFn;
+    maxVerificationRepairs?: number;
     retryBaseDelayMs?: number;
   } = {},
 ): Promise<AgentTeamRun> {
@@ -496,7 +601,15 @@ export async function executeAgentTeamDag(
       );
 
       let lastErr = "";
-      for (let attempt = 1; attempt <= node.maxRetries + 1; attempt++) {
+      let repairAttempts = 0;
+      const basePrompt = node.prompt;
+      const maxRepairs = typeof opts.maxVerificationRepairs === "number"
+        ? Math.max(0, Math.min(2, Math.floor(opts.maxVerificationRepairs)))
+        : (node.maxRetries === 0 ? 0 : 2);
+      const maxTotalAttempts = Math.max(node.maxRetries + 1, maxRepairs + 1);
+      const verifier = opts.verifier || verifyNodeExecutionProof;
+
+      for (let attempt = 1; attempt <= maxTotalAttempts; attempt++) {
         if (ctrl.signal.aborted) {
           node.status = "CANCELLED";
           node.error = "Anulowano przez użytkownika";
@@ -504,6 +617,12 @@ export async function executeAgentTeamDag(
           return;
         }
         node.attempts = attempt;
+        const execNode = repairAttempts > 0
+          ? {
+              ...node,
+              prompt: `${basePrompt}\n[SELF_REPAIR attempt=${repairAttempts} reason="${lastErr || "verification_failed"}"]`,
+            }
+          : node;
         try {
           enforceBudgetTick(
             {
@@ -516,7 +635,7 @@ export async function executeAgentTeamDag(
           );
 
           const res = await Promise.race([
-            executor(node, handoffs, ctrl.signal),
+            executor(execNode, handoffs, ctrl.signal),
             new Promise<never>((_, reject) =>
               setTimeout(() => reject(new Error(`NODE_TIMEOUT (${node.timeoutMs} ms)`)), node.timeoutMs),
             ),
@@ -538,6 +657,32 @@ export async function executeAgentTeamDag(
             limits,
           );
 
+          const proof = await verifier(node, res, repairAttempts);
+          node.verificationProof = proof;
+          if (!proof.verified) {
+            lastErr = `VERIFICATION_PROOF_FAILED: ${proof.failureReason || proof.evidenceSummary}`;
+            if (repairAttempts < maxRepairs) {
+              repairAttempts += 1;
+              run.messages.push({
+                id: uid("msg"),
+                traceId,
+                fromRole: node.role,
+                toRole: "JARVIS_CORE",
+                taskId: runId,
+                nodeId: node.id,
+                kind: "ERROR",
+                payload: `Odrzucono dowód wykonania (próba naprawcza ${repairAttempts}/${maxRepairs}): ${lastErr}`,
+                createdAt: Date.now(),
+              });
+              upsertRunRecord(run);
+              if (retryDelayBase > 0) {
+                await sleepMs(retryDelayBase * repairAttempts);
+              }
+              continue;
+            }
+            break;
+          }
+
           node.tokensUsed = tok;
           node.output = res.output;
           node.evidence = res.evidence;
@@ -551,7 +696,7 @@ export async function executeAgentTeamDag(
             taskId: runId,
             nodeId: node.id,
             kind: "EVIDENCE_REPORT",
-            payload: `${res.output} [EVIDENCE: ${res.evidence}]`,
+            payload: `${res.output} [EVIDENCE: ${res.evidence}] [PROOF: ${proof.executionOrigin}]`,
             createdAt: Date.now(),
           });
           upsertRunRecord(run);
@@ -559,7 +704,8 @@ export async function executeAgentTeamDag(
         } catch (err) {
           lastErr = err instanceof Error ? err.message : String(err);
           if (lastErr.indexOf("BUDGET_EXCEEDED") === 0 || ctrl.signal.aborted) break;
-          if (attempt <= node.maxRetries && retryDelayBase > 0) {
+          if (attempt > node.maxRetries) break;
+          if (retryDelayBase > 0) {
             await sleepMs(retryDelayBase * attempt);
           }
         }

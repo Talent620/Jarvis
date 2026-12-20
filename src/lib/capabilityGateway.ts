@@ -9,6 +9,13 @@
 import { endLive, getConversationSession, requestLiveStart } from "./conversationSession";
 import { requestScreen } from "./navIntent";
 import type { Risk } from "./permissions";
+import {
+  listSovereignLedgerEntries,
+  recordSovereignAction,
+  undoLastSovereignAction,
+  verifySovereignLedgerChain,
+  type SovereignExecutionOrigin,
+} from "./sovereignActionLedger";
 import { allNavScreens, screenLabel } from "./workspaceNav";
 import { recordVisit } from "./workspaceState";
 
@@ -34,6 +41,11 @@ export interface CapabilityActionDef {
   keywords: string[];
   risk: GatewayRiskLevel;
   requiresApproval?: boolean;
+  executionOrigin?: SovereignExecutionOrigin | (() => SovereignExecutionOrigin);
+  prepareUndo?: (
+    input: unknown,
+    ctx: GatewayActionContext,
+  ) => (() => unknown | Promise<unknown>) | null | Promise<(() => unknown | Promise<unknown>) | null>;
   run: (input: unknown, ctx: GatewayActionContext) => unknown | Promise<unknown>;
 }
 
@@ -45,6 +57,9 @@ export interface GatewayAuditEntry {
   risk: GatewayRiskLevel;
   status: "EXECUTED" | "APPROVAL_REQUIRED" | "ERROR" | "NOT_FOUND";
   detail?: string;
+  ledgerEntryId?: string;
+  entryHash?: string;
+  executionOrigin?: SovereignExecutionOrigin;
 }
 
 export interface GatewayInvokeResult {
@@ -54,6 +69,9 @@ export interface GatewayInvokeResult {
   risk?: GatewayRiskLevel;
   result?: unknown;
   message?: string;
+  ledgerEntryId?: string;
+  entryHash?: string;
+  executionOrigin?: SovereignExecutionOrigin;
 }
 
 const MAX_AUDIT = 200;
@@ -168,12 +186,50 @@ export async function invokeAction(
   }
 
   try {
+    let undoFn: (() => unknown | Promise<unknown>) | undefined;
+    const shouldRecordLedger = def.risk !== "READ" && def.id !== "system.undoLastAction";
+    if (shouldRecordLedger && typeof def.prepareUndo === "function") {
+      try {
+        const prepared = await def.prepareUndo(input, ctx);
+        if (typeof prepared === "function") undoFn = prepared;
+      } catch {
+        /* nie blokuj akcji, jeśli nie udało się przygotować migawki cofania */
+      }
+    }
+
     const result = await def.run(input, ctx);
+
+    if (!undoFn && result && typeof result === "object" && typeof (result as { __undo?: unknown }).__undo === "function") {
+      undoFn = (result as { __undo: () => unknown | Promise<unknown> }).__undo;
+    }
+
+    let ledgerMeta: { ledgerEntryId?: string; entryHash?: string; executionOrigin?: SovereignExecutionOrigin } = {};
+    if (shouldRecordLedger) {
+      const resolvedOrigin = typeof def.executionOrigin === "function"
+        ? def.executionOrigin()
+        : def.executionOrigin;
+      const entry = recordSovereignAction({
+        actionId: def.id,
+        label: def.label,
+        origin: ctx.origin,
+        risk: def.risk,
+        executionOrigin: resolvedOrigin,
+        summary: input && typeof input === "object" ? JSON.stringify(input).slice(0, 180) : String(input || "").slice(0, 180),
+        undo: undoFn,
+      });
+      ledgerMeta = {
+        ledgerEntryId: entry.id,
+        entryHash: entry.entryHash,
+        executionOrigin: entry.executionOrigin,
+      };
+    }
+
     pushAudit({
       actionId: def.id,
       origin: ctx.origin,
       risk: def.risk,
       status: "EXECUTED",
+      ...ledgerMeta,
     });
     return {
       ok: true,
@@ -181,6 +237,7 @@ export async function invokeAction(
       actionId: def.id,
       risk: def.risk,
       result,
+      ...ledgerMeta,
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err || "Błąd akcji");
@@ -226,6 +283,25 @@ function registerBuiltins(): void {
       },
     });
   }
+
+  registerAction({
+    id: "system.undoLastAction",
+    label: "Cofnij ostatnią akcję (Sovereign Action Ledger)",
+    keywords: ["cofnij", "undo", "ostatnia akcja", "rollback", "ledger"],
+    risk: "LOCAL_REVERSIBLE",
+    run: async () => await undoLastSovereignAction(),
+  });
+
+  registerAction({
+    id: "system.actionLedgerStatus",
+    label: "Status dziennika akcji SHA-256 (Sovereign Action Ledger)",
+    keywords: ["ledger", "dziennik akcji", "sha256", "audyt", "hash"],
+    risk: "READ",
+    run: () => ({
+      chain: verifySovereignLedgerChain(),
+      entries: listSovereignLedgerEntries(12),
+    }),
+  });
 
   registerAction({
     id: "live.toggle",

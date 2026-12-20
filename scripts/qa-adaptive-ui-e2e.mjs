@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* global window, document, localStorage, getComputedStyle */
+/* global document, localStorage */
 /**
  * JARVIS Adaptive Command Center — Rzeczywisty Test E2E w Electron + Playwright
  *

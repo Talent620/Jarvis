@@ -3,12 +3,15 @@ import { Headphones, Maximize2, Mic, MicOff, Minimize2, Move, Pause, Play, Phone
 import {
   cycleDockPosition,
   endLive,
+  interruptLive,
+  publishLiveState,
   setLiveView,
   toggleLiveMute,
   toggleLivePause,
   useConversationSessionState,
   type LivePhase,
 } from "../lib/conversationSession";
+import { subscribeDuplexBargeIn } from "../lib/desktopWakeWord";
 import { getLevel, subscribeLevel } from "../lib/audioLevel";
 import { desktop, isDesktop, type AudioDevicesReport } from "../lib/desktop";
 import { toast } from "../lib/toast";
@@ -70,8 +73,13 @@ export default function LiveDock() {
     });
 
     schedule();
+    const unsubBargeIn = subscribeDuplexBargeIn(() => {
+      interruptLive();
+      publishLiveState({ phase: "listening" });
+    });
     return () => {
       unsub();
+      unsubBargeIn();
       if (rafId && typeof cancelAnimationFrame === "function") cancelAnimationFrame(rafId);
     };
   }, [isVisible, session.muted, session.paused]);

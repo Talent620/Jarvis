@@ -66,21 +66,7 @@ import {
 } from "./autonomousTasks";
 import type { ImpulsCrmStage, ImpulsPaymentStatus } from "./impulsManager";
 import type { ImpulsBiRoleId } from "./impulsIntelligence";
-import {
-  createAndInstallDynamicCapability,
-  hydrateDynamicCapabilities,
-  listDynamicCapabilities,
-  removeDynamicCapability,
-  testDynamicCapability,
-} from "./selfCapabilityBuilder";
-import {
-  getCompanionCapabilitiesOverview,
-  getCompanionRiddle,
-  getDailyCuriosity,
-  getRandomCuriosity,
-  searchCuriosities,
-  type CuriosityCategory,
-} from "./companionKnowledge";
+import type { CuriosityCategory } from "./companionKnowledge";
 import { recordToolInvocation } from "./workflowRecorder";
 import { PROVIDER_LIST, PROVIDERS } from "./providers/registry";
 import { keyList, primaryKey } from "./keys";
@@ -4888,6 +4874,12 @@ const tools: Tool[] = [
       }),
     },
     run: async ({ action, name, description, domain, formulaExpr, templateOutput, toolName }) => {
+      const {
+        createAndInstallDynamicCapability,
+        listDynamicCapabilities,
+        removeDynamicCapability,
+        testDynamicCapability,
+      } = await import("./selfCapabilityBuilder");
       const act = String(action || "create").toLowerCase();
       if (act === "list") {
         const list = listDynamicCapabilities();
@@ -4915,6 +4907,30 @@ const tools: Tool[] = [
       return res.ok && res.spec
         ? `Dodano i aktywowano nową funkcję „${res.spec.name}” (${res.spec.toolName}). Wynik próby: ${res.testOutput}`
         : `Nie udało się utworzyć funkcji: ${res.error}`;
+    },
+  },
+  {
+    def: {
+      name: "sovereign_undo_last",
+      description:
+        "Sovereign Action Ledger (SHA-256): cofa ostatnią odwracalną akcję wykonaną przez JARVIS-a (`undo`) lub sprawdza integralność łańcucha hashów (`status`).",
+      input_schema: obj({
+        action: { type: "string", description: "undo | status" },
+      }),
+    },
+    run: async ({ action }) => {
+      const act = String(action || "undo").toLowerCase();
+      if (act === "status") {
+        const res = await invokeAction("system.actionLedgerStatus", {}, { origin: "chat" });
+        const data = (res.result || {}) as { chain?: { valid?: boolean; checkedCount?: number; headHash?: string }; entries?: Array<{ seq: number; actionId: string; status: string; executionOrigin: string }> };
+        const valid = data.chain?.valid !== false;
+        const count = data.chain?.checkedCount || 0;
+        const head = (data.chain?.headHash || "").slice(0, 12);
+        return `Sovereign Action Ledger: łańcuch SHA-256 ${valid ? "SPÓJNY" : "NARUSZONY"} (${count} wpisów, head=${head}…).`;
+      }
+      const res = await invokeAction("system.undoLastAction", {}, { origin: "voice" });
+      const data = (res.result || {}) as { ok?: boolean; message?: string };
+      return data.message || res.message || (res.ok ? "Cofnięto ostatnią akcję." : "Brak akcji do cofnięcia.");
     },
   },
   {
@@ -4978,6 +4994,13 @@ const tools: Tool[] = [
       }),
     },
     run: async ({ action, category, query }) => {
+      const {
+        getCompanionCapabilitiesOverview,
+        getCompanionRiddle,
+        getDailyCuriosity,
+        getRandomCuriosity,
+        searchCuriosities,
+      } = await import("./companionKnowledge");
       const act = String(action || "random").toLowerCase();
       if (act === "capabilities") return getCompanionCapabilitiesOverview();
       if (act === "riddle") {
@@ -5454,7 +5477,8 @@ const tools: Tool[] = [
   },
 ];
 
-export function initDynamicCapabilities(): number {
+export async function initDynamicCapabilities(): Promise<number> {
+  const { hydrateDynamicCapabilities } = await import("./selfCapabilityBuilder");
   return hydrateDynamicCapabilities(registerTool);
 }
 

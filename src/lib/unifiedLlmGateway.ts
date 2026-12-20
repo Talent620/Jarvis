@@ -96,6 +96,26 @@ export const DEFAULT_RETRY_AFTER_SEC = 60;
 const breakers = new Map<string, EndpointBreakerRecord>();
 const silentDiagnostics: SilentGatewayLogEntry[] = [];
 const backgroundCreditTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const activeGatewayAbortControllers = new Set<AbortController>();
+
+/**
+ * Przerywa wszystkie aktywnie trwające żądania w UnifiedLLMGateway (np. na sygnał Duplex Voice Barge-In).
+ */
+export function abortActiveUnifiedGatewayCalls(reason = "barge_in"): number {
+  let aborted = 0;
+  activeGatewayAbortControllers.forEach((ctrl) => {
+    if (!ctrl.signal.aborted) {
+      try {
+        (ctrl as AbortController & { abort: (r?: unknown) => void }).abort(reason);
+      } catch {
+        ctrl.abort();
+      }
+      aborted += 1;
+    }
+  });
+  activeGatewayAbortControllers.clear();
+  return aborted;
+}
 
 let activeBadgeState: { tier: CascadeTier; provider?: ProviderId } = { tier: "TIER1_FREE_SOTA" };
 
@@ -246,12 +266,25 @@ export async function executeWithUnifiedGateway(
     throw new Error("Brak skonfigurowanych zasobów AI (online ani lokalnej Ollamy).");
   }
 
+  const callCtrl = new AbortController();
+  const onExternalAbort = () => {
+    if (!callCtrl.signal.aborted) callCtrl.abort();
+  };
+  if (req.signal) {
+    if (req.signal.aborted) {
+      throw new Error("aborted");
+    }
+    req.signal.addEventListener("abort", onExternalAbort, { once: true });
+  }
+  activeGatewayAbortControllers.add(callCtrl);
+
   let lastError: unknown = null;
   let firstFailedLabel = "";
 
+  try {
   for (let i = 0; i < candidates.length; i++) {
     const candidate = candidates[i];
-    if (req.signal?.aborted) throw new Error("aborted");
+    if (callCtrl.signal.aborted || req.signal?.aborted) throw new Error("aborted");
 
     if (lastFailoverStart > 0 && measuredFailoverMs === 0) {
       measuredFailoverMs = Date.now() - lastFailoverStart;
@@ -290,7 +323,7 @@ export async function executeWithUnifiedGateway(
           ? undefined
           : store.settings.proxyUrl?.trim() || undefined,
         onToken: req.onToken,
-        signal: req.signal,
+        signal: callCtrl.signal,
         runTool: req.runTool,
         connectTimeoutMs: candidate.connectTimeoutMs,
         fastFailover: candidates.length > 1,
@@ -335,7 +368,7 @@ export async function executeWithUnifiedGateway(
         reroutes,
       };
     } catch (err) {
-      if (req.signal?.aborted) throw err;
+      if (callCtrl.signal.aborted || req.signal?.aborted) throw err;
       const errNow = Date.now();
       const cls = classifyGatewayError(err, errNow);
       const msg = err instanceof Error ? err.message : String(err || "");
@@ -450,6 +483,16 @@ export async function executeWithUnifiedGateway(
   }
 
   throw lastError instanceof Error ? lastError : new Error("Wszystkie zasoby AI są chwilowo niedostępne.");
+  } finally {
+    activeGatewayAbortControllers.delete(callCtrl);
+    if (req.signal) {
+      try {
+        req.signal.removeEventListener("abort", onExternalAbort);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
 }
 
 export function resetUnifiedGatewayForTests(): void {
@@ -457,5 +500,6 @@ export function resetUnifiedGatewayForTests(): void {
   silentDiagnostics.length = 0;
   for (const t of backgroundCreditTimers.values()) clearTimeout(t);
   backgroundCreditTimers.clear();
+  abortActiveUnifiedGatewayCalls("reset_tests");
   activeBadgeState = { tier: "TIER1_FREE_SOTA" };
 }

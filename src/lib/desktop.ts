@@ -270,6 +270,9 @@ export interface JarvisDesktop {
   screenshot(): Promise<string>;
   notify(title: string, body: string): Promise<string>;
   activeWindow?(): Promise<{ ok: boolean; title?: string; error?: string }>;
+  rollbackStage?(payload: { targetPath: string; meta?: { actionId?: string } }): Promise<{ ok: boolean; snapshotId?: string; sizeBytes?: number; sha256?: string; totalBytes?: number; count?: number; error?: string }>;
+  rollbackRestore?(snapshotId: string): Promise<{ ok: boolean; restoredPath?: string; sizeBytes?: number; sha256?: string; error?: string }>;
+  rollbackStatus?(): Promise<{ ok: boolean; stagingDir?: string; maxBytes?: number; totalBytes?: number; count?: number; items?: Array<{ id: string; targetPath: string; sizeBytes: number; sha256: string; createdAt: number; actionId: string }>; error?: string }>;
   click?(x: number, y: number, window: string): Promise<string>;
   type(text: string, window?: string): Promise<string>;
   hotkey(combo: string, window?: string): Promise<string>;

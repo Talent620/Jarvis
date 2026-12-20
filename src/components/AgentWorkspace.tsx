@@ -178,6 +178,22 @@ export default function AgentWorkspace({ onClose }: { onClose: () => void }) {
               <b>Dowód (evidence):</b> <code>{selectedNode.evidence}</code>
             </div>
           )}
+          {selectedNode.verificationProof && (
+            <div style={{ fontSize: 11.5, marginTop: 6 }}>
+              <div style={{ display: "flex", gap: 4, flexWrap: "wrap", alignItems: "center" }}>
+                <span className={`ows-badge ${selectedNode.verificationProof.verified ? "is-ok" : "is-danger"}`}>
+                  {selectedNode.verificationProof.verified ? "ZWERYFIKOWANO" : "ODRZUCONO"}
+                </span>
+                <span className="ows-badge">{selectedNode.verificationProof.executionOrigin}</span>
+                {selectedNode.verificationProof.repairAttempts > 0 && (
+                  <span className="ows-badge is-warn">Naprawy: {selectedNode.verificationProof.repairAttempts}</span>
+                )}
+              </div>
+              <div className="muted" style={{ fontSize: 11, marginTop: 3 }}>
+                {selectedNode.verificationProof.evidenceSummary}
+              </div>
+            </div>
+          )}
           {selectedNode.error && (
             <div style={{ fontSize: 11.5, marginTop: 6, color: "var(--oss-danger)" }}>
               <b>Błąd:</b> {selectedNode.error}

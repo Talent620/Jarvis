@@ -75,6 +75,7 @@ const { createDesktopDoctor, sweepStaleRuntimeArtifacts } = requireElectronModul
 const { createDocBrainFts5 } = requireElectronModule("doc-brain-fts5.cjs");
 const { createSafeStorageVault } = requireElectronModule("safe-storage-vault.cjs");
 const { createDownloadsGuardian } = requireElectronModule("downloads-guardian.cjs");
+const { createRollbackStaging } = require("./rollback-staging.cjs");
 const { prepareAndPairBrowserBridge, installBrowserExtensionPackage } = requireElectronModule("browser-bridge-installer.cjs");
 const { detectTailscaleStatus } = requireElectronModule("tailscale-mesh.cjs");
 const START_IN_TRAY = process.argv.includes("--tray") || process.argv.includes("--minimized");
@@ -3200,6 +3201,19 @@ if (!gotLock) {
       if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
       const dg = getDownloadsGuardian();
       return enabled ? dg.start() : dg.stop();
+    });
+    const rollbackStagingInstance = createRollbackStaging();
+    ipcMain.handle("jarvis:rollback-stage", (event, payload = {}) => {
+      if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+      return rollbackStagingInstance.stageFileSnapshot(payload && payload.targetPath, payload && payload.meta);
+    });
+    ipcMain.handle("jarvis:rollback-restore", (event, snapshotId) => {
+      if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+      return rollbackStagingInstance.restoreSnapshot(String(snapshotId || ""));
+    });
+    ipcMain.handle("jarvis:rollback-status", (event) => {
+      if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+      return rollbackStagingInstance.getRollbackStatus();
     });
     ipcMain.handle("jarvis:browser-ext-prepare-pair", async (event) => {
       if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };

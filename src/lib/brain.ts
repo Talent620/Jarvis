@@ -1,3 +1,4 @@
+import { collectAmbientContextFusion } from "./omni/ambientContextFusion";
 import { applyInterfaceCommand } from "./interfaceMode";
 import { store, uid } from "./store";
 import { brand } from "./brand";
@@ -1272,7 +1273,7 @@ async function askJarvisUnguarded(
     && (!(store.settings.onDeviceOnly || store.settings.provider === "ollama" || store.settings.provider === "webllm") || isKeyless(resolved.provider))
     && providerUsable(resolved.provider)
     && budgetGate(resolved.provider, deepModel).allowed;
-  const [, mem0Block, journalRank, deepAnalysis] = await Promise.all([
+  const [, mem0Block, journalRank, deepAnalysis, ambientPacket] = await Promise.all([
     prepareMemoryContext(lastUserContent),
     store.settings.onDeviceOnly ? Promise.resolve("") : memoryContextBlock(lastUserContent, memNamespace).catch(() => ""),
     rankJournal(lastUserContent).catch(() => null),
@@ -1300,6 +1301,9 @@ async function askJarvisUnguarded(
           }
         })()
       : Promise.resolve(""),
+    isDesktop() && lastUserContent
+      ? collectAmbientContextFusion(lastUserContent, { timeoutMs: 55 }).catch(() => null)
+      : Promise.resolve(null),
   ]);
 
   // Wszczepiona wiedza ekspercka: dobierz pasujące modele mentalne (offline, za darmo).
@@ -1357,7 +1361,7 @@ async function askJarvisUnguarded(
       curatedBlock,
       userText: lastUserContent,
       voiceMode: opts?.voiceMode,
-    }) + (rulesBlock ? `\n\n${rulesBlock}` : "") + (extraSystem ? `\n\n${extraSystem}` : ""),
+    }) + (rulesBlock ? `\n\n${rulesBlock}` : "") + (ambientPacket?.promptBlock ? `\n\n${ambientPacket.promptBlock}` : "") + (extraSystem ? `\n\n${extraSystem}` : ""),
     // Tryb on-device wyłącza web-search (zero egres do sieci — pełna prywatność/offline).
     webSearch: store.settings.onDeviceOnly ? false : store.settings.webSearch,
     // Dobór narzędzi wg intencji: mniej definicji na turę (szybciej/taniej). Bezpiecznie —

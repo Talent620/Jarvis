@@ -9,6 +9,10 @@
  * 100% ES2019 safe (zero lookbehind, zero klas Unicode, zero replaceAll, zero at()).
  */
 import { isSpeaking } from "./speakingState";
+import { stopSpeaking } from "./voice";
+import { cancelGeneration } from "./generation";
+import { abortActiveUnifiedGatewayCalls } from "./unifiedLlmGateway";
+import { prewarmLikelyDomainModules } from "./toolSelector";
 import { playSynapticCue } from "./omni/synapticSoundscape";
 
 export interface WakeCommandResult {
@@ -89,10 +93,124 @@ export function computePcmRms(samples: ArrayLike<number>): number {
 }
 
 const VAD_RMS_THRESHOLD = 0.024;
+const VAD_BARGE_IN_RMS_THRESHOLD = 0.045;
+const VAD_BARGE_IN_MIN_MS = 185;
 const VAD_SAMPLE_MS = 80;
 const VAD_TRIGGER_FRAMES = 2;
 const VAD_SILENCE_STOP_MS = 550;
 const VAD_MAX_CLIP_MS = 3400;
+
+export interface DuplexBargeInEvent {
+  at: number;
+  reason: string;
+  abortedGatewayCalls: number;
+  ttsStopped: boolean;
+}
+
+type BargeInListener = (ev: DuplexBargeInEvent) => void;
+type BargeInTranscriptHandler = (transcript: string) => void;
+
+/**
+ * Deterministyczny detektor pełnego dupleksu Barge-In:
+ * wyzwala przerwanie TTS i LLM dopiero po ciągłej mowie użytkownika (> 180 ms) ponad progiem
+ * odpornym na echo (`thresholdRms = 0.045`), ignorując krótkie trzaski (< 180 ms).
+ */
+export class DuplexBargeInDetector {
+  readonly thresholdRms: number;
+  readonly minContinuousSpeechMs: number;
+  readonly cooldownMs: number;
+  private speechMs = 0;
+  private dipGraceFrames = 0;
+  private lastTriggerAt = 0;
+
+  constructor(opts: { thresholdRms?: number; minContinuousSpeechMs?: number; cooldownMs?: number } = {}) {
+    this.thresholdRms = typeof opts.thresholdRms === "number" ? opts.thresholdRms : VAD_BARGE_IN_RMS_THRESHOLD;
+    this.minContinuousSpeechMs = typeof opts.minContinuousSpeechMs === "number" ? opts.minContinuousSpeechMs : VAD_BARGE_IN_MIN_MS;
+    this.cooldownMs = typeof opts.cooldownMs === "number" ? opts.cooldownMs : 600;
+  }
+
+  feedFrame(rms: number, frameDurationMs: number, ttsActive: boolean, now = Date.now()): boolean {
+    if (!ttsActive) {
+      this.speechMs = 0;
+      this.dipGraceFrames = 0;
+      return false;
+    }
+    if (this.lastTriggerAt > 0 && now - this.lastTriggerAt < this.cooldownMs) {
+      return false;
+    }
+    const dur = Math.max(1, Number(frameDurationMs) || 0);
+    if (rms >= this.thresholdRms) {
+      this.speechMs += dur;
+      this.dipGraceFrames = 0;
+      if (this.speechMs >= this.minContinuousSpeechMs) {
+        this.speechMs = 0;
+        this.dipGraceFrames = 0;
+        this.lastTriggerAt = now;
+        return true;
+      }
+      return false;
+    }
+    // Tolerancja pojedynczej ramki zawahania między sylabami, potem twardy reset.
+    if (this.speechMs > 0 && this.dipGraceFrames < 1 && rms >= this.thresholdRms * 0.65) {
+      this.dipGraceFrames += 1;
+      return false;
+    }
+    this.speechMs = 0;
+    this.dipGraceFrames = 0;
+    return false;
+  }
+
+  reset(): void {
+    this.speechMs = 0;
+    this.dipGraceFrames = 0;
+    this.lastTriggerAt = 0;
+  }
+}
+
+const duplexBargeInDetector = new DuplexBargeInDetector();
+const bargeInListeners = new Set<BargeInListener>();
+let bargeInTranscriptHandler: BargeInTranscriptHandler | null = null;
+let vadBargeInCaptureActive = false;
+
+export function subscribeDuplexBargeIn(cb: BargeInListener): () => void {
+  bargeInListeners.add(cb);
+  return () => {
+    bargeInListeners.delete(cb);
+  };
+}
+
+/**
+ * Natychmiastowo przerywa mowę TTS, bieżącą generację oraz aktywne strumienie UnifiedLLMGateway.
+ */
+export function triggerDuplexBargeIn(reason = "voice_barge_in"): DuplexBargeInEvent {
+  let ttsStopped = false;
+  try {
+    stopSpeaking();
+    ttsStopped = true;
+  } catch {
+    ttsStopped = false;
+  }
+  try {
+    cancelGeneration();
+  } catch {
+    /* ignore */
+  }
+  const abortedGatewayCalls = abortActiveUnifiedGatewayCalls(reason);
+  const event: DuplexBargeInEvent = {
+    at: Date.now(),
+    reason,
+    abortedGatewayCalls,
+    ttsStopped,
+  };
+  bargeInListeners.forEach((cb) => {
+    try {
+      cb(event);
+    } catch {
+      /* isolate */
+    }
+  });
+  return event;
+}
 
 function hasVadSttSupport(): boolean {
   try {
@@ -275,9 +393,11 @@ export function subscribeDesktopWake(cb: WakeListener): () => void {
 
 export function configureDesktopWakeHandlers(opts: {
   onTrigger?: WakeTriggerHandler;
+  onBargeInTranscript?: BargeInTranscriptHandler;
   isExternallyPaused?: () => boolean;
 }): void {
   if (opts.onTrigger) triggerHandler = opts.onTrigger;
+  if (opts.onBargeInTranscript) bargeInTranscriptHandler = opts.onBargeInTranscript;
   if (opts.isExternallyPaused) externalPauseCheck = opts.isExternallyPaused;
 }
 
@@ -378,16 +498,23 @@ function beginVadSttFallback(): void {
       vadAudioCtx = ctx;
       const src = ctx.createMediaStreamSource(stream);
 
-      const dispatchWakeBlob = (blob: Blob) => {
+      const dispatchWakeBlob = (blob: Blob, fromBargeIn = false) => {
         if (!state.enabled || blob.size < 900 || vadBusy) return;
         vadBusy = true;
         import("./transcribe")
           .then((mod) => mod.transcribeAudio(blob, "pl"))
           .then((res) => {
-            if (!state.enabled || isSpeaking() || (externalPauseCheck && externalPauseCheck())) return;
+            if (!state.enabled || (!fromBargeIn && isSpeaking()) || (externalPauseCheck && externalPauseCheck())) return;
             if ("text" in res && res.text && res.text.trim()) {
               const text = res.text.trim();
+              prewarmLikelyDomainModules(text);
               state = { ...state, lastTranscript: text, error: null };
+              if (fromBargeIn && bargeInTranscriptHandler) {
+                playSynapticCue("wand_connect");
+                emit();
+                bargeInTranscriptHandler(text);
+                return;
+              }
               const parsed = extractWakeCommand(text);
               if (parsed.triggered) {
                 const now = Date.now();
@@ -397,6 +524,10 @@ function beginVadSttFallback(): void {
                   emit();
                   if (triggerHandler) triggerHandler(parsed);
                 }
+              } else if (fromBargeIn && triggerHandler) {
+                state = { ...state, lastTriggerAt: Date.now(), pausedReason: null };
+                emit();
+                triggerHandler({ triggered: true, triggerPhrase: "barge_in", remainder: text });
               }
             }
           })
@@ -423,10 +554,12 @@ function beginVadSttFallback(): void {
         const finishPcmClip = () => {
           if (!vadCapturingPcm) return;
           vadCapturingPcm = false;
+          const fromBargeIn = vadBargeInCaptureActive;
+          vadBargeInCaptureActive = false;
           const chunks = vadCapturedChunks;
           vadCapturedChunks = [];
           if (!chunks.length) return;
-          dispatchWakeBlob(encodePcm16kToWavBlob(chunks, 16000));
+          dispatchWakeBlob(encodePcm16kToWavBlob(chunks, 16000), fromBargeIn);
         };
 
         proc.onaudioprocess = (ev) => {
@@ -434,11 +567,18 @@ function beginVadSttFallback(): void {
             teardownVadResources();
             return;
           }
-          if (isSpeaking() || (externalPauseCheck && externalPauseCheck())) {
+          const inData = ev.inputBuffer.getChannelData(0);
+          const rms = computePcmRms(inData);
+          const chunk16 = downsampleFloat32To16k(inData, ctx.sampleRate || 48000);
+          const frameMs = Math.max(10, Math.round((chunk16.length / 16000) * 1000));
+
+          if (externalPauseCheck && externalPauseCheck()) {
             vadSpeechFrames = 0;
+            duplexBargeInDetector.reset();
             vadPreRollRing.clear();
             if (vadCapturingPcm) {
               vadCapturingPcm = false;
+              vadBargeInCaptureActive = false;
               vadCapturedChunks = [];
             }
             if (state.pausedReason !== "Aktywna rozmowa Live") {
@@ -447,14 +587,29 @@ function beginVadSttFallback(): void {
             }
             return;
           }
+
+          // Pełny dupleks Barge-In podczas mówienia TTS: nie czyścimy pre-roll 560 ms!
+          if (isSpeaking() && !vadCapturingPcm) {
+            vadPreRollRing.push(chunk16);
+            if (duplexBargeInDetector.feedFrame(rms, frameMs, true)) {
+              triggerDuplexBargeIn("vad_duplex_barge_in");
+              vadCapturingPcm = true;
+              vadBargeInCaptureActive = true;
+              vadClipStartAt = Date.now();
+              vadSilenceMs = 0;
+              vadCapturedChunks = [vadPreRollRing.snapshot()];
+              if (state.pausedReason) {
+                state = { ...state, pausedReason: null };
+                emit();
+              }
+            }
+            return;
+          }
+          duplexBargeInDetector.reset();
           if (state.pausedReason) {
             state = { ...state, pausedReason: null };
             emit();
           }
-          const inData = ev.inputBuffer.getChannelData(0);
-          const rms = computePcmRms(inData);
-          const chunk16 = downsampleFloat32To16k(inData, ctx.sampleRate || 48000);
-          const frameMs = Math.max(10, Math.round((chunk16.length / 16000) * 1000));
 
           if (!vadCapturingPcm) {
             vadPreRollRing.push(chunk16);

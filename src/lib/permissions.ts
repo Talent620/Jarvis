@@ -577,6 +577,7 @@ const RISK: Record<string, Risk> = {
   printer_3d: "outbound",
   impuls_bi_report: "read",
   self_add_capability: "write",
+  sovereign_undo_last: "write",
   assisted_login: "outbound",
   owner_autonomy_control: "outbound",
   companion_curiosity_hub: "read",

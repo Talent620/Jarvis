@@ -60,6 +60,7 @@ import {
   runBoardroomDebate,
 } from "../lib/omni/boardroomDebate";
 import { getOwnerVoiceLockState } from "../lib/voiceprint";
+import { subscribeDuplexBargeIn } from "../lib/desktopWakeWord";
 import {
   analyzePolishTurnCompleteness,
   LIVE_PACING_LIST,
@@ -587,6 +588,14 @@ export default function LiveOverlay({
     if (bargeTimerRef.current) clearTimeout(bargeTimerRef.current);
     bargeTimerRef.current = setTimeout(() => setBargePulse(false), 950);
   }, []);
+
+  useEffect(() => {
+    return subscribeDuplexBargeIn(() => {
+      ctrlHandlersRef.current.interrupt();
+      flashBargeIn();
+      setState("listening");
+    });
+  }, [flashBargeIn]);
 
   const stopLoopCamera = useCallback(() => {
     try {

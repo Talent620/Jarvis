@@ -4,7 +4,6 @@
 
 import { store } from "./store";
 import { fetchTimeout } from "./http";
-import { continueSite, generateSite, repairTruncatedSite } from "./webgen";
 import type { SiteProject } from "../types";
 
 const DEFAULT_URL = "http://127.0.0.1:3210";
@@ -230,6 +229,7 @@ export async function processPendingSiteOsCommands(): Promise<{ processed: numbe
       `/api/public/projects/${encodeURIComponent(command.projectId)}`,
     );
     const { strippedHtml, assets } = extractDataUriAssets(projectResult.project.html);
+    const { continueSite, generateSite, repairTruncatedSite } = await import("./webgen");
     const generated = await generateSite(commandInstruction(command), strippedHtml);
     if ("error" in generated) {
       await request(`/api/public/commands/${safeCmdId}`, {

@@ -294,3 +294,141 @@ export function classifyLinuxDesktopSession(env: {
     warnings,
   };
 }
+
+export interface AmbientRawDocSnippet {
+  path?: string;
+  title?: string;
+  snippet?: string;
+}
+
+export interface AmbientRawContextInput {
+  windowTitle?: string;
+  windowClass?: string;
+  tabUrl?: string;
+  tabTitle?: string;
+  selectionText?: string;
+  docSnippets?: AmbientRawDocSnippet[];
+}
+
+export interface AmbientRedactedContextResult {
+  blocked: boolean;
+  blockReason?: string;
+  windowTitle: string;
+  tabUrl: string;
+  tabTitle: string;
+  selectionText: string;
+  docSnippets: Array<{ title: string; snippet: string }>;
+  redactedTokensCount: number;
+}
+
+const AMBIENT_BLOCKED_PATTERNS: Array<{ reason: string; pattern: RegExp }> = [
+  {
+    reason: "password_manager",
+    pattern: /\b(bitwarden|keepassxc?|1password|lastpass|dashlane|gnome-keyring|seahorse|kwallet|enpass|proton\s*pass|vaultwarden)\b/i,
+  },
+  {
+    reason: "banking_or_payment",
+    pattern: /(?:ipko\.pl|mbank\.pl|ing\.pl|ingbank|santander\.pl|pekao24|bankmillennium|pkobp|bnpparibas|revolut\.com|paypal\.com|checkout\.stripe\.com|payu\.pl|przelewy24|\bbankowo[śs][ćc]\b|\bblik\b)/i,
+  },
+  {
+    reason: "auth_oauth_2fa",
+    pattern: /(?:accounts\.google\.com\/(?:signin|o\/oauth|v3\/signin)|login\.microsoftonline\.com|\/oauth2?\b|\/authorize\b|\/signin\b|\/login\b|\b(?:two-factor|2fa|totp|one-time\s+password|verification\s+code)\b)/i,
+  },
+  {
+    reason: "secret_file_open",
+    pattern: /(?:^|[\s/\\:])(?:\.env(?:\.[a-z0-9_-]+)?|[a-z0-9_.-]+\.(?:jvault|jvs|pem|key|p12|pfx)|id_rsa|id_ed25519|\/etc\/shadow|credentials\.json)(?:$|[\s/\\:)\]])/i,
+  },
+];
+
+const AMBIENT_SECRET_TOKEN_REGEXES: RegExp[] = [
+  /\bBearer\s+[A-Za-z0-9._~+/=-]{12,}/gi,
+  /\b(?:nvapi-|gsk_|xai-|csk-|mstrl_|AIza|ya29\.|sk-|ghp_|github_pat_|glpat-)[A-Za-z0-9._-]{8,}/g,
+  /\beyJ[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{10,}(?:\.[A-Za-z0-9_-]{6,})?/g,
+];
+
+function redactSecretsInText(input: string): { text: string; count: number } {
+  let text = String(input || "");
+  let count = 0;
+  for (let i = 0; i < AMBIENT_SECRET_TOKEN_REGEXES.length; i++) {
+    const re = new RegExp(AMBIENT_SECRET_TOKEN_REGEXES[i].source, AMBIENT_SECRET_TOKEN_REGEXES[i].flags);
+    text = text.replace(re, () => {
+      count += 1;
+      return "[REDACTED_SECRET]";
+    });
+  }
+  return { text, count };
+}
+
+function isSecretDocPath(pathOrTitle: string): boolean {
+  const s = String(pathOrTitle || "");
+  return /(?:^|[\s/\\])(?:\.env(?:\.[a-z0-9_-]+)?|[^/\\]+\.(?:jvault|jvs|pem|key|p12|pfx)|id_rsa|id_ed25519|credentials\.json|shadow)(?:$|[\s/\\])/i.test(s);
+}
+
+/**
+ * Obowiązkowa tarcza prywatności dla Ambient Context Fusion (X11 + BrowserBridge + FTS5).
+ * Blokuje przechwytywanie z menedżerów haseł, bankowości, logowań OAuth/2FA i plików sekretów,
+ * maskuje wzorce tokenów oraz neutralizuje prompt-injection z treści zewnętrznej.
+ */
+export function redactSensitiveAmbientContext(raw: AmbientRawContextInput): AmbientRedactedContextResult {
+  const winTitleRaw = String(raw.windowTitle || "").trim();
+  const winClassRaw = String(raw.windowClass || "").trim();
+  const tabUrlRaw = String(raw.tabUrl || "").trim();
+  const tabTitleRaw = String(raw.tabTitle || "").trim();
+  const combinedHeader = [winTitleRaw, winClassRaw, tabUrlRaw, tabTitleRaw].filter(Boolean).join(" | ");
+
+  for (let i = 0; i < AMBIENT_BLOCKED_PATTERNS.length; i++) {
+    const rule = AMBIENT_BLOCKED_PATTERNS[i];
+    if (rule.pattern.test(combinedHeader)) {
+      return {
+        blocked: true,
+        blockReason: rule.reason,
+        windowTitle: "",
+        tabUrl: "",
+        tabTitle: "",
+        selectionText: "",
+        docSnippets: [],
+        redactedTokensCount: 0,
+      };
+    }
+  }
+
+  let redactedTokensCount = 0;
+  const cleanField = (val: string, source: UntrustedScreenSource, maxLen: number): string => {
+    if (!val) return "";
+    const masked = redactSecretsInText(val.slice(0, maxLen));
+    redactedTokensCount += masked.count;
+    return sanitizeUntrustedScreenContent(masked.text, source).safeText;
+  };
+
+  const windowTitle = cleanField(winTitleRaw, "window_title", 180);
+  const tabTitle = cleanField(tabTitleRaw, "dom", 180);
+  const tabUrlMasked = redactSecretsInText(tabUrlRaw.slice(0, 300));
+  redactedTokensCount += tabUrlMasked.count;
+  const tabUrl = tabUrlMasked.text;
+  const selectionText = cleanField(String(raw.selectionText || "").trim(), "dom", 600);
+
+  const docSnippets: Array<{ title: string; snippet: string }> = [];
+  const srcSnippets = Array.isArray(raw.docSnippets) ? raw.docSnippets : [];
+  for (let i = 0; i < srcSnippets.length && docSnippets.length < 3; i++) {
+    const item = srcSnippets[i];
+    if (!item) continue;
+    const p = String(item.path || "");
+    const t = String(item.title || p || "Dokument");
+    if (isSecretDocPath(p) || isSecretDocPath(t)) continue;
+    const safeTitle = cleanField(t, "ocr", 120);
+    const safeSnippet = cleanField(String(item.snippet || "").trim(), "ocr", 280);
+    if (safeSnippet) {
+      docSnippets.push({ title: safeTitle || "Dokument", snippet: safeSnippet });
+    }
+  }
+
+  return {
+    blocked: false,
+    windowTitle,
+    tabUrl,
+    tabTitle,
+    selectionText,
+    docSnippets,
+    redactedTokensCount,
+  };
+}

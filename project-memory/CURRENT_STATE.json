@@ -1,32 +1,44 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-20T15:23:58.748Z",
+  "generatedAt": "2026-12-20T16:37:03.914Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "961a8faba73adbe65eecff7dccf59af12db5f218",
-    "shortCommit": "961a8fa",
+    "commit": "8890dcf7b8948f7cc5d71a045421494c24ac7eb3",
+    "shortCommit": "8890dcf",
     "branch": "feat/jarvis-sovereign-nexus-v5",
     "dirty": true,
     "changes": [
       "M android/app/capacitor.build.gradle",
       " M android/capacitor.settings.gradle",
-      " M electron/browser-bridge-installer.cjs",
-      " M electron/browser-operator.cjs",
-      " M electron/doc-brain-fts5.cjs",
-      " M electron/launch-app.cjs",
-      " M electron/linux-system.cjs",
+      " M docs/JARVIS_7_AI_STUDIO_MASTER_GUIDE_PL.md",
       " M electron/main.cjs",
+      " M electron/preload.cjs",
+      " M scripts/qa-adaptive-ui-e2e.mjs",
       " M src/App.tsx",
-      " M src/components/IntegrationsHub.tsx",
+      " M src/components/AgentWorkspace.tsx",
+      " M src/components/LiveDock.tsx",
+      " M src/components/LiveOverlay.tsx",
+      " M src/lib/agentTeams.ts",
+      " M src/lib/brain.ts",
       " M src/lib/capabilityGateway.ts",
+      " M src/lib/computerUseShield.ts",
+      " M src/lib/desktop.ts",
       " M src/lib/desktopWakeWord.ts",
+      " M src/lib/localToolCommands.ts",
+      " M src/lib/permissions.ts",
+      " M src/lib/siteOs.ts",
+      " M src/lib/toolSelector.ts",
       " M src/lib/tools.ts",
-      " M tests/browserOperator.test.ts",
-      " M tests/jarvis7UbuntuSovereignUpgrade.test.ts",
-      "?? project-memory/events/20261220T152358532Z-antigravity-post-audit-hardening-and-decomp.json"
+      " M src/lib/unifiedLlmGateway.ts",
+      " M src/main.tsx",
+      "?? electron/rollback-staging.cjs",
+      "?? project-memory/events/20261220T163703649Z-antigravity-jarvis7-sovereign-pioneer-upgrade.json",
+      "?? src/lib/omni/ambientContextFusion.ts",
+      "?? src/lib/sovereignActionLedger.ts",
+      "?? tests/jarvis7PioneeringSovereignCore.test.ts"
     ],
-    "worktreeFingerprint": "d88a60db21b4e94c8b0483fc3b01db806f927bfe865a60f6ac66e5951dbc38cc"
+    "worktreeFingerprint": "9f182f5a237b60911fa8deca7b402057d7ea76302d4621dfe0c9eaef9e1971c1"
   },
   "repository": {
     "status": "OK",
@@ -60,7 +72,7 @@
     },
     {
       "dir": "project-memory",
-      "files": 162
+      "files": 163
     },
     {
       "dir": "src/components",
@@ -467,6 +479,7 @@
       "skills_manager",
       "sleep_consolidation_run",
       "smart_home",
+      "sovereign_undo_last",
       "suggest_ai",
       "switch_ai",
       "sync_google_keys",
@@ -629,6 +642,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "8890dcf",
+      "date": "2026-12-20T16:23:59+01:00",
+      "subject": "refactor(audit): buildSanitizedChildEnv, sanitizeFts5Query, async pair BrowserBridge, Pre-Roll 560ms Jabra i leniwe wydzielenie 9 modułów z tools.ts"
+    },
+    {
       "hash": "961a8fa",
       "date": "2026-12-20T14:30:47+01:00",
       "subject": "chore(export): zawężenie skanu dokładnych wartości .env do zmiennych sekretnych"
@@ -672,11 +690,6 @@
       "hash": "679ef2f",
       "date": "2026-12-20T11:17:18+01:00",
       "subject": "feat(jarvis7): bundle split, Sovereign Zen mode, global Whisper HUD, offline SQLite FTS5 doc brain"
-    },
-    {
-      "hash": "4c0d75e",
-      "date": "2026-12-20T10:54:31+01:00",
-      "subject": "chore(memory): sync state after jarvis7 next-level polish"
     }
   ],
   "checks": {
@@ -690,7 +703,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita 4c0d75e, HEAD to 961a8fa — kod się różni",
+      "reason": "raport z commita 4c0d75e, HEAD to 8890dcf — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -703,7 +716,7 @@
         "problems": "✖ 4 problems (1 error, 3 warnings)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 961a8fa — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 8890dcf — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -717,7 +730,7 @@
         "tests": "Tests  1 failed | 4594 passed (4595)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 961a8fa — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 8890dcf — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -730,7 +743,7 @@
         "built": null
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 961a8fa — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 8890dcf — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -888,10 +901,18 @@
     ]
   },
   "events": {
-    "total": 130,
-    "valid": 130,
+    "total": 131,
+    "valid": 131,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261220T163703649Z-antigravity-jarvis7-sovereign-pioneer-upgrade.json",
+        "timestamp": "2026-12-20T16:37:03.649Z",
+        "agent": "antigravity",
+        "taskId": "jarvis7-sovereign-pioneer-upgrade",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Restart DISPLAY=:0 i aktualizacja 8 plików Google Drive AI Studio"
+      },
       {
         "file": "project-memory/events/20261220T152358532Z-antigravity-post-audit-hardening-and-decomp.json",
         "timestamp": "2026-12-20T15:23:58.532Z",
@@ -963,20 +984,12 @@
         "taskId": "gemini-live-omni-wow-20261220",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Eksport 7 czystych plików do JARVIS_7_GEMINI_LIVE_OMNI_WOW_2026-12-20 i aktualizacja pamięci na Google Drive oraz restart na DISPLAY=:0."
-      },
-      {
-        "file": "project-memory/events/20261220T073019901Z-antigravity-fix-startup-env-hydration-race-20261220.json",
-        "timestamp": "2026-12-20T07:30:19.901Z",
-        "agent": "antigravity",
-        "taskId": "fix-startup-env-hydration-race-20261220",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Zrestartować JARVIS-a na DISPLAY=:0, potwierdzić brak kłódki na zrzucie okna i zaktualizować 7 plików na Google Drive."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261220T152358532Z-antigravity-post-audit-hardening-and-decomp.json",
-    "text": "Fizyczna weryfikacja barge-in z pre-roll 560 ms na Jabra Link 370 oraz ewentualna dalsza dekompozycja Settings.tsx."
+    "from": "project-memory/events/20261220T163703649Z-antigravity-jarvis7-sovereign-pioneer-upgrade.json",
+    "text": "Restart DISPLAY=:0 i aktualizacja 8 plików Google Drive AI Studio"
   },
   "decisions": [
     {
@@ -1086,5 +1099,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "74645c2bb9a54884ed937cf23317c5a6a85d3b1aad061c1ed3a6e19fbfb7a22d"
+  "integrity": "4e3462d6f8df20c9b1c6a83bf776c4d6d6211ef2b5d83f667f69308779dd16fd"
 }

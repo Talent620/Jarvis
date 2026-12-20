@@ -1,6 +1,5 @@
 import React, { Suspense } from "react";
 import ReactDOM from "react-dom/client";
-import App from "./App";
 import ErrorBoundary from "./components/ErrorBoundary";
 import ScreenSkeleton from "./components/ScreenSkeleton";
 import { toast } from "./lib/toast";
@@ -9,21 +8,12 @@ import "./styles/index.css";
 import "./styles/tacticalStudio.css";
 import "./styles/sovereignNexus.css";
 import "./styles/adaptiveCommandCenter.css";
-import { initPlugins } from "./plugins";
-import { initDynamicCapabilities } from "./lib/tools";
 import { installSecretsVault } from "./lib/secretsVault";
 import { ensureOwnerDefaultAutonomy } from "./lib/permissions";
 import { recoverInterruptedTasks } from "./lib/autonomousTasks";
 import { applyPerformanceProfile } from "./lib/performanceProfile";
 import { setChatStorageWarner } from "./lib/chats";
-import { initSystemMcp } from "./lib/systemMcp";
 import { installGlobalFaultShield, lazyWithRetry } from "./lib/faultShield";
-import { hydratePermanentOwnerDefaults } from "./lib/credentialVault";
-import { runUnifiedBootAutoConnect } from "./lib/autoBootConnect";
-import { migrateExistingConfig } from "./lib/autocore/discovery";
-import { verifyActiveBrainLive } from "./lib/readinessGate";
-import { initAutonomousDriveMemorySync } from "./lib/autonomousDriveMemory";
-import { initPcKnowledgeRadar } from "./lib/pcKnowledgeRadar";
 
 // Kompatybilność Chrome 79 / Samsung S9 (ES2019): bezpieczne polyfille dla `replaceAll` (ES2021)
 // oraz `structuredClone` (Chrome 98+, używane wewnętrznie m.in. przez pdfjs-dist).
@@ -54,6 +44,7 @@ if (typeof globalThis.structuredClone !== "function") {
 // Opcjonalny, OPT-IN podgląd „Neural Interface" pod hash-route `#neural` — ładowany leniwie,
 // więc framer-motion/Tailwind nie wchodzą do głównego bundla zwykłych użytkowników.
 // Domyślnie (bez hasha) renderujemy klasyczny <App/> — zero zmian w produkcyjnym przepływie.
+const App = lazyWithRetry(() => import("./App"));
 const NeuralInterface = lazyWithRetry(() => import("./components/jarvis-ui/NeuralInterface"));
 const isNeural = typeof location !== "undefined" && location.hash.replace(/^#\/?/, "") === "neural";
 window.addEventListener("hashchange", () => location.reload()); // przełączanie #neural ⇄ klasyczny
@@ -61,21 +52,54 @@ window.addEventListener("hashchange", () => location.reload()); // przełączani
 installSecretsVault(); // szyfrowanie kluczy w spoczynku (no-op, gdy wyłączone)
 ensureOwnerDefaultAutonomy(); // pełna autonomia właściciela UNRESTRICTED + optymalne ustawienia zakładka po zakładce
 recoverInterruptedTasks(); // bezpieczne przełączenie przerwanych zadań z poprzedniej sesji w PAUSED
-initAutonomousDriveMemorySync(); // automatyczny zapis i scalanie pamięci JARVIS-a na Google Drive
-initPcKnowledgeRadar(); // żywy radar programów, nowych instalacji i danych na komputerze
-initPlugins();
-initDynamicCapabilities();
-initSystemMcp();
 
-if (typeof window !== "undefined" && Boolean((window as { jarvisDesktop?: { readEnvConfig?: unknown } }).jarvisDesktop?.readEnvConfig)) {
-  void hydratePermanentOwnerDefaults()
-    .then(() => {
+// Asynchroniczny rozruch demonów nieblokujących pierwszej klatki UI — znacząco odchudza startowy chunk index-*.js.
+void Promise.resolve().then(async () => {
+  try {
+    const [
+      { initAutonomousDriveMemorySync },
+      { initPcKnowledgeRadar },
+      { initPlugins },
+      { initDynamicCapabilities },
+      { initSystemMcp },
+    ] = await Promise.all([
+      import("./lib/autonomousDriveMemory"),
+      import("./lib/pcKnowledgeRadar"),
+      import("./plugins"),
+      import("./lib/tools"),
+      import("./lib/systemMcp"),
+    ]);
+    initAutonomousDriveMemorySync(); // automatyczny zapis i scalanie pamięci JARVIS-a na Google Drive
+    initPcKnowledgeRadar(); // żywy radar programów, nowych instalacji i danych na komputerze
+    initPlugins();
+    void initDynamicCapabilities();
+    initSystemMcp();
+  } catch {
+    /* izolacja błędu tła przed pierwszą klatką */
+  }
+
+  if (typeof window !== "undefined" && Boolean((window as { jarvisDesktop?: { readEnvConfig?: unknown } }).jarvisDesktop?.readEnvConfig)) {
+    try {
+      const [
+        { hydratePermanentOwnerDefaults },
+        { migrateExistingConfig },
+        { runUnifiedBootAutoConnect },
+        { verifyActiveBrainLive },
+      ] = await Promise.all([
+        import("./lib/credentialVault"),
+        import("./lib/autocore/discovery"),
+        import("./lib/autoBootConnect"),
+        import("./lib/readinessGate"),
+      ]);
+      await hydratePermanentOwnerDefaults();
       migrateExistingConfig();
-      return runUnifiedBootAutoConnect();
-    })
-    .then(() => verifyActiveBrainLive({ force: true }))
-    .catch(() => {});
-}
+      await runUnifiedBootAutoConnect();
+      await verifyActiveBrainLive({ force: true });
+    } catch {
+      /* cichy fallback startowy */
+    }
+  }
+});
 
 // Profil wydajności: na słabszych urządzeniach (np. S9) włącz klasę low-power (CSS zdejmuje
 // blur/ciężkie animacje). Pauzuj animacje, gdy aplikacja schowana (bateria/CPU).
@@ -122,7 +146,9 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <NeuralInterface />
         </Suspense>
       ) : (
-        <App />
+        <Suspense fallback={<ScreenSkeleton name="JARVIS 7.0" />}>
+          <App />
+        </Suspense>
       )}
     </ErrorBoundary>
   </React.StrictMode>,

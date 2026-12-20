@@ -424,3 +424,110 @@ export function selectToolsTwoTier(
   return merged.slice(0, cap);
 }
 
+export type PrewarmDomainId =
+  | "impulsManager"
+  | "impulsIntelligence"
+  | "electronicLab"
+  | "iotHub"
+  | "printer3dManager"
+  | "browserOperator"
+  | "agentTeams"
+  | "skillsManager";
+
+type PrewarmRule = {
+  domain: PrewarmDomainId;
+  pattern: RegExp;
+  loader: () => Promise<unknown>;
+};
+
+const PREWARM_RULES: PrewarmRule[] = [
+  {
+    domain: "impulsManager",
+    pattern: /\b(impuls|ksef|crm|sprzedaz|faktur|zamowien|kampani)\w*/,
+    loader: () => import("./impulsManager"),
+  },
+  {
+    domain: "impulsIntelligence",
+    pattern: /\b(impuls|raport\s+bi|lejek|marz|kpi)\w*/,
+    loader: () => import("./impulsIntelligence"),
+  },
+  {
+    domain: "electronicLab",
+    pattern: /\b(elektronik|mosfet|pcb|kicad|schemat|rezystor|bom|oscyloskop)\w*/,
+    loader: () => import("./electronicLab"),
+  },
+  {
+    domain: "iotHub",
+    pattern: /\b(iot|mqtt|esp32|czujnik|home\s+assistant|telemetri)\w*/,
+    loader: () => import("./iotHub"),
+  },
+  {
+    domain: "printer3dManager",
+    pattern: /\b(drukark|3d|gcode|klipper|octoprint|filament|dysza)\w*/,
+    loader: () => import("./printer3dManager"),
+  },
+  {
+    domain: "browserOperator",
+    pattern: /\b(playwright|przegladark|otworz\s+stron|wypelnij\s+formularz|browser)\w*/,
+    loader: () => import("./browserOperator"),
+  },
+  {
+    domain: "agentTeams",
+    pattern: /\b(zespol\s+agent|wieloagent|agent\s+team|dag)\b/,
+    loader: () => import("./agentTeams"),
+  },
+  {
+    domain: "skillsManager",
+    pattern: /\b(skill|umiejetnosc|wtyczk)\w*/,
+    loader: () => import("./skillsManager"),
+  },
+];
+
+const prewarmedDomains = new Set<PrewarmDomainId>();
+
+function foldForPrewarm(raw: string): string {
+  return String(raw || "")
+    .toLowerCase()
+    .replace(/ą/g, "a")
+    .replace(/ć/g, "c")
+    .replace(/ę/g, "e")
+    .replace(/ł/g, "l")
+    .replace(/ń/g, "n")
+    .replace(/ó/g, "o")
+    .replace(/ś/g, "s")
+    .replace(/[źż]/g, "z");
+}
+
+/**
+ * Spekulatywny pre-warming ciężkich chunków domenowych w tle podczas wczesnej transkrypcji głosowej.
+ * Każdy moduł ładowany jest maksymalnie raz w sesji (deduplikacja `prewarmedDomains`).
+ */
+export function prewarmLikelyDomainModules(
+  transcriptChunk: string,
+  customLoaders?: Partial<Record<PrewarmDomainId, () => Promise<unknown>>>,
+): PrewarmDomainId[] {
+  const folded = foldForPrewarm(transcriptChunk).trim();
+  if (folded.length < 2) return [];
+
+  const triggered: PrewarmDomainId[] = [];
+  for (let i = 0; i < PREWARM_RULES.length; i++) {
+    const rule = PREWARM_RULES[i];
+    if (prewarmedDomains.has(rule.domain)) continue;
+    if (rule.pattern.test(folded)) {
+      prewarmedDomains.add(rule.domain);
+      triggered.push(rule.domain);
+      const loader = customLoaders && customLoaders[rule.domain] ? customLoaders[rule.domain]! : rule.loader;
+      try {
+        void Promise.resolve().then(() => loader()).catch(() => {});
+      } catch {
+        /* izolacja błędu pre-warmingu */
+      }
+    }
+  }
+  return triggered;
+}
+
+export function resetPrewarmCacheForTests(): void {
+  prewarmedDomains.clear();
+}
+
