@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
-import { Cpu, Headphones, HelpCircle, Layers, PanelBottom, PanelRight } from "lucide-react";
+import { Cpu, Headphones, HelpCircle, Layers, PanelBottom, PanelRight, Zap } from "lucide-react";
 import { listAutonomousTasks, subscribeAutonomousTasks } from "../../lib/autonomousTasks";
 import { useConversationSessionState } from "../../lib/conversationSession";
 import { describeActiveBrain, getColabStatus } from "../../lib/colabConnect";
 import { getCloudGpuWakePolicy } from "../../lib/modalControl";
+import { runUnifiedBootAutoConnect, subscribeUnifiedBoot, getUnifiedBootSnapshot } from "../../lib/autoBootConnect";
 import { store } from "../../lib/store";
+import { toast } from "../../lib/toast";
 import { anyDirty, isDirty, subscribeWorkspaceState } from "../../lib/workspaceState";
 import {
   LAYOUT_PRESETS,
@@ -47,15 +49,20 @@ export default function WorkspaceStatusBar({ activeScreen, onOpenHelp }: Workspa
   const live = useConversationSessionState();
   const [tasks, setTasks] = useState(() => listAutonomousTasks());
   const [heapMb, setHeapMb] = useState<number | null>(() => readUiHeapMb());
+  const [bootSnap, setBootSnap] = useState(() => getUnifiedBootSnapshot());
   const [, setWorkspaceTick] = useState(0);
 
   useEffect(() => {
     const offTasks = subscribeAutonomousTasks(setTasks);
     const offWs = subscribeWorkspaceState(() => setWorkspaceTick((n) => n + 1));
+    const offStore = store.subscribe(() => setWorkspaceTick((n) => n + 1));
+    const offBoot = subscribeUnifiedBoot(setBootSnap);
     const timer = setInterval(() => setHeapMb(readUiHeapMb()), 15_000);
     return () => {
       offTasks();
       offWs();
+      offStore();
+      offBoot();
       clearInterval(timer);
     };
   }, []);
@@ -73,9 +80,25 @@ export default function WorkspaceStatusBar({ activeScreen, onOpenHelp }: Workspa
   return (
     <footer className="ows-statusbar" role="status" aria-label="Pasek stanu JARVIS">
       <div className="ows-sb-group">
+        <button
+          type="button"
+          className={`ows-sb-pill-ready${bootSnap.allConnected ? "" : " is-warn"}`}
+          data-testid="statusbar-autoconnect-pill"
+          onClick={() => {
+            toast("Odświeżam połączenia API, zgód i integracji…");
+            void runUnifiedBootAutoConnect().then((s) => {
+              toast(s.allConnected ? `⚡ Wszystko podłączone (${s.activeBrainSummary})` : `Sprawdzono: ${s.activeBrainSummary}`);
+            });
+          }}
+          title={`API: ${bootSnap.activeBrainSummary} · Zgody: ${bootSnap.autonomyProfile} · Drive: ${bootSnap.driveStatus} · Integracje: ${bootSnap.integrationsSummary} · Głos PL: gotowy`}
+        >
+          <Zap size={11} aria-hidden="true" />
+          <span>{bootSnap.allConnected ? "Wszystko podłączone" : "Połącz wszystko"}</span>
+        </button>
+        <span className="ows-sb-sep" aria-hidden="true">·</span>
         <span className="ows-sb-item">
           <Cpu size={12} aria-hidden="true" />
-          <span>Mózg: {brainLabel}</span>
+          <span>Mózg: {bootSnap.initialized ? bootSnap.activeBrainSummary : brainLabel}</span>
         </span>
         <span className="ows-sb-sep" aria-hidden="true">·</span>
         <span className="ows-sb-item">{gpuBadge}</span>

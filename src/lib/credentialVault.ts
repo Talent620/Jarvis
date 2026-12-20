@@ -809,6 +809,11 @@ export async function hydratePermanentOwnerDefaults(): Promise<{
     activeProv !== "auto" && !isLocalActive && !isModalActive
       ? getOrderedPoolKeys(activeProv as ProviderId).length
       : 0;
+  const activeEnvMissing =
+    activeProv === "auto" ||
+    (activeProv === "gemini" &&
+      (hydratedEnvKeys.gemini || []).length === 0 &&
+      parseKeys(curKeys.gemini || "").length === 0);
   const isKnownBlockedDefault =
     (activeProv === "xai" || activeProv === "cerebras" || activeProv === "mistral") &&
     parseKeys(curKeys[activeProv] || "").length === 0;
@@ -818,7 +823,7 @@ export async function hydratePermanentOwnerDefaults(): Promise<{
     !isLocalActive &&
     !isModalActive &&
     hasNvidiaEnv &&
-    (activeHealthyPoolCount === 0 || isKnownBlockedDefault)
+    (activeHealthyPoolCount === 0 || isKnownBlockedDefault || activeEnvMissing)
   ) {
     patch.provider = "nvidia";
     patch.model = "qwen/qwen4-35b-a3b";

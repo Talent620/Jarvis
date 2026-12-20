@@ -47,6 +47,19 @@ import {
   type RealityForkReport,
 } from "../lib/omni/realityForkEngine";
 import {
+  playBoardroomDebateAudio,
+  runBoardroomDebate,
+  type BoardroomDebateSession,
+  type BoardroomTurn,
+} from "../lib/omni/boardroomDebate";
+import {
+  getOwnerVoiceLockState,
+  runVoiceLockDemoCheck,
+  setOwnerVoiceLockEnabled,
+  type OwnerVoiceLockState,
+  type VoiceVerifyResult,
+} from "../lib/voiceprint";
+import {
   formatLiveDirectorSummaryMarkdown,
   runLiveDirectorShow,
   type LiveDirectorActResult,
@@ -119,6 +132,12 @@ export default function ShowcaseWorkspace({
   const [forkBusy, setForkBusy] = useState(false);
   const [forkReport, setForkReport] = useState<RealityForkReport | null>(null);
   const [forkQr, setForkQr] = useState<{ url: string; qrDataUrl: string } | null>(null);
+  const [boardBusy, setBoardBusy] = useState(false);
+  const [boardSession, setBoardSession] = useState<BoardroomDebateSession | null>(null);
+  const [activeSpeaker, setActiveSpeaker] = useState<BoardroomTurn | null>(null);
+  const boardAbortRef = useRef<AbortController | null>(null);
+  const [voiceLock, setVoiceLock] = useState<OwnerVoiceLockState>(() => getOwnerVoiceLockState());
+  const [voiceLockCheck, setVoiceLockCheck] = useState<VoiceVerifyResult | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const autoStartedRef = useRef(false);
@@ -240,6 +259,43 @@ export default function ShowcaseWorkspace({
     const col = await collapseRealityFork(forkReport, "autopoiesis_graft");
     toast(col.message);
   }, [forkReport]);
+
+  const handleRunBoardroom = useCallback(async (autoSpeak = false) => {
+    if (boardBusy) return;
+    setBoardBusy(true);
+    try {
+      const sess = await runBoardroomDebate({ topic: forkHypothesis });
+      setBoardSession(sess);
+      toast(`🏛 Rada Nadzorcza gotowa (${sess.turns.length} tur · ${sess.totalMs} ms)`);
+      if (autoSpeak) {
+        const ctrl = new AbortController();
+        boardAbortRef.current = ctrl;
+        void playBoardroomDebateAudio(sess, {
+          signal: ctrl.signal,
+          onSpeakerChange: setActiveSpeaker,
+        }).finally(() => {
+          boardAbortRef.current = null;
+          setActiveSpeaker(null);
+        });
+      }
+    } finally {
+      setBoardBusy(false);
+    }
+  }, [boardBusy, forkHypothesis]);
+
+  const handleStopBoardroomAudio = useCallback(() => {
+    boardAbortRef.current?.abort();
+    stopSpeaking();
+    setActiveSpeaker(null);
+    toast("Zatrzymano debatę Rady Nadzorczej.");
+  }, []);
+
+  const handleVoiceLockDemo = useCallback((role: "owner" | "guest") => {
+    const res = runVoiceLockDemoCheck(role);
+    setVoiceLockCheck(res);
+    setVoiceLock(getOwnerVoiceLockState());
+    toast(res.ok ? `🔐 Szef zweryfikowany (${res.scorePct}%)` : `🛡 Tryb Gościa (${res.scorePct}%)`);
+  }, []);
 
   const startQrSession = useCallback(async () => {
     const api = desktop();
@@ -699,6 +755,97 @@ export default function ShowcaseWorkspace({
                   </div>
                 </div>
               )}
+            </div>
+          )}
+        </div>
+
+        <div className="journal-card" style={{ padding: 12, marginBottom: 12, display: "grid", gap: 8 }} data-testid="boardroom-debate-panel">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <div style={{ fontSize: 13, fontWeight: 700 }}>🏛 Rada Nadzorcza Dwóch Głosów (Marek vs Zofia)</div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="btn primary"
+                style={{ minHeight: 44, width: "auto" }}
+                disabled={boardBusy}
+                onClick={() => void handleRunBoardroom(true)}
+                data-testid="boardroom-start-btn"
+              >
+                <Play size={14} /> {boardBusy ? "Zwołuję…" : "Zwołaj Debatę + Głos"}
+              </button>
+              {activeSpeaker && (
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ minHeight: 44, width: "auto" }}
+                  onClick={handleStopBoardroomAudio}
+                >
+                  <Square size={14} /> Stop Głosu
+                </button>
+              )}
+            </div>
+          </div>
+          {boardSession && (
+            <div style={{ display: "grid", gap: 6 }}>
+              {boardSession.turns.map((t) => (
+                <div
+                  key={t.index}
+                  className={`boardroom-turn-card is-${t.speaker}${activeSpeaker?.index === t.index ? " is-speaking" : ""}`}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 11.5, fontWeight: 700, color: t.accentHex }}>
+                    <span>{t.name} · {t.headline}</span>
+                    <span className="muted" style={{ fontWeight: 400 }}>{t.voice}</span>
+                  </div>
+                  <div style={{ marginTop: 3 }}>{t.text}</div>
+                </div>
+              ))}
+              <div style={{ fontSize: 12, padding: "8px 10px", borderRadius: 8, background: "rgba(45,212,191,0.09)", border: "1px solid rgba(45,212,191,0.3)" }}>
+                <b>Werdykt:</b> {boardSession.finalVerdict}
+                <div className="muted" style={{ marginTop: 4 }}><b>Pytanie dla Ciebie:</b> {boardSession.socraticQuestion}</div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="journal-card" style={{ padding: 12, marginBottom: 12, display: "grid", gap: 8 }} data-testid="voice-lock-panel">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <div style={{ fontSize: 13, fontWeight: 700 }}>
+              🔐 Głosowy Zamek Szefa (Voiceprint Lock) · {voiceLock.enabled ? "WŁĄCZONY" : "WYŁĄCZONY"}
+            </div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="btn ghost"
+                style={{ minHeight: 44, width: "auto" }}
+                onClick={() => {
+                  const next = setOwnerVoiceLockEnabled(!voiceLock.enabled);
+                  setVoiceLock(next);
+                  toast(next.lastMessage);
+                }}
+              >
+                {voiceLock.enabled ? "Wyłącz zamek" : "Włącz zamek"}
+              </button>
+              <button
+                type="button"
+                className="btn ghost"
+                style={{ minHeight: 44, width: "auto" }}
+                onClick={() => handleVoiceLockDemo("owner")}
+              >
+                Test Szefa (DEMO)
+              </button>
+              <button
+                type="button"
+                className="btn ghost"
+                style={{ minHeight: 44, width: "auto" }}
+                onClick={() => handleVoiceLockDemo("guest")}
+              >
+                Test Gościa (DEMO)
+              </button>
+            </div>
+          </div>
+          {voiceLockCheck && (
+            <div style={{ fontSize: 12, color: voiceLockCheck.ok ? "#5eead4" : "#fcd34d" }}>
+              <b>[{voiceLockCheck.mode === "demo_simulation" ? "DEMO_SIMULATION" : "LIVE_MIC"}]</b> {voiceLockCheck.message}
             </div>
           )}
         </div>

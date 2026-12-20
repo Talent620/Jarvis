@@ -5181,6 +5181,67 @@ const tools: Tool[] = [
       return rep.summaryText;
     },
   },
+  {
+    def: {
+      name: "boardroom_debate_run",
+      description:
+        "Rada Nadzorcza Dwóch Głosów: uruchamia Reality Fork (1000 wirtualnych scenariuszy) i generuje 6-turową debatę Marek (Strateg, pl-PL-MarekNeural) kontra Zofia (Audytor Ryzyka, pl-PL-ZofiaNeural) z pytaniem sokratejskim.",
+      input_schema: obj({
+        topic: { type: "string", description: "Pomysł biznesowy, oferta, cena albo układ elektroniczny" },
+        targetPricePln: { type: "number", description: "Opcjonalna cena w PLN" },
+        speak: { type: "boolean", description: "Czy odtworzyć debatę głosami Marek + Zofia" },
+      }),
+    },
+    run: async ({ topic, targetPricePln, speak: shouldSpeak }) => {
+      const { runBoardroomDebate, playBoardroomDebateAudio } = await import("./omni/boardroomDebate");
+      const session = await runBoardroomDebate({
+        topic: String(topic || "Kurs AI dla firm po 299 zł"),
+        targetPricePln: typeof targetPricePln === "number" ? targetPricePln : undefined,
+      });
+      if (shouldSpeak) {
+        void playBoardroomDebateAudio(session).catch(() => {});
+      }
+      return [
+        `RADA NADZORCZA DWÓCH GŁOSÓW (${session.domain.toUpperCase()}, ${session.forkReport.crowd.totalSimulated} prób, ${session.totalMs} ms):`,
+        ...session.turns.map((t) => `${t.name} [${t.headline}]: ${t.text}`),
+        `WERDYKT: ${session.finalVerdict}`,
+        `PYTANIE DO CIEBIE: ${session.socraticQuestion}`,
+      ].join("\n");
+    },
+  },
+  {
+    def: {
+      name: "voice_owner_lock",
+      description:
+        "Głosowy Zamek Szefa (Voiceprint Authority Lock): status, włącz/wyłącz oraz pokazowy test rozpoznawania głosu właściciela kontra gościa (jawnie oznaczony jako demo_simulation).",
+      input_schema: obj({
+        action: { type: "string", description: "status | enable | disable | demo_guest | demo_owner" },
+        sensitiveAction: { type: "string", description: "Nazwa chronionej akcji przy teście" },
+      }),
+    },
+    run: async ({ action, sensitiveAction }) => {
+      const { getOwnerVoiceLockState, setOwnerVoiceLockEnabled, runVoiceLockDemoCheck } = await import("./voiceprint");
+      const act = String(action || "status").toLowerCase();
+      if (act === "enable") {
+        const st = setOwnerVoiceLockEnabled(true);
+        return st.lastMessage;
+      }
+      if (act === "disable") {
+        const st = setOwnerVoiceLockEnabled(false);
+        return st.lastMessage;
+      }
+      if (act === "demo_guest") {
+        const res = runVoiceLockDemoCheck("guest", sensitiveAction ? String(sensitiveAction) : undefined);
+        return `[${res.mode}] ${res.message}`;
+      }
+      if (act === "demo_owner") {
+        const res = runVoiceLockDemoCheck("owner", sensitiveAction ? String(sensitiveAction) : undefined);
+        return `[${res.mode}] ${res.message}`;
+      }
+      const st = getOwnerVoiceLockState();
+      return `Zamek głosowy: ${st.enabled ? "WŁĄCZONY" : "WYŁĄCZONY"} · Profil zapisany: ${st.enrolled ? `TAK (${st.ownerName}, ${st.samplesCount} próbek)` : "NIE"} · Próg: ${Math.round(st.threshold * 100)}%.`;
+    },
+  },
 ];
 
 export function initDynamicCapabilities(): number {

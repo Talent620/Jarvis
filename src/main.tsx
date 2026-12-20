@@ -19,6 +19,7 @@ import { setChatStorageWarner } from "./lib/chats";
 import { initSystemMcp } from "./lib/systemMcp";
 import { installGlobalFaultShield, lazyWithRetry } from "./lib/faultShield";
 import { hydratePermanentOwnerDefaults } from "./lib/credentialVault";
+import { runUnifiedBootAutoConnect } from "./lib/autoBootConnect";
 import { migrateExistingConfig } from "./lib/autocore/discovery";
 import { verifyActiveBrainLive } from "./lib/readinessGate";
 import { initAutonomousDriveMemorySync } from "./lib/autonomousDriveMemory";
@@ -70,8 +71,9 @@ if (typeof window !== "undefined" && Boolean((window as { jarvisDesktop?: { read
   void hydratePermanentOwnerDefaults()
     .then(() => {
       migrateExistingConfig();
-      return verifyActiveBrainLive({ force: true });
+      return runUnifiedBootAutoConnect();
     })
+    .then(() => verifyActiveBrainLive({ force: true }))
     .catch(() => {});
 }
 

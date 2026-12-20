@@ -92,12 +92,15 @@ body[data-acc-density="spacious"] .acc-panel-body { padding: 16px; }
     transition: none;
   }
   .horizon-main {
-    max-width: var(--acc-center-max-w, 1120px);
+    max-width: var(--acc-center-max-w, 1280px);
     width: 100%;
     margin: 0 auto;
-    padding: 8px 20px 10px;
+    padding: 8px 22px 10px;
     min-width: 340px;
     overflow: hidden;
+  }
+  .horizon-main .app {
+    max-width: 100%;
   }
   .horizon-main.is-fluid {
     max-width: none;
@@ -1540,4 +1543,66 @@ body[data-acc-density="spacious"] .acc-panel-body { padding: 16px; }
   .acc-split-cluster {
     display: none;
   }
+}
+
+/* ==========================================================================
+ * Obsidian Sovereign Studio 2.2 — Lekki polish premium (0 blur, HD 2500 OK)
+ * ========================================================================== */
+.app.horizon-shell .bubble.user {
+  background: linear-gradient(135deg, #102a46 0%, #0d2238 100%);
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.24);
+}
+.app.horizon-shell .bubble.assistant {
+  background: linear-gradient(180deg, #0b1626 0%, #08121f 100%);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-left: 3px solid #2dd4bf;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.26);
+}
+.app.horizon-shell.chatting .cmd-tip,
+.app.horizon-shell.chatting .kbd-hint-banner {
+  display: none;
+}
+.app.horizon-shell .live-cta,
+.app.horizon-shell button[data-testid="open-live-btn"] {
+  background: linear-gradient(135deg, #0e7490 0%, #0f766e 100%);
+  border-color: rgba(45, 212, 191, 0.55);
+  color: #f0fdfa;
+  font-weight: 700;
+}
+.ows-sb-pill-ready {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(45, 212, 191, 0.42);
+  color: #5eead4;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ows-sb-pill-ready.is-warn {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.42);
+  color: #fcd34d;
+}
+.boardroom-turn-card {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(11, 22, 38, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.boardroom-turn-card.is-strateg {
+  border-left: 3px solid #2dd4bf;
+}
+.boardroom-turn-card.is-auditor {
+  border-left: 3px solid #f59e0b;
+}
+.boardroom-turn-card.is-speaking {
+  background: rgba(20, 40, 66, 0.96);
+  box-shadow: 0 0 0 1px rgba(45, 212, 191, 0.5);
 }

@@ -32,6 +32,8 @@ export type LocalToolCommand =
   | { name: "owner_autonomy_control"; input: { action: "unlock_all" | "status" } }
   | { name: "companion_curiosity_hub"; input: { action: "random" | "riddle" | "capabilities"; query?: string } }
   | { name: "reality_fork_run"; input: { hypothesis: string } }
+  | { name: "boardroom_debate_run"; input: { topic: string; speak?: boolean } }
+  | { name: "voice_owner_lock"; input: { action: "status" | "enable" | "disable" | "demo_guest" | "demo_owner" } }
   | { name: "cognitive_context_teleport"; input: { action: "freeze" | "thaw" | "list"; projectName: string } }
   | { name: "hardware_fullstack_compile"; input: { deviceName: string; description: string } }
   | { name: "assisted_login"; input: { action: "start" | "confirm"; serviceOrUrl: string } }
@@ -100,6 +102,25 @@ export function parseLocalToolCommand(text: string): LocalToolCommand | null {
   }
   if (/^(?:status darmowych api|darmowe api|pokaz darmowe api|free api)$/.test(f)) {
     return { name: "ui_command", input: { type: "free_api_hub" } };
+  }
+  const boardMatch = /^\s*(?:jarvis[, ]+)?(?:zwo[łl]aj\s+rad[ęe]\s+nadzorcz[ąa]|rada\s+nadzorcza|debata\s+dw[óo]ch\s+g[łl]os[óo]w)\s*(?:nad|dla|o)?\s*[:,-]?\s*([^]+?)\s*$/i.exec(raw);
+  if (boardMatch && boardMatch[1].trim().length >= 4) {
+    return { name: "boardroom_debate_run", input: { topic: boardMatch[1].trim().slice(0, 260), speak: true } };
+  }
+  if (/^(?:zamek glosowy status|status zamka glosowego)$/.test(f)) {
+    return { name: "voice_owner_lock", input: { action: "status" } };
+  }
+  if (/^(?:wlacz zamek glosowy|aktywuj zamek glosowy)$/.test(f)) {
+    return { name: "voice_owner_lock", input: { action: "enable" } };
+  }
+  if (/^(?:wylacz zamek glosowy|dezaktywuj zamek glosowy)$/.test(f)) {
+    return { name: "voice_owner_lock", input: { action: "disable" } };
+  }
+  if (/^(?:przetestuj glos goscia|test goscia)$/.test(f)) {
+    return { name: "voice_owner_lock", input: { action: "demo_guest" } };
+  }
+  if (/^(?:przetestuj glos szefa|test szefa|test wlasciciela)$/.test(f)) {
+    return { name: "voice_owner_lock", input: { action: "demo_owner" } };
   }
   if (/^\s*(?:jarvis[, ]+)?(?:opowiedz|podaj|daj)\s+(?:jak[ąa][śs]\s+)?ciekawostk[ęea](?=$|[\s,.!?])/i.test(raw)) {
     return { name: "companion_curiosity_hub", input: { action: "random" } };

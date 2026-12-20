@@ -78,3 +78,257 @@ export function matchScore(profile: number[], utterance: number[]): number {
   if (!profile.length || !utterance.length) return 0;
   return Math.max(0, cosine(normalize(profile), normalize(utterance)));
 }
+
+// ============================================================================
+// JARVIS 7.0 — Głosowy Zamek Szefa (Voiceprint Authority Lock)
+// ============================================================================
+
+export type VoiceAuthVerdict = "OWNER_VERIFIED" | "GUEST_MODE" | "UNENROLLED";
+export type VoiceCheckMode = "live_mic" | "demo_simulation";
+
+export interface OwnerVoiceLockState {
+  enabled: boolean;
+  enrolled: boolean;
+  threshold: number;
+  samplesCount: number;
+  ownerName: string;
+  lastVerdict: VoiceAuthVerdict | null;
+  lastScorePct: number | null;
+  lastCheckMode: VoiceCheckMode | null;
+  lastMessage: string;
+}
+
+export interface VoiceVerifyResult {
+  ok: boolean;
+  verdict: VoiceAuthVerdict;
+  score: number;
+  scorePct: number;
+  mode: VoiceCheckMode;
+  message: string;
+}
+
+const VOICE_LOCK_KEY = "jarvis.voiceprint.owner.v1";
+
+interface StoredVoiceLockData {
+  enabled: boolean;
+  threshold: number;
+  samplesCount: number;
+  ownerName: string;
+  profile: number[];
+  lastVerdict: VoiceAuthVerdict | null;
+  lastScorePct: number | null;
+  lastCheckMode: VoiceCheckMode | null;
+  lastMessage: string;
+}
+
+let memoryVoiceLock: StoredVoiceLockData | null = null;
+
+function hasStorage(): boolean {
+  try {
+    return typeof localStorage !== "undefined" && typeof localStorage.getItem === "function";
+  } catch {
+    return false;
+  }
+}
+
+function defaultLockData(): StoredVoiceLockData {
+  return {
+    enabled: false,
+    threshold: 0.68,
+    samplesCount: 0,
+    ownerName: "Szef",
+    profile: [],
+    lastVerdict: null,
+    lastScorePct: null,
+    lastCheckMode: null,
+    lastMessage: "Zamek głosowy nie jest jeszcze skonfigurowany — nagraj próbki głosu albo użyj testu pokazowego.",
+  };
+}
+
+function loadLockData(): StoredVoiceLockData {
+  if (memoryVoiceLock) return { ...memoryVoiceLock, profile: memoryVoiceLock.profile.slice() };
+  if (hasStorage()) {
+    try {
+      const raw = localStorage.getItem(VOICE_LOCK_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<StoredVoiceLockData>;
+        const data: StoredVoiceLockData = {
+          enabled: Boolean(parsed.enabled),
+          threshold: typeof parsed.threshold === "number" && parsed.threshold >= 0.35 && parsed.threshold <= 0.95 ? parsed.threshold : 0.68,
+          samplesCount: Number(parsed.samplesCount || 0),
+          ownerName: String(parsed.ownerName || "Szef").slice(0, 40),
+          profile: Array.isArray(parsed.profile) ? parsed.profile.filter((x) => typeof x === "number") : [],
+          lastVerdict: parsed.lastVerdict || null,
+          lastScorePct: typeof parsed.lastScorePct === "number" ? parsed.lastScorePct : null,
+          lastCheckMode: parsed.lastCheckMode || null,
+          lastMessage: String(parsed.lastMessage || ""),
+        };
+        memoryVoiceLock = data;
+        return { ...data, profile: data.profile.slice() };
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  return defaultLockData();
+}
+
+function saveLockData(data: StoredVoiceLockData): void {
+  memoryVoiceLock = { ...data, profile: data.profile.slice() };
+  if (hasStorage()) {
+    try {
+      localStorage.setItem(VOICE_LOCK_KEY, JSON.stringify(data));
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+export function getOwnerVoiceLockState(): OwnerVoiceLockState {
+  const d = loadLockData();
+  return {
+    enabled: d.enabled,
+    enrolled: d.profile.length > 0,
+    threshold: d.threshold,
+    samplesCount: d.samplesCount,
+    ownerName: d.ownerName,
+    lastVerdict: d.lastVerdict,
+    lastScorePct: d.lastScorePct,
+    lastCheckMode: d.lastCheckMode,
+    lastMessage: d.lastMessage,
+  };
+}
+
+export function setOwnerVoiceLockEnabled(enabled: boolean): OwnerVoiceLockState {
+  const d = loadLockData();
+  d.enabled = Boolean(enabled);
+  d.lastMessage = d.enabled
+    ? (d.profile.length > 0 ? "Głosowy Zamek Szefa WŁĄCZONY." : "Zamek włączony — użyj próbek głosu, aby skalibrować profil właściciela.")
+    : "Głosowy Zamek Szefa WYŁĄCZONY (pełny tryb właściciela).";
+  saveLockData(d);
+  return getOwnerVoiceLockState();
+}
+
+export function enrollOwnerVoiceProfile(samples: number[][], ownerName = "Szef"): OwnerVoiceLockState {
+  const valid = (samples || []).filter((s) => Array.isArray(s) && s.length >= 4);
+  if (!valid.length) return getOwnerVoiceLockState();
+  const profile = buildProfile(valid);
+  const d = loadLockData();
+  d.profile = profile;
+  d.samplesCount = valid.length;
+  d.ownerName = String(ownerName || "Szef").trim().slice(0, 40) || "Szef";
+  d.enabled = true;
+  d.lastVerdict = "OWNER_VERIFIED";
+  d.lastScorePct = 100;
+  d.lastCheckMode = "live_mic";
+  d.lastMessage = `Zapisano odcisk głosu dla: ${d.ownerName} (${d.samplesCount} próbek).`;
+  saveLockData(d);
+  return getOwnerVoiceLockState();
+}
+
+export function verifySpeakerVoice(
+  utterance: number[],
+  opts: { mode?: VoiceCheckMode; sensitiveAction?: string } = {},
+): VoiceVerifyResult {
+  const d = loadLockData();
+  const mode: VoiceCheckMode = opts.mode || "live_mic";
+  const actionLabel = String(opts.sensitiveAction || "operacje krytyczne i finanse").trim();
+
+  if (!d.profile.length) {
+    return {
+      ok: true,
+      verdict: "UNENROLLED",
+      score: 0,
+      scorePct: 0,
+      mode,
+      message: "Brak zapisanego profilu głosu właściciela — pracuję w domyślnym trybie właściciela.",
+    };
+  }
+
+  const score = matchScore(d.profile, utterance || []);
+  const scorePct = Math.round(score * 100);
+  const verified = score >= d.threshold;
+  const verdict: VoiceAuthVerdict = verified ? "OWNER_VERIFIED" : "GUEST_MODE";
+  const message = verified
+    ? `Rozpoznano głos właściciela (${d.ownerName}, zgodność ${scorePct}%). Pełny dostęp odblokowany.`
+    : `Rozpoznaję głos gościa — zgodność z właścicielem wynosi ${scorePct}%. Chętnie pogadam albo przetestuję Twój pomysł w Radzie Nadzorczej, ale ${actionLabel} słuchają wyłącznie Szefa.`;
+
+  d.lastVerdict = verdict;
+  d.lastScorePct = scorePct;
+  d.lastCheckMode = mode;
+  d.lastMessage = message;
+  saveLockData(d);
+
+  return { ok: verified, verdict, score, scorePct, mode, message };
+}
+
+/**
+ * Deterministyczny test pokazowy Zamka Głosowego przed znajomymi.
+ * Jawnie oznaczony jako `mode: "demo_simulation"` — nigdy nie udaje pomiaru z mikrofonu.
+ */
+export function runVoiceLockDemoCheck(
+  asRole: "owner" | "guest",
+  sensitiveAction = "skarbiec ImPULS i sterowanie sprzętem",
+): VoiceVerifyResult {
+  const d = loadLockData();
+  const baseProfile =
+    d.profile.length >= 8
+      ? d.profile
+      : [0.9, 0.72, 0.55, 0.4, 0.25, 0.15, -0.2, -0.4, -0.65, -0.8, -0.7, -0.5];
+  if (!d.profile.length) {
+    d.profile = normalize(baseProfile);
+    d.samplesCount = 3;
+    saveLockData(d);
+  }
+  const probe =
+    asRole === "owner"
+      ? baseProfile.map((v, i) => v + (i % 2 === 0 ? 0.04 : -0.04))
+      : baseProfile.map((v, i) => (i % 2 === 0 ? -v * 0.9 : v * 0.25));
+  return verifySpeakerVoice(probe, { mode: "demo_simulation", sensitiveAction });
+}
+
+/**
+ * Pobiera realną próbkę odcisku głosu z mikrofonu (`AnalyserNode` -> `melBands`).
+ */
+export async function captureLiveMicVoiceprintSample(durationMs = 1800): Promise<number[] | null> {
+  if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) return null;
+  let stream: MediaStream | null = null;
+  let ctx: AudioContext | null = null;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    ctx = new AudioContext();
+    const src = ctx.createMediaStreamSource(stream);
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 1024;
+    src.connect(analyser);
+    const buf = new Float32Array(analyser.frequencyBinCount);
+    const frames: number[][] = [];
+    const endAt = Date.now() + Math.max(400, Math.min(5000, durationMs));
+    while (Date.now() < endAt) {
+      analyser.getFloatFrequencyData(buf);
+      frames.push(melBands(buf, ctx.sampleRate, 24));
+      await new Promise((r) => setTimeout(r, 80));
+    }
+    return frames.length > 0 ? embed(frames) : null;
+  } catch {
+    return null;
+  } finally {
+    try {
+      stream?.getTracks().forEach((t) => t.stop());
+      await ctx?.close();
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+export function resetVoiceLockForTests(): void {
+  memoryVoiceLock = null;
+  if (hasStorage()) {
+    try {
+      localStorage.removeItem(VOICE_LOCK_KEY);
+    } catch {
+      /* ignore */
+    }
+  }
+}

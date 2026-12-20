@@ -586,6 +586,8 @@ const RISK: Record<string, Risk> = {
   hardware_fullstack_compile: "read",
   sleep_consolidation_run: "write",
   free_api_hub_status: "read",
+  boardroom_debate_run: "write",
+  voice_owner_lock: "write",
 };
 
 /** Czy narzędzie ma JAWNĄ klasyfikację ryzyka (a nie tylko fail-safe outbound)? */

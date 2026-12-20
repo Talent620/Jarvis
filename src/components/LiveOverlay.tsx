@@ -56,6 +56,11 @@ import {
   type RealityForkReport,
 } from "../lib/omni/realityForkEngine";
 import {
+  playBoardroomDebateAudio,
+  runBoardroomDebate,
+} from "../lib/omni/boardroomDebate";
+import { getOwnerVoiceLockState } from "../lib/voiceprint";
+import {
   analyzePolishTurnCompleteness,
   LIVE_PACING_LIST,
   playLiveCue,
@@ -2291,6 +2296,35 @@ export default function LiveOverlay({
             title="Podświadomość Sali (Oracle): słucha rozmowy w tle i automatycznie uruchamia 4 gałęzie Reality Fork + 1000 klientów"
           >
             🧠 Oracle
+          </button>
+          <button
+            type="button"
+            className="live-pill persona"
+            onClick={() => {
+              const latestUser = [...transcriptRef.current].reverse().find((t) => t.role === "user" && t.text.trim().length >= 8);
+              const topic = latestUser?.text?.trim() || "Kurs AI dla małych firm po 299 zł";
+              toast("🏛 Zwołuję Radę Nadzorczą (Marek vs Zofia)…");
+              void runBoardroomDebate({ topic }).then((sess) => {
+                setOracleFork(sess.forkReport);
+                void playBoardroomDebateAudio(sess).catch(() => {});
+              });
+            }}
+            data-testid="live-boardroom-btn"
+            title="Zwołaj dwugłosową Radę Nadzorczą (Marek Strateg vs Zofia Audytor)"
+          >
+            🏛 Rada
+          </button>
+          <button
+            type="button"
+            className={`live-pill persona ${getOwnerVoiceLockState().enabled ? "active" : ""}`}
+            onClick={() => {
+              const st = getOwnerVoiceLockState();
+              toast(st.enabled ? `🔐 Zamek Szefa aktywny (${st.ownerName})` : "🔓 Tryb właściciela bez zamka głosowego");
+            }}
+            data-testid="live-voicelock-pill"
+            title="Status Głosowego Zamka Szefa (Voiceprint Lock)"
+          >
+            {getOwnerVoiceLockState().enabled ? "🔐 Szef" : "🔓 Szef"}
           </button>
         </div>
 
