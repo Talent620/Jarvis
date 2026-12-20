@@ -72,6 +72,30 @@ export function IntegrationsHubContent({
   const [omniReg, setOmniReg] = useState<Record<string, OmniIntegrationItem>>({});
   const [vaultNames, setVaultNames] = useState<string[]>([]);
   const [showAllApi, setShowAllApi] = useState(false);
+  const [tgStatus, setTgStatus] = useState<{
+    configured?: boolean;
+    running?: boolean;
+    pairedChatCount?: number;
+    maskedBotHint?: string;
+    activePairCode?: string | null;
+    lastError?: string | null;
+  } | null>(null);
+  const [tgTokenDraft, setTgTokenDraft] = useState("");
+  const [hwTier, setHwTier] = useState<{ label?: string; summary?: string; ftsMaxFiles?: number; recommendedLocalModel?: string | null } | null>(null);
+  const [migMsg, setMigMsg] = useState("");
+
+  const refreshTgAndHw = useCallback(async () => {
+    const d = desktop();
+    if (!d) return;
+    if (typeof d.telegramStatus === "function") {
+      const st = await d.telegramStatus().catch(() => null);
+      if (st && st.ok) setTgStatus(st);
+    }
+    if (typeof d.hardwareTier === "function") {
+      const hw = await d.hardwareTier().catch(() => null);
+      if (hw && hw.ok) setHwTier(hw);
+    }
+  }, []);
 
   const refreshOmni = useCallback(async () => {
     const d = desktop();
@@ -113,6 +137,7 @@ export function IntegrationsHubContent({
 
   useEffect(() => {
     void refreshAll();
+    void refreshTgAndHw();
     void refreshOmni();
   }, [refreshAll, refreshOmni]);
 
@@ -511,6 +536,124 @@ export function IntegrationsHubContent({
           );
         })}
       </div>
+
+      {isDesktop() && (
+        <div className="ihub-card" style={{ marginTop: 12, padding: 14, display: "grid", gap: 10 }} data-testid="ihub-telegram-card">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <div style={{ fontSize: 14, fontWeight: 700 }}>📡 Prywatny Telegram (Sterowanie z ulicy · Fail-Closed)</div>
+            <span className="tag">
+              {tgStatus?.running ? "AKTYWNY" : tgStatus?.configured ? "ZATRZYMANY" : "NIEUSTAWIONY"} · Sparowane: {tgStatus?.pairedChatCount || 0}
+            </span>
+          </div>
+          <div className="muted" style={{ fontSize: 12 }}>
+            Wklej token od <b>@BotFather</b> (zapisywany wyłącznie w procesie głównym z uprawnieniami 0600 — pole czyści się natychmiast). Potem wygeneruj 6-cyfrowy kod i wyślij na Telegramie <code>/pair KOD</code>.
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            <input
+              type="password"
+              value={tgTokenDraft}
+              onChange={(e) => setTgTokenDraft(e.target.value)}
+              placeholder={tgStatus?.maskedBotHint ? `Token zapisany (${tgStatus.maskedBotHint}) — wpisz nowy aby zmienić` : "Token z @BotFather…"}
+              style={{ flex: "1 1 240px", minHeight: 44 }}
+              aria-label="Token bota Telegram"
+            />
+            <button
+              type="button"
+              className="btn primary"
+              style={{ width: "auto", marginTop: 0, minHeight: 44 }}
+              onClick={() => {
+                const tok = tgTokenDraft.trim();
+                if (!tok) return;
+                setTgTokenDraft("");
+                void desktop()?.telegramConfigure?.({ token: tok, enabled: true }).then((st) => {
+                  setTgStatus(st);
+                  toast("📡 Token Telegram zapisany w procesie głównym — bot uruchomiony.");
+                });
+              }}
+            >
+              Zapisz i uruchom
+            </button>
+            <button
+              type="button"
+              className="btn"
+              style={{ width: "auto", marginTop: 0, minHeight: 44 }}
+              onClick={() => {
+                void desktop()?.telegramPairCode?.().then((res) => {
+                  if (res?.ok && res.code) {
+                    void refreshTgAndHw();
+                    toast(`Kod parowania (5 min): /pair ${res.code}`);
+                  }
+                });
+              }}
+            >
+              Generuj kod parowania
+            </button>
+            <button
+              type="button"
+              className="btn"
+              style={{ width: "auto", marginTop: 0, minHeight: 44 }}
+              onClick={() => {
+                const fn = tgStatus?.running ? desktop()?.telegramStop : desktop()?.telegramStart;
+                void fn?.().then(() => void refreshTgAndHw());
+              }}
+            >
+              {tgStatus?.running ? "Zatrzymaj" : "Start"}
+            </button>
+            <button
+              type="button"
+              className="btn"
+              style={{ width: "auto", marginTop: 0, minHeight: 44 }}
+              onClick={() => {
+                void desktop()?.telegramSend?.({ text: "⚡ Test połączenia: Twój JARVIS 7.0 jest gotowy." }).then((r) => {
+                  toast(r?.ok ? "Wysłano test na Telegram ✓" : r?.error || "Brak sparowanego telefonu.");
+                });
+              }}
+            >
+              Wyślij test
+            </button>
+          </div>
+          {tgStatus?.activePairCode && (
+            <div style={{ fontSize: 13, fontWeight: 700, color: "#5eead4" }}>
+              Aktywny kod (5 min): wyślij do swojego bota <code>/pair {tgStatus.activePairCode}</code>
+            </div>
+          )}
+          {tgStatus?.lastError && <div style={{ fontSize: 11.5, color: "#fbbf24" }}>Ostatni status: {tgStatus.lastError}</div>}
+        </div>
+      )}
+
+      {isDesktop() && (
+        <div className="ihub-card" style={{ marginTop: 12, padding: 14, display: "grid", gap: 8 }} data-testid="ihub-hardware-migration-card">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <div style={{ fontSize: 14, fontWeight: 700 }}>🚀 Profil Sprzętowy &amp; Migracja na Nowy Komputer</div>
+            <span className="tag">{hwTier?.label || "Wykrywanie…"}</span>
+          </div>
+          <div className="muted" style={{ fontSize: 12 }}>
+            {hwTier?.summary || "Automatyczne skalowanie FTS5 / TTS / GPU"} · Limit FTS5: <b>{hwTier?.ftsMaxFiles || 600}</b> plików
+            {hwTier?.recommendedLocalModel ? ` · Rekomendowana Ollama: ${hwTier.recommendedLocalModel}` : " · Zalecana praca przez darmowe API"}
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            <button
+              type="button"
+              className="btn primary"
+              style={{ width: "auto", marginTop: 0, minHeight: 44 }}
+              data-testid="ihub-prepare-migration-btn"
+              onClick={() => {
+                void desktop()?.prepareMigrationPack?.().then((res) => {
+                  if (res?.ok && res.outputDir) {
+                    setMigMsg(`Gotowe: ${res.outputDir} (zero kluczy API w paczce).`);
+                    toast("📦 Pakiet migracyjny zapisany na Pulpicie ✓");
+                  } else {
+                    setMigMsg(res?.error || "Nie udało się utworzyć pakietu.");
+                  }
+                });
+              }}
+            >
+              📦 Przygotuj migrację na nowy PC
+            </button>
+            {migMsg && <span className="muted" style={{ fontSize: 12 }}>{migMsg}</span>}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

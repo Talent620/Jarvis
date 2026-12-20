@@ -5342,6 +5342,67 @@ const tools: Tool[] = [
       return `Zindeksowano lokalny Mózg Plików w ${res.durationMs || 0} ms: łącznie ${res.totalIndexed || 0} plików (nowe/zmienione: ${res.newlyIndexed || 0}, bez zmian: ${res.skippedUnchanged || 0}, usunięte: ${res.removed || 0}, PDF-y: ${res.pdfsParsed || 0}).`;
     },
   },
+  {
+    def: {
+      name: "telegram_notify_owner",
+      description:
+        "Wysyła wiadomość/alert lub krótki raport prosto na sparowany prywatny Telegram właściciela.",
+      input_schema: obj({
+        text: str("Treść wiadomości do wysłania na telefon właściciela"),
+      }, ["text"]),
+    },
+    run: async ({ text }) => {
+      const api = desktop();
+      if (!api || typeof api.telegramSend !== "function") {
+        return "Most Telegram wymaga aplikacji desktopowej Electron.";
+      }
+      const res = await api.telegramSend({ text: String(text || "") });
+      if (!res.ok) return `Nie wysłano wiadomości na Telegram: ${res.error || "brak sparowanego telefonu"}`;
+      return `Wysłano wiadomość na prywatny Telegram właściciela (dostarczono: ${res.delivered || 1}).`;
+    },
+  },
+  {
+    def: {
+      name: "desktop_wake_word_control",
+      description:
+        "Włącza, wyłącza lub sprawdza stan pasywnego desktopowego nasłuchu słowa-klucza „Hej Jarvis”.",
+      input_schema: obj({
+        action: { type: "string", description: "enable | disable | toggle | status" },
+      }),
+    },
+    run: async ({ action }) => {
+      const { getDesktopWakeState, startDesktopWakeWord, stopDesktopWakeWord, toggleDesktopWakeWord } = await import("./desktopWakeWord");
+      const act = String(action || "status").toLowerCase();
+      const st =
+        act === "enable"
+          ? startDesktopWakeWord()
+          : act === "disable"
+            ? stopDesktopWakeWord()
+            : act === "toggle"
+              ? toggleDesktopWakeWord()
+              : getDesktopWakeState();
+      return `Nasłuch „Hej Jarvis”: ${st.enabled ? "WŁĄCZONY" : "WYŁĄCZONY"} · Mikrofon: ${st.listening ? "nasłuchuje" : "czuwa"}${st.error ? ` · Błąd: ${st.error}` : ""}.`;
+    },
+  },
+  {
+    def: {
+      name: "prepare_pc_migration_pack",
+      description:
+        "Generuje czysty pakiet migracyjny (bez żadnych kluczy API) do przeniesienia JARVIS-a na nowy komputer z automatycznym skalowaniem pod RAM/AVX2/GPU.",
+      input_schema: obj({
+        outputDir: str("Opcjonalna ścieżka docelowa (domyślnie ~/Pulpit/JARVIS_MIGRACJA_NOWY_PC)"),
+      }),
+    },
+    run: async ({ outputDir }) => {
+      const api = desktop();
+      if (!api || typeof api.prepareMigrationPack !== "function") {
+        return "Generator pakietu migracyjnego wymaga aplikacji desktopowej Electron.";
+      }
+      const res = await api.prepareMigrationPack({ outputDir: outputDir ? String(outputDir) : undefined });
+      if (!res.ok) return `Nie udało się utworzyć pakietu migracyjnego: ${res.error || "błąd"}`;
+      return `Pakiet migracyjny gotowy w ${res.outputDir}: ${(res.files || []).join(", ")} (zero sekretów w paczce).`;
+    },
+  },
 ];
 
 export function initDynamicCapabilities(): number {

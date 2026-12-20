@@ -591,6 +591,9 @@ const RISK: Record<string, Risk> = {
   ambient_soundscape_control: "write",
   local_files_brain_search: "read",
   local_files_brain_index: "write",
+  telegram_notify_owner: "outbound",
+  desktop_wake_word_control: "write",
+  prepare_pc_migration_pack: "write",
 };
 
 /** Czy narzędzie ma JAWNĄ klasyfikację ryzyka (a nie tylko fail-safe outbound)? */

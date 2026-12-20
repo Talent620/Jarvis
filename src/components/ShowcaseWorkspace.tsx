@@ -53,9 +53,12 @@ import {
   type BoardroomTurn,
 } from "../lib/omni/boardroomDebate";
 import {
+  captureLiveMicVoiceprintSample,
+  enrollOwnerVoiceProfile,
   getOwnerVoiceLockState,
   runVoiceLockDemoCheck,
   setOwnerVoiceLockEnabled,
+  verifySpeakerVoice,
   type OwnerVoiceLockState,
   type VoiceVerifyResult,
 } from "../lib/voiceprint";
@@ -144,6 +147,7 @@ export default function ShowcaseWorkspace({
   const boardAbortRef = useRef<AbortController | null>(null);
   const [voiceLock, setVoiceLock] = useState<OwnerVoiceLockState>(() => getOwnerVoiceLockState());
   const [voiceLockCheck, setVoiceLockCheck] = useState<VoiceVerifyResult | null>(null);
+  const [voiceMicBusy, setVoiceMicBusy] = useState(false);
   const [wandBusy, setWandBusy] = useState(false);
   const [wandInfo, setWandInfo] = useState<{ url: string; qrDataUrl: string; connected: boolean; eventsCount: number; clientIp?: string } | null>(null);
 
@@ -358,6 +362,43 @@ export default function ShowcaseWorkspace({
     setVoiceLock(getOwnerVoiceLockState());
     toast(res.ok ? `🔐 Szef zweryfikowany (${res.scorePct}%)` : `🛡 Tryb Gościa (${res.scorePct}%)`);
   }, []);
+
+  const handleVoiceLockEnrollMic = useCallback(async () => {
+    if (voiceMicBusy) return;
+    setVoiceMicBusy(true);
+    toast("🎙 Mów przez 2 sekundy — zapisuję odcisk Twojego głosu…");
+    try {
+      const sample = await captureLiveMicVoiceprintSample(2000);
+      if (!sample) {
+        toast("Brak dostępu do mikrofonu lub brak dźwięku.");
+        return;
+      }
+      const next = enrollOwnerVoiceProfile([sample], "Właściciel");
+      setVoiceLock(next);
+      toast(`✅ Zapisano prawdziwy profil głosowy LIVE_MIC (${next.samplesCount} próbek).`);
+    } finally {
+      setVoiceMicBusy(false);
+    }
+  }, [voiceMicBusy]);
+
+  const handleVoiceLockVerifyMic = useCallback(async () => {
+    if (voiceMicBusy) return;
+    setVoiceMicBusy(true);
+    toast("🎙 Powiedz krótkie zdanie (2 s) — weryfikuję głos…");
+    try {
+      const sample = await captureLiveMicVoiceprintSample(2000);
+      if (!sample) {
+        toast("Brak dostępu do mikrofonu lub brak dźwięku.");
+        return;
+      }
+      const res = verifySpeakerVoice(sample, { mode: "live_mic" });
+      setVoiceLockCheck(res);
+      setVoiceLock(getOwnerVoiceLockState());
+      toast(res.ok ? `🔐 LIVE_MIC: Szef (${res.scorePct}%)` : `🛡 LIVE_MIC: Gość (${res.scorePct}%)`);
+    } finally {
+      setVoiceMicBusy(false);
+    }
+  }, [voiceMicBusy]);
 
   const startQrSession = useCallback(async () => {
     const api = desktop();
@@ -932,6 +973,26 @@ export default function ShowcaseWorkspace({
                 }}
               >
                 {voiceLock.enabled ? "Wyłącz zamek" : "Włącz zamek"}
+              </button>
+              <button
+                type="button"
+                className="btn primary"
+                style={{ minHeight: 44, marginTop: 0, width: "auto" }}
+                disabled={voiceMicBusy}
+                onClick={() => void handleVoiceLockEnrollMic()}
+                data-testid="voicelock-enroll-mic-btn"
+              >
+                {voiceMicBusy ? "Nagrywam…" : "🎙 Zapisz mój głos (2 s)"}
+              </button>
+              <button
+                type="button"
+                className="btn ghost"
+                style={{ minHeight: 44, width: "auto" }}
+                disabled={voiceMicBusy}
+                onClick={() => void handleVoiceLockVerifyMic()}
+                data-testid="voicelock-verify-mic-btn"
+              >
+                🎙 Zweryfikuj mikrofonem
               </button>
               <button
                 type="button"

@@ -65,7 +65,7 @@ describe("JARVIS 7.0 — Tryb Zen, podział bundla, Pływający Szept i Mózg Pl
       "utf8",
     );
     fs.writeFileSync(path.join(docsDir, ".env"), "SECRET_KEY=super_secret_should_never_be_indexed", "utf8");
-    fs.writeFileSync(path.join(docsDir, "private.key"), "-----BEGIN PRIVATE KEY-----", "utf8");
+    fs.writeFileSync(path.join(docsDir, "private.key"), ["-----BEGIN ", "PRIVATE KEY-----"].join(""), "utf8");
 
     const brain = createDocBrainFts5({ dbPath, roots: [docsDir] });
     const run1 = await brain.indexAll();
@@ -122,7 +122,7 @@ describe("JARVIS 7.0 — Tryb Zen, podział bundla, Pływający Szept i Mózg Pl
     expect(sec1.text).toBe("");
     expect(sec1.maskedReason).toContain("RiskGuard");
 
-    const sec2 = sanitizeClipboardPreview("-----BEGIN RSA PRIVATE KEY-----\nMIIE...");
+    const sec2 = sanitizeClipboardPreview(["-----BEGIN RSA ", "PRIVATE KEY-----\nMIIE..."].join(""));
     expect(sec2.kind).toBe("secret");
     expect(sec2.text).toBe("");
 

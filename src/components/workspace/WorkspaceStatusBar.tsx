@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Cpu, Headphones, HelpCircle, Layers, Music, PanelBottom, PanelRight, Zap } from "lucide-react";
+import { Cpu, Ear, Headphones, HelpCircle, Layers, Music, PanelBottom, PanelRight, Zap } from "lucide-react";
 import { listAutonomousTasks, subscribeAutonomousTasks } from "../../lib/autonomousTasks";
 import { useConversationSessionState } from "../../lib/conversationSession";
 import { describeActiveBrain, getColabStatus } from "../../lib/colabConnect";
@@ -8,6 +8,11 @@ import { runUnifiedBootAutoConnect, subscribeUnifiedBoot, getUnifiedBootSnapshot
 import { store } from "../../lib/store";
 import { toast } from "../../lib/toast";
 import { anyDirty, isDirty, subscribeWorkspaceState } from "../../lib/workspaceState";
+import {
+  getDesktopWakeState,
+  subscribeDesktopWake,
+  toggleDesktopWakeWord,
+} from "../../lib/desktopWakeWord";
 import {
   cycleAmbientFocusMode,
   describeAmbientMode,
@@ -57,6 +62,7 @@ export default function WorkspaceStatusBar({ activeScreen, onOpenHelp }: Workspa
   const [heapMb, setHeapMb] = useState<number | null>(() => readUiHeapMb());
   const [bootSnap, setBootSnap] = useState(() => getUnifiedBootSnapshot());
   const [soundState, setSoundState] = useState(() => getSynapticState());
+  const [wakeState, setWakeState] = useState(() => getDesktopWakeState());
   const [, setWorkspaceTick] = useState(0);
 
   useEffect(() => {
@@ -65,6 +71,7 @@ export default function WorkspaceStatusBar({ activeScreen, onOpenHelp }: Workspa
     const offStore = store.subscribe(() => setWorkspaceTick((n) => n + 1));
     const offBoot = subscribeUnifiedBoot(setBootSnap);
     const offSound = subscribeSynapticSoundscape(setSoundState);
+    const offWake = subscribeDesktopWake(setWakeState);
     const timer = setInterval(() => setHeapMb(readUiHeapMb()), 15_000);
     return () => {
       offTasks();
@@ -72,6 +79,7 @@ export default function WorkspaceStatusBar({ activeScreen, onOpenHelp }: Workspa
       offStore();
       offBoot();
       offSound();
+      offWake();
       clearInterval(timer);
     };
   }, []);
@@ -121,6 +129,25 @@ export default function WorkspaceStatusBar({ activeScreen, onOpenHelp }: Workspa
       </div>
 
       <div className="ows-sb-group">
+        <button
+          type="button"
+          className={`acc-sb-btn${wakeState.enabled ? " is-on" : ""}`}
+          data-testid="statusbar-wakeword-btn"
+          onClick={() => {
+            const next = toggleDesktopWakeWord();
+            toast(
+              next.enabled
+                ? next.error
+                  ? `Nasłuch „Hej Jarvis”: ${next.error}`
+                  : "👂 Słucham w tle — powiedz „Hej Jarvis”!"
+                : "Wyłączono nasłuch „Hej Jarvis”.",
+            );
+          }}
+          title="Włącz / wyłącz pasywny nasłuch słowa-klucza „Hej Jarvis” (z auto-pauzą podczas TTS i Live)"
+        >
+          <Ear size={12} aria-hidden="true" />
+          <span>{wakeState.enabled ? "Nasłuch: WŁ" : "Hej Jarvis"}</span>
+        </button>
         <button
           type="button"
           className={`acc-sb-btn${soundState.ambientMode !== "off" ? " is-on" : ""}`}

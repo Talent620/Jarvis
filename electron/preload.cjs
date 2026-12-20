@@ -208,6 +208,20 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
     ipcRenderer.on("jarvis:whisper-command", h);
     return () => ipcRenderer.removeListener("jarvis:whisper-command", h);
   },
+  hardwareTier: (payload) => ipcRenderer.invoke("jarvis:hardware-tier", payload || {}),
+  prepareMigrationPack: (payload) => ipcRenderer.invoke("jarvis:prepare-migration-pack", payload || {}),
+  telegramStatus: () => ipcRenderer.invoke("jarvis:telegram-status"),
+  telegramConfigure: (payload) => ipcRenderer.invoke("jarvis:telegram-configure", payload || {}),
+  telegramStart: () => ipcRenderer.invoke("jarvis:telegram-start"),
+  telegramStop: () => ipcRenderer.invoke("jarvis:telegram-stop"),
+  telegramPairCode: () => ipcRenderer.invoke("jarvis:telegram-pair-code"),
+  telegramSend: (payload) => ipcRenderer.invoke("jarvis:telegram-send", payload || {}),
+  telegramReply: (payload) => ipcRenderer.invoke("jarvis:telegram-reply", payload || {}),
+  onTelegramIncoming: (cb) => {
+    const h = (_e, payload) => cb(payload || {});
+    ipcRenderer.on("jarvis:telegram-incoming", h);
+    return () => ipcRenderer.removeListener("jarvis:telegram-incoming", h);
+  },
   readColabHeartbeat: () => ipcRenderer.invoke("jarvis:read-colab-heartbeat"),
   systemDoctorSweep: () => ipcRenderer.invoke("jarvis:system-doctor-sweep"),
   onOmniAbort: (cb) => {

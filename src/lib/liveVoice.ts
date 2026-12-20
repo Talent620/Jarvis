@@ -339,6 +339,9 @@ export const LIVE_VOICE_DESKTOP_TOOLS: ReadonlySet<string> = new Set([
   "ambient_soundscape_control",
   "local_files_brain_search",
   "local_files_brain_index",
+  "telegram_notify_owner",
+  "desktop_wake_word_control",
+  "prepare_pc_migration_pack",
 ]);
 
 

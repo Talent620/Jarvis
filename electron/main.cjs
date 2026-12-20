@@ -73,6 +73,8 @@ const { createUiTreeInspector } = requireElectronModule("ui-tree.cjs");
 const { createDesktopDoctor, sweepStaleRuntimeArtifacts } = requireElectronModule("desktop-doctor.cjs");
 const { createDocBrainFts5 } = requireElectronModule("doc-brain-fts5.cjs");
 const { createWhisperHud } = requireElectronModule("whisper-hud.cjs");
+const { detectHardwareTier } = requireElectronModule("hardware-tier.cjs");
+const { createTelegramBridge } = requireElectronModule("telegram-bridge.cjs");
 const { createTmuxManager } = requireElectronModule("tmux-manager.cjs");
 const { createContextEngine } = requireElectronModule("context-engine.cjs");
 const { createDesktopEventEngine } = requireElectronModule("event-engine.cjs");
@@ -2705,12 +2707,42 @@ let ghostOverlayInstance = null;
 let remoteWandSession = null;
 let docBrainInstance = null;
 let whisperHudInstance = null;
+let telegramBridgeInstance = null;
 
 function getDocBrain() {
   if (!docBrainInstance) {
     docBrainInstance = createDocBrainFts5();
   }
   return docBrainInstance;
+}
+
+function getTelegramBridge() {
+  if (!telegramBridgeInstance) {
+    telegramBridgeInstance = createTelegramBridge({
+      getDocBrain,
+      getHardwareTier: () => detectHardwareTier(),
+      getActiveWindowTitle: async () => {
+        if (!desktopPilotInstance) desktopPilotInstance = createDesktopPilot();
+        const r = await desktopPilotInstance.listWindows().catch(() => null);
+        return r && r.ok && r.windows && r.windows[0] ? r.windows[0].title : "";
+      },
+      captureScreenPngBuffer: async () => {
+        try {
+          const sources = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 1280, height: 720 } });
+          if (sources && sources[0] && sources[0].thumbnail) return sources[0].thumbnail.toPNG();
+        } catch {
+          /* ignore */
+        }
+        return null;
+      },
+      onIncomingCommand: (payload) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send("jarvis:telegram-incoming", payload);
+        }
+      },
+    });
+  }
+  return telegramBridgeInstance;
 }
 let browserBridgeInstance = null;
 let monitorConnectorsInstance = null;
@@ -3084,6 +3116,12 @@ if (!gotLock) {
       setTimeout(() => {
         void getDocBrain().indexAll().catch(() => {});
       }, 15000);
+      // Jeśli Telegram jest skonfigurowany i włączony, wznów cichy long-polling w tle.
+      setTimeout(() => {
+        const tg = getTelegramBridge();
+        const st = tg.status();
+        if (st.configured && st.enabled && !st.running) tg.start();
+      }, 4000);
     } catch {
       /* skrót zajęty przez inny program — trudno */
     }
@@ -3109,6 +3147,49 @@ if (!gotLock) {
     ipcMain.handle("jarvis:whisper-hud-status", (event) => {
       if (!isTrustedIpc(event)) return { ok: false, visible: false };
       return whisperHudInstance ? whisperHudInstance.status() : { ok: true, visible: false, created: false };
+    });
+    ipcMain.handle("jarvis:hardware-tier", (event, payload = {}) => {
+      if (!isTrustedIpc(event)) return { ok: false };
+      return { ok: true, ...detectHardwareTier(Boolean(payload && payload.force)) };
+    });
+    ipcMain.handle("jarvis:prepare-migration-pack", async (event, payload = {}) => {
+      if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+      try {
+        const { pathToFileURL } = require("url");
+        const scriptPath = path.join(__dirname, "..", "scripts", "migrate-to-new-pc.mjs");
+        const mod = await import(pathToFileURL(scriptPath).href);
+        return mod.buildMigrationPack({ outputDir: payload && payload.outputDir ? String(payload.outputDir) : undefined });
+      } catch (e) {
+        return { ok: false, error: redactCrashSecrets(e && e.message ? e.message : String(e)) };
+      }
+    });
+    ipcMain.handle("jarvis:telegram-status", (event) => {
+      if (!isTrustedIpc(event)) return { ok: false };
+      return getTelegramBridge().status();
+    });
+    ipcMain.handle("jarvis:telegram-configure", (event, payload = {}) => {
+      if (!isTrustedIpc(event)) return { ok: false };
+      return getTelegramBridge().configure(payload || {});
+    });
+    ipcMain.handle("jarvis:telegram-start", (event) => {
+      if (!isTrustedIpc(event)) return { ok: false };
+      return getTelegramBridge().start();
+    });
+    ipcMain.handle("jarvis:telegram-stop", (event) => {
+      if (!isTrustedIpc(event)) return { ok: false };
+      return getTelegramBridge().stop();
+    });
+    ipcMain.handle("jarvis:telegram-pair-code", (event) => {
+      if (!isTrustedIpc(event)) return { ok: false };
+      return getTelegramBridge().generatePairCode();
+    });
+    ipcMain.handle("jarvis:telegram-send", async (event, payload = {}) => {
+      if (!isTrustedIpc(event)) return { ok: false };
+      return getTelegramBridge().sendOwnerMessage(String((payload && payload.text) || ""));
+    });
+    ipcMain.handle("jarvis:telegram-reply", async (event, payload = {}) => {
+      if (!isTrustedIpc(event)) return { ok: false };
+      return getTelegramBridge().replyToChat(String((payload && payload.chatId) || ""), String((payload && payload.text) || ""));
     });
     ipcMain.handle("jarvis:clipwatch", (event, enabled) => {
       if (!isTrustedIpc(event)) return false;
@@ -3322,6 +3403,10 @@ if (!gotLock) {
     if (whisperHudInstance) {
       whisperHudInstance.destroy();
       whisperHudInstance = null;
+    }
+    if (telegramBridgeInstance) {
+      telegramBridgeInstance.stop();
+      telegramBridgeInstance = null;
     }
     if (browserBridgeInstance) {
       browserBridgeInstance.close();

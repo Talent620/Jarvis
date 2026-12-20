@@ -196,11 +196,19 @@ function walkFiles(roots, maxFiles, maxFileBytes, maxDepth = 4) {
 }
 
 function createDocBrainFts5(opts = {}) {
+  let hwLimits = { ftsMaxFiles: 600, ftsMaxPdfs: 40 };
+  try {
+    const { detectHardwareTier } = require("./hardware-tier.cjs");
+    const hw = detectHardwareTier();
+    if (hw && hw.ftsMaxFiles) hwLimits = hw;
+  } catch {
+    /* fallback Eco Legacy */
+  }
   const dbPath = opts.dbPath || path.join(os.homedir(), ".config", "jarvis", "doc-brain-fts5.db");
   const baseRoots = Array.isArray(opts.roots) && opts.roots.length > 0 ? opts.roots : defaultRoots();
   const maxFileBytes = Number(opts.maxFileBytes) > 0 ? Number(opts.maxFileBytes) : 2 * 1024 * 1024;
-  const maxFiles = Number(opts.maxFiles) > 0 ? Number(opts.maxFiles) : 600;
-  const maxPdfsPerRun = Number(opts.maxPdfsPerRun) > 0 ? Number(opts.maxPdfsPerRun) : 40;
+  const maxFiles = Number(opts.maxFiles) > 0 ? Number(opts.maxFiles) : hwLimits.ftsMaxFiles;
+  const maxPdfsPerRun = Number(opts.maxPdfsPerRun) > 0 ? Number(opts.maxPdfsPerRun) : hwLimits.ftsMaxPdfs;
   let runningIndex = null;
 
   async function ensureDirMode() {

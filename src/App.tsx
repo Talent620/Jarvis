@@ -710,6 +710,8 @@ export default function App() {
     });
   }, []);
   const [showVoice, setShowVoice] = useState(false);
+  const showVoiceRef = useRef(false);
+  showVoiceRef.current = showVoice;
   const [showUbuntuQr, setShowUbuntuQr] = useState(false);
   const [showModelWarehouse, setShowModelWarehouse] = useState(false);
   const showAdmin = route.screen === "admin"; const setShowAdmin = screenSetter("admin");
@@ -2681,6 +2683,61 @@ export default function App() {
     });
     let offSentinel: (() => void) | undefined;
     let disposed = false;
+    const offTelegram = desktop()?.onTelegramIncoming?.((payload) => {
+      const chatId = String(payload?.chatId || "");
+      if (!chatId) return;
+      if (payload.type === "boardroom") {
+        const topic = String(payload.topic || "Nowy pomysł biznesowy").trim();
+        void import("./lib/omni/boardroomDebate")
+          .then(({ runBoardroomDebate }) => runBoardroomDebate({ topic, useLiveAi: true }))
+          .then((sess) => {
+            const reply = [
+              `🏛 RADA NADZORCZA: ${sess.topic}`,
+              ...sess.turns.map((t) => `${t.name}: ${t.text}`),
+              `WERDYKT: ${sess.finalVerdict}`,
+              `PYTANIE: ${sess.socraticQuestion}`,
+            ].join("\n\n");
+            void desktop()?.telegramReply?.({ chatId, text: reply });
+          })
+          .catch(() => {
+            void desktop()?.telegramReply?.({ chatId, text: "Nie udało się wygenerować debaty Rady Nadzorczej." });
+          });
+        return;
+      }
+      const q = String(payload.text || "").trim();
+      if (!q) return;
+      void import("./lib/unifiedLlmGateway")
+        .then(({ executeWithUnifiedGateway }) =>
+          executeWithUnifiedGateway({
+            system: "Jesteś JARVIS — osobisty asystent odpowiadający zwięźle i konkretnie po polsku na wiadomość z prywatnego Telegrama właściciela.",
+            history: [{ role: "user", content: q }],
+            task: "B_chat",
+            fastAuxiliary: true,
+          }),
+        )
+        .then((res) => {
+          void desktop()?.telegramReply?.({ chatId, text: res.reply?.text || "Gotowe." });
+        })
+        .catch(() => {
+          void desktop()?.telegramReply?.({ chatId, text: "Chwilowy problem z połączeniem do mózgu AI — spróbuj za chwilę." });
+        });
+    });
+    void import("./lib/desktopWakeWord")
+      .then(({ configureDesktopWakeHandlers }) => {
+        configureDesktopWakeHandlers({
+          isExternallyPaused: () => Boolean(showVoiceRef.current),
+          onTrigger: ({ remainder }) => {
+            if (remainder && remainder.length >= 3) {
+              toast(`👂 „Hej Jarvis”: ${remainder.slice(0, 60)}`);
+              sendRef.current(remainder);
+            } else {
+              toast("👂 Słucham!");
+              openLiveRef.current("full", "live");
+            }
+          },
+        });
+      })
+      .catch(() => {});
     const offWhisper = desktop()?.onWhisperCommand?.((payload) => {
       const act = String(payload?.action || "ask");
       const pr = String(payload?.prompt || "").trim();
@@ -2741,6 +2798,7 @@ export default function App() {
       stop();
       offVoice?.();
       offAutoLive?.();
+      offTelegram?.();
       offWhisper?.();
       offOmniAbort?.();
       offSentinel?.();

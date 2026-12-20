@@ -471,6 +471,16 @@ export interface JarvisDesktop {
   whisperHudToggle?(): Promise<{ ok: boolean; visible?: boolean; error?: string }>;
   whisperHudStatus?(): Promise<{ ok: boolean; visible?: boolean; created?: boolean }>;
   onWhisperCommand?(cb: (payload: { action: string; prompt?: string; clipboardText?: string }) => void): () => void;
+  hardwareTier?(payload?: { force?: boolean }): Promise<{ ok: boolean; tier?: string; label?: string; qualityTier?: string; ftsMaxFiles?: number; ftsMaxPdfs?: number; ttsCacheLimit?: number; ollamaRecommended?: boolean; recommendedLocalModel?: string | null; ramGb?: number; freeRamGb?: number; cores?: number; hasAvx2?: boolean; hasDedicatedGpu?: boolean; summary?: string }>;
+  prepareMigrationPack?(payload?: { outputDir?: string }): Promise<{ ok: boolean; outputDir?: string; files?: string[]; error?: string }>;
+  telegramStatus?(): Promise<{ ok: boolean; configured?: boolean; enabled?: boolean; running?: boolean; pairedChatCount?: number; maskedBotHint?: string; activePairCode?: string | null; processedCount?: number; rejectedCount?: number; lastError?: string | null; uptimeSec?: number }>;
+  telegramConfigure?(payload: { token?: string; ownerChatId?: string; enabled?: boolean; clearToken?: boolean; clearPaired?: boolean }): Promise<{ ok: boolean; configured?: boolean; enabled?: boolean; running?: boolean; pairedChatCount?: number; maskedBotHint?: string; lastError?: string | null }>;
+  telegramStart?(): Promise<{ ok: boolean; running?: boolean; lastError?: string | null }>;
+  telegramStop?(): Promise<{ ok: boolean; running?: boolean }>;
+  telegramPairCode?(): Promise<{ ok: boolean; code?: string; expiresAt?: number }>;
+  telegramSend?(payload: { text: string }): Promise<{ ok: boolean; delivered?: number; error?: string }>;
+  telegramReply?(payload: { chatId: string; text: string }): Promise<{ ok: boolean }>;
+  onTelegramIncoming?(cb: (payload: { type: "ask" | "boardroom"; chatId: string; text?: string; topic?: string }) => void): () => void;
   readColabHeartbeat?(): Promise<{ ok: boolean; payload?: Record<string, unknown> | null; source?: string; error?: string }>;
   systemDoctorSweep?(): Promise<{ ok: boolean; cleaned?: string[]; error?: string }>;
   onOmniAbort?(cb: () => void): () => void;
