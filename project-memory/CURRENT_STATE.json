@@ -1,77 +1,15 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-20T07:13:11.510Z",
+  "generatedAt": "2026-12-20T07:13:44.855Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "e4caffefd499c254f01fff558cac37ba9214314f",
-    "shortCommit": "e4caffe",
+    "commit": "321f6e60a79d7ca903aec21ed6add10e8fcc33f3",
+    "shortCommit": "321f6e6",
     "branch": "feat/jarvis-sovereign-nexus-v5",
-    "dirty": true,
-    "changes": [
-      "M electron/main-env-vault.cjs",
-      " M electron/main.cjs",
-      " M electron/preload.cjs",
-      " M project-memory/CURRENT_STATE.json",
-      " M project-memory/CURRENT_STATE.md",
-      " M project-memory/reports/build.json",
-      " M project-memory/reports/lint.json",
-      " M project-memory/reports/secret-scan.json",
-      " M project-memory/reports/test.json",
-      " M skills/automation/dag-branch-planner/SKILL.md",
-      " M skills/automation/nightly-backup-verify/SKILL.md",
-      " M skills/automation/webhook-idempotency-check/SKILL.md",
-      " M skills/browser/console-network-audit/SKILL.md",
-      " M skills/browser/dom-a11y-extractor/SKILL.md",
-      " M skills/browser/form-prefill-dryrun/SKILL.md",
-      " M skills/business/pricing-tier-architect/SKILL.md",
-      " M skills/business/sales-followup-cadence/SKILL.md",
-      " M skills/business/unit-economics-check/SKILL.md",
-      " M skills/coding/bundle-perf-trim/SKILL.md",
-      " M skills/coding/refactor-diff-minimal/SKILL.md",
-      " M skills/coding/vitest-flake-hunter/SKILL.md",
-      " M skills/documents/csv-schema-validator/SKILL.md",
-      " M skills/documents/executive-brief-distill/SKILL.md",
-      " M skills/documents/markdown-spec-builder/SKILL.md",
-      " M skills/electronics/i2c-spi-debug-plan/SKILL.md",
-      " M skills/electronics/pcb-thermal-budget/SKILL.md",
-      " M skills/electronics/voltage-divider-e24/SKILL.md",
-      " M skills/iot/esp32-deep-sleep-budget/SKILL.md",
-      " M skills/iot/mqtt-topic-taxonomy/SKILL.md",
-      " M skills/iot/watchdog-failsafe-spec/SKILL.md",
-      " M skills/linux/network-dns-diagnose/SKILL.md",
-      " M skills/linux/systemd-service-triage/SKILL.md",
-      " M skills/linux/usb-io-latency-guard/SKILL.md",
-      " M skills/multimedia/audio-loudnorm-ffmpeg/SKILL.md",
-      " M skills/multimedia/image-resize-webp/SKILL.md",
-      " M skills/multimedia/screen-clip-compress/SKILL.md",
-      " M skills/security/dependency-risk-triage/SKILL.md",
-      " M skills/security/prompt-injection-guard/SKILL.md",
-      " M skills/security/secret-substring-scan/SKILL.md",
-      " M skills/workshop/bom-cost-optimizer/SKILL.md",
-      " M skills/workshop/multimeter-fault-tree/SKILL.md",
-      " M skills/workshop/power-supply-derating/SKILL.md",
-      " M src/App.tsx",
-      " M src/generated/knowledge-index.json",
-      " M src/lib/adaptiveLayout.ts",
-      " M src/lib/brain.ts",
-      " M src/lib/capabilityGateway.ts",
-      " M src/lib/desktop.ts",
-      " M src/lib/freeMode.ts",
-      " M src/lib/knowledgePacks/worldClassCompanionPack.ts",
-      " M src/lib/localToolCommands.ts",
-      " M src/lib/permissions.ts",
-      " M src/lib/voice.ts",
-      " M src/lib/voiceLoop.ts",
-      " M src/lib/workstationKnowledge.ts",
-      " M src/main.tsx",
-      "?? docs/integrations/n8n-jarvis-impuls-24x7-workflow.json",
-      "?? electron/gdrive-memory-sync.cjs",
-      "?? src/lib/automation24x7Bridge.ts",
-      "?? src/lib/autonomousDriveMemory.ts",
-      "?? tests/jarvis7OwnerAutonomyAndMemory.test.ts"
-    ],
-    "worktreeFingerprint": "60fb1f047f76cea2be3b47d479687eede12b82c573efc365f43484953d215747"
+    "dirty": false,
+    "changes": [],
+    "worktreeFingerprint": "21d8cf35f935d33ae6f2bdb491332a4eb1483e1f9802f10d821af398d585b6fc"
   },
   "repository": {
     "status": "OK",
@@ -93,19 +31,19 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 498
+      "files": 499
     },
     {
       "dir": "src/lib",
-      "files": 438
+      "files": 440
     },
     {
       "dir": "docs",
-      "files": 257
+      "files": 258
     },
     {
       "dir": "project-memory",
-      "files": 152
+      "files": 153
     },
     {
       "dir": "src/components",
@@ -129,7 +67,7 @@
     },
     {
       "dir": "electron",
-      "files": 44
+      "files": 45
     },
     {
       "dir": "(root)",
@@ -656,6 +594,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "321f6e6",
+      "date": "2026-12-20T08:13:44+01:00",
+      "subject": "feat(ultimate-owner): default 100% autonomy, 0-cost SOTA router, Piper PL offline TTS, Google Drive memory sync & 52 full skills"
+    },
+    {
       "hash": "e4caffe",
       "date": "2026-12-19T09:24:08+01:00",
       "subject": "chore(memory): sync verified post-merge project state"
@@ -699,11 +642,6 @@
       "hash": "301c63e",
       "date": "2026-12-17T10:08:19+01:00",
       "subject": "feat(nexus-v5): AetherLivingAvatar HD portrait, Settings Studio, self-add capabilities, assisted login & companion knowledge"
-    },
-    {
-      "hash": "d7878c7",
-      "date": "2026-12-17T04:47:25+01:00",
-      "subject": "feat(aether): JARVIS AETHER OMNIVERSE 3D engine, Desktop Companion, Firefox bridge & TSG/Reality Bridge"
     }
   ],
   "checks": {
@@ -716,8 +654,8 @@
       "summary": {
         "result": "Skan sekretów: czysto."
       },
-      "status": "PASS",
-      "reason": "kod wyjścia 0 dla bieżącego stanu",
+      "status": "STALE",
+      "reason": "raport z commita e4caffe, HEAD to 321f6e6 — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -729,8 +667,8 @@
       "summary": {
         "problems": "✖ 2 problems (0 errors, 2 warnings)"
       },
-      "status": "PASS",
-      "reason": "kod wyjścia 0 dla bieżącego stanu",
+      "status": "STALE",
+      "reason": "raport z commita e4caffe, HEAD to 321f6e6 — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -743,8 +681,8 @@
         "testFiles": "Test Files  493 passed (493)",
         "tests": "Tests  4479 passed (4479)"
       },
-      "status": "PASS",
-      "reason": "kod wyjścia 0 dla bieżącego stanu",
+      "status": "STALE",
+      "reason": "raport z commita e4caffe, HEAD to 321f6e6 — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -756,8 +694,8 @@
       "summary": {
         "built": "built in 24.96s"
       },
-      "status": "PASS",
-      "reason": "kod wyjścia 0 dla bieżącego stanu",
+      "status": "STALE",
+      "reason": "raport z commita e4caffe, HEAD to 321f6e6 — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -915,10 +853,18 @@
     ]
   },
   "events": {
-    "total": 119,
-    "valid": 119,
+    "total": 120,
+    "valid": 120,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261220T071344077Z-antigravity-ultimate-owner-edition-20261220.json",
+        "timestamp": "2026-12-20T07:13:44.077Z",
+        "agent": "antigravity",
+        "taskId": "ultimate-owner-edition-20261220",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Eksport 7 czystych plików na Google Drive (JARVIS_7_ULTIMATE_VERIFIED_2026-12-20) i uruchomienie świeżego JARVIS-a na DISPLAY=:0."
+      },
       {
         "file": "project-memory/events/20261219T081703840Z-codex-colab6h-omega-marathon.json",
         "timestamp": "2026-12-19T08:17:03.840Z",
@@ -990,20 +936,12 @@
         "taskId": "real-hardware-lxqt-optiplex-polish",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Opcjonalnie scalic galaz fix/real-hardware-lxqt-optiplex-polish do main po akceptacji wlasciciela"
-      },
-      {
-        "file": "project-memory/events/20261211T023705839Z-antigravity-voice-truthful-ubuntu-browser-v634.json",
-        "timestamp": "2026-12-11T02:37:05.839Z",
-        "agent": "antigravity",
-        "taskId": "voice-truthful-ubuntu-browser-v634",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Test na zywym Ubuntu (NEEDS_LIVE_HARDWARE): glos 'zminimalizuj okno', 'czy Gemini generuje'; po akceptacji PR + wydanie"
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261219T081703840Z-codex-colab6h-omega-marathon.json",
-    "text": "Przejrzeć raport poranny i ewentualnie otwarte sprawy w worktree."
+    "from": "project-memory/events/20261220T071344077Z-antigravity-ultimate-owner-edition-20261220.json",
+    "text": "Eksport 7 czystych plików na Google Drive (JARVIS_7_ULTIMATE_VERIFIED_2026-12-20) i uruchomienie świeżego JARVIS-a na DISPLAY=:0."
   },
   "decisions": [
     {
@@ -1113,5 +1051,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "0020dbd07d1bf75f063fa8a83edef280dde2ec7a32ee6f198bd7ef2c55fe3e12"
+  "integrity": "8796a843f248aede08dc8043950d411e370a9b5612f855fa49e9a8c3398d4e78"
 }
