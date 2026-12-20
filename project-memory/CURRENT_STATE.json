@@ -1,15 +1,23 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-20T09:26:24.709Z",
+  "generatedAt": "2026-12-20T09:54:31.347Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "6e5167c2ad45bc2afce702c94a00ab9f0821e10f",
-    "shortCommit": "6e5167c",
+    "commit": "9c11d2111eb6a97d8543bc7c546c259fef0014ac",
+    "shortCommit": "9c11d21",
     "branch": "feat/jarvis-sovereign-nexus-v5",
-    "dirty": false,
-    "changes": [],
-    "worktreeFingerprint": "a20c4bf9ebded5d142d6621cec028450686788f798504a2472a1ba941774532c"
+    "dirty": true,
+    "changes": [
+      "M project-memory/CURRENT_STATE.json",
+      " M project-memory/CURRENT_STATE.md",
+      " M project-memory/reports/build.json",
+      " M project-memory/reports/lint.json",
+      " M project-memory/reports/secret-scan.json",
+      " M project-memory/reports/test.json",
+      "?? project-memory/events/20261220T095430826Z-antigravity-jarvis7-nextlevel-polish.json"
+    ],
+    "worktreeFingerprint": "8b7dc14e45b4344041b16276d6a06298c7e254d8d62857cfea70504ad6fcd8f0"
   },
   "repository": {
     "status": "OK",
@@ -31,11 +39,11 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 502
+      "files": 503
     },
     {
       "dir": "src/lib",
-      "files": 447
+      "files": 450
     },
     {
       "dir": "docs",
@@ -47,7 +55,7 @@
     },
     {
       "dir": "src/components",
-      "files": 128
+      "files": 129
     },
     {
       "dir": "skills",
@@ -217,6 +225,7 @@
       "aether_reality_bridge",
       "agent_team_run",
       "agent_team_status",
+      "ambient_soundscape_control",
       "android_back",
       "android_background_mode",
       "android_flashlight",
@@ -602,6 +611,16 @@
   ],
   "recentCommits": [
     {
+      "hash": "9c11d21",
+      "date": "2026-12-20T10:54:30+01:00",
+      "subject": "feat(jarvis7): next-level polish, X11 focus aliases, live AI boardroom prefetch, soundscape, QR wand, inline micro-apps"
+    },
+    {
+      "hash": "8f0f366",
+      "date": "2026-12-20T10:26:33+01:00",
+      "subject": "chore(memory): sync project state"
+    },
+    {
       "hash": "6e5167c",
       "date": "2026-12-20T10:26:21+01:00",
       "subject": "fix(boot): emit unified all-connected status immediately before background integration probes"
@@ -640,70 +659,60 @@
       "hash": "9ca0b43",
       "date": "2026-12-20T08:30:20+01:00",
       "subject": "chore(memory): sync project state"
-    },
-    {
-      "hash": "2f91046",
-      "date": "2026-12-20T08:30:20+01:00",
-      "subject": "fix(startup): prevent env hydration race from falling back to quarantined xAI"
-    },
-    {
-      "hash": "78eeab4",
-      "date": "2026-12-20T08:13:45+01:00",
-      "subject": "chore(memory): sync project state"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-20T09:11:33.309Z",
-      "commit": "e92612b88fa9f58ebd965d693967ea12e830d471",
-      "logPath": "project-memory/reports/logs/secret-scan-20261220T091129Z.log",
+      "finishedAt": "2026-12-20T09:44:50.574Z",
+      "commit": "8f0f3661bd59db48217dfb5e92e2a5a42eaf00ff",
+      "logPath": "project-memory/reports/logs/secret-scan-20261220T094433Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita e92612b, HEAD to 6e5167c — kod się różni",
+      "reason": "raport z commita 8f0f366, HEAD to 9c11d21 — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-20T09:12:21.465Z",
-      "commit": "e92612b88fa9f58ebd965d693967ea12e830d471",
-      "logPath": "project-memory/reports/logs/lint-20261220T091133Z.log",
+      "finishedAt": "2026-12-20T09:45:47.837Z",
+      "commit": "8f0f3661bd59db48217dfb5e92e2a5a42eaf00ff",
+      "logPath": "project-memory/reports/logs/lint-20261220T094452Z.log",
       "summary": {
         "problems": "✖ 2 problems (0 errors, 2 warnings)"
       },
       "status": "STALE",
-      "reason": "raport z commita e92612b, HEAD to 6e5167c — kod się różni",
+      "reason": "raport z commita 8f0f366, HEAD to 9c11d21 — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-20T09:17:40.743Z",
-      "commit": "e92612b88fa9f58ebd965d693967ea12e830d471",
-      "logPath": "project-memory/reports/logs/test-20261220T091221Z.log",
+      "finishedAt": "2026-12-20T09:51:54.002Z",
+      "commit": "8f0f3661bd59db48217dfb5e92e2a5a42eaf00ff",
+      "logPath": "project-memory/reports/logs/test-20261220T094547Z.log",
       "summary": {
-        "testFiles": "Test Files  496 passed (496)",
-        "tests": "Tests  4540 passed (4540)"
+        "testFiles": "Test Files  497 passed (497)",
+        "tests": "Tests  4561 passed (4561)"
       },
       "status": "STALE",
-      "reason": "raport z commita e92612b, HEAD to 6e5167c — kod się różni",
+      "reason": "raport z commita 8f0f366, HEAD to 9c11d21 — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
       "command": "npm run build",
-      "exitCode": 1,
-      "finishedAt": "2026-12-20T09:18:41.692Z",
-      "commit": "e92612b88fa9f58ebd965d693967ea12e830d471",
-      "logPath": "project-memory/reports/logs/build-20261220T091741Z.log",
+      "exitCode": 0,
+      "finishedAt": "2026-12-20T09:53:32.928Z",
+      "commit": "8f0f3661bd59db48217dfb5e92e2a5a42eaf00ff",
+      "logPath": "project-memory/reports/logs/build-20261220T095154Z.log",
       "summary": {
-        "built": null
+        "built": "built in 29.91s"
       },
       "status": "STALE",
-      "reason": "raport z commita e92612b, HEAD to 6e5167c — kod się różni",
+      "reason": "raport z commita 8f0f366, HEAD to 9c11d21 — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -861,10 +870,18 @@
     ]
   },
   "events": {
-    "total": 124,
-    "valid": 124,
+    "total": 125,
+    "valid": 125,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261220T095430826Z-antigravity-jarvis7-nextlevel-polish.json",
+        "timestamp": "2026-12-20T09:54:30.826Z",
+        "agent": "antigravity",
+        "taskId": "jarvis7-nextlevel-polish",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Uruchomić świeżego JARVIS-a na DISPLAY=:0 i wykonać zrzut ekranu weryfikacyjny AFTER."
+      },
       {
         "file": "project-memory/events/20261220T092051208Z-antigravity-jarvis7-boardroom-autoconnect-ui.json",
         "timestamp": "2026-12-20T09:20:51.208Z",
@@ -936,20 +953,12 @@
         "taskId": "jarvis7-iter2-p5-p7",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Opcjonalne podlaczenie fizycznego brokera MQTT/ESP32 i portu USB Anycubic Chiron oraz testy glosowe live z mikrofonem Jabra."
-      },
-      {
-        "file": "project-memory/events/20261216T213924259Z-antigravity-jarvis7-iter2-p1.json",
-        "timestamp": "2026-12-16T21:39:24.259Z",
-        "agent": "antigravity",
-        "taskId": "jarvis7-iter2-p1",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Etap P2: przebudowa WebStudio do 3-kolumnowego IDE, Jarvis Forge IDE, Task Center DAG/Evidence, Overview oraz CRM/Finanse."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261220T092051208Z-antigravity-jarvis7-boardroom-autoconnect-ui.json",
-    "text": "Pełny backup paczki kodu na Google Drive (JARVIS_7_BOARDROOM_AUTOCONNECT_2026-12-20)"
+    "from": "project-memory/events/20261220T095430826Z-antigravity-jarvis7-nextlevel-polish.json",
+    "text": "Uruchomić świeżego JARVIS-a na DISPLAY=:0 i wykonać zrzut ekranu weryfikacyjny AFTER."
   },
   "decisions": [
     {
@@ -1059,5 +1068,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "e7d485463ca9af569edf8d49c57fe2864886539e62a5bb8c02d3a26924248948"
+  "integrity": "f12b35e826c233cdf99dda58c74afb9abd13b48df8ddfcb4297db8816b511129"
 }
