@@ -41,6 +41,7 @@ export type LocalToolCommand =
   | { name: "hardware_health"; input: Record<string, never> }
   | { name: "desktop_windows_list"; input: Record<string, never> }
   | { name: "desktop_volume"; input: { action: "get" | "up" | "down" | "mute" | "unmute" | "set"; percent?: number } }
+  | { name: "audio_switch"; input: { action: "list" | "set_output" | "set_input" | "auto_headset" | "heal_mic"; target?: string } }
   | { name: "desktop_media"; input: { action: "playpause" | "next" | "prev" | "stop" } }
   | { name: "desktop_launch_app"; input: { app: string } }
   | { name: "open_url"; input: { url: string } }
@@ -258,6 +259,12 @@ export function parseLocalToolCommand(text: string): LocalToolCommand | null {
   if (/^(?:ciszej|scisz|zmniejsz glosnosc)$/.test(f)) return { name: "desktop_volume", input: { action: "down", percent: 10 } };
   if (/^(?:wycisz|wycisz dzwiek)$/.test(f)) return { name: "desktop_volume", input: { action: "mute" } };
   if (/^(?:odcisz|wlacz dzwiek)$/.test(f)) return { name: "desktop_volume", input: { action: "unmute" } };
+  if (/^(?:przelacz\s+(?:dzwiek|audio|glos)\s+na\s+jabr[ea]|ustaw\s+jabr[ea]|wlacz\s+jabr[ea]|polacz\s+jabr[ea])$/.test(f)) {
+    return { name: "audio_switch", input: { action: "auto_headset", target: "jabra" } };
+  }
+  if (/^(?:przelacz\s+(?:dzwiek|audio)\s+na\s+sluchawki|wyrownaj\s+audio|napraw\s+mikrofon|napraw\s+dzwiek|ustaw\s+sluchawki|odmutuj\s+mikrofon)$/.test(f)) {
+    return { name: "audio_switch", input: { action: "auto_headset" } };
+  }
   if (/^(?:pauza muzyki|zatrzymaj muzyke|wznow muzyke|pauza|odtwarzaj)$/.test(f)) return { name: "desktop_media", input: { action: "playpause" } };
   if (/^(?:nastepny utwor|nastepna piosenka)$/.test(f)) return { name: "desktop_media", input: { action: "next" } };
   if (/^(?:poprzedni utwor|poprzednia piosenka)$/.test(f)) return { name: "desktop_media", input: { action: "prev" } };

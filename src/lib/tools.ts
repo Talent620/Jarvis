@@ -47,7 +47,7 @@ import {
   isDesktop, desktop,
   launchApp, openOnPc, powerPc, volumePc, mediaPc, typeText, clickOnPc, activeWindowOnPc,
   hotkey as desktopHotkey, moveCursorOnPc, mouseActionOnPc, scrollOnPc, dragOnPc, listWindowsOnPc, focusWindowOnPc,
-  queryUiTreeOnPc, diagnoseDesktopOnPc, getHardwareHealth, listAudioDevices, switchAudioDevice,
+  queryUiTreeOnPc, diagnoseDesktopOnPc, getHardwareHealth, listAudioDevices, switchAudioDevice, optimizeHeadsetAudio,
   listLocalFilesOnPc, searchLocalFilesOnPc, manageWindowOnPc, switchWorkspaceOnPc, inspectDesktopScreenOnPc,
   readClipboardOnPc, writeClipboardOnPc, runTmuxOnPc,
   listMonitorsOnPc, arrangeWindowsOnPc, DESKTOP_WINDOW_ACTIONS, DESKTOP_WINDOW_LAYOUTS,
@@ -857,11 +857,11 @@ const tools: Tool[] = [
     def: {
       name: "audio_switch",
       description:
-        "KOMPUTER (Linux PipeWire/PulseAudio): wylistuj urządzenia audio/mikrofony (action='list') albo przełącz domyślne wyjście dźwięku (action='set_output') lub mikrofon (action='set_input') po nazwie, fragmencie np. 'jabra'/'pci' lub ID.",
+        "KOMPUTER (Linux PipeWire/PulseAudio): wylistuj urządzenia audio/mikrofony (action='list'), przełącz domyślne wyjście (action='set_output') lub mikrofon (action='set_input'), albo automatycznie wyrównaj oba kanały na zestaw słuchawkowy USB/Bluetooth (np. Jabra Link 370) i odmutuj mikrofon (action='auto_headset' / 'heal_mic').",
       input_schema: obj(
         {
-          action: { type: "string", enum: ["list", "set_output", "set_input"], description: "Akcja: list, set_output lub set_input" },
-          target: str("Nazwa, fragment nazwy (np. 'jabra', 'pci', 'analog') lub ID urządzenia dla set_output/set_input"),
+          action: { type: "string", enum: ["list", "set_output", "set_input", "auto_headset", "heal_mic"], description: "Akcja: list, set_output, set_input, auto_headset lub heal_mic" },
+          target: str("Nazwa, fragment nazwy (np. 'jabra', 'pci', 'analog') lub ID urządzenia"),
         },
         ["action"],
       ),
@@ -869,6 +869,7 @@ const tools: Tool[] = [
     run: async ({ action, target }) => {
       const a = String(action || "list").toLowerCase().trim();
       if (a === "list") return listAudioDevices();
+      if (a === "auto_headset" || a === "heal_mic") return optimizeHeadsetAudio(target ? String(target) : undefined);
       const kind = a === "set_input" ? "source" : "sink";
       return switchAudioDevice(kind, String(target || ""));
     },

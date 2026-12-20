@@ -405,12 +405,48 @@ async function executeCloudLlmRequest(payload = {}, vault) {
   if (method !== "GET" && method !== "POST") {
     throw new Error(`Niedozwolona metoda HTTP: ${method}`);
   }
+  // Usuń uchwyt sejfu z query stringu `?key=__jarvis_main_vault__:...` (klucz wstrzykuje nagłówek `x-goog-api-key`)
+  if (u.hostname.toLowerCase() === "generativelanguage.googleapis.com") {
+    const qKey = u.searchParams.get("key") || "";
+    if (isVaultHandle(qKey)) {
+      u.searchParams.delete("key");
+    }
+  }
   const headers = injectVaultHeaders(u, payload.headers, payload.vaultHandle || "", vault);
   const timeoutMs = Math.max(2000, Math.min(180_000, Number(payload.timeoutMs) || 120_000));
+  let reqBody;
+  if (method === "POST" && payload.multipartAudio && typeof payload.multipartAudio === "object") {
+    const mp = payload.multipartAudio;
+    const rawB64 = String(mp.base64 || "").trim();
+    if (!rawB64) {
+      throw new Error("Brak danych audio base64 w multipartAudio.");
+    }
+    // Usuń ręczny content-type, aby fetch automatycznie dodał boundary dla FormData
+    for (const k of Object.keys(headers)) {
+      if (k.toLowerCase() === "content-type") {
+        delete headers[k];
+      }
+    }
+    const audioBuf = Buffer.from(rawB64, "base64");
+    const mimeType = String(mp.mimeType || "audio/webm").split(";")[0].trim() || "audio/webm";
+    const filename = String(mp.filename || "nagranie.webm").replace(/[^a-zA-Z0-9._-]/g, "_") || "nagranie.webm";
+    const form = new FormData();
+    form.append("file", new Blob([audioBuf], { type: mimeType }), filename);
+    if (mp.fields && typeof mp.fields === "object") {
+      for (const [fk, fv] of Object.entries(mp.fields)) {
+        if (fv !== undefined && fv !== null) {
+          form.append(fk, String(fv));
+        }
+      }
+    }
+    reqBody = form;
+  } else if (method === "POST" && payload.body !== undefined) {
+    reqBody = typeof payload.body === "string" ? payload.body : JSON.stringify(payload.body);
+  }
   const res = await fetchImpl(u.toString(), {
     method,
     headers,
-    ...(method === "POST" && payload.body !== undefined ? { body: typeof payload.body === "string" ? payload.body : JSON.stringify(payload.body) } : {}),
+    ...(reqBody !== undefined ? { body: reqBody } : {}),
     signal: AbortSignal.timeout(timeoutMs),
   });
   const text = await res.text();

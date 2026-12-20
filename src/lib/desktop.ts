@@ -54,6 +54,19 @@ export interface JarvisDesktop {
     detail?: string;
     error?: string;
   }>;
+  audioOptimizeHeadset?(payload?: { target?: string }): Promise<{
+    ok: boolean;
+    status?: string;
+    label?: string;
+    verifiedSink?: boolean;
+    verifiedSource?: boolean;
+    micUnmuted?: boolean;
+    boostedVolume?: boolean;
+    selectedSink?: string;
+    selectedSource?: string;
+    detail?: string;
+    error?: string;
+  }>;
   systemDiagnostics?(): Promise<SystemDiagnosticsReport>;
   secureStorageAvailable?(): Promise<boolean>;
   encryptSecret?(plaintext: string): Promise<{ ok: boolean; data?: string; error?: string }>;
@@ -424,6 +437,12 @@ export interface JarvisDesktop {
     body?: string | Record<string, unknown>;
     vaultHandle?: string;
     timeoutMs?: number;
+    multipartAudio?: {
+      base64: string;
+      filename?: string;
+      mimeType?: string;
+      fields?: Record<string, string>;
+    };
   }): Promise<{ ok: boolean; status: number; headers?: Record<string, string>; bodyText?: string; error?: string }>;
   cloudLlmStreamStart?(payload: {
     streamId?: string;
@@ -473,6 +492,60 @@ export interface JarvisDesktop {
   onWhisperCommand?(cb: (payload: { action: string; prompt?: string; clipboardText?: string }) => void): () => void;
   hardwareTier?(payload?: { force?: boolean }): Promise<{ ok: boolean; tier?: string; label?: string; qualityTier?: string; ftsMaxFiles?: number; ftsMaxPdfs?: number; ttsCacheLimit?: number; ollamaRecommended?: boolean; recommendedLocalModel?: string | null; ramGb?: number; freeRamGb?: number; cores?: number; hasAvx2?: boolean; hasDedicatedGpu?: boolean; summary?: string }>;
   prepareMigrationPack?(payload?: { outputDir?: string }): Promise<{ ok: boolean; outputDir?: string; files?: string[]; error?: string }>;
+  downloadsGuardianStatus?(): Promise<{
+    ok: boolean;
+    running?: boolean;
+    watchedDirs?: string[];
+    activeWatchers?: number;
+    recent?: Array<{
+      id: string;
+      name: string;
+      path: string;
+      dir: string;
+      size: number;
+      category: string;
+      label: string;
+      quickPrompt: string;
+      indexed: boolean;
+      snippet?: string;
+      detectedAt: number;
+    }>;
+  }>;
+  downloadsGuardianToggle?(enabled: boolean): Promise<{ ok: boolean; running?: boolean; activeWatchers?: number }>;
+  onDownloadsGuardianEvent?(cb: (entry: {
+    id: string;
+    name: string;
+    path: string;
+    category: string;
+    label: string;
+    quickPrompt: string;
+    indexed: boolean;
+    detectedAt: number;
+  }) => void): () => void;
+  browserExtPreparePair?(): Promise<{
+    ok: boolean;
+    targetRoot?: string;
+    unpackedDir?: string;
+    firefoxXpiPath?: string;
+    xpiBytes?: number;
+    filesCount?: number;
+    detectedBrowsers?: Array<{ id: string; label: string; path: string; loadHint: string }>;
+    wsUrl?: string;
+    pairingCode?: string;
+    expiresAt?: number;
+    error?: string;
+  }>;
+  browserExtOpenFolder?(): Promise<{ ok: boolean; unpackedDir?: string; firefoxXpiPath?: string; error?: string }>;
+  tailscaleStatus?(): Promise<{
+    ok: boolean;
+    installed?: boolean;
+    running?: boolean;
+    tailscaleIps?: string[];
+    magicDns?: string;
+    peerCount?: number;
+    installHint?: string;
+  }>;
+  safeStorageInfo?(): Promise<{ ok: boolean; available?: boolean; backend?: string; fallbackActive?: boolean }>;
   telegramStatus?(): Promise<{ ok: boolean; configured?: boolean; enabled?: boolean; running?: boolean; pairedChatCount?: number; maskedBotHint?: string; activePairCode?: string | null; processedCount?: number; rejectedCount?: number; lastError?: string | null; uptimeSec?: number }>;
   telegramConfigure?(payload: { token?: string; ownerChatId?: string; enabled?: boolean; clearToken?: boolean; clearPaired?: boolean }): Promise<{ ok: boolean; configured?: boolean; enabled?: boolean; running?: boolean; pairedChatCount?: number; maskedBotHint?: string; lastError?: string | null }>;
   telegramStart?(): Promise<{ ok: boolean; running?: boolean; lastError?: string | null }>;
@@ -1248,6 +1321,14 @@ export interface AudioDevicesReport {
   sinks?: AudioDeviceEntry[];
   sources?: AudioDeviceEntry[];
   microphones?: AudioDeviceEntry[];
+  headset?: {
+    detected: boolean;
+    label: string;
+    sinkName: string;
+    sourceName: string;
+    splitRouting: boolean;
+    active: boolean;
+  };
   detail?: string;
   error?: string;
 }
@@ -1295,6 +1376,19 @@ export async function switchAudioDevice(kind: "sink" | "source" | "output" | "in
     return `${tag} Przełączono ${r.kind === "source" ? "mikrofon" : "wyjście audio"} na: ${r.selected?.name || r.currentDefault || target}.`;
   }
   return `[${r.status || "FAILED"}][desktop-local] ${r.detail || r.error || "Nie udało się przełączyć urządzenia audio."}`;
+}
+
+export async function optimizeHeadsetAudio(target?: string): Promise<string> {
+  const d = desktop();
+  if (!d?.audioOptimizeHeadset) return NOT_DESKTOP;
+  const r: Awaited<ReturnType<NonNullable<JarvisDesktop["audioOptimizeHeadset"]>>> = await d
+    .audioOptimizeHeadset(target ? { target } : {})
+    .catch((e) => ({ ok: false, status: "FAILED", error: String(e) }));
+  if (r.ok) {
+    const tag = r.verifiedSink && r.verifiedSource ? "[SUCCESS][desktop-local]" : "[UNVERIFIED][desktop-local]";
+    return `${tag} ${r.detail || `Wyrównano audio na ${r.label || "zestaw słuchawkowy"}.`}`;
+  }
+  return `[${r.status || "FAILED"}][desktop-local] ${r.detail || r.error || "Nie udało się wyrównać audio."}`;
 }
 
 export async function listInstalledAppsOnPc(query?: string, limit = 60): Promise<string> {

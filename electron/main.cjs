@@ -44,6 +44,7 @@ const {
   linuxHardwareHealth,
   linuxAudioDevices,
   linuxSetAudioDevice,
+  linuxOptimizeHeadsetAudio,
   linuxDisplayControl,
   linuxProcesses,
   linuxNetworkStatus,
@@ -72,6 +73,11 @@ const { createDesktopPilot } = requireElectronModule("desktop-pilot.cjs");
 const { createUiTreeInspector } = requireElectronModule("ui-tree.cjs");
 const { createDesktopDoctor, sweepStaleRuntimeArtifacts } = requireElectronModule("desktop-doctor.cjs");
 const { createDocBrainFts5 } = requireElectronModule("doc-brain-fts5.cjs");
+const { createSafeStorageVault } = requireElectronModule("safe-storage-vault.cjs");
+const { createDownloadsGuardian } = requireElectronModule("downloads-guardian.cjs");
+const { prepareAndPairBrowserBridge, installBrowserExtensionPackage } = requireElectronModule("browser-bridge-installer.cjs");
+const { detectTailscaleStatus } = requireElectronModule("tailscale-mesh.cjs");
+const START_IN_TRAY = process.argv.includes("--tray") || process.argv.includes("--minimized");
 const { createWhisperHud } = requireElectronModule("whisper-hud.cjs");
 const { detectHardwareTier } = requireElectronModule("hardware-tier.cjs");
 const { createTelegramBridge } = requireElectronModule("telegram-bridge.cjs");
@@ -130,22 +136,54 @@ function getMainEnvVault() {
   return mainEnvVaultInstance;
 }
 
+let safeVaultInstance = null;
+function getSafeVault() {
+  if (!safeVaultInstance) {
+    safeVaultInstance = createSafeStorageVault({
+      safeStorage,
+      storageDir: path.join(os.homedir(), ".config", "jarvis"),
+    });
+  }
+  return safeVaultInstance;
+}
+
+let downloadsGuardianInstance = null;
+function getDownloadsGuardian() {
+  if (!downloadsGuardianInstance) {
+    downloadsGuardianInstance = createDownloadsGuardian({
+      docBrain: getDocBrain(),
+      onEvent: (entry) => {
+        try {
+          if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
+            mainWindow.webContents.send("jarvis:downloads-guardian-event", entry);
+          }
+        } catch {
+          /* ignore */
+        }
+      },
+    });
+  }
+  return downloadsGuardianInstance;
+}
+
 let impulsBridgeInstance = null;
 function getImpulsBridge() {
   if (!impulsBridgeInstance) {
     impulsBridgeInstance = createImpulsBridge({
       storageDir: path.join(app.getPath("userData"), "impuls-akademia"),
       encrypt: (plain) => {
-        if (!safeStorage || !safeStorage.isEncryptionAvailable()) {
-          throw new Error("Brak bezpiecznego magazynu kluczy (safeStorage).");
+        const sv = getSafeVault();
+        if (!sv.isAvailable()) {
+          throw new Error("Brak bezpiecznego magazynu kluczy (safeStorage / Sovereign Seal).");
         }
-        return safeStorage.encryptString(String(plain));
+        return sv.encryptString(String(plain));
       },
       decrypt: (buf) => {
-        if (!safeStorage || !safeStorage.isEncryptionAvailable()) {
-          throw new Error("Brak bezpiecznego magazynu kluczy (safeStorage).");
+        const sv = getSafeVault();
+        if (!sv.isAvailable()) {
+          throw new Error("Brak bezpiecznego magazynu kluczy (safeStorage / Sovereign Seal).");
         }
-        return safeStorage.decryptString(Buffer.isBuffer(buf) ? buf : Buffer.from(buf));
+        return sv.decryptString(Buffer.isBuffer(buf) ? buf : Buffer.from(buf));
       },
     });
   }
@@ -403,6 +441,20 @@ function ensureTray() {
             void getDocBrain().indexAll().catch(() => {});
           },
         },
+        {
+          label: "🎧 Wyrównaj zestaw słuchawkowy (Jabra/USB)",
+          click: () => {
+            if (process.platform === "linux") void linuxOptimizeHeadsetAudio({}).catch(() => {});
+          },
+        },
+        {
+          label: "📥 Strażnik ~/Pobrane: aktywny",
+          click: () => {
+            const dg = getDownloadsGuardian();
+            if (dg.status().running) dg.stop();
+            else dg.start();
+          },
+        },
         { type: "separator" },
         { label: "Zamknij JARVIS", click: () => app.quit() },
       ]),
@@ -423,6 +475,7 @@ function createWindow() {
     ...(typeof st.x === "number" ? { x: st.x, y: st.y } : {}),
     minWidth: 380,
     minHeight: 560,
+    show: !START_IN_TRAY,
     backgroundColor: "#04070f",
     autoHideMenuBar: true,
     ...(icon ? { icon } : {}),
@@ -663,8 +716,9 @@ function readGoogleTok() {
     if (!fs.existsSync(GTOK_FILE)) return null;
     const raw = JSON.parse(fs.readFileSync(GTOK_FILE, "utf8"));
     if (raw && typeof raw.encrypted === "string") {
-      if (!safeStorage?.isEncryptionAvailable?.()) return null;
-      const dec = safeStorage.decryptString(Buffer.from(raw.encrypted, "base64"));
+      const sv = getSafeVault();
+      if (!sv.isAvailable()) return null;
+      const dec = sv.decryptString(Buffer.from(raw.encrypted, "base64"));
       const parsed = JSON.parse(dec);
       return parsed && typeof parsed === "object" ? parsed : null;
     }
@@ -682,8 +736,9 @@ function writeGoogleTok(o) {
   try {
     cachedGoogleAccess = { token: "", expiresAt: 0 };
     const plain = JSON.stringify(o);
-    const payload = safeStorage?.isEncryptionAvailable?.()
-      ? JSON.stringify({ v: 1, encrypted: safeStorage.encryptString(plain).toString("base64") })
+    const sv = getSafeVault();
+    const payload = sv.isAvailable()
+      ? JSON.stringify({ v: 1, encrypted: sv.encryptString(plain).toString("base64") })
       : plain;
     fs.writeFileSync(GTOK_FILE, payload, { encoding: "utf8", mode: 0o600 });
     if (process.platform !== "win32") {
@@ -850,17 +905,23 @@ function registerDesktopControl() {
     if (process.platform === "linux") return linuxSetAudioDevice(payload && typeof payload === "object" ? payload : {});
     return { ok: false, status: "UNAVAILABLE", error: "err:unsupported", detail: "Przełączanie urządzeń audio jest dostępne na Linuxie (PipeWire/PulseAudio)." };
   });
-  // Natywny pęk kluczy systemu (Linux Secret Service / KWallet, Windows DPAPI, macOS Keychain).
+  ipcMain.handle("jarvis:audio-optimize-headset", async (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", error: "forbidden" };
+    if (process.platform === "linux") return linuxOptimizeHeadsetAudio(payload && typeof payload === "object" ? payload : {});
+    return { ok: false, status: "UNAVAILABLE", error: "err:unsupported", detail: "Auto-profil zestawu słuchawkowego jest dostępny na Linuxie (PipeWire/PulseAudio)." };
+  });
+  // Natywny pęk kluczy systemu lub Sovereign AES-256-GCM Seal (fallback dla LXQt).
   ipcMain.handle("jarvis:secure-available", (event) => {
     if (!isTrustedIpc(event)) return false;
-    try { return Boolean(safeStorage && safeStorage.isEncryptionAvailable()); } catch { return false; }
+    try { return Boolean(getSafeVault().isAvailable()); } catch { return false; }
   });
   ipcMain.handle("jarvis:secure-encrypt", (event, plaintext) => {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
     try {
-      if (!safeStorage || !safeStorage.isEncryptionAvailable()) return { ok: false, error: "unavailable" };
-      const buf = safeStorage.encryptString(String(plaintext || ""));
-      return { ok: true, data: buf.toString("base64") };
+      const sv = getSafeVault();
+      if (!sv.isAvailable()) return { ok: false, error: "unavailable" };
+      const buf = sv.encryptString(String(plaintext || ""));
+      return { ok: true, data: buf.toString("base64"), backend: sv.getBackendName() };
     } catch (e) {
       return { ok: false, error: e && e.message ? e.message : String(e) };
     }
@@ -868,8 +929,9 @@ function registerDesktopControl() {
   ipcMain.handle("jarvis:secure-decrypt", (event, b64) => {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
     try {
-      if (!safeStorage || !safeStorage.isEncryptionAvailable()) return { ok: false, error: "unavailable" };
-      const text = safeStorage.decryptString(Buffer.from(String(b64 || ""), "base64"));
+      const sv = getSafeVault();
+      if (!sv.isAvailable()) return { ok: false, error: "unavailable" };
+      const text = sv.decryptString(Buffer.from(String(b64 || ""), "base64"));
       return { ok: true, text };
     } catch (e) {
       return { ok: false, error: e && e.message ? e.message : String(e) };
@@ -2340,10 +2402,9 @@ function registerDesktopControl() {
     let safeStorageAvailable = false;
     let safeStorageBackend = "n/a";
     try {
-      safeStorageAvailable = Boolean(safeStorage && safeStorage.isEncryptionAvailable());
-      if (safeStorage && typeof safeStorage.getSelectedStorageBackend === "function") {
-        safeStorageBackend = safeStorage.getSelectedStorageBackend();
-      }
+      const sv = getSafeVault();
+      safeStorageAvailable = Boolean(sv.isAvailable());
+      safeStorageBackend = sv.getBackendName();
     } catch {
       /* ignore */
     }
@@ -2808,16 +2869,18 @@ function getMonitorConnectors() {
     monitorConnectorsInstance = createMonitorConnectors({
       directory: path.join(app.getPath("userData"), "durable-monitors"),
       encrypt: async (plain) => {
-        if (!safeStorage || !safeStorage.isEncryptionAvailable()) {
+        const sv = getSafeVault();
+        if (!sv.isAvailable()) {
           throw new Error("Systemowy pęk kluczy niedostępny — nie zapisano sekretu integracji.");
         }
-        return safeStorage.encryptString(String(plain));
+        return sv.encryptString(String(plain));
       },
       decrypt: async (buf) => {
-        if (!safeStorage || !safeStorage.isEncryptionAvailable()) {
+        const sv = getSafeVault();
+        if (!sv.isAvailable()) {
           throw new Error("Systemowy pęk kluczy niedostępny — nie można odczytać sekretu integracji.");
         }
-        return safeStorage.decryptString(Buffer.isBuffer(buf) ? buf : Buffer.from(buf));
+        return sv.decryptString(Buffer.isBuffer(buf) ? buf : Buffer.from(buf));
       },
     });
   }
@@ -3122,9 +3185,51 @@ if (!gotLock) {
         const st = tg.status();
         if (st.configured && st.enabled && !st.running) tg.start();
       }, 4000);
+      // Aktywny Strażnik ~/Pobrane i ~/Pulpit (inotify + FTS5) — lekki start po 4,5 s.
+      setTimeout(() => {
+        try { getDownloadsGuardian().start(); } catch { /* ignore */ }
+      }, 4500);
     } catch {
       /* skrót zajęty przez inny program — trudno */
     }
+    ipcMain.handle("jarvis:downloads-guardian-status", (event) => {
+      if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+      return getDownloadsGuardian().status();
+    });
+    ipcMain.handle("jarvis:downloads-guardian-toggle", (event, enabled) => {
+      if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+      const dg = getDownloadsGuardian();
+      return enabled ? dg.start() : dg.stop();
+    });
+    ipcMain.handle("jarvis:browser-ext-prepare-pair", (event) => {
+      if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+      return prepareAndPairBrowserBridge({ browserBridge: getBrowserBridge() });
+    });
+    ipcMain.handle("jarvis:browser-ext-open-folder", (event) => {
+      if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+      const pkg = installBrowserExtensionPackage();
+      if (!pkg.ok) return pkg;
+      try {
+        shell.showItemInFolder(pkg.firefoxXpiPath);
+      } catch {
+        void shell.openPath(pkg.targetRoot);
+      }
+      return pkg;
+    });
+    ipcMain.handle("jarvis:tailscale-status", (event) => {
+      if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+      return detectTailscaleStatus();
+    });
+    ipcMain.handle("jarvis:safe-storage-info", (event) => {
+      if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+      const sv = getSafeVault();
+      return {
+        ok: true,
+        available: sv.isAvailable(),
+        backend: sv.getBackendName(),
+        fallbackActive: sv.isUsingFallback(),
+      };
+    });
     ipcMain.handle("jarvis:doc-brain-index", async (event, payload = {}) => {
       if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
       return getDocBrain().indexAll(payload || {});

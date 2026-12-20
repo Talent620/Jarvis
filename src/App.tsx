@@ -45,7 +45,14 @@ const More = lazy(() => import("./components/More"));
 import Boot from "./components/Boot";
 import BossFab from "./components/BossFab";
 const LockScreen = lazy(() => import("./components/LockScreen"));
-import Onboarding, { needsOnboarding } from "./components/Onboarding";
+const Onboarding = lazy(() => import("./components/Onboarding"));
+const needsOnboarding = (): boolean => {
+  try {
+    return !localStorage.getItem("jarvis.onboarded.v1");
+  } catch {
+    return false;
+  }
+};
 const LicenseGate = lazy(() => import("./components/LicenseGate"));
 const UbuntuQrBridgeModal = lazy(() => import("./components/UbuntuQrBridgeModal"));
 const ModelWarehouseModal = lazy(() => import("./components/ModelWarehouseModal"));
@@ -198,9 +205,9 @@ import WorkspaceBreadcrumbs from "./components/workspace/WorkspaceBreadcrumbs";
 import WorkspaceStatusBar from "./components/workspace/WorkspaceStatusBar";
 import ResizeSplitter from "./components/workspace/ResizeSplitter";
 import ExecutionPipelineBar from "./components/workspace/ExecutionPipelineBar";
-import ContextInspectorPanel from "./components/workspace/ContextInspectorPanel";
-import BottomWorkbenchDrawer from "./components/workspace/BottomWorkbenchDrawer";
-import ModuleHelpDrawer from "./components/workspace/ModuleHelpDrawer";
+const ContextInspectorPanel = lazy(() => import("./components/workspace/ContextInspectorPanel"));
+const BottomWorkbenchDrawer = lazy(() => import("./components/workspace/BottomWorkbenchDrawer"));
+const ModuleHelpDrawer = lazy(() => import("./components/workspace/ModuleHelpDrawer"));
 import {
   LAYOUT_LIMITS,
   LAYOUT_PRESETS,
@@ -2768,6 +2775,11 @@ export default function App() {
       const query = pr && clip ? `${pr}\n\nKontekst ze schowka:\n${clip.slice(0, 1000)}` : pr || clip;
       if (query) sendRef.current(query);
     });
+    const offDownloadsGuardian = desktop()?.onDownloadsGuardianEvent?.((ev) => {
+      if (!ev || !ev.name) return;
+      const idxBadge = ev.indexed ? " · zindeksowano w FTS5 ✓" : "";
+      toast(`📥 Nowy plik (${ev.label || "plik"}): ${ev.name}${idxBadge}`);
+    });
     const offOmniAbort = (window as any).jarvisDesktop?.onOmniAbort?.(() => {
       void import("./lib/omniPilot").then(({ abortOmniPilot }) => abortOmniPilot()).catch(() => {});
       stopSpeaking();
@@ -2800,6 +2812,7 @@ export default function App() {
       offAutoLive?.();
       offTelegram?.();
       offWhisper?.();
+      offDownloadsGuardian?.();
       offOmniAbort?.();
       offSentinel?.();
     };
@@ -2836,12 +2849,14 @@ export default function App() {
   }
   if (onboarding)
     return (
-      <Onboarding
-        onDone={() => {
-          setOnboarding(false);
-          if (resolveProvider()) setShowSettings(false); // klucz dodany w kreatorze
-        }}
-      />
+      <Suspense fallback={<div className="onboard"><div className="onboard-orb" /></div>}>
+        <Onboarding
+          onDone={() => {
+            setOnboarding(false);
+            if (resolveProvider()) setShowSettings(false); // klucz dodany w kreatorze
+          }}
+        />
+      </Suspense>
     );
 
   // Świeże domknięcia dla akcji ⌘K (po zdefiniowaniu handlerów).
@@ -4820,19 +4835,21 @@ export default function App() {
             onDeltaResize={(delta) => setRightPanelWidth(layout.rightWidth - delta)}
             onReset={() => setRightPanelWidth(372)}
           />
-          <ContextInspectorPanel
-            layout={layout}
-            messages={messages}
-            busy={busy}
-            stepText={councilStep || step || undefined}
-            activeScreen={route.screen}
-            onClose={() => setRightPanelOpen(false)}
-            onOpenScreen={(id) => openScreen(id)}
-            onOpenHelp={(id) => setHelpModuleId(id)}
-            onOpenGuardian={() => setShowGuardian(true)}
-            onRunPrompt={(prompt) => { void handleSend(prompt); }}
-            onFoveatedInspect={isDesktop() ? () => { void handleFoveatedInspect(); } : undefined}
-          />
+          <Suspense fallback={null}>
+            <ContextInspectorPanel
+              layout={layout}
+              messages={messages}
+              busy={busy}
+              stepText={councilStep || step || undefined}
+              activeScreen={route.screen}
+              onClose={() => setRightPanelOpen(false)}
+              onOpenScreen={(id) => openScreen(id)}
+              onOpenHelp={(id) => setHelpModuleId(id)}
+              onOpenGuardian={() => setShowGuardian(true)}
+              onRunPrompt={(prompt) => { void handleSend(prompt); }}
+              onFoveatedInspect={isDesktop() ? () => { void handleFoveatedInspect(); } : undefined}
+            />
+          </Suspense>
         </>
       ) : (
         <button
@@ -4861,12 +4878,14 @@ export default function App() {
               onDeltaResize={(delta) => setBottomPanelHeight(layout.bottomHeight - delta)}
               onReset={() => setBottomPanelHeight(210)}
             />
-            <BottomWorkbenchDrawer
-              layout={layout}
-              onClose={() => setBottomPanelOpen(false)}
-              onOpenScreen={(id) => openScreen(id)}
-              onRunPrompt={(prompt) => { void handleSend(prompt); }}
-            />
+            <Suspense fallback={null}>
+              <BottomWorkbenchDrawer
+                layout={layout}
+                onClose={() => setBottomPanelOpen(false)}
+                onOpenScreen={(id) => openScreen(id)}
+                onRunPrompt={(prompt) => { void handleSend(prompt); }}
+              />
+            </Suspense>
           </>
         )}
       </div>
@@ -5414,34 +5433,36 @@ export default function App() {
           onCloseToChat={() => dispatch({ type: "close" })}
         />
       )}
-      <ModuleHelpDrawer
-        open={Boolean(helpModuleId)}
-        moduleId={helpModuleId || "chat"}
-        statusContext={{
-          hasBrain: hasUsableBrain(),
-          isDesktop: isDesktop(),
-          colabOnline: colabStatus.state === "online",
-          gateLocked: !readinessSnap.isChatUnlocked,
-          gateReason: readinessSnap.headline,
-        }}
-        onClose={() => setHelpModuleId(null)}
-        onRunPrompt={(prompt) => {
-          dispatch({ type: "close" });
-          void handleSend(prompt);
-        }}
-        onOpenScreen={(id) => {
-          if (id === "settings:interface") {
-            dispatch({
-              type: "open",
-              screen: "settings",
-              ctx: { tab: "interface", anchor: "set-adaptive-ui" } satisfies SettingsRouteContext,
-            });
-          } else {
-            openScreen(id);
-          }
-        }}
-        onOpenSplit={(tab) => toggleSplit(tab)}
-      />
+      <Suspense fallback={null}>
+        <ModuleHelpDrawer
+          open={Boolean(helpModuleId)}
+          moduleId={helpModuleId || "chat"}
+          statusContext={{
+            hasBrain: hasUsableBrain(),
+            isDesktop: isDesktop(),
+            colabOnline: colabStatus.state === "online",
+            gateLocked: !readinessSnap.isChatUnlocked,
+            gateReason: readinessSnap.headline,
+          }}
+          onClose={() => setHelpModuleId(null)}
+          onRunPrompt={(prompt) => {
+            dispatch({ type: "close" });
+            void handleSend(prompt);
+          }}
+          onOpenScreen={(id) => {
+            if (id === "settings:interface") {
+              dispatch({
+                type: "open",
+                screen: "settings",
+                ctx: { tab: "interface", anchor: "set-adaptive-ui" } satisfies SettingsRouteContext,
+              });
+            } else {
+              openScreen(id);
+            }
+          }}
+          onOpenSplit={(tab) => toggleSplit(tab)}
+        />
+      </Suspense>
       <WorkspaceStatusBar activeScreen={route.screen} onOpenHelp={(id) => setHelpModuleId(id)} />
       <LiveDock />
       <PromptModal />

@@ -15,6 +15,7 @@ const ALLOWED_EXTS = new Set([
   ".txt", ".md", ".pdf", ".csv", ".json", ".html", ".htm", ".xml",
   ".js", ".mjs", ".cjs", ".ts", ".tsx", ".py", ".sh",
   ".yml", ".yaml", ".ini", ".conf", ".log", ".sql",
+  ".gcode", ".gco", ".kicad_sch", ".net",
 ]);
 
 const SKIP_DIRS = new Set([
@@ -331,8 +332,73 @@ function createDocBrainFts5(opts = {}) {
     };
   }
 
+  async function indexSingleFile(filePath) {
+    const t0 = Date.now();
+    const resolved = path.resolve(String(filePath || ""));
+    if (!resolved || isSensitivePath(resolved)) {
+      return { ok: false, indexed: false, reason: "sensitive_or_empty", path: resolved };
+    }
+    const ext = path.extname(resolved).toLowerCase();
+    if (!ALLOWED_EXTS.has(ext)) {
+      return { ok: false, indexed: false, reason: "unsupported_ext", path: resolved, ext };
+    }
+    let st;
+    try {
+      st = fs.statSync(resolved);
+    } catch {
+      return { ok: false, indexed: false, reason: "not_found", path: resolved };
+    }
+    if (!st.isFile() || st.size <= 0 || st.size > maxFileBytes) {
+      return { ok: false, indexed: false, reason: "invalid_size", path: resolved, size: st.size };
+    }
+    await ensureDirMode();
+    let body = "";
+    if (ext === ".pdf") {
+      body = await extractPdfText(resolved, 32000, 2500);
+    } else {
+      body = readTextFileSafe(resolved, 32000);
+    }
+    if (!body) {
+      return { ok: false, indexed: false, reason: "empty_text", path: resolved, size: st.size };
+    }
+    const title = path.basename(resolved);
+    const applyRes = await runPyFts({
+      dbPath,
+      op: "apply",
+      upserts: [{
+        path: resolved,
+        title,
+        ext,
+        size: st.size,
+        mtimeMs: Math.round(st.mtimeMs),
+        body,
+      }],
+      removePaths: [],
+    }, 10000);
+    try {
+      if (fs.existsSync(dbPath)) fs.chmodSync(dbPath, 0o600);
+    } catch {
+      /* ignore */
+    }
+    if (!applyRes || !applyRes.ok) {
+      return { ok: false, indexed: false, reason: (applyRes && applyRes.error) || "apply_failed", path: resolved };
+    }
+    return {
+      ok: true,
+      indexed: true,
+      path: resolved,
+      title,
+      ext,
+      size: st.size,
+      snippet: body.slice(0, 180),
+      totalIndexed: Number(applyRes.totalIndexed) || 0,
+      durationMs: Math.max(1, Date.now() - t0),
+    };
+  }
+
   return {
     indexAll,
+    indexSingleFile,
     search,
     status,
     isSensitivePath,

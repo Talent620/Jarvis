@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   hardwareHealth: () => ipcRenderer.invoke("jarvis:hardware-health"),
   audioDevices: () => ipcRenderer.invoke("jarvis:audio-devices"),
   audioSetDevice: (payload) => ipcRenderer.invoke("jarvis:audio-set-device", payload || {}),
+  audioOptimizeHeadset: (payload) => ipcRenderer.invoke("jarvis:audio-optimize-headset", payload || {}),
   systemDiagnostics: () => ipcRenderer.invoke("jarvis:system-diagnostics"),
   secureStorageAvailable: () => ipcRenderer.invoke("jarvis:secure-available"),
   encryptSecret: (plaintext) => ipcRenderer.invoke("jarvis:secure-encrypt", String(plaintext || "")),
@@ -201,6 +202,17 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   docBrainIndex: (payload) => ipcRenderer.invoke("jarvis:doc-brain-index", payload || {}),
   docBrainSearch: (payload) => ipcRenderer.invoke("jarvis:doc-brain-search", payload || {}),
   docBrainStatus: () => ipcRenderer.invoke("jarvis:doc-brain-status"),
+  downloadsGuardianStatus: () => ipcRenderer.invoke("jarvis:downloads-guardian-status"),
+  downloadsGuardianToggle: (enabled) => ipcRenderer.invoke("jarvis:downloads-guardian-toggle", Boolean(enabled)),
+  onDownloadsGuardianEvent: (cb) => {
+    const h = (_e, entry) => cb(entry || {});
+    ipcRenderer.on("jarvis:downloads-guardian-event", h);
+    return () => ipcRenderer.removeListener("jarvis:downloads-guardian-event", h);
+  },
+  browserExtPreparePair: () => ipcRenderer.invoke("jarvis:browser-ext-prepare-pair"),
+  browserExtOpenFolder: () => ipcRenderer.invoke("jarvis:browser-ext-open-folder"),
+  tailscaleStatus: () => ipcRenderer.invoke("jarvis:tailscale-status"),
+  safeStorageInfo: () => ipcRenderer.invoke("jarvis:safe-storage-info"),
   whisperHudToggle: () => ipcRenderer.invoke("jarvis:whisper-hud-toggle"),
   whisperHudStatus: () => ipcRenderer.invoke("jarvis:whisper-hud-status"),
   onWhisperCommand: (cb) => {

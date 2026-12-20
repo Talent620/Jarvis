@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-20T13:26:12.872Z",
+  "taskId": "ubuntu-sovereign-os-upgrade",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-sovereign-nexus-v5",
+  "startCommit": "4b79bcc6c61d9c81c11d6d8ed187340c1a454e90",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Wdrożono pakiet Ubuntu Sovereign OS (1-7): mostek STT Zero-Renderer-Leak (Gemini/Groq multipartAudio) + Energy-VAD Wake-Word; auto-profil PipeWire Jabra Link 370 (Closed-Loop ACK, komendy 0 ms); sejf AES-256-GCM JVS2 dla LXQt; Strażnik ~/Pobrane z indeksem FTS5; instalator BrowserBridge XPI/Chromium + detektor Tailscale + karta w IntegrationsHub; dynamiczny launcher GPU, tryb --tray, systemd --user i odchudzony bundle (index 2.2 MB). Testy 501/501 plików (4619/4619) PASS, scan:secrets=0, lint=0 błędów, weryfikacja na żywo DISPLAY=:0 OK.",
+  "changedFiles": [
+    "android/capacitor.settings.gradle",
+    "electron/browser-bridge-installer.cjs",
+    "electron/doc-brain-fts5.cjs",
+    "electron/downloads-guardian.cjs",
+    "electron/linux-system.cjs",
+    "electron/main-env-vault.cjs",
+    "electron/main.cjs",
+    "electron/preload.cjs",
+    "electron/safe-storage-vault.cjs",
+    "electron/tailscale-mesh.cjs",
+    "ndroid/app/capacitor.build.gradle",
+    "scripts/install-ubuntu-systemd.sh",
+    "scripts/migrate-to-new-pc.mjs",
+    "scripts/ubuntu-jarvis-launcher.sh",
+    "src/App.tsx",
+    "src/components/IntegrationsHub.tsx",
+    "src/lib/desktop.ts",
+    "src/lib/desktopWakeWord.ts",
+    "src/lib/localToolCommands.ts",
+    "src/lib/tools.ts",
+    "src/lib/transcribe.ts",
+    "tests/jarvis7UbuntuSovereignUpgrade.test.ts",
+    "vite.config.ts"
+  ],
+  "commands": [
+    {
+      "command": "npm run scan:secrets",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run lint",
+      "exitCode": 0
+    },
+    {
+      "command": "JARVIS_LICENSE_REQUIRED=false npm run build",
+      "exitCode": 0
+    },
+    {
+      "command": "npm test (501/501 files, 4619/4619 tests PASS)",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Opcjonalnie: systemctl --user enable --now jarvis.service, załadowanie XPI w Firefox i instalacja Tailscale pod dostęp z Android APK po LTE.",
+  "relatedDecisions": [],
+  "redactions": 0
+}

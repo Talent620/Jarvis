@@ -1,4 +1,5 @@
-import { primaryKey } from "./keys";
+import { isMainVaultHandle, primaryKey } from "./keys";
+import { desktop } from "./desktop";
 import { fetchTimeout } from "./http";
 import { store } from "./store";
 import { transcribeLocal, localSttUsable, decodeTo16kMono } from "./localWhisper";
@@ -145,25 +146,46 @@ async function transcribeWithGeminiAudio(blob: Blob, lang = "pl"): Promise<strin
     if (!data) return null;
     const rawMime = (blob.type || "audio/webm").split(";")[0].trim() || "audio/webm";
     const langName = lang.slice(0, 2) === "pl" ? "polskim" : lang;
+    const baseUrl = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent";
+    const payloadStr = JSON.stringify({
+      contents: [
+        {
+          role: "user",
+          parts: [
+            {
+              text: `Przepisz dokładnie na tekst wypowiedź głosową w języku ${langName}. Zwróć WYŁĄCZNIE sam przepisany tekst (bez komentarzy i cudzysłowów). Jeśli na nagraniu jest wyłącznie cisza lub szum bez słów, zwróć pusty ciąg.`,
+            },
+            { inlineData: { mimeType: rawMime, data } },
+          ],
+        },
+      ],
+      generationConfig: { temperature: 0 },
+    });
+    if (shouldUseElectronMainBridge(baseUrl, geminiKey, store.settings.proxyUrl)) {
+      const bHeaders: Record<string, string> = { "Content-Type": "application/json" };
+      if (!isMainVaultHandle(geminiKey)) {
+        bHeaders["x-goog-api-key"] = geminiKey;
+      }
+      const bRes = await bridgeJsonPost({
+        url: baseUrl,
+        apiKey: geminiKey,
+        headers: bHeaders,
+        body: payloadStr,
+        timeoutMs: 25_000,
+      });
+      if (!bRes.ok || !bRes.json) return null;
+      const parts = bRes.json?.candidates?.[0]?.content?.parts;
+      const text = Array.isArray(parts)
+        ? parts.map((p: { text?: string }) => p?.text || "").join(" ").trim()
+        : "";
+      return text || "";
+    }
     const res = await fetchTimeout(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
+      `${baseUrl}?key=${encodeURIComponent(geminiKey)}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [
-            {
-              role: "user",
-              parts: [
-                {
-                  text: `Przepisz dokładnie na tekst wypowiedź głosową w języku ${langName}. Zwróć WYŁĄCZNIE sam przepisany tekst (bez komentarzy i cudzysłowów). Jeśli na nagraniu jest wyłącznie cisza lub szum bez słów, zwróć pusty ciąg.`,
-                },
-                { inlineData: { mimeType: rawMime, data } },
-              ],
-            },
-          ],
-          generationConfig: { temperature: 0 },
-        }),
+        body: payloadStr,
       },
       25_000,
     );
@@ -235,20 +257,54 @@ export async function transcribeAudio(blob: Blob, lang = "pl"): Promise<{ text: 
   }
   const t0 = Date.now();
   try {
-    const form = new FormData();
-    form.append("file", blob, "nagranie.webm");
-    form.append("model", "whisper-large-v3-turbo");
-    form.append("language", lang);
-    form.append("response_format", "json");
-    const res = await fetchTimeout("https://api.groq.com/openai/v1/audio/transcriptions", {
-      method: "POST",
-      headers: { authorization: `Bearer ${key}` },
-      body: form,
-    }, 60000);
-    const d = await res.json().catch(() => null);
-    if (!res.ok || !d) {
-      const msg = d?.error?.message || `Błąd transkrypcji (${res.status}).`;
-      reportOutcome("groq", "whisper-large-v3-turbo", key, false, { error: Object.assign(new Error(msg), { status: res.status }) });
+    const groqUrl = "https://api.groq.com/openai/v1/audio/transcriptions";
+    const desk = desktop();
+    const useBridge = Boolean(desk?.cloudLlmRequest) && !store.settings.proxyUrl?.trim();
+    let ok = false;
+    let status = 0;
+    let d: any = null;
+    if (useBridge) {
+      const base64 = await blobToBase64(blob);
+      const bRes = await desk!.cloudLlmRequest!({
+        url: groqUrl,
+        method: "POST",
+        vaultHandle: isMainVaultHandle(key) ? key : undefined,
+        headers: isMainVaultHandle(key) ? {} : { authorization: `Bearer ${key}` },
+        multipartAudio: {
+          base64,
+          filename: "nagranie.webm",
+          mimeType: (blob.type || "audio/webm").split(";")[0].trim() || "audio/webm",
+          fields: {
+            model: "whisper-large-v3-turbo",
+            language: lang,
+            response_format: "json",
+          },
+        },
+        timeoutMs: 60000,
+      });
+      ok = Boolean(bRes.ok);
+      status = Number(bRes.status || 0);
+      if (bRes.bodyText) {
+        try { d = JSON.parse(bRes.bodyText); } catch { d = null; }
+      }
+    } else {
+      const form = new FormData();
+      form.append("file", blob, "nagranie.webm");
+      form.append("model", "whisper-large-v3-turbo");
+      form.append("language", lang);
+      form.append("response_format", "json");
+      const res = await fetchTimeout(groqUrl, {
+        method: "POST",
+        headers: { authorization: `Bearer ${key}` },
+        body: form,
+      }, 60000);
+      ok = res.ok;
+      status = res.status;
+      d = await res.json().catch(() => null);
+    }
+    if (!ok || !d) {
+      const msg = d?.error?.message || `Błąd transkrypcji (${status}).`;
+      reportOutcome("groq", "whisper-large-v3-turbo", key, false, { error: Object.assign(new Error(msg), { status }) });
       const nvText = await transcribeWithNvidiaOmniAudio(blob, lang);
       if (nvText !== null) return { text: nvText };
       const gemText = await transcribeWithGeminiAudio(blob, lang);

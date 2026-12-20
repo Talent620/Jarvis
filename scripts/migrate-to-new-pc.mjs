@@ -50,14 +50,23 @@ cd "$REPO_DIR"
 npm ci
 JARVIS_LICENSE_REQUIRED=false npm run build
 
-echo "4) Tworzę launcher ~/.local/bin/jarvis-start oraz skrót pulpitu..."
-mkdir -p "$HOME/.local/bin" "$HOME/.local/share/applications" "$HOME/.config/jarvis"
-cat > "$HOME/.local/bin/jarvis-start" <<EOF
+echo "4) Tworzę dynamiczny launcher ~/.local/bin/jarvis-start, usługę systemd --user oraz skrót pulpitu..."
+mkdir -p "$HOME/.local/bin" "$HOME/.local/share/applications" "$HOME/.config/jarvis" /dev/shm/jarvis-runtime
+if [ -f "$REPO_DIR/scripts/ubuntu-jarvis-launcher.sh" ]; then
+  cp "$REPO_DIR/scripts/ubuntu-jarvis-launcher.sh" "$HOME/.local/bin/jarvis-start"
+  sed -i "s|/home/ubuntu/Jarvis-latest|$REPO_DIR|g" "$HOME/.local/bin/jarvis-start"
+else
+  cat > "$HOME/.local/bin/jarvis-start" <<EOF
 #!/usr/bin/env bash
 cd "$REPO_DIR"
-exec npx electron . --no-sandbox $GPU_FLAGS "$@"
+exec npx electron . --no-sandbox $GPU_FLAGS "\\$@"
 EOF
+fi
 chmod +x "$HOME/.local/bin/jarvis-start"
+
+if [ -f "$REPO_DIR/scripts/install-ubuntu-systemd.sh" ]; then
+  bash "$REPO_DIR/scripts/install-ubuntu-systemd.sh" "$REPO_DIR" || true
+fi
 
 cat > "$HOME/.local/share/applications/jarvis.desktop" <<EOF
 [Desktop Entry]
@@ -68,6 +77,11 @@ Exec=$HOME/.local/bin/jarvis-start
 Terminal=false
 Categories=Utility;Development;
 EOF
+
+if ! command -v tailscale >/dev/null 2>&1; then
+  echo "🌐 Wskazówka: aby łączyć telefon Android APK spoza domu (LTE/5G, 0 otwartych portów), zainstaluj Tailscale:"
+  echo "   curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up"
+fi
 
 if [ "$HAS_AVX2" = "1" ] && ! command -v ollama >/dev/null 2>&1; then
   echo "💡 Wskazówka: ten komputer ma AVX2! Możesz opcjonalnie zainstalować lokalną Ollamę:"

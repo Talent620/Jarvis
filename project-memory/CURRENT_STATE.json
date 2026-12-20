@@ -1,19 +1,40 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-20T12:14:50.609Z",
+  "generatedAt": "2026-12-20T13:26:13.088Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "bd7a621bfa00cf1f9091930a9e4da8759305a849",
-    "shortCommit": "bd7a621",
+    "commit": "4b79bcc6c61d9c81c11d6d8ed187340c1a454e90",
+    "shortCommit": "4b79bcc",
     "branch": "feat/jarvis-sovereign-nexus-v5",
     "dirty": true,
     "changes": [
       "M android/app/capacitor.build.gradle",
       " M android/capacitor.settings.gradle",
-      "?? project-memory/events/20261220T121450362Z-antigravity-jarvis7-android-apk-upgrade.json"
+      " M electron/doc-brain-fts5.cjs",
+      " M electron/linux-system.cjs",
+      " M electron/main-env-vault.cjs",
+      " M electron/main.cjs",
+      " M electron/preload.cjs",
+      " M scripts/migrate-to-new-pc.mjs",
+      " M src/App.tsx",
+      " M src/components/IntegrationsHub.tsx",
+      " M src/lib/desktop.ts",
+      " M src/lib/desktopWakeWord.ts",
+      " M src/lib/localToolCommands.ts",
+      " M src/lib/tools.ts",
+      " M src/lib/transcribe.ts",
+      " M vite.config.ts",
+      "?? electron/browser-bridge-installer.cjs",
+      "?? electron/downloads-guardian.cjs",
+      "?? electron/safe-storage-vault.cjs",
+      "?? electron/tailscale-mesh.cjs",
+      "?? project-memory/events/20261220T132612872Z-antigravity-ubuntu-sovereign-os-upgrade.json",
+      "?? scripts/install-ubuntu-systemd.sh",
+      "?? scripts/ubuntu-jarvis-launcher.sh",
+      "?? tests/jarvis7UbuntuSovereignUpgrade.test.ts"
     ],
-    "worktreeFingerprint": "c09f644ae5a5f150fea8278b2e0e2105043d91ed6a4274170660d052ecc29eb0"
+    "worktreeFingerprint": "0e5fdfb12bada718fbdb43eb74df9094110f8b4fb9d5801ee700b414a505f949"
   },
   "repository": {
     "status": "OK",
@@ -47,7 +68,7 @@
     },
     {
       "dir": "project-memory",
-      "files": 160
+      "files": 161
     },
     {
       "dir": "src/components",
@@ -616,6 +637,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "4b79bcc",
+      "date": "2026-12-20T13:14:51+01:00",
+      "subject": "chore(memory): sync state after JARVIS 7.0 Android APK build"
+    },
+    {
       "hash": "bd7a621",
       "date": "2026-12-20T13:14:47+01:00",
       "subject": "feat(android): CapacitorHttp zero-CORS bridge, native telemetry/apps/clipboard/quick-settings, AES-256-GCM personal seed builder"
@@ -659,11 +685,6 @@
       "hash": "6e5167c",
       "date": "2026-12-20T10:26:21+01:00",
       "subject": "fix(boot): emit unified all-connected status immediately before background integration probes"
-    },
-    {
-      "hash": "44237f2",
-      "date": "2026-12-20T10:20:52+01:00",
-      "subject": "chore(memory): sync project state"
     }
   ],
   "checks": {
@@ -677,7 +698,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita 4c0d75e, HEAD to bd7a621 — kod się różni",
+      "reason": "raport z commita 4c0d75e, HEAD to 4b79bcc — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -690,7 +711,7 @@
         "problems": "✖ 4 problems (1 error, 3 warnings)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to bd7a621 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 4b79bcc — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -704,7 +725,7 @@
         "tests": "Tests  1 failed | 4594 passed (4595)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to bd7a621 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 4b79bcc — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -717,7 +738,7 @@
         "built": null
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to bd7a621 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 4b79bcc — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -875,10 +896,18 @@
     ]
   },
   "events": {
-    "total": 128,
-    "valid": 128,
+    "total": 129,
+    "valid": 129,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261220T132612872Z-antigravity-ubuntu-sovereign-os-upgrade.json",
+        "timestamp": "2026-12-20T13:26:12.872Z",
+        "agent": "antigravity",
+        "taskId": "ubuntu-sovereign-os-upgrade",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Opcjonalnie: systemctl --user enable --now jarvis.service, załadowanie XPI w Firefox i instalacja Tailscale pod dostęp z Android APK po LTE."
+      },
       {
         "file": "project-memory/events/20261220T121450362Z-antigravity-jarvis7-android-apk-upgrade.json",
         "timestamp": "2026-12-20T12:14:50.362Z",
@@ -950,20 +979,12 @@
         "taskId": "ultimate-owner-edition-20261220",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Eksport 7 czystych plików na Google Drive (JARVIS_7_ULTIMATE_VERIFIED_2026-12-20) i uruchomienie świeżego JARVIS-a na DISPLAY=:0."
-      },
-      {
-        "file": "project-memory/events/20261219T081703840Z-codex-colab6h-omega-marathon.json",
-        "timestamp": "2026-12-19T08:17:03.840Z",
-        "agent": "codex",
-        "taskId": "colab6h-omega-marathon",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Przejrzeć raport poranny i ewentualnie otwarte sprawy w worktree."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261220T121450362Z-antigravity-jarvis7-android-apk-upgrade.json",
-    "text": "Uruchomić desktopowego JARVIS-a na DISPLAY=:0 i przekazać link do pobrania APK użytkownikowi."
+    "from": "project-memory/events/20261220T132612872Z-antigravity-ubuntu-sovereign-os-upgrade.json",
+    "text": "Opcjonalnie: systemctl --user enable --now jarvis.service, załadowanie XPI w Firefox i instalacja Tailscale pod dostęp z Android APK po LTE."
   },
   "decisions": [
     {
@@ -1073,5 +1094,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "54d6f613aaba2114183a370201e7d74fdb51a6beff7c0ac8ef6f102e47f9b470"
+  "integrity": "c9572e23c8419c6bee51dbacdf0bf795d02ccf36e21610d8b4c72b5219023586"
 }

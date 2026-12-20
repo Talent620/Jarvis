@@ -112,8 +112,20 @@ export default defineConfig({
           if (id.includes("/node_modules/zod/")) {
             return "zod-vendor";
           }
-          if (id.includes("/node_modules/@capacitor/")) {
+          if (
+            id.includes("/node_modules/@capacitor/") ||
+            id.includes("/node_modules/@capacitor-community/") ||
+            id.includes("/node_modules/@capgo/") ||
+            id.includes("/node_modules/@ebarooni/") ||
+            id.includes("/node_modules/send-intent/")
+          ) {
             return "capacitor-vendor";
+          }
+          if (id.includes("/node_modules/@modelcontextprotocol/")) {
+            return "mcp-vendor";
+          }
+          if (id.includes("/node_modules/parse5/")) {
+            return "parse5-vendor";
           }
           if (id.includes("/node_modules/qrcode/") || id.includes("/node_modules/jsqr/")) {
             return "qr-vendor";

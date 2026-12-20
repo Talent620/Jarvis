@@ -83,6 +83,36 @@ export function IntegrationsHubContent({
   const [tgTokenDraft, setTgTokenDraft] = useState("");
   const [hwTier, setHwTier] = useState<{ label?: string; summary?: string; ftsMaxFiles?: number; recommendedLocalModel?: string | null } | null>(null);
   const [migMsg, setMigMsg] = useState("");
+  const [ubuntuAudio, setUbuntuAudio] = useState<{
+    defaultSink?: string;
+    defaultSource?: string;
+    sourceMuted?: boolean | null;
+    volumePercent?: number | null;
+    headset?: { detected: boolean; label: string; splitRouting: boolean; active: boolean };
+  } | null>(null);
+  const [ubuntuAudioMsg, setUbuntuAudioMsg] = useState("");
+  const [safeInfo, setSafeInfo] = useState<{ available?: boolean; backend?: string; fallbackActive?: boolean } | null>(null);
+  const [dlGuardian, setDlGuardian] = useState<{
+    running?: boolean;
+    activeWatchers?: number;
+    recent?: Array<{ id: string; name: string; label: string; indexed: boolean; quickPrompt: string }>;
+  } | null>(null);
+  const [extPair, setExtPair] = useState<{
+    pairingCode?: string;
+    unpackedDir?: string;
+    firefoxXpiPath?: string;
+    wsUrl?: string;
+    detectedBrowsers?: Array<{ id: string; label: string; loadHint: string }>;
+  } | null>(null);
+  const [extMsg, setExtMsg] = useState("");
+  const [tsInfo, setTsInfo] = useState<{
+    installed?: boolean;
+    running?: boolean;
+    tailscaleIps?: string[];
+    magicDns?: string;
+    peerCount?: number;
+    installHint?: string;
+  } | null>(null);
 
   const refreshTgAndHw = useCallback(async () => {
     const d = desktop();
@@ -94,6 +124,22 @@ export function IntegrationsHubContent({
     if (typeof d.hardwareTier === "function") {
       const hw = await d.hardwareTier().catch(() => null);
       if (hw && hw.ok) setHwTier(hw);
+    }
+    if (typeof d.audioDevices === "function") {
+      const aud = await d.audioDevices().catch(() => null);
+      if (aud && aud.ok) setUbuntuAudio(aud);
+    }
+    if (typeof d.safeStorageInfo === "function") {
+      const sf = await d.safeStorageInfo().catch(() => null);
+      if (sf && sf.ok) setSafeInfo(sf);
+    }
+    if (typeof d.downloadsGuardianStatus === "function") {
+      const dg = await d.downloadsGuardianStatus().catch(() => null);
+      if (dg && dg.ok) setDlGuardian(dg);
+    }
+    if (typeof d.tailscaleStatus === "function") {
+      const ts = await d.tailscaleStatus().catch(() => null);
+      if (ts && ts.ok) setTsInfo(ts);
     }
   }, []);
 
@@ -618,6 +664,170 @@ export function IntegrationsHubContent({
             </div>
           )}
           {tgStatus?.lastError && <div style={{ fontSize: 11.5, color: "#fbbf24" }}>Ostatni status: {tgStatus.lastError}</div>}
+        </div>
+      )}
+
+      {isDesktop() && (
+        <div className="ihub-card" style={{ marginTop: 12, padding: 14, display: "grid", gap: 10 }} data-testid="ihub-ubuntu-sovereign-card">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <div style={{ fontSize: 14, fontWeight: 700 }}>🐧 Ubuntu Sovereign OS — Audio, Sejf, Strażnik i Wtyczka</div>
+            <span className="tag">{safeInfo?.available ? `🔐 ${safeInfo.backend || "AES-256-GCM"}` : "Sprawdzanie…"}</span>
+          </div>
+
+          {/* 1. Audio PipeWire & Jabra */}
+          <div style={{ display: "grid", gap: 4, padding: "8px 10px", borderRadius: 8, border: "1px solid rgba(255,255,255,0.08)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <span style={{ fontSize: 12.5, fontWeight: 600 }}>
+                🎧 Audio PipeWire{ubuntuAudio?.headset?.detected ? ` · ${ubuntuAudio.headset.label}` : ""}
+              </span>
+              <span className="tag" style={{ color: ubuntuAudio?.headset?.splitRouting ? "#fbbf24" : "#5eead4" }}>
+                {ubuntuAudio?.headset?.splitRouting
+                  ? "Rozjechane audio (Split)"
+                  : ubuntuAudio?.headset?.active
+                    ? "Zestaw aktywny"
+                    : "Domyślne systemowe"}
+              </span>
+            </div>
+            <div className="muted" style={{ fontSize: 11.5 }}>
+              Wyjście: {ubuntuAudio?.defaultSink || "—"} · Mikrofon: {ubuntuAudio?.defaultSource || "—"}
+              {ubuntuAudio?.sourceMuted ? " [WYCISZONY]" : ""} · Głośność: {ubuntuAudio?.volumePercent ?? "—"}%
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginTop: 4 }}>
+              <button
+                type="button"
+                className="btn primary"
+                style={{ width: "auto", marginTop: 0, minHeight: 44 }}
+                data-testid="ihub-ubuntu-headset-btn"
+                onClick={() => {
+                  void desktop()?.audioOptimizeHeadset?.().then((res) => {
+                    if (res?.ok) {
+                      setUbuntuAudioMsg(res.detail || `Wyrównano audio (${res.label || "zestaw"}).`);
+                      toast("🎧 Audio PipeWire wyrównane ✓");
+                    } else {
+                      setUbuntuAudioMsg(res?.detail || res?.error || "Nie udało się wyrównać audio.");
+                    }
+                    void refreshTgAndHw();
+                  });
+                }}
+              >
+                🎧 Wyrównaj Jabra / Słuchawki
+              </button>
+              {ubuntuAudioMsg && <span className="muted" style={{ fontSize: 11.5 }}>{ubuntuAudioMsg}</span>}
+            </div>
+          </div>
+
+          {/* 2. Sejf poświadczeń */}
+          <div className="muted" style={{ fontSize: 12 }}>
+            🔐 <b>Sejf Poświadczeń:</b> {safeInfo?.available
+              ? (safeInfo.fallbackActive
+                ? "Sovereign AES-256-GCM Seal (HKDF + machine-id, 0600 — pełne szyfrowanie bez LXQt keyring)"
+                : `Natywny pęk kluczy OS (${safeInfo.backend})`)
+              : "Ładowanie…"}
+          </div>
+
+          {/* 3. Strażnik ~/Pobrane + FTS5 */}
+          <div style={{ display: "grid", gap: 6, padding: "8px 10px", borderRadius: 8, border: "1px solid rgba(255,255,255,0.08)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <span style={{ fontSize: 12.5, fontWeight: 600 }}>
+                📥 Strażnik ~/Pobrane i ~/Pulpit (inotify + FTS5)
+              </span>
+              <span className="tag">
+                {dlGuardian?.running ? `Aktywny (${dlGuardian.activeWatchers || 0} kat.)` : "Wstrzymany"}
+              </span>
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              <button
+                type="button"
+                className="btn"
+                style={{ width: "auto", marginTop: 0, minHeight: 44 }}
+                data-testid="ihub-downloads-guardian-toggle"
+                onClick={() => {
+                  const next = !dlGuardian?.running;
+                  void desktop()?.downloadsGuardianToggle?.(next).then((res) => {
+                    if (res) {
+                      setDlGuardian((prev) => ({ ...(prev || {}), running: Boolean(res.running), activeWatchers: res.activeWatchers }));
+                      toast(res.running ? "📥 Strażnik ~/Pobrane włączony ✓" : "📥 Strażnik ~/Pobrane wstrzymany");
+                    }
+                  });
+                }}
+              >
+                {dlGuardian?.running ? "Wstrzymaj Strażnika" : "Włącz Strażnika"}
+              </button>
+              <span className="muted" style={{ fontSize: 11.5 }}>
+                Ostatnie wykryte: {dlGuardian?.recent?.length || 0}
+              </span>
+            </div>
+            {Array.isArray(dlGuardian?.recent) && dlGuardian!.recent.length > 0 && (
+              <div style={{ display: "grid", gap: 4, fontSize: 11.5 }}>
+                {dlGuardian!.recent.slice(0, 4).map((item) => (
+                  <div key={item.id} style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                    <span>{item.indexed ? "✓" : "•"} <b>{item.name}</b> ({item.label})</span>
+                    <span className="muted">{item.indexed ? "FTS5" : "Zauważony"}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* 4. Wtyczka BrowserBridge + Tailscale Mesh */}
+          <div style={{ display: "grid", gap: 6, padding: "8px 10px", borderRadius: 8, border: "1px solid rgba(255,255,255,0.08)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <span style={{ fontSize: 12.5, fontWeight: 600 }}>🧩 Wtyczka BrowserBridge (:47823) &amp; 🌐 Tailscale</span>
+              <span className="tag">
+                {tsInfo?.running ? `Tailscale ${tsInfo.tailscaleIps?.[0] || "OK"}` : tsInfo?.installed ? "Tailscale zatrzymany" : "Brak Tailscale"}
+              </span>
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              <button
+                type="button"
+                className="btn primary"
+                style={{ width: "auto", marginTop: 0, minHeight: 44 }}
+                data-testid="ihub-browser-ext-pair-btn"
+                onClick={() => {
+                  void desktop()?.browserExtPreparePair?.().then((res) => {
+                    if (res?.ok) {
+                      setExtPair(res);
+                      setExtMsg(
+                        res.pairingCode
+                          ? `Pakiet gotowy! Kod 6-cyfrowy: ${res.pairingCode} (Firefox XPI / Chromium rozpakowane)`
+                          : "Pakiet wtyczki zbudowany (XPI + katalog Chromium).",
+                      );
+                      toast("🧩 Pakiet BrowserBridge + kod parowania gotowe ✓");
+                    } else {
+                      setExtMsg(res?.error || "Nie udało się przygotować wtyczki.");
+                    }
+                  });
+                }}
+              >
+                🧩 Przygotuj wtyczkę + kod 6-cyfrowy
+              </button>
+              <button
+                type="button"
+                className="btn"
+                style={{ width: "auto", marginTop: 0, minHeight: 44 }}
+                data-testid="ihub-browser-ext-folder-btn"
+                onClick={() => {
+                  void desktop()?.browserExtOpenFolder?.().then((res) => {
+                    if (res?.ok) toast("📂 Otwarto folder z wtyczką BrowserBridge");
+                  });
+                }}
+              >
+                📂 Otwórz folder wtyczki
+              </button>
+            </div>
+            {extPair?.pairingCode && (
+              <div style={{ fontSize: 13, fontWeight: 700, color: "#5eead4" }}>
+                Kod parowania BrowserBridge: <code>{extPair.pairingCode}</code> · <code>{extPair.wsUrl || "ws://127.0.0.1:47823"}</code>
+              </div>
+            )}
+            {extMsg && <div className="muted" style={{ fontSize: 11.5 }}>{extMsg}</div>}
+            <div className="muted" style={{ fontSize: 11.5 }}>
+              🌐 <b>Tailscale (Ubuntu ↔ Android po LTE):</b>{" "}
+              {tsInfo?.running
+                ? `Połączono (${(tsInfo.tailscaleIps || []).join(", ")}${tsInfo.magicDns ? ` · ${tsInfo.magicDns}` : ""})`
+                : `Brak połączenia · instalacja: ${tsInfo?.installHint || "curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up"}`}
+            </div>
+          </div>
         </div>
       )}
 

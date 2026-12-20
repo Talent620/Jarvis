@@ -813,6 +813,81 @@ function parsePactlShortList(stdout, defaultName) {
     .filter((d) => d.name);
 }
 
+const HEADSET_NAME_RE = /(jabra|usb-|bluez|headset|logitech|poly|plantronics|sony|bose|hyperx|corsair|airpods|steelseries|razer|sennheiser|beats)/i;
+
+function extractDeviceKey(name) {
+  const s = String(name || "").toLowerCase();
+  const m = /(jabra[^.]*|logitech[^.]*|plantronics[^.]*|poly[^.]*|bluez_output\.[^.]+|bluez_input\.[^.]+|usb-[^.]*)/i.exec(s);
+  return m ? m[1].replace(/bluez_(?:output|input)\./, "") : "";
+}
+
+function prettyHeadsetLabel(name) {
+  const s = String(name || "");
+  if (/jabra[_\s-]*link[_\s-]*370/i.test(s)) return "Jabra Link 370";
+  if (/jabra/i.test(s)) return "Jabra (zestaw słuchawkowy)";
+  if (/bluez/i.test(s)) return "Słuchawki Bluetooth";
+  if (/usb-/i.test(s)) {
+    const m = /usb-[0-9a-f]{4}_([^.]+?)(?:_[0-9A-F]{6,})?(?:-00)?\./i.exec(s);
+    if (m && m[1]) return m[1].replace(/_/g, " ").trim();
+    return "Zestaw słuchawkowy USB";
+  }
+  return s.slice(0, 48);
+}
+
+/** Rozpoznaje zewnętrzny zestaw słuchawkowy USB/Bluetooth (np. Jabra Link 370) oraz wykrywa rozjechany routing. */
+function detectHeadsetCandidate(devInfo = {}) {
+  const sinks = Array.isArray(devInfo.sinks) ? devInfo.sinks : [];
+  const mics = Array.isArray(devInfo.microphones) ? devInfo.microphones : [];
+  const defaultSink = String(devInfo.defaultSink || "");
+  const defaultSource = String(devInfo.defaultSource || "");
+
+  const extSinks = sinks.filter((d) => HEADSET_NAME_RE.test(String(d.name || "")));
+  const extMics = mics.filter((d) => HEADSET_NAME_RE.test(String(d.name || "")));
+
+  let matchedSink = null;
+  let matchedSource = null;
+
+  // Priorytet: Jabra lub pasujący komplet (sink + source dla tego samego urządzenia)
+  for (const s of extSinks) {
+    const key = extractDeviceKey(s.name);
+    const pair = key ? extMics.find((m) => extractDeviceKey(m.name) === key || m.name.toLowerCase().includes(key.slice(0, 12))) : null;
+    if (pair) {
+      matchedSink = s;
+      matchedSource = pair;
+      if (/jabra/i.test(s.name)) break;
+    }
+  }
+  if (!matchedSink && extSinks.length) matchedSink = extSinks.find((s) => /jabra/i.test(s.name)) || extSinks[0];
+  if (!matchedSource && extMics.length) matchedSource = extMics.find((m) => /jabra/i.test(m.name)) || extMics[0];
+
+  if (!matchedSink && !matchedSource) {
+    return {
+      detected: false,
+      label: "",
+      sinkName: "",
+      sourceName: "",
+      splitRouting: false,
+      active: false,
+    };
+  }
+
+  const sinkName = matchedSink ? matchedSink.name : "";
+  const sourceName = matchedSource ? matchedSource.name : "";
+  const sinkIsDefault = Boolean(sinkName && defaultSink === sinkName);
+  const sourceIsDefault = Boolean(sourceName && defaultSource === sourceName);
+  const splitRouting = Boolean((sinkName && sourceName && sinkIsDefault !== sourceIsDefault));
+  const active = Boolean((!sinkName || sinkIsDefault) && (!sourceName || sourceIsDefault));
+
+  return {
+    detected: true,
+    label: prettyHeadsetLabel(sinkName || sourceName),
+    sinkName,
+    sourceName,
+    splitRouting,
+    active,
+  };
+}
+
 /** Odczytaj wyjścia audio (sinks) i mikrofony (sources) w PipeWire / PulseAudio. */
 async function linuxAudioDevices(opts = {}) {
   const runner = opts.run || defaultRun;
@@ -846,6 +921,8 @@ async function linuxAudioDevices(opts = {}) {
     else if (/\b(?:no|false|nie)\b/i.test(srcMuteRes.stdout)) sourceMuted = false;
   }
 
+  const headset = detectHeadsetCandidate({ sinks, microphones, defaultSink, defaultSource });
+
   return {
     ok: true,
     status: "SUCCESS",
@@ -858,6 +935,90 @@ async function linuxAudioDevices(opts = {}) {
     sinks,
     sources,
     microphones,
+    headset,
+  };
+}
+
+/**
+ * Automatycznie wyrównuje routing audio (wyjście + mikrofon) na zestaw słuchawkowy USB/Bluetooth (np. Jabra Link 370),
+ * odmutowuje oba kanały i w razie zbyt cichego wyjścia (< 25%) ustawia bezpieczne 65% z potwierdzeniem Closed-Loop ACK.
+ */
+async function linuxOptimizeHeadsetAudio(payload = {}, opts = {}) {
+  const runner = opts.run || defaultRun;
+  const devInfo = await linuxAudioDevices({ run: runner });
+  if (!devInfo.ok) return devInfo;
+
+  const reqTarget = String(payload && payload.target ? payload.target : "").trim().toLowerCase();
+  let sinkHit = null;
+  let sourceHit = null;
+
+  if (reqTarget) {
+    sinkHit = devInfo.sinks.find((s) => s.id === reqTarget || s.name.toLowerCase().includes(reqTarget)) || null;
+    sourceHit = devInfo.microphones.find((m) => m.id === reqTarget || m.name.toLowerCase().includes(reqTarget)) || null;
+  } else if (devInfo.headset && devInfo.headset.detected) {
+    sinkHit = devInfo.sinks.find((s) => s.name === devInfo.headset.sinkName) || null;
+    sourceHit = devInfo.microphones.find((m) => m.name === devInfo.headset.sourceName) || null;
+  }
+
+  if (reqTarget && !sinkHit && !sourceHit) {
+    return {
+      ok: false,
+      status: "FAILED",
+      channel: "desktop-local",
+      error: "err:device-not-found",
+      detail: `Nie znaleziono zestawu audio pasującego do „${reqTarget}”.`,
+    };
+  }
+
+  const actions = [];
+  if (sinkHit) {
+    const r = await runner("pactl", ["set-default-sink", sinkHit.name], 2200);
+    if (r.ok) actions.push(`wyjście → ${prettyHeadsetLabel(sinkHit.name)}`);
+  }
+  if (sourceHit) {
+    const r = await runner("pactl", ["set-default-source", sourceHit.name], 2200);
+    if (r.ok) actions.push(`mikrofon → ${prettyHeadsetLabel(sourceHit.name)}`);
+  }
+
+  // Samoleczenie: zawsze odmutuj domyślny mikrofon i wyjście
+  await runner("pactl", ["set-source-mute", "@DEFAULT_SOURCE@", "0"], 1800);
+  await runner("pactl", ["set-sink-mute", "@DEFAULT_SINK@", "0"], 1800);
+
+  let boostedVolume = false;
+  if (devInfo.volumePercent !== null && devInfo.volumePercent < 25) {
+    const volRes = await runner("pactl", ["set-sink-volume", "@DEFAULT_SINK@", "65%"], 1800);
+    if (volRes.ok) {
+      boostedVolume = true;
+      actions.push("głośność → 65%");
+    }
+  }
+
+  const [verifySinkRes, verifySourceRes, verifyMuteRes] = await Promise.all([
+    runner("pactl", ["get-default-sink"], 1800),
+    runner("pactl", ["get-default-source"], 1800),
+    runner("pactl", ["get-source-mute", "@DEFAULT_SOURCE@"], 1800),
+  ]);
+  const currentSink = verifySinkRes.ok ? String(verifySinkRes.stdout || "").trim() : "";
+  const currentSource = verifySourceRes.ok ? String(verifySourceRes.stdout || "").trim() : "";
+  const micUnmuted = verifyMuteRes.ok ? !/\b(?:yes|true|tak)\b/i.test(verifyMuteRes.stdout) : true;
+  const verifiedSink = sinkHit ? currentSink === sinkHit.name : true;
+  const verifiedSource = sourceHit ? currentSource === sourceHit.name : true;
+  const label = (sinkHit || sourceHit) ? prettyHeadsetLabel((sinkHit || sourceHit).name) : "domyślne audio";
+
+  return {
+    ok: verifiedSink && verifiedSource,
+    status: verifiedSink && verifiedSource ? "SUCCESS" : "UNVERIFIED",
+    channel: "desktop-local",
+    label,
+    verifiedSink,
+    verifiedSource,
+    micUnmuted,
+    boostedVolume,
+    selectedSink: currentSink,
+    selectedSource: currentSource,
+    detail: actions.length
+      ? `Wyrównano audio (${label}): ${actions.join(", ")}${micUnmuted ? ", mikrofon odmutowany" : ""}.`
+      : `Audio sprawdzone (${label}): mikrofon odmutowany.`,
   };
 }
 
@@ -1468,6 +1629,8 @@ module.exports = {
   linuxHardwareHealth,
   linuxAudioDevices,
   linuxSetAudioDevice,
+  detectHeadsetCandidate,
+  linuxOptimizeHeadsetAudio,
   linuxDisplayControl,
   linuxProcesses,
   linuxNetworkStatus,
