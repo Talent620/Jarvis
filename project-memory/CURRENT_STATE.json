@@ -1,22 +1,22 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-20T16:48:19.821Z",
+  "generatedAt": "2026-12-20T23:47:55.112Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "6839f13e40b3a6aa1c5e42473ef16fbb38ee54ea",
-    "shortCommit": "6839f13",
+    "commit": "5aa7b75431ad13bb44010749ac62994163949500",
+    "shortCommit": "5aa7b75",
     "branch": "feat/jarvis-sovereign-nexus-v5",
     "dirty": true,
     "changes": [
       "M android/app/capacitor.build.gradle",
       " M android/capacitor.settings.gradle",
-      " M docs/JARVIS_7_AI_STUDIO_MASTER_GUIDE_PL.md",
-      " M src/components/ErrorBoundary.tsx",
-      " M src/main.tsx",
-      "?? project-memory/events/20261220T164819603Z-antigravity-bundle-split-under-201kb.json"
+      " M eslint.config.js",
+      " M src/lib/autoBootConnect.ts",
+      " M src/lib/permissions.ts",
+      "?? project-memory/events/20261220T234754856Z-antigravity-install-latest-defaults-consents-integrations.json"
     ],
-    "worktreeFingerprint": "2e323249a0faee09d14a8e1fb4f87ddf716b44503b63223d9e0548f8cde547b3"
+    "worktreeFingerprint": "777df1dbfb88b62d49e7ef20cbb051aab5c059a7f1c4a93fce9725bf0d9ccc8e"
   },
   "repository": {
     "status": "OK",
@@ -50,7 +50,7 @@
     },
     {
       "dir": "project-memory",
-      "files": 164
+      "files": 165
     },
     {
       "dir": "src/components",
@@ -620,6 +620,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "5aa7b75",
+      "date": "2026-12-20T17:48:20+01:00",
+      "subject": "perf(bundle): lazy ErrorRemedyCard & async task recovery (index-*.js 200.66 kB, -90.8%)"
+    },
+    {
       "hash": "6839f13",
       "date": "2026-12-20T17:37:14+01:00",
       "subject": "feat(sovereign-core): implement JARVIS 7.0 Sovereign Pioneer Upgrade (5 pillars)"
@@ -663,11 +668,6 @@
       "hash": "3127029",
       "date": "2026-12-20T12:05:19+01:00",
       "subject": "feat(jarvis7): telegram bridge, desktop wake-word, hardware auto-scaling tier, new PC migration pack, live mic voice lock"
-    },
-    {
-      "hash": "d9ef13c",
-      "date": "2026-12-20T11:17:19+01:00",
-      "subject": "chore(memory): sync state after zen mode, whisper hud, and fts5 doc brain"
     }
   ],
   "checks": {
@@ -681,7 +681,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita 4c0d75e, HEAD to 6839f13 — kod się różni",
+      "reason": "raport z commita 4c0d75e, HEAD to 5aa7b75 — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -694,7 +694,7 @@
         "problems": "✖ 4 problems (1 error, 3 warnings)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 6839f13 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 5aa7b75 — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -708,7 +708,7 @@
         "tests": "Tests  1 failed | 4594 passed (4595)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 6839f13 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 5aa7b75 — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -721,7 +721,7 @@
         "built": null
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 6839f13 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 5aa7b75 — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -879,10 +879,18 @@
     ]
   },
   "events": {
-    "total": 132,
-    "valid": 132,
+    "total": 133,
+    "valid": 133,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261220T234754856Z-antigravity-install-latest-defaults-consents-integrations.json",
+        "timestamp": "2026-12-20T23:47:54.856Z",
+        "agent": "antigravity",
+        "taskId": "install-latest-defaults-consents-integrations",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Opcjonalnie uruchomić sudo dpkg -i release-desktop/JARVIS.deb oraz sudo apt install brakujących narzędzi systemowych"
+      },
       {
         "file": "project-memory/events/20261220T164819603Z-antigravity-bundle-split-under-201kb.json",
         "timestamp": "2026-12-20T16:48:19.603Z",
@@ -954,20 +962,12 @@
         "taskId": "jarvis7-boardroom-autoconnect-ui",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Pełny backup paczki kodu na Google Drive (JARVIS_7_BOARDROOM_AUTOCONNECT_2026-12-20)"
-      },
-      {
-        "file": "project-memory/events/20261220T090032345Z-antigravity-jarvis7-reality-fork-char-freeapi.json",
-        "timestamp": "2026-12-20T09:00:32.345Z",
-        "agent": "antigravity",
-        "taskId": "jarvis7-reality-fork-char-freeapi",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Opcjonalnie dodać darmowy klucz Gemini AI Studio w Ustawieniach dla Gemini Live audio<->audio"
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261220T164819603Z-antigravity-bundle-split-under-201kb.json",
-    "text": "Restart DISPLAY=:0 i finalna aktualizacja 8 plików Google Drive AI Studio"
+    "from": "project-memory/events/20261220T234754856Z-antigravity-install-latest-defaults-consents-integrations.json",
+    "text": "Opcjonalnie uruchomić sudo dpkg -i release-desktop/JARVIS.deb oraz sudo apt install brakujących narzędzi systemowych"
   },
   "decisions": [
     {
@@ -1077,5 +1077,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "727c7e517f6d0b55adf48d4de3ecef9152f65a04ac72f867385337c89839b7c7"
+  "integrity": "09018988cdd36eabe5d1c2cc268c8ce8414b39ada09918cc8a639cc44f651cb9"
 }

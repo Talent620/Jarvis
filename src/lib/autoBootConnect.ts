@@ -214,7 +214,7 @@ export async function runUnifiedBootAutoConnect(
           if (Object.keys(androidPatch).length > 0) {
             store.setSettings(androidPatch);
           }
-          try { localStorage.setItem("jarvis.onboarded", "1"); } catch { /* ignore */ }
+          try { localStorage.setItem("jarvis.onboarded.v1", "1"); } catch { /* ignore */ }
           if (seed.wakeWord) {
             void import("./wakeword").then((m) => m.startBackgroundWake()).catch(() => {});
           }
@@ -226,7 +226,22 @@ export async function runUnifiedBootAutoConnect(
 
     const s = store.settings;
     const patch: Partial<typeof store.settings> = {};
-    if (!s.zeroKeyCloudEnabled) patch.zeroKeyCloudEnabled = true;
+    if (!s.zeroKeyCloudEnabled && !s.onDeviceOnly) patch.zeroKeyCloudEnabled = true;
+    if (!String(s.ollamaUrl || "").trim()) patch.ollamaUrl = "http://127.0.0.1:11434";
+    if (!String(s.siteOsUrl || "").trim()) patch.siteOsUrl = "http://127.0.0.1:3210";
+    if (!String(s.liveVoiceUrl || "").trim()) patch.liveVoiceUrl = "http://127.0.0.1:3230";
+    if (!String(s.mcpAllowlist || "").trim()) patch.mcpAllowlist = "localhost,127.0.0.1,mcp.googleapis.com";
+
+    // Auto-uzupełnienie 5 przypiętych serwerów MCP (jarvis-desktop, playwright, sequential-thinking, context7, n8n-mcp)
+    try {
+      const rawMcp = String(s.mcpServers || "").trim();
+      if (!rawMcp || rawMcp === "[]") {
+        const { MCP_CATALOG_PRESETS } = await import("./mcpCatalog");
+        patch.mcpServers = JSON.stringify(MCP_CATALOG_PRESETS.map((p) => p.config), null, 2);
+      }
+    } catch {
+      /* izolacja błędu dynamicznego importu MCP */
+    }
 
     const curProv = String(s.provider || "auto");
     const isLocalProv = curProv === "ollama" || curProv === "webllm";
@@ -258,6 +273,30 @@ export async function runUnifiedBootAutoConnect(
 
     if (Object.keys(patch).length > 0) {
       store.setSettings(patch);
+    }
+
+    // Na Desktopie, gdy pamięć lokalna jest całkowicie pusta, zapisz neutralne, zweryfikowane fakty bazowe środowiska.
+    if (isDesktop()) {
+      try {
+        localStorage.setItem("jarvis.onboarded.v1", "1");
+        if (!Array.isArray(store.data.memory) || store.data.memory.length === 0) {
+          const nowTs = Date.now();
+          const baseFacts = [
+            { id: "seed_env_os", key: "środowisko_system", value: "Ubuntu Desktop 24.04 (LXQt/Openbox, sesja X11), repozytorium /home/ubuntu/Jarvis-latest", createdAt: nowTs, updatedAt: nowTs },
+            { id: "seed_env_audio", key: "audio_headset", value: "PipeWire 1.0 + Jabra Link 370 (domyślne wyjście stereo i mikrofon mono, pełny dupleks Barge-In 560 ms)", createdAt: nowTs, updatedAt: nowTs },
+            { id: "seed_env_tts", key: "syntezator_pl", value: "Edge Neural TTS (pl-PL-MarekNeural) + lokalny Piper PL offline (~/.local/share/jarvis/piper/pl_PL-darkman-medium.onnx)", createdAt: nowTs, updatedAt: nowTs },
+            { id: "seed_env_mcp", key: "stack_mcp", value: "5 presetów MCP: jarvis-desktop, playwright, sequential-thinking, context7, n8n-mcp + BrowserBridge 127.0.0.1:47823", createdAt: nowTs, updatedAt: nowTs },
+            { id: "seed_env_policy", key: "polityka_gpu", value: "Colab/Modal w trybie GPU MANUAL (0 CU bez ręcznego wybudzenia); domyślny router 0 zł (NVIDIA + Cohere + Zero-Key)", createdAt: nowTs, updatedAt: nowTs },
+          ];
+          store.setData((d) => {
+            if (!Array.isArray(d.memory) || d.memory.length === 0) {
+              d.memory = baseFacts;
+            }
+          });
+        }
+      } catch {
+        /* ignore */
+      }
     }
 
     const apiReady =

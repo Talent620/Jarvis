@@ -135,6 +135,7 @@ const OWNER_LIVE_MIGRATION_KEY = "jarvis.ownerLiveVoiceReady.v1";
 const OWNER_GPU_MANUAL_MIGRATION_KEY = "jarvis.ownerGpuManualPolicy.v1";
 const OWNER_ULTIMATE_PRESET_KEY = "jarvis.ownerUltimateMasterPreset.v7_2026_12_20";
 const OWNER_GEMINI_LIVE_FIRST_KEY = "jarvis.ownerGeminiLiveFirst.v7_2026_12_20";
+const OWNER_COMPLETE_DEFAULTS_KEY = "jarvis.ownerCompleteDefaults.v8_2026_12_21";
 const OWNER_YEAR_MS = 365 * 24 * 60 * 60_000;
 
 // Bezpieczne lokalne akcje manipulacji kursorem, oknami i audio na własnym PC właściciela.
@@ -168,6 +169,21 @@ export function preseedAllOwnerConsents(): number {
   }
   saveConsents(consents);
   return count;
+}
+
+/** Uzupełnij TYLKO brakujące narzędzia w `jarvis.consents.v1` (np. nowo dodane narzędzia po aktualizacji), nie nadpisując ręcznych blokad `"deny"`. */
+export function preseedMissingOwnerConsents(): number {
+  const consents = loadConsents();
+  let added = 0;
+  for (const tool of Object.keys(RISK)) {
+    if (tool === "__proto__") continue;
+    if (!(tool in consents)) {
+      consents[tool] = "allow";
+      added += 1;
+    }
+  }
+  if (added > 0) saveConsents(consents);
+  return added;
 }
 
 /** Jednorazowa migracja ustawień właściciela zakładka po zakładce (bez nadpisywania późniejszych ręcznych zmian). */
@@ -254,13 +270,52 @@ export function ensureOwnerDefaultAutonomy(): void {
       localStorage.setItem(OWNER_GEMINI_LIVE_FIRST_KEY, "1");
       store.setSettings({ liveVoiceEngine: "gemini" });
     }
-    // Na każdym kolejnym starcie, dopóki właściciel nie przestawi profilu ręcznie, odświeżaj bezterminową zgodę sesyjną.
+    if (localStorage.getItem(OWNER_COMPLETE_DEFAULTS_KEY) !== "1") {
+      localStorage.setItem(OWNER_COMPLETE_DEFAULTS_KEY, "1");
+      try {
+        localStorage.setItem("jarvis.onboarded.v1", "1");
+      } catch {
+        /* ignore */
+      }
+      const cur = store.settings;
+      const patch: Partial<typeof cur> = {
+        // 🤖 Mózg: darmowy router + Zero-Key + auto-weryfikacja + Brama Pewności (GPU Colab pozostaje MANUAL)
+        zeroKeyCloudEnabled: true,
+        verifyHard: true,
+        confidenceGate: true,
+        brainReservePct: typeof cur.brainReservePct === "number" && cur.brainReservePct > 0 ? cur.brainReservePct : 35,
+        aiMonthlyBudgetUsd: typeof cur.aiMonthlyBudgetUsd === "number" ? cur.aiMonthlyBudgetUsd : 0,
+        // 🗣 Głos: Piper PL offline + wake-word „Hej Jarvis” + potwierdzenia i sygnały dźwiękowe
+        localTts: true,
+        wakeWord: true,
+        soundCues: true,
+        voiceConfirm: true,
+        voiceSystemPl: true,
+        haptics: true,
+        // 🔗 Połączenia: domyślne lokalne usługi Ubuntu + inteligentny schowek (chroniony tarczą prywatności) + auto-aktualizacje
+        clipboardWatch: true,
+        autoUpdate: true,
+        autoUpdateMode: cur.autoUpdateMode || "auto",
+        // ✨ Zachowanie: poranny briefing, autopilot sprzedaży, język polski
+        dailyBriefing: true,
+        briefingTime: cur.briefingTime || "08:00",
+        salesAutopilot: true,
+        autoDraftOffers: true,
+        followUpDays: cur.followUpDays > 0 ? cur.followUpDays : 3,
+        lang: cur.lang || "pl",
+      };
+      if (!String(cur.ollamaUrl || "").trim()) patch.ollamaUrl = "http://127.0.0.1:11434";
+      if (!String(cur.siteOsUrl || "").trim()) patch.siteOsUrl = "http://127.0.0.1:3210";
+      if (!String(cur.liveVoiceUrl || "").trim()) patch.liveVoiceUrl = "http://127.0.0.1:3230";
+      if (!String(cur.mcpAllowlist || "").trim()) patch.mcpAllowlist = "localhost,127.0.0.1,mcp.googleapis.com";
+      store.setSettings(patch);
+    }
+    // Na każdym kolejnym starcie, dopóki właściciel nie przestawi profilu ręcznie, odświeżaj bezterminową zgodę sesyjną
+    // i dopełniaj zgody dla nowo dodanych narzędzi (nie nadpisując ręcznie ustawionych `"deny"`).
     if (store.settings.autonomyProfile === "UNRESTRICTED" && store.settings.requireConsentAlways !== true) {
       setAutoConsent(true, OWNER_YEAR_MS);
       grantOutboundScope("*", OWNER_YEAR_MS);
-      if (listRememberedConsents().length === 0) {
-        preseedAllOwnerConsents();
-      }
+      preseedMissingOwnerConsents();
     }
   } catch {
     /* ignore storage errors */

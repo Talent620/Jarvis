@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-20T23:47:54.856Z",
+  "taskId": "install-latest-defaults-consents-integrations",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-sovereign-nexus-v5",
+  "startCommit": "5aa7b75",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Kompletna instalacja i konfiguracja najnowszego JARVIS 7.0: JARVIS.AppImage (167 MB w ~/Applications) + JARVIS.deb (101 MB), Piper PL 1.2.0 w PATH + jarvis-live.service (:3230), 10/10 modułów Python, naprawione skróty .desktop, preseedMissingOwnerConsents + OWNER_COMPLETE_DEFAULTS_KEY (6 zakładek, jarvis.onboarded.v1, 5 presetów MCP, pamięć bazowa środowiska), release-desktop w ignores eslint",
+  "changedFiles": [
+    "android/capacitor.settings.gradle",
+    "eslint.config.js",
+    "ndroid/app/capacitor.build.gradle",
+    "src/lib/autoBootConnect.ts",
+    "src/lib/permissions.ts"
+  ],
+  "commands": [
+    {
+      "command": "npm run scan:secrets",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run lint",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run desktop:ubuntu",
+      "exitCode": 0
+    },
+    {
+      "command": "npx vitest run (7 owner/defaults files)",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Opcjonalnie uruchomić sudo dpkg -i release-desktop/JARVIS.deb oraz sudo apt install brakujących narzędzi systemowych",
+  "relatedDecisions": [],
+  "redactions": 0
+}
