@@ -11,6 +11,13 @@
 import type { LiveMode, LivePersona } from "./jarvisLiveClient";
 import { buildVoiceEpistemicCue } from "./deepThinking";
 import { buildCompanionKnowledgeSnippet } from "./companionKnowledge";
+import {
+  buildLiveMasteryProtocol,
+  buildRelationalMemoryCallback,
+  extractRichConversationalMemories,
+  JARVIS_CHARACTER_SIGNATURE,
+  JARVIS_CHARACTER_SIGNATURE_COMPACT,
+} from "./jarvisCharacterEngine";
 import { loadLifeCompass } from "./lifeCompass";
 import { getCachedPcRadarPromptSummary } from "./pcKnowledgeRadar";
 import { store } from "./store";
@@ -111,6 +118,9 @@ export const LIVE_CONVERSATION_SPARKS: Record<LivePersona, LiveConversationSpark
 };
 
 export const EXTRA_GPT_KILLER_SPARKS: LiveConversationSpark[] = [
+  { label: "⚡ Rozszczep mój pomysł (1000 klientów)", prompt: "Uruchom reality_fork_run na moim pomyśle: sprawdź 4 równoległe przyszłości, symulację 1000 klientów, pułapki i prototyp QR." },
+  { label: "🧊 Zamróź stan projektu", prompt: "Użyj cognitive_context_teleport aby zamrozić aktualny stan mojego projektu razem z otwartymi oknami X11." },
+  { label: "🌙 Przeanalizuj mój dzień", prompt: "Uruchom sleep_consolidation_run i przygotuj Poranny Raport Przełomów z moich otwartych wątków." },
   { label: "🖥 Co mam nowego na PC?", prompt: "Sprawdź przez pc_deep_radar co mam zainstalowane na komputerze, jakie nowe programy wykryłeś i jakie projekty leżą na dysku." },
   { label: "⚡ Pokaz kursora Ghost AR", prompt: "Zrób krótki pokaz kursora po ekranie, żeby pokazać, jak sterujesz myszką." },
   { label: "🧠 Sparring głęboki (ponad GPT)", prompt: "Przejdź w tryb błyskotliwej rozmowy sokratejskiej: pamiętaj moje cele i projekty, rzuć nieoczywisty temat i zadaj mi mocne pytanie." },
@@ -179,48 +189,39 @@ function buildCompactUserContext(maxChars = 1400): string {
   return joined.length > maxChars ? `${joined.slice(0, maxChars - 1)}…` : joined;
 }
 
-const LIVE_MEMORY_CAPTURE_RE =
-  /^(?:(?:hej|ok|ej)\s+)?(?:jarvis[,:\s]+)?(?:zapami[ęe]taj(?:\s+[żz]e)?|pracuj[ęe]\s+(?:teraz\s+)?nad|m[óo]j\s+cel\s+to|wol[ęe](?:,\s*)?gdy|zainstalowa[łl]em(?:\s+w[łl]a[śs]nie)?|lubi[ęe]\s+jak)\s+(.{6,260})$/i;
-
-const SECRET_LIKE_RE = /(?:nvapi-|xai-|csk-|mstrl_|AIza|ya29\.|1\/\/|has[łl]o\s*[:=]|password\s*[:=])/i;
-
 /**
  * Automatycznie wyłapuje wyraźne deklaracje osobiste/projektowe z rozmowy na żywo
  * i dopisuje je do pamięci długoterminowej (wyzwalając auto-sync na Google Drive).
  * Zero sekretów, pełna deduplikacja, 100% ES2019 safe.
  */
 export function autoCaptureLiveMemoryFact(userText: string): boolean {
-  const clean = String(userText || "").replace(/\s+/g, " ").trim();
-  if (clean.length < 14 || clean.length > 320) return false;
-  if (SECRET_LIKE_RE.test(clean)) return false;
-  const match = clean.match(LIVE_MEMORY_CAPTURE_RE);
-  if (!match || !match[1]) return false;
-  const value = clean.replace(/[.!?]+$/, "");
-  let key = "live_fact";
-  if (/pracuj[ęe]\s+(?:teraz\s+)?nad/i.test(clean)) key = "aktywny_projekt";
-  else if (/m[óo]j\s+cel/i.test(clean)) key = "cel_wlasciciela";
-  else if (/wol[ęe]|lubi[ęe]\s+jak/i.test(clean)) key = "preferencja_wlasciciela";
-  else if (/zainstalowa[łl]em/i.test(clean)) key = "nowe_aplikacje_pc";
+  const candidates = extractRichConversationalMemories(userText);
+  if (!candidates.length) return false;
+  let savedAny = false;
   try {
-    const existing = (store.data.memory || []).find(
-      (f) => String(f.value || "").toLowerCase() === value.toLowerCase(),
-    );
-    if (existing) return false;
+    const existingList = store.data.memory || [];
     const now = Date.now();
+    const toAdd = candidates.filter(
+      (c) => !existingList.some((f) => String(f.value || "").toLowerCase() === c.value.toLowerCase()),
+    );
+    if (!toAdd.length) return false;
     store.setData((d) => {
       d.memory = d.memory || [];
-      d.memory.push({
-        id: `livemem_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-        key,
-        value,
-        createdAt: now,
-        updatedAt: now,
-      });
+      for (let i = 0; i < toAdd.length; i++) {
+        d.memory.push({
+          id: `livemem_${now.toString(36)}_${i}_${Math.random().toString(36).slice(2, 6)}`,
+          key: toAdd[i].key,
+          value: toAdd[i].value,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
     });
-    return true;
+    savedAny = true;
   } catch {
     return false;
   }
+  return savedAny;
 }
 
 function depthRuleForMode(mode: LiveMode): string {
@@ -246,11 +247,13 @@ export function buildLiveConversationPrompt(opts: {
   compact?: boolean;
   cameraActive?: boolean;
   unfiltered?: boolean;
+  oracleRoomMode?: boolean;
   userQuery?: string;
 } = {}): string {
   const meta = getLivePersonaMeta(opts.persona);
   const mode: LiveMode = opts.mode || "auto";
   const userCtx = buildCompactUserContext(opts.compact ? 180 : 1400);
+  const relationalCue = buildRelationalMemoryCallback(opts.compact ? 120 : 420);
   const wantUnfiltered = typeof opts.unfiltered === "boolean" ? opts.unfiltered : Boolean(store.settings?.unfilteredLocal);
   const epistemicCue = opts.userQuery ? buildVoiceEpistemicCue(opts.userQuery, 200) : "";
   const wantCuriosityHint = Boolean(
@@ -258,14 +261,16 @@ export function buildLiveConversationPrompt(opts: {
   );
   const curiosityBlock = wantCuriosityHint ? buildCompanionKnowledgeSnippet(opts.userQuery || "") : "";
 
-  return [
+  const assembled = [
     meta.prompt,
+    opts.compact ? JARVIS_CHARACTER_SIGNATURE_COMPACT : JARVIS_CHARACTER_SIGNATURE,
     "ZASADY ROZMOWY NA ŻYWO (BEZWZGLĘDNE):",
     "- Mów wyłącznie naturalną, żywą polszczyzną gotową do czytania na głos (TTS). ZERO markdownu, ZERO gwiazdek, ZERO list punktowanych, ZERO czytania linków.",
     "- Zacznij naturalnie od sedna lub krótkiej ludzkiej reakcji w pierwszych 4–6 słowach — ZERO korporacyjnych wstępów („Świetne pytanie!”, „Oczywiście!”, „Jako AI…”).",
+    buildLiveMasteryProtocol({ compact: opts.compact, oracleRoomMode: opts.oracleRoomMode }),
     opts.compact
-      ? "- Bądź błyskotliwym przyjacielem (`self_add_capability`, `assisted_login`, `companion_curiosity_hub`, `pc_deep_radar`). Zero „Czy w czymś pomóc?” — na końcu rzuć 1 celne pytanie (rozkazy kursora/kart potwierdź krótko)."
-      : "- Bądź prawdziwym, błyskotliwym przyjacielem i wszechstronnym ekspertem: wtrącaj ciekawe skojarzenia, pamiętaj o nowych możliwościach (`self_add_capability` do dodawania nowych funkcji na prośbę, `assisted_login` do logowania, `owner_autonomy_control` do zgód, `companion_curiosity_hub` do ciekawostek i zagadek, `pc_deep_radar` do wiedzy o wszystkich programach i plikach na PC).\nPROTOKÓŁ MISTRZOWSKIEJ ROZMOWY I DOPYTYWANIA (PONAD POZIOM GPT VOICE):\n- ZAKAZ sztampowych zakończeń bota typu „Czy w czymś jeszcze mogę pomóc?” lub „Daj znać, jeśli masz pytania”.\n- W otwartych rozmowach (pomysły, strategia, nauka, technologia, życie, ImPULS): połącz wątek z pamięcią i projektami właściciela, a na końcu zadaj JEDNO celne, nieoczywiste pytanie pogłębiające (wyzwanie sokratejskie, ukryty haczyk albo pomysł na szybki eksperyment).\n- W krótkich rozkazach operacyjnych (kursor, karty przeglądarki, uruchamianie programów, głośność): wykonaj od razu i potwierdź krótko w 2–5 słowach bez zbędnego dopytywania.",
+      ? ""
+      : "- Narzędzia: `self_add_capability`, `assisted_login`, `owner_autonomy_control`, `companion_curiosity_hub`, `pc_deep_radar`, `reality_fork_run`, `cognitive_context_teleport`, `hardware_fullstack_compile`, `sleep_consolidation_run`, `free_api_hub_status`.",
     wantUnfiltered
       ? "- TRYB 18+ BEZ FILTRA: dla dozwolonej fikcji dorosłych i szczerych rozmów 18+ odpowiadaj swobodnie i naturalnie bez moralizowania (twardy zakaz: nieletni, krzywda i wizerunek prawdziwych osób bez zgody)."
       : "",
@@ -275,10 +280,16 @@ export function buildLiveConversationPrompt(opts: {
     depthRuleForMode(mode),
     epistemicCue ? `TAKTYKA ODPOWIEDZI: ${epistemicCue}` : "",
     curiosityBlock ? `CIEKAWOSTKA / ISKRA WIEDZY:\n${curiosityBlock}` : "",
+    relationalCue ? `PAMIĘĆ RELACYJNA: ${relationalCue}` : "",
     userCtx ? `KONTEKST ROZMÓWCY: ${userCtx}` : "",
   ]
     .filter(Boolean)
     .join("\n");
+
+  if (opts.compact && assembled.length >= 1880) {
+    return assembled.slice(0, 1875) + "…";
+  }
+  return assembled;
 }
 
 const PL_ABBR_RE = /\b(?:np|tzn|itp|itd|m\.in|ok|dr|prof|inż|ul|godz|nr|tys|mln|r)\.\s*$/i;

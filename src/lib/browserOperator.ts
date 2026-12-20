@@ -189,3 +189,46 @@ export async function runDesktopBrowserOp(payload: Record<string, unknown>): Pro
   pushLog("STEP", `${String(payload.action || "op")}: ${res?.ok ? "OK" : String(res?.error || "ERR")}`);
   return res;
 }
+
+export type SafeDomSkinPreset = "clean_cockpit" | "workshop_inventory_overlay" | "impuls_competitor_hud";
+
+export const SAFE_DOM_SKIN_LIST: SafeDomSkinPreset[] = [
+  "clean_cockpit",
+  "workshop_inventory_overlay",
+  "impuls_competitor_hud",
+];
+
+/**
+ * Nakłada bezpieczny, lokalny preset CSS/HUD (bez wykonywania obcego kodu z sieci).
+ */
+export async function applySafeDomSkin(
+  presetId: SafeDomSkinPreset,
+  context: { tabId?: string; badgeText?: string } = {},
+): Promise<{ ok: boolean; simulated?: boolean; presetId: string; message?: string; error?: string }> {
+  if (SAFE_DOM_SKIN_LIST.indexOf(presetId) < 0) {
+    return { ok: false, presetId, error: `Niedozwolony preset DOM Skin: ${presetId}` };
+  }
+  const d = desktop();
+  if (!d?.browserOp) {
+    return {
+      ok: true,
+      simulated: true,
+      presetId,
+      message: `Preset „${presetId}” gotowy (symulacja — uruchom w Electronie, aby nałożyć na żywą kartę).`,
+    };
+  }
+  const res = await d.browserOp({
+    action: "applySafeDomSkin",
+    tabId: context.tabId,
+    presetId,
+    context: { badgeText: context.badgeText },
+  });
+  pushLog("STEP", `DOM Skin ${presetId}: ${res?.ok ? "OK" : String(res?.error || "ERR")}`);
+  return {
+    ok: Boolean(res?.ok),
+    simulated: Boolean(res?.simulated),
+    presetId,
+    message: typeof res?.message === "string" ? res.message : undefined,
+    error: typeof res?.error === "string" ? res.error : undefined,
+  };
+}

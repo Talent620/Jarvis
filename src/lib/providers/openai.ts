@@ -7,8 +7,25 @@ import type { AskCtx, JarvisReply } from "./types";
 interface OAIMessage {
   role: "system" | "user" | "assistant" | "tool";
   content: string | null;
+  reasoning_content?: string | null;
   tool_calls?: { id: string; type: string; function: { name: string; arguments: string } }[];
   tool_call_id?: string;
+}
+
+function recoverMessageText(m: OAIMessage | undefined): OAIMessage | undefined {
+  if (!m) return m;
+  const hasText = typeof m.content === "string" && m.content.trim().length > 0;
+  const hasTools = Array.isArray(m.tool_calls) && m.tool_calls.length > 0;
+  if (!hasText && !hasTools && typeof m.reasoning_content === "string" && m.reasoning_content.trim().length > 0) {
+    const cleaned = m.reasoning_content
+      .replace(/<think>[\s\S]*?<\/think>/gi, "")
+      .replace(/^\s*(?:The user wants|User asked|Let me think|Thinking Process:)/i, "")
+      .trim();
+    if (cleaned) {
+      return { ...m, content: cleaned };
+    }
+  }
+  return m;
 }
 
 export interface ExtractedEmbeddedToolResult {
@@ -158,9 +175,10 @@ export function makeOpenAICompatible(
     const isMinimalVoice = ctx.reasoningProfile === "minimal";
     const isNvidiaSuperVl = /nemotron-3\.5-super-vl/i.test(model);
     const maxTokensCap = isMinimalVoice ? 384 : 8192;
+    const isNvidiaEndpoint = /integrate\.api\.nvidia\.com/i.test(endpoint);
     const extraNoThink =
       (isMinimalVoice && isGpuRemote && /qwen3/i.test(model)) ||
-      (isMinimalVoice && /integrate\.api\.nvidia\.com/i.test(endpoint) && /qwen4|nemotron-3/i.test(model)) ||
+      (isNvidiaEndpoint && /qwen4|nemotron-3/i.test(model) && ctx.reasoningProfile !== "high") ||
       (isNvidiaSuperVl && ctx.reasoningProfile !== "high")
         ? { chat_template_kwargs: { enable_thinking: false } }
         : {};
@@ -213,7 +231,7 @@ export function makeOpenAICompatible(
         if (data.usage) { inTok += data.usage.prompt_tokens || 0; outTok += data.usage.completion_tokens || 0; }
         const choice = data.choices?.[0];
         if (choice?.finish_reason) lastFinishReason = choice.finish_reason;
-        const m: OAIMessage | undefined = choice?.message;
+        const m = recoverMessageText(choice?.message as OAIMessage | undefined);
         if (!m) throw new Error("Pusta odpowiedź modelu.");
         return m;
       }
@@ -236,7 +254,7 @@ export function makeOpenAICompatible(
       if (data.usage) { inTok += data.usage.prompt_tokens || 0; outTok += data.usage.completion_tokens || 0; }
       const choice = data.choices?.[0];
       if (choice?.finish_reason) lastFinishReason = choice.finish_reason;
-      const m: OAIMessage | undefined = choice?.message;
+      const m = recoverMessageText(choice?.message as OAIMessage | undefined);
       if (!m) throw new Error("Pusta odpowiedź modelu.");
       return m;
     };
@@ -273,7 +291,7 @@ export function makeOpenAICompatible(
           if (data.usage) { inTok += data.usage.prompt_tokens || 0; outTok += data.usage.completion_tokens || 0; }
           const choice = data.choices?.[0];
           if (choice?.finish_reason) lastFinishReason = choice.finish_reason;
-          const m: OAIMessage | undefined = choice?.message;
+          const m = recoverMessageText(choice?.message as OAIMessage | undefined);
           if (!m) throw new Error("Pusta odpowiedź modelu.");
           if (m.content) ctx.onToken?.(m.content);
           return m;

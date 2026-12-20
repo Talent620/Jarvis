@@ -419,3 +419,99 @@ export function recordCorrectionLesson(text: string, wasBargeIn = false, now = D
   });
   return merged.find((l) => l.rule === inc.rule) || null;
 }
+
+export interface HypocampusSleepReport {
+  date: string;
+  morningBreakthroughReport: string;
+  spokenLine: string;
+  openLoopsCount: number;
+  lessonsCount: number;
+  urgent: boolean;
+  driveSyncTriggered: boolean;
+}
+
+/**
+ * Cykl Snu Hipokampu: konsoliduje dzisiejsze wątki, wyciąga przełomowe następne kroki,
+ * zapisuje Poranny Raport Przełomów w pamięci długoterminowej i wyzwala sync Google Drive.
+ */
+export async function runHypocampusSleepCycle(
+  opts: { messages?: SleepMessage[]; now?: number; triggerDriveSync?: boolean } = {},
+): Promise<HypocampusSleepReport> {
+  const now = opts.now ?? Date.now();
+  const cons = sleepConsolidate({
+    messages: opts.messages || [],
+    existingOpenLoops: store.data.open_loops || [],
+    existingLessons: store.data.user_lessons || [],
+    budget: store.data.proactive_budget,
+    tasks: store.data.tasks || [],
+    calendar: store.data.calendar || [],
+    reminders: store.data.reminders || [],
+    leads: store.data.leads || [],
+    now,
+  });
+
+  const openList = cons.open_loops.filter((l) => l.status === "open").slice(0, 5);
+  const topActions = openList.length
+    ? openList.map((l, idx) => `${idx + 1}. [${l.priority}] ${l.promise || l.topic}`).join("\n")
+    : "Brak otwartych pętli — czysta głowa na jutrzejszy projekt.";
+
+  const morningBreakthroughReport = [
+    `PORANNY RAPORT PRZEŁOMÓW (${cons.date})`,
+    `Podsumowanie dnia: ${cons.daySummary}`,
+    `Utrwalone zasady stylu: ${cons.user_lessons.length}`,
+    `Otwarte wątki do domknięcia (${openList.length}):`,
+    topActions,
+    cons.urgent && cons.urgentReasons.length
+      ? `Pilne na start dnia: ${cons.urgentReasons.slice(0, 3).join(", ")}.`
+      : "Poranek spokojny — możesz zacząć od największej dźwigni dnia.",
+  ].join("\n");
+
+  const spokenLine =
+    cons.spokenBriefing ||
+    `Przeanalizowałem Twój dzień. Masz ${openList.length} otwarte wątki i ${cons.user_lessons.length} zasad stylu w pamięci. Rano zaczniemy od najważniejszego kroku bez szumu.`;
+
+  store.setData((d) => {
+    d.open_loops = cons.open_loops;
+    d.user_lessons = cons.user_lessons;
+    d.proactive_budget = cons.proactive_budget;
+    d.memory = d.memory || [];
+    const key = "morning_breakthrough";
+    const existing = d.memory.find((f) => f.key === key);
+    const val = morningBreakthroughReport.slice(0, 320).replace(/\n/g, " | ");
+    if (existing) {
+      existing.value = val;
+      existing.updatedAt = now;
+    } else {
+      d.memory.push({
+        id: uid(),
+        key,
+        value: val,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+  });
+
+  let driveSyncTriggered = false;
+  if (opts.triggerDriveSync !== false) {
+    try {
+      const mod = await import("./autonomousDriveMemory");
+      if (typeof mod.pushMemoryToGoogleDriveNow === "function") {
+        void mod.pushMemoryToGoogleDriveNow("sleep_consolidation").catch(() => {});
+        driveSyncTriggered = true;
+      }
+    } catch {
+      /* ignore w środowisku testowym */
+    }
+  }
+
+  return {
+    date: cons.date,
+    morningBreakthroughReport,
+    spokenLine,
+    openLoopsCount: openList.length,
+    lessonsCount: cons.user_lessons.length,
+    urgent: cons.urgent,
+    driveSyncTriggered,
+  };
+}

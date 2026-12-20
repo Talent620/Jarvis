@@ -1,21 +1,21 @@
-<!-- GENERATED: scripts/sync-project-state.mjs · sha256:91b4ea5c529f5e59b133d297a4514099c71bb8f81ca631cd31062535c402992f · DO NOT EDIT -->
+<!-- GENERATED: scripts/sync-project-state.mjs · sha256:74cbd06380fb8a8a161857cbbe34c5bb582cba400be065c5a9276977f93d5cff · DO NOT EDIT -->
 # JARVIS — CURRENT STATE (generowany)
 
-> Wygenerowano 2026-12-20T08:09:11.944Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
+> Wygenerowano 2026-12-20T08:59:52.207Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
 > Statusy: PASS tylko z rzeczywistego uruchomienia dla bieżącego commita i drzewa; brak danych = UNKNOWN.
 
 ## Repozytorium
-- Commit `eca2e54` na `feat/jarvis-sovereign-nexus-v5` · zmiany w drzewie (poza project-memory): nie
+- Commit `d79cc57` na `feat/jarvis-sovereign-nexus-v5` · zmiany w drzewie (poza project-memory): TAK
 - Zdalne: origin → github.com (https) · upstream: NONE
-- Projekt: jarvis-ai-assistant@6.3.3 · manifest JARVIS 6.3.3 (30 modułów, 247 narzędzi)
+- Projekt: jarvis-ai-assistant@6.3.3 · manifest JARVIS 6.3.3 (30 modułów, 252 narzędzi)
 
 ## Weryfikacja (rzeczywiste uruchomienia)
 | Check | Status | Commit | Kod | Kiedy | Szczegóły |
 |---|---|---|---|---|---|
-| secret-scan | **STALE** | 9ca0b43 | 0 | 2026-12-20T08:01:20.380Z | raport z commita 9ca0b43, HEAD to eca2e54 — kod się różni · Skan sekretów: czysto. |
-| lint | **STALE** | 9ca0b43 | 0 | 2026-12-20T08:02:10.502Z | raport z commita 9ca0b43, HEAD to eca2e54 — kod się różni · ✖ 2 problems (0 errors, 2 warnings) |
-| test | **STALE** | 9ca0b43 | 0 | 2026-12-20T08:07:19.839Z | raport z commita 9ca0b43, HEAD to eca2e54 — kod się różni · Test Files  494 passed (494) · Tests  4489 passed (4489) |
-| build | **STALE** | 9ca0b43 | 0 | 2026-12-20T08:08:45.468Z | raport z commita 9ca0b43, HEAD to eca2e54 — kod się różni · built in 25.45s |
+| secret-scan | **PASS** | d79cc57 | 0 | 2026-12-20T08:52:09.611Z | kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto. |
+| lint | **PASS** | d79cc57 | 0 | 2026-12-20T08:53:00.923Z | kod wyjścia 0 dla bieżącego stanu · ✖ 2 problems (0 errors, 2 warnings) |
+| test | **PASS** | d79cc57 | 0 | 2026-12-20T08:58:22.652Z | kod wyjścia 0 dla bieżącego stanu · Test Files  495 passed (495) · Tests  4520 passed (4520) |
+| build | **PASS** | d79cc57 | 0 | 2026-12-20T08:59:50.723Z | kod wyjścia 0 dla bieżącego stanu · built in 25.04s |
 | apk | **STALE** | eddd44b | — | 2026-12-11T01:15:59.721Z | sprawdzenie starsze niż 7 dni · v6.3.3-deb-startup-fix · jarvis-apex-v4.apk |
 
 ## Główne moduły (pliki śledzone)
@@ -25,11 +25,11 @@
 `android-v2.yml` (workflow_dispatch/push) · `android.yml` (push/workflow_dispatch) · `deploy-modal.yml` (workflow_dispatch) · `ios.yml` (workflow_dispatch/push) · `ollama-exe.yml` (workflow_dispatch/push) · `release.yml` (workflow_dispatch/push) · `sd-exe.yml` (workflow_dispatch/push) · `test.yml` (push/pull_request/workflow_dispatch) · `ubuntu.yml` (workflow_dispatch/pull_request/push) · `windows.yml` (workflow_dispatch/push)
 
 ## Ostatnie commity
+- `d79cc57` chore(memory): sync project state
 - `eca2e54` feat(gemini-live-omni-wow): Gemini Live primary engine, Socratic deep memory, live PC app/data radar, persiste
 - `9ca0b43` chore(memory): sync project state
 - `2f91046` fix(startup): prevent env hydration race from falling back to quarantined xAI
 - `78eeab4` chore(memory): sync project state
-- `321f6e6` feat(ultimate-owner): default 100% autonomy, 0-cost SOTA router, Piper PL offline TTS, Google Drive memory syn
 
 ## Otwarte sprawy z istniejącej dokumentacji (21)
 - K4. Dodać bootstrap Ubuntu — `docs/JARVIS_REPAIR_PLAN.md:43`

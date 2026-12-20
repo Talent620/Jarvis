@@ -50,6 +50,12 @@ import {
   LIVE_PERSONA_LIST,
 } from "../lib/liveConversationIntelligence";
 import {
+  collapseRealityFork,
+  detectForkableHypothesis,
+  runRealityFork,
+  type RealityForkReport,
+} from "../lib/omni/realityForkEngine";
+import {
   analyzePolishTurnCompleteness,
   LIVE_PACING_LIST,
   playLiveCue,
@@ -294,6 +300,9 @@ export default function LiveOverlay({
   const [thinkingElapsedMs, setThinkingElapsedMs] = useState(0);
 
   const [transcript, setTranscript] = useState<LiveTranscriptItem[]>([]);
+  const [oracleRoomMode, setOracleRoomMode] = useState(false);
+  const [oracleFork, setOracleFork] = useState<RealityForkReport | null>(null);
+  const oracleLastHypRef = useRef("");
   const [diagnostics, setDiagnostics] = useState<LiveDiagnostics | null>(null);
   const [loopMetrics, setLoopMetrics] = useState<{
     model?: string;
@@ -527,6 +536,23 @@ export default function LiveOverlay({
     const box = transcriptBoxRef.current;
     if (box) box.scrollTop = box.scrollHeight;
   }, [transcript]);
+
+  // Podświadomość Sali (Oracle): w tle wyłapuje pomysł/dylemat i rozszczepia 4 przyszłości bez przerywania rozmówcom
+  useEffect(() => {
+    if (!oracleRoomMode || transcript.length === 0) return;
+    const latestUser = [...transcript].reverse().find((t) => t.role === "user" && t.text.trim().length >= 18);
+    if (!latestUser) return;
+    const text = latestUser.text.trim();
+    if (text === oracleLastHypRef.current) return;
+    const det = detectForkableHypothesis(text);
+    if (!det.detected || det.confidence < 0.65) return;
+    oracleLastHypRef.current = text;
+    let cancelled = false;
+    void runRealityFork({ hypothesis: det.hypothesis, domain: det.domain, targetPricePln: det.suggestedPricePln }).then((rep) => {
+      if (!cancelled) setOracleFork(rep);
+    }).catch(() => { /* ignore */ });
+    return () => { cancelled = true; };
+  }, [oracleRoomMode, transcript]);
 
   // 60 fps wizualizacja Orbu + 15-słupkowego equalizera głosowego bez re-renderów Reacta!
   useEffect(() => {
@@ -2249,6 +2275,23 @@ export default function LiveOverlay({
           >
             {unfilteredLive ? "🔓 18+" : "🔒 18+"}
           </button>
+          <button
+            type="button"
+            className={`live-pill persona ${oracleRoomMode ? "active" : ""}`}
+            onClick={() => {
+              setOracleRoomMode((v) => {
+                const next = !v;
+                if (!next) setOracleFork(null);
+                toast(next ? "🧠 Podświadomość Sali WŁĄCZONA — analizuję hipotezy w tle" : "Podświadomość Sali wyłączona");
+                return next;
+              });
+            }}
+            aria-pressed={oracleRoomMode}
+            data-testid="live-oracle-mode-btn"
+            title="Podświadomość Sali (Oracle): słucha rozmowy w tle i automatycznie uruchamia 4 gałęzie Reality Fork + 1000 klientów"
+          >
+            🧠 Oracle
+          </button>
         </div>
 
         {/* Szuflada wyboru modelu (wysuwana 1 klikiem z HUD: 1-klik najlepszy model + Modal 72B + Colab + chmura) */}
@@ -3178,6 +3221,55 @@ export default function LiveOverlay({
                 onClick={() => liveClientRef.current?.confirmTool(confirmation.confirmationId, false)}
               >
                 ❌ Odrzuć / Anuluj
+              </button>
+            </div>
+          </div>
+        )}
+
+        {oracleFork && (
+          <div
+            data-testid="live-oracle-fork-banner"
+            style={{
+              margin: "6px 0",
+              padding: "8px 10px",
+              borderRadius: 10,
+              background: "rgba(13, 28, 48, 0.92)",
+              border: "1px solid rgba(45, 212, 191, 0.45)",
+              fontSize: 11.5,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+              flexWrap: "wrap",
+            }}
+          >
+            <div style={{ flex: "1 1 220px" }}>
+              <b style={{ color: "#5eead4" }}>⚡ Rozszczepiłem 4 przyszłości ({oracleFork.crowd.totalSimulated} prób)</b>
+              <div className="muted" style={{ fontSize: 10.5 }}>{oracleFork.winningSummary}</div>
+            </div>
+            <div style={{ display: "flex", gap: 6 }}>
+              <button
+                type="button"
+                className="live-mini-link"
+                onClick={() => {
+                  void collapseRealityFork(oracleFork, "qr_phone").then((col) => {
+                    toast(col.url ? `QR gotowy: ${col.url}` : col.message);
+                  });
+                }}
+              >
+                QR Telefon
+              </button>
+              <button
+                type="button"
+                className="live-mini-link"
+                onClick={() => {
+                  void collapseRealityFork(oracleFork, "save_memory").then((col) => toast(col.message));
+                }}
+              >
+                Zapisz
+              </button>
+              <button type="button" className="live-mini-link" onClick={() => setOracleFork(null)}>
+                ✕
               </button>
             </div>
           </div>

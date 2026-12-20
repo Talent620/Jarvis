@@ -42,6 +42,11 @@ import {
 } from "../lib/brainTelemetryAndChaos";
 import { runShowcaseRealityChain, type RealityChainReport } from "../lib/omni/showcaseEngine";
 import {
+  collapseRealityFork,
+  runRealityFork,
+  type RealityForkReport,
+} from "../lib/omni/realityForkEngine";
+import {
   formatLiveDirectorSummaryMarkdown,
   runLiveDirectorShow,
   type LiveDirectorActResult,
@@ -106,6 +111,14 @@ export default function ShowcaseWorkspace({
   const [eyeResult, setEyeResult] = useState<EngineerEyeResult | null>(null);
   const [artifactBusy, setArtifactBusy] = useState(false);
   const [artifactHandoff, setArtifactHandoff] = useState<{ url: string; qrDataUrl: string; expiresAt: number } | null>(null);
+  const [forkHypothesis, setForkHypothesis] = usePersistentState(
+    "showcase",
+    "forkHypothesis",
+    "Kurs AI dla małych firm po 299 zł z gotowymi szablonami automatyzacji",
+  );
+  const [forkBusy, setForkBusy] = useState(false);
+  const [forkReport, setForkReport] = useState<RealityForkReport | null>(null);
+  const [forkQr, setForkQr] = useState<{ url: string; qrDataUrl: string } | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const autoStartedRef = useRef(false);
@@ -196,6 +209,37 @@ export default function ShowcaseWorkspace({
       setArtifactBusy(false);
     }
   }, [artifactBusy, prompt]);
+
+  const handleRunRealityFork = useCallback(async () => {
+    if (forkBusy) return;
+    setForkBusy(true);
+    setForkQr(null);
+    try {
+      const rep = await runRealityFork({ hypothesis: forkHypothesis });
+      setForkReport(rep);
+      toast(`Reality Fork: 4 przyszłości i ${rep.crowd.totalSimulated} scenariuszy w ${rep.totalMs} ms ⚡`);
+    } finally {
+      setForkBusy(false);
+    }
+  }, [forkBusy, forkHypothesis]);
+
+  const handleCollapseForkQr = useCallback(async () => {
+    if (!forkReport) return;
+    const col = await collapseRealityFork(forkReport, "qr_phone");
+    if (col.ok && col.url) {
+      const qrDataUrl = await QRCode.toDataURL(col.url, { width: 172, margin: 1 });
+      setForkQr({ url: col.url, qrDataUrl });
+      toast("Kolaps QR gotowy — zeskanuj telefonem ✓");
+    } else {
+      toast(col.message);
+    }
+  }, [forkReport]);
+
+  const handleCollapseForkGraft = useCallback(async () => {
+    if (!forkReport) return;
+    const col = await collapseRealityFork(forkReport, "autopoiesis_graft");
+    toast(col.message);
+  }, [forkReport]);
 
   const startQrSession = useCallback(async () => {
     const api = desktop();
@@ -582,6 +626,79 @@ export default function ShowcaseWorkspace({
                   {eyeResult.ok ? eyeResult.analysisText : `⚠ ${eyeResult.error || "Błąd analizy obrazu."}`}
                 </div>
               </div>
+            </div>
+          )}
+        </div>
+
+        <div className="journal-card" style={{ padding: 12, marginBottom: 12, display: "grid", gap: 8 }} data-testid="reality-fork-panel">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <div style={{ fontSize: 13, fontWeight: 700, display: "flex", alignItems: "center", gap: 6 }}>
+              <Sparkles size={14} /> Reality Fork Engine · 4 Przyszłości &amp; 1000 Klientów
+            </div>
+            {forkReport && (
+              <span className="tag" style={{ fontSize: 10.5 }}>
+                {forkReport.domain.toUpperCase()} · {forkReport.crowd.totalSimulated} prób · {forkReport.totalMs} ms
+              </span>
+            )}
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            <input
+              value={forkHypothesis}
+              onChange={(e) => setForkHypothesis(e.target.value)}
+              placeholder="Wpisz pomysł na biznes, produkt, cenę albo układ elektroniczny…"
+              aria-label="Hipoteza do rozszczepienia"
+              style={{ flex: "1 1 300px" }}
+            />
+            <button
+              type="button"
+              className="btn primary"
+              style={{ minHeight: 44, width: "auto" }}
+              disabled={forkBusy}
+              onClick={() => void handleRunRealityFork()}
+              data-testid="reality-fork-run-btn"
+            >
+              <Zap size={14} /> {forkBusy ? "Rozszczepiam…" : "Rozszczep Rzeczywistość"}
+            </button>
+          </div>
+          {forkReport && (
+            <div style={{ display: "grid", gap: 8 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 8 }}>
+                {forkReport.branches.map((br) => (
+                  <div key={br.branch} style={{ padding: 9, borderRadius: 9, background: "rgba(15,23,42,0.55)", border: "1px solid var(--acc-border-subtle)", fontSize: 11.5 }}>
+                    <div style={{ fontWeight: 700, color: "#5eead4" }}>{br.title}</div>
+                    <div className="muted" style={{ fontSize: 10.5 }}>{br.subtitle} · {br.durationMs} ms</div>
+                    <div style={{ marginTop: 4 }}>{br.summary}</div>
+                  </div>
+                ))}
+              </div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                <button type="button" className="btn primary" style={{ minHeight: 44, width: "auto" }} onClick={() => void handleCollapseForkQr()} data-testid="reality-fork-qr-btn">
+                  <Smartphone size={13} /> Kolaps → Kod QR na Telefon
+                </button>
+                <button type="button" className="btn ghost" style={{ minHeight: 44, width: "auto" }} onClick={() => void handleCollapseForkGraft()} data-testid="reality-fork-graft-btn">
+                  <Sparkles size={13} /> Autopoiesis → Wszczep Organ
+                </button>
+                <button
+                  type="button"
+                  className="btn ghost"
+                  style={{ minHeight: 44, width: "auto" }}
+                  onClick={async () => {
+                    const res = await collapseRealityFork(forkReport, "save_memory");
+                    toast(res.message);
+                  }}
+                >
+                  Zapisz w pamięci
+                </button>
+              </div>
+              {forkQr && (
+                <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", padding: 8, borderRadius: 9, background: "rgba(45,212,191,0.08)" }}>
+                  <img src={forkQr.qrDataUrl} alt="Kod QR prototypu Reality Fork" style={{ width: 112, height: 112, borderRadius: 8 }} />
+                  <div style={{ fontSize: 11, maxWidth: 320, wordBreak: "break-all" }}>
+                    <b>Prototyp gotowy na telefon:</b>
+                    <div className="muted" style={{ marginTop: 4 }}>{forkQr.url}</div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>

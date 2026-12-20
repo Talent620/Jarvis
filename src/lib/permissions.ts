@@ -581,6 +581,11 @@ const RISK: Record<string, Risk> = {
   owner_autonomy_control: "outbound",
   companion_curiosity_hub: "read",
   pc_deep_radar: "read",
+  reality_fork_run: "write",
+  cognitive_context_teleport: "write",
+  hardware_fullstack_compile: "read",
+  sleep_consolidation_run: "write",
+  free_api_hub_status: "read",
 };
 
 /** Czy narzędzie ma JAWNĄ klasyfikację ryzyka (a nie tylko fail-safe outbound)? */

@@ -1,15 +1,42 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-20T08:09:11.944Z",
+  "generatedAt": "2026-12-20T08:59:52.207Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "eca2e540976595f0a1d88ccb073c7a3d5f45b085",
-    "shortCommit": "eca2e54",
+    "commit": "d79cc573f718bf0bfcb9bb55321d38e8e077db53",
+    "shortCommit": "d79cc57",
     "branch": "feat/jarvis-sovereign-nexus-v5",
-    "dirty": false,
-    "changes": [],
-    "worktreeFingerprint": "b18fb9286bacfb0d61c1f178d4958ceb822d0fd44941771d152ed39cb44976db"
+    "dirty": true,
+    "changes": [
+      "M electron/browser-operator.cjs",
+      " M project-memory/reports/build.json",
+      " M project-memory/reports/lint.json",
+      " M project-memory/reports/secret-scan.json",
+      " M project-memory/reports/test.json",
+      " M src/App.tsx",
+      " M src/components/LiveOverlay.tsx",
+      " M src/components/ShowcaseWorkspace.tsx",
+      " M src/lib/autocore/catalog.ts",
+      " M src/lib/brain.ts",
+      " M src/lib/browserOperator.ts",
+      " M src/lib/freeMode.ts",
+      " M src/lib/liveConversationIntelligence.ts",
+      " M src/lib/liveVoice.ts",
+      " M src/lib/localToolCommands.ts",
+      " M src/lib/omni/freeApiNetwork.ts",
+      " M src/lib/permissions.ts",
+      " M src/lib/providers/openai.ts",
+      " M src/lib/providers/registry.ts",
+      " M src/lib/sleepCompute.ts",
+      " M src/lib/tools.ts",
+      "?? src/lib/jarvisCharacterEngine.ts",
+      "?? src/lib/omni/cognitiveTeleport.ts",
+      "?? src/lib/omni/hardwareFullStackCompiler.ts",
+      "?? src/lib/omni/realityForkEngine.ts",
+      "?? tests/jarvis7RealityForkCharacterAndFreeApis.test.ts"
+    ],
+    "worktreeFingerprint": "12d51958cf2a45281b12bdeeffae8e076a9ca1b5ee3645920ce089193a070b74"
   },
   "repository": {
     "status": "OK",
@@ -254,6 +281,7 @@
       "chief_of_staff",
       "clear_tally",
       "client_next_action",
+      "cognitive_context_teleport",
       "colab_stats_and_limits",
       "companion_curiosity_hub",
       "complete_task",
@@ -330,6 +358,7 @@
       "find_leads",
       "forge_capture_fix",
       "forget_fact",
+      "free_api_hub_status",
       "gcal_add",
       "gcal_day",
       "gcal_list",
@@ -344,6 +373,7 @@
       "gmail_reply",
       "gmail_search",
       "gmail_send",
+      "hardware_fullstack_compile",
       "hardware_health",
       "import_lead_candidates",
       "impuls_adbot_control",
@@ -403,6 +433,7 @@
       "printer_3d",
       "project_knowledge",
       "rank_clients_by_efficiency",
+      "reality_fork_run",
       "reflect",
       "remember_fact",
       "rollback_jarvis_settings",
@@ -434,6 +465,7 @@
       "simulate_price_change",
       "simulate_send_offers",
       "skills_manager",
+      "sleep_consolidation_run",
       "smart_home",
       "suggest_ai",
       "switch_ai",
@@ -595,6 +627,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "d79cc57",
+      "date": "2026-12-20T09:09:12+01:00",
+      "subject": "chore(memory): sync project state"
+    },
+    {
       "hash": "eca2e54",
       "date": "2026-12-20T09:09:10+01:00",
       "subject": "feat(gemini-live-omni-wow): Gemini Live primary engine, Socratic deep memory, live PC app/data radar, persistent login sessions & X11 tab/Ghost AR cursor control"
@@ -638,65 +675,60 @@
       "hash": "dee1f03",
       "date": "2026-12-17T15:11:00+01:00",
       "subject": "chore(drive): add clean Google Drive exporter for Gemini browser audit"
-    },
-    {
-      "hash": "0bffc28",
-      "date": "2026-12-17T15:05:29+01:00",
-      "subject": "feat(vault,colab): permanent env defaults, 2026 NVIDIA/Cerebras models & headless resilient Colab"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-20T08:01:20.380Z",
-      "commit": "9ca0b43b110b302661631d99e9be507222429838",
-      "logPath": "project-memory/reports/logs/secret-scan-20261220T080116Z.log",
+      "finishedAt": "2026-12-20T08:52:09.611Z",
+      "commit": "d79cc573f718bf0bfcb9bb55321d38e8e077db53",
+      "logPath": "project-memory/reports/logs/secret-scan-20261220T085207Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
-      "status": "STALE",
-      "reason": "raport z commita 9ca0b43, HEAD to eca2e54 — kod się różni",
+      "status": "PASS",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-20T08:02:10.502Z",
-      "commit": "9ca0b43b110b302661631d99e9be507222429838",
-      "logPath": "project-memory/reports/logs/lint-20261220T080120Z.log",
+      "finishedAt": "2026-12-20T08:53:00.923Z",
+      "commit": "d79cc573f718bf0bfcb9bb55321d38e8e077db53",
+      "logPath": "project-memory/reports/logs/lint-20261220T085210Z.log",
       "summary": {
         "problems": "✖ 2 problems (0 errors, 2 warnings)"
       },
-      "status": "STALE",
-      "reason": "raport z commita 9ca0b43, HEAD to eca2e54 — kod się różni",
+      "status": "PASS",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-20T08:07:19.839Z",
-      "commit": "9ca0b43b110b302661631d99e9be507222429838",
-      "logPath": "project-memory/reports/logs/test-20261220T080210Z.log",
+      "finishedAt": "2026-12-20T08:58:22.652Z",
+      "commit": "d79cc573f718bf0bfcb9bb55321d38e8e077db53",
+      "logPath": "project-memory/reports/logs/test-20261220T085300Z.log",
       "summary": {
-        "testFiles": "Test Files  494 passed (494)",
-        "tests": "Tests  4489 passed (4489)"
+        "testFiles": "Test Files  495 passed (495)",
+        "tests": "Tests  4520 passed (4520)"
       },
-      "status": "STALE",
-      "reason": "raport z commita 9ca0b43, HEAD to eca2e54 — kod się różni",
+      "status": "PASS",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-20T08:08:45.468Z",
-      "commit": "9ca0b43b110b302661631d99e9be507222429838",
-      "logPath": "project-memory/reports/logs/build-20261220T080719Z.log",
+      "finishedAt": "2026-12-20T08:59:50.723Z",
+      "commit": "d79cc573f718bf0bfcb9bb55321d38e8e077db53",
+      "logPath": "project-memory/reports/logs/build-20261220T085822Z.log",
       "summary": {
-        "built": "built in 25.45s"
+        "built": "built in 25.04s"
       },
-      "status": "STALE",
-      "reason": "raport z commita 9ca0b43, HEAD to eca2e54 — kod się różni",
+      "status": "PASS",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -1052,5 +1084,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "73d67c0f0aa3fe909728c9d6b44b2177cfbcf7ac9cad97ffd592a1e410bd6e5f"
+  "integrity": "9a393d60e39e84eb059e6f640eb1f9a49a6bcf31a51c43d7631144a58a115449"
 }

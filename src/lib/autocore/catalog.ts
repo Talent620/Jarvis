@@ -145,7 +145,7 @@ export const PROFILES: Record<ProviderId, ProviderProfile> = {
     id: "nvidia", costClass: "freemium", privacy: "cloud", keyless: false, keyPrefixes: ["nvapi-"],
     caps: ["text", "vision", "tools", "stream"], visionRouting: true,
     taskModels: {
-      simple: "nvidia/nemotron-3.5-bolt-e4b",
+      simple: "nvidia/nemotron-3.5-lightning-30b-a3b",
       complex: "qwen/qwen4-35b-a3b",
       vision: "nvidia/nemotron-3.5-super-vl-120b-a12b",
     },

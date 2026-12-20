@@ -109,7 +109,7 @@ import {
 } from "./companionKnowledge";
 import { recordToolInvocation } from "./workflowRecorder";
 import { PROVIDER_LIST, PROVIDERS } from "./providers/registry";
-import { primaryKey } from "./keys";
+import { keyList, primaryKey } from "./keys";
 import { applyBrainMode, BRAIN_MODES, type BrainModeId } from "./brainModes";
 import { recallEntities, worldSummary, getWorld } from "./worldModel";
 import { topPredictions } from "./predict";
@@ -5042,6 +5042,143 @@ const tools: Tool[] = [
         `PROFILE LOGOWANIA (${logins.length}): ${logins.map((l) => `${l.service} [${l.sessionStatus}]`).join(", ")}`,
       ].filter(Boolean);
       return lines.join("\n");
+    },
+  },
+  {
+    def: {
+      name: "reality_fork_run",
+      description:
+        "Pionierski Reality Fork Engine (Oracle): rozszczepia pomysł biznesowy, układ elektroniczny lub nową funkcję na 4 równoległe przyszłości (twarde liczby/fizyka, 1000 wirtualnych klientów Monte Carlo, Czarny Łabędź, prototyp HTML pod QR / autopoiesis).",
+      input_schema: obj({
+        hypothesis: { type: "string", description: "Pomysł, oferta z ceną lub układ do rozszczepienia" },
+        domain: { type: "string", description: "business | engineering | autopoiesis (opcjonalne)" },
+        targetPricePln: { type: "number", description: "Opcjonalna cena bazowa w PLN" },
+        collapse: { type: "string", description: "Opcjonalny kolaps: qr_phone | autopoiesis_graft | save_memory" },
+      }),
+    },
+    run: async ({ hypothesis, domain, targetPricePln, collapse }) => {
+      const { runRealityFork, collapseRealityFork } = await import("./omni/realityForkEngine");
+      const validDomain =
+        domain === "engineering" || domain === "autopoiesis" || domain === "business"
+          ? domain
+          : undefined;
+      const rep = await runRealityFork({
+        hypothesis: String(hypothesis || "Kurs AI po 299 zł"),
+        domain: validDomain,
+        targetPricePln: typeof targetPricePln === "number" ? targetPricePln : undefined,
+      });
+      let collapseMsg = "";
+      if (collapse === "qr_phone" || collapse === "autopoiesis_graft" || collapse === "save_memory") {
+        const col = await collapseRealityFork(rep, collapse);
+        collapseMsg = `\nKOLAPS (${collapse}): ${col.message}${col.url ? ` (${col.url})` : ""}`;
+      }
+      return [
+        `REALITY FORK [${rep.domain.toUpperCase()}] (${rep.crowd.totalSimulated} prób, ${rep.totalMs} ms):`,
+        ...rep.branches.map((b) => `• ${b.title}: ${b.summary}`),
+        `ZWYCIĘSKA GAŁĄŹ D: ${rep.winningSummary}`,
+        collapseMsg,
+      ]
+        .filter(Boolean)
+        .join("\n");
+    },
+  },
+  {
+    def: {
+      name: "cognitive_context_teleport",
+      description:
+        "Zamrażarka Stanu Umysłu: atomowo zamraża (`freeze`) lub odtwarza (`thaw`) kontekst projektu (ostatnia myśl, zadania, okna X11) albo pokazuje listę (`list`).",
+      input_schema: obj({
+        action: { type: "string", description: "freeze | thaw | list" },
+        projectName: { type: "string", description: "Nazwa projektu (np. ImPULS, PWM, Jarvis)" },
+        lastThought: { type: "string", description: "Ostatnia myśl / punkt przerwania (przy freeze)" },
+      }),
+    },
+    run: async ({ action, projectName, lastThought }) => {
+      const { freezeCognitiveContext, thawCognitiveContext, listCognitiveSnapshots } = await import(
+        "./omni/cognitiveTeleport"
+      );
+      const act = String(action || "list").toLowerCase();
+      if (act === "freeze") {
+        const res = await freezeCognitiveContext(String(projectName || "Projekt"), {
+          lastThought: lastThought ? String(lastThought) : undefined,
+        });
+        return res.message;
+      }
+      if (act === "thaw") {
+        const res = await thawCognitiveContext(String(projectName || ""));
+        return res.message;
+      }
+      const list = listCognitiveSnapshots();
+      if (!list.length) return "Brak zamrożonych projektów. Powiedz „zamróź projekt <nazwa>”.";
+      return `Zamrożone projekty (${list.length}): ${list.map((s) => `${s.projectName} (${s.windows.length} okien)`).join(" | ")}`;
+    },
+  },
+  {
+    def: {
+      name: "hardware_fullstack_compile",
+      description:
+        "Kompilator Materii Pełnego Stosu: z jednego opisu tworzy walidowany graf obwodu + BOM, gotowy kod ESP32 (.ino z MQTT STATE ACK), domkniętą obudowę .STL pod Anycubic Chiron oraz kafelek IoT Hub [SIMULATED].",
+      input_schema: obj({
+        deviceName: { type: "string", description: "Nazwa urządzenia (np. Sterownik wentylacji warsztatu ESP32)" },
+        description: { type: "string", description: "Wymagania urządzenia" },
+        supplyVoltageV: { type: "number", description: "Napięcie zasilania DC (domyślnie 12 V, max 48 V)" },
+        loadCurrentA: { type: "number", description: "Prąd obciążenia w A (domyślnie 4 A)" },
+        tempOnC: { type: "number", description: "Próg załączenia °C (np. 34)" },
+        tempOffC: { type: "number", description: "Próg wyłączenia °C (np. 28)" },
+      }),
+    },
+    run: async ({ deviceName, description, supplyVoltageV, loadCurrentA, tempOnC, tempOffC }) => {
+      const { compileHardwareFullStack } = await import("./omni/hardwareFullStackCompiler");
+      const pkg = compileHardwareFullStack({
+        deviceName: String(deviceName || "Sterownik ESP32 DC"),
+        description: description ? String(description) : undefined,
+        supplyVoltageV: typeof supplyVoltageV === "number" ? supplyVoltageV : undefined,
+        loadCurrentA: typeof loadCurrentA === "number" ? loadCurrentA : undefined,
+        tempOnC: typeof tempOnC === "number" ? tempOnC : undefined,
+        tempOffC: typeof tempOffC === "number" ? tempOffC : undefined,
+      });
+      return [
+        `KOMPILATOR MATERII: ${pkg.deviceName} [TSG: ${pkg.tsgValidation.status}]`,
+        `• BOM (${pkg.bom.length} poz.): ${pkg.bom.map((b) => `${b.part} ×${b.qty}`).join(", ")}`,
+        `• Obudowa 3D: ${pkg.enclosure.filename} (${pkg.enclosure.triangleCount} trójkątów, watertight=${pkg.enclosure.watertightAudit.isWatertight}, ~${pkg.filamentGrams} g PETG, ~${pkg.estimatedPrintMin} min)`,
+        `• Firmware ESP32: ${pkg.firmwareIno.split("\n").length} linii (.ino z MQTT STATE ACK + watchdog)`,
+        `• Kafelek IoT Hub: ${pkg.iotHubTile.id} [${pkg.iotHubTile.status}] (${pkg.iotHubTile.topicCmd})`,
+        `• ${pkg.safetyNotice}`,
+      ].join("\n");
+    },
+  },
+  {
+    def: {
+      name: "sleep_consolidation_run",
+      description:
+        "Cykl Snu Hipokampu: konsoliduje otwarte wątki dnia, lekcje stylu, zapisuje Poranny Raport Przełomów w pamięci i synchronizuje go z Google Drive.",
+      input_schema: obj({}),
+    },
+    run: async () => {
+      const { runHypocampusSleepCycle } = await import("./sleepCompute");
+      const rep = await runHypocampusSleepCycle();
+      return `${rep.morningBreakthroughReport}\n[Sync Google Drive: ${rep.driveSyncTriggered ? "WYZWOLONO" : "LOKALNIE"}]`;
+    },
+  },
+  {
+    def: {
+      name: "free_api_hub_status",
+      description:
+        "Wyświetla pełny status darmowych API (0 zł): NVIDIA NIM (2× klucz), Cohere, Gemini AI Studio, Groq, OpenRouter :free, Cloudflare Workers AI, Pollinations Zero-Key oraz lokalna Ollama.",
+      input_schema: obj({}),
+    },
+    run: async () => {
+      const { getFreeApiHubReport } = await import("./omni/freeApiNetwork");
+      const keys = store.settings.keys || {};
+      const rep = getFreeApiHubReport({
+        nvidia: Boolean(keys.nvidia?.trim() || keyList("nvidia").length > 0),
+        cohere: Boolean(keys.cohere?.trim() || keyList("cohere").length > 0),
+        gemini: Boolean(keys.gemini?.trim() || keyList("gemini").length > 0),
+        groq: Boolean(keys.groq?.trim() || keyList("groq").length > 0),
+        openrouter: Boolean(keys.openrouter?.trim() || keyList("openrouter").length > 0),
+        ollama: Boolean(store.settings.ollamaUrl?.trim()),
+      });
+      return rep.summaryText;
     },
   },
 ];

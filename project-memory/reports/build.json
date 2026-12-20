@@ -4,19 +4,19 @@
   "command": "npm run build",
   "available": true,
   "unavailableReason": null,
-  "startedAt": "2026-12-20T08:07:19.908Z",
-  "finishedAt": "2026-12-20T08:08:45.468Z",
-  "durationMs": 85560,
-  "commit": "9ca0b43b110b302661631d99e9be507222429838",
+  "startedAt": "2026-12-20T08:58:22.914Z",
+  "finishedAt": "2026-12-20T08:59:50.723Z",
+  "durationMs": 87809,
+  "commit": "d79cc573f718bf0bfcb9bb55321d38e8e077db53",
   "branch": "feat/jarvis-sovereign-nexus-v5",
   "worktreeDirty": true,
-  "worktreeFingerprint": "dfb3c6cd3600fcce5166181f0212530db7663b7dbef0dff5d507c75250f5a8d8",
+  "worktreeFingerprint": "12d51958cf2a45281b12bdeeffae8e076a9ca1b5ee3645920ce089193a070b74",
   "exitCode": 0,
   "signal": null,
   "timedOut": false,
   "spawnError": null,
   "summary": {
-    "built": "built in 25.45s"
+    "built": "built in 25.04s"
   },
   "outputTail": [
     "[plugin:vite:reporter] [plugin vite:reporter] ",
@@ -54,11 +54,11 @@
     "[plugin:vite:reporter] [plugin vite:reporter] ",
     "(!) /home/ubuntu/Jarvis-latest/src/lib/pcKnowledgeRadar.ts is dynamically imported by /home/ubuntu/Jarvis-latest/src/lib/tools.ts but also statically imported by /home/ubuntu/Jarvis-latest/src/lib/liveConversationIntelligence.ts, /home/ubuntu/Jarvis-latest/src/main.tsx, dynamic import will not move module into another chunk.",
     "[plugin:vite:reporter] [plugin vite:reporter] ",
-    "(!) /home/ubuntu/Jarvis-latest/src/lib/autonomousDriveMemory.ts is dynamically imported by /home/ubuntu/Jarvis-latest/src/App.tsx, /home/ubuntu/Jarvis-latest/src/App.tsx, /home/ubuntu/Jarvis-latest/src/lib/capabilityGateway.ts but also statically imported by /home/ubuntu/Jarvis-latest/src/main.tsx, dynamic import will not move module into another chunk.",
+    "(!) /home/ubuntu/Jarvis-latest/src/lib/autonomousDriveMemory.ts is dynamically imported by /home/ubuntu/Jarvis-latest/src/App.tsx, /home/ubuntu/Jarvis-latest/src/App.tsx, /home/ubuntu/Jarvis-latest/src/lib/capabilityGateway.ts, /home/ubuntu/Jarvis-latest/src/lib/sleepCompute.ts but also statically imported by /home/ubuntu/Jarvis-latest/src/main.tsx, dynamic import will not move module into another chunk.",
     "(!) Some chunks are larger than 500 kB after minification. Consider:",
     "- Using dynamic import() to code-split the application",
     "- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks",
     "- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit."
   ],
-  "logPath": "project-memory/reports/logs/build-20261220T080719Z.log"
+  "logPath": "project-memory/reports/logs/build-20261220T085822Z.log"
 }

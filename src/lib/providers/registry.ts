@@ -277,7 +277,7 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
           allowStream: false,
           omitAuthHeader: true,
           extraBody: { max_tokens: 2048 },
-        })({ ...ctx, system: safeSystem, history: safeHistory, model: "openai", proxyUrl: undefined });
+        })({ ...ctx, system: safeSystem, history: safeHistory, model: "mistral", proxyUrl: undefined });
       }
       return makeOpenAICompatible("https://openrouter.ai/api/v1/chat/completions", {
         extraHeaders: { "HTTP-Referer": "https://jarvis.app", "X-Title": "JARVIS" },
@@ -285,6 +285,7 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
       })(ctx);
     },
     models: [
+      { id: "openrouter/free", label: "OpenRouter Auto Free — automatyczny wybór najlepszego darmowego modelu (free)" },
       { id: "meta-llama/llama-3.3-70b-instruct:free", label: "Llama 3.3 70B (free)" },
       { id: "cognitivecomputations/dolphin-mistral-24b-venice-edition:free", label: "Dolphin Mistral 24B Venice — totalnie bez cenzury (free)" },
       { id: "cognitivecomputations/dolphin-mistral-24b-venice-edition", label: "Dolphin Mistral 24B Venice 128K — bez cenzury" },
@@ -321,6 +322,7 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
     impl: makeOpenAICompatible("https://integrate.api.nvidia.com/v1/chat/completions"),
     needsProxy: true,
     models: [
+      { id: "nvidia/nemotron-3.5-lightning-30b-a3b", label: "Nemotron 3.5 Lightning 30B — błyskawiczny refleks (~410 ms) ⚡" },
       { id: "qwen/qwen4-35b-a3b", label: "Qwen4 35B-A3B MoE — szybki, narzędzia i kod" },
       { id: "nvidia/nemotron-3.5-bolt-e4b", label: "Nemotron 3.5 Bolt — odpowiedź poniżej 1 s ⚡" },
       { id: "nvidia/nemotron-3.5-super-vl-120b-a12b", label: "Nemotron 3.5 Super VL 120B — wizja i analiza 👁" },

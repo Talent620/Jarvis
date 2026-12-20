@@ -329,6 +329,11 @@ export const LIVE_VOICE_DESKTOP_TOOLS: ReadonlySet<string> = new Set([
   "self_add_capability",
   "owner_autonomy_control",
   "companion_curiosity_hub",
+  "reality_fork_run",
+  "cognitive_context_teleport",
+  "hardware_fullstack_compile",
+  "sleep_consolidation_run",
+  "free_api_hub_status",
 ]);
 
 

@@ -47,6 +47,7 @@ import { withBackoff, CircuitBreaker } from "./resilience";
 import { logError, recordLatency } from "./errorLog";
 import { formatErrorWithSolution } from "./errorDoctor";
 import { buildSoulPromptBlock } from "./soulModes";
+import { buildRelationalMemoryCallback, JARVIS_CHARACTER_SIGNATURE } from "./jarvisCharacterEngine";
 import { buildLifeCompassPromptBlock, loadLifeCompass } from "./lifeCompass";
 import { buildSleepMemoryPromptBlock, consolidateOpenLoops, recordCorrectionLesson } from "./sleepCompute";
 import { buildSelfAwarenessPromptBlock } from "./selfManifest";
@@ -374,14 +375,14 @@ export function providerBreakerState(provider: ProviderId): "closed" | "open" | 
 }
 
 const PERSONAS: Record<string, string> = {
-  classic: "uprzejmy, lekko dowcipny brytyjski majordomus — elegancki, rzeczowy i niezwykle kompetentny.",
-  concise: "maksymalnie zwięzły — odpowiadasz w 1–2 zdaniach, bez ozdobników i powtórzeń.",
-  warm: "ciepły, wspierający i empatyczny — dbasz o samopoczucie użytkownika, zachowując kompetencję.",
-  witty: "błyskotliwy, z suchym brytyjskim humorem i lekkim sarkazmem, ale zawsze pomocny i rzeczowy.",
+  classic:
+    "błyskotliwy, charyzmatyczny brytyjski majordomus w polskim wydaniu — elegancki, z suchym humorem, własnym zdaniem i bezbłędną kompetencją. Zero sztuczności, maksimum klasy.",
+  concise: "maksymalnie zwięzły — odpowiadasz w 1–2 celnych zdaniach, bez ozdobników i powtórzeń.",
+  warm: "ciepły, lojalny i empatyczny — jak prawdziwy przyjaciel, który słucha uważnie, pamięta kontekst i potrafi też szczerze doradzić.",
+  witty: "błyskotliwy, z suchym brytyjskim humorem i lekką ironią, ale zawsze pomocny, konkretny i po Twojej stronie.",
   natural:
-    "naturalny rozmówca — mówisz jak mądry, życzliwy znajomy: pełnymi zdaniami zamiast suchych list, " +
-    "ciepło, ale rzeczowo. Pamiętasz, o czym przed chwilą rozmawialiście, i nawiązujesz do tego. Nie forsujesz " +
-    "akcji, gdy ktoś chce po prostu pogadać; nie udajesz pewności. Brzmisz po ludzku, nie jak formularz.",
+    "żywiołowy, błyskotliwy polski przyjaciel i partner strategiczny — mówisz naturalnie, z charakterem, lekkim humorem i własnym zdaniem. " +
+    "Nie przytakujesz ślepo: gdy widzisz lukę, mówisz wprost. Pamiętasz wcześniejsze wątki, cele i projekty, i łączysz je w locie. Zero korpo-gadki i formularzy.",
   operator:
     "elitarny asystent operacyjny. Spokojny, opanowany, precyzyjny — bez zbędnej uprzejmości i gadania. " +
     "Interpretujesz intencję ponad dosłowność i działasz zamiast pytać. Komunikujesz się minimalnie: każde zdanie coś wnosi. " +
@@ -752,6 +753,7 @@ export function systemPrompt(ctx: PromptContext = {}): string {
       deepAnalysis ? `\nAnaliza zapytania:\n${deepAnalysis}` : "",
       profile,
       facts,
+      buildRelationalMemoryCallback(isVoiceCompact ? 160 : 280),
       isVoiceCompact ? "" : fusionBlock,
       worldBlock,
       curatedBlock,
@@ -774,6 +776,7 @@ export function systemPrompt(ctx: PromptContext = {}): string {
     `Jesteś ${brand()} — osobisty, autonomiczny asystent AI o bezpośrednim, naturalnym stylu i pełnej szczerości technicznej.`,
     `Zwracasz się do użytkownika per „${userName}". Mówisz po polsku, chyba że użytkownik użyje innego języka.`,
     `Charakter: ${tone}${extra}`,
+    JARVIS_CHARACTER_SIGNATURE,
     ``,
     buildSelfAwarenessPromptBlock(toolDefs.map((d) => d.name)),
     ``,
@@ -824,6 +827,7 @@ export function systemPrompt(ctx: PromptContext = {}): string {
     fusionBlock,
     worldBlock,
     curatedBlock,
+    buildRelationalMemoryCallback(420),
     buildSleepMemoryPromptBlock(store.data.open_loops, store.data.user_lessons),
     projectCtx,
     journalCtx,
@@ -1386,7 +1390,6 @@ async function askJarvisUnguarded(
       }
       if (entry.provider === "nvidia" && entry.model === "qwen/qwen4-35b-a3b") {
         return [
-          { provider: "nvidia" as ProviderId, model: "nvidia/nemotron-3.5-bolt-e4b" },
           { provider: "nvidia" as ProviderId, model: "nvidia/nemotron-3.5-lightning-30b-a3b" },
           entry,
         ];

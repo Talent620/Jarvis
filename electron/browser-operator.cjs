@@ -593,8 +593,65 @@ async function handleBrowserOpCommand(payload = {}) {
   if (action === "findInPage") return await op.findInPage(payload.tabId, payload.query);
   if (action === "downloadResource") return await op.downloadResource(payload.tabId, payload.url, payload);
   if (action === "ghostCursorStep") return await op.ghostCursorStep(payload.tabId, payload);
+  if (action === "applySafeDomSkin") return await applySafeDomSkinOnTab(op, payload.tabId, payload.presetId, payload.context);
   if (action === "shutdown") return await op.shutdown();
   return { ok: false, error: `Nieznana akcja Browser Operator: ${action}` };
+}
+
+const SAFE_DOM_SKIN_PRESETS = {
+  clean_cockpit: {
+    label: "Czysty Kokpit (bez reklam i rozpraszaczy)",
+    css: "aside, .ads, .ad-banner, [id*='cookie'], [class*='cookie'], [class*='newsletter'], [class*='popup'] { display: none !important; } body { background: #0a1424 !important; color: #e2e8f0 !important; }",
+  },
+  workshop_inventory_overlay: {
+    label: "Nakładka Magazynu Warsztatu (TME/Mouser/Allegro)",
+    css: "body { border-top: 4px solid #2dd4bf !important; }",
+  },
+  impuls_competitor_hud: {
+    label: "HUD Analizy Konkurencji ImPULS",
+    css: "body { border-top: 4px solid #38bdf8 !important; }",
+  },
+};
+
+async function applySafeDomSkinOnTab(op, tabId, presetId, context = {}) {
+  const key = String(presetId || "").trim();
+  const preset = SAFE_DOM_SKIN_PRESETS[key];
+  if (!preset) {
+    return {
+      ok: false,
+      error: `Nieznany preset DOM Skin: ${key}. Dozwolone: ${Object.keys(SAFE_DOM_SKIN_PRESETS).join(", ")}`,
+    };
+  }
+  const tab = tabId ? op.tabs.get(tabId) : null;
+  const targetTab = tab || (op.activeTabId ? op.tabs.get(op.activeTabId) : null);
+  const badgeText = String(context && context.badgeText ? context.badgeText : preset.label).slice(0, 120);
+  if (!targetTab || !targetTab.page) {
+    return {
+      ok: true,
+      simulated: true,
+      presetId: key,
+      label: preset.label,
+      badgeText,
+      message: `Preset „${preset.label}” gotowy do nałożenia po otwarciu karty Playwright.`,
+    };
+  }
+  try {
+    await targetTab.page.addStyleTag({ content: preset.css });
+    await targetTab.page.evaluate((txt) => {
+      const old = document.getElementById("jarvis-safe-dom-hud");
+      if (old) old.remove();
+      const el = document.createElement("div");
+      el.id = "jarvis-safe-dom-hud";
+      el.textContent = "⚡ JARVIS HUD · " + String(txt || "");
+      el.style.cssText =
+        "position:fixed;bottom:14px;right:14px;z-index:2147483647;background:#07111f;color:#5eead4;" +
+        "border:1px solid #2dd4bf;padding:8px 12px;border-radius:10px;font:600 12px system-ui,sans-serif;pointer-events:none;";
+      document.body.appendChild(el);
+    }, badgeText);
+    return { ok: true, simulated: false, presetId: key, label: preset.label, badgeText };
+  } catch (err) {
+    return { ok: false, error: err && err.message ? err.message : String(err) };
+  }
 }
 
 module.exports = {
@@ -602,4 +659,6 @@ module.exports = {
   getBrowserOperator,
   handleBrowserOpCommand,
   isAllowedHttpUrl,
+  SAFE_DOM_SKIN_PRESETS,
+  applySafeDomSkinOnTab,
 };

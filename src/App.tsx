@@ -1441,16 +1441,39 @@ export default function App() {
             .catch(() => {});
         } else if (uiAct.type === "live_autonomous") {
           unlockFullOwnerAutonomy();
+          const hasGeminiLive = Boolean(primaryKey("gemini").trim());
           store.setSettings({
-            provider: "nvidia",
-            model: "nvidia/nemotron-3-ultra-550b-a55b",
+            provider: hasGeminiLive ? "gemini" : "nvidia",
+            model: hasGeminiLive ? "gemini-2.5-flash" : "nvidia/nemotron-3.5-lightning-30b-a3b",
             speak: true,
-            liveVoiceEngine: "loop",
+            liveVoiceEngine: hasGeminiLive ? "gemini" : "loop",
             liveVoiceBargeIn: true,
             colabTtsVoice: "pl-PL-MarekNeural",
           });
           openLiveRef.current("full", "live");
-          out = "🎙 Połączono z **NVIDIA Nemotron 3 Ultra 550B** + głos neuronowy **Marek PL** i uruchomiono **Rozmowę na Żywo** w trybie pełnej autonomii `UNRESTRICTED`.";
+          out = hasGeminiLive
+            ? "🎙 Uruchomiono **Gemini Live (audio↔audio)** z pełną pamięcią relacyjną, charakterem JARVIS-a i autonomią `UNRESTRICTED`."
+            : "🎙 Uruchomiono **Rozmowę na Żywo** na ultraszybkim **NVIDIA Nemotron 3.5 Lightning 30B (~410 ms)** + głos **Marek PL** w trybie pełnej autonomii `UNRESTRICTED`.";
+        } else if (uiAct.type === "free_api_hub") {
+          void import("./lib/omni/freeApiNetwork").then(({ getFreeApiHubReport }) => {
+            const keys = store.settings.keys || {};
+            const rep = getFreeApiHubReport({
+              nvidia: Boolean(keys.nvidia?.trim()),
+              cohere: Boolean(keys.cohere?.trim()),
+              gemini: Boolean(keys.gemini?.trim()),
+              groq: Boolean(keys.groq?.trim()),
+              openrouter: Boolean(keys.openrouter?.trim()),
+              ollama: Boolean(store.settings.ollamaUrl?.trim()),
+            });
+            setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, text: rep.summaryText } : x)));
+          }).catch(() => {});
+          out = "🆓 Sprawdzam status wszystkich darmowych API (0 zł)…";
+        } else if (uiAct.type === "sleep_cycle") {
+          void import("./lib/sleepCompute").then(async ({ runHypocampusSleepCycle }) => {
+            const rep = await runHypocampusSleepCycle();
+            setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, text: rep.morningBreakthroughReport } : x)));
+          }).catch(() => {});
+          out = "🌙 Uruchamiam Cykl Snu Hipokampu — układam wątki dnia i szykuję Poranny Raport Przełomów…";
         } else if (uiAct.type === "memory_sync") {
           if (uiAct.action === "push") {
             out = "☁ Synchronizuję pamięć JARVIS-a z Dyskiem Google (`JARVIS_Autonomous_Memory_Vault`)…";

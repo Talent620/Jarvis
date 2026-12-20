@@ -14,6 +14,8 @@ export type LocalUiCommandAction =
   | { type: "engineer_eye" }
   | { type: "live_autonomous" }
   | { type: "memory_sync"; action: "push" | "status" }
+  | { type: "free_api_hub" }
+  | { type: "sleep_cycle" }
   | { type: "power_toolkit_list" }
   | { type: "colab_auto"; action: "connect" | "status" | "disconnect" }
   | { type: "time" }
@@ -29,6 +31,9 @@ export type LocalToolCommand =
   | { name: "aether_reality_bridge"; input: { variant?: "valid" | "faulty" } }
   | { name: "owner_autonomy_control"; input: { action: "unlock_all" | "status" } }
   | { name: "companion_curiosity_hub"; input: { action: "random" | "riddle" | "capabilities"; query?: string } }
+  | { name: "reality_fork_run"; input: { hypothesis: string } }
+  | { name: "cognitive_context_teleport"; input: { action: "freeze" | "thaw" | "list"; projectName: string } }
+  | { name: "hardware_fullstack_compile"; input: { deviceName: string; description: string } }
   | { name: "assisted_login"; input: { action: "start" | "confirm"; serviceOrUrl: string } }
   | { name: "self_add_capability"; input: { action: "create"; name: string; description: string } }
   | { name: "hardware_health"; input: Record<string, never> }
@@ -72,6 +77,29 @@ export function parseLocalToolCommand(text: string): LocalToolCommand | null {
 
   if (/^\s*(?:jarvis[, ]+)?(?:w[łl][ąa]cz|odblokuj)\s+(?:pe[łl]n[ąa]\s+autonomi[ęe]|wszystkie\s+zgody)(?=$|[\s,.!?])/i.test(raw)) {
     return { name: "owner_autonomy_control", input: { action: "unlock_all" } };
+  }
+  const rfMatch = /^\s*(?:jarvis[, ]+)?(?:rozszczep\s+rzeczywisto[śs][ćc]|reality\s+fork|przetestuj\s+pomys[łl]\s+na\s+1000\s+klient[óo]w)\s*[:,-]?\s*([^]+?)\s*$/i.exec(raw);
+  if (rfMatch && rfMatch[1].trim().length >= 5) {
+    return { name: "reality_fork_run", input: { hypothesis: rfMatch[1].trim().slice(0, 300) } };
+  }
+  const freezeMatch = /^\s*(?:jarvis[, ]+)?zamr[óo][źz]\s+(?:projekt|kontekst)\s+([^]+?)\s*$/i.exec(raw);
+  if (freezeMatch && freezeMatch[1].trim()) {
+    return { name: "cognitive_context_teleport", input: { action: "freeze", projectName: freezeMatch[1].trim().slice(0, 80) } };
+  }
+  const thawMatch = /^\s*(?:jarvis[, ]+)?odmr[óo][źz]\s+(?:projekt|kontekst)\s+([^]+?)\s*$/i.exec(raw);
+  if (thawMatch && thawMatch[1].trim()) {
+    return { name: "cognitive_context_teleport", input: { action: "thaw", projectName: thawMatch[1].trim().slice(0, 80) } };
+  }
+  const hwMatch = /^\s*(?:jarvis[, ]+)?(?:kompiluj\s+sprz[ęe]t|zaprojektuj\s+urz[ąa]dzenie)\s*[:,-]?\s*([^]+?)\s*$/i.exec(raw);
+  if (hwMatch && hwMatch[1].trim().length >= 4) {
+    const desc = hwMatch[1].trim().slice(0, 240);
+    return { name: "hardware_fullstack_compile", input: { deviceName: desc.slice(0, 60), description: desc } };
+  }
+  if (/^(?:ide spac przemysl dzien|cykl snu|poranny raport przelomow)$/.test(f)) {
+    return { name: "ui_command", input: { type: "sleep_cycle" } };
+  }
+  if (/^(?:status darmowych api|darmowe api|pokaz darmowe api|free api)$/.test(f)) {
+    return { name: "ui_command", input: { type: "free_api_hub" } };
   }
   if (/^\s*(?:jarvis[, ]+)?(?:opowiedz|podaj|daj)\s+(?:jak[ąa][śs]\s+)?ciekawostk[ęea](?=$|[\s,.!?])/i.test(raw)) {
     return { name: "companion_curiosity_hub", input: { action: "random" } };
