@@ -35,6 +35,7 @@ import { extractColabPairingUrl } from "./intents";
 import { parseLivePairingInput, probeJarvisLiveHealth } from "./jarvisLiveClient";
 import { detectOllama, normalizeOllamaUrl, pickLocalModel } from "./privateMode";
 import { desktop, isDesktop } from "./desktop";
+import { isCredentialVaultHydrated } from "./credentialVault";
 import { getCloudGpuWakePolicy, isCloudGpuAutoWakeAllowed } from "./modalControl";
 import { runAutonomousSelfRepair } from "./selfRepairAgent";
 import { ensureMicPermission } from "./mic";
@@ -190,7 +191,9 @@ export function unblockConfigurationTraps(opts: { respectOnDevicePrivacy?: boole
   const hasBuiltIn = Boolean(s.zeroKeyCloudEnabled && !s.onDeviceOnly);
 
   // 1) Przypięty dostawca bez klucza/endpointu (np. rozłączony Colab lub kliknięty pusty dostawca)
-  if (s.provider !== "auto" && !isProviderConfiguredNow(s.provider, s) && (hasAnyCloudKey(s) || hasBuiltIn || s.ollamaUrl?.trim() || s.webllmEnabled || isColabConfigured(s))) {
+  // Na Desktopie poczekaj na zakończenie asynchronicznej hydratacji `.env`, aby nie zbić `nvidia` -> `auto` w wyścigu startowym!
+  const waitForVault = isDesktop() && !isCredentialVaultHydrated();
+  if (!waitForVault && s.provider !== "auto" && !isProviderConfiguredNow(s.provider, s) && (hasAnyCloudKey(s) || hasBuiltIn || s.ollamaUrl?.trim() || s.webllmEnabled || isColabConfigured(s))) {
     store.setSettings({ provider: "auto", model: "auto" });
     fixes.push(`Odblokowano brakujący dostawca (${s.provider}) → tryb Auto`);
   }

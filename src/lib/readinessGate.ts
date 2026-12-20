@@ -30,6 +30,10 @@ import { detectOllama } from "./privateMode";
 import { isDesktop } from "./desktop";
 import { fetchTimeout } from "./http";
 import { webllmReady, webllmSupported } from "./webllm";
+import { orderedKeys } from "./keys";
+import { PROVIDERS } from "./providers/registry";
+import type { ProviderId } from "./providers/types";
+import { markKeyBillingQuarantine, markKeyInvalidAuth } from "./credentialVault";
 
 export type ReadinessStage =
   | "offline"
@@ -666,7 +670,29 @@ export async function verifyActiveBrainLive(opts: { force?: boolean } = {}): Pro
           markBrainVerifiedSuccess(Date.now() - t0);
           return true;
         }
-        throw new Error(msg.replace(/^❌\s*/, ""));
+        const cleanedErr = msg.replace(/^❌\s*/, "");
+        if (/402|403|kredyt|billing|nie ma dost[ęe]pu/i.test(cleanedErr)) {
+          markKeyBillingQuarantine(resolved.provider, resolved.apiKey, /402/.test(cleanedErr) ? 402 : 403, cleanedErr);
+        } else if (/401|nieprawid[łl]ow/i.test(cleanedErr)) {
+          markKeyInvalidAuth(resolved.provider, resolved.apiKey, cleanedErr);
+        }
+        // Automatyczny failover bramki gotowości zanim wyświetlimy kłódkę w czacie
+        const failoverCandidates: ProviderId[] = ["nvidia", "cohere", "gemini", "groq", "openrouter"];
+        for (let i = 0; i < failoverCandidates.length; i++) {
+          const candPid = failoverCandidates[i];
+          if (candPid === resolved.provider) continue;
+          const candKeys = orderedKeys(candPid);
+          if (!candKeys.length) continue;
+          const candModel = PROVIDERS[candPid]?.defaultModel || "";
+          if (!candModel) continue;
+          const candMsg = await testProvider(candPid, candKeys[0], candModel).catch(() => "");
+          if (candMsg.startsWith("✅")) {
+            store.setSettings({ provider: candPid, model: candModel });
+            markBrainVerifiedSuccess(Date.now() - t0);
+            return true;
+          }
+        }
+        throw new Error(cleanedErr);
       }
 
       throw new Error("Mózg AI nie jest jeszcze włączony.");

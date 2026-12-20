@@ -1,15 +1,25 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-20T07:13:44.855Z",
+  "generatedAt": "2026-12-20T07:30:05.152Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "321f6e60a79d7ca903aec21ed6add10e8fcc33f3",
-    "shortCommit": "321f6e6",
+    "commit": "78eeab4d0c513343a73352371676ac368a96430c",
+    "shortCommit": "78eeab4",
     "branch": "feat/jarvis-sovereign-nexus-v5",
-    "dirty": false,
-    "changes": [],
-    "worktreeFingerprint": "21d8cf35f935d33ae6f2bdb491332a4eb1483e1f9802f10d821af398d585b6fc"
+    "dirty": true,
+    "changes": [
+      "M project-memory/reports/build.json",
+      " M project-memory/reports/lint.json",
+      " M project-memory/reports/secret-scan.json",
+      " M project-memory/reports/test.json",
+      " M src/lib/autoSetup.ts",
+      " M src/lib/brain.ts",
+      " M src/lib/credentialVault.ts",
+      " M src/lib/providers/registry.ts",
+      " M src/lib/readinessGate.ts"
+    ],
+    "worktreeFingerprint": "566dd7451c2e4ddf432cff942e7907f135851adefa1a81622e9df7fdfd4bc356"
   },
   "repository": {
     "status": "OK",
@@ -594,6 +604,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "78eeab4",
+      "date": "2026-12-20T08:13:45+01:00",
+      "subject": "chore(memory): sync project state"
+    },
+    {
       "hash": "321f6e6",
       "date": "2026-12-20T08:13:44+01:00",
       "subject": "feat(ultimate-owner): default 100% autonomy, 0-cost SOTA router, Piper PL offline TTS, Google Drive memory sync & 52 full skills"
@@ -637,65 +652,60 @@
       "hash": "a96c475",
       "date": "2026-12-17T12:44:33+01:00",
       "subject": "feat(ui): JARVIS Adaptive Command Center v3.0 — resizable panels, 7 presets, 6-category nav, 3-pane Split-View, context help & personalization"
-    },
-    {
-      "hash": "301c63e",
-      "date": "2026-12-17T10:08:19+01:00",
-      "subject": "feat(nexus-v5): AetherLivingAvatar HD portrait, Settings Studio, self-add capabilities, assisted login & companion knowledge"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-20T07:05:38.058Z",
-      "commit": "e4caffefd499c254f01fff558cac37ba9214314f",
-      "logPath": "project-memory/reports/logs/secret-scan-20261220T070535Z.log",
+      "finishedAt": "2026-12-20T07:22:01.298Z",
+      "commit": "78eeab4d0c513343a73352371676ac368a96430c",
+      "logPath": "project-memory/reports/logs/secret-scan-20261220T072158Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
-      "status": "STALE",
-      "reason": "raport z commita e4caffe, HEAD to 321f6e6 — kod się różni",
+      "status": "PASS",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-20T07:06:26.293Z",
-      "commit": "e4caffefd499c254f01fff558cac37ba9214314f",
-      "logPath": "project-memory/reports/logs/lint-20261220T070538Z.log",
+      "finishedAt": "2026-12-20T07:22:48.634Z",
+      "commit": "78eeab4d0c513343a73352371676ac368a96430c",
+      "logPath": "project-memory/reports/logs/lint-20261220T072201Z.log",
       "summary": {
         "problems": "✖ 2 problems (0 errors, 2 warnings)"
       },
-      "status": "STALE",
-      "reason": "raport z commita e4caffe, HEAD to 321f6e6 — kod się różni",
+      "status": "PASS",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-20T07:11:41.900Z",
-      "commit": "e4caffefd499c254f01fff558cac37ba9214314f",
-      "logPath": "project-memory/reports/logs/test-20261220T070626Z.log",
+      "finishedAt": "2026-12-20T07:28:33.162Z",
+      "commit": "78eeab4d0c513343a73352371676ac368a96430c",
+      "logPath": "project-memory/reports/logs/test-20261220T072248Z.log",
       "summary": {
         "testFiles": "Test Files  493 passed (493)",
         "tests": "Tests  4479 passed (4479)"
       },
-      "status": "STALE",
-      "reason": "raport z commita e4caffe, HEAD to 321f6e6 — kod się różni",
+      "status": "PASS",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-20T07:13:11.186Z",
-      "commit": "e4caffefd499c254f01fff558cac37ba9214314f",
-      "logPath": "project-memory/reports/logs/build-20261220T071142Z.log",
+      "finishedAt": "2026-12-20T07:30:04.716Z",
+      "commit": "78eeab4d0c513343a73352371676ac368a96430c",
+      "logPath": "project-memory/reports/logs/build-20261220T072833Z.log",
       "summary": {
-        "built": "built in 24.96s"
+        "built": "built in 26.04s"
       },
-      "status": "STALE",
-      "reason": "raport z commita e4caffe, HEAD to 321f6e6 — kod się różni",
+      "status": "PASS",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -1051,5 +1061,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "8796a843f248aede08dc8043950d411e370a9b5612f855fa49e9a8c3398d4e78"
+  "integrity": "0f71f7db4fea2e5aaa53c7ac551d41f28a02ea11d50cbb0117b889cb8b8e8439"
 }

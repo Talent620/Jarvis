@@ -317,6 +317,11 @@ export function getCredentialVaultConfig(): CredentialVaultConfig {
   return { ...cachedConfig };
 }
 
+/** Czy asynchroniczna hydratacja sejfu `.env` z procesu głównego Electrona została już zakończona? */
+export function isCredentialVaultHydrated(): boolean {
+  return vaultHydrated;
+}
+
 /** Zwraca dodatkowe klucze wstrzyknięte ze środowiska `.env` po hydratacji vaulta. */
 export function getHydratedEnvKeys(provider: ProviderId): string[] {
   if (!vaultHydrated) return [];
@@ -800,8 +805,26 @@ export async function hydratePermanentOwnerDefaults(): Promise<{
   const isLocalActive = activeProv === "ollama" || activeProv === "webllm";
   const isModalActive = activeProv === "modal" && Boolean(String(s.modalUrl || "").trim());
   const activeKeyCount = activeProv !== "auto" ? keyList(activeProv as ProviderId).length : 0;
+  const activeHealthyPoolCount =
+    activeProv !== "auto" && !isLocalActive && !isModalActive
+      ? getOrderedPoolKeys(activeProv as ProviderId).length
+      : 0;
+  const isKnownBlockedDefault =
+    (activeProv === "xai" || activeProv === "cerebras" || activeProv === "mistral") &&
+    parseKeys(curKeys[activeProv] || "").length === 0;
+  const hasNvidiaEnv = (hydratedEnvKeys.nvidia || []).length > 0;
 
-  if (!isLocalActive && !isModalActive && activeProv !== "auto" && activeKeyCount === 0) {
+  if (
+    !isLocalActive &&
+    !isModalActive &&
+    hasNvidiaEnv &&
+    (activeHealthyPoolCount === 0 || isKnownBlockedDefault)
+  ) {
+    patch.provider = "nvidia";
+    patch.model = "qwen/qwen4-35b-a3b";
+    switchedProvider = "nvidia";
+    switchedModel = "qwen/qwen4-35b-a3b";
+  } else if (!isLocalActive && !isModalActive && activeProv !== "auto" && activeKeyCount === 0) {
     const fallbackOrder: Array<{ id: KeyedProvider; model: string }> = [
       { id: "nvidia", model: "qwen/qwen4-35b-a3b" },
       { id: "cohere", model: "command-a-03-2025" },

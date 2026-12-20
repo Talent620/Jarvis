@@ -883,7 +883,7 @@ export function resolveProvider(): { provider: ProviderId; model: string; apiKey
     let usableKeys: Record<string, string> = { ...s.keys };
     for (const p of PROVIDER_LIST) {
       if (!isKeyless(p.id) && !usableKeys[p.id]?.trim()) {
-        const pool = keyList(p.id);
+        const pool = orderedKeys(p.id);
         if (pool.length > 0) usableKeys[p.id] = pool[0];
       }
     }

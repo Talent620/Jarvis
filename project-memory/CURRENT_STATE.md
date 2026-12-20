@@ -1,21 +1,21 @@
-<!-- GENERATED: scripts/sync-project-state.mjs · sha256:a907d09329d216a50f9edf9e50b6bc24253afa175954c5138985b94f97d98661 · DO NOT EDIT -->
+<!-- GENERATED: scripts/sync-project-state.mjs · sha256:f86793d732e222cd68faec6cf560efdc8c2db8f52aa1be34b373af63ab96c98b · DO NOT EDIT -->
 # JARVIS — CURRENT STATE (generowany)
 
-> Wygenerowano 2026-12-20T07:13:44.855Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
+> Wygenerowano 2026-12-20T07:30:05.152Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
 > Statusy: PASS tylko z rzeczywistego uruchomienia dla bieżącego commita i drzewa; brak danych = UNKNOWN.
 
 ## Repozytorium
-- Commit `321f6e6` na `feat/jarvis-sovereign-nexus-v5` · zmiany w drzewie (poza project-memory): nie
+- Commit `78eeab4` na `feat/jarvis-sovereign-nexus-v5` · zmiany w drzewie (poza project-memory): TAK
 - Zdalne: origin → github.com (https) · upstream: NONE
 - Projekt: jarvis-ai-assistant@6.3.3 · manifest JARVIS 6.3.3 (30 modułów, 246 narzędzi)
 
 ## Weryfikacja (rzeczywiste uruchomienia)
 | Check | Status | Commit | Kod | Kiedy | Szczegóły |
 |---|---|---|---|---|---|
-| secret-scan | **STALE** | e4caffe | 0 | 2026-12-20T07:05:38.058Z | raport z commita e4caffe, HEAD to 321f6e6 — kod się różni · Skan sekretów: czysto. |
-| lint | **STALE** | e4caffe | 0 | 2026-12-20T07:06:26.293Z | raport z commita e4caffe, HEAD to 321f6e6 — kod się różni · ✖ 2 problems (0 errors, 2 warnings) |
-| test | **STALE** | e4caffe | 0 | 2026-12-20T07:11:41.900Z | raport z commita e4caffe, HEAD to 321f6e6 — kod się różni · Test Files  493 passed (493) · Tests  4479 passed (4479) |
-| build | **STALE** | e4caffe | 0 | 2026-12-20T07:13:11.186Z | raport z commita e4caffe, HEAD to 321f6e6 — kod się różni · built in 24.96s |
+| secret-scan | **PASS** | 78eeab4 | 0 | 2026-12-20T07:22:01.298Z | kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto. |
+| lint | **PASS** | 78eeab4 | 0 | 2026-12-20T07:22:48.634Z | kod wyjścia 0 dla bieżącego stanu · ✖ 2 problems (0 errors, 2 warnings) |
+| test | **PASS** | 78eeab4 | 0 | 2026-12-20T07:28:33.162Z | kod wyjścia 0 dla bieżącego stanu · Test Files  493 passed (493) · Tests  4479 passed (4479) |
+| build | **PASS** | 78eeab4 | 0 | 2026-12-20T07:30:04.716Z | kod wyjścia 0 dla bieżącego stanu · built in 26.04s |
 | apk | **STALE** | eddd44b | — | 2026-12-11T01:15:59.721Z | sprawdzenie starsze niż 7 dni · v6.3.3-deb-startup-fix · jarvis-apex-v4.apk |
 
 ## Główne moduły (pliki śledzone)
@@ -25,11 +25,11 @@
 `android-v2.yml` (workflow_dispatch/push) · `android.yml` (push/workflow_dispatch) · `deploy-modal.yml` (workflow_dispatch) · `ios.yml` (workflow_dispatch/push) · `ollama-exe.yml` (workflow_dispatch/push) · `release.yml` (workflow_dispatch/push) · `sd-exe.yml` (workflow_dispatch/push) · `test.yml` (push/pull_request/workflow_dispatch) · `ubuntu.yml` (workflow_dispatch/pull_request/push) · `windows.yml` (workflow_dispatch/push)
 
 ## Ostatnie commity
+- `78eeab4` chore(memory): sync project state
 - `321f6e6` feat(ultimate-owner): default 100% autonomy, 0-cost SOTA router, Piper PL offline TTS, Google Drive memory syn
 - `e4caffe` chore(memory): sync verified post-merge project state
 - `ce962ba` docs(omega): podsumuj maraton i zapisz zdarzenie
 - `89c3c58` chore(safety): isolated pre-colab6h snapshot 20261219-020408
-- `dee1f03` chore(drive): add clean Google Drive exporter for Gemini browser audit
 
 ## Otwarte sprawy z istniejącej dokumentacji (21)
 - K4. Dodać bootstrap Ubuntu — `docs/JARVIS_REPAIR_PLAN.md:43`

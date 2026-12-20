@@ -175,7 +175,7 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
   xai: {
     id: "xai",
     label: "Grok (xAI)",
-    rank: 85,
+    rank: 65,
     keysUrl: "https://console.x.ai",
     defaultModel: "grok-3-mini",
     impl: makeOpenAICompatible("https://api.x.ai/v1/chat/completions"),
@@ -236,7 +236,7 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
   cohere: {
     id: "cohere",
     label: "Cohere Command (darmowy tier)",
-    rank: 45,
+    rank: 76,
     keysUrl: "https://dashboard.cohere.com/api-keys",
     defaultModel: "command-a-03-2025",
     impl: makeOpenAICompatible("https://api.cohere.ai/compatibility/v1/chat/completions"),
@@ -315,7 +315,7 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
   nvidia: {
     id: "nvidia",
     label: "NVIDIA NIM (bez limitu dziennego)",
-    rank: 50,
+    rank: 78,
     keysUrl: "https://build.nvidia.com",
     defaultModel: "qwen/qwen4-35b-a3b",
     impl: makeOpenAICompatible("https://integrate.api.nvidia.com/v1/chat/completions"),
