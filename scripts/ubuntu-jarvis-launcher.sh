@@ -7,7 +7,6 @@ cd "$REPO_DIR" || exit 1
 [ -f dist/index.html ] || npm run build
 
 export DISPLAY="${DISPLAY:-:0}"
-export LIBVA_DRIVER_NAME="${LIBVA_DRIVER_NAME:-i965}"
 
 # 1. Lekki katalog w RAM (ochrona nośnika USB 3.0)
 mkdir -p /dev/shm/jarvis-runtime
@@ -21,11 +20,14 @@ fi
 
 # 3. Dynamiczna detekcja GPU (bezpieczny fallback dla Intel HD 2500, pełna akceleracja na nowym PC!)
 GPU_MODE="${JARVIS_GPU_MODE:-auto}"
+GPU_LINE=""
+if command -v lspci >/dev/null 2>&1; then
+  GPU_LINE="$(lspci 2>/dev/null | grep -iE 'VGA|3D|Display' || true)"
+fi
+if echo "$GPU_LINE" | grep -iqE 'Intel'; then
+  export LIBVA_DRIVER_NAME="${LIBVA_DRIVER_NAME:-i965}"
+fi
 if [ "$GPU_MODE" = "auto" ]; then
-  GPU_LINE=""
-  if command -v lspci >/dev/null 2>&1; then
-    GPU_LINE="$(lspci 2>/dev/null | grep -iE 'VGA|3D|Display' || true)"
-  fi
   if echo "$GPU_LINE" | grep -iqE 'HD Graphics 2500|HD Graphics 2000|HD Graphics 3000|IvyBridge|SandyBridge|llvmpipe|SVGA'; then
     GPU_MODE="software"
   elif [ -n "$GPU_LINE" ]; then
