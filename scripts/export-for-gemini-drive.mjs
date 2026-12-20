@@ -66,7 +66,9 @@ const OWNER_PREFIX_FINGERPRINTS = [
   "mstrl_" + "28FI",
 ];
 
-// Wczytaj w pamięci (bez wypisywania!) wartości z ~/.config/jarvis/.env do skanu exact-substring
+// Wczytaj w pamięci (bez wypisywania!) wartości sekretów z ~/.config/jarvis/.env do skanu exact-substring
+const SECRET_VAR_NAME_RE = /(?:KEY|TOKEN|SECRET|PASS|PWD|CREDENTIAL|AUTH|PRIVATE|WEBHOOK|COOKIE|BEARER)/i;
+
 function loadLocalEnvSecrets() {
   const out = [];
   const envPath = path.join(os.homedir(), ".config", "jarvis", ".env");
@@ -79,6 +81,8 @@ function loadLocalEnvSecrets() {
       if (!trimmed || trimmed.startsWith("#")) continue;
       const eq = trimmed.indexOf("=");
       if (eq <= 0) continue;
+      const varName = trimmed.slice(0, eq).trim();
+      if (!SECRET_VAR_NAME_RE.test(varName)) continue;
       let val = trimmed.slice(eq + 1).trim();
       if ((val.startsWith("\"") && val.endsWith("\"")) || (val.startsWith("'") && val.endsWith("'"))) {
         val = val.slice(1, -1).trim();
