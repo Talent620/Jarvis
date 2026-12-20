@@ -228,40 +228,6 @@ export async function runUnifiedBootAutoConnect(
       store.setSettings(patch);
     }
 
-    // 3. Pamięć Google Drive + Radar PC
-    let memoryDriveReady = false;
-    let driveStatus = "local_only";
-    try {
-      initAutonomousDriveMemorySync();
-      initPcKnowledgeRadar();
-      const st = await refreshDriveMemoryStatus().catch(() => null);
-      if (st && st.folderId) {
-        memoryDriveReady = true;
-        driveStatus = st.status || "synced";
-        if (!opts.skipDrivePull) {
-          void pullAndMergeMemoryFromGoogleDrive().catch(() => {});
-        }
-      } else if (st) {
-        driveStatus = st.status || "ready";
-      }
-    } catch {
-      driveStatus = "local_only";
-    }
-
-    // 4. Bezszelestne sondowanie integracji w tle
-    let integrations: IntegrationSnapshot[] = [];
-    if (!opts.skipIntegrationProbe) {
-      try {
-        integrations = await probeAllIntegrations();
-      } catch {
-        integrations = [];
-      }
-    }
-    const integrationsTotal = integrations.length;
-    const integrationsOnline = integrations.filter(
-      (it) => it.state === "online" || it.state === "ready" || it.state === "detected",
-    ).length;
-
     const apiReady =
       hasAnyProviderKey("nvidia") ||
       hasAnyProviderKey("cohere") ||
@@ -270,9 +236,72 @@ export async function runUnifiedBootAutoConnect(
       hasAnyProviderKey("openrouter") ||
       Boolean(store.settings.zeroKeyCloudEnabled) ||
       Boolean(store.settings.ollamaUrl?.trim());
-
     const voiceReady = true; // Edge Neural PL (Marek/Zofia) + lokalny Piper PL Offline + Web Speech fallback
     const activeBrainSummary = buildActiveBrainSummary();
+
+    // NATYCHMIASTOWA emisja stanu gotowości (< 100 ms), zanim ruszy wolniejsze sondowanie Drive/integracji w tle!
+    bootSnap = {
+      initialized: true,
+      running: true,
+      updatedAt: Date.now(),
+      apiReady,
+      activeProvider: String(store.settings.provider || "auto"),
+      activeModel: String(store.settings.model || "auto"),
+      activeBrainSummary,
+      autonomyReady,
+      autonomyProfile,
+      memoryDriveReady: false,
+      driveStatus: "checking",
+      integrationsOnline: 0,
+      integrationsTotal: 0,
+      integrationsSummary: "Sondowanie w tle…",
+      voiceReady,
+      allConnected: apiReady && autonomyReady && voiceReady,
+      missingOptionalFreeKeys: computeMissingOptionalFreeKeys(),
+      integrations: [],
+    };
+    emitBootSnap();
+
+    // 3. & 4. Równoległe sondowanie pamięci Google Drive + Radaru PC + Integracji w tle
+    let memoryDriveReady = false;
+    let driveStatus = "local_only";
+    let integrations: IntegrationSnapshot[] = [];
+
+    const driveTask = (async () => {
+      try {
+        initAutonomousDriveMemorySync();
+        initPcKnowledgeRadar();
+        const st = await refreshDriveMemoryStatus().catch(() => null);
+        if (st && st.folderId) {
+          memoryDriveReady = true;
+          driveStatus = st.status || "synced";
+          if (!opts.skipDrivePull) {
+            void pullAndMergeMemoryFromGoogleDrive().catch(() => {});
+          }
+        } else if (st) {
+          driveStatus = st.status || "ready";
+        }
+      } catch {
+        driveStatus = "local_only";
+      }
+    })();
+
+    const intTask = (async () => {
+      if (!opts.skipIntegrationProbe) {
+        try {
+          integrations = await probeAllIntegrations();
+        } catch {
+          integrations = [];
+        }
+      }
+    })();
+
+    await Promise.allSettled([driveTask, intTask]);
+
+    const integrationsTotal = integrations.length;
+    const integrationsOnline = integrations.filter(
+      (it) => it.state === "online" || it.state === "ready" || it.state === "detected",
+    ).length;
     const integrationsSummary =
       integrationsTotal > 0 ? `${integrationsOnline}/${integrationsTotal} gotowe` : "Gotowe (lokalnie)";
 
@@ -283,7 +312,7 @@ export async function runUnifiedBootAutoConnect(
       apiReady,
       activeProvider: String(store.settings.provider || "auto"),
       activeModel: String(store.settings.model || "auto"),
-      activeBrainSummary,
+      activeBrainSummary: buildActiveBrainSummary(),
       autonomyReady,
       autonomyProfile,
       memoryDriveReady,
