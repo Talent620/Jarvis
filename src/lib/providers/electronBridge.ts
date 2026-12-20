@@ -7,8 +7,75 @@
  *    (NVIDIA Qwen/Nemotron) a Cohere (`command-a-03-2025`), zapobiegający błędom HTTP 400.
  */
 
+import { Capacitor, CapacitorHttp } from "@capacitor/core";
 import { desktop, isDesktop } from "../desktop";
 import { isMainVaultHandle } from "../keys";
+
+const CLOUD_BRIDGE_HOST_RE =
+  /^https:\/\/(?:integrate\.api\.nvidia\.com|api\.cohere\.(?:ai|com)|api\.together\.xyz|models\.github\.ai|api\.anthropic\.com|api\.x\.ai|api\.cerebras\.ai|api\.mistral\.ai|api\.groq\.com|openrouter\.ai|generativelanguage\.googleapis\.com)\//i;
+
+export function isNativeAndroidRuntime(): boolean {
+  try {
+    return Capacitor.getPlatform?.() === "android";
+  } catch {
+    return false;
+  }
+}
+
+function normalizeResponseHeaders(raw: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!raw || typeof raw !== "object") return out;
+  const entries = Object.entries(raw as Record<string, unknown>);
+  for (let i = 0; i < entries.length; i++) {
+    out[String(entries[i][0] || "").toLowerCase()] = String(entries[i][1] ?? "");
+  }
+  return out;
+}
+
+async function capacitorJsonPost(params: {
+  url: string;
+  headers: Record<string, string>;
+  body: string;
+  timeoutMs: number;
+  signal?: AbortSignal;
+}): Promise<{ ok: boolean; status: number; headers: Record<string, string>; json: any }> {
+  if (params.signal?.aborted) throw new Error("aborted");
+  let data: unknown = params.body;
+  try {
+    const parsed = JSON.parse(params.body);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      data = { ...(parsed as Record<string, unknown>), stream: false };
+    }
+  } catch {
+    /* zachowaj surowy body */
+  }
+  const resp = await CapacitorHttp.request({
+    url: params.url,
+    method: "POST",
+    headers: params.headers,
+    data,
+    connectTimeout: Math.max(4000, params.timeoutMs || 15000),
+    readTimeout: Math.max(30000, params.timeoutMs || 30000),
+  });
+  if (params.signal?.aborted) throw new Error("aborted");
+  let parsedJson: any = null;
+  if (resp.data && typeof resp.data === "object") {
+    parsedJson = resp.data;
+  } else if (typeof resp.data === "string" && resp.data.trim()) {
+    try {
+      parsedJson = JSON.parse(resp.data);
+    } catch {
+      parsedJson = { error: { message: resp.data.slice(0, 300) } };
+    }
+  }
+  const status = Number(resp.status || 0);
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: normalizeResponseHeaders(resp.headers),
+    json: parsedJson,
+  };
+}
 
 export interface UnifiedToolMessage {
   role: "system" | "user" | "assistant" | "tool";
@@ -136,15 +203,19 @@ export function normalizeToolMessagesForProvider<T extends UnifiedToolMessage>(
 
 export function shouldUseElectronMainBridge(url: string, apiKey: string, proxyUrl?: string): boolean {
   if (proxyUrl) return false;
+  const cleanUrl = String(url || "").trim();
+  if (cleanUrl.indexOf("https://") !== 0) return false;
+  // Android APK: natywny transport CapacitorHttp omija CORS dla NVIDIA NIM 2x, Cohere, OpenRouter, Groq itd.
+  if (isNativeAndroidRuntime() && CLOUD_BRIDGE_HOST_RE.test(cleanUrl)) {
+    return true;
+  }
   if (typeof window === "undefined" || !isDesktop()) return false;
   const desk = desktop();
   if (!desk || typeof desk.cloudLlmRequest !== "function") return false;
-  const cleanUrl = String(url || "").trim();
-  if (cleanUrl.indexOf("https://") !== 0) return false;
   // W Electronie każdy ruch do zaufanej chmury z uchwytem sejfu `main` LUB do API bez CORS (Cohere/NVIDIA/Anthropic/Together/GitHub)
   // idzie bezpiecznie przez mostek procesu głównego (zero wycieku klucza i zero CORS).
   if (isMainVaultHandle(apiKey)) return true;
-  return /^https:\/\/(?:integrate\.api\.nvidia\.com|api\.cohere\.(?:ai|com)|api\.together\.xyz|models\.github\.ai|api\.anthropic\.com|api\.x\.ai|api\.cerebras\.ai|api\.mistral\.ai|api\.groq\.com|openrouter\.ai|generativelanguage\.googleapis\.com)\//i.test(cleanUrl);
+  return CLOUD_BRIDGE_HOST_RE.test(cleanUrl);
 }
 
 export async function bridgeJsonPost(params: {
@@ -156,7 +227,10 @@ export async function bridgeJsonPost(params: {
   signal?: AbortSignal;
 }): Promise<{ ok: boolean; status: number; headers: Record<string, string>; json: any }> {
   const desk = desktop();
-  if (!desk?.cloudLlmRequest) throw new Error("Brak mostka Electron cloudLlmRequest.");
+  if (!desk?.cloudLlmRequest) {
+    if (isNativeAndroidRuntime()) return capacitorJsonPost(params);
+    throw new Error("Brak mostka Electron cloudLlmRequest.");
+  }
   if (params.signal?.aborted) throw new Error("aborted");
 
   const vaultHandle = isMainVaultHandle(params.apiKey) ? params.apiKey : undefined;

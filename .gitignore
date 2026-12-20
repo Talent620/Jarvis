@@ -29,9 +29,12 @@ dist-studio
 studio-obrazow-standalone.zip
 release-desktop
 
-# Android keystores — NIGDY nie commitować do repozytorium
+# Android keystores & personal encrypted seed — NIGDY nie commitować
 *.jks
 *.keystore
+*.apk
+android/app/src/main/assets/jarvis-personal-seed.dat
+android/app/src/main/assets/jarvis-seed.salt
 
 # Kandydaci narzędzi generowanych przez agenta nigdy nie trafiają do repozytorium.
 tools/generated/*.candidate.cjs

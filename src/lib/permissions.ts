@@ -594,6 +594,10 @@ const RISK: Record<string, Risk> = {
   telegram_notify_owner: "outbound",
   desktop_wake_word_control: "write",
   prepare_pc_migration_pack: "write",
+  android_device_telemetry: "read",
+  android_list_apps: "read",
+  android_clipboard: "write",
+  android_quick_settings: "write",
 };
 
 /** Czy narzędzie ma JAWNĄ klasyfikację ryzyka (a nie tylko fail-safe outbound)? */

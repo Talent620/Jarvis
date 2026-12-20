@@ -454,7 +454,7 @@ public class JarvisAccessibilityService extends AccessibilityService {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return false;
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root != null) {
-            AccessibilityNodeInfo target = findNodeAtPoint(root, x, y, false);
+            AccessibilityNodeInfo target = findNodeAtPoint(root, Math.round(x), Math.round(y), false);
             if (target != null) {
                 if (RiskGuard.isPasswordNode(target)) {
                     return false;

@@ -5403,6 +5403,63 @@ const tools: Tool[] = [
       return `Pakiet migracyjny gotowy w ${res.outputDir}: ${(res.files || []).join(", ")} (zero sekretów w paczce).`;
     },
   },
+  {
+    def: {
+      name: "android_device_telemetry",
+      description:
+        "Android APK: zwraca pełny stan telefonu (bateria %, ładowanie, temperatura °C, wolny RAM, wolna pamięć, sieć Wi-Fi/LTE, model).",
+      input_schema: obj({}),
+    },
+    run: async () => {
+      const { saGetDeviceTelemetry } = await import("./systemActions");
+      return saGetDeviceTelemetry();
+    },
+  },
+  {
+    def: {
+      name: "android_list_apps",
+      description:
+        "Android APK: lista zainstalowanych aplikacji na telefonie (z opcjonalnym filtrem nazwy lub pakietu).",
+      input_schema: obj({
+        query: str("Opcjonalny fragment nazwy aplikacji"),
+      }),
+    },
+    run: async ({ query }) => {
+      const { saListInstalledApps } = await import("./systemActions");
+      return saListInstalledApps(query ? String(query) : undefined);
+    },
+  },
+  {
+    def: {
+      name: "android_clipboard",
+      description:
+        "Android APK: bezpiecznie odczytuje (z filtrem RiskGuard na klucze API) lub zapisuje tekst do schowka telefonu.",
+      input_schema: obj({
+        action: { type: "string", description: "read | write" },
+        text: str("Tekst do zapisania (gdy action=write)"),
+      }),
+    },
+    run: async ({ action, text }) => {
+      const { saReadClipboard, saWriteClipboard } = await import("./systemActions");
+      return String(action || "read").toLowerCase() === "write"
+        ? saWriteClipboard(String(text || ""))
+        : saReadClipboard();
+    },
+  },
+  {
+    def: {
+      name: "android_quick_settings",
+      description:
+        "Android APK: otwiera szybki panel ustawień telefonu (wifi | bluetooth | nfc | location | battery | sound | display | apps).",
+      input_schema: obj({
+        panel: str("Nazwa panelu: wifi | bluetooth | nfc | location | battery | sound | display | apps"),
+      }, ["panel"]),
+    },
+    run: async ({ panel }) => {
+      const { saOpenQuickSettings } = await import("./systemActions");
+      return saOpenQuickSettings(String(panel || "system"));
+    },
+  },
 ];
 
 export function initDynamicCapabilities(): number {

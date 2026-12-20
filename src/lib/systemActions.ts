@@ -105,6 +105,26 @@ export interface SystemActionsPlugin {
   toggleFlashlight(opts: { on: boolean }): Promise<{ ok: boolean; detail?: string }>;
   searchOnPhone(opts: { query: string }): Promise<{ ok: boolean; detail?: string }>;
   requestIgnoreBatteryOptimizations(): Promise<{ ok: boolean; ignoring?: boolean; detail?: string }>;
+  readPersonalSeed(): Promise<{ ok: boolean; present?: boolean; json?: string; error?: string }>;
+  getDeviceTelemetry(): Promise<{
+    ok: boolean;
+    manufacturer?: string;
+    model?: string;
+    androidVersion?: string;
+    batteryPct?: number;
+    charging?: boolean;
+    batteryTempC?: number;
+    ramFreeMb?: number;
+    ramTotalMb?: number;
+    storageFreeGb?: number;
+    storageTotalGb?: number;
+    network?: string;
+    detail?: string;
+  }>;
+  listInstalledApps(opts?: { query?: string }): Promise<{ ok: boolean; count?: number; apps?: Array<{ name: string; packageName: string }>; detail?: string }>;
+  readClipboard(): Promise<{ ok: boolean; blocked?: boolean; text?: string; detail?: string }>;
+  writeClipboard(opts: { text: string }): Promise<{ ok: boolean; detail?: string }>;
+  openQuickSettings(opts: { panel: string }): Promise<{ ok: boolean; panel?: string; detail?: string }>;
 }
 
 const SA = registerPlugin<SystemActionsPlugin>("SystemActions");
@@ -425,5 +445,90 @@ export async function saSetBackgroundMode(enabled: boolean): Promise<string> {
     return "✅ Nasłuch w tle został wyłączony.";
   } catch (e) {
     return `Błąd usługi w tle: ${e instanceof Error ? e.message : String(e)}`;
+  }
+}
+
+export interface AndroidPersonalSeedPayload {
+  v?: number;
+  keys?: Record<string, string>;
+  nvidiaKeys?: string[];
+  defaultProvider?: string;
+  autonomyProfile?: "STANDARD" | "OPERATOR" | "FULL" | "UNRESTRICTED";
+  speak?: boolean;
+  wakeWord?: boolean;
+}
+
+/** Odczytaj opcjonalny prywatny seed AES-256-GCM zaszyty wyłącznie w osobistym buildzie APK. */
+export async function saReadPersonalSeed(): Promise<AndroidPersonalSeedPayload | null> {
+  if (!systemActionsAvailable()) return null;
+  try {
+    const r = await SA.readPersonalSeed();
+    if (!r || !r.ok || !r.json) return null;
+    const parsed = JSON.parse(r.json) as AndroidPersonalSeedPayload;
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saGetDeviceTelemetry(): Promise<string> {
+  if (!systemActionsAvailable()) return "Telemetria telefonu działa tylko w aplikacji Android APK.";
+  try {
+    const t = await SA.getDeviceTelemetry();
+    if (!t.ok) return t.detail || "Nie udało się odczytać stanu telefonu.";
+    return [
+      `📱 ${t.manufacturer || ""} ${t.model || ""} (Android ${t.androidVersion || "?"})`.trim(),
+      `• Bateria: ${t.batteryPct ?? "?"}%${t.charging ? " (ładowanie)" : ""}${typeof t.batteryTempC === "number" && t.batteryTempC > 0 ? ` · ${t.batteryTempC.toFixed(1)} °C` : ""}`,
+      `• RAM wolny: ${t.ramFreeMb ?? "?"} / ${t.ramTotalMb ?? "?"} MB`,
+      `• Pamięć wolna: ${t.storageFreeGb ?? "?"} / ${t.storageTotalGb ?? "?"} GB`,
+      `• Sieć: ${t.network || "nieznana"}`,
+    ].join("\n");
+  } catch (e) {
+    return `Błąd telemetrii: ${e instanceof Error ? e.message : String(e)}`;
+  }
+}
+
+export async function saListInstalledApps(query?: string): Promise<string> {
+  if (!systemActionsAvailable()) return "Lista aplikacji działa tylko w aplikacji Android APK.";
+  try {
+    const r = await SA.listInstalledApps({ query: query || "" });
+    if (!r.ok) return r.detail || "Nie udało się pobrać listy aplikacji.";
+    const apps = r.apps || [];
+    if (!apps.length) return query ? `Nie znaleziono aplikacji pasujących do „${query}”.` : "Brak aplikacji na liście.";
+    return `Zainstalowane aplikacje (${apps.length}):\n${apps.slice(0, 40).map((a) => `• ${a.name} (${a.packageName})`).join("\n")}`;
+  } catch (e) {
+    return `Błąd listy aplikacji: ${e instanceof Error ? e.message : String(e)}`;
+  }
+}
+
+export async function saReadClipboard(): Promise<string> {
+  if (!systemActionsAvailable()) return "Odczyt schowka Android działa tylko w APK.";
+  try {
+    const r = await SA.readClipboard();
+    if (r.blocked) return r.detail || "RiskGuard zablokował odczyt wrażliwego schowka.";
+    if (!r.ok) return r.detail || "Nie udało się odczytać schowka.";
+    return r.text ? `Schowek telefonu:\n${r.text}` : "Schowek telefonu jest pusty.";
+  } catch (e) {
+    return `Błąd schowka: ${e instanceof Error ? e.message : String(e)}`;
+  }
+}
+
+export async function saWriteClipboard(text: string): Promise<string> {
+  if (!systemActionsAvailable()) return "Zapis do schowka Android działa tylko w APK.";
+  try {
+    const r = await SA.writeClipboard({ text: String(text || "") });
+    return r.detail || (r.ok ? "✅ Skopiowano do schowka telefonu." : "Nie udało się zapisać do schowka.");
+  } catch (e) {
+    return `Błąd schowka: ${e instanceof Error ? e.message : String(e)}`;
+  }
+}
+
+export async function saOpenQuickSettings(panel: string): Promise<string> {
+  if (!systemActionsAvailable()) return "Panele systemowe Android działają tylko w APK.";
+  try {
+    const r = await SA.openQuickSettings({ panel: String(panel || "system") });
+    return r.detail || (r.ok ? `✅ Otwarto panel: ${panel}` : "Nie udało się otworzyć panelu.");
+  } catch (e) {
+    return `Błąd ustawień: ${e instanceof Error ? e.message : String(e)}`;
   }
 }

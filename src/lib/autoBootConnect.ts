@@ -185,11 +185,43 @@ export async function runUnifiedBootAutoConnect(
     const autonomyProfile = getAutonomyProfile();
     const autonomyReady = autonomyProfile === "UNRESTRICTED" || autonomyProfile === "FULL";
 
-    // 2. Darmowe API z `.env` + ochrona przed martwym/kwarantannowanym providerem w ustawieniach
+    // 2. Darmowe API z `.env` + prywatny seed Android APK (AES-256-GCM) + ochrona przed martwym providerem
     try {
       await hydratePermanentOwnerDefaults();
     } catch {
       /* brak IPC Electrona (np. przeglądarka/testy) */
+    }
+    try {
+      const { systemActionsAvailable, saReadPersonalSeed } = await import("./systemActions");
+      if (systemActionsAvailable()) {
+        const seed = await saReadPersonalSeed();
+        if (seed && seed.keys && typeof seed.keys === "object") {
+          const curKeys = { ...(store.settings.keys || {}) } as Record<string, string>;
+          let changed = false;
+          for (const k of Object.keys(seed.keys)) {
+            const v = String(seed.keys[k] || "").trim();
+            if (v && !String(curKeys[k] || "").trim()) {
+              curKeys[k] = v;
+              changed = true;
+            }
+          }
+          const androidPatch: Partial<typeof store.settings> = {};
+          if (changed) androidPatch.keys = curKeys as typeof store.settings.keys;
+          if (seed.speak === true) androidPatch.speak = true;
+          if (seed.wakeWord === true) androidPatch.wakeWord = true;
+          if (seed.autonomyProfile) androidPatch.autonomyProfile = seed.autonomyProfile;
+          androidPatch.liveVoiceBargeIn = true;
+          if (Object.keys(androidPatch).length > 0) {
+            store.setSettings(androidPatch);
+          }
+          try { localStorage.setItem("jarvis.onboarded", "1"); } catch { /* ignore */ }
+          if (seed.wakeWord) {
+            void import("./wakeword").then((m) => m.startBackgroundWake()).catch(() => {});
+          }
+        }
+      }
+    } catch {
+      /* poza Androidem lub brak seeda — zachowaj standardowy start */
     }
 
     const s = store.settings;

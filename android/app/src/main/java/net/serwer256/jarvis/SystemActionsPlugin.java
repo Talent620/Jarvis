@@ -1126,4 +1126,300 @@ public class SystemActionsPlugin extends Plugin {
         r.put("detail", "Wersja Androida nie ogranicza działania w tle.");
         call.resolve(r);
     }
+
+    // ========================================================================
+    // JARVIS 7.0 — Natywny Seed Osobisty (AES-256-GCM), Telemetria, Lista Apek,
+    // Bezpieczny Schowek (RiskGuard) i Szybkie Panele Systemowe
+    // ========================================================================
+
+    private static byte[] readAllAssetBytes(android.content.res.AssetManager am, String name) throws java.io.IOException {
+        java.io.InputStream in = am.open(name);
+        try {
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) >= 0) {
+                bos.write(buf, 0, n);
+            }
+            return bos.toByteArray();
+        } finally {
+            try { in.close(); } catch (Exception ignored) { }
+        }
+    }
+
+    @PluginMethod
+    public void readPersonalSeed(PluginCall call) {
+        JSObject r = new JSObject();
+        try {
+            android.content.res.AssetManager am = getContext().getAssets();
+            byte[] raw = readAllAssetBytes(am, "jarvis-personal-seed.dat");
+            byte[] saltBytes = readAllAssetBytes(am, "jarvis-seed.salt");
+            if (raw.length < 4 + 12 + 16) {
+                r.put("ok", false);
+                r.put("present", false);
+                call.resolve(r);
+                return;
+            }
+            if (raw[0] != 'J' || raw[1] != 'V' || raw[2] != 'S' || raw[3] != '1') {
+                r.put("ok", false);
+                r.put("present", true);
+                r.put("error", "bad_magic");
+                call.resolve(r);
+                return;
+            }
+            String saltHex = new String(saltBytes, java.nio.charset.StandardCharsets.UTF_8).trim();
+            String pkg = getContext().getPackageName();
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] keyBytes = md.digest(("JARVIS7_ANDROID_SEED::" + pkg + "::" + saltHex).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            byte[] iv = Arrays.copyOfRange(raw, 4, 16);
+            byte[] cipherAndTag = Arrays.copyOfRange(raw, 16, raw.length);
+            javax.crypto.Cipher cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+            javax.crypto.spec.SecretKeySpec ks = new javax.crypto.spec.SecretKeySpec(keyBytes, "AES");
+            javax.crypto.spec.GCMParameterSpec gcm = new javax.crypto.spec.GCMParameterSpec(128, iv);
+            cipher.init(javax.crypto.Cipher.DECRYPT_MODE, ks, gcm);
+            byte[] plain = cipher.doFinal(cipherAndTag);
+            r.put("ok", true);
+            r.put("present", true);
+            r.put("json", new String(plain, java.nio.charset.StandardCharsets.UTF_8));
+            call.resolve(r);
+        } catch (java.io.FileNotFoundException fnf) {
+            r.put("ok", false);
+            r.put("present", false);
+            call.resolve(r);
+        } catch (Exception e) {
+            r.put("ok", false);
+            r.put("present", false);
+            r.put("error", "seed_decrypt_failed");
+            call.resolve(r);
+        }
+    }
+
+    @PluginMethod
+    public void getDeviceTelemetry(PluginCall call) {
+        JSObject r = new JSObject();
+        try {
+            Context ctx = getContext();
+            // Bateria + temperatura
+            int batteryPct = -1;
+            boolean charging = false;
+            double tempC = -1;
+            Intent bat = ctx.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            if (bat != null) {
+                int level = bat.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1);
+                int scale = bat.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, -1);
+                if (level >= 0 && scale > 0) batteryPct = Math.round((level * 100f) / scale);
+                int status = bat.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1);
+                charging = status == android.os.BatteryManager.BATTERY_STATUS_CHARGING
+                    || status == android.os.BatteryManager.BATTERY_STATUS_FULL;
+                int rawTemp = bat.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, -1);
+                if (rawTemp > 0) tempC = rawTemp / 10.0;
+            }
+            // Pamięć RAM
+            android.app.ActivityManager am = (android.app.ActivityManager) ctx.getSystemService(Context.ACTIVITY_SERVICE);
+            long ramFreeMb = -1;
+            long ramTotalMb = -1;
+            if (am != null) {
+                android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+                am.getMemoryInfo(mi);
+                ramFreeMb = Math.round(mi.availMem / (1024.0 * 1024.0));
+                ramTotalMb = Math.round(mi.totalMem / (1024.0 * 1024.0));
+            }
+            // Wolna pamięć dyskowa
+            android.os.StatFs stat = new android.os.StatFs(android.os.Environment.getDataDirectory().getPath());
+            double freeGb = Math.round(((stat.getAvailableBlocksLong() * stat.getBlockSizeLong()) / (1024.0 * 1024.0 * 1024.0)) * 10.0) / 10.0;
+            double totalGb = Math.round(((stat.getBlockCountLong() * stat.getBlockSizeLong()) / (1024.0 * 1024.0 * 1024.0)) * 10.0) / 10.0;
+            // Sieć
+            String netType = "offline";
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm != null) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    android.net.Network nw = cm.getActiveNetwork();
+                    android.net.NetworkCapabilities nc = nw != null ? cm.getNetworkCapabilities(nw) : null;
+                    if (nc != null) {
+                        if (nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)) netType = "wifi";
+                        else if (nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR)) netType = "cellular";
+                        else if (nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)) netType = "ethernet";
+                        else netType = "online";
+                    }
+                } else {
+                    android.net.NetworkInfo ni = cm.getActiveNetworkInfo();
+                    if (ni != null && ni.isConnected()) netType = ni.getTypeName().toLowerCase(Locale.ROOT);
+                }
+            }
+            r.put("ok", true);
+            r.put("manufacturer", Build.MANUFACTURER);
+            r.put("model", Build.MODEL);
+            r.put("androidVersion", Build.VERSION.RELEASE);
+            r.put("batteryPct", batteryPct);
+            r.put("charging", charging);
+            r.put("batteryTempC", tempC);
+            r.put("ramFreeMb", ramFreeMb);
+            r.put("ramTotalMb", ramTotalMb);
+            r.put("storageFreeGb", freeGb);
+            r.put("storageTotalGb", totalGb);
+            r.put("network", netType);
+            call.resolve(r);
+        } catch (Exception e) {
+            r.put("ok", false);
+            r.put("detail", "Błąd odczytu telemetrii telefonu: " + e.getMessage());
+            call.resolve(r);
+        }
+    }
+
+    @PluginMethod
+    public void listInstalledApps(PluginCall call) {
+        JSObject r = new JSObject();
+        try {
+            String query = String.valueOf(call.getString("query", "")).trim().toLowerCase(Locale.ROOT);
+            PackageManager pm = getContext().getPackageManager();
+            Intent main = new Intent(Intent.ACTION_MAIN, null);
+            main.addCategory(Intent.CATEGORY_LAUNCHER);
+            List<ResolveInfo> resolved = pm.queryIntentActivities(main, 0);
+            List<JSObject> items = new ArrayList<>();
+            Set<String> seen = new HashSet<>();
+            for (ResolveInfo ri : resolved) {
+                if (ri == null || ri.activityInfo == null) continue;
+                String pkg = ri.activityInfo.packageName;
+                if (pkg == null || seen.contains(pkg)) continue;
+                String label = String.valueOf(ri.loadLabel(pm)).trim();
+                if (!query.isEmpty()
+                    && !label.toLowerCase(Locale.ROOT).contains(query)
+                    && !pkg.toLowerCase(Locale.ROOT).contains(query)) {
+                    continue;
+                }
+                seen.add(pkg);
+                JSObject o = new JSObject();
+                o.put("name", label);
+                o.put("packageName", pkg);
+                items.add(o);
+            }
+            items.sort((a, b) -> String.valueOf(a.getString("name", "")).compareToIgnoreCase(String.valueOf(b.getString("name", ""))));
+            JSArray arr = new JSArray();
+            int cap = Math.min(150, items.size());
+            for (int i = 0; i < cap; i++) arr.put(items.get(i));
+            r.put("ok", true);
+            r.put("count", cap);
+            r.put("apps", arr);
+            call.resolve(r);
+        } catch (Exception e) {
+            r.put("ok", false);
+            r.put("detail", "Błąd odczytu listy aplikacji: " + e.getMessage());
+            call.resolve(r);
+        }
+    }
+
+    @PluginMethod
+    public void readClipboard(PluginCall call) {
+        JSObject r = new JSObject();
+        try {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm == null || !cm.hasPrimaryClip()) {
+                r.put("ok", true);
+                r.put("text", "");
+                call.resolve(r);
+                return;
+            }
+            android.content.ClipData cd = cm.getPrimaryClip();
+            CharSequence cs = (cd != null && cd.getItemCount() > 0) ? cd.getItemAt(0).coerceToText(getContext()) : "";
+            String txt = cs != null ? cs.toString() : "";
+            String low = txt.toLowerCase(Locale.ROOT);
+            if (low.contains("nvapi-") || low.contains("xai-") || low.contains("csk-") || low.contains("aiza")
+                || low.contains("private key-----") || low.contains("ghp_") || low.contains("ya29.")) {
+                r.put("ok", false);
+                r.put("blocked", true);
+                r.put("detail", "RiskGuard: ukryto potencjalny klucz API/sekret ze schowka.");
+                call.resolve(r);
+                return;
+            }
+            r.put("ok", true);
+            r.put("text", txt.length() > 3000 ? txt.substring(0, 3000) : txt);
+            call.resolve(r);
+        } catch (Exception e) {
+            r.put("ok", false);
+            r.put("detail", "Błąd odczytu schowka: " + e.getMessage());
+            call.resolve(r);
+        }
+    }
+
+    @PluginMethod
+    public void writeClipboard(PluginCall call) {
+        JSObject r = new JSObject();
+        try {
+            String text = call.getString("text", "");
+            android.content.ClipboardManager cm = (android.content.ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm == null) {
+                r.put("ok", false);
+                r.put("detail", "Brak dostępu do schowka.");
+                call.resolve(r);
+                return;
+            }
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("JARVIS", text != null ? text : ""));
+            r.put("ok", true);
+            r.put("detail", "✅ Skopiowano do schowka telefonu.");
+            call.resolve(r);
+        } catch (Exception e) {
+            r.put("ok", false);
+            r.put("detail", "Błąd zapisu do schowka: " + e.getMessage());
+            call.resolve(r);
+        }
+    }
+
+    @PluginMethod
+    public void openQuickSettings(PluginCall call) {
+        String panel = String.valueOf(call.getString("panel", "")).trim().toLowerCase(Locale.ROOT);
+        String action;
+        switch (panel) {
+            case "wifi":
+            case "wi-fi":
+                action = Settings.ACTION_WIFI_SETTINGS;
+                break;
+            case "bluetooth":
+            case "bt":
+                action = Settings.ACTION_BLUETOOTH_SETTINGS;
+                break;
+            case "nfc":
+                action = Settings.ACTION_NFC_SETTINGS;
+                break;
+            case "location":
+            case "gps":
+                action = Settings.ACTION_LOCATION_SOURCE_SETTINGS;
+                break;
+            case "battery":
+            case "bateria":
+                action = Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1
+                    ? Settings.ACTION_BATTERY_SAVER_SETTINGS
+                    : Settings.ACTION_SETTINGS;
+                break;
+            case "sound":
+            case "dzwiek":
+            case "dźwięk":
+                action = Settings.ACTION_SOUND_SETTINGS;
+                break;
+            case "display":
+            case "ekran":
+                action = Settings.ACTION_DISPLAY_SETTINGS;
+                break;
+            case "apps":
+            case "aplikacje":
+                action = Settings.ACTION_APPLICATION_SETTINGS;
+                break;
+            default:
+                action = Settings.ACTION_SETTINGS;
+                break;
+        }
+        JSObject r = new JSObject();
+        try {
+            Intent i = new Intent(action);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(i);
+            r.put("ok", true);
+            r.put("panel", panel);
+            r.put("detail", "✅ Otwarto ustawienia: " + (panel.isEmpty() ? "system" : panel));
+            call.resolve(r);
+        } catch (Exception e) {
+            r.put("ok", false);
+            r.put("detail", "Nie udało się otworzyć panelu: " + e.getMessage());
+            call.resolve(r);
+        }
+    }
 }
