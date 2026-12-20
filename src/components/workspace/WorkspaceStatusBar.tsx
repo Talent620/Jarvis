@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Cpu, Headphones, HelpCircle, Layers, PanelBottom, PanelRight, Zap } from "lucide-react";
+import { Cpu, Headphones, HelpCircle, Layers, Music, PanelBottom, PanelRight, Zap } from "lucide-react";
 import { listAutonomousTasks, subscribeAutonomousTasks } from "../../lib/autonomousTasks";
 import { useConversationSessionState } from "../../lib/conversationSession";
 import { describeActiveBrain, getColabStatus } from "../../lib/colabConnect";
@@ -8,6 +8,12 @@ import { runUnifiedBootAutoConnect, subscribeUnifiedBoot, getUnifiedBootSnapshot
 import { store } from "../../lib/store";
 import { toast } from "../../lib/toast";
 import { anyDirty, isDirty, subscribeWorkspaceState } from "../../lib/workspaceState";
+import {
+  cycleAmbientFocusMode,
+  describeAmbientMode,
+  getSynapticState,
+  subscribeSynapticSoundscape,
+} from "../../lib/omni/synapticSoundscape";
 import {
   LAYOUT_PRESETS,
   setBottomPanelOpen,
@@ -50,6 +56,7 @@ export default function WorkspaceStatusBar({ activeScreen, onOpenHelp }: Workspa
   const [tasks, setTasks] = useState(() => listAutonomousTasks());
   const [heapMb, setHeapMb] = useState<number | null>(() => readUiHeapMb());
   const [bootSnap, setBootSnap] = useState(() => getUnifiedBootSnapshot());
+  const [soundState, setSoundState] = useState(() => getSynapticState());
   const [, setWorkspaceTick] = useState(0);
 
   useEffect(() => {
@@ -57,12 +64,14 @@ export default function WorkspaceStatusBar({ activeScreen, onOpenHelp }: Workspa
     const offWs = subscribeWorkspaceState(() => setWorkspaceTick((n) => n + 1));
     const offStore = store.subscribe(() => setWorkspaceTick((n) => n + 1));
     const offBoot = subscribeUnifiedBoot(setBootSnap);
+    const offSound = subscribeSynapticSoundscape(setSoundState);
     const timer = setInterval(() => setHeapMb(readUiHeapMb()), 15_000);
     return () => {
       offTasks();
       offWs();
       offStore();
       offBoot();
+      offSound();
       clearInterval(timer);
     };
   }, []);
@@ -112,6 +121,20 @@ export default function WorkspaceStatusBar({ activeScreen, onOpenHelp }: Workspa
       </div>
 
       <div className="ows-sb-group">
+        <button
+          type="button"
+          className={`acc-sb-btn${soundState.ambientMode !== "off" ? " is-on" : ""}`}
+          data-testid="statusbar-ambient-btn"
+          onClick={() => {
+            const next = cycleAmbientFocusMode();
+            const label = describeAmbientMode(next.ambientMode);
+            toast(next.ambientMode === "off" ? "🔇 Tło akustyczne wyłączone" : `🎵 Tryb skupienia: ${label}${next.ducked ? " (auto-ducking)" : ""}`);
+          }}
+          title="Przełącz tło akustyczne WebAudio (40 Hz Gamma / Szum aksamitny / Głęboki kosmos z auto-duckingiem)"
+        >
+          <Music size={12} aria-hidden="true" />
+          <span>{soundState.ambientMode === "off" ? "Skupienie" : describeAmbientMode(soundState.ambientMode)}</span>
+        </button>
         <button
           type="button"
           className={`acc-sb-btn${layout.bottomOpen ? " is-on" : ""}`}

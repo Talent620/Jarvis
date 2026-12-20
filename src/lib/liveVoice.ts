@@ -336,6 +336,7 @@ export const LIVE_VOICE_DESKTOP_TOOLS: ReadonlySet<string> = new Set([
   "free_api_hub_status",
   "boardroom_debate_run",
   "voice_owner_lock",
+  "ambient_soundscape_control",
 ]);
 
 

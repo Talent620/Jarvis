@@ -937,6 +937,25 @@ body[data-acc-density="spacious"] .acc-panel-body { padding: 16px; }
   flex-shrink: 0;
 }
 
+.acc-pipeline.is-compact-idle {
+  margin: 2px 0 4px;
+  padding: 2px 8px;
+  background: transparent;
+  border-color: rgba(148, 163, 184, 0.14);
+}
+
+.acc-pipeline-meta.is-compact-row {
+  width: 100%;
+  justify-content: space-between;
+}
+
+.acc-pipeline.is-compact-idle .acc-pipe-toggle {
+  height: 20px;
+  padding: 0 7px;
+  font-size: 10.5px;
+  background: transparent;
+}
+
 .acc-pipeline-top {
   display: flex;
   align-items: center;

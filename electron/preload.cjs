@@ -190,6 +190,14 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
     return () => ipcRenderer.removeListener("jarvis:open-live-autonomous", h);
   },
   artifactHandoffPublish: (payload) => ipcRenderer.invoke("jarvis:artifact-handoff-publish", payload || {}),
+  remoteWandStart: (payload) => ipcRenderer.invoke("jarvis:remote-wand-start", payload || {}),
+  remoteWandStop: () => ipcRenderer.invoke("jarvis:remote-wand-stop"),
+  remoteWandStatus: () => ipcRenderer.invoke("jarvis:remote-wand-status"),
+  onRemoteWandEvent: (cb) => {
+    const h = (_e, payload) => cb(payload || {});
+    ipcRenderer.on("jarvis:remote-wand-event", h);
+    return () => ipcRenderer.removeListener("jarvis:remote-wand-event", h);
+  },
   readColabHeartbeat: () => ipcRenderer.invoke("jarvis:read-colab-heartbeat"),
   systemDoctorSweep: () => ipcRenderer.invoke("jarvis:system-doctor-sweep"),
   onOmniAbort: (cb) => {

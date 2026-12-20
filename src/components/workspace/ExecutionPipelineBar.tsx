@@ -60,6 +60,40 @@ export default function ExecutionPipelineBar({
   const toolsUsed = (activeTools && activeTools.length > 0 ? activeTools : lastAssistant?.tools) || [];
   const multiStep = lastAssistant?.multiStepRun;
   const errHuman = isError && lastAssistant?.text ? explainErrorForHuman(lastAssistant.text) : null;
+  const compactIdle = !busy && !isError && !hasPlanMode && !expanded;
+
+  if (compactIdle) {
+    return (
+      <section
+        className="acc-pipeline is-compact-idle"
+        aria-label="Przepływ operacji JARVIS"
+        data-testid="execution-pipeline-bar"
+      >
+        <div className="acc-pipeline-top">
+          <div className="acc-pipeline-meta is-compact-row">
+            {activeIdx === 5 ? (
+              <span className="acc-pipe-status is-ok">
+                <CheckCircle2 size={11} aria-hidden="true" />
+                <span>Ukończono</span>
+              </span>
+            ) : (
+              <span className="acc-pipe-idle">Gotowy — wpisz polecenie poniżej</span>
+            )}
+            <button
+              type="button"
+              className="acc-pipe-toggle"
+              onClick={() => setExpanded(true)}
+              aria-expanded={false}
+              data-testid="pipeline-details-toggle"
+            >
+              <span>Szczegóły przepływu</span>
+              <ChevronDown size={12} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section

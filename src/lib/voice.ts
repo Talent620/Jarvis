@@ -30,6 +30,7 @@ import {
 } from "./speakingState";
 import { isColabVoiceTtsReady, synthesizeColabTtsChunk } from "./colabVoice";
 import { getColabStatus } from "./colabConnect";
+import { setSynapticVoiceDucking } from "./omni/synapticSoundscape";
 
 registerAndroidAudioUnlock();
 
@@ -612,6 +613,7 @@ export async function speak(text: string, settings: Settings, opts: { systemOver
   if (!text.trim()) return;
   stopSpeaking();
   const myToken = claimSpeakTurn(); // bieżąca „tura mówienia"; nowszy speak()/stop unieważni
+  setSynapticVoiceDucking(true);
   const fx = settings.voiceFx === "kapitan"; // efekt zniekształcenia (głos Kapitana Bomby) na audio buforowym
   const offline = isNavigatorOffline();
   const playBlob = (blob: Blob, signal: AbortSignal) => playUrlEnded(URL.createObjectURL(blob), fx, signal);
@@ -843,6 +845,7 @@ export async function speak(text: string, settings: Settings, opts: { systemOver
   } finally {
     // Zmniejsz licznik mówienia TYLKO, jeśli ta tura wciąż „posiada" mówienie (myToken aktualny).
     releaseSpeakTurn(myToken);
+    if (!getIsSpeaking()) setSynapticVoiceDucking(false);
   }
 }
 
@@ -869,6 +872,7 @@ async function speakNativeWithTimeout(
 
 export function stopSpeaking(): void {
   resetSpeakingState(); // przerwij trwające potokowe czytanie i odblokuj nasłuch
+  setSynapticVoiceDucking(false);
   streamingTtsQueue.cancel(); // natychmiast przerwij kolejkę streaming TTS i in-flight fetch (barge-in)
   interruptPlayback?.(); // natychmiast rozwiąż bieżące odtwarzanie kawałka
   try {

@@ -1438,6 +1438,156 @@ function registerDesktopControl() {
   let artifactHandoffServer = null;
   let artifactHandoffPort = 0;
   const artifactHandoffEntries = new Map();
+  const readJsonBodySafe = (req, maxBytes = 4096) => new Promise((resolve, reject) => {
+    let total = 0;
+    const chunks = [];
+    req.on("data", (c) => {
+      total += c.length;
+      if (total > maxBytes) {
+        reject(new Error("payload_too_large"));
+        try { req.destroy(); } catch { /* ignore */ }
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on("end", () => {
+      try {
+        const raw = Buffer.concat(chunks).toString("utf8");
+        resolve(raw ? JSON.parse(raw) : {});
+      } catch {
+        reject(new Error("invalid_json"));
+      }
+    });
+    req.on("error", reject);
+  });
+  const buildRemoteWandHtml = (id, token) => `<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+<title>JARVIS Laserowa Różdżka</title>
+<style>
+  :root{color-scheme:dark;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;padding:12px;background:#070c17;color:#e2e8f0;min-height:100vh;display:flex;flex-direction:column;gap:10px}
+  .hdr{display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border:1px solid rgba(45,212,191,.35);border-radius:12px;background:#0d1526}
+  .hdr h1{margin:0;font-size:15px;color:#2dd4bf;letter-spacing:.03em}
+  .dot{width:8px;height:8px;border-radius:50%;background:#34d399;display:inline-block;margin-right:6px}
+  #pad{height:230px;border-radius:16px;border:1px solid rgba(45,212,191,.45);background:radial-gradient(circle at center,rgba(45,212,191,.13),#0b1220 72%);display:flex;align-items:center;justify-content:center;flex-direction:column;touch-action:none;user-select:none;color:#94a3b8;font-size:13px;text-align:center}
+  #pad.active{border-color:#2dd4bf;color:#e2e8f0}
+  .row{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+  .row2{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  button{min-height:44px;border-radius:11px;border:1px solid rgba(148,163,184,.28);background:#101a2e;color:#e2e8f0;font-size:12.5px;font-weight:600;padding:6px 8px}
+  button.primary{background:linear-gradient(135deg,#0d9488,#0284c7);border-color:#2dd4bf;color:#fff}
+  button.warn{background:rgba(245,158,11,.16);border-color:rgba(245,158,11,.5);color:#fde68a}
+  button.danger{background:rgba(239,68,68,.18);border-color:rgba(239,68,68,.55);color:#fecaca}
+  button.on{background:rgba(45,212,191,.22);border-color:#2dd4bf;color:#5eead4}
+  .card{border:1px solid rgba(148,163,184,.22);border-radius:14px;background:#0d1526;padding:10px;display:flex;flex-direction:column;gap:8px}
+  input{width:100%;min-height:44px;border-radius:10px;border:1px solid rgba(148,163,184,.3);background:#070c17;color:#f8fafc;padding:8px 12px;font-size:14px}
+  .st{font-size:11.5px;color:#94a3b8;text-align:center}
+</style>
+</head>
+<body>
+  <div class="hdr">
+    <h1><span class="dot"></span>JARVIS · Laserowa Różdżka</h1>
+    <button id="gyroBtn" type="button" style="min-height:36px;font-size:11px">Żyroskop: WYŁ</button>
+  </div>
+  <div id="pad"><div>🎯 Przesuwaj palcem po ekranie<br><small>Kursor i celownik Ghost AR na monitorze</small></div></div>
+  <div class="row">
+    <button type="button" data-cmd="click" data-btn="left">Klik</button>
+    <button type="button" data-cmd="click" data-btn="right">Prawy</button>
+    <button type="button" data-cmd="scroll" data-dir="up">Scroll ↑</button>
+    <button type="button" data-cmd="scroll" data-dir="down">Scroll ↓</button>
+  </div>
+  <div class="card">
+    <div style="font-size:12px;font-weight:700;color:#2dd4bf">🏛 Remote Stage — Rzuć pomysł Radzie Nadzorczej</div>
+    <input id="topic" type="text" placeholder="Wpisz temat (np. serwis rowerów elektrycznych)..." value="Kawiarnia mobilna przy parku w weekendy" />
+    <button type="button" class="primary" id="boardBtn">⚡ Odpal Radę + 1000 Klientów na monitorze</button>
+  </div>
+  <div class="row2">
+    <button type="button" class="warn" id="eyeBtn">👁 Oko</button>
+    <button type="button" id="ambientBtn">🎵 40 Hz</button>
+    <button type="button" class="danger" id="stopBtn">🛑 Stop</button>
+  </div>
+  <div class="st" id="st">Połączono z lokalnym komputerem po szyfrowanym tokenie sesji.</div>
+<script>
+(function(){
+  var EP = "/wand/${id}/cmd?token=" + encodeURIComponent(${JSON.stringify(token)});
+  var st = document.getElementById("st");
+  var pad = document.getElementById("pad");
+  var pendingDx = 0, pendingDy = 0, flushing = false;
+  function send(payload){
+    return fetch(EP, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)})
+      .then(function(r){ return r.json().catch(function(){ return {ok:false}; }); })
+      .then(function(d){ if(d && d.msg) st.textContent = d.msg; return d; })
+      .catch(function(){ st.textContent = "Utracono łączność z komputerem."; });
+  }
+  function flushMove(){
+    if (flushing || (Math.abs(pendingDx) < 0.5 && Math.abs(pendingDy) < 0.5)) return;
+    flushing = true;
+    var dx = Math.round(pendingDx), dy = Math.round(pendingDy);
+    pendingDx = 0; pendingDy = 0;
+    send({action:"move", dx:dx, dy:dy}).finally(function(){
+      flushing = false;
+      if (Math.abs(pendingDx) >= 1 || Math.abs(pendingDy) >= 1) setTimeout(flushMove, 28);
+    });
+  }
+  var lx = 0, ly = 0, active = false;
+  pad.addEventListener("pointerdown", function(e){ active=true; lx=e.clientX; ly=e.clientY; pad.classList.add("active"); try{pad.setPointerCapture(e.pointerId);}catch(_){} });
+  pad.addEventListener("pointermove", function(e){
+    if(!active) return;
+    pendingDx += (e.clientX - lx) * 2.4;
+    pendingDy += (e.clientY - ly) * 2.4;
+    lx = e.clientX; ly = e.clientY;
+    flushMove();
+  });
+  function end(){ active=false; pad.classList.remove("active"); }
+  pad.addEventListener("pointerup", end); pad.addEventListener("pointercancel", end);
+
+  var gyroOn = false, baseB = null, baseG = null;
+  var gyroBtn = document.getElementById("gyroBtn");
+  function onOrient(e){
+    if(!gyroOn || e.beta === null || e.gamma === null) return;
+    if(baseB === null){ baseB = e.beta; baseG = e.gamma; return; }
+    var dg = e.gamma - baseG, db = e.beta - baseB;
+    if(Math.abs(dg) > 1.2 || Math.abs(db) > 1.2){
+      pendingDx += dg * 2.1;
+      pendingDy += db * 2.1;
+      baseG = e.gamma; baseB = e.beta;
+      flushMove();
+    }
+  }
+  gyroBtn.addEventListener("click", function(){
+    if(!gyroOn){
+      var start = function(){ gyroOn=true; baseB=null; baseG=null; gyroBtn.textContent="Żyroskop: WŁ"; gyroBtn.classList.add("on"); window.addEventListener("deviceorientation", onOrient); st.textContent="Żyroskop aktywny — poruszaj telefonem."; };
+      if(typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function"){
+        DeviceOrientationEvent.requestPermission().then(function(r){ if(r==="granted") start(); else st.textContent="Brak zgody na żyroskop."; }).catch(function(){ st.textContent="Brak żyroskopu."; });
+      } else { start(); }
+    } else {
+      gyroOn=false; gyroBtn.textContent="Żyroskop: WYŁ"; gyroBtn.classList.remove("on"); window.removeEventListener("deviceorientation", onOrient);
+    }
+  });
+  var btns = document.querySelectorAll("button[data-cmd]");
+  for(var i=0;i<btns.length;i++){
+    btns[i].addEventListener("click", function(){
+      var cmd = this.getAttribute("data-cmd");
+      if(cmd === "click") send({action:"click", button:this.getAttribute("data-btn") || "left"});
+      if(cmd === "scroll") send({action:"scroll", direction:this.getAttribute("data-dir") || "down"});
+    });
+  }
+  document.getElementById("boardBtn").addEventListener("click", function(){
+    var topic = (document.getElementById("topic").value || "").trim();
+    if(!topic){ st.textContent="Wpisz temat debaty."; return; }
+    st.textContent = "Wysyłam temat do Rady Nadzorczej…";
+    send({action:"stage_boardroom", topic:topic});
+  });
+  document.getElementById("eyeBtn").addEventListener("click", function(){ send({action:"stage_eye"}); });
+  document.getElementById("ambientBtn").addEventListener("click", function(){ send({action:"stage_ambient"}); });
+  document.getElementById("stopBtn").addEventListener("click", function(){ send({action:"stage_stop"}); });
+})();
+</script>
+</body>
+</html>`;
   const pickLanIpv4 = () => {
     try {
       const ifaces = os.networkInterfaces();
@@ -1459,9 +1609,120 @@ function registerDesktopControl() {
       return resolve(artifactHandoffPort);
     }
     const httpMod = require("http");
-    const srv = httpMod.createServer((req, res) => {
+    const srv = httpMod.createServer(async (req, res) => {
       try {
         const parsedUrl = new URL(req.url || "/", "http://127.0.0.1");
+        const cryptoMod = require("crypto");
+        const wandGet = /^\/wand\/([a-f0-9]{6,32})$/i.exec(parsedUrl.pathname);
+        if (wandGet && req.method === "GET") {
+          const now = Date.now();
+          if (!remoteWandSession || now >= remoteWandSession.expiresAt || remoteWandSession.id !== wandGet[1]) {
+            res.writeHead(410, { "Content-Type": "text/plain; charset=utf-8" });
+            res.end("Sesja Różdżki wygasła.");
+            return;
+          }
+          const provided = String(parsedUrl.searchParams.get("token") || "");
+          const expBuf = Buffer.from(remoteWandSession.token, "utf8");
+          const provBuf = Buffer.from(provided, "utf8");
+          if (expBuf.length !== provBuf.length || !cryptoMod.timingSafeEqual(expBuf, provBuf)) {
+            res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" });
+            res.end("Forbidden");
+            return;
+          }
+          remoteWandSession.lastClientIp = String(req.socket && req.socket.remoteAddress ? req.socket.remoteAddress : "lan");
+          remoteWandSession.connected = true;
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send("jarvis:remote-wand-event", {
+              action: "connected",
+              clientIp: remoteWandSession.lastClientIp,
+              at: now,
+              eventsCount: remoteWandSession.eventsCount,
+            });
+          }
+          res.writeHead(200, {
+            "Content-Type": "text/html; charset=utf-8",
+            "Cache-Control": "no-store, max-age=0",
+            "X-Content-Type-Options": "nosniff",
+          });
+          res.end(buildRemoteWandHtml(remoteWandSession.id, remoteWandSession.token));
+          return;
+        }
+        const wandPost = /^\/wand\/([a-f0-9]{6,32})\/cmd$/i.exec(parsedUrl.pathname);
+        if (wandPost && req.method === "POST") {
+          const sendJson = (code, obj) => {
+            res.writeHead(code, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+            res.end(JSON.stringify(obj));
+          };
+          const now = Date.now();
+          if (!remoteWandSession || now >= remoteWandSession.expiresAt || remoteWandSession.id !== wandPost[1]) {
+            return sendJson(410, { ok: false, msg: "Sesja Różdżki wygasła." });
+          }
+          const provided = String(parsedUrl.searchParams.get("token") || "");
+          const expBuf = Buffer.from(remoteWandSession.token, "utf8");
+          const provBuf = Buffer.from(provided, "utf8");
+          if (expBuf.length !== provBuf.length || !cryptoMod.timingSafeEqual(expBuf, provBuf)) {
+            return sendJson(403, { ok: false, msg: "Brak autoryzacji." });
+          }
+          const body = await readJsonBodySafe(req, 4096).catch(() => null);
+          if (!body || typeof body !== "object") return sendJson(400, { ok: false, msg: "Nieprawidłowe żądanie." });
+          const act = String(body.action || "");
+          if (now - remoteWandSession.rateWindowStart >= 1000) {
+            remoteWandSession.rateWindowStart = now;
+            remoteWandSession.moveCountInSec = 0;
+            remoteWandSession.stageCountInSec = 0;
+          }
+          if (act === "move") {
+            remoteWandSession.moveCountInSec += 1;
+            if (remoteWandSession.moveCountInSec > 35) return sendJson(429, { ok: false, msg: "Limit ruchu" });
+            const dx = Math.max(-180, Math.min(180, Math.round(Number(body.dx) || 0)));
+            const dy = Math.max(-180, Math.min(180, Math.round(Number(body.dy) || 0)));
+            if (!desktopPilotInstance) desktopPilotInstance = createDesktopPilot();
+            const mv = await desktopPilotInstance.moveCursor({ mode: "relative", dx, dy, smooth: false });
+            if (mv && mv.ok && ghostOverlayInstance) {
+              void ghostOverlayInstance.showTarget({ x: mv.x, y: mv.y, label: "📱 Laserowa Różdżka", autoHideMs: 1200 }).catch(() => {});
+            }
+            remoteWandSession.eventsCount += 1;
+            return sendJson(200, { ok: Boolean(mv && mv.ok) });
+          }
+          if (act === "click") {
+            remoteWandSession.stageCountInSec += 1;
+            if (remoteWandSession.stageCountInSec > 5) return sendJson(429, { ok: false, msg: "Zbyt wiele kliknięć" });
+            const btn = body.button === "right" ? "right" : "left";
+            if (!desktopPilotInstance) desktopPilotInstance = createDesktopPilot();
+            const ck = await desktopPilotInstance.mouseAction({ action: btn });
+            remoteWandSession.eventsCount += 1;
+            return sendJson(200, { ok: Boolean(ck && ck.ok), msg: btn === "right" ? "Prawy klik wysłany." : "Klik wysłany." });
+          }
+          if (act === "scroll") {
+            const dir = body.direction === "up" ? "up" : "down";
+            if (!desktopPilotInstance) desktopPilotInstance = createDesktopPilot();
+            const sc = await desktopPilotInstance.scroll({ direction: dir, amount: 4 });
+            remoteWandSession.eventsCount += 1;
+            return sendJson(200, { ok: Boolean(sc && sc.ok), msg: dir === "up" ? "Przewinięto w górę." : "Przewinięto w dół." });
+          }
+          if (act === "stage_boardroom" || act === "stage_eye" || act === "stage_ambient" || act === "stage_stop") {
+            remoteWandSession.stageCountInSec += 1;
+            if (remoteWandSession.stageCountInSec > 2) return sendJson(429, { ok: false, msg: "Chwilę poczekaj…" });
+            const topic = String(body.topic || "").trim().slice(0, 240);
+            remoteWandSession.eventsCount += 1;
+            if (mainWindow && !mainWindow.isDestroyed()) {
+              mainWindow.webContents.send("jarvis:remote-wand-event", {
+                action: act,
+                topic,
+                at: now,
+                eventsCount: remoteWandSession.eventsCount,
+              });
+            }
+            const msgs = {
+              stage_boardroom: "Temat wysłany do Rady Nadzorczej na monitorze!",
+              stage_eye: "Uruchomiono Oko Inżyniera na monitorze.",
+              stage_ambient: "Przełączono tryb skupienia WebAudio.",
+              stage_stop: "Zatrzymano głos JARVIS-a.",
+            };
+            return sendJson(200, { ok: true, msg: msgs[act] });
+          }
+          return sendJson(400, { ok: false, msg: "Nieznana akcja." });
+        }
         const m = /^\/artifact\/([a-f0-9]{6,32})$/i.exec(parsedUrl.pathname);
         if (!m || req.method !== "GET") {
           res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
@@ -1504,6 +1765,60 @@ function registerDesktopControl() {
       globalThis.__jarvisArtifactHandoffServer = srv;
       resolve(artifactHandoffPort);
     });
+  });
+  ipcMain.handle("jarvis:remote-wand-start", async (event, payload = {}) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    try {
+      const port = await ensureArtifactHandoffServer();
+      const cryptoMod = require("crypto");
+      const now = Date.now();
+      const ttlRaw = Number(payload && payload.ttlMs ? payload.ttlMs : 30 * 60_000);
+      const ttlMs = Math.max(60_000, Math.min(2 * 60 * 60_000, Number.isFinite(ttlRaw) ? ttlRaw : 30 * 60_000));
+      const id = cryptoMod.randomBytes(6).toString("hex");
+      const token = cryptoMod.randomBytes(24).toString("hex");
+      remoteWandSession = {
+        id,
+        token,
+        expiresAt: now + ttlMs,
+        connected: false,
+        lastClientIp: "",
+        eventsCount: 0,
+        rateWindowStart: now,
+        moveCountInSec: 0,
+        stageCountInSec: 0,
+      };
+      const host = pickLanIpv4();
+      return {
+        ok: true,
+        url: `http://${host}:${port}/wand/${id}?token=${token}`,
+        id,
+        expiresAt: remoteWandSession.expiresAt,
+      };
+    } catch (err) {
+      return { ok: false, error: redactCrashSecrets(err && err.message ? err.message : String(err)) };
+    }
+  });
+  ipcMain.handle("jarvis:remote-wand-stop", (event) => {
+    if (!isTrustedIpc(event)) return { ok: false };
+    remoteWandSession = null;
+    if (ghostOverlayInstance) ghostOverlayInstance.hideImmediate("wand-stop");
+    return { ok: true };
+  });
+  ipcMain.handle("jarvis:remote-wand-status", (event) => {
+    if (!isTrustedIpc(event)) return { ok: false, active: false };
+    const now = Date.now();
+    if (!remoteWandSession || now >= remoteWandSession.expiresAt) {
+      remoteWandSession = null;
+      return { ok: true, active: false, connected: false, eventsCount: 0 };
+    }
+    return {
+      ok: true,
+      active: true,
+      connected: Boolean(remoteWandSession.connected),
+      lastClientIp: remoteWandSession.lastClientIp || "",
+      eventsCount: remoteWandSession.eventsCount || 0,
+      expiresAt: remoteWandSession.expiresAt,
+    };
   });
   ipcMain.handle("jarvis:artifact-handoff-publish", async (event, payload = {}) => {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
@@ -1575,7 +1890,7 @@ function registerDesktopControl() {
 
     const writeTtsCache = (filePath, buf) => {
       try {
-        if (buf.length > 260_000 || text.length > 220) return;
+        if (buf.length > 520_000 || text.length > 560) return;
         const files = fs.readdirSync(cacheDir).map((name) => {
           const p = path.join(cacheDir, name);
           try { return { p, m: fs.statSync(p).mtimeMs }; } catch { return null; }
@@ -2373,6 +2688,7 @@ function registerDesktopControl() {
 
 let desktopPilotInstance = null;
 let ghostOverlayInstance = null;
+let remoteWandSession = null;
 let browserBridgeInstance = null;
 let monitorConnectorsInstance = null;
 let goalServiceInstance = null;
@@ -2711,6 +3027,7 @@ if (!gotLock) {
       globalShortcut.register("CommandOrControl+Alt+X", () => {
         if (ghostOverlayInstance) ghostOverlayInstance.hideImmediate("kill-switch");
         if (desktopPilotInstance) desktopPilotInstance.abort();
+        remoteWandSession = null;
         if (goalServiceInstance) void goalServiceInstance.command({ action: "stop_all" }).catch(() => {});
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("jarvis:omni-abort");
       });

@@ -261,6 +261,11 @@ export async function runUnifiedBootAutoConnect(
       integrations: [],
     };
     emitBootSnap();
+    if (apiReady && autonomyReady && voiceReady) {
+      void import("./omni/synapticSoundscape")
+        .then((m) => m.playSynapticCue("boot"))
+        .catch(() => {});
+    }
 
     // 3. & 4. Równoległe sondowanie pamięci Google Drive + Radaru PC + Integracji w tle
     let memoryDriveReady = false;

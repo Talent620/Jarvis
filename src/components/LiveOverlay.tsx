@@ -2304,7 +2304,7 @@ export default function LiveOverlay({
               const latestUser = [...transcriptRef.current].reverse().find((t) => t.role === "user" && t.text.trim().length >= 8);
               const topic = latestUser?.text?.trim() || "Kurs AI dla małych firm po 299 zł";
               toast("🏛 Zwołuję Radę Nadzorczą (Marek vs Zofia)…");
-              void runBoardroomDebate({ topic }).then((sess) => {
+              void runBoardroomDebate({ topic, useLiveAi: true }).then((sess) => {
                 setOracleFork(sess.forkReport);
                 void playBoardroomDebateAudio(sess).catch(() => {});
               });

@@ -5197,6 +5197,7 @@ const tools: Tool[] = [
       const session = await runBoardroomDebate({
         topic: String(topic || "Kurs AI dla firm po 299 zł"),
         targetPricePln: typeof targetPricePln === "number" ? targetPricePln : undefined,
+        useLiveAi: true,
       });
       if (shouldSpeak) {
         void playBoardroomDebateAudio(session).catch(() => {});
@@ -5240,6 +5241,56 @@ const tools: Tool[] = [
       }
       const st = getOwnerVoiceLockState();
       return `Zamek głosowy: ${st.enabled ? "WŁĄCZONY" : "WYŁĄCZONY"} · Profil zapisany: ${st.enrolled ? `TAK (${st.ownerName}, ${st.samplesCount} próbek)` : "NIE"} · Próg: ${Math.round(st.threshold * 100)}%.`;
+    },
+  },
+  {
+    def: {
+      name: "ambient_soundscape_control",
+      description:
+        "Synaptic Soundscape Engine (WebAudio API, 0 MB MP3, auto-ducking pod głos JARVIS-a): przełącza tryb skupienia (off | obsidian_40hz | rain_velvet | deep_space), odtwarza subtelne sygnały akustyczne lub włącza/wyłącza dźwięki UI.",
+      input_schema: obj({
+        action: { type: "string", description: "set_ambient | cue | toggle_cues | status" },
+        mode: { type: "string", description: "off | obsidian_40hz | rain_velvet | deep_space" },
+        cue: { type: "string", description: "boot | think | boardroom | success | alert | wand_connect" },
+        cuesEnabled: { type: "boolean", description: "Czy włączyć mikro-sygnały UI" },
+      }),
+    },
+    run: async ({ action, mode, cue, cuesEnabled }) => {
+      const {
+        describeAmbientMode,
+        getSynapticState,
+        playSynapticCue,
+        setAmbientFocusMode,
+        setSynapticCuesEnabled,
+      } = await import("./omni/synapticSoundscape");
+      const act = String(action || "status").toLowerCase();
+      if (act === "set_ambient") {
+        const raw = String(mode || "obsidian_40hz").toLowerCase();
+        const valid =
+          raw === "off" || raw === "obsidian_40hz" || raw === "rain_velvet" || raw === "deep_space"
+            ? raw
+            : "obsidian_40hz";
+        const st = setAmbientFocusMode(valid);
+        return valid === "off"
+          ? "🔇 Wyłączono tło akustyczne."
+          : `🎵 Włączono tryb skupienia: ${describeAmbientMode(st.ambientMode)} (auto-ducking pod głos aktywny).`;
+      }
+      if (act === "cue") {
+        const rawCue = String(cue || "success").toLowerCase();
+        const validCue =
+          rawCue === "boot" || rawCue === "think" || rawCue === "boardroom" || rawCue === "success" || rawCue === "alert" || rawCue === "wand_connect"
+            ? rawCue
+            : "success";
+        playSynapticCue(validCue);
+        return `Odtworzono sygnał akustyczny: ${validCue}.`;
+      }
+      if (act === "toggle_cues") {
+        const next = typeof cuesEnabled === "boolean" ? cuesEnabled : !getSynapticState().cuesEnabled;
+        setSynapticCuesEnabled(next);
+        return next ? "🔔 Włączono organiczne sygnały akustyczne UI." : "🔕 Wyciszono sygnały akustyczne UI.";
+      }
+      const st = getSynapticState();
+      return `Soundscape: ${describeAmbientMode(st.ambientMode)} (${st.ambientMode}) · Sygnały UI: ${st.cuesEnabled ? "WŁ" : "WYŁ"} · Ducking: ${st.ducked ? "AKTYWNY" : "nieaktywny"}.`;
     },
   },
 ];

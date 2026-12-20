@@ -461,6 +461,10 @@ export interface JarvisDesktop {
   onNewAppsDetected?(cb: (apps: import("./pcKnowledgeRadar").PcRadarApp[]) => void): () => void;
   onOpenLiveAutonomous?(cb: (payload: { model?: string; provider?: string }) => void): () => void;
   artifactHandoffPublish?(payload: { title?: string; html: string; ttlMs?: number }): Promise<{ ok: boolean; url?: string; token?: string; expiresAt?: number; error?: string }>;
+  remoteWandStart?(payload?: { ttlMs?: number }): Promise<{ ok: boolean; url?: string; id?: string; expiresAt?: number; error?: string }>;
+  remoteWandStop?(): Promise<{ ok: boolean }>;
+  remoteWandStatus?(): Promise<{ ok: boolean; active: boolean; connected?: boolean; lastClientIp?: string; eventsCount?: number; expiresAt?: number }>;
+  onRemoteWandEvent?(cb: (payload: { action: string; topic?: string; clientIp?: string; at?: number; eventsCount?: number }) => void): () => void;
   readColabHeartbeat?(): Promise<{ ok: boolean; payload?: Record<string, unknown> | null; source?: string; error?: string }>;
   systemDoctorSweep?(): Promise<{ ok: boolean; cleaned?: string[]; error?: string }>;
   onOmniAbort?(cb: () => void): () => void;
@@ -1039,6 +1043,19 @@ export async function listWindowsOnPc(): Promise<{ ok: boolean; windows: { id: s
   return { ok: false, windows: [], message: `Nie udało się pobrać listy okien: ${formatPilotError(r.error)}` };
 }
 
+const SAFE_FOCUS_FALLBACK_LAUNCH: Record<string, string> = {
+  terminal: "qterminal",
+  konsola: "qterminal",
+  qterminal: "qterminal",
+  lxterminal: "lxterminal",
+  firefox: "firefox",
+  przeglądarka: "firefox",
+  przegladarka: "firefox",
+  kalkulator: "qalculate-gtk",
+  pliki: "pcmanfm-qt",
+  "menedżer plików": "pcmanfm-qt",
+};
+
 export async function focusWindowOnPc(query: string): Promise<{ ok: boolean; title?: string; message: string }> {
   const d = desktop();
   if (!d?.pilotFocus) return { ok: false, message: NOT_DESKTOP };
@@ -1046,6 +1063,24 @@ export async function focusWindowOnPc(query: string): Promise<{ ok: boolean; tit
     .pilotFocus(query)
     .catch((e) => ({ ok: false, error: String(e) }));
   if (r.ok) return { ok: true, title: r.window?.title, message: `Przełączono na okno: ${r.window?.title || query}.` };
+  if (r.error === "err:window-not-found") {
+    const qLow = String(query || "").trim().toLowerCase();
+    const launchTarget = SAFE_FOCUS_FALLBACK_LAUNCH[qLow];
+    if (launchTarget) {
+      try {
+        const smart = d.pcLaunchSmart ? await d.pcLaunchSmart(launchTarget) : null;
+        if (smart?.ok) {
+          return { ok: true, title: launchTarget, message: `Okno nie było otwarte — uruchomiono ${launchTarget} na głównym ekranie.` };
+        }
+        const basic = d.launch ? await d.launch(launchTarget) : "";
+        if (basic && basic.indexOf("err:") !== 0 && basic !== "not-found") {
+          return { ok: true, title: launchTarget, message: `Okno nie było otwarte — uruchomiono ${launchTarget} na głównym ekranie.` };
+        }
+      } catch {
+        /* fallback do komunikatu błędu */
+      }
+    }
+  }
   return { ok: false, message: `Nie udało się przełączyć okna „${query}": ${formatPilotError(r.error)}` };
 }
 

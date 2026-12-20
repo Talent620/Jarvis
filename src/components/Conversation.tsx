@@ -3,6 +3,7 @@ import { Calendar, Check, Copy, FileText, Globe, Mail, Orbit, RotateCw, Volume2,
 import type { ChatMessage } from "../types";
 import TypeText from "./TypeText";
 import MultiStepCard from "./MultiStepCard";
+import InlineMicroAppWidget from "./InlineMicroAppWidget";
 import { speak } from "../lib/voice";
 import { store } from "../lib/store";
 import { isDesktop } from "../lib/desktop";
@@ -138,6 +139,9 @@ const MessageBubble = memo(
           </div>
         )}
         {m.council && m.council.members.length > 1 && <CouncilPanel council={m.council} />}
+        {m.role === "assistant" && !isErrorMsg && m.text && m.text.length >= 45 && (
+          <InlineMicroAppWidget text={m.text} />
+        )}
         {m.role === "assistant" && m.text && !isErrorMsg && (
           <MsgActions
             text={m.text}

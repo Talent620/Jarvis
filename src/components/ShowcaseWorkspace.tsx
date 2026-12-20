@@ -60,6 +60,12 @@ import {
   type VoiceVerifyResult,
 } from "../lib/voiceprint";
 import {
+  startRemoteWandSession,
+  stopRemoteWandSession,
+  subscribeRemoteWandEvents,
+} from "../lib/omni/remoteWandBridge";
+import { cycleAmbientFocusMode, describeAmbientMode, playSynapticCue } from "../lib/omni/synapticSoundscape";
+import {
   formatLiveDirectorSummaryMarkdown,
   runLiveDirectorShow,
   type LiveDirectorActResult,
@@ -138,6 +144,8 @@ export default function ShowcaseWorkspace({
   const boardAbortRef = useRef<AbortController | null>(null);
   const [voiceLock, setVoiceLock] = useState<OwnerVoiceLockState>(() => getOwnerVoiceLockState());
   const [voiceLockCheck, setVoiceLockCheck] = useState<VoiceVerifyResult | null>(null);
+  const [wandBusy, setWandBusy] = useState(false);
+  const [wandInfo, setWandInfo] = useState<{ url: string; qrDataUrl: string; connected: boolean; eventsCount: number; clientIp?: string } | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const autoStartedRef = useRef(false);
@@ -260,13 +268,16 @@ export default function ShowcaseWorkspace({
     toast(col.message);
   }, [forkReport]);
 
-  const handleRunBoardroom = useCallback(async (autoSpeak = false) => {
+  const handleRunBoardroom = useCallback(async (autoSpeak = false, overrideTopic?: string) => {
     if (boardBusy) return;
     setBoardBusy(true);
+    playSynapticCue("boardroom");
     try {
-      const sess = await runBoardroomDebate({ topic: forkHypothesis });
+      const targetTopic = String(overrideTopic || forkHypothesis || "Kurs AI dla małych firm po 299 zł").trim();
+      if (overrideTopic) setForkHypothesis(targetTopic);
+      const sess = await runBoardroomDebate({ topic: targetTopic, useLiveAi: true });
       setBoardSession(sess);
-      toast(`🏛 Rada Nadzorcza gotowa (${sess.turns.length} tur · ${sess.totalMs} ms)`);
+      toast(`🏛 Rada Nadzorcza gotowa (${sess.turns.length} tur · ${sess.aiEnhanced ? "Live AI · " : ""}${sess.totalMs} ms)`);
       if (autoSpeak) {
         const ctrl = new AbortController();
         boardAbortRef.current = ctrl;
@@ -281,7 +292,58 @@ export default function ShowcaseWorkspace({
     } finally {
       setBoardBusy(false);
     }
-  }, [boardBusy, forkHypothesis]);
+  }, [boardBusy, forkHypothesis, setForkHypothesis]);
+
+  const handleStartRemoteWand = useCallback(async () => {
+    if (wandBusy) return;
+    setWandBusy(true);
+    try {
+      const res = await startRemoteWandSession(30 * 60_000);
+      if (res.ok && res.url) {
+        const qrDataUrl = await QRCode.toDataURL(res.url, { width: 164, margin: 1 });
+        setWandInfo({ url: res.url, qrDataUrl, connected: false, eventsCount: 0 });
+        playSynapticCue("wand_connect");
+        toast("📱 Laserowa Różdżka gotowa — zeskanuj kod QR telefonem!");
+      } else {
+        toast(res.error || "Nie udało się uruchomić sesji Różdżki.");
+      }
+    } finally {
+      setWandBusy(false);
+    }
+  }, [wandBusy]);
+
+  const handleStopRemoteWand = useCallback(async () => {
+    await stopRemoteWandSession();
+    setWandInfo(null);
+    toast("Odłączono Laserową Różdżkę.");
+  }, []);
+
+  useEffect(() => {
+    return subscribeRemoteWandEvents((evt) => {
+      if (evt.action === "connected") {
+        setWandInfo((prev) => (prev ? { ...prev, connected: true, clientIp: evt.clientIp, eventsCount: evt.eventsCount } : prev));
+        playSynapticCue("wand_connect");
+        toast(`📱 Telefon połączony jako Laserowa Różdżka (${evt.clientIp || "LAN"})`);
+      } else if (evt.action === "stage_boardroom" && evt.topic) {
+        setWandInfo((prev) => (prev ? { ...prev, eventsCount: evt.eventsCount } : prev));
+        toast(`📱 Gość rzucił temat Radzie: ${evt.topic}`);
+        void handleRunBoardroom(true, evt.topic);
+      } else if (evt.action === "stage_eye") {
+        setWandInfo((prev) => (prev ? { ...prev, eventsCount: evt.eventsCount } : prev));
+        void handleEngineerEye();
+      } else if (evt.action === "stage_ambient") {
+        setWandInfo((prev) => (prev ? { ...prev, eventsCount: evt.eventsCount } : prev));
+        const st = cycleAmbientFocusMode();
+        toast(st.ambientMode === "off" ? "🔇 Tło wyłączone z pilota" : `🎵 Tryb: ${describeAmbientMode(st.ambientMode)}`);
+      } else if (evt.action === "stage_stop") {
+        setWandInfo((prev) => (prev ? { ...prev, eventsCount: evt.eventsCount } : prev));
+        boardAbortRef.current?.abort();
+        stopSpeaking();
+        setActiveSpeaker(null);
+        toast("🛑 Zatrzymano głos z pilota QR.");
+      }
+    });
+  }, [handleEngineerEye, handleRunBoardroom]);
 
   const handleStopBoardroomAudio = useCallback(() => {
     boardAbortRef.current?.abort();
@@ -456,6 +518,52 @@ export default function ShowcaseWorkspace({
         >
           <Smartphone size={14} /> {artifactBusy ? "Generuję QR…" : "Wyślij Artefakt na Telefon"}
         </button>
+      </div>
+
+      <div className="journal-card" style={{ padding: 10 }} data-testid="showcase-remote-wand-card">
+        <div style={{ fontSize: 12, fontWeight: 700, display: "flex", alignItems: "center", gap: 6 }}>
+          <Smartphone size={14} /> QR Laserowa Różdżka &amp; Remote Stage
+        </div>
+        {wandInfo ? (
+          <div style={{ marginTop: 8, display: "grid", gap: 6 }}>
+            <div style={{ textAlign: "center" }}>
+              <img
+                src={wandInfo.qrDataUrl}
+                alt="Kod QR Laserowej Różdżki na smartfon"
+                data-testid="showcase-wand-qr-image"
+                style={{ width: 156, height: 156, borderRadius: 10, border: "1px solid #2dd4bf" }}
+              />
+            </div>
+            <div style={{ fontSize: 11, color: wandInfo.connected ? "#34d399" : "#94a3b8", textAlign: "center", fontWeight: 600 }}>
+              {wandInfo.connected ? `● Połączono (${wandInfo.clientIp || "LAN"}) · ${wandInfo.eventsCount} zdarzeń` : "Oczekuje na skan QR telefonem…"}
+            </div>
+            <button
+              type="button"
+              className="btn ghost"
+              style={{ minHeight: 44, width: "100%" }}
+              onClick={() => void handleStopRemoteWand()}
+              data-testid="showcase-wand-stop-btn"
+            >
+              Odłącz pilota QR
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="muted" style={{ fontSize: 11, marginTop: 6 }}>
+              Zero instalacji APK: gość skanuje QR telefonem i dostaje żyroskopowy kursor `Ghost AR` oraz zdalny start Rady Nadzorczej.
+            </div>
+            <button
+              type="button"
+              className="btn primary"
+              style={{ minHeight: 44, marginTop: 8, width: "100%" }}
+              disabled={wandBusy}
+              onClick={() => void handleStartRemoteWand()}
+              data-testid="showcase-wand-start-btn"
+            >
+              <QrCode size={14} /> {wandBusy ? "Uruchamiam pilota…" : "Włącz Laserową Różdżkę (QR)"}
+            </button>
+          </>
+        )}
       </div>
 
       <div className="journal-card" style={{ padding: 10 }}>

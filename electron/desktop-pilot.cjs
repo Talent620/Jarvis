@@ -593,17 +593,44 @@ function createDesktopPilot(deps = {}) {
     return { ok: false, windows: [], error: "err:unsupported" };
   }
 
+  /** Mapa bezpiecznych aliasów nazw okien (PL/EN) dla pewniejszego przełączania fokusu na X11/LXQt/Openbox. */
+  const WINDOW_FOCUS_ALIASES = {
+    terminal: ["qterminal", "lxterminal", "xfce4-terminal", "gnome-terminal", "konsole", "alacritty", "kitty", "xterm", "terminal", "bash", "zsh"],
+    konsola: ["qterminal", "lxterminal", "xfce4-terminal", "gnome-terminal", "konsole", "xterm", "terminal", "bash"],
+    przeglądarka: ["firefox", "chromium", "chrome", "brave", "vivaldi", "edge", "epiphany"],
+    przegladarka: ["firefox", "chromium", "chrome", "brave", "vivaldi", "edge", "epiphany"],
+    browser: ["firefox", "chromium", "chrome", "brave", "vivaldi", "edge", "epiphany"],
+    pliki: ["pcmanfm", "thunar", "nautilus", "dolphin", "nemo"],
+    "menedżer plików": ["pcmanfm", "thunar", "nautilus", "dolphin", "nemo"],
+    explorer: ["pcmanfm", "thunar", "nautilus", "dolphin", "nemo"],
+    edytor: ["code", "vscode", "vscodium", "cursor", "antigravity", "geany", "kate"],
+    kod: ["code", "vscode", "vscodium", "cursor", "antigravity", "geany", "kate"],
+    kalkulator: ["qalculate", "galculator", "gnome-calculator", "kcalc", "calc"],
+  };
+
   /** Przełącz fokus na okno pasujące do zapytania (np. "firefox", "code", "terminal"). */
   async function focusWindow(query) {
     const q = String(query || "").trim().toLowerCase();
     if (!q) return { ok: false, error: "err:empty" };
     const listed = await listWindows();
     if (!listed.ok) return { ok: false, error: listed.error };
-    const hit = listed.windows.find((w) => `${w.title} ${w.wmClass || ""}`.toLowerCase().includes(q));
+    const matchesNeedle = (w, needle) => `${w.title} ${w.wmClass || ""}`.toLowerCase().includes(needle);
+    let hit = listed.windows.find((w) => matchesNeedle(w, q));
+    if (!hit) {
+      const aliasList = WINDOW_FOCUS_ALIASES[q] || Object.entries(WINDOW_FOCUS_ALIASES).reduce((acc, [k, vals]) => {
+        if (q.includes(k) || k.includes(q)) return acc.concat(vals);
+        return acc;
+      }, []);
+      if (aliasList.length > 0) {
+        hit = listed.windows.find((w) => aliasList.some((a) => matchesNeedle(w, a)));
+      }
+    }
     if (!hit) return { ok: false, error: "err:window-not-found" };
+    if (SENSITIVE_WINDOW_RE.test(`${hit.title} ${hit.wmClass || ""}`)) {
+      return { ok: false, error: "err:riskguard-blocked" };
+    }
     if (platform === "linux") {
       if (String(hit.id).startsWith("gnome:")) {
-        if (SENSITIVE_WINDOW_RE.test(`${hit.title} ${hit.wmClass || ""}`)) return { ok: false, error: "err:riskguard-blocked" };
         const act = await callGnomeBridge("ActivateWindow", [String(hit.id).slice(6)]);
         if (act && act.ok) return { ok: true, window: hit, backend: "gnome-bridge" };
       }
@@ -613,17 +640,17 @@ function createDesktopPilot(deps = {}) {
         const atRes = await run("python3", ["-c", focusPy, ai, wi], { env, timeoutMs: 2500 });
         if (atRes.ok && atRes.stdout.trim() === "1") return { ok: true, window: hit };
       }
-      const wm = await run("wmctrl", ["-ia", hit.id], { env });
-      if (wm.ok) {
-        await run("xdotool", ["windowraise", hit.id], { env });
-        await run("xdotool", ["windowactivate", "--sync", hit.id], { env });
+      // Zdejmij minimalizację i zwinięcie (Openbox/LXQt ignoruje samo wmctrl -ia na oknach HIDDEN).
+      await run("wmctrl", ["-i", "-r", hit.id, "-b", "remove,hidden,shaded"], { env });
+      await run("xdotool", ["windowmap", hit.id], { env });
+      const wm = await run("wmctrl", ["-i", "-a", hit.id], { env });
+      await run("xdotool", ["windowraise", hit.id], { env });
+      const xdo = await run("xdotool", ["windowactivate", "--sync", hit.id], { env });
+      if (wm.ok || xdo.ok) {
         return { ok: true, window: hit };
       }
-      const xdo = await run("xdotool", ["windowactivate", "--sync", hit.id], { env });
-      if (xdo.ok) return { ok: true, window: hit };
-      const raised = await run("xdotool", ["windowraise", hit.id], { env });
       const focused = await run("xdotool", ["windowfocus", "--sync", hit.id], { env });
-      if (focused.ok || raised.ok) return { ok: true, window: hit };
+      if (focused.ok) return { ok: true, window: hit };
       const wmCheck = await run("wmctrl", ["-m"], { env });
       if (!wmCheck.ok) return { ok: false, error: "err:no-window-manager" };
       return { ok: false, error: `err:${xdo.code}` };

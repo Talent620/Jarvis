@@ -11,7 +11,8 @@
  * 100% ES2019 safe (zero lookbehind, zero klas Unicode regex, zero replaceAll, zero at()).
  */
 import { store } from "../store";
-import { speak, stopSpeaking } from "../voice";
+import { desktop } from "../desktop";
+import { cleanForSpeech, speak, speechShape, stopSpeaking } from "../voice";
 import { runRealityFork, type RealityForkDomain, type RealityForkReport } from "./realityForkEngine";
 
 export type BoardroomSpeakerId = "strateg" | "auditor";
@@ -65,6 +66,8 @@ export interface BoardroomDebateSession {
   socraticQuestion: string;
   forkReport: RealityForkReport;
   totalMs: number;
+  aiEnhanced?: boolean;
+  aiModelsUsed?: string[];
 }
 
 export interface BoardroomDebateInput {
@@ -72,8 +75,101 @@ export interface BoardroomDebateInput {
   targetPricePln?: number;
   domain?: RealityForkDomain;
   seed?: number;
+  /** Gdy true, równolegle wywołuje żywe darmowe LLM (przez UnifiedLLMGateway) dla Marka i Zofii z timeoutem 6500 ms i pewnym fallbackiem. */
+  useLiveAi?: boolean;
   /** Opcjonalny generator LLM wzbogacający wypowiedź danej tury (z pewnym fallbackiem lokalnym). */
   aiGenerateTurn?: (speaker: BoardroomSpeakerId, prompt: string) => Promise<string>;
+}
+
+function parseJsonObjectLoose(raw: string): Record<string, string> | null {
+  const txt = String(raw || "").trim();
+  if (!txt) return null;
+  const fenced = txt.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = (fenced ? fenced[1] : txt).trim();
+  const start = candidate.indexOf("{");
+  const end = candidate.lastIndexOf("}");
+  if (start < 0 || end <= start) return null;
+  try {
+    const parsed = JSON.parse(candidate.slice(start, end + 1));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const out: Record<string, string> = {};
+    for (const k of Object.keys(parsed)) {
+      const v = (parsed as Record<string, unknown>)[k];
+      if (typeof v === "string" && v.trim()) out[k] = v.trim();
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+function sanitizeTurnText(val: string | undefined, fallback: string): string {
+  const clean = String(val || "").replace(/[*_`#]+/g, "").replace(/\s+/g, " ").trim();
+  if (clean.length < 18 || clean.length > 460) return fallback;
+  return clean;
+}
+
+async function runLiveBoardroomAi(
+  topic: string,
+  forkReport: RealityForkReport,
+  isEng: boolean,
+): Promise<{ strateg: Record<string, string> | null; auditor: Record<string, string> | null; models: string[] }> {
+  const c = forkReport.crowd;
+  const risks = forkReport.redTeamRisks.slice(0, 2).join(" | ");
+  const statsLine = isEng
+    ? `przeżywalność ${c.survivalPct}% w 1000 próbach tolerancji`
+    : `konwersja ${c.conversionPct}%, optymalna cena ${c.optimalPricePln} zł, projekcja ${c.projectedRevenuePln} zł netto / 1000 klientów`;
+
+  const withTimeout = <T,>(p: Promise<T>, ms: number): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      const tmr = setTimeout(() => reject(new Error("timeout")), ms);
+      p.then(
+        (v) => { clearTimeout(tmr); resolve(v); },
+        (e) => { clearTimeout(tmr); reject(e); },
+      );
+    });
+
+  const { executeWithUnifiedGateway } = await import("../unifiedLlmGateway");
+  const models: string[] = [];
+
+  const strategPrompt = [
+    `Temat Rady Nadzorczej: ${topic}.`,
+    `Dane z symulacji: ${statsLine}. Ryzyka: ${risks || "standardowe"}.`,
+    "Jesteś Marek — błyskotliwy, konkretny Główny Strateg. Napisz 3 bardzo krótkie, naturalne do przeczytania na głos wypowiedzi (po 1-2 zdania, zero markdownu, zero emoji), odwołujące się bezpośrednio do tego konkretnego tematu.",
+    'Zwróć WYŁĄCZNIE JSON: {"t0":"teza otwarcia","t2":"dźwignia lub zabezpieczenie","t4":"konkretny eksperyment 48h"}',
+  ].join("\n");
+
+  const auditorPrompt = [
+    `Temat Rady Nadzorczej: ${topic}.`,
+    `Dane z symulacji: ${statsLine}. Ryzyka: ${risks || "standardowe"}.`,
+    "Jesteś Zofia — bezlitosny Audytor Ryzyka (Czarny Łabędź). Napisz 3 bardzo krótkie, ostre, konkretne kontrargumenty do przeczytania na głos (po 1-2 zdania, zero markdownu, zero emoji) oraz 1 przenikliwe pytanie sokratejskie.",
+    'Zwróć WYŁĄCZNIE JSON: {"t1":"największe ryzyko","t3":"ukryty koszt lub pułapka","t5":"warunkowy werdykt","q":"pytanie sokratejskie"}',
+  ].join("\n");
+
+  const callRole = async (systemRole: string, userPrompt: string): Promise<Record<string, string> | null> => {
+    try {
+      const res = await withTimeout(
+        executeWithUnifiedGateway({
+          system: systemRole,
+          history: [{ role: "user", content: userPrompt }],
+          task: "B_chat",
+          fastAuxiliary: true,
+        }),
+        6500,
+      );
+      if (res.reply?.model) models.push(`${res.reply.via || "ai"}:${res.reply.model}`);
+      return parseJsonObjectLoose(res.reply?.text || "");
+    } catch {
+      return null;
+    }
+  };
+
+  const [strateg, auditor] = await Promise.all([
+    callRole("Jesteś Marek, Strateg w polskiej Radzie Nadzorczej AI. Zwracaj wyłącznie czysty JSON.", strategPrompt),
+    callRole("Jesteś Zofia, Audytor Ryzyka w polskiej Radzie Nadzorczej AI. Zwracaj wyłącznie czysty JSON.", auditorPrompt),
+  ]);
+
+  return { strateg, auditor, models };
 }
 
 function makeTurn(
@@ -193,6 +289,10 @@ export async function runBoardroomDebate(input: BoardroomDebateInput): Promise<B
       ];
 
   const turns = baseTurns.slice();
+  let aiEnhanced = false;
+  const aiModelsUsed: string[] = [];
+  let aiSocratic = "";
+
   if (input.aiGenerateTurn) {
     for (let i = 0; i < Math.min(2, turns.length); i++) {
       try {
@@ -203,16 +303,40 @@ export async function runBoardroomDebate(input: BoardroomDebateInput): Promise<B
         const clean = String(enhanced || "").trim();
         if (clean.length >= 20 && clean.length <= 420) {
           turns[i] = { ...turns[i], text: clean };
+          aiEnhanced = true;
         }
       } catch {
         /* zachowujemy pewną bazę deterministyczną */
       }
     }
+  } else if (input.useLiveAi) {
+    try {
+      const live = await runLiveBoardroomAi(topic, forkReport, isEng);
+      if (live.strateg) {
+        turns[0] = { ...turns[0], text: sanitizeTurnText(live.strateg.t0, turns[0].text) };
+        turns[2] = { ...turns[2], text: sanitizeTurnText(live.strateg.t2, turns[2].text) };
+        turns[4] = { ...turns[4], text: sanitizeTurnText(live.strateg.t4, turns[4].text) };
+        aiEnhanced = true;
+      }
+      if (live.auditor) {
+        turns[1] = { ...turns[1], text: sanitizeTurnText(live.auditor.t1, turns[1].text) };
+        turns[3] = { ...turns[3], text: sanitizeTurnText(live.auditor.t3, turns[3].text) };
+        turns[5] = { ...turns[5], text: sanitizeTurnText(live.auditor.t5, turns[5].text) };
+        if (live.auditor.q) aiSocratic = sanitizeTurnText(live.auditor.q, "");
+        aiEnhanced = true;
+      }
+      for (const m of live.models) {
+        if (aiModelsUsed.indexOf(m) === -1) aiModelsUsed.push(m);
+      }
+    } catch {
+      /* bezpieczny fallback do deterministycznej debaty */
+    }
   }
 
-  const socraticQuestion = isEng
+  const defaultSocratic = isEng
     ? "Zanim podłączysz zasilanie: jaki jest najgorszy realny przypadek zwarcia lub przegrzania, który ten układ musi przeżyć bez uszkodzenia?"
     : `Jedna decyzja na teraz: wolisz wystartować bezpiecznie od ${c.optimalPricePln} zł z prototypem QR dla pierwszych 10 osób, czy najpierw chcesz udowodnić wynik na jednej małej grupie testowej?`;
+  const socraticQuestion = aiSocratic || defaultSocratic;
 
   const finalVerdict = isEng
     ? `Rada warunkowo zatwierdza projekt (przeżywalność ${c.survivalPct}% w 1000 próbach) po dodaniu zabezpieczeń flyback, bezpiecznika i testu ograniczonego prądu.`
@@ -228,12 +352,16 @@ export async function runBoardroomDebate(input: BoardroomDebateInput): Promise<B
     socraticQuestion,
     forkReport,
     totalMs: Math.max(1, Date.now() - t0),
+    aiEnhanced,
+    aiModelsUsed: aiModelsUsed.length > 0 ? aiModelsUsed : undefined,
   };
 }
 
 /**
  * Odtwarza debatę na żywo naprzemiennie prawdziwymi głosami neuronowymi
- * `pl-PL-MarekNeural` i `pl-PL-ZofiaNeural` z natychmiastowym wsparciem AbortSignal (barge-in).
+ * `pl-PL-MarekNeural` i `pl-PL-ZofiaNeural` z:
+ * - Zero-Gap Prefetch Pipeline: podczas mówienia tury `i` w tle syntetyzuje turę `i+1` do RAM cache `/dev/shm`,
+ * - natychmiastowym wsparciem AbortSignal (barge-in).
  */
 export async function playBoardroomDebateAudio(
   session: BoardroomDebateSession,
@@ -241,19 +369,47 @@ export async function playBoardroomDebateAudio(
     onSpeakerChange?: (turn: BoardroomTurn | null) => void;
     signal?: AbortSignal;
     speakImpl?: (text: string, settings: typeof store.settings) => Promise<void>;
+    prefetchImpl?: (payload: { text: string; voice: string; ratePct: number }) => Promise<unknown>;
   } = {},
-): Promise<{ playedTurns: number; aborted: boolean }> {
+): Promise<{ playedTurns: number; aborted: boolean; prefetchedCount: number }> {
   const doSpeak = opts.speakImpl || (async (txt: string, s: typeof store.settings) => {
     await speak(txt, s);
   });
+  const desk = desktop();
+  const doPrefetch =
+    opts.prefetchImpl ||
+    (desk && typeof desk.neuralTtsSynth === "function"
+      ? (p: { text: string; voice: string; ratePct: number }) => desk.neuralTtsSynth!(p)
+      : null);
+
+  let prefetchedCount = 0;
+  const prefetchedIdx = new Set<number>();
+  const ratePct = Math.max(-35, Math.min(45, Math.round(((store.settings.voiceRate || 1) - 1) * 100)));
+
+  const triggerPrefetch = (idx: number): void => {
+    if (!doPrefetch || idx < 0 || idx >= session.turns.length || prefetchedIdx.has(idx)) return;
+    if (opts.signal?.aborted) return;
+    prefetchedIdx.add(idx);
+    const turn = session.turns[idx];
+    const shaped = speechShape(cleanForSpeech(turn.text));
+    if (!shaped) return;
+    prefetchedCount += 1;
+    void Promise.resolve(doPrefetch({ text: shaped, voice: turn.voice, ratePct })).catch(() => {});
+  };
+
   let playedTurns = 0;
+
+  // Wstępnie podgrzej turę 1 jeszcze zanim Marek skończy turę 0.
+  triggerPrefetch(1);
 
   for (let i = 0; i < session.turns.length; i++) {
     if (opts.signal?.aborted) {
       stopSpeaking();
       if (opts.onSpeakerChange) opts.onSpeakerChange(null);
-      return { playedTurns, aborted: true };
+      return { playedTurns, aborted: true, prefetchedCount };
     }
+    // Podgrzej kolejną turę w tle równolegle z odtwarzaniem bieżącej.
+    triggerPrefetch(i + 1);
     const turn = session.turns[i];
     if (opts.onSpeakerChange) opts.onSpeakerChange(turn);
     try {
@@ -269,5 +425,5 @@ export async function playBoardroomDebateAudio(
   }
 
   if (opts.onSpeakerChange) opts.onSpeakerChange(null);
-  return { playedTurns, aborted: Boolean(opts.signal?.aborted) };
+  return { playedTurns, aborted: Boolean(opts.signal?.aborted), prefetchedCount };
 }
