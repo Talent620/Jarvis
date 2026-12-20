@@ -6,12 +6,13 @@
  * - Bogata wiedza polimatyczna (modele mentalne z nauki, psychologii, inżynierii, ekonomii, historii).
  * - Pamięć kontekstu użytkownika (Kompas Życia, aktywne cele, zapamiętane fakty).
  * - Naturalny rytm mówionej polszczyzny + inkrementalny podział strumienia na zdania dla natychmiastowego TTS.
- * - 100% ES2019 / Chrome 79 (Samsung S9) safe (bez lookbehind i bez \p{...}).
+ * - 100% ES2019 / Chrome 79 (Samsung S9) safe (bez lookbehind i bez klas Unicode regex).
  */
 import type { LiveMode, LivePersona } from "./jarvisLiveClient";
 import { buildVoiceEpistemicCue } from "./deepThinking";
 import { buildCompanionKnowledgeSnippet } from "./companionKnowledge";
 import { loadLifeCompass } from "./lifeCompass";
+import { getCachedPcRadarPromptSummary } from "./pcKnowledgeRadar";
 import { store } from "./store";
 
 export interface LivePersonaMeta {
@@ -109,37 +110,117 @@ export const LIVE_CONVERSATION_SPARKS: Record<LivePersona, LiveConversationSpark
   ],
 };
 
+export const EXTRA_GPT_KILLER_SPARKS: LiveConversationSpark[] = [
+  { label: "🖥 Co mam nowego na PC?", prompt: "Sprawdź przez pc_deep_radar co mam zainstalowane na komputerze, jakie nowe programy wykryłeś i jakie projekty leżą na dysku." },
+  { label: "⚡ Pokaz kursora Ghost AR", prompt: "Zrób krótki pokaz kursora po ekranie, żeby pokazać, jak sterujesz myszką." },
+  { label: "🧠 Sparring głęboki (ponad GPT)", prompt: "Przejdź w tryb błyskotliwej rozmowy sokratejskiej: pamiętaj moje cele i projekty, rzuć nieoczywisty temat i zadaj mi mocne pytanie." },
+];
+
 export function getLivePersonaMeta(persona?: string): LivePersonaMeta {
   const key = String(persona || "natural").trim().toLowerCase();
   return LIVE_PERSONA_LIST.find((p) => p.id === key) || LIVE_PERSONA_LIST[0];
 }
 
-function buildCompactUserContext(maxChars = 320): string {
+function buildCompactUserContext(maxChars = 1400): string {
   const bits: string[] = [];
   try {
     const compass = loadLifeCompass();
-    if (compass.northStar?.trim()) bits.push(`Cel główny: ${compass.northStar.trim().slice(0, 90)}`);
-    if (compass.selectedValues?.length) bits.push(`Wartości: ${compass.selectedValues.slice(0, 4).join(", ")}`);
+    if (compass.northStar?.trim()) bits.push(`Cel główny: ${compass.northStar.trim().slice(0, 120)}`);
+    if (compass.selectedValues?.length) bits.push(`Wartości: ${compass.selectedValues.slice(0, 5).join(", ")}`);
   } catch {
     /* ignore */
   }
   try {
     const facts = (store.data.memory || [])
-      .slice(-5)
+      .slice(-16)
       .map((f) => `${String(f.key || "").trim()}: ${String(f.value || "").trim()}`)
       .filter((x) => x.length > 2);
-    if (facts.length) bits.push(`Fakty o użytkowniku: ${facts.join(" | ").slice(0, 160)}`);
+    if (facts.length) bits.push(`Pamięć długoterminowa: ${facts.join(" | ").slice(0, Math.min(540, Math.floor(maxChars * 0.45)))}`);
   } catch {
     /* ignore */
   }
   try {
-    const openTasks = (store.data.tasks || []).filter((t) => !t.done).slice(0, 3).map((t) => t.title);
-    if (openTasks.length) bits.push(`Otwarte zadania: ${openTasks.join(", ").slice(0, 100)}`);
+    const projects = (store.data.projects || []).slice(0, 4).map((p) => p.name).filter(Boolean);
+    if (projects.length) bits.push(`Projekty: ${projects.join(", ").slice(0, 160)}`);
+  } catch {
+    /* ignore */
+  }
+  try {
+    const openTasks = (store.data.tasks || []).filter((t) => !t.done).slice(0, 5).map((t) => t.title);
+    if (openTasks.length) bits.push(`Otwarte zadania: ${openTasks.join(", ").slice(0, 180)}`);
+  } catch {
+    /* ignore */
+  }
+  try {
+    const loops = (store.data.open_loops || []).filter((l) => l.status === "open").slice(0, 3).map((l) => l.topic);
+    if (loops.length) bits.push(`Otwarte wątki: ${loops.join(", ").slice(0, 130)}`);
+  } catch {
+    /* ignore */
+  }
+  try {
+    const notes = (store.data.notes || []).slice(0, 3).map((n) => String(n.text || "").replace(/\s+/g, " ").trim().slice(0, 50)).filter(Boolean);
+    if (notes.length) bits.push(`Ostatnie notatki: ${notes.join(" / ").slice(0, 160)}`);
+  } catch {
+    /* ignore */
+  }
+  try {
+    const lessons = (store.data.user_lessons || []).slice(-4).map((l) => String(l.rule || "").trim()).filter(Boolean);
+    if (lessons.length) bits.push(`Styl rozmówcy: ${lessons.join("; ").slice(0, 180)}`);
+  } catch {
+    /* ignore */
+  }
+  try {
+    const pcSummary = getCachedPcRadarPromptSummary(Math.min(320, Math.floor(maxChars * 0.28)));
+    if (pcSummary) bits.push(`Stan PC: ${pcSummary}`);
   } catch {
     /* ignore */
   }
   const joined = bits.join(" · ");
   return joined.length > maxChars ? `${joined.slice(0, maxChars - 1)}…` : joined;
+}
+
+const LIVE_MEMORY_CAPTURE_RE =
+  /^(?:(?:hej|ok|ej)\s+)?(?:jarvis[,:\s]+)?(?:zapami[ęe]taj(?:\s+[żz]e)?|pracuj[ęe]\s+(?:teraz\s+)?nad|m[óo]j\s+cel\s+to|wol[ęe](?:,\s*)?gdy|zainstalowa[łl]em(?:\s+w[łl]a[śs]nie)?|lubi[ęe]\s+jak)\s+(.{6,260})$/i;
+
+const SECRET_LIKE_RE = /(?:nvapi-|xai-|csk-|mstrl_|AIza|ya29\.|1\/\/|has[łl]o\s*[:=]|password\s*[:=])/i;
+
+/**
+ * Automatycznie wyłapuje wyraźne deklaracje osobiste/projektowe z rozmowy na żywo
+ * i dopisuje je do pamięci długoterminowej (wyzwalając auto-sync na Google Drive).
+ * Zero sekretów, pełna deduplikacja, 100% ES2019 safe.
+ */
+export function autoCaptureLiveMemoryFact(userText: string): boolean {
+  const clean = String(userText || "").replace(/\s+/g, " ").trim();
+  if (clean.length < 14 || clean.length > 320) return false;
+  if (SECRET_LIKE_RE.test(clean)) return false;
+  const match = clean.match(LIVE_MEMORY_CAPTURE_RE);
+  if (!match || !match[1]) return false;
+  const value = clean.replace(/[.!?]+$/, "");
+  let key = "live_fact";
+  if (/pracuj[ęe]\s+(?:teraz\s+)?nad/i.test(clean)) key = "aktywny_projekt";
+  else if (/m[óo]j\s+cel/i.test(clean)) key = "cel_wlasciciela";
+  else if (/wol[ęe]|lubi[ęe]\s+jak/i.test(clean)) key = "preferencja_wlasciciela";
+  else if (/zainstalowa[łl]em/i.test(clean)) key = "nowe_aplikacje_pc";
+  try {
+    const existing = (store.data.memory || []).find(
+      (f) => String(f.value || "").toLowerCase() === value.toLowerCase(),
+    );
+    if (existing) return false;
+    const now = Date.now();
+    store.setData((d) => {
+      d.memory = d.memory || [];
+      d.memory.push({
+        id: `livemem_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        key,
+        value,
+        createdAt: now,
+        updatedAt: now,
+      });
+    });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function depthRuleForMode(mode: LiveMode): string {
@@ -169,7 +250,7 @@ export function buildLiveConversationPrompt(opts: {
 } = {}): string {
   const meta = getLivePersonaMeta(opts.persona);
   const mode: LiveMode = opts.mode || "auto";
-  const userCtx = buildCompactUserContext(opts.compact ? 220 : 380);
+  const userCtx = buildCompactUserContext(opts.compact ? 180 : 1400);
   const wantUnfiltered = typeof opts.unfiltered === "boolean" ? opts.unfiltered : Boolean(store.settings?.unfilteredLocal);
   const epistemicCue = opts.userQuery ? buildVoiceEpistemicCue(opts.userQuery, 200) : "";
   const wantCuriosityHint = Boolean(
@@ -182,7 +263,9 @@ export function buildLiveConversationPrompt(opts: {
     "ZASADY ROZMOWY NA ŻYWO (BEZWZGLĘDNE):",
     "- Mów wyłącznie naturalną, żywą polszczyzną gotową do czytania na głos (TTS). ZERO markdownu, ZERO gwiazdek, ZERO list punktowanych, ZERO czytania linków.",
     "- Zacznij naturalnie od sedna lub krótkiej ludzkiej reakcji w pierwszych 4–6 słowach — ZERO korporacyjnych wstępów („Świetne pytanie!”, „Oczywiście!”, „Jako AI…”).",
-    "- Bądź prawdziwym, błyskotliwym przyjacielem i wszechstronnym ekspertem: wtrącaj ciekawe skojarzenia, pamiętaj o nowych możliwościach (`self_add_capability` do dodawania nowych funkcji na prośbę, `assisted_login` do logowania, `owner_autonomy_control` do zgód, `companion_curiosity_hub` do ciekawostek i zagadek).",
+    opts.compact
+      ? "- Bądź błyskotliwym przyjacielem (`self_add_capability`, `assisted_login`, `companion_curiosity_hub`, `pc_deep_radar`). Zero „Czy w czymś pomóc?” — na końcu rzuć 1 celne pytanie (rozkazy kursora/kart potwierdź krótko)."
+      : "- Bądź prawdziwym, błyskotliwym przyjacielem i wszechstronnym ekspertem: wtrącaj ciekawe skojarzenia, pamiętaj o nowych możliwościach (`self_add_capability` do dodawania nowych funkcji na prośbę, `assisted_login` do logowania, `owner_autonomy_control` do zgód, `companion_curiosity_hub` do ciekawostek i zagadek, `pc_deep_radar` do wiedzy o wszystkich programach i plikach na PC).\nPROTOKÓŁ MISTRZOWSKIEJ ROZMOWY I DOPYTYWANIA (PONAD POZIOM GPT VOICE):\n- ZAKAZ sztampowych zakończeń bota typu „Czy w czymś jeszcze mogę pomóc?” lub „Daj znać, jeśli masz pytania”.\n- W otwartych rozmowach (pomysły, strategia, nauka, technologia, życie, ImPULS): połącz wątek z pamięcią i projektami właściciela, a na końcu zadaj JEDNO celne, nieoczywiste pytanie pogłębiające (wyzwanie sokratejskie, ukryty haczyk albo pomysł na szybki eksperyment).\n- W krótkich rozkazach operacyjnych (kursor, karty przeglądarki, uruchamianie programów, głośność): wykonaj od razu i potwierdź krótko w 2–5 słowach bez zbędnego dopytywania.",
     wantUnfiltered
       ? "- TRYB 18+ BEZ FILTRA: dla dozwolonej fikcji dorosłych i szczerych rozmów 18+ odpowiadaj swobodnie i naturalnie bez moralizowania (twardy zakaz: nieletni, krzywda i wizerunek prawdziwych osób bez zgody)."
       : "",
@@ -203,7 +286,7 @@ const PL_ABBR_RE = /\b(?:np|tzn|itp|itd|m\.in|ok|dr|prof|inż|ul|godz|nr|tys|mln
 /**
  * Inkrementalny podział strumienia tokenów na gotowe do mówienia zdania/frazy.
  * Dzięki temu JARVIS zaczyna mówić 1. frazę (ok. 20–48 znaków z wczesnym cięciem klauzuli),
- * gdy model na GPU/w chmurze nadal generuje resztę! 100% ES2019 safe (brak lookbehind, brak \p{...}).
+ * gdy model na GPU/w chmurze nadal generuje resztę! 100% ES2019 safe (brak lookbehind, brak klas Unicode regex).
  */
 export class LiveSentenceStreamChunker {
   private buffer = "";

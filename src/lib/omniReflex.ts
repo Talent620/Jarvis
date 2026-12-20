@@ -7,7 +7,10 @@
 export type OmniIntent =
   | { kind: "abort" }
   | { kind: "cursor_relative"; dx: number; dy: number; label: string }
+  | { kind: "cursor_absolute"; x: number; y: number; unit: "px" | "pct"; label: string }
   | { kind: "cursor_named"; preset: string; label: string }
+  | { kind: "cursor_showcase" }
+  | { kind: "browser_tab"; action: "next" | "prev" | "new" | "close" | "reopen" | "index"; index?: number; label: string }
   | { kind: "mouse"; action: "click" | "double" | "right" | "middle"; label: string }
   | { kind: "scroll"; direction: "up" | "down" | "left" | "right"; amount: number; label: string }
   | { kind: "windows_list" }
@@ -103,6 +106,55 @@ export function parseOmniVoiceCommand(rawText: string): OmniIntent | null {
   const omniMatch = original.match(/^(?:(?:hej|ok|ej)\s+)?(?:jarvis[,:\s]+)?(?:zrób na komputerze|zrob na komputerze|wykonaj na komputerze|wykonaj na ekranie|napraw na ekranie|autopilot(?:\s+pulpitu)?|omni\s*pilot)[:\s,-]+(.+)$/i);
   if (omniMatch && omniMatch[1].trim().length >= 4) {
     return { kind: "omni_goal", goal: omniMatch[1].trim() };
+  }
+
+  // 1b) Pokaz kursora Ghost AR (efekt WOW)
+  if (/^(?:pokaz kursora|zatancz kursorem|pokaz jak sterujesz myszka|efekt wow kursora|demonstracja kursora)$/.test(f)) {
+    return { kind: "cursor_showcase" };
+  }
+
+  // 1c) Przełączanie kart przeglądarki na żywym X11 (Firefox / Chrome / Chromium / Brave)
+  if (/^(?:nastepna karta|zmien karte|przelacz karte|kolejna karta|karta w prawo|inna karta)$/.test(f)) {
+    return { kind: "browser_tab", action: "next", label: "następna karta" };
+  }
+  if (/^(?:poprzednia karta|cofnij karte|karta w lewo|wroc do poprzedniej karty)$/.test(f)) {
+    return { kind: "browser_tab", action: "prev", label: "poprzednia karta" };
+  }
+  if (/^(?:przywroc karte|otworz zamknieta karte|cofnij zamkniecie karty)$/.test(f)) {
+    return { kind: "browser_tab", action: "reopen", label: "przywróć kartę" };
+  }
+  const tabOrdMap: Record<string, number> = {
+    pierwsza: 1, pierwszą: 1, druga: 2, drugą: 2, trzecia: 3, trzecią: 3,
+    czwarta: 4, czwartą: 4, piata: 5, piątą: 5, szosta: 6, szóstą: 6,
+    siodma: 7, siódmą: 7, osma: 8, ósmą: 8, ostatnia: 9, ostatnią: 9,
+  };
+  const tabOrdMatch = f.match(/^(?:przelacz na |przejdz na |otworz |pokaz )?(pierwsza|druga|trzecia|czwarta|piata|szosta|siodma|osma|ostatnia)\s+kart[ae]$/);
+  if (tabOrdMatch && tabOrdMap[tabOrdMatch[1]]) {
+    const idx = tabOrdMap[tabOrdMatch[1]];
+    return { kind: "browser_tab", action: "index", index: idx, label: `karta #${idx}` };
+  }
+  const tabNumMatch = f.match(/^(?:przelacz na |przejdz na |otworz |pokaz )?karta(?:\s+numer)?\s+([1-9])$/);
+  if (tabNumMatch) {
+    const idx = Number(tabNumMatch[1]);
+    return { kind: "browser_tab", action: "index", index: idx, label: `karta #${idx}` };
+  }
+
+  // 1d) Kursor na dokładne współrzędne X/Y (px lub %)
+  const absPctMatch = original.match(
+    /^(?:(?:hej|ok|ej)\s+)?(?:jarvis[,:\s]+)?(?:przesu[ńn]\s+(?:kursor|myszk[ęe]|wska[źz]nik)|ustaw\s+(?:kursor|myszk[ęe])|kursor|myszk[ęea])\s+(?:na|do)\s+(?:x\s*[:=]?\s*)?(\d{1,3})\s*(?:%|procent)\s*[,; ]?\s*(?:y\s*[:=]?\s*)?(\d{1,3})\s*(?:%|procent)\s*$/i,
+  );
+  if (absPctMatch) {
+    const xPct = Math.max(0, Math.min(100, Number(absPctMatch[1])));
+    const yPct = Math.max(0, Math.min(100, Number(absPctMatch[2])));
+    return { kind: "cursor_absolute", x: xPct, y: yPct, unit: "pct", label: `${xPct}%, ${yPct}%` };
+  }
+  const absPxMatch = original.match(
+    /^(?:(?:hej|ok|ej)\s+)?(?:jarvis[,:\s]+)?(?:przesu[ńn]\s+(?:kursor|myszk[ęe]|wska[źz]nik)|ustaw\s+(?:kursor|myszk[ęe])|kursor|myszk[ęea])\s+(?:na|do)\s+(?:x\s*[:=]?\s*)?(\d{1,4})\s*(?:px)?\s*[,;x× ]?\s*(?:y\s*[:=]?\s*)?(\d{1,4})\s*(?:px)?\s*$/i,
+  );
+  if (absPxMatch) {
+    const xPx = Math.max(0, Math.min(7680, Number(absPxMatch[1])));
+    const yPx = Math.max(0, Math.min(4320, Number(absPxMatch[2])));
+    return { kind: "cursor_absolute", x: xPx, y: yPx, unit: "px", label: `${xPx}, ${yPx} px` };
   }
 
   // 2) WIZYJNE NAMIERZANIE (PRZED ruchem kierunkowym, bo „przesuń kursor na ikonę Firefox" jest bardziej szczegółowe!)

@@ -4,23 +4,21 @@
   "command": "npm run build",
   "available": true,
   "unavailableReason": null,
-  "startedAt": "2026-12-20T07:28:33.216Z",
-  "finishedAt": "2026-12-20T07:30:04.716Z",
-  "durationMs": 91500,
-  "commit": "78eeab4d0c513343a73352371676ac368a96430c",
+  "startedAt": "2026-12-20T08:07:19.908Z",
+  "finishedAt": "2026-12-20T08:08:45.468Z",
+  "durationMs": 85560,
+  "commit": "9ca0b43b110b302661631d99e9be507222429838",
   "branch": "feat/jarvis-sovereign-nexus-v5",
   "worktreeDirty": true,
-  "worktreeFingerprint": "566dd7451c2e4ddf432cff942e7907f135851adefa1a81622e9df7fdfd4bc356",
+  "worktreeFingerprint": "dfb3c6cd3600fcce5166181f0212530db7663b7dbef0dff5d507c75250f5a8d8",
   "exitCode": 0,
   "signal": null,
   "timedOut": false,
   "spawnError": null,
   "summary": {
-    "built": "built in 26.04s"
+    "built": "built in 25.45s"
   },
   "outputTail": [
-    "[plugin:vite:reporter] [plugin vite:reporter] ",
-    "(!) /home/ubuntu/Jarvis-latest/src/lib/tools.ts is dynamically imported by /home/ubuntu/Jarvis-latest/src/lib/capabilityRegistry.ts, /home/ubuntu/Jarvis-latest/src/lib/missionManager.ts, /home/ubuntu/Jarvis-latest/src/lib/operatorExtensions.ts, /home/ubuntu/Jarvis-latest/src/lib/operatorExtensions.ts, /home/ubuntu/Jarvis-latest/src/lib/operatorExtensions.ts, /home/ubuntu/Jarvis-latest/src/lib/providers/anthropic.ts, /home/ubuntu/Jarvis-latest/src/lib/providers/gemini.ts, /home/ubuntu/Jarvis-latest/src/lib/providers/ollama.ts, /home/ubuntu/Jarvis-latest/src/lib/providers/openai.ts but also statically imported by /home/ubuntu/Jarvis-latest/src/App.tsx, /home/ubuntu/Jarvis-latest/src/components/AutonomyOperatorDeck.tsx, /home/ubuntu/Jarvis-latest/src/components/LiveOverlay.tsx, /home/ubuntu/Jarvis-latest/src/lib/bargain.ts, /home/ubuntu/Jarvis-latest/src/lib/brain.ts, /home/ubuntu/Jarvis-latest/src/lib/goalRuntime.ts, /home/ubuntu/Jarvis-latest/src/lib/goalVoiceBridge.ts, /home/ubuntu/Jarvis-latest/src/lib/liveDirectorEngine.ts, /home/ubuntu/Jarvis-latest/src/lib/mcp.ts, /home/ubuntu/Jarvis-latest/src/lib/mcpBridge.ts, /home/ubuntu/Jarvis-latest/src/lib/places.ts, /home/ubuntu/Jarvis-latest/src/lib/systemMcp.ts, /home/ubuntu/Jarvis-latest/src/main.tsx, /home/ubuntu/Jarvis-latest/src/plugins/PluginRegistry.ts, dynamic import will not move module into another chunk.",
     "[plugin:vite:reporter] [plugin vite:reporter] ",
     "(!) /home/ubuntu/Jarvis-latest/src/lib/wakeword.ts is dynamically imported by /home/ubuntu/Jarvis-latest/src/lib/systemActions.ts but also statically imported by /home/ubuntu/Jarvis-latest/src/App.tsx, /home/ubuntu/Jarvis-latest/src/components/Settings.tsx, /home/ubuntu/Jarvis-latest/src/lib/healthCheck.ts, dynamic import will not move module into another chunk.",
     "[plugin:vite:reporter] [plugin vite:reporter] ",
@@ -54,11 +52,13 @@
     "[plugin:vite:reporter] [plugin vite:reporter] ",
     "(!) /home/ubuntu/Jarvis-latest/src/lib/liveModelStatus.ts is dynamically imported by /home/ubuntu/Jarvis-latest/src/lib/autoSetup.ts but also statically imported by /home/ubuntu/Jarvis-latest/src/App.tsx, /home/ubuntu/Jarvis-latest/src/components/LiveOverlay.tsx, /home/ubuntu/Jarvis-latest/src/components/Settings.tsx, dynamic import will not move module into another chunk.",
     "[plugin:vite:reporter] [plugin vite:reporter] ",
+    "(!) /home/ubuntu/Jarvis-latest/src/lib/pcKnowledgeRadar.ts is dynamically imported by /home/ubuntu/Jarvis-latest/src/lib/tools.ts but also statically imported by /home/ubuntu/Jarvis-latest/src/lib/liveConversationIntelligence.ts, /home/ubuntu/Jarvis-latest/src/main.tsx, dynamic import will not move module into another chunk.",
+    "[plugin:vite:reporter] [plugin vite:reporter] ",
     "(!) /home/ubuntu/Jarvis-latest/src/lib/autonomousDriveMemory.ts is dynamically imported by /home/ubuntu/Jarvis-latest/src/App.tsx, /home/ubuntu/Jarvis-latest/src/App.tsx, /home/ubuntu/Jarvis-latest/src/lib/capabilityGateway.ts but also statically imported by /home/ubuntu/Jarvis-latest/src/main.tsx, dynamic import will not move module into another chunk.",
     "(!) Some chunks are larger than 500 kB after minification. Consider:",
     "- Using dynamic import() to code-split the application",
     "- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks",
     "- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit."
   ],
-  "logPath": "project-memory/reports/logs/build-20261220T072833Z.log"
+  "logPath": "project-memory/reports/logs/build-20261220T080719Z.log"
 }

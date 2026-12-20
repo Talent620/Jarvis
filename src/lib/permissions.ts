@@ -134,6 +134,7 @@ export function unlockFullOwnerAutonomy(ttlMs = 12 * 60 * 60_000): {
 const OWNER_LIVE_MIGRATION_KEY = "jarvis.ownerLiveVoiceReady.v1";
 const OWNER_GPU_MANUAL_MIGRATION_KEY = "jarvis.ownerGpuManualPolicy.v1";
 const OWNER_ULTIMATE_PRESET_KEY = "jarvis.ownerUltimateMasterPreset.v7_2026_12_20";
+const OWNER_GEMINI_LIVE_FIRST_KEY = "jarvis.ownerGeminiLiveFirst.v7_2026_12_20";
 const OWNER_YEAR_MS = 365 * 24 * 60 * 60_000;
 
 // Bezpieczne lokalne akcje manipulacji kursorem, oknami i audio na własnym PC właściciela.
@@ -215,12 +216,12 @@ export function ensureOwnerDefaultAutonomy(): void {
         cloudGpuWakePolicy: "manual",
         colabAutoStart: false,
         webSearch: true,
-        // 🗣 Zakładka: Głos (edge-tts pl-PL-MarekNeural + Piper PL offline + Barge-In + szybka odpowiedź)
+        // 🗣 Zakładka: Głos (Gemini Live audio↔audio jako główny silnik + edge-tts pl-PL-MarekNeural / Piper PL offline fallback + Barge-In)
         speak: true,
         voiceSystemPl: true,
         colabTtsVoice: "pl-PL-MarekNeural",
         liveVoiceMode: "auto",
-        liveVoiceEngine: "loop",
+        liveVoiceEngine: "gemini",
         liveVoicePersona: "natural",
         liveVoicePacing: "fast",
         liveVoiceBargeIn: true,
@@ -248,6 +249,10 @@ export function ensureOwnerDefaultAutonomy(): void {
         theme: "default",
       });
       preseedAllOwnerConsents();
+    }
+    if (localStorage.getItem(OWNER_GEMINI_LIVE_FIRST_KEY) !== "1") {
+      localStorage.setItem(OWNER_GEMINI_LIVE_FIRST_KEY, "1");
+      store.setSettings({ liveVoiceEngine: "gemini" });
     }
     // Na każdym kolejnym starcie, dopóki właściciel nie przestawi profilu ręcznie, odświeżaj bezterminową zgodę sesyjną.
     if (store.settings.autonomyProfile === "UNRESTRICTED" && store.settings.requireConsentAlways !== true) {
@@ -575,6 +580,7 @@ const RISK: Record<string, Risk> = {
   assisted_login: "outbound",
   owner_autonomy_control: "outbound",
   companion_curiosity_hub: "read",
+  pc_deep_radar: "read",
 };
 
 /** Czy narzędzie ma JAWNĄ klasyfikację ryzyka (a nie tylko fail-safe outbound)? */

@@ -45,6 +45,7 @@ import {
 } from "../lib/colabConnect";
 import {
   buildLiveConversationPrompt,
+  autoCaptureLiveMemoryFact,
   LIVE_CONVERSATION_SPARKS,
   LIVE_PERSONA_LIST,
 } from "../lib/liveConversationIntelligence";
@@ -921,9 +922,16 @@ export default function LiveOverlay({
         reachedLive.current = false;
         geminiAstTurnRef.current = null;
         geminiUserTurnRef.current = null;
+        const recentChatCtxLines = (Array.isArray(recentMessages) ? recentMessages : [])
+          .filter((m) => (m.role === "user" || m.role === "assistant") && m.text.trim())
+          .slice(-8)
+          .map((m) => `${m.role === "assistant" ? "JARVIS" : "Ty"}: ${m.text.trim().replace(/\s+/g, " ").slice(0, 240)}`);
+        const recentChatBlock = recentChatCtxLines.length
+          ? `\n\nOSTATNI KONTEKST ROZMOWY Z CZATU (kontynuuj naturalnie ten wątek!):\n${recentChatCtxLines.join("\n")}`
+          : "";
         const session = new LiveSession(
           activeGemKey,
-          `${systemPrompt({ mem0Block, voiceMode: true, compactLocal: true })}\n\n${LIVE_VOICE_STYLE}${desktopCapabilitiesHint}${fullAutonomyHint}${popupAcceptHint}\n\n${currentLoopPrompt()}`,
+          `${systemPrompt({ mem0Block, voiceMode: true, compactLocal: true })}\n\n${LIVE_VOICE_STYLE}${desktopCapabilitiesHint}${fullAutonomyHint}${popupAcceptHint}\n\n${currentLoopPrompt()}${recentChatBlock}`,
           (s, d) => {
             if (genRef.current !== myGen) return;
             if (s === "listening") {
@@ -1056,6 +1064,7 @@ export default function LiveOverlay({
               }
               return [...prev.slice(-39), item];
             });
+            try { autoCaptureLiveMemoryFact(nextU.trim()); } catch { /* ignore */ }
           },
           () => {
             if (genRef.current !== myGen) return;
@@ -1208,15 +1217,15 @@ export default function LiveOverlay({
     // Przekaż bieżący transkrypt (lub historię z czatu) przy starcie lub przełączeniu silnika — zero utraty kontekstu!
     const liveTurns: Msg[] = transcriptRef.current
       .filter((t) => (t.role === "user" || t.role === "assistant") && t.text.trim())
-      .slice(-8)
+      .slice(-14)
       .map((t) => ({ role: t.role === "assistant" ? "assistant" : "user", content: t.text.trim() }));
     if (liveTurns.length > 0) {
       loop.seedHistory(liveTurns);
     } else if (Array.isArray(recentMessages) && recentMessages.length > 0) {
       const seed: Msg[] = recentMessages
         .filter((m) => (m.role === "user" || m.role === "assistant") && m.text.trim())
-        .slice(-4)
-        .map((m) => ({ role: m.role, content: m.text.trim().slice(0, 280) }));
+        .slice(-14)
+        .map((m) => ({ role: m.role, content: m.text.trim().slice(0, 700) }));
       if (seed.length > 0) loop.seedHistory(seed);
     }
     loopRef.current = loop;

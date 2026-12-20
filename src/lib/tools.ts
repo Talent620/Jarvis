@@ -5005,6 +5005,45 @@ const tools: Tool[] = [
       return `[${c.category.toUpperCase()}] ${c.title}: ${c.fact} ${c.followUpQuestion}`;
     },
   },
+  {
+    def: {
+      name: "pc_deep_radar",
+      description:
+        "Żywy radar komputera właściciela: skanuje zainstalowane aplikacje (.desktop, Flatpak, Snap, ~/.local/bin, ~/Applications), wykrywa nowo zainstalowane programy, ostatnie pakiety APT, projekty Git i pliki w MojeDane/Pulpit/Dokumenty/Pobrane (bez czytania sekretów .env/.ssh) oraz zapisane profile logowania.",
+      input_schema: obj({
+        query: { type: "string", description: "Opcjonalny filtr nazwy programu lub pliku" },
+        force: { type: "boolean", description: "Czy wymusić świeże przeliczenie baseline (domyślnie false)" },
+      }),
+    },
+    run: async ({ query, force }) => {
+      const { refreshPcKnowledgeRadar, getCachedPcRadarScan } = await import("./pcKnowledgeRadar");
+      const { listLoginProfiles } = await import("./assistedLogin");
+      const scan = (await refreshPcKnowledgeRadar(Boolean(force))) || getCachedPcRadarScan();
+      const logins = listLoginProfiles();
+      if (!scan) {
+        return `Radar aplikacji desktopowych wymaga uruchomienia w wersji Electron (Linux). Zapisane profile logowania (${logins.length}): ${logins.map((l) => `${l.service} [${l.sessionStatus}]`).join(", ")}.`;
+      }
+      const q = String(query || "").toLowerCase().trim();
+      const filteredApps = q
+        ? scan.apps.filter((a) => a.name.toLowerCase().includes(q) || a.englishName.toLowerCase().includes(q) || a.comment.toLowerCase().includes(q))
+        : scan.apps;
+      const lines = [
+        `RADAR PC: ${scan.totalApps} aplikacji zainstalowanych.`,
+        scan.newlyInstalledApps.length > 0
+          ? `NOWO WYKRYTE (${scan.newlyInstalledApps.length}): ${scan.newlyInstalledApps.map((a) => a.name).join(", ")}`
+          : "Nowo zainstalowane od ostatniego skanu: brak zmian.",
+        `APLIKACJE${q ? ` (filtr: ${q})` : ""}: ${filteredApps.slice(0, 28).map((a) => a.name).join(", ")}${filteredApps.length > 28 ? ` (+${filteredApps.length - 28} więcej)` : ""}`,
+        scan.recentPackages.length > 0
+          ? `OSTATNIE PAKIETY APT: ${scan.recentPackages.slice(0, 8).map((p) => `${p.pkg} (${p.at})`).join(", ")}`
+          : "",
+        scan.workspace.gitRepos.length > 0
+          ? `REPOZYTORIA GIT: ${scan.workspace.gitRepos.map((r) => r.name).join(", ")}`
+          : "",
+        `PROFILE LOGOWANIA (${logins.length}): ${logins.map((l) => `${l.service} [${l.sessionStatus}]`).join(", ")}`,
+      ].filter(Boolean);
+      return lines.join("\n");
+    },
+  },
 ];
 
 export function initDynamicCapabilities(): number {

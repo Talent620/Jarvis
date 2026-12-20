@@ -456,6 +456,9 @@ export interface JarvisDesktop {
     snapshot?: Record<string, unknown> | null;
     error?: string;
   }>;
+  pcRadarScan?(payload?: { force?: boolean; emitEvents?: boolean }): Promise<import("./pcKnowledgeRadar").PcRadarScanResult>;
+  pcLaunchSmart?(app: string): Promise<{ ok: boolean; pid?: number | null; message?: string; error?: string; app?: { name: string; exec: string } }>;
+  onNewAppsDetected?(cb: (apps: import("./pcKnowledgeRadar").PcRadarApp[]) => void): () => void;
   onOpenLiveAutonomous?(cb: (payload: { model?: string; provider?: string }) => void): () => void;
   artifactHandoffPublish?(payload: { title?: string; html: string; ttlMs?: number }): Promise<{ ok: boolean; url?: string; token?: string; expiresAt?: number; error?: string }>;
   readColabHeartbeat?(): Promise<{ ok: boolean; payload?: Record<string, unknown> | null; source?: string; error?: string }>;

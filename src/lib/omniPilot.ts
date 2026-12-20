@@ -2000,6 +2000,109 @@ export async function executeOmniVoiceCommand(
       recordReflex(`Kursor: ${intent.label}`, r.ok, text, { tool: "omni_cursor_move", input: { preset: intent.preset } });
       return { handled: true, ok: r.ok, kind: intent.kind, text, spokenText: r.ok ? `Kursor na ${intent.label}.` : r.message };
     }
+    case "cursor_absolute": {
+      const scrW = typeof window !== "undefined" && window.screen?.width ? window.screen.width : 1920;
+      const scrH = typeof window !== "undefined" && window.screen?.height ? window.screen.height : 1080;
+      const tx = intent.unit === "pct" ? Math.round((intent.x / 100) * scrW) : intent.x;
+      const ty = intent.unit === "pct" ? Math.round((intent.y / 100) * scrH) : intent.y;
+      const r = await act.moveCursor({ mode: "absolute", x: tx, y: ty, smooth: true });
+      if (r.ok && store.settings.ghostArEnabled !== false) {
+        try {
+          await act.ghostShow?.({
+            x: tx,
+            y: ty,
+            label: `Kursor → ${intent.label}`,
+            source: "cursor",
+            confidence: 1,
+            plannedAction: "move",
+            approvalStatus: "confirmed",
+            approvalLabel: "🎯 Cel kursora",
+            ttlMs: 2200,
+          });
+        } catch { /* ignore */ }
+      }
+      const text = r.ok ? `⚡ Kursor ustawiony na ${intent.label} (${r.x ?? tx}, ${r.y ?? ty}).` : r.message;
+      recordReflex(`Kursor → ${intent.label}`, r.ok, text, { tool: "omni_cursor_move", input: { x: tx, y: ty, unit: intent.unit } });
+      return { handled: true, ok: r.ok, kind: intent.kind, text, spokenText: r.ok ? `Kursor na ${intent.label}.` : r.message };
+    }
+    case "cursor_showcase": {
+      const scrW = typeof window !== "undefined" && window.screen?.width ? window.screen.width : 1920;
+      const scrH = typeof window !== "undefined" && window.screen?.height ? window.screen.height : 1080;
+      const waypoints = [
+        { x: Math.round(scrW * 0.22), y: Math.round(scrH * 0.25), label: "1/5 Lewy górny" },
+        { x: Math.round(scrW * 0.78), y: Math.round(scrH * 0.25), label: "2/5 Prawy górny" },
+        { x: Math.round(scrW * 0.78), y: Math.round(scrH * 0.75), label: "3/5 Prawy dolny" },
+        { x: Math.round(scrW * 0.22), y: Math.round(scrH * 0.75), label: "4/5 Lewy dolny" },
+        { x: Math.round(scrW * 0.5), y: Math.round(scrH * 0.5), label: "5/5 Centrum Ghost AR" },
+      ];
+      let moved = 0;
+      for (let i = 0; i < waypoints.length; i++) {
+        const wp = waypoints[i];
+        const r = await act.moveCursor({ mode: "absolute", x: wp.x, y: wp.y, smooth: true });
+        if (r.ok) moved += 1;
+        if (store.settings.ghostArEnabled !== false) {
+          try {
+            await act.ghostShow?.({
+              x: wp.x,
+              y: wp.y,
+              label: `JARVIS Ghost AR · ${wp.label}`,
+              source: "cursor",
+              confidence: 1,
+              plannedAction: "move",
+              approvalStatus: "confirmed",
+              approvalLabel: "⚡ Pokaz kursora",
+              ttlMs: 1200,
+            });
+          } catch { /* ignore */ }
+        }
+        await act.sleep(320);
+      }
+      const ok = moved > 0;
+      const text = ok ? `⚡ Pokaz kursora Ghost AR zakończony (${moved}/5 punktów na ekranie).` : "Nie udało się poruszyć kursorem na tym ekranie.";
+      recordReflex("Pokaz kursora Ghost AR", ok, text, { tool: "omni_cursor_move", input: { showcase: true, moved } });
+      return { handled: true, ok, kind: intent.kind, text, spokenText: ok ? "Gotowe — pełna kontrola nad kursorem potwierdzona." : text };
+    }
+    case "browser_tab": {
+      const BROWSER_RE = /firefox|chrome|chromium|brave|vivaldi|opera|microsoft edge/i;
+      let browserTitle = "";
+      let winList: Array<{ id: string; title: string }> = [];
+      try {
+        const wl = await act.listWindows();
+        if (wl?.ok && Array.isArray(wl.windows)) winList = wl.windows;
+      } catch { /* ignore */ }
+      const browserWin = winList.find((w) => BROWSER_RE.test(w.title || ""));
+      if (browserWin) {
+        browserTitle = browserWin.title || "";
+        await act.focusWindow(browserWin.title || "firefox").catch(() => {});
+        await act.sleep(75);
+      }
+      const isFirefox = /firefox/i.test(browserTitle || "firefox");
+      let combo = "ctrl+Tab";
+      if (intent.action === "prev") combo = "ctrl+shift+Tab";
+      else if (intent.action === "new") combo = "ctrl+t";
+      else if (intent.action === "close") combo = "ctrl+w";
+      else if (intent.action === "reopen") combo = "ctrl+shift+t";
+      else if (intent.action === "index") {
+        const idx = Math.max(1, Math.min(9, Number(intent.index || 1)));
+        combo = isFirefox ? `alt+${idx}` : `ctrl+${idx}`;
+      }
+      const r = await act.hotkey(combo);
+      let nextTitle = "";
+      if (r.ok) {
+        await act.sleep(90);
+        try {
+          const wlAfter = await act.listWindows();
+          const bAfter = wlAfter?.windows?.find((w) => BROWSER_RE.test(w.title || ""));
+          if (bAfter?.title) nextTitle = bAfter.title;
+        } catch { /* ignore */ }
+      }
+      const shortTitle = nextTitle ? nextTitle.replace(/\s+[—–-]\s+Mozilla Firefox.*$/i, "").slice(0, 60) : "";
+      const text = r.ok
+        ? `🗂 Wykonano: ${intent.label}${shortTitle ? ` → ${shortTitle}` : ""}.`
+        : r.message;
+      recordReflex(`Karta: ${intent.label}`, r.ok, text, { tool: "browser_tab_switch", input: { action: intent.action, combo, index: intent.index } });
+      return { handled: true, ok: r.ok, kind: intent.kind, text, spokenText: r.ok ? (shortTitle ? `${intent.label}: ${shortTitle}.` : `${intent.label}.`) : r.message };
+    }
     case "mouse": {
       const r = await act.mouseAction({ action: intent.action });
       const text = r.ok ? `⚡ Wykonano: ${intent.label}.` : r.message;
@@ -2040,8 +2143,22 @@ export async function executeOmniVoiceCommand(
           return { handled: true, ok: false, kind: intent.kind, text: msg, spokenText: "Wstrzymano uruchomienie aplikacji." };
         }
       }
-      const msg = await act.launchApp(intent.app);
-      const ok = !msg.startsWith("Nie udało") && !msg.startsWith("Ta akcja");
+      let msg = await act.launchApp(intent.app);
+      let ok = !msg.startsWith("Nie udało") && !msg.startsWith("Ta akcja");
+      // Fallback do żywego radaru aplikacji PC (wykrywa też dopiero co zainstalowane programy!)
+      if (!ok) {
+        try {
+          const { desktop } = await import("./desktop");
+          const d = desktop();
+          if (d?.pcLaunchSmart) {
+            const sr = await d.pcLaunchSmart(intent.app);
+            if (sr?.ok) {
+              ok = true;
+              msg = sr.message || `Uruchomiono ${intent.app}.`;
+            }
+          }
+        } catch { /* ignore */ }
+      }
       recordReflex(`Uruchom: ${intent.app}`, ok, msg, { tool: "omni_launch", input: { app: intent.app } });
       return { handled: true, ok, kind: intent.kind, text: `🚀 ${msg}`, spokenText: msg };
     }

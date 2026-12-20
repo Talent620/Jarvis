@@ -81,11 +81,19 @@ class BrowserOperatorSession {
     this.startingPromise = (async () => {
       const electronApi = await loadPlaywrightElectron();
       const exe = resolveElectronExecutable();
-      this.workDir = fs.mkdtempSync(path.join(os.tmpdir(), "jarvis-browser-op-"));
+      const isVitest = Boolean(process.env.VITEST);
+      this.persistentProfile = !isVitest;
+      const ramBase = isVitest && fs.existsSync("/dev/shm") ? "/dev/shm/jarvis-runtime" : os.tmpdir();
+      if (isVitest && ramBase === "/dev/shm/jarvis-runtime") {
+        fs.mkdirSync(ramBase, { recursive: true, mode: 0o700 });
+      }
+      this.workDir = isVitest
+        ? fs.mkdtempSync(path.join(ramBase, "jarvis-browser-op-"))
+        : path.join(os.homedir(), ".config", "jarvis", "operator-browser-profile");
       const profileDir = path.join(this.workDir, "profile");
       const downloadsDir = path.join(this.workDir, "downloads");
-      fs.mkdirSync(profileDir, { recursive: true });
-      fs.mkdirSync(downloadsDir, { recursive: true });
+      fs.mkdirSync(profileDir, { recursive: true, mode: 0o700 });
+      fs.mkdirSync(downloadsDir, { recursive: true, mode: 0o700 });
 
       const hostScriptPath = path.join(this.workDir, "pw-browser-host.cjs");
 const hostSource = `
@@ -519,6 +527,31 @@ app.on("window-all-closed", (e) => e.preventDefault());
     return { ok: true, step };
   }
 
+  async openLoginWindow(rawUrl) {
+    if (!isAllowedHttpUrl(rawUrl)) {
+      return { ok: false, error: "Dozwolone są wyłącznie bezpieczne adresy http/https." };
+    }
+    const app = await this.ensureStarted();
+    await app.evaluate(async ({ BrowserWindow }, targetUrl) => {
+      const win = new BrowserWindow({
+        width: 1120,
+        height: 760,
+        show: true,
+        title: "JARVIS — Bezpieczne logowanie właściciela (trwała sesja)",
+        webPreferences: {
+          partition: "persist:jarvis-operator",
+          contextIsolation: true,
+          nodeIntegration: false,
+          sandbox: true,
+        },
+      });
+      await win.loadURL(targetUrl);
+      win.focus();
+      return true;
+    }, String(rawUrl));
+    return { ok: true, url: String(rawUrl), persistent: Boolean(this.persistentProfile) };
+  }
+
   async shutdown() {
     if (this.app) {
       await this.app.close().catch(() => {});
@@ -527,7 +560,7 @@ app.on("window-all-closed", (e) => e.preventDefault());
     this.tabs.clear();
     this.diagnostics.clear();
     this.activeTabId = null;
-    if (this.workDir && fs.existsSync(this.workDir)) {
+    if (!this.persistentProfile && this.workDir && fs.existsSync(this.workDir)) {
       fs.rmSync(this.workDir, { recursive: true, force: true });
       this.workDir = null;
     }
@@ -545,6 +578,7 @@ async function handleBrowserOpCommand(payload = {}) {
   const op = getBrowserOperator();
   const action = String(payload.action || "");
   if (action === "openTab") return await op.openTab(payload.url);
+  if (action === "open_login_window" || action === "openLoginWindow") return await op.openLoginWindow(payload.url);
   if (action === "listTabs") return await op.listTabs();
   if (action === "switchTab") return await op.switchTab(payload.tabId);
   if (action === "closeTab") return await op.closeTab(payload.tabId);

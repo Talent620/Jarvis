@@ -1687,6 +1687,39 @@ function registerDesktopControl() {
     if (action === "pull") return await sync.pull();
     return await sync.status();
   });
+
+  // Żywy Radar aplikacji, nowych instalacji i danych PC (tylko odczyt, bez .env / .ssh)
+  const { createPcKnowledgeRadar } = require("./pc-knowledge-radar.cjs");
+  let pcRadarInstance = null;
+  const getPcRadar = () => {
+    if (!pcRadarInstance) {
+      pcRadarInstance = createPcKnowledgeRadar({
+        userDataDir: app.getPath("userData"),
+        onNewApps: (apps) => {
+          try {
+            const wins = BrowserWindow.getAllWindows();
+            for (const w of wins) {
+              if (!w.isDestroyed() && w.webContents) {
+                w.webContents.send("jarvis:new-apps-detected", apps);
+              }
+            }
+          } catch { /* ignore */ }
+        },
+      });
+      if (process.platform === "linux") {
+        pcRadarInstance.startWatcher(45_000);
+      }
+    }
+    return pcRadarInstance;
+  };
+  ipcMain.handle("jarvis:pc-radar-scan", (event, payload = {}) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    return getPcRadar().scan({ silent: !payload.emitEvents, forceSaveBaseline: Boolean(payload.force) });
+  });
+  ipcMain.handle("jarvis:pc-launch-smart", (event, payload = {}) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    return getPcRadar().launchSmart(String(payload && payload.app ? payload.app : ""));
+  });
   ipcMain.handle("jarvis:read-colab-heartbeat", (event) => {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
     const repoRoot = path.resolve(__dirname, "..");

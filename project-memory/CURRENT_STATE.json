@@ -1,15 +1,40 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-20T07:30:20.702Z",
+  "generatedAt": "2026-12-20T08:08:55.890Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "2f91046c9bd1ff172d08c58cf38ef270c0541754",
-    "shortCommit": "2f91046",
+    "commit": "9ca0b43b110b302661631d99e9be507222429838",
+    "shortCommit": "9ca0b43",
     "branch": "feat/jarvis-sovereign-nexus-v5",
-    "dirty": false,
-    "changes": [],
-    "worktreeFingerprint": "e3c8d8e9a3a0ea42c8f98d706e73782747922e965add12c5ead0b5b2e96cf889"
+    "dirty": true,
+    "changes": [
+      "M electron/browser-operator.cjs",
+      " M electron/main.cjs",
+      " M electron/preload.cjs",
+      " M project-memory/CURRENT_STATE.json",
+      " M project-memory/CURRENT_STATE.md",
+      " M project-memory/reports/build.json",
+      " M project-memory/reports/lint.json",
+      " M project-memory/reports/secret-scan.json",
+      " M project-memory/reports/test.json",
+      " M src/components/LiveOverlay.tsx",
+      " M src/generated/knowledge-index.json",
+      " M src/lib/assistedLogin.ts",
+      " M src/lib/desktop.ts",
+      " M src/lib/liveConversationIntelligence.ts",
+      " M src/lib/liveVoice.ts",
+      " M src/lib/omniPilot.ts",
+      " M src/lib/omniReflex.ts",
+      " M src/lib/permissions.ts",
+      " M src/lib/tools.ts",
+      " M src/lib/voiceLoop.ts",
+      " M src/main.tsx",
+      "?? electron/pc-knowledge-radar.cjs",
+      "?? src/lib/pcKnowledgeRadar.ts",
+      "?? tests/jarvis7GeminiLiveRadarAndOmniWow.test.ts"
+    ],
+    "worktreeFingerprint": "dfb3c6cd3600fcce5166181f0212530db7663b7dbef0dff5d507c75250f5a8d8"
   },
   "repository": {
     "status": "OK",
@@ -395,6 +420,7 @@
       "operator_smart_guardian",
       "operator_workbench",
       "owner_autonomy_control",
+      "pc_deep_radar",
       "prediction_ledger_status",
       "predictions",
       "prepare_lead_demo",
@@ -594,6 +620,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "9ca0b43",
+      "date": "2026-12-20T08:30:20+01:00",
+      "subject": "chore(memory): sync project state"
+    },
+    {
       "hash": "2f91046",
       "date": "2026-12-20T08:30:20+01:00",
       "subject": "fix(startup): prevent env hydration race from falling back to quarantined xAI"
@@ -637,65 +668,60 @@
       "hash": "7c5806e",
       "date": "2026-12-17T14:05:49+01:00",
       "subject": "feat(wow): Live Director 5-act showcase, 0ms system commands & QA verification"
-    },
-    {
-      "hash": "f3371b6",
-      "date": "2026-12-17T12:55:15+01:00",
-      "subject": "fix(carbon-qa): stabilny BrowserOperator Playwright, UTF-8/wmctrl-lx w desktop-pilot, strict Action-Bound VoiceConsent oraz frazy PL omniReflex"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-20T07:22:01.298Z",
-      "commit": "78eeab4d0c513343a73352371676ac368a96430c",
-      "logPath": "project-memory/reports/logs/secret-scan-20261220T072158Z.log",
+      "finishedAt": "2026-12-20T08:01:20.380Z",
+      "commit": "9ca0b43b110b302661631d99e9be507222429838",
+      "logPath": "project-memory/reports/logs/secret-scan-20261220T080116Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
-      "status": "STALE",
-      "reason": "raport z commita 78eeab4, HEAD to 2f91046 — kod się różni",
+      "status": "PASS",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-20T07:22:48.634Z",
-      "commit": "78eeab4d0c513343a73352371676ac368a96430c",
-      "logPath": "project-memory/reports/logs/lint-20261220T072201Z.log",
+      "finishedAt": "2026-12-20T08:02:10.502Z",
+      "commit": "9ca0b43b110b302661631d99e9be507222429838",
+      "logPath": "project-memory/reports/logs/lint-20261220T080120Z.log",
       "summary": {
         "problems": "✖ 2 problems (0 errors, 2 warnings)"
       },
-      "status": "STALE",
-      "reason": "raport z commita 78eeab4, HEAD to 2f91046 — kod się różni",
+      "status": "PASS",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-20T07:28:33.162Z",
-      "commit": "78eeab4d0c513343a73352371676ac368a96430c",
-      "logPath": "project-memory/reports/logs/test-20261220T072248Z.log",
+      "finishedAt": "2026-12-20T08:07:19.839Z",
+      "commit": "9ca0b43b110b302661631d99e9be507222429838",
+      "logPath": "project-memory/reports/logs/test-20261220T080210Z.log",
       "summary": {
-        "testFiles": "Test Files  493 passed (493)",
-        "tests": "Tests  4479 passed (4479)"
+        "testFiles": "Test Files  494 passed (494)",
+        "tests": "Tests  4489 passed (4489)"
       },
-      "status": "STALE",
-      "reason": "raport z commita 78eeab4, HEAD to 2f91046 — kod się różni",
+      "status": "PASS",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-20T07:30:04.716Z",
-      "commit": "78eeab4d0c513343a73352371676ac368a96430c",
-      "logPath": "project-memory/reports/logs/build-20261220T072833Z.log",
+      "finishedAt": "2026-12-20T08:08:45.468Z",
+      "commit": "9ca0b43b110b302661631d99e9be507222429838",
+      "logPath": "project-memory/reports/logs/build-20261220T080719Z.log",
       "summary": {
-        "built": "built in 26.04s"
+        "built": "built in 25.45s"
       },
-      "status": "STALE",
-      "reason": "raport z commita 78eeab4, HEAD to 2f91046 — kod się różni",
+      "status": "PASS",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -1051,5 +1077,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "c3347fbe9c63f1625858cacf05c751d881150338195b2d30a30b7088fa7d948a"
+  "integrity": "a1d26b4b3174023570b85b082b75f6da2f974707bf2cfbf2c93a15058522dd5b"
 }

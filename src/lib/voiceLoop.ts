@@ -18,7 +18,7 @@ import { parseBossMeta } from "./boss";
 import { formatForSpokenPolish } from "./soulModes";
 import { recordCorrectionLesson } from "./sleepCompute";
 import { handleVoiceOrChatGoalCommand, shortenForVoice } from "./goalVoiceBridge";
-import { LiveSentenceStreamChunker } from "./liveConversationIntelligence";
+import { LiveSentenceStreamChunker, autoCaptureLiveMemoryFact } from "./liveConversationIntelligence";
 import { buildVoiceEpistemicCue } from "./deepThinking";
 import {
   AcousticBargeInMonitor,
@@ -355,6 +355,7 @@ export class ConversationLoop {
 
     this.onCaption(attachedImage ? `📷🗣 ${text}` : "🗣 " + text);
     this.opts.onTurn?.({ id: userTurnId, role: "user", text, hasVision: Boolean(attachedImage) });
+    try { autoCaptureLiveMemoryFact(text); } catch { /* ignore */ }
 
     // Natychmiastowe sterowanie myszką/kursorem/oknami na Desktopie (< 30 ms, 0 zł, bez blokad zgody w UNRESTRICTED)
     if (isDesktop() && (!liveIntent || liveIntent.type !== "vision_look")) {

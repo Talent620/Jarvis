@@ -177,6 +177,13 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   ramRuntimeInfo: () => ipcRenderer.invoke("jarvis:ram-runtime-info"),
   neuralTtsSynth: (payload) => ipcRenderer.invoke("jarvis:neural-tts-synth", payload || {}),
   gdriveMemorySync: (payload) => ipcRenderer.invoke("jarvis:gdrive-memory-sync", payload || {}),
+  pcRadarScan: (payload) => ipcRenderer.invoke("jarvis:pc-radar-scan", payload || {}),
+  pcLaunchSmart: (app) => ipcRenderer.invoke("jarvis:pc-launch-smart", { app: String(app || "") }),
+  onNewAppsDetected: (cb) => {
+    const h = (_e, apps) => cb(Array.isArray(apps) ? apps : []);
+    ipcRenderer.on("jarvis:new-apps-detected", h);
+    return () => ipcRenderer.removeListener("jarvis:new-apps-detected", h);
+  },
   onOpenLiveAutonomous: (cb) => {
     const h = (_e, payload) => cb(payload || {});
     ipcRenderer.on("jarvis:open-live-autonomous", h);

@@ -324,6 +324,11 @@ export const LIVE_VOICE_DESKTOP_TOOLS: ReadonlySet<string> = new Set([
   "iot_hub",
   "printer_3d",
   "impuls_bi_report",
+  "pc_deep_radar",
+  "assisted_login",
+  "self_add_capability",
+  "owner_autonomy_control",
+  "companion_curiosity_hub",
 ]);
 
 

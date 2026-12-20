@@ -22,6 +22,7 @@ import { hydratePermanentOwnerDefaults } from "./lib/credentialVault";
 import { migrateExistingConfig } from "./lib/autocore/discovery";
 import { verifyActiveBrainLive } from "./lib/readinessGate";
 import { initAutonomousDriveMemorySync } from "./lib/autonomousDriveMemory";
+import { initPcKnowledgeRadar } from "./lib/pcKnowledgeRadar";
 
 // Kompatybilność Chrome 79 / Samsung S9 (ES2019): bezpieczne polyfille dla `replaceAll` (ES2021)
 // oraz `structuredClone` (Chrome 98+, używane wewnętrznie m.in. przez pdfjs-dist).
@@ -60,6 +61,7 @@ installSecretsVault(); // szyfrowanie kluczy w spoczynku (no-op, gdy wyłączone
 ensureOwnerDefaultAutonomy(); // pełna autonomia właściciela UNRESTRICTED + optymalne ustawienia zakładka po zakładce
 recoverInterruptedTasks(); // bezpieczne przełączenie przerwanych zadań z poprzedniej sesji w PAUSED
 initAutonomousDriveMemorySync(); // automatyczny zapis i scalanie pamięci JARVIS-a na Google Drive
+initPcKnowledgeRadar(); // żywy radar programów, nowych instalacji i danych na komputerze
 initPlugins();
 initDynamicCapabilities();
 initSystemMcp();

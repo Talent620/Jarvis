@@ -1,13 +1,13 @@
 {
   "generatedAtNote": "Wygenerowane przez scripts/gen-knowledge.mjs — uruchom 'npm run knowledge' po większych zmianach.",
-  "fileCount": 1076,
+  "fileCount": 1078,
   "byKind": {
     "other": 9,
     "component": 127,
     "hook": 4,
-    "lib": 440,
+    "lib": 441,
     "plugin": 5,
-    "test": 491
+    "test": 492
   },
   "files": [
     {
@@ -2124,7 +2124,7 @@
     {
       "path": "src/components/LiveOverlay.tsx",
       "kind": "component",
-      "loc": 3411,
+      "loc": 3420,
       "exports": [
         "LiveSyncedTurn",
         "isModalOrDedicatedGpuPreferredForLive",
@@ -5442,7 +5442,7 @@
     {
       "path": "src/lib/assistedLogin.ts",
       "kind": "lib",
-      "loc": 241,
+      "loc": 244,
       "exports": [
         "AssistedAuthType",
         "AssistedSessionStatus",
@@ -6194,7 +6194,7 @@
     {
       "path": "src/lib/autoSetup.ts",
       "kind": "lib",
-      "loc": 1286,
+      "loc": 1289,
       "exports": [
         "ReadinessLevel",
         "ReadinessFixId",
@@ -6232,6 +6232,7 @@
         "src/lib/jarvisLiveClient.ts",
         "src/lib/privateMode.ts",
         "src/lib/desktop.ts",
+        "src/lib/credentialVault.ts",
         "src/lib/modalControl.ts",
         "src/lib/selfRepairAgent.ts",
         "src/lib/mic.ts",
@@ -9029,7 +9030,7 @@
     {
       "path": "src/lib/credentialVault.ts",
       "kind": "lib",
-      "loc": 854,
+      "loc": 877,
       "exports": [
         "CredentialStatus",
         "VaultProviderMeta",
@@ -9041,6 +9042,7 @@
         "hydrateCredentialVault",
         "getVaultMetaSnapshot",
         "getCredentialVaultConfig",
+        "isCredentialVaultHydrated",
         "getHydratedEnvKeys",
         "getOrderedPoolKeys",
         "acquireNextKey",
@@ -9073,6 +9075,7 @@
         "src/lib/colabAutoLauncher.ts"
       ],
       "usedBy": [
+        "src/lib/autoSetup.ts",
         "src/lib/autocore/discovery.ts",
         "src/lib/autopilotStatus.ts",
         "src/lib/brain.ts",
@@ -9080,6 +9083,7 @@
         "src/lib/colabZeroTouchDiscovery.ts",
         "src/lib/frontierCascadeRouter.ts",
         "src/lib/integrationsHub.ts",
+        "src/lib/readinessGate.ts",
         "src/lib/systemDoctor.ts",
         "src/lib/unifiedLlmGateway.ts",
         "src/main.tsx",
@@ -9093,7 +9097,7 @@
         "hasTests": true,
         "risk": "wysokie",
         "refactorPriority": "wysoki",
-        "fanIn": 13
+        "fanIn": 15
       }
     },
     {
@@ -9257,7 +9261,7 @@
     {
       "path": "src/lib/desktop.ts",
       "kind": "lib",
-      "loc": 2243,
+      "loc": 2246,
       "exports": [
         "SystemDiagnosticItem",
         "SystemDiagnosticsReport",
@@ -9362,7 +9366,8 @@
       ],
       "summary": "Most do sterowania komputerem (Windows/desktop) wystawiony przez Electron preload. Na Androidzie/web window.jarvisDesktop nie istnieje — funkcje zwracają komunikat.",
       "uses": [
-        "src/lib/desktopExecutionContract.ts"
+        "src/lib/desktopExecutionContract.ts",
+        "src/lib/pcKnowledgeRadar.ts"
       ],
       "usedBy": [
         "src/App.tsx",
@@ -9429,6 +9434,7 @@
         "src/lib/omniSentinel.ts",
         "src/lib/omniVision.ts",
         "src/lib/operatorExtensions.ts",
+        "src/lib/pcKnowledgeRadar.ts",
         "src/lib/providers/electronBridge.ts",
         "src/lib/readinessGate.ts",
         "src/lib/research.ts",
@@ -9453,7 +9459,7 @@
         "hasTests": true,
         "risk": "wysokie",
         "refactorPriority": "pilny",
-        "fanIn": 81
+        "fanIn": 82
       }
     },
     {
@@ -12914,6 +12920,7 @@
         "src/lib/providers/electronBridge.ts",
         "src/lib/providers/gemini.ts",
         "src/lib/providers/openai.ts",
+        "src/lib/readinessGate.ts",
         "src/lib/smartConversation.ts",
         "src/lib/tools.ts",
         "src/lib/transcribe.ts",
@@ -12932,7 +12939,7 @@
         "hasTests": true,
         "risk": "średnie",
         "refactorPriority": "niski",
-        "fanIn": 45
+        "fanIn": 46
       }
     },
     {
@@ -13658,13 +13665,15 @@
     {
       "path": "src/lib/liveConversationIntelligence.ts",
       "kind": "lib",
-      "loc": 302,
+      "loc": 387,
       "exports": [
         "LivePersonaMeta",
         "LIVE_PERSONA_LIST",
         "LiveConversationSpark",
         "LIVE_CONVERSATION_SPARKS",
+        "EXTRA_GPT_KILLER_SPARKS",
         "getLivePersonaMeta",
+        "autoCaptureLiveMemoryFact",
         "buildLiveConversationPrompt",
         "LiveSentenceStreamChunker"
       ],
@@ -13674,6 +13683,7 @@
         "src/lib/deepThinking.ts",
         "src/lib/companionKnowledge.ts",
         "src/lib/lifeCompass.ts",
+        "src/lib/pcKnowledgeRadar.ts",
         "src/lib/store.ts"
       ],
       "usedBy": [
@@ -13682,6 +13692,7 @@
         "src/lib/voiceLoop.ts",
         "tests/colabConnectAndLiveIntelligence.test.ts",
         "tests/hyperLiveModalColab.test.ts",
+        "tests/jarvis7GeminiLiveRadarAndOmniWow.test.ts",
         "tests/liveVoiceMasteryAudit.test.ts",
         "tests/liveVoicePro.test.ts",
         "tests/modalFirstAlwaysReadyBenchmark.test.ts"
@@ -13692,7 +13703,7 @@
         "hasTests": true,
         "risk": "średnie",
         "refactorPriority": "średni",
-        "fanIn": 8
+        "fanIn": 9
       }
     },
     {
@@ -13876,7 +13887,7 @@
     {
       "path": "src/lib/liveVoice.ts",
       "kind": "lib",
-      "loc": 1240,
+      "loc": 1242,
       "exports": [
         "LiveEngine",
         "LiveEnginePreference",
@@ -13915,6 +13926,7 @@
         "tests/camelSecurityRedTeam.test.ts",
         "tests/geminiLiveRealDesktopAutonomy.test.ts",
         "tests/impulsCommandCenter.test.ts",
+        "tests/jarvis7GeminiLiveRadarAndOmniWow.test.ts",
         "tests/jarvis7ToolsCompleteness.test.ts",
         "tests/jarvisDualCortexQwen.test.ts",
         "tests/jarvisV632TotalDesktopControl.test.ts",
@@ -13939,7 +13951,7 @@
         "hasTests": true,
         "risk": "wysokie",
         "refactorPriority": "pilny",
-        "fanIn": 21
+        "fanIn": 22
       }
     },
     {
@@ -16117,7 +16129,7 @@
     {
       "path": "src/lib/omniPilot.ts",
       "kind": "lib",
-      "loc": 2178,
+      "loc": 2295,
       "exports": [
         "OmniPhase",
         "OmniReticle",
@@ -16192,7 +16204,7 @@
     {
       "path": "src/lib/omniReflex.ts",
       "kind": "lib",
-      "loc": 237,
+      "loc": 295,
       "exports": [
         "OmniIntent",
         "foldPolish",
@@ -16205,6 +16217,7 @@
         "src/lib/omniPilot.ts",
         "src/lib/omniSentinel.ts",
         "tests/carbonOperatorRegressions.test.ts",
+        "tests/jarvis7GeminiLiveRadarAndOmniWow.test.ts",
         "tests/omniFrontier.test.ts",
         "tests/omniPilot.test.ts",
         "tests/voicePopupAutoAccept.test.ts"
@@ -16215,7 +16228,7 @@
         "hasTests": true,
         "risk": "średnie",
         "refactorPriority": "niski",
-        "fanIn": 7
+        "fanIn": 8
       }
     },
     {
@@ -16432,6 +16445,40 @@
       }
     },
     {
+      "path": "src/lib/pcKnowledgeRadar.ts",
+      "kind": "lib",
+      "loc": 153,
+      "exports": [
+        "PcRadarApp",
+        "PcRadarScanResult",
+        "getCachedPcRadarScan",
+        "getCachedPcRadarPromptSummary",
+        "refreshPcKnowledgeRadar",
+        "initPcKnowledgeRadar",
+        "resetPcKnowledgeRadarForTests"
+      ],
+      "summary": "JARVIS 7.0 — Żywy Radar Wiedzy o Komputerze, Nowych Instalacji i Danych PC (`pcKnowledgeRadar.ts`). Buforuje synchronicznie skrót aplikacji i projektów użytkownika dla promptu Live/Czatu, nasłuchuje zdarzeń nowo zainstalowanych programów i ",
+      "uses": [
+        "src/lib/desktop.ts",
+        "src/lib/store.ts",
+        "src/lib/toast.ts"
+      ],
+      "usedBy": [
+        "src/lib/desktop.ts",
+        "src/lib/liveConversationIntelligence.ts",
+        "src/lib/tools.ts",
+        "src/main.tsx"
+      ],
+      "quality": {
+        "complexity": "średnia",
+        "criticality": "średni",
+        "hasTests": false,
+        "risk": "niskie",
+        "refactorPriority": "niski",
+        "fanIn": 4
+      }
+    },
+    {
       "path": "src/lib/performanceProfile.ts",
       "kind": "lib",
       "loc": 59,
@@ -16462,7 +16509,7 @@
     {
       "path": "src/lib/permissions.ts",
       "kind": "lib",
-      "loc": 957,
+      "loc": 963,
       "exports": [
         "AutonomyProfile",
         "SupervisorProfile",
@@ -16585,6 +16632,7 @@
         "tests/independentAuditPolymathAndCognition.test.ts",
         "tests/independentAuditResilienceAndCore.test.ts",
         "tests/intelligenceEvals.test.ts",
+        "tests/jarvis7GeminiLiveRadarAndOmniWow.test.ts",
         "tests/jarvis7OwnerAutonomyAndMemory.test.ts",
         "tests/jarvis7ToolsCompleteness.test.ts",
         "tests/jarvis7UltimateArchitecture.test.ts",
@@ -16629,7 +16677,7 @@
         "hasTests": true,
         "risk": "wysokie",
         "refactorPriority": "wysoki",
-        "fanIn": 98
+        "fanIn": 99
       }
     },
     {
@@ -17666,6 +17714,7 @@
         "src/lib/modalControl.ts",
         "src/lib/modelHub.ts",
         "src/lib/prewarm.ts",
+        "src/lib/readinessGate.ts",
         "src/lib/secretsVault.ts",
         "src/lib/selfHeal.ts",
         "src/lib/tools.ts",
@@ -17707,7 +17756,7 @@
         "hasTests": true,
         "risk": "średnie",
         "refactorPriority": "średni",
-        "fanIn": 58
+        "fanIn": 59
       }
     },
     {
@@ -17772,6 +17821,7 @@
         "src/lib/providers/openai.ts",
         "src/lib/providers/registry.ts",
         "src/lib/providers/webllm.ts",
+        "src/lib/readinessGate.ts",
         "src/lib/speculative.ts",
         "src/lib/tools.ts",
         "src/lib/unifiedLlmGateway.ts",
@@ -17795,7 +17845,7 @@
         "hasTests": true,
         "risk": "średnie",
         "refactorPriority": "niski",
-        "fanIn": 57
+        "fanIn": 58
       }
     },
     {
@@ -17933,7 +17983,7 @@
     {
       "path": "src/lib/readinessGate.ts",
       "kind": "lib",
-      "loc": 913,
+      "loc": 939,
       "exports": [
         "ReadinessStage",
         "StepState",
@@ -17964,7 +18014,11 @@
         "src/lib/privateMode.ts",
         "src/lib/desktop.ts",
         "src/lib/http.ts",
-        "src/lib/webllm.ts"
+        "src/lib/webllm.ts",
+        "src/lib/keys.ts",
+        "src/lib/providers/registry.ts",
+        "src/lib/providers/types.ts",
+        "src/lib/credentialVault.ts"
       ],
       "usedBy": [
         "src/App.tsx",
@@ -19565,6 +19619,7 @@
         "src/lib/ollamaPull.ts",
         "src/lib/omniPilot.ts",
         "src/lib/operatorExtensions.ts",
+        "src/lib/pcKnowledgeRadar.ts",
         "src/lib/permissions.ts",
         "src/lib/polymathSkills.ts",
         "src/lib/predictionCycle.ts",
@@ -19670,6 +19725,7 @@
         "tests/independentAuditSecurityAndBackend.test.ts",
         "tests/integrations.test.ts",
         "tests/interfaceMode.test.ts",
+        "tests/jarvis7GeminiLiveRadarAndOmniWow.test.ts",
         "tests/jarvis7OwnerAutonomyAndMemory.test.ts",
         "tests/jarvis7UltimateArchitecture.test.ts",
         "tests/jarvisHyperWisdomAndErrorDoctor.test.ts",
@@ -19760,7 +19816,7 @@
         "hasTests": true,
         "risk": "wysokie",
         "refactorPriority": "wysoki",
-        "fanIn": 329
+        "fanIn": 331
       }
     },
     {
@@ -20186,6 +20242,7 @@
         "src/lib/conversationSession.ts",
         "src/lib/dualCortexClient.ts",
         "src/lib/errorDoctor.ts",
+        "src/lib/pcKnowledgeRadar.ts",
         "src/lib/store.ts",
         "src/lib/voiceLoop.ts",
         "src/main.tsx",
@@ -20198,13 +20255,13 @@
         "hasTests": true,
         "risk": "średnie",
         "refactorPriority": "niski",
-        "fanIn": 71
+        "fanIn": 72
       }
     },
     {
       "path": "src/lib/tools.ts",
       "kind": "lib",
-      "loc": 5232,
+      "loc": 5271,
       "exports": [
         "TurnExecutionScope",
         "createTurnExecutionScope",
@@ -20326,6 +20383,7 @@
         "src/lib/actionOutcome.ts",
         "src/lib/capabilityRegistry.ts",
         "src/lib/operatorExtensions.ts",
+        "src/lib/pcKnowledgeRadar.ts",
         "src/lib/taskCheckpointLedger.ts"
       ],
       "usedBy": [
@@ -21177,7 +21235,7 @@
     {
       "path": "src/lib/voiceLoop.ts",
       "kind": "lib",
-      "loc": 973,
+      "loc": 974,
       "exports": [
         "LoopState",
         "ConversationLoopTurnEvent",
@@ -22033,7 +22091,7 @@
     {
       "path": "src/main.tsx",
       "kind": "other",
-      "loc": 126,
+      "loc": 128,
       "exports": [],
       "summary": "Kompatybilność Chrome 79 / Samsung S9 (ES2019): bezpieczne polyfille dla `replaceAll` (ES2021) oraz `structuredClone` (Chrome 98+, używane wewnętrznie m.in. przez pdfjs-dist).",
       "uses": [
@@ -22054,6 +22112,7 @@
         "src/lib/autocore/discovery.ts",
         "src/lib/readinessGate.ts",
         "src/lib/autonomousDriveMemory.ts",
+        "src/lib/pcKnowledgeRadar.ts",
         "src/components/jarvis-ui/NeuralInterface.tsx",
         "src/lib/liveUpdate.ts"
       ],
@@ -26768,6 +26827,29 @@
       "usedBy": [],
       "quality": {
         "complexity": "niska",
+        "criticality": "niski",
+        "hasTests": true,
+        "risk": "niskie",
+        "refactorPriority": "niski",
+        "fanIn": 0
+      }
+    },
+    {
+      "path": "tests/jarvis7GeminiLiveRadarAndOmniWow.test.ts",
+      "kind": "test",
+      "loc": 201,
+      "exports": [],
+      "summary": "JARVIS 7.0 — Gemini Live First + Mistrzowska Rozmowa + Radar PC + Kursor/Ghost AR/Karty.",
+      "uses": [
+        "src/lib/store.ts",
+        "src/lib/permissions.ts",
+        "src/lib/liveVoice.ts",
+        "src/lib/liveConversationIntelligence.ts",
+        "src/lib/omniReflex.ts"
+      ],
+      "usedBy": [],
+      "quality": {
+        "complexity": "średnia",
         "criticality": "niski",
         "hasTests": true,
         "risk": "niskie",

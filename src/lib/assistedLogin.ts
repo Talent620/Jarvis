@@ -202,7 +202,10 @@ export async function startAssistedLogin(
   saveProfiles(profiles);
 
   if (opts.openInBrowser !== false) {
-    await runDesktopBrowserOp({ action: "openTab", url: valid.normalized }).catch(() => ({ ok: false }));
+    const winRes = await runDesktopBrowserOp({ action: "open_login_window", url: valid.normalized }).catch(() => ({ ok: false }));
+    if (!winRes || !winRes.ok) {
+      await runDesktopBrowserOp({ action: "openTab", url: valid.normalized }).catch(() => ({ ok: false }));
+    }
   }
 
   return {
