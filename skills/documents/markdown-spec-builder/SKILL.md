@@ -1,16 +1,25 @@
-# Generowanie zwięzłych specyfikacji technicznych
+# Budowa specyfikacji technicznej w Markdown
 
-Generowanie zwięzłych specyfikacji technicznych — gotowa procedura ekspercka JARVIS 7.0 (documents).
+> Kategoria: `documents` | ID: `documents/markdown-spec-builder` | Standard: **JARVIS 7.0 Expert Skill**
 
-## Procedura wykonania
-- Zweryfikuj dane wejściowe i stan początkowy.
-- Wykonaj bezpieczną analizę bez zmian destrukcyjnych.
-- Zastosuj odpowiednie obliczenia/reguły domenowe.
-- Zapisz podsumowanie z dowodami (evidence).
+## Cel operacyjny
+Stworzyć zwięzły, jednoznaczny dokument architektury/zadania nadający się bezpośrednio do realizacji przez zespół i agentów.
 
-## Kryterium sukcesu
-Ukończono procedurę Generowanie zwięzłych specyfikacji technicznych z udokumentowanym wynikiem weryfikacji.
+## Procedura krok po kroku
+1. Zdefiniuj cel, zakres (`W zakresie` / `Poza zakresem`) oraz twarde ograniczenia sprzętowe i bezpieczeństwa.
+2. Opisz kontrakty danych i API (struktury JSON/TypeScript, kody błędów, limity czasu i pamięci).
+3. Rozbij wdrożenie na kolejne bramki (`P0 → Pn`) z konkretnymi komendami weryfikacyjnymi.
+4. Dodaj tabelę ryzyk oraz jawne kryteria odbioru (`Definition of Done`) i stany uczciwe (`IMPLEMENTED`, `TESTED`, `PARTIAL`, `SIMULATED`, `BLOCKED`).
+5. Unikaj pustych ogólników — każdy akapit musi nieść mierzalny fakt, kontrakt lub komendę.
 
-## Bezpieczeństwo
-- Poziom ryzyka: `READ`
-- Zero automatycznych operacji finansowych, destrukcyjnych ani na sieci 230 V AC.
+## Kluczowe wzory i parametry graniczne
+Kompletność specyfikacji: każdy wymóg ma parę `(implementacja, test weryfikacyjny)`.
+
+## Komendy / narzędzia
+Walidacja linków lokalnych w repo i przegląd `git diff`.
+
+## Bezpieczeństwo i RiskGuard
+Nie wklejaj rzeczywistych kluczy API, tokenów OAuth ani haseł — używaj wyłącznie nazw zmiennych (`NVIDIA_API_KEYS`).
+
+## Kryteria odbioru (Definition of Done)
+- Specyfikacja czytelna bez dodatkowych wyjaśnień ustnych, z jawnymi bramkami testowymi.

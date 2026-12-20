@@ -1,16 +1,25 @@
-# Minimalny refaktoryzacyjny diff bez regresji
+# Minimalny bezpieczny refaktor (mały diff)
 
-Minimalny refaktoryzacyjny diff bez regresji — gotowa procedura ekspercka JARVIS 7.0 (coding).
+> Kategoria: `coding` | ID: `coding/refactor-diff-minimal` | Standard: **JARVIS 7.0 Expert Skill**
 
-## Procedura wykonania
-- Zweryfikuj dane wejściowe i stan początkowy.
-- Wykonaj bezpieczną analizę bez zmian destrukcyjnych.
-- Zastosuj odpowiednie obliczenia/reguły domenowe.
-- Zapisz podsumowanie z dowodami (evidence).
+## Cel operacyjny
+Uprościć lub naprawić kod przy najmniejszej możliwej liczbie zmienionych linii, bez psucia kontraktów publicznych i sąsiednich modułów.
 
-## Kryterium sukcesu
-Ukończono procedurę Minimalny refaktoryzacyjny diff bez regresji z udokumentowanym wynikiem weryfikacji.
+## Procedura krok po kroku
+1. Przeczytaj pełny kontekst funkcji i jej wywołań (`grep` wszystkich referencji w `src/` i `tests/`).
+2. Zdefiniuj minimalny kontrakt wejście/wyjście i upewnij się, że sygnatury eksportowane pozostają wstecznie kompatybilne.
+3. Wprowadź wyłącznie zmiany bezpośrednio wynikające z zadania — nie przepisuj niezwiązanych fragmentów i komentarzy.
+4. Sprawdź zgodność ES2019 (brak regex lookbehind, `\p{...}`, `.replaceAll(`, `.at(`).
+5. Uruchom celowany test, lint oraz `git diff --stat`, aby potwierdzić czystość i zwięzłość poprawki.
 
-## Bezpieczeństwo
-- Poziom ryzyka: `LOCAL_REVERSIBLE`
-- Zero automatycznych operacji finansowych, destrukcyjnych ani na sieci 230 V AC.
+## Kluczowe wzory i parametry graniczne
+Budżet jakości: wysoki stosunek `(naprawione defekty + pokrycie testem) / liczba zmienionych linii`.
+
+## Komendy / narzędzia
+`git diff --stat && npm run lint`
+
+## Bezpieczeństwo i RiskGuard
+Zakaz wyłączania reguł testowych lub maskowania wyjątków pustymi `catch {}` ukrywającymi realne błędy.
+
+## Kryteria odbioru (Definition of Done)
+- Czysty, czytelny `git diff`, zielony test regresji i 0 błędów `eslint` / `tsc`.

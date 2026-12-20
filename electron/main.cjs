@@ -1549,27 +1549,73 @@ function registerDesktopControl() {
     const rateRaw = Number(payload && payload.ratePct !== undefined ? payload.ratePct : 0);
     const ratePct = Math.max(-35, Math.min(45, Number.isFinite(rateRaw) ? Math.round(rateRaw) : 0));
     const rateArg = `${ratePct >= 0 ? "+" : ""}${ratePct}%`;
+    const nodeCrypto = require("crypto");
     const ramTts = ensureRamRuntimeDir("tts");
+    const cacheDir = ensureRamRuntimeDir("tts-cache").dir;
     ramTts.cleanupOlderThan(5 * 60_000);
-    const id = require("crypto").randomBytes(6).toString("hex");
+
+    // 0) Natychmiastowy cache RAM LRU po SHA-256(voice|rate|text) — 0–5 ms dla powtarzalnych zwrotów
+    const cacheHash = nodeCrypto.createHash("sha256").update(`${voice}|${rateArg}|${text}`).digest("hex").slice(0, 24);
+    const cacheMp3 = path.join(cacheDir, `${cacheHash}.mp3`);
+    const cacheWav = path.join(cacheDir, `${cacheHash}.wav`);
+    try {
+      if (fs.existsSync(cacheMp3)) {
+        const buf = fs.readFileSync(cacheMp3);
+        if (buf.length > 64) {
+          return { ok: true, audioBase64: buf.toString("base64"), mimeType: "audio/mpeg", engine: "Edge Neural PL (RAM cache)", cached: true };
+        }
+      }
+      if (fs.existsSync(cacheWav)) {
+        const buf = fs.readFileSync(cacheWav);
+        if (buf.length > 64) {
+          return { ok: true, audioBase64: buf.toString("base64"), mimeType: "audio/wav", engine: "Piper PL Offline (RAM cache)", cached: true };
+        }
+      }
+    } catch { /* ignore cache read error */ }
+
+    const writeTtsCache = (filePath, buf) => {
+      try {
+        if (buf.length > 260_000 || text.length > 220) return;
+        const files = fs.readdirSync(cacheDir).map((name) => {
+          const p = path.join(cacheDir, name);
+          try { return { p, m: fs.statSync(p).mtimeMs }; } catch { return null; }
+        }).filter(Boolean).sort((a, b) => a.m - b.m);
+        while (files.length >= 80) {
+          const old = files.shift();
+          try { if (old) fs.unlinkSync(old.p); } catch { /* ignore */ }
+        }
+        fs.writeFileSync(filePath, buf, { mode: 0o600 });
+      } catch { /* ignore cache write error */ }
+    };
+
+    const id = nodeCrypto.randomBytes(6).toString("hex");
     const mp3Path = path.join(ramTts.dir, `tts_${id}.mp3`);
     const wavPath = path.join(ramTts.dir, `tts_${id}.wav`);
     const edgeCandidates = [
       path.join(os.homedir(), ".local", "bin", "edge-tts"),
       "edge-tts",
     ];
-    const runBin = (bin, args, timeoutMs = 12000) => new Promise((resolve) => {
+    const runBin = (bin, args, opts = {}) => new Promise((resolve) => {
       const { execFile } = require("child_process");
-      execFile(bin, args, { timeout: timeoutMs }, (err) => resolve(!err));
+      const child = execFile(bin, args, { timeout: opts.timeoutMs || 12000 }, (err) => resolve(!err));
+      if (opts.stdinText !== undefined && child && child.stdin) {
+        try {
+          child.stdin.write(String(opts.stdinText));
+          child.stdin.end();
+        } catch { /* ignore stdin errors */ }
+      }
     });
+
+    // 1) Online: Edge Neural PL (pl-PL-MarekNeural / Zofia)
     for (const edgeBin of edgeCandidates) {
       if (edgeBin.includes(path.sep) && !fs.existsSync(edgeBin)) continue;
-      const ok = await runBin(edgeBin, ["--voice", voice, `--rate=${rateArg}`, "--text", text, "--write-media", mp3Path], 12000);
+      const ok = await runBin(edgeBin, ["--voice", voice, `--rate=${rateArg}`, "--text", text, "--write-media", mp3Path], { timeoutMs: 8000 });
       if (ok && fs.existsSync(mp3Path)) {
         try {
           const buf = fs.readFileSync(mp3Path);
           fs.unlinkSync(mp3Path);
           if (buf.length > 64) {
+            writeTtsCache(cacheMp3, buf);
             return { ok: true, audioBase64: buf.toString("base64"), mimeType: "audio/mpeg", engine: "Edge Neural PL" };
           }
         } catch {
@@ -1578,7 +1624,34 @@ function registerDesktopControl() {
       }
       try { if (fs.existsSync(mp3Path)) fs.unlinkSync(mp3Path); } catch { /* ignore */ }
     }
-    const espeakOk = await runBin("espeak-ng", ["-v", "pl", "-s", "150", "-w", wavPath, text], 8000);
+
+    // 2) Offline #1: Piper PL (pl_PL-darkman-medium — przetestowany bez AVX2, RTF ~0.13)
+    const piperBin = path.join(os.homedir(), ".local", "share", "jarvis", "piper", "piper");
+    const piperModel = path.join(os.homedir(), ".local", "share", "jarvis", "piper", "pl_PL-darkman-medium.onnx");
+    if (fs.existsSync(piperBin) && fs.existsSync(piperModel)) {
+      const lengthScale = Math.max(0.75, Math.min(1.3, 1 - ratePct / 150)).toFixed(2);
+      const piperOk = await runBin(
+        piperBin,
+        ["--model", piperModel, "--length_scale", lengthScale, "--output_file", wavPath],
+        { timeoutMs: 12000, stdinText: text + "\n" },
+      );
+      if (piperOk && fs.existsSync(wavPath)) {
+        try {
+          const buf = fs.readFileSync(wavPath);
+          fs.unlinkSync(wavPath);
+          if (buf.length > 64) {
+            writeTtsCache(cacheWav, buf);
+            return { ok: true, audioBase64: buf.toString("base64"), mimeType: "audio/wav", engine: "Piper PL Offline" };
+          }
+        } catch {
+          try { fs.unlinkSync(wavPath); } catch { /* ignore */ }
+        }
+      }
+      try { if (fs.existsSync(wavPath)) fs.unlinkSync(wavPath); } catch { /* ignore */ }
+    }
+
+    // 3) Offline #2 (ostateczny fallback): eSpeak-NG PL
+    const espeakOk = await runBin("espeak-ng", ["-v", "pl", "-s", "150", "-w", wavPath, text], { timeoutMs: 8000 });
     if (espeakOk && fs.existsSync(wavPath)) {
       try {
         const buf = fs.readFileSync(wavPath);
@@ -1590,7 +1663,29 @@ function registerDesktopControl() {
         try { fs.unlinkSync(wavPath); } catch { /* ignore */ }
       }
     }
-    return { ok: false, error: "Brak dostępnego desktopowego syntezatora Edge Neural / eSpeak-NG." };
+    return { ok: false, error: "Brak dostępnego desktopowego syntezatora Edge Neural / Piper PL / eSpeak-NG." };
+  });
+
+  // Autonomiczna synchronizacja pamięci JARVIS-a na Dysk Google (`JARVIS_Autonomous_Memory_Vault`)
+  const { createGdriveMemorySync } = require("./gdrive-memory-sync.cjs");
+  let gdriveMemorySyncInstance = null;
+  const getGdriveMemorySync = () => {
+    if (!gdriveMemorySyncInstance) {
+      gdriveMemorySyncInstance = createGdriveMemorySync({
+        mainEnvVault: getMainEnvVault(),
+        userDataDir: app.getPath("userData"),
+        sqliteSourcePath: path.join(path.resolve(__dirname, ".."), ".jarvis-live", "memory.sqlite"),
+      });
+    }
+    return gdriveMemorySyncInstance;
+  };
+  ipcMain.handle("jarvis:gdrive-memory-sync", async (event, payload = {}) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    const action = String(payload && payload.action ? payload.action : "status");
+    const sync = getGdriveMemorySync();
+    if (action === "push") return await sync.push(payload.snapshot || {});
+    if (action === "pull") return await sync.pull();
+    return await sync.status();
   });
   ipcMain.handle("jarvis:read-colab-heartbeat", (event) => {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };

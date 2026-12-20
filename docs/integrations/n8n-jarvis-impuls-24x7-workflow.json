@@ -1,0 +1,86 @@
+{
+  "name": "JARVIS 7.0 — ImPULS Akademia 24/7 Monitoring, Lead & Backup Guard",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "impuls-health-report",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "jarvis-webhook-health",
+      "name": "Webhook: Raport Zdrowia z JARVIS",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 260]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "hours", "hoursInterval": 1 }]
+        }
+      },
+      "id": "jarvis-cron-hourly",
+      "name": "Harmonogram 24/7 (co 1 h)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 460]
+    },
+    {
+      "parameters": {
+        "url": "https://impuls-akademia.51.170.224.195.sslip.io",
+        "options": { "timeout": 8000 }
+      },
+      "id": "jarvis-http-impuls-check",
+      "name": "Sprawdź ImPULS Oracle Cloud",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 460]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.ok === false || ($json.statusCode && $json.statusCode >= 400) }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "jarvis-if-alert",
+      "name": "Czy awaria lub błąd HTTP?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [720, 360]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { severity: 'ALERT', service: 'ImPULS Akademia', policy: 'PAUSED / LOCAL_ONLY (AdBot chroniony)', details: $input.first().json, at: new Date().toISOString() } }];"
+      },
+      "id": "jarvis-format-alert",
+      "name": "Formatuj Alert Bezpieczny",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [980, 280]
+    }
+  ],
+  "connections": {
+    "Webhook: Raport Zdrowia z JARVIS": {
+      "main": [[{ "node": "Czy awaria lub błąd HTTP?", "type": "main", "index": 0 }]]
+    },
+    "Harmonogram 24/7 (co 1 h)": {
+      "main": [[{ "node": "Sprawdź ImPULS Oracle Cloud", "type": "main", "index": 0 }]]
+    },
+    "Sprawdź ImPULS Oracle Cloud": {
+      "main": [[{ "node": "Czy awaria lub błąd HTTP?", "type": "main", "index": 0 }]]
+    },
+    "Czy awaria lub błąd HTTP?": {
+      "main": [[{ "node": "Formatuj Alert Bezpieczny", "type": "main", "index": 0 }], []]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "meta": {
+    "note": "Gotowy szablon workflowu n8n dla JARVIS 7.0. Nie zawiera żadnych sekretów; dodaj token powiadomień (Telegram/e-mail) dopiero w prywatnej instancji n8n. AdBot 4.0 pozostaje w polityce PAUSED / LOCAL_ONLY."
+  }
+}

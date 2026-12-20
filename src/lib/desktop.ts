@@ -437,7 +437,25 @@ export interface JarvisDesktop {
   cloudLlmStreamAbort?(streamId: string): Promise<{ ok: boolean }>;
   onCloudLlmStreamEvent?(cb: (ev: { streamId: string; kind: "chunk" | "end" | "error"; text?: string; error?: string }) => void): () => void;
   ramRuntimeInfo?(): Promise<{ ok: boolean; dir?: string; inRam?: boolean; cpu?: { hasAvx2: boolean; hasAvx: boolean; hasSse42: boolean; hasFma: boolean; safeForAvx2Binaries: boolean; recommendation: string } }>;
-  neuralTtsSynth?(payload: { text: string; voice?: string; ratePct?: number }): Promise<{ ok: boolean; audioBase64?: string; mimeType?: string; engine?: string; error?: string }>;
+  neuralTtsSynth?(payload: { text: string; voice?: string; ratePct?: number }): Promise<{ ok: boolean; audioBase64?: string; mimeType?: string; engine?: string; cached?: boolean; error?: string }>;
+  gdriveMemorySync?(payload: { action: "status" | "push" | "pull"; snapshot?: Record<string, unknown> }): Promise<{
+    ok: boolean;
+    connected?: boolean;
+    found?: boolean;
+    folderName?: string;
+    folderId?: string | null;
+    fileId?: string | null;
+    sqliteFileId?: string | null;
+    sqliteSynced?: boolean;
+    lastSyncedAt?: number | null;
+    syncedAt?: number;
+    remoteModifiedTime?: string | null;
+    recordsCount?: number;
+    bytes?: number;
+    redactedChanged?: boolean;
+    snapshot?: Record<string, unknown> | null;
+    error?: string;
+  }>;
   onOpenLiveAutonomous?(cb: (payload: { model?: string; provider?: string }) => void): () => void;
   artifactHandoffPublish?(payload: { title?: string; html: string; ttlMs?: number }): Promise<{ ok: boolean; url?: string; token?: string; expiresAt?: number; error?: string }>;
   readColabHeartbeat?(): Promise<{ ok: boolean; payload?: Record<string, unknown> | null; source?: string; error?: string }>;

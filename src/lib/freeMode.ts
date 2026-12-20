@@ -24,9 +24,9 @@ export function freeOnly<T extends { provider: ProviderId; model?: string }>(ord
 // Rekomendowany darmowy zestaw — kolejność wg jakości/niezawodności dla JARVISA.
 // (Pierwszy z kluczem zadziała jako główny; reszta to automatyczny failover.)
 export const FREE_STACK: { provider: ProviderId; why: string }[] = [
+  { provider: "nvidia", why: "NVIDIA NIM (0 zł) — Bolt-E4B (refleks głosowy), Qwen4-35B (narzędzia/kod), Nemotron-3-Ultra-550B (głębokie myślenie), Super-VL-120B (wizja ekranu)" },
+  { provider: "cohere", why: "Cohere Command-A 03-2025 — niezawodny failover narzędziowy po polsku" },
   { provider: "gemini", why: "Gemini 2.5 Flash — #1 tool-calling, hojny darmowy limit (klucz: aistudio.google.com)" },
   { provider: "groq", why: "Groq (Kimi K2) — mocne rozumowanie, błyskawiczny (klucz: console.groq.com)" },
   { provider: "openrouter", why: "OpenRouter — darmowy DeepSeek V3 / Llama 405B (klucz: openrouter.ai)" },
-  { provider: "cerebras", why: "Cerebras — ~2000 tok/s, darmowy (klucz: cloud.cerebras.ai)" },
-  { provider: "mistral", why: "Mistral — szeroki darmowy tier, wizja (klucz: console.mistral.ai)" },
 ];

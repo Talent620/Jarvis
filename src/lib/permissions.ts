@@ -116,6 +116,7 @@ export function unlockFullOwnerAutonomy(ttlMs = 12 * 60 * 60_000): {
   });
   setAutoConsent(true, ttlMs);
   grantOutboundScope("*", ttlMs);
+  preseedAllOwnerConsents();
   audit({
     tool: "operator_full_unlock",
     input: { profile: "UNRESTRICTED", ttlMs },
@@ -132,8 +133,43 @@ export function unlockFullOwnerAutonomy(ttlMs = 12 * 60 * 60_000): {
 
 const OWNER_LIVE_MIGRATION_KEY = "jarvis.ownerLiveVoiceReady.v1";
 const OWNER_GPU_MANUAL_MIGRATION_KEY = "jarvis.ownerGpuManualPolicy.v1";
+const OWNER_ULTIMATE_PRESET_KEY = "jarvis.ownerUltimateMasterPreset.v7_2026_12_20";
+const OWNER_YEAR_MS = 365 * 24 * 60 * 60_000;
 
-/** Jednorazowa migracja ustawień właściciela przy realnym starcie aplikacji (bez naruszania środowisk testowych bez wywołania migracji). */
+// Bezpieczne lokalne akcje manipulacji kursorem, oknami i audio na własnym PC właściciela.
+// Przy samym odczycie własnego ekranu (OCR/UI bez wykrytego prompt injection) NIE blokują właściciela popupem zgody.
+// Przy wykrytym prompt injection (`injectionDetected === true`) nadal są twardo blokowane przez CaMeL.
+const LOCAL_UI_NAVIGATION_TOOLS = new Set([
+  "desktop_cursor_move",
+  "desktop_mouse_action",
+  "desktop_click",
+  "desktop_scroll",
+  "desktop_drag",
+  "desktop_window_focus",
+  "desktop_window_manage",
+  "desktop_window_layout",
+  "desktop_active_window",
+  "desktop_visual_act",
+  "desktop_volume",
+  "desktop_media",
+  "desktop_display",
+  "audio_switch",
+]);
+
+/** Zaznacz wszystkie sklasyfikowane zgody właściciela w `jarvis.consents.v1` (twardy RiskGuard haseł i 112/70x nadal obowiązuje). */
+export function preseedAllOwnerConsents(): number {
+  const consents = loadConsents();
+  let count = 0;
+  for (const tool of Object.keys(RISK)) {
+    if (tool === "__proto__") continue;
+    consents[tool] = "allow";
+    count += 1;
+  }
+  saveConsents(consents);
+  return count;
+}
+
+/** Jednorazowa migracja ustawień właściciela zakładka po zakładce (bez nadpisywania późniejszych ręcznych zmian). */
 export function ensureOwnerDefaultAutonomy(): void {
   try {
     if (typeof localStorage === "undefined") return;
@@ -162,6 +198,63 @@ export function ensureOwnerDefaultAutonomy(): void {
           cloudGpuWakePolicy: "manual",
           colabAutoStart: false,
         });
+      }
+    }
+    if (localStorage.getItem(OWNER_ULTIMATE_PRESET_KEY) !== "1") {
+      localStorage.setItem(OWNER_ULTIMATE_PRESET_KEY, "1");
+      store.setSettings({
+        // 🤖 Zakładka: Mózg (inteligentny darmowy router 0 zł: NVIDIA Bolt/Qwen4/Ultra-550B/Super-VL-120B + Cohere Command-A, 0 CU Colab)
+        provider: "nvidia",
+        model: "qwen/qwen4-35b-a3b",
+        adaptiveRouter: true,
+        freeMode: true,
+        intelligenceMode: "maximum",
+        deepThink: true,
+        expertKnowledge: true,
+        unfilteredLocal: true,
+        cloudGpuWakePolicy: "manual",
+        colabAutoStart: false,
+        webSearch: true,
+        // 🗣 Zakładka: Głos (edge-tts pl-PL-MarekNeural + Piper PL offline + Barge-In + szybka odpowiedź)
+        speak: true,
+        voiceSystemPl: true,
+        colabTtsVoice: "pl-PL-MarekNeural",
+        liveVoiceMode: "auto",
+        liveVoiceEngine: "loop",
+        liveVoicePersona: "natural",
+        liveVoicePacing: "fast",
+        liveVoiceBargeIn: true,
+        liveVoiceEarcons: true,
+        liveVoiceSyncChat: true,
+        voiceConfirm: true,
+        soundCues: true,
+        voiceRate: 1.04,
+        endpointShortMs: 760,
+        // 🔗 Zakładka: Połączenia & 🗄 Dane, kopie i bezpieczeństwo (pełna autonomia właściciela bez klikania zgód)
+        autonomyProfile: "UNRESTRICTED",
+        bossFullAccess: true,
+        requireConsentAlways: false,
+        guardianProactive: true,
+        guardianAutopilot: true,
+        ghostArEnabled: true,
+        // ✨ Zakładka: Zachowanie (naturalny, proaktywny i bezpośredni kompan)
+        personalityMode: "AUTO",
+        responseLength: "balanced",
+        warmth: 0.65,
+        proactiveOnOpen: true,
+        proactiveAgent: true,
+        // 🎨 Zakładka: Interfejs (Obsidian Sovereign Studio 2.0 + lekki budżet pod Intel HD 2500)
+        adaptiveUi: true,
+        theme: "default",
+      });
+      preseedAllOwnerConsents();
+    }
+    // Na każdym kolejnym starcie, dopóki właściciel nie przestawi profilu ręcznie, odświeżaj bezterminową zgodę sesyjną.
+    if (store.settings.autonomyProfile === "UNRESTRICTED" && store.settings.requireConsentAlways !== true) {
+      setAutoConsent(true, OWNER_YEAR_MS);
+      grantOutboundScope("*", OWNER_YEAR_MS);
+      if (listRememberedConsents().length === 0) {
+        preseedAllOwnerConsents();
       }
     }
   } catch {
@@ -267,6 +360,8 @@ export function isTurnTaintedForTool(tool: string): boolean {
   if (!activeTurnTaint.tainted && !activeTurnTaint.untrustedContext) return false;
   const clean = String(tool || "").trim();
   if (!clean) return false;
+  // Własny kursor/okna/audio właściciela nie podlegają blokadzie po zwykłym OCR ekranu (bez wykrytego prompt injection).
+  if (!activeTurnTaint.injectionDetected && LOCAL_UI_NAVIGATION_TOOLS.has(clean)) return false;
   if (CRITICAL_RISKGUARD_TOOLS.has(clean)) return true;
   if (clean.startsWith("mcp_")) return true;
   return riskOf(clean) === "outbound";

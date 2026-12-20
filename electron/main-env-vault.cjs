@@ -340,6 +340,8 @@ function createMainEnvVault(opts = {}) {
     isKnownSecret,
     scrubLeakedKeys,
     redactText,
+    getLoadedSecrets: () => allLoadedSecrets.slice(),
+    getValues: () => ({ ...lastSafeValues }),
     getRegisteredSecretCount: () => allLoadedSecrets.length,
   };
 }

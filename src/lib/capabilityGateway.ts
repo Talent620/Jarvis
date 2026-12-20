@@ -401,6 +401,47 @@ function registerBuiltins(): void {
     },
   });
 
+  // === JARVIS 7.0 — Mostek 24/7 (n8n Webhook + Home Assistant z Closed-Loop ACK + Google Drive Memory) ===
+  const lazy24x7 = () => import("./automation24x7Bridge");
+  registerAction({
+    id: "automation.n8nTrigger",
+    label: "Wyzwól webhook n8n 24/7",
+    keywords: ["n8n", "webhook", "automatyzacja", "24/7", "oracle"],
+    risk: "EXTERNAL",
+    run: async (input) => (await lazy24x7()).triggerN8nWebhook((input || {}) as { webhookPath: string; payload?: Record<string, unknown> }),
+  });
+  registerAction({
+    id: "automation.impulsHealthWatch",
+    label: "Sprawdź zdrowie ImPULS Akademia 24/7 (Oracle Cloud)",
+    keywords: ["impuls", "health", "oracle", "strona", "monitoring"],
+    risk: "READ",
+    run: async (input) => (await lazy24x7()).checkImpulsHealth24x7((input || {}) as { notifyN8n?: boolean }),
+  });
+  registerAction({
+    id: "iot.homeAssistantStates",
+    label: "Odczytaj stany encji Home Assistant (lub SIMULATED)",
+    keywords: ["home assistant", "iot", "czujniki", "encje", "warsztat"],
+    risk: "READ",
+    run: async (input) => (await lazy24x7()).fetchHomeAssistantStates(String((input as { filterPrefix?: string } | undefined)?.filterPrefix || "")),
+  });
+  registerAction({
+    id: "iot.homeAssistantServiceAck",
+    label: "Steruj Home Assistant z potwierdzeniem Closed-Loop STATE ACK",
+    keywords: ["home assistant", "przekaznik", "wentylator", "ack", "iot"],
+    risk: "EXTERNAL",
+    run: async (input) =>
+      (await lazy24x7()).callHomeAssistantServiceWithAck(
+        (input || {}) as { domain: string; service: string; entityId: string; desiredState: string },
+      ),
+  });
+  registerAction({
+    id: "memory.syncGoogleDrive",
+    label: "Synchronizuj pamięć JARVIS-a na Dysk Google (`JARVIS_Autonomous_Memory_Vault`)",
+    keywords: ["pamiec", "google drive", "sync", "synchronizuj", "vault"],
+    risk: "EXTERNAL",
+    run: async () => (await import("./autonomousDriveMemory")).pushMemoryToGoogleDriveNow("gateway"),
+  });
+
   // === JARVIS 7.0 Power Toolkit (12 gotowych, bezkosztowych narzędzi offline) ===
   const lazyToolkit = () => import("./powerToolkit");
   registerAction({

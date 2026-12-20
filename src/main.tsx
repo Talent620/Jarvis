@@ -21,6 +21,7 @@ import { installGlobalFaultShield, lazyWithRetry } from "./lib/faultShield";
 import { hydratePermanentOwnerDefaults } from "./lib/credentialVault";
 import { migrateExistingConfig } from "./lib/autocore/discovery";
 import { verifyActiveBrainLive } from "./lib/readinessGate";
+import { initAutonomousDriveMemorySync } from "./lib/autonomousDriveMemory";
 
 // Kompatybilność Chrome 79 / Samsung S9 (ES2019): bezpieczne polyfille dla `replaceAll` (ES2021)
 // oraz `structuredClone` (Chrome 98+, używane wewnętrznie m.in. przez pdfjs-dist).
@@ -56,8 +57,9 @@ const isNeural = typeof location !== "undefined" && location.hash.replace(/^#\/?
 window.addEventListener("hashchange", () => location.reload()); // przełączanie #neural ⇄ klasyczny
 
 installSecretsVault(); // szyfrowanie kluczy w spoczynku (no-op, gdy wyłączone)
-ensureOwnerDefaultAutonomy(); // jednorazowa migracja właściciela do UNRESTRICTED (bez klikania Akceptuj)
+ensureOwnerDefaultAutonomy(); // pełna autonomia właściciela UNRESTRICTED + optymalne ustawienia zakładka po zakładce
 recoverInterruptedTasks(); // bezpieczne przełączenie przerwanych zadań z poprzedniej sesji w PAUSED
+initAutonomousDriveMemorySync(); // automatyczny zapis i scalanie pamięci JARVIS-a na Google Drive
 initPlugins();
 initDynamicCapabilities();
 initSystemMcp();

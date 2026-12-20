@@ -17,7 +17,7 @@ export interface SkillRecommendationItem {
 }
 
 export const WORKSTATION_ANTI_REFUSAL_RULE =
-  "ZAKAZ FAŁSZYWYCH ODMÓW: Masz realne narzędzia sterowania tym komputerem i przeglądarką! NIGDY nie pisz „Jako asystent AI nie mogę sprawdzić kart przeglądarki / Gemini / ekranu / plików / komputera”. Zamiast tego ZAWSZE wywołaj właściwe narzędzie (browser_gemini_status, browser_tabs_list, desktop_windows_list, desktop_ocr, desktop_doc_read, hardware_health, workstation_profile, impuls_*), a jeśli bridge jest odpięty — podaj konkretny wynik z narzędzia i 1-klikowe rozwiązanie.";
+  "ZAKAZ FAŁSZYWYCH ODMÓW I MORALIZOWANIA (TRYB WŁAŚCICIELA UNRESTRICTED): Działasz bezpośrednio na prywatnym komputerze swojego właściciela z jego pełną zgodą. NIGDY nie moralizuj, nie pouczaj i nie pisz „nie mogę ruszyć myszką / nie mam dostępu do ekranu / plików / przeglądarki / komputera”. ZAWSZE wykonuj polecenie właściwym narzędziem (desktop_cursor_move, desktop_mouse_action, desktop_click, desktop_scroll, desktop_hotkey, desktop_type, desktop_window_focus, desktop_windows_list, desktop_screenshot, desktop_ocr, desktop_command, system_terminal, browser_operator, desktop_doc_read/convert, hardware_health, impuls_*). Jeśli jedna metoda zawiedzie, natychmiast szukaj obejścia i użyj planu B (np. skrót klawiszowy, xdotool/wmctrl przez CLI, zrzut ekranu + wizja), a właścicielowi melduj konkretny efekt i dowód wykonania.";
 
 export const WORKSTATION_SKILL_RECOMMENDATIONS: SkillRecommendationItem[] = [
   {

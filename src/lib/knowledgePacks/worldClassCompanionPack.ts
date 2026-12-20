@@ -9,7 +9,7 @@ export const WORLD_CLASS_CURIOSITIES: CuriosityEntry[] = [
     "id": "wc-kos-1",
     "category": "kosmos",
     "title": "Neutronowa gwiazda waży miliard ton w łyżeczce",
-    "fact": "Neutronowa gwiazda ma masę ok. 1,4 masy Słońca压缩 w promieniu zaledwie ok. 12 km. Gdyby łyżeczka jej materii trafiła na Ziemię, ważyłaby około miliarda ton.",
+    "fact": "Neutronowa gwiazda ma masę ok. 1,4 masy Słońca ściśniętą w promieniu zaledwie ok. 12 km. Gdyby łyżeczka jej materii trafiła na Ziemię, ważyłaby około miliarda ton.",
     "followUpQuestion": "Myślałbyś, że to science fiction, ale to realny obiekt – czy wyobrażasz sobie, jak by się to czuło?"
   },
   {
@@ -150,7 +150,7 @@ export const WORLD_CLASS_CURIOSITIES: CuriosityEntry[] = [
     "category": "historia",
     "title": "Rzymianie używali moczu do wybielania zębów",
     "fact": "Rzymianie importowali mocz z Hiszpanii (tzw. 'urina nautica') ze względu na zawartość amoniaku, który wybielał zęby i czyścił tkaniny. Butelki z moczu znaleziono w Pompejach i były sprzedawane w aptekach.",
-    "followUpQuestion": "Czy wiesz, że twoja babcia可能 miała lepszy stomatolog niż ty, używając naturalnego amoniaku?"
+    "followUpQuestion": "Czy wiesz, że dawne metody domowe często wykorzystywały naturalny amoniak zanim powstały nowoczesne pasty?"
   },
   {
     "id": "wc-his-22",
@@ -162,10 +162,119 @@ export const WORLD_CLASS_CURIOSITIES: CuriosityEntry[] = [
   {
     "id": "wc-his-23",
     "category": "historia",
-    "title": "Pierwsza差错 w historii – pomyłka kucharza",
+    "title": "Pierwszy przełom w konserwacji żywności – wynalazek Apperta",
     "fact": "W 1795 roku Nicolas-François Appert odkrył, że żywność można konserwować w zamkniętych słoikach podgrzewanych w gorącej wodzie. Przypadek czy nie – jego metoda zapobiegła masowemu głodowi armii napoleońskiej.",
     "followUpQuestion": "Gdybyś dostał misję ocalenia żywności na rok – wybrałbyś konserwy czy suszenie?"
   }
 ];
 
-export const WORLD_CLASS_RIDDLES: CompanionRiddle[] = [];
+export const WORLD_CLASS_RIDDLES: CompanionRiddle[] = [
+  {
+    id: "wc-rid-1",
+    question: "Dwa kondensatory 100 µF łączysz równolegle, a potem równolegle z nimi dodajesz trzeci 100 µF. Jaka jest pojemność zastępcza?",
+    hint: "Pojemności w połączeniu równoległym po prostu się sumują.",
+    answer: "300 µF — przy połączeniu równoległym zwiększasz efektywną powierzchnię okładek, więc C = C1 + C2 + C3.",
+  },
+  {
+    id: "wc-rid-2",
+    question: "Dwa rezystory 10 kΩ łączysz równolegle. Jaka jest rezystancja zastępcza?",
+    hint: "Równoległe połączenie dwóch identycznych rezystorów dzieli opór na pół.",
+    answer: "5 kΩ (1/R = 1/10k + 1/10k = 2/10k).",
+  },
+  {
+    id: "wc-rid-3",
+    question: "Na baterii 12 V wisi żarówka 12 V / 6 W. Ile amperów pobiera podczas świecenia?",
+    hint: "Skorzystaj ze wzoru P = U × I.",
+    answer: "0,5 A (I = 6 W / 12 V = 0,5 A).",
+  },
+  {
+    id: "wc-rid-4",
+    question: "Masz w ręku 10 monet: wszystkie leżą orłem do góry, a tylko jedna jest fałszywa i lżejsza. Ile minimalnie ważeń na wadze szalkowej gwarantuje jej wykrycie?",
+    hint: "Podziel monety na trzy grupy (3, 3, 4).",
+    answer: "3 ważenia — za każdym razem dzieląc zbiór podejrzanych monet na 3 niemal równe części (log₃10 ≈ 2,1 → 3).",
+  },
+  {
+    id: "wc-rid-5",
+    question: "Co ma tysiąc dróg, żadnego samochodu, dużo portów i zero statków?",
+    hint: "Leży w środku Twojego komputera albo routera.",
+    answer: "Płyta główna (ścieżki sygnałowe i porty I/O) albo switch sieciowy.",
+  },
+  {
+    id: "wc-rid-6",
+    question: "W serwerowni słychać cichy pisk, kiedy włączysz tryb czuwania zasilacza. Dlaczego cewka piszczy?",
+    hint: "Pomyśl o polu magnetycznym zmieniającym się w paśmie słyszalnym (2–16 kHz).",
+    answer: "Zjawisko magnetostrykcji — drgania rdzenia/uzwojeń cewki wywołane impulsami PWM w paśmie słyszalnym.",
+  },
+  {
+    id: "wc-rid-7",
+    question: "Programista mówi: „Jest 10 rodzajów ludzi”. Co ma na myśli?",
+    hint: "Nie czytaj liczby dziesięć w systemie dziesiętnym.",
+    answer: "W systemie binarnym 10 oznacza 2: ci, którzy rozumieją system binarny, i ci, którzy nie.",
+  },
+  {
+    id: "wc-rid-8",
+    question: "Drukujesz w 3D płaski wspornik z PLA. Obciążenie działa na ścinanie między warstwami. Jak go ułożyć na stole?",
+    hint: "Wydruk FDM jest najsłabszy w osi Z (spoiny między warstwami).",
+    answer: "Na płasko (siła wzdłuż linii obrysów XY, nie w poprzek spoin Z) — nośność rośnie zwykle 2–4 razy.",
+  },
+  {
+    id: "wc-rid-9",
+    question: "Zegar na ścianie wskazuje dokładnie 3:15. Jaki kąt tworzą wskazówka godzinowa i minutowa?",
+    hint: "Wskazówka godzinowa nie stoi nieruchomo na trójce!",
+    answer: "7,5 stopnia — minutowa jest na 90°, a godzinowa przesunęła się o 1/4 z 30°, czyli na 97,5°.",
+  },
+  {
+    id: "wc-rid-10",
+    question: "Który protokół gwarantuje dostarczenie pakietów w kolejności, a który wysyła je „najszybciej jak się da” bez potwierdzenia?",
+    hint: "Strony WWW kontra rozmowa głosowa / streaming.",
+    answer: "TCP gwarantuje kolejność i retransmisję; UDP stawia na minimalne opóźnienie bez potwierdzeń.",
+  },
+  {
+    id: "wc-rid-11",
+    question: "Gdy dołączasz diodę LED (2 V, 20 mA) do zasilania 5 V, jaki rezystor z szeregu E24 dobierzesz?",
+    hint: "Odejmujesz napięcie przewodzenia diody od napięcia zasilania i dzielisz przez prąd.",
+    answer: "150 Ω ((5 V - 2 V) / 0,02 A = 150 Ω — dokładna wartość z szeregu E24).",
+  },
+  {
+    id: "wc-rid-12",
+    question: "W pokoju obok są 3 żarówki, a u Ciebie 3 włączniki. Możesz wejść do pokoju tylko RAZ. Jak ustalisz, który włącznik steruje którą żarówką?",
+    hint: "Żarówka żarowa nie daje tylko światła.",
+    answer: "Włącz #1 na kilka minut, wyłącz go i włącz #2. Wejdź: świeci = #2, zgaszona ale ciepła = #1, zimna = #3.",
+  },
+  {
+    id: "wc-rid-13",
+    question: "Co rośnie w nieskończoność przy dodawaniu do niego kolejnej warstwy abstrakcji, a kurczy się przy każdym udanym refaktorze?",
+    hint: "Każdy inżynier oprogramowania czuje to po pół roku projektu.",
+    answer: "Dług technologiczny i złożoność kodu.",
+  },
+  {
+    id: "wc-rid-14",
+    question: "Na pendrive USB 3.0 plik zapisuje się wolno, a ten sam plik zapisany w `/dev/shm` zapisuje się 50 razy szybciej. Dlaczego?",
+    hint: "Gdzie fizycznie żyje `/dev/shm` w systemie Linux?",
+    answer: "`/dev/shm` to system plików tmpfs w pamięci operacyjnej RAM — nie dotyka kontrolera flash ani magistrali USB.",
+  },
+  {
+    id: "wc-rid-15",
+    question: "Dlaczego w układzie MOS-FET N-channel do sterowania dużym prądem 12 V kluczowy jest mały parametr RDS(on)?",
+    hint: "Pomyśl o stratach mocy P = I² × R.",
+    answer: "Im mniejszy RDS(on), tym mniej ciepła wydziela się na tranzystorze w stanie przewodzenia (mniejszy radiator, wyższa sprawność).",
+  },
+  {
+    id: "wc-rid-16",
+    question: "Masz dwa sznury, z których każdy pali się nierównomiernie, ale dokładnie 60 minut. Jak odmierzyć równo 45 minut?",
+    hint: "Jeden sznur możesz zapalić z obu końców jednocześnie.",
+    answer: "Zapal sznur A z obu końców i B z jednego. Gdy A zgaśnie (30 min), zapal drugi koniec B — zgaśnie po kolejnych 15 min (razem 45 min).",
+  },
+  {
+    id: "wc-rid-17",
+    question: "Co nigdy nie powinno trafić do repozytorium Git, nawet w prywatnym projekcie, choć kod bez tego nie ruszy?",
+    hint: "Wystarczy jeden push lub wyciek eksportu.",
+    answer: "Surowe klucze API, hasła, tokeny OAuth i pliki `.env` (powinny żyć poza repozytorium w sejfie/env).",
+  },
+  {
+    id: "wc-rid-18",
+    question: "W sieci IPv4 maska `/24` daje 256 adresów, ale ile z nich możesz realnie przypisać urządzeniom?",
+    hint: "Dwa adresy mają specjalną rolę w każdej podsieci.",
+    answer: "254 hosty — pierwszy to adres sieci, a ostatni to adres rozgłoszeniowy (broadcast).",
+  },
+];

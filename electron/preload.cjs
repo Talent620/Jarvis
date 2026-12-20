@@ -176,6 +176,7 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   },
   ramRuntimeInfo: () => ipcRenderer.invoke("jarvis:ram-runtime-info"),
   neuralTtsSynth: (payload) => ipcRenderer.invoke("jarvis:neural-tts-synth", payload || {}),
+  gdriveMemorySync: (payload) => ipcRenderer.invoke("jarvis:gdrive-memory-sync", payload || {}),
   onOpenLiveAutonomous: (cb) => {
     const h = (_e, payload) => cb(payload || {});
     ipcRenderer.on("jarvis:open-live-autonomous", h);

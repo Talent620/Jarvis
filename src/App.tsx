@@ -1451,6 +1451,34 @@ export default function App() {
           });
           openLiveRef.current("full", "live");
           out = "🎙 Połączono z **NVIDIA Nemotron 3 Ultra 550B** + głos neuronowy **Marek PL** i uruchomiono **Rozmowę na Żywo** w trybie pełnej autonomii `UNRESTRICTED`.";
+        } else if (uiAct.type === "memory_sync") {
+          if (uiAct.action === "push") {
+            out = "☁ Synchronizuję pamięć JARVIS-a z Dyskiem Google (`JARVIS_Autonomous_Memory_Vault`)…";
+            void import("./lib/autonomousDriveMemory").then(async ({ pushMemoryToGoogleDriveNow }) => {
+              const res = await pushMemoryToGoogleDriveNow("manual-command");
+              const msg = res.ok
+                ? `✅ **Pamięć zsynchronizowana z Dyskiem Google:** folder \`JARVIS_Autonomous_Memory_Vault\` (\`${res.folderId || "?"}\`), rekordów: **${res.recordsCount ?? 0}**.`
+                : `⚠ **Błąd synchronizacji pamięci:** ${res.message}`;
+              setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, text: msg } : x)));
+            }).catch(() => {});
+          } else {
+            out = "☁ Sprawdzam status pamięci lokalnej i na Dysku Google…";
+            void import("./lib/autonomousDriveMemory").then(async ({ refreshDriveMemoryStatus }) => {
+              const st = await refreshDriveMemoryStatus();
+              const when = st.lastSyncedAt ? new Date(st.lastSyncedAt).toLocaleString("pl-PL") : "jeszcze brak zapisu";
+              const msg = st.folderId
+                ? `☁ **Pamięć Google Drive (\`${st.folderName}\`):** status **${st.status}**, folder ID: \`${st.folderId}\`, plik JSON: \`${st.fileId || "tworzenie..."}\`, ostatni zapis: **${when}**, rekordów: **${st.recordsCount}**.`
+                : `⚠ **Pamięć Google Drive:** ${st.lastError || "oczekuje na pierwsze połączenie desktopowe."}`;
+              setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, text: msg } : x)));
+            }).catch(() => {});
+          }
+        } else if (uiAct.type === "power_toolkit_list") {
+          void import("./lib/powerToolkit").then(({ POWER_TOOLKIT_CATALOG }) => {
+            const lines = POWER_TOOLKIT_CATALOG.map((item) => `- **${item.name}** (\`${item.id}\`, dział: *${item.domain}*)`);
+            const msg = `🧰 **Inżynierski Power Toolkit (${POWER_TOOLKIT_CATALOG.length} narzędzi lokalnych, 0 ms):**\n${lines.join("\n")}`;
+            setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, text: msg } : x)));
+          }).catch(() => {});
+          out = "🧰 Ładuję katalog narzędzi inżynierskich…";
         } else if (uiAct.type === "colab_auto") {
           if (uiAct.action === "status") {
             const st = getColabStatus();

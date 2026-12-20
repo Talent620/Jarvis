@@ -1256,7 +1256,10 @@ async function askJarvisUnguarded(
   // Pamięć długoterminowa (Mem0): namespace wg aktywnego projektu. Graceful: błąd → pusty blok.
   const memNamespace = resolveNamespace(store.settings.activeProjectId);
   // Głębokie myślenie (opt-in): wewnętrzna analiza złożonych pytań — ZAWSZE przez bramkę budżetu i zdrowia AutoCore.
-  const deepModel = TASK_MODELS[resolved.provider]?.complex || resolved.model;
+  const deepModel =
+    resolved.provider === "nvidia"
+      ? "nvidia/nemotron-3-ultra-550b-a55b"
+      : TASK_MODELS[resolved.provider]?.complex || resolved.model;
   const deepThinkWanted =
     !opts?.voiceMode &&
     store.settings.deepThink &&
@@ -1369,6 +1372,10 @@ async function askJarvisUnguarded(
 
   // Router dobiera dostawcę+model do zadania (prostota/złożoność/obraz) + fallback.
   let order = routeOrder(trimmed);
+  const wantUltraReasoning =
+    !opts?.voiceMode &&
+    !lastUser?.image &&
+    (cognition.reasoningProfile === "high" || needsDeepThink(lastUserContent));
   if (opts?.voiceMode && cognition.reasoningProfile !== "high" && !lastUser?.image) {
     order = order.flatMap((entry) => {
       if (entry.provider === "gemini" && entry.model === "gemini-2.5-flash") {
@@ -1380,11 +1387,37 @@ async function askJarvisUnguarded(
       if (entry.provider === "nvidia" && entry.model === "qwen/qwen4-35b-a3b") {
         return [
           { provider: "nvidia" as ProviderId, model: "nvidia/nemotron-3.5-bolt-e4b" },
+          { provider: "nvidia" as ProviderId, model: "nvidia/nemotron-3.5-lightning-30b-a3b" },
           entry,
         ];
       }
       return [entry];
     });
+  } else if (wantUltraReasoning) {
+    order = order.flatMap((entry) => {
+      if (entry.provider === "nvidia" && entry.model !== "nvidia/nemotron-3-ultra-550b-a55b") {
+        return [
+          { provider: "nvidia" as ProviderId, model: "nvidia/nemotron-3-ultra-550b-a55b" },
+          entry,
+        ];
+      }
+      return [entry];
+    });
+  }
+  // Inteligentny darmowy failover 0 zł: przy obecności NVIDIA zadbaj, by Cohere Command-A był zaraz za nią.
+  if (
+    !lastUser?.image &&
+    order.some((o) => o.provider === "nvidia") &&
+    !order.some((o) => o.provider === "cohere") &&
+    orderedKeys("cohere").length > 0
+  ) {
+    const nvLastIdx = order.reduce((acc, item, idx) => (item.provider === "nvidia" ? idx : acc), -1);
+    const insertAt = nvLastIdx >= 0 ? nvLastIdx + 1 : order.length;
+    order = [
+      ...order.slice(0, insertAt),
+      { provider: "cohere" as ProviderId, model: "command-a-03-2025" },
+      ...order.slice(insertAt),
+    ];
   }
   // Auto-router Szefa: jeśli wskazano najmocniejszy zmierzony mózg i ma klucz — na CZOŁO
   // łańcucha (reszta zostaje jako failover). Tak Szef zawsze rusza najlepszym dostępnym.

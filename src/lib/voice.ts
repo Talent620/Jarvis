@@ -358,30 +358,28 @@ function playUrlEnded(url: string, fx?: boolean, signal?: AbortSignal, maxFallba
     audio.onended = () => finish(true);
     audio.onerror = () => finish(false);
     try {
-      if (fx) {
-        levelCtx = getSharedAudioContext() || levelCtx || new (window.AudioContext || (window as any).webkitAudioContext)();
-        const ctx = levelCtx;
-        if (ctx.state === "suspended") void ctx.resume().catch(() => {});
-        if (ctx.state === "running") {
-          srcNode = ctx.createMediaElementSource(audio);
-          const head: AudioNode = kapitanFxChain(ctx, srcNode);
-          fxOut = head;
-          const analyser = ctx.createAnalyser();
-          analyserNode = analyser;
-          analyser.fftSize = 256;
-          head.connect(ctx.destination);
-          head.connect(analyser);
-          const data = new Uint8Array(analyser.frequencyBinCount);
-          const tick = () => {
-            if (done) return;
-            analyser.getByteTimeDomainData(data);
-            let sum = 0;
-            for (const v of data) { const c = (v - 128) / 128; sum += c * c; }
-            setLevel(Math.min(1, Math.sqrt(sum / data.length) * 3));
-            levelRaf = requestAnimationFrame(tick);
-          };
-          tick();
-        }
+      levelCtx = getSharedAudioContext() || levelCtx || new (window.AudioContext || (window as any).webkitAudioContext)();
+      const ctx = levelCtx;
+      if (ctx.state === "suspended") void ctx.resume().catch(() => {});
+      if (ctx.state === "running") {
+        srcNode = ctx.createMediaElementSource(audio);
+        const head: AudioNode = fx ? kapitanFxChain(ctx, srcNode) : srcNode;
+        fxOut = head;
+        const analyser = ctx.createAnalyser();
+        analyserNode = analyser;
+        analyser.fftSize = 256;
+        head.connect(ctx.destination);
+        head.connect(analyser);
+        const data = new Uint8Array(analyser.frequencyBinCount);
+        const tick = () => {
+          if (done) return;
+          analyser.getByteTimeDomainData(data);
+          let sum = 0;
+          for (const v of data) { const c = (v - 128) / 128; sum += c * c; }
+          setLevel(Math.min(1, Math.sqrt(sum / data.length) * 3.2));
+          levelRaf = requestAnimationFrame(tick);
+        };
+        tick();
       }
       if (!srcNode && typeof requestAnimationFrame === "function") {
         let envPhase = 0.5;

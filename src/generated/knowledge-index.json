@@ -1,19 +1,19 @@
 {
   "generatedAtNote": "Wygenerowane przez scripts/gen-knowledge.mjs — uruchom 'npm run knowledge' po większych zmianach.",
-  "fileCount": 1073,
+  "fileCount": 1076,
   "byKind": {
     "other": 9,
     "component": 127,
     "hook": 4,
-    "lib": 438,
+    "lib": 440,
     "plugin": 5,
-    "test": 490
+    "test": 491
   },
   "files": [
     {
       "path": "src/App.tsx",
       "kind": "other",
-      "loc": 5254,
+      "loc": 5282,
       "exports": [
         "default"
       ],
@@ -217,6 +217,8 @@
         "src/components/OmniPilotHud.tsx",
         "src/components/UnlockKeys.tsx",
         "src/lib/ubuntuQrPair.ts",
+        "src/lib/autonomousDriveMemory.ts",
+        "src/lib/powerToolkit.ts",
         "src/lib/omniPilot.ts",
         "src/lib/foveatedPerception.ts",
         "src/lib/prospect.ts",
@@ -5923,6 +5925,69 @@
       }
     },
     {
+      "path": "src/lib/automation24x7Bridge.ts",
+      "kind": "lib",
+      "loc": 306,
+      "exports": [
+        "N8nTriggerResult",
+        "HomeAssistantEntityState",
+        "HomeAssistantAckResult",
+        "triggerN8nWebhook",
+        "checkImpulsHealth24x7",
+        "fetchHomeAssistantStates",
+        "callHomeAssistantServiceWithAck"
+      ],
+      "summary": "JARVIS 7.0 — Mostek Automatyzacji 24/7 (n8n Webhook + Home Assistant REST/MCP z Closed-Loop STATE ACK). Przeznaczony m.in. do stałej współpracy z serwerem Oracle Cloud (`51.170.224.195` / ImPULS Akademia) oraz lokalnym Home Assistantem. Prz",
+      "uses": [
+        "src/lib/store.ts"
+      ],
+      "usedBy": [
+        "src/lib/capabilityGateway.ts",
+        "tests/jarvis7OwnerAutonomyAndMemory.test.ts"
+      ],
+      "quality": {
+        "complexity": "średnia",
+        "criticality": "średni",
+        "hasTests": true,
+        "risk": "niskie",
+        "refactorPriority": "średni",
+        "fanIn": 2
+      }
+    },
+    {
+      "path": "src/lib/autonomousDriveMemory.ts",
+      "kind": "lib",
+      "loc": 346,
+      "exports": [
+        "DriveMemorySyncState",
+        "getDriveMemorySyncState",
+        "subscribeDriveMemorySync",
+        "refreshDriveMemoryStatus",
+        "pushMemoryToGoogleDriveNow",
+        "pullAndMergeMemoryFromGoogleDrive",
+        "initAutonomousDriveMemorySync",
+        "resetDriveMemorySyncForTests"
+      ],
+      "summary": "JARVIS 7.0 — Autonomiczny Mostek Pamięci na Google Drive (`JARVIS_Autonomous_Memory_Vault`). Utrzymuje dwukierunkową, bezstratną synchronizację pamięci długoterminowej, notatek, zadań, projektów, dziennika, lekcji użytkownika oraz otwartych",
+      "uses": [
+        "src/lib/desktop.ts",
+        "src/lib/store.ts"
+      ],
+      "usedBy": [
+        "src/App.tsx",
+        "src/lib/capabilityGateway.ts",
+        "src/main.tsx"
+      ],
+      "quality": {
+        "complexity": "średnia",
+        "criticality": "średni",
+        "hasTests": false,
+        "risk": "niskie",
+        "refactorPriority": "średni",
+        "fanIn": 3
+      }
+    },
+    {
       "path": "src/lib/autonomousSupervisor.ts",
       "kind": "lib",
       "loc": 938,
@@ -6585,7 +6650,7 @@
     {
       "path": "src/lib/brain.ts",
       "kind": "lib",
-      "loc": 2226,
+      "loc": 2259,
       "exports": [
         "compactHistoryForOverflow",
         "computePrimaryProvider",
@@ -7284,7 +7349,7 @@
     {
       "path": "src/lib/capabilityGateway.ts",
       "kind": "lib",
-      "loc": 505,
+      "loc": 546,
       "exports": [
         "GatewayRiskLevel",
         "ActionOrigin",
@@ -7312,6 +7377,8 @@
         "src/lib/workspaceState.ts",
         "src/lib/desktop.ts",
         "src/lib/omni/showcaseEngine.ts",
+        "src/lib/automation24x7Bridge.ts",
+        "src/lib/autonomousDriveMemory.ts",
         "src/lib/powerToolkit.ts"
       ],
       "usedBy": [
@@ -9190,7 +9257,7 @@
     {
       "path": "src/lib/desktop.ts",
       "kind": "lib",
-      "loc": 2225,
+      "loc": 2243,
       "exports": [
         "SystemDiagnosticItem",
         "SystemDiagnosticsReport",
@@ -9325,6 +9392,7 @@
         "src/lib/autoSetup.ts",
         "src/lib/autoUpdater.ts",
         "src/lib/autocore/discovery.ts",
+        "src/lib/autonomousDriveMemory.ts",
         "src/lib/autonomousSupervisor.ts",
         "src/lib/bootCoordinator.ts",
         "src/lib/brain.ts",
@@ -9385,7 +9453,7 @@
         "hasTests": true,
         "risk": "wysokie",
         "refactorPriority": "pilny",
-        "fanIn": 80
+        "fanIn": 81
       }
     },
     {
@@ -10466,6 +10534,7 @@
         "src/lib/league.ts",
         "tests/autocoreCatalog.test.ts",
         "tests/freeMode.test.ts",
+        "tests/jarvis7OwnerAutonomyAndMemory.test.ts",
         "tests/jarvisForgeEvolution.test.ts"
       ],
       "quality": {
@@ -10474,7 +10543,7 @@
         "hasTests": true,
         "risk": "średnie",
         "refactorPriority": "niski",
-        "fanIn": 7
+        "fanIn": 8
       }
     },
     {
@@ -12907,7 +12976,7 @@
     {
       "path": "src/lib/knowledgePacks/worldClassCompanionPack.ts",
       "kind": "lib",
-      "loc": 172,
+      "loc": 281,
       "exports": [
         "WORLD_CLASS_CURIOSITIES",
         "WORLD_CLASS_RIDDLES"
@@ -12917,15 +12986,16 @@
         "src/lib/companionKnowledge.ts"
       ],
       "usedBy": [
-        "src/lib/companionKnowledge.ts"
+        "src/lib/companionKnowledge.ts",
+        "tests/jarvis7OwnerAutonomyAndMemory.test.ts"
       ],
       "quality": {
         "complexity": "średnia",
         "criticality": "średni",
-        "hasTests": false,
+        "hasTests": true,
         "risk": "niskie",
         "refactorPriority": "niski",
-        "fanIn": 1
+        "fanIn": 2
       }
     },
     {
@@ -13875,7 +13945,7 @@
     {
       "path": "src/lib/liveVoicePro.ts",
       "kind": "lib",
-      "loc": 1230,
+      "loc": 1205,
       "exports": [
         "LiveTurnPacing",
         "LivePacingProfile",
@@ -14169,7 +14239,7 @@
     {
       "path": "src/lib/localToolCommands.ts",
       "kind": "lib",
-      "loc": 245,
+      "loc": 256,
       "exports": [
         "LocalUiCommandAction",
         "LocalToolCommand",
@@ -14183,6 +14253,7 @@
         "src/App.tsx",
         "tests/fullAutonomyPhone.test.ts",
         "tests/horizonPhase2FullPolish.test.ts",
+        "tests/jarvis7OwnerAutonomyAndMemory.test.ts",
         "tests/jarvis7UltimateArchitecture.test.ts",
         "tests/permanentKeysAndHeadlessColab.test.ts",
         "tests/portable/forgeLivePatchAndReflex.test.ts",
@@ -14195,7 +14266,7 @@
         "hasTests": true,
         "risk": "średnie",
         "refactorPriority": "niski",
-        "fanIn": 8
+        "fanIn": 9
       }
     },
     {
@@ -16391,7 +16462,7 @@
     {
       "path": "src/lib/permissions.ts",
       "kind": "lib",
-      "loc": 862,
+      "loc": 957,
       "exports": [
         "AutonomyProfile",
         "SupervisorProfile",
@@ -16401,6 +16472,7 @@
         "setSupervisorProfile",
         "isUnrestrictedAutonomyActive",
         "unlockFullOwnerAutonomy",
+        "preseedAllOwnerConsents",
         "ensureOwnerDefaultAutonomy",
         "isPersonalAutonomyTool",
         "isRestrictedPhoneTarget",
@@ -16513,6 +16585,7 @@
         "tests/independentAuditPolymathAndCognition.test.ts",
         "tests/independentAuditResilienceAndCore.test.ts",
         "tests/intelligenceEvals.test.ts",
+        "tests/jarvis7OwnerAutonomyAndMemory.test.ts",
         "tests/jarvis7ToolsCompleteness.test.ts",
         "tests/jarvis7UltimateArchitecture.test.ts",
         "tests/jarvisDualCortexQwen.test.ts",
@@ -16556,7 +16629,7 @@
         "hasTests": true,
         "risk": "wysokie",
         "refactorPriority": "wysoki",
-        "fanIn": 97
+        "fanIn": 98
       }
     },
     {
@@ -16732,6 +16805,7 @@
       "summary": "JARVIS 7.0 — Power Toolkit (12 gotowych, bezkosztowych narzędzi obliczeniowo-inżyniersko-biznesowych). Czyste funkcje TypeScript (0 zależności, offline, < 1 ms, 100% ES2019 safe). Rejestrowane w Unified Capability Gateway (UI, Ctrl+K, Czat,",
       "uses": [],
       "usedBy": [
+        "src/App.tsx",
         "src/lib/capabilityGateway.ts",
         "tests/worldClassKnowledgeAndToolkit.test.ts"
       ],
@@ -16741,7 +16815,7 @@
         "hasTests": true,
         "risk": "niskie",
         "refactorPriority": "średni",
-        "fanIn": 2
+        "fanIn": 3
       }
     },
     {
@@ -19412,6 +19486,8 @@
         "src/lib/autocore/budget.ts",
         "src/lib/autocore/discovery.ts",
         "src/lib/autocore/gateway.ts",
+        "src/lib/automation24x7Bridge.ts",
+        "src/lib/autonomousDriveMemory.ts",
         "src/lib/autonomousSupervisor.ts",
         "src/lib/autonomousTasks.ts",
         "src/lib/autopilotStatus.ts",
@@ -19594,6 +19670,7 @@
         "tests/independentAuditSecurityAndBackend.test.ts",
         "tests/integrations.test.ts",
         "tests/interfaceMode.test.ts",
+        "tests/jarvis7OwnerAutonomyAndMemory.test.ts",
         "tests/jarvis7UltimateArchitecture.test.ts",
         "tests/jarvisHyperWisdomAndErrorDoctor.test.ts",
         "tests/jarvisPhase4Autopilot.test.ts",
@@ -19683,7 +19760,7 @@
         "hasTests": true,
         "risk": "wysokie",
         "refactorPriority": "wysoki",
-        "fanIn": 326
+        "fanIn": 329
       }
     },
     {
@@ -20869,7 +20946,7 @@
     {
       "path": "src/lib/voice.ts",
       "kind": "lib",
-      "loc": 1192,
+      "loc": 1142,
       "exports": [
         "NativeVoiceInfo",
         "cleanForSpeech",
@@ -21100,7 +21177,7 @@
     {
       "path": "src/lib/voiceLoop.ts",
       "kind": "lib",
-      "loc": 945,
+      "loc": 973,
       "exports": [
         "LoopState",
         "ConversationLoopTurnEvent",
@@ -21956,7 +22033,7 @@
     {
       "path": "src/main.tsx",
       "kind": "other",
-      "loc": 124,
+      "loc": 126,
       "exports": [],
       "summary": "Kompatybilność Chrome 79 / Samsung S9 (ES2019): bezpieczne polyfille dla `replaceAll` (ES2021) oraz `structuredClone` (Chrome 98+, używane wewnętrznie m.in. przez pdfjs-dist).",
       "uses": [
@@ -21976,6 +22053,7 @@
         "src/lib/credentialVault.ts",
         "src/lib/autocore/discovery.ts",
         "src/lib/readinessGate.ts",
+        "src/lib/autonomousDriveMemory.ts",
         "src/components/jarvis-ui/NeuralInterface.tsx",
         "src/lib/liveUpdate.ts"
       ],
@@ -26735,6 +26813,30 @@
         "hasTests": true,
         "risk": "średnie",
         "refactorPriority": "wysoki",
+        "fanIn": 0
+      }
+    },
+    {
+      "path": "tests/jarvis7OwnerAutonomyAndMemory.test.ts",
+      "kind": "test",
+      "loc": 262,
+      "exports": [],
+      "summary": "JARVIS 7.0 Ultimate Owner Edition — Weryfikacja końcowa: 1. Domyślna pełna autonomia właściciela (zakładka po zakładce) + preseed zgód + 0 CU w Colabie 2. Odblokowanie myszki/okien po zwykłym OCR vs twarda kwarantanna powłoki / prompt injec",
+      "uses": [
+        "src/lib/store.ts",
+        "src/lib/permissions.ts",
+        "src/lib/freeMode.ts",
+        "src/lib/localToolCommands.ts",
+        "src/lib/knowledgePacks/worldClassCompanionPack.ts",
+        "src/lib/automation24x7Bridge.ts"
+      ],
+      "usedBy": [],
+      "quality": {
+        "complexity": "średnia",
+        "criticality": "niski",
+        "hasTests": true,
+        "risk": "niskie",
+        "refactorPriority": "niski",
         "fanIn": 0
       }
     },

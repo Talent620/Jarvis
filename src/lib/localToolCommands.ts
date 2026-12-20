@@ -13,6 +13,8 @@ export type LocalUiCommandAction =
   | { type: "chaos_failover" }
   | { type: "engineer_eye" }
   | { type: "live_autonomous" }
+  | { type: "memory_sync"; action: "push" | "status" }
+  | { type: "power_toolkit_list" }
   | { type: "colab_auto"; action: "connect" | "status" | "disconnect" }
   | { type: "time" }
   | { type: "date" };
@@ -181,7 +183,16 @@ export function parseLocalToolCommand(text: string): LocalToolCommand | null {
   if (/^(?:pokaz|otworz)\s+dolny panel$/.test(f)) return { name: "ui_command", input: { type: "bottom", open: true } };
   if (/^(?:ukryj|zamknij|schowaj)\s+dolny panel$/.test(f)) return { name: "ui_command", input: { type: "bottom", open: false } };
 
-  // 4) Diagnostyka sprzętu i otwarte okna
+  // 4) Diagnostyka sprzętu, otwarte okna, pamięć Google Drive i narzędzia inżynierskie
+  if (/^(?:zapisz|synchronizuj|wykonaj kopie)\s+pamie[c]?[i]?(?:\s+na\s+(?:dysku\s+)?google|\s+w\s+chmurze)?$/.test(f)) {
+    return { name: "ui_command", input: { type: "memory_sync", action: "push" } };
+  }
+  if (/^(?:status\s+pamieci|sprawdz\s+pamiec|czy\s+pamiec\s+(?:sie\s+)?zapisuje)$/.test(f)) {
+    return { name: "ui_command", input: { type: "memory_sync", action: "status" } };
+  }
+  if (/^(?:narzedzia\s+warsztatowe|kalkulatory\s+inzynierskie|power\s+toolkit|lista\s+kalkulatorow)$/.test(f)) {
+    return { name: "ui_command", input: { type: "power_toolkit_list" } };
+  }
   if (/^(?:sprawdz komputer|parametry komputera|podaj parametry komputera|ile mam wolnego ramu|ile mam ramu|stan sprzetu|sprawdz sprzet)$/.test(f)) {
     return { name: "hardware_health", input: {} };
   }

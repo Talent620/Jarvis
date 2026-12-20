@@ -1,19 +1,77 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-19T08:24:05.894Z",
+  "generatedAt": "2026-12-20T07:13:11.510Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "ce962bace90cd583cbedc744c0969b567feb7f2e",
-    "shortCommit": "ce962ba",
+    "commit": "e4caffefd499c254f01fff558cac37ba9214314f",
+    "shortCommit": "e4caffe",
     "branch": "feat/jarvis-sovereign-nexus-v5",
     "dirty": true,
     "changes": [
-      "M RAPORT_PORANNY_WOW.md",
+      "M electron/main-env-vault.cjs",
+      " M electron/main.cjs",
+      " M electron/preload.cjs",
       " M project-memory/CURRENT_STATE.json",
-      " M project-memory/CURRENT_STATE.md"
+      " M project-memory/CURRENT_STATE.md",
+      " M project-memory/reports/build.json",
+      " M project-memory/reports/lint.json",
+      " M project-memory/reports/secret-scan.json",
+      " M project-memory/reports/test.json",
+      " M skills/automation/dag-branch-planner/SKILL.md",
+      " M skills/automation/nightly-backup-verify/SKILL.md",
+      " M skills/automation/webhook-idempotency-check/SKILL.md",
+      " M skills/browser/console-network-audit/SKILL.md",
+      " M skills/browser/dom-a11y-extractor/SKILL.md",
+      " M skills/browser/form-prefill-dryrun/SKILL.md",
+      " M skills/business/pricing-tier-architect/SKILL.md",
+      " M skills/business/sales-followup-cadence/SKILL.md",
+      " M skills/business/unit-economics-check/SKILL.md",
+      " M skills/coding/bundle-perf-trim/SKILL.md",
+      " M skills/coding/refactor-diff-minimal/SKILL.md",
+      " M skills/coding/vitest-flake-hunter/SKILL.md",
+      " M skills/documents/csv-schema-validator/SKILL.md",
+      " M skills/documents/executive-brief-distill/SKILL.md",
+      " M skills/documents/markdown-spec-builder/SKILL.md",
+      " M skills/electronics/i2c-spi-debug-plan/SKILL.md",
+      " M skills/electronics/pcb-thermal-budget/SKILL.md",
+      " M skills/electronics/voltage-divider-e24/SKILL.md",
+      " M skills/iot/esp32-deep-sleep-budget/SKILL.md",
+      " M skills/iot/mqtt-topic-taxonomy/SKILL.md",
+      " M skills/iot/watchdog-failsafe-spec/SKILL.md",
+      " M skills/linux/network-dns-diagnose/SKILL.md",
+      " M skills/linux/systemd-service-triage/SKILL.md",
+      " M skills/linux/usb-io-latency-guard/SKILL.md",
+      " M skills/multimedia/audio-loudnorm-ffmpeg/SKILL.md",
+      " M skills/multimedia/image-resize-webp/SKILL.md",
+      " M skills/multimedia/screen-clip-compress/SKILL.md",
+      " M skills/security/dependency-risk-triage/SKILL.md",
+      " M skills/security/prompt-injection-guard/SKILL.md",
+      " M skills/security/secret-substring-scan/SKILL.md",
+      " M skills/workshop/bom-cost-optimizer/SKILL.md",
+      " M skills/workshop/multimeter-fault-tree/SKILL.md",
+      " M skills/workshop/power-supply-derating/SKILL.md",
+      " M src/App.tsx",
+      " M src/generated/knowledge-index.json",
+      " M src/lib/adaptiveLayout.ts",
+      " M src/lib/brain.ts",
+      " M src/lib/capabilityGateway.ts",
+      " M src/lib/desktop.ts",
+      " M src/lib/freeMode.ts",
+      " M src/lib/knowledgePacks/worldClassCompanionPack.ts",
+      " M src/lib/localToolCommands.ts",
+      " M src/lib/permissions.ts",
+      " M src/lib/voice.ts",
+      " M src/lib/voiceLoop.ts",
+      " M src/lib/workstationKnowledge.ts",
+      " M src/main.tsx",
+      "?? docs/integrations/n8n-jarvis-impuls-24x7-workflow.json",
+      "?? electron/gdrive-memory-sync.cjs",
+      "?? src/lib/automation24x7Bridge.ts",
+      "?? src/lib/autonomousDriveMemory.ts",
+      "?? tests/jarvis7OwnerAutonomyAndMemory.test.ts"
     ],
-    "worktreeFingerprint": "15717b6ba04f717290f5736c8a145d85eaa7b3647e24db5fbfc7231243e82cf7"
+    "worktreeFingerprint": "60fb1f047f76cea2be3b47d479687eede12b82c573efc365f43484953d215747"
   },
   "repository": {
     "status": "OK",
@@ -598,6 +656,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "e4caffe",
+      "date": "2026-12-19T09:24:08+01:00",
+      "subject": "chore(memory): sync verified post-merge project state"
+    },
+    {
       "hash": "ce962ba",
       "date": "2026-12-19T09:17:08+01:00",
       "subject": "docs(omega): podsumuj maraton i zapisz zdarzenie"
@@ -641,65 +704,60 @@
       "hash": "d7878c7",
       "date": "2026-12-17T04:47:25+01:00",
       "subject": "feat(aether): JARVIS AETHER OMNIVERSE 3D engine, Desktop Companion, Firefox bridge & TSG/Reality Bridge"
-    },
-    {
-      "hash": "97d8300",
-      "date": "2026-12-17T03:54:50+01:00",
-      "subject": "feat(omni-v3.2): Fazy 0-4 — Zero-Cost Router, Forge Live-Patch JSONL, Capability Gap Shadow 5/5 i Obsidian Tactical Studio"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-19T08:09:33.368Z",
-      "commit": "89c3c58e3707efc1a7f67d2cc4f0a8edf14b3e64",
-      "logPath": "project-memory/reports/logs/secret-scan-20261219T080931Z.log",
+      "finishedAt": "2026-12-20T07:05:38.058Z",
+      "commit": "e4caffefd499c254f01fff558cac37ba9214314f",
+      "logPath": "project-memory/reports/logs/secret-scan-20261220T070535Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
-      "status": "STALE",
-      "reason": "raport z commita 89c3c58, HEAD to ce962ba — kod się różni",
+      "status": "PASS",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-19T08:10:16.651Z",
-      "commit": "89c3c58e3707efc1a7f67d2cc4f0a8edf14b3e64",
-      "logPath": "project-memory/reports/logs/lint-20261219T080933Z.log",
+      "finishedAt": "2026-12-20T07:06:26.293Z",
+      "commit": "e4caffefd499c254f01fff558cac37ba9214314f",
+      "logPath": "project-memory/reports/logs/lint-20261220T070538Z.log",
       "summary": {
         "problems": "✖ 2 problems (0 errors, 2 warnings)"
       },
-      "status": "STALE",
-      "reason": "raport z commita 89c3c58, HEAD to ce962ba — kod się różni",
+      "status": "PASS",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-19T08:15:17.086Z",
-      "commit": "89c3c58e3707efc1a7f67d2cc4f0a8edf14b3e64",
-      "logPath": "project-memory/reports/logs/test-20261219T081016Z.log",
+      "finishedAt": "2026-12-20T07:11:41.900Z",
+      "commit": "e4caffefd499c254f01fff558cac37ba9214314f",
+      "logPath": "project-memory/reports/logs/test-20261220T070626Z.log",
       "summary": {
-        "testFiles": "Test Files  492 passed (492)",
-        "tests": "Tests  4472 passed (4472)"
+        "testFiles": "Test Files  493 passed (493)",
+        "tests": "Tests  4479 passed (4479)"
       },
-      "status": "STALE",
-      "reason": "raport z commita 89c3c58, HEAD to ce962ba — kod się różni",
+      "status": "PASS",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-19T08:16:40.284Z",
-      "commit": "89c3c58e3707efc1a7f67d2cc4f0a8edf14b3e64",
-      "logPath": "project-memory/reports/logs/build-20261219T081517Z.log",
+      "finishedAt": "2026-12-20T07:13:11.186Z",
+      "commit": "e4caffefd499c254f01fff558cac37ba9214314f",
+      "logPath": "project-memory/reports/logs/build-20261220T071142Z.log",
       "summary": {
-        "built": "built in 32.47s"
+        "built": "built in 24.96s"
       },
-      "status": "STALE",
-      "reason": "raport z commita 89c3c58, HEAD to ce962ba — kod się różni",
+      "status": "PASS",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -1055,5 +1113,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "703d3021b795ea3f3a954f56a09454bfc924fd817a88e00f2e373db0fb62b059"
+  "integrity": "0020dbd07d1bf75f063fa8a83edef280dde2ec7a32ee6f198bd7ef2c55fe3e12"
 }

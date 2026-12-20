@@ -356,6 +356,34 @@ export class ConversationLoop {
     this.onCaption(attachedImage ? `📷🗣 ${text}` : "🗣 " + text);
     this.opts.onTurn?.({ id: userTurnId, role: "user", text, hasVision: Boolean(attachedImage) });
 
+    // Natychmiastowe sterowanie myszką/kursorem/oknami na Desktopie (< 30 ms, 0 zł, bez blokad zgody w UNRESTRICTED)
+    if (isDesktop() && (!liveIntent || liveIntent.type !== "vision_look")) {
+      try {
+        const { executeOmniVoiceCommand } = await import("./omniPilot");
+        const omni = await executeOmniVoiceCommand(text);
+        if (omni.handled) {
+          const spokenAck = omni.spokenText || omni.text || "Gotowe.";
+          this.onState("speaking");
+          this.onCaption(omni.text || spokenAck);
+          this.lastReply = spokenAck;
+          this.opts.onTurn?.({ id: assistantTurnId, role: "assistant", text: omni.text || spokenAck });
+          try {
+            await speak(spokenAck, { ...store.settings, speak: true, ...this.voiceTune });
+          } catch {
+            /* brak głosu */
+          }
+          this.processing = false;
+          if (!this.closed && this.wantListen && !this.muted) {
+            playLiveCue("listening", this.earconsEnabled);
+            this.listenOnce();
+          }
+          return;
+        }
+      } catch {
+        /* fallback do standardowego routingu LLM */
+      }
+    }
+
     if (liveIntent && liveIntent.type !== "vision_look") {
       let spokenAck = liveIntent.reply;
       if (liveIntent.type === "switch_voice") {
