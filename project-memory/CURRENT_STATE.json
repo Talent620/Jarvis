@@ -1,15 +1,15 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-20T09:20:51.895Z",
+  "generatedAt": "2026-12-20T09:26:24.709Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "80b9d424e0ef94ad1ff88af99c28ce57a5325cb0",
-    "shortCommit": "80b9d42",
+    "commit": "6e5167c2ad45bc2afce702c94a00ab9f0821e10f",
+    "shortCommit": "6e5167c",
     "branch": "feat/jarvis-sovereign-nexus-v5",
     "dirty": false,
     "changes": [],
-    "worktreeFingerprint": "fd1f6bed53f48c9b78bfeabf5825c13e5f352e26380dd31acc239f7165f077ab"
+    "worktreeFingerprint": "a20c4bf9ebded5d142d6621cec028450686788f798504a2472a1ba941774532c"
   },
   "repository": {
     "status": "OK",
@@ -602,6 +602,16 @@
   ],
   "recentCommits": [
     {
+      "hash": "6e5167c",
+      "date": "2026-12-20T10:26:21+01:00",
+      "subject": "fix(boot): emit unified all-connected status immediately before background integration probes"
+    },
+    {
+      "hash": "44237f2",
+      "date": "2026-12-20T10:20:52+01:00",
+      "subject": "chore(memory): sync project state"
+    },
+    {
       "hash": "80b9d42",
       "date": "2026-12-20T10:20:51+01:00",
       "subject": "feat(boardroom-autoconnect-ui): Unified Boot Auto-Connect, Dual-Voice Boardroom (Marek vs Zofia), Voiceprint Lock & Obsidian Studio 2.2"
@@ -640,16 +650,6 @@
       "hash": "78eeab4",
       "date": "2026-12-20T08:13:45+01:00",
       "subject": "chore(memory): sync project state"
-    },
-    {
-      "hash": "321f6e6",
-      "date": "2026-12-20T08:13:44+01:00",
-      "subject": "feat(ultimate-owner): default 100% autonomy, 0-cost SOTA router, Piper PL offline TTS, Google Drive memory sync & 52 full skills"
-    },
-    {
-      "hash": "e4caffe",
-      "date": "2026-12-19T09:24:08+01:00",
-      "subject": "chore(memory): sync verified post-merge project state"
     }
   ],
   "checks": {
@@ -663,7 +663,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita e92612b, HEAD to 80b9d42 — kod się różni",
+      "reason": "raport z commita e92612b, HEAD to 6e5167c — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -676,7 +676,7 @@
         "problems": "✖ 2 problems (0 errors, 2 warnings)"
       },
       "status": "STALE",
-      "reason": "raport z commita e92612b, HEAD to 80b9d42 — kod się różni",
+      "reason": "raport z commita e92612b, HEAD to 6e5167c — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -690,7 +690,7 @@
         "tests": "Tests  4540 passed (4540)"
       },
       "status": "STALE",
-      "reason": "raport z commita e92612b, HEAD to 80b9d42 — kod się różni",
+      "reason": "raport z commita e92612b, HEAD to 6e5167c — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -703,7 +703,7 @@
         "built": null
       },
       "status": "STALE",
-      "reason": "raport z commita e92612b, HEAD to 80b9d42 — kod się różni",
+      "reason": "raport z commita e92612b, HEAD to 6e5167c — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -1059,5 +1059,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "b6818f7cad249360595f6dba83018e94ff2e0c175be9cc3a30a74f299d0eab1c"
+  "integrity": "e7d485463ca9af569edf8d49c57fe2864886539e62a5bb8c02d3a26924248948"
 }

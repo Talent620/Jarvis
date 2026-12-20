@@ -1,21 +1,21 @@
-<!-- GENERATED: scripts/sync-project-state.mjs · sha256:859df3f82192485f2946d29f14937f07c54a8fa93bb5f0867c9c96d18935c363 · DO NOT EDIT -->
+<!-- GENERATED: scripts/sync-project-state.mjs · sha256:39b425037691646e9ebb069b31b52470c1db04fcca9ceb3fa4bdf2a00451aeb2 · DO NOT EDIT -->
 # JARVIS — CURRENT STATE (generowany)
 
-> Wygenerowano 2026-12-20T09:20:51.895Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
+> Wygenerowano 2026-12-20T09:26:24.709Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
 > Statusy: PASS tylko z rzeczywistego uruchomienia dla bieżącego commita i drzewa; brak danych = UNKNOWN.
 
 ## Repozytorium
-- Commit `80b9d42` na `feat/jarvis-sovereign-nexus-v5` · zmiany w drzewie (poza project-memory): nie
+- Commit `6e5167c` na `feat/jarvis-sovereign-nexus-v5` · zmiany w drzewie (poza project-memory): nie
 - Zdalne: origin → github.com (https) · upstream: NONE
 - Projekt: jarvis-ai-assistant@6.3.3 · manifest JARVIS 6.3.3 (30 modułów, 254 narzędzi)
 
 ## Weryfikacja (rzeczywiste uruchomienia)
 | Check | Status | Commit | Kod | Kiedy | Szczegóły |
 |---|---|---|---|---|---|
-| secret-scan | **STALE** | e92612b | 0 | 2026-12-20T09:11:33.309Z | raport z commita e92612b, HEAD to 80b9d42 — kod się różni · Skan sekretów: czysto. |
-| lint | **STALE** | e92612b | 0 | 2026-12-20T09:12:21.465Z | raport z commita e92612b, HEAD to 80b9d42 — kod się różni · ✖ 2 problems (0 errors, 2 warnings) |
-| test | **STALE** | e92612b | 0 | 2026-12-20T09:17:40.743Z | raport z commita e92612b, HEAD to 80b9d42 — kod się różni · Test Files  496 passed (496) · Tests  4540 passed (4540) |
-| build | **STALE** | e92612b | 1 | 2026-12-20T09:18:41.692Z | raport z commita e92612b, HEAD to 80b9d42 — kod się różni |
+| secret-scan | **STALE** | e92612b | 0 | 2026-12-20T09:11:33.309Z | raport z commita e92612b, HEAD to 6e5167c — kod się różni · Skan sekretów: czysto. |
+| lint | **STALE** | e92612b | 0 | 2026-12-20T09:12:21.465Z | raport z commita e92612b, HEAD to 6e5167c — kod się różni · ✖ 2 problems (0 errors, 2 warnings) |
+| test | **STALE** | e92612b | 0 | 2026-12-20T09:17:40.743Z | raport z commita e92612b, HEAD to 6e5167c — kod się różni · Test Files  496 passed (496) · Tests  4540 passed (4540) |
+| build | **STALE** | e92612b | 1 | 2026-12-20T09:18:41.692Z | raport z commita e92612b, HEAD to 6e5167c — kod się różni |
 | apk | **STALE** | eddd44b | — | 2026-12-11T01:15:59.721Z | sprawdzenie starsze niż 7 dni · v6.3.3-deb-startup-fix · jarvis-apex-v4.apk |
 
 ## Główne moduły (pliki śledzone)
@@ -25,11 +25,11 @@
 `android-v2.yml` (workflow_dispatch/push) · `android.yml` (push/workflow_dispatch) · `deploy-modal.yml` (workflow_dispatch) · `ios.yml` (workflow_dispatch/push) · `ollama-exe.yml` (workflow_dispatch/push) · `release.yml` (workflow_dispatch/push) · `sd-exe.yml` (workflow_dispatch/push) · `test.yml` (push/pull_request/workflow_dispatch) · `ubuntu.yml` (workflow_dispatch/pull_request/push) · `windows.yml` (workflow_dispatch/push)
 
 ## Ostatnie commity
+- `6e5167c` fix(boot): emit unified all-connected status immediately before background integration probes
+- `44237f2` chore(memory): sync project state
 - `80b9d42` feat(boardroom-autoconnect-ui): Unified Boot Auto-Connect, Dual-Voice Boardroom (Marek vs Zofia), Voiceprint L
 - `e92612b` chore(memory): sync project state
 - `37a2f78` feat(reality-fork-wow): Reality Fork Engine (Oracle 1000 Monte Carlo), Character Engine & deep memory, Free AP
-- `d79cc57` chore(memory): sync project state
-- `eca2e54` feat(gemini-live-omni-wow): Gemini Live primary engine, Socratic deep memory, live PC app/data radar, persiste
 
 ## Otwarte sprawy z istniejącej dokumentacji (21)
 - K4. Dodać bootstrap Ubuntu — `docs/JARVIS_REPAIR_PLAN.md:43`
