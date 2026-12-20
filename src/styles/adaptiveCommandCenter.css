@@ -956,6 +956,34 @@ body[data-acc-density="spacious"] .acc-panel-body { padding: 16px; }
   background: transparent;
 }
 
+/* Tryb Sovereign Zen (Ctrl+Shift+Z): czysty widok samej rozmowy */
+.is-zen-mode .acc-cmd-strip,
+.is-zen-mode .acc-quick-actions,
+.is-zen-mode .acc-pipeline {
+  display: none !important;
+}
+
+.acc-zen-exit {
+  position: fixed;
+  top: 10px;
+  right: 14px;
+  z-index: 60;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(45, 212, 191, 0.4);
+  background: rgba(9, 17, 33, 0.94);
+  color: #5eead4;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.acc-zen-exit:hover {
+  border-color: #2dd4bf;
+  color: #f8fafc;
+}
+
 .acc-pipeline-top {
   display: flex;
   align-items: center;

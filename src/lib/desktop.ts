@@ -465,6 +465,12 @@ export interface JarvisDesktop {
   remoteWandStop?(): Promise<{ ok: boolean }>;
   remoteWandStatus?(): Promise<{ ok: boolean; active: boolean; connected?: boolean; lastClientIp?: string; eventsCount?: number; expiresAt?: number }>;
   onRemoteWandEvent?(cb: (payload: { action: string; topic?: string; clientIp?: string; at?: number; eventsCount?: number }) => void): () => void;
+  docBrainIndex?(payload?: { force?: boolean; roots?: string[] }): Promise<{ ok: boolean; totalIndexed?: number; newlyIndexed?: number; skippedUnchanged?: number; removed?: number; pdfsParsed?: number; durationMs?: number; dbPath?: string; error?: string }>;
+  docBrainSearch?(payload: { query: string; limit?: number }): Promise<{ ok: boolean; query?: string; durationMs?: number; results: Array<{ path: string; title: string; ext: string; snippet: string; size: number; mtimeMs: number; score: number }>; error?: string }>;
+  docBrainStatus?(): Promise<{ ok: boolean; dbPath?: string; totalDocs?: number; lastIndexedAt?: number; roots?: string[]; error?: string }>;
+  whisperHudToggle?(): Promise<{ ok: boolean; visible?: boolean; error?: string }>;
+  whisperHudStatus?(): Promise<{ ok: boolean; visible?: boolean; created?: boolean }>;
+  onWhisperCommand?(cb: (payload: { action: string; prompt?: string; clipboardText?: string }) => void): () => void;
   readColabHeartbeat?(): Promise<{ ok: boolean; payload?: Record<string, unknown> | null; source?: string; error?: string }>;
   systemDoctorSweep?(): Promise<{ ok: boolean; cleaned?: string[]; error?: string }>;
   onOmniAbort?(cb: () => void): () => void;

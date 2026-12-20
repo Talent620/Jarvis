@@ -71,6 +71,8 @@ const { createImpulsBridge } = requireElectronModule("impuls-bridge.cjs");
 const { createDesktopPilot } = requireElectronModule("desktop-pilot.cjs");
 const { createUiTreeInspector } = requireElectronModule("ui-tree.cjs");
 const { createDesktopDoctor, sweepStaleRuntimeArtifacts } = requireElectronModule("desktop-doctor.cjs");
+const { createDocBrainFts5 } = requireElectronModule("doc-brain-fts5.cjs");
+const { createWhisperHud } = requireElectronModule("whisper-hud.cjs");
 const { createTmuxManager } = requireElectronModule("tmux-manager.cjs");
 const { createContextEngine } = requireElectronModule("context-engine.cjs");
 const { createDesktopEventEngine } = requireElectronModule("event-engine.cjs");
@@ -385,6 +387,18 @@ function ensureTray() {
           click: () => {
             summonWindow();
             if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("jarvis:voicemode");
+          },
+        },
+        {
+          label: "✨ Pływający Szept (Ctrl+Shift+Spacja)",
+          click: () => {
+            if (whisperHudInstance) void whisperHudInstance.toggle().catch(() => {});
+          },
+        },
+        {
+          label: "🔍 Odśwież indeks plików (FTS5)",
+          click: () => {
+            void getDocBrain().indexAll().catch(() => {});
           },
         },
         { type: "separator" },
@@ -2689,6 +2703,15 @@ function registerDesktopControl() {
 let desktopPilotInstance = null;
 let ghostOverlayInstance = null;
 let remoteWandSession = null;
+let docBrainInstance = null;
+let whisperHudInstance = null;
+
+function getDocBrain() {
+  if (!docBrainInstance) {
+    docBrainInstance = createDocBrainFts5();
+  }
+  return docBrainInstance;
+}
 let browserBridgeInstance = null;
 let monitorConnectorsInstance = null;
 let goalServiceInstance = null;
@@ -3028,12 +3051,65 @@ if (!gotLock) {
         if (ghostOverlayInstance) ghostOverlayInstance.hideImmediate("kill-switch");
         if (desktopPilotInstance) desktopPilotInstance.abort();
         remoteWandSession = null;
+        if (whisperHudInstance) whisperHudInstance.hide();
         if (goalServiceInstance) void goalServiceInstance.command({ action: "stop_all" }).catch(() => {});
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("jarvis:omni-abort");
       });
+      // Globalny „Pływający Szept” nad każdą aplikacją (Ctrl+Shift+Spacja + opcjonalnie Alt+Spacja).
+      whisperHudInstance = createWhisperHud({
+        BrowserWindow,
+        screen,
+        clipboard,
+        shell,
+        getDocBrain,
+        redactSecrets: redactCrashSecrets,
+        onDispatchCommand: (payload) => {
+          summonWindow();
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send("jarvis:whisper-command", payload);
+          }
+        },
+      });
+      globalShortcut.register("CommandOrControl+Shift+Space", () => {
+        if (whisperHudInstance) void whisperHudInstance.toggle().catch(() => {});
+      });
+      try {
+        globalShortcut.register("Alt+Space", () => {
+          if (whisperHudInstance) void whisperHudInstance.toggle().catch(() => {});
+        });
+      } catch {
+        /* Openbox może rezerwować Alt+Space — zostaje Ctrl+Shift+Spacja */
+      }
+      // Delikatne przyrostowe indeksowanie dokumentów w tle (15 s po starcie, nie spowalnia startu!).
+      setTimeout(() => {
+        void getDocBrain().indexAll().catch(() => {});
+      }, 15000);
     } catch {
       /* skrót zajęty przez inny program — trudno */
     }
+    ipcMain.handle("jarvis:doc-brain-index", async (event, payload = {}) => {
+      if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+      return getDocBrain().indexAll(payload || {});
+    });
+    ipcMain.handle("jarvis:doc-brain-search", async (event, payload = {}) => {
+      if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden", results: [] };
+      const q = String((payload && payload.query) || "");
+      const limit = Number(payload && payload.limit) || 8;
+      return getDocBrain().search(q, { limit });
+    });
+    ipcMain.handle("jarvis:doc-brain-status", async (event) => {
+      if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+      return getDocBrain().status();
+    });
+    ipcMain.handle("jarvis:whisper-hud-toggle", async (event) => {
+      if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+      if (!whisperHudInstance) return { ok: false, error: "err:unavailable" };
+      return whisperHudInstance.toggle();
+    });
+    ipcMain.handle("jarvis:whisper-hud-status", (event) => {
+      if (!isTrustedIpc(event)) return { ok: false, visible: false };
+      return whisperHudInstance ? whisperHudInstance.status() : { ok: true, visible: false, created: false };
+    });
     ipcMain.handle("jarvis:clipwatch", (event, enabled) => {
       if (!isTrustedIpc(event)) return false;
       setClipWatch(!!enabled);
@@ -3242,6 +3318,10 @@ if (!gotLock) {
     if (ghostOverlayInstance) {
       ghostOverlayInstance.destroy();
       ghostOverlayInstance = null;
+    }
+    if (whisperHudInstance) {
+      whisperHudInstance.destroy();
+      whisperHudInstance = null;
     }
     if (browserBridgeInstance) {
       browserBridgeInstance.close();

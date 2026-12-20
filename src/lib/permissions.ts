@@ -589,6 +589,8 @@ const RISK: Record<string, Risk> = {
   boardroom_debate_run: "write",
   voice_owner_lock: "write",
   ambient_soundscape_control: "write",
+  local_files_brain_search: "read",
+  local_files_brain_index: "write",
 };
 
 /** Czy narzędzie ma JAWNĄ klasyfikację ryzyka (a nie tylko fail-safe outbound)? */

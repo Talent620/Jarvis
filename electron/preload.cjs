@@ -198,6 +198,16 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
     ipcRenderer.on("jarvis:remote-wand-event", h);
     return () => ipcRenderer.removeListener("jarvis:remote-wand-event", h);
   },
+  docBrainIndex: (payload) => ipcRenderer.invoke("jarvis:doc-brain-index", payload || {}),
+  docBrainSearch: (payload) => ipcRenderer.invoke("jarvis:doc-brain-search", payload || {}),
+  docBrainStatus: () => ipcRenderer.invoke("jarvis:doc-brain-status"),
+  whisperHudToggle: () => ipcRenderer.invoke("jarvis:whisper-hud-toggle"),
+  whisperHudStatus: () => ipcRenderer.invoke("jarvis:whisper-hud-status"),
+  onWhisperCommand: (cb) => {
+    const h = (_e, payload) => cb(payload || {});
+    ipcRenderer.on("jarvis:whisper-command", h);
+    return () => ipcRenderer.removeListener("jarvis:whisper-command", h);
+  },
   readColabHeartbeat: () => ipcRenderer.invoke("jarvis:read-colab-heartbeat"),
   systemDoctorSweep: () => ipcRenderer.invoke("jarvis:system-doctor-sweep"),
   onOmniAbort: (cb) => {

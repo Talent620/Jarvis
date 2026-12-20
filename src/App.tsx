@@ -13,8 +13,8 @@ import type { CommandItem } from "./lib/commandPalette";
 import type { GrowthContext } from "./lib/growthContext";
 import type { SettingsTab } from "./lib/settingsModel";
 import Orb, { type OrbState } from "./components/Orb";
-import Hologram from "./components/Hologram";
-import AetherLivingAvatar from "./components/AetherLivingAvatar";
+const Hologram = lazyWithRetry(() => import("./components/Hologram"));
+const AetherLivingAvatar = lazyWithRetry(() => import("./components/AetherLivingAvatar"));
 import Conversation from "./components/Conversation";
 import Composer from "./components/Composer";
 import CommandRail, { type SplitTab } from "./components/CommandRail";
@@ -641,6 +641,16 @@ export default function App() {
         setSplitOpen((v) => !v);
         return;
       }
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === "z" || e.key === "Z")) {
+        e.preventDefault();
+        setZenMode((prev) => {
+          const next = !prev;
+          try { localStorage.setItem("jarvis.ui.zen", next ? "1" : "0"); } catch { /* ignore */ }
+          toast(next ? "✨ Tryb Sovereign Zen (Ctrl+Shift+Z aby wyjść)" : "Przywrócono pełny widok");
+          return next;
+        });
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === "i" || e.key === "I")) {
         e.preventDefault();
         setRightPanelOpen(!layout.rightOpen);
@@ -688,6 +698,17 @@ export default function App() {
   const [onboarding, setOnboarding] = useState(needsOnboarding());
   const [keysLocked, setKeysLocked] = useState(keysAreLocked());
   const [clipSuggest, setClipSuggest] = useState<string>("");
+  const [zenMode, setZenMode] = useState<boolean>(() => {
+    try { return localStorage.getItem("jarvis.ui.zen") === "1"; } catch { return false; }
+  });
+  const toggleZenMode = useCallback(() => {
+    setZenMode((prev) => {
+      const next = !prev;
+      try { localStorage.setItem("jarvis.ui.zen", next ? "1" : "0"); } catch { /* ignore */ }
+      toast(next ? "✨ Tryb Sovereign Zen (Ctrl+Shift+Z aby wyjść)" : "Przywrócono pełny widok");
+      return next;
+    });
+  }, []);
   const [showVoice, setShowVoice] = useState(false);
   const [showUbuntuQr, setShowUbuntuQr] = useState(false);
   const [showModelWarehouse, setShowModelWarehouse] = useState(false);
@@ -2660,6 +2681,36 @@ export default function App() {
     });
     let offSentinel: (() => void) | undefined;
     let disposed = false;
+    const offWhisper = desktop()?.onWhisperCommand?.((payload) => {
+      const act = String(payload?.action || "ask");
+      const pr = String(payload?.prompt || "").trim();
+      const clip = String(payload?.clipboardText || "").trim();
+      if (act === "live") {
+        openLiveRef.current("full", "live");
+        return;
+      }
+      if (act === "boardroom") {
+        const topic = pr || clip.slice(0, 220) || "Nowy kurs AI i automatyzacji po 299 zł";
+        toast(`🏛 Rada Nadzorcza z Pływającego Szeptu: ${topic.slice(0, 60)}`);
+        void import("./lib/omni/boardroomDebate")
+          .then(({ runBoardroomDebate, playBoardroomDebateAudio }) =>
+            runBoardroomDebate({ topic, useLiveAi: true }).then((sess) => {
+              void playBoardroomDebateAudio(sess).catch(() => {});
+            }),
+          )
+          .catch(() => {});
+        return;
+      }
+      if (act === "fix_error") {
+        const combined = clip
+          ? `${pr || "Zdiagnozuj ten błąd lub kod i podaj gotową, krótką poprawkę:"}\n\n\`\`\`\n${clip.slice(0, 1400)}\n\`\`\``
+          : pr || "Pomóż mi zdiagnozować ostatni problem w systemie.";
+        sendRef.current(combined);
+        return;
+      }
+      const query = pr && clip ? `${pr}\n\nKontekst ze schowka:\n${clip.slice(0, 1000)}` : pr || clip;
+      if (query) sendRef.current(query);
+    });
     const offOmniAbort = (window as any).jarvisDesktop?.onOmniAbort?.(() => {
       void import("./lib/omniPilot").then(({ abortOmniPilot }) => abortOmniPilot()).catch(() => {});
       stopSpeaking();
@@ -2690,6 +2741,7 @@ export default function App() {
       stop();
       offVoice?.();
       offAutoLive?.();
+      offWhisper?.();
       offOmniAbort?.();
       offSentinel?.();
     };
@@ -2798,9 +2850,20 @@ export default function App() {
   };
 
   return (
-    <div className={`app horizon-shell${messages.length ? " chatting" : ""}${settings.interfaceMode === "modern" ? " interface-modern" : ""}${splitOpen ? " has-split" : ""}${railCollapsed ? " rail-collapsed" : ""}`}>
+    <div className={`app horizon-shell${messages.length ? " chatting" : ""}${settings.interfaceMode === "modern" ? " interface-modern" : ""}${splitOpen ? " has-split" : ""}${railCollapsed ? " rail-collapsed" : ""}${zenMode ? " is-zen-mode" : ""}`}>
       {booting && <Boot onDone={() => setBooting(false)} />}
-      {layout.leftMode !== "hidden" ? (
+      {zenMode && (
+        <button
+          type="button"
+          className="acc-zen-exit"
+          onClick={toggleZenMode}
+          title="Wyjdź z trybu Zen (Ctrl+Shift+Z)"
+          data-testid="zen-exit-btn"
+        >
+          <span>✕ Wyjdź z Zen (Ctrl+Shift+Z)</span>
+        </button>
+      )}
+      {!zenMode && (layout.leftMode !== "hidden" ? (
         <>
           <CommandRail
             collapsed={railCollapsed}
@@ -2856,7 +2919,7 @@ export default function App() {
           <ChevronRight size={14} />
           <span>Menu</span>
         </button>
-      )}
+      ))}
 
       <div className="acc-workspace-col">
         <div className="acc-cmd-strip" role="toolbar" aria-label="Sterowanie przestrzenią roboczą">
@@ -2929,6 +2992,27 @@ export default function App() {
               <Sliders size={13} aria-hidden="true" />
               <span>Personalizacja</span>
             </button>
+            <button
+              type="button"
+              className="acc-pill-btn"
+              onClick={toggleZenMode}
+              title="Tryb Sovereign Zen — czysty ekran samej rozmowy (Ctrl+Shift+Z)"
+              data-testid="strip-zen-btn"
+            >
+              <Sparkles size={13} aria-hidden="true" />
+              <span>Zen</span>
+            </button>
+            {isDesktop() && (
+              <button
+                type="button"
+                className="acc-pill-btn"
+                onClick={() => { void desktop()?.whisperHudToggle?.(); }}
+                title="Globalny Pływający Szept nad każdą aplikacją (Ctrl+Shift+Spacja / Alt+Spacja)"
+                data-testid="strip-whisper-btn"
+              >
+                <span>Szept</span>
+              </button>
+            )}
             <button
               type="button"
               className="acc-pill-btn is-wow"
@@ -4132,22 +4216,26 @@ export default function App() {
           <div className="avatar-stage-wrap">
             {avatarMode === "living" ? (
               <div onClick={onOrbTap}>
-                <AetherLivingAvatar
-                  state={orb}
-                  compact={messages.length > 0 && !isProactiveGreetingOnly}
-                  speechText={messages.length > 0 ? (messages[messages.length - 1]?.role === "assistant" ? messages[messages.length - 1]?.text : "") : ""}
-                  label={councilStep || (step && busy ? `⚙ ${step}…` : undefined)}
-                  onActivate={toggleMic}
-                />
+                <Suspense fallback={<Orb state={orb} label={councilStep || (step && busy ? `⚙ ${step}…` : undefined)} />}>
+                  <AetherLivingAvatar
+                    state={orb}
+                    compact={messages.length > 0 && !isProactiveGreetingOnly}
+                    speechText={messages.length > 0 ? (messages[messages.length - 1]?.role === "assistant" ? messages[messages.length - 1]?.text : "") : ""}
+                    label={councilStep || (step && busy ? `⚙ ${step}…` : undefined)}
+                    onActivate={toggleMic}
+                  />
+                </Suspense>
               </div>
             ) : avatarMode === "hologram" ? (
               <div onClick={onOrbTap}>
-                <Hologram
-                  state={orb}
-                  compact={messages.length > 0 && !isProactiveGreetingOnly}
-                  label={councilStep || (step && busy ? `⚙ ${step}…` : undefined)}
-                  onActivate={toggleMic}
-                />
+                <Suspense fallback={<Orb state={orb} label={councilStep || (step && busy ? `⚙ ${step}…` : undefined)} />}>
+                  <Hologram
+                    state={orb}
+                    compact={messages.length > 0 && !isProactiveGreetingOnly}
+                    label={councilStep || (step && busy ? `⚙ ${step}…` : undefined)}
+                    onActivate={toggleMic}
+                  />
+                </Suspense>
               </div>
             ) : (
               <div onClick={onOrbTap}>

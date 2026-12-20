@@ -5293,6 +5293,55 @@ const tools: Tool[] = [
       return `Soundscape: ${describeAmbientMode(st.ambientMode)} (${st.ambientMode}) · Sygnały UI: ${st.cuesEnabled ? "WŁ" : "WYŁ"} · Ducking: ${st.ducked ? "AKTYWNY" : "nieaktywny"}.`;
     },
   },
+  {
+    def: {
+      name: "local_files_brain_search",
+      description:
+        "Lokalny Mózg Twoich Plików (offline SQLite FTS5 + pdftotext): błyskawicznie (< 25 ms) przeszukuje zawartość dokumentów, PDF-ów, faktur, datasheetów i notatek w ~/Dokumenty, ~/Pobrane i ~/Pulpit z cytatem i ścieżką pliku.",
+      input_schema: obj({
+        query: str("Czego szukasz w swoich plikach (obsługuje polskie znaki z ogonkami i bez)"),
+        limit: { type: "number", description: "Maksymalna liczba wyników (domyślnie 8)" },
+      }, ["query"]),
+    },
+    run: async ({ query, limit }) => {
+      const api = desktop();
+      if (!api || typeof api.docBrainSearch !== "function") {
+        return "Lokalny indeks FTS5 wymaga aplikacji desktopowej Electron.";
+      }
+      const st = typeof api.docBrainStatus === "function" ? await api.docBrainStatus().catch(() => null) : null;
+      if (st && st.ok && (st.totalDocs || 0) === 0 && typeof api.docBrainIndex === "function") {
+        await api.docBrainIndex().catch(() => null);
+      }
+      const res = await api.docBrainSearch({ query: String(query || ""), limit: Number(limit) || 8 });
+      if (!res.ok) return `Błąd wyszukiwania FTS5: ${res.error || "nieznany"}`;
+      if (!res.results || !res.results.length) {
+        return `Brak trafień dla „${query}” w lokalnym indeksie plików (${res.durationMs || 0} ms).`;
+      }
+      const lines = res.results.map(
+        (r, i) => `${i + 1}. ${r.title} (${r.path})\n   „${r.snippet}”`,
+      );
+      return `Wyniki lokalnego Mózgu Plików FTS5 (${res.results.length} w ${res.durationMs || 0} ms):\n${lines.join("\n")}`;
+    },
+  },
+  {
+    def: {
+      name: "local_files_brain_index",
+      description:
+        "Odświeża przyrostowy lokalny indeks SQLite FTS5 dla dokumentów w ~/Dokumenty, ~/Pobrane i ~/Pulpit (pomija .env, klucze i sekrety).",
+      input_schema: obj({
+        force: { type: "boolean", description: "Wymuś pełne przeindeksowanie wszystkich plików" },
+      }),
+    },
+    run: async ({ force }) => {
+      const api = desktop();
+      if (!api || typeof api.docBrainIndex !== "function") {
+        return "Lokalny indeks FTS5 wymaga aplikacji desktopowej Electron.";
+      }
+      const res = await api.docBrainIndex({ force: Boolean(force) });
+      if (!res.ok) return `Nie udało się zindeksować plików: ${res.error || "błąd"}`;
+      return `Zindeksowano lokalny Mózg Plików w ${res.durationMs || 0} ms: łącznie ${res.totalIndexed || 0} plików (nowe/zmienione: ${res.newlyIndexed || 0}, bez zmian: ${res.skippedUnchanged || 0}, usunięte: ${res.removed || 0}, PDF-y: ${res.pdfsParsed || 0}).`;
+    },
+  },
 ];
 
 export function initDynamicCapabilities(): number {
