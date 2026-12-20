@@ -1,35 +1,35 @@
-<!-- GENERATED: scripts/sync-project-state.mjs · sha256:a3c25e3397cc136d4436ee47e9900b042f5be69b6da2b3a30fff4a9835de8ae8 · DO NOT EDIT -->
+<!-- GENERATED: scripts/sync-project-state.mjs · sha256:fb6a7b7677eb478f598f3efc538a83bf6bbf9585de50f309aeac2198396c8efa · DO NOT EDIT -->
 # JARVIS — CURRENT STATE (generowany)
 
-> Wygenerowano 2026-12-20T09:54:31.347Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
+> Wygenerowano 2026-12-20T10:17:19.280Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
 > Statusy: PASS tylko z rzeczywistego uruchomienia dla bieżącego commita i drzewa; brak danych = UNKNOWN.
 
 ## Repozytorium
-- Commit `9c11d21` na `feat/jarvis-sovereign-nexus-v5` · zmiany w drzewie (poza project-memory): TAK
+- Commit `679ef2f` na `feat/jarvis-sovereign-nexus-v5` · zmiany w drzewie (poza project-memory): TAK
 - Zdalne: origin → github.com (https) · upstream: NONE
-- Projekt: jarvis-ai-assistant@6.3.3 · manifest JARVIS 6.3.3 (30 modułów, 255 narzędzi)
+- Projekt: jarvis-ai-assistant@6.3.3 · manifest JARVIS 6.3.3 (30 modułów, 257 narzędzi)
 
 ## Weryfikacja (rzeczywiste uruchomienia)
 | Check | Status | Commit | Kod | Kiedy | Szczegóły |
 |---|---|---|---|---|---|
-| secret-scan | **STALE** | 8f0f366 | 0 | 2026-12-20T09:44:50.574Z | raport z commita 8f0f366, HEAD to 9c11d21 — kod się różni · Skan sekretów: czysto. |
-| lint | **STALE** | 8f0f366 | 0 | 2026-12-20T09:45:47.837Z | raport z commita 8f0f366, HEAD to 9c11d21 — kod się różni · ✖ 2 problems (0 errors, 2 warnings) |
-| test | **STALE** | 8f0f366 | 0 | 2026-12-20T09:51:54.002Z | raport z commita 8f0f366, HEAD to 9c11d21 — kod się różni · Test Files  497 passed (497) · Tests  4561 passed (4561) |
-| build | **STALE** | 8f0f366 | 0 | 2026-12-20T09:53:32.928Z | raport z commita 8f0f366, HEAD to 9c11d21 — kod się różni · built in 29.91s |
+| secret-scan | **STALE** | 4c0d75e | 0 | 2026-12-20T10:06:43.406Z | raport z commita 4c0d75e, HEAD to 679ef2f — kod się różni · Skan sekretów: czysto. |
+| lint | **STALE** | 4c0d75e | 0 | 2026-12-20T10:17:04.569Z | raport z commita 4c0d75e, HEAD to 679ef2f — kod się różni · ✖ 2 problems (0 errors, 2 warnings) |
+| test | **STALE** | 4c0d75e | 0 | 2026-12-20T10:13:46.060Z | raport z commita 4c0d75e, HEAD to 679ef2f — kod się różni · Test Files  498 passed (498) · Tests  4578 passed (4578) |
+| build | **STALE** | 4c0d75e | 0 | 2026-12-20T10:15:29.666Z | raport z commita 4c0d75e, HEAD to 679ef2f — kod się różni · built in 28.22s |
 | apk | **STALE** | eddd44b | — | 2026-12-11T01:15:59.721Z | sprawdzenie starsze niż 7 dni · v6.3.3-deb-startup-fix · jarvis-apex-v4.apk |
 
 ## Główne moduły (pliki śledzone)
-`tests` 503 · `src/lib` 450 · `docs` 258 · `project-memory` 157 · `src/components` 129 · `skills` 104 · `QA` 73 · `android` 65 · `scripts` 48 · `electron` 46 · `(root)` 31 · `portable` 30
+`tests` 504 · `src/lib` 450 · `docs` 258 · `project-memory` 158 · `src/components` 129 · `skills` 104 · `QA` 73 · `android` 65 · `electron` 48 · `scripts` 48 · `(root)` 31 · `portable` 30
 
 ## Workflowy CI
 `android-v2.yml` (workflow_dispatch/push) · `android.yml` (push/workflow_dispatch) · `deploy-modal.yml` (workflow_dispatch) · `ios.yml` (workflow_dispatch/push) · `ollama-exe.yml` (workflow_dispatch/push) · `release.yml` (workflow_dispatch/push) · `sd-exe.yml` (workflow_dispatch/push) · `test.yml` (push/pull_request/workflow_dispatch) · `ubuntu.yml` (workflow_dispatch/pull_request/push) · `windows.yml` (workflow_dispatch/push)
 
 ## Ostatnie commity
+- `679ef2f` feat(jarvis7): bundle split, Sovereign Zen mode, global Whisper HUD, offline SQLite FTS5 doc brain
+- `4c0d75e` chore(memory): sync state after jarvis7 next-level polish
 - `9c11d21` feat(jarvis7): next-level polish, X11 focus aliases, live AI boardroom prefetch, soundscape, QR wand, inline m
 - `8f0f366` chore(memory): sync project state
 - `6e5167c` fix(boot): emit unified all-connected status immediately before background integration probes
-- `44237f2` chore(memory): sync project state
-- `80b9d42` feat(boardroom-autoconnect-ui): Unified Boot Auto-Connect, Dual-Voice Boardroom (Marek vs Zofia), Voiceprint L
 
 ## Otwarte sprawy z istniejącej dokumentacji (21)
 - K4. Dodać bootstrap Ubuntu — `docs/JARVIS_REPAIR_PLAN.md:43`
@@ -48,12 +48,12 @@
 - Keystore w repo + rotacja klucza; self-signed EXE — nieodwracalne wobec Sklepu Play. — `docs/DEVLOG.md:19`
 - … +7 w CURRENT_STATE.json
 
-## Dziennik agentów (125/125 poprawnych)
+## Dziennik agentów (126/126 poprawnych)
+- 2026-12-20T10:17:19.041Z · antigravity · `jarvis7-zen-whisper-fts5` → Uruchomić świeżego JARVIS-a na DISPLAY=:0 i wykonać zrzut ekranu weryfikacyjny AFTER.
 - 2026-12-20T09:54:30.826Z · antigravity · `jarvis7-nextlevel-polish` → Uruchomić świeżego JARVIS-a na DISPLAY=:0 i wykonać zrzut ekranu weryfikacyjny AFTER.
 - 2026-12-20T09:20:51.208Z · antigravity · `jarvis7-boardroom-autoconnect-ui` → Pełny backup paczki kodu na Google Drive (JARVIS_7_BOARDROOM_AUTOCONNECT_2026-12-20)
 - 2026-12-20T09:00:32.345Z · antigravity · `jarvis7-reality-fork-char-freeapi` → Opcjonalnie dodać darmowy klucz Gemini AI Studio w Ustawieniach dla Gemini Live audio<->audio
 - 2026-12-20T08:09:10.365Z · antigravity · `gemini-live-omni-wow-20261220` → Eksport 7 czystych plików do JARVIS_7_GEMINI_LIVE_OMNI_WOW_2026-12-20 i aktualizacja pamięci na Goog
-- 2026-12-20T07:30:19.901Z · antigravity · `fix-startup-env-hydration-race-20261220` → Zrestartować JARVIS-a na DISPLAY=:0, potwierdzić brak kłódki na zrzucie okna i zaktualizować 7 plikó
 - **Następny krok (ostatnie zdarzenie):** Uruchomić świeżego JARVIS-a na DISPLAY=:0 i wykonać zrzut ekranu weryfikacyjny AFTER.
 
 ## Decyzje: ADR-0001-project-memory (proposed (czeka na recenzję człowieka lub innego agenta)), ADR-0002-autocore (accepted), ADR-0003-apex-linux-android-ux (proposed), ADR-0004-omni-pilot (proposed), ADR-0005-omni-frontier (proposed), ADR-0006-ux-obsidian-precision (proposed), ADR-0007-symbiont-ghost-ar (proposed), ADR-0008-master-interface-and-siteos2 (proposed), ADR-0009-jarvis-forge-evolution (proposed), ADR-0010-jarvis-live-voice (proposed), ADR-0011-full-autonomy-direct-phone-actions (proposed), ADR-0012-staged-readiness-gate-and-zero-key-ai (proposed), ADR-0013-dual-cortex-ubuntu-android (proposed), ADR-0014-auto-updates-and-fault-immunity (proposed), ADR-0015-owner-unrestricted-autonomy (proposed), ADR-0016-voice-popup-auto-accept-and-live-priority (proposed), ADR-0017-colab-full-parity-and-unrestricted-tools (proposed), ADR-0018-jarvis-autonomy-and-command-center-3 (proposed), ADR-0019-jarvis-autonomous-intelligence-mesh-4 (proposed), ADR-0020-zero-touch-autonomous-ai-gateway (Accepted), ADR-0021-gemini-live-qwen38-dual-cortex (Accepted) · nieudane podejścia: 9
