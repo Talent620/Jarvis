@@ -1,64 +1,18 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-21T15:18:54.926Z",
+  "generatedAt": "2026-12-21T15:19:12.122Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "de2980f8aad07409116e6ee53abb02febc5ae450",
-    "shortCommit": "de2980f",
+    "commit": "282b30d8640128ba4166dc9f072180ffe9feb479",
+    "shortCommit": "282b30d",
     "branch": "feat/jarvis-sovereign-nexus-v5",
     "dirty": true,
     "changes": [
       "M android/app/capacitor.build.gradle",
-      " M android/capacitor.settings.gradle",
-      " M electron/main.cjs",
-      " M electron/preload.cjs",
-      " M src/App.tsx",
-      " M src/components/CommandPalette.tsx",
-      " M src/components/CommandRail.tsx",
-      " M src/components/ForgeWorkspace.tsx",
-      " M src/components/forge/MatrixRainHeader.tsx",
-      " M src/components/workspace/AdaptiveUiPersonalization.tsx",
-      " M src/components/workspace/ContextInspectorPanel.tsx",
-      " M src/components/workspace/WorkspaceLayout.tsx",
-      " M src/components/workspace/WorkspaceStatusBar.tsx",
-      " M src/lib/adaptiveLayout.ts",
-      " M src/lib/autonomousTasks.ts",
-      " M src/lib/capabilityGateway.ts",
-      " M src/lib/desktop.ts",
-      " M src/lib/forgeClient.ts",
-      " M src/lib/store.ts",
-      " M src/lib/tools.ts",
-      " M src/lib/workspaceState.ts",
-      " M src/main.tsx",
-      " M src/styles/forgeMatrixFoundry.css",
-      " M src/styles/tokens.css",
-      "?? JARVIS_7_UI_EVOLUTION_REPORT.md",
-      "?? JARVIS_INTERACTION_AUDIT.md",
-      "?? JARVIS_UI_INVENTORY.md",
-      "?? JARVIS_UI_QA_MATRIX.md",
-      "?? electron/window-registry.cjs",
-      "?? src/components/ModuleWindowHost.tsx",
-      "?? src/components/forge/ForgeCodeReviewStudio.tsx",
-      "?? src/components/forge/ForgeCommandPalette.tsx",
-      "?? src/components/forge/ForgeConfirmDialog.tsx",
-      "?? src/components/forge/ForgeContextualInspector.tsx",
-      "?? src/components/forge/ForgeEvidenceCenter.tsx",
-      "?? src/components/forge/ForgeEvolutionCenter.tsx",
-      "?? src/components/forge/ForgeMissionsFleetView.tsx",
-      "?? src/components/forge/ForgeNavSidebar.tsx",
-      "?? src/components/forge/ForgeOperationsDock.tsx",
-      "?? src/components/forge/ForgeProvidersView.tsx",
-      "?? src/components/forge/forgeTypes.ts",
-      "?? src/components/workspace/WindowManagerPopover.tsx",
-      "?? src/lib/toolStatusStore.ts",
-      "?? src/lib/windowRegistry.ts",
-      "?? src/lib/windowSyncBus.ts",
-      "?? src/styles/sovereignMatrixDesktop.css",
-      "?? tests/jarvisForgeSovereignWorkbench.test.ts",
-      "?? tests/jarvisSovereignDesktopEvolution.test.ts"
+      " M android/capacitor.settings.gradle"
     ],
-    "worktreeFingerprint": "885fc9794aec3a53962588bb9815d895b2404bbd79fef94f4f3b0fe07490e149"
+    "worktreeFingerprint": "ec18d0963effdff8576c51cffa5ebb3a6c31fd63a8611c10ad6aa99abad8deeb"
   },
   "repository": {
     "status": "OK",
@@ -80,11 +34,11 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 515
+      "files": 517
     },
     {
       "dir": "src/lib",
-      "files": 458
+      "files": 461
     },
     {
       "dir": "docs",
@@ -96,7 +50,7 @@
     },
     {
       "dir": "src/components",
-      "files": 130
+      "files": 143
     },
     {
       "dir": "skills",
@@ -112,7 +66,7 @@
     },
     {
       "dir": "electron",
-      "files": 55
+      "files": 56
     },
     {
       "dir": "scripts",
@@ -120,7 +74,7 @@
     },
     {
       "dir": "(root)",
-      "files": 32
+      "files": 36
     },
     {
       "dir": "portable",
@@ -143,6 +97,10 @@
       "files": 13
     },
     {
+      "dir": "src/styles",
+      "files": 11
+    },
+    {
       "dir": ".github",
       "files": 10
     },
@@ -152,10 +110,6 @@
     },
     {
       "dir": "site-os",
-      "files": 10
-    },
-    {
-      "dir": "src/styles",
       "files": 10
     },
     {
@@ -667,6 +621,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "282b30d",
+      "date": "2026-12-21T16:19:11+01:00",
+      "subject": "feat(desktop,forge): JARVIS 7.0 Sovereign Desktop Evolution & Forge Workbench — Multi-Window Registry, SyncBus, ToolStatus, Matrix Desktop UI i raporty QA"
+    },
+    {
       "hash": "de2980f",
       "date": "2026-12-21T14:12:33+01:00",
       "subject": "feat(forge): JARVIS Forge 10.0 — katalog 11 modeli, Auto-Router zlozonosci, playbook SWE 2026, Live Voice i ksiega nr 9"
@@ -710,11 +669,6 @@
       "hash": "57d0f91",
       "date": "2026-12-21T01:42:34+01:00",
       "subject": "feat(audit): agy Gemini 4 Neon supervised fixes, IPv4-first launcher & full API/Voice encyclopedia"
-    },
-    {
-      "hash": "5b3e74f",
-      "date": "2026-12-21T00:49:49+01:00",
-      "subject": "fix(launcher): only set LIBVA_DRIVER_NAME=i965 on Intel GPUs"
     }
   ],
   "checks": {
@@ -728,7 +682,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita 4c0d75e, HEAD to de2980f — kod się różni",
+      "reason": "raport z commita 4c0d75e, HEAD to 282b30d — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -741,7 +695,7 @@
         "problems": "✖ 4 problems (1 error, 3 warnings)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to de2980f — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 282b30d — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -755,7 +709,7 @@
         "tests": "Tests  1 failed | 4594 passed (4595)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to de2980f — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 282b30d — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -768,7 +722,7 @@
         "built": null
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to de2980f — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 282b30d — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -1124,5 +1078,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "eda0c9afbbd19a161ec5dc07bbc86373a7bd4151840e1cb65ce9f88ee803dac4"
+  "integrity": "e266164b30919862009d33de15260d2e0d304805ba51bf0f9ea23a53081c6ba8"
 }
