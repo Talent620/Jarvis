@@ -264,4 +264,35 @@ describe("Colab anti-disconnect stability, uncensored 18+ routing & OpenRouter t
     expect(liveNb).toContain("timeout_keep_alive=75");
     expect(liveNb).toContain("Tunnel Watchdog");
   });
+
+  it("zwykły czat daje Colab/Modal 12 s connectTimeoutMs i nie spada cicho na NVIDIA przy HTTP 503 podczas przełączania modelu", async () => {
+    const brainSrc = fs.readFileSync(path.resolve(process.cwd(), "src/lib/brain.ts"), "utf8");
+    expect(brainSrc).toContain(
+      'connectTimeoutMs: isColabAttempt || isModalServerlessAttempt ? 12_000 : provider === "ollama" ? 1500 : 3000',
+    );
+    expect(brainSrc).toContain("Trwa przełączanie modelu na GPU Google Colab");
+
+    store.setSettings({
+      provider: "modal",
+      model: "dphn/Dolphin-Mistral-24B-Venice-Edition",
+      modalUrl: `${COLAB_URL}/v1`,
+      unfilteredLocal: true,
+      keys: { ...store.settings.keys, modal: COLAB_TOK, groq: FAKE_GROQ_KEY },
+    });
+
+    const calledUrls: string[] = [];
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      calledUrls.push(String(input));
+      return new Response(
+        JSON.stringify({ error: { message: "Trwa przełączanie modelu na GPU — spróbuj ponownie za kilka sekund." } }),
+        { status: 503, headers: { "content-type": "application/json" } },
+      );
+    }) as unknown as typeof fetch;
+
+    const reply = await askJarvis([{ role: "user", content: "Opowiedz krótką fikcyjną scenę dorosłych." }]);
+    expect(calledUrls.some((u) => u.includes("groq.com"))).toBe(false);
+    expect(reply.via).toBe("modal");
+    expect(reply.fellBack).toBe(false);
+    expect(reply.text).toContain("Trwa przełączanie modelu na GPU Google Colab");
+  });
 });

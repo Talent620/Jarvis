@@ -1,23 +1,20 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-21T23:00:48.346Z",
+  "generatedAt": "2026-12-21T23:11:26.343Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "c89dd56d78e0bfd9785c34df7dd25bb91ea33d33",
-    "shortCommit": "c89dd56",
+    "commit": "d39b2487ddfdc4c3145bef325817964b64a1836f",
+    "shortCommit": "d39b248",
     "branch": "feat/jarvis-sovereign-nexus-v5",
     "dirty": true,
     "changes": [
-      "M JARVIS_COLAB_LIVE_PHONE.ipynb",
-      " M android/app/capacitor.build.gradle",
+      "M android/app/capacitor.build.gradle",
       " M android/capacitor.settings.gradle",
-      " M src/App.tsx",
-      " M src/components/Settings.tsx",
-      " M src/lib/modelHub.ts",
-      " M tests/jarvisFreeModelsAndIncognito.test.ts"
+      " M src/lib/brain.ts",
+      " M tests/colabStabilityUncensoredAutonomy.test.ts"
     ],
-    "worktreeFingerprint": "f8395f940a22619ac6c0d666b2fe549fca2b8a06d0951b29ee546d975dcced52"
+    "worktreeFingerprint": "63a7133cd9f7814c4d667e58e443f66fe6ea0325dd811de1d6cd63edfed102d0"
   },
   "repository": {
     "status": "OK",
@@ -626,6 +623,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "d39b248",
+      "date": "2026-12-22T00:00:48+01:00",
+      "subject": "feat(ui): wyraźna karta NSFW 1-klik, oznaczenie ($ kredyty) dla płatnego OpenRouter i bezpieczny VRAM swap w Colab"
+    },
+    {
       "hash": "c89dd56",
       "date": "2026-12-21T23:45:11+01:00",
       "subject": "fix(live-18+): wymuś routing na aktywny Colab GPU i zablokuj cichy fallback na 503"
@@ -669,11 +671,6 @@
       "hash": "282b30d",
       "date": "2026-12-21T16:19:11+01:00",
       "subject": "feat(desktop,forge): JARVIS 7.0 Sovereign Desktop Evolution & Forge Workbench — Multi-Window Registry, SyncBus, ToolStatus, Matrix Desktop UI i raporty QA"
-    },
-    {
-      "hash": "de2980f",
-      "date": "2026-12-21T14:12:33+01:00",
-      "subject": "feat(forge): JARVIS Forge 10.0 — katalog 11 modeli, Auto-Router zlozonosci, playbook SWE 2026, Live Voice i ksiega nr 9"
     }
   ],
   "checks": {
@@ -687,7 +684,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita 4c0d75e, HEAD to c89dd56 — kod się różni",
+      "reason": "raport z commita 4c0d75e, HEAD to d39b248 — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -700,7 +697,7 @@
         "problems": "✖ 4 problems (1 error, 3 warnings)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to c89dd56 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to d39b248 — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -714,7 +711,7 @@
         "tests": "Tests  1 failed | 4594 passed (4595)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to c89dd56 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to d39b248 — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -727,7 +724,7 @@
         "built": null
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to c89dd56 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to d39b248 — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -1083,5 +1080,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "53721c2d0a1faeffc62e93e6a87e552b504124118329812b18ec8b0da6a6e42f"
+  "integrity": "d43deea6cbe33021057e657e350e2cdb936d90e7c82af380ec02a781772c8157"
 }

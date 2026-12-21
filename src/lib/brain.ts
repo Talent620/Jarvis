@@ -1774,7 +1774,7 @@ async function askJarvisUnguarded(
             model,
             onToken: onTok,
             signal: attemptCtrl.signal,
-            connectTimeoutMs: isColabAttempt || isModalServerlessAttempt || provider === "ollama" ? 1500 : 3000,
+            connectTimeoutMs: isColabAttempt || isModalServerlessAttempt ? 12_000 : provider === "ollama" ? 1500 : 3000,
             fastFailover: hasFailover && !(store.settings.unfilteredLocal && isUncensored(model)),
             ...(recordedToolTurns.length > 0 ? { seedToolTurns: [...recordedToolTurns] } : {}),
             onToolTurnRecorded: (entry) => {
@@ -2080,6 +2080,21 @@ async function askJarvisUnguarded(
         lastErr = e;
         const msg = e instanceof Error ? e.message : String(e);
         const safeMsg = sanitizeFailReason(humanize(msg) || msg);
+        const isColabEp = provider === "modal" && isColabModalEndpoint(store.settings.modalUrl);
+        if (
+          isColabEp &&
+          store.settings.unfilteredLocal &&
+          (/\b503\b|prze[łl][ąa]czanie modelu na gpu/i.test(msg))
+        ) {
+          onStatus?.(null);
+          return {
+            text: "⏳ Trwa przełączanie modelu na GPU Google Colab — odczekaj chwilę i wyślij ponownie.",
+            via: "modal",
+            model,
+            fellBack: false,
+            tools: [],
+          };
+        }
         recordLatency("provider:" + provider, Date.now() - t0, false, model);
         const c = reportFailure(provider, model, apiKey, e);
         const gwCls = classifyGatewayError(e);
