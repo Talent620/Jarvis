@@ -1,33 +1,29 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-21T11:16:13.978Z",
+  "generatedAt": "2026-12-21T11:41:10.148Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "77928b02e2c23fa73d99df6ecee105efcc584f4d",
-    "shortCommit": "77928b0",
+    "commit": "fdecacb912b00df09d438690d33364aff1ac75ac",
+    "shortCommit": "fdecacb",
     "branch": "feat/jarvis-sovereign-nexus-v5",
     "dirty": true,
     "changes": [
       "M android/app/capacitor.build.gradle",
       " M android/capacitor.settings.gradle",
-      " M src/App.tsx",
-      " M src/lib/autoBootConnect.ts",
-      " M src/lib/operatorExtensions.ts",
-      " M src/lib/tools.ts",
-      "?? docs/jarvis-wiedza-drive/01_PELNY_KATALOG_MOZLIWOSCI_I_KOMEND_JARVIS_7.md",
-      "?? docs/jarvis-wiedza-drive/02_SILNIK_GLOSU_CINEMA_DUPLEX_I_TRI_HEMISPHERE_2.md",
-      "?? docs/jarvis-wiedza-drive/03_DEEP_RESEARCH_OSINT_ARCHIWA_I_NAUKA.md",
-      "?? docs/jarvis-wiedza-drive/04_TRUST_ENGINE_SHADOW_PROOF_I_BEZPIECZENSTWO.md",
-      "?? docs/jarvis-wiedza-drive/05_UBUNTU_LINUX_PIPEWIRE_I_OPTYMALIZACJA_SPRZETU.md",
-      "?? docs/jarvis-wiedza-drive/06_LABORATORIUM_ELEKTRONICZNE_IOT_I_DRUK_3D.md",
-      "?? docs/jarvis-wiedza-drive/07_IMPULS_FINANSE_AKADEMIA_CRM_I_BIZNES.md",
-      "?? docs/jarvis-wiedza-drive/08_SAMOROZWOJ_SKILLE_MCP_I_TWORZENIE_FUNKCJI.md",
-      "?? project-memory/events/20261221T111613720Z-antigravity-jarvis-wiedza-drive-and-relentless-deep-research.json",
-      "?? src/lib/omni/relentlessDeepResearch.ts",
-      "?? tests/relentlessResearchAndDriveKnowledge.test.ts"
+      " M docs/jarvis-wiedza-drive/08_SAMOROZWOJ_SKILLE_MCP_I_TWORZENIE_FUNKCJI.md",
+      " M forge/providers.mjs",
+      " M forge/server.mjs",
+      " M src/components/ForgeWorkspace.tsx",
+      " M src/lib/forgeClient.ts",
+      " M src/main.tsx",
+      "?? forge/cli-harnesses.mjs",
+      "?? project-memory/events/20261221T114109856Z-antigravity-jarvis-forge-8-matrix-foundry-harnesses-and-acco.json",
+      "?? src/components/forge/MatrixRainHeader.tsx",
+      "?? src/styles/forgeMatrixFoundry.css",
+      "?? tests/jarvisForgeMatrixAndHarnesses.test.ts"
     ],
-    "worktreeFingerprint": "b86b234e14317bbc55824e1c121886e53e4a5b41de56fb9b5931603383f9c459"
+    "worktreeFingerprint": "d71ddbf31523f3ae6315c7402f6ab6d0104c0e75c7bd5b0c9cbf72667c15cab9"
   },
   "repository": {
     "status": "OK",
@@ -49,19 +45,19 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 512
+      "files": 513
     },
     {
       "dir": "src/lib",
-      "files": 456
+      "files": 457
     },
     {
       "dir": "docs",
-      "files": 261
+      "files": 269
     },
     {
       "dir": "project-memory",
-      "files": 170
+      "files": 171
     },
     {
       "dir": "src/components",
@@ -635,6 +631,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "fdecacb",
+      "date": "2026-12-21T12:16:17+01:00",
+      "subject": "feat(research,drive): add JARVIS_Wiedza Drive bundle and 5-layer relentless deep research engine"
+    },
+    {
       "hash": "77928b0",
       "date": "2026-12-21T03:19:20+01:00",
       "subject": "chore(export): update AI Studio Google Drive exporter to 2026-12-21 (377c1ae)"
@@ -678,11 +679,6 @@
       "hash": "6839f13",
       "date": "2026-12-20T17:37:14+01:00",
       "subject": "feat(sovereign-core): implement JARVIS 7.0 Sovereign Pioneer Upgrade (5 pillars)"
-    },
-    {
-      "hash": "8890dcf",
-      "date": "2026-12-20T16:23:59+01:00",
-      "subject": "refactor(audit): buildSanitizedChildEnv, sanitizeFts5Query, async pair BrowserBridge, Pre-Roll 560ms Jabra i leniwe wydzielenie 9 modułów z tools.ts"
     }
   ],
   "checks": {
@@ -696,7 +692,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita 4c0d75e, HEAD to 77928b0 — kod się różni",
+      "reason": "raport z commita 4c0d75e, HEAD to fdecacb — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -709,7 +705,7 @@
         "problems": "✖ 4 problems (1 error, 3 warnings)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 77928b0 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to fdecacb — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -723,7 +719,7 @@
         "tests": "Tests  1 failed | 4594 passed (4595)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 77928b0 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to fdecacb — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -736,7 +732,7 @@
         "built": null
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 77928b0 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to fdecacb — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -894,10 +890,18 @@
     ]
   },
   "events": {
-    "total": 138,
-    "valid": 138,
+    "total": 139,
+    "valid": 139,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261221T114109856Z-antigravity-jarvis-forge-8-matrix-foundry-harnesses-and-acco.json",
+        "timestamp": "2026-12-21T11:41:09.856Z",
+        "agent": "antigravity",
+        "taskId": "jarvis-forge-8-matrix-foundry-harnesses-and-accounts",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Po kliknięciu Zaloguj OAuth na karcie Claude Code użytkownik dokończy sesję Anthropic w Chrome (4/5 silniki CLI i 7/8 kont już aktywne)."
+      },
       {
         "file": "project-memory/events/20261221T111613720Z-antigravity-jarvis-wiedza-drive-and-relentless-deep-research.json",
         "timestamp": "2026-12-21T11:16:13.720Z",
@@ -969,20 +973,12 @@
         "taskId": "post-audit-hardening-and-decomp",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Fizyczna weryfikacja barge-in z pre-roll 560 ms na Jabra Link 370 oraz ewentualna dalsza dekompozycja Settings.tsx."
-      },
-      {
-        "file": "project-memory/events/20261220T132612872Z-antigravity-ubuntu-sovereign-os-upgrade.json",
-        "timestamp": "2026-12-20T13:26:12.872Z",
-        "agent": "antigravity",
-        "taskId": "ubuntu-sovereign-os-upgrade",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Opcjonalnie: systemctl --user enable --now jarvis.service, załadowanie XPI w Firefox i instalacja Tailscale pod dostęp z Android APK po LTE."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261221T111613720Z-antigravity-jarvis-wiedza-drive-and-relentless-deep-research.json",
-    "text": "Użytkownik może dodawać własne notatki .md/.txt lub Google Docs do folderu JARVIS_Wiedza (do ~3000 znaków na szybki RAG) oraz używać web_research z exhaustive:true."
+    "from": "project-memory/events/20261221T114109856Z-antigravity-jarvis-forge-8-matrix-foundry-harnesses-and-acco.json",
+    "text": "Po kliknięciu Zaloguj OAuth na karcie Claude Code użytkownik dokończy sesję Anthropic w Chrome (4/5 silniki CLI i 7/8 kont już aktywne)."
   },
   "decisions": [
     {
@@ -1092,5 +1088,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "a34f3fb7fccc2f680ab12be5b5bf24c1dbd79b169ae12802b9510143d25ac0ab"
+  "integrity": "d0cb004fdf2b1196b087cf220bc702a406f8e34ee2e1dce9d6008d83874a2804"
 }

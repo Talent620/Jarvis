@@ -30,7 +30,7 @@ export interface ForgeProviderStatus {
   label: string;
   costTier: "local" | "free_api" | "promo_credit" | "paid";
   protocol: string;
-  status: "ready" | "offline" | "untested" | "not_configured" | "auth_error" | "blocked_by_policy" | "cooldown";
+  status: "ready" | "offline" | "untested" | "not_configured" | "auth_error" | "billing_quarantine" | "blocked_by_policy" | "cooldown";
   statusReason: string;
   allowedInPolicy: boolean;
   defaultModel: string;
@@ -38,7 +38,86 @@ export interface ForgeProviderStatus {
   limitsNote: string;
   privacyNote: string;
   learnedScore: number | null;
+  keyPoolSize?: number;
   installedModels?: string[];
+}
+
+export type ForgeHarnessId =
+  | "forge_free_mesh"
+  | "antigravity"
+  | "codex"
+  | "gemini_cli"
+  | "opencode"
+  | "claude_code"
+  | "arena";
+
+export type ForgeHarnessMode = "write" | "read_only" | "plan" | "review";
+
+export interface ForgeCliHarnessInfo {
+  id: string;
+  label: string;
+  shortLabel: string;
+  binaryFound: boolean;
+  binaryPath: string | null;
+  version: string | null;
+  status: "ready" | "needs_login" | "missing";
+  statusLabel: string;
+  authSource: string;
+  costLabel: string;
+  modes: string[];
+  canLoginInteractive: boolean;
+  loginHint: string;
+}
+
+export interface ForgeAccountInfo {
+  id: string;
+  label: string;
+  connected: boolean;
+  status: "connected" | "needs_login" | "missing" | "billing_quarantine";
+  accountLabel: string;
+  costBadge: string;
+  detail: string;
+  canLoginInteractive: boolean;
+  loginHarnessId?: string;
+}
+
+export interface ForgeHarnessStatusResponse {
+  ok: boolean;
+  harnesses: ForgeCliHarnessInfo[];
+  accounts: ForgeAccountInfo[];
+  summary: {
+    harnessesReady: number;
+    harnessesTotal: number;
+    accountsConnected: number;
+    accountsTotal: number;
+  };
+}
+
+export interface ForgeArenaEntry {
+  harnessId: string;
+  resolvedEngine: string;
+  ok: boolean;
+  exitCode: number;
+  durationMs: number;
+  stdout: string;
+  stderr: string;
+  timedOut?: boolean;
+}
+
+export interface ForgeHarnessRunResponse {
+  ok: boolean;
+  harnessId: string;
+  resolvedEngine?: string;
+  mode?: string;
+  exitCode?: number;
+  durationMs?: number;
+  stdout?: string;
+  stderr?: string;
+  timedOut?: boolean;
+  gitStatus?: string;
+  gitDiff?: string;
+  error?: string;
+  results?: ForgeArenaEntry[];
 }
 
 export interface ForgePlanStep {
@@ -565,6 +644,54 @@ export async function rollbackForgeRunClient(runId: string, repoPath?: string): 
 export async function getForgeMemory(repoPath?: string): Promise<{ repoRoot: string; memory: ForgeMemorySnapshot }> {
   const q = repoPath ? `?path=${encodeURIComponent(repoPath)}` : "";
   return forgeFetch(`/api/memory${q}`);
+}
+
+export async function getForgeHarnessesStatus(repoPath?: string): Promise<ForgeHarnessStatusResponse> {
+  return forgeFetch("/api/harnesses/status", {
+    method: "POST",
+    body: JSON.stringify({
+      repoPath: repoPath || undefined,
+      providerKeys: collectJarvisProviderKeys("zero_cost"),
+      probe: false,
+    }),
+  });
+}
+
+export async function runForgeHarness(params: {
+  harnessId: string;
+  harnessIds?: string[];
+  prompt: string;
+  repoPath?: string;
+  mode?: ForgeHarnessMode;
+  effort?: "low" | "medium" | "high";
+  timeoutMs?: number;
+}): Promise<ForgeHarnessRunResponse> {
+  return forgeFetch("/api/harnesses/run", {
+    method: "POST",
+    body: JSON.stringify({
+      harnessId: params.harnessId,
+      harnessIds: params.harnessIds,
+      prompt: params.prompt,
+      repoPath: params.repoPath || undefined,
+      mode: params.mode || "read_only",
+      effort: params.effort || "medium",
+      timeoutMs: params.timeoutMs || 120000,
+      providerKeys: collectJarvisProviderKeys("zero_cost"),
+    }),
+  });
+}
+
+export async function loginForgeHarness(harnessId: string): Promise<{
+  ok: boolean;
+  harnessId?: string;
+  terminal?: string;
+  message?: string;
+  error?: string;
+}> {
+  return forgeFetch("/api/harnesses/login", {
+    method: "POST",
+    body: JSON.stringify({ harnessId }),
+  });
 }
 
 /** Subskrybuj żywy strumień zdarzeń SSE z automatycznym wznawianiem po utracie połączenia i dogonieniem stanu przez REST. */

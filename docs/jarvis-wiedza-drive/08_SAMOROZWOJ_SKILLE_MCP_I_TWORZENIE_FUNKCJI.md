@@ -11,9 +11,9 @@ JARVIS 7.0 został zaprojektowany jako rozszerzalny system operacyjny AI: możes
 - Katalog MCP pozwala jednym kliknięciem łączyć i testować gotowe serwery narzędzi (health probe, stan połączenia, bezpieczeństwo uprawnień).
 - Wszystkie nowe zdolności są rejestrowane w jednej bramie `Unified Capability Gateway`, dzięki czemu od razu stają się dostępne w UI, palecie `Ctrl+K`, czacie oraz rozmowie głosowej (przy zachowaniu limitu `<= 62` narzędzi w `LIVE_VOICE_CORE_TOOLS`, aby nie przeładowywać okienka głosowego).
 
-## Zespoły agentów (`agentTeams.ts`) i Jarvis Forge
+## Zespoły agentów (`agentTeams.ts`) i Jarvis Forge 8.0 Matrix Cyber-Foundry
 - Złożone zadania wieloetapowe można dzielić między wyspecjalizowanych agentów (researcher, architekt, weryfikator) pracujących na jawnych kontraktach dowodowych.
-- `Jarvis Forge` i `WebStudio` wspierają generowanie oraz iteracyjne poprawianie aplikacji, stron i narzędzi pomocniczych z pełną weryfikacją w testach i podglądzie.
+- **Jarvis Forge 8.0** (motyw **Matrix Sovereign Cyber-Foundry** z przełącznikiem `Matrix Foundry` / `Obsidian Studio`) integruje **7 silników kodowania** w jednym miejscu: darmowy `Free Autopilot (0.00 PLN)` (pula `NVIDIA_API_KEYS ×2`: `qwen/qwen4-35b-a3b` + `nemotron-3.5-lightning`, `Cohere command-a-03-2025`, rotacja round-robin, kwarantanna `HTTP 402`), `Antigravity CLI (agy)`, `OpenAI Codex CLI` (`exec`/`review`), `Gemini CLI / Ultra Bridge`, `OpenCode Free Agent` (`0.00 PLN` NIM), `Claude Code` (status + 1-klik logowanie OAuth) oraz równoległą `Arenę Multi-Agent`.
 
 ## `BrowserBridge (:47823)` i automatyzacja przeglądarki
 - Lokalne rozszerzenie `extension/browser-bridge/` paruje się z JARVIS-em jednym kliknięciem (6-cyfrowy kod WebSocket), umożliwiając odczyt kontekstu aktywnej karty i zaznaczenia tekstu.

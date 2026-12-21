@@ -84,16 +84,17 @@ export const FORGE_PROVIDERS = {
     costTier: "free_api",
     protocol: "openai",
     endpoint: "https://api.cerebras.ai/v1/chat/completions",
+    extraHeaders: { "User-Agent": "JARVIS-Forge/7.0" },
     envKeys: ["CEREBRAS_API_KEY"],
     requiresKey: true,
     limitsNote: "~1M tokenów/dzień, 5–30 RPM, ekstremalna szybkość, bez karty.",
     privacyNote: "API chmurowe; nie wysyłać sekretów.",
     contextChars: 48_000,
     roleModels: {
-      architect: "qwen-3-32b",
-      developer: "qwen-3-32b",
-      debugger: "llama-3.3-70b",
-      reviewer: "llama-3.3-70b",
+      architect: "gpt-oss-120b",
+      developer: "qwen-3.8-27b",
+      debugger: "gpt-oss-120b",
+      reviewer: "qwen-3.8-27b",
     },
     rolePriority: { architect: 86, developer: 93, debugger: 90, reviewer: 85 },
   },
@@ -141,16 +142,16 @@ export const FORGE_PROVIDERS = {
     costTier: "free_api",
     protocol: "openai",
     endpoint: "https://integrate.api.nvidia.com/v1/chat/completions",
-    envKeys: ["NVIDIA_API_KEY", "NVIDIA_NIM_API_KEY"],
+    envKeys: ["NVIDIA_API_KEYS", "NVIDIA_API_KEY", "NVIDIA_NIM_API_KEY"],
     requiresKey: true,
-    limitsNote: "Darmowy katalog Developer Program (~40 RPM), wymaga weryfikacji tel.",
+    limitsNote: "Darmowy katalog Developer Program (~40 RPM), rotacja puli kluczy round-robin.",
     privacyNote: "Do prototypowania i rozwoju.",
     contextChars: 48_000,
     roleModels: {
-      architect: "deepseek-ai/deepseek-r1",
-      developer: "qwen/qwen2.5-coder-32b-instruct",
-      debugger: "qwen/qwen2.5-coder-32b-instruct",
-      reviewer: "meta/llama-3.3-70b-instruct",
+      architect: "qwen/qwen4-35b-a3b",
+      developer: "qwen/qwen4-35b-a3b",
+      debugger: "qwen/qwen4-35b-a3b",
+      reviewer: "nvidia/nemotron-3.5-lightning-30b-a3b",
     },
     rolePriority: { architect: 85, developer: 92, debugger: 91, reviewer: 84 },
   },
@@ -266,7 +267,7 @@ export const FORGE_PROVIDERS = {
     roleModels: {
       architect: "command-a-03-2025",
       developer: "command-a-03-2025",
-      debugger: "command-r-plus-08-2024",
+      debugger: "command-a-03-2025",
       reviewer: "command-a-03-2025",
     },
     rolePriority: { architect: 75, developer: 70, debugger: 72, reviewer: 78 },
@@ -1216,21 +1217,48 @@ export function createProviderPool({
   const registry = { ...FORGE_PROVIDERS, ...customProviders };
   const cooldownUntil = new Map(); // providerId -> timestamp
   const authBlocked = new Set();
+  const billingBlocked = new Set();
+  const keyCursor = new Map(); // providerId -> round-robin index
   const modalBridge = createModalBridgeSession();
   let ollamaProbeCache = { checkedAt: 0, online: false, models: [], url: ollamaUrl || env.OLLAMA_URL || "http://127.0.0.1:11434" };
   let modalStatusCache = { checkedAt: 0, result: null };
 
-  function resolveKey(spec, overrideKeys = {}) {
-    if (!spec.requiresKey) return "local";
+  function splitKeyPool(raw) {
+    return String(raw || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+
+  function resolveKeyPool(spec, overrideKeys = {}) {
+    if (!spec.requiresKey) return ["local"];
     const direct = overrideKeys?.[spec.id];
-    if (typeof direct === "string" && direct.trim()) return direct.trim();
+    if (typeof direct === "string" && direct.trim()) {
+      const p = splitKeyPool(direct);
+      if (p.length) return p;
+    }
     const init = runtimeKeys?.[spec.id];
-    if (typeof init === "string" && init.trim()) return init.trim();
+    if (typeof init === "string" && init.trim()) {
+      const p = splitKeyPool(init);
+      if (p.length) return p;
+    }
     for (const envName of spec.envKeys || []) {
       const v = env?.[envName];
-      if (typeof v === "string" && v.trim()) return v.trim();
+      if (typeof v === "string" && v.trim()) {
+        const p = splitKeyPool(v);
+        if (p.length) return p;
+      }
     }
-    return "";
+    return [];
+  }
+
+  function resolveKey(spec, overrideKeys = {}) {
+    const poolKeys = resolveKeyPool(spec, overrideKeys);
+    if (!poolKeys.length) return "";
+    if (poolKeys.length === 1) return poolKeys[0];
+    const idx = (keyCursor.get(spec.id) || 0) % poolKeys.length;
+    keyCursor.set(spec.id, (idx + 1) % poolKeys.length);
+    return poolKeys[idx];
   }
 
   function sanitizeOllamaUrl(raw) {
@@ -1374,7 +1402,8 @@ export function createProviderPool({
     const modalBridgeState = (enableModalBridge || env?.FORGE_MODAL_BRIDGE) ? probeModal(false) : null;
 
     return Object.values(registry).map((spec) => {
-      const key = resolveKey(spec, overrideKeys);
+      const poolKeys = resolveKeyPool(spec, overrideKeys);
+      const key = poolKeys[0] || "";
       const endpoint = resolveEndpoint(spec, overrideKeys);
       const defaultModel = spec.id === "ollama"
         ? (pickBestLocalOllamaModel(ollamaState.models, "developer", hardware) || spec.roleModels.developer)
@@ -1398,6 +1427,9 @@ export function createProviderPool({
       } else if (!key || !endpoint) {
         status = "not_configured";
         statusReason = !key ? `Brak klucza API (${(spec.envKeys || []).join(" / ") || "ustawienia"})` : "Brak adresu/Account ID";
+      } else if (billingBlocked.has(spec.id)) {
+        status = "billing_quarantine";
+        statusReason = "Konto wymaga aktywacji bilingu/kredytów (HTTP 402) — pomijane w trybie 0.00 PLN";
       } else if (authBlocked.has(spec.id)) {
         status = "auth_error";
         statusReason = "Klucz odrzucony (401/403)";
@@ -1425,6 +1457,7 @@ export function createProviderPool({
         limitsNote: spec.limitsNote,
         privacyNote: spec.privacyNote,
         learnedScore: devScore,
+        keyPoolSize: spec.requiresKey ? poolKeys.length : 0,
         ...(spec.id === "ollama" ? { installedModels: ollamaState.models } : {}),
       };
     });
@@ -1456,7 +1489,7 @@ export function createProviderPool({
 
     for (const spec of Object.values(registry)) {
       if (exclude.has(spec.id)) continue;
-      if (authBlocked.has(spec.id)) continue;
+      if (authBlocked.has(spec.id) || billingBlocked.has(spec.id)) continue;
       if ((cooldownUntil.get(spec.id) || 0) > now) continue;
 
       const category = costCategoryOf(spec.costTier);
@@ -1481,6 +1514,7 @@ export function createProviderPool({
       const policy = isAllowedByCostPolicy(spec, model, costPolicy, { promoBudget, promoGovernor });
       if (!policy.ok) continue;
 
+      const keyPool = resolveKeyPool(spec, overrideKeys);
       const key = resolveKey(spec, overrideKeys);
       const endpoint = resolveEndpoint(spec, overrideKeys);
       let useModalBridge = false;
@@ -1517,6 +1551,7 @@ export function createProviderPool({
         model,
         costCategory: category,
         apiKey: key,
+        keyPool,
         endpoint,
         useModalBridge,
         score,
@@ -1616,43 +1651,69 @@ export function createProviderPool({
       }
 
       const t0 = Date.now();
-      try {
-        let reply;
-        if (cand.provider === "colab") await enforceColabBudget(cand.endpoint, cand.apiKey);
+      const executeSingle = async (useModel, useKey) => {
+        if (cand.provider === "colab") await enforceColabBudget(cand.endpoint, useKey);
         if (cand.spec.protocol === "custom" && typeof cand.spec.invoke === "function") {
-          reply = await cand.spec.invoke({ role, model: cand.model, system, messages, tools, temperature, signal });
-        } else if (cand.useModalBridge) {
-          reply = await modalBridge.invoke({ model: cand.model, system, messages, tools, temperature, signal });
-        } else if (cand.spec.protocol === "gemini") {
-          reply = await callGeminiProtocol({ endpoint: cand.endpoint, apiKey: cand.apiKey, model: cand.model, system, messages, tools, signal });
-        } else if (cand.spec.protocol === "ollama") {
-          reply = await callOllamaProtocol({ endpoint: cand.endpoint, model: cand.model, system, messages, tools, hardware, temperature, signal });
-        } else if (cand.provider === "colab") {
-          reply = await callColabProtocolWithRetry({
+          return cand.spec.invoke({ role, model: useModel, system, messages, tools, temperature, signal });
+        }
+        if (cand.useModalBridge) {
+          return modalBridge.invoke({ model: useModel, system, messages, tools, temperature, signal });
+        }
+        if (cand.spec.protocol === "gemini") {
+          return callGeminiProtocol({ endpoint: cand.endpoint, apiKey: useKey, model: useModel, system, messages, tools, signal });
+        }
+        if (cand.spec.protocol === "ollama") {
+          return callOllamaProtocol({ endpoint: cand.endpoint, model: useModel, system, messages, tools, hardware, temperature, signal });
+        }
+        if (cand.provider === "colab") {
+          const r = await callColabProtocolWithRetry({
             endpoint: cand.endpoint,
-            apiKey: cand.apiKey,
-            model: cand.model,
+            apiKey: useKey,
+            model: useModel,
             system,
             messages,
             tools,
             extraHeaders: cand.spec.extraHeaders || {},
             signal,
           });
-          reply = { ...reply, content: stripThinkingTags(reply.content) };
-        } else if (cand.spec.protocol === "anthropic") {
-          reply = await callAnthropicProtocol({ endpoint: cand.endpoint, apiKey: cand.apiKey, model: cand.model, system, messages, tools, signal });
-        } else {
-          reply = await callOpenAiProtocol({
-            endpoint: cand.endpoint,
-            apiKey: cand.apiKey,
-            model: cand.model,
-            system,
-            messages,
-            tools,
-            extraHeaders: cand.spec.extraHeaders || {},
-            signal,
-          });
-          reply = { ...reply, content: stripThinkingTags(reply.content) };
+          return { ...r, content: stripThinkingTags(r.content) };
+        }
+        if (cand.spec.protocol === "anthropic") {
+          return callAnthropicProtocol({ endpoint: cand.endpoint, apiKey: useKey, model: useModel, system, messages, tools, signal });
+        }
+        const r = await callOpenAiProtocol({
+          endpoint: cand.endpoint,
+          apiKey: useKey,
+          model: useModel,
+          system,
+          messages,
+          tools,
+          extraHeaders: cand.spec.extraHeaders || {},
+          signal,
+        });
+        return { ...r, content: stripThinkingTags(r.content) };
+      };
+
+      try {
+        let activeModel = cand.model;
+        let reply;
+        try {
+          reply = await executeSingle(activeModel, cand.apiKey);
+        } catch (firstErr) {
+          const firstStatus = Number(firstErr?.status || 0);
+          // 410 Gone: automatyczny jednorazowy remap na aktualny model katalogowy dla danej roli
+          const catalogModel = cand.spec.roleModels?.[role] || cand.spec.roleModels?.developer;
+          if (firstStatus === 410 && catalogModel && catalogModel !== activeModel) {
+            activeModel = catalogModel;
+            reply = await executeSingle(activeModel, cand.apiKey);
+          } else if (firstStatus === 429 && Array.isArray(cand.keyPool) && cand.keyPool.length > 1) {
+            // 429 z pulą wielu kluczy: spróbuj kolejnego klucza tego samego dostawcy przed cooldownem
+            const altKey = cand.keyPool.find((k) => k !== cand.apiKey);
+            if (!altKey) throw firstErr;
+            reply = await executeSingle(activeModel, altKey);
+          } else {
+            throw firstErr;
+          }
         }
         const latencyMs = Date.now() - t0;
         let promoUsage = null;
@@ -1667,7 +1728,7 @@ export function createProviderPool({
         }
         activeMemory?.recordModelOutcome({
           provider: cand.provider,
-          model: cand.model,
+          model: activeModel,
           role,
           ok: true,
           latencyMs,
@@ -1680,7 +1741,7 @@ export function createProviderPool({
         return {
           ...reply,
           provider: cand.provider,
-          model: cand.model,
+          model: activeModel,
           costTier: cand.spec.costTier,
           costCategory: costCategoryOf(cand.spec.costTier),
           contextChars: effectiveContextChars,
@@ -1707,6 +1768,7 @@ export function createProviderPool({
         } else if (status === 401 || status === 403) {
           authBlocked.add(cand.provider);
         } else if (status === 402) {
+          billingBlocked.add(cand.provider);
           cooldownUntil.set(cand.provider, Date.now() + 24 * 3600_000);
         } else if (!signal?.aborted && (status === 0 || status >= 500) && transientCooldownMs > 0) {
           const isTimeoutAbort = e?.name === "AbortError" || /aborted|timeout/i.test(String(e?.message || ""));

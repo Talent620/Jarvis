@@ -26,6 +26,7 @@ import Modal from "./Modal";
 import WorkspaceLayout from "./workspace/WorkspaceLayout";
 import ZeroCostTelemetryRibbon from "./workspace/ZeroCostTelemetryRibbon";
 import DiffSyntaxView, { computeDiffStats } from "./forge/DiffSyntaxView";
+import MatrixRainHeader from "./forge/MatrixRainHeader";
 import { setDirty, usePersistentState } from "../lib/workspaceState";
 import {
   captureContextSnapshot,
@@ -47,17 +48,25 @@ import {
   cancelForgeRun,
   connectForge,
   decideAutopilotRun,
+  getForgeHarnessesStatus,
   getForgeMemory,
   getForgeProviders,
   getForgeRun,
   listForgeRuns,
+  loginForgeHarness,
   pauseForgeRun,
   resumeForgeRun,
   rollbackForgeRunClient,
+  runForgeHarness,
   startAutopilotRun,
   subscribeForgeRun,
+  type ForgeAccountInfo,
+  type ForgeCliHarnessInfo,
   type ForgeCostPolicy,
   type ForgeHardwareProfile,
+  type ForgeHarnessId,
+  type ForgeHarnessMode,
+  type ForgeHarnessRunResponse,
   type ForgeMemorySnapshot,
   type ForgeProviderStatus,
   type ForgeRunState,
@@ -119,6 +128,124 @@ const EXAMPLES = [
   "Zbuduj nowy moduł pomocniczy z kompletem testów jednostkowych",
 ];
 
+const PROVIDER_STATUS_PL: Record<string, string> = {
+  ready: "Gotowy (0 PLN)",
+  offline: "Wyłączony",
+  untested: "Brak modeli",
+  not_configured: "Brak klucza",
+  auth_error: "Błąd klucza (401/403)",
+  billing_quarantine: "Brak kredytów (402)",
+  blocked_by_policy: "Zablokowany (koszt)",
+  cooldown: "Chwilowy limit (429)",
+};
+
+interface EngineCardDef {
+  id: ForgeHarnessId;
+  icon: string;
+  name: string;
+  desc: string;
+  cost: string;
+  defaultMode: ForgeHarnessMode;
+}
+
+const ENGINE_CARDS: EngineCardDef[] = [
+  {
+    id: "forge_free_mesh",
+    icon: "⚡",
+    name: "Free Autopilot (0.00 PLN)",
+    desc: "4-rolny Autopilot: NVIDIA Qwen4-35B ×2, Nemotron-3.5, Cohere Command-A, worktree i testy.",
+    cost: "0.00 PLN",
+    defaultMode: "write",
+  },
+  {
+    id: "antigravity",
+    icon: "🛸",
+    name: "Antigravity CLI (agy)",
+    desc: "Google AI Ultra — autonomiczny agent planowania, edycji i napraw w repozytorium.",
+    cost: "ULTRA",
+    defaultMode: "read_only",
+  },
+  {
+    id: "codex",
+    icon: "🧠",
+    name: "OpenAI Codex CLI",
+    desc: "Subskrypcja ChatGPT — `codex exec` do kodowania oraz `codex review` do recenzji diffa.",
+    cost: "CHATGPT SUB",
+    defaultMode: "read_only",
+  },
+  {
+    id: "gemini_cli",
+    icon: "♊",
+    name: "Gemini CLI / Ultra Bridge",
+    desc: "Konto Google połączone — działa na GEMINI_API_KEY lub automatycznie przez Mostek `agy`.",
+    cost: "0.00 PLN",
+    defaultMode: "read_only",
+  },
+  {
+    id: "opencode",
+    icon: "🟢",
+    name: "OpenCode Free Agent",
+    desc: "100% darmowy agent CLI na NVIDIA NIM (`qwen/qwen4-35b-a3b`), klucz tylko w RAM.",
+    cost: "0.00 PLN",
+    defaultMode: "read_only",
+  },
+  {
+    id: "claude_code",
+    icon: "🟣",
+    name: "Claude Code (claude)",
+    desc: "Anthropic Claude Code CLI — status sesji i przycisk 1-klik logowania OAuth w Chrome.",
+    cost: "CLAUDE OAUTH",
+    defaultMode: "read_only",
+  },
+  {
+    id: "arena",
+    icon: "⚔️",
+    name: "Arena Multi-Agent",
+    desc: "Równoległe porównanie do 3 gotowych silników (`agy` + `codex` + `opencode`) na jednym zadaniu.",
+    cost: "PORÓWNANIE",
+    defaultMode: "read_only",
+  },
+];
+
+const FREE_CREATION_PRESETS: Array<{ label: string; engine: ForgeHarnessId; mode: ForgeHarnessMode; prompt: string }> = [
+  {
+    label: "✨ Stwórz moduł / komponent",
+    engine: "forge_free_mesh",
+    mode: "write",
+    prompt: "Stwórz nowy, czysty i w pełni przetestowany moduł pomocniczy zgodny z ES2019 wraz z testami jednostkowymi.",
+  },
+  {
+    label: "🐛 Napraw błąd + dopisz test",
+    engine: "forge_free_mesh",
+    mode: "write",
+    prompt: "Zdiagnozuj wykryte błędy w repozytorium, napraw przyczynę źródłową i dopisz test regresyjny.",
+  },
+  {
+    label: "🔍 Code Review zmian (Codex)",
+    engine: "codex",
+    mode: "review",
+    prompt: "Przeprowadź rzetelny przegląd ostatnich zmian Git pod kątem błędów logicznych, bezpieczeństwa i czytelności.",
+  },
+  {
+    label: "🧹 Zrefaktoryzuj na czysty kod",
+    engine: "opencode",
+    mode: "read_only",
+    prompt: "Wskaż 3 najważniejsze miejsca do uproszczenia i zaproponuj konkretny, bezpieczny plan refaktoryzacji.",
+  },
+  {
+    label: "🛡 Audyt bezpieczeństwa",
+    engine: "antigravity",
+    mode: "read_only",
+    prompt: "Sprawdź bieżące repozytorium pod kątem wycieków sekretów, bezpiecznych środowisk podprocesów i potencjalnych podatności.",
+  },
+  {
+    label: "⚔️ Porównaj w Arenie 3 modeli",
+    engine: "arena",
+    mode: "read_only",
+    prompt: "Zaproponuj architekturę lekkiego modułu cache z limitem rozmiaru i TTL — porównaj podejścia i podaj wady/zalety.",
+  },
+];
+
 function isRunActive(status?: string): boolean {
   return status === "queued" || status === "scouting" || status === "planning"
     || status === "executing" || status === "verifying" || status === "debugging" || status === "reviewing";
@@ -167,6 +294,18 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
     "evolutionTab",
     "backlog",
   );
+  const [matrixTheme, setMatrixTheme] = usePersistentState<boolean>("forge", "matrixTheme", true);
+  const [rainPaused, setRainPaused] = usePersistentState<boolean>("forge", "rainPaused", false);
+  const [selectedEngine, setSelectedEngine] = usePersistentState<ForgeHarnessId>("forge", "engine", "forge_free_mesh");
+  const [engineMode, setEngineMode] = useState<ForgeHarnessMode>("write");
+  const [focusSection, setFocusSection] = useState<"all" | "foundry" | "inspector" | "evolution">("all");
+  const [showAccounts, setShowAccounts] = useState<boolean>(true);
+  const [harnesses, setHarnesses] = useState<ForgeCliHarnessInfo[]>([]);
+  const [accounts, setAccounts] = useState<ForgeAccountInfo[]>([]);
+  const [checkingAccounts, setCheckingAccounts] = useState<boolean>(false);
+  const [harnessResult, setHarnessResult] = useState<ForgeHarnessRunResponse | null>(null);
+  const [harnessRunning, setHarnessRunning] = useState<boolean>(false);
+  const [loggingInId, setLoggingInId] = useState<string>("");
   const [connected, setConnected] = useState(false);
   const [connError, setConnError] = useState("");
   const [repoPath, setRepoPath] = usePersistentState("forge", "repoPath", "");
@@ -293,15 +432,20 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
       const resolvedRepo = (targetRepo ?? repoPath) || sess.defaultRepoRoot;
       if (!repoPath && resolvedRepo) setRepoPath(resolvedRepo);
 
-      const [provRes, runsRes, memRes] = await Promise.all([
+      const [provRes, runsRes, memRes, hRes] = await Promise.all([
         getForgeProviders(policy, resolvedRepo),
         listForgeRuns(resolvedRepo),
         getForgeMemory(resolvedRepo),
+        getForgeHarnessesStatus(resolvedRepo).catch(() => null),
       ]);
       setHardware(provRes.hardware);
       setProviders(provRes.providers);
       setRuns(runsRes.runs);
       setMemory(memRes.memory);
+      if (hRes && hRes.ok) {
+        setHarnesses(hRes.harnesses || []);
+        setAccounts(hRes.accounts || []);
+      }
       setActiveRun((cur) => {
         if (cur) {
           const updated = runsRes.runs.find((r) => r.id === cur.id);
@@ -348,11 +492,82 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
   }, [connected, activeRunId, activeRunRepo, activeRunStatus]);
 
   const readyCount = providers.filter((p) => p.status === "ready").length;
+  const harnessesReadyCount = harnesses.filter((h) => h.status === "ready").length;
+  const accountsConnectedCount = accounts.filter((a) => a.connected).length;
+
+  const handleVerifyAccounts = async () => {
+    setCheckingAccounts(true);
+    setShowAccounts(true);
+    try {
+      await refreshState(repoPath, costPolicy);
+      const hRes = await getForgeHarnessesStatus(repoPath || undefined).catch(() => null);
+      if (hRes && hRes.ok) {
+        setHarnesses(hRes.harnesses || []);
+        setAccounts(hRes.accounts || []);
+        setNotice(
+          `Zweryfikowano konta: ${hRes.summary.accountsConnected}/${hRes.summary.accountsTotal} połączone, ` +
+          `${hRes.summary.harnessesReady}/${hRes.summary.harnessesTotal} silniki CLI gotowe.`,
+        );
+      } else {
+        setNotice("Nie udało się odpytać statusu kont — uruchom lub połącz serwer Forge (:3220).");
+      }
+    } finally {
+      setCheckingAccounts(false);
+    }
+  };
+
+  const handleLoginHarness = async (harnessId: string) => {
+    if (loggingInId) return;
+    setLoggingInId(harnessId);
+    setNotice("");
+    try {
+      const res = await loginForgeHarness(harnessId);
+      setNotice(res.message || res.error || "Otwarto logowanie.");
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "Nie udało się otworzyć terminala logowania.");
+    } finally {
+      setLoggingInId("");
+    }
+  };
 
   const handleLaunch = async (overrideGoal?: string) => {
     const g = (overrideGoal ?? goal).trim();
-    if (!g || launching) return;
+    if ((!g && !(selectedEngine === "codex" && engineMode === "review")) || launching || harnessRunning) return;
     if (overrideGoal) setGoal(overrideGoal);
+
+    if (selectedEngine !== "forge_free_mesh") {
+      setHarnessRunning(true);
+      setHarnessResult(null);
+      setNotice("");
+      try {
+        const res = await runForgeHarness({
+          harnessId: selectedEngine,
+          prompt: g || "Przeprowadź code review ostatnich zmian Git.",
+          repoPath: repoPath.trim() || undefined,
+          mode: selectedEngine === "arena" ? "read_only" : engineMode,
+          effort: "medium",
+        });
+        setHarnessResult(res);
+        if (res.gitDiff && res.gitDiff.trim()) {
+          setDiffOverride({
+            label: `${res.resolvedEngine || selectedEngine} — zmiany robocze`,
+            content: res.gitDiff,
+            patchMode: "READY_TO_APPLY",
+          });
+        }
+        if (res.ok) {
+          setNotice(`Silnik ${res.resolvedEngine || selectedEngine} zakończył pracę.`);
+        } else {
+          setNotice(res.error || res.stderr || `Silnik ${selectedEngine} zakończył z błędem.`);
+        }
+      } catch (e) {
+        setNotice(e instanceof Error ? e.message : "Nie udało się uruchomić wybranego silnika CLI.");
+      } finally {
+        setHarnessRunning(false);
+      }
+      return;
+    }
+
     setLaunching(true);
     setNotice("");
     try {
@@ -796,10 +1011,12 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
         )}
         <div style={{ display: "grid", gap: 6, marginTop: 6 }}>
           {providers.map((p) => (
-            <div key={p.id} style={{ fontSize: 11.5, padding: "4px 6px", border: "1px solid var(--oss-line)", borderRadius: 6 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", gap: 6 }}>
-                <b>{p.label}</b>
-                <span className={`ows-badge ${p.status === "ready" ? "is-ok" : "is-warn"}`}>{p.status}</span>
+            <div key={p.id} className="fmf-provider-row" style={{ fontSize: 11.5, padding: "6px 8px", border: "1px solid var(--oss-line)", borderRadius: 6 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 6, alignItems: "center" }}>
+                <b>{p.label}{p.keyPoolSize && p.keyPoolSize > 1 ? ` (×${p.keyPoolSize})` : ""}</b>
+                <span className={`ows-badge ${p.status === "ready" ? "is-ok" : "is-warn"}`}>
+                  {PROVIDER_STATUS_PL[p.status] || p.status}
+                </span>
               </div>
               <div className="muted" style={{ fontSize: 11 }}>{p.defaultModel} · {p.costTier}</div>
             </div>
@@ -878,14 +1095,14 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
   return (
     <Modal
       ariaLabel="Jarvis Autopilot — autonomiczny wykonawca zadań programistycznych"
-      className="panel-xl ows-hosted forge-panel"
+      className={`panel-xl ows-hosted forge-panel${matrixTheme ? " is-matrix-foundry" : ""}`}
       dirty={Boolean(goal.trim() || fixInput.trim())}
       onClose={onClose}
     >
       <WorkspaceLayout
         moduleId="forge"
         title="Jarvis Forge IDE"
-        subtitle={activeRun ? `${PHASE_LABEL[activeRun.status] || activeRun.status} · ${activeRun.progressPct}%` : "Obsidian Tactical Studio · 0.00 PLN"}
+        subtitle={activeRun ? `${PHASE_LABEL[activeRun.status] || activeRun.status} · ${activeRun.progressPct}%` : (matrixTheme ? "Matrix Cyber-Foundry · 0.00 PLN" : "Obsidian Tactical Studio · 0.00 PLN")}
         breadcrumbs={["JARVIS", "Pulpit & Forge", "Jarvis Forge"]}
         saveStatus={goal.trim() || fixInput.trim() ? "dirty" : "saved"}
         leftLabel="Pliki i Historia"
@@ -899,12 +1116,47 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
         onClose={onClose}
       >
         <div className="ots-forge-cockpit">
-          {/* Stały Pasek Pulsu Systemu */}
+          {/* Nagłówek Hero: Matrix Sovereign Cyber-Foundry */}
+          <MatrixRainHeader
+            matrixTheme={matrixTheme}
+            rainPaused={rainPaused}
+            harnessesReady={harnessesReadyCount}
+            harnessesTotal={harnesses.length || 5}
+            accountsConnected={accountsConnectedCount}
+            accountsTotal={accounts.length || 8}
+            freeProvidersReady={readyCount}
+            checkingAccounts={checkingAccounts}
+            onToggleMatrixTheme={() => setMatrixTheme(!matrixTheme)}
+            onToggleRainPaused={() => setRainPaused(!rainPaused)}
+            onVerifyAccounts={() => void handleVerifyAccounts()}
+          />
+
+          {/* Stały Pasek Pulsu Systemu + Przełącznik Trybu Skupienia */}
+          <div className="fmf-focus-bar">
+            <div className="fmf-focus-tabs" role="tablist" aria-label="Widoki Jarvis Forge">
+              <button type="button" role="tab" aria-selected={focusSection === "all"} className={`fmf-focus-tab${focusSection === "all" ? " is-active" : ""}`} onClick={() => setFocusSection("all")}>
+                Pełne Studio
+              </button>
+              <button type="button" role="tab" aria-selected={focusSection === "foundry"} className={`fmf-focus-tab${focusSection === "foundry" ? " is-active" : ""}`} onClick={() => setFocusSection("foundry")}>
+                Kuźnia Kodowania
+              </button>
+              <button type="button" role="tab" aria-selected={focusSection === "inspector"} className={`fmf-focus-tab${focusSection === "inspector" ? " is-active" : ""}`} onClick={() => setFocusSection("inspector")}>
+                Ślady i Diff
+              </button>
+              <button type="button" role="tab" aria-selected={focusSection === "evolution"} className={`fmf-focus-tab${focusSection === "evolution" ? " is-active" : ""}`} onClick={() => setFocusSection("evolution")}>
+                Centrum Ewolucji
+              </button>
+            </div>
+            <button type="button" className="fmf-btn" onClick={() => setShowAccounts((v) => !v)} data-testid="forge-toggle-accounts-btn">
+              {showAccounts ? "Ukryj konta" : `Pokaż konta (${accountsConnectedCount}/${accounts.length || 8})`}
+            </button>
+          </div>
+
           <ZeroCostTelemetryRibbon compact />
 
           {!connected && (
             <div className="ots-surface-work" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-              <span style={{ fontSize: 12 }}>
+              <span style={{ fontSize: 12.5 }}>
                 {connError || "Serwer Autopilota Forge jest wyłączony (aktywny lokalny Cockpit Omni SQLite/JSONL)."}
               </span>
               <button type="button" className="ots-ribbon-btn" onClick={() => void refreshState()}>
@@ -913,44 +1165,243 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
             </div>
           )}
 
-          {/* Pasek zlecenia nowej misji */}
-          <div className="ots-surface-card">
-            <div className="ots-zone-head" style={{ marginBottom: 6 }}>
-              <label htmlFor="forge-goal-input" className="ots-zone-kicker">
-                Nowa misja programistyczna (0.00 PLN domyślnie)
-              </label>
-              <span className="ots-pill is-emerald ots-tabular">0.00 PLN ROUTE</span>
-            </div>
-            <div style={{ display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
-              <textarea
-                id="forge-goal-input"
-                className="ta forge-goal-ta"
-                style={{ flex: "1 1 340px", minHeight: 46 }}
-                value={goal}
-                onChange={(e) => setGoal(e.target.value)}
-                placeholder="Co mam zbudować, naprawić lub zrefaktoryzować w repozytorium?"
-                disabled={launching}
-              />
-              <button
-                type="button"
-                className="btn primary"
-                style={{ width: "auto", marginTop: 0, minHeight: 42, padding: "8px 16px" }}
-                disabled={!connected || launching || !goal.trim()}
-                onClick={() => void handleLaunch()}
-              >
-                <Play size={14} /> {launching ? "Planuję…" : "Uruchom Autopilot"}
-              </button>
-            </div>
-            {!activeRun && (
-              <div className="chips" style={{ flexWrap: "wrap", marginTop: 6 }}>
-                {EXAMPLES.map((ex) => (
-                  <button key={ex} type="button" className="chip" onClick={() => setGoal(ex)}>
-                    {ex}
+          {/* Pasek Kont i Integracji (Google, Antigravity, Codex, NVIDIA NIM, Cohere, Claude) */}
+          {showAccounts && (
+            <section className="fmf-section-card" aria-label="Połączone konta i klucze API" data-testid="forge-accounts-bar">
+              <div className="fmf-section-head">
+                <div>
+                  <div className="fmf-section-kicker">KONTA I AUTORYZACJA · ZERO WYCIECKU SEKRETÓW</div>
+                  <div className="fmf-section-title">Status logowania wszystkich środowisk</div>
+                </div>
+                <span className="fmf-badge is-ok">
+                  {accountsConnectedCount}/{accounts.length || 8} POŁĄCZONE
+                </span>
+              </div>
+              {accounts.length === 0 ? (
+                <div className="fmf-account-sub">
+                  Po połączeniu z serwerem Forge (:3220) zobaczysz tu żywy status kont: Google OAuth, Antigravity Ultra, OpenAI Codex, NVIDIA NIM (×2), Cohere, OpenCode i Claude Code.
+                </div>
+              ) : (
+                <div className="fmf-accounts-grid">
+                  {accounts.map((acc) => {
+                    const cardCls = acc.connected
+                      ? "fmf-account-card is-connected"
+                      : acc.status === "billing_quarantine"
+                        ? "fmf-account-card is-quarantine"
+                        : "fmf-account-card";
+                    const badgeCls = acc.connected
+                      ? "fmf-badge is-ok"
+                      : acc.status === "billing_quarantine"
+                        ? "fmf-badge is-warn"
+                        : "fmf-badge is-danger";
+                    return (
+                      <div key={acc.id} className={cardCls}>
+                        <div className="fmf-account-head">
+                          <span>{acc.label}</span>
+                          <span className={badgeCls}>{acc.costBadge}</span>
+                        </div>
+                        <div className="fmf-account-sub">{acc.accountLabel}</div>
+                        <div className="fmf-account-sub">{acc.detail}</div>
+                        {!acc.connected && acc.canLoginInteractive && acc.loginHarnessId && (
+                          <button
+                            type="button"
+                            className="fmf-btn fmf-btn-primary"
+                            style={{ marginTop: 4, minHeight: 30, padding: "4px 10px", fontSize: 11.5 }}
+                            disabled={loggingInId === acc.loginHarnessId}
+                            onClick={() => void handleLoginHarness(acc.loginHarnessId!)}
+                            data-testid={`forge-login-${acc.loginHarnessId}`}
+                          >
+                            {loggingInId === acc.loginHarnessId ? "Otwieram terminal…" : "🔑 Zaloguj OAuth"}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* Siatka 7 Silników Kodowania */}
+          {(focusSection === "all" || focusSection === "foundry") && (
+            <section className="fmf-section-card" aria-label="Silniki kodowania" data-testid="forge-engines-grid">
+              <div className="fmf-section-head">
+                <div>
+                  <div className="fmf-section-kicker">KROK 1 · WYBIERZ SILNIK KODOWANIA</div>
+                  <div className="fmf-section-title">7 zintegrowanych trybów (darmowe i CLI)</div>
+                </div>
+                <span className="fmf-badge is-cyan">
+                  AKTYWNY: {ENGINE_CARDS.find((c) => c.id === selectedEngine)?.name || selectedEngine}
+                </span>
+              </div>
+              <div className="fmf-engines-grid">
+                {ENGINE_CARDS.map((card) => {
+                  const liveInfo = harnesses.find((h) => h.id === card.id);
+                  const badgeText = card.id === "forge_free_mesh"
+                    ? (readyCount > 0 ? `GOTOWY · ${readyCount}` : "AUTO 0 PLN")
+                    : card.id === "arena"
+                      ? `DO 3 SILNIKÓW`
+                      : liveInfo
+                        ? liveInfo.statusLabel
+                        : card.cost;
+                  const badgeCls = card.id === "forge_free_mesh" || card.id === "arena" || liveInfo?.status === "ready"
+                    ? "fmf-badge is-ok"
+                    : liveInfo?.status === "needs_login"
+                      ? "fmf-badge is-warn"
+                      : "fmf-badge is-cyan";
+                  return (
+                    <button
+                      key={card.id}
+                      type="button"
+                      className={`fmf-engine-card${selectedEngine === card.id ? " is-selected" : ""}`}
+                      onClick={() => {
+                        setSelectedEngine(card.id);
+                        setEngineMode(card.defaultMode);
+                      }}
+                      data-testid={`forge-engine-${card.id}`}
+                    >
+                      <div className="fmf-engine-top">
+                        <span className="fmf-engine-name">{card.icon} {card.name}</span>
+                      </div>
+                      <span className="fmf-engine-desc">{card.desc}</span>
+                      <div className="fmf-engine-meta">
+                        <span>{liveInfo?.version || card.cost}</span>
+                        <span className={badgeCls}>{badgeText}</span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {/* Pasek zlecenia nowej misji + Szablony Darmowego Tworzenia */}
+          {(focusSection === "all" || focusSection === "foundry") && (
+            <div className="ots-surface-card">
+              <div className="ots-zone-head" style={{ marginBottom: 8 }}>
+                <label htmlFor="forge-goal-input" className="ots-zone-kicker">
+                  KROK 2 · OPISZ ZADANIE ({ENGINE_CARDS.find((c) => c.id === selectedEngine)?.name || selectedEngine})
+                </label>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  {selectedEngine !== "forge_free_mesh" && selectedEngine !== "arena" && (
+                    <select
+                      aria-label="Tryb wykonania silnika CLI"
+                      value={engineMode}
+                      onChange={(e) => setEngineMode(e.target.value as ForgeHarnessMode)}
+                      style={{ height: 30, fontSize: 12, padding: "0 8px", borderRadius: 7 }}
+                    >
+                      <option value="read_only">Tylko odczyt / Analiza</option>
+                      <option value="plan">Plan architektury</option>
+                      <option value="write">Edycja kodu w repozytorium</option>
+                      {selectedEngine === "codex" && <option value="review">Codex Code Review</option>}
+                    </select>
+                  )}
+                  <span className="ots-pill is-emerald ots-tabular">0.00 PLN DEFAULT</span>
+                </div>
+              </div>
+              <div style={{ display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
+                <textarea
+                  id="forge-goal-input"
+                  className="ta forge-goal-ta"
+                  style={{ flex: "1 1 340px", minHeight: 54 }}
+                  value={goal}
+                  onChange={(e) => setGoal(e.target.value)}
+                  placeholder="Co mam zbudować, naprawić, przejrzeć lub porównać w repozytorium?"
+                  disabled={launching || harnessRunning}
+                />
+                <button
+                  type="button"
+                  className="btn primary"
+                  style={{ width: "auto", marginTop: 0, minHeight: 46, padding: "10px 18px" }}
+                  disabled={
+                    !connected ||
+                    launching ||
+                    harnessRunning ||
+                    (!goal.trim() && !(selectedEngine === "codex" && engineMode === "review"))
+                  }
+                  onClick={() => void handleLaunch()}
+                >
+                  <Play size={14} />{" "}
+                  {launching || harnessRunning
+                    ? "Pracuję…"
+                    : selectedEngine === "forge_free_mesh"
+                      ? "Uruchom Autopilot"
+                      : selectedEngine === "arena"
+                        ? "Uruchom Arenę"
+                        : `Uruchom ${ENGINE_CARDS.find((c) => c.id === selectedEngine)?.name.split(" ")[0] || "Silnik"}`}
+                </button>
+              </div>
+              <div className="fmf-presets-row" style={{ marginTop: 10 }}>
+                {FREE_CREATION_PRESETS.map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    className="fmf-preset-chip"
+                    onClick={() => {
+                      setSelectedEngine(preset.engine);
+                      setEngineMode(preset.mode);
+                      setGoal(preset.prompt);
+                    }}
+                  >
+                    {preset.label}
                   </button>
                 ))}
               </div>
-            )}
-          </div>
+              {!activeRun && (
+                <div className="chips" style={{ flexWrap: "wrap", marginTop: 6 }}>
+                  {EXAMPLES.map((ex) => (
+                    <button key={ex} type="button" className="chip" onClick={() => setGoal(ex)}>
+                      {ex}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Terminal Wyników Kuźni Matrix / Arena */}
+          {harnessResult && (focusSection === "all" || focusSection === "foundry") && (
+            <section className="fmf-terminal-card" aria-label="Wynik silnika CLI" data-testid="forge-harness-output">
+              <div className="fmf-section-head">
+                <div>
+                  <div className="fmf-section-kicker">TERMINAL KUŹNI MATRIX</div>
+                  <div className="fmf-section-title">
+                    {harnessResult.resolvedEngine || harnessResult.harnessId}
+                    {typeof harnessResult.durationMs === "number" ? ` · ${Math.round(harnessResult.durationMs / 100) / 10}s` : ""}
+                  </div>
+                </div>
+                <span className={`fmf-badge ${harnessResult.ok ? "is-ok" : "is-danger"}`}>
+                  {harnessResult.ok ? "SUKCES" : `BŁĄD (${harnessResult.exitCode ?? -1})`}
+                </span>
+              </div>
+              {Array.isArray(harnessResult.results) && harnessResult.results.length > 0 ? (
+                <div className="fmf-arena-grid">
+                  {harnessResult.results.map((entry) => (
+                    <div key={entry.harnessId} className="fmf-arena-col">
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                        <strong>{entry.resolvedEngine}</strong>
+                        <span className={`fmf-badge ${entry.ok ? "is-ok" : "is-danger"}`}>
+                          {entry.ok ? `${Math.round(entry.durationMs / 100) / 10}s` : "BŁĄD"}
+                        </span>
+                      </div>
+                      <pre className="fmf-terminal-pre" style={{ maxHeight: 240 }}>
+                        {entry.stdout || entry.stderr || "(brak wyjścia)"}
+                      </pre>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <pre className="fmf-terminal-pre">
+                  {harnessResult.stdout || harnessResult.stderr || harnessResult.error || "(brak wyjścia)"}
+                </pre>
+              )}
+              {harnessResult.gitStatus && (
+                <div className="fmf-account-sub">
+                  Zmienione pliki Git: <code>{harnessResult.gitStatus}</code> (diff wklejono do Strefy B).
+                </div>
+              )}
+            </section>
+          )}
 
           {notice && <p className="notice" role="status">ℹ {notice}</p>}
 
@@ -1054,6 +1505,7 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
           )}
 
           {/* STREFA A — Interaktywna Drabina Dowodowa (Evidence Ladder Strip) */}
+          {(focusSection === "all" || focusSection === "inspector") && (
           <section className="ots-surface-card" aria-label="Drabina Dowodowa" data-testid="ots-zone-a-ladder">
             <div className="ots-zone-head">
               <div>
@@ -1167,10 +1619,13 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
               )}
             </div>
           </section>
+          )}
 
           {/* STREFA B + STREFA C w układzie Split Cockpit */}
+          {(focusSection === "all" || focusSection === "inspector" || focusSection === "evolution") && (
           <div className="ots-zones-split">
             {/* STREFA B — Inspektor Live-Patch & Diff Viewer */}
+            {(focusSection === "all" || focusSection === "inspector") && (
             <section className="ots-surface-card" aria-label="Inspektor Live-Patch i Diff Viewer" data-testid="ots-zone-b-diff">
               <div className="ots-zone-head">
                 <div>
@@ -1214,8 +1669,10 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
                 </button>
               </div>
             </section>
+            )}
 
             {/* STREFA C — Centrum Ewolucji (Karty Bento) */}
+            {(focusSection === "all" || focusSection === "evolution") && (
             <section className="ots-surface-card" aria-label="Centrum Ewolucji" data-testid="ots-zone-c-evolution">
               <div className="ots-zone-head">
                 <div>
@@ -1510,7 +1967,9 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
                 </div>
               )}
             </section>
+            )}
           </div>
+          )}
         </div>
       </WorkspaceLayout>
     </Modal>

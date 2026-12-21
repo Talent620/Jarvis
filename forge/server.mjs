@@ -13,12 +13,18 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { atomicWriteFile, redactDeep, safeEqual } from "./security.mjs";
 import { buildRepoMap, scanRepository } from "./repo-intel.mjs";
 import { createExperienceMemory } from "./memory.mjs";
 import { createProviderPool } from "./providers.mjs";
+import {
+  getHarnessesAndAccountsStatus,
+  launchInteractiveHarnessLogin,
+  runCliHarness,
+} from "./cli-harnesses.mjs";
 import { verifyModalPromoStatus } from "./budget.mjs";
 import { createForgeStore, executeCompetitiveForgeRun, executeForgeRun, rollbackForgeRun } from "./engine.mjs";
 import {
@@ -112,6 +118,39 @@ function sendJson(req, res, status, payload) {
   res.end(body);
 }
 
+function loadDefaultJarvisEnvKeys() {
+  const out = {};
+  if (process.env.VITEST || process.env.FORGE_DISABLE_DOTENV === "1") return out;
+  const envPath = path.join(os.homedir(), ".config", "jarvis", ".env");
+  try {
+    if (!fs.existsSync(envPath)) return out;
+    const raw = fs.readFileSync(envPath, "utf8");
+    const parsed = {};
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("#")) continue;
+      const eq = trimmed.indexOf("=");
+      if (eq <= 0) continue;
+      const k = trimmed.slice(0, eq).trim();
+      let v = trimmed.slice(eq + 1).trim();
+      if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
+        v = v.slice(1, -1).trim();
+      }
+      if (v) parsed[k] = v;
+    }
+    const nv = parsed.NVIDIA_API_KEYS || parsed.NVIDIA_API_KEY || parsed.NVIDIA_NIM_API_KEY;
+    if (nv) out.nvidia = nv;
+    if (parsed.COHERE_API_KEY) out.cohere = parsed.COHERE_API_KEY;
+    if (parsed.CEREBRAS_API_KEY) out.cerebras = parsed.CEREBRAS_API_KEY;
+    if (parsed.MISTRAL_API_KEY) out.mistral = parsed.MISTRAL_API_KEY;
+    if (parsed.GEMINI_API_KEY || parsed.GOOGLE_API_KEY) out.gemini = parsed.GEMINI_API_KEY || parsed.GOOGLE_API_KEY;
+    if (parsed.GROQ_API_KEY) out.groq = parsed.GROQ_API_KEY;
+    if (parsed.OPENROUTER_API_KEY) out.openrouter = parsed.OPENROUTER_API_KEY;
+    if (parsed.ANTHROPIC_API_KEY) out.anthropic = parsed.ANTHROPIC_API_KEY;
+  } catch { /* ignore unreadable dotenv */ }
+  return out;
+}
+
 /** Utwórz instancję serwera Jarvis Forge (eksportowalne do testów integracyjnych bez zamykania procesu). */
 export function createForgeServer({
   defaultRepoRoot = process.cwd(),
@@ -122,7 +161,11 @@ export function createForgeServer({
 } = {}) {
   const rootDefault = path.resolve(defaultRepoRoot);
   const token = crypto.randomBytes(24).toString("hex");
-  const pool = injectedPool || createProviderPool({ memory: createExperienceMemory(rootDefault) });
+  const serverRuntimeKeys = injectedPool ? {} : loadDefaultJarvisEnvKeys();
+  const pool = injectedPool || createProviderPool({
+    runtimeKeys: serverRuntimeKeys,
+    memory: createExperienceMemory(rootDefault),
+  });
   const activeRuns = new Map(); // runId -> { controller, pauseRequested, repoRoot }
   const sseClients = new Set(); // { res, runId, keepAlive }
 
@@ -254,6 +297,60 @@ export function createForgeServer({
           memoryOverride: createExperienceMemory(targetRepo),
         });
         sendJson(req, res, 200, { ok: true, hardware: pool.hardware, costPolicy, providers });
+        return;
+      }
+
+      // --- UNIVERSAL CLI CODING HARNESSES & ACCOUNT MATRIX ---
+      if (req.method === "GET" && pathname === "/api/harnesses/status") {
+        const targetRepo = urlObj.searchParams.get("path") ? resolveRepoRoot(urlObj.searchParams.get("path")) : rootDefault;
+        const providerMatrix = await pool.getProviderMatrix({
+          costPolicy: "zero_cost",
+          probeLocal: false,
+          memoryOverride: createExperienceMemory(targetRepo),
+        });
+        const snap = getHarnessesAndAccountsStatus({ runtimeKeys: serverRuntimeKeys, providerMatrix });
+        sendJson(req, res, 200, snap);
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/harnesses/status") {
+        const body = await readJsonBody(req);
+        const targetRepo = body.repoPath ? resolveRepoRoot(body.repoPath) : rootDefault;
+        const mergedKeys = { ...serverRuntimeKeys, ...(body.providerKeys || {}) };
+        const providerMatrix = await pool.getProviderMatrix({
+          costPolicy: "zero_cost",
+          overrideKeys: body.providerKeys || {},
+          probeLocal: body.probe === true,
+          memoryOverride: createExperienceMemory(targetRepo),
+        });
+        const snap = getHarnessesAndAccountsStatus({ runtimeKeys: mergedKeys, providerMatrix });
+        sendJson(req, res, 200, snap);
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/harnesses/run") {
+        const body = await readJsonBody(req);
+        const targetRepo = body.repoPath ? resolveRepoRoot(body.repoPath) : rootDefault;
+        const mergedKeys = { ...serverRuntimeKeys, ...(body.providerKeys || {}) };
+        const result = await runCliHarness({
+          harnessId: String(body.harnessId || ""),
+          harnessIds: Array.isArray(body.harnessIds) ? body.harnessIds : undefined,
+          prompt: String(body.prompt || ""),
+          repoRoot: targetRepo,
+          mode: String(body.mode || "read_only"),
+          effort: String(body.effort || "medium"),
+          sandbox: body.sandbox ? String(body.sandbox) : undefined,
+          runtimeKeys: mergedKeys,
+          timeoutMs: Number(body.timeoutMs) || 120_000,
+        });
+        sendJson(req, res, result.ok === false && /Nieznany|Niedozwolony/.test(String(result.error || "")) ? 400 : 200, result);
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/harnesses/login") {
+        const body = await readJsonBody(req);
+        const result = launchInteractiveHarnessLogin({ harnessId: String(body.harnessId || "") });
+        sendJson(req, res, result.ok ? 200 : 400, result);
         return;
       }
 

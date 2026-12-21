@@ -1,0 +1,709 @@
+/* === JARVIS FORGE 8.0 — MATRIX SOVEREIGN CYBER-FOUNDRY ===
+ * Wyizolowany motyw uruchamiany wyłącznie wewnątrz `.forge-panel.is-matrix-foundry`.
+ * 100% Zero-Blur & Software-Skia Safe (Intel HD Graphics 2500 / Electron 33):
+ * - ZERO backdrop-filter / -webkit-backdrop-filter blur
+ * - ZERO `in oklab` / `in oklch`
+ * - ZERO `:has(` / `:where(`
+ * - Wysoki kontrast czytelności (#ecfdf5 / #a7f3d0 na #030806 / #07130d).
+ */
+
+/* --- Wspólne klasy layoutu (Matrix + Obsidian fallback) --- */
+.fmf-hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: 14px;
+  border: 1px solid rgba(34, 211, 238, 0.25);
+  background: linear-gradient(135deg, #0b111c 0%, #101929 55%, #0c1421 100%);
+  padding: 18px 20px;
+}
+
+.fmf-rain-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.fmf-hero-content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.fmf-hero-text {
+  flex: 1 1 420px;
+  min-width: 0;
+}
+
+.fmf-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #67e8f9;
+  text-transform: uppercase;
+  margin-bottom: 6px;
+}
+
+.fmf-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #10b981;
+  display: inline-block;
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.75);
+}
+
+.fmf-hero-title {
+  margin: 0 0 6px 0;
+  font-size: 20px;
+  line-height: 1.25;
+  font-weight: 800;
+  color: #f1f5f9;
+  letter-spacing: -0.01em;
+}
+
+.fmf-hero-sub {
+  margin: 0 0 12px 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #cbd5e1;
+  max-width: 780px;
+}
+
+.fmf-hero-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fmf-stat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  color: #e2e8f0;
+}
+
+.fmf-stat-pill.is-ok,
+.fmf-stat-pill.is-emerald {
+  border-color: rgba(16, 185, 129, 0.5);
+  color: #a7f3d0;
+  background: rgba(6, 78, 59, 0.5);
+}
+
+.fmf-stat-pill.is-cyan {
+  border-color: rgba(34, 211, 238, 0.45);
+  color: #a5f3fc;
+  background: rgba(8, 51, 68, 0.55);
+}
+
+.fmf-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.fmf-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 7px 14px;
+  border-radius: 9px;
+  border: 1px solid rgba(148, 163, 184, 0.34);
+  background: #141c2b;
+  color: #f1f5f9;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 120ms ease, border-color 120ms ease, background 120ms ease;
+}
+
+.fmf-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: rgba(34, 211, 238, 0.7);
+  background: #1a2538;
+}
+
+.fmf-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.fmf-btn-primary {
+  border-color: rgba(16, 185, 129, 0.65);
+  background: #065f46;
+  color: #ecfdf5;
+}
+
+.fmf-btn-primary:hover:not(:disabled) {
+  background: #047857;
+  border-color: #34d399;
+}
+
+/* --- Siatka 7 Silników Kodowania --- */
+.fmf-section-card {
+  border-radius: 12px;
+  padding: 14px 16px;
+  background: #121826;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: grid;
+  gap: 10px;
+}
+
+.fmf-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.fmf-section-title {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #f1f5f9;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fmf-section-kicker {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #94a3b8;
+  font-weight: 700;
+}
+
+.fmf-engines-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+  gap: 10px;
+}
+
+.fmf-engine-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 12px 13px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #0d121d;
+  color: #e2e8f0;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 120ms ease, border-color 120ms ease, background 120ms ease;
+}
+
+.fmf-engine-card:hover {
+  transform: translateY(-1px);
+  border-color: rgba(34, 211, 238, 0.55);
+}
+
+.fmf-engine-card.is-selected {
+  border-color: #22d3ee;
+  background: #0f1d2e;
+  box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.35);
+}
+
+.fmf-engine-top {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.fmf-engine-name {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.fmf-engine-desc {
+  font-size: 12px;
+  line-height: 1.42;
+  color: #cbd5e1;
+}
+
+.fmf-engine-meta {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  color: #94a3b8;
+}
+
+/* --- Pasek Kont i Integracji --- */
+.fmf-accounts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 8px;
+}
+
+.fmf-account-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #0c111b;
+}
+
+.fmf-account-card.is-connected {
+  border-color: rgba(16, 185, 129, 0.42);
+}
+
+.fmf-account-card.is-quarantine {
+  border-color: rgba(245, 158, 11, 0.42);
+}
+
+.fmf-account-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #f1f5f9;
+}
+
+.fmf-account-sub {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: #94a3b8;
+}
+
+.fmf-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  white-space: nowrap;
+}
+
+.fmf-badge.is-ok {
+  background: rgba(6, 78, 59, 0.65);
+  border: 1px solid rgba(16, 185, 129, 0.55);
+  color: #a7f3d0;
+}
+
+.fmf-badge.is-warn {
+  background: rgba(120, 53, 15, 0.55);
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  color: #fde68a;
+}
+
+.fmf-badge.is-danger {
+  background: rgba(127, 29, 29, 0.55);
+  border: 1px solid rgba(239, 68, 68, 0.55);
+  color: #fecaca;
+}
+
+.fmf-badge.is-cyan {
+  background: rgba(8, 51, 68, 0.65);
+  border: 1px solid rgba(34, 211, 238, 0.5);
+  color: #a5f3fc;
+}
+
+/* --- Pasek Szablonów Darmowego Tworzenia i Trybu Skupienia --- */
+.fmf-focus-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fmf-focus-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.fmf-focus-tab {
+  min-height: 32px;
+  padding: 5px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #0e1420;
+  color: #cbd5e1;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.fmf-focus-tab.is-active {
+  border-color: #22d3ee;
+  color: #e0f2fe;
+  background: #0c2638;
+}
+
+.fmf-presets-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.fmf-preset-chip {
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: #0b111c;
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fmf-preset-chip:hover {
+  border-color: rgba(16, 185, 129, 0.65);
+  color: #a7f3d0;
+}
+
+/* --- Terminal Wyników Kuźni Matrix / Arena --- */
+.fmf-terminal-card {
+  border-radius: 12px;
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  background: #040c08;
+  padding: 12px 14px;
+  display: grid;
+  gap: 10px;
+}
+
+.fmf-terminal-pre {
+  margin: 0;
+  padding: 12px;
+  border-radius: 8px;
+  background: #020604;
+  border: 1px solid rgba(16, 245, 156, 0.2);
+  color: #ecfdf5;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12.5px;
+  line-height: 1.55;
+  max-height: 360px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.fmf-arena-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 10px;
+}
+
+.fmf-arena-col {
+  border-radius: 9px;
+  border: 1px solid rgba(16, 245, 156, 0.24);
+  background: #06110b;
+  padding: 10px;
+  display: grid;
+  gap: 6px;
+}
+
+/* =====================================================================
+ * PEŁNA TRANSFORMACJA: `.forge-panel.is-matrix-foundry`
+ * ===================================================================== */
+.forge-panel.is-matrix-foundry {
+  background: #030806;
+  border-color: rgba(16, 245, 156, 0.34);
+  box-shadow: 0 0 0 1px rgba(16, 245, 156, 0.14), 0 24px 64px rgba(0, 0, 0, 0.78);
+}
+
+.forge-panel.is-matrix-foundry .ows-root {
+  background:
+    repeating-linear-gradient(
+      0deg,
+      rgba(16, 245, 156, 0.028) 0px,
+      rgba(16, 245, 156, 0.028) 1px,
+      transparent 1px,
+      transparent 28px
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgba(16, 245, 156, 0.022) 0px,
+      rgba(16, 245, 156, 0.022) 1px,
+      transparent 1px,
+      transparent 28px
+    ),
+    #030806;
+  color: #ecfdf5;
+}
+
+.forge-panel.is-matrix-foundry .ows-header {
+  background: #040d09;
+  border-bottom: 1px solid rgba(16, 245, 156, 0.28);
+}
+
+.forge-panel.is-matrix-foundry .ows-title {
+  color: #d1fae5;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  letter-spacing: 0.02em;
+}
+
+.forge-panel.is-matrix-foundry .ows-subtitle,
+.forge-panel.is-matrix-foundry .ows-header-crumbs {
+  color: #6ee7b7;
+}
+
+.forge-panel.is-matrix-foundry .ows-pane,
+.forge-panel.is-matrix-foundry .ows-bottom,
+.forge-panel.is-matrix-foundry .ows-drawer {
+  background: #040b08;
+  border-color: rgba(16, 245, 156, 0.22);
+  color: #ecfdf5;
+}
+
+.forge-panel.is-matrix-foundry .ows-main {
+  background: transparent;
+}
+
+.forge-panel.is-matrix-foundry .ots-forge-cockpit {
+  background: transparent;
+  gap: 14px;
+  padding: 2px;
+  color: #ecfdf5;
+}
+
+.forge-panel.is-matrix-foundry .fmf-hero {
+  background: linear-gradient(135deg, #020705 0%, #061810 52%, #030b07 100%);
+  border: 1px solid rgba(16, 245, 156, 0.48);
+  box-shadow: inset 0 1px 0 rgba(167, 243, 208, 0.16);
+}
+
+.forge-panel.is-matrix-foundry .fmf-kicker {
+  color: #34d399;
+}
+
+.forge-panel.is-matrix-foundry .fmf-live-dot {
+  background: #10f59c;
+  box-shadow: 0 0 10px rgba(16, 245, 156, 0.9);
+}
+
+.forge-panel.is-matrix-foundry .fmf-hero-title {
+  color: #ecfdf5;
+}
+
+.forge-panel.is-matrix-foundry .fmf-hero-sub {
+  color: #d1fae5;
+}
+
+.forge-panel.is-matrix-foundry .fmf-section-card,
+.forge-panel.is-matrix-foundry .ots-surface-card {
+  background: #07130d;
+  border: 1px solid rgba(16, 245, 156, 0.24);
+  box-shadow: inset 0 1px 0 rgba(167, 243, 208, 0.08);
+  color: #ecfdf5;
+}
+
+.forge-panel.is-matrix-foundry .ots-surface-work,
+.forge-panel.is-matrix-foundry .journal-card,
+.forge-panel.is-matrix-foundry .forge-subcard {
+  background: #06100b;
+  border: 1px solid rgba(16, 245, 156, 0.2);
+  color: #ecfdf5;
+}
+
+.forge-panel.is-matrix-foundry .fmf-section-kicker,
+.forge-panel.is-matrix-foundry .ots-zone-kicker,
+.forge-panel.is-matrix-foundry .ows-pane-section-title {
+  color: #6ee7b7;
+}
+
+.forge-panel.is-matrix-foundry .fmf-engine-card {
+  background: #05100a;
+  border: 1px solid rgba(16, 245, 156, 0.22);
+  color: #ecfdf5;
+}
+
+.forge-panel.is-matrix-foundry .fmf-engine-card:hover {
+  border-color: rgba(16, 245, 156, 0.65);
+  background: #091c12;
+}
+
+.forge-panel.is-matrix-foundry .fmf-engine-card.is-selected {
+  border-color: #10f59c;
+  background: #0a2417;
+  box-shadow: inset 0 0 0 1px rgba(16, 245, 156, 0.48), 0 0 18px rgba(16, 245, 156, 0.14);
+}
+
+.forge-panel.is-matrix-foundry .fmf-engine-name {
+  color: #ecfdf5;
+}
+
+.forge-panel.is-matrix-foundry .fmf-engine-desc {
+  color: #a7f3d0;
+}
+
+.forge-panel.is-matrix-foundry .fmf-engine-meta {
+  color: #6ee7b7;
+}
+
+.forge-panel.is-matrix-foundry .fmf-account-card {
+  background: #050f0a;
+  border: 1px solid rgba(16, 245, 156, 0.2);
+}
+
+.forge-panel.is-matrix-foundry .fmf-account-card.is-connected {
+  border-color: rgba(16, 245, 156, 0.52);
+  background: #071910;
+}
+
+.forge-panel.is-matrix-foundry .fmf-account-sub {
+  color: #a7f3d0;
+}
+
+.forge-panel.is-matrix-foundry .fmf-btn {
+  background: #0a1b12;
+  border: 1px solid rgba(16, 245, 156, 0.36);
+  color: #ecfdf5;
+}
+
+.forge-panel.is-matrix-foundry .fmf-btn:hover:not(:disabled) {
+  border-color: #10f59c;
+  background: #0f291c;
+}
+
+.forge-panel.is-matrix-foundry .fmf-btn-primary,
+.forge-panel.is-matrix-foundry .btn.primary {
+  background: #059669;
+  border: 1px solid #34d399;
+  color: #022c22;
+  font-weight: 800;
+}
+
+.forge-panel.is-matrix-foundry .fmf-btn-primary:hover:not(:disabled),
+.forge-panel.is-matrix-foundry .btn.primary:hover:not(:disabled) {
+  background: #10b981;
+  border-color: #6ee7b7;
+}
+
+.forge-panel.is-matrix-foundry .fmf-focus-tab {
+  background: #050f0a;
+  border-color: rgba(16, 245, 156, 0.25);
+  color: #a7f3d0;
+}
+
+.forge-panel.is-matrix-foundry .fmf-focus-tab.is-active {
+  background: #0b291a;
+  border-color: #10f59c;
+  color: #ecfdf5;
+}
+
+.forge-panel.is-matrix-foundry .fmf-preset-chip {
+  background: #06130c;
+  border-color: rgba(16, 245, 156, 0.28);
+  color: #d1fae5;
+}
+
+.forge-panel.is-matrix-foundry .fmf-preset-chip:hover {
+  background: #0c2619;
+  border-color: #10f59c;
+  color: #ecfdf5;
+}
+
+.forge-panel.is-matrix-foundry .ots-ribbon,
+.forge-panel.is-matrix-foundry .ots-ribbon.is-compact {
+  background: #05100b;
+  border-color: rgba(16, 245, 156, 0.26);
+  color: #d1fae5;
+}
+
+.forge-panel.is-matrix-foundry .ots-ladder-node,
+.forge-panel.is-matrix-foundry .ots-trace-inspector,
+.forge-panel.is-matrix-foundry .ots-bento-item {
+  background: #040d09;
+  border-color: rgba(16, 245, 156, 0.22);
+  color: #ecfdf5;
+}
+
+.forge-panel.is-matrix-foundry .ots-ladder-node.is-selected {
+  background: #0b2619;
+  border-color: #10f59c;
+}
+
+.forge-panel.is-matrix-foundry .ots-diff-viewer {
+  background: #020604;
+  border-color: rgba(16, 245, 156, 0.28);
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: #ecfdf5;
+}
+
+.forge-panel.is-matrix-foundry .ots-ribbon-btn,
+.forge-panel.is-matrix-foundry .ows-tool-btn,
+.forge-panel.is-matrix-foundry .ows-list-btn,
+.forge-panel.is-matrix-foundry .ows-step-pill,
+.forge-panel.is-matrix-foundry .ots-bento-tab {
+  background: #07160f;
+  border-color: rgba(16, 245, 156, 0.28);
+  color: #d1fae5;
+}
+
+.forge-panel.is-matrix-foundry .ots-ribbon-btn.is-active,
+.forge-panel.is-matrix-foundry .ows-tool-btn.is-on,
+.forge-panel.is-matrix-foundry .ows-list-btn.is-selected,
+.forge-panel.is-matrix-foundry .ows-step-pill.is-active,
+.forge-panel.is-matrix-foundry .ots-bento-tab.is-active {
+  background: #0b2a1b;
+  border-color: #10f59c;
+  color: #ecfdf5;
+}
+
+.forge-panel.is-matrix-foundry .forge-goal-ta,
+.forge-panel.is-matrix-foundry input[type="text"],
+.forge-panel.is-matrix-foundry select {
+  background: #030a07 !important;
+  border: 1px solid rgba(16, 245, 156, 0.36) !important;
+  color: #ecfdf5 !important;
+  font-size: 13px !important;
+}
+
+.forge-panel.is-matrix-foundry .muted {
+  color: #86efac;
+}
+
+.forge-panel.is-matrix-foundry .notice {
+  background: #082014;
+  border: 1px solid rgba(16, 245, 156, 0.48);
+  color: #ecfdf5;
+  border-radius: 9px;
+  padding: 9px 12px;
+  font-size: 13px;
+}
+
+.forge-panel.is-matrix-foundry .fmf-provider-row {
+  padding: 7px 8px;
+  border: 1px solid rgba(16, 245, 156, 0.2);
+  border-radius: 7px;
+  background: #040d08;
+}
