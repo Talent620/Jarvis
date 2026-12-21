@@ -1,28 +1,18 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-21T20:51:55.912Z",
+  "generatedAt": "2026-12-21T21:19:32.103Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "42738f87b3ba4aadd24adfd7aef10381152962ec",
-    "shortCommit": "42738f8",
+    "commit": "29da07cc8a7de29115277ddf5c69277bf1c5ec26",
+    "shortCommit": "29da07c",
     "branch": "feat/jarvis-sovereign-nexus-v5",
     "dirty": true,
     "changes": [
       "M android/app/capacitor.build.gradle",
-      " M android/capacitor.settings.gradle",
-      " M live-voice/llm.mjs",
-      " M live-voice/memory.mjs",
-      " M live-voice/server.mjs",
-      " M src/components/LiveOverlay.tsx",
-      " M src/lib/jarvisCharacterEngine.ts",
-      " M src/lib/jarvisLiveClient.ts",
-      " M src/lib/liveConversationIntelligence.ts",
-      " M src/lib/voiceLoop.ts",
-      "?? src/lib/voiceStance.ts",
-      "?? tests/jarvisLiveCompanionAndStance.test.ts"
+      " M android/capacitor.settings.gradle"
     ],
-    "worktreeFingerprint": "7fec22d12b4b118ac408aca6e0216e47d89be201d545db01b554895c4f0e7947"
+    "worktreeFingerprint": "21aee19e4f01a8bf555fd09216398f2afee07700190dedfb185f7e4f1856bd5f"
   },
   "repository": {
     "status": "OK",
@@ -44,11 +34,11 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 518
+      "files": 519
     },
     {
       "dir": "src/lib",
-      "files": 461
+      "files": 462
     },
     {
       "dir": "docs",
@@ -631,6 +621,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "29da07c",
+      "date": "2026-12-21T21:52:03+01:00",
+      "subject": "feat(live-voice): natural companion debate, deeper memory/context & execute-now override"
+    },
+    {
       "hash": "42738f8",
       "date": "2026-12-21T21:43:15+01:00",
       "subject": "feat(voice,forge): daily free-quota improver (0 PLN), live problem solver & safe voice consent"
@@ -674,11 +669,6 @@
       "hash": "377c1ae",
       "date": "2026-12-21T03:13:28+01:00",
       "subject": "feat(ui-luxury-4.0): zero-blur engine, Cinema-Duplex Stage HUD, Hero Stage & WAI-ARIA studio tabs"
-    },
-    {
-      "hash": "7d6bc90",
-      "date": "2026-12-21T02:56:36+01:00",
-      "subject": "feat(ui-luxury-3.5): Obsidian Sovereign Luxury WOW interface polish with Gemini multi-agent pipeline"
     }
   ],
   "checks": {
@@ -692,7 +682,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita 4c0d75e, HEAD to 42738f8 — kod się różni",
+      "reason": "raport z commita 4c0d75e, HEAD to 29da07c — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -705,7 +695,7 @@
         "problems": "✖ 4 problems (1 error, 3 warnings)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 42738f8 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 29da07c — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -719,7 +709,7 @@
         "tests": "Tests  1 failed | 4594 passed (4595)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 42738f8 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 29da07c — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -732,7 +722,7 @@
         "built": null
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 42738f8 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 29da07c — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -1088,5 +1078,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "a41ab3835eaa4a6b9468cffea8292486b5169dac9be465e48e02f1ffafc40dd3"
+  "integrity": "f3ff48c644fe34ac18dd9e52fbdc63eb885bbae76ba1a8516a52fc030f0db090"
 }
