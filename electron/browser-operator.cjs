@@ -640,8 +640,9 @@ async function applySafeDomSkinOnTab(op, tabId, presetId, context = {}) {
   }
   const tab = tabId ? op.tabs.get(tabId) : null;
   const targetTab = tab || (op.activeTabId ? op.tabs.get(op.activeTabId) : null);
+  const page = targetTab && typeof targetTab.addStyleTag === "function" ? targetTab : targetTab && targetTab.page;
   const badgeText = String(context && context.badgeText ? context.badgeText : preset.label).slice(0, 120);
-  if (!targetTab || !targetTab.page) {
+  if (!page) {
     return {
       ok: true,
       simulated: true,
@@ -652,8 +653,8 @@ async function applySafeDomSkinOnTab(op, tabId, presetId, context = {}) {
     };
   }
   try {
-    await targetTab.page.addStyleTag({ content: preset.css });
-    await targetTab.page.evaluate((txt) => {
+    await page.addStyleTag({ content: preset.css });
+    await page.evaluate((txt) => {
       const old = document.getElementById("jarvis-safe-dom-hud");
       if (old) old.remove();
       const el = document.createElement("div");

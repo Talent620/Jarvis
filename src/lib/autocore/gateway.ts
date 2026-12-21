@@ -8,6 +8,7 @@ import type { Settings } from "../../types";
 import type { JarvisReply, Msg, ProviderId, TokenUsage } from "../providers/types";
 import { orderedKeys } from "../keys";
 import { budgetGate, budgetGateExternal, estimateSideServiceCost, recordCall, recordExternalCall } from "./budget";
+import { PROFILES } from "./catalog";
 import { keyUsable, modelUsable, providerUsable, reportFailure, reportSuccess } from "./health";
 import { classifyTaskClass, type TaskClass } from "./router";
 import type { GatewayCallRequest, GatewayExecutionResult } from "../unifiedLlmGateway";
@@ -204,8 +205,7 @@ export function reportOutcome(
     }
     return;
   }
-  const known: ProviderId[] = ["modal", "anthropic", "gemini", "groq", "cerebras", "mistral", "cohere", "together", "openrouter", "nvidia", "github", "ollama", "webllm"];
-  if (!known.includes(provider as ProviderId)) return;
+  if (!Object.prototype.hasOwnProperty.call(PROFILES, provider)) return;
   const pid = provider as ProviderId;
   if (ok) {
     reportSuccess(pid, model, apiKey, opts.latencyMs);

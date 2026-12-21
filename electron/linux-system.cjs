@@ -88,7 +88,7 @@ async function linuxPower(action, opts = {}) {
   return runChain(chain, runner);
 }
 
-/** Głośność na Linuxie: up | down | mute | set:<0-100> (PipeWire wpctl → PulseAudio pactl → ALSA amixer). */
+/** Głośność na Linuxie: up | down | mute | unmute | set:<0-100> (PipeWire wpctl → PulseAudio pactl → ALSA amixer). */
 async function linuxVolume(action, opts = {}) {
   const runner = opts.run || defaultRun;
   const a = String(action || "").toLowerCase().trim();
@@ -119,6 +119,11 @@ async function linuxVolume(action, opts = {}) {
       ["wpctl", ["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]],
       ["pactl", ["set-sink-mute", "@DEFAULT_SINK@", "toggle"]],
       ["amixer", ["-q", "sset", "Master", "toggle"]],
+    ],
+    unmute: [
+      ["wpctl", ["set-mute", "@DEFAULT_AUDIO_SINK@", "0"]],
+      ["pactl", ["set-sink-mute", "@DEFAULT_SINK@", "0"]],
+      ["amixer", ["-q", "sset", "Master", "unmute"]],
     ],
   };
   const chain = chains[a];

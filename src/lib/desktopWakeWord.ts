@@ -461,7 +461,7 @@ function teardownVadResources(): void {
 }
 
 function beginVadSttFallback(): void {
-  if (!state.enabled || vadStarting || vadTimer) return;
+  if (!state.enabled || vadStarting || vadTimer || vadProcessor || vadStream) return;
   if (!hasVadSttSupport()) {
     state = { ...state, listening: false, mode: "vad_stt", error: "Brak wsparcia SpeechRecognition / mikrofonu (MediaRecorder) w tej sesji." };
     emit();

@@ -24,7 +24,7 @@ GPU_LINE=""
 if command -v lspci >/dev/null 2>&1; then
   GPU_LINE="$(lspci 2>/dev/null | grep -iE 'VGA|3D|Display' || true)"
 fi
-if echo "$GPU_LINE" | grep -iqE 'Intel'; then
+if echo "$GPU_LINE" | grep -iqE 'Intel' && echo "$GPU_LINE" | grep -iqE 'HD Graphics (2000|2500|3000)|IvyBridge|SandyBridge'; then
   export LIBVA_DRIVER_NAME="${LIBVA_DRIVER_NAME:-i965}"
 fi
 if [ "$GPU_MODE" = "auto" ]; then
@@ -44,4 +44,7 @@ else
 fi
 
 export JARVIS_DETECTED_GPU_MODE="$GPU_MODE"
+if [[ "${NODE_OPTIONS:-}" != *"dns-result-order=ipv4first"* ]]; then
+  export NODE_OPTIONS="${NODE_OPTIONS:+${NODE_OPTIONS} }--dns-result-order=ipv4first --no-network-family-autoselection"
+fi
 exec ./node_modules/.bin/electron . "${GPU_FLAGS[@]}" "$@"

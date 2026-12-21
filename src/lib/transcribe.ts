@@ -117,10 +117,13 @@ async function transcribeWithNvidiaOmniAudio(blob: Blob, lang = "pl"): Promise<s
       Authorization: `Bearer ${nvKey}`,
     };
     if (shouldUseElectronMainBridge(url, nvKey, store.settings.proxyUrl)) {
+      const bHeaders: Record<string, string> = isMainVaultHandle(nvKey)
+        ? { "Content-Type": "application/json" }
+        : headers;
       const bRes = await bridgeJsonPost({
         url,
         apiKey: nvKey,
-        headers,
+        headers: bHeaders,
         body: payload,
         timeoutMs: 25_000,
       });
@@ -231,6 +234,9 @@ export async function transcribeAudio(blob: Blob, lang = "pl"): Promise<{ text: 
     const local = await transcribeLocal(blob, WHISPER_LANG[lang.slice(0, 2)] || "polish");
     if (local && local.trim()) return { text: local.trim() };
     // null/puste → fallback do chmury poniżej
+  }
+  if (onDeviceOnly) {
+    return { error: "Tryb tylko lokalny (on-device) aktywny — brak działającego lokalnego Whispera." };
   }
 
   const { resolveService, reportOutcome } = await import("./autocore/gateway");

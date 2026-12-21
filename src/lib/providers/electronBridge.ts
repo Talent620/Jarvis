@@ -278,7 +278,7 @@ export async function bridgeStreamPost(params: {
       apiKey: params.apiKey,
       headers: params.headers,
       body: params.body,
-      timeoutMs: params.connectTimeoutMs,
+      timeoutMs: Math.max(30000, params.idleTimeoutMs || 0, params.connectTimeoutMs || 0),
       signal: params.signal,
     });
     return { ok: r.ok, status: r.status, headers: r.headers, nonStreamedJson: r.json };

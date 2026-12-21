@@ -1,7 +1,8 @@
 import type { Settings } from "../types";
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import { setLevel } from "./audioLevel";
-import { primaryKey } from "./keys";
+import { isMainVaultHandle, primaryKey } from "./keys";
+import { bridgeJsonPost, shouldUseElectronMainBridge } from "./providers/electronBridge";
 import { fetchTimeout } from "./http";
 import { WhisperListener } from "./whisperListener";
 import { synthLocal, localTtsUsable } from "./localTts";
@@ -338,7 +339,7 @@ function playUrlEnded(url: string, fx?: boolean, signal?: AbortSignal, maxFallba
       try { fxOut?.disconnect(); } catch { /* ignore */ }
       try { analyserNode?.disconnect(); } catch { /* ignore */ }
       URL.revokeObjectURL(url);
-      cancelAnimationFrame(levelRaf);
+      if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(levelRaf);
       setLevel(0);
       resolve(ok);
     };
@@ -447,6 +448,7 @@ export async function geminiSpeak(text: string, voiceName?: string, inheritedTok
   const voice = voiceName?.trim() || "Charon";
   const chunks = splitForSpeech(text);
   if (!chunks.length) return false;
+  const { store } = await import("./store");
   const ownsTurn = inheritedToken === undefined;
   const token = ownsTurn ? (bumpSpeakToken(), claimSpeakTurn()) : inheritedToken;
 
@@ -454,26 +456,46 @@ export async function geminiSpeak(text: string, voiceName?: string, inheritedTok
   const synth = async (chunk: string): Promise<string | null> => {
     const t0 = Date.now();
     try {
-      const res = await fetchTimeout(
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent",
-        {
-          method: "POST",
-          headers: { "content-type": "application/json", "x-goog-api-key": key.trim() },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: chunk }] }],
-            generationConfig: {
-              responseModalities: ["AUDIO"],
-              speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } },
-            },
-          }),
+      const ttsUrl = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent";
+      const bodyStr = JSON.stringify({
+        contents: [{ parts: [{ text: chunk }] }],
+        generationConfig: {
+          responseModalities: ["AUDIO"],
+          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } },
         },
-        6500,
-      );
-      if (!res.ok) {
-        reportOutcome("gemini", "gemini-2.5-flash-preview-tts", key, false, { error: Object.assign(new Error(`Gemini TTS (${res.status})`), { status: res.status }) });
-        return null;
+      });
+      let d: any;
+      if (shouldUseElectronMainBridge(ttsUrl, key, store.settings.proxyUrl)) {
+        const bRes = await bridgeJsonPost({
+          url: ttsUrl,
+          apiKey: key,
+          headers: isMainVaultHandle(key)
+            ? { "content-type": "application/json" }
+            : { "content-type": "application/json", "x-goog-api-key": key.trim() },
+          body: bodyStr,
+          timeoutMs: 6500,
+        });
+        if (!bRes.ok) {
+          reportOutcome("gemini", "gemini-2.5-flash-preview-tts", key, false, { error: Object.assign(new Error(`Gemini TTS (${bRes.status})`), { status: bRes.status }) });
+          return null;
+        }
+        d = bRes.json;
+      } else {
+        const res = await fetchTimeout(
+          ttsUrl,
+          {
+            method: "POST",
+            headers: { "content-type": "application/json", "x-goog-api-key": key.trim() },
+            body: bodyStr,
+          },
+          6500,
+        );
+        if (!res.ok) {
+          reportOutcome("gemini", "gemini-2.5-flash-preview-tts", key, false, { error: Object.assign(new Error(`Gemini TTS (${res.status})`), { status: res.status }) });
+          return null;
+        }
+        d = await res.json();
       }
-      const d = await res.json();
       const part = (d?.candidates?.[0]?.content?.parts || []).find((p: any) => p.inlineData);
       const b64 = part?.inlineData?.data;
       if (!b64) return null;
