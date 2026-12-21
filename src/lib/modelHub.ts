@@ -1134,8 +1134,11 @@ export function enableOneClickUnfilteredFreeMode(opts: { withIncognito?: boolean
   if (isColabConfigured() && getColabStatus().state === "online") {
     const colabModel = getColabStatus().model || s.model || "auto";
     store.setSettings({
+      provider: "modal",
+      model: colabModel,
       unfilteredLocal: true,
-      freeMode: true,
+      freeMode: false,
+      onDeviceOnly: false,
     });
     return {
       ok: true,

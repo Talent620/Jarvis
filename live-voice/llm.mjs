@@ -671,6 +671,15 @@ export async function streamVoiceLlm({
       // Automatyczny wielostopniowy fallback: zweryfikowane darmowe API (NVIDIA NIM ×2 + Cohere) -> inne darmowe -> Ollama offline
       fallbackReason = err instanceof Error ? err.message : String(err);
       const primaryStatus = Number(err?.status || 0);
+      const isColabSwitching503 =
+        Boolean(profile?.unfiltered) &&
+        (primaryStatus === 503 || /\b503\b|prze[łl][ąa]czanie modelu na gpu/i.test(fallbackReason));
+      if (isColabSwitching503) {
+        fellBack = true;
+        activeProvider = "colab_switching";
+        activeModel = profile.model || "colab-gpu";
+        emitDelta("Trwa przełączanie modelu bez cenzury na GPU Google Colab — daj mi kilkanaście sekund i powtórz.");
+      } else {
       if (primaryStatus === 402 || primaryStatus === 403) {
         setProviderCooldown(profile.provider, 30 * 60_000);
       } else if (profile.provider === "ollama" && /connect timeout|ECONNREFUSED|fetch failed/i.test(fallbackReason)) {
@@ -819,6 +828,7 @@ export async function streamVoiceLlm({
         if (lastFallbackErr) {
           fallbackReason = `${fallbackReason}; fallback: ${lastFallbackErr instanceof Error ? lastFallbackErr.message : String(lastFallbackErr)}`;
         }
+      }
       }
     }
   }

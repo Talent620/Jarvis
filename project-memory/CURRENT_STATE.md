@@ -1,21 +1,21 @@
-<!-- GENERATED: scripts/sync-project-state.mjs · sha256:0bc0b215f008713d2853b1b09cb0d2e2a2a9b2af738adb21e04a22b279dec30e · DO NOT EDIT -->
+<!-- GENERATED: scripts/sync-project-state.mjs · sha256:d09c55b583d6ff3f04998bf05b50f9951ddcb93a2cc0e5adee918ff0e247297f · DO NOT EDIT -->
 # JARVIS — CURRENT STATE (generowany)
 
-> Wygenerowano 2026-12-21T22:22:01.177Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
+> Wygenerowano 2026-12-21T22:45:10.980Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
 > Statusy: PASS tylko z rzeczywistego uruchomienia dla bieżącego commita i drzewa; brak danych = UNKNOWN.
 
 ## Repozytorium
-- Commit `42d5dfd` na `feat/jarvis-sovereign-nexus-v5` · zmiany w drzewie (poza project-memory): TAK
+- Commit `77713d6` na `feat/jarvis-sovereign-nexus-v5` · zmiany w drzewie (poza project-memory): TAK
 - Zdalne: origin → github.com (https) · upstream: NONE
 - Projekt: jarvis-ai-assistant@6.3.3 · manifest JARVIS 6.3.3 (30 modułów, 266 narzędzi)
 
 ## Weryfikacja (rzeczywiste uruchomienia)
 | Check | Status | Commit | Kod | Kiedy | Szczegóły |
 |---|---|---|---|---|---|
-| secret-scan | **STALE** | 4c0d75e | 0 | 2026-12-20T10:06:43.406Z | raport z commita 4c0d75e, HEAD to 42d5dfd — kod się różni · Skan sekretów: czysto. |
-| lint | **STALE** | d9ef13c | 1 | 2026-12-20T10:55:10.837Z | raport z commita d9ef13c, HEAD to 42d5dfd — kod się różni · ✖ 4 problems (1 error, 3 warnings) |
-| test | **STALE** | d9ef13c | 1 | 2026-12-20T11:00:37.456Z | raport z commita d9ef13c, HEAD to 42d5dfd — kod się różni · Test Files  1 failed \| 498 passed (499) · Tests  1 failed \| 4594 passed (4595) |
-| build | **STALE** | d9ef13c | 1 | 2026-12-20T11:01:43.193Z | raport z commita d9ef13c, HEAD to 42d5dfd — kod się różni |
+| secret-scan | **STALE** | 4c0d75e | 0 | 2026-12-20T10:06:43.406Z | raport z commita 4c0d75e, HEAD to 77713d6 — kod się różni · Skan sekretów: czysto. |
+| lint | **STALE** | d9ef13c | 1 | 2026-12-20T10:55:10.837Z | raport z commita d9ef13c, HEAD to 77713d6 — kod się różni · ✖ 4 problems (1 error, 3 warnings) |
+| test | **STALE** | d9ef13c | 1 | 2026-12-20T11:00:37.456Z | raport z commita d9ef13c, HEAD to 77713d6 — kod się różni · Test Files  1 failed \| 498 passed (499) · Tests  1 failed \| 4594 passed (4595) |
+| build | **STALE** | d9ef13c | 1 | 2026-12-20T11:01:43.193Z | raport z commita d9ef13c, HEAD to 77713d6 — kod się różni |
 | apk | **STALE** | eddd44b | — | 2026-12-11T01:15:59.721Z | sprawdzenie starsze niż 7 dni · v6.3.3-deb-startup-fix · jarvis-apex-v4.apk |
 
 ## Główne moduły (pliki śledzone)
@@ -25,11 +25,11 @@
 `android-v2.yml` (workflow_dispatch/push) · `android.yml` (push/workflow_dispatch) · `deploy-modal.yml` (workflow_dispatch) · `ios.yml` (workflow_dispatch/push) · `ollama-exe.yml` (workflow_dispatch/push) · `release.yml` (workflow_dispatch/push) · `sd-exe.yml` (workflow_dispatch/push) · `test.yml` (push/pull_request/workflow_dispatch) · `ubuntu.yml` (workflow_dispatch/pull_request/push) · `windows.yml` (workflow_dispatch/push)
 
 ## Ostatnie commity
+- `77713d6` fix(colab): wyłącz HF Xet CAS (429) we wszystkich ścieżkach startu i zsynchronizuj asercję Live Intelligence
 - `42d5dfd` chore(memory): sync CURRENT_STATE @ bb6498b
 - `bb6498b` feat(free,incognito): 1-click uncensored free mode, free model picker & zero-memory incognito
 - `66009ac` chore(memory): sync CURRENT_STATE @ 29da07c
 - `29da07c` feat(live-voice): natural companion debate, deeper memory/context & execute-now override
-- `42738f8` feat(voice,forge): daily free-quota improver (0 PLN), live problem solver & safe voice consent
 
 ## Otwarte sprawy z istniejącej dokumentacji (21)
 - K4. Dodać bootstrap Ubuntu — `docs/JARVIS_REPAIR_PLAN.md:43`

@@ -1004,6 +1004,7 @@ export function createLiveVoiceServer(opts = {}) {
         }
 
         const resolvedModel = String(probe.data?.model || model || "colab-gpu-model").trim();
+        const isUncensoredModelName = (m) => /dolphin|cydonia|euryale|abliterated|uncensored|venice|lumimaid/i.test(String(m || ""));
         colabRuntime = {
           connected: true,
           endpoint,
@@ -1026,6 +1027,8 @@ export function createLiveVoiceServer(opts = {}) {
           endpoint,
           model: resolvedModel,
           apiKey,
+          unfiltered: probe.data?.uncensored === true || isUncensoredModelName(resolvedModel),
+          timeout_ms: 35_000,
         };
         lastMetrics.activeModel = resolvedModel;
         lastMetrics.activeProvider = "openai_compatible";
@@ -1115,9 +1118,12 @@ export function createLiveVoiceServer(opts = {}) {
             });
           }
           const resolvedModel = String(data.model || target).trim();
+          const isUncensoredModelName = (m) => /dolphin|cydonia|euryale|abliterated|uncensored|venice|lumimaid/i.test(String(m || ""));
           colabRuntime.model = resolvedModel;
           if (profilesConfig.manual_model_override) {
             profilesConfig.manual_model_override.model = resolvedModel;
+            profilesConfig.manual_model_override.unfiltered = isUncensoredModelName(resolvedModel);
+            profilesConfig.manual_model_override.timeout_ms = 35_000;
           }
           lastMetrics.activeModel = resolvedModel;
           return replyJson(req, res, 200, {

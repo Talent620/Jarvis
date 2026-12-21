@@ -9,6 +9,9 @@ import { autoCaptureLiveMemoryFact } from "../src/lib/liveConversationIntelligen
 import { enableOneClickUnfilteredFreeMode, listFreeModelPresets } from "../src/lib/modelHub";
 import { parseLocalToolCommand } from "../src/lib/localToolCommands";
 import { parseLiveIncognitoCommand } from "../live-voice/server.mjs";
+import { routeVoiceIntent } from "../live-voice/router.mjs";
+import { streamVoiceLlm } from "../live-voice/llm.mjs";
+import * as colabConnect from "../src/lib/colabConnect";
 import { store } from "../src/lib/store";
 
 describe("JARVIS 7.0 — Darmowe modele 18+ (0,00 PLN) + Prawdziwy Tryb Incognito", () => {
@@ -104,5 +107,70 @@ describe("JARVIS 7.0 — Darmowe modele 18+ (0,00 PLN) + Prawdziwy Tryb Incognit
       input: { type: "unfiltered_free_mode" },
     });
     expect(vi.isMockFunction(enableOneClickUnfilteredFreeMode)).toBe(false);
+  });
+
+  it("enableOneClickUnfilteredFreeMode przełącza na aktywny Colab GPU bez freeMode i bez zostawania na NVIDIA", () => {
+    const cfgSpy = vi.spyOn(colabConnect, "isColabConfigured").mockReturnValue(true);
+    const stSpy = vi.spyOn(colabConnect, "getColabStatus").mockReturnValue({
+      configured: true,
+      state: "online",
+      model: "TheDrummer/Cydonia-24B-v4.3",
+      gpu: "NVIDIA L4",
+    });
+    store.setSettings({
+      provider: "nvidia",
+      model: "nvidia/nemotron-3.5-lightning-30b-a3b",
+      freeMode: true,
+      onDeviceOnly: true,
+      unfilteredLocal: false,
+    });
+    const res = enableOneClickUnfilteredFreeMode();
+    expect(res.ok).toBe(true);
+    expect(res.provider).toBe("modal");
+    expect(res.model).toBe("TheDrummer/Cydonia-24B-v4.3");
+    expect(store.settings.provider).toBe("modal");
+    expect(store.settings.model).toBe("TheDrummer/Cydonia-24B-v4.3");
+    expect(store.settings.unfilteredLocal).toBe(true);
+    expect(store.settings.freeMode).toBe(false);
+    expect(store.settings.onDeviceOnly).toBe(false);
+    cfgSpy.mockRestore();
+    stSpy.mockRestore();
+  });
+
+  it("routeVoiceIntent propaguje unfiltered + timeout_ms, a streamVoiceLlm przy 503 z Colaba nie spada do ocenzurowanych API", async () => {
+    const routed = routeVoiceIntent("cześć", {
+      requestedMode: "auto",
+      profilesConfig: {
+        manual_model_override: {
+          provider: "openai_compatible",
+          endpoint: "https://example.trycloudflare.com",
+          model: "TheDrummer/Cydonia-24B-v4.3",
+          unfiltered: true,
+          timeout_ms: 35000,
+        },
+      },
+    });
+    expect(routed.profile.unfiltered).toBe(true);
+    expect(routed.profile.timeout_ms).toBe(35000);
+    expect(routed.timeoutBudgetMs).toBe(35000);
+
+    const calledProviders: string[] = [];
+    const llmRes = await streamVoiceLlm({
+      messages: [{ role: "user", content: "hej" }],
+      profile: routed.profile,
+      mode: "FAST",
+      timeoutBudgetMs: routed.timeoutBudgetMs,
+      customStreamProvider: async ({ profile }) => {
+        calledProviders.push(String(profile.provider));
+        const err = new Error('OpenAI-compat HTTP 503: {"error":{"message":"Trwa przełączanie modelu na GPU"}}') as Error & { status?: number };
+        err.status = 503;
+        throw err;
+      },
+    });
+    expect(calledProviders).toEqual(["openai_compatible"]);
+    expect(llmRes.provider).toBe("colab_switching");
+    expect(llmRes.model).toBe("TheDrummer/Cydonia-24B-v4.3");
+    expect(llmRes.fellBack).toBe(true);
+    expect(llmRes.text).toContain("przełączanie modelu bez cenzury");
   });
 });

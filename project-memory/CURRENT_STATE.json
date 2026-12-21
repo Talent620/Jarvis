@@ -1,23 +1,23 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-21T22:22:01.177Z",
+  "generatedAt": "2026-12-21T22:45:10.980Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "42d5dfdb5b943c8bb60aab026df5a877ac21889d",
-    "shortCommit": "42d5dfd",
+    "commit": "77713d6601f6102c48b4ff3014810638a7746e80",
+    "shortCommit": "77713d6",
     "branch": "feat/jarvis-sovereign-nexus-v5",
     "dirty": true,
     "changes": [
-      "M JARVIS_COLAB_LIVE_PHONE.ipynb",
-      " M android/app/capacitor.build.gradle",
+      "M android/app/capacitor.build.gradle",
       " M android/capacitor.settings.gradle",
-      " M electron/colab-auto.cjs",
-      " M src/lib/colabAutoLauncher.ts",
-      " M tests/colabConnectAndLiveIntelligence.test.ts",
-      " M tests/permanentKeysAndHeadlessColab.test.ts"
+      " M live-voice/llm.mjs",
+      " M live-voice/router.mjs",
+      " M live-voice/server.mjs",
+      " M src/lib/modelHub.ts",
+      " M tests/jarvisFreeModelsAndIncognito.test.ts"
     ],
-    "worktreeFingerprint": "3ff7f1e2543b59a55a869c9dbe13d0534c3eb1b4253563ee5245ea5cfece5118"
+    "worktreeFingerprint": "425644c1c306baaa9ee3c93fee7a3548b85cd9c01e356bfead28d6ab5176d122"
   },
   "repository": {
     "status": "OK",
@@ -626,6 +626,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "77713d6",
+      "date": "2026-12-21T23:22:06+01:00",
+      "subject": "fix(colab): wyłącz HF Xet CAS (429) we wszystkich ścieżkach startu i zsynchronizuj asercję Live Intelligence"
+    },
+    {
       "hash": "42d5dfd",
       "date": "2026-12-21T22:43:59+01:00",
       "subject": "chore(memory): sync CURRENT_STATE @ bb6498b"
@@ -669,11 +674,6 @@
       "hash": "72a768b",
       "date": "2026-12-21T13:43:25+01:00",
       "subject": "feat(forge): add standalone IDE window, stream-json harnesses, Claude 5.5 Ultra, Qwen Code Free, guardrails and worktree daemon"
-    },
-    {
-      "hash": "90da9e3",
-      "date": "2026-12-21T12:41:14+01:00",
-      "subject": "feat(forge): add Matrix Sovereign Cyber-Foundry UI, 5 CLI harnesses, key pool rotation and 0-PLN coding presets"
     }
   ],
   "checks": {
@@ -687,7 +687,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita 4c0d75e, HEAD to 42d5dfd — kod się różni",
+      "reason": "raport z commita 4c0d75e, HEAD to 77713d6 — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -700,7 +700,7 @@
         "problems": "✖ 4 problems (1 error, 3 warnings)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 42d5dfd — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 77713d6 — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -714,7 +714,7 @@
         "tests": "Tests  1 failed | 4594 passed (4595)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 42d5dfd — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 77713d6 — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -727,7 +727,7 @@
         "built": null
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 42d5dfd — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 77713d6 — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -1083,5 +1083,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "54af05f181574672d39e5f41fc9a6c966540da668f1bb21947345fd04cbcd3d4"
+  "integrity": "4f9f0838c2096a0a4205db82c33cee6661a1924349742e8633e74486180f4001"
 }

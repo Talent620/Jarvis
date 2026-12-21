@@ -94,6 +94,8 @@ export function routeVoiceIntent(text, { requestedMode = "auto", hasImage = fals
         endpoint: manualOverride.endpoint || selected.endpoint,
         model: manualOverride.model,
         ...(manualOverride.apiKey ? { apiKey: manualOverride.apiKey } : {}),
+        ...(manualOverride.unfiltered ? { unfiltered: true } : {}),
+        ...(Number(manualOverride.timeout_ms) > 0 ? { timeout_ms: Number(manualOverride.timeout_ms) } : {}),
       }
     : selected;
 
