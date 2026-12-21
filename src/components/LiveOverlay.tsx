@@ -7,7 +7,7 @@ import {
   type GeminiLiveModels,
 } from "../lib/geminiCapabilities";
 import { toolDefs, runTool } from "../lib/tools";
-import { getAutonomyProfile, isAutoAllowedByAutonomy, isHardRiskGuardBlocked, riskOf } from "../lib/permissions";
+import { clearTurnTaint, getAutonomyProfile, getTurnTaintState, isAutoAllowedByAutonomy, isHardRiskGuardBlocked, riskOf } from "../lib/permissions";
 import { ConversationLoop, type LoopState } from "../lib/voiceLoop";
 import { systemPrompt, resolveProvider, hasUsableBrain } from "../lib/brain";
 import { desktop, isDesktop } from "../lib/desktop";
@@ -108,6 +108,14 @@ import { toast } from "../lib/toast";
 import { acquireVoice, releaseVoice } from "../lib/voiceSession";
 import { parseVoiceConsent } from "../lib/voiceConsent";
 import { hasAnyInAppPopupOpen, tryResolveInAppPopupByVoice } from "../lib/voicePopupClicker";
+import {
+  clearLiveSmsDraft,
+  getLiveSmsDraft,
+  setLiveSmsDraft,
+  subscribeLiveSmsDraft,
+  type LiveSmsDraft,
+} from "../lib/liveSmsDraft";
+import { pauseBackgroundWakeForLive, resumeBackgroundWakeAfterLive } from "../lib/wakeword";
 import { runAutonomousZeroFrictionSetup, selectBestWorkingBrainOneClick } from "../lib/autoSetup";
 import { probeAllConfiguredModelsLive } from "../lib/liveModelStatus";
 import { ensureMicPermission } from "../lib/mic";
@@ -304,17 +312,31 @@ export default function LiveOverlay({
   const [dualCortex, setDualCortex] = useState(() => getDualCortexSnapshot());
   const [costSummary, setCostSummary] = useState(() => getGlobalCostLedgerSummary());
   const [gpuSwitchingBusy, setGpuSwitchingBusy] = useState(false);
+  const [liveSmsDraft, setLiveSmsDraftState] = useState<LiveSmsDraft | null>(() => getLiveSmsDraft());
+  const [smsSendingBusy, setSmsSendingBusy] = useState(false);
 
   useEffect(() => {
     const unsubCortex = subscribeDualCortexState(setDualCortex);
     const unsubLedger = subscribeGlobalCostLedger(() => {
       setCostSummary(getGlobalCostLedgerSummary());
     });
+    const unsubSms = subscribeLiveSmsDraft(setLiveSmsDraftState);
     return () => {
       unsubCortex();
       unsubLedger();
+      unsubSms();
     };
   }, []);
+
+  useEffect(() => {
+    if (!liveSmsDraft || liveSmsDraft.status !== "sent") return;
+    const t = setTimeout(() => {
+      if (getLiveSmsDraft()?.id === liveSmsDraft.id && getLiveSmsDraft()?.status === "sent") {
+        clearLiveSmsDraft();
+      }
+    }, 8000);
+    return () => clearTimeout(t);
+  }, [liveSmsDraft]);
 
   const liveClientRef = useRef<JarvisLiveClient | null>(null);
   const liveRef = useRef<LiveSession | null>(null);
@@ -325,6 +347,13 @@ export default function LiveOverlay({
   const nativeFailed = useRef(false);
   const geminiKeyTriesRef = useRef(0);
   const geminiSyncRetryRef = useRef(false);
+  const pendingCamelConfirmRef = useRef<{ sig: string; tool: string; summary: string; at: number } | null>(null);
+  const [pendingCamelUi, setPendingCamelUi] = useState<{ sig: string; tool: string; summary: string; at: number } | null>(null);
+  const setPendingCamel = useCallback((val: { sig: string; tool: string; summary: string; at: number } | null) => {
+    pendingCamelConfirmRef.current = val;
+    setPendingCamelUi(val);
+  }, []);
+  const verifiedCamelConfirmRef = useRef<{ sig: string; at: number } | null>(null);
   const coreRef = useRef<HTMLDivElement>(null);
   const eqBarsRef = useRef<Array<HTMLSpanElement | null>>([]);
   const transcriptBoxRef = useRef<HTMLDivElement>(null);
@@ -646,6 +675,8 @@ export default function LiveOverlay({
     stopLoopCamera();
     if (isDesktop()) abortOmniPilot();
     setConfirmation(null);
+    setPendingCamel(null);
+    verifiedCamelConfirmRef.current = null;
     liveClientRef.current?.disconnect();
     liveClientRef.current = null;
     liveRef.current?.stop();
@@ -864,12 +895,33 @@ export default function LiveOverlay({
           allowOutbound: true,
           desktop: isDesktop(),
         });
+        setPendingCamel(null);
+        verifiedCamelConfirmRef.current = null;
         const liveRunTool = createLiveToolExecutor({
           runTool,
           riskOf,
           isAutoAllowedByAutonomy,
           isHardRiskGuardBlocked,
           assessDesktopActionRisk,
+          hasVerifiedUserConfirm: (sig) => {
+            const v = verifiedCamelConfirmRef.current;
+            if (!v || v.sig !== sig || Date.now() - v.at > 90_000) return false;
+            verifiedCamelConfirmRef.current = null;
+            if (!getTurnTaintState().injectionDetected) {
+              clearTurnTaint();
+            }
+            return true;
+          },
+          onRequireVerifiedUserConfirm: (req) => {
+            const summary = [
+              req.args.number || req.args.name || req.args.to || req.args.target || req.args.url,
+              req.args.body || req.args.text || req.args.cmd,
+            ]
+              .filter(Boolean)
+              .map((x) => String(x).slice(0, 80))
+              .join(" — ");
+            setPendingCamel({ sig: req.sig, tool: req.tool, summary, at: Date.now() });
+          },
         });
         const popupAcceptHint = "\n\nKLIKANIE WYSKAKUJĄCYCH OKIEN GŁOSEM: jeśli podczas rozmowy wyskoczy jakiekolwiek okno i użytkownik powie „potwierdzam”, „akceptuj”, „zatwierdź”, „zaakceptuj” lub „kliknij akceptuj”, natychmiast wywołaj narzędzie voice_confirm_popup (decision: \"accept\"). Dla „anuluj” wywołaj decision: \"cancel\".";
         const fullAutonomyHint =
@@ -996,16 +1048,37 @@ export default function LiveOverlay({
               clearTimeout(voiceConsentDebounceRef.current);
               voiceConsentDebounceRef.current = null;
             }
-            if (confirmationRef.current || hasAnyInAppPopupOpen()) {
+            const hasPendingCamel = Boolean(
+              pendingCamelConfirmRef.current && Date.now() - pendingCamelConfirmRef.current.at <= 90_000,
+            );
+            if (stateRef.current !== "speaking" && (confirmationRef.current || hasPendingCamel || hasAnyInAppPopupOpen())) {
               const snapshot = nextU.trim();
               voiceConsentDebounceRef.current = setTimeout(() => {
                 voiceConsentDebounceRef.current = null;
-                if (genRef.current !== myGen) return;
+                if (genRef.current !== myGen || stateRef.current === "speaking") return;
                 const verdict = parseVoiceConsent(snapshot);
                 if (confirmationRef.current && (verdict === "yes" || verdict === "no")) {
                   liveClientRef.current?.confirmTool(confirmationRef.current.confirmationId, verdict === "yes");
                   toast(verdict === "yes" ? "✓ Potwierdzono głosem" : "✕ Anulowano głosem");
                   return;
+                }
+                const pendingCamel = pendingCamelConfirmRef.current;
+                if (pendingCamel && Date.now() - pendingCamel.at <= 90_000) {
+                  if (verdict === "yes") {
+                    setPendingCamel(null);
+                    verifiedCamelConfirmRef.current = { sig: pendingCamel.sig, at: Date.now() };
+                    toast("✓ Potwierdzono głosem");
+                    return;
+                  }
+                  if (verdict === "no") {
+                    setPendingCamel(null);
+                    verifiedCamelConfirmRef.current = null;
+                    toast("✕ Anulowano głosem");
+                    return;
+                  }
+                  if (verdict === "unclear" && snapshot.length >= 8) {
+                    setPendingCamel(null);
+                  }
                 }
                 if (hasAnyInAppPopupOpen()) {
                   void tryResolveInAppPopupByVoice(snapshot)
@@ -1037,6 +1110,7 @@ export default function LiveOverlay({
             turnDetector: analyzePolishTurnCompleteness,
             // Druga próba (po odrzuceniu głównego modelu) = minimalny, maksymalnie zgodny setup.
             safeConfig: !useNative,
+            canClearTaintOnFreshTurn: () => !pendingCamelConfirmRef.current,
             onMetrics: (m) => {
               if (genRef.current !== myGen) return;
               if (m.ttfaMs) setGeminiTtfaMs(m.ttfaMs);
@@ -1123,6 +1197,8 @@ export default function LiveOverlay({
             toast(`🔦 ${intent.reply}`);
           } else if (intent.type === "read_sms_now") {
             toast(`💬 ${intent.reply}`);
+          } else if (intent.type === "send_sms_now") {
+            toast(`📨 ${intent.reply}`);
           } else if (intent.type === "open_app_now") {
             toast(`📱 ${intent.reply}`);
           } else if (intent.type === "phone_search_now") {
@@ -1198,6 +1274,7 @@ export default function LiveOverlay({
   useEffect(() => {
     let cancelled = false;
     let releaseWakeLock: (() => Promise<void>) | null = null;
+    void pauseBackgroundWakeForLive();
     void acquireLiveWakeLock().then((wl) => {
       if (cancelled) void wl.release();
       else releaseWakeLock = wl.release;
@@ -1331,6 +1408,7 @@ export default function LiveOverlay({
       if (releaseWakeLock) void releaseWakeLock();
       if (bargeTimerRef.current) clearTimeout(bargeTimerRef.current);
       stopAll();
+      void resumeBackgroundWakeAfterLive();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -3000,6 +3078,219 @@ export default function LiveOverlay({
                 {fu.label}
               </button>
             ))}
+          </div>
+        )}
+
+        {/* Baner kwarantanny CaMeL — jawnie pokazuje blokowaną akcję i cel przed potwierdzeniem głosowym lub przyciskiem */}
+        {pendingCamelUi && (
+          <div
+            role="alert"
+            aria-label="Potwierdzenie kwarantanny CaMeL"
+            style={{
+              background: "rgba(30, 27, 75, 0.92)",
+              border: "1px solid rgba(251, 191, 36, 0.6)",
+              borderRadius: 14,
+              padding: "10px 12px",
+              margin: "8px auto",
+              width: "min(92vw, 460px)",
+              display: "flex",
+              flexDirection: "column",
+              gap: 8,
+              color: "#fef3c7",
+              boxShadow: "0 8px 24px rgba(0, 0, 0, 0.35)",
+            }}
+          >
+            <div style={{ fontSize: 13, fontWeight: 600 }}>
+              🛡️ Potwierdź akcję (CaMeL): {pendingCamelUi.tool}
+            </div>
+            {pendingCamelUi.summary && (
+              <div style={{ fontSize: 12, color: "#e2e8f0", wordBreak: "break-word" }}>
+                {pendingCamelUi.summary}
+              </div>
+            )}
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+              <button
+                type="button"
+                className="btn"
+                style={{ width: "auto", minHeight: 44, padding: "6px 14px", fontSize: 13 }}
+                onClick={() => {
+                  setPendingCamel(null);
+                  verifiedCamelConfirmRef.current = null;
+                  toast("✕ Anulowano akcję");
+                }}
+              >
+                ✕ Odrzuć
+              </button>
+              <button
+                type="button"
+                className="btn primary"
+                style={{ width: "auto", minHeight: 44, padding: "6px 14px", fontSize: 13 }}
+                onClick={() => {
+                  const sig = pendingCamelUi.sig;
+                  verifiedCamelConfirmRef.current = { sig, at: Date.now() };
+                  setPendingCamel(null);
+                  toast("✓ Potwierdzono akcję");
+                  liveRef.current?.sendText(
+                    "Potwierdzam wykonanie tej akcji — wywołaj ponownie to samo narzędzie.",
+                    { preserveTaint: true },
+                  );
+                }}
+              >
+                ✓ Potwierdź
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Interaktywna karta SMS na żywo — podgląd, edycja i wysyłka bez opuszczania rozmowy */}
+        {liveSmsDraft && (
+          <div
+            role="region"
+            aria-label="Szkic SMS na żywo"
+            style={{
+              background: "rgba(15, 23, 42, 0.88)",
+              border:
+                liveSmsDraft.status === "sent"
+                  ? "1px solid rgba(52, 211, 153, 0.55)"
+                  : liveSmsDraft.status === "error"
+                    ? "1px solid rgba(248, 113, 113, 0.55)"
+                    : "1px solid rgba(56, 189, 248, 0.35)",
+              borderRadius: 14,
+              padding: "10px 12px",
+              margin: "8px auto",
+              width: "min(92vw, 460px)",
+              display: "flex",
+              flexDirection: "column",
+              gap: 8,
+              color: "#e2e8f0",
+              boxShadow: "0 8px 24px rgba(0, 0, 0, 0.32)",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flexWrap: "wrap" }}>
+                <strong style={{ fontSize: 13, color: "#f8fafc", overflow: "hidden", textOverflow: "ellipsis" }}>
+                  📨 SMS → {liveSmsDraft.recipientLabel}
+                  {liveSmsDraft.recipientLabel !== liveSmsDraft.number ? ` (${liveSmsDraft.number})` : ""}
+                </strong>
+                <span
+                  style={{
+                    fontSize: 11,
+                    fontWeight: 600,
+                    padding: "2px 7px",
+                    borderRadius: 999,
+                    background:
+                      liveSmsDraft.status === "sent"
+                        ? "rgba(16, 185, 129, 0.22)"
+                        : liveSmsDraft.status === "error"
+                          ? "rgba(239, 68, 68, 0.22)"
+                          : liveSmsDraft.status === "sending"
+                            ? "rgba(250, 204, 21, 0.2)"
+                            : "rgba(56, 189, 248, 0.18)",
+                    color:
+                      liveSmsDraft.status === "sent"
+                        ? "#6ee7b7"
+                        : liveSmsDraft.status === "error"
+                          ? "#fca5a5"
+                          : liveSmsDraft.status === "sending"
+                            ? "#fde047"
+                            : "#7dd3fc",
+                  }}
+                >
+                  {liveSmsDraft.status === "sent"
+                    ? "Wysłano ✓"
+                    : liveSmsDraft.status === "sending"
+                      ? "Wysyłanie…"
+                      : liveSmsDraft.status === "error"
+                        ? "Błąd"
+                        : "Szkic"}
+                </span>
+              </div>
+              <button
+                type="button"
+                aria-label="Zamknij kartę SMS"
+                onClick={() => clearLiveSmsDraft()}
+                style={{
+                  background: "transparent",
+                  border: "none",
+                  color: "#94a3b8",
+                  cursor: "pointer",
+                  fontSize: 15,
+                  minWidth: 44,
+                  minHeight: 44,
+                  lineHeight: 1,
+                  padding: 4,
+                  borderRadius: 8,
+                }}
+              >
+                ✕
+              </button>
+            </div>
+            <textarea
+              rows={2}
+              value={liveSmsDraft.body}
+              placeholder="Podyktuj lub wpisz treść wiadomości SMS…"
+              aria-label="Treść wiadomości SMS"
+              onChange={(e) =>
+                setLiveSmsDraft({
+                  ...liveSmsDraft,
+                  body: e.target.value,
+                  status: "draft",
+                  detail: undefined,
+                })
+              }
+              style={{
+                width: "100%",
+                resize: "vertical",
+                background: "rgba(2, 6, 23, 0.65)",
+                border: "1px solid rgba(148, 163, 184, 0.28)",
+                borderRadius: 10,
+                color: "#f8fafc",
+                fontSize: 13,
+                lineHeight: 1.4,
+                padding: "8px 10px",
+                boxSizing: "border-box",
+                fontFamily: "inherit",
+              }}
+            />
+            {liveSmsDraft.detail && (
+              <div
+                style={{
+                  fontSize: 11,
+                  color: liveSmsDraft.status === "error" ? "#fca5a5" : "#94a3b8",
+                  lineHeight: 1.35,
+                }}
+              >
+                {liveSmsDraft.detail}
+              </div>
+            )}
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+              <button
+                type="button"
+                className="btn primary"
+                style={{ width: "auto", minHeight: 44, padding: "6px 14px", fontSize: 13 }}
+                disabled={smsSendingBusy || !liveSmsDraft.number.trim() || !liveSmsDraft.body.trim()}
+                onClick={async () => {
+                  const number = liveSmsDraft.number.trim();
+                  const body = liveSmsDraft.body.trim();
+                  if (!number || !body) return;
+                  setSmsSendingBusy(true);
+                  try {
+                    const res = await runTool("send_sms", { number, body, draftOnly: false }, { forceRepeat: true });
+                    if (res) toast(String(res).slice(0, 140));
+                  } catch (err) {
+                    toast(`⚠️ ${err instanceof Error ? err.message : String(err)}`);
+                  } finally {
+                    setSmsSendingBusy(false);
+                  }
+                }}
+              >
+                {smsSendingBusy
+                  ? "Wysyłanie…"
+                  : liveSmsDraft.status === "sent"
+                    ? "Wyślij ponownie"
+                    : "📨 Wyślij SMS"}
+              </button>
+            </div>
           </div>
         )}
 

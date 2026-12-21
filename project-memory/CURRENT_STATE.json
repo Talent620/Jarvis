@@ -1,32 +1,46 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-11T02:37:06.114Z",
+  "generatedAt": "2026-12-21T03:54:38.559Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "4fe47b09e6fb152b003ded33e8af6a66f3020745",
-    "shortCommit": "4fe47b0",
-    "branch": "fix/voice-truthful-ubuntu-browser-v634",
+    "commit": "d46d2cf5a96eb9f3a14f19feee1e2b53b2a4d4d6",
+    "shortCommit": "d46d2cf",
+    "branch": "fix/live-voice-sms-and-bugfixes",
     "dirty": true,
     "changes": [
-      "M electron/browser-bridge.cjs",
-      " M electron/desktop-pilot.cjs",
-      " M extension/browser-bridge/background.js",
-      " M extension/browser-bridge/content.js",
+      "M android/app/src/main/java/net/serwer256/jarvis/SystemActionsPlugin.java",
+      " M android/app/src/main/java/net/serwer256/jarvis/WakeWordPlugin.java",
+      " M android/app/src/main/java/net/serwer256/jarvis/WakeWordService.java",
+      " M project-memory/CURRENT_STATE.json",
+      " M project-memory/CURRENT_STATE.md",
+      " M project-memory/reports/build.json",
+      " M project-memory/reports/lint.json",
+      " M project-memory/reports/secret-scan.json",
+      " M project-memory/reports/test.json",
+      " M src/App.tsx",
+      " M src/components/AdminPanel.tsx",
+      " M src/components/Gadgets.tsx",
+      " M src/components/LiveOverlay.tsx",
+      " M src/hooks/useStore.ts",
+      " M src/lib/admin.ts",
       " M src/lib/brain.ts",
-      " M src/lib/capabilityRegistry.ts",
+      " M src/lib/colabAutoLauncher.ts",
+      " M src/lib/deviceContacts.ts",
+      " M src/lib/deviceControl.ts",
       " M src/lib/liveVoice.ts",
-      " M src/lib/permissions.ts",
-      " M src/lib/toolSelector.ts",
+      " M src/lib/liveVoicePro.ts",
+      " M src/lib/localToolCommands.ts",
+      " M src/lib/systemActions.ts",
       " M src/lib/tools.ts",
-      "?? .jarvis/logs/mcp.jsonl",
-      "?? JARVIS_V6_DEPLOYMENT_REPORT.md",
-      "?? electron/browser-awareness.cjs",
-      "?? project-memory/events/20261211T023705839Z-antigravity-voice-truthful-ubuntu-browser-v634.json",
-      "?? src/lib/voiceTruth.ts",
-      "?? tests/voiceTruthUbuntuBrowser.test.ts"
+      " M src/lib/voiceLoop.ts",
+      " M src/lib/wakeword.ts",
+      " M tests/admin.test.ts",
+      "?? project-memory/events/20261221T035438283Z-antigravity-live-voice-sms-and-bugfixes.json",
+      "?? src/lib/liveSmsDraft.ts",
+      "?? tests/liveVoiceSmsAndBugfixes.test.ts"
     ],
-    "worktreeFingerprint": "b4099ab810b28fa9ed041a510b5eee62c6d4c6121fdaac4a9b7998ad7cd147d5"
+    "worktreeFingerprint": "3074ebe802c9c6c6f0b3baaacc4ff0f6e305c32fc7c63cd9aa08f7f15c286b38"
   },
   "repository": {
     "status": "OK",
@@ -38,8 +52,13 @@
         "protocol": "https"
       }
     ],
-    "upstream": "NONE",
-    "aheadBehind": "UNKNOWN"
+    "upstream": "origin/main",
+    "aheadBehind": {
+      "upstream": "origin/main",
+      "ahead": 0,
+      "behind": 0,
+      "note": "względem ostatniego lokalnego fetch"
+    }
   },
   "project": {
     "name": "jarvis-ai-assistant",
@@ -48,15 +67,15 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 450
+      "files": 451
     },
     {
       "dir": "src/lib",
-      "files": 383
+      "files": 384
     },
     {
       "dir": "project-memory",
-      "files": 142
+      "files": 143
     },
     {
       "dir": "src/components",
@@ -76,7 +95,7 @@
     },
     {
       "dir": "electron",
-      "files": 33
+      "files": 34
     },
     {
       "dir": "(root)",
@@ -562,6 +581,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "d46d2cf",
+      "date": "2026-12-11T03:48:04+01:00",
+      "subject": "fix(voice): truthful Ubuntu window + browser control with verified state, Gemini status, claim guard (#30)"
+    },
+    {
       "hash": "4fe47b0",
       "date": "2026-12-11T01:26:11Z",
       "subject": "chore(memory): sync project-memory after v6.3.3 deb startup fix release"
@@ -605,65 +629,60 @@
       "hash": "5931ad5",
       "date": "2026-12-09T19:16:06+01:00",
       "subject": "Merge pull request #27 from Talent620/feat/jarvis-full-unlock-showcase-v631"
-    },
-    {
-      "hash": "3118fbb",
-      "date": "2026-12-09T18:10:16Z",
-      "subject": "feat(unlock): 100% owner autonomy, universal tool bridge & Tryb Popisowy (Showcase Demo)"
     }
   ],
   "checks": {
     "secret-scan": {
       "command": "node scripts/secret-scan.mjs --all",
       "exitCode": 0,
-      "finishedAt": "2026-12-11T01:16:01.024Z",
-      "commit": "eddd44b25e769566e6fe41c70b3b3d6f1cadaf66",
-      "logPath": "project-memory/reports/logs/secret-scan-20261211T011600Z.log",
+      "finishedAt": "2026-12-21T03:50:13.281Z",
+      "commit": "d46d2cf5a96eb9f3a14f19feee1e2b53b2a4d4d6",
+      "logPath": "project-memory/reports/logs/secret-scan-20261221T035012Z.log",
       "summary": {
         "result": "Skan sekretów: czysto."
       },
-      "status": "STALE",
-      "reason": "raport z commita eddd44b, HEAD to 4fe47b0 — kod się różni",
+      "status": "PASS",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
       "command": "npm run lint",
       "exitCode": 0,
-      "finishedAt": "2026-12-11T01:16:38.160Z",
-      "commit": "eddd44b25e769566e6fe41c70b3b3d6f1cadaf66",
-      "logPath": "project-memory/reports/logs/lint-20261211T011601Z.log",
+      "finishedAt": "2026-12-21T03:50:46.739Z",
+      "commit": "d46d2cf5a96eb9f3a14f19feee1e2b53b2a4d4d6",
+      "logPath": "project-memory/reports/logs/lint-20261221T035013Z.log",
       "summary": {
         "problems": "✖ 1 problem (0 errors, 1 warning)"
       },
-      "status": "STALE",
-      "reason": "raport z commita eddd44b, HEAD to 4fe47b0 — kod się różni",
+      "status": "PASS",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
       "command": "npm test",
       "exitCode": 0,
-      "finishedAt": "2026-12-11T01:26:00.543Z",
-      "commit": "eddd44b25e769566e6fe41c70b3b3d6f1cadaf66",
-      "logPath": "project-memory/reports/logs/test-20261211T011753Z.log",
+      "finishedAt": "2026-12-21T03:53:32.744Z",
+      "commit": "d46d2cf5a96eb9f3a14f19feee1e2b53b2a4d4d6",
+      "logPath": "project-memory/reports/logs/test-20261221T035046Z.log",
       "summary": {
-        "testFiles": "Test Files  444 passed (444)",
-        "tests": "Tests  3841 passed (3841)"
+        "testFiles": "Test Files  446 passed (446)",
+        "tests": "Tests  3886 passed (3886)"
       },
-      "status": "STALE",
-      "reason": "raport z commita eddd44b, HEAD to 4fe47b0 — kod się różni",
+      "status": "PASS",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
       "command": "npm run build",
       "exitCode": 0,
-      "finishedAt": "2026-12-11T01:17:46.510Z",
-      "commit": "eddd44b25e769566e6fe41c70b3b3d6f1cadaf66",
-      "logPath": "project-memory/reports/logs/build-20261211T011638Z.log",
+      "finishedAt": "2026-12-21T03:54:29.381Z",
+      "commit": "d46d2cf5a96eb9f3a14f19feee1e2b53b2a4d4d6",
+      "logPath": "project-memory/reports/logs/build-20261221T035332Z.log",
       "summary": {
-        "built": "built in 22.27s"
+        "built": "built in 15.96s"
       },
-      "status": "STALE",
-      "reason": "raport z commita eddd44b, HEAD to 4fe47b0 — kod się różni",
+      "status": "PASS",
+      "reason": "kod wyjścia 0 dla bieżącego stanu",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -681,8 +700,8 @@
     "runId": 48687934495,
     "runSha": "eddd44b25e769566e6fe41c70b3b3d6f1cadaf66",
     "checkedAt": "2026-12-11T01:15:59.721Z",
-    "status": "PASS",
-    "reason": "zielony build + asset .apk dla eddd44b (różnice tylko w project-memory/)"
+    "status": "STALE",
+    "reason": "sprawdzenie starsze niż 7 dni"
   },
   "openItems": [
     {
@@ -821,10 +840,18 @@
     ]
   },
   "events": {
-    "total": 110,
-    "valid": 110,
+    "total": 111,
+    "valid": 111,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261221T035438283Z-antigravity-live-voice-sms-and-bugfixes.json",
+        "timestamp": "2026-12-21T03:54:38.283Z",
+        "agent": "antigravity",
+        "taskId": "live-voice-sms-and-bugfixes",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Zainstalowac nowy jarvis-apex-v4.apk z wydania latest i przetestowac Rozmowe na zywo + karte SMS w trakcie rozmowy."
+      },
       {
         "file": "project-memory/events/20261211T023705839Z-antigravity-voice-truthful-ubuntu-browser-v634.json",
         "timestamp": "2026-12-11T02:37:05.839Z",
@@ -896,20 +923,12 @@
         "taskId": "jarvis-v6-dual-cortex-qwen",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Recenzja PR i wykonanie scripts/qwen38_gpu_selftest.py na fizycznym GPU Colab L4/A100"
-      },
-      {
-        "file": "project-memory/events/20261209T050804214Z-antigravity-gemini-live-real-desktop-autonomy.json",
-        "timestamp": "2026-12-09T05:08:04.214Z",
-        "agent": "antigravity",
-        "taskId": "gemini-live-real-desktop-autonomy",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Review and merge PR to main after CI Tests and Build Ubuntu pass, then verify live microphone and GNOME Wayland on physical Ubuntu desktop."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261211T023705839Z-antigravity-voice-truthful-ubuntu-browser-v634.json",
-    "text": "Test na zywym Ubuntu (NEEDS_LIVE_HARDWARE): glos 'zminimalizuj okno', 'czy Gemini generuje'; po akceptacji PR + wydanie"
+    "from": "project-memory/events/20261221T035438283Z-antigravity-live-voice-sms-and-bugfixes.json",
+    "text": "Zainstalowac nowy jarvis-apex-v4.apk z wydania latest i przetestowac Rozmowe na zywo + karte SMS w trakcie rozmowy."
   },
   "decisions": [
     {
@@ -1019,5 +1038,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "fd30ce6a2d49eeaf5d7226dd82069e2da7af45dcc30b50a0153771a570732bad"
+  "integrity": "d48774429d102e044682a70480ddc6889e472741d3ff7a91ca5aaf73d80ebe9f"
 }

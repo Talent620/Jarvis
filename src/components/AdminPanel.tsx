@@ -8,6 +8,7 @@ import {
   verifyOwnerPhone,
   loadAdminConfig,
   saveAdminConfig,
+  hasAdminConfig,
   listLicenses,
   issueLicense,
   revokeLicense,
@@ -68,11 +69,16 @@ export default function AdminPanel({ onClose }: { onClose: () => void }) {
       setMsg("❌ Nieprawidłowe hasło administratora.");
       return;
     }
+    const hadStored = hasAdminConfig();
     const c = await loadAdminConfig(phone);
     setCfg(c || { workerUrl: "", adminToken: "" });
     setPriv(c?.signerPriv || "");
     setUnlocked(true);
-    setMsg("");
+    setMsg(
+      hadStored && !c
+        ? "⚠ Nie udało się odszyfrować wcześniej zapisanych sekretów. Zapisanie nowych nadpisze poprzedni wpis."
+        : "",
+    );
     if (c?.adminToken) void refresh(c);
   };
 

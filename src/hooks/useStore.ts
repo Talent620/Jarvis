@@ -1,13 +1,25 @@
 import { useRef, useSyncExternalStore } from "react";
 import { store } from "../lib/store";
+import type { AppData, Settings } from "../types";
+
+export interface StoreState {
+  data: AppData;
+  settings: Settings;
+}
+
+const subscribeStore = (cb: () => void) => store.subscribe(cb);
+const getStoreVersion = () => store.version;
+const hasOwn = Object.prototype.hasOwnProperty;
+
+function isPlainObject(v: object): boolean {
+  const proto = Object.getPrototypeOf(v);
+  return proto === null || proto === Object.prototype;
+}
 
 // Re-renderuje komponent przy każdej zmianie magazynu (dane + ustawienia).
 // Snapshotem jest licznik wersji, bo dane mutowane są w miejscu.
-export function useStore() {
-  useSyncExternalStore(
-    (cb) => store.subscribe(cb),
-    () => store.version,
-  );
+export function useStore(): StoreState {
+  useSyncExternalStore(subscribeStore, getStoreVersion, getStoreVersion);
   return { data: store.data, settings: store.settings };
 }
 
@@ -21,13 +33,27 @@ export function nextSnapshot<T>(prev: { value: T } | null, next: T, isEqual: (a:
   return { value: next };
 }
 
-/** Pure: płytkie porównanie obiektów/tablic (do selektorów zwracających złożone wartości). */
+/** Pure: płytkie porównanie tablic i prostych obiektów (do selektorów zwracających złożone wartości). */
 export function shallowEqual(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
-  const ka = Object.keys(a as object), kb = Object.keys(b as object);
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (hasOwn.call(a, i) !== hasOwn.call(b, i) || !Object.is(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  if (!isPlainObject(a) || !isPlainObject(b)) return false;
+  const ka = Object.keys(a);
+  const kb = Object.keys(b);
   if (ka.length !== kb.length) return false;
-  for (const k of ka) if (!Object.is((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k])) return false;
+  const recA = a as Record<string, unknown>;
+  const recB = b as Record<string, unknown>;
+  for (let i = 0; i < ka.length; i++) {
+    const k = ka[i];
+    if (!hasOwn.call(recB, k) || !Object.is(recA[k], recB[k])) return false;
+  }
   return true;
 }
 
@@ -35,16 +61,32 @@ export function shallowEqual(a: unknown, b: unknown): boolean {
  * Subskrypcja do PLASTERKA stanu — komponent re-renderuje się TYLKO, gdy wybrana wartość się
  * zmieni (wg `isEqual`, domyślnie Object.is). Mniej re-renderów niż globalne `useStore()`.
  *
- * UWAGA: kolekcje `store.data.*` są mutowane W MIEJSCU (stała referencja tablicy), więc selektor
- * `() => store.data.tasks` NIE wykryje zmiany — wybieraj wartości POCHODNE (np. `tasks.length`,
- * policzone KPI) albo zwróć nową tablicę i przekaż `shallowEqual`. `store.settings` jest
- * podmieniane na nowy obiekt przy każdej zmianie, więc selektory ustawień działają z Object.is.
+ * UWAGA: kolekcje i elementy `store.data.*` są mutowane W MIEJSCU, więc selektor musi zwracać
+ * niemutowalne wartości pochodne (prymitywy, krotki prymitywów lub świeże projekcje pól z `shallowEqual`),
+ * a NIE surowe referencje do `store.data.*` ani ich mutowanych elementów.
  */
-export function useStoreSelector<T>(selector: () => T, isEqual: (a: T, b: T) => boolean = Object.is): T {
-  const ref = useRef<{ value: T } | null>(null);
-  const getSnapshot = () => {
-    ref.current = nextSnapshot(ref.current, selector(), isEqual);
-    return ref.current.value;
+export function useStoreSelector<T>(
+  selector: (state: StoreState) => T,
+  isEqual: (a: T, b: T) => boolean = Object.is,
+): T {
+  const cacheRef = useRef<{
+    version: number;
+    selector: (state: StoreState) => T;
+    isEqual: (a: T, b: T) => boolean;
+    snap: { value: T };
+  } | null>(null);
+
+  const getSnapshot = (): T => {
+    const ver = store.version;
+    const cur = cacheRef.current;
+    if (cur && cur.version === ver && cur.selector === selector && cur.isEqual === isEqual) {
+      return cur.snap.value;
+    }
+    const nextVal = selector({ data: store.data, settings: store.settings });
+    const snap = nextSnapshot(cur ? cur.snap : null, nextVal, isEqual);
+    cacheRef.current = { version: ver, selector, isEqual, snap };
+    return snap.value;
   };
-  return useSyncExternalStore((cb) => store.subscribe(cb), getSnapshot);
+
+  return useSyncExternalStore(subscribeStore, getSnapshot, getSnapshot);
 }

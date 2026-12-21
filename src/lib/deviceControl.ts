@@ -4,6 +4,8 @@ import { desktop } from "./desktop";
 import { gmailComposeUrl, mailtoUrl } from "./glinks";
 import { fetchTimeout } from "./http";
 import { saMakeCallDirect, saSendSmsDirect, systemActionsAvailable } from "./systemActions";
+import { currentVoiceOwner } from "./voiceSession";
+import { getLiveSmsDraft, setLiveSmsDraft } from "./liveSmsDraft";
 
 // Otwieranie aplikacji i usług zewnętrznych. Na Androidzie/iOS używa AppLauncher,
 // na Windows (.exe) — powłoki systemowej (tel:/sms: → Phone Link, mapy →
@@ -130,29 +132,94 @@ export async function openCompose(to: string, subject: string, body: string): Pr
   }
 }
 
-export async function sms(number: string, body?: string): Promise<string> {
-  const clean = cleanNum(number);
-  if (!clean) return "Podaj poprawny numer telefonu.";
-  if (systemActionsAvailable() && body && body.trim()) {
-    const direct = await saSendSmsDirect(clean, body.trim(), true);
+export async function sms(
+  number: string,
+  body?: string,
+  opts?: { recipientLabel?: string; draftOnly?: boolean; skipContactLookup?: boolean },
+): Promise<string> {
+  const rawTarget = String(number || "").trim();
+  const clean = cleanNum(rawTarget);
+  const digits = clean.replace(/\D/g, "");
+  if (!opts?.skipContactLookup && (!clean || digits.length < 3) && /[a-zA-ZąćęłńóśźżĄĆĘŁŃÓŚŹŻ]{2,}/.test(rawTarget)) {
+    const { textContact } = await import("./deviceContacts");
+    return textContact(rawTarget, body, { draftOnly: opts?.draftOnly });
+  }
+  if (!clean || digits.length < 3) return "Podaj poprawny numer telefonu.";
+
+  const label = (opts?.recipientLabel || rawTarget).trim() || clean;
+  const trimmedBody = String(body || "").trim();
+  const inLiveVoice = currentVoiceOwner() === "live";
+
+  if (opts?.draftOnly === true || (inLiveVoice && !trimmedBody)) {
+    setLiveSmsDraft({
+      recipientLabel: label,
+      number: clean,
+      body: trimmedBody,
+      status: "draft",
+      detail: trimmedBody ? "Szkic gotowy do wysłania" : "Podyktuj lub wpisz treść wiadomości",
+    });
+    if (trimmedBody) {
+      return `📝 Przygotowałem szkic SMS do ${label} (${clean}): „${trimmedBody}”. Użytkownik widzi go na ekranie rozmowy — po potwierdzeniu wywołaj ponownie z draftOnly=false, aby wysłać.`;
+    }
+    return `📝 Otworzyłem szkic SMS do ${label} (${clean}) na ekranie rozmowy — zapytaj użytkownika, co napisać, i wywołaj narzędzie ponownie z treścią wiadomości.`;
+  }
+
+  if (systemActionsAvailable() && trimmedBody) {
+    if (inLiveVoice) {
+      setLiveSmsDraft({
+        recipientLabel: label,
+        number: clean,
+        body: trimmedBody,
+        status: "sending",
+        detail: "Wysyłam SMS…",
+      });
+    }
+    const direct = await saSendSmsDirect(clean, trimmedBody, true);
     if (direct.sentDirect) {
-      return `✅ SMS wysłany bezpośrednio na ${number}${body ? ` („${body.trim()}”)` : ""}.`;
+      if (inLiveVoice || getLiveSmsDraft()) {
+        setLiveSmsDraft({
+          recipientLabel: label,
+          number: clean,
+          body: trimmedBody,
+          status: "sent",
+          detail: "Wysłano bezpośrednio",
+        });
+      }
+      return `✅ SMS wysłany bezpośrednio do ${label}${label !== clean ? ` (${clean})` : ""} („${trimmedBody}”).`;
     }
     if (direct.fallbackOpened) {
+      if (inLiveVoice) {
+        setLiveSmsDraft({
+          recipientLabel: label,
+          number: clean,
+          body: trimmedBody,
+          status: "draft",
+          detail: "Otwarto systemową aplikację SMS — kliknij Wyślij",
+        });
+      }
       const hint = direct.needsRestrictedUnlock
         ? " Żeby następnym razem wysyłał sam od A do Z na Androidzie 15/16, kliknij raz w Ustawieniach → ⚡ Autonomia telefonu → Odblokuj SMS."
         : "";
-      return `📱 Otworzyłem gotowy SMS do ${number} („${body.trim()}”) — kliknij Wyślij.${hint}`;
+      return `📱 Otworzyłem gotowy SMS do ${label} („${trimmedBody}”) — kliknij Wyślij.${hint}`;
     }
     if (!direct.unsupported && direct.ok === false && direct.detail) {
+      if (inLiveVoice) {
+        setLiveSmsDraft({
+          recipientLabel: label,
+          number: clean,
+          body: trimmedBody,
+          status: "error",
+          detail: direct.detail,
+        });
+      }
       return `⚠️ Nie udało się wysłać SMS bezpośrednio: ${direct.detail}`;
     }
   }
   // „?body=" działa najszerzej na Androidzie; iOS akceptuje też ten format.
-  const url = `sms:${clean}${body ? `?body=${q(body)}` : ""}`;
+  const url = `sms:${clean}${trimmedBody ? `?body=${q(trimmedBody)}` : ""}`;
   const ok = await open(url);
   return ok
-    ? `Otwieram wiadomość do ${number}${body ? ` z treścią: „${body}"` : ""} — wystarczy wysłać.`
+    ? `Otwieram wiadomość do ${label}${trimmedBody ? ` z treścią: „${trimmedBody}"` : ""} — wystarczy wysłać.`
     : "Nie udało się otworzyć wiadomości.";
 }
 

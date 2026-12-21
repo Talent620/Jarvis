@@ -13,8 +13,8 @@ export { LIVE_MODEL_NATIVE, LIVE_MODEL_STABLE };
 
 import { setLevel } from "./audioLevel";
 import { micAudioConstraints } from "./mic";
-import { coolDownKey } from "./keys";
-import { clearTurnTaint, isTurnTaintedForTool } from "./permissions";
+import { coolDownKey, isCoolingDown, orderedKeys } from "./keys";
+import { clearTurnTaint, getTurnTaintState, isTurnTaintedForTool } from "./permissions";
 import { recordGeminiRateLimit } from "./globalCostLedger";
 
 export type LiveEngine = "jarvis-live" | "gemini" | "loop";
@@ -88,6 +88,8 @@ export interface LiveSessionOptions {
   onMetrics?: (m: { ttfaMs?: number; model: string }) => void;
   /** Wywoływane, gdy serwer Gemini Live wyśle toolCallCancellation (np. przerwanie głosem podczas wykonywania narzędzia). */
   onToolCancel?: (ids: string[]) => void;
+  /** Strażnik czyszczenia kwarantanny CaMeL na nowej turze mowy (np. false gdy oczekuje potwierdzenie głosowe). */
+  canClearTaintOnFreshTurn?: () => boolean;
 }
 
 const LIVE_MAX_RESUMES = 4;
@@ -339,6 +341,7 @@ export interface LiveToolExecutorDeps {
   assessDesktopActionRisk?: (targetLabel: string, action: string) => { blocked: boolean; requiresConfirmation: boolean; reason?: string };
   isTurnTainted?: (name: string) => boolean;
   hasVerifiedUserConfirm?: (sig: string) => boolean;
+  onRequireVerifiedUserConfirm?: (req: { sig: string; tool: string; args: Record<string, unknown> }) => void;
   now?: () => number;
 }
 
@@ -381,6 +384,25 @@ function normalizeLiveToolArgs(args: unknown): Record<string, unknown> {
   return args && typeof args === "object" && !Array.isArray(args)
     ? (args as Record<string, unknown>)
     : {};
+}
+
+function canonicalizeToolArgs(val: unknown): unknown {
+  if (Array.isArray(val)) return val.map((item) => canonicalizeToolArgs(item));
+  if (val && typeof val === "object") {
+    const obj = val as Record<string, unknown>;
+    const keys = Object.keys(obj).sort();
+    const out: Record<string, unknown> = {};
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      if (obj[k] !== undefined) out[k] = canonicalizeToolArgs(obj[k]);
+    }
+    return out;
+  }
+  return val;
+}
+
+export function buildLiveToolSignature(name: string, args: Record<string, unknown>): string {
+  return `${name}:${JSON.stringify(canonicalizeToolArgs(args))}`;
 }
 
 /**
@@ -446,16 +468,20 @@ export function createLiveToolExecutor(deps: LiveToolExecutorDeps): (name: strin
     }
 
     const tainted = deps.isTurnTainted ? deps.isTurnTainted(name) : isTurnTaintedForTool(name);
-    const sig = `${name}:${JSON.stringify(normArgs)}`;
+    const sig = buildLiveToolSignature(name, normArgs);
+    const verifiedByUser = Boolean(deps.hasVerifiedUserConfirm && deps.hasVerifiedUserConfirm(sig));
 
-    if (tainted) {
-      if (!deps.hasVerifiedUserConfirm || !deps.hasVerifiedUserConfirm(sig)) {
-        return "🛡️ Kwarantanna CaMeL: tura zawiera niezaufane dane zewnętrzne (WWW/e-mail/MCP/SMS/UI). Powtórne wywołanie modelu NIE omija tej blokady — wymagane jawne potwierdzenie właściciela.";
+    if (tainted && !verifiedByUser) {
+      try {
+        deps.onRequireVerifiedUserConfirm?.({ sig, tool: name, args: normArgs });
+      } catch {
+        /* ignore */
       }
+      return "🛡️ Kwarantanna CaMeL: tura zawiera niezaufane dane zewnętrzne (WWW/e-mail/MCP/SMS/UI). Powtórne wywołanie modelu NIE omija tej blokady — zapytaj użytkownika krótko na głos i poczekaj na jego wyraźne „potwierdzam” / „tak”.";
     }
 
     const outbound = (tainted || !name.startsWith("mcp_")) && (tainted || deps.riskOf(name) === "outbound");
-    if (outbound && (tainted || !deps.isAutoAllowedByAutonomy(name, normArgs))) {
+    if (outbound && !verifiedByUser && (tainted || !deps.isAutoAllowedByAutonomy(name, normArgs))) {
       const now = nowFn();
       if (!pendingConfirm || pendingConfirm.sig !== sig || now - pendingConfirm.at > 60_000) {
         pendingConfirm = { sig, at: now };
@@ -486,6 +512,11 @@ export const LIVE_VOICE_STYLE = [
   "• łącz fakty z różnych dziedzin i wskaż lukę wprost („Czekaj, tu jest jeden haczyk…”) zamiast ślepo przytakiwać; jeśli mowa użytkownika była urwana lub niezrozumiała (błąd STT), poproś krótko o powtórzenie zamiast zgadywać,",
   "• masz pełną wiedzę o własnych funkcjach i ustawieniach — zamiast mówić „jako AI nie mogę”, używaj narzędzi,",
   "• na Androidzie używaj narzędzi android_* (SMS, połączenia, głośność, latarka, tło).",
+  "",
+  "SMS W TRAKCIE ROZMOWY NA ŻYWO (ANDROID APK):",
+  "• gdy użytkownik podaje odbiorcę i treść („wyślij SMS do Marka, że będę za 10 minut”), wywołaj OD RAZU `text_contact` (lub `send_sms` dla numeru) z pełną, naturalnie zredagowaną treścią — bez wychodzenia z rozmowy.",
+  "• gdy użytkownik chce podyktować / zredagować SMS krok po kroku albo nie podał jeszcze treści („napisz SMS do Kasi” / „przygotuj SMS do szefa”), wywołaj `text_contact`/`send_sms` z `draftOnly: true` (lub bez `body`), żeby użytkownik widział edytowalną kartę szkicu na ekranie, i krótko dopytaj „Co mam napisać?” lub „Wysłać tak jak jest?”. Gdy zatwierdzi, wywołaj narzędzie ponownie z `draftOnly: false`.",
+  "• po odczytaniu SMS-ów (`android_read_sms`) streść nadawcę i sedno krótko po ludzku; gdy użytkownik powie „odpisz mu/jej…”, wywołaj `text_contact` z `name: \"ostatni nadawca\"` (albo imieniem/numerem nadawcy).",
   "",
   "KONTRAKT PRAWDY I WERYFIKACJI (BEZWZGLĘDNY):",
   "• NIGDY nie mów „zrobione/wykonano/otworzyłem/przeniosłem/zwiększyłem głośność”, dopóki narzędzie nie zwróci [SUCCESS] lub wyraźnego potwierdzenia po wykonaniu! Status [UNVERIFIED], [PERMISSION_REQUIRED], [UNAVAILABLE] lub [FAILED] komunikuj uczciwie wprost — czego dokładnie nie dało się potwierdzić ani wymyślaj kabli USB/routera.",
@@ -663,9 +694,13 @@ export class LiveSession {
     );
   }
 
-  sendText(text: string): void {
+  sendText(text: string, opts?: { preserveTaint?: boolean }): void {
     const clean = String(text || "").trim();
     if (!clean || this.ws?.readyState !== WebSocket.OPEN) return;
+    if (!opts?.preserveTaint && !getTurnTaintState().injectionDetected) {
+      clearTurnTaint();
+    }
+    this.awaitingFreshTurn = false;
     this.flushPlayback();
     this.lastTurnPromptAt = Date.now();
     this.ws.send(
@@ -680,6 +715,7 @@ export class LiveSession {
 
   async start(): Promise<void> {
     clearTurnTaint();
+    this.awaitingFreshTurn = false;
     const { resolveService } = await import("./autocore/gateway");
     const svc = resolveService("live");
     if (svc.provider === "gemini" && !svc.allowed && (svc.apiKey || !this.apiKey?.trim()) && svc.reason) {
@@ -752,15 +788,27 @@ export class LiveSession {
         if (durSec > 15) reportOutcome("gemini", this.model, useKey, true, { units: durSec - 15 });
         return;
       }
-      // Rozmowa już trwała → przezroczyste wznowienie (reset WS po ~10 min, zmiana Wi-Fi↔LTE, chwilowa sieć).
+      const rawReason = String(ev.reason || "");
+      const isQuotaErr = /quota|exceed|rate|exhaust|429|resource_exhausted/i.test(rawReason);
+      const isKeyOrQuotaErr =
+        ev.code === 1008 ||
+        isQuotaErr ||
+        /key|permission|denied|invalid/i.test(rawReason);
+      if (isQuotaErr) recordGeminiRateLimit();
+      if (useKey && isKeyOrQuotaErr) {
+        coolDownKey("gemini", useKey);
+        const nextFresh = orderedKeys("gemini").find((k) => k !== useKey && !isCoolingDown("gemini", k));
+        if (nextFresh) {
+          this.useKey = nextFresh;
+          this.resumeHandle = ""; // uchwyt wznowienia jest przypisany do projektu poprzedniego klucza
+        }
+      }
+      // Rozmowa już trwała → przezroczyste wznowienie (reset WS po ~10 min, zmiana Wi-Fi↔LTE, chwilowa sieć lub rotacja klucza).
       if (this.tryResume(true)) return;
       // Kod 1000 = normalne zamknięcie; inne wskazują przyczynę (klucz, model, limit).
       const reason = closeReason(ev.code, ev.reason);
       if (ev.code !== 1000) {
-        if (/quota|exceed|rate|exhaust|429|resource_exhausted/i.test(ev.reason || "")) {
-          recordGeminiRateLimit();
-        }
-        if (useKey && (!this.everReady || ev.code === 1008 || ev.code === 1011 || /quota|exceed|rate|exhaust|key|permission|denied|invalid/i.test(ev.reason || ""))) {
+        if (useKey && (!this.everReady || ev.code === 1008 || ev.code === 1011 || isKeyOrQuotaErr)) {
           coolDownKey("gemini", useKey);
         }
         reportOutcome("gemini", this.model, useKey, false, { error: new Error(reason || `Gemini Live close ${ev.code}`) });
@@ -772,9 +820,11 @@ export class LiveSession {
 
   private setupOk = false;
   private everReady = false;
+  private awaitingFreshTurn = false;
   private goAwayPending = false;
   private goAwayTimer?: ReturnType<typeof setTimeout>;
   private setupTimer?: ReturnType<typeof setTimeout>;
+  private visListener?: () => void;
   private failedResumes = 0;
   private modelTurnActive = false;
   private handledToolCallIds = new Map<string, string>();
@@ -883,11 +933,22 @@ export class LiveSession {
       return;
     }
 
-    // Błąd zgłoszony przez serwer (np. nieprawidłowy klucz, brak dostępu do modelu).
+    // Błąd zgłoszony przez serwer (np. nieprawidłowy klucz, limit, brak dostępu do modelu).
     if (msg.error?.message) {
-      if (!this.closed && this.useKey) coolDownKey("gemini", this.useKey);
+      const errMsg = String(msg.error.message || "");
+      const isQuotaErr = /quota|exceed|rate|exhaust|429|resource_exhausted/i.test(errMsg);
+      if (isQuotaErr) recordGeminiRateLimit();
+      if (!this.closed && this.useKey) {
+        coolDownKey("gemini", this.useKey);
+        const nextFresh = orderedKeys("gemini").find((k) => k !== this.useKey && !isCoolingDown("gemini", k));
+        if (nextFresh && this.everReady) {
+          this.useKey = nextFresh;
+          this.resumeHandle = "";
+          if (this.tryResume(true)) return;
+        }
+      }
       this.teardownOnError();
-      this.onState("error", msg.error.message);
+      this.onState("error", errMsg);
       return;
     }
 
@@ -952,9 +1013,17 @@ export class LiveSession {
     if (sc.interrupted) {
       this.flushPlayback();
       this.modelTurnActive = false;
+      this.awaitingFreshTurn = true;
       this.onTurnComplete?.();
     }
     if (sc.inputTranscription?.text) {
+      if (this.awaitingFreshTurn && !this.modelTurnActive) {
+        this.awaitingFreshTurn = false;
+        const canClear = this.opts.canClearTaintOnFreshTurn ? this.opts.canClearTaintOnFreshTurn() : true;
+        if (!getTurnTaintState().injectionDetected && canClear) {
+          clearTurnTaint();
+        }
+      }
       this.userTurnText += String(sc.inputTranscription.text || "");
       if (this.lastTurnPromptAt === 0 && !this.modelTurnActive) this.lastTurnPromptAt = Date.now();
       // Surowy fragment (bez trim) — fragmenty potrafią dzielić słowo; odbiorca skleja je 1:1.
@@ -988,6 +1057,7 @@ export class LiveSession {
     }
     if (sc.turnComplete) {
       this.modelTurnActive = false;
+      this.awaitingFreshTurn = true;
       this.resumes = 0; // udana wymiana — licznik wznowień od nowa
       this.resetUserTurn();
       this.onTurnComplete?.();
@@ -1124,6 +1194,18 @@ export class LiveSession {
     this.outCtx = new AudioContext({ sampleRate: 24000 });
     if (this.outCtx.state === "suspended") void this.outCtx.resume().catch(() => {});
     this.playHead = this.outCtx.currentTime;
+
+    if (typeof document !== "undefined") {
+      if (this.visListener) {
+        document.removeEventListener("visibilitychange", this.visListener);
+      }
+      this.visListener = () => {
+        if (this.closed || document.visibilityState !== "visible") return;
+        if (this.inCtx?.state === "suspended") void this.inCtx.resume().catch(() => {});
+        if (this.outCtx?.state === "suspended") void this.outCtx.resume().catch(() => {});
+      };
+      document.addEventListener("visibilitychange", this.visListener);
+    }
   }
 
   private enqueueAudio(b64: string): void {
@@ -1173,6 +1255,10 @@ export class LiveSession {
   private torn = false;
   private teardownOnError(): void {
     if (this.setupTimer) { clearTimeout(this.setupTimer); this.setupTimer = undefined; }
+    if (this.visListener && typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", this.visListener);
+      this.visListener = undefined;
+    }
     if (this.torn) return;
     this.torn = true;
     try {

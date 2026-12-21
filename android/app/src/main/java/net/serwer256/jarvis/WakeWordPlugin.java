@@ -40,4 +40,30 @@ public class WakeWordPlugin extends Plugin {
         getContext().stopService(new Intent(getContext(), WakeWordService.class));
         call.resolve();
     }
+
+    @PluginMethod
+    public void pauseForLive(PluginCall call) {
+        if (WakeWordService.isRunning) {
+            try {
+                Intent i = new Intent(getContext(), WakeWordService.class);
+                i.setAction(WakeWordService.ACTION_PAUSE_FOR_LIVE);
+                getContext().startService(i);
+            } catch (Exception ignored) {
+            }
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void resumeAfterLive(PluginCall call) {
+        if (WakeWordService.isRunning) {
+            try {
+                Intent i = new Intent(getContext(), WakeWordService.class);
+                i.setAction(WakeWordService.ACTION_RESUME_AFTER_LIVE);
+                getContext().startService(i);
+            } catch (Exception ignored) {
+            }
+        }
+        call.resolve();
+    }
 }

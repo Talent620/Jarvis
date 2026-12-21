@@ -50,7 +50,7 @@ import { buildSoulPromptBlock } from "./soulModes";
 import { buildLifeCompassPromptBlock, loadLifeCompass } from "./lifeCompass";
 import { buildSleepMemoryPromptBlock, consolidateOpenLoops, recordCorrectionLesson } from "./sleepCompute";
 import { buildSelfAwarenessPromptBlock } from "./selfManifest";
-import { VISION_ROUTABLE, PROFILE_LIST, taskModelFor, isKeylessProvider, modelHasVisionHeuristic, providerSupportsVision } from "./autocore/catalog";
+import { VISION_ROUTABLE, PROFILE_LIST, taskModelFor, isKeylessProvider, modelHasVisionHeuristic, providerSupportsVision, costClassOf } from "./autocore/catalog";
 import {
   providerUsable, modelUsable, keyUsable, keyFingerprint, blockReason, reportFailure, reportSuccess, providerCounters,
 } from "./autocore/health";
@@ -854,13 +854,19 @@ export function executeGoalPlan(plan: AgentPlan, onStatus?: (s: string) => void)
 export function resolveProvider(): { provider: ProviderId; model: string; apiKey: string } | null {
   const s = store.settings;
   const colabFree = isColabModalEndpoint(s.modalUrl);
+  const allowedInFreeMode = (pid: ProviderId): boolean => (pid === "modal" ? colabFree : isFreeProvider(pid));
   if (s.provider === "auto") {
     let usableKeys: Record<string, string> = hasModalEndpoint(s) ? { ...s.keys } : { ...s.keys, modal: "" };
     if (s.zeroKeyCloudEnabled && !s.onDeviceOnly && !usableKeys.openrouter?.trim()) {
       usableKeys = { ...usableKeys, openrouter: "__jarvis_zero_key__" };
     }
     if (s.freeMode) {
-      usableKeys = { ...usableKeys, anthropic: "", ...(colabFree ? {} : { modal: "" }) };
+      const nextUsable: Record<string, string> = {};
+      for (const [k, v] of Object.entries(usableKeys)) {
+        const pid = k as ProviderId;
+        nextUsable[k] = allowedInFreeMode(pid) ? v : "";
+      }
+      usableKeys = nextUsable;
     }
     const pick = autoPick(usableKeys);
     if (!pick) return null;
@@ -868,7 +874,7 @@ export function resolveProvider(): { provider: ProviderId; model: string; apiKey
     return { ...pick, apiKey: primaryKey(pick.provider) };
   }
   const provider = s.provider as ProviderId;
-  if (s.freeMode && !isFreeProvider(provider) && !(provider === "modal" && colabFree)) {
+  if (s.freeMode && !allowedInFreeMode(provider)) {
     if (!primaryKey(provider)?.trim() && s.zeroKeyCloudEnabled && !s.onDeviceOnly) {
       return {
         provider: "openrouter",
@@ -880,7 +886,14 @@ export function resolveProvider(): { provider: ProviderId; model: string; apiKey
   }
   const meta = PROVIDERS[provider];
   if (!meta) return null;
-  const model = s.model && s.model !== "auto" ? s.model : meta.defaultModel;
+  let model = s.model && s.model !== "auto" ? s.model : meta.defaultModel;
+  if (s.freeMode && !(provider === "modal" && colabFree) && costClassOf(provider, model) === "paid") {
+    if (costClassOf(provider, meta.defaultModel) !== "paid") {
+      model = meta.defaultModel;
+    } else {
+      return null;
+    }
+  }
   // Modele lokalne nie używają klucza: Ollama → adres serwera, WebLLM → WebGPU w przeglądarce.
   const apiKey =
     provider === "ollama"

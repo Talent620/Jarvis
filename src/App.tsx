@@ -49,7 +49,7 @@ const ModelWarehouseModal = lazy(() => import("./components/ModelWarehouseModal"
 import { checkActivation, licenseRequired, licenseStatus, licenseExpiryNudge, type LicenseInfo } from "./lib/license";
 const HeadsetMode = lazy(() => import("./components/HeadsetMode"));
 import { watchHeadset } from "./lib/headset";
-import { acquireVoice, releaseVoice } from "./lib/voiceSession";
+import { acquireVoice, currentVoiceOwner, releaseVoice } from "./lib/voiceSession";
 import { toast, copyWithToast } from "./lib/toast";
 import { conversationToMarkdown } from "./lib/exportChat";
 import { onScreenRequest } from "./lib/navIntent";
@@ -330,6 +330,8 @@ export default function App() {
   const closeSettings = () => canGoBack(route) ? goBack() : setShowSettings(false);
   const showPanels = route.screen === "panels"; const setShowPanels = screenSetter("panels");
   const [showLive, setShowLive] = useState(false);
+  const showLiveRef = useRef(false);
+  showLiveRef.current = showLive;
   const [micOn, setMicOn] = useState(false);
   const [liveId, setLiveId] = useState<string | null>(null);
   const [pendingImage, setPendingImage] = useState<PendingImage>(null);
@@ -905,6 +907,7 @@ export default function App() {
         toast("📥 Wczytano polecenie ze skrótu — sprawdź i wyślij (Enter).");
       },
       () => {
+        if (showLiveRef.current || currentVoiceOwner() === "live") return;
         if (!readinessRef.current.isChatUnlocked) {
           toast(`🔒 ${readinessRef.current.headline}`);
           return;
@@ -1003,6 +1006,7 @@ export default function App() {
       try { runPredictionCycleOnStore(); } catch { /* nie blokuj ticku proaktywnego */ }
       void refreshResumableGoals().catch(() => {});
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      if (showLiveRef.current || currentVoiceOwner() === "live") return;
       if (busyRef.current || !readinessRef.current.isChatUnlocked) return;
       const n = nextNudge();
       if (!n) return;

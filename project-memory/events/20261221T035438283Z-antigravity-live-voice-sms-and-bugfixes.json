@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-21T03:54:38.283Z",
+  "taskId": "live-voice-sms-and-bugfixes",
+  "agent": "antigravity",
+  "branch": "fix/live-voice-sms-and-bugfixes",
+  "startCommit": "d46d2cf",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Naprawiono bledy rdzenia (admin AES-GCM normalizacja+migracja, freeMode 0zl w tym blokada platnego Modal GPU, localToolCommands regex telefonu, Gadgets dyktafon+sejf 12 znakow, useStoreSelector shallowEqual), podniesiono Rozmowe na zywo (rotacja kluczy WS przy 429, bezpieczne potwierdzenie CaMeL zwiazane z kanoniczna sygnatura, pauza WakeWordService, resume AudioContext) oraz dodano dyktowanie/edycje/wysylanie/odpisywanie SMS w rozmowie w APK z odmiana imion PL i Dual-SIM.",
+  "changedFiles": [
+    "android/app/src/main/java/net/serwer256/jarvis/WakeWordPlugin.java",
+    "android/app/src/main/java/net/serwer256/jarvis/WakeWordService.java",
+    "ndroid/app/src/main/java/net/serwer256/jarvis/SystemActionsPlugin.java",
+    "project-memory/CURRENT_STATE.json",
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "project-memory/reports/test.json",
+    "src/App.tsx",
+    "src/components/AdminPanel.tsx",
+    "src/components/Gadgets.tsx",
+    "src/components/LiveOverlay.tsx",
+    "src/hooks/useStore.ts",
+    "src/lib/admin.ts",
+    "src/lib/brain.ts",
+    "src/lib/colabAutoLauncher.ts",
+    "src/lib/deviceContacts.ts",
+    "src/lib/deviceControl.ts",
+    "src/lib/liveSmsDraft.ts",
+    "src/lib/liveVoice.ts",
+    "src/lib/liveVoicePro.ts",
+    "src/lib/localToolCommands.ts",
+    "src/lib/systemActions.ts",
+    "src/lib/tools.ts",
+    "src/lib/voiceLoop.ts",
+    "src/lib/wakeword.ts",
+    "tests/admin.test.ts",
+    "tests/liveVoiceSmsAndBugfixes.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npm test",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "PASS",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "d46d2cf5a96eb9f3a14f19feee1e2b53b2a4d4d6",
+      "reportDigest": "e1c6dfa6f955253b35eb55bfe8fc8c315aa6a8859b222293580395576a95c06b",
+      "finishedAt": "2026-12-21T03:50:13.281Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "d46d2cf5a96eb9f3a14f19feee1e2b53b2a4d4d6",
+      "reportDigest": "8c89bb2ea7ca9376c6bc7e940f15d8a2b89368762143a1d0a7e221d9130a99ef",
+      "finishedAt": "2026-12-21T03:50:46.739Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · ✖ 1 problem (0 errors, 1 warning)"
+    },
+    {
+      "check": "test",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "d46d2cf5a96eb9f3a14f19feee1e2b53b2a4d4d6",
+      "reportDigest": "04b4c3b7e6235235581cee21417182e9f17ad749b6d9fe422adc73f1955f3430",
+      "finishedAt": "2026-12-21T03:53:32.744Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Test Files  446 passed (446) · Tests  3886 passed (3886)"
+    },
+    {
+      "check": "build",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "d46d2cf5a96eb9f3a14f19feee1e2b53b2a4d4d6",
+      "reportDigest": "96852d7300afe54ffc7ebc8b21339c41cf30d3c99beb3b1ad86f89e147f3e521",
+      "finishedAt": "2026-12-21T03:54:29.381Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · built in 15.96s"
+    }
+  ],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Zainstalowac nowy jarvis-apex-v4.apk z wydania latest i przetestowac Rozmowe na zywo + karte SMS w trakcie rozmowy.",
+  "relatedDecisions": [],
+  "redactions": 0
+}

@@ -25,6 +25,7 @@ import android.os.PowerManager;
 import android.provider.Settings;
 import android.provider.Telephony;
 import android.telephony.SmsManager;
+import android.telephony.SubscriptionManager;
 
 import androidx.core.content.ContextCompat;
 
@@ -615,9 +616,26 @@ public class SystemActionsPlugin extends Plugin {
     private void executeDirectSms(PluginCall call, String number, String body) {
         Context appCtx = getContext().getApplicationContext();
         try {
+            int subId = -1;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                subId = SubscriptionManager.getDefaultSmsSubscriptionId();
+                if (subId == SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+                    subId = SubscriptionManager.getDefaultSubscriptionId();
+                }
+            }
+
             SmsManager smsManager = null;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 smsManager = appCtx.getSystemService(SmsManager.class);
+                if (smsManager != null && subId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+                    try {
+                        smsManager = smsManager.createForSubscriptionId(subId);
+                    } catch (Exception ignored) { }
+                }
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && subId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+                try {
+                    smsManager = SmsManager.getSmsManagerForSubscriptionId(subId);
+                } catch (Exception ignored) { }
             }
             if (smsManager == null) {
                 smsManager = SmsManager.getDefault();

@@ -617,6 +617,7 @@ export type LiveVoiceIntent =
   | { type: "toggle_background"; enabled: boolean; reply: string }
   | { type: "flashlight_control"; on: boolean; reply: string }
   | { type: "read_sms_now"; query?: string; reply: string }
+  | { type: "send_sms_now"; recipient: string; isPhone: boolean; body: string; reply: string }
   | { type: "open_app_now"; appName: string; reply: string }
   | { type: "phone_search_now"; query: string; reply: string }
   | { type: "rollback_settings"; reply: string }
@@ -693,6 +694,38 @@ export function detectLiveVoiceIntent(rawText: string): LiveVoiceIntent | null {
       ...(query ? { query } : {}),
       reply: query ? `Sprawdzam SMS-y od ${query}.` : "Czytam ostatnie wiadomości SMS.",
     };
+  }
+
+  // Natychmiastowe wysłanie jednoznacznego SMS-a podczas rozmowy („wyślij sms do Marka: będę za 10 minut", „wyślij sms na 600 100 200: już jadę")
+  if (t.length <= 220 && !/[\r\n]/.test(t)) {
+    const smsPhoneMatch = /^(?:jarvis[,\s]+)?wy[sś]lij\s+(?:mi\s+)?sms(?:a)?\s+(?:na|do|pod)\s+(?:numer\s+)?(\+?\d{7,15}|\+\d{1,3}[\s-]\d{7,12}|(?:\+\d{1,3}[\s-])?(?:\d{3}(?:[\s-]\d{3}){2}|\d{2}[\s-]\d{3}[\s-]\d{2}[\s-]\d{2}|\d{3}[\s-]\d{2}[\s-]\d{2}))\s*(?:(?:o\s+tre[sś]ci|z\s+tre[sś]ci[ąa]|tre[sś][ćc])\s*[:,-]?|[:,-])\s*(.+?)\s*$/i.exec(t);
+    if (smsPhoneMatch && smsPhoneMatch[1] && smsPhoneMatch[2]) {
+      const cleanedNum = smsPhoneMatch[1].replace(/[^\d+]/g, "").replace(/(?!^)\+/g, "");
+      const body = smsPhoneMatch[2].replace(/^["„”'«»]+|["„”'«»]+$/g, "").trim();
+      if (cleanedNum.replace(/\D/g, "").length >= 7 && body && body.length <= 180 && !/\b(?:a\s+potem|i\s+potem|nast[eę]pnie)\b/i.test(body)) {
+        return {
+          type: "send_sms_now",
+          recipient: cleanedNum,
+          isPhone: true,
+          body,
+          reply: `Wysyłam SMS na ${cleanedNum}.`,
+        };
+      }
+    }
+    const smsContactMatch = /^(?:jarvis[,\s]+)?wy[sś]lij\s+(?:mi\s+)?sms(?:a)?\s+do\s+([a-zA-ZąćęłńóśźżĄĆĘŁŃÓŚŹŻ]{2,28}(?:\s+[a-zA-ZąćęłńóśźżĄĆĘŁŃÓŚŹŻ]{2,28})?)\s*(?:(?:o\s+tre[sś]ci|z\s+tre[sś]ci[ąa]|tre[sś][ćc])\s*[:,-]?|:)\s*(.+?)\s*$/i.exec(t);
+    if (smsContactMatch && smsContactMatch[1] && smsContactMatch[2]) {
+      const recipient = smsContactMatch[1].trim();
+      const body = smsContactMatch[2].replace(/^["„”'«»]+|["„”'«»]+$/g, "").trim();
+      if (recipient && body && body.length <= 180 && !/\b(?:a\s+potem|i\s+potem|nast[eę]pnie)\b/i.test(body)) {
+        return {
+          type: "send_sms_now",
+          recipient,
+          isPhone: false,
+          body,
+          reply: `Wysyłam SMS do ${recipient}.`,
+        };
+      }
+    }
   }
 
   // Natychmiastowe otwarcie wskazanej aplikacji na telefonie („otwórz aplikację WhatsApp", „uruchom aplikację YouTube")

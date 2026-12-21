@@ -321,26 +321,74 @@ export async function saReadSms(opts: {
     return "Odczyt SMS działa wyłącznie w aplikacji JARVIS na Androidzie.";
   }
   try {
+    const cleanQuery = String(opts.query || "").trim();
+    const limit = Math.max(1, Math.min(30, Number(opts.limit) || 10));
+    let byLast9Digits = new Map<string, string>();
+    let matchedPhones: string[] = [];
+    try {
+      const { lookupContactsForSmsQuiet } = await import("./deviceContacts");
+      const lookup = await lookupContactsForSmsQuiet();
+      byLast9Digits = lookup.byLast9Digits;
+      if (cleanQuery) matchedPhones = lookup.resolveQueryPhones(cleanQuery);
+    } catch {
+      /* brak dostępu do kontaktów nie blokuje odczytu SMS */
+    }
+
+    const fetchAllForContactFilter = Boolean(cleanQuery && matchedPhones.length > 0);
     const r = await SA.readSms({
-      limit: Math.max(1, Math.min(30, Number(opts.limit) || 10)),
-      query: opts.query || "",
+      limit: fetchAllForContactFilter ? 30 : limit,
+      query: fetchAllForContactFilter ? "" : cleanQuery,
       box: opts.box || "all",
       allowPrompt: opts.allowPrompt !== false,
     });
     if (!r.ok) {
       return r.detail || "Nie udało się odczytać SMS-ów (sprawdź uprawnienie SMS w Ustawieniach aplikacji).";
     }
-    const msgs = Array.isArray(r.messages) ? r.messages : [];
+    let msgs = Array.isArray(r.messages) ? r.messages : [];
+    const last9 = (addr: string) => {
+      const d = String(addr || "").replace(/\D/g, "");
+      return d.length >= 7 ? d.slice(-9) : d;
+    };
+    if (fetchAllForContactFilter) {
+      const qLow = cleanQuery.toLowerCase();
+      const phoneSet = new Set(matchedPhones);
+      msgs = msgs
+        .filter((m) => {
+          const k = last9(m.address);
+          if (k && phoneSet.has(k)) return true;
+          return (
+            String(m.address || "").toLowerCase().indexOf(qLow) >= 0 ||
+            String(m.body || "").toLowerCase().indexOf(qLow) >= 0
+          );
+        })
+        .slice(0, limit);
+    }
     if (!msgs.length) {
-      return opts.query?.trim()
-        ? `Brak wiadomości SMS pasujących do „${opts.query.trim()}”.`
+      return cleanQuery
+        ? `Brak wiadomości SMS pasujących do „${cleanQuery}”.`
         : "Skrzynka SMS jest pusta.";
+    }
+    const newestInbox = msgs.find((m) => m.type === "inbox") || msgs[0];
+    if (newestInbox?.address) {
+      try {
+        const { rememberLastReadSmsPeer } = await import("./liveSmsDraft");
+        const peerKey = last9(newestInbox.address);
+        rememberLastReadSmsPeer({
+          address: newestInbox.address,
+          contactName: peerKey ? byLast9Digits.get(peerKey) : undefined,
+        });
+      } catch {
+        /* ignore */
+      }
     }
     const lines = msgs.map((m) => {
       const dir = m.type === "sent" ? "Wysłany" : "Odebrany";
       const when = m.dateFormatted || "";
       const body = String(m.body || "").replace(/\s+/g, " ").trim().slice(0, 220);
-      return `[${dir}${when ? ` · ${when}` : ""}] ${m.address || "?"}: ${body}`;
+      const key = last9(m.address);
+      const contactName = key ? byLast9Digits.get(key) : undefined;
+      const sender = contactName ? `${contactName} (${m.address})` : m.address || "?";
+      return `[${dir}${when ? ` · ${when}` : ""}] ${sender}: ${body}`;
     });
     return `Ostatnie SMS (${msgs.length}):\n${lines.join("\n")}`;
   } catch (e) {

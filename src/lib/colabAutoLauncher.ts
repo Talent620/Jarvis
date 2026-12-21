@@ -1901,19 +1901,15 @@ export function buildGpuCandidateSpecs(
   if (eligibleGpuSpecs.length === 0) return [];
 
   for (const acc of order) {
-    if (eligibleGpuSpecs.length > 0) {
-      const matched = eligibleGpuSpecs.filter((s) => s.accelerator.toUpperCase() === acc);
-      // Preferuj HIGHMEM jeśli dostępny dla A100/H100, potem STANDARD
-      const sorted = matched.sort((a, b) => {
-        const aHi = a.shape === "SHAPE_HIGHMEM" ? 0 : 1;
-        const bHi = b.shape === "SHAPE_HIGHMEM" ? 0 : 1;
-        return acc === "A100" || acc === "H100" ? aHi - bHi : bHi - aHi;
-      });
-      for (const s of sorted) {
-        candidates.push({ variant: s.variant, accelerator: s.accelerator, shape: s.shape });
-      }
-    } else {
-      candidates.push({ variant: "VARIANT_GPU", accelerator: acc, shape: "SHAPE_STANDARD" });
+    const matched = eligibleGpuSpecs.filter((s) => s.accelerator.toUpperCase() === acc);
+    // Preferuj HIGHMEM jeśli dostępny dla A100/H100, potem STANDARD
+    const sorted = matched.sort((a, b) => {
+      const aHi = a.shape === "SHAPE_HIGHMEM" ? 0 : 1;
+      const bHi = b.shape === "SHAPE_HIGHMEM" ? 0 : 1;
+      return acc === "A100" || acc === "H100" ? aHi - bHi : bHi - aHi;
+    });
+    for (const s of sorted) {
+      candidates.push({ variant: s.variant, accelerator: s.accelerator, shape: s.shape });
     }
   }
 

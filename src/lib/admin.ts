@@ -32,9 +32,13 @@ function timingSafeEqualHex(a: string, b: string): boolean {
   return diff === 0;
 }
 
+function normalizeOwnerSecret(phone: string): string {
+  return (phone || "").replace(/\s|-/g, "").trim();
+}
+
 /** Weryfikacja właściciela numerem telefonu (dostęp awaryjny do panelu). */
 export async function verifyOwnerPhone(phone: string): Promise<boolean> {
-  const norm = (phone || "").replace(/\s|-/g, "").trim();
+  const norm = normalizeOwnerSecret(phone);
   if (!norm) return false;
   return timingSafeEqualHex(await pbkdf2hex(norm, OWNER_SALT, OWNER_ITER), OWNER_PHONE_HASH);
 }
@@ -48,7 +52,8 @@ export interface AdminConfig {
 
 /** Zapisz sekrety panelu (zaszyfrowane numerem właściciela). */
 export async function saveAdminConfig(phone: string, cfg: AdminConfig): Promise<void> {
-  const blob = await encryptText(JSON.stringify(cfg), phone);
+  const key = normalizeOwnerSecret(phone) || phone;
+  const blob = await encryptText(JSON.stringify(cfg), key);
   try {
     localStorage.setItem(CFG_KEY, blob);
   } catch {
@@ -58,14 +63,33 @@ export async function saveAdminConfig(phone: string, cfg: AdminConfig): Promise<
 
 /** Odczytaj i odszyfruj sekrety panelu (wymaga numeru właściciela). */
 export async function loadAdminConfig(phone: string): Promise<AdminConfig | null> {
+  let blob: string | null = null;
   try {
-    const blob = localStorage.getItem(CFG_KEY);
-    if (!blob) return { workerUrl: "", adminToken: "" };
-    const json = await decryptText(blob, phone);
-    return JSON.parse(json) as AdminConfig;
+    blob = localStorage.getItem(CFG_KEY);
   } catch {
-    return null; // zły numer lub uszkodzone dane
+    return null;
   }
+  if (!blob) return { workerUrl: "", adminToken: "" };
+  const norm = normalizeOwnerSecret(phone);
+  if (norm) {
+    try {
+      const json = await decryptText(blob, norm);
+      return JSON.parse(json) as AdminConfig;
+    } catch {
+      /* spróbuj wstecznie zgodnego fallbacku dla starych wpisów ze spacjami/myślnikami */
+    }
+  }
+  if (phone && phone !== norm) {
+    try {
+      const json = await decryptText(blob, phone);
+      const parsed = JSON.parse(json) as AdminConfig;
+      if (norm) await saveAdminConfig(norm, parsed);
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+  return null; // zły numer lub uszkodzone dane
 }
 
 export const hasAdminConfig = (): boolean => {

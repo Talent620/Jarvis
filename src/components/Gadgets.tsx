@@ -9,6 +9,8 @@ import {
   vaultExists, vaultUnlocked, unlockVault, lockVault, listCreds, saveCred, removeCred, genPassword, type Cred,
 } from "../lib/vault";
 import { isDesktop, typeText } from "../lib/desktop";
+import { transcribeAudio, transcribeSupported } from "../lib/transcribe";
+import { usesRecordedStt } from "../lib/voice";
 import { useEscape } from "../hooks/useEscape";
 import { useModalFocusTrap } from "./Modal";
 
@@ -543,24 +545,108 @@ function Metronome() {
 // --- 🎙 Dyktafon z transkrypcją na żywo ---
 function Recorder() {
   const [recording, setRecording] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [text, setText] = useState("");
   const [saved, setSaved] = useState("");
   const recRef = useRef<any>(null);
+  const mediaRecRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+  const unmountedRef = useRef(false);
   const finalRef = useRef("");
   const runRef = useRef(false);
-  const supported = Boolean((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
+  const restartsRef = useRef(0);
+  const restartTimerRef = useRef<number | null>(null);
+
+  const hasWebSpeech = !usesRecordedStt() && Boolean((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
+  const canRecord = transcribeSupported();
+  const supported = hasWebSpeech || canRecord;
+
+  const cleanupMedia = () => {
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+  };
+
+  const startRecordedFallback = async () => {
+    if (!canRecord || unmountedRef.current) {
+      runRef.current = false;
+      setRecording(false);
+      setSaved("Rozpoznawanie mowy niedostępne w tej przeglądarce.");
+      return;
+    }
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ audio: micAudioConstraints() });
+      if (unmountedRef.current || !runRef.current) {
+        s.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      cleanupMedia();
+      streamRef.current = s;
+      chunksRef.current = [];
+      const mr = new MediaRecorder(s);
+      mr.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) chunksRef.current.push(e.data);
+      };
+      mr.onstop = async () => {
+        cleanupMedia();
+        if (unmountedRef.current) return;
+        const blob = new Blob(chunksRef.current, { type: mr.mimeType || "audio/webm" });
+        chunksRef.current = [];
+        if (!blob.size) return;
+        setBusy(true);
+        try {
+          const res = await transcribeAudio(blob, "pl");
+          if (unmountedRef.current) return;
+          if ("error" in res) {
+            setSaved(res.error);
+            return;
+          }
+          const next = (finalRef.current + (res.text || "")).trim();
+          finalRef.current = next ? next + " " : "";
+          setText(next);
+        } catch {
+          if (!unmountedRef.current) setSaved("Nie udało się przetworzyć nagrania.");
+        } finally {
+          if (!unmountedRef.current) setBusy(false);
+        }
+      };
+      mr.start();
+      mediaRecRef.current = mr;
+      setRecording(true);
+    } catch {
+      runRef.current = false;
+      if (!unmountedRef.current) {
+        setRecording(false);
+        setSaved("Brak dostępu do mikrofonu.");
+      }
+    }
+  };
 
   const start = () => {
+    if (runRef.current) return;
     finalRef.current = "";
+    restartsRef.current = 0;
     setText("");
     setSaved("");
+    runRef.current = true;
+
+    if (!hasWebSpeech) {
+      void startRecordedFallback();
+      return;
+    }
     const Ctor = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!Ctor) return;
+    if (!Ctor) {
+      void startRecordedFallback();
+      return;
+    }
     const r = new Ctor();
+    let gotResult = false;
     r.lang = "pl-PL";
     r.continuous = true;
     r.interimResults = true;
     r.onresult = (e: any) => {
+      gotResult = true;
+      restartsRef.current = 0;
       let interim = "";
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const res = e.results[i];
@@ -569,51 +655,101 @@ function Recorder() {
       }
       setText(finalRef.current + interim);
     };
-    r.onend = () => {
-      if (runRef.current) {
-        try {
-          r.start();
-        } catch {
-          /* ignore */
+    r.onerror = (e: any) => {
+      const code = String((e && e.error) || "");
+      if (code === "not-allowed" || code === "audio-capture") {
+        runRef.current = false;
+        setRecording(false);
+        setSaved("Brak dostępu do mikrofonu.");
+        return;
+      }
+      if (code === "network" || code === "service-not-allowed" || code === "language-not-supported") {
+        recRef.current = null;
+        try { r.abort?.(); } catch { /* ignore */ }
+        if (canRecord && runRef.current) {
+          void startRecordedFallback();
+        } else {
+          runRef.current = false;
+          setRecording(false);
+          setSaved("Usługa rozpoznawania mowy przeglądarki jest niedostępna.");
         }
       }
     };
-    runRef.current = true;
+    r.onend = () => {
+      if (!runRef.current || recRef.current !== r) return;
+      if (!gotResult) restartsRef.current += 1;
+      gotResult = false;
+      if (restartsRef.current > 5) {
+        recRef.current = null;
+        if (canRecord) {
+          void startRecordedFallback();
+        } else {
+          runRef.current = false;
+          setRecording(false);
+        }
+        return;
+      }
+      const delay = restartsRef.current === 0 ? 0 : Math.min(2000, 150 * restartsRef.current);
+      restartTimerRef.current = window.setTimeout(() => {
+        if (!runRef.current || recRef.current !== r) return;
+        try { r.start(); } catch { /* ignore */ }
+      }, delay);
+    };
+    recRef.current = r;
     try {
       r.start();
+      setRecording(true);
     } catch {
-      /* ignore */
+      recRef.current = null;
+      void startRecordedFallback();
     }
-    recRef.current = r;
-    setRecording(true);
   };
 
   const stop = () => {
     runRef.current = false;
+    if (restartTimerRef.current !== null) {
+      clearTimeout(restartTimerRef.current);
+      restartTimerRef.current = null;
+    }
+    const r = recRef.current;
+    recRef.current = null;
+    try { r?.stop(); } catch { /* ignore */ }
+    const mr = mediaRecRef.current;
+    mediaRecRef.current = null;
     try {
-      recRef.current?.stop();
+      if (mr && mr.state !== "inactive") mr.stop();
+      else cleanupMedia();
     } catch {
-      /* ignore */
+      cleanupMedia();
     }
     setRecording(false);
   };
 
   const saveNote = () => {
-    const t = (finalRef.current || text).trim();
+    const t = (text || finalRef.current).trim();
     if (!t) return;
     store.setData((d) => d.notes.unshift({ id: uid(), text: `🎙 ${t}`, createdAt: Date.now() }));
     setSaved("Zapisano jako notatkę. Poproś JARVIS-a, by streścił ostatnią notatkę.");
   };
 
-  useEffect(() => () => stop(), []);  
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+      if (mediaRecRef.current) mediaRecRef.current.onstop = null;
+      stop();
+      cleanupMedia();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   if (!supported) return <p className="muted" style={{ paddingTop: 16 }}>Rozpoznawanie mowy niedostępne na tym urządzeniu.</p>;
 
   return (
     <div style={{ paddingTop: 12 }}>
       <div style={{ textAlign: "center" }}>
-        <button className={`btn ${recording ? "" : "primary"}`} onClick={recording ? stop : start}>
-          {recording ? "■ Zatrzymaj" : "● Nagrywaj"}
+        <button className={`btn ${recording ? "" : "primary"}`} onClick={recording ? stop : start} disabled={busy && !recording}>
+          {recording ? "■ Zatrzymaj" : busy ? "⏳ Przepisuję…" : "● Nagrywaj"}
         </button>
       </div>
       <div
@@ -629,10 +765,10 @@ function Recorder() {
           whiteSpace: "pre-wrap",
         }}
       >
-        {text || <span className="muted">Transkrypcja pojawi się tutaj…</span>}
+        {busy ? <span className="muted">⏳ Przepisuję nagranie…</span> : text || <span className="muted">Transkrypcja pojawi się tutaj…</span>}
       </div>
-      <button className="btn" onClick={saveNote} disabled={!text.trim()}>Zapisz jako notatka</button>
-      <button className="btn" onClick={() => navigator.clipboard?.writeText(text).catch(() => {})} disabled={!text.trim()}>
+      <button className="btn" onClick={saveNote} disabled={!text.trim() || busy}>Zapisz jako notatka</button>
+      <button className="btn" onClick={() => navigator.clipboard?.writeText(text).catch(() => {})} disabled={!text.trim() || busy}>
         Kopiuj
       </button>
       {saved && <p className="muted">{saved}</p>}
@@ -932,6 +1068,10 @@ function Vault() {
 
   const unlock = async () => {
     setMsg("");
+    if (!vaultExists() && master.trim().length < 12) {
+      setMsg("Hasło główne musi mieć min. 12 znaków — inaczej sejf łatwo złamać.");
+      return;
+    }
     if (await unlockVault(master)) {
       setUnlocked(true);
       setMaster("");
@@ -967,7 +1107,7 @@ function Vault() {
         <p className="muted">
           {vaultExists()
             ? "Podaj hasło główne, by odblokować sejf. Wszystkie dane są zaszyfrowane AES-256 i nie opuszczają urządzenia."
-            : "Utwórz sejf: ustaw hasło główne (zapamiętaj je — nie da się go odzyskać). Zaszyfruje Twoje loginy i hasła AES-256, lokalnie."}
+            : "Utwórz sejf: ustaw hasło główne (min. 12 znaków, zapamiętaj je — nie da się go odzyskać). Zaszyfruje Twoje loginy i hasła AES-256, lokalnie."}
         </p>
         <div className="field">
           <input
@@ -978,7 +1118,7 @@ function Vault() {
             onKeyDown={(e) => e.key === "Enter" && unlock()}
           />
         </div>
-        <button className="btn primary" onClick={unlock} disabled={!master}>
+        <button className="btn primary" onClick={unlock} disabled={!master.trim()}>
           {vaultExists() ? "🔓 Odblokuj sejf" : "➕ Utwórz sejf"}
         </button>
         {msg && <p className="muted">{msg}</p>}

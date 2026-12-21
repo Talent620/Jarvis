@@ -304,10 +304,17 @@ const tools: Tool[] = [
   {
     def: {
       name: "text_contact",
-      description: "Wyślij SMS do osoby z kontaktów telefonu (po imieniu/nazwisku).",
-      input_schema: obj({ name: str("Imię lub nazwa kontaktu"), body: str("Treść (opcjonalnie)") }, ["name"]),
+      description: "Wyślij lub przygotuj szkic SMS do osoby z kontaktów telefonu (po imieniu/nazwisku — rozumie polską odmianę oraz „ostatni nadawca”).",
+      input_schema: obj(
+        {
+          name: str("Imię, nazwa kontaktu, numer telefonu lub „ostatni nadawca”"),
+          body: str("Treść wiadomości (opcjonalnie — bez treści otwiera szkic na ekranie rozmowy)"),
+          draftOnly: { type: "boolean", description: "Gdy true: pokaż edytowalny szkic SMS na ekranie rozmowy bez natychmiastowego wysyłania" },
+        },
+        ["name"],
+      ),
     },
-    run: ({ name, body }) => textContact(name, body),
+    run: ({ name, body, draftOnly }) => textContact(name, body, { draftOnly: Boolean(draftOnly) }),
   },
   {
     def: {
@@ -1368,10 +1375,17 @@ const tools: Tool[] = [
   {
     def: {
       name: "send_sms",
-      description: "Wyślij wiadomość SMS na podany numer (na Androidzie wysyła bezpośrednio od A do Z po jednorazowej zgodzie; fallback: gotowy SMS).",
-      input_schema: obj({ number: str("Numer telefonu"), body: str("Treść wiadomości (opcjonalnie)") }, ["number"]),
+      description: "Wyślij lub przygotuj szkic SMS na podany numer (albo nazwę kontaktu) — na Androidzie wysyła bezpośrednio od A do Z bez wychodzenia z rozmowy.",
+      input_schema: obj(
+        {
+          number: str("Numer telefonu lub imię kontaktu"),
+          body: str("Treść wiadomości (opcjonalnie — bez treści otwiera szkic na ekranie rozmowy)"),
+          draftOnly: { type: "boolean", description: "Gdy true: pokaż edytowalny szkic SMS na ekranie rozmowy bez natychmiastowego wysyłania" },
+        },
+        ["number"],
+      ),
     },
-    run: ({ number, body }) => sms(number, body),
+    run: ({ number, body, draftOnly }) => sms(number, body, { draftOnly: Boolean(draftOnly) }),
   },
   {
     def: {

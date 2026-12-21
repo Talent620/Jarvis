@@ -447,11 +447,26 @@ export class ConversationLoop {
       } else if (liveIntent.type === "read_sms_now") {
         try {
           const { saReadSms } = await import("./systemActions");
+          const { sanitizeUntrustedScreenContent } = await import("./computerUseShield");
           const rawSms = await saReadSms({ limit: 3, box: "inbox", query: liveIntent.query });
           spokenAck = formatForSpokenPolish(rawSms, 5) || rawSms;
-          this.history.push({ role: "assistant", content: rawSms });
+          const sanitized = sanitizeUntrustedScreenContent(rawSms, "sms").wrappedObservation;
+          this.history.push({ role: "user", content: text });
+          this.history.push({ role: "assistant", content: sanitized });
         } catch {
           spokenAck = "Nie udało się odczytać SMS-ów na tym urządzeniu.";
+        }
+      } else if (liveIntent.type === "send_sms_now") {
+        try {
+          const { runTool } = await import("./tools");
+          const out = liveIntent.isPhone
+            ? await runTool("send_sms", { number: liveIntent.recipient, body: liveIntent.body })
+            : await runTool("text_contact", { name: liveIntent.recipient, body: liveIntent.body });
+          spokenAck = formatForSpokenPolish(out, 3) || out;
+          this.history.push({ role: "user", content: text });
+          this.history.push({ role: "assistant", content: out });
+        } catch {
+          spokenAck = "Nie udało się wysłać wiadomości SMS.";
         }
       } else if (liveIntent.type === "open_app_now") {
         try {
