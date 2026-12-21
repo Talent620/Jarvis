@@ -17,6 +17,7 @@ const OPERATOR_SAFE_OUTBOUND = new Set([
   "desktop_launch_app", "desktop_open", "desktop_volume", "desktop_media", "audio_switch", "desktop_display",
   "desktop_cursor_move", "desktop_scroll", "desktop_windows_list", "desktop_window_focus",
   "desktop_sentinel_start", "dual_cortex_handoff", "operator_workbench", "desktop_window_layout",
+  "open_module_window", "window_manager", "daily_free_improver", "live_problem_solve", "forge_dispatch", "forge_model_advisor",
 ]);
 
 // Osobiste akcje telefonu i produktywności wykonywane od A do Z bez popupów w trybie FULL

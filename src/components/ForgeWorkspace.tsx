@@ -71,6 +71,9 @@ import {
   decideAutopilotRun,
   discardForgeDaemonJob,
   enqueueForgeDaemonJob,
+  fetchDailyImproverStatus,
+  runDailyImproverCycle,
+  updateDailyImproverConfig,
   FALLBACK_FORGE_MODEL_CATALOG,
   getForgeGuardrails,
   getForgeHarnessesStatus,
@@ -95,6 +98,8 @@ import {
   type ForgeCliHarnessInfo,
   type ForgeCostPolicy,
   type ForgeDaemonJob,
+  type ForgeDailyImproverFinding,
+  type ForgeDailyImproverStatus,
   type ForgeGuardrailConfig,
   type ForgeHardwareProfile,
   type ForgeHarnessId,
@@ -166,11 +171,13 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
   const [confirmBusy, setConfirmBusy] = useState<boolean>(false);
 
   const [centerTab, setCenterTab] = usePersistentState<"diff" | "plan" | "memory">("forge", "tab", "diff");
-  const [evolutionTab, setEvolutionTab] = usePersistentState<"backlog" | "shadow" | "opportunity">(
+  const [evolutionTab, setEvolutionTab] = usePersistentState<"backlog" | "shadow" | "opportunity" | "daily_free">(
     "forge",
     "evolutionTab",
     "backlog",
   );
+  const [dailyImproverStatus, setDailyImproverStatus] = useState<ForgeDailyImproverStatus | null>(null);
+  const [runningDailyImprover, setRunningDailyImprover] = useState<boolean>(false);
   const [matrixTheme, setMatrixTheme] = usePersistentState<boolean>("forge", "matrixTheme", true);
   const [rainPaused, setRainPaused] = usePersistentState<boolean>("forge", "rainPaused", false);
   const [selectedEngine, setSelectedEngine] = usePersistentState<ForgeHarnessId>("forge", "engine", "forge_free_mesh");
@@ -383,6 +390,9 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
         setCustomGuardText(gRes.config.customPromptText || "");
       }
       if (dRes && dRes.ok) setDaemonJobs(dRes.jobs || []);
+      void fetchDailyImproverStatus(repoPath || undefined).then((st) => {
+        if (st && st.ok) setDailyImproverStatus(st);
+      }).catch(() => {});
       if (catRes && catRes.ok && Array.isArray(catRes.catalog) && catRes.catalog.length > 0) {
         setModelCatalog(catRes.catalog);
       }
@@ -915,6 +925,42 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
     }
   };
 
+  const handleRunDailyImprover = async () => {
+    if (runningDailyImprover) return;
+    setRunningDailyImprover(true);
+    try {
+      const res = await runDailyImproverCycle({ repoPath: repoPath || undefined });
+      if (res.status) setDailyImproverStatus(res.status);
+      if (res.ok && res.run) {
+        setNotice(`Cykl darmowych modeli zakończony (0,00 PLN): ${res.run.findings.length} propozycji.`);
+      } else {
+        setNotice(res.reason || res.error || "Nie udało się uruchomić cyklu darmowych modeli.");
+      }
+    } finally {
+      setRunningDailyImprover(false);
+    }
+  };
+
+  const handleToggleDailyImprover = async (enabled: boolean) => {
+    const st = await updateDailyImproverConfig({ enabled, repoPath: repoPath || undefined });
+    if (st && st.ok) setDailyImproverStatus(st);
+    setNotice(enabled ? "Codzienny harmonogram (04:15, 0,00 PLN) włączony." : "Codzienny harmonogram wstrzymany.");
+  };
+
+  const handleQueueDailyFinding = async (finding: ForgeDailyImproverFinding) => {
+    const res = await enqueueForgeDaemonJob({
+      goal: `[DailyFreeImprover 0,00 PLN] ${finding.title} (${finding.targetFile}): ${finding.solution}`,
+      engine: "forge_free_mesh",
+      repoPath: repoPath || undefined,
+    });
+    if (res && res.ok && res.job) {
+      setDaemonJobs((prev) => [res.job!, ...prev]);
+      setNotice(`Zlecono do izolowanego Worktree: ${res.job.id}`);
+    } else {
+      setNotice(res?.error || "Nie udało się dodać zadania do kolejki Worktree.");
+    }
+  };
+
   const handleScanOpportunities = async () => {
     if (scanningOpps) return;
     setScanningOpps(true);
@@ -1304,6 +1350,11 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
         });
         setInspectorMode("file");
       }}
+      dailyImproverStatus={dailyImproverStatus}
+      runningDailyImprover={runningDailyImprover}
+      onRunDailyImprover={() => void handleRunDailyImprover()}
+      onToggleDailyImprover={(en) => void handleToggleDailyImprover(en)}
+      onQueueDailyFinding={(finding) => void handleQueueDailyFinding(finding)}
     />
   );
 

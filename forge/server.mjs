@@ -28,6 +28,11 @@ import {
 import { loadGuardrailConfig, saveGuardrailConfig } from "./guardrail-prompts.mjs";
 import { createBackgroundForgeDaemon } from "./background-daemon.mjs";
 import { FORGE_MODEL_CATALOG, routeForgeModelByComplexity } from "./model-catalog-router.mjs";
+import {
+  getDailyImproverStatus,
+  runDailyFreeImprovementCycle,
+  updateDailyImproverConfig,
+} from "./daily-free-improver.mjs";
 import { verifyModalPromoStatus } from "./budget.mjs";
 import { createForgeStore, executeCompetitiveForgeRun, executeForgeRun, rollbackForgeRun } from "./engine.mjs";
 import {
@@ -344,6 +349,33 @@ export function createForgeServer({
       }
 
       // --- MODEL CATALOG & COMPLEXITY ROUTER (FORGE 10.0) ---
+      if (req.method === "GET" && pathname === "/api/daily-improver/status") {
+        const targetRepo = resolveRepoRoot(urlObj.searchParams.get("path"));
+        sendJson(req, res, 200, getDailyImproverStatus({ repoRoot: targetRepo }));
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/daily-improver/config") {
+        const body = await readJsonBody(req);
+        const targetRepo = resolveRepoRoot(body.repoPath || urlObj.searchParams.get("path"));
+        sendJson(req, res, 200, updateDailyImproverConfig({ repoRoot: targetRepo, patch: body }));
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/daily-improver/run") {
+        const body = await readJsonBody(req);
+        const targetRepo = resolveRepoRoot(body.repoPath || urlObj.searchParams.get("path"));
+        const out = await runDailyFreeImprovementCycle({
+          repoRoot: targetRepo,
+          focus: body.focus || null,
+          daemon,
+          autoQueueWorktree: body.autoQueueWorktree,
+          quiet: true,
+        });
+        sendJson(req, res, 200, out);
+        return;
+      }
+
       if (req.method === "GET" && pathname === "/api/models/catalog") {
         sendJson(req, res, 200, { ok: true, catalog: FORGE_MODEL_CATALOG });
         return;

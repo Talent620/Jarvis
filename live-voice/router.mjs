@@ -7,11 +7,13 @@
 
 const DEEP_PATTERNS = [
   /\b(?:przeanalizuj\s+(?:całe|cale)?\s*repo|audyt|architektur|refaktor|zaprojektuj\s+system|zaprojektuj\s+plan|porównaj\s+szczegółowo|wieloetapow|plan\s+wdrożenia|root\s*cause|przyczyn[ęa]\s+źródłow|znajdź\s+błąd\s+i\s+przygotuj\s+poprawk|napraw\s+błąd\s+w\s+kodzie|dlaczego\s+się\s+grzeje|analiza\s+schematu|oblicz\s+straty\s+mocy)/i,
+  /\b(?:zdiagnozuj\s+problem|czemu\s+(?:to\s+)?nie\s+dzia[łl]a|wywala\s+b[łl][ąa]d|rozwi[ąa][żz]\s+problem|dlaczego\s+si[ęe]\s+zawiesza|przeanalizuj\s+logi|zr[oó]b\s+ulepszenie\s+darmowymi\s+modelami)/i,
 ];
 
 const SMART_PATTERNS = [
   /\b(?:git|commit|gałąź|branch|diff|status\s+repo|uruchom\s+testy|sprawdź\s+testy|sprawdź\s+czy\s+(?:aplikacja|projekt)\s+się\s+buduje|npm\s+run|pliki|katalog|dokumentacj|datasheet|not[aęy]\s+katalogow|zapamiętaj|przypomnij|co\s+ustaliliśmy|co\s+wiesz\s+o|co\s+pamiętasz|pamiętasz|usuń\s+plik|wyślij\s+(?:mail|wiadomość|sms)|komenda|terminal|forge)/i,
-  /\b(?:stm32|esp32|atmega|i2c|spi|uart|can|pwm|adc|dac|mosfet|rezystor|kondensator|dioda|cewka|oscyloskop|napięci|prąd|mikrokontroler|gpio|kΩ|µf|nf|pf|khz|mhz|typescript|javascript|python|sqlite|chromadb|docker|api|websocket|błąd|wyjątek|bug)/i,
+  /\b(?:stm32|steme32|esp32|espe32|atmega|i2c|spi|uart|can|pwm|adc|dac|mosfet|rezystor|kondensator|dioda|cewka|oscyloskop|napięci|prąd|mikrokontroler|gpio|kΩ|µf|nf|pf|khz|mhz|typescript|javascript|python|sqlite|chromadb|docker|api|websocket|błąd|wyjątek|bug)/i,
+  /\b(?:co\s+nie\s+dzia[łl]a|sprawd[źz]\s+us[łl]ugi|sprawd[źz]\s+system|otw[oó]rz\s+w\s+osobnym\s+oknie|mened[żz]er\s+okien|pe[łl]ne\s+uprawnienia|pe[łl]na\s+autonomia|tryb\s+bezpieczny|darmowe\s+limity|codzienne\s+ulepszenia|ulepsz\s+jarvisa)/i,
 ];
 
 const FAST_GREETING_OR_SHORT = /^(?:cześć|hej|siema|witaj|dzień dobry|dobry wieczór|dzięki|dziękuję|ok|super|jasne|rozumiem|która godzina|jak się masz|co słychać|zaczynamy|jesteś tam|halo)[!?. ]*$/i;

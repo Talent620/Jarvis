@@ -1520,6 +1520,69 @@ export default function App() {
             setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, text: rep.summaryText } : x)));
           }).catch(() => {});
           out = "🆓 Sprawdzam status wszystkich darmowych API (0 zł)…";
+        } else if (uiAct.type === "open_module_window") {
+          const targetMod = String(uiAct.moduleId || "forge");
+          const label = String(uiAct.label || targetMod);
+          void import("./lib/windowRegistry").then(async ({ openModuleSmart }) => {
+            const res = await openModuleSmart(targetMod, {
+              forceSeparate: true,
+              fallbackInCurrentWindow: () => {
+                openScreen(targetMod);
+              },
+            });
+            const msg = res.mode === "separate"
+              ? `🪟 Otworzyłem **${label}** w osobnym oknie desktopowym.`
+              : `🪟 Przełączyłem do modułu **${label}** w bieżącym oknie.`;
+            setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, text: msg } : x)));
+          }).catch(() => {});
+          out = `🪟 Otwieram **${label}** w osobnym oknie…`;
+        } else if (uiAct.type === "window_manager") {
+          void import("./lib/desktop").then(async ({ listModuleWindowsOnPc }) => {
+            const wins = await listModuleWindowsOnPc();
+            const listTxt = wins.length
+              ? wins.map((w) => `• **${w.moduleId}**`).join("\n")
+              : "Brak dodatkowych okien modułów (aktywne jest tylko główne okno JARVIS).";
+            setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, text: `🪟 **Menedżer Okien JARVIS 7.0:**\n${listTxt}` } : x)));
+          }).catch(() => {});
+          out = "🪟 Sprawdzam otwarte okna JARVIS-a…";
+        } else if (uiAct.type === "daily_free_improver") {
+          const act = uiAct.action === "run" ? "run" : "status";
+          void import("./lib/forgeClient").then(async ({ fetchDailyImproverStatus, runDailyImproverCycle }) => {
+            if (act === "run") {
+              const r = await runDailyImproverCycle();
+              const msg = r.ok && r.run
+                ? `🆓 **Codzienny Ulepszacz (0,00 PLN):** zakończono cykl **${r.run.focus}** — wygenerowano **${r.run.findings.length}** propozycji ulepszeń (modele: ${r.run.modelsUsed.join(", ")}).`
+                : `⚠ Nie udało się uruchomić cyklu darmowych ulepszeń: ${r.reason || r.error || "serwer Forge offline"}.`;
+              setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, text: msg } : x)));
+            } else {
+              const st = await fetchDailyImproverStatus();
+              const msg = st.ok
+                ? `🆓 **Darmowe Limity (0,00 PLN):** dzisiaj **${st.todayQuota?.totalCalls || 0}/${st.config?.maxCallsPerDay || 24}** wywołań. Aktywne: **${(st.providers || []).filter((p) => p.status === "READY_FREE").map((p) => p.id).join(", ") || "brak"}**. Ostatni cykl: **${st.latestRun ? `${st.latestRun.focus} (${st.latestRun.findings.length} ulepszeń)` : "jeszcze brak"}**.`
+                : `⚠ Serwer Forge (:3220) nie odpowiada — otwórz Forge lub uruchom \`node forge/daily-free-improver.mjs --status\`.`;
+              setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, text: msg } : x)));
+            }
+          }).catch(() => {});
+          out = act === "run"
+            ? "🆓 Uruchamiam cykl darmowych modeli (0,00 PLN)…"
+            : "🆓 Sprawdzam status codziennych darmowych limitów…";
+        } else if (uiAct.type === "voice_autonomy") {
+          const enable = Boolean(uiAct.unrestricted);
+          if (enable) {
+            unlockFullOwnerAutonomy();
+            out = "⚡ **Rozszerzone uprawnienia sesji aktywne** — wykonuję akcje robocze płynnie. Twarde bariery (hasła, 2FA, sekrety `.env`, płatności > 0 PLN) pozostają nienaruszone.";
+          } else {
+            store.setSettings({ autonomyProfile: "STANDARD", bossFullAccess: false, requireConsentAlways: true });
+            out = "🛡 **Tryb bezpieczny aktywny** — przed ważnymi zmianami poproszę o Twoje potwierdzenie głosem.";
+          }
+        } else if (uiAct.type === "live_problem_solve") {
+          void import("./lib/forgeClient").then(async ({ fetchDailyImproverStatus }) => {
+            const st = await fetchDailyImproverStatus().catch(() => null);
+            const msg = st?.ok
+              ? `🩺 **Diagnostyka systemu:** Forge **ONLINE** (:3220), darmowe limity dzisiaj **${st.todayQuota?.totalCalls || 0}/${st.config?.maxCallsPerDay || 24}** (0,00 PLN). W rozmowie na żywo powiedz „zdiagnozuj problem”, aby sprawdzić RAM, Ollama i logi RAM.`
+              : "🩺 **Diagnostyka systemu:** serwer Forge (:3220) nie odpowiada. W rozmowie na żywo powiedz „zdiagnozuj problem”, aby sprawdzić usługi systemd, RAM i logi.";
+            setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, text: msg } : x)));
+          }).catch(() => {});
+          out = "🩺 Uruchamiam szybką diagnostykę systemu…";
         } else if (uiAct.type === "sleep_cycle") {
           void import("./lib/sleepCompute").then(async ({ runHypocampusSleepCycle }) => {
             const rep = await runHypocampusSleepCycle();

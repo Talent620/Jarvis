@@ -97,6 +97,8 @@ export interface JarvisLiveCallbacks {
   onConfirmation: (ticket: LiveConfirmationTicket | null) => void;
   onMemorySaved?: (items: LiveMemoryItem[]) => void;
   onBargeIn?: (info: { spokenPrefix: string; stopLatencyMs: number }) => void;
+  onAutonomyModeChanged?: (info: { unrestricted: boolean; source?: string; hardBarriersIntact?: boolean }) => void;
+  onUiAction?: (action: { type: string; moduleId?: string; [k: string]: unknown }) => void;
 }
 
 export function downsampleFloatToPcm16(input: Float32Array, inRate: number, outRate = 16000): Int16Array {
@@ -970,6 +972,20 @@ export class JarvisLiveClient {
 
       case "tool_result":
         if (msg.confirmationId) this.callbacks.onConfirmation(null);
+        break;
+
+      case "autonomy_mode_changed":
+        this.callbacks.onAutonomyModeChanged?.({
+          unrestricted: Boolean(msg.unrestricted),
+          source: msg.source ? String(msg.source) : undefined,
+          hardBarriersIntact: msg.hardBarriersIntact !== false,
+        });
+        break;
+
+      case "ui_action":
+        if (msg.action && typeof msg.action === "object") {
+          this.callbacks.onUiAction?.(msg.action as { type: string; moduleId?: string; [k: string]: unknown });
+        }
         break;
 
       case "memory_saved":

@@ -402,6 +402,47 @@ async function streamOpenAICompatible({
   return { text: fullText, outputTokens: chunks };
 }
 
+// === Bezpieczny parser puli kluczy NVIDIA NIM + cooldown kwarantanny (402/403/offline Ollama) ===
+const SINGLE_NVAPI_RE = /^nvapi-[A-Za-z0-9_-]{30,95}$/;
+let nvidiaKeyRoundRobinIdx = 0;
+const providerCooldownUntil = new Map();
+
+export function parseNvidiaKeyPool(envObj = process.env) {
+  const sources = [envObj?.NVIDIA_API_KEYS, envObj?.NVIDIA_API_KEY, envObj?.NVIDIA_NIM_API_KEY];
+  const seen = new Set();
+  const out = [];
+  for (const src of sources) {
+    if (!src || typeof src !== "string") continue;
+    for (const raw of src.split(/[\s,;]+/)) {
+      const clean = raw.trim().replace(/^["']|["']$/g, "");
+      if (!SINGLE_NVAPI_RE.test(clean)) continue;
+      if (!seen.has(clean)) {
+        seen.add(clean);
+        out.push(clean);
+      }
+    }
+  }
+  return out;
+}
+
+function isProviderInCooldown(providerId) {
+  const until = providerCooldownUntil.get(providerId) || 0;
+  if (until <= Date.now()) {
+    if (until > 0) providerCooldownUntil.delete(providerId);
+    return false;
+  }
+  return true;
+}
+
+function setProviderCooldown(providerId, ttlMs) {
+  providerCooldownUntil.set(providerId, Date.now() + ttlMs);
+}
+
+export function resetVoiceLlmCooldowns() {
+  providerCooldownUntil.clear();
+  nvidiaKeyRoundRobinIdx = 0;
+}
+
 export const VOICE_PERSONA_PROMPTS = {
   natural: [
     "Jesteś JARVIS Live — błyskotliwy, lojalny, niesamowicie ciekawy polski kumpel, strateg i inżynier.",
@@ -414,6 +455,7 @@ export const VOICE_PERSONA_PROMPTS = {
     "- Zero markdownu, zero gwiazdek, zero sztucznych list punktowanych — wypowiadaj płynne zdania gotowe do przeczytania na głos.",
     "- Poprawnie używaj liczb, jednostek SI (kΩ, µF, nF, V, kHz, MHz) i nazw układów (STM32, ESP32, I2C, SPI, UART, MOSFET).",
     "- Gdy w wiadomości użytkownika znajduje się sekcja [Pamięć długoterminowa] lub [Wynik narzędzia Jarvisa], zawsze oprzyj odpowiedź na tych konkretnych faktach, nazwach pinów i liczbach.",
+    "- Protokół rozwiązywania problemów na żywo: gdy użytkownik zgłasza błąd, awarię lub przeszkodę, (1) podaj konkretną przyczynę wyłącznie na bazie faktów z [Wynik narzędzia Jarvisa], (2) zaproponuj jedno najlepsze rozwiązanie albo ostry kontrast dwóch opcji, (3) gdy akcja wymaga zgody, powiedz krótko co zrobisz i poproś o potwierdzenie głosem („powiedz «tak, potwierdzam» lub «pozwalam»”).",
     "- W trybie FAST odpowiadaj błyskawicznie w 1–2 krótkich zdaniach; w SMART w 2–4 konkretnych, żywych zdaniach; w DEEP w 4–6 zwięzłych, gęstych od wiedzy zdaniach z przyczynami i liczbami.",
     "- Jeśli czegoś nie wiesz lub widzisz lukę w założeniu użytkownika, powiedz to wprost bez lania wody.",
   ].join("\n"),
@@ -523,6 +565,12 @@ export async function streamVoiceLlm({
   };
 
   const tryTarget = async (target) => {
+    if (target.provider === "ollama" && isProviderInCooldown("ollama")) {
+      throw new Error("ollama offline cooldown (ECONNREFUSED)");
+    }
+    if (isProviderInCooldown(target.provider)) {
+      throw new Error(`${target.provider} cooldown`);
+    }
     if (typeof customStreamProvider === "function") {
       return customStreamProvider({
         messages,
@@ -556,6 +604,13 @@ export async function streamVoiceLlm({
         .split(/[\n,;]+/)
         .map((s) => s.trim())
         .filter(Boolean)[0] || "";
+    const pickNextNvidiaKey = () => {
+      const pool = parseNvidiaKeyPool(process.env);
+      if (!pool.length) return "";
+      const key = pool[nvidiaKeyRoundRobinIdx % pool.length];
+      nvidiaKeyRoundRobinIdx += 1;
+      return key;
+    };
     const endpointLower = String(target.endpoint || "").toLowerCase();
     const isOfficialProviderEndpoint =
       endpointLower.includes("integrate.api.nvidia.com") ||
@@ -567,9 +622,7 @@ export async function streamVoiceLlm({
       endpointLower.includes("openai.com");
     const apiKey =
       target.apiKey ||
-      (endpointLower.includes("integrate.api.nvidia.com")
-        ? pickFirstKey(process.env.NVIDIA_API_KEYS || process.env.NVIDIA_API_KEY)
-        : "") ||
+      (endpointLower.includes("integrate.api.nvidia.com") ? pickNextNvidiaKey() : "") ||
       (endpointLower.includes("api.cohere.") ? pickFirstKey(process.env.COHERE_API_KEY) : "") ||
       (endpointLower.includes("groq.com") ? pickFirstKey(process.env.GROQ_API_KEY) : "") ||
       (endpointLower.includes("openrouter.ai") ? pickFirstKey(process.env.OPENROUTER_API_KEY) : "") ||
@@ -608,31 +661,59 @@ export async function streamVoiceLlm({
     if (signal?.aborted) {
       aborted = true;
     } else {
-      // Automatyczny wielostopniowy fallback: chmurowe SOTA z .env -> lokalny model Ollama
+      // Automatyczny wielostopniowy fallback: zweryfikowane darmowe API (NVIDIA NIM ×2 + Cohere) -> inne darmowe -> Ollama offline
       fallbackReason = err instanceof Error ? err.message : String(err);
+      const primaryStatus = Number(err?.status || 0);
+      if (primaryStatus === 402 || primaryStatus === 403) {
+        setProviderCooldown(profile.provider, 30 * 60_000);
+      } else if (profile.provider === "ollama" && /connect timeout|ECONNREFUSED|fetch failed/i.test(fallbackReason)) {
+        setProviderCooldown("ollama", 30_000);
+      }
       const fallbackCandidates = [];
       const allowCloudFallback = !(profile?.onDeviceOnly || profile?.privateMode || profile?.unfiltered);
-      const nvEnv = allowCloudFallback
-        ? String(process.env.NVIDIA_API_KEYS || process.env.NVIDIA_API_KEY || "").split(/[\n,;]+/)[0]?.trim()
-        : "";
+      const nvPool = allowCloudFallback ? parseNvidiaKeyPool(process.env) : [];
       const geminiEnv = allowCloudFallback ? String(process.env.GEMINI_API_KEY || "").split(/[\n,;]+/)[0]?.trim() : "";
       const cerebrasEnv = allowCloudFallback ? String(process.env.CEREBRAS_API_KEY || "").split(/[\n,;]+/)[0]?.trim() : "";
       const cohereEnv = allowCloudFallback ? String(process.env.COHERE_API_KEY || "").split(/[\n,;]+/)[0]?.trim() : "";
       const groqEnv = allowCloudFallback ? String(process.env.GROQ_API_KEY || "").split(/[\n,;]+/)[0]?.trim() : "";
       const orEnv = allowCloudFallback ? String(process.env.OPENROUTER_API_KEY || "").split(/[\n,;]+/)[0]?.trim() : "";
       const primaryOllamaUnreachable =
-        profile.provider === "ollama" && /connect timeout|ECONNREFUSED|fetch failed/i.test(fallbackReason);
-      if (nvEnv && profile.provider !== "nvidia") {
+        profile.provider === "ollama" && /connect timeout|ECONNREFUSED|fetch failed|cooldown/i.test(fallbackReason);
+
+      // 1) NVIDIA NIM ×2 niezależne klucze — najszybsze potwierdzone modele (289–550 ms)
+      if (nvPool.length > 0 && profile.provider !== "nvidia" && !isProviderInCooldown("nvidia")) {
+        const keyA = nvPool[nvidiaKeyRoundRobinIdx % nvPool.length];
+        const keyB = nvPool.length > 1 ? nvPool[(nvidiaKeyRoundRobinIdx + 1) % nvPool.length] : keyA;
+        nvidiaKeyRoundRobinIdx += 1;
         fallbackCandidates.push({
           ...profile,
           provider: "nvidia",
           endpoint: "https://integrate.api.nvidia.com/v1",
-          model: "qwen/qwen4-35b-a3b",
-          apiKey: nvEnv,
-          connectTimeoutMs: 3000,
+          model: "nvidia/nemotron-3.5-lightning-30b-a3b",
+          apiKey: keyA,
+          connectTimeoutMs: 2500,
+        });
+        fallbackCandidates.push({
+          ...profile,
+          provider: "nvidia",
+          endpoint: "https://integrate.api.nvidia.com/v1",
+          model: "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+          apiKey: keyB,
+          connectTimeoutMs: 2500,
         });
       }
-      if (geminiEnv && profile.provider !== "gemini") {
+      // 2) Cohere command-a-03-2025 (~462 ms, świetny polski, PRZED cerebras 402!)
+      if (cohereEnv && profile.provider !== "cohere" && !isProviderInCooldown("cohere")) {
+        fallbackCandidates.push({
+          ...profile,
+          provider: "cohere",
+          endpoint: "https://api.cohere.ai/compatibility/v1",
+          model: "command-a-03-2025",
+          apiKey: cohereEnv,
+          connectTimeoutMs: 2800,
+        });
+      }
+      if (geminiEnv && profile.provider !== "gemini" && !isProviderInCooldown("gemini")) {
         fallbackCandidates.push({
           ...profile,
           provider: "gemini",
@@ -642,27 +723,7 @@ export async function streamVoiceLlm({
           connectTimeoutMs: 3000,
         });
       }
-      if (cerebrasEnv && profile.provider !== "cerebras") {
-        fallbackCandidates.push({
-          ...profile,
-          provider: "cerebras",
-          endpoint: "https://api.cerebras.ai/v1",
-          model: "qwen-3.8-27b",
-          apiKey: cerebrasEnv,
-          connectTimeoutMs: 2500,
-        });
-      }
-      if (cohereEnv && profile.provider !== "cohere") {
-        fallbackCandidates.push({
-          ...profile,
-          provider: "cohere",
-          endpoint: "https://api.cohere.ai/compatibility/v1",
-          model: "command-a-03-2025",
-          apiKey: cohereEnv,
-          connectTimeoutMs: 3000,
-        });
-      }
-      if (groqEnv && profile.provider !== "groq") {
+      if (groqEnv && profile.provider !== "groq" && !isProviderInCooldown("groq")) {
         fallbackCandidates.push({
           ...profile,
           provider: "groq",
@@ -672,7 +733,7 @@ export async function streamVoiceLlm({
           connectTimeoutMs: 3000,
         });
       }
-      if (orEnv && profile.provider !== "openrouter") {
+      if (orEnv && profile.provider !== "openrouter" && !isProviderInCooldown("openrouter")) {
         fallbackCandidates.push({
           ...profile,
           provider: "openrouter",
@@ -682,7 +743,17 @@ export async function streamVoiceLlm({
           connectTimeoutMs: 3000,
         });
       }
-      if (!primaryOllamaUnreachable) {
+      if (cerebrasEnv && profile.provider !== "cerebras" && !isProviderInCooldown("cerebras")) {
+        fallbackCandidates.push({
+          ...profile,
+          provider: "cerebras",
+          endpoint: "https://api.cerebras.ai/v1",
+          model: "qwen-3.8-27b",
+          apiKey: cerebrasEnv,
+          connectTimeoutMs: 2500,
+        });
+      }
+      if (!primaryOllamaUnreachable && !isProviderInCooldown("ollama")) {
         fallbackCandidates.push({
           ...profile,
           provider: profile.fallback_provider || "ollama",
@@ -719,6 +790,12 @@ export async function streamVoiceLlm({
           if (signal?.aborted) {
             aborted = true;
             break;
+          }
+          const st2 = Number(err2?.status || 0);
+          if (st2 === 402 || st2 === 403) {
+            setProviderCooldown(fbTarget.provider, 30 * 60_000);
+          } else if (fbTarget.provider === "ollama" && /connect timeout|ECONNREFUSED|fetch failed/i.test(String(err2?.message || ""))) {
+            setProviderCooldown("ollama", 30_000);
           }
           lastFallbackErr = err2;
         }

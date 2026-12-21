@@ -1,18 +1,35 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-21T15:19:12.122Z",
+  "generatedAt": "2026-12-21T20:42:57.923Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "282b30d8640128ba4166dc9f072180ffe9feb479",
-    "shortCommit": "282b30d",
+    "commit": "3671e0e66d5f177a341eff81579435e86ce28686",
+    "shortCommit": "3671e0e",
     "branch": "feat/jarvis-sovereign-nexus-v5",
     "dirty": true,
     "changes": [
       "M android/app/capacitor.build.gradle",
-      " M android/capacitor.settings.gradle"
+      " M android/capacitor.settings.gradle",
+      " M forge/server.mjs",
+      " M live-voice/llm.mjs",
+      " M live-voice/router.mjs",
+      " M live-voice/server.mjs",
+      " M live-voice/tools.mjs",
+      " M src/App.tsx",
+      " M src/components/ForgeWorkspace.tsx",
+      " M src/components/LiveOverlay.tsx",
+      " M src/components/forge/ForgeEvolutionCenter.tsx",
+      " M src/lib/forgeClient.ts",
+      " M src/lib/jarvisLiveClient.ts",
+      " M src/lib/localToolCommands.ts",
+      " M src/lib/permissions.ts",
+      " M src/lib/voiceConsent.ts",
+      "?? docs/JARVIS_FREE_QUOTA_EVOLUTION_REPORT_PL.md",
+      "?? forge/daily-free-improver.mjs",
+      "?? tests/jarvisFreeQuotaVoiceAutonomy.test.ts"
     ],
-    "worktreeFingerprint": "ec18d0963effdff8576c51cffa5ebb3a6c31fd63a8611c10ad6aa99abad8deeb"
+    "worktreeFingerprint": "1892d05674e2d068695b599f779fe1a9fc806ef0a4cd002f64dba5ddc7a67acb"
   },
   "repository": {
     "status": "OK",
@@ -621,6 +638,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "3671e0e",
+      "date": "2026-12-21T16:19:27+01:00",
+      "subject": "chore(memory): sync CURRENT_STATE @ 282b30d"
+    },
+    {
       "hash": "282b30d",
       "date": "2026-12-21T16:19:11+01:00",
       "subject": "feat(desktop,forge): JARVIS 7.0 Sovereign Desktop Evolution & Forge Workbench — Multi-Window Registry, SyncBus, ToolStatus, Matrix Desktop UI i raporty QA"
@@ -664,11 +686,6 @@
       "hash": "0ffbb00",
       "date": "2026-12-21T02:29:44+01:00",
       "subject": "feat(tri-hemisphere-v2): Cinema-Duplex voice engine, Trust Engine, Shadow-Proof & Epistemic HUD"
-    },
-    {
-      "hash": "57d0f91",
-      "date": "2026-12-21T01:42:34+01:00",
-      "subject": "feat(audit): agy Gemini 4 Neon supervised fixes, IPv4-first launcher & full API/Voice encyclopedia"
     }
   ],
   "checks": {
@@ -682,7 +699,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita 4c0d75e, HEAD to 282b30d — kod się różni",
+      "reason": "raport z commita 4c0d75e, HEAD to 3671e0e — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -695,7 +712,7 @@
         "problems": "✖ 4 problems (1 error, 3 warnings)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 282b30d — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 3671e0e — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -709,7 +726,7 @@
         "tests": "Tests  1 failed | 4594 passed (4595)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 282b30d — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 3671e0e — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -722,7 +739,7 @@
         "built": null
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 282b30d — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 3671e0e — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -1078,5 +1095,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "e266164b30919862009d33de15260d2e0d304805ba51bf0f9ea23a53081c6ba8"
+  "integrity": "07debfffb7c1be52766b32f603edc681595e5101a81383020fd6a2dbfad47ef1"
 }

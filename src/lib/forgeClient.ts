@@ -1365,3 +1365,117 @@ export function subscribeForgeRun(
     try { activeCtrl?.abort(); } catch { /* ignore */ }
   };
 }
+
+// === Daily Free-Quota Self-Improvement Engine (0,00 PLN) ===
+
+export interface ForgeDailyImproverFinding {
+  title: string;
+  targetFile: string;
+  problem: string;
+  solution: string;
+  priority: "high" | "medium" | "low";
+  risk: "low" | "medium" | "high";
+  approvedByCritic: boolean;
+  criticReason?: string;
+}
+
+export interface ForgeDailyImproverRun {
+  id: string;
+  date: string;
+  at: string;
+  focus: string;
+  focusLabelPl?: string;
+  modelsUsed: string[];
+  callsMade: number;
+  estimatedCostPln: number;
+  provenance: string;
+  status: string;
+  findings: ForgeDailyImproverFinding[];
+  hardVoiceTestCases?: Array<{ phrase: string; expectedCategory: string; note?: string }>;
+  queuedJobId: string | null;
+}
+
+export interface ForgeDailyImproverProvider {
+  id: string;
+  label: string;
+  configured: boolean;
+  keyCount: number;
+  models: string[];
+  allowed: boolean;
+  status: string;
+  quarantineReason: string | null;
+  todayCalls: number;
+  todayOk: number;
+}
+
+export interface ForgeDailyImproverStatus {
+  ok: boolean;
+  costPolicy: "zero_cost";
+  estimatedCostPln: number;
+  today?: string;
+  config?: {
+    enabled: boolean;
+    dailyTime: string;
+    maxCallsPerDay: number;
+    autoQueueWorktree: boolean;
+    costPolicy: "zero_cost";
+    focusRotation: string[];
+  };
+  todayQuota?: { totalCalls: number; estimatedCostPln: number };
+  remainingCallsToday?: number;
+  providers?: ForgeDailyImproverProvider[];
+  runs?: ForgeDailyImproverRun[];
+  latestRun?: ForgeDailyImproverRun | null;
+  error?: string;
+}
+
+export async function fetchDailyImproverStatus(repoPath?: string): Promise<ForgeDailyImproverStatus> {
+  try {
+    const q = repoPath ? `?path=${encodeURIComponent(repoPath)}` : "";
+    return await forgeFetch<ForgeDailyImproverStatus>(`/api/daily-improver/status${q}`, { method: "GET" });
+  } catch (err) {
+    return {
+      ok: false,
+      costPolicy: "zero_cost",
+      estimatedCostPln: 0,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+export async function runDailyImproverCycle(opts: {
+  focus?: string;
+  repoPath?: string;
+  autoQueueWorktree?: boolean;
+} = {}): Promise<{ ok: boolean; skipped?: boolean; reason?: string; run?: ForgeDailyImproverRun; status?: ForgeDailyImproverStatus; error?: string }> {
+  try {
+    return await forgeFetch(`/api/daily-improver/run`, {
+      method: "POST",
+      body: JSON.stringify(opts),
+    });
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export async function updateDailyImproverConfig(patch: {
+  enabled?: boolean;
+  dailyTime?: string;
+  maxCallsPerDay?: number;
+  autoQueueWorktree?: boolean;
+  repoPath?: string;
+}): Promise<ForgeDailyImproverStatus> {
+  try {
+    return await forgeFetch<ForgeDailyImproverStatus>(`/api/daily-improver/config`, {
+      method: "POST",
+      body: JSON.stringify(patch),
+    });
+  } catch (err) {
+    return {
+      ok: false,
+      costPolicy: "zero_cost",
+      estimatedCostPln: 0,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}

@@ -18,6 +18,11 @@ export type LocalUiCommandAction =
   | { type: "free_api_hub" }
   | { type: "sleep_cycle" }
   | { type: "power_toolkit_list" }
+  | { type: "open_module_window"; moduleId: string; label?: string }
+  | { type: "window_manager" }
+  | { type: "daily_free_improver"; action: "run" | "status" }
+  | { type: "voice_autonomy"; unrestricted: boolean }
+  | { type: "live_problem_solve" }
   | { type: "colab_auto"; action: "connect" | "status" | "disconnect" }
   | { type: "time" }
   | { type: "date" };
@@ -131,6 +136,47 @@ export function parseLocalToolCommand(text: string): LocalToolCommand | null {
   }
   if (/^(?:status darmowych api|darmowe api|pokaz darmowe api|free api)$/.test(f)) {
     return { name: "ui_command", input: { type: "free_api_hub" } };
+  }
+  if (/^(?:uruchom|odpal|wykorzystaj|pusc)\s+(?:darmowe\s+(?:ulepszenia|limity)|codzienn(?:ego|y)\s+ulepszacz)/.test(f) || /^(?:ulepsz\s+jarvisa\s+darmowymi\s+modelami|darmowe\s+ulepszenia)$/.test(f)) {
+    return { name: "ui_command", input: { type: "daily_free_improver", action: "run" } };
+  }
+  if (/^(?:status\s+darmowych\s+limitow|ile\s+zostalo\s+darmowych\s+limitow|raport\s+codziennych\s+ulepszen|co\s+ulepszyly\s+darmowe\s+modele)$/.test(f)) {
+    return { name: "ui_command", input: { type: "daily_free_improver", action: "status" } };
+  }
+  if (/^(?:menedzer\s+okien|pokaz\s+okna\s+jarvisa|otwarte\s+okna\s+jarvisa|zarzadzaj\s+oknami)$/.test(f)) {
+    return { name: "ui_command", input: { type: "window_manager" } };
+  }
+  const openWinModMatch = /^(?:otworz|odlacz(?:\s+okno)?)\s+(forge|zadania|ustawienia|world\s+brain|crm|klienci|finanse|inteligencje|inteligencja|umysl|puls\s+dnia|desktop|browser|elektronike|elektronika|iot)\s+(?:w\s+osobnym\s+oknie|jako\s+osobne\s+okno|jako\s+okno)$/.exec(f);
+  if (openWinModMatch) {
+    const rawMod = openWinModMatch[1].replace(/\s+/g, " ").trim();
+    const mapMod: Record<string, string> = {
+      forge: "forge",
+      zadania: "tasks",
+      ustawienia: "settings",
+      "world brain": "worldBrain",
+      crm: "sales",
+      klienci: "sales",
+      finanse: "finance",
+      inteligencje: "goalStatus",
+      inteligencja: "goalStatus",
+      umysl: "mind",
+      "puls dnia": "growthDay",
+      desktop: "browserOperator",
+      browser: "browserOperator",
+      elektronike: "electronicLab",
+      elektronika: "electronicLab",
+      iot: "iotHub",
+    };
+    return { name: "ui_command", input: { type: "open_module_window", moduleId: mapMod[rawMod] || "forge", label: rawMod } };
+  }
+  if (/^(?:daj\s+pelne\s+uprawnienia(?:\s+na\s+(?:te\s+)?sesje)?|wlacz\s+pelna\s+autonomie|odblokuj\s+pelne\s+uprawnienia|masz\s+pelna\s+zgode|tryb\s+pelnej\s+autonomii)$/.test(f)) {
+    return { name: "ui_command", input: { type: "voice_autonomy", unrestricted: true } };
+  }
+  if (/^(?:tryb\s+bezpieczny|wylacz\s+pelna\s+autonomie|cofnij\s+uprawnienia|pytaj\s+przed\s+akcjami)$/.test(f)) {
+    return { name: "ui_command", input: { type: "voice_autonomy", unrestricted: false } };
+  }
+  if (/^(?:zdiagnozuj\s+problem|co\s+nie\s+dziala(?:\s+w\s+systemie)?|sprawdz\s+bledy(?:\s+systemu|\s+w\s+systemie)?|sprawdz\s+stan\s+uslug)$/.test(f)) {
+    return { name: "ui_command", input: { type: "live_problem_solve" } };
   }
   const boardMatch = /^\s*(?:jarvis[, ]+)?(?:zwo[łl]aj\s+rad[ęe]\s+nadzorcz[ąa]|rada\s+nadzorcza|debata\s+dw[óo]ch\s+g[łl]os[óo]w)\s*(?:nad|dla|o)?\s*[:,-]?\s*([^]+?)\s*$/i.exec(raw);
   if (boardMatch && boardMatch[1].trim().length >= 4) {

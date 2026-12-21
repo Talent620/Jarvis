@@ -66,12 +66,33 @@ const YES = [
   "zezwalam",
   "zezwol",
   "zezwól",
+  "dzialaj",
+  "działaj",
+  "wdroz",
+  "wdróż",
+  "pozwalam",
+  "puszczaj",
+  "jedziemy",
   "okej",
   "ok",
   "jasne",
   "dobrze",
 ];
-const NO = ["nie", "odmawiam", "odmow", "odmów", "anuluj", "stop", "przerwij", "zostaw", "zaniechaj"];
+const NO = [
+  "nie",
+  "odmawiam",
+  "odmow",
+  "odmów",
+  "anuluj",
+  "odwolaj",
+  "odwołaj",
+  "cofnij",
+  "wstrzymaj",
+  "stop",
+  "przerwij",
+  "zostaw",
+  "zaniechaj",
+];
 
 const STRICT_APPROVAL_VERBS = [
   "zatwierdzam",
@@ -82,6 +103,12 @@ const STRICT_APPROVAL_VERBS = [
   "akceptuje",
   "akceptuję",
   "zezwalam",
+  "wdroz",
+  "wdróż",
+  "pozwalam",
+  "zgadzam",
+  "dzialaj",
+  "działaj",
 ];
 
 const STRICT_OBJECT_WORDS = [
@@ -363,4 +390,35 @@ export function consumeVerifiedApproval(
   rec.status = "consumed";
   rec.consumedAt = now;
   return { ok: true, code: "APPROVED_AND_CONSUMED", reason: "Jednorazowa zgoda zweryfikowana.", record: { ...rec } };
+}
+
+export interface VoiceAutonomyGrantResult {
+  action: "grant_session" | "revoke_session" | "status" | "none";
+  spokenFeedback: string;
+}
+
+/**
+ * Pure (ES2019 safe): rozpoznaje głosową komendę nadania lub cofnięcia rozszerzonych uprawnień sesji.
+ * Twarde bariery bezpieczeństwa (hasła, 2FA/CAPTCHA, 112, sekrety .env, płatności > 0 PLN) zawsze pozostają aktywne.
+ */
+export function parseVoiceAutonomyGrant(transcript: string): VoiceAutonomyGrantResult {
+  const f = foldAsciiLight(transcript).replace(/[!?.,;:]+/g, " ").replace(/\s+/g, " ").trim();
+  if (!f) return { action: "none", spokenFeedback: "" };
+
+  if (/(?:status\s+uprawnien|jakie\s+masz\s+uprawnienia|czy\s+masz\s+pelna\s+autonomie|tryb\s+autonomii)/.test(f)) {
+    return { action: "status", spokenFeedback: "Sprawdzam aktywny tryb uprawnień i twarde zabezpieczenia." };
+  }
+  if (/(?:tryb\s+bezpieczny|wylacz\s+pelna\s+autonomie|cofnij\s+uprawnienia|pytaj\s+przed\s+akcjami|ogranicz\s+uprawnienia)/.test(f)) {
+    return {
+      action: "revoke_session",
+      spokenFeedback: "Wróciłem do trybu bezpiecznego — przed ważnymi zmianami zapytam o potwierdzenie.",
+    };
+  }
+  if (/(?:wlacz\s+pelna\s+autonomie|daj\s+pelne\s+uprawnienia|odblokuj\s+pelne\s+uprawnienia|masz\s+pelna\s+zgode|tryb\s+pelnej\s+autonomii|pelna\s+autonomia\s+na\s+sesje)/.test(f)) {
+    return {
+      action: "grant_session",
+      spokenFeedback: "Rozszerzone uprawnienia sesji aktywne — akcje robocze wykonuję płynnie, a bariery haseł, 2FA, sekretów i płatności pozostają nienaruszone.",
+    };
+  }
+  return { action: "none", spokenFeedback: "" };
 }

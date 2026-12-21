@@ -345,6 +345,7 @@ export default function LiveOverlay({
   const [colabModels, setColabModels] = useState<ColabCatalogItem[]>([]);
   const [modelSwitchBusy, setModelSwitchBusy] = useState("");
   const [confirmation, setConfirmation] = useState<LiveConfirmationTicket | null>(null);
+  const [sessionAutonomyFull, setSessionAutonomyFull] = useState(true);
   const [showMemory, setShowMemory] = useState(false);
   const [memories, setMemories] = useState<LiveMemoryItem[]>([]);
   const [memoryQuery, setMemoryQuery] = useState("");
@@ -874,6 +875,22 @@ export default function LiveOverlay({
           onBargeIn: () => {
             if (genRef.current !== myGen) return;
             flashBargeIn();
+          },
+          onAutonomyModeChanged: (info) => {
+            if (genRef.current !== myGen) return;
+            setSessionAutonomyFull(info.unrestricted);
+            toast(info.unrestricted ? "⚡ Autonomia sesji: Pełna (bariery aktywne)" : "🛡 Autonomia sesji: Tryb bezpieczny");
+          },
+          onUiAction: (action) => {
+            if (genRef.current !== myGen) return;
+            if (action.type === "open_module_window" && action.moduleId) {
+              void import("../lib/windowRegistry").then(({ openModuleSmart }) => {
+                void openModuleSmart(String(action.moduleId), {
+                  forceSeparate: true,
+                  fallbackInCurrentWindow: () => {},
+                });
+              }).catch(() => {});
+            }
           },
         },
         {
@@ -3311,8 +3328,16 @@ export default function LiveOverlay({
         {/* Karta twardego potwierdzenia dla niebezpiecznych akcji */}
         {confirmation && (
           <div className="live-confirm-card" role="alertdialog" aria-label="Potwierdzenie akcji bezpieczeństwa">
-            <div className="live-confirm-title">🛡 Wymagane potwierdzenie ({confirmation.risk.toUpperCase()})</div>
+            <div className="live-confirm-title">
+              🛡 Wymagane potwierdzenie ({confirmation.risk.toUpperCase()})
+              <span style={{ marginLeft: 8, fontSize: 11, opacity: 0.85, fontWeight: 400 }}>
+                {sessionAutonomyFull ? "· Autonomia: Pełna" : "· Tryb bezpieczny"}
+              </span>
+            </div>
             <p className="live-confirm-body">{confirmation.summary}</p>
+            <p className="muted" style={{ margin: "2px 0 6px", fontSize: 11.5 }}>
+              Powiedz „tak, potwierdzam” / „pozwalam” albo „nie, anuluj”.
+            </p>
             <div className="live-confirm-actions">
               <button
                 type="button"

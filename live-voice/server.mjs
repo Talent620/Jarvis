@@ -64,8 +64,35 @@ function computeCutOffUnheard(fullText, spokenPrefix) {
   return "";
 }
 
-const VOICE_CONFIRM_YES_RE = /^(?:tak|potwierdzam|potwierd[zź]|akcept(?:uj[eę]?)?|zaakceptuj|zatwierd[zź](?:am)?|zgoda|wykonaj|zezw[oó]l|zr[oó]b to|tak,?\s*(?:potwierdzam|akceptuj[eę]?|wykonaj|usu[ńn]|zgoda|zr[oó]b to)|jasne,?\s*(?:usu[ńn]|wykonaj|akceptuj))[!?. ]*$/i;
-const VOICE_CONFIRM_NO_RE = /^(?:nie|anuluj|stop|stój|odrzucam|nie\s+usuwaj|zatrzymaj|rezygnuję|nie,?\s*(?:anuluj|stop|dziękuję|usuwaj|wykonuj|rezygnuję)|anuluj\s+to)[!?. ]*$/i;
+const VOICE_CONFIRM_YES_RE = /^(?:tak|potwierdzam|potwierd[zź]|akcept(?:uj[eę]?)?|zaakceptuj|zatwierd[zź](?:am)?|zgoda|zgadzam\s+si[eę]|wykonaj|zezw[oó]l|zr[oó]b\s+to|dzia[łl]aj|r[oó]b\s+to|wdr[oó][żz]|pozwalam|puszczaj|jedziemy|le[ćc]\s+z\s+tym|(?:tak|ok|okej|jasne),?\s*(?:potwierdzam|akceptuj[eę]?|wykonaj|usu[ńn]|zgoda|zr[oó]b\s+to|dawaj|dzia[łl]aj|wdr[oó][żz]|pozwalam))[!?. ]*$/i;
+const VOICE_CONFIRM_NO_RE = /^(?:nie|anuluj|stop|st[oó]j|odrzucam|odwo[łl]aj|nie\s+usuwaj|nie\s+r[oó]b|nie\s+wykonuj|nie\s+potwierdzam|nie\s+zgadzam\s+si[eę]|jednak\s+nie|cofnij|zostaw\s+to|wstrzymaj|zatrzymaj|rezygnuj[eę]|nie,?\s*(?:anuluj|stop|dzi[eę]kuj[eę]|usuwaj|wykonuj|potwierdzam|zgadzam\s+si[eę]|rezygnuj[eę]|nie\s+potwierdzam)|anuluj\s+to)[!?. ]*$/i;
+const VOICE_NEGATION_GUARD_RE = /\b(?:nie\s+(?:potwierdzam|zgadzam|wykonuj|r[oó]b|usuwaj|wdra[żz]aj|chc[eę]|akceptuj[eę]?)|jednak\s+nie|anuluj|odwo[łl]aj|cofnij|stop|st[oó]j|wstrzymaj|odrzucam|rezygnuj[eę])\b/i;
+
+export function classifyLiveVoiceConfirmation(text) {
+  const clean = String(text || "").trim();
+  if (!clean) return "none";
+  const hasYes = VOICE_CONFIRM_YES_RE.test(clean);
+  const hasNo = VOICE_CONFIRM_NO_RE.test(clean);
+  const hasNegGuard = VOICE_NEGATION_GUARD_RE.test(clean);
+  const startsWithYesToken = /^(?:tak|ok|okej|jasne|zgoda|potwierdzam|zatwierdzam|pozwalam|akceptuj[eę]?)\b/i.test(clean);
+  if (hasYes && (hasNo || hasNegGuard)) return "unclear";
+  if (startsWithYesToken && (hasNo || hasNegGuard)) return "unclear";
+  if (hasNegGuard || hasNo) return "no";
+  if (hasYes) return "yes";
+  return "none";
+}
+
+export function parseLiveAutonomyCommand(text) {
+  const clean = String(text || "").trim();
+  if (!clean) return "none";
+  if (/\b(?:w[łl][ąa]cz\s+pe[łl]n[ąa]\s+autonomi[ęe]|daj\s+pe[łl]ne\s+uprawnienia(?:\s+na\s+(?:t[ęe]\s+)?sesj[ęe])?|odblokuj\s+pe[łl]ne\s+uprawnienia|masz\s+pe[łl]n[ąa]\s+zgod[ęe]|tryb\s+pe[łl]nej\s+autonomii|pe[łl]na\s+autonomia\s+na\s+sesj[ęe])\b/i.test(clean)) {
+    return "grant_session";
+  }
+  if (/\b(?:tryb\s+bezpieczny|wy[łl][ąa]cz\s+pe[łl]n[ąa]\s+autonomi[ęe]|cofnij\s+uprawnienia|pytaj\s+przed\s+akcjami|ogranicz\s+uprawnienia)\b/i.test(clean)) {
+    return "revoke_session";
+  }
+  return "none";
+}
 
 function safeEqual(a, b) {
   const ba = Buffer.from(String(a || ""), "utf8");
@@ -1546,8 +1573,9 @@ export function createLiveVoiceServer(opts = {}) {
         const sid = String(body.sessionId || "rest_api").trim();
         if (!text) return replyJson(req, res, 400, { ok: false, error: "Brak polecenia tekstowego." });
         const pendingCfm = toolBridge.getPendingForSession(sid);
-        if (pendingCfm && (VOICE_CONFIRM_YES_RE.test(text) || VOICE_CONFIRM_NO_RE.test(text))) {
-          const approved = VOICE_CONFIRM_YES_RE.test(text);
+        const cfmVerdict = pendingCfm ? classifyLiveVoiceConfirmation(text) : "none";
+        if (pendingCfm && (cfmVerdict === "yes" || cfmVerdict === "no")) {
+          const approved = cfmVerdict === "yes";
           const resCfm = await toolBridge.resolveConfirmation(pendingCfm.confirmationId, approved, {
             sessionId: sid,
             requireSessionMatch: true,
@@ -1850,14 +1878,61 @@ export function createLiveVoiceServer(opts = {}) {
 
       // 1) Sprawdź, czy użytkownik odpowiada na oczekujące potwierdzenie niebezpiecznej akcji
       const pendingCfm = toolBridge.getPendingForSession(sessionId);
-      if (pendingCfm && (VOICE_CONFIRM_YES_RE.test(cleanText) || VOICE_CONFIRM_NO_RE.test(cleanText))) {
-        const approved = VOICE_CONFIRM_YES_RE.test(cleanText);
-        const resCfm = await toolBridge.resolveConfirmation(pendingCfm.confirmationId, approved, {
-          sessionId,
-          requireSessionMatch: true,
-        });
-        sendEvent({ type: "tool_result", turnId, confirmationId: pendingCfm.confirmationId, ...resCfm });
-        await speakDirectReply(turnId, resCfm.summary, abortCtrl.signal, { mode: "FAST", model: "security_gate", turnStart, vadMs, asrMs });
+      if (pendingCfm) {
+        const cfmVerdict = classifyLiveVoiceConfirmation(cleanText);
+        if (cfmVerdict === "unclear") {
+          await speakDirectReply(
+            turnId,
+            "Usłyszałem sprzeczne potwierdzenie — dla bezpieczeństwa nie wykonałem akcji. Powiedz wyraźnie „dawaj” albo „anuluj”.",
+            abortCtrl.signal,
+            { mode: "FAST", model: "security_gate", turnStart, vadMs, asrMs },
+          );
+          return;
+        }
+        if (cfmVerdict === "yes" || cfmVerdict === "no") {
+          const approved = cfmVerdict === "yes";
+          const resCfm = await toolBridge.resolveConfirmation(pendingCfm.confirmationId, approved, {
+            sessionId,
+            requireSessionMatch: true,
+          });
+          sendEvent({ type: "tool_result", turnId, confirmationId: pendingCfm.confirmationId, ...resCfm });
+          await speakDirectReply(turnId, resCfm.summary, abortCtrl.signal, { mode: "FAST", model: "security_gate", turnStart, vadMs, asrMs });
+          return;
+        }
+      }
+
+      // 1b) Głosowe nadawanie / cofanie rozszerzonych uprawnień sesji (z zachowaniem twardych barier!)
+      const autonomyCmd = parseLiveAutonomyCommand(cleanText);
+      if (autonomyCmd === "grant_session") {
+        const canGrant = allowWsUnrestricted;
+        if (canGrant) {
+          sessionUnrestricted = true;
+          sendEvent({ type: "autonomy_mode_changed", unrestricted: true, source: "voice", hardBarriersIntact: true });
+          await speakDirectReply(
+            turnId,
+            "Włączyłem rozszerzone uprawnienia na tę sesję — akcje robocze i systemowe wykonuję płynnie, a ochrona haseł, 2FA, sekretów i płatności pozostaje nienaruszona.",
+            abortCtrl.signal,
+            { mode: "FAST", model: "security_gate", turnStart, vadMs, asrMs },
+          );
+        } else {
+          await speakDirectReply(
+            turnId,
+            "Ze względów bezpieczeństwa pełne uprawnienia sesji mogę włączyć tylko z lokalnego komputera.",
+            abortCtrl.signal,
+            { mode: "FAST", model: "security_gate", turnStart, vadMs, asrMs },
+          );
+        }
+        return;
+      }
+      if (autonomyCmd === "revoke_session") {
+        sessionUnrestricted = false;
+        sendEvent({ type: "autonomy_mode_changed", unrestricted: false, source: "voice", hardBarriersIntact: true });
+        await speakDirectReply(
+          turnId,
+          "Wróciłem do trybu bezpiecznego — przed ważnymi zmianami ponownie poproszę o Twoje potwierdzenie głosem.",
+          abortCtrl.signal,
+          { mode: "FAST", model: "security_gate", turnStart, vadMs, asrMs },
+        );
         return;
       }
 
@@ -1958,6 +2033,9 @@ export function createLiveVoiceServer(opts = {}) {
           );
           if (abortCtrl.signal.aborted || turnId !== activeTurnId) return;
           sendEvent({ type: "tool_result", turnId, ...toolRes });
+          if (toolRes.uiAction) {
+            sendEvent({ type: "ui_action", turnId, action: toolRes.uiAction });
+          }
           toolContext = toolRes.summary;
         }
       }

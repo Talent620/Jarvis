@@ -4,7 +4,7 @@
  */
 import { useState } from "react";
 import { CheckCircle2, RefreshCw, ShieldAlert, Sparkles, Wrench, XCircle } from "lucide-react";
-import type { ForgeDaemonJob } from "../../lib/forgeClient";
+import type { ForgeDaemonJob, ForgeDailyImproverFinding, ForgeDailyImproverStatus } from "../../lib/forgeClient";
 import type {
   CapabilityGapRecord,
   ForgeBacklogRecord,
@@ -14,8 +14,8 @@ import type {
 } from "../../lib/omni/omniClient";
 
 export interface ForgeEvolutionCenterProps {
-  evolutionTab: "backlog" | "shadow" | "opportunity";
-  onChangeTab: (tab: "backlog" | "shadow" | "opportunity") => void;
+  evolutionTab: "backlog" | "shadow" | "opportunity" | "daily_free";
+  onChangeTab: (tab: "backlog" | "shadow" | "opportunity" | "daily_free") => void;
   fixInput: string;
   onChangeFixInput: (val: string) => void;
   onSubmitFix: () => void;
@@ -31,6 +31,11 @@ export interface ForgeEvolutionCenterProps {
   onCrystallizeGap: (gap: CapabilityGapRecord) => void;
   onScanOpportunities: () => void;
   onPreviewOpportunity: (opp: OpportunityCardRecord) => void;
+  dailyImproverStatus?: ForgeDailyImproverStatus | null;
+  runningDailyImprover?: boolean;
+  onRunDailyImprover?: () => void;
+  onToggleDailyImprover?: (enabled: boolean) => void;
+  onQueueDailyFinding?: (finding: ForgeDailyImproverFinding) => void;
 }
 
 export default function ForgeEvolutionCenter({
@@ -51,6 +56,11 @@ export default function ForgeEvolutionCenter({
   onCrystallizeGap,
   onScanOpportunities,
   onPreviewOpportunity,
+  dailyImproverStatus,
+  runningDailyImprover,
+  onRunDailyImprover,
+  onToggleDailyImprover,
+  onQueueDailyFinding,
 }: ForgeEvolutionCenterProps) {
   const [expandedSnapId, setExpandedSnapId] = useState<number | null>(null);
 
@@ -129,6 +139,17 @@ export default function ForgeEvolutionCenter({
         >
           <Sparkles size={14} aria-hidden="true" />
           <span>Opportunity Deck ({opportunities.length})</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={evolutionTab === "daily_free"}
+          className={`ots-bento-tab ots-tabular${evolutionTab === "daily_free" ? " is-active" : ""}`}
+          onClick={() => onChangeTab("daily_free")}
+          data-testid="ots-tab-daily-free"
+        >
+          <RefreshCw size={14} aria-hidden="true" />
+          <span>Darmowe Limity (0,00 PLN)</span>
         </button>
       </div>
 
@@ -364,6 +385,93 @@ export default function ForgeEvolutionCenter({
                 </div>
               );
             })
+          )}
+        </div>
+      )}
+      {evolutionTab === "daily_free" && (
+        <div className="ots-bento-grid" data-testid="ots-daily-free-panel">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+              <strong style={{ fontSize: 13.5 }}>Codzienny Ulepszacz (Darmowe Limity · 0,00 PLN)</strong>
+              <span className="muted ots-tabular" style={{ fontSize: 12 }}>
+                Dzisiaj: {dailyImproverStatus?.todayQuota?.totalCalls ?? 0}/{dailyImproverStatus?.config?.maxCallsPerDay ?? 24} wywołań
+                {" · "}Harmonogram: {dailyImproverStatus?.config?.enabled ? `CODZIENNIE ${dailyImproverStatus?.config?.dailyTime || "04:15"}` : "WYŁĄCZONY"}
+              </span>
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              {onToggleDailyImprover && (
+                <button
+                  type="button"
+                  className="fmf-btn"
+                  style={{ minHeight: 38, fontSize: 12.5 }}
+                  onClick={() => onToggleDailyImprover(!(dailyImproverStatus?.config?.enabled ?? true))}
+                  data-testid="ots-daily-free-toggle-btn"
+                >
+                  {dailyImproverStatus?.config?.enabled ? "Wyłącz harmonogram" : "Włącz codziennie 04:15"}
+                </button>
+              )}
+              {onRunDailyImprover && (
+                <button
+                  type="button"
+                  className="fmf-btn fmf-btn-primary"
+                  style={{ minHeight: 38, fontSize: 12.5 }}
+                  disabled={Boolean(runningDailyImprover)}
+                  onClick={onRunDailyImprover}
+                  data-testid="ots-daily-free-run-btn"
+                >
+                  <RefreshCw size={13} aria-hidden="true" />
+                  <span>{runningDailyImprover ? "Analizuję darmowymi modelami…" : "Uruchom cykl teraz (0,00 PLN)"}</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {(dailyImproverStatus?.providers || []).map((prov) => (
+              <span
+                key={prov.id}
+                className={`fmf-badge ${prov.status === "READY_FREE" ? "is-ok" : prov.status === "BILLING_QUARANTINE" ? "is-danger" : "is-warn"}`}
+                title={prov.quarantineReason || prov.models.join(", ")}
+              >
+                {prov.id}{prov.keyCount > 1 ? ` ×${prov.keyCount}` : ""}: {prov.status === "READY_FREE" ? "ONLINE FREE" : prov.status}
+              </span>
+            ))}
+          </div>
+
+          {dailyImproverStatus?.latestRun ? (
+            <div className="ots-bento-grid">
+              <div className="muted ots-tabular" style={{ fontSize: 12 }}>
+                Ostatni cykl: <strong>{dailyImproverStatus.latestRun.focus}</strong> · Modele: {dailyImproverStatus.latestRun.modelsUsed.join(", ")} · Koszt: 0,00 PLN
+              </div>
+              {dailyImproverStatus.latestRun.findings.slice(0, 6).map((finding, idx) => (
+                <div key={`dfi-${idx}`} className="ots-bento-item" data-testid={`ots-daily-finding-${idx}`}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                    <strong style={{ fontSize: 13 }}>{finding.title}</strong>
+                    <span className={`fmf-badge ${finding.approvedByCritic ? "is-ok" : "is-danger"}`}>
+                      {finding.approvedByCritic ? `Krytyk OK · ${finding.priority}` : "Odrzucone"}
+                    </span>
+                  </div>
+                  <div className="muted" style={{ fontSize: 12 }}>{finding.targetFile} — {finding.problem}</div>
+                  <div style={{ fontSize: 12.5 }}>{finding.solution}</div>
+                  {finding.approvedByCritic && onQueueDailyFinding && (
+                    <div>
+                      <button
+                        type="button"
+                        className="fmf-btn"
+                        style={{ minHeight: 38, fontSize: 12 }}
+                        onClick={() => onQueueDailyFinding(finding)}
+                      >
+                        Zleć do Worktree
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="muted" style={{ margin: 0 }}>
+              Brak zapisanych cykli w tym widoku. Kliknij „Uruchom cykl teraz (0,00 PLN)”, aby wykorzystać darmowe limity NVIDIA NIM i Cohere.
+            </p>
           )}
         </div>
       )}

@@ -12,6 +12,7 @@
 import crypto from "node:crypto";
 import { execFile } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { redactSecrets } from "./config.mjs";
@@ -148,17 +149,53 @@ export function detectVoiceToolIntent(text) {
     };
   }
 
-  // 2) Bezpieczne narzędzia odczytowe / weryfikacyjne / pamięciowe
-  if (/\b(?:co\s+pamiętasz|przypomnij(?:\s+mi)?|co\s+ustaliliśmy|co\s+wiesz\s+o\s+moim)/i.test(q)) {
+  // 2) Bezpieczne narzędzia odczytowe / weryfikacyjne / pamięciowe / diagnostyczne
+  if (/(?:zdiagnozuj\s+(?:problem|b[łl][ąa]d|usterk[ęe])|co\s+nie\s+dzia[łl]a|sprawd[źz]\s+b[łl][ęe]dy(?:\s+w\s+systemie)?|czemu\s+(?:to|co[sś])\s+nie\s+dzia[łl]a|sprawd[źz]\s+stan\s+us[łl]ug|dlaczego\s+forge\s+nie\s+odpowiada|przeanalizuj\s+logi)/i.test(q)) {
+    return { tool: "live_problem_solve", args: { query: q }, requiresConfirmation: false, risk: "read" };
+  }
+  if (/(?:uruchom|odpal|wykorzystaj|pu[sś][ćc])\s+(?:darmowe\s+(?:ulepszenia|limity)|codzienn(?:ego|y)\s+ulepszacz)/i.test(q) || /ulepsz\s+jarvisa\s+darmowymi\s+modelami/i.test(q)) {
+    return { tool: "daily_free_improver_run", args: { query: q }, requiresConfirmation: false, risk: "read" };
+  }
+  if (/(?:status\s+darmowych\s+limit[oó]w|ile\s+zosta[łl]o\s+darmowych\s+limit[oó]w|raport\s+codziennych\s+ulepsze[ńn]|co\s+ulepszy[łl]y\s+darmowe\s+modele)/i.test(q)) {
+    return { tool: "daily_free_improver_status", args: {}, requiresConfirmation: false, risk: "read" };
+  }
+  const openWinMatch = q.match(/(?:otw[oó]rz|od[łl][ąa]cz(?:\s+okno)?)\s+(forge|zadania|ustawienia|world\s+brain|crm|klienci|finanse|inteligencj[ęea]|umys[łl]|puls\s+dnia|desktop|browser|elektronik[ęea]|iot)\s*(?:w\s+osobnym\s+oknie|jako\s+okno)?/i);
+  if (openWinMatch && /(?:osobn|od[łl][ąa]cz|jako\s+okno)/i.test(q)) {
+    const rawMod = openWinMatch[1].toLowerCase().replace(/\s+/g, " ").trim();
+    const mapMod = {
+      forge: "forge",
+      zadania: "tasks",
+      ustawienia: "settings",
+      "world brain": "worldBrain",
+      crm: "sales",
+      klienci: "sales",
+      finanse: "finance",
+      inteligencję: "goalStatus",
+      inteligencje: "goalStatus",
+      inteligencja: "goalStatus",
+      umysł: "mind",
+      umysl: "mind",
+      "puls dnia": "growthDay",
+      desktop: "browserOperator",
+      browser: "browserOperator",
+      elektronikę: "electronicLab",
+      elektronike: "electronicLab",
+      elektronika: "electronicLab",
+      iot: "iotHub",
+    };
+    const moduleId = mapMod[rawMod] || "forge";
+    return { tool: "open_module_window", args: { moduleId, label: rawMod }, requiresConfirmation: false, risk: "read" };
+  }
+  if (/\b(?:co\s+pamiętasz|przypomnij(?:\s+mi)?|co\s+ustaliliśmy|co\s+wiesz\s+o\s+moim|co\s+pamietasz|przypomnij\s+sobie)/i.test(q)) {
     return { tool: "recall_memory", args: { query: q }, requiresConfirmation: false, risk: "read" };
   }
-  if (/\b(?:ostatni[ea]?\s+zmian|git\s+status|git\s+log|status\s+repo|co\s+zmieniło\s+się\s+w\s+projekcie)/i.test(q)) {
+  if (/\b(?:ostatni[ea]?\s+zmian|git\s+status|git\s+log|status\s+repo|co\s+zmieniło\s+się\s+w\s+projekcie|co\s+nowego\s+w\s+git|sprawdz\s+repo)/i.test(q)) {
     return { tool: "git_status_and_log", args: {}, requiresConfirmation: false, risk: "read" };
   }
-  if (/\b(?:czy\s+(?:aplikacja|projekt)\s+się\s+buduje|sprawdź\s+build|uruchom\s+build|npm\s+run\s+build)/i.test(q)) {
+  if (/\b(?:czy\s+(?:aplikacja|projekt)\s+się\s+buduje|sprawdź\s+build|uruchom\s+build|npm\s+run\s+build|czy\s+build\s+przechodzi|przetestuj\s+kompilacj)/i.test(q)) {
     return { tool: "check_build_readiness", args: {}, requiresConfirmation: false, risk: "read" };
   }
-  if (/\b(?:uruchom\s+testy|sprawdź\s+testy|npm\s+test)/i.test(q)) {
+  if (/\b(?:uruchom\s+testy|sprawdź\s+testy|npm\s+test|czy\s+testy\s+przechodz|wyniki\s+test[oó]w|status\s+test[oó]w)/i.test(q)) {
     return { tool: "check_tests_status", args: {}, requiresConfirmation: false, risk: "read" };
   }
   if (/\b(?:filtr(?:u|em)?\s*rc|częstotliwoś[ćc]\s+graniczn|cutoff)/i.test(q)) {
@@ -272,7 +309,7 @@ export function createVoiceToolBridge({ repoRoot, memoryStore, forgeUrl = "http:
       risk: intent.risk || "high",
       summary: intent.confirmationSummary || `Potwierdź wykonanie akcji ${intent.tool}`,
       createdAt: Date.now(),
-      expiresAt: Date.now() + 60_000,
+      expiresAt: Date.now() + 90_000,
     };
     pendingConfirmations.set(id, ticket);
     return ticket;
@@ -531,6 +568,139 @@ export function createVoiceToolBridge({ repoRoot, memoryStore, forgeUrl = "http:
             ? `Zapamiętałem: ${saved.content}`
             : "Nie zapisano treści (pusta lub zablokowana ze względów bezpieczeństwa).",
           data: saved,
+        };
+      }
+
+      case "live_problem_solve": {
+        const checks = [];
+        const probeHttp = async (url, label) => {
+          try {
+            const r = await fetch(url, { signal: AbortSignal.timeout(1200) });
+            return { label, ok: r.ok, detail: r.ok ? "ONLINE" : `HTTP ${r.status}` };
+          } catch {
+            return { label, ok: false, detail: "OFFLINE" };
+          }
+        };
+        const [forgeChk, ollamaChk, gitChk, svcChk] = await Promise.all([
+          probeHttp(`${forgeUrl}/api/health`, "Forge :3220"),
+          probeHttp("http://127.0.0.1:11434/api/tags", "Ollama :11434"),
+          execFileAsync("git", ["status", "--short"], { cwd: repoRoot, encoding: "utf8", timeout: 2000, signal })
+            .then((r) => String(r.stdout || "").trim())
+            .catch(() => ""),
+          execFileAsync("systemctl", ["--user", "is-active", "jarvis-live.service", "jarvis-daily-improver.timer"], { encoding: "utf8", timeout: 1500, signal })
+            .then((r) => String(r.stdout || "").trim().split(/\r?\n/))
+            .catch(() => []),
+        ]);
+        checks.push(forgeChk, ollamaChk);
+        const freeRamMb = Math.round(os.freemem() / 1024 / 1024);
+        const totalRamMb = Math.round(os.totalmem() / 1024 / 1024);
+        const dirtyFiles = gitChk ? gitChk.split(/\r?\n/).length : 0;
+        let runtimeErrLine = "";
+        try {
+          const rtDir = "/dev/shm/jarvis-runtime";
+          if (fs.existsSync(rtDir)) {
+            const logs = fs.readdirSync(rtDir).filter((f) => f.endsWith(".log")).slice(0, 3);
+            for (const lf of logs) {
+              const tail = fs.readFileSync(path.join(rtDir, lf), "utf8").slice(-1600);
+              const hit = tail.split(/\r?\n/).reverse().find((ln) => /error|exception|uncaught|failed/i.test(ln));
+              if (hit) { runtimeErrLine = redactSecrets(`${lf}: ${hit.slice(0, 140)}`); break; }
+            }
+          }
+        } catch { /* ignore runtime log read */ }
+        const liveSvc = svcChk[0] || "unknown";
+        const timerSvc = svcChk[1] || "unknown";
+        const summary =
+          `Diagnostyka LIVE_UBUNTU: RAM wolny ${freeRamMb}/${totalRamMb} MB, ` +
+          `Forge ${forgeChk.detail}, Ollama ${ollamaChk.detail}, ` +
+          `jarvis-live=${liveSvc}, timer-ulepszen=${timerSvc}, zmodyfikowanych plików Git: ${dirtyFiles}.` +
+          (runtimeErrLine ? ` Ostatni błąd w logach RAM: ${runtimeErrLine}.` : " Brak świeżych błędów w logach RAM.");
+        return {
+          ok: true,
+          tool,
+          provenance: "LIVE_UBUNTU",
+          summary,
+          data: { freeRamMb, totalRamMb, dirtyFiles, forge: forgeChk, ollama: ollamaChk, liveSvc, timerSvc, runtimeErrLine },
+        };
+      }
+
+      case "daily_free_improver_status": {
+        try {
+          const apiRes = await forgeRequest("/api/daily-improver/status", { signal });
+          if (apiRes.ok && apiRes.data?.ok) {
+            const d = apiRes.data;
+            const ready = (d.providers || []).filter((p) => p.status === "READY_FREE").map((p) => p.id).join(", ") || "brak";
+            const last = d.latestRun;
+            return {
+              ok: true,
+              tool,
+              provenance: "LIVE_UBUNTU",
+              summary: `Darmowe limity dzisiaj: ${d.todayQuota?.totalCalls || 0}/${d.config?.maxCallsPerDay || 24} wywołań (koszt 0,00 PLN). Aktywni dostawcy: ${ready}.` +
+                (last ? ` Ostatni cykl (${last.focus}): ${last.findings?.length || 0} ulepszeń.` : " Jeszcze nie uruchomiono cyklu."),
+              data: d,
+            };
+          }
+        } catch { /* fallback do pliku lokalnego */ }
+        const statePath = path.join(repoRoot, ".jarvis-forge", "daily-free-improver.json");
+        if (fs.existsSync(statePath)) {
+          try {
+            const st = JSON.parse(fs.readFileSync(statePath, "utf8"));
+            const today = new Date().toISOString().slice(0, 10);
+            const q = st.quotaByDate?.[today] || { totalCalls: 0 };
+            const last = st.runs?.[0] || null;
+            return {
+              ok: true,
+              tool,
+              provenance: "LIVE_UBUNTU",
+              summary: `Stan lokalny darmowych limitów: dzisiaj ${q.totalCalls || 0}/${st.config?.maxCallsPerDay || 24} wywołań (0,00 PLN).` +
+                (last ? ` Ostatni cykl (${last.focus}): ${last.findings?.length || 0} ulepszeń, modele: ${(last.modelsUsed || []).join(", ")}.` : ""),
+              data: st,
+            };
+          } catch { /* ignore */ }
+        }
+        return {
+          ok: true,
+          tool,
+          provenance: "SIMULATED_FALLBACK",
+          summary: "Silnik codziennych darmowych ulepszeń jeszcze nie zapisał pierwszego raportu. Powiedz „uruchom darmowe ulepszenia”.",
+        };
+      }
+
+      case "daily_free_improver_run": {
+        try {
+          const runRes = await forgeRequest("/api/daily-improver/run", {
+            method: "POST",
+            body: {},
+            signal,
+          });
+          if (runRes.ok && runRes.data?.run) {
+            const r = runRes.data.run;
+            return {
+              ok: true,
+              tool,
+              provenance: "LIVE_UBUNTU",
+              summary: `Zakończyłem cykl darmowych ulepszeń (${r.focus}, 0,00 PLN): ${r.findings?.length || 0} propozycji` +
+                (r.queuedJobId ? `, zadanie ${r.queuedJobId} trafiło do izolowanego Git Worktree.` : "."),
+              data: runRes.data,
+            };
+          }
+        } catch { /* serwer Forge wyłączony */ }
+        return {
+          ok: false,
+          tool,
+          provenance: "SIMULATED_FALLBACK",
+          summary: "Serwer Forge (:3220) nie odpowiada teraz — codzienny timer uruchomi `node forge/daily-free-improver.mjs --run` automatycznie albo otwórz Forge.",
+        };
+      }
+
+      case "open_module_window": {
+        const moduleId = String(args.moduleId || "forge").trim();
+        const label = String(args.label || moduleId).trim();
+        return {
+          ok: true,
+          tool,
+          provenance: "LIVE_UBUNTU",
+          summary: `Otwieram moduł ${label} w osobnym oknie desktopowym.`,
+          uiAction: { type: "open_module_window", moduleId },
         };
       }
 
