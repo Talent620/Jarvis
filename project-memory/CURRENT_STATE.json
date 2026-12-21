@@ -1,18 +1,23 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-21T21:43:58.824Z",
+  "generatedAt": "2026-12-21T22:22:01.177Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "bb6498bbb313efc6027fabf7c12305cb09f8bdf1",
-    "shortCommit": "bb6498b",
+    "commit": "42d5dfdb5b943c8bb60aab026df5a877ac21889d",
+    "shortCommit": "42d5dfd",
     "branch": "feat/jarvis-sovereign-nexus-v5",
     "dirty": true,
     "changes": [
-      "M android/app/capacitor.build.gradle",
-      " M android/capacitor.settings.gradle"
+      "M JARVIS_COLAB_LIVE_PHONE.ipynb",
+      " M android/app/capacitor.build.gradle",
+      " M android/capacitor.settings.gradle",
+      " M electron/colab-auto.cjs",
+      " M src/lib/colabAutoLauncher.ts",
+      " M tests/colabConnectAndLiveIntelligence.test.ts",
+      " M tests/permanentKeysAndHeadlessColab.test.ts"
     ],
-    "worktreeFingerprint": "653577356bc35ac949d6a5180c63a68e1e02be9ba56eec704626d3e780723685"
+    "worktreeFingerprint": "3ff7f1e2543b59a55a869c9dbe13d0534c3eb1b4253563ee5245ea5cfece5118"
   },
   "repository": {
     "status": "OK",
@@ -621,6 +626,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "42d5dfd",
+      "date": "2026-12-21T22:43:59+01:00",
+      "subject": "chore(memory): sync CURRENT_STATE @ bb6498b"
+    },
+    {
       "hash": "bb6498b",
       "date": "2026-12-21T22:35:10+01:00",
       "subject": "feat(free,incognito): 1-click uncensored free mode, free model picker & zero-memory incognito"
@@ -664,11 +674,6 @@
       "hash": "90da9e3",
       "date": "2026-12-21T12:41:14+01:00",
       "subject": "feat(forge): add Matrix Sovereign Cyber-Foundry UI, 5 CLI harnesses, key pool rotation and 0-PLN coding presets"
-    },
-    {
-      "hash": "fdecacb",
-      "date": "2026-12-21T12:16:17+01:00",
-      "subject": "feat(research,drive): add JARVIS_Wiedza Drive bundle and 5-layer relentless deep research engine"
     }
   ],
   "checks": {
@@ -682,7 +687,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita 4c0d75e, HEAD to bb6498b — kod się różni",
+      "reason": "raport z commita 4c0d75e, HEAD to 42d5dfd — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -695,7 +700,7 @@
         "problems": "✖ 4 problems (1 error, 3 warnings)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to bb6498b — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 42d5dfd — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -709,7 +714,7 @@
         "tests": "Tests  1 failed | 4594 passed (4595)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to bb6498b — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 42d5dfd — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -722,7 +727,7 @@
         "built": null
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to bb6498b — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 42d5dfd — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -1078,5 +1083,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "6b533d14c3de148255fc945814bea8223a05e72ef588a0b04adc1bcdf19c7225"
+  "integrity": "54af05f181574672d39e5f41fc9a6c966540da668f1bb21947345fd04cbcd3d4"
 }

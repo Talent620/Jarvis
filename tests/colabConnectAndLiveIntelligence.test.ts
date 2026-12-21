@@ -171,7 +171,8 @@ describe("JARVIS Live Conversation Intelligence — wiedza, persony i strumienio
     for (const p of LIVE_PERSONA_LIST) {
       const prompt = buildLiveConversationPrompt({ persona: p.id, mode: "smart", compact: true });
       expect(prompt).toContain("ZERO markdownu");
-      expect(prompt).toContain("ZERO korporacyjnych wstępów");
+      expect(prompt).toContain("ZERO korpo-cenzury i pustych wstępów");
+      expect(prompt).toContain("ZERO moralizowania");
       expect(prompt.length).toBeLessThan(1900);
       expect(LIVE_CONVERSATION_SPARKS[p.id].length).toBeGreaterThanOrEqual(3);
       expect(VOICE_PERSONA_PROMPTS[p.id]).toBeTruthy();

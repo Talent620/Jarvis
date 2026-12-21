@@ -13,7 +13,11 @@ import { PROVIDERS, emptyKeys } from "../src/lib/providers/registry";
 import { PROFILES, providerCandidatesByPrefix } from "../src/lib/autocore/catalog";
 import { classifyFailoverReason, isModelMismatchError, sanitizeFailReason, shouldFallback } from "../src/lib/aiHelpers";
 import { parseLocalToolCommand } from "../src/lib/localToolCommands";
-import { autonomousConnectColabResilient, resetColabAutoRuntimeCacheForTests } from "../src/lib/colabAutoLauncher";
+import {
+  autonomousConnectColabResilient,
+  buildColabHeadlessBootstrapCode,
+  resetColabAutoRuntimeCacheForTests,
+} from "../src/lib/colabAutoLauncher";
 import { resetColabDiscoveryForTests } from "../src/lib/colabZeroTouchDiscovery";
 import { store } from "../src/lib/store";
 
@@ -146,5 +150,26 @@ describe("Stałe domyślne klucze API, modele 2026 i bezprzeglądarkowy Colab", 
       expect(src).not.toContain(".at(");
       expect(src).not.toMatch(/\(\?<[=!]/);
     }
+  });
+
+  it("wyłącza HF Xet CAS (429 Too Many Requests) we wszystkich ścieżkach startu Google Colab", () => {
+    const repoRoot = path.resolve(__dirname, "..");
+    const bootCode = buildColabHeadlessBootstrapCode({ modelChoice: "dphn/Dolphin-Mistral-24B-Venice-Edition" });
+    expect(bootCode).toContain("env['HF_HUB_DISABLE_XET'] = '1'");
+    expect(bootCode).toContain("env['HF_XET_HIGH_PERFORMANCE'] = '0'");
+    expect(bootCode).toContain("env['HF_HUB_ENABLE_HF_TRANSFER'] = '0'");
+    expect(bootCode).toContain("env['HF_HUB_DOWNLOAD_TIMEOUT'] = '120'");
+
+    const colabAutoSrc = fs.readFileSync(path.join(repoRoot, "electron/colab-auto.cjs"), "utf8");
+    expect(colabAutoSrc).toContain("env['HF_HUB_DISABLE_XET'] = '1'");
+    expect(colabAutoSrc).toContain("env['HF_HUB_ENABLE_HF_TRANSFER'] = '0'");
+
+    const nbRaw = fs.readFileSync(path.join(repoRoot, "JARVIS_COLAB_LIVE_PHONE.ipynb"), "utf8");
+    const nb = JSON.parse(nbRaw) as { cells: Array<{ cell_type: string; source: string[] }> };
+    const cell1 = nb.cells.find((c) => c.cell_type === "code")?.source.join("") || "";
+    expect(cell1).toContain('os.environ.setdefault("HF_HUB_DISABLE_XET", "1")');
+    expect(cell1).toContain('os.environ.setdefault("HF_XET_HIGH_PERFORMANCE", "0")');
+    expect(cell1).toContain('os.environ.setdefault("HF_HUB_ENABLE_HF_TRANSFER", "0")');
+    expect(cell1).toContain('os.environ.setdefault("HF_HUB_DOWNLOAD_TIMEOUT", "120")');
   });
 });
