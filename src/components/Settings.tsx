@@ -873,6 +873,11 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
     return s.personalityMode || "auto";
   };
 
+  const visibleTabs = TABS.filter(
+    (t) => showAllGroups || SETTINGS_TAB_META[t.id as SettingsTab]?.group === settingsGroup,
+  );
+  const activeTabVisible = visibleTabs.some((vt) => vt.id === tab);
+
   return (
     <div className="sheet" onClick={onClose}>
       <div {...dialogTrap} className="panel panel-xl sn-settings-panel" role="dialog" aria-modal="true" aria-label="Ustawienia" onClick={(e) => e.stopPropagation()}>
@@ -881,9 +886,11 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
           <div className="panel-head-row">
             <div>
               <h2>Ustawienia Studio · Sovereign Nexus</h2>
-              <p className="muted" style={{ margin: "2px 0 0", fontSize: 12 }}>
-                Autonomia: <b>{getAutonomyProfile()}</b> · Funkcje własne: <b>{dynCapCount}</b> · Aktywna zakładka: <b>{SETTINGS_TAB_META[tab as SettingsTab]?.label ?? tab}</b>
-              </p>
+              <div className="slw-settings-meta-pills">
+                <span className="slw-meta-pill is-accent">Autonomia: <b>{getAutonomyProfile()}</b></span>
+                <span className="slw-meta-pill">Funkcje własne: <b>{dynCapCount}</b></span>
+                <span className="slw-meta-pill">Sekcja: <b>{SETTINGS_TAB_META[tab as SettingsTab]?.label ?? tab}</b></span>
+              </div>
             </div>
             <button type="button" className="panel-close" onClick={onClose} aria-label="Zamknij" title="Zamknij (Esc)">×</button>
           </div>
@@ -935,14 +942,43 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
               </button>
             </div>
 
-            <div className="sn-settings-nav-list">
-              {TABS.filter((t) => showAllGroups || SETTINGS_TAB_META[t.id as SettingsTab]?.group === settingsGroup).map((t) => (
+            <div
+              className="sn-settings-nav-list"
+              role="tablist"
+              aria-orientation="vertical"
+              aria-label="Kategorie ustawień"
+            >
+              {visibleTabs.map((t, idx) => (
                 <button
                   key={t.id}
+                  id={`sn-tab-${t.id}`}
                   type="button"
+                  role="tab"
+                  aria-selected={tab === t.id}
+                  tabIndex={tab === t.id || (!activeTabVisible && idx === 0) ? 0 : -1}
                   className={`sn-settings-nav-btn${tab === t.id ? " is-active" : ""}`}
-                  aria-pressed={tab === t.id}
                   onClick={() => setTab(t.id)}
+                  onKeyDown={(e) => {
+                    // Nawigacja klawiaturą WAI-ARIA Tabs (pionowa lista zakładek)
+                    if (visibleTabs.length === 0) return;
+                    let nextIdx = -1;
+                    if (e.key === "ArrowDown") {
+                      nextIdx = (idx + 1) % visibleTabs.length;
+                    } else if (e.key === "ArrowUp") {
+                      nextIdx = (idx - 1 + visibleTabs.length) % visibleTabs.length;
+                    } else if (e.key === "Home") {
+                      nextIdx = 0;
+                    } else if (e.key === "End") {
+                      nextIdx = visibleTabs.length - 1;
+                    }
+                    if (nextIdx >= 0) {
+                      e.preventDefault();
+                      const nextId = visibleTabs[nextIdx].id;
+                      setTab(nextId);
+                      const nextEl = document.getElementById("sn-tab-" + nextId);
+                      if (nextEl) nextEl.focus();
+                    }
+                  }}
                 >
                   <span className="sn-settings-nav-icon">{tabIcon(t.id)}</span>
                   <span className="sn-settings-nav-meta">
@@ -956,7 +992,20 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
               ))}
             </div>
           </aside>
-          <div className="panel-body sn-settings-content">
+          <div
+            className="panel-body sn-settings-content"
+            role="tabpanel"
+            aria-labelledby={
+              showAllGroups || SETTINGS_TAB_META[tab as SettingsTab]?.group === settingsGroup
+                ? `sn-tab-${tab}`
+                : undefined
+            }
+            aria-label={
+              showAllGroups || SETTINGS_TAB_META[tab as SettingsTab]?.group === settingsGroup
+                ? undefined
+                : SETTINGS_TAB_META[tab as SettingsTab]?.label ?? tab
+            }
+          >
           {/* ============ 🤖 AI (czytelny układ 4 kroków: 1. Model → 2. Colab GPU → 3. Klucze API → 4. Autonomia) ============ */}
           {tab === "ai" && (() => {
             const readiness = inspectJarvisReadiness();

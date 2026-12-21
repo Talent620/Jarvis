@@ -165,22 +165,19 @@ body.theme-aurora #root { position: relative; z-index: 1; }
   0%   { opacity: 0.35; transform: translateX(-4%); }
   100% { opacity: 0.6; transform: translateX(4%); }
 }
-/* Szkło: panele i karty stają się mrożoną taflą z poświatą krawędzi. */
-body.theme-aurora .panel,
+/* Głębokie tafle kryjące z poświatą krawędzi (zero rozmycia kompozytora GPU). */
 body.theme-aurora .journal-card,
-body.theme-aurora .value-card,
-body.theme-aurora .bubble.assistant {
-  backdrop-filter: blur(14px) saturate(1.2);
-  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+body.theme-aurora .value-card {
+  background: rgba(9, 15, 28, 0.96);
 }
 body.theme-aurora .panel {
-  background: linear-gradient(180deg, rgba(32, 44, 78, 0.74), rgba(16, 24, 46, 0.66));
+  background: linear-gradient(180deg, rgba(22, 33, 62, 0.96), rgba(11, 17, 34, 0.96));
   border-color: rgba(128, 165, 255, 0.28);
   box-shadow: 0 22px 64px rgba(0, 0, 0, 0.5), inset 0 0 0 1px rgba(99, 230, 210, 0.12), inset 0 0 44px rgba(63, 224, 197, 0.08);
 }
 body.theme-aurora .bubble.assistant {
-  background: linear-gradient(180deg, rgba(42, 56, 96, 0.6), rgba(24, 34, 62, 0.5));
-  border: 1px solid rgba(128, 165, 255, 0.22);
+  background: linear-gradient(180deg, rgba(24, 35, 64, 0.95), rgba(13, 20, 38, 0.96));
+  border: 1px solid rgba(128, 165, 255, 0.24);
 }
 body.theme-aurora .bubble.user {
   background: linear-gradient(180deg, rgba(63, 224, 197, 0.16), rgba(63, 150, 224, 0.12));
@@ -191,7 +188,7 @@ body.theme-aurora .orb .core {
   box-shadow: 0 0 52px rgba(63, 224, 197, 0.5), 0 0 96px rgba(139, 123, 255, 0.34);
 }
 body.theme-aurora .icon-btn,
-body.theme-aurora .chip { backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+body.theme-aurora .chip { background: rgba(9, 15, 28, 0.94); }
 
 /* Dodatkowe motywy kolorystyczne */
 body.theme-amber { --cyan: #ffb84d; --cyan-dim: #cc8a1f; --line: rgba(255,184,77,.18); --line-strong: rgba(255,184,77,.4); }
@@ -677,8 +674,7 @@ textarea,
   position: fixed;
   inset: 0;
   z-index: 95;
-  background: rgba(2, 6, 23, 0.42);
-  backdrop-filter: blur(3px);
+  background: rgba(2, 6, 23, 0.64);
 }
 .brain-popover {
   position: fixed;
@@ -1260,8 +1256,7 @@ button:disabled {
 .sheet {
   position: fixed;
   inset: 0;
-  background: rgba(2, 5, 12, 0.72);
-  backdrop-filter: blur(4px);
+  background: rgba(2, 6, 23, 0.78);
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -2252,14 +2247,13 @@ body.theme-editorial .btn-primary { color: #fffdf9; box-shadow: 0 4px 14px rgba(
   left: 14px;
   right: 14px;
   bottom: 84px;
-  background: rgba(2, 8, 16, 0.7);
+  background: rgba(9, 15, 28, 0.96);
   border: 1px solid var(--line-strong);
   border-radius: 12px;
   padding: 12px 14px;
   color: var(--text);
   font-size: 16px;
   line-height: 1.4;
-  backdrop-filter: blur(4px);
 }
 .hud-controls {
   position: absolute;
@@ -3087,8 +3081,7 @@ body.sheet-open .toast.show {
   position: fixed;
   inset: 0;
   z-index: 180;
-  background: rgba(2, 4, 9, 0.95);
-  backdrop-filter: blur(6px);
+  background: rgba(2, 4, 9, 0.97);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -4391,9 +4384,7 @@ html.low-power .orb:not(.speaking):not(.listening):not(.thinking) .halo {
   bottom: 84px;
   z-index: 95;
   width: min(360px, calc(100vw - 24px));
-  background: rgba(9, 15, 28, 0.92);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: rgba(9, 15, 28, 0.96);
   border: 1px solid rgba(108, 231, 255, 0.34);
   border-radius: 16px;
   padding: 12px 13px 10px;
@@ -7722,12 +7713,11 @@ body.theme-editorial .epistemic-badge.tone-warn {
 
 /* 1. Naprawa kontrastu Toast — zawsze wyraźny i czytelny */
 .toast {
-  background: rgba(11, 17, 32, 0.96);
+  background: rgba(9, 15, 28, 0.96);
   color: #f8fafc;
   border: 1px solid rgba(56, 189, 248, 0.38);
   border-left: 3px solid var(--cyan);
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.58);
-  backdrop-filter: blur(8px);
 }
 body.theme-light .toast,
 body.theme-editorial .toast {

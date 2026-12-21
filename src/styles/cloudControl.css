@@ -72,7 +72,7 @@
 .cloud-pair-card h1 { margin: 13px 0 6px; font-size: 23px; }.cloud-pair-card p { color: var(--text-dim, #8fa3bd); font-size: 12px; line-height: 1.6; }.cloud-pair-card code, .cloud-colab-form code { color: #a9e8ff; font-family: var(--font-mono, monospace); font-size: 10px; overflow-wrap: anywhere; }
 .cloud-pair-card form { margin-top: 18px; }.cloud-pair-card .cloud-button { width: 100%; margin-top: 7px; }.cloud-pair-icon { display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid rgba(56,189,248,.38); border-radius: 13px; color: var(--cyan, #38bdf8); background: rgba(56,189,248,.1); }
 .cloud-inline-error { color: #ff9a9a !important; }.cloud-pair-foot { margin-top: 16px !important; font-size: 10px !important; }
-.cloud-form-overlay { position: fixed; z-index: 3000; inset: 0; display: grid; place-items: center; padding: 16px; background: rgba(1,5,12,.76); backdrop-filter: blur(7px); }
+.cloud-form-overlay { position: fixed; z-index: 3000; inset: 0; display: grid; place-items: center; padding: 16px; background: rgba(2, 6, 15, 0.84); }
 .cloud-colab-form { position: relative; width: min(500px, 100%); padding: 24px; border: 1px solid var(--line-strong, rgba(148,178,214,.28)); border-radius: 16px; background: #0c1422; box-shadow: 0 25px 80px rgba(0,0,0,.5); }
 .cloud-colab-form h2 { margin: 0 35px 9px 0; font-size: 19px; }.cloud-colab-form p { color: var(--text-dim, #8fa3bd); font-size: 12px; line-height: 1.55; }.cloud-form-close { position: absolute; top: 12px; right: 12px; }.cloud-colab-form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 @media (max-width: 920px) { .cloud-service-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

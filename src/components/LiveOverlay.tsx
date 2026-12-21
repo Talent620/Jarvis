@@ -69,6 +69,17 @@ import {
   type LiveTurnPacing,
 } from "../lib/liveVoicePro";
 import {
+  DialogueDirector,
+  getActiveDialogueRegister,
+  subscribeDialogueRegister,
+  type DialogueRegister,
+} from "../lib/omni/cinemaDuplex";
+import {
+  getEpistemicSnapshot,
+  subscribeEpistemicState,
+  type EpistemicHudSnapshot,
+} from "../lib/omni/trustEngine";
+import {
   applyQuickModelChoice,
   fetchColabModelCatalog,
   listReadyQuickModels,
@@ -343,17 +354,42 @@ export default function LiveOverlay({
   const [dualCortex, setDualCortex] = useState(() => getDualCortexSnapshot());
   const [costSummary, setCostSummary] = useState(() => getGlobalCostLedgerSummary());
   const [gpuSwitchingBusy, setGpuSwitchingBusy] = useState(false);
+  const [epistemicHud, setEpistemicHud] = useState<EpistemicHudSnapshot>(() => getEpistemicSnapshot());
+  const [dialogueRegister, setDialogueRegister] = useState<DialogueRegister>(() => getActiveDialogueRegister());
+  const dialogueDirectorRef = useRef<DialogueDirector | null>(null);
 
   useEffect(() => {
     const unsubCortex = subscribeDualCortexState(setDualCortex);
     const unsubLedger = subscribeGlobalCostLedger(() => {
       setCostSummary(getGlobalCostLedgerSummary());
     });
+    const unsubEpistemic = subscribeEpistemicState(setEpistemicHud);
+    const unsubRegister = subscribeDialogueRegister(setDialogueRegister);
     return () => {
       unsubCortex();
       unsubLedger();
+      unsubEpistemic();
+      unsubRegister();
     };
   }, []);
+
+  useEffect(() => {
+    // Deterministyczna aktualizacja rejestru Cinema-Duplex na podstawie aktualnej wypowiedzi i pory dnia
+    let latestAssistantText = "";
+    for (let i = transcript.length - 1; i >= 0; i--) {
+      const item = transcript[i];
+      if (item && item.role === "assistant" && item.text.trim()) {
+        latestAssistantText = item.text;
+        break;
+      }
+    }
+    const dir = dialogueDirectorRef.current || (dialogueDirectorRef.current = new DialogueDirector());
+    const directive = dir.selectDirective({
+      userText: caption || latestAssistantText || "",
+      hourLocal: new Date().getHours(),
+    });
+    setDialogueRegister(directive.register);
+  }, [caption, transcript]);
 
   const liveClientRef = useRef<JarvisLiveClient | null>(null);
   const liveRef = useRef<LiveSession | null>(null);
@@ -2732,6 +2768,26 @@ export default function LiveOverlay({
             </div>
           </div>
 
+          {/* Pasek Cinema-Duplex Stage HUD: aktywny rejestr dialogu i status epistemiczny */}
+          <div className="slw-live-duplex-hud" role="status" aria-label="Status silnika Cinema-Duplex">
+            <span className="slw-duplex-chip is-core">CINEMA-DUPLEX 2.0</span>
+            <span className="slw-duplex-chip is-register">
+              {dialogueRegister === "triage" ? "⚡ TRIAGE" : dialogueRegister === "late_night" ? "🌙 NOCNY" : "⚔ SPARRING"}
+            </span>
+            <span
+              className="slw-duplex-chip is-epistemic"
+              title={epistemicHud.detail || `Stan epistemiczny: ${epistemicHud.state}`}
+            >
+              <span
+                aria-hidden="true"
+                className={`jld-epistemic-dot is-${epistemicHud.color === "emerald" ? "emerald" : epistemicHud.color === "crimson" ? "crimson" : "amber"}`}
+              />
+              <span>
+                {epistemicHud.state === "verified" ? "Dowód zweryfikowany" : epistemicHud.state === "falsified" ? "Hipoteza obalona" : "Hipoteza robocza"}
+              </span>
+            </span>
+          </div>
+
           <div className="live-orb-stage">
             {liveAvatar === "living" ? (
               <div style={{ width: "min(94vw, 460px)", margin: "2px auto" }}>
@@ -2882,6 +2938,13 @@ export default function LiveOverlay({
               onClick={() => handleQuickSend("Chcę dodać Ci nową funkcję albo skill. Zapytaj mnie, co dokładnie ma robić.")}
             >
               🛠 Dodaj funkcję
+            </button>
+            <button
+              type="button"
+              className="sn-companion-pill"
+              onClick={() => handleQuickSend("Dokończ myśl, którą przerwałem.")}
+            >
+              ↩ Dokończ myśl
             </button>
             <button
               type="button"

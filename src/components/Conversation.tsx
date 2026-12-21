@@ -317,12 +317,24 @@ export default function Conversation({
     return (
       <div className="convo">
         <div className="empty">
-          {t("empty.greeting", lang)}
-          <br />
-          {!gateLocked && t("empty.prompt", lang)}
+          <div className="slw-hero-stage">
+            <div className="slw-hero-kicker">
+              <span className="sn-msg-core-dot" aria-hidden="true" />
+              <span>JARVIS 7.0 · TRI-HEMISPHERE OS 2.0</span>
+            </div>
+            <h1 className="slw-hero-title">{t("empty.greeting", lang)}</h1>
+            {!gateLocked && <p className="slw-hero-sub">{t("empty.prompt", lang)}</p>}
+            {!gateLocked && (
+              <div className="slw-hero-badges" aria-label="Aktywne podsystemy">
+                <span className="slw-hero-pill"><span aria-hidden="true">🎙</span> Cinema-Duplex</span>
+                <span className="slw-hero-pill"><span aria-hidden="true">🛡</span> Shadow-Proof</span>
+                <span className="slw-hero-pill"><span aria-hidden="true">⚡</span> Pełna autonomia</span>
+              </div>
+            )}
+          </div>
           {/* ⚡ Teraz — jedna najlepsza czynność: co, dlaczego, „Zrób" (otwórz ekran) / „Później" */}
           {action && (
-            <div className="journal-card" style={{ marginTop: 14, padding: "12px 14px", textAlign: "left", borderRadius: 14, border: "1px solid var(--gold)", background: "linear-gradient(135deg, rgba(245,200,90,.08), transparent 70%)" }}>
+            <div className="journal-card slw-hero-card slw-hero-now" style={{ marginTop: 14, padding: "12px 14px", textAlign: "left" }}>
               <div style={{ fontSize: 12, fontWeight: 700, color: "var(--gold)", letterSpacing: 0.5 }}>⚡ TERAZ</div>
               <div style={{ fontSize: 15, fontWeight: 700, marginTop: 3 }}>{action.what}</div>
               <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.45, marginTop: 3 }}>{action.why}</div>
@@ -341,13 +353,13 @@ export default function Conversation({
             </div>
           )}
           {proactive && (
-            <div className="journal-card" style={{ marginTop: 14, padding: "10px 12px", textAlign: "left", borderLeft: "3px solid var(--cyan)" }}>
+            <div className="journal-card slw-hero-card slw-hero-brief" style={{ marginTop: 14, padding: "10px 12px", textAlign: "left" }}>
               <span style={{ fontSize: 13.5, lineHeight: 1.5 }}>🧭 {proactive}</span>
             </div>
           )}
           {/* 🫀 Puls — żywa inteligencja: inny przy każdym otwarciu + poziom rozproszenia + jeden ruch */}
           {(pulse || entropy) && (
-            <div className="journal-card" style={{ marginTop: 12, padding: "12px 14px", textAlign: "left", borderRadius: 14, border: "1px solid var(--line)", background: "linear-gradient(135deg, rgba(108,231,255,.06), transparent 70%)" }}>
+            <div className="journal-card slw-hero-card slw-hero-pulse" style={{ marginTop: 12, padding: "12px 14px", textAlign: "left" }}>
               {pulse && (
                 <button
                   onClick={() => onSuggest(pulse!.text)}

@@ -377,7 +377,7 @@ export default function More({
         type="button"
         className="menu-tile"
         aria-disabled={gate.locked || undefined}
-        style={gate.locked ? { opacity: 0.48 } : undefined}
+        style={gate.locked ? { opacity: 0.78 } : undefined}
         title={gate.locked ? `${it.name} — ${gate.reason}` : it.desc}
         onClick={() => openItem(it)}
       >
@@ -399,7 +399,7 @@ export default function More({
 
   return (
     <div className="sheet" onClick={onClose}>
-      <div {...dialogTrap} className="panel panel-wide" role="dialog" aria-modal="true" aria-label="Centrum" onClick={(e) => e.stopPropagation()}>
+      <div {...dialogTrap} className="panel panel-wide slw-more-panel" role="dialog" aria-modal="true" aria-label="Centrum" onClick={(e) => e.stopPropagation()}>
         <div className="panel-head">
           <div className="grabber" />
           <div className="panel-head-row">
@@ -419,21 +419,10 @@ export default function More({
             return (
               <button
                 type="button"
-                className="journal-card"
+                className="journal-card slw-more-recommend"
                 onClick={() => {
                   requestScreen(a.screen);
                   if (a.screen === "boss" || a.screen === "hud") onClose();
-                }}
-                style={{
-                  display: "block",
-                  width: "100%",
-                  textAlign: "left",
-                  marginBottom: 12,
-                  padding: "11px 14px",
-                  borderRadius: 12,
-                  border: "1px solid var(--border-strong, var(--border))",
-                  background: "var(--surface-2)",
-                  cursor: "pointer",
                 }}
               >
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11, fontWeight: 700, letterSpacing: "0.06em", color: "var(--accent)" }}>
@@ -471,7 +460,7 @@ export default function More({
                       type="button"
                       className="menu-tile menu-tile-goal"
                       aria-disabled={gate.locked || undefined}
-                      style={gate.locked ? { opacity: 0.48 } : undefined}
+                      style={gate.locked ? { opacity: 0.78 } : undefined}
                       title={gate.locked ? `${g.label} — ${gate.reason}` : g.desc}
                       onClick={() => openItem(target)}
                     >
@@ -496,11 +485,42 @@ export default function More({
                 <h3 className="menu-sec" style={{ margin: 0 }}>Wszystkie moduły</h3>
                 <span className="muted num-tab" style={{ fontSize: 11.5 }}>{items.length} modułów</span>
               </div>
-              <div className="menu-filter-bar" role="tablist" aria-label="Filtruj kategorie funkcji">
+              <div
+                className="menu-filter-bar"
+                role="tablist"
+                aria-label="Filtruj kategorie funkcji"
+                onKeyDown={(e) => {
+                  // Nawigacja klawiaturą WAI-ARIA Tabs dla paska filtrów modułów
+                  const filterValues = ["all"].concat(GROUPS.map((g) => g.title));
+                  const tabs = Array.prototype.slice.call(
+                    e.currentTarget.querySelectorAll('button[role="tab"]'),
+                  ) as HTMLButtonElement[];
+                  if (tabs.length === 0) return;
+                  const focusedIdx = tabs.indexOf(document.activeElement as HTMLButtonElement);
+                  const currentIdx = focusedIdx >= 0 ? focusedIdx : Math.max(0, filterValues.indexOf(activeGroup));
+                  let nextIdx = -1;
+                  if (e.key === "ArrowRight") {
+                    nextIdx = (currentIdx + 1) % filterValues.length;
+                  } else if (e.key === "ArrowLeft") {
+                    nextIdx = (currentIdx - 1 + filterValues.length) % filterValues.length;
+                  } else if (e.key === "Home") {
+                    nextIdx = 0;
+                  } else if (e.key === "End") {
+                    nextIdx = filterValues.length - 1;
+                  }
+                  if (nextIdx >= 0) {
+                    e.preventDefault();
+                    setActiveGroup(filterValues[nextIdx]);
+                    const nextBtn = tabs[nextIdx];
+                    if (nextBtn) nextBtn.focus();
+                  }
+                }}
+              >
                 <button
                   type="button"
                   role="tab"
                   aria-selected={activeGroup === "all"}
+                  tabIndex={activeGroup === "all" ? 0 : -1}
                   className={`menu-filter-pill ${activeGroup === "all" ? "on" : ""}`}
                   onClick={() => setActiveGroup("all")}
                 >
@@ -512,6 +532,7 @@ export default function More({
                     type="button"
                     role="tab"
                     aria-selected={activeGroup === g.title}
+                    tabIndex={activeGroup === g.title ? 0 : -1}
                     className={`menu-filter-pill ${activeGroup === g.title ? "on" : ""}`}
                     onClick={() => setActiveGroup(g.title)}
                   >
