@@ -190,15 +190,25 @@ async function streamOllamaChat({
   onDelta,
   timeoutBudgetMs = 20000,
   stallTimeoutMs = 9000,
+  connectTimeoutMs = 1500,
 }) {
   const base = String(endpoint || "http://127.0.0.1:11434").replace(/\/+$/, "");
   const watchdog = createStreamWatchdog(signal, timeoutBudgetMs, stallTimeoutMs);
+  let connectTimer = null;
   let reader = null;
   let lineBuf = "";
   let fullText = "";
   let evalCount = 0;
 
   try {
+    if (connectTimeoutMs > 0) {
+      connectTimer = setTimeout(() => {
+        if (!reader && !watchdog.signal.aborted) {
+          watchdog.abort(`Ollama connect timeout (${connectTimeoutMs}ms)`);
+        }
+      }, connectTimeoutMs);
+      connectTimer.unref?.();
+    }
     const res = await fetch(`${base}/api/chat`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -207,11 +217,15 @@ async function streamOllamaChat({
         messages,
         stream: true,
         think: Boolean(think),
-        keep_alive: "30m",
+        keep_alive: "15m",
         options,
       }),
       signal: watchdog.signal,
     });
+    if (connectTimer) {
+      clearTimeout(connectTimer);
+      connectTimer = null;
+    }
 
     if (!res.ok || !res.body) {
       const errText = await res.text().catch(() => "");
@@ -255,6 +269,7 @@ async function streamOllamaChat({
       lineBuf = "";
     }
   } finally {
+    if (connectTimer) clearTimeout(connectTimer);
     watchdog.dispose();
     if (reader) {
       try { await reader.cancel(); } catch { /* ignore */ }
@@ -600,9 +615,13 @@ export async function streamVoiceLlm({
       const nvEnv = allowCloudFallback
         ? String(process.env.NVIDIA_API_KEYS || process.env.NVIDIA_API_KEY || "").split(/[\n,;]+/)[0]?.trim()
         : "";
+      const geminiEnv = allowCloudFallback ? String(process.env.GEMINI_API_KEY || "").split(/[\n,;]+/)[0]?.trim() : "";
+      const cerebrasEnv = allowCloudFallback ? String(process.env.CEREBRAS_API_KEY || "").split(/[\n,;]+/)[0]?.trim() : "";
       const cohereEnv = allowCloudFallback ? String(process.env.COHERE_API_KEY || "").split(/[\n,;]+/)[0]?.trim() : "";
       const groqEnv = allowCloudFallback ? String(process.env.GROQ_API_KEY || "").split(/[\n,;]+/)[0]?.trim() : "";
       const orEnv = allowCloudFallback ? String(process.env.OPENROUTER_API_KEY || "").split(/[\n,;]+/)[0]?.trim() : "";
+      const primaryOllamaUnreachable =
+        profile.provider === "ollama" && /connect timeout|ECONNREFUSED|fetch failed/i.test(fallbackReason);
       if (nvEnv && profile.provider !== "nvidia") {
         fallbackCandidates.push({
           ...profile,
@@ -611,6 +630,26 @@ export async function streamVoiceLlm({
           model: "qwen/qwen4-35b-a3b",
           apiKey: nvEnv,
           connectTimeoutMs: 3000,
+        });
+      }
+      if (geminiEnv && profile.provider !== "gemini") {
+        fallbackCandidates.push({
+          ...profile,
+          provider: "gemini",
+          endpoint: "https://generativelanguage.googleapis.com/v1beta/openai",
+          model: "gemini-2.5-flash",
+          apiKey: geminiEnv,
+          connectTimeoutMs: 3000,
+        });
+      }
+      if (cerebrasEnv && profile.provider !== "cerebras") {
+        fallbackCandidates.push({
+          ...profile,
+          provider: "cerebras",
+          endpoint: "https://api.cerebras.ai/v1",
+          model: "qwen-3.8-27b",
+          apiKey: cerebrasEnv,
+          connectTimeoutMs: 2500,
         });
       }
       if (cohereEnv && profile.provider !== "cohere") {
@@ -643,13 +682,15 @@ export async function streamVoiceLlm({
           connectTimeoutMs: 3000,
         });
       }
-      fallbackCandidates.push({
-        ...profile,
-        provider: profile.fallback_provider || "ollama",
-        endpoint: localFallbackUrl,
-        model: profile.fallback_model || "qwen3:4b-instruct-2507-q4_K_M",
-        connectTimeoutMs: 1500,
-      });
+      if (!primaryOllamaUnreachable) {
+        fallbackCandidates.push({
+          ...profile,
+          provider: profile.fallback_provider || "ollama",
+          endpoint: localFallbackUrl,
+          model: profile.fallback_model || "qwen3:4b-instruct-2507-q4_K_M",
+          connectTimeoutMs: 1500,
+        });
+      }
 
       let recovered = false;
       let lastFallbackErr = null;

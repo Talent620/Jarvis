@@ -82,7 +82,8 @@
       "from": "config",
       "to": "config",
       "filter": [
-        "voice_profiles.json"
+        "voice_profiles.json",
+        "jarvis.default.config.json"
       ]
     },
     {

@@ -1,0 +1,197 @@
+{
+  "schema_version": "2.0.0",
+  "profile_name": "JARVIS-TRI-HEMISPHERE-OS-2.0",
+  "mode": "local_first_zero_cost_evidence_driven",
+  "hardware_profile": {
+    "target_gpu": "GTX_1050_TI_4GB",
+    "max_concurrent_gpu_models": 1,
+    "pin_to_cpu": ["silero_vad", "piper_tts", "faster_whisper_fallback", "sqlite_fts5"],
+    "embedding_policy": "cpu_or_on_demand_short_keep_alive"
+  },
+  "privacy": {
+    "redact_secrets_before_cloud": true,
+    "block_patterns": ["sk-", "AIza", "ghp_", "nvapi-", "csk-", "xai-", "mstrl_", ".env", "BEGIN PRIVATE KEY", "Bearer "],
+    "local_only_tags": ["private", "credentials", "financial", "medical"],
+    "critic_receives_task_contract_only": true
+  },
+  "providers": {
+    "ollama": {
+      "models": {
+        "reflex_primary": { "id": "qwen3:4b", "disable_thinking": true, "num_ctx": 2048, "keep_alive": "15m", "speed_rank": 1, "quality_rank": 4, "reasoning_rank": 4 },
+        "reflex_light": { "id": "qwen3.5:2b", "disable_thinking": true, "num_ctx": 2048, "keep_alive": "15m", "speed_rank": 1, "quality_rank": 5, "reasoning_rank": 5 },
+        "polish_offline": { "id": "hf.co/oskarraszkiewicz/Bielik-4.5B-v3.0-Instruct-Q4_K_M-GGUF:Q4_K_M", "num_ctx": 2048, "speed_rank": 2, "quality_rank": 4, "reasoning_rank": 4 },
+        "embed_local": { "id": "qwen3-embedding:0.6b", "role": "embeddings", "keep_alive": "2m" }
+      },
+      "limits": { "api_cap": false, "hardware_guarded": true }
+    },
+    "google_ai_studio": {
+      "models": {
+        "brain_primary": { "id": "gemini-4-hydrogen", "speed_rank": 2, "quality_rank": 1, "reasoning_rank": 1, "voice_allowed": true },
+        "fast_default": { "id": "gemini-3.8-flash", "speed_rank": 1, "quality_rank": 2, "reasoning_rank": 2, "voice_allowed": true },
+        "fast_lite": { "id": "gemini-3.1-flash-lite", "speed_rank": 1, "quality_rank": 3, "reasoning_rank": 3, "voice_allowed": true }
+      },
+      "limits": { "source": "read_project_limits_dynamically", "track_headers": true }
+    },
+    "nvidia_nim": {
+      "models": {
+        "nv_fast": { "id": "nvidia/nemotron-3.5-lightning-30b-a3b", "speed_rank": 1, "quality_rank": 2, "reasoning_rank": 2, "voice_allowed": true },
+        "nv_tools": { "id": "qwen/qwen4-35b-a3b", "speed_rank": 2, "quality_rank": 2, "reasoning_rank": 2, "voice_allowed": true },
+        "nv_vision": { "id": "nvidia/nemotron-3.5-super-vl-120b-a12b", "speed_rank": 3, "quality_rank": 1, "reasoning_rank": 1, "voice_allowed": false },
+        "nv_ultra": { "id": "nvidia/nemotron-3-ultra-550b-a55b", "speed_rank": 4, "quality_rank": 1, "reasoning_rank": 1, "voice_allowed": false }
+      },
+      "limits": { "source": "read_project_limits_dynamically", "track_headers": true }
+    },
+    "cerebras_fast": {
+      "models": {
+        "cb_fast": { "id": "qwen-3.8-27b", "speed_rank": 1, "quality_rank": 2, "reasoning_rank": 2, "voice_allowed": true },
+        "cb_light": { "id": "inkling-2-small", "speed_rank": 1, "quality_rank": 3, "reasoning_rank": 3, "voice_allowed": true }
+      },
+      "limits": { "source": "read_project_limits_dynamically", "track_headers": true }
+    },
+    "cohere_command": {
+      "models": {
+        "co_primary": { "id": "command-a-03-2025", "speed_rank": 2, "quality_rank": 2, "reasoning_rank": 2, "voice_allowed": true }
+      },
+      "limits": { "source": "read_project_limits_dynamically", "track_headers": true }
+    },
+    "groq": {
+      "models": {
+        "critic_primary": { "id": "openai/gpt-oss-120b", "speed_rank": 1, "quality_rank": 1, "reasoning_rank": 1, "voice_allowed": true },
+        "critic_fast": { "id": "qwen/qwen3.8-27b", "speed_rank": 1, "quality_rank": 2, "reasoning_rank": 2, "voice_allowed": true },
+        "backup_small": { "id": "openai/gpt-oss-20b", "speed_rank": 1, "quality_rank": 3, "reasoning_rank": 3, "voice_allowed": true }
+      },
+      "limits": { "rpm": 10, "rpd": 100, "tpm": 8000, "tpd": 200000, "min_reserve_pct": 15 },
+      "allow_default_fast_voice": false,
+      "allow_background_jobs": false
+    },
+    "cloudflare_workers_ai": {
+      "models": {
+        "cf_fast_gemma": { "id": "@cf/google/gemma-4-26b-a4b-it", "speed_rank": 2, "quality_rank": 2, "reasoning_rank": 2, "voice_allowed": true },
+        "cf_qwen": { "id": "@cf/qwen/qwen3.8-27b", "speed_rank": 2, "quality_rank": 2, "reasoning_rank": 2, "voice_allowed": true },
+        "cf_gpt_oss": { "id": "@cf/openai/gpt-oss-120b", "speed_rank": 3, "quality_rank": 2, "reasoning_rank": 1, "voice_allowed": false }
+      },
+      "limits": { "daily_neuron_allocation": 10000, "app_safe_budget": 9000 }
+    },
+    "openrouter_free": {
+      "models": {
+        "council_nemotron": { "id": "nvidia/nemotron-3-ultra-550b-a55b:free", "speed_rank": 4, "quality_rank": 1, "reasoning_rank": 1, "voice_allowed": false },
+        "council_gemma": { "id": "google/gemma-4-31b-it:free", "speed_rank": 3, "quality_rank": 2, "reasoning_rank": 2, "voice_allowed": false },
+        "async_glm": { "id": "z-ai/glm-5.3:free", "reported_median_latency_s": 28.7, "speed_rank": 5, "quality_rank": 1, "reasoning_rank": 1, "voice_allowed": false }
+      },
+      "limits": { "rpm": 20, "rpd": 50, "app_safe_daily_cap": 45, "allow_background_jobs": false }
+    },
+    "colab_burst_gpu": {
+      "enabled": true,
+      "auto_detect_tunnel": true,
+      "models": ["SpeakLeash/bielik-11b-v3.0-instruct:Q4_K_M", "gemma4:12b", "qwen3-coder:30b"],
+      "allowed_tasks": ["nightly_memory_sleep", "deep_repo_audit", "xtts_voice_session"]
+    }
+  },
+  "provider_health_monitor": {
+    "enabled": true,
+    "check_interval_min": 20,
+    "evict_on_consecutive_errors": 3,
+    "cooldown_min_after_429": 15,
+    "max_ttft_ms_for_voice": 2500,
+    "auto_disable_retired_ids": true
+  },
+  "routing_2_0": {
+    "mode": "parallel_rule_gate_not_sequential_llm",
+    "REFLEX": ["deterministic_rules", "ollama:reflex_primary", "ollama:reflex_light"],
+    "FAST_VOICE": [
+      "google_ai_studio:fast_default",
+      "nvidia_nim:nv_fast",
+      "cerebras_fast:cb_fast",
+      "cloudflare_workers_ai:cf_fast_gemma",
+      "google_ai_studio:fast_lite",
+      "cohere_command:co_primary",
+      "ollama:reflex_primary"
+    ],
+    "PRIORITY_VOICE": [
+      "groq:critic_fast",
+      "groq:critic_primary",
+      "nvidia_nim:nv_fast",
+      "google_ai_studio:fast_default",
+      "cloudflare_workers_ai:cf_fast_gemma"
+    ],
+    "DEEP_TOURNAMENT": {
+      "architect": "google_ai_studio:brain_primary",
+      "critic": "groq:critic_primary",
+      "evidence_judge": "shadow_proof",
+      "tie_breaker_optional": ["openrouter_free:council_nemotron", "openrouter_free:council_gemma", "nvidia_nim:nv_ultra"],
+      "ground_truth_wins": true
+    },
+    "ASYNC_DEEP": ["openrouter_free:async_glm", "openrouter_free:council_nemotron", "nvidia_nim:nv_ultra", "colab_burst_gpu"],
+    "OFFLINE": ["ollama:reflex_primary", "ollama:polish_offline", "ollama:reflex_light", "deterministic_tools"]
+  },
+  "trust_engine_and_shadow_proof": {
+    "enabled": true,
+    "negative_knowledge_db": "sqlite:///.jarvis-live/jarvis_neg_knowledge.sqlite",
+    "same_hypothesis_max_attempts": 2,
+    "require_new_hypothesis_after": 2,
+    "max_parallel_probes": 2,
+    "probe_modes": ["read_only", "git_worktree", "dry_run"],
+    "epistemic_states": {
+      "verified": "emerald",
+      "falsified": "crimson",
+      "unverified": "amber"
+    }
+  },
+  "cinema_duplex_voice": {
+    "language": "pl-PL",
+    "prefetch_policy": {
+      "enabled": true,
+      "read_only_only": true,
+      "allowlist": ["sqlite_fts5", "negative_knowledge_lookup", "git_status", "port_probe_readonly", "process_list"],
+      "denylist": ["shell_write", "file_delete", "git_checkout", "service_restart", "package_install"]
+    },
+    "semantic_eot": {
+      "vad_engine": "silero_vad",
+      "short_command_ms": 400,
+      "complete_clause_ms": 750,
+      "incomplete_trailing_token_ms": 1700,
+      "backchannel_tokens_pl": ["mhm", "yhym", "yhm", "aha", "ok", "okej", "jasne", "dobra", "no", "ta", "dokładnie", "rozumiem"],
+      "hard_barge_in_tokens_pl": ["stop", "czekaj", "stój", "przerwij", "nie", "cofnij", "chwila", "moment", "cisza", "zatrzymaj"]
+    },
+    "audio_arbiter": {
+      "enabled": true,
+      "single_speaker_controller": true,
+      "single_voice_per_turn": true,
+      "use_earcons_instead_of_fake_fillers": true,
+      "earcon_events": ["listening_ack", "shadow_probe_running", "conflict_detected", "verified_ready"],
+      "barge_in_cut_target_ms": 150,
+      "allow_mid_speech_pivot": true,
+      "spoken_only_commit_to_memory": true
+    },
+    "stt": {
+      "primary": "groq:whisper-large-v3-turbo",
+      "offline_fallback": "faster-whisper:small-int8-cpu",
+      "daily_budget_sec": 6000
+    },
+    "tts": {
+      "primary_online": "edge-tts:pl-PL-MarekNeural",
+      "primary_is_network_service": true,
+      "rate": "+5%",
+      "offline_primary": "piper:pl_PL-darkman-medium",
+      "offline_alternate": "piper:pl_PL-mc_speech-medium",
+      "optional_gpu_voice": "xtts-v2",
+      "chunk_by": "clause_or_sentence",
+      "phonetic_normalizer": true,
+      "speak_code_or_paths": false
+    },
+    "dialogue_director": {
+      "registers": {
+        "triage": { "max_sentences": 2, "wit_budget": 0.0, "interrupt_gate": 0.85, "closing_question": "rare" },
+        "sparring": { "max_sentences": 3, "wit_budget": 0.15, "interrupt_gate": 0.55, "closing_question": "one_sharp_contrast" },
+        "late_night": { "max_sentences": 3, "wit_budget": 0.25, "interrupt_gate": 0.9, "rate": "-4%", "closing_question": "optional" }
+      },
+      "banned_openers": ["Świetne pytanie", "Chętnie pomogę", "Rozumiem", "Oczywiście, już sprawdzam", "Tak jest, sir"],
+      "callback_engine": {
+        "enabled": true,
+        "engine": "sqlite_fts5_plus_cached_embeddings",
+        "min_similarity_score": 0.78,
+        "cooldown_turns": 6
+      }
+    }
+  }
+}

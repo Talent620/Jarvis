@@ -1202,3 +1202,29 @@ export class ProgressiveSpeechPipeline {
     }
   }
 }
+
+export {
+  CINEMA_DUPLEX_CONFIG,
+  SemanticEotAnalyzer,
+  computeSemanticEotSilenceMs,
+  classifyBargeInIntent,
+  normalizePolishCinemaSpeech,
+  polishNumberWord,
+  playCinemaEarcon,
+  getLastCinemaEarcon,
+  clearLastCinemaEarcon,
+  AudioArbiter,
+  resolveTurnVoice,
+  isResumeCutThoughtRequest,
+  InterimPrefetchGate,
+  canRunInterimPrefetch,
+  evaluatePreEmptiveDejaVu,
+  DialogueDirector,
+  polishCinemaPostProcess,
+  getActiveDialogueRegister,
+  setActiveDialogueRegister,
+  subscribeDialogueRegister,
+  CallbackEngine,
+  computeTrigramEmbedding,
+  cosineSimilarity,
+} from "./omni/cinemaDuplex";

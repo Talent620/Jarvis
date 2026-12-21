@@ -27,6 +27,7 @@ import { createVoiceToolBridge } from "./tools.mjs";
 import { createTtsEngine } from "./tts.mjs";
 import { StreamingVad } from "./vad.mjs";
 import { createDualCortexEngine } from "./dual-cortex/index.mjs";
+import { createTriHemisphereTrustDb } from "./tri-hemisphere-sqlite.mjs";
 
 const requireFromHere = createRequire(import.meta.url);
 let defaultColabAuto = null;
@@ -48,6 +49,20 @@ const MAX_WS_CLIENTS = Math.max(4, Number(process.env.JARVIS_LIVE_MAX_CLIENTS ||
 const ALLOWED_CLIENTS = new Set(["jarvis-ui", "cli", "electron"]);
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const CAPACITOR_PROTOCOLS = new Set(["capacitor:", "ionic:", "app:"]);
+
+const BACKCHANNEL_ONLY_RE = /^(?:(?:mhm+|yhym+|yhm+|aha+|ok|okej|jasne|dobra|no|ta|dokładnie|rozumiem)[\s,.!?]*)+$/i;
+const RESUME_CUT_THOUGHT_RE = /\b(?:dokończ\s+myśl|dokoncz\s+mysl|wróć\s+do\s+tego\s+co\s+przerwałem|wroc\s+do\s+tego\s+co\s+przerwalem|co\s+jeszcze\s+chciałeś\s+powiedzieć|co\s+chciałeś\s+dodać|dokończ\s+tę\s+opcję|dokończ\s+drugą\s+opcję|mów\s+dalej\s+o\s+tym)\b/i;
+
+function computeCutOffUnheard(fullText, spokenPrefix) {
+  const full = String(fullText || "").trim();
+  const spoken = String(spokenPrefix || "").trim();
+  if (!full) return "";
+  if (!spoken) return full;
+  if (full.startsWith(spoken)) return full.slice(spoken.length).trim();
+  const idx = full.indexOf(spoken);
+  if (idx >= 0) return full.slice(idx + spoken.length).trim();
+  return "";
+}
 
 const VOICE_CONFIRM_YES_RE = /^(?:tak|potwierdzam|potwierd[zź]|akcept(?:uj[eę]?)?|zaakceptuj|zatwierd[zź](?:am)?|zgoda|wykonaj|zezw[oó]l|zr[oó]b to|tak,?\s*(?:potwierdzam|akceptuj[eę]?|wykonaj|usu[ńn]|zgoda|zr[oó]b to)|jasne,?\s*(?:usu[ńn]|wykonaj|akceptuj))[!?. ]*$/i;
 const VOICE_CONFIRM_NO_RE = /^(?:nie|anuluj|stop|stój|odrzucam|nie\s+usuwaj|zatrzymaj|rezygnuję|nie,?\s*(?:anuluj|stop|dziękuję|usuwaj|wykonuj|rezygnuję)|anuluj\s+to)[!?. ]*$/i;
@@ -594,6 +609,9 @@ export function createLiveVoiceServer(opts = {}) {
   }
 
   const memoryStore = createLiveMemoryStore({ dbPath, chromaUrl: opts.chromaUrl || process.env.CHROMA_URL });
+  const trustDb = createTriHemisphereTrustDb(
+    opts.trustDbPath || path.join(path.dirname(dbPath || path.join(repoRoot, ".jarvis-live", "memory.sqlite")), "jarvis_neg_knowledge.sqlite"),
+  );
   const asrEngine = createAsrEngine(profilesConfig.asr, { customTranscribe: opts.customTranscribe });
   const ttsEngine = createTtsEngine(profilesConfig.tts, { customSynthesize: opts.customSynthesize });
   const toolBridge = createVoiceToolBridge({ repoRoot, memoryStore, forgeUrl: opts.forgeUrl || "http://127.0.0.1:3220" });
@@ -1457,6 +1475,65 @@ export function createLiveVoiceServer(opts = {}) {
         });
       }
 
+      if (req.method === "GET" && pathname === "/api/tri-hemisphere/status") {
+        return replyJson(req, res, 200, {
+          ok: true,
+          schemaVersion: "2.0.0",
+          trust: trustDb.getTrustStats(),
+        });
+      }
+
+      if (req.method === "GET" && pathname === "/api/tri-hemisphere/negative-knowledge") {
+        const q = String(urlObj.searchParams.get("q") || "").trim();
+        const envFp = String(urlObj.searchParams.get("env") || "").trim() || undefined;
+        return replyJson(req, res, 200, {
+          ok: true,
+          entries: trustDb.lookupNegativeKnowledge(q, envFp),
+        });
+      }
+
+      if (req.method === "POST" && pathname === "/api/tri-hemisphere/negative-knowledge") {
+        const body = await readJsonBody(req);
+        if (body.checkOnly) {
+          const check = trustDb.evaluateHypothesisAttempt({
+            envFingerprint: String(body.envFingerprint || "default"),
+            hypothesis: String(body.hypothesis || ""),
+            justificationForNewHypothesis: body.justificationForNewHypothesis ? String(body.justificationForNewHypothesis) : "",
+          });
+          return replyJson(req, res, 200, { ok: true, ...check });
+        }
+        const saved = trustDb.recordNegativeKnowledge({
+          envFingerprint: String(body.envFingerprint || "default"),
+          hypothesis: String(body.hypothesis || ""),
+          action: String(body.action || ""),
+          evidence: String(body.evidence || ""),
+          revalidationCondition: String(body.revalidationCondition || ""),
+        });
+        return replyJson(req, res, 200, { ok: true, entry: saved });
+      }
+
+      if (req.method === "GET" && pathname === "/api/tri-hemisphere/contracts") {
+        return replyJson(req, res, 200, {
+          ok: true,
+          contracts: trustDb.listTaskContracts(25),
+        });
+      }
+
+      if (req.method === "POST" && pathname === "/api/tri-hemisphere/contracts") {
+        const body = await readJsonBody(req);
+        const contract = trustDb.saveTaskContract({
+          goal: String(body.goal || ""),
+          constraints: Array.isArray(body.constraints) ? body.constraints : [],
+          passCriteria: Array.isArray(body.passCriteria) ? body.passCriteria : [],
+          planOrDiff: String(body.planOrDiff || ""),
+          logs: String(body.logs || ""),
+          negKnowledgeHits: Array.isArray(body.negKnowledgeHits) ? body.negKnowledgeHits : [],
+          verdict: String(body.verdict || ""),
+          epistemicState: String(body.epistemicState || "unverified"),
+        });
+        return replyJson(req, res, 200, { ok: true, contract });
+      }
+
       if (req.method === "GET" && pathname === "/api/cortex/state") {
         const refresh = urlObj.searchParams.get("refresh") === "1";
         const state = refresh ? await dualCortex.refreshSnapshot({ includeHeavy: false }) : dualCortex.getSnapshot();
@@ -1636,6 +1713,9 @@ export function createLiveVoiceServer(opts = {}) {
     let asrSeq = 0;
     let activeAbort = null;
     let activeSpokenSentences = [];
+    let activeInFlightSentence = "";
+    let activeGeneratedText = "";
+    let lastCutOffContinuation = "";
     let activeTurnMeta = null;
     let pendingHintText = null;
     let pendingImage = null;
@@ -1688,11 +1768,19 @@ export function createLiveVoiceServer(opts = {}) {
         activeAbort = null;
       }
 
-      const spokenPrefix = activeSpokenSentences.join(" ").trim();
+      const spokenPrefix =
+        activeSpokenSentences.join(" ").trim() ||
+        (hadActive && activeInFlightSentence ? activeInFlightSentence.trim() : "");
+      const cutOffUnheard = hadActive ? computeCutOffUnheard(activeGeneratedText, spokenPrefix) : "";
+      if (hadActive && cutOffUnheard) {
+        lastCutOffContinuation = cutOffUnheard;
+      }
       if (hadActive && spokenPrefix) {
         memoryStore.saveTurn(sessionId, {
           role: "assistant",
-          content: `${spokenPrefix} [przerwano przez użytkownika]`,
+          content: cutOffUnheard
+            ? `[SPOKEN] ${spokenPrefix}\n[CUT_OFF_UNHEARD] ${cutOffUnheard}`
+            : `${spokenPrefix} [przerwano przez użytkownika]`,
           spokenText: spokenPrefix,
           interrupted: true,
           mode: activeTurnMeta?.mode || "FAST",
@@ -1701,6 +1789,8 @@ export function createLiveVoiceServer(opts = {}) {
         });
       }
       activeSpokenSentences = [];
+      activeInFlightSentence = "";
+      activeGeneratedText = "";
       activeTurnMeta = null;
 
       const stopLatencyMs = Number((performance.now() - t0).toFixed(2));
@@ -1711,6 +1801,7 @@ export function createLiveVoiceServer(opts = {}) {
         cancelledTurnId,
         newTurnId: activeTurnId,
         spokenPrefix,
+        cutOffUnheard,
         stopLatencyMs,
       });
     };
@@ -1719,6 +1810,12 @@ export function createLiveVoiceServer(opts = {}) {
     const processUtterance = async (userText, { asrMs = 0, vadMs = 0, asrEngineName = "text", modeOverride = null } = {}) => {
       const cleanText = String(userText || "").trim();
       if (!cleanText) return;
+
+      // CINEMA-DUPLEX: polskie przytaknięcie („mhm”, „ok”, „jasne”) NIE przerywa mówienia
+      if ((activeAbort || assistantSpeaking || clientPlaybackActive) && BACKCHANNEL_ONLY_RE.test(cleanText)) {
+        sendEvent({ type: "backchannel_ack", text: cleanText, turnId: activeTurnId });
+        return;
+      }
 
       // Jeśli trwała poprzednia tura, natychmiast ją przerwij (pełny full-duplex)
       if (activeAbort || assistantSpeaking) {
@@ -1732,8 +1829,24 @@ export function createLiveVoiceServer(opts = {}) {
       const abortCtrl = new AbortController();
       activeAbort = abortCtrl;
       activeSpokenSentences = [];
+      activeInFlightSentence = "";
+      activeGeneratedText = "";
 
       sendEvent({ type: "asr_final", turnId, text: cleanText, asrMs, engine: asrEngineName });
+
+      // CINEMA-DUPLEX (Resume-Cut-Thought): jednorazowe dokończenie wcześniej uciętej myśli
+      if (lastCutOffContinuation && RESUME_CUT_THOUGHT_RE.test(cleanText)) {
+        const resumeText = lastCutOffContinuation;
+        lastCutOffContinuation = "";
+        await speakDirectReply(turnId, resumeText, abortCtrl.signal, {
+          mode: "FAST",
+          model: "resume_cut_thought",
+          turnStart,
+          vadMs,
+          asrMs,
+        });
+        return;
+      }
 
       // 1) Sprawdź, czy użytkownik odpowiada na oczekujące potwierdzenie niebezpiecznej akcji
       const pendingCfm = toolBridge.getPendingForSession(sessionId);
@@ -1955,6 +2068,7 @@ export function createLiveVoiceServer(opts = {}) {
         ttsChain = ttsChain
           .then(async () => {
             if (abortCtrl.signal.aborted || turnId !== activeTurnId) return;
+            activeInFlightSentence = sentence;
             ensureTtsStarted();
             directMode = true;
             while (preBuffered.length > 0) {
@@ -1967,6 +2081,7 @@ export function createLiveVoiceServer(opts = {}) {
             if (!tRes?.aborted && !abortCtrl.signal.aborted && turnId === activeTurnId) {
               activeSpokenSentences.push(sentence);
             }
+            if (activeInFlightSentence === sentence) activeInFlightSentence = "";
           })
           .catch((err) => {
             if (!abortCtrl.signal.aborted && turnId === activeTurnId) {
@@ -1989,10 +2104,20 @@ export function createLiveVoiceServer(opts = {}) {
         localFallbackUrl: ollamaUrl,
         onToken: (delta, full) => {
           if (turnId === activeTurnId && !abortCtrl.signal.aborted) {
+            if (typeof full === "string" && full.length > activeGeneratedText.length) {
+              activeGeneratedText = full;
+            }
             sendEvent({ type: "llm_token", turnId, delta, full });
           }
         },
-        onSentence: (sentence, idx) => enqueueSentenceTts(sentence, idx),
+        onSentence: (sentence, idx) => {
+          if (turnId === activeTurnId && !abortCtrl.signal.aborted && sentence) {
+            if (activeGeneratedText.indexOf(sentence) < 0) {
+              activeGeneratedText = activeGeneratedText ? `${activeGeneratedText} ${sentence}` : sentence;
+            }
+          }
+          return enqueueSentenceTts(sentence, idx);
+        },
       });
 
       await ttsChain;
@@ -2052,6 +2177,8 @@ export function createLiveVoiceServer(opts = {}) {
     const speakDirectReply = async (turnId, text, signal, meta) => {
       const clean = cleanForSpokenPolish(text);
       activeSpokenSentences = [];
+      activeInFlightSentence = clean;
+      activeGeneratedText = clean;
       sendEvent({ type: "llm_token", turnId, delta: clean, full: clean });
       sendEvent({ type: "llm_sentence", turnId, index: 0, text: clean });
       assistantSpeaking = true;
@@ -2109,6 +2236,7 @@ export function createLiveVoiceServer(opts = {}) {
       } finally {
         if (turnId === activeTurnId) {
           assistantSpeaking = false;
+          activeInFlightSentence = "";
           if (activeAbort?.signal === signal) activeAbort = null;
         }
       }

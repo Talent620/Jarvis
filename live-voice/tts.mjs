@@ -583,7 +583,8 @@ export function createTtsEngine(ttsConfig = {}, runtimeOpts = {}) {
   const piperModelDir = process.env.PIPER_MODEL_DIR || path.join(process.env.HOME || "", ".local", "share", "piper");
   const piperVoiceName = ttsConfig.piper_voice || "pl_PL-darkman-medium";
   const piperModelPath = path.join(piperModelDir, `${piperVoiceName}.onnx`);
-  const piperReady = hasPiperBin && fs.existsSync(piperModelPath);
+  const isVitestAuto = Boolean(process.env.VITEST) && ttsConfig.allowExternalPiperInTests !== true;
+  const piperReady = !isVitestAuto && hasPiperBin && fs.existsSync(piperModelPath);
 
   async function synthesizeSentenceStream(
     text,

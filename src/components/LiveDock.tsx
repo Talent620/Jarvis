@@ -12,6 +12,8 @@ import {
   type LivePhase,
 } from "../lib/conversationSession";
 import { subscribeDuplexBargeIn } from "../lib/desktopWakeWord";
+import { getActiveDialogueRegister, subscribeDialogueRegister, type DialogueRegister } from "../lib/omni/cinemaDuplex";
+import { getEpistemicSnapshot, subscribeEpistemicState, type EpistemicHudSnapshot } from "../lib/omni/trustEngine";
 import { getLevel, subscribeLevel } from "../lib/audioLevel";
 import { desktop, isDesktop, type AudioDevicesReport } from "../lib/desktop";
 import { toast } from "../lib/toast";
@@ -33,6 +35,17 @@ export default function LiveDock() {
   const [showAudioMenu, setShowAudioMenu] = useState(false);
   const [audioDevices, setAudioDevices] = useState<AudioDevicesReport | null>(null);
   const [audioBusy, setAudioBusy] = useState(false);
+  const [dialogueReg, setDialogueReg] = useState<DialogueRegister>(() => getActiveDialogueRegister());
+  const [epistemic, setEpistemic] = useState<EpistemicHudSnapshot>(() => getEpistemicSnapshot());
+
+  useEffect(() => {
+    const unsubReg = subscribeDialogueRegister((r) => setDialogueReg(r));
+    const unsubEp = subscribeEpistemicState((s) => setEpistemic(s));
+    return () => {
+      unsubReg();
+      unsubEp();
+    };
+  }, []);
 
   const meterFillRef = useRef<HTMLDivElement | null>(null);
   const levelRef = useRef<number>(getLevel());
@@ -216,6 +229,31 @@ export default function LiveDock() {
           {phaseText(session.phase, speechActive)}
         </span>
         {session.mode === "hybrid" && <span className="jld-mode-tag">Hybryda</span>}
+        <span
+          className="jld-mode-tag"
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 5,
+            fontSize: 10,
+            letterSpacing: "0.04em",
+            opacity: 0.92,
+          }}
+          title={epistemic.detail ? `Stan epistemiczny: ${epistemic.state} — ${epistemic.detail}` : `Rejestr dialogu: ${dialogueReg} | Stan: ${epistemic.state}`}
+        >
+          <span
+            aria-hidden="true"
+            style={{
+              width: 7,
+              height: 7,
+              borderRadius: "50%",
+              backgroundColor:
+                epistemic.color === "emerald" ? "#10b981" : epistemic.color === "crimson" ? "#ef4444" : "#f59e0b",
+              display: "inline-block",
+            }}
+          />
+          {dialogueReg === "triage" ? "⚡ TRIAGE" : dialogueReg === "late_night" ? "🌙 NOCNY" : "⚔ SPARRING"}
+        </span>
       </div>
 
       <div className="jld-meta" title={subText}>
