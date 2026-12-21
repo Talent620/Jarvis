@@ -3,27 +3,27 @@
    ========================================================================== */
 
 :root {
-  /* Powierzchnie i tła */
-  --oss-bg-0: #060a12;
-  --oss-bg-1: #0b1120;
-  --oss-bg-2: #111827;
-  --oss-bg-3: #1a2336;
-  --oss-surface: #0f172a;
-  --oss-surface-raised: #172136;
+  /* Powierzchnie i tła — Sovereign Matrix Desktop */
+  --oss-bg-0: #050a09;
+  --oss-bg-1: #0b1411;
+  --oss-bg-2: #111c17;
+  --oss-bg-3: #16241e;
+  --oss-surface: #0b1411;
+  --oss-surface-raised: #111c17;
 
   /* Linie i tekst */
-  --oss-line: rgba(148, 163, 184, 0.16);
-  --oss-line-strong: rgba(56, 189, 248, 0.34);
-  --oss-text: #f1f5f9;
-  --oss-text-dim: #94a3b8;
+  --oss-line: #25372d;
+  --oss-line-strong: rgba(50, 217, 137, 0.42);
+  --oss-text: #edf4ef;
+  --oss-text-dim: #a7b6ac;
 
   /* Akcenty i stany semantyczne */
-  --oss-accent: #2dd4bf;
-  --oss-accent-dim: rgba(45, 212, 191, 0.16);
-  --oss-success: #34d399;
-  --oss-warning: #fbbf24;
-  --oss-error: #f87171;
-  --oss-simulated: #a78bfa;
+  --oss-accent: #32d989;
+  --oss-accent-dim: rgba(50, 217, 137, 0.14);
+  --oss-success: #32d989;
+  --oss-warning: #e0b253;
+  --oss-error: #e06c75;
+  --oss-simulated: #6cb6e8;
 
   /* Siatka odstępów 4 px */
   --oss-sp-1: 4px;
@@ -46,11 +46,11 @@
   --oss-ctl-h-lg: 36px;
 
   /* Typografia */
-  --oss-fs-xs: 11px;
-  --oss-fs-sm: 12.5px;
-  --oss-fs-md: 14px;
-  --oss-fs-lg: 16px;
-  --oss-fs-xl: 20px;
+  --oss-fs-xs: 12px;
+  --oss-fs-sm: 13px;
+  --oss-fs-md: 14.5px;
+  --oss-fs-lg: 16.5px;
+  --oss-fs-xl: 21px;
   --oss-lh: 1.5;
 
   /* Wymiary Global Workspace Shell */

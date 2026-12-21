@@ -43,6 +43,14 @@ import { recentRoutes } from "../../lib/routeView";
 import { describeActiveBrain, getColabStatus } from "../../lib/colabConnect";
 import { store, uid } from "../../lib/store";
 import { toast } from "../../lib/toast";
+import {
+  cancelToolExecution,
+  listToolDiagnostics,
+  listToolExecutions,
+  retryToolExecution,
+  subscribeToolStatus,
+  type ToolExecutionRecord,
+} from "../../lib/toolStatusStore";
 import ZeroCostTelemetryRibbon from "./ZeroCostTelemetryRibbon";
 
 export interface ContextInspectorPanelProps {
@@ -85,10 +93,13 @@ export default function ContextInspectorPanel({
   const [storeTick, setStoreTick] = useState(0);
   const [taskDraft, setTaskDraft] = useState("");
   const [autoTasks, setAutoTasks] = useState(() => listAutonomousTasks());
+  const [toolRuns, setToolRuns] = useState<ToolExecutionRecord[]>(() => listToolExecutions(16));
 
   useEffect(() => store.subscribe(() => setStoreTick((v) => v + 1)), []);
   useEffect(() => subscribeAutonomousTasks(setAutoTasks), []);
+  useEffect(() => subscribeToolStatus(() => setToolRuns(listToolExecutions(16))), []);
   void storeTick;
+  const toolDeps = listToolDiagnostics();
 
   const tab = layout.rightTab;
   const isMax = layout.maximizedArea === "right";
@@ -413,6 +424,65 @@ export default function ContextInspectorPanel({
                 ))}
               </div>
             </div>
+
+            <div className="acc-card" data-testid="tool-diagnostics-card">
+              <div className="acc-card-head">
+                <strong>Dostępność zależności narzędzi</strong>
+              </div>
+              <div className="acc-mini-list">
+                {toolDeps.map((dep) => (
+                  <div key={dep.id} className="acc-mini-row">
+                    <div className="acc-mini-row-main">
+                      <strong>{dep.label}</strong>
+                      <span className="acc-muted">{dep.detail}</span>
+                    </div>
+                    <span className={`smw-tool-status is-${dep.status.toLowerCase()}`}>{dep.status}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="acc-card" data-testid="tool-executions-card">
+              <div className="acc-card-head">
+                <strong>Ostatnie uruchomienia narzędzi ({toolRuns.length})</strong>
+              </div>
+              {toolRuns.length === 0 ? (
+                <p className="acc-muted">Brak uruchomień narzędzi w tej sesji. Wyniki i błędy pojawią się tutaj na żywo.</p>
+              ) : (
+                <div className="acc-mini-list">
+                  {toolRuns.slice(0, 10).map((r) => (
+                    <div key={r.id} className="acc-mini-row smw-tool-run-row" data-testid={`tool-run-${r.toolId}`}>
+                      <div className="acc-mini-row-main">
+                        <strong>{r.label}</strong>
+                        <span className="acc-muted">
+                          {r.permissionLevel}
+                          {typeof r.durationMs === "number" ? ` · ${r.durationMs} ms` : ""}
+                          {r.missingDependency ? ` · Brak: ${r.missingDependency}` : ""}
+                        </span>
+                        {(r.outputPreview || r.errorDetail) && (
+                          <span className="smw-tool-preview">
+                            {r.errorDetail || r.outputPreview}
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
+                        <span className={`smw-tool-status is-${r.status.toLowerCase()}`}>{r.status}</span>
+                        {r.canCancel && r.status === "Running" && (
+                          <button type="button" className="acc-pill-btn" onClick={() => cancelToolExecution(r.id)}>
+                            Anuluj
+                          </button>
+                        )}
+                        {r.canRetry && (r.status === "Failed" || r.status === "Cancelled") && (
+                          <button type="button" className="acc-pill-btn" onClick={() => void retryToolExecution(r.id)}>
+                            Ponów
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -523,6 +593,65 @@ export default function ContextInspectorPanel({
                   </div>
                 ))}
               </div>
+            </div>
+
+            <div className="acc-card" data-testid="tool-diagnostics-card">
+              <div className="acc-card-head">
+                <strong>Dostępność zależności narzędzi</strong>
+              </div>
+              <div className="acc-mini-list">
+                {toolDeps.map((dep) => (
+                  <div key={dep.id} className="acc-mini-row">
+                    <div className="acc-mini-row-main">
+                      <strong>{dep.label}</strong>
+                      <span className="acc-muted">{dep.detail}</span>
+                    </div>
+                    <span className={`smw-tool-status is-${dep.status.toLowerCase()}`}>{dep.status}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="acc-card" data-testid="tool-executions-card">
+              <div className="acc-card-head">
+                <strong>Ostatnie uruchomienia narzędzi ({toolRuns.length})</strong>
+              </div>
+              {toolRuns.length === 0 ? (
+                <p className="acc-muted">Brak uruchomień narzędzi w tej sesji. Wyniki i błędy pojawią się tutaj na żywo.</p>
+              ) : (
+                <div className="acc-mini-list">
+                  {toolRuns.slice(0, 10).map((r) => (
+                    <div key={r.id} className="acc-mini-row smw-tool-run-row" data-testid={`tool-run-${r.toolId}`}>
+                      <div className="acc-mini-row-main">
+                        <strong>{r.label}</strong>
+                        <span className="acc-muted">
+                          {r.permissionLevel}
+                          {typeof r.durationMs === "number" ? ` · ${r.durationMs} ms` : ""}
+                          {r.missingDependency ? ` · Brak: ${r.missingDependency}` : ""}
+                        </span>
+                        {(r.outputPreview || r.errorDetail) && (
+                          <span className="smw-tool-preview">
+                            {r.errorDetail || r.outputPreview}
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
+                        <span className={`smw-tool-status is-${r.status.toLowerCase()}`}>{r.status}</span>
+                        {r.canCancel && r.status === "Running" && (
+                          <button type="button" className="acc-pill-btn" onClick={() => cancelToolExecution(r.id)}>
+                            Anuluj
+                          </button>
+                        )}
+                        {r.canRetry && (r.status === "Failed" || r.status === "Cancelled") && (
+                          <button type="button" className="acc-pill-btn" onClick={() => void retryToolExecution(r.id)}>
+                            Ponów
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         )}

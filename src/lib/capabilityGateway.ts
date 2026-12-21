@@ -16,6 +16,13 @@ import {
   verifySovereignLedgerChain,
   type SovereignExecutionOrigin,
 } from "./sovereignActionLedger";
+import {
+  completeToolExecution,
+  failToolExecution,
+  markToolUnavailable,
+  startToolExecution,
+  updateToolExecution,
+} from "./toolStatusStore";
 import { allNavScreens, screenLabel } from "./workspaceNav";
 import { recordVisit } from "./workspaceState";
 
@@ -136,6 +143,7 @@ export async function invokeAction(
 ): Promise<GatewayInvokeResult> {
   const def = registry.get(id);
   if (!def) {
+    markToolUnavailable(id, id, `Nie znaleziono akcji „${id}” w Unified Capability Gateway.`, ctx.origin);
     pushAudit({
       actionId: id,
       origin: ctx.origin,
@@ -168,6 +176,18 @@ export async function invokeAction(
       }
     }
     if (!allowed) {
+      const waitId = startToolExecution({
+        toolId: def.id,
+        label: def.label,
+        permissionLevel: def.risk,
+        origin: ctx.origin,
+        progressText: "Oczekuje na zgodę użytkownika",
+      });
+      updateToolExecution(waitId, {
+        status: "Waiting",
+        progressText: "Wymagana jawna zgoda użytkownika",
+        missingDependency: `Poziom ryzyka ${def.risk}`,
+      });
       pushAudit({
         actionId: def.id,
         origin: ctx.origin,
@@ -184,6 +204,14 @@ export async function invokeAction(
       };
     }
   }
+
+  const execTrackerId = startToolExecution({
+    toolId: def.id,
+    label: def.label,
+    permissionLevel: def.risk,
+    origin: ctx.origin,
+    progressText: "Wykonywanie akcji…",
+  });
 
   try {
     let undoFn: (() => unknown | Promise<unknown>) | undefined;
@@ -224,6 +252,7 @@ export async function invokeAction(
       };
     }
 
+    completeToolExecution(execTrackerId, result, ledgerMeta.executionOrigin);
     pushAudit({
       actionId: def.id,
       origin: ctx.origin,
@@ -241,6 +270,7 @@ export async function invokeAction(
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err || "Błąd akcji");
+    failToolExecution(execTrackerId, msg);
     pushAudit({
       actionId: def.id,
       origin: ctx.origin,

@@ -15,6 +15,7 @@ import { getCloudGpuWakePolicy, type CloudGpuWakePolicy } from "./modalControl";
 import { executeMultiStepGoal, type MultiStepPhase, type MultiStepRunSnapshot } from "./multiStepEngine";
 import { findSimilarProcedure, recordProcedureFromRun } from "./procedureMemory";
 import { store } from "./store";
+import { publishWindowSync, subscribeWindowSync } from "./windowSyncBus";
 
 export type AutonomousTaskStatus =
   | "CREATED"
@@ -140,6 +141,23 @@ function saveAll(records: AutonomousTaskRecord[]): void {
       /* izoluj */
     }
   });
+  publishWindowSync("tasks:autonomous", { count: sorted.length });
+}
+
+let taskSyncWired = false;
+function ensureTaskSync(): void {
+  if (taskSyncWired) return;
+  taskSyncWired = true;
+  subscribeWindowSync("tasks:autonomous", () => {
+    const copy = loadAll().slice();
+    subs.forEach((cb) => {
+      try {
+        cb(copy);
+      } catch {
+        /* izoluj */
+      }
+    });
+  });
 }
 
 function upsertRecord(rec: AutonomousTaskRecord): void {
@@ -175,6 +193,7 @@ export function getAutonomousTask(id: string): AutonomousTaskRecord | undefined 
 }
 
 export function subscribeAutonomousTasks(cb: (tasks: AutonomousTaskRecord[]) => void): () => void {
+  ensureTaskSync();
   subs.add(cb);
   return () => {
     subs.delete(cb);

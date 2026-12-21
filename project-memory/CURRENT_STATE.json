@@ -1,40 +1,64 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-21T13:12:20.363Z",
+  "generatedAt": "2026-12-21T15:18:54.926Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "72a768bfc18c0e42b45dfe9bf020c6862db092f6",
-    "shortCommit": "72a768b",
+    "commit": "de2980f8aad07409116e6ee53abb02febc5ae450",
+    "shortCommit": "de2980f",
     "branch": "feat/jarvis-sovereign-nexus-v5",
     "dirty": true,
     "changes": [
       "M android/app/capacitor.build.gradle",
       " M android/capacitor.settings.gradle",
-      " M forge/background-daemon.mjs",
-      " M forge/engine.mjs",
-      " M forge/guardrail-prompts.mjs",
-      " M forge/server.mjs",
-      " M live-voice/tools.mjs",
+      " M electron/main.cjs",
+      " M electron/preload.cjs",
+      " M src/App.tsx",
+      " M src/components/CommandPalette.tsx",
+      " M src/components/CommandRail.tsx",
       " M src/components/ForgeWorkspace.tsx",
+      " M src/components/forge/MatrixRainHeader.tsx",
+      " M src/components/workspace/AdaptiveUiPersonalization.tsx",
+      " M src/components/workspace/ContextInspectorPanel.tsx",
+      " M src/components/workspace/WorkspaceLayout.tsx",
+      " M src/components/workspace/WorkspaceStatusBar.tsx",
+      " M src/lib/adaptiveLayout.ts",
+      " M src/lib/autonomousTasks.ts",
+      " M src/lib/capabilityGateway.ts",
+      " M src/lib/desktop.ts",
       " M src/lib/forgeClient.ts",
-      " M src/lib/knowledge.ts",
-      " M src/lib/liveConversationIntelligence.ts",
-      " M src/lib/liveVoice.ts",
-      " M src/lib/localToolCommands.ts",
-      " M src/lib/permissions.ts",
-      " M src/lib/toolSelector.ts",
+      " M src/lib/store.ts",
       " M src/lib/tools.ts",
+      " M src/lib/workspaceState.ts",
+      " M src/main.tsx",
       " M src/styles/forgeMatrixFoundry.css",
-      " M tests/relentlessResearchAndDriveKnowledge.test.ts",
-      "?? docs/jarvis-wiedza-drive/09_JARVIS_FORGE_10_KATALOG_MODELI_ROUTER_I_WIEDZA_SWE.md",
-      "?? forge/coding-knowledge.mjs",
-      "?? forge/model-catalog-router.mjs",
-      "?? project-memory/events/20261221T131219914Z-antigravity-jarvis-forge-10.json",
-      "?? src/lib/knowledgePacks/forgeAutonomousEngineeringKnowledge.ts",
-      "?? tests/jarvisForgeModelRouterVoiceAndKnowledge.test.ts"
+      " M src/styles/tokens.css",
+      "?? JARVIS_7_UI_EVOLUTION_REPORT.md",
+      "?? JARVIS_INTERACTION_AUDIT.md",
+      "?? JARVIS_UI_INVENTORY.md",
+      "?? JARVIS_UI_QA_MATRIX.md",
+      "?? electron/window-registry.cjs",
+      "?? src/components/ModuleWindowHost.tsx",
+      "?? src/components/forge/ForgeCodeReviewStudio.tsx",
+      "?? src/components/forge/ForgeCommandPalette.tsx",
+      "?? src/components/forge/ForgeConfirmDialog.tsx",
+      "?? src/components/forge/ForgeContextualInspector.tsx",
+      "?? src/components/forge/ForgeEvidenceCenter.tsx",
+      "?? src/components/forge/ForgeEvolutionCenter.tsx",
+      "?? src/components/forge/ForgeMissionsFleetView.tsx",
+      "?? src/components/forge/ForgeNavSidebar.tsx",
+      "?? src/components/forge/ForgeOperationsDock.tsx",
+      "?? src/components/forge/ForgeProvidersView.tsx",
+      "?? src/components/forge/forgeTypes.ts",
+      "?? src/components/workspace/WindowManagerPopover.tsx",
+      "?? src/lib/toolStatusStore.ts",
+      "?? src/lib/windowRegistry.ts",
+      "?? src/lib/windowSyncBus.ts",
+      "?? src/styles/sovereignMatrixDesktop.css",
+      "?? tests/jarvisForgeSovereignWorkbench.test.ts",
+      "?? tests/jarvisSovereignDesktopEvolution.test.ts"
     ],
-    "worktreeFingerprint": "9215e2fced186f99a1685f5f7de628f065d1600561b0e6d8c27d8c1b6ccb5bbd"
+    "worktreeFingerprint": "885fc9794aec3a53962588bb9815d895b2404bbd79fef94f4f3b0fe07490e149"
   },
   "repository": {
     "status": "OK",
@@ -56,19 +80,19 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 514
+      "files": 515
     },
     {
       "dir": "src/lib",
-      "files": 457
+      "files": 458
     },
     {
       "dir": "docs",
-      "files": 269
+      "files": 270
     },
     {
       "dir": "project-memory",
-      "files": 173
+      "files": 174
     },
     {
       "dir": "src/components",
@@ -104,7 +128,7 @@
     },
     {
       "dir": "forge",
-      "files": 16
+      "files": 18
     },
     {
       "dir": "ios",
@@ -643,6 +667,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "de2980f",
+      "date": "2026-12-21T14:12:33+01:00",
+      "subject": "feat(forge): JARVIS Forge 10.0 — katalog 11 modeli, Auto-Router zlozonosci, playbook SWE 2026, Live Voice i ksiega nr 9"
+    },
+    {
       "hash": "72a768b",
       "date": "2026-12-21T13:43:25+01:00",
       "subject": "feat(forge): add standalone IDE window, stream-json harnesses, Claude 5.5 Ultra, Qwen Code Free, guardrails and worktree daemon"
@@ -686,11 +715,6 @@
       "hash": "5b3e74f",
       "date": "2026-12-21T00:49:49+01:00",
       "subject": "fix(launcher): only set LIBVA_DRIVER_NAME=i965 on Intel GPUs"
-    },
-    {
-      "hash": "37747b8",
-      "date": "2026-12-21T00:47:55+01:00",
-      "subject": "feat(defaults): complete 6-tab owner defaults, missing consents sync, 5 MCP presets, and onboarding flag"
     }
   ],
   "checks": {
@@ -704,7 +728,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita 4c0d75e, HEAD to 72a768b — kod się różni",
+      "reason": "raport z commita 4c0d75e, HEAD to de2980f — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -717,7 +741,7 @@
         "problems": "✖ 4 problems (1 error, 3 warnings)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 72a768b — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to de2980f — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -731,7 +755,7 @@
         "tests": "Tests  1 failed | 4594 passed (4595)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 72a768b — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to de2980f — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -744,7 +768,7 @@
         "built": null
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 72a768b — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to de2980f — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -1100,5 +1124,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "430de5c1817275e2687921b5925073c38a265d691f108c833136fbca73c40076"
+  "integrity": "eda0c9afbbd19a161ec5dc07bbc86373a7bd4151840e1cb65ce9f88ee803dac4"
 }

@@ -2,6 +2,9 @@ import { useState, useRef, useEffect, useMemo } from "react";
 import { rankCommands, type CommandItem } from "../lib/commandPalette";
 import { captureContextSnapshot, saveCachedFix } from "../lib/contextSnapshotBuffer";
 import { omniInvoke } from "../lib/omni/omniClient";
+import { recallEverything } from "../lib/recall";
+import { listAutonomousTasks } from "../lib/autonomousTasks";
+import { canonicalWindowModuleId, openModuleSmart } from "../lib/windowRegistry";
 import { useEscape } from "../hooks/useEscape";
 import { useModalFocusTrap } from "./Modal";
 
@@ -17,10 +20,12 @@ export default function CommandPalette({
   commands,
   onClose,
   onQuickFixCaptured,
+  onOpenScreen,
 }: {
   commands: CommandItem[];
   onClose: () => void;
   onQuickFixCaptured?: (description: string) => void;
+  onOpenScreen?: (screenId: string) => void;
 }) {
   useEscape(onClose);
   const dialogTrap = useModalFocusTrap();
@@ -51,8 +56,57 @@ export default function CommandPalette({
       };
       return [quickCmd, ...rankCommands(q, commands, 8)];
     }
-    return rankCommands(q, commands, 9);
-  }, [q, commands, onQuickFixCaptured]);
+    const base = rankCommands(q, commands, 9);
+    const trimmed = q.trim();
+    if (trimmed.length < 2) return base;
+    // Prawdziwe wyszukiwanie globalne (Recall + zadania autonomiczne — zero atrap)
+    const extra: CommandItem[] = [];
+    try {
+      const hits = recallEverything(trimmed, 5);
+      for (let i = 0; i < hits.length; i++) {
+        const h = hits[i];
+        const targetScreen =
+          h.type === "Zadanie" ? "tasks"
+            : h.type === "Projekt" ? "projects"
+              : h.type === "Lead" ? "sales"
+                : h.type === "Pamięć" ? "memory"
+                  : h.type === "Dziennik" ? "journal"
+                    : "recall";
+        extra.push({
+          id: `gsearch:${h.id}`,
+          title: h.title,
+          hint: `${h.type}${h.text ? ` · ${h.text.slice(0, 60)}` : ""}`,
+          group: "Wyszukiwanie",
+          icon: "🔎",
+          run: () => {
+            if (onOpenScreen) onOpenScreen(targetScreen);
+          },
+        });
+      }
+    } catch {
+      /* izolacja błędu indeksu */
+    }
+    try {
+      const qLow = trimmed.toLowerCase();
+      const auto = listAutonomousTasks().filter((t) => (t.goal || t.id).toLowerCase().indexOf(qLow) >= 0).slice(0, 3);
+      for (let i = 0; i < auto.length; i++) {
+        const t = auto[i];
+        extra.push({
+          id: `gauto:${t.id}`,
+          title: t.goal || t.id,
+          hint: `Autonomia · ${t.status}`,
+          group: "Agenci",
+          icon: "🤖",
+          run: () => {
+            if (onOpenScreen) onOpenScreen("goalStatus");
+          },
+        });
+      }
+    } catch {
+      /* ignore */
+    }
+    return [...base, ...extra].slice(0, 14);
+  }, [q, commands, onQuickFixCaptured, onOpenScreen]);
 
   useEffect(() => { inputRef.current?.focus(); }, []);
   useEffect(() => { setSel(0); }, [q]);
@@ -64,7 +118,23 @@ export default function CommandPalette({
     }
   }, [sel]);
 
-  const exec = (c?: CommandItem) => { if (!c) return; onClose(); setTimeout(() => c.run(), 0); };
+  const exec = (c?: CommandItem, forceNewWindow = false) => {
+    if (!c) return;
+    onClose();
+    if (forceNewWindow) {
+      const modId = canonicalWindowModuleId(c.id);
+      if (modId) {
+        setTimeout(() => {
+          void openModuleSmart(modId, {
+            forceSeparate: true,
+            fallbackInCurrentWindow: () => c.run(),
+          });
+        }, 0);
+        return;
+      }
+    }
+    setTimeout(() => c.run(), 0);
+  };
 
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowDown") {
@@ -81,7 +151,7 @@ export default function CommandPalette({
       setSel(Math.max(0, results.length - 1));
     } else if (e.key === "Enter") {
       e.preventDefault();
-      exec(results[sel]);
+      exec(results[sel], e.shiftKey);
     }
   };
 
@@ -124,7 +194,7 @@ export default function CommandPalette({
             </button>
           ))}
         </div>
-        <div className="cmdk-foot muted">↑↓ Home/End wybór · ⏎ wykonaj (/fix zapisuje od razu) · esc zamknij</div>
+        <div className="cmdk-foot muted">↑↓ Home/End wybór · ⏎ wykonaj · Shift+⏎ osobne okno · /fix zapisuje od razu · esc zamknij</div>
       </div>
     </div>
   );

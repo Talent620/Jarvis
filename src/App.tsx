@@ -202,6 +202,9 @@ import ScreenBoundary from "./components/ScreenBoundary";
 import PromptModal from "./components/PromptModal";
 import WorkspaceBreadcrumbs from "./components/workspace/WorkspaceBreadcrumbs";
 import WorkspaceStatusBar from "./components/workspace/WorkspaceStatusBar";
+import WindowManagerPopover from "./components/workspace/WindowManagerPopover";
+import { openModuleSmart, useOpenWindowsList } from "./lib/windowRegistry";
+import { openModuleWindowOnPc } from "./lib/desktop";
 import ResizeSplitter from "./components/workspace/ResizeSplitter";
 import ExecutionPipelineBar from "./components/workspace/ExecutionPipelineBar";
 const ContextInspectorPanel = lazy(() => import("./components/workspace/ContextInspectorPanel"));
@@ -606,6 +609,12 @@ export default function App() {
   }, [openScreen, splitOpen, layout.split.panes]);
   const [availableUpdate, setAvailableUpdate] = useState<UpdateInfo | null>(null);
   const [showCmd, setShowCmd] = useState(false);
+  const [showWindowManager, setShowWindowManager] = useState(false);
+  const openWindows = useOpenWindowsList();
+  const openWindowModules = useMemo(
+    () => openWindows.filter((w) => w.mode !== "main").map((w) => w.moduleId),
+    [openWindows],
+  );
   const showRecall = route.screen === "recall"; const setShowRecall = screenSetter("recall");
   const [recallSeed, setRecallSeed] = useState("");
   const [showBoss, setShowBoss] = useState(false);
@@ -804,6 +813,20 @@ export default function App() {
       open("showcase", "Live Showcase — 4-Aktowy Pokaz i QR R4", "✨", "showcase pokaz na zywo qr challenge reality chain stl"),
       open("aether", "JARVIS AETHER Omniverse — Żywa Przestrzeń 3D", "🌌", "aether omniverse synth core human silnik dc mosfet holo companion"),
       open("forge", "Jarvis Forge — autonomiczne programowanie", "⚒", "forge kod programowanie agent repo testy debug naprawa git"),
+      {
+        id: "open-forge-window",
+        title: "Jarvis Forge — Osobne okno Desktop Workbench",
+        icon: "🖥",
+        group: "Otwórz",
+        keywords: "forge okno desktop workbench ide standalone matrix osobne",
+        run: () => {
+          void import("./lib/desktop").then(({ openForgeWindowOnPc }) =>
+            openForgeWindowOnPc().then((r) => {
+              if (!r.ok) openScreen("forge");
+            }),
+          ).catch(() => openScreen("forge"));
+        },
+      },
       open("antigravity", "Antigravity K53 — agent + sterowanie laptopem", "🤖", "antigravity agy k53 asus qemu sterowanie laptopem mcp"),
       open("dual-cortex", "Dual-Cortex — Sterowanie Ubuntu + Telefonem", "📡", "dual cortex ubuntu android wayland at-spi2 pipewire sluchawki bluetooth whatsapp handoff"),
       open("flow", "JARVIS Flow — Reżyser Skupienia", "⚡", "flow skupienie pomodoro focus parking mysli dzwiek szum alpha"),
@@ -2964,7 +2987,19 @@ export default function App() {
               setSplitOpen(false);
             }}
             onOpenLive={() => openLive("full")}
-            onOpenScreen={(id) => openScreen(id)}
+            onOpenScreen={(id) => {
+              void openModuleSmart(id, {
+                fallbackInCurrentWindow: () => openScreen(id),
+              });
+            }}
+            onOpenInNewWindow={(id) => {
+              void openModuleWindowOnPc(id).then((r) => {
+                if (!r.ok) openScreen(id);
+                else toast(r.reused ? `Aktywowano okno: ${id}` : `Otwarto w osobnym oknie: ${id}`);
+              });
+            }}
+            onOpenWindowManager={() => setShowWindowManager(true)}
+            openWindowModules={openWindowModules}
             onOpenMore={() => setShowMore(true)}
             onOpenSettings={() => setShowSettings(true)}
             onOpenGuardian={() => setShowGuardian(true)}
@@ -3131,6 +3166,16 @@ export default function App() {
                 <span>Szept</span>
               </button>
             )}
+            <button
+              type="button"
+              className={`acc-pill-btn${openWindowModules.length > 0 ? " is-active" : ""}`}
+              onClick={() => setShowWindowManager(true)}
+              title="Menedżer otwartych okien modułów JARVIS"
+              data-testid="strip-windows-btn"
+            >
+              <Columns3 size={13} aria-hidden="true" />
+              <span>Okna ({openWindows.length})</span>
+            </button>
             <button
               type="button"
               className="acc-pill-btn is-wow"
@@ -5423,6 +5468,7 @@ export default function App() {
           <CommandPalette
             commands={commands}
             onClose={() => setShowCmd(false)}
+            onOpenScreen={(id) => openScreen(id)}
             onQuickFixCaptured={(desc) => toast(`Zapisano do poprawy (/fix): ${desc}`)}
           />
         </ScreenBoundary>
@@ -5510,7 +5556,17 @@ export default function App() {
           onOpenSplit={(tab) => toggleSplit(tab)}
         />
       </Suspense>
-      <WorkspaceStatusBar activeScreen={route.screen} onOpenHelp={(id) => setHelpModuleId(id)} />
+      <WorkspaceStatusBar
+        activeScreen={route.screen}
+        openWindowCount={openWindows.length}
+        onOpenWindowManager={() => setShowWindowManager(true)}
+        onOpenHelp={(id) => setHelpModuleId(id)}
+      />
+      <WindowManagerPopover
+        open={showWindowManager}
+        onClose={() => setShowWindowManager(false)}
+        onOpenInCurrent={(id) => openScreen(id)}
+      />
       <LiveDock />
       <PromptModal />
     </div>

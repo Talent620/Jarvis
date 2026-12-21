@@ -95,6 +95,7 @@ const { createLocalOllamaManager } = require("./local-ollama.cjs");
 const { createLocalSiteOsManager } = require("./local-siteos.cjs");
 const { createLocalForgeManager } = require("./local-forge.cjs");
 const { createLocalLiveManager } = require("./local-live.cjs");
+const { createWindowRegistry } = require("./window-registry.cjs");
 const {
   downloadReleaseAsset,
   isPathInsideDir,
@@ -414,24 +415,203 @@ function resolveAppIcon() {
 
 let appTray = null;
 let forgeWindow = null;
+let forgeStateSaveTimer = null;
+let windowRegistryInstance = null;
 
-function openForgeWindow() {
+function getWindowRegistry() {
+  if (!windowRegistryInstance) {
+    windowRegistryInstance = createWindowRegistry({
+      app,
+      BrowserWindow,
+      screen,
+      shell,
+      clampWindowBounds,
+      resolveAppIcon,
+      preloadPath: path.join(__dirname, "preload.cjs"),
+      distDir: path.resolve(__dirname, "../dist"),
+      getMainWindow: () => mainWindow,
+      summonMainWindow: () => summonWindow(),
+      logError: appendCrashShieldLog,
+    });
+  }
+  return windowRegistryInstance;
+}
+
+function getAllTrustedWindows() {
+  const out = [];
+  if (mainWindow && !mainWindow.isDestroyed()) out.push(mainWindow);
+  if (forgeWindow && !forgeWindow.isDestroyed()) out.push(forgeWindow);
+  if (windowRegistryInstance) {
+    const extra = windowRegistryInstance.getAllBrowserWindows();
+    for (let i = 0; i < extra.length; i++) {
+      if (out.indexOf(extra[i]) < 0) out.push(extra[i]);
+    }
+  }
+  return out;
+}
+
+function listAllOpenWindowsSnapshot() {
+  const rows = getWindowRegistry().listWindows();
+  if (forgeWindow && !forgeWindow.isDestroyed() && !rows.some((r) => r.moduleId === "forge")) {
+    rows.push({
+      moduleId: "forge",
+      title: "JARVIS Forge · Sovereign Matrix Workbench",
+      mode: "standalone",
+      isFocused: Boolean(forgeWindow.isFocused()),
+      isMinimized: Boolean(forgeWindow.isMinimized()),
+      isMaximized: Boolean(forgeWindow.isMaximized()),
+      isFullScreen: Boolean(forgeWindow.isFullScreen()),
+    });
+  }
+  return rows;
+}
+
+function broadcastAllWindowsChanged() {
+  const snapshot = listAllOpenWindowsSnapshot();
+  const targets = getAllTrustedWindows();
+  for (let i = 0; i < targets.length; i++) {
+    try {
+      targets[i].webContents.send("jarvis:windows-changed", snapshot);
+    } catch {
+      /* okno mogło zostać zamknięte */
+    }
+  }
+}
+
+function broadcastSyncAllWindows(senderWebContents, msg) {
+  if (!msg || typeof msg !== "object") return { ok: false, error: "invalid_payload" };
+  const allowedTopics = new Set([
+    "store:data",
+    "store:settings",
+    "workspace:state",
+    "layout:config",
+    "tasks:autonomous",
+    "tools:status",
+    "multiwindow:prefs",
+  ]);
+  const topic = String(msg.topic || "").trim();
+  if (!allowedTopics.has(topic)) return { ok: false, error: "disallowed_topic" };
+  const envelope = {
+    topic,
+    payload: msg.payload === undefined ? null : msg.payload,
+    sourceId: typeof msg.sourceId === "string" ? msg.sourceId.slice(0, 80) : "",
+    ts: Number(msg.ts) || Date.now(),
+  };
+  let delivered = 0;
+  const targets = getAllTrustedWindows();
+  for (let i = 0; i < targets.length; i++) {
+    const wc = targets[i].webContents;
+    if (!wc || wc === senderWebContents) continue;
+    try {
+      wc.send("jarvis:window-sync", envelope);
+      delivered++;
+    } catch {
+      /* pomiń zamykane okno */
+    }
+  }
+  return { ok: true, delivered };
+}
+
+function forgeWindowStatePath() {
+  return path.join(app.getPath("userData"), "forge-window-state.json");
+}
+
+function loadForgeWindowState() {
+  const fallback = { width: 1520, height: 940, maximized: false, fullScreen: false };
+  try {
+    const raw = fs.readFileSync(forgeWindowStatePath(), "utf8");
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return fallback;
+    const clamped = clampWindowBounds(
+      {
+        width: Math.max(1080, Number(parsed.width) || fallback.width),
+        height: Math.max(680, Number(parsed.height) || fallback.height),
+        x: typeof parsed.x === "number" ? parsed.x : undefined,
+        y: typeof parsed.y === "number" ? parsed.y : undefined,
+      },
+      screen.getAllDisplays(),
+    );
+    return {
+      width: Math.max(1080, clamped.width || fallback.width),
+      height: Math.max(680, clamped.height || fallback.height),
+      ...(typeof clamped.x === "number" ? { x: clamped.x, y: clamped.y } : {}),
+      maximized: Boolean(parsed.maximized),
+      fullScreen: Boolean(parsed.fullScreen),
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+function saveForgeWindowState(win) {
+  if (!win || win.isDestroyed()) return;
+  try {
+    const maximized = win.isMaximized();
+    const fullScreen = win.isFullScreen();
+    const bounds = maximized || fullScreen ? win.getNormalBounds() : win.getBounds();
+    const payload = {
+      width: Math.max(1080, Number(bounds.width) || 1520),
+      height: Math.max(680, Number(bounds.height) || 940),
+      x: Math.round(Number(bounds.x) || 0),
+      y: Math.round(Number(bounds.y) || 0),
+      maximized,
+      fullScreen,
+      updatedAt: new Date().toISOString(),
+    };
+    const filePath = forgeWindowStatePath();
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    const tmpPath = `${filePath}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(payload, null, 2) + "\n", "utf8");
+    fs.renameSync(tmpPath, filePath);
+  } catch {
+    /* izolacja błędu zapisu geometrii okna */
+  }
+}
+
+function scheduleSaveForgeWindowState(win) {
+  if (forgeStateSaveTimer) clearTimeout(forgeStateSaveTimer);
+  forgeStateSaveTimer = setTimeout(() => {
+    forgeStateSaveTimer = null;
+    saveForgeWindowState(win);
+  }, 350);
+}
+
+function sanitizeForgeSection(raw) {
+  const s = String(raw || "").trim().toLowerCase();
+  return /^[a-z0-9_-]{1,32}$/.test(s) ? s : "";
+}
+
+function openForgeWindow(opts = {}) {
+  const section = sanitizeForgeSection(opts && opts.section);
   if (forgeWindow && !forgeWindow.isDestroyed()) {
     if (forgeWindow.isMinimized()) forgeWindow.restore();
     forgeWindow.show();
     forgeWindow.focus();
-    return { ok: true, reused: true };
+    if (section) {
+      forgeWindow.webContents.send("jarvis:forge-navigate", { section });
+    }
+    return {
+      ok: true,
+      reused: true,
+      windowState: {
+        maximized: forgeWindow.isMaximized(),
+        fullScreen: forgeWindow.isFullScreen(),
+      },
+    };
   }
+  const saved = loadForgeWindowState();
   const icon = resolveAppIcon();
   forgeWindow = new BrowserWindow({
-    width: 1560,
-    height: 960,
-    minWidth: 960,
-    minHeight: 640,
-    backgroundColor: "#030806",
+    width: saved.width,
+    height: saved.height,
+    ...(typeof saved.x === "number" ? { x: saved.x, y: saved.y } : {}),
+    minWidth: 1080,
+    minHeight: 680,
+    show: false,
+    backgroundColor: "#050A09",
     autoHideMenuBar: true,
     ...(icon ? { icon } : {}),
-    title: "JARVIS FORGE 9.0 · Matrix Cyber-Foundry IDE",
+    title: "JARVIS Forge · Sovereign Matrix Workbench",
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -439,6 +619,42 @@ function openForgeWindow() {
       preload: path.join(__dirname, "preload.cjs"),
     },
   });
+  const win = forgeWindow;
+  let revealed = false;
+  let revealTimer = null;
+  const reveal = () => {
+    if (revealed || win.isDestroyed()) return;
+    revealed = true;
+    if (revealTimer) {
+      clearTimeout(revealTimer);
+      revealTimer = null;
+    }
+    if (saved.maximized) win.maximize();
+    if (saved.fullScreen) win.setFullScreen(true);
+    win.show();
+    win.focus();
+    if (section) {
+      win.webContents.send("jarvis:forge-navigate", { section });
+    }
+    broadcastAllWindowsChanged();
+  };
+  win.once("ready-to-show", reveal);
+  revealTimer = setTimeout(reveal, 1600);
+
+  win.on("focus", () => broadcastAllWindowsChanged());
+  win.on("blur", () => broadcastAllWindowsChanged());
+
+  for (const ev of ["resize", "move", "maximize", "unmaximize", "enter-full-screen", "leave-full-screen"]) {
+    win.on(ev, () => scheduleSaveForgeWindowState(win));
+  }
+  win.on("close", () => {
+    if (forgeStateSaveTimer) {
+      clearTimeout(forgeStateSaveTimer);
+      forgeStateSaveTimer = null;
+    }
+    saveForgeWindowState(win);
+  });
+
   const distDir = path.resolve(__dirname, "../dist");
   const allowForgeNav = (e, rawUrl) => {
     try {
@@ -451,17 +667,27 @@ function openForgeWindow() {
       e.preventDefault();
     }
   };
-  forgeWindow.webContents.on("will-navigate", allowForgeNav);
-  forgeWindow.webContents.on("will-redirect", allowForgeNav);
-  forgeWindow.webContents.setWindowOpenHandler(({ url }) => {
+  win.webContents.on("will-navigate", allowForgeNav);
+  win.webContents.on("will-redirect", allowForgeNav);
+  win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) shell.openExternal(url);
     return { action: "deny" };
   });
-  forgeWindow.on("closed", () => {
+  win.on("closed", () => {
+    if (revealTimer) {
+      clearTimeout(revealTimer);
+      revealTimer = null;
+    }
+    if (forgeStateSaveTimer) {
+      clearTimeout(forgeStateSaveTimer);
+      forgeStateSaveTimer = null;
+    }
     forgeWindow = null;
+    broadcastAllWindowsChanged();
   });
-  forgeWindow.loadFile(path.join(__dirname, "../dist/index.html"), { hash: "forge" });
-  return { ok: true, reused: false };
+  win.loadFile(path.join(__dirname, "../dist/index.html"), { hash: "forge" });
+  broadcastAllWindowsChanged();
+  return { ok: true, reused: false, windowState: { maximized: saved.maximized, fullScreen: saved.fullScreen } };
 }
 
 function ensureTray() {
@@ -474,7 +700,10 @@ function ensureTray() {
     appTray.setContextMenu(
       Menu.buildFromTemplate([
         { label: "Pokaż JARVIS (Ctrl+Alt+J)", click: () => summonWindow() },
-        { label: "⚒ Otwórz Jarvis Forge IDE (osobne okno)", click: () => openForgeWindow() },
+        { label: "⚒ Otwórz Jarvis Forge Workbench (osobne okno)", click: () => openForgeWindow() },
+        { label: "🧠 World Brain (osobne okno)", click: () => getWindowRegistry().openWindow("worldBrain") },
+        { label: "✅ Zadania (osobne okno)", click: () => getWindowRegistry().openWindow("tasks") },
+        { label: "⚙ Ustawienia (osobne okno)", click: () => getWindowRegistry().openWindow("settings") },
         {
           label: "Tryb głosowy (Ctrl+Alt+V)",
           click: () => {
@@ -529,7 +758,7 @@ function createWindow() {
     minWidth: 380,
     minHeight: 560,
     show: !START_IN_TRAY,
-    backgroundColor: "#04070f",
+    backgroundColor: "#050A09",
     autoHideMenuBar: true,
     ...(icon ? { icon } : {}),
     title: "JARVIS",
@@ -625,10 +854,16 @@ function createWindow() {
     }, 400);
   });
 
-  ["resize", "move", "close"].forEach((ev) => mainWindow.on(ev, () => saveState(mainWindow)));
+  ["resize", "move"].forEach((ev) => mainWindow.on(ev, () => saveState(mainWindow)));
+  mainWindow.on("close", () => {
+    saveState(mainWindow);
+    if (windowRegistryInstance) windowRegistryInstance.persistSessionBeforeQuit();
+  });
+  mainWindow.on("focus", () => broadcastAllWindowsChanged());
   mainWindow.on("closed", () => {
     mainWindow = null;
     if (ghostOverlayInstance) ghostOverlayInstance.destroy();
+    broadcastAllWindowsChanged();
   });
 }
 
@@ -831,7 +1066,7 @@ async function googleAccess() {
 const appDistDir = path.resolve(__dirname, "../dist");
 const isTrustedIpc = (event) => {
   try {
-    const trustedWindows = [mainWindow, forgeWindow].filter((w) => w && !w.isDestroyed());
+    const trustedWindows = getAllTrustedWindows();
     const matched = trustedWindows.find((w) => event?.sender === w.webContents);
     if (!matched) return false;
     if (event?.senderFrame && event.senderFrame !== matched.webContents.mainFrame) return false;
@@ -1020,9 +1255,117 @@ function registerDesktopControl() {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
     return localForge().stop();
   });
-  ipcMain.handle("jarvis:forge-open-window", async (event) => {
+  ipcMain.handle("jarvis:forge-open-window", async (event, opts) => {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
-    return openForgeWindow();
+    const section = opts && typeof opts === "object" ? opts.section : undefined;
+    return openForgeWindow({ section });
+  });
+  ipcMain.handle("jarvis:forge-window-control", async (event, action) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    const act = String(action || "get_state");
+    if (act === "focus_main") {
+      summonWindow();
+      return { ok: true, action: act };
+    }
+    if (!forgeWindow || forgeWindow.isDestroyed()) {
+      return { ok: false, error: "Okno Forge nie jest otwarte." };
+    }
+    if (act === "get_state") {
+      return {
+        ok: true,
+        maximized: forgeWindow.isMaximized(),
+        fullScreen: forgeWindow.isFullScreen(),
+        bounds: forgeWindow.getBounds(),
+      };
+    }
+    if (act === "toggle_maximize") {
+      if (forgeWindow.isMaximized()) forgeWindow.unmaximize();
+      else forgeWindow.maximize();
+      return { ok: true, maximized: forgeWindow.isMaximized(), fullScreen: forgeWindow.isFullScreen() };
+    }
+    if (act === "toggle_fullscreen") {
+      const next = !forgeWindow.isFullScreen();
+      forgeWindow.setFullScreen(next);
+      return { ok: true, maximized: forgeWindow.isMaximized(), fullScreen: next };
+    }
+    return { ok: false, error: "Nieznana akcja okna Forge." };
+  });
+  // === JARVIS 7.0 Multi-Window Registry IPC ===
+  ipcMain.handle("jarvis:window-open", async (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    const moduleId = payload && typeof payload === "object" ? String(payload.moduleId || "") : String(payload || "");
+    const section = payload && typeof payload === "object" && payload.section ? String(payload.section) : undefined;
+    if (moduleId.toLowerCase() === "forge") {
+      return openForgeWindow({ section });
+    }
+    if (moduleId.toLowerCase() === "main") {
+      summonWindow();
+      broadcastAllWindowsChanged();
+      return { ok: true, moduleId: "main", reused: true };
+    }
+    return getWindowRegistry().openWindow(moduleId, { section });
+  });
+  ipcMain.handle("jarvis:window-list", async (event) => {
+    if (!isTrustedIpc(event)) return [];
+    return listAllOpenWindowsSnapshot();
+  });
+  ipcMain.handle("jarvis:window-focus", async (event, moduleId) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    const clean = String(moduleId || "").trim();
+    if (clean.toLowerCase() === "forge") {
+      if (!forgeWindow || forgeWindow.isDestroyed()) return { ok: false, error: "Okno Forge nie jest otwarte." };
+      if (forgeWindow.isMinimized()) forgeWindow.restore();
+      forgeWindow.show();
+      forgeWindow.focus();
+      broadcastAllWindowsChanged();
+      return { ok: true, moduleId: "forge" };
+    }
+    return getWindowRegistry().focusWindow(clean);
+  });
+  ipcMain.handle("jarvis:window-close", async (event, moduleId) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    const clean = String(moduleId || "").trim();
+    if (clean.toLowerCase() === "forge") {
+      if (!forgeWindow || forgeWindow.isDestroyed()) return { ok: false, error: "Okno Forge nie jest otwarte." };
+      forgeWindow.close();
+      return { ok: true, moduleId: "forge" };
+    }
+    return getWindowRegistry().closeWindow(clean);
+  });
+  ipcMain.handle("jarvis:window-control", async (event, payload) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    const moduleId = payload && typeof payload === "object" ? String(payload.moduleId || "") : "";
+    const action = payload && typeof payload === "object" ? String(payload.action || "get_state") : "get_state";
+    if (moduleId.toLowerCase() === "forge") {
+      if (action === "focus_main") {
+        summonWindow();
+        broadcastAllWindowsChanged();
+        return { ok: true, action };
+      }
+      if (!forgeWindow || forgeWindow.isDestroyed()) return { ok: false, error: "Okno Forge nie jest otwarte." };
+      if (action === "toggle_fullscreen") {
+        const next = !forgeWindow.isFullScreen();
+        forgeWindow.setFullScreen(next);
+        broadcastAllWindowsChanged();
+        return { ok: true, maximized: forgeWindow.isMaximized(), fullScreen: next };
+      }
+      if (action === "toggle_maximize") {
+        if (forgeWindow.isMaximized()) forgeWindow.unmaximize();
+        else forgeWindow.maximize();
+        broadcastAllWindowsChanged();
+        return { ok: true, maximized: forgeWindow.isMaximized(), fullScreen: forgeWindow.isFullScreen() };
+      }
+      if (action === "close") {
+        forgeWindow.close();
+        return { ok: true, moduleId: "forge" };
+      }
+      return { ok: true, maximized: forgeWindow.isMaximized(), fullScreen: forgeWindow.isFullScreen() };
+    }
+    return getWindowRegistry().controlWindow(moduleId, action);
+  });
+  ipcMain.handle("jarvis:window-sync-emit", async (event, msg) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    return broadcastSyncAllWindows(event.sender, msg);
   });
   ipcMain.handle("jarvis:live-ensure-local", async (event, url) => {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };

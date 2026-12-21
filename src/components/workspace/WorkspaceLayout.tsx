@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
-import { HelpCircle, PanelBottom, PanelLeft, PanelRight, X } from "lucide-react";
+import { ExternalLink, HelpCircle, PanelBottom, PanelLeft, PanelRight, X } from "lucide-react";
+import { openModuleWindowOnPc } from "../../lib/desktop";
+import { canonicalWindowModuleId, isStandaloneWindowRoute, isWindowableModule } from "../../lib/windowRegistry";
 import { usePaneSizes, type PaneSizesState } from "../../lib/workspaceState";
 import ResizablePane from "./ResizablePane";
 
@@ -56,9 +58,27 @@ export default function WorkspaceLayout({
   useEffect(() => {
     if (typeof window === "undefined") return;
     const onResize = () => setWinWidth(window.innerWidth);
+    const onPanePreset = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ moduleId?: string; patch?: Partial<PaneSizesState> }>).detail;
+      if (!detail || detail.moduleId !== moduleId || !detail.patch) return;
+      if (typeof detail.patch.leftCollapsed === "boolean") togglePaneCollapsed("left", detail.patch.leftCollapsed);
+      if (typeof detail.patch.rightCollapsed === "boolean") togglePaneCollapsed("right", detail.patch.rightCollapsed);
+      if (typeof detail.patch.bottomCollapsed === "boolean") togglePaneCollapsed("bottom", detail.patch.bottomCollapsed);
+    };
+    const onPaneToggle = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ moduleId?: string; side?: "left" | "right" | "bottom" }>).detail;
+      if (!detail || detail.moduleId !== moduleId || !detail.side) return;
+      togglePaneCollapsed(detail.side);
+    };
     window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
+    window.addEventListener("jarvis:pane-preset", onPanePreset);
+    window.addEventListener("jarvis:pane-toggle", onPaneToggle);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("jarvis:pane-preset", onPanePreset);
+      window.removeEventListener("jarvis:pane-toggle", onPaneToggle);
+    };
+  }, [moduleId, togglePaneCollapsed]);
 
   const rightAsDrawer = Boolean(right) && winWidth < 1366;
   const leftAsDrawer = Boolean(left) && winWidth < 1100;
@@ -120,6 +140,22 @@ export default function WorkspaceLayout({
             >
               <PanelBottom size={15} />
               <span>{bottomLabel}</span>
+            </button>
+          )}
+          {!isStandaloneWindowRoute() && isWindowableModule(moduleId) && moduleId !== "forge" && (
+            <button
+              type="button"
+              className="ows-tool-btn smw-detach-btn"
+              data-testid={`workspace-detach-${moduleId}`}
+              onClick={() => {
+                const canonical = canonicalWindowModuleId(moduleId);
+                if (canonical) void openModuleWindowOnPc(canonical);
+              }}
+              title="Otwórz ten moduł w niezależnym oknie desktopowym"
+              aria-label="Otwórz w osobnym oknie"
+            >
+              <ExternalLink size={14} aria-hidden="true" />
+              <span>Osobne okno</span>
             </button>
           )}
           <button

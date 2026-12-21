@@ -21,6 +21,7 @@ import {
   Clock,
   Cpu,
   Crosshair,
+  ExternalLink,
   EyeOff,
   FolderKanban,
   Globe,
@@ -70,6 +71,7 @@ import {
   toggleNavCategoryCollapsed,
   useAdaptiveLayout,
 } from "../lib/adaptiveLayout";
+import { canonicalWindowModuleId, isWindowableModule } from "../lib/windowRegistry";
 
 export type SplitTab = "galaxy" | "gpu" | "integrations" | "tasks" | "projects" | "pulse";
 
@@ -101,6 +103,9 @@ export interface CommandRailProps {
   onFoveatedInspect?: () => void;
   onOpenHelp?: (moduleId: string) => void;
   onOpenPersonalization?: () => void;
+  onOpenInNewWindow?: (moduleId: string) => void;
+  onOpenWindowManager?: () => void;
+  openWindowModules?: string[];
   stats: CommandRailStats;
 }
 
@@ -151,14 +156,33 @@ export default function CommandRail({
   onFoveatedInspect,
   onOpenHelp,
   onOpenPersonalization,
+  onOpenInNewWindow,
+  onOpenWindowManager,
+  openWindowModules,
   stats,
 }: CommandRailProps) {
   const layout = useAdaptiveLayout();
   const desktopEnv = isDesktop();
   const [, setWsTick] = useState(0);
   const [query, setQuery] = useState("");
+  const [ctxMenu, setCtxMenu] = useState<{ item: NavItemDef; x: number; y: number } | null>(null);
 
   useEffect(() => subscribeWorkspaceState(() => setWsTick((n) => n + 1)), []);
+  useEffect(() => {
+    if (!ctxMenu) return;
+    const close = () => setCtxMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setCtxMenu(null);
+    };
+    window.addEventListener("click", close);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [ctxMenu]);
+
+  const openSet = new Set(openWindowModules || []);
 
   const isChatActive = !activeScreen;
   const favorites = listFavorites();
@@ -214,37 +238,60 @@ export default function CommandRail({
     const badge = locked ? "🔒" : liveBadgeText(item);
     const fav = isFavorite(item.id);
     const canFav = item.id !== "chat";
+    const canDetach =
+      item.kind !== "chat" &&
+      item.kind !== "live" &&
+      item.kind !== "foveated" &&
+      item.kind !== "more" &&
+      isWindowableModule(item.target);
+    const canonicalTarget = canDetach ? canonicalWindowModuleId(item.target) : null;
+    const isDetachedOpen = Boolean(canonicalTarget && openSet.has(canonicalTarget));
 
     if (collapsed) {
       return (
         <button
           key={item.id}
           type="button"
-          className={`cmd-rail-item${active ? " on" : ""}`}
+          className={`cmd-rail-item${active ? " on" : ""}${isDetachedOpen ? " has-detached-window" : ""}`}
           aria-disabled={locked || undefined}
           style={locked ? { opacity: 0.48 } : undefined}
           onClick={() => runItem(item)}
-          title={locked && gate?.reason ? `${item.label} — ${gate.reason}` : item.label}
+          onContextMenu={(e) => {
+            if (!canDetach) return;
+            e.preventDefault();
+            setCtxMenu({ item, x: e.clientX, y: e.clientY });
+          }}
+          title={locked && gate?.reason ? `${item.label} — ${gate.reason}` : isDetachedOpen ? `${item.label} (otwarte w osobnym oknie)` : item.label}
           data-testid={`nav-item-${item.id}`}
         >
           {renderItemIcon(item.id)}
+          {isDetachedOpen && <span className="smw-rail-open-dot" aria-hidden="true" />}
         </button>
       );
     }
 
     return (
-      <div key={item.id} className={`acc-nav-row${active ? " is-active" : ""}`}>
+      <div
+        key={item.id}
+        className={`acc-nav-row${active ? " is-active" : ""}${isDetachedOpen ? " has-detached-window" : ""}`}
+        onContextMenu={(e) => {
+          if (!canDetach) return;
+          e.preventDefault();
+          setCtxMenu({ item, x: e.clientX, y: e.clientY });
+        }}
+      >
         <button
           type="button"
           className={`cmd-rail-item${active ? " on" : ""}`}
           aria-disabled={locked || undefined}
           style={locked ? { opacity: 0.48 } : undefined}
           onClick={() => runItem(item)}
-          title={locked && gate?.reason ? `${item.label} — ${gate.reason}` : item.label}
+          title={locked && gate?.reason ? `${item.label} — ${gate.reason}` : isDetachedOpen ? `${item.label} (otwarte w osobnym oknie)` : item.label}
           data-testid={`nav-item-${item.id}`}
         >
           {renderItemIcon(item.id)}
           <span className="cmd-rail-label">{item.label}</span>
+          {isDetachedOpen && <span className="smw-rail-open-dot" title="Otwarte w osobnym oknie" aria-label="Otwarte w osobnym oknie" />}
           {badge && (
             <span
               className={`cmd-rail-badge${item.badgeTone === "accent" ? " is-accent" : item.badgeTone === "live" || (item.id === "gpu" && stats.colabOnline) ? " is-live" : ""}`}
@@ -253,6 +300,21 @@ export default function CommandRail({
             </span>
           )}
         </button>
+        {canDetach && onOpenInNewWindow && canonicalTarget && (
+          <button
+            type="button"
+            className="acc-nav-mini-action smw-detach-mini"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenInNewWindow(canonicalTarget);
+            }}
+            title={`Otwórz „${item.label}” w nowym oknie`}
+            aria-label={`Otwórz ${item.label} w nowym oknie`}
+            data-testid={`nav-detach-${item.id}`}
+          >
+            <ExternalLink size={12} />
+          </button>
+        )}
         {onOpenHelp && (
           <button
             type="button"
@@ -510,6 +572,18 @@ export default function CommandRail({
             <Settings size={15} strokeWidth={1.85} />
             {!collapsed && <span className="acc-mini-btn-text">Ustawienia</span>}
           </button>
+          {onOpenWindowManager && (
+            <button
+              type="button"
+              className="cmd-rail-mini-btn"
+              onClick={onOpenWindowManager}
+              title="Menedżer otwartych okien"
+              aria-label="Menedżer okien"
+              data-testid="rail-windows-btn"
+            >
+              <ExternalLink size={15} strokeWidth={1.85} />
+            </button>
+          )}
           {onOpenHelp && (
             <button
               type="button"
@@ -524,6 +598,77 @@ export default function CommandRail({
           )}
         </div>
       </div>
+
+      {ctxMenu && (
+        <div
+          className="smw-context-menu"
+          role="menu"
+          aria-label={`Opcje modułu ${ctxMenu.item.label}`}
+          data-testid="nav-context-menu"
+          style={{
+            left: Math.min(ctxMenu.x, typeof window !== "undefined" ? Math.max(12, window.innerWidth - 230) : ctxMenu.x),
+            top: Math.min(ctxMenu.y, typeof window !== "undefined" ? Math.max(12, window.innerHeight - 170) : ctxMenu.y),
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            className="smw-context-item"
+            data-testid="nav-ctx-open-current"
+            onClick={() => {
+              const target = ctxMenu.item;
+              setCtxMenu(null);
+              if (target.kind === "guardian") onOpenGuardian();
+              else if (target.kind === "settings") onOpenSettings();
+              else onOpenScreen(target.target);
+            }}
+          >
+            Otwórz w bieżącym oknie
+          </button>
+          {onOpenInNewWindow && canonicalWindowModuleId(ctxMenu.item.target) && (
+            <button
+              type="button"
+              role="menuitem"
+              className="smw-context-item is-accent"
+              data-testid="nav-ctx-open-window"
+              onClick={() => {
+                const modId = canonicalWindowModuleId(ctxMenu.item.target);
+                setCtxMenu(null);
+                if (modId) onOpenInNewWindow(modId);
+              }}
+            >
+              Otwórz w nowym oknie ↗
+            </button>
+          )}
+          <button
+            type="button"
+            role="menuitem"
+            className="smw-context-item"
+            onClick={() => {
+              const id = ctxMenu.item.id;
+              setCtxMenu(null);
+              toggleFavorite(id);
+            }}
+          >
+            {isFavorite(ctxMenu.item.id) ? "Usuń z ulubionych" : "Dodaj do ulubionych"}
+          </button>
+          {onOpenHelp && (
+            <button
+              type="button"
+              role="menuitem"
+              className="smw-context-item"
+              onClick={() => {
+                const id = ctxMenu.item.id;
+                setCtxMenu(null);
+                onOpenHelp(id);
+              }}
+            >
+              Jak używać?
+            </button>
+          )}
+        </div>
+      )}
     </aside>
   );
 }

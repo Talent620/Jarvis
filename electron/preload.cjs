@@ -38,7 +38,73 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   siteOsStart: (tunnel = false) => ipcRenderer.invoke("jarvis:site-os-start", { tunnel: Boolean(tunnel) }),
   ensureLocalForge: (url) => ipcRenderer.invoke("jarvis:forge-ensure-local", String(url || "http://127.0.0.1:3220")),
   stopLocalForge: () => ipcRenderer.invoke("jarvis:forge-stop-local"),
-  openForgeWindow: () => ipcRenderer.invoke("jarvis:forge-open-window"),
+  openForgeWindow: (opts) => ipcRenderer.invoke("jarvis:forge-open-window", opts && typeof opts === "object" ? { section: String(opts.section || "") } : {}),
+  forgeWindowControl: (action) => ipcRenderer.invoke("jarvis:forge-window-control", String(action || "get_state")),
+  onForgeNavigate: (cb) => {
+    if (typeof cb !== "function") return () => {};
+    const handler = (_e, payload) => {
+      try {
+        if (payload && typeof payload.section === "string") cb({ section: payload.section });
+      } catch {
+        /* izolacja */
+      }
+    };
+    ipcRenderer.on("jarvis:forge-navigate", handler);
+    return () => ipcRenderer.removeListener("jarvis:forge-navigate", handler);
+  },
+  // === JARVIS 7.0 Multi-Window Registry & Cross-Window Sync ===
+  openModuleWindow: (moduleId, opts) =>
+    ipcRenderer.invoke("jarvis:window-open", {
+      moduleId: String(moduleId || ""),
+      section: opts && typeof opts === "object" && opts.section ? String(opts.section) : "",
+    }),
+  listModuleWindows: () => ipcRenderer.invoke("jarvis:window-list"),
+  focusModuleWindow: (moduleId) => ipcRenderer.invoke("jarvis:window-focus", String(moduleId || "")),
+  closeModuleWindow: (moduleId) => ipcRenderer.invoke("jarvis:window-close", String(moduleId || "")),
+  controlModuleWindow: (moduleId, action) =>
+    ipcRenderer.invoke("jarvis:window-control", {
+      moduleId: String(moduleId || ""),
+      action: String(action || "get_state"),
+    }),
+  onWindowsChanged: (cb) => {
+    if (typeof cb !== "function") return () => {};
+    const handler = (_e, rows) => {
+      try {
+        if (Array.isArray(rows)) cb(rows);
+      } catch {
+        /* izolacja */
+      }
+    };
+    ipcRenderer.on("jarvis:windows-changed", handler);
+    return () => ipcRenderer.removeListener("jarvis:windows-changed", handler);
+  },
+  onModuleNavigate: (cb) => {
+    if (typeof cb !== "function") return () => {};
+    const handler = (_e, payload) => {
+      try {
+        if (payload && typeof payload.moduleId === "string") {
+          cb({ moduleId: payload.moduleId, section: typeof payload.section === "string" ? payload.section : "" });
+        }
+      } catch {
+        /* izolacja */
+      }
+    };
+    ipcRenderer.on("jarvis:module-navigate", handler);
+    return () => ipcRenderer.removeListener("jarvis:module-navigate", handler);
+  },
+  emitWindowSync: (msg) => ipcRenderer.invoke("jarvis:window-sync-emit", msg && typeof msg === "object" ? msg : {}),
+  onWindowSync: (cb) => {
+    if (typeof cb !== "function") return () => {};
+    const handler = (_e, envelope) => {
+      try {
+        if (envelope && typeof envelope.topic === "string") cb(envelope);
+      } catch {
+        /* izolacja */
+      }
+    };
+    ipcRenderer.on("jarvis:window-sync", handler);
+    return () => ipcRenderer.removeListener("jarvis:window-sync", handler);
+  },
   ensureLocalLive: (url) => ipcRenderer.invoke("jarvis:live-ensure-local", String(url || "http://127.0.0.1:3230")),
   stopLocalLive: () => ipcRenderer.invoke("jarvis:live-stop-local"),
   localEnginesStatus: () => ipcRenderer.invoke("jarvis:local-engines-status"),

@@ -9,6 +9,7 @@
  * 100% zgodny z ES2019 (Chrome 79 / Samsung S9).
  */
 import { useEffect, useState } from "react";
+import { publishWindowSync, subscribeWindowSync } from "./windowSyncBus";
 
 export type LayoutPresetId =
   | "focus"
@@ -576,17 +577,43 @@ export function flushAdaptiveLayoutNow(): void {
   try {
     if (typeof localStorage !== "undefined") {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(loadFromDisk()));
+      publishWindowSync("layout:config", { preset: cache?.preset || "standard" });
     }
   } catch {
     /* ignore quota errors */
   }
 }
 
+let layoutSyncWired = false;
+function ensureLayoutSync(): void {
+  if (layoutSyncWired) return;
+  layoutSyncWired = true;
+  subscribeWindowSync("layout:config", () => {
+    try {
+      const raw = typeof localStorage !== "undefined" ? localStorage.getItem(STORAGE_KEY) : null;
+      if (!raw) return;
+      cache = sanitizeConfig(JSON.parse(raw));
+      applyAdaptiveLayoutCssVars(cache);
+      listeners.forEach((fn) => {
+        try {
+          fn(cache!);
+        } catch {
+          /* ignore */
+        }
+      });
+    } catch {
+      /* ignore */
+    }
+  });
+}
+
 export function getAdaptiveLayout(): AdaptiveLayoutConfig {
+  ensureLayoutSync();
   return loadFromDisk();
 }
 
 export function subscribeAdaptiveLayout(fn: (cfg: AdaptiveLayoutConfig) => void): () => void {
+  ensureLayoutSync();
   loadFromDisk();
   listeners.add(fn);
   return () => {

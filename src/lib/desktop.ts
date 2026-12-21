@@ -27,7 +27,18 @@ export interface JarvisDesktop {
   ensureLocalSiteOs?(url: string): Promise<{ ok: boolean; started?: boolean; skipped?: boolean; token?: string; error?: string }>;
   ensureLocalForge?(url?: string): Promise<{ ok: boolean; started?: boolean; skipped?: boolean; url?: string; token?: string; error?: string }>;
   stopLocalForge?(): Promise<{ ok: boolean; stopped?: boolean; externalProcess?: boolean; alreadyOff?: boolean; error?: string }>;
-  openForgeWindow?(): Promise<{ ok: boolean; reused?: boolean; error?: string }>;
+  openForgeWindow?(opts?: { section?: string }): Promise<{ ok: boolean; reused?: boolean; windowState?: { maximized?: boolean; fullScreen?: boolean }; error?: string }>;
+  forgeWindowControl?(action: "get_state" | "toggle_fullscreen" | "toggle_maximize" | "focus_main"): Promise<{ ok: boolean; maximized?: boolean; fullScreen?: boolean; error?: string }>;
+  onForgeNavigate?(cb: (payload: { section: string }) => void): () => void;
+  openModuleWindow?(moduleId: string, opts?: { section?: string }): Promise<{ ok: boolean; moduleId?: string; reused?: boolean; windowState?: { maximized?: boolean; fullScreen?: boolean }; error?: string }>;
+  listModuleWindows?(): Promise<DesktopWindowInfo[]>;
+  focusModuleWindow?(moduleId: string): Promise<{ ok: boolean; moduleId?: string; error?: string }>;
+  closeModuleWindow?(moduleId: string): Promise<{ ok: boolean; moduleId?: string; error?: string }>;
+  controlModuleWindow?(moduleId: string, action: "get_state" | "toggle_fullscreen" | "toggle_maximize" | "minimize" | "close" | "focus_main"): Promise<{ ok: boolean; moduleId?: string; maximized?: boolean; fullScreen?: boolean; error?: string }>;
+  onWindowsChanged?(cb: (rows: DesktopWindowInfo[]) => void): () => void;
+  onModuleNavigate?(cb: (payload: { moduleId: string; section: string }) => void): () => void;
+  emitWindowSync?(msg: { topic: string; payload?: unknown; sourceId?: string; ts?: number }): Promise<{ ok: boolean; delivered?: number; error?: string }>;
+  onWindowSync?(cb: (envelope: { topic: string; payload: unknown; sourceId: string; ts: number }) => void): () => void;
   ensureLocalLive?(url?: string): Promise<{ ok: boolean; started?: boolean; skipped?: boolean; url?: string; token?: string; error?: string }>;
   stopLocalLive?(): Promise<{ ok: boolean; stopped?: boolean; externalProcess?: boolean; alreadyOff?: boolean; error?: string }>;
   ensureLocalOllama?(url: string): Promise<{ ok: boolean; started?: boolean; skipped?: boolean; error?: string }>;
@@ -2392,12 +2403,12 @@ export async function getSecurityStatusOnPc(): Promise<string> {
   });
 }
 
-/** Otwórz Jarvis Forge 9.0 w osobnym, dedykowanym oknie Electron (lub nowej karcie w trybie przeglądarkowym). */
-export async function openForgeWindowOnPc(): Promise<{ ok: boolean; reused?: boolean; error?: string }> {
+/** Otwórz Jarvis Forge Workbench w osobnym, dedykowanym oknie Electron (lub nowej karcie w trybie przeglądarkowym). */
+export async function openForgeWindowOnPc(opts?: { section?: string }): Promise<{ ok: boolean; reused?: boolean; windowState?: { maximized?: boolean; fullScreen?: boolean }; error?: string }> {
   const d = desktop();
   if (d && d.openForgeWindow) {
     try {
-      return await d.openForgeWindow();
+      return await d.openForgeWindow(opts);
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) };
     }
@@ -2407,5 +2418,144 @@ export async function openForgeWindowOnPc(): Promise<{ ok: boolean; reused?: boo
     return { ok: true, reused: false };
   }
   return { ok: false, error: "Brak obsługi osobnego okna w tym środowisku." };
+}
+
+export async function controlForgeWindowOnPc(
+  action: "get_state" | "toggle_fullscreen" | "toggle_maximize" | "focus_main",
+): Promise<{ ok: boolean; maximized?: boolean; fullScreen?: boolean; error?: string }> {
+  const d = desktop();
+  if (d && d.forgeWindowControl) {
+    try {
+      return await d.forgeWindowControl(action);
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+  }
+  return { ok: false, error: "Kontrola okna Forge jest dostępna tylko w aplikacji desktopowej Electron." };
+}
+
+export interface DesktopWindowInfo {
+  moduleId: string;
+  title: string;
+  mode: "main" | "standalone" | "module";
+  isFocused: boolean;
+  isMinimized: boolean;
+  isMaximized: boolean;
+  isFullScreen: boolean;
+}
+
+export interface CrossWindowSyncEnvelope {
+  topic: string;
+  payload: unknown;
+  sourceId: string;
+  ts: number;
+}
+
+export async function openModuleWindowOnPc(
+  moduleId: string,
+  opts?: { section?: string },
+): Promise<{ ok: boolean; moduleId?: string; reused?: boolean; windowState?: { maximized?: boolean; fullScreen?: boolean }; error?: string }> {
+  const clean = String(moduleId || "").trim();
+  if (!clean) return { ok: false, error: "Brak identyfikatora modułu." };
+  if (clean.toLowerCase() === "forge") return openForgeWindowOnPc(opts);
+  const d = desktop();
+  if (d && d.openModuleWindow) {
+    try {
+      return await d.openModuleWindow(clean, opts);
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+  }
+  if (typeof window !== "undefined" && typeof window.open === "function") {
+    window.open(`#module/${encodeURIComponent(clean)}`, "_blank", "noopener");
+    return { ok: true, moduleId: clean, reused: false };
+  }
+  return { ok: false, error: "Osobne okna modułów są dostępne w aplikacji desktopowej Electron." };
+}
+
+export async function listModuleWindowsOnPc(): Promise<DesktopWindowInfo[]> {
+  const d = desktop();
+  if (d && d.listModuleWindows) {
+    try {
+      const rows = await d.listModuleWindows();
+      return Array.isArray(rows) ? rows : [];
+    } catch {
+      return [];
+    }
+  }
+  return [
+    {
+      moduleId: "main",
+      title: "JARVIS · Okno główne",
+      mode: "main",
+      isFocused: typeof document !== "undefined" ? document.hasFocus() : true,
+      isMinimized: false,
+      isMaximized: false,
+      isFullScreen: false,
+    },
+  ];
+}
+
+export async function focusModuleWindowOnPc(moduleId: string): Promise<{ ok: boolean; moduleId?: string; error?: string }> {
+  const d = desktop();
+  if (d && d.focusModuleWindow) {
+    try {
+      return await d.focusModuleWindow(moduleId);
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+  }
+  return { ok: false, error: "Aktywacja okien jest dostępna w aplikacji desktopowej Electron." };
+}
+
+export async function closeModuleWindowOnPc(moduleId: string): Promise<{ ok: boolean; moduleId?: string; error?: string }> {
+  const d = desktop();
+  if (d && d.closeModuleWindow) {
+    try {
+      return await d.closeModuleWindow(moduleId);
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+  }
+  return { ok: false, error: "Zamykanie okien modułów jest dostępne w aplikacji desktopowej Electron." };
+}
+
+export async function controlModuleWindowOnPc(
+  moduleId: string,
+  action: "get_state" | "toggle_fullscreen" | "toggle_maximize" | "minimize" | "close" | "focus_main",
+): Promise<{ ok: boolean; moduleId?: string; maximized?: boolean; fullScreen?: boolean; error?: string }> {
+  const d = desktop();
+  if (d && d.controlModuleWindow) {
+    try {
+      return await d.controlModuleWindow(moduleId, action);
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+  }
+  return { ok: false, error: "Kontrola okien jest dostępna tylko w aplikacji desktopowej Electron." };
+}
+
+export function subscribeModuleWindowsChanged(cb: (rows: DesktopWindowInfo[]) => void): () => void {
+  const d = desktop();
+  if (d && d.onWindowsChanged) return d.onWindowsChanged(cb);
+  return () => {};
+}
+
+export async function emitCrossWindowSync(msg: CrossWindowSyncEnvelope): Promise<{ ok: boolean; delivered?: number; error?: string }> {
+  const d = desktop();
+  if (d && d.emitWindowSync) {
+    try {
+      return await d.emitWindowSync(msg);
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+  }
+  return { ok: false, delivered: 0 };
+}
+
+export function subscribeCrossWindowSync(cb: (envelope: CrossWindowSyncEnvelope) => void): () => void {
+  const d = desktop();
+  if (d && d.onWindowSync) return d.onWindowSync(cb);
+  return () => {};
 }
 

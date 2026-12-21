@@ -1,12 +1,12 @@
 /**
- * MatrixRainHeader — lekki (12 FPS) nagłówek Matrix Sovereign Cyber-Foundry dla Jarvis Forge 8.0.
- * Bezpieczny dla Intel HD Graphics 2500 i jsdom (nie wywołuje canvas.getContext w jsdom,
+ * MatrixRainHeader — dyskretny, ekskluzywny nagłówek Sovereign Matrix Workbench.
+ * Subtelny deszcz glifów (#32D989) jako warstwa głębi w tle (<= 8 FPS, Zero-Blur, jsdom-safe,
  * respektuje prefers-reduced-motion, document.hidden i przycisk pauzy). 100% ES2019.
  */
 import { useEffect, useRef } from "react";
-import { ExternalLink, KeyRound, Pause, Play, ShieldCheck, Sparkles } from "lucide-react";
+import { ExternalLink, GitBranch, KeyRound, Pause, Play, ShieldCheck, Sparkles } from "lucide-react";
 
-const GLYPHS = "01JARVISFORGEAGYCODEXGEMINICLAUDE{}<>/\\|=+*#";
+const GLYPHS = "01JARVISFORGE{}<>/\\|=+*#";
 
 export interface MatrixRainHeaderProps {
   matrixTheme: boolean;
@@ -18,6 +18,8 @@ export interface MatrixRainHeaderProps {
   freeProvidersReady: number;
   checkingAccounts: boolean;
   standalone?: boolean;
+  gitBranch?: string | null;
+  gitHead?: string | null;
   onToggleMatrixTheme: () => void;
   onToggleRainPaused: () => void;
   onVerifyAccounts: () => void;
@@ -34,6 +36,8 @@ export default function MatrixRainHeader({
   freeProvidersReady,
   checkingAccounts,
   standalone = false,
+  gitBranch,
+  gitHead,
   onToggleMatrixTheme,
   onToggleRainPaused,
   onVerifyAccounts,
@@ -63,14 +67,14 @@ export default function MatrixRainHeader({
     let stopped = false;
     let timerId: ReturnType<typeof setTimeout> | null = null;
     let width = Math.max(320, canvas.clientWidth || 960);
-    let height = Math.max(100, canvas.clientHeight || 128);
-    const fontSize = 13;
+    let height = Math.max(100, canvas.clientHeight || 136);
+    const fontSize = 14;
     let cols = Math.max(12, Math.floor(width / fontSize));
     let drops: number[] = [];
 
     const resetCanvas = () => {
       width = Math.max(320, canvas.clientWidth || 960);
-      height = Math.max(100, canvas.clientHeight || 128);
+      height = Math.max(100, canvas.clientHeight || 136);
       canvas.width = width;
       canvas.height = height;
       cols = Math.max(12, Math.floor(width / fontSize));
@@ -84,11 +88,11 @@ export default function MatrixRainHeader({
     const drawTick = () => {
       if (stopped) return;
       if (typeof document !== "undefined" && document.hidden) {
-        timerId = setTimeout(drawTick, 400);
+        timerId = setTimeout(drawTick, 500);
         return;
       }
       if (!ctx) return;
-      ctx.fillStyle = "rgba(3, 8, 6, 0.22)";
+      ctx.fillStyle = "rgba(5, 10, 9, 0.24)";
       ctx.fillRect(0, 0, width, height);
       ctx.font = fontSize + "px ui-monospace, SFMono-Regular, Menlo, monospace";
 
@@ -96,19 +100,19 @@ export default function MatrixRainHeader({
         const ch = GLYPHS.charAt(Math.floor(Math.random() * GLYPHS.length));
         const x = i * fontSize;
         const y = drops[i] * fontSize;
-        ctx.fillStyle = i % 5 === 0 ? "rgba(167, 243, 208, 0.85)" : "rgba(16, 245, 156, 0.42)";
+        ctx.fillStyle = i % 6 === 0 ? "rgba(237, 244, 239, 0.50)" : "rgba(50, 217, 137, 0.36)";
         ctx.fillText(ch, x, y);
-        if (y > height && Math.random() > 0.94) {
+        if (y > height && Math.random() > 0.96) {
           drops[i] = 0;
         }
         drops[i] += 1;
       }
-      timerId = setTimeout(drawTick, 85);
+      timerId = setTimeout(drawTick, 125);
     };
 
     const onResize = () => resetCanvas();
     window.addEventListener("resize", onResize);
-    timerId = setTimeout(drawTick, 85);
+    timerId = setTimeout(drawTick, 125);
 
     return () => {
       stopped = true;
@@ -124,7 +128,7 @@ export default function MatrixRainHeader({
           ref={canvasRef}
           className="fmf-rain-canvas"
           aria-hidden="true"
-          style={{ opacity: rainPaused ? 0.14 : 0.46 }}
+          style={{ opacity: rainPaused ? 0.06 : 0.20 }}
         />
       )}
       <div className="fmf-hero-content">
@@ -133,79 +137,82 @@ export default function MatrixRainHeader({
             <span className="fmf-live-dot" aria-hidden="true" />
             <span>
               {matrixTheme
-                ? "MATRIX SOVEREIGN CYBER-FOUNDRY · MULTI-AGENT & 0.00 PLN IDE"
-                : "JARVIS FORGE 8.0 · OBSIDIAN STUDIO & MULTI-AGENT IDE"}
+                ? "SOVEREIGN MATRIX WORKBENCH · AUTONOMICZNE ŚRODOWISKO INŻYNIERYJNE"
+                : "JARVIS FORGE · OBSIDIAN WORKBENCH"}
             </span>
           </div>
           <h3 className="fmf-hero-title">
-            Wszystkie silniki kodowania w jednym miejscu
+            Centrum misji, agentów i recenzji kodu — limit 0,00 PLN
           </h3>
           <p className="fmf-hero-sub">
-            Uruchamiaj darmowy Autopilot <strong>0.00 PLN</strong>,{" "}
-            <strong>Antigravity (agy)</strong>, <strong>Claude Opus 5.5 Ultra</strong>,{" "}
-            <strong>OpenAI Codex</strong>, <strong>Gemini Ultra Bridge</strong>,{" "}
-            <strong>OpenCode</strong>, <strong>Qwen Code Free</strong>,{" "}
-            <strong>Claude Code</strong> lub równoległą <strong>Arenę 3 modeli</strong>.
+            Jeden spójny warsztat dla wszystkich 9 silników: izolowane Git worktree, Auto-Router Złożoności,
+            drabina dowodowa JSONL oraz twarda ochrona kosztowa.
           </p>
-          <div className="fmf-hero-stats" aria-label="Status kont i silników Forge">
+          <div className="fmf-hero-stats" aria-label="Status środowiska Forge">
             <span className="fmf-stat-pill is-ok">
-              <ShieldCheck size={13} aria-hidden="true" />
-              <span>Konta połączone: {accountsConnected}/{accountsTotal || 10}</span>
+              <ShieldCheck size={14} aria-hidden="true" />
+              <span>Konta: {accountsConnected}/{accountsTotal || 10}</span>
             </span>
             <span className="fmf-stat-pill is-emerald">
-              <Sparkles size={13} aria-hidden="true" />
-              <span>Silniki CLI gotowe: {harnessesReady}/{harnessesTotal || 7}</span>
+              <Sparkles size={14} aria-hidden="true" />
+              <span>Silniki CLI: {harnessesReady}/{harnessesTotal || 7}</span>
             </span>
             <span className="fmf-stat-pill is-cyan">
-              <span>Darmowe API (0 PLN): {freeProvidersReady}</span>
+              <span>Darmowe API: {freeProvidersReady}</span>
             </span>
+            {gitBranch && (
+              <span className="fmf-stat-pill">
+                <GitBranch size={13} aria-hidden="true" />
+                <span>{gitBranch}{gitHead ? ` @ ${gitHead}` : ""}</span>
+              </span>
+            )}
           </div>
         </div>
-
         <div className="fmf-hero-actions">
           {!standalone && onOpenStandaloneWindow && (
             <button
               type="button"
-              className="fmf-btn"
+              className="fmf-btn fmf-btn-primary"
               onClick={onOpenStandaloneWindow}
               data-testid="forge-open-window-btn"
-              title="Otwórz Jarvis Forge 9.0 w osobnym, pełnowymiarowym oknie IDE"
+              title="Otwórz Forge w dedykowanym, pełnowymiarowym oknie desktopowym Electron"
             >
               <ExternalLink size={14} aria-hidden="true" />
-              <span>Osobne okno IDE</span>
+              <span>Osobne okno Workbench</span>
             </button>
           )}
           <button
             type="button"
-            className="fmf-btn fmf-btn-primary"
+            className="fmf-btn"
             onClick={onVerifyAccounts}
             disabled={checkingAccounts}
             data-testid="forge-verify-accounts-btn"
           >
             <KeyRound size={14} aria-hidden="true" />
-            <span>{checkingAccounts ? "Sprawdzam konta…" : "Sprawdź / Połącz konta"}</span>
-          </button>
-          <button
-            type="button"
-            className="fmf-btn"
-            onClick={onToggleMatrixTheme}
-            data-testid="forge-matrix-theme-toggle"
-          >
-            <span>{matrixTheme ? "🟢 Matrix Foundry" : "🌑 Obsidian Studio"}</span>
+            <span>{checkingAccounts ? "Sprawdzam…" : "Sprawdź konta"}</span>
           </button>
           {matrixTheme && (
             <button
               type="button"
-              className="fmf-btn fmf-btn-icon"
+              className="fmf-btn"
               onClick={onToggleRainPaused}
-              aria-label={rainPaused ? "Wznów animację deszczu Matrix" : "Wstrzymaj animację deszczu Matrix"}
-              title={rainPaused ? "Wznów efekt Matrix" : "Pauza efektu Matrix"}
-              data-testid="forge-matrix-rain-toggle"
+              aria-pressed={rainPaused}
+              data-testid="forge-matrix-pause-btn"
+              title={rainPaused ? "Wznów subtelne tło Matrix" : "Zatrzymaj animację tła Matrix"}
             >
               {rainPaused ? <Play size={14} aria-hidden="true" /> : <Pause size={14} aria-hidden="true" />}
-              <span>{rainPaused ? "Wznów deszcz" : "Pauza deszczu"}</span>
+              <span>{rainPaused ? "Tło: Pauza" : "Tło: Ruch"}</span>
             </button>
           )}
+          <button
+            type="button"
+            className="fmf-btn"
+            onClick={onToggleMatrixTheme}
+            aria-pressed={matrixTheme}
+            data-testid="forge-matrix-theme-toggle"
+          >
+            <span>{matrixTheme ? "Motyw: Matrix" : "Motyw: Obsidian"}</span>
+          </button>
         </div>
       </div>
     </header>

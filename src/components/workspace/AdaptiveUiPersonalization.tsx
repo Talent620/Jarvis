@@ -8,6 +8,7 @@
  */
 import { useState } from "react";
 import { Download, RotateCcw, Save, Trash2, Upload } from "lucide-react";
+import { useMultiWindowPrefs, type UiScalePct } from "../../lib/windowRegistry";
 import {
   LAYOUT_LIMITS,
   LAYOUT_PRESETS,
@@ -44,6 +45,7 @@ export interface AdaptiveUiPersonalizationProps {
 
 export default function AdaptiveUiPersonalization({ onCloseSettings }: AdaptiveUiPersonalizationProps) {
   const layout = useAdaptiveLayout();
+  const [mwPrefs, updateMwPrefs] = useMultiWindowPrefs();
   const [profileName, setProfileName] = useState("");
   const [jsonBoxOpen, setJsonBoxOpen] = useState(false);
   const [jsonText, setJsonText] = useState("");
@@ -404,6 +406,57 @@ export default function AdaptiveUiPersonalization({ onCloseSettings }: AdaptiveU
             })}
           </div>
         </details>
+      </div>
+
+      {/* 4b. Pulpit wielooknowy (Multi-Window) i Skala czytelności UI */}
+      <div className="acc-pers-block" data-testid="multiwindow-settings-card">
+        <h4>Pulpit wielooknowy (Multi-Window) &amp; Skala czytelności</h4>
+        <div style={{ display: "grid", gap: 8 }}>
+          <label className="smw-winmgr-toggle">
+            <input
+              type="checkbox"
+              checked={mwPrefs.openModulesInSeparateWindow}
+              onChange={(e) => updateMwPrefs({ openModulesInSeparateWindow: e.target.checked })}
+              data-testid="settings-pref-separate-windows"
+            />
+            <span>Domyślnie otwieraj główne moduły JARVIS w osobnych oknach (Electron)</span>
+          </label>
+          <label className="smw-winmgr-toggle">
+            <input
+              type="checkbox"
+              checked={mwPrefs.alwaysSeparateForge}
+              onChange={(e) => updateMwPrefs({ alwaysSeparateForge: e.target.checked })}
+              data-testid="settings-pref-separate-forge"
+            />
+            <span>Zawsze otwieraj Jarvis Forge w niezależnym oknie Workbench</span>
+          </label>
+          <label className="smw-winmgr-toggle">
+            <input
+              type="checkbox"
+              checked={mwPrefs.restoreWindowsOnStartup}
+              onChange={(e) => updateMwPrefs({ restoreWindowsOnStartup: e.target.checked })}
+              data-testid="settings-pref-restore-windows"
+            />
+            <span>Przywracaj ostatnio otwarte okna modułów przy uruchomieniu</span>
+          </label>
+          <div className="smw-winmgr-scale-row">
+            <span>Skala czytelności interfejsu:</span>
+            <div className="smw-seg-group" role="group" aria-label="Skala czytelności interfejsu">
+              {([100, 110, 125] as UiScalePct[]).map((sc) => (
+                <button
+                  key={sc}
+                  type="button"
+                  className={`smw-seg-btn${mwPrefs.uiScale === sc ? " is-active" : ""}`}
+                  aria-pressed={mwPrefs.uiScale === sc}
+                  data-testid={`settings-ui-scale-${sc}`}
+                  onClick={() => updateMwPrefs({ uiScale: sc })}
+                >
+                  {sc}%
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* 5. Zapisywanie własnych nazwanych profili i Eksport/Import */}

@@ -9,6 +9,13 @@ import { answerProjectQuestion, type KnowledgeIndex } from "./projectKnowledge";
 import { captureContextSnapshot, saveCachedFix } from "./contextSnapshotBuffer";
 import { requestScreen, resolveScreen, SCREENS } from "./navIntent";
 import { invokeAction } from "./capabilityGateway";
+import {
+  completeToolExecution,
+  failToolExecution,
+  markToolUnavailable,
+  startToolExecution,
+  updateToolExecution,
+} from "./toolStatusStore";
 import { financeSummaryText, FINANCE_STATUSES, applyPayment, financeKpis } from "./finance";
 import { calibrationSummary, calibrationText, explainLearning } from "./predictionLedger";
 import { recommendBrain } from "./brainAdvisor";
@@ -5802,10 +5809,14 @@ export async function runTool(
   opts?: { taskId?: string; conversationId?: string; idempotencyKey?: string; forceRepeat?: boolean; objective?: string },
 ): Promise<string> {
   const fn = executors[name];
-  if (!fn) return `Nieznane narzędzie: ${name}`;
+  if (!fn) {
+    markToolUnavailable(name, name, `Nieznane narzędzie „${name}”.`, "chat");
+    return `Nieznane narzędzie: ${name}`;
+  }
 
   if (store.settings.onDeviceOnly && CLOUD_READ_TOOLS.has(name)) {
     const blockedMsg = `Tryb on-device jest włączony — narzędzie sieciowe „${name}” zostało zablokowane dla ochrony prywatności.`;
+    markToolUnavailable(name, name, blockedMsg, "chat");
     audit({ tool: name, input, output: blockedMsg, status: "denied" });
     return formatAgentErrorRecovery(name, blockedMsg);
   }
@@ -5830,6 +5841,17 @@ export async function runTool(
   // Bramka uprawnień (write/outbound wymagają zgody; read przechodzi).
   const allowed = await requestConsent(name, input);
   if (!allowed) {
+    const waitId = startToolExecution({
+      toolId: name,
+      label: name,
+      permissionLevel: "CONSENT",
+      origin: "chat",
+      progressText: "Oczekiwanie na zgodę lub odrzucono",
+    });
+    updateToolExecution(waitId, {
+      status: "Waiting",
+      progressText: "Wymagana zgoda użytkownika",
+    });
     recordTaskCheckpoint({
       taskId: opts?.taskId,
       conversationId: opts?.conversationId,
@@ -5848,6 +5870,13 @@ export async function runTool(
   }
 
   const headBefore = peekUndoHead(name);
+  const trackerId = startToolExecution({
+    toolId: name,
+    label: name,
+    permissionLevel: "AUTO",
+    origin: "chat",
+    progressText: `Wykonywanie narzędzia ${name}…`,
+  });
   emitStep(name);
   try {
     const out = await fn(input);
@@ -5912,11 +5941,15 @@ export async function runTool(
       undo: captureUndo(name, headBefore),
     });
     if (!failedOut) {
+      completeToolExecution(trackerId, outText.slice(0, 260));
       try { recordToolInvocation(name, input); } catch { /* ignore */ }
+    } else {
+      failToolExecution(trackerId, outText.slice(0, 260));
     }
     return finalOut;
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
+    failToolExecution(trackerId, msg);
     recordTaskCheckpoint({
       taskId: opts?.taskId,
       conversationId: opts?.conversationId,

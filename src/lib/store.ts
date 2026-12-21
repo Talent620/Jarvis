@@ -2,6 +2,7 @@ import type { AppData, Settings } from "../types";
 import { emptyProfile } from "./profile";
 import { toast } from "./toast";
 import { idbAvailable, idbGet, idbSet } from "./db";
+import { publishWindowSync, subscribeWindowSync } from "./windowSyncBus";
 
 const DATA_KEY = "jarvis.data.v2";
 const SETTINGS_KEY = "jarvis.settings.v2";
@@ -470,6 +471,9 @@ export class Store {
    * Idempotentnie podepnij globalne listenery (#2 sync kart, #4 flush przy zamknięciu). NAJPIERW
    * odpina ewentualne poprzednie (HMR/druga instancja), więc listenery nie mogą narastać.
    */
+  private offWindowSyncData: (() => void) | null = null;
+  private offWindowSyncSettings: (() => void) | null = null;
+
   private bindGlobalListeners() {
     if (typeof window === "undefined") return;
     try {
@@ -477,6 +481,11 @@ export class Store {
       window.addEventListener("storage", this.onStorage);
       window.addEventListener("pagehide", this.flushOnHide);
       if (typeof document !== "undefined") document.addEventListener("visibilitychange", this.onVisibility);
+      this.offWindowSyncData = subscribeWindowSync("store:data", () => this.reloadDataFromDisk());
+      this.offWindowSyncSettings = subscribeWindowSync("store:settings", () => {
+        this.settings = normalizeSettings(read<Settings>(SETTINGS_KEY, defaultSettings));
+        this.emit();
+      });
       boundStore = this;
     } catch { /* środowisko bez window/document — pomiń */ }
   }
@@ -488,6 +497,10 @@ export class Store {
       window.removeEventListener("storage", this.onStorage);
       window.removeEventListener("pagehide", this.flushOnHide);
       if (typeof document !== "undefined") document.removeEventListener("visibilitychange", this.onVisibility);
+      this.offWindowSyncData?.();
+      this.offWindowSyncData = null;
+      this.offWindowSyncSettings?.();
+      this.offWindowSyncSettings = null;
     } catch { /* ignore */ }
     if (boundStore === this) boundStore = null;
   }
@@ -644,6 +657,7 @@ export class Store {
     capCollections(this.data); // utnij rozrośnięte logi (sentMail/contentPosts) przed zapisem
     this.persistData();
     this.emit();
+    publishWindowSync("store:data", { version: this.version });
   }
 
   setSettings(patch: Partial<Settings>) {
@@ -651,6 +665,7 @@ export class Store {
     // Na dysk idzie wersja po transformacji (np. z wymazanymi kluczami); pamięć bez zmian.
     write(SETTINGS_KEY, settingsPersistTransform(this.settings));
     this.emit();
+    publishWindowSync("store:settings", { version: this.version });
   }
 }
 

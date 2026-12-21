@@ -10,11 +10,14 @@ import "./styles/sovereignNexus.css";
 import "./styles/adaptiveCommandCenter.css";
 import "./styles/sovereignLuxuryWow.css";
 import "./styles/forgeMatrixFoundry.css";
+import "./styles/sovereignMatrixDesktop.css";
 import { installSecretsVault } from "./lib/secretsVault";
 import { ensureOwnerDefaultAutonomy } from "./lib/permissions";
 import { applyPerformanceProfile } from "./lib/performanceProfile";
 import { setChatStorageWarner } from "./lib/chats";
 import { installGlobalFaultShield, lazyWithRetry } from "./lib/faultShield";
+import { initWindowSyncBus } from "./lib/windowSyncBus";
+import { applyUiScaleFromPrefs } from "./lib/windowRegistry";
 
 // Kompatybilność Chrome 79 / Samsung S9 (ES2019): bezpieczne polyfille dla `replaceAll` (ES2021)
 // oraz `structuredClone` (Chrome 98+, używane wewnętrznie m.in. przez pdfjs-dist).
@@ -48,16 +51,30 @@ if (typeof globalThis.structuredClone !== "function") {
 const App = lazyWithRetry(() => import("./App"));
 const NeuralInterface = lazyWithRetry(() => import("./components/jarvis-ui/NeuralInterface"));
 const ForgeStandalone = lazyWithRetry(() => import("./components/ForgeWorkspace"));
+const ModuleWindowHost = lazyWithRetry(() => import("./components/ModuleWindowHost"));
 const cleanHash = typeof location !== "undefined" ? location.hash.replace(/^#\/?/, "") : "";
 const isNeural = cleanHash === "neural";
 const isForgeStandalone = /^forge(\b|\/|$)/i.test(cleanHash);
-window.addEventListener("hashchange", () => location.reload()); // przełączanie #neural / #forge ⇄ klasyczny
+const moduleHashMatch = cleanHash.match(/^module\/([a-z0-9_-]+)/i);
+const standaloneModuleId = moduleHashMatch ? moduleHashMatch[1] : "";
+const isModuleStandalone = Boolean(standaloneModuleId);
+if (isForgeStandalone && typeof document !== "undefined") {
+  document.title = "JARVIS Forge · Sovereign Matrix Workbench";
+} else if (isModuleStandalone && typeof document !== "undefined") {
+  document.title = `JARVIS · ${standaloneModuleId}`;
+}
+window.addEventListener("hashchange", () => location.reload()); // przełączanie #neural / #forge / #module/* ⇄ klasyczny
 
 installSecretsVault(); // szyfrowanie kluczy w spoczynku (no-op, gdy wyłączone)
 ensureOwnerDefaultAutonomy(); // pełna autonomia właściciela UNRESTRICTED + optymalne ustawienia zakładka po zakładce
+initWindowSyncBus(); // lekka szyna synchronizacji między wszystkimi oknami JARVIS
+applyUiScaleFromPrefs(); // zastosuj zapamiętaną skalę UI (100% / 110% / 125%)
 
-// Asynchroniczny rozruch demonów nieblokujących pierwszej klatki UI — znacząco odchudza startowy chunk index-*.js.
-void Promise.resolve().then(async () => {
+// Asynchroniczny rozruch demonów nieblokujących pierwszej klatki UI — uruchamiany WYŁĄCZNIE
+// w oknie głównym, aby okna podrzędne (Forge / #module/*) nie duplikowały usług w tle.
+const isChildWindow = isForgeStandalone || isModuleStandalone;
+if (!isChildWindow) {
+  void Promise.resolve().then(async () => {
   try {
     const [
       { recoverInterruptedTasks },
@@ -105,7 +122,10 @@ void Promise.resolve().then(async () => {
       /* cichy fallback startowy */
     }
   }
-});
+  });
+} else if (typeof window !== "undefined" && Boolean((window as { jarvisDesktop?: { readEnvConfig?: unknown } }).jarvisDesktop?.readEnvConfig)) {
+  void import("./lib/credentialVault").then(({ hydratePermanentOwnerDefaults }) => hydratePermanentOwnerDefaults()).catch(() => {});
+}
 
 // Profil wydajności: na słabszych urządzeniach (np. S9) włącz klasę low-power (CSS zdejmuje
 // blur/ciężkie animacje). Pauzuj animacje, gdy aplikacja schowana (bateria/CPU).
@@ -148,8 +168,12 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <ErrorBoundary label="głównego interfejsu">
       {isForgeStandalone ? (
-        <Suspense fallback={<ScreenSkeleton name="Jarvis Forge 9.0 IDE" />}>
+        <Suspense fallback={<ScreenSkeleton name="JARVIS Forge · Sovereign Matrix Workbench" />}>
           <ForgeStandalone standalone onClose={() => window.close()} />
+        </Suspense>
+      ) : isModuleStandalone ? (
+        <Suspense fallback={<ScreenSkeleton name={`JARVIS · ${standaloneModuleId}`} />}>
+          <ModuleWindowHost moduleId={standaloneModuleId} />
         </Suspense>
       ) : isNeural ? (
         <Suspense fallback={<ScreenSkeleton name="Neural Interface" />}>

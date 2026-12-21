@@ -1187,6 +1187,30 @@ export function previewForgeModelRouteLocal(goal: string, preferZeroCost = false
   };
 }
 
+export interface ForgeRepoInspectResponse {
+  ok: boolean;
+  repoRoot: string;
+  profile?: {
+    name?: string;
+    git?: { isRepo?: boolean; branch?: string | null; head?: string | null; dirty?: boolean };
+    frameworks?: string[];
+  };
+  totalFiles?: number;
+  edgeCount?: number;
+  coreModules?: string[];
+}
+
+export async function inspectForgeRepo(repoPath?: string): Promise<ForgeRepoInspectResponse | null> {
+  try {
+    const q = repoPath ? `?path=${encodeURIComponent(repoPath)}` : "";
+    const res = await forgeFetch<ForgeRepoInspectResponse>(`/api/repo/inspect${q}`);
+    if (res && res.ok) return res;
+  } catch {
+    /* serwer offline lub brak dostępu */
+  }
+  return null;
+}
+
 export async function getForgeModelCatalog(): Promise<{ ok: boolean; catalog: ForgeModelCatalogItem[] }> {
   try {
     const res = await forgeFetch<{ ok: boolean; catalog: ForgeModelCatalogItem[] }>("/api/models/catalog");

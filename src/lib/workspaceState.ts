@@ -8,6 +8,7 @@
  * 100% ES2019 safe — bez lookbehind, bez klas Unicode, bez replaceAll ani metody at.
  */
 import { useCallback, useEffect, useState } from "react";
+import { publishWindowSync, subscribeWindowSync } from "./windowSyncBus";
 
 export interface PaneSizesState {
   left: number;
@@ -48,6 +49,7 @@ export const DEFAULT_PANE_SIZES: PaneSizesState = {
 let memRaw = "";
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 let beforeUnloadWired = false;
+let syncBusWired = false;
 const listeners = new Set<() => void>();
 
 function readRawFromStorage(): string {
@@ -110,6 +112,13 @@ function loadInitialStore(): WorkspaceStoreSnapshot {
 let state: WorkspaceStoreSnapshot = loadInitialStore();
 
 function ensureBeforeUnload(): void {
+  if (!syncBusWired) {
+    syncBusWired = true;
+    subscribeWindowSync("workspace:state", () => {
+      state = loadInitialStore();
+      notify();
+    });
+  }
   if (beforeUnloadWired || typeof window === "undefined") return;
   beforeUnloadWired = true;
   try {
@@ -171,6 +180,7 @@ export function flushWorkspaceStateNow(): void {
     flushTimer = null;
   }
   writeRawToStorage(serializeForStorage());
+  publishWindowSync("workspace:state", { at: Date.now() });
 }
 
 export function subscribeWorkspaceState(cb: () => void): () => void {

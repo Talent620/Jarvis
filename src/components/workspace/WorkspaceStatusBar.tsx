@@ -52,10 +52,17 @@ function livePhaseLabel(phase: string): string {
 
 export interface WorkspaceStatusBarProps {
   activeScreen: string | null;
+  openWindowCount?: number;
+  onOpenWindowManager?: () => void;
   onOpenHelp?: (moduleId: string) => void;
 }
 
-export default function WorkspaceStatusBar({ activeScreen, onOpenHelp }: WorkspaceStatusBarProps) {
+export default function WorkspaceStatusBar({
+  activeScreen,
+  openWindowCount = 1,
+  onOpenWindowManager,
+  onOpenHelp,
+}: WorkspaceStatusBarProps) {
   const layout = useAdaptiveLayout();
   const live = useConversationSessionState();
   const [tasks, setTasks] = useState(() => listAutonomousTasks());
@@ -180,6 +187,18 @@ export default function WorkspaceStatusBar({ activeScreen, onOpenHelp }: Workspa
           <PanelRight size={12} aria-hidden="true" />
           <span>Inspektor</span>
         </button>
+        {onOpenWindowManager && (
+          <button
+            type="button"
+            className="acc-sb-btn"
+            data-testid="statusbar-windows-btn"
+            onClick={onOpenWindowManager}
+            title="Zarządzaj otwartymi oknami JARVIS i modułów"
+          >
+            <Layers size={12} aria-hidden="true" />
+            <span>Okna: {openWindowCount}</span>
+          </button>
+        )}
         {onOpenHelp && (
           <button
             type="button"
