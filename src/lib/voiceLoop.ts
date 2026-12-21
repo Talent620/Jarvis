@@ -32,6 +32,7 @@ import {
   type LiveVoiceIntent,
 } from "./liveVoicePro";
 import { buildResumeWorkBriefing, detectResumeWorkIntent } from "./taskCheckpointLedger";
+import { isIncognitoActive } from "./incognitoSession";
 import { buildStanceSystemDirective, parseVoiceStanceOverride, type ConversationStance } from "./voiceStance";
 import type { LivePersona } from "./jarvisLiveClient";
 import type { Msg, ProviderId } from "./providers/types";
@@ -122,7 +123,7 @@ export class ConversationLoop {
       this.acousticBargeMonitor?.stop();
       stopSpeaking();
       playLiveCue("barge_in", this.earconsEnabled);
-      try { recordCorrectionLesson("", true); } catch { /* best-effort */ }
+      try { if (!isIncognitoActive()) recordCorrectionLesson("", true); } catch { /* best-effort */ }
       if (!this.closed) {
         this.opts.onBargeIn?.();
         this.onCaption("✋ Przerwano — słucham…");
@@ -368,7 +369,7 @@ export class ConversationLoop {
 
     this.onCaption(attachedImage ? `📷🗣 ${text}` : "🗣 " + text);
     this.opts.onTurn?.({ id: userTurnId, role: "user", text, hasVision: Boolean(attachedImage) });
-    try { autoCaptureLiveMemoryFact(text); } catch { /* ignore */ }
+    try { if (!isIncognitoActive()) autoCaptureLiveMemoryFact(text); } catch { /* ignore */ }
 
     // Natychmiastowe sterowanie myszką/kursorem/oknami na Desktopie (< 30 ms, 0 zł, bez blokad zgody w UNRESTRICTED)
     if (isDesktop() && (!liveIntent || liveIntent.type !== "vision_look")) {
@@ -635,8 +636,8 @@ export class ConversationLoop {
       if (prev.image) delete prev.image;
     }
     this.history.push(attachedImage ? { role: "user", content: text, image: attachedImage } : { role: "user", content: text });
-    // Pamięć decyzji: jeśli padło ustalenie/zobowiązanie — zapamiętaj na przyszłe sesje.
-    if (this.opts.captureDecisions) {
+    // Pamięć decyzji: jeśli padło ustalenie/zobowiązanie — zapamiętaj na przyszłe sesje (chyba że Incognito).
+    if (this.opts.captureDecisions && !isIncognitoActive()) {
       const d = detectDecision(text);
       if (d) recordBossDecision(d.due ? `${d.statement} (termin: ${d.due})` : d.statement);
     }

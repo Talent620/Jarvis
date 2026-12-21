@@ -119,6 +119,18 @@ export function parseLiveStanceOverride(text) {
   return { switchedTo: null, strippedCommand: "", pureSwitch: false, ackPl: "" };
 }
 
+export function parseLiveIncognitoCommand(text) {
+  const clean = String(text || "").trim();
+  if (!clean) return "none";
+  if (/(?:wy[łl][ąa]cz\s+(?:tryb\s+)?incognito|koniec\s+incognito|zapisuj\s+rozmow[ęey]|wr[oó][ćc]\s+do\s+pami[ęe]ci)/i.test(clean)) {
+    return "disable";
+  }
+  if (/(?:w[łl][ąa]cz\s+(?:tryb\s+)?incognito|tryb\s+incognito|rozmowa\s+bez\s+(?:pami[ęe]ci|zapisu)|bez\s+zapisu\s+rozmowy|bez\s+pami[ęe]ci\s+incognito)/i.test(clean)) {
+    return "enable";
+  }
+  return "none";
+}
+
 function safeEqual(a, b) {
   const ba = Buffer.from(String(a || ""), "utf8");
   const bb = Buffer.from(String(b || ""), "utf8");
@@ -1752,6 +1764,21 @@ export function createLiveVoiceServer(opts = {}) {
     let requestedMode = profilesConfig.active_mode || "auto";
     const allowWsUnrestricted = Boolean(ws._jarvisIsLoopback) || opts.allowLanUnrestricted === true;
     let sessionStance = "companion_debate";
+    let sessionIncognito = false;
+    const incognitoTurns = [];
+    const saveTurnSafe = (payload) => {
+      if (sessionIncognito) {
+        incognitoTurns.push({
+          role: payload.role === "assistant" ? "assistant" : "user",
+          content: String(payload.content || ""),
+          spokenText: String(payload.spokenText || payload.content || ""),
+          interrupted: Boolean(payload.interrupted),
+        });
+        if (incognitoTurns.length > 40) incognitoTurns.splice(0, incognitoTurns.length - 40);
+        return;
+      }
+      memoryStore.saveTurn(sessionId, payload);
+    };
     let sessionUnrestricted = Boolean(
       defaultUnrestricted ||
         (allowWsUnrestricted && String(urlObj.searchParams.get("autonomy") || "").trim().toUpperCase() === "UNRESTRICTED"),
@@ -1830,7 +1857,7 @@ export function createLiveVoiceServer(opts = {}) {
         lastCutOffContinuation = cutOffUnheard;
       }
       if (hadActive && spokenPrefix) {
-        memoryStore.saveTurn(sessionId, {
+        saveTurnSafe({
           role: "assistant",
           content: cutOffUnheard
             ? `[SPOKEN] ${spokenPrefix}\n[CUT_OFF_UNHEARD] ${cutOffUnheard}`
@@ -1983,13 +2010,42 @@ export function createLiveVoiceServer(opts = {}) {
         }
       }
 
-      // 2) Zapisz wypowiedź użytkownika w pamięci krótkoterminowej (SQLite)
-      memoryStore.saveTurn(sessionId, { role: "user", content: cleanText, mode: requestedMode });
+      // 1d) Głosowy Tryb Incognito (zero pamięci i zero zapisu na dysk)
+      const incCmd = parseLiveIncognitoCommand(cleanText);
+      if (incCmd === "enable") {
+        sessionIncognito = true;
+        incognitoTurns.length = 0;
+        sendEvent({ type: "incognito_changed", enabled: true, source: "voice" });
+        await speakDirectReply(
+          turnId,
+          "Tryb incognito włączony. Ta rozmowa żyje wyłącznie w pamięci RAM — nie zapisuję historii ani wspomnień.",
+          abortCtrl.signal,
+          { mode: "FAST", model: "incognito_gate", turnStart, vadMs, asrMs },
+        );
+        return;
+      }
+      if (incCmd === "disable") {
+        sessionIncognito = false;
+        incognitoTurns.length = 0;
+        sendEvent({ type: "incognito_changed", enabled: false, source: "voice" });
+        await speakDirectReply(
+          turnId,
+          "Wyłączyłem tryb incognito i wyczyściłem bufor RAM. Wracamy do normalnej rozmowy z pamięcią.",
+          abortCtrl.signal,
+          { mode: "FAST", model: "incognito_gate", turnStart, vadMs, asrMs },
+        );
+        return;
+      }
 
-      // 3) Selektywna ekstrakcja faktów do pamięci długoterminowej (odrzuca szum i sekrety!)
-      const newlySaved = memoryStore.extractAndPersist(sessionId, cleanText);
-      if (newlySaved.length) {
-        sendEvent({ type: "memory_saved", turnId, items: newlySaved });
+      // 2) Zapisz wypowiedź użytkownika w pamięci krótkoterminowej (lub wyłącznie w RAM w trybie Incognito)
+      saveTurnSafe({ role: "user", content: cleanText, mode: requestedMode });
+
+      // 3) Selektywna ekstrakcja faktów do pamięci długoterminowej (pominięta w trybie Incognito!)
+      if (!sessionIncognito) {
+        const newlySaved = memoryStore.extractAndPersist(sessionId, cleanText);
+        if (newlySaved.length) {
+          sendEvent({ type: "memory_saved", turnId, items: newlySaved });
+        }
       }
 
       // 4) Router FAST / SMART / DEEP
@@ -2087,15 +2143,17 @@ export function createLiveVoiceServer(opts = {}) {
         }
       }
 
-      // 6) Dłuższy kontekst: głęboki RAG z pamięci długoterminowej + do 24 wcześniejszych tur sesji + pełne podsumowanie
-      const skipAutoRag = (route.mode === "FAST" && isShortGreetingOrAck(effectiveText)) || toolIntent?.tool === "recall_memory";
+      // 6) Dłuższy kontekst: głęboki RAG z pamięci długoterminowej (POMIJANY w Incognito!) + do 24 wcześniejszych tur sesji + pełne podsumowanie
+      const skipAutoRag = sessionIncognito || (route.mode === "FAST" && isShortGreetingOrAck(effectiveText)) || toolIntent?.tool === "recall_memory";
       const rawRagHits = skipAutoRag
         ? []
         : await memoryStore.retrieveContext(effectiveText, route.mode === "FAST" ? 4 : 8);
       if (abortCtrl.signal.aborted || turnId !== activeTurnId) return;
       const ragHits = route.mode === "FAST" ? rawRagHits.filter((m) => (m.score ?? 1) >= 0.25) : rawRagHits;
       const ragBlock = ragHits.length ? ragHits.map((m) => `- [${m.category}] ${m.content}`).join("\n") : "";
-      const hist = memoryStore.getSessionHistory(sessionId, 32);
+      const hist = sessionIncognito
+        ? { session: { summary: "" }, turns: incognitoTurns }
+        : memoryStore.getSessionHistory(sessionId, 32);
       const maxPrior = route.mode === "FAST" ? 8 : route.mode === "SMART" ? 16 : 24;
       const priorTurns = hist.turns.slice(0, -1).slice(-maxPrior).map((t) => ({
         role: t.role === "assistant" ? "assistant" : "user",
@@ -2264,7 +2322,7 @@ export function createLiveVoiceServer(opts = {}) {
       activeSpokenSentences = [];
       activeTurnMeta = null;
 
-      memoryStore.saveTurn(sessionId, {
+      saveTurnSafe({
         role: "assistant",
         content: llmRes.text,
         spokenText: finalSpoken,
@@ -2335,7 +2393,7 @@ export function createLiveVoiceServer(opts = {}) {
           activeSpokenSentences.push(clean);
           schedulePlaybackTail(turnId, directAudioBytes);
           const totalMs = Math.round(performance.now() - meta.turnStart);
-          memoryStore.saveTurn(sessionId, {
+          saveTurnSafe({
             role: "assistant",
             content: clean,
             spokenText: clean,
@@ -2542,6 +2600,12 @@ export function createLiveVoiceServer(opts = {}) {
             break;
           }
 
+          case "set_incognito":
+            sessionIncognito = Boolean(msg.enabled);
+            incognitoTurns.length = 0;
+            sendEvent({ type: "incognito_changed", enabled: sessionIncognito, source: "ui" });
+            break;
+
           case "set_stance":
             if (msg.stance === "execute_now" || msg.stance === "companion_debate") {
               sessionStance = msg.stance;
@@ -2723,9 +2787,11 @@ export function createLiveVoiceServer(opts = {}) {
         try { activeAbort.abort(); } catch { /* ignore */ }
         activeAbort = null;
       }
-      // Zapisz stan kontekstu w SQLite na wypadek nagłego zerwania połączenia
+      // Zapisz stan kontekstu w SQLite (POMIJANE w Incognito — czyścimy bufor RAM!)
       const spokenPrefix = activeSpokenSentences.join(" ").trim();
-      if (assistantSpeaking && spokenPrefix) {
+      if (sessionIncognito) {
+        incognitoTurns.length = 0;
+      } else if (assistantSpeaking && spokenPrefix) {
         memoryStore.saveTurn(sessionId, {
           role: "assistant",
           content: `${spokenPrefix} [rozłączono]`,

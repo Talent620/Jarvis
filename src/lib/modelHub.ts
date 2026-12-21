@@ -5,6 +5,7 @@
  * ES2019 / Chrome 79 (Samsung S9) safe — bez lookbehind i bez \p{...}.
  */
 import { store } from "./store";
+import { setIncognitoActive } from "./incognitoSession";
 import { PROVIDERS, PROVIDER_LIST } from "./providers/registry";
 import { primaryKey } from "./keys";
 import { loadLifeCompass } from "./lifeCompass";
@@ -988,4 +989,226 @@ export function rankRealtimeVoiceCandidates(input: {
   }
 
   return out;
+}
+
+// === Katalog darmowych modeli (0,00 PLN) + 1-klik tryb bez cenzury 18+ ===
+
+export interface FreeModelPreset {
+  id: string;
+  provider: ProviderId;
+  model: string;
+  label: string;
+  badge: string;
+  uncensored: boolean;
+  localOffline: boolean;
+  availableNow: boolean;
+  notePl: string;
+}
+
+export function listFreeModelPresets(): FreeModelPreset[] {
+  const s = store.settings;
+  const keys = s.keys || {};
+  const hasOr = Boolean((keys.openrouter || "").trim());
+  const hasNv = Boolean((keys.nvidia || "").trim());
+  const hasCo = Boolean((keys.cohere || "").trim());
+  const hasGroq = Boolean((keys.groq || "").trim());
+  const hasOllama = Boolean((s.ollamaUrl || "").trim());
+
+  return [
+    {
+      id: "or-dolphin-venice-free",
+      provider: "openrouter",
+      model: "cognitivecomputations/dolphin-mistral-24b-venice-edition:free",
+      label: "Dolphin Mistral 24B Venice (:free)",
+      badge: "🔓 18+",
+      uncensored: true,
+      localOffline: false,
+      availableNow: hasOr,
+      notePl: hasOr
+        ? "Gotowy (0 zł, chmura bez standardowej cenzury)"
+        : "Wymaga darmowego klucza OpenRouter (openrouter.ai)",
+    },
+    {
+      id: "ollama-dolphin-mistral",
+      provider: "ollama",
+      model: "dolphin-mistral",
+      label: "Ollama: Dolphin-Mistral (offline)",
+      badge: "🔓 18+ PC",
+      uncensored: true,
+      localOffline: true,
+      availableNow: hasOllama,
+      notePl: "100% lokalnie bez cenzury: ollama pull dolphin-mistral",
+    },
+    {
+      id: "ollama-dolphin-llama3",
+      provider: "ollama",
+      model: "dolphin-llama3:8b",
+      label: "Ollama: Dolphin-Llama3 8B (offline)",
+      badge: "🔓 18+ PL",
+      uncensored: true,
+      localOffline: true,
+      availableNow: hasOllama,
+      notePl: "Lepszy polski bez cenzury na mocniejszy PC: ollama pull dolphin-llama3:8b",
+    },
+    {
+      id: "nv-lightning-30b",
+      provider: "nvidia",
+      model: "nvidia/nemotron-3.5-lightning-30b-a3b",
+      label: "NVIDIA: Nemotron 3.5 Lightning 30B",
+      badge: "⚡ 0 zł",
+      uncensored: false,
+      localOffline: false,
+      availableNow: hasNv,
+      notePl: "Błyskawiczny (~410 ms), zweryfikowany HTTP 200",
+    },
+    {
+      id: "nv-nano-omni-30b",
+      provider: "nvidia",
+      model: "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      label: "NVIDIA: Nemotron 3 Nano Omni 30B",
+      badge: "⚡ 0 zł",
+      uncensored: false,
+      localOffline: false,
+      availableNow: hasNv,
+      notePl: "Ultraszybki (~290–540 ms), świetny do rozmowy na żywo",
+    },
+    {
+      id: "nv-super-vl-120b",
+      provider: "nvidia",
+      model: "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      label: "NVIDIA: Nemotron 3.5 Super VL 120B",
+      badge: "👁 0 zł",
+      uncensored: false,
+      localOffline: false,
+      availableNow: hasNv,
+      notePl: "Duży model 120B z wizją obrazu (~620 ms)",
+    },
+    {
+      id: "cohere-command-a",
+      provider: "cohere",
+      model: "command-a-03-2025",
+      label: "Cohere: Command-A (PL)",
+      badge: "🇵🇱 0 zł",
+      uncensored: false,
+      localOffline: false,
+      availableNow: hasCo,
+      notePl: "Świetna, naturalna polszczyzna (~460 ms)",
+    },
+    {
+      id: "or-deepseek-v3-free",
+      provider: "openrouter",
+      model: "deepseek/deepseek-chat-v3-0324:free",
+      label: "OpenRouter: DeepSeek V3 (:free)",
+      badge: "🆓 0 zł",
+      uncensored: false,
+      localOffline: false,
+      availableNow: hasOr,
+      notePl: hasOr ? "Darmowy (:free) przez OpenRouter" : "Wymaga darmowego klucza OpenRouter",
+    },
+    {
+      id: "groq-llama-33-70b",
+      provider: "groq",
+      model: "llama-3.3-70b-versatile",
+      label: "Groq: Llama 3.3 70B (LPU)",
+      badge: "⚡ 0 zł",
+      uncensored: false,
+      localOffline: false,
+      availableNow: hasGroq,
+      notePl: hasGroq ? "Ultraszybkie LPU (darmowy limit)" : "Wymaga darmowego klucza Groq",
+    },
+  ];
+}
+
+export function enableOneClickUnfilteredFreeMode(opts: { withIncognito?: boolean } = {}): {
+  ok: boolean;
+  provider: ProviderId;
+  model: string;
+  label: string;
+  isTrulyUncensored: boolean;
+  message: string;
+} {
+  const s = store.settings;
+  const keys = s.keys || {};
+  if (opts.withIncognito) setIncognitoActive(true);
+
+  if (isColabConfigured() && getColabStatus().state === "online") {
+    const colabModel = getColabStatus().model || s.model || "auto";
+    store.setSettings({
+      unfilteredLocal: true,
+      freeMode: true,
+    });
+    return {
+      ok: true,
+      provider: "modal",
+      model: colabModel,
+      label: `Colab GPU: ${shortModelLabel(colabModel)}`,
+      isTrulyUncensored: true,
+      message: `🔓 Tryb 18+ bez cenzury aktywny na Google Colab GPU (${shortModelLabel(colabModel)})${opts.withIncognito ? " + 🕶 Incognito" : ""}.`,
+    };
+  }
+
+  if ((keys.openrouter || "").trim()) {
+    const model = "cognitivecomputations/dolphin-mistral-24b-venice-edition:free";
+    store.setSettings({
+      provider: "openrouter",
+      model,
+      unfilteredLocal: true,
+      freeMode: true,
+      onDeviceOnly: false,
+    });
+    return {
+      ok: true,
+      provider: "openrouter",
+      model,
+      label: "Dolphin Mistral 24B Venice (:free)",
+      isTrulyUncensored: true,
+      message: `🔓 Tryb 18+ bez cenzury aktywny: Dolphin Mistral 24B Venice (:free, 0 zł)${opts.withIncognito ? " + 🕶 Incognito" : ""}.`,
+    };
+  }
+
+  if ((s.ollamaUrl || "").trim() && (s.ollamaModelUncensored || "").trim()) {
+    const model = (s.ollamaModelUncensored || "dolphin-mistral").trim();
+    store.setSettings({
+      provider: "ollama",
+      model,
+      unfilteredLocal: true,
+      freeMode: true,
+    });
+    return {
+      ok: true,
+      provider: "ollama",
+      model,
+      label: `Ollama 18+: ${model}`,
+      isTrulyUncensored: true,
+      message: `🔓 Tryb 18+ lokalnie (offline, 0 zł): ${model}${opts.withIncognito ? " + 🕶 Incognito" : ""}.`,
+    };
+  }
+
+  const fallbackProvider: ProviderId = (keys.nvidia || "").trim()
+    ? "nvidia"
+    : (keys.cohere || "").trim()
+      ? "cohere"
+      : "ollama";
+  const fallbackModel =
+    fallbackProvider === "nvidia"
+      ? "nvidia/nemotron-3.5-lightning-30b-a3b"
+      : fallbackProvider === "cohere"
+        ? "command-a-03-2025"
+        : "dolphin-mistral";
+  store.setSettings({
+    provider: fallbackProvider,
+    model: fallbackModel,
+    unfilteredLocal: true,
+    freeMode: true,
+  });
+  return {
+    ok: true,
+    provider: fallbackProvider,
+    model: fallbackModel,
+    label: `${fallbackProvider}: ${shortModelLabel(fallbackModel)}`,
+    isTrulyUncensored: fallbackProvider === "ollama",
+    message:
+      `🔓 Tryb 18+ (0 zł${opts.withIncognito ? " + 🕶 Incognito" : ""}) włączony na ${shortModelLabel(fallbackModel)}. ` +
+      "Uwaga: NVIDIA/Cohere mają własne filtry serwerowe — dla pełnego NSFW bez cenzury dodaj darmowy klucz OpenRouter (dolphin-mistral-24b-venice-edition:free) albo uruchom lokalnie: ollama pull dolphin-mistral.",
+  };
 }

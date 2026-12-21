@@ -1,18 +1,28 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-21T21:19:32.103Z",
+  "generatedAt": "2026-12-21T21:35:00.927Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "29da07cc8a7de29115277ddf5c69277bf1c5ec26",
-    "shortCommit": "29da07c",
+    "commit": "66009acc314ed438cde35b1250c4439716b27da6",
+    "shortCommit": "66009ac",
     "branch": "feat/jarvis-sovereign-nexus-v5",
     "dirty": true,
     "changes": [
       "M android/app/capacitor.build.gradle",
-      " M android/capacitor.settings.gradle"
+      " M android/capacitor.settings.gradle",
+      " M live-voice/server.mjs",
+      " M src/App.tsx",
+      " M src/components/LiveOverlay.tsx",
+      " M src/lib/jarvisLiveClient.ts",
+      " M src/lib/liveConversationIntelligence.ts",
+      " M src/lib/localToolCommands.ts",
+      " M src/lib/modelHub.ts",
+      " M src/lib/voiceLoop.ts",
+      "?? src/lib/incognitoSession.ts",
+      "?? tests/jarvisFreeModelsAndIncognito.test.ts"
     ],
-    "worktreeFingerprint": "21aee19e4f01a8bf555fd09216398f2afee07700190dedfb185f7e4f1856bd5f"
+    "worktreeFingerprint": "027b8b86f944a5522dcbed1ed709d1f9d82ca51e11eee32cfadee9ac4bcc72fd"
   },
   "repository": {
     "status": "OK",
@@ -621,6 +631,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "66009ac",
+      "date": "2026-12-21T22:19:32+01:00",
+      "subject": "chore(memory): sync CURRENT_STATE @ 29da07c"
+    },
+    {
       "hash": "29da07c",
       "date": "2026-12-21T21:52:03+01:00",
       "subject": "feat(live-voice): natural companion debate, deeper memory/context & execute-now override"
@@ -664,11 +679,6 @@
       "hash": "77928b0",
       "date": "2026-12-21T03:19:20+01:00",
       "subject": "chore(export): update AI Studio Google Drive exporter to 2026-12-21 (377c1ae)"
-    },
-    {
-      "hash": "377c1ae",
-      "date": "2026-12-21T03:13:28+01:00",
-      "subject": "feat(ui-luxury-4.0): zero-blur engine, Cinema-Duplex Stage HUD, Hero Stage & WAI-ARIA studio tabs"
     }
   ],
   "checks": {
@@ -682,7 +692,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita 4c0d75e, HEAD to 29da07c — kod się różni",
+      "reason": "raport z commita 4c0d75e, HEAD to 66009ac — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -695,7 +705,7 @@
         "problems": "✖ 4 problems (1 error, 3 warnings)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 29da07c — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 66009ac — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -709,7 +719,7 @@
         "tests": "Tests  1 failed | 4594 passed (4595)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 29da07c — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 66009ac — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -722,7 +732,7 @@
         "built": null
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 29da07c — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 66009ac — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -1078,5 +1088,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "f3ff48c644fe34ac18dd9e52fbdc63eb885bbae76ba1a8516a52fc030f0db090"
+  "integrity": "d5a18511079646db89265b8a8d0f1b0348b6402764f668a43b07f71273b8dde4"
 }

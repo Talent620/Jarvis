@@ -81,11 +81,18 @@ import {
 } from "../lib/omni/trustEngine";
 import {
   applyQuickModelChoice,
+  enableOneClickUnfilteredFreeMode,
   fetchColabModelCatalog,
+  listFreeModelPresets,
   listReadyQuickModels,
   switchColabModelLive,
   type ColabCatalogItem,
 } from "../lib/modelHub";
+import {
+  isIncognitoActive,
+  setIncognitoActive,
+  subscribeIncognito,
+} from "../lib/incognitoSession";
 import {
   getColabUsageSummary,
   setColabCliWebBridge,
@@ -346,6 +353,7 @@ export default function LiveOverlay({
   const [modelSwitchBusy, setModelSwitchBusy] = useState("");
   const [confirmation, setConfirmation] = useState<LiveConfirmationTicket | null>(null);
   const [sessionAutonomyFull, setSessionAutonomyFull] = useState(true);
+  const [incognitoOn, setIncognitoOn] = useState<boolean>(() => isIncognitoActive());
   const [conversationStance, setConversationStance] = useState<"companion_debate" | "execute_now">("companion_debate");
   const stanceRef = useRef<"companion_debate" | "execute_now">("companion_debate");
   const [showMemory, setShowMemory] = useState(false);
@@ -368,11 +376,13 @@ export default function LiveOverlay({
     });
     const unsubEpistemic = subscribeEpistemicState(setEpistemicHud);
     const unsubRegister = subscribeDialogueRegister(setDialogueRegister);
+    const unsubIncognito = subscribeIncognito(setIncognitoOn);
     return () => {
       unsubCortex();
       unsubLedger();
       unsubEpistemic();
       unsubRegister();
+      unsubIncognito();
     };
   }, []);
 
@@ -902,6 +912,13 @@ export default function LiveOverlay({
             setConversationStance(nextStance);
             toast(nextStance === "execute_now" ? "⚡ Tryb: Tylko Działaj (zero dyskusji)" : "💬 Tryb: Swobodna rozmowa i dyskusja");
           },
+          onIncognitoChanged: (en) => {
+            if (genRef.current !== myGen) return;
+            setIncognitoActive(en);
+            setIncognitoOn(en);
+            if (en) setTranscript([]);
+            toast(en ? "🕶 Tryb Incognito aktywny — zero pamięci i zapisu" : "💾 Tryb Incognito wyłączony — pamięć wróciła");
+          },
         },
         {
           baseUrl: liveVoiceUrl,
@@ -1167,7 +1184,7 @@ export default function LiveOverlay({
               }
               return [...prev.slice(-39), item];
             });
-            try { autoCaptureLiveMemoryFact(nextU.trim()); } catch { /* ignore */ }
+            try { if (!isIncognitoActive()) autoCaptureLiveMemoryFact(nextU.trim()); } catch { /* ignore */ }
           },
           () => {
             if (genRef.current !== myGen) return;
@@ -1583,19 +1600,23 @@ export default function LiveOverlay({
     const next = !unfilteredLive;
     setUnfilteredLive(next);
     unfilteredRef.current = next;
-    store.setSettings({
-      unfilteredLocal: next,
-      ...(next ? { freeMode: false } : {}),
-    });
-    loopRef.current?.setSystemSuffix(currentLoopPrompt(personaRef.current, modeRef.current, camOnRef.current, next));
-    if (next && engine === "gemini") {
-      setEngine("loop");
-      startEngine("loop");
-    } else if (!next && engine === "loop" && primaryKey("gemini")) {
-      setEngine("gemini");
-      startEngine("gemini");
+    if (next) {
+      const res = enableOneClickUnfilteredFreeMode();
+      loopRef.current?.setSystemSuffix(currentLoopPrompt(personaRef.current, modeRef.current, camOnRef.current, true));
+      if (engine === "gemini") {
+        setEngine("loop");
+        startEngine("loop");
+      }
+      toast(res.message);
+    } else {
+      store.setSettings({ unfilteredLocal: false });
+      loopRef.current?.setSystemSuffix(currentLoopPrompt(personaRef.current, modeRef.current, camOnRef.current, false));
+      if (engine === "loop" && primaryKey("gemini")) {
+        setEngine("gemini");
+        startEngine("gemini");
+      }
+      toast("🔒 Tryb standardowy przywrócony");
     }
-    toast(next ? "🔓 Tryb 18+ bez filtra — priorytet modeli bez cenzury (Colab / Modal / OpenRouter)" : "🔒 Tryb standardowy przywrócony");
   };
 
   const handlePacingChange = (p: LiveTurnPacing) => {
@@ -2374,11 +2395,30 @@ export default function LiveOverlay({
           <button
             type="button"
             className={`live-pill persona ${unfilteredLive ? "active" : ""}`}
+            style={{ minHeight: 38 }}
             onClick={handleToggleUnfilteredLive}
             aria-pressed={unfilteredLive}
-            title="Przełącz tryb 18+ bez cenzury w rozmowie na żywo (priorytet Colab / Modal / OpenRouter uncensored)"
+            title="Przełącz tryb 18+ bez cenzury w rozmowie na żywo (priorytet Colab / OpenRouter Dolphin / Ollama)"
           >
             {unfilteredLive ? "🔓 18+" : "🔒 18+"}
+          </button>
+          <button
+            type="button"
+            className={`live-pill persona ${incognitoOn ? "active" : ""}`}
+            style={{ minHeight: 38 }}
+            onClick={() => {
+              const next = !incognitoOn;
+              setIncognitoActive(next);
+              setIncognitoOn(next);
+              liveClientRef.current?.setIncognito(next);
+              if (next) setTranscript([]);
+              toast(next ? "🕶 Tryb Incognito: ZERO pamięci i ZERO zapisu" : "💾 Incognito wyłączone — pamięć znów aktywna");
+            }}
+            aria-pressed={incognitoOn}
+            data-testid="live-incognito-toggle"
+            title="Tryb Incognito: rozmowa tylko w RAM, zero zapisu do historii, pamięci ani Dysku Google"
+          >
+            {incognitoOn ? "🕶 Incognito WŁ" : "🕶 Incognito"}
           </button>
           <button
             type="button"
@@ -2513,6 +2553,56 @@ export default function LiveOverlay({
                 </div>
               </>
             )}
+
+            <div className="brain-section-label">🆓 Darmowe modele (0,00 PLN) · Wybierz 1 klikiem</div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }} data-testid="live-free-models-picker">
+              <button
+                type="button"
+                className="btn primary"
+                style={{ width: "auto", marginTop: 0, minHeight: 38, padding: "6px 11px", fontSize: 12 }}
+                data-testid="live-unfiltered-incognito-btn"
+                onClick={() => {
+                  const res = enableOneClickUnfilteredFreeMode({ withIncognito: true });
+                  setUnfilteredLive(true);
+                  unfilteredRef.current = true;
+                  setIncognitoOn(true);
+                  setTranscript([]);
+                  liveClientRef.current?.setIncognito(true);
+                  loopRef.current?.setSystemSuffix(currentLoopPrompt(personaRef.current, modeRef.current, camOnRef.current, true));
+                  setShowModelPicker(false);
+                  if (engine === "gemini") {
+                    setEngine("loop");
+                    startEngine("loop");
+                  }
+                  toast(res.message);
+                }}
+              >
+                🔓 18+ + 🕶 Incognito (1 klik)
+              </button>
+              {listFreeModelPresets().map((fp) => (
+                <button
+                  key={fp.id}
+                  type="button"
+                  className={`brain-model-chip ${store.settings.provider === fp.provider && store.settings.model === fp.model ? "active" : ""}`}
+                  style={{ minHeight: 38, padding: "5px 10px", opacity: fp.availableNow ? 1 : 0.72 }}
+                  title={fp.notePl}
+                  onClick={() => {
+                    toast(applyQuickModelChoice({ provider: fp.provider, model: fp.model, label: fp.label }, { wakeGpu: false }));
+                    if (fp.uncensored) {
+                      setUnfilteredLive(true);
+                      unfilteredRef.current = true;
+                    }
+                    setShowModelPicker(false);
+                    if (engine === "gemini") {
+                      setEngine("loop");
+                      startEngine("loop");
+                    }
+                  }}
+                >
+                  {fp.badge} {fp.label}{fp.availableNow ? "" : " (dodaj)"}
+                </button>
+              ))}
+            </div>
 
             <div className="brain-section-label">✨ Wybierz, kto odpowiada (1 klik)</div>
             <div className="brain-model-chips">

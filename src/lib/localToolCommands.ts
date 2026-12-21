@@ -23,6 +23,8 @@ export type LocalUiCommandAction =
   | { type: "daily_free_improver"; action: "run" | "status" }
   | { type: "voice_autonomy"; unrestricted: boolean }
   | { type: "live_problem_solve" }
+  | { type: "incognito"; enabled: boolean }
+  | { type: "unfiltered_free_mode"; withIncognito?: boolean }
   | { type: "colab_auto"; action: "connect" | "status" | "disconnect" }
   | { type: "time" }
   | { type: "date" };
@@ -177,6 +179,15 @@ export function parseLocalToolCommand(text: string): LocalToolCommand | null {
   }
   if (/^(?:zdiagnozuj\s+problem|co\s+nie\s+dziala(?:\s+w\s+systemie)?|sprawdz\s+bledy(?:\s+systemu|\s+w\s+systemie)?|sprawdz\s+stan\s+uslug)$/.test(f)) {
     return { name: "ui_command", input: { type: "live_problem_solve" } };
+  }
+  if (/^(?:wylacz\s+(?:tryb\s+)?incognito|koniec\s+incognito|zapisuj\s+rozmowy|wroc\s+do\s+pamieci)$/.test(f)) {
+    return { name: "ui_command", input: { type: "incognito", enabled: false } };
+  }
+  if (/^(?:wlacz\s+(?:tryb\s+)?incognito|tryb\s+incognito|rozmowa\s+bez\s+pamieci|tryb\s+bez\s+zapisu|bez\s+zapisu\s+rozmowy)$/.test(f)) {
+    return { name: "ui_command", input: { type: "incognito", enabled: true } };
+  }
+  if (/^(?:wlacz\s+tryb\s+bez\s+cenzury|tryb\s+bez\s+cenzury|tryb\s+18\s*(?:plus|\+)?|tryb\s+bez\s+ograniczen|tryb\s+nsfw)$/.test(f)) {
+    return { name: "ui_command", input: { type: "unfiltered_free_mode" } };
   }
   const boardMatch = /^\s*(?:jarvis[, ]+)?(?:zwo[łl]aj\s+rad[ęe]\s+nadzorcz[ąa]|rada\s+nadzorcza|debata\s+dw[óo]ch\s+g[łl]os[óo]w)\s*(?:nad|dla|o)?\s*[:,-]?\s*([^]+?)\s*$/i.exec(raw);
   if (boardMatch && boardMatch[1].trim().length >= 4) {

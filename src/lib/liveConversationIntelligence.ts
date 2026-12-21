@@ -11,6 +11,7 @@
 import type { LiveMode, LivePersona } from "./jarvisLiveClient";
 import { buildVoiceEpistemicCue } from "./deepThinking";
 import { buildCompanionKnowledgeSnippet } from "./companionKnowledge";
+import { isIncognitoActive } from "./incognitoSession";
 import {
   buildLiveMasteryProtocol,
   buildRelationalMemoryCallback,
@@ -196,6 +197,7 @@ function buildCompactUserContext(maxChars = 2800): string {
  * Zero sekretów, pełna deduplikacja, 100% ES2019 safe.
  */
 export function autoCaptureLiveMemoryFact(userText: string): boolean {
+  if (isIncognitoActive()) return false;
   const candidates = extractRichConversationalMemories(userText);
   if (!candidates.length) return false;
   let savedAny = false;

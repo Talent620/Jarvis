@@ -13,6 +13,7 @@
 import { setLevel } from "./audioLevel";
 import { desktop } from "./desktop";
 import { fetchTimeout } from "./http";
+import { isIncognitoActive } from "./incognitoSession";
 import { micAudioConstraints } from "./mic";
 import { store } from "./store";
 import {
@@ -100,6 +101,7 @@ export interface JarvisLiveCallbacks {
   onAutonomyModeChanged?: (info: { unrestricted: boolean; source?: string; hardBarriersIntact?: boolean }) => void;
   onUiAction?: (action: { type: string; moduleId?: string; [k: string]: unknown }) => void;
   onStanceChanged?: (stance: "companion_debate" | "execute_now") => void;
+  onIncognitoChanged?: (enabled: boolean) => void;
 }
 
 export function downsampleFloatToPcm16(input: Float32Array, inRate: number, outRate = 16000): Int16Array {
@@ -723,6 +725,9 @@ export class JarvisLiveClient {
           }
         }).catch(() => {});
         if (this.peerSyncTimer) clearInterval(this.peerSyncTimer);
+        if (isIncognitoActive() && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: "set_incognito", enabled: true }));
+        }
         this.peerSyncTimer = setInterval(() => {
           if (ws.readyState !== WebSocket.OPEN) return;
           void collectLocalPeerTelemetry().then((tele) => {
@@ -995,6 +1000,10 @@ export class JarvisLiveClient {
         }
         break;
 
+      case "incognito_changed":
+        this.callbacks.onIncognitoChanged?.(Boolean(msg.enabled));
+        break;
+
       case "memory_saved":
         if (Array.isArray(msg.items)) {
           this.callbacks.onMemorySaved?.(msg.items);
@@ -1214,6 +1223,12 @@ export class JarvisLiveClient {
   setStance(stance: "companion_debate" | "execute_now"): void {
     if (this.ws?.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify({ type: "set_stance", stance }));
+    }
+  }
+
+  setIncognito(enabled: boolean): void {
+    if (this.ws?.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify({ type: "set_incognito", enabled: Boolean(enabled) }));
     }
   }
 

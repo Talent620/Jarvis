@@ -178,6 +178,7 @@ import { buildContext } from "./lib/context";
 import { isUncensored, fallbackNotice, shouldAnnounceFallback } from "./lib/providers/registry";
 import type { ProviderId } from "./lib/providers/types";
 import { enablePrivateMode, findOllamaServer } from "./lib/privateMode";
+import { setIncognitoActive, subscribeIncognito } from "./lib/incognitoSession";
 import { isPrivateModeCommand, matchUnfilteredCommand, parseReadAloud } from "./lib/modeCommands";
 import { PERSONALITY_MODES, parseVoicePersonalityCommand, type PersonalityMode } from "./lib/soulModes";
 import { parseNaradaCommand, runExpertCouncil } from "./lib/expertCouncil";
@@ -299,7 +300,9 @@ import {
 } from "./lib/liveModelStatus";
 import {
   applyQuickModelChoice,
+  enableOneClickUnfilteredFreeMode,
   fetchColabModelCatalog,
+  listFreeModelPresets,
   listReadyQuickModels,
   switchColabModelLive,
   type ColabCatalogItem,
@@ -415,8 +418,9 @@ export default function App() {
   const openConnectionSettings = useCallback(() => dispatch({ type: "open", screen: "settings", ctx: { tab: "integrations", anchor: "set-salesos" } satisfies SettingsRouteContext }), []);
   const goBack = () => dispatch({ type: "back" });
   const showHistory = route.screen === "history"; const setShowHistory = screenSetter("history");
-  // Czat prywatny/tymczasowy (jak w ChatGPT) — rozmowa NIE trafia do historii.
+  // Czat prywatny/tymczasowy (jak w ChatGPT) — rozmowa NIE trafia do historii ani pamięci.
   const [privateChat, setPrivateChat] = useState(false);
+  const [showFreeModelsMenu, setShowFreeModelsMenu] = useState(false);
   const showProjects = route.screen === "projects"; const setShowProjects = screenSetter("projects");
   const showJournal = route.screen === "journal"; const setShowJournal = screenSetter("journal");
   const showSales = route.screen === "sales"; const setShowSales = screenSetter("sales");
@@ -1043,6 +1047,7 @@ export default function App() {
       setColabUsage(getColabUsageSummary(getColabStatus().endpoint || store.settings.modalUrl));
     });
     const offLiveModels = subscribeLiveModelStatuses(setLiveModels);
+    const offIncognito = subscribeIncognito((en) => setPrivateChat(en));
     const magicPair = consumeStartupMagicPairFromLocation();
     if (magicPair.consumed) {
       void resolveActiveHostBridge({ forceProbe: true }).then((res) => {
@@ -1182,6 +1187,7 @@ export default function App() {
       offModal();
       offTel();
       offLiveModels();
+      offIncognito();
       clearInterval(liveTimer);
       document.removeEventListener("visibilitychange", onVis);
       window.removeEventListener("focus", runLiveSyncAndAutoDiscover);
@@ -1574,6 +1580,27 @@ export default function App() {
             store.setSettings({ autonomyProfile: "STANDARD", bossFullAccess: false, requireConsentAlways: true });
             out = "🛡 **Tryb bezpieczny aktywny** — przed ważnymi zmianami poproszę o Twoje potwierdzenie głosem.";
           }
+        } else if (uiAct.type === "incognito") {
+          const en = Boolean(uiAct.enabled);
+          setIncognitoActive(en);
+          setPrivateChat(en);
+          if (en) {
+            setMessages([]);
+            setActiveId(uid());
+            setLiveId(null);
+            out = "🕶 **Tryb Incognito WŁĄCZONY** — rozmowa nie jest zapisywana do historii, pamięci ani Dysku Google.";
+          } else {
+            out = "💾 **Tryb Incognito WYŁĄCZONY** — wracam do normalnych rozmów z pamięcią.";
+          }
+        } else if (uiAct.type === "unfiltered_free_mode") {
+          const r = enableOneClickUnfilteredFreeMode({ withIncognito: uiAct.withIncognito });
+          if (uiAct.withIncognito) {
+            setPrivateChat(true);
+            setMessages([]);
+            setActiveId(uid());
+            setLiveId(null);
+          }
+          out = r.message;
         } else if (uiAct.type === "live_problem_solve") {
           void import("./lib/forgeClient").then(async ({ fetchDailyImproverStatus }) => {
             const st = await fetchDailyImproverStatus().catch(() => null);
@@ -2285,6 +2312,7 @@ export default function App() {
     setActiveId(uid());
     setLiveId(null);
     setPrivateChat(false); // „nowa rozmowa" wychodzi z trybu prywatnego
+    setIncognitoActive(false);
   };
 
   const openChat = (s: ChatSession) => {
@@ -2294,6 +2322,7 @@ export default function App() {
     setLiveId(null);
     setShowHistory(false);
     setPrivateChat(false); // otwierasz zapisaną rozmowę → tryb normalny
+    setIncognitoActive(false);
   };
 
   // Włącz/wyłącz czat prywatny. Wejście: czysta, nietrwała rozmowa (jak „Temporary chat").
@@ -2304,9 +2333,10 @@ export default function App() {
     setLiveId(null);
     setPrivateChat((p) => {
       const next = !p;
+      setIncognitoActive(next);
       toast(next
-        ? "🕶 Czat prywatny — ta rozmowa NIE trafi do historii."
-        : "Czat prywatny wyłączony — wracam do normalnych, zapisywanych rozmów.");
+        ? "🕶 Tryb Incognito — ZERO pamięci i ZERO zapisu do historii."
+        : "💾 Tryb Incognito wyłączony — wracam do normalnych, zapisywanych rozmów.");
       return next;
     });
   };
@@ -4710,27 +4740,35 @@ export default function App() {
               className={store.settings.unfilteredLocal ? "chip chip-uncensored on" : "chip chip-uncensored"}
               onClick={() => {
                 const next = !store.settings.unfilteredLocal;
-                store.setSettings({ unfilteredLocal: next });
                 if (next) {
-                  const hasColab = isColabConfigured();
-                  const hasOr = Boolean(store.settings.keys?.openrouter?.trim());
-                  const hasOllamaUnc = Boolean(store.settings.ollamaUrl?.trim() && store.settings.ollamaModelUncensored?.trim());
-                  toast(
-                    hasColab
-                      ? "🔓 Tryb 18+ bez cenzury WŁ — kieruję na Google Colab GPU (Cydonia / Dolphin)."
-                      : hasOr
-                        ? "🔓 Tryb 18+ bez cenzury WŁ — kieruję na OpenRouter (Dolphin-24B Venice / Cydonia)."
-                        : hasOllamaUnc
-                          ? "🔓 Tryb 18+ bez cenzury WŁ — kieruję na lokalny model Ollama bez cenzury."
-                          : "🔓 Tryb 18+ WŁ — podepnij Colab (Cydonia/Dolphin) lub darmowy klucz OpenRouter, aby korzystać z modeli bez cenzury.",
-                  );
+                  const res = enableOneClickUnfilteredFreeMode();
+                  toast(res.message);
                 } else {
+                  store.setSettings({ unfilteredLocal: false });
                   toast("🔒 Tryb 18+ WYŁ — przywrócono domyślny routing.");
                 }
               }}
-              title="Tryb kreatywny 18+ bez cenzury"
+              title="Tryb kreatywny 18+ bez cenzury (1 klik: wybiera najlepszy darmowy model bez cenzury)"
             >
               {store.settings.unfilteredLocal ? "🔓 18+ WŁ" : "🔓 18+"}
+            </button>
+            <button
+              type="button"
+              className={privateChat ? "chip on" : "chip"}
+              data-testid="chat-incognito-toggle"
+              onClick={togglePrivateChat}
+              title="Tryb Incognito: zero pamięci, zero zapisu rozmowy"
+            >
+              {privateChat ? "🕶 Incognito WŁ" : "🕶 Incognito"}
+            </button>
+            <button
+              type="button"
+              className={showFreeModelsMenu ? "chip on" : "chip"}
+              data-testid="chat-free-models-btn"
+              onClick={() => setShowFreeModelsMenu((v) => !v)}
+              title="Wybierz dowolny darmowy model (0,00 PLN), w tym modele bez cenzury 18+"
+            >
+              🆓 Darmowe modele {showFreeModelsMenu ? "▴" : "▾"}
             </button>
             <button
               type="button"
@@ -4815,27 +4853,33 @@ export default function App() {
               className={store.settings.unfilteredLocal ? "chip chip-uncensored on" : "chip chip-uncensored"}
               onClick={() => {
                 const next = !store.settings.unfilteredLocal;
-                store.setSettings({ unfilteredLocal: next });
                 if (next) {
-                  const hasColab = isColabConfigured();
-                  const hasOr = Boolean(store.settings.keys?.openrouter?.trim());
-                  const hasOllamaUnc = Boolean(store.settings.ollamaUrl?.trim() && store.settings.ollamaModelUncensored?.trim());
-                  toast(
-                    hasColab
-                      ? "🔓 Tryb 18+ bez cenzury WŁ — kieruję na Google Colab GPU (Cydonia / Dolphin)."
-                      : hasOr
-                        ? "🔓 Tryb 18+ bez cenzury WŁ — kieruję na OpenRouter (Dolphin-24B Venice / Cydonia)."
-                        : hasOllamaUnc
-                          ? "🔓 Tryb 18+ bez cenzury WŁ — kieruję na lokalny model Ollama bez cenzury."
-                          : "🔓 Tryb 18+ WŁ — podepnij Colab (Cydonia/Dolphin) lub darmowy klucz OpenRouter, aby korzystać z modeli bez cenzury.",
-                  );
+                  const res = enableOneClickUnfilteredFreeMode();
+                  toast(res.message);
                 } else {
+                  store.setSettings({ unfilteredLocal: false });
                   toast("🔒 Tryb 18+ WYŁ — przywrócono domyślny routing.");
                 }
               }}
-              title="Tryb kreatywny 18+ bez cenzury (priorytet dla Cydonia-24B / Dolphin-Venice / modeli abliterated; z zachowaniem granic prawa)"
+              title="Tryb kreatywny 18+ bez cenzury (1 klik: wybiera najlepszy darmowy model bez cenzury)"
             >
               {store.settings.unfilteredLocal ? "🔓 18+ WŁ" : "🔓 18+"}
+            </button>
+            <button
+              type="button"
+              className={privateChat ? "chip on" : "chip"}
+              onClick={togglePrivateChat}
+              title="Tryb Incognito: zero pamięci, zero zapisu rozmowy"
+            >
+              {privateChat ? "🕶 Incognito WŁ" : "🕶 Incognito"}
+            </button>
+            <button
+              type="button"
+              className={showFreeModelsMenu ? "chip on" : "chip"}
+              onClick={() => setShowFreeModelsMenu((v) => !v)}
+              title="Wybierz dowolny darmowy model (0,00 PLN), w tym modele bez cenzury 18+"
+            >
+              🆓 Darmowe modele {showFreeModelsMenu ? "▴" : "▾"}
             </button>
             <button
               type="button"
@@ -4879,6 +4923,55 @@ export default function App() {
           </>
         )}
       </div>
+      )}
+      {showFreeModelsMenu && (
+        <div
+          role="region"
+          aria-label="Darmowe modele i tryb bez cenzury"
+          data-testid="chat-free-models-menu"
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            gap: 6,
+            padding: "8px 12px",
+            margin: "4px 12px 6px",
+            borderRadius: 10,
+            background: "rgba(10, 18, 16, 0.96)",
+            border: "1px solid rgba(50, 217, 137, 0.35)",
+          }}
+        >
+          <button
+            type="button"
+            className="chip chip-uncensored on"
+            style={{ minHeight: 38 }}
+            onClick={() => {
+              const res = enableOneClickUnfilteredFreeMode({ withIncognito: true });
+              setPrivateChat(true);
+              setMessages([]);
+              setActiveId(uid());
+              setLiveId(null);
+              setShowFreeModelsMenu(false);
+              toast(res.message);
+            }}
+          >
+            🔓 18+ + 🕶 Incognito (1 klik)
+          </button>
+          {listFreeModelPresets().map((fp) => (
+            <button
+              key={fp.id}
+              type="button"
+              className={store.settings.provider === fp.provider && store.settings.model === fp.model ? "chip on" : "chip"}
+              style={{ minHeight: 38, opacity: fp.availableNow ? 1 : 0.72 }}
+              title={fp.notePl}
+              onClick={() => {
+                toast(applyQuickModelChoice({ provider: fp.provider, model: fp.model, label: fp.label }, { wakeGpu: false }));
+                setShowFreeModelsMenu(false);
+              }}
+            >
+              {fp.badge} {fp.label}{fp.availableNow ? "" : " (dodaj)"}
+            </button>
+          ))}
+        </div>
       )}
       <Composer
         onSend={(text, opts) => {
