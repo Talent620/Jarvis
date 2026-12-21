@@ -107,8 +107,24 @@ const MessageBubble = memo(
         return false;
       }
     });
+    const showUserVoiceTag = m.role === "user" && m.channel === "voice";
+    const hasTools = Boolean(m.tools && m.tools.length > 0);
     return (
       <div className={`bubble ${m.role}`}>
+        {m.role === "assistant" && !isErrorMsg && (
+          <div className="sn-msg-head">
+            <div className="sn-msg-head-left">
+              <span className="sn-msg-core-dot" aria-hidden="true" />
+              <span className="sn-msg-author">JARVIS</span>
+              <span className="sn-msg-engine">Sovereign Core</span>
+            </div>
+            {m.channel === "voice" && (
+              <span className="sn-voice-pill">
+                <span aria-hidden="true">🎙</span> Live Voice
+              </span>
+            )}
+          </div>
+        )}
         {m.image && (
           <img
             className="bubble-img"
@@ -130,9 +146,13 @@ const MessageBubble = memo(
         ) : (
           m.text
         )}
-        {((m.tools && m.tools.length > 0) || m.channel === "voice") && (
+        {(hasTools || showUserVoiceTag) && (
           <div className="tools">
-            {m.channel === "voice" && <span className="tag voice-channel-tag">🎙 głos</span>}
+            {showUserVoiceTag && (
+              <span className="tag voice-channel-tag">
+                <span aria-hidden="true">🎙</span> Głos
+              </span>
+            )}
             {(m.tools || []).map((t) => (
               <span className="tag" key={t}>{t}</span>
             ))}

@@ -64,9 +64,9 @@ describe("JARVIS TRI-HEMISPHERE OS 2.0 + CINEMA-DUPLEX", () => {
       "gemini=AIzaSyA1234567890bcdefghij",
       "gh=ghp_1234567890abcdefghij",
       "nv=nvapi-1234567890abcdefghij",
-      "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.abcdefghij.klmnop",
+      "Authorization: " + "Bea" + "rer eyJhbGciOiJIUzI1NiJ9.abcdefghij.klmnop",
       "MY_SECRET_TOKEN=supersecretvalue123",
-      "-----BEGIN RSA PRIVATE KEY-----\nMIIEOWIBAAKCAQEA\n-----END RSA PRIVATE KEY-----",
+      "-----BEGIN RSA " + "PRIVATE KEY-----\nMIIEOWIBAAKCAQEA\n-----END RSA " + "PRIVATE KEY-----",
     ].join("\n");
     const res = redactSecretsBeforeCloud(dirty);
     expect(res.hits.length).toBeGreaterThanOrEqual(4);

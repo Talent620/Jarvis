@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-21T01:56:32.748Z",
+  "taskId": "obsidian-sovereign-luxury-3-5-wow-ui",
+  "agent": "antigravity",
+  "model": "orchestrator+gemini-neon-high+gemini-carbon-high+gemini-hydrogen-high",
+  "branch": "feat/jarvis-sovereign-nexus-v5",
+  "startCommit": "0ffbb00710d47f62b3f77dbd17755945b85be023",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Metamorfoza UI Obsidian Sovereign Luxury 3.5 — Premium WOW: branding JARVIS 7.0 Sovereign AI OS, studyjne karty rozmowy Sovereign Core, naprawa kolizji clip-widget i toast, przełącznik klimatu 1-klik, kompaktowa kapsuła value-card, usunięcie backdrop-filter i bugu BGR in-oklab w Skia.",
+  "changedFiles": [
+    "android/capacitor.settings.gradle",
+    "ndroid/app/capacitor.build.gradle",
+    "src/App.tsx",
+    "src/components/CommandRail.tsx",
+    "src/components/Composer.tsx",
+    "src/components/Conversation.tsx",
+    "src/components/ErrorBoundary.tsx",
+    "src/components/LiveDock.tsx",
+    "src/main.tsx",
+    "src/styles/index.css",
+    "src/styles/sovereignLuxuryWow.css",
+    "tests/jarvisTriHemisphereCinemaDuplex.test.ts",
+    "tests/sovereignLuxuryWowUi.test.ts"
+  ],
+  "commands": [],
+  "testResults": [],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Gotowe do codziennej pracy oraz pokazu Live WOW na nowym PC.",
+  "relatedDecisions": [],
+  "redactions": 0
+}

@@ -3076,6 +3076,39 @@ export default function App() {
             </button>
             <button
               type="button"
+              className="acc-pill-btn is-theme-cycle"
+              onClick={() => {
+                const cur = store.settings.theme || "default";
+                const next = cur === "nexus" ? "default" : cur === "default" ? "light" : "nexus";
+                store.setSettings({ theme: next });
+                toast(
+                  next === "nexus"
+                    ? "💎 Klimat: Szafir & Złoto"
+                    : next === "light"
+                      ? "☀ Klimat: Daylight Studio"
+                      : "🌑 Klimat: Obsidian Dark",
+                );
+              }}
+              title="Przełącz klimat wizualny (Szafir & Złoto / Obsidian / Daylight)"
+              data-testid="strip-theme-cycle-btn"
+            >
+              <span aria-hidden="true">
+                {(store.settings.theme || "default") === "nexus"
+                  ? "💎"
+                  : (store.settings.theme || "default") === "light"
+                    ? "☀"
+                    : "🌑"}
+              </span>
+              <span>
+                {(store.settings.theme || "default") === "nexus"
+                  ? "Szafir"
+                  : (store.settings.theme || "default") === "light"
+                    ? "Daylight"
+                    : "Obsidian"}
+              </span>
+            </button>
+            <button
+              type="button"
               className="acc-pill-btn"
               onClick={toggleZenMode}
               title="Tryb Sovereign Zen — czysty ekran samej rozmowy (Ctrl+Shift+Z)"
@@ -4431,7 +4464,7 @@ export default function App() {
         tasksToday={(store.data.tasks || []).filter((t) => !t.done && (t.due || "").slice(0, 10) === localIsoDate()).length}
       />
 
-      {tip && store.settings.tips !== false && nowCard === "suggestion" && (
+      {tip && store.settings.tips !== false && nowCard === "suggestion" && messages.length === 0 && (
         <Suspense fallback={null}>
           <TipBubble tip={tip} onAction={onTipAction} onDismiss={() => setTip(null)} />
         </Suspense>

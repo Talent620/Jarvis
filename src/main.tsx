@@ -8,6 +8,7 @@ import "./styles/index.css";
 import "./styles/tacticalStudio.css";
 import "./styles/sovereignNexus.css";
 import "./styles/adaptiveCommandCenter.css";
+import "./styles/sovereignLuxuryWow.css";
 import { installSecretsVault } from "./lib/secretsVault";
 import { ensureOwnerDefaultAutonomy } from "./lib/permissions";
 import { applyPerformanceProfile } from "./lib/performanceProfile";

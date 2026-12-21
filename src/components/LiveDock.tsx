@@ -166,7 +166,7 @@ export default function LiveDock() {
 
   return (
     <aside
-      className={`jld-root jld-pos-${session.dockPosition} jld-card`}
+      className={`jld-root jld-pos-${session.dockPosition} jld-card jld-luxury-card`}
       role="region"
       aria-label="JARVIS Live Dock"
     >
@@ -174,6 +174,7 @@ export default function LiveDock() {
         <div className="jld-brand">
           <span className={`jld-dot is-${session.phase}`} aria-hidden="true" />
           <span className="jld-title">JARVIS LIVE</span>
+          <span className="jld-engine-chip">CINEMA-DUPLEX</span>
           <span className="jld-mic-badge" title={session.muted ? "Mikrofon wyciszony" : "Mikrofon aktywny"}>
             {session.muted ? "🔇 Wyciszony" : "🎙 Aktywny"}
           </span>
@@ -230,27 +231,12 @@ export default function LiveDock() {
         </span>
         {session.mode === "hybrid" && <span className="jld-mode-tag">Hybryda</span>}
         <span
-          className="jld-mode-tag"
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: 5,
-            fontSize: 10,
-            letterSpacing: "0.04em",
-            opacity: 0.92,
-          }}
+          className="jld-mode-tag jld-epistemic-pill"
           title={epistemic.detail ? `Stan epistemiczny: ${epistemic.state} — ${epistemic.detail}` : `Rejestr dialogu: ${dialogueReg} | Stan: ${epistemic.state}`}
         >
           <span
             aria-hidden="true"
-            style={{
-              width: 7,
-              height: 7,
-              borderRadius: "50%",
-              backgroundColor:
-                epistemic.color === "emerald" ? "#10b981" : epistemic.color === "crimson" ? "#ef4444" : "#f59e0b",
-              display: "inline-block",
-            }}
+            className={`jld-epistemic-dot is-${epistemic.color === "emerald" ? "emerald" : epistemic.color === "crimson" ? "crimson" : "amber"}`}
           />
           {dialogueReg === "triage" ? "⚡ TRIAGE" : dialogueReg === "late_night" ? "🌙 NOCNY" : "⚔ SPARRING"}
         </span>

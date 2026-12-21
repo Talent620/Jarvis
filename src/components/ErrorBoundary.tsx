@@ -61,7 +61,7 @@ export default class ErrorBoundary extends Component<Props, State> {
             bezpieczne — zapisuję wszystko na bieżąco.
           </p>
           <div style={{ maxWidth: 420, width: "100%" }}>
-            <Suspense fallback={null}>
+            <Suspense fallback={<div className="muted" style={{ fontSize: 12, padding: 6 }}>Ładowanie diagnostyki…</div>}>
               <ErrorRemedyCard
                 errorText={details}
                 context={{ scope: `ui:${this.props.label || "render"}` }}

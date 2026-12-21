@@ -183,7 +183,7 @@ export default function Composer({
           </button>
         </div>
       )}
-      <div className="composer-tools">
+      <div className="composer-tools composer-tools-luxury">
         <button type="button" className="composer-pill" onClick={onAttach} title="Zdjęcie / aparat (możesz też wkleić Ctrl+V lub upuścić plik)" aria-label="Dodaj obraz" disabled={busy || isLocked}>
           <Image size={14} strokeWidth={1.9} /> <span className="pill-label">Obraz</span>
         </button>
@@ -241,7 +241,7 @@ export default function Composer({
         )}
         <div className="spacer" />
         {onConversationModeChange && (
-          <div className="conv-mode-seg" role="group" aria-label="Tryb komunikacji">
+          <div className="conv-mode-seg conv-mode-seg-luxury" role="group" aria-label="Tryb komunikacji">
             <button
               type="button"
               className={`conv-mode-btn ${conversationMode === "chat" && !liveActive ? "on" : ""}`}
@@ -280,6 +280,7 @@ export default function Composer({
             ⌘K
           </button>
         )}
+        <span className="composer-kbd-hint" aria-hidden="true">Enter ↵</span>
       </div>
       <div className="composer">
         <textarea

@@ -224,7 +224,7 @@ export default function CommandRail({
           aria-disabled={locked || undefined}
           style={locked ? { opacity: 0.48 } : undefined}
           onClick={() => runItem(item)}
-          title={locked ? gate?.reason : item.label}
+          title={locked && gate?.reason ? `${item.label} — ${gate.reason}` : item.label}
           data-testid={`nav-item-${item.id}`}
         >
           {renderItemIcon(item.id)}
@@ -240,7 +240,7 @@ export default function CommandRail({
           aria-disabled={locked || undefined}
           style={locked ? { opacity: 0.48 } : undefined}
           onClick={() => runItem(item)}
-          title={locked ? gate?.reason : item.label}
+          title={locked && gate?.reason ? `${item.label} — ${gate.reason}` : item.label}
           data-testid={`nav-item-${item.id}`}
         >
           {renderItemIcon(item.id)}
@@ -292,7 +292,10 @@ export default function CommandRail({
         {!collapsed && (
           <div className="cmd-rail-brand">
             <span className={`cmd-rail-status-dot${stats.colabOnline ? " is-gpu" : stats.hasBrain ? " is-ok" : ""}`} />
-            <span className="cmd-rail-title">HORIZON OS</span>
+            <span className="cmd-rail-title-stack">
+              <span className="cmd-rail-title">JARVIS 7.0</span>
+              <span className="cmd-rail-subtitle">SOVEREIGN AI OS</span>
+            </span>
           </div>
         )}
         <div className="acc-rail-head-btns">
