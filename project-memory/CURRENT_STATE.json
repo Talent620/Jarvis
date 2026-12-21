@@ -1,28 +1,18 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-21T21:35:00.927Z",
+  "generatedAt": "2026-12-21T21:43:58.824Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "66009acc314ed438cde35b1250c4439716b27da6",
-    "shortCommit": "66009ac",
+    "commit": "bb6498bbb313efc6027fabf7c12305cb09f8bdf1",
+    "shortCommit": "bb6498b",
     "branch": "feat/jarvis-sovereign-nexus-v5",
     "dirty": true,
     "changes": [
       "M android/app/capacitor.build.gradle",
-      " M android/capacitor.settings.gradle",
-      " M live-voice/server.mjs",
-      " M src/App.tsx",
-      " M src/components/LiveOverlay.tsx",
-      " M src/lib/jarvisLiveClient.ts",
-      " M src/lib/liveConversationIntelligence.ts",
-      " M src/lib/localToolCommands.ts",
-      " M src/lib/modelHub.ts",
-      " M src/lib/voiceLoop.ts",
-      "?? src/lib/incognitoSession.ts",
-      "?? tests/jarvisFreeModelsAndIncognito.test.ts"
+      " M android/capacitor.settings.gradle"
     ],
-    "worktreeFingerprint": "027b8b86f944a5522dcbed1ed709d1f9d82ca51e11eee32cfadee9ac4bcc72fd"
+    "worktreeFingerprint": "653577356bc35ac949d6a5180c63a68e1e02be9ba56eec704626d3e780723685"
   },
   "repository": {
     "status": "OK",
@@ -44,11 +34,11 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 519
+      "files": 520
     },
     {
       "dir": "src/lib",
-      "files": 462
+      "files": 463
     },
     {
       "dir": "docs",
@@ -631,6 +621,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "bb6498b",
+      "date": "2026-12-21T22:35:10+01:00",
+      "subject": "feat(free,incognito): 1-click uncensored free mode, free model picker & zero-memory incognito"
+    },
+    {
       "hash": "66009ac",
       "date": "2026-12-21T22:19:32+01:00",
       "subject": "chore(memory): sync CURRENT_STATE @ 29da07c"
@@ -674,11 +669,6 @@
       "hash": "fdecacb",
       "date": "2026-12-21T12:16:17+01:00",
       "subject": "feat(research,drive): add JARVIS_Wiedza Drive bundle and 5-layer relentless deep research engine"
-    },
-    {
-      "hash": "77928b0",
-      "date": "2026-12-21T03:19:20+01:00",
-      "subject": "chore(export): update AI Studio Google Drive exporter to 2026-12-21 (377c1ae)"
     }
   ],
   "checks": {
@@ -692,7 +682,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita 4c0d75e, HEAD to 66009ac — kod się różni",
+      "reason": "raport z commita 4c0d75e, HEAD to bb6498b — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -705,7 +695,7 @@
         "problems": "✖ 4 problems (1 error, 3 warnings)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 66009ac — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to bb6498b — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -719,7 +709,7 @@
         "tests": "Tests  1 failed | 4594 passed (4595)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 66009ac — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to bb6498b — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -732,7 +722,7 @@
         "built": null
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 66009ac — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to bb6498b — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -1088,5 +1078,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "d5a18511079646db89265b8a8d0f1b0348b6402764f668a43b07f71273b8dde4"
+  "integrity": "6b533d14c3de148255fc945814bea8223a05e72ef588a0b04adc1bcdf19c7225"
 }
