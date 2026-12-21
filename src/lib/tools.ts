@@ -1671,16 +1671,54 @@ const tools: Tool[] = [
     def: {
       name: "web_research",
       description:
-        "Wyszukaj w sieci aktualne informacje i zwróć je ze ŹRÓDŁAMI (tryb research, Tavily). Używaj, gdy potrzeba świeżych danych lub cytatów. Po użyciu odwołuj się do źródeł numerami [1], [2].",
-      input_schema: obj({ query: str("Zapytanie do wyszukania") }, ["query"]),
+        "Wyszukaj w sieci aktualne informacje i zwróć je ze ŹRÓDŁAMI (tryb research: Tavily, sieć publiczna, źródła techniczne HN/StackOverflow/GitHub, nauka OpenAlex/arXiv, archiwa Internet Archive/Wayback oraz legalny OSINT: crt.sh, CVE i publiczny indeks Ahmia.fi read-only z zaporą prawną). Ustaw exhaustive=true dla głębokiego, wielofalowego badania aż do znalezienia potwierdzonej informacji. Po użyciu odwołuj się do źródeł numerami [1], [2].",
+      input_schema: obj(
+        {
+          query: str("Zapytanie do wyszukania"),
+          exhaustive: { type: "boolean", description: "Czy uruchomić wielofalowy głęboki research po wszystkich 5 legalnych warstwach (surface, deep_tech, academic, archive, legal_osint)?" },
+          includeLegalOsint: { type: "boolean", description: "Czy dołączyć legalną warstwę OSINT (crt.sh, CVE, publiczny indeks Ahmia.fi read-only po zaporze prawnej)? Domyślnie true w trybie exhaustive." },
+        },
+        ["query"],
+      ),
     },
-    run: async ({ query }) => {
+    run: async ({ query, exhaustive, includeLegalOsint }) => {
+      const q = String(query || "").trim();
+      const wantsDeep = Boolean(exhaustive) || /\b(darknet|onion|ahmia|osint|cve|arxiv|openalex|wayback|archiwum|archive|dokladn|wyczerpuj|glebok|wszedzie|do\s*skutku|az\s*znajdz)\b/i.test(q);
+      if (wantsDeep) {
+        const { runRelentlessDeepResearch } = await import("./omni/relentlessDeepResearch");
+        const deepRes = await runRelentlessDeepResearch(q, {
+          maxWaves: 3,
+          maxResults: 18,
+          includeLegalOsint: includeLegalOsint !== false,
+          readTopPages: 1,
+        });
+        if (deepRes.sources.length > 0) {
+          deepRes.sources.forEach((r) => pushCitation({ title: r.title || r.url, url: r.url }));
+          return deepRes.markdownReport;
+        }
+        if (deepRes.legalOsintBlockedReason) {
+          return deepRes.markdownReport;
+        }
+      }
       const key = store.settings.tavilyApiKey?.trim();
       if (!key) {
         const { freeWebSearch, tavilySearch, hasWebSearch } = await import("./research");
         const hits = hasWebSearch()
-          ? await tavilySearch(query, { maxResults: 5 })
-          : await freeWebSearch(query, { maxResults: 5 });
+          ? await tavilySearch(q, { maxResults: 5 })
+          : await freeWebSearch(q, { maxResults: 5 });
+        if (hits.length < 3) {
+          const { runRelentlessDeepResearch } = await import("./omni/relentlessDeepResearch");
+          const fallbackRes = await runRelentlessDeepResearch(q, {
+            maxWaves: 3,
+            maxResults: 14,
+            includeLegalOsint: includeLegalOsint !== false,
+            readTopPages: 1,
+          });
+          if (fallbackRes.sources.length > hits.length) {
+            fallbackRes.sources.forEach((r) => pushCitation({ title: r.title || r.url, url: r.url }));
+            return fallbackRes.markdownReport;
+          }
+        }
         if (!hits.length) {
           return "Brak wyników w sieci publicznej (lub brak połączenia). Opcjonalnie dla głębszego researchu możesz dodać klucz Tavily w ⚙ Ustawienia.";
         }
@@ -1689,18 +1727,42 @@ const tools: Tool[] = [
           hits
             .map((r, i) => `[${i + 1}] ${r.title}\n${(r.content || "").slice(0, 400)}\nŹródło: ${r.url}`)
             .join("\n\n") +
-          "\n\n(Źródła publiczne bez kluczy · opcjonalnie głębszy research Tavily w ⚙ Ustawienia)"
+          "\n\n(Źródła publiczne bez kluczy · opcjonalnie głębszy research Tavily lub exhaustive=true w ⚙ Ustawienia)"
         );
       }
       const res = await fetchTimeout("https://api.tavily.com/search", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ api_key: key, query, max_results: 5, include_answer: true, search_depth: "advanced" }),
+        body: JSON.stringify({ api_key: key, query: q, max_results: 5, include_answer: true, search_depth: "advanced" }),
       }, 12000);
       // Przy awarii Tavily potrafi zwrócić HTML — nie wywalaj się na parsowaniu.
       const data = await res.json().catch(() => null);
-      if (!res.ok || !data) return `Błąd wyszukiwania (${data?.error || res.status}). Spróbuj ponownie za chwilę.`;
+      if (!res.ok || !data) {
+        const { runRelentlessDeepResearch } = await import("./omni/relentlessDeepResearch");
+        const rescue = await runRelentlessDeepResearch(q, {
+          maxWaves: 3,
+          maxResults: 12,
+          includeLegalOsint: includeLegalOsint !== false,
+        });
+        if (rescue.sources.length) {
+          rescue.sources.forEach((r) => pushCitation({ title: r.title || r.url, url: r.url }));
+          return rescue.markdownReport;
+        }
+        return `Błąd wyszukiwania (${data?.error || res.status}). Spróbuj ponownie za chwilę.`;
+      }
       const results: any[] = data.results || [];
+      if (results.length < 3) {
+        const { runRelentlessDeepResearch } = await import("./omni/relentlessDeepResearch");
+        const expanded = await runRelentlessDeepResearch(q, {
+          maxWaves: 3,
+          maxResults: 14,
+          includeLegalOsint: includeLegalOsint !== false,
+        });
+        if (expanded.sources.length > results.length) {
+          expanded.sources.forEach((r) => pushCitation({ title: r.title || r.url, url: r.url }));
+          return expanded.markdownReport;
+        }
+      }
       results.forEach((r) => pushCitation({ title: r.title || r.url, url: r.url }));
       const answer = data.answer ? `Skrót: ${data.answer}\n\n` : "";
       return (

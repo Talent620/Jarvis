@@ -353,6 +353,18 @@ export async function runUnifiedBootAutoConnect(
           driveStatus = st.status || "synced";
           if (!opts.skipDrivePull) {
             void pullAndMergeMemoryFromGoogleDrive().catch(() => {});
+            void (async () => {
+              try {
+                const gk = await import("./googleDriveKnowledge");
+                const cached = gk.loadDriveKnowledgeCache();
+                const staleMs = 30 * 60 * 1000;
+                if (cached.docs.length === 0 || Date.now() - cached.updatedAt > staleMs) {
+                  await gk.syncDriveKnowledgeCache({ folderName: "JARVIS_Wiedza" });
+                }
+              } catch {
+                /* optional knowledge sync */
+              }
+            })();
           }
         } else if (st) {
           driveStatus = st.status || "ready";

@@ -1938,10 +1938,13 @@ export default function App() {
       if (opts?.research) {
         const last = history[history.length - 1];
         last.content =
-          "Przeprowadź GŁĘBOKIE BADANIE tematu: użyj narzędzia web_research kilka razy z różnymi, " +
-          "uzupełniającymi się zapytaniami, zbierz fakty z wielu źródeł i zsyntezuj wyczerpującą, " +
-          "uporządkowaną odpowiedź (sekcje/punkty), powołując się na źródła numerami [1], [2]. " +
-          `Na końcu dodaj krótkie „W skrócie".\n\nTemat: ${text}`;
+          "Przeprowadź GŁĘBOKIE, NIEUSTĘPLIWE BADANIE tematu: wywołaj narzędzie web_research z " +
+          "`exhaustive: true` (przeszukuje 5 legalnych warstw: sieć publiczną, HN/StackOverflow/GitHub, " +
+          "OpenAlex/arXiv, Internet Archive/Wayback oraz legalny OSINT: crt.sh, CVE i publiczny indeks " +
+          "Ahmia.fi read-only po przejściu zapory prawnej). Jeśli pierwsze wyniki są niepełne, drąż kolejnymi " +
+          "zawężonymi lub angielskimi zapytaniami aż do znalezienia potwierdzonej informacji. Nie zmyślaj — " +
+          "zsyntezuj wyczerpującą, uporządkowaną odpowiedź (sekcje/punkty), powołując się na źródła numerami " +
+          `[1], [2]. Na końcu dodaj krótkie „W skrócie".\n\nTemat: ${text}`;
       }
 
       // Tryb Konsylium: na żądanie (przycisk ⚖) albo automatycznie przy złożonych

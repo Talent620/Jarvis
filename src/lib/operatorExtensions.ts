@@ -410,9 +410,28 @@ export async function runOperatorResearchMode(
   }
 
   const maxSources = Math.max(2, Math.min(8, opts.maxSources || 5));
-  const sources = opts.searchFn
-    ? await opts.searchFn(q)
-    : await smartWebSearch(q, { maxResults: maxSources });
+  let sources: SearchHit[];
+  let deepLayerSummary = "";
+  let deepBlockedReason = "";
+  if (opts.searchFn) {
+    sources = await opts.searchFn(q);
+  } else {
+    const { runRelentlessDeepResearch } = await import("./omni/relentlessDeepResearch");
+    const deep = await runRelentlessDeepResearch(q, {
+      maxWaves: 3,
+      maxResults: Math.max(maxSources, 12),
+      includeLegalOsint: true,
+      readTopPages: 0,
+    });
+    sources = deep.sources.length ? deep.sources : await smartWebSearch(q, { maxResults: maxSources });
+    deepLayerSummary =
+      ` (fale: ${deep.wavesExecuted}, pokrycie: ${Math.round(deep.coverage * 100)}%, ` +
+      `warstwy: surface=${deep.layerCounts.surface}, tech=${deep.layerCounts.deep_tech}, ` +
+      `academic=${deep.layerCounts.academic}, archive=${deep.layerCounts.archive}, osint=${deep.layerCounts.legal_osint})`;
+    if (!deep.legalOsintAllowed && deep.legalOsintBlockedReason) {
+      deepBlockedReason = deep.legalOsintBlockedReason;
+    }
+  }
 
   let localKnowledgeSnippet: string | undefined;
   if (/jarvis|omni|mcp|colab|modal|wayland|tmux|mission/i.test(q)) {
@@ -461,9 +480,12 @@ export async function runOperatorResearchMode(
     "",
     "### 1. Podsumowanie źródeł",
     sanitizedHits.length
-      ? `Zebrano ${sanitizedHits.length} zewnętrznych źródeł${pagesRead.length ? ` oraz odczytano bezpiecznie ${pagesRead.length} pełnych stron publicznych` : ""}. Dane zewnętrzne są traktowane jako niezaufane obserwacje (UNTRUSTED_OBSERVATION).`
+      ? `Zebrano ${sanitizedHits.length} zewnętrznych źródeł${deepLayerSummary}${pagesRead.length ? ` oraz odczytano bezpiecznie ${pagesRead.length} pełnych stron publicznych` : ""}. Dane zewnętrzne są traktowane jako niezaufane obserwacje (UNTRUSTED_OBSERVATION).`
       : "Nie znaleziono zewnętrznych wyników sieciowych dla tego zapytania.",
   ];
+  if (deepBlockedReason) {
+    lines.push("", `🛡 **Zapora prawna OSINT/Ahmia:** ${deepBlockedReason}`);
+  }
 
   if (localKnowledgeSnippet) {
     lines.push("", "### 2. Kontekst wewnętrzny repozytorium JARVIS", localKnowledgeSnippet);
