@@ -31,6 +31,9 @@ const EXPLICIT_REMEMBER_RE = /\b(?:zapamiętaj(?:\s+proszę)?|zapisz\s+(?:w\s+pa
 const PREFERENCE_RE = /\b(?:wolę|preferuję|zawsze\s+(?:używaj|odpowiadaj|rób)|nigdy\s+nie|mój\s+ulubiony|moja\s+ulubiona)\b/i;
 const DECISION_RE = /\b(?:ustaliliśmy|ustalamy|decyzja|postanowiliśmy|wybieramy|przechodzimy\s+na|termin|deadline)\b/i;
 const HARDWARE_TECH_RE = /\b(?:stm32|esp32|atmega|płytka|prototyp|gpio|i2c|spi|uart|mosfet|zasilanie|błąd|naprawiliśmy|repozytorium|projekt|architektura)\b/i;
+const INTEREST_HOBBY_RE = /\b(?:lubi[ęe]|uwielbiam|interesuj[ęe]\s+si[ęe]|pasjonuj[ęe]\s+si[ęe]|kr[ęe]ci\s+mnie|ostatnio\s+(?:ogl[ąa]dam|czytam|s[łl]ucham|gram)|moje\s+hobby|moj[ae]\s+pasj[ae])\b/i;
+const OPINION_DEBATE_RE = /\b(?:uwa[żz]am[, ]+[żz]e|moim\s+zdaniem|s[ąa]dz[ęe][, ]+[żz]e|dla\s+mnie\s+wa[żz]ne\s+jest|nie\s+znosz[ęe]|denerwuje\s+mnie)\b/i;
+const PERSONAL_STORY_RE = /\b(?:mam\s+na\s+imi[ęe]|mieszkam\s+w|pracuj[ęe]\s+jako|planuj[ęe]|marz[ęe]\s+o)\b/i;
 
 function normalizePl(str) {
   return String(str || "")
@@ -224,6 +227,33 @@ export function extractSelectiveFacts(userText, _assistantText = "") {
       importance: 0.82,
       source: "auto_extract",
       confidence: 0.84,
+    });
+  } else if (PERSONAL_STORY_RE.test(clean) && clean.length >= 16) {
+    extracted.push({
+      category: "personal",
+      key: normalizePl(clean).split(" ").slice(0, 5).join("_").slice(0, 48),
+      content: clean.slice(0, 280),
+      importance: 0.8,
+      source: "auto_extract",
+      confidence: 0.82,
+    });
+  } else if (INTEREST_HOBBY_RE.test(clean) && clean.length >= 16) {
+    extracted.push({
+      category: "interest",
+      key: normalizePl(clean).split(" ").slice(0, 5).join("_").slice(0, 48),
+      content: clean.slice(0, 280),
+      importance: 0.78,
+      source: "auto_extract",
+      confidence: 0.8,
+    });
+  } else if (OPINION_DEBATE_RE.test(clean) && clean.length >= 20) {
+    extracted.push({
+      category: "opinion",
+      key: normalizePl(clean).split(" ").slice(0, 5).join("_").slice(0, 48),
+      content: clean.slice(0, 280),
+      importance: 0.74,
+      source: "auto_extract",
+      confidence: 0.78,
     });
   }
 

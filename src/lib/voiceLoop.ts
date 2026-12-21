@@ -32,6 +32,7 @@ import {
   type LiveVoiceIntent,
 } from "./liveVoicePro";
 import { buildResumeWorkBriefing, detectResumeWorkIntent } from "./taskCheckpointLedger";
+import { buildStanceSystemDirective, parseVoiceStanceOverride, type ConversationStance } from "./voiceStance";
 import type { LivePersona } from "./jarvisLiveClient";
 import type { Msg, ProviderId } from "./providers/types";
 import type { Settings } from "../types";
@@ -82,7 +83,9 @@ export interface ConversationLoopOptions {
   onVoiceIntent?: (intent: LiveVoiceIntent) => void;
   /** Callback wywoływany przy natychmiastowym przerwaniu (barge-in — ręcznym lub akustycznym). */
   onBargeIn?: () => void;
-  /** Limit zdań / znaków w pojedynczej odpowiedzi głosowej (domyślnie 3 zdania w BossMode, 6 w trybie Live). */
+  /** Callback wywoływany przy zmianie trybu rozmowy (swobodna dyskusja ⇄ wykonaj natychmiast). */
+  onStanceChanged?: (stance: ConversationStance) => void;
+  /** Limit zdań / znaków w pojedynczej odpowiedzi głosowej (domyślnie 3 zdania w BossMode, 12 w trybie Live). */
   maxSpokenSentences?: number;
   maxSpokenChars?: number;
   onStatus?: (status: string | null) => void;
@@ -105,6 +108,7 @@ export class ConversationLoop {
   private activePipeline: ProgressiveSpeechPipeline | null = null;
   private acousticBargeMonitor: AcousticBargeInMonitor | null = null;
   private persona: LivePersona = "natural";
+  private stance: ConversationStance = "companion_debate";
   private handsFreeBargeIn = false;
   private earconsEnabled = false;
   private voiceOverride = "";
@@ -158,7 +162,16 @@ export class ConversationLoop {
 
   /** Wstrzyknij wcześniejszą historię (ciągłość rozmowy po ponownym otwarciu). */
   seedHistory(msgs: Msg[]): void {
-    if (Array.isArray(msgs) && msgs.length) this.history = msgs.slice(-16);
+    if (Array.isArray(msgs) && msgs.length) this.history = msgs.slice(-40);
+  }
+
+  /** Pobierz lub zmień nastawienie rozmowy (swobodna dyskusja ⇄ natychmiastowe wykonanie). */
+  getStance(): ConversationStance {
+    return this.stance;
+  }
+
+  setStance(next: ConversationStance): void {
+    this.stance = next;
   }
 
   /** Bieżąca historia rozmowy (do zapisania ciągłości). */
@@ -565,6 +578,26 @@ export class ConversationLoop {
       return;
     }
 
+    // Przełącznik nastawienia: „przestań dyskutować, tylko zrób…” ⇄ „pogadajmy na luzie”
+    const stanceCmd = parseVoiceStanceOverride(text);
+    if (stanceCmd.switchedTo) {
+      this.stance = stanceCmd.switchedTo;
+      this.opts.onStanceChanged?.(this.stance);
+      if (stanceCmd.pureSwitch) {
+        this.onState("speaking");
+        this.onCaption(stanceCmd.ackPl);
+        this.lastReply = stanceCmd.ackPl;
+        this.opts.onTurn?.({ id: assistantTurnId, role: "assistant", text: stanceCmd.ackPl });
+        try { await speak(stanceCmd.ackPl, { ...store.settings, speak: true, ...this.voiceTune }); } catch { /* brak głosu */ }
+        this.processing = false;
+        if (!this.closed && this.wantListen && !this.muted) this.listenOnce();
+        return;
+      }
+      if (stanceCmd.strippedCommand) {
+        text = stanceCmd.strippedCommand;
+      }
+    }
+
     // 🕶 Czarna skrzynka: „dlaczego/jak to zrobiłeś?" → wyjaśnij ostatnie działanie bez modelu.
     if (this.opts.insight && isExplainRequest(text) && this.lastTrace) {
       const e = explainTrace(this.lastTrace);
@@ -663,7 +696,8 @@ export class ConversationLoop {
     }
     const turnSystemSuffix = [
       this.systemSuffix,
-      userVibe.promptCue,
+      buildStanceSystemDirective(this.stance),
+      this.stance === "execute_now" ? "" : userVibe.promptCue,
       epistemicCue ? `TAKTYKA ODPOWIEDZI: ${epistemicCue}` : "",
       resumeBriefingBlock,
     ]
@@ -751,7 +785,7 @@ export class ConversationLoop {
 
       const activeModelHint = store.settings?.model && store.settings.model !== "auto" ? store.settings.model : undefined;
       let reply = await askJarvis(
-        this.history.slice(-14),
+        this.history.slice(-32),
         (fullStreamed) => {
           if (this.closed || myTurn !== this.turnSeq) return;
           if (!fullStreamed) {
@@ -865,8 +899,8 @@ export class ConversationLoop {
       }
 
       // 🧭 Insight / krótka odpowiedź / klasyczny tor: sformatuj pod naturalną mowę i wypowiedz (z prefetchem jeśli używany).
-      const maxSentences = this.opts.maxSpokenSentences ?? (useProgressive ? 6 : 3);
-      const maxChars = this.opts.maxSpokenChars ?? (useProgressive ? 760 : 360);
+      const maxSentences = this.stance === "execute_now" ? 2 : (this.opts.maxSpokenSentences ?? (useProgressive ? 12 : 4));
+      const maxChars = this.stance === "execute_now" ? 320 : (this.opts.maxSpokenChars ?? (useProgressive ? 1800 : 520));
       const baseSpoken = formatForSpokenPolish(reply.text, maxSentences) || reply.text;
       let spoken = baseSpoken.length > maxChars ? shortenForVoice(baseSpoken, maxChars) : baseSpoken;
       if (this.opts.insight) {

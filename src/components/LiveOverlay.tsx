@@ -346,6 +346,8 @@ export default function LiveOverlay({
   const [modelSwitchBusy, setModelSwitchBusy] = useState("");
   const [confirmation, setConfirmation] = useState<LiveConfirmationTicket | null>(null);
   const [sessionAutonomyFull, setSessionAutonomyFull] = useState(true);
+  const [conversationStance, setConversationStance] = useState<"companion_debate" | "execute_now">("companion_debate");
+  const stanceRef = useRef<"companion_debate" | "execute_now">("companion_debate");
   const [showMemory, setShowMemory] = useState(false);
   const [memories, setMemories] = useState<LiveMemoryItem[]>([]);
   const [memoryQuery, setMemoryQuery] = useState("");
@@ -801,6 +803,7 @@ export default function LiveOverlay({
     m: LiveMode = modeRef.current,
     cam: boolean = camOnRef.current,
     unf: boolean = unfilteredRef.current,
+    st: "companion_debate" | "execute_now" = stanceRef.current,
   ) =>
     buildLiveConversationPrompt({
       persona: p,
@@ -808,6 +811,7 @@ export default function LiveOverlay({
       compact: isActiveBrainColab(store.settings),
       cameraActive: cam,
       unfiltered: unf,
+      stance: st,
     });
 
   const startEngine = (which: Engine) => {
@@ -891,6 +895,12 @@ export default function LiveOverlay({
                 });
               }).catch(() => {});
             }
+          },
+          onStanceChanged: (nextStance) => {
+            if (genRef.current !== myGen) return;
+            stanceRef.current = nextStance;
+            setConversationStance(nextStance);
+            toast(nextStance === "execute_now" ? "⚡ Tryb: Tylko Działaj (zero dyskusji)" : "💬 Tryb: Swobodna rozmowa i dyskusja");
           },
         },
         {
@@ -1219,8 +1229,14 @@ export default function LiveOverlay({
         handsFreeBargeIn: bargeInRef.current,
         earcons: earconsRef.current,
         captureFrame: captureLoopCameraFrame,
-        maxSpokenSentences: 6,
-        maxSpokenChars: 780,
+        maxSpokenSentences: 12,
+        maxSpokenChars: 1800,
+        onStanceChanged: (nextStance) => {
+          if (genRef.current !== myGen) return;
+          stanceRef.current = nextStance;
+          setConversationStance(nextStance);
+          toast(nextStance === "execute_now" ? "⚡ Tryb: Tylko Działaj (zero dyskusji)" : "💬 Tryb: Swobodna rozmowa i dyskusja");
+        },
         onBargeIn: () => {
           if (genRef.current !== myGen) return;
           flashBargeIn();
@@ -2333,6 +2349,28 @@ export default function LiveOverlay({
               {p.badge} {p.label}
             </button>
           ))}
+          <button
+            type="button"
+            className={`live-pill persona ${conversationStance === "execute_now" ? "active" : ""}`}
+            style={{ minHeight: 38 }}
+            onClick={() => {
+              const next: "companion_debate" | "execute_now" =
+                conversationStance === "execute_now" ? "companion_debate" : "execute_now";
+              stanceRef.current = next;
+              setConversationStance(next);
+              liveClientRef.current?.setStance(next);
+              loopRef.current?.setStance(next);
+              const nextPrompt = currentLoopPrompt(personaRef.current, modeRef.current, camOnRef.current, unfilteredRef.current, next);
+              liveRef.current?.updateLiveDirective(nextPrompt);
+              loopRef.current?.setSystemSuffix(nextPrompt);
+              toast(next === "execute_now" ? "⚡ Tryb: Tylko Działaj (zero dyskusji)" : "💬 Tryb: Swobodna rozmowa i dyskusja");
+            }}
+            aria-pressed={conversationStance === "execute_now"}
+            data-testid="live-stance-toggle"
+            title="Przełącz: Swobodna dyskusja (pamięć, pytania, luźne tematy) albo Tylko Działaj (natychmiastowe wykonanie bez dyskusji)"
+          >
+            {conversationStance === "execute_now" ? "⚡ Tylko Działaj" : "💬 Dyskusja"}
+          </button>
           <button
             type="button"
             className={`live-pill persona ${unfilteredLive ? "active" : ""}`}

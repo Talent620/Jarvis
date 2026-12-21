@@ -59,6 +59,18 @@ const RICH_MEMORY_RULES: CaptureRule[] = [
     re: /(?:m[óo]j\s+(?:znajomy|kolega|przyjaciel|klient|wsp[óo]lnik))\s+(.{4,180})$/i,
   },
   {
+    key: "zainteresowanie",
+    re: /(?:interesuj[ęe]\s+si[ęe]|pasjonuj[ęe]\s+si[ęe]|kr[ęe]ci\s+mnie|ostatnio\s+(?:ogl[ąa]dam|czytam|s[łl]ucham|gram\s+w))\s+(.{4,180})$/i,
+  },
+  {
+    key: "opinia_poglad",
+    re: /(?:uwa[żz]am[, ]+[żz]e|moim\s+zdaniem|s[ąa]dz[ęe][, ]+[żz]e)\s+(.{6,200})$/i,
+  },
+  {
+    key: "historia_osobista",
+    re: /(?:mieszkam\s+w|pracuj[ęe]\s+jako|marz[ęe]\s+o)\s+(.{4,180})$/i,
+  },
+  {
     key: "live_fact",
     re: /^(?:(?:hej|ok|ej)\s+)?(?:jarvis[,:\s]+)?zapami[ęe]taj(?:\s+[żz]e)?\s+(.{5,240})$/i,
   },
@@ -101,8 +113,8 @@ export function extractRichConversationalMemories(userText: string): ExtractedMe
  * - lekcje stylu właściciela (`user_lessons`),
  * - ostatni wynik Reality Fork / poranny briefing snu (jeśli zapisano).
  */
-export function buildRelationalMemoryCallback(maxChars = 420): string {
-  const budget = Math.max(80, Math.min(1200, Math.floor(maxChars)));
+export function buildRelationalMemoryCallback(maxChars = 850): string {
+  const budget = Math.max(80, Math.min(2000, Math.floor(maxChars)));
   const bits: string[] = [];
 
   try {
@@ -117,14 +129,17 @@ export function buildRelationalMemoryCallback(maxChars = 420): string {
             k.indexOf("cel") >= 0 ||
             k.indexOf("preferenc") >= 0 ||
             k.indexOf("relacja") >= 0 ||
+            k.indexOf("zainteresowanie") >= 0 ||
+            k.indexOf("opinia") >= 0 ||
+            k.indexOf("historia") >= 0 ||
             k.indexOf("reality_fork") >= 0 ||
             k.indexOf("morning_breakthrough") >= 0
           );
         })
-        .slice(-4);
-      const chosen = important.length > 0 ? important : mem.slice(-3);
+        .slice(-8);
+      const chosen = important.length > 0 ? important : mem.slice(-6);
       const formatted = chosen
-        .map((f) => String(f.value || "").replace(/\s+/g, " ").trim().slice(0, 85))
+        .map((f) => String(f.value || "").replace(/\s+/g, " ").trim().slice(0, 130))
         .filter(Boolean);
       if (formatted.length > 0) {
         bits.push("Pamiętam o Tobie: " + formatted.join(" | "));

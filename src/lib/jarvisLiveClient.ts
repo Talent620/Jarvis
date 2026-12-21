@@ -99,6 +99,7 @@ export interface JarvisLiveCallbacks {
   onBargeIn?: (info: { spokenPrefix: string; stopLatencyMs: number }) => void;
   onAutonomyModeChanged?: (info: { unrestricted: boolean; source?: string; hardBarriersIntact?: boolean }) => void;
   onUiAction?: (action: { type: string; moduleId?: string; [k: string]: unknown }) => void;
+  onStanceChanged?: (stance: "companion_debate" | "execute_now") => void;
 }
 
 export function downsampleFloatToPcm16(input: Float32Array, inRate: number, outRate = 16000): Int16Array {
@@ -988,6 +989,12 @@ export class JarvisLiveClient {
         }
         break;
 
+      case "stance_changed":
+        if (msg.stance === "execute_now" || msg.stance === "companion_debate") {
+          this.callbacks.onStanceChanged?.(msg.stance);
+        }
+        break;
+
       case "memory_saved":
         if (Array.isArray(msg.items)) {
           this.callbacks.onMemorySaved?.(msg.items);
@@ -1201,6 +1208,12 @@ export class JarvisLiveClient {
     this.persona = persona;
     if (this.ws?.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify({ type: "config", persona }));
+    }
+  }
+
+  setStance(stance: "companion_debate" | "execute_now"): void {
+    if (this.ws?.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify({ type: "set_stance", stance }));
     }
   }
 

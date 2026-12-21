@@ -1,35 +1,28 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-21T20:42:57.923Z",
+  "generatedAt": "2026-12-21T20:51:55.912Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "3671e0e66d5f177a341eff81579435e86ce28686",
-    "shortCommit": "3671e0e",
+    "commit": "42738f87b3ba4aadd24adfd7aef10381152962ec",
+    "shortCommit": "42738f8",
     "branch": "feat/jarvis-sovereign-nexus-v5",
     "dirty": true,
     "changes": [
       "M android/app/capacitor.build.gradle",
       " M android/capacitor.settings.gradle",
-      " M forge/server.mjs",
       " M live-voice/llm.mjs",
-      " M live-voice/router.mjs",
+      " M live-voice/memory.mjs",
       " M live-voice/server.mjs",
-      " M live-voice/tools.mjs",
-      " M src/App.tsx",
-      " M src/components/ForgeWorkspace.tsx",
       " M src/components/LiveOverlay.tsx",
-      " M src/components/forge/ForgeEvolutionCenter.tsx",
-      " M src/lib/forgeClient.ts",
+      " M src/lib/jarvisCharacterEngine.ts",
       " M src/lib/jarvisLiveClient.ts",
-      " M src/lib/localToolCommands.ts",
-      " M src/lib/permissions.ts",
-      " M src/lib/voiceConsent.ts",
-      "?? docs/JARVIS_FREE_QUOTA_EVOLUTION_REPORT_PL.md",
-      "?? forge/daily-free-improver.mjs",
-      "?? tests/jarvisFreeQuotaVoiceAutonomy.test.ts"
+      " M src/lib/liveConversationIntelligence.ts",
+      " M src/lib/voiceLoop.ts",
+      "?? src/lib/voiceStance.ts",
+      "?? tests/jarvisLiveCompanionAndStance.test.ts"
     ],
-    "worktreeFingerprint": "1892d05674e2d068695b599f779fe1a9fc806ef0a4cd002f64dba5ddc7a67acb"
+    "worktreeFingerprint": "7fec22d12b4b118ac408aca6e0216e47d89be201d545db01b554895c4f0e7947"
   },
   "repository": {
     "status": "OK",
@@ -51,7 +44,7 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 517
+      "files": 518
     },
     {
       "dir": "src/lib",
@@ -59,7 +52,7 @@
     },
     {
       "dir": "docs",
-      "files": 270
+      "files": 271
     },
     {
       "dir": "project-memory",
@@ -99,7 +92,7 @@
     },
     {
       "dir": "forge",
-      "files": 18
+      "files": 19
     },
     {
       "dir": "ios",
@@ -638,6 +631,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "42738f8",
+      "date": "2026-12-21T21:43:15+01:00",
+      "subject": "feat(voice,forge): daily free-quota improver (0 PLN), live problem solver & safe voice consent"
+    },
+    {
       "hash": "3671e0e",
       "date": "2026-12-21T16:19:27+01:00",
       "subject": "chore(memory): sync CURRENT_STATE @ 282b30d"
@@ -681,11 +679,6 @@
       "hash": "7d6bc90",
       "date": "2026-12-21T02:56:36+01:00",
       "subject": "feat(ui-luxury-3.5): Obsidian Sovereign Luxury WOW interface polish with Gemini multi-agent pipeline"
-    },
-    {
-      "hash": "0ffbb00",
-      "date": "2026-12-21T02:29:44+01:00",
-      "subject": "feat(tri-hemisphere-v2): Cinema-Duplex voice engine, Trust Engine, Shadow-Proof & Epistemic HUD"
     }
   ],
   "checks": {
@@ -699,7 +692,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita 4c0d75e, HEAD to 3671e0e — kod się różni",
+      "reason": "raport z commita 4c0d75e, HEAD to 42738f8 — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -712,7 +705,7 @@
         "problems": "✖ 4 problems (1 error, 3 warnings)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 3671e0e — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 42738f8 — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -726,7 +719,7 @@
         "tests": "Tests  1 failed | 4594 passed (4595)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 3671e0e — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 42738f8 — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -739,7 +732,7 @@
         "built": null
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 3671e0e — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 42738f8 — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -1095,5 +1088,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "07debfffb7c1be52766b32f603edc681595e5101a81383020fd6a2dbfad47ef1"
+  "integrity": "a41ab3835eaa4a6b9468cffea8292486b5169dac9be465e48e02f1ffafc40dd3"
 }

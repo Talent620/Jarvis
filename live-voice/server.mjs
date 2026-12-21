@@ -94,6 +94,31 @@ export function parseLiveAutonomyCommand(text) {
   return "none";
 }
 
+const STANCE_EXEC_PURE_RE = /^(?:(?:hej|ok|ej|jarvis)[,:\s]+)*(?:przesta[ńn]\s+(?:dyskutowa[ćc]|gada[ćc]|filozofowa[ćc]|polemizowa[ćc])|koniec\s+(?:dyskusji|gadania|filozofowania)|nie\s+dyskutuj|nie\s+gadaj|bez\s+gadania|bez\s+dyskusji|mniej\s+gadania|tryb\s+(?:wykonania|rozkaz[oó]w|dzia[łl]ania)|tylko\s+dzia[łl]aj|przesta[ńn]\s+pyta[ćc])[!?. ]*$/i;
+const STANCE_EXEC_PREFIX_RE = /^(?:(?:hej|ok|ej|jarvis)[,:\s]+)*(?:przesta[ńn]\s+(?:dyskutowa[ćc]|gada[ćc]|filozofowa[ćc]|polemizowa[ćc])|koniec\s+(?:dyskusji|gadania|filozofowania)|nie\s+dyskutuj|nie\s+t[łl]umacz|nie\s+pytaj|bez\s+(?:gadania|dyskusji)|mniej\s+gadania|po\s+prostu\s+zr[oó]b)(?:[\s,;:-]+(?:tylko|po\s+prostu|i|a|zamiast\s+tego|teraz|od\s+razu|ju[żz])?)+[\s,;:-]+(.+)$/i;
+const STANCE_DEBATE_PURE_RE = /^(?:(?:hej|ok|ej|jarvis)[,:\s]+)*(?:(?:pogadajmy|podyskutujmy|porozmawiajmy)(?:\s+(?:lu[źz]no|na\s+luzie|swobodnie|jak\s+kumple|o\s+[żz]yciu))?|wr[oó][ćc]\s+do\s+(?:rozmowy|dyskusji)|mo[żz]esz\s+dyskutowa[ćc]|zadawaj\s+mi\s+pytania|tryb\s+(?:rozmowy|dyskusji))[!?. ]*$/i;
+const STANCE_DEBATE_PREFIX_RE = /^(?:(?:hej|ok|ej|jarvis)[,:\s]+)*(?:pogadajmy|podyskutujmy|porozmawiajmy(?:\s+(?:lu[źz]no|na\s+luzie|swobodnie))?|tryb\s+(?:rozmowy|dyskusji))[\s,;:-]+((?:o|na\s+temat)\s+.+)$/i;
+
+export function parseLiveStanceOverride(text) {
+  const clean = String(text || "").trim();
+  if (!clean) return { switchedTo: null, strippedCommand: "", pureSwitch: false, ackPl: "" };
+  if (STANCE_EXEC_PURE_RE.test(clean)) {
+    return { switchedTo: "execute_now", strippedCommand: "", pureSwitch: true, ackPl: "Jasne. Koniec dyskusji — mów co zrobić, a od razu wykonuję." };
+  }
+  const ep = STANCE_EXEC_PREFIX_RE.exec(clean);
+  if (ep && ep[1] && ep[1].trim().length >= 2) {
+    return { switchedTo: "execute_now", strippedCommand: ep[1].trim(), pureSwitch: false, ackPl: "Wykonuję od razu." };
+  }
+  if (STANCE_DEBATE_PURE_RE.test(clean)) {
+    return { switchedTo: "companion_debate", strippedCommand: "", pureSwitch: true, ackPl: "Jasne, wracamy do luźnej rozmowy — o czym chcesz pogadać?" };
+  }
+  const dp = STANCE_DEBATE_PREFIX_RE.exec(clean);
+  if (dp && dp[1]) {
+    return { switchedTo: "companion_debate", strippedCommand: `Porozmawiajmy swobodnie ${dp[1].trim()}`, pureSwitch: false, ackPl: "" };
+  }
+  return { switchedTo: null, strippedCommand: "", pureSwitch: false, ackPl: "" };
+}
+
 function safeEqual(a, b) {
   const ba = Buffer.from(String(a || ""), "utf8");
   const bb = Buffer.from(String(b || ""), "utf8");
@@ -1726,6 +1751,7 @@ export function createLiveVoiceServer(opts = {}) {
 
     let requestedMode = profilesConfig.active_mode || "auto";
     const allowWsUnrestricted = Boolean(ws._jarvisIsLoopback) || opts.allowLanUnrestricted === true;
+    let sessionStance = "companion_debate";
     let sessionUnrestricted = Boolean(
       defaultUnrestricted ||
         (allowWsUnrestricted && String(urlObj.searchParams.get("autonomy") || "").trim().toUpperCase() === "UNRESTRICTED"),
@@ -1936,6 +1962,27 @@ export function createLiveVoiceServer(opts = {}) {
         return;
       }
 
+      // 1c) Przełącznik nastawienia rozmowy: „przestań dyskutować, tylko zrób…” ⇄ „pogadajmy”
+      const stanceCmd = parseLiveStanceOverride(cleanText);
+      let effectiveText = cleanText;
+      if (stanceCmd.switchedTo) {
+        sessionStance = stanceCmd.switchedTo;
+        sendEvent({ type: "stance_changed", stance: sessionStance, source: "voice" });
+        if (stanceCmd.pureSwitch) {
+          await speakDirectReply(turnId, stanceCmd.ackPl, abortCtrl.signal, {
+            mode: "FAST",
+            model: "stance_switch",
+            turnStart,
+            vadMs,
+            asrMs,
+          });
+          return;
+        }
+        if (stanceCmd.strippedCommand) {
+          effectiveText = stanceCmd.strippedCommand;
+        }
+      }
+
       // 2) Zapisz wypowiedź użytkownika w pamięci krótkoterminowej (SQLite)
       memoryStore.saveTurn(sessionId, { role: "user", content: cleanText, mode: requestedMode });
 
@@ -1946,7 +1993,7 @@ export function createLiveVoiceServer(opts = {}) {
       }
 
       // 4) Router FAST / SMART / DEEP
-      const route = routeVoiceIntent(cleanText, {
+      const route = routeVoiceIntent(effectiveText, {
         requestedMode: modeOverride || requestedMode,
         hasImage: Boolean(pendingImage),
         profilesConfig,
@@ -1966,7 +2013,7 @@ export function createLiveVoiceServer(opts = {}) {
 
       // 5) Dual-Cortex (Ubuntu + Android OS/GUI/Audio/Handoff/Course-Correction) + narzędzia Jarvisa
       let toolContext = "";
-      const cortexOutcome = await dualCortex.tryHandleVoiceTurn(cleanText, {
+      const cortexOutcome = await dualCortex.tryHandleVoiceTurn(effectiveText, {
         sessionId,
         signal: abortCtrl.signal,
         unrestricted: sessionUnrestricted,
@@ -2007,7 +2054,7 @@ export function createLiveVoiceServer(opts = {}) {
         toolContext = cortexOutcome.toolContext || cortexOutcome.spokenSummary || "";
       }
 
-      const toolIntent = cortexOutcome ? null : toolBridge.detectVoiceToolIntent(cleanText);
+      const toolIntent = cortexOutcome ? null : toolBridge.detectVoiceToolIntent(effectiveText);
       if (toolIntent) {
         if (toolIntent.requiresConfirmation) {
           if (sessionUnrestricted) {
@@ -2040,28 +2087,32 @@ export function createLiveVoiceServer(opts = {}) {
         }
       }
 
-      // 6) RAG z pamięci długoterminowej + historia krótkoterminowa sesji (pomiń RAG przy prostym powitaniu lub recall_memory)
-      const skipAutoRag = (route.mode === "FAST" && isShortGreetingOrAck(cleanText)) || toolIntent?.tool === "recall_memory";
+      // 6) Dłuższy kontekst: głęboki RAG z pamięci długoterminowej + do 24 wcześniejszych tur sesji + pełne podsumowanie
+      const skipAutoRag = (route.mode === "FAST" && isShortGreetingOrAck(effectiveText)) || toolIntent?.tool === "recall_memory";
       const rawRagHits = skipAutoRag
         ? []
-        : await memoryStore.retrieveContext(cleanText, route.mode === "FAST" ? 2 : Math.min(4, route.profile.memory_rag_top_k || 4));
+        : await memoryStore.retrieveContext(effectiveText, route.mode === "FAST" ? 4 : 8);
       if (abortCtrl.signal.aborted || turnId !== activeTurnId) return;
-      const ragHits = route.mode === "FAST" ? rawRagHits.filter((m) => (m.score ?? 1) >= 0.35) : rawRagHits;
+      const ragHits = route.mode === "FAST" ? rawRagHits.filter((m) => (m.score ?? 1) >= 0.25) : rawRagHits;
       const ragBlock = ragHits.length ? ragHits.map((m) => `- [${m.category}] ${m.content}`).join("\n") : "";
-      const hist = memoryStore.getSessionHistory(sessionId, 6);
-      const maxPrior = route.mode === "FAST" ? 2 : 3;
+      const hist = memoryStore.getSessionHistory(sessionId, 32);
+      const maxPrior = route.mode === "FAST" ? 8 : route.mode === "SMART" ? 16 : 24;
       const priorTurns = hist.turns.slice(0, -1).slice(-maxPrior).map((t) => ({
         role: t.role === "assistant" ? "assistant" : "user",
-        content: (t.interrupted ? `${t.spokenText} [przerwano]` : t.content).slice(0, 180),
+        content: (t.interrupted ? `${t.spokenText} [przerwano]` : t.content).slice(0, 650),
       }));
       const currentUserPrompt = buildVoiceTurnPrompt({
-        userText: cleanText,
+        userText: effectiveText,
         mode: route.mode,
         ragBlock,
-        summaryBlock: route.mode === "FAST" ? "" : (hist.session.summary || "").slice(0, 260),
+        summaryBlock: (hist.session.summary || "").slice(0, 900),
         toolContext,
+        stance: sessionStance,
       });
 
+      const tunedNumPredict = sessionStance === "execute_now"
+        ? 220
+        : Math.max(route.profile.num_predict || 320, route.mode === "DEEP" ? 900 : 560);
       const llmMessages = [
         { role: "system", content: getVoicePersonaSystemPrompt(activePersona) },
         ...priorTurns,
@@ -2173,7 +2224,7 @@ export function createLiveVoiceServer(opts = {}) {
 
       const llmRes = await streamVoiceLlm({
         messages: llmMessages,
-        profile: route.profile,
+        profile: { ...route.profile, num_predict: tunedNumPredict },
         mode: route.mode,
         firstChunkMaxChars: profilesConfig.tts?.first_chunk_max_chars || 42,
         timeoutBudgetMs: route.timeoutBudgetMs,
@@ -2490,6 +2541,13 @@ export function createLiveVoiceServer(opts = {}) {
             }
             break;
           }
+
+          case "set_stance":
+            if (msg.stance === "execute_now" || msg.stance === "companion_debate") {
+              sessionStance = msg.stance;
+              sendEvent({ type: "stance_changed", stance: sessionStance, source: "ui" });
+            }
+            break;
 
           case "emergency_stop":
             triggerBargeIn("emergency_stop");

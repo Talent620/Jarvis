@@ -21,6 +21,7 @@ import {
 import { loadLifeCompass } from "./lifeCompass";
 import { getCachedPcRadarPromptSummary } from "./pcKnowledgeRadar";
 import { store } from "./store";
+import { buildStanceSystemDirective, type ConversationStance } from "./voiceStance";
 
 export interface LivePersonaMeta {
   id: LivePersona;
@@ -131,51 +132,51 @@ export function getLivePersonaMeta(persona?: string): LivePersonaMeta {
   return LIVE_PERSONA_LIST.find((p) => p.id === key) || LIVE_PERSONA_LIST[0];
 }
 
-function buildCompactUserContext(maxChars = 1400): string {
+function buildCompactUserContext(maxChars = 2800): string {
   const bits: string[] = [];
   try {
     const compass = loadLifeCompass();
-    if (compass.northStar?.trim()) bits.push(`Cel główny: ${compass.northStar.trim().slice(0, 120)}`);
-    if (compass.selectedValues?.length) bits.push(`Wartości: ${compass.selectedValues.slice(0, 5).join(", ")}`);
+    if (compass.northStar?.trim()) bits.push(`Cel główny: ${compass.northStar.trim().slice(0, 160)}`);
+    if (compass.selectedValues?.length) bits.push(`Wartości: ${compass.selectedValues.slice(0, 6).join(", ")}`);
   } catch {
     /* ignore */
   }
   try {
     const facts = (store.data.memory || [])
-      .slice(-16)
+      .slice(-32)
       .map((f) => `${String(f.key || "").trim()}: ${String(f.value || "").trim()}`)
       .filter((x) => x.length > 2);
-    if (facts.length) bits.push(`Pamięć długoterminowa: ${facts.join(" | ").slice(0, Math.min(540, Math.floor(maxChars * 0.45)))}`);
+    if (facts.length) bits.push(`Pamięć długoterminowa: ${facts.join(" | ").slice(0, Math.min(1100, Math.floor(maxChars * 0.48)))}`);
   } catch {
     /* ignore */
   }
   try {
-    const projects = (store.data.projects || []).slice(0, 4).map((p) => p.name).filter(Boolean);
-    if (projects.length) bits.push(`Projekty: ${projects.join(", ").slice(0, 160)}`);
+    const projects = (store.data.projects || []).slice(0, 6).map((p) => p.name).filter(Boolean);
+    if (projects.length) bits.push(`Projekty: ${projects.join(", ").slice(0, 220)}`);
   } catch {
     /* ignore */
   }
   try {
-    const openTasks = (store.data.tasks || []).filter((t) => !t.done).slice(0, 5).map((t) => t.title);
-    if (openTasks.length) bits.push(`Otwarte zadania: ${openTasks.join(", ").slice(0, 180)}`);
+    const openTasks = (store.data.tasks || []).filter((t) => !t.done).slice(0, 6).map((t) => t.title);
+    if (openTasks.length) bits.push(`Otwarte zadania: ${openTasks.join(", ").slice(0, 220)}`);
   } catch {
     /* ignore */
   }
   try {
-    const loops = (store.data.open_loops || []).filter((l) => l.status === "open").slice(0, 3).map((l) => l.topic);
-    if (loops.length) bits.push(`Otwarte wątki: ${loops.join(", ").slice(0, 130)}`);
+    const loops = (store.data.open_loops || []).filter((l) => l.status === "open").slice(0, 6).map((l) => l.topic);
+    if (loops.length) bits.push(`Otwarte wątki: ${loops.join(", ").slice(0, 240)}`);
   } catch {
     /* ignore */
   }
   try {
-    const notes = (store.data.notes || []).slice(0, 3).map((n) => String(n.text || "").replace(/\s+/g, " ").trim().slice(0, 50)).filter(Boolean);
-    if (notes.length) bits.push(`Ostatnie notatki: ${notes.join(" / ").slice(0, 160)}`);
+    const notes = (store.data.notes || []).slice(0, 6).map((n) => String(n.text || "").replace(/\s+/g, " ").trim().slice(0, 70)).filter(Boolean);
+    if (notes.length) bits.push(`Ostatnie notatki: ${notes.join(" / ").slice(0, 280)}`);
   } catch {
     /* ignore */
   }
   try {
-    const lessons = (store.data.user_lessons || []).slice(-4).map((l) => String(l.rule || "").trim()).filter(Boolean);
-    if (lessons.length) bits.push(`Styl rozmówcy: ${lessons.join("; ").slice(0, 180)}`);
+    const lessons = (store.data.user_lessons || []).slice(-8).map((l) => String(l.rule || "").trim()).filter(Boolean);
+    if (lessons.length) bits.push(`Styl rozmówcy: ${lessons.join("; ").slice(0, 320)}`);
   } catch {
     /* ignore */
   }
@@ -227,13 +228,13 @@ export function autoCaptureLiveMemoryFact(userText: string): boolean {
 function depthRuleForMode(mode: LiveMode): string {
   switch (mode) {
     case "fast":
-      return "DŁUGOŚĆ (FAST): Odpowiadaj błyskawicznie w 1–2 krótkich, celnych zdaniach (max ~35 słów).";
+      return "DŁUGOŚĆ (FAST): Odpowiadaj sprawnie i naturalnie — proste reakcje w 1–2 zdaniach, luźna rozmowa bez sztucznego ucinania myśli.";
     case "smart":
-      return "DŁUGOŚĆ (SMART): 2–4 żywe, treściwe zdania z jednym mocnym wnioskiem lub nieoczywistym kątem.";
+      return "DŁUGOŚĆ (SMART): 3–6 żywych, treściwych zdań z własnym zdaniem, ciekawym kątem i swobodnym rytmem dialogu.";
     case "deep":
-      return "DŁUGOŚĆ (DEEP): 4–6 gęstych od wiedzy, ale płynnie mówionych zdań — przyczyny, mechanizm, liczby i konkretna puenta.";
+      return "DŁUGOŚĆ (DEEP): 5–10 płynnie mówionych, bogatych w treść zdań — rozwiń wątek, argumentuj, dyskutuj jak partner.";
     default:
-      return "DŁUGOŚĆ (AUTO): Dopasuj rytm do pytania — krótkie pytania w 2 zdaniach, głębsze tematy w 3–5 płynnych zdaniach bez rozwlekania.";
+      return "DŁUGOŚĆ (AUTO): Dopasuj rytm naturalnie do rozmowy — krótkie komendy krótko, a ciekawe dyskusje i luźne tematy pełniej w 3–8 płynnych zdaniach bez urywania.";
   }
 }
 
@@ -248,12 +249,14 @@ export function buildLiveConversationPrompt(opts: {
   cameraActive?: boolean;
   unfiltered?: boolean;
   oracleRoomMode?: boolean;
+  stance?: ConversationStance;
   userQuery?: string;
 } = {}): string {
   const meta = getLivePersonaMeta(opts.persona);
   const mode: LiveMode = opts.mode || "auto";
-  const userCtx = buildCompactUserContext(opts.compact ? 180 : 1400);
-  const relationalCue = buildRelationalMemoryCallback(opts.compact ? 120 : 420);
+  const stance: ConversationStance = opts.stance || "companion_debate";
+  const userCtx = buildCompactUserContext(opts.compact ? 280 : 2800);
+  const relationalCue = buildRelationalMemoryCallback(opts.compact ? 180 : 850);
   const wantUnfiltered = typeof opts.unfiltered === "boolean" ? opts.unfiltered : Boolean(store.settings?.unfilteredLocal);
   const epistemicCue = opts.userQuery ? buildVoiceEpistemicCue(opts.userQuery, 200) : "";
   const wantCuriosityHint = Boolean(
@@ -264,9 +267,10 @@ export function buildLiveConversationPrompt(opts: {
   const assembled = [
     meta.prompt,
     opts.compact ? JARVIS_CHARACTER_SIGNATURE_COMPACT : JARVIS_CHARACTER_SIGNATURE,
+    buildStanceSystemDirective(stance),
     "ZASADY ROZMOWY NA ŻYWO (BEZWZGLĘDNE):",
     "- Mów wyłącznie naturalną, żywą polszczyzną gotową do czytania na głos (TTS). ZERO markdownu, ZERO gwiazdek, ZERO list punktowanych, ZERO czytania linków.",
-    "- Zacznij naturalnie od sedna lub krótkiej ludzkiej reakcji w pierwszych 4–6 słowach — ZERO korporacyjnych wstępów („Świetne pytanie!”, „Oczywiście!”, „Jako AI…”).",
+    "- ZERO moralizowania, ZERO pouczania, ZERO korpo-cenzury i pustych wstępów („Świetne pytanie!”, „Oczywiście!”, „Jako AI…”). Rozmawiaj otwarcie na luźne i sporne tematy.",
     buildLiveMasteryProtocol({ compact: opts.compact, oracleRoomMode: opts.oracleRoomMode }),
     opts.compact
       ? ""
