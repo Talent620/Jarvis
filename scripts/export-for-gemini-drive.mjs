@@ -21,7 +21,7 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
 const SPLIT_LIMIT_BYTES = 12 * 1024 * 1024;
-const EXPORT_DATE = "2026-12-20";
+const EXPORT_DATE = "2026-12-21";
 const ZIP_NAME = `JARVIS_7_FULL_CLEAN_SOURCE_${EXPORT_DATE}.zip`;
 
 function argVal(flag, fallback) {
@@ -243,10 +243,11 @@ function renderBundle(rels, title, description) {
   return chunks.join("");
 }
 
-const coreBrainRe = /^src\/lib\/(brain|brainTelemetryAndChaos|credentialVault|keys|store|aiHelpers|providers\/|autocore\/|modelRouter|modelHub|frontierCascadeRouter|unifiedLlmGateway|readinessGate|permissions|riskGuard|camel|security|secretsVault|computerUseShield|autonomousTasks|multiStepEngine|agentRun|agentPlanner|goalRuntime|conversationSession|liveVoice|voice|omniReflex|localToolCommands|liveDirectorEngine|desktopWakeWord|transcribe|autopilotStatus|omni\/)/;
+const coreBrainRe = /^src\/lib\/(brain|brainTelemetryAndChaos|credentialVault|keys|store|aiHelpers|providers\/|autocore\/|modelRouter|modelHub|frontierCascadeRouter|triHemisphereRouter|unifiedLlmGateway|readinessGate|permissions|riskGuard|camel|security|secretsVault|computerUseShield|autonomousTasks|multiStepEngine|agentRun|agentPlanner|goalRuntime|conversationSession|liveVoice|voice|omniReflex|localToolCommands|liveDirectorEngine|desktopWakeWord|transcribe|autopilotStatus|omni\/)/;
 const sysPrefixRe = /^(electron|android|extension|live-voice|forge|proxy|site-os|portable|server|tools|launcher|cloudpc|config|deploy|scripts)\//;
 const rootConfigFiles = new Set([
   "package.json",
+  "jarvis.default.config.json",
   "tsconfig.json",
   "vite.config.ts",
   "vite.studio.config.ts",
@@ -333,6 +334,29 @@ const promptMd = `${masterGuideText}
 
 ---
 
+## 6B. Najnowsze wdrożenia w tym eksporcie (\`961a8fa\` → \`${gitHead}\`, ${EXPORT_DATE})
+
+- **TRI-HEMISPHERE OS 2.0 + CINEMA-DUPLEX (\`0ffbb00\`):**
+  - Kanoniczny [jarvis.default.config.json](jarvis.default.config.json) (schema \`2.0.0\`, budżet GTX 1050 Ti 4 GB / i5-6600K / 16 GB RAM).
+  - \`src/lib/triHemisphereRouter.ts\` — rozdzielone rankingi \`speed_rank\` / \`quality_rank\` / \`reasoning_rank\`, \`QuotaGovernor\` (ochrona 15% rezerwy Groq), tryb prywatny \`localOnly\`, \`ProviderHealthMonitor\`.
+  - \`src/lib/omni/trustEngine.ts\` + \`live-voice/tri-hemisphere-sqlite.mjs\` — SQLite WAL (\`negative_knowledge\`, \`task_contracts\`), blokada pętli \`same_hypothesis_max_attempts = 2\`, \`ShadowProofRunner\` i endpointy REST \`/api/tri-hemisphere/*\` na \`:3230\`.
+  - \`src/lib/omni/cinemaDuplex.ts\` + \`live-voice/server.mjs\` + \`live-voice/tts.mjs\` — \`Semantic EOT\`, \`backchannel_ack\`, \`Spoken-Only Commit\` (\`[SPOKEN]\` / \`[CUT_OFF_UNHEARD]\`), \`activeInFlightSentence\`, \`Resume-Cut-Thought\`, \`DialogueDirector\`, \`CallbackEngine\`, \`Pre-Emptive Déjà-Vu Shield\`, polski Piper PL (\`pl_PL-darkman-medium.onnx\`).
+- **Obsidian Sovereign Luxury 3.5 & 4.0 — Full Studio Suite (\`7d6bc90\`, \`377c1ae\`):**
+  - Nowy arkusz \`src/styles/sovereignLuxuryWow.css\` oraz **0 aktywnych \`backdrop-filter: blur\` w całym \`src/styles/\`** (usunięte też z \`index.css\` i \`cloudControl.css\`).
+  - **0 wystąpień \`in oklab\` / \`in oklch\`** w \`sovereignLuxuryWow.css\` (naprawiony błąd BGR w software Skia Electron 33).
+  - Branding \`JARVIS 7.0 / SOVEREIGN AI OS\`, studyjne karty wiadomości \`JARVIS · Sovereign Core\`, likwidacja kolizji \`.clip-widget\`, \`.omni-hud\` i \`.toast\`, przełącznik klimatu 1-klik (\`Szafir & Złoto / Obsidian / Daylight\`).
+  - \`LiveOverlay.tsx\`: żywy \`Cinema-Duplex Stage HUD\` + przycisk \`↩ Dokończ myśl\`.
+  - \`Conversation.tsx\`: \`Sovereign Hero Command Stage\` na pustym ekranie nowej rozmowy.
+  - \`Settings.tsx\` i \`More.tsx\`: pełna semantyka zakładek WAI-ARIA (\`role="tablist"\`, \`aria-selected\`, roving \`tabIndex\`, strzałki, wskaźniki kształtu \`::before\` / \`::after\`) oraz Bento Studio Grid.
+- **Poprawki infrastrukturalne i pełna encyklopedia (\`57d0f91\`):**
+  - Naprawiony routing IPv4-first (\`--dns-result-order=ipv4first\`), \`docs/JARVIS_7_KOMPLETNY_AUDYT_MOZLIWOSCI_API_KOSZTOW_I_GLOSOW_PL.md\` oraz \`docs/tri_hemisphere_audit.md\`.
+- **Ostatnie zweryfikowane bramki (\`377c1ae\`):**
+  - Testy Vitest UI/Studio/Voice: **8/8 plików, 156/156 PASS** (\`sovereignLuxuryWowUi\`, \`uiQualityGuard\`, \`interactiveSemantics\`, \`touchTargets\`, \`adaptiveCommandCenter\`, \`sovereignNexusUpgrade\`, \`s9RegexGuard\`, \`liveVoicePro\`).
+  - Testy Tri-Hemisphere/Live-Voice: **7/7 plików, 48/48 PASS**.
+  - \`npm run scan:secrets = 0\`, \`npm run lint = 0\`, \`tsc -b && vite build = PASS\`.
+
+---
+
 ## 7. Spis paczek w folderze Google Drive i jak użyć ich w Google AI Studio
 
 ### Zawartość folderu (\`JARVIS_7_FULL_AI_STUDIO_${EXPORT_DATE}\`)
@@ -398,7 +422,7 @@ const mapMd = [
   `- **Data eksportu:** \`${exportedAt}\``,
   `- **Skan wartości z \`~/.config/jarvis/.env\`:** zweryfikowano \`${EXACT_ENV_SECRETS.length}\` wartości (bez wypisywania) — **0 wycieków**`,
   `- **Łącznie plików tekstowych w paczkach:** **${totalExportFiles}** | **Łącznie LOC:** **${totalExportLoc}**`,
-  `- **Ostatnie testy:** \`501/501\` plików Vitest (\`4619/4619\` testów PASS), \`scan:secrets = 0\`, \`lint = 0 błędów\`, \`build = PASS\``,
+  `- **Ostatnie testy:** \`8/8\` UI/Studio (\`156/156\` PASS) + \`7/7\` Tri-Hemisphere/Live (\`48/48\` PASS), \`scan:secrets = 0\`, \`lint = 0 błędów\`, \`build = PASS\`, \`backdrop-filter: blur = 0\` w całym \`src/styles/\``,
   ``,
   `## Statystyki per podsystem`,
   ``,
