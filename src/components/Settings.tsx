@@ -55,7 +55,13 @@ import {
   subscribeColabStatus,
   type ColabRuntimeStatus,
 } from "../lib/colabConnect";
-import { applyQuickModelChoice, listReadyQuickModels } from "../lib/modelHub";
+import {
+  applyQuickModelChoice,
+  COLAB_MODEL_CATALOG,
+  enableOneClickUnfilteredFreeMode,
+  listReadyQuickModels,
+  switchColabModelLive,
+} from "../lib/modelHub";
 import { runAutonomousSelfRepair } from "../lib/selfRepairAgent";
 import {
   connectAnything,
@@ -273,6 +279,7 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
   const [colabMsg, setColabMsg] = useState("");
   const [colabBusy, setColabBusy] = useState(false);
   const [colabStatus, setColabStatus] = useState<ColabRuntimeStatus>(() => getColabStatus());
+  const [colabSwapBusy, setColabSwapBusy] = useState("");
   useEffect(() => {
     const off = subscribeColabStatus(setColabStatus);
     if (getColabStatus().configured) void checkActiveColabHealth(4500);
@@ -1305,6 +1312,80 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                         >
                           ⚡ Włącz (1 klik)
                         </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 🔓 Wyraźna karta 1-klik dla modeli NSFW / 0 cenzury */}
+                  <div
+                    style={{
+                      marginTop: 10,
+                      marginBottom: 8,
+                      padding: "10px 12px",
+                      borderRadius: 12,
+                      background: "rgba(16, 36, 28, 0.92)",
+                      border: "1px solid rgba(50, 217, 137, 0.4)",
+                      display: "grid",
+                      gap: 8,
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                      <div>
+                        <div style={{ fontSize: 13, fontWeight: 700, color: "#edf4ef" }}>
+                          🔓 Tryb NSFW / Modele 0 cenzury (1 klik)
+                        </div>
+                        <div className="muted" style={{ fontSize: 11.5 }}>
+                          {colabStatus.state === "online"
+                            ? `🟢 Aktywny teraz: ${colabStatus.gpu || "Google Colab GPU"} · ${shortModelLabel(colabStatus.model || s.model)} (0 cenzury)`
+                            : "Wybiera od razu najlepszy dostępny model bez cenzury (Colab GPU / OpenRouter :free / Ollama)."}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn primary"
+                        style={{ minHeight: 44, marginTop: 0, padding: "8px 14px", fontWeight: 700 }}
+                        onClick={() => {
+                          const res = enableOneClickUnfilteredFreeMode();
+                          setS((p) => ({ ...p, ...store.settings }));
+                          toast(res.message);
+                        }}
+                      >
+                        🔓 Włącz aktywny model NSFW teraz (1 klik)
+                      </button>
+                    </div>
+                    {colabStatus.state === "online" && (
+                      <div className="brain-model-chips">
+                        {COLAB_MODEL_CATALOG.filter(
+                          (m) => m.uncensored && m.estVramGb <= (colabStatus.vramGb || 22) * 0.92,
+                        ).map((m) => {
+                          const isAct = (colabStatus.model || s.model) === m.id;
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              className={`brain-model-chip ${isAct ? "active" : ""}`}
+                              disabled={Boolean(colabSwapBusy)}
+                              style={{ minHeight: 44, padding: "6px 11px" }}
+                              title={`${m.tagline} (~${m.estVramGb} GB VRAM)`}
+                              onClick={async () => {
+                                if (isAct) {
+                                  const res = enableOneClickUnfilteredFreeMode();
+                                  setS((p) => ({ ...p, ...store.settings }));
+                                  toast(res.message);
+                                  return;
+                                }
+                                setColabSwapBusy(m.label);
+                                toast(`⏳ Ładuję ${m.label} na GPU Google Colab (~40–90 s)…`);
+                                const res = await switchColabModelLive(m.id);
+                                setColabSwapBusy("");
+                                setS((p) => ({ ...p, ...store.settings }));
+                                toast(res.message);
+                              }}
+                            >
+                              {isAct ? "✓ " : ""}{colabSwapBusy === m.label ? "⏳ " : ""}{m.badge} {m.label} 🔓
+                            </button>
+                          );
+                        })}
                       </div>
                     )}
                   </div>

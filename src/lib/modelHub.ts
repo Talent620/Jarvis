@@ -6,7 +6,7 @@
  */
 import { store } from "./store";
 import { setIncognitoActive } from "./incognitoSession";
-import { PROVIDERS, PROVIDER_LIST } from "./providers/registry";
+import { isUncensored, PROVIDERS, PROVIDER_LIST } from "./providers/registry";
 import { primaryKey } from "./keys";
 import { loadLifeCompass } from "./lifeCompass";
 import {
@@ -357,15 +357,22 @@ export function listReadyQuickModels(): QuickModelChoice[] {
   // 2) Aktywny Google Colab GPU (jeśli skonfigurowany)
   if (isColabConfigured(s)) {
     const m = colab.model || s.model || "dphn/Dolphin-Mistral-24B-Venice-Edition";
+    const isUnc = colab.uncensored ?? isUncensored(m);
     out.push({
       id: `colab:${m}`,
       kind: "colab",
       category: "gpu",
-      metaTag: colab.state === "online" ? "GPU ON" : "Na żądanie",
+      metaTag: isUnc
+        ? colab.state === "online"
+          ? "NSFW · GPU ON"
+          : "NSFW · Na żądanie"
+        : colab.state === "online"
+          ? "GPU ON"
+          : "Na żądanie",
       provider: "modal",
       model: m,
-      label: `Colab: ${shortModelLabel(m)}`,
-      badge: "🚀",
+      label: isUnc ? `Colab NSFW: ${shortModelLabel(m)} (0 cenzury)` : `Colab: ${shortModelLabel(m)}`,
+      badge: isUnc ? "🔓" : "🚀",
       subtitle: colab.gpu
         ? `${colab.gpu}${colab.vramGb ? ` (${colab.vramGb} GB)` : ""}`
         : gpuPolicy === "manual"
@@ -410,14 +417,20 @@ export function listReadyQuickModels(): QuickModelChoice[] {
     if (meta.id === "modal" || meta.id === "ollama" || meta.id === "webllm") continue;
     const key = (s.keys?.[meta.id] || "").trim();
     if (!key) continue;
+    const veniceFree = {
+      id: "cognitivecomputations/dolphin-mistral-24b-venice-edition:free",
+      label: "Dolphin 24B Venice (:free · 0 zł · 0 cenzury)",
+    };
     const topModels = meta.id === "openrouter"
       ? [
           ...meta.models.slice(0, 2),
+          meta.models.find((m) => m.id === veniceFree.id) || veniceFree,
           ...meta.models.filter((m) => /cydonia-24b|euryale-70b/i.test(m.id)),
         ].filter((m, idx, arr) => arr.findIndex((x) => x.id === m.id) === idx)
       : meta.models.slice(0, 2);
     for (const m of topModels) {
       const unc = /abliterated|uncensored|dolphin|cydonia|rocinante|euryale|lumimaid|valkyrie|skyfall|venice-edition/i.test(m.id);
+      const isPaidOpenRouter = meta.id === "openrouter" && !/:free$/i.test(m.id);
       const cls = classifyCloudModelChoice(meta.id, m.id, unc);
       out.push({
         id: `${meta.id}:${m.id}`,
@@ -426,7 +439,7 @@ export function listReadyQuickModels(): QuickModelChoice[] {
         metaTag: cls.metaTag,
         provider: meta.id,
         model: m.id,
-        label: `${meta.label}: ${shortModelLabel(m.id)}${unc ? " 🔓" : ""}`,
+        label: `${meta.label}: ${shortModelLabel(m.id)}${unc ? " 🔓" : ""}${isPaidOpenRouter && unc ? " ($ kredyty)" : ""}`,
         badge: unc ? "🔓" : meta.id === "groq" || meta.id === "cerebras" ? "⚡" : cls.category === "reasoning" ? "🧠" : "☁",
         subtitle: m.label,
         active: s.provider === meta.id && (s.model === m.id || (s.model === "auto" && m.id === meta.defaultModel)),
@@ -1014,7 +1027,28 @@ export function listFreeModelPresets(): FreeModelPreset[] {
   const hasGroq = Boolean((keys.groq || "").trim());
   const hasOllama = Boolean((s.ollamaUrl || "").trim());
 
+  const colabConfigured = isColabConfigured(s);
+  const colabSt = getColabStatus();
+  const colabModelId = colabSt.model || s.model || "dphn/Dolphin-Mistral-24B-Venice-Edition";
+  const presets: FreeModelPreset[] = [];
+  if (colabConfigured) {
+    presets.push({
+      id: "colab-active-nsfw",
+      provider: "modal",
+      model: colabModelId,
+      label: `Colab GPU: ${shortModelLabel(colabModelId)} (0 cenzury)`,
+      badge: colabSt.state === "online" ? "🟢 🔓" : "🚀 🔓",
+      uncensored: true,
+      localOffline: false,
+      availableNow: colabSt.state === "online",
+      notePl: colabSt.state === "online"
+        ? `AKTYWNY TERAZ na ${colabSt.gpu || "Google Colab GPU"} — pełny tryb 18+ bez cenzury`
+        : "Uruchom Google Colab GPU w Ustawieniach lub poproś Jarvisa o start Colaba",
+    });
+  }
+
   return [
+    ...presets,
     {
       id: "or-dolphin-venice-free",
       provider: "openrouter",

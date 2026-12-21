@@ -1,23 +1,23 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-21T22:45:10.980Z",
+  "generatedAt": "2026-12-21T23:00:48.346Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "77713d6601f6102c48b4ff3014810638a7746e80",
-    "shortCommit": "77713d6",
+    "commit": "c89dd56d78e0bfd9785c34df7dd25bb91ea33d33",
+    "shortCommit": "c89dd56",
     "branch": "feat/jarvis-sovereign-nexus-v5",
     "dirty": true,
     "changes": [
-      "M android/app/capacitor.build.gradle",
+      "M JARVIS_COLAB_LIVE_PHONE.ipynb",
+      " M android/app/capacitor.build.gradle",
       " M android/capacitor.settings.gradle",
-      " M live-voice/llm.mjs",
-      " M live-voice/router.mjs",
-      " M live-voice/server.mjs",
+      " M src/App.tsx",
+      " M src/components/Settings.tsx",
       " M src/lib/modelHub.ts",
       " M tests/jarvisFreeModelsAndIncognito.test.ts"
     ],
-    "worktreeFingerprint": "425644c1c306baaa9ee3c93fee7a3548b85cd9c01e356bfead28d6ab5176d122"
+    "worktreeFingerprint": "f8395f940a22619ac6c0d666b2fe549fca2b8a06d0951b29ee546d975dcced52"
   },
   "repository": {
     "status": "OK",
@@ -626,6 +626,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "c89dd56",
+      "date": "2026-12-21T23:45:11+01:00",
+      "subject": "fix(live-18+): wymuś routing na aktywny Colab GPU i zablokuj cichy fallback na 503"
+    },
+    {
       "hash": "77713d6",
       "date": "2026-12-21T23:22:06+01:00",
       "subject": "fix(colab): wyłącz HF Xet CAS (429) we wszystkich ścieżkach startu i zsynchronizuj asercję Live Intelligence"
@@ -669,11 +674,6 @@
       "hash": "de2980f",
       "date": "2026-12-21T14:12:33+01:00",
       "subject": "feat(forge): JARVIS Forge 10.0 — katalog 11 modeli, Auto-Router zlozonosci, playbook SWE 2026, Live Voice i ksiega nr 9"
-    },
-    {
-      "hash": "72a768b",
-      "date": "2026-12-21T13:43:25+01:00",
-      "subject": "feat(forge): add standalone IDE window, stream-json harnesses, Claude 5.5 Ultra, Qwen Code Free, guardrails and worktree daemon"
     }
   ],
   "checks": {
@@ -687,7 +687,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita 4c0d75e, HEAD to 77713d6 — kod się różni",
+      "reason": "raport z commita 4c0d75e, HEAD to c89dd56 — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -700,7 +700,7 @@
         "problems": "✖ 4 problems (1 error, 3 warnings)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 77713d6 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to c89dd56 — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -714,7 +714,7 @@
         "tests": "Tests  1 failed | 4594 passed (4595)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 77713d6 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to c89dd56 — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -727,7 +727,7 @@
         "built": null
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 77713d6 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to c89dd56 — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -1083,5 +1083,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "4f9f0838c2096a0a4205db82c33cee6661a1924349742e8633e74486180f4001"
+  "integrity": "53721c2d0a1faeffc62e93e6a87e552b504124118329812b18ec8b0da6a6e42f"
 }

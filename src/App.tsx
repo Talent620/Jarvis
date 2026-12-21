@@ -4766,9 +4766,9 @@ export default function App() {
               className={showFreeModelsMenu ? "chip on" : "chip"}
               data-testid="chat-free-models-btn"
               onClick={() => setShowFreeModelsMenu((v) => !v)}
-              title="Wybierz dowolny darmowy model (0,00 PLN), w tym modele bez cenzury 18+"
+              title="Wybierz dowolny model NSFW 0 cenzury lub darmowy (0,00 PLN)"
             >
-              🆓 Darmowe modele {showFreeModelsMenu ? "▴" : "▾"}
+              🔓 Modele NSFW / Darmowe {showFreeModelsMenu ? "▴" : "▾"}
             </button>
             <button
               type="button"
@@ -4877,9 +4877,9 @@ export default function App() {
               type="button"
               className={showFreeModelsMenu ? "chip on" : "chip"}
               onClick={() => setShowFreeModelsMenu((v) => !v)}
-              title="Wybierz dowolny darmowy model (0,00 PLN), w tym modele bez cenzury 18+"
+              title="Wybierz dowolny model NSFW 0 cenzury lub darmowy (0,00 PLN)"
             >
-              🆓 Darmowe modele {showFreeModelsMenu ? "▴" : "▾"}
+              🔓 Modele NSFW / Darmowe {showFreeModelsMenu ? "▴" : "▾"}
             </button>
             <button
               type="button"
@@ -4971,6 +4971,33 @@ export default function App() {
               {fp.badge} {fp.label}{fp.availableNow ? "" : " (dodaj)"}
             </button>
           ))}
+          {colabStatus.state === "online" &&
+            colabCatalog
+              .filter((m) => m.uncensored && m.fits && m.id !== (colabStatus.model || store.settings.model))
+              .map((m) => (
+                <button
+                  key={`colab-nsfw-${m.id}`}
+                  type="button"
+                  className="chip chip-uncensored"
+                  disabled={Boolean(modelSwitchBusy)}
+                  style={{ minHeight: 38 }}
+                  title={`${m.tagline} (~${m.estVramGb} GB VRAM)`}
+                  onClick={async () => {
+                    setModelSwitchBusy(m.label);
+                    setShowFreeModelsMenu(false);
+                    toast(`⏳ Ładuję ${m.label} na GPU Google Colab…`);
+                    const res = await switchColabModelLive(m.id);
+                    setModelSwitchBusy("");
+                    toast(res.message);
+                    if (res.ok) {
+                      void fetchColabModelCatalog(4500).then(setColabCatalog);
+                      void probeAllConfiguredModelsLive(2800);
+                    }
+                  }}
+                >
+                  {modelSwitchBusy === m.label ? "⏳ " : `${m.badge} `}Colab: {m.label} 🔓
+                </button>
+              ))}
         </div>
       )}
       <Composer

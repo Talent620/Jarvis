@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   isIncognitoActive,
@@ -6,7 +8,7 @@ import {
   toggleIncognitoActive,
 } from "../src/lib/incognitoSession";
 import { autoCaptureLiveMemoryFact } from "../src/lib/liveConversationIntelligence";
-import { enableOneClickUnfilteredFreeMode, listFreeModelPresets } from "../src/lib/modelHub";
+import { enableOneClickUnfilteredFreeMode, listFreeModelPresets, listReadyQuickModels } from "../src/lib/modelHub";
 import { parseLocalToolCommand } from "../src/lib/localToolCommands";
 import { parseLiveIncognitoCommand } from "../live-voice/server.mjs";
 import { routeVoiceIntent } from "../live-voice/router.mjs";
@@ -172,5 +174,55 @@ describe("JARVIS 7.0 — Darmowe modele 18+ (0,00 PLN) + Prawdziwy Tryb Incognit
     expect(llmRes.model).toBe("TheDrummer/Cydonia-24B-v4.3");
     expect(llmRes.fellBack).toBe(true);
     expect(llmRes.text).toContain("przełączanie modelu bez cenzury");
+  });
+
+  it("listFreeModelPresets i listReadyQuickModels wyraźnie oznaczają Colab NSFW, darmowy Venice :free i płatne ($ kredyty)", () => {
+    const cfgSpy = vi.spyOn(colabConnect, "isColabConfigured").mockReturnValue(true);
+    const stSpy = vi.spyOn(colabConnect, "getColabStatus").mockReturnValue({
+      configured: true,
+      state: "online",
+      model: "dphn/Dolphin-Mistral-24B-Venice-Edition",
+      gpu: "NVIDIA L4",
+      vramGb: 22.49,
+      uncensored: true,
+    });
+    store.setSettings({
+      keys: { openrouter: "sk-or-v1-testkey", nvidia: "", cohere: "", groq: "" },
+      modalUrl: "https://example.trycloudflare.com/v1",
+      provider: "modal",
+      model: "dphn/Dolphin-Mistral-24B-Venice-Edition",
+    });
+
+    const freePresets = listFreeModelPresets();
+    expect(freePresets[0]?.id).toBe("colab-active-nsfw");
+    expect(freePresets[0]?.availableNow).toBe(true);
+    expect(freePresets[0]?.label).toContain("0 cenzury");
+
+    const quick = listReadyQuickModels();
+    const colabQuick = quick.find((q) => q.kind === "colab");
+    expect(colabQuick?.badge).toBe("🔓");
+    expect(colabQuick?.label).toContain("Colab NSFW");
+    expect(colabQuick?.metaTag).toContain("NSFW");
+
+    const veniceQuick = quick.find((q) => q.model === "cognitivecomputations/dolphin-mistral-24b-venice-edition:free");
+    expect(veniceQuick).toBeTruthy();
+
+    const paidEuryale = quick.find((q) => q.provider === "openrouter" && /euryale-70b/i.test(q.model));
+    if (paidEuryale) {
+      expect(paidEuryale.label).toContain("($ kredyty)");
+    }
+
+    cfgSpy.mockRestore();
+    stSpy.mockRestore();
+  });
+
+  it("JARVIS_COLAB_LIVE_PHONE.ipynb zabezpiecza switch_model przed no-op i czyści VRAM przed swapem", () => {
+    const nbRaw = fs.readFileSync(path.resolve(__dirname, "..", "JARVIS_COLAB_LIVE_PHONE.ipynb"), "utf8");
+    const nb = JSON.parse(nbRaw) as { cells: Array<{ cell_type: string; source: string[] }> };
+    const code = nb.cells.find((c) => c.cell_type === "code")?.source.join("") || "";
+    expect(code).toContain('if target_id == runtime["model_id"] and (runtime.get("model") is not None');
+    expect(code).toContain('old_m.to("cpu")');
+    expect(code).toContain("torch.cuda.ipc_collect()");
+    expect(code).toContain('runtime["model_id"] = ""');
   });
 });
