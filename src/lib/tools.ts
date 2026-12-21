@@ -3424,14 +3424,32 @@ const tools: Tool[] = [
         {
           goal: str("Konkretny cel zadania do wykonania w repozytorium"),
           repoPath: str("Opcjonalna ścieżka do repozytorium (domyślnie aktywne repozytorium serwera Forge)"),
+          backgroundWorktree: { type: "boolean", description: "Gdy true, wysyła zadanie do demona w tle w izolowanym Git worktree z Auto-Routerem złożoności" },
         },
         ["goal"],
       ),
     },
     run: async (args) => {
-      const a = args as { goal?: string; repoPath?: string };
+      const a = args as { goal?: string; repoPath?: string; backgroundWorktree?: boolean };
       const goal = String(a.goal || "").trim();
       if (!goal) return "Podaj cel zadania (parametr goal).";
+      if (a.backgroundWorktree) {
+        const { enqueueForgeDaemonJob, routeForgeTaskModel } = await import("./forgeClient");
+        const routed = await routeForgeTaskModel({ goal, repoPath: a.repoPath ? String(a.repoPath) : undefined });
+        const enq = await enqueueForgeDaemonJob({
+          goal,
+          engine: "auto",
+          repoPath: a.repoPath ? String(a.repoPath) : undefined,
+        });
+        if (!enq.ok || !enq.job) {
+          return `Nie udało się dodać zadania do kolejki tła Forge: ${enq.error || "sprawdź czy serwer Forge :3220 działa"}.`;
+        }
+        return [
+          `🔄 Zlecono w Jarvis Forge w tle (${enq.job.id}) w izolowanym Git worktree.`,
+          `Auto-Router dobrał: ${enq.routed?.shortLabel || routed.recommended.shortLabel} (${routed.difficulty.labelPl}, ${routed.intent.labelPl}).`,
+          `Powód: ${routed.recommended.reasonPl}`,
+        ].join("\n");
+      }
       const { startAutopilotRun } = await import("./forgeClient");
       const res = await startAutopilotRun({
         goal,
@@ -3545,6 +3563,162 @@ const tools: Tool[] = [
       const { rollbackForgeRunClient } = await import("./forgeClient");
       const res = await rollbackForgeRunClient(String(a.runId || ""), a.repoPath ? String(a.repoPath) : undefined);
       return `↩ Rollback misji ${String(a.runId || "")}: przywrócono ${res.rollback.restoredCount} plik(ów).`;
+    },
+  },
+  {
+    def: {
+      name: "forge_mission_control",
+      description:
+        "Pełne sterowanie modułem JARVIS Forge 10.0 (głosem i czatem): zlecanie zadań przez Auto-Router Złożoności w bezpiecznym Git worktree (enqueue_auto), natychmiastowe uruchomienie (run_now), wyjaśnienie który model do czego (route_explain / catalog), status kolejki i silników (status), otwarcie osobnego okna Forge IDE (open_window) oraz zastosowanie/odrzucenie łatki z worktree (apply_job / discard_job).",
+      input_schema: obj(
+        {
+          action: str("Akcja: enqueue_auto | run_now | route_explain | catalog | status | open_window | apply_job | discard_job"),
+          goal: str("Opis zadania programistycznego (wymagane dla enqueue_auto, run_now, route_explain)"),
+          engine: str("Opcjonalny wymuszony silnik (domyślnie auto)"),
+          preferZeroCost: { type: "boolean", description: "Gdy true, użyj wyłącznie darmowych modeli 0.00 PLN" },
+          jobId: str("Opcjonalne ID zadania demona worktree dla apply_job lub discard_job"),
+          repoPath: str("Opcjonalna ścieżka do repozytorium"),
+        },
+        ["action"],
+      ),
+    },
+    run: async (args) => {
+      const a = args as {
+        action?: string;
+        goal?: string;
+        engine?: string;
+        preferZeroCost?: boolean;
+        jobId?: string;
+        repoPath?: string;
+      };
+      const action = String(a.action || "status").trim().toLowerCase();
+      const goal = String(a.goal || "").trim();
+      const repoPath = a.repoPath ? String(a.repoPath) : undefined;
+      const preferZeroCost = Boolean(a.preferZeroCost);
+
+      if (action === "open_window") {
+        const { openForgeWindowOnPc } = await import("./desktop");
+        const res = await openForgeWindowOnPc();
+        return res.ok
+          ? (res.reused ? "Przywróciłem osobne okno Jarvis Forge IDE na pulpicie." : "Otworzyłem Jarvis Forge 10.0 w osobnym oknie IDE.")
+          : `Nie udało się otworzyć osobnego okna Forge: ${res.error || "wymagany pulpit desktopowy Electron"}.`;
+      }
+
+      const fc = await import("./forgeClient");
+
+      if (action === "catalog") {
+        const res = await fc.getForgeModelCatalog();
+        const lines = res.catalog.slice(0, 11).map((m) =>
+          `• ${m.shortLabel} [${m.costBadge}, ${m.speedLabelPl}]: ${m.bestForPl}`,
+        );
+        return `Katalog modeli JARVIS Forge 10.0 (${res.catalog.length}):\n${lines.join("\n")}`;
+      }
+
+      if (action === "route_explain") {
+        if (!goal) return "Podaj opis zadania, dla którego mam dobrać najlepszy model w Forge.";
+        const routed = await fc.routeForgeTaskModel({ goal, preferZeroCost, repoPath });
+        const freeAlt = routed.alternatives.find((alt) => alt.zeroCostStrict);
+        const lines = [
+          `Rekomendacja Forge Auto-Routera dla: „${goal}”`,
+          `• Poziom trudności: ${routed.difficulty.labelPl} (${routed.difficulty.score}/100) · Typ: ${routed.intent.labelPl}`,
+          `• Najlepszy model: ${routed.recommended.title} [${routed.recommended.costBadge}, ${routed.recommended.speedLabelPl}]`,
+          `• Dlaczego: ${routed.recommended.reasonPl}`,
+        ];
+        if (freeAlt && freeAlt.id !== routed.recommended.id) {
+          lines.push(`• Darmowa alternatywa 0.00 PLN: ${freeAlt.shortLabel}.`);
+        }
+        return lines.join("\n");
+      }
+
+      if (action === "enqueue_auto") {
+        if (!goal) return "Podaj cel zadania do zlecenia w Jarvis Forge.";
+        const routed = await fc.routeForgeTaskModel({ goal, preferZeroCost, repoPath });
+        const chosenEngine = a.engine && a.engine !== "auto" ? a.engine : "auto";
+        const enq = await fc.enqueueForgeDaemonJob({
+          goal,
+          engine: chosenEngine,
+          preferZeroCost,
+          repoPath,
+        });
+        if (!enq.ok || !enq.job) {
+          return `Nie udało się zlecić zadania w Forge: ${enq.error || "serwer Forge (:3220) nie odpowiada"}.`;
+        }
+        return [
+          `🔄 Zleciłem zadanie w Jarvis Forge w tle (${enq.job.id}) w izolowanym Git worktree.`,
+          `• Dobrany model: ${enq.routed?.shortLabel || routed.recommended.shortLabel} [${enq.routed?.costBadge || routed.recommended.costBadge}]`,
+          `• Trudność: ${routed.difficulty.labelPl} (${routed.difficulty.score}/100) · ${routed.recommended.reasonPl}`,
+        ].join("\n");
+      }
+
+      if (action === "run_now") {
+        if (!goal) return "Podaj cel zadania do natychmiastowego uruchomienia w Forge.";
+        const routed = await fc.routeForgeTaskModel({ goal, preferZeroCost, repoPath });
+        const targetEng = (a.engine && a.engine !== "auto" ? a.engine : routed.recommended.engine) as typeof routed.recommended.engine;
+        if (targetEng === "forge_free_mesh") {
+          const started = await fc.startAutopilotRun({
+            goal,
+            repoPath,
+            costPolicy: preferZeroCost ? "zero_cost" : "zero_cost",
+            initiatedBy: "agent",
+          });
+          return `🚀 Uruchomiłem Forge Free Autopilot (${started.runId || "?"}) · status: ${started.status}.`;
+        }
+        const runRes = await fc.runForgeHarness({
+          harnessId: targetEng,
+          prompt: goal,
+          repoPath,
+          mode: targetEng === "arena" ? "read_only" : routed.recommended.mode,
+          agyModel: (targetEng === "antigravity" || targetEng === "claude_ultra") ? (routed.recommended.agyModel || undefined) : undefined,
+          isolateInWorktree: true,
+        });
+        if (!runRes.ok) {
+          return `Silnik ${targetEng} zgłosił błąd: ${runRes.error || runRes.stderr || "nieznany błąd"}.`;
+        }
+        return `✅ Silnik ${runRes.resolvedEngine || targetEng} zakończył pracę:\n${String(runRes.stdout || "Gotowe.").slice(0, 600)}`;
+      }
+
+      if (action === "apply_job" || action === "discard_job") {
+        const listRes = await fc.listForgeDaemonJobs().catch(() => ({ ok: false, jobs: [] as Awaited<ReturnType<typeof fc.listForgeDaemonJobs>>["jobs"] }));
+        const jobs = listRes.jobs || [];
+        const targetId = String(a.jobId || "").trim()
+          || jobs.find((j) => j.status === "READY_TO_APPLY")?.id
+          || "";
+        if (!targetId) {
+          return "Brak gotowego zadania w tle (READY_TO_APPLY) do przetworzenia.";
+        }
+        if (action === "apply_job") {
+          const res = await fc.applyForgeDaemonJob(targetId);
+          return res.ok
+            ? `✅ Zastosowałem zmiany z worktree (${targetId}, plików: ${res.appliedCount || 0}) do głównego repozytorium.`
+            : `Nie udało się zastosować łatki ${targetId}: ${res.error || "konflikt"}.`;
+        }
+        const res = await fc.discardForgeDaemonJob(targetId);
+        return res.ok
+          ? `🗑 Odrzuciłem zadanie ${targetId} i posprzątałem izolowane worktree.`
+          : `Nie udało się odrzucić zadania ${targetId}: ${res.error || "błąd"}.`;
+      }
+
+      // action === "status"
+      const [jobsRes, runsRes, hRes] = await Promise.all([
+        fc.listForgeDaemonJobs().catch(() => null),
+        fc.listForgeRuns(repoPath).catch(() => null),
+        fc.getForgeHarnessesStatus(repoPath).catch(() => null),
+      ]);
+      const jobs = jobsRes?.jobs || [];
+      const runningCount = jobs.filter((j) => j.status === "RUNNING" || j.status === "QUEUED").length;
+      const readyCount = jobs.filter((j) => j.status === "READY_TO_APPLY").length;
+      const runs = runsRes?.runs || [];
+      const harnessSummary = hRes?.ok ? `${hRes.summary.harnessesReady}/${hRes.summary.harnessesTotal} silników CLI gotowych` : "status CLI niedostępny";
+      const lines = [
+        `Status JARVIS Forge 10.0: ${harnessSummary}.`,
+        `• Kolejka tła (Worktree): ${runningCount} pracuje/oczekuje, ${readyCount} gotowe do zastosowania.`,
+        `• Ostatnie misje Autopilota: ${runs.length ? runs.slice(0, 3).map((r) => `${r.id} [${r.verdict || r.status}]`).join(", ") : "brak"}.`,
+      ];
+      if (readyCount > 0) {
+        const latest = jobs.find((j) => j.status === "READY_TO_APPLY");
+        if (latest) lines.push(`• Gotowa łatka: ${latest.id} — „${latest.goal.slice(0, 60)}” (${latest.changedFiles.length} plików).`);
+      }
+      return lines.join("\n");
     },
   },
   // --- Polimatyczny Arsenał Umiejętności i Uniwersalny Doktor Błędów (lazy-loaded z polymathSkills.ts) ---

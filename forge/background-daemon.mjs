@@ -75,6 +75,8 @@ export function createBackgroundForgeDaemon({
     repoRoot: job.repoRoot,
     requestedEngine: job.requestedEngine,
     activeEngine: job.activeEngine,
+    agyModel: job.agyModel || null,
+    routedReason: job.routedReason || "",
     attempts: job.attempts,
     failoverUsed: job.failoverUsed,
     status: job.status,
@@ -159,6 +161,7 @@ export function createBackgroundForgeDaemon({
           repoRoot: job.worktree.worktreePath,
           mode: "write",
           effort: job.effort,
+          agyModel: (eng === "antigravity" || eng === "claude_ultra") && job.agyModel ? job.agyModel : undefined,
           runtimeKeys: getRuntimeKeys(),
           timeoutMs: job.timeoutMs,
           isolateInWorktree: false, // już jesteśmy w dedykowanym worktree zadania!
@@ -228,7 +231,7 @@ export function createBackgroundForgeDaemon({
     }
   };
 
-  function enqueue({ goal, engine = "opencode", fallbackEngines, repoRoot, effort = "medium", timeoutMs = 180_000 }) {
+  function enqueue({ goal, engine = "opencode", agyModel = undefined, routedReason = "", fallbackEngines, repoRoot, effort = "medium", timeoutMs = 180_000 }) {
     const cleanGoal = String(goal || "").trim();
     if (!cleanGoal) {
       return { ok: false, error: "Podaj treść zadania dla demona pracy w tle." };
@@ -236,6 +239,8 @@ export function createBackgroundForgeDaemon({
     const targetRepo = path.resolve(repoRoot || defaultRepoRoot || process.cwd());
     const id = `bg-${Date.now()}-${crypto.randomBytes(2).toString("hex")}`;
     const now = new Date().toISOString();
+    const cleanAgyModel = agyModel ? String(agyModel).trim() : null;
+    const cleanReason = String(routedReason || "").trim().slice(0, 300);
     const fallbacks = Array.isArray(fallbackEngines) && fallbackEngines.length
       ? fallbackEngines.map((x) => String(x || "").trim()).filter(Boolean)
       : DEFAULT_FALLBACK_CHAIN.filter((x) => x !== engine);
@@ -246,6 +251,8 @@ export function createBackgroundForgeDaemon({
       repoRoot: targetRepo,
       requestedEngine: String(engine || "opencode"),
       activeEngine: null,
+      agyModel: cleanAgyModel,
+      routedReason: cleanReason,
       fallbackEngines: fallbacks,
       effort,
       timeoutMs: Math.max(10_000, Math.min(300_000, Number(timeoutMs) || 180_000)),

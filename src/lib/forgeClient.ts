@@ -142,6 +142,8 @@ export interface ForgeDaemonJob {
   repoRoot: string;
   requestedEngine: string;
   activeEngine: string | null;
+  agyModel?: string | null;
+  routedReason?: string;
   attempts: Array<{ engine: string; ok: boolean; exitCode: number; durationMs: number; error: string | null }>;
   failoverUsed: boolean;
   status: "QUEUED" | "RUNNING" | "READY_TO_APPLY" | "NO_CHANGES" | "QUARANTINED_SAFE" | "APPLIED" | "DISCARDED" | "FAILED";
@@ -774,14 +776,454 @@ export async function listForgeDaemonJobs(): Promise<{ ok: boolean; jobs: ForgeD
   return forgeFetch("/api/daemon/jobs");
 }
 
+export interface ForgeModelCatalogItem {
+  id: string;
+  title: string;
+  shortLabel: string;
+  engine: ForgeHarnessId;
+  agyModel: string | null;
+  providerLabel: string;
+  costBadge: string;
+  zeroCostStrict: boolean;
+  speedTier: "instant" | "balanced" | "deep";
+  speedLabelPl: string;
+  complexityFit: string;
+  supportsWorktreeWrite: boolean;
+  bestForPl: string;
+  avoidWhenPl: string;
+  examplesPl: string[];
+}
+
+export interface ForgeModelRouteRecommendation {
+  id: string;
+  title: string;
+  shortLabel: string;
+  engine: ForgeHarnessId;
+  agyModel: string | null;
+  mode: ForgeHarnessMode;
+  costPolicy: ForgeCostPolicy;
+  costBadge: string;
+  speedTier: "instant" | "balanced" | "deep";
+  speedLabelPl: string;
+  zeroCostStrict: boolean;
+  bestForPl: string;
+  reasonPl: string;
+}
+
+export interface ForgeModelRouteResponse {
+  ok: boolean;
+  goal: string;
+  difficulty: {
+    level: "simple" | "medium" | "hard";
+    labelPl: string;
+    score: number;
+    reasons: string[];
+  };
+  intent: {
+    id: string;
+    labelPl: string;
+  };
+  recommended: ForgeModelRouteRecommendation;
+  daemonRecommendedEngine: string;
+  alternatives: ForgeModelRouteRecommendation[];
+  fallbackChain: string[];
+  repoPrivacyPolicy?: RepoPrivacyPolicy;
+  preferZeroCost?: boolean;
+}
+
+export const FALLBACK_FORGE_MODEL_CATALOG: ForgeModelCatalogItem[] = [
+  {
+    id: "qwen4_35b_opencode",
+    title: "Qwen4 35B A3B (OpenCode CLI · NVIDIA NIM ×2)",
+    shortLabel: "Qwen4 35B · OpenCode",
+    engine: "opencode",
+    agyModel: null,
+    providerLabel: "NVIDIA NIM ×2 (rotacja)",
+    costBadge: "0.00 PLN FREE",
+    zeroCostStrict: true,
+    speedTier: "instant",
+    speedLabelPl: "⚡ Błyskawiczny",
+    complexityFit: "simple_medium",
+    supportsWorktreeWrite: true,
+    bestForPl: "Codzienne pisanie funkcji TypeScript/JS/Python, szybkie poprawki w 1–3 plikach, dopisywanie testów jednostkowych i praca w tle w Git worktree za 0 zł.",
+    avoidWhenPl: "Bardzo rozległe przebudowy architektury obejmujące >8 powiązanych modułów lub subtelne wyścigi wielowątkowe.",
+    examplesPl: ["Popraw walidację pola i dodaj test", "Dodaj prosty helper ES2019"],
+  },
+  {
+    id: "qwen4_35b_qwen_code",
+    title: "Qwen Code CLI (Qwen4 35B · NVIDIA NIM ×2)",
+    shortLabel: "Qwen Code · NIM",
+    engine: "qwen_code",
+    agyModel: null,
+    providerLabel: "NVIDIA NIM ×2 (stream-json)",
+    costBadge: "0.00 PLN FREE",
+    zeroCostStrict: true,
+    speedTier: "instant",
+    speedLabelPl: "⚡ Błyskawiczny",
+    complexityFit: "simple_medium",
+    supportsWorktreeWrite: true,
+    bestForPl: "Szybki agent terminalowy stream-json do refaktoryzacji pojedynczych modułów, skryptów Node/Bash i szybkich napraw błędów składni/typów za 0 zł.",
+    avoidWhenPl: "Zadania wymagające głębokiego audytu bezpieczeństwa całego repozytorium.",
+    examplesPl: ["Uporządkuj typy w jednym pliku", "Napraw błąd składni lub importu"],
+  },
+  {
+    id: "forge_free_autopilot",
+    title: "Forge Free Mesh Autopilot (Qwen4 35B + Nemotron 3.5 + Cohere Command-A)",
+    shortLabel: "Forge Free Autopilot",
+    engine: "forge_free_mesh",
+    agyModel: null,
+    providerLabel: "Zespół 4-rolny (0 PLN)",
+    costBadge: "0.00 PLN FREE",
+    zeroCostStrict: true,
+    speedTier: "balanced",
+    speedLabelPl: "⚙ Zespół 4-rolny",
+    complexityFit: "medium",
+    supportsWorktreeWrite: true,
+    bestForPl: "Pełny autonomiczny cykl Plan → Kod → Testy → Niezależna Recenzja Cross-Model (Cohere Command-A) z checkpointami i auto-rollbackiem przy koszcie 0.00 PLN.",
+    avoidWhenPl: "Błyskawiczne pytania tylko do odczytu (użyj szybszego trybu Read-Only CLI).",
+    examplesPl: ["Zbuduj nową funkcję z testami za 0 zł", "Napraw regresję z automatycznym rollbackiem"],
+  },
+  {
+    id: "claude_sonnet_5_5_ultra",
+    title: "Claude Sonnet 5.5 (High · Google AI Ultra)",
+    shortLabel: "Claude Sonnet 5.5",
+    engine: "claude_ultra",
+    agyModel: "claude-sonnet-5-5-high",
+    providerLabel: "Antigravity CLI (Ultra)",
+    costBadge: "GOOGLE AI ULTRA",
+    zeroCostStrict: false,
+    speedTier: "balanced",
+    speedLabelPl: "⚙ Chirurgiczny kod",
+    complexityFit: "medium_hard",
+    supportsWorktreeWrite: true,
+    bestForPl: "Najczystszy kod produkcyjny TypeScript/React/Electron, precyzyjna przebudowa komponentów UI, naprawa złożonych testów Vitest i bezbłędne diffy.",
+    avoidWhenPl: "Trywialne literówki (szkoda limitu Ultra — użyj darmowego Qwen4 35B).",
+    examplesPl: ["Refaktor modułu TypeScript i testów", "Precyzyjna naprawa błędu w React/Electron"],
+  },
+  {
+    id: "claude_opus_5_5_ultra",
+    title: "Claude Opus 5.5 (High · Google AI Ultra)",
+    shortLabel: "Claude Opus 5.5",
+    engine: "claude_ultra",
+    agyModel: "claude-opus-5-5-high",
+    providerLabel: "Antigravity CLI (Ultra)",
+    costBadge: "GOOGLE AI ULTRA",
+    zeroCostStrict: false,
+    speedTier: "deep",
+    speedLabelPl: "🧠 Flagowy Architekt",
+    complexityFit: "hard",
+    supportsWorktreeWrite: true,
+    bestForPl: "Najtrudniejsza architektura wieloplikowa, głębokie i nieoczywiste błędy systemowe, audyty bezpieczeństwa IPC/OAuth, trudne wyścigi asynchroniczne.",
+    avoidWhenPl: "Drobne zmiany kosmetyczne lub proste skrypty pomocnicze (wolniejszy głębszy namysł).",
+    examplesPl: ["Audyt bezpieczeństwa mostu IPC/OAuth", "Złożona architektura wielomodułowa"],
+  },
+  {
+    id: "gemini_4_neon_ultra",
+    title: "Gemini 4 Neon (High · Antigravity Ultra)",
+    shortLabel: "Gemini 4 Neon",
+    engine: "antigravity",
+    agyModel: "gemini-4-neon-high",
+    providerLabel: "Antigravity CLI (Ultra)",
+    costBadge: "GOOGLE AI ULTRA",
+    zeroCostStrict: false,
+    speedTier: "instant",
+    speedLabelPl: "⚡ Szybki Agent Ultra",
+    complexityFit: "medium",
+    supportsWorktreeWrite: true,
+    bestForPl: "Błyskawiczna orientacja w wielkim repozytorium, projektowanie nowoczesnych interfejsów UI/CSS, integracje API i szybka praca wielokrokowa.",
+    avoidWhenPl: "Gdy wymagany jest tryb 100% offline na prywatnym kodzie klienta.",
+    examplesPl: ["Nowy panel UI/CSS bez blur", "Integracja nowego endpointu API"],
+  },
+  {
+    id: "gemini_4_hydrogen_ultra",
+    title: "Gemini 4 Hydrogen (High · Antigravity Ultra)",
+    shortLabel: "Gemini 4 Hydrogen",
+    engine: "antigravity",
+    agyModel: "gemini-4-hydrogen-high",
+    providerLabel: "Antigravity CLI (Ultra)",
+    costBadge: "GOOGLE AI ULTRA",
+    zeroCostStrict: false,
+    speedTier: "deep",
+    speedLabelPl: "🧠 Głęboka Logika",
+    complexityFit: "hard",
+    supportsWorktreeWrite: true,
+    bestForPl: "Złożone algorytmy, matematyka, parsery, optymalizacja wydajności CPU/RAM, maszyny stanów i logika routingu.",
+    avoidWhenPl: "Proste poprawki tekstowe i formatowanie.",
+    examplesPl: ["Optymalizacja wydajności pętli/RAM", "Budowa złożonego parsera lub routera"],
+  },
+  {
+    id: "gemini_orchestrator_ultra",
+    title: "Gemini Pro Orchestrator (Neon · Antigravity Ultra)",
+    shortLabel: "Gemini Orchestrator",
+    engine: "antigravity",
+    agyModel: "gemini-pro-orchestrator-neon",
+    providerLabel: "Antigravity CLI (Ultra)",
+    costBadge: "GOOGLE AI ULTRA",
+    zeroCostStrict: false,
+    speedTier: "deep",
+    speedLabelPl: "🧠 Orkiestrator Repo",
+    complexityFit: "hard",
+    supportsWorktreeWrite: true,
+    bestForPl: "Planowanie i koordynacja dużych wdrożeń dotykających jednocześnie backendu, frontendu, mostu Electron i zestawu testów.",
+    avoidWhenPl: "Szybkie poprawki w jednym pliku.",
+    examplesPl: ["Wdrożenie pełnego modułu End-to-End", "Migracja architektury w całym repo"],
+  },
+  {
+    id: "codex_exec_review",
+    title: "OpenAI Codex CLI (exec & review · ChatGPT Sub)",
+    shortLabel: "Codex CLI",
+    engine: "codex",
+    agyModel: null,
+    providerLabel: "OpenAI Codex (ChatGPT Sub)",
+    costBadge: "CHATGPT SUB",
+    zeroCostStrict: false,
+    speedTier: "balanced",
+    speedLabelPl: "🔍 Sandbox & Code Review",
+    complexityFit: "review_medium",
+    supportsWorktreeWrite: true,
+    bestForPl: "Rygorystyczny Code Review zmian Git (codex review), wykrywanie ukrytych regresji w diffach oraz autonomiczne zadania w izolowanym sandboxie.",
+    avoidWhenPl: "Zadania wymagające specyficznego modelu Claude lub pracy offline.",
+    examplesPl: ["Code review ostatnich zmian Git", "Sprawdź regresje w diffie"],
+  },
+  {
+    id: "gemini_cli_free_eea",
+    title: "Gemini CLI (Google OAuth / AI Studio Free EOG)",
+    shortLabel: "Gemini CLI Free",
+    engine: "gemini_cli",
+    agyModel: null,
+    providerLabel: "Google AI Studio (EOG Free)",
+    costBadge: "0.00 PLN / OAUTH",
+    zeroCostStrict: true,
+    speedTier: "balanced",
+    speedLabelPl: "⚙ Duży kontekst 120k",
+    complexityFit: "medium",
+    supportsWorktreeWrite: true,
+    bestForPl: "Analiza dużych plików, dokumentacji technicznej, logów błędów i przegląd wielu modułów naraz w strumieniu stream-json.",
+    avoidWhenPl: "Ścisła polityka Private Client Repo bez zgody na chmurę.",
+    examplesPl: ["Przeanalizuj duży log i specyfikację", "Podsumuj zależności 20 plików"],
+  },
+  {
+    id: "arena_3_models",
+    title: "Arena Porównawcza (Do 3 Silników Równolegle)",
+    shortLabel: "Arena 3 Silników",
+    engine: "arena",
+    agyModel: null,
+    providerLabel: "Multi-Model Read-Only",
+    costBadge: "MULTI-MODEL",
+    zeroCostStrict: false,
+    speedTier: "deep",
+    speedLabelPl: "⚔ 3 opinie równolegle",
+    complexityFit: "compare",
+    supportsWorktreeWrite: false,
+    bestForPl: "Porównanie 3 niezależnych diagnoz trudnego błędu lub 3 propozycji architektury w bezpiecznym trybie Read-Only przed podjęciem decyzji.",
+    avoidWhenPl: "Bezpośredni zapis zmian na dysk (Arena działa w trybie tylko do odczytu).",
+    examplesPl: ["Porównaj 3 podejścia do cache", "Zderz diagnozy 3 modeli na bugu"],
+  },
+];
+
+function foldRoutePl(raw: string): string {
+  return String(raw || "")
+    .toLowerCase()
+    .replace(/ą/g, "a")
+    .replace(/ć/g, "c")
+    .replace(/ę/g, "e")
+    .replace(/ł/g, "l")
+    .replace(/ń/g, "n")
+    .replace(/ó/g, "o")
+    .replace(/ś/g, "s")
+    .replace(/[źż]/g, "z");
+}
+
+function findCatalogItem(id: string): ForgeModelCatalogItem {
+  return FALLBACK_FORGE_MODEL_CATALOG.find((m) => m.id === id) || FALLBACK_FORGE_MODEL_CATALOG[0];
+}
+
+function toRecLocal(item: ForgeModelCatalogItem, mode: ForgeHarnessMode, reasonPl: string): ForgeModelRouteRecommendation {
+  return {
+    id: item.id,
+    title: item.title,
+    shortLabel: item.shortLabel,
+    engine: item.engine,
+    agyModel: item.agyModel,
+    mode,
+    costPolicy: "zero_cost",
+    costBadge: item.costBadge,
+    speedTier: item.speedTier,
+    speedLabelPl: item.speedLabelPl,
+    zeroCostStrict: item.zeroCostStrict,
+    bestForPl: item.bestForPl,
+    reasonPl,
+  };
+}
+
+/** Natychmiastowy lokalny podgląd routingu złożoności (0 ms, offline/jsdom-safe, ES2019). */
+export function previewForgeModelRouteLocal(goal: string, preferZeroCost = false): ForgeModelRouteResponse {
+  const cleanGoal = String(goal || "").trim();
+  const f = foldRoutePl(cleanGoal);
+  let intentId = "feature_build";
+  let intentLabel = "Budowa funkcji i testów";
+  if (/(porownaj|arena|trzy modele|3 modele|kilka podejsc)/.test(f)) {
+    intentId = "compare_arena";
+    intentLabel = "Porównanie wielu modeli (Arena)";
+  } else if (/(code review|przejrzyj diff|przejrzyj zmiany|ocen kod|recenzj|sprawdz commit|\breview\b)/.test(f)) {
+    intentId = "code_review";
+    intentLabel = "Code Review i audyt zmian";
+  } else if (/(bezpieczenstw|sekret|wyciek|\bxss\b|injection|\boauth\b|\bipc\b|uprawnieni|audyt)/.test(f)) {
+    intentId = "security_audit";
+    intentLabel = "Audyt bezpieczeństwa i uprawnień";
+  } else if (/(literowk|komentarz|zmien nazw|drobna poprawk|ustaw wartosc|szybka poprawk)/.test(f)) {
+    intentId = "quick_edit";
+    intentLabel = "Szybka poprawka / 1 plik";
+  } else if (/(napraw|\bblad\b|\bbug\b|crash|stack trace|nie dziala|regresj|wyscig|race condition|failing)/.test(f)) {
+    intentId = "bug_hunt";
+    intentLabel = "Diagnoza i naprawa błędu";
+  } else if (/(architektur|orkiestracj|wieloplikow|podsystem|algorytm|wydajnosc|optymalizacj|migracj|parser)/.test(f)) {
+    intentId = "architecture";
+    intentLabel = "Architektura i głęboka przebudowa";
+  } else if (/(interfejs|wyglad|komponent|widok|panel|\bcss\b|\bstyl\b|zakladk|uklad|matrix|\bui\b|\bux\b)/.test(f)) {
+    intentId = "ui_ux";
+    intentLabel = "Interfejs UI/UX i komponenty";
+  } else if (f.length > 0 && f.length < 48 && !/(test|modul|api|baza|serwer|electron)/.test(f)) {
+    intentId = "quick_edit";
+    intentLabel = "Szybka poprawka / 1 plik";
+  }
+
+  let level: "simple" | "medium" | "hard" = "medium";
+  let score = 46;
+  if (intentId === "quick_edit") {
+    level = "simple";
+    score = 22;
+  } else if (intentId === "architecture" || intentId === "security_audit") {
+    level = "hard";
+    score = 72;
+  } else if (f.length > 140) {
+    level = "hard";
+    score = 68;
+  } else if (!f) {
+    level = "simple";
+    score = 15;
+  }
+
+  const labelPl = level === "simple" ? "Proste" : level === "hard" ? "Złożone" : "Średnie";
+  let item = findCatalogItem("claude_sonnet_5_5_ultra");
+  let mode: ForgeHarnessMode = "write";
+  let reasonPl = "Standardowa funkcja lub naprawa błędu — Claude Sonnet 5.5 daje najlepszy balans szybkości i jakości kodu TypeScript/React.";
+  let daemonEng = "claude_ultra";
+
+  if (intentId === "compare_arena") {
+    item = findCatalogItem("arena_3_models");
+    mode = "read_only";
+    reasonPl = "Wykryto porównanie podejść — Arena uruchomi do 3 niezależnych silników równolegle w trybie Read-Only.";
+    daemonEng = preferZeroCost ? "opencode" : "claude_ultra";
+  } else if (intentId === "code_review") {
+    if (preferZeroCost) {
+      item = findCatalogItem("qwen4_35b_opencode");
+      mode = "read_only";
+      reasonPl = "Tryb 0.00 PLN: darmowy Qwen4 35B wykona szybki przegląd kodu bez modyfikacji plików.";
+      daemonEng = "opencode";
+    } else {
+      item = findCatalogItem("codex_exec_review");
+      mode = "review";
+      reasonPl = "Codex CLI posiada dedykowany tryb codex review wykrywający regresje i błędy w diffie Git.";
+      daemonEng = "codex";
+    }
+  } else if (preferZeroCost) {
+    if (level === "simple") {
+      item = findCatalogItem("qwen4_35b_opencode");
+      reasonPl = "Proste zadanie w trybie 0.00 PLN: Qwen4 35B (NVIDIA NIM ×2) wykona zmianę błyskawicznie za 0 zł.";
+      daemonEng = "opencode";
+    } else {
+      item = findCatalogItem("forge_free_autopilot");
+      reasonPl = "Tryb 0.00 PLN: Forge Free Mesh uruchomi 4-rolny zespół (Qwen4 35B + testy + recenzent Cohere Command-A).";
+      daemonEng = "opencode";
+    }
+  } else if (level === "simple") {
+    item = findCatalogItem("qwen4_35b_opencode");
+    reasonPl = "Drobna zmiana o niskiej złożoności — darmowy Qwen4 35B zrobi ją natychmiast i oszczędzi limit Ultra.";
+    daemonEng = "opencode";
+  } else if (intentId === "security_audit") {
+    item = findCatalogItem("claude_opus_5_5_ultra");
+    mode = /(napraw|wdroz|zabezpiecz|usun wyciek|dodaj ochrone)/.test(f) ? "write" : "read_only";
+    reasonPl = "Audyt bezpieczeństwa wymaga najgłębszej analizy IPC/OAuth/sekretów — Claude Opus 5.5 jest do tego najlepszy.";
+    daemonEng = "claude_ultra";
+  } else if (intentId === "ui_ux") {
+    item = findCatalogItem("gemini_4_neon_ultra");
+    reasonPl = "Zadanie UI/UX — Gemini 4 Neon błyskawicznie pracuje na komponentach React i stylach Zero-Blur.";
+    daemonEng = "antigravity";
+  } else if (level === "hard" || intentId === "architecture") {
+    if (/(algorytm|matemat|parser|wydajnosc|optymalizacj|router)/.test(f)) {
+      item = findCatalogItem("gemini_4_hydrogen_ultra");
+      reasonPl = "Algorytmy i optymalizacja wydajności — Gemini 4 Hydrogen ma najwyższą precyzję w głębokiej logice.";
+      daemonEng = "antigravity";
+    } else {
+      item = findCatalogItem("claude_opus_5_5_ultra");
+      reasonPl = "Wysoka złożoność architektoniczna — Claude Opus 5.5 najlepiej lokalizuje przyczyny źródłowe i chroni kontrakty.";
+      daemonEng = "claude_ultra";
+    }
+  }
+
+  const recommended = toRecLocal(item, mode, reasonPl);
+  const freeAlt = toRecLocal(
+    findCatalogItem(item.id === "qwen4_35b_opencode" ? "forge_free_autopilot" : "qwen4_35b_opencode"),
+    "write",
+    "Darmowa alternatywa (0.00 PLN FREE) oszczędzająca limit Ultra.",
+  );
+  const proAlt = toRecLocal(
+    findCatalogItem(item.id === "claude_sonnet_5_5_ultra" ? "claude_opus_5_5_ultra" : "claude_sonnet_5_5_ultra"),
+    "write",
+    "Precyzyjna alternatywa inżynierska (Google AI Ultra).",
+  );
+
+  return {
+    ok: true,
+    goal: cleanGoal,
+    difficulty: { level, labelPl, score, reasons: [] },
+    intent: { id: intentId, labelPl: intentLabel },
+    recommended,
+    daemonRecommendedEngine: daemonEng,
+    alternatives: [freeAlt, proAlt],
+    fallbackChain: ["opencode", "qwen_code", "claude_ultra", "antigravity", "codex"].filter((e) => e !== daemonEng),
+    preferZeroCost,
+  };
+}
+
+export async function getForgeModelCatalog(): Promise<{ ok: boolean; catalog: ForgeModelCatalogItem[] }> {
+  try {
+    const res = await forgeFetch<{ ok: boolean; catalog: ForgeModelCatalogItem[] }>("/api/models/catalog");
+    if (res && res.ok && Array.isArray(res.catalog) && res.catalog.length > 0) return res;
+  } catch { /* fallback poniżej */ }
+  return { ok: true, catalog: FALLBACK_FORGE_MODEL_CATALOG };
+}
+
+export async function routeForgeTaskModel(opts: {
+  goal: string;
+  preferZeroCost?: boolean;
+  repoPath?: string;
+}): Promise<ForgeModelRouteResponse> {
+  try {
+    const res = await forgeFetch<ForgeModelRouteResponse>("/api/models/route", {
+      method: "POST",
+      body: JSON.stringify({
+        goal: opts.goal,
+        preferZeroCost: Boolean(opts.preferZeroCost),
+        repoPath: opts.repoPath || undefined,
+      }),
+    });
+    if (res && res.ok && res.recommended) return res;
+  } catch { /* fallback lokalny */ }
+  return previewForgeModelRouteLocal(opts.goal, Boolean(opts.preferZeroCost));
+}
+
 export async function enqueueForgeDaemonJob(payload: {
   goal: string;
-  engine?: string;
+  engine?: ForgeHarnessId | "auto" | string;
+  agyModel?: string;
+  preferZeroCost?: boolean;
   fallbackEngines?: string[];
   repoPath?: string;
   effort?: "low" | "medium" | "high";
   timeoutMs?: number;
-}): Promise<{ ok: boolean; job?: ForgeDaemonJob; error?: string }> {
+}): Promise<{ ok: boolean; job?: ForgeDaemonJob; routed?: ForgeModelRouteRecommendation; error?: string }> {
   return forgeFetch("/api/daemon/enqueue", {
     method: "POST",
     body: JSON.stringify(payload),

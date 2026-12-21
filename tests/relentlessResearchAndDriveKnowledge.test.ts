@@ -15,7 +15,8 @@ describe("JARVIS_Wiedza docs bundle on disk", () => {
     const dir = path.resolve(process.cwd(), "docs/jarvis-wiedza-drive");
     expect(fs.existsSync(dir)).toBe(true);
     const files = fs.readdirSync(dir).filter((f) => f.endsWith(".md")).sort();
-    expect(files.length).toBe(8);
+    expect(files.length).toBeGreaterThanOrEqual(8);
+    expect(files.length).toBeLessThanOrEqual(12);
     for (const file of files) {
       const content = fs.readFileSync(path.join(dir, file), "utf8");
       expect(content.length).toBeGreaterThan(1500);

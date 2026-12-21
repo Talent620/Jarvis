@@ -52,17 +52,21 @@ import {
   decideAutopilotRun,
   discardForgeDaemonJob,
   enqueueForgeDaemonJob,
+  FALLBACK_FORGE_MODEL_CATALOG,
   getForgeGuardrails,
   getForgeHarnessesStatus,
   getForgeMemory,
+  getForgeModelCatalog,
   getForgeProviders,
   getForgeRun,
   listForgeDaemonJobs,
   listForgeRuns,
   loginForgeHarness,
   pauseForgeRun,
+  previewForgeModelRouteLocal,
   resumeForgeRun,
   rollbackForgeRunClient,
+  routeForgeTaskModel,
   runForgeHarness,
   saveForgeGuardrails,
   startAutopilotRun,
@@ -77,6 +81,8 @@ import {
   type ForgeHarnessMode,
   type ForgeHarnessRunResponse,
   type ForgeMemorySnapshot,
+  type ForgeModelCatalogItem,
+  type ForgeModelRouteResponse,
   type ForgeProviderStatus,
   type ForgeRunState,
   type RepoPrivacyPolicy,
@@ -357,6 +363,12 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
   const [selectedEngine, setSelectedEngine] = usePersistentState<ForgeHarnessId>("forge", "engine", "forge_free_mesh");
   const [engineMode, setEngineMode] = useState<ForgeHarnessMode>("write");
   const [agyModel, setAgyModel] = useState<string>("gemini-4-neon-high");
+  const [autoRouterEnabled, setAutoRouterEnabled] = usePersistentState<boolean>("forge", "autoRouter", true);
+  const [preferZeroCostRouter, setPreferZeroCostRouter] = usePersistentState<boolean>("forge", "preferZeroCostRouter", false);
+  const [showModelGuide, setShowModelGuide] = useState<boolean>(false);
+  const [modelGuideFilter, setModelGuideFilter] = useState<"all" | "free" | "ultra" | "fast" | "deep" | "review">("all");
+  const [modelCatalog, setModelCatalog] = useState<ForgeModelCatalogItem[]>(FALLBACK_FORGE_MODEL_CATALOG);
+  const [liveRoute, setLiveRoute] = useState<ForgeModelRouteResponse>(() => previewForgeModelRouteLocal("", false));
   const [focusSection, setFocusSection] = useState<"all" | "foundry" | "inspector" | "evolution">("all");
   const [showAccounts, setShowAccounts] = useState<boolean>(true);
   const [showGuardrails, setShowGuardrails] = useState<boolean>(false);
@@ -497,13 +509,14 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
       const resolvedRepo = (targetRepo ?? repoPath) || sess.defaultRepoRoot;
       if (!repoPath && resolvedRepo) setRepoPath(resolvedRepo);
 
-      const [provRes, runsRes, memRes, hRes, gRes, dRes] = await Promise.all([
+      const [provRes, runsRes, memRes, hRes, gRes, dRes, catRes] = await Promise.all([
         getForgeProviders(policy, resolvedRepo),
         listForgeRuns(resolvedRepo),
         getForgeMemory(resolvedRepo),
         getForgeHarnessesStatus(resolvedRepo).catch(() => null),
         getForgeGuardrails(resolvedRepo).catch(() => null),
         listForgeDaemonJobs().catch(() => null),
+        getForgeModelCatalog().catch(() => null),
       ]);
       setHardware(provRes.hardware);
       setProviders(provRes.providers);
@@ -519,6 +532,9 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
       }
       if (dRes && dRes.ok) {
         setDaemonJobs(dRes.jobs || []);
+      }
+      if (catRes && catRes.ok && Array.isArray(catRes.catalog) && catRes.catalog.length > 0) {
+        setModelCatalog(catRes.catalog);
       }
       setActiveRun((cur) => {
         if (cur) {
@@ -607,22 +623,68 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
     }
   };
 
+  // Natychmiastowy podgląd Auto-Routera Złożoności + precyzyjne dociąganie z backendu Forge
+  useEffect(() => {
+    const local = previewForgeModelRouteLocal(goal, preferZeroCostRouter);
+    setLiveRoute(local);
+    if (!connected || goal.trim().length < 6) return;
+    let cancelled = false;
+    const t = setTimeout(() => {
+      void routeForgeTaskModel({
+        goal: goal.trim(),
+        preferZeroCost: preferZeroCostRouter,
+        repoPath: repoPath.trim() || undefined,
+      }).then((res) => {
+        if (!cancelled && res && res.ok) setLiveRoute(res);
+      }).catch(() => {});
+    }, 320);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [goal, preferZeroCostRouter, connected, repoPath]);
+
+  const filteredModelCatalog = useMemo(() => {
+    return modelCatalog.filter((item) => {
+      if (modelGuideFilter === "all") return true;
+      if (modelGuideFilter === "free") return item.zeroCostStrict;
+      if (modelGuideFilter === "ultra") return !item.zeroCostStrict && item.engine !== "arena";
+      if (modelGuideFilter === "fast") return item.speedTier === "instant";
+      if (modelGuideFilter === "deep") return item.complexityFit === "hard" || item.complexityFit === "medium_hard";
+      if (modelGuideFilter === "review") return item.engine === "codex" || item.engine === "arena" || item.id === "forge_free_autopilot";
+      return true;
+    });
+  }, [modelCatalog, modelGuideFilter]);
+
+  const handlePickCatalogModel = (item: ForgeModelCatalogItem) => {
+    setAutoRouterEnabled(false);
+    setSelectedEngine(item.engine);
+    if (item.agyModel) setAgyModel(item.agyModel);
+    if (item.engine === "codex") setEngineMode("review");
+    else if (item.engine === "arena") setEngineMode("read_only");
+    else setEngineMode("write");
+    setNotice(`Wybrano ręcznie: ${item.shortLabel} (${item.costBadge}).`);
+  };
+
   const handleEnqueueBackground = async () => {
     const g = goal.trim();
     if (!g || enqueuingBg) return;
     setEnqueuingBg(true);
     setNotice("");
     try {
-      const eng = selectedEngine === "forge_free_mesh" || selectedEngine === "arena" ? "opencode" : selectedEngine;
+      const manualEng = selectedEngine === "forge_free_mesh" || selectedEngine === "arena" ? "opencode" : selectedEngine;
       const res = await enqueueForgeDaemonJob({
         goal: g,
-        engine: eng,
+        engine: autoRouterEnabled ? "auto" : manualEng,
+        agyModel: !autoRouterEnabled && (manualEng === "antigravity" || manualEng === "claude_ultra") ? agyModel : undefined,
+        preferZeroCost: preferZeroCostRouter,
         repoPath: repoPath.trim() || undefined,
       });
       if (res.ok && res.job) {
         setDaemonJobs((prev) => [res.job!, ...prev]);
         setGoal("");
-        setNotice(`Dodano zadanie w tle (${eng}) w izolowanym Git worktree — główne repo jest w 100% bezpieczne.`);
+        const chosenLabel = res.routed ? res.routed.shortLabel : (res.job.activeEngine || res.job.requestedEngine);
+        setNotice(`Dodano zadanie w tle (${chosenLabel}) w izolowanym Git worktree — główne repo jest w 100% bezpieczne.`);
       } else {
         setNotice(res.error || "Nie udało się dodać zadania do kolejki tła.");
       }
@@ -705,35 +767,47 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
 
   const handleLaunch = async (overrideGoal?: string) => {
     const g = (overrideGoal ?? goal).trim();
-    if ((!g && !(selectedEngine === "codex" && engineMode === "review")) || launching || harnessRunning) return;
+    const activeRoute = autoRouterEnabled ? previewForgeModelRouteLocal(g, preferZeroCostRouter) : null;
+    const effectiveEngine: ForgeHarnessId = autoRouterEnabled && liveRoute && !overrideGoal
+      ? liveRoute.recommended.engine
+      : (activeRoute ? activeRoute.recommended.engine : selectedEngine);
+    const effectiveMode: ForgeHarnessMode = autoRouterEnabled && liveRoute && !overrideGoal
+      ? liveRoute.recommended.mode
+      : (activeRoute ? activeRoute.recommended.mode : engineMode);
+    const effectiveAgyModel: string | undefined = autoRouterEnabled
+      ? ((activeRoute && activeRoute.recommended.agyModel) || liveRoute.recommended.agyModel || agyModel)
+      : agyModel;
+    const effectivePolicy: ForgeCostPolicy = autoRouterEnabled && preferZeroCostRouter ? "zero_cost" : costPolicy;
+
+    if ((!g && !(effectiveEngine === "codex" && effectiveMode === "review")) || launching || harnessRunning) return;
     if (overrideGoal) setGoal(overrideGoal);
 
-    if (selectedEngine !== "forge_free_mesh") {
+    if (effectiveEngine !== "forge_free_mesh") {
       setHarnessRunning(true);
       setHarnessResult(null);
       setNotice("");
       try {
         const res = await runForgeHarness({
-          harnessId: selectedEngine,
+          harnessId: effectiveEngine,
           prompt: g || "Przeprowadź code review ostatnich zmian Git.",
           repoPath: repoPath.trim() || undefined,
-          mode: selectedEngine === "arena" ? "read_only" : engineMode,
+          mode: effectiveEngine === "arena" ? "read_only" : effectiveMode,
           effort: "medium",
-          agyModel: selectedEngine === "antigravity" || selectedEngine === "claude_ultra" ? agyModel : undefined,
+          agyModel: effectiveEngine === "antigravity" || effectiveEngine === "claude_ultra" ? effectiveAgyModel : undefined,
           isolateInWorktree: true,
         });
         setHarnessResult(res);
         if (res.gitDiff && res.gitDiff.trim()) {
           setDiffOverride({
-            label: `${res.resolvedEngine || selectedEngine} — zmiany robocze`,
+            label: `${res.resolvedEngine || effectiveEngine} — zmiany robocze`,
             content: res.gitDiff,
             patchMode: "READY_TO_APPLY",
           });
         }
         if (res.ok) {
-          setNotice(`Silnik ${res.resolvedEngine || selectedEngine} zakończył pracę.`);
+          setNotice(`Silnik ${res.resolvedEngine || effectiveEngine} zakończył pracę.`);
         } else {
-          setNotice(res.error || res.stderr || `Silnik ${selectedEngine} zakończył z błędem.`);
+          setNotice(res.error || res.stderr || `Silnik ${effectiveEngine} zakończył z błędem.`);
         }
       } catch (e) {
         setNotice(e instanceof Error ? e.message : "Nie udało się uruchomić wybranego silnika CLI.");
@@ -749,7 +823,7 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
       const started = await startAutopilotRun({
         goal: g,
         repoPath: repoPath.trim() || undefined,
-        costPolicy,
+        costPolicy: effectivePolicy,
       });
       if (started.run) {
         setActiveRun(started.run);
@@ -1349,6 +1423,9 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
               </button>
             </div>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <button type="button" className="fmf-btn" onClick={() => setShowModelGuide((v) => !v)} data-testid="forge-toggle-model-guide-btn">
+                {showModelGuide ? "Ukryj przewodnik modeli" : `📚 Modele: który do czego (${modelCatalog.length})`}
+              </button>
               <button type="button" className="fmf-btn" onClick={() => setShowGuardrails((v) => !v)} data-testid="forge-toggle-guardrails-btn">
                 {showGuardrails ? "Ukryj prompty ochronne" : `🛡 Prompty ochronne (${activeGuardRulesCount})`}
               </button>
@@ -1490,7 +1567,146 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
             </section>
           )}
 
-          {/* Siatka 7 Silników Kodowania */}
+          {/* Pasek Auto-Routera Złożoności (Forge 10.0) */}
+          {(focusSection === "all" || focusSection === "foundry") && (
+            <section className="fmf-section-card fmf-router-card" aria-label="Auto-Router Złożoności Modeli" data-testid="forge-auto-router-bar">
+              <div className="fmf-section-head">
+                <div>
+                  <div className="fmf-section-kicker">FORGE 10.0 · INTELIGENTNY DOBÓR MODELU WG TRUDNOŚCI</div>
+                  <div className="fmf-section-title">
+                    {autoRouterEnabled ? "🧭 Auto-Router Złożoności: AKTYWNY" : "🎯 Tryb ręcznego wyboru silnika"}
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className={`fmf-btn${autoRouterEnabled ? " is-active-router" : ""}`}
+                    onClick={() => setAutoRouterEnabled((v) => !v)}
+                    data-testid="forge-auto-router-toggle"
+                  >
+                    {autoRouterEnabled ? "🧭 Auto-Router: WŁ." : "🧭 Wróć do Auto-Routera"}
+                  </button>
+                  <button
+                    type="button"
+                    className={`fmf-btn${preferZeroCostRouter ? " is-active-free" : ""}`}
+                    onClick={() => setPreferZeroCostRouter((v) => !v)}
+                    data-testid="forge-zero-cost-router-toggle"
+                  >
+                    {preferZeroCostRouter ? "💸 Tylko 0.00 PLN: WŁ." : "💸 Tryb 0.00 PLN (WYŁ.)"}
+                  </button>
+                </div>
+              </div>
+              <div className="fmf-route-box" data-testid="forge-route-recommendation">
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                  <span className="fmf-badge is-cyan">
+                    Trudność: {liveRoute.difficulty.labelPl} ({liveRoute.difficulty.score}/100)
+                  </span>
+                  <span className="fmf-badge is-warn">Typ: {liveRoute.intent.labelPl}</span>
+                  <span className={`fmf-badge ${liveRoute.recommended.zeroCostStrict ? "is-ok" : "is-cyan"}`}>
+                    {liveRoute.recommended.costBadge}
+                  </span>
+                  <span className="fmf-badge is-ok">{liveRoute.recommended.speedLabelPl}</span>
+                </div>
+                <div style={{ fontSize: 13.5, color: "#f8fafc", fontWeight: 700 }}>
+                  Dobrany model: <span>{liveRoute.recommended.title}</span>
+                </div>
+                <div className="fmf-account-sub">
+                  <strong>Dlaczego:</strong> {liveRoute.recommended.reasonPl}
+                </div>
+                {!autoRouterEnabled && (
+                  <div className="fmf-account-sub" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <span>Aktualnie wymuszasz ręcznie: <strong>{ENGINE_CARDS.find((c) => c.id === selectedEngine)?.name || selectedEngine}</strong>.</span>
+                    <button
+                      type="button"
+                      className="fmf-preset-chip"
+                      onClick={() => {
+                        setSelectedEngine(liveRoute.recommended.engine);
+                        setEngineMode(liveRoute.recommended.mode);
+                        if (liveRoute.recommended.agyModel) setAgyModel(liveRoute.recommended.agyModel);
+                        setAutoRouterEnabled(true);
+                      }}
+                    >
+                      Użyj rekomendacji
+                    </button>
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
+
+          {/* Przewodnik Wyboru Modeli: „Który model do czego?” */}
+          {showModelGuide && (
+            <section className="fmf-section-card" aria-label="Przewodnik wyboru modeli Forge" data-testid="forge-model-guide-panel">
+              <div className="fmf-section-head">
+                <div>
+                  <div className="fmf-section-kicker">PORADNIK INŻYNIERSKI · KTÓRY MODEL DO CZEGO</div>
+                  <div className="fmf-section-title">Katalog 11 profili modeli w Jarvis Forge 10.0</div>
+                </div>
+                <div className="fmf-focus-tabs">
+                  {[
+                    { id: "all", label: "Wszystkie" },
+                    { id: "free", label: "0.00 PLN Free" },
+                    { id: "ultra", label: "Ultra & Sub" },
+                    { id: "fast", label: "⚡ Szybkie" },
+                    { id: "deep", label: "🧠 Architektura" },
+                    { id: "review", label: "🔍 Review" },
+                  ].map((fTab) => (
+                    <button
+                      key={fTab.id}
+                      type="button"
+                      className={`fmf-focus-tab${modelGuideFilter === fTab.id ? " is-active" : ""}`}
+                      onClick={() => setModelGuideFilter(fTab.id as typeof modelGuideFilter)}
+                    >
+                      {fTab.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="fmf-model-guide-grid">
+                {filteredModelCatalog.map((item) => {
+                  const isCurrent = !autoRouterEnabled
+                    && selectedEngine === item.engine
+                    && (!item.agyModel || agyModel === item.agyModel);
+                  return (
+                    <article
+                      key={item.id}
+                      className={`fmf-model-card${item.zeroCostStrict ? " is-free" : " is-ultra"}${isCurrent ? " is-selected" : ""}`}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 6, flexWrap: "wrap" }}>
+                        <strong style={{ fontSize: 13, color: "#f8fafc" }}>{item.shortLabel}</strong>
+                        <span className={`fmf-badge ${item.zeroCostStrict ? "is-ok" : "is-warn"}`}>{item.costBadge}</span>
+                      </div>
+                      <div className="fmf-account-sub" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                        <span>{item.speedLabelPl}</span>
+                        <span>·</span>
+                        <span>{item.providerLabel}</span>
+                      </div>
+                      <div className="fmf-model-desc">
+                        <span className="fmf-model-tag-ok">Do czego najlepszy:</span> {item.bestForPl}
+                      </div>
+                      <div className="fmf-model-desc">
+                        <span className="fmf-model-tag-warn">Kiedy unikać:</span> {item.avoidWhenPl}
+                      </div>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, marginTop: 4 }}>
+                        <span className="fmf-proto-tag">{item.engine}</span>
+                        <button
+                          type="button"
+                          className="fmf-btn"
+                          style={{ minHeight: 30, padding: "4px 10px", fontSize: 11.5 }}
+                          onClick={() => handlePickCatalogModel(item)}
+                          data-testid={`forge-pick-model-${item.id}`}
+                        >
+                          {isCurrent ? "✓ Wybrany" : "Wybierz ten model"}
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {/* Siatka 9 Silników Kodowania */}
           {(focusSection === "all" || focusSection === "foundry") && (
             <section className="fmf-section-card" aria-label="Silniki kodowania" data-testid="forge-engines-grid">
               <div className="fmf-section-head">
@@ -1523,6 +1739,7 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
                       type="button"
                       className={`fmf-engine-card${card.ultra ? " is-ultra" : ""}${selectedEngine === card.id ? " is-selected" : ""}`}
                       onClick={() => {
+                        setAutoRouterEnabled(false);
                         setSelectedEngine(card.id);
                         setEngineMode(card.defaultMode);
                         if (card.id === "claude_ultra") setAgyModel("claude-opus-5-5-high");
@@ -1609,11 +1826,13 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
                   <Play size={14} />{" "}
                   {launching || harnessRunning
                     ? "Pracuję…"
-                    : selectedEngine === "forge_free_mesh"
-                      ? "Uruchom Autopilot"
-                      : selectedEngine === "arena"
-                        ? "Uruchom Arenę"
-                        : `Uruchom ${ENGINE_CARDS.find((c) => c.id === selectedEngine)?.name.split(" ")[0] || "Silnik"}`}
+                    : autoRouterEnabled
+                      ? `Uruchom (Auto: ${liveRoute.recommended.shortLabel})`
+                      : selectedEngine === "forge_free_mesh"
+                        ? "Uruchom Autopilot"
+                        : selectedEngine === "arena"
+                          ? "Uruchom Arenę"
+                          : `Uruchom ${ENGINE_CARDS.find((c) => c.id === selectedEngine)?.name.split(" ")[0] || "Silnik"}`}
                 </button>
                 <button
                   type="button"

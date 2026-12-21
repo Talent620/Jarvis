@@ -839,3 +839,84 @@
   border-color: #fde047;
   box-shadow: inset 0 0 0 1px rgba(253, 224, 71, 0.45);
 }
+
+/* --- JARVIS Forge 10.0: Auto-Router Złożoności & Przewodnik Modeli --- */
+.fmf-router-card {
+  border-color: rgba(34, 211, 238, 0.42);
+}
+
+.fmf-route-box {
+  display: grid;
+  gap: 6px;
+  padding: 11px 13px;
+  border-radius: 10px;
+  border: 1px solid rgba(34, 211, 238, 0.28);
+  background: #07121a;
+}
+
+.forge-panel.is-matrix-foundry .fmf-route-box {
+  background: #04100d;
+  border-color: rgba(16, 245, 156, 0.34);
+}
+
+.fmf-btn.is-active-router {
+  border-color: #22d3ee;
+  background: #0c2638;
+  color: #e0f2fe;
+}
+
+.fmf-btn.is-active-free {
+  border-color: #10b981;
+  background: #063225;
+  color: #a7f3d0;
+}
+
+.fmf-model-guide-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(275px, 1fr));
+  gap: 10px;
+}
+
+.fmf-model-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 13px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #0b111c;
+}
+
+.forge-panel.is-matrix-foundry .fmf-model-card {
+  background: #040d09;
+  border-color: rgba(16, 245, 156, 0.24);
+}
+
+.fmf-model-card.is-free {
+  border-color: rgba(16, 185, 129, 0.34);
+}
+
+.fmf-model-card.is-ultra {
+  border-color: rgba(250, 204, 21, 0.28);
+}
+
+.fmf-model-card.is-selected {
+  border-color: #22d3ee;
+  box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.45);
+}
+
+.fmf-model-desc {
+  font-size: 11.8px;
+  line-height: 1.45;
+  color: #cbd5e1;
+}
+
+.fmf-model-tag-ok {
+  color: #6ee7b7;
+  font-weight: 700;
+}
+
+.fmf-model-tag-warn {
+  color: #fcd34d;
+  font-weight: 700;
+}

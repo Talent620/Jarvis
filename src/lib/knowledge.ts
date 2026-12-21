@@ -2,6 +2,7 @@
 // Dobierane do pytania lokalnie (bez API, za darmo) i wstrzykiwane do promptu,
 // dzięki czemu JARVIS rozumuje z eksperckim rusztowaniem niezależnie od modelu.
 import { WORLD_CLASS_KNOWLEDGE } from "./knowledgePacks/worldClassKnowledge";
+import { FORGE_AUTONOMOUS_ENGINEERING_KNOWLEDGE } from "./knowledgePacks/forgeAutonomousEngineeringKnowledge";
 
 export interface Insight {
   title: string;
@@ -180,6 +181,12 @@ const _seenKnowledgeTitles = new Set(_baseKnowledge.map((x) => x.title.trim().to
 export const ALL_KNOWLEDGE: Insight[] = [
   ..._baseKnowledge,
   ...WORLD_CLASS_KNOWLEDGE.filter((x) => {
+    const k = x.title.trim().toLowerCase();
+    if (_seenKnowledgeTitles.has(k)) return false;
+    _seenKnowledgeTitles.add(k);
+    return true;
+  }),
+  ...FORGE_AUTONOMOUS_ENGINEERING_KNOWLEDGE.filter((x) => {
     const k = x.title.trim().toLowerCase();
     if (_seenKnowledgeTitles.has(k)) return false;
     _seenKnowledgeTitles.add(k);

@@ -633,6 +633,7 @@ const RISK: Record<string, Risk> = {
   impuls_bi_report: "read",
   self_add_capability: "write",
   sovereign_undo_last: "write",
+  forge_mission_control: "write",
   assisted_login: "outbound",
   owner_autonomy_control: "outbound",
   companion_curiosity_hub: "read",

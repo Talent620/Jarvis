@@ -177,6 +177,27 @@ export function detectVoiceToolIntent(text) {
   if (docMatch && /\b(?:dokumentacj|datasheet|not[aęy]\s+katalogow|otwórz|sprawdź\s+parametr|specyfikacj)/i.test(q)) {
     return { tool: "open_docs", args: { chip: docMatch[1].toLowerCase() }, requiresConfirmation: false, risk: "read" };
   }
+  if (/\b(?:zastosuj|wdr[oó][żz])\s+(?:zmiany|łatk[ęe])\s+z\s+forge/i.test(q)) {
+    return {
+      tool: "forge_apply_latest",
+      args: {},
+      requiresConfirmation: true,
+      risk: "high",
+      confirmationSummary: "Zastosowanie najnowszej gotowej łatki z izolowanego Git worktree Jarvis Forge do głównego repozytorium.",
+    };
+  }
+  if (/\b(?:kt[oó]ry|jaki)\s+model\s+(?:w\s+)?forge|\bkatalog\s+modeli\s+forge/i.test(q)) {
+    return { tool: "forge_model_advisor", args: { goal: q }, requiresConfirmation: false, risk: "read" };
+  }
+  const forgeDispatchMatch = q.match(/\b(?:zle[cć]|wy[sś]lij|zakoduj|zr[oó]b)\s+(?:zadanie\s+)?(?:w|do)\s+forge(?:\s+w\s+tle)?\s*[:,-]?\s*(.+)$/i);
+  if (forgeDispatchMatch && forgeDispatchMatch[1].trim().length >= 4) {
+    return {
+      tool: "forge_dispatch",
+      args: { goal: forgeDispatchMatch[1].trim().slice(0, 400) },
+      requiresConfirmation: false,
+      risk: "read",
+    };
+  }
   if (/\b(?:znajdź\s+błąd|szukaj\s+błędu|przygotuj\s+poprawk|forge|status\s+forge)/i.test(q)) {
     return { tool: "forge_diagnose", args: { goal: q }, requiresConfirmation: false, risk: "read" };
   }
@@ -192,6 +213,42 @@ export function detectVoiceToolIntent(text) {
 export function createVoiceToolBridge({ repoRoot, memoryStore, forgeUrl = "http://127.0.0.1:3220" }) {
   const pendingConfirmations = new Map();
   let customConfirmHandler = null;
+  let cachedForgeToken = null;
+
+  async function forgeRequest(pathname, { method = "GET", body = undefined, signal } = {}) {
+    const mkSignal = (ms) => (signal && typeof AbortSignal.any === "function"
+      ? AbortSignal.any([AbortSignal.timeout(ms), signal])
+      : AbortSignal.timeout(ms));
+    const ensureToken = async (force = false) => {
+      if (cachedForgeToken && !force) return cachedForgeToken;
+      const r = await fetch(`${forgeUrl}/api/session`, {
+        headers: { "X-Forge-Client": "cli" },
+        signal: mkSignal(1500),
+      });
+      if (!r.ok) throw new Error(`Sesja Forge HTTP ${r.status}`);
+      const d = await r.json();
+      cachedForgeToken = String(d?.token || "");
+      return cachedForgeToken;
+    };
+    const send = async (tok) => fetch(`${forgeUrl}${pathname}`, {
+      method,
+      headers: {
+        "Content-Type": "application/json",
+        "X-Forge-Client": "cli",
+        "X-Forge-Token": tok,
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal: mkSignal(3500),
+    });
+    let tok = await ensureToken(false);
+    let res = await send(tok);
+    if (res.status === 401) {
+      tok = await ensureToken(true);
+      res = await send(tok);
+    }
+    const json = await res.json().catch(() => ({}));
+    return { ok: res.ok, status: res.status, data: json };
+  }
 
   function setCustomConfirmHandler(fn) {
     customConfirmHandler = typeof fn === "function" ? fn : null;
@@ -363,12 +420,24 @@ export function createVoiceToolBridge({ repoRoot, memoryStore, forgeUrl = "http:
 
       case "forge_diagnose": {
         let forgeOnline = false;
+        let daemonSummary = "";
         try {
           const fetchSignal = signal && typeof AbortSignal.any === "function"
             ? AbortSignal.any([AbortSignal.timeout(1200), signal])
             : AbortSignal.timeout(1200);
           const r = await fetch(`${forgeUrl}/api/health`, { signal: fetchSignal });
           forgeOnline = r.ok;
+          if (forgeOnline) {
+            try {
+              const jobsRes = await forgeRequest("/api/daemon/jobs", { signal });
+              if (jobsRes.ok && Array.isArray(jobsRes.data?.jobs)) {
+                const jobs = jobsRes.data.jobs;
+                const running = jobs.filter((j) => j.status === "RUNNING" || j.status === "QUEUED").length;
+                const ready = jobs.filter((j) => j.status === "READY_TO_APPLY").length;
+                daemonSummary = ` Kolejka w tle: ${running} pracuje, ${ready} gotowe do zastosowania.`;
+              }
+            } catch { /* opcjonalna telemetria kolejki */ }
+          }
         } catch {
           forgeOnline = false;
         }
@@ -378,9 +447,72 @@ export function createVoiceToolBridge({ repoRoot, memoryStore, forgeUrl = "http:
           ok: true,
           tool,
           summary: forgeOnline
-            ? `Jarvis Forge (:3220) jest aktywny i gotowy do przygotowania poprawki dla: „${String(args.goal || "").slice(0, 100)}”.`
+            ? `Jarvis Forge (:3220) jest aktywny i gotowy do przygotowania poprawki dla: „${String(args.goal || "").slice(0, 100)}”.${daemonSummary}`
             : `Jarvis Forge (:3220) nie jest teraz uruchomiony; zmodyfikowane pliki w repo: ${gitStatus ? gitStatus.split(/\r?\n/).length : 0}. Możesz uruchomić \`npm run forge:server\` lub przejść do analizy błędu w trybie DEEP.`,
           data: { forgeOnline, goal: args.goal },
+        };
+      }
+
+      case "forge_dispatch": {
+        const goal = String(args.goal || "").trim();
+        if (!goal) {
+          return { ok: false, tool, summary: "Podaj cel zadania, które mam zlecić w Jarvis Forge." };
+        }
+        const enq = await forgeRequest("/api/daemon/enqueue", {
+          method: "POST",
+          body: { goal, engine: "auto", repoRoot },
+          signal,
+        });
+        if (!enq.ok || !enq.data?.job) {
+          return {
+            ok: false,
+            tool,
+            summary: `Nie udało się zlecić zadania w Jarvis Forge: ${enq.data?.error || `HTTP ${enq.status}`}.`,
+          };
+        }
+        const chosen = enq.data?.routed?.shortLabel || enq.data?.job?.activeEngine || enq.data?.job?.requestedEngine || "auto";
+        const reason = enq.data?.routed?.reasonPl ? ` ${enq.data.routed.reasonPl}` : "";
+        return {
+          ok: true,
+          tool,
+          summary: `Zleciłem zadanie w Jarvis Forge w tle (${enq.data.job.id}) w izolowanym Git worktree. Auto-Router dobrał ${chosen}.${reason}`,
+          data: enq.data,
+        };
+      }
+
+      case "forge_model_advisor": {
+        const goal = String(args.goal || "").trim();
+        if (/\bkatalog\b/i.test(goal)) {
+          const catRes = await forgeRequest("/api/models/catalog", { signal });
+          if (catRes.ok && Array.isArray(catRes.data?.catalog)) {
+            const top = catRes.data.catalog.slice(0, 5).map((m) => `${m.shortLabel} (${m.costBadge})`).join(", ");
+            return {
+              ok: true,
+              tool,
+              summary: `W Jarvis Forge 10.0 masz ${catRes.data.catalog.length} profili modeli. Najważniejsze to: ${top}. Powiedz „jaki model w Forge do…” i opisz zadanie, a Auto-Router wskaże idealny.`,
+              data: catRes.data,
+            };
+          }
+        }
+        const routeRes = await forgeRequest("/api/models/route", {
+          method: "POST",
+          body: { goal, repoPath: repoRoot },
+          signal,
+        });
+        if (!routeRes.ok || !routeRes.data?.recommended) {
+          return {
+            ok: false,
+            tool,
+            summary: "Serwer Jarvis Forge (:3220) nie odpowiada — do prostych zmian polecam darmowego Qwen4 35B, do kodu TS/React Claude Sonnet 5.5, a do architektury Claude Opus 5.5.",
+          };
+        }
+        const rec = routeRes.data.recommended;
+        const diff = routeRes.data.difficulty || {};
+        return {
+          ok: true,
+          tool,
+          summary: `Dla zadania o trudności ${diff.labelPl || "średniej"} polecam ${rec.shortLabel} (${rec.costBadge}, ${rec.speedLabelPl}). ${rec.reasonPl}`,
+          data: routeRes.data,
         };
       }
 
@@ -460,6 +592,28 @@ export function createVoiceToolBridge({ repoRoot, memoryStore, forgeUrl = "http:
         return { ok: true, approved: true, tool: ticket.tool, summary: `Potwierdzono i usunięto plik ${safe.relPath}.` };
       } catch (e) {
         return { ok: false, approved: true, tool: ticket.tool, summary: `Zablokowano usuwanie: ${redactSecrets(e instanceof Error ? e.message : String(e))}` };
+      }
+    }
+
+    if (ticket.tool === "forge_apply_latest") {
+      try {
+        const listRes = await forgeRequest("/api/daemon/jobs");
+        const jobs = Array.isArray(listRes.data?.jobs) ? listRes.data.jobs : [];
+        const ready = jobs.find((j) => j.status === "READY_TO_APPLY");
+        if (!ready) {
+          return { ok: false, approved: true, tool: ticket.tool, summary: "Brak gotowej łatki (READY_TO_APPLY) w kolejce Jarvis Forge." };
+        }
+        const applyRes = await forgeRequest(`/api/daemon/jobs/${encodeURIComponent(ready.id)}/apply`, { method: "POST", body: {} });
+        return {
+          ok: Boolean(applyRes.ok && applyRes.data?.ok),
+          approved: true,
+          tool: ticket.tool,
+          summary: applyRes.ok && applyRes.data?.ok
+            ? `Potwierdzono i zastosowano łatkę z worktree (${ready.id}, plików: ${applyRes.data.appliedCount || 0}).`
+            : `Nie udało się zastosować łatki ${ready.id}: ${applyRes.data?.error || "konflikt"}.`,
+        };
+      } catch (e) {
+        return { ok: false, approved: true, tool: ticket.tool, summary: `Błąd stosowania łatki Forge: ${redactSecrets(e instanceof Error ? e.message : String(e))}` };
       }
     }
 

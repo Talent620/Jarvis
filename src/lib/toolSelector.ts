@@ -71,7 +71,7 @@ const GROUP_TOOLS: Record<string, string[]> = {
   ],
   info: ["get_weather", "get_news", "get_markets", "local_research_agent", "operator_research_report"],
   coding: [
-    "forge_capture_fix", "autopilot_run", "autopilot_status", "autopilot_decide", "autopilot_rollback",
+    "forge_capture_fix", "forge_mission_control", "autopilot_run", "autopilot_status", "autopilot_decide", "autopilot_rollback",
     "system_workspace_status", "system_files_list", "system_files_read", "system_database_read",
     "system_files_write", "system_git", "system_terminal", "system_docker",
     "system_http_request", "system_browser_open", "system_browser_read_public", "system_generate_tool",
@@ -140,6 +140,7 @@ const GROUP_KEYWORDS: Record<string, string[]> = {
     "forge", "autopilot", "repozytori", "repo", "kod", "kodowani", "programowani", "programuj",
     "napraw błąd", "napraw blad", "bug", "test", "refaktor", "moduł", "modul", "zaimplementuj",
     "rollback", "git", "typescript", "javascript", "python", "commit", "terminal", "docker", "plik",
+    "worktree", "opencode", "qwen", "claude", "codex", "model do kodu", "router modeli", "kuźni", "kuzni",
   ],
   life: [
     "anioł", "aniol", "stróż", "stroz", "kompas", "wartości", "wartosci", "obiecuj", "obietnic",

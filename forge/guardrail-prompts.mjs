@@ -7,6 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { atomicWriteFile, scanSecretsInText } from "./security.mjs";
+import { CLI_HARNESS_SWE_PLAYBOOK } from "./coding-knowledge.mjs";
 
 export const DEFAULT_GUARDRAILS = [
   {
@@ -149,6 +150,8 @@ export function buildGuardrailPromptBlock(config) {
   if (activeLines.length) parts.push(...activeLines);
   if (custom) parts.push(`Dodatkowa instrukcja właściciela:\n${custom}`);
   parts.push("[KONIEC ZASAD OCHRONNYCH]");
+  parts.push("");
+  parts.push(CLI_HARNESS_SWE_PLAYBOOK);
   return parts.join("\n");
 }
 

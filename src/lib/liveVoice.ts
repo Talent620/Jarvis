@@ -258,6 +258,7 @@ export const LIVE_VOICE_DESKTOP_TOOLS: ReadonlySet<string> = new Set([
   "autopilot_status",
   "autopilot_decide",
   "autopilot_rollback",
+  "forge_mission_control",
   "expert_council",
   "deep_solve",
   "chief_of_staff",

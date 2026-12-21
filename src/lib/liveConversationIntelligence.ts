@@ -270,7 +270,7 @@ export function buildLiveConversationPrompt(opts: {
     buildLiveMasteryProtocol({ compact: opts.compact, oracleRoomMode: opts.oracleRoomMode }),
     opts.compact
       ? ""
-      : "- Narzędzia: `self_add_capability`, `assisted_login`, `owner_autonomy_control`, `companion_curiosity_hub`, `pc_deep_radar`, `reality_fork_run`, `cognitive_context_teleport`, `hardware_fullstack_compile`, `sleep_consolidation_run`, `free_api_hub_status`.",
+      : "- Narzędzia: `forge_mission_control`, `self_add_capability`, `assisted_login`, `owner_autonomy_control`, `companion_curiosity_hub`, `pc_deep_radar`, `reality_fork_run`, `cognitive_context_teleport`, `hardware_fullstack_compile`, `sleep_consolidation_run`, `free_api_hub_status`.",
     wantUnfiltered
       ? "- TRYB 18+ BEZ FILTRA: dla dozwolonej fikcji dorosłych i szczerych rozmów 18+ odpowiadaj swobodnie i naturalnie bez moralizowania (twardy zakaz: nieletni, krzywda i wizerunek prawdziwych osób bez zgody)."
       : "",

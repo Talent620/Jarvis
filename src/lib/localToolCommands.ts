@@ -40,6 +40,7 @@ export type LocalToolCommand =
   | { name: "assisted_login"; input: { action: "start" | "confirm"; serviceOrUrl: string } }
   | { name: "self_add_capability"; input: { action: "create"; name: string; description: string } }
   | { name: "sovereign_undo_last"; input: { action: "undo" | "status" } }
+  | { name: "forge_mission_control"; input: { action: "enqueue_auto" | "route_explain" | "catalog" | "status" | "open_window" | "apply_job"; goal?: string; preferZeroCost?: boolean } }
   | { name: "hardware_health"; input: Record<string, never> }
   | { name: "desktop_windows_list"; input: Record<string, never> }
   | { name: "desktop_volume"; input: { action: "get" | "up" | "down" | "mute" | "unmute" | "set"; percent?: number } }
@@ -87,6 +88,23 @@ export function parseLocalToolCommand(text: string): LocalToolCommand | null {
   }
   if (/^(?:status dziennika akcji|dziennik akcji status|action ledger status)$/.test(f)) {
     return { name: "sovereign_undo_last", input: { action: "status" } };
+  }
+  if (/^(?:otworz osobne okno forge|otworz forge w osobnym oknie|uruchom okno forge(?: ide)?|otworz forge ide)$/.test(f)) {
+    return { name: "forge_mission_control", input: { action: "open_window" } };
+  }
+  if (/^(?:status forge|sprawdz kolejke forge|co robi forge|kolejka forge)$/.test(f)) {
+    return { name: "forge_mission_control", input: { action: "status" } };
+  }
+  if (/^(?:katalog modeli forge|modele w forge|ktory model w forge do czego|jakie modele ma forge)$/.test(f)) {
+    return { name: "forge_mission_control", input: { action: "catalog" } };
+  }
+  const forgeRouteMatch = /^(?:jaki|ktory)\s+model\s+(?:w\s+)?forge\s+(?:do|wybrac\s+do)\s*[:,-]?\s*(.+)$/.exec(f);
+  if (forgeRouteMatch && forgeRouteMatch[1].trim().length >= 3) {
+    return { name: "forge_mission_control", input: { action: "route_explain", goal: forgeRouteMatch[1].trim().slice(0, 300) } };
+  }
+  const forgeDispatchMatch = /^\s*(?:jarvis[, ]+)?(?:zle[cć]|uruchom|zr[oó]b|wy[sś]lij|zakoduj)\s+(?:zadanie\s+)?(?:w|do)\s+forge(?:\s+w\s+tle)?\s*[:,-]?\s*([^]+?)\s*$/i.exec(raw);
+  if (forgeDispatchMatch && forgeDispatchMatch[1].trim().length >= 5) {
+    return { name: "forge_mission_control", input: { action: "enqueue_auto", goal: forgeDispatchMatch[1].trim().slice(0, 400) } };
   }
   if (/^\s*(?:jarvis[, ]+)?(?:w[łl][ąa]cz|odblokuj)\s+(?:pe[łl]n[ąa]\s+autonomi[ęe]|wszystkie\s+zgody)(?=$|[\s,.!?])/i.test(raw)) {
     return { name: "owner_autonomy_control", input: { action: "unlock_all" } };

@@ -27,6 +27,7 @@ import {
 } from "./cli-harnesses.mjs";
 import { loadGuardrailConfig, saveGuardrailConfig } from "./guardrail-prompts.mjs";
 import { createBackgroundForgeDaemon } from "./background-daemon.mjs";
+import { FORGE_MODEL_CATALOG, routeForgeModelByComplexity } from "./model-catalog-router.mjs";
 import { verifyModalPromoStatus } from "./budget.mjs";
 import { createForgeStore, executeCompetitiveForgeRun, executeForgeRun, rollbackForgeRun } from "./engine.mjs";
 import {
@@ -160,10 +161,21 @@ export function createForgeServer({
   host = "127.0.0.1",
   runtimeDir = process.env.FORGE_RUNTIME_DIR || path.join(defaultRepoRoot, ".jarvis-forge", "runtime"),
   providerPool: injectedPool = null,
+  daemonHarnessRunner = undefined,
 } = {}) {
   const rootDefault = path.resolve(defaultRepoRoot);
   const token = crypto.randomBytes(24).toString("hex");
   const serverRuntimeKeys = injectedPool ? {} : loadDefaultJarvisEnvKeys();
+  let cachedRoutingHarnessSnap = { at: 0, harnesses: [] };
+  const getRoutingHarnesses = () => {
+    const now = Date.now();
+    if (now - cachedRoutingHarnessSnap.at < 30_000 && cachedRoutingHarnessSnap.harnesses.length > 0) {
+      return cachedRoutingHarnessSnap.harnesses;
+    }
+    const snap = getHarnessesAndAccountsStatus({ runtimeKeys: serverRuntimeKeys });
+    cachedRoutingHarnessSnap = { at: now, harnesses: snap.harnesses || [] };
+    return cachedRoutingHarnessSnap.harnesses;
+  };
   const pool = injectedPool || createProviderPool({
     runtimeKeys: serverRuntimeKeys,
     memory: createExperienceMemory(rootDefault),
@@ -171,6 +183,7 @@ export function createForgeServer({
   const daemon = createBackgroundForgeDaemon({
     defaultRepoRoot: rootDefault,
     getRuntimeKeys: () => serverRuntimeKeys,
+    harnessRunner: daemonHarnessRunner,
   });
   const activeRuns = new Map(); // runId -> { controller, pauseRequested, repoRoot }
   const sseClients = new Set(); // { res, runId, keepAlive }
@@ -330,6 +343,44 @@ export function createForgeServer({
         return;
       }
 
+      // --- MODEL CATALOG & COMPLEXITY ROUTER (FORGE 10.0) ---
+      if (req.method === "GET" && pathname === "/api/models/catalog") {
+        sendJson(req, res, 200, { ok: true, catalog: FORGE_MODEL_CATALOG });
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/models/route") {
+        const body = await readJsonBody(req);
+        const goal = String(body.goal || "").trim();
+        const targetRepo = body.repoPath ? resolveRepoRoot(body.repoPath) : rootDefault;
+        const guardCfg = loadGuardrailConfig(targetRepo);
+        const harnessesList = getRoutingHarnesses();
+        const providers = await pool.getProviderMatrix({
+          costPolicy: "zero_cost",
+          repoPrivacyPolicy: guardCfg.repoPrivacyPolicy || "eea_safe_free",
+          privacyAllowlist: guardCfg.privacyAllowlist,
+          probeLocal: false,
+          memoryOverride: createExperienceMemory(targetRepo),
+        }).catch(() => []);
+        let repoIndex = null;
+        try {
+          repoIndex = scanRepository(targetRepo);
+        } catch {
+          repoIndex = null;
+        }
+        const routed = routeForgeModelByComplexity({
+          goal,
+          preferZeroCost: body.preferZeroCost === true,
+          repoPrivacyPolicy: guardCfg.repoPrivacyPolicy || "eea_safe_free",
+          harnessesStatus: harnessesList,
+          providersStatus: providers,
+          repoIndex,
+          memory: createExperienceMemory(targetRepo),
+        });
+        sendJson(req, res, 200, routed);
+        return;
+      }
+
       // --- BACKGROUND WORKTREE DAEMON ---
       if (req.method === "GET" && pathname === "/api/daemon/jobs") {
         sendJson(req, res, 200, { ok: true, jobs: daemon.listJobs() });
@@ -339,15 +390,37 @@ export function createForgeServer({
       if (req.method === "POST" && pathname === "/api/daemon/enqueue") {
         const body = await readJsonBody(req);
         const targetRepo = body.repoPath ? resolveRepoRoot(body.repoPath) : rootDefault;
+        const rawEngine = String(body.engine || "auto").trim();
+        let resolvedEngine = rawEngine;
+        let resolvedAgyModel = body.agyModel ? String(body.agyModel) : undefined;
+        let routedReason = "";
+        let routedMeta = null;
+        let fallbackEngines = Array.isArray(body.fallbackEngines) ? body.fallbackEngines : undefined;
+        if (!rawEngine || rawEngine === "auto") {
+          const guardCfg = loadGuardrailConfig(targetRepo);
+          const routed = routeForgeModelByComplexity({
+            goal: String(body.goal || ""),
+            preferZeroCost: body.preferZeroCost === true,
+            repoPrivacyPolicy: guardCfg.repoPrivacyPolicy || "eea_safe_free",
+            harnessesStatus: getRoutingHarnesses(),
+          });
+          resolvedEngine = routed.daemonRecommendedEngine;
+          resolvedAgyModel = routed.recommended.agyModel || undefined;
+          routedReason = routed.recommended.reasonPl;
+          routedMeta = routed.recommended;
+          if (!fallbackEngines) fallbackEngines = routed.fallbackChain;
+        }
         const resEnq = daemon.enqueue({
           goal: String(body.goal || ""),
-          engine: String(body.engine || "opencode"),
-          fallbackEngines: Array.isArray(body.fallbackEngines) ? body.fallbackEngines : undefined,
+          engine: resolvedEngine,
+          agyModel: resolvedAgyModel,
+          routedReason,
+          fallbackEngines,
           repoRoot: targetRepo,
           effort: String(body.effort || "medium"),
           timeoutMs: Number(body.timeoutMs) || 180_000,
         });
-        sendJson(req, res, resEnq.ok ? 202 : 400, resEnq);
+        sendJson(req, res, resEnq.ok ? 202 : 400, routedMeta ? { ...resEnq, routed: routedMeta } : resEnq);
         return;
       }
 
