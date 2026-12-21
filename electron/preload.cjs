@@ -38,6 +38,7 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   siteOsStart: (tunnel = false) => ipcRenderer.invoke("jarvis:site-os-start", { tunnel: Boolean(tunnel) }),
   ensureLocalForge: (url) => ipcRenderer.invoke("jarvis:forge-ensure-local", String(url || "http://127.0.0.1:3220")),
   stopLocalForge: () => ipcRenderer.invoke("jarvis:forge-stop-local"),
+  openForgeWindow: () => ipcRenderer.invoke("jarvis:forge-open-window"),
   ensureLocalLive: (url) => ipcRenderer.invoke("jarvis:live-ensure-local", String(url || "http://127.0.0.1:3230")),
   stopLocalLive: () => ipcRenderer.invoke("jarvis:live-stop-local"),
   localEnginesStatus: () => ipcRenderer.invoke("jarvis:local-engines-status"),

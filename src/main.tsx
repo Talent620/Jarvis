@@ -47,8 +47,11 @@ if (typeof globalThis.structuredClone !== "function") {
 // Domyślnie (bez hasha) renderujemy klasyczny <App/> — zero zmian w produkcyjnym przepływie.
 const App = lazyWithRetry(() => import("./App"));
 const NeuralInterface = lazyWithRetry(() => import("./components/jarvis-ui/NeuralInterface"));
-const isNeural = typeof location !== "undefined" && location.hash.replace(/^#\/?/, "") === "neural";
-window.addEventListener("hashchange", () => location.reload()); // przełączanie #neural ⇄ klasyczny
+const ForgeStandalone = lazyWithRetry(() => import("./components/ForgeWorkspace"));
+const cleanHash = typeof location !== "undefined" ? location.hash.replace(/^#\/?/, "") : "";
+const isNeural = cleanHash === "neural";
+const isForgeStandalone = /^forge(\b|\/|$)/i.test(cleanHash);
+window.addEventListener("hashchange", () => location.reload()); // przełączanie #neural / #forge ⇄ klasyczny
 
 installSecretsVault(); // szyfrowanie kluczy w spoczynku (no-op, gdy wyłączone)
 ensureOwnerDefaultAutonomy(); // pełna autonomia właściciela UNRESTRICTED + optymalne ustawienia zakładka po zakładce
@@ -144,7 +147,11 @@ installGlobalFaultShield({ onSoftNotice: softReport });
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <ErrorBoundary label="głównego interfejsu">
-      {isNeural ? (
+      {isForgeStandalone ? (
+        <Suspense fallback={<ScreenSkeleton name="Jarvis Forge 9.0 IDE" />}>
+          <ForgeStandalone standalone onClose={() => window.close()} />
+        </Suspense>
+      ) : isNeural ? (
         <Suspense fallback={<ScreenSkeleton name="Neural Interface" />}>
           <NeuralInterface />
         </Suspense>

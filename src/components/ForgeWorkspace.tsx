@@ -27,6 +27,7 @@ import WorkspaceLayout from "./workspace/WorkspaceLayout";
 import ZeroCostTelemetryRibbon from "./workspace/ZeroCostTelemetryRibbon";
 import DiffSyntaxView, { computeDiffStats } from "./forge/DiffSyntaxView";
 import MatrixRainHeader from "./forge/MatrixRainHeader";
+import { openForgeWindowOnPc } from "../lib/desktop";
 import { setDirty, usePersistentState } from "../lib/workspaceState";
 import {
   captureContextSnapshot,
@@ -45,24 +46,32 @@ import {
   type ShadowCapabilityRecord,
 } from "../lib/omni/omniClient";
 import {
+  applyForgeDaemonJob,
   cancelForgeRun,
   connectForge,
   decideAutopilotRun,
+  discardForgeDaemonJob,
+  enqueueForgeDaemonJob,
+  getForgeGuardrails,
   getForgeHarnessesStatus,
   getForgeMemory,
   getForgeProviders,
   getForgeRun,
+  listForgeDaemonJobs,
   listForgeRuns,
   loginForgeHarness,
   pauseForgeRun,
   resumeForgeRun,
   rollbackForgeRunClient,
   runForgeHarness,
+  saveForgeGuardrails,
   startAutopilotRun,
   subscribeForgeRun,
   type ForgeAccountInfo,
   type ForgeCliHarnessInfo,
   type ForgeCostPolicy,
+  type ForgeDaemonJob,
+  type ForgeGuardrailConfig,
   type ForgeHardwareProfile,
   type ForgeHarnessId,
   type ForgeHarnessMode,
@@ -70,6 +79,7 @@ import {
   type ForgeMemorySnapshot,
   type ForgeProviderStatus,
   type ForgeRunState,
+  type RepoPrivacyPolicy,
 } from "../lib/forgeClient";
 
 const PHASE_LABEL: Record<string, string> = {
@@ -136,7 +146,26 @@ const PROVIDER_STATUS_PL: Record<string, string> = {
   auth_error: "Błąd klucza (401/403)",
   billing_quarantine: "Brak kredytów (402)",
   blocked_by_policy: "Zablokowany (koszt)",
+  blocked_by_privacy: "Zablokowany (prywatność)",
+  retired: "Wycofany (07.2026)",
   cooldown: "Chwilowy limit (429)",
+};
+
+const PRIVACY_POLICY_PL: Record<RepoPrivacyPolicy, string> = {
+  eea_safe_free: "EOG Safe Free (domyślny)",
+  public_sandbox: "Public Sandbox (pełna darmowa pula)",
+  private_client_repo: "Private Client Repo (tylko lokalna Ollama)",
+};
+
+const DAEMON_STATUS_PL: Record<string, string> = {
+  QUEUED: "W kolejce",
+  RUNNING: "Pracuje w worktree…",
+  READY_TO_APPLY: "Gotowe do zastosowania",
+  NO_CHANGES: "Bez zmian",
+  QUARANTINED_SAFE: "Kwarantanna (wykryto błąd)",
+  APPLIED: "Zastosowane",
+  DISCARDED: "Odrzucone",
+  FAILED: "Błąd (zabezpieczono repo)",
 };
 
 interface EngineCardDef {
@@ -145,7 +174,9 @@ interface EngineCardDef {
   name: string;
   desc: string;
   cost: string;
+  proto: string;
   defaultMode: ForgeHarnessMode;
+  ultra?: boolean;
 }
 
 const ENGINE_CARDS: EngineCardDef[] = [
@@ -155,30 +186,45 @@ const ENGINE_CARDS: EngineCardDef[] = [
     name: "Free Autopilot (0.00 PLN)",
     desc: "4-rolny Autopilot: NVIDIA Qwen4-35B ×2, Nemotron-3.5, Cohere Command-A, worktree i testy.",
     cost: "0.00 PLN",
+    proto: "WORKTREE",
     defaultMode: "write",
   },
   {
     id: "antigravity",
     icon: "🛸",
     name: "Antigravity CLI (agy)",
-    desc: "Google AI Ultra — autonomiczny agent planowania, edycji i napraw w repozytorium.",
+    desc: "Google AI Ultra — Gemini 4 Neon / Hydrogen / Orchestrator (ACP + stream-json).",
     cost: "ULTRA",
+    proto: "ACP+JSONL",
     defaultMode: "read_only",
+    ultra: true,
+  },
+  {
+    id: "claude_ultra",
+    icon: "👑",
+    name: "Claude Opus 5.5 (Ultra)",
+    desc: "Natywny Claude Opus 5.5 / Sonnet 5.5 z Twojej sesji Google AI Ultra — działa od razu!",
+    cost: "ULTRA",
+    proto: "ACP+JSONL",
+    defaultMode: "read_only",
+    ultra: true,
   },
   {
     id: "codex",
     icon: "🧠",
     name: "OpenAI Codex CLI",
-    desc: "Subskrypcja ChatGPT — `codex exec` do kodowania oraz `codex review` do recenzji diffa.",
+    desc: "Subskrypcja ChatGPT — `codex exec --json` oraz `codex review` do recenzji diffa.",
     cost: "CHATGPT SUB",
+    proto: "JSONL",
     defaultMode: "read_only",
   },
   {
     id: "gemini_cli",
     icon: "♊",
     name: "Gemini CLI / Ultra Bridge",
-    desc: "Konto Google połączone — działa na GEMINI_API_KEY lub automatycznie przez Mostek `agy`.",
+    desc: "Gemini 3.8 Flash API (EOG) lub automatyczne delegowanie pełnego zadania przez `agy`.",
     cost: "0.00 PLN",
+    proto: "STREAM-JSON",
     defaultMode: "read_only",
   },
   {
@@ -187,22 +233,34 @@ const ENGINE_CARDS: EngineCardDef[] = [
     name: "OpenCode Free Agent",
     desc: "100% darmowy agent CLI na NVIDIA NIM (`qwen/qwen4-35b-a3b`), klucz tylko w RAM.",
     cost: "0.00 PLN",
+    proto: "ACP+JSON",
+    defaultMode: "read_only",
+  },
+  {
+    id: "qwen_code",
+    icon: "🐉",
+    name: "Qwen Code Free (0.00 PLN)",
+    desc: "Nowe CLI `@qwen-code/qwen-code` podpięte za darmo do puli NVIDIA NIM w RAM.",
+    cost: "0.00 PLN",
+    proto: "STREAM-JSON",
     defaultMode: "read_only",
   },
   {
     id: "claude_code",
     icon: "🟣",
-    name: "Claude Code (claude)",
-    desc: "Anthropic Claude Code CLI — status sesji i przycisk 1-klik logowania OAuth w Chrome.",
+    name: "Claude Code (OAuth)",
+    desc: "Bezpośrednie CLI Anthropic — status sesji i 1-klik logowanie OAuth w Google Chrome.",
     cost: "CLAUDE OAUTH",
+    proto: "STREAM-JSON",
     defaultMode: "read_only",
   },
   {
     id: "arena",
     icon: "⚔️",
     name: "Arena Multi-Agent",
-    desc: "Równoległe porównanie do 3 gotowych silników (`agy` + `codex` + `opencode`) na jednym zadaniu.",
+    desc: "Równoległe porównanie do 3 gotowych silników na jednym zadaniu w trybie read-only.",
     cost: "PORÓWNANIE",
+    proto: "PARALLEL",
     defaultMode: "read_only",
   },
 ];
@@ -287,7 +345,7 @@ function formatOpportunityPreviewDiff(opp: OpportunityCardRecord): string {
   ].join("\n");
 }
 
-export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
+export default function ForgeWorkspace({ onClose, standalone = false }: { onClose: () => void; standalone?: boolean }) {
   const [centerTab, setCenterTab] = usePersistentState<"diff" | "plan" | "memory">("forge", "tab", "diff");
   const [evolutionTab, setEvolutionTab] = usePersistentState<"backlog" | "shadow" | "opportunity">(
     "forge",
@@ -298,14 +356,21 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
   const [rainPaused, setRainPaused] = usePersistentState<boolean>("forge", "rainPaused", false);
   const [selectedEngine, setSelectedEngine] = usePersistentState<ForgeHarnessId>("forge", "engine", "forge_free_mesh");
   const [engineMode, setEngineMode] = useState<ForgeHarnessMode>("write");
+  const [agyModel, setAgyModel] = useState<string>("gemini-4-neon-high");
   const [focusSection, setFocusSection] = useState<"all" | "foundry" | "inspector" | "evolution">("all");
   const [showAccounts, setShowAccounts] = useState<boolean>(true);
+  const [showGuardrails, setShowGuardrails] = useState<boolean>(false);
   const [harnesses, setHarnesses] = useState<ForgeCliHarnessInfo[]>([]);
   const [accounts, setAccounts] = useState<ForgeAccountInfo[]>([]);
   const [checkingAccounts, setCheckingAccounts] = useState<boolean>(false);
   const [harnessResult, setHarnessResult] = useState<ForgeHarnessRunResponse | null>(null);
   const [harnessRunning, setHarnessRunning] = useState<boolean>(false);
   const [loggingInId, setLoggingInId] = useState<string>("");
+  const [guardrails, setGuardrails] = useState<ForgeGuardrailConfig | null>(null);
+  const [customGuardText, setCustomGuardText] = useState<string>("");
+  const [savingGuards, setSavingGuards] = useState<boolean>(false);
+  const [daemonJobs, setDaemonJobs] = useState<ForgeDaemonJob[]>([]);
+  const [enqueuingBg, setEnqueuingBg] = useState<boolean>(false);
   const [connected, setConnected] = useState(false);
   const [connError, setConnError] = useState("");
   const [repoPath, setRepoPath] = usePersistentState("forge", "repoPath", "");
@@ -432,11 +497,13 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
       const resolvedRepo = (targetRepo ?? repoPath) || sess.defaultRepoRoot;
       if (!repoPath && resolvedRepo) setRepoPath(resolvedRepo);
 
-      const [provRes, runsRes, memRes, hRes] = await Promise.all([
+      const [provRes, runsRes, memRes, hRes, gRes, dRes] = await Promise.all([
         getForgeProviders(policy, resolvedRepo),
         listForgeRuns(resolvedRepo),
         getForgeMemory(resolvedRepo),
         getForgeHarnessesStatus(resolvedRepo).catch(() => null),
+        getForgeGuardrails(resolvedRepo).catch(() => null),
+        listForgeDaemonJobs().catch(() => null),
       ]);
       setHardware(provRes.hardware);
       setProviders(provRes.providers);
@@ -445,6 +512,13 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
       if (hRes && hRes.ok) {
         setHarnesses(hRes.harnesses || []);
         setAccounts(hRes.accounts || []);
+      }
+      if (gRes && gRes.ok && gRes.config) {
+        setGuardrails(gRes.config);
+        setCustomGuardText(gRes.config.customPromptText || "");
+      }
+      if (dRes && dRes.ok) {
+        setDaemonJobs(dRes.jobs || []);
       }
       setActiveRun((cur) => {
         if (cur) {
@@ -494,6 +568,105 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
   const readyCount = providers.filter((p) => p.status === "ready").length;
   const harnessesReadyCount = harnesses.filter((h) => h.status === "ready").length;
   const accountsConnectedCount = accounts.filter((a) => a.connected).length;
+  const activeGuardRulesCount = guardrails ? guardrails.rules.filter((r) => r.enabled).length : 5;
+  const daemonReadyCount = daemonJobs.filter((j) => j.status === "READY_TO_APPLY").length;
+  const daemonRunningCount = daemonJobs.filter((j) => j.status === "RUNNING" || j.status === "QUEUED").length;
+  const cfProvider = providers.find((p) => p.id === "cloudflare");
+  const nvProvider = providers.find((p) => p.id === "nvidia");
+
+  useEffect(() => {
+    if (!connected || daemonRunningCount === 0) return;
+    const t = setInterval(() => {
+      void listForgeDaemonJobs()
+        .then((r) => { if (r && r.ok) setDaemonJobs(r.jobs || []); })
+        .catch(() => {});
+    }, 3000);
+    return () => clearInterval(t);
+  }, [connected, daemonRunningCount]);
+
+  const handleSaveGuardrails = async (patch: {
+    enabledRuleIds?: string[];
+    customPromptText?: string;
+    repoPrivacyPolicy?: RepoPrivacyPolicy;
+  }) => {
+    setSavingGuards(true);
+    try {
+      const res = await saveForgeGuardrails({ repoPath: repoPath || undefined, ...patch });
+      if (res.ok && res.config) {
+        setGuardrails(res.config);
+        setCustomGuardText(res.config.customPromptText || "");
+        setNotice("Zapisano Stałe Prompty Ochronne i politykę prywatności.");
+        void getForgeProviders(costPolicy, repoPath || undefined)
+          .then((p) => setProviders(p.providers))
+          .catch(() => {});
+      }
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "Nie udało się zapisać reguł ochronnych.");
+    } finally {
+      setSavingGuards(false);
+    }
+  };
+
+  const handleEnqueueBackground = async () => {
+    const g = goal.trim();
+    if (!g || enqueuingBg) return;
+    setEnqueuingBg(true);
+    setNotice("");
+    try {
+      const eng = selectedEngine === "forge_free_mesh" || selectedEngine === "arena" ? "opencode" : selectedEngine;
+      const res = await enqueueForgeDaemonJob({
+        goal: g,
+        engine: eng,
+        repoPath: repoPath.trim() || undefined,
+      });
+      if (res.ok && res.job) {
+        setDaemonJobs((prev) => [res.job!, ...prev]);
+        setGoal("");
+        setNotice(`Dodano zadanie w tle (${eng}) w izolowanym Git worktree — główne repo jest w 100% bezpieczne.`);
+      } else {
+        setNotice(res.error || "Nie udało się dodać zadania do kolejki tła.");
+      }
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "Błąd kolejki tła.");
+    } finally {
+      setEnqueuingBg(false);
+    }
+  };
+
+  const handleDaemonApply = async (jobId: string) => {
+    try {
+      const res = await applyForgeDaemonJob(jobId);
+      if (res.ok) {
+        setNotice(`Zastosowano zmiany z worktree (${res.appliedCount || 0} plik(ów)).`);
+      } else {
+        setNotice(res.error || "Nie udało się zastosować zmian.");
+      }
+      const list = await listForgeDaemonJobs().catch(() => null);
+      if (list && list.ok) setDaemonJobs(list.jobs || []);
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "Błąd stosowania łatki.");
+    }
+  };
+
+  const handleDaemonDiscard = async (jobId: string) => {
+    try {
+      await discardForgeDaemonJob(jobId);
+      setNotice("Odrzucono zadanie — izolowane worktree zostało posprzątane.");
+      const list = await listForgeDaemonJobs().catch(() => null);
+      if (list && list.ok) setDaemonJobs(list.jobs || []);
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "Błąd odrzucania zadania.");
+    }
+  };
+
+  const handleOpenStandaloneWindow = async () => {
+    const res = await openForgeWindowOnPc();
+    if (res.ok) {
+      setNotice(res.reused ? "Przywrócono osobne okno Jarvis Forge IDE." : "Otwarto Jarvis Forge 9.0 w osobnym oknie IDE.");
+    } else {
+      setNotice(res.error || "Nie udało się otworzyć osobnego okna.");
+    }
+  };
 
   const handleVerifyAccounts = async () => {
     setCheckingAccounts(true);
@@ -546,6 +719,8 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
           repoPath: repoPath.trim() || undefined,
           mode: selectedEngine === "arena" ? "read_only" : engineMode,
           effort: "medium",
+          agyModel: selectedEngine === "antigravity" || selectedEngine === "claude_ultra" ? agyModel : undefined,
+          isolateInWorktree: true,
         });
         setHarnessResult(res);
         if (res.gitDiff && res.gitDiff.trim()) {
@@ -1092,17 +1267,11 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
     </div>
   );
 
-  return (
-    <Modal
-      ariaLabel="Jarvis Autopilot — autonomiczny wykonawca zadań programistycznych"
-      className={`panel-xl ows-hosted forge-panel${matrixTheme ? " is-matrix-foundry" : ""}`}
-      dirty={Boolean(goal.trim() || fixInput.trim())}
-      onClose={onClose}
-    >
+  const workspaceBody = (
       <WorkspaceLayout
         moduleId="forge"
         title="Jarvis Forge IDE"
-        subtitle={activeRun ? `${PHASE_LABEL[activeRun.status] || activeRun.status} · ${activeRun.progressPct}%` : (matrixTheme ? "Matrix Cyber-Foundry · 0.00 PLN" : "Obsidian Tactical Studio · 0.00 PLN")}
+        subtitle={activeRun ? `${PHASE_LABEL[activeRun.status] || activeRun.status} · ${activeRun.progressPct}%` : (matrixTheme ? "Matrix Cyber-Foundry 9.0 · 0.00 PLN" : "Obsidian Tactical Studio · 0.00 PLN")}
         breadcrumbs={["JARVIS", "Pulpit & Forge", "Jarvis Forge"]}
         saveStatus={goal.trim() || fixInput.trim() ? "dirty" : "saved"}
         leftLabel="Pliki i Historia"
@@ -1121,15 +1290,47 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
             matrixTheme={matrixTheme}
             rainPaused={rainPaused}
             harnessesReady={harnessesReadyCount}
-            harnessesTotal={harnesses.length || 5}
+            harnessesTotal={harnesses.length || 7}
             accountsConnected={accountsConnectedCount}
-            accountsTotal={accounts.length || 8}
+            accountsTotal={accounts.length || 10}
             freeProvidersReady={readyCount}
             checkingAccounts={checkingAccounts}
+            standalone={standalone}
             onToggleMatrixTheme={() => setMatrixTheme(!matrixTheme)}
             onToggleRainPaused={() => setRainPaused(!rainPaused)}
             onVerifyAccounts={() => void handleVerifyAccounts()}
+            onOpenStandaloneWindow={() => void handleOpenStandaloneWindow()}
           />
+
+          {/* Pasek Żywych Statusów Systemowych Forge 9.0 */}
+          <div className="fmf-status-strip" data-testid="forge-live-status-strip">
+            <div className="fmf-status-tile">
+              <span className="fmf-status-label">Serwer & Prywatność</span>
+              <span className="fmf-status-value">
+                {connected ? "🟢 :3220 Online" : "🟡 Tryb Lokalny"} · {PRIVACY_POLICY_PL[guardrails?.repoPrivacyPolicy || "eea_safe_free"]}
+              </span>
+            </div>
+            <div className="fmf-status-tile">
+              <span className="fmf-status-label">Limity Darmowych API</span>
+              <span className="fmf-status-value ots-tabular">
+                NIM ×{nvProvider?.keyPoolSize || 0}
+                {nvProvider?.rateLimit?.remainingRequests ? ` · req:${nvProvider.rateLimit.remainingRequests}` : ""}
+                {cfProvider?.cloudflareNeurons ? ` · CF ${cfProvider.cloudflareNeurons.used}/${cfProvider.cloudflareNeurons.limit}` : " · 0.00 PLN"}
+              </span>
+            </div>
+            <div className="fmf-status-tile">
+              <span className="fmf-status-label">Demon Pracy w Tle (Worktree)</span>
+              <span className="fmf-status-value ots-tabular">
+                {daemonRunningCount} pracuje · {daemonReadyCount} gotowe do zastosowania
+              </span>
+            </div>
+            <div className="fmf-status-tile">
+              <span className="fmf-status-label">Stałe Prompty Ochronne</span>
+              <span className="fmf-status-value ots-tabular">
+                🛡 {activeGuardRulesCount}/{guardrails?.rules.length || 5} reguł aktywnych
+              </span>
+            </div>
+          </div>
 
           {/* Stały Pasek Pulsu Systemu + Przełącznik Trybu Skupienia */}
           <div className="fmf-focus-bar">
@@ -1147,10 +1348,77 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
                 Centrum Ewolucji
               </button>
             </div>
-            <button type="button" className="fmf-btn" onClick={() => setShowAccounts((v) => !v)} data-testid="forge-toggle-accounts-btn">
-              {showAccounts ? "Ukryj konta" : `Pokaż konta (${accountsConnectedCount}/${accounts.length || 8})`}
-            </button>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <button type="button" className="fmf-btn" onClick={() => setShowGuardrails((v) => !v)} data-testid="forge-toggle-guardrails-btn">
+                {showGuardrails ? "Ukryj prompty ochronne" : `🛡 Prompty ochronne (${activeGuardRulesCount})`}
+              </button>
+              <button type="button" className="fmf-btn" onClick={() => setShowAccounts((v) => !v)} data-testid="forge-toggle-accounts-btn">
+                {showAccounts ? "Ukryj konta" : `Pokaż konta (${accountsConnectedCount}/${accounts.length || 10})`}
+              </button>
+            </div>
           </div>
+
+          {/* Panel Stałych Promptów Ochronnych dla Darmowych Modeli */}
+          {showGuardrails && (
+            <section className="fmf-section-card" aria-label="Stałe Prompty Ochronne" data-testid="forge-guardrails-panel">
+              <div className="fmf-section-head">
+                <div>
+                  <div className="fmf-section-kicker">OCHRONA REPOZYTORIUM · WSTRZYKIWANE DO KAŻDEGO SILNIKA</div>
+                  <div className="fmf-section-title">Stałe Prompty Ochronne i Polityka Prywatności</div>
+                </div>
+                <select
+                  aria-label="Polityka prywatności repozytorium"
+                  value={guardrails?.repoPrivacyPolicy || "eea_safe_free"}
+                  onChange={(e) => void handleSaveGuardrails({ repoPrivacyPolicy: e.target.value as RepoPrivacyPolicy })}
+                  style={{ height: 32, fontSize: 12, padding: "0 10px", borderRadius: 7 }}
+                >
+                  <option value="eea_safe_free">EOG Safe Free (domyślny — zalecany w PL)</option>
+                  <option value="public_sandbox">Public Sandbox (pełna darmowa pula)</option>
+                  <option value="private_client_repo">Private Client Repo (tylko lokalna Ollama)</option>
+                </select>
+              </div>
+              <div className="fmf-guardrail-list">
+                {(guardrails?.rules || []).map((rule) => (
+                  <label key={rule.id} className="fmf-guardrail-item">
+                    <input
+                      type="checkbox"
+                      checked={rule.enabled}
+                      disabled={savingGuards}
+                      onChange={() => {
+                        const nextEnabled = (guardrails?.rules || [])
+                          .filter((r) => (r.id === rule.id ? !r.enabled : r.enabled))
+                          .map((r) => r.id);
+                        void handleSaveGuardrails({ enabledRuleIds: nextEnabled });
+                      }}
+                    />
+                    <div>
+                      <div style={{ fontSize: 12.5, fontWeight: 700 }}>{rule.label}</div>
+                      <div className="fmf-account-sub">{rule.description}</div>
+                    </div>
+                  </label>
+                ))}
+              </div>
+              <div style={{ display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
+                <textarea
+                  className="ta forge-goal-ta"
+                  style={{ flex: "1 1 320px", minHeight: 48 }}
+                  aria-label="Własna stała instrukcja projektowa"
+                  value={customGuardText}
+                  onChange={(e) => setCustomGuardText(e.target.value)}
+                  placeholder="Własna stała instrukcja doklejana do każdego darmowego modelu (np. zawsze używaj TypeScript strict)…"
+                />
+                <button
+                  type="button"
+                  className="fmf-btn fmf-btn-primary"
+                  disabled={savingGuards || !connected}
+                  onClick={() => void handleSaveGuardrails({ customPromptText: customGuardText })}
+                  data-testid="forge-save-guardrails-btn"
+                >
+                  {savingGuards ? "Zapisuję…" : "Zapisz reguły"}
+                </button>
+              </div>
+            </section>
+          )}
 
           <ZeroCostTelemetryRibbon compact />
 
@@ -1228,7 +1496,7 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
               <div className="fmf-section-head">
                 <div>
                   <div className="fmf-section-kicker">KROK 1 · WYBIERZ SILNIK KODOWANIA</div>
-                  <div className="fmf-section-title">7 zintegrowanych trybów (darmowe i CLI)</div>
+                  <div className="fmf-section-title">9 zintegrowanych trybów (darmowe, Ultra i CLI)</div>
                 </div>
                 <span className="fmf-badge is-cyan">
                   AKTYWNY: {ENGINE_CARDS.find((c) => c.id === selectedEngine)?.name || selectedEngine}
@@ -1253,15 +1521,18 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
                     <button
                       key={card.id}
                       type="button"
-                      className={`fmf-engine-card${selectedEngine === card.id ? " is-selected" : ""}`}
+                      className={`fmf-engine-card${card.ultra ? " is-ultra" : ""}${selectedEngine === card.id ? " is-selected" : ""}`}
                       onClick={() => {
                         setSelectedEngine(card.id);
                         setEngineMode(card.defaultMode);
+                        if (card.id === "claude_ultra") setAgyModel("claude-opus-5-5-high");
+                        if (card.id === "antigravity" && agyModel.indexOf("claude-") === 0) setAgyModel("gemini-4-neon-high");
                       }}
                       data-testid={`forge-engine-${card.id}`}
                     >
                       <div className="fmf-engine-top">
                         <span className="fmf-engine-name">{card.icon} {card.name}</span>
+                        <span className="fmf-proto-tag">{card.proto}</span>
                       </div>
                       <span className="fmf-engine-desc">{card.desc}</span>
                       <div className="fmf-engine-meta">
@@ -1283,6 +1554,20 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
                   KROK 2 · OPISZ ZADANIE ({ENGINE_CARDS.find((c) => c.id === selectedEngine)?.name || selectedEngine})
                 </label>
                 <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  {(selectedEngine === "antigravity" || selectedEngine === "claude_ultra") && (
+                    <select
+                      aria-label="Wybierz model Google AI Ultra"
+                      value={agyModel}
+                      onChange={(e) => setAgyModel(e.target.value)}
+                      style={{ height: 30, fontSize: 12, padding: "0 8px", borderRadius: 7 }}
+                    >
+                      <option value="gemini-4-neon-high">Gemini 4 Neon (High)</option>
+                      <option value="gemini-4-hydrogen-high">Gemini 4 Hydrogen (High)</option>
+                      <option value="gemini-pro-orchestrator-neon">Orchestrator (Neon)</option>
+                      <option value="claude-opus-5-5-high">Claude Opus 5.5 (High)</option>
+                      <option value="claude-sonnet-5-5-high">Claude Sonnet 5.5 (High)</option>
+                    </select>
+                  )}
                   {selectedEngine !== "forge_free_mesh" && selectedEngine !== "arena" && (
                     <select
                       aria-label="Tryb wykonania silnika CLI"
@@ -1292,7 +1577,7 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
                     >
                       <option value="read_only">Tylko odczyt / Analiza</option>
                       <option value="plan">Plan architektury</option>
-                      <option value="write">Edycja kodu w repozytorium</option>
+                      <option value="write">Edycja kodu (bezpieczne worktree)</option>
                       {selectedEngine === "codex" && <option value="review">Codex Code Review</option>}
                     </select>
                   )}
@@ -1329,6 +1614,17 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
                       : selectedEngine === "arena"
                         ? "Uruchom Arenę"
                         : `Uruchom ${ENGINE_CARDS.find((c) => c.id === selectedEngine)?.name.split(" ")[0] || "Silnik"}`}
+                </button>
+                <button
+                  type="button"
+                  className="fmf-btn"
+                  style={{ minHeight: 46, padding: "10px 14px" }}
+                  disabled={!connected || enqueuingBg || !goal.trim()}
+                  onClick={() => void handleEnqueueBackground()}
+                  data-testid="forge-enqueue-bg-btn"
+                  title="Uruchamia zadanie w tle w izolowanym katalogu git worktree z automatycznym przełączaniem silników przy błędzie"
+                >
+                  {enqueuingBg ? "Dodaję…" : "🔄 Wyślij do pracy w tle (Worktree)"}
                 </button>
               </div>
               <div className="fmf-presets-row" style={{ marginTop: 10 }}>
@@ -1398,6 +1694,89 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
               {harnessResult.gitStatus && (
                 <div className="fmf-account-sub">
                   Zmienione pliki Git: <code>{harnessResult.gitStatus}</code> (diff wklejono do Strefy B).
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* Panel Demona Pracy w Tle (Izolowane Git Worktree) */}
+          {(focusSection === "all" || focusSection === "foundry") && (
+            <section className="fmf-section-card" aria-label="Kolejka Pracy w Tle" data-testid="forge-daemon-panel">
+              <div className="fmf-section-head">
+                <div>
+                  <div className="fmf-section-kicker">DEMON TŁA · IZOLOWANE GIT WORKTREE + AUTO-FAILOVER</div>
+                  <div className="fmf-section-title">Kolejka zadań w tle ({daemonJobs.length})</div>
+                </div>
+                <span className={`fmf-badge ${daemonReadyCount > 0 ? "is-ok" : "is-cyan"}`}>
+                  {daemonRunningCount} PRACUJE · {daemonReadyCount} GOTOWE
+                </span>
+              </div>
+              {daemonJobs.length === 0 ? (
+                <div className="fmf-account-sub">
+                  Brak zadań w tle. Kliknij <strong>„Wyślij do pracy w tle (Worktree)”</strong> — darmowe modele popracują w bezpiecznej kopii repozytorium ze Stałymi Promptami Ochronnymi i automatycznym przełączaniem przy błędach.
+                </div>
+              ) : (
+                <div className="fmf-daemon-list">
+                  {daemonJobs.slice(0, 6).map((job) => {
+                    const bCls = job.status === "READY_TO_APPLY" || job.status === "APPLIED"
+                      ? "fmf-badge is-ok"
+                      : job.status === "QUARANTINED_SAFE" || job.status === "FAILED"
+                        ? "fmf-badge is-danger"
+                        : "fmf-badge is-warn";
+                    return (
+                      <div key={job.id} className="fmf-daemon-card">
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                          <strong style={{ fontSize: 13 }}>{job.goal}</strong>
+                          <span className={bCls}>{DAEMON_STATUS_PL[job.status] || job.status}</span>
+                        </div>
+                        <div className="fmf-account-sub">
+                          Silnik: <code>{job.activeEngine || job.requestedEngine}</code>
+                          {job.failoverUsed ? " · ⇄ użyto auto-failover" : ""}
+                          {job.changedFiles.length > 0 ? ` · plików: ${job.changedFiles.length}` : ""}
+                        </div>
+                        {job.error && (
+                          <div style={{ fontSize: 12, color: "#fca5a5" }}>⚠ {job.error}</div>
+                        )}
+                        {job.events.length > 0 && (
+                          <pre className="fmf-event-log">
+                            {job.events.slice(-4).map((ev) => `${ev.at.slice(11, 19)} [${ev.kind}] ${ev.summary}`).join("\n")}
+                          </pre>
+                        )}
+                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                          {job.diff && (
+                            <button
+                              type="button"
+                              className="fmf-btn"
+                              style={{ minHeight: 30, padding: "4px 10px", fontSize: 11.5 }}
+                              onClick={() => setDiffOverride({ label: `Worktree ${job.id}`, content: job.diff, patchMode: "READY_TO_APPLY" })}
+                            >
+                              Podgląd Diff
+                            </button>
+                          )}
+                          {job.status === "READY_TO_APPLY" && (
+                            <button
+                              type="button"
+                              className="fmf-btn fmf-btn-primary"
+                              style={{ minHeight: 30, padding: "4px 10px", fontSize: 11.5 }}
+                              onClick={() => void handleDaemonApply(job.id)}
+                            >
+                              ✅ Zastosuj do repozytorium
+                            </button>
+                          )}
+                          {(job.status === "READY_TO_APPLY" || job.status === "QUARANTINED_SAFE") && (
+                            <button
+                              type="button"
+                              className="fmf-btn"
+                              style={{ minHeight: 30, padding: "4px 10px", fontSize: 11.5 }}
+                              onClick={() => void handleDaemonDiscard(job.id)}
+                            >
+                              🗑 Odrzuć
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </section>
@@ -1972,6 +2351,27 @@ export default function ForgeWorkspace({ onClose }: { onClose: () => void }) {
           )}
         </div>
       </WorkspaceLayout>
+  );
+
+  if (standalone) {
+    return (
+      <div
+        className={`forge-panel is-standalone-ide${matrixTheme ? " is-matrix-foundry" : ""}`}
+        aria-label="Jarvis Forge 9.0 — osobne okno IDE"
+      >
+        {workspaceBody}
+      </div>
+    );
+  }
+
+  return (
+    <Modal
+      ariaLabel="Jarvis Autopilot — autonomiczny wykonawca zadań programistycznych"
+      className={`panel-xl ows-hosted forge-panel${matrixTheme ? " is-matrix-foundry" : ""}`}
+      dirty={Boolean(goal.trim() || fixInput.trim())}
+      onClose={onClose}
+    >
+      {workspaceBody}
     </Modal>
   );
 }

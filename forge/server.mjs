@@ -25,6 +25,8 @@ import {
   launchInteractiveHarnessLogin,
   runCliHarness,
 } from "./cli-harnesses.mjs";
+import { loadGuardrailConfig, saveGuardrailConfig } from "./guardrail-prompts.mjs";
+import { createBackgroundForgeDaemon } from "./background-daemon.mjs";
 import { verifyModalPromoStatus } from "./budget.mjs";
 import { createForgeStore, executeCompetitiveForgeRun, executeForgeRun, rollbackForgeRun } from "./engine.mjs";
 import {
@@ -166,6 +168,10 @@ export function createForgeServer({
     runtimeKeys: serverRuntimeKeys,
     memory: createExperienceMemory(rootDefault),
   });
+  const daemon = createBackgroundForgeDaemon({
+    defaultRepoRoot: rootDefault,
+    getRuntimeKeys: () => serverRuntimeKeys,
+  });
   const activeRuns = new Map(); // runId -> { controller, pauseRequested, repoRoot }
   const sseClients = new Set(); // { res, runId, keepAlive }
 
@@ -290,13 +296,66 @@ export function createForgeServer({
         const body = await readJsonBody(req);
         const costPolicy = String(body.costPolicy || "zero_cost");
         const targetRepo = body.repoPath ? resolveRepoRoot(body.repoPath) : rootDefault;
+        const guardCfg = loadGuardrailConfig(targetRepo);
         const providers = await pool.getProviderMatrix({
           costPolicy,
+          repoPrivacyPolicy: String(body.repoPrivacyPolicy || guardCfg.repoPrivacyPolicy || "eea_safe_free"),
+          privacyAllowlist: Array.isArray(body.privacyAllowlist) ? body.privacyAllowlist : guardCfg.privacyAllowlist,
           overrideKeys: body.providerKeys || {},
           probeLocal: body.probe !== false,
           memoryOverride: createExperienceMemory(targetRepo),
         });
-        sendJson(req, res, 200, { ok: true, hardware: pool.hardware, costPolicy, providers });
+        sendJson(req, res, 200, { ok: true, hardware: pool.hardware, costPolicy, repoPrivacyPolicy: guardCfg.repoPrivacyPolicy, providers });
+        return;
+      }
+
+      // --- GUARDRAIL PROMPTS & REPO PRIVACY POLICY ---
+      if (req.method === "GET" && pathname === "/api/guardrails") {
+        const targetRepo = urlObj.searchParams.get("path") ? resolveRepoRoot(urlObj.searchParams.get("path")) : rootDefault;
+        sendJson(req, res, 200, { ok: true, repoRoot: targetRepo, config: loadGuardrailConfig(targetRepo) });
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/guardrails") {
+        const body = await readJsonBody(req);
+        const targetRepo = body.repoPath ? resolveRepoRoot(body.repoPath) : rootDefault;
+        const saved = saveGuardrailConfig(targetRepo, {
+          rules: body.rules,
+          enabledRuleIds: body.enabledRuleIds,
+          customPromptText: body.customPromptText,
+          repoPrivacyPolicy: body.repoPrivacyPolicy,
+          privacyAllowlist: body.privacyAllowlist,
+        });
+        sendJson(req, res, 200, { ok: true, repoRoot: targetRepo, config: saved });
+        return;
+      }
+
+      // --- BACKGROUND WORKTREE DAEMON ---
+      if (req.method === "GET" && pathname === "/api/daemon/jobs") {
+        sendJson(req, res, 200, { ok: true, jobs: daemon.listJobs() });
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/daemon/enqueue") {
+        const body = await readJsonBody(req);
+        const targetRepo = body.repoPath ? resolveRepoRoot(body.repoPath) : rootDefault;
+        const resEnq = daemon.enqueue({
+          goal: String(body.goal || ""),
+          engine: String(body.engine || "opencode"),
+          fallbackEngines: Array.isArray(body.fallbackEngines) ? body.fallbackEngines : undefined,
+          repoRoot: targetRepo,
+          effort: String(body.effort || "medium"),
+          timeoutMs: Number(body.timeoutMs) || 180_000,
+        });
+        sendJson(req, res, resEnq.ok ? 202 : 400, resEnq);
+        return;
+      }
+
+      const daemonActionMatch = pathname.match(/^\/api\/daemon\/jobs\/([A-Za-z0-9._-]+)\/(apply|discard)$/);
+      if (daemonActionMatch && req.method === "POST") {
+        const [, jobId, action] = daemonActionMatch;
+        const resAct = action === "apply" ? daemon.applyJob(jobId) : daemon.discardJob(jobId);
+        sendJson(req, res, resAct.ok ? 200 : 400, resAct);
         return;
       }
 
@@ -340,6 +399,8 @@ export function createForgeServer({
           mode: String(body.mode || "read_only"),
           effort: String(body.effort || "medium"),
           sandbox: body.sandbox ? String(body.sandbox) : undefined,
+          agyModel: body.agyModel ? String(body.agyModel) : undefined,
+          isolateInWorktree: body.isolateInWorktree !== false,
           runtimeKeys: mergedKeys,
           timeoutMs: Number(body.timeoutMs) || 120_000,
         });
@@ -865,6 +926,7 @@ export function createForgeServer({
 
   async function close() {
     for (const active of activeRuns.values()) active.controller.abort();
+    daemon.shutdown?.();
     pool.close?.();
     for (const c of [...sseClients]) {
       clearInterval(c.keepAlive);

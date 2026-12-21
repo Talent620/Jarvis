@@ -413,6 +413,57 @@ function resolveAppIcon() {
 }
 
 let appTray = null;
+let forgeWindow = null;
+
+function openForgeWindow() {
+  if (forgeWindow && !forgeWindow.isDestroyed()) {
+    if (forgeWindow.isMinimized()) forgeWindow.restore();
+    forgeWindow.show();
+    forgeWindow.focus();
+    return { ok: true, reused: true };
+  }
+  const icon = resolveAppIcon();
+  forgeWindow = new BrowserWindow({
+    width: 1560,
+    height: 960,
+    minWidth: 960,
+    minHeight: 640,
+    backgroundColor: "#030806",
+    autoHideMenuBar: true,
+    ...(icon ? { icon } : {}),
+    title: "JARVIS FORGE 9.0 · Matrix Cyber-Foundry IDE",
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      preload: path.join(__dirname, "preload.cjs"),
+    },
+  });
+  const distDir = path.resolve(__dirname, "../dist");
+  const allowForgeNav = (e, rawUrl) => {
+    try {
+      if (typeof rawUrl !== "string" || !rawUrl.startsWith("file://")) { e.preventDefault(); return; }
+      const clean = rawUrl.split("#")[0].split("?")[0];
+      const target = path.resolve(fileURLToPath(clean));
+      const rel = path.relative(distDir, target);
+      if (rel !== "" && (rel.startsWith("..") || path.isAbsolute(rel))) e.preventDefault();
+    } catch {
+      e.preventDefault();
+    }
+  };
+  forgeWindow.webContents.on("will-navigate", allowForgeNav);
+  forgeWindow.webContents.on("will-redirect", allowForgeNav);
+  forgeWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/.test(url)) shell.openExternal(url);
+    return { action: "deny" };
+  });
+  forgeWindow.on("closed", () => {
+    forgeWindow = null;
+  });
+  forgeWindow.loadFile(path.join(__dirname, "../dist/index.html"), { hash: "forge" });
+  return { ok: true, reused: false };
+}
+
 function ensureTray() {
   if (appTray) return;
   try {
@@ -423,6 +474,7 @@ function ensureTray() {
     appTray.setContextMenu(
       Menu.buildFromTemplate([
         { label: "Pokaż JARVIS (Ctrl+Alt+J)", click: () => summonWindow() },
+        { label: "⚒ Otwórz Jarvis Forge IDE (osobne okno)", click: () => openForgeWindow() },
         {
           label: "Tryb głosowy (Ctrl+Alt+V)",
           click: () => {
@@ -779,11 +831,13 @@ async function googleAccess() {
 const appDistDir = path.resolve(__dirname, "../dist");
 const isTrustedIpc = (event) => {
   try {
-    if (!mainWindow || mainWindow.isDestroyed()) return false;
-    if (event?.sender !== mainWindow.webContents) return false;
-    if (event?.senderFrame && event.senderFrame !== mainWindow.webContents.mainFrame) return false;
-    const url = event?.senderFrame?.url || event?.sender?.getURL?.() || "";
-    if (!url.startsWith("file://")) return false;
+    const trustedWindows = [mainWindow, forgeWindow].filter((w) => w && !w.isDestroyed());
+    const matched = trustedWindows.find((w) => event?.sender === w.webContents);
+    if (!matched) return false;
+    if (event?.senderFrame && event.senderFrame !== matched.webContents.mainFrame) return false;
+    const rawUrl = event?.senderFrame?.url || event?.sender?.getURL?.() || "";
+    if (!rawUrl.startsWith("file://")) return false;
+    const url = rawUrl.split("#")[0].split("?")[0];
     const target = path.resolve(fileURLToPath(url));
     const rel = path.relative(appDistDir, target);
     return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
@@ -965,6 +1019,10 @@ function registerDesktopControl() {
   ipcMain.handle("jarvis:forge-stop-local", async (event) => {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
     return localForge().stop();
+  });
+  ipcMain.handle("jarvis:forge-open-window", async (event) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    return openForgeWindow();
   });
   ipcMain.handle("jarvis:live-ensure-local", async (event, url) => {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };

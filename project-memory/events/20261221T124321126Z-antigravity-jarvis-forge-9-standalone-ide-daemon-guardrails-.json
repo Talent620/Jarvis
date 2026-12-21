@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-21T12:43:21.126Z",
+  "taskId": "jarvis-forge-9-standalone-ide-daemon-guardrails-stream-json",
+  "agent": "antigravity",
+  "branch": "feat/jarvis-sovereign-nexus-v5",
+  "startCommit": "90da9e3",
+  "endCommit": "UNCOMMITTED",
+  "summary": "JARVIS Forge 9.0: osobne okno IDE (#forge, jarvis:forge-open-window, Tray), 9 silników (w tym Claude Opus 5.5/Sonnet 5.5 Ultra i Qwen Code Free 0.30.9 + gh 2.108.0), natywne strumieniowanie stream-json/--json, Demon Tła git worktree z auto-failoverem, 5 Stałych Promptów Ochronnych, wycofanie GitHub Models, Gemini 3.8 Flash (EOG), nagłówki x-ratelimit-* i polityka private_client_repo.",
+  "changedFiles": [
+    "android/capacitor.settings.gradle",
+    "docs/jarvis-wiedza-drive/08_SAMOROZWOJ_SKILLE_MCP_I_TWORZENIE_FUNKCJI.md",
+    "electron/main.cjs",
+    "electron/preload.cjs",
+    "forge/background-daemon.mjs",
+    "forge/cli-harnesses.mjs",
+    "forge/guardrail-prompts.mjs",
+    "forge/providers.mjs",
+    "forge/server.mjs",
+    "ndroid/app/capacitor.build.gradle",
+    "src/components/ForgeWorkspace.tsx",
+    "src/components/forge/MatrixRainHeader.tsx",
+    "src/lib/desktop.ts",
+    "src/lib/forgeClient.ts",
+    "src/main.tsx",
+    "src/styles/forgeMatrixFoundry.css",
+    "tests/jarvisForgeMatrixAndHarnesses.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "vitest 11 files (64/64)",
+      "exitCode": 0
+    },
+    {
+      "command": "node --check electron/main.cjs",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run scan:secrets",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run lint",
+      "exitCode": 0
+    },
+    {
+      "command": "JARVIS_LICENSE_REQUIRED=false npm run build",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Użytkownik może 1 klikiem otworzyć osobne okno Forge IDE oraz zalogować opcjonalnie claude_code/gh/AI Studio (6/7 silników CLI w tym Claude 5.5 Ultra już działa!).",
+  "relatedDecisions": [],
+  "redactions": 0
+}

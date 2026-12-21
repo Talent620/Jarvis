@@ -30,7 +30,7 @@ export interface ForgeProviderStatus {
   label: string;
   costTier: "local" | "free_api" | "promo_credit" | "paid";
   protocol: string;
-  status: "ready" | "offline" | "untested" | "not_configured" | "auth_error" | "billing_quarantine" | "blocked_by_policy" | "cooldown";
+  status: "ready" | "offline" | "untested" | "not_configured" | "auth_error" | "billing_quarantine" | "blocked_by_policy" | "blocked_by_privacy" | "retired" | "cooldown";
   statusReason: string;
   allowedInPolicy: boolean;
   defaultModel: string;
@@ -39,19 +39,37 @@ export interface ForgeProviderStatus {
   privacyNote: string;
   learnedScore: number | null;
   keyPoolSize?: number;
+  deprecated?: boolean;
+  rateLimit?: {
+    remainingRequests?: string | null;
+    limitRequests?: string | null;
+    remainingTokens?: string | null;
+    resetRequests?: string | null;
+    updatedAt?: string;
+  } | null;
+  cloudflareNeurons?: { dayUtc: string; used: number; limit: number; softCap: number };
   installedModels?: string[];
 }
+
+export type RepoPrivacyPolicy = "eea_safe_free" | "public_sandbox" | "private_client_repo";
 
 export type ForgeHarnessId =
   | "forge_free_mesh"
   | "antigravity"
+  | "claude_ultra"
   | "codex"
   | "gemini_cli"
   | "opencode"
+  | "qwen_code"
   | "claude_code"
   | "arena";
 
 export type ForgeHarnessMode = "write" | "read_only" | "plan" | "review";
+
+export interface ForgeUltraModelOption {
+  id: string;
+  label: string;
+}
 
 export interface ForgeCliHarnessInfo {
   id: string;
@@ -64,6 +82,8 @@ export interface ForgeCliHarnessInfo {
   statusLabel: string;
   authSource: string;
   costLabel: string;
+  protocol?: string;
+  acpSupported?: boolean;
   modes: string[];
   canLoginInteractive: boolean;
   loginHint: string;
@@ -85,12 +105,56 @@ export interface ForgeHarnessStatusResponse {
   ok: boolean;
   harnesses: ForgeCliHarnessInfo[];
   accounts: ForgeAccountInfo[];
+  ultraModels?: ForgeUltraModelOption[];
   summary: {
     harnessesReady: number;
     harnessesTotal: number;
     accountsConnected: number;
     accountsTotal: number;
   };
+}
+
+export interface ForgeStreamEvent {
+  at: string;
+  kind: "thinking" | "tool" | "text" | "status" | "error";
+  summary: string;
+}
+
+export interface ForgeGuardrailRule {
+  id: string;
+  label: string;
+  description: string;
+  enabled: boolean;
+  promptLine: string;
+}
+
+export interface ForgeGuardrailConfig {
+  rules: ForgeGuardrailRule[];
+  customPromptText: string;
+  repoPrivacyPolicy: RepoPrivacyPolicy;
+  privacyAllowlist: string[];
+  updatedAt: string | null;
+}
+
+export interface ForgeDaemonJob {
+  id: string;
+  goal: string;
+  repoRoot: string;
+  requestedEngine: string;
+  activeEngine: string | null;
+  attempts: Array<{ engine: string; ok: boolean; exitCode: number; durationMs: number; error: string | null }>;
+  failoverUsed: boolean;
+  status: "QUEUED" | "RUNNING" | "READY_TO_APPLY" | "NO_CHANGES" | "QUARANTINED_SAFE" | "APPLIED" | "DISCARDED" | "FAILED";
+  worktreeId: string | null;
+  changedFiles: Array<{ path: string; action: string; status: string }>;
+  diff: string;
+  safetyReport: { ok: boolean; violations: Array<{ file: string; rule: string; detail: string }> } | null;
+  outputSummary: string;
+  error: string | null;
+  events: ForgeStreamEvent[];
+  createdAt: string;
+  updatedAt: string;
+  finishedAt: string | null;
 }
 
 export interface ForgeArenaEntry {
@@ -117,6 +181,9 @@ export interface ForgeHarnessRunResponse {
   gitStatus?: string;
   gitDiff?: string;
   error?: string;
+  events?: ForgeStreamEvent[];
+  worktreeMerged?: boolean;
+  safetyReport?: { ok: boolean; violations: Array<{ file: string; rule: string; detail: string }> };
   results?: ForgeArenaEntry[];
 }
 
@@ -664,6 +731,8 @@ export async function runForgeHarness(params: {
   repoPath?: string;
   mode?: ForgeHarnessMode;
   effort?: "low" | "medium" | "high";
+  agyModel?: string;
+  isolateInWorktree?: boolean;
   timeoutMs?: number;
 }): Promise<ForgeHarnessRunResponse> {
   return forgeFetch("/api/harnesses/run", {
@@ -675,9 +744,61 @@ export async function runForgeHarness(params: {
       repoPath: params.repoPath || undefined,
       mode: params.mode || "read_only",
       effort: params.effort || "medium",
+      agyModel: params.agyModel || undefined,
+      isolateInWorktree: params.isolateInWorktree !== false,
       timeoutMs: params.timeoutMs || 120000,
       providerKeys: collectJarvisProviderKeys("zero_cost"),
     }),
+  });
+}
+
+export async function getForgeGuardrails(repoPath?: string): Promise<{ ok: boolean; repoRoot: string; config: ForgeGuardrailConfig }> {
+  const q = repoPath ? `?path=${encodeURIComponent(repoPath)}` : "";
+  return forgeFetch(`/api/guardrails${q}`);
+}
+
+export async function saveForgeGuardrails(payload: {
+  repoPath?: string;
+  enabledRuleIds?: string[];
+  customPromptText?: string;
+  repoPrivacyPolicy?: RepoPrivacyPolicy;
+  privacyAllowlist?: string[];
+}): Promise<{ ok: boolean; repoRoot: string; config: ForgeGuardrailConfig }> {
+  return forgeFetch("/api/guardrails", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function listForgeDaemonJobs(): Promise<{ ok: boolean; jobs: ForgeDaemonJob[] }> {
+  return forgeFetch("/api/daemon/jobs");
+}
+
+export async function enqueueForgeDaemonJob(payload: {
+  goal: string;
+  engine?: string;
+  fallbackEngines?: string[];
+  repoPath?: string;
+  effort?: "low" | "medium" | "high";
+  timeoutMs?: number;
+}): Promise<{ ok: boolean; job?: ForgeDaemonJob; error?: string }> {
+  return forgeFetch("/api/daemon/enqueue", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function applyForgeDaemonJob(jobId: string): Promise<{ ok: boolean; appliedCount?: number; job?: ForgeDaemonJob; error?: string }> {
+  return forgeFetch(`/api/daemon/jobs/${encodeURIComponent(jobId)}/apply`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export async function discardForgeDaemonJob(jobId: string): Promise<{ ok: boolean; job?: ForgeDaemonJob; error?: string }> {
+  return forgeFetch(`/api/daemon/jobs/${encodeURIComponent(jobId)}/discard`, {
+    method: "POST",
+    body: JSON.stringify({}),
   });
 }
 

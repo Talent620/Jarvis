@@ -707,3 +707,135 @@
   border-radius: 7px;
   background: #040d08;
 }
+
+/* === JARVIS FORGE 9.0: Standalone Window, Live Status Strip, Guardrails & Background Daemon === */
+.forge-panel.is-standalone-ide {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  max-width: 100vw;
+  max-height: 100vh;
+  margin: 0;
+  border-radius: 0;
+  border: 0;
+  z-index: 1;
+}
+
+.fmf-status-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 8px;
+}
+
+.fmf-status-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: #0c1320;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.forge-panel.is-matrix-foundry .fmf-status-tile {
+  background: #05110b;
+  border-color: rgba(16, 245, 156, 0.25);
+}
+
+.fmf-status-label {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #94a3b8;
+  font-weight: 700;
+}
+
+.forge-panel.is-matrix-foundry .fmf-status-label {
+  color: #6ee7b7;
+}
+
+.fmf-status-value {
+  font-size: 13px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.forge-panel.is-matrix-foundry .fmf-status-value {
+  color: #ecfdf5;
+}
+
+.fmf-guardrail-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 8px;
+}
+
+.fmf-guardrail-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #0b111c;
+  cursor: pointer;
+}
+
+.forge-panel.is-matrix-foundry .fmf-guardrail-item {
+  background: #050f0a;
+  border-color: rgba(16, 245, 156, 0.22);
+}
+
+.fmf-daemon-list {
+  display: grid;
+  gap: 9px;
+}
+
+.fmf-daemon-card {
+  padding: 11px 13px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #0b111c;
+  display: grid;
+  gap: 7px;
+}
+
+.forge-panel.is-matrix-foundry .fmf-daemon-card {
+  background: #040e09;
+  border-color: rgba(16, 245, 156, 0.26);
+}
+
+.fmf-event-log {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: #020604;
+  border: 1px solid rgba(16, 245, 156, 0.18);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #a7f3d0;
+  max-height: 130px;
+  overflow-y: auto;
+}
+
+.fmf-proto-tag {
+  font-size: 10px;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(16, 245, 156, 0.12);
+  border: 1px solid rgba(16, 245, 156, 0.26);
+  color: #a7f3d0;
+}
+
+.fmf-engine-card.is-ultra {
+  border-color: rgba(250, 204, 21, 0.36);
+}
+
+.forge-panel.is-matrix-foundry .fmf-engine-card.is-ultra.is-selected {
+  border-color: #fde047;
+  box-shadow: inset 0 0 0 1px rgba(253, 224, 71, 0.45);
+}

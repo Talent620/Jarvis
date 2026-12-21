@@ -67,14 +67,14 @@ export const FORGE_PROVIDERS = {
     endpoint: "https://generativelanguage.googleapis.com/v1beta",
     envKeys: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
     requiresKey: true,
-    limitsNote: "~10–15 RPM, 250–1500 RPD (Flash / Flash-Lite), reset północ PT, bez karty.",
-    privacyNote: "W darmowym tierze Google może używać promptów do ulepszania usług — Forge redaguje sekrety.",
+    limitsNote: "~10–15 RPM, 250–1500 RPD (Gemini 3.8 Flash / 3.5 Flash-Lite), reset północ PT, bez karty.",
+    privacyNote: "Dla użytkowników z EOG/Polski bezpłatna kwota Google AI Studio jest objęta zasadami ochrony danych jak Paid Services (bez trenowania modeli); Forge dodatkowo redaguje sekrety.",
     contextChars: 120_000,
     roleModels: {
-      architect: "gemini-2.5-flash",
-      developer: "gemini-2.5-flash",
-      debugger: "gemini-2.5-flash",
-      reviewer: "gemini-2.5-flash",
+      architect: "gemini-3.8-flash",
+      developer: "gemini-3.8-flash",
+      debugger: "gemini-3.8-flash",
+      reviewer: "gemini-3.5-flash-lite",
     },
     rolePriority: { architect: 96, developer: 90, debugger: 92, reviewer: 94 },
   },
@@ -165,7 +165,7 @@ export const FORGE_PROVIDERS = {
     envKeys: ["OPENROUTER_API_KEY"],
     requiresKey: true,
     requireFreeSuffixInZeroCost: true,
-    limitsNote: "20 RPM, 50 RPD (1000 RPD po doładowaniu $10). W zero_cost TYLKO modele `:free`!",
+    limitsNote: "20 RPM, 50 RPD. W trybie zero_cost wyłącznie modele `:free` za 0.00 PLN (bez doładowania $10 i bez płatnych modeli).",
     privacyNote: "Zależy od upstream dostawcy modelu `:free`.",
     contextChars: 48_000,
     roleModels: {
@@ -178,14 +178,16 @@ export const FORGE_PROVIDERS = {
   },
   github: {
     id: "github",
-    label: "GitHub Models (Free Dev Tier)",
+    label: "GitHub Models (Wycofane 30.07.2026)",
+    deprecated: true,
+    retiredNote: "GitHub Models zakończyło działanie 30.07.2026 — użyj NVIDIA NIM, Google AI Studio lub OpenCode.",
     costTier: "free_api",
     protocol: "openai",
     endpoint: "https://models.github.ai/inference/chat/completions",
     envKeys: ["GITHUB_MODELS_TOKEN", "GITHUB_TOKEN"],
     requiresKey: true,
-    limitsNote: "10–15 RPM, 50–150 RPD (zależnie od klasy modelu), konto GitHub, bez karty.",
-    privacyNote: "Limit dzienny jest mały — używać priorytetowo do Architect/Reviewer.",
+    limitsNote: "USŁUGA WYŁĄCZONA 30.07.2026 (zachowane tylko dla kompatybilności konfiguracji).",
+    privacyNote: "Wycofane — wykluczone z automatycznego routingu.",
     contextChars: 48_000,
     roleModels: {
       architect: "openai/gpt-4.1-mini",
@@ -193,7 +195,7 @@ export const FORGE_PROVIDERS = {
       debugger: "openai/gpt-4.1-mini",
       reviewer: "openai/gpt-4.1-mini",
     },
-    rolePriority: { architect: 87, developer: 80, debugger: 82, reviewer: 90 },
+    rolePriority: { architect: 0, developer: 0, debugger: 0, reviewer: 0 },
   },
   sambanova: {
     id: "sambanova",
@@ -724,7 +726,15 @@ async function callOpenAiProtocol({ endpoint, apiKey, model, system, messages, t
       err.retryAfter = res.headers.get("retry-after") || undefined;
       throw err;
     }
-    return parseOpenAiResponse(data, tools);
+    return {
+      ...parseOpenAiResponse(data, tools),
+      rateLimitHeaders: {
+        remainingRequests: res.headers.get("x-ratelimit-remaining-requests") || null,
+        limitRequests: res.headers.get("x-ratelimit-limit-requests") || null,
+        remainingTokens: res.headers.get("x-ratelimit-remaining-tokens") || null,
+        resetRequests: res.headers.get("x-ratelimit-reset-requests") || null,
+      },
+    };
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", onExtAbort);
@@ -1219,9 +1229,28 @@ export function createProviderPool({
   const authBlocked = new Set();
   const billingBlocked = new Set();
   const keyCursor = new Map(); // providerId -> round-robin index
+  const rateLimitState = new Map(); // providerId -> ostatnie nagłówki limitów
   const modalBridge = createModalBridgeSession();
+  let cloudflareNeurons = { dayUtc: new Date().toISOString().slice(0, 10), used: 0, limit: 10_000, softCap: 9_500 };
   let ollamaProbeCache = { checkedAt: 0, online: false, models: [], url: ollamaUrl || env.OLLAMA_URL || "http://127.0.0.1:11434" };
   let modalStatusCache = { checkedAt: 0, result: null };
+
+  function syncCloudflareDay() {
+    const today = new Date().toISOString().slice(0, 10);
+    if (cloudflareNeurons.dayUtc !== today) {
+      cloudflareNeurons = { dayUtc: today, used: 0, limit: 10_000, softCap: 9_500 };
+    }
+    return cloudflareNeurons;
+  }
+
+  function isBlockedByRepoPrivacy(spec, repoPrivacyPolicy = "eea_safe_free", privacyAllowlist = []) {
+    if (repoPrivacyPolicy !== "private_client_repo") return false;
+    if (spec.costTier === "local") return false;
+    const allow = Array.isArray(privacyAllowlist)
+      ? privacyAllowlist.map((x) => String(x || "").trim().toLowerCase())
+      : [];
+    return !allow.includes(String(spec.id || "").toLowerCase());
+  }
 
   function splitKeyPool(raw) {
     return String(raw || "")
@@ -1396,10 +1425,20 @@ export function createProviderPool({
   }
 
   /** Zwróć pełny, uczciwy status wszystkich dostawców (3 kategorie kosztów, bez ujawniania kluczy!). */
-  async function getProviderMatrix({ costPolicy = "zero_cost", overrideKeys = {}, probeLocal = true, promoBudget = null, promoGovernor = null, memoryOverride = null } = {}) {
+  async function getProviderMatrix({
+    costPolicy = "zero_cost",
+    repoPrivacyPolicy = "eea_safe_free",
+    privacyAllowlist = [],
+    overrideKeys = {},
+    probeLocal = true,
+    promoBudget = null,
+    promoGovernor = null,
+    memoryOverride = null,
+  } = {}) {
     const activeMemory = memoryOverride || memory;
     const ollamaState = probeLocal ? await probeOllama(false, overrideKeys?.ollamaUrl) : ollamaProbeCache;
     const modalBridgeState = (enableModalBridge || env?.FORGE_MODAL_BRIDGE) ? probeModal(false) : null;
+    const cfDay = syncCloudflareDay();
 
     return Object.values(registry).map((spec) => {
       const poolKeys = resolveKeyPool(spec, overrideKeys);
@@ -1411,10 +1450,17 @@ export function createProviderPool({
       const policyCheck = isAllowedByCostPolicy(spec, defaultModel, costPolicy, { promoBudget, promoGovernor });
       const cooledMs = Math.max(0, (cooldownUntil.get(spec.id) || 0) - Date.now());
       const usingModalBridge = spec.id === "modal" && (!key || !endpoint) && Boolean(modalBridgeState?.available);
+      const privacyBlocked = isBlockedByRepoPrivacy(spec, repoPrivacyPolicy, privacyAllowlist);
 
       let status = "ready";
       let statusReason = "Gotowy do pracy";
-      if (spec.protocol === "custom") {
+      if (spec.deprecated) {
+        status = "retired";
+        statusReason = spec.retiredNote || "Usługa wycofana przez dostawcę.";
+      } else if (privacyBlocked) {
+        status = "blocked_by_privacy";
+        statusReason = "Zablokowane przez politykę private_client_repo (tylko lokalna Ollama lub allowlista).";
+      } else if (spec.protocol === "custom") {
         status = policyCheck.ok ? "ready" : "blocked_by_policy";
         statusReason = policyCheck.ok ? "Adapter niestandardowy (aktywny)" : policyCheck.reason;
       } else if (spec.id === "ollama") {
@@ -1433,6 +1479,9 @@ export function createProviderPool({
       } else if (authBlocked.has(spec.id)) {
         status = "auth_error";
         statusReason = "Klucz odrzucony (401/403)";
+      } else if (spec.id === "cloudflare" && costPolicy === "zero_cost" && cfDay.used >= cfDay.softCap) {
+        status = "cooldown";
+        statusReason = `Osiągnięto bezpieczny dzienny limit Cloudflare (${cfDay.used}/${cfDay.limit} Neurons)`;
       } else if (!policyCheck.ok) {
         status = "blocked_by_policy";
         statusReason = policyCheck.reason;
@@ -1445,12 +1494,13 @@ export function createProviderPool({
       return {
         id: spec.id,
         label: spec.label,
+        deprecated: Boolean(spec.deprecated),
         costTier: spec.costTier,
         costCategory: costCategoryOf(spec.costTier),
         protocol: usingModalBridge ? "modal-bridge" : spec.protocol,
         status,
         statusReason,
-        allowedInPolicy: policyCheck.ok,
+        allowedInPolicy: policyCheck.ok && !spec.deprecated && !privacyBlocked,
         defaultModel,
         roleModels: spec.roleModels,
         contextChars: spec.contextChars,
@@ -1458,6 +1508,8 @@ export function createProviderPool({
         privacyNote: spec.privacyNote,
         learnedScore: devScore,
         keyPoolSize: spec.requiresKey ? poolKeys.length : 0,
+        rateLimit: rateLimitState.get(spec.id) || null,
+        ...(spec.id === "cloudflare" ? { cloudflareNeurons: { ...cfDay } } : {}),
         ...(spec.id === "ollama" ? { installedModels: ollamaState.models } : {}),
       };
     });
@@ -1466,6 +1518,8 @@ export function createProviderPool({
   /** Posortuj dostępnych, dozwolonych i zdrowych kandydatów dla konkretnej roli (z obsługą Adaptive Intelligence). */
   async function selectCandidatesForRole(role, {
     costPolicy = "zero_cost",
+    repoPrivacyPolicy = "eea_safe_free",
+    privacyAllowlist = [],
     overrideKeys = {},
     excludeProviders = [],
     excludeModels = [],
@@ -1488,6 +1542,9 @@ export function createProviderPool({
     const candidates = [];
 
     for (const spec of Object.values(registry)) {
+      if (spec.deprecated) continue;
+      if (isBlockedByRepoPrivacy(spec, repoPrivacyPolicy, privacyAllowlist)) continue;
+      if (spec.id === "cloudflare" && costPolicy === "zero_cost" && syncCloudflareDay().used >= cloudflareNeurons.softCap) continue;
       if (exclude.has(spec.id)) continue;
       if (authBlocked.has(spec.id) || billingBlocked.has(spec.id)) continue;
       if ((cooldownUntil.get(spec.id) || 0) > now) continue;
@@ -1569,6 +1626,8 @@ export function createProviderPool({
     messages,
     tools = [],
     costPolicy = "zero_cost",
+    repoPrivacyPolicy = "eea_safe_free",
+    privacyAllowlist = [],
     overrideKeys = {},
     excludeProviders = [],
     excludeModels = [],
@@ -1592,6 +1651,8 @@ export function createProviderPool({
 
     let candidates = await selectCandidatesForRole(role, {
       costPolicy,
+      repoPrivacyPolicy,
+      privacyAllowlist,
       overrideKeys,
       excludeProviders,
       excludeModels,
@@ -1613,6 +1674,8 @@ export function createProviderPool({
         : [COST_CATEGORIES.LOCAL_FREE, COST_CATEGORIES.API_FREE];
       candidates = await selectCandidatesForRole(role, {
         costPolicy,
+        repoPrivacyPolicy,
+        privacyAllowlist,
         overrideKeys,
         excludeProviders,
         excludeModels,
@@ -1716,6 +1779,13 @@ export function createProviderPool({
           }
         }
         const latencyMs = Date.now() - t0;
+        if (reply?.rateLimitHeaders) {
+          rateLimitState.set(cand.provider, { ...reply.rateLimitHeaders, updatedAt: new Date().toISOString() });
+        }
+        if (cand.provider === "cloudflare") {
+          const tokensTotal = (reply?.usage?.inputTokens || 0) + (reply?.usage?.outputTokens || 0);
+          syncCloudflareDay().used += Math.max(10, Math.ceil(tokensTotal / 20));
+        }
         let promoUsage = null;
         if (isPromo && activeGovernor) {
           promoUsage = activeGovernor.recordUsage({

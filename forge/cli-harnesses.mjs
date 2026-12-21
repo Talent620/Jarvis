@@ -15,6 +15,18 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawn } from "node:child_process";
 import { redactDeep, sanitizeChildEnv } from "./security.mjs";
+import {
+  buildGuardrailPromptBlock,
+  loadGuardrailConfig,
+  validateWorktreeSafety,
+} from "./guardrail-prompts.mjs";
+import {
+  cleanupWorktree,
+  createIsolatedWorktree,
+  isGitWorktreeCapable,
+  listWorktreeChanges,
+  mergeWorktreesIntoRepo,
+} from "./worktree.mjs";
 
 const EXTRA_BIN_DIRS = [
   path.join(os.homedir(), ".local", "bin"),
@@ -144,6 +156,24 @@ function detectAuthStates(runtimeKeys = {}) {
   const hasAnthropicKey = Boolean(firstPoolKey(runtimeKeys?.anthropic || process.env.ANTHROPIC_API_KEY));
   const claudeLoggedIn = hasAnthropicKey || hasNonEmptyFile(claudeCreds) || Boolean(claudeGlobalCfg?.oauthAccount);
 
+  // GitHub CLI (`gh auth status`)
+  const ghBin = findBinary(["gh"]);
+  let ghLoggedIn = false;
+  let ghUser = "";
+  if (ghBin) {
+    try {
+      const ghHosts = path.join(home, ".config", "gh", "hosts.yml");
+      if (hasNonEmptyFile(ghHosts)) {
+        const yml = fs.readFileSync(ghHosts, "utf8");
+        const m = yml.match(/user:\s*([^\s\r\n]+)/);
+        if (m && m[1]) {
+          ghLoggedIn = true;
+          ghUser = m[1];
+        }
+      }
+    } catch { /* ignore */ }
+  }
+
   // API keys from runtime RAM / env
   const geminiKey = firstPoolKey(runtimeKeys?.gemini || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY);
   const nvidiaRaw = runtimeKeys?.nvidia || process.env.NVIDIA_API_KEYS || process.env.NVIDIA_API_KEY || "";
@@ -160,6 +190,9 @@ function detectAuthStates(runtimeKeys = {}) {
     codexLoggedIn,
     claudeLoggedIn,
     claudeAccountLabel: claudeGlobalCfg?.oauthAccount?.emailAddress || (hasAnthropicKey ? "ANTHROPIC_API_KEY" : ""),
+    ghBin: Boolean(ghBin),
+    ghLoggedIn,
+    ghUser,
     hasGeminiKey: Boolean(geminiKey),
     nvidiaCount,
     nvidiaKey,
@@ -172,9 +205,11 @@ function detectAuthStates(runtimeKeys = {}) {
 
 export const SUPPORTED_HARNESS_IDS = new Set([
   "antigravity",
+  "claude_ultra",
   "codex",
   "gemini_cli",
   "opencode",
+  "qwen_code",
   "claude_code",
   "arena",
 ]);
@@ -184,7 +219,16 @@ export const LOGIN_ALLOWED_HARNESS_IDS = new Set([
   "codex",
   "gemini_cli",
   "claude_code",
+  "github_cli",
 ]);
+
+export const ULTRA_MODEL_CHOICES = [
+  { id: "gemini-4-neon-high", label: "Gemini 4 Neon (High)" },
+  { id: "gemini-4-hydrogen-high", label: "Gemini 4 Hydrogen (High)" },
+  { id: "gemini-pro-orchestrator-neon", label: "Orchestrator (Neon)" },
+  { id: "claude-opus-5-5-high", label: "Claude Opus 5.5 (High)" },
+  { id: "claude-sonnet-5-5-high", label: "Claude Sonnet 5.5 (High)" },
+];
 
 /**
  * Zwróć bezpieczną matrycę wszystkich zewnętrznych silników CLI i kont użytkownika (ZERO surowych sekretów).
@@ -195,6 +239,7 @@ export function getHarnessesAndAccountsStatus({ runtimeKeys = {}, providerMatrix
   const codexBin = findBinary(["codex"]);
   const geminiBin = findBinary(["gemini"]);
   const opencodeBin = findBinary(["opencode"]);
+  const qwenBin = findBinary(["qwen"]);
   const claudeBin = findBinary(["claude"]);
 
   const billingOf = (id) => {
@@ -216,9 +261,28 @@ export function getHarnessesAndAccountsStatus({ runtimeKeys = {}, providerMatrix
       statusLabel: !agyBin ? "Brak binarki" : (auth.agyLoggedIn ? "Zalogowany" : "Wymaga logowania"),
       authSource: auth.activeGoogleEmail ? `Google AI Ultra (${auth.activeGoogleEmail})` : "Antigravity Ultra",
       costLabel: "W pakiecie Ultra (0 PLN dopłat)",
+      protocol: "ACP + stream-json",
+      acpSupported: true,
       modes: ["write", "read_only", "plan"],
       canLoginInteractive: Boolean(agyBin),
       loginHint: auth.agyLoggedIn ? "Sesja aktywna" : "Otworzy terminal z `agy`",
+    },
+    {
+      id: "claude_ultra",
+      label: "Claude Opus 5.5 / Sonnet 5.5 (Ultra)",
+      shortLabel: "Claude 5.5 Ultra",
+      binaryFound: Boolean(agyBin),
+      binaryPath: agyBin ? path.basename(agyBin) : null,
+      version: getBinaryVersion(agyBin),
+      status: !agyBin ? "missing" : (auth.agyLoggedIn ? "ready" : "needs_login"),
+      statusLabel: !agyBin ? "Brak agy" : (auth.agyLoggedIn ? "Aktywny (Ultra)" : "Wymaga logowania"),
+      authSource: auth.activeGoogleEmail ? `Antigravity Ultra (${auth.activeGoogleEmail})` : "Antigravity Ultra",
+      costLabel: "W pakiecie Ultra (0 PLN dopłat)",
+      protocol: "ACP + stream-json",
+      acpSupported: true,
+      modes: ["write", "read_only", "plan"],
+      canLoginInteractive: Boolean(agyBin),
+      loginHint: "Natywny Claude Opus 5.5 / Sonnet 5.5 z Twojej sesji Google AI Ultra — działa od razu!",
     },
     {
       id: "codex",
@@ -231,6 +295,8 @@ export function getHarnessesAndAccountsStatus({ runtimeKeys = {}, providerMatrix
       statusLabel: !codexBin ? "Brak binarki" : (auth.codexLoggedIn ? "Zalogowany" : "Wymaga logowania"),
       authSource: auth.codexLoggedIn ? "ChatGPT Sub (~/.codex/auth.json)" : "Brak sesji",
       costLabel: "W subskrypcji ChatGPT (0 PLN dopłat)",
+      protocol: "JSONL (--json)",
+      acpSupported: false,
       modes: ["write", "read_only", "review"],
       canLoginInteractive: Boolean(codexBin),
       loginHint: auth.codexLoggedIn ? "Sesja ChatGPT aktywna" : "Otworzy terminal z `codex login`",
@@ -256,11 +322,13 @@ export function getHarnessesAndAccountsStatus({ runtimeKeys = {}, providerMatrix
             ? `antigravity_ultra_bridge (${auth.activeGoogleEmail || "Google Ultra"})`
             : (auth.activeGoogleEmail || "Brak")),
       costLabel: "0.00 PLN (Free API / Ultra Bridge)",
+      protocol: "stream-json",
+      acpSupported: false,
       modes: ["write", "read_only", "plan"],
       canLoginInteractive: Boolean(geminiBin || agyBin),
       loginHint: auth.hasGeminiKey
         ? "Bezpośrednie Gemini CLI"
-        : "Google przeniósł indywidualne Code Assist do Antigravity — działa automatycznie przez Mostek `agy`!",
+        : "Google przeniósł indywidualne Code Assist do Antigravity (18.06.2026) — deleguje pełne zadanie przez `agy`!",
     },
     {
       id: "opencode",
@@ -273,11 +341,30 @@ export function getHarnessesAndAccountsStatus({ runtimeKeys = {}, providerMatrix
       statusLabel: !opencodeBin ? "Brak binarki" : (auth.nvidiaCount > 0 ? "Darmowy (0 PLN)" : "Brak klucza NIM"),
       authSource: auth.nvidiaCount > 0 ? `NVIDIA NIM Free (qwen4-35b-a3b, ×${auth.nvidiaCount})` : "Brak NVIDIA_API_KEY",
       costLabel: "0.00 PLN (Free NVIDIA NIM)",
+      protocol: "ACP + json",
+      acpSupported: true,
       modes: ["write", "read_only"],
       canLoginInteractive: false,
       loginHint: auth.nvidiaCount > 0
         ? "Gotowy od razu — klucz wstrzykiwany wyłącznie w RAM procesu"
         : "Dodaj klucz NVIDIA NIM w Ustawieniach",
+    },
+    {
+      id: "qwen_code",
+      label: "Qwen Code Free CLI",
+      shortLabel: "Qwen Code",
+      binaryFound: Boolean(qwenBin),
+      binaryPath: qwenBin ? path.basename(qwenBin) : null,
+      version: getBinaryVersion(qwenBin),
+      status: !qwenBin ? "missing" : (auth.nvidiaCount > 0 ? "ready" : "needs_login"),
+      statusLabel: !qwenBin ? "Brak binarki" : (auth.nvidiaCount > 0 ? "Darmowy (0 PLN)" : "Brak klucza NIM"),
+      authSource: auth.nvidiaCount > 0 ? `NVIDIA NIM OpenAI-compat (×${auth.nvidiaCount})` : "Brak NVIDIA_API_KEY",
+      costLabel: "0.00 PLN (Free NVIDIA NIM)",
+      protocol: "stream-json",
+      acpSupported: false,
+      modes: ["write", "read_only"],
+      canLoginInteractive: false,
+      loginHint: "Darmowy OAuth Qwen zamknięto w 04.2026 — działa w 100% za darmo przez pulę NVIDIA NIM w RAM!",
     },
     {
       id: "claude_code",
@@ -290,6 +377,8 @@ export function getHarnessesAndAccountsStatus({ runtimeKeys = {}, providerMatrix
       statusLabel: !claudeBin ? "Brak binarki" : (auth.claudeLoggedIn ? "Zalogowany" : "Wymaga OAuth"),
       authSource: auth.claudeLoggedIn ? (auth.claudeAccountLabel || "Sesja Anthropic") : "Brak sesji OAuth",
       costLabel: "Subskrypcja Claude / API",
+      protocol: "stream-json",
+      acpSupported: false,
       modes: ["write", "read_only", "plan"],
       canLoginInteractive: Boolean(claudeBin),
       loginHint: auth.claudeLoggedIn
@@ -404,12 +493,38 @@ export function getHarnessesAndAccountsStatus({ runtimeKeys = {}, providerMatrix
         : (auth.hasMistralKey ? "Klucz obecny w RAM (sprawdź subskrypcję w razie HTTP 402)" : "Brak klucza MISTRAL_API_KEY"),
       canLoginInteractive: false,
     },
+    {
+      id: "gemini_api_free",
+      label: "Google AI Studio (Gemini 3.8 Free)",
+      connected: auth.hasGeminiKey,
+      status: auth.hasGeminiKey ? "connected" : "needs_login",
+      accountLabel: auth.hasGeminiKey ? "GEMINI_API_KEY aktywny" : "Brak klucza AI Studio",
+      costBadge: auth.hasGeminiKey ? "0.00 PLN" : "OPCJONALNY",
+      detail: auth.hasGeminiKey
+        ? "EOG/Polska: dane nie służą do trenowania modeli także na darmowej kwocie."
+        : "Zaloguj się w aistudio.google.com/apikey i dodaj GEMINI_API_KEY do ~/.config/jarvis/.env (tymczasem działa Mostek Ultra).",
+      canLoginInteractive: false,
+    },
+    {
+      id: "github_cli",
+      label: "GitHub CLI (gh)",
+      connected: auth.ghLoggedIn,
+      status: !auth.ghBin ? "missing" : (auth.ghLoggedIn ? "connected" : "needs_login"),
+      accountLabel: auth.ghLoggedIn ? `@${auth.ghUser}` : "Wymaga OAuth (gh auth login)",
+      costBadge: auth.ghLoggedIn ? "POŁĄCZONY" : "ZALOGUJ",
+      detail: !auth.ghBin
+        ? "Brak binarki gh w ~/.local/bin"
+        : (auth.ghLoggedIn ? "Połączone konto GitHub do PR/bundle/issues." : "Kliknij Zaloguj OAuth — otworzy terminal z gh auth login --web."),
+      canLoginInteractive: Boolean(auth.ghBin),
+      loginHarnessId: "github_cli",
+    },
   ];
 
   return {
     ok: true,
     harnesses,
     accounts,
+    ultraModels: ULTRA_MODEL_CHOICES,
     summary: {
       harnessesReady: readyHarnessesCount,
       harnessesTotal: harnesses.length,
@@ -442,13 +557,61 @@ function captureGitSnapshot(repoRoot) {
   return { gitStatus, gitDiff };
 }
 
-function execHarnessCommand({ bin, args, cwd, env, timeoutMs, signal }) {
+function parseStreamJsonLine(line) {
+  const trimmed = String(line || "").trim();
+  if (!trimmed) return null;
+  if (trimmed.charAt(0) !== "{") {
+    return { kind: "text", summary: trimmed.slice(0, 260), text: trimmed };
+  }
+  try {
+    const obj = JSON.parse(trimmed);
+    const type = String(obj.type || obj.event || "status").toLowerCase();
+    if (type === "assistant" && obj.message && Array.isArray(obj.message.content)) {
+      const txt = obj.message.content
+        .filter((p) => p && p.type === "text" && p.text)
+        .map((p) => String(p.text))
+        .join(" ");
+      return txt ? { kind: "text", summary: txt.slice(0, 260), text: txt } : null;
+    }
+    if (typeof obj.text === "string" && obj.text.trim()) {
+      return { kind: type.includes("think") ? "thinking" : "text", summary: obj.text.trim().slice(0, 260), text: obj.text };
+    }
+    if (obj.delta && typeof obj.delta.text === "string") {
+      return { kind: "text", summary: obj.delta.text.slice(0, 260), text: obj.delta.text };
+    }
+    if (obj.item && typeof obj.item.text === "string") {
+      return { kind: "text", summary: obj.item.text.slice(0, 260), text: obj.item.text };
+    }
+    if (typeof obj.result === "string" && obj.result.trim()) {
+      return { kind: "status", summary: obj.result.trim().slice(0, 260), text: obj.result };
+    }
+    if (type.includes("tool") || obj.tool_name || obj.tool) {
+      const label = String(obj.tool_name || obj.tool || obj.name || type);
+      return { kind: "tool", summary: `[narzędzie] ${label}`.slice(0, 260), text: "" };
+    }
+    if (type.includes("error") || obj.error) {
+      const errMsg = typeof obj.error === "string" ? obj.error : String(obj.error?.message || obj.message || type);
+      return { kind: "error", summary: errMsg.slice(0, 260), text: "" };
+    }
+    if (typeof obj.message === "string" && obj.message.trim()) {
+      return { kind: "status", summary: obj.message.trim().slice(0, 260), text: "" };
+    }
+    return { kind: "status", summary: `[${type}]`, text: "" };
+  } catch {
+    return { kind: "text", summary: trimmed.slice(0, 260), text: trimmed };
+  }
+}
+
+function execHarnessCommand({ bin, args, cwd, env, timeoutMs, signal, streamJson = false, onStreamEvent = null }) {
   return new Promise((resolve) => {
     const startedAt = Date.now();
     let stdout = "";
     let stderr = "";
+    let parsedText = "";
+    let lineBuf = "";
     let done = false;
     let timedOut = false;
+    const events = [];
 
     let proc;
     try {
@@ -460,22 +623,38 @@ function execHarnessCommand({ bin, args, cwd, env, timeoutMs, signal }) {
         windowsHide: true,
       });
     } catch (e) {
-      resolve({ ok: false, exitCode: -1, durationMs: Date.now() - startedAt, stdout: "", stderr: e instanceof Error ? e.message : String(e), timedOut: false });
+      resolve({ ok: false, exitCode: -1, durationMs: Date.now() - startedAt, stdout: "", stderr: e instanceof Error ? e.message : String(e), timedOut: false, events: [] });
       return;
     }
+
+    const pushLine = (line) => {
+      const ev = parseStreamJsonLine(line);
+      if (!ev) return;
+      if (ev.text) {
+        parsedText = (parsedText + (parsedText ? "\n" : "") + ev.text).slice(0, MAX_OUTPUT_CHARS);
+      }
+      const entry = { at: new Date().toISOString(), kind: ev.kind, summary: ev.summary };
+      if (events.length < 80) events.push(entry);
+      if (typeof onStreamEvent === "function") {
+        try { onStreamEvent(entry); } catch { /* ignore */ }
+      }
+    };
 
     const finish = (code) => {
       if (done) return;
       done = true;
+      if (streamJson && lineBuf.trim()) pushLine(lineBuf);
       clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
+      const finalOut = (streamJson && parsedText.trim()) ? parsedText : stdout;
       resolve({
         ok: !timedOut && code === 0,
         exitCode: typeof code === "number" ? code : -1,
         durationMs: Date.now() - startedAt,
-        stdout: stdout.slice(0, MAX_OUTPUT_CHARS),
+        stdout: finalOut.slice(0, MAX_OUTPUT_CHARS),
         stderr: stderr.slice(0, MAX_OUTPUT_CHARS),
         timedOut,
+        events,
       });
     };
 
@@ -494,7 +673,18 @@ function execHarnessCommand({ bin, args, cwd, env, timeoutMs, signal }) {
     }, timeoutMs);
 
     proc.stdout.on("data", (chunk) => {
-      if (stdout.length < MAX_OUTPUT_CHARS) stdout += chunk.toString("utf8");
+      const txt = chunk.toString("utf8");
+      if (stdout.length < MAX_OUTPUT_CHARS) stdout += txt;
+      if (streamJson) {
+        lineBuf += txt;
+        let idx = lineBuf.indexOf("\n");
+        while (idx !== -1) {
+          const line = lineBuf.slice(0, idx);
+          lineBuf = lineBuf.slice(idx + 1);
+          pushLine(line);
+          idx = lineBuf.indexOf("\n");
+        }
+      }
     });
     proc.stderr.on("data", (chunk) => {
       if (stderr.length < MAX_OUTPUT_CHARS) stderr += chunk.toString("utf8");
@@ -507,20 +697,40 @@ function execHarnessCommand({ bin, args, cwd, env, timeoutMs, signal }) {
   });
 }
 
-function buildSingleHarnessInvocation({ harnessId, prompt, mode = "read_only", effort = "medium", sandbox, runtimeKeys = {} }) {
+function buildSingleHarnessInvocation({ harnessId, prompt, mode = "read_only", effort = "medium", sandbox, agyModel, guardrailBlock = "", runtimeKeys = {} }) {
   const auth = detectAuthStates(runtimeKeys);
   const safeMode = ["write", "read_only", "plan", "review"].includes(mode) ? mode : "read_only";
   const safeEffort = ["low", "medium", "high"].includes(effort) ? effort : "medium";
+  const allowedUltra = new Set(ULTRA_MODEL_CHOICES.map((m) => m.id));
+  const safeAgyModel = agyModel && allowedUltra.has(String(agyModel)) ? String(agyModel) : "";
+  const effectivePrompt = guardrailBlock ? `${guardrailBlock}\n\n${prompt}` : prompt;
 
   if (harnessId === "antigravity") {
     const bin = findBinary(["agy"]);
     if (!bin) return { error: "Nie znaleziono binarki Antigravity CLI (`agy`)." };
     const agyMode = safeMode === "write" ? "accept-edits" : "plan";
+    const args = ["-p", effectivePrompt, "--mode", agyMode, "--effort", safeEffort, "--output-format", "stream-json"];
+    if (safeAgyModel) args.push("--model", safeAgyModel);
     return {
       bin,
-      args: ["-p", prompt, "--mode", agyMode, "--effort", safeEffort],
+      args,
       env: buildCliEnv(),
-      resolvedEngine: "antigravity (agy)",
+      streamJson: true,
+      resolvedEngine: `antigravity (${safeAgyModel || "domyślny"})`,
+    };
+  }
+
+  if (harnessId === "claude_ultra") {
+    const bin = findBinary(["agy"]);
+    if (!bin) return { error: "Nie znaleziono binarki Antigravity CLI (`agy`) dla Claude 5.5 Ultra." };
+    const model = safeAgyModel.startsWith("claude-") ? safeAgyModel : "claude-opus-5-5-high";
+    const agyMode = safeMode === "write" ? "accept-edits" : "plan";
+    return {
+      bin,
+      args: ["-p", effectivePrompt, "--model", model, "--mode", agyMode, "--output-format", "stream-json"],
+      env: buildCliEnv(),
+      streamJson: true,
+      resolvedEngine: `Claude 5.5 Ultra (${model})`,
     };
   }
 
@@ -532,14 +742,16 @@ function buildSingleHarnessInvocation({ harnessId, prompt, mode = "read_only", e
         bin,
         args: ["review"],
         env: buildCliEnv(),
+        streamJson: false,
         resolvedEngine: "codex review",
       };
     }
     const effectiveSandbox = sandbox === "workspace-write" || safeMode === "write" ? "workspace-write" : "read-only";
     return {
       bin,
-      args: ["exec", "--skip-git-repo-check", "-s", effectiveSandbox, "-a", "never", prompt],
+      args: ["exec", "--json", "--skip-git-repo-check", "-s", effectiveSandbox, "-a", "never", effectivePrompt],
       env: buildCliEnv(),
+      streamJson: true,
       resolvedEngine: `codex exec (${effectiveSandbox})`,
     };
   }
@@ -551,8 +763,9 @@ function buildSingleHarnessInvocation({ harnessId, prompt, mode = "read_only", e
       const gKey = firstPoolKey(runtimeKeys?.gemini || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY);
       return {
         bin: geminiBin,
-        args: ["--skip-trust", "-p", prompt],
+        args: ["--skip-trust", "-p", effectivePrompt, "--output-format", "stream-json"],
         env: buildCliEnv({ GEMINI_CLI_TRUST_WORKSPACE: "true", GEMINI_API_KEY: gKey }),
+        streamJson: true,
         resolvedEngine: "gemini CLI (API Key)",
       };
     }
@@ -560,9 +773,10 @@ function buildSingleHarnessInvocation({ harnessId, prompt, mode = "read_only", e
       const agyMode = safeMode === "write" ? "accept-edits" : "plan";
       return {
         bin: agyBin,
-        args: ["-p", prompt, "--mode", agyMode, "--effort", safeEffort],
+        args: ["-p", effectivePrompt, "--model", "gemini-4-neon-high", "--mode", agyMode, "--output-format", "stream-json"],
         env: buildCliEnv(),
-        resolvedEngine: "gemini_cli → Mostek Antigravity Ultra (agy)",
+        streamJson: true,
+        resolvedEngine: "gemini_cli → Mostek Antigravity Ultra (gemini-4-neon-high)",
       };
     }
     return { error: "Gemini CLI wymaga GEMINI_API_KEY lub aktywnej sesji Antigravity Ultra (`agy`)." };
@@ -574,12 +788,30 @@ function buildSingleHarnessInvocation({ harnessId, prompt, mode = "read_only", e
     if (!auth.nvidiaKey) return { error: "OpenCode Free wymaga klucza NVIDIA_API_KEYS w ~/.config/jarvis/.env." };
     return {
       bin,
-      args: ["run", prompt],
+      args: ["run", "--format", "json", effectivePrompt],
       env: buildCliEnv({
         JARVIS_FORGE_NIM_KEY: auth.nvidiaKey,
         OPENAI_API_KEY: auth.nvidiaKey,
       }),
+      streamJson: true,
       resolvedEngine: "opencode (Free NVIDIA NIM qwen4-35b-a3b)",
+    };
+  }
+
+  if (harnessId === "qwen_code") {
+    const bin = findBinary(["qwen"]);
+    if (!bin) return { error: "Nie znaleziono binarki Qwen Code CLI (`qwen`)." };
+    if (!auth.nvidiaKey) return { error: "Qwen Code Free wymaga klucza NVIDIA_API_KEYS w ~/.config/jarvis/.env." };
+    return {
+      bin,
+      args: ["-p", effectivePrompt, "--output-format", "stream-json"],
+      env: buildCliEnv({
+        OPENAI_API_KEY: auth.nvidiaKey,
+        OPENAI_BASE_URL: "https://integrate.api.nvidia.com/v1",
+        OPENAI_MODEL: "qwen/qwen4-35b-a3b",
+      }),
+      streamJson: true,
+      resolvedEngine: "qwen_code (Free NVIDIA NIM qwen4-35b-a3b)",
     };
   }
 
@@ -593,12 +825,16 @@ function buildSingleHarnessInvocation({ harnessId, prompt, mode = "read_only", e
       ? { ANTHROPIC_API_KEY: firstPoolKey(runtimeKeys?.anthropic || process.env.ANTHROPIC_API_KEY) }
       : {};
     const args = safeMode === "write"
-      ? ["-p", prompt, "--allowedTools", "Read,Edit,Bash"]
-      : ["-p", prompt, "--allowedTools", "Read"];
+      ? ["-p", prompt, "--allowedTools", "Read,Edit,Bash", "--output-format", "stream-json"]
+      : ["-p", prompt, "--allowedTools", "Read", "--output-format", "stream-json"];
+    if (guardrailBlock) {
+      args.push("--append-system-prompt", guardrailBlock);
+    }
     return {
       bin,
       args,
       env: buildCliEnv(extraEnv),
+      streamJson: true,
       resolvedEngine: "claude code",
     };
   }
@@ -617,6 +853,9 @@ export async function runCliHarness({
   mode = "read_only",
   effort = "medium",
   sandbox,
+  agyModel,
+  isolateInWorktree = true,
+  onStreamEvent = null,
   runtimeKeys = {},
   timeoutMs = 120_000,
   signal,
@@ -630,11 +869,12 @@ export async function runCliHarness({
     return { ok: false, error: "Podaj treść zadania dla silnika kodującego." };
   }
   const safeTimeout = Math.max(5_000, Math.min(240_000, Number(timeoutMs) || 120_000));
+  const guardrailBlock = buildGuardrailPromptBlock(loadGuardrailConfig(repoRoot));
 
   if (id === "arena") {
     const statusSnap = getHarnessesAndAccountsStatus({ runtimeKeys });
     const readyIds = statusSnap.harnesses
-      .filter((h) => h.status === "ready" && h.id !== "gemini_cli")
+      .filter((h) => h.status === "ready" && h.id !== "gemini_cli" && h.id !== "claude_ultra")
       .map((h) => h.id);
     const requested = Array.isArray(harnessIds) && harnessIds.length
       ? harnessIds.filter((x) => SUPPORTED_HARNESS_IDS.has(x) && x !== "arena").slice(0, 3)
@@ -644,9 +884,9 @@ export async function runCliHarness({
     }
     const results = await Promise.all(
       requested.map(async (subId) => {
-        const spec = buildSingleHarnessInvocation({ harnessId: subId, prompt: cleanPrompt, mode: "read_only", effort, runtimeKeys });
+        const spec = buildSingleHarnessInvocation({ harnessId: subId, prompt: cleanPrompt, mode: "read_only", effort, agyModel, guardrailBlock, runtimeKeys });
         if (spec.error) {
-          return { harnessId: subId, ok: false, exitCode: -1, durationMs: 0, stdout: "", stderr: spec.error, resolvedEngine: subId };
+          return { harnessId: subId, ok: false, exitCode: -1, durationMs: 0, stdout: "", stderr: spec.error, resolvedEngine: subId, events: [] };
         }
         const execRes = await execHarnessCommand({
           bin: spec.bin,
@@ -655,6 +895,8 @@ export async function runCliHarness({
           env: spec.env,
           timeoutMs: safeTimeout,
           signal,
+          streamJson: spec.streamJson,
+          onStreamEvent,
         });
         return { harnessId: subId, resolvedEngine: spec.resolvedEngine, ...execRes };
       }),
@@ -670,19 +912,55 @@ export async function runCliHarness({
     return redactDeep(payload).value;
   }
 
-  const spec = buildSingleHarnessInvocation({ harnessId: id, prompt: cleanPrompt, mode, effort, sandbox, runtimeKeys });
+  const spec = buildSingleHarnessInvocation({ harnessId: id, prompt: cleanPrompt, mode, effort, sandbox, agyModel, guardrailBlock, runtimeKeys });
   if (spec.error) {
     return redactDeep({ ok: false, harnessId: id, error: spec.error }).value;
   }
+
+  // Izolacja write w git worktree (chroni główne drzewo robocze przed zepsuciem!)
+  let wt = null;
+  let execCwd = repoRoot;
+  if (mode === "write" && isolateInWorktree && isGitWorktreeCapable(repoRoot)) {
+    try {
+      wt = createIsolatedWorktree({
+        repoRoot,
+        storageDir: path.join(repoRoot, ".jarvis-forge"),
+        taskId: `cli-${id}-${Date.now()}`,
+      });
+      execCwd = wt.worktreePath;
+    } catch {
+      wt = null;
+      execCwd = repoRoot;
+    }
+  }
+
   const execRes = await execHarnessCommand({
     bin: spec.bin,
     args: spec.args,
-    cwd: repoRoot,
+    cwd: execCwd,
     env: spec.env,
     timeoutMs: safeTimeout,
     signal,
+    streamJson: spec.streamJson,
+    onStreamEvent,
   });
-  const gitSnap = mode === "write" ? captureGitSnapshot(repoRoot) : { gitStatus: "", gitDiff: "" };
+
+  let gitSnap = { gitStatus: "", gitDiff: "" };
+  let safetyReport = null;
+  let worktreeMerged = false;
+  if (wt) {
+    const changes = listWorktreeChanges(wt);
+    gitSnap = captureGitSnapshot(wt.worktreePath);
+    safetyReport = validateWorktreeSafety(wt.worktreePath, changes);
+    if (execRes.ok && safetyReport.ok && changes.length > 0) {
+      const mRes = mergeWorktreesIntoRepo(repoRoot, [wt]);
+      worktreeMerged = Boolean(mRes.ok);
+    }
+    try { cleanupWorktree(wt); } catch { /* ignore */ }
+  } else if (mode === "write") {
+    gitSnap = captureGitSnapshot(repoRoot);
+  }
+
   const payload = {
     harnessId: id,
     resolvedEngine: spec.resolvedEngine,
@@ -690,6 +968,7 @@ export async function runCliHarness({
     ...execRes,
     gitStatus: gitSnap.gitStatus,
     gitDiff: gitSnap.gitDiff,
+    ...(safetyReport ? { safetyReport, worktreeMerged } : {}),
   };
   return redactDeep(payload).value;
 }
@@ -707,6 +986,7 @@ export function launchInteractiveHarnessLogin({ harnessId }) {
     codex: { bin: findBinary(["codex"]), args: ["login"] },
     gemini_cli: { bin: findBinary(["gemini"]), args: [] },
     claude_code: { bin: findBinary(["claude"]), args: [] },
+    github_cli: { bin: findBinary(["gh"]), args: ["auth", "login", "--web", "-p", "https"] },
   };
   const target = cmdMap[id];
   if (!target || !target.bin) {

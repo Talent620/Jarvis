@@ -4,7 +4,7 @@
  * respektuje prefers-reduced-motion, document.hidden i przycisk pauzy). 100% ES2019.
  */
 import { useEffect, useRef } from "react";
-import { KeyRound, Pause, Play, ShieldCheck, Sparkles } from "lucide-react";
+import { ExternalLink, KeyRound, Pause, Play, ShieldCheck, Sparkles } from "lucide-react";
 
 const GLYPHS = "01JARVISFORGEAGYCODEXGEMINICLAUDE{}<>/\\|=+*#";
 
@@ -17,9 +17,11 @@ export interface MatrixRainHeaderProps {
   accountsTotal: number;
   freeProvidersReady: number;
   checkingAccounts: boolean;
+  standalone?: boolean;
   onToggleMatrixTheme: () => void;
   onToggleRainPaused: () => void;
   onVerifyAccounts: () => void;
+  onOpenStandaloneWindow?: () => void;
 }
 
 export default function MatrixRainHeader({
@@ -31,9 +33,11 @@ export default function MatrixRainHeader({
   accountsTotal,
   freeProvidersReady,
   checkingAccounts,
+  standalone = false,
   onToggleMatrixTheme,
   onToggleRainPaused,
   onVerifyAccounts,
+  onOpenStandaloneWindow,
 }: MatrixRainHeaderProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -138,18 +142,19 @@ export default function MatrixRainHeader({
           </h3>
           <p className="fmf-hero-sub">
             Uruchamiaj darmowy Autopilot <strong>0.00 PLN</strong>,{" "}
-            <strong>Antigravity (agy)</strong>, <strong>OpenAI Codex</strong>,{" "}
-            <strong>Gemini Ultra Bridge</strong>, <strong>OpenCode Free</strong>,{" "}
+            <strong>Antigravity (agy)</strong>, <strong>Claude Opus 5.5 Ultra</strong>,{" "}
+            <strong>OpenAI Codex</strong>, <strong>Gemini Ultra Bridge</strong>,{" "}
+            <strong>OpenCode</strong>, <strong>Qwen Code Free</strong>,{" "}
             <strong>Claude Code</strong> lub równoległą <strong>Arenę 3 modeli</strong>.
           </p>
           <div className="fmf-hero-stats" aria-label="Status kont i silników Forge">
             <span className="fmf-stat-pill is-ok">
               <ShieldCheck size={13} aria-hidden="true" />
-              <span>Konta połączone: {accountsConnected}/{accountsTotal || 8}</span>
+              <span>Konta połączone: {accountsConnected}/{accountsTotal || 10}</span>
             </span>
             <span className="fmf-stat-pill is-emerald">
               <Sparkles size={13} aria-hidden="true" />
-              <span>Silniki CLI gotowe: {harnessesReady}/{harnessesTotal || 5}</span>
+              <span>Silniki CLI gotowe: {harnessesReady}/{harnessesTotal || 7}</span>
             </span>
             <span className="fmf-stat-pill is-cyan">
               <span>Darmowe API (0 PLN): {freeProvidersReady}</span>
@@ -158,6 +163,18 @@ export default function MatrixRainHeader({
         </div>
 
         <div className="fmf-hero-actions">
+          {!standalone && onOpenStandaloneWindow && (
+            <button
+              type="button"
+              className="fmf-btn"
+              onClick={onOpenStandaloneWindow}
+              data-testid="forge-open-window-btn"
+              title="Otwórz Jarvis Forge 9.0 w osobnym, pełnowymiarowym oknie IDE"
+            >
+              <ExternalLink size={14} aria-hidden="true" />
+              <span>Osobne okno IDE</span>
+            </button>
+          )}
           <button
             type="button"
             className="fmf-btn fmf-btn-primary"

@@ -27,6 +27,7 @@ export interface JarvisDesktop {
   ensureLocalSiteOs?(url: string): Promise<{ ok: boolean; started?: boolean; skipped?: boolean; token?: string; error?: string }>;
   ensureLocalForge?(url?: string): Promise<{ ok: boolean; started?: boolean; skipped?: boolean; url?: string; token?: string; error?: string }>;
   stopLocalForge?(): Promise<{ ok: boolean; stopped?: boolean; externalProcess?: boolean; alreadyOff?: boolean; error?: string }>;
+  openForgeWindow?(): Promise<{ ok: boolean; reused?: boolean; error?: string }>;
   ensureLocalLive?(url?: string): Promise<{ ok: boolean; started?: boolean; skipped?: boolean; url?: string; token?: string; error?: string }>;
   stopLocalLive?(): Promise<{ ok: boolean; stopped?: boolean; externalProcess?: boolean; alreadyOff?: boolean; error?: string }>;
   ensureLocalOllama?(url: string): Promise<{ ok: boolean; started?: boolean; skipped?: boolean; error?: string }>;
@@ -2389,5 +2390,22 @@ export async function getSecurityStatusOnPc(): Promise<string> {
     summary: `Kernel: ${res.kernel || "?"}\n${safeLine}\n${mitLine}`,
     verified: true,
   });
+}
+
+/** Otwórz Jarvis Forge 9.0 w osobnym, dedykowanym oknie Electron (lub nowej karcie w trybie przeglądarkowym). */
+export async function openForgeWindowOnPc(): Promise<{ ok: boolean; reused?: boolean; error?: string }> {
+  const d = desktop();
+  if (d && d.openForgeWindow) {
+    try {
+      return await d.openForgeWindow();
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+  }
+  if (typeof window !== "undefined" && typeof window.open === "function") {
+    window.open("#forge", "_blank", "noopener");
+    return { ok: true, reused: false };
+  }
+  return { ok: false, error: "Brak obsługi osobnego okna w tym środowisku." };
 }
 

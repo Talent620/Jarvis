@@ -1,29 +1,34 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-21T11:41:10.148Z",
+  "generatedAt": "2026-12-21T12:43:21.386Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "fdecacb912b00df09d438690d33364aff1ac75ac",
-    "shortCommit": "fdecacb",
+    "commit": "90da9e3090c581cfb455c962aabd911ba4ec0041",
+    "shortCommit": "90da9e3",
     "branch": "feat/jarvis-sovereign-nexus-v5",
     "dirty": true,
     "changes": [
       "M android/app/capacitor.build.gradle",
       " M android/capacitor.settings.gradle",
       " M docs/jarvis-wiedza-drive/08_SAMOROZWOJ_SKILLE_MCP_I_TWORZENIE_FUNKCJI.md",
+      " M electron/main.cjs",
+      " M electron/preload.cjs",
+      " M forge/cli-harnesses.mjs",
       " M forge/providers.mjs",
       " M forge/server.mjs",
       " M src/components/ForgeWorkspace.tsx",
+      " M src/components/forge/MatrixRainHeader.tsx",
+      " M src/lib/desktop.ts",
       " M src/lib/forgeClient.ts",
       " M src/main.tsx",
-      "?? forge/cli-harnesses.mjs",
-      "?? project-memory/events/20261221T114109856Z-antigravity-jarvis-forge-8-matrix-foundry-harnesses-and-acco.json",
-      "?? src/components/forge/MatrixRainHeader.tsx",
-      "?? src/styles/forgeMatrixFoundry.css",
-      "?? tests/jarvisForgeMatrixAndHarnesses.test.ts"
+      " M src/styles/forgeMatrixFoundry.css",
+      " M tests/jarvisForgeMatrixAndHarnesses.test.ts",
+      "?? forge/background-daemon.mjs",
+      "?? forge/guardrail-prompts.mjs",
+      "?? project-memory/events/20261221T124321126Z-antigravity-jarvis-forge-9-standalone-ide-daemon-guardrails-.json"
     ],
-    "worktreeFingerprint": "d71ddbf31523f3ae6315c7402f6ab6d0104c0e75c7bd5b0c9cbf72667c15cab9"
+    "worktreeFingerprint": "b933a9043753c7292d1b84c32c837ecb646441723b47477b8061208d164f81c2"
   },
   "repository": {
     "status": "OK",
@@ -45,7 +50,7 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 513
+      "files": 514
     },
     {
       "dir": "src/lib",
@@ -57,11 +62,11 @@
     },
     {
       "dir": "project-memory",
-      "files": 171
+      "files": 172
     },
     {
       "dir": "src/components",
-      "files": 129
+      "files": 130
     },
     {
       "dir": "skills",
@@ -101,7 +106,7 @@
     },
     {
       "dir": "forge",
-      "files": 13
+      "files": 14
     },
     {
       "dir": "proxy",
@@ -121,7 +126,7 @@
     },
     {
       "dir": "src/styles",
-      "files": 9
+      "files": 10
     },
     {
       "dir": "tools",
@@ -631,6 +636,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "90da9e3",
+      "date": "2026-12-21T12:41:14+01:00",
+      "subject": "feat(forge): add Matrix Sovereign Cyber-Foundry UI, 5 CLI harnesses, key pool rotation and 0-PLN coding presets"
+    },
+    {
       "hash": "fdecacb",
       "date": "2026-12-21T12:16:17+01:00",
       "subject": "feat(research,drive): add JARVIS_Wiedza Drive bundle and 5-layer relentless deep research engine"
@@ -674,11 +684,6 @@
       "hash": "5aa7b75",
       "date": "2026-12-20T17:48:20+01:00",
       "subject": "perf(bundle): lazy ErrorRemedyCard & async task recovery (index-*.js 200.66 kB, -90.8%)"
-    },
-    {
-      "hash": "6839f13",
-      "date": "2026-12-20T17:37:14+01:00",
-      "subject": "feat(sovereign-core): implement JARVIS 7.0 Sovereign Pioneer Upgrade (5 pillars)"
     }
   ],
   "checks": {
@@ -692,7 +697,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita 4c0d75e, HEAD to fdecacb — kod się różni",
+      "reason": "raport z commita 4c0d75e, HEAD to 90da9e3 — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -705,7 +710,7 @@
         "problems": "✖ 4 problems (1 error, 3 warnings)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to fdecacb — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 90da9e3 — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -719,7 +724,7 @@
         "tests": "Tests  1 failed | 4594 passed (4595)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to fdecacb — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 90da9e3 — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -732,7 +737,7 @@
         "built": null
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to fdecacb — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 90da9e3 — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -890,10 +895,18 @@
     ]
   },
   "events": {
-    "total": 139,
-    "valid": 139,
+    "total": 140,
+    "valid": 140,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261221T124321126Z-antigravity-jarvis-forge-9-standalone-ide-daemon-guardrails-.json",
+        "timestamp": "2026-12-21T12:43:21.126Z",
+        "agent": "antigravity",
+        "taskId": "jarvis-forge-9-standalone-ide-daemon-guardrails-stream-json",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Użytkownik może 1 klikiem otworzyć osobne okno Forge IDE oraz zalogować opcjonalnie claude_code/gh/AI Studio (6/7 silników CLI w tym Claude 5.5 Ultra już działa!)."
+      },
       {
         "file": "project-memory/events/20261221T114109856Z-antigravity-jarvis-forge-8-matrix-foundry-harnesses-and-acco.json",
         "timestamp": "2026-12-21T11:41:09.856Z",
@@ -965,20 +978,12 @@
         "taskId": "jarvis7-sovereign-pioneer-upgrade",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Restart DISPLAY=:0 i aktualizacja 8 plików Google Drive AI Studio"
-      },
-      {
-        "file": "project-memory/events/20261220T152358532Z-antigravity-post-audit-hardening-and-decomp.json",
-        "timestamp": "2026-12-20T15:23:58.532Z",
-        "agent": "antigravity",
-        "taskId": "post-audit-hardening-and-decomp",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Fizyczna weryfikacja barge-in z pre-roll 560 ms na Jabra Link 370 oraz ewentualna dalsza dekompozycja Settings.tsx."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261221T114109856Z-antigravity-jarvis-forge-8-matrix-foundry-harnesses-and-acco.json",
-    "text": "Po kliknięciu Zaloguj OAuth na karcie Claude Code użytkownik dokończy sesję Anthropic w Chrome (4/5 silniki CLI i 7/8 kont już aktywne)."
+    "from": "project-memory/events/20261221T124321126Z-antigravity-jarvis-forge-9-standalone-ide-daemon-guardrails-.json",
+    "text": "Użytkownik może 1 klikiem otworzyć osobne okno Forge IDE oraz zalogować opcjonalnie claude_code/gh/AI Studio (6/7 silników CLI w tym Claude 5.5 Ultra już działa!)."
   },
   "decisions": [
     {
@@ -1088,5 +1093,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "d0cb004fdf2b1196b087cf220bc702a406f8e34ee2e1dce9d6008d83874a2804"
+  "integrity": "d4ba1eb71c5940302839e40e62b8f9686667823c21890efc39e23ac53aa9c50d"
 }

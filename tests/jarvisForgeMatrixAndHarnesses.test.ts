@@ -4,6 +4,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { execFileSync } from "node:child_process";
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
@@ -14,6 +15,13 @@ import {
   runCliHarness,
   SUPPORTED_HARNESS_IDS,
 } from "../forge/cli-harnesses.mjs";
+import {
+  buildGuardrailPromptBlock,
+  loadGuardrailConfig,
+  saveGuardrailConfig,
+  validateWorktreeSafety,
+} from "../forge/guardrail-prompts.mjs";
+import { createBackgroundForgeDaemon } from "../forge/background-daemon.mjs";
 import { createForgeServer } from "../forge/server.mjs";
 import ForgeWorkspace from "../src/components/ForgeWorkspace";
 
@@ -206,9 +214,11 @@ describe("JARVIS FORGE 8.0 — CLI Harnesses & Server Routes", () => {
     expect(snap.ok).toBe(true);
     expect(snap.harnesses.map((h: { id: string }) => h.id)).toEqual([
       "antigravity",
+      "claude_ultra",
       "codex",
       "gemini_cli",
       "opencode",
+      "qwen_code",
       "claude_code",
     ]);
     expect(snap.accounts.length).toBeGreaterThanOrEqual(7);
@@ -268,9 +278,16 @@ describe("JARVIS FORGE 8.0 — Matrix Sovereign Cyber-Foundry UI & Guards", () =
     expect(m.host.querySelector('[data-testid="forge-engines-grid"]')).toBeTruthy();
     expect(m.host.querySelector('[data-testid="forge-accounts-bar"]')).toBeTruthy();
 
-    for (const eng of ["forge_free_mesh", "antigravity", "codex", "gemini_cli", "opencode", "claude_code", "arena"]) {
+    for (const eng of ["forge_free_mesh", "antigravity", "claude_ultra", "codex", "gemini_cli", "opencode", "qwen_code", "claude_code", "arena"]) {
       expect(m.host.querySelector(`[data-testid="forge-engine-${eng}"]`)).toBeTruthy();
     }
+    expect(m.host.querySelector('[data-testid="forge-open-window-btn"]')).toBeTruthy();
+    expect(m.host.querySelector('[data-testid="forge-live-status-strip"]')).toBeTruthy();
+    expect(m.host.querySelector('[data-testid="forge-daemon-panel"]')).toBeTruthy();
+
+    const guardToggle = m.host.querySelector('[data-testid="forge-toggle-guardrails-btn"]') as HTMLButtonElement;
+    flushSync(() => guardToggle.click());
+    expect(m.host.querySelector('[data-testid="forge-guardrails-panel"]')).toBeTruthy();
 
     const themeBtn = m.host.querySelector('[data-testid="forge-matrix-theme-toggle"]') as HTMLButtonElement;
     expect(themeBtn).toBeTruthy();
@@ -279,6 +296,131 @@ describe("JARVIS FORGE 8.0 — Matrix Sovereign Cyber-Foundry UI & Guards", () =
     flushSync(() => themeBtn.click());
     expect(m.host.querySelector(".forge-panel")?.classList.contains("is-matrix-foundry")).toBe(true);
     m.unmount();
+
+    // Standalone window mode renders without Modal wrapper
+    const m2 = mount(React.createElement(ForgeWorkspace, { standalone: true, onClose: () => {} }));
+    expect(m2.host.querySelector(".forge-panel.is-standalone-ide")).toBeTruthy();
+    expect(m2.host.querySelector('[data-testid="forge-open-window-btn"]')).toBeFalsy();
+    m2.unmount();
+  });
+
+  it("Forge 9.0: wycofuje GitHub Models, aktualizuje Gemini 3.8, egzekwuje private_client_repo, parsuje x-ratelimit-*", async () => {
+    expect(FORGE_PROVIDERS.github.deprecated).toBe(true);
+    expect(FORGE_PROVIDERS.gemini.roleModels.developer).toBe("gemini-3.8-flash");
+    expect(FORGE_PROVIDERS.gemini.roleModels.reviewer).toBe("gemini-3.5-flash-lite");
+    expect(FORGE_PROVIDERS.gemini.privacyNote).toContain("EOG");
+
+    const pool = createProviderPool({
+      env: {},
+      runtimeKeys: { nvidia: "nv1", github: "ghp_dummy", gemini: "AIzaDummy" },
+    });
+    const mDefault = await pool.getProviderMatrix({ costPolicy: "zero_cost", probeLocal: false });
+    expect(mDefault.find((p: { id: string }) => p.id === "github")?.status).toBe("retired");
+    expect(mDefault.find((p: { id: string }) => p.id === "nvidia")?.status).toBe("ready");
+
+    const mPrivate = await pool.getProviderMatrix({
+      costPolicy: "zero_cost",
+      repoPrivacyPolicy: "private_client_repo",
+      privacyAllowlist: [],
+      probeLocal: false,
+    });
+    expect(mPrivate.find((p: { id: string }) => p.id === "nvidia")?.status).toBe("blocked_by_privacy");
+    expect(mPrivate.find((p: { id: string }) => p.id === "gemini")?.status).toBe("blocked_by_privacy");
+
+    const mPrivateAllowed = await pool.getProviderMatrix({
+      costPolicy: "zero_cost",
+      repoPrivacyPolicy: "private_client_repo",
+      privacyAllowlist: ["nvidia"],
+      probeLocal: false,
+    });
+    expect(mPrivateAllowed.find((p: { id: string }) => p.id === "nvidia")?.status).toBe("ready");
+
+    // Rate-limit headers telemetry check
+    const savedEp = FORGE_PROVIDERS.nvidia.endpoint;
+    const rlSrv = http.createServer((_req, res) => {
+      res.writeHead(200, {
+        "Content-Type": "application/json",
+        "x-ratelimit-remaining-requests": "39",
+        "x-ratelimit-limit-requests": "40",
+        "x-ratelimit-remaining-tokens": "12000",
+      });
+      res.end(JSON.stringify({ choices: [{ message: { role: "assistant", content: "ok-rl" } }] }));
+    });
+    await new Promise<void>((r) => rlSrv.listen(0, "127.0.0.1", () => r()));
+    const { port } = rlSrv.address() as { port: number };
+    try {
+      FORGE_PROVIDERS.nvidia.endpoint = `http://127.0.0.1:${port}/chat`;
+      const pRl = createProviderPool({ env: {}, runtimeKeys: { nvidia: "nv1" } });
+      await pRl.invokeForRole("developer", { system: "s", messages: [{ role: "user", content: "hi" }], preferredProvider: "nvidia" });
+      const mat = await pRl.getProviderMatrix({ costPolicy: "zero_cost", probeLocal: false });
+      expect(mat.find((p: { id: string }) => p.id === "nvidia")?.rateLimit?.remainingRequests).toBe("39");
+    } finally {
+      FORGE_PROVIDERS.nvidia.endpoint = savedEp;
+      await new Promise<void>((r) => rlSrv.close(() => r()));
+    }
+  });
+
+  it("Forge 9.0: guardrails i demon pracy w tle (izolowane git worktree + auto-failover)", async () => {
+    const repo = makeTmp("forge-daemon-");
+    fs.mkdirSync(path.join(repo, "src/styles"), { recursive: true });
+    fs.writeFileSync(path.join(repo, "src/hello.ts"), "export const greet = () => 'hi';\n", "utf8");
+    execFileSync("git", ["init", "-q"], { cwd: repo });
+    execFileSync("git", ["config", "user.email", "forge9@jarvis.local"], { cwd: repo });
+    execFileSync("git", ["config", "user.name", "Forge 9"], { cwd: repo });
+    execFileSync("git", ["add", "."], { cwd: repo });
+    execFileSync("git", ["commit", "-q", "-m", "init"], { cwd: repo });
+
+    const savedCfg = saveGuardrailConfig(repo, {
+      customPromptText: "Zawsze zachowuj proste eksporty.",
+      repoPrivacyPolicy: "eea_safe_free",
+    });
+    expect(loadGuardrailConfig(repo).customPromptText).toContain("proste eksporty");
+    expect(buildGuardrailPromptBlock(savedCfg)).toContain("es2019_skia_safe");
+
+    // Walidator wykrywa blur/oklab i ES2019
+    fs.writeFileSync(path.join(repo, "src/styles/bad.css"), ".x { backdrop-filter: blur(8px); background: linear-gradient(in oklab, red, blue); }\n", "utf8");
+    fs.writeFileSync(path.join(repo, "src/bad.ts"), "export const f = (s: string) => s.replaceAll('a','b');\n", "utf8");
+    const badCheck = validateWorktreeSafety(repo, ["src/styles/bad.css", "src/bad.ts"]);
+    expect(badCheck.ok).toBe(false);
+    expect(badCheck.violations.length).toBeGreaterThanOrEqual(3);
+    fs.unlinkSync(path.join(repo, "src/styles/bad.css"));
+    fs.unlinkSync(path.join(repo, "src/bad.ts"));
+
+    // Demon tła: pierwszy silnik pada -> auto-failover na drugi -> READY_TO_APPLY -> główne repo nietknięte do momentu apply!
+    const calls: string[] = [];
+    const daemon = createBackgroundForgeDaemon({
+      defaultRepoRoot: repo,
+      harnessRunner: async ({ harnessId, repoRoot: wtPath }: { harnessId: string; repoRoot: string }) => {
+        calls.push(harnessId);
+        if (harnessId === "opencode") {
+          return { ok: false, exitCode: 1, stderr: "rate limit 429" };
+        }
+        fs.writeFileSync(path.join(wtPath, "src/hello.ts"), "export const greet = () => 'hello forge 9';\n", "utf8");
+        return { ok: true, exitCode: 0, stdout: "Zaktualizowano greet()", durationMs: 42 };
+      },
+    });
+    try {
+      const enq = daemon.enqueue({
+        goal: "Zmień tekst powitania",
+        engine: "opencode",
+        fallbackEngines: ["qwen_code"],
+        repoRoot: repo,
+      });
+      expect(enq.ok).toBe(true);
+      await daemon.waitForIdle();
+      const jobs = daemon.listJobs();
+      expect(calls).toEqual(["opencode", "qwen_code"]);
+      expect(jobs[0].failoverUsed).toBe(true);
+      expect(jobs[0].status).toBe("READY_TO_APPLY");
+      // Główne repo wciąż ma starą treść przed apply!
+      expect(fs.readFileSync(path.join(repo, "src/hello.ts"), "utf8")).toContain("'hi'");
+
+      const applied = daemon.applyJob(jobs[0].id);
+      expect(applied.ok).toBe(true);
+      expect(fs.readFileSync(path.join(repo, "src/hello.ts"), "utf8")).toContain("'hello forge 9'");
+    } finally {
+      daemon.shutdown();
+    }
   });
 
   it("nowe/zmienione pliki są zgodne z ES2019 i CSS spełnia Zero-Blur / Zero-Oklab / Zero-CSS4", () => {
