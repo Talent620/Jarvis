@@ -59,8 +59,11 @@ import {
   applyQuickModelChoice,
   COLAB_MODEL_CATALOG,
   enableOneClickUnfilteredFreeMode,
+  listModelDirectory,
   listReadyQuickModels,
+  MODEL_DIRECTORY_CATEGORIES,
   switchColabModelLive,
+  type ModelDirectoryCategoryId,
 } from "../lib/modelHub";
 import { runAutonomousSelfRepair } from "../lib/selfRepairAgent";
 import {
@@ -280,6 +283,7 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
   const [colabBusy, setColabBusy] = useState(false);
   const [colabStatus, setColabStatus] = useState<ColabRuntimeStatus>(() => getColabStatus());
   const [colabSwapBusy, setColabSwapBusy] = useState("");
+  const [directoryCat, setDirectoryCat] = useState<ModelDirectoryCategoryId | "all">("all");
   useEffect(() => {
     const off = subscribeColabStatus(setColabStatus);
     if (getColabStatus().configured) void checkActiveColabHealth(4500);
@@ -1409,6 +1413,134 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                         {q.active ? "✓ " : ""}{q.badge} {q.label}
                       </button>
                     ))}
+                  </div>
+
+                  {/* 📚 Katalog modeli według kategorii (foto / wideo / wizja / kod / głos PL) */}
+                  <div
+                    data-testid="model-directory-section"
+                    style={{
+                      marginTop: 12,
+                      padding: "12px",
+                      borderRadius: 12,
+                      background: "rgba(11, 20, 17, 0.96)",
+                      border: "1px solid rgba(50, 217, 137, 0.28)",
+                      display: "grid",
+                      gap: 10,
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: 13.5, fontWeight: 700, color: "#edf4ef" }}>
+                        📚 Katalog modeli według kategorii
+                      </div>
+                      <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>
+                        Standardowe modele do obrazów, wideo, wizji, kodu i rozmowy po polsku — z opisem zastosowania, kosztów i wymagań GPU.
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                      <button
+                        type="button"
+                        className={`brain-model-chip ${directoryCat === "all" ? "active" : ""}`}
+                        style={{ minHeight: 44, padding: "6px 12px" }}
+                        onClick={() => setDirectoryCat("all")}
+                      >
+                        Wszystkie ({listModelDirectory().length})
+                      </button>
+                      {MODEL_DIRECTORY_CATEGORIES.map((cat) => (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          className={`brain-model-chip ${directoryCat === cat.id ? "active" : ""}`}
+                          style={{ minHeight: 44, padding: "6px 12px" }}
+                          title={cat.description}
+                          onClick={() => setDirectoryCat(cat.id)}
+                        >
+                          {cat.badge} {cat.title} ({listModelDirectory(cat.id).length})
+                        </button>
+                      ))}
+                    </div>
+                    <div style={{ display: "grid", gap: 10 }}>
+                      {MODEL_DIRECTORY_CATEGORIES.filter((cat) => directoryCat === "all" || directoryCat === cat.id).map((cat) => {
+                        const items = listModelDirectory(cat.id);
+                        return (
+                          <div key={cat.id} style={{ display: "grid", gap: 6 }}>
+                            <div style={{ fontSize: 12.5, fontWeight: 700, color: "#a7f3d0" }}>
+                              {cat.badge} {cat.title}
+                              <span className="muted" style={{ fontWeight: 400, fontSize: 11.5, marginLeft: 6 }}>
+                                {cat.description}
+                              </span>
+                            </div>
+                            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 8 }}>
+                              {items.map((item) => {
+                                const isActiveColab = Boolean(
+                                  item.colabSwitchId &&
+                                  colabStatus.state === "online" &&
+                                  (colabStatus.model || s.model) === item.colabSwitchId,
+                                );
+                                return (
+                                  <div
+                                    key={item.id}
+                                    style={{
+                                      padding: "10px",
+                                      borderRadius: 10,
+                                      background: isActiveColab ? "rgba(18, 52, 38, 0.96)" : "rgba(17, 28, 23, 0.95)",
+                                      border: isActiveColab
+                                        ? "1px solid rgba(50, 217, 137, 0.65)"
+                                        : "1px solid rgba(167, 182, 172, 0.18)",
+                                      display: "grid",
+                                      gap: 4,
+                                      alignContent: "space-between",
+                                    }}
+                                  >
+                                    <div style={{ display: "grid", gap: 4 }}>
+                                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 6 }}>
+                                        <span style={{ fontSize: 12.5, fontWeight: 700, color: "#edf4ef" }}>
+                                          {isActiveColab ? "✓ " : ""}{item.label}
+                                        </span>
+                                        <span className="muted" style={{ fontSize: 10.5, textAlign: "right" }}>
+                                          {item.costLabel}
+                                        </span>
+                                      </div>
+                                      <div className="muted" style={{ fontSize: 11 }}>
+                                        {item.providerLabel} · {item.hardwareNote}
+                                      </div>
+                                      <div style={{ fontSize: 11.5, color: "#d4e0d8", lineHeight: 1.35 }}>
+                                        {item.strengths}
+                                      </div>
+                                      <div className="muted" style={{ fontSize: 11 }}>
+                                        <b style={{ color: "#a7f3d0" }}>Najlepszy do:</b> {item.bestFor}
+                                      </div>
+                                    </div>
+                                    {item.colabSwitchId && colabStatus.state === "online" && (
+                                      <button
+                                        type="button"
+                                        className={`brain-model-chip ${isActiveColab ? "active" : ""}`}
+                                        disabled={Boolean(colabSwapBusy) || isActiveColab}
+                                        style={{ minHeight: 44, marginTop: 4, padding: "6px 10px", justifyContent: "center" }}
+                                        onClick={async () => {
+                                          const targetId = item.colabSwitchId!;
+                                          setColabSwapBusy(item.label);
+                                          toast(`⏳ Ładuję ${item.label} na GPU Google Colab…`);
+                                          const res = await switchColabModelLive(targetId);
+                                          setColabSwapBusy("");
+                                          setS((p) => ({ ...p, ...store.settings }));
+                                          toast(res.message);
+                                        }}
+                                      >
+                                        {isActiveColab
+                                          ? "✓ Aktywny na Colab GPU"
+                                          : colabSwapBusy === item.label
+                                            ? "⏳ Przełączam…"
+                                            : "Przełącz na Colab"}
+                                      </button>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
 
                   {/* Ręczny wybór dostawcy, konkretnego modelu i trybu — zwinięty, żeby ekran był czysty dla każdego */}

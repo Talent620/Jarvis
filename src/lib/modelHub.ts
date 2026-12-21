@@ -1249,3 +1249,315 @@ export function enableOneClickUnfilteredFreeMode(opts: { withIncognito?: boolean
       "Uwaga: NVIDIA/Cohere mają własne filtry serwerowe — dla pełnego NSFW bez cenzury dodaj darmowy klucz OpenRouter (dolphin-mistral-24b-venice-edition:free) albo uruchom lokalnie: ollama pull dolphin-mistral.",
   };
 }
+
+// === Czytelny katalog standardowych modeli według kategorii (foto / wideo / wizja / kod / głos) ===
+
+export type ModelDirectoryCategoryId =
+  | "image_gen_edit"
+  | "video_gen"
+  | "vision_vlm"
+  | "coding_reasoning"
+  | "chat_voice";
+
+export interface ModelDirectoryCategory {
+  id: ModelDirectoryCategoryId;
+  badge: string;
+  title: string;
+  description: string;
+}
+
+export interface ModelDirectoryEntry {
+  id: string;
+  category: ModelDirectoryCategoryId;
+  label: string;
+  providerLabel: string;
+  costLabel: string;
+  hardwareNote: string;
+  strengths: string;
+  bestFor: string;
+  colabSwitchId?: string;
+  noteTag?: string;
+}
+
+export const MODEL_DIRECTORY_CATEGORIES: ModelDirectoryCategory[] = [
+  {
+    id: "image_gen_edit",
+    badge: "🖼",
+    title: "Obrazy i edycja",
+    description: "Tworzenie grafik z opisu, retusz zdjęć, packshoty produktowe, stylizacja i spójne fikcyjne ilustracje.",
+  },
+  {
+    id: "video_gen",
+    badge: "🎬",
+    title: "Wideo i animacje",
+    description: "Generowanie krótkich ujęć wideo z tekstu lub obrazu (text/image-to-video) i prostych animacji scen.",
+  },
+  {
+    id: "vision_vlm",
+    badge: "👁",
+    title: "Wizja i analiza obrazu",
+    description: "Rozpoznawanie zawartości zdjęć, odczyt zrzutów ekranu, OCR paragonów/dokumentów oraz schematów.",
+  },
+  {
+    id: "coding_reasoning",
+    badge: "💻",
+    title: "Kodowanie i logika",
+    description: "Pisanie i naprawa kodu, analiza repozytoriów, matematyka, planowanie zadań i wywoływanie narzędzi.",
+  },
+  {
+    id: "chat_voice",
+    badge: "🗣",
+    title: "Rozmowa i głos PL",
+    description: "Szybkie i naturalne dialogi po polsku w czacie oraz rozmowie głosowej na żywo (Live).",
+  },
+];
+
+export const MODEL_DIRECTORY_ENTRIES: ModelDirectoryEntry[] = [
+  // Obrazy i edycja
+  {
+    id: "black-forest-labs/FLUX.2-klein-4B",
+    category: "image_gen_edit",
+    label: "FLUX.2-klein-4B",
+    providerLabel: "Google Colab GPU",
+    costLabel: "Colab CU (L4/A100)",
+    hardwareNote: "L4 / A100 · wbudowany w notebook",
+    strengths: "Wysoka jakość światła, detali i kompozycji z opisu; działa bezpośrednio na Twoim GPU Colab.",
+    bestFor: "Grafiki promocyjne, ilustracje, tła i koncepty.",
+    noteTag: "Wbudowany w Colab",
+  },
+  {
+    id: "black-forest-labs/FLUX.1-schnell",
+    category: "image_gen_edit",
+    label: "FLUX.1-schnell",
+    providerLabel: "Google Colab GPU",
+    costLabel: "Colab CU (L4/A100)",
+    hardwareNote: "L4 / A100 · 4 kroki",
+    strengths: "Bardzo szybkie generowanie czystych obrazów z krótkiego opisu (mało kroków próbkowania).",
+    bestFor: "Szybkie iteracje pomysłów i miniatur.",
+    noteTag: "Wbudowany w Colab",
+  },
+  {
+    id: "stabilityai/sdxl-turbo",
+    category: "image_gen_edit",
+    label: "SDXL-Turbo",
+    providerLabel: "Google Colab GPU",
+    costLabel: "Colab CU (T4/L4)",
+    hardwareNote: "T4 / L4 · bardzo lekki",
+    strengths: "Natychmiastowe szkice i warianty kadrów (1–4 kroki), małe wymagania pamięci VRAM.",
+    bestFor: "Błyskawiczne podglądy koncepcji i testowanie promptów.",
+    noteTag: "Wbudowany w Colab",
+  },
+  {
+    id: "gemini-2.5-flash-image",
+    category: "image_gen_edit",
+    label: "Gemini Nano Banana",
+    providerLabel: "Google Gemini (Studio)",
+    costLabel: "0 zł (limit darmowy API)",
+    hardwareNote: "Chmura Google · bez GPU",
+    strengths: "Świetna edycja istniejących zdjęć poleceniem tekstowym z zachowaniem kadru i oświetlenia.",
+    bestFor: "Retusz, poprawa tła, zdjęcia produktowe i szybkie przeróbki.",
+  },
+  {
+    id: "fal-flux-kontext",
+    category: "image_gen_edit",
+    label: "FLUX.1 Kontext Pro",
+    providerLabel: "fal.ai (Studio)",
+    costLabel: "Płatny (~0,04 USD/obraz)",
+    hardwareNote: "Chmura fal.ai · wymaga klucza",
+    strengths: "Bardzo precyzyjna edycja wieloetapowa z zachowaniem spójności obiektu, stylu i kompozycji.",
+    bestFor: "Kolejne poprawki tej samej grafiki i projekty reklamowe.",
+  },
+  {
+    id: "pollinations-flux",
+    category: "image_gen_edit",
+    label: "Pollinations (FLUX)",
+    providerLabel: "Chmura bez klucza",
+    costLabel: "0 zł (bez logowania)",
+    hardwareNote: "Brak GPU i brak klucza",
+    strengths: "Działa od ręki bez żadnej konfiguracji; wyłącznie generowanie z opisu (bez edycji plików).",
+    bestFor: "Szybkie testy i proste grafiki na start.",
+  },
+  {
+    id: "local-photo-editor",
+    category: "image_gen_edit",
+    label: "Retusz w urządzeniu",
+    providerLabel: "Lokalny (Studio)",
+    costLabel: "0 zł · offline",
+    hardwareNote: "Działa na PC i telefonie",
+    strengths: "Natychmiastowe filtry i korekty bez internetu: Odśwież, Odnów, Obróć, Packshot, Czarno-białe, Złote światło.",
+    bestFor: "Prywatna, błyskawiczna obróbka zdjęć bez wysyłania do chmury.",
+  },
+  {
+    id: "local-sd-a1111",
+    category: "image_gen_edit",
+    label: "Lokalny Stable Diffusion",
+    providerLabel: "A1111 / Forge (PC)",
+    costLabel: "0 zł · offline",
+    hardwareNote: "Własne GPU (np. 8–16 GB VRAM)",
+    strengths: "Pełna kontrola nad lokalnymi wagami, brak limitów i brak opłat za obraz.",
+    bestFor: "Praca offline na własnym mocniejszym komputerze.",
+  },
+
+  // Wideo i animacje
+  {
+    id: "Wan-AI/Wan2.2-TI2V-5B-Diffusers",
+    category: "video_gen",
+    label: "Wan 2.2 TI2V 5B",
+    providerLabel: "Google Colab GPU",
+    costLabel: "Colab CU (L4/A100)",
+    hardwareNote: "Min. L4 22,5 GB lub A100 40 GB · włącz ENABLE_COLAB_VIDEO_GEN=True",
+    strengths: "Tworzy krótkie płynne klipy z opisu tekstowego lub klatki początkowej (image-to-video).",
+    bestFor: "Animacje produktowe, ujęcia koncepcyjne, klipy do prezentacji i rolek.",
+    noteTag: "Wbudowany w Colab",
+  },
+
+  // Wizja i analiza obrazu
+  {
+    id: "mlabonne/gemma-3-12b-it-abliterated",
+    category: "vision_vlm",
+    label: "Gemma3-12B Vision",
+    providerLabel: "Google Colab GPU",
+    costLabel: "Colab CU (T4/L4)",
+    hardwareNote: "T4 / L4 · ~9,8 GB VRAM (lekki)",
+    strengths: "Łączy sprawną analizę obrazów i dobrą polszczyznę z dużym zapasem VRAM na długą rozmowę.",
+    bestFor: "Zrzuty ekranu, OCR dokumentów, opisy zdjęć i prywatna praca z obrazem.",
+    colabSwitchId: "mlabonne/gemma-3-12b-it-abliterated",
+  },
+  {
+    id: "mlabonne/gemma-3-27b-it-abliterated",
+    category: "vision_vlm",
+    label: "Gemma3-27B Vision",
+    providerLabel: "Google Colab GPU",
+    costLabel: "Colab CU (L4/A100)",
+    hardwareNote: "L4 / A100 · ~18,4 GB VRAM",
+    strengths: "Wyraźnie wyższa precyzja języka polskiego i opisu złożonych zdjęć niż w wersji 12B.",
+    bestFor: "Dokładniejsza analiza zdjęć, prezentacji i ekranów na L4.",
+    colabSwitchId: "mlabonne/gemma-3-27b-it-abliterated",
+  },
+  {
+    id: "huihui-ai/Huihui-Qwen3-VL-32B-Instruct-abliterated",
+    category: "vision_vlm",
+    label: "Qwen3-VL-32B",
+    providerLabel: "Google Colab GPU",
+    costLabel: "Colab CU (A100)",
+    hardwareNote: "A100 · ~21,6 GB VRAM",
+    strengths: "Najmocniejszy otwarty model wizyjny w katalogu: drobny tekst, schematy, wykresy i detale techniczne.",
+    bestFor: "Trudne zrzuty ekranu, schematy elektroniczne, dokumenty i precyzyjny OCR.",
+    colabSwitchId: "huihui-ai/Huihui-Qwen3-VL-32B-Instruct-abliterated",
+  },
+  {
+    id: "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    category: "vision_vlm",
+    label: "Nemotron 3.5 Super VL 120B",
+    providerLabel: "NVIDIA NIM",
+    costLabel: "0 zł (limit API)",
+    hardwareNote: "Chmura NVIDIA · bez GPU",
+    strengths: "Duży model 120B MoE z wizją — działa błyskawicznie bez zajmowania pamięci Twojego GPU.",
+    bestFor: "Codzienne pytania o zrzuty ekranu i zdjęcia przy wyłączonym Colabie.",
+  },
+
+  // Kodowanie i logika
+  {
+    id: "Qwen/Qwen2.5-Coder-14B-Instruct",
+    category: "coding_reasoning",
+    label: "Qwen2.5-Coder-14B",
+    providerLabel: "Google Colab GPU",
+    costLabel: "Colab CU (T4/L4)",
+    hardwareNote: "T4 / L4 · ~10,8 GB VRAM",
+    strengths: "Specjalista od TypeScript, Pythona, komend Ubuntu, refaktoryzacji i napraw błędów.",
+    bestFor: "Programowanie, debugowanie i automatyzacja na L4/T4.",
+    colabSwitchId: "Qwen/Qwen2.5-Coder-14B-Instruct",
+  },
+  {
+    id: "Qwen/Qwen3-32B",
+    category: "coding_reasoning",
+    label: "Qwen3-32B",
+    providerLabel: "Google Colab GPU",
+    costLabel: "Colab CU (A100)",
+    hardwareNote: "A100 · ~22,6 GB VRAM",
+    strengths: "Mocne rozumowanie wieloetapowe, matematyka, architektura systemów i inżynieria.",
+    bestFor: "Trudne problemy projektowe, kod i analiza techniczna.",
+    colabSwitchId: "Qwen/Qwen3-32B",
+  },
+  {
+    id: "Qwen/Qwen2.5-72B-Instruct-AWQ",
+    category: "coding_reasoning",
+    label: "Qwen2.5-72B AWQ",
+    providerLabel: "Google Colab / Modal GPU",
+    costLabel: "Colab A100 80 GB / Modal",
+    hardwareNote: "A100 80 GB · ~43,2 GB VRAM",
+    strengths: "Flagowa jakość do strategii, biznesu, narzędzi JSON i złożonych analiz dokumentów.",
+    bestFor: "Najważniejsze zadania analityczne i praca agentowa.",
+    colabSwitchId: "Qwen/Qwen2.5-72B-Instruct-AWQ",
+  },
+  {
+    id: "NousResearch/Hermes-4-14B",
+    category: "coding_reasoning",
+    label: "Hermes-4-14B",
+    providerLabel: "Google Colab GPU",
+    costLabel: "Colab CU (T4/L4)",
+    hardwareNote: "T4 / L4 · ~10,8 GB VRAM",
+    strengths: "Świetna dyscyplina w wywoływaniu narzędzi i trzymaniu struktury planów.",
+    bestFor: "Zadania wielokrokowe i orkiestracja narzędzi na L4/T4.",
+    colabSwitchId: "NousResearch/Hermes-4-14B",
+  },
+  {
+    id: "qwen/qwen4-35b-a3b",
+    category: "coding_reasoning",
+    label: "Qwen4 35B A3B",
+    providerLabel: "NVIDIA NIM",
+    costLabel: "0 zł (limit API)",
+    hardwareNote: "Chmura NVIDIA · bez GPU",
+    strengths: "Szybki, nowoczesny model MoE dostępny od ręki w puli darmowej NVIDIA.",
+    bestFor: "Codzienny kod, narzędzia i zadania bez uruchamiania Colaba.",
+  },
+
+  // Rozmowa i głos PL
+  {
+    id: "speakleash/Bielik-11B-v2.6-Instruct",
+    category: "chat_voice",
+    label: "Bielik-11B PL",
+    providerLabel: "Google Colab GPU",
+    costLabel: "Colab CU (T4/L4)",
+    hardwareNote: "T4 / L4 · ~8,6 GB VRAM",
+    strengths: "Polski model o wyjątkowo naturalnej składni, idiomach i płynnym stylu wypowiedzi.",
+    bestFor: "Rozmowy po polsku, redakcja maili i treści firmowych.",
+    colabSwitchId: "speakleash/Bielik-11B-v2.6-Instruct",
+  },
+  {
+    id: "command-a-03-2025",
+    category: "chat_voice",
+    label: "Cohere Command-A",
+    providerLabel: "Cohere API",
+    costLabel: "0 zł (limit API)",
+    hardwareNote: "Chmura Cohere · bez GPU",
+    strengths: "Bardzo naturalna polszczyzna, dobra pamięć kontekstu i pewne działanie narzędzi.",
+    bestFor: "Codzienny czat po polsku, podsumowania i obsługa maili.",
+  },
+  {
+    id: "nvidia/nemotron-3.5-lightning-30b-a3b",
+    category: "chat_voice",
+    label: "Nemotron 3.5 Lightning 30B",
+    providerLabel: "NVIDIA NIM",
+    costLabel: "0 zł (limit API)",
+    hardwareNote: "Chmura NVIDIA · bez GPU",
+    strengths: "Bardzo niski czas reakcji (~0,4 s), świetny do płynnej rozmowy głosowej Live.",
+    bestFor: "Szybkie pytania i rozmowa głosowa bez zużywania CU.",
+  },
+  {
+    id: "dphn/Dolphin-Mistral-24B-Venice-Edition",
+    category: "chat_voice",
+    label: "Dolphin-24B Venice",
+    providerLabel: "Google Colab GPU",
+    costLabel: "Colab CU (L4/A100)",
+    hardwareNote: "L4 / A100 · ~16,7 GB VRAM",
+    strengths: "Naturalna, swobodna konwersacja i kreatywne pisanie bez sztywnego stylu korporacyjnego.",
+    bestFor: "Dłuższe rozmowy i kreatywne teksty na prywatnym GPU.",
+    colabSwitchId: "dphn/Dolphin-Mistral-24B-Venice-Edition",
+  },
+];
+
+export function listModelDirectory(category?: ModelDirectoryCategoryId): ModelDirectoryEntry[] {
+  if (!category) return MODEL_DIRECTORY_ENTRIES.slice();
+  return MODEL_DIRECTORY_ENTRIES.filter((entry) => entry.category === category);
+}

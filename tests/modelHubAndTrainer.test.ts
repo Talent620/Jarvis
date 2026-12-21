@@ -7,7 +7,9 @@ import {
   buildPersonalTrainingDatasetJsonl,
   COLAB_MODEL_CATALOG,
   fetchColabModelCatalog,
+  listModelDirectory,
   listReadyQuickModels,
+  MODEL_DIRECTORY_CATEGORIES,
   switchColabModelLive,
 } from "../src/lib/modelHub";
 import { store } from "../src/lib/store";
@@ -157,5 +159,31 @@ for p in sys.argv[1:]:
       path.join(REPO_ROOT, "JARVIS_COLAB_LIVE_PHONE.ipynb"),
       trainerPath,
     ]);
+  });
+
+  it("MODEL_DIRECTORY_CATEGORIES i listModelDirectory udostępniają 5 standardowych kategorii z opisami foto/wideo/wizja/kod/głos", () => {
+    const ids = MODEL_DIRECTORY_CATEGORIES.map((c) => c.id);
+    expect(ids).toEqual(["image_gen_edit", "video_gen", "vision_vlm", "coding_reasoning", "chat_voice"]);
+    for (const cat of MODEL_DIRECTORY_CATEGORIES) {
+      expect(cat.title.length).toBeGreaterThan(2);
+      expect(cat.description.length).toBeGreaterThan(15);
+      const entries = listModelDirectory(cat.id);
+      expect(entries.length).toBeGreaterThanOrEqual(1);
+      for (const e of entries) {
+        expect(e.strengths.length).toBeGreaterThan(10);
+        expect(e.bestFor.length).toBeGreaterThan(5);
+        expect(e.hardwareNote.length).toBeGreaterThan(3);
+      }
+    }
+    const imageIds = listModelDirectory("image_gen_edit").map((e) => e.id);
+    expect(imageIds).toContain("black-forest-labs/FLUX.2-klein-4B");
+    expect(imageIds).toContain("black-forest-labs/FLUX.1-schnell");
+    expect(imageIds).toContain("stabilityai/sdxl-turbo");
+    const videoIds = listModelDirectory("video_gen").map((e) => e.id);
+    expect(videoIds).toContain("Wan-AI/Wan2.2-TI2V-5B-Diffusers");
+
+    const all = listModelDirectory();
+    expect(all.length).toBeGreaterThanOrEqual(18);
+    expect(all.every((e) => !/face.?swap|deepfake|undress/i.test(`${e.id} ${e.label} ${e.strengths}`))).toBe(true);
   });
 });

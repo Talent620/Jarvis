@@ -1,20 +1,21 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-21T23:11:26.343Z",
+  "generatedAt": "2026-12-21T23:49:55.081Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "d39b2487ddfdc4c3145bef325817964b64a1836f",
-    "shortCommit": "d39b248",
+    "commit": "1437fffeb4cd15ae9185cc3cba249056d2962b8a",
+    "shortCommit": "1437fff",
     "branch": "feat/jarvis-sovereign-nexus-v5",
     "dirty": true,
     "changes": [
       "M android/app/capacitor.build.gradle",
       " M android/capacitor.settings.gradle",
-      " M src/lib/brain.ts",
-      " M tests/colabStabilityUncensoredAutonomy.test.ts"
+      " M src/components/Settings.tsx",
+      " M src/lib/modelHub.ts",
+      " M tests/modelHubAndTrainer.test.ts"
     ],
-    "worktreeFingerprint": "63a7133cd9f7814c4d667e58e443f66fe6ea0325dd811de1d6cd63edfed102d0"
+    "worktreeFingerprint": "592cb388d3e717682f6815243f956f50051e611fc579ec5cde9bb7f451b838b1"
   },
   "repository": {
     "status": "OK",
@@ -623,6 +624,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "1437fff",
+      "date": "2026-12-22T00:11:26+01:00",
+      "subject": "fix(chat-colab): zwiększ connectTimeoutMs do 12s i zatrzymaj cichy failover na 503 w trybie 18+"
+    },
+    {
       "hash": "d39b248",
       "date": "2026-12-22T00:00:48+01:00",
       "subject": "feat(ui): wyraźna karta NSFW 1-klik, oznaczenie ($ kredyty) dla płatnego OpenRouter i bezpieczny VRAM swap w Colab"
@@ -666,11 +672,6 @@
       "hash": "3671e0e",
       "date": "2026-12-21T16:19:27+01:00",
       "subject": "chore(memory): sync CURRENT_STATE @ 282b30d"
-    },
-    {
-      "hash": "282b30d",
-      "date": "2026-12-21T16:19:11+01:00",
-      "subject": "feat(desktop,forge): JARVIS 7.0 Sovereign Desktop Evolution & Forge Workbench — Multi-Window Registry, SyncBus, ToolStatus, Matrix Desktop UI i raporty QA"
     }
   ],
   "checks": {
@@ -684,7 +685,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita 4c0d75e, HEAD to d39b248 — kod się różni",
+      "reason": "raport z commita 4c0d75e, HEAD to 1437fff — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -697,7 +698,7 @@
         "problems": "✖ 4 problems (1 error, 3 warnings)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to d39b248 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 1437fff — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -711,7 +712,7 @@
         "tests": "Tests  1 failed | 4594 passed (4595)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to d39b248 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 1437fff — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -724,7 +725,7 @@
         "built": null
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to d39b248 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 1437fff — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -1080,5 +1081,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "d43deea6cbe33021057e657e350e2cdb936d90e7c82af380ec02a781772c8157"
+  "integrity": "36b7770773627a5da7121d80de7ab75afa61446fb9b002e65c153d4f7f3f7fa2"
 }
