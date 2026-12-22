@@ -696,6 +696,14 @@ describe("JARVIS v5.4.0 — Modal-First Always-Ready Benchmark (30+ scenariuszy 
 });
 
 describe("Cinema-Duplex: backchannel nie przerywa wypowiedzi AI", () => {
+  it("Styl partnerski w nocnej burzy mózgów", () => {
+    // Test weryfikujący naturalny polski ton bez wazeliny i schematycznych otwieraczy
+    const conversationPrompt = buildLiveConversationPrompt({ persona: "natural" });
+    expect(conversationPrompt).toContain("błyskotliwy");
+    expect(conversationPrompt).toContain("własne zdanie");
+    expect(conversationPrompt).not.toContain("formułki");
+  });
+
   it("krótkie przytaknięcia (mhm/ok/jasne) są klasyfikowane jako BACKCHANNEL, nie HARD_BARGE_IN", () => {
     // Przypadek brzegowy: użytkownik przytakiuje "mhm" podczas mówienia AI —
     // system NIE może przerwać strumienia TTS.
