@@ -195,6 +195,21 @@ describe("JARVIS Forge — Sovereign Matrix Workbench: Nawigacja, Presety, Skala
     }
   });
 
+  it("otwiera zakładkę Projekty z podsumowaniem, przyciskami Nadzorcy i formularzem nowego projektu", () => {
+    const view = mount(createElement(ForgeWorkspace, { standalone: true, onClose: () => {} }));
+    try {
+      click(view.host.querySelector('[data-testid="forge-nav-projects"]'));
+      expect(view.host.querySelector('[data-testid="forge-projects-view"]')).not.toBeNull();
+      expect(view.host.querySelector('[data-testid="forge-projects-verify-all-btn"]')).not.toBeNull();
+      expect(view.host.querySelector('[data-testid="forge-projects-add-btn"]')).not.toBeNull();
+      expect(view.host.querySelector('[data-testid="forge-new-project-form"]')).toBeNull();
+      click(view.host.querySelector('[data-testid="forge-projects-add-btn"]'));
+      expect(view.host.querySelector('[data-testid="forge-new-project-form"]')).not.toBeNull();
+    } finally {
+      view.unmount();
+    }
+  });
+
   it("renderuje główny kokpit 1-klik, Radar na żywo, Rentgen Zmian X-Ray oraz przełącznik Apex Paid Omni-Router", () => {
     const view = mount(createElement(ForgeWorkspace, { standalone: true, onClose: () => {} }));
     try {

@@ -1642,6 +1642,7 @@ export interface ForgeNonstopQueueStatus {
   liveActivity?: ForgeLiveActivity | null;
   selfHealStats?: ForgeSelfHealStats;
   liveJarvisSync?: ForgeLiveJarvisSyncStatus;
+  projectsSummary?: ForgeProjectsSummary;
   lastSummary?: string | null;
   quotaStatus?: {
     anyReadyNow: boolean;
@@ -2003,5 +2004,148 @@ export async function updateDailyImproverConfig(patch: {
       estimatedCostPln: 0,
       error: err instanceof Error ? err.message : String(err),
     };
+  }
+}
+
+// === Zakładka Projekty, Autonomiczna Checklista i Potwierdzenia Nadzorcy ===
+
+export type ForgeProjectWorkingStatus = "WORKS_VERIFIED" | "PARTIAL_WORKS" | "IN_BUILD" | "ISSUE_DETECTED";
+export type ForgeProjectChecklistKind = "module" | "wish" | "prompt" | "test_contract";
+export type ForgeProjectChecklistStatus = "VERIFIED_DONE" | "IN_PROGRESS_PARTIAL" | "PENDING" | "NEEDS_FIX";
+
+export interface ForgeProjectChecklistItem {
+  id: string;
+  kind: ForgeProjectChecklistKind;
+  titlePl: string;
+  prompt: string;
+  targetFiles: string[];
+  verifyTestFile?: string;
+  categoryId?: string | null;
+  linkedTaskIds?: string[];
+  status: ForgeProjectChecklistStatus;
+  progressPct: number;
+  evidencePl: string;
+  manualConfirmedDone?: boolean;
+  verifiedAt?: string | null;
+}
+
+export interface ForgeProjectConfirmedNote {
+  id: string;
+  milestoneKey: string;
+  at: string;
+  authorPl: string;
+  statusBadge: string;
+  notePl: string;
+  evidencePl: string;
+}
+
+export interface ForgeProjectCard {
+  id: string;
+  title: string;
+  descriptionPl: string;
+  custom?: boolean;
+  verifyTestFile?: string;
+  createdAt: string;
+  updatedAt: string;
+  lastVerifiedAt?: string | null;
+  lastTestProbeOk?: boolean | null;
+  lastTestProbeAt?: string | null;
+  lastTestProbeSummaryPl?: string;
+  checklist: ForgeProjectChecklistItem[];
+  confirmedNotes: ForgeProjectConfirmedNote[];
+  whatIsDonePl: string;
+  doesItWorkPl: string;
+  whatIsLeftPl: string;
+  workingStatus: ForgeProjectWorkingStatus;
+  overallProgressPct: number;
+}
+
+export interface ForgeProjectsSummary {
+  totalProjects: number;
+  verifiedWorkingProjects: number;
+  totalChecklistItems: number;
+  completedChecklistItems: number;
+  partialChecklistItems: number;
+  overallPct: number;
+}
+
+export interface ForgeProjectsSnapshot {
+  ok: boolean;
+  digestPath?: string;
+  lastControlledReviewAt?: string | null;
+  updatedAt?: string;
+  summary: ForgeProjectsSummary;
+  projects: ForgeProjectCard[];
+  error?: string;
+}
+
+export async function fetchForgeProjects(): Promise<ForgeProjectsSnapshot> {
+  try {
+    return await forgeFetch<ForgeProjectsSnapshot>("/api/projects", { method: "GET" });
+  } catch (err) {
+    return {
+      ok: false,
+      summary: {
+        totalProjects: 0,
+        verifiedWorkingProjects: 0,
+        totalChecklistItems: 0,
+        completedChecklistItems: 0,
+        partialChecklistItems: 0,
+        overallPct: 0,
+      },
+      projects: [],
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+export async function createForgeProject(payload: {
+  title: string;
+  descriptionPl: string;
+  checklistItems?: string[];
+  targetFiles?: string[];
+  verifyTestFile?: string;
+  autoEnqueue?: boolean;
+}): Promise<{ ok: boolean; project?: ForgeProjectCard; snapshot?: ForgeProjectsSnapshot; error?: string }> {
+  try {
+    return await forgeFetch("/api/projects", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export async function addForgeProjectChecklistItem(payload: {
+  projectId: string;
+  titlePl: string;
+  kind?: ForgeProjectChecklistKind;
+  prompt?: string;
+  targetFiles?: string[];
+  verifyTestFile?: string;
+  autoEnqueue?: boolean;
+}): Promise<{ ok: boolean; item?: ForgeProjectChecklistItem; snapshot?: ForgeProjectsSnapshot; error?: string }> {
+  try {
+    return await forgeFetch("/api/projects/item", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export async function verifyForgeProjectsNow(payload: {
+  projectId?: string | null;
+  runVitestProbe?: boolean;
+} = {}): Promise<{ ok: boolean; verifiedCount?: number; snapshot?: ForgeProjectsSnapshot; error?: string }> {
+  try {
+    return await forgeFetch("/api/projects/verify", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
 }

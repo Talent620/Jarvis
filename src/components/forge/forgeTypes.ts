@@ -6,6 +6,7 @@ import type { ForgeHarnessId, ForgeHarnessMode, RepoPrivacyPolicy } from "../../
 
 export type ForgeNavSection =
   | "overview"
+  | "projects"
   | "missions"
   | "fleet"
   | "review"

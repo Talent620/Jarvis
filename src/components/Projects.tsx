@@ -6,6 +6,7 @@ import { useEscape } from "../hooks/useEscape";
 import { useModalFocusTrap } from "./Modal";
 import { setDirty, usePersistentState } from "../lib/workspaceState";
 import WorkspaceLayout from "./workspace/WorkspaceLayout";
+import { openForgeWindowOnPc } from "../lib/desktop";
 
 export default function Projects({ onClose }: { onClose: () => void }) {
   useEscape(onClose);
@@ -174,6 +175,23 @@ export default function Projects({ onClose }: { onClose: () => void }) {
             right={rightPane}
             onClose={onClose}
           >
+            <div className="journal-card" style={{ padding: 12, marginBottom: 10, borderColor: "rgba(50, 217, 137, 0.38)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <div style={{ minWidth: 200, flex: "1 1 260px" }}>
+                <div style={{ fontSize: 13.5, fontWeight: 700 }}>⚒ Projekty Inżynierskie Forge i Autonomiczna Checklista 24/7</div>
+                <p className="muted" style={{ fontSize: 12, margin: "4px 0 0" }}>
+                  Podgląd każdego projektu osobno: co ma być zrobione, samoodhaczająca się checklista, werdykt „czy działa” oraz potwierdzone notatki Agenta Kontrolującego.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn primary"
+                style={{ width: "auto", marginTop: 0, minHeight: 38 }}
+                onClick={() => void openForgeWindowOnPc({ section: "projects" })}
+                data-testid="projects-open-forge-projects-btn"
+              >
+                Otwórz Projekty w Forge →
+              </button>
+            </div>
             {active ? (
               <div style={{ display: "flex", flexDirection: "column", gap: 10, height: "100%" }}>
                 <div className="journal-card" style={{ padding: 12 }}>

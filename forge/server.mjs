@@ -645,6 +645,74 @@ export function createForgeServer({
         return;
       }
 
+      // --- PROJEKTY, AUTONOMICZNA CHECKLISTA I DZIENNIK POTWIERDZEŃ NADZORCY ---
+      if (req.method === "GET" && pathname === "/api/projects") {
+        const snap = nonstopQueue.projectsLedger.getProjectsSnapshot({
+          queueStatus: nonstopQueue.getStatus(),
+          allTasks: nonstopQueue.getAllTasks(),
+        });
+        sendJson(req, res, 200, snap);
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/projects") {
+        const body = await readJsonBody(req);
+        const out = nonstopQueue.projectsLedger.createProject({
+          title: body.title,
+          descriptionPl: body.descriptionPl,
+          checklistItemsInput: body.checklistItems,
+          targetFiles: body.targetFiles,
+          verifyTestFile: body.verifyTestFile,
+          autoEnqueue: body.autoEnqueue !== false,
+          enqueueTaskFn: (p) => nonstopQueue.enqueueCustomTask(p),
+          queueStatus: nonstopQueue.getStatus(),
+        });
+        if (out.ok) {
+          out.snapshot = nonstopQueue.projectsLedger.getProjectsSnapshot({
+            queueStatus: nonstopQueue.getStatus(),
+            allTasks: nonstopQueue.getAllTasks(),
+          });
+        }
+        sendJson(req, res, out.ok ? 201 : 400, out);
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/projects/item") {
+        const body = await readJsonBody(req);
+        const out = nonstopQueue.projectsLedger.addChecklistItem({
+          projectId: body.projectId,
+          titlePl: body.titlePl,
+          kind: body.kind,
+          prompt: body.prompt,
+          targetFiles: body.targetFiles,
+          verifyTestFile: body.verifyTestFile,
+          autoEnqueue: body.autoEnqueue !== false,
+          enqueueTaskFn: (p) => nonstopQueue.enqueueCustomTask(p),
+          queueStatus: nonstopQueue.getStatus(),
+        });
+        if (out.ok) {
+          out.snapshot = nonstopQueue.projectsLedger.getProjectsSnapshot({
+            queueStatus: nonstopQueue.getStatus(),
+            allTasks: nonstopQueue.getAllTasks(),
+          });
+        }
+        sendJson(req, res, out.ok ? 201 : 400, out);
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/projects/verify") {
+        const body = await readJsonBody(req);
+        const out = await nonstopQueue.projectsLedger.runControllingAgentVerification({
+          projectId: body.projectId || null,
+          providerPool: pool,
+          queueStatus: nonstopQueue.getStatus(),
+          allTasks: nonstopQueue.getAllTasks(),
+          runVitestProbe: body.runVitestProbe !== false,
+        });
+        sendJson(req, res, out.ok ? 200 : 400, out);
+        return;
+      }
+
       if (req.method === "POST" && pathname === "/api/nonstop-queue/config") {
         const body = await readJsonBody(req);
         const st = nonstopQueue.updateConfig({

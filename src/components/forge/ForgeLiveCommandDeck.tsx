@@ -71,6 +71,7 @@ export interface ForgeLiveCommandDeckProps {
   onEnqueueBg: () => void;
   onRevertCommit: (sha: string) => void;
   onRefreshCommits: () => void;
+  onOpenProjects?: () => void;
 }
 
 export default function ForgeLiveCommandDeck({
@@ -94,6 +95,7 @@ export default function ForgeLiveCommandDeck({
   onEnqueueBg,
   onRevertCommit,
   onRefreshCommits,
+  onOpenProjects,
 }: ForgeLiveCommandDeckProps) {
   const isEnabled = Boolean(nonstopStatus?.config?.enabled);
   const live = nonstopStatus?.liveActivity || null;
@@ -163,6 +165,18 @@ export default function ForgeLiveCommandDeck({
             >
               {selfHealBusy ? "Naprawiam…" : `🛠 Auto-Naprawa (${healsCount})`}
             </button>
+            {onOpenProjects && (
+              <button
+                type="button"
+                className="fmf-btn"
+                style={{ minHeight: 40, flex: "1 1 170px" }}
+                onClick={onOpenProjects}
+                data-testid="forge-open-projects-deck-btn"
+                title="Otwórz osobną zakładkę Projekty z autonomiczną checklistą i notatkami Nadzorcy"
+              >
+                📋 Projekty ({nonstopStatus?.projectsSummary ? `${nonstopStatus.projectsSummary.completedChecklistItems}/${nonstopStatus.projectsSummary.totalChecklistItems}` : "auto"})
+              </button>
+            )}
           </div>
 
           <div className="fmf-deck-mini-stats ots-tabular">

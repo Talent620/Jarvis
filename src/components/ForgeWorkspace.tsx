@@ -28,6 +28,7 @@ import ForgeConfirmDialog from "./forge/ForgeConfirmDialog";
 import { ForgeFleetView, ForgeMissionsView } from "./forge/ForgeMissionsFleetView";
 import ForgeProvidersView from "./forge/ForgeProvidersView";
 import ForgeLiveCommandDeck from "./forge/ForgeLiveCommandDeck";
+import ForgeProjectsView from "./forge/ForgeProjectsView";
 import {
   DAEMON_STATUS_PL,
   ENGINE_CARDS,
@@ -80,6 +81,10 @@ import {
   fetchRecentForgeCommits,
   revertForgeCommit,
   fetchApexRouterPreview,
+  fetchForgeProjects,
+  createForgeProject,
+  addForgeProjectChecklistItem,
+  verifyForgeProjectsNow,
   updateNonstopQueueConfig,
   enqueueNonstopCustomTask,
   triggerNonstopQueueTick,
@@ -119,6 +124,8 @@ import {
   type ForgeRecentCommit,
   type ForgeApexPreview,
   type ApexRouterMode,
+  type ForgeProjectsSnapshot,
+  type ForgeProjectChecklistKind,
   type ForgeOllamaModelsState,
   type ForgeGuardrailConfig,
   type ForgeHardwareProfile,
@@ -171,7 +178,7 @@ function extractRepoBasename(fullPath: string): string {
 }
 
 const VALID_NAV_SECTIONS: ForgeNavSection[] = [
-  "overview", "missions", "fleet", "review", "evidence", "evolution", "providers",
+  "overview", "projects", "missions", "fleet", "review", "evidence", "evolution", "providers",
 ];
 
 function isValidNavSection(val: string): val is ForgeNavSection {
@@ -210,6 +217,9 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
   const [supervisorBusy, setSupervisorBusy] = useState<boolean>(false);
   const [selfHealBusy, setSelfHealBusy] = useState<boolean>(false);
   const [recentCommits, setRecentCommits] = useState<ForgeRecentCommit[]>([]);
+  const [projectsSnapshot, setProjectsSnapshot] = useState<ForgeProjectsSnapshot | null>(null);
+  const [projectsBusy, setProjectsBusy] = useState(false);
+  const [verifyingProjectId, setVerifyingProjectId] = useState("");
   const [selectedCommitSha, setSelectedCommitSha] = useState<string>("");
   const [revertingSha, setRevertingSha] = useState<string>("");
   const [apexRouterEnabled, setApexRouterEnabled] = usePersistentState<boolean>("forge", "apexRouterEnabled", false);
@@ -509,7 +519,10 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
     void fetchRecentForgeCommits(8).then((r) => {
       if (r && r.ok) setRecentCommits(r.commits || []);
     }).catch(() => {});
-  }, [connected, nonstopStatus?.lastCommitSha]);
+    void fetchForgeProjects().then((snap) => {
+      if (snap && snap.ok) setProjectsSnapshot(snap);
+    }).catch(() => {});
+  }, [connected, nonstopStatus?.lastCommitSha, nonstopStatus?.counts?.completed]);
 
   useEffect(() => {
     if (!connected || !apexRouterEnabled) return;
@@ -1108,6 +1121,94 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
     }).catch(() => {});
   };
 
+  const handleRefreshProjects = () => {
+    setProjectsBusy(true);
+    void fetchForgeProjects()
+      .then((snap) => {
+        if (snap && snap.ok) setProjectsSnapshot(snap);
+      })
+      .finally(() => setProjectsBusy(false));
+  };
+
+  const handleVerifyProjects = (projectId: string | null) => {
+    setVerifyingProjectId(projectId || "__all__");
+    setProjectsBusy(true);
+    void verifyForgeProjectsNow({ projectId, runVitestProbe: true })
+      .then((res) => {
+        if (res.ok && res.snapshot) {
+          setProjectsSnapshot(res.snapshot);
+          setNotice(`🛡 Agent Kontrolujący zakończył odbiór projektów (${res.verifiedCount || 0}).`);
+        } else if (!res.ok) {
+          setNotice(`⚠ ${res.error || "Nie udało się potwierdzić stanu projektu."}`);
+        }
+      })
+      .finally(() => {
+        setVerifyingProjectId("");
+        setProjectsBusy(false);
+      });
+  };
+
+  const handleCreateProject = async (payload: {
+    title: string;
+    descriptionPl: string;
+    checklistItems?: string[];
+    autoEnqueue: boolean;
+  }): Promise<boolean> => {
+    setProjectsBusy(true);
+    try {
+      const res = await createForgeProject(payload);
+      if (res.ok && res.snapshot) {
+        setProjectsSnapshot(res.snapshot);
+        void fetchNonstopQueueStatus(repoPath || undefined).then((st) => {
+          if (st && st.ok) setNonstopStatus(st);
+        }).catch(() => {});
+        setNotice(`➕ Dodano projekt „${payload.title}” — checklista aktywna.`);
+        return true;
+      }
+      setNotice(`⚠ ${res.error || "Nie udało się zapisać projektu."}`);
+      return false;
+    } finally {
+      setProjectsBusy(false);
+    }
+  };
+
+  const handleAddProjectItem = async (payload: {
+    projectId: string;
+    titlePl: string;
+    kind: ForgeProjectChecklistKind;
+    autoEnqueue: boolean;
+  }): Promise<boolean> => {
+    setProjectsBusy(true);
+    try {
+      const res = await addForgeProjectChecklistItem(payload);
+      if (res.ok && res.snapshot) {
+        setProjectsSnapshot(res.snapshot);
+        void fetchNonstopQueueStatus(repoPath || undefined).then((st) => {
+          if (st && st.ok) setNonstopStatus(st);
+        }).catch(() => {});
+        return true;
+      }
+      return false;
+    } finally {
+      setProjectsBusy(false);
+    }
+  };
+
+  const handleEnqueueProjectPrompt = (promptText: string, titlePl: string, verifyTestFile?: string) => {
+    void enqueueNonstopCustomTask({
+      title: titlePl.slice(0, 110),
+      prompt: promptText,
+      verifyTestFile: verifyTestFile || "",
+      priorityFront: true,
+      repoPath: repoPath || undefined,
+    }).then((res) => {
+      if (res.ok && res.status) {
+        setNonstopStatus(res.status);
+        setNotice(`📋 Dodano punkt projektu do kolejki 24/7: „${titlePl}”.`);
+      }
+    }).catch(() => {});
+  };
+
   const handleRevertCommit = async (sha: string) => {
     if (!sha || revertingSha) return;
     setRevertingSha(sha);
@@ -1334,6 +1435,7 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
   const paletteCommands = useMemo<ForgePaletteCommand[]>(() => {
     const cmds: ForgePaletteCommand[] = [
       { id: "nav-overview", group: "Widok", label: "Przegląd Workbench", keywords: "overview home pulpit", run: () => setActiveSection("overview") },
+      { id: "nav-projects", group: "Widok", label: "Projekty i Autonomiczna Checklista", keywords: "projects projekty checklista nadzorca zyczenia", run: () => setActiveSection("projects") },
       { id: "nav-missions", group: "Widok", label: "Misje i kolejka (Mission Control)", keywords: "missions historia timeline compare", run: () => setActiveSection("missions") },
       { id: "nav-fleet", group: "Widok", label: "Flota agentów", keywords: "fleet agenty cli", run: () => setActiveSection("fleet") },
       { id: "nav-review", group: "Widok", label: "Zmiany i Diff (Code Review Studio)", keywords: "review diff patch worktree", run: () => setActiveSection("review") },
@@ -1497,6 +1599,7 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
   const leftPane = (
     <ForgeNavSidebar
       activeSection={activeSection}
+      projectsCount={projectsSnapshot?.projects.length || nonstopStatus?.projectsSummary?.totalProjects || 5}
       missionsCount={runs.length + daemonJobs.length}
       agentsCount={harnesses.filter((h) => h.status === "ready").length || ENGINE_CARDS.length}
       changedFilesCount={(activeRun?.modifiedFiles.length || 0) + daemonReadyCount}
@@ -1662,6 +1765,20 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
       onClose={onClose}
     >
       <div className="ots-forge-cockpit">
+        {activeSection === "projects" && (
+          <ForgeProjectsView
+            connected={connected}
+            snapshot={projectsSnapshot}
+            busy={projectsBusy}
+            verifyingId={verifyingProjectId}
+            onRefresh={handleRefreshProjects}
+            onVerifyProject={handleVerifyProjects}
+            onCreateProject={handleCreateProject}
+            onAddChecklistItem={handleAddProjectItem}
+            onEnqueueSinglePrompt={handleEnqueueProjectPrompt}
+          />
+        )}
+
         {activeSection === "missions" && (
           <ForgeMissionsView
             runs={runs}
@@ -1788,6 +1905,7 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
               onEnqueueBg={() => void handleEnqueueBackground()}
               onRevertCommit={(sha) => void handleRevertCommit(sha)}
               onRefreshCommits={handleRefreshCommits}
+              onOpenProjects={() => setActiveSection("projects")}
             />
 
             <div className="fmf-focus-bar">

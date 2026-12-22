@@ -35,6 +35,7 @@ import {
   createLiveJarvisBundleSyncer,
   validateArchitecturalHarmony,
 } from "./architecture-harmony.mjs";
+import { createProjectsLedger } from "./projects-ledger.mjs";
 
 const STATE_REL_PATH = path.join(".jarvis-forge", "nonstop-queue.json");
 const CATALOG_SCHEMA_VERSION = "2.3.0";
@@ -762,6 +763,7 @@ export function createNonstopAutonomousQueue({
   let liveActivity = null;
   let activeWorktreePath = null;
   const jarvisSyncer = createLiveJarvisBundleSyncer({ repoRoot: root });
+  const projectsLedger = createProjectsLedger({ repoRoot: root, memory });
 
   const recordHealActions = (actions = []) => {
     if (!Array.isArray(actions) || actions.length === 0) return;
@@ -907,6 +909,7 @@ export function createNonstopAutonomousQueue({
       state.lastSupervisorReport = report;
       state.completedSinceSupervisor = 0;
       state.consecutiveSkipped = 0;
+      try { projectsLedger.reconcileWithQueueAndRepo({ queueTasks: state.tasks }); } catch { /* ignore */ }
       persist();
       return { ok: true, report, status: getStatus() };
     } catch (e) {
@@ -961,6 +964,7 @@ export function createNonstopAutonomousQueue({
         : null,
       selfHealStats: state.selfHealStats || { totalHeals: 0, lastHealAt: null, recentHeals: [] },
       liveJarvisSync: jarvisSyncer.getSyncStatus(),
+      projectsSummary: projectsLedger.getSummary({ queueTasks: [] }),
       lastSummary: state.lastSummary,
       quotaStatus,
       upcomingTasks,
@@ -1427,6 +1431,7 @@ export function createNonstopAutonomousQueue({
       activeWorktreePath = null;
       liveActivity = null;
       running = false;
+      try { projectsLedger.reconcileWithQueueAndRepo({ queueTasks: state.tasks }); } catch { /* ignore */ }
       persist();
       if (shouldAutoObserve && !process.env.VITEST) {
         void runSupervisorObserve();
@@ -1492,5 +1497,7 @@ export function createNonstopAutonomousQueue({
     runTick,
     startScheduler,
     shutdown,
+    projectsLedger,
+    getAllTasks: () => state.tasks.slice(),
   };
 }
