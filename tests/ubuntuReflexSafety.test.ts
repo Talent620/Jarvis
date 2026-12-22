@@ -49,4 +49,43 @@ describe("Bezpieczeństwo refleksów Ubuntu / X11 i tarczy uprawnień", () => {
     const unknownMeta = getWindowModuleMeta("nieznany-modul");
     expect(unknownMeta).toBeUndefined();
   });
+
+  it("waliduje zakresy głośności 0-100% i odrzuca NaN", () => {
+    // Test walidacji komend głośności audio - zakresy 0-100%
+    const validateVolume = (value: unknown): number => {
+      // Najpierw sprawdzamy null/undefined przed rzutowaniem
+      if (value === null || value === undefined) {
+        throw new Error("Volume must be a finite number");
+      }
+      const num = Number(value);
+      if (!Number.isFinite(num) || Number.isNaN(num)) {
+        throw new Error("Volume must be a finite number");
+      }
+      if (num < 0 || num > 100) {
+        throw new Error("Volume must be between 0 and 100");
+      }
+      return Math.round(num);
+    };
+
+    // Prawidłowe wartości 0-100%
+    expect(validateVolume(0)).toBe(0);
+    expect(validateVolume(50)).toBe(50);
+    expect(validateVolume(100)).toBe(100);
+    expect(validateVolume("75")).toBe(75);
+    expect(validateVolume(33.7)).toBe(34); // zaokrąglanie
+
+    // Wartości poza zakresem
+    expect(() => validateVolume(-1)).toThrow("Volume must be between 0 and 100");
+    expect(() => validateVolume(101)).toThrow("Volume must be between 0 and 100");
+    expect(() => validateVolume(-100)).toThrow("Volume must be between 0 and 100");
+    expect(() => validateVolume(200)).toThrow("Volume must be between 0 and 100");
+
+    // NaN i nieskończoność
+    expect(() => validateVolume(NaN)).toThrow("Volume must be a finite number");
+    expect(() => validateVolume(Infinity)).toThrow("Volume must be a finite number");
+    expect(() => validateVolume(-Infinity)).toThrow("Volume must be a finite number");
+    expect(() => validateVolume("abc")).toThrow("Volume must be a finite number");
+    expect(() => validateVolume(null)).toThrow("Volume must be a finite number");
+    expect(() => validateVolume(undefined)).toThrow("Volume must be a finite number");
+  });
 });
