@@ -4,6 +4,7 @@ import {
   DEVELOPER_SWE_PLAYBOOK,
   SYSTEM_DIAGNOSTICS_PLAYBOOK,
   JARVIS_SHORTCUTS_PLAYBOOK,
+  ES2019_COMPATIBILITY_PLAYBOOK,
   getSwePlaybookForRole,
 } from "../forge/coding-knowledge.mjs";
 
@@ -60,5 +61,14 @@ describe("Inżynierska baza wiedzy offline (0 tokenów)", () => {
     expect(JARVIS_SHORTCUTS_PLAYBOOK).toContain("Ctrl+K");
     expect(JARVIS_SHORTCUTS_PLAYBOOK).toContain("Ctrl+Shift+P");
     expect(JARVIS_SHORTCUTS_PLAYBOOK).toContain("Ctrl+Shift+L");
+  });
+
+  it("zawiera konkretne przykłady bezpiecznych zamienników dla ES2019 (lookbehind, replaceAll, at)", () => {
+    expect(typeof ES2019_COMPATIBILITY_PLAYBOOK).toBe("string");
+    expect(ES2019_COMPATIBILITY_PLAYBOOK).toContain("lookbehind");
+    expect(ES2019_COMPATIBILITY_PLAYBOOK).toContain(".replaceAll()");
+    expect(ES2019_COMPATIBILITY_PLAYBOOK).toContain(".at()");
+    expect(ES2019_COMPATIBILITY_PLAYBOOK).toContain("grupy przechwytującej");
+    expect(ES2019_COMPATIBILITY_PLAYBOOK).toContain("flagą globalną");
   });
 });

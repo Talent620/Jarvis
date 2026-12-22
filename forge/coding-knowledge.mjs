@@ -58,6 +58,14 @@ export const JARVIS_SHORTCUTS_PLAYBOOK = [
   "- Ctrl+Shift+L: Otwiera/zamyka panel logów oraz konsolę deweloperską.",
 ].join("\n");
 
+export const ES2019_COMPATIBILITY_PLAYBOOK = [
+  "Kompatybilność ES2019 (Chrome 79) — bezpieczne zamienniki:",
+  "- Zamiast lookbehind (?<=...): użyj grupy przechwytującej i wycinaj prefiks, np. 'abc'.replace(/(a)b/, '$1') zamiast /(?<=a)b/.",
+  "- Zamiast .replaceAll(): użyj .replace(/wzorzec/g, ...) z flagą globalną.",
+  "- Zamiast .at(): użyj tablicy[i] z normalizacją, np. arr[i < 0 ? arr.length + i : i].",
+  "- Zamiast \\p{L} (Unicode property): użyj jawnych zakresów [\\u00C0-\\u024F] lub listy znaków.",
+].join("\n");
+
 /**
  * Zwraca skondensowany blok wiedzy inżynierskiej dopasowany do roli agenta Forge.
  *
