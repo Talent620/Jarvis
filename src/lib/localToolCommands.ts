@@ -93,6 +93,11 @@ export function parseLocalToolCommand(text: string): LocalToolCommand | null {
   prewarmLikelyDomainModules(raw);
   const f = foldBasicPl(raw).replace(/^(?:(?:hej|ok|ej)\s+)?jarvis\s+/, "").trim();
 
+  // Zabezpieczenie przed przypadkowymi akcjami przy przeczeniach STT.
+  // Jeśli zdanie zaczyna się od negacji lub polecenia anulowania, ignorujemy je.
+  const negationPrefixes = /^(?:nie|anuluj|przerwij|stop|zarzuc|porzuc)\b/;
+  if (negationPrefixes.test(f)) return null;
+
   if (/^(?:cofnij ostatnia akcje|cofnij ostatnia operacje|cofnij ostatnie dzialanie|undo last action|undo last operation)$/.test(f)) {
     return { name: "sovereign_undo_last", input: { action: "undo" } };
   }
