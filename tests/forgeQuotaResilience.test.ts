@@ -55,4 +55,12 @@ describe("Odporność routera darmowych modeli i limitów 0,00 PLN", () => {
     // Przywróć czyste środowisko
     vi.unstubAllEnvs();
   });
+
+  it("dopuszcza meta-router openrouter/free w polityce zero_cost niezależnie od wielkości liter i białych znaków", () => {
+    // Przypadek brzegowy: różnowielkość i białe znaki wokół identyfikatora routera
+    expect(isAllowedByCostPolicy(FORGE_PROVIDERS.openrouter, "OpenRouter/Free", "zero_cost").ok).toBe(true);
+    expect(isAllowedByCostPolicy(FORGE_PROVIDERS.openrouter, "  openrouter/free  ", "zero_cost").ok).toBe(true);
+    // Modele nie-Free dla OpenRouter pozostają zablokowane
+    expect(isAllowedByCostPolicy(FORGE_PROVIDERS.openrouter, "meta-llama/llama-3-70b-instruct", "zero_cost").ok).toBe(false);
+  });
 });
