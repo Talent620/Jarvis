@@ -60,6 +60,10 @@ export const JARVIS_SHORTCUTS_PLAYBOOK = [
 
 /**
  * Zwraca skondensowany blok wiedzy inżynierskiej dopasowany do roli agenta Forge.
+ *
+ * Uwaga: JARVIS_SHORTCUTS_PLAYBOOK nie jest dołączany do playbooków ról (developer/architect/debugger/reviewer/cli),
+ * ponieważ dotyczy on wyłącznie interfejsu użytkownika (UI) i skrótów klawiszowych agenta UI.
+ * Role te operują w kontekście backendu/CLI/autonomicznych procesów, gdzie skróty UI nie mają zastosowania.
  */
 export function getSwePlaybookForRole(role, { compact = false, isPivotOrDebug = false } = {}) {
   const key = String(role || "").trim().toLowerCase();
