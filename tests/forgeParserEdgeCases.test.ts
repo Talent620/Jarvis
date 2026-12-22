@@ -67,4 +67,32 @@ describe("Odporność parserów i walidatora Worktree w Forge", () => {
     expect(best).not.toBe("llama3:70b");
     expect(typeof validateWorktreeSafety).toBe("function");
   });
+
+  it("parsuje wiele bloków tool_call z końcowymi przecinkami wewnątrz JSON", () => {
+    const text = [
+      "<tool_call>",
+      '{"name":"read_file","arguments":{"path":"src/lib/forgeClient.ts",}}',
+      "</tool_call>",
+      "<tool_call>",
+      '{"name":"run_tests","arguments":{"target":"tests/forgeParserEdgeCases.test.ts",}}',
+      "</tool_call>",
+    ].join("\n");
+
+    const calls = extractInlineToolCallsFromText(text);
+
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toEqual({ id: expect.any(String), name: 'read_file', arguments: { path: 'src/lib/forgeClient.ts' } });
+    expect(calls[1]).toEqual({ id: expect.any(String), name: 'run_tests', arguments: { target: 'tests/forgeParserEdgeCases.test.ts' } });
+  });
+
+  it('obsługuje wiele bloków tool_call z końcowymi przecinkami i różnymi strukturami', () => {
+    const text = `
+      <tool_call>{"tool": "edit_file", "args": {"path": "src/lib/forgeClient.ts"},}</tool_call>
+      <tool_call>{"tool_name": "write_file", "input": {"path": "src/lib/newFile.ts"},}</tool_call>
+    `;
+    const calls = extractInlineToolCallsFromText(text);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toEqual({ id: expect.any(String), name: 'edit_file', arguments: { path: 'src/lib/forgeClient.ts' } });
+    expect(calls[1]).toEqual({ id: expect.any(String), name: 'write_file', arguments: { path: 'src/lib/newFile.ts' } });
+  });
 });
