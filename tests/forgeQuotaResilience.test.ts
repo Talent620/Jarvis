@@ -74,4 +74,15 @@ describe("Odporność routera darmowych modeli i limitów 0,00 PLN", () => {
     expect(result.ok).toBe(true);
     expect(result.category).toBeDefined();
   });
+
+  it("weryfikuje kompletność pliku testowego po uciętym commicie (74b5ff3)", () => {
+    // Test regresyjny: upewnia się, że wszystkie eksporty z providers.mjs są dostępne
+    // i że moduł nie uległ uszkodzeniu po niekompletnym commicie
+    expect(typeof isAllowedByCostPolicy).toBe("function");
+    expect(typeof createProviderPool).toBe("function");
+    expect(typeof parseUniversalRateLimitResetMs).toBe("function");
+    expect(FORGE_PROVIDERS).toBeDefined();
+    expect(FORGE_PROVIDERS.openrouter).toBeDefined();
+    expect(FORGE_PROVIDERS.nvidia).toBeDefined();
+  });
 });
