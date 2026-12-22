@@ -348,6 +348,7 @@ export default function ForgeEvolutionCenter({
               disabled={scanningOpps}
               onClick={onScanOpportunities}
               data-testid="ots-scan-opportunities-btn"
+              aria-label="Skanuj okazje ulepszeń w repozytorium"
             >
               <RefreshCw size={13} aria-hidden="true" />
               <span>{scanningOpps ? "Skanuję…" : "Skanuj okazje (0 tokenów)"}</span>
