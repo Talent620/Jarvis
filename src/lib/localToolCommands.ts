@@ -321,6 +321,14 @@ export function parseLocalToolCommand(text: string): LocalToolCommand | null {
     return { name: "ui_command", input: { type: "date" } };
   }
 
+  // 2c) Czas i data z liczbami słownymi i cyframi (tolerancja STT)
+  if (/^(?:godzina|podaj godzine|ktora godzina)\s+(?:jest|to)?\s*(?:\d{1,2}|jedenasta|dwunasta|pierwsza|druga|trzecia|czwarta|piata|szosta|siodma|osma|dziewiata|dziesiata|jedenasta|dwunasta)$/.test(f)) {
+    return { name: "ui_command", input: { type: "time" } };
+  }
+  if (/^(?:data|jaka data|podaj date|dzisiejsza data|jaka data dzis jest|jaka data dzisiaj jest)\s+(?:jest|to)?\s*(?:\d{1,2}|pierwszy|drugi|trzeci|czwarty|piaty|szosty|siodmy|osmy|dziewiaty|dziesiaty)$/.test(f)) {
+    return { name: "ui_command", input: { type: "date" } };
+  }
+
   // 2b) Podstawowe komendy sterujące (włącz, wyłącz, status, pokaż)
   if (/^(?:wlacz|wlacz system|wlacz jarvisa|wlacz jarvis|wlacz tryb)$/.test(f)) {
     return { name: "ui_command", input: { type: "preset", preset: "standard" } };
