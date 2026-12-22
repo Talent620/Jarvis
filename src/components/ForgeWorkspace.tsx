@@ -100,6 +100,7 @@ import {
   routeForgeTaskModel,
   runForgeHarness,
   saveForgeGuardrails,
+  saveForgeProviderKey,
   startAutopilotRun,
   subscribeForgeRun,
   type ForgeAccountInfo,
@@ -196,6 +197,7 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
   const [fullAutonomy, setFullAutonomy] = usePersistentState<boolean>("forge", "fullAutonomy", true);
   const [ollamaState, setOllamaState] = useState<ForgeOllamaModelsState | null>(null);
   const [ollamaBusy, setOllamaBusy] = useState<boolean>(false);
+  const [savingApiKey, setSavingApiKey] = useState<boolean>(false);
   const [matrixTheme, setMatrixTheme] = usePersistentState<boolean>("forge", "matrixTheme", true);
   const [rainPaused, setRainPaused] = usePersistentState<boolean>("forge", "rainPaused", false);
   const [selectedEngine, setSelectedEngine] = usePersistentState<ForgeHarnessId>("forge", "engine", "forge_free_mesh");
@@ -1028,6 +1030,40 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
     }
   };
 
+  const handleToggleNonstopAutoCommit = async (autoCommitVerified: boolean) => {
+    if (nonstopBusy) return;
+    setNonstopBusy(true);
+    try {
+      const st = await updateNonstopQueueConfig({ autoCommitVerified, repoPath: repoPath || undefined });
+      if (st && st.ok) setNonstopStatus(st);
+      setNotice(
+        autoCommitVerified
+          ? "💾 Atomowy auto-commit Git po każdym zadaniu PASS włączony (chroni przed kolizjami worktree, bez git push)."
+          : "⏸ Auto-commit Git wyłączony — wdrożone pliki pozostaną jako lokalne zmiany robocze.",
+      );
+    } finally {
+      setNonstopBusy(false);
+    }
+  };
+
+  const handleSaveApiKey = async (payload: { providerId: string; apiKey: string; appendPool?: boolean }) => {
+    if (savingApiKey) return;
+    setSavingApiKey(true);
+    try {
+      const res = await saveForgeProviderKey({ ...payload, repoPath: repoPath || undefined });
+      if (res.ok) {
+        if (Array.isArray(res.providers)) setProviders(res.providers);
+        if (Array.isArray(res.accounts)) setAccounts(res.accounts);
+        if (Array.isArray(res.harnesses)) setHarnesses(res.harnesses);
+        setNotice(`✅ Zapisano klucz ${res.envName || payload.providerId} (${res.maskedHint || "••••"}) w sejfie .env (0600) — pula ×${res.keyPoolSize || 1} gotowa.`);
+      } else {
+        setNotice(res.error || "Nie udało się zapisać klucza API.");
+      }
+    } finally {
+      setSavingApiKey(false);
+    }
+  };
+
   const handleTriggerNonstopTick = async () => {
     if (nonstopBusy) return;
     setNonstopBusy(true);
@@ -1581,6 +1617,8 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
             ollamaBusy={ollamaBusy}
             onUpdateOllama={(p) => void handleUpdateOllama(p)}
             onPullOllama={(m) => void handlePullOllama(m)}
+            savingApiKey={savingApiKey}
+            onSaveApiKey={(p) => void handleSaveApiKey(p)}
           />
         )}
 
@@ -1653,6 +1691,9 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
                 </button>
                 <button type="button" className="fmf-btn" onClick={() => setActiveSection("providers")} data-testid="forge-open-ollama-btn">
                   🦙 Własne Ollama ({(ollamaState?.installedModels.length || 0) + (ollamaState?.customModels.length || 0)})
+                </button>
+                <button type="button" className="fmf-btn" onClick={() => setActiveSection("providers")} data-testid="forge-open-apikey-vault-btn">
+                  🔑 Dodaj darmowy klucz API
                 </button>
                 <button type="button" className="fmf-btn" onClick={() => setShowAccounts((v) => !v)} data-testid="forge-toggle-accounts-btn">
                   {showAccounts ? "Ukryj konta" : `Pokaż konta (${accountsConnectedCount}/${accounts.length || 10})`}
@@ -1753,6 +1794,9 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
                   <div className="fmf-section-title">
                     {autoRouterEnabled ? "🧭 Auto-Router Złożoności: AKTYWNY" : "🎯 Tryb ręcznego wyboru silnika"}
                   </div>
+                  <p className="fmf-section-lead">
+                    Ocenia trudność opisu (0–100) i sam dobiera najlepszy silnik. Z włączoną opcją „Tylko 0,00 PLN” nigdy nie zużywa płatnych API.
+                  </p>
                 </div>
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                   <button
@@ -1861,6 +1905,9 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
                 <div>
                   <div className="fmf-section-kicker">KROK 1 · WYBIERZ SILNIK KODOWANIA</div>
                   <div className="fmf-section-title">9 zintegrowanych trybów (darmowe, Ultra i CLI)</div>
+                  <p className="fmf-section-lead">
+                    Kliknij kartę, aby przełączyć się na ręczny wybór silnika. Do codziennej darmowej pracy najlepiej sprawdza się Free Autopilot, a do trudnej architektury — Antigravity lub Claude Opus 5.5 (Ultra).
+                  </p>
                 </div>
                 <span className="fmf-badge is-cyan">
                   AKTYWNY: {ENGINE_CARDS.find((c) => c.id === selectedEngine)?.name || selectedEngine}
@@ -2029,8 +2076,11 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
                     AUTONOMICZNA PRACA 24/7 · 0,00 PLN · EPOKA #{nonstopStatus?.epoch ?? 1}
                   </div>
                   <div className="fmf-section-title">
-                    Kolejka ulepszania JARVIS-a ({nonstopStatus?.counts?.completed ?? 0}/{nonstopStatus?.counts?.total ?? 120})
+                    Wielodniowa kolejka ulepszania JARVIS-a ({nonstopStatus?.counts?.completed ?? 0}/{nonstopStatus?.counts?.total ?? 240})
                   </div>
+                  <p className="fmf-section-lead">
+                    Cykl pracy: izolowane Git Worktree → weryfikacja ES2019, ESLint i Vitest → atomowy commit Git (bez <code>git push</code>). Gdy darmowe limity się skończą, zapisuje checkpoint i sam wznawia po resecie 429.
+                  </p>
                 </div>
                 <span className={`fmf-badge ${!(nonstopStatus?.config?.enabled ?? false) ? "is-warn" : nonstopStatus?.queueState === "WAITING_FOR_FREE_QUOTA" ? "is-warn" : nonstopStatus?.queueState === "RUNNING" ? "is-ok" : "is-cyan"}`}>
                   {!nonstopStatus
@@ -2070,6 +2120,18 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
                   {nonstopStatus?.config?.autoApplyVerified !== false
                     ? "✅ Auto-wdrażaj zweryfikowane: WŁ."
                     : "🛡 Auto-wdrażaj zweryfikowane: WYŁ."}
+                </button>
+                <button
+                  type="button"
+                  className="fmf-btn"
+                  style={{ minHeight: 44, fontSize: 12.5 }}
+                  disabled={nonstopBusy}
+                  onClick={() => void handleToggleNonstopAutoCommit(!(nonstopStatus?.config?.autoCommitVerified ?? true))}
+                  data-testid="forge-nonstop-autocommit-toggle"
+                >
+                  {nonstopStatus?.config?.autoCommitVerified !== false
+                    ? "💾 Auto-commit Git: WŁ."
+                    : "⏸ Auto-commit Git: WYŁ."}
                 </button>
                 <button
                   type="button"
@@ -2116,13 +2178,17 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
                 <span className="fmf-nonstop-stat">⏳ W kolejce: {nonstopStatus?.counts?.pending ?? 0}</span>
                 <span className="fmf-nonstop-stat">📦 Do zastosowania: {nonstopStatus?.counts?.readyToApply ?? 0}</span>
                 <span className="fmf-nonstop-stat">🛡 Pominięte: {nonstopStatus?.counts?.skippedSafe ?? 0}</span>
+                {nonstopStatus?.lastCommitSha && (
+                  <span className="fmf-nonstop-stat">💾 Ostatni commit: <code>{nonstopStatus.lastCommitSha}</code></span>
+                )}
               </div>
               {(nonstopStatus?.recentTasks || []).length > 0 && (
                 <div style={{ display: "grid", gap: 3, marginTop: 2 }}>
                   <div className="fmf-account-sub" style={{ fontWeight: 600 }}>Ostatnio przetworzone:</div>
-                  {(nonstopStatus?.recentTasks || []).slice(0, 3).map((t) => (
+                  {(nonstopStatus?.recentTasks || []).slice(0, 4).map((t) => (
                     <div key={t.id} className="fmf-account-sub ots-tabular">
                       • <strong>{t.status}</strong> — {t.title}
+                      {t.lastCommitSha ? <span className="muted"> · commit: <code>{t.lastCommitSha}</code></span> : null}
                       {t.lastModel ? <span className="muted"> · model: <code>{t.lastModel}</code></span> : null}
                     </div>
                   ))}

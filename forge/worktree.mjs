@@ -45,6 +45,15 @@ export function createIsolatedWorktree({ repoRoot, storageDir, taskId = null }) 
   fs.mkdirSync(path.dirname(worktreePath), { recursive: true });
 
   const baseHead = gitExec(root, ["rev-parse", "HEAD"]);
+  if (fs.existsSync(worktreePath)) {
+    const staleNm = path.join(worktreePath, "node_modules");
+    try {
+      if (fs.lstatSync(staleNm).isSymbolicLink()) fs.unlinkSync(staleNm);
+    } catch { /* ignore */ }
+    try { gitExec(root, ["worktree", "remove", "--force", worktreePath]); } catch { /* ignore */ }
+    try { fs.rmSync(worktreePath, { recursive: true, force: true }); } catch { /* ignore */ }
+    try { gitExec(root, ["worktree", "prune"]); } catch { /* ignore */ }
+  }
   gitExec(root, ["worktree", "add", "--detach", worktreePath, baseHead]);
 
   // Podlinkuj node_modules (read-only symlink), jeśli istnieje w repo bazowym, aby testy w worktree działały błyskawicznie bez kopiowania GB!

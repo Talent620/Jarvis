@@ -15,6 +15,7 @@ import {
   createNonstopAutonomousQueue,
   MONTH_LONG_PROMPT_CATALOG,
 } from "../forge/nonstop-autonomous-queue.mjs";
+import { createIsolatedWorktree, cleanupWorktree } from "../forge/worktree.mjs";
 import { isProviderAllowedForZeroCost, remapRetiredModel } from "../forge/daily-free-improver.mjs";
 import { createForgeWorkspace, evaluateCommandPolicy } from "../forge/workspace.mjs";
 import { createForgeServer } from "../forge/server.mjs";
@@ -174,14 +175,14 @@ describe("Samonaprawiająca się pula darmowych modeli Forge (0,00 PLN)", () => 
 });
 
 describe("Miesięczna kolejka Non-Stop 24/7 (0,00 PLN) z checkpointami i przełącznikiem 1-klik", () => {
-  it("ma 120 unikalnych zadań w 10 kategoriach i generuje kolejną epokę audytu", () => {
-    expect(MONTH_LONG_PROMPT_CATALOG.length).toBe(120);
+  it("ma 240 unikalnych zadań w 12 kategoriach i generuje kolejną epokę audytu", () => {
+    expect(MONTH_LONG_PROMPT_CATALOG.length).toBe(240);
     const ids = new Set(MONTH_LONG_PROMPT_CATALOG.map((t: { id: string }) => t.id));
-    expect(ids.size).toBe(120);
+    expect(ids.size).toBe(240);
     const cats = new Set(MONTH_LONG_PROMPT_CATALOG.map((t: { category: string }) => t.category));
-    expect(cats.size).toBe(10);
+    expect(cats.size).toBe(12);
     const epoch2 = buildMonthLongPromptCatalog(2);
-    expect(epoch2.length).toBe(120);
+    expect(epoch2.length).toBe(240);
     expect(epoch2[0].id).toContain("_e2");
   });
 
@@ -398,6 +399,133 @@ describe("Forge 10.5 — Nowe narzędzia ACI, modele free (SiliconFlow/Nemotron 
       q2.shutdown();
     } finally {
       fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("autoCommitVerified tworzy atomowy commit Git po PASS i zostawia czyste drzewo robocze", async () => {
+    const repo = makeTempGitRepo({ "src/ok.js": "export const v = 1;\n" });
+    try {
+      const fakePool = {
+        getQuotaRenewalStatus: () => ({
+          anyReadyNow: true,
+          readyProviders: ["nvidia"],
+          earliestResetMs: null,
+          earliestResetIso: null,
+          cooldownProviders: [],
+        }),
+      };
+      const q = createNonstopAutonomousQueue({
+        repoRoot: repo,
+        providerPool: fakePool,
+        freeMeshRunner: async ({ worktreePath }: { worktreePath: string }) => {
+          fs.writeFileSync(path.join(worktreePath, "src/ok.js"), "export const v = 2;\n", "utf8");
+          return { ok: true, provider: "nvidia", model: "qwen/qwen4-35b-a3b" };
+        },
+        verifyRunner: async () => ({ ok: true, stage: "verified", output: "PASS" }),
+      });
+      const r = await q.runTick({ force: false });
+      expect(r.taskStatus).toBe("COMPLETED");
+      const st = q.getStatus();
+      expect(st.lastCommitSha).toBeTruthy();
+      const logOut = execFileSync("git", ["log", "-1", "--pretty=%s"], { cwd: repo, encoding: "utf8" });
+      expect(logOut).toContain("chore(forge-24x7):");
+      const dirtyOut = execFileSync("git", ["status", "--porcelain"], { cwd: repo, encoding: "utf8" })
+        .split(/\r?\n/)
+        .filter((l) => l && !l.includes(".jarvis-forge"));
+      expect(dirtyOut).toEqual([]);
+      q.shutdown();
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("createIsolatedWorktree bezpiecznie sprząta osierocony katalog worktree o tym samym taskId", () => {
+    const repo = makeTempGitRepo({ "src/wt.js": "export const w = 1;\n" });
+    const storageDir = path.join(repo, ".jarvis-forge");
+    try {
+      const staleDir = path.join(storageDir, "worktrees", "nsq-stale-test");
+      fs.mkdirSync(staleDir, { recursive: true });
+      fs.writeFileSync(path.join(staleDir, "leftover.txt"), "stale", "utf8");
+      const wt = createIsolatedWorktree({ repoRoot: repo, storageDir, taskId: "nsq-stale-test" });
+      expect(fs.existsSync(wt.worktreePath)).toBe(true);
+      expect(fs.existsSync(path.join(wt.worktreePath, "src/wt.js"))).toBe(true);
+      expect(fs.existsSync(path.join(wt.worktreePath, "leftover.txt"))).toBe(false);
+      cleanupWorktree(wt);
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("loadNonstopQueueState migruje schemat 1.0.0 do 2.1.0 zachowując COMPLETED i custom", () => {
+    const repo = makeTempGitRepo({ "src/m.js": "export const m = 1;\n" });
+    try {
+      const fp = path.join(repo, ".jarvis-forge", "nonstop-queue.json");
+      fs.mkdirSync(path.dirname(fp), { recursive: true });
+      fs.writeFileSync(fp, JSON.stringify({
+        schemaVersion: "1.0.0",
+        epoch: 1,
+        tasks: [
+          { id: "voice_pl_stt_01_e1", status: "COMPLETED", attempts: 1, lastModel: "nvidia/qwen4-35b-a3b", custom: false },
+          { id: "voice_pl_stt_02_e1", status: "SKIPPED_SAFE", attempts: 1, lastError: "old prompt", custom: false },
+          { id: "custom_123", order: 0, title: "Moje zadanie", prompt: "Zrób coś", status: "PENDING", custom: true },
+        ],
+      }, null, 2));
+      const q = createNonstopAutonomousQueue({ repoRoot: repo, providerPool: null });
+      const st = q.getStatus();
+      expect(st.counts.total).toBe(241); // 240 katalogowych + 1 custom
+      expect(st.counts.completed).toBe(1);
+      expect(st.counts.skippedSafe).toBe(0);
+      expect(st.upcomingTasks[0].id).toBe("custom_123");
+      q.shutdown();
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("POST /api/providers/save-key zapisuje klucz do .env (0600) bez wycieku surowej wartości", async () => {
+    const repo = makeTempGitRepo({ "src/k.js": "export const k = 1;\n" });
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "jarvis-sk-rt-"));
+    const tmpEnvDir = fs.mkdtempSync(path.join(os.tmpdir(), "jarvis-sk-env-"));
+    const tmpEnvPath = path.join(tmpEnvDir, ".env");
+    fs.writeFileSync(tmpEnvPath, "# Komentarz użytkownika\nEXISTING_FLAG=true\n", "utf8");
+    const prevDotEnv = process.env.FORGE_DOTENV_PATH;
+    process.env.FORGE_DOTENV_PATH = tmpEnvPath;
+    const srv = createForgeServer({ defaultRepoRoot: repo, port: 0, runtimeDir });
+    const fakeGroqKey = "gsk_TestSaveKeyFakeValue1234567890abcdef"; // secret-scan-allow
+    try {
+      const { url, token } = await srv.start();
+      const res = await fetch(`${url}/api/providers/save-key`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "X-Forge-Token": token,
+          "X-Forge-Client": "jarvis-ui",
+        },
+        body: JSON.stringify({ providerId: "groq", apiKey: fakeGroqKey }),
+      });
+      expect(res.status).toBe(200);
+      const rawText = await res.text();
+      expect(rawText).not.toContain(fakeGroqKey);
+      const json = JSON.parse(rawText);
+      expect(json.ok).toBe(true);
+      expect(json.providerId).toBe("groq");
+      expect(json.envName).toBe("GROQ_API_KEY");
+      expect(json.keyPoolSize).toBe(1);
+      const envContent = fs.readFileSync(tmpEnvPath, "utf8");
+      expect(envContent).toContain("# Komentarz użytkownika");
+      expect(envContent).toContain("EXISTING_FLAG=true");
+      expect(envContent).toContain(`GROQ_API_KEY=${fakeGroqKey}`);
+      const mode = fs.statSync(tmpEnvPath).mode & 0o777;
+      expect(mode).toBe(0o600);
+      const groqAcc = json.accounts.find((a: { id: string }) => a.id === "groq_free");
+      expect(groqAcc?.connected).toBe(true);
+    } finally {
+      if (prevDotEnv === undefined) delete process.env.FORGE_DOTENV_PATH;
+      else process.env.FORGE_DOTENV_PATH = prevDotEnv;
+      await srv.close();
+      fs.rmSync(repo, { recursive: true, force: true });
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+      fs.rmSync(tmpEnvDir, { recursive: true, force: true });
     }
   });
 });

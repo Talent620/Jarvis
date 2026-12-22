@@ -26,7 +26,8 @@ import {
 import { buildGuardrailPromptBlock, loadGuardrailConfig, validateWorktreeSafety } from "./guardrail-prompts.mjs";
 
 const STATE_REL_PATH = path.join(".jarvis-forge", "nonstop-queue.json");
-const MAX_HISTORY_KEEP = 40;
+const CATALOG_SCHEMA_VERSION = "2.1.0";
+const MAX_HISTORY_KEEP = 60;
 const DEFAULT_COOLDOWN_POLL_MS = 2 * 60_000;
 const DEFAULT_WAIT_MS = 60_000;
 
@@ -51,12 +52,12 @@ const CATEGORY_SPECS = [
   {
     id: "voice_pl_stt",
     labelPl: "Polskie komendy głosowe i tolerancja STT",
-    targetFiles: ["src/lib/localToolCommands.ts"],
-    verifyTestFile: "tests/s9RegexGuard.test.ts",
+    targetFiles: ["src/lib/localToolCommands.ts", "tests/forgeNonstopQueueAndSelfHeal.test.ts"],
+    verifyTestFile: "tests/forgeNonstopQueueAndSelfHeal.test.ts",
     items: [
       ["Synonimy sprawdzania godziny i daty", "Sprawdź obsługę potocznych polskich pytań o godzinę i datę (np. 'która jest', 'jaki mamy dziś dzień') i dodaj test regresyjny bez usuwania istniejących wzorców."],
       ["Literówki STT w nazwach modułów", "Dopisz test weryfikujący obsługę częstych literówek STT przy otwieraniu modułów (np. 'otwóż zadania', 'menedzer okien') zgodnie z ES2019."],
-      ["Komendy wyciszania i pauzy głosu", "Zweryfikuj rozpoznawanie krótkich poleceń zatrzymania głosu ('cicho', 'zamknij się', 'przestań mówić', 'pauza') i dodaj przypadki testowe."],
+      ["Komendy wyciszania i pauzy głosu", "Zweryfikuj rozpoznawanie krótkich poleceń zatrzymania głosu ('cicho', 'przestań mówić', 'pauza') i dodaj przypadki testowe."],
       ["Polskie pytania o pogodę i system", "Uzupełnij bezpieczne przypadki testowe dla lokalnych zapytań o status komputera, RAM i dysk."],
       ["Naturalne zaprzeczenia w komendach", "Dodaj testy sprawdzające, że zdania z przeczeniem ('nie otwieraj', 'anuluj', 'nie uruchamiaj') nie wyzwalają przypadkowych akcji."],
       ["Skróty polskie bez ogonków", "Sprawdź dopasowania bez polskich znaków diakrytycznych ('wlacz', 'wylacz', 'status', 'pokaz') i dodaj testy."],
@@ -65,13 +66,21 @@ const CATEGORY_SPECS = [
       ["Komendy trybu incognito i prywatności", "Sprawdź poprawność rozpoznawania włączania/wyłączania trybu incognito i dopisz testy regresyjne."],
       ["Normalizacja wielokrotnych spacji i interpunkcji", "Zweryfikuj czyszczenie nadmiarowych znaków interpunkcyjnych z transkrypcji Whisper i dopisz test."],
       ["Ochrona przed pustym wejściem STT", "Sprawdź zachowanie parsera dla pustego ciągu, samych spacji i znaków specjalnych — zero wyjątków."],
-      ["Test zgodności ES2019 parsera głosowego", "Upewnij się i przetestuj, że wszystkie wyrażenia regularne w localToolCommands.ts nie używają lookbehind ani \\p{...}."],
+      ["Zgodność ES2019 parsera głosowego", "Przetestuj, że wyrażenia regularne w localToolCommands.ts nie używają lookbehind ani \\p{...}."],
+      ["Synonimy otwierania ustawień i Forge", "Zweryfikuj i przetestuj polskie warianty głosowego otwierania Ustawień oraz okna JARVIS Forge."],
+      ["Komendy głośności i wyciszenia", "Dodaj przypadki testowe dla poleceń podgłośnienia, ściszenia i wyciszenia bez ryzyka błędnego dopasowania."],
+      ["Komendy sprawdzania baterii i sieci", "Sprawdź potoczne pytania o internet/Wi-Fi oraz zasoby komputera i dopisz testy regresyjne."],
+      ["Ochrona przed długim monologiem w parserze", "Upewnij się, że 300-znakowy tekst konwersacyjny zwraca null zamiast fałszywej komendy."],
+      ["Mieszane komendy polsko-angielskie", "Zweryfikuj frazy typu 'otwórz Forge', 'pokaż diff', 'uruchom status' i dodaj test."],
+      ["Komendy powtórzenia ostatniej odpowiedzi", "Sprawdź rozpoznawanie próśb o powtórzenie komunikatu głosowego i dopisz test."],
+      ["Synonimy uruchamiania rozmowy na żywo", "Dopisz test bezpiecznych wariantów głosowego startu i zatrzymania trybu Live."],
+      ["Komendy pomocy i listy możliwości", "Sprawdź, że pytania o to co potrafi JARVIS nie odpalają przypadkowych narzędzi systemowych."],
     ],
   },
   {
     id: "error_doctor_self_heal",
     labelPl: "Diagnostyka błędów i samonaprawa (ErrorDoctor)",
-    targetFiles: ["src/lib/errorDoctor.ts"],
+    targetFiles: ["src/lib/errorDoctor.ts", "tests/autoSetupAndReadiness.test.ts"],
     verifyTestFile: "tests/autoSetupAndReadiness.test.ts",
     items: [
       ["Diagnoza HTTP 404 wycofanych modeli :free", "Dodaj jasną polską diagnozę i akcję naprawczą dla błędu 'unavailable for free' / HTTP 404 na OpenRouterze."],
@@ -85,13 +94,21 @@ const CATEGORY_SPECS = [
       ["Diagnoza błędu uprawnień mikrofonu", "Sprawdź poprawność podpowiedzi przy błędzie NotAllowedError / brak mikrofonu w Ubuntu PipeWire."],
       ["Diagnoza konfliktu portu :3220/:3230", "Sprawdź czytelny opis dla EADDRINUSE na lokalnych portach JARVIS-a."],
       ["Diagnoza uszkodzonego JSON odpowiedzi", "Zweryfikuj bezpieczny komunikat dla SyntaxError / <!doctype zamiast JSON."],
-      ["Test braku wycieków kluczy w diagnozach", "Dopisz test sprawdzający, że diagnoseError nigdy nie oddaje surowego klucza API w treści podpowiedzi."],
+      ["Brak wycieków kluczy w diagnozach", "Dopisz test sprawdzający, że diagnoseError nigdy nie oddaje surowego klucza API w treści podpowiedzi."],
+      ["Diagnoza HTTP 410 wycofany endpoint", "Dodaj czytelne polskie zalecenie aktualizacji modelu dla błędów HTTP 410 Gone."],
+      ["Diagnoza błędu CORS / loopback", "Sprawdź podpowiedź dla odrzuconych żądań między procesami lokalnymi 127.0.0.1."],
+      ["Diagnoza braku miejsca na dysku ENOSPC", "Dodaj lub przetestuj komunikat o czyszczeniu pamięci podręcznej i ochronie dysku."],
+      ["Diagnoza błędu uprawnień pliku EACCES", "Sprawdź podpowiedź dotyczącą uprawnień 0600 dla ~/.config/jarvis/.env i lokalnych katalogów."],
+      ["Diagnoza błędu SIGILL / brak AVX2", "Zweryfikuj czytelną wskazówkę fallbacku dla starszych procesorów bez AVX2."],
+      ["Diagnoza blokady .git/index.lock", "Dodaj jasne wyjaśnienie po polsku jak bezpiecznie odczekać lub sprawdzić aktywny proces Git."],
+      ["Diagnoza rozłączenia zestawu Bluetooth/Jabra", "Przetestuj sugestię sprawdzenia PipeWire i urządzenia wejściowego audio."],
+      ["Diagnoza ogólnego nieznanego błędu", "Zweryfikuj, że losowy tekst błędu zawsze zwraca niepustą, bezpieczną i zrozumiałą polską diagnozę."],
     ],
   },
   {
     id: "security_redaction",
     labelPl: "Bezpieczeństwo, maskowanie sekretów i CaMeL",
-    targetFiles: ["forge/security.mjs", "src/lib/aiHelpers.ts"],
+    targetFiles: ["forge/security.mjs", "tests/jarvisForgePhase2Hardening.test.ts"],
     verifyTestFile: "tests/jarvisForgePhase2Hardening.test.ts",
     items: [
       ["Test maskowania prefiksu nvapi-", "Dopisz test jednostkowy potwierdzający pełną redakcję kluczy NVIDIA NIM w logach i JSON."],
@@ -106,32 +123,76 @@ const CATEGORY_SPECS = [
       ["Test odporności na długie linie błędów", "Zweryfikuj przycinanie bardzo długich komunikatów błędów bez psucia UTF-8."],
       ["Test wykrywania wzorców prompt injection", "Dodaj testy nowych polskich i angielskich prób nadpisania instrukcji systemowych."],
       ["Test redakcji w wynikach CLI Harness", "Sprawdź, czy stderr/stdout z błędem jest zawsze filtrowany przed zwróceniem do UI."],
+      ["Test maskowania kluczy OpenRouter sk-or-", "Przetestuj wycinanie kluczy OpenRouter w logach JSON i tekście błędu."],
+      ["Test maskowania kluczy Groq gsk_", "Przetestuj wycinanie kluczy Groq w redactDeep i wynikach walidatora."],
+      ["Test maskowania kluczy xAI xai- i Cerebras csk-", "Upewnij się, że oba prefiksy są konsekwentnie zastępowane przez [REDACTED]."],
+      ["Test bezpiecznego porównania safeEqual", "Zweryfikuj różne długości ciągów oraz puste wartości w safeEqual bez wyjątków."],
+      ["Test ochrony atomicWriteFile przed zapisem częściowym", "Przetestuj poprawność atomowej podmiany pliku docelowego i uprawnień 0600."],
+      ["Test maskowania parametrów URL token/key", "Sprawdź, czy query stringi typu ?api_key=... lub ?token=... są czyszczone w logach."],
+      ["Test braku wycieku w polach tablicowych", "Przetestuj tablicę mieszaną [string, object, null, number] w redactDeep()."],
+      ["Test blokady symbolicznych linków poza repo", "Sprawdź odrzucanie niebezpiecznych ścieżek wychodzących poza katalog główny."],
     ],
   },
   {
-    id: "ui_a11y_polish",
-    labelPl: "Dostępność UI, polszczyzna i ergonomia",
-    targetFiles: ["src/components/forge/ForgeEvolutionCenter.tsx"],
-    verifyTestFile: "tests/jarvisForgeSovereignWorkbench.test.ts",
+    id: "live_dialogue_cinema_duplex",
+    labelPl: "Rozmowa na żywo Cinema-Duplex i wymowa TTS",
+    targetFiles: ["src/lib/liveConversationIntelligence.ts", "tests/modalFirstAlwaysReadyBenchmark.test.ts"],
+    verifyTestFile: "tests/modalFirstAlwaysReadyBenchmark.test.ts",
     items: [
-      ["Etykiety aria-label w Centrum Ewolucji", "Sprawdź i uzupełnij czytelne polskie atrybuty aria-label w panelach Centrum Ewolucji (bez usuwania data-testid)."],
-      ["Spójność polskich stanów pustych", "Zweryfikuj, czy wszystkie puste listy w komponentach Forge mają pomocne polskie wskazówki działania."],
-      ["Kontrola rozmiaru przycisków dotykowych", "Upewnij się, że główne przyciski akcji mają minHeight >= 38–44 px pod ekran dotykowy i S9."],
-      ["Brak efektów blur w stylach Forge", "Sprawdź testem brak backdrop-filter: blur oraz in oklab/oklch w src/styles/forgeMatrixFoundry.css."],
-      ["Brak selektorów CSS4 :has(/:where(", "Zweryfikuj kompatybilność stylów Forge ze starszym silnikiem Chromium."],
-      ["Czytelne tytuły tooltip dla statusów", "Upewnij się, że etykiety statusów providerów mają zrozumiałe atrybuty title po polsku."],
-      ["Obsługa klawisza Escape w dialogach", "Sprawdź poprawną obsługę klawiatury w oknie potwierdzenia i palecie poleceń Forge."],
-      ["Focus-visible dla przycisków nawigacji", "Sprawdź spójność dostępności nawigacji klawiaturą w panelach roboczych."],
-      ["Brak surowych angielskich komunikatów błędów", "Zastąp ewentualne surowe komunikaty techniczne w UI zrozumiałymi opisami po polsku."],
-      ["Czytelność tabel i liczników liczbowych", "Zweryfikuj klasę ots-tabular na dynamicznych licznikach zadań i limitów."],
-      ["Ochrona przed overflow na 1366x768", "Sprawdź flexWrap: wrap w paskach narzędziowych, żeby żaden przycisk nie uciekał poza ekran."],
-      ["Strażnik ES2019 dla komponentów Forge", "Przetestuj brak składni nowszej niż ES2019 we wszystkich plikach src/components/forge/."],
+      ["Rozróżnienie backchannel 'mhm/ok' od barge-in", "Zweryfikuj lub dopisz test potwierdzający, że krótkie przytaknięcie nie przerywa wypowiedzi."],
+      ["Twarde przerwanie 'stop/czekaj/cofnij'", "Przetestuj natychmiastowe oznaczenie komend przerwania wypowiedzi."],
+      ["Dynamiczne okno ciszy Semantic EOT", "Dodaj przypadek testowy dla niedokończonego zdania kończącego się spójnikiem ('bo', 'ale', 'że')."],
+      ["Tryb Reżysera Dialogu w sytuacjach awaryjnych", "Zweryfikuj zwięzły styl triage i zerowy budżet humoru podczas błędów systemowych."],
+      ["Styl partnerski w nocnej burzy mózgów", "Dopisz test weryfikujący naturalny polski ton bez wazeliny i schematycznych otwieraczy."],
+      ["Polska wymowa jednostek SI w TTS", "Sprawdź i przetestuj czytelne kształtowanie skrótów ms, GB, MHz, PLN dla syntezy mowy."],
+      ["Polska wymowa adresów IPv4 i portów", "Zweryfikuj czytelne przygotowanie tekstów typu 127.0.0.1:3220 do odczytu głosowego."],
+      ["Bezpieczne przycinanie długich odpowiedzi głosowych", "Przetestuj, że długie bloki kodu nie są literowane znak po znaku przez TTS."],
+      ["Ochrona przed pustym tekstem po czyszczeniu markdown", "Upewnij się, że sam blok markdown nie zwraca błędnego tekstu dla audio."],
+      ["Spoken-Only Commit przy przerwaniu tury", "Dopisz test zachowujący rozdział wypowiedzianej części od niewypowiedzianego ogona."],
+      ["Komenda głosowa zlecenia zadania w Forge", "Zweryfikuj wykrywanie intencji kodowania i delegowania do JARVIS Forge."],
+      ["Komenda głosowa sprawdzenia statusu kolejki 24/7", "Dopisz przypadek testowy naturalnego pytania o postęp nocnych ulepszeń."],
+      ["Brak powtórzeń 'Świetne pytanie' i szablonów", "Zweryfikuj filtry usuwające sztuczne korporacyjne otwieracze z wypowiedzi głosowej."],
+      ["Odporność na mieszane akronimy techniczne", "Sprawdź kształtowanie skrótów API, CLI, GPU, CPU, RAM w mowie polskiej."],
+      ["Poprawne zachowanie przy pytaniu tak/nie", "Przetestuj krótką, konkretną odpowiedź zamiast listy wielu opcji."],
+      ["Kolejkowanie zmiany modelu na granicy tury", "Dopisz test weryfikujący brak mutacji stanu tury w trakcie aktywnej odpowiedzi."],
+      ["Wykrywanie trybu incognito w rozmowie na żywo", "Zweryfikuj, że tryb prywatny nie zostawia niepożądanego kontekstu w podsumowaniach."],
+      ["Reakcja na zmianę tematu bez zawieszenia kontekstu", "Sprawdź czyste przejście między pytaniem o system a luźną rozmową."],
+      ["Normalizacja wielokrotnych wykrzykników dla TTS", "Zweryfikuj usunięcie nadmiernej interpunkcji psującej intonację syntezatora."],
+      ["Spójność budżetu prędkości w ścieżce głosowej", "Dopisz test potwierdzający preferencję szybkich modeli w trybie FAST_VOICE."],
     ],
   },
   {
-    id: "offline_knowledge_packs",
-    labelPl: "Lokalna baza wiedzy offline (0 tokenów)",
-    targetFiles: ["tests/forgeKnowledgePackChecks.test.ts"],
+    id: "forge_model_router_catalog",
+    labelPl: "Router złożoności i przewodnik modeli Forge",
+    targetFiles: ["forge/model-catalog-router.mjs", "tests/jarvisForgeModelRouterVoiceAndKnowledge.test.ts"],
+    verifyTestFile: "tests/jarvisForgeModelRouterVoiceAndKnowledge.test.ts",
+    items: [
+      ["Klasyfikacja prostego zadania CSS/literówki", "Przetestuj dobór szybkiego modelu 0,00 PLN dla prostych poprawek o niskiej złożoności."],
+      ["Klasyfikacja złożonej refaktoryzacji architektury", "Zweryfikuj wyższy wynik trudności i trafne uzasadnienie wyboru mocniejszego modelu."],
+      ["Klasyfikacja zadania code review / audytu", "Dopisz test preferencji niezależnego recenzenta przy prośbach o recenzję zmian."],
+      ["Wymuszenie 0,00 PLN przy preferZeroCost=true", "Przetestuj, że router nigdy nie rekomenduje płatnego API w trybie darmowym."],
+      ["Kompletność polskich opisów katalogu modeli", "Zweryfikuj, że każdy model posiada niepuste bestForPl, avoidWhenPl i costBadge."],
+      ["Klasyfikacja zadania naprawy testu Vitest", "Dopisz test weryfikujący intencję debug/fix dla komunikatów błędów z testów."],
+      ["Klasyfikacja zadania bezpieczeństwa/audytu sekretów", "Zweryfikuj odpowiednią etykietę typu i trudności dla zadań z obszaru security."],
+      ["Odporność routera na puste i jednosłowne cele", "Przetestuj brak wyjątków dla pustego promptu lub pojedynczego słowa."],
+      ["Stabilność wyniku punktowego 0–100", "Sprawdź, że wynik złożoności zawsze mieści się w przedziale 0..100 (bez NaN)."],
+      ["Klasyfikacja zadania UI/UX i dostępności", "Dopisz test dla próśb dotyczących interfejsu, CSS i etykiet ARIA."],
+      ["Uwzględnienie nieobecnych kluczy w rekomendacji", "Przetestuj czytelne uzasadnienie wyboru w przypadku ograniczonej puli dostawców."],
+      ["Spójność identyfikatorów engine w katalogu", "Sprawdź, że każdy wpis katalogu odwołuje się do istniejącego silnika Forge."],
+      ["Klasyfikacja zadań dokumentacji i opisów PL", "Dopisz test sprawdzający rozsądny dobór lekkiego modelu do aktualizacji opisów."],
+      ["Odporność na bardzo długi opis misji (5000 znaków)", "Zweryfikuj szybkie działanie i poprawny zakres wyniku dla dużego promptu."],
+      ["Rozpoznawanie prośby o porównanie w Arenie", "Przetestuj rekomendację trybu Arena przy pytaniu o porównanie 2–3 modeli."],
+      ["Brak odwołań do wycofanego GitHub Models", "Potwierdź brak nieaktualnych modeli wycofanych w lipcu 2026 r."],
+      ["Poprawność opisu NVIDIA Nemotron 3 Ultra", "Zweryfikuj obecność opisu mocnego darmowego architekta 550B w katalogu."],
+      ["Poprawność etykiety szybkości każdego profilu", "Sprawdź niepuste pole speedLabelPl i spójny format oznaczeń czasu."],
+      ["Rozróżnienie zadań backendowych Node/.mjs i frontendowych .tsx", "Dopisz test weryfikujący brak błędów dla mieszanych ścieżek plików."],
+      ["Deterministyczność routera przy powtórnym wywołaniu", "Zweryfikuj identyczną rekomendację dla tego samego wejścia."],
+    ],
+  },
+  {
+    id: "offline_engineering_knowledge",
+    labelPl: "Inżynierska baza wiedzy offline (0 tokenów)",
+    targetFiles: ["forge/coding-knowledge.mjs", "tests/forgeKnowledgePackChecks.test.ts"],
     verifyTestFile: "tests/forgeKnowledgePackChecks.test.ts",
     items: [
       ["Test kompletności wiedzy o Ubuntu/LXQt", "Dopisz lekki test sprawdzający obecność polskich wpisów o diagnostyce dysku, RAM i procesów."],
@@ -146,6 +207,42 @@ const CATEGORY_SPECS = [
       ["Test czystości kodowania UTF-8 w paczkach", "Zweryfikuj brak zepsutych znaków diakrytycznych i niepustych opisów po polsku."],
       ["Test braku sekretów w bazach wiedzy", "Potwierdź brak jakichkolwiek kluczy API lub tokenów w katalogach wiedzy."],
       ["Test wydajności ładowania bazy wiedzy", "Zweryfikuj szybki import i odczyt metadanych bez nadmiernych alokacji RAM."],
+      ["Playbook debugowania ESM vs CJS w Electronie", "Sprawdź obecność zasad granicy app.asar vs extraResources w wiedzy offline."],
+      ["Playbook bezpiecznych migracji JSON i kopii .bak", "Dopisz lub zweryfikuj wskazówki atomowego zapisu stanu aplikacji."],
+      ["Playbook diagnostyki testów Vitest (--maxWorkers=1)", "Sprawdź obecność zaleceń wydajnościowych dla 4C CPU / 8 GB RAM."],
+      ["Playbook szybkiej analizy CSS Zero-Blur", "Zweryfikuj wskazówki unikania oklab, oklch i :has( w kompatybilnym UI."],
+      ["Playbook ochrony sekretów w podprocesach", "Sprawdź obecność wzorca sanitizeChildEnv i białej listy zmiennych."],
+      ["Playbook wzorców SWE-bench (minimalny diff)", "Zweryfikuj zasady lokalnych, chirurgicznych edycji i niezależnej weryfikacji."],
+      ["Playbook pracy z narzędziami Linux (wmctrl, xdotool)", "Sprawdź poprawność bezpiecznych przykładów diagnostyki okien X11."],
+      ["Playbook elektroniki i diagnostyki UART/I2C", "Sprawdź brak błędów przy wyszukiwaniu tematów sprzętowych i osadzonych."],
+    ],
+  },
+  {
+    id: "ui_a11y_polish",
+    labelPl: "Dostępność UI, polszczyzna i ergonomia Forge",
+    targetFiles: ["src/components/forge/ForgeEvolutionCenter.tsx", "tests/jarvisForgeSovereignWorkbench.test.ts"],
+    verifyTestFile: "tests/jarvisForgeSovereignWorkbench.test.ts",
+    items: [
+      ["Etykiety aria-label w Centrum Ewolucji", "Sprawdź i uzupełnij czytelne polskie atrybuty aria-label w panelach Centrum Ewolucji (bez usuwania data-testid)."],
+      ["Spójność polskich stanów pustych", "Zweryfikuj, czy wszystkie puste listy w komponentach Forge mają pomocne polskie wskazówki działania."],
+      ["Kontrola rozmiaru przycisków dotykowych", "Upewnij się, że główne przyciski akcji mają minHeight >= 38–44 px pod ekran dotykowy i S9."],
+      ["Brak efektów blur w stylach Forge", "Sprawdź testem brak backdrop-filter: blur oraz in oklab/oklch w src/styles/forgeMatrixFoundry.css."],
+      ["Brak selektorów CSS4 :has(/:where(", "Zweryfikuj kompatybilność stylów Forge ze starszym silnikiem Chromium."],
+      ["Czytelne tytuły tooltip dla statusów", "Upewnij się, że etykiety statusów providerów mają zrozumiałe atrybuty title po polsku."],
+      ["Obsługa klawisza Escape w dialogach", "Sprawdź poprawną obsługę klawiatury w oknie potwierdzenia i palecie poleceń Forge."],
+      ["Focus-visible dla przycisków nawigacji", "Sprawdź spójność dostępności nawigacji klawiaturą w panelach roboczych."],
+      ["Brak surowych angielskich komunikatów błędów", "Zastąp ewentualne surowe komunikaty techniczne w UI zrozumiałymi opisami po polsku."],
+      ["Czytelność tabel i liczników liczbowych", "Zweryfikuj klasę ots-tabular na dynamicznych licznikach zadań i limitów."],
+      ["Ochrona przed overflow na 1366x768", "Sprawdź flexWrap: wrap w paskach narzędziowych, żeby żaden przycisk nie uciekał poza ekran."],
+      ["Strażnik ES2019 dla komponentów Forge", "Przetestuj brak składni nowszej niż ES2019 we wszystkich plikach src/components/forge/."],
+      ["Kontrast opisów pomocniczych w motywie Matrix", "Sprawdź spójność tokenów kolorów dla tekstów wtórnych i etykiet statusu."],
+      ["Czytelność paska postępu kolejki 24/7", "Zweryfikuj atrybuty role=progressbar oraz aria-valuenow/aria-valuemax."],
+      ["Obsługa długich nazw modeli bez rozpychania kart", "Przetestuj łamanie słów i overflow-wrap w siatce dostawców AI."],
+      ["Spójność ikon lucide z aria-hidden=true", "Upewnij się, że ikony dekoracyjne nie zaśmiecają czytników ekranu."],
+      ["Opis roli każdego silnika w tooltipie", "Zweryfikuj obecność zrozumiałych opisów kosztu i trybu pracy przy kartach silników."],
+      ["Bezpieczny brak niebezpiecznego HTML w Forge UI", "Sprawdź brak użycia dangerouslySetInnerHTML w src/components/forge/."],
+      ["Poprawne etykiety pól formularza Ollama", "Zweryfikuj atrybuty aria-label i placeholder w panelu własnych modeli."],
+      ["Spójność odznak statusu OK/WARN/DANGER", "Sprawdź, że żaden status błędu nie używa mylącej zielonej odznaki."],
     ],
   },
   {
@@ -158,14 +255,22 @@ const CATEGORY_SPECS = [
       ["Parser wywołań narzędzi Hermes XML", "Przetestuj extractInlineToolCallsFromText dla wielu bloków <tool_call> z końcowymi przecinkami."],
       ["Parser wywołań NDJSON małych modeli", "Przetestuj odczyt wielu obiektów JSON linia po linii bez zewnętrznej tablicy."],
       ["Detektor nieznanego narzędzia", "Zweryfikuj detectMalformedOrUnknownToolCall dla halucynowanych nazw narzędzi."],
-      ["Detektor kodu wypisanego bez narzędzia", "Sprawdź rozpoznawanie bloku ```ts bez użycia edit_file/write_file."],
-      ["Test bezpiecznego parsowania JSON z \\'", "Przetestuj obsługę niedozwolonego escape \\' wewnątrz stringów JSON."],
+      ["Detektor kodu wypisanego bez narzędzia", "Sprawdź rozpoznawanie bloku kodu TypeScript bez użycia edit_file/write_file."],
+      ["Test bezpiecznego parsowania JSON z escape", "Przetestuj obsługę niedozwolonego escape pojedynczego cudzysłowu wewnątrz stringów JSON."],
       ["Test filtrowania plików chronionych", "Sprawdź, że walidator worktree chroni pliki .env, android gradle i lockfile."],
       ["Test walidatora worktree dla ES2019", "Zweryfikuj wykrywanie (?<=...), \\p{L}, .replaceAll() i .at() w symulowanym diffie."],
       ["Test walidatora worktree dla CSS Zero-Blur", "Zweryfikuj wykrywanie backdrop-filter: blur i in oklch w symulowanym CSS."],
       ["Test walidatora worktree dla wycieków", "Zweryfikuj blokadę statusu READY_TO_APPLY po wykryciu fałszywego tokenu nvapi-."],
       ["Test priorytetyzacji modeli Ollama wg RAM", "Przetestuj pickBestLocalOllamaModel na CPU 8 GB (unikanie 32B/70B)."],
       ["Test spójności katalogu modeli Forge", "Zweryfikuj, że każdy model w katalogu ma niepuste polskie opisy bestForPl i avoidWhenPl."],
+      ["Test parsera XML z cudzysłowami pojedynczymi", "Sprawdź bezpieczną obsługę wariantów atrybutów w odpowiedziach mniejszych modeli."],
+      ["Test wykrywania pustego diffa po edycji", "Przetestuj ścieżkę no-op, gdy model zapisał identyczną zawartość pliku."],
+      ["Test limitu rozmiaru pliku czytanego przez ACI", "Zweryfikuj ochronę RAM przy bardzo dużym pliku tekstowym."],
+      ["Test find_symbols na pustym katalogu", "Sprawdź poprawną pustą tablicę bez wyjątku."],
+      ["Test batch_read_files dla nieistniejących ścieżek", "Zweryfikuj jawne oznaczenie brakującego pliku bez przerywania reszty paczki."],
+      ["Test detekcji komentarzy markdown wokół JSON", "Przetestuj wyłuskanie JSON z ogrodzenia json code block."],
+      ["Test unikania pętli identycznych wywołań narzędzi", "Zweryfikuj ochronę przed powtarzaniem identycznego kroku w kółko."],
+      ["Test normalizacji zakończeń linii CRLF/LF", "Sprawdź spójną pracę dopasowań edycji na różnych końcach linii."],
     ],
   },
   {
@@ -186,6 +291,14 @@ const CATEGORY_SPECS = [
       ["Test eksportu bezpiecznej migawki", "Zweryfikuj brak surowych tokenów w eksportowanej migawce JSON."],
       ["Test limitu rozmiaru pojedynczej notatki", "Przetestuj obsługę bardzo długiego tekstu bez błędu pamięci."],
       ["Test mieszanego tekstu PL/EN", "Zweryfikuj wyszukiwanie po angielskich nazwach modułów z polskim pytaniem."],
+      ["Test zapytań z operatorami logicznymi FTS5", "Zweryfikuj bezpieczną neutralizację samotnych słów AND/OR/NOT."],
+      ["Test myślników i kropek w nazwach plików", "Przetestuj wyszukiwanie nazw typu forge-server.mjs lub local_tool."],
+      ["Test odporności na znaki Unicode emoji", "Sprawdź, że wyszukiwanie i przycinanie nie rozbijają par surogatów."],
+      ["Test wielokrotnych białych znaków i tabulatorów", "Zweryfikuj czyste zwijanie separatorów przed porównaniem."],
+      ["Test zachowania kolejności słów kluczowych", "Sprawdź stabilność wyników dla przestawionej kolejności słów."],
+      ["Test wyszukiwania prefiksowego polskich rdzeni", "Dopisz przypadki dla odmian typu 'ustawienia/ustawień'."],
+      ["Test limitu maksymalnej liczby wyników", "Zweryfikuj respektowanie parametru limit dla dużych kolekcji."],
+      ["Test braku mutacji tablicy wejściowej", "Sprawdź, że sortowanie i filtrowanie nie zmieniają oryginalnej listy."],
     ],
   },
   {
@@ -206,6 +319,14 @@ const CATEGORY_SPECS = [
       ["Poprawność limitów timeout dla komend", "Zweryfikuj, że narzędzia lokalne mają skończone timeouty bez zawieszania UI."],
       ["Weryfikacja formatów zrzutów ekranu", "Przetestuj odrzucanie niepoprawnych rozszerzeń i zbyt dużych plików."],
       ["Spójność statusów LIVE_UBUNTU vs SIMULATED", "Dopisz test jawnego oznaczania pochodzenia wyników narzędzi."],
+      ["Ochrona przed wstrzyknięciem flagi -- do poleceń", "Sprawdź stosowanie separatora '--' w wywołaniach narzędzi systemowych."],
+      ["Walidacja ścieżki otwieranego folderu", "Zweryfikuj odrzucanie ścieżek z bajtami zerowymi \\0."],
+      ["Kontrola limitu równoczesnych podprocesów", "Sprawdź bezpieczne kolejkowanie ciężkich operacji na 4-rdzeniowym CPU."],
+      ["Bezpieczny odczyt zmiennej DISPLAY", "Przetestuj obsługę domyślnego :0 oraz brak wyjątku przy pustej zmiennej."],
+      ["Poprawność filtra prywatnych okien (bank/hasła)", "Sprawdź ochronę wrażliwych tytułów okien przed kontekstem ekranowym."],
+      ["Normalizacja rozdzielczości dla różnych ekranów", "Zweryfikuj obsługę 1366x768, 1600x900 i 1920x1080 bez wartości ujemnych."],
+      ["Odporność skrótu klawiszowego na brak okna docelowego", "Sprawdź czytelny komunikat błędu zamiast ciszy."],
+      ["Poprawność wskaźników zużycia RAM w raportach", "Przetestuj formatowanie bajtów na GB bez NaN i wartości ujemnych."],
     ],
   },
   {
@@ -220,12 +341,20 @@ const CATEGORY_SPECS = [
       ["Odrzucenie uchwytów __jarvis_main_vault__", "Przetestuj, że splitKeyPool i collectJarvisProviderKeys ignorują placeholdery sejfu."],
       ["Rotacja dwóch kluczy NVIDIA przy 429", "Zweryfikuj automatyczne przejście na drugi klucz z puli oddzielonej przecinkiem."],
       ["Kwarantanna modelu przy 404 unavailable for free", "Sprawdź, że martwy slug nie blokuje całego dostawcy OpenRouter."],
-      ["Zeście z 503 high demand na model zapasowy", "Przetestuj próbę modelu z fallbackModels wewnątrz tego samego dostawcy."],
+      ["Zejście z 503 high demand na model zapasowy", "Przetestuj próbę modelu z fallbackModels wewnątrz tego samego dostawcy."],
       ["Parsowanie epoki ms OpenRoutera", "Sprawdź poprawne wyliczenie czasu czekania z X-RateLimit-Reset w ms."],
       ["Parsowanie delty Go Groqa (2m59.56s)", "Przetestuj zamianę formatów 1h2m3s i 7.66s na milisekundy."],
       ["Parsowanie czasu Gemini retryDelay", "Zweryfikuj ekstrakcję 'Please retry in 56.49s' z treści błędu JSON."],
       ["Wyliczanie resetu dobowego UTC i PT", "Sprawdź poprawność wykrywania słów kluczowych RPD / per-day."],
       ["Twarda ochrona przed pustą odpowiedzią API", "Zweryfikuj fallback na reasoning_content oraz obsługę pustego JSON."],
+      ["Obsługa HTTP 402 BILLING_QUARANTINE", "Sprawdź izolowanie nieopłaconego klucza bez spamowania zapytań."],
+      ["Obsługa nagłówka Retry-After w formacie daty HTTP", "Przetestuj parsowanie standardowego ciągu RFC 7231."],
+      ["Ochrona przed zbyt długim cooldownem (cap)", "Sprawdź sensowne ograniczenie górnego czasu oczekiwania na ponowienie."],
+      ["Czyszczenie cooldownu po podmianie klucza API", "Zweryfikuj reset stanu błędu po wywołaniu setRuntimeKey()."],
+      ["Ochrona przed duplikatami kluczy w puli NVIDIA", "Sprawdź deduplikację identycznych wpisów oddzielonych przecinkiem."],
+      ["Ochrona przed SSRF w adresie serwera Ollama", "Zweryfikuj odrzucanie podejrzanych zewnętrznych schematów URL."],
+      ["Poprawność raportu getQuotaRenewalStatus", "Przetestuj pola anyReadyNow, earliestResetIso i readyProviders."],
+      ["Blokada kosztów w polityce prywatności private_client_repo", "Sprawdź dopuszczenie wyłącznie lokalnej Ollamy dla prywatnych repozytoriów."],
     ],
   },
   {
@@ -246,6 +375,14 @@ const CATEGORY_SPECS = [
       ["Test poprawności UID", "Zweryfikuj unikalność i format generowanych identyfikatorów."],
       ["Test czyszczenia nieużywanych kluczy", "Sprawdź zachowanie dla pól undefined oraz null w patchach konfiguracji."],
       ["Test kontraktu zero-secret w stanie Forge", "Zweryfikuj, że zapisywany stan kolejki 24/7 nie zawiera kluczy API."],
+      ["Test zachowania komentarzy przy aktualizacji .env", "Zweryfikuj bezpieczną edycję pojedynczego klucza bez utraty innych linii."],
+      ["Test uprawnień 0600 dla zapisywanego stanu", "Sprawdź poprawność maski uprawnień wrażliwych plików konfiguracyjnych."],
+      ["Test bezpiecznego liczenia procentów postępu", "Zweryfikuj zakres 0..100% także przy total = 0."],
+      ["Test stabilności deduplikacji tablic", "Sprawdź zachowanie kolejności pierwszego wystąpienia."],
+      ["Test przycinania stringów pod limity długości", "Zweryfikuj poprawną obsługę wartości null i undefined."],
+      ["Test formatu komunikatu commit chore(forge-24x7)", "Sprawdź czystą sanityzację znaków nowej linii w tytule commita."],
+      ["Test odporności na brak pola updatedAt", "Zweryfikuj stabilne sortowanie wpisów historii bez błędów."],
+      ["Test zachowania struktury config po aktualizacji patch", "Sprawdź, że costPolicy zawsze pozostaje 'zero_cost'."],
     ],
   },
 ];
@@ -281,6 +418,7 @@ export function buildMonthLongPromptCatalog(epoch = 1) {
         attempts: 0,
         lastError: null,
         lastModel: null,
+        lastCommitSha: null,
         changedFiles: [],
         updatedAt: null,
         finishedAt: null,
@@ -298,11 +436,13 @@ function stateFilePath(repoRoot) {
 }
 
 function createDefaultState() {
+  const catalog = buildMonthLongPromptCatalog(1);
   return {
-    schemaVersion: "1.0.0",
+    schemaVersion: CATALOG_SCHEMA_VERSION,
     config: {
       enabled: true,
       autoApplyVerified: true,
+      autoCommitVerified: true,
       pauseBetweenTasksSec: 45,
       maxRepairAttempts: 2,
       costPolicy: "zero_cost",
@@ -311,9 +451,10 @@ function createDefaultState() {
     queueState: "IDLE",
     nextQuotaResumeAt: null,
     lastQuotaReason: null,
-    lastSummary: "Kolejka 120 zadań (0,00 PLN) gotowa do pracy non-stop.",
+    lastCommitSha: null,
+    lastSummary: `Kolejka ${catalog.length} zadań (0,00 PLN) gotowa do wielodniowej pracy non-stop.`,
     checkpoint: null,
-    tasks: buildMonthLongPromptCatalog(1),
+    tasks: catalog,
     updatedAt: new Date().toISOString(),
   };
 }
@@ -324,26 +465,62 @@ export function loadNonstopQueueState(repoRoot) {
     if (!fs.existsSync(fp)) return createDefaultState();
     const raw = JSON.parse(fs.readFileSync(fp, "utf8"));
     const base = createDefaultState();
-    const tasks = Array.isArray(raw?.tasks) && raw.tasks.length > 0 ? raw.tasks : base.tasks;
-    // Po restarcie serwera zadania w stanie RUNNING wracają bezpiecznie do WAITING_QUOTA / PENDING;
-    // zadania błędnie oznaczone wcześniej przez mały budżet (lastModel = local-cpu/deterministic-verifier) wracają jednorazowo do PENDING.
-    for (const t of tasks) {
-      if (t.status === "RUNNING") {
-        t.status = raw?.checkpoint?.taskId === t.id ? "WAITING_QUOTA" : "PENDING";
-      } else if (
-        t.status === "SKIPPED_SAFE" &&
-        t.lastModel === "local-cpu/deterministic-verifier" &&
-        /no-files-modified/i.test(String(t.lastError || ""))
-      ) {
-        t.status = "PENDING";
-        t.attempts = 0;
-        t.lastError = null;
-        t.lastModel = null;
+    const epoch = Math.max(1, Number(raw?.epoch || 1));
+    let tasks;
+    if (raw?.schemaVersion !== CATALOG_SCHEMA_VERSION) {
+      const freshCatalog = buildMonthLongPromptCatalog(epoch);
+      const prevById = new Map();
+      const customTasks = [];
+      for (const old of Array.isArray(raw?.tasks) ? raw.tasks : []) {
+        if (!old || !old.id) continue;
+        prevById.set(old.id, old);
+        if (old.custom === true) {
+          customTasks.push({
+            ...old,
+            status: old.status === "RUNNING" ? "PENDING" : old.status,
+          });
+        }
+      }
+      const migrated = freshCatalog.map((fresh) => {
+        const prev = prevById.get(fresh.id);
+        if (prev && prev.status === "COMPLETED") {
+          return {
+            ...fresh,
+            status: "COMPLETED",
+            attempts: Number(prev.attempts || 1),
+            lastError: null,
+            lastModel: prev.lastModel || null,
+            lastCommitSha: prev.lastCommitSha || null,
+            changedFiles: Array.isArray(prev.changedFiles) ? prev.changedFiles : [],
+            updatedAt: prev.updatedAt || null,
+            finishedAt: prev.finishedAt || null,
+          };
+        }
+        return fresh;
+      });
+      tasks = [...customTasks, ...migrated];
+    } else {
+      tasks = Array.isArray(raw?.tasks) && raw.tasks.length > 0 ? raw.tasks : base.tasks;
+      for (const t of tasks) {
+        if (t.status === "RUNNING") {
+          t.status = raw?.checkpoint?.taskId === t.id ? "WAITING_QUOTA" : "PENDING";
+        } else if (
+          t.status === "SKIPPED_SAFE" &&
+          t.lastModel === "local-cpu/deterministic-verifier" &&
+          /no-files-modified/i.test(String(t.lastError || ""))
+        ) {
+          t.status = "PENDING";
+          t.attempts = 0;
+          t.lastError = null;
+          t.lastModel = null;
+        }
       }
     }
     return {
       ...base,
       ...raw,
+      schemaVersion: CATALOG_SCHEMA_VERSION,
+      epoch,
       config: {
         ...base.config,
         ...(raw?.config || {}),
@@ -431,6 +608,37 @@ function defaultVerifyRunner({ worktreePath, changedFiles, verifyTestFile }) {
 
     return { ok: true, stage: "verified", output: "ES2019 + Skan sekretów + ESLint + Vitest PASS" };
   })();
+}
+
+async function commitVerifiedFilesAsync(repoRoot, mergedFiles, task) {
+  const safePaths = [];
+  for (const entry of Array.isArray(mergedFiles) ? mergedFiles : []) {
+    const rel = String(typeof entry === "string" ? entry : entry?.path || "")
+      .replace(/\\/g, "/")
+      .replace(/^\.\//, "");
+    if (!rel || isProtectedPath(rel) || safePaths.includes(rel)) continue;
+    safePaths.push(rel);
+  }
+  if (safePaths.length === 0) return { ok: false, reason: "no_safe_paths", sha: null };
+
+  const cleanTitle = String(task?.title || task?.id || "ulepszenie")
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 72);
+  const msg = `chore(forge-24x7): ${cleanTitle} [${String(task?.id || "auto")}]`;
+
+  const addRes = await runCommandAsync("git", ["add", "--", ...safePaths], repoRoot, 20_000);
+  if (!addRes.ok) {
+    return { ok: false, reason: addRes.output || "git add failed", sha: null };
+  }
+  const commitRes = await runCommandAsync("git", ["commit", "-m", msg, "--", ...safePaths], repoRoot, 25_000);
+  if (!commitRes.ok) {
+    return { ok: false, reason: commitRes.output || "git commit failed", sha: null };
+  }
+  const shaRes = await runCommandAsync("git", ["rev-parse", "--short", "HEAD"], repoRoot, 10_000);
+  const sha = shaRes.ok ? String(shaRes.output || "").trim().split(/\r?\n/)[0] || null : null;
+  return { ok: true, sha, committedPaths: safePaths };
 }
 
 function isQuotaOrNoProviderError(err) {
@@ -524,6 +732,7 @@ export function createNonstopAutonomousQueue({
       currentTask,
       nextQuotaResumeAt: state.nextQuotaResumeAt,
       lastQuotaReason: state.lastQuotaReason,
+      lastCommitSha: state.lastCommitSha || null,
       lastSummary: state.lastSummary,
       quotaStatus,
       upcomingTasks,
@@ -547,6 +756,9 @@ export function createNonstopAutonomousQueue({
     }
     if (typeof patch.autoApplyVerified === "boolean") {
       state.config.autoApplyVerified = patch.autoApplyVerified;
+    }
+    if (typeof patch.autoCommitVerified === "boolean") {
+      state.config.autoCommitVerified = patch.autoCommitVerified;
     }
     if (patch.pauseBetweenTasksSec !== undefined) {
       const n = Math.floor(Number(patch.pauseBetweenTasksSec));
@@ -716,7 +928,11 @@ export function createNonstopAutonomousQueue({
       persist();
 
       const storageDir = path.join(root, ".jarvis-forge");
-      worktree = createIsolatedWorktree({ repoRoot: root, storageDir, taskId: `nsq-${task.id}` });
+      worktree = createIsolatedWorktree({
+        repoRoot: root,
+        storageDir,
+        taskId: `nsq-${task.id}-${Date.now().toString(36)}`,
+      });
       const guardBlock = buildGuardrailPromptBlock(loadGuardrailConfig(root));
       let activeGoal = guardBlock ? `${guardBlock}\n\n${task.prompt}` : task.prompt;
 
@@ -806,7 +1022,19 @@ export function createNonstopAutonomousQueue({
           task.finishedAt = new Date().toISOString();
           task.updatedAt = task.finishedAt;
           state.checkpoint = null;
-          state.lastSummary = `✅ Wdrożono zweryfikowane ulepszenie: "${task.title}" (${merged.appliedCount || changedFiles.length} plik(ów), 0,00 PLN).`;
+          const fileCount = merged.mergedFiles?.length || changedFiles.length;
+          let commitNote = "";
+          if (state.config.autoCommitVerified !== false) {
+            const cRes = await commitVerifiedFilesAsync(root, merged.mergedFiles || changedFiles, task);
+            if (cRes.ok && cRes.sha) {
+              task.lastCommitSha = cRes.sha;
+              state.lastCommitSha = cRes.sha;
+              commitNote = `, commit ${cRes.sha}`;
+            } else if (!cRes.ok && cRes.reason && cRes.reason !== "no_safe_paths") {
+              commitNote = `, commit pominięty: ${String(cRes.reason).slice(0, 80)}`;
+            }
+          }
+          state.lastSummary = `✅ Wdrożono zweryfikowane ulepszenie: "${task.title}" (${fileCount} plik(ów)${commitNote}, 0,00 PLN).`;
           try { cleanupWorktree(worktree); } catch { /* ignore */ }
           worktree = null;
         } else {

@@ -1476,6 +1476,7 @@ export interface ForgeNonstopQueueTask {
   attempts?: number;
   lastError?: string | null;
   lastModel?: string | null;
+  lastCommitSha?: string | null;
   changedFiles?: string[];
   updatedAt?: string | null;
   finishedAt?: string | null;
@@ -1489,6 +1490,7 @@ export interface ForgeNonstopQueueStatus {
   config?: {
     enabled: boolean;
     autoApplyVerified: boolean;
+    autoCommitVerified?: boolean;
     pauseBetweenTasksSec: number;
     maxRepairAttempts: number;
     costPolicy: "zero_cost";
@@ -1506,6 +1508,7 @@ export interface ForgeNonstopQueueStatus {
   currentTask?: ForgeNonstopQueueTask | null;
   nextQuotaResumeAt?: string | null;
   lastQuotaReason?: string | null;
+  lastCommitSha?: string | null;
   lastSummary?: string | null;
   quotaStatus?: {
     anyReadyNow: boolean;
@@ -1536,6 +1539,7 @@ export async function fetchNonstopQueueStatus(repoPath?: string): Promise<ForgeN
 export async function updateNonstopQueueConfig(patch: {
   enabled?: boolean;
   autoApplyVerified?: boolean;
+  autoCommitVerified?: boolean;
   pauseBetweenTasksSec?: number;
   repoPath?: string;
 }): Promise<ForgeNonstopQueueStatus> {
@@ -1728,6 +1732,32 @@ export async function runDailyImproverCycle(opts: {
     return await forgeFetch(`/api/daily-improver/run`, {
       method: "POST",
       body: JSON.stringify(opts),
+    });
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export async function saveForgeProviderKey(payload: {
+  providerId: string;
+  apiKey: string;
+  appendPool?: boolean;
+  repoPath?: string;
+}): Promise<{
+  ok: boolean;
+  providerId?: string;
+  envName?: string;
+  keyPoolSize?: number;
+  maskedHint?: string;
+  providers?: ForgeProviderStatus[];
+  accounts?: ForgeAccountInfo[];
+  harnesses?: ForgeCliHarnessInfo[];
+  error?: string;
+}> {
+  try {
+    return await forgeFetch("/api/providers/save-key", {
+      method: "POST",
+      body: JSON.stringify(payload),
     });
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };

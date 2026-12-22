@@ -44,14 +44,14 @@ export default function ForgeNavSidebar({
   onSelectRun,
   onSelectFile,
 }: ForgeNavSidebarProps) {
-  const navItems: Array<{ id: ForgeNavSection; label: string; count?: number; icon: typeof LayoutDashboard }> = [
-    { id: "overview", label: "Przegląd", icon: LayoutDashboard },
-    { id: "missions", label: "Misje i kolejka", count: missionsCount, icon: Activity },
-    { id: "fleet", label: "Flota agentów", count: agentsCount, icon: Bot },
-    { id: "review", label: "Zmiany i Diff", count: changedFilesCount, icon: FileCode2 },
-    { id: "evidence", label: "Dowody i Testy", count: evidenceCount, icon: ShieldCheck },
-    { id: "evolution", label: "Ewolucja", count: evolutionCount, icon: Sparkles },
-    { id: "providers", label: "Modele i Zasoby", count: providersCount, icon: Cpu },
+  const navItems: Array<{ id: ForgeNavSection; label: string; hintPl: string; count?: number; icon: typeof LayoutDashboard }> = [
+    { id: "overview", label: "Przegląd", hintPl: "Wybór silnika, router, kolejka 24/7 i status", icon: LayoutDashboard },
+    { id: "missions", label: "Misje i kolejka", hintPl: "Historia uruchomień oraz zadania w tle", count: missionsCount, icon: Activity },
+    { id: "fleet", label: "Flota agentów", hintPl: "Zewnętrzne CLI (Ultra, Codex, OpenCode)", count: agentsCount, icon: Bot },
+    { id: "review", label: "Zmiany i Diff", hintPl: "Podgląd łatek, hot-swap i cofanie zmian", count: changedFilesCount, icon: FileCode2 },
+    { id: "evidence", label: "Dowody i Testy", hintPl: "Logi, ślady wykonania i bramki PASS/FAIL", count: evidenceCount, icon: ShieldCheck },
+    { id: "evolution", label: "Ewolucja", hintPl: "Poprawki, Shadow Mode i cykl dzienny 0 zł", count: evolutionCount, icon: Sparkles },
+    { id: "providers", label: "Modele i Zasoby", hintPl: "Klucze API (.env), Ollama, konta OAuth", count: providersCount, icon: Cpu },
   ];
 
   return (
@@ -68,12 +68,16 @@ export default function ForgeNavSidebar({
                 type="button"
                 className={`smw-nav-item${isActive ? " is-active" : ""}`}
                 aria-current={isActive ? "page" : undefined}
+                title={item.hintPl}
                 onClick={() => onSelectSection(item.id)}
                 data-testid={`forge-nav-${item.id}`}
               >
-                <span className="smw-nav-item-main">
-                  <Icon size={15} aria-hidden="true" />
-                  <span>{item.label}</span>
+                <span className="smw-nav-item-main" style={{ alignItems: "flex-start" }}>
+                  <Icon size={15} style={{ marginTop: 2, flexShrink: 0 }} aria-hidden="true" />
+                  <span style={{ display: "grid", gap: 1, textAlign: "left" }}>
+                    <span>{item.label}</span>
+                    <span className="smw-nav-hint">{item.hintPl}</span>
+                  </span>
                 </span>
                 {typeof item.count === "number" && (
                   <span className="smw-nav-count">{item.count}</span>

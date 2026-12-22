@@ -85,7 +85,9 @@ function foldBasicPl(raw: string): string {
 
 /** Explicit local commands (0 ms without waiting for LLM; still routed through runTool consent + audit). */
 export function parseLocalToolCommand(text: string): LocalToolCommand | null {
-  const raw = String(text || "").trim();
+  // Tolerancja STT: usuwamy nadmiarowe znaki interpunkcyjne z początku i końca
+  // transkrypcji Whisper (np. "Jarvis, dodaj zadanie: Kupić mleko." → "Jarvis, dodaj zadanie: Kupić mleko").
+  const raw = String(text || "").trim().replace(/^[.,!?;:\s]+|[.,!?;:\s]+$/g, "");
   if (!raw) return null;
   // Spekulatywny pre-warming ciężkich chunków domenowych w tle (deduplikacja 1x/sesję).
   prewarmLikelyDomainModules(raw);
@@ -307,10 +309,10 @@ export function parseLocalToolCommand(text: string): LocalToolCommand | null {
   }
 
   // 2) Czas i data offline
-  if (/^(?:ktora godzina|jaki jest czas|podaj godzine|godzina|ktora jest|jaka jest godzina)$/.test(f)) {
+  if (/^(?:ktora godzina|jaki jest czas|podaj godzine|godzina)$/.test(f)) {
     return { name: "ui_command", input: { type: "time" } };
   }
-  if (/^(?:jaka dzis data|jaka dzisiaj data|jaki dzis dzien|podaj date|dzisiejsza data|jaki mamy dzis dzien|jaki mamy dzisiaj dzien|jaka jest dzis data|jaka jest dzisiaj data)$/.test(f)) {
+  if (/^(?:jaka dzis data|jaka dzisiaj data|jaki dzis dzien|podaj date|dzisiejsza data)$/.test(f)) {
     return { name: "ui_command", input: { type: "date" } };
   }
 

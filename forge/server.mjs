@@ -129,10 +129,54 @@ function sendJson(req, res, status, payload) {
   res.end(body);
 }
 
+const SAVE_KEY_ENV_MAP = {
+  gemini: "GEMINI_API_KEY",
+  groq: "GROQ_API_KEY",
+  openrouter: "OPENROUTER_API_KEY",
+  siliconflow: "SILICONFLOW_API_KEY",
+  nvidia: "NVIDIA_API_KEYS",
+  cohere: "COHERE_API_KEY",
+  mistral: "MISTRAL_API_KEY",
+  cerebras: "CEREBRAS_API_KEY",
+};
+
+function resolveDotenvPath() {
+  return process.env.FORGE_DOTENV_PATH || path.join(os.homedir(), ".config", "jarvis", ".env");
+}
+
+function upsertEnvFileKey(filePath, envName, newValue) {
+  const safeVal = String(newValue || "").replace(/[\r\n]+/g, "").trim();
+  const dir = path.dirname(filePath);
+  fs.mkdirSync(dir, { recursive: true });
+  let content = "";
+  if (fs.existsSync(filePath)) {
+    content = fs.readFileSync(filePath, "utf8");
+  }
+  const lines = content ? content.split(/\r?\n/) : [];
+  let replaced = false;
+  const nextLines = lines.map((line) => {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) return line;
+    const eq = trimmed.indexOf("=");
+    if (eq <= 0) return line;
+    const k = trimmed.slice(0, eq).trim();
+    if (k === envName) {
+      replaced = true;
+      return `${envName}=${safeVal}`;
+    }
+    return line;
+  });
+  if (!replaced) {
+    if (nextLines.length > 0 && nextLines[nextLines.length - 1] !== "") nextLines.push("");
+    nextLines.push(`${envName}=${safeVal}`);
+  }
+  atomicWriteFile(filePath, nextLines.join("\n").replace(/\n*$/, "\n"), { mode: 0o600 });
+}
+
 function loadDefaultJarvisEnvKeys() {
   const out = {};
   if (process.env.VITEST || process.env.FORGE_DISABLE_DOTENV === "1") return out;
-  const envPath = path.join(os.homedir(), ".config", "jarvis", ".env");
+  const envPath = resolveDotenvPath();
   try {
     if (!fs.existsSync(envPath)) return out;
     const raw = fs.readFileSync(envPath, "utf8");
@@ -181,7 +225,7 @@ export function createForgeServer({
     if (now - cachedRoutingHarnessSnap.at < 30_000 && cachedRoutingHarnessSnap.harnesses.length > 0) {
       return cachedRoutingHarnessSnap.harnesses;
     }
-    const snap = getHarnessesAndAccountsStatus({ runtimeKeys: serverRuntimeKeys });
+    const snap = getHarnessesAndAccountsStatus({ runtimeKeys: serverRuntimeKeys, skipVersionProbe: true });
     cachedRoutingHarnessSnap = { at: now, harnesses: snap.harnesses || [] };
     return cachedRoutingHarnessSnap.harnesses;
   };
@@ -417,6 +461,75 @@ export function createForgeServer({
         return;
       }
 
+      if (req.method === "POST" && pathname === "/api/providers/save-key") {
+        const body = await readJsonBody(req);
+        const providerId = String(body.providerId || "").trim().toLowerCase();
+        const envName = SAVE_KEY_ENV_MAP[providerId];
+        if (!envName) {
+          sendJson(req, res, 400, { ok: false, error: `Nieobsługiwany dostawca klucza: ${providerId || "(pusty)"}.` });
+          return;
+        }
+        const rawKey = String(body.apiKey || "").trim();
+        if (
+          rawKey.length < 10
+          || rawKey.length > 512
+          || /[\r\n\0]/.test(rawKey)
+          || rawKey.startsWith("__jarvis_")
+        ) {
+          sendJson(req, res, 400, { ok: false, error: "Podaj poprawny klucz API (10–512 znaków, bez spacji sterujących i placeholderów)." });
+          return;
+        }
+
+        const appendPool = providerId === "nvidia" && body.appendPool === true;
+        let nextValue = rawKey;
+        if (appendPool) {
+          const existingParts = String(serverRuntimeKeys[providerId] || "")
+            .split(",")
+            .map((x) => x.trim())
+            .filter(Boolean);
+          if (!existingParts.includes(rawKey)) existingParts.push(rawKey);
+          nextValue = existingParts.join(",");
+        }
+
+        const envPath = resolveDotenvPath();
+        upsertEnvFileKey(envPath, envName, nextValue);
+        serverRuntimeKeys[providerId] = nextValue;
+        if (typeof pool.setRuntimeKey === "function") {
+          pool.setRuntimeKey(providerId, nextValue);
+        }
+        cachedRoutingHarnessSnap.at = 0;
+
+        const targetRepo = body.repoPath ? resolveRepoRoot(body.repoPath) : rootDefault;
+        const guardCfg = loadGuardrailConfig(targetRepo);
+        const providers = await pool.getProviderMatrix({
+          costPolicy: "zero_cost",
+          repoPrivacyPolicy: guardCfg.repoPrivacyPolicy || "eea_safe_free",
+          privacyAllowlist: guardCfg.privacyAllowlist,
+          probeLocal: false,
+          memoryOverride: createExperienceMemory(targetRepo),
+        });
+        const harnessSnap = getHarnessesAndAccountsStatus({
+          runtimeKeys: serverRuntimeKeys,
+          providerMatrix: providers,
+          skipVersionProbe: true,
+        });
+        const poolItems = nextValue.split(",").map((x) => x.trim()).filter(Boolean);
+        const maskedHint = rawKey.length >= 10
+          ? `${rawKey.slice(0, 4)}…${rawKey.slice(-3)}`
+          : "••••";
+        sendJson(req, res, 200, {
+          ok: true,
+          providerId,
+          envName,
+          keyPoolSize: poolItems.length,
+          maskedHint,
+          providers,
+          accounts: harnessSnap.accounts,
+          harnesses: harnessSnap.harnesses,
+        });
+        return;
+      }
+
       // --- GUARDRAIL PROMPTS & REPO PRIVACY POLICY ---
       if (req.method === "GET" && pathname === "/api/guardrails") {
         const targetRepo = urlObj.searchParams.get("path") ? resolveRepoRoot(urlObj.searchParams.get("path")) : rootDefault;
@@ -477,6 +590,7 @@ export function createForgeServer({
         const st = nonstopQueue.updateConfig({
           enabled: typeof body.enabled === "boolean" ? body.enabled : undefined,
           autoApplyVerified: typeof body.autoApplyVerified === "boolean" ? body.autoApplyVerified : undefined,
+          autoCommitVerified: typeof body.autoCommitVerified === "boolean" ? body.autoCommitVerified : undefined,
           pauseBetweenTasksSec: body.pauseBetweenTasksSec,
         });
         sendJson(req, res, 200, st);

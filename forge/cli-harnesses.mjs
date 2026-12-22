@@ -80,9 +80,10 @@ function findBinary(names) {
 }
 
 const versionCache = new Map();
-function getBinaryVersion(binPath) {
+function getBinaryVersion(binPath, skipProbe = false) {
   if (!binPath) return null;
   if (versionCache.has(binPath)) return versionCache.get(binPath);
+  if (skipProbe) return "zainstalowany";
   let ver = "zainstalowany";
   try {
     const out = execFileSync(binPath, ["--version"], {
@@ -113,13 +114,6 @@ function firstPoolKey(raw) {
     .find(Boolean) || "";
 }
 
-function keyPoolCount(raw) {
-  return String(raw || "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean).length;
-}
-
 function hasNonEmptyFile(filePath) {
   try {
     return fs.existsSync(filePath) && fs.statSync(filePath).size > 2;
@@ -128,12 +122,38 @@ function hasNonEmptyFile(filePath) {
   }
 }
 
+function readDotenvFallback() {
+  const out = {};
+  if (process.env.VITEST || process.env.FORGE_DISABLE_DOTENV === "1") return out;
+  const envPath = process.env.FORGE_DOTENV_PATH || path.join(os.homedir(), ".config", "jarvis", ".env");
+  try {
+    if (!fs.existsSync(envPath)) return out;
+    const raw = fs.readFileSync(envPath, "utf8");
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("#")) continue;
+      const eq = trimmed.indexOf("=");
+      if (eq <= 0) continue;
+      const k = trimmed.slice(0, eq).trim();
+      let v = trimmed.slice(eq + 1).trim();
+      if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
+        v = v.slice(1, -1).trim();
+      }
+      if (v) out[k] = v;
+    }
+  } catch { /* ignore unreadable dotenv */ }
+  return out;
+}
+
 function detectAuthStates(runtimeKeys = {}) {
   const home = os.homedir();
+  const dotEnv = readDotenvFallback();
 
   // Google accounts / Gemini CLI
   const googleAccounts = readJsonSafe(path.join(home, ".gemini", "google_accounts.json"));
   const activeGoogleEmail = typeof googleAccounts?.active === "string" ? googleAccounts.active : "";
+  const geminiOauthCreds = readJsonSafe(path.join(home, ".gemini", "oauth_creds.json"));
+  const geminiOauthConnected = Boolean(geminiOauthCreds?.refresh_token);
 
   // Antigravity (`agy`)
   const agyCredScope = path.join(home, ".config", "antigravity", "credential-user-scope");
@@ -174,17 +194,32 @@ function detectAuthStates(runtimeKeys = {}) {
     } catch { /* ignore */ }
   }
 
-  // API keys from runtime RAM / env
-  const geminiKey = firstPoolKey(runtimeKeys?.gemini || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY);
-  const nvidiaRaw = runtimeKeys?.nvidia || process.env.NVIDIA_API_KEYS || process.env.NVIDIA_API_KEY || "";
-  const nvidiaCount = keyPoolCount(nvidiaRaw);
-  const nvidiaKey = firstPoolKey(nvidiaRaw);
-  const cohereKey = firstPoolKey(runtimeKeys?.cohere || process.env.COHERE_API_KEY);
-  const cerebrasKey = firstPoolKey(runtimeKeys?.cerebras || process.env.CEREBRAS_API_KEY);
-  const mistralKey = firstPoolKey(runtimeKeys?.mistral || process.env.MISTRAL_API_KEY);
+  // API keys from runtime RAM / env / ~/.config/jarvis/.env
+  const geminiKey = firstPoolKey(runtimeKeys?.gemini || dotEnv.GEMINI_API_KEY || dotEnv.GOOGLE_API_KEY || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY);
+  const nvCombined = [
+    runtimeKeys?.nvidia,
+    dotEnv.NVIDIA_API_KEYS,
+    dotEnv.NVIDIA_API_KEY,
+    process.env.NVIDIA_API_KEYS,
+    process.env.NVIDIA_API_KEY,
+  ].filter(Boolean).join(",");
+  const nvUnique = [];
+  for (const part of nvCombined.split(",")) {
+    const clean = part.trim();
+    if (clean && !clean.startsWith("__jarvis_") && !nvUnique.includes(clean)) nvUnique.push(clean);
+  }
+  const nvidiaCount = nvUnique.length;
+  const nvidiaKey = nvUnique[0] || "";
+  const cohereKey = firstPoolKey(runtimeKeys?.cohere || dotEnv.COHERE_API_KEY || process.env.COHERE_API_KEY);
+  const cerebrasKey = firstPoolKey(runtimeKeys?.cerebras || dotEnv.CEREBRAS_API_KEY || process.env.CEREBRAS_API_KEY);
+  const mistralKey = firstPoolKey(runtimeKeys?.mistral || dotEnv.MISTRAL_API_KEY || process.env.MISTRAL_API_KEY);
+  const groqKey = firstPoolKey(runtimeKeys?.groq || dotEnv.GROQ_API_KEY || process.env.GROQ_API_KEY);
+  const openrouterKey = firstPoolKey(runtimeKeys?.openrouter || dotEnv.OPENROUTER_API_KEY || process.env.OPENROUTER_API_KEY);
+  const siliconflowKey = firstPoolKey(runtimeKeys?.siliconflow || dotEnv.SILICONFLOW_API_KEY || process.env.SILICONFLOW_API_KEY);
 
   return {
     activeGoogleEmail,
+    geminiOauthConnected,
     agyLoggedIn,
     googleOauthConnected,
     codexLoggedIn,
@@ -199,6 +234,9 @@ function detectAuthStates(runtimeKeys = {}) {
     hasCohereKey: Boolean(cohereKey),
     hasCerebrasKey: Boolean(cerebrasKey),
     hasMistralKey: Boolean(mistralKey),
+    hasGroqKey: Boolean(groqKey),
+    hasOpenrouterKey: Boolean(openrouterKey),
+    hasSiliconflowKey: Boolean(siliconflowKey),
     hasAnthropicKey,
   };
 }
@@ -233,7 +271,7 @@ export const ULTRA_MODEL_CHOICES = [
 /**
  * Zwróć bezpieczną matrycę wszystkich zewnętrznych silników CLI i kont użytkownika (ZERO surowych sekretów).
  */
-export function getHarnessesAndAccountsStatus({ runtimeKeys = {}, providerMatrix = null } = {}) {
+export function getHarnessesAndAccountsStatus({ runtimeKeys = {}, providerMatrix = null, skipVersionProbe = false } = {}) {
   const auth = detectAuthStates(runtimeKeys);
   const agyBin = findBinary(["agy"]);
   const codexBin = findBinary(["codex"]);
@@ -241,6 +279,7 @@ export function getHarnessesAndAccountsStatus({ runtimeKeys = {}, providerMatrix
   const opencodeBin = findBinary(["opencode"]);
   const qwenBin = findBinary(["qwen"]);
   const claudeBin = findBinary(["claude"]);
+  const verOf = (bin) => getBinaryVersion(bin, skipVersionProbe);
 
   const billingOf = (id) => {
     if (!Array.isArray(providerMatrix)) return null;
@@ -256,7 +295,7 @@ export function getHarnessesAndAccountsStatus({ runtimeKeys = {}, providerMatrix
       shortLabel: "Antigravity",
       binaryFound: Boolean(agyBin),
       binaryPath: agyBin ? path.basename(agyBin) : null,
-      version: getBinaryVersion(agyBin),
+      version: verOf(agyBin),
       status: !agyBin ? "missing" : (auth.agyLoggedIn ? "ready" : "needs_login"),
       statusLabel: !agyBin ? "Brak binarki" : (auth.agyLoggedIn ? "Zalogowany" : "Wymaga logowania"),
       authSource: auth.activeGoogleEmail ? `Google AI Ultra (${auth.activeGoogleEmail})` : "Antigravity Ultra",
@@ -273,7 +312,7 @@ export function getHarnessesAndAccountsStatus({ runtimeKeys = {}, providerMatrix
       shortLabel: "Claude 5.5 Ultra",
       binaryFound: Boolean(agyBin),
       binaryPath: agyBin ? path.basename(agyBin) : null,
-      version: getBinaryVersion(agyBin),
+      version: verOf(agyBin),
       status: !agyBin ? "missing" : (auth.agyLoggedIn ? "ready" : "needs_login"),
       statusLabel: !agyBin ? "Brak agy" : (auth.agyLoggedIn ? "Aktywny (Ultra)" : "Wymaga logowania"),
       authSource: auth.activeGoogleEmail ? `Antigravity Ultra (${auth.activeGoogleEmail})` : "Antigravity Ultra",
@@ -290,7 +329,7 @@ export function getHarnessesAndAccountsStatus({ runtimeKeys = {}, providerMatrix
       shortLabel: "Codex CLI",
       binaryFound: Boolean(codexBin),
       binaryPath: codexBin ? path.basename(codexBin) : null,
-      version: getBinaryVersion(codexBin),
+      version: verOf(codexBin),
       status: !codexBin ? "missing" : (auth.codexLoggedIn ? "ready" : "needs_login"),
       statusLabel: !codexBin ? "Brak binarki" : (auth.codexLoggedIn ? "Zalogowany" : "Wymaga logowania"),
       authSource: auth.codexLoggedIn ? "ChatGPT Sub (~/.codex/auth.json)" : "Brak sesji",
@@ -307,7 +346,7 @@ export function getHarnessesAndAccountsStatus({ runtimeKeys = {}, providerMatrix
       shortLabel: "Gemini CLI",
       binaryFound: Boolean(geminiBin || agyBin),
       binaryPath: geminiBin ? path.basename(geminiBin) : (agyBin ? "agy (bridge)" : null),
-      version: getBinaryVersion(geminiBin || agyBin),
+      version: verOf(geminiBin || agyBin),
       status: (!geminiBin && !agyBin)
         ? "missing"
         : (auth.hasGeminiKey || (agyBin && auth.agyLoggedIn) ? "ready" : "needs_login"),
@@ -319,8 +358,8 @@ export function getHarnessesAndAccountsStatus({ runtimeKeys = {}, providerMatrix
       authSource: auth.hasGeminiKey
         ? "GEMINI_API_KEY"
         : (agyBin && auth.agyLoggedIn
-            ? `antigravity_ultra_bridge (${auth.activeGoogleEmail || "Google Ultra"})`
-            : (auth.activeGoogleEmail || "Brak")),
+            ? `antigravity_ultra_bridge (${auth.activeGoogleEmail || "Google Ultra"})${auth.geminiOauthConnected ? " + oauth_creds" : ""}`
+            : (auth.geminiOauthConnected ? "oauth_creds.json" : (auth.activeGoogleEmail || "Brak"))),
       costLabel: "0.00 PLN (Free API / Ultra Bridge)",
       protocol: "stream-json",
       acpSupported: false,
@@ -336,7 +375,7 @@ export function getHarnessesAndAccountsStatus({ runtimeKeys = {}, providerMatrix
       shortLabel: "OpenCode",
       binaryFound: Boolean(opencodeBin),
       binaryPath: opencodeBin ? path.basename(opencodeBin) : null,
-      version: getBinaryVersion(opencodeBin),
+      version: verOf(opencodeBin),
       status: !opencodeBin ? "missing" : (auth.nvidiaCount > 0 ? "ready" : "needs_login"),
       statusLabel: !opencodeBin ? "Brak binarki" : (auth.nvidiaCount > 0 ? "Darmowy (0 PLN)" : "Brak klucza NIM"),
       authSource: auth.nvidiaCount > 0 ? `NVIDIA NIM Free (qwen4-35b-a3b, ×${auth.nvidiaCount})` : "Brak NVIDIA_API_KEY",
@@ -355,7 +394,7 @@ export function getHarnessesAndAccountsStatus({ runtimeKeys = {}, providerMatrix
       shortLabel: "Qwen Code",
       binaryFound: Boolean(qwenBin),
       binaryPath: qwenBin ? path.basename(qwenBin) : null,
-      version: getBinaryVersion(qwenBin),
+      version: verOf(qwenBin),
       status: !qwenBin ? "missing" : (auth.nvidiaCount > 0 ? "ready" : "needs_login"),
       statusLabel: !qwenBin ? "Brak binarki" : (auth.nvidiaCount > 0 ? "Darmowy (0 PLN)" : "Brak klucza NIM"),
       authSource: auth.nvidiaCount > 0 ? `NVIDIA NIM OpenAI-compat (×${auth.nvidiaCount})` : "Brak NVIDIA_API_KEY",
@@ -372,7 +411,7 @@ export function getHarnessesAndAccountsStatus({ runtimeKeys = {}, providerMatrix
       shortLabel: "Claude Code",
       binaryFound: Boolean(claudeBin),
       binaryPath: claudeBin ? path.basename(claudeBin) : null,
-      version: getBinaryVersion(claudeBin),
+      version: verOf(claudeBin),
       status: !claudeBin ? "missing" : (auth.claudeLoggedIn ? "ready" : "needs_login"),
       statusLabel: !claudeBin ? "Brak binarki" : (auth.claudeLoggedIn ? "Zalogowany" : "Wymaga OAuth"),
       authSource: auth.claudeLoggedIn ? (auth.claudeAccountLabel || "Sesja Anthropic") : "Brak sesji OAuth",
@@ -410,7 +449,7 @@ export function getHarnessesAndAccountsStatus({ runtimeKeys = {}, providerMatrix
       accountLabel: auth.activeGoogleEmail || "Google AI Ultra",
       costBadge: "ULTRA",
       detail: agyBin && auth.agyLoggedIn
-        ? `${getBinaryVersion(agyBin) || "agy"} · gotowy do kodowania i planowania`
+        ? `${verOf(agyBin) || "agy"} · gotowy do kodowania i planowania`
         : "Zaloguj się w Antigravity CLI",
       canLoginInteractive: Boolean(agyBin),
       loginHarnessId: "antigravity",
@@ -423,7 +462,7 @@ export function getHarnessesAndAccountsStatus({ runtimeKeys = {}, providerMatrix
       accountLabel: auth.codexLoggedIn ? "ChatGPT OAuth (~/.codex)" : "Wylogowany",
       costBadge: "SUB",
       detail: codexBin && auth.codexLoggedIn
-        ? `${getBinaryVersion(codexBin) || "codex"} · exec + review aktywne`
+        ? `${verOf(codexBin) || "codex"} · exec + review aktywne`
         : "Kliknij Zaloguj aby otworzyć codex login",
       canLoginInteractive: Boolean(codexBin),
       loginHarnessId: "codex",
@@ -461,7 +500,7 @@ export function getHarnessesAndAccountsStatus({ runtimeKeys = {}, providerMatrix
       costBadge: auth.claudeLoggedIn ? "AKTYWNY" : "ZALOGUJ",
       detail: !claudeBin
         ? "Nie znaleziono binarki claude"
-        : (auth.claudeLoggedIn ? `${getBinaryVersion(claudeBin) || "claude"} gotowy` : "Kliknij Zaloguj OAuth (otworzy terminal + Chrome)"),
+        : (auth.claudeLoggedIn ? `${verOf(claudeBin) || "claude"} gotowy` : "Kliknij Zaloguj OAuth (otworzy terminal + Chrome)"),
       canLoginInteractive: Boolean(claudeBin),
       loginHarnessId: "claude_code",
     },
@@ -502,7 +541,43 @@ export function getHarnessesAndAccountsStatus({ runtimeKeys = {}, providerMatrix
       costBadge: auth.hasGeminiKey ? "0.00 PLN" : "OPCJONALNY",
       detail: auth.hasGeminiKey
         ? "EOG/Polska: dane nie służą do trenowania modeli także na darmowej kwocie."
-        : "Zaloguj się w aistudio.google.com/apikey i dodaj GEMINI_API_KEY do ~/.config/jarvis/.env (tymczasem działa Mostek Ultra).",
+        : "Wklej darmowy klucz z aistudio.google.com/apikey w panelu powyżej (tymczasem działa Mostek Ultra).",
+      canLoginInteractive: false,
+    },
+    {
+      id: "groq_free",
+      label: "Groq Cloud LPU (Free)",
+      connected: auth.hasGroqKey,
+      status: auth.hasGroqKey ? "connected" : "needs_login",
+      accountLabel: auth.hasGroqKey ? "GROQ_API_KEY aktywny" : "Brak klucza Groq",
+      costBadge: auth.hasGroqKey ? "0.00 PLN" : "DODAJ KLUCZ",
+      detail: auth.hasGroqKey
+        ? "Superszybkie modele LPU (0,00 PLN) podłączone do puli Forge."
+        : "Darmowy klucz w console.groq.com/keys — najszybsza rezerwa dla kolejki 24/7.",
+      canLoginInteractive: false,
+    },
+    {
+      id: "openrouter_free",
+      label: "OpenRouter (:free Modele)",
+      connected: auth.hasOpenrouterKey,
+      status: auth.hasOpenrouterKey ? "connected" : "needs_login",
+      accountLabel: auth.hasOpenrouterKey ? "OPENROUTER_API_KEY aktywny" : "Brak klucza OpenRouter",
+      costBadge: auth.hasOpenrouterKey ? "0.00 PLN" : "DODAJ KLUCZ",
+      detail: auth.hasOpenrouterKey
+        ? "Dostęp do dynamicznej puli darmowych modeli :free (blokada płatnych aktywna)."
+        : "Darmowy klucz w openrouter.ai/settings/keys (wykorzystuje wyłącznie modele :free).",
+      canLoginInteractive: false,
+    },
+    {
+      id: "siliconflow_free",
+      label: "SiliconFlow Free Tier",
+      connected: auth.hasSiliconflowKey,
+      status: auth.hasSiliconflowKey ? "connected" : "needs_login",
+      accountLabel: auth.hasSiliconflowKey ? "SILICONFLOW_API_KEY aktywny" : "Brak klucza SiliconFlow",
+      costBadge: auth.hasSiliconflowKey ? "0.00 PLN" : "DODAJ KLUCZ",
+      detail: auth.hasSiliconflowKey
+        ? "Dodatkowa darmowa pula modeli kodujących w rotacji 24/7."
+        : "Darmowy klucz z cloud.siliconflow.cn (konto darmowe).",
       canLoginInteractive: false,
     },
     {

@@ -2338,6 +2338,27 @@ export function createProviderPool({
     return { ok: true, ...getOllamaConfig() };
   }
 
+  function setRuntimeKey(providerId, keyValue) {
+    const pid = String(providerId || "").trim().toLowerCase();
+    if (!pid || !registry[pid]) return { ok: false, error: "Nieznany dostawca." };
+    const clean = String(keyValue || "").trim();
+    if (!clean) {
+      delete runtimeKeys[pid];
+    } else {
+      runtimeKeys[pid] = clean;
+    }
+    authBlocked.delete(pid);
+    billingBlocked.delete(pid);
+    cooldownUntil.delete(pid);
+    rateLimitState.delete(pid);
+    keyCursor.delete(pid);
+    for (const k of [...deadModelUntil.keys()]) {
+      if (k.startsWith(`${pid}/`)) deadModelUntil.delete(k);
+    }
+    const poolCount = splitKeyPool(clean, pid).length;
+    return { ok: true, providerId: pid, keyPoolSize: poolCount };
+  }
+
   return {
     hardware,
     probeOllama,
@@ -2346,6 +2367,7 @@ export function createProviderPool({
     getQuotaRenewalStatus,
     getOllamaConfig,
     updateOllamaConfig,
+    setRuntimeKey,
     getProviderMatrix,
     selectCandidatesForRole,
     invokeForRole,

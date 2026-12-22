@@ -23,6 +23,65 @@ const OLLAMA_QUICK_PRESETS = [
   "codestral:22b",
 ];
 
+const QUICK_KEY_OPTIONS: Array<{ id: string; label: string; envName: string; hintPl: string; urlHint: string }> = [
+  {
+    id: "gemini",
+    label: "Google AI Studio (Gemini Free)",
+    envName: "GEMINI_API_KEY",
+    hintPl: "Najlepsza dodatkowa darmowa pula z ochroną danych EOG/Polska (nie trenuje modeli).",
+    urlHint: "aistudio.google.com/apikey",
+  },
+  {
+    id: "groq",
+    label: "Groq Cloud (LPU Free — superszybkie)",
+    envName: "GROQ_API_KEY",
+    hintPl: "Najszybsza darmowa rezerwa dla prostych poprawek i testów jednostkowych.",
+    urlHint: "console.groq.com/keys",
+  },
+  {
+    id: "openrouter",
+    label: "OpenRouter (wyłącznie modele :free)",
+    envName: "OPENROUTER_API_KEY",
+    hintPl: "Daje dostęp do dynamicznej listy darmowych modeli :free (płatne są twardo zablokowane).",
+    urlHint: "openrouter.ai/settings/keys",
+  },
+  {
+    id: "siliconflow",
+    label: "SiliconFlow (Free Tier)",
+    envName: "SILICONFLOW_API_KEY",
+    hintPl: "Dodatkowy darmowy dostawca modeli kodujących do rotacji w kolejce 24/7.",
+    urlHint: "cloud.siliconflow.cn",
+  },
+  {
+    id: "nvidia",
+    label: "NVIDIA NIM (dodaj kolejny klucz do rotacji)",
+    envName: "NVIDIA_API_KEYS",
+    hintPl: "Więcej kluczy NVIDIA NIM oznacza mniejsze ryzyko limitów 429 w pracy nocnej.",
+    urlHint: "build.nvidia.com",
+  },
+  {
+    id: "cohere",
+    label: "Cohere Trial (Command-A)",
+    envName: "COHERE_API_KEY",
+    hintPl: "Darmowy klucz Trial działający jako niezależny recenzent i rezerwa.",
+    urlHint: "dashboard.cohere.com/api-keys",
+  },
+  {
+    id: "mistral",
+    label: "Mistral La Plateforme",
+    envName: "MISTRAL_API_KEY",
+    hintPl: "Klucz do modeli Mistral/Codestral (przy HTTP 402 przechodzi w bezpieczną kwarantannę).",
+    urlHint: "console.mistral.ai/api-keys",
+  },
+  {
+    id: "cerebras",
+    label: "Cerebras Cloud",
+    envName: "CEREBRAS_API_KEY",
+    hintPl: "Bardzo szybkie API (przy HTTP 402 automatycznie pomijane w trybie 0,00 PLN).",
+    urlHint: "cloud.cerebras.ai",
+  },
+];
+
 export interface ForgeProvidersViewProps {
   hardware: ForgeHardwareProfile | null;
   providers: ForgeProviderStatus[];
@@ -51,6 +110,8 @@ export interface ForgeProvidersViewProps {
     roleModels?: Partial<{ architect: string; developer: string; debugger: string; reviewer: string }>;
   }) => void;
   onPullOllama?: (model: string) => void;
+  savingApiKey?: boolean;
+  onSaveApiKey?: (payload: { providerId: string; apiKey: string; appendPool?: boolean }) => void;
 }
 
 export default function ForgeProvidersView({
@@ -71,9 +132,15 @@ export default function ForgeProvidersView({
   ollamaBusy = false,
   onUpdateOllama,
   onPullOllama,
+  savingApiKey = false,
+  onSaveApiKey,
 }: ForgeProvidersViewProps) {
   const [ollamaUrlDraft, setOllamaUrlDraft] = useState<string>(ollamaState?.endpoint || "http://127.0.0.1:11434");
   const [ollamaModelDraft, setOllamaModelDraft] = useState<string>("");
+  const [quickKeyProvider, setQuickKeyProvider] = useState<string>("gemini");
+  const [quickKeyValue, setQuickKeyValue] = useState<string>("");
+  const [quickKeyAppendPool, setQuickKeyAppendPool] = useState<boolean>(true);
+  const selectedKeyMeta = QUICK_KEY_OPTIONS.find((k) => k.id === quickKeyProvider) || QUICK_KEY_OPTIONS[0];
   const allOllamaModels: string[] = [];
   if (ollamaState) {
     for (const m of [...ollamaState.installedModels, ...ollamaState.customModels]) {
@@ -82,11 +149,85 @@ export default function ForgeProvidersView({
   }
   return (
     <div style={{ display: "grid", gap: 14 }} data-testid="forge-providers-view">
+      <section className="ots-surface-card" style={{ display: "grid", gap: 10 }} data-testid="forge-quick-api-key-panel">
+        <div className="ots-zone-head">
+          <div>
+            <div className="ots-zone-kicker">SEJF .ENV (UPRAWNIENIA 0600) · BEZ WYPISYWANIA KLUCZY · 0,00 PLN</div>
+            <div className="fmf-section-title">🔑 Szybkie podłączanie darmowych kluczy API</div>
+            <p className="fmf-section-lead">
+              Wklej darmowy klucz z poniższych portali, aby od razu powiększyć pulę modeli dla kolejki 24/7. Klucz trafia bezpiecznie wyłącznie do lokalnego pliku <code>~/.config/jarvis/.env</code> (prawa 0600) i pamięci RAM serwera Forge.
+            </p>
+          </div>
+          <span className="fmf-badge is-ok">1-klik aktywacja</span>
+        </div>
+        <div className="fmf-ollama-row">
+          <select
+            aria-label="Wybierz dostawcę klucza API"
+            value={quickKeyProvider}
+            onChange={(e) => setQuickKeyProvider(e.target.value)}
+            style={{ minHeight: 40, padding: "0 10px", borderRadius: 6, flex: "1 1 240px" }}
+            data-testid="forge-apikey-provider-select"
+          >
+            {QUICK_KEY_OPTIONS.map((opt) => (
+              <option key={opt.id} value={opt.id}>{opt.label} ({opt.envName})</option>
+            ))}
+          </select>
+          <input
+            type="password"
+            value={quickKeyValue}
+            onChange={(e) => setQuickKeyValue(e.target.value)}
+            placeholder={`Wklej klucz ${selectedKeyMeta.envName}…`}
+            aria-label={`Wartość klucza ${selectedKeyMeta.envName}`}
+            autoComplete="off"
+            className="fmf-ollama-input"
+            data-testid="forge-apikey-input"
+          />
+          <button
+            type="button"
+            className="fmf-btn fmf-btn-primary"
+            style={{ minHeight: 40 }}
+            disabled={savingApiKey || quickKeyValue.trim().length < 10 || !onSaveApiKey}
+            onClick={() => {
+              if (!onSaveApiKey) return;
+              const trimmed = quickKeyValue.trim();
+              if (trimmed.length < 10) return;
+              onSaveApiKey({
+                providerId: quickKeyProvider,
+                apiKey: trimmed,
+                appendPool: quickKeyProvider === "nvidia" ? quickKeyAppendPool : false,
+              });
+              setQuickKeyValue("");
+            }}
+            data-testid="forge-apikey-save-btn"
+          >
+            {savingApiKey ? "Zapisuję…" : "💾 Zapisz w sejfie i połącz"}
+          </button>
+        </div>
+        <div className="fmf-account-sub" style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+          <span>
+            {selectedKeyMeta.hintPl} Źródło: <strong>{selectedKeyMeta.urlHint}</strong>
+          </span>
+          {quickKeyProvider === "nvidia" && (
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={quickKeyAppendPool}
+                onChange={(e) => setQuickKeyAppendPool(e.target.checked)}
+              />
+              <span>Dopisz do puli rotacji NVIDIA (zamiast zastępować)</span>
+            </label>
+          )}
+        </div>
+      </section>
+
       <section className="ots-surface-card" style={{ display: "grid", gap: 10 }}>
         <div className="ots-zone-head">
           <div>
             <div className="ots-zone-kicker">PROVIDER & RESOURCE CENTER · LIMIT 0,00 PLN</div>
             <div className="fmf-section-title">Dostawcy AI ({providers.length}) i zasoby stacji roboczej</div>
+            <p className="fmf-section-lead">
+              Podgląd na żywo, którzy dostawcy są gotowi do pracy za darmo, którzy są chwilowo w cooldownie po limicie 429 oraz którzy są zablokowani z powodu braku środków (402).
+            </p>
           </div>
           <span className="fmf-badge is-ok">Twarda blokada płatnych API: AKTYWNA</span>
         </div>
@@ -124,6 +265,9 @@ export default function ForgeProvidersView({
           <div>
             <div className="ots-zone-kicker">OLLAMA LOKALNIE I LAN · 0,00 PLN · 100% PRYWATNOŚCI</div>
             <div className="fmf-section-title">🦙 Własne Modele Ollama</div>
+            <p className="fmf-section-lead">
+              Podłącz własny serwer Ollama z tego komputera lub innego PC w sieci domowej (LAN). Kod prywatnych projektów nigdy nie opuszcza Twojej sieci.
+            </p>
           </div>
           <span className={`fmf-badge ${ollamaState?.online ? "is-ok" : "is-warn"}`}>
             {ollamaState?.online ? `ONLINE · ${ollamaState.installedModels.length} modeli` : "OFFLINE / BRAK MODELI"}
@@ -276,6 +420,9 @@ export default function ForgeProvidersView({
 
       <section className="ots-surface-card" style={{ display: "grid", gap: 10 }}>
         <div className="ots-zone-kicker">KONTA I AUTORYZACJA OAUTH ({accounts.filter((a) => a.connected).length}/{accounts.length})</div>
+        <p className="fmf-section-lead">
+          Zestawienie wszystkich kont CLI, sesji OAuth oraz slotów na darmowe klucze API. Konta oznaczone przyciskiem „Zaloguj OAuth” otwierają bezpieczne logowanie w terminalu.
+        </p>
         <div className="fmf-accounts-grid">
           {accounts.map((acc) => {
             const badgeCls = acc.connected ? "is-ok" : acc.status === "billing_quarantine" ? "is-warn" : "is-cyan";
@@ -308,6 +455,9 @@ export default function ForgeProvidersView({
           <div>
             <div className="ots-zone-kicker">STAŁE PROMPTY OCHRONNE & PRYWATNOŚĆ</div>
             <div className="fmf-section-title">Reguły wstrzykiwane do każdego silnika</div>
+            <p className="fmf-section-lead">
+              Każdy agent — darmowy, Ultra lub lokalny — dostaje te stałe instrukcje przed startem. Chronią one pliki wrażliwe, blokują koszty oraz wymuszają testy i zgodność ES2019.
+            </p>
           </div>
           <select
             aria-label="Polityka prywatności repozytorium"
