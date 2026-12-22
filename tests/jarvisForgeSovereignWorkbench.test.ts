@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 
 import ForgeWorkspace from "../src/components/ForgeWorkspace";
+import ForgeEvolutionCenter from "../src/components/forge/ForgeEvolutionCenter";
 
 const REPO_ROOT = path.resolve(__dirname, "..");
 
@@ -38,6 +39,73 @@ beforeEach(() => {
 
 afterEach(() => {
   document.body.innerHTML = "";
+});
+
+describe("JARVIS Forge — Sovereign Matrix Workbench: Dostępność UI", () => {
+  it("sprawdza, czy przyciski w ForgeEvolutionCenter mają minHeight >= 44px", () => {
+    const {
+      host: evolutionHost,
+      unmount: evolutionUnmount,
+    } = mount(createElement(ForgeEvolutionCenter, {
+      evolutionTab: "backlog",
+      onChangeTab: () => {},
+      fixInput: "",
+      onChangeFixInput: () => {},
+      onSubmitFix: () => {},
+      backlogItems: [],
+      shadowCards: [],
+      gapsList: [],
+      genomeRules: [],
+      opportunities: [],
+      rejectedByCriticCount: 0,
+      scanningOpps: false,
+      daemonJobs: [],
+      onShadowFeedback: () => {},
+      onCrystallizeGap: () => {},
+      onScanOpportunities: () => {},
+      onPreviewOpportunity: () => {},
+    }));
+
+    const tabs = evolutionHost.querySelectorAll(".ots-bento-tab");
+    tabs.forEach((tab) => {
+      const minHeight = parseInt(getComputedStyle(tab).minHeight, 10);
+    expect(minHeight).toBeGreaterThanOrEqual(44);
+    });
+
+    evolutionUnmount();
+  });
+
+  it("zapewnia, że główny przycisk akcji 'Zapisz do poprawy' ma minHeight >= 44px", () => {
+    const {
+      host: evolutionHost,
+      unmount: evolutionUnmount,
+    } = mount(createElement(ForgeEvolutionCenter, {
+      evolutionTab: "backlog",
+      onChangeTab: () => {},
+      fixInput: "test",
+      onChangeFixInput: () => {},
+      onSubmitFix: () => {},
+      backlogItems: [],
+      shadowCards: [],
+      gapsList: [],
+      genomeRules: [],
+      opportunities: [],
+      rejectedByCriticCount: 0,
+      scanningOpps: false,
+      daemonJobs: [],
+      onShadowFeedback: () => {},
+      onCrystallizeGap: () => {},
+      onScanOpportunities: () => {},
+      onPreviewOpportunity: () => {},
+    }));
+
+    const submitBtn = evolutionHost.querySelector('[data-testid="ots-fix-submit-btn"]');
+    expect(submitBtn).not.toBeNull();
+    const minHeight = parseInt(getComputedStyle(submitBtn as Element).minHeight, 10);
+    expect(minHeight).toBeGreaterThanOrEqual(44);
+
+    evolutionUnmount();
+  });
 });
 
 describe("JARVIS Forge — Sovereign Matrix Workbench: Okno Desktopowe Electron i Bezpieczeństwo", () => {

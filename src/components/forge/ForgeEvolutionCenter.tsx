@@ -120,7 +120,7 @@ export default function ForgeEvolutionCenter({
           role="tab"
           aria-label="Przejdź do listy elementów do poprawy"
           aria-selected={evolutionTab === "backlog"}
-          className={`ots-bento-tab ots-tabular${evolutionTab === "backlog" ? " is-active" : ""}`}
+          style={{ minHeight: '44px' }} className={`ots-bento-tab ots-tabular${evolutionTab === "backlog" ? " is-active" : ""}`}
           onClick={() => onChangeTab("backlog")}
           data-testid="ots-tab-backlog"
         >
@@ -133,6 +133,7 @@ export default function ForgeEvolutionCenter({
           aria-label="Przejdź do trybu Shadow Mode"
           aria-selected={evolutionTab === "shadow"}
           className={`ots-bento-tab ots-tabular${evolutionTab === "shadow" ? " is-active" : ""}`}
+          style={{ minHeight: 44 }}
           onClick={() => onChangeTab("shadow")}
           data-testid="ots-tab-shadow"
         >
@@ -145,6 +146,7 @@ export default function ForgeEvolutionCenter({
           aria-label="Przejdź do talii Opportunity Deck"
           aria-selected={evolutionTab === "opportunity"}
           className={`ots-bento-tab ots-tabular${evolutionTab === "opportunity" ? " is-active" : ""}`}
+          style={{ minHeight: 44 }}
           onClick={() => onChangeTab("opportunity")}
           data-testid="ots-tab-opportunity"
         >
@@ -156,6 +158,7 @@ export default function ForgeEvolutionCenter({
           role="tab"
           aria-selected={evolutionTab === "daily_free"}
           className={`ots-bento-tab ots-tabular${evolutionTab === "daily_free" ? " is-active" : ""}`}
+          style={{ minHeight: 44 }}
           onClick={() => onChangeTab("daily_free")}
           data-testid="ots-tab-daily-free"
         >
@@ -194,6 +197,7 @@ export default function ForgeEvolutionCenter({
             <button
               type="button"
               className="fmf-btn fmf-btn-primary"
+              style={{ minHeight: 44 }}
               disabled={!fixInput.trim()}
               onClick={onSubmitFix}
               data-testid="ots-fix-submit-btn"
