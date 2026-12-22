@@ -345,7 +345,7 @@ export function parseLocalToolCommand(text: string): LocalToolCommand | null {
   if (/^(?:narzedzia\s+warsztatowe|kalkulatory\s+inzynierskie|power\s+toolkit|lista\s+kalkulatorow)$/.test(f)) {
     return { name: "ui_command", input: { type: "power_toolkit_list" } };
   }
-  if (/^(?:sprawdz komputer|parametry komputera|podaj parametry komputera|ile mam wolnego ramu|ile mam ramu|stan sprzetu|sprawdz sprzet)$/.test(f)) {
+  if (/^(?:sprawdz komputer|parametry komputera|podaj parametry komputera|ile mam wolnego ramu|ile mam ramu|stan sprzetu|sprawdz sprzet|ile wolnego miejsca na dysku|stan dysku|sprawdz dysk|poziom pamieci ramu|użycie ramu|ile jest pamieci ram)$/.test(f)) {
     return { name: "hardware_health", input: {} };
   }
   if (/^(?:jakie mam otwarte okna|pokaz otwarte okna|lista okien|otwarte okna)$/.test(f)) {
