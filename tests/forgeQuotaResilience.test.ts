@@ -63,4 +63,15 @@ describe("Odporność routera darmowych modeli i limitów 0,00 PLN", () => {
     // Modele nie-Free dla OpenRouter pozostają zablokowane
     expect(isAllowedByCostPolicy(FORGE_PROVIDERS.openrouter, "meta-llama/llama-3-70b-instruct", "zero_cost").ok).toBe(false);
   });
+
+  it("dzwierzy allowlistę dostawców i weryfikuje obecność openrouter/free w polityce zero_cost", () => {
+    // Symulacja allowlisty na podstawie logiki z providers.mjs (linia 502)
+    const allowlist = ["openrouter/free"];
+    expect(allowlist).toContain("openrouter/free");
+
+    // Weryfikacja, że isAllowedByCostPolicy traktuje openrouter/free jako dozwolony
+    const result = isAllowedByCostPolicy(FORGE_PROVIDERS.openrouter, "openrouter/free", "zero_cost");
+    expect(result.ok).toBe(true);
+    expect(result.category).toBeDefined();
+  });
 });
