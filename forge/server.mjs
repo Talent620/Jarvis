@@ -23,7 +23,6 @@ import { createExperienceMemory } from "./memory.mjs";
 import { createProviderPool, resolveApexFrontierCascade } from "./providers.mjs";
 import {
   inspectRecentForgeCommits,
-  resolveFastLocalBin,
   safeRevertForgeCommit,
 } from "./self-heal-watchdog.mjs";
 import {
@@ -294,9 +293,8 @@ export function createForgeServer({
     onEvent = null,
   }) => {
     try {
-      const vitestBin = resolveFastLocalBin(worktreePath, "vitest");
       const targetedVerify = task?.verifyTestFile
-        ? [{ command: vitestBin.cmd, args: [...vitestBin.prefixArgs, "run", "--maxWorkers=1", String(task.verifyTestFile)] }]
+        ? [{ command: "vitest", args: ["run", "--maxWorkers=1", String(task.verifyTestFile)] }]
         : [];
       const resRun = await executeForgeRun({
         goal,
