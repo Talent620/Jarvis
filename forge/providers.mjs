@@ -484,6 +484,8 @@ export function pickBestLocalOllamaModel(installedModels, role, hardware, { excl
  *  - B. `api_free` (`free_api`)
  *  - C. `promo_credits` (`promo_credit`) — WYŁĄCZNIE z jawną kopertą budżetową + limitem czasu, ZERO przejścia na `paid`!
  */
+export const FREE_MODEL_ALLOWLIST = ["openrouter/free"];
+
 export function isAllowedByCostPolicy(providerSpec, modelId, costPolicy = "zero_cost", opts = {}) {
   if (!providerSpec) return { ok: false, reason: "Nieznany dostawca." };
   const tier = providerSpec.costTier;
