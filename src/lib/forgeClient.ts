@@ -1465,6 +1465,20 @@ export async function fetchDailyImproverStatus(repoPath?: string): Promise<Forge
 
 // === Non-Stop 24/7 Autonomous Free-Tier Queue (0,00 PLN) ===
 
+export interface ForgeEntityNotebook {
+  whatPl: string;
+  whereFiles: string[];
+  whereSymbols?: string[];
+  howItWorksPl: string;
+  doNotRebuildPl?: string;
+  userNotesPl: string;
+  supervisorNotesPl: string;
+  alreadyBuiltWarningPl?: string;
+  lastCommitSha?: string | null;
+  updatedAt?: string | null;
+  updatedBy?: "system" | "user" | "supervisor" | string;
+}
+
 export interface ForgeNonstopQueueTask {
   id: string;
   order: number;
@@ -1476,6 +1490,9 @@ export interface ForgeNonstopQueueTask {
   targetFiles: string[];
   verifyTestFile?: string;
   status: "PENDING" | "RUNNING" | "WAITING_QUOTA" | "COMPLETED" | "READY_TO_APPLY" | "SKIPPED_SAFE";
+  statusBadgeTier?: string;
+  statusBadgeLabelPl?: string;
+  notebook?: ForgeEntityNotebook;
   custom?: boolean;
   attempts?: number;
   lastError?: string | null;
@@ -2024,6 +2041,10 @@ export interface ForgeProjectChecklistItem {
   categoryId?: string | null;
   linkedTaskIds?: string[];
   status: ForgeProjectChecklistStatus;
+  statusBadgeTier?: string;
+  statusBadgeLabelPl?: string;
+  alreadyBuiltGuard?: boolean;
+  notebook?: ForgeEntityNotebook;
   progressPct: number;
   evidencePl: string;
   manualConfirmedDone?: boolean;
@@ -2058,6 +2079,10 @@ export interface ForgeProjectCard {
   doesItWorkPl: string;
   whatIsLeftPl: string;
   workingStatus: ForgeProjectWorkingStatus;
+  statusBadgeTier?: string;
+  statusBadgeLabelPl?: string;
+  alreadyBuiltGuard?: boolean;
+  notebook?: ForgeEntityNotebook;
   overallProgressPct: number;
 }
 
@@ -2143,6 +2168,85 @@ export async function verifyForgeProjectsNow(payload: {
 } = {}): Promise<{ ok: boolean; verifiedCount?: number; snapshot?: ForgeProjectsSnapshot; error?: string }> {
   try {
     return await forgeFetch("/api/projects/verify", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export interface ForgeSaveNotebookPayload {
+  projectId: string;
+  itemId?: string | null;
+  whatPl?: string;
+  whereFiles?: string[] | string;
+  whereSymbols?: string[] | string;
+  howItWorksPl?: string;
+  doNotRebuildPl?: string;
+  userNotesPl?: string;
+  supervisorNotesPl?: string;
+}
+
+export async function saveForgeProjectNotebook(
+  payload: ForgeSaveNotebookPayload,
+): Promise<{ ok: boolean; notebook?: ForgeEntityNotebook; snapshot?: ForgeProjectsSnapshot; error?: string }> {
+  try {
+    return await forgeFetch("/api/projects/notebook", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export async function fetchForgeAlreadyBuiltRegistry(): Promise<{
+  ok: boolean;
+  registry: Array<{
+    projectId: string;
+    projectTitle: string;
+    itemId: string;
+    titlePl: string;
+    status: string;
+    progressPct: number;
+    statusBadgeTier: string;
+    statusBadgeLabelPl: string;
+    whereFiles: string[];
+    whereSymbols: string[];
+    howItWorksPl: string;
+    doNotRebuildPl: string;
+    userNotesPl: string;
+    lastCommitSha: string | null;
+  }>;
+  briefText: string;
+  error?: string;
+}> {
+  try {
+    return await forgeFetch("/api/projects/already-built", { method: "GET" });
+  } catch (err) {
+    return {
+      ok: false,
+      registry: [],
+      briefText: "",
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+export interface ForgeSaveTaskNotebookPayload {
+  taskId: string;
+  whatPl?: string;
+  whereFiles?: string[] | string;
+  howItWorksPl?: string;
+  userNotesPl?: string;
+}
+
+export async function saveForgeTaskNotebook(
+  payload: ForgeSaveTaskNotebookPayload,
+): Promise<{ ok: boolean; task?: ForgeNonstopQueueTask; status?: ForgeNonstopQueueStatus; error?: string }> {
+  try {
+    return await forgeFetch("/api/nonstop-queue/task-notebook", {
       method: "POST",
       body: JSON.stringify(payload),
     });

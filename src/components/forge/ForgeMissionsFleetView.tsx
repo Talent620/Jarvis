@@ -3,15 +3,29 @@
  * oraz Agent Fleet (wyłącznie realne dane z silników CLI, misji i kolejki worktree).
  * 100% ES2019 safe.
  */
+import { useState } from "react";
 import type {
   ForgeCliHarnessInfo,
   ForgeDaemonJob,
   ForgeHarnessRunResponse,
+  ForgeNonstopQueueStatus,
+  ForgeNonstopQueueTask,
   ForgeRunState,
+  ForgeSaveTaskNotebookPayload,
   ForgeWeakPointsSnapshot,
 } from "../../lib/forgeClient";
 import { normalizeMissionStatus, STEP_ICON } from "./forgeTypes";
 import ForgeWeakPointsTabs from "./ForgeWeakPointsTabs";
+
+function taskTierClass(tier?: string, status?: string): string {
+  if (tier === "VERIFIED_COMMITTED_GREEN") return "is-green-verified";
+  if (tier === "VERIFIED_GREEN" || status === "COMPLETED") return "is-green-built";
+  if (tier === "WORKTREE_READY_GREEN" || status === "READY_TO_APPLY") return "is-green-growing";
+  if (tier === "RUNNING_CYAN" || status === "RUNNING") return "is-cyan";
+  if (tier === "WAITING_QUOTA_AMBER" || status === "WAITING_QUOTA") return "is-warn";
+  if (tier === "SKIPPED_RED" || status === "SKIPPED_SAFE") return "is-danger";
+  return "is-slate";
+}
 
 export interface ForgeMissionsViewProps {
   runs: ForgeRunState[];
@@ -36,6 +50,8 @@ export interface ForgeMissionsViewProps {
     targetFiles: string[];
     verifyTestFile: string;
   }) => Promise<boolean>;
+  nonstopQueueStatus?: ForgeNonstopQueueStatus | null;
+  onSaveTaskNotebook?: (payload: ForgeSaveTaskNotebookPayload) => Promise<boolean>;
 }
 
 export function ForgeMissionsView({
@@ -56,9 +72,46 @@ export function ForgeMissionsView({
   onAnalyzeWeakPoints,
   onToggleWeakPointsAuto,
   onProposeWeakPointIdea,
+  nonstopQueueStatus = null,
+  onSaveTaskNotebook,
 }: ForgeMissionsViewProps) {
+  const [editingTaskId, setEditingTaskId] = useState<string>("");
+  const [taskNoteDraft, setTaskNoteDraft] = useState<string>("");
+  const [taskFilesDraft, setTaskFilesDraft] = useState<string>("");
+  const [taskHowDraft, setTaskHowDraft] = useState<string>("");
+
   const comparePair = runs.slice(0, 2);
   const wpCount = (weakPointsSnapshot?.summary?.openErrors || 0) + (weakPointsSnapshot?.summary?.totalVerifiedIdeas || 0);
+
+  const queueTaskMap = new Map<string, ForgeNonstopQueueTask>();
+  if (nonstopQueueStatus?.currentTask) queueTaskMap.set(nonstopQueueStatus.currentTask.id, nonstopQueueStatus.currentTask);
+  for (const t of nonstopQueueStatus?.recentTasks || []) queueTaskMap.set(t.id, t);
+  for (const t of nonstopQueueStatus?.upcomingTasks || []) {
+    if (!queueTaskMap.has(t.id)) queueTaskMap.set(t.id, t);
+  }
+  const queueTasks = Array.from(queueTaskMap.values());
+
+  const openTaskNb = (t: ForgeNonstopQueueTask) => {
+    if (editingTaskId === t.id) {
+      setEditingTaskId("");
+      return;
+    }
+    setEditingTaskId(t.id);
+    setTaskNoteDraft(t.notebook?.userNotesPl || "");
+    setTaskFilesDraft(Array.isArray(t.notebook?.whereFiles) ? t.notebook.whereFiles.join(", ") : (t.targetFiles || []).join(", "));
+    setTaskHowDraft(t.notebook?.howItWorksPl || "");
+  };
+
+  const handleSaveTaskNb = async (taskId: string) => {
+    if (!onSaveTaskNotebook) return;
+    const ok = await onSaveTaskNotebook({
+      taskId,
+      userNotesPl: taskNoteDraft,
+      whereFiles: taskFilesDraft,
+      howItWorksPl: taskHowDraft,
+    });
+    if (ok) setEditingTaskId("");
+  };
 
   return (
     <div style={{ display: "grid", gap: 14 }} data-testid="forge-missions-view">
@@ -198,6 +251,120 @@ export function ForgeMissionsView({
         </section>
       )}
 
+      {queueTasks.length > 0 && (
+        <section className="ots-surface-card" style={{ display: "grid", gap: 10 }} data-testid="forge-queue-tasks-notebook-section">
+          <div className="ots-zone-head">
+            <div>
+              <div className="ots-zone-kicker">KOLEJKA 24/7 · NOTATNIK ZADAŃ (CO · GDZIE · JAK) I STATUSY ZIELONE</div>
+              <div className="fmf-section-title">🤖 Zadania kolejki 24/7 ({queueTasks.length})</div>
+            </div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <span className="fmf-badge is-green-verified">🟢 Z commitem</span>
+              <span className="fmf-badge is-green-built">🟩 OK</span>
+              <span className="fmf-badge is-green-growing">🌿 Worktree</span>
+            </div>
+          </div>
+          <div style={{ display: "grid", gap: 8 }}>
+            {queueTasks.slice(0, 14).map((t) => {
+              const nb = t.notebook;
+              const files = (nb?.whereFiles && nb.whereFiles.length > 0) ? nb.whereFiles : (t.targetFiles || []);
+              const isOpen = editingTaskId === t.id;
+              return (
+                <div key={t.id} className="smw-kv-card" style={{ display: "grid", gap: 6 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <strong style={{ fontSize: 13.5 }}>{t.title}</strong>
+                    <span className={`fmf-badge ${taskTierClass(t.statusBadgeTier, t.status)}`}>
+                      {t.statusBadgeLabelPl || t.status}
+                    </span>
+                  </div>
+                  {files.length > 0 && (
+                    <div className="fmf-notebook-chips">
+                      <span className="muted" style={{ fontSize: 11.5 }}>Gdzie:</span>
+                      {files.slice(0, 4).map((fp) => (
+                        <span key={fp} className="fmf-badge is-slate" style={{ fontSize: 10.5 }}>{fp}</span>
+                      ))}
+                    </div>
+                  )}
+                  {(nb?.whatPl || nb?.howItWorksPl) && (
+                    <div className="fmf-checklist-evidence">
+                      {nb?.whatPl ? <span><strong>Co:</strong> {nb.whatPl} </span> : null}
+                      {nb?.howItWorksPl ? <span>· <strong>Jak:</strong> {nb.howItWorksPl}</span> : null}
+                    </div>
+                  )}
+                  {nb?.alreadyBuiltWarningPl && (
+                    <div className="fmf-notebook-shield">🛡 {nb.alreadyBuiltWarningPl}</div>
+                  )}
+                  {nb?.userNotesPl && (
+                    <div className="fmf-notebook-user-note">📝 <strong>Twoja notatka:</strong> {nb.userNotesPl}</div>
+                  )}
+                  {nb?.supervisorNotesPl && (
+                    <div className="fmf-checklist-evidence">🤖 <strong>Nadzorca:</strong> {nb.supervisorNotesPl}</div>
+                  )}
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    {onSaveTaskNotebook && (
+                      <button
+                        type="button"
+                        className="fmf-btn"
+                        style={{ minHeight: 30, fontSize: 11.5 }}
+                        disabled={!connected}
+                        onClick={() => openTaskNb(t)}
+                      >
+                        {isOpen ? "Zamknij notatnik" : "📓 Notatnik zadania"}
+                      </button>
+                    )}
+                  </div>
+                  {isOpen && (
+                    <div className="fmf-notebook-item-panel">
+                      <label className="fmf-field-label">
+                        Notatka dla agenta i Nadzorcy (widoczna przed wykonaniem zadania)
+                        <textarea
+                          className="fmf-deck-textarea"
+                          rows={2}
+                          value={taskNoteDraft}
+                          onChange={(e) => setTaskNoteDraft(e.target.value)}
+                          placeholder="Np. Nie buduj od nowa — rozszerz tylko test regresyjny w tym pliku."
+                        />
+                      </label>
+                      <label className="fmf-field-label">
+                        Gdzie (pliki po przecinku)
+                        <input
+                          type="text"
+                          className="fmf-ollama-input"
+                          value={taskFilesDraft}
+                          onChange={(e) => setTaskFilesDraft(e.target.value)}
+                        />
+                      </label>
+                      <label className="fmf-field-label">
+                        Jak działa / kryterium odbioru
+                        <input
+                          type="text"
+                          className="fmf-ollama-input"
+                          value={taskHowDraft}
+                          onChange={(e) => setTaskHowDraft(e.target.value)}
+                        />
+                      </label>
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                        <button
+                          type="button"
+                          className="fmf-btn fmf-btn-primary"
+                          style={{ minHeight: 32, fontSize: 11.5 }}
+                          onClick={() => void handleSaveTaskNb(t.id)}
+                        >
+                          💾 Zapisz notatnik
+                        </button>
+                        <button type="button" className="fmf-btn" style={{ minHeight: 32, fontSize: 11.5 }} onClick={() => setEditingTaskId("")}>
+                          Anuluj
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {daemonJobs.length > 0 && (
         <section className="ots-surface-card" style={{ display: "grid", gap: 8 }}>
           <div className="ots-zone-kicker">KOLEJKA PRACY W TLE (GIT WORKTREE)</div>
@@ -205,7 +372,7 @@ export function ForgeMissionsView({
             <div key={job.id} className="smw-kv-card">
               <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
                 <strong>{job.goal}</strong>
-                <span className={`fmf-badge ${job.status === "READY_TO_APPLY" || job.status === "APPLIED" ? "is-ok" : job.status === "FAILED" || job.status === "QUARANTINED_SAFE" ? "is-danger" : "is-warn"}`}>
+                <span className={`fmf-badge ${job.status === "APPLIED" ? "is-green-verified" : job.status === "READY_TO_APPLY" ? "is-green-growing" : job.status === "FAILED" || job.status === "QUARANTINED_SAFE" ? "is-danger" : "is-warn"}`}>
                   {job.status}
                 </span>
               </div>

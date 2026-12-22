@@ -122,6 +122,7 @@ export async function runSupervisorReviewCycle({
   repoRoot,
   providerPool = null,
   memory = null,
+  projectsLedger = null,
   recentTasks = [],
   existingTitles = new Set(),
   enqueueTaskFn = null,
@@ -135,6 +136,9 @@ export async function runSupervisorReviewCycle({
   const skippedCount = recentTasks.filter((t) => t.status === "SKIPPED_SAFE").length;
   const snap = memory && typeof memory.getSnapshot === "function" ? memory.getSnapshot() : null;
   const lateral = scanLateralSystemObservations(root, memory);
+  const notebookBrief = projectsLedger && typeof projectsLedger.buildSupervisorKnowledgeBrief === "function"
+    ? projectsLedger.buildSupervisorKnowledgeBrief({ maxChars: 2200 })
+    : "";
 
   let reviewerModel = "deterministic-critic";
   let parsed = null;
@@ -167,6 +171,7 @@ export async function runSupervisorReviewCycle({
       "Patrzysz Z BOKU na cały system i oceniasz PRAWDZIWE diffy ostatnich zmian: czy moduły do siebie harmonijnie pasują, " +
       "czy nie powstał bezsensowny duplikat regex/copy-paste slop, martwe ogonki po foldBasicPl albo osierocone pliki. " +
       "Łącz fakty w graf wiedzy i wskazuj konkretne poprawki harmonii międzymodułowej. " +
+      "Zanim zaproponujesz nowe zadanie w `imperfections`, sprawdź Wspólny Notatnik Projektów — ZABRONIONE jest budowanie drugi raz modułów już obecnych w kodzie! " +
       "Odpowiedz WYŁĄCZNIE poprawnym obiektem JSON (po polsku, zero markdown poza JSON):\n" +
       '{"coherenceScore": 0-100, "harmonyScore": 0-100, "verdictPl": "krótka uczciwa ocena", ' +
       '"lateralFindings": ["spostrzeżenie z boku o spójności modułów"], ' +
@@ -181,6 +186,7 @@ export async function runSupervisorReviewCycle({
       `\nOstatnie zadania kolejki 24/7:\n${taskLines || "(brak zakończonych zadań)"}`,
       `\nStatystyki modeli: ${modelSummary}`,
       `\nDotychczasowe fakty w pamięci: ${knownFacts}`,
+      notebookBrief ? `\n${notebookBrief}` : "",
       `\nZasady bezpieczeństwa: NIE proponuj zmian w android/*, package-lock.json, electron-builder.json ani .env. Zachowuj ES2019 i Zero-Blur.`,
     ].filter(Boolean).join("\n");
 
@@ -285,6 +291,7 @@ export async function runSupervisorReviewCycle({
   }
 
   let canEnqueue = Math.max(0, Math.min(maxAutoEnqueue, maxPendingSupervisorTasks - currentPendingSupervisorCount));
+  let duplicatesBlocked = 0;
   const imperfections = Array.isArray(parsed.imperfections) ? parsed.imperfections.slice(0, 6) : [];
   for (const imp of imperfections) {
     if (canEnqueue <= 0 || typeof enqueueTaskFn !== "function") break;
@@ -302,6 +309,15 @@ export async function runSupervisorReviewCycle({
     if (existingTitles.has(title.toLowerCase())) continue;
     if (!verifyTestFile || !isSafeRepoRel(root, verifyTestFile) || !fs.existsSync(path.join(root, verifyTestFile))) continue;
     if (targetFiles.length === 0) targetFiles.push(verifyTestFile);
+
+    // Strażnik Anty-Duplikacji: blokuje propozycje ponownego budowania modułów już istniejących w kodzie!
+    if (projectsLedger && typeof projectsLedger.checkDuplicateWork === "function") {
+      const dupCheck = projectsLedger.checkDuplicateWork({ title, prompt, targetFiles });
+      if (dupCheck.isDuplicate) {
+        duplicatesBlocked += 1;
+        continue;
+      }
+    }
 
     // 5-Punktowa Bramka Weryfikacji Pomysłów — blokuje zbyt szerokie refaktoryzacje całych plików!
     const ideaGate = verifyEvolutionIdea({
@@ -368,6 +384,7 @@ export async function runSupervisorReviewCycle({
     verdictPl,
     factsAdded,
     lessonsAdded,
+    duplicatesBlocked,
     queuedTasks,
     checkedAt: new Date().toISOString(),
   };

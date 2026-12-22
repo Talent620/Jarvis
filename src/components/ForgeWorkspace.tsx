@@ -85,6 +85,10 @@ import {
   createForgeProject,
   addForgeProjectChecklistItem,
   verifyForgeProjectsNow,
+  saveForgeProjectNotebook,
+  saveForgeTaskNotebook,
+  type ForgeSaveNotebookPayload,
+  type ForgeSaveTaskNotebookPayload,
   fetchForgeWeakPoints,
   analyzeForgeWeakPointsNow,
   proposeForgeEvolutionIdea,
@@ -1183,6 +1187,33 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
     }
   };
 
+  const handleSaveProjectNotebook = async (payload: ForgeSaveNotebookPayload): Promise<boolean> => {
+    setProjectsBusy(true);
+    try {
+      const res = await saveForgeProjectNotebook(payload);
+      if (res.ok && res.snapshot) {
+        setProjectsSnapshot(res.snapshot);
+        setNotice("📓 Zapisano notatnik — Nadzorca i agenci uwzględnią te informacje (bez budowania 2×).");
+        return true;
+      }
+      setNotice(`⚠ ${res.error || "Nie udało się zapisać notatnika projektu."}`);
+      return false;
+    } finally {
+      setProjectsBusy(false);
+    }
+  };
+
+  const handleSaveTaskNotebook = async (payload: ForgeSaveTaskNotebookPayload): Promise<boolean> => {
+    const res = await saveForgeTaskNotebook(payload);
+    if (res.ok && res.status) {
+      setNonstopStatus(res.status);
+      setNotice("📓 Zapisano notatnik zadania kolejki 24/7.");
+      return true;
+    }
+    setNotice(`⚠ ${res.error || "Nie udało się zapisać notatnika zadania."}`);
+    return false;
+  };
+
   const handleAddProjectItem = async (payload: {
     projectId: string;
     titlePl: string;
@@ -1845,6 +1876,7 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
             onCreateProject={handleCreateProject}
             onAddChecklistItem={handleAddProjectItem}
             onEnqueueSinglePrompt={handleEnqueueProjectPrompt}
+            onSaveNotebook={handleSaveProjectNotebook}
           />
         )}
 
@@ -1871,6 +1903,8 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
             onAnalyzeWeakPoints={handleAnalyzeWeakPoints}
             onToggleWeakPointsAuto={handleToggleWeakPointsAuto}
             onProposeWeakPointIdea={handleProposeWeakPointIdea}
+            nonstopQueueStatus={nonstopStatus}
+            onSaveTaskNotebook={handleSaveTaskNotebook}
           />
         )}
 

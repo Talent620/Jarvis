@@ -5,18 +5,31 @@
  */
 import { useState } from "react";
 import type {
+  ForgeEntityNotebook,
   ForgeProjectCard,
   ForgeProjectChecklistKind,
   ForgeProjectsSnapshot,
   ForgeProjectWorkingStatus,
+  ForgeSaveNotebookPayload,
 } from "../../lib/forgeClient";
 
 const STATUS_META: Record<ForgeProjectWorkingStatus, { label: string; cls: string }> = {
-  WORKS_VERIFIED: { label: "🟢 DZIAŁA — POTWIERDZONE", cls: "is-ok" },
-  PARTIAL_WORKS: { label: "🔵 DZIAŁA CZĘŚCIOWO", cls: "is-cyan" },
+  WORKS_VERIFIED: { label: "🟢 DZIAŁA — POTWIERDZONE", cls: "is-green-verified" },
+  PARTIAL_WORKS: { label: "🌿 DZIAŁA CZĘŚCIOWO", cls: "is-green-growing" },
   IN_BUILD: { label: "🟡 W BUDOWIE", cls: "is-warn" },
   ISSUE_DETECTED: { label: "🔴 WYMAGA POPRAWKI", cls: "is-danger" },
 };
+
+function tierBadgeClass(tier?: string, fallback?: string): string {
+  if (tier === "VERIFIED_TEST_GREEN") return "is-green-verified";
+  if (tier === "LIVE_BUILT_GREEN" || tier === "BUILT_IN_CODE_GREEN") return "is-green-built";
+  if (tier === "GROWING_GREEN") return "is-green-growing";
+  if (tier === "IN_PROGRESS_CYAN" || tier === "WORKING_CYAN") return "is-cyan";
+  if (tier === "PENDING_AMBER") return "is-warn";
+  if (tier === "PENDING_SLATE") return "is-slate";
+  if (tier === "ISSUE_RED" || tier === "NEEDS_FIX_RED") return "is-danger";
+  return fallback || "is-slate";
+}
 
 const KIND_LABEL: Record<ForgeProjectChecklistKind, string> = {
   module: "MODUŁ",
@@ -47,6 +60,7 @@ export interface ForgeProjectsViewProps {
     autoEnqueue: boolean;
   }) => Promise<boolean>;
   onEnqueueSinglePrompt: (promptText: string, titlePl: string, verifyTestFile?: string) => void;
+  onSaveNotebook?: (payload: ForgeSaveNotebookPayload) => Promise<boolean>;
 }
 
 function formatShortTime(iso?: string | null): string {
@@ -73,6 +87,7 @@ export default function ForgeProjectsView({
   onCreateProject,
   onAddChecklistItem,
   onEnqueueSinglePrompt,
+  onSaveNotebook,
 }: ForgeProjectsViewProps) {
   const [filter, setFilter] = useState<ProjectFilter>("all");
   const [showNewForm, setShowNewForm] = useState(false);
@@ -83,6 +98,55 @@ export default function ForgeProjectsView({
   const [itemDrafts, setItemDrafts] = useState<Record<string, string>>({});
   const [itemKinds, setItemKinds] = useState<Record<string, ForgeProjectChecklistKind>>({});
   const [expandedNotes, setExpandedNotes] = useState<Record<string, boolean>>({});
+  const [openNotebookKey, setOpenNotebookKey] = useState<string>("");
+  const [nbDraft, setNbDraft] = useState<{
+    whatPl: string;
+    whereFilesText: string;
+    whereSymbolsText: string;
+    howItWorksPl: string;
+    doNotRebuildPl: string;
+    userNotesPl: string;
+  }>({
+    whatPl: "",
+    whereFilesText: "",
+    whereSymbolsText: "",
+    howItWorksPl: "",
+    doNotRebuildPl: "",
+    userNotesPl: "",
+  });
+
+  const openNotebookEditor = (key: string, nb?: ForgeEntityNotebook) => {
+    if (openNotebookKey === key) {
+      setOpenNotebookKey("");
+      return;
+    }
+    setOpenNotebookKey(key);
+    setNbDraft({
+      whatPl: nb?.whatPl || "",
+      whereFilesText: Array.isArray(nb?.whereFiles) ? nb.whereFiles.join(", ") : "",
+      whereSymbolsText: Array.isArray(nb?.whereSymbols) ? nb.whereSymbols.join(", ") : "",
+      howItWorksPl: nb?.howItWorksPl || "",
+      doNotRebuildPl: nb?.doNotRebuildPl || "",
+      userNotesPl: nb?.userNotesPl || "",
+    });
+  };
+
+  const handleSaveNb = async (projectId: string, itemId?: string | null) => {
+    if (!onSaveNotebook) return;
+    const ok = await onSaveNotebook({
+      projectId,
+      itemId: itemId || null,
+      whatPl: nbDraft.whatPl,
+      whereFiles: nbDraft.whereFilesText,
+      whereSymbols: nbDraft.whereSymbolsText,
+      howItWorksPl: nbDraft.howItWorksPl,
+      doNotRebuildPl: nbDraft.doNotRebuildPl,
+      userNotesPl: nbDraft.userNotesPl,
+    });
+    if (ok) {
+      setOpenNotebookKey("");
+    }
+  };
 
   const projects = snapshot?.projects || [];
   const summary = snapshot?.summary || {
@@ -183,11 +247,20 @@ export default function ForgeProjectsView({
         </div>
 
         <div className="fmf-projects-summary-bar ots-tabular">
-          <span className="fmf-badge is-ok">Łączny postęp: {summary.overallPct}%</span>
-          <span className="fmf-badge is-ok">Odhaczone: {summary.completedChecklistItems}/{summary.totalChecklistItems}</span>
-          <span className="fmf-badge is-cyan">Częściowo: {summary.partialChecklistItems}</span>
-          <span className="fmf-badge is-ok">Działa potwierdzone: {summary.verifiedWorkingProjects}/{summary.totalProjects}</span>
+          <span className="fmf-badge is-green-verified">Łączny postęp: {summary.overallPct}%</span>
+          <span className="fmf-badge is-green-built">Odhaczone: {summary.completedChecklistItems}/{summary.totalChecklistItems}</span>
+          <span className="fmf-badge is-green-growing">Częściowo: {summary.partialChecklistItems}</span>
+          <span className="fmf-badge is-green-shield">🛡 Ochrona „Nie buduj 2×” aktywna</span>
           <span className="fmf-badge is-cyan">Ostatni odbiór Nadzorcy: {formatShortTime(snapshot?.lastControlledReviewAt)}</span>
+        </div>
+
+        <div className="fmf-status-legend" aria-label="Legenda poziomów statusów zielonych">
+          <span className="fmf-badge is-green-verified">🟢 Potwierdzone testem</span>
+          <span className="fmf-badge is-green-built">🟩 W kodzie · aktywne</span>
+          <span className="fmf-badge is-green-growing">🌿 Rdzeń działa · w rozwoju</span>
+          <span className="fmf-badge is-cyan">🔵 W toku</span>
+          <span className="fmf-badge is-warn">🟡 Oczekuje</span>
+          <span className="fmf-badge is-danger">🔴 Do poprawy</span>
         </div>
 
         <div className="fmf-projects-filter-row" role="tablist" aria-label="Filtr projektów">
@@ -303,7 +376,12 @@ export default function ForgeProjectsView({
                 <div className="fmf-project-header">
                   <div style={{ minWidth: 0, flex: "1 1 280px" }}>
                     <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                      <span className={`fmf-badge ${stMeta.cls}`}>{stMeta.label}</span>
+                      <span className={`fmf-badge ${tierBadgeClass(project.statusBadgeTier, stMeta.cls)}`}>
+                        {project.statusBadgeLabelPl || stMeta.label}
+                      </span>
+                      {project.alreadyBuiltGuard && (
+                        <span className="fmf-badge is-green-shield">🛡 NIE BUDUJ 2×</span>
+                      )}
                       {project.custom && <span className="fmf-badge is-cyan">WŁASNY PROJEKT</span>}
                       <span className="fmf-account-sub ots-tabular">
                         Checklista: {doneCount}/{project.checklist.length} · Aktualizacja: {formatShortTime(project.updatedAt)}
@@ -361,6 +439,121 @@ export default function ForgeProjectsView({
                   </div>
                 </div>
 
+                {(() => {
+                  const pNbKey = `proj:${project.id}`;
+                  const pNb = project.notebook;
+                  const isEditingProjNb = openNotebookKey === pNbKey;
+                  return (
+                    <div className="fmf-notebook-box" data-testid={`forge-project-notebook-${project.id}`}>
+                      <div className="fmf-notebook-head">
+                        <span className="fmf-status-label">📓 NOTATNIK PROJEKTU — CO · GDZIE · JAK · NIE BUDUJ 2×</span>
+                        <button
+                          type="button"
+                          className="fmf-btn"
+                          style={{ minHeight: 30, fontSize: 11.5 }}
+                          disabled={!connected || !onSaveNotebook}
+                          onClick={() => openNotebookEditor(pNbKey, pNb)}
+                        >
+                          {isEditingProjNb ? "Zamknij edycję" : "✏ Edytuj notatnik"}
+                        </button>
+                      </div>
+                      <div className="fmf-notebook-lines">
+                        <div><strong>Co:</strong> {pNb?.whatPl || project.descriptionPl}</div>
+                        {pNb?.whereFiles && pNb.whereFiles.length > 0 && (
+                          <div className="fmf-notebook-chips">
+                            <strong>Gdzie:</strong>
+                            {pNb.whereFiles.slice(0, 6).map((fp) => (
+                              <span key={fp} className="fmf-badge is-slate">{fp}</span>
+                            ))}
+                          </div>
+                        )}
+                        {pNb?.whereSymbols && pNb.whereSymbols.length > 0 && (
+                          <div className="fmf-notebook-chips">
+                            <strong>Symbole:</strong>
+                            {pNb.whereSymbols.slice(0, 6).map((sym) => (
+                              <span key={sym} className="fmf-badge is-cyan">{sym}</span>
+                            ))}
+                          </div>
+                        )}
+                        {pNb?.howItWorksPl && <div><strong>Jak działa:</strong> {pNb.howItWorksPl}</div>}
+                        {pNb?.doNotRebuildPl && (
+                          <div className="fmf-notebook-shield">🛡 <strong>Zakaz budowania 2×:</strong> {pNb.doNotRebuildPl}</div>
+                        )}
+                        {pNb?.userNotesPl && (
+                          <div className="fmf-notebook-user-note">📝 <strong>Twoja notatka (czyta Nadzorca i agent):</strong> {pNb.userNotesPl}</div>
+                        )}
+                        {pNb?.supervisorNotesPl && (
+                          <div className="fmf-checklist-evidence">🤖 <strong>Notatka Nadzorcy:</strong> {pNb.supervisorNotesPl}</div>
+                        )}
+                      </div>
+                      {isEditingProjNb && (
+                        <div className="fmf-notebook-edit-grid">
+                          <label className="fmf-field-label">
+                            Twoje notatki dla Nadzorcy i agentów (co pamiętać, czego nie ruszać)
+                            <textarea
+                              className="fmf-deck-textarea"
+                              rows={2}
+                              value={nbDraft.userNotesPl}
+                              onChange={(e) => setNbDraft((prev) => ({ ...prev, userNotesPl: e.target.value }))}
+                              placeholder="Np. Używaj istniejącego parsera localToolCommands.ts — nie twórz drugiego pliku."
+                            />
+                          </label>
+                          <label className="fmf-field-label">
+                            Co to robi (opis)
+                            <input
+                              type="text"
+                              className="fmf-ollama-input"
+                              value={nbDraft.whatPl}
+                              onChange={(e) => setNbDraft((prev) => ({ ...prev, whatPl: e.target.value }))}
+                            />
+                          </label>
+                          <label className="fmf-field-label">
+                            Gdzie w kodzie (pliki po przecinku)
+                            <input
+                              type="text"
+                              className="fmf-ollama-input"
+                              value={nbDraft.whereFilesText}
+                              onChange={(e) => setNbDraft((prev) => ({ ...prev, whereFilesText: e.target.value }))}
+                            />
+                          </label>
+                          <label className="fmf-field-label">
+                            Jak działa / jak przetestować
+                            <input
+                              type="text"
+                              className="fmf-ollama-input"
+                              value={nbDraft.howItWorksPl}
+                              onChange={(e) => setNbDraft((prev) => ({ ...prev, howItWorksPl: e.target.value }))}
+                            />
+                          </label>
+                          <label className="fmf-field-label">
+                            Tarcza anty-duplikacji („Nie buduj 2×”)
+                            <input
+                              type="text"
+                              className="fmf-ollama-input"
+                              value={nbDraft.doNotRebuildPl}
+                              onChange={(e) => setNbDraft((prev) => ({ ...prev, doNotRebuildPl: e.target.value }))}
+                            />
+                          </label>
+                          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                            <button
+                              type="button"
+                              className="fmf-btn fmf-btn-primary"
+                              style={{ minHeight: 34 }}
+                              disabled={busy}
+                              onClick={() => void handleSaveNb(project.id, null)}
+                            >
+                              💾 Zapisz notatnik projektu
+                            </button>
+                            <button type="button" className="fmf-btn" style={{ minHeight: 34 }} onClick={() => setOpenNotebookKey("")}>
+                              Anuluj
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+
                 <div className="fmf-project-checklist-wrap" data-testid={`forge-project-checklist-${project.id}`}>
                   <div className="fmf-status-label" style={{ marginBottom: 6 }}>
                     AUTONOMICZNA CHECKLISTA ({doneCount}/{project.checklist.length} odhaczone w 100%)
@@ -374,13 +567,21 @@ export default function ForgeProjectsView({
                           : item.status === "NEEDS_FIX"
                             ? "⚠"
                             : "⬜";
-                      const badgeCls = item.status === "VERIFIED_DONE"
-                        ? "is-ok"
-                        : item.status === "IN_PROGRESS_PARTIAL"
-                          ? "is-cyan"
-                          : item.status === "NEEDS_FIX"
-                            ? "is-danger"
-                            : "is-warn";
+                      const badgeCls = tierBadgeClass(
+                        item.statusBadgeTier,
+                        item.status === "VERIFIED_DONE"
+                          ? "is-green-built"
+                          : item.status === "IN_PROGRESS_PARTIAL"
+                            ? "is-green-growing"
+                            : item.status === "NEEDS_FIX"
+                              ? "is-danger"
+                              : "is-slate",
+                      );
+                      const iNbKey = `item:${project.id}:${item.id}`;
+                      const isEditingItemNb = openNotebookKey === iNbKey;
+                      const iFiles = (item.notebook?.whereFiles && item.notebook.whereFiles.length > 0)
+                        ? item.notebook.whereFiles
+                        : (item.targetFiles || []);
 
                       return (
                         <div key={item.id} className={`fmf-checklist-row is-${item.status.toLowerCase()}`}>
@@ -388,28 +589,98 @@ export default function ForgeProjectsView({
                           <div className="fmf-checklist-main">
                             <div className="fmf-checklist-top">
                               <span className={`fmf-badge ${badgeCls}`}>{KIND_LABEL[item.kind] || "MODUŁ"}</span>
+                              {item.alreadyBuiltGuard && (
+                                <span className="fmf-badge is-green-shield" style={{ fontSize: 10.5 }}>🛡 W KODZIE · NIE 2×</span>
+                              )}
                               <span className="fmf-checklist-title">{item.titlePl}</span>
                               <span className="fmf-checklist-pct ots-tabular">{item.progressPct}%</span>
                             </div>
                             <div className="fmf-checklist-mini-bar">
                               <div className="fmf-checklist-mini-fill" style={{ width: `${Math.max(0, Math.min(100, item.progressPct))}%` }} />
                             </div>
+                            {iFiles.length > 0 && (
+                              <div className="fmf-notebook-chips">
+                                {iFiles.slice(0, 4).map((fp) => (
+                                  <span key={fp} className="fmf-badge is-slate" style={{ fontSize: 10.5 }}>{fp}</span>
+                                ))}
+                              </div>
+                            )}
                             {item.evidencePl && (
                               <div className="fmf-checklist-evidence">{item.evidencePl}</div>
                             )}
+                            {item.notebook?.userNotesPl && (
+                              <div className="fmf-notebook-user-note">📝 {item.notebook.userNotesPl}</div>
+                            )}
+                            {isEditingItemNb && (
+                              <div className="fmf-notebook-item-panel">
+                                <div className="fmf-checklist-evidence"><strong>Co:</strong> {item.notebook?.whatPl || item.prompt}</div>
+                                {item.notebook?.howItWorksPl && (
+                                  <div className="fmf-checklist-evidence"><strong>Jak:</strong> {item.notebook.howItWorksPl}</div>
+                                )}
+                                {item.notebook?.doNotRebuildPl && (
+                                  <div className="fmf-notebook-shield">🛡 {item.notebook.doNotRebuildPl}</div>
+                                )}
+                                <label className="fmf-field-label">
+                                  Notatka punktu (czytana przez agenta i Nadzorcę)
+                                  <textarea
+                                    className="fmf-deck-textarea"
+                                    rows={2}
+                                    value={nbDraft.userNotesPl}
+                                    onChange={(e) => setNbDraft((prev) => ({ ...prev, userNotesPl: e.target.value }))}
+                                    placeholder="Np. Ten moduł jest już gotowy — rozbudowuj tylko testy."
+                                  />
+                                </label>
+                                <label className="fmf-field-label">
+                                  Gdzie w kodzie (pliki po przecinku)
+                                  <input
+                                    type="text"
+                                    className="fmf-ollama-input"
+                                    value={nbDraft.whereFilesText}
+                                    onChange={(e) => setNbDraft((prev) => ({ ...prev, whereFilesText: e.target.value }))}
+                                  />
+                                </label>
+                                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                                  <button
+                                    type="button"
+                                    className="fmf-btn fmf-btn-primary"
+                                    style={{ minHeight: 32, fontSize: 11.5 }}
+                                    disabled={busy}
+                                    onClick={() => void handleSaveNb(project.id, item.id)}
+                                  >
+                                    💾 Zapisz
+                                  </button>
+                                  <button type="button" className="fmf-btn" style={{ minHeight: 32, fontSize: 11.5 }} onClick={() => setOpenNotebookKey("")}>
+                                    Zamknij
+                                  </button>
+                                </div>
+                              </div>
+                            )}
                           </div>
-                          {item.status !== "VERIFIED_DONE" && (
-                            <button
-                              type="button"
-                              className="fmf-btn"
-                              style={{ minHeight: 34, padding: "0 10px", fontSize: 11.5 }}
-                              disabled={!connected}
-                              onClick={() => onEnqueueSinglePrompt(item.prompt || item.titlePl, item.titlePl, item.verifyTestFile)}
-                              title="Wyślij ten punkt na przód kolejki 24/7"
-                            >
-                              ⚡ Kolejkuj
-                            </button>
-                          )}
+                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                            {onSaveNotebook && (
+                              <button
+                                type="button"
+                                className="fmf-btn"
+                                style={{ minHeight: 32, padding: "0 9px", fontSize: 11.5 }}
+                                disabled={!connected}
+                                onClick={() => openNotebookEditor(iNbKey, item.notebook)}
+                              >
+                                📓 Notatnik
+                              </button>
+                            )}
+                            {item.status !== "VERIFIED_DONE" && (
+                              <button
+                                type="button"
+                                className="fmf-btn"
+                                style={{ minHeight: 32, padding: "0 10px", fontSize: 11.5 }}
+                                disabled={!connected}
+                                onClick={() => onEnqueueSinglePrompt(item.prompt || item.titlePl, item.titlePl, item.verifyTestFile)}
+                                title="Wyślij ten punkt na przód kolejki 24/7"
+                              >
+                                ⚡ Kolejkuj
+                              </button>
+                            )}
+                          </div>
                         </div>
                       );
                     })}

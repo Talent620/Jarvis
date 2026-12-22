@@ -4,6 +4,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { createProjectsLedger } from "../forge/projects-ledger.mjs";
+import { runSupervisorReviewCycle } from "../forge/supervisor-critic.mjs";
 import { createForgeServer } from "../forge/server.mjs";
 import { createProviderPool } from "../forge/providers.mjs";
 
@@ -143,6 +144,170 @@ describe("Forge 15.0 — Rejestr Projektów, Autonomiczna Checklista i Potwierdz
       const dataVer = await rVer.json();
       expect(dataVer.ok).toBe(true);
       expect(dataVer.verifiedCount).toBe(1);
+    } finally {
+      await srv.close();
+      fs.rmSync(repo, { recursive: true, force: true });
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
+
+  it("obsługuje wspólny notatnik Co·Gdzie·Jak, statusy zielone i blokuje duplikaty u Nadzorcy oraz w kolejce 24/7", async () => {
+    const repo = makeTempRepo({
+      "README.md": "# dup test\n",
+      "src/lib/voiceHelper.ts": "export function parseVoiceStop() { return true; }\n",
+      "tests/voiceHelper.test.ts": "import { describe, expect, it } from 'vitest';\ndescribe('v', () => { it('ok', () => { expect(true).toBe(true); }); });\n",
+    });
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "jarvis-nb-rt-"));
+    const pool = createProviderPool({ env: {}, runtimeKeys: {} });
+    const srv = createForgeServer({
+      host: "127.0.0.1",
+      port: 0,
+      defaultRepoRoot: repo,
+      runtimeDir,
+      providerPool: pool,
+    });
+    const started = await srv.start();
+    const hdr = { "Content-Type": "application/json", Authorization: `Bearer ${started.token}` };
+    try {
+      // 1) Projekt z gotowym modułem w kodzie dostaje wielopoziomowy zielony status i notatnik
+      const rCreate = await fetch(`${started.url}/api/projects`, {
+        method: "POST",
+        headers: hdr,
+        body: JSON.stringify({
+          title: "Obsługa komendy voice stop",
+          descriptionPl: "Parser voice stop i wyciszenie TTS",
+          checklistItems: ["Parser voice stop bez echa TTS"],
+          targetFiles: ["src/lib/voiceHelper.ts"],
+          verifyTestFile: "tests/voiceHelper.test.ts",
+          autoEnqueue: false,
+        }),
+      });
+      expect(rCreate.status).toBe(201);
+      const created = await rCreate.json();
+      const pid = created.project.id;
+      const itemId = created.project.checklist[0].id;
+      expect(created.project.notebook).toBeTruthy();
+      expect(created.project.notebook.whereFiles).toContain("src/lib/voiceHelper.ts");
+      expect(["VERIFIED_TEST_GREEN", "LIVE_BUILT_GREEN", "GROWING_GREEN"]).toContain(created.project.statusBadgeTier);
+      expect(created.project.checklist[0].status).toBe("VERIFIED_DONE");
+      expect(["VERIFIED_TEST_GREEN", "BUILT_IN_CODE_GREEN"]).toContain(created.project.checklist[0].statusBadgeTier);
+
+      // 2) Edycja notatnika projektu i punktu checklisty przez HTTP
+      const rNb = await fetch(`${started.url}/api/projects/notebook`, {
+        method: "POST",
+        headers: hdr,
+        body: JSON.stringify({
+          projectId: pid,
+          userNotesPl: "To już działa stabilnie — nie twórz drugiego parsera!",
+          doNotRebuildPl: "Chroniony moduł voiceHelper.ts — zakaz budowania 2x.",
+        }),
+      });
+      expect(rNb.status).toBe(200);
+      const nbData = await rNb.json();
+      expect(nbData.ok).toBe(true);
+      expect(nbData.notebook.userNotesPl).toContain("nie twórz drugiego parsera");
+
+      const rItemNb = await fetch(`${started.url}/api/projects/notebook`, {
+        method: "POST",
+        headers: hdr,
+        body: JSON.stringify({
+          projectId: pid,
+          itemId,
+          userNotesPl: "Notatka punktu checklisty dla agenta.",
+        }),
+      });
+      expect(rItemNb.status).toBe(200);
+      const itemNbData = await rItemNb.json();
+      expect(itemNbData.notebook.userNotesPl).toContain("Notatka punktu");
+
+      // 3) Rejestr zbudowanych modułów i brief dla Nadzorcy zawierają notatkę użytkownika
+      const rBuilt = await fetch(`${started.url}/api/projects/already-built`, { headers: hdr });
+      expect(rBuilt.status).toBe(200);
+      const builtData = await rBuilt.json();
+      expect(builtData.ok).toBe(true);
+      expect(builtData.registry.some((x: { itemId: string }) => x.itemId === itemId)).toBe(true);
+      expect(builtData.briefText).toContain("nie twórz drugiego parsera");
+
+      // 4) Strażnik anty-duplikacji blokuje w Nadzorcy próbę zbudowania istniejącego modułu 2x
+      const ledger = createProjectsLedger({ repoRoot: repo });
+      const dupCheck = ledger.checkDuplicateWork({
+        title: "Stworz nowy parser voice stop bez echa TTS",
+        prompt: "Zbuduj od nowa parser voice stop",
+        targetFiles: ["src/lib/voiceHelper.ts"],
+      });
+      expect(dupCheck.isDuplicate).toBe(true);
+      expect(dupCheck.reasonPl).toContain("NIE buduj go drugi raz");
+
+      // Poprawka błędu / test NIE jest blokowana jako duplikat
+      const fixCheck = ledger.checkDuplicateWork({
+        title: "Napraw błąd parsera voice stop i dopisz test regresji",
+        prompt: "Dodaj asercję brzegową",
+        targetFiles: ["src/lib/voiceHelper.ts"],
+      });
+      expect(fixCheck.isDuplicate).toBe(false);
+
+      const mockPool = {
+        invokeForRole: async () => ({
+          provider: "mock",
+          model: "mock-critic",
+          content: JSON.stringify({
+            coherenceScore: 90,
+            harmonyScore: 92,
+            verdictPl: "Test nadzoru anty-duplikacji",
+            imperfections: [
+              {
+                title: "Stworz nowy parser voice stop bez echa TTS",
+                prompt: "Zbuduj od nowa parser voice stop",
+                targetFiles: ["src/lib/voiceHelper.ts"],
+                verifyTestFile: "tests/voiceHelper.test.ts",
+              },
+            ],
+          }),
+        }),
+      };
+      const enqueuedBySupervisor: unknown[] = [];
+      const supReport = await runSupervisorReviewCycle({
+        repoRoot: repo,
+        providerPool: mockPool,
+        projectsLedger: ledger,
+        enqueueTaskFn: (t: unknown) => {
+          enqueuedBySupervisor.push(t);
+          return { ok: true, task: { id: "t1", title: "x" } };
+        },
+      });
+      expect(supReport.duplicatesBlocked).toBeGreaterThanOrEqual(1);
+      expect(enqueuedBySupervisor.length).toBe(0);
+
+      // 5) Notatnik zadania w kolejce 24/7 (POST /api/nonstop-queue/task-notebook)
+      const rEnq = await fetch(`${started.url}/api/nonstop-queue/enqueue`, {
+        method: "POST",
+        headers: hdr,
+        body: JSON.stringify({
+          title: "Rozszerz testy voice helpera",
+          prompt: "Dopisz 1 test brzegowy",
+          targetFiles: ["src/lib/voiceHelper.ts"],
+          verifyTestFile: "tests/voiceHelper.test.ts",
+        }),
+      });
+      expect(rEnq.status).toBe(201);
+      const enqData = await rEnq.json();
+      const tid = enqData.task.id;
+      expect(enqData.task.notebook).toBeTruthy();
+      expect(enqData.task.statusBadgeTier).toBe("PENDING_SLATE");
+
+      const rTaskNb = await fetch(`${started.url}/api/nonstop-queue/task-notebook`, {
+        method: "POST",
+        headers: hdr,
+        body: JSON.stringify({
+          taskId: tid,
+          userNotesPl: "Zachowaj pełną kompatybilność ES2019.",
+          howItWorksPl: "Uruchom vitest na tests/voiceHelper.test.ts.",
+        }),
+      });
+      expect(rTaskNb.status).toBe(200);
+      const tnbData = await rTaskNb.json();
+      expect(tnbData.ok).toBe(true);
+      expect(tnbData.task.notebook.userNotesPl).toContain("ES2019");
     } finally {
       await srv.close();
       fs.rmSync(repo, { recursive: true, force: true });

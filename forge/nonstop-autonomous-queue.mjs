@@ -898,6 +898,119 @@ export function createNonstopAutonomousQueue({
     };
   }
 
+  const buildDefaultTaskNotebook = (task) => {
+    const existing = task?.notebook && typeof task.notebook === "object" ? task.notebook : {};
+    const files = Array.from(new Set([
+      ...(Array.isArray(existing.whereFiles) ? existing.whereFiles : []),
+      ...(Array.isArray(task?.changedFiles) ? task.changedFiles : []),
+      ...(Array.isArray(task?.targetFiles) ? task.targetFiles : []),
+      ...(task?.verifyTestFile ? [task.verifyTestFile] : []),
+    ].map((f) => String(f || "").replace(/\\/g, "/").trim()).filter(Boolean))).slice(0, 12);
+    const whatDefault = String(task?.harmonyRationale?.purposePl || task?.title || "").slice(0, 420);
+    const howDefault = [
+      task?.verifyTestFile ? `Test: npx vitest run --maxWorkers=1 ${task.verifyTestFile}.` : "",
+      task?.harmonyRationale?.whyThisTaskPl ? String(task.harmonyRationale.whyThisTaskPl).slice(0, 220) : "",
+      task?.lastCommitSha ? `Zapisane w commitcie ${task.lastCommitSha}.` : "",
+    ].filter(Boolean).join(" ").slice(0, 500) || "Izolowany przebieg Git Worktree z bramkami ES2019, ESLint, tsc i Vitest.";
+    const userEdited = existing.updatedBy === "user";
+    return {
+      whatPl: (userEdited && existing.whatPl) ? existing.whatPl : (existing.whatPl || whatDefault),
+      whereFiles: files,
+      howItWorksPl: (userEdited && existing.howItWorksPl) ? existing.howItWorksPl : (existing.howItWorksPl || howDefault),
+      userNotesPl: String(existing.userNotesPl || "").slice(0, 1200),
+      supervisorNotesPl: String(existing.supervisorNotesPl || "").slice(0, 800),
+      alreadyBuiltWarningPl: String(existing.alreadyBuiltWarningPl || "").slice(0, 400),
+      lastCommitSha: task?.lastCommitSha || existing.lastCommitSha || null,
+      updatedAt: existing.updatedAt || task?.updatedAt || new Date().toISOString(),
+      updatedBy: existing.updatedBy || "system",
+    };
+  };
+
+  const computeTaskStatusMeta = (task) => {
+    const st = task?.status || "PENDING";
+    if (st === "COMPLETED") {
+      if (task?.lastCommitSha) {
+        return {
+          statusBadgeTier: "VERIFIED_COMMITTED_GREEN",
+          statusBadgeLabelPl: `🟢 WDROŻONE · ${task.lastCommitSha}`,
+        };
+      }
+      return {
+        statusBadgeTier: "VERIFIED_GREEN",
+        statusBadgeLabelPl: "🟩 ZWERYFIKOWANE · OK",
+      };
+    }
+    if (st === "READY_TO_APPLY") {
+      return {
+        statusBadgeTier: "WORKTREE_READY_GREEN",
+        statusBadgeLabelPl: "🌿 GOTOWE W WORKTREE",
+      };
+    }
+    if (st === "RUNNING") {
+      return {
+        statusBadgeTier: "RUNNING_CYAN",
+        statusBadgeLabelPl: "🔵 W TOKU",
+      };
+    }
+    if (st === "WAITING_QUOTA") {
+      return {
+        statusBadgeTier: "WAITING_QUOTA_AMBER",
+        statusBadgeLabelPl: "⏳ CZEKA NA LIMIT",
+      };
+    }
+    if (st === "SKIPPED_SAFE") {
+      return {
+        statusBadgeTier: "SKIPPED_RED",
+        statusBadgeLabelPl: "🔴 POMINIĘTE BEZPIECZNIE",
+      };
+    }
+    return {
+      statusBadgeTier: "PENDING_SLATE",
+      statusBadgeLabelPl: "⬜ OCZEKUJE",
+    };
+  };
+
+  const decorateTask = (task) => {
+    if (!task) return null;
+    const meta = computeTaskStatusMeta(task);
+    return {
+      ...task,
+      statusBadgeTier: meta.statusBadgeTier,
+      statusBadgeLabelPl: meta.statusBadgeLabelPl,
+      notebook: buildDefaultTaskNotebook(task),
+    };
+  };
+
+  const updateTaskNotebook = ({
+    taskId,
+    whatPl,
+    whereFiles,
+    howItWorksPl,
+    userNotesPl,
+    supervisorNotesPl,
+    updatedBy = "user",
+  } = {}) => {
+    const cleanId = String(taskId || "").trim();
+    const task = state.tasks.find((t) => t.id === cleanId);
+    if (!task) return { ok: false, error: "Nie znaleziono wskazanego zadania w kolejce 24/7." };
+    const nb = buildDefaultTaskNotebook(task);
+    const cleanText = (v, max) => String(redactDeep(String(v ?? "")).value || "").trim().slice(0, max);
+    if (whatPl !== undefined) nb.whatPl = cleanText(whatPl, 600);
+    if (whereFiles !== undefined) {
+      const list = Array.isArray(whereFiles) ? whereFiles : String(whereFiles || "").split(/[\r\n,;]+/);
+      nb.whereFiles = Array.from(new Set(list.map((f) => String(f || "").replace(/\\/g, "/").trim()).filter(Boolean))).slice(0, 14);
+    }
+    if (howItWorksPl !== undefined) nb.howItWorksPl = cleanText(howItWorksPl, 800);
+    if (userNotesPl !== undefined) nb.userNotesPl = cleanText(userNotesPl, 1200);
+    if (supervisorNotesPl !== undefined) nb.supervisorNotesPl = cleanText(supervisorNotesPl, 800);
+    nb.updatedAt = new Date().toISOString();
+    nb.updatedBy = ["user", "supervisor", "system"].includes(updatedBy) ? updatedBy : "user";
+    task.notebook = nb;
+    task.updatedAt = nb.updatedAt;
+    persist();
+    return { ok: true, task: decorateTask(task), status: getStatus() };
+  };
+
   async function runSupervisorObserve() {
     if (supervisorBusy) {
       return { ok: true, skipped: true, reason: "Nadzorca już analizuje ostatnie zmiany.", report: state.lastSupervisorReport || null };
@@ -917,6 +1030,7 @@ export function createNonstopAutonomousQueue({
         repoRoot: root,
         providerPool,
         memory,
+        projectsLedger,
         recentTasks,
         existingTitles,
         enqueueTaskFn: enqueueCustomTask,
@@ -940,14 +1054,17 @@ export function createNonstopAutonomousQueue({
   function getStatus() {
     const counts = getCounts();
     const quotaStatus = getQuotaStatus();
-    const currentTask = state.tasks.find((t) => t.status === "RUNNING")
+    const currentTask = decorateTask(
+      state.tasks.find((t) => t.status === "RUNNING")
       || state.tasks.find((t) => t.status === "WAITING_QUOTA")
-      || null;
-    const upcomingTasks = state.tasks.filter((t) => t.status === "PENDING").slice(0, 8);
+      || null,
+    );
+    const upcomingTasks = state.tasks.filter((t) => t.status === "PENDING").slice(0, 8).map(decorateTask);
     const recentTasks = state.tasks
       .filter((t) => t.status === "COMPLETED" || t.status === "READY_TO_APPLY" || t.status === "SKIPPED_SAFE")
       .sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")))
-      .slice(0, 8);
+      .slice(0, 8)
+      .map(decorateTask);
 
     let derivedState = state.queueState;
     if (!state.config.enabled) derivedState = "PAUSED_BY_USER";
@@ -1020,11 +1137,25 @@ export function createNonstopAutonomousQueue({
     return getStatus();
   }
 
-  function enqueueCustomTask({ title, prompt, category = "custom", targetFiles = [], verifyTestFile = "", priorityFront = false }) {
+  function enqueueCustomTask({ title, prompt, category = "custom", targetFiles = [], verifyTestFile = "", priorityFront = false, allowDuplicate = false }) {
     const cleanTitle = String(title || "").trim();
     const cleanPrompt = String(prompt || "").trim();
     if (!cleanTitle || !cleanPrompt) {
       return { ok: false, error: "Podaj tytuł oraz treść zadania do kolejki 24/7." };
+    }
+    const cleanTargets = Array.isArray(targetFiles) ? targetFiles.map((f) => String(f || "").trim()).filter(Boolean).slice(0, 6) : [];
+    const cleanCategory = String(category || "custom");
+    const dupCheck = (!allowDuplicate && projectsLedger && typeof projectsLedger.checkDuplicateWork === "function")
+      ? projectsLedger.checkDuplicateWork({ title: cleanTitle, prompt: cleanPrompt, targetFiles: cleanTargets })
+      : { isDuplicate: false, reasonPl: "" };
+    if (dupCheck.isDuplicate && (cleanCategory === "supervisor_auto" || cleanCategory === "weak_point_evolution")) {
+      return {
+        ok: false,
+        duplicateBlocked: true,
+        error: dupCheck.reasonPl,
+        reasonPl: dupCheck.reasonPl,
+        matched: dupCheck,
+      };
     }
     const id = `custom_${Date.now()}_${crypto.randomBytes(2).toString("hex")}`;
     const minOrder = state.tasks.reduce((acc, t) => Math.min(acc, Number(t.order || 0)), 1);
@@ -1033,11 +1164,11 @@ export function createNonstopAutonomousQueue({
       id,
       order: priorityFront ? minOrder - 1 : maxOrder + 1,
       epoch: state.epoch,
-      category: String(category || "custom"),
-      categoryLabelPl: category === "custom" ? "Własne zadanie użytkownika" : String(category),
+      category: cleanCategory,
+      categoryLabelPl: cleanCategory === "custom" ? "Własne zadanie użytkownika" : cleanCategory,
       title: cleanTitle.slice(0, 140),
       prompt: cleanPrompt.slice(0, 4000),
-      targetFiles: Array.isArray(targetFiles) ? targetFiles.map((f) => String(f || "").trim()).filter(Boolean).slice(0, 6) : [],
+      targetFiles: cleanTargets,
       verifyTestFile: String(verifyTestFile || "").trim(),
       status: "PENDING",
       custom: true,
@@ -1048,11 +1179,15 @@ export function createNonstopAutonomousQueue({
       updatedAt: new Date().toISOString(),
       finishedAt: null,
     };
+    task.notebook = buildDefaultTaskNotebook(task);
+    if (dupCheck.isDuplicate) {
+      task.notebook.alreadyBuiltWarningPl = dupCheck.reasonPl;
+    }
     if (priorityFront) state.tasks.unshift(task);
     else state.tasks.push(task);
     state.lastSummary = `Dodano własne zadanie do kolejki 24/7: "${task.title}".`;
     persist();
-    return { ok: true, task, status: getStatus() };
+    return { ok: true, task: decorateTask(task), duplicateWarning: dupCheck.isDuplicate ? dupCheck.reasonPl : null, status: getStatus() };
   }
 
   function resetTask(taskId) {
@@ -1231,7 +1366,18 @@ export function createNonstopAutonomousQueue({
       }
 
       const guardBlock = buildGuardrailPromptBlock(loadGuardrailConfig(root));
-      const basePromptWithHarmony = `${harmonyAnalysis.harmonyBriefPrompt}\n\n${task.prompt}`;
+      const projectNotebookBrief = projectsLedger && typeof projectsLedger.buildSupervisorKnowledgeBrief === "function"
+        ? projectsLedger.buildSupervisorKnowledgeBrief({ targetFiles: task.targetFiles, maxChars: 1800 })
+        : "";
+      const taskNoteBlock = task.notebook?.userNotesPl
+        ? `[NOTATNIK ZADANIA OD WŁAŚCICIELA]\n${task.notebook.userNotesPl}`
+        : "";
+      const basePromptWithHarmony = [
+        projectNotebookBrief,
+        taskNoteBlock,
+        harmonyAnalysis.harmonyBriefPrompt,
+        task.prompt,
+      ].filter(Boolean).join("\n\n");
       let activeGoal = guardBlock ? `${guardBlock}\n\n${basePromptWithHarmony}` : basePromptWithHarmony;
       if (baselineBroken) {
         activeGoal =
@@ -1455,6 +1601,19 @@ export function createNonstopAutonomousQueue({
       activeWorktreePath = null;
       liveActivity = null;
       running = false;
+      try {
+        const nb = buildDefaultTaskNotebook(task);
+        if (task.status === "COMPLETED") {
+          nb.supervisorNotesPl = `Ukończono${task.lastCommitSha ? ` (commit ${task.lastCommitSha})` : ""} · model: ${task.lastModel || "free"} · pliki: ${(task.changedFiles || []).slice(0, 4).join(", ") || "bez zmian"}.`;
+          nb.lastCommitSha = task.lastCommitSha || nb.lastCommitSha;
+        } else if (task.status === "SKIPPED_SAFE") {
+          nb.supervisorNotesPl = `Bezpiecznie pominięto: ${String(task.lastError || "").slice(0, 200)}`;
+        } else if (task.status === "READY_TO_APPLY") {
+          nb.supervisorNotesPl = `Gotowe w Worktree (${(task.changedFiles || []).length} plik(ów)).`;
+        }
+        nb.updatedAt = new Date().toISOString();
+        task.notebook = nb;
+      } catch { /* ignore */ }
       try { projectsLedger.reconcileWithQueueAndRepo({ queueTasks: state.tasks }); } catch { /* ignore */ }
       try {
         if (task.status === "COMPLETED") {
@@ -1532,6 +1691,7 @@ export function createNonstopAutonomousQueue({
     getStatus,
     updateConfig,
     enqueueCustomTask,
+    updateTaskNotebook,
     resetTask,
     resetSkippedTasks,
     runSelfHealNow,
@@ -1541,6 +1701,6 @@ export function createNonstopAutonomousQueue({
     shutdown,
     projectsLedger,
     weakPointsEngine,
-    getAllTasks: () => state.tasks.slice(),
+    getAllTasks: () => state.tasks.map(decorateTask),
   };
 }

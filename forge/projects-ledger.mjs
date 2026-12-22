@@ -19,12 +19,248 @@ import { execFile } from "node:child_process";
 import { atomicWriteFile, redactDeep, sanitizeChildEnv, shortHash } from "./security.mjs";
 import { resolveFastLocalBin } from "./self-heal-watchdog.mjs";
 
-const SCHEMA_VERSION = "1.0.0";
+const SCHEMA_VERSION = "1.1.0";
 const STATE_REL_PATH = path.join(".jarvis-forge", "projects-ledger.json");
 const DIGEST_REL_PATH = path.join(".jarvis-forge", "FORGE_PROJECTS_STATUS.md");
 const MAX_NOTES_PER_PROJECT = 40;
 
 const PROJECTS_LEDGER_INSTANCES = new Map();
+
+const PL_DIACRITIC_MAP = {
+  ą: "a", ć: "c", ę: "e", ł: "l", ń: "n", ó: "o", ś: "s", ź: "z", ż: "z",
+  Ą: "a", Ć: "c", Ę: "e", Ł: "l", Ń: "n", Ó: "o", Ś: "s", Ź: "z", Ż: "z",
+};
+
+const STOP_WORDS_PL = new Set([
+  "oraz", "ktory", "ktora", "ktore", "dla", "bez", "przez", "przy", "jako", "jest",
+  "bedzie", "nowy", "nowa", "nowe", "dodaj", "utworz", "zrob", "buduj", "zbuduj",
+  "modul", "funkcja", "komponent", "plik", "test", "testy", "testow", "jarvis", "forge",
+  "system", "systemu", "praca", "pracy", "dane", "stan", "stanu", "wiecej", "lepsze",
+  "popraw", "napraw", "naprawa", "regres", "regresji", "fix", "bug", "error", "blad",
+]);
+
+function foldPlText(value) {
+  return String(value || "")
+    .replace(/[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]/g, (ch) => PL_DIACRITIC_MAP[ch] || ch)
+    .toLowerCase();
+}
+
+function normalizeStringList(raw, maxItems = 12, maxLen = 140) {
+  const arr = Array.isArray(raw)
+    ? raw
+    : typeof raw === "string"
+      ? raw.split(/[\r\n,;]+/)
+      : [];
+  const out = [];
+  const seen = new Set();
+  for (const entry of arr) {
+    const clean = String(entry || "").replace(/\\/g, "/").trim().slice(0, maxLen);
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+    if (out.length >= maxItems) break;
+  }
+  return out;
+}
+
+function collectItemSymbols(item) {
+  const syms = [];
+  const patterns = Array.isArray(item?.probe?.requiredPatterns) ? item.probe.requiredPatterns : [];
+  for (const req of patterns) {
+    const pat = String(req?.pattern || "").trim();
+    if (pat && syms.indexOf(pat) === -1) syms.push(pat);
+  }
+  return syms.slice(0, 12);
+}
+
+function computeItemStatusMeta(item, project) {
+  const status = item?.status || "PENDING";
+  const pct = Number(item?.progressPct || 0);
+  const hasCommit = /commit:\s*[0-9a-f]{7}|commity:\s*[0-9a-f]{7}/i.test(String(item?.evidencePl || ""));
+  if (status === "VERIFIED_DONE") {
+    if (hasCommit || project?.lastTestProbeOk === true) {
+      return {
+        statusBadgeTier: "VERIFIED_TEST_GREEN",
+        statusBadgeLabelPl: "🟢 GOTOWE · ZWERYFIKOWANE",
+        alreadyBuiltGuard: true,
+      };
+    }
+    return {
+      statusBadgeTier: "BUILT_IN_CODE_GREEN",
+      statusBadgeLabelPl: "🟩 W KODZIE · NIE BUDUJ 2×",
+      alreadyBuiltGuard: true,
+    };
+  }
+  if (status === "IN_PROGRESS_PARTIAL") {
+    if (pct >= 50) {
+      return {
+        statusBadgeTier: "GROWING_GREEN",
+        statusBadgeLabelPl: "🌿 RDZEŃ DZIAŁA",
+        alreadyBuiltGuard: true,
+      };
+    }
+    return {
+      statusBadgeTier: "WORKING_CYAN",
+      statusBadgeLabelPl: "🔵 W TOKU",
+      alreadyBuiltGuard: false,
+    };
+  }
+  if (status === "NEEDS_FIX") {
+    return {
+      statusBadgeTier: "NEEDS_FIX_RED",
+      statusBadgeLabelPl: "🔴 DO NAPRAWY",
+      alreadyBuiltGuard: false,
+    };
+  }
+  return {
+    statusBadgeTier: "PENDING_SLATE",
+    statusBadgeLabelPl: "⬜ OCZEKUJE",
+    alreadyBuiltGuard: false,
+  };
+}
+
+function computeProjectStatusMeta(project) {
+  const ws = project?.workingStatus || "IN_BUILD";
+  const pct = Number(project?.overallProgressPct || 0);
+  if (ws === "ISSUE_DETECTED") {
+    return {
+      statusBadgeTier: "ISSUE_RED",
+      statusBadgeLabelPl: "🔴 WYMAGA POPRAWKI",
+      alreadyBuiltGuard: false,
+    };
+  }
+  if (ws === "WORKS_VERIFIED") {
+    if (project?.lastTestProbeOk === true) {
+      return {
+        statusBadgeTier: "VERIFIED_TEST_GREEN",
+        statusBadgeLabelPl: "🟢 POTWIERDZONE TESTEM",
+        alreadyBuiltGuard: true,
+      };
+    }
+    return {
+      statusBadgeTier: "LIVE_BUILT_GREEN",
+      statusBadgeLabelPl: "🟩 ZBUDOWANE · AKTYWNE",
+      alreadyBuiltGuard: true,
+    };
+  }
+  if (ws === "PARTIAL_WORKS") {
+    if (pct >= 50) {
+      return {
+        statusBadgeTier: "GROWING_GREEN",
+        statusBadgeLabelPl: "🌿 RDZEŃ DZIAŁA · ROZWIJANE",
+        alreadyBuiltGuard: true,
+      };
+    }
+    return {
+      statusBadgeTier: "IN_PROGRESS_CYAN",
+      statusBadgeLabelPl: "🔵 W BUDOWIE",
+      alreadyBuiltGuard: false,
+    };
+  }
+  return {
+    statusBadgeTier: "PENDING_AMBER",
+    statusBadgeLabelPl: "🟡 OCZEKUJE W KOLEJCE",
+    alreadyBuiltGuard: false,
+  };
+}
+
+function buildDefaultNotebookForItem(item, project, existing = null) {
+  const nowIso = new Date().toISOString();
+  const baseFiles = normalizeStringList([
+    ...(Array.isArray(item?.targetFiles) ? item.targetFiles : []),
+    ...(Array.isArray(item?.probe?.files) ? item.probe.files : []),
+    ...(item?.verifyTestFile ? [item.verifyTestFile] : []),
+  ], 10);
+  const baseSymbols = collectItemSymbols(item);
+  const commitMatch = String(item?.evidencePl || "").match(/(?:commit|commity):\s*([0-9a-f]{7,10})/i);
+  const defaultWhat = String(item?.prompt || item?.titlePl || "").trim().slice(0, 360);
+  const defaultHow = [
+    item?.evidencePl ? `Stan: ${item.evidencePl}.` : "",
+    item?.verifyTestFile ? `Weryfikacja testem: npx vitest run --maxWorkers=1 ${item.verifyTestFile}.` : "",
+    item?.categoryId ? `Powiązana kategoria kolejki 24/7: ${item.categoryId}.` : "",
+  ].filter(Boolean).join(" ").slice(0, 420) || "Rozwijaj punkt zgodnie z kontraktem projektu (ES2019, Zero-Blur, brak wycieków sekretów).";
+
+  const isDone = item?.status === "VERIFIED_DONE";
+  const defaultGuard = isDone || item?.progressPct >= 50
+    ? `Już ${isDone ? "zbudowane 100%" : `wdrożone w ${item.progressPct}%`} w ${baseFiles.slice(0, 3).join(", ") || "repozytorium"}${baseSymbols.length ? ` (symbole: ${baseSymbols.slice(0, 4).join(", ")})` : ""} — NIE buduj drugi raz od zera, tylko rozszerzaj istniejący kod.`
+    : "";
+
+  const prev = existing && typeof existing === "object" ? existing : {};
+  const userEdited = prev.updatedBy === "user";
+  return {
+    whatPl: (userEdited && prev.whatPl) ? prev.whatPl : (prev.whatPl || defaultWhat),
+    whereFiles: (userEdited && Array.isArray(prev.whereFiles) && prev.whereFiles.length > 0)
+      ? normalizeStringList(prev.whereFiles, 12)
+      : normalizeStringList([...(Array.isArray(prev.whereFiles) ? prev.whereFiles : []), ...baseFiles], 12),
+    whereSymbols: (userEdited && Array.isArray(prev.whereSymbols) && prev.whereSymbols.length > 0)
+      ? normalizeStringList(prev.whereSymbols, 12)
+      : normalizeStringList([...(Array.isArray(prev.whereSymbols) ? prev.whereSymbols : []), ...baseSymbols], 12),
+    howItWorksPl: (userEdited && prev.howItWorksPl) ? prev.howItWorksPl : (defaultHow || prev.howItWorksPl || ""),
+    doNotRebuildPl: (userEdited && prev.doNotRebuildPl) ? prev.doNotRebuildPl : (defaultGuard || prev.doNotRebuildPl || ""),
+    userNotesPl: String(prev.userNotesPl || "").slice(0, 1200),
+    supervisorNotesPl: String(prev.supervisorNotesPl || "").slice(0, 800),
+    lastCommitSha: (commitMatch && commitMatch[1]) || prev.lastCommitSha || null,
+    updatedAt: prev.updatedAt || nowIso,
+    updatedBy: prev.updatedBy || "system",
+  };
+}
+
+function buildDefaultNotebookForProject(project, existing = null) {
+  const nowIso = new Date().toISOString();
+  const items = Array.isArray(project?.checklist) ? project.checklist : [];
+  const allFiles = [];
+  const allSymbols = [];
+  const builtTitles = [];
+  for (const it of items) {
+    if (Array.isArray(it?.targetFiles)) allFiles.push(...it.targetFiles);
+    if (Array.isArray(it?.probe?.files)) allFiles.push(...it.probe.files);
+    if (it?.verifyTestFile) allFiles.push(it.verifyTestFile);
+    allSymbols.push(...collectItemSymbols(it));
+    if (it?.status === "VERIFIED_DONE") builtTitles.push(it.titlePl);
+  }
+  if (project?.verifyTestFile) allFiles.push(project.verifyTestFile);
+
+  const uniqFiles = normalizeStringList(allFiles, 14);
+  const uniqSymbols = normalizeStringList(allSymbols, 14);
+  const defaultWhat = String(project?.descriptionPl || project?.title || "").trim().slice(0, 500);
+  const defaultHow = [
+    project?.doesItWorkPl || "",
+    project?.verifyTestFile ? `Test odbiorczy: npx vitest run --maxWorkers=1 ${project.verifyTestFile}.` : "",
+  ].filter(Boolean).join(" ").slice(0, 500) || "Autonomiczna checklista synchronizuje postęp z kodem, commitami Git i testami Vitest.";
+  const defaultGuard = builtTitles.length > 0
+    ? `Zbudowane elementy (${builtTitles.length}/${items.length}): ${builtTitles.slice(0, 3).join("; ")}. Lokalizacja: ${uniqFiles.slice(0, 4).join(", ")}. NIE twórz duplikatów tych modułów — rozbudowuj istniejące pliki.`
+    : "";
+
+  const prev = existing && typeof existing === "object" ? existing : {};
+  const userEdited = prev.updatedBy === "user";
+  const latestNote = Array.isArray(project?.confirmedNotes) && project.confirmedNotes[0]
+    ? `[${project.confirmedNotes[0].statusBadge}] ${project.confirmedNotes[0].notePl}`
+    : "";
+  return {
+    whatPl: (userEdited && prev.whatPl) ? prev.whatPl : (prev.whatPl || defaultWhat),
+    whereFiles: (userEdited && Array.isArray(prev.whereFiles) && prev.whereFiles.length > 0)
+      ? normalizeStringList(prev.whereFiles, 14)
+      : normalizeStringList([...(Array.isArray(prev.whereFiles) ? prev.whereFiles : []), ...uniqFiles], 14),
+    whereSymbols: (userEdited && Array.isArray(prev.whereSymbols) && prev.whereSymbols.length > 0)
+      ? normalizeStringList(prev.whereSymbols, 14)
+      : normalizeStringList([...(Array.isArray(prev.whereSymbols) ? prev.whereSymbols : []), ...uniqSymbols], 14),
+    howItWorksPl: (userEdited && prev.howItWorksPl) ? prev.howItWorksPl : (defaultHow || prev.howItWorksPl || ""),
+    doNotRebuildPl: (userEdited && prev.doNotRebuildPl) ? prev.doNotRebuildPl : (defaultGuard || prev.doNotRebuildPl || ""),
+    userNotesPl: String(prev.userNotesPl || "").slice(0, 1200),
+    supervisorNotesPl: String(prev.supervisorNotesPl || latestNote || "").slice(0, 800),
+    lastCommitSha: prev.lastCommitSha || null,
+    updatedAt: prev.updatedAt || nowIso,
+    updatedBy: prev.updatedBy || "system",
+  };
+}
+
+function extractKeywordsForDupCheck(text) {
+  const words = foldPlText(text)
+    .replace(/[^a-z0-9_]+/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length >= 4 && !STOP_WORDS_PL.has(w));
+  return new Set(words);
+}
 
 function buildDefaultProjects() {
   const now = new Date().toISOString();
@@ -778,6 +1014,7 @@ export function createProjectsLedger({ repoRoot, memory = null } = {}) {
               progressPct: Number.isFinite(Number(pit.progressPct)) ? Number(pit.progressPct) : dit.progressPct,
               evidencePl: pit.evidencePl || dit.evidencePl,
               verifiedAt: pit.verifiedAt || null,
+              notebook: pit.notebook || null,
             };
           });
           // Zachowaj dopisane przez użytkownika własne punkty checklisty wewnątrz projektu wbudowanego
@@ -815,15 +1052,34 @@ export function createProjectsLedger({ repoRoot, memory = null } = {}) {
         "",
       ];
       for (const p of state.projects) {
-        lines.push(`## ${p.title} (${p.overallProgressPct || 0}% · \`${p.workingStatus}\`)`);
+        const pBadge = p.statusBadgeLabelPl || p.workingStatus;
+        lines.push(`## ${p.title} (${p.overallProgressPct || 0}% · \`${p.statusBadgeTier || p.workingStatus}\` — ${pBadge})`);
         lines.push(`- **Cel:** ${p.descriptionPl}`);
         lines.push(`- **Co zrobione:** ${p.whatIsDonePl}`);
         lines.push(`- **Czy działa:** ${p.doesItWorkPl}`);
         lines.push(`- **Co do zrobienia:** ${p.whatIsLeftPl}`);
+        if (p.notebook) {
+          lines.push("### 📓 Notatnik projektu (Co · Gdzie · Jak · Zakaz budowania 2×)");
+          if (p.notebook.whatPl) lines.push(`- **Co:** ${p.notebook.whatPl}`);
+          if (Array.isArray(p.notebook.whereFiles) && p.notebook.whereFiles.length > 0) {
+            lines.push(`- **Gdzie (pliki):** ${p.notebook.whereFiles.join(", ")}`);
+          }
+          if (Array.isArray(p.notebook.whereSymbols) && p.notebook.whereSymbols.length > 0) {
+            lines.push(`- **Gdzie (symbole):** ${p.notebook.whereSymbols.join(", ")}`);
+          }
+          if (p.notebook.howItWorksPl) lines.push(`- **Jak działa:** ${p.notebook.howItWorksPl}`);
+          if (p.notebook.doNotRebuildPl) lines.push(`- **🛡 Nie buduj 2×:** ${p.notebook.doNotRebuildPl}`);
+          if (p.notebook.userNotesPl) lines.push(`- **Notatka właściciela:** ${p.notebook.userNotesPl}`);
+          if (p.notebook.supervisorNotesPl) lines.push(`- **Notatka Nadzorcy:** ${p.notebook.supervisorNotesPl}`);
+        }
         lines.push("### Checklista");
         for (const it of p.checklist || []) {
           const icon = it.status === "VERIFIED_DONE" ? "✅" : it.status === "IN_PROGRESS_PARTIAL" ? "🌗" : it.status === "NEEDS_FIX" ? "⚠" : "⬜";
-          lines.push(`- ${icon} **[${it.kind}]** ${it.titlePl} (${it.progressPct || 0}%)${it.evidencePl ? ` — *${it.evidencePl}*` : ""}`);
+          const iGuard = it.alreadyBuiltGuard ? " · 🛡NIE_BUDUJ_2X" : "";
+          lines.push(`- ${icon} **[${it.kind} · ${it.statusBadgeTier || it.status}${iGuard}]** ${it.titlePl} (${it.progressPct || 0}%)${it.evidencePl ? ` — *${it.evidencePl}*` : ""}`);
+          if (it.notebook?.userNotesPl) {
+            lines.push(`  - Notatka właściciela: ${it.notebook.userNotesPl}`);
+          }
         }
         if (Array.isArray(p.confirmedNotes) && p.confirmedNotes.length > 0) {
           lines.push("### Potwierdzone notatki Agenta Kontrolującego");
@@ -988,6 +1244,18 @@ export function createProjectsLedger({ repoRoot, memory = null } = {}) {
           if (added) newlyConfirmedCount += 1;
         }
 
+        const itemMeta = computeItemStatusMeta(item, project);
+        item.statusBadgeTier = itemMeta.statusBadgeTier;
+        item.statusBadgeLabelPl = itemMeta.statusBadgeLabelPl;
+        item.alreadyBuiltGuard = itemMeta.alreadyBuiltGuard;
+        item.notebook = buildDefaultNotebookForItem(item, project, item.notebook);
+        if (freshCommitTask && freshCommitTask.lastCommitSha) {
+          item.notebook.lastCommitSha = freshCommitTask.lastCommitSha;
+        }
+        if (item.notebook.updatedBy !== "user" && item.evidencePl) {
+          item.notebook.supervisorNotesPl = String(redactDeep(item.evidencePl).value || "").slice(0, 500);
+        }
+
         sumPct += nextPct;
       }
 
@@ -1004,6 +1272,11 @@ export function createProjectsLedger({ repoRoot, memory = null } = {}) {
       } else {
         project.workingStatus = "IN_BUILD";
       }
+
+      const projMeta = computeProjectStatusMeta(project);
+      project.statusBadgeTier = projMeta.statusBadgeTier;
+      project.statusBadgeLabelPl = projMeta.statusBadgeLabelPl;
+      project.alreadyBuiltGuard = projMeta.alreadyBuiltGuard;
 
       project.whatIsDonePl = doneLabels.length > 0
         ? `Odhaczone (${doneLabels.length}/${project.checklist.length}): ${doneLabels.slice(0, 3).join("; ")}${doneLabels.length > 3 ? ` (+${doneLabels.length - 3})` : ""}.`
@@ -1027,6 +1300,7 @@ export function createProjectsLedger({ repoRoot, memory = null } = {}) {
         ? `Do dopięcia (${leftLabels.length}): ${leftLabels.slice(0, 3).join("; ")}${leftLabels.length > 3 ? ` (+${leftLabels.length - 3})` : ""}.`
         : "Wszystkie punkty checklisty są ukończone i potwierdzone!";
 
+      project.notebook = buildDefaultNotebookForProject(project, project.notebook);
       project.updatedAt = nowIso;
     }
 
@@ -1072,7 +1346,7 @@ export function createProjectsLedger({ repoRoot, memory = null } = {}) {
           ...(queueStatus?.upcomingTasks || []),
           ...(queueStatus?.currentTask ? [queueStatus.currentTask] : []),
         ];
-    if (queueTasks.length > 0 || state.projects.every((p) => !p.whatIsDonePl)) {
+    if (queueTasks.length > 0 || state.projects.some((p) => !p.whatIsDonePl || !p.notebook || !p.statusBadgeTier)) {
       reconcileWithQueueAndRepo({ queueTasks });
     }
     return {
@@ -1083,7 +1357,11 @@ export function createProjectsLedger({ repoRoot, memory = null } = {}) {
       summary: getSummary({ queueTasks: [] }),
       projects: state.projects.map((p) => ({
         ...p,
-        checklist: (p.checklist || []).map((it) => ({ ...it })),
+        notebook: p.notebook ? { ...p.notebook } : buildDefaultNotebookForProject(p),
+        checklist: (p.checklist || []).map((it) => ({
+          ...it,
+          notebook: it.notebook ? { ...it.notebook } : buildDefaultNotebookForItem(it, p),
+        })),
         confirmedNotes: (p.confirmedNotes || []).slice(0, 15),
       })),
     };
@@ -1308,6 +1586,7 @@ export function createProjectsLedger({ repoRoot, memory = null } = {}) {
             .map((it) => `- [${it.status} ${it.progressPct}%] ${it.titlePl} (${it.evidencePl || "brak"})`)
             .join("\n");
           const prevNotes = (project.confirmedNotes || []).slice(0, 3).map((n) => n.notePl).join(" | ");
+          const userNoteLine = project.notebook?.userNotesPl ? `\nNotatka właściciela (trzymaj się jej!): ${project.notebook.userNotesPl}` : "";
           const reply = await providerPool.invokeForRole("architect", {
             system:
               "Jesteś Agentem Kontrolującym jakość projektów w JARVIS Forge. " +
@@ -1319,7 +1598,7 @@ export function createProjectsLedger({ repoRoot, memory = null } = {}) {
                 `Projekt: ${project.title} (${project.overallProgressPct}%)\n` +
                 `Sonda testów: ${probeSummary || "nie uruchamiano"}\n` +
                 `Checklista:\n${itemLines}\n` +
-                `Wcześniej potwierdzone: ${prevNotes || "brak"}`,
+                `Wcześniej potwierdzone: ${prevNotes || "brak"}${userNoteLine}`,
             }],
             tools: [],
             costPolicy: "zero_cost",
@@ -1346,6 +1625,9 @@ export function createProjectsLedger({ repoRoot, memory = null } = {}) {
         notePl,
         evidencePl: probeSummary || project.whatIsDonePl.slice(0, 140),
       });
+      project.notebook = buildDefaultNotebookForProject(project, project.notebook);
+      project.notebook.supervisorNotesPl = String(redactDeep(`[${badge}] ${notePl}`).value || "").slice(0, 800);
+      project.notebook.updatedAt = nowIso;
 
       if (memory && typeof memory.recordFactLink === "function") {
         memory.recordFactLink({
@@ -1372,8 +1654,167 @@ export function createProjectsLedger({ repoRoot, memory = null } = {}) {
     };
   }
 
-  // Pierwsza rekoncyliacja, jeśli brakuje opisów
-  if (state.projects.some((p) => !p.whatIsDonePl)) {
+  function updateNotebook({
+    projectId,
+    itemId = null,
+    whatPl,
+    whereFiles,
+    whereSymbols,
+    howItWorksPl,
+    doNotRebuildPl,
+    userNotesPl,
+    supervisorNotesPl,
+    updatedBy = "user",
+  } = {}) {
+    const project = state.projects.find((p) => p.id === String(projectId || ""));
+    if (!project) return { ok: false, error: "Nie znaleziono wskazanego projektu." };
+    const cleanItemId = itemId ? String(itemId).trim() : "";
+    const nowIso = new Date().toISOString();
+    const author = ["user", "supervisor", "system"].includes(updatedBy) ? updatedBy : "user";
+
+    let targetObj = project;
+    let baseNotebook = project.notebook ? { ...project.notebook } : buildDefaultNotebookForProject(project);
+    if (cleanItemId) {
+      const foundItem = (project.checklist || []).find((it) => it.id === cleanItemId);
+      if (!foundItem) return { ok: false, error: "Nie znaleziono wskazanego punktu checklisty." };
+      targetObj = foundItem;
+      baseNotebook = foundItem.notebook ? { ...foundItem.notebook } : buildDefaultNotebookForItem(foundItem, project);
+    }
+
+    const redactText = (val, maxLen) => String(redactDeep(String(val ?? "")).value || "").trim().slice(0, maxLen);
+    if (whatPl !== undefined) baseNotebook.whatPl = redactText(whatPl, 600);
+    if (whereFiles !== undefined) baseNotebook.whereFiles = normalizeStringList(whereFiles, 16, 160);
+    if (whereSymbols !== undefined) baseNotebook.whereSymbols = normalizeStringList(whereSymbols, 16, 120);
+    if (howItWorksPl !== undefined) baseNotebook.howItWorksPl = redactText(howItWorksPl, 800);
+    if (doNotRebuildPl !== undefined) baseNotebook.doNotRebuildPl = redactText(doNotRebuildPl, 600);
+    if (userNotesPl !== undefined) baseNotebook.userNotesPl = redactText(userNotesPl, 1200);
+    if (supervisorNotesPl !== undefined) baseNotebook.supervisorNotesPl = redactText(supervisorNotesPl, 800);
+    baseNotebook.updatedAt = nowIso;
+    baseNotebook.updatedBy = author;
+
+    targetObj.notebook = baseNotebook;
+    project.updatedAt = nowIso;
+    persist();
+
+    return {
+      ok: true,
+      projectId: project.id,
+      itemId: cleanItemId || null,
+      notebook: { ...baseNotebook },
+      snapshot: getProjectsSnapshot({}),
+    };
+  }
+
+  function getAlreadyBuiltRegistry() {
+    if (state.projects.some((p) => !p.notebook || !p.statusBadgeTier)) {
+      reconcileWithQueueAndRepo({ queueTasks: [] });
+    }
+    const items = [];
+    for (const p of state.projects) {
+      for (const it of p.checklist || []) {
+        if (it.status === "VERIFIED_DONE" || it.alreadyBuiltGuard) {
+          const nb = it.notebook || buildDefaultNotebookForItem(it, p);
+          items.push({
+            projectId: p.id,
+            projectTitle: p.title,
+            itemId: it.id,
+            titlePl: it.titlePl,
+            status: it.status,
+            progressPct: Number(it.progressPct || 0),
+            statusBadgeTier: it.statusBadgeTier || "BUILT_IN_CODE_GREEN",
+            statusBadgeLabelPl: it.statusBadgeLabelPl || "🟩 W KODZIE",
+            whereFiles: Array.isArray(nb.whereFiles) ? nb.whereFiles : [],
+            whereSymbols: Array.isArray(nb.whereSymbols) ? nb.whereSymbols : [],
+            howItWorksPl: nb.howItWorksPl || "",
+            doNotRebuildPl: nb.doNotRebuildPl || "",
+            userNotesPl: nb.userNotesPl || "",
+            lastCommitSha: nb.lastCommitSha || null,
+          });
+        }
+      }
+    }
+    return items;
+  }
+
+  function buildSupervisorKnowledgeBrief({ targetFiles = [], maxChars = 2400 } = {}) {
+    if (state.projects.some((p) => !p.notebook || !p.statusBadgeTier)) {
+      reconcileWithQueueAndRepo({ queueTasks: [] });
+    }
+    const normTargets = new Set(normalizeStringList(targetFiles, 12, 160));
+    const lines = [
+      "[WSPÓLNY NOTATNIK PROJEKTÓW — CO · GDZIE · JAK · ZAKAZ BUDOWANIA 2×]",
+      "ZASADA: Zanim utworzysz plik lub funkcję, sprawdź poniższy rejestr. NIE buduj drugi raz elementów oznaczonych jako ZBUDOWANE!",
+    ];
+
+    // Najpierw projekty powiązane z plikami docelowymi, potem pozostałe
+    const ordered = [...state.projects].sort((a, b) => {
+      const aHit = (a.notebook?.whereFiles || []).some((f) => normTargets.has(f)) ? 1 : 0;
+      const bHit = (b.notebook?.whereFiles || []).some((f) => normTargets.has(f)) ? 1 : 0;
+      return bHit - aHit;
+    });
+
+    for (const p of ordered) {
+      const nb = p.notebook || buildDefaultNotebookForProject(p);
+      lines.push(`\n• PROJEKT: ${p.title} (${p.overallProgressPct || 0}% · ${p.statusBadgeLabelPl || p.workingStatus})`);
+      if (nb.whereFiles?.length) lines.push(`  Gdzie: ${nb.whereFiles.slice(0, 5).join(", ")}`);
+      if (nb.whereSymbols?.length) lines.push(`  Symbole: ${nb.whereSymbols.slice(0, 5).join(", ")}`);
+      if (nb.doNotRebuildPl) lines.push(`  Nie buduj 2×: ${nb.doNotRebuildPl.slice(0, 220)}`);
+      if (nb.userNotesPl) lines.push(`  Notatka użytkownika: ${nb.userNotesPl.slice(0, 260)}`);
+      for (const it of p.checklist || []) {
+        if (it.notebook?.userNotesPl) {
+          lines.push(`  - [${it.titlePl}] Notatka: ${it.notebook.userNotesPl.slice(0, 180)}`);
+        }
+      }
+      if (lines.join("\n").length >= maxChars) break;
+    }
+
+    const joined = lines.join("\n");
+    return joined.length > maxChars ? `${joined.slice(0, maxChars - 3)}…` : joined;
+  }
+
+  function checkDuplicateWork({ title = "", prompt = "", targetFiles = [], isBugFix = false } = {}) {
+    const combinedText = `${String(title || "")} ${String(prompt || "")}`;
+    const looksLikeFixOrTest = isBugFix || /\b(?:napraw|popraw|błąd|blad|bug|fix|regres|test|asercj|usunię|usun|czyść|wyczysc|uprość|duplikat|zaktualizuj|rozszerz)\b/i.test(foldPlText(combinedText));
+    const looksLikeRebuildFromScratch = /\b(?:od zera|od nowa|nowy modul|stworz nowy|utworz nowy|zaimplementuj od|zbuduj nowy|drugi system|ponownie zbuduj)\b/i.test(foldPlText(combinedText));
+    if (looksLikeFixOrTest && !looksLikeRebuildFromScratch) {
+      return { isDuplicate: false, reasonPl: "", matchedProjectId: null, matchedItemId: null, matchedTitlePl: "", whereFiles: [], whereSymbols: [] };
+    }
+
+    const queryKw = extractKeywordsForDupCheck(title);
+    const normTargets = new Set(normalizeStringList(targetFiles, 10, 160));
+    const registry = getAlreadyBuiltRegistry();
+
+    for (const entry of registry) {
+      if (entry.status !== "VERIFIED_DONE") continue;
+      const entryKw = extractKeywordsForDupCheck(entry.titlePl);
+      let kwMatches = 0;
+      for (const k of queryKw) {
+        if (entryKw.has(k)) kwMatches += 1;
+      }
+      const symMatches = (entry.whereSymbols || []).filter((s) => s.length >= 6 && combinedText.includes(s));
+      const fileOverlap = (entry.whereFiles || []).filter((f) => normTargets.has(f));
+
+      const strongKeywordMatch = kwMatches >= 3 || (kwMatches >= 2 && queryKw.size > 0 && kwMatches / queryKw.size >= 0.65);
+      const symbolRebuildMatch = symMatches.length >= 1 && (looksLikeRebuildFromScratch || fileOverlap.length >= 1);
+
+      if (strongKeywordMatch || (symbolRebuildMatch && kwMatches >= 1)) {
+        return {
+          isDuplicate: true,
+          reasonPl: `Moduł „${entry.titlePl}” jest już ZBUDOWANY 100% (${entry.whereFiles.slice(0, 3).join(", ") || "repozytorium"}${entry.whereSymbols.length ? ` · symbole: ${entry.whereSymbols.slice(0, 3).join(", ")}` : ""}). NIE buduj go drugi raz!`,
+          matchedProjectId: entry.projectId,
+          matchedItemId: entry.itemId,
+          matchedTitlePl: entry.titlePl,
+          whereFiles: entry.whereFiles,
+          whereSymbols: entry.whereSymbols,
+        };
+      }
+    }
+
+    return { isDuplicate: false, reasonPl: "", matchedProjectId: null, matchedItemId: null, matchedTitlePl: "", whereFiles: [], whereSymbols: [] };
+  }
+
+  // Pierwsza rekoncyliacja, jeśli brakuje opisów, notatników lub statusów zielonych
+  if (state.projects.some((p) => !p.whatIsDonePl || !p.notebook || !p.statusBadgeTier)) {
     reconcileWithQueueAndRepo({ queueTasks: [] });
   }
 
@@ -1383,6 +1824,10 @@ export function createProjectsLedger({ repoRoot, memory = null } = {}) {
     getProjectsSnapshot,
     createProject,
     addChecklistItem,
+    updateNotebook,
+    getAlreadyBuiltRegistry,
+    buildSupervisorKnowledgeBrief,
+    checkDuplicateWork,
     runControllingAgentVerification,
   };
   PROJECTS_LEDGER_INSTANCES.set(cacheKey, api);

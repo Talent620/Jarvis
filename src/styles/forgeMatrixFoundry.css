@@ -2579,3 +2579,116 @@ dialog.smw-confirm-dialog {
   gap: 6px;
   margin-top: 2px;
 }
+
+/* === Forge 17.0: Wielopoziomowa paleta statusów zielonych + Wspólny Notatnik (Zero-Blur) === */
+.forge-panel .fmf-badge.is-green-verified,
+.fmf-badge.is-green-verified {
+  background: #065f46;
+  border: 1px solid #34d399;
+  color: #ecfdf5;
+}
+
+.forge-panel .fmf-badge.is-green-built,
+.fmf-badge.is-green-built {
+  background: #0b3d2c;
+  border: 1px solid #32d989;
+  color: #bbf7d0;
+}
+
+.forge-panel .fmf-badge.is-green-growing,
+.fmf-badge.is-green-growing {
+  background: #0d3b38;
+  border: 1px solid #2dd4bf;
+  color: #99f6e4;
+}
+
+.forge-panel .fmf-badge.is-green-shield,
+.fmf-badge.is-green-shield {
+  background: #113825;
+  border: 1px solid #86efac;
+  color: #dcfce7;
+}
+
+.forge-panel .fmf-badge.is-slate,
+.fmf-badge.is-slate {
+  background: #16211c;
+  border: 1px solid #334a3d;
+  color: #cbd5d1;
+}
+
+.fmf-status-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #25372d;
+}
+
+.fmf-notebook-box {
+  background: #08120e;
+  border: 1px solid rgba(50, 217, 137, 0.36);
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: grid;
+  gap: 8px;
+}
+
+.fmf-notebook-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.fmf-notebook-lines {
+  display: grid;
+  gap: 5px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #d7e4dc;
+  overflow-wrap: anywhere;
+}
+
+.fmf-notebook-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.fmf-notebook-shield {
+  background: #102a1d;
+  border: 1px solid rgba(134, 239, 172, 0.38);
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-size: 12px;
+  color: #bbf7d0;
+}
+
+.fmf-notebook-user-note {
+  background: #0c2128;
+  border: 1px solid rgba(56, 189, 248, 0.38);
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-size: 12px;
+  color: #bae6fd;
+}
+
+.fmf-notebook-edit-grid {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #25372d;
+}
+
+.fmf-notebook-item-panel {
+  margin-top: 6px;
+  padding: 8px 10px;
+  background: #0b1411;
+  border: 1px solid #25372d;
+  border-radius: 7px;
+  display: grid;
+  gap: 7px;
+}

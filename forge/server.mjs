@@ -713,6 +713,39 @@ export function createForgeServer({
         return;
       }
 
+      if (req.method === "POST" && pathname === "/api/projects/notebook") {
+        const body = await readJsonBody(req);
+        const out = nonstopQueue.projectsLedger.updateNotebook({
+          projectId: body.projectId,
+          itemId: body.itemId || null,
+          whatPl: body.whatPl,
+          whereFiles: body.whereFiles,
+          whereSymbols: body.whereSymbols,
+          howItWorksPl: body.howItWorksPl,
+          doNotRebuildPl: body.doNotRebuildPl,
+          userNotesPl: body.userNotesPl,
+          supervisorNotesPl: body.supervisorNotesPl,
+          updatedBy: body.updatedBy === "supervisor" ? "supervisor" : "user",
+        });
+        if (out.ok) {
+          out.snapshot = nonstopQueue.projectsLedger.getProjectsSnapshot({
+            queueStatus: nonstopQueue.getStatus(),
+            allTasks: nonstopQueue.getAllTasks(),
+          });
+        }
+        sendJson(req, res, out.ok ? 200 : 400, out);
+        return;
+      }
+
+      if (req.method === "GET" && pathname === "/api/projects/already-built") {
+        sendJson(req, res, 200, {
+          ok: true,
+          registry: nonstopQueue.projectsLedger.getAlreadyBuiltRegistry(),
+          briefText: nonstopQueue.projectsLedger.buildSupervisorKnowledgeBrief({ maxChars: 3200 }),
+        });
+        return;
+      }
+
       // --- SŁABE PUNKTY, ŁĄCZENIE FAKTÓW I POTOK POMYSŁÓW FORGE -> JARVIS ---
       if (req.method === "GET" && pathname === "/api/weak-points") {
         sendJson(req, res, 200, nonstopQueue.weakPointsEngine.getSnapshot());
@@ -779,8 +812,24 @@ export function createForgeServer({
           targetFiles: Array.isArray(body.targetFiles) ? body.targetFiles : [],
           verifyTestFile: body.verifyTestFile ? String(body.verifyTestFile) : "",
           priorityFront: body.priorityFront === true,
+          allowDuplicate: body.allowDuplicate === true,
         });
-        sendJson(req, res, resEnq.ok ? 201 : 400, resEnq);
+        sendJson(req, res, resEnq.ok ? 201 : (resEnq.duplicateBlocked ? 409 : 400), resEnq);
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/nonstop-queue/task-notebook") {
+        const body = await readJsonBody(req);
+        const out = nonstopQueue.updateTaskNotebook({
+          taskId: body.taskId,
+          whatPl: body.whatPl,
+          whereFiles: body.whereFiles,
+          howItWorksPl: body.howItWorksPl,
+          userNotesPl: body.userNotesPl,
+          supervisorNotesPl: body.supervisorNotesPl,
+          updatedBy: body.updatedBy === "supervisor" ? "supervisor" : "user",
+        });
+        sendJson(req, res, out.ok ? 200 : 400, out);
         return;
       }
 
