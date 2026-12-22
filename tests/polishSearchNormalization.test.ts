@@ -25,8 +25,49 @@ describe("Normalizacja języka polskiego i zapytań wyszukiwania FTS5", () => {
     expect(foldPolish("")).toBe("");
   });
 
+  it("składa wszystkie polskie znaki diakrytyczne (małe i wielkie)", () => {
+    // Pełny alfabet z ogonkami i kreskami
+    expect(foldPolish("ąćęłńóśźż")).toBe("acelnoszz");
+    expect(foldPolish("ĄĆĘŁŃÓŚŹŻ")).toBe("acelnoszz");
+    // Mieszane wielkość-małe w jednym słowie
+    expect(foldPolish("Zażółć gęślą jaźń")).toBe("zazolc gesla jazn");
+  });
+
+  it("zachowuje znaki niepolskie bez zmian", () => {
+    expect(foldPolish("Hello World")).toBe("hello world");
+    expect(foldPolish("123 @#$%")).toBe("123 @#$%");
+    expect(foldPolish("Ünïcödé")).toBe("ünïcödé");
+  });
+
+  it("obsługuje null/undefined i nietypowe typy wejściowe", () => {
+    expect(foldPolish(null as any)).toBe("");
+    expect(foldPolish(undefined as any)).toBe("");
+    expect(foldPolish(0 as any)).toBe("");
+    expect(foldPolish("   \t\n  ")).toBe("");
+  });
+
+  it("normalizuje wielokrotne spacje i białe znaki w tekście z polskimi znakami", () => {
+    expect(foldPolish("  Łódź\t\n  Kraków   Gdańsk  ")).toBe("lodz krakow gdansk");
+    expect(foldPolish("ą ć")).toBe("a c");
+  });
+
   it("oczyszcza znaki specjalne grożące błędem składni FTS5", () => {
     expect(sanitizeSearchPhrase('("test"* AND foo:bar)')).toBe("test AND foo bar");
     expect(sanitizeSearchPhrase("   ")).toBe("");
+  });
+
+  it("oczyszcza znaki specjalne zachowując polskie diakrytyki", () => {
+    expect(sanitizeSearchPhrase("Zażółć gęślą")).toBe("Zażółć gęślą");
+    expect(sanitizeSearchPhrase('Łódź: "Kraków"*')).toBe("Łódź Kraków");
+    expect(sanitizeSearchPhrase(null as any)).toBe("");
+    expect(sanitizeSearchPhrase("  \t  ")).toBe("");
+  });
+
+  it("łączy normalizację i czyszczenie w pełnym pipeline wyszukiwania", () => {
+    // Typowy scenariusz: użytkownik wpisuje zapytanie z polskimi znakami i symbolami FTS5
+    const raw = '  "Żółta" gęś*(Łódź)  ';
+    const cleaned = sanitizeSearchPhrase(raw);
+    const folded = foldPolish(cleaned);
+    expect(folded).toBe("zolta ges lodz");
   });
 });
