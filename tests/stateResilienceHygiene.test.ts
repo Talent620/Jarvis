@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { redactDeep, safeEqual } from "../forge/security.mjs";
-import { store, readResilientJson } from "../src/lib/store";
+import { store, readResilientJson, normalizeData } from "../src/lib/store";
+import type { AppData } from "../src/types";
 
 describe("Higiena stanu, odporny JSON i redakcja sekretów", () => {
   it("redaguje znane prefiksy tokenów oraz bezpiecznie porównuje ciągi w safeEqual", () => {
@@ -41,9 +42,37 @@ describe("Higiena stanu, odporny JSON i redakcja sekretów", () => {
     const resultNoBak = readResilientJson(key, fallback);
     expect(resultNoBak).toEqual(fallback);
 
+    // 5. Przypadek brzegowy: pusty plik JSON
+    localStorage.setItem(key, "");
+    const resultEmpty = readResilientJson(key, fallback);
+    expect(resultEmpty).toEqual(fallback);
+
     // Sprzątanie
     localStorage.removeItem(key);
     localStorage.removeItem(`${key}.corrupt`);
     localStorage.removeItem(`${key}.bak`);
+  });
+
+  it("normalizeData handles null and wrong types for collections and world", () => {
+    // Test dla null/złych typów w kolekcjach
+    const bad = { tasks: null, leads: undefined, notes: "zepsute", financeProjects: 5 } as unknown as AppData;
+    const d = normalizeData(bad);
+    expect(Array.isArray(d.tasks)).toBe(true);
+    expect(Array.isArray(d.leads)).toBe(true);
+    expect(Array.isArray(d.notes)).toBe(true);
+    expect(Array.isArray(d.financeProjects)).toBe(true);
+    // po normalizacji można bezpiecznie operować
+    expect(() => d.tasks.unshift({ id: "1", title: "x", done: false, createdAt: 0 } as never)).not.toThrow();
+
+    // Test naprawy uszkodzonego world (brak relations/entities)
+    const d1 = normalizeData({ world: { entities: [{ id: "a" }] } } as unknown as AppData);
+    expect(Array.isArray(d1.world!.relations)).toBe(true);
+    expect(Array.isArray(d1.world!.entities)).toBe(true);
+    const d2 = normalizeData({ world: null } as unknown as AppData);
+    expect(d2.world).toEqual({ entities: [], relations: [] });
+
+    // Test idempotentności - poprawnych danych nie psuje
+    const ok = normalizeData({ tasks: [{ id: "1" }], world: { entities: [], relations: [] } } as unknown as AppData);
+    expect(ok.tasks).toHaveLength(1);
   });
 });
