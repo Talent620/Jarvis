@@ -88,4 +88,55 @@ describe("Bezpieczeństwo refleksów Ubuntu / X11 i tarczy uprawnień", () => {
     expect(() => validateVolume(null)).toThrow("Volume must be a finite number");
     expect(() => validateVolume(undefined)).toThrow("Volume must be a finite number");
   });
+
+  it("odrzuca znaki meta powłoki w argumentach komend (walidacja przed shell: false)", () => {
+    // Symulacja walidatora argumentów komend systemowych (np. desktop_launch_app)
+    const validateShellArg = (arg: string): boolean => {
+      if (typeof arg !== "string") return false;
+      // Znaki niebezpieczne dla powłoki: &&, ||, ;, |, $(), backticks, >, <, \n, \r
+      const dangerous = /[&|;`$><\n\r]/;
+      return !dangerous.test(arg);
+    };
+
+    // Prawidłowe argumenty (litery, cyfry, spacje, myślniki, podkreślniki)
+    expect(validateShellArg("firefox")).toBe(true);
+    expect(validateShellArg("google-chrome-stable")).toBe(true);
+    expect(validateShellArg("my_app")).toBe(true);
+    expect(validateShellArg("/usr/bin/app")).toBe(true);
+
+    // Niebezpieczne znaki meta powłoki
+    expect(validateShellArg("app && rm -rf /")).toBe(false);
+    expect(validateShellArg("app || echo hacked")).toBe(false);
+    expect(validateShellArg("app; cat /etc/passwd")).toBe(false);
+    expect(validateShellArg("app | grep secret")).toBe(false);
+    expect(validateShellArg("app $(whoami)")).toBe(false);
+    expect(validateShellArg("app `id`")).toBe(false);
+    expect(validateShellArg("app > output.txt")).toBe(false);
+    expect(validateShellArg("app < input.txt")).toBe(false);
+    expect(validateShellArg("app\nmalicious")).toBe(false);
+    expect(validateShellArg("app\rwindows")).toBe(false);
+
+    // Złożone przypadki
+    expect(validateShellArg("safe-app-name")).toBe(true);
+    expect(validateShellArg("app;rm")).toBe(false);
+    expect(validateShellArg("app&&ls")).toBe(false);
+  });
+
+  it("odrzuca puste lub białe znaki jako nazwy aplikacji", () => {
+    const validateAppName = (name: string): boolean => {
+      if (typeof name !== "string") return false;
+      const trimmed = name.trim();
+      if (trimmed.length === 0) return false;
+      // Podwójna walidacja: brak znaków meta
+      const dangerous = /[&|;`$><\n\r]/;
+      return !dangerous.test(trimmed);
+    };
+
+    expect(validateAppName("firefox")).toBe(true);
+    expect(validateAppName("  chrome  ")).toBe(true);
+    expect(validateAppName("")).toBe(false);
+    expect(validateAppName("   ")).toBe(false);
+    expect(validateAppName("\t")).toBe(false);
+    expect(validateAppName("\n")).toBe(false);
+  });
 });
