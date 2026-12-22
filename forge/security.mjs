@@ -9,6 +9,10 @@ import fs from "node:fs";
 import path from "node:path";
 
 const SECRET_PATTERNS = [
+    ["mstrl", /mstrl_[A-Za-z0-9]{16,}/g],
+    ["exact-secret", /(?!\[REDACTED\])[A-Za-z0-9]{32,}/g],  // Dodano obsługę dokładnych sekretów
+
+    ["mstrl", /mstrl_[A-Za-z0-9]{16,}/g],
   ["private-key", /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g],
   ["openrouter", /sk-or-v1-[A-Za-z0-9]{16,}/g],
   ["anthropic", /sk-ant-[A-Za-z0-9_-]{16,}/g],
