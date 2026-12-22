@@ -307,10 +307,10 @@ export function parseLocalToolCommand(text: string): LocalToolCommand | null {
   }
 
   // 2) Czas i data offline
-  if (/^(?:ktora godzina|jaki jest czas|podaj godzine|godzina)$/.test(f)) {
+  if (/^(?:ktora godzina|jaki jest czas|podaj godzine|godzina|ktora jest|jaka jest godzina)$/.test(f)) {
     return { name: "ui_command", input: { type: "time" } };
   }
-  if (/^(?:jaka dzis data|jaka dzisiaj data|jaki dzis dzien|podaj date|dzisiejsza data)$/.test(f)) {
+  if (/^(?:jaka dzis data|jaka dzisiaj data|jaki dzis dzien|podaj date|dzisiejsza data|jaki mamy dzis dzien|jaki mamy dzisiaj dzien|jaka jest dzis data|jaka jest dzisiaj data)$/.test(f)) {
     return { name: "ui_command", input: { type: "date" } };
   }
 
