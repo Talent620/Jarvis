@@ -370,6 +370,7 @@ export function parseLocalToolCommand(text: string): LocalToolCommand | null {
   if (/^(?:pauza muzyki|zatrzymaj muzyke|wznow muzyke|pauza|odtwarzaj)$/.test(f)) return { name: "desktop_media", input: { action: "playpause" } };
   if (/^(?:nastepny utwor|nastepna piosenka)$/.test(f)) return { name: "desktop_media", input: { action: "next" } };
   if (/^(?:poprzedni utwor|poprzednia piosenka)$/.test(f)) return { name: "desktop_media", input: { action: "prev" } };
+  if (/^(?:cicho|przestan mowic|pauza)$/.test(f)) return { name: "desktop_media", input: { action: "stop" } };
 
   // 6) Kalkulator 0 ms
   const calcMatch = raw.match(/^\s*(?:(?:hej|ok|ej)\s+)?(?:jarvis[,:\s]+)?(?:policz|oblicz)\s+([\d+\-*/().,%\s^zZ]+)\s*[.?]?\s*$/i);
