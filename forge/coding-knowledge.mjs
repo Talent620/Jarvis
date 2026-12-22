@@ -48,6 +48,7 @@ export const SYSTEM_DIAGNOSTICS_PLAYBOOK = [
   "- Dysk: 'df -h' pokaże użycie partycji, 'du -sh *' zidentyfikuje największe katalogi.",
   "- Procesy: 'top' lub 'htop' permitlovi monitorować użycie CPU i pamięci przez procesy w czasie rzeczywistym.",
   "- RAM: 'free -m' wyświetli zużycie pamięci RAM i swap w megabajtach.",
+  "- Sieć: 'ip a' pokaże interfejsy sieciowe, 'ss -tulpn' wyświetli otwarte porty.",
 ].join("\n");
 
 /**

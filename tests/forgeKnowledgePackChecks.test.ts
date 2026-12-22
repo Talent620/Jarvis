@@ -27,4 +27,30 @@ describe("Inżynierska baza wiedzy offline (0 tokenów)", () => {
     expect(SYSTEM_DIAGNOSTICS_PLAYBOOK).toContain("free -m");
     expect(SYSTEM_DIAGNOSTICS_PLAYBOOK).toContain("top");
   });
+
+  it("zawiera podział na domeny wiedzy (architekt, developer, debugger, reviewer, cli)", () => {
+    // Sprawdź, że każda domena ma swój unikalny playbook
+    expect(ARCHITECT_SWE_PLAYBOOK).toContain("Playbook SWE-bench (Architektura)");
+    expect(DEVELOPER_SWE_PLAYBOOK).toContain("Playbook SWE-bench (Inżynieria Kodu)");
+    expect(SYSTEM_DIAGNOSTICS_PLAYBOOK).toContain("Szybka diagnostyka systemowa");
+
+    // Sprawdź, że getSwePlaybookForRole zwraca odpowiednie bloki dla każdej domeny
+    const architectBlock = getSwePlaybookForRole("architect");
+    const developerBlock = getSwePlaybookForRole("developer");
+    const debuggerBlock = getSwePlaybookForRole("debugger");
+    const reviewerBlock = getSwePlaybookForRole("reviewer");
+    const cliBlock = getSwePlaybookForRole("cli");
+
+    expect(architectBlock).toContain("Playbook SWE-bench (Architektura)");
+    expect(developerBlock).toContain("Playbook SWE-bench (Inżynieria Kodu)");
+    expect(debuggerBlock).toContain("Reguła Anty-Pętli SWE (Debugger)");
+    expect(reviewerBlock).toContain("Playbook SWE-Review (Bramka Krytyka)");
+    expect(cliBlock).toContain("[PLAYBOOK AUTONOMICZNEJ INŻYNIERII SWE 2026]");
+
+    // Sprawdź, że bloki są różne (nie są to duplikaty)
+    expect(architectBlock).not.toEqual(developerBlock);
+    expect(developerBlock).not.toEqual(debuggerBlock);
+    expect(debuggerBlock).not.toEqual(reviewerBlock);
+    expect(reviewerBlock).not.toEqual(cliBlock);
+  });
 });
