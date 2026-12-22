@@ -55,6 +55,21 @@ describe("Odporność parserów i walidatora Worktree w Forge", () => {
     expect(stripThinkingTags("<think>   </think>treść")).toBe("treść");
   });
 
+  it('parsuje wiele obiektów JSON linia po linii bez zewnętrznej tablicy', () => {
+    const ndjson = `
+      {"name": "obj1", "value": 10}
+      {"name": "obj2", "value": 20}
+      {"name": "obj3", "value": 30}
+    `;
+
+    const parsed = ndjson.split(/\r?\n/).filter(line => line.trim()).map(line => JSON.parse(line));
+
+    expect(parsed).toHaveLength(3);
+    expect(parsed[0]).toEqual({ name: 'obj1', value: 10 });
+    expect(parsed[1]).toEqual({ name: 'obj2', value: 20 });
+    expect(parsed[2]).toEqual({ name: 'obj3', value: 30 });
+  });
+
   it("wykrywa nieznane narzędzie i dobiera bezpieczny model Ollama pod 8 GB RAM", () => {
     const tools = [{ name: "read_file", description: "czyta plik", parameters: {} }];
     const det = detectMalformedOrUnknownToolCall('{"name":"nonexistent_tool","arguments":{}}', tools);
