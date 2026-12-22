@@ -744,6 +744,7 @@ export function createNonstopAutonomousQueue({
               try { cleanupWorktree(worktree); } catch { /* ignore */ }
               worktree = null;
             }
+            running = false;
             enterQuotaWait(task, execRes?.error || "Wyczerpano darmowe limity API podczas pracy.");
             return { ok: true, started: true, pausedForQuota: true, status: getStatus() };
           }
@@ -825,6 +826,7 @@ export function createNonstopAutonomousQueue({
 
       nextAllowedRunAt = Date.now() + Math.max(5, Number(state.config.pauseBetweenTasksSec || 45)) * 1000;
       state.queueState = state.config.enabled ? "IDLE" : "PAUSED_BY_USER";
+      running = false;
       persist();
       return { ok: true, started: true, taskStatus: task.status, status: getStatus() };
     } catch (err) {
@@ -833,6 +835,7 @@ export function createNonstopAutonomousQueue({
         worktree = null;
       }
       if (isQuotaOrNoProviderError(err)) {
+        running = false;
         enterQuotaWait(task, err instanceof Error ? err.message : String(err));
         return { ok: true, started: true, pausedForQuota: true, status: getStatus() };
       }
@@ -844,6 +847,7 @@ export function createNonstopAutonomousQueue({
       state.queueState = state.config.enabled ? "IDLE" : "PAUSED_BY_USER";
       state.lastSummary = `Bezpiecznie pominięto "${task.title}": ${task.lastError.slice(0, 120)}`;
       nextAllowedRunAt = Date.now() + 30_000;
+      running = false;
       persist();
       return { ok: false, started: true, error: task.lastError, status: getStatus() };
     } finally {

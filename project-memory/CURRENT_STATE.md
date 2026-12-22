@@ -1,21 +1,21 @@
-<!-- GENERATED: scripts/sync-project-state.mjs · sha256:480043ed85b276c86f1bebfc53db876b77a502675a93bd5576bbcb44f5f0fa23 · DO NOT EDIT -->
+<!-- GENERATED: scripts/sync-project-state.mjs · sha256:f12196da442616de7f62eba76c5ba40fdb4fbc95fd0ff9b25b3d289298fd2cbc · DO NOT EDIT -->
 # JARVIS — CURRENT STATE (generowany)
 
-> Wygenerowano 2026-12-22T02:01:14.897Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
+> Wygenerowano 2026-12-22T02:11:13.395Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
 > Statusy: PASS tylko z rzeczywistego uruchomienia dla bieżącego commita i drzewa; brak danych = UNKNOWN.
 
 ## Repozytorium
-- Commit `e9ce2e6` na `feat/jarvis-sovereign-nexus-v5` · zmiany w drzewie (poza project-memory): TAK
+- Commit `b9cc94b` na `feat/jarvis-sovereign-nexus-v5` · zmiany w drzewie (poza project-memory): TAK
 - Zdalne: origin → github.com (https) · upstream: NONE
 - Projekt: jarvis-ai-assistant@6.3.3 · manifest JARVIS 6.3.3 (30 modułów, 267 narzędzi)
 
 ## Weryfikacja (rzeczywiste uruchomienia)
 | Check | Status | Commit | Kod | Kiedy | Szczegóły |
 |---|---|---|---|---|---|
-| secret-scan | **STALE** | 4c0d75e | 0 | 2026-12-20T10:06:43.406Z | raport z commita 4c0d75e, HEAD to e9ce2e6 — kod się różni · Skan sekretów: czysto. |
-| lint | **STALE** | d9ef13c | 1 | 2026-12-20T10:55:10.837Z | raport z commita d9ef13c, HEAD to e9ce2e6 — kod się różni · ✖ 4 problems (1 error, 3 warnings) |
-| test | **STALE** | d9ef13c | 1 | 2026-12-20T11:00:37.456Z | raport z commita d9ef13c, HEAD to e9ce2e6 — kod się różni · Test Files  1 failed \| 498 passed (499) · Tests  1 failed \| 4594 passed (4595) |
-| build | **STALE** | d9ef13c | 1 | 2026-12-20T11:01:43.193Z | raport z commita d9ef13c, HEAD to e9ce2e6 — kod się różni |
+| secret-scan | **STALE** | 4c0d75e | 0 | 2026-12-20T10:06:43.406Z | raport z commita 4c0d75e, HEAD to b9cc94b — kod się różni · Skan sekretów: czysto. |
+| lint | **STALE** | d9ef13c | 1 | 2026-12-20T10:55:10.837Z | raport z commita d9ef13c, HEAD to b9cc94b — kod się różni · ✖ 4 problems (1 error, 3 warnings) |
+| test | **STALE** | d9ef13c | 1 | 2026-12-20T11:00:37.456Z | raport z commita d9ef13c, HEAD to b9cc94b — kod się różni · Test Files  1 failed \| 498 passed (499) · Tests  1 failed \| 4594 passed (4595) |
+| build | **STALE** | d9ef13c | 1 | 2026-12-20T11:01:43.193Z | raport z commita d9ef13c, HEAD to b9cc94b — kod się różni |
 | apk | **STALE** | eddd44b | — | 2026-12-11T01:15:59.721Z | sprawdzenie starsze niż 7 dni · v6.3.3-deb-startup-fix · jarvis-apex-v4.apk |
 
 ## Główne moduły (pliki śledzone)
@@ -25,11 +25,11 @@
 `android-v2.yml` (workflow_dispatch/push) · `android.yml` (push/workflow_dispatch) · `deploy-modal.yml` (workflow_dispatch) · `ios.yml` (workflow_dispatch/push) · `ollama-exe.yml` (workflow_dispatch/push) · `release.yml` (workflow_dispatch/push) · `sd-exe.yml` (workflow_dispatch/push) · `test.yml` (push/pull_request/workflow_dispatch) · `ubuntu.yml` (workflow_dispatch/pull_request/push) · `windows.yml` (workflow_dispatch/push)
 
 ## Ostatnie commity
+- `b9cc94b` feat(forge): Forge 10.5 — SiliconFlow/Nemotron 550B, własne modele Ollama, nowe narzędzia ACI, fullAutonomy i 
 - `e9ce2e6` fix(forge): napraw budżet iteracji kolejki 24/7 i benchmark Modal-First
 - `efdff42` feat(electron): automatyczny cichy start lokalnego demona Forge :3220 po starcie aplikacji
 - `d902752` feat(forge): samonaprawiająca się pula free, kolejka 120 zadań 24/7 i wyłącznik 1-klik
 - `2ad76fe` feat(defaults): ustaw najlepszy polski głos MarekNeural/Piper i tryb 0 zł jako domyślne
-- `5ed0a50` fix(routing): odłącz pustą Ollamę (0 modeli) i podnieś connectTimeoutMs chmury do 12s
 
 ## Otwarte sprawy z istniejącej dokumentacji (21)
 - K4. Dodać bootstrap Ubuntu — `docs/JARVIS_REPAIR_PLAN.md:43`

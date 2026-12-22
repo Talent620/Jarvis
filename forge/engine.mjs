@@ -1292,11 +1292,15 @@ export async function executeForgeRun({
             actionLabel: actionText,
           });
 
+          const toolText = formatToolResultForModel(tc.name, toolRes, { compact: onlyLocalOllamaReady });
+          const finalStepHint = (stepBudgetForCycle === 1 && state.modifiedFiles.length > 0 && tc.name !== "finish_task")
+            ? "\n[UWAGA: pozostał ostatni krok cyklu — jeśli poprawka jest gotowa, wywołaj teraz finish_task(summary).]"
+            : "";
           workingMessages.push({
             role: "tool",
             toolCallId: tc.id,
             toolName: tc.name,
-            content: formatToolResultForModel(tc.name, toolRes, { compact: onlyLocalOllamaReady }),
+            content: toolText + finalStepHint,
           });
 
           // Detektor zapętlenia wewnątrz tury (no-op / powtarzający się błąd testów / wielokrotne chybione edit_file)
@@ -1400,7 +1404,7 @@ export async function executeForgeRun({
             : "Zadanie programistyczne wymaga zmian w kodzie, lecz agent nie zmodyfikował ani nie utworzył żadnego pliku.",
           errorFiles: [],
         };
-      } else if (!devFinished && !isReadOnlyGoal && !inLoopStuckReason) {
+      } else if (!devFinished && !isReadOnlyGoal && !inLoopStuckReason && state.verifyCommands.length === 0) {
         allPassed = false;
         firstFailure = {
           command: "completeness-gate",

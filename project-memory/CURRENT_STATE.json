@@ -1,31 +1,20 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-22T02:01:14.897Z",
+  "generatedAt": "2026-12-22T02:11:13.395Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "e9ce2e61c052174f98c73582f78c1fc6cc8bc0fd",
-    "shortCommit": "e9ce2e6",
+    "commit": "b9cc94b5c321912bc41deb449fb56ad01c88d9f0",
+    "shortCommit": "b9cc94b",
     "branch": "feat/jarvis-sovereign-nexus-v5",
     "dirty": true,
     "changes": [
       "M android/app/capacitor.build.gradle",
       " M android/capacitor.settings.gradle",
-      " M forge/cli-harnesses.mjs",
       " M forge/engine.mjs",
-      " M forge/model-catalog-router.mjs",
-      " M forge/nonstop-autonomous-queue.mjs",
-      " M forge/providers.mjs",
-      " M forge/server.mjs",
-      " M forge/workspace.mjs",
-      " M src/components/ForgeWorkspace.tsx",
-      " M src/components/forge/ForgeProvidersView.tsx",
-      " M src/lib/forgeClient.ts",
-      " M src/styles/forgeMatrixFoundry.css",
-      " M tests/forgeNonstopQueueAndSelfHeal.test.ts",
-      " M tests/jarvisForgeModelRouterVoiceAndKnowledge.test.ts"
+      " M forge/nonstop-autonomous-queue.mjs"
     ],
-    "worktreeFingerprint": "8443ff0020dd1389ec8e35085b459826cbebfc05067943a46717395f391345cd"
+    "worktreeFingerprint": "ef0cae10ba05ff1ea32a1b31658a33ba6206aa84527ab578779bc19f632b2dfa"
   },
   "repository": {
     "status": "OK",
@@ -635,6 +624,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "b9cc94b",
+      "date": "2026-12-22T03:01:15+01:00",
+      "subject": "feat(forge): Forge 10.5 — SiliconFlow/Nemotron 550B, własne modele Ollama, nowe narzędzia ACI, fullAutonomy i audyt Carbon High"
+    },
+    {
       "hash": "e9ce2e6",
       "date": "2026-12-22T02:53:11+01:00",
       "subject": "fix(forge): napraw budżet iteracji kolejki 24/7 i benchmark Modal-First"
@@ -678,11 +672,6 @@
       "hash": "c89dd56",
       "date": "2026-12-21T23:45:11+01:00",
       "subject": "fix(live-18+): wymuś routing na aktywny Colab GPU i zablokuj cichy fallback na 503"
-    },
-    {
-      "hash": "77713d6",
-      "date": "2026-12-21T23:22:06+01:00",
-      "subject": "fix(colab): wyłącz HF Xet CAS (429) we wszystkich ścieżkach startu i zsynchronizuj asercję Live Intelligence"
     }
   ],
   "checks": {
@@ -696,7 +685,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita 4c0d75e, HEAD to e9ce2e6 — kod się różni",
+      "reason": "raport z commita 4c0d75e, HEAD to b9cc94b — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -709,7 +698,7 @@
         "problems": "✖ 4 problems (1 error, 3 warnings)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to e9ce2e6 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to b9cc94b — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -723,7 +712,7 @@
         "tests": "Tests  1 failed | 4594 passed (4595)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to e9ce2e6 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to b9cc94b — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -736,7 +725,7 @@
         "built": null
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to e9ce2e6 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to b9cc94b — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -1092,5 +1081,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "b6cf11f008591664c4c1c2aa1246a59e0f56faa06edad6b5feafabaf3e204922"
+  "integrity": "8a76d9949339e529859eaf57e7dd39674df24991f0e0f0cdd0bceb107c21b124"
 }
