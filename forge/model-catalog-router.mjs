@@ -271,7 +271,14 @@ function foldPl(raw) {
 /**
  * Deterministyczny klasyfikator intencji zadania programistycznego.
  */
-export function classifyCodingIntent(goal) {
+export function classifyCodingIntent(goal, preferIndependentReview = false) {
+  if (preferIndependentReview) {
+    const reviewModels = FORGE_MODEL_CATALOG.filter(model => model.supportsIndependentReview);
+    if (reviewModels.length > 0) {
+      return reviewModels[0].id;
+    }
+  }
+
   const f = foldPl(goal);
   if (!f.trim()) {
     return { id: "feature_build", labelPl: "Budowa funkcji i testów" };
