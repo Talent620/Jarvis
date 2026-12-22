@@ -1134,6 +1134,8 @@ export async function executeForgeRun({
       let finishWithoutEditNudges = 0;
       let consecutiveNoOps = 0;
       let consecutiveFailedEdits = 0;
+      let consecutiveReadCalls = 0;
+      let readLoopNudged = false;
       let lastInLoopTestSig = null;
       let repeatedTestFailCount = 0;
       let consecutiveFailedTestRuns = 0;
@@ -1354,6 +1356,19 @@ export async function executeForgeRun({
             }
           }
 
+          if (tc.name === "read_file" || tc.name === "batch_read_files" || tc.name === "search_code" || tc.name === "list_files") {
+            consecutiveReadCalls += 1;
+            if (!isReadOnlyGoal && state.modifiedFiles.length === 0 && consecutiveReadCalls === 5 && !readLoopNudged) {
+              readLoopNudged = true;
+              workingMessages.push({
+                role: "user",
+                content: "[STOP-READ-LOOP] Wykonałeś już 5 kolejnych odczytów bez żadnej edycji pliku! Przestań czytać cały plik po kawałku — użyj search_code(query) dla konkretnego symbolu i w NASTĘPNYM kroku wprowadź minimalną, realną zmianę przez edit_file.",
+              });
+            }
+          } else if (tc.name === "edit_file" || tc.name === "write_file" || tc.name === "run_command") {
+            consecutiveReadCalls = 0;
+          }
+
           if (tc.name === "finish_task" && toolRes.finishedRequested) {
             if (!isReadOnlyGoal && state.modifiedFiles.length === 0 && finishWithoutEditNudges < 1 && stepBudgetForCycle > 0) {
               finishWithoutEditNudges += 1;
@@ -1372,15 +1387,18 @@ export async function executeForgeRun({
             break;
           }
 
+          const readLoopStuck = !isReadOnlyGoal && state.modifiedFiles.length === 0 && consecutiveReadCalls >= 8;
           const repeatFailThreshold = state.modifiedFiles.length === 0 ? 3 : 2;
-          if (consecutiveNoOps >= 2 || consecutiveFailedEdits >= 3 || repeatedTestFailCount >= repeatFailThreshold || consecutiveFailedTestRuns >= 3) {
-            inLoopStuckReason = consecutiveNoOps >= 2
-              ? "powtarzające się puste edycje (no-op)"
-              : repeatedTestFailCount >= repeatFailThreshold
-                ? `powtarzający się ten sam błąd testów (${lastInLoopTestSig || "test-fail"})`
-                : consecutiveFailedTestRuns >= 3
-                  ? "3 kolejne nieudane uruchomienia testów bez naprawy"
-                  : "wielokrotne nieudane edit_file bez postępu";
+          if (readLoopStuck || consecutiveNoOps >= 2 || consecutiveFailedEdits >= 3 || repeatedTestFailCount >= repeatFailThreshold || consecutiveFailedTestRuns >= 3) {
+            inLoopStuckReason = readLoopStuck
+              ? "pętla wielokrotnych read_file bez edycji (read-loop)"
+              : consecutiveNoOps >= 2
+                ? "powtarzające się puste edycje (no-op)"
+                : repeatedTestFailCount >= repeatFailThreshold
+                  ? `powtarzający się ten sam błąd testów (${lastInLoopTestSig || "test-fail"})`
+                  : consecutiveFailedTestRuns >= 3
+                    ? "3 kolejne nieudane uruchomienia testów bez naprawy"
+                    : "wielokrotne nieudane edit_file bez postępu";
             emit("strategy_note", {
               ok: false,
               actionLabel: `Detektor pętli (${inLoopStuckReason}) — przerywam turę Developera i przechodzę do Strategy Pivot / rotacji modelu`,
