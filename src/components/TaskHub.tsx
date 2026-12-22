@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { store, uid } from "../lib/store";
 import { useStore } from "../hooks/useStore";
 import { parseQuickTask, nextRepeat } from "../lib/taskParser";
@@ -7,12 +7,20 @@ import { useEscape } from "../hooks/useEscape";
 import { useModalFocusTrap } from "./Modal";
 import { setDirty, usePersistentState } from "../lib/workspaceState";
 import WorkspaceLayout from "./workspace/WorkspaceLayout";
+import ForgeWeakPointsTabs from "./forge/ForgeWeakPointsTabs";
+import {
+  analyzeForgeWeakPointsNow,
+  fetchForgeWeakPoints,
+  proposeForgeEvolutionIdea,
+  updateForgeWeakPointsConfig,
+  type ForgeWeakPointsSnapshot,
+} from "../lib/forgeClient";
 import type { Task } from "../types";
 
 // Centrum Zadań w stylu Nozbe (GTD) w pełnowymiarowym WorkspaceLayout (3 panele).
 // Semantyczne <button type="button"> dla każdego klikalnego elementu (interactiveSemantics).
 
-type View = "priority" | "today" | "inbox" | "projects" | "done";
+type View = "priority" | "today" | "inbox" | "projects" | "done" | "weakPoints";
 
 const todayISO = () => new Date().toISOString().slice(0, 10);
 
@@ -28,7 +36,19 @@ export default function TaskHub({ onClose }: { onClose: () => void }) {
   const [input, setInput] = usePersistentState<string>("tasks", "draftInput", "");
   const [selectedTaskId, setSelectedTaskId] = usePersistentState<string>("tasks", "selectedTaskId", "");
   const [query, setQuery] = usePersistentState<string>("tasks", "query", "");
+  const [wpSnapshot, setWpSnapshot] = useState<ForgeWeakPointsSnapshot | null>(null);
+  const [wpBusy, setWpBusy] = useState(false);
   const today = todayISO();
+
+  useEffect(() => {
+    if (view !== "weakPoints") return;
+    let cancelled = false;
+    setWpBusy(true);
+    void fetchForgeWeakPoints()
+      .then((snap) => { if (!cancelled && snap && snap.ok) setWpSnapshot(snap); })
+      .finally(() => { if (!cancelled) setWpBusy(false); });
+    return () => { cancelled = true; };
+  }, [view]);
 
   useEffect(() => {
     setDirty("tasks", Boolean(input.trim()));
@@ -125,6 +145,7 @@ export default function TaskHub({ onClose }: { onClose: () => void }) {
     { id: "inbox", label: "📥 Skrzynka", n: counts.inbox },
     { id: "projects", label: "📁 Projekty" },
     { id: "done", label: "✓ Zrobione", n: counts.done },
+    { id: "weakPoints", label: "🔍 Słabe punkty AI", n: wpSnapshot?.summary?.openErrors },
   ];
 
   const leftPane = (
@@ -283,6 +304,45 @@ export default function TaskHub({ onClose }: { onClose: () => void }) {
               />
             }
           >
+            {view === "weakPoints" ? (
+              <ForgeWeakPointsTabs
+                connected={Boolean(wpSnapshot?.ok)}
+                snapshot={wpSnapshot}
+                busy={wpBusy}
+                onRefresh={() => {
+                  setWpBusy(true);
+                  void fetchForgeWeakPoints()
+                    .then((s) => { if (s && s.ok) setWpSnapshot(s); })
+                    .finally(() => setWpBusy(false));
+                }}
+                onAnalyzeNow={() => {
+                  setWpBusy(true);
+                  void analyzeForgeWeakPointsNow()
+                    .then((r) => { if (r.ok && r.snapshot) setWpSnapshot(r.snapshot); })
+                    .finally(() => setWpBusy(false));
+                }}
+                onToggleAutoEnqueue={(en) => {
+                  setWpBusy(true);
+                  void updateForgeWeakPointsConfig({ autoEnqueueVerified: en })
+                    .then((s) => { if (s && s.ok) setWpSnapshot(s); })
+                    .finally(() => setWpBusy(false));
+                }}
+                onProposeIdea={async (payload) => {
+                  setWpBusy(true);
+                  try {
+                    const r = await proposeForgeEvolutionIdea(payload);
+                    if (r.ok && r.snapshot) {
+                      setWpSnapshot(r.snapshot);
+                      return true;
+                    }
+                    return false;
+                  } finally {
+                    setWpBusy(false);
+                  }
+                }}
+              />
+            ) : (
+            <>
             <div className="field" style={{ display: "flex", gap: 8, marginBottom: 6 }}>
               <input
                 value={input}
@@ -351,6 +411,8 @@ export default function TaskHub({ onClose }: { onClose: () => void }) {
                   );
                 })}
               </div>
+            )}
+            </>
             )}
           </WorkspaceLayout>
         </div>

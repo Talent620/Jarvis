@@ -36,6 +36,7 @@ import {
   validateArchitecturalHarmony,
 } from "./architecture-harmony.mjs";
 import { createProjectsLedger } from "./projects-ledger.mjs";
+import { createWeakPointsEvolutionEngine } from "./weak-points-evolution.mjs";
 
 const STATE_REL_PATH = path.join(".jarvis-forge", "nonstop-queue.json");
 const CATALOG_SCHEMA_VERSION = "2.3.0";
@@ -764,6 +765,7 @@ export function createNonstopAutonomousQueue({
   let activeWorktreePath = null;
   const jarvisSyncer = createLiveJarvisBundleSyncer({ repoRoot: root });
   const projectsLedger = createProjectsLedger({ repoRoot: root, memory });
+  const weakPointsEngine = createWeakPointsEvolutionEngine({ repoRoot: root, memory });
 
   const recordHealActions = (actions = []) => {
     if (!Array.isArray(actions) || actions.length === 0) return;
@@ -813,6 +815,21 @@ export function createNonstopAutonomousQueue({
       }
       if (resetStaleRunning > 0) {
         recordHealActions([`Przywrócono ${resetStaleRunning} przyciętych zadań RUNNING do kolejki PENDING.`]);
+      }
+      // Auto-odblokowanie zadań READY_TO_APPLY wstrzymanych wcześniej przez chwilową edycję ręczną w drzewie
+      let healedReady = 0;
+      for (const t of state.tasks) {
+        if (t.status === "READY_TO_APPLY" && /niezatwierdzone zmiany w głównym drzewie roboczym/i.test(String(t.lastError || ""))) {
+          t.status = "PENDING";
+          t.attempts = 0;
+          t.lastError = null;
+          t.updatedAt = new Date().toISOString();
+          healedReady += 1;
+        }
+      }
+      if (healedReady > 0) {
+        resetStaleRunning += healedReady;
+        recordHealActions([`Odblokowano ${healedReady} przyciętych zadań READY_TO_APPLY (ponowienie w czystym drzewie Git).`]);
       }
     }
     nextAllowedRunAt = 0;
@@ -910,6 +927,7 @@ export function createNonstopAutonomousQueue({
       state.completedSinceSupervisor = 0;
       state.consecutiveSkipped = 0;
       try { projectsLedger.reconcileWithQueueAndRepo({ queueTasks: state.tasks }); } catch { /* ignore */ }
+      try { weakPointsEngine.ingestSupervisorReport(report); } catch { /* ignore */ }
       persist();
       return { ok: true, report, status: getStatus() };
     } catch (e) {
@@ -965,6 +983,7 @@ export function createNonstopAutonomousQueue({
       selfHealStats: state.selfHealStats || { totalHeals: 0, lastHealAt: null, recentHeals: [] },
       liveJarvisSync: jarvisSyncer.getSyncStatus(),
       projectsSummary: projectsLedger.getSummary({ queueTasks: [] }),
+      weakPointsSummary: weakPointsEngine.getSummary(),
       lastSummary: state.lastSummary,
       quotaStatus,
       upcomingTasks,
@@ -1225,11 +1244,14 @@ export function createNonstopAutonomousQueue({
       const maxRepairs = Math.max(0, Math.min(3, Number(state.config.maxRepairAttempts ?? 1)));
       let passed = false;
       let lastVerifyOutput = "";
+      let firstFailureOutput = "";
+      let repairWasUsed = false;
       let changedFiles = [];
       let sawRateLimit = false;
 
       for (let repairAttempt = 0; repairAttempt <= maxRepairs; repairAttempt += 1) {
         const usePivotModel = repairAttempt > 0;
+        if (usePivotModel) repairWasUsed = true;
         updateLiveActivity({
           phase: usePivotModel ? "debugging" : "executing",
           stepLabelPl: usePivotModel
@@ -1293,6 +1315,7 @@ export function createNonstopAutonomousQueue({
             return { ok: true, started: true, pausedForQuota: true, status: getStatus() };
           }
           lastVerifyOutput = String(execRes?.error || "Wykonawca nie ukończył kroku.").slice(0, 1200);
+          if (!firstFailureOutput) firstFailureOutput = lastVerifyOutput;
           if (/Watchdog timeout/i.test(lastVerifyOutput)) {
             recordHealActions([`Circuit Breaker przerwał zawieszone wywołanie w zadaniu ${task.id}.`]);
           }
@@ -1334,6 +1357,7 @@ export function createNonstopAutonomousQueue({
         }
 
         lastVerifyOutput = String(verifyRes?.output || "Weryfikacja nie przeszła.").slice(0, 1500);
+        if (!firstFailureOutput) firstFailureOutput = lastVerifyOutput;
         if (repairAttempt < maxRepairs) {
           const diag = diagnoseFailureForRetry({
             task,
@@ -1432,6 +1456,24 @@ export function createNonstopAutonomousQueue({
       liveActivity = null;
       running = false;
       try { projectsLedger.reconcileWithQueueAndRepo({ queueTasks: state.tasks }); } catch { /* ignore */ }
+      try {
+        if (task.status === "COMPLETED") {
+          weakPointsEngine.ingestTaskSuccess({
+            task,
+            commitSha: task.lastCommitSha || null,
+            repairUsed: repairWasUsed,
+            previousError: firstFailureOutput,
+          });
+        } else if (task.status === "SKIPPED_SAFE") {
+          weakPointsEngine.ingestTaskFailure({
+            task,
+            stage: "verify",
+            errorOutput: task.lastError || lastVerifyOutput,
+            enqueueTaskFn: enqueueCustomTask,
+            existingTasks: state.tasks,
+          });
+        }
+      } catch { /* ignore */ }
       persist();
       if (shouldAutoObserve && !process.env.VITEST) {
         void runSupervisorObserve();
@@ -1498,6 +1540,7 @@ export function createNonstopAutonomousQueue({
     startScheduler,
     shutdown,
     projectsLedger,
+    weakPointsEngine,
     getAllTasks: () => state.tasks.slice(),
   };
 }

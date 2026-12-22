@@ -2511,3 +2511,71 @@ dialog.smw-confirm-dialog {
   color: #edf4ef;
   line-height: 1.45;
 }
+
+/* === Zakładki „Słabe punkty”, Łączenie Faktów i Pomysły (Zero-Blur) === */
+.fmf-wp-wrap {
+  display: grid;
+  gap: 12px;
+}
+
+.fmf-wp-pipeline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.fmf-wp-tablist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.fmf-wp-list {
+  display: grid;
+  gap: 10px;
+}
+
+.fmf-wp-card {
+  border-radius: 8px;
+  padding: 11px 13px;
+  background: #08120e;
+  border: 1px solid #25372d;
+  display: grid;
+  gap: 5px;
+}
+
+.fmf-wp-card.is-solution {
+  border-color: rgba(50, 217, 137, 0.42);
+}
+
+.fmf-wp-card.is-fact {
+  border-color: rgba(56, 189, 248, 0.38);
+}
+
+.fmf-wp-card.is-rejected {
+  border-color: rgba(248, 113, 113, 0.52);
+}
+
+.fmf-wp-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.fmf-wp-detail {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #d7e4dc;
+  overflow-wrap: anywhere;
+}
+
+.fmf-wp-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}

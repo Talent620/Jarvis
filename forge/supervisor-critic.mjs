@@ -15,6 +15,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { redactDeep, sanitizeChildEnv } from "./security.mjs";
 import { scanLateralSystemObservations } from "./architecture-harmony.mjs";
+import { verifyEvolutionIdea } from "./weak-points-evolution.mjs";
 
 const PROTECTED_RE = /(?:^|\/)(?:\.env($|\.)|android\/app\/capacitor\.build\.gradle$|android\/capacitor\.settings\.gradle$|package-lock\.json$|electron-builder\.json$)|\.(?:jvs|jvault|keystore|jks|sqlite|db|apk)$/i;
 
@@ -302,17 +303,26 @@ export async function runSupervisorReviewCycle({
     if (!verifyTestFile || !isSafeRepoRel(root, verifyTestFile) || !fs.existsSync(path.join(root, verifyTestFile))) continue;
     if (targetFiles.length === 0) targetFiles.push(verifyTestFile);
 
+    // 5-Punktowa Bramka Weryfikacji Pomysłów — blokuje zbyt szerokie refaktoryzacje całych plików!
+    const ideaGate = verifyEvolutionIdea({
+      repoRoot: root,
+      candidate: { titlePl: title, rationalePl: prompt, prompt, targetFiles, verifyTestFile },
+      existingTasks: [...recentTasks],
+    });
+    if (!ideaGate.verifiedGood) continue;
+
+    const stagePrefix = ideaGate.rolloutStage === "STAGE_1_FORGE" ? "[ETAP 1: FORGE]" : "[ETAP 2: JARVIS]";
     const enq = enqueueTaskFn({
-      title: `[Nadzorca] ${title}`,
+      title: `[Nadzorca] ${stagePrefix} ${title}`.slice(0, 125),
       prompt:
-        `[ZADANIE WYKRYTE PRZEZ MODEL NADZORUJĄCY — 0,00 PLN]\n${prompt}\n` +
+        `[ZADANIE WYKRYTE PRZEZ MODEL NADZORUJĄCY · ${ideaGate.rolloutStage} · ${ideaGate.score}/100 — 0,00 PLN]\n${prompt}\n` +
         `Pliki docelowe: ${targetFiles.join(", ")}\n` +
         `Test weryfikacyjny: ${verifyTestFile}\n` +
         `WYMAGANIE: wprowadź minimalną, bezpieczną zmianę przez edit_file, uruchom npx vitest run --maxWorkers=1 ${verifyTestFile} i wywołaj finish_task. Zachowaj ES2019 i Zero-Blur.`,
       category: "supervisor_auto",
       targetFiles,
       verifyTestFile,
-      priorityFront: true,
+      priorityFront: ideaGate.rolloutStage === "STAGE_1_FORGE",
     });
     if (enq?.ok && enq.task) {
       queuedTasks.push({ id: enq.task.id, title: enq.task.title, verifyTestFile });

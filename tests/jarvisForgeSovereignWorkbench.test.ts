@@ -195,6 +195,21 @@ describe("JARVIS Forge — Sovereign Matrix Workbench: Nawigacja, Presety, Skala
     }
   });
 
+  it("otwiera w Zadaniach zakładkę Słabe punkty i odkrycia AI z 4 pod-zakładkami", () => {
+    const view = mount(createElement(ForgeWorkspace, { standalone: true, onClose: () => {} }));
+    try {
+      click(view.host.querySelector('[data-testid="forge-nav-missions"]'));
+      click(view.host.querySelector('[data-testid="forge-missions-weakpoints-tab"]'));
+      expect(view.host.querySelector('[data-testid="forge-weak-points-panel"]')).not.toBeNull();
+      expect(view.host.querySelector('[data-testid="wp-tab-errors"]')).not.toBeNull();
+      expect(view.host.querySelector('[data-testid="wp-tab-solutions"]')).not.toBeNull();
+      expect(view.host.querySelector('[data-testid="wp-tab-facts"]')).not.toBeNull();
+      expect(view.host.querySelector('[data-testid="wp-tab-ideas"]')).not.toBeNull();
+    } finally {
+      view.unmount();
+    }
+  });
+
   it("otwiera zakładkę Projekty z podsumowaniem, przyciskami Nadzorcy i formularzem nowego projektu", () => {
     const view = mount(createElement(ForgeWorkspace, { standalone: true, onClose: () => {} }));
     try {

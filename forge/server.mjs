@@ -713,6 +713,51 @@ export function createForgeServer({
         return;
       }
 
+      // --- SŁABE PUNKTY, ŁĄCZENIE FAKTÓW I POTOK POMYSŁÓW FORGE -> JARVIS ---
+      if (req.method === "GET" && pathname === "/api/weak-points") {
+        sendJson(req, res, 200, nonstopQueue.weakPointsEngine.getSnapshot());
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/weak-points/analyze") {
+        const out = await nonstopQueue.weakPointsEngine.runDeepWeakPointAndFactScan({
+          providerPool: pool,
+          existingTasks: nonstopQueue.getAllTasks(),
+          enqueueTaskFn: (p) => nonstopQueue.enqueueCustomTask(p),
+        });
+        sendJson(req, res, out.ok ? 200 : 500, out);
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/weak-points/propose") {
+        const body = await readJsonBody(req);
+        const out = nonstopQueue.weakPointsEngine.registerAndMaybeEnqueueIdea({
+          candidate: {
+            titlePl: body.titlePl || body.title,
+            rationalePl: body.rationalePl || body.rationale,
+            prompt: body.prompt || body.rationalePl || body.titlePl,
+            targetFiles: Array.isArray(body.targetFiles) ? body.targetFiles : [],
+            verifyTestFile: body.verifyTestFile || "",
+          },
+          originKind: "user",
+          enqueueTaskFn: (p) => nonstopQueue.enqueueCustomTask(p),
+          existingTasks: nonstopQueue.getAllTasks(),
+          forceAutoEnqueue: typeof body.autoEnqueue === "boolean" ? body.autoEnqueue : null,
+        });
+        sendJson(req, res, 200, { ...out, snapshot: nonstopQueue.weakPointsEngine.getSnapshot() });
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/weak-points/config") {
+        const body = await readJsonBody(req);
+        const snap = nonstopQueue.weakPointsEngine.updateConfig({
+          autoEnqueueVerified: typeof body.autoEnqueueVerified === "boolean" ? body.autoEnqueueVerified : undefined,
+          maxAutoQueuedPending: body.maxAutoQueuedPending,
+        });
+        sendJson(req, res, 200, snap);
+        return;
+      }
+
       if (req.method === "POST" && pathname === "/api/nonstop-queue/config") {
         const body = await readJsonBody(req);
         const st = nonstopQueue.updateConfig({

@@ -1643,6 +1643,7 @@ export interface ForgeNonstopQueueStatus {
   selfHealStats?: ForgeSelfHealStats;
   liveJarvisSync?: ForgeLiveJarvisSyncStatus;
   projectsSummary?: ForgeProjectsSummary;
+  weakPointsSummary?: ForgeWeakPointsSummary;
   lastSummary?: string | null;
   quotaStatus?: {
     anyReadyNow: boolean;
@@ -2147,5 +2148,214 @@ export async function verifyForgeProjectsNow(payload: {
     });
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+// === Zakładki „Słabe punkty”, Łączenie Faktów i Pomysły (ETAP 1: FORGE -> ETAP 2: JARVIS) ===
+
+export type ForgeRolloutStage = "STAGE_1_FORGE" | "STAGE_2_JARVIS";
+
+export interface ForgeWeakPointError {
+  id: string;
+  fingerprint: string;
+  detectedAt: string;
+  updatedAt: string;
+  targetArea: "FORGE" | "JARVIS";
+  severity: "high" | "medium" | "low";
+  file: string;
+  titlePl: string;
+  symptomPl: string;
+  rootCausePl: string;
+  status: "DETECTED" | "QUEUED" | "RESOLVED";
+  linkedTaskId?: string | null;
+  resolvedCommitSha?: string | null;
+}
+
+export interface ForgeErrorBornSolution {
+  id: string;
+  fingerprint: string;
+  discoveredAt: string;
+  targetArea: "FORGE" | "JARVIS";
+  triggerErrorPl: string;
+  betterSolutionPl: string;
+  whyBetterPl: string;
+  files: string[];
+  verifyTestFile?: string;
+  status: "DISCOVERED" | "QUEUED" | "APPLIED";
+  linkedTaskId?: string | null;
+  commitSha?: string | null;
+}
+
+export interface ForgeFactDiscovery {
+  id: string;
+  fingerprint: string;
+  discoveredAt: string;
+  factAPl: string;
+  factBPl: string;
+  combinedInsightPl: string;
+  proposedActionPl: string;
+  targetArea: "FORGE" | "JARVIS";
+  targetFiles: string[];
+  verifyTestFile?: string;
+  confidencePct: number;
+  status: "SYNTHESIZED" | "QUEUED" | "APPLIED";
+  linkedTaskId?: string | null;
+  commitSha?: string | null;
+}
+
+export interface ForgeIdeaVerification {
+  verifiedGood: boolean;
+  score: number;
+  rolloutStage: ForgeRolloutStage;
+  checks: {
+    filesSafe: boolean;
+    hasRealTest: boolean;
+    atomicScope: boolean;
+    notDuplicate: boolean;
+    stageAssigned: boolean;
+  };
+  reasonPl: string;
+}
+
+export interface ForgeVerifiedEvolutionIdea {
+  id: string;
+  fingerprint: string;
+  createdAt: string;
+  originKind: "error_fix" | "better_solution" | "fact_link" | "supervisor" | "user";
+  rolloutStage: ForgeRolloutStage;
+  titlePl: string;
+  rationalePl: string;
+  prompt: string;
+  targetFiles: string[];
+  verifyTestFile: string;
+  verification: ForgeIdeaVerification;
+  status: "VERIFIED_QUEUED" | "VERIFIED_READY" | "IMPLEMENTED" | "REJECTED_BY_GATE";
+  linkedTaskId?: string | null;
+  implementedCommitSha?: string | null;
+}
+
+export interface ForgeWeakPointsSummary {
+  totalErrors: number;
+  openErrors: number;
+  totalSolutions: number;
+  totalFactDiscoveries: number;
+  totalVerifiedIdeas: number;
+  queuedIdeas: number;
+  forgeIdeas: number;
+  jarvisIdeas: number;
+  autoEnqueueVerified: boolean;
+}
+
+export interface ForgeWeakPointsSnapshot {
+  ok: boolean;
+  digestPath?: string;
+  updatedAt?: string;
+  config: { autoEnqueueVerified: boolean; maxAutoQueuedPending: number };
+  summary: ForgeWeakPointsSummary;
+  detectedErrors: ForgeWeakPointError[];
+  errorBornSolutions: ForgeErrorBornSolution[];
+  factDiscoveries: ForgeFactDiscovery[];
+  verifiedIdeas: ForgeVerifiedEvolutionIdea[];
+  error?: string;
+}
+
+export async function fetchForgeWeakPoints(): Promise<ForgeWeakPointsSnapshot> {
+  try {
+    return await forgeFetch<ForgeWeakPointsSnapshot>("/api/weak-points", { method: "GET" });
+  } catch (err) {
+    return {
+      ok: false,
+      config: { autoEnqueueVerified: true, maxAutoQueuedPending: 8 },
+      summary: {
+        totalErrors: 0,
+        openErrors: 0,
+        totalSolutions: 0,
+        totalFactDiscoveries: 0,
+        totalVerifiedIdeas: 0,
+        queuedIdeas: 0,
+        forgeIdeas: 0,
+        jarvisIdeas: 0,
+        autoEnqueueVerified: true,
+      },
+      detectedErrors: [],
+      errorBornSolutions: [],
+      factDiscoveries: [],
+      verifiedIdeas: [],
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+export async function analyzeForgeWeakPointsNow(): Promise<{
+  ok: boolean;
+  reviewerModel?: string;
+  factDiscoveriesAdded?: number;
+  snapshot?: ForgeWeakPointsSnapshot;
+  error?: string;
+}> {
+  try {
+    return await forgeFetch("/api/weak-points/analyze", {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export async function proposeForgeEvolutionIdea(payload: {
+  titlePl: string;
+  rationalePl?: string;
+  prompt?: string;
+  targetFiles: string[];
+  verifyTestFile: string;
+  autoEnqueue?: boolean;
+}): Promise<{
+  ok: boolean;
+  idea?: ForgeVerifiedEvolutionIdea;
+  verification?: ForgeIdeaVerification;
+  snapshot?: ForgeWeakPointsSnapshot;
+  error?: string;
+}> {
+  try {
+    return await forgeFetch("/api/weak-points/propose", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export async function updateForgeWeakPointsConfig(patch: {
+  autoEnqueueVerified?: boolean;
+  maxAutoQueuedPending?: number;
+}): Promise<ForgeWeakPointsSnapshot> {
+  try {
+    return await forgeFetch<ForgeWeakPointsSnapshot>("/api/weak-points/config", {
+      method: "POST",
+      body: JSON.stringify(patch),
+    });
+  } catch (err) {
+    return {
+      ok: false,
+      config: { autoEnqueueVerified: true, maxAutoQueuedPending: 8 },
+      summary: {
+        totalErrors: 0,
+        openErrors: 0,
+        totalFactDiscoveries: 0,
+        totalSolutions: 0,
+        totalVerifiedIdeas: 0,
+        queuedIdeas: 0,
+        forgeIdeas: 0,
+        jarvisIdeas: 0,
+        autoEnqueueVerified: true,
+      },
+      detectedErrors: [],
+      errorBornSolutions: [],
+      factDiscoveries: [],
+      verifiedIdeas: [],
+      error: err instanceof Error ? err.message : String(err),
+    };
   }
 }

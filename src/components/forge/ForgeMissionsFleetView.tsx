@@ -8,8 +8,10 @@ import type {
   ForgeDaemonJob,
   ForgeHarnessRunResponse,
   ForgeRunState,
+  ForgeWeakPointsSnapshot,
 } from "../../lib/forgeClient";
 import { normalizeMissionStatus, STEP_ICON } from "./forgeTypes";
+import ForgeWeakPointsTabs from "./ForgeWeakPointsTabs";
 
 export interface ForgeMissionsViewProps {
   runs: ForgeRunState[];
@@ -20,6 +22,20 @@ export interface ForgeMissionsViewProps {
   onViewDaemonDiff: (job: ForgeDaemonJob) => void;
   onRequestApplyJob: (jobId: string) => void;
   onDiscardJob: (jobId: string) => void;
+  missionsSubTab?: "list" | "weakpoints";
+  onChangeMissionsSubTab?: (tab: "list" | "weakpoints") => void;
+  connected?: boolean;
+  weakPointsSnapshot?: ForgeWeakPointsSnapshot | null;
+  weakPointsBusy?: boolean;
+  onRefreshWeakPoints?: () => void;
+  onAnalyzeWeakPoints?: () => void;
+  onToggleWeakPointsAuto?: (enabled: boolean) => void;
+  onProposeWeakPointIdea?: (payload: {
+    titlePl: string;
+    rationalePl: string;
+    targetFiles: string[];
+    verifyTestFile: string;
+  }) => Promise<boolean>;
 }
 
 export function ForgeMissionsView({
@@ -31,11 +47,58 @@ export function ForgeMissionsView({
   onViewDaemonDiff,
   onRequestApplyJob,
   onDiscardJob,
+  missionsSubTab = "list",
+  onChangeMissionsSubTab,
+  connected = false,
+  weakPointsSnapshot = null,
+  weakPointsBusy = false,
+  onRefreshWeakPoints,
+  onAnalyzeWeakPoints,
+  onToggleWeakPointsAuto,
+  onProposeWeakPointIdea,
 }: ForgeMissionsViewProps) {
   const comparePair = runs.slice(0, 2);
+  const wpCount = (weakPointsSnapshot?.summary?.openErrors || 0) + (weakPointsSnapshot?.summary?.totalVerifiedIdeas || 0);
 
   return (
     <div style={{ display: "grid", gap: 14 }} data-testid="forge-missions-view">
+      <div className="fmf-wp-tablist" role="tablist" aria-label="Zakładki zadań Forge">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={missionsSubTab === "list"}
+          className={`fmf-btn${missionsSubTab === "list" ? " is-active-autonomy" : ""}`}
+          onClick={() => onChangeMissionsSubTab && onChangeMissionsSubTab("list")}
+          data-testid="forge-missions-list-tab"
+        >
+          📋 Lista zadań i misji ({runs.length + daemonJobs.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={missionsSubTab === "weakpoints"}
+          className={`fmf-btn${missionsSubTab === "weakpoints" ? " is-active-autonomy" : ""}`}
+          onClick={() => onChangeMissionsSubTab && onChangeMissionsSubTab("weakpoints")}
+          data-testid="forge-missions-weakpoints-tab"
+        >
+          🔍 Słabe punkty i odkrycia AI ({wpCount})
+        </button>
+      </div>
+
+      {missionsSubTab === "weakpoints" && (
+        <ForgeWeakPointsTabs
+          connected={connected}
+          snapshot={weakPointsSnapshot}
+          busy={weakPointsBusy}
+          onRefresh={() => onRefreshWeakPoints && onRefreshWeakPoints()}
+          onAnalyzeNow={() => onAnalyzeWeakPoints && onAnalyzeWeakPoints()}
+          onToggleAutoEnqueue={(en) => onToggleWeakPointsAuto && onToggleWeakPointsAuto(en)}
+          onProposeIdea={async (p) => (onProposeWeakPointIdea ? onProposeWeakPointIdea(p) : false)}
+        />
+      )}
+
+      {missionsSubTab === "list" && (
+      <>
       <section className="ots-surface-card" style={{ display: "grid", gap: 12 }}>
         <div className="ots-zone-head">
           <div>
@@ -169,6 +232,8 @@ export function ForgeMissionsView({
             </div>
           ))}
         </section>
+      )}
+      </>
       )}
     </div>
   );

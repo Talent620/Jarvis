@@ -85,6 +85,10 @@ import {
   createForgeProject,
   addForgeProjectChecklistItem,
   verifyForgeProjectsNow,
+  fetchForgeWeakPoints,
+  analyzeForgeWeakPointsNow,
+  proposeForgeEvolutionIdea,
+  updateForgeWeakPointsConfig,
   updateNonstopQueueConfig,
   enqueueNonstopCustomTask,
   triggerNonstopQueueTick,
@@ -126,6 +130,7 @@ import {
   type ApexRouterMode,
   type ForgeProjectsSnapshot,
   type ForgeProjectChecklistKind,
+  type ForgeWeakPointsSnapshot,
   type ForgeOllamaModelsState,
   type ForgeGuardrailConfig,
   type ForgeHardwareProfile,
@@ -220,6 +225,9 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
   const [projectsSnapshot, setProjectsSnapshot] = useState<ForgeProjectsSnapshot | null>(null);
   const [projectsBusy, setProjectsBusy] = useState(false);
   const [verifyingProjectId, setVerifyingProjectId] = useState("");
+  const [missionsSubTab, setMissionsSubTab] = useState<"list" | "weakpoints">("list");
+  const [weakPointsSnapshot, setWeakPointsSnapshot] = useState<ForgeWeakPointsSnapshot | null>(null);
+  const [weakPointsBusy, setWeakPointsBusy] = useState(false);
   const [selectedCommitSha, setSelectedCommitSha] = useState<string>("");
   const [revertingSha, setRevertingSha] = useState<string>("");
   const [apexRouterEnabled, setApexRouterEnabled] = usePersistentState<boolean>("forge", "apexRouterEnabled", false);
@@ -521,6 +529,9 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
     }).catch(() => {});
     void fetchForgeProjects().then((snap) => {
       if (snap && snap.ok) setProjectsSnapshot(snap);
+    }).catch(() => {});
+    void fetchForgeWeakPoints().then((wp) => {
+      if (wp && wp.ok) setWeakPointsSnapshot(wp);
     }).catch(() => {});
   }, [connected, nonstopStatus?.lastCommitSha, nonstopStatus?.counts?.completed]);
 
@@ -1209,6 +1220,63 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
     }).catch(() => {});
   };
 
+  const handleRefreshWeakPoints = () => {
+    setWeakPointsBusy(true);
+    void fetchForgeWeakPoints()
+      .then((wp) => { if (wp && wp.ok) setWeakPointsSnapshot(wp); })
+      .finally(() => setWeakPointsBusy(false));
+  };
+
+  const handleAnalyzeWeakPoints = () => {
+    setWeakPointsBusy(true);
+    void analyzeForgeWeakPointsNow()
+      .then((res) => {
+        if (res.ok && res.snapshot) {
+          setWeakPointsSnapshot(res.snapshot);
+          setNotice(`🔍 Przeskanowano słabe punkty i połączono fakty (+${res.factDiscoveriesAdded || 0} odkryć).`);
+        } else if (!res.ok) {
+          setNotice(`⚠ ${res.error || "Nie udało się uruchomić skanu słabych punktów."}`);
+        }
+      })
+      .finally(() => setWeakPointsBusy(false));
+  };
+
+  const handleToggleWeakPointsAuto = (enabled: boolean) => {
+    setWeakPointsBusy(true);
+    void updateForgeWeakPointsConfig({ autoEnqueueVerified: enabled })
+      .then((wp) => {
+        if (wp && wp.ok) {
+          setWeakPointsSnapshot(wp);
+          setNotice(enabled ? "🟢 Auto-dodawanie zweryfikowanych pomysłów: WŁĄCZONE." : "⏸ Auto-dodawanie zweryfikowanych pomysłów: WYŁĄCZONE.");
+        }
+      })
+      .finally(() => setWeakPointsBusy(false));
+  };
+
+  const handleProposeWeakPointIdea = async (payload: {
+    titlePl: string;
+    rationalePl: string;
+    targetFiles: string[];
+    verifyTestFile: string;
+  }): Promise<boolean> => {
+    setWeakPointsBusy(true);
+    try {
+      const res = await proposeForgeEvolutionIdea(payload);
+      if (res.ok && res.snapshot) {
+        setWeakPointsSnapshot(res.snapshot);
+        setNotice(
+          res.verification?.verifiedGood
+            ? `🚀 Pomysł przeszedł 5/5 bramek (${res.verification.score}/100) — etap ${res.verification.rolloutStage}.`
+            : `⚠ Bramka zatrzymała pomysł: ${res.verification?.reasonPl || "wymaga zawężenia"}`,
+        );
+        return true;
+      }
+      return false;
+    } finally {
+      setWeakPointsBusy(false);
+    }
+  };
+
   const handleRevertCommit = async (sha: string) => {
     if (!sha || revertingSha) return;
     setRevertingSha(sha);
@@ -1436,7 +1504,8 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
     const cmds: ForgePaletteCommand[] = [
       { id: "nav-overview", group: "Widok", label: "Przegląd Workbench", keywords: "overview home pulpit", run: () => setActiveSection("overview") },
       { id: "nav-projects", group: "Widok", label: "Projekty i Autonomiczna Checklista", keywords: "projects projekty checklista nadzorca zyczenia", run: () => setActiveSection("projects") },
-      { id: "nav-missions", group: "Widok", label: "Misje i kolejka (Mission Control)", keywords: "missions historia timeline compare", run: () => setActiveSection("missions") },
+      { id: "nav-missions", group: "Widok", label: "Zadania i Słabe Punkty (Mission Control)", keywords: "missions historia timeline compare", run: () => { setMissionsSubTab("list"); setActiveSection("missions"); } },
+      { id: "nav-weakpoints", group: "Widok", label: "Słabe punkty, łączenie faktów i pomysły AI", keywords: "weak points bledy slabe punkty fakty pomysly", run: () => { setMissionsSubTab("weakpoints"); setActiveSection("missions"); } },
       { id: "nav-fleet", group: "Widok", label: "Flota agentów", keywords: "fleet agenty cli", run: () => setActiveSection("fleet") },
       { id: "nav-review", group: "Widok", label: "Zmiany i Diff (Code Review Studio)", keywords: "review diff patch worktree", run: () => setActiveSection("review") },
       { id: "nav-evidence", group: "Widok", label: "Dowody i Testy (Evidence Center)", keywords: "evidence testy trace replay", run: () => setActiveSection("evidence") },
@@ -1793,6 +1862,15 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
             }}
             onRequestApplyJob={requestApplyDaemonJob}
             onDiscardJob={(id) => void handleDaemonDiscard(id)}
+            missionsSubTab={missionsSubTab}
+            onChangeMissionsSubTab={setMissionsSubTab}
+            connected={connected}
+            weakPointsSnapshot={weakPointsSnapshot}
+            weakPointsBusy={weakPointsBusy}
+            onRefreshWeakPoints={handleRefreshWeakPoints}
+            onAnalyzeWeakPoints={handleAnalyzeWeakPoints}
+            onToggleWeakPointsAuto={handleToggleWeakPointsAuto}
+            onProposeWeakPointIdea={handleProposeWeakPointIdea}
           />
         )}
 
@@ -1906,6 +1984,7 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
               onRevertCommit={(sha) => void handleRevertCommit(sha)}
               onRefreshCommits={handleRefreshCommits}
               onOpenProjects={() => setActiveSection("projects")}
+              onOpenWeakPoints={() => { setMissionsSubTab("weakpoints"); setActiveSection("missions"); }}
             />
 
             <div className="fmf-focus-bar">

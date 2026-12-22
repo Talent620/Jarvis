@@ -774,6 +774,9 @@ export function createProjectsLedger({ repoRoot, memory = null } = {}) {
               ...dit,
               linkedTaskIds: Array.isArray(pit.linkedTaskIds) ? pit.linkedTaskIds : dit.linkedTaskIds,
               manualConfirmedDone: Boolean(pit.manualConfirmedDone),
+              status: pit.status || dit.status,
+              progressPct: Number.isFinite(Number(pit.progressPct)) ? Number(pit.progressPct) : dit.progressPct,
+              evidencePl: pit.evidencePl || dit.evidencePl,
               verifiedAt: pit.verifiedAt || null,
             };
           });

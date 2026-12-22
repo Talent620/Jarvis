@@ -767,9 +767,21 @@ export function applySearchReplaceEdits(original, edits) {
     if (first !== -1) {
       const second = content.indexOf(search, first + search.length);
       if (second !== -1) {
+        const allLines = content.replace(/\r\n/g, "\n").split("\n");
         const line1 = content.slice(0, first).split("\n").length;
         const line2 = content.slice(0, second).split("\n").length;
-        throw new Error(`Edycja #${idx + 1}: wzorzec 'search' występuje wielokrotnie (linie ${line1} i ${line2}). Dodaj 2–3 linie kontekstu.`);
+        const fmtCtx = (centerLine) => {
+          const start = Math.max(0, centerLine - 3);
+          const end = Math.min(allLines.length, centerLine + 2);
+          return allLines
+            .slice(start, end)
+            .map((ln, idx) => `${start + idx + 1}: ${ln.slice(0, 110)}`)
+            .join("\n");
+        };
+        throw new Error(
+          `Edycja #${idx + 1}: wzorzec 'search' występuje wielokrotnie (linie ${line1} i ${line2}). Dodaj 2–3 linie unikalnego kontekstu.\n` +
+          `[Kontekst przy linii ${line1}]:\n${fmtCtx(line1)}\n[Kontekst przy linii ${line2}]:\n${fmtCtx(line2)}`,
+        );
       }
       content = content.slice(0, first) + replace + content.slice(first + search.length);
       continue;

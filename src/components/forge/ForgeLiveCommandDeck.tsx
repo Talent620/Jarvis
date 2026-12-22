@@ -72,6 +72,7 @@ export interface ForgeLiveCommandDeckProps {
   onRevertCommit: (sha: string) => void;
   onRefreshCommits: () => void;
   onOpenProjects?: () => void;
+  onOpenWeakPoints?: () => void;
 }
 
 export default function ForgeLiveCommandDeck({
@@ -96,6 +97,7 @@ export default function ForgeLiveCommandDeck({
   onRevertCommit,
   onRefreshCommits,
   onOpenProjects,
+  onOpenWeakPoints,
 }: ForgeLiveCommandDeckProps) {
   const isEnabled = Boolean(nonstopStatus?.config?.enabled);
   const live = nonstopStatus?.liveActivity || null;
@@ -175,6 +177,18 @@ export default function ForgeLiveCommandDeck({
                 title="Otwórz osobną zakładkę Projekty z autonomiczną checklistą i notatkami Nadzorcy"
               >
                 📋 Projekty ({nonstopStatus?.projectsSummary ? `${nonstopStatus.projectsSummary.completedChecklistItems}/${nonstopStatus.projectsSummary.totalChecklistItems}` : "auto"})
+              </button>
+            )}
+            {onOpenWeakPoints && (
+              <button
+                type="button"
+                className="fmf-btn"
+                style={{ minHeight: 40, flex: "1 1 160px" }}
+                onClick={onOpenWeakPoints}
+                data-testid="forge-open-weakpoints-deck-btn"
+                title="Otwórz zakładki Słabe punkty, łączenie faktów i zweryfikowane pomysły rozwoju"
+              >
+                🔍 Słabe punkty ({nonstopStatus?.weakPointsSummary ? nonstopStatus.weakPointsSummary.openErrors : 0})
               </button>
             )}
           </div>
