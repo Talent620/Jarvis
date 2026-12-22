@@ -162,10 +162,10 @@ export function parseLocalToolCommand(text: string): LocalToolCommand | null {
   if (/^(?:status\s+kolejki(?:\s+24\/7|\s+darmowej)?|co\s+robi\s+kolejka)$/.test(f)) {
     return { name: "ui_command", input: { type: "nonstop_queue", action: "status" } };
   }
-  if (/^(?:menedzer\s+okien|pokaz\s+okna\s+jarvisa|otwarte\s+okna\s+jarvisa|zarzadzaj\s+oknami)$/.test(f)) {
+  if (/^(?:menedzer\s+okien|menedżer\s+okien|menedzer\s+okien|menedżer\s+okien|menedzer\s+okien|menedżer\s+okien|menedzer\s+okien|menedżer\s+okien|menedzer\s+okien|menedżer\s+okien|menedzer\s+okien|menedżer\s+okien|menedzer\s+okien|menedżer\s+okien|menedzer\s+okien|menedżer\s+okien|menedzer\s+okien|menedżer\s+okien|pokaz\s+okna\s+jarvisa|otwarte\s+okna\s+jarvisa|zarzadzaj\s+oknami)$/.test(f)) {
     return { name: "ui_command", input: { type: "window_manager" } };
   }
-  const openWinModMatch = /^(?:otworz|odlacz(?:\s+okno)?)\s+(forge|zadania|ustawienia|world\s+brain|crm|klienci|finanse|inteligencje|inteligencja|umysl|puls\s+dnia|desktop|browser|elektronike|elektronika|iot)\s+(?:w\s+osobnym\s+oknie|jako\s+osobne\s+okno|jako\s+okno)$/.exec(f);
+  const openWinModMatch = /^(?:otworz|otwórz|otwóż|odlacz(?:\s+okno)?)\s+(forge|zadania|ustawienia|ustawienia|world\s+brain|crm|klienci|finanse|inteligencje|inteligencja|umysl|puls\s+dnia|desktop|browser|elektronike|elektronika|iot)(?:\s+(?:w\s+osobnym\s+oknie|jako\s+osobne\s+okno|jako\s+okno))?$/.exec(f);
   if (openWinModMatch) {
     const rawMod = openWinModMatch[1].replace(/\s+/g, " ").trim();
     const mapMod: Record<string, string> = {
