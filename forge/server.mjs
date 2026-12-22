@@ -189,8 +189,11 @@ export function createForgeServer({
   });
   const activeRuns = new Map(); // runId -> { controller, pauseRequested, repoRoot }
   const sseClients = new Set(); // { res, runId, keepAlive }
-  const freeMeshRunner = async ({ goal, worktreePath, timeoutMs = 180_000, onEvent = null }) => {
+  const freeMeshRunner = async ({ goal, worktreePath, timeoutMs = 210_000, task = null, onEvent = null }) => {
     try {
+      const targetedVerify = task?.verifyTestFile
+        ? [{ command: "npx", args: ["vitest", "run", "--maxWorkers=1", String(task.verifyTestFile)] }]
+        : [];
       const resRun = await executeForgeRun({
         goal,
         repoRoot: worktreePath,
@@ -199,10 +202,10 @@ export function createForgeServer({
         useWorktree: false,
         adaptive: true,
         leanSimple: true,
-        maxIterations: 8,
+        maxIterations: 20,
         maxRepairCycles: 2,
-        maxDurationMs: Math.min(240_000, Math.max(30_000, Number(timeoutMs) || 180_000)),
-        verifyCommands: [],
+        maxDurationMs: Math.min(240_000, Math.max(30_000, Number(timeoutMs) || 210_000)),
+        verifyCommands: targetedVerify,
         onEvent: (ev) => onEvent?.(ev),
       });
       const ok = resRun.status === "completed";
@@ -211,13 +214,17 @@ export function createForgeServer({
         !ok &&
         (resRun.pendingDecision?.kind === "no_free_provider" ||
           /429|rate.?limit|quota|wszyscy kandydaci|brak dostępnego|resource_exhausted/i.test(errText));
+      const firstUsed = Array.isArray(resRun.providersUsed) && resRun.providersUsed.length ? String(resRun.providersUsed[0]) : "";
+      const usedSlash = firstUsed.indexOf("/");
+      const realProvider = resRun._checkpoint?.lastDevProvider || (usedSlash > 0 ? firstUsed.slice(0, usedSlash) : null) || resRun.activeExecutor?.provider || null;
+      const realModel = resRun._checkpoint?.lastDevModel || (usedSlash > 0 ? firstUsed.slice(usedSlash + 1) : null) || resRun.activeExecutor?.model || null;
       return {
         ok,
         stdout: resRun.finalResult || "",
         error: errText,
         quotaExhausted,
-        provider: resRun.activeExecutor?.provider || null,
-        model: resRun.activeExecutor?.model || null,
+        provider: realProvider,
+        model: realModel,
       };
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);

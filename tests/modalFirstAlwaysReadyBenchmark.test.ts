@@ -88,6 +88,8 @@ describe("JARVIS v5.4.0 — Modal-First Always-Ready Benchmark (30+ scenariuszy 
   it("Scenariusz 1: isModalOrDedicatedGpuPreferredForLive wykrywa aktywny Modal mimo obecności kluczy Gemini/Colab", () => {
     store.setSettings({
       provider: "modal",
+      cloudGpuWakePolicy: "auto",
+      freeMode: false,
       modalUrl: "https://artur--jarvis-brain-vllm-web.modal.run/v1",
       modalVoiceUrl: "https://artur--jarvis-voice-web.modal.run",
       keys: { ...store.settings.keys, gemini: "AIzaFakeGemini", modal: "jvllm_test" },
@@ -180,6 +182,8 @@ describe("JARVIS v5.4.0 — Modal-First Always-Ready Benchmark (30+ scenariuszy 
   it("Scenariusz 7: nieblokujący start daje CONVERSATION_READY z zapasu podczas gdy BRAIN_WARMING_UP trwa w tle", async () => {
     store.setSettings({
       provider: "modal",
+      cloudGpuWakePolicy: "auto",
+      freeMode: false,
       modalUrl: "https://artur--jarvis-brain-web.modal.run/v1",
       modalVoiceUrl: "https://artur--jarvis-voice-web.modal.run",
       keys: { ...store.settings.keys, gemini: "AIzaFallbackReady", modal: "jvllm_test" },
@@ -200,6 +204,8 @@ describe("JARVIS v5.4.0 — Modal-First Always-Ready Benchmark (30+ scenariuszy 
   it("Scenariusz 8: wybudzenie Modal Brain + Voice promuje stan na BRAIN_READY i utrwala lastVerifiedBrainProfile", async () => {
     store.setSettings({
       provider: "modal",
+      cloudGpuWakePolicy: "auto",
+      freeMode: false,
       modalUrl: "https://artur--jarvis-brain-web.modal.run/v1",
       modalVoiceUrl: "https://artur--jarvis-voice-web.modal.run",
       model: "Qwen/Qwen2.5-72B-Instruct-AWQ",
@@ -245,6 +251,8 @@ describe("JARVIS v5.4.0 — Modal-First Always-Ready Benchmark (30+ scenariuszy 
   it("Scenariusz 10: błąd 401 podczas wybudzania Modal uczciwie ustawia NEEDS_OWNER_ACTION bez udawania sukcesu", async () => {
     store.setSettings({
       provider: "modal",
+      cloudGpuWakePolicy: "auto",
+      freeMode: false,
       modalUrl: "https://artur--jarvis-brain-web.modal.run/v1",
       keys: { ...store.settings.keys, gemini: "AIzaFallback", modal: "bad_token" },
     });
@@ -271,6 +279,8 @@ describe("JARVIS v5.4.0 — Modal-First Always-Ready Benchmark (30+ scenariuszy 
     setModalComputeCreditsBalance(0);
     store.setSettings({
       provider: "modal",
+      cloudGpuWakePolicy: "auto",
+      freeMode: false,
       modalUrl: "https://artur--jarvis-brain-web.modal.run/v1",
       keys: { ...store.settings.keys, gemini: "AIzaFallback" },
     });

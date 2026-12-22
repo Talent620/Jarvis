@@ -270,6 +270,7 @@ export function buildMonthLongPromptCatalog(epoch = 1) {
           `Cel: ${detail}\n` +
           `Pliki docelowe: ${cat.targetFiles.join(", ")}\n` +
           `Test weryfikacyjny: ${cat.verifyTestFile}\n` +
+          `WYMAGANIE WYKONANIA: Wprowadź realną, minimalną zmianę przez edit_file (dodaj brakujący przypadek/usprawnienie w pliku docelowym ORAZ/LUB dopisz nowy test regresyjny it(...) w pliku testowym potwierdzający to zachowanie), uruchom npx vitest run --maxWorkers=1 ${cat.verifyTestFile} i po zielonym wyniku wywołaj finish_task.\n` +
           `Zasady: rób minimalny, bezpieczny diff wyłącznie w plikach docelowych lub dedykowanym pliku testowym. ` +
           `NIE modyfikuj android/app/capacitor.build.gradle, android/capacitor.settings.gradle, package-lock.json, electron-builder.json ani plików .env. ` +
           `Zachowaj 100% kompatybilności ES2019 (zero lookbehind, \\p{...}, .replaceAll(), .at()). Zero wycieków sekretów.`,
@@ -324,10 +325,20 @@ export function loadNonstopQueueState(repoRoot) {
     const raw = JSON.parse(fs.readFileSync(fp, "utf8"));
     const base = createDefaultState();
     const tasks = Array.isArray(raw?.tasks) && raw.tasks.length > 0 ? raw.tasks : base.tasks;
-    // Po restarcie serwera zadania w stanie RUNNING wracają bezpiecznie do WAITING_QUOTA / PENDING
+    // Po restarcie serwera zadania w stanie RUNNING wracają bezpiecznie do WAITING_QUOTA / PENDING;
+    // zadania błędnie oznaczone wcześniej przez mały budżet (lastModel = local-cpu/deterministic-verifier) wracają jednorazowo do PENDING.
     for (const t of tasks) {
       if (t.status === "RUNNING") {
         t.status = raw?.checkpoint?.taskId === t.id ? "WAITING_QUOTA" : "PENDING";
+      } else if (
+        t.status === "SKIPPED_SAFE" &&
+        t.lastModel === "local-cpu/deterministic-verifier" &&
+        /no-files-modified/i.test(String(t.lastError || ""))
+      ) {
+        t.status = "PENDING";
+        t.attempts = 0;
+        t.lastError = null;
+        t.lastModel = null;
       }
     }
     return {
@@ -593,6 +604,26 @@ export function createNonstopAutonomousQueue({
     return getStatus();
   }
 
+  function resetSkippedTasks() {
+    let resetCount = 0;
+    const now = new Date().toISOString();
+    for (const t of state.tasks) {
+      if (t.status === "SKIPPED_SAFE") {
+        t.status = "PENDING";
+        t.attempts = 0;
+        t.lastError = null;
+        t.lastModel = null;
+        t.updatedAt = now;
+        resetCount += 1;
+      }
+    }
+    if (resetCount > 0) {
+      state.lastSummary = `Przywrócono ${resetCount} pominiętych zadań do kolejki 24/7.`;
+      persist();
+    }
+    return { ok: true, resetCount, status: getStatus() };
+  }
+
   function ensureNextEpochIfExhausted() {
     const hasOpen = state.tasks.some((t) => t.status === "PENDING" || t.status === "WAITING_QUOTA" || t.status === "RUNNING");
     if (hasOpen) return;
@@ -846,6 +877,7 @@ export function createNonstopAutonomousQueue({
     updateConfig,
     enqueueCustomTask,
     resetTask,
+    resetSkippedTasks,
     runTick,
     startScheduler,
     shutdown,

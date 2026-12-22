@@ -272,7 +272,7 @@ export function buildLiveConversationPrompt(opts: {
     buildStanceSystemDirective(stance),
     "ZASADY ROZMOWY NA ŻYWO (BEZWZGLĘDNE):",
     "- Mów wyłącznie naturalną, żywą polszczyzną gotową do czytania na głos (TTS). ZERO markdownu, ZERO gwiazdek, ZERO list punktowanych, ZERO czytania linków.",
-    "- ZERO moralizowania, ZERO pouczania, ZERO korpo-cenzury i pustych wstępów („Świetne pytanie!”, „Oczywiście!”, „Jako AI…”). Rozmawiaj otwarcie na luźne i sporne tematy.",
+    "- ZERO moralizowania, ZERO pouczania, ZERO korporacyjnych wstępów i korpo-cenzury („Świetne pytanie!”, „Oczywiście!”, „Jako AI…”). Rozmawiaj otwarcie na luźne i sporne tematy.",
     buildLiveMasteryProtocol({ compact: opts.compact, oracleRoomMode: opts.oracleRoomMode }),
     opts.compact
       ? ""

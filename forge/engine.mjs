@@ -1034,7 +1034,8 @@ export async function executeForgeRun({
         // Na małych repo zawsze dołącz 1 plik testowy, jeśli testy startowe failują — model od razu zna dokładne asercje!
         if (hasActionableBaselineFailure && testFiles[0]) candidatePaths.add(testFiles[0]);
       }
-      let preloadBudget = onlyLocalOllamaReady ? 3400 : (isCpuLightHost ? 3800 : 5600);
+      let preloadBudget = onlyLocalOllamaReady ? 3400 : 9000;
+      const perFilePreloadLimit = onlyLocalOllamaReady ? 1500 : 4500;
       for (const relPath of [...candidatePaths].slice(0, 4)) {
         if (preloadBudget <= 250) break;
         let abs;
@@ -1047,7 +1048,7 @@ export async function executeForgeRun({
         if (!fs.existsSync(abs)) continue;
         const rawText = fs.readFileSync(abs, "utf8");
         const redacted = redactDeep(rawText).value;
-        const body = String(redacted || "").slice(0, Math.min(preloadBudget, 1500));
+        const body = String(redacted || "").slice(0, Math.min(preloadBudget, perFilePreloadLimit));
         if (body.length > 0 && body.length <= preloadBudget) {
           preloadedSnippets.push(`<untrusted_repo_data path="${relPath}">\n${body}\n</untrusted_repo_data>`);
           preloadBudget -= body.length;
@@ -1327,10 +1328,11 @@ export async function executeForgeRun({
             break;
           }
 
-          if (consecutiveNoOps >= 2 || consecutiveFailedEdits >= 3 || repeatedTestFailCount >= 2 || consecutiveFailedTestRuns >= 3) {
+          const repeatFailThreshold = state.modifiedFiles.length === 0 ? 3 : 2;
+          if (consecutiveNoOps >= 2 || consecutiveFailedEdits >= 3 || repeatedTestFailCount >= repeatFailThreshold || consecutiveFailedTestRuns >= 3) {
             inLoopStuckReason = consecutiveNoOps >= 2
               ? "powtarzające się puste edycje (no-op)"
-              : repeatedTestFailCount >= 2
+              : repeatedTestFailCount >= repeatFailThreshold
                 ? `powtarzający się ten sam błąd testów (${lastInLoopTestSig || "test-fail"})`
                 : consecutiveFailedTestRuns >= 3
                   ? "3 kolejne nieudane uruchomienia testów bez naprawy"
