@@ -93,7 +93,16 @@ describe("JARVIS 7.0 Ultimate Owner Preset & Zero Mouse/Voice Block", () => {
     expect(s.cloudGpuWakePolicy).toBe("manual");
     expect(s.colabAutoStart).toBe(false);
     expect(s.provider).toBe("nvidia");
+    expect(s.voiceMode).toBe("system");
+    expect(s.geminiTts).toBe(false);
+    expect(s.voicePinned).toBe(true);
     expect(s.colabTtsVoice).toBe("pl-PL-MarekNeural");
+    expect(s.voiceRate).toBe(1.04);
+    expect(s.localTts).toBe(true);
+    expect(s.localStt).toBe(true);
+    expect(s.localFirstSimple).toBe(false);
+    expect(s.liveVoiceEngine).toBe("auto");
+    expect(s.liveVoicePacing).toBe("fast");
     expect(s.liveVoiceBargeIn).toBe(true);
     expect(s.intelligenceMode).toBe("maximum");
     expect(listRememberedConsents().length).toBeGreaterThanOrEqual(50);

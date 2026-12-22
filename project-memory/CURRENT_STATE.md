@@ -1,21 +1,21 @@
-<!-- GENERATED: scripts/sync-project-state.mjs · sha256:0c5792b2c0e9bcb2dda5484d21acb10944c0e55573a66a01382f1da2b6ae0d9f · DO NOT EDIT -->
+<!-- GENERATED: scripts/sync-project-state.mjs · sha256:847c0f34e8e0b2a2a4b67b2b2daef201d60e78062067e9a8c4bef0a8750b463f · DO NOT EDIT -->
 # JARVIS — CURRENT STATE (generowany)
 
-> Wygenerowano 2026-12-22T00:27:29.807Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
+> Wygenerowano 2026-12-22T00:44:39.811Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
 > Statusy: PASS tylko z rzeczywistego uruchomienia dla bieżącego commita i drzewa; brak danych = UNKNOWN.
 
 ## Repozytorium
-- Commit `203cb4c` na `feat/jarvis-sovereign-nexus-v5` · zmiany w drzewie (poza project-memory): TAK
+- Commit `5ed0a50` na `feat/jarvis-sovereign-nexus-v5` · zmiany w drzewie (poza project-memory): TAK
 - Zdalne: origin → github.com (https) · upstream: NONE
 - Projekt: jarvis-ai-assistant@6.3.3 · manifest JARVIS 6.3.3 (30 modułów, 266 narzędzi)
 
 ## Weryfikacja (rzeczywiste uruchomienia)
 | Check | Status | Commit | Kod | Kiedy | Szczegóły |
 |---|---|---|---|---|---|
-| secret-scan | **STALE** | 4c0d75e | 0 | 2026-12-20T10:06:43.406Z | raport z commita 4c0d75e, HEAD to 203cb4c — kod się różni · Skan sekretów: czysto. |
-| lint | **STALE** | d9ef13c | 1 | 2026-12-20T10:55:10.837Z | raport z commita d9ef13c, HEAD to 203cb4c — kod się różni · ✖ 4 problems (1 error, 3 warnings) |
-| test | **STALE** | d9ef13c | 1 | 2026-12-20T11:00:37.456Z | raport z commita d9ef13c, HEAD to 203cb4c — kod się różni · Test Files  1 failed \| 498 passed (499) · Tests  1 failed \| 4594 passed (4595) |
-| build | **STALE** | d9ef13c | 1 | 2026-12-20T11:01:43.193Z | raport z commita d9ef13c, HEAD to 203cb4c — kod się różni |
+| secret-scan | **STALE** | 4c0d75e | 0 | 2026-12-20T10:06:43.406Z | raport z commita 4c0d75e, HEAD to 5ed0a50 — kod się różni · Skan sekretów: czysto. |
+| lint | **STALE** | d9ef13c | 1 | 2026-12-20T10:55:10.837Z | raport z commita d9ef13c, HEAD to 5ed0a50 — kod się różni · ✖ 4 problems (1 error, 3 warnings) |
+| test | **STALE** | d9ef13c | 1 | 2026-12-20T11:00:37.456Z | raport z commita d9ef13c, HEAD to 5ed0a50 — kod się różni · Test Files  1 failed \| 498 passed (499) · Tests  1 failed \| 4594 passed (4595) |
+| build | **STALE** | d9ef13c | 1 | 2026-12-20T11:01:43.193Z | raport z commita d9ef13c, HEAD to 5ed0a50 — kod się różni |
 | apk | **STALE** | eddd44b | — | 2026-12-11T01:15:59.721Z | sprawdzenie starsze niż 7 dni · v6.3.3-deb-startup-fix · jarvis-apex-v4.apk |
 
 ## Główne moduły (pliki śledzone)
@@ -25,11 +25,11 @@
 `android-v2.yml` (workflow_dispatch/push) · `android.yml` (push/workflow_dispatch) · `deploy-modal.yml` (workflow_dispatch) · `ios.yml` (workflow_dispatch/push) · `ollama-exe.yml` (workflow_dispatch/push) · `release.yml` (workflow_dispatch/push) · `sd-exe.yml` (workflow_dispatch/push) · `test.yml` (push/pull_request/workflow_dispatch) · `ubuntu.yml` (workflow_dispatch/pull_request/push) · `windows.yml` (workflow_dispatch/push)
 
 ## Ostatnie commity
+- `5ed0a50` fix(routing): odłącz pustą Ollamę (0 modeli) i podnieś connectTimeoutMs chmury do 12s
 - `203cb4c` feat(model-hub): dodaj 5 standardowych kategorii modeli z opisami (obrazy, wideo, wizja, kod, głos PL)
 - `1437fff` fix(chat-colab): zwiększ connectTimeoutMs do 12s i zatrzymaj cichy failover na 503 w trybie 18+
 - `d39b248` feat(ui): wyraźna karta NSFW 1-klik, oznaczenie ($ kredyty) dla płatnego OpenRouter i bezpieczny VRAM swap w C
 - `c89dd56` fix(live-18+): wymuś routing na aktywny Colab GPU i zablokuj cichy fallback na 503
-- `77713d6` fix(colab): wyłącz HF Xet CAS (429) we wszystkich ścieżkach startu i zsynchronizuj asercję Live Intelligence
 
 ## Otwarte sprawy z istniejącej dokumentacji (21)
 - K4. Dodać bootstrap Ubuntu — `docs/JARVIS_REPAIR_PLAN.md:43`

@@ -137,6 +137,7 @@ const OWNER_GPU_MANUAL_MIGRATION_KEY = "jarvis.ownerGpuManualPolicy.v1";
 const OWNER_ULTIMATE_PRESET_KEY = "jarvis.ownerUltimateMasterPreset.v7_2026_12_20";
 const OWNER_GEMINI_LIVE_FIRST_KEY = "jarvis.ownerGeminiLiveFirst.v7_2026_12_20";
 const OWNER_COMPLETE_DEFAULTS_KEY = "jarvis.ownerCompleteDefaults.v8_2026_12_21";
+const OWNER_ZERO_COST_BEST_KEY = "jarvis.ownerZeroCostBest.v1_2026_12_22";
 const OWNER_YEAR_MS = 365 * 24 * 60 * 60_000;
 
 // Bezpieczne lokalne akcje manipulacji kursorem, oknami i audio na własnym PC właściciela.
@@ -305,11 +306,45 @@ export function ensureOwnerDefaultAutonomy(): void {
         followUpDays: cur.followUpDays > 0 ? cur.followUpDays : 3,
         lang: cur.lang || "pl",
       };
-      if (!String(cur.ollamaUrl || "").trim()) patch.ollamaUrl = "http://127.0.0.1:11434";
       if (!String(cur.siteOsUrl || "").trim()) patch.siteOsUrl = "http://127.0.0.1:3210";
       if (!String(cur.liveVoiceUrl || "").trim()) patch.liveVoiceUrl = "http://127.0.0.1:3230";
       if (!String(cur.mcpAllowlist || "").trim()) patch.mcpAllowlist = "localhost,127.0.0.1,mcp.googleapis.com";
       store.setSettings(patch);
+    }
+    if (localStorage.getItem(OWNER_ZERO_COST_BEST_KEY) !== "1") {
+      localStorage.setItem(OWNER_ZERO_COST_BEST_KEY, "1");
+      store.setSettings({
+        // Koszt 0 zł: twarda blokada płatnych API i brak samoczynnego odpalania Colab H100/A100 lub Modal
+        freeMode: true,
+        zeroKeyCloudEnabled: true,
+        aiMonthlyBudgetUsd: 0,
+        cloudGpuWakePolicy: "manual",
+        colabAutoStart: false,
+        localFirstSimple: false,
+        adaptiveRouter: true,
+        intelligenceMode: "maximum",
+        // Najlepszy polski głos 0 zł: Edge Neural pl-PL-MarekNeural (RAM cache) + offline Piper PL darkman
+        speak: true,
+        voiceMode: "system",
+        geminiTts: false,
+        voiceSystemPl: true,
+        voicePinned: true,
+        colabTtsVoice: "pl-PL-MarekNeural",
+        voiceRate: 1.04,
+        voicePitch: 0.9,
+        localTts: true,
+        localStt: true,
+        soundCues: true,
+        voiceConfirm: true,
+        liveVoiceMode: "auto",
+        liveVoiceEngine: "auto",
+        liveVoicePersona: "natural",
+        liveVoicePacing: "fast",
+        liveVoiceBargeIn: true,
+        liveVoiceEarcons: true,
+        liveVoiceSyncChat: true,
+        endpointShortMs: 760,
+      });
     }
     // Na każdym kolejnym starcie, dopóki właściciel nie przestawi profilu ręcznie, odświeżaj bezterminową zgodę sesyjną
     // i dopełniaj zgody dla nowo dodanych narzędzi (nie nadpisując ręcznie ustawionych `"deny"`).
