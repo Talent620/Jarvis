@@ -51,13 +51,6 @@ export const SYSTEM_DIAGNOSTICS_PLAYBOOK = [
   "- Sieć: 'ip a' pokaże interfejsy sieciowe, 'ss -tulpn' wyświetli otwarte porty.",
 ].join("\n");
 
-export const JARVIS_SHORTCUTS_PLAYBOOK = [
-  "Skróty klawiszowe JARVIS:",
-  "- Ctrl+K: Otwiera listę poleceń i wyszukiwarkę kontekstu.",
-  "- Ctrl+Shift+P: Otwiera paletę poleceń (Command Palette).",
-  "- Ctrl+Shift+L: Otwiera/zamyka panel logów oraz konsolę deweloperską.",
-].join("\n");
-
 export const ES2019_COMPATIBILITY_PLAYBOOK = [
   "Kompatybilność ES2019 (Chrome 79) — bezpieczne zamienniki:",
   "- Zamiast lookbehind (?<=...): użyj grupy przechwytującej i wycinaj prefiks, np. 'abc'.replace(/(a)b/, '$1') zamiast /(?<=a)b/.",
@@ -73,12 +66,22 @@ export const ES2019_COMPATIBILITY_PLAYBOOK = [
  * ponieważ dotyczy on wyłącznie interfejsu użytkownika (UI) i skrótów klawiszowych agenta UI.
  * Role te operują w kontekście backendu/CLI/autonomicznych procesów, gdzie skróty UI nie mają zastosowania.
  */
-export function getSwePlaybookForRole(role, { compact = false, isPivotOrDebug = false } = {}) {
-  const key = String(role || "").trim().toLowerCase();
-  if (key === "architect" || key === "planner") return ARCHITECT_SWE_PLAYBOOK;
-  if (key === "debugger" || key === "debug") return `${compact ? DEVELOPER_COMPACT_SWE_PLAYBOOK : DEVELOPER_SWE_PLAYBOOK}\n${DEBUGGER_ANTI_LOOP_PLAYBOOK}`;
-  if (key === "reviewer" || key === "review" || key === "critic") return REVIEWER_SWE_PLAYBOOK;
-  if (key === "cli" || key === "harness" || key === "daemon") return CLI_HARNESS_SWE_PLAYBOOK;
-  const base = compact ? DEVELOPER_COMPACT_SWE_PLAYBOOK : DEVELOPER_SWE_PLAYBOOK;
-  return isPivotOrDebug ? `${base}\n${DEBUGGER_ANTI_LOOP_PLAYBOOK}` : base;
-}
+
+export const JARVIS_SHORTCUTS_PLAYBOOK = [
+  "JARVIS Shortcuts:",
+  "1. Ctrl+Shift+F: Otwórz wyszukiwanie w całym repozytorium.",
+  "2. Ctrl+Shift+D: Otwórz definicję symbolu.",
+  "3. Ctrl+Shift+R: Zrestartuj serwer Forge.",
+].join("\n");
+
+export const getSwePlaybookForRole = (role) => {
+  switch (role) {
+    case 'architect': return ARCHITECT_SWE_PLAYBOOK;
+    case 'developer': return DEVELOPER_SWE_PLAYBOOK;
+    case 'debugger': return DEBUGGER_ANTI_LOOP_PLAYBOOK;
+    case 'reviewer': return REVIEWER_SWE_PLAYBOOK;
+    case 'cli': return CLI_HARNESS_SWE_PLAYBOOK;
+    default: return '';
+  }
+};
+
