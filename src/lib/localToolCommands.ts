@@ -162,6 +162,15 @@ export function parseLocalToolCommand(text: string): LocalToolCommand | null {
   if (/^(?:status\s+kolejki(?:\s+24\/7|\s+darmowej)?|co\s+robi\s+kolejka)$/.test(f)) {
     return { name: "ui_command", input: { type: "nonstop_queue", action: "status" } };
   }
+  if (/^(?:wlacz|wznow|uruchom)\s+(?:autonomiczna\s+)?kolejke\s+(?:24\/7|darmowych\s+zadan|ulepszania)(?:\s+nad\s+jarvisem)?$/.test(f)) {
+    return { name: "ui_command", input: { type: "nonstop_queue", action: "enable" } };
+  }
+  if (/^(?:wylacz|zatrzymaj|wstrzymaj|pauzuj)\s+(?:autonomiczna\s+)?kolejke\s+(?:24\/7|darmowych\s+zadan|ulepszania)(?:\s+nad\s+jarvisem)?$/.test(f)) {
+    return { name: "ui_command", input: { type: "nonstop_queue", action: "disable" } };
+  }
+  if (/^(?:status\s+kolejki\s+(?:24\/7|darmowych\s+zadan|ulepszania)|co\s+robi\s+kolejka\s+(?:24\/7|darmowa))$/.test(f)) {
+    return { name: "ui_command", input: { type: "nonstop_queue", action: "status" } };
+  }
   if (/^(?:menedzer\s+okien|menedżer\s+okien|menedzer\s+okien|menedżer\s+okien|menedzer\s+okien|menedżer\s+okien|menedzer\s+okien|menedżer\s+okien|menedzer\s+okien|menedżer\s+okien|menedzer\s+okien|menedżer\s+okien|menedzer\s+okien|menedżer\s+okien|menedzer\s+okien|menedżer\s+okien|menedzer\s+okien|menedżer\s+okien|pokaz\s+okna\s+jarvisa|otwarte\s+okna\s+jarvisa|zarzadzaj\s+oknami)$/.test(f)) {
     return { name: "ui_command", input: { type: "window_manager" } };
   }
