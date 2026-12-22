@@ -36,6 +36,13 @@ export function stripThinkingTags(text) {
   return String(text || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
 }
 
+/** Local CPU models need more time than API calls on a 4-core host. */
+export function resolveOllamaTimeoutMs(hardware = null, timeoutMs = null) {
+  if (Number.isFinite(timeoutMs) && timeoutMs > 0) return timeoutMs;
+  const isCpuLight = Boolean(hardware && !hardware.gpu && hardware.cpuCores <= 4);
+  return isCpuLight ? 600_000 : 120_000;
+}
+
 /** @typedef {"local" | "free_api" | "promo_credit" | "paid"} CostTier */
 /** @typedef {"architect" | "developer" | "debugger" | "reviewer"} ForgeRole */
 
@@ -1050,7 +1057,7 @@ const COMPACT_OLLAMA_TOOLS = [
 
 async function callOllamaProtocol({ endpoint, model, system, messages, tools, hardware = null, temperature = 0.15, timeoutMs, signal }) {
   const isCpuLight = hardware ? (!hardware.gpu && hardware.cpuCores <= 4) : false;
-  const effectiveTimeout = timeoutMs ?? (isCpuLight ? 240_000 : 120_000);
+  const effectiveTimeout = resolveOllamaTimeoutMs(hardware, timeoutMs);
   const base = String(endpoint || "http://127.0.0.1:11434").replace(/\/+$/, "");
   const ollMessages = [{ role: "system", content: system }];
   for (const m of messages) {

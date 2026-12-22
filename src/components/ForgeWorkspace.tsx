@@ -5,6 +5,7 @@
 // 100% ES2019 safe.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import "../styles/forgeSovereign.css";
 import {
   Bell,
   Command,
@@ -17,6 +18,7 @@ import {
 import Modal from "./Modal";
 import WorkspaceLayout from "./workspace/WorkspaceLayout";
 import MatrixRainHeader from "./forge/MatrixRainHeader";
+import ForgeMasterControl from "./forge/ForgeMasterControl";
 import ForgeNavSidebar from "./forge/ForgeNavSidebar";
 import ForgeContextualInspector from "./forge/ForgeContextualInspector";
 import ForgeOperationsDock from "./forge/ForgeOperationsDock";
@@ -1850,7 +1852,7 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
       subtitle={
         activeRun
           ? `${PHASE_LABEL[activeRun.status] || activeRun.status} · ${activeRun.progressPct}%`
-          : (matrixTheme ? "Sovereign Matrix Workbench · 0,00 PLN" : "Obsidian Workbench · 0,00 PLN")
+          : (matrixTheme ? "Sovereign Matrix Workbench · polityka zero_cost" : "Obsidian Workbench · polityka zero_cost")
       }
       breadcrumbs={["JARVIS", "Forge Workbench", activeSection.toUpperCase()]}
       saveStatus={goal.trim() || fixInput.trim() ? "dirty" : "saved"}
@@ -1865,6 +1867,19 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
       onClose={onClose}
     >
       <div className="ots-forge-cockpit">
+        <ForgeMasterControl
+          activeRun={activeRun}
+          providers={providers}
+          branch={activeRun && !activeRun.worktreePath && activeRun.repoRoot === repoPath ? gitInfo?.branch || null : null}
+          onResume={() => void handleResume()}
+          onPause={() => void handlePause()}
+          onStop={() => void handleCancel()}
+          onShowDiff={() => { setActiveSection("review"); setInspectorMode("file"); }}
+          onShowLogs={() => setDockTab("logs")}
+          onShowAgents={() => setActiveSection("fleet")}
+          onShowTests={() => { setActiveSection("evidence"); setDockTab("tests"); }}
+          onRollback={() => requestRollback()}
+        />
         {activeSection === "projects" && (
           <ForgeProjectsView
             connected={connected}
@@ -2651,7 +2666,7 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
                     onChange={(e) => setNonstopTitle(e.target.value)}
                     placeholder="Krótki tytuł zadania (np. Popraw test walidatora)"
                     aria-label="Tytuł własnego zadania w kolejce 24/7"
-                    style={{ minHeight: 40, padding: "0 10px", borderRadius: 6, border: "1px solid var(--smw-border-strong)", background: "var(--smw-bg-root)", color: "var(--smw-text-primary)" }}
+                    style={{ minHeight: 44, padding: "0 10px", borderRadius: 6, border: "1px solid var(--smw-border-strong)", background: "var(--smw-bg-root)", color: "var(--smw-text-primary)" }}
                   />
                   <textarea
                     value={nonstopPrompt}
@@ -2753,7 +2768,7 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
                 <button
                   type="button"
                   className="fmf-btn"
-                  style={{ minHeight: 40, fontSize: 12.5 }}
+                  style={{ minHeight: 44, fontSize: 12.5 }}
                   disabled={supervisorBusy || !connected}
                   onClick={() => void handleRunSupervisorReview()}
                   data-testid="forge-run-supervisor-btn"

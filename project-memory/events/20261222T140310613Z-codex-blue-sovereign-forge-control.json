@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-22T14:03:10.613Z",
+  "taskId": "blue-sovereign-forge-control",
+  "agent": "codex",
+  "branch": "feat/jarvis-sovereign-nexus-v5",
+  "startCommit": "080ec99",
+  "endCommit": "a6fa226",
+  "summary": "Wdrożono panel Blue Sovereign Forge i sparowany tunel telefonu, poprawiono wznowienie statusu blocked oraz timeout Ollamy CPU do 600 s. Testy ukierunkowane 13/13, lint, secret-scan i build PASS. Pełny test: FAIL, 28 plików i 38 asercji niezaliczonych z 531 plików/4850 testów.",
+  "changedFiles": [
+    "forge/providers.mjs",
+    "scripts/cloudpc-control-server.mjs",
+    "scripts/cloudpc-private-proxy.mjs",
+    "src/components/ForgeWorkspace.tsx",
+    "src/components/forge/ForgeMasterControl.tsx",
+    "src/lib/cloudDesktopOrigin.ts",
+    "src/styles/forgeSovereign.css",
+    "tests/cloudDesktopTunnelOrigin.test.ts",
+    "tests/forgeMasterControl.test.ts",
+    "tests/ollamaProviderTimeout.test.ts"
+  ],
+  "commands": [],
+  "testResults": [],
+  "problems": [
+    "Pierwsze wznowienie użyło Cohere free API przed ograniczeniem runu do local_only; wygenerowany wadliwy diff został odrzucony. Qwen na CPU przekroczył timeout 240 s; limit został podniesiony do 600 s.",
+    "Pełny test FAIL (28 plików, 38 testów). Testy ukierunkowane 13/13 PASS."
+  ],
+  "hypotheses": [],
+  "nextStep": "Kontynuować run forge-20261222T114955Z-967b14 w local_only; sprawdzić wynik lokalnego qwen2.5-coder:3b i zreviewować diff w worktree.",
+  "relatedDecisions": [],
+  "redactions": 0
+}

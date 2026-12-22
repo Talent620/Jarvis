@@ -1,0 +1,401 @@
+.forge-blue-control {
+  --fbc-bg: #071426;
+  --fbc-panel: #0b1930;
+  --fbc-blue: #2563eb;
+  --fbc-active: #3b82f6;
+  --fbc-soft: #93c5fd;
+  --fbc-white: #f8fafc;
+  --fbc-muted: #9fb3d1;
+  --fbc-line: rgba(147, 197, 253, 0.2);
+  display: grid;
+  gap: 14px;
+  margin: 0 0 16px;
+  padding: 18px;
+  overflow: hidden;
+  color: var(--fbc-white);
+  background: linear-gradient(132deg, #071426 0%, #0b1930 56%, #10234a 100%);
+  border: 1px solid rgba(59, 130, 246, 0.4);
+  border-radius: 16px;
+  box-shadow: inset 0 1px 0 rgba(248, 250, 252, 0.06), 0 14px 36px rgba(2, 8, 23, 0.28);
+}
+
+.forge-blue-control__head,
+.forge-blue-control__live,
+.forge-blue-control__progress-head,
+.forge-blue-control__stage,
+.forge-blue-control__section-head,
+.forge-blue-control__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.forge-blue-control__head {
+  align-items: flex-start;
+}
+
+.forge-blue-control__brand h2 {
+  margin: 2px 0 0;
+  color: var(--fbc-white);
+  font-size: 17px;
+  line-height: 1.2;
+  letter-spacing: 0.08em;
+}
+
+.forge-blue-control__brand p {
+  margin: 5px 0 0;
+  color: var(--fbc-muted);
+  font-size: 12px;
+}
+
+.forge-blue-control__eyebrow,
+.forge-blue-control__label,
+.forge-blue-control__section-head {
+  color: var(--fbc-soft);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.forge-blue-control__live {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.forge-blue-control__live code {
+  max-width: 240px;
+  padding: 5px 8px;
+  overflow: hidden;
+  color: #dbeafe;
+  background: rgba(7, 20, 38, 0.8);
+  border: 1px solid var(--fbc-line);
+  border-radius: 6px;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.forge-blue-control__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 5px 9px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.forge-blue-control__status.is-blue { color: #bfdbfe; background: rgba(37, 99, 235, 0.22); }
+.forge-blue-control__status.is-sky { color: #bae6fd; background: rgba(14, 165, 233, 0.14); }
+.forge-blue-control__status.is-green { color: #bbf7d0; background: rgba(22, 163, 74, 0.16); }
+.forge-blue-control__status.is-amber { color: #fde68a; background: rgba(217, 119, 6, 0.16); }
+.forge-blue-control__status.is-red { color: #fecaca; background: rgba(220, 38, 38, 0.16); }
+.forge-blue-control__status.is-muted { color: #cbd5e1; background: rgba(148, 163, 184, 0.12); }
+
+.forge-blue-control__mission {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(220px, 0.65fr);
+  gap: 18px;
+  padding: 14px;
+  background: rgba(7, 20, 38, 0.62);
+  border: 1px solid var(--fbc-line);
+  border-radius: 12px;
+}
+
+.forge-blue-control__mission-copy {
+  display: grid;
+  align-content: start;
+  gap: 7px;
+  min-width: 0;
+}
+
+.forge-blue-control__mission-copy > strong {
+  overflow-wrap: anywhere;
+  color: var(--fbc-white);
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.forge-blue-control__doing {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  color: #cbd5e1;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.forge-blue-control__doing svg { flex: 0 0 auto; margin-top: 1px; color: var(--fbc-soft); }
+
+.forge-blue-control__decision {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 3px;
+  padding: 9px 10px;
+  color: #fde68a;
+  background: rgba(146, 64, 14, 0.22);
+  border: 1px solid rgba(251, 191, 36, 0.42);
+  border-radius: 8px;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.forge-blue-control__decision svg { flex: 0 0 auto; }
+
+.forge-blue-control__progress {
+  display: grid;
+  align-content: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.forge-blue-control__progress-head strong {
+  color: #dbeafe;
+  font-family: var(--font-mono, monospace);
+  font-size: 18px;
+}
+
+.forge-blue-control__track {
+  height: 9px;
+  overflow: hidden;
+  background: #07101f;
+  border: 1px solid rgba(147, 197, 253, 0.26);
+  border-radius: 999px;
+}
+
+.forge-blue-control__track span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #2563eb, #60a5fa);
+  border-radius: inherit;
+  transition: width 180ms ease-out;
+}
+
+.forge-blue-control__stage {
+  align-items: flex-start;
+  color: var(--fbc-muted);
+  font-size: 10px;
+}
+
+.forge-blue-control__stage span:first-child { overflow-wrap: anywhere; }
+.forge-blue-control__stage span:last-child { flex: 0 0 auto; }
+
+.forge-blue-control__metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.forge-blue-control__metric {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 11px;
+  background: rgba(11, 25, 48, 0.9);
+  border: 1px solid var(--fbc-line);
+  border-radius: 10px;
+}
+
+.forge-blue-control__metric .forge-blue-control__label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.forge-blue-control__metric strong {
+  overflow-wrap: anywhere;
+  color: var(--fbc-white);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.forge-blue-control__metric small {
+  overflow: hidden;
+  color: var(--fbc-muted);
+  font-size: 10px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+}
+
+.forge-blue-control__lower {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.forge-blue-control__section {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+  padding: 11px;
+  background: rgba(11, 25, 48, 0.78);
+  border: 1px solid var(--fbc-line);
+  border-radius: 10px;
+}
+
+.forge-blue-control__section-head {
+  justify-content: flex-start;
+  gap: 6px;
+}
+
+.forge-blue-control__section-head svg { color: #93c5fd; }
+.forge-blue-control__section-head b { margin-left: auto; color: var(--fbc-white); font-size: 11px; }
+
+.forge-blue-control__section p {
+  min-height: 31px;
+  margin: 0;
+  color: var(--fbc-white);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.forge-blue-control__step-list,
+.forge-blue-control__file-list {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.forge-blue-control__step,
+.forge-blue-control__file-list > div {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  color: #cbd5e1;
+  font-size: 10px;
+  line-height: 1.35;
+}
+
+.forge-blue-control__step > span:first-child { flex: 0 0 auto; color: var(--fbc-soft); }
+.forge-blue-control__step.is-done > span:first-child { color: #86efac; }
+.forge-blue-control__step.is-failed > span:first-child { color: #fca5a5; }
+.forge-blue-control__step > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.forge-blue-control__file-list > div > span {
+  flex: 0 0 auto;
+  color: #93c5fd;
+}
+
+.forge-blue-control__file-list code {
+  overflow: hidden;
+  color: #e2e8f0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.forge-blue-control__route {
+  overflow: hidden;
+  padding-top: 6px;
+  color: #bfdbfe;
+  border-top: 1px solid var(--fbc-line);
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.forge-blue-control__event {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  gap: 7px;
+  color: #cbd5e1;
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.forge-blue-control__event time { color: var(--fbc-soft); font-family: var(--font-mono, monospace); }
+.forge-blue-control__event span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.forge-blue-control__empty { color: var(--fbc-muted); font-size: 10px; }
+
+.forge-blue-control__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding-top: 2px;
+}
+
+.forge-blue-control__actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 8px 11px;
+  color: #e2e8f0;
+  background: #102344;
+  border: 1px solid rgba(147, 197, 253, 0.32);
+  border-radius: 8px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.035em;
+  cursor: pointer;
+}
+
+.forge-blue-control__actions button:hover:not(:disabled) {
+  background: #17335f;
+  border-color: #60a5fa;
+}
+
+.forge-blue-control__actions button:focus-visible {
+  outline: 2px solid #93c5fd;
+  outline-offset: 2px;
+}
+
+.forge-blue-control__actions button:disabled {
+  color: #74849c;
+  background: #0a162a;
+  border-color: rgba(148, 163, 184, 0.14);
+  cursor: not-allowed;
+}
+
+.forge-blue-control__actions button.is-primary {
+  color: #fff;
+  background: #2563eb;
+  border-color: #3b82f6;
+}
+
+.forge-blue-control__actions button.is-primary:hover:not(:disabled) { background: #1d4ed8; }
+.forge-blue-control__actions button.is-danger { border-color: rgba(248, 113, 113, 0.45); }
+.forge-blue-control__actions button.is-warning { border-color: rgba(251, 191, 36, 0.45); }
+
+.forge-blue-control__foot {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  color: var(--fbc-muted);
+  font-size: 10px;
+}
+
+.forge-blue-control__foot span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.forge-blue-control__foot svg { color: #93c5fd; }
+
+@media (max-width: 1440px) {
+  .forge-blue-control__metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .forge-blue-control__lower { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .forge-blue-control__events { grid-column: 1 / -1; }
+}
+
+@media (max-width: 760px) {
+  .forge-blue-control { gap: 10px; padding: 12px; }
+  .forge-blue-control__head { flex-direction: column; }
+  .forge-blue-control__live { justify-content: flex-start; }
+  .forge-blue-control__mission,
+  .forge-blue-control__metrics,
+  .forge-blue-control__lower { grid-template-columns: minmax(0, 1fr); }
+  .forge-blue-control__events { grid-column: auto; }
+  .forge-blue-control__actions button { flex: 1 1 calc(50% - 7px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .forge-blue-control__track span { transition: none; }
+}

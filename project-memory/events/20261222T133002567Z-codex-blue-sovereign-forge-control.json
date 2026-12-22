@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-22T13:30:02.567Z",
+  "taskId": "blue-sovereign-forge-control",
+  "agent": "codex",
+  "model": "GPT-6 / Codex CLI 0.179.0",
+  "branch": "feat/blue-sovereign-forge-control",
+  "startCommit": "080ec99",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Dodano Blue Sovereign Master Control z prawdziwym stanem misji i istniejącymi akcjami, responsywne style oraz bezpieczne same-origin dla Cloudflare Quick Tunnel. Testy panelu i tunelu przechodzą; ustawiono lokalny Qwen 3B jako jedynego dostawcę zero_cost.",
+  "changedFiles": [
+    "project-memory/CURRENT_STATE.md",
+    "project-memory/reports/build.json",
+    "project-memory/reports/lint.json",
+    "project-memory/reports/secret-scan.json",
+    "project-memory/reports/test.json",
+    "roject-memory/CURRENT_STATE.json",
+    "scripts/cloudpc-control-server.mjs",
+    "scripts/cloudpc-private-proxy.mjs",
+    "src/components/ForgeWorkspace.tsx",
+    "src/components/forge/ForgeMasterControl.tsx",
+    "src/lib/cloudDesktopOrigin.ts",
+    "src/styles/forgeSovereign.css",
+    "tests/cloudDesktopTunnelOrigin.test.ts",
+    "tests/forgeMasterControl.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npm run memory:check",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run scan:secrets",
+      "exitCode": 0
+    },
+    {
+      "command": "targeted forge/tunnel tests",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [
+    {
+      "check": "secret-scan",
+      "status": "PASS",
+      "source": "report",
+      "command": "node scripts/secret-scan.mjs --all",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/secret-scan.json",
+      "reportCommit": "080ec99c9dbc6daf33922f9166725affd04e878e",
+      "reportDigest": "d049841ab9fe563eb19424a94073452a8acb27e4804ae6174f150082ae0b30ce",
+      "finishedAt": "2026-12-22T13:20:40.082Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · Skan sekretów: czysto."
+    },
+    {
+      "check": "lint",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/lint.json",
+      "reportCommit": "080ec99c9dbc6daf33922f9166725affd04e878e",
+      "reportDigest": "e78063045bcdaf2bd8ae15aad40d34654f415bce4b28efebc18b37386d0009db",
+      "finishedAt": "2026-12-22T13:21:42.886Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu"
+    },
+    {
+      "check": "test",
+      "status": "FAIL",
+      "source": "report",
+      "command": "npm test",
+      "exitCode": 1,
+      "reportPath": "project-memory/reports/test.json",
+      "reportCommit": "080ec99c9dbc6daf33922f9166725affd04e878e",
+      "reportDigest": "0f4a1194c17882f258623503ac420a8e83d9dd756d24a103f7929e31879b2384",
+      "finishedAt": "2026-12-22T13:28:12.531Z",
+      "summary": "kod wyjścia 1 dla bieżącego stanu · Test Files  27 failed | 503 passed (530) · Tests  37 failed | 4810 passed (4847)"
+    },
+    {
+      "check": "build",
+      "status": "PASS",
+      "source": "report",
+      "command": "npm run build",
+      "exitCode": 0,
+      "reportPath": "project-memory/reports/build.json",
+      "reportCommit": "080ec99c9dbc6daf33922f9166725affd04e878e",
+      "reportDigest": "9d57738373dceae4d199c9587db1b22cccb060bd37138b20c126ed5502d88505",
+      "finishedAt": "2026-12-22T13:29:50.860Z",
+      "summary": "kod wyjścia 0 dla bieżącego stanu · built in 27.24s"
+    }
+  ],
+  "problems": [
+    "Pełny npm test: testy panelu przechodzą, lecz cały bazowy zestaw ma niepowodzenia opisane w raporcie project-memory/reports/test.json."
+  ],
+  "hypotheses": [],
+  "nextStep": "Wdrożyć commit do Jarvis-latest i wznowić misję w worktree.",
+  "relatedDecisions": [],
+  "redactions": 0
+}
