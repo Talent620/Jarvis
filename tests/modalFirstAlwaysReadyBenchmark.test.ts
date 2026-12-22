@@ -53,7 +53,7 @@ import {
 } from "../src/lib/computerUseShield";
 import { resetOmniPilotState, runOmniAutonomousTask, type OmniActuator } from "../src/lib/omniPilot";
 import { ColabMcpError, computeMcpRateLimitBackoffMs } from "../src/lib/colabAutoLauncher";
-import { classifyBargeInIntent } from "../src/lib/omni/cinemaDuplex";
+import { classifyBargeInIntent, computeSemanticEotSilenceMs } from "../src/lib/omni/cinemaDuplex";
 import { store } from "../src/lib/store";
 import type { Settings } from "../src/types";
 
@@ -727,5 +727,17 @@ describe("Cinema-Duplex: backchannel nie przerywa wypowiedzi AI", () => {
   it("puste lub jednokolorowe wejście jest IGNORE_NOISE", () => {
     expect(classifyBargeInIntent("")).toBe("IGNORE_NOISE");
     expect(classifyBargeInIntent("a")).toBe("IGNORE_NOISE");
+  });
+
+  it("Dynamiczne okno ciszy Semantic EOT: niedokończone zdanie kończące się spójnikiem (bo/ale/że) nie jest końcem wypowiedzi", () => {
+    // Przypadek brzegowy: użytkownik mówi zdanie urwane na spójniku —
+    // system nie może uznać tego za koniec wypowiedzi (EOT) ani przerywać TTS.
+    const trailingConjunctions = ["bo", "ale", "że", "i", "czy", "więc", "lecz", "gdyż"];
+    for (const conj of trailingConjunctions) {
+      const text = "to jest jakieś zdanie które się urwało " + conj;
+      const decision = computeSemanticEotSilenceMs(text);
+      expect(decision.category).toBe("incomplete_trailing");
+      expect(decision.silenceMs).toBeGreaterThan(0);
+    }
   });
 });

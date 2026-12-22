@@ -205,6 +205,18 @@ export function computeSemanticEotSilenceMs(
     };
   }
 
+  // 1b. Wykrywanie spójnika na końcu wypowiedzi (bo, ale, że, więc, czy, gdyż, jeśli, i, lecz, a)
+  const trailingConjunctions = ["bo", "ale", "że", "więc", "czy", "gdyż", "jeśli", "i", "lecz", "a"];
+  const rawTokens = trimmed.toLowerCase().split(/\s+/);
+  const rawLastToken = rawTokens[rawTokens.length - 1];
+  if (trailingConjunctions.indexOf(rawLastToken) !== -1) {
+    return {
+      silenceMs: eotCfg.incomplete_trailing_token_ms,
+      category: "incomplete_trailing",
+      reason: "Wypowiedź kończy się spójnikiem — mówca prawdopodobnie dokończy zdanie.",
+    };
+  }
+
   const tokens = tokenizePolishText(trimmed);
   if (tokens.length === 0) {
     return {
