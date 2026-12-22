@@ -321,6 +321,20 @@ export function parseLocalToolCommand(text: string): LocalToolCommand | null {
     return { name: "ui_command", input: { type: "date" } };
   }
 
+  // 2b) Podstawowe komendy sterujące (włącz, wyłącz, status, pokaż)
+  if (/^(?:wlacz|wlacz system|wlacz jarvisa|wlacz jarvis|wlacz tryb)$/.test(f)) {
+    return { name: "ui_command", input: { type: "preset", preset: "standard" } };
+  }
+  if (/^(?:wylacz|wylacz system|wylacz jarvisa|wylacz jarvis|wylacz tryb)$/.test(f)) {
+    return { name: "ui_command", input: { type: "preset", preset: "standard" } };
+  }
+  if (/^(?:status|status systemu|status jarvisa|status jarvis|status komputera)$/.test(f)) {
+    return { name: "hardware_health", input: {} };
+  }
+  if (/^(?:pokaz|pokaż|pokaz panel|pokaż panel)$/.test(f)) {
+    return { name: "ui_command", input: { type: "right", open: true } };
+  }
+
   // 3) Presety i panele Adaptive Command Center
   if (/^(?:tryb|uklad)\s+focus$/.test(f)) return { name: "ui_command", input: { type: "preset", preset: "focus" } };
   if (/^(?:tryb|uklad)\s+standard$/.test(f)) return { name: "ui_command", input: { type: "preset", preset: "standard" } };
